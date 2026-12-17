@@ -216,10 +216,21 @@ type App struct {
 	// The conversation region: its own leaves, the drag payload in flight, the
 	// band the title bar takes above it, and the chip a repeated reference
 	// flashes.
-	panes                                         *sessionPaneRegion
-	paneRevisionSignal                            *ui.Signal[uint64]
-	paneDropState                                 *ui.Signal[paneDrop]
-	dropTiming                                    paneDropTiming
+	panes              *sessionPaneRegion
+	paneRevisionSignal *ui.Signal[uint64]
+	paneDropState      *ui.Signal[paneDrop]
+	dropTiming         paneDropTiming
+	// paneUndo is the layout's own undo stack (section 11): it holds the
+	// arrangements a layout change replaced, never a content edit.
+	paneUndo        []paneLayoutSnapshot
+	paneSeam        paneSeamGesture
+	hoveredPaneSeam *ui.Signal[string]
+	// paneScrolls keeps one scroll per leaf (section 10): its position and
+	// whether it follows the tail belong to the leaf, not to the window.
+	paneScrolls map[worklayout.PaneID]*transcriptScroll
+	// settledRects is what every leaf's content was laid out at when a seam
+	// drag began: a preview moves the divider, not the content inside it.
+	settledRects                                  map[worklayout.PaneID]worklayout.Rect
 	shellBand                                     float32
 	promptFlash                                   string
 	promptFlashRevision                           *ui.Signal[uint64]
@@ -677,6 +688,8 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		cloudChanged := a.cloudPageRevision != nil && (a.state.User.SignedIn != s.User.SignedIn ||
 			!reflect.DeepEqual(a.state.Integrations.Cloud, s.Integrations.Cloud))
 		a.state = s
+		// A deleted project takes its layout with it (section 9).
+		a.prunePaneLayouts(s.Projects)
 		if pluginsChanged {
 			plugins := &a.capabilityUI.plugins
 			if plugins.detailsID != "" && !slices.ContainsFunc(s.Plugins.Catalog, func(item contracts.PluginCatalogItem) bool {
@@ -1239,11 +1252,19 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 	a.projectMenuSignal().Set(false)
 	a.deviceMenuSignal().Set(false)
 	a.branchMenu = false
+	paneProjectChanged := false
 	for _, s := range a.state.Sessions {
 		if s.ID == id {
 			a.revealSidebarSession(s)
 			a.invalidateCanvasCloudTarget(s)
-			a.projectID = s.ProjectID
+			if project := s.ProjectID; project != a.projectID {
+				// The conversation belongs to another project, which is a
+				// project switch as much as the picker is: the layout being
+				// left is saved and the one entered is restored (section 9).
+				a.savePaneLayout()
+				a.projectID = project
+				paneProjectChanged = true
+			}
 			a.deviceID = s.DeviceID
 			a.modelID = s.ModelID
 			a.reasoning = "High"
@@ -1280,6 +1301,11 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 		a.syncChatWorkspace()
 	}
 	a.restoreSessionView(id)
+	if paneProjectChanged {
+		// The layout follows the project, and the conversation just chosen
+		// takes the active leaf of the one it entered.
+		a.loadPaneLayout(a.projectID, false)
+	}
 	// The region follows the selection: the leaf that already shows this
 	// conversation takes the focus, and no leaf shows it twice.
 	a.rememberPaneSelection(id)

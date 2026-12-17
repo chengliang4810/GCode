@@ -23,8 +23,14 @@ type media struct {
 // mediaCache keeps recently shown attachment images decodable once. Entries
 // hold full decoded bitmaps, so the cache is bounded: the oldest image falls
 // out past mediaCacheLimit and decodes again when it is shown later.
+//
+// mediaHolders names the leaves that still show each cached image
+// (docs/workspace-split.md section 9). Closing one leaf releases only what no
+// other leaf still shows, and eviction never takes an image a leaf is using:
+// two leaves on one screenshot must not make the other lose its picture.
 var mediaKeys []string
 var mediaCache = map[string]media{}
+var mediaHolders = map[string]map[string]bool{}
 var mediaCacheMu sync.Mutex
 
 const mediaCacheLimit = 128
@@ -105,10 +111,99 @@ func storeMedia(ref string, result media) {
 		bytes += mediaBytes(value)
 	}
 	for len(mediaKeys) > 1 && (len(mediaKeys) > mediaCacheLimit || bytes > mediaCacheBytes) {
-		bytes -= mediaBytes(mediaCache[mediaKeys[0]])
-		delete(mediaCache, mediaKeys[0])
-		mediaKeys = mediaKeys[1:]
+		victim := -1
+		for i, key := range mediaKeys {
+			if !mediaCacheHeldLocked(key) {
+				victim = i
+				break
+			}
+		}
+		if victim < 0 {
+			// Every cached image is still on a leaf: letting one go would
+			// blank a picture the user is looking at, so the cache runs
+			// over its limit until a leaf releases its own.
+			break
+		}
+		bytes -= mediaBytes(mediaCache[mediaKeys[victim]])
+		delete(mediaCache, mediaKeys[victim])
+		mediaKeys = append(mediaKeys[:victim], mediaKeys[victim+1:]...)
 	}
+}
+
+// mediaCacheHeldLocked reports whether a leaf still shows the image at ref.
+func mediaCacheHeldLocked(ref string) bool { return len(mediaHolders[ref]) > 0 }
+
+// retainMedia records that holder shows ref. Calls are idempotent: a leaf
+// registers the images of the conversation every time the shell is made again.
+func retainMedia(holder string, refs []string) {
+	if holder == "" || len(refs) == 0 {
+		return
+	}
+	mediaCacheMu.Lock()
+	defer mediaCacheMu.Unlock()
+	for _, ref := range refs {
+		if ref == "" {
+			continue
+		}
+		holders := mediaHolders[ref]
+		if holders == nil {
+			holders = map[string]bool{}
+			mediaHolders[ref] = holders
+		}
+		holders[holder] = true
+	}
+}
+
+// releaseMedia drops every image holder kept. Only images no other leaf still
+// shows leave the cache: the release of one leaf must not blank another's.
+func releaseMedia(holder string) {
+	if holder == "" {
+		return
+	}
+	mediaCacheMu.Lock()
+	defer mediaCacheMu.Unlock()
+	for ref, holders := range mediaHolders {
+		if !holders[holder] {
+			continue
+		}
+		delete(holders, holder)
+		if len(holders) > 0 {
+			continue
+		}
+		delete(mediaHolders, ref)
+		if _, cached := mediaCache[ref]; !cached {
+			continue
+		}
+		delete(mediaCache, ref)
+		for i, key := range mediaKeys {
+			if key == ref {
+				mediaKeys = append(mediaKeys[:i], mediaKeys[i+1:]...)
+				break
+			}
+		}
+	}
+}
+
+// mediaRetainedBy reports whether any leaf still shows the image at ref.
+func mediaRetainedBy(ref string) bool {
+	mediaCacheMu.Lock()
+	defer mediaCacheMu.Unlock()
+	return len(mediaHolders[ref]) > 0
+}
+
+// resetMediaCache clears the decoded images between tests.
+func resetMediaCache() {
+	mediaCacheMu.Lock()
+	defer mediaCacheMu.Unlock()
+	mediaCache = map[string]media{}
+	mediaKeys = nil
+}
+
+// resetMediaHoldings clears the leaf registrations between tests.
+func resetMediaHoldings() {
+	mediaCacheMu.Lock()
+	defer mediaCacheMu.Unlock()
+	mediaHolders = map[string]map[string]bool{}
 }
 
 func mediaBytes(value media) int {

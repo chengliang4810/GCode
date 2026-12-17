@@ -1,6 +1,8 @@
 package desktop
 
 import (
+	"maps"
+
 	"gcode/internal/design"
 	"gcode/internal/worklayout"
 	"github.com/egoist/mygo/style"
@@ -65,6 +67,13 @@ type shellSeamDrag struct {
 // pressed. A rebuilt view would drop it after the first move, because MyGo
 // gives every rebuilt element a new node.
 func (a *App) workspaceShellView() {
+	// The layout's own keys (section 11): the next and previous conversation
+	// leaf, and one step back through the layout's undo stack. Ctrl+Alt keeps
+	// them clear of the text fields' own Ctrl+Z and of the terminal's
+	// Ctrl+arrow word jumps.
+	ui.Shortcut(ui.Ctrl|ui.Alt, ui.KeyRight, func() { a.focusPaneBy(1) })
+	ui.Shortcut(ui.Ctrl|ui.Alt, ui.KeyLeft, func() { a.focusPaneBy(-1) })
+	ui.Shortcut(ui.Ctrl|ui.Alt, ui.KeyZ, func() { a.undoPaneLayout(ui.Current()) })
 	revision := a.shellRevisionSignal()
 	hover := a.seamHover()
 	shell := ui.Box().Key("workspace-shell").Style(
@@ -129,8 +138,49 @@ func (a *App) shellPaneView(revision *ui.Signal[uint64], pane shellPane) {
 		leaf.Label(pane.Label)
 	}
 	leaf.Children(func() {
-		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0)).Children(pane.Build)
+		// The content keeps the size it had when the drag started, while the
+		// leaf around it follows the pointer (section 4). A terminal that
+		// re-laid itself out on every frame would resize its pty on every
+		// frame, which makes vim, htop and progress bars flicker: it must
+		// learn its new size once, after the pointer lets go.
+		inner := ui.Box().Style(
+			style.Width(func() float32 { return float32(a.settledPaneBox(pane.ID, rect()).W) }),
+			style.Height(func() float32 { return float32(a.settledPaneBox(pane.ID, rect()).H) }),
+			style.MinWidth(0), style.MinHeight(0), style.NoShrink(true),
+		)
+		inner.Children(pane.Build)
 	})
+}
+
+// settledPaneSize is the box a leaf's content lays itself out in: the size it
+// had when a seam drag started, so a preview moves the divider without
+// reflowing what is inside, and the live size otherwise. The second value is
+// the one the leaf's content must commit: a release is the only moment a
+// terminal hears about its new width.
+func (a *App) settledPaneBox(id worklayout.PaneID, live worklayout.Rect) worklayout.Rect {
+	// The tools column is where a terminal lives: its pty must hear about a
+	// new width once, not on every frame. The sidebar and the files dock
+	// reflow with their own scroll on each frame, so they keep following it.
+	if a.seamDrag.active && id == columnRight {
+		if settled, ok := a.settledRects[id]; ok {
+			return settled
+		}
+	}
+	return live
+}
+
+// captureSettledRects records what every leaf's content was laid out at when a
+// drag began, which is the size the preview keeps.
+func (a *App) captureSettledRects() {
+	frame := a.liveFrame()
+	a.settledRects = make(map[worklayout.PaneID]worklayout.Rect, len(frame.Rects))
+	maps.Copy(a.settledRects, frame.Rects)
+}
+
+// clearSettledRects lets the content take the committed size: the release is
+// the one moment the panes reflow to what the pointer asked for.
+func (a *App) clearSettledRects() {
+	a.settledRects = nil
 }
 
 // shellSeamHandle places one pointer target and one focus stop per seam. The
@@ -246,6 +296,9 @@ func (a *App) bindSeamPointer(grip ui.Element, seam shellSeam, vertical bool) {
 			if !a.seamDrag.moved {
 				a.seamDrag.moved = true
 				a.beginPaneDrag()
+				// The content keeps the size it had before the first move,
+				// so the preview only moves the divider (section 4).
+				a.captureSettledRects()
 			}
 			seam.Drag(float32(along(ev) - a.seamDrag.start))
 		case ui.PointerRelease, ui.PointerCancel:
@@ -256,7 +309,9 @@ func (a *App) bindSeamPointer(grip ui.Element, seam shellSeam, vertical bool) {
 			if a.seamDrag.moved && seam.Commit != nil {
 				seam.Commit()
 			}
+			a.clearSettledRects()
 			a.endPaneDragFrame(true)
+			a.markShellLayout()
 		}
 	})
 }

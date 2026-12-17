@@ -393,7 +393,10 @@ func (a *App) selectCreatedProject() {
 		// A command reply can precede the snapshot carrying the project's ID.
 		// Leave existing conversations intact and target the new-chat canvas.
 		a.navigate("chat")
+		// The project being left keeps its layout; the new one has none yet,
+		// so it opens on the new-conversation canvas.
 		a.projectID, a.deviceID, a.branch = project.ID, project.DeviceID, project.Branch
+		a.loadPaneLayout(project.ID, true)
 		a.projectMenuSignal().Set(false)
 		a.deviceMenuSignal().Set(false)
 		a.branchMenu = false

@@ -437,6 +437,11 @@ func (a *App) palettePaneRows(rows *[]paletteRow, section, query string) {
 			*rows = append(*rows, row)
 		}
 	}
+	if len(a.paneUndo) > 0 {
+		// Undoing a layout change is the keyboard path to what the seams do
+		// (section 11): content edits never enter this stack.
+		add(paletteRow{key: "pane-undo", title: "Undo the last layout change", glyph: "alt-arrow-left", command: "pane:undo"})
+	}
 	if len(worklayout.Leaves(a.paneRegion().tree)) > 1 {
 		add(paletteRow{key: "pane-move", title: "Move this conversation to the next pane", glyph: "pane-split", command: "pane:move"})
 	}

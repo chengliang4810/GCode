@@ -1,0 +1,879 @@
+package desktop
+
+import (
+	"fmt"
+	"math"
+	"testing"
+
+	"gcode/internal/contracts"
+	"gcode/internal/worklayout"
+	"github.com/egoist/mygo/ui"
+)
+
+// layoutTree is a three-leaf tree for the encoding tests: two conversations
+// side by side, and the right side split top over bottom.
+func layoutTree() worklayout.Tree {
+	return &worklayout.Split{
+		Axis:  worklayout.AxisHorizontal,
+		Ratio: .4,
+		First: &worklayout.Leaf{Kind: worklayout.PaneKindSession, ID: "conversation-1"},
+		Second: &worklayout.Split{
+			Axis:   worklayout.AxisVertical,
+			Ratio:  .6,
+			First:  &worklayout.Leaf{Kind: worklayout.PaneKindSession, ID: "conversation-2"},
+			Second: &worklayout.Leaf{Kind: worklayout.PaneKindTerminal, ID: "conversation-3"},
+		},
+	}
+}
+
+func layoutSessions() map[worklayout.PaneID]string {
+	return map[worklayout.PaneID]string{
+		"conversation-1": "chat-0",
+		"conversation-2": "chat-1",
+		"conversation-3": "",
+	}
+}
+
+// A saved layout restores the same tree, the same conversations and the same
+// ratios, so a project reopens where the user left it.
+func TestPaneLayoutEncodingRoundTrip(t *testing.T) {
+	tree := layoutTree()
+	saved := encodePaneLayout(tree, layoutSessions())
+	restored, sessions, ok := decodePaneLayout(saved)
+	if !ok {
+		t.Fatal("the layout this build wrote was refused")
+	}
+	if got := worklayout.Leaves(restored); len(got) != 3 {
+		t.Fatalf("restored %d leaves, want 3", len(got))
+	}
+	if sessions["conversation-1"] != "chat-0" || sessions["conversation-3"] != "" {
+		t.Fatalf("restored sessions = %v", sessions)
+	}
+	root := restored.(*worklayout.Split)
+	if math.Abs(root.Ratio-.4) > 1e-9 {
+		t.Fatalf("root ratio = %g, want .4", root.Ratio)
+	}
+	if got := root.Second.(*worklayout.Split).Ratio; math.Abs(got-.6) > 1e-9 {
+		t.Fatalf("inner ratio = %g, want .6", got)
+	}
+	// The restored tree lays out to the same rectangles as the original, so a
+	// saved ratio never drifts into pixels.
+	area := worklayout.Rect{W: 1200, H: 800}
+	before, after := worklayout.Layout(tree, area), worklayout.Layout(restored, area)
+	for id, rect := range before {
+		if got := after[id]; got != rect {
+			t.Fatalf("leaf %s restored at %+v, want %+v", id, got, rect)
+		}
+	}
+}
+
+// A layout this build cannot trust is refused whole: a reader must never draw
+// half of a damaged tree.
+func TestPaneLayoutRefusesDamagedNodes(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		node contracts.WorkspaceLayoutNode
+	}{
+		{"empty", contracts.WorkspaceLayoutNode{}},
+		{"split without a second child", contracts.WorkspaceLayoutNode{
+			Axis: "horizontal", Ratio: .5,
+			First: &contracts.WorkspaceLayoutNode{Pane: "conversation-1", Kind: "session"},
+		}},
+		{"unknown kind", contracts.WorkspaceLayoutNode{Pane: "conversation-1", Kind: "browser"}},
+		{"unknown axis", contracts.WorkspaceLayoutNode{
+			Axis: "diagonal", Ratio: .5,
+			First:  &contracts.WorkspaceLayoutNode{Pane: "conversation-1", Kind: "session"},
+			Second: &contracts.WorkspaceLayoutNode{Pane: "conversation-2", Kind: "session"},
+		}},
+		{"leaf with children", contracts.WorkspaceLayoutNode{
+			Pane: "conversation-1", Kind: "session",
+			First: &contracts.WorkspaceLayoutNode{Pane: "conversation-2", Kind: "session"},
+		}},
+		{"a pane twice", contracts.WorkspaceLayoutNode{
+			Axis: "horizontal", Ratio: .5,
+			First:  &contracts.WorkspaceLayoutNode{Pane: "conversation-1", Kind: "session"},
+			Second: &contracts.WorkspaceLayoutNode{Pane: "conversation-1", Kind: "session"},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, _, ok := decodePaneLayout(tc.node); ok {
+				t.Fatal("a damaged layout was accepted")
+			}
+		})
+	}
+	// A ratio outside the unit interval is not damage: the split takes half
+	// and half instead of refusing the whole layout.
+	if tree, _, ok := decodePaneLayout(contracts.WorkspaceLayoutNode{
+		Axis: "horizontal", Ratio: 0,
+		First:  &contracts.WorkspaceLayoutNode{Pane: "conversation-1", Kind: "session"},
+		Second: &contracts.WorkspaceLayoutNode{Pane: "conversation-2", Kind: "session"},
+	}); !ok || tree.(*worklayout.Split).Ratio != .5 {
+		t.Fatalf("a zero ratio was not repaired: %+v", tree)
+	}
+}
+
+// A layout is saved per project: switching projects switches the tree with it,
+// and coming back restores the arrangement the user left (section 9).
+func TestLayoutFollowsTheProject(t *testing.T) {
+	a := testApp(t, "default")
+	tt := ui.NewTester(a.View, 1600, 880)
+	a.sidebar = false
+	tt.Frame()
+	a.selectSession("chat-0")
+	a.openSessionBeside("chat-1")
+	tt.Frame()
+	if leaves := worklayout.Leaves(a.paneRegion().tree); len(leaves) != 2 {
+		t.Fatalf("fixture opened %d leaves", len(leaves))
+	}
+	if a.projectID != "fieldnotes" {
+		t.Fatalf("fixture is on project %q", a.projectID)
+	}
+	saved := a.state.Settings.WorkspaceLayouts["fieldnotes"]
+	if saved.Version != contracts.WorkspaceLayoutVersion || len(worklayout.Leaves(mustDecode(t, saved))) != 2 {
+		t.Fatalf("the split was not saved: %+v", saved)
+	}
+	// Another project has no layout of its own, so it opens on one leaf.
+	a.selectSession("chat-6")
+	tt.Frame()
+	if a.projectID != "gcode" {
+		t.Fatalf("selecting another project's conversation stayed on %q", a.projectID)
+	}
+	if leaves := worklayout.Leaves(a.paneRegion().tree); len(leaves) != 1 {
+		t.Fatalf("the other project opened %d leaves, want its own single leaf", len(leaves))
+	}
+	if a.paneSession(a.paneRegion().active) != "chat-6" {
+		t.Fatalf("the other project opened on %q", a.paneSession(a.paneRegion().active))
+	}
+	// Returning restores the split exactly.
+	a.selectSession("chat-0")
+	tt.Frame()
+	if a.projectID != "fieldnotes" {
+		t.Fatalf("returning stayed on %q", a.projectID)
+	}
+	leaves := worklayout.Leaves(a.paneRegion().tree)
+	if len(leaves) != 2 || a.paneSession(leaves[0].ID) != "chat-0" || a.paneSession(leaves[1].ID) != "chat-1" {
+		t.Fatalf("returning restored %+v", leaves)
+	}
+}
+
+// mustDecode reads a saved layout the tests just wrote, or fails the test.
+func mustDecode(t *testing.T, layout contracts.WorkspaceLayout) worklayout.Tree {
+	t.Helper()
+	tree, _, ok := decodePaneLayout(layout.Root)
+	if !ok {
+		t.Fatalf("saved layout does not decode: %+v", layout)
+	}
+	return tree
+}
+
+// A deleted project takes its layout with it, so the store does not keep trees
+// for projects nobody can open.
+func TestDeletedProjectDropsItsLayout(t *testing.T) {
+	a := testApp(t, "default")
+	a.state.Settings.WorkspaceLayouts = map[string]contracts.WorkspaceLayout{
+		"fieldnotes": {Version: contracts.WorkspaceLayoutVersion, Root: encodePaneLayout(layoutTree(), layoutSessions())},
+		"retired":    {Version: contracts.WorkspaceLayoutVersion, Root: encodePaneLayout(layoutTree(), layoutSessions())},
+	}
+	a.prunePaneLayouts(a.state.Projects)
+	if _, ok := a.state.Settings.WorkspaceLayouts["retired"]; ok {
+		t.Fatal("a deleted project kept its layout")
+	}
+	if _, ok := a.state.Settings.WorkspaceLayouts["fieldnotes"]; !ok {
+		t.Fatal("a live project lost its layout")
+	}
+}
+
+// One change writes the layout once: a drag's every frame and a re-save of the
+// same tree reach the store as one write, not as one per step (section 9).
+func TestLayoutIsWrittenOncePerChange(t *testing.T) {
+	a := testApp(t, "default")
+	recorder := &recordingService{Service: a.service}
+	a.service = recorder
+	tt := ui.NewTester(a.View, 1600, 880)
+	a.sidebar = false
+	tt.Frame()
+	a.selectSession("chat-0")
+	writes := func() int {
+		count := 0
+		for _, command := range recorder.executed {
+			if command.Kind == "settings.update" {
+				count++
+			}
+		}
+		return count
+	}
+	before := writes()
+	a.openSessionBeside("chat-1")
+	// One split is one change: the saved tree arrives with it, once.
+	if wrote := writes() - before; wrote != 1 {
+		t.Fatalf("one split wrote %d times, want 1", wrote)
+	}
+	// A save that ends on the tree the store already holds writes nothing:
+	// a drag's frames never each cost a write.
+	a.savePaneLayout()
+	if wrote := writes() - before; wrote != 1 {
+		t.Fatalf("a repeated save wrote again (%d writes)", wrote)
+	}
+}
+
+// Undoing a layout change returns the exact arrangement the change replaced,
+// and an empty stack reports that there was nothing to undo.
+func TestUndoRestoresThePreviousLayout(t *testing.T) {
+	a := testApp(t, "default")
+	tt := ui.NewTester(a.View, 1600, 880)
+	a.sidebar = false
+	tt.Frame()
+	a.selectSession("chat-0")
+	a.openSessionBeside("chat-1")
+	tt.Frame()
+	if len(a.paneUndo) != 1 {
+		t.Fatalf("the split left %d undo steps", len(a.paneUndo))
+	}
+	if !a.undoPaneLayout(nil) {
+		t.Fatal("undo reported no step to take")
+	}
+	tt.Frame()
+	leaves := worklayout.Leaves(a.paneRegion().tree)
+	if len(leaves) != 1 || a.paneSession(leaves[0].ID) != "chat-0" {
+		t.Fatalf("undo left %+v", leaves)
+	}
+	if a.sessionID != "chat-0" {
+		t.Fatalf("undo focused %q", a.sessionID)
+	}
+	if a.undoPaneLayout(nil) {
+		t.Fatal("a second undo found a step where there was none")
+	}
+}
+
+// The undo stack keeps the documented ten steps, so a long session of layout
+// edits cannot grow without bound.
+func TestUndoStackKeepsTenSteps(t *testing.T) {
+	a := testApp(t, "default")
+	tt := ui.NewTester(a.View, 1600, 880)
+	a.sidebar = false
+	tt.Frame()
+	a.selectSession("chat-0")
+	a.openSessionBeside("chat-1")
+	for i := 0; i < 12; i++ {
+		// Every ratio change is one layout operation, and one undo step.
+		a.nudgePaneSeam(worklayout.Path(nil), 25, a.conversationArea())
+	}
+	if len(a.paneUndo) != paneHistoryDepth {
+		t.Fatalf("the stack holds %d steps, want %d", len(a.paneUndo), paneHistoryDepth)
+	}
+}
+
+// A reference chip is content, not layout: it never enters the layout's undo
+// stack, so undoing a layout change can never eat a draft (section 11).
+func TestReferenceDoesNotEnterTheUndoStack(t *testing.T) {
+	a := testApp(t, "default")
+	tt := ui.NewTester(a.View, 1600, 880)
+	a.sidebar = false
+	tt.Frame()
+	a.selectSession("chat-0")
+	a.openSessionBeside("chat-1")
+	tt.Frame()
+	if len(a.paneUndo) != 1 {
+		t.Fatalf("fixture left %d steps", len(a.paneUndo))
+	}
+	// The reference lands in the first leaf's conversation, which is the one
+	// the undo restores, so the draft belongs to the same conversation before
+	// and after.
+	first := worklayout.Leaves(a.paneRegion().tree)[0].ID
+	a.paneRegion().active = first
+	a.selectSession(a.paneSession(first))
+	ref := contracts.PromptReference{Kind: "session", ID: "chat-2", Label: "Third"}
+	a.insertPaneReference(nil, first, ref)
+	if len(a.paneUndo) != 1 {
+		t.Fatalf("a reference push left %d steps", len(a.paneUndo))
+	}
+	if !promptHasReference(a.draft, ref) {
+		t.Fatal("the reference did not reach the draft")
+	}
+	a.undoPaneLayout(nil)
+	tt.Frame()
+	// The draft survives the layout undo: content is not the layout's.
+	if !promptHasReference(a.draft, ref) {
+		t.Fatalf("undoing a layout change touched the draft: %q", a.draft)
+	}
+}
+
+// A conversation divider is a splitter assistive technology can read, with the
+// share its split gives the first side (section 11).
+func TestConversationSeamExposesItsRatio(t *testing.T) {
+	_, tt, _ := splitTestApp(t)
+	info, ok := tt.AccessByRole(ui.RoleSplitter, "Conversation divider")
+	if !ok {
+		t.Fatal("the conversation seam is not exposed as a splitter")
+	}
+	if info.Min != 0 || info.Max != 100 {
+		t.Fatalf("splitter range = %g..%g, want 0..100", info.Min, info.Max)
+	}
+	if math.Abs(info.Now-50) > .01 {
+		t.Fatalf("splitter reports %g%%, want the even split", info.Now)
+	}
+}
+
+// An arrow key moves a focused divider one committed step, in the direction of
+// its axis, and stops at the leaves' minimums.
+func TestConversationSeamKeyboardMoves(t *testing.T) {
+	a, tt, _ := splitTestApp(t)
+	if err := tt.Focus("Conversation divider"); err != nil {
+		t.Fatal(err)
+	}
+	before, ok := worklayout.SplitRatio(a.paneRegion().tree, nil)
+	if !ok {
+		t.Fatal("the split has no ratio")
+	}
+	tt.Key(0, ui.KeyRight)
+	after, ok := worklayout.SplitRatio(a.paneRegion().tree, nil)
+	if !ok {
+		t.Fatal("the split lost its ratio")
+	}
+	area := a.conversationArea()
+	if want := before + float64(paneSeamKeyStep)/area.W; math.Abs(after-want) > 1e-6 {
+		t.Fatalf("ratio = %g, want %g", after, want)
+	}
+	// The step is one committed change, not a drag Escape can restore.
+	if a.dragOrigin.known {
+		t.Fatal("a key step left a drag origin behind")
+	}
+	if _, saved := a.state.Settings.WorkspaceLayouts[a.projectID]; !saved {
+		t.Fatal("the key step was not saved")
+	}
+	// Holding the key down reaches the limit, not past it.
+	for i := 0; i < 200; i++ {
+		tt.Key(0, ui.KeyRight)
+	}
+	ratio, _ := worklayout.SplitRatio(a.paneRegion().tree, nil)
+	if low, high, ok := worklayout.RatioLimits(a.paneRegion().tree, area, nil, a.paneConstraints()); ok {
+		if ratio > high+1e-6 {
+			t.Fatalf("ratio = %g passed the %g limit", ratio, high)
+		}
+		if low > high {
+			t.Fatalf("limits %g..%g are inverted", low, high)
+		}
+	}
+}
+
+// A held pointer on the divider previews its travel and commits once on release
+// (section 4): the tree follows the pointer, the store hears of it once the
+// pointer lets go.
+func TestConversationSeamDragPreviewsAndCommits(t *testing.T) {
+	a, tt, _ := splitTestApp(t)
+	divider, ok := tt.Find("Conversation divider")
+	if !ok {
+		t.Fatal("the conversation seam has no handle")
+	}
+	area := a.conversationArea()
+	start := divider.Center()
+	tt.Press(start, 0)
+	for i := 1; i <= 3; i++ {
+		tt.MoveTo(ui.Point{X: start.X + float32(i*40), Y: start.Y})
+		ratio, ok := worklayout.SplitRatio(a.paneRegion().tree, nil)
+		if !ok {
+			t.Fatal("the split lost its ratio mid-drag")
+		}
+		if want := .5 + float64(i*40)/area.W; math.Abs(ratio-want) > 1e-6 {
+			t.Fatalf("step %d: ratio = %g, want %g", i, ratio, want)
+		}
+	}
+	tt.Release(ui.Point{X: start.X + 120, Y: start.Y})
+	saved := a.state.Settings.WorkspaceLayouts[a.projectID]
+	ratio, ok := worklayout.SplitRatio(mustDecode(t, saved), nil)
+	if !ok {
+		t.Fatal("the saved layout has no ratio")
+	}
+	if want := .5 + 120/area.W; math.Abs(ratio-want) > 1e-6 {
+		t.Fatalf("the store kept ratio %g, want %g", ratio, want)
+	}
+	// One gesture is one undo step.
+	if len(a.paneUndo) != 2 {
+		t.Fatalf("the drag left %d undo steps, want the split and the drag", len(a.paneUndo))
+	}
+}
+
+// Escape cancels a divider drag and puts the ratio back where it started; the
+// store never hears of the cancelled move (section 4).
+func TestConversationSeamEscapeRestores(t *testing.T) {
+	a, tt, _ := splitTestApp(t)
+	divider, ok := tt.Find("Conversation divider")
+	if !ok {
+		t.Fatal("the conversation seam has no handle")
+	}
+	start := divider.Center()
+	tt.Press(start, 0)
+	tt.MoveTo(ui.Point{X: start.X + 160, Y: start.Y})
+	if ratio, _ := worklayout.SplitRatio(a.paneRegion().tree, nil); ratio <= .5 {
+		t.Fatalf("the drag did not preview: ratio %g", ratio)
+	}
+	tt.Key(0, ui.KeyEscape)
+	ratio, _ := worklayout.SplitRatio(a.paneRegion().tree, nil)
+	if math.Abs(ratio-.5) > 1e-6 {
+		t.Fatalf("Escape left ratio %g, want the starting half", ratio)
+	}
+	tt.Release(ui.Point{X: start.X + 160, Y: start.Y})
+	saved := a.state.Settings.WorkspaceLayouts[a.projectID]
+	if kept, _ := worklayout.SplitRatio(mustDecode(t, saved), nil); math.Abs(kept-.5) > 1e-6 {
+		t.Fatalf("a cancelled drag reached the store: ratio %g", kept)
+	}
+}
+
+// A double click returns a divider to half and half (section 4).
+func TestConversationSeamDoubleClickResets(t *testing.T) {
+	a, tt, _ := splitTestApp(t)
+	area := a.conversationArea()
+	a.nudgePaneSeam(worklayout.Path(nil), 60, area)
+	divider, ok := tt.Find("Conversation divider")
+	if !ok {
+		t.Fatal("the conversation seam has no handle")
+	}
+	handle := divider.Center()
+	tt.PressButton(handle, 0, 2)
+	tt.ReleaseButton(handle, 0)
+	ratio, _ := worklayout.SplitRatio(a.paneRegion().tree, nil)
+	if math.Abs(ratio-.5) > 1e-6 {
+		t.Fatalf("double click left ratio %g, want .5", ratio)
+	}
+	if _, ok := a.state.Settings.WorkspaceLayouts[a.projectID]; !ok {
+		t.Fatal("the reset was not saved")
+	}
+}
+
+// A column too narrow for two conversation leaves shows the active one alone,
+// and widening it brings the split back exactly where it was (section 12).
+func TestNarrowWindowDegradesToSingleLeaf(t *testing.T) {
+	a, tt, leaves := splitTestApp(t)
+	active := a.paneRegion().active
+	inactive := leaves[0].ID
+	if inactive == active {
+		inactive = leaves[1].ID
+	}
+	tt.Resize(600, 700)
+	tt.Frame()
+	// One leaf means today's frame: no header and no seam. The inactive
+	// conversation has no close control and no summary on screen.
+	inactiveTitle := a.paneTitle(a.sessionOfLeaf(inactive), true)
+	if _, ok := tt.Find(paneCloseName(inactiveTitle)); ok {
+		t.Fatal("the degraded column still drew the inactive leaf's header")
+	}
+	if tt.HasText("This conversation is gone") {
+		t.Fatal("the degraded column drew a placeholder")
+	}
+	// The active conversation fills the whole column.
+	if !tt.HasText("Message") {
+		t.Fatal("the degraded column lost its conversation")
+	}
+	// The tree itself is untouched: the split is a display decision, not an
+	// edit, so widening brings both leaves back.
+	if kept := worklayout.Leaves(a.paneRegion().tree); len(kept) != 2 {
+		t.Fatalf("degrading edited the tree down to %d leaves", len(kept))
+	}
+	tt.Resize(1600, 880)
+	tt.Frame()
+	if got := worklayout.Leaves(a.paneRegion().tree); len(got) != 2 {
+		t.Fatalf("the tree lost its leaves: %d", len(got))
+	}
+	// Both headers are back, so both leaves draw.
+	for _, leaf := range leaves {
+		title := a.paneTitle(a.sessionOfLeaf(leaf.ID), true)
+		if _, ok := tt.Find(paneCloseName(title)); !ok {
+			t.Fatalf("widening did not bring back leaf %s", leaf.ID)
+		}
+	}
+}
+
+// A conversation that was archived leaves its leaf in place: the layout is not
+// reflowed, and the leaf offers the close control that takes it out (section 9).
+func TestArchivedConversationKeepsItsLeaf(t *testing.T) {
+	app := testApp(t, "default")
+	tt := ui.NewTester(app.View, 1600, 880)
+	app.sidebar = false
+	tt.Frame()
+	// chat-9 is archived in the fixture, so a leaf pointing at it is dangling.
+	app.selectSession("chat-0")
+	app.openSessionBeside("chat-9")
+	tt.Frame()
+	leaves := worklayout.Leaves(app.paneRegion().tree)
+	if len(leaves) != 2 {
+		t.Fatalf("the split holds %d leaves", len(leaves))
+	}
+	if !tt.HasText("This conversation is gone") {
+		t.Fatal("the dangling leaf has no placeholder")
+	}
+	// The fixture language is English, so the placeholder's header names the
+	// leaf the way the view does.
+	danglingTitle := "Missing conversation"
+	if _, ok := tt.Find(paneCloseName(danglingTitle)); !ok {
+		t.Fatal("the dangling leaf offers no close control")
+	}
+	// The rest of the layout stays where it was: the archived conversation
+	// does not make the other leaf grow.
+	if box := paneLeafBox(app, leaves[0].ID); math.Abs(box.W-float64(app.conversationArea().W)/2) > 1 {
+		t.Fatalf("the live leaf moved to %g", box.W)
+	}
+	if err := tt.Click(paneCloseName(danglingTitle)); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if after := worklayout.Leaves(app.paneRegion().tree); len(after) != 1 || after[0].ID != leaves[0].ID {
+		t.Fatalf("closing the dangling leaf left %+v", after)
+	}
+}
+
+// Closing a leaf cancels the window's subscription, never the host's task: the
+// run, its tools and its terminal keep going (section 9).
+func TestClosingALeafKeepsTheRun(t *testing.T) {
+	app := testApp(t, "default")
+	recorder := &recordingService{Service: app.service}
+	app.service = recorder
+	tt := ui.NewTester(app.View, 1600, 880)
+	app.sidebar = false
+	tt.Frame()
+	app.selectSession("chat-0")
+	app.openSessionBeside("chat-1")
+	tt.Frame()
+	leaves := worklayout.Leaves(app.paneRegion().tree)
+	title := app.paneTitle(app.sessionOfLeaf(leaves[1].ID), true)
+	if err := tt.Click(paneCloseName(title)); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, command := range recorder.executed {
+		if command.Kind == "message.stop" {
+			t.Fatal("closing a leaf stopped the run it was showing")
+		}
+	}
+	// The conversation itself is still there: the host owns it, not the leaf.
+	if _, ok := app.sessionByID("chat-1"); !ok {
+		t.Fatal("closing a leaf removed the conversation")
+	}
+}
+
+// A seam drag previews the divider without reflowing the content inside the
+// leaves, and the release is the one moment the content takes its new size
+// (section 4). That is what lets a terminal commit its pty size once instead of
+// on every frame of the pointer's travel.
+func TestSeamDragFreezesContentUntilTheRelease(t *testing.T) {
+	a := testApp(t, "default")
+	a.selectSession("chat-0")
+	a.sidebar, a.right, a.files = true, true, true
+	a.panelOpened = [3]uint64{1, 2, 3}
+	a.workspace.OpenSurface("terminal")
+	tt := ui.NewTester(a.View, 1320, 880)
+	tt.Frame()
+	var handle ui.Rect
+	for _, seam := range a.liveSeams() {
+		if seam.Key != string(columnRight) {
+			continue
+		}
+		box, ok := seamHandleHit(a.shellViewport(), worklayout.HandleSegment(seam.Line, seam.Crossings))
+		if ok {
+			handle = box
+		}
+	}
+	if handle.W == 0 && handle.H == 0 {
+		t.Fatal("the tools seam has no handle")
+	}
+	base := a.liveFrame().Rects[columnRight]
+	at := handle.Center()
+	tt.Press(at, 0)
+	if !a.seamDrag.active {
+		t.Fatalf("the press at %+v did not grab the tools seam (handle %+v)", at, handle)
+	}
+	tt.MoveTo(ui.Point{X: at.X + 80, Y: at.Y})
+	live := a.liveFrame().Rects[columnRight]
+	if math.Abs(live.W-base.W) < 1 {
+		t.Fatalf("the preview did not move the divider: %g", live.W)
+	}
+	if got := a.settledPaneBox(columnRight, live).W; math.Abs(got-base.W) > .5 {
+		t.Fatalf("the tools content took %g during the drag, want its %g", got, base.W)
+	}
+	tt.Release(ui.Point{X: at.X + 80, Y: at.Y})
+	committed := a.liveFrame().Rects[columnRight]
+	if got := a.settledPaneBox(columnRight, committed).W; math.Abs(got-committed.W) > .5 {
+		t.Fatalf("after the release the content is %g, want the committed %g", got, committed.W)
+	}
+	// The column width settles on the release, and the columns are saved
+	// through the pane-width settings, not through the layout's tree.
+	if math.Abs(float64(a.rightWidth)-committed.W) > .5 {
+		t.Fatalf("the released width %g did not settle at %g", a.rightWidth, committed.W)
+	}
+	if got := float64(a.rightWidth); math.Abs(got-committed.W) > .5 {
+		t.Fatalf("the store kept %g, want %g", got, committed.W)
+	}
+}
+
+// A terminal leaf needs enough columns to be worth splitting: the column floor
+// is a real constraint once a measured cell width is known (section 3).
+func TestTerminalMinimumColumnsGateASplit(t *testing.T) {
+	// A terminal cell at the fixture's 13pt mono font is about 7.8 points:
+	// sixty columns need 468, more than the 360 the kind's own floor asks.
+	c := worklayout.DefaultConstraints()
+	c.CellWidth = 7.8
+	if got, want := c.MinSize(worklayout.PaneKindTerminal).W, float64(worklayout.TerminalMinColumns)*7.8; got != want {
+		t.Fatalf("terminal floor = %g, want %g", got, want)
+	}
+	area := worklayout.Rect{W: 800, H: 600}
+	tree := &worklayout.Split{
+		Axis: worklayout.AxisHorizontal, Ratio: .5,
+		First:  &worklayout.Leaf{Kind: worklayout.PaneKindSession, ID: "conversation-1"},
+		Second: &worklayout.Leaf{Kind: worklayout.PaneKindTerminal, ID: "terminal-1"},
+	}
+	c.Area = area
+	// 800 points cannot hold the conversation's 360 and the terminal's 468
+	// columns at any ratio.
+	if _, _, ok := worklayout.RatioLimits(tree, area, nil, c); ok {
+		t.Fatal("a split that cannot hold sixty columns reported usable limits")
+	}
+	// Without a measured cell width the terminal's own 360 floor applies and
+	// the same layout is fine: 800 holds 360 and 360.
+	c.CellWidth = 0
+	if _, _, ok := worklayout.RatioLimits(tree, area, nil, c); !ok {
+		t.Fatal("the terminal's own minimum refused an 800 point split")
+	}
+}
+
+// Closing a leaf releases only the images no other leaf still shows (section 9):
+// two leaves on one screenshot, the close of one, and the picture stays.
+func TestClosingALeafKeepsMediaAnotherLeafShows(t *testing.T) {
+	resetMediaHoldings()
+	resetMediaCache()
+	t.Cleanup(func() {
+		resetMediaHoldings()
+		resetMediaCache()
+	})
+	ref := "asset://screenshots/two-leaves.png"
+	storeMedia(ref, media{bytes: 1})
+	retainMedia("conversation-1", []string{ref})
+	retainMedia("conversation-2", []string{ref})
+	releaseMedia("conversation-1")
+	if !hasMedia(ref) {
+		t.Fatal("closing one leaf dropped an image another leaf still shows")
+	}
+	if !mediaRetainedBy(ref) {
+		t.Fatal("the remaining leaf lost its claim on the image")
+	}
+	releaseMedia("conversation-2")
+	if hasMedia(ref) {
+		t.Fatal("the image stayed cached after its last leaf closed")
+	}
+	if mediaRetainedBy(ref) {
+		t.Fatal("an unclaimed image kept a holder")
+	}
+}
+
+// Eviction never takes an image a leaf is still showing: letting it go would
+// blank a picture the user is looking at.
+func TestEvictionSkipsImagesALeafShows(t *testing.T) {
+	resetMediaHoldings()
+	resetMediaCache()
+	t.Cleanup(func() {
+		resetMediaHoldings()
+		resetMediaCache()
+	})
+	held := "asset://screenshots/first.png"
+	storeMedia(held, media{bytes: 1})
+	retainMedia("conversation-1", []string{held})
+	for i := 0; i < mediaCacheLimit+4; i++ {
+		storeMedia(fmt.Sprintf("asset://screenshots/%d.png", i), media{bytes: 1})
+	}
+	if !hasMedia(held) {
+		t.Fatal("eviction took an image a leaf was still showing")
+	}
+}
+
+// Each leaf keeps its own scroll, and closing a leaf discards only its own:
+// switching back to a leaf finds its position, not the other's (section 10).
+func TestEachLeafKeepsItsOwnScroll(t *testing.T) {
+	a, tt, leaves := splitTestApp(t)
+	for _, leaf := range leaves {
+		_ = a.paneScroll(leaf.ID)
+	}
+	if a.paneScroll(leaves[0].ID) == a.paneScroll(leaves[1].ID) {
+		t.Fatal("two leaves share one scroll")
+	}
+	tt.Frame()
+	if a.messages != a.paneScroll(a.paneRegion().active) {
+		t.Fatal("the active leaf did not render with its own scroll")
+	}
+	other := leaves[0].ID
+	if other == a.paneRegion().active {
+		other = leaves[1].ID
+	}
+	a.activatePane(other)
+	tt.Frame()
+	if a.messages != a.paneScroll(other) {
+		t.Fatal("switching leaves did not switch the scroll")
+	}
+	// The tail state is the leaf's own: each starts following the tail.
+	if !a.paneScroll(other).viewport().atEnd {
+		t.Fatal("the activated leaf did not start at its own tail")
+	}
+	a.closePane(other)
+	if _, ok := a.paneScrolls[other]; ok {
+		t.Fatal("closing a leaf kept its scroll state")
+	}
+}
+
+// openConversationLeaves opens n conversation leaves in a conversation column
+// that has no sidebar, and returns their leaves in window order.
+func openConversationLeaves(t *testing.T, n int, width, height float32) (*App, *ui.Tester, []worklayout.Leaf) {
+	t.Helper()
+	a := testApp(t, "default")
+	a.sidebar, a.right, a.files = false, false, false
+	tt := ui.NewTester(a.View, width, height)
+	tt.Frame()
+	a.selectSession("chat-0")
+	for i := 1; i < n; i++ {
+		// Every pair splits the roomiest leaf, so four leaves fit where
+		// repeated halves of one leaf would not.
+		target := a.roomiestPane()
+		if _, ok := a.splitPane(target, worklayout.SideRight, fmt.Sprintf("chat-%d", i)); !ok {
+			t.Fatalf("leaf %d did not fit beside %s", i, target)
+		}
+		a.selectSession(fmt.Sprintf("chat-%d", i))
+		tt.Frame()
+	}
+	leaves := worklayout.Leaves(a.paneRegion().tree)
+	if len(leaves) != n {
+		t.Fatalf("opened %d leaves, want %d", len(leaves), n)
+	}
+	return a, tt, leaves
+}
+
+// conversationSeamCount is how many conversation dividers are on screen.
+func conversationSeamCount(tt *ui.Tester) int {
+	count := 0
+	for _, info := range tt.AccessAll() {
+		if info.Role == ui.RoleSplitter && info.Name == "Conversation divider" {
+			count++
+		}
+	}
+	return count
+}
+
+// Three and four conversation leaves tile the column without a gap, expose one
+// divider per pair, and keep every leaf's own width above its minimum.
+func TestConversationRegionThreeAndFourLeaves(t *testing.T) {
+	for _, n := range []int{3, 4} {
+		t.Run(fmt.Sprintf("%d leaves", n), func(t *testing.T) {
+			a, tt, leaves := openConversationLeaves(t, n, 2000, 880)
+			area := a.conversationArea()
+			rects := worklayout.Layout(a.paneRegion().tree, area)
+			total := float64(0)
+			for _, leaf := range leaves {
+				rect, ok := rects[leaf.ID]
+				if !ok {
+					t.Fatalf("leaf %s has no rect", leaf.ID)
+				}
+				if rect.W < worklayout.SessionMinWidth-.5 {
+					t.Fatalf("leaf %s is %g wide, under the minimum", leaf.ID, rect.W)
+				}
+				total += rect.W
+			}
+			if math.Abs(total-area.W) > .5 {
+				t.Fatalf("the leaves tile %g of %g", total, area.W)
+			}
+			// Edges meet: each leaf starts where the previous one ends.
+			for i := 1; i < len(leaves); i++ {
+				if rects[leaves[i].ID].X != rects[leaves[i-1].ID].Right() {
+					t.Fatalf("leaf %d starts at %g, the previous ends at %g",
+						i, rects[leaves[i].ID].X, rects[leaves[i-1].ID].Right())
+				}
+			}
+			if got := conversationSeamCount(tt); got != n-1 {
+				t.Fatalf("the region exposes %d dividers, want %d", got, n-1)
+			}
+			// A window that cannot hold the leaves shows one alone.
+			tt.Resize(700, 700)
+			tt.Frame()
+			if worklayout.Leaves(a.paneRegion().tree)[0].ID != leaves[0].ID {
+				t.Fatal("degrading reordered the tree")
+			}
+			if got := conversationSeamCount(tt); got != 0 {
+				t.Fatalf("the degraded column kept %d dividers", got)
+			}
+			tt.Resize(2000, 880)
+			tt.Frame()
+			if got := conversationSeamCount(tt); got != n-1 {
+				t.Fatalf("widening restored %d dividers, want %d", got, n-1)
+			}
+		})
+	}
+}
+
+// A drag that crosses many steps keeps the leaves tiling the column, with no
+// jump and no overlap: the geometry is derived from the pointer's travel from
+// where the gesture started, not from the previous frame.
+func TestContinuousSeamDragStaysStable(t *testing.T) {
+	a, tt, leaves := openConversationLeaves(t, 3, 1600, 880)
+	divider, ok := tt.Find("Conversation divider")
+	if !ok {
+		t.Fatal("the conversation seam has no handle")
+	}
+	area := a.conversationArea()
+	start := divider.Center()
+	tt.Press(start, 0)
+	previous := float64(0)
+	for i := 1; i <= 20; i++ {
+		tt.MoveTo(ui.Point{X: start.X + float32(i*12), Y: start.Y})
+		rects := worklayout.Layout(a.paneRegion().tree, area)
+		first := rects[leaves[0].ID].W
+		// A step never narrows the leaf it moves: a pointer that reached the
+		// limit holds it instead of bouncing back and forth.
+		if i > 1 && first < previous-1e-9 {
+			t.Fatalf("step %d: the first leaf narrowed to %g from %g", i, first, previous)
+		}
+		previous = first
+		total := float64(0)
+		for _, leaf := range leaves {
+			rect := rects[leaf.ID]
+			if rect.W < worklayout.SessionMinWidth-.5 {
+				t.Fatalf("step %d: leaf %s fell to %g", i, leaf.ID, rect.W)
+			}
+			total += rect.W
+		}
+		if math.Abs(total-area.W) > .5 {
+			t.Fatalf("step %d: the leaves tile %g of %g", i, total, area.W)
+		}
+		for j := 1; j < len(leaves); j++ {
+			if rects[leaves[j].ID].X != rects[leaves[j-1].ID].Right() {
+				t.Fatalf("step %d: a gap opened before leaf %d", i, j)
+			}
+		}
+	}
+	tt.Release(ui.Point{X: start.X + 240, Y: start.Y})
+	if _, ok := a.state.Settings.WorkspaceLayouts[a.projectID]; !ok {
+		t.Fatal("the drag did not save on release")
+	}
+}
+
+// The region draws with a large system text scale: the headers and the divider
+// keep their places and nothing overlaps.
+func TestConversationRegionAtLargeText(t *testing.T) {
+	a := testApp(t, "default")
+	a.sidebar = false
+	tt := ui.NewTesterWith(a.View, 1600, 880, ui.TesterOptions{Preferences: ui.Preferences{TextScale: 2}})
+	tt.Frame()
+	a.selectSession("chat-0")
+	a.openSessionBeside("chat-1")
+	tt.Frame()
+	leaves := worklayout.Leaves(a.paneRegion().tree)
+	if len(leaves) != 2 {
+		t.Fatalf("large text opened %d leaves", len(leaves))
+	}
+	rects := worklayout.Layout(a.paneRegion().tree, a.conversationArea())
+	if rects[leaves[1].ID].X != rects[leaves[0].ID].Right() {
+		t.Fatal("the scaled headers opened a gap between the leaves")
+	}
+	if got := conversationSeamCount(tt); got != 1 {
+		t.Fatalf("large text exposes %d dividers", got)
+	}
+	for _, leaf := range leaves {
+		title := a.paneTitle(a.sessionOfLeaf(leaf.ID), true)
+		if _, ok := tt.Find(paneCloseName(title)); !ok {
+			t.Fatalf("leaf %s lost its header at 2x text", leaf.ID)
+		}
+	}
+}

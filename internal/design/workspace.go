@@ -43,8 +43,11 @@ const (
 	// conversation it holds.
 	WorkspacePanePlaceholderIcon float32 = 20
 	// WorkspacePaneNarrowWidth is the leaf width below which a header drops its
-	// branch and keeps the conversation name and the grip (section 5).
-	WorkspacePaneNarrowWidth float32 = 320
+	// branch and keeps the conversation name and the grip (section 5). A
+	// conversation leaf never goes below SessionMinWidth, so the value sits
+	// just above it: a leaf at its own minimum is the narrow case, and it must
+	// still name itself.
+	WorkspacePaneNarrowWidth float32 = 380
 )
 
 // A drop preview (docs/workspace-split.md section 6) paints two shapes that must

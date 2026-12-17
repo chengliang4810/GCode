@@ -1,0 +1,368 @@
+package desktop
+
+import (
+	"maps"
+	"reflect"
+	"strconv"
+	"strings"
+
+	"gcode/internal/contracts"
+	"gcode/internal/worklayout"
+	"github.com/egoist/mygo/ui"
+)
+
+// The conversation column's layout is a display projection
+// (docs/workspace-split.md section 9): it lives in the UI, it is saved per
+// project, and it is written once a change ends rather than on every frame of a
+// drag. This file owns that state: the snapshot the undo stack holds, the saved
+// tree's encoding, and the move between projects.
+
+// paneHistoryDepth is how many layout changes the undo stack keeps (section 11).
+// Content edits - a reference chip, a draft - never enter it.
+const paneHistoryDepth = 10
+
+// paneLayoutSnapshot is one point in the layout's history: the tree, the
+// conversation each leaf showed, the active leaf and the next pane number.
+type paneLayoutSnapshot struct {
+	tree     worklayout.Tree
+	sessions map[worklayout.PaneID]string
+	active   worklayout.PaneID
+	next     int
+}
+
+// rememberPaneLayout pushes the layout a change is about to replace. It is called
+// before the tree moves, so one undo returns the exact arrangement the user had,
+// and the stack keeps the documented ten steps.
+func (a *App) rememberPaneLayout(tree worklayout.Tree) {
+	region := a.paneRegion()
+	if tree == nil || region.tree == nil {
+		return
+	}
+	a.paneUndo = append(a.paneUndo, paneLayoutSnapshot{
+		tree:     tree,
+		sessions: maps.Clone(region.sessions),
+		active:   region.active,
+		next:     region.next,
+	})
+	if len(a.paneUndo) > paneHistoryDepth {
+		a.paneUndo = a.paneUndo[len(a.paneUndo)-paneHistoryDepth:]
+	}
+}
+
+// commitPaneLayout ends one ratio change: the tree already holds the new
+// divider, so this writes the layout to the project's entry once.
+func (a *App) commitPaneLayout() { a.savePaneLayout() }
+
+// commitPaneStructure ends a change that added, moved or removed leaves: the
+// view is made again, because the set of leaves it draws changed.
+func (a *App) commitPaneStructure() {
+	a.markPaneLayout()
+	a.refreshPanelLayout()
+	a.savePaneLayout()
+}
+
+// undoPaneLayout puts the layout back one step and writes the restored tree.
+// It reports whether there was a step to take.
+func (a *App) undoPaneLayout(_ *ui.Context) bool {
+	if len(a.paneUndo) == 0 {
+		return false
+	}
+	snapshot := a.paneUndo[len(a.paneUndo)-1]
+	a.paneUndo = a.paneUndo[:len(a.paneUndo)-1]
+	a.restorePaneLayout(snapshot)
+	return true
+}
+
+// restorePaneLayout applies one snapshot: the tree, its conversations and the
+// leaf that held the focus. A restored leaf keeps its own conversation, so undo
+// never moves a conversation into another pane's place.
+func (a *App) restorePaneLayout(snapshot paneLayoutSnapshot) {
+	region := &sessionPaneRegion{
+		tree:     snapshot.tree,
+		sessions: maps.Clone(snapshot.sessions),
+		active:   snapshot.active,
+		next:     snapshot.next,
+	}
+	if _, ok := region.sessions[region.active]; !ok {
+		if leaves := worklayout.Leaves(region.tree); len(leaves) > 0 {
+			region.active = leaves[0].ID
+		}
+	}
+	a.panes = region
+	a.markPaneLayout()
+	a.refreshPanelLayout()
+	if session, ok := region.sessions[region.active]; ok && session != a.sessionID {
+		a.selectSession(session)
+	}
+	a.savePaneLayout()
+}
+
+// savePaneLayout writes the current tree into this project's saved layout. A
+// change that left the saved tree as it was writes nothing: the store hears of
+// a layout once its change ends, not on every step of it.
+func (a *App) savePaneLayout() {
+	if a.projectID == "" || a.panes == nil || a.panes.tree == nil {
+		return
+	}
+	layout := contracts.WorkspaceLayout{
+		Version: contracts.WorkspaceLayoutVersion,
+		Root:    encodePaneLayout(a.panes.tree, a.panes.sessions),
+		Active:  string(a.panes.active),
+	}
+	if saved, ok := a.state.Settings.WorkspaceLayouts[a.projectID]; ok && reflect.DeepEqual(saved, layout) {
+		return
+	}
+	if a.state.Settings.WorkspaceLayouts == nil {
+		a.state.Settings.WorkspaceLayouts = map[string]contracts.WorkspaceLayout{}
+	}
+	a.state.Settings.WorkspaceLayouts[a.projectID] = layout
+	a.saveSettings()
+}
+
+// loadPaneLayout restores one project's saved layout, or opens a single leaf
+// holding the conversation the window already shows. A layout the reader cannot
+// trust - another version, a damaged tree - is replaced by that single leaf
+// instead of half-drawn.
+func (a *App) loadPaneLayout(project string, focusSaved bool) {
+	a.paneUndo = nil
+	seed := a.sessionID
+	if !a.sessionInProject(seed, project) {
+		// A leaf of another project's conversation would drag the window
+		// back to that project on the next selection, so a fresh
+		// layout opens on the canvas instead.
+		seed = ""
+	}
+	layout, ok := a.state.Settings.WorkspaceLayouts[project]
+	if !ok || layout.Version != contracts.WorkspaceLayoutVersion {
+		a.openPaneLayout(newPaneRegion(seed), focusSaved)
+		return
+	}
+	tree, sessions, ok := decodePaneLayout(layout.Root)
+	if !ok {
+		a.openPaneLayout(newPaneRegion(seed), focusSaved)
+		return
+	}
+	region := &sessionPaneRegion{tree: tree, sessions: sessions, next: nextPaneNumber(sessions)}
+	region.active = worklayout.PaneID(layout.Active)
+	if _, ok := sessions[region.active]; !ok {
+		region.active = worklayout.Leaves(tree)[0].ID
+	}
+	a.openPaneLayout(region, focusSaved)
+}
+
+// openPaneLayout installs one region. focusSaved re-selects the conversation
+// the saved layout had active, which is what a project switch does; otherwise
+// the conversation the window is already on takes the active leaf, so a
+// navigation never jumps away from the row the user pressed.
+func (a *App) openPaneLayout(region *sessionPaneRegion, focusSaved bool) {
+	previous := a.panes
+	a.panes = region
+	a.markPaneLayout()
+	// A project switch that lands on the same arrangement - one leaf showing
+	// the canvas - needs no rebuilt view: a rebuild in the middle of another
+	// surface's scroll would move what that surface was revealing.
+	if previous == nil || !samePaneArrangement(previous, region) {
+		a.refreshPanelLayout()
+	}
+	if !focusSaved {
+		a.rememberPaneSelection(a.sessionID)
+		return
+	}
+	session, ok := region.sessions[region.active]
+	if !ok || session == a.sessionID || !a.sessionInProject(session, a.projectID) {
+		return
+	}
+	a.selectSession(session)
+}
+
+// samePaneArrangement reports whether two regions draw the same leaves holding
+// the same conversations, which is what makes a switch invisible.
+func samePaneArrangement(a, b *sessionPaneRegion) bool {
+	before, after := worklayout.Leaves(a.tree), worklayout.Leaves(b.tree)
+	if len(before) != len(after) {
+		return false
+	}
+	for i := range before {
+		if before[i] != after[i] || a.sessions[before[i].ID] != b.sessions[after[i].ID] {
+			return false
+		}
+	}
+	return true
+}
+
+// sessionInProject reports whether a conversation belongs to the project whose
+// layout is being opened.
+func (a *App) sessionInProject(session, project string) bool {
+	if session == "" {
+		return true
+	}
+	for _, s := range a.state.Sessions {
+		if s.ID == session {
+			return s.ProjectID == project
+		}
+	}
+	return false
+}
+
+// switchPaneLayout saves the project being left and restores the one being
+// entered, so switching projects switches the layout with it (section 9).
+func (a *App) switchPaneLayout(project string) {
+	a.savePaneLayout()
+	a.loadPaneLayout(project, true)
+}
+
+// prunePaneLayouts drops the layouts of projects the host no longer has, which is
+// what keeps a deleted project from leaving its tree behind.
+func (a *App) prunePaneLayouts(projects []contracts.Project) {
+	layouts := a.state.Settings.WorkspaceLayouts
+	if len(layouts) == 0 {
+		return
+	}
+	keep := make(map[string]bool, len(projects))
+	for _, project := range projects {
+		keep[project.ID] = true
+	}
+	pruned := false
+	for project := range layouts {
+		if keep[project] {
+			continue
+		}
+		delete(layouts, project)
+		pruned = true
+	}
+	if pruned {
+		a.saveSettings()
+	}
+}
+
+// encodePaneLayout turns a tree into the saved shape: a leaf carries its pane,
+// its kind and the conversation it shows, a split carries its axis and ratio.
+func encodePaneLayout(tree worklayout.Tree, sessions map[worklayout.PaneID]string) contracts.WorkspaceLayoutNode {
+	switch node := tree.(type) {
+	case *worklayout.Leaf:
+		return contracts.WorkspaceLayoutNode{
+			Pane: string(node.ID), Kind: paneKindName(node.Kind), Session: sessions[node.ID],
+		}
+	case *worklayout.Split:
+		first := encodePaneLayout(node.First, sessions)
+		second := encodePaneLayout(node.Second, sessions)
+		return contracts.WorkspaceLayoutNode{
+			Axis:   paneAxisName(node.Axis),
+			Ratio:  node.Ratio,
+			First:  &first,
+			Second: &second,
+		}
+	}
+	return contracts.WorkspaceLayoutNode{}
+}
+
+// decodePaneLayout reads a saved tree and the conversations its leaves showed.
+// A node that mixes a leaf with split children, names an unknown kind, repeats a
+// pane ID or lacks one of its two children is refused whole.
+func decodePaneLayout(node contracts.WorkspaceLayoutNode) (worklayout.Tree, map[worklayout.PaneID]string, bool) {
+	sessions := map[worklayout.PaneID]string{}
+	tree, ok := decodePaneNode(node, sessions)
+	if !ok || tree == nil {
+		return nil, nil, false
+	}
+	if len(sessions) == 0 {
+		return nil, nil, false
+	}
+	return tree, sessions, true
+}
+
+func decodePaneNode(node contracts.WorkspaceLayoutNode, sessions map[worklayout.PaneID]string) (worklayout.Tree, bool) {
+	if node.Pane != "" {
+		if node.First != nil || node.Second != nil {
+			return nil, false
+		}
+		kind, ok := paneKindOf(node.Kind)
+		if !ok {
+			return nil, false
+		}
+		id := worklayout.PaneID(node.Pane)
+		if _, exists := sessions[id]; exists {
+			return nil, false
+		}
+		sessions[id] = node.Session
+		return &worklayout.Leaf{Kind: kind, ID: id}, true
+	}
+	if node.First == nil || node.Second == nil {
+		return nil, false
+	}
+	axis, ok := paneAxisOf(node.Axis)
+	if !ok {
+		return nil, false
+	}
+	ratio := node.Ratio
+	if !(ratio > 0 && ratio < 1) {
+		ratio = .5
+	}
+	first, ok := decodePaneNode(*node.First, sessions)
+	if !ok {
+		return nil, false
+	}
+	second, ok := decodePaneNode(*node.Second, sessions)
+	if !ok {
+		return nil, false
+	}
+	return &worklayout.Split{Axis: axis, Ratio: ratio, First: first, Second: second}, true
+}
+
+// paneKindName and paneKindOf spell a leaf's kind for the saved layout.
+func paneKindName(kind worklayout.PaneKind) string {
+	switch kind {
+	case worklayout.PaneKindTerminal:
+		return "terminal"
+	case worklayout.PaneKindWorkspace:
+		return "workspace"
+	default:
+		return "session"
+	}
+}
+
+func paneKindOf(name string) (worklayout.PaneKind, bool) {
+	switch name {
+	case "session":
+		return worklayout.PaneKindSession, true
+	case "terminal":
+		return worklayout.PaneKindTerminal, true
+	case "workspace":
+		return worklayout.PaneKindWorkspace, true
+	}
+	return 0, false
+}
+
+// paneAxisName and paneAxisOf spell a split's orientation.
+func paneAxisName(axis worklayout.Axis) string {
+	if axis == worklayout.AxisVertical {
+		return "vertical"
+	}
+	return "horizontal"
+}
+
+func paneAxisOf(name string) (worklayout.Axis, bool) {
+	switch name {
+	case "horizontal":
+		return worklayout.AxisHorizontal, true
+	case "vertical":
+		return worklayout.AxisVertical, true
+	}
+	return 0, false
+}
+
+// nextPaneNumber is the first pane number a restored layout may mint, so a new
+// leaf never shadows one the layout already holds.
+func nextPaneNumber(sessions map[worklayout.PaneID]string) int {
+	next := 1
+	for pane := range sessions {
+		index, ok := strings.CutPrefix(string(pane), "conversation-")
+		if !ok {
+			continue
+		}
+		if number, err := strconv.Atoi(index); err == nil && number >= next {
+			next = number + 1
+		}
+	}
+	return next
+}

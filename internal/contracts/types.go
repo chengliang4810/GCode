@@ -462,6 +462,10 @@ type Settings struct {
 	RightPaneWidth  float64 `json:"rightPaneWidth"`
 	SidebarGrouping string  `json:"sidebarGrouping"`
 	ShowIcons       bool    `json:"showIcons"`
+	// WorkspaceLayouts holds the conversation column's split tree per project
+	// (docs/workspace-split.md section 9). Switching projects switches the
+	// layout with it, and deleting a project drops its entry.
+	WorkspaceLayouts map[string]WorkspaceLayout `json:"workspaceLayouts,omitempty"`
 }
 
 // PersonalizationSettings holds opt-in agent-behavior features. Memory stays

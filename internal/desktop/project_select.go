@@ -57,7 +57,11 @@ func (a *App) projectSelectRows(text string) []contracts.Project {
 }
 
 func (a *App) selectComposerProject(p contracts.Project) {
+	// Switching projects switches the layout with it: the project being
+	// left keeps its tree, the one entered restores its own (section 9).
+	a.savePaneLayout()
 	a.projectID, a.deviceID, a.branch = p.ID, p.DeviceID, p.Branch
+	a.loadPaneLayout(p.ID, true)
 	a.projectMenuSignal().Set(false)
 	a.branchMenu = false
 	a.deviceMenuSignal().Set(false)

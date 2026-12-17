@@ -57,6 +57,47 @@ func (a *App) markPaneLayout() {
 // new-conversation canvas, which is a conversation too.
 func (a *App) paneSession(pane worklayout.PaneID) string { return a.paneRegion().sessions[pane] }
 
+// paneScroll is the scroll of one leaf (section 10): each leaf keeps its own
+// position and whether it is following the tail, so switching back to a leaf
+// finds it where it was left.
+func (a *App) paneScroll(pane worklayout.PaneID) *transcriptScroll {
+	if a.paneScrolls == nil {
+		a.paneScrolls = map[worklayout.PaneID]*transcriptScroll{}
+	}
+	if scroll, ok := a.paneScrolls[pane]; ok {
+		return scroll
+	}
+	scroll := newTranscriptScroll()
+	a.paneScrolls[pane] = scroll
+	return scroll
+}
+
+// retainPaneMedia registers the images one leaf shows, so the media cache
+// knows who is still using them.
+func (a *App) retainPaneMedia(pane worklayout.PaneID, session string) {
+	if session == "" {
+		return
+	}
+	retainMedia(string(pane), messageMediaRefs(a.state.Messages[session]))
+}
+
+// messageMediaRefs lists the images a conversation's entries show: the
+// attachment a user sent and the artifact a tool produced.
+func messageMediaRefs(messages []contracts.Message) []string {
+	var refs []string
+	for _, message := range messages {
+		for _, block := range message.Blocks {
+			if block.Attachment != nil && block.Attachment.AssetRef != "" {
+				refs = append(refs, block.Attachment.AssetRef)
+			}
+			if block.Artifact != nil && block.Artifact.AssetRef != "" {
+				refs = append(refs, block.Artifact.AssetRef)
+			}
+		}
+	}
+	return refs
+}
+
 // paneSessionLeaf reports the leaf showing session, if any. One leaf per session
 // is what makes an edge drop of an open conversation a move, not a second copy
 // (section 1).
@@ -117,11 +158,26 @@ func (a *App) splitPane(target worklayout.PaneID, side worklayout.Side, session 
 	if !ok {
 		return "", false
 	}
+	a.rememberPaneLayout(region.tree)
 	region.tree, region.sessions[id] = tree, session
 	region.next++
 	region.active = id
-	a.markPaneLayout()
+	a.commitPaneStructure()
 	return id, true
+}
+
+// roomiestPane is the leaf with the most room this frame, which is the one a
+// balanced split grows from.
+func (a *App) roomiestPane() worklayout.PaneID {
+	rects := worklayout.Layout(a.paneRegion().tree, a.conversationArea())
+	best := a.paneRegion().active
+	bestWidth := 0.0
+	for _, leaf := range worklayout.Leaves(a.paneRegion().tree) {
+		if width := rects[leaf.ID].W; width > bestWidth {
+			best, bestWidth = leaf.ID, width
+		}
+	}
+	return best
 }
 
 // paneSplit is the tree half of a split: the new leaf beside target, refused when
@@ -149,8 +205,9 @@ func (a *App) movePane(source, target worklayout.PaneID, side worklayout.Side) b
 	if !ok {
 		return false
 	}
+	a.rememberPaneLayout(region.tree)
 	region.tree = tree
-	a.markPaneLayout()
+	a.commitPaneStructure()
 	return true
 }
 
@@ -164,21 +221,28 @@ func (a *App) closePane(pane worklayout.PaneID) {
 	}
 	closedActive := region.active == pane
 	closedSession := region.sessions[pane]
+	// The leaf stops holding its images; a picture another leaf still shows
+	// stays decoded, and the conversation's own scroll state goes with it.
+	releaseMedia(string(pane))
+	delete(a.paneScrolls, pane)
+	a.rememberPaneLayout(region.tree)
 	region.tree = worklayout.Close(region.tree, pane)
 	delete(region.sessions, pane)
 	if len(region.sessions) == 0 {
+		// Closing the last leaf closes the subscription only: the host
+		// keeps the task, the tools and the terminal running (section 9).
 		a.panes = newPaneRegion("")
-		a.markPaneLayout()
+		a.commitPaneStructure()
 		a.selectSession("")
 		return
 	}
 	if !closedActive {
-		a.markPaneLayout()
+		a.commitPaneStructure()
 		return
 	}
 	leaves := worklayout.Leaves(region.tree)
 	region.active = leaves[0].ID
-	a.markPaneLayout()
+	a.commitPaneStructure()
 	if session := region.sessions[region.active]; session != closedSession {
 		a.selectSession(session)
 	}
@@ -196,6 +260,37 @@ func (a *App) openSessionBeside(session string) {
 	if _, ok := a.splitPane(region.active, worklayout.SideRight, session); ok {
 		a.selectSession(session)
 	}
+}
+
+// focusPaneBy moves the focus one leaf along the region: the keyboard path
+// between split conversations, which needs no pointer at all. The tools
+// workspace's terminal owns its own keys while it is on screen, so these never
+// fire under it (section 11).
+func (a *App) focusPaneBy(delta int) {
+	if a.terminalOwnsKeys() {
+		return
+	}
+	leaves := worklayout.Leaves(a.paneRegion().tree)
+	if len(leaves) < 2 {
+		return
+	}
+	active := 0
+	for i, leaf := range leaves {
+		if leaf.ID == a.paneRegion().active {
+			active = i
+			break
+		}
+	}
+	next := leaves[(active+delta+len(leaves))%len(leaves)]
+	a.activatePane(next.ID)
+}
+
+// terminalOwnsKeys reports that the tools workspace is showing a terminal,
+// which means the keyboard belongs to the shell running in it: Ctrl+Alt+arrow
+// would be swallowed before the leaf could switch, so the window's own pane
+// keys stand aside.
+func (a *App) terminalOwnsKeys() bool {
+	return a.fit.Right && a.rightExpanded && a.workspace.ActiveKind() == "terminal"
 }
 
 // activatePane focuses one leaf's conversation, which is what makes it the active
@@ -247,7 +342,14 @@ func (a *App) paneOrigin(header bool) float32 {
 // two leaves get a header each and one seam between them.
 func (a *App) sessionPaneRegionView(band float32) {
 	region := a.paneRegion()
-	leaves := worklayout.Leaves(region.tree)
+	tree := region.tree
+	// A conversation column too narrow for two leaves shows the active one
+	// alone (section 12). The tree keeps both, so widening the window brings
+	// the split back exactly where the user left it.
+	if len(worklayout.Leaves(tree)) > 1 && a.conversationArea().W < 2*worklayout.SessionMinWidth {
+		tree = &worklayout.Leaf{Kind: worklayout.PaneKindSession, ID: region.active}
+	}
+	leaves := worklayout.Leaves(tree)
 	// One leaf keeps today's conversation, edge to edge below the title bar,
 	// with no header and no seam; two leaves get a header each and one seam.
 	lone := len(leaves) < 2
@@ -263,14 +365,16 @@ func (a *App) sessionPaneRegionView(band float32) {
 		return worklayout.Rect{W: chat.W, H: height}
 	}
 	rects := func() map[worklayout.PaneID]worklayout.Rect {
-		return worklayout.Layout(region.tree, area())
+		return worklayout.Layout(tree, area())
 	}
 	box := ui.Box().Key("conversation-panes").Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0),
 	)
+	hovered := a.paneSeamHover()
 	box.DrawOver(func(p *ui.Painter, _ ui.Rect) {
 		if !lone {
-			a.paintPaneSeams(p, area(), region.tree, origin)
+			a.paintPaneSeams(p, area(), tree, origin)
+			a.paintPaneSeamHandles(p, area(), tree, origin, hovered.Peek())
 		}
 		a.paintPaneDrop(p, rects(), origin)
 	})
@@ -278,9 +382,15 @@ func (a *App) sessionPaneRegionView(band float32) {
 		for _, leaf := range leaves {
 			a.sessionPaneLeaf(leaf, rects, band, origin, !lone)
 		}
+		if !lone {
+			for _, seam := range worklayout.Seams(tree, area()) {
+				a.sessionPaneSeamHandle(seam.Path, area, origin, hovered)
+			}
+		}
 	})
 	ui.Effect(func() {
 		revision.Get()
+		hovered.Get()
 		box.Repaint()
 	})
 }
@@ -289,7 +399,21 @@ func (a *App) sessionPaneRegionView(band float32) {
 // it holds. The active leaf draws the live conversation; every other one draws
 // the summary section 10 asks for instead of a second full transcript.
 func (a *App) sessionPaneLeaf(leaf worklayout.Leaf, rects func() map[worklayout.PaneID]worklayout.Rect, band, origin float32, header bool) {
-	session, present := a.sessionByID(a.paneSession(leaf.ID))
+	shown := a.paneSession(leaf.ID)
+	session, found := a.sessionByID(shown)
+	// A leaf holds either a conversation or the new-conversation canvas, which
+	// is a conversation too. A conversation that was deleted or archived
+	// leaves its leaf in place (section 9): the leaf shows a placeholder and a
+	// close control instead of reflowing the layout around an empty hole.
+	//
+	// The active leaf keeps drawing the conversation view for a deleted
+	// conversation: the view already handles a conversation that is no longer
+	// in the snapshot, and a canvas must keep its composer. An archived one
+	// does not: its leaf is the placeholder, because there is nothing left to
+	// talk to.
+	canvas := shown == ""
+	archived := found && session.Archived
+	present := canvas || (found && !archived)
 	id := leaf.ID
 	box := ui.Box().Key("conversation-leaf:"+string(id)).Style(
 		s.Position(s.Absolute),
@@ -300,6 +424,9 @@ func (a *App) sessionPaneLeaf(leaf worklayout.Leaf, rects func() map[worklayout.
 		s.MinWidth(0), s.MinHeight(0), s.Overflow(s.Clip),
 	)
 	a.bindPaneDrop(box, leaf, rects, origin)
+	// A leaf holds its conversation's images for as long as it exists
+	// (section 9): closing one releases only what no other leaf still shows.
+	a.retainPaneMedia(id, a.paneSession(id))
 	box.Children(func() {
 		if header {
 			a.sessionPaneHeader(leaf, session, present, func() float32 { return float32(rects()[id].W) })
@@ -310,12 +437,15 @@ func (a *App) sessionPaneLeaf(leaf worklayout.Leaf, rects func() map[worklayout.
 			padding = band
 		}
 		ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.Padding(padding, 0, 0, 0), s.MinWidth(0), s.MinHeight(0)).Children(func() {
-			shown := a.paneSession(id)
 			ui.DynamicOn(func() string {
 				a.activeSessionSignal().Get()
 				return a.sessionID
 			}, func(active string) {
-				if active == shown {
+				if active == shown && !archived {
+					// The active leaf draws its conversation with its own
+					// scroll: position and tail-following are the leaf's
+					// state, not the window's (section 10).
+					a.messages = a.paneScroll(id)
 					a.selectedChatView()
 					return
 				}
@@ -386,22 +516,38 @@ func (a *App) paneGrip(leaf worklayout.Leaf, hovered *ui.Signal[bool]) {
 // draws (section 10): the header keeps naming it and its activity, while the
 // body stays a summary instead of a second full transcript. Pressing it makes
 // the leaf active.
+//
+// A leaf whose conversation was deleted or archived (present false) draws the
+// placeholder section 9 asks for: a shape that says "gone", one line of text
+// naming why, and the close control that takes the leaf out of the layout.
 func (a *App) sessionPaneSummary(leaf worklayout.Leaf, session contracts.Session, present bool) {
+	title := a.paneTitle(session, present)
 	label := tr("Open conversation")
-	if title := a.paneTitle(session, present); title != "" {
+	if title != "" {
 		label += " " + title
 	}
 	button := ui.Box().Key("pane-summary:"+string(leaf.ID)).Label(label).Role(ui.RoleButton).Focusable().
 		Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center))
-	button.OnClick(func() { a.activatePane(leaf.ID) })
-	button.Children(func() {
+	button.OnClick(func() {
 		if present {
-			ui.Box().Style(s.TextColor(a.palette.Faint)).Children(func() {
-				icon("chat-round-line", design.WorkspacePanePlaceholderIcon)
-			})
-			return
+			a.activatePane(leaf.ID)
 		}
-		ui.Text(tr("This conversation is gone")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
+	})
+	button.Children(func() {
+		ui.Column().Style(s.Gap(8), s.Align(s.Center), s.Justify(s.Center), s.Padding(12, 0)).Children(func() {
+			if present {
+				ui.Box().Style(s.TextColor(a.palette.Faint)).Children(func() {
+					icon("chat-round-line", design.WorkspacePanePlaceholderIcon)
+				})
+				return
+			}
+			ui.Box().Style(s.TextColor(a.palette.Faint)).Children(func() {
+				icon("dismiss-circle", design.WorkspacePanePlaceholderIcon)
+			})
+			ui.Text(tr("This conversation is gone")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
+			close := inlineIconButton("close", paneCloseLabel(title)).OnClick(func() { a.closePane(leaf.ID) })
+			close.Key("pane-gone-close:" + string(leaf.ID))
+		})
 	})
 }
 

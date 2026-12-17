@@ -132,7 +132,9 @@ func TestSplitLeafHeaderAndGrip(t *testing.T) {
 }
 
 // A narrow leaf drops the branch first and keeps the conversation name and the
-// grip (section 5).
+// grip (section 5). A leaf just above its own minimum is the narrow case: the
+// window still fits two leaves, so this is the header's priority, not the
+// region's degradation.
 func TestNarrowLeafKeepsNameAndGrip(t *testing.T) {
 	a := testApp(t, "default")
 	tt := ui.NewTester(a.View, 1320, 700)
@@ -142,7 +144,7 @@ func TestNarrowLeafKeepsNameAndGrip(t *testing.T) {
 	a.sidebar = false
 	tt.Frame()
 	leaves := worklayout.Leaves(a.paneRegion().tree)
-	tt.Resize(600, 700)
+	tt.Resize(740, 700)
 	tt.Frame()
 	width := paneLeafBox(a, leaves[0].ID).W
 	if width >= float64(design.WorkspacePaneNarrowWidth) {
@@ -195,10 +197,14 @@ func TestCloseLeafPromotesItsSibling(t *testing.T) {
 	if a.sessionID != a.paneSession(leaves[1].ID) {
 		t.Fatalf("closing moved the focus to %q", a.sessionID)
 	}
+	// The sibling is alone now, so it keeps today's single-pane frame and
+	// draws no header to press: closing it goes through the same leaf
+	// operation the header would run.
 	lastTitle := a.paneTitle(a.sessionOfLeaf(leaves[1].ID), true)
-	if err := tt.Click(paneCloseName(lastTitle)); err != nil {
-		t.Fatal(err)
+	if _, ok := tt.Find(paneCloseName(lastTitle)); ok {
+		t.Fatal("a lone leaf drew a header over the window's title bar")
 	}
+	a.closePane(leaves[1].ID)
 	tt.Frame()
 	if a.sessionID != "" {
 		t.Fatalf("closing the last leaf left the focus on %q", a.sessionID)

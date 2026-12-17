@@ -1,0 +1,67 @@
+package contracts
+
+// WorkspaceLayout is the conversation column's split tree for one project
+// (docs/workspace-split.md section 9). It is a display projection: the core owns
+// sessions, tasks and files, while this records how the window arranges the
+// leaves it shows and which conversation sits in each of them.
+//
+// Ratios are relative, never pixels, so a saved layout restores at any window
+// size or DPI. The tree is stored as nested nodes rather than as an opaque
+// blob: a reader can tell a leaf from a split, and a damaged layout is refused
+// instead of crashing the column.
+type WorkspaceLayout struct {
+	// Version guards the encoding: a layout from a newer build is ignored
+	// rather than half-read.
+	Version int `json:"version,omitempty"`
+	// Root is the tree; a single leaf is a root with no children.
+	Root WorkspaceLayoutNode `json:"root"`
+	// Active is the pane that held the focus, which is what a restore
+	// re-selects. Empty means the first leaf.
+	Active string `json:"active,omitempty"`
+}
+
+// WorkspaceLayoutVersion is the encoding this build writes and accepts.
+const WorkspaceLayoutVersion = 1
+
+// WorkspaceLayoutNode is one node of a saved tree: a leaf when Pane is set, a
+// split when First and Second are.
+type WorkspaceLayoutNode struct {
+	// Pane is the leaf's stable identifier, unique within the layout.
+	Pane string `json:"pane,omitempty"`
+	// Kind is the leaf's kind: session, terminal or workspace. A saved layout
+	// keeps only the kinds this build can draw.
+	Kind string `json:"kind,omitempty"`
+	// Session is the conversation the leaf shows; empty is the
+	// new-conversation canvas, which is a conversation too.
+	Session string `json:"session,omitempty"`
+	// Axis is horizontal when the children sit side by side and vertical when
+	// they stack; Ratio is the first child's share.
+	Axis  string  `json:"axis,omitempty"`
+	Ratio float64 `json:"ratio,omitempty"`
+
+	First  *WorkspaceLayoutNode `json:"first,omitempty"`
+	Second *WorkspaceLayoutNode `json:"second,omitempty"`
+}
+
+// Clone copies a layout deeply enough that a snapshot and a draft cannot share
+// tree nodes: the settings clone runs on every command, and one layout edit must
+// never reach another project's saved entry.
+func (l WorkspaceLayout) Clone() WorkspaceLayout {
+	l.Root = *l.Root.Clone()
+	return l
+}
+
+// Clone copies one node and everything under it.
+func (n WorkspaceLayoutNode) Clone() *WorkspaceLayoutNode {
+	clone := WorkspaceLayoutNode{
+		Pane: n.Pane, Kind: n.Kind, Session: n.Session,
+		Axis: n.Axis, Ratio: n.Ratio,
+	}
+	if n.First != nil {
+		clone.First = n.First.Clone()
+	}
+	if n.Second != nil {
+		clone.Second = n.Second.Clone()
+	}
+	return &clone
+}
