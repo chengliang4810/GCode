@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Original GCode monogram with the enclosing square removed, for system tinting.
+// The application mark with the dark tile removed, for system tinting.
 //
 //go:embed branding/menu-bar.svg
 var menuBarSVG []byte

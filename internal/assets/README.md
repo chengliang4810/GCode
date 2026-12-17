@@ -6,6 +6,9 @@ round joins on a dark rounded square, no wordmark. `go run ./scripts/app-icon`
 expands those strokes into filled outlines and rasterizes the SVG and PNGs
 directly from the same paths at 16/20/24/32/40/48/64/96/128/256/1024 pixels.
 There is no bitmap-to-bitmap downscale in this generator.
+`branding/menu-bar.svg` is the same mark without the tile, stroked in
+`currentColor` for the tray and menu bar template icon; the generator writes it
+too, so the window icon and the menu bar icon cannot drift apart.
 
 Windows windows load the dedicated size matching the title bar and taskbar
 at their DPI using `AppIconForSize`; the owned native handles are refreshed on

@@ -66,6 +66,14 @@ func generate(out string) error {
 	if err := os.WriteFile(filepath.Join(out, "app-icon-small.svg"), []byte(svg), 0644); err != nil {
 		return err
 	}
+	// The tray and menu bar draw the mark alone in the system's tint color, so
+	// the template icon is the same stroke without the dark tile behind it.
+	traySVG := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">` +
+		`<path fill="none" stroke="currentColor" stroke-width="` + formatFloat(markWidth) +
+		`" stroke-linejoin="round" stroke-linecap="round" d="` + mark + `"/></svg>` + "\n"
+	if err := os.WriteFile(filepath.Join(out, "menu-bar.svg"), []byte(traySVG), 0644); err != nil {
+		return err
+	}
 	for _, size := range sizes {
 		img := image.NewNRGBA(image.Rect(0, 0, size, size))
 		if err := paint(img, tileOps, color.NRGBA{R: 17, G: 17, B: 17, A: 255}); err != nil {
