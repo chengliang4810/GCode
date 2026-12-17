@@ -43,7 +43,7 @@ func TestRemoteLinkedFilesReadOwningHostAndAuthenticate(t *testing.T) {
 		t.Fatal(err)
 	}
 	snapshot, _ = core.Snapshot(t.Context())
-	devices, token := testPairedDevices(t, ScopeAdmin)
+	devices, token := testPairedDevices(t, ScopeRead)
 	handler, err := (Server{Core: core, Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)
@@ -159,6 +159,24 @@ func TestRemoteLinkedFilesReadOwningHostAndAuthenticate(t *testing.T) {
 		if response.StatusCode != http.StatusBadRequest {
 			t.Fatalf("invalid body %q returned %d", body, response.StatusCode)
 		}
+	}
+	outside := filepath.Join(t.TempDir(), "unshared.txt")
+	if err := os.WriteFile(outside, []byte("unshared test fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name    string
+		request contracts.LinkedFileRequest
+	}{
+		{"missing source session", contracts.LinkedFileRequest{Path: path}},
+		{"outside source workspace", contracts.LinkedFileRequest{SessionID: snapshot.Sessions[0].ID, Path: outside}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			result, err := client.ReadLinkedFile(t.Context(), test.request)
+			if err == nil || result.File.Content != "" || result.File.AssetRef != "" {
+				t.Fatal("unauthorized path returned a linked file")
+			}
+		})
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

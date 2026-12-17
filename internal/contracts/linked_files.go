@@ -8,6 +8,11 @@ type LinkedFileService interface {
 	ReadLinkedFile(context.Context, LinkedFileRequest) (LinkedFileResult, error)
 }
 
+// WorkspaceLinkedFileService serves remote links within the named session's workspace.
+type WorkspaceLinkedFileService interface {
+	ReadWorkspaceLinkedFile(context.Context, LinkedFileRequest) (LinkedFileResult, error)
+}
+
 // LinkedFileRequest contains a filesystem path with any line/column anchor
 // already removed. Absolute paths are interpreted on the service host.
 type LinkedFileRequest struct {

@@ -18,7 +18,9 @@ const (
 func (s Server) workspaceFileHandlers(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/git-history", workspaceReadHandler(s, "git history", contracts.GitHistoryService.ListGitHistory, nil))
 	mux.HandleFunc("POST /v1/session-files", workspaceReadHandler(s, "session files", contracts.SessionFilesService.ListSessionFiles, nil))
-	mux.HandleFunc("POST /v1/linked-files/read", workspaceReadHandler(s, "linked file", contracts.LinkedFileService.ReadLinkedFile, nil))
+	mux.HandleFunc("POST /v1/linked-files/read", workspaceReadHandler(s, "linked file", contracts.WorkspaceLinkedFileService.ReadWorkspaceLinkedFile, func(r contracts.LinkedFileRequest) bool {
+		return r.SessionID != ""
+	}))
 	projectScope := func(r contracts.ProjectPathRequest) bool { return r.ProjectID != "" }
 	sessionScope := func(r contracts.SessionPathRequest) bool { return r.SessionID != "" }
 	mux.HandleFunc("POST "+projectFilesPath, workspaceReadHandler(s, "workspace files", contracts.ProjectFilesService.ListProjectFiles, projectScope))

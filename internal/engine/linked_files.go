@@ -24,7 +24,10 @@ import (
 	_ "golang.org/x/image/webp"
 )
 
-var _ contracts.LinkedFileService = (*Engine)(nil)
+var (
+	_ contracts.LinkedFileService          = (*Engine)(nil)
+	_ contracts.WorkspaceLinkedFileService = (*Engine)(nil)
+)
 
 const linkedTextLimit = 16 << 20
 
@@ -35,6 +38,17 @@ var errLinkedFileCredential = errors.New("linked file is an application credenti
 var linkedResourcePublish sync.Mutex
 
 func (e *Engine) ReadLinkedFile(ctx context.Context, request contracts.LinkedFileRequest) (contracts.LinkedFileResult, error) {
+	return e.readLinkedFile(ctx, request, e.openLocalLinkedFile)
+}
+
+func (e *Engine) ReadWorkspaceLinkedFile(ctx context.Context, request contracts.LinkedFileRequest) (contracts.LinkedFileResult, error) {
+	if request.SessionID == "" {
+		return contracts.LinkedFileResult{}, errors.New("a source session is required")
+	}
+	return e.readLinkedFile(ctx, request, e.openWorkspaceLinkedFile)
+}
+
+func (e *Engine) readLinkedFile(ctx context.Context, request contracts.LinkedFileRequest, open func(string, string) (*os.File, string, int64, error)) (contracts.LinkedFileResult, error) {
 	var result contracts.LinkedFileResult
 	if request.Path == "" || len(request.Path) > 32<<10 || strings.ContainsRune(request.Path, 0) {
 		return result, errors.New("invalid linked file path")
@@ -78,72 +92,21 @@ func (e *Engine) ReadLinkedFile(ctx context.Context, request contracts.LinkedFil
 		return result, err
 	}
 
-	path := filepath.FromSlash(request.Path)
-	relative := !filepath.IsAbs(path)
-	if relative {
-		if session.CWD == "" || !filepath.IsLocal(path) {
-			return result, errors.New("relative file path must stay within the source session working directory")
-		}
-		path = filepath.Join(session.CWD, path)
-	}
-	absolute, err := filepath.Abs(path)
-	if err != nil {
-		return result, err
-	}
-	absolute, err = filepath.EvalSymlinks(absolute)
-	if err != nil {
-		return result, err
-	}
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	if e.isCredentialFile(absolute) {
-		return result, errLinkedFileCredential
-	}
-	info, err := os.Stat(absolute)
+	handle, absolute, size, err := open(session.CWD, filepath.FromSlash(request.Path))
 	if err != nil {
 		return result, err
 	}
-	if !info.Mode().IsRegular() {
-		return result, errors.New("linked file must be a regular file")
-	}
+	defer handle.Close()
 	extension := strings.ToLower(filepath.Ext(absolute))
 	imageFormat := linkedImageFormat(extension)
 	limit := int64(linkedTextLimit)
 	if imageFormat != "" || filepreview.Builtin(absolute) || filepreview.External(absolute, nil) {
 		limit = contracts.MaxAttachmentBytes
 	}
-	if info.Size() > limit {
-		return result, fmt.Errorf("linked file exceeds %d MiB", limit>>20)
-	}
-	var handle *os.File
-	if relative {
-		root, openErr := os.OpenRoot(session.CWD)
-		if openErr != nil {
-			return result, openErr
-		}
-		// Open the original relative path under os.Root, which also rejects
-		// symlink escapes even if the directory changes during the read.
-		handle, err = root.Open(filepath.FromSlash(request.Path))
-		_ = root.Close()
-	} else {
-		handle, err = os.Open(absolute)
-	}
-	if err != nil {
-		return result, err
-	}
-	defer handle.Close()
-	openedInfo, err := handle.Stat()
-	if err != nil {
-		return result, err
-	}
-	if !openedInfo.Mode().IsRegular() {
-		return result, errors.New("linked file must be a regular file")
-	}
-	if e.workspaceFileCredential(openedInfo) {
-		return result, errLinkedFileCredential
-	}
-	data, err := readBoundedWorkspaceFile(ctx, handle, info.Size(), limit)
+	data, err := readBoundedWorkspaceFile(ctx, handle, size, limit)
 	if errors.Is(err, errWorkspaceFileTooLarge) {
 		return result, fmt.Errorf("linked file exceeds %d MiB", limit>>20)
 	}
@@ -293,6 +256,111 @@ func linkedFileID(dataRoot, sessionID, path string) string {
 	hostname, _ := os.Hostname()
 	sum := sha256.Sum256([]byte(hostname + "\x00" + dataRoot + "\x00" + sessionID + "\x00" + path))
 	return "linked:" + hex.EncodeToString(sum[:])
+}
+
+func (e *Engine) openWorkspaceLinkedFile(cwd, path string) (*os.File, string, int64, error) {
+	outside := errors.New("linked file must stay within the source session working directory")
+	if !filepath.IsAbs(cwd) {
+		return nil, "", 0, outside
+	}
+	canonical, err := filepath.EvalSymlinks(cwd)
+	if err != nil {
+		return nil, "", 0, err
+	}
+	name := path
+	if filepath.IsAbs(path) {
+		name, err = filepath.Rel(cwd, path)
+		if err != nil || !filepath.IsLocal(name) {
+			name, err = filepath.Rel(canonical, path)
+			if err != nil || !filepath.IsLocal(name) {
+				return nil, "", 0, outside
+			}
+		}
+	}
+	if !filepath.IsLocal(name) {
+		return nil, "", 0, outside
+	}
+	name, err = workspaceRelativePath(filepath.ToSlash(filepath.Clean(name)))
+	if err != nil {
+		return nil, "", 0, err
+	}
+	root, err := os.OpenRoot(canonical)
+	if err != nil {
+		return nil, "", 0, err
+	}
+	defer root.Close()
+	absolute, err := filepath.EvalSymlinks(filepath.Join(canonical, name))
+	if err != nil {
+		return nil, "", 0, errors.New("linked file is unavailable")
+	}
+	resolved, err := filepath.Rel(canonical, absolute)
+	if err != nil || !filepath.IsLocal(resolved) {
+		return nil, "", 0, outside
+	}
+	resolved, err = workspaceRelativePath(filepath.ToSlash(resolved))
+	if err != nil {
+		return nil, "", 0, err
+	}
+	file, size, err := e.openWorkspaceFile(root, resolved)
+	return file, absolute, size, err
+}
+
+func (e *Engine) openLocalLinkedFile(cwd, name string) (*os.File, string, int64, error) {
+	path := name
+	relative := !filepath.IsAbs(path)
+	if relative {
+		if cwd == "" || !filepath.IsLocal(name) {
+			return nil, "", 0, errors.New("relative file path must stay within the source session working directory")
+		}
+		path = filepath.Join(cwd, name)
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return nil, "", 0, err
+	}
+	absolute, err = filepath.EvalSymlinks(absolute)
+	if err != nil {
+		return nil, "", 0, err
+	}
+	if e.isCredentialFile(absolute) {
+		return nil, "", 0, errLinkedFileCredential
+	}
+	info, err := os.Stat(absolute)
+	if err != nil {
+		return nil, "", 0, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, "", 0, errors.New("linked file must be a regular file")
+	}
+	var file *os.File
+	if relative {
+		root, err := os.OpenRoot(cwd)
+		if err != nil {
+			return nil, "", 0, err
+		}
+		defer root.Close()
+		file, err = openWorkspaceReadFile(root, name)
+		if err != nil {
+			return nil, "", 0, err
+		}
+	} else {
+		file, err = os.Open(absolute)
+		if err != nil {
+			return nil, "", 0, err
+		}
+	}
+	opened, err := file.Stat()
+	switch {
+	case err != nil:
+	case !opened.Mode().IsRegular() || !os.SameFile(info, opened):
+		err = errors.New("linked file changed while opening it")
+	case e.workspaceFileCredential(opened):
+		err = errLinkedFileCredential
+	default:
+		return file, absolute, opened.Size(), nil
+	}
+	file.Close()
+	return nil, "", 0, err
 }
 
 func linkedWithin(root, path string) bool {

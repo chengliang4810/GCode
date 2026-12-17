@@ -344,7 +344,7 @@ go run ./cmd/gcode --local
 | `GET /v1/terminals/{id}/stream` | 终端原始输出字节流，断开只分离视图 |
 | `POST /v1/terminals/{id}/input` | 终端原始输入字节，不创建临时视图 |
 | `POST /v1/provider-key/reveal` | 显式揭示已保存的供应商凭据，宿主记录审计 |
-| `POST /v1/linked-files/read` | 宿主按链接目标读取文件（拒绝凭据文件） |
+| `POST /v1/linked-files/read` | 宿主读取来源会话工作目录内的链接目标（拒绝凭据文件） |
 | `GET /v1/model-metadata` | 宿主本地模型目录元数据 |
 | `POST /v1/provider-logo` | 由宿主抓取并返回供应商标识 |
 | `GET /v1/application-usage` | 宿主本机应用用量统计 |
