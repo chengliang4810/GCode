@@ -153,7 +153,7 @@ func TestReadLinkedFileRejectsCredentialStores(t *testing.T) {
 	core, workspace, session := linkedFileTestCore(t)
 	configuration := core.storage.ConfigDirectory()
 	for _, name := range []string{
-		"engine.json", "connection.json", "server.json", "plugin-configuration.json",
+		"engine.json", statisticsFile, "connection.json", "server.json", "plugin-configuration.json",
 		"host-signing-key.json", "tls/tls-key.pem", "pairing-code",
 		"remote-access.json", "local-sharing.json", "devices.json", resourceCatalogFile,
 	} {

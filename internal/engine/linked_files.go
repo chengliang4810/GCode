@@ -464,10 +464,11 @@ func (r linkedContextReader) Read(p []byte) (int, error) {
 	return r.reader.Read(p)
 }
 
-// credentialFiles are the configuration entries that can hold provider keys,
-// remote tokens, host signing material, or plugin and MCP credentials.
+// credentialFiles are private application files excluded from workspace access.
+// They include credential stores and the separate application usage projection.
 var credentialFiles = []string{
 	"engine.json",
+	statisticsFile,
 	"connection.json",
 	"server.json",
 	"plugin-configuration.json",

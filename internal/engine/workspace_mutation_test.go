@@ -37,6 +37,7 @@ func TestWorkspaceCommandsProtectCredentialPaths(t *testing.T) {
 		{"delete", "connection.json", contracts.Command{Kind: "file.delete"}},
 		{"reserved destination", "notes.txt", contracts.Command{Kind: "file.rename", Name: "pairing-code"}},
 		{"reserved create", "", contracts.Command{Kind: "file.create", Path: "pairing-code"}},
+		{"reserved statistics path", "", contracts.Command{Kind: "file.create", Path: statisticsFile}},
 		{"protected parent", "deployment", contracts.Command{Kind: "file.rename", Name: "renamed"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
