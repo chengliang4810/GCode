@@ -55,3 +55,16 @@ go mod download -json github.com/egoist/mygo@v1.0.0-beta.13
 go run ./scripts/check-framework.go
 go tool mygo vet .
 ```
+
+## 上游版本核查
+
+2026-12-17 核查：模块代理可得的最新发布版仍是 v1.0.0-beta.13，与本节锁定版本一致，
+`scripts/check-framework.go` 校验通过。上游 `main` 另有 215 个提交未发版，最新为
+`bf8c9b5604e8`（2026-12-17），伪版本 `v1.0.0-beta.13.0.20261217031910-bf8c9b5604e8`。
+GCode 不跟进未发布提交：五个补丁中只有
+[构建与打包](../patches/mygo-v1.0.0-beta.13-02-build-and-packaging.patch) 在 `main` 上冲突，
+因为它与上游同期合并的 Android 导航栏对比度改动（[#3674](https://github.com/egoist/mygo/pull/3674)）
+和命名、打包区域重叠，跟进需重做这部分并重新验证。待上游发版后按下表流程整体升级。
+
+复查可用 `https://goproxy.cn/github.com/egoist/mygo/@v/main.info` 取 `main` 伪版本，
+`@v/list` 取已发布版本；`github.com` 直连与 `proxy.golang.org` 在本机网络下不可用。
