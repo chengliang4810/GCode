@@ -181,6 +181,10 @@ func (e *Engine) resourceLocked(ref string) ([]byte, error) {
 		return nil, err
 	}
 	defer file.Close()
+	return readManagedResource(file)
+}
+
+func readManagedResource(file io.Reader) ([]byte, error) {
 	data, err := io.ReadAll(io.LimitReader(file, contracts.MaxAttachmentBytes+1))
 	if len(data) > contracts.MaxAttachmentBytes {
 		return nil, errors.New("managed resource exceeds size limit")
@@ -302,33 +306,28 @@ func (e *Engine) inputMessage(text string, attachments []contracts.Attachment) (
 		}
 		if stored.LocalPath != "" {
 			message.Text += fmt.Sprintf("\n\n<attachment name=%q path=%q />", stored.Name, stored.LocalPath)
-		} else if strings.HasPrefix(stored.MIME, "image/") {
-			data, err := e.resourceLocked(stored.AssetRef)
-			if err != nil {
-				return message, err
-			}
+			continue
+		}
+		file, err := e.openResourceLocked(stored.AssetRef)
+		if err != nil {
+			return message, err
+		}
+		path := file.Name()
+		isImage := strings.HasPrefix(stored.MIME, "image/")
+		var data []byte
+		if isImage {
+			data, err = readManagedResource(file)
+		}
+		if err := errors.Join(err, file.Close()); err != nil {
+			return message, err
+		}
+		if isImage {
 			message.Images = append(message.Images, (model.Image{
 				MIME: stored.MIME, Data: base64.StdEncoding.EncodeToString(data),
 				Width: stored.Width, Height: stored.Height,
 			}).WithCachedHashes())
-			file, err := e.openResourceLocked(stored.AssetRef)
-			if err != nil {
-				return message, err
-			}
-			path := file.Name()
-			if err := file.Close(); err != nil {
-				return message, err
-			}
 			message.Text += fmt.Sprintf("\n\n<attachment name=%q path=%q image=%q />", stored.Name, path, "original")
 		} else {
-			file, err := e.openResourceLocked(stored.AssetRef)
-			if err != nil {
-				return message, err
-			}
-			path := file.Name()
-			if err := file.Close(); err != nil {
-				return message, err
-			}
 			message.Text += fmt.Sprintf("\n\n<attachment name=%q path=%q />", stored.Name, path)
 		}
 	}
