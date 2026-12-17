@@ -1,8 +1,9 @@
 # Application artwork
 
-`branding/app-icon-small.svg` is GCode's GC monogram adjusted for native icon
-sizes: enlarged counters, a clear C shoulder, white strokes on a dark rounded
-square, no wordmark. `go run ./scripts/app-icon` regenerates the SVG and PNGs
+`branding/app-icon-small.svg` is GCode's mark: a rounded hexagonal C that opens
+to the right around an inner G, drawn as two white strokes with round caps and
+round joins on a dark rounded square, no wordmark. `go run ./scripts/app-icon`
+expands those strokes into filled outlines and rasterizes the SVG and PNGs
 directly from the same paths at 16/20/24/32/40/48/64/96/128/256/1024 pixels.
 There is no bitmap-to-bitmap downscale in this generator.
 
