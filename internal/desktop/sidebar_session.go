@@ -6,6 +6,7 @@ import (
 	"gcode/internal/assets"
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/worklayout"
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -27,20 +28,27 @@ var sidebarSessionMenuIcons = func() map[string]*mygo.MenuIcon {
 
 func (a *App) sessionRow(session contracts.Session) {
 	type rowState struct {
-		editing, selected bool
-		failure           string
+		editing, selected, inPane bool
+		failure                   string
 	}
 	ui.DynamicOn(func() rowState {
 		a.sidebarUI.updates().Get()
-		state := rowState{editing: a.sidebarUI.renameID == session.ID, selected: a.sessionID == session.ID}
+		// A split leaf changes this row's marker without a new selection.
+		a.paneRevision().Get()
+		state := rowState{
+			editing: a.sidebarUI.renameID == session.ID, selected: a.sessionID == session.ID,
+			inPane: a.sessionInPane(session.ID),
+		}
 		if state.editing {
 			state.failure = a.sidebarUI.renameError
 		}
 		return state
-	}, func(state rowState) { a.renderSessionRow(session, state.editing, state.selected, state.failure) })
+	}, func(state rowState) {
+		a.renderSessionRow(session, state.editing, state.selected, state.inPane, state.failure)
+	})
 }
 
-func (a *App) renderSessionRow(session contracts.Session, renameActive, selected bool, failure string) {
+func (a *App) renderSessionRow(session contracts.Session, renameActive, selected, inPane bool, failure string) {
 	c := ui.Current()
 	settings := a.state.Settings
 	renameError := renameActive && failure != ""
@@ -64,6 +72,7 @@ func (a *App) renderSessionRow(session contracts.Session, renameActive, selected
 	row.Key("sidebar-session:" + session.ID)
 	hovered := ui.NewSignal(false)
 	renaming := renameActive
+
 	if !renaming {
 		doubleClick := false
 		row.ObserveInput(func(event ui.InputEvent) {
@@ -185,6 +194,20 @@ func (a *App) renderSessionRow(session contracts.Session, renameActive, selected
 				})
 			} else {
 				ui.Text(session.Title).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(design.TextSize(design.TextBase)), s.FontWeight(500))
+				// A conversation that already sits in a split leaf says so with
+				// a split mark beside its name; the row stays a normal row, not
+				// a disabled one, because pressing it still focuses that leaf
+				// (section 5).
+				if inPane {
+					ui.Box().Key("sidebar-split-mark:"+session.ID).Label(tr("Open in a split conversation")+" "+session.Title).Style(s.NoShrink(true), s.TextColor(a.palette.Muted)).Children(func() {
+						icon("pane-split", 13)
+					})
+				}
+				// The row itself keeps the list's own reorder gesture; the
+				// split grip beside the name is what drags a conversation out
+				// into a leaf, and pressing it opens the conversation beside
+				// this one without a drag at all (section 7).
+				a.sidebarSessionGrip(session, hovered)
 				ui.DynamicOn(hovered.Get, func(in bool) { a.sidebarSessionCorner(session, in) })
 			}
 		})
@@ -227,6 +250,31 @@ func (a *App) renderSessionRow(session contracts.Session, renameActive, selected
 			controlSidebarHoverCard(session.Title, infos)
 		})
 	})
+}
+
+// sidebarSessionGrip drags one sidebar conversation into the workspace: released
+// over an edge band it opens that conversation beside the leaf, released in the
+// middle it arrives as a reference. A click opens it beside the active
+// conversation, so a pointer is never the only way in.
+func (a *App) sidebarSessionGrip(session contracts.Session, hovered *ui.Signal[bool]) {
+	label := tr("Open conversation in a split")
+	if session.Title != "" {
+		label += " " + session.Title
+	}
+	grip := ui.Box().Key("sidebar-session-grip:"+session.ID).Label(label).
+		Role(ui.RoleButton).Focusable().Style(
+		s.Width(design.Controls().IconButtonSize), s.Height(design.Controls().IconButtonSize), s.NoShrink(true),
+		s.Align(s.Center), s.Justify(s.Center), s.TextColor(a.palette.Muted), s.Cursor(s.CursorGrab),
+	)
+	grip.Hidden(func() bool { return !hovered.Get() && !a.paneDrop().Active })
+	grip.OnClick(func() { a.openSessionBeside(session.ID) })
+	grip.DragFrom(func() any {
+		pane, _ := a.paneSessionLeaf(session.ID)
+		return paneDrag{kind: worklayout.PayloadSession, pane: pane, session: session.ID, label: session.Title}
+	})
+	grip.OnDragging(func(held bool) { a.paneDragHeld(held, false) })
+	grip.OnDragMissed(func(ui.Point) { a.clearPaneDrop() })
+	grip.Children(func() { icon("drag-handle", design.WorkspacePaneGripSize) })
 }
 
 func (a *App) sidebarStatusGlyph(session contracts.Session) {

@@ -417,6 +417,12 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 		})
 	})
 	a.promptPanel(composer, p, prompt, func() { input.Focus() })
+	// A repeated reference lights its chip without changing the draft, so the
+	// composer repaints when that highlight starts or ends.
+	ui.Effect(func() {
+		a.promptFlashSignal().Get()
+		composer.Repaint()
+	})
 	if p.onFilesDrop != nil {
 		over := ui.NewSignal(false)
 		composer.OnFileDrop(p.onFilesDrop).OnFileDragOver(over.Set).Style(s.Dynamic(func() s.Attr {

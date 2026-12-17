@@ -1,0 +1,366 @@
+package desktop
+
+import (
+	"testing"
+	"time"
+
+	"gcode/internal/contracts"
+	"gcode/internal/workbench"
+	"gcode/internal/worklayout"
+	"github.com/egoist/mygo/ui"
+)
+
+// sidebarGripName is the fixture language's name of a row's split grip.
+func sidebarGripName(title string) string { return "Open conversation in a split " + title }
+
+// moveGrip grabs a sidebar row's split grip: the pointer rests on the row first,
+// because the grip is a hover affordance.
+func sidebarGrip(t *testing.T, tt *ui.Tester, title string) ui.Point {
+	t.Helper()
+	row, ok := tt.Find(title)
+	if !ok {
+		t.Fatalf("sidebar row %q missing", title)
+	}
+	tt.MoveTo(row.Center())
+	tt.Frame()
+	grip, ok := tt.Find(sidebarGripName(title))
+	if !ok {
+		t.Fatalf("sidebar grip %q missing", title)
+	}
+	return grip.Center()
+}
+
+// paneGrip grabs one leaf's header grip.
+func paneGrip(t *testing.T, tt *ui.Tester, title string) ui.Point {
+	t.Helper()
+	header, ok := tt.Find(paneCloseName(title))
+	if !ok {
+		t.Fatalf("leaf header %q missing", title)
+	}
+	tt.MoveTo(header.Center())
+	tt.Frame()
+	grip, ok := tt.Find(paneGripName(title))
+	if !ok {
+		t.Fatalf("leaf grip %q missing", title)
+	}
+	return grip.Center()
+}
+
+// tcPaneDrag presses at from, moves past where a drag starts, to to, and lets go
+// there, as a held pointer does.
+func tcPaneDrag(tt *ui.Tester, from, to ui.Point) {
+	tt.Press(from, 0)
+	tt.MoveTo(ui.Point{X: from.X + 8, Y: from.Y + 8})
+	tt.MoveTo(to)
+	tt.Release(to)
+	tt.Frame()
+}
+
+// paneLeafBox is a leaf's box in window coordinates, where a drop lands.
+func paneLeafBox(a *App, id worklayout.PaneID) worklayout.Rect {
+	area := a.conversationArea()
+	if leaves := worklayout.Leaves(a.paneRegion().tree); len(leaves) < 2 {
+		chat := a.liveFrame().Rects[columnChat]
+		area = worklayout.Rect{W: chat.W, H: chat.H}
+	}
+	return a.paneWindowRect(worklayout.Layout(a.paneRegion().tree, area)[id], a.paneOrigin(len(worklayout.Leaves(a.paneRegion().tree)) > 1))
+}
+
+// conversationAreaBox is the region's box on screen, where a center drop lands
+// between the header rows of two leaves.
+func conversationAreaBox(t *testing.T, tt *ui.Tester) ui.Rect {
+	t.Helper()
+	chat, ok := tt.Find("Conversation pane")
+	if !ok {
+		t.Fatal("conversation pane missing")
+	}
+	return chat
+}
+
+// A session dropped in a leaf's middle arrives as one reference chip: the
+// sidebar's payload and the composer's draft meet in the shared layer, and the
+// conversation is not opened a second time.
+func TestSidebarGripDropInsertsAReference(t *testing.T) {
+	a := testApp(t, "default")
+	tt := ui.NewTester(a.View, 1600, 880)
+	tt.Frame()
+	a.selectSession("chat-0")
+	tt.Frame()
+	row, _ := a.sessionByID("chat-1")
+	area := conversationAreaBox(t, tt)
+	tcPaneDrag(tt, sidebarGrip(t, tt, row.Title), area.Center())
+	ref := contracts.PromptReference{Kind: "session", ID: "chat-1", Label: row.Title}
+	if !promptHasReference(a.draft, ref) {
+		t.Fatalf("draft %q carries no session reference", a.draft)
+	}
+	if leaves := worklayout.Leaves(a.paneRegion().tree); len(leaves) != 1 {
+		t.Fatalf("a center drop split the leaf into %d", len(leaves))
+	}
+	if a.sessionID != "chat-0" {
+		t.Fatalf("the drop moved the focus to %q", a.sessionID)
+	}
+}
+
+// A second drop of the same reference lights the chip it already has instead of
+// adding a second one (section 8).
+func TestRepeatedReferenceFlashesInsteadOfDuplicating(t *testing.T) {
+	a := testApp(t, "default")
+	tt := ui.NewTester(a.View, 1600, 880)
+	tt.Frame()
+	a.selectSession("chat-0")
+	tt.Frame()
+	row, _ := a.sessionByID("chat-1")
+	area := conversationAreaBox(t, tt)
+	tcPaneDrag(tt, sidebarGrip(t, tt, row.Title), area.Center())
+	first := a.draft
+	tcPaneDrag(tt, sidebarGrip(t, tt, row.Title), area.Center())
+	if a.draft != first {
+		t.Fatalf("the second drop changed the draft: %q", a.draft)
+	}
+	ref := contracts.PromptReference{Kind: "session", ID: "chat-1", Label: row.Title}
+	if a.promptFlash != ref.Markdown() {
+		t.Fatal("the repeated reference did not light its chip")
+	}
+	tt.Advance(promptFlashFor + 50*time.Millisecond)
+	if a.promptFlash != "" {
+		t.Fatal("the chip stayed lit")
+	}
+}
+
+// A session dropped on a leaf's edge opens beside it (section 6).
+func TestEdgeDropSplitsTheConversationLeaf(t *testing.T) {
+	a := testApp(t, "default")
+	tt := ui.NewTester(a.View, 1600, 880)
+	tt.Frame()
+	a.selectSession("chat-0")
+	tt.Frame()
+	row, _ := a.sessionByID("chat-1")
+	area := conversationAreaBox(t, tt)
+	// The left band: a fifth of the leaf's width from its edge.
+	to := ui.Point{X: area.X + area.W/5, Y: area.Center().Y}
+	tcPaneDrag(tt, sidebarGrip(t, tt, row.Title), to)
+	leaves := worklayout.Leaves(a.paneRegion().tree)
+	if len(leaves) != 2 {
+		t.Fatalf("edge drop left %d leaves, want 2", len(leaves))
+	}
+	if a.paneSession(leaves[0].ID) != "chat-1" {
+		t.Fatalf("the new leaf shows %q, want chat-1 on the left", a.paneSession(leaves[0].ID))
+	}
+	if a.paneSession(leaves[1].ID) != "chat-0" {
+		t.Fatalf("the original leaf shows %q, want chat-0", a.paneSession(leaves[1].ID))
+	}
+	if a.sessionID != "chat-1" {
+		t.Fatalf("the focus stayed on %q, want the opened conversation", a.sessionID)
+	}
+}
+
+// Dragging an open conversation's header moves its leaf: the same gesture never
+// makes a second copy of one conversation (sections 1 and 7).
+func TestHeaderDropMovesTheOpenConversation(t *testing.T) {
+	a, tt, leaves := splitTestApp(t)
+	first, second := leaves[0], leaves[1]
+	firstTitle := a.paneTitle(a.sessionOfLeaf(first.ID), true)
+	secondTitle := a.paneTitle(a.sessionOfLeaf(second.ID), true)
+	secondBox := paneLeafBox(a, second.ID)
+	to := ui.Point{X: float32(secondBox.Right()) - 2, Y: float32(secondBox.Y) + float32(secondBox.H)/2}
+	tcPaneDrag(tt, paneGrip(t, tt, firstTitle), to)
+	after := worklayout.Leaves(a.paneRegion().tree)
+	if len(after) != 2 {
+		t.Fatalf("the move left %d leaves, want 2", len(after))
+	}
+	sessions := map[string]int{}
+	for _, leaf := range after {
+		sessions[a.paneSession(leaf.ID)]++
+	}
+	for session, count := range sessions {
+		if count != 1 {
+			t.Fatalf("conversation %q sits in %d leaves", session, count)
+		}
+	}
+	if after[1].ID != first.ID {
+		t.Fatalf("the moved leaf is %v, want its own identity beside %v at the right edge", after, secondTitle)
+	}
+	if a.paneSession(after[0].ID) != a.paneSession(second.ID) {
+		t.Fatalf("the target leaf left its place: %v", after)
+	}
+}
+
+// The preview waits for the pointer to settle: a leaf crossed on the way
+// elsewhere never flashes one (section 6).
+func TestPreviewWaitsBeforeShowing(t *testing.T) {
+	a := testApp(t, "default")
+	tt := ui.NewTester(a.View, 1600, 880)
+	tt.Frame()
+	a.selectSession("chat-0")
+	tt.Frame()
+	row, _ := a.sessionByID("chat-1")
+	area := conversationAreaBox(t, tt)
+	from := sidebarGrip(t, tt, row.Title)
+	tt.Press(from, 0)
+	tt.MoveTo(ui.Point{X: from.X + 8, Y: from.Y + 8})
+	tt.MoveTo(area.Center())
+	if drop := a.paneDrop(); !drop.Active || drop.Target == "" || drop.Visible {
+		t.Fatalf("preview showed at once: %+v", drop)
+	}
+	tt.Frame()
+	tt.Advance(paneDropDelay + 60*time.Millisecond)
+	if drop := a.paneDrop(); !drop.Visible {
+		t.Fatalf("preview never showed: %+v", drop)
+	}
+	if drop := a.paneDrop(); drop.Zone != worklayout.ZoneCenter || drop.Disabled {
+		t.Fatalf("center preview = %+v, want an enabled center zone", drop)
+	}
+	tt.Release(area.Center())
+	if drop := a.paneDrop(); drop.Active || drop.Target != "" {
+		t.Fatalf("the drop left a preview behind: %+v", drop)
+	}
+}
+
+// Escape gives the drag up: no reference arrives and the layout is untouched.
+func TestEscCancelThePaneDrag(t *testing.T) {
+	a := testApp(t, "default")
+	tt := ui.NewTester(a.View, 1600, 880)
+	tt.Frame()
+	a.selectSession("chat-0")
+	tt.Frame()
+	row, _ := a.sessionByID("chat-1")
+	area := conversationAreaBox(t, tt)
+	before := a.draft
+	from := sidebarGrip(t, tt, row.Title)
+	tt.Press(from, 0)
+	tt.MoveTo(ui.Point{X: from.X + 8, Y: from.Y + 8})
+	tt.MoveTo(area.Center())
+	tt.Frame()
+	tt.Key(0, ui.KeyEscape)
+	tt.Release(area.Center())
+	if a.draft != before {
+		t.Fatalf("Escape still inserted a reference: %q", a.draft)
+	}
+	if drop := a.paneDrop(); drop.Active || drop.Target != "" {
+		t.Fatalf("Escape left a preview behind: %+v", drop)
+	}
+	if leaves := worklayout.Leaves(a.paneRegion().tree); len(leaves) != 1 {
+		t.Fatalf("Escape changed the layout: %+v", leaves)
+	}
+}
+
+// A payload let go where nothing takes it bounces: the layout and the draft stay
+// as they were.
+func TestDropOverNothingBounces(t *testing.T) {
+	a := testApp(t, "default")
+	tt := ui.NewTester(a.View, 1600, 880)
+	tt.Frame()
+	a.selectSession("chat-0")
+	tt.Frame()
+	row, _ := a.sessionByID("chat-1")
+	before := a.draft
+	from := sidebarGrip(t, tt, row.Title)
+	tcPaneDrag(tt, from, ui.Point{X: from.X + 4, Y: from.Y + 200})
+	if a.draft != before {
+		t.Fatalf("a drop over the sidebar inserted %q", a.draft)
+	}
+	if leaves := worklayout.Leaves(a.paneRegion().tree); len(leaves) != 1 {
+		t.Fatalf("a drop over the sidebar changed the layout")
+	}
+	if drop := a.paneDrop(); drop.Target != "" {
+		t.Fatalf("a bounced drop kept a target: %+v", drop)
+	}
+}
+
+// A leaf that cannot take half a split still shows the band, greyed, and honours
+// nothing when it is dropped (sections 3 and 6).
+func TestDisabledBandKeepsTheShape(t *testing.T) {
+	a := testApp(t, "default")
+	tt := ui.NewTester(a.View, 1320, 880)
+	tt.Frame()
+	a.selectSession("chat-0")
+	a.openSessionBeside("chat-1")
+	tt.Frame()
+	leaves := worklayout.Leaves(a.paneRegion().tree)
+	row, _ := a.sessionByID("chat-2")
+	second := paneLeafBox(a, leaves[1].ID)
+	// Two minimum conversations do not fit beside one another in this column, so
+	// the side band has its shape and no meaning.
+	to := ui.Point{X: float32(second.Right()) - 2, Y: float32(second.Y) + float32(second.H)/2}
+	from := sidebarGrip(t, tt, row.Title)
+	tt.Press(from, 0)
+	tt.MoveTo(ui.Point{X: from.X + 8, Y: from.Y + 8})
+	tt.MoveTo(to)
+	if drop := a.paneDrop(); drop.Target != leaves[1].ID || drop.Zone != worklayout.ZoneRight || !drop.Disabled {
+		t.Fatalf("side band = %+v, want a greyed right band", drop)
+	}
+	tt.Release(to)
+	if after := worklayout.Leaves(a.paneRegion().tree); len(after) != 2 {
+		t.Fatalf("a disabled band split the leaf into %d", len(after))
+	}
+}
+
+// A bottom band stacks the leaf instead of putting it beside it: the region lays
+// out both axes (section 3).
+func TestBottomBandStacksTheLeaf(t *testing.T) {
+	a := testApp(t, "default")
+	tt := ui.NewTester(a.View, 1320, 880)
+	tt.Frame()
+	a.selectSession("chat-0")
+	a.openSessionBeside("chat-1")
+	tt.Frame()
+	leaves := worklayout.Leaves(a.paneRegion().tree)
+	row, _ := a.sessionByID("chat-2")
+	second := paneLeafBox(a, leaves[1].ID)
+	to := ui.Point{X: float32(second.X) + float32(second.W)/2, Y: float32(second.Bottom()) - 2}
+	tcPaneDrag(tt, sidebarGrip(t, tt, row.Title), to)
+	after := worklayout.Leaves(a.paneRegion().tree)
+	if len(after) != 3 {
+		t.Fatalf("bottom band left %d leaves, want 3", len(after))
+	}
+	sizes := worklayout.Layout(a.paneRegion().tree, a.conversationArea())
+	if sizes[after[2].ID].Y <= sizes[after[1].ID].Y {
+		t.Fatalf("the stacked leaf is not below its sibling: %+v", sizes)
+	}
+	if a.paneSession(after[2].ID) != "chat-2" {
+		t.Fatalf("the stacked leaf shows %q, want chat-2", a.paneSession(after[2].ID))
+	}
+}
+
+// A file dropped in a leaf's middle arrives as the file reference the picker's
+// "@" items use, from the workbench's own drag type (section 7).
+func TestFileDropInsertsAFileReference(t *testing.T) {
+	a := testApp(t, "default")
+	tt := ui.NewTester(a.View, 1600, 880)
+	tt.Frame()
+	a.selectSession("chat-0")
+	tt.Frame()
+	leaf := worklayout.Leaves(a.paneRegion().tree)[0]
+	a.applyPaneDrop(nil, filePaneDrag(workbench.FileDrag{ID: "file-1", ProjectID: "fieldnotes", Path: "internal/desktop/app.go"}), leaf, worklayout.ZoneCenter)
+	ref := contracts.PromptReference{Kind: "file", ID: "internal/desktop/app.go", Label: "internal/desktop/app.go"}
+	if !promptHasReference(a.draft, ref) {
+		t.Fatalf("draft %q carries no file reference", a.draft)
+	}
+}
+
+// Leaving a leaf takes its preview with the pointer: a band or box left behind
+// would say a drop still means something there.
+func TestLeavingALeafClearsItsPreview(t *testing.T) {
+	a := testApp(t, "default")
+	tt := ui.NewTester(a.View, 1600, 880)
+	tt.Frame()
+	a.selectSession("chat-0")
+	tt.Frame()
+	row, _ := a.sessionByID("chat-1")
+	area := conversationAreaBox(t, tt)
+	from := sidebarGrip(t, tt, row.Title)
+	tt.Press(from, 0)
+	tt.MoveTo(ui.Point{X: from.X + 8, Y: from.Y + 8})
+	tt.MoveTo(area.Center())
+	tt.Frame()
+	tt.Advance(paneDropDelay + 60*time.Millisecond)
+	if drop := a.paneDrop(); !drop.Visible {
+		t.Fatalf("no preview to leave: %+v", drop)
+	}
+	tt.MoveTo(ui.Point{X: from.X, Y: from.Y})
+	tt.Frame()
+	if drop := a.paneDrop(); drop.Visible || drop.Target != "" {
+		t.Fatalf("the preview stayed after the pointer left: %+v", drop)
+	}
+	tt.Release(ui.Point{X: from.X, Y: from.Y})
+}

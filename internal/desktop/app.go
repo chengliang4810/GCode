@@ -204,15 +204,26 @@ type App struct {
 	// The shell's frame: the leaves it shows, the window box it lays them out
 	// in, and the revision a live drag bumps so the reactive geometry follows
 	// the pointer without rebuilding the view.
-	shellPanes                                    []shellPane
-	shellWidth                                    float32
-	shellHeight                                   float32
-	shellReduced                                  bool
-	shellPage                                     bool
-	shellRevision                                 *ui.Signal[uint64]
-	shellOverlay                                  func()
-	shellOverride                                 *shellOverride
-	paneDirty                                     paneDirty
+	shellPanes    []shellPane
+	shellWidth    float32
+	shellHeight   float32
+	shellReduced  bool
+	shellPage     bool
+	shellRevision *ui.Signal[uint64]
+	shellOverlay  func()
+	shellOverride *shellOverride
+	paneDirty     paneDirty
+	// The conversation region: its own leaves, the drag payload in flight, the
+	// band the title bar takes above it, and the chip a repeated reference
+	// flashes.
+	panes                                         *sessionPaneRegion
+	paneRevisionSignal                            *ui.Signal[uint64]
+	paneDropState                                 *ui.Signal[paneDrop]
+	dropTiming                                    paneDropTiming
+	shellBand                                     float32
+	promptFlash                                   string
+	promptFlashRevision                           *ui.Signal[uint64]
+	promptFlashCancel                             func()
 	draft, search, paletteQuery, errorText, toast string
 	attachments                                   []contracts.Attachment
 	drafts                                        map[string]string
@@ -1269,6 +1280,9 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 		a.syncChatWorkspace()
 	}
 	a.restoreSessionView(id)
+	// The region follows the selection: the leaf that already shows this
+	// conversation takes the focus, and no leaf shows it twice.
+	a.rememberPaneSelection(id)
 	a.refreshPanelLayout()
 	a.refreshSessionInfo()
 	a.refreshSessionSubscription()
@@ -1496,7 +1510,7 @@ func (a *App) mainRouteView(route string) {
 	// window height and the title bar overlays it: the pane surfaces reach the
 	// top edge, while the panes keep their content clear of the band.
 	a.shellWidth, a.shellHeight = width, viewport.Height
-	a.shellReduced = reduced
+	a.shellReduced, a.shellBand = reduced, band
 	a.shellPage = route != "chat"
 	a.shellOverlay = nil
 	if a.shellPage {
@@ -1551,7 +1565,9 @@ func (a *App) workspacePanes(columns panelWidths, band float32) []shellPane {
 			if a.fit.Right && columns.Chat < design.ChatMin {
 				return
 			}
-			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(band, 0, 0, 0)).Children(a.selectedChatView)
+			// The conversation column holds the region's own leaves: one
+			// conversation until a drop or a command splits it.
+			a.sessionPaneRegionView(band)
 		}})
 	}
 	if a.fit.Right && columns.Right > 0.5 {

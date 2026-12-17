@@ -149,12 +149,20 @@ func (a *App) stylePromptAttachment(attachment *richtext.Attachment, ref contrac
 	// chip's icon, drawn on the same baseline, sits with the text beside it.
 	ascent := shape.ascent
 	attachment.Width, attachment.Height = shape.width+size+5, ascent
+	// A drop that repeats a reference already in the draft lights this chip
+	// instead of adding a second one, so the answer is where the user is
+	// looking (section 8).
+	markdown := ref.Markdown()
 	attachment.Draw = func(painter *ui.Painter, bounds ui.Rect) {
 		baseline := bounds.Y + bounds.H
-		if glyph := assets.Icon(promptGlyph(ref)); glyph != nil {
-			painter.Icon(glyph, ui.Rect{X: bounds.X, Y: baseline - size*.86, W: size, H: size}, a.palette.Muted)
+		ink := a.palette.Muted
+		if a.promptFlash == markdown {
+			ink = a.palette.Accent
 		}
-		shape.paint(painter, bounds.X+size+5, bounds.Y, a.palette.Muted)
+		if glyph := assets.Icon(promptGlyph(ref)); glyph != nil {
+			painter.Icon(glyph, ui.Rect{X: bounds.X, Y: baseline - size*.86, W: size, H: size}, ink)
+		}
+		shape.paint(painter, bounds.X+size+5, bounds.Y, ink)
 	}
 }
 

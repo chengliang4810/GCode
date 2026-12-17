@@ -15,6 +15,7 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
 	"gcode/internal/workbench"
+	"gcode/internal/worklayout"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -303,6 +304,12 @@ func (a *App) paletteRows() []paletteRow {
 				rows = append(rows, row)
 			}
 		}
+		// Every drop semantic has a keyboard equivalent here (section 11):
+		// open a conversation beside this one, insert it as a reference, move
+		// this conversation to the next pane.
+		if query != "" || tab == 2 {
+			a.palettePaneRows(&rows, section, query)
+		}
 		if query == "" {
 			return
 		}
@@ -420,6 +427,71 @@ func (a *App) paletteRows() []paletteRow {
 	}
 	return rows
 }
+
+// palettePaneRows are the split commands: the keyboard path to what a drag
+// does, so a pointer is never the only way to split or reference (section 11).
+func (a *App) palettePaneRows(rows *[]paletteRow, section, query string) {
+	add := func(row paletteRow) {
+		if queryWordsMatch(query, row.title+" "+a.t(row.title)) {
+			row.section = section
+			*rows = append(*rows, row)
+		}
+	}
+	if len(worklayout.Leaves(a.paneRegion().tree)) > 1 {
+		add(paletteRow{key: "pane-move", title: "Move this conversation to the next pane", glyph: "pane-split", command: "pane:move"})
+	}
+	// The per-conversation rows answer a query, like a setting found by its
+	// name, so an empty palette stays a short list of what people do most.
+	if query == "" {
+		return
+	}
+	for _, session := range a.state.Sessions {
+		if session.ID == "" || session.ID == a.sessionID || session.Archived || session.ParentSessionID != "" || session.SideChat {
+			continue
+		}
+		if _, inPane := a.paneSessionLeaf(session.ID); !inPane {
+			add(paletteRow{key: "pane-split:" + session.ID, title: fmt.Sprintf("Open “%s” on the right", session.Title), glyph: "pane-split", command: "pane:split:" + session.ID})
+		}
+		add(paletteRow{key: "pane-reference:" + session.ID, title: fmt.Sprintf("Reference “%s” here", session.Title), glyph: "chat-round-line", command: "pane:reference:" + session.ID})
+	}
+}
+
+// runPaneCommand runs one split command from the palette. It is the same layer
+// the pointer uses: the leaf decides what it takes, so a command can never do
+// what a drop of the same payload would not.
+func (a *App) runPaneCommand(c *ui.Context, command string) bool {
+	switch {
+	case command == "pane:move":
+		leaves := worklayout.Leaves(a.paneRegion().tree)
+		if len(leaves) < 2 {
+			return true
+		}
+		for i, leaf := range leaves {
+			if leaf.ID != a.paneRegion().active {
+				continue
+			}
+			next := leaves[(i+1)%len(leaves)]
+			if a.movePane(leaf.ID, next.ID, worklayout.SideRight) {
+				a.selectSession(a.paneSession(leaf.ID))
+			}
+			return true
+		}
+		return true
+	case strings.HasPrefix(command, "pane:split:"):
+		a.openSessionBeside(strings.TrimPrefix(command, "pane:split:"))
+		return true
+	case strings.HasPrefix(command, "pane:reference:"):
+		session := strings.TrimPrefix(command, "pane:reference:")
+		ref := contracts.PromptReference{Kind: "session", ID: session, Label: ""}
+		if found, ok := a.sessionByID(session); ok {
+			ref.Label = found.Title
+		}
+		a.insertPaneReference(c, a.paneRegion().active, ref)
+		return true
+	}
+	return false
+}
+
 func (a *App) activatePalette(row paletteRow) {
 	if strings.HasPrefix(row.command, "theme:") {
 		a.state.Settings.Appearance.Mode = strings.TrimPrefix(row.command, "theme:")
@@ -437,6 +509,9 @@ func (a *App) activatePalette(row paletteRow) {
 		a.navigate("settings")
 	case "archive":
 		a.archiveSidebarSession(a.sessionID)
+	}
+	if strings.HasPrefix(row.command, "pane:") {
+		a.runPaneCommand(nil, row.command)
 	}
 	if row.settingsSection != "" {
 		a.navigate("settings")

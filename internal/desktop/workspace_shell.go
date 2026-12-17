@@ -410,10 +410,9 @@ func workspaceCornerInset(area, rect worklayout.Rect, inset float32) (left, righ
 	return left, right
 }
 
-// seamPayloadActive reports whether a drag payload (section 7) is in flight: a
-// drop target has the pointer then, not a seam handle. No payload exists yet,
-// so the hook answers false; the payload layer answers it when it arrives.
-func (a *App) seamPayloadActive() bool { return false }
+// seamPayloadActive reports whether a pane drag (section 7) is in flight: a drop
+// target has the pointer then, not a seam handle.
+func (a *App) seamPayloadActive() bool { return a.paneDragActive() }
 
 // seamHover keeps the seam the pointer rests on, so the handle can point at it.
 func (a *App) seamHover() *ui.Signal[string] {
