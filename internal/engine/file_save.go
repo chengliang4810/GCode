@@ -27,8 +27,9 @@ func readEditorFile(file io.Reader, size int64) ([]byte, error) {
 	return data, err
 }
 
-// fileSaveIO is per-operation fault injection, never shared mutable state.
+// fileSaveIO carries the path guard and per-operation test seams.
 type fileSaveIO struct {
+	checkPath    func(*os.Root, string) error
 	createStage  func(*os.Root) (string, fileSaveStage, error)
 	beforeCommit func() error
 }
@@ -73,6 +74,11 @@ func saveEditorFile(root *os.Root, path string, data []byte, version uint64, ope
 	if err != nil {
 		return err
 	}
+	if operations.checkPath != nil {
+		if err := operations.checkPath(parent, name); err != nil {
+			return err
+		}
+	}
 	original, current, err := readFileSaveSource(parent, name)
 	if err != nil {
 		return err
@@ -110,6 +116,11 @@ func saveEditorFile(root *os.Root, path string, data []byte, version uint64, ope
 	}
 	if !os.SameFile(parentInfo, visibleParent) {
 		return errFileSaveConflict
+	}
+	if operations.checkPath != nil {
+		if err := operations.checkPath(parent, name); err != nil {
+			return err
+		}
 	}
 	latest, latestData, err := readFileSaveSource(parent, name)
 	if err != nil {
