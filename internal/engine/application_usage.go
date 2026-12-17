@@ -17,15 +17,15 @@ var _ contracts.ApplicationUsageService = (*Engine)(nil)
 // generated report while Engine.mu is held. Only loaded dirty sessions may
 // project resident messages; historical sessions without an existing compact
 // record are deliberately left untouched.
-func (e *Engine) refreshApplicationUsageLocked(dirty []string) {
-	e.refreshApplicationUsageAtLocked(dirty, time.Now())
+func (e *Engine) refreshApplicationUsageLocked(dirty []string) bool {
+	return e.refreshApplicationUsageAtLocked(dirty, time.Now())
 }
 
-func (e *Engine) refreshApplicationUsageAtLocked(dirty []string, now time.Time) {
+func (e *Engine) refreshApplicationUsageAtLocked(dirty []string, now time.Time) bool {
 	usage := e.state.ApplicationUsage
 	if usage == nil {
 		if !e.hasLoadedDirtyUsageSessionLocked(dirty) {
-			return
+			return false
 		}
 		usage = &contracts.ApplicationUsage{}
 		e.state.ApplicationUsage = usage
@@ -109,10 +109,11 @@ func (e *Engine) refreshApplicationUsageAtLocked(dirty []string, now time.Time) 
 		ledgerChanged = true
 	}
 	if !newSource && !ledgerChanged && !usage.GeneratedAt.IsZero() && !cache.aggregator.NeedsTimeRefresh(now) {
-		return
+		return false
 	}
 	usage.Report = appusage.ToContractReport(cache.aggregator.Report(now))
 	usage.GeneratedAt = now
+	return true
 }
 
 type applicationUsageCache struct {
@@ -275,7 +276,9 @@ func (e *Engine) ReadApplicationUsage(ctx context.Context) (contracts.Applicatio
 	calendarChanged := appusage.Date(e.state.ApplicationUsage.GeneratedAt) != appusage.Date(now) ||
 		e.state.ApplicationUsage.GeneratedAt.Location() != now.Location()
 	if calendarChanged || cache != nil && cache.source == e.state.ApplicationUsage && cache.aggregator.NeedsTimeRefresh(now) {
-		e.refreshApplicationUsageLocked(nil)
+		if e.refreshApplicationUsageLocked(nil) {
+			e.statisticsDirty = true
+		}
 		if err := e.persistLocked(); err != nil {
 			return contracts.ApplicationUsage{}, err
 		}

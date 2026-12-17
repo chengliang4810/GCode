@@ -32,7 +32,7 @@ func TestExecutionMetricsPersistWithoutReopeningHistory(t *testing.T) {
 	stats := core.state.Metrics[session.ID]
 	summary := core.state.Runs[len(core.state.Runs)-1].Summary
 	milliseconds := core.state.Messages[session.ID][0].DurationMS
-	indexPath := filepath.Join(core.storage.ConfigDirectory(), "engine.json")
+	indexPath := filepath.Join(core.storage.ConfigDirectory(), statisticsFile)
 	recordPath := filepath.Join(core.storage.Directory(), "sessions", session.ID, core.sessionRecords[session.ID]+".json")
 	core.mu.Unlock()
 	if err != nil {
@@ -48,11 +48,11 @@ func TestExecutionMetricsPersistWithoutReopeningHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var index diskState
+	var index persistedStatistics
 	if err = json.Unmarshal(data, &index); err != nil {
 		t.Fatal(err)
 	}
-	if index.Snapshot.Metrics[session.ID].Turns["run"].Totals.Output != 20 {
+	if index.Metrics[session.ID].Turns["run"].Totals.Output != 20 {
 		t.Fatal("reply aggregate was not persisted")
 	}
 	if err = core.Close(); err != nil {
@@ -158,7 +158,7 @@ func TestStatisticsCommitOnlyWithTheirSessionRecords(t *testing.T) {
 	)
 	err := core.persistLocked(bad.ID, good.ID)
 	path := filepath.Join(core.storage.Directory(), "sessions", bad.ID)
-	indexPath := filepath.Join(core.storage.ConfigDirectory(), "engine.json")
+	statsPath := filepath.Join(core.storage.ConfigDirectory(), statisticsFile)
 	core.mu.Unlock()
 	if err != nil {
 		t.Fatal(err)
@@ -182,19 +182,19 @@ func TestStatisticsCommitOnlyWithTheirSessionRecords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(indexPath)
+	data, err := os.ReadFile(statsPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var index diskState
-	if err = json.Unmarshal(data, &index); err != nil {
+	var stats persistedStatistics
+	if err = json.Unmarshal(data, &stats); err != nil {
 		t.Fatal(err)
 	}
-	if index.Snapshot.Metrics[bad.ID].Total.Totals.Input != 10 || index.Snapshot.Metrics[good.ID].Total.Totals.Input != 60 {
-		t.Fatalf("statistics committed data without its failed session record: bad=%d good=%d", index.Snapshot.Metrics[bad.ID].Total.Totals.Input, index.Snapshot.Metrics[good.ID].Total.Totals.Input)
+	if stats.Metrics[bad.ID].Total.Totals.Input != 10 || stats.Metrics[good.ID].Total.Totals.Input != 60 {
+		t.Fatalf("statistics committed data without its failed session record: bad=%d good=%d", stats.Metrics[bad.ID].Total.Totals.Input, stats.Metrics[good.ID].Total.Totals.Input)
 	}
-	if index.Snapshot.ApplicationUsage == nil || index.Snapshot.ApplicationUsage.Report.Summary.Total != 70 {
-		t.Fatalf("application usage disagrees with committed session records: %+v", index.Snapshot.ApplicationUsage)
+	if stats.ApplicationUsage == nil || stats.ApplicationUsage.Report.Summary.Total != 70 {
+		t.Fatalf("application usage disagrees with committed session records: %+v", stats.ApplicationUsage)
 	}
 }
 
@@ -208,6 +208,9 @@ func TestRestartFreezesSavedRunningMetricsWithoutHistory(t *testing.T) {
 	accounting.Refresh(&snapshot, []string{"session"})
 	index := persistenceIndex(snapshot)
 	restored := index.restore(contracts.Snapshot{})
+	restored.Metrics = snapshot.Metrics
+	restored.ApplicationUsage = snapshot.ApplicationUsage
+	freezeRecoveredMetrics(&restored)
 	for _, stats := range []contracts.ExecutionMetrics{restored.Metrics["session"].Own, restored.Metrics["session"].Total, restored.Metrics["session"].Turns["run"]} {
 		duration, known := stats.Elapsed(start.Add(24 * time.Hour))
 		if !known || duration != 2500*time.Millisecond || !stats.RunningSince.IsZero() {

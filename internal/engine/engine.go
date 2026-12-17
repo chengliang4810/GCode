@@ -180,6 +180,14 @@ type Engine struct {
 	// catalogPending marks a refresh this engine started; the remote catalog
 	// reports loading until it settles.
 	catalogPending bool
+
+	// statisticsDirty marks usage projections that differ from the durable
+	// engine-statistics.json. Progress saves and commits during an active
+	// turn leave it pending; the next full commit outside a turn writes it.
+	statisticsDirty bool
+	// statisticsWrite is writer-local: this commit may rewrite the large
+	// statistics projection.
+	statisticsWrite bool
 }
 
 var _ contracts.Service = (*Engine)(nil)

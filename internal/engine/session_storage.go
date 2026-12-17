@@ -65,6 +65,8 @@ func (e *Engine) loadPersistence() error {
 	e.sessionRecords = make(map[string]string)
 	data, err := os.ReadFile(filepath.Join(e.storage.ConfigDirectory(), "engine.json"))
 	if errors.Is(err, os.ErrNotExist) {
+		// The first startup commit creates the statistics file alongside the index.
+		e.statisticsDirty = true
 		return nil
 	}
 	if err != nil {
@@ -79,6 +81,14 @@ func (e *Engine) loadPersistence() error {
 	}
 	e.indexHash, e.indexHashKnown = sha256.Sum256(data), true
 	e.state, e.providers = disk.Snapshot.restore(e.state), disk.Providers
+	stats, migrated, err := readStatistics(e.storage.ConfigDirectory(), data)
+	if err != nil {
+		return err
+	}
+	e.state.Metrics, e.state.ApplicationUsage = stats.Metrics, stats.ApplicationUsage
+	if freezeRecoveredMetrics(&e.state) || migrated {
+		e.statisticsDirty = true
+	}
 	e.sessionRecords = disk.Records
 	e.goalSchedules = disk.GoalSchedules
 	e.sessionImages = disk.Images
@@ -375,7 +385,9 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 	}
 	durable := persistenceIndex(e.state)
 	durable.Terminals = snapshot.Terminals
-	indexPath := filepath.Join(e.storage.ConfigDirectory(), "engine.json")
+	stats := persistedStatistics{Format: engineDiskFormat, Metrics: e.state.Metrics, ApplicationUsage: e.state.ApplicationUsage}
+	root := e.storage.ConfigDirectory()
+	indexPath := filepath.Join(root, "engine.json")
 	if len(unavailable) > 0 {
 		// A record and its index summary commit together. An unrelated online
 		// save must not publish metadata for a historical record we could not
@@ -388,20 +400,24 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		if err := json.Unmarshal(data, &committed); err != nil {
 			return err
 		}
-		durable.ApplicationUsage = RestoreUnavailableUsage(durable.ApplicationUsage, committed.Snapshot.ApplicationUsage, unavailable)
-		durable.Metrics = maps.Clone(durable.Metrics)
+		committedStats, err := readCommittedStatistics(root, data)
+		if err != nil {
+			return err
+		}
+		stats.ApplicationUsage = RestoreUnavailableUsage(stats.ApplicationUsage, committedStats.ApplicationUsage, unavailable)
+		stats.Metrics = maps.Clone(stats.Metrics)
 		for _, id := range unavailable {
-			if summary, exists := committed.Snapshot.Metrics[id]; exists {
-				durable.Metrics[id] = summary
+			if summary, exists := committedStats.Metrics[id]; exists {
+				stats.Metrics[id] = summary
 			} else {
-				delete(durable.Metrics, id)
+				delete(stats.Metrics, id)
 			}
 		}
 		// Ancestors must include the committed child's summary, not statistics
 		// from a record whose source write failed.
-		projection := contracts.Snapshot{Sessions: durable.Sessions, Metrics: durable.Metrics}
+		projection := contracts.Snapshot{Sessions: durable.Sessions, Metrics: stats.Metrics}
 		accounting.Refresh(&projection, unavailable)
-		durable.Metrics = projection.Metrics
+		stats.Metrics = projection.Metrics
 		for i, session := range durable.Sessions {
 			if !slices.Contains(unavailable, session.ID) {
 				continue
@@ -423,6 +439,15 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		imageCandidates[candidate] = struct{}{}
 	}
 	imageGarbage := unreferencedImages(images, imageCandidates)
+	// Statistics are a derived projection: nonterminal progress and commits
+	// inside an active turn leave them to the next full commit outside a turn,
+	// so the large file is not rewritten every few seconds.
+	if e.statisticsWrite && e.statisticsDirty {
+		if err := writeStatistics(root, stats); err != nil {
+			return err
+		}
+		e.statisticsDirty = false
+	}
 	index, err := json.Marshal(diskState{Format: engineDiskFormat, Snapshot: durable, Providers: e.providers, Records: records, GoalSchedules: schedules, Images: images, ImageGarbage: imageGarbage, ToolOutputRefs: outputRefs, SessionGarbage: e.pendingSessionCleanup})
 	if err != nil {
 		return err

@@ -34,7 +34,13 @@ func (e *Engine) refreshStatisticsLocked() {
 		dirty = append(dirty, id)
 	}
 	e.refreshMetricsLocked()
-	e.refreshApplicationUsageLocked(dirty)
+	changed := e.refreshApplicationUsageLocked(dirty)
+	if changed || len(dirty) > 0 {
+		// The statistics file is written only by full commits outside an
+		// active turn; mark the projection dirty so the next eligible
+		// commit persists it once.
+		e.statisticsDirty = true
+	}
 }
 
 // Summaries and their source records commit through the same index transaction.
@@ -44,7 +50,18 @@ func (e *Engine) refreshMetricsLocked() {
 	for id := range e.sessionDirty {
 		dirty = append(dirty, id)
 	}
-	accounting.Refresh(&e.state, dirty)
+	if len(dirty) > 0 {
+		accounting.Refresh(&e.state, dirty)
+	} else {
+		// Persists without conversation changes only prune summaries of
+		// removed conversations; skip rebuilding the per-session request and
+		// run indexes on every quiet save.
+		for id := range e.state.Metrics {
+			if e.sessionIndex(id) < 0 {
+				delete(e.state.Metrics, id)
+			}
+		}
+	}
 	for i := range e.state.Runs {
 		run := &e.state.Runs[i]
 		metrics, exists := e.state.Metrics[run.SessionID]
@@ -78,7 +95,7 @@ func (e *Engine) refreshMetricsLocked() {
 
 // Freeze open intervals using the last committed execution duration on host
 // restart. An ended host cannot leave a saved summary clock ticking forever.
-func freezeRecoveredMetrics(state *contracts.Snapshot) {
+func freezeRecoveredMetrics(state *contracts.Snapshot) bool {
 	changed := false
 	for id, metrics := range state.Metrics {
 		freeze := func(value contracts.ExecutionMetrics, turn string) contracts.ExecutionMetrics {
@@ -114,11 +131,12 @@ func freezeRecoveredMetrics(state *contracts.Snapshot) {
 		state.Metrics[id] = metrics
 	}
 	if !changed {
-		return
+		return false
 	}
 	ids := make([]string, 0, len(state.Sessions))
 	for _, session := range state.Sessions {
 		ids = append(ids, session.ID)
 	}
 	accounting.Refresh(state, ids)
+	return true
 }

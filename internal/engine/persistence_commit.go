@@ -43,6 +43,8 @@ func (e *Engine) persistWithWriterLocked(required []string, readLive bool, commi
 		toolOutputRefs: e.toolOutputRefs, pendingSessionCleanup: e.pendingSessionCleanup,
 		sessionDirty: maps.Clone(e.sessionDirty),
 		indexHash:    e.indexHash, indexHashKnown: e.indexHashKnown,
+		statisticsDirty: e.statisticsDirty,
+		statisticsWrite: !readLive && (len(e.runs) == 0 || e.closed),
 	}
 	writer.performance.terminalOutputs = e.performance.terminalOutputs
 	writer.performance.encoding = e.performance.encoding
@@ -77,6 +79,7 @@ func (e *Engine) persistWithWriterLocked(required []string, readLive bool, commi
 		e.imageGarbage = writer.imageGarbage
 		e.sessionDirty = writer.sessionDirty
 		e.indexHash, e.indexHashKnown = writer.indexHash, writer.indexHashKnown
+		e.statisticsDirty = writer.statisticsDirty
 	} else if errors.Is(err, storage.ErrReplacementNotSynced) {
 		e.indexHashKnown = false
 	}

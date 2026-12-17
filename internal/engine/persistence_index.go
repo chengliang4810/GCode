@@ -8,22 +8,21 @@ import (
 
 // persistedSnapshot contains owned settings and identities, never refreshable
 // file trees or conversation bodies. Conversation records commit separately.
+// Large statistics projections live in engine-statistics.json.
 type persistedSnapshot struct {
-	Automations      []contracts.Automation                   `json:"automations"`
-	AutomationRuns   []contracts.AutomationRun                `json:"automationRuns"`
-	Metrics          map[string]contracts.ConversationMetrics `json:"metrics"`
-	ApplicationUsage *contracts.ApplicationUsage              `json:"applicationUsage,omitempty"`
-	SchemaVersion    int                                      `json:"schemaVersion"`
-	Revision         uint64                                   `json:"revision"`
-	LocalDeviceName  string                                   `json:"localDeviceName,omitempty"`
-	User             contracts.User                           `json:"user"`
-	Projects         []contracts.Project                      `json:"projects"`
-	Sessions         []contracts.Session                      `json:"sessions"`
-	SessionGroups    []contracts.SessionGroup                 `json:"sessionGroups,omitempty"`
-	Settings         contracts.Settings                       `json:"settings"`
-	Runs             []contracts.Run                          `json:"runs"`
-	Terminals        []contracts.Terminal                     `json:"terminals"`
-	Attachments      []contracts.Attachment                   `json:"attachments"`
+	Automations     []contracts.Automation    `json:"automations"`
+	AutomationRuns  []contracts.AutomationRun `json:"automationRuns"`
+	SchemaVersion   int                       `json:"schemaVersion"`
+	Revision        uint64                    `json:"revision"`
+	LocalDeviceName string                    `json:"localDeviceName,omitempty"`
+	User            contracts.User            `json:"user"`
+	Projects        []contracts.Project       `json:"projects"`
+	Sessions        []contracts.Session       `json:"sessions"`
+	SessionGroups   []contracts.SessionGroup  `json:"sessionGroups,omitempty"`
+	Settings        contracts.Settings        `json:"settings"`
+	Runs            []contracts.Run           `json:"runs"`
+	Terminals       []contracts.Terminal      `json:"terminals"`
+	Attachments     []contracts.Attachment    `json:"attachments"`
 }
 
 func persistenceIndex(snapshot contracts.Snapshot) persistedSnapshot {
@@ -54,7 +53,6 @@ func persistenceIndex(snapshot contracts.Snapshot) persistedSnapshot {
 	return persistedSnapshot{
 		LocalDeviceName: localDeviceName,
 		Automations:     snapshot.Automations, AutomationRuns: snapshot.AutomationRuns,
-		Metrics: snapshot.Metrics, ApplicationUsage: snapshot.ApplicationUsage,
 		SchemaVersion: snapshot.SchemaVersion, Revision: snapshot.Revision,
 		User: snapshot.User, Projects: projects, Sessions: sessions,
 		SessionGroups: snapshot.SessionGroups, Settings: snapshot.Settings, Runs: runs,
@@ -72,7 +70,6 @@ func (disk persistedSnapshot) restore(defaults contracts.Snapshot) contracts.Sna
 		}
 	}
 	defaults.Automations, defaults.AutomationRuns = disk.Automations, disk.AutomationRuns
-	defaults.Metrics, defaults.ApplicationUsage = disk.Metrics, disk.ApplicationUsage
 	defaults.SchemaVersion, defaults.Revision = disk.SchemaVersion, disk.Revision
 	defaults.User, defaults.Settings = disk.User, disk.Settings
 	defaults.Settings.Normalize()
@@ -88,7 +85,6 @@ func (disk persistedSnapshot) restore(defaults contracts.Snapshot) contracts.Sna
 			defaults.Runs[i].FinishReason = "engineRestarted"
 		}
 	}
-	freezeRecoveredMetrics(&defaults)
 	defaults.Attachments = disk.Attachments
 	for i := range defaults.Projects {
 		defaults.Projects[i].FilesState = contracts.LoadLoading
