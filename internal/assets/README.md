@@ -14,9 +14,9 @@ Windows windows load the dedicated size matching the title bar and taskbar
 at their DPI using `AppIconForSize`; the owned native handles are refreshed on
 DPI resize and released when the window closes. `mygo.json` uses the 1024px
 `branding/app-icon.png` for executable, installer and bundle artwork.
-The original approved concept and prompts remain in
-`output/gcode-logo-c-20261030/`. These branding files are separate from frozen
-upstream imports.
+The approved concept and prompts from 2026-10-30 are local working material
+outside this repository; only the generated artwork under `branding/` is
+tracked here. These branding files are separate from frozen upstream imports.
 
 ## Imported source artwork
 

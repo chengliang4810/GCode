@@ -44,6 +44,16 @@ Windows 窗口按实际 DPI 分别加载 16/20/24/32/40/48 等原生尺寸，并
 普通 `go build` 本身不生成 Windows PE 图标资源，交付程序必须使用 MyGo 打包。
 `internal/assets/data/app-icon.png` 及原图标 SVG 是清单固定的上游原素材，
 仅保留来源身份，不作为当前应用图标。
+
+2026-12-17 应用图标换为用户 2026-12-16 定稿的六边形 G 方案；托盘模板图标由
+`scripts/app-icon` 从同一组路径导出，窗口图标与菜单栏图标不再来自两处。
+本轮实际证据：`go test ./internal/assets`、`go test ./scripts/app-icon` 和
+`go test ./internal/desktop -run TestMenuBar` 通过；Windows 实窗回归
+`TestDesktopApplicationIcon -native` 通过，系统窗口的 16/32px 图标与新资源
+逐像素一致，证据位于 `output/native-icon/20261217-115320-3065112819/`。
+新旧各尺寸对比与 32px 托盘预览位于 `output/icon-check/`。待验收：macOS Dock
+实机并排与跨 DPI 显示器；交付程序需重新打包才带新的 PE 图标。下面 2026-10-30
+的图标记录只代表上一版 GC 方案。
 Windows 原生回归 `TestDesktopApplicationIcon` 已通过，直接查询测试窗口的小/大
 图标句柄；证据位于 `output/gcode-icon-native/20261030-155653-2760135284/`。
 Windows MyGo 安装包及签名更新包校验通过，产物位于 `output/gcode-logo-package/`。
