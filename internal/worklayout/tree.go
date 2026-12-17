@@ -50,6 +50,14 @@ const (
 	SideBottom
 )
 
+// Other reports the axis that crosses this one.
+func (a Axis) Other() Axis {
+	if a == AxisHorizontal {
+		return AxisVertical
+	}
+	return AxisHorizontal
+}
+
 // Axis reports the split orientation that produces this side.
 func (s Side) Axis() Axis {
 	switch s {
