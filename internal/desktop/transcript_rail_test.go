@@ -199,6 +199,35 @@ func TestMessageRailNavigationPreviewAndFollow(t *testing.T) {
 	}
 }
 
+// The return button belongs to the conversation's tail, above the composer,
+// not to the transcript's top-right corner.
+func TestBackToLatestFloatsAboveTheComposer(t *testing.T) {
+	a, tt := messageRailTester(t, 900, false, 6)
+	if err := tt.Click("Go to message 1: Prompt 00"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	button, ok := tt.Find("Back to latest")
+	if !ok {
+		t.Fatal("return button missing while reading history")
+	}
+	viewport := a.messages.viewport().bounds
+	gap := viewport.Y + viewport.H - (button.Y + button.H)
+	if gap < 0 || gap > 2*design.SpaceMD {
+		t.Fatalf("return button is not at the conversation tail: %+v, viewport %+v", button, viewport)
+	}
+	if button.X < viewport.X+viewport.W/2 {
+		t.Fatalf("return button is not at the right side: %+v, viewport %+v", button, viewport)
+	}
+	composer, ok := tt.Find("Message")
+	if !ok {
+		t.Fatal("composer missing")
+	}
+	if button.Y+button.H > composer.Y {
+		t.Fatalf("return button overlaps the composer: button %+v, composer %+v", button, composer)
+	}
+}
+
 func TestMessageRailStaysPutWhenTodosToggle(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, width := range []int{768, 1320} {

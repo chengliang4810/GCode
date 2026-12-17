@@ -206,6 +206,7 @@ func TestAttachmentCompletionCannotRecreateDeletedSession(t *testing.T) {
 
 func TestNativeClipboardImageStagesAnAttachment(t *testing.T) {
 	a := testApp(t, "default")
+	a.selectSession("chat-0")
 	tt := ui.NewTester(a.View, 1320, 880)
 	data, err := assets.Read("app-icon.png")
 	if err != nil {
@@ -227,6 +228,32 @@ func TestNativeClipboardImageStagesAnAttachment(t *testing.T) {
 	tt.Command("paste")
 	if a.draft != "Keep this text and paste text" {
 		t.Fatal("plain-text paste was intercepted")
+	}
+}
+
+// The paste key, not only an Edit-menu command, must stage an image: a
+// native window sends Ctrl/Cmd+V as a key to the composer's editor.
+func TestComposerPastesClipboardImageFromItsShortcut(t *testing.T) {
+	a := testApp(t, "default")
+	a.selectSession("chat-0")
+	tt := ui.NewTester(a.View, 1320, 880)
+	data, err := assets.Read("app-icon.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tt.SetClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, data))))
+	if err := tt.Click("Message"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("Keep this text")
+	tt.Key(ui.Cmd, ui.KeyV)
+	if a.draft != "Keep this text" || len(a.attachments) != 1 {
+		t.Fatalf("the paste key did not stage the image: %q %#v / %s", a.draft, a.attachments, a.errorText)
+	}
+	tt.SetClipboard(" and paste text")
+	tt.Key(ui.Cmd, ui.KeyV)
+	if a.draft != "Keep this text and paste text" {
+		t.Fatalf("the paste key did not insert text: %q", a.draft)
 	}
 }
 

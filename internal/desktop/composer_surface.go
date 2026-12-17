@@ -255,6 +255,12 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			}
 
 			options.OnKey = func(key ui.Key, mods ui.Modifiers) bool {
+				// The editor's own shortcut for a paste reads text alone and
+				// never asks OnCommand, so the composer takes an image from
+				// the shortcut here, before the editor inserts the text.
+				if key == ui.KeyV && mods == ui.Cmd && p.onPaste != nil && p.onPaste(services) {
+					return true
+				}
 				padding := metrics.Peek().padding
 				inputTextWidth := input.Bounds().W - padding[1] - padding[3]
 				return a.promptKey(p, prompt, key, mods, font, inputTextWidth)

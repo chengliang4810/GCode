@@ -167,12 +167,6 @@ func (a *App) chatView() {
 						}).Key("chat-transcript-list").
 							Style(s.Grow(1), s.Width(s.Fill), s.Gap(0), s.Padding(transcriptListTopPadding, reserve, 24, 0))
 					})
-					ui.Show(func() bool { return !scroll.viewport().atEnd }, func() {
-						// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
-						// TODO(mygo 1.0): .Right(reserve + 12) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Right(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						iconButton("arrow-down", tr("Back to latest")).Key("transcript-latest").
-							Style(s.Position(s.Absolute), s.Top(0), s.Right(reserve+12)).OnClick(func() { scroll.jump(0, 0, true) })
-					})
 				})
 			})
 		})
@@ -185,6 +179,20 @@ func (a *App) chatView() {
 				return &a.transcriptCache.rail[0]
 			}, func(*messageRailTick) {
 				a.messageRail(a.transcriptCache.rail, scroll, root.Size())
+			})
+		})
+		// The return button floats over the conversation's tail, above the
+		// composer. The zero-height row sits between the transcript column
+		// and the composer, so a fold inside the transcript moves nothing
+		// here.
+		ui.Box().Style(s.Width(s.Fill), s.Height(0), s.NoShrink(true)).Children(func() {
+			ui.Show(func() bool {
+				return showRail.Get() && !scroll.viewport().atEnd
+			}, func() {
+				// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
+				// TODO(mygo 1.0): .Right(reserve + design.SpaceMD) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Right(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				iconButton("arrow-down", tr("Back to latest")).Key("transcript-latest").
+					Style(s.Position(s.Absolute), s.Bottom(design.SpaceMD), s.Right(reserve+design.SpaceMD)).OnClick(func() { scroll.jump(0, 0, true) })
 			})
 		})
 		a.composerView(func() bool { return !dockTarget() }, frame.Get)
