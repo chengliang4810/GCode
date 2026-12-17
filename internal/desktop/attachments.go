@@ -133,11 +133,34 @@ func (a *App) pasteAttachments(services ui.Clipboard) bool {
 	return false
 }
 
-// Only projected conversation bodies and their queue can need previews.
-// Snapshot.Attachments is the global storage index, including unopened history.
-func snapshotMediaRefs(snapshot contracts.Snapshot) []string {
+func attachmentMediaRefs(items []contracts.Attachment) []string {
+	var refs []string
+	for _, attachment := range items {
+		if strings.HasPrefix(attachment.MIME, "image/") {
+			refs = append(refs, attachment.AssetRef)
+		}
+	}
+	return refs
+}
+
+// Only the conversations currently shown in a pane and the composer need
+// their previews preloaded. Loaded history that is no longer on screen keeps
+// its messages in the snapshot but not its decoded pictures in memory.
+func (a *App) visibleMediaRefs(snapshot contracts.Snapshot) []string {
+	shown := map[string]bool{}
+	for _, id := range a.paneRegion().sessions {
+		if id != "" {
+			shown[id] = true
+		}
+	}
+	if a.sessionID != "" {
+		shown[a.sessionID] = true
+	}
 	var items []contracts.Attachment
-	for _, messages := range snapshot.Messages {
+	for id, messages := range snapshot.Messages {
+		if !shown[id] {
+			continue
+		}
 		for _, message := range messages {
 			for _, block := range message.Blocks {
 				if block.Attachment != nil {
@@ -147,19 +170,11 @@ func snapshotMediaRefs(snapshot contracts.Snapshot) []string {
 		}
 	}
 	for _, queued := range snapshot.Queue {
-		items = append(items, queued.Attachments...)
-	}
-	return attachmentMediaRefs(items)
-}
-
-func attachmentMediaRefs(items []contracts.Attachment) []string {
-	var refs []string
-	for _, attachment := range items {
-		if strings.HasPrefix(attachment.MIME, "image/") {
-			refs = append(refs, attachment.AssetRef)
+		if queued.SessionID == "" || shown[queued.SessionID] {
+			items = append(items, queued.Attachments...)
 		}
 	}
-	return refs
+	return attachmentMediaRefs(items)
 }
 
 // Preload only a small trailing window; repeated state snapshots must not refill

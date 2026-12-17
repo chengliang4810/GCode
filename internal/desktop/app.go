@@ -522,7 +522,7 @@ func (a *App) AttachDeviceView(win *mygo.Window) {
 		}
 	}()
 	a.detachWindow = append(a.detachWindow, win.OnClosed(a.startClose))
-	a.prefetchMedia(snapshotMediaRefs(a.state))
+	a.prefetchMedia(a.visibleMediaRefs(a.state))
 }
 
 func (a *App) Close() {
@@ -738,7 +738,7 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		a.restoreModelSelection()
 		a.syncModelFetchDialog()
 		a.syncPluginSourceOperation()
-		mediaRefs := append(snapshotMediaRefs(s), attachmentMediaRefs(a.attachments)...)
+		mediaRefs := append(a.visibleMediaRefs(s), attachmentMediaRefs(a.attachments)...)
 		a.reconcileMediaRefs(mediaRefs)
 		a.prefetchMedia(mediaRefs)
 		a.workspace.Update(s)

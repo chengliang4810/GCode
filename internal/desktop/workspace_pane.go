@@ -72,12 +72,10 @@ func (a *App) paneScroll(pane worklayout.PaneID) *transcriptScroll {
 	return scroll
 }
 
-// retainPaneMedia registers the images one leaf shows, so the media cache
-// knows who is still using them.
+// retainPaneMedia replaces the images one leaf shows, so the media cache
+// knows who is still using them. An empty session is the new-conversation
+// canvas and releases what the leaf showed before.
 func (a *App) retainPaneMedia(pane worklayout.PaneID, session string) {
-	if session == "" {
-		return
-	}
 	retainMedia(string(pane), messageMediaRefs(a.state.Messages[session]))
 }
 

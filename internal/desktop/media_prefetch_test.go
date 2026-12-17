@@ -37,13 +37,14 @@ func TestMediaPrefetchDoesNotDecodeUnopenedHistory(t *testing.T) {
 	shown := contracts.Attachment{MIME: "image/png", AssetRef: prefix + "/visible-history"}
 	queued := contracts.Attachment{MIME: "image/png", AssetRef: prefix + "/queued-image"}
 	snapshot := contracts.Snapshot{Attachments: []contracts.Attachment{hidden, shown, queued}}
-	a.prefetchMedia(snapshotMediaRefs(snapshot))
+	a.prefetchMedia(a.visibleMediaRefs(snapshot))
 	if len(service.reads) != 0 {
 		t.Fatalf("global attachment index caused reads: %v", service.reads)
 	}
 	snapshot.Messages = map[string][]contracts.Message{"selected": {{Blocks: []contracts.Block{{Attachment: &shown}}}}}
 	snapshot.Queue = []contracts.QueuedMessage{{Attachments: []contracts.Attachment{queued}}}
-	a.prefetchMedia(snapshotMediaRefs(snapshot))
+	a.sessionID = "selected"
+	a.prefetchMedia(a.visibleMediaRefs(snapshot))
 	if len(service.reads) != 2 || service.reads[0] != shown.AssetRef || service.reads[1] != queued.AssetRef {
 		t.Fatalf("projected previews were not loaded: %v", service.reads)
 	}

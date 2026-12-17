@@ -128,24 +128,60 @@ func storeMedia(ref string, result media) {
 // mediaCacheHeldLocked reports whether a leaf still shows the image at ref.
 func mediaCacheHeldLocked(ref string) bool { return len(mediaHolders[ref]) > 0 }
 
-// retainMedia records that holder shows ref. Calls are idempotent: a leaf
-// registers the images of the conversation every time the shell is made again.
+// retainMedia records exactly the images holder shows now. A leaf registers
+// the images of the conversation it shows every time the shell is made again;
+// images it held before and no longer shows are released, and dropped from
+// the cache when no other leaf still shows them. Without that, switching
+// conversations in one leaf would keep every earlier picture on screen size
+// and pinned against eviction.
 func retainMedia(holder string, refs []string) {
-	if holder == "" || len(refs) == 0 {
+	if holder == "" {
 		return
 	}
 	mediaCacheMu.Lock()
 	defer mediaCacheMu.Unlock()
+	wanted := make(map[string]bool, len(refs))
 	for _, ref := range refs {
-		if ref == "" {
-			continue
+		if ref != "" {
+			wanted[ref] = true
 		}
+	}
+	for ref, holders := range mediaHolders {
+		if holders[holder] && !wanted[ref] {
+			dropMediaHolderLocked(holder, ref)
+		}
+	}
+	for ref := range wanted {
 		holders := mediaHolders[ref]
 		if holders == nil {
 			holders = map[string]bool{}
 			mediaHolders[ref] = holders
 		}
 		holders[holder] = true
+	}
+}
+
+// dropMediaHolderLocked releases one leaf's claim on ref, and drops the
+// cached decoded image and its entries once no leaf still shows it.
+func dropMediaHolderLocked(holder, ref string) {
+	holders := mediaHolders[ref]
+	if !holders[holder] {
+		return
+	}
+	delete(holders, holder)
+	if len(holders) > 0 {
+		return
+	}
+	delete(mediaHolders, ref)
+	if _, cached := mediaCache[ref]; !cached {
+		return
+	}
+	delete(mediaCache, ref)
+	for i, key := range mediaKeys {
+		if key == ref {
+			mediaKeys = append(mediaKeys[:i], mediaKeys[i+1:]...)
+			break
+		}
 	}
 }
 
@@ -158,23 +194,8 @@ func releaseMedia(holder string) {
 	mediaCacheMu.Lock()
 	defer mediaCacheMu.Unlock()
 	for ref, holders := range mediaHolders {
-		if !holders[holder] {
-			continue
-		}
-		delete(holders, holder)
-		if len(holders) > 0 {
-			continue
-		}
-		delete(mediaHolders, ref)
-		if _, cached := mediaCache[ref]; !cached {
-			continue
-		}
-		delete(mediaCache, ref)
-		for i, key := range mediaKeys {
-			if key == ref {
-				mediaKeys = append(mediaKeys[:i], mediaKeys[i+1:]...)
-				break
-			}
+		if holders[holder] {
+			dropMediaHolderLocked(holder, ref)
 		}
 	}
 }
