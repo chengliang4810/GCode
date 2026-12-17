@@ -32,9 +32,9 @@ Windows 安装位置为 `%LOCALAPPDATA%\Programs\GCode`，开始菜单快捷方�
 历史 RCode/Zeron 截图、日志、验收产物与其文件名保留当时名称，
 不能据此判断当前构建仍使用旧展示名。
 
-应用图标使用用户选定的 GC 方案 C：深色圆角底、白色图形、不带 GCode 文字，
-圆角外部透明。小尺寸使用经过光学校正的 GC 轮廓：放大有效图形、加宽留白，
-避免 G/C 交接处在低分辨率下粘连。`go run ./scripts/app-icon` 从同一组矢量路径
+应用图标使用 2026-12-16 定稿的描边方案：六边形 C 外壳向右开口、包住内圈 G，
+深色圆角底、白色图形、不带 GCode 文字，圆角外部透明。两条描边都有圆头端点和
+圆角连接。`go run ./scripts/app-icon` 把同一组描边路径展开成填充轮廓，
 直接生成 `internal/assets/branding/app-icon-small.svg` 和各尺寸 PNG，不从大图缩小。
 Windows 窗口按实际 DPI 分别加载 16/20/24/32/40/48 等原生尺寸，并在跨 DPI
 调整窗口时更新、关闭窗口时释放句柄；其他平台使用共享主图。
@@ -76,12 +76,12 @@ InternalName/OriginalFilename 为 `GCode.exe`。
 macOS 已验证 `.app` 名、Info.plist 和架构；本机是交叉构建，没有生成 DMG，
 也不代表 macOS 实机安装或公证验收。
 
-macOS 的窗口 `SetIcon` 不设置 Dock 图标。桌面 Attach 在 macOS 使用 `App.Dock.SetIcon` 加载 macOS 专用品牌 PNG，使普通开发启动也显示 GC Logo；发布包仍通过 `mygo.json` 生成应用包图标。
+macOS 的窗口 `SetIcon` 不设置 Dock 图标。桌面 Attach 在 macOS 使用 `App.Dock.SetIcon` 加载 macOS 专用品牌 PNG，使普通开发启动也显示应用图标；发布包仍通过 `mygo.json` 生成应用包图标。
 
-macOS 专用图标由 `go run ./scripts/app-icon` 从现有 GC 矢量路径生成：
+macOS 专用图标由 `go run ./scripts/app-icon` 从同一组矢量路径生成：
 `app-icon-macos.png` 为 1024×1024，黑色底板占 832×832，四边各留 96px 透明区域；
 `app-icon-macos.icns` 包含 16/32/64/128/256/512/1024 原生分辨率图像。
 开发版 Dock 使用专用 PNG，发布包通过 `macos.icon` 使用同源 ICNS。
 通用 PNG 与 Windows 小尺寸资源保持原有尺寸。此比例是本次视觉调整值，不代表已完成 Dock 并排实机验收。
 
-macOS 图标内部的 GC 图案按底板画布的 82% 独立矢量绘制并居中，增加图案与底板之间的内留白；832px 底板和 96px 外透明边距不变。
+macOS 图标内部的图形按底板画布的 82% 独立矢量绘制并居中，增加图案与底板之间的内留白；832px 底板和 96px 外透明边距不变。
