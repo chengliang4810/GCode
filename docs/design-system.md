@@ -30,6 +30,7 @@ GCode 已经有一套可用的桌面设计基础，但它分成两层：几何�
 | 毛玻璃和浮层表面 | `internal/design/material.go`：`Glass`、`Frost`、`PanelBackground`、`FloatingSurface`、`GlassOverlay` | shell、侧栏、composer、popover、dialog 的 tint/alpha/对比度保护 | 页面不应各自再发明 surface 合成公式 |
 | 复合布局刻度 | `internal/design/controls.go`：`AttachedPanels()`、`Metrics()`、`MessageRail()`、`Sidebar()` | 目标/待办、统计面板、消息导航、侧栏行和缩进 | 这些入口已经覆盖较成熟的复合交互，应优先复用而非重写 |
 | 主题资源 | `internal/design/themes.json`、`typography.go`、`efforttheme.go`、`overlay.go`、`wallpaper.go` | 主题目录、字体/字号、推理强度色板、覆盖层和壁纸计算 | 这些是 token/解析层，不是页面组件 |
+| 工作区外壳与分屏 | 规格 `docs/workspace-split.md`；落地进 `internal/design`（外壳圆角、描边、内边距）与 `internal/desktop` 的共享工作区外框 | 外壳唯一圆角、叶子直角、1px 直边接缝与拖柄几何、落点判定矩阵 | 页面不得自绘外壳圆角、接缝、拖柄或分割布局 |
 
 ### 2.2 桌面组件
 
