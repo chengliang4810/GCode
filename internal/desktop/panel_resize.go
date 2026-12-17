@@ -46,8 +46,8 @@ type splitResize struct {
 // in flight started. Escape puts them back, so a drag that crossed a limit
 // leaves no trace on the pane or on the settings it saves.
 type paneDragOrigin struct {
-	sidebar, right, terminal, files float32
-	known                           bool
+	sidebar, right, files float32
+	known                 bool
 }
 
 // beginPaneDrag records the sizes a drag starts from, once.
@@ -57,11 +57,10 @@ func (a *App) beginPaneDrag() {
 		return
 	}
 	a.dragOrigin = paneDragOrigin{
-		sidebar:  float32(a.state.Settings.SidebarWidth),
-		right:    float32(a.state.Settings.RightPaneWidth),
-		terminal: float32(a.state.Settings.TerminalHeight),
-		files:    float32(a.state.Settings.FilesWidth),
-		known:    true,
+		sidebar: float32(a.state.Settings.SidebarWidth),
+		right:   float32(a.state.Settings.RightPaneWidth),
+		files:   float32(a.state.Settings.FilesWidth),
+		known:   true,
 	}
 }
 
@@ -140,18 +139,15 @@ func (a *App) cancelPaneDrag(c *ui.Context) bool {
 	}
 	a.sidebarResize.dragging = false
 	a.rightResize.dragging = false
-	a.terminalResize.dragging = false
 	a.filesResize.dragging = false
 	a.sidebarWidth, a.sidebarContentWidth = origin.sidebar, origin.sidebar
 	a.rightWidth = origin.right
-	a.terminalHeight = origin.terminal
 	a.filesWidth = origin.files
 	a.state.Settings.SidebarWidth = float64(origin.sidebar)
 	a.state.Settings.RightPaneWidth = float64(origin.right)
-	a.state.Settings.TerminalHeight = float64(origin.terminal)
 	a.state.Settings.FilesWidth = float64(origin.files)
 	if c != nil {
-		a.schedulePaneSave(paneSidebar | paneRight | paneTerminal | paneFiles)
+		a.schedulePaneSave(paneSidebar | paneRight | paneFiles)
 	}
 	return true
 }

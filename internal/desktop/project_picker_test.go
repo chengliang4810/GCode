@@ -76,7 +76,7 @@ func TestComposerProjectHoverClearKeepsDraftAndRemovesTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	if a.projectID != "" || a.branch != "" || a.footerGit.Branch != "" || a.footerGit.Scope.Valid() ||
-		a.workspace.ProjectID != "" || a.bottom.ProjectID != "" || a.projectMenuSignal().Get() {
+		a.workspace.ProjectID != "" || a.projectMenuSignal().Get() {
 		t.Fatalf("clear retained a project target or opened its picker: project=%q branch=%q footer=%+v", a.projectID, a.branch, a.footerGit)
 	}
 	if a.draft != "Keep the draft while clearing its project" || a.deviceID != device {
@@ -198,7 +198,7 @@ func TestNewProjectDeviceFolderKeyboardAndSubmit(t *testing.T) {
 	if project.DeviceID != "local" || project.Name != "internal" {
 		t.Fatalf("create discarded selection: %+v", project)
 	}
-	if a.projectID != project.ID || a.deviceID != project.DeviceID || a.branch != project.Branch || a.workspace.ProjectID != project.ID || a.bottom.ProjectID != project.ID {
+	if a.projectID != project.ID || a.deviceID != project.DeviceID || a.branch != project.Branch || a.workspace.ProjectID != project.ID {
 		t.Fatal("created project was not selected as the conversation target")
 	}
 	if a.sidebarUI.projectsClosed || a.draft != "Keep project draft" {

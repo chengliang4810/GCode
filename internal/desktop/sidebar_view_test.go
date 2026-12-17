@@ -63,7 +63,7 @@ func TestSidebarProjectNewConversationHoverAndTarget(t *testing.T) {
 					t.Fatalf("new canvas used the old destination: session=%q project=%q device=%q branch=%q",
 						a.sessionID, a.projectID, a.deviceID, a.branch)
 				}
-				if a.draft != "" || len(a.attachments) != 0 || a.workspace.ProjectID != "1" || a.bottom.ProjectID != "1" {
+				if a.draft != "" || len(a.attachments) != 0 || a.workspace.ProjectID != "1" {
 					t.Fatal("new canvas did not clear or retarget its workspace")
 				}
 				if !a.expanded["project:1"] || len(a.state.Sessions) != count {

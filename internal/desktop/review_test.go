@@ -36,17 +36,16 @@ func TestSessionPanelsAttachmentsAndWorkspaceStayScoped(t *testing.T) {
 	a.attachments = []contracts.Attachment{{ID: "first-attachment", Name: "README.md"}}
 	a.files = true
 	a.right = true
-	a.terminal = true
 	a.selectSession("chat-6")
-	if a.draft != "" || len(a.attachments) != 0 || a.files || a.right || a.terminal {
+	if a.draft != "" || len(a.attachments) != 0 || a.files || a.right {
 		t.Fatal("previous session view leaked into a new session")
 	}
-	if a.workspace.ProjectID != "gcode" || a.bottom.ProjectID != "gcode" {
+	if a.workspace.ProjectID != "gcode" {
 		t.Fatal("workspace did not follow session project")
 	}
 	a.draft = "second"
 	a.selectSession("chat-0")
-	if a.draft != "first" || len(a.attachments) != 1 || !a.files || !a.right || !a.terminal {
+	if a.draft != "first" || len(a.attachments) != 1 || !a.files || !a.right {
 		t.Fatal("session view did not restore")
 	}
 	if a.branch != a.currentSession().Branch || a.workspace.ProjectID != "fieldnotes" {

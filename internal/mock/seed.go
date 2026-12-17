@@ -26,7 +26,7 @@ func DefaultSettings() contracts.Settings {
 			{ID: "terminal", Label: "Toggle terminal", Keys: "Mod+J", Group: "Panels"},
 			{ID: "find", Label: "Find in conversation", Keys: "Mod+F", Group: "Conversation"},
 			{ID: "stop", Label: "Stop agent", Keys: "Escape", Group: "Conversation"},
-		}, SidebarWidth: 256, FilesWidth: 286, RightPaneWidth: 520, TerminalHeight: 280, SidebarGrouping: "projects", ShowIcons: true,
+		}, SidebarWidth: 256, FilesWidth: 286, RightPaneWidth: 520, SidebarGrouping: "projects", ShowIcons: true,
 	}
 	settings.Appearance.MotionPreference = "system"
 	settings.General.SubagentConcurrency = contracts.DefaultAgentConcurrency

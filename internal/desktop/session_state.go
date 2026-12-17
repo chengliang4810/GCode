@@ -90,13 +90,13 @@ func (a *App) restoreCanvasTarget() {
 
 // TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 type sessionViewState struct {
-	Annotations            []contracts.Annotation
-	Draft                  string
-	Attachments            []contracts.Attachment
-	Files, Right, Terminal bool
-	RightExpanded          bool
-	PanelOpened            [3]uint64
-	Messages               *transcriptScroll
+	Annotations   []contracts.Annotation
+	Draft         string
+	Attachments   []contracts.Attachment
+	Files, Right  bool
+	RightExpanded bool
+	PanelOpened   [3]uint64
+	Messages      *transcriptScroll
 }
 
 func (a *App) newConversation() {
@@ -116,7 +116,6 @@ func (a *App) newConversation() {
 	a.footerGit.PendingRef, a.footerGit.CursorRef = "", ""
 	a.footerGit.setRefOpen(false)
 	a.navigate("chat")
-	a.setTerminal(false)
 	a.draft = ""
 	a.attachments = nil
 	a.annotations = nil
@@ -143,7 +142,6 @@ func (a *App) newProjectConversation(projectID string) {
 		a.projectMenuSignal().Set(false)
 		a.deviceMenuSignal().Set(false)
 		a.branchMenu = false
-		a.bottom.ProjectID = project.ID
 		a.syncChatWorkspace()
 		a.restoreModelSelection()
 		a.normalizeReasoning()
@@ -170,7 +168,6 @@ func (a *App) clearComposerProject() {
 			a.deviceID = "local"
 		}
 	}
-	a.bottom.ProjectID = ""
 	a.syncChatWorkspace()
 	a.syncComposerFooterGit()
 	a.footerGit.refreshRefView()
@@ -187,7 +184,7 @@ func (a *App) storeSessionView() {
 	}
 	a.drafts[a.sessionID] = a.draft
 	a.saveMessageDraft(a.sessionID, a.draft)
-	a.sessionStates[a.sessionID] = sessionViewState{Draft: a.draft, Attachments: append([]contracts.Attachment(nil), a.attachments...), Annotations: append([]contracts.Annotation(nil), a.annotations...), Files: a.files, Right: a.right, Terminal: a.terminal, RightExpanded: a.rightExpanded, PanelOpened: a.panelOpened, Messages: a.messages}
+	a.sessionStates[a.sessionID] = sessionViewState{Draft: a.draft, Attachments: append([]contracts.Attachment(nil), a.attachments...), Annotations: append([]contracts.Annotation(nil), a.annotations...), Files: a.files, Right: a.right, RightExpanded: a.rightExpanded, PanelOpened: a.panelOpened, Messages: a.messages}
 }
 func (a *App) restoreSessionView(id string) {
 	v, exists := a.sessionStates[id]
@@ -207,10 +204,6 @@ func (a *App) restoreSessionView(id string) {
 	a.workspace.KeepAnnotations(indices)
 	a.files = v.Files
 	a.right = v.Right
-	a.terminal = v.Terminal
-	if id == "" {
-		a.terminal = false
-	}
 	a.setWorkspaceExpanded(id != "" && v.Right && v.RightExpanded)
 	a.panelOpened = v.PanelOpened
 	if a.panelOpened == [3]uint64{} {

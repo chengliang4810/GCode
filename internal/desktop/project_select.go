@@ -61,7 +61,6 @@ func (a *App) selectComposerProject(p contracts.Project) {
 	a.projectMenuSignal().Set(false)
 	a.branchMenu = false
 	a.deviceMenuSignal().Set(false)
-	a.bottom.ProjectID = p.ID
 	a.syncChatWorkspace()
 	a.syncComposerFooterGit()
 	a.footerGit.refreshRefView()

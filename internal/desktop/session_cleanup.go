@@ -20,9 +20,6 @@ func (a *App) pruneSessionUIState() {
 	if a.workspace != nil {
 		a.workspace.PruneSessions(exists)
 	}
-	if a.bottom != nil {
-		a.bottom.PruneSessions(exists)
-	}
 	pruneSessionMap(a.sessionStates, exists)
 	pruneSessionMap(a.acknowledgedFailures, exists)
 	pruneSessionMap(a.drafts, exists)

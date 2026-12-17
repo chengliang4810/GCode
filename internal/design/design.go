@@ -18,37 +18,34 @@ const SourceCommit = "ab189159f10cf8e63c0502be75a59bbc487e0eaf"
 
 // Dimensions are logical pixels, extracted from crates/ui/src/{settings,theme,lib}.rs.
 const (
-	WindowWidth         float32 = 1320
-	WindowHeight        float32 = 880
-	WindowMinWidth      float32 = 900
-	WindowMinHeight     float32 = 600
-	TitlebarHeight      float32 = 38
-	TitlebarTopPadding  float32 = 4
-	StatusHeight        float32 = 24
-	SidebarWidth        float32 = 256
-	SidebarMin          float32 = 242
-	SidebarMax          float32 = 400
-	FilesWidth          float32 = 286
-	FilesMin            float32 = 220
-	FilesMax            float32 = 440
-	RightWidth          float32 = 520
-	RightMin            float32 = 360
-	ChatMin             float32 = 300
-	TranscriptWidth     float32 = 736
-	TranscriptMin       float32 = 560
-	TranscriptMax       float32 = 1200
-	TerminalHeight      float32 = 280
-	TerminalMin         float32 = 160
-	TerminalMaxFraction float32 = .55
-	BubbleRadius        float32 = 16
-	PanelRadius         float32 = 10
-	SpaceXS             float32 = 4
-	SpaceSM             float32 = 8
-	SpaceMD             float32 = 12
-	SpaceLG             float32 = 16
-	UIFontSize          float32 = 14
-	CodeFontSize        float32 = 12
-	TerminalFontSize    float32 = 13
+	WindowWidth        float32 = 1320
+	WindowHeight       float32 = 880
+	WindowMinWidth     float32 = 900
+	WindowMinHeight    float32 = 600
+	TitlebarHeight     float32 = 38
+	TitlebarTopPadding float32 = 4
+	StatusHeight       float32 = 24
+	SidebarWidth       float32 = 256
+	SidebarMin         float32 = 242
+	SidebarMax         float32 = 400
+	FilesWidth         float32 = 286
+	FilesMin           float32 = 220
+	FilesMax           float32 = 440
+	RightWidth         float32 = 520
+	RightMin           float32 = 360
+	ChatMin            float32 = 300
+	TranscriptWidth    float32 = 736
+	TranscriptMin      float32 = 560
+	TranscriptMax      float32 = 1200
+	BubbleRadius       float32 = 16
+	PanelRadius        float32 = 10
+	SpaceXS            float32 = 4
+	SpaceSM            float32 = 8
+	SpaceMD            float32 = 12
+	SpaceLG            float32 = 16
+	UIFontSize         float32 = 14
+	CodeFontSize       float32 = 12
+	TerminalFontSize   float32 = 13
 )
 
 //go:embed themes.json

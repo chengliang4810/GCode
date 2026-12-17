@@ -281,7 +281,7 @@ POST /v1/commands
 | --- | --- | --- |
 | 不在本流 scope 内的会话条目 | 帧内条目 `sessionId ∉ scope` | `POST /v1/scope` 加入后由新外壳补齐 |
 | `ToolCall.Output` > 8 KiB | 单条工具输出超限 | `outputRef` → `GET /v1/tool-output` |
-| `Settings` 中的桌面版式值（`sidebarWidth`/`filesWidth`/`terminalHeight`/`rightPaneWidth`） | 仅移动端投影 | 不需要（设备无关的展示值） |
+| `Settings` 中的桌面版式值（`sidebarWidth`/`filesWidth`/`rightPaneWidth`） | 仅移动端投影 | 不需要（设备无关的展示值） |
 
 正文、状态、错误、时间戳一律不删不改；远程层不得发明宿主没有的值（原则 §3.3）。
 

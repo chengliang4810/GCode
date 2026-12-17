@@ -138,7 +138,7 @@ func captureWorkbenchAudit(t *testing.T, tt *ui.Tester, name string) {
 		t.Fatal(closeErr)
 	}
 	geometry := map[string]ui.Rect{}
-	for _, label := range []string{"Conversation pane", "Tools workspace", "Files explorer", "Bottom terminal", "Workspace tabs", "Scroll workspace tabs", "New surface"} {
+	for _, label := range []string{"Conversation pane", "Tools workspace", "Files explorer", "Workspace tabs", "Scroll workspace tabs", "New surface"} {
 		if rect, ok := tt.Find(label); ok {
 			geometry[label] = rect
 		}
@@ -204,26 +204,6 @@ func TestWorkspacePaneDragAndTakeoverLifecycle(t *testing.T) {
 	if !a.right || a.rightExpanded {
 		t.Fatal("reopening tools unexpectedly restored takeover")
 	}
-}
-
-func TestWorkspaceTerminalDrawerDoesNotShortenOtherColumns(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession(a.state.Sessions[0].ID)
-	a.workspace.OpenSurface("changes")
-	a.files = true
-	a.toggleTerminal()
-	tt := ui.NewTester(a.View, 1600, 1000)
-	bottom, ok := tt.Find("Bottom terminal")
-	if !ok {
-		t.Fatal("bottom terminal absent")
-	}
-	chat, _ := tt.Find("Conversation pane")
-	tools, _ := tt.Find("Tools workspace")
-	files, _ := tt.Find("Files explorer")
-	if bottom.X != chat.X || bottom.W != chat.W || tools.Y+tools.H != 1000 || files.Y+files.H != 1000 || bottom.X+bottom.W >= tools.X+tools.W {
-		t.Fatalf("drawer displaced other columns: bottom=%+v chat=%+v tools=%+v files=%+v", bottom, chat, tools, files)
-	}
-	captureWorkbenchAudit(t, tt, "terminal-combination-1600")
 }
 
 func TestWorkspaceOverflowEvidence(t *testing.T) {

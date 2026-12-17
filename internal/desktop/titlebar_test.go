@@ -83,7 +83,7 @@ func TestTitlebarPrimaryToggleAndSecondaryMenu(t *testing.T) {
 	if err := tt.RightClick("Toggle right pane"); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(tt.Menu(), []string{"Expand pane", "Terminal panel"}) {
+	if !reflect.DeepEqual(tt.Menu(), []string{"Expand pane", "Terminal"}) {
 		t.Fatalf("secondary menu = %v", tt.Menu())
 	}
 	if err := tt.ChooseMenuItem("Expand pane"); err != nil {
@@ -101,10 +101,14 @@ func TestTitlebarPrimaryToggleAndSecondaryMenu(t *testing.T) {
 	if err := tt.RightClick("Toggle right pane"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem("Terminal panel"); err != nil {
+	if err := tt.ChooseMenuItem("Terminal"); err != nil {
 		t.Fatal(err)
 	}
-	if !a.terminal {
+	if !a.right {
+		t.Fatal("secondary Terminal action did not open the tools workspace")
+	}
+	tt.Advance(4 * panelTweenBase)
+	if a.workspace.ActiveKind() != "terminal" {
 		t.Fatal("secondary Terminal action was lost")
 	}
 }
@@ -508,27 +512,28 @@ func TestTitlebarCanvasKeepsDraftVisibleWithoutSessionPanels(t *testing.T) {
 	}
 }
 
-func TestNewConversationResetsCanvasTerminalAndAllowsReopening(t *testing.T) {
+func TestCanvasTerminalShortcutOpensWorkspaceTerminal(t *testing.T) {
 	a := testApp(t, "default")
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.Key(ui.Cmd, ui.KeyJ)
-	if !a.terminal {
-		t.Fatal("canvas terminal shortcut did not open the terminal")
+	if !a.right {
+		t.Fatal("terminal shortcut did not open the tools workspace")
 	}
-	titlebarRect(t, tt, "Bottom terminal")
+	tt.Advance(4 * panelTweenBase)
+	if a.workspace.ActiveKind() != "terminal" {
+		t.Fatal("terminal shortcut did not open the workspace terminal")
+	}
+	titlebarRect(t, tt, "Conversation pane")
 	tt.Key(ui.Cmd, ui.KeyN)
-	if a.terminal || a.sessionID != "" {
-		t.Fatal("fresh new conversation retained the canvas terminal")
-	}
-	if _, ok := tt.Find("Bottom terminal"); ok {
-		t.Fatal("fresh canvas retained terminal geometry")
-	}
 	titlebarRect(t, tt, "Message")
 	tt.Key(ui.Cmd, ui.KeyJ)
-	if !a.terminal {
+	if !a.right {
 		t.Fatal("fresh canvas lost its terminal shortcut")
 	}
-	titlebarRect(t, tt, "Bottom terminal")
+	tt.Advance(4 * panelTweenBase)
+	if a.workspace.ActiveKind() != "terminal" {
+		t.Fatal("fresh canvas lost its terminal shortcut")
+	}
 }
 
 func TestCanvasRoundTripRestoresWorkspaceAndUnsavedEditor(t *testing.T) {

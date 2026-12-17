@@ -59,7 +59,7 @@ pin与五门槛、canonical四目标候选包构建/校验已通过；installer�
 | --- | --- | --- |
 | 工程/数据 | 四层结构、typed DTO/命令/事件、可取消流、状态转换、固定场景、持久化、独立安装/数据身份 | `contracts.md`、`subagents.md` |
 | 资源/主题 | 507 项原版素材、30 主题、210 公式/图表矢量；原生 Markdown/编辑器/终端/网页正文 | `reference-baseline.md`、`reference/baseline.json` |
-| 应用壳/文件区 | 侧栏/聊天/工具/最右 Files，动态挤压、拖动、takeover、底部终端、标签与文件编辑 | `tool-presentation.md`、`sidebar-layout.md` |
+| 应用壳/文件区 | 侧栏/聊天/工具/最右 Files，动态挤压、拖动、takeover、终端等工作区标签与文件编辑 | `tool-presentation.md`、`sidebar-layout.md` |
 | 侧栏 | 分组/排序/显示菜单、置顶拖动、项目折叠面板、行内重命名、原生键盘选择；归档只在设置页 | `sidebar-layout.md` |
 | 模型/输入区 | 统一两列菜单、搜索、推理、provider 记忆与锁定、加载/重试；中央/侧聊共用 surface 与 model/reasoning（收藏、access/Plan 已移除） | `model-retry.md`、`question-composer.md` |
 | Agent 输出 | 按 turn 分组的活动树、思考、读写编辑/命令、失败恢复、差异/子代理、独立最终回复；真实不同的会话轨迹 | `transcript-links.md`、`subagents.md` |

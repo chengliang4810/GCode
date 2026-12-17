@@ -197,7 +197,7 @@ func (a *App) titlebarRow(overlay bool) {
 					m.Item(tr("Expand pane")).Checked(a.rightExpanded).OnClick(func() {
 						a.toggleWorkspaceExpanded()
 					})
-					m.Item(tr("Terminal panel")).Checked(a.terminal).OnClick(func() {
+					m.Item(tr("Terminal")).OnClick(func() {
 						a.toggleTerminal()
 					})
 				})

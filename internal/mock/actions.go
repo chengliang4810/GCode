@@ -974,7 +974,6 @@ func normalizeSettings(v *contracts.Settings) {
 	v.SidebarWidth = clamp(v.SidebarWidth, 242, 400)
 	v.FilesWidth = clamp(v.FilesWidth, 220, 440)
 	v.RightPaneWidth = clamp(v.RightPaneWidth, 360, 2000)
-	v.TerminalHeight = clamp(v.TerminalHeight, 160, 2000)
 	a := &v.Appearance
 	a.EffortTheme = contracts.NormalizeEffortTheme(a.EffortTheme)
 	a.BackgroundAdjustment = normalizeAdjustment(a.BackgroundAdjustment)

@@ -149,7 +149,6 @@ type App struct {
 	settingsPending                          int
 	settingsWriteMu                          sync.Mutex
 	settingsWriteBase, settingsWriteRevision uint64
-	bottom                                   *workbench.State
 	pendingNew                               bool
 	pendingNewRequestID                      string
 	pendingNewEpoch                          uint64
@@ -168,26 +167,26 @@ type App struct {
 	sessionLoadingUpdates      *ui.Signal[uint64]
 	// captionButtons reports that the window hides its native caption
 	// controls, so the title bar draws the shared SVG ones instead.
-	captionButtons                                          bool
-	systemDark                                              bool
-	state                                                   contracts.Snapshot
-	jobs                                                    chan appJob
-	closed                                                  bool
-	closeOnce                                               sync.Once
-	closeDone                                               chan struct{}
-	streamText                                              map[string]*transcriptStreamText
-	workspace                                               *workbench.State
-	route, section, sessionID, projectID, deviceID          string
-	shortcutRecorder                                        *ui.Signal[string]
-	settingsSection                                         *ui.Signal[string]
-	routeView                                               *ui.Signal[string]
-	selectedSession                                         *ui.Signal[string]
-	composerSendPreference                                  *ui.Signal[string]
-	history                                                 []string
-	historyIndex                                            int
-	sidebar, files, right, terminal                         bool
-	sidebarWidth, filesWidth, rightWidth, terminalHeight    float32
-	sidebarResize, terminalResize, rightResize, filesResize splitResize
+	captionButtons                                 bool
+	systemDark                                     bool
+	state                                          contracts.Snapshot
+	jobs                                           chan appJob
+	closed                                         bool
+	closeOnce                                      sync.Once
+	closeDone                                      chan struct{}
+	streamText                                     map[string]*transcriptStreamText
+	workspace                                      *workbench.State
+	route, section, sessionID, projectID, deviceID string
+	shortcutRecorder                               *ui.Signal[string]
+	settingsSection                                *ui.Signal[string]
+	routeView                                      *ui.Signal[string]
+	selectedSession                                *ui.Signal[string]
+	composerSendPreference                         *ui.Signal[string]
+	history                                        []string
+	historyIndex                                   int
+	sidebar, files, right                          bool
+	sidebarWidth, filesWidth, rightWidth           float32
+	sidebarResize, rightResize, filesResize        splitResize
 	// dragOrigin keeps the pane sizes a live drag started from, so Escape can
 	// put them back; dragMovedFrame says a divider moved this frame, which is
 	// what keeps that origin alive.
@@ -336,7 +335,6 @@ func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 	a.sidebarWidth = float32(snapshot.Settings.SidebarWidth)
 	a.filesWidth = float32(snapshot.Settings.FilesWidth)
 	a.rightWidth = float32(snapshot.Settings.RightPaneWidth)
-	a.terminalHeight = float32(snapshot.Settings.TerminalHeight)
 	if len(snapshot.Projects) > 0 {
 		a.projectID = snapshot.Projects[0].ID
 		a.branch = snapshot.Projects[0].Branch
@@ -350,10 +348,6 @@ func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 	}
 	a.restoreModelSelection()
 	a.workspace = workbench.New(nil, service)
-	a.bottom = workbench.New(nil, service)
-	a.bottom.Update(snapshot)
-	a.bottom.Dispatch = a.dispatchWithResult
-	a.bottom.OnCloseSurface = func() { a.setTerminal(false) }
 	a.workspace.Dispatch = a.dispatchWithResult
 	a.workspace.Update(snapshot)
 	a.workspace.ProjectID = a.projectID
@@ -417,11 +411,6 @@ func (a *App) AttachDeviceView(win *mygo.Window) {
 
 	_ = a.workspace.Close()
 	a.workspace = workbench.New(win, a.service)
-	_ = a.bottom.Close()
-	a.bottom = workbench.New(win, a.service)
-	a.bottom.Update(a.state)
-	a.bottom.Dispatch = a.dispatchWithResult
-	a.bottom.OnCloseSurface = func() { a.setTerminal(false) }
 	a.workspace.Dispatch = a.dispatchWithResult
 	a.workspace.Update(a.state)
 	a.workspace.ProjectID = a.projectID
@@ -541,7 +530,7 @@ func (a *App) startClose() {
 		instructions := a.agentsDraft
 		saveInstructions := a.agentsSaving || a.agentsDraft != a.agentsSaved
 		instructionsDone := a.agentsSaveDone
-		autosaves := append(a.workspace.PendingAutosaves(), a.bottom.PendingAutosaves()...)
+		autosaves := a.workspace.PendingAutosaves()
 		performanceDone := a.performanceDone
 		a.saveMessageDraft(a.sessionID, a.draft)
 		drafts := a.messageDrafts
@@ -560,7 +549,6 @@ func (a *App) startClose() {
 		a.notifications.Close()
 		a.releaseUnrequestedSessionProjections(nil)
 		_ = a.workspace.Close()
-		_ = a.bottom.Close()
 		go func() {
 			defer close(a.closeDone)
 			if drafts != nil {
@@ -718,7 +706,6 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		a.reconcileMediaRefs(mediaRefs)
 		a.prefetchMedia(mediaRefs)
 		a.workspace.Update(s)
-		a.bottom.Update(s)
 		if a.sessionID == "" && a.projectID != "" {
 			if _, found := a.footerGitProject(); !found {
 				a.clearComposerProject()
@@ -916,10 +903,8 @@ func (a *App) applyEvent(event contracts.Event) {
 		}
 		if event.Kind == "message.delta" {
 			a.workspace.UpdateTranscript(s)
-			a.bottom.UpdateTranscript(s)
 		} else {
 			a.workspace.Update(s)
-			a.bottom.Update(s)
 		}
 	}
 	if event.Kind == "run.finished" {
@@ -1056,7 +1041,6 @@ const (
 	paneSidebar paneDirty = 1 << iota
 	paneFiles
 	paneRight
-	paneTerminal
 )
 
 // applyPaneWidths puts the dragged widths into the settings it saves: a
@@ -1073,9 +1057,6 @@ func (a *App) applyPaneWidths() {
 	}
 	if a.paneDirty&paneRight != 0 {
 		a.state.Settings.RightPaneWidth = float64(a.rightWidth)
-	}
-	if a.paneDirty&paneTerminal != 0 {
-		a.state.Settings.TerminalHeight = float64(a.terminalHeight)
 	}
 	a.paneDirty = 0
 }
@@ -1151,9 +1132,7 @@ func (a *App) OpenRoute(route string) {
 		return
 	case "terminal":
 		a.route = "chat"
-		if !a.terminal {
-			a.toggleTerminal()
-		}
+		a.toggleTerminal()
 		return
 	}
 	if strings.HasPrefix(route, "settings/") {
@@ -1267,10 +1246,6 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 	}
 	a.restoreModelSelection()
 	a.normalizeReasoning()
-	if a.bottom != nil {
-		a.bottom.ProjectID = a.projectID
-	}
-	a.bottom.SwitchSession(id)
 	if preserveWorkspace {
 		a.chatWorkspacePending = true
 	} else {
@@ -1548,7 +1523,7 @@ func (a *App) mainRouteView(route string) {
 	}
 	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	viewport := ui.Untrack(c.Size().Get)
-	width, height := viewport.Width, viewport.Height
+	width := viewport.Width
 	reduced := a.reduceMotion()
 	columns := a.frameColumns
 	if a.fit.Sidebar && !a.panelAnimating(0) {
@@ -1572,33 +1547,7 @@ func (a *App) mainRouteView(route string) {
 	}
 	conversation := func() {
 		// TODO(mygo 1.0): .Padding(band) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Column().Label(tr("Conversation pane")).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(band, 0, 0, 0)).Children(func() {
-			if !a.terminal {
-				a.terminalResize.reset()
-				a.selectedChatView()
-				return
-			}
-			terminalHeight := max(design.TerminalMin, min(a.terminalHeight, height*design.TerminalMaxFraction))
-			// The chat pane above the terminal takes the rest of the
-			// column, so the terminal's own limits bound it.
-			topHeight := a.terminalResize.paint(height-38-terminalHeight, reduced)
-			minTop := max(0, height-38-height*design.TerminalMaxFraction)
-			maxTop := height - 38 - design.TerminalMin
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			position := ui.NewSignal(topHeight)
-			// TODO(mygo 1.0): ui.SplitVertical takes a signal in 1.0, not a pointer: keep topHeight in a *ui.Signal and pass it
-			split := ui.SplitVertical(position, a.selectedChatView, func() {
-				ui.Column().Label(tr("Bottom terminal")).Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { a.bottom.View() })
-			}).Key("conversation-terminal-split").Style(style.Grow(1), style.Width(style.Fill))
-			a.bindPaneDivider(split, position, &a.terminalResize, reduced, func() {
-				topHeight := position.Peek()
-				requested := topHeight - a.terminalResize.painted
-				topHeight = a.terminalResize.observe(requested, minTop, maxTop, reduced)
-				a.terminalHeight = max(design.TerminalMin, min(height*design.TerminalMaxFraction, height-38-topHeight))
-				a.state.Settings.TerminalHeight = float64(a.terminalHeight)
-				a.schedulePaneSave(paneTerminal)
-			})
-		})
+		ui.Column().Label(tr("Conversation pane")).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(band, 0, 0, 0)).Children(a.selectedChatView)
 	}
 	content := func() {
 		takeover := a.workspaceTakeover()
@@ -1792,18 +1741,14 @@ func (a *App) syncNativeAppearance() {
 	mygo.Theme.SetSource(source)
 	a.win.SetVibrancy(a.NativeVibrancy())
 }
-func (a *App) toggleTerminal() {
-	a.setTerminal(!a.terminal)
-	if a.terminal {
-		a.bottom.OpenSurface("terminal")
-	}
-}
 
-func (a *App) setTerminal(open bool) {
-	if a.terminal != open {
-		a.terminal = open
-		a.refreshPanelLayout()
-	}
+// toggleTerminal opens a terminal tab in the tools workspace. The bottom
+// drawer that used to hold a second workbench is gone: terminals live as
+// workspace surfaces beside files and changes, so opening one means showing
+// the right pane and choosing (or adding) its tab.
+func (a *App) toggleTerminal() {
+	a.setPanel(1, true)
+	a.workspace.OpenSurface("terminal")
 }
 
 func (a *App) refreshPanelLayout() {

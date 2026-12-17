@@ -460,7 +460,6 @@ type Settings struct {
 	SidebarWidth    float64 `json:"sidebarWidth"`
 	FilesWidth      float64 `json:"filesWidth"`
 	RightPaneWidth  float64 `json:"rightPaneWidth"`
-	TerminalHeight  float64 `json:"terminalHeight"`
 	SidebarGrouping string  `json:"sidebarGrouping"`
 	ShowIcons       bool    `json:"showIcons"`
 }

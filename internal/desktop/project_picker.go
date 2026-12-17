@@ -397,7 +397,6 @@ func (a *App) selectCreatedProject() {
 		a.projectMenuSignal().Set(false)
 		a.deviceMenuSignal().Set(false)
 		a.branchMenu = false
-		a.bottom.ProjectID = project.ID
 		a.syncChatWorkspace()
 		return
 	}

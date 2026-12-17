@@ -55,7 +55,6 @@ func (a *App) paletteRowTitle(row paletteRow) string {
 
 func (a *App) syncNativeLanguage() {
 	a.workspace.SetLanguage(a.state.Settings.General.Language)
-	a.bottom.SetLanguage(a.state.Settings.General.Language)
 	if a.win != nil && mygo.App.Locale() != i18n.Native(a.state.Settings.General.Language) {
 		mygo.App.SetLocale(i18n.Native(a.state.Settings.General.Language))
 	}

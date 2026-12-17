@@ -132,8 +132,8 @@ func TestCanvasTargetProjectRemovalUsesSourceDisplayOrder(t *testing.T) {
 			snapshot.Projects = tc.projects
 			snapshot.Sessions = slices.DeleteFunc(snapshot.Sessions, func(s contracts.Session) bool { return s.ID == "chat-0" })
 			a.apply(snapshot)
-			if a.projectID != tc.wantProject || a.deviceID != tc.wantDevice || a.workspace.ProjectID != tc.wantProject || a.bottom.ProjectID != tc.wantProject {
-				t.Fatalf("wrong restored target: project=%q device=%q workspace=%q bottom=%q", a.projectID, a.deviceID, a.workspace.ProjectID, a.bottom.ProjectID)
+			if a.projectID != tc.wantProject || a.deviceID != tc.wantDevice || a.workspace.ProjectID != tc.wantProject {
+				t.Fatalf("wrong restored target: project=%q device=%q workspace=%q", a.projectID, a.deviceID, a.workspace.ProjectID)
 			}
 		})
 	}
