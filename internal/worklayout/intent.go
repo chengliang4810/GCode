@@ -1,0 +1,123 @@
+package worklayout
+
+// PayloadKind is a typed drag payload (section 7). One resolver serves every
+// drag source: the kind says what the pointer carries, the zone says where it
+// hangs over a leaf, and Resolve turns the pair into an Intent.
+type PayloadKind int
+
+const (
+	// PayloadSession is a sidebar session row that has no leaf yet.
+	PayloadSession PayloadKind = iota
+	// PayloadFile is a project file or directory.
+	PayloadFile
+	// PayloadMessage is one transcript entry.
+	PayloadMessage
+	// PayloadTerminal is a workspace terminal tab or the terminal entry point.
+	PayloadTerminal
+	// PayloadPaneHeader is a leaf's own header, dragged to move that leaf.
+	PayloadPaneHeader
+	// PayloadForeignFile is an OS file dragged in from outside the project.
+	PayloadForeignFile
+	// PayloadPromptItem is a skill, command, team or MCP entry: the existing
+	// "@" items.
+	PayloadPromptItem
+)
+
+// Payload is a drag payload without its rendered shape.
+type Payload struct {
+	Kind PayloadKind
+	// Pane is the leaf that owns the payload: it is required for an opened
+	// session and for a pane header, and empty for everything else.
+	Pane PaneID
+	// Open reports that the dragged session already has a leaf somewhere.
+	Open bool
+}
+
+// Target is the leaf under the pointer.
+type Target struct {
+	Pane PaneID
+	Kind PaneKind
+}
+
+// IntentKind is what a drop would do (section 7).
+type IntentKind int
+
+const (
+	// IntentNone is "no action": either the drop bounced or it is disabled.
+	IntentNone IntentKind = iota
+	// IntentReference inserts a reference chip into Target.
+	IntentReference
+	// IntentSplit creates a new Pane leaf on Side of the target leaf.
+	IntentSplit
+	// IntentMove moves the Source leaf to Side of the target leaf. The caller
+	// closes the source first and then splits the target, so the moved pane
+	// never appears twice.
+	IntentMove
+)
+
+// Intent is one resolver decision. Fields are meaningful per Kind:
+//
+//	IntentReference: Target
+//	IntentSplit:     Side, Pane
+//	IntentMove:      Side, Source
+//	IntentNone:      nothing
+type Intent struct {
+	Kind   IntentKind
+	Target PaneID
+	Side   Side
+	Pane   PaneKind
+	Source PaneID
+}
+
+// Resolve maps a payload and a drop zone over a leaf to an intent (section 7).
+//
+// A session leaf is the only kind with a composer, so only it accepts a
+// reference; every kind accepts a split, because the new pane sits next to it.
+// Whether the split actually fits is SplitAt's decision: an IntentSplit whose
+// SplitAt returns false is the documented "disabled but visible" band.
+//
+// Actions that would make no sense are IntentNone rather than a special value:
+// an opened session is never referenced (it cannot reference itself) and is
+// moved instead, a payload dropped on its own leaf is a bounce, and a file or
+// prompt item over an edge band is disabled.
+func Resolve(payload Payload, zone Zone, target Target) Intent {
+	side, band := zone.Side()
+	source := payload.Pane
+	moving := source != "" && source != target.Pane
+	switch payload.Kind {
+	case PayloadSession:
+		if payload.Open {
+			if !band || !moving {
+				return Intent{Kind: IntentNone}
+			}
+			return Intent{Kind: IntentMove, Side: side, Source: source}
+		}
+		if band {
+			return Intent{Kind: IntentSplit, Side: side, Pane: PaneKindSession}
+		}
+		return reference(target)
+	case PayloadTerminal:
+		if !band {
+			return Intent{Kind: IntentNone}
+		}
+		return Intent{Kind: IntentSplit, Side: side, Pane: PaneKindTerminal}
+	case PayloadPaneHeader:
+		if !band || !moving {
+			return Intent{Kind: IntentNone}
+		}
+		return Intent{Kind: IntentMove, Side: side, Source: source}
+	case PayloadFile, PayloadMessage, PayloadForeignFile, PayloadPromptItem:
+		if band {
+			return Intent{Kind: IntentNone}
+		}
+		return reference(target)
+	}
+	return Intent{Kind: IntentNone}
+}
+
+func reference(target Target) Intent {
+	if target.Kind != PaneKindSession {
+		return Intent{Kind: IntentNone}
+	}
+	return Intent{Kind: IntentReference, Target: target.Pane}
+}
