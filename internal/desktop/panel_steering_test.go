@@ -16,17 +16,18 @@ func TestSidebarDragSteersThroughVerticalWander(t *testing.T) {
 		t.Fatal("sidebar divider missing")
 	}
 	start := a.sidebarWidth
-	tt.Press(ui.Point{X: divider.X, Y: 200}, 0)
+	handle := divider.Center()
+	tt.Press(ui.Point{X: handle.X, Y: handle.Y}, 0)
 	for i := 1; i <= 6; i++ {
-		x := divider.X + float32(i*20)
-		y := float32(200 + i*30)
+		x := handle.X + float32(i*20)
+		y := handle.Y + float32(i*30)
 		if i%2 == 1 {
-			y = float32(200 - i*20)
+			y = handle.Y - float32(i*20)
 		}
 		tt.MoveTo(ui.Point{X: x, Y: y})
 		if want := start + float32(i*20); a.sidebarWidth < want-1 || a.sidebarWidth > want+1 {
 			t.Fatalf("step %d: seam at %g, pointer asked for %g", i, a.sidebarWidth, want)
 		}
 	}
-	tt.Release(ui.Point{X: divider.X + 40, Y: 620})
+	tt.Release(ui.Point{X: handle.X + 40, Y: handle.Y + 120})
 }

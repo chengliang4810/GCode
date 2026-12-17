@@ -21,6 +21,7 @@ import (
 	"gcode/internal/pairinvite"
 	"gcode/internal/streamtext"
 	"gcode/internal/workbench"
+	"gcode/internal/worklayout"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -190,11 +191,27 @@ type App struct {
 	// dragOrigin keeps the pane sizes a live drag started from, so Escape can
 	// put them back; dragMovedFrame says a divider moved this frame, which is
 	// what keeps that origin alive.
-	dragOrigin                                    paneDragOrigin
-	dragMovedFrame                                bool
-	paneSaveAt                                    time.Time
-	cancelPaneSave                                func()
-	restorePaneSplit                              func()
+	dragOrigin       paneDragOrigin
+	dragMovedFrame   bool
+	paneSaveAt       time.Time
+	cancelPaneSave   func()
+	restorePaneSplit func()
+	// The workspace shell's seams: the one drag in flight, the width it
+	// started from, and the seam the pointer rests on.
+	seamDrag    shellSeamDrag
+	seamOrigin  float32
+	hoveredSeam *ui.Signal[string]
+	// The shell's frame: the leaves it shows, the window box it lays them out
+	// in, and the revision a live drag bumps so the reactive geometry follows
+	// the pointer without rebuilding the view.
+	shellPanes                                    []shellPane
+	shellWidth                                    float32
+	shellHeight                                   float32
+	shellReduced                                  bool
+	shellPage                                     bool
+	shellRevision                                 *ui.Signal[uint64]
+	shellOverlay                                  func()
+	shellOverride                                 *shellOverride
 	paneDirty                                     paneDirty
 	draft, search, paletteQuery, errorText, toast string
 	attachments                                   []contracts.Attachment
@@ -1430,70 +1447,23 @@ func (a *App) panelLayoutView(viewport float32, reduced bool) {
 	if a.panelAnimating(0) || a.panelAnimating(1) || a.panelAnimating(2) {
 		ui.OnCleanup(ui.Current().After(panelTweenFrame, a.refreshPanelLayout))
 	}
-	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
-		sidebar := a.panelPainted[0]
-		if sidebar > 0.5 && !a.panelAnimating(0) {
-			// A drag tracks the pointer directly; the edge bounce is a
-			// picture, so the width the app keeps stays where the pointer
-			// asked and the columns beside it move with the painted seam.
-			sidebar = a.sidebarResize.paint(sidebar, reduced)
-			a.panelPainted[0] = sidebar
-			a.visibleSidebarWidth = sidebar
-			a.frameColumns = paintPanels(viewport, a.panelPainted, a.fit)
+	// A seam drag tracks the pointer directly; the edge bounce is a picture,
+	// so the width the app keeps stays where the pointer asked and the
+	// columns beside it move with the painted seam.
+	sidebar := a.panelPainted[0]
+	if a.fit.Sidebar && sidebar > 0.5 && !a.panelAnimating(0) {
+		sidebar = a.sidebarResize.paint(sidebar, reduced)
+		a.panelPainted[0] = sidebar
+		a.visibleSidebarWidth = sidebar
+		// The source width includes its right border. The seam owns that
+		// one-pixel line, so only the interior belongs to the pane.
+		a.sidebarContentWidth = max(0, sidebar-1)
+		a.frameColumns = paintPanels(viewport, a.panelPainted, a.fit)
+		if !a.sidebarResize.started.IsZero() && !reduced {
+			ui.OnCleanup(ui.Current().After(resizeBounceFrame, a.refreshPanelLayout))
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if a.fit.Sidebar && sidebar > 0.5 {
-			// The source width includes its right border. The divider owns
-			// that one-pixel line, so only the interior belongs to the pane.
-			a.sidebarContentWidth = max(0, sidebar-1)
-			pane := func() { a.panelContentBox(0, func() { a.sidebarView() }) }
-			if a.panelAnimating(0) {
-				// While the column eases, a plain row can paint it all the
-				// way to zero: the split keeps ten DIPs for its grip, which
-				// would leave a sliver behind at the end of a close.
-				ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
-					// TODO(mygo 1.0): .Width(sidebar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Box().Style(style.Width(sidebar), style.NoShrink(true), style.Overflow(style.Clip)).Children(pane)
-					ui.Column().Style(style.Grow(1)).Children(func() { a.mainView() })
-				})
-			} else {
-				position := ui.NewSignal(a.sidebarContentWidth)
-				split := ui.Split(position, pane, a.mainView)
-				split.Key("desktop-sidebar-split").Style(style.Width(style.Fill), style.Height(style.Fill))
-				ui.Watch(position.Get, func(contentWidth, _ float32) {
-					a.sidebarContentWidth = contentWidth
-					a.visibleSidebarWidth = contentWidth + 1
-					a.panelPainted[0] = a.visibleSidebarWidth
-					// The mounted split has already applied the new width.
-					// Its painted width can exceed the settled width during a bounce.
-					fit := a.fit
-					fit.SidebarLimit = a.visibleSidebarWidth
-					a.frameColumns = paintPanels(viewport, a.panelPainted, fit)
-					if !fit.Right && !fit.Files {
-						a.chatWidth = a.frameColumns.Chat
-					}
-				})
-				a.bindPaneDivider(split.Element, position, &a.sidebarResize, reduced, func() {
-					// The split applied this frame's pointer move before it
-					// built the panes. The size carries the bounce painted
-					// this frame: take it back out so the width the app
-					// keeps, and saves, is the one the pointer asked for.
-					requested := position.Peek() + 1 - a.sidebarResize.painted
-					a.sidebarWidth = a.sidebarResize.observe(requested, design.SidebarMin, design.SidebarMax, reduced)
-					a.state.Settings.SidebarWidth = float64(a.sidebarWidth)
-					position.Set(a.sidebarWidth - 1)
-					a.schedulePaneSave(paneSidebar)
-					if requested < design.SidebarMin {
-						a.sidebarResize.reset()
-						a.setPanel(0, false)
-					}
-				})
-			}
-		} else {
-			a.sidebarResize.reset()
-			a.mainView()
-		}
-	})
+	}
+	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(a.mainView)
 	// Persistent conversation cards belong below modal backdrops.
 	a.sessionInfo()
 }
@@ -1506,28 +1476,13 @@ func (a *App) mainView() {
 
 func (a *App) mainRouteView(route string) {
 	c := ui.Current()
-	if route == "teams" {
-		a.titlebar()
-		a.teamSettings()
-		return
-	}
-	if route == "automations" {
-		a.titlebar()
-		a.automationsView()
-		return
-	}
-	if route == "settings" {
-		a.titlebar()
-		a.settingsView()
-		return
-	}
 	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	viewport := ui.Untrack(c.Size().Get)
 	width := viewport.Width
 	reduced := a.reduceMotion()
 	columns := a.frameColumns
 	if a.fit.Sidebar && !a.panelAnimating(0) {
-		// The split has already applied this frame's pointer move: size
+		// The seam has already applied this frame's pointer move: size
 		// the columns beside it from that width, not from the one the
 		// frame began with, so a drag never leaves them a frame behind.
 		columns = paintPanels(width, [3]float32{a.sidebarContentWidth + 1, a.panelPainted[1], a.panelPainted[2]}, a.fit)
@@ -1536,115 +1491,232 @@ func (a *App) mainRouteView(route string) {
 	a.chatWidth = columns.Chat
 	// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
 	band := titlebarLayoutHeight(ui.Untrack(c.TitleBar().Get))
-	workspaceView := func() {
-		ui.Column().Label(tr("Tools workspace")).Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0)).Children(func() {
-			if a.fit.Right {
-				a.workspace.BodyBelow(band)
-			} else {
-				a.workspace.View()
+	// The regions are leaves of one split tree: worklayout lays them out and
+	// the shell draws the seams between them. The content row spans the full
+	// window height and the title bar overlays it: the pane surfaces reach the
+	// top edge, while the panes keep their content clear of the band.
+	a.shellWidth, a.shellHeight = width, viewport.Height
+	a.shellReduced = reduced
+	a.shellPage = route != "chat"
+	a.shellOverlay = nil
+	if a.shellPage {
+		// A page of its own keeps the sidebar beside it: the sidebar is a
+		// leaf of the same shell, so it never leaves the window.
+		a.shellPanes = a.pagePanes(columns, func() {
+			switch route {
+			case "teams":
+				a.titlebar()
+				a.teamSettings()
+			case "automations":
+				a.titlebar()
+				a.automationsView()
+			default:
+				a.titlebar()
+				a.settingsView()
 			}
 		})
+		a.workspaceShellView()
+		return
 	}
-	conversation := func() {
-		// TODO(mygo 1.0): .Padding(band) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Column().Label(tr("Conversation pane")).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(band, 0, 0, 0)).Children(a.selectedChatView)
+	a.shellPanes = a.workspacePanes(columns, band)
+	a.shellOverlay = a.titlebarOverlay
+	a.workspaceShellView()
+}
+
+// pagePanes is the sidebar beside a page the conversation is not part of
+// (settings, teams, automations): the page takes the room the conversation
+// columns would, and the sidebar keeps its own seam.
+func (a *App) pagePanes(columns panelWidths, page func()) []shellPane {
+	panes := make([]shellPane, 0, 2)
+	if a.fit.Sidebar && columns.Sidebar > 0.5 {
+		panes = append(panes, shellPane{ID: columnSidebar, Build: func() {
+			a.panelContentBox(0, func() { a.sidebarView() })
+		}})
 	}
-	content := func() {
-		takeover := a.workspaceTakeover()
-		if takeover || a.fit.Right && a.panelAnimating(1) && columns.Right > 0.5 {
-			workspaceWidth := columns.Right
-			if !a.rightExpanded {
-				workspaceWidth = a.panelContent[1]
-			}
-			// During expansion both ends of the toolbar follow the visible
-			// column. Keep the same control scope when it reaches full width.
-			ui.Row().Key("conversation-workspace-split").Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
-				chat := ui.Column().Style(style.Grow(1), style.MinWidth(0))
-				// As the workspace takes over, the conversation becomes too
-				// narrow to lay out its text or composer controls.
-				if !takeover && columns.Chat >= design.ChatMin {
-					chat.Children(conversation)
-				}
-				// TODO(mygo 1.0): .Width(columns.Right) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Box().Style(style.Width(columns.Right), style.NoShrink(true), style.Overflow(style.Clip)).Children(func() {
-					// TODO(mygo 1.0): .Width(workspaceWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Box().Style(style.Width(workspaceWidth), style.Height(style.Fill), style.NoShrink(true), style.Overflow(style.Clip)).Children(workspaceView)
-				})
-			})
-			return
-		}
-		if a.fit.Right && columns.Right > 0.5 {
-			chatWidth := columns.Chat
-			// The conversation pane keeps at least its own minimum, and
-			// the pane beside it keeps at least the right pane's.
-			maxChat := columns.Chat + columns.Right - design.RightMin
-			chatWidth = a.rightResize.paint(chatWidth, reduced)
-			position := ui.NewSignal(chatWidth)
-			// TODO(mygo 1.0): ui.Split takes a signal in 1.0, not a pointer: keep chatWidth in a *ui.Signal and pass it
-			split := ui.Split(position, func() {
-				a.chatWidth = chatWidth
-				conversation()
-			}, workspaceView).Key("conversation-workspace-split").Style(style.Grow(1), style.Width(style.Fill))
-			a.bindPaneDivider(split, position, &a.rightResize, reduced, func() {
-				chatWidth := position.Peek()
-				requested := chatWidth - a.rightResize.painted
-				chatWidth = a.rightResize.observe(requested, design.ChatMin, maxChat, reduced)
-				a.rightWidth = max(design.RightMin, min(columns.Chat+columns.Right-design.ChatMin, columns.Chat+columns.Right-chatWidth))
-				a.state.Settings.RightPaneWidth = float64(a.rightWidth)
-				position.Set(chatWidth)
-				a.schedulePaneSave(paneRight)
-				if requested > maxChat {
-					a.rightResize.reset()
-					a.setPanel(1, false)
-				}
-			})
-		} else {
-			a.rightResize.reset()
-			conversation()
-		}
+	return append(panes, shellPane{ID: columnChat, Build: page})
+}
+
+// workspacePanes is the content of every leaf the fit shows, in window order.
+func (a *App) workspacePanes(columns panelWidths, band float32) []shellPane {
+	panes := make([]shellPane, 0, 4)
+	if a.fit.Sidebar && columns.Sidebar > 0.5 {
+		panes = append(panes, shellPane{ID: columnSidebar, Build: func() {
+			a.panelContentBox(0, func() { a.sidebarView() })
+		}})
 	}
-	mainContent := func() {
-		files := func() { a.panelContentBox(2, func() { a.workspace.FilesDockBelow(band) }) }
-		if a.fit.Files && columns.Files > 0.5 {
-			available := width - columns.Sidebar
-			firstWidth := available - columns.Files
-			if a.panelAnimating(2) {
-				ui.Row().Key("files-dock-split").Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
-					ui.Column().Style(style.Grow(1)).Children(content)
-					// TODO(mygo 1.0): .Width(columns.Files) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Box().Style(style.Width(columns.Files), style.NoShrink(true), style.Overflow(style.Clip)).Children(files)
-				})
+	if columns.Chat > 0.5 {
+		panes = append(panes, shellPane{ID: columnChat, Label: tr("Conversation pane"), Build: func() {
+			// As the workspace takes over, the conversation becomes too
+			// narrow to lay out its text or composer controls.
+			if a.fit.Right && columns.Chat < design.ChatMin {
 				return
 			}
-			// The content pane keeps what the files dock's own limits leave.
-			minFirst, maxFirst := max(0, available-design.FilesMax), available-design.FilesMin
-			firstWidth = a.filesResize.paint(firstWidth, reduced)
-			position := ui.NewSignal(firstWidth)
-			// TODO(mygo 1.0): ui.Split takes a signal in 1.0, not a pointer: keep firstWidth in a *ui.Signal and pass it
-			split := ui.Split(position, content, func() { a.workspace.FilesDockBelow(band) }).Key("files-dock-split").Style(style.Grow(1), style.Width(style.Fill))
-			a.bindPaneDivider(split, position, &a.filesResize, reduced, func() {
-				firstWidth := position.Peek()
-				requested := firstWidth - a.filesResize.painted
-				firstWidth = a.filesResize.observe(requested, minFirst, maxFirst, reduced)
-				a.filesWidth = max(design.FilesMin, min(design.FilesMax, available-firstWidth))
-				a.state.Settings.FilesWidth = float64(a.filesWidth)
-				position.Set(firstWidth)
-				a.schedulePaneSave(paneFiles)
-				if requested > maxFirst {
-					a.filesResize.reset()
-					a.setPanel(2, false)
-				}
-			})
-		} else {
-			a.filesResize.reset()
-			content()
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(band, 0, 0, 0)).Children(a.selectedChatView)
+		}})
+	}
+	if a.fit.Right && columns.Right > 0.5 {
+		panes = append(panes, shellPane{ID: columnRight, Label: tr("Tools workspace"), Build: func() {
+			build := func() {
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0)).Children(func() {
+					if a.fit.Right {
+						a.workspace.BodyBelow(band)
+					} else {
+						a.workspace.View()
+					}
+				})
+			}
+			// Expanding lays the tools out at the width the column shows; a
+			// column closing keeps the width it held, so its clipped edge
+			// reveals it instead of reflowing it on every frame.
+			if a.panelAnimating(1) && !a.rightExpanded {
+				a.panelContentBox(1, build)
+				return
+			}
+			build()
+		}})
+	}
+	if a.fit.Files && columns.Files > 0.5 {
+		panes = append(panes, shellPane{ID: columnFiles, Build: func() {
+			a.panelContentBox(2, func() { a.workspace.FilesDockBelow(band) })
+		}})
+	}
+	return panes
+}
+
+// workspaceSeams is the divider between each two adjacent leaves. The four
+// regions share one line each, so the sidebar's boundary and the first leaf's
+// split are one seam: two handles never compete for the same place.
+func (a *App) workspaceSeams(frame panelFrame, columns panelWidths, width float32, area worklayout.Rect, reduced bool) []shellSeam {
+	seams := make([]shellSeam, 0, len(frame.Columns))
+	for _, divider := range worklayout.Seams(frame.Tree, area) {
+		line := divider.Line
+		if line.From.Y == line.To.Y {
+			// The window's columns only ever split side by side; a horizontal
+			// divider arrives with a stacked leaf, which this frame has none of.
+			continue
+		}
+		right, ok := columnStartingAt(frame, line.From.X)
+		if !ok {
+			continue
+		}
+		seam := shellSeam{Line: line, Crossings: divider.Crossings, Key: string(right)}
+		switch {
+		case right == columnChat:
+			seam.Begin = func() { a.seamOrigin = a.liveWidths().Sidebar }
+			seam.Drag = func(delta float32) { a.dragSidebarSeam(delta, a.shellReduced) }
+			seam.Commit = func() { a.commitSeam(paneSidebar) }
+			seam.Reset = func() { a.resetPaneRatio(0) }
+		case right == columnRight:
+			seam.Begin = func() { a.seamOrigin = a.liveWidths().Chat }
+			seam.Drag = func(delta float32) { a.dragRightSeam(delta, a.shellReduced) }
+			seam.Commit = func() { a.commitSeam(paneRight) }
+			seam.Reset = func() { a.resetPaneRatio(1) }
+		case right == columnFiles:
+			seam.Begin = func() { a.seamOrigin = a.liveWidths().Chat + a.liveWidths().Right }
+			seam.Drag = func(delta float32) { a.dragFilesSeam(delta, a.shellReduced) }
+			seam.Commit = func() { a.commitSeam(paneFiles) }
+			seam.Reset = func() { a.resetPaneRatio(2) }
+		default:
+			continue
+		}
+		seams = append(seams, seam)
+	}
+	return seams
+}
+
+// columnStartingAt reports the leaf whose left edge is x, the leaf right of a
+// vertical seam.
+func columnStartingAt(frame panelFrame, x float64) (worklayout.PaneID, bool) {
+	for _, col := range frame.Columns {
+		if rect, ok := frame.Rects[col.ID]; ok && rect.X == x {
+			return col.ID, true
 		}
 	}
-	// The content row spans the full window height and the title bar
-	// overlays it: the pane surfaces reach the top edge like the source
-	// right pane, while the panes keep their content clear of the band.
-	ui.Column().Style(style.Grow(1), style.Width(style.Fill)).Children(mainContent)
-	a.titlebarOverlay()
+	return "", false
+}
+
+// dragSidebarSeam previews the sidebar's width from the distance the pointer
+// travelled. The preference follows the drag; the store hears of it once the
+// drag is released (commitSeam).
+func (a *App) dragSidebarSeam(delta float32, reduced bool) {
+	requested := a.seamOrigin + delta - a.sidebarResize.painted
+	a.sidebarWidth = a.sidebarResize.observe(requested, panelFloors.Sidebar, design.SidebarMax, reduced)
+	a.state.Settings.SidebarWidth = float64(a.sidebarWidth)
+	a.markShellLayout()
+	if requested < panelFloors.Sidebar {
+		a.sidebarResize.reset()
+		a.setPanel(0, false)
+		a.schedulePaneSave(paneSidebar)
+	}
+}
+
+// dragRightSeam previews the tools workspace's width: the conversation keeps
+// its own minimum and the workspace keeps the right pane's.
+func (a *App) dragRightSeam(delta float32, reduced bool) {
+	columns := a.liveWidths()
+	maxChat := columns.Chat + columns.Right - panelFloors.Right
+	requested := a.seamOrigin + delta - a.rightResize.painted
+	chatWidth := a.rightResize.observe(requested, panelFloors.Chat, maxChat, reduced)
+	a.rightWidth = max(panelFloors.Right, min(columns.Chat+columns.Right-panelFloors.Chat, columns.Chat+columns.Right-chatWidth))
+	a.state.Settings.RightPaneWidth = float64(a.rightWidth)
+	a.markShellLayout()
+	if requested > maxChat {
+		a.rightResize.reset()
+		a.setPanel(1, false)
+		a.schedulePaneSave(paneRight)
+	}
+}
+
+// dragFilesSeam previews the files dock's width: the content beside it keeps
+// what the dock's own limits leave.
+func (a *App) dragFilesSeam(delta float32, reduced bool) {
+	columns := a.liveWidths()
+	available := a.shellWidth - columns.Sidebar
+	minFirst, maxFirst := max(0, available-design.FilesMax), available-panelFloors.Files
+	requested := a.seamOrigin + delta - a.filesResize.painted
+	firstWidth := a.filesResize.observe(requested, minFirst, maxFirst, reduced)
+	a.filesWidth = max(panelFloors.Files, min(design.FilesMax, available-firstWidth))
+	a.state.Settings.FilesWidth = float64(a.filesWidth)
+	a.markShellLayout()
+	if requested > maxFirst {
+		a.filesResize.reset()
+		a.setPanel(2, false)
+		a.schedulePaneSave(paneFiles)
+	}
+}
+
+// commitSeam settles a released drag: the columns take the widths the preview
+// showed, and the store hears of them once, after the drag rests.
+func (a *App) commitSeam(which paneDirty) {
+	a.seamDrag = shellSeamDrag{}
+	a.schedulePaneSave(which)
+	// The settled layout reaches every reader (title bar, transcript widths)
+	// through one more view, now that the drag is over.
+	a.refreshPanelLayout()
+}
+
+// resetPaneRatio puts a seam back at a half-and-half split, the documented
+// double-click reset: each side takes half of what the two shared.
+func (a *App) resetPaneRatio(which int) {
+	columns := a.liveWidths()
+	switch which {
+	case 0:
+		half := (columns.Sidebar + columns.Chat + columns.Right + columns.Files) / 2
+		a.sidebarWidth = min(max(half, panelFloors.Sidebar), design.SidebarMax)
+		a.state.Settings.SidebarWidth = float64(a.sidebarWidth)
+		a.schedulePaneSave(paneSidebar)
+	case 1:
+		half := (columns.Chat + columns.Right) / 2
+		a.rightWidth = max(panelFloors.Right, half)
+		a.state.Settings.RightPaneWidth = float64(a.rightWidth)
+		a.schedulePaneSave(paneRight)
+	case 2:
+		half := (columns.Right + columns.Files) / 2
+		a.filesWidth = min(max(half, panelFloors.Files), design.FilesMax)
+		a.state.Settings.FilesWidth = float64(a.filesWidth)
+		a.schedulePaneSave(paneFiles)
+	}
+	a.refreshPanelLayout()
 }
 
 func (a *App) send(text string) bool {

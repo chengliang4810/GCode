@@ -163,18 +163,18 @@ func TestWorkspacePaneDragAndTakeoverLifecycle(t *testing.T) {
 	a.files = true
 	tt := ui.NewTester(a.View, 1600, 1000)
 	files, _ := tt.Find("Files explorer")
-	x := files.X - 1
-	tt.Press(ui.Point{X: x, Y: 220}, 0)
-	tt.MoveTo(ui.Point{X: x - 80, Y: 220})
-	tt.Release(ui.Point{X: x - 80, Y: 220})
+	x, y := files.X-1, float32(500)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: x - 80, Y: y})
+	tt.Release(ui.Point{X: x - 80, Y: y})
 	if a.filesWidth < 356 || a.filesWidth > 376 {
 		t.Fatalf("files drag did not persist: %g", a.filesWidth)
 	}
 	tools, _ := tt.Find("Tools workspace")
-	x = tools.X - 1
-	tt.Press(ui.Point{X: x, Y: 220}, 0)
-	tt.MoveTo(ui.Point{X: x - 30, Y: 220})
-	tt.Release(ui.Point{X: x - 30, Y: 220})
+	x, y = tools.X-1, float32(500)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: x - 30, Y: y})
+	tt.Release(ui.Point{X: x - 30, Y: y})
 	if a.rightWidth < 540 || a.rightWidth > 560 {
 		t.Fatalf("workspace drag did not persist: %g", a.rightWidth)
 	}
@@ -323,12 +323,17 @@ func TestSidebarDragPersistsLogicalWidth(t *testing.T) {
 	if !ok {
 		t.Fatal("sidebar divider missing")
 	}
-	if divider.X != 255 {
+	// The seam's pointer target is centred on the sidebar's edge: its box is
+	// the 6 DIP hit width around the 1px line at 256.
+	if center := divider.X + divider.W/2; center != 256 {
 		t.Fatalf("source sidebar border should end at 256, got %+v", divider)
 	}
-	tt.Press(ui.Point{X: divider.X, Y: 200}, 0)
-	tt.MoveTo(ui.Point{X: divider.X + 70, Y: 200})
-	tt.Release(ui.Point{X: divider.X + 70, Y: 200})
+	// The handle sits in the middle of the seam, not along all of it: the
+	// edge segments never respond.
+	handle := divider.Center()
+	tt.Press(handle, 0)
+	tt.MoveTo(ui.Point{X: handle.X + 70, Y: handle.Y})
+	tt.Release(ui.Point{X: handle.X + 70, Y: handle.Y})
 	if a.sidebarWidth < 316 || a.sidebarWidth > 336 {
 		t.Fatalf("sidebar drag did not persist: %g", a.sidebarWidth)
 	}

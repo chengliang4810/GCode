@@ -209,9 +209,9 @@ func TestTitlebarSlotsKeepVisibleControlsReachable(t *testing.T) {
 							tabs := titlebarRect(t, tt, "Workspace tabs")
 							if !takeover {
 								info := titlebarRect(t, tt, "Session information")
-								// MyGo Split owns the 1 DIP divider before its
-								// second pane; the header starts at that seam.
-								if info.X+info.W > tabs.X || !titlebarNear(tabs.X+1, tools.X) {
+								// The shell's seam owns no DIP of its own: the
+								// header starts exactly at the leaf's edge.
+								if info.X+info.W > tabs.X || !titlebarNear(tabs.X, tools.X) {
 									t.Fatalf("info/tabs left their columns: info=%+v tabs=%+v tools=%+v", info, tabs, tools)
 								}
 							} else if _, ok := tt.Find("Session information"); ok {
@@ -219,7 +219,7 @@ func TestTitlebarSlotsKeepVisibleControlsReachable(t *testing.T) {
 							}
 							if a.fit.Files {
 								explorer := titlebarRect(t, tt, "Files explorer")
-								if !titlebarNear(tabs.X+tabs.W+1, explorer.X) {
+								if !titlebarNear(tabs.X+tabs.W, explorer.X) {
 									t.Fatalf("tabs crossed Files seam: tabs=%+v explorer=%+v", tabs, explorer)
 								}
 							}
