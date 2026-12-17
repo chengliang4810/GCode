@@ -178,10 +178,20 @@ func (a *App) workingDisplayReader(sessionID string) func() workingDisplay {
 	}).Get
 }
 
-func (a *App) workingTrailer(sessionID string) {
+// workingTrailer draws the status row. It stands in for the activity group
+// header that takes over once the first step arrives, so it keeps that header's
+// height, centering and leading gap: the status text stays in place while the
+// turn starts working instead of jumping by the difference between the two
+// layouts. afterUser marks the row that sits directly under a user message,
+// where the new message's leading gap belongs too.
+func (a *App) workingTrailer(sessionID string, afterUser bool) {
 	ui.DynamicOn(a.workingDisplayReader(sessionID), func(status workingDisplay) {
 		if status.visible {
-			ui.Row().Label(a.activityStatusLabel(sessionID)).Style(s.Width(s.Fill), s.Padding(8, 0, 0, 0), s.Gap(8), s.Align(s.Center)).Children(func() {
+			row := ui.Row().Label(a.activityStatusLabel(sessionID)).Style(s.Width(s.Fill), s.Height(activityHeaderHeightFor()), s.Gap(8), s.Align(s.Center))
+			if afterUser {
+				row.Style(s.Margin(transcriptTurnGap, 0, 0, 0))
+			}
+			row.Children(func() {
 				a.workingDisplayContent(sessionID, status, false)
 			})
 		}

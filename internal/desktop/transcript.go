@@ -148,7 +148,7 @@ func (a *App) transcriptRowView(pane transcriptPane, entries []contracts.Message
 			if workingGroup {
 				a.activityGroup(liveActivity, message, pane.session)
 			} else if row.Trailer {
-				a.workingTrailer(pane.session)
+				a.workingTrailer(pane.session, row.User)
 			}
 		})
 	})
