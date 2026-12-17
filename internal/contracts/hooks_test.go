@@ -114,7 +114,7 @@ func TestHookMatchesClaudePatterns(t *testing.T) {
 			}
 		})
 	}
-	if len(HookEvents()) != 33 {
-		t.Fatalf("expected current 33 public events, got %d", len(HookEvents()))
+	if len(HookEvents()) != 32 {
+		t.Fatalf("expected current 32 public events, got %d", len(HookEvents()))
 	}
 }

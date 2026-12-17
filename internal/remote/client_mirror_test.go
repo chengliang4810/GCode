@@ -132,7 +132,6 @@ func TestClientMirrorRetainsCollectionsMarkedUnchanged(t *testing.T) {
 	full := contracts.Snapshot{
 		Revision:       1,
 		Files:          []contracts.File{{ID: "f1", Path: "a.go"}},
-		WorkflowRuns:   []contracts.WorkflowRun{{ID: "wr1", Name: "build"}},
 		AutomationRuns: []contracts.AutomationRun{{ID: "ar1", AutomationID: "a1"}},
 		Sessions:       []contracts.Session{{ID: "s1"}},
 	}
@@ -142,7 +141,6 @@ func TestClientMirrorRetainsCollectionsMarkedUnchanged(t *testing.T) {
 	partial := contracts.Snapshot{Revision: 2, Sessions: []contracts.Session{{ID: "s1", Title: "Renamed"}}}
 	err := client.adoptFrame(&clientEventStream{}, contracts.Event{
 		FilesUnchanged:          true,
-		WorkflowRunsUnchanged:   true,
 		AutomationRunsUnchanged: true,
 		Snapshot:                &partial,
 	})
@@ -155,9 +153,6 @@ func TestClientMirrorRetainsCollectionsMarkedUnchanged(t *testing.T) {
 	}
 	if len(state.Files) != 1 || state.Files[0].ID != "f1" {
 		t.Fatalf("files were read as cleared: %+v", state.Files)
-	}
-	if len(state.WorkflowRuns) != 1 || state.WorkflowRuns[0].ID != "wr1" {
-		t.Fatalf("workflow runs were read as cleared: %+v", state.WorkflowRuns)
 	}
 	if len(state.AutomationRuns) != 1 || state.AutomationRuns[0].ID != "ar1" {
 		t.Fatalf("automation runs were read as cleared: %+v", state.AutomationRuns)

@@ -21,44 +21,41 @@ import (
 type PatchDomain string
 
 const (
-	DomainSessions            PatchDomain = "sessions"
-	DomainSessionGroups       PatchDomain = "sessionGroups"
-	DomainMessages            PatchDomain = "messages"
-	DomainRuns                PatchDomain = "runs"
-	DomainQueue               PatchDomain = "queue"
-	DomainAutomations         PatchDomain = "automations"
-	DomainAutomationRuns      PatchDomain = "automationRuns"
-	DomainWorkflowRuns        PatchDomain = "workflowRuns"
-	DomainWorkflowDefinitions PatchDomain = "workflowDefinitions"
-	DomainContextUsage        PatchDomain = "contextUsage"
-	DomainBackgroundTasks     PatchDomain = "backgroundTasks"
-	DomainTerminals           PatchDomain = "terminals"
-	DomainProjects            PatchDomain = "projects"
-	DomainFiles               PatchDomain = "files"
-	DomainChanges             PatchDomain = "changes"
-	DomainCommits             PatchDomain = "commits"
-	DomainRepoRefs            PatchDomain = "repoRefs"
-	DomainModels              PatchDomain = "models"
-	DomainProviders           PatchDomain = "providers"
-	DomainSettings            PatchDomain = "settings"
-	DomainMetrics             PatchDomain = "metrics"
-	DomainAttachments         PatchDomain = "attachments"
-	DomainPlugins             PatchDomain = "plugins"
-	DomainIntegrations        PatchDomain = "integrations"
-	DomainModelCatalog        PatchDomain = "modelCatalog"
-	DomainCapabilities        PatchDomain = "capabilities"
-	DomainDevices             PatchDomain = "devices"
+	DomainSessions        PatchDomain = "sessions"
+	DomainSessionGroups   PatchDomain = "sessionGroups"
+	DomainMessages        PatchDomain = "messages"
+	DomainRuns            PatchDomain = "runs"
+	DomainQueue           PatchDomain = "queue"
+	DomainAutomations     PatchDomain = "automations"
+	DomainAutomationRuns  PatchDomain = "automationRuns"
+	DomainContextUsage    PatchDomain = "contextUsage"
+	DomainBackgroundTasks PatchDomain = "backgroundTasks"
+	DomainTerminals       PatchDomain = "terminals"
+	DomainProjects        PatchDomain = "projects"
+	DomainFiles           PatchDomain = "files"
+	DomainChanges         PatchDomain = "changes"
+	DomainCommits         PatchDomain = "commits"
+	DomainRepoRefs        PatchDomain = "repoRefs"
+	DomainModels          PatchDomain = "models"
+	DomainProviders       PatchDomain = "providers"
+	DomainSettings        PatchDomain = "settings"
+	DomainMetrics         PatchDomain = "metrics"
+	DomainAttachments     PatchDomain = "attachments"
+	DomainPlugins         PatchDomain = "plugins"
+	DomainIntegrations    PatchDomain = "integrations"
+	DomainModelCatalog    PatchDomain = "modelCatalog"
+	DomainCapabilities    PatchDomain = "capabilities"
+	DomainDevices         PatchDomain = "devices"
 )
 
 // AllPatchDomains lists every domain Applier accepts. A domain outside this set
 // is a protocol bug, never a silent skip: clients must not guess.
 var AllPatchDomains = []PatchDomain{
 	DomainSessions, DomainSessionGroups, DomainMessages, DomainRuns, DomainQueue,
-	DomainAutomations, DomainAutomationRuns, DomainWorkflowRuns, DomainWorkflowDefinitions,
-	DomainContextUsage, DomainBackgroundTasks, DomainTerminals, DomainProjects, DomainFiles, DomainChanges,
-	DomainCommits, DomainRepoRefs, DomainModels, DomainProviders, DomainSettings, DomainMetrics,
-	DomainAttachments, DomainPlugins, DomainIntegrations, DomainModelCatalog,
-	DomainCapabilities, DomainDevices,
+	DomainAutomations, DomainAutomationRuns, DomainContextUsage, DomainBackgroundTasks,
+	DomainTerminals, DomainProjects, DomainFiles, DomainChanges, DomainCommits, DomainRepoRefs,
+	DomainModels, DomainProviders, DomainSettings, DomainMetrics, DomainAttachments,
+	DomainPlugins, DomainIntegrations, DomainModelCatalog, DomainCapabilities, DomainDevices,
 }
 
 // DomainPatch replaces one snapshot section. Value is the section encoded exactly
@@ -201,7 +198,6 @@ var itemDomainIDField = map[PatchDomain]string{
 	DomainQueue:          "id",
 	DomainAutomations:    "id",
 	DomainAutomationRuns: "id",
-	DomainWorkflowRuns:   "id",
 	DomainTerminals:      "id",
 	DomainProjects:       "id",
 	DomainDevices:        "id",

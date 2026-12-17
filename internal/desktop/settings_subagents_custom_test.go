@@ -171,8 +171,6 @@ func TestCustomSubagentEditorLayoutAcrossWindowsAndThemes(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			app, _ := runtimeSettingsTestApp(t)
-			// This layout fixture already represents an empty team catalog.
-			app.teamTemplatesUI.loadedKey = "global|"
 			app.route, app.section = "settings", "Subagents"
 			app.state.Settings.General.Language = test.language
 			app.state.Settings.Appearance.Mode = "Light"

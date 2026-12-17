@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"gcode/internal/model"
-	"gcode/internal/privacy"
 )
 
 const SchemaVersion = 1
@@ -28,49 +27,43 @@ const (
 )
 
 type Snapshot struct {
-	TeamTemplateChoices map[string][]TeamTemplate      `json:"teamTemplateChoices,omitempty"`
-	TeamRuns            []TeamRun                      `json:"teamRuns,omitempty"`
-	TeamTemplates       []TeamTemplate                 `json:"teamTemplates,omitempty"`
-	BackgroundTasks     []BackgroundTask               `json:"backgroundTasks,omitempty"`
-	Automations         []Automation                   `json:"automations"`
-	AutomationRuns      []AutomationRun                `json:"automationRuns"`
-	WorkflowRuns        []WorkflowRun                  `json:"workflowRuns"`
-	WorkflowDefinitions []WorkflowDefinition           `json:"workflowDefinitions"`
-	PrivacyModels       []privacy.ModelStatus          `json:"privacyModels"`
-	Metrics             map[string]ConversationMetrics `json:"metrics"`
-	ApplicationUsage    *ApplicationUsage              `json:"applicationUsage,omitempty"`
-	Plugins             PluginState                    `json:"plugins"`
-	UserResources       UserResourceState              `json:"userResources"`
-	SkillImportPreview  *SkillImportPreview            `json:"skillImportPreview,omitempty"`
-	Runtime             *RuntimeInfo                   `json:"runtime,omitempty"`
-	CustomProviders     []ProviderConfiguration        `json:"customProviders,omitempty"`
-	Integrations        IntegrationState               `json:"integrations"`
-	ModelCatalog        ModelCatalogState              `json:"modelCatalog"`
-	ThemeLibrary        []ThemeLibraryEntry            `json:"themeLibrary"`
-	ThemeImport         *ThemeImportPreview            `json:"themeImport,omitempty"`
-	SchemaVersion       int                            `json:"schemaVersion"`
-	Revision            uint64                         `json:"revision"`
-	User                User                           `json:"user"`
-	Capabilities        Capabilities                   `json:"capabilities"`
-	Projects            []Project                      `json:"projects"`
-	Devices             []Device                       `json:"devices"`
-	Sessions            []Session                      `json:"sessions"`
-	SessionGroups       []SessionGroup                 `json:"sessionGroups,omitempty"`
-	Messages            map[string][]Message           `json:"messages"`
-	Models              []Model                        `json:"models"`
-	Providers           []Provider                     `json:"providers"`
-	Settings            Settings                       `json:"settings"`
-	Files               []File                         `json:"files"`
-	Changes             []Change                       `json:"changes"`
-	Commits             []Commit                       `json:"commits"`
-	RepoRefs            map[string]RepoRefs            `json:"repoRefs,omitempty"`
-	Terminals           []Terminal                     `json:"terminals"`
-	Queue               []QueuedMessage                `json:"queue"`
-	Runs                []Run                          `json:"runs"`
-	ModelRequests       []ModelRequest                 `json:"modelRequests"`
-	Account             Account                        `json:"account"`
-	Attachments         []Attachment                   `json:"attachments"`
-	Update              Update                         `json:"update"`
+	BackgroundTasks    []BackgroundTask               `json:"backgroundTasks,omitempty"`
+	Automations        []Automation                   `json:"automations"`
+	AutomationRuns     []AutomationRun                `json:"automationRuns"`
+	Metrics            map[string]ConversationMetrics `json:"metrics"`
+	ApplicationUsage   *ApplicationUsage              `json:"applicationUsage,omitempty"`
+	Plugins            PluginState                    `json:"plugins"`
+	UserResources      UserResourceState              `json:"userResources"`
+	SkillImportPreview *SkillImportPreview            `json:"skillImportPreview,omitempty"`
+	Runtime            *RuntimeInfo                   `json:"runtime,omitempty"`
+	CustomProviders    []ProviderConfiguration        `json:"customProviders,omitempty"`
+	Integrations       IntegrationState               `json:"integrations"`
+	ModelCatalog       ModelCatalogState              `json:"modelCatalog"`
+	ThemeLibrary       []ThemeLibraryEntry            `json:"themeLibrary"`
+	ThemeImport        *ThemeImportPreview            `json:"themeImport,omitempty"`
+	SchemaVersion      int                            `json:"schemaVersion"`
+	Revision           uint64                         `json:"revision"`
+	User               User                           `json:"user"`
+	Capabilities       Capabilities                   `json:"capabilities"`
+	Projects           []Project                      `json:"projects"`
+	Devices            []Device                       `json:"devices"`
+	Sessions           []Session                      `json:"sessions"`
+	SessionGroups      []SessionGroup                 `json:"sessionGroups,omitempty"`
+	Messages           map[string][]Message           `json:"messages"`
+	Models             []Model                        `json:"models"`
+	Providers          []Provider                     `json:"providers"`
+	Settings           Settings                       `json:"settings"`
+	Files              []File                         `json:"files"`
+	Changes            []Change                       `json:"changes"`
+	Commits            []Commit                       `json:"commits"`
+	RepoRefs           map[string]RepoRefs            `json:"repoRefs,omitempty"`
+	Terminals          []Terminal                     `json:"terminals"`
+	Queue              []QueuedMessage                `json:"queue"`
+	Runs               []Run                          `json:"runs"`
+	ModelRequests      []ModelRequest                 `json:"modelRequests"`
+	Account            Account                        `json:"account"`
+	Attachments        []Attachment                   `json:"attachments"`
+	Update             Update                         `json:"update"`
 
 	ContextUsage map[string]ContextUsage `json:"contextUsage"`
 }
@@ -133,8 +126,6 @@ type Device struct {
 	LastSeen     time.Time `json:"lastSeen"`
 }
 type Session struct {
-	TeamID            string                     `json:"teamId,omitempty"`
-	TeamMemberID      string                     `json:"teamMemberId,omitempty"`
 	ModelRetry        *model.RetryStatus         `json:"modelRetry,omitempty"`
 	StorageRootID     string                     `json:"storageRootId"`
 	StorageError      string                     `json:"storageError,omitempty"`
@@ -167,10 +158,6 @@ type Session struct {
 	UpdatedAt         time.Time                  `json:"updatedAt"`
 	LastOutcome       string                     `json:"lastOutcome"`
 	RunningSubagents  int                        `json:"runningSubagents"`
-	// WorkflowActivated records that the user turned the workflow feature on
-	// for this session. Activation is one way: compacting the conversation
-	// does not take it away.
-	WorkflowActivated bool `json:"workflowActivated,omitempty"`
 	// TitlePlaceholder marks the list label of an unnamed conversation. It is
 	// cleared when the host accepts an initial title or the user names it.
 	TitlePlaceholder bool `json:"titlePlaceholder,omitempty"`
@@ -199,13 +186,12 @@ func (s *Session) SetInitialTitle(text string) bool {
 
 // ManagedExecution reports whether another execution owns this conversation.
 func (s Session) ManagedExecution() bool {
-	return s.SubagentType != "" || s.TeamID != ""
+	return s.SubagentType != ""
 }
 
 // TopLevel reports whether the session is a conversation the user started on
-// their own. Forks, side chats, subagent tasks and workflow instances belong to
-// another session, so only top-level ones take a place in the conversation list
-// and manual ordering.
+// their own. Forks, side chats and subagent tasks belong to another session, so
+// only top-level ones take a place in the conversation list and manual ordering.
 func (s Session) TopLevel() bool {
 	return s.ParentSessionID == "" && !s.SideChat && !s.ManagedExecution()
 }
@@ -381,7 +367,6 @@ const (
 )
 
 type Run struct {
-	TeamID               string          `json:"teamId,omitempty"`
 	RequestID            string          `json:"requestId,omitempty"`
 	DurationMS           int64           `json:"durationMs"`
 	Summary              ActivitySummary `json:"summary"`
@@ -442,9 +427,7 @@ type Provider struct {
 type Settings struct {
 	// Revision belongs to this settings draft, not the entire event stream.
 	Revision        uint64                  `json:"revision,omitempty"`
-	PromptOptimizer PromptOptimizerSettings `json:"promptOptimizer"`
 	MenuBar         bool                    `json:"menuBar"`
-	Privacy         privacy.Settings        `json:"privacy"`
 	Hooks           []HookRule              `json:"hooks"`
 	Subagents       []SubagentProfile       `json:"subagents"`
 	ModelPicker     ModelPickerSettings     `json:"modelPicker"`
@@ -454,14 +437,11 @@ type Settings struct {
 	Notifications   NotificationSettings    `json:"notifications"`
 	Files           FileSettings            `json:"files"`
 	Shortcuts       []Shortcut              `json:"shortcuts"`
-	// WorkflowMode is the global workflow mode: disabled, onDemand or
-	// alwaysOn. It is the default for new sessions, not a ceiling.
-	WorkflowMode    string  `json:"workflowMode"`
-	SidebarWidth    float64 `json:"sidebarWidth"`
-	FilesWidth      float64 `json:"filesWidth"`
-	RightPaneWidth  float64 `json:"rightPaneWidth"`
-	SidebarGrouping string  `json:"sidebarGrouping"`
-	ShowIcons       bool    `json:"showIcons"`
+	SidebarWidth    float64                 `json:"sidebarWidth"`
+	FilesWidth      float64                 `json:"filesWidth"`
+	RightPaneWidth  float64                 `json:"rightPaneWidth"`
+	SidebarGrouping string                  `json:"sidebarGrouping"`
+	ShowIcons       bool                    `json:"showIcons"`
 	// WorkspaceLayouts holds the conversation column's split tree per project
 	// (docs/workspace-split.md section 9). Switching projects switches the
 	// layout with it, and deleting a project drops its entry.
@@ -554,17 +534,13 @@ type WebSearchSettings struct {
 }
 
 type GeneralSettings struct {
-	PromptPrediction     bool           `json:"promptPrediction"`
-	PredictionModel      ModelSelection `json:"predictionModel"`
-	WorktreeBranchPrefix string         `json:"worktreeBranchPrefix,omitempty"`
-	AutoArchiveAfter     string         `json:"autoArchiveAfter,omitempty"`
-	RecordModelWire      bool           `json:"recordModelWire"`
-	// HierarchicalContext enables session-local, recoverable context folding.
-	HierarchicalContext bool              `json:"hierarchicalContext"`
-	WebSearch           WebSearchSettings `json:"webSearch"`
-	OpenLinksExternally bool              `json:"openLinksExternally"`
-	Language            string            `json:"language"`
-	SendBehavior        string            `json:"sendBehavior"`
+	WorktreeBranchPrefix string            `json:"worktreeBranchPrefix,omitempty"`
+	AutoArchiveAfter     string            `json:"autoArchiveAfter,omitempty"`
+	RecordModelWire      bool              `json:"recordModelWire"`
+	WebSearch            WebSearchSettings `json:"webSearch"`
+	OpenLinksExternally  bool              `json:"openLinksExternally"`
+	Language             string            `json:"language"`
+	SendBehavior         string            `json:"sendBehavior"`
 	// ActiveTurnSendBehavior is what a send does while the agent runs:
 	// "steer" injects it into the live response, "queue" holds it for the
 	// next turn. Empty reads as steer, the reference's default.
@@ -625,7 +601,6 @@ type Event struct {
 	// FilesUnchanged makes this event's snapshot a partial projection: retain
 	// the subscriber's existing Files. Initial/recovery snapshots are complete.
 	FilesUnchanged          bool `json:"filesUnchanged,omitempty"`
-	WorkflowRunsUnchanged   bool `json:"workflowRunsUnchanged,omitempty"`
 	AutomationRunsUnchanged bool `json:"automationRunsUnchanged,omitempty"`
 	// MessagesUnchanged 声明这一帧不携带任何会话正文：订阅没有会话 scope 时，
 	// 快照里的 Messages 必然为空，而"空"在折叠语义里等于"所有会话都没有消息"。
@@ -677,7 +652,6 @@ type SessionUpdate struct {
 
 // Command is a typed action envelope used by the application coordinator.
 type Command struct {
-	Team            *TeamCommand          `json:"team,omitempty"`
 	Automation      *Automation           `json:"automation,omitempty"`
 	QuestionAnswers []QuestionAnswer      `json:"questionAnswers,omitempty"`
 	Plugin          *PluginInput          `json:"plugin,omitempty"`
@@ -686,7 +660,6 @@ type Command struct {
 	GoalEdit        *GoalEditInput        `json:"goalEdit,omitempty"`
 	Provider        *ProviderInput        `json:"provider,omitempty"`
 	Reorder         *ReorderInput         `json:"reorder,omitempty"`
-	Workflow        *WorkflowCommand      `json:"workflow,omitempty"`
 	RequestID       string                `json:"requestId,omitempty"`
 	Git             *GitRequest           `json:"git,omitempty"`
 	ProjectCreate   *ProjectCreate        `json:"projectCreate,omitempty"`

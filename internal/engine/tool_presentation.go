@@ -30,12 +30,8 @@ func toolPresentation(call model.Call, path string, started time.Time) contracts
 		SkillArgs   string `json:"args"`
 		Prompt      string `json:"prompt"`
 		AgentType   string `json:"subagent_type"`
-		Name        string `json:"name"`
-		RunID       string `json:"run_id"`
-		Question    string `json:"question"`
 		Objective   string `json:"objective"`
 		Cursor      string `json:"cursor"`
-		Title       string `json:"title"`
 	}
 	if json.Unmarshal([]byte(call.Arguments), &args) != nil {
 		if tool.Kind != contracts.ToolGoalCreate {
@@ -91,20 +87,10 @@ func toolPresentation(call model.Call, path string, started time.Time) contracts
 		tool.Summary = args.URL
 	case contracts.ToolWebSearch:
 		tool.Summary = args.Query
-	case contracts.ToolWorkflow:
-		// 工具行只说明这一次工具做了什么：运行图由运行卡负责。
-		// 运行编号不是名字，运行名由引擎按运行注册表补。
-		tool.Summary = firstName(args.Name, args.Question)
 	default:
 		switch call.Name {
 		case "ReadSession":
 			tool.SessionReadPage, _ = sessionReadCursor(args.Cursor)
-		case "TeamCreate":
-			tool.Summary = strings.TrimSpace(args.Name)
-		case "TeamAddMember":
-			tool.Summary = strings.TrimSpace(args.Description)
-		case "TeamTask":
-			tool.Summary = strings.TrimSpace(args.Title)
 		default:
 			tool.Summary = strings.TrimSpace(call.Name)
 			if tool.Kind == contracts.ToolExec && args.Description != "" {
@@ -131,19 +117,6 @@ func taskStopPresentation(tool *contracts.ToolCall, data any) {
 		tool.Summary = description
 	}
 	tool.Output = ""
-}
-
-// workflowToolPresentation 用工具结果补全工具行的名字。工具行是工具动作的
-// 摘要，不是运行图的复制：脚本正文留在参数里，不塞进这一行。
-func workflowToolPresentation(tool *contracts.ToolCall, data any) {
-	result, ok := data.(map[string]any)
-	if !ok {
-		return
-	}
-	// 结果里没有名字就保留工具行已有的名字：运行编号不是名字。
-	if name, ok := result["name"].(string); ok && strings.TrimSpace(name) != "" {
-		tool.Summary = name
-	}
 }
 
 func goalReadPresentation(tool *contracts.ToolCall, data any) {

@@ -60,10 +60,10 @@ func TestCategoryLogsRouteByTypeAndID(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cleanup()
-	Printf(Workflow, "run-1", "workflow test marker")
+	Printf(Storage, "run-1", "storage test marker")
 	Printf(Performance, "", "performance test marker")
 	for path, want := range map[string]string{
-		"workflow/run-1.log":    "workflow test marker",
+		"storage/run-1.log":     "storage test marker",
 		"performance/gcode.log": "performance test marker",
 	} {
 		data, err := os.ReadFile(filepath.Join(store.Directory(), "logs", path))

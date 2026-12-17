@@ -44,7 +44,6 @@ func TestMissingSettingsChoicesReadAsDefaults(t *testing.T) {
 	if err := json.Unmarshal(data, &disk); err != nil {
 		t.Fatal(err)
 	}
-	disk.Snapshot.Settings.WorkflowMode = ""
 	disk.Snapshot.Settings.General.ThreadNamingModel = ""
 	if data, err = json.Marshal(disk); err != nil {
 		t.Fatal(err)
@@ -58,10 +57,8 @@ func TestMissingSettingsChoicesReadAsDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if snapshot.Settings.WorkflowMode != contracts.DefaultWorkflowMode ||
-		snapshot.Settings.General.ThreadNamingModel != contracts.DefaultThreadNamingModel {
-		t.Fatalf("unset choices did not read as defaults: workflow=%q naming=%q",
-			snapshot.Settings.WorkflowMode, snapshot.Settings.General.ThreadNamingModel)
+	if snapshot.Settings.General.ThreadNamingModel != contracts.DefaultThreadNamingModel {
+		t.Fatalf("unset choices did not read as defaults: naming=%q", snapshot.Settings.General.ThreadNamingModel)
 	}
 }
 
@@ -74,7 +71,6 @@ func TestSavedSettingsChoicesSurviveRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	settings := snapshot.Settings
-	settings.WorkflowMode = contracts.WorkflowModeDisabled
 	settings.General.ThreadNamingModel = "first-message"
 	if err := core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
 		t.Fatal(err)
@@ -88,8 +84,7 @@ func TestSavedSettingsChoicesSurviveRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if restored.Settings.WorkflowMode != contracts.WorkflowModeDisabled || restored.Settings.General.ThreadNamingModel != "first-message" {
-		t.Fatalf("saved choices were rewritten: workflow=%q naming=%q",
-			restored.Settings.WorkflowMode, restored.Settings.General.ThreadNamingModel)
+	if restored.Settings.General.ThreadNamingModel != "first-message" {
+		t.Fatalf("saved choices were rewritten: naming=%q", restored.Settings.General.ThreadNamingModel)
 	}
 }

@@ -19,7 +19,6 @@ const (
 	Storage     Category = "storage"
 	Desktop     Category = "desktop"
 	Automation  Category = "automation"
-	Workflow    Category = "workflow"
 	Model       Category = "model"
 	Audit       Category = "audit"
 )

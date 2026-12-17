@@ -86,7 +86,6 @@ func (e *Engine) snapshotProjectionLocked(sessionIDs ...string) contracts.Snapsh
 		return run != nil && run.inputInterrupt && run.nextInput != nil && run.nextInput.ID == q.ID
 	})
 	snapshot.UserResources.FileAgents = e.fileSubagentProjectionLocked()
-	e.projectTeamUsageLocked(&snapshot)
 	for _, sessionID := range sessionIDs {
 		if owner := e.sessionTools[sessionID]; owner != nil {
 			for _, task := range owner.tasks.List() {

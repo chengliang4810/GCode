@@ -105,9 +105,6 @@ func (a *App) newConversation() {
 		discarded = append(discarded, a.attachments...)
 	}
 	a.draftEpoch++
-	if a.rewrite != nil && a.rewrite.side == nil {
-		a.cancelRewrite()
-	}
 	a.pendingNew = false
 	a.pendingNewRequestID = ""
 	delete(a.pendingSends, "")
@@ -212,7 +209,6 @@ func (a *App) restoreSessionView(id string) {
 	a.messages = v.Messages
 }
 func (a *App) commandFinished(cmd contracts.Command, err error) {
-	a.teamTemplateSettingsCommandFinished(cmd, err)
 	if cmd.Kind == "resource.skill.preview" {
 		if p := &a.capabilityUI.skillPreview; err != nil && p.requestID == cmd.ID {
 			p.requestID, p.err = "", err.Error()
@@ -236,7 +232,6 @@ func (a *App) commandFinished(cmd contracts.Command, err error) {
 	if a.questionCommandFinished(cmd, err) {
 		return
 	}
-	a.workflowCommandFinished(cmd, err)
 	editorHandledError := a.capabilityCommandFinished(cmd, err)
 	a.modelSettingsCommandFinished(cmd, err)
 	a.settingsImportCommandFinished(cmd, err)

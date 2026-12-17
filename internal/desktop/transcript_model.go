@@ -423,7 +423,7 @@ func conversationRows(entries []contracts.Message, compact bool, rowsOf func(con
 		}
 	}
 	// Keep the active group after other rows in its response segment without
-	// crossing a steering input or taking its workflow cards across it.
+	// crossing a steering input.
 	hasWorkingGroup := false
 	streamingText := false
 	for i := len(entries) - 1; i >= 0; i-- {

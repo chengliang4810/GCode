@@ -405,7 +405,6 @@ var credentialFiles = []string{
 	"plugin-configuration.json",
 	"host-signing-key.json",
 	"devices.json",
-	"privacy-placeholder.key",
 	"tls/tls-key.pem",
 	"pairing-code",
 	"remote-access.json",

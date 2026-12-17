@@ -181,8 +181,8 @@ POST /v1/commands
 **一帧只有一种权威形状**：`patch` 或 `snapshot`，两者互斥。
 
 - `patch` 未点名的域 = 客户端保持原值，不需要额外标志。
-- `snapshot` 可以按订阅者省略自上次交付后未变的 `files`、`workflowRuns`、`automationRuns`，
-  并用同名的 `filesUnchanged`/`workflowRunsUnchanged`/`automationRunsUnchanged` 布尔字段声明：
+- `snapshot` 可以按订阅者省略自上次交付后未变的 `files`、`automationRuns`，
+  并用同名的 `filesUnchanged`/`automationRunsUnchanged` 布尔字段声明：
   标志为 true 时沿用本地集合；**没有标志的空集合表示清空**，不能混用。宿主按订阅者记录
   已交付的集合代次，首连、重连与背压恢复始终发完整集合并重置代次。
 - `snapshot` 里的 `messages` 只覆盖**本流 scope 内的会话**（`SessionProjection`），所以没有
@@ -208,9 +208,9 @@ POST /v1/commands
 
 - `domains` 必填，列出本帧触及的域。**未知域名 = 客户端必须 `GET /v1/state/{domain}` 重取该域**，
   这是新版宿主 + 旧版客户端的唯一降级路径（不是旧字段兼容）。
-- 大域（providers/models、plugins、themes、workflow definitions、automations）走条目级 `ops`
+- 大域（providers/models、plugins、themes、automations）走条目级 `ops`
   （`add`/`update`/`remove`/`replace`），单条 ≤ 4 KiB。
-- 小域（settings、integrations、capabilities、catalog state、privacy models、update）
+- 小域（settings、integrations、capabilities、catalog state、update）
   整域替换，**≤ 4 KiB** 才允许整域携带；超过则必须改成条目级，否则测试失败。
 - 会话正文只经 `delta`/`message.changed` 与分页端点，**永不出现在 `patch`**。
 - `message.changed` 保留（重命名 `message` 帧，带完整 `Message`，含块级工具状态），
@@ -234,7 +234,6 @@ POST /v1/commands
 | `sessions` | `session.updated`（`hooks.go:91`、`naming.go:94`、`run_source.go:86`）、`session.naming.failed`（`naming.go:30,35,85,91`） | 会话元数据字段集 | S2 |
 | `hook` | `hook.finished`（`hooks.go:100`，跨行站点） | 钩子结果摘要（含 `Message`，走 `message` 帧规则） | S3 |
 | `goal` | `goal.changed` / `goal.verifying`（`goal.go` 11 个 `publishLocked` 站点） | 目标状态 + 校验进度 | S3 |
-| `workflow` | `workflow.changed`（21 个站点） | 运行/定义的条目级 ops | S3 |
 | `tasks` | `task.changed`（`session_tools.go:59`）、`subagent.started/finished`（`subagents.go:309`、`run.go:951`） | 后台任务条目 | S3 |
 | `terminals` | `terminal.created`（`terminal.go:98`）、`terminal.exited`（`terminal.go:96`）、`terminal.resized`（`terminal.go:183`）、`terminal.closed`（`terminal.go:207`） | 终端条目（字节流走独立端点） | S3 |
 | `projects` | `project.files.changed`（`project_files.go:70`）、`git.refs.changed`（`worktree.go:244,290`）、`file.read`（`linked_files.go:221`）、`attachments.imported`（`attachments.go:151`） | 项目/文件/引用条目级 | S3 |
@@ -242,7 +241,6 @@ POST /v1/commands
 | `catalog` | `state.changed`（`catalog_state.go:59,90`） | 目录状态整域 | S3 |
 | `settings` | `state.changed`（`commands.go:226,721`） | 整域（≤ 4 KiB 规则） | S3 |
 | `plugins` | `plugins.changed`（`plugins.go:244,253,302`）、`skill.invoked`（`plugin_resources.go:736`，非 `publishLocked` 路径） | 插件条目 + 一次性事件 | S4 |
-| `integrations` | `privacy.models.changed`（`privacy.go:88,103,122`）、`privacy.warning`（`privacy.go:43`） | 整域 + 一次性告警 | S4 |
 | `automations` | `state.changed`（`automation.go:160,222,292`）；`automation.fire` 是**命令**（`automation.go:311`），不是事件 | 定义条目 + 触发补丁 | S4 |
 | `devices` | 新增（§7、§8） | 已配对客户端与在线状态 | S1 |
 | `notifications` | 新增（§9） | 通知条目 | S5 |
@@ -399,7 +397,7 @@ GET /v1/state/providers
 
 - `domain` 取值 = 外壳 `lazy` 列表 + `sessions`/`messages` 之外的补丁域名（§5.3）。
   未知域名 `400 {"error":"unknown-domain","accept":[…]}`。
-- 单域上限：小域 ≤ 64 KiB，`providers`/`plugins`/`workflows` ≤ 512 KiB；超限即分页或在
+- 单域上限：小域 ≤ 64 KiB，`providers`/`plugins` ≤ 512 KiB；超限即分页或在
   条目级补丁里分片，不允许无界返回。
 - 该端点与 `snapshot` 使用同一 `rev` 语义，所以"外壳 + 逐域"能拼出与完整快照一致的状态。
 
@@ -539,7 +537,7 @@ POST /v1/scope {"sessions":["s_7","s_9"]}
 | 作用域 | 含义 | 路由 |
 | --- | --- | --- |
 | 无（限流） | 配对前可达 | `/v1/handshake`、`/v1/pair` |
-| `read` | 读取与订阅 | `/v1/snapshot`、`/v1/events`、`/v1/scope`、`/v1/state/{domain}`、`/v1/sessions/{id}/messages`、`/v1/tool-output`、`/v1/resources`、`/v1/model-metadata`、`/v1/git-history`、`/v1/instructions`(GET)、`/v1/workflow-journal`、`/v1/application-usage`、`/v1/terminals/{id}/stream`、`/v1/notifications`、`/v1/health`、`/v1/devices`、`/v1/project-files`、`/v1/project-files/preview`、`/v1/session-directory`、`/v1/session-directory/preview` |
+| `read` | 读取与订阅 | `/v1/snapshot`、`/v1/events`、`/v1/scope`、`/v1/state/{domain}`、`/v1/sessions/{id}/messages`、`/v1/tool-output`、`/v1/resources`、`/v1/model-metadata`、`/v1/git-history`、`/v1/instructions`(GET)、`/v1/application-usage`、`/v1/terminals/{id}/stream`、`/v1/notifications`、`/v1/health`、`/v1/devices`、`/v1/project-files`、`/v1/project-files/preview`、`/v1/session-directory`、`/v1/session-directory/preview` |
 | `control` | 驱动会话 | `/v1/commands`（会话/消息/队列/问题/文件保存/终端输入）、`/v1/attachments`、`/v1/directories`、`/v1/directory-locations`、`/v1/directory-create`、`/v1/search`、`/v1/linked-files/read`、`/v1/session-files`、`/v1/notifications/read` |
 | `admin` | 改宿主配置 | `/v1/commands`（`settings.update`、`provider.*`、`storage.change`、`plugins.*`、自动化配置；`background.install` 保持拒绝）、`/v1/provider-key/reveal`、`/v1/provider-logo`、`/v1/instructions`(PUT)、`DELETE /v1/devices/{id}` |
 
@@ -878,7 +876,7 @@ RM3/RM4/RM5 另跑 `go test -race ./internal/engine ./internal/remote ./internal
 | S1 配对鉴权 | `host.json`/`devices.json`；`POST /v1/pair`；`GET/DELETE /v1/devices`、`self/rotate`；作用域双层校验；`--pair`；限流 | R11–R13 绿；`server.json` 路径消失 | `Server.Token`、`--show-token`、`server.json` 读写与相关测试/文档 |
 | S2 补丁帧 | `contracts.PatchSet` + 单一应用器；`messages`/`runs`/`queue`/`context`/`interaction`/`sessions` 六域改造；`message` 帧与 `outputRef`；命令 `commandId` + 回执 | R1/R2/R5/R6/R14 绿；桌面应用器回归绿 | `Event.Snapshot` 在增量事件中的使用、慢消费者快照克隆路径 |
 | S3 快照与续接 | **已实施部分**：`GET /v1/snapshot?shell=1` 外壳（`contracts.ShellOf`，≤16 KiB，`tail`/`tailTruncated`/`lazy`）、`GET /v1/state/{domain}`、`GET /v1/state/messages?sessionId=…&limit=…&after=…` 正文分页；未实施：`digests`、`GET /v1/tool-output`、续接日志与字节/条数/时长三重日志 | R3/R16 绿；R4/R8/R10 待测 | 128 条/64 KiB 清空规则（`engine.go:528-537`） |
-| S4 多设备与其余域 | 编码一次广播；`origin`；`expectedRevision` 409；`goal`/`workflow`/`tasks`/`terminals`/`projects`/`providers`/`catalog`/`settings`/`plugins`/`integrations`/`automations`/`storage` 域改造；`connections.json` v2 | R7 绿；多设备并发写测试绿 | `state.changed` 兜底帧、每订阅者投影/克隆 |
+| S4 多设备与其余域 | 编码一次广播；`origin`；`expectedRevision` 409；`goal`/`tasks`/`terminals`/`projects`/`providers`/`catalog`/`settings`/`plugins`/`integrations`/`automations`/`storage` 域改造；`connections.json` v2 | R7 绿；多设备并发写测试绿 | `state.changed` 兜底帧、每订阅者投影/克隆 |
 | S5 通知 | `notifications.go` + `GET /v1/notifications` + `notifications` 域；桌面改用同一份归约 | 通知去重/补拉测试绿 | 桌面内重复的归约规则（保留展示层） |
 | S6（延后） | 推送适配器、`Pusher` 接口、`/v1/devices/self/push` | 仅在确认真实推送需求后启动 | — |
 
@@ -958,10 +956,8 @@ D-2=桌面可监听（开关默认关闭）、D-3=取消静态共享 token、D-4
 | `/v1/session-directory/preview` | POST | read | 读取实际会话工作目录内的文本文件 |
 | `/v1/linked-files/read` | POST | control | 现状 |
 | `/v1/git-history` | POST | read | 现状 |
-| `/v1/prompt-assistance` | POST | control | `predict` 指定会话和已完成的轮次。`optimize` 提交草稿、可选指引和点击时的对话摘录。响应为 NDJSON，`?stream=1` 返回 delta/reset，最终返回 result 或 error。断开连接会取消本次辅助请求。 |
 | `/v1/model-metadata` | GET | read | 现状 |
 | `/v1/application-usage` | GET | read | 现状 |
-| `/v1/workflow-journal` | GET | read | 现状 |
 | `/v1/provider-configurations` | GET | read | 读取供应商及模型配置、测试结果和当前设备管理权限。只给出密钥是否已保存 |
 | `/v1/provider-key/reveal` | POST | admin | 桌面显式查看凭据时调用 |
 | `/v1/provider-logo` | POST | admin（抓取外网） | 现状 |

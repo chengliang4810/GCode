@@ -36,8 +36,7 @@ func (e *Engine) persistWithWriterLocked(required []string, readLive bool, commi
 	state.Terminals = slices.Clone(state.Terminals)
 	writer := &Engine{
 		storage: e.storage, state: state, providers: e.providers,
-		teamCheckpoints: e.teamCheckpoints,
-		history:         e.history, context: e.context, contextMemories: e.contextMemories,
+		history: e.history, context: e.context,
 		prompts: e.prompts, loadedSessions: e.loadedSessions,
 		sessionRecords: e.sessionRecords, sessionImages: e.sessionImages, imageGarbage: e.imageGarbage,
 		goalSchedules: e.goalSchedules, goalCheckpoints: e.goalCheckpoints,

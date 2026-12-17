@@ -9,7 +9,7 @@
 | 层 | 唯一维护位置 | 当前实际内容 |
 | --- | --- | --- |
 | 桌面 token、主题和页面框 | `internal/design/`；设置外框由 `internal/design/settings.go` + `internal/desktop/settings_page.go` 共同提供 | 主题语义色、窗口/面板尺寸、控件几何、字体层级、材质、设置页外框、资源/统计/侧栏/消息轨迹等复合几何 |
-| 桌面无业务状态原语 | `internal/designsystem/` | `Button`/`TextButton`/`InlineIconButton`、`TextInput`、`TextArea`、`Checkbox`、`ComposerTrigger`、`ResultRow`、`Select` 系列、`RowButton`/`PromptChoice`/`TeamMemberRow`、搜索头行、资源列表行、滑块、横向滚动条、开关 |
+| 桌面无业务状态原语 | `internal/designsystem/` | `Button`/`TextButton`/`InlineIconButton`、`TextInput`、`TextArea`、`Checkbox`、`ComposerTrigger`、`ResultRow`、`Select` 系列、`RowButton`/`PromptChoice`、搜索头行、资源列表行、滑块、横向滚动条、开关 |
 | 桌面包装器和复合/领域控件 | `internal/desktop/settings_controls.go`、`settings_page.go`、`widgets.go` | 按钮/图标按钮包装器，菜单/列表行、侧栏、指标、资源、目标/待办、composer、Toast等；其中不少仍带业务语义 |
 | 移动端 token 和控件 | `mobile/theme.go`、`mobile/controls.go` | 独立的手机尺寸、颜色、文字、点按目标、顶栏/底栏、卡片、会话行、气泡、文件行和步骤行；不套用桌面数值 |
 | 工作台与编辑器 UI | `internal/workbench/` | 文件树、搜索、编辑器/差异、浏览器、终端、历史图、标签栏、提示和图片预览；拥有工作台交互状态，但不拥有全局控件 token |
@@ -18,7 +18,7 @@
 | 图标与 UI 资源 | `internal/assets/` | `Icon`、`Glyph`、字体注册图片和菜单栏图标；资源 owner，不是几何/颜色 token owner |
 | 应用/窗口 UI 入口 | `cmd/gcode/main.go`、`cmd/gcode/device_selection.go` | `ui.View` 根窗口和设备切换视图；只组装 `desktop.App`，不应新增共享控件定义 |
 
-Button、TextButton、InlineIconButton、TextInput、TextArea、Checkbox、ComposerTrigger、ResultRow、RowButton、PromptChoice、TeamMemberRow 以及当前新增的资源、搜索、选择器、滑块、滚动条和开关原语已经存在；这不表示整个桌面已经迁移。`controlTextInput`、`controlTextArea`、通用 `controlCheckbox`、旧的 `controlRowButton` 和 `controlPromptChoice` 在当前源码中不存在，标准桌面输入调用已收拢；模型搜索、项目路径/文件夹、ref 搜索、侧栏重命名等专用 `ui.TextInputBase` 仍是独立行为入口。工作台的标准文本按钮已经使用 `designsystem.TextButton`，紧凑图标按钮经 `iconButton` 委托 `designsystem.InlineIconButton`；文件树搜索框使用 `designsystem.SearchInput`，但搜索结果行仍保留工作台所需的缩进、拖拽和上下文菜单语义。移动端 `controls.go` 内直接使用 MyGo 输入是移动端共享实现，不属于桌面门禁范围。
+Button、TextButton、InlineIconButton、TextInput、TextArea、Checkbox、ComposerTrigger、ResultRow、RowButton、PromptChoice 以及当前新增的资源、搜索、选择器、滑块、滚动条和开关原语已经存在；这不表示整个桌面已经迁移。`controlTextInput`、`controlTextArea`、通用 `controlCheckbox`、旧的 `controlRowButton` 和 `controlPromptChoice` 在当前源码中不存在，标准桌面输入调用已收拢；模型搜索、项目路径/文件夹、ref 搜索、侧栏重命名等专用 `ui.TextInputBase` 仍是独立行为入口。工作台的标准文本按钮已经使用 `designsystem.TextButton`，紧凑图标按钮经 `iconButton` 委托 `designsystem.InlineIconButton`；文件树搜索框使用 `designsystem.SearchInput`，但搜索结果行仍保留工作台所需的缩进、拖拽和上下文菜单语义。移动端 `controls.go` 内直接使用 MyGo 输入是移动端共享实现，不属于桌面门禁范围。
 
 移动端 `controls.go` 还拥有输入区的 `composerAction`、`composerFooterAction`；`mobile/control_gate_test.go` 禁止其他移动源码直接创建 MyGo 按钮。桌面标准按钮由 `internal/desktop/control_gate_test.go` 保护，工作台标准文本/紧凑图标按钮和共享搜索输入由 `internal/workbench/control_gate_test.go` 保护；门禁不覆盖工作台专用工具栏、结果行或 editor 控件。
 
@@ -108,7 +108,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/design-system-invent
 - 输入/选择器：`InputHeight`、`InputRadius`、`InputPaddingX/Y`、`SelectMinWidth`、`PopupPadding`、`PopupRadius`、`OptionPaddingX/Y`、`OptionRadius`；
 - 开关和范围控件：`SwitchWidth/Height`、`CheckboxSize/Radius`、`SliderHeight`、`ScrollbarHeight/MinThumb`；
 - 导航/卡片/色板：`Navigation*`、`TileRadius`、`TilePadding`、`SwatchSize`、`GradientSwatchWidth/Height`；
-- 状态/资源：`IndicatorSize`、`ReorderIndicatorWidth`、`ResourceIconSize`、`BadgePaddingX/Y`、`ResourceCardPadding/Radius/Gap`、`TeamMemberGap`。
+- 状态/资源：`IndicatorSize`、`ReorderIndicatorWidth`、`ResourceIconSize`、`BadgePaddingX/Y`、`ResourceCardPadding/Radius/Gap`。
 
 模型和推理触发器使用独立的 `ComposerTriggerTokens`/`ComposerTrigger()`，维护两种触发器的内边距、圆角、最小宽度、间距、收缩和最大宽度；其单行高度仍复用 `Controls()` 的按钮高度计算。
 
@@ -128,7 +128,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/design-system-invent
 | `input.go` | `TextInput`、`TextArea` | `InputHeight`、`InputRadius`、`InputPadding*`、`FontSize`、主题 Border；文本区高度仍由页面布局决定 |
 | `resource.go` | `ResourceListRow` | `ResourceListRow()` 的行内边距、间距和底边线 |
 | `result_row.go` | `ResultRow`；`ResultRowVariant`：`CommandPaletteResultRow`、`ProjectPickerResultRow` | `ResultRow()` 的默认高度、内边距、间距和两种结果圆角；调用方传入命令会话行高度、选中态/悬停态颜色及业务内容/动作 |
-| `row.go` | `RowButton`、`PromptChoice`、`TeamMemberRow` | `Controls()` 的按钮行几何；`PromptChoice` 和 `TeamMemberRow` 只增加有名称的行语义变体 |
+| `row.go` | `RowButton`、`PromptChoice` | `Controls()` 的按钮行几何；`PromptChoice` 只增加有名称的行语义变体 |
 | `search.go` | `SearchHeader`、`SearchInput` | `SearchHeader()` 的高度、内边距、图标槽和底边线；输入使用共享文字层级 |
 | `select.go` | `Select`、`SelectTrigger`、`SelectButton`、`SelectPopup`、`SelectItem` | 输入/选择器、popup 和 option token；`Select` 返回 MyGo `ui.SelectParts`，不是业务状态容器 |
 | `slider.go` | `StepSlider`、`HorizontalScrollbar` | `SliderHeight`、`ScrollbarHeight`、`ScrollbarMinThumb`；保留原生键盘、焦点、范围和拖拽语义 |
@@ -160,7 +160,7 @@ composer.go: ComposerTriggerHeight, ComposerTrigger (ComposerModelTrigger/Compos
 input.go: TextInput, TextArea
 resource.go: ResourceListRow
 result_row.go: ResultRow (CommandPaletteResultRow/ProjectPickerResultRow)
-row.go: RowButton, PromptChoice, TeamMemberRow
+row.go: RowButton, PromptChoice
 search.go: SearchHeader, SearchInput
 select.go: Select, SelectTrigger, SelectButton, SelectPopup, SelectItem
 slider.go: StepSlider, HorizontalScrollbar
@@ -179,7 +179,7 @@ switch.go: Switch
 
 这是桌面复合控件的集中入口，当前识别到 80 个顶层函数；下面按职责列出全部控件构造/绘制辅助名，避免将业务页面函数误列为共享组件。
 
-- 按钮和图标：`workflowArtifactTag`、`textButton`、`compactTextButton`、`primaryButton`、`secondaryButton`、`controlScopeChoice`、`dangerButton`、`buttonWithIcon`、`controlIconButton`、`controlIconButtonVariant`、`iconButton`、`windowCloseButton`、`inlineIconButtonBase`、`inlineIconButton`、`userMessageActionIcon`、`chipDismissButton`、`attachmentDismissButton`、`disclosureIconButton`、`controlCodeButton`；
+- 按钮和图标：`textButton`、`compactTextButton`、`primaryButton`、`secondaryButton`、`controlScopeChoice`、`dangerButton`、`buttonWithIcon`、`controlIconButton`、`controlIconButtonVariant`、`iconButton`、`windowCloseButton`、`inlineIconButtonBase`、`inlineIconButton`、`userMessageActionIcon`、`chipDismissButton`、`attachmentDismissButton`、`disclosureIconButton`、`controlCodeButton`；
 - 目标/待办：`controlAttachedToggle`、`controlTodoRow`、`controlTodoScroll`、`controlTodoGlyph`；
 - composer 目标和底栏：`controlComposerTargetGroup`、`controlComposerTargetPicker`、`controlComposerTargetClear`、`styleComposerFooterControl`、`controlComposerFooterTrigger`、`controlComposerFooterCopyBranch`、`controlComposerFooterCheckbox`；
 - 重排、菜单和输入辅助：`updateIconButton`、`controlReorderRow`、`usageIconButton`、`controlReorderTarget`、`controlSecretInput`、`controlMenuButton`、`controlMenuSearch`、`controlProjectMenuRow`、`controlMenuDivider`；菜单/通用行表面改由 `designsystem.RowButton` / `PromptChoice` 提供；
@@ -188,7 +188,7 @@ switch.go: Switch
 - tile/资源/指标：`controlTileButton`、`controlPreviewButton`、`controlColorSwatch`、`controlResourceAvatar`、`controlResourceCard`、`controlResourceMember`、`controlInitialAvatar`、`controlResourceBadge`、`controlMetricButton`、`controlMetricPanel`、`controlMetricHeading`、`controlMetricField`、`controlDiffStats`；
 - 设置状态和领域变体：`controlEffortSwatch`、`controlIndicatorPreview`、`controlAccentSwatch`、`controlSwitch`、`controlStopButton`、`controlToast`。
 
-其中 `controlSwitch` 已委托 `designsystem.Switch`；`controlSecretInput` 已委托 `designsystem.TextInput`；模型和推理触发器的共享外观已由 `designsystem.ComposerTrigger` 提供，`modelTrigger`/`reasoningTrigger` 仍保留各自的锚点、弹层和业务动作；`controlComposerFooterCheckbox` 是 composer 底栏的专用低调复选行，仍直接组合 `ui.CheckboxBase`，不应误记为通用设置复选框。旧的 `controlCheckbox`、`controlTextInput`、`controlTextArea`、`controlRowButton`、`controlPromptChoice` 在当前文件中不存在；通用行调用已迁移到 `designsystem.RowButton`、`PromptChoice`，团队成员行使用 `TeamMemberRow`；滑块和横向滚动条也已由 `designsystem.StepSlider`/`HorizontalScrollbar` 直接提供。
+其中 `controlSwitch` 已委托 `designsystem.Switch`；`controlSecretInput` 已委托 `designsystem.TextInput`；模型和推理触发器的共享外观已由 `designsystem.ComposerTrigger` 提供，`modelTrigger`/`reasoningTrigger` 仍保留各自的锚点、弹层和业务动作；`controlComposerFooterCheckbox` 是 composer 底栏的专用低调复选行，仍直接组合 `ui.CheckboxBase`，不应误记为通用设置复选框。旧的 `controlCheckbox`、`controlTextInput`、`controlTextArea`、`controlRowButton`、`controlPromptChoice` 在当前文件中不存在；通用行调用已迁移到 `designsystem.RowButton`、`PromptChoice`；滑块和横向滚动条也已由 `designsystem.StepSlider`/`HorizontalScrollbar` 直接提供。
 
 #### `settings_page.go` 与 `widgets.go`
 
@@ -230,9 +230,8 @@ fileRow, fileFolder, fileGlyph, stepRow, paintStepBranch
 | `internal/desktop/settings_input.go` | `settingsInputCommit` |
 | `internal/desktop/transcript.go` | `activityDisclosure` |
 | `internal/desktop/transcript_table.go` | `transcriptTableRow`、`drawTranscriptTableRow` |
-| `internal/desktop/workflow_run.go` | `workflowStatusChip` |
 | `internal/desktop/working_trailer.go` | `activityIndicator` |
-`modelTrigger` 与 `reasoningTrigger` 已使用 `designsystem.ComposerTrigger`，其保留原因是锚点、弹层、焦点和业务状态，不是重复维护共享触发器外观。其他模型/项目/工作流/表格等函数包含定位、焦点、业务状态或领域绘制；下一阶段只能在确认第二个真实调用域和回调边界后抽取。
+`modelTrigger` 与 `reasoningTrigger` 已使用 `designsystem.ComposerTrigger`，其保留原因是锚点、弹层、焦点和业务状态，不是重复维护共享触发器外观。其他模型/项目/表格等函数包含定位、焦点、业务状态或领域绘制；下一阶段只能在确认第二个真实调用域和回调边界后抽取。
 
 ### 5.5 按钮与工作台门禁
 
@@ -244,7 +243,7 @@ fileRow, fileFolder, fileGlyph, stepRow, paintStepBranch
 
 ## 6. 页面与领域文件职责映射
 
-以下分组覆盖 `internal/desktop` 的 142 个非测试 Go 文件；同组文件共享职责说明，路径不是示例。
+以下分组覆盖 `internal/desktop` 的非测试 Go 文件；同组文件共享职责说明，路径不是示例。
 
 | 责任域 | 文件 |
 | --- | --- |
@@ -252,10 +251,9 @@ fileRow, fileFolder, fileGlyph, stepRow, paintStepBranch
 | 聊天、composer、附件和媒体（19） | `attachments.go`、`background_paint.go`、`chat.go`、`composer_controls.go`、`composer_dock.go`、`composer_footer_git.go`、`composer_footer_usage.go`、`composer_history.go`、`composer_layout.go`、`composer_popover.go`、`composer_prompt.go`、`composer_question.go`、`composer_surface.go`、`composer_todo.go`、`external_files.go`、`find.go`、`interrupted_turn.go`、`local_send.go`、`media.go`。负责输入草稿、发送/中断、目标/待办、附件、查找和媒体展示；页面编排状态，复合控件由 `settings_controls.go` 提供。 |
 | 命令、模型和项目选择（7） | `command_palette.go`、`model_catalog.go`、`model_picker.go`、`project_picker.go`、`project_select.go`、`hover_panel.go`、`remote_connection_status.go`。负责搜索、模型/推理等级、项目路径和远程连接投影；搜索和 popup 的外观应消费 `designsystem`。 |
 | 会话、统计、消息和 transcript（31） | `conversation_metrics_refresh.go`、`conversation_metrics.go`、`session_activity.go`、`session_cleanup.go`、`session_creation.go`、`session_failure.go`、`session_info.go`、`session_state.go`、`session_storage.go`、`session_subscription.go`、`reply_file_summary.go`、`transcript_blocks.go`、`transcript_detail_cache.go`、`transcript_detail.go`、`transcript_file_index.go`、`transcript_hooks.go`、`transcript_links.go`、`transcript_math.go`、`transcript_model.go`、`transcript_motion.go`、`transcript_prompt.go`、`transcript_rail.go`、`transcript_side_attachments.go`、`transcript_side.go`、`transcript_table_data.go`、`transcript_table_image.go`、`transcript_table.go`、`transcript_theme.go`、`transcript_thought.go`、`transcript.go`。负责会话状态投影、活动/用量、消息块、链接、表格、侧聊；不应把核心业务状态下沉到设计系统。 |
-| 设置页面和设置业务（35） | `settings_about.go`、`settings_background.go`、`settings_billing.go`、`settings_cloud_navigation.go`、`settings_cloud.go`、`settings_connection.go`、`settings_controls.go`、`settings_devices.go`、`settings_dialogs.go`、`settings_hooks.go`、`settings_import_dialogs.go`、`settings_input.go`、`settings_integrations.go`、`settings_local_sharing.go`、`settings_model_metadata.go`、`settings_model_picker.go`、`settings_models_fetch.go`、`settings_models.go`、`settings_page.go`、`settings_personalization.go`、`settings_plugin_source_add.go`、`settings_plugins.go`、`settings_privacy.go`、`settings_provider_import_export.go`、`settings_provider_logo.go`、`settings_providers.go`、`settings_resources.go`、`settings_runtime.go`、`settings_skills.go`、`settings_subagents_custom.go`、`settings_subagents.go`、`settings_updates.go`、`settings_usage_charts.go`、`settings_usage.go`、`settings.go`。负责设置导航、表单草稿、保存回调、供应商/资源/插件/技能/子代理和设置弹窗；外框和控件视觉仍由 canonical owner 提供。 |
+| 设置页面和设置业务（34） | `settings_about.go`、`settings_background.go`、`settings_billing.go`、`settings_cloud_navigation.go`、`settings_cloud.go`、`settings_connection.go`、`settings_controls.go`、`settings_devices.go`、`settings_dialogs.go`、`settings_hooks.go`、`settings_import_dialogs.go`、`settings_input.go`、`settings_integrations.go`、`settings_local_sharing.go`、`settings_model_metadata.go`、`settings_model_picker.go`、`settings_models_fetch.go`、`settings_models.go`、`settings_page.go`、`settings_personalization.go`、`settings_plugin_source_add.go`、`settings_plugins.go`、`settings_provider_import_export.go`、`settings_provider_logo.go`、`settings_providers.go`、`settings_resources.go`、`settings_runtime.go`、`settings_skills.go`、`settings_subagents_custom.go`、`settings_subagents.go`、`settings_updates.go`、`settings_usage_charts.go`、`settings_usage.go`、`settings.go`。负责设置导航、表单草稿、保存回调、供应商/资源/插件/技能/子代理和设置弹窗；外框和控件视觉仍由 canonical owner 提供。 |
 | 侧栏（8） | `sidebar_actions.go`、`sidebar_list.go`、`sidebar_pairing.go`、`sidebar_rows.go`、`sidebar_session.go`、`sidebar_state.go`、`sidebar_view.go`、`sidebar.go`。负责项目/分组/会话列表、折叠、重命名和配对，使用 `controlSidebar*` 与 `Sidebar()`。 |
-| 工作流（9） | `workflow_artifact_pane.go`、`workflow_completion.go`、`workflow_directory.go`、`workflow_labels.go`、`workflow_run_pane.go`、`workflow_run.go`、`workflow_save.go`、`workflow_settings.go`、`workflow_timeline.go`。负责工作流目录、运行状态、保存/配置和时间线，保留领域状态和命令。 |
-| 自动化、目标、队列、团队（8） | `automations.go`、`goal_editor.go`、`goal.go`、`queue_rows.go`、`subscription_dispatch.go`、`team_templates_settings.go`、`team_ui.go`、`working_trailer.go`。负责自动化、目标、队列拖拽、订阅、团队模板/协作和工作中状态；仅把跨域的外观提取到共享层。 |
+| 自动化、目标、队列（6） | `automations.go`、`goal_editor.go`、`goal.go`、`queue_rows.go`、`subscription_dispatch.go`、`working_trailer.go`。负责自动化、目标、队列拖拽、订阅和工作中状态；仅把跨域的外观提取到共享层。 |
 | 独立 UI/绘制支持（5） | `annotation_chips.go`、`effort_motion.go`、`overlays.go`、`toast.go`、`widgets.go`。负责标注 chip、推理动效、会话/错误浮层、Toast 生命周期以及少量图标/卡片辅助。 |
 
 移动端 24 个非测试 Go 文件按职责如下，组内路径覆盖全部扫描文件：

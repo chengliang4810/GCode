@@ -160,51 +160,44 @@ type State struct {
 	OnOpenExternalFile func(string, contracts.LinkedFileResult)
 	// OnOpenFilePreview supplies the local path for a previewable file; a remote
 	// host's resource is downloaded before the preview opens.
-	OnOpenFilePreview func(string, contracts.LinkedFileResult)
-	OnSessionVisible  func(string)
-	OnSessionHidden   func(string)
-	OnCloseSession    func(string)
-	RenderSession     func(string)
-	RenderGoal        func(string)
-	// RenderWorkflowRuns draws one conversation's run directory.
-	RenderWorkflowRuns  func(string)
-	RenderSessionAgents func(string)
-	// RenderTeam draws one conversation's team run detail.
-	RenderTeam            func(string)
+	OnOpenFilePreview     func(string, contracts.LinkedFileResult)
+	OnSessionVisible      func(string)
+	OnSessionHidden       func(string)
+	OnCloseSession        func(string)
+	RenderSession         func(string)
+	RenderGoal            func(string)
+	RenderSessionAgents   func(string)
 	RenderBackgroundTasks func(string)
 	RenderBackgroundTask  func(string)
-	// RenderWorkflow draws the run detail tab for one run.
-	RenderWorkflow         func(string)
-	RenderWorkflowArtifact func(string)
-	OnNewSideChat          func()
-	CanNewSideChat         func() bool
-	OnOpenSurface          func()
-	OnCloseSurface         func()
-	OnToggleExpand         func()
-	OnAnnotation           func(contracts.Annotation)
-	OnLinkConfig           func(sessionID, documentPath string) linkui.Config
-	OnLinkError            func(error)
-	nextAnnotation         uint32
-	nextBrowser            int
-	pendingTerminal        bool
-	pendingFile            string
-	gitHistory             gitHistoryState
-	historySearch          *ui.Signal[string]
-	commitID               *ui.Signal[string]
-	historyRevision        *ui.Signal[uint64]
-	fileActionOpen         *ui.Signal[bool]
-	fileAction             string
-	fileActionID           string
-	fileActionName         *ui.Signal[string]
-	fileActionHost         *ui.Signal[string]
-	fileActionPending      *ui.Signal[*contracts.Command]
-	fileActionError        *ui.Signal[string]
-	imageOpen              *ui.Signal[bool]
-	imageID                string
-	imageViewer            ImageViewport
-	linkCancel             context.CancelFunc
-	linkGeneration         uint64
-	pendingNavigation      *fileNavigation
+	OnNewSideChat         func()
+	CanNewSideChat        func() bool
+	OnOpenSurface         func()
+	OnCloseSurface        func()
+	OnToggleExpand        func()
+	OnAnnotation          func(contracts.Annotation)
+	OnLinkConfig          func(sessionID, documentPath string) linkui.Config
+	OnLinkError           func(error)
+	nextAnnotation        uint32
+	nextBrowser           int
+	pendingTerminal       bool
+	pendingFile           string
+	gitHistory            gitHistoryState
+	historySearch         *ui.Signal[string]
+	commitID              *ui.Signal[string]
+	historyRevision       *ui.Signal[uint64]
+	fileActionOpen        *ui.Signal[bool]
+	fileAction            string
+	fileActionID          string
+	fileActionName        *ui.Signal[string]
+	fileActionHost        *ui.Signal[string]
+	fileActionPending     *ui.Signal[*contracts.Command]
+	fileActionError       *ui.Signal[string]
+	imageOpen             *ui.Signal[bool]
+	imageID               string
+	imageViewer           ImageViewport
+	linkCancel            context.CancelFunc
+	linkGeneration        uint64
+	pendingNavigation     *fileNavigation
 }
 
 func New(win *mygo.Window, backend contracts.Service) *State {
@@ -567,16 +560,6 @@ func (s *State) OpenSessionAgents(sessionID string) {
 	}
 }
 
-// OpenTeam opens the durable team detail for a run. The tab is keyed by the
-// team run ID, so a state refresh updates the existing tab instead of making a
-// second copy of the team.
-func (s *State) OpenTeam(teamID, title string) {
-	if teamID == "" || s.RenderTeam == nil {
-		return
-	}
-	s.choose("team", teamID, title)
-}
-
 // OpenSession opens a native side transcript when its renderer is available.
 // Hosts without a side renderer keep their existing central navigation.
 func (s *State) OpenSession(id string) {
@@ -853,21 +836,9 @@ func (s *State) activeSurfaceView(t surface) {
 		if s.RenderGoal != nil {
 			s.RenderGoal(t.id)
 		}
-	case "workflow":
-		if s.RenderWorkflow != nil {
-			s.RenderWorkflow(t.id)
-		}
-	case "workflow-runs":
-		if s.RenderWorkflowRuns != nil {
-			s.RenderWorkflowRuns(t.id)
-		}
 	case "session-agents":
 		if s.RenderSessionAgents != nil {
 			s.RenderSessionAgents(t.id)
-		}
-	case "team":
-		if s.RenderTeam != nil {
-			s.RenderTeam(t.id)
 		}
 	case "background-tasks":
 		if s.RenderBackgroundTasks != nil {
@@ -876,10 +847,6 @@ func (s *State) activeSurfaceView(t surface) {
 	case "background-task":
 		if s.RenderBackgroundTask != nil {
 			s.RenderBackgroundTask(t.id)
-		}
-	case "workflow-artifact":
-		if s.RenderWorkflowArtifact != nil {
-			s.RenderWorkflowArtifact(t.id)
 		}
 	default:
 		s.picker()

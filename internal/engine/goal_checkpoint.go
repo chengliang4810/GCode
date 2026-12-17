@@ -50,11 +50,11 @@ func (e *Engine) goalCheckpointLocked(scope goalScope) goalCheckpoint {
 }
 
 func goalToolNeedsReceipt(name string) bool {
-	if teamReadOnlyTool(name) {
+	if readOnlyTool(name) {
 		return false
 	}
 	switch name {
-	case "TodoWrite", "goal_read", "AskUserQuestion", "TaskOutput", "ReadSession", "DecompressContext", "CompressContext":
+	case "TodoWrite", "goal_read", "AskUserQuestion", "TaskOutput", "ReadSession":
 		return false
 	default:
 		return true
@@ -109,9 +109,9 @@ func (e *Engine) checkpointGoalToolLocked(session contracts.Session, run *active
 	}
 	effect = goalEffect{SessionID: session.ID, RunID: run.id, CallID: call.ID, Tool: call.Name, Signature: signature, TodoID: run.goalTodoID}
 	if call.Name == "Write" && !hasHooks {
-		var input teamToolFile
+		var input toolFileInput
 		if json.Unmarshal(raw, &input) == nil && input.Content != nil {
-			effect.Workspace, effect.Path = session.CWD, teamFilePath(session.CWD, input)
+			effect.Workspace, effect.Path = session.CWD, toolFilePath(session.CWD, input)
 			effect.After = contentDigest(*input.Content)
 		}
 	}
@@ -142,8 +142,7 @@ func (e *Engine) setGoalCheckpointLocked(sessionID string, checkpoint goalCheckp
 	e.goalCheckpoints[sessionID] = checkpoint
 }
 
-// Stage the receipt alongside the conversation and, when present, the team
-// checkpoint so the writer commits them together.
+// Stage the receipt alongside the conversation so the writer commits them together.
 func (e *Engine) stageGoalReceiptLocked(sessionID string, run *activeRun, message model.Message) func() {
 	if message.Role != "tool" || run.goal.id == "" || e.goalLocked(run.goal) == nil {
 		return nil
@@ -208,7 +207,7 @@ func (e *Engine) reconcileGoalEffectsLocked(sessionID string, goal *contracts.Se
 			continue
 		}
 		if effect.Path != "" {
-			digest, err := teamFileDigest(effect.Workspace, effect.Path)
+			digest, err := fileDigest(effect.Workspace, effect.Path)
 			if err == nil && digest == effect.After {
 				e.recordRecoveredGoalWriteLocked(sessionID, goal, effect)
 				delete(checkpoint.Effects, key)

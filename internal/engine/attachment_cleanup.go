@@ -52,16 +52,13 @@ func (e *Engine) attachmentReferencedLocked(ctx context.Context, attachmentID st
 		data, err := json.Marshal(value)
 		return bytes.Contains(data, []byte(attachmentID)), err
 	}
-	if used, err := contains(e.state.WorkflowRuns); used || err != nil {
-		return used, err
-	}
 	for _, session := range e.state.Sessions {
 		if err := ctx.Err(); err != nil {
 			return false, err
 		}
 		var disk sessionDisk
 		if e.loadedSessions[session.ID] {
-			disk = sessionDisk{Messages: e.state.Messages[session.ID], History: e.history[session.ID], Context: e.context[session.ID], ContextMemory: e.contextMemories[session.ID]}
+			disk = sessionDisk{Messages: e.state.Messages[session.ID], History: e.history[session.ID], Context: e.context[session.ID]}
 			for _, queued := range e.state.Queue {
 				if queued.SessionID == session.ID {
 					disk.Queue = append(disk.Queue, queued)
@@ -82,7 +79,7 @@ func (e *Engine) attachmentReferencedLocked(ctx context.Context, attachmentID st
 }
 
 func (e *Engine) liveCleanupRecordLocked(sessionID string) sessionDisk {
-	disk := sessionDisk{Messages: e.state.Messages[sessionID], History: e.history[sessionID], Context: e.context[sessionID], ContextMemory: e.contextMemories[sessionID]}
+	disk := sessionDisk{Messages: e.state.Messages[sessionID], History: e.history[sessionID], Context: e.context[sessionID]}
 	for _, run := range e.state.Runs {
 		if run.SessionID == sessionID {
 			disk.Runs = append(disk.Runs, run)

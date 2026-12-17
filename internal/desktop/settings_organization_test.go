@@ -3,7 +3,6 @@ package desktop
 import (
 	"crypto/sha256"
 	"image/color"
-	"slices"
 	"testing"
 
 	"gcode/internal/assets"
@@ -21,9 +20,6 @@ func TestSettingsNavigationOrderAndDistinctIcons(t *testing.T) {
 		app.state.Capabilities.Cloud = true
 		app.state.User.SignedIn = true
 		sections := app.sections()
-		if slices.Index(sections, "Privacy") != slices.Index(sections, "Usage statistics")+1 {
-			t.Fatal("privacy must immediately follow usage statistics")
-		}
 		seen := map[[32]byte]string{}
 		for _, section := range sections {
 			name := settingsIcon(section)
@@ -75,16 +71,12 @@ func TestSettingsUsageMenuBarAndConversationGrouping(t *testing.T) {
 	if !ok {
 		t.Fatal("compact mode absent")
 	}
-	compression, ok := tt.Find("Hierarchical context compression")
-	if !ok {
-		t.Fatal("compression absent")
-	}
 	escape, ok := tt.Find("Stop agent with Escape")
 	if !ok {
 		t.Fatal("escape preference absent")
 	}
-	if !(compact.Y < compression.Y && compression.Y < escape.Y) {
-		t.Fatalf("conversation grouping is wrong: compact=%+v compression=%+v escape=%+v", compact, compression, escape)
+	if !(compact.Y < escape.Y) {
+		t.Fatalf("conversation grouping is wrong: compact=%+v escape=%+v", compact, escape)
 	}
 	tt = ui.NewTester(func() {
 		c := ui.Current()

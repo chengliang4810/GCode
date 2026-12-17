@@ -155,7 +155,7 @@ func TestReadLinkedFileRejectsCredentialStores(t *testing.T) {
 	for _, name := range []string{
 		"engine.json", "connection.json", "server.json", "plugin-configuration.json",
 		"host-signing-key.json", "tls/tls-key.pem", "pairing-code",
-		"remote-access.json", "local-sharing.json", "devices.json", "privacy-placeholder.key", resourceCatalogFile,
+		"remote-access.json", "local-sharing.json", "devices.json", resourceCatalogFile,
 	} {
 		t.Run("protected/"+name, func(t *testing.T) {
 			path := filepath.Join(configuration, name)

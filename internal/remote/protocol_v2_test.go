@@ -32,7 +32,7 @@ func newProtocolV2Core(sessions, messagesPerSession, textBytes int) *protocolV2C
 		Revision:      901,
 		Messages:      map[string][]contracts.Message{},
 		SessionGroups: []contracts.SessionGroup{{ID: "group-research", Title: "Research", Order: 1}},
-		Settings:      contracts.Settings{WorkflowMode: "onDemand", SidebarWidth: 280, ShowIcons: true},
+		Settings:      contracts.Settings{SidebarWidth: 280, ShowIcons: true},
 		Models: []contracts.Model{{
 			ID: "model_1", ProviderID: "provider_1", Label: "Model One",
 			ReasoningLevels: []string{"low", "high"}, ContextLimit: 200_000,

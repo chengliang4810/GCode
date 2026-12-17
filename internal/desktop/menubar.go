@@ -164,9 +164,19 @@ func menuPanelTasks(snapshot contracts.Snapshot, active bool) []contracts.Sessio
 
 func (a *App) menuPanelView() {
 	c := ui.Current()
-	c.SetTheme(a.palette.UI())
 	c.Root().Style(style.Background(style.Transparent))
-	ui.DynamicOn(a.appUsage.updates().Get, func(uint64) { a.menuPanelContent() })
+	// The flyout outlives its opening, and its view runs once: make what
+	// it shows anew for a theme the main window switched to meanwhile.
+	// The palette is the main window's, updated before the revision it
+	// bumps; this view only takes it.
+	ui.DynamicOn(a.appearanceUpdates().Get, func(uint64) {
+		theme := a.theme
+		if theme == nil {
+			theme = a.palette.UI()
+		}
+		c.SetTheme(theme)
+		ui.DynamicOn(a.appUsage.updates().Get, func(uint64) { a.menuPanelContent() })
+	})
 }
 
 func (a *App) menuPanelContent() {

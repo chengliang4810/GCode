@@ -62,18 +62,3 @@ func TestToolRowKeepsTheActionWhenTheTaskHasNoName(t *testing.T) {
 		t.Fatalf("an unknown task must not lend its id to the row: %+v", tool)
 	}
 }
-
-func TestToolRowNamesTheWorkflowRunInsteadOfItsID(t *testing.T) {
-	core := &Engine{state: contracts.Snapshot{
-		Messages:     map[string][]contracts.Message{},
-		WorkflowRuns: []contracts.WorkflowRun{{ID: "workflow-run-2", Name: "Review"}},
-	}}
-	tool := toolRow(t, core, "GetWorkflowRun", `{"run_id":"workflow-run-2"}`)
-	if tool.Summary != "Review" {
-		t.Fatalf("the row must name the run, not its id: %+v", tool)
-	}
-	unnamed := toolRow(t, core, "GetWorkflowRun", `{"run_id":"workflow-run-9"}`)
-	if unnamed.Summary != "" {
-		t.Fatalf("an unknown run must not lend its id to the row: %+v", unnamed)
-	}
-}

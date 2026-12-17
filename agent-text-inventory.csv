@@ -310,7 +310,6 @@ path,bytes,kind,origin
 .agents/skills/mygo-maintenance/agents/openai.yaml,111,skill-support,project
 .agents/skills/mygo-maintenance/references/framework-maintenance.md,3279,skill-support,project
 .agents/skills/mygo-maintenance/references/gcode-ui.md,3524,skill-support,project
-.agents/teams/software-testing.md,2823,skill-support,project
 AGENTS.md,10667,instructions,project
 CHANGELOG.md,11234,markdown-candidate,project
 README.md,12500,markdown-candidate,project
@@ -318,7 +317,6 @@ THIRD_PARTY_NOTICES.md,1202,markdown-candidate,project
 docs/acceptance-report.md,47155,markdown-candidate,project
 docs/acceptance-runbook.md,5866,markdown-candidate,project
 docs/agent-search-tools.md,7853,markdown-candidate,project
-docs/agent-teams.md,4022,markdown-candidate,project
 docs/agent-text-ablation-preregistration.md,3544,markdown-candidate,project
 docs/agent-text-audit.md,2220,markdown-candidate,project
 docs/application-usage.md,6312,markdown-candidate,project
@@ -328,7 +326,6 @@ docs/backend-v1.md,42691,markdown-candidate,project
 docs/branding.md,6626,markdown-candidate,project
 docs/call-trajectory.md,5442,markdown-candidate,project
 docs/context-caching.md,9425,markdown-candidate,project
-docs/context-memory.md,6268,markdown-candidate,project
 docs/contracts.md,24946,markdown-candidate,project
 docs/conversation-metrics.md,21484,markdown-candidate,project
 docs/design-system-inventory.md,39702,markdown-candidate,project
@@ -433,7 +430,6 @@ docs/performance-diagnostics.md,6489,markdown-candidate,project
 docs/plugin-acceptance.md,12526,markdown-candidate,project
 docs/plugins-format.md,8743,markdown-candidate,project
 docs/plugins.md,16874,markdown-candidate,project
-docs/privacy-masking.md,6268,markdown-candidate,project
 docs/process-environment.md,1154,markdown-candidate,project
 docs/project-files.md,3394,markdown-candidate,project
 docs/prompt-references.md,7925,markdown-candidate,project
@@ -466,7 +462,6 @@ docs/ui-parity.md,5883,markdown-candidate,project
 docs/updates.md,8262,markdown-candidate,project
 docs/user-settings.md,31310,markdown-candidate,project
 docs/wallpaper-and-math.md,4963,markdown-candidate,project
-docs/workflows.md,5210,markdown-candidate,project
 internal/assets/README.md,3332,markdown-candidate,project
 internal/assets/data/THIRD_PARTY_NOTICES.zeron.md,27005,markdown-candidate,project
 internal/assets/data/file-icons/README.md,431,markdown-candidate,project
@@ -474,7 +469,6 @@ internal/assets/data/fonts/licenses/THIRD_PARTY_NOTICES.md,371,markdown-candidat
 internal/engine/builtin_skills/agent-creator/SKILL.md,2862,markdown-candidate,project
 internal/engine/builtin_skills/plugin-creator/SKILL.md,1917,markdown-candidate,project
 internal/engine/builtin_skills/skill-creator/SKILL.md,1664,markdown-candidate,project
-internal/engine/builtin_skills/team-creator/SKILL.md,2620,markdown-candidate,project
 internal/mcp/README.md,6164,markdown-candidate,project
 internal/modelcatalog/README.md,1904,markdown-candidate,project
 internal/terminalhost/pty/README.md,596,markdown-candidate,project
@@ -495,7 +489,6 @@ resources/licenses/native/uucode-LICENSE.md,1298,markdown-candidate,project
 resources/licenses/renderers/PROVENANCE.md,1962,markdown-candidate,project
 resources/licenses/themes/Zeron-theme-adaptations-NOTICES.md,6082,markdown-candidate,project
 scripts/plugin-acceptance/probes/README.md,9302,markdown-candidate,project
-third_party/magpie/README.md,2068,markdown-candidate,third-party-or-reference
 third_party/mygo/.github/pull_request_template.md,786,markdown-candidate,third-party-or-reference
 third_party/mygo/AGENTS.md,16349,instructions,third-party-or-reference
 third_party/mygo/README.md,4123,markdown-candidate,third-party-or-reference

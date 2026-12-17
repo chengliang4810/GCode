@@ -33,7 +33,7 @@ const (
 )
 
 // SubagentModelStatus describes the file declaration as seen by the current
-// host. It is a projection hint for settings and team pickers; runtime route
+// host. It is a projection hint for settings and model pickers; runtime route
 // resolution still owns the final fallback decision at task admission.
 type SubagentModelStatus string
 

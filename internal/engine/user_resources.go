@@ -38,7 +38,7 @@ var mcpIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,40}$`)
 type userResourceCatalog struct {
 	Skills               []contracts.UserSkill   `json:"skills"`
 	Commands             []contracts.UserCommand `json:"commands"`
-	MCP                  []mcp.Config            `json:"mcp"`
+	MCP                  mcpServerCatalog        `json:"mcpServers"`
 	GlobalSkillsDisabled bool                    `json:"globalSkillsDisabled,omitempty"`
 	DisabledGlobalSkills map[string]bool         `json:"disabledGlobalSkills,omitempty"`
 	GlobalAgentsDisabled bool                    `json:"globalAgentsDisabled,omitempty"`
@@ -128,9 +128,6 @@ func validateSkill(skill contracts.UserSkill) error {
 	if !resourceIDPattern.MatchString(skill.ID) {
 		return errors.New("skill ID must use 1–50 letters, numbers, underscores or hyphens")
 	}
-	if isProtectedBuiltinSkillName(skill.ID) {
-		return errors.New("skill ID is reserved by a built-in skill")
-	}
 	if strings.TrimSpace(skill.Name) == "" || len(skill.Name) > 200 || len(skill.Description) > 4096 {
 		return errors.New("skill name is required and its metadata must fit the size limit")
 	}
@@ -152,7 +149,7 @@ func validateUserCommand(command contracts.UserCommand) error {
 	if !resourceIDPattern.MatchString(command.ID) || !resourceIDPattern.MatchString(command.Name) {
 		return errors.New("command ID and name must use 1–50 letters, numbers, underscores or hyphens")
 	}
-	if command.Name == "init" || command.Name == "goal" || command.Name == "compact" || command.Name == "skill" || isProtectedBuiltinSkillName(command.Name) {
+	if command.Name == "init" || command.Name == "goal" || command.Name == "compact" || command.Name == "skill" {
 		return errors.New("command name is reserved")
 	}
 	if strings.TrimSpace(command.Content) == "" || len(command.Content) > maxResourceText || !utf8.ValidString(command.Content) {
@@ -698,7 +695,7 @@ func (e *Engine) startMCPTestLocked(serverID string) error {
 	if e.state.UserResources.MCPServers[publicIndex].Test.State == "testing" {
 		return errors.New("MCP server test is already running")
 	}
-	config := cloneResourceCatalog(userResourceCatalog{MCP: []mcp.Config{e.resources.MCP[index]}}).MCP[0]
+	config := cloneResourceCatalog(userResourceCatalog{MCP: mcpServerCatalog{e.resources.MCP[index]}}).MCP[0]
 	fingerprint, _ := json.Marshal(config)
 	environment, err := e.processEnvironment(e.storage.ActiveRootID(), "mcp-test-"+newShortID())
 	if err != nil {

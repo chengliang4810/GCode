@@ -263,9 +263,6 @@ func (e *Engine) collectDeletedAttachmentsLocked(candidates []string, keep map[s
 	if len(candidates) == 0 {
 		return true
 	}
-	for _, id := range attachmentIDsInRecord(e.state.WorkflowRuns, candidates) {
-		keep[id] = true
-	}
 	before := e.state.Attachments
 	var unused []contracts.Attachment
 	for _, item := range before {

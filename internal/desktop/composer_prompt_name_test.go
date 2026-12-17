@@ -12,7 +12,7 @@ import (
 func TestComposerPromptChoiceKeepsNameVisible(t *testing.T) {
 	const (
 		long  = "When you need a browser, read this Skill by default. Use it to open and operate websites, fill forms, click buttons, take screenshots, extract page data, sign in, and perform other browser automation."
-		other = "Design and run a workflow that keeps every station and run card readable in a narrow window."
+		other = "Check every project and keep each step of the review readable in a narrow window."
 	)
 	for _, width := range []float32{600, 480} {
 		a := testApp(t, "default")

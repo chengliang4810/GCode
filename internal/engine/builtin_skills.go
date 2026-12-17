@@ -10,11 +10,7 @@ import (
 //go:embed builtin_skills/*/SKILL.md
 var builtinSkillFiles embed.FS
 
-var builtinSkillNames = []string{"skill-creator", "plugin-creator", "agent-creator", "team-creator"}
-
-func isProtectedBuiltinSkillName(name string) bool {
-	return name == "team-creator"
-}
+var builtinSkillNames = []string{"skill-creator", "plugin-creator", "agent-creator"}
 
 func (r *runtimeResources) loadBuiltinSkills() error {
 	for _, name := range builtinSkillNames {

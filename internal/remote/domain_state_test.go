@@ -74,7 +74,7 @@ func newDomainStateCore() *domainStateCore {
 			"s_9": {{ID: "m_9", SessionID: "s_9", Role: "assistant",
 				Blocks: []contracts.Block{{ID: "b_9", Kind: "text", Text: "hi"}}}},
 		},
-		Settings: contracts.Settings{WorkflowMode: "onDemand", SidebarWidth: 280, ShowIcons: true},
+		Settings: contracts.Settings{SidebarWidth: 280, ShowIcons: true},
 		Models: []contracts.Model{{ID: "model_1", ProviderID: "provider_1", Label: "Model One",
 			ReasoningLevels: []string{"low", "high"}, ContextLimit: 200_000}},
 	}

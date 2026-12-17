@@ -57,7 +57,7 @@ func (e *Engine) handoffUserInputLocked(sessionID string, run *activeRun, idle b
 		return false
 	}
 	for _, queued := range e.state.Queue {
-		if queued.SessionID != sessionID || queued.Source == "subagent" || queued.Source == "hook" || queued.Source == contracts.WorkflowResultSource ||
+		if queued.SessionID != sessionID || queued.Source == "subagent" || queued.Source == "hook" ||
 			(!idle && queued.Delivery != "steer") {
 			continue
 		}
@@ -97,18 +97,9 @@ func (e *Engine) sendQueuedNowLocked(index int) error {
 	return e.handoffQueuedLocked(index, nil)
 }
 
-func (e *Engine) handoffWorkflowResultLocked(sessionID string) error {
-	for i, queued := range e.state.Queue {
-		if queued.SessionID == sessionID && queued.Source == contracts.WorkflowResultSource {
-			return e.handoffQueuedLocked(i, nil)
-		}
-	}
-	return nil
-}
-
 func (e *Engine) handoffNextQueuedLocked(sessionID string, humanOnly bool) (bool, error) {
 	for i, queued := range e.state.Queue {
-		internal := queued.Source == "subagent" || queued.Source == "hook" || queued.Source == contracts.WorkflowResultSource
+		internal := queued.Source == "subagent" || queued.Source == "hook"
 		if queued.SessionID == sessionID && (!humanOnly || !internal) {
 			return true, e.handoffQueuedLocked(i, nil)
 		}
@@ -121,18 +112,15 @@ func (e *Engine) handoffNextQueuedLocked(sessionID string, humanOnly bool) (bool
 func (e *Engine) handoffQueuedLocked(index int, carry []contracts.ReplyFileChange) error {
 	queued := e.state.Queue[index]
 	sessionID := queued.SessionID
-	internal := queued.Source == "subagent" || queued.Source == "hook" || queued.Source == contracts.WorkflowResultSource
+	internal := queued.Source == "subagent" || queued.Source == "hook"
 	if internal {
 		if err := e.ensureSessionDataLocked(sessionID); err != nil {
 			return err
 		}
 	}
-	if e.runs[sessionID] == nil && e.hasRecoverableTeamTurnLocked(sessionID) {
-		return errors.New("continue the interrupted team turn before delivering another input")
-	}
 	before := contracts.CloneSnapshot(e.state)
 	history, executionContext := model.CloneMessages(e.history[sessionID]), model.CloneMessages(e.context[sessionID])
-	dirty, checkpoints := maps.Clone(e.sessionDirty), maps.Clone(e.teamCheckpoints)
+	dirty := maps.Clone(e.sessionDirty)
 	goalCheckpoints := maps.Clone(e.goalCheckpoints)
 	e.state.Queue = slices.Delete(e.state.Queue, index, index+1)
 	var err error
@@ -151,7 +139,7 @@ func (e *Engine) handoffQueuedLocked(index int, carry []contracts.ReplyFileChang
 	if err != nil {
 		e.state = before
 		e.history[sessionID], e.context[sessionID] = history, executionContext
-		e.sessionDirty, e.teamCheckpoints = dirty, checkpoints
+		e.sessionDirty = dirty
 		e.goalCheckpoints = goalCheckpoints
 		if queued.Source == "subagent" {
 			e.failSubagentContinuationLocked(sessionID, err)
@@ -203,15 +191,6 @@ func (e *Engine) startQueuedUserLocked(sessionID string, queued contracts.Queued
 	for _, item := range queued.Attachments {
 		attachment := item
 		messages[len(messages)-1].Blocks = append(messages[len(messages)-1].Blocks, contracts.Block{ID: id("block"), Kind: "attachment", Attachment: &attachment})
-	}
-	teamReference, err := teamReferenceInPrompt(queued.Text)
-	if err != nil {
-		return err
-	}
-	if teamReference != nil {
-		if err := e.createReferencedTeamLocked(session, *teamReference, queued.ID, teamTaskText(queued.Text)); err != nil {
-			return err
-		}
 	}
 	if err := e.startLocked(session, queued.ID); err != nil {
 		return err
@@ -291,7 +270,6 @@ func (e *Engine) restoreGoalInputsLocked(sessionID string, run *activeRun) {
 	// never reached the executor. Rebuild from the complete saved history
 	// instead of deleting that summary and losing the earlier work.
 	e.context[sessionID] = model.CloneMessages(e.history[sessionID])
-	delete(e.contextMemories, sessionID)
 	e.state.Messages[sessionID] = slices.DeleteFunc(e.state.Messages[sessionID], func(message contracts.Message) bool {
 		_, found := run.pending[message.ID]
 		return found

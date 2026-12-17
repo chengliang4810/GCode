@@ -73,9 +73,7 @@ func commandScope(kind string) Scope {
 		"file.open", "file.save", "file.create", "file.rename", "file.delete",
 		"terminal.create", "terminal.input", "terminal.resize", "terminal.clear", "terminal.close",
 		"goal.set", "goal.replace", "goal.edit", "goal.pause", "goal.resume", "goal.clear",
-		"team.template.list", "team.template.choices", "team.create", "team.pause", "team.resume",
-		"team.end", "team.send", "team.task", "team.resolve", "automation.run",
-		"workflow.run", "workflow.launch", "workflow.resume", "workflow.stop", "workflow.retune", "workflow.resolve", "workflow.fill",
+		"automation.run",
 		"resource.refresh", "resource.fileAgents.list", "resource.skill.preview", "catalog.retry":
 		return ScopeControl
 	}
@@ -170,7 +168,6 @@ var RouteScopes = map[string]Scope{
 	"GET /v1/state/{domain}":             ScopeRead,
 	"GET /v1/events":                     ScopeRead,
 	"POST /v1/commands":                  ScopeControl,
-	"POST " + assistancePath:             ScopeControl,
 	"POST /v1/directories":               ScopeRead,
 	"POST /v1/directory-locations":       ScopeRead,
 	"POST /v1/directory-create":          ScopeControl,
@@ -194,7 +191,6 @@ var RouteScopes = map[string]Scope{
 	"GET /v1/model-metadata":             ScopeRead,
 	"POST /v1/provider-logo":             ScopeRead,
 	"GET /v1/application-usage":          ScopeRead,
-	"GET /v1/workflow-journal":           ScopeRead,
 	"PUT /v1/instructions":               ScopeControl,
 	"POST /v1/git-history":               ScopeRead,
 }

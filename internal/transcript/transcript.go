@@ -11,7 +11,6 @@
 package transcript
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -153,15 +152,7 @@ func Title(block contracts.Block) (label, detail, glyph string, ok bool) {
 		return "Read goal", t.Summary, "checklist", true
 	case contracts.ToolGoalCreate:
 		return "Create goal", t.Summary, "checklist", true
-	case contracts.ToolWorkflow:
-		return workflowToolTitle(t), t.Summary, "git-branch", true
 	case contracts.ToolAgent:
-		var args struct {
-			TeamID string `json:"team_id"`
-		}
-		if json.Unmarshal([]byte(t.Args), &args) == nil && strings.TrimSpace(args.TeamID) != "" {
-			return "Add team member", t.Summary, "bot", true
-		}
 		return "Start agent", t.Summary, "bot", true
 	case contracts.ToolMCP:
 		return "Call tool", t.Summary, "widget", true
@@ -173,83 +164,8 @@ func Title(block contracts.Block) (label, detail, glyph string, ok bool) {
 				detail = fmt.Sprintf("#%d", t.SessionReadPage)
 			}
 			return "Read conversation", detail, "chat-round-line", true
-		case "TeamCreate":
-			return "Create team", CommandDescription(t), "bot", true
-		case "TeamAddMember":
-			return "Add team member", CommandDescription(t), "bot", true
-		case "TeamTask":
-			return teamTaskTitle(t.Args), CommandDescription(t), "checklist", true
-		case "SendMessage":
-			var args struct {
-				To string `json:"to"`
-			}
-			if json.Unmarshal([]byte(t.Args), &args) == nil && strings.TrimSpace(args.To) == "*" {
-				return "Broadcast team message", "", "chat-round-line", true
-			}
-			return "Send team message", "", "chat-round-line", true
-		case "TeamFinish":
-			return "Finish team", "", "bot", true
-		case "ContextStatus":
-			return "View context status", "", "widget", true
-		case "CompressContext":
-			return "Compress context", "", "widget", true
-		case "SearchContext":
-			return "Search context history", "", "widget", true
-		case "DecompressContext":
-			return "Read archived context", "", "widget", true
 		}
 		return "Tool", firstNonempty(t.Name, t.Summary), "widget", true
-	}
-}
-
-func teamTaskTitle(arguments string) string {
-	var args *struct {
-		Action  string `json:"action"`
-		OwnerID string `json:"owner_id"`
-		Title   string `json:"title"`
-		TaskID  string `json:"task_id"`
-		Status  string `json:"status"`
-		Result  string `json:"result"`
-	}
-	if json.Unmarshal([]byte(arguments), &args) != nil || args == nil {
-		return "Team task"
-	}
-	action := strings.ToLower(strings.TrimSpace(args.Action))
-	if action == "" {
-		// TeamTask accepts an omitted action and infers it from the supplied fields.
-		switch {
-		case strings.TrimSpace(args.Title) != "":
-			action = "add"
-		case args.TaskID != "" || args.Status != "" || args.Result != "":
-			action = "update"
-		default:
-			action = "list"
-		}
-	}
-	if strings.TrimSpace(args.OwnerID) != "" && (action == "add" || action == "create" || action == "update") {
-		return "Assign team task"
-	}
-	switch action {
-	case "add", "create":
-		return "Create team task"
-	case "update":
-		return "Update team task"
-	case "list":
-		return "View team tasks"
-	case "claim":
-		return "Claim team task"
-	case "complete":
-		return "Mark team task complete"
-	case "block":
-		return "Mark team task blocked"
-	case "retry":
-		return "Retry team task"
-	case "cancel":
-		return "Cancel team task"
-	case "set_member_model":
-		return "Adjust team member model settings"
-	default:
-		return "Team task"
 	}
 }
 
@@ -548,33 +464,6 @@ func CommandDescription(tool *contracts.ToolCall) string {
 		return ""
 	}
 	return description
-}
-
-// workflowToolTitle 给工作流工具行一个短标题。工具行说明这一次工具动作，
-// 不复制运行图：阶段线与状态属于运行卡和详情。
-func workflowToolTitle(tool *contracts.ToolCall) string {
-	switch tool.Name {
-	case "CreateWorkflow":
-		return "Start workflow"
-	case "AmendWorkflow":
-		return "Amend workflow"
-	case "SaveWorkflow":
-		return "Save workflow"
-	case "ListSavedWorkflows":
-		return "List saved workflows"
-	case "EvalWorkflowSnippet":
-		return "Check workflow script"
-	case "ListWorkflowRuns":
-		return "List workflow runs"
-	case "GetWorkflowRun":
-		return "Read workflow run"
-	case "ResumeWorkflowRun":
-		return "Resume workflow run"
-	case "ResolveWorkflowQuestion":
-		return "Answer workflow question"
-	default:
-		return "Fill workflow hole"
-	}
 }
 
 func firstNonempty(values ...string) string {

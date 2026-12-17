@@ -621,7 +621,7 @@ func (l *link) connectVia(ctx, lifetime context.Context, address string, open fu
 
 // firstScreen loads the conversation list before subscribing. If the list alone
 // exceeds the shell budget, read only the list and its groups. A full snapshot
-// can include much larger unrelated domains, such as workflow history.
+// can include much larger unrelated domains, such as automation history.
 func (l *link) firstScreen(ctx context.Context, client *remote.Client) (contracts.ShellSnapshot, error) {
 	shell, err := client.Shell(ctx)
 	if err == nil {

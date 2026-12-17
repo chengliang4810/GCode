@@ -49,7 +49,7 @@ GCode 是一个用 Go + [MyGo](https://github.com/egoist/mygo) 实现的原生�
 - 三种协议：**OpenAI Chat Completions**、**OpenAI Responses**、**Anthropic Messages**。协议与品牌解耦，供应商名称、Base URL、凭据、模型全部由你配置，不内置任何供应商目录。
 - 流式回复、工具调用、思考内容、多会话与侧边对话。
 - 输入框内联命令：`/init`（调查工作区并生成 AGENTS.md）、`/goal`（目标生命周期）、`/compact`（上下文压缩）。
-- 上下文记忆边界、Token 用量统计与近 30 天趋势。
+- 上下文自动压缩、Token 用量统计与近 30 天趋势。
 
 ### 工具与扩展
 
@@ -57,8 +57,6 @@ GCode 是一个用 Go + [MyGo](https://github.com/egoist/mygo) 实现的原生�
 - **MCP 服务器**、**技能（Skill）**、**用户命令**、**插件**、**钩子（Hook）**，新增与编辑一律走模态弹窗，保留列表上下文。
 - **只读子代理**：受限工具集，不能改文件。
 - **Git 能力**：会话绑定真实仓库工作树，支持历史搜索、刷新、提交详情与远程宿主读取。
-- **原生工作流**：脚本检查 → 运行确认 → 执行进度 → 问题作答 → 留白补全 → 产物与运行目录。
-- **智能体团队**：主对话带队，成员共享任务板并可互相发消息。执行宿主重启后，在团队卡片上点击一次即可继续。
 
 ### 自动化与桌面体验
 
@@ -191,7 +189,7 @@ third_party/mygo    带本地补丁的 MyGo
 | --- | --- |
 | [系统提示词](docs/system-prompt.md) | 基础提示词正文、工具集与运行时追加规则 |
 | [模型适配](docs/model-adapters.md) | 三种协议的请求与流式解析 |
-| [上下文与记忆](docs/context-memory.md) | 记忆边界、压缩策略与缓存诊断 |
+| [上下文压缩与缓存](docs/context-caching.md) | 压缩策略、原始请求诊断与缓存诊断 |
 | [目标执行](docs/goals.md) | `/goal` 生命周期与完成检查 |
 | [钩子](docs/hooks.md) | Hook 配置、异步执行与记录 |
 | [插件](docs/plugins.md) | 插件格式、来源与运行范围 |
@@ -208,7 +206,6 @@ third_party/mygo    带本地补丁的 MyGo
 | [界面契约](docs/contracts.md) | UI 与核心之间的类型边界 |
 | [桌面测试](docs/desktop-testing.md) | 原生 E2E 工作流与证据规范 |
 | [性能诊断](docs/performance-diagnostics.md) | 资源日志、CPU/内存采集、保留上限与排查方法 |
-| [智能体团队](docs/agent-teams.md) | 组队、团队模板、任务协作与重启续跑 |
 | [更新与发布](docs/updates.md) | 签名、构建与发布流程 |
 | [命名与归属](docs/branding.md) | GCode / gcode / 上游来源的命名约定 |
 | [换机恢复](docs/machine-handoff.md) | 迁移到另一台机器的步骤 |

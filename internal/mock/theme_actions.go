@@ -8,7 +8,7 @@ import (
 	"gcode/internal/contracts"
 )
 
-// Theme imports model the source workflow with predetermined compiled palettes.
+// Theme imports follow the source theme's predetermined compiled palettes.
 // They never read arbitrary files or execute extension packages.
 func (s *Server) themeMutationLocked(c contracts.Command) error {
 	switch c.Kind {

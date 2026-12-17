@@ -162,13 +162,6 @@ func (d *sessionDisk) mapImages(transform func(model.Image) (model.Image, error)
 	if d.Context, err = mapMessageImages(d.Context, transform); err != nil {
 		return err
 	}
-	d.ContextMemory.Blocks = slices.Clone(d.ContextMemory.Blocks)
-	for i := range d.ContextMemory.Blocks {
-		b := &d.ContextMemory.Blocks[i]
-		if b.Originals, err = mapMessageImages(b.Originals, transform); err != nil {
-			return err
-		}
-	}
 	return nil
 }
 
@@ -321,7 +314,7 @@ func updateSessionImageRefs(index map[string]sessionImageRefs, id, rootID string
 // A branch created after a root switch owns its own bytes, even when its
 // inherited pictures occur only in a compressed memory block.
 func (e *Engine) copyBranchImagesLocked(sessionID, sourceRoot string) error {
-	disk := sessionDisk{History: e.history[sessionID], Context: e.context[sessionID], ContextMemory: e.contextMemories[sessionID]}
+	disk := sessionDisk{History: e.history[sessionID], Context: e.context[sessionID]}
 	err := e.withStateUnlocked(false, func() error {
 		reader := sessionImageReader{sessionImageStore: sessionImageStore{storage: e.storage, rootID: sourceRoot}}
 		defer reader.close()
@@ -330,7 +323,7 @@ func (e *Engine) copyBranchImagesLocked(sessionID, sourceRoot string) error {
 	if err != nil {
 		return err
 	}
-	e.history[sessionID], e.context[sessionID], e.contextMemories[sessionID] = disk.History, disk.Context, disk.ContextMemory
+	e.history[sessionID], e.context[sessionID] = disk.History, disk.Context
 	return nil
 }
 

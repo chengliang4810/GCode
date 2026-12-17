@@ -1,6 +1,5 @@
 # 桌面测试
 
-工作流并发由 Agent 在工具调用时指定，新运行省略该参数时使用 9。
 常规设置中的「普通子 Agent 并发上限」默认 9，由宿主共享并在派生时检查。
 `TestDesktopLocalAgentConcurrencySettings` 使用私有本机核心覆盖 900px 深浅主题下的默认值、
 保存和重启后恢复。
@@ -107,8 +106,14 @@ go run ./scripts/desktop-e2e -native -out-dir output/native-tests -timeout 8m
 CI 可使用 Xvfb。Windows 的后台子进程继续隐藏控制台窗口。
 
 入口先检查 MyGo 源码锁和发布构建的依赖隔离，再构建测试程序并运行
-`internal/e2e`。每次在 `output/desktop-e2e/<本次运行>/` 保存独立的日志、无障碍树、
-PNG 截图和 `evidence.json`。证据文件的 `renderer` 标明使用内存平台还是真实窗口。
+`internal/e2e`。每次运行的日志、无障碍树、PNG 截图和 `evidence.json` 写入
+独立目录，默认位于系统临时目录下的 `gcode-desktop-e2e/<本次运行>/`，可用
+`-out-dir` 改到 checkout 内的路径（例如 CI 上传 artifact 时）。证据文件的
+`renderer` 标明使用内存平台还是真实窗口，`binaryKept` 为 `false` 表示测试程序
+运行后已删除，仅保留 `binarySha256` 供比对。
+证据目录只保留最近三次运行，更早的运行目录在下次启动时自动删除；临时目录整体
+可清空而不影响 checkout。测试程序编译在证据目录之外的临时目录，运行结束即删除，
+避免每轮堆积一份约 85MB 的可执行文件。
 无头截图用于检查应用渲染和排查失败。真实系统输入、系统窗口行为和 WebView 画面仍需桌面验收。
 应用命令的 `--headless --capture` 继续用于单次快照。
 Linux/macOS 的普通子进程本身不创建终端，沿用原生启动行为。

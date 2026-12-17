@@ -19,9 +19,9 @@ func TestCaptionStaysInsideWindowDuringWorkspaceTakeover(t *testing.T) {
 	app.selectSession("chat-0")
 	app.captionButtons = true
 	app.sidebar, app.files, app.right = true, false, false
-	team := contracts.TeamRun{ID: "team", SessionID: "chat-0", Name: "Team workspace", Status: "paused"}
-	second := contracts.TeamRun{ID: "other-team", SessionID: "chat-1", Name: "Another team", Status: "paused"}
-	app.state.TeamRuns = []contracts.TeamRun{team, second}
+	first := contracts.BackgroundTask{ID: "task", SessionID: "chat-0", Title: "Background task", Status: "running"}
+	second := contracts.BackgroundTask{ID: "other-task", SessionID: "chat-1", Title: "Another task", Status: "running"}
+	app.state.BackgroundTasks = []contracts.BackgroundTask{first, second}
 	const width, height = 900, 960
 	view := ui.NewTester(app.View, width, height)
 	view.SetTitleBar(ui.TitleBar{})
@@ -30,12 +30,20 @@ func TestCaptionStaysInsideWindowDuringWorkspaceTakeover(t *testing.T) {
 	if !ok || settled.X+settled.W > width {
 		t.Fatalf("missing window caption before opening the workspace: %+v", settled)
 	}
-	app.openTeamWorkspace(team, width)
+	// Opening a surface expands the workspace when the window is narrower
+	// than the chat, workspace and sidebar floors together.
+	open := func(task contracts.BackgroundTask) {
+		app.openBackgroundTask(task)
+		if !app.rightExpanded && width < design.ChatMin+design.RightMin+app.sidebarWidth {
+			app.toggleWorkspaceExpanded()
+		}
+	}
+	open(first)
 	check := func(stage string) {
 		t.Helper()
 		for frame := range 17 {
 			view.Advance(16 * time.Millisecond)
-			if stage == "switching teams during a close" && frame == 8 {
+			if stage == "switching tabs during a close" && frame == 8 {
 				captureFrostEvidence(t, view, "workspace-caption-mid-animation")
 			}
 			close, ok := view.Find("Close window")
@@ -45,13 +53,13 @@ func TestCaptionStaysInsideWindowDuringWorkspaceTakeover(t *testing.T) {
 		}
 	}
 	check("opening")
-	if err := view.Click("Close tab " + team.Name); err != nil {
+	if err := view.Click("Close tab " + first.Title); err != nil {
 		t.Fatal(err)
 	}
 	view.Advance(32 * time.Millisecond)
 	app.selectSession(second.SessionID)
-	app.openTeamWorkspace(second, width)
-	check("switching teams during a close")
+	open(second)
+	check("switching tabs during a close")
 	if err := view.Click("Collapse workspace"); err != nil {
 		t.Fatal(err)
 	}

@@ -71,7 +71,6 @@ type subagentExecution struct {
 	plugins         []plugins.Bundle
 	parentSessionID string
 	parentBlockID   string
-	teamTaskID      string
 	profile         contracts.SubagentProfile
 	background      bool
 	providers       []model.Provider
@@ -168,11 +167,8 @@ func (e *Engine) delegationTool(
 			}
 			e.mu.Lock()
 			intent, err := run.authorizedModelIntent(args.Model, args.Effort, profile.ID, profile.Name)
-			if err != nil || intent.lasting {
+			if err != nil {
 				e.mu.Unlock()
-				if err == nil {
-					err = errors.New("a lasting model choice requires the current team's member")
-				}
 				return model.ToolOutput{}, err
 			}
 			selected := *profile

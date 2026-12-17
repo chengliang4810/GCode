@@ -104,12 +104,6 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 	if strings.HasPrefix(command.Kind, "plugins.") {
 		return e.startPluginOperationLocked(command)
 	}
-	if strings.HasPrefix(command.Kind, "privacy.model.") {
-		return e.privacyModelCommandLocked(command)
-	}
-	if strings.HasPrefix(command.Kind, "team.") {
-		return e.executeTeamCommandLocked(command)
-	}
 	if checkout != nil {
 		found := false
 		for _, project := range e.state.Projects {
@@ -159,10 +153,8 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 	providers := slices.Clone(e.providers)
 	taskModels := maps.Clone(e.taskModels)
 	history, executionContext := maps.Clone(e.history), maps.Clone(e.context)
-	memories := maps.Clone(e.contextMemories)
 	records, loaded := maps.Clone(e.sessionRecords), maps.Clone(e.loadedSessions)
 	dirty := maps.Clone(e.sessionDirty)
-	checkpoints := maps.Clone(e.teamCheckpoints)
 	goalCheckpoints := maps.Clone(e.goalCheckpoints)
 	var answerChannel chan []contracts.QuestionAnswer
 	var answerOwner *activeRun
@@ -189,11 +181,9 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 				}
 			}
 			e.state, e.providers, e.history, e.context = before, providers, history, executionContext
-			e.contextMemories = memories
 			e.taskModels = taskModels
 			e.sessionRecords, e.loadedSessions = records, loaded
 			e.sessionDirty = dirty
-			e.teamCheckpoints = checkpoints
 			e.goalCheckpoints = goalCheckpoints
 			for i := range e.state.Sessions {
 				if message := storageErrors[e.state.Sessions[i].ID]; message != "" {
@@ -208,8 +198,6 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 	switch command.Kind {
 	case "automation.save", "automation.toggle", "automation.delete", "automation.run", "automation.fire":
 		return e.automationCommandLocked(command)
-	case "workflow.run", "workflow.launch", "workflow.stop", "workflow.retune", "workflow.resolve", "workflow.fill", "workflow.save", "workflow.delete", "workflow.resume":
-		return e.workflowCommandLocked(command)
 	case "provider.test":
 		return e.startModelCheckLocked(command.ID)
 	case "provider.models.fetch":
@@ -248,11 +236,8 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		if send.ProjectID == "" {
 			send.ProjectID = command.ProjectID
 		}
-		return e.sendWithCheckoutLocked(send, checkout, false)
+		return e.sendWithCheckoutLocked(send, checkout)
 	case "message.stop":
-		if team := e.executingTeamLocked(command.SessionID); team != nil {
-			return e.executeTeamCommandLocked(contracts.Command{Kind: "team.pause", Team: &contracts.TeamCommand{TeamID: team.ID}})
-		}
 		if run := e.runs[command.SessionID]; run != nil {
 			if goal := e.goalLocked(run.goal); run.goal.sessionID == command.SessionID && goal.Running() {
 				return e.goalCommandLocked(contracts.Command{
@@ -333,9 +318,6 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 				e.publishLocked(contracts.Event{Kind: "goal.changed", SessionID: sessionID})
 				e.wakeRunLocked(sessionID)
 				return nil
-			}
-			if handled, err := e.answerPausedTeamQuestionLocked(command); handled {
-				return err
 			}
 			return errors.New("question is no longer waiting for an answer")
 		}
@@ -535,7 +517,6 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		// A side chat stays a child of its parent; a branch is the user's own
 		// conversation and takes a place in the conversation list.
 		session.ParentSessionID = ""
-		session.TeamID, session.TeamMemberID = "", ""
 		if side {
 			session.ParentSessionID = parentID
 		}
@@ -569,22 +550,12 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		}
 		e.state.Sessions = append([]contracts.Session{session}, e.state.Sessions...)
 		e.prompts[session.ID] = model.ClonePrompt(e.prompts[parent.ID])
-		if e.contextMemories == nil {
-			e.contextMemories = map[string]agent.ContextMemory{}
-		}
 		if side {
 			e.history[session.ID], e.context[session.ID] = e.sideChatSnapshotLocked(parent.ID)
-			e.contextMemories[session.ID] = agent.ContextMemoryForView(e.contextMemories[parent.ID], e.context[session.ID])
 			e.state.Messages[session.ID] = []contracts.Message{}
 		} else {
 			e.history[session.ID] = agent.CloneHistoryWithoutTodos(e.history[parent.ID])
 			e.context[session.ID] = agent.CloneHistoryWithoutTodos(e.context[parent.ID])
-			memory := e.contextMemories[parent.ID]
-			memory.Blocks = slices.Clone(memory.Blocks)
-			for i := range memory.Blocks {
-				memory.Blocks[i].Originals = agent.CloneHistoryWithoutTodos(memory.Blocks[i].Originals)
-			}
-			e.contextMemories[session.ID] = memory
 			messages := contracts.CloneSnapshot(contracts.Snapshot{Messages: map[string][]contracts.Message{parent.ID: e.state.Messages[parent.ID]}}).Messages[parent.ID]
 			contracts.RemoveBranchTodos(messages)
 			for i := range messages {
@@ -622,9 +593,6 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 			session.Pinned = *change.Pinned
 		}
 		if change.Archived != nil {
-			if *change.Archived && e.executingTeamLocked(session.ID) != nil {
-				return errors.New("end the team before archiving its conversation")
-			}
 			session.Archived = *change.Archived
 			if *change.Archived {
 				e.state.Queue = slices.DeleteFunc(e.state.Queue, func(q contracts.QueuedMessage) bool { return q.SessionID == session.ID })
@@ -728,9 +696,6 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 			}
 		}
 	case "session.delete":
-		if team := e.executingTeamLocked(command.ID); team != nil {
-			return errors.New("end the team before deleting one of its conversations")
-		}
 		if run := e.runs[command.ID]; run != nil {
 			return errors.New("stop the session before deleting it")
 		}
@@ -742,23 +707,18 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		e.cancelNamingLocked(command.ID)
 		if index := e.sessionIndex(command.ID); index >= 0 {
 			session := e.state.Sessions[index]
-			if session.TeamID != "" {
-				return errors.New("a team member conversation belongs to its team's history")
-			}
 			deleted = e.newSessionCleanupLocked(session)
 			if session.ManagedExecution() && session.ParentSessionID != "" {
 				e.markSessionDirtyLocked(session.ParentSessionID)
 			}
 		}
 		e.state.Sessions = slices.DeleteFunc(e.state.Sessions, func(s contracts.Session) bool { return s.ID == command.ID })
-		e.state.TeamRuns = slices.DeleteFunc(e.state.TeamRuns, func(team contracts.TeamRun) bool { return team.SessionID == command.ID })
 		delete(e.state.Messages, command.ID)
 		e.state.ModelRequests = slices.DeleteFunc(e.state.ModelRequests, func(request contracts.ModelRequest) bool { return request.SessionID == command.ID })
 		e.state.Runs = slices.DeleteFunc(e.state.Runs, func(run contracts.Run) bool { return run.SessionID == command.ID })
 		e.state.Changes = slices.DeleteFunc(e.state.Changes, func(change contracts.Change) bool { return change.SessionID == command.ID })
 		delete(e.history, command.ID)
 		delete(e.context, command.ID)
-		delete(e.contextMemories, command.ID)
 		delete(e.prompts, command.ID)
 		delete(e.taskModels, command.ID)
 		e.state.Queue = slices.DeleteFunc(e.state.Queue, func(q contracts.QueuedMessage) bool { return q.SessionID == command.ID })

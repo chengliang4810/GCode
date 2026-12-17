@@ -36,11 +36,6 @@ type App struct {
 	captionState                                       *ui.Signal[captionWindowState]
 	themeLibraryEntries                                *ui.Signal[[]contracts.ThemeLibraryEntry]
 	themeImportPreview                                 *ui.Signal[*contracts.ThemeImportPreview]
-	guide                                              appGuide
-	predictions                                        map[string]*promptPrediction
-	rewrite                                            *promptRewrite
-	rewriteRevision                                    *ui.Signal[uint64]
-	optimizerPrefs                                     optimizerPreferences
 	automationUI                                       automationPageState
 	sessionInfoProjection                              sessionInfoProjection
 	sessionInfoChanged                                 *ui.Signal[uint64]
@@ -69,7 +64,6 @@ type App struct {
 	settingsImport                                     settingsImportState
 	settingsImportOpen                                 *ui.Signal[bool]
 	pendingSettingsInputCommit                         *settingsInputEdit
-	privacyWordsDraft, privacyAllowDraft               privacyListDraft
 	providerImport                                     providerImportState
 	providerExport                                     providerExportState
 	chooseProviderImportPath, chooseProviderExportPath func() (string, error)
@@ -90,9 +84,6 @@ type App struct {
 	footerUsage         composerUsageState
 	appUsage            appUsageState
 	menuBar             menuBarState
-	workflowUI          workflowUIState
-	teamUI              teamUIState
-	teamTemplatesUI     teamTemplateSettingsState
 	fileSubagentsUI     fileSubagentSettingsState
 	footerGit           composerFooterGitState
 	sideComposers       map[string]*sideComposerState
@@ -298,11 +289,23 @@ type App struct {
 	toastUpdates              *ui.Signal[uint64]
 	toastUntil                time.Time
 	palette                   design.Tokens
-	openURL                   func(string)
+	theme                     *ui.Theme
+	// appearanceRevision wakes the shell when appearance settings that
+	// color, type or shape it change. The view runs once, so these cannot
+	// follow the settings on their own.
+	appearanceRevision *ui.Signal[uint64]
+	// builtAppearance and builtSystemDark describe what the mounted shell
+	// was made for, so a save that changes neither leaves it mounted.
+	builtAppearance appearanceKey
+	builtSystemDark bool
+	textScale       float32
+	// appearanceFocus keeps the keyboard where it was on the appearance
+	// page when a theme switch remakes the shell under it.
+	appearanceFocus *ui.Signal[string]
+	openURL         func(string)
 }
 
 type Options struct {
-	GuideMarkerPath         string
 	MessageDrafts           *MessageDrafts
 	KeepServiceOpen         bool
 	BootstrapContext        context.Context
@@ -345,9 +348,6 @@ func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 		a.reasoning = "High"
 	}
 	a.connections = options.Connections
-	if err := a.guide.load(options.GuideMarkerPath); err != nil {
-		applog.Printf(applog.Desktop, "", "read App guide preference: %v", err)
-	}
 	a.notifications = newDesktopNotifications(snapshot)
 	a.checkForUpdates = options.CheckForUpdates
 	a.capturePerformance = options.CapturePerformance
@@ -397,12 +397,8 @@ func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 	a.workspace.OnSessionHidden = func(string) { a.refreshSessionSubscription() }
 	a.workspace.RenderSession = a.sideTranscript
 	a.workspace.RenderGoal = a.goalEditorView
-	a.workspace.RenderWorkflow = a.workflowRunView
-	a.workspace.RenderWorkflowArtifact = a.workflowArtifactView
-	a.workspace.RenderWorkflowRuns = a.workflowRunDirectoryView
 	a.workspace.RenderBackgroundTasks = a.backgroundTaskDirectoryView
 	a.workspace.RenderSessionAgents = a.sessionAgentDirectoryView
-	a.workspace.RenderTeam = a.teamWorkspaceView
 	a.workspace.RenderBackgroundTask = a.backgroundTaskDetailView
 	a.workspace.OnCloseSession = a.dismissSideComposer
 	a.workspace.OnNewSideChat = a.newSideChat
@@ -431,8 +427,16 @@ func (a *App) AttachDeviceView(win *mygo.Window) {
 	offTheme := mygo.Theme.OnUpdated(func() {
 		win.Update(func() {
 			if !a.closed {
-				a.systemDark = mygo.Theme.IsDark()
+				dark := mygo.Theme.IsDark()
+				changed := dark != a.systemDark
+				a.systemDark = dark
 				a.refreshBackground()
+				// A shell following the system keeps its palette across
+				// the desktop's light and dark switch only by being made
+				// again for the appearance it now follows.
+				if changed && strings.EqualFold(a.state.Settings.Appearance.Mode, "system") {
+					a.refreshAppearance()
+				}
 			}
 		})
 	})
@@ -460,12 +464,8 @@ func (a *App) AttachDeviceView(win *mygo.Window) {
 	a.workspace.OnSessionHidden = func(string) { a.refreshSessionSubscription() }
 	a.workspace.RenderSession = a.sideTranscript
 	a.workspace.RenderGoal = a.goalEditorView
-	a.workspace.RenderWorkflow = a.workflowRunView
-	a.workspace.RenderWorkflowArtifact = a.workflowArtifactView
-	a.workspace.RenderWorkflowRuns = a.workflowRunDirectoryView
 	a.workspace.RenderBackgroundTasks = a.backgroundTaskDirectoryView
 	a.workspace.RenderSessionAgents = a.sessionAgentDirectoryView
-	a.workspace.RenderTeam = a.teamWorkspaceView
 	a.workspace.RenderBackgroundTask = a.backgroundTaskDetailView
 	a.workspace.OnCloseSession = a.dismissSideComposer
 	a.workspace.OnNewSideChat = a.newSideChat
@@ -678,8 +678,6 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		catalogChanged := a.state.ModelCatalog.State != s.ModelCatalog.State
 		pluginsChanged := a.capabilityUI.plugins.catalogRevision != nil && !reflect.DeepEqual(a.state.Plugins, s.Plugins)
 		providersChanged := a.modelsUI.providerRevision != nil && !reflect.DeepEqual(a.state.CustomProviders, s.CustomProviders)
-		teamUpdates := a.teamUI.revision
-		teamsChanged := teamUpdates != nil && !reflect.DeepEqual(a.state.TeamRuns, s.TeamRuns)
 		loginUpdates := a.integrationUI.loginRevision
 		loginChanged := loginUpdates != nil && !reflect.DeepEqual(a.state.Integrations.Login, s.Integrations.Login)
 		integrationChanged := a.integrationUI.pageRevision != nil &&
@@ -715,9 +713,6 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		}
 		if loginChanged {
 			loginUpdates.Set(loginUpdates.Peek() + 1)
-		}
-		if teamsChanged {
-			teamUpdates.Set(teamUpdates.Peek() + 1)
 		}
 		if catalogChanged && a.modelsUI.metadataRevision != nil {
 			a.modelsUI.refreshMetadata()
@@ -758,6 +753,7 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		if appearanceChanged {
 			a.syncNativeAppearance()
 			a.refreshBackground()
+			a.refreshAppearanceIfChanged()
 		}
 	}
 	if a.pendingNew && a.pendingNewEpoch == a.draftEpoch {
@@ -869,9 +865,6 @@ func (a *App) applyEvent(event contracts.Event) {
 	if event.Kind == "session.naming.failed" {
 		a.notification(toastError, event.Text)
 	}
-	if event.Kind == "privacy.warning" {
-		a.notification(toastWarning, event.Text)
-	}
 	if event.Kind == "model.request.recorded" || event.Kind == "run.finished" {
 		if a.menuBar.Tray != nil {
 			a.refreshMenuBarUsage()
@@ -951,13 +944,7 @@ func (a *App) applyEvent(event contracts.Event) {
 	if event.Kind == "run.finished" {
 		a.refreshSettledConversationMetrics(event)
 	}
-	a.observePromptPrediction(event)
 	a.reconcileLocalSends()
-	if event.Kind == "workflow.changed" {
-		if run, ok := a.workflowRun(event.RunID); ok && run.PreviousRunID != "" && run.StartedAt.Equal(run.UpdatedAt) {
-			a.workspace.FollowWorkflow(run.PreviousRunID, run.ID, run.Name)
-		}
-	}
 	if !a.pendingNew || event.RequestID == "" || event.RequestID != a.pendingNewRequestID || a.pendingNewEpoch != a.draftEpoch || a.pendingNewRuns[event.RunID] || event.Kind != "run.started" && event.Kind != "request.created" && event.Kind != "queue.changed" {
 		return
 	}
@@ -1109,6 +1096,7 @@ func (a *App) saveSettingsWithID(requestID string) {
 	a.desiredSettings = &s
 	a.settingsPending++
 	a.syncNativeAppearance()
+	a.refreshAppearanceIfChanged()
 	a.syncNativeLanguage()
 	a.dispatch(contracts.Command{Kind: "settings.update", ID: requestID, Settings: &s})
 	a.refreshBackground()
@@ -1162,7 +1150,7 @@ func (a *App) OpenRoute(route string) {
 		a.workspace.HideBrowserControls()
 	}
 	switch route {
-	case "automations", "teams":
+	case "automations":
 		a.workspace.HideBrowserControls()
 		a.route = route
 		return
@@ -1230,9 +1218,6 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 			a.syncChatWorkspace()
 		}
 		return
-	}
-	if a.rewrite != nil && a.rewrite.side == nil {
-		a.cancelRewrite()
 	}
 	if a.sessionID == "" || a.hasSession(a.sessionID) {
 		a.storeSessionView()
@@ -1395,64 +1380,59 @@ func (a *App) View() {
 	a.syncCloudSettingsPage()
 	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	a.openURL = c.OpenURL
-	a.configureMotion()
 	if a.focusComposer {
 		a.composer.requestFocus()
 		a.focusComposer = false
 	}
-	settings := a.state.Settings.Appearance
+	a.registerSettingsShortcuts()
+	if a.panelLayoutRevision == nil {
+		a.panelLayoutRevision = ui.NewSignal(uint64(0))
+	}
+	// The palette is read once by the view's body, so the shell is made
+	// again when the appearance changes and its parts read the new one.
+	// The root paints behind every surface: its colors and type follow the
+	// revision as bindings rather than as values read at mounting.
 	systemDark := ui.Untrack(c.Theme).Dark
 	if a.win != nil {
 		systemDark = a.systemDark
+	} else {
+		a.systemDark = systemDark
 	}
-	dark := strings.EqualFold(settings.Mode, "dark") || (strings.EqualFold(settings.Mode, "system") && systemDark)
-	themeID := settings.ThemeID
-	if themeID == "" {
-		if dark {
-			themeID = settings.DarkThemeID
-		} else {
-			themeID = settings.LightThemeID
-		}
-	}
-	a.palette = design.Palette(themeID, dark)
-	a.palette = design.ApplyAccent(a.palette, settings.Accent)
-	theme := a.palette.UI()
-	theme.Font = design.Font(settings.Font)
-	reduced := a.reduceMotion()
-	if reduced {
+	a.textScale = ui.Untrack(c.Preferences).TextScale
+	a.rebuildAppearanceTheme()
+	rev := a.appearanceUpdates()
+	vibrancy := c.Vibrancy()
+	c.Root().Style(
+		style.Background(func() style.Color {
+			rev.Get()
+			return design.Glass(a.palette, a.state.Settings.Appearance.Surface, vibrancy.Get())
+		}),
+		style.Font(func() string { rev.Get(); return a.theme.Font }),
+		style.FontSize(func() float32 { rev.Get(); return a.theme.FontSize }),
+		style.TextColor(func() style.Color { rev.Get(); return a.theme.Text }),
+	)
+	design.ApplyReferenceTypography()
+	ui.DynamicOn(rev.Get, func(uint64) { a.appearanceView(c) })
+}
+
+// appearanceView makes the shell, its overlays and dialogs anew for the
+// current appearance. Everything here reads a.palette, which the theme
+// rebuild that woke this run has already replaced.
+func (a *App) appearanceView(c *ui.Context) {
+	a.rebuildAppearanceTheme()
+	a.builtAppearance = appearanceKeyOf(a.state.Settings.Appearance)
+	a.builtSystemDark = a.systemDark
+	c.SetTheme(a.theme)
+	if a.reduceMotion() {
 		c.DisableAnimations()
 	}
-	if settings.FontSize > 0 {
-		theme.FontSize = float32(settings.FontSize)
-	}
-	// The application owns its palette and therefore replaces MyGo's default
-	// theme.  Custom themes do not inherit the desktop text scale automatically;
-	// apply it after the user's in-app base size so every design.TextSize call
-	// and native widget sees the effective size for this window.
-	if scale := ui.Untrack(c.Preferences).TextScale; scale > 0 && scale != 1 {
-		theme.FontSize *= scale
-	}
-	c.SetTheme(theme)
-	// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Font(theme.Font) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .FontSize(theme.FontSize) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .TextColor(theme.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	c.Root().Style(style.Background(a.palette.Background), style.Font(theme.Font), style.FontSize(theme.FontSize), style.TextColor(theme.Text))
-	design.ApplyReferenceTypography()
+	a.configureMotion()
 	session := a.currentSession()
 	provider := ""
 	if session.ID != "" {
 		provider = a.selectedModel().ProviderID
 	}
 	a.trackFooterUsage(&a.footerUsage, session, provider, false)
-	// TODO(mygo 1.0): .Background(design.Glass(a.palette, settings.Surface, c.Vibrancy())) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
-	vibrancy := c.Vibrancy()
-	c.Root().Style(style.Background(func() style.Color { return design.Glass(a.palette, settings.Surface, vibrancy.Get()) }))
-	a.registerSettingsShortcuts()
-	if a.panelLayoutRevision == nil {
-		a.panelLayoutRevision = ui.NewSignal(uint64(0))
-	}
 	size, titleBar, route := c.Size(), c.TitleBar(), a.routeSignal()
 	type shellLayoutKey struct {
 		size          ui.Size
@@ -1471,12 +1451,111 @@ func (a *App) View() {
 	a.sidebarMobileDialog()
 	a.localSharingDialog()
 	a.imageDialog()
-	a.workflowSaveDialog()
-	a.teamResolveDialog()
 	a.toastView()
-	a.rewriteDialog()
-	a.optimizerSettingsDialog()
-	a.appGuideDialog()
+}
+
+// appearanceKey is the appearance settings that remake the whole shell:
+// what colors it, types it and shapes its surfaces. The transcript width
+// and the motion preferences are left out: the width slider saves on every
+// step, and the motion preferences apply through configureMotion, so
+// remaking the view under either would drop a gesture for nothing.
+type appearanceKey struct {
+	mode, themeID, lightThemeID, darkThemeID  string
+	accent, surface, font, codeFont           string
+	terminalFont, mathFont, activityIndicator string
+	fontSize, codeFontSize, terminalFontSize  float64
+	mathScale                                 float64
+	effortTheme                               contracts.EffortTheme
+	renderMath                                bool
+}
+
+func appearanceKeyOf(p contracts.AppearanceSettings) appearanceKey {
+	return appearanceKey{
+		mode: p.Mode, themeID: p.ThemeID, lightThemeID: p.LightThemeID, darkThemeID: p.DarkThemeID,
+		accent: p.Accent, surface: p.Surface, font: p.Font, codeFont: p.CodeFont,
+		terminalFont: p.TerminalFont, mathFont: p.MathFont, activityIndicator: p.ActivityIndicator,
+		fontSize: p.FontSize, codeFontSize: p.CodeFontSize,
+		terminalFontSize: p.TerminalFontSize, mathScale: p.MathScale, effortTheme: p.EffortTheme,
+		renderMath: p.RenderMath,
+	}
+}
+
+// appearancePalette resolves the palette for the settings. systemDark is
+// the desktop's appearance, read when Mode follows it.
+func appearancePalette(p contracts.AppearanceSettings, systemDark bool) design.Tokens {
+	dark := strings.EqualFold(p.Mode, "dark") || (strings.EqualFold(p.Mode, "system") && systemDark)
+	themeID := p.ThemeID
+	if themeID == "" {
+		if dark {
+			themeID = p.DarkThemeID
+		} else {
+			themeID = p.LightThemeID
+		}
+	}
+	return design.ApplyAccent(design.Palette(themeID, dark), p.Accent)
+}
+
+// appearanceTheme builds the native theme the shell, its widgets and the
+// design tokens read. A custom theme does not carry the desktop's text
+// scale, so it multiplies the user's in-app size here.
+func appearanceTheme(palette design.Tokens, p contracts.AppearanceSettings, textScale float32) *ui.Theme {
+	theme := palette.UI()
+	theme.Font = design.Font(p.Font)
+	if p.FontSize > 0 {
+		theme.FontSize = float32(p.FontSize)
+	}
+	if textScale > 0 && textScale != 1 {
+		theme.FontSize *= textScale
+	}
+	return theme
+}
+
+func (a *App) appearanceUpdates() *ui.Signal[uint64] {
+	if a.appearanceRevision == nil {
+		a.appearanceRevision = ui.NewSignal(uint64(0))
+	}
+	return a.appearanceRevision
+}
+
+// appearanceFocusSignal holds the appearance control that should keep the
+// keyboard focus when a theme switch remakes the shell.
+func (a *App) appearanceFocusSignal() *ui.Signal[string] {
+	if a.appearanceFocus == nil {
+		a.appearanceFocus = ui.NewSignal("")
+	}
+	return a.appearanceFocus
+}
+
+// rebuildAppearanceTheme resolves the palette and native theme from the
+// current settings, before a signal wakes what paints with them.
+func (a *App) rebuildAppearanceTheme() {
+	p := a.state.Settings.Appearance
+	a.palette = appearancePalette(p, a.systemDark)
+	a.theme = appearanceTheme(a.palette, p, a.textScale)
+}
+
+// refreshAppearance remakes the shell for settings that color or shape it:
+// a theme switch, another font or a changed motion policy.
+func (a *App) refreshAppearance() {
+	a.rebuildAppearanceTheme()
+	if a.appearanceRevision != nil {
+		a.appearanceRevision.Update(func(n uint64) uint64 { return n + 1 })
+	}
+}
+
+// refreshAppearanceIfChanged leaves a save that changes only the layout
+// alone, as a width dragged on a slider, so the drag keeps its element.
+func (a *App) refreshAppearanceIfChanged() {
+	if a.appearanceRevision == nil {
+		return
+	}
+	key := appearanceKeyOf(a.state.Settings.Appearance)
+	if key == a.builtAppearance {
+		if !strings.EqualFold(key.mode, "system") || a.systemDark == a.builtSystemDark {
+			return
+		}
+	}
+	a.refreshAppearance()
 }
 
 func (a *App) panelLayoutView(viewport float32, reduced bool) {
@@ -1544,9 +1623,6 @@ func (a *App) mainRouteView(route string) {
 		// leaf of the same shell, so it never leaves the window.
 		a.shellPanes = a.pagePanes(columns, func() {
 			switch route {
-			case "teams":
-				a.titlebar()
-				a.teamSettings()
 			case "automations":
 				a.titlebar()
 				a.automationsView()
@@ -1564,7 +1640,7 @@ func (a *App) mainRouteView(route string) {
 }
 
 // pagePanes is the sidebar beside a page the conversation is not part of
-// (settings, teams, automations): the page takes the room the conversation
+// (settings, automations): the page takes the room the conversation
 // columns would, and the sidebar keeps its own seam.
 func (a *App) pagePanes(columns panelWidths, page func()) []shellPane {
 	panes := make([]shellPane, 0, 2)
@@ -1768,10 +1844,6 @@ func (a *App) send(text string) bool {
 	text = strings.TrimSpace(text)
 	if text == "" && len(a.attachments) == 0 && len(a.annotations) == 0 {
 		return false
-	}
-	a.clearPrediction(a.sessionID)
-	if a.rewrite != nil && a.rewrite.side == nil {
-		a.cancelRewrite()
 	}
 	cmd := contracts.Command{Kind: "message.send", ProjectID: a.projectID, Send: &contracts.SendRequest{SessionID: a.sessionID, Text: text, ModelID: a.modelID, ReasoningLevel: a.reasoning, DeviceID: a.deviceID, Branch: a.branch, Attachments: append([]contracts.Attachment(nil), a.attachments...)}}
 	cmd.Send.Annotations = append([]contracts.Annotation(nil), a.annotations...)

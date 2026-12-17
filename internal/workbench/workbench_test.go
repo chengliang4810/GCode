@@ -154,7 +154,7 @@ func TestConflictReloadRequiresConfirmationAndUsesLatestVersion(t *testing.T) {
 	d := s.documents[file.ID]
 	draft := "// Work in progress: investigate reconnects\n"
 	d.editor.Buffer.Set(draft)
-	file.Content, file.Version = "// A teammate updated this file\n", 2
+	file.Content, file.Version = "// Another editor updated this file\n", 2
 	snapshot.Files = []contracts.File{file}
 	s.Update(snapshot)
 	tt := ui.NewTester(func() {

@@ -51,9 +51,6 @@ func FoldEvent(held Snapshot, event Event) (Snapshot, bool, error) {
 		if event.FilesUnchanged {
 			next.Files = held.Files
 		}
-		if event.WorkflowRunsUnchanged {
-			next.WorkflowRuns = held.WorkflowRuns
-		}
 		if event.AutomationRunsUnchanged {
 			next.AutomationRuns = held.AutomationRuns
 		}

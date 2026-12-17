@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"os"
 	"strings"
 	"sync"
 
@@ -56,10 +55,6 @@ func loadMedia(ref string) media {
 	switch {
 	case strings.HasPrefix(ref, "data:image/"):
 		data, svg, err = providerlogo.ImageData(ref)
-	case strings.HasPrefix(ref, "file://"):
-		// 工作流产物把字节复制进数据目录后留下绝对路径：这里按路径读，
-		// 与内嵌资源走同一个缓存。
-		data, err = os.ReadFile(strings.TrimPrefix(ref, "file://"))
 	default:
 		data, err = assets.Read(strings.TrimPrefix(ref, "asset://"))
 	}

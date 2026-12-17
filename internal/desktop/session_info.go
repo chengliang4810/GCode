@@ -103,7 +103,6 @@ func (a *App) sessionInfoCard() {
 			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Textf(tr("−%d"), dels).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Readable(a.palette.Danger)))
 		})
-		a.sessionWorkflowRuns(s.ID)
 		a.sessionBackgroundTasks(s.ID)
 		if len(agents) == 0 {
 			return
@@ -216,7 +215,7 @@ func (a *App) sessionAgentDuration(sessionID string) (time.Duration, bool) {
 }
 
 // sessionAgents aggregates the delegation tree, including finished and archived
-// agents. Workflow actors and their descendants belong to the workflow.
+// agents.
 func (a *App) sessionAgents(parentID string) []contracts.Session {
 	cached := &a.sessionInfoProjection
 	if cached.ready && cached.revision == a.state.Revision && cached.session == parentID {
@@ -227,7 +226,7 @@ func (a *App) sessionAgents(parentID string) []contracts.Session {
 	for changed := true; changed; {
 		changed = false
 		for _, session := range a.state.Sessions {
-			if session.SubagentType != "" && session.SubagentType != contracts.SubagentWorkflow && scope[session.ParentSessionID] && !scope[session.ID] {
+			if session.SubagentType != "" && scope[session.ParentSessionID] && !scope[session.ID] {
 				scope[session.ID] = true
 				changed = true
 			}

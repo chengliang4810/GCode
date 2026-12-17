@@ -26,13 +26,6 @@ func (a *App) canEditUserMessage(m contracts.Message) bool {
 	if !ok || !contracts.CanEditUserMessages(session) || a.hasLocalSend(m.SessionID) || at < 0 {
 		return false
 	}
-	for _, team := range a.state.TeamRuns {
-		if team.SessionID == m.SessionID && slices.ContainsFunc(messages[at:], func(message contracts.Message) bool {
-			return message.ID == team.MessageID
-		}) {
-			return false
-		}
-	}
 	return true
 }
 

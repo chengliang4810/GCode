@@ -121,7 +121,7 @@ shell form 使用对应环境变量，避免把配置值当作脚本。
 会忽略同次输出的 `hookSpecificOutput`。只有真实进程退出才在 `hook.finished`
 上记录 `ExitCode`，进程未启动、HTTP 与模型评估没有伪造的退出码。
 其他退出码、超时、无效 JSON 默认记录诊断并继续；适用事件可以显式
-`onFailure: "block"`。Stop、SubagentStop、TaskCompleted、TeammateIdle 不因
+`onFailure: "block"`。Stop、SubagentStop、TaskCompleted 不因
 执行错误自动进入继续循环。宿主上下文取消及审计记录保存失败仍传播给调用方。
 
 多个匹配 handler 并行执行，按注册顺序汇总上下文和参数改写。权限冲突优先级为
@@ -136,17 +136,17 @@ deny、ask、allow。prompt/agent 同时最多 12 个。matcher 为简单工具�
 
 ## 生命周期与证据边界
 
-`HookEvents()` 声明公开的 33 个事件：
+`HookEvents()` 声明公开的 32 个事件：
 SessionStart、Setup、InstructionsLoaded、UserPromptSubmit、UserPromptExpansion、
 MessageDisplay、PreToolUse、PermissionRequest、PermissionDenied、PostToolUse、
 PostToolUseFailure、PostToolBatch、Notification、SubagentStart、SubagentStop、
-TaskCreated、TaskCompleted、Stop、StopFailure、TeammateIdle、ConfigChange、
+TaskCreated、TaskCompleted、Stop、StopFailure、ConfigChange、
 CwdChanged、DirectoryAdded、FileChanged、WorktreeCreate、WorktreeRemove、
 PreCompact、PostCompact、PreModelSwitch、PostModelSwitch、Elicitation、
 ElicitationResult、SessionEnd。
 
 声明和解析这些事件不代表产品已实现所有事件对应的能力；事件必须由实际发生该动作的
-核心模块触发。不存在的团队、文件监听或 WebView 生命周期不能靠构造输入冒充真实运行。
+核心模块触发。不存在的文件监听或 WebView 生命周期不能靠构造输入冒充真实运行。
 Hook 单元测试、真实 Go 核心测试、原生桌面测试和真实供应商测试须分别记录。
 
 当前核心在真实工具批次完成后触发一次 PostToolBatch，其 `tool_calls` 保存模型

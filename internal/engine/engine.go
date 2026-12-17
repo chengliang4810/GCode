@@ -22,7 +22,6 @@ import (
 	"gcode/internal/storage"
 	"gcode/internal/streamtext"
 	"gcode/internal/terminalhost"
-	"gcode/third_party/magpie/redact"
 )
 
 type Options struct {
@@ -37,40 +36,39 @@ type Options struct {
 }
 
 type activeRun struct {
-	teamIntent       bool
-	teamInput        string
-	teamMessageID    string
-	teamAuthorized   bool
-	teamCallID       string
 	modelIntents     []subagentModelIntent
 	usedModelIntents map[subagentModelIntent]bool
 	modelDecision    contracts.SubagentModelDecision
 
 	messageID    string
 	messageIndex int
-	textBlocks   [2]streamtext.Buffer
-	goalRevision uint64 // revision delivered to the latest admitted model request; guarded by Engine.mu
-	toolAllowed  func(string) bool
-	plugins      []plugins.Bundle
-	hook         func(context.Context, agent.HookInput) (agent.HookResult, error)
-	cancel       context.CancelFunc
-	id           string
-	answers      map[string]chan []contracts.QuestionAnswer
-	edits        map[string]editBefore
-	replyChanges map[string]replyFileChange
-	compacting   bool
-	done         chan struct{}
-	err          error
-	output       string
-	outputFile   string
-	subagent     *subagentExecution
-	selection    contracts.ModelSelection
-	profiles     []contracts.SubagentProfile
-	providers    []model.Provider
-	model        model.Model
-	goal         goalScope
-	pending      map[string]contracts.QueuedMessage
-	wake         chan struct{}
+	// carryMessageID is the user message whose reply file changes this run
+	// carries forward after a steering handoff. The summary moves to the new
+	// reply, so the input row must not keep a second copy.
+	carryMessageID string
+	textBlocks     [2]streamtext.Buffer
+	goalRevision   uint64 // revision delivered to the latest admitted model request; guarded by Engine.mu
+	toolAllowed    func(string) bool
+	plugins        []plugins.Bundle
+	hook           func(context.Context, agent.HookInput) (agent.HookResult, error)
+	cancel         context.CancelFunc
+	id             string
+	answers        map[string]chan []contracts.QuestionAnswer
+	edits          map[string]editBefore
+	replyChanges   map[string]replyFileChange
+	compacting     bool
+	done           chan struct{}
+	err            error
+	output         string
+	outputFile     string
+	subagent       *subagentExecution
+	selection      contracts.ModelSelection
+	profiles       []contracts.SubagentProfile
+	providers      []model.Provider
+	model          model.Model
+	goal           goalScope
+	pending        map[string]contracts.QueuedMessage
+	wake           chan struct{}
 	// nextInput opens a new task after this run settles. Steering waits for
 	// a step boundary; only the explicit Send now action cancels this run.
 	nextInput      *contracts.QueuedMessage
@@ -94,10 +92,6 @@ type activeRun struct {
 }
 
 type Engine struct {
-	teamCheckpoints    map[string]teamCheckpoint
-	teamBodiesPending  map[string]bool
-	teamWorkspaceGates sync.Map
-
 	toolOutputRefs        map[string][]string
 	pendingSessionCleanup map[string]sessionCleanupRecord
 	sessionCleanup        []sessionCleanup
@@ -105,7 +99,6 @@ type Engine struct {
 
 	localDesktop       bool
 	performance        enginePerformance
-	privacyModelJobs   map[string]bool
 	toolGuard          ToolGuard
 	instructionsMu     sync.Mutex
 	mu                 stateMutex
@@ -128,12 +121,10 @@ type Engine struct {
 	providers          []model.Provider
 	history            map[string][]model.Message
 	context            map[string][]model.Message
-	contextMemories    map[string]agent.ContextMemory
 	prompts            map[string]model.Prompt
 	runs               map[string]*activeRun
 	taskModels         map[string]taskModel
 	naming             map[string]*namingRun
-	predictionCooldown map[string]time.Time
 	gitOperations      map[string]context.CancelFunc
 	checkoutProjects   map[string]int
 	checkoutRequests   map[string]bool
@@ -180,10 +171,7 @@ type Engine struct {
 	sessionStarted map[string]bool
 	sessionTools   map[string]*sessionToolSet
 	projectScans   map[string]*projectScan
-	// workflowTasks 是一次运行在主机内的执行句柄；事实仍然在 state 与 journal。
-	workflowTasks     map[string]*workflowTask
-	workflowSequences map[string]uint64
-	projectScanner    func(context.Context, contracts.Project) ([]contracts.File, error)
+	projectScanner func(context.Context, contracts.Project) ([]contracts.File, error)
 	// background is canceled when the host closes; asynchronous hooks use it
 	// because they outlive the turn that started them.
 	background     context.Context
@@ -201,7 +189,6 @@ func Open(options Options) (*Engine, error) {
 	if options.Storage == nil {
 		return nil, errors.New("data storage is required")
 	}
-	redact.SetKeyPath(filepath.Join(options.Storage.ConfigDirectory(), "privacy-placeholder.key"))
 	client := options.Client
 	if client == nil {
 		client = model.NewClient()
@@ -219,13 +206,10 @@ func Open(options Options) (*Engine, error) {
 	}
 	e.localDesktop = options.LocalDesktop
 	e.prompts = map[string]model.Prompt{}
-	e.contextMemories = map[string]agent.ContextMemory{}
 	e.modelChecks, e.modelCheckResults = map[string]*modelCheckRun{}, map[string]contracts.ModelCheck{}
 	e.modelFetchRuns, e.modelFetchResults = map[string]*modelFetchRun{}, map[string]contracts.ModelFetch{}
 	e.projectScans = map[string]*projectScan{}
 	e.projectScanner = collectProjectFiles
-	e.workflowTasks = map[string]*workflowTask{}
-	e.workflowSequences = map[string]uint64{}
 	e.naming = map[string]*namingRun{}
 	e.goalAdmissionRetry = make(map[string]time.Time)
 	if err := os.MkdirAll(filepath.Join(options.Storage.ConfigDirectory(), "skills"), 0700); err != nil {
@@ -259,10 +243,6 @@ func Open(options Options) (*Engine, error) {
 	if err := e.recoverAutomationsLocked(time.Now()); err != nil {
 		return nil, err
 	}
-	if err := e.recoverWorkflowRunsLocked(time.Now()); err != nil {
-		return nil, err
-	}
-	e.loadTeamRunsLocked()
 	e.loadStandaloneTerminals()
 	e.refreshProvidersLocked()
 	for i := range e.state.Terminals {
@@ -277,7 +257,6 @@ func Open(options Options) (*Engine, error) {
 		}
 	}
 	e.refreshStorageLocked()
-	e.refreshPrivacyModelsLocked()
 	e.resources, err = readResourceCatalog(e.storage.ConfigDirectory())
 	if err != nil {
 		return nil, err
@@ -490,7 +469,6 @@ func (e *Engine) subscribeFrom(ctx context.Context, after uint64, resume bool, s
 			delete(e.subs, id)
 			delete(e.subSessions, id)
 			delete(e.performance.subscriberFiles, id)
-			delete(e.performance.subscriberWorkflows, id)
 			delete(e.performance.subscriberAutomations, id)
 			close(current)
 			e.releaseSessionDataLocked(sessionIDs)
@@ -525,9 +503,6 @@ func (e *Engine) shutdown() error {
 	}
 	for _, cancel := range e.pluginOperations {
 		cancel()
-	}
-	for _, task := range e.workflowTasks {
-		task.cancel()
 	}
 	hosts := make([]*terminalhost.Session, 0, len(e.terminals))
 	for _, host := range e.terminals {
@@ -683,9 +658,6 @@ func (e *Engine) publishWithEntryOpsLocked(event contracts.Event, delta patchEnt
 			if retain.files {
 				projection.Files = nil
 			}
-			if retain.workflows {
-				projection.WorkflowRuns = nil
-			}
 			if retain.automations {
 				projection.AutomationRuns = nil
 			}
@@ -710,7 +682,7 @@ func (e *Engine) publishWithEntryOpsLocked(event contracts.Event, delta patchEnt
 			} else {
 				retain := e.subscriberCollectionRetention(subID)
 				snapshot := snapshotFor(scope, retain)
-				owned.FilesUnchanged, owned.WorkflowRunsUnchanged, owned.AutomationRunsUnchanged = retain.files, retain.workflows, retain.automations
+				owned.FilesUnchanged, owned.AutomationRunsUnchanged = retain.files, retain.automations
 				owned.MessagesUnchanged = len(scope) == 0
 				owned.Snapshot = &snapshot
 			}

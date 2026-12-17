@@ -6,7 +6,6 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/i18n"
-	"gcode/internal/workflow"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -36,47 +35,6 @@ func (a *App) sessionActivityRow(key, id, title, status string, duration func() 
 	ui.Row().Key(key+":active").Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 		ui.Column().Style(s.MinWidth(0), s.Grow(1)).Children(row)
 		a.sessionTaskStopButton(id, title, stop)
-	})
-}
-
-func (a *App) sessionWorkflowRuns(sessionID string) {
-	var running []contracts.WorkflowRun
-	ended := 0
-	for i := len(a.state.WorkflowRuns) - 1; i >= 0; i-- {
-		run := a.state.WorkflowRuns[i]
-		if run.SessionID != sessionID {
-			continue
-		}
-		if workflow.IsActive(run.Status) {
-			running = append(running, run)
-		} else {
-			ended++
-		}
-	}
-	if len(running)+ended == 0 {
-		return
-	}
-	a.sessionActivitySection("Workflows", func() {
-		if len(running) > 0 {
-			ui.ScrollView().Key("session-workflows:"+sessionID).Style(s.Width(s.Fill), s.MaxHeight(180)).Children(func() {
-				for _, run := range running {
-					status := "Running"
-					if run.Status == contracts.WorkflowStatusPending {
-						status = "Pending"
-					}
-					duration := a.sessionActivityDuration(run.StartedAt, time.Time{})
-					a.sessionActivityRow("session-workflow:"+run.ID, run.ID, run.Name, status, duration,
-						func() { a.openWorkflowRun(run.ID) },
-						func() {
-							a.dispatch(contracts.Command{Kind: "workflow.stop", Workflow: &contracts.WorkflowCommand{RunID: run.ID}})
-						})
-				}
-			})
-		}
-		if ended > 0 {
-			a.controlSessionActivityGroup("Ended", ended).Key("session-workflows-ended:" + sessionID).
-				OnClick(func() { a.openWorkflowRuns(sessionID) })
-		}
 	})
 }
 

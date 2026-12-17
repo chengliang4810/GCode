@@ -124,7 +124,7 @@ func TestSessionEncodingSharesOnlyIdenticalExecutionViews(t *testing.T) {
 	history := []model.Message{
 		{Role: "assistant", Calls: []model.Call{{ID: "1", Name: "Read", Arguments: "a"}, {ID: "2", Name: "Read", Arguments: "b"}}, Continuation: &continuation},
 		{Role: "tool", CallID: "1", Images: []model.Image{{MIME: "image/png", BlobSHA256: strings.Repeat("a", 64), BlobSize: 8}}},
-		{Role: "tool", CallID: "2", ContextRef: "m2", InputIDs: []string{"user"}},
+		{Role: "tool", CallID: "2", InputIDs: []string{"user"}},
 	}
 	for _, tt := range []struct {
 		name   string
@@ -138,7 +138,6 @@ func TestSessionEncodingSharesOnlyIdenticalExecutionViews(t *testing.T) {
 		}, false},
 		{"continuation removed", func(v []model.Message) []model.Message { v[0].Continuation = nil; return v }, false},
 		{"different image", func(v []model.Message) []model.Message { v[1].Images[0].BlobSHA256 = strings.Repeat("b", 64); return v }, false},
-		{"changed host reference", func(v []model.Message) []model.Message { v[2].ContextRef = "m3"; return v }, false},
 		{"compacted", func(v []model.Message) []model.Message {
 			return []model.Message{{Role: "user", Text: "摘要", Summary: true}, v[2]}
 		}, false},

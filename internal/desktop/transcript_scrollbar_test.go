@@ -5,7 +5,6 @@ import (
 	"math"
 	"testing"
 
-	"gcode/internal/design"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -29,12 +28,11 @@ func TestTranscriptScrollbarTracksConversationPaneEdge(t *testing.T) {
 				a.state.Settings.Appearance.ReduceMotion = true
 				a.state.Messages[a.sessionID] = railFixtureMessages(3)
 				a.state.Revision++
-				a.palette = design.Palette("gcode", dark)
-				tt := ui.NewTester(func() {
-					c := ui.Current()
-					c.SetTheme(a.palette.UI())
-					a.View()
-				}, float32(scene.width), 800)
+				a.state.Settings.Appearance.Mode = "light"
+				if dark {
+					a.state.Settings.Appearance.Mode = "dark"
+				}
+				tt := ui.NewTester(a.View, float32(scene.width), 800)
 				tt.Frame()
 				viewport := a.messages.viewport().bounds
 				pane, ok := tt.Find("Conversation pane")

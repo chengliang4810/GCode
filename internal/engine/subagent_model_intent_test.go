@@ -21,7 +21,6 @@ func TestSubagentModelIntentRequiresDirectHumanInstruction(t *testing.T) {
 	}{
 		{name: "habitual request", input: "让深度评审用 `child/child-model` 模型", want: []subagentModelIntent{{target: "深度评审", modelID: "child/child-model"}}},
 		{name: "only effort", input: "让 reviewer 这次用 high", want: []subagentModelIntent{{target: "reviewer", effort: "high"}}},
-		{name: "team default", input: "这个团队以后让测试员用 child/child-model 模型", want: []subagentModelIntent{{target: "测试员", modelID: "child/child-model", lasting: true}}},
 		{name: "english", input: "Please ask reviewer to use child/child-model, high effort", want: []subagentModelIntent{{target: "reviewer", modelID: "child/child-model", effort: "high"}}},
 		{name: "ordinary tool", input: "让 reviewer 用 Read 查文件"},
 		{name: "supplier id", input: "让 reviewer 用 vendor/private 模型"},

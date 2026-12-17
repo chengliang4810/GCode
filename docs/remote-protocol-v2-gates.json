@@ -26,7 +26,6 @@
     "domainStateMaxBytes": {
       "providers": 524288,
       "plugins": 524288,
-      "workflows": 524288,
       "default": 65536
     },
     "scopeSessions": 128,

@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"gcode/internal/appinfo"
-	"gcode/internal/privacy"
 )
 
 // Client owns the shared outbound HTTP transport, not Agent execution state.
@@ -58,8 +57,6 @@ type adapter interface {
 type Gateway struct {
 	SingleAttempt        bool
 	WireCaptureDirectory string
-	Privacy              privacy.Settings
-	PrivacyReport        func(privacy.Report)
 	http                 *http.Client
 	provider             Provider
 	target               adapterTarget
@@ -251,10 +248,6 @@ func (g *Gateway) StreamWithAttempts(ctx context.Context, input Request, emit fu
 	if err != nil {
 		return Result{}, err
 	}
-	body, err = g.maskRequest(ctx, body)
-	if err != nil {
-		return Result{}, err
-	}
 	endpoint, err := providerEndpoint(g.provider.BaseURL, g.adapter.path())
 	if err != nil {
 		return Result{}, err
@@ -370,7 +363,7 @@ func (g *Gateway) streamAttempt(ctx context.Context, input Request, emit func(De
 		return result, status, providerHTTPError(response, "model request failed", g.provider.APIKey)
 	}
 	streamStarted := time.Now()
-	result, callErr = g.decodePrivateStream(response.Body, emit)
+	result, callErr = decodeStream(response.Body, g.adapter.decoder(), emit)
 	if result.FirstTokenObserved {
 		result.FirstTokenLatency += streamStarted.Sub(started)
 	}

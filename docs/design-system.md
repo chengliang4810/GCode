@@ -12,7 +12,7 @@ GCode 已经有一套可用的桌面设计基础，但它分成两层：几何�
 
 1. 专用文本输入和搜索框：标准输入已迁移到 `designsystem.TextInput` / `TextArea`，命令面板和新建项目选择器共用 `SearchHeader` / `SearchInput`；模型、分支和侧栏等专用输入仍待梳理。
 2. 菜单/列表行：命令和项目结果行已共用 `ResultRow`；模型选择器、分支选择器和会话信息仍有各自配置的按钮行。
-3. 弹窗和浮层：设置编辑弹窗已有共享实现，但普通重命名、删除确认、工作流保存、项目选择、图片预览和模型/分支浮层仍有独立的 `DialogBase` 或手写浮层框架。
+3. 弹窗和浮层：设置编辑弹窗已有共享实现，但普通重命名、删除确认、项目选择、图片预览和模型/分支浮层仍有独立的 `DialogBase` 或手写浮层框架。
 
 迁移应先建立无业务状态的原语，再迁移重复调用方；页面仍只拥有状态、稳定 key、布局和类型化回调。移动端不能直接套用桌面 token 或桌面控件。
 
@@ -45,11 +45,11 @@ GCode 已经有一套可用的桌面设计基础，但它分成两层：几何�
 
 `select.go` 提供 `Select`、`SelectTrigger`、`SelectButton`、`SelectPopup` 和 `SelectItem`，调用方保留绑定值、选项内容和选择回调；项目弹层、设置页和其他既有选择器使用同一弹层样式。
 
-`slider.go` 提供 `StepSlider` 和 `HorizontalScrollbar`，分别用于设置页刻度滑块及表格、工作流横向滚动；值和滚动范围由调用方管理。
+`slider.go` 提供 `StepSlider` 和 `HorizontalScrollbar`，分别用于设置页刻度滑块及表格横向滚动；值和滚动范围由调用方管理。
 
 `switch.go` 提供桌面专用 `Switch`；桌面的 `controlSwitch` 只解析当前主题、材质与减少动画偏好，组件负责绘制和交互，调用方负责保存。其 `SwitchAppearance` 接收桌面 palette，不供移动端直接使用。
 
-`row.go` 提供 `RowButton`、`PromptChoice` 和团队成员行变体 `TeamMemberRow`；资源、技能、工作流、团队和选择菜单使用共享的行按钮外观，内容与动作仍由调用方提供。
+`row.go` 提供 `RowButton` 和 `PromptChoice`；资源、技能和选择菜单使用共享的行按钮外观，内容与动作仍由调用方提供。
 
 `composer.go` 提供模型和推理入口共用的 `ComposerTrigger` 及两种语义变体，尺寸和间距由 `design.ComposerTrigger()` 维护，调用方负责标签、提示、内容和点击行为。
 
@@ -74,7 +74,7 @@ GCode 已经有一套可用的桌面设计基础，但它分成两层：几何�
 
 ### 3.1 基础层（可以下沉）
 
-基础层只负责外观、几何、可访问属性的默认值和 UI 事件，不拥有保存、网络、会话、模型或工作流状态。
+基础层只负责外观、几何、可访问属性的默认值和 UI 事件，不拥有保存、网络、会话或模型状态。
 
 - 桌面：按钮、图标按钮、输入框/文本区、选择器触发器和选项、复选框、开关、滑块、菜单行、弹窗表面。
 - 移动：手机顶栏/底栏、点按按钮、卡片/卡片行、字段、开关和消息操作。
@@ -100,10 +100,10 @@ GCode 已经有一套可用的桌面设计基础，但它分成两层：几何�
 - 主聊天/侧聊/composer：`chat.go`、`composer_*.go`、`transcript*.go`；
 - 模型和项目选择：`model_picker.go`、`model_catalog.go`、`project_picker.go`、`project_select.go`；
 - 侧栏和会话信息：`sidebar_*.go`、`session_info.go`、`session_activity.go`；
-- 工作流、自动化、团队：`workflow_*.go`、`automations.go`、`team_*.go`；
+- 自动化：`automations.go`；
 - 移动端页面：`phone_settings.go`、`projects.go`、`session_workspace.go`、`devices.go`、`target.go`。
 
-页面可以组合共享控件，但不应把 `settings.update`、provider save、workflow save 或核心命令写进共享组件。
+页面可以组合共享控件，但不应把 `settings.update`、provider save 或核心命令写进共享组件。
 
 ## 4. 分散的交互和 token 缺口
 
@@ -114,7 +114,7 @@ GCode 已经有一套可用的桌面设计基础，但它分成两层：几何�
 标准输入原语已经完成第一轮收拢：
 
 - `internal/designsystem/input.go` 的 `TextInput` 和 `TextArea` 统一读取 `Controls()` 的 `InputHeight`、`InputRadius`、padding、字体和 border；多行文本区的高度仍由页面布局决定；
-- 对话查找（`internal/desktop/find.go`）、会话重命名（`overlays.go`）、工作流保存（`workflow_save.go`）以及设置、目标、问题、团队等页面已使用 `designsystem.TextInput`/`designsystem.TextArea`；
+- 对话查找（`internal/desktop/find.go`）、会话重命名（`overlays.go`）以及设置、目标、问题等页面已使用 `designsystem.TextInput`/`designsystem.TextArea`；
 - `internal/desktop/settings_controls.go` 中原来的 `controlTextInput`/`controlTextArea` 已删除，密钥输入的 `controlSecretInput` 直接包装 `designsystem.TextInput`；
 - `control_gate_test.go` 已覆盖标准 `ui.TextInput`/`ui.TextArea` 的直接调用和 `designsystem.TextInput`/`TextArea` 的视觉覆盖，普通 `ui.TextInput`/`ui.TextArea` 不应再回到页面代码。
 
@@ -151,7 +151,6 @@ GCode 已经有一套可用的桌面设计基础，但它分成两层：几何�
 - `model_picker.go`：reasoning trigger、fast mode toggle；
 - `session_info.go`：branch changes 按钮行；
 - `transcript.go`、`transcript_blocks.go`：文件/agent 动作按钮；
-- `workflow_timeline.go`、`workflow_run.go`：ledge lamp 和 workflow pill；
 - `composer_footer_usage.go`、`composer_footer_git.go`：账号/ref 动作行。
 
 这里有些是专用绘制（例如 composer stop/fast mode），不应机械替换；先将标准“图标 + 28/24 DIP 命中区 + tooltip + focus/pressed”提取到设计系统，再保留专用绘制作为明确变体。
@@ -163,7 +162,6 @@ GCode 已经有一套可用的桌面设计基础，但它分成两层：几何�
 - `overlays.go`：会话重命名和错误提示；
 - `sidebar_actions.go`：删除会话、重命名/删除项目；
 - `project_picker.go`：新建项目选择器；
-- `workflow_save.go`、`workflow_settings.go`：工作流保存和运行配置；
 - `settings_background.go`、`settings.go`：背景裁剪和主题导入等专用对话；
 - `media.go`、`transcript_table.go`：图片/表格预览；
 - `model_picker.go`、`composer_footer_git.go`、`composer_footer_usage.go`：模型、ref、用量浮层。
@@ -172,7 +170,7 @@ GCode 已经有一套可用的桌面设计基础，但它分成两层：几何�
 
 ### 4.5 卡片、徽章和浮层表面（优先级 P2）
 
-`Radius(8/10/12)`、`Padding(10/12/16/20/24)` 和半透明背景仍散落在 `session_info.go`、`workflow_*.go`、`team_ui.go`、`overlays.go`、`model_picker.go`、`project_picker.go` 以及多份 `settings_*.go`。这部分先做使用清单，不立即抽象成一个泛化 Card：
+`Radius(8/10/12)`、`Padding(10/12/16/20/24)` 和半透明背景仍散落在 `session_info.go`、`overlays.go`、`model_picker.go`、`project_picker.go` 以及多份 `settings_*.go`。这部分先做使用清单，不立即抽象成一个泛化 Card：
 
 - 资源卡、指标面板、对话气泡和模型/项目浮层的语义不同；
 - 只有当同一几何和状态在两个以上业务域重复时，才新增有名字的 surface/card 变体；
@@ -195,8 +193,8 @@ GCode 已经有一套可用的桌面设计基础，但它分成两层：几何�
 
 1. 继续梳理第 4.1 节的 `TextInputBase` 专用输入：分别确认搜索、行内重命名、路径编辑的绑定、提交/取消快捷键、焦点恢复和滚动定位；不要用普通 `TextInput` 覆盖这些业务行为。
 2. 命令面板与新建项目选择器已共用搜索头行；继续评估模型选择器、ref 选择器的搜索及 `MenuRow`/`ListRow` 是否适合共享语义变体。
-3. 将标准图标按钮的命中区、tooltip、focus/pressed/disabled 状态放入设计系统；composer stop、fast mode、workflow pill 等保留专用变体。
-4. 以 `settingsEditorDialog` 为参考抽取“表面 + 标题 + 内滚动 + 固定操作栏”，迁移工作流保存、会话重命名和侧栏确认弹窗；先保留各页面的焦点和关闭回调。
+3. 将标准图标按钮的命中区、tooltip、focus/pressed/disabled 状态放入设计系统；composer stop、fast mode 等保留专用变体。
+4. 以 `settingsEditorDialog` 为参考抽取“表面 + 标题 + 内滚动 + 固定操作栏”，迁移会话重命名和侧栏确认弹窗；先保留各页面的焦点和关闭回调。
 5. 对菜单搜索、选择器 popup、项目菜单统一 `designsystem.SelectPopup`、`designsystem.SelectItem`、`controlMenuSearch` 的几何，删除重复的 popup padding/radius。
 
 ### P2：清理 token 缺口和领域组件边界
@@ -205,7 +203,7 @@ GCode 已经有一套可用的桌面设计基础，但它分成两层：几何�
 
 1. 统计并归类剩余 `Radius`、`Padding`、`Gap`、`Height` 和 `Size` 字面量；只把出现于多个业务域且语义相同的值加入 `Controls()` 或新的语义 token。
 2. 将 `settings_controls.go` 中纯视觉、跨页面的部分逐步移到 `internal/designsystem`；`controlTodo*`、`controlComposer*` 等保留在 desktop，除非出现第二个真正独立的调用域。
-3. 让设置页、聊天、工作流、团队和资源页复用同一套共享组件回归；验证布局、可访问名称、tooltip、拖拽和键盘路径，而不只验证截图。
+3. 让设置页、聊天和资源页复用同一套共享组件回归；验证布局、可访问名称、tooltip、拖拽和键盘路径，而不只验证截图。
 4. 移动端只做自身 `mobile/theme.go`/`mobile/controls.go` 的重复清理。除 `internal/i18n` 和语义名称外，不建立桌面/移动控件的共享视觉 token。
 
 ## 6. 外部参考和采用方式
@@ -229,7 +227,7 @@ GCode 已经有一套可用的桌面设计基础，但它分成两层：几何�
 ### 不在本计划内
 
 - 不把桌面和移动端合成一套视觉系统；
-- 不为了“复用”把会话、模型、工具、工作流或保存逻辑放进 UI 组件；
+- 不为了“复用”把会话、模型、工具或保存逻辑放进 UI 组件；
 - 不以单张截图证明全桌面迁移完成；自动化输入只证明 MyGo 事件/无障碍路径；
 - 不新增与当前需求无关的兼容字段、旧 UI 回退或迁移格式；
 - 不把领域专用绘制强行改成普通按钮，也不以组件数量替代用户可观察行为的验证。

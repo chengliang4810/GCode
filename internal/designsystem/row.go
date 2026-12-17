@@ -18,9 +18,3 @@ func RowButton() ui.Element {
 func PromptChoice(selected bool) ui.Element {
 	return RowButton().Style(style.Gap(design.Controls().ButtonGap), style.When(selected, style.Background(style.Palette.SurfaceHover)))
 }
-
-// TeamMemberRow keeps the wider content spacing used by team member rows.
-// It is a semantic variant so the page does not own row appearance geometry.
-func TeamMemberRow() ui.Element {
-	return RowButton().Style(style.Gap(design.Controls().TeamMemberGap))
-}

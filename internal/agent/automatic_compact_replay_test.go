@@ -61,7 +61,7 @@ func TestAutomaticCompactReplay(t *testing.T) {
 		summaryInput = contextTokens(r)
 		return model.Result{Message: model.Message{Text: strings.Repeat("测", 3000)}}, nil
 	}}
-	view, _, _, err := automaticCompact(t.Context(), backend, req, nil, limits, pressure, false)
+	view, _, err := automaticCompact(t.Context(), backend, req, limits, pressure, false)
 	if err != nil {
 		t.Fatal(err)
 	}

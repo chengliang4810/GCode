@@ -83,7 +83,7 @@ func actionableQueueRow(row contracts.QueuedMessage) bool {
 		return false
 	}
 	switch row.Source {
-	case "subagent", "hook", contracts.WorkflowResultSource:
+	case "subagent", "hook":
 		return false
 	default:
 		return true
@@ -434,7 +434,7 @@ func (l *link) childConversations(parentID string) []contracts.Session {
 	defer l.mu.Unlock()
 	var children []contracts.Session
 	for _, session := range l.mirror.state.Sessions {
-		if session.ParentSessionID == parentID && session.ManagedExecution() && session.SubagentType != contracts.SubagentWorkflow {
+		if session.ParentSessionID == parentID && session.ManagedExecution() {
 			children = append(children, session)
 		}
 	}

@@ -80,12 +80,6 @@ func (p composerSurfaceProps) isRunning() bool {
 func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 	c := ui.Current()
 	prompt := a.preparePromptEditor(p)
-	if !p.editing {
-		ui.Dynamic(func() {
-			a.transcriptUpdates().Get()
-			a.predictionBubbles(p)
-		})
-	}
 	hero := func() bool { return p.hero != nil && p.hero() }
 	radius := func() float32 {
 		if hero() {
@@ -321,15 +315,10 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			input.DrawOver(func(_ *ui.Painter, bounds ui.Rect) { p.input.bounds = bounds })
 			defaultPlaceholder := tr("Do anything…")
 			ui.Text(func() string {
-				a.transcriptUpdates().Get()
 				prompt.doc.Version()
 				composing := preedit.Get() != ""
-				suggestion := a.inlinePrediction(p)
 				if prompt.doc.Text().Len() != 0 || composing {
 					return ""
-				}
-				if suggestion != "" {
-					return suggestion + "  ⇥"
 				}
 				return defaultPlaceholder
 			}).Style(shaping, s.TextColor(a.palette.Faint), s.SingleLine(true), s.Dynamic(func() s.Attr {
@@ -366,7 +355,6 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			controls.Children(func() {
 				if !p.editing {
 					p.controls.modelTrigger()
-					a.optimizeButton(p)
 					p.controls.reasoningTrigger()
 				}
 			})

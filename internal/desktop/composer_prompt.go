@@ -3,7 +3,6 @@ package desktop
 import (
 	"fmt"
 	"runtime"
-	"slices"
 	"strings"
 	"unicode"
 
@@ -11,7 +10,6 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
-	"gcode/internal/workflow"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
@@ -33,10 +31,6 @@ type promptShape struct {
 	width, ascent float32
 }
 
-// workflowCommandName 是内置工作流命令的名字。它是保留字：同名用户命令
-// 既不列出也不展开。
-const workflowCommandName = "workflow"
-
 // TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 // TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // Document owns text, atomic references, selection and attributed undo.
@@ -57,8 +51,7 @@ type promptEditor struct {
 	// blockedReason is the inline reason the send key last met. It holds only
 	// while the composer still reports that reason, so fixing the condition
 	// clears it on the next snapshot without a timer or a toast.
-	blockedReason   *ui.Signal[string]
-	teamChoiceScope string
+	blockedReason *ui.Signal[string]
 }
 
 func (a *App) promptReferenceLabel(ref contracts.PromptReference) string {
@@ -70,10 +63,6 @@ func (a *App) promptReferenceLabel(ref contracts.PromptReference) string {
 			return a.t("Goal mode")
 		case "compact":
 			return a.t("Compact")
-		case "team-creator":
-			return a.t("Create team")
-		case workflowCommandName:
-			return a.t("Workflow")
 		}
 	}
 	return ref.Label
@@ -268,10 +257,6 @@ func (a *App) promptChoices(trigger, query, sessionID string) []promptChoice {
 		builtin("init", "Create workspace instructions")
 		builtin("goal", "Start a goal")
 		builtin("compact", "Compact conversation context")
-		builtin("team-creator", "Build a team you can reuse")
-		if workflowCommandOffered(a.state.Settings.WorkflowMode) {
-			builtin(workflowCommandName, "Design and run a workflow")
-		}
 		for _, entry := range a.state.UserResources.Commands {
 			if entry.Enabled && !builtinCommandName(entry.Name) {
 				add("command", entry.Name, entry.Name, entry.Description)
@@ -290,13 +275,6 @@ func (a *App) promptChoices(trigger, query, sessionID string) []promptChoice {
 			}
 		}
 		projectID := a.promptProjectID(sessionID)
-		for _, team := range a.state.TeamTemplateChoices[contracts.TeamTemplateChoiceScope(sessionID, projectID)] {
-			label := a.t("Global team")
-			if team.Scope == "project" {
-				label = a.t("Project team")
-			}
-			add("team", team.ID, team.Name, label)
-		}
 		pluginLabel, sessionLabel := a.t("Plugin"), a.t("Conversation")
 		for _, plugin := range a.state.Plugins.Installed {
 			if plugin.Enabled {
@@ -399,18 +377,6 @@ func (a *App) promptInput(focused bool, p composerSurfaceProps, s *promptEditor)
 	s.end = end
 	s.choices = a.promptChoices(s.trigger, s.query, p.controls.sessionID)
 	s.open = ok && s.preedit == "" && start == end && (focused || s.menuFocused) && s.dismissed != s.signature()
-	if s.open && s.trigger == "@" {
-		sessionID := p.controls.sessionID
-		projectID := a.promptProjectID(sessionID)
-		scope := contracts.TeamTemplateChoiceScope(sessionID, projectID)
-		if scope != s.teamChoiceScope {
-			s.teamChoiceScope = scope
-			a.dispatch(contracts.Command{Kind: "team.template.choices",
-				Team: &contracts.TeamCommand{SessionID: sessionID, ProjectID: projectID}})
-		}
-	} else {
-		s.teamChoiceScope = ""
-	}
 	if oldStart != s.start || oldEnd != s.end || oldQuery != s.query {
 		s.selected = 0
 	}
@@ -474,18 +440,6 @@ func (a *App) promptKey(p composerSurfaceProps, s *promptEditor, key ui.Key, mod
 	if mods == 0 && (key == ui.KeyUp || key == ui.KeyDown) {
 		return a.browsePromptHistory(s, p.draft, key, font, textWidth)
 	}
-	if mods == 0 && (key == ui.KeyTab || key == ui.KeyEscape) {
-		if suggestion := a.inlinePrediction(p); suggestion != "" && s.doc.Text().Len() == 0 {
-			a.predictions[p.controls.sessionID].dismissed = true
-			if key == ui.KeyTab {
-				s.doc.Insert(a.promptText(suggestion))
-				s.raw = promptCanonical(s.doc.Text())
-				*p.draft = s.raw
-			}
-			a.publishTranscriptUpdates()
-			return true
-		}
-	}
 	if key == ui.KeyEscape && mods == 0 && a.state.Settings.General.StopWithEscape && p.isRunning() && p.onStop != nil {
 		if p.stopping == nil || !p.stopping() {
 			p.onStop()
@@ -524,25 +478,6 @@ func modEnterAccepted(mods ui.Modifiers, goos string) bool {
 
 func (a *App) promptPanel(anchor ui.Element, p composerSurfaceProps, s *promptEditor, focusInput func()) {
 	open := ui.NewSignal(s.open)
-	// The host can deliver team choices after the picker has already opened.
-	ui.Watch(a.transcriptUpdates().Get, func(_, _ uint64) {
-		if !s.open || s.trigger != "@" || s.scope != p.controls.sessionID {
-			return
-		}
-		next := a.promptChoices(s.trigger, s.query, s.scope)
-		if slices.Equal(s.choices, next) {
-			return
-		}
-		selected := 0
-		if s.selected >= 0 && s.selected < len(s.choices) {
-			ref := s.choices[s.selected].ref
-			selected = max(0, slices.IndexFunc(next, func(choice promptChoice) bool {
-				return choice.ref.Kind == ref.Kind && choice.ref.ID == ref.ID
-			}))
-		}
-		s.choices, s.selected = next, selected
-		s.refreshMenu()
-	})
 	ui.Watch(s.menuRevision.Get, func(_, _ uint64) { open.Set(s.open) })
 	ui.Watch(open.Get, func(shown, _ bool) {
 		if !shown && s.open {
@@ -607,16 +542,10 @@ func (a *App) promptPanel(anchor ui.Element, p composerSurfaceProps, s *promptEd
 // 同名用户命令既不列出也不展开，插件不能顶替它们的含义。
 func builtinCommandName(name string) bool {
 	switch name {
-	case "init", "goal", "compact", "team-creator", workflowCommandName:
+	case "init", "goal", "compact":
 		return true
 	}
 	return false
-}
-
-// workflowCommandOffered 报告命令菜单要不要给出工作流入口。关闭模式连
-// 名字都不出现，已有运行仍可查看。
-func workflowCommandOffered(mode string) bool {
-	return workflow.NormalizeMode(mode) != contracts.WorkflowModeDisabled
 }
 
 func promptGlyph(ref contracts.PromptReference) string {
@@ -631,14 +560,9 @@ func promptGlyph(ref contracts.PromptReference) string {
 		return "chat-round-line"
 	case "plugin":
 		return "command"
-	case "team":
-		return "bot"
 	}
 	if ref.ID == "goal" {
 		return "checklist"
-	}
-	if ref.ID == workflowCommandName {
-		return "git-branch"
 	}
 	return "terminal"
 }

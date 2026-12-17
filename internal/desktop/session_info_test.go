@@ -61,8 +61,6 @@ func TestSessionInfoOnlyAggregatesAgents(t *testing.T) {
 					contracts.Session{ID: "active-agent", Title: "Active agent", ParentSessionID: "chat-0", SubagentType: "Explore", SideChat: true, Status: contracts.Working},
 					contracts.Session{ID: "finished-agent", Title: "Finished agent", ParentSessionID: "chat-0", SubagentType: "Explore", SideChat: true, LastOutcome: "completed"},
 					contracts.Session{ID: "ended-agent", Title: "Ended agent", ParentSessionID: "chat-0", SubagentType: "Explore", SideChat: true, Archived: true, LastOutcome: "cancelled"},
-					contracts.Session{ID: "workflow-actor", Title: "Workflow actor", ParentSessionID: "chat-0", SubagentType: contracts.SubagentWorkflow, Status: contracts.Working},
-					contracts.Session{ID: "workflow-descendant", Title: "Workflow descendant", ParentSessionID: "workflow-actor", SubagentType: "Explore", LastOutcome: "completed"},
 					contracts.Session{ID: "ordinary-side", Title: "Ordinary side chat", ParentSessionID: "chat-0", SideChat: true},
 					contracts.Session{ID: "copied-chat", Title: "Copied conversation", ParentSessionID: "chat-0"},
 					contracts.Session{ID: "unrelated-agent", Title: "Unrelated agent", ParentSessionID: "chat-1", SubagentType: "Explore"},
@@ -96,7 +94,7 @@ func TestSessionInfoOnlyAggregatesAgents(t *testing.T) {
 				if err := tt.Click("Ended"); err != nil {
 					t.Fatal(err)
 				}
-				if a.workspace.ActiveKind() != "session-agents" || tt.HasText("Finished agent") || tt.HasText("Workflow actor") {
+				if a.workspace.ActiveKind() != "session-agents" || tt.HasText("Finished agent") {
 					t.Fatal("expected a separate agent directory tab without an inline list")
 				}
 				directory := ui.NewTester(a.workspace.View, float32(int(width)), 900)
@@ -106,7 +104,7 @@ func TestSessionInfoOnlyAggregatesAgents(t *testing.T) {
 						t.Fatalf("missing %q", label)
 					}
 				}
-				for _, label := range []string{"Ordinary side chat", "Copied conversation", "Unrelated agent", "Side chat agent", "Workflow actor", "Workflow descendant", "Fork chat", "SIDE CHATS"} {
+				for _, label := range []string{"Ordinary side chat", "Copied conversation", "Unrelated agent", "Side chat agent", "Fork chat", "SIDE CHATS"} {
 					if _, ok := directory.Find(label); ok {
 						t.Fatalf("unexpected %q", label)
 					}

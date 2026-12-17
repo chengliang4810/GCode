@@ -466,6 +466,9 @@ func (a *App) palettePaneRows(rows *[]paletteRow, section, query string) {
 // what a drop of the same payload would not.
 func (a *App) runPaneCommand(c *ui.Context, command string) bool {
 	switch {
+	case command == "pane:undo":
+		a.undoPaneLayout(c)
+		return true
 	case command == "pane:move":
 		leaves := worklayout.Leaves(a.paneRegion().tree)
 		if len(leaves) < 2 {
@@ -818,8 +821,6 @@ func settingsScent(section string) string {
 		return "model provider api key endpoint 模型 供应商 接口 密钥"
 	case "Memory":
 		return "memory remember 记忆 记住"
-	case "Privacy":
-		return "privacy data telemetry 隐私 数据"
 	case "About":
 		return "about version update 关于 版本"
 	case "Archived sessions":

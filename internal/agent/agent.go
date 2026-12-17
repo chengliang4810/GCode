@@ -68,11 +68,7 @@ type Options struct {
 	ValidateTool   func(context.Context, model.Call, json.RawMessage) error
 	Checkpointing  func() bool
 	ReplaceContext func([]model.Message) error
-	// Memory is a worker-owned snapshot; nil keeps ordinary compaction.
-	// ReplaceMemory atomically persists both the view and archive before use.
-	Memory        *ContextMemory
-	ReplaceMemory func([]model.Message, ContextMemory) error
-	Emit          func(Event) error
+	Emit           func(Event) error
 	// Pending drains steering at step boundaries, and follow-ups only at idle.
 	Pending func(idle bool) []model.Message
 	// BeforeStep (idle after a final answer) and Idle control execution without
@@ -106,26 +102,6 @@ func Run(ctx context.Context, options Options) (runErr error) {
 		}
 	}()
 	request := options.Request
-	if options.Memory != nil {
-		if options.ReplaceMemory == nil {
-			return errors.New("context memory requires durable replacement")
-		}
-		request.History = model.CloneMessages(request.History)
-		AssignContextRefs(request.History)
-		if err := options.ReplaceMemory(request.History, *options.Memory); err != nil {
-			return err
-		}
-		request.System += contextMemoryInstructions
-		commit := func(history []model.Message, state ContextMemory) error {
-			if err := options.ReplaceMemory(history, state); err != nil {
-				return err
-			}
-			request.History, *options.Memory = history, state
-			request.ContextChange = "compacted"
-			return nil
-		}
-		options.Tools = append(append([]Tool(nil), options.Tools...), contextMemoryTools(&request, options.Memory, commit)...)
-	}
 	turnID := hookUUID()
 	request.Tools = nil
 	tools := map[string]Tool{}
@@ -149,9 +125,6 @@ func Run(ctx context.Context, options Options) (runErr error) {
 		return prepareToolResult(ctx, options.StoreToolOutput, request.History, call, message)
 	}
 	record := func(message model.Message) error {
-		if options.Memory != nil && message.ContextRef == "" {
-			message.ContextRef = "m_" + hookUUID()
-		}
 		if err := options.Record(message); err != nil {
 			return err
 		}
@@ -206,9 +179,6 @@ func Run(ctx context.Context, options Options) (runErr error) {
 			prepared, err = prepareInputImages(ctx, request.History[:initialUserIndex], prepared)
 			if err != nil {
 				return err
-			}
-			if options.Memory != nil && prepared.ContextRef == "" {
-				prepared.ContextRef = "m_" + hookUUID()
 			}
 			request.History[initialUserIndex] = prepared
 			if options.CommitPreparedInput != nil {
@@ -294,8 +264,7 @@ func Run(ctx context.Context, options Options) (runErr error) {
 			limits = options.ContextLimits()
 		}
 		pressure, source, reportedInput := measureContext(request, limits)
-		canCompact := limits.Window > 0 && len(request.History) >= minimumCompactMessages &&
-			(options.Memory != nil && options.ReplaceMemory != nil || options.Memory == nil && options.ReplaceContext != nil)
+		canCompact := limits.Window > 0 && len(request.History) >= minimumCompactMessages && options.ReplaceContext != nil
 		if canCompact && (overflowErr != nil || pressure >= compactThreshold(limits)) {
 			before, err := applyHook(HookInput{Event: contracts.HookPreCompact, Trigger: "auto"})
 			if err != nil {
@@ -305,7 +274,7 @@ func Run(ctx context.Context, options Options) (runErr error) {
 				if err := options.Emit(Event{Kind: "context.compacting", Text: fmt.Sprintf("usage=%d threshold=%d source=%s provider_overflow=%t", pressure, compactThreshold(limits), source, overflowErr != nil)}); err != nil {
 					return err
 				}
-				compacted, nextMemory, summary, err := automaticCompact(ctx, options.Model, request, options.Memory, limits, pressure, overflowErr != nil)
+				compacted, summary, err := automaticCompact(ctx, options.Model, request, limits, pressure, overflowErr != nil)
 				if ctx.Err() != nil {
 					return ctx.Err()
 				}
@@ -321,12 +290,7 @@ func Run(ctx context.Context, options Options) (runErr error) {
 						return fmt.Errorf("%w (%d/%d): %w", ErrContextBudget, reportedInput, limits.Window, err)
 					}
 				} else {
-					if options.Memory != nil {
-						if err := options.ReplaceMemory(compacted, nextMemory); err != nil {
-							return err
-						}
-						*options.Memory = nextMemory
-					} else if err := options.ReplaceContext(compacted); err != nil {
+					if err := options.ReplaceContext(compacted); err != nil {
 						return err
 					}
 					request.History = compacted
@@ -356,18 +320,6 @@ func Run(ctx context.Context, options Options) (runErr error) {
 		}
 		if request.ContextChange == "" && needsCompactionBaseline(request.History) {
 			request.ContextChange = "compacted"
-		}
-		if options.Memory != nil && estimateMessages(request.History) >= max(50000, options.Memory.NextNudge) {
-			message := model.Message{Role: "user", Text: "<system-reminder>Context has grown by about 50K tokens. Use ContextStatus and CompressContext to summarize completed work while retaining constraints and evidence. Recover exact details with SearchContext and DecompressContext when needed.</system-reminder>"}
-			if err := record(message); err != nil {
-				return err
-			}
-			next := *options.Memory
-			next.NextNudge = estimateMessages(request.History) + 50000
-			if err := options.ReplaceMemory(request.History, next); err != nil {
-				return err
-			}
-			*options.Memory = next
 		}
 		// The checklist lives in the history, not in a separate store: rebuild
 		// it each round so reminders and the stop check track real progress.

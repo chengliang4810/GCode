@@ -15,7 +15,7 @@ import (
 	"gcode/internal/storage"
 )
 
-func TestProjectDeleteRemovesSessionWorkflowLogs(t *testing.T) {
+func TestProjectDeleteRemovesSessionLogs(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
 	ctx := t.Context()
@@ -35,9 +35,6 @@ func TestProjectDeleteRemovesSessionWorkflowLogs(t *testing.T) {
 		t.Fatal(err)
 	}
 	session := state.Sessions[0]
-	if err := storage.AppendWorkflowLog(core.storage, session.StorageRootID, session.ID, "run-test", []byte("test\n")); err != nil {
-		t.Fatal(err)
-	}
 	if err := core.storage.RequestDirectory(filepath.Join(t.TempDir(), "custom")); err != nil {
 		t.Fatal(err)
 	}

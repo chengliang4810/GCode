@@ -85,7 +85,7 @@ func (e *Engine) deferGoalQuestion(ctx context.Context, run *activeRun, pages []
 	checkpoint := e.goalCheckpointLocked(run.goal)
 	for questionID, owner := range checkpoint.Questions {
 		if owner.EffectKey == "" && owner.Permission == "" && owner.TodoID == run.goalTodoID {
-			if question := e.lookupTeamQuestionLocked(sessionID, questionID); question != nil && !question.Resolved {
+			if question := e.lookupQuestionLocked(sessionID, questionID); question != nil && !question.Resolved {
 				return questionID, nil
 			}
 		}
@@ -122,7 +122,7 @@ func (e *Engine) goalPermission(ctx context.Context, run *activeRun, key string,
 		if owner.Permission != key || owner.Used {
 			continue
 		}
-		question := e.lookupTeamQuestionLocked(sessionID, id)
+		question := e.lookupQuestionLocked(sessionID, id)
 		if question == nil || !question.Resolved || len(question.Answers) == 0 ||
 			!slices.Contains(question.Answers[0].Options, hookPermissionAllowOnce) {
 			return false, nil
@@ -154,7 +154,7 @@ func (e *Engine) stageGoalAnswerLocked(command contracts.Command) (string, error
 			return "", errors.New("question belongs to another session")
 		}
 		goal := e.goalLocked(goalScope{sessionID, checkpoint.ID})
-		question := e.lookupTeamQuestionLocked(sessionID, command.ID)
+		question := e.lookupQuestionLocked(sessionID, command.ID)
 		if goal == nil || goal.Status != contracts.GoalActive || question == nil || question.Resolved {
 			return "", errors.New("question is no longer waiting for an answer")
 		}
@@ -202,7 +202,7 @@ func (e *Engine) goalQuestionContextLocked(scope goalScope) string {
 	}
 	var contextRows []questionContext
 	for _, id := range slices.Sorted(maps.Keys(checkpoint.Questions)) {
-		question := e.lookupTeamQuestionLocked(scope.sessionID, id)
+		question := e.lookupQuestionLocked(scope.sessionID, id)
 		if question == nil {
 			continue
 		}
@@ -219,7 +219,7 @@ func (e *Engine) goalPendingQuestionsLocked(scope goalScope) map[string]string {
 	checkpoint := e.goalCheckpointLocked(scope)
 	byItem := map[string]string{}
 	for _, id := range slices.Sorted(maps.Keys(checkpoint.Questions)) {
-		q := e.lookupTeamQuestionLocked(scope.sessionID, id)
+		q := e.lookupQuestionLocked(scope.sessionID, id)
 		if q != nil && !q.Resolved && len(q.Pages) != 0 {
 			owner := checkpoint.Questions[id]
 			current := strings.TrimSpace(q.Pages[0].Question)
@@ -236,7 +236,7 @@ func (e *Engine) closeGoalQuestionsLocked(sessionID string, goal *contracts.Sess
 		return
 	}
 	for id := range e.goalCheckpointLocked(goalScope{sessionID, goal.ID}).Questions {
-		if q := e.lookupTeamQuestionLocked(sessionID, id); q != nil {
+		if q := e.lookupQuestionLocked(sessionID, id); q != nil {
 			q.Resolved = true
 		}
 	}
@@ -249,7 +249,7 @@ func (e *Engine) closeSupersededGoalQuestionsLocked(scope goalScope) {
 		if owner.EffectKey != "" {
 			continue
 		}
-		if q := e.lookupTeamQuestionLocked(scope.sessionID, id); q != nil {
+		if q := e.lookupQuestionLocked(scope.sessionID, id); q != nil {
 			if !q.Resolved || owner.Permission != "" {
 				q.Resolved = true
 				delete(checkpoint.Questions, id)
@@ -257,4 +257,33 @@ func (e *Engine) closeSupersededGoalQuestionsLocked(scope goalScope) {
 		}
 	}
 	e.setGoalCheckpointLocked(scope.sessionID, checkpoint)
+}
+
+func (e *Engine) lookupQuestionLocked(sessionID, questionID string) *contracts.Question {
+	for _, msg := range e.state.Messages[sessionID] {
+		for _, block := range msg.Blocks {
+			if block.Question != nil && block.Question.ID == questionID {
+				return block.Question
+			}
+		}
+	}
+	return nil
+}
+
+// questionWait blocks the tool call until the user answers or the run stops.
+func (e *Engine) questionWait(ctx context.Context, sessionID string, run *activeRun, answer chan []contracts.QuestionAnswer, questionID string) ([]contracts.QuestionAnswer, error) {
+	defer func() {
+		e.mu.Lock()
+		delete(run.answers, questionID)
+		if index := e.sessionIndex(sessionID); index >= 0 {
+			e.state.Sessions[index].Status = contracts.Working
+		}
+		e.mu.Unlock()
+	}()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case value := <-answer:
+		return value, nil
+	}
 }

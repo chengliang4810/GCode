@@ -18,9 +18,6 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 	if err := e.ensureSessionDataLocked(sessionID); err != nil {
 		return err
 	}
-	if e.hasRecoverableTeamTurnLocked(sessionID) {
-		return errors.New("finish the interrupted team turn before compacting its context")
-	}
 	index := e.sessionIndex(sessionID)
 	if index < 0 {
 		return errors.New("select a conversation before compacting")
@@ -41,11 +38,6 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 	var goalInputID string
 	if session.Goal != nil {
 		goalInputID = session.Goal.InitialInputID
-	}
-	hierarchicalContext := e.state.Settings.General.HierarchicalContext
-	var contextMemory agent.ContextMemory
-	if hierarchicalContext {
-		contextMemory = agent.CloneContextMemory(e.contextMemories[sessionID])
 	}
 	prompt := model.ClonePrompt(e.prompts[sessionID])
 	if len(history) < 6 {
@@ -103,19 +95,12 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 		}
 		if err == nil {
 			request := model.Request{System: prompt.System, Tools: prompt.Tools, Effort: prompt.Effort, History: history}
-			if hierarchicalContext {
-				compacted, contextMemory, err = agent.CompactContext(ctx, bound, request, contextMemory)
-			} else {
-				compacted, err = agent.Compact(ctx, bound, agent.WithoutContextMemory(request), goalInputID)
-			}
+			compacted, err = agent.Compact(ctx, bound, request, goalInputID)
 		}
 		if err == nil {
 			summary := ""
 			if len(compacted) > 0 {
 				summary = compacted[0].Text
-			}
-			if hierarchicalContext && len(contextMemory.Blocks) > 0 {
-				summary = contextMemory.Blocks[len(contextMemory.Blocks)-1].Summary
 			}
 			_, err = invoke(ctx, agent.HookInput{Event: contracts.HookPostCompact, Trigger: "manual", CompactSummary: summary})
 		}
@@ -130,12 +115,8 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 		defer e.mu.Unlock()
 		defer e.evictIdleSessionsLocked()
 		previousContext, previousHistory := e.context[sessionID], e.history[sessionID]
-		previousMemory := e.contextMemories[sessionID]
 		if err == nil {
 			e.context[sessionID] = append(model.CloneMessages(compacted), model.CloneMessages(startupContext)...)
-			if hierarchicalContext {
-				e.contextMemories[sessionID] = contextMemory
-			}
 			e.history[sessionID] = append(e.history[sessionID], model.CloneMessages(startupContext)...)
 		}
 		if index := e.sessionIndex(sessionID); index >= 0 {
@@ -176,7 +157,6 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 		persistErr := e.persistLocked(sessionID)
 		if persistErr != nil {
 			e.context[sessionID], e.history[sessionID] = previousContext, previousHistory
-			e.contextMemories[sessionID] = previousMemory
 			e.state.Messages[sessionID][len(e.state.Messages[sessionID])-1].Blocks[0].Text = "Context compaction could not be saved: " + persistErr.Error()
 			if e.state.Settings.General.Language == "zh-CN" {
 				e.state.Messages[sessionID][len(e.state.Messages[sessionID])-1].Blocks[0].Text = "上下文压缩未保存：" + persistErr.Error()
@@ -198,9 +178,6 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 			if index := e.sessionIndex(sessionID); index >= 0 && !e.state.Sessions[index].Archived {
 				handoffErr = e.startAutomaticLocked(e.state.Sessions[index], "")
 			}
-		}
-		if handoffErr == nil && !e.closed && e.runs[sessionID] == nil {
-			handoffErr = e.handoffWorkflowResultLocked(sessionID)
 		}
 		e.settlePendingGoalResumeLocked(sessionID, handoffErr)
 	}()

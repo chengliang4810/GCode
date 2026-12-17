@@ -19,7 +19,7 @@ func (s *State) tabTitle(tab surface) string {
 	switch tab.kind {
 	case "goal":
 		return s.t("Goal") + ": " + tab.title
-	case "files", "changes", "history", "picker", "terminal", "background-tasks", "session-agents", "team":
+	case "files", "changes", "history", "picker", "terminal", "background-tasks", "session-agents":
 		return s.t(tab.title)
 	}
 	return tab.title

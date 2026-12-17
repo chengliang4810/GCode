@@ -35,7 +35,6 @@ const (
 	HookTaskCompleted       HookEvent = "TaskCompleted"
 	HookStop                HookEvent = "Stop"
 	HookStopFailure         HookEvent = "StopFailure"
-	HookTeammateIdle        HookEvent = "TeammateIdle"
 	HookConfigChange        HookEvent = "ConfigChange"
 	HookCwdChanged          HookEvent = "CwdChanged"
 	HookDirectoryAdded      HookEvent = "DirectoryAdded"
@@ -95,7 +94,7 @@ func HookEvents() []HookEvent {
 		HookUserPromptExpansion, HookMessageDisplay, HookPreToolUse, HookPermissionRequest,
 		HookPermissionDenied, HookPostToolUse, HookPostToolUseFailure, HookPostToolBatch,
 		HookNotification, HookSubagentStart, HookSubagentStop, HookTaskCreated, HookTaskCompleted,
-		HookStop, HookStopFailure, HookTeammateIdle, HookConfigChange, HookCwdChanged,
+		HookStop, HookStopFailure, HookConfigChange, HookCwdChanged,
 		HookDirectoryAdded, HookFileChanged, HookWorktreeCreate, HookWorktreeRemove,
 		HookPreCompact, HookPostCompact, HookPreModelSwitch, HookPostModelSwitch,
 		HookElicitation, HookElicitationResult, HookSessionEnd}
@@ -134,7 +133,7 @@ func HookTypeSupported(event HookEvent, kind string) bool {
 	}
 	return slices.Contains([]HookEvent{HookPermissionDenied, HookPostToolBatch, HookPostToolUse,
 		HookPostToolUseFailure, HookPreToolUse, HookStop, HookSubagentStop, HookTaskCompleted,
-		HookTaskCreated, HookTeammateIdle, HookUserPromptExpansion, HookUserPromptSubmit}, event)
+		HookTaskCreated, HookUserPromptExpansion, HookUserPromptSubmit}, event)
 }
 
 func ValidateHookRules(rules []HookRule) error {
@@ -211,7 +210,7 @@ func hookLiteralMatcher(event HookEvent, matcher string) bool {
 // Events without matchers ignore a configured matcher.
 func HookMatches(event HookEvent, matcher, value string) bool {
 	if slices.Contains([]HookEvent{HookUserPromptSubmit, HookPostToolBatch, HookStop,
-		HookTeammateIdle, HookTaskCreated, HookTaskCompleted, HookWorktreeCreate,
+		HookTaskCreated, HookTaskCompleted, HookWorktreeCreate,
 		HookWorktreeRemove, HookMessageDisplay, HookCwdChanged}, event) || matcher == "" || matcher == "*" {
 		return true
 	}

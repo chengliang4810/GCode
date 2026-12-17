@@ -56,7 +56,6 @@ type ControlTokens struct {
 	ResourceIconSize, BadgePaddingX, BadgePaddingY float32
 	ResourceCardPadding, ResourceCardRadius        float32
 	ResourceCardGap                                float32
-	TeamMemberGap                                  float32
 }
 
 // Controls defines shared component geometry. Change it here rather than in a
@@ -104,7 +103,6 @@ func Controls() ControlTokens {
 		ReorderIndicatorWidth: 2,
 		ResourceIconSize:      36, BadgePaddingX: 6, BadgePaddingY: 2,
 		ResourceCardPadding: 16, ResourceCardRadius: 12, ResourceCardGap: 12,
-		TeamMemberGap: 8,
 	}
 }
 

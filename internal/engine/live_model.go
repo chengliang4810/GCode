@@ -56,7 +56,6 @@ type sessionModel struct {
 	sessionID  string
 	run        *activeRun
 	trackReply bool
-	source     string
 }
 
 func (m sessionModel) selectionLocked() (contracts.Session, model.Provider, model.Model, error) {
@@ -77,7 +76,7 @@ func (m sessionModel) contextLimits() agent.ContextLimits {
 	session, provider, selected, _ := m.selectionLocked()
 	// Invalid configuration is reported at the request boundary.
 	effort, _ := selected.ResolveEffort(session.ReasoningLevel)
-	limits := agent.ContextLimits{Window: selected.ContextWindow, MaxOutput: selected.RequestOutputLimit(provider.Protocol, false), ModelKey: model.ContextKey(provider, selected, effort, m.core.state.Settings.Privacy)}
+	limits := agent.ContextLimits{Window: selected.ContextWindow, MaxOutput: selected.RequestOutputLimit(provider.Protocol, false), ModelKey: model.ContextKey(provider, selected, effort)}
 	return limits
 }
 
@@ -111,7 +110,6 @@ func (m sessionModel) streamTarget(ctx context.Context, request model.Request, e
 		e.mu.Unlock()
 		return model.Result{}, err
 	}
-	gateway.SingleAttempt = m.source == string(contracts.PredictNextPrompt)
 	if m.trackReply && emit != nil {
 		messages := e.state.Messages[session.ID]
 		if index := m.run.messageIndex; index < len(messages) && messages[index].ID == m.run.messageID && messages[index].ModelID != session.ModelID {
@@ -146,6 +144,6 @@ func (m sessionModel) streamTarget(ctx context.Context, request model.Request, e
 	}
 	bound := meteredModel{inner: gateway, core: e, sessionID: session.ID, turnID: m.run.id, provider: provider, modelID: selected.ID}
 	result, err := bound.Stream(ctx, request, emit)
-	result.ContextModelKey = model.ContextKey(provider, selected, effort, gateway.Privacy)
+	result.ContextModelKey = model.ContextKey(provider, selected, effort)
 	return result, err
 }

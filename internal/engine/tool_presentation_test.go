@@ -28,8 +28,6 @@ func TestToolPresentationDecodesReadableFieldsAndPreservesArguments(t *testing.T
 		{"create goal", "goal_create", `{"objective":"  Verify the login fix\nRun the regression tests.  "}`, "", "Verify the login fix Run the regression tests."},
 		{"invalid create goal", "goal_create", `{"objective":`, "", ""},
 		{"agent", "Agent", `{"description":"Inspect layout","prompt":"Check the controls"}`, "Check the controls", "Inspect layout"},
-		{"create team", "TeamCreate", `{"name":"Review team"}`, "", "Review team"},
-		{"team task", "TeamTask", `{"title":"Inspect layout","task_id":"internal-id"}`, "", "Inspect layout"},
 		{"fetch", "WebFetch", `{"url":"https://example.test/docs"}`, "", "https://example.test/docs"},
 		{"web", "WebSearch", `{"query":"Go documentation"}`, "", "Go documentation"},
 		{"mcp", "mcp__files__read_text", `{"path":"README.md"}`, "", "files: read_text"},
@@ -66,8 +64,7 @@ func TestBuiltinToolInventoryHasReadableCategories(t *testing.T) {
 }
 
 func TestHostToolInventoryHasReadableTitles(t *testing.T) {
-	names := []string{"ReadSession", "ContextStatus", "CompressContext", "SearchContext", "DecompressContext"}
-	names = append(names, teamToolNames...)
+	names := []string{"ReadSession"}
 	for _, name := range names {
 		call := toolPresentation(model.Call{Name: name, Arguments: "{}"}, "", time.Time{})
 		label, _, _, ok := transcript.Title(contracts.Block{Tool: &call})
@@ -222,24 +219,5 @@ func TestReadLineCountFollowsTheTypedResult(t *testing.T) {
 		if got := readLineCount(test.data); got != test.want {
 			t.Fatalf("%s: readLineCount = %d, want %d", test.name, got, test.want)
 		}
-	}
-}
-
-// 工作流工具行：参数里的脚本不当摘要，结果里的名字和运行身份才是。
-func TestWorkflowToolPresentationKeepsTheRowShort(t *testing.T) {
-	started := time.Now()
-	call := model.Call{ID: "call", Name: "CreateWorkflow", Arguments: `{"script":"{\"phases\":[]}","name":"Review","question":"Run it?"}`}
-	tool := toolPresentation(call, "", started)
-	if tool.Kind != contracts.ToolWorkflow || tool.Summary != "Review" || tool.Args != call.Arguments {
-		t.Fatalf("the tool row keeps its name and its raw arguments: %+v", tool)
-	}
-	workflowToolPresentation(&tool, map[string]any{"run_id": "workflow-run-1", "name": "Review"})
-	if tool.Summary != "Review" {
-		t.Fatalf("a started run is named by the run: %+v", tool)
-	}
-	// 运行编号不是名字：引擎按运行注册表补名字，补不到就留空。
-	byRun := toolPresentation(model.Call{ID: "call", Name: "GetWorkflowRun", Arguments: `{"run_id":"workflow-run-2"}`}, "", started)
-	if byRun.Summary != "" {
-		t.Fatalf("a run read must not be named by the run id: %+v", byRun)
 	}
 }

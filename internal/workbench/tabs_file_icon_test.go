@@ -19,7 +19,7 @@ func TestTabStripFitsNonFileTitles(t *testing.T) {
 		viewport          int
 		capped            bool
 	}{
-		{"session", "Workflow draft review", "light", 280, false},
+		{"session", "Draft review notes", "light", 280, false},
 		{"browser", "Project documentation", "dark", 320, false},
 		{"terminal", strings.Repeat("Long command ", 8), "dark", 280, true},
 	} {

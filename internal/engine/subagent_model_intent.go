@@ -13,12 +13,11 @@ import (
 
 type subagentModelIntent struct {
 	target, modelID, effort string
-	lasting                 bool
 }
 
 var (
-	chineseModelRequest = regexp.MustCompile(`^(?:请\s*)?(?:(?:这个|当前)?团队\s*(以后|之后|后续)\s*(?:都\s*)?)?(?:让|叫|派)\s*(.+?)\s*(?:这次|本次|以后|之后|后续)?\s*(?:改用|使用|走|选|用)\s*(.+)$`)
-	englishModelRequest = regexp.MustCompile(`(?i)^(?:please\s+)?(?:(for this team from now on)[, ]+)?(?:have|let|ask|tell)\s+(.+?)\s+(?:(?:for this task|this time|from now on)\s+)?(?:to\s+)?(?:switch to|use|run on)\s+(.+)$`)
+	chineseModelRequest = regexp.MustCompile(`^(?:请\s*)?(?:让|叫|派)\s*(.+?)\s*(?:这次|本次|以后|之后|后续)?\s*(?:改用|使用|走|选|用)\s*(.+)$`)
+	englishModelRequest = regexp.MustCompile(`(?i)^(?:please\s+)?(?:have|let|ask|tell)\s+(.+?)\s+(?:(?:for this task|this time|from now on)\s+)?(?:to\s+)?(?:switch to|use|run on)\s+(.+)$`)
 	englishModelFor     = regexp.MustCompile(`(?i)^(?:please\s+)?use\s+(.+?)\s+for\s+(.+)$`)
 	modelRequestParts   = regexp.MustCompile(`[。；;!！]+`)
 	effortPrefix        = regexp.MustCompile(`(?i)^(?:思考强度|思考档位|推理强度|推理档位|effort)?\s*[:：]?\s*[\x60]?(none|minimal|low|medium|high|xhigh|max)[\x60]?(?:\s*(?:档位|档|effort))?(?:[\s,，:：]|$)`)
@@ -86,24 +85,19 @@ func parseModelRequestClause(clause string) (subagentModelIntent, string) {
 			return subagentModelIntent{}, ""
 		}
 	}
-	var lasting bool
 	var target, operand string
 	if match := chineseModelRequest.FindStringSubmatch(clause); match != nil {
-		target, operand = strings.TrimSpace(match[2]), match[3]
-		lasting = match[1] != "" || strings.HasSuffix(target, "以后") || strings.HasSuffix(target, "后续")
+		target, operand = strings.TrimSpace(match[1]), match[2]
 		for _, suffix := range []string{"这次", "本次", "以后", "之后", "后续"} {
 			target = strings.TrimSpace(strings.TrimSuffix(target, suffix))
 		}
-		lasting = lasting || strings.Contains(clause[:len(clause)-len(operand)], "以后") ||
-			strings.Contains(clause[:len(clause)-len(operand)], "后续")
 	} else if match := englishModelRequest.FindStringSubmatch(clause); match != nil {
-		target, operand = match[2], match[3]
-		lasting = match[1] != "" || strings.Contains(lower, "from now on")
+		target, operand = match[1], match[2]
 	} else if match := englishModelFor.FindStringSubmatch(clause); match != nil {
 		target, operand = match[2], match[1]
 	}
 	target = strings.Trim(strings.TrimSpace(target), "`\"'“”‘’「」")
-	return subagentModelIntent{target: target, lasting: lasting}, strings.TrimSpace(operand)
+	return subagentModelIntent{target: target}, strings.TrimSpace(operand)
 }
 
 func parseModelRequestOperand(operand string, names []string) (modelID, effort string) {
@@ -179,7 +173,7 @@ func requestedSubagentIntent(intents []subagentModelIntent, names ...string) (su
 		if !slices.ContainsFunc(names, func(name string) bool { return strings.EqualFold(intent.target, name) }) {
 			continue
 		}
-		if found.target != "" && (found.modelID != intent.modelID || found.effort != intent.effort || found.lasting != intent.lasting) {
+		if found.target != "" && (found.modelID != intent.modelID || found.effort != intent.effort) {
 			return subagentModelIntent{}, fmt.Errorf("ambiguous model request for %q; ask the user which model and effort to use", intent.target)
 		}
 		found = intent

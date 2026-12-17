@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
-	"gcode/internal/design"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -67,19 +66,18 @@ func TestTranscriptStreamingKeepsHistoryAnchor(t *testing.T) {
 				a := testApp(t, "transcript")
 				a.selectSession("chat-0")
 				a.state.Settings.Appearance.ReduceMotion = true
+				a.state.Settings.Appearance.Mode = "light"
+				if dark {
+					a.state.Settings.Appearance.Mode = "dark"
+				}
 				a.expanded["session-info-user"], a.expanded["session-info"] = true, false
-				a.palette = design.Palette("gcode", dark)
 				history := railFixtureMessages(32)
 				reply := &history[len(history)-1]
 				reply.Blocks = []contracts.Block{{ID: "active-text", Kind: "text", Text: "FINAL REPLY"}}
 				reply.Streaming = true
 				a.state.Messages[a.sessionID] = history
 				a.state.Revision++
-				tt := ui.NewTester(func() {
-					c := ui.Current()
-					c.SetTheme(a.palette.UI())
-					a.View()
-				}, float32(width), 720)
+				tt := ui.NewTester(a.View, float32(width), 720)
 				tt.Frame()
 				a.messages.jump(13*15, s.Start, false)
 				tt.Advance(32 * time.Millisecond)

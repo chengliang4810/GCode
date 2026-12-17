@@ -185,7 +185,7 @@ func (e *Engine) runHookRunner(session contracts.Session, run *activeRun, rules 
 				input.AgentTranscriptPath = childPath
 			}
 		}
-		result, err := e.runTeamHook(ctx, session, input, runner.Run)
+		result, err := runner.Run(ctx, input)
 		result = e.redactHookResult(contracts.HookRule{}, result)
 		redactionsMu.Lock()
 		currentRedactions := make([]func(string) string, 0, len(redactions))
@@ -238,7 +238,6 @@ func (e *Engine) rejectHookInputLocked(sessionID, inputID string, run *activeRun
 	})
 	// Rebuild after rejection so compacted context cannot retain denied input.
 	e.context[sessionID] = model.CloneMessages(e.history[sessionID])
-	delete(e.contextMemories, sessionID)
 	delete(run.pending, inputID)
 	if goal := e.goalLocked(run.goal); goal != nil {
 		if goal.InitialInputID == inputID {

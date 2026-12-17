@@ -41,10 +41,6 @@ func runtimeSettingsTestApp(t *testing.T) (*App, *engine.Engine) {
 	if app.errorText != "" {
 		t.Fatal(app.errorText)
 	}
-	// This fixture renders settings without a native window. Keep the read-only
-	// team catalog settled so its first-frame request cannot replace
-	// test-owned language/model projections with a core snapshot.
-	app.teamTemplatesUI.loadedKey = "global|"
 	app.palette = design.Palette("gcode-dark", true)
 	return app, core
 }
@@ -107,7 +103,7 @@ func TestGeneralSettingsWorktreeBranchPrefix(t *testing.T) {
 				app.settingsView()
 			}, 690, 1000)
 			for _, edit := range []struct{ input, want string }{
-				{"team/task/", "team/task"}, {"bad prefix", "team/task"}, {"", ""},
+				{"feat/task/", "feat/task"}, {"bad prefix", "feat/task"}, {"", ""},
 			} {
 				if err := tt.Click("Edit worktree branch prefix"); err != nil {
 					t.Fatal(err)

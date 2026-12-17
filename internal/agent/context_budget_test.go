@@ -28,7 +28,7 @@ func TestPredictiveCompactionCannotFitAnOversizedProtectedTail(t *testing.T) {
 		return model.Result{}, nil
 	}}
 	limits := ContextLimits{Window: 2000, MaxOutput: 100}
-	view, _, _, err := automaticCompact(t.Context(), client, request, nil, limits, contextTokens(request), false)
+	view, _, err := automaticCompact(t.Context(), client, request, limits, contextTokens(request), false)
 	if err == nil || !strings.Contains(err.Error(), "protected context") || view != nil {
 		t.Fatalf("expected the planner to reject the fold, got %d messages and error %v", len(view), err)
 	}

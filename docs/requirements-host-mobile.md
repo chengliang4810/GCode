@@ -12,8 +12,6 @@
 
 - **2026-12-11 裁剪**：删除虚拟路由、灵动岛和调用轨迹。执行使用宿主配置的具体模型。自动化、系统通知与模型用量统计继续提供。
 
-- **2026-12-11 团队管理**：桌面侧栏提供独立团队入口。团队成员由宿主的团队 JSON 定义，包含姓名、角色、头像和提示词。设置页的「子智能体」独立管理对话委派。
-
 ## 1. 目标（两部分）
 
 1. **Linux 平台无界面运行**：同一 Go 核心作为宿主，桌面端与移动端通过网络接入，
@@ -179,7 +177,7 @@ D-3 落地的口径是**一次性切换，不留迁移窗口**：RM2 上线后 `
   与 `command.applied` 回执帧（≤512 B、无状态、按会话过滤，R14 已在 gates.json 标 implemented）；
   `state.changed` 站点从 12 个降到 **1 个**（其余各自声明域）。
 - **未完成**：残存的 1 个 `state.changed`（项目/供应商/文件树/存储重试）与 12 个尚无补丁域的区段
-  （Projects/Runtime/RepoRefs/ModelRequests/UserResources/PrivacyModels/CustomProviders 等，RM4/RM5 收口）；
+  （Projects/Runtime/RepoRefs/ModelRequests/UserResources/CustomProviders 等，RM4/RM5 收口）；
   `GET /v1/state/{domain}` 已完成（RM4，2026-11-25）；桌面 `error` 帧展示分支未做；settings/metrics 仍整域。
 - **设计结论（实测字节）**：整域替换打不住 R1（2 KiB）。`sessions` 4 条即 2.3 KB、12 条 7 KB；
   `settings` 4 KB（与会话数无关）；`metrics` 12 会话 14 KB。条目级 `ops` 已落地（2026-11-25），
@@ -189,8 +187,8 @@ D-3 落地的口径是**一次性切换，不留迁移窗口**：RM2 上线后 `
 
 ### 8.1.1 与 main 的两套省字节机制如何共存（2026-11-30 同步后）
 
-main 在同期加了另一套优化：按订阅者记录 `files`/`workflowRuns`/`automationRuns` 的已交付代次，
-未变的集合在整份快照里省略，并用 `filesUnchanged`/`workflowRunsUnchanged`/`automationRunsUnchanged`
+main 在同期加了另一套优化：按订阅者记录 `files`/`automationRuns` 的已交付代次，
+未变的集合在整份快照里省略，并用 `filesUnchanged`/`automationRunsUnchanged`
 显式声明（`internal/engine/performance.go`）。两套机制的关系已经固定，别再改回来：
 
 - **一帧只有一种权威形状**：`Patch` 与 `Snapshot` 互斥。已登记域的 kind 发补丁；未登记或编码失败的
@@ -200,7 +198,7 @@ main 在同期加了另一套优化：按订阅者记录 `files`/`workflowRuns`/
   `patchAllLocked` 补丁重同步已删除——两套恢复形态只会让客户端多一条不可测的路径。
 - `attachments.released`（main 新增的释放帧）已登记 `attachments` 域。
 - **帧折叠只有一个入口**：`contracts.FoldEvent` 把 `patch` 或 `snapshot` 折进客户端状态；
-  部分快照按 `filesUnchanged`/`workflowRunsUnchanged`/`automationRunsUnchanged` 保留本地集合。
+  部分快照按 `filesUnchanged`/`automationRunsUnchanged` 保留本地集合。
   桌面应用器（`internal/desktop/app.go`）与远程镜像（`internal/remote/client.go`）都调用它，
   Go+MyGo 移动端也走同一入口。2026-11-30 修正：远程镜像曾把"没变"读成"清空"。
   2026-12-01 增补：`messages` 也有同样的坑——没有会话 scope 的订阅者收到的正文必然为空，

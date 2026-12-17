@@ -162,43 +162,30 @@ func TestInputImagesReappearAfterActualCompaction(t *testing.T) {
 }
 
 func TestCompactionRetainsPixelsNeededBySurvivingReferences(t *testing.T) {
-	for _, hierarchical := range []bool{false, true} {
-		name := "full summary"
-		if hierarchical {
-			name = "hierarchical fold"
-		}
-		t.Run(name, func(t *testing.T) {
-			picture := attachmentImage(t, 3, 2)
-			history := contextMemoryHistory()
-			history[2].Images = []model.Image{picture}
-			last := len(history) - 1
-			latest := history[last]
-			latest.Images = []model.Image{picture}
-			duplicate, err := prepareInputImages(t.Context(), history[:last], latest)
-			if err != nil || len(duplicate.Images) != 0 || len(duplicate.ImageRefs) != 1 {
-				t.Fatal("test input was not deduplicated", err)
-			}
-			history[last] = duplicate
-			original := model.CloneMessages(history)
-			var compacted []model.Message
-			if hierarchical {
-				compacted, _, err = foldContext(history, ContextMemory{}, 1, 3, "Image inspected.")
-			} else {
-				compacted, err = Compact(t.Context(), testModel{stream: func(model.Request) (model.Result, error) {
-					return model.Result{Message: model.Message{Role: "assistant", Text: "Image inspected."}}, nil
-				}}, model.Request{History: history}, "")
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			retained := compacted[len(compacted)-1]
-			if len(retained.Images) != 1 || retained.Images[0] != picture || !strings.Contains(retained.Text, "restored here") {
-				t.Fatal("compaction removed the image needed by the latest question")
-			}
-			if !reflect.DeepEqual(history, original) {
-				t.Fatal("compaction changed the source history or archive")
-			}
-		})
+	picture := attachmentImage(t, 3, 2)
+	history := compactionFixtureHistory()
+	history[2].Images = []model.Image{picture}
+	last := len(history) - 1
+	latest := history[last]
+	latest.Images = []model.Image{picture}
+	duplicate, err := prepareInputImages(t.Context(), history[:last], latest)
+	if err != nil || len(duplicate.Images) != 0 || len(duplicate.ImageRefs) != 1 {
+		t.Fatal("test input was not deduplicated", err)
+	}
+	history[last] = duplicate
+	original := model.CloneMessages(history)
+	compacted, err := Compact(t.Context(), testModel{stream: func(model.Request) (model.Result, error) {
+		return model.Result{Message: model.Message{Role: "assistant", Text: "Image inspected."}}, nil
+	}}, model.Request{History: history}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	retained := compacted[len(compacted)-1]
+	if len(retained.Images) != 1 || retained.Images[0] != picture || !strings.Contains(retained.Text, "restored here") {
+		t.Fatal("compaction removed the image needed by the latest question")
+	}
+	if !reflect.DeepEqual(history, original) {
+		t.Fatal("compaction changed the source history")
 	}
 }
 

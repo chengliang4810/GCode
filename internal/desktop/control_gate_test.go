@@ -90,7 +90,7 @@ type settingsControlInspector struct {
 var designSystemControls = map[string]bool{
 	"Button": true, "TextButton": true, "InlineIconButton": true, "TextInput": true, "TextArea": true, "ComposerTextArea": true, "Checkbox": true,
 	"CheckboxOption": true, "Switch": true, "SearchHeader": true, "SearchInput": true,
-	"ResourceListRow": true, "RowButton": true, "PromptChoice": true, "TeamMemberRow": true,
+	"ResourceListRow": true, "RowButton": true, "PromptChoice": true,
 	"ComposerTrigger": true,
 	"ResultRow":       true,
 	"Select":          true, "SelectTrigger": true, "SelectButton": true,
@@ -663,7 +663,6 @@ func TestInspectSettingsControlsDesignSystemButton(t *testing.T) {
 		{"resource row appearance", `ds.ResourceListRow(c, border).Gap(4)`, 1},
 		{"row button appearance", `ds.RowButton(c).Padding(4)`, 1},
 		{"prompt choice appearance", `ds.PromptChoice(c, selected).Background(red)`, 1},
-		{"team member row appearance", `ds.TeamMemberRow(c).Gap(4)`, 1},
 		{"composer model trigger appearance", `ds.ComposerTrigger(c, ds.ComposerModelTrigger, active, hover).Padding(4)`, 1},
 		{"composer reasoning trigger appearance", `ds.ComposerTrigger(c, ds.ComposerReasoningTrigger, active, hover).Radius(4)`, 1},
 		{"result row appearance", `ds.ResultRow(c, ds.CommandPaletteResultRow, 30, selected, selection, hover).Gap(4)`, 1},

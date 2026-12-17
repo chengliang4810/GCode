@@ -78,15 +78,10 @@ func scanPatchSites(t *testing.T) []patchSite {
 var residualSites = map[string]map[string]int{
 	// executeCommand 尾部里写不出域的分支（项目、供应商、文件树、会话存储重试）。
 	"state.changed": {"commands.go": 1, "user_resources.go": 1},
-	// Team state and templates are not represented in the patch protocol yet.
-	"team.changed":           {"team_leader.go": 1, "team_scheduler.go": 2, "team_transaction.go": 1},
-	"team.templates.changed": {"team_choices.go": 1, "team_transaction.go": 1},
 	// 技能/命令/MCP 配置与测试状态：UserResources 没有补丁域。
 	"user.resources.changed": {"commands.go": 1, "user_resources.go": 4},
 	// storage.change 改 Runtime。
 	"storage.changed": {"commands.go": 1},
-	// 隐私模型状态表。
-	"privacy.models.changed": {"privacy.go": 3},
 	// Git 引用刷新：RepoRefs + Projects。
 	"git.refs.changed": {"worktree.go": 2},
 	// 供应商模型检查与抓取进度：customProviders。

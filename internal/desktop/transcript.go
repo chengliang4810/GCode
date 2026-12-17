@@ -115,7 +115,6 @@ func (a *App) transcriptRowView(pane transcriptPane, entries []contracts.Message
 			switch {
 			case row.User:
 				a.userMessage(message)
-				a.teamTranscriptCard(message)
 			case row.Message < 0:
 				// The pane's working row holds only the trailer below.
 			case row.Bare:
@@ -128,7 +127,6 @@ func (a *App) transcriptRowView(pane transcriptPane, entries []contracts.Message
 					} else {
 						a.activityGroup(block, message, "", pane.scroll)
 					}
-					a.workflowActivityCards(pane.session, block.Activity, layout.width)
 				} else if block.Block != nil {
 					body := message
 					body.Streaming = message.Streaming && block.Block.ID == pane.cache.streamingText
@@ -142,10 +140,6 @@ func (a *App) transcriptRowView(pane transcriptPane, entries []contracts.Message
 				if !message.Streaming {
 					a.replyFileSummary(message)
 					a.transcriptFooter(message, func() bool { return a.transcriptEntryHovered(pane.scope, message.ID) })
-				}
-				a.workflowCompletionCards(message, layout.width)
-				if workflowLaunchBlock(message.Blocks) == "" {
-					a.workflowRunCards(message.ID, layout.width)
 				}
 			}
 			if workingGroup {

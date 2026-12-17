@@ -49,7 +49,7 @@ func TestWorktreeDataDirectoryRealGitAndRestart(t *testing.T) {
 		t.Fatalf("project Git detection failed: %+v", project)
 	}
 	settings := before.Settings
-	settings.General.WorktreeBranchPrefix = "team/task"
+	settings.General.WorktreeBranchPrefix = "worktree/task"
 	if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestWorktreeDataDirectoryRealGitAndRestart(t *testing.T) {
 	after := waitIdle(t, core, summary.Sessions[0].ID)
 	session := after.Sessions[0]
 	if filepath.Dir(session.CWD) != filepath.Join(store.Directory(), "worktrees", filepath.Base(repository)) || session.CWD == repository ||
-		session.Branch != "team/task/"+filepath.Base(session.CWD) || session.WorktreeID == "" || session.SourceContext == nil ||
+		session.Branch != "worktree/task/"+filepath.Base(session.CWD) || session.WorktreeID == "" || session.SourceContext == nil ||
 		session.SourceContext.CWD != session.CWD || session.SourceContext.CheckoutID != session.WorktreeID {
 		t.Fatalf("checkout selection did not reach session execution: %+v", session)
 	}

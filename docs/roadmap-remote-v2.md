@@ -319,7 +319,7 @@ RM1a 落地时作用域机制还不存在（RM2 才有），`/v1/health` 先用�
 | 扇出 | `internal/engine/engine.go` + `internal/remote/` | 引擎每个事件只构造**一次类型化** `contracts.PatchSet`，按订阅者声明的形态分派；**`encoding/json` 与 `gzip` 只出现在 `internal/remote`**，引擎发布路径不得出现 `json.Marshal`（持久化用的 json 不受影响）。远程层按不同 scope 各编码一次并广播字节；`origin` 只加在帧外层，不进持久化 |
 | 上限 | `internal/remote/protocol.go`、`internal/remote/server.go`、`internal/remote/auth.go` | `maxStreamsPerDevice`（4）与 `maxDevices`（16）进路由表与常量表；超额 `429` + 类型化原因；`Engine.Subscribe` 的订阅数由服务端先行限流（现状 `subs` 是无上限 map，每订阅 1 MiB 待发预算） |
 | 桌面宿主 | `internal/desktop/sidebar_view.go`（`92-103` 的 480×160 手机弹窗）、`internal/desktop/settings_connection.go`、`cmd/gcode-server/main.go` | D-2 落点：手机弹窗提供"允许手机连接"开关（**默认关闭**）与监听地址/指纹展示；开启时调 RM2 已抽出的 `remote.CheckListenerSecurity`，非回环无 TLS 仍拒绝启动；桌面侧远程服务实例复用同一 `internal/remote.Server`，不新增第二条监听实现 |
-| 其余域 | `internal/engine/*` | `goal`/`workflow`/`tasks`/`terminals`/`projects`/`providers`/`catalog`/`settings`/`plugins`/`integrations`/`automations`/`storage` 共 12 域条目化 |
+| 其余域 | `internal/engine/*` | `goal`/`tasks`/`terminals`/`projects`/`providers`/`catalog`/`settings`/`plugins`/`integrations`/`automations`/`storage` 共 11 域条目化 |
 | 并发写 | `internal/remote/server.go` | 变更类命令接受 `expectedRevision`；整域写入不符 → `409 stale-revision` + 最新补丁；正文追加不加锁 |
 | 客户端 | `internal/appconfig/connection.go`、`internal/desktop/settings_connection.go` | `connections.json` 多宿主记录与列表 UI；**切换仍重启生效**，文案写清 |
 | 文档 | `docs/backend-v1.md`、协议页 §5.3/§8 | 域表补全、并发写语义、多宿主上限与切换语义 |

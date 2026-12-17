@@ -75,9 +75,7 @@ func (s Server) Handler() (http.Handler, error) {
 	s.providerConfigurationHandlers(mux)
 	s.providerLogoHandlers(mux)
 	s.modelMetadataHandlers(mux)
-	mux.HandleFunc("POST "+assistancePath, s.promptAssistance)
 	s.applicationUsageHandlers(mux)
-	s.workflowJournalHandlers(mux)
 	s.instructionHandlers(mux)
 	mux.HandleFunc("GET /v1/snapshot", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(streamEpochHeader, streamID)

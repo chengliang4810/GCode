@@ -12,7 +12,7 @@ func TestDomainValueAndApplyPatchShareOneTable(t *testing.T) {
 		Revision: 7,
 		Sessions: []Session{{ID: "s1", Title: "Source"}},
 		Messages: map[string][]Message{"s1": {{ID: "m1", SessionID: "s1", Role: "user"}}},
-		Settings: Settings{WorkflowMode: "onDemand", SidebarWidth: 320},
+		Settings: Settings{SidebarWidth: 320},
 		Devices:  []Device{{ID: "d1", Name: "Device"}},
 	}
 	for _, domain := range AllPatchDomains {

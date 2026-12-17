@@ -77,7 +77,6 @@ func (e *Engine) startPendingGoalLocked(session contracts.Session) error {
 	}
 	goal.UpdatedAt = time.Now()
 	history, executionContext := e.history[session.ID], e.context[session.ID]
-	memory, hadMemory := e.contextMemories[session.ID]
 	index := e.sessionIndex(session.ID)
 	session.Goal, e.state.Sessions[index].Goal = goal, goal
 	if goal.InitialInputID == "" {
@@ -97,7 +96,6 @@ func (e *Engine) startPendingGoalLocked(session contracts.Session) error {
 			}
 			if e.goalCheckpointLocked(goalScope{session.ID, goal.ID}).OverflowTokens > 0 {
 				e.context[session.ID] = goalRecoveryContext(goal, history)
-				delete(e.contextMemories, session.ID)
 			}
 			message := model.Message{Role: "user", Text: goalContinuation(goal), GoalInputID: goal.InitialInputID}
 			e.history[session.ID] = append(history, checkpoint, message)
@@ -107,9 +105,6 @@ func (e *Engine) startPendingGoalLocked(session contracts.Session) error {
 	if err := e.startLocked(session, previous.ResumeRequestID); err != nil {
 		e.state.Sessions[index].Goal = previous
 		e.history[session.ID], e.context[session.ID] = history, executionContext
-		if hadMemory {
-			e.contextMemories[session.ID] = memory
-		}
 		return err
 	}
 	return nil

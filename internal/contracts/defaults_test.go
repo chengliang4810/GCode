@@ -7,15 +7,14 @@ import "testing"
 func TestSettingsNormalizeFillsUnsetChoicesOnly(t *testing.T) {
 	settings := Settings{}
 	settings.Normalize()
-	if settings.WorkflowMode != DefaultWorkflowMode || settings.General.ThreadNamingModel != DefaultThreadNamingModel {
+	if settings.General.ThreadNamingModel != DefaultThreadNamingModel {
 		t.Fatalf("unset choices were not filled with the current defaults: %+v", settings)
 	}
 	settings = Settings{
-		WorkflowMode: WorkflowModeDisabled,
-		General:      GeneralSettings{ThreadNamingModel: "first-message"},
+		General: GeneralSettings{ThreadNamingModel: "first-message"},
 	}
 	settings.Normalize()
-	if settings.WorkflowMode != WorkflowModeDisabled || settings.General.ThreadNamingModel != "first-message" {
+	if settings.General.ThreadNamingModel != "first-message" {
 		t.Fatalf("saved choices were overwritten: %+v", settings)
 	}
 	settings = Settings{General: GeneralSettings{ThreadNamingModel: "provider/model"}}
@@ -28,7 +27,7 @@ func TestSettingsNormalizeFillsUnsetChoicesOnly(t *testing.T) {
 // 默认值只有一处定义：默认设置本身不能写成与常量不同的字面量。
 func TestDefaultSettingsUsesTheNamedDefaults(t *testing.T) {
 	settings := DefaultSettings()
-	if settings.WorkflowMode != DefaultWorkflowMode || settings.General.ThreadNamingModel != DefaultThreadNamingModel {
+	if settings.General.ThreadNamingModel != DefaultThreadNamingModel {
 		t.Fatalf("default settings drifted from the named defaults: %+v", settings)
 	}
 }

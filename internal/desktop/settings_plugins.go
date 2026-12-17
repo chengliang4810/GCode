@@ -249,7 +249,7 @@ func (a *App) pluginCatalog() {
 				continue
 			}
 			// Catalog search matches plugin names only. Description words repeat across a
-			// marketplace ("code review", "workflow"), so matching them buries the plugin
+			// marketplace ("code review", "testing"), so matching them buries the plugin
 			// whose name actually matches under hundreds of unrelated results.
 			if matchesResource(query, item.Name) {
 				items = append(items, item)

@@ -10,13 +10,9 @@ import (
 // This avoids serializing thousands of historical messages on each UI update.
 func CloneSnapshot(v Snapshot) Snapshot {
 	cloneSnapshotCalls.Add(1)
-	cloneTeams(&v)
 	v.BackgroundTasks = slices.Clone(v.BackgroundTasks)
 	v.Automations = slices.Clone(v.Automations)
 	v.AutomationRuns = slices.Clone(v.AutomationRuns)
-	cloneWorkflowRuns(&v)
-	cloneWorkflowDefinitions(&v)
-	v.PrivacyModels = slices.Clone(v.PrivacyModels)
 	if v.Metrics != nil {
 		source := v.Metrics
 		v.Metrics = make(map[string]ConversationMetrics, len(source))
@@ -89,12 +85,10 @@ func CloneSnapshot(v Snapshot) Snapshot {
 	for i := range v.Providers {
 		v.Providers[i].Models = slices.Clone(v.Providers[i].Models)
 	}
-	v.Settings.Privacy = v.Settings.Privacy.Clone()
 	v.Settings.Shortcuts = slices.Clone(v.Settings.Shortcuts)
 	v.Settings.Subagents = CloneSubagentProfiles(v.Settings.Subagents)
 	v.Settings.Hooks = CloneHookRules(v.Settings.Hooks)
 	v.Settings.ModelPicker.Options = maps.Clone(v.Settings.ModelPicker.Options)
-	v.Settings.PromptOptimizer.Presets = slices.Clone(v.Settings.PromptOptimizer.Presets)
 	v.Settings.ModelPicker.Selections = maps.Clone(v.Settings.ModelPicker.Selections)
 	if v.Settings.WorkspaceLayouts != nil {
 		layouts := make(map[string]WorkspaceLayout, len(v.Settings.WorkspaceLayouts))
@@ -217,53 +211,6 @@ func cloneIntegrations(v IntegrationState) IntegrationState {
 	v.Billing.Subscription = copyPointer(v.Billing.Subscription)
 	v.Billing.Checkout = copyPointer(v.Billing.Checkout)
 	return v
-}
-
-// cloneWorkflowRuns copies every run and its nested slices. The core owns the
-// facts and keeps mutating them in place, so a projection that shared the
-// slices would show half-written runs.
-func cloneWorkflowRuns(v *Snapshot) {
-	v.WorkflowRuns = slices.Clone(v.WorkflowRuns)
-	for i, run := range v.WorkflowRuns {
-		v.WorkflowRuns[i] = CloneWorkflowRun(run)
-	}
-}
-
-// CloneWorkflowRun owns every mutable slice and timestamp pointer in a run.
-func CloneWorkflowRun(run WorkflowRun) WorkflowRun {
-	run.Args = slices.Clone(run.Args)
-	run.Phases = slices.Clone(run.Phases)
-	run.Actors = slices.Clone(run.Actors)
-	run.Questions = slices.Clone(run.Questions)
-	run.Holes = slices.Clone(run.Holes)
-	run.Artifacts = slices.Clone(run.Artifacts)
-	run.Edges = slices.Clone(run.Edges)
-	run.FinishedAt = copyPointer(run.FinishedAt)
-	for i := range run.Phases {
-		run.Phases[i].EnteredAt = copyPointer(run.Phases[i].EnteredAt)
-		run.Phases[i].SettledAt = copyPointer(run.Phases[i].SettledAt)
-	}
-	for i := range run.Actors {
-		run.Actors[i].StartedAt = copyPointer(run.Actors[i].StartedAt)
-		run.Actors[i].FinishedAt = copyPointer(run.Actors[i].FinishedAt)
-	}
-	for i := range run.Questions {
-		run.Questions[i].ResolvedAt = copyPointer(run.Questions[i].ResolvedAt)
-	}
-	for i := range run.Holes {
-		run.Holes[i].FilledAt = copyPointer(run.Holes[i].FilledAt)
-	}
-	return run
-}
-
-// cloneWorkflowDefinitions copies the saved definitions and their programs.
-func cloneWorkflowDefinitions(v *Snapshot) {
-	v.WorkflowDefinitions = slices.Clone(v.WorkflowDefinitions)
-	for i := range v.WorkflowDefinitions {
-		definition := &v.WorkflowDefinitions[i]
-		definition.Program = definition.Program.clone()
-		definition.Arguments = slices.Clone(definition.Arguments)
-	}
 }
 
 func cloneComposerFooterGitSnapshots(v *Snapshot) {

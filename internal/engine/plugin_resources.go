@@ -176,9 +176,6 @@ func buildRuntimeResources(configRoot, runtimeRoot, cwd, sessionID string, bundl
 			{kind: "skills", items: b.Skills},
 		} {
 			for _, c := range group.items {
-				if isProtectedBuiltinSkillName(c.Name) {
-					continue
-				}
 				skill := runtimeSkill{name: c.Name, component: c, bundle: &b, data: data, config: values}
 				if b.Installation != nil {
 					skill.componentID = b.MarkdownComponentID(group.kind, c)
@@ -279,9 +276,6 @@ func buildRuntimeResources(configRoot, runtimeRoot, cwd, sessionID string, bundl
 		if !s.Enabled {
 			continue
 		}
-		if isProtectedBuiltinSkillName(s.ID) {
-			continue
-		}
 		path := filepath.Join(configRoot, "skills", s.ID, "SKILL.md")
 		c, err := plugins.ParseMarkdownText(s.Content, path)
 		if err != nil {
@@ -296,9 +290,6 @@ func buildRuntimeResources(configRoot, runtimeRoot, cwd, sessionID string, bundl
 	}
 	for _, c := range user.Commands {
 		if !c.Enabled {
-			continue
-		}
-		if isProtectedBuiltinSkillName(c.Name) {
 			continue
 		}
 		component, err := plugins.ParseMarkdownText(c.Content, filepath.Join(configRoot, "commands", c.Name+".md"))
@@ -416,9 +407,6 @@ func walkMarkdownResources(directory, kind string, project bool, skip func(strin
 			pathIdentity = filepath.Base(filepath.Dir(relative))
 		}
 		c.Name = plugins.ComponentName(kind, "", pathIdentity, c.Metadata.Name)
-		if isProtectedBuiltinSkillName(c.Name) {
-			return nil
-		}
 		visit(relative, c)
 		return nil
 	})

@@ -74,6 +74,55 @@ func TestEvidenceDirectoryRejectsEscapingSymlink(t *testing.T) {
 	}
 }
 
+func TestEvidenceDirectoryDefaultsToTemporaryEvidenceRoot(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := evidenceDirectory(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved, err := filepath.EvalSymlinks(defaultEvidenceDir()); err == nil && !within(resolved, got) {
+		t.Fatalf("default evidence directory %q is outside %q", got, resolved)
+	}
+	if !within(got, got) || within(root, got) {
+		t.Fatalf("default evidence directory %q leaked into the checkout %q", got, root)
+	}
+	for _, outside := range []string{filepath.Join(os.TempDir(), "gcode-e2e-other")} {
+		if _, err := evidenceDirectory(root, outside); err == nil {
+			t.Fatalf("arbitrary absolute directory %q accepted", outside)
+		}
+	}
+}
+
+func TestPruneRunsKeepsNewestRunsOnly(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{
+		"20261214-100000-1", "20261214-110000-2", "20261214-120000-3",
+		"20261214-130000-4", "20261214-140000-5", "handwritten-notes",
+	} {
+		if err := os.Mkdir(filepath.Join(dir, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := pruneRuns(dir, 2); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var remaining []string
+	for _, entry := range entries {
+		remaining = append(remaining, entry.Name())
+	}
+	want := []string{"20261214-130000-4", "20261214-140000-5", "handwritten-notes"}
+	if !reflect.DeepEqual(remaining, want) {
+		t.Fatalf("remaining=%v; want %v", remaining, want)
+	}
+}
+
 func TestPlatformBuildArguments(t *testing.T) {
 	for _, goos := range []string{"windows", "linux", "darwin"} {
 		t.Run(goos, func(t *testing.T) {

@@ -178,15 +178,11 @@ func startAppReady(t *testing.T, binary, artifacts, phase, data, readyKey string
 
 func startAppWithEnv(t *testing.T, binary, artifacts, phase, data, readyKey string, env []string, extra ...string) *nativeApp {
 	t.Helper()
-	// Most scenarios start after onboarding. Guide scenarios exercise a fresh profile themselves.
 	store, err := storage.Open(storage.Options{Directory: data})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(data, "desktop-guide-completed"), []byte("1\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	return launchApp(t, binary, artifacts, phase, data, readyKey, env, extra...)

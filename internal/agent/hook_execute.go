@@ -156,7 +156,7 @@ func hookFailureBlocks(rule contracts.HookRule, input HookInput) bool {
 		return true
 	}
 	if slices.Contains([]contracts.HookEvent{contracts.HookStop, contracts.HookSubagentStop,
-		contracts.HookTaskCompleted, contracts.HookTeammateIdle}, input.Event) {
+		contracts.HookTaskCompleted}, input.Event) {
 		return false
 	}
 	if rule.OnFailure == "block" && (rule.Type == "command" || rule.Type == "http") {

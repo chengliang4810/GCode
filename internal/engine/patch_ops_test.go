@@ -100,7 +100,6 @@ func (sections patchNamedSections) MarshalJSON() ([]byte, error) {
 		Queue          []contracts.QueuedMessage
 		Automations    []contracts.Automation
 		AutomationRuns []contracts.AutomationRun
-		WorkflowRuns   []contracts.WorkflowRun
 		Terminals      []contracts.Terminal
 		Devices        []contracts.Device
 		Files          []contracts.File
@@ -108,7 +107,7 @@ func (sections patchNamedSections) MarshalJSON() ([]byte, error) {
 		ContextUsage   map[string]contracts.ContextUsage
 	}{sections.Sessions, sections.SessionGroups, sections.Messages,
 		sections.Runs, sections.Queue, sections.Automations, sections.AutomationRuns,
-		sections.WorkflowRuns, sections.Terminals, sections.Devices, sections.Files,
+		sections.Terminals, sections.Devices, sections.Files,
 		sections.Changes, sections.ContextUsage})
 }
 

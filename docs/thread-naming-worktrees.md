@@ -107,7 +107,7 @@ No separate location-change message or history is maintained. Existing environme
 instructions and tools both receive the new CWD, including prompt substitutions.
 
 Queued human inputs resolve their workspace at the next task boundary. Running
-tasks, automatic result continuations, subagents and interrupted team turns never
+tasks, automatic result continuations and subagents never
 move in the middle of their accepted work. Conversations sharing a deleted
 worktree rebind independently. Missing project directories, permission errors,
 non-directory replacements and a checkout now belonging to another repository

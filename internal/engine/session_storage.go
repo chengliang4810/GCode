@@ -15,7 +15,6 @@ import (
 	"strings"
 
 	"gcode/internal/accounting"
-	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 	"gcode/internal/storage"
@@ -42,8 +41,6 @@ type diskState struct {
 }
 
 type sessionDisk struct {
-	Teams              []contracts.TeamRun       `json:"teams,omitempty"`
-	TeamCheckpoint     *teamCheckpoint           `json:"teamCheckpoint,omitempty"`
 	GoalCheckpoint     *goalCheckpoint           `json:"goalCheckpoint,omitempty"`
 	Format             int                       `json:"format"`
 	SessionID          string                    `json:"sessionId"`
@@ -54,7 +51,6 @@ type sessionDisk struct {
 	Context            []model.Message           `json:"context"`
 	ContextFromHistory bool                      `json:"contextFromHistory,omitempty"`
 	ChangeTexts        []storedChangeText        `json:"changeTexts,omitempty"`
-	ContextMemory      agent.ContextMemory       `json:"contextMemory"`
 	Prompt             model.Prompt              `json:"prompt"`
 	Runs               []contracts.Run           `json:"runs"`
 	ModelRequests      []contracts.ModelRequest  `json:"modelRequests"`
@@ -182,10 +178,6 @@ func (e *Engine) installSessionDiskLocked(disk sessionDisk) {
 	session := disk.Session
 	e.state.Messages[session.ID] = disk.Messages
 	e.history[session.ID], e.context[session.ID] = disk.History, disk.Context
-	if e.contextMemories == nil {
-		e.contextMemories = map[string]agent.ContextMemory{}
-	}
-	e.contextMemories[session.ID] = disk.ContextMemory
 	e.prompts[session.ID] = model.ClonePrompt(disk.Prompt)
 	e.state.Runs = slices.DeleteFunc(e.state.Runs, func(run contracts.Run) bool { return run.SessionID == session.ID })
 	e.state.Runs = append(e.state.Runs, disk.Runs...)
@@ -196,12 +188,9 @@ func (e *Engine) installSessionDiskLocked(disk sessionDisk) {
 	e.state.Terminals = append(e.state.Terminals, disk.Terminals...)
 	e.state.Sessions[e.sessionIndex(session.ID)] = disk.Session
 	e.loadedSessions[session.ID] = true
-	e.installTeamSessionLocked(disk)
 	if disk.GoalCheckpoint != nil && session.Goal != nil && disk.GoalCheckpoint.ID == session.Goal.ID {
 		e.setGoalCheckpointLocked(session.ID, *disk.GoalCheckpoint)
 	}
-	// 之前用过工作流的会话不因为重启而失去这个能力。
-	e.activateWorkflowSessionWithHistoryLocked(session.ID)
 	e.reconcileSessionLocked(session.ID)
 }
 
@@ -290,12 +279,10 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		}
 		disk := sessionDisk{
 			Format: engineDiskFormat, SessionID: session.ID, RootID: session.StorageRootID,
-			Teams: e.teamRunsForSessionLocked(session.ID), TeamCheckpoint: e.savedTeamCheckpointLocked(session.ID),
 			Session:  session,
 			Messages: e.state.Messages[session.ID], History: e.history[session.ID], Context: e.context[session.ID],
-			ContextMemory: e.contextMemories[session.ID],
-			Prompt:        model.ClonePrompt(e.prompts[session.ID]),
-			ContextUsage:  e.state.ContextUsage[session.ID],
+			Prompt:       model.ClonePrompt(e.prompts[session.ID]),
+			ContextUsage: e.state.ContextUsage[session.ID],
 		}
 		disk.Session.StorageError = ""
 		disk.Session.ModelRetry = nil

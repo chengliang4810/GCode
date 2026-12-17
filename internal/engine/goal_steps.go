@@ -147,7 +147,7 @@ func (e *Engine) observeGoalToolLocked(run *activeRun, event agent.Event) {
 		return
 	}
 	switch event.Call.Name {
-	case "TodoWrite", "goal_read", "AskUserQuestion", "ContextStatus", "CompressContext", "SearchContext", "DecompressContext":
+	case "TodoWrite", "goal_read", "AskUserQuestion":
 		return
 	}
 	if data, ok := event.Data.(map[string]any); ok {

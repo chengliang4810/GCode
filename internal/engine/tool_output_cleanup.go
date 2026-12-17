@@ -59,9 +59,6 @@ func toolOutputFiles(disk sessionDisk) []string {
 	}
 	addMessages(disk.History)
 	addMessages(disk.Context)
-	for _, block := range disk.ContextMemory.Blocks {
-		addMessages(block.Originals)
-	}
 	for _, run := range disk.Runs {
 		add(run.OutputFile)
 	}

@@ -29,7 +29,7 @@ func (a *App) sections() []string {
 		s = append(s, "Cloud", "Billing")
 	}
 	s = append(s, "Files")
-	return append(s, "Usage statistics", "Privacy", "Archived sessions", "About")
+	return append(s, "Usage statistics", "Archived sessions", "About")
 }
 
 func settingsIcon(section string) string {
@@ -38,8 +38,6 @@ func settingsIcon(section string) string {
 		return "settings"
 	case "Appearance":
 		return "tuning"
-	case "Privacy":
-		return "key-minimalistic"
 	case "Memory":
 		return "floppy-disk"
 	case "Personalization":
@@ -172,8 +170,6 @@ func (a *App) settingsView() {
 					a.dataDirectorySettings()
 				case "Appearance":
 					a.appearanceSettings()
-				case "Privacy":
-					a.privacySettings()
 				case "Memory":
 					a.memorySettings()
 				case "Personalization":
@@ -580,14 +576,6 @@ func (a *App) generalSettings() {
 		})
 	})
 	a.settingsCard(func() {
-		a.settingsRow("Workflows", "On demand makes workflow tools available when you use /workflow. Always on makes them available in every conversation.", func() {
-			a.settingsChoice("Workflows", &a.state.Settings.WorkflowMode, []settingOption{
-				{contracts.WorkflowModeOnDemand, "On demand"},
-				{contracts.WorkflowModeAlwaysOn, "Always on"},
-				{contracts.WorkflowModeDisabled, "Off"},
-			}, nil)
-		})
-		line()
 		a.settingsRow("Subagent concurrency limit", "Maximum simultaneous conversation subagents across this host.", func() {
 			a.settingsPositiveInteger("subagent-concurrency", "Subagent concurrency limit", g.SubagentConcurrencyLimit(), func(value int) {
 				g.SubagentConcurrency = value
@@ -613,10 +601,6 @@ func (a *App) generalSettings() {
 		line()
 		a.settingsRow("Auto-expand tool groups", "Expand the current tool group during a response unless Compact mode is on. Keep manually opened groups open when the response ends.", func() {
 			a.settingsToggle("Auto-expand tool groups", &g.AutoExpandToolGroups)
-		})
-		line()
-		a.settingsRow("Hierarchical context compression", "Keep recoverable summaries of earlier work. Off by default; changes apply to the next run.", func() {
-			a.settingsToggle("Hierarchical context compression", &g.HierarchicalContext)
 		})
 		line()
 		a.settingsRow("Stop agent with Escape", "When no dialog or menu is open.", func() { a.settingsToggle("Stop agent with Escape", &g.StopWithEscape) })
@@ -646,18 +630,26 @@ func (a *App) generalSettings() {
 			})
 		})
 	})
-	a.predictionSettings()
-	a.settingsCard(func() {
-		a.settingsRow("Optimize prompt", "", func() {
-			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-			textButton(tr("Configure")).Key("prompt-optimizer-settings").OnClick(a.showOptimizerSettings)
-		})
-	})
-	a.settingsCard(func() {
-		a.settingsRow("App guide", "", func() {
-			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-			textButton(tr("Open guide")).Key("start-app-guide").OnClick(a.startAppGuide)
-		})
+}
+
+func (a *App) languageChoice() {
+	a.settingsChoice("Language", &a.state.Settings.General.Language, []settingOption{{"zh-CN", "简体中文"}, {"en", "English"}}, nil)
+}
+
+func (a *App) themeChoiceRow(dark bool) {
+	p := &a.state.Settings.Appearance
+	title, value := "Light theme", &p.LightThemeID
+	if dark {
+		title, value = "Dark theme", &p.DarkThemeID
+	}
+	a.settingsRow(title, "", func() {
+		var opts []settingOption
+		for _, theme := range design.Themes() {
+			if (theme.Appearance == "dark") == dark {
+				opts = append(opts, settingOption{theme.ID, theme.Name})
+			}
+		}
+		a.settingsChoice(title, value, opts, func() { p.ThemeID = "" })
 	})
 }
 
@@ -676,9 +668,11 @@ func (a *App) appearanceSettings() {
 			}
 			// TODO(mygo 1.0): controlPreviewButton no longer takes a context: give the key to the element it makes with .Key
 			controlPreviewButton(tr("Appearance ")+tr(choice.label)).Key("appearance-mode-"+choice.value).
-				Role(ui.RoleRadio).Checked(selected).Style(style.Grow(1), style.MinWidth(0)).OnClick(func() {
+				Role(ui.RoleRadio).Checked(selected).FocusBind(a.appearanceFocusSignal(), "appearance-mode-"+choice.value).
+				Style(style.Grow(1), style.MinWidth(0)).OnClick(func() {
 				p.Mode = choice.value
 				p.ThemeID = ""
+				a.appearanceFocusSignal().Set("appearance-mode-" + choice.value)
 				a.saveSettings()
 			}).Children(func() {
 				ui.Column().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
@@ -751,11 +745,14 @@ func (a *App) appearanceSettings() {
 					tokens := design.ApplyAccent(a.palette, choice.value)
 					// TODO(mygo 1.0): controlAccentSwatch no longer takes a context: give the key to the element it makes with .Key
 					controlAccentSwatch(tr(choice.label), tokens, selected, choice.value == "theme").
-						Role(ui.RoleRadio).Checked(selected).OnClick(func() {
-						p.Accent = choice.value
-						accent.Set(choice.value)
-						a.saveSettings()
-					})
+						Key("accent-"+choice.value).Role(ui.RoleRadio).Checked(selected).
+						FocusBind(a.appearanceFocusSignal(), "accent-"+choice.value).
+						OnClick(func() {
+							p.Accent = choice.value
+							accent.Set(choice.value)
+							a.appearanceFocusSignal().Set("accent-" + choice.value)
+							a.saveSettings()
+						})
 				}
 			}).Key("accent-colors").
 				Style(style.Direction(style.Horizontal), style.Gap(8)).Label(tr("Accent color"))

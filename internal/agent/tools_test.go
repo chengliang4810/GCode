@@ -83,7 +83,7 @@ func TestFileWriteToolsStayInsideWorkingDirectory(t *testing.T) {
 
 func TestScopedFileWritesAllowConfiguredResourceRootOnly(t *testing.T) {
 	workspace, configured, outside := t.TempDir(), t.TempDir(), t.TempDir()
-	path := filepath.Join(configured, "teams", "review-team.md")
+	path := filepath.Join(configured, "skills", "review-skill.md")
 	root, err := os.OpenRoot(configured)
 	if err != nil {
 		t.Fatal(err)
@@ -124,7 +124,7 @@ func TestScopedFileWritesAllowConfiguredResourceRootOnly(t *testing.T) {
 		t.Fatalf("outside file was created: %v", err)
 	}
 
-	workspaceRaw, err := json.Marshal(map[string]any{"file_path": "team.md", "content": "workspace"})
+	workspaceRaw, err := json.Marshal(map[string]any{"file_path": "skill.md", "content": "workspace"})
 	if err != nil {
 		t.Fatal(err)
 	}

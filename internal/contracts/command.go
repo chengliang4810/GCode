@@ -13,8 +13,6 @@ import (
 // Clone freezes a command before it crosses a goroutine/queue boundary.
 func (c Command) Clone() Command {
 	c.Automation = copyPointer(c.Automation)
-	c.Workflow = c.Workflow.Clone()
-	c.Team = c.Team.Clone()
 	c.QuestionAnswers = CloneQuestionAnswers(c.QuestionAnswers)
 	c.Plugin = c.Plugin.Clone()
 	c.Resource = c.Resource.Clone()
@@ -35,12 +33,10 @@ func (c Command) Clone() Command {
 	c.Adjustment = copyPointer(c.Adjustment)
 	if c.Settings != nil {
 		v := *c.Settings
-		v.Privacy = v.Privacy.Clone()
 		v.Shortcuts = slices.Clone(v.Shortcuts)
 		v.Subagents = CloneSubagentProfiles(v.Subagents)
 		v.Hooks = CloneHookRules(v.Hooks)
 		v.ModelPicker.Options = maps.Clone(v.ModelPicker.Options)
-		v.PromptOptimizer.Presets = slices.Clone(v.PromptOptimizer.Presets)
 		v.ModelPicker.Selections = maps.Clone(v.ModelPicker.Selections)
 		c.Settings = &v
 	}
@@ -81,100 +77,8 @@ func copyPointer[T any](p *T) *T {
 	return &v
 }
 
-// validateWorkflowCommand rejects an ambiguous workflow payload before any state
-// is mutated. The command kind owns the action; the payload only carries data.
-func validateWorkflowCommand(kind string, w *WorkflowCommand) error {
-	switch kind {
-	case "workflow.run", "workflow.launch":
-		if w.Run == nil {
-			return errors.New("a workflow run request is required")
-		}
-		if kind == "workflow.launch" {
-			// A launch takes its program from the saved definition.
-			if w.Run.DefinitionID == "" {
-				return errors.New("a workflow definition ID is required")
-			}
-			return nil
-		}
-		if len(w.Run.Program.Phases) == 0 {
-			return errors.New("a workflow program with at least one phase is required")
-		}
-		return nil
-	case "workflow.stop":
-		if w.RunID == "" && w.ID == "" {
-			return errors.New("a workflow run ID is required")
-		}
-		return nil
-	case "workflow.retune":
-		if w.Settings == nil {
-			return errors.New("workflow settings are required")
-		}
-		if w.Settings.RunID == "" {
-			return errors.New("a workflow run ID is required")
-		}
-		if !w.Settings.HasModel && !w.Settings.HasConc {
-			return errors.New("a workflow settings change is required")
-		}
-		return nil
-	case "workflow.resolve":
-		if w.Question == nil || w.Question.ID == "" {
-			return errors.New("a workflow question with ID is required")
-		}
-		return nil
-	case "workflow.fill":
-		if w.Hole == nil || w.Hole.ID == "" {
-			return errors.New("a workflow hole with ID is required")
-		}
-		return nil
-	case "workflow.save":
-		if w.Definition == nil {
-			return errors.New("a workflow definition is required")
-		}
-		if strings.TrimSpace(w.Definition.Name) == "" {
-			return errors.New("a workflow name is required")
-		}
-		return nil
-	case "workflow.delete":
-		if w.ID == "" {
-			return errors.New("a workflow definition ID is required")
-		}
-		return nil
-	case "workflow.resume":
-		if w.RunID == "" && w.ID == "" {
-			return errors.New("a workflow run ID is required")
-		}
-		return nil
-	default:
-		return fmt.Errorf("unknown workflow command %q", kind)
-	}
-}
-
 // Validate rejects ambiguous tagged payloads before any state is mutated.
 func (c Command) Validate() error {
-	if strings.HasPrefix(c.Kind, "team.") {
-		if c.Team == nil {
-			return errors.New("team payload is required")
-		}
-		switch c.Kind {
-		case "team.template.list", "team.template.choices", "team.template.save", "team.template.delete":
-			return nil
-		case "team.create":
-			if c.Team.SessionID == "" && c.SessionID == "" {
-				return errors.New("team leader session is required")
-			}
-			return nil
-		case "team.pause", "team.resume", "team.end", "team.send", "team.task", "team.resolve":
-			if c.Team.TeamID == "" {
-				return errors.New("team ID is required")
-			}
-			return nil
-		default:
-			return errors.New("unknown team command")
-		}
-	}
-	if c.Team != nil {
-		return errors.New("team payload does not match command")
-	}
 	if c.Automation != nil && c.Kind != "automation.save" {
 		return errors.New("automation payload does not match command")
 	}
@@ -193,16 +97,6 @@ func (c Command) Validate() error {
 		default:
 			return errors.New("unknown automation command")
 		}
-	}
-
-	if strings.HasPrefix(c.Kind, "workflow.") {
-		if c.Workflow == nil {
-			return errors.New("workflow payload is required")
-		}
-		return validateWorkflowCommand(c.Kind, c.Workflow)
-	}
-	if c.Workflow != nil {
-		return errors.New("workflow payload does not match command")
 	}
 
 	if c.QuestionAnswers != nil && (c.Kind != "request.answer" || c.Text != "") {
@@ -243,11 +137,6 @@ func (c Command) Validate() error {
 		return errors.New("goal edit payload does not match command")
 	}
 	switch c.Kind {
-	case "privacy.model.download", "privacy.model.cancel", "privacy.model.remove":
-		if c.ID != "astrlink-guard" && c.ID != "privacy-filter" {
-			return errors.New("unknown local privacy model")
-		}
-		return nil
 	case "goal.edit":
 		if c.SessionID == "" || c.ID == "" || c.GoalEdit == nil {
 			return errors.New("a session, goal ID and edit payload are required")
@@ -399,9 +288,6 @@ func (c Command) Validate() error {
 	case "settings.update":
 		if c.Settings == nil {
 			return errors.New("settings payload is required")
-		}
-		if err := c.Settings.Privacy.Validate(); err != nil {
-			return err
 		}
 		if err := ValidateHookRules(c.Settings.Hooks); err != nil {
 			return err

@@ -32,8 +32,8 @@ func TestLargeConversationListThroughRelayDoesNotFetchFullSnapshot(t *testing.T)
 			ID: fmt.Sprintf("session-%03d", i), Title: fmt.Sprintf("Conversation %d", i), GroupID: "group-1",
 		})
 	}
-	// Full snapshots also carry workflow history. None of it is needed to list conversations.
-	snapshot.WorkflowRuns = []contracts.WorkflowRun{{ID: "workflow-1", Result: strings.Repeat("workflow history\n", 200_000)}}
+	// Full snapshots also carry automation history. None of it is needed to list conversations.
+	snapshot.AutomationRuns = []contracts.AutomationRun{{ID: "automation-1", Error: strings.Repeat("automation history\n", 200_000)}}
 	handler, err := (remote.Server{Core: firstScreenCore{snapshot: snapshot}, Devices: fixture.devices}).Handler()
 	if err != nil {
 		t.Fatal(err)

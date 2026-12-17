@@ -256,7 +256,7 @@ func parseHookEvaluation(rule contracts.HookRule, output string) (HookResult, er
 	}
 	result := HookResult{Deny: true, Reason: evaluation.Reason}
 	if rule.Type == "prompt" && !rule.ContinueOnBlock && slices.Contains([]contracts.HookEvent{contracts.HookPreToolUse,
-		contracts.HookPostToolUse, contracts.HookTeammateIdle}, rule.Event) {
+		contracts.HookPostToolUse}, rule.Event) {
 		value := false
 		result.Continue, result.StopReason = &value, evaluation.Reason
 	}

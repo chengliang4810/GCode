@@ -78,18 +78,7 @@ func appendDiagnosticLog(store *Store, rootID, directory, name string, line []by
 	return errors.Join(err, file.Close())
 }
 
-// AppendWorkflowLog stores run diagnostics alongside the owning session log.
-func AppendWorkflowLog(store *Store, rootID, sessionID, runID string, line []byte) error {
-	if _, err := sessionLogName(sessionID); err != nil {
-		return err
-	}
-	if !validDiagnosticName(runID) || !filepath.IsLocal(runID+".log") {
-		return errors.New("invalid workflow log identity")
-	}
-	return appendDiagnosticLog(store, rootID, sessionLogDirectory+"/"+sessionID+"/workflow", runID+".log", line)
-}
-
-// RemoveSessionLogs removes session and workflow logs from all registered roots.
+// RemoveSessionLogs removes session logs from all registered roots.
 func RemoveSessionLogs(store *Store, sessionID string) error {
 	var result error
 	for _, root := range store.Roots() {
@@ -118,9 +107,6 @@ func removeSessionLog(store *Store, rootID, sessionID string) error {
 		return err
 	}
 	defer dir.Close()
-	if err := dir.RemoveAll(sessionID); err != nil {
-		return err
-	}
 	info, err := dir.Lstat(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil

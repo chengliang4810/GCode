@@ -119,7 +119,6 @@ func TestMobileChildConversationIsReachableAndReadOnly(t *testing.T) {
 	a.link.mirror.state.Sessions = append(a.link.mirror.state.Sessions,
 		contracts.Session{ID: "s2", ParentSessionID: "s1", SubagentType: "Explorer", Title: "Read the sources"},
 		contracts.Session{ID: "side", ParentSessionID: "s1", SideChat: true, Title: "Side chat"},
-		contracts.Session{ID: "flow", ParentSessionID: "s1", SubagentType: contracts.SubagentWorkflow, Title: "Workflow"},
 	)
 	a.conversationNavigation("s1").draftSignal().Set("Parent draft")
 	tt := ui.NewTester(a.view, 360, 600)
@@ -127,7 +126,7 @@ func TestMobileChildConversationIsReachableAndReadOnly(t *testing.T) {
 	if err := tt.Click("Agents"); err != nil {
 		t.Fatal(err)
 	}
-	if tt.HasText("Side chat") || tt.HasText("Workflow") {
+	if tt.HasText("Side chat") {
 		t.Fatalf("non-agent sessions leaked into Agents: %v", tt.Texts())
 	}
 	if err := tt.Click("Read the sources"); err != nil {

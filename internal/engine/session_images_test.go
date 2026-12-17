@@ -16,7 +16,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 )
@@ -51,7 +50,7 @@ func TestSessionImagesShareWithinRootAndCopyAcrossRoots(t *testing.T) {
 	run(contracts.Command{Kind: "session.create"})
 	parent := core.state.Sessions[0]
 	oldRoot := core.storage.Directory()
-	visible, archived := []byte("prepared image pixels"), []byte("image retained only in the memory block")
+	visible := []byte("prepared image pixels")
 	core.mu.Lock()
 	if err := core.ensureSessionDataLocked(parent.ID); err != nil {
 		core.mu.Unlock()
@@ -59,7 +58,6 @@ func TestSessionImagesShareWithinRootAndCopyAcrossRoots(t *testing.T) {
 	}
 	core.history[parent.ID] = []model.Message{{Role: "user", Text: "read image", UserInput: true, Images: []model.Image{imageFixture(visible)}}}
 	core.context[parent.ID] = model.CloneMessages(core.history[parent.ID])
-	core.contextMemories[parent.ID] = agent.ContextMemory{Blocks: []agent.ContextBlock{{ID: "a", Originals: []model.Message{{Role: "tool", Images: []model.Image{imageFixture(archived)}}}}}}
 	err := core.persistLocked(parent.ID)
 	core.mu.Unlock()
 	if err != nil {
@@ -69,18 +67,16 @@ func TestSessionImagesShareWithinRootAndCopyAcrossRoots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Contains(before, []byte(imageFixture(visible).Data)) || bytes.Contains(before, []byte(imageFixture(archived).Data)) || !bytes.Contains(before, []byte(`"contextFromHistory":true`)) {
+	if bytes.Contains(before, []byte(imageFixture(visible).Data)) || !bytes.Contains(before, []byte(`"contextFromHistory":true`)) {
 		t.Fatal("record contains embedded image bytes or duplicated context")
 	}
 	run(contracts.Command{Kind: "session.branch", ID: parent.ID})
 	sibling := core.state.Sessions[0].ID
 	objects, err := os.ReadDir(filepath.Join(oldRoot, "session-images"))
-	if err != nil || len(objects) != 2 {
-		t.Fatalf("two conversations should share two binary files: %d, %v", len(objects), err)
+	if err != nil || len(objects) != 1 {
+		t.Fatalf("one conversation should store one binary file: %d, %v", len(objects), err)
 	}
-	for _, data := range [][]byte{visible, archived} {
-		requireStoredBytes(t, oldRoot, data)
-	}
+	requireStoredBytes(t, oldRoot, visible)
 
 	next := filepath.Join(home, "second-root")
 	run(contracts.Command{Kind: "storage.change", Path: next})
@@ -95,18 +91,14 @@ func TestSessionImagesShareWithinRootAndCopyAcrossRoots(t *testing.T) {
 	}
 	run(contracts.Command{Kind: "session.delete", ID: parent.ID})
 	waitSessionCleanup(t, core)
-	for _, data := range [][]byte{visible, archived} {
-		requireStoredBytes(t, oldRoot, data)
-		requireStoredBytes(t, next, data)
-	}
+	requireStoredBytes(t, oldRoot, visible)
+	requireStoredBytes(t, next, visible)
 	run(contracts.Command{Kind: "session.delete", ID: sibling})
 	waitSessionCleanup(t, core)
-	for _, data := range [][]byte{visible, archived} {
-		if _, err := os.Stat(imageObjectPath(oldRoot, data)); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("last reference did not release the old root's blob: %v", err)
-		}
-		requireStoredBytes(t, next, data)
+	if _, err := os.Stat(imageObjectPath(oldRoot, visible)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("last reference did not release the old root's blob: %v", err)
 	}
+	requireStoredBytes(t, next, visible)
 	if err := core.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +112,7 @@ func TestSessionImagesShareWithinRootAndCopyAcrossRoots(t *testing.T) {
 	if err := disk.mapImages(reader.resolve); err != nil {
 		t.Fatal(err)
 	}
-	if !disk.History[0].Images[0].Equal(imageFixture(visible)) || !disk.Context[0].Images[0].Equal(imageFixture(visible)) || !disk.ContextMemory.Blocks[0].Originals[0].Images[0].Equal(imageFixture(archived)) {
+	if !disk.History[0].Images[0].Equal(imageFixture(visible)) || !disk.Context[0].Images[0].Equal(imageFixture(visible)) {
 		t.Fatal("cross-root fork lost data or image metadata")
 	}
 }

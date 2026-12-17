@@ -20,8 +20,20 @@ import (
 	"gcode/scripts/frameworkpin"
 )
 
+const (
+	// defaultEvidenceDirName keeps generated evidence outside the checkout so a
+	// full disk can be reclaimed by clearing the system temporary directory.
+	defaultEvidenceDirName = "gcode-desktop-e2e"
+	// evidenceRunsToKeep bounds how many per-run evidence directories survive.
+	evidenceRunsToKeep = 3
+)
+
+// runDirPattern matches the timestamp-prefixed directories os.MkdirTemp creates
+// for a single run, so pruning never deletes unrelated evidence content.
+var runDirPattern = regexp.MustCompile(`^\d{8}-\d{6}-\d+$`)
+
 func main() {
-	out := flag.String("out-dir", "output/desktop-e2e", "Evidence directory within this checkout")
+	out := flag.String("out-dir", "", "Evidence directory; empty uses the system temporary directory")
 	filter := flag.String("run", "TestDesktop", "Go test name expression")
 	timeout := flag.Duration("timeout", 10*time.Minute, "Test suite timeout")
 	native := flag.Bool("native", false, "Open real desktop windows for platform-specific verification")
@@ -46,6 +58,7 @@ type evidence struct {
 	Tests         string   `json:"tests"`
 	Binary        string   `json:"binary"`
 	BinarySHA256  string   `json:"binarySha256,omitempty"`
+	BinaryKept    bool     `json:"binaryKept"`
 	PassedTests   []string `json:"passedTests"`
 	BuildTags     []string `json:"buildTags"`
 	TestExitCode  *int     `json:"testExitCode"`
@@ -75,11 +88,21 @@ func execute(out, filter string, timeout time.Duration, native bool) (resultErr 
 	if err != nil {
 		return err
 	}
-	binary := filepath.Join(runDir, binaryName(runtime.GOOS))
+	if err := pruneRuns(output, evidenceRunsToKeep); err != nil {
+		fmt.Fprintln(os.Stderr, "desktop-e2e: prune old evidence:", err)
+	}
+	// The test binary is rebuilt on every run and is never evidence: keep it out
+	// of the evidence directory and delete it as soon as the run finishes.
+	binDir, err := os.MkdirTemp("", "gcode-e2e-")
+	if err != nil {
+		return err
+	}
+	binary := filepath.Join(binDir, binaryName(runtime.GOOS))
 	report := evidence{
-		SchemaVersion: 1, Status: "verification-failed", GOOS: runtime.GOOS, GOARCH: runtime.GOARCH,
+		SchemaVersion: 2, Status: "verification-failed", GOOS: runtime.GOOS, GOARCH: runtime.GOARCH,
 		Renderer: "MyGo native window", Automation: "github.com/egoist/mygo/plugins/automation",
-		Tests: filter, Binary: binary, PassedTests: []string{}, BuildTags: []string{"e2e"},
+		Tests: filter, Binary: binaryName(runtime.GOOS),
+		PassedTests: []string{}, BuildTags: []string{"e2e"},
 		VisualParity: "not-assessed", RealProvider: "not-tested",
 	}
 	if !native {
@@ -91,11 +114,12 @@ func execute(out, filter string, timeout time.Duration, native bool) (resultErr 
 		if digest, err := fileHash(binary); err == nil {
 			report.BinarySHA256 = digest
 		}
+		removeErr := os.RemoveAll(binDir)
 		data, err := json.MarshalIndent(report, "", "  ")
 		if err == nil {
 			err = os.WriteFile(filepath.Join(runDir, "evidence.json"), append(data, '\n'), 0600)
 		}
-		resultErr = errors.Join(resultErr, err)
+		resultErr = errors.Join(resultErr, removeErr, err)
 	}()
 
 	lock, err := frameworkpin.VerifySource(root)
@@ -251,20 +275,35 @@ func checkoutRoot() (string, error) {
 	}
 }
 
+// defaultEvidenceDir returns the evidence root used when -out-dir is empty. It
+// lives under the system temporary directory so the whole accumulated evidence
+// set can be reclaimed at once without touching the checkout.
+func defaultEvidenceDir() string {
+	return filepath.Join(os.TempDir(), defaultEvidenceDirName)
+}
+
 func evidenceDirectory(root, out string) (string, error) {
-	if !filepath.IsAbs(out) {
+	out = strings.TrimSpace(out)
+	if out == "" {
+		out = defaultEvidenceDir()
+	} else if !filepath.IsAbs(out) {
 		out = filepath.Join(root, out)
 	}
 	out = filepath.Clean(out)
-	if !within(root, out) {
-		return "", errors.New("evidence directory must stay in this checkout")
+	if !within(root, out) && !withinEvidenceRoot(out) {
+		return "", errors.New("evidence directory must stay in this checkout or the default temporary evidence directory")
 	}
 	// Check existing ancestors before creating directories through any symlinks.
 	ancestor := out
 	for {
 		resolved, err := filepath.EvalSymlinks(ancestor)
 		if err == nil {
-			if !within(root, resolved) {
+			rel, err := filepath.Rel(ancestor, out)
+			if err != nil {
+				return "", err
+			}
+			effective := filepath.Join(resolved, rel)
+			if !within(root, effective) && !withinEvidenceRoot(effective) {
 				return "", errors.New("evidence directory resolves outside this checkout")
 			}
 			break
@@ -272,12 +311,57 @@ func evidenceDirectory(root, out string) (string, error) {
 		if !os.IsNotExist(err) {
 			return "", err
 		}
-		ancestor = filepath.Dir(ancestor)
+		parent := filepath.Dir(ancestor)
+		if parent == ancestor {
+			return "", err
+		}
+		ancestor = parent
 	}
 	if err := os.MkdirAll(out, 0700); err != nil {
 		return "", err
 	}
 	return filepath.EvalSymlinks(out)
+}
+
+// withinEvidenceRoot reports whether path stays inside the default temporary
+// evidence directory, tolerating platforms where the temporary directory itself
+// resolves through a symlink.
+func withinEvidenceRoot(path string) bool {
+	if within(defaultEvidenceDir(), path) {
+		return true
+	}
+	if resolved, err := filepath.EvalSymlinks(os.TempDir()); err == nil {
+		return within(filepath.Join(resolved, defaultEvidenceDirName), path)
+	}
+	return false
+}
+
+// pruneRuns keeps the newest evidence run directories and deletes the rest.
+// Only timestamp-prefixed run directories are touched so a user-supplied
+// -out-dir with unrelated content is never pruned.
+func pruneRuns(dir string, keep int) error {
+	if keep < 1 {
+		return nil
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	runs := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() && runDirPattern.MatchString(entry.Name()) {
+			runs = append(runs, entry.Name())
+		}
+	}
+	if len(runs) <= keep {
+		return nil
+	}
+	slices.Sort(runs)
+	var result error
+	for _, name := range runs[:len(runs)-keep] {
+		result = errors.Join(result, os.RemoveAll(filepath.Join(dir, name)))
+	}
+	return result
 }
 
 func within(root, path string) bool {

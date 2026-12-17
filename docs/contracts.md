@@ -36,7 +36,7 @@ a patch the applier cannot merge is reported, not guessed at.
 
 Both shapes reach a client's state through the single `contracts.FoldEvent`
 entry: a patch merges on a copy, and a snapshot keeps the collections the host
-marked `filesUnchanged`/`workflowRunsUnchanged`/`automationRunsUnchanged` for
+marked `filesUnchanged`/`automationRunsUnchanged` for
 that subscriber. `Messages` is the same idea with a scope reason: a snapshot
 carries bodies only for the conversations the subscription is scoped to, so the
 host marks `messagesUnchanged` when it carries none and the client keeps what it
@@ -58,8 +58,8 @@ the core. MyGo schedules updates through `Window.Update`.
 
 A subscription begins with a complete snapshot. `message.changed` replaces one
 message; `message.delta` appends text or reasoning to a message block. Later state
-events may omit unchanged `Files`, `WorkflowRuns`, and `AutomationRuns` collections
-with the corresponding `filesUnchanged`, `workflowRunsUnchanged`, and
+events may omit unchanged `Files` and `AutomationRuns` collections
+with the corresponding `filesUnchanged` and
 `automationRunsUnchanged` flags. Consumers retain their previous collection only
 when its flag is true; an empty collection without that flag replaces the old
 one. `Messages` follows `messagesUnchanged` for the same reason: an unscoped
@@ -291,8 +291,8 @@ to the agent. Images and remote uploads keep managed copies. Batches admit up
 to 20 items, with 24 MiB per managed item, 96 MiB of managed content per batch
 and image pixel/dimension limits.
 Discarding a draft import sends `attachment.release` with its ID. The core
-collects it only after checking current and unloaded historical conversations,
-queues and workflow references. Deleting the last referencing conversation also
+collects it only after checking current and unloaded historical conversations
+and queues. Deleting the last referencing conversation also
 collects its attachments and owned tool output; fork references retain source
 output files until their last history is deleted. An unavailable historical root
 prevents collection rather than authorizing deletion of an unverified resource.

@@ -51,8 +51,6 @@ var publishedKinds = []string{
 	"model.request.recorded",
 	"model.retry.updated",
 	"plugins.changed",
-	"privacy.models.changed",
-	"privacy.warning",
 	"project.files.changed",
 	"providers.changed",
 	"queue.changed",
@@ -81,7 +79,6 @@ var publishedKinds = []string{
 	"terminal.exited",
 	"terminal.resized",
 	"user.resources.changed",
-	"workflow.changed",
 }
 
 // forwardedPublishedKinds 是 `publishLocked(contracts.Event{Kind: variable})`
@@ -194,7 +191,7 @@ func sourcePublishedKinds(t *testing.T) []string {
 func TestPatchKindCoverageSeesNewPublishSites(t *testing.T) {
 	found := sourcePublishedKinds(t)
 	for _, kind := range []string{
-		"run.finished", "workflow.changed",
+		"run.finished",
 		"automation.definitions.changed", "automation.due", "automation.runs.changed",
 		"catalog.changed", "run.stopping",
 		"session.created", "session.forked", "session.edited", "session.deleted",

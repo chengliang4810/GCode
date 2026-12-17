@@ -163,8 +163,8 @@ func TestCommandEnvelopeRejectedBeforeDispatch(t *testing.T) {
 	host := newCommandHost(t)
 	for _, kind := range []string{
 		"settings.update", "storage.change", "background.remove", "plugins.install",
-		"provider.save", "resource.skill.save", "team.template.delete", "automation.save",
-		"workflow.save", "privacy.model.download", "device.rename", "future.action",
+		"provider.save", "resource.skill.save", "automation.save",
+		"device.rename", "future.action",
 	} {
 		status, _ := host.submit(t, contracts.CommandSubmission{CommandID: kind, Command: contracts.Command{Kind: kind}})
 		if status != http.StatusForbidden {

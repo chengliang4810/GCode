@@ -19,15 +19,6 @@ func textButton(label string) ui.Element {
 	return designsystem.TextButton(label, designsystem.ButtonPlain)
 }
 
-func workflowArtifactTag(label string) ui.Element {
-	return designsystem.Button(label, designsystem.ButtonPlain).
-		Style(mygostyle.MaxWidth(250), mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.Background(mygostyle.Palette.Surface)).
-		Children(func() {
-			icon("document", design.Controls().IconSize)
-			ui.Text(label).Style(mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…")).TooltipTruncated()
-		})
-}
-
 func compactTextButton(label string) ui.Element {
 	s := design.Controls()
 	return designsystem.TextButton(label, designsystem.ButtonPlain).Style(mygostyle.Padding(s.ButtonPaddingY, s.CompactButtonPaddingX))
@@ -1048,39 +1039,4 @@ func controlToast(kind toastKind, message string) ui.Element {
 		ui.Text(message).Style(mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.TextColor(mygostyle.Palette.Text))
 	})
 	return row
-}
-
-func controlTeamChatLink(label string) ui.Element {
-	return designsystem.Button(label, designsystem.ButtonPlain).Style(mygostyle.TextColor(mygostyle.Palette.Accent)).
-		Children(func() {
-			ui.Text(label).Style(mygostyle.SingleLine(true))
-			icon("arrow-right", design.Controls().IconSize)
-		})
-}
-
-func controlTeamMessageBubble(own bool, message string) {
-	c := ui.Current()
-	background := func() mygostyle.Color {
-		if own {
-			return mygostyle.Palette.Accent.Alpha(.23).Over(c.Theme().Surface)
-		}
-		return mygostyle.Palette.SurfaceHover
-	}
-	ui.Box().Style(mygostyle.MaxWidth(mygostyle.Percent(100)), mygostyle.MinWidth(0), mygostyle.Radius(design.PanelRadius), mygostyle.Padding(design.SpaceSM, design.SpaceMD), mygostyle.Background(background)).Children(func() {
-		ui.Text(message).Style(mygostyle.MinWidth(0), mygostyle.TextColor(mygostyle.Palette.Text))
-	})
-}
-
-func controlTeamComposer() ui.Element {
-	s := design.Controls()
-	return ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Overflow(mygostyle.Clip), mygostyle.Radius(s.InputRadius), mygostyle.Background(mygostyle.Palette.
-		Surface), mygostyle.BorderWidth(s.BorderWidth), mygostyle.BorderColor(mygostyle.Palette.
-		Border))
-}
-
-func controlTeamRecipient(recipient func() string) ui.Element {
-	return designsystem.Button("", designsystem.ButtonPlain).Label(recipient).Children(func() {
-		ui.Text(recipient).Style(mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
-		icon("alt-arrow-down", design.Controls().IconSize)
-	})
 }

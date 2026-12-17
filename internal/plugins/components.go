@@ -169,7 +169,7 @@ func (m *Manager) SetComponentEnabled(ctx context.Context, componentID string, e
 }
 
 // RuntimeComponentEnabled checks current preferences before reusing a component
-// selected by a parent run or a persisted team assignment.
+// selected by a parent run.
 func (m *Manager) RuntimeComponentEnabled(componentID string) bool {
 	owner, _, _ := strings.Cut(componentID, "/")
 	m.mu.RLock()

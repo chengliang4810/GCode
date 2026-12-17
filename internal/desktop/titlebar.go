@@ -156,7 +156,7 @@ func (a *App) titlebarRow(overlay bool) {
 			identity.Style(s.Dynamic(func() s.Attr { return s.Padding(top(), 8, 0, 10) }), s.Gap(8))
 		}
 		identity.Children(func() {
-			if a.route == "automations" || a.route == "teams" {
+			if a.route == "automations" {
 				return
 			}
 			if a.route == "settings" {

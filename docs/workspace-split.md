@@ -108,13 +108,13 @@ Intent = Reference(targetPane) | Split(side, kind) | Move(paneID, side) | None
 | 终端（工作区标签或入口） | 置灰 | 分屏（terminal） |
 | 叶子标题栏 | 无操作，回弹 | 移动叶子（不做交换） |
 | OS 外部文件 | 附件（沿用现有导入路径） | 置灰 |
-| 技能 / 命令 / 团队 / MCP 项 | 引用（现有 `@` 项） | 置灰 |
+| 技能 / 命令 / MCP 项 | 引用（现有 `@` 项） | 置灰 |
 
 本期实现：会话、终端、文件/目录、叶子标题栏。消息条目与 `@` 项列为后续一致项；出向拖拽不做。
 
 ## 8. 引用机制
 
-- 复用 `contracts.PromptReference`（`Kind` 已含 `command | skill | mcp | file | session | plugin | team`），落到 `composer_prompt` 的附件 chip。
+- 复用 `contracts.PromptReference`（`Kind` 已含 `command | skill | mcp | file | session | plugin`），落到 `composer_prompt` 的附件 chip。
 - **只传指针**：引用只带 ID 与 Label；会话细节由 `ReadSession` 工具按需读取，因此引用大会话不会撑爆上下文，也不需要摘要策略。
 - `ReadSession` 只读取"本对话中被用户显式链接过的会话"，拖拽插入引用正好完成这项授权。
 - **去重**：同一引用已存在时闪一次高亮，不新增第二条 chip。

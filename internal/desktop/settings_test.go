@@ -183,6 +183,105 @@ func TestAppearanceSelectionChangesModeAndClearsOverride(t *testing.T) {
 	}
 }
 
+// The view runs once: a color scheme switch must remake the mounted shell
+// with the palette the new settings ask for, not leave the colors the
+// window opened with.
+func TestAppearanceModeSwitchRepaintsMountedShell(t *testing.T) {
+	app, backend := settingsTestApp(t)
+	app.state.Settings.Appearance.Mode = "dark"
+	app.state.Settings.Appearance.ThemeID = ""
+	app.navigate("settings/Appearance")
+	tt := ui.NewTester(app.View, 1100, 800)
+	tt.Frame()
+	brightness := func() float64 {
+		img := tt.Image()
+		total := 0
+		for y := 300; y < 500; y += 10 {
+			for x := 4; x < 60; x += 8 {
+				p := img.RGBAAt(x, y)
+				total += int(p.R) + int(p.G) + int(p.B)
+			}
+		}
+		return float64(total)
+	}
+	if !app.palette.Dark {
+		t.Fatal("the fixture did not open dark")
+	}
+	dark := brightness()
+	if err := tt.Click("Appearance Light"); err != nil {
+		t.Fatal(err)
+	}
+	// saveSettings resolves the new theme before the backend round trip.
+	if app.palette.Dark || app.theme == nil || app.theme.Dark {
+		t.Fatal("a color scheme switch kept the palette it opened with")
+	}
+	tt.Frame()
+	if light := brightness(); light < dark+1500 {
+		t.Fatalf("the mounted shell did not repaint light: brightness %g -> %g", dark, light)
+	}
+	snapshot, err := backend.Snapshot(context.Background())
+	if err != nil || snapshot.Settings.Appearance.Mode != "light" {
+		t.Fatalf("mode = %q, err = %v", snapshot.Settings.Appearance.Mode, err)
+	}
+	if choice, ok := tt.AccessByRole(ui.RoleRadio, "Appearance Light"); !ok || !choice.Checked {
+		t.Fatalf("the remade shell does not show the new scheme: %+v", choice)
+	} else if !choice.Focused {
+		t.Fatalf("the remade shell lost the keyboard focus: %+v", choice)
+	}
+	// The same path leads back to dark.
+	if err := tt.Click("Appearance Dark"); err != nil {
+		t.Fatal(err)
+	}
+	if !app.palette.Dark {
+		t.Fatal("a color scheme switch back did not restore the dark palette")
+	}
+	tt.Frame()
+	if darkChoice, ok := tt.AccessByRole(ui.RoleRadio, "Appearance Dark"); !ok || !darkChoice.Checked || !darkChoice.Focused {
+		t.Fatalf("the remade shell does not show the dark scheme: %+v", darkChoice)
+	}
+}
+
+// A width dragged on a slider saves on every step; those saves must not
+// remake the shell under the pointer.
+func TestTranscriptWidthSaveKeepsTheShellMounted(t *testing.T) {
+	app, _ := settingsTestApp(t)
+	tt := ui.NewTester(app.View, 900, 700)
+	tt.Frame()
+	if app.appearanceRevision == nil {
+		t.Fatal("the appearance signal did not mount")
+	}
+	revision := app.appearanceRevision.Peek()
+	app.state.Settings.Appearance.TranscriptWidth += 16
+	app.saveSettings()
+	tt.Frame()
+	if app.appearanceRevision.Peek() != revision {
+		t.Fatal("a transcript width save remade the shell")
+	}
+}
+
+// An accent switch follows the same path as a color scheme: the mounted
+// shell remakes with the new accent and keeps the keyboard on the choice.
+func TestAppearanceAccentSwitchRepaintsMountedShell(t *testing.T) {
+	app, _ := settingsTestApp(t)
+	app.state.Settings.Appearance.Mode = "dark"
+	app.state.Settings.Appearance.Accent = "theme"
+	app.navigate("settings/Appearance")
+	tt := ui.NewTester(app.View, 1100, 1000)
+	tt.Frame()
+	before := app.palette.Accent
+	if err := tt.Click("Orange"); err != nil {
+		t.Fatal(err)
+	}
+	if app.palette.Accent == before {
+		t.Fatal("an accent switch kept the color it opened with")
+	}
+	tt.Frame()
+	choice, ok := tt.AccessByRole(ui.RoleRadio, "Orange")
+	if !ok || !choice.Checked || !choice.Focused {
+		t.Fatalf("the remade shell does not show the new accent: %+v", choice)
+	}
+}
+
 func TestAppearanceAccentArrowsSelectAndPersistColor(t *testing.T) {
 	app, backend := settingsTestApp(t)
 	app.section = "Appearance"

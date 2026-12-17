@@ -18,7 +18,7 @@ import (
 //
 // 每个区段都是整段替换，所以“域集合”必须是该事件**可能**改动的全部区段：
 // 少列一个域，客户端就会在没有整份快照的情况下永久停在旧值上。
-// 快照里还存在补丁词汇表未覆盖的区段（Runtime、ModelRequests、UserResources、PrivacyModels、CustomProviders、
+// 快照里还存在补丁词汇表未覆盖的区段（Runtime、ModelRequests、UserResources、CustomProviders、
 // ApplicationUsage、Theme*、Account、Update、User）。
 // 只改动这些区段的种类一律不登记（见 patchSnapshotOnly），因为它们无法用
 // 现有域表达；改动它们**同时**改动已覆盖区段的高频种类，选择登记，
@@ -141,9 +141,6 @@ var patchDomainTable = map[string][]contracts.PatchDomain{
 	"terminal.exited":  []contracts.PatchDomain{contracts.DomainTerminals},
 	"terminal.resized": []contracts.PatchDomain{contracts.DomainTerminals},
 
-	// 工作流运行事实：运行、定义，以及被激活的工作流会话。
-	"workflow.changed": []contracts.PatchDomain{contracts.DomainWorkflowRuns, contracts.DomainWorkflowDefinitions, contracts.DomainSessions, contracts.DomainRuns},
-
 	// 外观背景（settings.appearance）。
 	"background.install": []contracts.PatchDomain{contracts.DomainSettings},
 	"background.adjust":  []contracts.PatchDomain{contracts.DomainSettings},
@@ -259,7 +256,6 @@ var emptyPatchDomains = []contracts.PatchDomain{}
 // 区段确实没有变化（或只变了词汇表未覆盖的记账/统计），推进序号即可，
 // 不需要客户端重建任何区段。
 var patchEmptyDomains = map[string]string{
-	"privacy.warning":        "只带脱敏提醒文案，宿主状态未变",
 	"skill.invoked":          "只带技能标识与所在插件，宿主状态未变",
 	"session.naming.failed":  "标题保持原样，只带失败文案",
 	"model.request.recorded": "只追加请求记账行（modelRequests 与 statistics 未进补丁词汇表）",
@@ -268,7 +264,7 @@ var patchEmptyDomains = map[string]string{
 }
 
 // 词汇表缺口（RM4/RM5 收口，逐域水合 `GET /v1/state/{domain}`）：
-// Runtime、ModelRequests、UserResources、PrivacyModels、
+// Runtime、ModelRequests、UserResources、
 // CustomProviders、ApplicationUsage、Theme*、Account、
 // Update、User 都没有补丁域。高频种类（每个回合都会发生的 run/message/queue/
 // 目标/子 Agent/项目文件树刷新）仍然打补丁，这些区段随下一个整份帧刷新；
@@ -277,8 +273,6 @@ var patchEmptyDomains = map[string]string{
 // patchSnapshotOnly 登记仍然发整份快照的种类与原因。这张表是**解释**，不是豁免：
 // 每个条目都必须指明未覆盖的快照区段。
 var patchSnapshotOnly = map[string]string{
-	"team.changed":           "team execution state has no patch domain",
-	"team.templates.changed": "team templates have no patch domain",
 	// state.changed 只剩一个站点：executeCommand 的派发尾部里那些写不出域的
 	// 分支（供应商、文件树、会话存储重试）。其余 11 个历史站点已经各
 	// 自声明域（§3.5「每个 publishLocked 调用点显式声明 domains」），细节见
@@ -289,8 +283,6 @@ var patchSnapshotOnly = map[string]string{
 	"user.resources.changed": "userResources has no patch domain",
 	// storage.change 改 Runtime（RuntimeInfo 没有域）。
 	"storage.changed": "Runtime has no patch domain",
-	// 隐私模型状态表（privacyModels）没有域。
-	"privacy.models.changed": "privacyModels has no patch domain",
 	// Git 引用刷新仍使用整帧，同时更新项目作用域和会话来源分支。
 	"git.refs.changed": "Git refs can update multiple project scopes and session source rows",
 	// 供应商变更同时刷新 customProviders（模型检查与抓取进度），它没有域；
@@ -522,10 +514,6 @@ func patchDomainValue(snapshot contracts.Snapshot, domain contracts.PatchDomain)
 		return snapshot.Automations, true
 	case contracts.DomainAutomationRuns:
 		return snapshot.AutomationRuns, true
-	case contracts.DomainWorkflowRuns:
-		return snapshot.WorkflowRuns, true
-	case contracts.DomainWorkflowDefinitions:
-		return snapshot.WorkflowDefinitions, true
 	case contracts.DomainContextUsage:
 		return snapshot.ContextUsage, true
 	case contracts.DomainBackgroundTasks:

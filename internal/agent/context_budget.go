@@ -66,7 +66,7 @@ func contextPressure(request model.Request, limits ContextLimits) int {
 	return n
 }
 
-// Include model-visible content, not host bookkeeping such as context refs.
+// Include model-visible content, not host bookkeeping.
 func historyHash(history []model.Message) string {
 	h := sha256.New()
 	encoder := json.NewEncoder(h)

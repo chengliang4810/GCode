@@ -63,8 +63,6 @@ type HookInput struct {
 	TaskID              string              `json:"task_id,omitempty"`
 	TaskSubject         string              `json:"task_subject,omitempty"`
 	TaskDescription     string              `json:"task_description,omitempty"`
-	TeammateName        string              `json:"teammate_name,omitempty"`
-	TeamName            string              `json:"team_name,omitempty"`
 	RunID               string              `json:"-"`
 	ParentSessionID     string              `json:"-"`
 	UserInputID         string              `json:"-"`
