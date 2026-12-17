@@ -317,6 +317,22 @@ func TestReadResourceRejectsSymlinkOutsideDataRoot(t *testing.T) {
 	}
 }
 
+func TestReadResourceUsesWorkspaceCredentialPolicy(t *testing.T) {
+	core, _, _ := linkedFileTestCore(t)
+	rootID := core.storage.ActiveRootID()
+	uploads := filepath.Join(core.storage.Directory(), "uploads")
+	fixture := filepath.Join(core.storage.ConfigDirectory(), "connection.json")
+	if err := os.WriteFile(fixture, []byte("fixture only"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(fixture, filepath.Join(uploads, "fixture-alias")); err != nil {
+		t.Skipf("hard links unavailable: %v", err)
+	}
+	if _, err := core.ReadResource(t.Context(), managedResourceRef(rootID, "fixture-alias")); err == nil {
+		t.Fatal("managed resource did not enforce the shared file identity guard")
+	}
+}
+
 func TestImportAttachmentsRejectsUploadsSymlinkOutsideDataRoot(t *testing.T) {
 	core, _, session := linkedFileTestCore(t)
 	outside := t.TempDir()

@@ -207,20 +207,16 @@ func (e *Engine) openResourceLocked(ref string) (*os.File, error) {
 		return nil, err
 	}
 	defer root.Close()
-	file, err := root.Open(filepath.Join("uploads", parts[1]))
+	uploads, err := openManagedUploads(root)
 	if err != nil {
 		return nil, err
 	}
-	info, err := file.Stat()
+	defer uploads.Close()
+	file, size, err := e.openWorkspaceFile(uploads, parts[1])
 	if err != nil {
-		_ = file.Close()
 		return nil, err
 	}
-	if !info.Mode().IsRegular() {
-		_ = file.Close()
-		return nil, errors.New("managed resource must be a regular file")
-	}
-	if info.Size() > contracts.MaxAttachmentBytes {
+	if size > contracts.MaxAttachmentBytes {
 		_ = file.Close()
 		return nil, errors.New("managed resource exceeds size limit")
 	}
@@ -251,7 +247,30 @@ func managedUploadsRoot(directory string) (*os.Root, error) {
 	if err := root.MkdirAll("uploads", 0700); err != nil {
 		return nil, err
 	}
-	return root.OpenRoot("uploads")
+	return openManagedUploads(root)
+}
+
+func openManagedUploads(root *os.Root) (*os.Root, error) {
+	info, err := root.Lstat("uploads")
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, errors.New("managed uploads must be a directory")
+	}
+	uploads, err := root.OpenRoot("uploads")
+	if err != nil {
+		return nil, err
+	}
+	opened, err := uploads.Stat(".")
+	if err == nil && os.SameFile(info, opened) {
+		return uploads, nil
+	}
+	uploads.Close()
+	if err != nil {
+		return nil, err
+	}
+	return nil, errors.New("managed uploads directory changed while opening it")
 }
 
 func (e *Engine) inputMessageLocked(text string, attachments []contracts.Attachment) (model.Message, error) {
