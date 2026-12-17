@@ -182,7 +182,7 @@ func TestWorkingGroupCaptionShimmers(t *testing.T) {
 					// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					c.Root().Style(s.Background(a.palette.Background))
 					a.configureMotion()
-					a.activityGroup(transcriptRow{ID: "group", Activity: m.Blocks}, m, m.SessionID)
+					a.activityGroup(transcriptRow{ID: "group", Activity: m.Blocks}, m, m.SessionID, nil)
 				}, 360, 200)
 				caption, ok := tt.Find("Compressing context")
 				if !ok {

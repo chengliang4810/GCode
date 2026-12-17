@@ -199,7 +199,7 @@ func (a *App) sideTranscript(sessionID string) {
 	}
 	root.Children(func() {
 		defer a.sessionStorageNotice(sessionID)
-		pane := transcriptPane{cache: cache, scope: "side:" + sessionID, session: sessionID}
+		pane := transcriptPane{cache: cache, scope: "side:" + sessionID, session: sessionID, scroll: state.scroll}
 		a.transcriptScope(pane.scope, func() {
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			a.renderSessionDetails(sessionID, func(opacity func() float32) {

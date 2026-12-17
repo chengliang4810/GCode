@@ -63,6 +63,9 @@ type transcriptPane struct {
 	cache   *transcriptCache
 	scope   string
 	session string
+	// scroll is the list the pane renders into: a group header reads its
+	// viewport to tell whether it is held at the top or still inside it.
+	scroll *transcriptScroll
 }
 
 // transcriptRowView renders one row of a transcript list: a user message, one
@@ -123,7 +126,7 @@ func (a *App) transcriptRowView(pane transcriptPane, entries []contracts.Message
 					if workingGroup {
 						liveActivity = block
 					} else {
-						a.activityGroup(block, message, "")
+						a.activityGroup(block, message, "", pane.scroll)
 					}
 					a.workflowActivityCards(pane.session, block.Activity, layout.width)
 				} else if block.Block != nil {
@@ -146,7 +149,7 @@ func (a *App) transcriptRowView(pane transcriptPane, entries []contracts.Message
 				}
 			}
 			if workingGroup {
-				a.activityGroup(liveActivity, message, pane.session)
+				a.activityGroup(liveActivity, message, pane.session, pane.scroll)
 			} else if row.Trailer {
 				a.workingTrailer(pane.session, row.User)
 			}
@@ -202,7 +205,7 @@ func (a *App) transcriptEntryHovered(pane, entryID string) bool {
 // Native CollapsibleBase supplies pointer/keyboard toggling, focus, expanded
 // accessibility state and reduced-motion handling. Only the source-specific
 // geometry, typography and connector rail are painted by the application.
-func (a *App) activityGroup(row transcriptRow, message contracts.Message, statusSession string) {
+func (a *App) activityGroup(row transcriptRow, message contracts.Message, statusSession string, scroll *transcriptScroll) {
 	c := ui.Current()
 	headerHeight := activityHeaderHeightFor()
 	root := ui.Column().Key(row.ID).Style(style.Width(style.Fill))
@@ -271,8 +274,13 @@ func (a *App) activityGroup(row transcriptRow, message contracts.Message, status
 			Style(style.Width(style.Fill), style.Justify(style.Start), style.Position(style.Sticky),
 				style.Top(0), style.Height(headerHeight), style.Align(style.Center)).
 			Label(tr("Activity: ") + summary)
+		if scroll != nil {
+			// Scrolling moves the held header between the two states, and a
+			// reused painting would keep whichever backdrop it was made with.
+			ui.Watch(func() ui.Rect { return scroll.viewport().bounds }, func(_, _ ui.Rect) { trigger.Repaint() })
+		}
 		trigger.Draw(func(p *ui.Painter, bounds ui.Rect) {
-			if bounds.Y > root.Bounds().Y {
+			if heldAtTop(bounds, root.Bounds(), a.groupViewport(scroll)) {
 				p.Fill(bounds, a.palette.Background, 0)
 			}
 		})
@@ -367,6 +375,31 @@ func (a *App) activityGroup(row transcriptRow, message contracts.Message, status
 			}
 		})
 	})
+}
+
+// transcriptStickyTolerance is how far below the list top a held header can
+// sit and still count as stuck: the list's own top padding and rounding stay
+// inside it.
+const transcriptStickyTolerance = float32(32)
+
+// groupViewport reports the list viewport a group header sticks in, without
+// tying this read to the frame that a scroll notification would follow.
+func (a *App) groupViewport(scroll *transcriptScroll) ui.Rect {
+	if scroll == nil {
+		return ui.Rect{}
+	}
+	return ui.Untrack(func() ui.Rect { return scroll.viewport().bounds })
+}
+
+// heldAtTop reports whether a group header is held at the top of its list,
+// where rows scroll underneath and it has to hide them. A header still inside
+// the list keeps the page showing through: its own group is above it there, so
+// the header covers nothing but itself.
+func heldAtTop(header, group, viewport ui.Rect) bool {
+	if group.H <= 0 || viewport.H <= 0 {
+		return false
+	}
+	return header.Y > group.Y && header.Y <= viewport.Y+transcriptStickyTolerance
 }
 
 func activityMotionAt(starts []time.Time, index, count int, now time.Time, still bool) activityRowMotion {

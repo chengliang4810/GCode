@@ -153,7 +153,7 @@ func (a *App) chatView() {
 					if width <= 0 {
 						width = 736
 					}
-					pane := transcriptPane{cache: &a.transcriptCache, scope: a.sessionID, session: a.sessionID}
+					pane := transcriptPane{cache: &a.transcriptCache, scope: a.sessionID, session: a.sessionID, scroll: scroll}
 					a.transcriptScope(a.sessionID, func() {
 						// Reserve the card inside the content; the scroll viewport
 						// and its scrollbar still reach the conversation pane edge.

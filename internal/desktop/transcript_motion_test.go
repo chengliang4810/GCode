@@ -33,7 +33,7 @@ func TestLongActivityGroupDoesNotReplayHistoryOnOpen(t *testing.T) {
 					ui.DynamicOn(count.Get, func(n int) {
 						batch := blocks[:n]
 						a.activityGroup(transcriptRow{ID: groupID, Activity: batch, Summary: contracts.SummarizeActivity(batch)},
-							contracts.Message{ID: "message", Streaming: true, Blocks: batch}, "")
+							contracts.Message{ID: "message", Streaming: true, Blocks: batch}, "", nil)
 					})
 				})
 			}, 420, 560)

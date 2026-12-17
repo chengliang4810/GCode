@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/design"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -23,12 +24,15 @@ func TestActivityStickyHeaderCollapsesByClickingTrailingSpace(t *testing.T) {
 	scroll := ui.NewScrollState()
 	tt := ui.NewTester(func() {
 		c := ui.Current()
+		// The fixture app has no resolved palette outside a window build, and
+		// the header's backdrop only exists once it has a color.
+		a.palette = design.Palette("gcode-dark", true)
 		c.SetTheme(a.palette.UI())
 		c.Root().Style(s.Background(underlay))
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			a.transcriptList(list, func() []conversationRow { return []conversationRow{{Key: "group"}, {Key: "tail"}} }, func(i int) {
 				if i == 0 {
-					a.activityGroup(group, contracts.Message{}, "")
+					a.activityGroup(group, contracts.Message{}, "", list)
 				} else {
 					ui.Box().Style(s.Height(900))
 				}
@@ -55,6 +59,11 @@ func TestActivityStickyHeaderCollapsesByClickingTrailingSpace(t *testing.T) {
 	header, ok = tt.Find(label)
 	if !ok || header.Y != 0 || scroll.Y() < 100 {
 		t.Fatalf("header did not stay at the top while scrolling: %+v, found=%t", header, ok)
+	}
+	tt.Frame()
+	background := a.palette.Background
+	if got := trailingPixel(header); got != [3]uint8{background.R, background.G, background.B} {
+		t.Fatalf("stuck header did not hide the rows scrolling under it: %v", got)
 	}
 	tt.ClickAt(ui.Point{X: header.X + header.W - 40, Y: header.Y + header.H/2})
 	tt.Advance(time.Second)
