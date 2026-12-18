@@ -2,11 +2,11 @@ package worklayout
 
 // SplitAt inserts leaf next to target on the given side (section 3).
 //
-// The new pane takes half of the target leaf, clamped to min(50%, the room that
-// still keeps both sides at or above their minimum), so a split near the floor
-// gives the new pane less than half instead of squeezing the leaf it came from.
-// The new pane keeps the target's extent across the axis, so that extent must
-// also satisfy both kinds' floors.
+// A split always gives the new pane half of the target leaf (ratio .5). Both
+// halves are measured against both kinds' minima: a side that cannot keep both
+// halves at or above their own floor is refused whole rather than squeezed to a
+// share other than half (section 3). The new pane keeps the target's extent
+// across the axis, so that extent must also satisfy both kinds' floors.
 //
 // ok reports whether the drop is usable. A false result returns the tree
 // unchanged: the caller must disable that band (section 6) instead of forcing a
@@ -39,22 +39,21 @@ func SplitAt(t Tree, target PaneID, side Side, leaf Leaf, c Constraints) (Tree, 
 		rect.Across(axis) < c.MinSize(targetLeaf.Kind).across(axis) {
 		return t, Leaf{}, false
 	}
-	// fraction is the new pane's share; high is the largest share that still
-	// leaves the target at its own minimum.
-	low := c.MinSize(leaf.Kind).along(axis) / span
-	high := 1 - c.MinSize(targetLeaf.Kind).along(axis)/span
-	if low > high {
+	// Both halves take exactly half the target's extent: refuse the split when
+	// either kind's minimum cannot hold in its half.
+	half := span / 2
+	if half < c.MinSize(leaf.Kind).along(axis) || half < c.MinSize(targetLeaf.Kind).along(axis) {
 		return t, Leaf{}, false
 	}
-	fraction := min(max(0.5, low), high)
 
+	const fraction = 0.5
 	newNode := &Leaf{Kind: leaf.Kind, ID: leaf.ID}
 	targetNode := Tree(&Leaf{Kind: targetLeaf.Kind, ID: target})
 	var node Tree
 	if side == SideLeft || side == SideTop {
 		node = &Split{Axis: axis, Ratio: fraction, First: newNode, Second: targetNode}
 	} else {
-		node = &Split{Axis: axis, Ratio: 1 - fraction, First: targetNode, Second: newNode}
+		node = &Split{Axis: axis, Ratio: fraction, First: targetNode, Second: newNode}
 	}
 	next, replaced := replaceLeaf(t, target, node)
 	if !replaced {
