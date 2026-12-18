@@ -101,7 +101,8 @@ type GitRequest struct {
 }
 
 func IsComposerGitCommand(kind string) bool {
-	return kind == "git.refs.load" || kind == "git.ref.switch"
+	spec, ok := CommandSpecFor(kind)
+	return ok && spec.payload&payloadGit != 0
 }
 
 func (r GitRequest) Validate(kind string) error {

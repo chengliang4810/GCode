@@ -1,10 +1,8 @@
 package contracts
 
 import (
-	"errors"
 	"maps"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -157,54 +155,4 @@ func (p *PluginInput) Clone() *PluginInput {
 	c.Configuration = maps.Clone(p.Configuration)
 	c.RemoveConfigKeys = slices.Clone(p.RemoveConfigKeys)
 	return &c
-}
-
-func (c Command) validatePlugins() error {
-	if c.Plugin != nil && !strings.HasPrefix(c.Kind, "plugins.") {
-		return errors.New("plugin payload does not match command")
-	}
-	if !strings.HasPrefix(c.Kind, "plugins.") {
-		return nil
-	}
-	if c.Resource != nil || c.Goal != nil || c.GoalEdit != nil || c.Provider != nil || c.Reorder != nil ||
-		c.ProjectCreate != nil || c.Integration != nil || c.Git != nil ||
-		c.Adjustment != nil || c.Settings != nil || c.Send != nil ||
-		c.Session != nil || c.TerminalSize != nil {
-		return errors.New("plugin operations accept only their typed plugin payload")
-	}
-	switch c.Kind {
-	case "plugins.source.refresh-all":
-		if c.ID != "" || c.Plugin != nil {
-			return errors.New("refreshing all marketplaces accepts no source ID or payload")
-		}
-	case "plugins.source.save":
-		if c.Plugin == nil || c.Plugin.Marketplace == nil || c.Plugin.Install != nil ||
-			c.Plugin.Configuration != nil || strings.TrimSpace(c.Plugin.Marketplace.Source) == "" {
-			return errors.New("a marketplace source is required")
-		}
-	case "plugins.install":
-		if c.Plugin == nil || c.Plugin.Install == nil || c.Plugin.Marketplace != nil || c.Plugin.Configuration != nil {
-			return errors.New("plugin installation details are required")
-		}
-		i := c.Plugin.Install
-		if strings.TrimSpace(i.Name) == "" || strings.TrimSpace(i.Marketplace) == "" {
-			return errors.New("an installation requires plugin and marketplace")
-		}
-	case "plugins.configure":
-		if c.ID == "" || c.Plugin == nil || c.Plugin.Configuration == nil ||
-			c.Plugin.Install != nil || c.Plugin.Marketplace != nil {
-			return errors.New("a plugin ID and configuration values are required")
-		}
-	case "plugins.component.toggle":
-		if strings.TrimSpace(c.ID) == "" || c.Plugin != nil {
-			return errors.New("a plugin component ID without a payload is required")
-		}
-	case "plugins.source.remove", "plugins.source.refresh", "plugins.enable", "plugins.disable", "plugins.update", "plugins.uninstall":
-		if c.ID == "" || c.Plugin != nil {
-			return errors.New("a plugin or source ID without a payload is required")
-		}
-	default:
-		return errors.New("unsupported plugin operation")
-	}
-	return nil
 }

@@ -1,10 +1,8 @@
 package contracts
 
 import (
-	"errors"
 	"maps"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -150,57 +148,4 @@ func (r *ResourceInput) Clone() *ResourceInput {
 		v.MCP.RemoveHeaderKeys = slices.Clone(v.MCP.RemoveHeaderKeys)
 	}
 	return &v
-}
-
-func (c Command) validateResource() error {
-	if c.Resource != nil && !strings.HasPrefix(c.Kind, "resource.") {
-		return errors.New("resource payload does not match command")
-	}
-	if strings.HasPrefix(c.Kind, "resource.") &&
-		(c.Goal != nil || c.GoalEdit != nil || c.Provider != nil || c.Git != nil || c.Send != nil || c.Settings != nil ||
-			c.Session != nil || c.Integration != nil || c.ProjectCreate != nil ||
-			c.Adjustment != nil || c.TerminalSize != nil) {
-		return errors.New("resource commands accept only their resource payload")
-	}
-	switch c.Kind {
-	case "resource.skill.preview":
-		if c.ID == "" || c.Resource == nil || strings.TrimSpace(c.Resource.ImportPath) == "" ||
-			c.Resource.Skill != nil || c.Resource.Command != nil || c.Resource.MCP != nil {
-			return errors.New("skill preview requires a request ID and import directory")
-		}
-	case "resource.skill.save", "resource.skill.import":
-		if c.Resource == nil || c.Resource.Skill == nil || c.Resource.Command != nil || c.Resource.MCP != nil {
-			return errors.New("skill payload is required")
-		}
-		if c.Kind == "resource.skill.import" && strings.TrimSpace(c.Resource.ImportPath) == "" {
-			return errors.New("skill import directory is required")
-		}
-	case "resource.command.save":
-		if c.Resource == nil || c.Resource.Command == nil || c.Resource.Skill != nil || c.Resource.MCP != nil {
-			return errors.New("command payload is required")
-		}
-	case "resource.mcp.save":
-		if c.Resource == nil || c.Resource.MCP == nil || c.Resource.Skill != nil || c.Resource.Command != nil {
-			return errors.New("MCP server payload is required")
-		}
-	case "resource.skill.delete", "resource.skill.toggle", "resource.command.delete", "resource.command.toggle",
-		"resource.global-skill.toggle", "resource.global-agent.toggle",
-		"resource.mcp.delete", "resource.mcp.toggle", "resource.mcp.test":
-		if c.ID == "" || c.Resource != nil {
-			return errors.New("resource ID and no resource payload are required")
-		}
-	case "resource.global-skills.toggle", "resource.global-agents.toggle":
-		if c.Resource != nil || c.ID != "" {
-			return errors.New("global resource loading does not accept an ID or payload")
-		}
-	case "resource.refresh", "resource.fileAgents.list":
-		if c.Resource != nil {
-			return errors.New("refresh does not accept a resource payload")
-		}
-	default:
-		if strings.HasPrefix(c.Kind, "resource.") {
-			return errors.New("unsupported resource operation")
-		}
-	}
-	return nil
 }
