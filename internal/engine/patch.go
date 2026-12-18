@@ -51,118 +51,116 @@ import (
 // 真实字节由 TestPatchEntryOpsKeepTheRemainingFramesUnderR1 记录。
 var (
 	patchSessions = []contracts.PatchDomain{contracts.DomainSessions}
-	patchQueue    = []contracts.PatchDomain{contracts.DomainQueue, contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns}
 	patchRuns     = []contracts.PatchDomain{contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns, contracts.DomainContextUsage}
 	patchMessage  = []contracts.PatchDomain{contracts.DomainMessages, contracts.DomainSessions}
 )
 
-var patchDomainTable = map[string][]contracts.PatchDomain{
-	// 一轮对话的骨架：run 记录与会话状态，统计摘要随 Runs.Summary 一起变。
-	"run.started":  patchRuns,
-	"run.finished": patchRuns,
-	// 父会话继续失败时只追加一条正文并改会话状态。
-	"run.failed": []contracts.PatchDomain{contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns},
-	// 用户停止：run 记录先进入 stopping 再结算；正文与用量同属 Runs 区段。
-	"run.stopping": patchRuns,
-	// 子 Agent：父会话的 RunningSubagents 与子会话行同时出现。
-	"subagent.started":  patchRuns,
-	"subagent.finished": []contracts.PatchDomain{contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns},
+var patchDomainTable = buildPatchDomainTable()
 
-	// 队列：插入、重排、移交都会顺带改会话状态、run 与统计。
-	"queue.changed": patchQueue,
+// buildPatchDomainTable merges the event-only domains with the command event
+// domains from contracts.CommandSpecs: session.created/forked/edited/deleted,
+// session.groups.changed, queue.changed, settings.changed and device.changed
+// are owned by the command table and must not be listed again here.
+func buildPatchDomainTable() map[string][]contracts.PatchDomain {
+	table := map[string][]contracts.PatchDomain{
+		// 一轮对话的骨架：run 记录与会话状态，统计摘要随 Runs.Summary 一起变。
+		"run.started":  patchRuns,
+		"run.finished": patchRuns,
+		// 父会话继续失败时只追加一条正文并改会话状态。
+		"run.failed": []contracts.PatchDomain{contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns},
+		// 用户停止：run 记录先进入 stopping 再结算；正文与用量同属 Runs 区段。
+		"run.stopping": patchRuns,
+		// 子 Agent：父会话的 RunningSubagents 与子会话行同时出现。
+		"subagent.started":  patchRuns,
+		"subagent.finished": []contracts.PatchDomain{contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns},
 
-	// 自动化（automation.go）：三个站点各自声明自己改的区段。
-	// 保存/暂停/删除定义只重写定义表与其运行历史。
-	"automation.definitions.changed": []contracts.PatchDomain{contracts.DomainAutomations, contracts.DomainAutomationRuns},
-	// 触发一次到期定义：新建（或复用）会话、排队消息与 run 同时出现。会话与正文
-	// 按条目发（见 patchEntryOpKinds），定义表与运行历史是整表（一次触发就改一行，
-	// 但整表只有一行量级，见 patchEntryOpBudget 的说明）。
-	"automation.due": []contracts.PatchDomain{
-		contracts.DomainAutomations, contracts.DomainAutomationRuns,
-		contracts.DomainSessions, contracts.DomainRuns, contracts.DomainQueue, contracts.DomainMessages,
-	},
-	// 结算把已完成的 run 抄进历史记录，并可能重排 interval 定义。
-	"automation.runs.changed": []contracts.PatchDomain{contracts.DomainAutomationRuns, contracts.DomainAutomations},
+		// 自动化（automation.go）：三个站点各自声明自己改的区段。
+		// 保存/暂停/删除定义只重写定义表与其运行历史。
+		"automation.definitions.changed": []contracts.PatchDomain{contracts.DomainAutomations, contracts.DomainAutomationRuns},
+		// 触发一次到期定义：新建（或复用）会话、排队消息与 run 同时出现。会话与正文
+		// 按条目发（见 patchEntryOpKinds），定义表与运行历史是整表（一次触发就改一行，
+		// 但整表只有一行量级，见 patchEntryOpBudget 的说明）。
+		"automation.due": []contracts.PatchDomain{
+			contracts.DomainAutomations, contracts.DomainAutomationRuns,
+			contracts.DomainSessions, contracts.DomainRuns, contracts.DomainQueue, contracts.DomainMessages,
+		},
+		// 结算把已完成的 run 抄进历史记录，并可能重排 interval 定义。
+		"automation.runs.changed": []contracts.PatchDomain{contracts.DomainAutomationRuns, contracts.DomainAutomations},
 
-	// 远端模型目录：只有 loading/ready/error 三个状态在变（catalog_state.go）。
-	"catalog.changed": []contracts.PatchDomain{contracts.DomainModelCatalog},
+		// 远端模型目录：只有 loading/ready/error 三个状态在变（catalog_state.go）。
+		"catalog.changed": []contracts.PatchDomain{contracts.DomainModelCatalog},
 
-	// 会话标题、分支、来源上下文。
-	"session.updated": patchSessions,
+		// 会话标题、分支、来源上下文。
+		"session.updated": patchSessions,
 
-	// 命令派发尾部（commands.go 的 publishCommandChangedLocked）：每条命令只写
-	// 自己的区段，因此一个命令一个种类。
-	"session.created": []contracts.PatchDomain{contracts.DomainSessions},
-	// 分叉/侧聊把父会话正文抄进新会话。
-	"session.forked": []contracts.PatchDomain{contracts.DomainSessions, contracts.DomainMessages},
-	// 重命名、置顶、归档、确认、重排：会话行，归档时还要清掉它的排队项。
-	"session.edited": []contracts.PatchDomain{contracts.DomainSessions, contracts.DomainQueue},
-	"session.deleted": []contracts.PatchDomain{
-		contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns,
-		contracts.DomainChanges, contracts.DomainQueue,
-	},
-	// 分组：删组会重写其成员的 GroupID/GroupOrder。
-	"session.groups.changed": []contracts.PatchDomain{contracts.DomainSessionGroups, contracts.DomainSessions},
-	"settings.changed":       []contracts.PatchDomain{contracts.DomainSettings},
-	"device.changed":         []contracts.PatchDomain{contracts.DomainDevices},
+		// 目标挂在会话上。
+		"goal.changed":   patchSessions,
+		"goal.verifying": patchSessions,
 
-	// 目标挂在会话上。
-	"goal.changed":   patchSessions,
-	"goal.verifying": patchSessions,
+		// 重试状态挂在会话上。
+		"model.retry.updated": patchSessions,
+		// 请求记账行（modelRequests 与 statistics）不在补丁词汇表里：这一帧不点名
+		// 任何区段（见 patchEmptyDomains），记账随下一个整份帧刷新。
 
-	// 重试状态挂在会话上。
-	"model.retry.updated": patchSessions,
-	// 请求记账行（modelRequests 与 statistics）不在补丁词汇表里：这一帧不点名
-	// 任何区段（见 patchEmptyDomains），记账随下一个整份帧刷新。
+		// 正文帧：message 帧自带 Message，message.delta 走 Text，都不打补丁；
+		// 登记出来是为了让覆盖测试知道这两个种类有确定的域。
+		"message.changed": patchMessage,
+		"message.delta":   patchMessage,
 
-	// 正文帧：message 帧自带 Message，message.delta 走 Text，都不打补丁；
-	// 登记出来是为了让覆盖测试知道这两个种类有确定的域。
-	"message.changed": patchMessage,
-	"message.delta":   patchMessage,
+		// 上下文压缩：run 的 Compacting 标记、诊断行、正文与用量。
+		"context.compacting":          []contracts.PatchDomain{contracts.DomainRuns, contracts.DomainMessages},
+		"context.compaction.finished": []contracts.PatchDomain{contracts.DomainRuns, contracts.DomainMessages, contracts.DomainContextUsage},
 
-	// 上下文压缩：run 的 Compacting 标记、诊断行、正文与用量。
-	"context.compacting":          []contracts.PatchDomain{contracts.DomainRuns, contracts.DomainMessages},
-	"context.compaction.finished": []contracts.PatchDomain{contracts.DomainRuns, contracts.DomainMessages, contracts.DomainContextUsage},
+		// 会话工具的后台任务。
+		"task.changed": []contracts.PatchDomain{contracts.DomainBackgroundTasks},
 
-	// 会话工具的后台任务。
-	"task.changed": []contracts.PatchDomain{contracts.DomainBackgroundTasks},
+		// 工具结果帧自带 Message。
+		"hook.finished": patchMessage,
+		// 链接文件读取：只改 Files 里的加载缓冲。
+		"file.read": []contracts.PatchDomain{contracts.DomainFiles},
 
-	// 工具结果帧自带 Message。
-	"hook.finished": patchMessage,
-	// 链接文件读取：只改 Files 里的加载缓冲。
-	"file.read": []contracts.PatchDomain{contracts.DomainFiles},
+		"attachments.imported": []contracts.PatchDomain{contracts.DomainAttachments},
+		// 丢弃草稿或删会话时释放无人引用的附件：附件表里少一行。
+		"attachments.released": []contracts.PatchDomain{contracts.DomainAttachments},
 
-	"attachments.imported": []contracts.PatchDomain{contracts.DomainAttachments},
-	// 丢弃草稿或删会话时释放无人引用的附件：附件表里少一行。
-	"attachments.released": []contracts.PatchDomain{contracts.DomainAttachments},
+		"terminal.created": []contracts.PatchDomain{contracts.DomainTerminals},
+		"terminal.closed":  []contracts.PatchDomain{contracts.DomainTerminals},
+		"terminal.exited":  []contracts.PatchDomain{contracts.DomainTerminals},
+		"terminal.resized": []contracts.PatchDomain{contracts.DomainTerminals},
 
-	"terminal.created": []contracts.PatchDomain{contracts.DomainTerminals},
-	"terminal.closed":  []contracts.PatchDomain{contracts.DomainTerminals},
-	"terminal.exited":  []contracts.PatchDomain{contracts.DomainTerminals},
-	"terminal.resized": []contracts.PatchDomain{contracts.DomainTerminals},
+		// 外观背景（settings.appearance）。
+		"background.install": []contracts.PatchDomain{contracts.DomainSettings},
+		"background.adjust":  []contracts.PatchDomain{contracts.DomainSettings},
+		"background.remove":  []contracts.PatchDomain{contracts.DomainSettings},
 
-	// 外观背景（settings.appearance）。
-	"background.install": []contracts.PatchDomain{contracts.DomainSettings},
-	"background.adjust":  []contracts.PatchDomain{contracts.DomainSettings},
-	"background.remove":  []contracts.PatchDomain{contracts.DomainSettings},
+		// 记忆/凭据/插件的变更只落在插件树与目录上。
+		"plugins.changed": []contracts.PatchDomain{contracts.DomainPlugins},
 
-	// 记忆/凭据/插件的变更只落在插件树与目录上。
-	"plugins.changed": []contracts.PatchDomain{contracts.DomainPlugins},
+		// 会话存储不可用：StorageError 挂在会话上。
+		"storage.unavailable": patchSessions,
 
-	// 会话存储不可用：StorageError 挂在会话上。
-	"storage.unavailable": patchSessions,
+		// 待回答的问题：会话改状态，正文里追加问题块。
+		"input.requested": patchMessage,
+		"input.answered":  patchMessage,
 
-	// 待回答的问题：会话改状态，正文里追加问题块。
-	"input.requested": patchMessage,
-	"input.answered":  patchMessage,
+		// Auto-archive can update multiple sessions in a single pass.
+		"sessions.auto-archived": patchSessions,
 
-	// Auto-archive can update multiple sessions in a single pass.
-	"sessions.auto-archived": patchSessions,
-
-	// 项目文件树刷新：扫描同时重写 Files、项目行的 FilesState/FilesError/Git
-	// 字段，以及已有作用域的 RepoRefs。三段都进入同一帧；扫描站点提供 before+ops，
-	// 编码器只在回放验证通过时发送条目增量。
-	"project.files.changed": []contracts.PatchDomain{contracts.DomainProjects, contracts.DomainFiles, contracts.DomainRepoRefs},
+		// 项目文件树刷新：扫描同时重写 Files、项目行的 FilesState/FilesError/Git
+		// 字段，以及已有作用域的 RepoRefs。三段都进入同一帧；扫描站点提供 before+ops，
+		// 编码器只在回放验证通过时发送条目增量。
+		"project.files.changed": []contracts.PatchDomain{contracts.DomainProjects, contracts.DomainFiles, contracts.DomainRepoRefs},
+	}
+	for _, spec := range contracts.CommandSpecs() {
+		if spec.Event == "" || len(spec.Domains) == 0 {
+			continue
+		}
+		if existing, ok := table[spec.Event]; ok && !slices.Equal(existing, spec.Domains) {
+			panic("conflicting patch domains for command event " + spec.Event)
+		}
+		table[spec.Event] = slices.Clone(spec.Domains)
+	}
+	return table
 }
 
 // 条目级 ops 的启用表与门槛。
