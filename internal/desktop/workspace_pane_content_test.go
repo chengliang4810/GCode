@@ -93,6 +93,10 @@ func TestSplitLeavesRenderTheirOwnContent(t *testing.T) {
 	if !tt.HasText(digest) {
 		t.Fatalf("the inactive leaf does not show the digest %q: %v", digest, tt.Texts())
 	}
+	quietBox := paneLeafBox(a, inactive)
+	if shown, ok := tt.Find(digest); !ok || !insideLeaf(shown, quietBox) {
+		t.Fatalf("the summary %+v did not stay inside its leaf %+v: found=%v", shown, quietBox, ok)
+	}
 	if _, ok := tt.Find("Open conversation " + title); !ok {
 		t.Fatal("the inactive leaf's summary is not pressable")
 	}
