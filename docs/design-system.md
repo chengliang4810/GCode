@@ -30,7 +30,7 @@ GCode 已经有一套可用的桌面设计基础，但它分成两层：几何�
 | 毛玻璃和浮层表面 | `internal/design/material.go`：`Glass`、`Frost`、`PanelBackground`、`FloatingSurface`、`GlassOverlay` | shell、侧栏、composer、popover、dialog 的 tint/alpha/对比度保护 | 页面不应各自再发明 surface 合成公式 |
 | 复合布局刻度 | `internal/design/controls.go`：`AttachedPanels()`、`Metrics()`、`MessageRail()`、`Sidebar()` | 目标/待办、统计面板、消息导航、侧栏行和缩进 | 这些入口已经覆盖较成熟的复合交互，应优先复用而非重写 |
 | 主题资源 | `internal/design/themes.json`、`typography.go`、`efforttheme.go`、`overlay.go`、`wallpaper.go` | 主题目录、字体/字号、推理强度色板、覆盖层和壁纸计算 | 这些是 token/解析层，不是页面组件 |
-| 工作区外壳与分屏 | 规格 `docs/workspace-split.md`；落地进 `internal/design`（`WorkspaceShell*`、`WorkspacePane*`、`WorkspaceDrop*` 等 token）与 `internal/desktop` 的共享工作区外框（`workspace_shell.go`、`workspace_pane.go`、`workspace_drop.go`、`workspace_pane_seam.go`） | 外壳唯一圆角、叶子直角、1px 直边接缝与拖柄几何、落点判定矩阵、会话叶子标题栏 | 页面不得自绘外壳圆角、接缝、拖柄或分割布局 |
+| 工作区外壳与分屏 | 规格 `docs/workspace-split.md`；落地进 `internal/design`（`WorkspaceShell*`、`WorkspacePane*`、`WorkspaceDrop*` 等 token）与 `internal/desktop` 的共享工作区外框（`workspace_shell.go`、`workspace_pane.go`、`workspace_drop.go`、`workspace_pane_seam.go`） | 外壳唯一圆角、叶子直角、1px 直边接缝与拖柄几何、落点判定矩阵、会话叶子标题栏、叶子内容按自己的矩形独立渲染（`paneFrame`） | 页面不得自绘外壳圆角、接缝、拖柄或分割布局；叶子内容不得按窗口列宽布局，只能使用叶子上下文给出的宽度 |
 | 工作区布局状态 | 几何与比例约束：`internal/worklayout` 的 `Seams`、`SplitRatio`、`SplitRect`、`RatioLimits`、`SetRatio`；持久化、撤销栈与项目切换：`internal/desktop/workspace_layout.go`（`savePaneLayout`、`loadPaneLayout`、`undoPaneLayout`）；存储形状：`internal/contracts/workspace_layout.go` 与 `Settings.WorkspaceLayouts` | 比例只存相对值；布局按项目保存、变更结束写一次；撤销栈 10 步且内容操作不入栈；媒体按叶子持有（`internal/desktop/media.go` 的 `retainMedia`/`releaseMedia`） | 页面不得自行保存、复制或撤销布局；叶子内容尺寸拖动期由 `settledPaneBox` 冻结，页面不得自行逐帧重排 |
 
 ### 2.2 桌面组件
