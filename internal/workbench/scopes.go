@@ -45,7 +45,32 @@ func (s *State) SwitchSession(id string) {
 			document.autosave = nil
 		}
 	}
-	s.scopes[s.scopeID] = workspaceScope{
+	s.scopes[s.scopeID] = s.scopeSnapshot()
+	s.installScope(id, s.scopes[id])
+	s.pendingClose.Set("")
+	s.Error = ""
+	s.fileActionOpen.Set(false)
+	s.fileActionPending.Set(nil)
+	s.commitID.Set("")
+	s.historyChanged()
+	s.imageOpen.Set(false)
+	for i, tab := range s.tabs {
+		if browser := s.browsers[tab.id]; tab.kind == "browser" && browser != nil {
+			s.tabs[i].title = browser.data.Title
+		}
+	}
+	s.Update(s.snapshot)
+	if len(s.tabs) > 0 {
+		s.quietTabs(func() { s.selectTab(min(s.active, len(s.tabs)-1)) })
+	}
+	s.refreshTabs()
+}
+
+// scopeSnapshot is the conversation scope the workspace shows right now, in
+// the form SwitchSession keeps it while another conversation is on screen: its
+// tabs, open documents, diffs and view state.
+func (s *State) scopeSnapshot() workspaceScope {
+	return workspaceScope{
 		tabs: slices.Clone(s.tabs), active: s.active, tabScroll: s.tabScroll,
 		recentFiles: slices.Clone(s.recentFiles),
 		search:      s.search,
@@ -53,7 +78,14 @@ func (s *State) SwitchSession(id string) {
 		fileSearch: s.fileSearch, historySearch: s.historySearch.Peek(),
 		pendingTerminal: s.pendingTerminal,
 	}
-	next := s.scopes[id]
+}
+
+// installScope makes the conversation scope named id the one the workspace
+// shows: its tabs, active tab, documents and view state. The effects a real
+// switch performs (flushing autosaves, stopping timers, rebuilding views) stay
+// with SwitchSession, so undo can put a conversation's scope back without
+// touching the rest of the window.
+func (s *State) installScope(id string, next workspaceScope) {
 	s.scopeID = id
 	s.tabs, s.active, s.tabScroll = slices.Clone(next.tabs), next.active, next.tabScroll
 	if s.tabScroll == nil {
@@ -75,23 +107,45 @@ func (s *State) SwitchSession(id string) {
 	s.fileSearch = next.fileSearch
 	s.historySearch.Set(next.historySearch)
 	s.pendingTerminal = next.pendingTerminal
-	s.pendingClose.Set("")
-	s.Error = ""
-	s.fileActionOpen.Set(false)
-	s.fileActionPending.Set(nil)
-	s.commitID.Set("")
-	s.historyChanged()
-	s.imageOpen.Set(false)
-	for i, tab := range s.tabs {
-		if browser := s.browsers[tab.id]; tab.kind == "browser" && browser != nil {
-			s.tabs[i].title = browser.data.Title
-		}
+}
+
+// WithScope runs fn with the conversation scope id in place of the one the
+// workspace shows, then puts the shown scope back exactly as it was. Undo
+// returns a tab dragged out of the right workspace to the conversation that had
+// it even after the window moved to another conversation: fn works on that
+// scope's tabs and documents without the autosave flush, stopped timers and
+// view rebuild a real SwitchSession performs.
+func (s *State) WithScope(id string, fn func()) {
+	if s.closed.Load() || id == s.scopeID {
+		fn()
+		return
 	}
-	s.Update(s.snapshot)
-	if len(s.tabs) > 0 {
-		s.quietTabs(func() { s.selectTab(min(s.active, len(s.tabs)-1)) })
+	shown := s.scopeID
+	current := s.scopeSnapshot()
+	s.installScope(id, s.scopes[id])
+	defer func() {
+		s.scopes[id] = s.scopeSnapshot()
+		s.installScope(shown, current)
+		s.refreshTabs()
+	}()
+	fn()
+}
+
+// ScopeTabs lists the surfaces one conversation scope holds and the index of
+// the one it shows: the scope the workspace shows now, or one it left behind.
+func (s *State) ScopeTabs(scopeID string) ([]TabRef, int) {
+	if scopeID == s.scopeID {
+		return s.Tabs()
 	}
-	s.refreshTabs()
+	scope, ok := s.scopes[scopeID]
+	if !ok {
+		return nil, 0
+	}
+	tabs := make([]TabRef, 0, len(scope.tabs))
+	for _, tab := range scope.tabs {
+		tabs = append(tabs, TabRef{Kind: tab.kind, ID: tab.id})
+	}
+	return tabs, scope.active
 }
 
 func (s *State) currentAutosaves() []contracts.Command {
@@ -102,17 +156,46 @@ func (s *State) currentAutosaves() []contracts.Command {
 }
 
 // FlushAutosaves hands the host the edits whose autosave timer has not fired
-// yet, the way switching conversation does before a scope leaves the screen. A
-// leaf state calls it before it closes, so a project switch or a closed leaf
-// never drops an edit that reached neither a save nor its timer: closing the
-// state only stops the timers (docs/workspace-split.md section 9).
+// yet, the way switching conversation does before a scope leaves the screen:
+// every conversation scope the state holds, not only the one it shows. A leaf
+// state calls it before it closes, so a project switch or a closed leaf never
+// drops an edit that reached neither a save nor its timer: closing the state
+// only stops the timers (docs/workspace-split.md section 9).
 func (s *State) FlushAutosaves() {
 	if s.closed.Load() {
 		return
 	}
-	for _, command := range s.currentAutosaves() {
+	for _, command := range s.allAutosaves() {
 		s.command(command)
 	}
+}
+
+// allAutosaves is every edit the state holds whose autosave timer has not fired
+// yet: the shown conversation scope and every scope it left behind, one save
+// per file.
+func (s *State) allAutosaves() []contracts.Command {
+	commands := s.currentAutosaves()
+	if !s.snapshot.Settings.Files.Autosave {
+		return commands
+	}
+	seen := make(map[string]bool, len(commands))
+	for _, command := range commands {
+		seen[command.ID] = true
+	}
+	ids := make([]string, 0, len(s.scopes))
+	for id := range s.scopes {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	for _, id := range ids {
+		for _, command := range documentAutosaves(s.scopes[id].documents) {
+			if !seen[command.ID] {
+				commands = append(commands, command)
+				seen[command.ID] = true
+			}
+		}
+	}
+	return commands
 }
 
 func documentAutosaves(documents map[string]*document) []contracts.Command {
@@ -137,28 +220,7 @@ func documentAutosaves(documents map[string]*document) []contracts.Command {
 // PendingAutosaves freezes only enabled, writable, conflict-free edits for the
 // shutdown worker, before the normal UI task queue is canceled.
 func (s *State) PendingAutosaves() []contracts.Command {
-	commands := s.currentAutosaves()
-	if !s.snapshot.Settings.Files.Autosave {
-		return commands
-	}
-	seen := make(map[string]bool)
-	for _, command := range commands {
-		seen[command.ID] = true
-	}
-	ids := make([]string, 0, len(s.scopes))
-	for id := range s.scopes {
-		ids = append(ids, id)
-	}
-	slices.Sort(ids)
-	for _, id := range ids {
-		for _, command := range documentAutosaves(s.scopes[id].documents) {
-			if !seen[command.ID] {
-				commands = append(commands, command)
-				seen[command.ID] = true
-			}
-		}
-	}
-	return commands
+	return s.allAutosaves()
 }
 
 // PruneSessions releases deleted conversations' clean buffers. Unsaved edits

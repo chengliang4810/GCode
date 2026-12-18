@@ -140,3 +140,26 @@ func TestFlushAutosavesSendsPendingEditsBeforeClose(t *testing.T) {
 		t.Fatalf("a closed state flushed again: %+v", sent)
 	}
 }
+
+// A state about to close flushes the edits of every conversation scope it
+// holds, not only the one it shows: switching conversation leaves the scopes
+// it left behind with unsaved buffers (section 9).
+func TestFlushAutosavesIncludesLeftConversationScopes(t *testing.T) {
+	s, _, snapshot := testWorkspace(t)
+	s.snapshot.Settings.Files.Autosave = true
+	id := openableFile(snapshot).ID
+	var sent []contracts.Command
+	s.Dispatch = func(command contracts.Command, _ func(error) bool) { sent = append(sent, command) }
+	s.SwitchSession("left")
+	s.OpenFile(id)
+	s.documents[id].editor.Buffer.Set("edited in the left scope")
+	s.SwitchSession("shown")
+	sent = nil
+	s.FlushAutosaves()
+	if len(sent) != 1 || sent[0].Kind != "file.save" || sent[0].ID != id || sent[0].Text != "edited in the left scope" {
+		t.Fatalf("flush skipped the scope the workspace left: %+v", sent)
+	}
+	if len(s.PendingAutosaves()) != 1 {
+		t.Fatalf("shutdown lost the left scope's edit: %+v", s.PendingAutosaves())
+	}
+}
