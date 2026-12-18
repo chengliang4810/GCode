@@ -301,17 +301,6 @@ func (h *HookRunner) enabled(rule contracts.HookRule) bool {
 	return rule.Enabled && (h.ruleAllowed == nil || h.ruleAllowed(rule))
 }
 
-func (h *HookRunner) HasEvent(event contracts.HookEvent) bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for _, rule := range h.rules {
-		if h.enabled(rule) && rule.Event == event && contracts.HookTypeSupported(event, rule.Type) {
-			return true
-		}
-	}
-	return false
-}
-
 // MatchesInput checks the same pure matcher/condition gates as Run, before an
 // owner prepares expensive transcript files for handlers that will be skipped.
 func (h *HookRunner) MatchesInput(input HookInput) bool {
@@ -324,13 +313,6 @@ func (h *HookRunner) MatchesInput(input HookInput) bool {
 		}
 	}
 	return false
-}
-
-type inlineHooksKey struct{}
-
-// WithInlineHooks makes all matching hooks part of the caller's checkpoint.
-func WithInlineHooks(ctx context.Context) context.Context {
-	return context.WithValue(ctx, inlineHooksKey{}, true)
 }
 
 func (h *HookRunner) Run(ctx context.Context, input HookInput) (HookResult, error) {
@@ -369,12 +351,6 @@ func (h *HookRunner) Run(ctx context.Context, input HookInput) (HookResult, erro
 			if skip {
 				continue
 			}
-		}
-		if ctx.Value(inlineHooksKey{}) != nil {
-			execution, fatal := h.execute(ctx, hookTimeout(rule), rule, input)
-			h.completeOnce(rule, execution)
-			outcomes[index] = outcome{execution.Result, fatal}
-			continue
 		}
 		if rule.Async || rule.AsyncRewake {
 			// Background hooks run on the host context so they outlive the turn,
