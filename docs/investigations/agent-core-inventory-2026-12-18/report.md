@@ -78,6 +78,7 @@
 | 新增 `contracts.HookEventSpec` / `HookEventSpecFor` 事件表：匹配字段、matcher 忽略/窄匹配、handler 支持（http/prompt/agent）、`additionalContext`、顶层 `decision`、观测/清 continue/清 systemMessage、退出码 2 语义、`if` 条件、`EnvFile`、失败不阻断与默认超时集中一处；`contracts.HookTypeSupported`/`HookMatches` 与 agent 各文件改为查表 | 原来 5 个文件里各写一份事件列表；事件表只有 15 行数据。 |
 | 删除 `agent.ScopeResourceWrites`/`fileTool.resourceRoot`（含专用测试）；删 `agent.RunToolSet`，测试改用 `RunToolSetWithTasks` | 生产代码无调用，全部属死 API |
 | 统一手动与自动折叠：`foldPlan`/`foldRange`/`prepareFold`/`withSummary`/`transcript` 与边界函数收进新文件 `agent/fold.go`；`Compact` 与 `planAutomaticFold` 共用 `prepareFold`；`ordinaryCompactionBoundary` 改为只算切点的 `ordinaryCompactCut`；`retainUserInputs` 移入共享文件 | 一份投影规则（保护最近 8 条、保留最新输入与图片引用、idle todo 快照替换、goal todo 单独保留）；手动摘要材料与指令保持不变 |
+| 新增 `contracts.CommandSpec` / `commandSpecs` 命令表（139 个 kind）：接受 payload 掩码、校验器、事务尾部事件、是否带会话 ID、事件补丁域集中到一行；`Command.Validate()` 查表+通用 payload 归属检查，`publishCommandChangedLocked` 查表取事件，`patchDomainTable` 由非命令事件表 + 命令事件域合成，`IsComposerGitCommand`/`IsReorderCommand`/`IsIntegrationCommand` 改为按 payload 位查询 | 原 `contracts/command.go` 校验 switch、`engine/commands.go` 事件映射、`engine/patch.go` 命令事件域三处各自列出 kind；现表为唯一清单（仅保留 `executeCommand` 行为分支） |
 
 ### 2.2 已实施：删除运行期不可达代码
 
@@ -117,8 +118,12 @@
 - **已实施**：Hook 事件性质集中到 `contracts.HookEventSpec` 一张表（15 行），
   `contracts.HookTypeSupported`/`HookMatches` 与 `agent` 的 `hook_output.go`、`hook_execute.go`、
   `hook_condition.go`、`hooks.go` 均按表读取，不再各自维护事件列表。
-- 待后续：`engine/patch.go` 的 `patchDomainTable` 与 `commands.go` 的命令分支、
-  `contracts/command.go` 的命令校验三处各维护一遍命令元数据。
+- **已实施**：命令元数据收进 `contracts/command_spec.go` 的 `commandSpecs` 表（139 条）：
+  `Command.Validate` 的表校验、`engine.publishCommandChangedLocked`
+  的尾部事件与会话 ID 归属、`engine/patch.go` 的 `patchDomainTable` 命令事件域都由该表驱动；
+  `IsComposerGitCommand`、`IsReorderCommand`、`IsIntegrationCommand` 也改为查表 payload 位。
+  命令分组辅助 validator 保留原接受/拒绝规则；`RequestID` 门禁对原来的提前返回家族
+  （automation / plugins / resource / goal / reorder / git / integration）保持原有宽容行为。
 
 ## 3. 已完成的文件合并
 
@@ -156,5 +161,9 @@
 - `go test ./internal/desktop -run TestHookEditor -count=1`：通过（Hook 编辑器事件目录遍历新的 15 个事件）。
 - `go build ./...`、`go vet ./internal/agent ./internal/contracts ./internal/engine ./internal/desktop`、
   `gofmt -l`：通过。
+- 命令表重构后复跑：`go test -count=1 ./internal/contracts ./internal/agent ./internal/engine`（0.03s / 7.9s / 119s）、
+  `./internal/mock`（1.5s）、`./internal/desktop -run 'TestCloudSettings|TestPluginSettings|TestHookEditor'`（1.2s）通过；
+  `go build ./...`、`go vet`、`gofmt -l` 通过。首次复跑时发现 `plugin_components_test` 依赖插件命令携带
+  `RequestID` 被接受、补丁扫描门禁要求命令事件仍是字面量站点，已分别按原行为保留并按表驱动更新门禁。
 - 工作树中同时存在他人未提交的 desktop / mobile / i18n 改动，本次未触碰，也未用它们作为证据。
 - 未运行：全仓 `go test ./...`（含桌面并行改动）与 `-race`。
