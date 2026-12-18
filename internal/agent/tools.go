@@ -23,7 +23,6 @@ type fileTool struct {
 	properties        map[string]any
 	required          []string
 	memoryRoot        *os.Root
-	resourceRoot      *os.Root
 }
 
 func (t fileTool) Definition() model.Tool {
@@ -32,9 +31,6 @@ func (t fileTool) Definition() model.Tool {
 		scopes := []string{"the session working directory"}
 		if t.memoryRoot != nil {
 			scopes = append(scopes, "the project memory directory specified in the system prompt")
-		}
-		if t.resourceRoot != nil {
-			scopes = append(scopes, "the host's resource directory specified in the skill")
 		}
 		description += " Paths must stay inside " + strings.Join(scopes, " or ") + "."
 	}
@@ -63,12 +59,6 @@ func CoreTools() []Tool {
 		webFetchTool{},
 	}
 	return tools
-}
-
-// ScopeResourceWrites binds a host-owned resource directory to Write and Edit
-// for one run. The caller owns the root and its lifetime.
-func ScopeResourceWrites(tools []Tool, root *os.Root) []Tool {
-	return scopeFileWrites(tools, func(t *fileTool) { t.resourceRoot = root })
 }
 
 // ScopeMemoryWrites binds the engine-owned memory directory to the existing
@@ -121,16 +111,11 @@ func (t fileTool) effectRoot(cwd, path string) (*os.Root, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	for _, allowedRoot := range []*os.Root{t.memoryRoot, t.resourceRoot} {
-		if allowedRoot == nil {
-			continue
+	if t.memoryRoot != nil {
+		if relative, err := filepath.Rel(t.memoryRoot.Name(), target); err == nil && relative != "." && filepath.IsLocal(relative) {
+			root, err := t.memoryRoot.OpenRoot(".")
+			return root, relative, err
 		}
-		relative, err := filepath.Rel(allowedRoot.Name(), target)
-		if err != nil || relative == "." || !filepath.IsLocal(relative) {
-			continue
-		}
-		root, err := allowedRoot.OpenRoot(".")
-		return root, relative, err
 	}
 	relative, err := filepath.Rel(base, target)
 	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
