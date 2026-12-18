@@ -3,6 +3,7 @@ package desktop
 import (
 	"maps"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -155,62 +156,142 @@ func (a *App) restorePaneLayout(snapshot paneLayoutSnapshot) {
 	a.savePaneLayout()
 }
 
-// restoreWorkspaceTabs puts the tabs of the right-column workspace and of every
-// workspace leaf the tree restores back the way the snapshot had them. A tab a
-// drag moved out is taken back from the workspace that holds it now, together
-// with its open document, unsaved edits and autosave, so undo returns the tab
-// and its buffer instead of leaving them in a leaf the restore releases
-// (sections 9 and 11). Tabs the snapshot does not name stay after the saved
-// ones: a layout undo never drops a surface the user opened since.
+// restoreWorkspaceTabs returns the tabs this undo moved out of a workspace to
+// the workspaces the snapshot recorded them in: the right-column workspace's
+// conversation scope (snapshot.rightScope, which need not be the conversation
+// the window shows now) and every workspace leaf the restored tree keeps. Only
+// the states the restore releases give tabs back, so undo returns a dragged-out
+// tab with its open document, unsaved edits and autosave (sections 9 and 11).
+// A tab the snapshot names that no released leaf holds stays closed: the user
+// closed it, and a layout undo never reopens it. A leaf that comes back from a
+// close opens its recorded tabs again.
 func (a *App) restoreWorkspaceTabs(snapshot paneLayoutSnapshot) {
-	type target struct {
-		state *workbench.State
-		want  paneWorkspace
+	restored := map[worklayout.PaneID]worklayout.Leaf{}
+	for _, leaf := range worklayout.Leaves(a.paneRegion().tree) {
+		restored[leaf.ID] = leaf
 	}
-	var targets []target
-	if a.workspace != nil && a.sessionID == snapshot.rightScope {
-		targets = append(targets, target{state: a.workspace, want: snapshot.right})
+	// States this undo releases: the leaves the restored tree no longer holds.
+	// A tab only comes back from one of them, sorted by pane so two states never
+	// race for one tab in map order.
+	panes := make([]worklayout.PaneID, 0, len(a.leafWorkspaces))
+	for pane := range a.leafWorkspaces {
+		panes = append(panes, pane)
+	}
+	slices.Sort(panes)
+	var releasing []*workbench.State
+	for _, pane := range panes {
+		state := a.leafWorkspaces[pane]
+		if state == nil {
+			continue
+		}
+		if leaf, ok := restored[pane]; ok && leaf.Kind != worklayout.PaneKindSession {
+			continue
+		}
+		releasing = append(releasing, state)
+	}
+	// returnTab takes one snapshot tab back from the released workspace that
+	// holds it now: it reports whether the tab came back.
+	returnTab := func(target *workbench.State, tab workbench.TabRef) bool {
+		for _, source := range releasing {
+			if source == target || !source.HoldsTab(tab.Kind, tab.ID) {
+				continue
+			}
+			if source.TransferTab(target, tab.Kind, tab.ID) {
+				return true
+			}
+		}
+		return false
+	}
+	if a.workspace != nil && len(releasing) > 0 && len(snapshot.right.tabs) > 0 {
+		a.restoreRightWorkspaceTabs(snapshot, releasing, returnTab)
 	}
 	for _, leaf := range worklayout.Leaves(a.paneRegion().tree) {
 		if leaf.Kind != worklayout.PaneKindWorkspace {
 			continue
 		}
 		state := a.leafWorkspaces[leaf.ID]
-		if state == nil {
+		fresh := state == nil
+		if fresh {
 			state = a.createLeafWorkspace(leaf.ID, nil, 0)
 		}
-		targets = append(targets, target{state: state, want: snapshot.workspaces[leaf.ID]})
-	}
-	var sources []*workbench.State
-	if a.workspace != nil && a.sessionID == snapshot.rightScope {
-		sources = append(sources, a.workspace)
-	}
-	for _, state := range a.leafWorkspaces {
-		sources = append(sources, state)
-	}
-	for _, t := range targets {
-		for _, tab := range t.want.tabs {
-			if t.state.HoldsTab(tab.Kind, tab.ID) {
+		want := snapshot.workspaces[leaf.ID]
+		moved := false
+		for _, tab := range want.tabs {
+			if state.HoldsTab(tab.Kind, tab.ID) {
 				continue
 			}
-			moved := false
-			for _, source := range sources {
-				if source == t.state || !source.HoldsTab(tab.Kind, tab.ID) {
-					continue
-				}
-				if source.TransferTab(t.state, tab.Kind, tab.ID) {
-					moved = true
-					break
-				}
+			if returnTab(state, tab) {
+				moved = true
+				continue
 			}
-			if !moved {
-				t.state.Reopen([]workbench.TabRef{tab}, 0)
+			if fresh {
+				// Reopen skips a saved tab whose surface is gone instead of
+				// leaving an empty tab behind (section 9).
+				state.Reopen([]workbench.TabRef{tab}, 0)
 			}
 		}
+		// A leaf that came back from a close takes its saved order and active
+		// tab again; a leaf that kept its state is only rearranged when a tab
+		// the drag moved out came back, so undo never reselects an active tab
+		// the user chose since nor reopens one they closed.
+		if len(want.tabs) > 0 && (fresh || moved) {
+			state.OrderTabs(want.tabs, want.active)
+		}
 	}
-	for _, t := range targets {
-		t.state.OrderTabs(t.want.tabs, t.want.active)
+}
+
+// restoreRightWorkspaceTabs hands the snapshot's right-column tabs back from the
+// released leaves that hold them now, in the conversation scope the snapshot
+// was taken for. That scope may not be the one the window shows: leaving the
+// conversation before the undo must not lose the dragged-out tab.
+func (a *App) restoreRightWorkspaceTabs(snapshot paneLayoutSnapshot, releasing []*workbench.State, returnTab func(*workbench.State, workbench.TabRef) bool) {
+	held, _ := a.workspace.ScopeTabs(snapshot.rightScope)
+	missing := make([]workbench.TabRef, 0, len(snapshot.right.tabs))
+	for _, tab := range snapshot.right.tabs {
+		if tabHeld(held, tab) {
+			continue
+		}
+		if anyHoldsTab(releasing, tab) {
+			missing = append(missing, tab)
+		}
 	}
+	if len(missing) == 0 {
+		return
+	}
+	a.workspace.WithScope(snapshot.rightScope, func() {
+		moved := false
+		for _, tab := range missing {
+			if a.workspace.HoldsTab(tab.Kind, tab.ID) {
+				continue
+			}
+			if returnTab(a.workspace, tab) {
+				moved = true
+			}
+		}
+		if moved {
+			a.workspace.OrderTabs(snapshot.right.tabs, snapshot.right.active)
+		}
+	})
+}
+
+// tabHeld reports whether tabs holds tab.
+func tabHeld(tabs []workbench.TabRef, tab workbench.TabRef) bool {
+	for _, held := range tabs {
+		if held.Kind == tab.Kind && held.ID == tab.ID {
+			return true
+		}
+	}
+	return false
+}
+
+// anyHoldsTab reports whether one of the states holds tab.
+func anyHoldsTab(states []*workbench.State, tab workbench.TabRef) bool {
+	for _, state := range states {
+		if state.HoldsTab(tab.Kind, tab.ID) {
+			return true
+		}
+	}
+	return false
 }
 
 // paneLayoutEntry is the saved shape of the region on screen for the project
@@ -427,16 +508,11 @@ func (a *App) openPaneLayout(region *workspaceRegion, workspaces map[worklayout.
 		return
 	}
 	savedActive := region.active
-	// A layout without a conversation leaf has none for the selection to
-	// follow: selecting the canvas updates the selection and the canvas only,
-	// where following it would open a conversation leaf the layout never had
-	// and save it (section 9).
-	held := a.paneSelectionHeld
-	if session == "" && !hasConversationLeaf(region.tree) {
-		a.paneSelectionHeld = true
-	}
+	// A layout without a conversation leaf has none for the selection to follow:
+	// selecting the canvas updates the selection and the canvas only, never
+	// opening a conversation leaf the layout never had (rememberPaneSelection,
+	// section 9).
 	a.selectSession(session)
-	a.paneSelectionHeld = held
 	// Selecting the conversation does not take the focus away from the saved
 	// active terminal or workspace leaf: the saved layout's active leaf is
 	// restored as it was (sections 3 and 9).
@@ -449,16 +525,6 @@ func (a *App) openPaneLayout(region *workspaceRegion, workspaces map[worklayout.
 	// above may have settled the region on another leaf before the saved one
 	// came back.
 	a.savePaneLayout()
-}
-
-// hasConversationLeaf reports whether the tree holds a leaf showing a conversation.
-func hasConversationLeaf(tree worklayout.Tree) bool {
-	for _, leaf := range worklayout.Leaves(tree) {
-		if leaf.Kind == worklayout.PaneKindSession {
-			return true
-		}
-	}
-	return false
 }
 
 // paneFocusedSession is the conversation a restored layout selects: the one

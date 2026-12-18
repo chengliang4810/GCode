@@ -411,12 +411,12 @@ func (a *App) openWorkspacePaneFrom(target worklayout.PaneID, side worklayout.Si
 			return
 		}
 		state := a.createLeafWorkspace(id, nil, 0)
-		if source.TransferTab(state, tab.Kind, tab.ID) {
-			return
-		}
-		// A surface this build cannot hand over is opened from the snapshot in
-		// the new leaf and stays in the source as it was.
-		state.Reopen([]workbench.TabRef{tab}, 0)
+		// A surface the source cannot hand over stays with the source: a kind
+		// the snapshot cannot reopen has no fallback to open from, and a file
+		// the destination already has open is refused rather than overwritten
+		// (TransferTab), so the new leaf never opens a second copy of a
+		// document (section 9).
+		source.TransferTab(state, tab.Kind, tab.ID)
 	})
 	region.active = id
 	a.commitPaneStructure()

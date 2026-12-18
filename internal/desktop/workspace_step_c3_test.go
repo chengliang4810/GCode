@@ -530,3 +530,193 @@ func TestForeignTabDropInANarrowColumnTargetsTheShownLeaf(t *testing.T) {
 		t.Fatalf("the hidden conversation leaf changed to %q", got)
 	}
 }
+
+// Undoing a layout change that moved no tab out of the right-column workspace
+// leaves its tab list and the tab it shows as the user left them: the
+// snapshot's active tab does not come back (sections 9 and 11).
+func TestUndoOfUnrelatedSplitKeepsTheRightActiveTab(t *testing.T) {
+	a := testApp(t, "default")
+	a.sidebar, a.right, a.files = false, true, false
+	a.panelOpened = [3]uint64{1, 2, 3}
+	a.selectSession("chat-0")
+	a.workspace.OpenFile("file-layout")
+	a.workspace.OpenFile("file-theme")
+	tt := ui.NewTester(a.View, 1800, 880)
+	tt.Frame()
+	if tabs, active := a.workspace.Tabs(); len(tabs) != 2 || active != 1 {
+		t.Fatalf("fixture right tabs = %+v active %d, want two tabs with the second shown", tabs, active)
+	}
+	if _, ok := a.splitPane(a.paneRegion().active, worklayout.SideRight, "chat-1"); !ok {
+		t.Fatalf("fixture could not split the conversation column: %+v", worklayout.Leaves(a.paneRegion().tree))
+	}
+	tt.Frame()
+	tt.ClickAt(tabCenter(t, tt, "layout.go"))
+	tt.Frame()
+	if tabs, active := a.workspace.Tabs(); len(tabs) != 2 || active != 0 {
+		t.Fatalf("the click did not select the first tab: tabs=%+v active=%d", tabs, active)
+	}
+	if !a.undoPaneLayout(nil) {
+		t.Fatal("undo reported no step to take")
+	}
+	tt.Frame()
+	if tabs, active := a.workspace.Tabs(); len(tabs) != 2 || active != 0 {
+		t.Fatalf("undoing the split changed the right workspace: tabs=%+v active=%d, want the first tab still shown", tabs, active)
+	}
+	if got := worklayout.Leaves(a.paneRegion().tree); len(got) != 1 {
+		t.Fatalf("undo restored %+v, want the single conversation leaf", got)
+	}
+}
+
+// Undoing a layout change never reopens a tab the user closed in the
+// right-column workspace after the layout step was remembered (sections 9
+// and 11).
+func TestUndoOfUnrelatedSplitDoesNotReopenAClosedTab(t *testing.T) {
+	a := testApp(t, "default")
+	a.sidebar, a.right, a.files = false, true, false
+	a.panelOpened = [3]uint64{1, 2, 3}
+	a.selectSession("chat-0")
+	a.workspace.OpenFile("file-layout")
+	tt := ui.NewTester(a.View, 1800, 880)
+	tt.Frame()
+	if _, ok := a.splitPane(a.paneRegion().active, worklayout.SideRight, "chat-1"); !ok {
+		t.Fatalf("fixture could not split the conversation column: %+v", worklayout.Leaves(a.paneRegion().tree))
+	}
+	tt.Frame()
+	a.workspace.CloseActive()
+	tt.Frame()
+	if a.workspace.HoldsTab("file", "file-layout") {
+		t.Fatalf("fixture tab stayed open: %+v", workspaceTabs(a.workspace))
+	}
+	if !a.undoPaneLayout(nil) {
+		t.Fatal("undo reported no step to take")
+	}
+	tt.Frame()
+	if a.workspace.HoldsTab("file", "file-layout") {
+		t.Fatalf("undo reopened the tab the user closed: %+v", workspaceTabs(a.workspace))
+	}
+	if tabs := workspaceTabs(a.workspace); len(tabs) != 0 {
+		t.Fatalf("undo touched the right workspace: %+v", tabs)
+	}
+}
+
+// Returning to the canvas after leaving a project whose layout holds only a
+// terminal leaf keeps that layout: the canvas selection updates the selection
+// only, never opens a blank conversation leaf, and never rewrites the saved
+// layout (sections 9 and 12).
+func TestCanvasReturnIntoATerminalOnlyLayoutKeepsItsLeaves(t *testing.T) {
+	a := testApp(t, "default")
+	a.sidebar, a.right, a.files = false, false, false
+	a.selectSession("chat-0")
+	tt := ui.NewTester(a.View, 1600, 900)
+	tt.Frame()
+	terminalLeaf, ok := a.openTerminalPane(a.paneRegion().active, worklayout.SideRight, "terminal-1")
+	if !ok {
+		t.Fatal("the terminal leaf did not open")
+	}
+	tt.Frame()
+	a.activatePane("conversation-1")
+	tt.Frame()
+	a.closePane("conversation-1")
+	tt.Frame()
+	if got := worklayout.Leaves(a.paneRegion().tree); len(got) != 1 || got[0].ID != terminalLeaf {
+		t.Fatalf("fixture closed down to %+v, want the terminal leaf alone", got)
+	}
+	savedBefore, ok := a.state.Settings.WorkspaceLayouts["fieldnotes"]
+	if !ok {
+		t.Fatal("the terminal-only layout was not saved")
+	}
+	for round := 0; round < 3; round++ {
+		// Going to another project's conversation remembers the fieldnotes
+		// canvas; returning to the canvas switches back through the selection.
+		a.selectSession("chat-6")
+		tt.Frame()
+		if a.projectID != "gcode" {
+			t.Fatalf("round %d: selecting chat-6 landed on %q, want gcode", round, a.projectID)
+		}
+		a.selectSession("")
+		tt.Frame()
+		if a.projectID != "fieldnotes" {
+			t.Fatalf("round %d: returning to the canvas landed on %q, want fieldnotes", round, a.projectID)
+		}
+		if a.sessionID != "" {
+			t.Fatalf("round %d: selected session = %q, want the canvas", round, a.sessionID)
+		}
+		got := worklayout.Leaves(a.paneRegion().tree)
+		if len(got) != 1 || got[0].Kind != worklayout.PaneKindTerminal || got[0].ID != terminalLeaf {
+			t.Fatalf("round %d: returning to the canvas grew the layout to %+v, want the terminal leaf alone", round, got)
+		}
+		if a.paneRegion().active != terminalLeaf {
+			t.Fatalf("round %d: active leaf = %q, want %q", round, a.paneRegion().active, terminalLeaf)
+		}
+		saved, ok := a.state.Settings.WorkspaceLayouts["fieldnotes"]
+		if !ok || !reflect.DeepEqual(saved, savedBefore) {
+			t.Fatalf("round %d: saved fieldnotes layout changed: %+v, want %+v", round, saved, savedBefore)
+		}
+	}
+}
+
+// Undoing a drag out of the right-column workspace after the window moved to
+// another conversation returns the tab, its document and its unsaved edit to
+// the conversation that had it, not to a released leaf that takes them with it
+// (sections 9 and 11).
+func TestUndoAfterLeavingTheConversationReturnsTheDraggedOutTab(t *testing.T) {
+	a := testApp(t, "default")
+	a.sidebar, a.right, a.files = false, true, false
+	a.panelOpened = [3]uint64{1, 2, 3}
+	a.selectSession("chat-0")
+	a.workspace.OpenFile("file-layout")
+	tt := ui.NewTester(a.View, 1600, 880)
+	tt.Frame()
+	enableWorkspaceAutosave(a)
+	editWorkspaceTypes(t, tt, "X", "file-layout", "layout.go", a.workspace)
+	area := conversationAreaBox(t, tt)
+	to := ui.Point{X: area.X + area.W/5, Y: area.Center().Y}
+	from := tabCenter(t, tt, "layout.go")
+	tt.Press(from, 0)
+	tt.MoveTo(ui.Point{X: from.X + 8, Y: from.Y + 8})
+	tt.MoveTo(to)
+	tt.Release(to)
+	tt.Frame()
+	leaves := worklayout.Leaves(a.paneRegion().tree)
+	var moved worklayout.PaneID
+	for _, leaf := range leaves {
+		if leaf.Kind == worklayout.PaneKindWorkspace {
+			moved = leaf.ID
+		}
+	}
+	if len(leaves) != 2 || moved == "" {
+		t.Fatalf("the drop left %+v, want a workspace leaf beside the conversation", leaves)
+	}
+	if pending := a.leafWorkspaces[moved].PendingAutosaves(); len(pending) != 1 || !strings.Contains(pending[0].Text, "X") {
+		t.Fatalf("the moved leaf did not take the unsaved edit: %+v", pending)
+	}
+	// The window leaves chat-0 for another conversation of the same project:
+	// the right workspace now shows chat-1's scope, not the one the tab left.
+	a.selectSession("chat-1")
+	tt.Frame()
+	if a.sessionID != "chat-1" || a.workspace.HoldsTab("file", "file-layout") {
+		t.Fatalf("fixture left session %q with the tab still open in the right workspace", a.sessionID)
+	}
+	if !a.undoPaneLayout(nil) {
+		t.Fatal("undo reported no step to take")
+	}
+	tt.Frame()
+	got := worklayout.Leaves(a.paneRegion().tree)
+	if len(got) != 1 || got[0].ID != "conversation-1" {
+		t.Fatalf("undo restored %+v, want the single conversation leaf", got)
+	}
+	if a.leafWorkspaces[moved] != nil {
+		t.Fatal("undo kept the removed leaf's workbench state")
+	}
+	if !a.workspace.HoldsTab("file", "file-layout") {
+		t.Fatalf("undo lost the file tab the drag moved out of chat-0: tabs=%+v", workspaceTabs(a.workspace))
+	}
+	pending := a.workspace.PendingAutosaves()
+	if len(pending) != 1 || pending[0].ID != "file-layout" || !strings.Contains(pending[0].Text, "X") {
+		t.Fatalf("undo lost the unsaved edit: %+v", pending)
+	}
+	editWorkspaceTypes(t, tt, "Y", "file-layout", "layout.go", a.workspace)
+	if pending := a.workspace.PendingAutosaves(); len(pending) != 1 || !strings.Contains(pending[0].Text, "X") || !strings.Contains(pending[0].Text, "Y") {
+		t.Fatalf("editing the restored document lost text: %+v", pending)
+	}
+}

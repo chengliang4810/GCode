@@ -328,9 +328,6 @@ func (a *App) sessionInPane(session string) bool {
 // bindings without one. A save asked for inside an applied snapshot is held in
 // paneSavePending and flushed once the apply returns (see savePaneLayout).
 func (a *App) rememberPaneSelection(session string) {
-	if a.paneSelectionHeld {
-		return
-	}
 	region := a.panes
 	if region == nil {
 		return
@@ -366,10 +363,15 @@ func (a *App) rememberPaneSelection(session string) {
 		return
 	}
 	// No conversation leaf is left (the user closed the last one): a selected
-	// conversation opens its own leaf beside the active one. When the column
-	// cannot fit a split, the single conversation replaces the region as one
-	// undone and saved layout change: the terminal and workspace leaves it
-	// replaced come back with undo rather than disappearing silently.
+	// conversation opens its own leaf beside the active one. The canvas is not a
+	// conversation, so selecting it never opens a leaf: a layout of terminal or
+	// workspace leaves keeps them however the canvas was selected (section 9).
+	if session == "" {
+		return
+	}
+	// When the column cannot fit a split, the single conversation replaces the
+	// region as one undone and saved layout change: the terminal and workspace
+	// leaves it replaced come back with undo rather than disappearing silently.
 	if _, ok := a.splitPane(region.active, worklayout.SideRight, session); ok {
 		region.active = a.paneSessionLeafID(session)
 		a.markPaneLayout()
