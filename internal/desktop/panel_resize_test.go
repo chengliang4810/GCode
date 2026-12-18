@@ -353,16 +353,15 @@ func TestEscapeWithoutADragLeavesPanesAlone(t *testing.T) {
 	}
 }
 
-func TestADragOriginExpiresWithTheFrameThatMovedIt(t *testing.T) {
+func TestPaneDragEndForgetsItsOrigin(t *testing.T) {
 	a := testApp(t, "default")
 	a.beginPaneDrag()
 	if !a.dragOrigin.known {
 		t.Fatal("a moving divider did not record its origin")
 	}
-	// The pointer stopped moving: the next frame drops the origin, so Escape
-	// cannot restore a size from a drag that ended earlier.
-	a.dragMovedFrame = false
-	a.endPaneDragFrame(a.dragMovedFrame)
+	// The gesture ended (committed, released or stepped by the keyboard): the
+	// origin goes with it, so Escape cannot restore a size from an earlier drag.
+	a.endPaneDrag()
 	if a.dragOrigin.known {
 		t.Fatal("a finished drag kept its origin")
 	}

@@ -1761,5 +1761,6 @@
   "Notifications are off": "通知已关闭",
   "Allow": "去开启",
   "Open GCode once to keep it connected in the background.": "请先打开一次 GCode，才能让它留在后台保持连接。",
-  "This device does not allow the app to stay connected in the background.": "这台设备不允许该应用在后台保持连接。"
+  "This device does not allow the app to stay connected in the background.": "这台设备不允许该应用在后台保持连接。",
+  "Reference already added": "引用已在草稿中"
 }

@@ -145,7 +145,7 @@ func (a *App) stylePromptAttachment(attachment *richtext.Attachment, ref contrac
 	attachment.Draw = func(painter *ui.Painter, bounds ui.Rect) {
 		baseline := bounds.Y + bounds.H
 		ink := a.palette.Muted
-		if a.promptFlash == markdown {
+		if a.promptFlash.onComposer(a.sessionID, markdown) {
 			ink = a.palette.Accent
 		}
 		if glyph := assets.Icon(promptGlyph(ref)); glyph != nil {
@@ -287,7 +287,7 @@ func (a *App) promptChoices(trigger, query, sessionID string) []promptChoice {
 			}
 		}
 		for _, file := range a.state.Files {
-			if projectID != "" && file.ProjectID == projectID && file.Kind != "directory" && file.Path != "" {
+			if projectID != "" && file.ProjectID == projectID && file.Path != "" {
 				add("file", file.Path, file.Name, file.Path)
 			}
 		}

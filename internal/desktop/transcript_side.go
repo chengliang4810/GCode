@@ -324,7 +324,7 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 					onFilesDrop: func(paths []string) {
 						a.sideAttachmentWork(session.ID, state, contracts.AttachmentImportRequest{Paths: paths}, false)
 					},
-					onMention: func(file workbench.FileDrag) { state.Draft += " @" + file.Path },
+					fileDrop: &composerFileDrop{drop: func(file workbench.FileDrag, _ ui.Point) { state.Draft += " @" + file.Path }},
 				})
 				ui.Box().Style(s.Height(8), s.NoShrink(true))
 				ui.Row().Style(s.Width(s.Fill), s.Height(composerFooterHeight), s.Margin(0, 0, -8, 0), s.Justify(s.End), s.Padding(0, 10, 0, 4)).Children(func() {

@@ -68,6 +68,46 @@ func terminalPaneDrag(label string) paneDrag {
 	return paneDrag{kind: worklayout.PayloadTerminal, label: label}
 }
 
+// composerFileDrop is the composer's FileDrag handler. A lone conversation
+// keeps today's single-pane behavior: the file arrives as the plain " @path"
+// mention the composer always wrote. Once the conversation column is split, a
+// file or directory over the composer is the same reference a center drop
+// makes: the active leaf previews the reference box, and the drop inserts the
+// file chip into the composer instead of raw text (sections 6-8).
+func (a *App) composerFileDrop() *composerFileDrop {
+	if len(worklayout.Leaves(a.paneRegion().tree)) < 2 {
+		return &composerFileDrop{
+			drop: func(file workbench.FileDrag, _ ui.Point) { a.draft += " @" + file.Path },
+		}
+	}
+	c := ui.Current()
+	active := func() (worklayout.Leaf, bool) {
+		for _, leaf := range worklayout.Leaves(a.paneRegion().tree) {
+			if leaf.ID == a.paneRegion().active {
+				return leaf, true
+			}
+		}
+		return worklayout.Leaf{}, false
+	}
+	return &composerFileDrop{
+		move: func(file workbench.FileDrag, _ ui.Point) {
+			if leaf, ok := active(); ok {
+				a.paneDropMoved(c, filePaneDrag(file), leaf, worklayout.ZoneCenter)
+			}
+		},
+		over: func(_ workbench.FileDrag, in bool) {
+			if !in {
+				a.paneDragLeft(a.paneRegion().active)
+			}
+		},
+		drop: func(file workbench.FileDrag, _ ui.Point) {
+			if leaf, ok := active(); ok {
+				a.applyPaneDrop(c, filePaneDrag(file), leaf, worklayout.ZoneCenter)
+			}
+		},
+	}
+}
+
 // paneDrop is the drop state every reader follows: what is in flight, the leaf
 // and zone under the pointer, and the intent that would follow. It is comparable,
 // so one signal carries it and the preview repaints when any part changes.
@@ -115,8 +155,9 @@ func (a *App) setPaneDrop(state paneDrop) {
 }
 
 // paneDragActive reports whether a pane drag is in flight, which is what makes a
-// drop target win over a seam handle (section 4).
-func (a *App) paneDragActive() bool { return a.paneDrop().Active }
+// drop target win over a seam handle (section 4). Reading the signal tracked
+// lets a handle hide itself while a payload travels.
+func (a *App) paneDragActive() bool { return a.paneDropSignal().Get().Active }
 
 // paneDragHeld follows a drag source: while a leaf's own header travels, every
 // grip stays visible, so its target never disappears mid-gesture.
@@ -273,12 +314,15 @@ func (a *App) applyPaneDrop(c *ui.Context, drag paneDrag, leaf worklayout.Leaf, 
 // bindPaneDrop makes one conversation leaf a drop target: the pointer's moves
 // resolve the zone, its drop runs the intent, and leaving the leaf forgets the
 // preview. Files arrive as the workbench's own drag type, so the same leaf takes
-// both without the pointer knowing which layer made it.
-func (a *App) bindPaneDrop(box ui.Element, leaf worklayout.Leaf, rects func() map[worklayout.PaneID]worklayout.Rect, origin float32) {
+// both without the pointer knowing which layer made it. The rects are the split
+// box in window coordinates (paneDropRects), which is where the leaf will sit
+// once a drop splits it: zone boundaries and the preview share that box even
+// while a lone leaf still fills the whole column.
+func (a *App) bindPaneDrop(box ui.Element, leaf worklayout.Leaf, rects func() map[worklayout.PaneID]worklayout.Rect) {
 	c := ui.Current()
 	id := leaf.ID
 	zone := func(point ui.Point) worklayout.Zone {
-		rect := a.paneWindowRect(rects()[id], origin)
+		rect := rects()[id]
 		return a.paneConstraints().Zone(rect, worklayout.Point{X: float64(point.X), Y: float64(point.Y)})
 	}
 	box.OnDragMove(func(drag paneDrag, point ui.Point) { a.paneDropMoved(c, drag, leaf, zone(point)) })
@@ -305,8 +349,11 @@ func (a *App) bindPaneDrop(box ui.Element, leaf worklayout.Leaf, rects func() ma
 // The chip lands in the conversation the drop named, not in the one that
 // happens to hold the focus: a center drop on another leaf fills that leaf's
 // draft and leaves the keyboard where it was, so a reference never moves the
-// user out of what they were writing. The same reference already in the draft
-// flashes instead of arriving twice.
+// user out of what they were writing. The active leaf's composer is brought to
+// the new draft at once, so the chip is on screen before the next keystroke and
+// a keystroke never writes the old document back over it. The same reference
+// already in the draft flashes on the leaf it belongs to instead of arriving
+// twice.
 func (a *App) insertPaneReference(c *ui.Context, pane worklayout.PaneID, ref contracts.PromptReference) bool {
 	session, ok := a.paneRegion().sessions[pane]
 	if !ok {
@@ -314,22 +361,44 @@ func (a *App) insertPaneReference(c *ui.Context, pane worklayout.PaneID, ref con
 	}
 	if session == a.sessionID {
 		if promptHasReference(a.draft, ref) {
-			a.flashPromptReference(c, ref)
+			a.syncComposerPrompt(a.draft)
+			a.flashPromptReference(c, ref, pane, session)
 			return false
 		}
 		a.draft = promptInsertReference(a.draft, ref)
 		a.saveMessageDraft(session, a.draft)
+		a.syncComposerPrompt(a.draft)
 		return true
 	}
 	draft := a.sessionDraft(session)
 	if promptHasReference(draft, ref) {
-		// The reference is already in that leaf's draft: it flashes there
-		// instead of arriving twice, exactly as it does in the focused leaf.
-		a.flashPromptReference(c, ref)
+		// The reference is already in that leaf's draft: it flashes on that
+		// leaf instead of arriving twice, exactly as it does in the focused
+		// leaf.
+		a.flashPromptReference(c, ref, pane, session)
 		return false
 	}
 	a.storeSessionDraft(session, promptInsertReference(draft, ref))
 	return true
+}
+
+// syncComposerPrompt writes a new draft into the active leaf's prompt editor.
+// A center drop changes the draft without a key press; without this the editor
+// still holds the old document, and its next input effect writes that document
+// back through *p.draft, dropping the chip the drop just added.
+func (a *App) syncComposerPrompt(raw string) {
+	prompt := &a.composerControls.prompt
+	if prompt.scope != a.sessionID {
+		*prompt = promptEditor{
+			scope:         a.sessionID,
+			menuRevision:  ui.NewSignal(uint64(0)),
+			blockedReason: ui.NewSignal(""),
+		}
+	}
+	if prompt.doc != nil && prompt.raw == raw {
+		return
+	}
+	a.syncPrompt(prompt, raw)
 }
 
 // sessionDraft is the draft a conversation shows when it takes the focus: the
@@ -385,13 +454,36 @@ func promptInsertReference(draft string, ref contracts.PromptReference) string {
 	return draft + " " + markdown
 }
 
-// flashPromptReference marks one chip for a moment, which is how a reference
-// that is already in the draft answers a second drop without being added again.
-func (a *App) flashPromptReference(c *ui.Context, ref contracts.PromptReference) {
-	a.promptFlash = ref.Markdown()
+// promptReferenceFlash is one repeated reference lit for a moment (section 8).
+// It names the chip, the leaf and the conversation whose draft already holds
+// it, so the answer lands on that leaf: the composer chip lights when the leaf
+// is the active one, and the leaf's summary lights otherwise.
+type promptReferenceFlash struct {
+	ref      contracts.PromptReference
+	markdown string
+	pane     worklayout.PaneID
+	session  string
+}
+
+// onPane reports whether the flash belongs to this leaf's summary.
+func (f promptReferenceFlash) onPane(pane worklayout.PaneID) bool {
+	return f.markdown != "" && f.pane == pane
+}
+
+// onComposer reports whether the flash lights a chip in the composer showing
+// session.
+func (f promptReferenceFlash) onComposer(session, markdown string) bool {
+	return f.markdown != "" && f.session == session && f.markdown == markdown
+}
+
+// flashPromptReference marks one reference for a moment, which is how a
+// reference that is already in the target leaf's draft answers a second drop
+// without being added again.
+func (a *App) flashPromptReference(c *ui.Context, ref contracts.PromptReference, pane worklayout.PaneID, session string) {
+	flash := promptReferenceFlash{ref: ref, markdown: ref.Markdown(), pane: pane, session: session}
+	a.promptFlash = flash
 	revision := a.promptFlashSignal()
 	revision.Set(revision.Peek() + 1)
-	flash := a.promptFlash
 	if cancel := a.promptFlashCancel; cancel != nil {
 		cancel()
 	}
@@ -402,7 +494,7 @@ func (a *App) flashPromptReference(c *ui.Context, ref contracts.PromptReference)
 		if a.promptFlash != flash {
 			return
 		}
-		a.promptFlash, a.promptFlashCancel = "", nil
+		a.promptFlash, a.promptFlashCancel = promptReferenceFlash{}, nil
 		revision.Set(revision.Peek() + 1)
 	})
 }
@@ -423,7 +515,7 @@ func (a *App) promptFlashSignal() *ui.Signal[uint64] {
 // split would take, or the center box with the reference glyph. The two shapes
 // never look alike, so what a drop means is readable at a glance, and a shape the
 // leaf will not honour keeps its outline in muted ink.
-func (a *App) paintPaneDrop(p *ui.Painter, rects map[worklayout.PaneID]worklayout.Rect, origin float32) {
+func (a *App) paintPaneDrop(p *ui.Painter, rects map[worklayout.PaneID]worklayout.Rect) {
 	drop := a.paneDrop()
 	if !drop.Visible || drop.Target == "" {
 		return
@@ -432,7 +524,7 @@ func (a *App) paintPaneDrop(p *ui.Painter, rects map[worklayout.PaneID]worklayou
 	if !ok {
 		return
 	}
-	leaf := ui.Rect{X: float32(rect.X), Y: origin + float32(rect.Y), W: float32(rect.W), H: float32(rect.H)}
+	leaf := ui.Rect{X: float32(rect.X), Y: float32(rect.Y), W: float32(rect.W), H: float32(rect.H)}
 	enabled := !drop.Disabled
 	line := design.WorkspaceDropBand(a.palette, enabled)
 	tint := design.WorkspaceDropTint(a.palette, enabled)
@@ -443,40 +535,61 @@ func (a *App) paintPaneDrop(p *ui.Painter, rects map[worklayout.PaneID]worklayou
 	a.paintDropReference(p, leaf, tint, line, drop.Payload)
 }
 
+// dropBandGeometry is what a band preview paints inside one leaf (section 6):
+// the quarter on the pointer's side and the seam line the split would take.
+// Both span the leaf's own extent, so the line never enters a corner arc
+// (section 2), and both use the same box the drop zone measured.
+func dropBandGeometry(leaf ui.Rect, side worklayout.Side, width float32) (block, line ui.Rect) {
+	switch side {
+	case worklayout.SideLeft:
+		block = ui.Rect{X: leaf.X, Y: leaf.Y, W: leaf.W / 4, H: leaf.H}
+		line = ui.Rect{X: leaf.X + leaf.W/2 - width/2, Y: leaf.Y, W: width, H: leaf.H}
+	case worklayout.SideRight:
+		block = ui.Rect{X: leaf.X + leaf.W*3/4, Y: leaf.Y, W: leaf.W / 4, H: leaf.H}
+		line = ui.Rect{X: leaf.X + leaf.W/2 - width/2, Y: leaf.Y, W: width, H: leaf.H}
+	case worklayout.SideTop:
+		block = ui.Rect{X: leaf.X, Y: leaf.Y, W: leaf.W, H: leaf.H / 4}
+		line = ui.Rect{X: leaf.X, Y: leaf.Y + leaf.H/2 - width/2, W: leaf.W, H: width}
+	case worklayout.SideBottom:
+		block = ui.Rect{X: leaf.X, Y: leaf.Y + leaf.H*3/4, W: leaf.W, H: leaf.H / 4}
+		line = ui.Rect{X: leaf.X, Y: leaf.Y + leaf.H/2 - width/2, W: leaf.W, H: width}
+	}
+	return block, line
+}
+
 // paintDropBand fills the band the pointer is in and draws the seam the split
 // would take: a straight segment of the leaf's own extent, never into a corner
 // arc (section 2).
 func (a *App) paintDropBand(p *ui.Painter, leaf ui.Rect, side worklayout.Side, tint, line s.Color) {
-	width := design.WorkspaceDropLine
-	var block, split ui.Rect
-	switch side {
-	case worklayout.SideLeft:
-		block = ui.Rect{X: leaf.X, Y: leaf.Y, W: leaf.W / 4, H: leaf.H}
-		split = ui.Rect{X: leaf.X + leaf.W/2 - width/2, Y: leaf.Y, W: width, H: leaf.H}
-	case worklayout.SideRight:
-		block = ui.Rect{X: leaf.X + leaf.W*3/4, Y: leaf.Y, W: leaf.W / 4, H: leaf.H}
-		split = ui.Rect{X: leaf.X + leaf.W/2 - width/2, Y: leaf.Y, W: width, H: leaf.H}
-	case worklayout.SideTop:
-		block = ui.Rect{X: leaf.X, Y: leaf.Y, W: leaf.W, H: leaf.H / 4}
-		split = ui.Rect{X: leaf.X, Y: leaf.Y + leaf.H/2 - width/2, W: leaf.W, H: width}
-	case worklayout.SideBottom:
-		block = ui.Rect{X: leaf.X, Y: leaf.Y + leaf.H*3/4, W: leaf.W, H: leaf.H / 4}
-		split = ui.Rect{X: leaf.X, Y: leaf.Y + leaf.H/2 - width/2, W: leaf.W, H: width}
-	}
+	block, split := dropBandGeometry(leaf, side, design.WorkspaceDropLine)
 	p.Fill(block, tint, 0)
 	p.Fill(split, line, 0)
+}
+
+// dropReferenceGeometry is the center preview's box inside one leaf (section 6).
+func dropReferenceGeometry(leaf ui.Rect) (ui.Rect, bool) {
+	inset := design.WorkspaceDropInset
+	inner := ui.Rect{
+		X: leaf.X + inset, Y: leaf.Y + inset,
+		W: max(leaf.W-2*inset, 0), H: max(leaf.H-2*inset, 0),
+	}
+	return inner, inner.W > 0 && inner.H > 0
+}
+
+// dropReferenceGlyphGeometry centers the payload's glyph in the center preview.
+func dropReferenceGlyphGeometry(inner ui.Rect) ui.Rect {
+	size := design.WorkspacePanePlaceholderIcon
+	return ui.Rect{
+		X: inner.X + inner.W/2 - size/2, Y: inner.Y + inner.H/2 - size/2, W: size, H: size,
+	}
 }
 
 // paintDropReference draws the center zone: the box the reference would fill and
 // the glyph of what it would carry. A message box never looks like a band, so the
 // two meanings a leaf can have are never confused.
 func (a *App) paintDropReference(p *ui.Painter, leaf ui.Rect, tint, line s.Color, payload worklayout.PayloadKind) {
-	inset := design.WorkspaceDropInset
-	inner := ui.Rect{
-		X: leaf.X + inset, Y: leaf.Y + inset,
-		W: max(leaf.W-2*inset, 0), H: max(leaf.H-2*inset, 0),
-	}
-	if inner.W <= 0 || inner.H <= 0 {
+	inner, ok := dropReferenceGeometry(leaf)
+	if !ok {
 		return
 	}
 	p.Fill(inner, tint, design.WorkspaceDropRadius)
@@ -485,10 +598,7 @@ func (a *App) paintDropReference(p *ui.Painter, leaf ui.Rect, tint, line s.Color
 	if glyph == nil {
 		return
 	}
-	size := design.WorkspacePanePlaceholderIcon
-	p.Icon(glyph, ui.Rect{
-		X: inner.X + inner.W/2 - size/2, Y: inner.Y + inner.H/2 - size/2, W: size, H: size,
-	}, line)
+	p.Icon(glyph, dropReferenceGlyphGeometry(inner), line)
 }
 
 // dropPreviewGlyph is the icon of a preview's payload, if the bundle has one.

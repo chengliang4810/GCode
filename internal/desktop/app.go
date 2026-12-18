@@ -180,10 +180,8 @@ type App struct {
 	sidebarWidth, filesWidth, rightWidth           float32
 	sidebarResize, rightResize, filesResize        splitResize
 	// dragOrigin keeps the pane sizes a live drag started from, so Escape can
-	// put them back; dragMovedFrame says a divider moved this frame, which is
-	// what keeps that origin alive.
+	// put them back until the gesture ends.
 	dragOrigin       paneDragOrigin
-	dragMovedFrame   bool
 	paneSaveAt       time.Time
 	cancelPaneSave   func()
 	restorePaneSplit func()
@@ -231,7 +229,7 @@ type App struct {
 	// drag began: a preview moves the divider, not the content inside it.
 	settledRects                                  map[worklayout.PaneID]worklayout.Rect
 	shellBand                                     float32
-	promptFlash                                   string
+	promptFlash                                   promptReferenceFlash
 	promptFlashRevision                           *ui.Signal[uint64]
 	promptFlashCancel                             func()
 	draft, search, paletteQuery, errorText, toast string
@@ -1263,7 +1261,6 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 	a.projectMenuSignal().Set(false)
 	a.deviceMenuSignal().Set(false)
 	a.branchMenu = false
-	paneProjectChanged := false
 	for _, s := range a.state.Sessions {
 		if s.ID == id {
 			a.revealSidebarSession(s)
@@ -1272,9 +1269,7 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 				// The conversation belongs to another project, which is a
 				// project switch as much as the picker is: the layout being
 				// left is saved and the one entered is restored (section 9).
-				a.savePaneLayout()
-				a.projectID = project
-				paneProjectChanged = true
+				a.switchPaneLayout(project, false)
 			}
 			a.deviceID = s.DeviceID
 			a.modelID = s.ModelID
@@ -1312,11 +1307,6 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 		a.syncChatWorkspace()
 	}
 	a.restoreSessionView(id)
-	if paneProjectChanged {
-		// The layout follows the project, and the conversation just chosen
-		// takes the active leaf of the one it entered.
-		a.loadPaneLayout(a.projectID, false)
-	}
 	// The region follows the selection: the leaf that already shows this
 	// conversation takes the focus, and no leaf shows it twice.
 	a.rememberPaneSelection(id)

@@ -119,11 +119,11 @@ func TestRepeatedReferenceFlashesInsteadOfDuplicating(t *testing.T) {
 		t.Fatalf("the second drop changed the draft: %q", a.draft)
 	}
 	ref := contracts.PromptReference{Kind: "session", ID: "chat-1", Label: row.Title}
-	if a.promptFlash != ref.Markdown() {
-		t.Fatal("the repeated reference did not light its chip")
+	if a.promptFlash.markdown != ref.Markdown() || a.promptFlash.session != "chat-0" {
+		t.Fatalf("the repeated reference did not light the active leaf's chip: %+v", a.promptFlash)
 	}
 	tt.Advance(promptFlashFor + 50*time.Millisecond)
-	if a.promptFlash != "" {
+	if a.promptFlash.markdown != "" {
 		t.Fatal("the chip stayed lit")
 	}
 }
@@ -325,12 +325,30 @@ func TestRepeatedReferenceOnAnInactiveLeafFlashes(t *testing.T) {
 	if got := a.sessionDraft(quietSession); got != ref.Markdown() {
 		t.Fatalf("the repeated drop changed the target's draft to %q", got)
 	}
-	if a.promptFlash != ref.Markdown() {
-		t.Fatalf("the repeated drop on the inactive leaf did not light its chip: %q", a.promptFlash)
+	if a.promptFlash.markdown != ref.Markdown() || a.promptFlash.pane != quiet || a.promptFlash.session != quietSession {
+		t.Fatalf("the repeated drop on the inactive leaf did not light that leaf's chip: %+v", a.promptFlash)
+	}
+	// The inactive leaf has no composer on screen, so the highlight lands on
+	// its summary: a visible chip inside that leaf, on no other.
+	tt.Frame()
+	flashLabel := "Reference already added: " + row.Title
+	flash, ok := tt.Find(flashLabel)
+	if !ok {
+		t.Fatalf("the inactive leaf drew no visible highlight for the repeated reference: %v", tt.Texts())
+	}
+	if !insideLeaf(flash, paneLeafBox(a, quiet)) {
+		t.Fatalf("the summary highlight %+v left its leaf %+v", flash, paneLeafBox(a, quiet))
+	}
+	if other := paneLeafBox(a, focused); insideLeaf(flash, other) {
+		t.Fatalf("the summary highlight %+v landed on the focused leaf %+v", flash, other)
 	}
 	tt.Advance(promptFlashFor + 50*time.Millisecond)
-	if a.promptFlash != "" {
+	tt.Frame()
+	if a.promptFlash.markdown != "" {
 		t.Fatal("the chip stayed lit")
+	}
+	if _, ok := tt.Find(flashLabel); ok {
+		t.Fatal("the summary highlight stayed on screen after the flash window")
 	}
 	if a.paneRegion().active != focused || a.sessionID != a.paneSession(focused) || a.draft != focusDraft {
 		t.Fatalf("a repeated drop moved the focus: leaf=%q session=%q draft=%q", a.paneRegion().active, a.sessionID, a.draft)

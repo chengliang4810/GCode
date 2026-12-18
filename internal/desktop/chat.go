@@ -9,7 +9,6 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/i18n"
 	"gcode/internal/linktarget"
-	"gcode/internal/workbench"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
@@ -459,7 +458,7 @@ func (a *App) composerView(view paneFrame, hero func() bool, frame func() compos
 					onSend: a.send, onStop: func() { a.dispatch(contracts.Command{Kind: "message.stop", SessionID: sessionID}) },
 					onChooseAttach: a.chooseAttachments, onPaste: a.pasteAttachments,
 					onFilesDrop: func(paths []string) { a.importAttachments(contracts.AttachmentImportRequest{Paths: paths}) },
-					onMention:   func(file workbench.FileDrag) { a.draft += " @" + file.Path },
+					fileDrop:    a.composerFileDrop(),
 				})
 				// The blocked send says why under the pill and above the footer.
 				blocked := a.prompt.blockedReason

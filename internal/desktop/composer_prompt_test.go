@@ -200,17 +200,27 @@ func TestComposerPromptMentionResources(t *testing.T) {
 	a.state.UserResources.Skills = []contracts.UserSkill{{ID: "skill", Name: "Skill", Enabled: true}}
 	a.state.UserResources.MCPServers = []contracts.MCPServer{{ID: "tools", Name: "Tools", Enabled: true}}
 	choices := a.promptChoices("@", "", "current")
-	want := map[string]string{"file": "docs/design notes.md", "session": "prior", "plugin": "enabled", "mcp": "tools"}
+	want := map[string]string{
+		"file:docs/design notes.md": "docs/design notes.md",
+		"file:docs":                 "docs",
+		"session:prior":             "prior",
+		"plugin:enabled":            "enabled",
+		"mcp:tools":                 "tools",
+	}
 	if len(choices) != len(want) {
 		t.Fatalf("unexpected @ choices: %+v", choices)
 	}
 	for _, choice := range choices {
 		ref := choice.ref
+		key := ref.Kind + ":" + ref.ID
 		parts := contracts.ParsePrompt(ref.Markdown())
-		if want[ref.Kind] != ref.ID || len(parts) != 1 || parts[0].Reference == nil || *parts[0].Reference != ref {
+		if want[key] != ref.ID || len(parts) != 1 || parts[0].Reference == nil || *parts[0].Reference != ref {
 			t.Fatalf("unexpected or invalid reference: %+v", ref)
 		}
-		delete(want, ref.Kind)
+		delete(want, key)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing @ choices: %v", want)
 	}
 
 	sends, stops := 0, 0

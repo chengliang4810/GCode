@@ -236,11 +236,13 @@ func (a *App) bindPaneSeamPointer(grip ui.Element, path worklayout.Path, area fu
 			}
 			gesture := a.paneSeam
 			a.paneSeam = paneSeamGesture{}
-			a.endPaneDragFrame(true)
 			a.restorePaneSplit = nil
 			if gesture.moved {
 				a.commitPaneLayout()
 			}
+			// The gesture is over: like the keyboard step, a release commits
+			// and leaves no origin for a later Escape to restore.
+			a.endPaneDrag()
 		}
 	})
 }

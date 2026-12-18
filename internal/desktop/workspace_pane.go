@@ -491,6 +491,24 @@ func (a *App) conversationArea() worklayout.Rect {
 	return worklayout.Rect{W: chat.W, H: max(chat.H-float64(a.shellBand), 0)}
 }
 
+// paneDropRects is where one split box puts every leaf, in window coordinates:
+// the conversation column below the window's title band, which is where the
+// region's leaves draw once there are two. The drop zone, the split minimum
+// check and the preview all measure in this box, so a top or bottom preview on
+// a lone leaf lands on the seam the split will draw (sections 3 and 6). While
+// a lone leaf is still drawn edge to edge, its drop box is this split box.
+func (a *App) paneDropRects(tree worklayout.Tree) map[worklayout.PaneID]worklayout.Rect {
+	chat := a.liveFrame().Rects[columnChat]
+	local := worklayout.Layout(tree, a.conversationArea())
+	rects := make(map[worklayout.PaneID]worklayout.Rect, len(local))
+	for id, rect := range local {
+		rects[id] = worklayout.Rect{
+			X: chat.X + rect.X, Y: chat.Y + float64(a.shellBand) + rect.Y, W: rect.W, H: rect.H,
+		}
+	}
+	return rects
+}
+
 // paneConstraints are the split rules the region resolves against: the documented
 // conversation minimum inside its own area.
 func (a *App) paneConstraints() worklayout.Constraints {
@@ -559,6 +577,20 @@ func (a *App) sessionPaneRegionView(band float32) {
 		}
 		return cachedRects
 	}
+	// dropRects is where the leaves sit once the region is split: the
+	// conversation column below the window's title band, in window
+	// coordinates. Zone boundaries, the split minimum check and the preview
+	// all measure in this box, so a top or bottom preview on a lone leaf lands
+	// on the seam the split will draw (sections 3 and 6).
+	var cachedDropRects map[worklayout.PaneID]worklayout.Rect
+	var cachedDropRevision uint64
+	dropRects := func() map[worklayout.PaneID]worklayout.Rect {
+		rev := revision.Get()
+		if cachedDropRects == nil || rev != cachedDropRevision {
+			cachedDropRects, cachedDropRevision = a.paneDropRects(tree), rev
+		}
+		return cachedDropRects
+	}
 	box := ui.Box().Key("conversation-panes").Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0),
 	)
@@ -568,11 +600,11 @@ func (a *App) sessionPaneRegionView(band float32) {
 			a.paintPaneSeams(p, area(), tree, origin)
 			a.paintPaneSeamHandles(p, area(), tree, origin, hovered.Peek())
 		}
-		a.paintPaneDrop(p, rects(), origin)
+		a.paintPaneDrop(p, dropRects())
 	})
 	box.Children(func() {
 		for _, leaf := range leaves {
-			a.sessionPaneLeaf(leaf, rects, band, origin, !lone)
+			a.sessionPaneLeaf(leaf, rects, dropRects, band, origin, !lone)
 		}
 		if !lone {
 			for _, seam := range worklayout.Seams(tree, area()) {
@@ -621,7 +653,7 @@ func (a *App) paneLeafStateOf(pane worklayout.PaneID) paneLeafState {
 // it holds. The active leaf draws the live conversation in its own rect; every
 // other one draws the summary section 10 asks for instead of a second full
 // transcript, so one busy leaf never costs the others their frame.
-func (a *App) sessionPaneLeaf(leaf worklayout.Leaf, rects func() map[worklayout.PaneID]worklayout.Rect, band, origin float32, header bool) {
+func (a *App) sessionPaneLeaf(leaf worklayout.Leaf, rects, dropRects func() map[worklayout.PaneID]worklayout.Rect, band, origin float32, header bool) {
 	id := leaf.ID
 	width := func() float32 { return float32(rects()[id].W) }
 	box := ui.Box().Key("conversation-leaf:"+string(id)).Style(
@@ -632,7 +664,7 @@ func (a *App) sessionPaneLeaf(leaf worklayout.Leaf, rects func() map[worklayout.
 		s.Height(func() float32 { return float32(rects()[id].H) }),
 		s.MinWidth(0), s.MinHeight(0), s.Overflow(s.Clip),
 	)
-	a.bindPaneDrop(box, leaf, rects, origin)
+	a.bindPaneDrop(box, leaf, dropRects)
 	box.Children(func() {
 		ui.DynamicOn(func() paneLeafState {
 			// The focus decides which leaf draws the conversation, a
@@ -828,6 +860,41 @@ func (a *App) sessionPaneSummary(leaf worklayout.Leaf, session contracts.Session
 				return
 			}
 			a.sessionPaneDigest(session)
+			a.sessionPaneFlash(leaf.ID)
+		})
+	})
+}
+
+// sessionPaneFlash answers a repeated reference dropped on an inactive leaf
+// (section 8): the chip is already in that leaf's draft, so the highlight
+// lands on the leaf itself while its composer is out of sight. The highlight
+// floats over the summary (and lets the pointer through), so appearing and
+// fading never moves the words or steals the summary's press.
+func (a *App) sessionPaneFlash(pane worklayout.PaneID) {
+	ui.DynamicOn(func() promptReferenceFlash {
+		a.promptFlashSignal().Get()
+		if !a.promptFlash.onPane(pane) {
+			return promptReferenceFlash{}
+		}
+		return a.promptFlash
+	}, func(flash promptReferenceFlash) {
+		if flash.markdown == "" {
+			return
+		}
+		label := tr("Reference already added") + ": " + a.promptReferenceLabel(flash.ref)
+		ui.Row().Key("pane-flash:"+string(pane)).Label(label).PassThrough(true).Style(
+			s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(12), s.Justify(s.Center), s.Align(s.Center),
+		).Children(func() {
+			ui.Row().Style(
+				s.Padding(4, 8), s.Radius(design.WorkspaceDropRadius), s.Gap(5), s.Align(s.Center),
+				s.Background(design.WorkspaceDropTint(a.palette, true)),
+				s.BorderWidth(design.WorkspaceShellBorder), s.BorderColor(a.palette.Accent),
+			).Children(func() {
+				icon(promptGlyph(flash.ref), 14)
+				ui.Text(a.promptReferenceLabel(flash.ref)).Style(
+					s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Accent), s.SingleLine(true),
+				)
+			})
 		})
 	})
 }
@@ -968,20 +1035,49 @@ func (a *App) touchPointer() bool {
 	return a.touchInput
 }
 
-// paintPaneSeams draws the seam between the region's leaves in the same colour
-// and width as the shell's own (section 2).
-func (a *App) paintPaneSeams(p *ui.Painter, area worklayout.Rect, tree worklayout.Tree, origin float32) {
-	color := design.WorkspaceSeam(a.palette)
+// paneSeamMarks lists the straight fills paintPaneSeams draws, in the region's
+// own coordinates: every seam line, and the two short bars of the cross anchor
+// at every crossing of two dividers (section 4). The anchor is always drawn
+// and never hit - the handles come from durable capsules (worklayout.Seams) and
+// keep clear of the crossing.
+func paneSeamMarks(tree worklayout.Tree, area worklayout.Rect, origin float32) []ui.Rect {
 	width := design.WorkspaceShellBorder
+	anchor := design.WorkspaceAnchorLength / 2
 	top := origin
+	var marks []ui.Rect
 	for _, seam := range worklayout.Seams(tree, area) {
 		line := seam.Line
 		if line.From.X == line.To.X {
 			y0, y1 := top+float32(line.From.Y), top+float32(line.To.Y)
-			p.Fill(ui.Rect{X: float32(line.From.X) - width/2, Y: min(y0, y1), W: width, H: max(y0, y1) - min(y0, y1)}, color, 0)
+			marks = append(marks, ui.Rect{X: float32(line.From.X) - width/2, Y: min(y0, y1), W: width, H: max(y0, y1) - min(y0, y1)})
+			for _, crossing := range seam.Crossings {
+				cy := top + float32(crossing)
+				marks = append(marks,
+					ui.Rect{X: float32(line.From.X) - anchor, Y: cy - width/2, W: 2 * anchor, H: width},
+					ui.Rect{X: float32(line.From.X) - width/2, Y: cy - anchor, W: width, H: 2 * anchor},
+				)
+			}
 			continue
 		}
 		x0, x1 := float32(line.From.X), float32(line.To.X)
-		p.Fill(ui.Rect{X: min(x0, x1), Y: top + float32(line.From.Y) - width/2, W: max(x0, x1) - min(x0, x1), H: width}, color, 0)
+		marks = append(marks, ui.Rect{X: min(x0, x1), Y: top + float32(line.From.Y) - width/2, W: max(x0, x1) - min(x0, x1), H: width})
+		for _, crossing := range seam.Crossings {
+			cx := float32(crossing)
+			marks = append(marks,
+				ui.Rect{X: cx - anchor, Y: top + float32(line.From.Y) - width/2, W: 2 * anchor, H: width},
+				ui.Rect{X: cx - width/2, Y: top + float32(line.From.Y) - anchor, W: width, H: 2 * anchor},
+			)
+		}
+	}
+	return marks
+}
+
+// paintPaneSeams draws the seams between the region's leaves in the same
+// colour and width as the shell's own (section 2), with the small cross anchor
+// where two of them meet (section 4).
+func (a *App) paintPaneSeams(p *ui.Painter, area worklayout.Rect, tree worklayout.Tree, origin float32) {
+	color := design.WorkspaceSeam(a.palette)
+	for _, mark := range paneSeamMarks(tree, area, origin) {
+		p.Fill(mark, color, 0)
 	}
 }

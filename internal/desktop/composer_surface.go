@@ -40,6 +40,14 @@ func (s *composerInputState) requestFocus() {
 	s.focusRequests().Update(func(request uint64) uint64 { return request + 1 })
 }
 
+// composerFileDrop carries what a FileDrag over the composer does: where the
+// preview follows it, leaving clears it, and the drop inserts the result.
+type composerFileDrop struct {
+	move func(file workbench.FileDrag, at ui.Point)
+	over func(file workbench.FileDrag, in bool)
+	drop func(file workbench.FileDrag, at ui.Point)
+}
+
 type composerSurfaceProps struct {
 	keyPrefix                                     string
 	draft                                         *string
@@ -66,7 +74,7 @@ type composerSurfaceProps struct {
 	onStop, onChooseAttach func()
 	onPaste                func(ui.Clipboard) bool
 	onFilesDrop            func([]string)
-	onMention              func(workbench.FileDrag)
+	fileDrop               *composerFileDrop
 	// sending is a message the app already accepted and is still delivering:
 	// the button spins instead of only turning grey.
 	sending      bool
@@ -426,8 +434,14 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			return s.Of()
 		}))
 	}
-	if p.onMention != nil {
-		composer.OnDrop(func(file workbench.FileDrag, _ ui.Point) { p.onMention(file) })
+	if p.fileDrop != nil {
+		composer.OnDrop(func(file workbench.FileDrag, at ui.Point) { p.fileDrop.drop(file, at) })
+		if p.fileDrop.move != nil {
+			composer.OnDragMove(func(file workbench.FileDrag, at ui.Point) { p.fileDrop.move(file, at) })
+		}
+		if p.fileDrop.over != nil {
+			composer.OnDragOver(func(file workbench.FileDrag, in bool) { p.fileDrop.over(file, in) })
+		}
 	}
 
 }

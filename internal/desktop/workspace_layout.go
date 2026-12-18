@@ -216,12 +216,19 @@ func (a *App) sessionInProject(session, project string) bool {
 	return false
 }
 
-// switchPaneLayout saves the project being left and restores the one being
-// entered, so switching projects switches the layout with it (section 9). The
-// detail scope follows the conversations the entered layout holds.
-func (a *App) switchPaneLayout(project string) {
-	a.savePaneLayout()
-	a.loadPaneLayout(project, true)
+// switchPaneLayout is the one entry for moving to another project's layout
+// (section 9): the project entered restores its own tree and the detail scope
+// follows the conversations that layout holds. A layout change already writes
+// its own tree when it ends (commitPaneLayout, commitPaneStructure,
+// restorePaneLayout), so the project being left has nothing left to save here.
+// focusSaved re-selects the conversation the saved layout had active; otherwise
+// the conversation already on screen takes the active leaf.
+func (a *App) switchPaneLayout(project string, focusSaved bool) {
+	if project == a.projectID {
+		return
+	}
+	a.projectID = project
+	a.loadPaneLayout(project, focusSaved)
 	a.refreshSessionSubscription()
 }
 

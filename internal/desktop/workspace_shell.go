@@ -216,6 +216,12 @@ func (a *App) shellSeamHandle(revision *ui.Signal[uint64], seam shellSeam, hover
 		style.Height(func() float32 { r, _ := hit(); return r.H }),
 		style.Cursor(cursor),
 	).Hidden(func() bool {
+		// A drop target takes the pointer while a payload is in flight
+		// (section 4), so the handle steps aside and the leaf under it
+		// resolves the drop.
+		if a.seamPayloadActive() {
+			return true
+		}
 		_, ok := hit()
 		return !ok
 	})
@@ -242,10 +248,8 @@ func (a *App) shellSeamHandle(revision *ui.Signal[uint64], seam shellSeam, hover
 		default:
 			return false
 		}
-		// A key step is one committed move: it starts its own origin, so the
+		// A key step is one committed move: it keeps no drag origin, so the
 		// next Escape cannot restore an earlier drag.
-		a.dragOrigin = paneDragOrigin{}
-		a.beginPaneDrag()
 		if seam.Begin != nil {
 			seam.Begin()
 		}
@@ -253,6 +257,7 @@ func (a *App) shellSeamHandle(revision *ui.Signal[uint64], seam shellSeam, hover
 		if seam.Commit != nil {
 			seam.Commit()
 		}
+		a.endPaneDrag()
 		return true
 	})
 }
@@ -305,12 +310,13 @@ func (a *App) bindSeamPointer(grip ui.Element, seam shellSeam, vertical bool) {
 			if !a.seamDrag.active || a.seamDrag.key != seam.Key {
 				return
 			}
-			a.seamDrag.active = false
-			if a.seamDrag.moved && seam.Commit != nil {
+			moved := a.seamDrag.moved
+			a.seamDrag = shellSeamDrag{}
+			if moved && seam.Commit != nil {
 				seam.Commit()
 			}
 			a.clearSettledRects()
-			a.endPaneDragFrame(true)
+			a.endPaneDrag()
 			a.markShellLayout()
 		}
 	})
@@ -448,21 +454,6 @@ func seamHandleHit(area worklayout.Rect, segment worklayout.Segment) (ui.Rect, b
 		return ui.Rect{X: local(segment.Line.From.X, area.X) - thickness/2, Y: local(segment.Grip.Start, area.Y), W: thickness, H: length}, true
 	}
 	return ui.Rect{X: local(segment.Grip.Start, area.X), Y: local(segment.Line.From.Y, area.Y) - thickness/2, W: length, H: thickness}, true
-}
-
-// workspaceCornerInset is the extra inset a leaf keeps on the sides where it
-// meets a rounded shell corner (section 2): content there would otherwise run
-// into the arc. The shell's rounded clip enforces that today; the inset stays a
-// documented token for the visual pass, because widening a leaf's content here
-// pushes a transcript's scrollbar off its pane's edge.
-func workspaceCornerInset(area, rect worklayout.Rect, inset float32) (left, right float32) {
-	if rect.X <= area.X+0.5 {
-		left = inset
-	}
-	if rect.Right() >= area.Right()-0.5 {
-		right = inset
-	}
-	return left, right
 }
 
 // seamPayloadActive reports whether a pane drag (section 7) is in flight: a drop

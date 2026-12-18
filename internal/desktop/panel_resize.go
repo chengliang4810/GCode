@@ -52,7 +52,6 @@ type paneDragOrigin struct {
 
 // beginPaneDrag records the sizes a drag starts from, once.
 func (a *App) beginPaneDrag() {
-	a.dragMovedFrame = true
 	if a.dragOrigin.known {
 		return
 	}
@@ -64,65 +63,10 @@ func (a *App) beginPaneDrag() {
 	}
 }
 
-// endPaneDragFrame clears a drag whose pointer stopped moving: Escape restores
-// the drag still in flight, never a size from an earlier one.
-func (a *App) endPaneDragFrame(moved bool) {
-	if !moved {
-		a.dragOrigin = paneDragOrigin{}
-	}
-}
-
-// bindPaneDivider keeps the starting position only while the pointer is held.
-func (a *App) bindPaneDivider(split ui.Element, position *ui.Signal[float32], resize *splitResize, reduced bool, change func()) {
-	c := ui.Current()
-	var cancel func()
-	stopBounce := func() {
-		if cancel != nil {
-			cancel()
-			cancel = nil
-		}
-	}
-	var step func(float32)
-	step = func(base float32) {
-		position.Set(resize.paint(base, reduced))
-		if !resize.started.IsZero() && !reduced {
-			cancel = c.After(resizeBounceFrame, func() { cancel = nil; step(base) })
-		}
-	}
-	var pressed, moved bool
-	var start float32
-	end := func() {
-		resize.held = resizeEdgeNone
-		resize.dragging = false
-		if moved {
-			a.endPaneDragFrame(false)
-			a.restorePaneSplit = nil
-		}
-		pressed, moved = false, false
-	}
-	split.ObserveInput(func(event ui.InputEvent) {
-		if event.Button != 0 {
-			return
-		}
-		switch event.Kind {
-		case ui.InputPointerDown:
-			pressed, start = true, position.Peek()
-		case ui.InputPointerUp:
-			end()
-		}
-	}).OnChange(func() {
-		if pressed && !moved {
-			a.beginPaneDrag()
-			a.restorePaneSplit = func() { stopBounce(); resize.reset(); position.Set(start) }
-			moved = true
-		}
-		stopBounce()
-		change()
-		if !resize.started.IsZero() && !reduced {
-			step(position.Peek())
-		}
-	})
-	ui.OnCleanup(func() { stopBounce(); end() })
+// endPaneDrag ends the drag in flight, whether it committed, was given up or
+// stepped by the keyboard: Escape never restores a size from an earlier drag.
+func (a *App) endPaneDrag() {
+	a.dragOrigin = paneDragOrigin{}
 }
 
 // cancelPaneDrag puts every pane a live drag moved back where that drag
@@ -137,6 +81,11 @@ func (a *App) cancelPaneDrag(c *ui.Context) bool {
 		a.restorePaneSplit()
 		a.restorePaneSplit = nil
 	}
+	// A seam gesture still held is over as well: nothing keeps following the
+	// pointer once Escape has put the layout back.
+	a.seamDrag = shellSeamDrag{}
+	a.paneSeam = paneSeamGesture{}
+	a.clearSettledRects()
 	a.sidebarResize.dragging = false
 	a.rightResize.dragging = false
 	a.filesResize.dragging = false
@@ -149,6 +98,9 @@ func (a *App) cancelPaneDrag(c *ui.Context) bool {
 	if c != nil {
 		a.schedulePaneSave(paneSidebar | paneRight | paneFiles)
 	}
+	// The columns and the shell take the restored sizes on the next frame.
+	a.markShellLayout()
+	a.refreshPanelLayout()
 	return true
 }
 
