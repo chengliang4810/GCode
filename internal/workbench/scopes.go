@@ -89,7 +89,7 @@ func (s *State) SwitchSession(id string) {
 	}
 	s.Update(s.snapshot)
 	if len(s.tabs) > 0 {
-		s.selectTab(min(s.active, len(s.tabs)-1))
+		s.quietTabs(func() { s.selectTab(min(s.active, len(s.tabs)-1)) })
 	}
 	s.refreshTabs()
 }

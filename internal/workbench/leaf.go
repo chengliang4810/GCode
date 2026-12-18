@@ -29,63 +29,203 @@ func (s *State) Tabs() ([]TabRef, int) {
 // Reopen restores saved surfaces in tab order. A surface whose backing data is
 // gone (a deleted terminal or file, a change that no longer exists) is skipped
 // instead of leaving an empty tab behind: the leaf shows what is still there.
-// It is the restore and the window-reattach path of a workspace leaf.
+// It is the restore and the window-reattach path of a workspace leaf. The
+// saved active surface is selected even when it is the first tab, and when it
+// was skipped the next opened tab (else the previous) takes its place.
 func (s *State) Reopen(tabs []TabRef, active int) {
 	if s.closed.Load() {
 		return
 	}
-	for _, tab := range tabs {
-		switch tab.Kind {
-		case "terminal":
-			for _, terminal := range s.snapshot.Terminals {
-				if terminal.ID == tab.ID {
-					s.openTerminal(terminal)
-					break
-				}
-			}
-		case "file":
-			s.OpenFile(tab.ID)
-		case "files":
-			s.RefreshFiles()
-			s.choose("files", "files", "Files")
-		case "changes":
-			s.choose("changes", "changes", "Changes")
-		case "history":
-			s.choose("history", "history", "History")
-			s.refreshGitHistory(true)
-		case "diff":
-			s.OpenChange(tab.ID)
+	s.quietTabs(func() {
+		opened := make([]int, len(tabs))
+		for i, tab := range tabs {
+			s.reopenTab(tab)
+			opened[i] = s.tabIndex(tab.Kind, tab.ID)
 		}
-	}
-	if len(s.tabs) > 0 && active > 0 && active < len(s.tabs) {
-		s.selectTab(active)
+		if len(s.tabs) == 0 {
+			return
+		}
+		if len(tabs) == 0 {
+			s.selectTab(min(max(active, 0), len(s.tabs)-1))
+			return
+		}
+		pick := min(max(active, 0), len(tabs)-1)
+		if opened[pick] >= 0 {
+			s.selectTab(opened[pick])
+			return
+		}
+		for i := pick; i < len(tabs); i++ {
+			if opened[i] >= 0 {
+				s.selectTab(opened[i])
+				return
+			}
+		}
+		for i := pick - 1; i >= 0; i-- {
+			if opened[i] >= 0 {
+				s.selectTab(opened[i])
+				return
+			}
+		}
+		s.selectTab(min(pick, len(s.tabs)-1))
+	})
+}
+
+// reopenTab opens one saved surface in this workspace, if its backing data is
+// still there.
+func (s *State) reopenTab(tab TabRef) {
+	switch tab.Kind {
+	case "terminal":
+		for _, terminal := range s.snapshot.Terminals {
+			if terminal.ID == tab.ID {
+				s.openTerminal(terminal)
+				break
+			}
+		}
+	case "file":
+		s.OpenFile(tab.ID)
+	case "files":
+		s.RefreshFiles()
+		s.choose("files", "files", "Files")
+	case "changes":
+		s.choose("changes", "changes", "Changes")
+	case "history":
+		s.choose("history", "history", "History")
+		s.refreshGitHistory(true)
+	case "diff":
+		s.OpenChange(tab.ID)
 	}
 }
 
+// tabIndex reports the position of one surface in the tab list, -1 when the
+// workspace does not hold it.
+func (s *State) tabIndex(kind, id string) int {
+	for i, tab := range s.tabs {
+		if tab.kind == kind && tab.id == id {
+			return i
+		}
+	}
+	return -1
+}
+
 // DetachTab removes one tab without ending what it shows: a terminal keeps
-// running in the host and only its view is detached (section 9). It reports
-// whether the tab was there.
+// running in the host and only its view is detached, a browser view closes and
+// a file's open document (with its autosave) goes with the tab (section 9). It
+// reports whether the tab was there.
 func (s *State) DetachTab(kind, id string) bool {
+	if s.closed.Load() {
+		return false
+	}
 	for i, tab := range s.tabs {
 		if tab.kind != kind || tab.id != id {
 			continue
 		}
-		if kind == "terminal" {
+		switch kind {
+		case "terminal":
 			if v := s.terminals[id]; v != nil {
 				v.close()
 				delete(s.terminals, id)
 			}
-		}
-		if kind == "browser" {
+		case "browser":
 			if b := s.browsers[id]; b != nil {
 				b.close()
+				delete(s.browsers, id)
 			}
-			delete(s.browsers, id)
+		case "file":
+			if s.pendingClose.Peek() == id {
+				s.pendingClose.Set("")
+			}
+			if d := s.documents[id]; d != nil {
+				if d.autosave != nil {
+					d.autosave.Stop()
+					d.autosave = nil
+				}
+				delete(s.documents, id)
+			}
+		case "diff", "reply-diff":
+			delete(s.diffs, id)
 		}
 		s.removeTab(i)
 		return true
 	}
 	return false
+}
+
+// TransferTab moves one tab and what it owns from this workspace to dst, the
+// way pulling a surface out into its own leaf does: a file moves with its open
+// document, unsaved edits and autosave responsibility, so pulling a tab out
+// never drops an edit or leaves two views saving one buffer. A terminal keeps
+// running in the host and dst opens its own view of the same terminal. It
+// reports whether this workspace held the tab and dst took it.
+func (s *State) TransferTab(dst *State, kind, id string) bool {
+	if dst == nil || dst == s || s.closed.Load() || dst.closed.Load() {
+		return false
+	}
+	i := s.tabIndex(kind, id)
+	if i < 0 {
+		return false
+	}
+	tab := s.tabs[i]
+	if kind == "browser" {
+		b := s.browsers[id]
+		var address, file string
+		if b != nil {
+			address, file = b.data.URL, b.file
+		}
+		if !s.DetachTab(kind, id) {
+			return false
+		}
+		if file != "" {
+			return dst.OpenFilePreview(file, tab.title) == nil
+		}
+		dst.openBrowser(address)
+		return true
+	}
+	if kind != "file" {
+		if !s.DetachTab(kind, id) {
+			return false
+		}
+		dst.Reopen([]TabRef{{Kind: kind, ID: id}}, 0)
+		return true
+	}
+	d := s.documents[id]
+	if d != nil {
+		if d.autosave != nil {
+			d.autosave.Stop()
+			d.autosave = nil
+		}
+		d.reloadOpen.Set(false)
+		if s.pendingClose.Peek() == id {
+			s.pendingClose.Set("")
+		}
+		delete(s.documents, id)
+		dst.documents[id] = d
+	}
+	s.removeTab(i)
+	if at := dst.tabIndex(kind, id); at < 0 {
+		dst.tabs = append(dst.tabs, tab)
+		dst.quietTabs(func() { dst.selectTab(len(dst.tabs) - 1) })
+	} else {
+		dst.quietTabs(func() { dst.selectTab(at) })
+	}
+	dst.refreshTabs()
+	if d != nil {
+		dst.scheduleAutosave(id)
+	}
+	return true
+}
+
+// HoldsTab reports whether this workspace holds one surface tab.
+func (s *State) HoldsTab(kind, id string) bool {
+	return !s.closed.Load() && s.tabIndex(kind, id) >= 0
+}
+
+// ShowsTerminal reports whether this workspace holds a view of the terminal:
+// its tab is there and its view (or its pending error) is attached.
+func (s *State) ShowsTerminal(id string) bool {
+	if s.closed.Load() || id == "" {
+		return false
+	}
+	return s.tabIndex("terminal", id) >= 0
 }
 
 // SetConversation names the conversation this workspace attributes its

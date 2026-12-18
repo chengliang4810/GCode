@@ -3,6 +3,7 @@ package workbench
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/mock"
@@ -104,8 +105,116 @@ func TestReopenRestoresTabsAndSkipsGoneSurfaces(t *testing.T) {
 	if !slices.Equal(tabs, want) {
 		t.Fatalf("reopened tabs = %+v, want %+v", tabs, want)
 	}
-	if active != 1 {
-		t.Fatalf("reopened active = %d, want the saved second tab", active)
+	// The saved active index 1 named the surviving terminal, which moved to
+	// index 0 when the gone surface at 0 was skipped: the active tab follows
+	// that mapping instead of landing on whatever now sits at 1.
+	if active != 0 {
+		t.Fatalf("reopened active = %d, want the mapped surviving terminal at 0", active)
+	}
+}
+
+// A saved active index of 0 selects the first tab, not the last: restoring a
+// leaf on its first surface never jumps to the end of the tab list.
+func TestReopenActiveZeroSelectsTheFirstTab(t *testing.T) {
+	_, backend, snapshot := testWorkspace(t)
+	file := openableFile(snapshot)
+	terminal := snapshot.Terminals[0]
+	restored := leafState(t, backend, snapshot, "leaf-first")
+	restored.Reopen([]TabRef{
+		{Kind: "terminal", ID: terminal.ID},
+		{Kind: "file", ID: file.ID},
+		{Kind: "files", ID: "files"},
+	}, 0)
+	tabs, active := restored.Tabs()
+	if len(tabs) != 3 {
+		t.Fatalf("reopened %d tabs, want 3", len(tabs))
+	}
+	if active != 0 {
+		t.Fatalf("reopened active = %d, want the first saved tab", active)
+	}
+}
+
+// Switching the active tab of a workspace leaf reports a tab change, so the
+// leaf persists what it shows; restoring or suppressing a batch does not.
+func TestSelectingATabReportsTheChangeOnce(t *testing.T) {
+	s, backend, snapshot := testWorkspace(t)
+	file := openableFile(snapshot)
+	s.OpenSurface("files")
+	s.OpenFile(file.ID)
+	calls := 0
+	s.OnTabsChanged = func() { calls++ }
+	s.selectTab(0)
+	if calls != 1 {
+		t.Fatalf("selecting another tab reported %d changes, want 1", calls)
+	}
+	s.selectTab(0)
+	if calls != 1 {
+		t.Fatalf("reselecting the active tab reported another change: %d", calls)
+	}
+	restored := leafState(t, backend, snapshot, "leaf-quiet")
+	calls = 0
+	restored.OnTabsChanged = func() { calls++ }
+	restored.Reopen([]TabRef{{Kind: "files", ID: "files"}}, 0)
+	if calls != 0 {
+		t.Fatalf("restoring tabs reported %d changes while reopening, want 0", calls)
+	}
+	next := snapshot
+	next.Revision++
+	restored.Update(next)
+	if calls != 0 {
+		t.Fatalf("an unchanged snapshot reported %d tab changes, want 0", calls)
+	}
+}
+
+// Pulling a file tab out of one workspace into another moves its open
+// document with the unsaved edits and its autosave, so the edit survives the
+// move and the source stops owning it.
+func TestTransferTabMovesAFileDocumentWithItsEdits(t *testing.T) {
+	s, backend, snapshot := testWorkspace(t)
+	dst := leafState(t, backend, snapshot, "leaf-dst")
+	file := openableFile(snapshot)
+	s.OpenFile(file.ID)
+	doc := s.documents[file.ID]
+	doc.editor.Buffer.Set("unsaved move")
+	if !doc.editor.Buffer.Modified() {
+		t.Fatal("fixture edit did not mark the buffer modified")
+	}
+	timer := time.AfterFunc(time.Hour, func() {})
+	doc.autosave = timer
+	if !s.TransferTab(dst, "file", file.ID) {
+		t.Fatal("the file tab was not transferred")
+	}
+	if tabs, _ := s.Tabs(); len(tabs) != 0 {
+		t.Fatalf("source kept its tab after the transfer: %+v", tabs)
+	}
+	if s.documents[file.ID] != nil {
+		t.Fatal("source kept the file document after the transfer")
+	}
+	if dst.documents[file.ID] != doc {
+		t.Fatal("destination did not take the same open document")
+	}
+	if timer.Stop() {
+		t.Fatal("the moved document's old autosave timer was still armed in the source")
+	}
+	if got := dst.documents[file.ID].editor.Buffer.String(); got != "unsaved move" {
+		t.Fatalf("moved document buffer = %q, want the unsaved edit", got)
+	}
+	if tabs, active := dst.Tabs(); len(tabs) != 1 || tabs[0].Kind != "file" || tabs[0].ID != file.ID || active != 0 {
+		t.Fatalf("destination tabs = %+v active %d, want the file selected", tabs, active)
+	}
+}
+
+// Pulling a tab out of a workspace removes it from the source tab list and
+// its host process keeps running.
+func TestDetachTabRemovesEveryKind(t *testing.T) {
+	s, _, snapshot := testWorkspace(t)
+	file := openableFile(snapshot)
+	s.OpenFile(file.ID)
+	if !s.DetachTab("file", file.ID) {
+		t.Fatal("the file tab was not detached")
+	}
+	if s.documents[file.ID] != nil || s.TabCount() != 0 {
+		t.Fatalf("detaching a file kept its document or tab: tabs=%d", s.TabCount())
 	}
 }
 

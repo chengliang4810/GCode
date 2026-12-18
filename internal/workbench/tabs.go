@@ -18,6 +18,12 @@ import (
 // what a pane header names the new leaf after.
 type TabDrag struct {
 	Kind, ID, Title string
+	// Host is the workspace state the dragged chip belongs to: "" is the
+	// right-column workspace, a leaf carries its pane ID.
+	Host string
+	// source is the state that owns the dragged chip, so a chip another
+	// state's tab passes over never reorders the wrong tab list.
+	source *State
 }
 
 const (
@@ -148,7 +154,7 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 							// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 							// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
 							// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-							chip := parts.Tab().Key(tab.kind+":"+tab.id).Label(title).Description(detail).Style(style.Width(width), style.Height(24), style.Padding(0, tabPadding), style.Gap(tabGap), style.Radius(6)).Drag(TabDrag{Kind: tab.kind, ID: tab.id, Title: title}).OnDragging(s.tabDragHeld)
+							chip := parts.Tab().Key(tab.kind+":"+tab.id).Label(title).Description(detail).Style(style.Width(width), style.Height(24), style.Padding(0, tabPadding), style.Gap(tabGap), style.Radius(6)).Drag(TabDrag{Kind: tab.kind, ID: tab.id, Title: title, Host: s.Host, source: s}).OnDragging(s.tabDragHeld)
 							s.tabObserver.bind("chip", tab.id, chip)
 							tooltipDetail := func() string {
 								text := detail()
@@ -173,7 +179,15 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 								}
 								firstSelection = false
 							})
-							chip.OnDrop(func(dragged TabDrag, _ ui.Point) {
+							chip.OnDrop(func(dragged TabDrag, at ui.Point) {
+								if dragged.source != s {
+									// A tab from another workspace never reorders this one:
+									// the host passes it to the leaf under the pointer (section 7).
+									if s.OnForeignTabDrop != nil {
+										s.OnForeignTabDrop(dragged, at)
+									}
+									return
+								}
 								s.moveTab(dragged, TabDrag{Kind: tab.kind, ID: tab.id})
 							})
 							chip.ContextMenu(func(menu *ui.Menu) {
@@ -371,7 +385,7 @@ func (s *State) moveTab(from, to TabDrag) {
 	s.tabs[last] = moved
 	for i, tab := range s.tabs {
 		if tab == active {
-			s.selectTab(i)
+			s.quietTabs(func() { s.selectTab(i) })
 			break
 		}
 	}

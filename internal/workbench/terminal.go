@@ -231,6 +231,11 @@ func (s *State) openTerminal(meta contracts.Terminal) {
 	if s.closed.Load() {
 		return
 	}
+	// One terminal has at most one view (section 9): the host may focus the
+	// leaf or workspace that already shows it and refuse a second one.
+	if s.terminals[meta.ID] == nil && s.OnTerminalOpen != nil && !s.OnTerminalOpen(meta.ID) {
+		return
+	}
 	s.choose("terminal", meta.ID, meta.Title)
 	if s.terminals[meta.ID] != nil {
 		return

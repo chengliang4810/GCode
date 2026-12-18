@@ -208,10 +208,22 @@ type State struct {
 	// OnTabsChanged reports that the workspace's tab list or active tab
 	// changed: a workspace leaf persists what it shows when this fires.
 	OnTabsChanged func()
+	// OnForeignTabDrop hands a tab dragged from another workspace state to
+	// the host: the chip under the pointer cannot reorder it, so the drop
+	// goes to the leaf's own drop target (section 7).
+	OnForeignTabDrop func(drag TabDrag, at ui.Point)
+	// OnTerminalOpen reports whether this workspace may show a terminal: false
+	// means another workspace or terminal leaf already shows it and took the
+	// focus, so one terminal never opens a second view (section 9).
+	OnTerminalOpen func(terminal string) bool
 	// Host names this workspace's own view keys when several workspaces are on
 	// screen at once (workspace leaves): the right-column workspace keeps the
 	// empty default, so its keys are the ones it always had.
 	Host string
+	// tabQuiet suppresses OnTabsChanged while a batch of tab changes settles
+	// (restoring, updating, removing or reordering): the batch's own
+	// refreshTabs reports the change once.
+	tabQuiet int
 }
 
 func New(win *mygo.Window, backend contracts.Service) *State {
@@ -437,9 +449,22 @@ func (s *State) refreshTabs() {
 	if s.tabsRevision != nil {
 		s.tabsRevision.Update(func(n uint64) uint64 { return n + 1 })
 	}
-	if s.OnTabsChanged != nil {
+	s.tabsChanged()
+}
+
+// tabsChanged tells the host the tab list or its active tab moved, unless a
+// batch that reports the change itself is still running.
+func (s *State) tabsChanged() {
+	if s.tabQuiet == 0 && s.OnTabsChanged != nil {
 		s.OnTabsChanged()
 	}
+}
+
+// quietTabs runs fn while OnTabsChanged stays silent.
+func (s *State) quietTabs(fn func()) {
+	s.tabQuiet++
+	defer func() { s.tabQuiet-- }()
+	fn()
 }
 
 func (s *State) renameTab(index int, title string) {
@@ -466,7 +491,7 @@ func (s *State) choose(kind, id, title string) {
 		}
 	}
 	s.tabs = append(s.tabs, surface{kind, id, title})
-	s.selectTab(len(s.tabs) - 1)
+	s.quietTabs(func() { s.selectTab(len(s.tabs) - 1) })
 	s.refreshTabs()
 	if (kind == "session" || kind == "goal") && s.OnSessionVisible != nil {
 		s.OnSessionVisible(id)
@@ -477,6 +502,7 @@ func (s *State) selectTab(index int) {
 	if index < 0 || index >= len(s.tabs) {
 		return
 	}
+	changed := index != s.active
 	s.cancelLink()
 	if index != s.active && s.active >= 0 && s.active < len(s.tabs) {
 		if current := s.tabs[s.active]; current.kind == "file" {
@@ -503,6 +529,9 @@ func (s *State) selectTab(index int) {
 		if v := s.terminals[t.id]; v != nil {
 			v.focusBody = true
 		}
+	}
+	if changed {
+		s.tabsChanged()
 	}
 }
 
@@ -797,7 +826,7 @@ func (s *State) removeTab(index int) {
 			s.OnCloseSurface()
 		}
 	} else {
-		s.selectTab(min(active, len(s.tabs)-1))
+		s.quietTabs(func() { s.selectTab(min(active, len(s.tabs)-1)) })
 	}
 	s.refreshTabs()
 }
