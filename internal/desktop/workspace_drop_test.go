@@ -244,6 +244,44 @@ func TestEscCancelThePaneDrag(t *testing.T) {
 	}
 }
 
+// A center drop fills the leaf it landed on, not the leaf that holds the focus:
+// the chip waits in that conversation's draft and the keyboard stays where the
+// user left it (section 8).
+func TestCenterDropFillsTheTargetLeavesDraft(t *testing.T) {
+	a := testApp(t, "default")
+	tt := ui.NewTester(a.View, 1600, 880)
+	tt.Frame()
+	a.selectSession("chat-0")
+	a.openSessionBeside("chat-1")
+	tt.Frame()
+	leaves := worklayout.Leaves(a.paneRegion().tree)
+	if len(leaves) != 2 {
+		t.Fatalf("fixture opened %d leaves", len(leaves))
+	}
+	active, quiet := activeAndInactive(a.paneRegion(), leaves)
+	quietSession := a.paneSession(quiet)
+	if quietSession == a.sessionID {
+		t.Fatal("the fixture kept the focus on the leaf the drop targets")
+	}
+	a.sessionStates[quietSession] = sessionViewState{Draft: "quiet draft"}
+	a.draft = "focused draft"
+	tt.Frame()
+	row, _ := a.sessionByID("chat-2")
+	box := paneLeafBox(a, quiet)
+	target := ui.Point{X: float32(box.X) + float32(box.W)/2, Y: float32(box.Y) + float32(box.H)/2}
+	tcPaneDrag(tt, sidebarGrip(t, tt, row.Title), target)
+	ref := contracts.PromptReference{Kind: "session", ID: "chat-2", Label: row.Title}
+	if kept := a.sessionStates[quietSession].Draft; !promptHasReference(kept, ref) {
+		t.Fatalf("the drop left the target's draft %q", kept)
+	}
+	if a.sessionID != a.paneSession(active) || a.draft != "focused draft" {
+		t.Fatalf("the drop moved the focus: session=%q draft=%q", a.sessionID, a.draft)
+	}
+	if leaves := worklayout.Leaves(a.paneRegion().tree); len(leaves) != 2 {
+		t.Fatalf("a center drop split the region: %v", leaves)
+	}
+}
+
 // A payload let go where nothing takes it bounces: the layout and the draft stay
 // as they were.
 func TestDropOverNothingBounces(t *testing.T) {

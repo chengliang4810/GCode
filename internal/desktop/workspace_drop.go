@@ -301,25 +301,61 @@ func (a *App) bindPaneDrop(box ui.Element, leaf worklayout.Leaf, rects func() ma
 	})
 }
 
-// insertPaneReference puts a reference chip in the leaf's composer (section 8).
-// The leaf's conversation takes the focus first, so the chip lands where the user
-// sees it; the same reference already in the draft flashes instead of arriving
-// twice.
+// insertPaneReference puts a reference chip in the leaf's draft (section 8).
+// The chip lands in the conversation the drop named, not in the one that
+// happens to hold the focus: a center drop on another leaf fills that leaf's
+// draft and leaves the keyboard where it was, so a reference never moves the
+// user out of what they were writing. The same reference already in the draft
+// flashes instead of arriving twice.
 func (a *App) insertPaneReference(c *ui.Context, pane worklayout.PaneID, ref contracts.PromptReference) bool {
 	session, ok := a.paneRegion().sessions[pane]
 	if !ok {
 		return false
 	}
-	if session != a.sessionID {
-		a.selectSession(session)
+	if session == a.sessionID {
+		if promptHasReference(a.draft, ref) {
+			a.flashPromptReference(c, ref)
+			return false
+		}
+		a.draft = promptInsertReference(a.draft, ref)
+		a.saveMessageDraft(session, a.draft)
+		return true
 	}
-	if promptHasReference(a.draft, ref) {
-		a.flashPromptReference(c, ref)
+	draft := a.sessionDraft(session)
+	if promptHasReference(draft, ref) {
 		return false
 	}
-	a.draft = promptInsertReference(a.draft, ref)
-	a.saveMessageDraft(a.sessionID, a.draft)
+	a.storeSessionDraft(session, promptInsertReference(draft, ref))
 	return true
+}
+
+// sessionDraft is the draft a conversation shows when it takes the focus: the
+// view state it was left with, or the draft the profile keeps for it before it
+// has been opened in this window.
+func (a *App) sessionDraft(session string) string {
+	if state, ok := a.sessionStates[session]; ok {
+		return state.Draft
+	}
+	if a.localMessageDraft(session) && a.messageDrafts != nil {
+		return a.messageDrafts.get(session)
+	}
+	return ""
+}
+
+// storeSessionDraft saves a draft for a conversation that is not on screen,
+// where selecting it opens the composer already carrying the reference.
+func (a *App) storeSessionDraft(session, draft string) {
+	if a.sessionStates == nil {
+		a.sessionStates = map[string]sessionViewState{}
+	}
+	state := a.sessionStates[session]
+	state.Draft = draft
+	a.sessionStates[session] = state
+	if a.drafts == nil {
+		a.drafts = map[string]string{}
+	}
+	a.drafts[session] = draft
+	a.saveMessageDraft(session, draft)
 }
 
 // promptHasReference reports a draft that already carries the reference: one
