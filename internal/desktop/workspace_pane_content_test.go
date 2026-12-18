@@ -101,12 +101,18 @@ func TestSplitLeavesRenderTheirOwnContent(t *testing.T) {
 		t.Fatal("the inactive leaf's summary is not pressable")
 	}
 
-	// Every leaf's conversation is projected, not only the focused one.
-	for _, leaf := range leaves {
-		session := a.paneSession(leaf.ID)
-		if len(a.state.Messages[session]) == 0 {
-			t.Fatalf("leaf %s shows %q with no projected messages", leaf.ID, session)
-		}
+	// The active leaf projects its own conversation into its own rows; the
+	// inactive leaf keeps no rows of the active one (it draws its summary),
+	// and its summary reads its own conversation's newest words.
+	activeCache := a.paneTranscript(active)
+	if activeCache.session != a.paneSession(active) || len(activeCache.flat) == 0 {
+		t.Fatalf("the active leaf %s projected session %q with %d rows, want %q", active, activeCache.session, len(activeCache.flat), a.paneSession(active))
+	}
+	if quietCache := a.paneTranscript(inactive); quietCache == activeCache {
+		t.Fatalf("the inactive leaf %s shares the active leaf's projection cache", inactive)
+	}
+	if len(a.state.Messages[quiet]) == 0 {
+		t.Fatalf("the inactive leaf's conversation %q carries no source messages for its summary", quiet)
 	}
 
 	// A narrow leaf keeps the same summary and still lays its own content out
@@ -134,22 +140,32 @@ func TestSplitLeavesRenderTheirOwnContent(t *testing.T) {
 	}
 }
 
-// A leaf that is not active follows its conversation: a message that arrives
-// while the focus is elsewhere reaches its summary without moving the focus.
+// A leaf that is not active follows its conversation: a message and a delta
+// that arrive while the focus is elsewhere reach its summary through the same
+// applyEvent path a live host reply takes, without moving the focus.
 func TestInactiveLeafSummaryFollowsItsConversation(t *testing.T) {
 	a, tt, leaves := splitTestApp(t)
 	_, inactive := activeAndInactive(a.paneRegion(), leaves)
 	quiet := a.paneSession(inactive)
 	start := a.sessionID
-	a.state.Messages[quiet] = append(a.state.Messages[quiet], contracts.Message{
-		ID: "quiet-leaf-message", SessionID: quiet, Role: "assistant", TurnID: "quiet",
-		Blocks: []contracts.Block{{ID: "quiet-leaf-text", Kind: "text", Text: "NEWEST WORDS IN THE QUIET LEAF"}},
+	a.applyEvent(contracts.Event{
+		Kind: "message.changed", Revision: a.state.Revision + 1, SessionID: quiet,
+		Message: &contracts.Message{
+			ID: "quiet-leaf-message", SessionID: quiet, Role: "assistant", TurnID: "quiet", Streaming: true,
+			Blocks: []contracts.Block{{ID: "quiet-leaf-text", Kind: "text", Text: "QUIET LEAF REPLY"}},
+		},
 	})
-	a.state.Revision++
-	a.publishTranscriptUpdates()
 	tt.Frame()
-	if !tt.HasText("NEWEST WORDS IN THE QUIET LEAF") {
+	if !tt.HasText("QUIET LEAF REPLY") {
 		t.Fatalf("the summary did not follow its conversation: %v", tt.Texts())
+	}
+	a.applyEvent(contracts.Event{
+		Kind: "message.delta", Revision: a.state.Revision + 1, SessionID: quiet,
+		MessageID: "quiet-leaf-message", BlockKind: "text", Text: " NEWEST WORDS IN THE QUIET LEAF",
+	})
+	tt.Frame()
+	if !tt.HasText("QUIET LEAF REPLY NEWEST WORDS IN THE QUIET LEAF") {
+		t.Fatalf("the summary did not follow the delta: %v", tt.Texts())
 	}
 	if a.sessionID != start {
 		t.Fatalf("a summary update moved the focus to %q", a.sessionID)

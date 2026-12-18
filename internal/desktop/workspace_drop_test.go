@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -279,6 +280,72 @@ func TestCenterDropFillsTheTargetLeavesDraft(t *testing.T) {
 	}
 	if leaves := worklayout.Leaves(a.paneRegion().tree); len(leaves) != 2 {
 		t.Fatalf("a center drop split the region: %v", leaves)
+	}
+	// Switching to the target leaf shows the reference in its composer: the
+	// chip is already in the editor, not only in the stored draft.
+	quietTitle := a.paneTitle(a.sessionOfLeaf(quiet), true)
+	if err := tt.Click("Open conversation " + quietTitle); err != nil {
+		t.Fatalf("the target leaf's summary is not pressable: %v", err)
+	}
+	tt.Frame()
+	if a.sessionID != quietSession {
+		t.Fatalf("switching to the target leaf selected %q, want %q", a.sessionID, quietSession)
+	}
+	if !promptHasReference(a.composerControls.prompt.raw, ref) {
+		t.Fatalf("the composer editor holds %q, want the reference %q", a.composerControls.prompt.raw, ref.Markdown())
+	}
+	if display := a.promptDisplay(a.composerControls.prompt.raw); !strings.Contains(display, row.Title) {
+		t.Fatalf("the composer shows %q, want the reference label %q", display, row.Title)
+	}
+}
+
+// A repeated reference dropped on an inactive leaf lights the chip it already
+// has, as it does in the focused leaf, adds no second chip and leaves the
+// focus where it was.
+func TestRepeatedReferenceOnAnInactiveLeafFlashes(t *testing.T) {
+	a := testApp(t, "default")
+	tt := ui.NewTester(a.View, 1600, 880)
+	tt.Frame()
+	a.selectSession("chat-0")
+	a.openSessionBeside("chat-1")
+	tt.Frame()
+	leaves := worklayout.Leaves(a.paneRegion().tree)
+	if len(leaves) != 2 {
+		t.Fatalf("fixture opened %d leaves", len(leaves))
+	}
+	_, quiet := activeAndInactive(a.paneRegion(), leaves)
+	quietSession := a.paneSession(quiet)
+	row, _ := a.sessionByID("chat-2")
+	ref := contracts.PromptReference{Kind: "session", ID: "chat-2", Label: row.Title}
+	a.storeSessionDraft(quietSession, ref.Markdown())
+	focused, focusDraft := a.paneRegion().active, a.draft
+	box := paneLeafBox(a, quiet)
+	target := ui.Point{X: float32(box.X) + float32(box.W)/2, Y: float32(box.Y) + float32(box.H)/2}
+	tcPaneDrag(tt, sidebarGrip(t, tt, row.Title), target)
+	if got := a.sessionDraft(quietSession); got != ref.Markdown() {
+		t.Fatalf("the repeated drop changed the target's draft to %q", got)
+	}
+	if a.promptFlash != ref.Markdown() {
+		t.Fatalf("the repeated drop on the inactive leaf did not light its chip: %q", a.promptFlash)
+	}
+	tt.Advance(promptFlashFor + 50*time.Millisecond)
+	if a.promptFlash != "" {
+		t.Fatal("the chip stayed lit")
+	}
+	if a.paneRegion().active != focused || a.sessionID != a.paneSession(focused) || a.draft != focusDraft {
+		t.Fatalf("a repeated drop moved the focus: leaf=%q session=%q draft=%q", a.paneRegion().active, a.sessionID, a.draft)
+	}
+	// Switching to that leaf shows the composer carrying the reference.
+	quietTitle := a.paneTitle(a.sessionOfLeaf(quiet), true)
+	if err := tt.Click("Open conversation " + quietTitle); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.sessionID != quietSession {
+		t.Fatalf("switching to the target leaf selected %q, want %q", a.sessionID, quietSession)
+	}
+	if !promptHasReference(a.composerControls.prompt.raw, ref) || !strings.Contains(a.promptDisplay(a.composerControls.prompt.raw), row.Title) {
+		t.Fatalf("the composer holds %q, want the reference %q", a.composerControls.prompt.raw, ref.Markdown())
 	}
 }
 
