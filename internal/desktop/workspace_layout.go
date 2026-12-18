@@ -179,6 +179,9 @@ func (a *App) savedPaneLayout(project string) (contracts.WorkspaceLayout, bool) 
 // either: that is what a missing entry opens on, so the entry would carry no
 // arrangement of its own.
 func (a *App) savePaneLayout() {
+	if a.paneSaveQuiet > 0 {
+		return
+	}
 	layout, ok := a.paneLayoutEntry()
 	if !ok || !a.hasProject(a.projectID) {
 		return
@@ -305,41 +308,86 @@ func (a *App) loadPaneLayout(project string, focusSaved bool) {
 }
 
 // openPaneLayout installs one region. focusSaved re-selects the conversation
-// the saved layout had active, which is what a project switch does; otherwise
-// the conversation the window is already on takes the active leaf, so a
-// navigation never jumps away from the row the user pressed.
+// the saved layout carried (its active leaf's, or the first conversation leaf
+// when the saved active leaf is a terminal or workspace leaf), which is what a
+// project switch does; otherwise the conversation the window is already on
+// takes the active leaf, so a navigation never jumps away from the row the
+// user pressed.
 func (a *App) openPaneLayout(region *workspaceRegion, workspaces map[worklayout.PaneID]paneWorkspace, focusSaved bool) {
 	previous := a.panes
+	var previousWorkspaces map[worklayout.PaneID]paneWorkspace
+	if previous != nil {
+		previousWorkspaces = a.paneWorkspaces()
+	}
 	a.panes = region
-	a.reconcileLeafWorkspaces(workspaces)
+	// A loaded layout owns its leaves: leaf states are rebuilt from the saved
+	// tabs, never kept by a shared pane ID from another project (section 9).
+	rebuilt := a.replaceLeafWorkspaces(workspaces)
+	currentWorkspaces := a.paneWorkspaces()
 	a.reconcilePaneProjections(previous)
 	a.markPaneLayout()
 	// A project switch that lands on the same arrangement - one leaf showing
 	// the canvas - needs no rebuilt view: a rebuild in the middle of another
-	// surface's scroll would move what that surface was revealing.
-	if previous == nil || !samePaneArrangement(previous, region) {
+	// surface's scroll would move what that surface was revealing. A leaf
+	// whose state was rebuilt is made again even when the arrangement matches.
+	if previous == nil || rebuilt || !samePaneArrangement(previous, region, previousWorkspaces, currentWorkspaces) {
 		a.refreshPanelLayout()
 	}
 	if !focusSaved {
 		a.rememberPaneSelection(a.sessionID)
 		return
 	}
-	session, ok := region.sessions[region.active]
-	if !ok || session == a.sessionID || !a.sessionInProject(session, a.projectID) {
+	session := paneFocusedSession(region)
+	if !a.sessionInProject(session, a.projectID) {
+		session = ""
+	}
+	if session == a.sessionID {
 		return
 	}
+	savedActive := region.active
 	a.selectSession(session)
+	// Selecting the conversation does not take the focus away from the saved
+	// active terminal or workspace leaf: the saved layout's active leaf is
+	// restored as it was (sections 3 and 9).
+	if a.paneRegion().active != savedActive {
+		a.paneRegion().active = savedActive
+		a.markPaneLayout()
+		a.refreshPanelLayout()
+	}
+}
+
+// paneFocusedSession is the conversation a restored layout selects: the one
+// its active leaf shows, or when that leaf is a terminal or workspace leaf the
+// first conversation leaf (the canvas counts), else the canvas. A project
+// switch never leaves the previous project's conversation selected (sections 3
+// and 9).
+func paneFocusedSession(region *workspaceRegion) string {
+	if session, ok := region.sessions[region.active]; ok {
+		return session
+	}
+	for _, leaf := range worklayout.Leaves(region.tree) {
+		if leaf.Kind != worklayout.PaneKindSession {
+			continue
+		}
+		if session, ok := region.sessions[leaf.ID]; ok {
+			return session
+		}
+	}
+	return ""
 }
 
 // samePaneArrangement reports whether two regions draw the same leaves holding
-// the same conversations, which is what makes a switch invisible.
-func samePaneArrangement(a, b *workspaceRegion) bool {
-	before, after := worklayout.Leaves(a.tree), worklayout.Leaves(b.tree)
-	if len(before) != len(after) {
+// the same conversations, terminals and workspace tabs, which is what makes a
+// switch invisible.
+func samePaneArrangement(before, after *workspaceRegion, beforeWorkspaces, afterWorkspaces map[worklayout.PaneID]paneWorkspace) bool {
+	left, right := worklayout.Leaves(before.tree), worklayout.Leaves(after.tree)
+	if len(left) != len(right) {
 		return false
 	}
-	for i := range before {
-		if before[i] != after[i] || a.sessions[before[i].ID] != b.sessions[after[i].ID] || a.terminals[before[i].ID] != b.terminals[after[i].ID] {
+	for i := range left {
+		if left[i] != right[i] || before.sessions[left[i].ID] != after.sessions[right[i].ID] ||
+			before.terminals[left[i].ID] != after.terminals[right[i].ID] ||
+			!reflect.DeepEqual(beforeWorkspaces[left[i].ID], afterWorkspaces[right[i].ID]) {
 			return false
 		}
 	}

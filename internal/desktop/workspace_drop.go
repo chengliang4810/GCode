@@ -28,8 +28,11 @@ type paneDrag struct {
 	// (or moves) the leaf showing it.
 	terminal string
 	// tab is the workspace surface a PayloadWorkspace carries: the new leaf's
-	// own workbench opens it.
+	// own workbench moves it out of the workspace named by tabHost.
 	tab workbench.TabRef
+	// tabHost names the workspace state the dragged tab came from ("" is the
+	// right-column workspace).
+	tabHost string
 }
 
 // payload is the resolver's view of the drag: an opened conversation reports the
@@ -86,7 +89,9 @@ func tabPaneDrag(drag workbench.TabDrag) paneDrag {
 	if drag.Kind == "terminal" {
 		return terminalPaneDrag(drag.ID, drag.Title)
 	}
-	return workspacePaneDrag(workbench.TabRef{Kind: drag.Kind, ID: drag.ID}, drag.Title)
+	payload := workspacePaneDrag(workbench.TabRef{Kind: drag.Kind, ID: drag.ID}, drag.Title)
+	payload.tabHost = drag.Host
+	return payload
 }
 
 // composerFileDrop is the composer's FileDrag handler. A lone conversation
@@ -424,7 +429,7 @@ func (a *App) applyPaneDrop(c *ui.Context, drag paneDrag, leaf worklayout.Leaf, 
 		case worklayout.PaneKindTerminal:
 			a.openTerminalPane(leaf.ID, intent.Side, drag.terminal)
 		case worklayout.PaneKindWorkspace:
-			a.openWorkspacePane(leaf.ID, intent.Side, drag.tab)
+			a.openWorkspacePaneFrom(leaf.ID, intent.Side, drag.tab, drag.tabHost)
 		default:
 			if _, ok := a.splitPane(leaf.ID, intent.Side, drag.session); ok {
 				a.selectSession(drag.session)
@@ -434,6 +439,26 @@ func (a *App) applyPaneDrop(c *ui.Context, drag paneDrag, leaf worklayout.Leaf, 
 		if a.movePane(intent.Source, leaf.ID, intent.Side) {
 			a.activateLeaf(intent.Source)
 		}
+	}
+}
+
+// dropForeignWorkspaceTab routes a tab dragged from another workspace over a
+// tab chip to the leaf under the pointer: a chip only reorders its own tab
+// list, so the leaf's own drop zone decides the split (section 7).
+func (a *App) dropForeignWorkspaceTab(drag workbench.TabDrag, at ui.Point) {
+	if a.panes == nil || a.panes.tree == nil {
+		return
+	}
+	rects := a.paneDropRects(a.paneRegion().tree)
+	point := worklayout.Point{X: float64(at.X), Y: float64(at.Y)}
+	for _, leaf := range worklayout.Leaves(a.paneRegion().tree) {
+		rect, ok := rects[leaf.ID]
+		if !ok || point.X < rect.X || point.X > rect.Right() || point.Y < rect.Y || point.Y > rect.Bottom() {
+			continue
+		}
+		zone := a.paneConstraints().Zone(rect, point)
+		a.applyPaneDrop(ui.Current(), tabPaneDrag(drag), leaf, zone)
+		return
 	}
 }
 

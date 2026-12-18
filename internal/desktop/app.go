@@ -236,6 +236,10 @@ type App struct {
 	// belongs to, because the project on screen may have changed by the time
 	// the apply ends.
 	paneSavePending map[string]contracts.WorkspaceLayout
+	// paneSaveQuiet suppresses layout writes while one rearrangement (a tab
+	// pulled into a new leaf) moves a surface between workspaces: the
+	// rearrangement saves its final tree once.
+	paneSaveQuiet int
 	// touchInput reports a pointing device that cannot hover, captured when
 	// the shell is made so a leaf's grip binding never reads ui.Current().
 	touchInput bool
@@ -249,7 +253,11 @@ type App struct {
 	paneScrolls map[worklayout.PaneID]*transcriptScroll
 	// settledRects is what every leaf's content was laid out at when a seam
 	// drag began: a preview moves the divider, not the content inside it.
-	settledRects                                  map[worklayout.PaneID]worklayout.Rect
+	settledRects map[worklayout.PaneID]worklayout.Rect
+	// settledLeaves is what every conversation-column leaf's content was laid
+	// out at when a seam drag began: a terminal or workspace leaf keeps that
+	// size while the divider previews and reflows once on release (section 4).
+	settledLeaves                                 map[worklayout.PaneID]worklayout.Rect
 	shellBand                                     float32
 	promptFlash                                   promptReferenceFlash
 	promptFlashRevision                           *ui.Signal[uint64]
@@ -423,6 +431,9 @@ func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 	a.workspace.OnOpenSurface = func() { a.setPanel(1, true) }
 	a.workspace.OnCloseSurface = func() { a.setPanel(1, false) }
 	a.workspace.OnFileDrag = a.setFileDragActive
+	a.workspace.OnTabDrag = a.setTabDragActive
+	a.workspace.OnTerminalOpen = func(terminal string) bool { return a.claimTerminal(a.workspace, "", terminal) }
+	a.workspace.OnForeignTabDrop = func(drag workbench.TabDrag, at ui.Point) { a.dropForeignWorkspaceTab(drag, at) }
 	a.workspace.OnOpenSession = a.selectSession
 	a.workspace.OnSessionVisible = func(string) { a.refreshSessionSubscription() }
 	a.workspace.OnSessionHidden = func(string) { a.refreshSessionSubscription() }
@@ -495,6 +506,9 @@ func (a *App) AttachDeviceView(win *mygo.Window) {
 	a.workspace.OnOpenSurface = func() { a.setPanel(1, true) }
 	a.workspace.OnCloseSurface = func() { a.setPanel(1, false) }
 	a.workspace.OnFileDrag = a.setFileDragActive
+	a.workspace.OnTabDrag = a.setTabDragActive
+	a.workspace.OnTerminalOpen = func(terminal string) bool { return a.claimTerminal(a.workspace, "", terminal) }
+	a.workspace.OnForeignTabDrop = func(drag workbench.TabDrag, at ui.Point) { a.dropForeignWorkspaceTab(drag, at) }
 	a.workspace.OnOpenSession = a.selectSession
 	a.workspace.OnSessionVisible = func(string) { a.refreshSessionSubscription() }
 	a.workspace.OnSessionHidden = func(string) { a.refreshSessionSubscription() }
@@ -1285,6 +1299,13 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 	if id == a.sessionID {
 		if !preserveWorkspace && a.chatWorkspacePending {
 			a.syncChatWorkspace()
+		}
+		// Picking the selected conversation again still brings it back to a
+		// leaf: closing its leaf never leaves the sidebar row unable to reopen
+		// it (section 9).
+		if id != "" {
+			a.rememberPaneSelection(id)
+			a.refreshPanelLayout()
 		}
 		return
 	}

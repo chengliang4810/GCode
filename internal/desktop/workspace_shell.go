@@ -170,17 +170,62 @@ func (a *App) settledPaneBox(id worklayout.PaneID, live worklayout.Rect) worklay
 }
 
 // captureSettledRects records what every leaf's content was laid out at when a
-// drag began, which is the size the preview keeps.
+// drag began, which is the size the preview keeps. The conversation column's
+// leaves are captured too, so a terminal or workspace leaf inside it keeps its
+// content size while a shell seam previews (section 4).
 func (a *App) captureSettledRects() {
 	frame := a.liveFrame()
 	a.settledRects = make(map[worklayout.PaneID]worklayout.Rect, len(frame.Rects))
 	maps.Copy(a.settledRects, frame.Rects)
+	a.captureSettledLeaves(a.paneRegion().tree)
+}
+
+// captureSettledLeaves records what each conversation-column leaf's content
+// was laid out at when a seam drag began.
+func (a *App) captureSettledLeaves(tree worklayout.Tree) {
+	a.settledLeaves = nil
+	if tree == nil {
+		return
+	}
+	// A narrow column draws the active leaf alone; its content fills the whole
+	// column, so that is the settled box the preview must keep.
+	if len(worklayout.Leaves(tree)) > 1 && a.conversationArea().W < 2*worklayout.SessionMinWidth {
+		if region := a.paneRegion(); region != nil {
+			kind := worklayout.PaneKindSession
+			if leaf, ok := leafOf(tree, region.active); ok {
+				kind = leaf.Kind
+			}
+			tree = &worklayout.Leaf{Kind: kind, ID: region.active}
+		}
+	}
+	a.settledLeaves = worklayout.Layout(tree, a.conversationArea())
 }
 
 // clearSettledRects lets the content take the committed size: the release is
 // the one moment the panes reflow to what the pointer asked for.
 func (a *App) clearSettledRects() {
 	a.settledRects = nil
+	a.settledLeaves = nil
+}
+
+// panePreviewing reports a seam drag whose divider currently moves without
+// committing: the preview moves leaf boxes while every leaf's content keeps
+// its settled size until the gesture ends (section 4).
+func (a *App) panePreviewing() bool {
+	return a.seamDrag.active && a.seamDrag.moved || a.paneSeam.active && a.paneSeam.moved
+}
+
+// settledLeafContent is the size one conversation-column leaf's content keeps
+// while a seam previews: the size it had when the drag started, so a terminal
+// or workspace surface never reflows (and a terminal never resizes its pty)
+// until the release commits the new width.
+func (a *App) settledLeafContent(id worklayout.PaneID, live worklayout.Rect) worklayout.Rect {
+	if a.panePreviewing() {
+		if settled, ok := a.settledLeaves[id]; ok {
+			return settled
+		}
+	}
+	return live
 }
 
 // shellSeamHandle places one pointer target and one focus stop per seam. The

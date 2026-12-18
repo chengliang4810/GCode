@@ -142,6 +142,11 @@ func TestTerminalLeafShowsPlaceholderWhenTerminalEnded(t *testing.T) {
 	if kept := worklayout.Leaves(a.paneRegion().tree); len(kept) != 2 || kept[1].ID != terminalLeaf.ID {
 		t.Fatalf("the ended terminal's leaf moved: %+v", kept)
 	}
+	// The leaf's own workbench followed the snapshot too: the ended terminal
+	// left its tab instead of keeping a dead view behind the placeholder.
+	if state := a.leafWorkspaces[terminalLeaf.ID]; state != nil && (state.ShowsTerminal("terminal-1") || state.TabCount() != 0) {
+		t.Fatalf("the ended terminal kept its tab: %d tabs", state.TabCount())
+	}
 	if err := tt.Click("Close terminal Missing terminal"); err != nil {
 		t.Fatal(err)
 	}

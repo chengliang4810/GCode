@@ -104,6 +104,13 @@ func TestPaneLayoutRefusesDamagedNodes(t *testing.T) {
 			First:  &contracts.WorkspaceLayoutNode{Pane: "conversation-1", Kind: "session"},
 			Second: &contracts.WorkspaceLayoutNode{Pane: "conversation-1", Kind: "session"},
 		}},
+		{"terminal leaf without a terminal", contracts.WorkspaceLayoutNode{
+			Pane: "terminal-1", Kind: "terminal",
+		}},
+		{"workspace tab without a kind", contracts.WorkspaceLayoutNode{
+			Pane: "workspace-1", Kind: "workspace",
+			Tabs: []contracts.WorkspaceLayoutTab{{Kind: "", ID: "files"}},
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, _, ok := decodePaneLayout(tc.node); ok {

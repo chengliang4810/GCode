@@ -364,13 +364,17 @@ func (a *App) rememberPaneSelection(session string) {
 	}
 	// No conversation leaf is left (the user closed the last one): a selected
 	// conversation opens its own leaf beside the active one. When the column
-	// cannot fit a split, the region falls back to the single conversation.
+	// cannot fit a split, the single conversation replaces the region as one
+	// undone and saved layout change: the terminal and workspace leaves it
+	// replaced come back with undo rather than disappearing silently.
 	if _, ok := a.splitPane(region.active, worklayout.SideRight, session); ok {
 		region.active = a.paneSessionLeafID(session)
 		a.markPaneLayout()
 		return
 	}
+	a.rememberPaneLayout(region.tree)
 	a.openPaneLayout(newPaneRegion(session), nil, false)
+	a.savePaneLayout()
 }
 
 // splitPane puts a new conversation leaf beside target. A session that already
@@ -632,7 +636,9 @@ func (a *App) workspaceRegionView(band float32) {
 	// A column too narrow for two leaves shows the active one alone (section
 	// 12). The tree keeps both, so widening the window brings the split back
 	// exactly where the user left it.
+	degraded := false
 	if len(worklayout.Leaves(tree)) > 1 && a.conversationArea().W < 2*worklayout.SessionMinWidth {
+		degraded = true
 		kind := worklayout.PaneKindSession
 		if leaf, ok := leafOf(tree, region.active); ok {
 			kind = leaf.Kind
@@ -647,8 +653,20 @@ func (a *App) workspaceRegionView(band float32) {
 	lone := len(leaves) == 1 && leaves[0].Kind == worklayout.PaneKindSession
 	revision := a.paneRevision()
 	origin := a.paneOrigin(!lone)
+	// The region paints and lays out from the live tree: a conversation seam
+	// drag previews a new ratio every frame (section 4), so the geometry the
+	// leaves and the painter read is the region's current tree, not the tree
+	// this view was made with. A degraded single leaf stays the only leaf.
+	liveTree := func() worklayout.Tree {
+		revision.Get()
+		if degraded || a.panes == nil || a.panes.tree == nil {
+			return tree
+		}
+		return a.panes.tree
+	}
 	area := func() worklayout.Rect {
 		revision.Get()
+		a.shellRevisionSignal().Get()
 		chat := a.liveFrame().Rects[columnChat]
 		height := chat.H
 		if !lone {
@@ -662,11 +680,11 @@ func (a *App) workspaceRegionView(band float32) {
 	// the leaves. The cache lives as long as this view, which is remade when
 	// the shell or the region's revision changes.
 	var cachedRects map[worklayout.PaneID]worklayout.Rect
-	var cachedRevision uint64
+	var cachedRevision, cachedShellRevision uint64
 	rects := func() map[worklayout.PaneID]worklayout.Rect {
-		rev := revision.Get()
-		if cachedRects == nil || rev != cachedRevision {
-			cachedRects, cachedRevision = worklayout.Layout(tree, area()), rev
+		rev, shell := revision.Get(), a.shellRevisionSignal().Get()
+		if cachedRects == nil || rev != cachedRevision || shell != cachedShellRevision {
+			cachedRects, cachedRevision, cachedShellRevision = worklayout.Layout(liveTree(), area()), rev, shell
 		}
 		return cachedRects
 	}
@@ -676,11 +694,11 @@ func (a *App) workspaceRegionView(band float32) {
 	// all measure in this box, so a top or bottom preview on a lone leaf lands
 	// on the seam the split will draw (sections 3 and 6).
 	var cachedDropRects map[worklayout.PaneID]worklayout.Rect
-	var cachedDropRevision uint64
+	var cachedDropRevision, cachedDropShellRevision uint64
 	dropRects := func() map[worklayout.PaneID]worklayout.Rect {
-		rev := revision.Get()
-		if cachedDropRects == nil || rev != cachedDropRevision {
-			cachedDropRects, cachedDropRevision = a.paneDropRects(tree), rev
+		rev, shell := revision.Get(), a.shellRevisionSignal().Get()
+		if cachedDropRects == nil || rev != cachedDropRevision || shell != cachedDropShellRevision {
+			cachedDropRects, cachedDropRevision, cachedDropShellRevision = a.paneDropRects(liveTree()), rev, shell
 		}
 		return cachedDropRects
 	}
@@ -697,8 +715,9 @@ func (a *App) workspaceRegionView(band float32) {
 		// the exception, because paneDropRects already returns window boxes.
 		at := ui.Point{X: bounds.X, Y: bounds.Y}
 		if !lone {
-			a.paintPaneSeams(p, area(), tree, origin, at)
-			a.paintPaneSeamHandles(p, area(), tree, origin, hovered.Peek(), at)
+			current := liveTree()
+			a.paintPaneSeams(p, area(), current, origin, at)
+			a.paintPaneSeamHandles(p, area(), current, origin, hovered.Peek(), at)
 		}
 		a.paintPaneDrop(p, dropRects())
 	})
@@ -765,20 +784,31 @@ func (a *App) paneLeafView(leaf worklayout.Leaf, rects, dropRects func() map[wor
 }
 
 // paneLeafBox is one leaf's own box: the rectangle its pane was laid out in,
-// clipped to the leaf, and a drop target for every payload a leaf accepts.
-func (a *App) paneLeafBox(key string, leaf worklayout.Leaf, rects, dropRects func() map[worklayout.PaneID]worklayout.Rect, origin float32) (ui.Element, func() float32) {
+// clipped to the leaf, and a drop target for every payload a leaf accepts. Its
+// content lays out at the settled size while a seam preview moves the box, so
+// a terminal or workspace surface reflows once on release (section 4).
+func (a *App) paneLeafBox(key string, leaf worklayout.Leaf, rects, dropRects func() map[worklayout.PaneID]worklayout.Rect, origin float32) (ui.Element, ui.Element, func() float32) {
 	id := leaf.ID
-	width := func() float32 { return float32(rects()[id].W) }
+	settled := func() worklayout.Rect { return a.settledLeafContent(id, rects()[id]) }
+	width := func() float32 { return float32(settled().W) }
 	box := ui.Box().Key(key+string(id)).Style(
 		s.Position(s.Absolute),
 		s.Left(func() float32 { return float32(rects()[id].X) }),
 		s.Top(func() float32 { return origin + float32(rects()[id].Y) }),
-		s.Width(width),
+		s.Width(func() float32 { return float32(rects()[id].W) }),
 		s.Height(func() float32 { return float32(rects()[id].H) }),
 		s.MinWidth(0), s.MinHeight(0), s.Overflow(s.Clip),
 	)
 	a.bindPaneDrop(box, leaf, dropRects)
-	return box, width
+	var content ui.Element
+	box.Children(func() {
+		content = ui.Box().Style(
+			s.Width(width),
+			s.Height(func() float32 { return float32(settled().H) }),
+			s.MinWidth(0), s.MinHeight(0), s.NoShrink(true),
+		)
+	})
+	return box, content, width
 }
 
 // sessionPaneLeaf places one conversation leaf: its header, then the conversation
@@ -787,8 +817,8 @@ func (a *App) paneLeafBox(key string, leaf worklayout.Leaf, rects, dropRects fun
 // transcript, so one busy leaf never costs the others their frame.
 func (a *App) sessionPaneLeaf(leaf worklayout.Leaf, rects, dropRects func() map[worklayout.PaneID]worklayout.Rect, band, origin float32, header bool) {
 	id := leaf.ID
-	box, width := a.paneLeafBox("conversation-leaf:", leaf, rects, dropRects, origin)
-	box.Children(func() {
+	_, content, width := a.paneLeafBox("conversation-leaf:", leaf, rects, dropRects, origin)
+	content.Children(func() {
 		ui.DynamicOn(func() paneLeafState {
 			// The focus decides which leaf draws the conversation, a
 			// selection change decides which conversation the leaf holds, and
@@ -887,6 +917,7 @@ func (a *App) sessionPaneHeader(leaf worklayout.Leaf, session string, present bo
 				s.Grow(1), s.MinWidth(0), s.SingleLine(true),
 				s.FontSize(design.TextSize(design.TextBase)), s.FontWeight(500),
 			)
+			a.paneActiveMark(leaf)
 			if state.present && state.branch != "" {
 				ui.Row().Key("pane-branch:"+string(leaf.ID)).Style(s.MinWidth(0), s.Shrink(1), s.Gap(4), s.Align(s.Center)).Hidden(func() bool {
 					return width() < design.WorkspacePaneNarrowWidth

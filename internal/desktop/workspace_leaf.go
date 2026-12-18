@@ -20,12 +20,6 @@ import (
 // leaf's State holds exactly the host terminal the leaf names; its process
 // belongs to the host, and closing the leaf only detaches the view.
 
-// leafWorkspace returns the workbench state one terminal or workspace leaf
-// owns, if it has one.
-func (a *App) leafWorkspace(pane worklayout.PaneID) *workbench.State {
-	return a.leafWorkspaces[pane]
-}
-
 // createLeafWorkspace gives a leaf its own workbench state showing tabs.
 func (a *App) createLeafWorkspace(pane worklayout.PaneID, tabs []workbench.TabRef, active int) *workbench.State {
 	if a.leafWorkspaces == nil {
@@ -35,10 +29,13 @@ func (a *App) createLeafWorkspace(pane worklayout.PaneID, tabs []workbench.TabRe
 		_ = old.Close()
 	}
 	state := workbench.New(a.win, a.service)
-	a.wireLeafWorkspace(state, pane)
-	state.Update(a.state)
+	// The project and conversation attribution comes before the first Update:
+	// the first frame's session files and request scope already name the
+	// leaf's own project and conversation (section 9).
 	state.ProjectID = a.projectID
 	state.SetConversation(a.sessionID)
+	a.wireLeafWorkspace(state, pane)
+	state.Update(a.state)
 	a.leafWorkspaces[pane] = state
 	if len(tabs) > 0 {
 		state.Reopen(tabs, active)
@@ -68,6 +65,8 @@ func (a *App) wireLeafWorkspace(state *workbench.State, pane worklayout.PaneID) 
 	state.OnLinkConfig = func(sessionID, documentPath string) linkui.Config {
 		return a.linkConfig(sessionID, documentPath, a.openURL)
 	}
+	state.OnForeignTabDrop = func(drag workbench.TabDrag, at ui.Point) { a.dropForeignWorkspaceTab(drag, at) }
+	state.OnTerminalOpen = func(terminal string) bool { return a.claimTerminal(state, pane, terminal) }
 }
 
 // releaseLeafWorkspace drops one leaf's workbench state: its views let go of
@@ -154,10 +153,34 @@ func (a *App) paneWorkspaces() map[worklayout.PaneID]paneWorkspace {
 	return workspaces
 }
 
+// replaceLeafWorkspaces rebuilds every terminal and workspace leaf's state for
+// the region that was just opened (a project load): a leaf ID belongs to one
+// project's layout, so a leaf the layout names never inherits another
+// project's tabs by sharing its pane ID (section 9). It reports whether any
+// leaf state existed before or after, so the view is remade when a surface
+// changed owner.
+func (a *App) replaceLeafWorkspaces(workspaces map[worklayout.PaneID]paneWorkspace) bool {
+	had := len(a.leafWorkspaces) > 0
+	a.closeLeafWorkspaces()
+	region := a.paneRegion()
+	for _, leaf := range worklayout.Leaves(region.tree) {
+		switch leaf.Kind {
+		case worklayout.PaneKindSession:
+			continue
+		case worklayout.PaneKindTerminal:
+			a.createLeafWorkspace(leaf.ID, a.leafTabsOf(leaf), 0)
+		default:
+			saved := workspaces[leaf.ID]
+			a.createLeafWorkspace(leaf.ID, saved.tabs, saved.active)
+		}
+	}
+	return had || len(a.leafWorkspaces) > 0
+}
+
 // reconcileLeafWorkspaces lines the leaf states up with the region that was
-// just installed (a project switch or an undo): a leaf that is still there
-// keeps its own state, a restored leaf takes the tabs its snapshot saved, and a
-// leaf the region no longer holds releases its state (section 9).
+// just installed by an undo: a leaf that is still there keeps its own state, a
+// restored leaf takes the tabs its snapshot saved, and a leaf the region no
+// longer holds releases its state (section 9).
 func (a *App) reconcileLeafWorkspaces(workspaces map[worklayout.PaneID]paneWorkspace) {
 	region := a.paneRegion()
 	kept := map[worklayout.PaneID]*workbench.State{}
@@ -277,8 +300,11 @@ func (a *App) paneTerminalLeaf(terminal string) (worklayout.PaneID, bool) {
 // terminalTitle names a terminal leaf: its terminal's title, or the missing
 // marker when the host no longer holds it.
 func (a *App) terminalTitle(terminal string) string {
-	if meta, ok := a.terminalByID(terminal); ok && meta.Title != "" {
-		return meta.Title
+	if meta, ok := a.terminalByID(terminal); ok {
+		if meta.Title != "" {
+			return meta.Title
+		}
+		return tr("Terminal")
 	}
 	return tr("Missing terminal")
 }
@@ -354,6 +380,14 @@ func (a *App) openTerminalPane(target worklayout.PaneID, side worklayout.Side, t
 // openWorkspacePane puts a workspace leaf beside target (section 3), showing
 // the surface that was dragged (empty for a fresh workspace leaf).
 func (a *App) openWorkspacePane(target worklayout.PaneID, side worklayout.Side, tab workbench.TabRef) (worklayout.PaneID, bool) {
+	return a.openWorkspacePaneFrom(target, side, tab, "")
+}
+
+// openWorkspacePaneFrom puts a workspace leaf beside target and moves the
+// dragged surface out of the workspace named by host ("" is the right-column
+// workspace) into the new leaf: a pulled-out tab leaves its old tab list,
+// taking an open file document and its unsaved edits with it (section 7).
+func (a *App) openWorkspacePaneFrom(target worklayout.PaneID, side worklayout.Side, tab workbench.TabRef, host string) (worklayout.PaneID, bool) {
 	region := a.paneRegion()
 	id := nextLeafID(region.tree, "workspace-")
 	tree, ok := a.paneSplit(region.tree, target, side, worklayout.Leaf{Kind: worklayout.PaneKindWorkspace, ID: id})
@@ -362,14 +396,84 @@ func (a *App) openWorkspacePane(target worklayout.PaneID, side worklayout.Side, 
 	}
 	a.rememberPaneLayout(region.tree)
 	region.tree = tree
-	var tabs []workbench.TabRef
-	if tab.Kind != "" {
-		tabs = append(tabs, tab)
-	}
-	a.createLeafWorkspace(id, tabs, 0)
+	source := a.workspaceHolding(host, tab)
+	a.quietPaneSaves(func() {
+		if tab.Kind == "" || source == nil {
+			var tabs []workbench.TabRef
+			if tab.Kind != "" {
+				tabs = append(tabs, tab)
+			}
+			a.createLeafWorkspace(id, tabs, 0)
+			return
+		}
+		state := a.createLeafWorkspace(id, nil, 0)
+		if source.TransferTab(state, tab.Kind, tab.ID) {
+			return
+		}
+		// A surface this build cannot hand over is opened from the snapshot in
+		// the new leaf and stays in the source as it was.
+		state.Reopen([]workbench.TabRef{tab}, 0)
+	})
 	region.active = id
 	a.commitPaneStructure()
 	return id, true
+}
+
+// workspaceHolding finds the workspace state that holds tab, preferring the
+// host the drag named; an unnamed host starts at the right-column workspace.
+func (a *App) workspaceHolding(host string, tab workbench.TabRef) *workbench.State {
+	if tab.Kind == "" {
+		return nil
+	}
+	if host != "" {
+		if state := a.leafWorkspaces[worklayout.PaneID(host)]; state != nil && state.HoldsTab(tab.Kind, tab.ID) {
+			return state
+		}
+	}
+	if a.workspace != nil && a.workspace.HoldsTab(tab.Kind, tab.ID) {
+		return a.workspace
+	}
+	for _, state := range a.leafWorkspaces {
+		if state.HoldsTab(tab.Kind, tab.ID) {
+			return state
+		}
+	}
+	return nil
+}
+
+// quietPaneSaves runs fn without writing the layout; the rearrangement that
+// calls it commits its finished tree once.
+func (a *App) quietPaneSaves(fn func()) {
+	a.paneSaveQuiet++
+	defer func() { a.paneSaveQuiet-- }()
+	fn()
+}
+
+// claimTerminal makes one terminal appear in at most one view (section 9): a
+// workspace that would open a terminal already shown elsewhere leaves the view
+// where it is and focuses the leaf or workspace that holds it, refusing the
+// duplicate.
+func (a *App) claimTerminal(origin *workbench.State, originPane worklayout.PaneID, terminal string) bool {
+	if terminal == "" {
+		return false
+	}
+	for pane, state := range a.leafWorkspaces {
+		if pane == originPane || state == origin || state == nil || !state.ShowsTerminal(terminal) {
+			continue
+		}
+		a.activatePane(pane)
+		return false
+	}
+	if a.workspace != nil && a.workspace != origin && a.workspace.ShowsTerminal(terminal) {
+		a.right = true
+		a.refreshPanelLayout()
+		return false
+	}
+	if pane, ok := a.paneTerminalLeaf(terminal); ok && pane != originPane {
+		a.activatePane(pane)
+		return false
+	}
+	return true
 }
 
 // workspaceLeafTitle names a workspace leaf after the surface its own workbench
@@ -444,15 +548,17 @@ func (a *App) terminalLeafStateOf(pane worklayout.PaneID) terminalLeafState {
 // control that takes the leaf out (section 9).
 func (a *App) terminalPaneLeaf(leaf worklayout.Leaf, rects, dropRects func() map[worklayout.PaneID]worklayout.Rect, origin float32) {
 	id := leaf.ID
-	box, _ := a.paneLeafBox("pane-leaf:", leaf, rects, dropRects, origin)
-	box.Children(func() {
+	_, content, _ := a.paneLeafBox("pane-leaf:", leaf, rects, dropRects, origin)
+	content.Children(func() {
 		ui.DynamicOn(func() terminalLeafState {
 			a.paneSessionUpdates().Get()
 			return a.terminalLeafStateOf(id)
 		}, func(state terminalLeafState) {
 			title := state.title
-			if !state.present || title == "" {
+			if !state.present {
 				title = tr("Missing terminal")
+			} else if title == "" {
+				title = tr("Terminal")
 			}
 			a.terminalPaneHeader(leaf, title, state.status, state.present)
 			ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.MinWidth(0), s.MinHeight(0)).Children(func() {
@@ -493,8 +599,8 @@ func (a *App) terminalPaneHeader(leaf worklayout.Leaf, title string, status cont
 // the leaf owns (its tab strip and the active surface).
 func (a *App) workspacePaneLeaf(leaf worklayout.Leaf, rects, dropRects func() map[worklayout.PaneID]worklayout.Rect, origin float32) {
 	id := leaf.ID
-	box, _ := a.paneLeafBox("pane-leaf:", leaf, rects, dropRects, origin)
-	box.Children(func() {
+	_, content, _ := a.paneLeafBox("pane-leaf:", leaf, rects, dropRects, origin)
+	content.Children(func() {
 		a.workspacePaneHeader(leaf)
 		ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 			if state := a.leafWorkspaces[id]; state != nil {

@@ -227,6 +227,9 @@ func (a *App) bindPaneSeamPointer(grip ui.Element, path worklayout.Path, area fu
 					a.markPaneLayout()
 				}
 				a.rememberPaneLayout(origin)
+				// Leaf content keeps the size it had when the drag began: the
+				// preview moves the divider, live surfaces reflow once on release.
+				a.captureSettledLeaves(origin)
 			}
 			axis, _ := worklayout.SplitAxis(gesture.tree, path)
 			a.previewPaneSeam(gesture, along(ev), axis, area())
@@ -240,6 +243,7 @@ func (a *App) bindPaneSeamPointer(grip ui.Element, path worklayout.Path, area fu
 			if gesture.moved {
 				a.commitPaneLayout()
 			}
+			a.clearSettledRects()
 			// The gesture is over: like the keyboard step, a release commits
 			// and leaves no origin for a later Escape to restore.
 			a.endPaneDrag()
