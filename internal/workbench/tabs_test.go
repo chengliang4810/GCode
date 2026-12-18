@@ -1004,7 +1004,7 @@ func TestReorderAndClosingInactiveTabsPreserveActiveIdentity(t *testing.T) {
 		s.choose("changes", title, title)
 	}
 	active := s.tabs[s.active]
-	s.moveTab(tabDrag{"changes", "Third"}, tabDrag{"changes", "First"})
+	s.moveTab(TabDrag{Kind: "changes", ID: "Third"}, TabDrag{Kind: "changes", ID: "First"})
 	if s.tabs[s.active] != active || s.active != 0 {
 		t.Fatal("moving tabs changed the active surface")
 	}

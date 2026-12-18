@@ -12,7 +12,13 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-type tabDrag struct{ Kind, ID string }
+// TabDrag is one workspace tab dragged by its chip (docs/workspace-split.md
+// section 7): the tab strip reorders tabs with it, and a desktop leaf target
+// reads the same payload to pull the surface out into its own leaf. Title is
+// what a pane header names the new leaf after.
+type TabDrag struct {
+	Kind, ID, Title string
+}
 
 const (
 	minTabWidth  float32 = 112
@@ -82,7 +88,7 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 	p := s.palette()
 	fontSize := design.TextSize(design.TextBase)
 	titleTypography := style.Of(style.Font(ui.Untrack(c.Theme).Font), style.FontSize(fontSize), style.FontFeatures(design.ReferenceFontFeatures()))
-	s.tabTooltip.reconcile(s.scopeID, len(s.tabs))
+	s.tabTooltip.reconcile(s.viewKey("tab-tooltip:"), len(s.tabs))
 	ui.Watch(func() bool { return len(c.KeysDown()) != 0 }, func(held, _ bool) {
 		if held {
 			s.tabTooltip.dismissVisible(nil)
@@ -90,7 +96,7 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 	})
 	// shell/tabs.rs supplies one 4px top inset over the transparent titlebar;
 	// its fixed expand button follows the scrolling chips and add-tab button.
-	row := ui.Row().Key("workspace-tabs:" + s.scopeID).Label(tr("Workspace tabs")).ObserveInput(s.tabTooltip.input)
+	row := ui.Row().Key(s.viewKey("workspace-tabs:")).Label(tr("Workspace tabs")).ObserveInput(s.tabTooltip.input)
 	row.OnScroll(func(event ui.ScrollEvent) bool {
 		bounds := row.Bounds()
 		point := ui.Point{X: bounds.X + event.X, Y: bounds.Y + event.Y}
@@ -142,7 +148,7 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 							// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 							// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
 							// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-							chip := parts.Tab().Key(tab.kind+":"+tab.id).Label(title).Description(detail).Style(style.Width(width), style.Height(24), style.Padding(0, tabPadding), style.Gap(tabGap), style.Radius(6)).Drag(tabDrag{tab.kind, tab.id})
+							chip := parts.Tab().Key(tab.kind+":"+tab.id).Label(title).Description(detail).Style(style.Width(width), style.Height(24), style.Padding(0, tabPadding), style.Gap(tabGap), style.Radius(6)).Drag(TabDrag{Kind: tab.kind, ID: tab.id, Title: title}).OnDragging(s.tabDragHeld)
 							s.tabObserver.bind("chip", tab.id, chip)
 							tooltipDetail := func() string {
 								text := detail()
@@ -167,8 +173,8 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 								}
 								firstSelection = false
 							})
-							chip.OnDrop(func(dragged tabDrag, _ ui.Point) {
-								s.moveTab(dragged, tabDrag{tab.kind, tab.id})
+							chip.OnDrop(func(dragged TabDrag, _ ui.Point) {
+								s.moveTab(dragged, TabDrag{Kind: tab.kind, ID: tab.id})
 							})
 							chip.ContextMenu(func(menu *ui.Menu) {
 								menu.Item(tr("Close tab")).OnClick(func() {
@@ -342,7 +348,7 @@ func (s *State) tabDetail(tab surface) string {
 	return ""
 }
 
-func (s *State) moveTab(from, to tabDrag) {
+func (s *State) moveTab(from, to TabDrag) {
 	first, last := -1, -1
 	for i, tab := range s.tabs {
 		if tab.kind == from.Kind && tab.id == from.ID {

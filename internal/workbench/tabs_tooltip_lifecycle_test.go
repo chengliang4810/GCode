@@ -274,7 +274,7 @@ func TestTabTooltipStateFollowsSlotAndDropsMissingEligibility(t *testing.T) {
 	x, y := chip.X+3, chip.Y+chip.H/2
 	tt.MoveTo(ui.Point{X: x, Y: y})
 	tt.Advance(350 * time.Millisecond)
-	s.moveTab(tabDrag{"file", first.ID}, tabDrag{"file", second.ID})
+	s.moveTab(TabDrag{Kind: "file", ID: first.ID}, TabDrag{Kind: "file", ID: second.ID})
 	tt.Frame()
 	requireTabTooltip(t, tt, true)
 	if !tt.HasText(first.Path) || tt.HasText(second.Path) {

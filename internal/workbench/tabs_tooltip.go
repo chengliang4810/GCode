@@ -248,7 +248,7 @@ func (s *State) renderTabTooltip(pass tabTooltipPass) {
 	ui.Overlay(func() {
 		scale := ui.NewSignal(float32(1))
 		measured := ui.NewSignal(ui.Size{})
-		card := ui.Box().Key(tabTooltipCardKey{s.scopeID, s.tabTooltip.shown}).Role(ui.RoleTooltip).PassThrough(true).
+		card := ui.Box().Key(tabTooltipCardKey{s.viewKey("tab-tooltip:"), s.tabTooltip.shown}).Role(ui.RoleTooltip).PassThrough(true).
 			Style(style.Position(style.Absolute),
 				style.Left(func() float32 { return tabTooltipOffset(owner.x, measured.Get().Width, window.Get().Width) }),
 				style.Top(func() float32 { return tabTooltipOffset(owner.y, measured.Get().Height, window.Get().Height) }),

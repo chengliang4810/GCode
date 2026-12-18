@@ -14,6 +14,10 @@ const (
 	PayloadMessage
 	// PayloadTerminal is a workspace terminal tab or the terminal entry point.
 	PayloadTerminal
+	// PayloadWorkspace is a workspace tab that is not a terminal: files,
+	// changes, history, a file editor or another workspace surface. Dragging
+	// it to an edge pulls the surface out into its own workspace leaf.
+	PayloadWorkspace
 	// PayloadPaneHeader is a leaf's own header, dragged to move that leaf.
 	PayloadPaneHeader
 	// PayloadForeignFile is an OS file dragged in from outside the project.
@@ -101,6 +105,11 @@ func Resolve(payload Payload, zone Zone, target Target) Intent {
 			return Intent{Kind: IntentNone}
 		}
 		return Intent{Kind: IntentSplit, Side: side, Pane: PaneKindTerminal}
+	case PayloadWorkspace:
+		if !band {
+			return Intent{Kind: IntentNone}
+		}
+		return Intent{Kind: IntentSplit, Side: side, Pane: PaneKindWorkspace}
 	case PayloadPaneHeader:
 		if !band || !moving {
 			return Intent{Kind: IntentNone}

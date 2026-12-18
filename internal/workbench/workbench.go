@@ -202,6 +202,16 @@ type State struct {
 	// (held false) its drag: a host with drop targets over its own hit areas,
 	// such as the shell's seam handles, steps them aside while a file travels.
 	OnFileDrag func(held bool)
+	// OnTabDrag reports a workspace tab chip starting or ending its drag, the
+	// same way OnFileDrag does for file rows.
+	OnTabDrag func(held bool)
+	// OnTabsChanged reports that the workspace's tab list or active tab
+	// changed: a workspace leaf persists what it shows when this fires.
+	OnTabsChanged func()
+	// Host names this workspace's own view keys when several workspaces are on
+	// screen at once (workspace leaves): the right-column workspace keeps the
+	// empty default, so its keys are the ones it always had.
+	Host string
 }
 
 func New(win *mygo.Window, backend contracts.Service) *State {
@@ -427,6 +437,9 @@ func (s *State) refreshTabs() {
 	if s.tabsRevision != nil {
 		s.tabsRevision.Update(func(n uint64) uint64 { return n + 1 })
 	}
+	if s.OnTabsChanged != nil {
+		s.OnTabsChanged()
+	}
 }
 
 func (s *State) renameTab(index int, title string) {
@@ -629,6 +642,22 @@ func (s *State) fileDragHeld(held bool) {
 	}
 }
 
+// tabDragHeld reports a tab chip's drag starting or ending to the host.
+func (s *State) tabDragHeld(held bool) {
+	if s.OnTabDrag != nil {
+		s.OnTabDrag(held)
+	}
+}
+
+// viewKey names a keyed part of the view, so two workspaces on screen at once
+// never carry the same key.
+func (s *State) viewKey(prefix string) string {
+	if s.Host == "" {
+		return prefix + s.scopeID
+	}
+	return prefix + s.Host + ":" + s.scopeID
+}
+
 func (s *State) NewTerminal() {
 	if s.closed.Load() {
 		return
@@ -788,7 +817,7 @@ func (s *State) view(ownTabs bool, top float32) {
 	// TODO(mygo 1.0): .Background(design.PanelBackground(p, s.snapshot.Settings.Appearance.Surface)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .TextColor(p.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Font(design.Font(s.snapshot.Settings.Appearance.Font)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	container := ui.Column().Key("workspace:"+s.scopeID).Label(tr("Workspace surface")).Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.Padding(top, 0, 0, 0), style.Background(design.PanelBackground(p, s.snapshot.Settings.Appearance.Surface)), style.TextColor(p.Text), style.Font(design.Font(s.snapshot.Settings.Appearance.Font)))
+	container := ui.Column().Key(s.viewKey("workspace:")).Label(tr("Workspace surface")).Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.Padding(top, 0, 0, 0), style.Background(design.PanelBackground(p, s.snapshot.Settings.Appearance.Surface)), style.TextColor(p.Text), style.Font(design.Font(s.snapshot.Settings.Appearance.Font)))
 	dragOver := ui.NewSignal(false)
 	container.OnDrop(func(value FileDrag, _ ui.Point) { s.OpenFile(value.ID) }).
 		OnDragOver(func(_ FileDrag, over bool) { dragOver.Set(over) })
@@ -986,7 +1015,7 @@ func (s *State) fileExplorer(host string, controls *fileExplorerControls, top fl
 	focusTree := false
 	// TODO(mygo 1.0): .Background(design.PanelBackground(p, s.snapshot.Settings.Appearance.Surface)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .TextColor(p.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Key("files-explorer:"+s.scopeID+":"+host).Label(tr("Files explorer")).Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.Padding(top, 0, 0, 0), style.Background(design.PanelBackground(p, s.snapshot.Settings.Appearance.Surface)), style.TextColor(p.Text)).Children(func() {
+	ui.Column().Key(s.viewKey("files-explorer:")+":"+host).Label(tr("Files explorer")).Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.Padding(top, 0, 0, 0), style.Background(design.PanelBackground(p, s.snapshot.Settings.Appearance.Surface)), style.TextColor(p.Text)).Children(func() {
 		// TODO(mygo 1.0): .BorderColor(p.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .Background(p.Shell) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Style(style.Height(38), style.Padding(0, 8), style.Gap(4), style.Align(style.Center), style.BorderColor(p.Border), style.Background(p.Shell), style.BorderWidth(1, 0, 1, 0)).Children(func() {
