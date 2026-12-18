@@ -60,16 +60,27 @@ type paneLayout struct {
 // before the tree moves, so one undo returns the exact arrangement the user had,
 // and the stack keeps the documented ten steps.
 func (a *App) rememberPaneLayout(tree worklayout.Tree) {
+	if snapshot, ok := a.paneLayoutSnapshotOf(tree); ok {
+		a.pushPaneLayout(snapshot)
+	}
+}
+
+// paneLayoutSnapshotOf captures the layout tree is about to replace: the tree,
+// what every leaf carries, the right-column workspace's tabs for the
+// conversation on screen and the active leaf. A change that can still be
+// refused captures its snapshot before it touches any workspace and pushes it
+// only once it took effect, so a refused gesture leaves no step behind.
+func (a *App) paneLayoutSnapshotOf(tree worklayout.Tree) (paneLayoutSnapshot, bool) {
 	region := a.paneRegion()
 	if tree == nil || region.tree == nil {
-		return
+		return paneLayoutSnapshot{}, false
 	}
 	right, rightScope := paneWorkspace{}, ""
 	if a.workspace != nil {
 		tabs, active := a.workspace.Tabs()
 		right, rightScope = paneWorkspace{tabs: tabs, active: active}, a.sessionID
 	}
-	a.paneUndo = append(a.paneUndo, paneLayoutSnapshot{
+	return paneLayoutSnapshot{
 		tree:       tree,
 		sessions:   maps.Clone(region.sessions),
 		terminals:  maps.Clone(region.terminals),
@@ -78,7 +89,13 @@ func (a *App) rememberPaneLayout(tree worklayout.Tree) {
 		rightScope: rightScope,
 		active:     region.active,
 		next:       region.next,
-	})
+	}, true
+}
+
+// pushPaneLayout adds one captured layout to the undo stack, keeping the
+// documented ten steps.
+func (a *App) pushPaneLayout(snapshot paneLayoutSnapshot) {
+	a.paneUndo = append(a.paneUndo, snapshot)
 	if len(a.paneUndo) > paneHistoryDepth {
 		a.paneUndo = a.paneUndo[len(a.paneUndo)-paneHistoryDepth:]
 	}

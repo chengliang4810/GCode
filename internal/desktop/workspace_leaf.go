@@ -391,6 +391,9 @@ func (a *App) openWorkspacePane(target worklayout.PaneID, side worklayout.Side, 
 // dragged surface out of the workspace named by host ("" is the right-column
 // workspace) into the new leaf: a pulled-out tab leaves its old tab list,
 // taking an open file document and its unsaved edits with it (section 7).
+// A surface the source cannot hand over, or a snapshot cannot reopen, refuses
+// the whole drop: the new leaf is dropped before it reaches the tree, the
+// focus stays where it was, nothing is saved and no undo step is pushed.
 func (a *App) openWorkspacePaneFrom(target worklayout.PaneID, side worklayout.Side, tab workbench.TabRef, host string) (worklayout.PaneID, bool) {
 	region := a.paneRegion()
 	id := nextLeafID(region.tree, "workspace-")
@@ -398,16 +401,24 @@ func (a *App) openWorkspacePaneFrom(target worklayout.PaneID, side worklayout.Si
 	if !ok {
 		return "", false
 	}
-	a.rememberPaneLayout(region.tree)
-	region.tree = tree
+	// The snapshot is captured before the surface moves, so undo has the tab
+	// and the layout as they were, and pushed only once the leaf took it.
+	snapshot, ok := a.paneLayoutSnapshotOf(region.tree)
+	if !ok {
+		return "", false
+	}
 	source := a.workspaceHolding(host, tab)
+	opened := true
 	a.quietPaneSaves(func() {
 		if tab.Kind == "" || source == nil {
 			var tabs []workbench.TabRef
 			if tab.Kind != "" {
 				tabs = append(tabs, tab)
 			}
-			a.createLeafWorkspace(id, tabs, 0)
+			state := a.createLeafWorkspace(id, tabs, 0)
+			// A surface the snapshot cannot reopen opens nothing, so the leaf
+			// is refused rather than left empty.
+			opened = tab.Kind == "" || state.HoldsTab(tab.Kind, tab.ID)
 			return
 		}
 		state := a.createLeafWorkspace(id, nil, 0)
@@ -416,8 +427,14 @@ func (a *App) openWorkspacePaneFrom(target worklayout.PaneID, side worklayout.Si
 		// the destination already has open is refused rather than overwritten
 		// (TransferTab), so the new leaf never opens a second copy of a
 		// document (section 9).
-		source.TransferTab(state, tab.Kind, tab.ID)
+		opened = source.TransferTab(state, tab.Kind, tab.ID) && state.HoldsTab(tab.Kind, tab.ID)
 	})
+	if !opened {
+		a.releaseLeafWorkspace(id)
+		return "", false
+	}
+	a.pushPaneLayout(snapshot)
+	region.tree = tree
 	region.active = id
 	a.commitPaneStructure()
 	return id, true
