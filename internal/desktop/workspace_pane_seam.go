@@ -324,8 +324,10 @@ func samePath(a, b worklayout.Path) bool {
 }
 
 // paintPaneSeamHandles draws the capsules of the region's seams, in the shell's
-// own colour, with the pointer's seam on the accent.
-func (a *App) paintPaneSeamHandles(p *ui.Painter, area worklayout.Rect, tree worklayout.Tree, origin float32, hovered string) {
+// own colour, with the pointer's seam on the accent. at is the region box's
+// window origin: the seams count from the box, the painter draws in the
+// window.
+func (a *App) paintPaneSeamHandles(p *ui.Painter, area worklayout.Rect, tree worklayout.Tree, origin float32, hovered string, at ui.Point) {
 	color := design.WorkspaceSeam(a.palette)
 	thickness := design.WorkspaceHandleHit - 2
 	for _, seam := range worklayout.Seams(tree, area) {
@@ -338,15 +340,15 @@ func (a *App) paintPaneSeamHandles(p *ui.Painter, area worklayout.Rect, tree wor
 			handle = a.palette.Accent
 		}
 		if paneSeamAxis(seam) {
-			p.Fill(ui.Rect{
+			p.Fill(shiftMark(ui.Rect{
 				X: float32(segment.Line.From.X) - thickness/2, Y: origin + float32(segment.Grip.Start),
 				W: thickness, H: float32(segment.Grip.Len()),
-			}, handle, thickness/2)
+			}, at), handle, thickness/2)
 			continue
 		}
-		p.Fill(ui.Rect{
+		p.Fill(shiftMark(ui.Rect{
 			X: float32(segment.Grip.Start), Y: origin + float32(segment.Line.From.Y) - thickness/2,
 			W: float32(segment.Grip.Len()), H: thickness,
-		}, handle, thickness/2)
+		}, at), handle, thickness/2)
 	}
 }

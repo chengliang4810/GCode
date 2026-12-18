@@ -217,15 +217,21 @@ func (a *App) sessionInProject(session, project string) bool {
 }
 
 // switchPaneLayout is the one entry for moving to another project's layout
-// (section 9): the project entered restores its own tree and the detail scope
-// follows the conversations that layout holds. A layout change already writes
-// its own tree when it ends (commitPaneLayout, commitPaneStructure,
-// restorePaneLayout), so the project being left has nothing left to save here.
-// focusSaved re-selects the conversation the saved layout had active; otherwise
-// the conversation already on screen takes the active leaf.
+// (section 9): the project being left keeps the tree it shows - its active
+// leaf and every leaf's conversation - the project entered restores its own
+// tree, and the detail scope follows the conversations that layout holds.
+// focusSaved re-selects the conversation the saved layout had active;
+// otherwise the conversation already on screen takes the active leaf.
 func (a *App) switchPaneLayout(project string, focusSaved bool) {
 	if project == a.projectID {
 		return
+	}
+	// Write the layout being left while the window still belongs to it: a
+	// selection change settles the region first, and whatever it holds is
+	// what coming back must find. A snapshot being applied cannot write the
+	// settings store (see App.applying).
+	if !a.applying {
+		a.savePaneLayout()
 	}
 	a.projectID = project
 	a.loadPaneLayout(project, focusSaved)

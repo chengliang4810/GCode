@@ -59,6 +59,12 @@ func (a *App) projectSelectRows(text string) []contracts.Project {
 func (a *App) selectComposerProject(p contracts.Project) {
 	// Switching projects switches the layout with it: the project being
 	// left keeps its tree, the one entered restores its own (section 9).
+	// The picker names an explicit destination: the canvas target remembered
+	// for the project being left must not pull the window back while a layout
+	// with no saved tree opens on its canvas.
+	if p.ID != a.projectID {
+		a.canvasTarget = nil
+	}
 	a.deviceID, a.branch = p.DeviceID, p.Branch
 	a.switchPaneLayout(p.ID, true)
 	a.projectMenuSignal().Set(false)

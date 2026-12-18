@@ -57,6 +57,16 @@ func tcPaneDrag(tt *ui.Tester, from, to ui.Point) {
 	tt.Frame()
 }
 
+// paneWindowRect is a leaf's box in window coordinates: the layout counts from
+// the region's own box (below the window's title bar when the region draws a
+// header per leaf), the caller's box is where that region sits in the window.
+// It is a test helper only: production geometry goes through paneDropRects
+// (window boxes) and the region's own coordinates.
+func (a *App) paneWindowRect(rect worklayout.Rect, origin float32) worklayout.Rect {
+	chat := a.liveFrame().Rects[columnChat]
+	return worklayout.Rect{X: chat.X + rect.X, Y: chat.Y + float64(origin) + rect.Y, W: rect.W, H: rect.H}
+}
+
 // paneLeafBox is a leaf's box in window coordinates, where a drop lands.
 func paneLeafBox(a *App, id worklayout.PaneID) worklayout.Rect {
 	area := a.conversationArea()
@@ -486,4 +496,73 @@ func TestLeavingALeafClearsItsPreview(t *testing.T) {
 		t.Fatalf("the preview stayed after the pointer left: %+v", drop)
 	}
 	tt.Release(ui.Point{X: from.X, Y: from.Y})
+}
+
+// Leaving the composer clears the drop state's own target. The active leaf can
+// change while a file is still in flight: looking at the active leaf instead
+// of the target would miss the preview that was actually shown and leave it
+// standing (section 6).
+func TestComposerFileDropLeaveClearsItsTarget(t *testing.T) {
+	a, _, leaves := splitWithFilesDock(t, 1900, 900)
+	active := a.paneRegion().active
+	other := leaves[0].ID
+	if other == active {
+		other = leaves[1].ID
+	}
+	held := active
+	a.setPaneDrop(paneDrop{
+		Active: true, Payload: worklayout.PayloadFile, Target: held,
+		Zone: worklayout.ZoneCenter, Visible: true,
+	})
+	// The focus moves to the other leaf while the file is still held.
+	a.activatePane(other)
+	if a.paneRegion().active != other {
+		t.Fatalf("active leaf=%q, want %q", a.paneRegion().active, other)
+	}
+	if got := a.paneDrop(); got.Target != held || !got.Active {
+		t.Fatalf("moving the focus changed the held preview: %+v", got)
+	}
+	fileDrop := a.composerFileDrop()
+	if fileDrop.over == nil {
+		t.Fatal("the split conversation has no FileDrag leave handler")
+	}
+	fileDrop.over(workbench.FileDrag{ID: "file-gomod", Path: "go.mod"}, false)
+	if got := a.paneDrop(); got.Active || got.Target != "" || got.Visible {
+		t.Fatalf("leaving the composer kept the preview on %q: %+v", held, got)
+	}
+}
+
+// A workbench file drag whose end never reached OnDragging (the frame gives up
+// a drag whose source left the tree without calling it) must not leave the
+// shell hiding its seam handles: the next input that ends or replaces the
+// gesture settles the signal.
+func TestStaleFileDragSettlesOnInput(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		end  func(t *testing.T, tt *ui.Tester)
+	}{
+		{"pointer release", func(_ *testing.T, tt *ui.Tester) { tt.Release(ui.Point{X: 1310, Y: 870}); tt.Frame() }},
+		{"new press", func(_ *testing.T, tt *ui.Tester) { tt.Press(ui.Point{X: 1310, Y: 870}, 0) }},
+		{"Escape", func(t *testing.T, tt *ui.Tester) {
+			if err := tt.Focus("Message"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Key(0, ui.KeyEscape)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := testApp(t, "default")
+			tt := ui.NewTester(a.View, 1320, 880)
+			tt.Frame()
+			// The frame stopped reporting the drag without its closing false.
+			a.setFileDragActive(true)
+			if !a.seamPayloadActive() {
+				t.Fatal("a held file drag did not hide the shell's seam handles")
+			}
+			tc.end(t, tt)
+			if a.fileDragActiveSignal().Peek() || a.seamPayloadActive() {
+				t.Fatalf("a stale file drag kept the seam handles hidden: active=%v payload=%v", a.fileDragActiveSignal().Peek(), a.seamPayloadActive())
+			}
+		})
+	}
 }

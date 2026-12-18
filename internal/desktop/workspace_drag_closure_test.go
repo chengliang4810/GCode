@@ -334,6 +334,38 @@ func TestCommittedShellSeamKeepsItsWidthOnEscape(t *testing.T) {
 	if a.cancelPaneDrag(nil) || a.sidebarWidth != stepped {
 		t.Fatalf("Escape restored a keyboard step: width %g, want %g", a.sidebarWidth, stepped)
 	}
+	// A keyboard step taken while a seam drag is still held is one committed
+	// move too: it drops the drag's origin, so Escape afterwards keeps the
+	// stepped width instead of restoring the width the drag started from.
+	tt.Frame()
+	divider, ok = tt.Find("Divider")
+	if !ok {
+		t.Fatal("sidebar divider missing before the held drag")
+	}
+	start = divider.Center()
+	tt.Press(start, 0)
+	tt.MoveTo(ui.Point{X: start.X + 60, Y: start.Y})
+	tt.Frame()
+	held := a.sidebarWidth
+	if !a.dragOrigin.known || held <= stepped {
+		t.Fatalf("the held drag recorded no origin or moved nothing: origin=%v width=%g (from %g)", a.dragOrigin.known, held, stepped)
+	}
+	tt.Key(0, ui.KeyRight)
+	tt.Frame()
+	advanced := a.sidebarWidth
+	if a.dragOrigin.known || advanced <= held {
+		t.Fatalf("a keyboard step during a held drag left the drag origin behind: origin=%v width=%g (held %g)", a.dragOrigin.known, advanced, held)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if a.sidebarWidth != advanced || a.cancelPaneDrag(nil) {
+		t.Fatalf("Escape restored a width already stepped during the drag: %g, want %g", a.sidebarWidth, advanced)
+	}
+	tt.Release(ui.Point{X: start.X + 60, Y: start.Y})
+	tt.Frame()
+	if a.sidebarWidth != advanced {
+		t.Fatalf("releasing the held drag moved the stepped width: %g, want %g", a.sidebarWidth, advanced)
+	}
 }
 
 // While a payload is dragged, the shell's seam handle yields the pointer to the
@@ -871,13 +903,6 @@ func edgeTarget(rect worklayout.Rect, side worklayout.Side) ui.Point {
 	}
 }
 
-// windowLeafBox converts one dropped leaf's box into window coordinates.
-func windowLeafBox(a *App, rect worklayout.Rect) ui.Rect {
-	origin := a.paneOrigin(len(worklayout.Leaves(a.paneRegion().tree)) > 1)
-	box := a.paneWindowRect(rect, origin)
-	return ui.Rect{X: float32(box.X), Y: float32(box.Y), W: float32(box.W), H: float32(box.H)}
-}
-
 // The conversation region draws T (3 leaves) and cross (4 leaves) trees; a
 // payload dragged over a leaf's band resolves and previews that leaf's own box
 // in the enabled and the greyed case, and a center drop resolves the reference
@@ -936,11 +961,32 @@ func TestConversationRegionTAndCrossDropPreviews(t *testing.T) {
 			if got := a.paneDrop(); !got.Visible {
 				t.Fatalf("the band preview never showed: %+v", got)
 			}
-			leafBox := windowLeafBox(a, bandRect)
+			// paneDropRects already returns window boxes: use them as they
+			// are. Passing them through paneWindowRect again added chat.X and
+			// the title band a second time and compared the preview against a
+			// box it had made up itself.
+			leafBox := ui.Rect{X: float32(bandRect.X), Y: float32(bandRect.Y), W: float32(bandRect.W), H: float32(bandRect.H)}
+			leafBounds := worklayout.Rect{X: float64(leafBox.X), Y: float64(leafBox.Y), W: float64(leafBox.W), H: float64(leafBox.H)}
+			// The pointer point and the preview geometry speak the same window
+			// coordinates: the leaf box holds the point that resolved on it.
+			if bandAt.X < leafBox.X || bandAt.X > leafBox.X+leafBox.W || bandAt.Y < leafBox.Y || bandAt.Y > leafBox.Y+leafBox.H {
+				t.Fatalf("the drop point %+v is outside the leaf box %+v it resolved on", bandAt, leafBox)
+			}
 			block, line := dropBandGeometry(leafBox, tc.bandSide, design.WorkspaceDropLine)
-			if !insideLeaf(block, worklayout.Rect{X: float64(leafBox.X), Y: float64(leafBox.Y), W: float64(leafBox.W), H: float64(leafBox.H)}) ||
-				!insideLeaf(line, worklayout.Rect{X: float64(leafBox.X), Y: float64(leafBox.Y), W: float64(leafBox.W), H: float64(leafBox.H)}) {
+			if !insideLeaf(block, leafBounds) || !insideLeaf(line, leafBounds) {
 				t.Fatalf("the band preview block %+v and line %+v left the leaf %+v", block, line, leafBox)
+			}
+			// The preview line is the split the edge drop takes: the seam on
+			// the leaf's own middle.
+			switch tc.bandSide {
+			case worklayout.SideLeft, worklayout.SideRight:
+				if got, want := line.X+line.W/2, leafBox.X+leafBox.W/2; math.Abs(float64(got-want)) > .5 {
+					t.Fatalf("the band preview line sits at x=%g, want the leaf's middle %g", got, want)
+				}
+			case worklayout.SideTop, worklayout.SideBottom:
+				if got, want := line.Y+line.H/2, leafBox.Y+leafBox.H/2; math.Abs(float64(got-want)) > .5 {
+					t.Fatalf("the band preview line sits at y=%g, want the leaf's middle %g", got, want)
+				}
 			}
 			cancelHeldDrag(tt, bandAt)
 
@@ -957,11 +1003,17 @@ func TestConversationRegionTAndCrossDropPreviews(t *testing.T) {
 			if got := a.paneDrop(); !got.Visible {
 				t.Fatalf("the center preview never showed: %+v", got)
 			}
-			centerBox := windowLeafBox(a, centerRect)
+			centerBox := ui.Rect{X: float32(centerRect.X), Y: float32(centerRect.Y), W: float32(centerRect.W), H: float32(centerRect.H)}
+			if centerAt.X < centerBox.X || centerAt.X > centerBox.X+centerBox.W || centerAt.Y < centerBox.Y || centerAt.Y > centerBox.Y+centerBox.H {
+				t.Fatalf("the center drop point %+v is outside the leaf box %+v it resolved on", centerAt, centerBox)
+			}
 			inner, ok := dropReferenceGeometry(centerBox)
-			leafBounds := worklayout.Rect{X: float64(centerBox.X), Y: float64(centerBox.Y), W: float64(centerBox.W), H: float64(centerBox.H)}
-			if !ok || !insideLeaf(inner, leafBounds) {
+			centerBounds := worklayout.Rect{X: float64(centerBox.X), Y: float64(centerBox.Y), W: float64(centerBox.W), H: float64(centerBox.H)}
+			if !ok || !insideLeaf(inner, centerBounds) {
 				t.Fatalf("the center preview box %+v left its leaf %+v", inner, centerBox)
+			}
+			if math.Abs(float64(inner.X+inner.W/2-(centerBox.X+centerBox.W/2))) > .5 || math.Abs(float64(inner.Y+inner.H/2-(centerBox.Y+centerBox.H/2))) > .5 {
+				t.Fatalf("the center preview box %+v is not centered on its leaf %+v", inner, centerBox)
 			}
 			cancelHeldDrag(tt, centerAt)
 

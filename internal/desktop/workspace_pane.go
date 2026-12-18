@@ -299,7 +299,11 @@ func (a *App) sessionInPane(session string) bool {
 
 // rememberPaneSelection follows a selection change: the leaf that already shows
 // the session becomes the active one, and the active leaf takes any session no
-// leaf shows yet, so two leaves never show one conversation.
+// leaf shows yet, so two leaves never show one conversation. The region is
+// written when the change ends elsewhere (commitPaneStructure, commitPaneLayout
+// and switchPaneLayout), not here: selecting a conversation also runs outside a
+// window's handler, where writing the settings store would wake the window's
+// bindings without one.
 func (a *App) rememberPaneSelection(session string) {
 	region := a.panes
 	if region == nil {
@@ -517,14 +521,6 @@ func (a *App) paneConstraints() worklayout.Constraints {
 	return constraints
 }
 
-// paneWindowRect is a leaf's box in window coordinates, where the drop resolver
-// reads the pointer: the region lays leaves out locally, below the title bar when
-// it draws headers.
-func (a *App) paneWindowRect(rect worklayout.Rect, origin float32) worklayout.Rect {
-	chat := a.liveFrame().Rects[columnChat]
-	return worklayout.Rect{X: chat.X + rect.X, Y: chat.Y + float64(origin) + rect.Y, W: rect.W, H: rect.H}
-}
-
 // paneOrigin is where a leaf's own box starts: below the window's title bar when
 // the region draws a header per leaf, at the top edge when it is a lone
 // conversation that keeps today's single-pane frame (section 3).
@@ -595,10 +591,17 @@ func (a *App) sessionPaneRegionView(band float32) {
 		s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0),
 	)
 	hovered := a.paneSeamHover()
-	box.DrawOver(func(p *ui.Painter, _ ui.Rect) {
+	box.DrawOver(func(p *ui.Painter, bounds ui.Rect) {
+		// One rule for the region's coordinates (docs/workspace-split.md
+		// section 2): the leaves, seams, anchors and hit targets are laid out
+		// in the box's own coordinates, while the painter draws in window
+		// coordinates. Every mark the painter draws from local geometry is
+		// shifted once by the box's window origin, here; the drop preview is
+		// the exception, because paneDropRects already returns window boxes.
+		at := ui.Point{X: bounds.X, Y: bounds.Y}
 		if !lone {
-			a.paintPaneSeams(p, area(), tree, origin)
-			a.paintPaneSeamHandles(p, area(), tree, origin, hovered.Peek())
+			a.paintPaneSeams(p, area(), tree, origin, at)
+			a.paintPaneSeamHandles(p, area(), tree, origin, hovered.Peek(), at)
 		}
 		a.paintPaneDrop(p, dropRects())
 	})
@@ -1035,11 +1038,21 @@ func (a *App) touchPointer() bool {
 	return a.touchInput
 }
 
+// shiftMark moves one mark from the region's own coordinates into window
+// coordinates, where the painter draws, by the box's window origin.
+func shiftMark(mark ui.Rect, at ui.Point) ui.Rect {
+	mark.X, mark.Y = mark.X+at.X, mark.Y+at.Y
+	return mark
+}
+
 // paneSeamMarks lists the straight fills paintPaneSeams draws, in the region's
-// own coordinates: every seam line, and the two short bars of the cross anchor
-// at every crossing of two dividers (section 4). The anchor is always drawn
-// and never hit - the handles come from durable capsules (worklayout.Seams) and
-// keep clear of the crossing.
+// own coordinates (the same box the region's leaves and hit targets use):
+// every seam line, and the two short bars of the cross anchor at every
+// crossing of two dividers (section 4). The anchor is always drawn and never
+// hit - the handles come from durable capsules (worklayout.Seams) and keep
+// clear of the crossing. paintPaneSeams shifts these marks into window
+// coordinates before painting; the list stays pure so the geometry can be
+// checked without a window.
 func paneSeamMarks(tree worklayout.Tree, area worklayout.Rect, origin float32) []ui.Rect {
 	width := design.WorkspaceShellBorder
 	anchor := design.WorkspaceAnchorLength / 2
@@ -1074,10 +1087,11 @@ func paneSeamMarks(tree worklayout.Tree, area worklayout.Rect, origin float32) [
 
 // paintPaneSeams draws the seams between the region's leaves in the same
 // colour and width as the shell's own (section 2), with the small cross anchor
-// where two of them meet (section 4).
-func (a *App) paintPaneSeams(p *ui.Painter, area worklayout.Rect, tree worklayout.Tree, origin float32) {
+// where two of them meet (section 4). at is the region box's window origin:
+// paneSeamMarks counts from the box, the painter draws in the window.
+func (a *App) paintPaneSeams(p *ui.Painter, area worklayout.Rect, tree worklayout.Tree, origin float32, at ui.Point) {
 	color := design.WorkspaceSeam(a.palette)
 	for _, mark := range paneSeamMarks(tree, area, origin) {
-		p.Fill(mark, color, 0)
+		p.Fill(shiftMark(mark, at), color, 0)
 	}
 }

@@ -215,6 +215,12 @@ type App struct {
 	paneDropState       *ui.Signal[paneDrop]
 	fileDragState       *ui.Signal[bool]
 	dropTiming          paneDropTiming
+	// applying marks a snapshot being applied to the window. Writing the
+	// settings store dispatches settings.update, whose reply re-enters apply
+	// with the host's snapshot; a layout switch inside an apply therefore
+	// leaves the project being left for its next settled change instead of
+	// writing settings in the middle of the read-back.
+	applying bool
 	// touchInput reports a pointing device that cannot hover, captured when
 	// the shell is made so a leaf's grip binding never reads ui.Current().
 	touchInput bool
@@ -460,7 +466,11 @@ func (a *App) AttachDeviceView(win *mygo.Window) {
 	updateCaptionState()
 	a.detachWindow = append(a.detachWindow,
 		win.OnMaximize(updateCaptionState), win.OnUnmaximize(updateCaptionState),
-		win.OnEnterFullScreen(updateCaptionState), win.OnLeaveFullScreen(updateCaptionState))
+		win.OnEnterFullScreen(updateCaptionState), win.OnLeaveFullScreen(updateCaptionState),
+		// A file drag held while the window loses the focus never sees its
+		// release; the signal goes with the focus so the shell's seam
+		// handles come back instead of staying hidden for good.
+		win.OnBlur(func() { win.Update(func() { a.setFileDragActive(false) }) }))
 
 	_ = a.workspace.Close()
 	a.workspace = workbench.New(win, a.service)
@@ -661,6 +671,9 @@ func (a *App) apply(s contracts.Snapshot) {
 }
 
 func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
+	previousApplying := a.applying
+	a.applying = true
+	defer func() { a.applying = previousApplying }()
 	defer a.refreshSidebarRows()
 	selectedID := a.sessionID
 	selectedExists := selectedID != "" && a.hasSession(selectedID)
@@ -1394,6 +1407,7 @@ func (a *App) View() {
 		if event.Kind == ui.InputPointerDown || event.Kind == ui.InputKeyDown {
 			a.sidebarToggleFocus = false
 		}
+		a.settleFileDrag(event)
 	})
 	defer func() { a.saveMessageDraft(a.sessionID, a.draft) }()
 	a.syncCloudSettingsPage()

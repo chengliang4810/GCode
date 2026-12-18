@@ -80,7 +80,6 @@ func (a *App) composerFileDrop() *composerFileDrop {
 			drop: func(file workbench.FileDrag, _ ui.Point) { a.draft += " @" + file.Path },
 		}
 	}
-	c := ui.Current()
 	active := func() (worklayout.Leaf, bool) {
 		for _, leaf := range worklayout.Leaves(a.paneRegion().tree) {
 			if leaf.ID == a.paneRegion().active {
@@ -92,17 +91,21 @@ func (a *App) composerFileDrop() *composerFileDrop {
 	return &composerFileDrop{
 		move: func(file workbench.FileDrag, _ ui.Point) {
 			if leaf, ok := active(); ok {
-				a.paneDropMoved(c, filePaneDrag(file), leaf, worklayout.ZoneCenter)
+				a.paneDropMoved(ui.Current(), filePaneDrag(file), leaf, worklayout.ZoneCenter)
 			}
 		},
 		over: func(_ workbench.FileDrag, in bool) {
 			if !in {
-				a.paneDragLeft(a.paneRegion().active)
+				// Clear the preview the pointer left, not whichever leaf
+				// holds the focus now: the active leaf can change while the
+				// file is still in flight, and the preview was shown for the
+				// drop state's own target.
+				a.paneDragLeft(a.paneDrop().Target)
 			}
 		},
 		drop: func(file workbench.FileDrag, _ ui.Point) {
 			if leaf, ok := active(); ok {
-				a.applyPaneDrop(c, filePaneDrag(file), leaf, worklayout.ZoneCenter)
+				a.applyPaneDrop(ui.Current(), filePaneDrag(file), leaf, worklayout.ZoneCenter)
 			}
 		},
 	}
@@ -179,6 +182,26 @@ func (a *App) setFileDragActive(held bool) {
 // fileDragActive reports whether a workbench file drag is in flight. Reading
 // the signal tracked lets a handle hide itself while a file travels.
 func (a *App) fileDragActive() bool { return a.fileDragActiveSignal().Get() }
+
+// settleFileDrag clears a file drag whose end never reached OnDragging: the
+// frame gives up a drag whose source left the tree without telling the
+// source's callback (third_party/mygo/ui/dragdrop.go end looks the source up
+// and finds none). Left true, the shell's seam handles would stay hidden for
+// good (section 4). A pointer release ends the gesture, a new press cannot
+// belong to a drag that is no longer held, and Escape cancels it; any of them
+// reaching the window settles the signal.
+func (a *App) settleFileDrag(event ui.InputEvent) {
+	if a.fileDragState == nil || !a.fileDragState.Peek() {
+		return
+	}
+	switch {
+	case event.Kind == ui.InputPointerUp, event.Kind == ui.InputPointerDown:
+	case event.Kind == ui.InputKeyDown && event.Key == ui.KeyEscape && event.Mods == 0:
+	default:
+		return
+	}
+	a.setFileDragActive(false)
+}
 
 // paneDragHeld follows a drag source: while a leaf's own header travels, every
 // grip stays visible, so its target never disappears mid-gesture.
