@@ -1,6 +1,8 @@
 package workbench
 
 import (
+	"fmt"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -290,5 +292,80 @@ func TestTransferTabRefusesToOverwriteAnOpenDocument(t *testing.T) {
 	}
 	if got := dst.documents[file.ID].editor.Buffer.String(); got != "destination edit" {
 		t.Fatalf("destination buffer = %q, want its own edit", got)
+	}
+}
+
+// A browser tab whose preview the destination cannot open stays in its source
+// workspace with its view: a refused transfer never detaches the source first
+// (sections 7 and 9).
+func TestTransferTabKeepsABrowserTabWhosePreviewIsRefused(t *testing.T) {
+	s, backend, snapshot := testWorkspace(t)
+	dst := leafState(t, backend, snapshot, "leaf-dst")
+	s.nextBrowser++
+	id := fmt.Sprintf("browser-%d", s.nextBrowser)
+	b := &browser{data: contracts.BrowserTab{ID: id, URL: "report.html", Title: "report.html"}, file: "report.html"}
+	s.browsers[id] = b
+	s.choose("browser", id, "report.html")
+	if !s.HoldsTab("browser", id) {
+		t.Fatalf("fixture tabs = %+v, want the browser tab", s.tabs)
+	}
+	if s.TransferTab(dst, "browser", id) {
+		t.Fatal("a browser tab whose preview cannot open was transferred")
+	}
+	if !s.HoldsTab("browser", id) || s.browsers[id] != b {
+		t.Fatalf("a refused transfer dropped the source's browser tab or view: tabs=%+v", s.tabs)
+	}
+	if dst.TabCount() != 0 {
+		t.Fatalf("a refused transfer opened a tab in the destination: %+v", dst.tabs)
+	}
+}
+
+// A browser preview the destination can open moves over: the source lets its
+// view go and the destination shows the same file (sections 7 and 9).
+func TestTransferTabMovesABrowserPreview(t *testing.T) {
+	s, backend, snapshot := testWorkspace(t)
+	dst := leafState(t, backend, snapshot, "leaf-dst")
+	path := filepath.Join(t.TempDir(), "report.html")
+	if err := s.OpenFilePreview(path, "report.html"); err != nil {
+		t.Fatal(err)
+	}
+	tabs, _ := s.Tabs()
+	if len(tabs) != 1 || tabs[0].Kind != "browser" {
+		t.Fatalf("fixture tabs = %+v, want the browser preview", tabs)
+	}
+	id := tabs[0].ID
+	if !s.TransferTab(dst, "browser", id) {
+		t.Fatal("the browser preview was not transferred")
+	}
+	if s.HoldsTab("browser", id) || s.browsers[id] != nil {
+		t.Fatal("the source kept the browser preview after the transfer")
+	}
+	if dst.ActiveKind() != "browser" || dst.TabCount() != 1 {
+		t.Fatalf("destination tabs = %+v, want the browser preview", dst.tabs)
+	}
+}
+
+// A diff tab whose change is gone stays in its source workspace: the
+// destination cannot reopen it from its snapshot, so the transfer is refused
+// instead of dropping the tab from both (sections 7 and 9).
+func TestTransferTabKeepsAStaleDiffTabInTheSource(t *testing.T) {
+	s, backend, snapshot := testWorkspace(t)
+	dst := leafState(t, backend, snapshot, "leaf-dst")
+	s.OpenChange("change-layout")
+	if !s.HoldsTab("diff", "change-layout") {
+		t.Fatalf("fixture tabs = %+v, want the diff tab", s.tabs)
+	}
+	next := snapshot
+	next.Changes = nil
+	s.Update(next)
+	dst.Update(next)
+	if s.TransferTab(dst, "diff", "change-layout") {
+		t.Fatal("a diff the destination cannot reopen was transferred")
+	}
+	if !s.HoldsTab("diff", "change-layout") {
+		t.Fatalf("a refused transfer dropped the source's diff tab: tabs=%+v", s.tabs)
+	}
+	if dst.TabCount() != 0 {
+		t.Fatalf("a refused transfer opened a tab in the destination: %+v", dst.tabs)
 	}
 }

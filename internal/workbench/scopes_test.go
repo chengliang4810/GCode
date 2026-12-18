@@ -1,9 +1,10 @@
 package workbench
 
 import (
-	"gcode/internal/contracts"
+	"slices"
 	"testing"
 
+	"gcode/internal/contracts"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -161,5 +162,164 @@ func TestFlushAutosavesIncludesLeftConversationScopes(t *testing.T) {
 	}
 	if len(s.PendingAutosaves()) != 1 {
 		t.Fatalf("shutdown lost the left scope's edit: %+v", s.PendingAutosaves())
+	}
+}
+
+// ScopeTabs reports the tabs and active index of the scope the workspace shows
+// and of a scope it left behind; a scope it never held reports nothing
+// (section 9).
+func TestScopeTabsReportsShownLeftAndUnknownScopes(t *testing.T) {
+	s, _, snapshot := testWorkspace(t)
+	file := openableFile(snapshot)
+	s.SwitchSession("first")
+	s.OpenFile(file.ID)
+	s.OpenSurface("changes")
+	shown, shownActive := s.Tabs()
+	got, active := s.ScopeTabs("first")
+	if !slices.Equal(got, shown) || active != shownActive {
+		t.Fatalf("shown scope tabs = %+v active %d, want %+v active %d", got, active, shown, shownActive)
+	}
+	s.SwitchSession("second")
+	s.OpenSurface("files")
+	left, leftActive := s.ScopeTabs("first")
+	want := []TabRef{{Kind: "file", ID: file.ID}, {Kind: "changes", ID: "changes"}}
+	if !slices.Equal(left, want) || leftActive != 1 {
+		t.Fatalf("left scope tabs = %+v active %d, want %+v active 1", left, leftActive, want)
+	}
+	if unknown, active := s.ScopeTabs("missing"); unknown != nil || active != 0 {
+		t.Fatalf("unknown scope tabs = %+v active %d, want nothing", unknown, active)
+	}
+}
+
+// WithScope works on a scope the workspace left behind with its tabs and
+// documents, keeps what the work did there, and puts the shown scope back as
+// it was (sections 9 and 11).
+func TestWithScopeWorksOnALeftScopeAndRestoresTheShownOne(t *testing.T) {
+	s, _, snapshot := testWorkspace(t)
+	file := openableFile(snapshot)
+	s.SwitchSession("first")
+	s.OpenFile(file.ID)
+	firstDocument := s.documents[file.ID]
+	s.SwitchSession("second")
+	s.OpenSurface("changes")
+	before, beforeActive := s.Tabs()
+	ran := false
+	s.WithScope("first", func() {
+		ran = true
+		if s.scopeID != "first" {
+			t.Fatalf("scope inside the work = %q, want first", s.scopeID)
+		}
+		if !s.HoldsTab("file", file.ID) || s.documents[file.ID] != firstDocument {
+			t.Fatalf("left scope tabs = %+v, want its file and document", s.tabs)
+		}
+		s.OpenSurface("files")
+	})
+	if !ran {
+		t.Fatal("WithScope skipped the work")
+	}
+	if s.scopeID != "second" {
+		t.Fatalf("scope after the work = %q, want second", s.scopeID)
+	}
+	if after, active := s.Tabs(); !slices.Equal(after, before) || active != beforeActive {
+		t.Fatalf("shown scope changed: tabs=%+v active %d, want %+v active %d", after, active, before, beforeActive)
+	}
+	left, active := s.ScopeTabs("first")
+	want := []TabRef{{Kind: "file", ID: file.ID}, {Kind: "files", ID: "files"}}
+	if !slices.Equal(left, want) || active != 1 {
+		t.Fatalf("left scope tabs = %+v active %d, want %+v active 1", left, active, want)
+	}
+}
+
+// WithScope on an unknown scope works on an empty workspace and never touches
+// the shown scope; one named like the shown scope just runs its work
+// (sections 9 and 11).
+func TestWithScopeHandlesUnknownAndShownScopes(t *testing.T) {
+	s, _, snapshot := testWorkspace(t)
+	file := openableFile(snapshot)
+	s.SwitchSession("shown")
+	s.OpenFile(file.ID)
+	before, beforeActive := s.Tabs()
+	s.WithScope("ghost", func() {
+		if s.TabCount() != 0 {
+			t.Fatalf("unknown scope tabs = %+v, want an empty workspace", s.tabs)
+		}
+		s.OpenSurface("changes")
+	})
+	if after, active := s.Tabs(); !slices.Equal(after, before) || active != beforeActive {
+		t.Fatalf("an unknown scope changed the shown scope: tabs=%+v active %d", after, active)
+	}
+	if ghost, active := s.ScopeTabs("ghost"); !slices.Equal(ghost, []TabRef{{Kind: "changes", ID: "changes"}}) || active != 0 {
+		t.Fatalf("ghost scope tabs = %+v active %d, want the changes tab", ghost, active)
+	}
+	ran := false
+	s.WithScope("shown", func() {
+		ran = true
+		if s.scopeID != "shown" || !s.HoldsTab("file", file.ID) {
+			t.Fatalf("shown scope inside the work = %q tabs=%+v, want its file", s.scopeID, s.tabs)
+		}
+	})
+	if !ran {
+		t.Fatal("WithScope on the shown scope skipped the work")
+	}
+	if after, active := s.Tabs(); !slices.Equal(after, before) || active != beforeActive {
+		t.Fatalf("shown scope changed: tabs=%+v active %d, want %+v active %d", after, active, before, beforeActive)
+	}
+}
+
+// WithScope puts the shown scope back even when the work panics, keeping what
+// the work did in the other scope (sections 9 and 11).
+func TestWithScopeRestoresTheShownScopeWhenTheWorkPanics(t *testing.T) {
+	s, _, snapshot := testWorkspace(t)
+	file := openableFile(snapshot)
+	s.SwitchSession("first")
+	s.OpenFile(file.ID)
+	s.SwitchSession("second")
+	s.OpenSurface("changes")
+	before, beforeActive := s.Tabs()
+	func() {
+		defer func() {
+			if recovered := recover(); recovered != "boom" {
+				t.Fatalf("recovered %v, want the panic to reach the caller", recovered)
+			}
+		}()
+		s.WithScope("first", func() {
+			s.OpenSurface("files")
+			panic("boom")
+		})
+	}()
+	if s.scopeID != "second" {
+		t.Fatalf("scope after the panic = %q, want second", s.scopeID)
+	}
+	if after, active := s.Tabs(); !slices.Equal(after, before) || active != beforeActive {
+		t.Fatalf("shown scope changed after the panic: tabs=%+v active %d, want %+v active %d", after, active, before, beforeActive)
+	}
+	left, active := s.ScopeTabs("first")
+	want := []TabRef{{Kind: "file", ID: file.ID}, {Kind: "files", ID: "files"}}
+	if !slices.Equal(left, want) || active != 1 {
+		t.Fatalf("left scope tabs = %+v active %d, want %+v active 1", left, active, want)
+	}
+}
+
+// A closed workspace runs WithScope's work without switching scopes and
+// reports no scope tabs of a scope it never held (section 9).
+func TestWithScopeOnAClosedWorkspaceRunsWithoutSwitching(t *testing.T) {
+	s, _, _ := testWorkspace(t)
+	s.SwitchSession("first")
+	s.OpenSurface("changes")
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ran := false
+	s.WithScope("other", func() {
+		ran = true
+		if s.scopeID != "first" {
+			t.Fatalf("a closed workspace switched scope to %q", s.scopeID)
+		}
+	})
+	if !ran {
+		t.Fatal("a closed workspace skipped the work")
+	}
+	if unknown, active := s.ScopeTabs("other"); unknown != nil || active != 0 {
+		t.Fatalf("a closed workspace reported scope tabs %+v active %d for a scope it never held", unknown, active)
 	}
 }

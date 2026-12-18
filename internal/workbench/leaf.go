@@ -237,14 +237,16 @@ func (s *State) TransferTab(dst *State, kind, id string) bool {
 		if b != nil {
 			address, file = b.data.URL, b.file
 		}
-		if !s.DetachTab(kind, id) {
-			return false
-		}
+		// The destination opens the surface first: a preview it cannot open
+		// leaves the source's tab and its browser view where they are.
 		if file != "" {
-			return dst.OpenFilePreview(file, tab.title) == nil
+			if err := dst.OpenFilePreview(file, tab.title); err != nil {
+				return false
+			}
+		} else {
+			dst.openBrowser(address)
 		}
-		dst.openBrowser(address)
-		return true
+		return s.DetachTab(kind, id)
 	case "file":
 		if dst.tabIndex(kind, id) >= 0 || dst.documents[id] != nil {
 			// The destination already has its own view of this file: moving the
@@ -294,11 +296,31 @@ func (s *State) TransferTab(dst *State, kind, id string) bool {
 		dst.refreshTabs()
 		return true
 	}
-	if !reopenableTab(kind) || !s.DetachTab(kind, id) {
+	if !reopenableTab(kind) || !dst.canReopenTab(kind, id) || !s.DetachTab(kind, id) {
 		return false
 	}
 	dst.Reopen([]TabRef{{Kind: kind, ID: id}}, 0)
 	return true
+}
+
+// canReopenTab reports whether Reopen would open one of the surfaces a drag
+// hands over through it: the data behind the tab has to still be in this
+// workspace's snapshot, or the transfer would drop the tab from both.
+func (s *State) canReopenTab(kind, id string) bool {
+	switch kind {
+	case "terminal":
+		for _, terminal := range s.snapshot.Terminals {
+			if terminal.ID == id {
+				return true
+			}
+		}
+		return false
+	case "files", "changes", "history":
+		return true
+	case "diff":
+		return s.fileChange(id) != nil
+	}
+	return false
 }
 
 // HoldsTab reports whether this workspace holds one surface tab.
