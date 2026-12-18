@@ -192,6 +192,21 @@ func (a *App) fileDragFocusLost() {
 	a.setFileDragActive(false)
 }
 
+// windowBlurHook is the slice of a window the file-drag fallback registers
+// with: *mygo.Window satisfies it, and a test double records the hook so the
+// registration chain can be exercised without a native window.
+type windowBlurHook interface {
+	OnBlur(func()) func()
+	Update(func())
+}
+
+// registerFileDragBlurHook registers the window's focus-loss hook: the
+// callback runs fileDragFocusLost on the UI thread through win.Update, and
+// the returned detach function is kept with the window's other hooks.
+func (a *App) registerFileDragBlurHook(win windowBlurHook) func() {
+	return win.OnBlur(func() { win.Update(func() { a.fileDragFocusLost() }) })
+}
+
 // settleFileDrag clears a file drag whose end never reached OnDragging: the
 // frame gives up a drag whose source left the tree without telling the
 // source's callback (third_party/mygo/ui/dragdrop.go end looks the source up

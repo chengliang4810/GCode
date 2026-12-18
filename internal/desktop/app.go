@@ -474,7 +474,7 @@ func (a *App) AttachDeviceView(win *mygo.Window) {
 		// A file drag held while the window loses the focus never sees its
 		// release; the signal goes with the focus so the shell's seam
 		// handles come back instead of staying hidden for good.
-		win.OnBlur(func() { win.Update(func() { a.fileDragFocusLost() }) }))
+		a.registerFileDragBlurHook(win))
 
 	_ = a.workspace.Close()
 	a.workspace = workbench.New(win, a.service)

@@ -51,6 +51,20 @@ func (l WorkspaceLayout) Clone() WorkspaceLayout {
 	return l
 }
 
+// CloneWorkspaceLayouts copies the per-project layout map and every tree in
+// it. A command or snapshot that crosses a goroutine boundary owns its copy:
+// the window keeps editing layouts while the worker reads settings.
+func CloneWorkspaceLayouts(src map[string]WorkspaceLayout) map[string]WorkspaceLayout {
+	if src == nil {
+		return nil
+	}
+	out := make(map[string]WorkspaceLayout, len(src))
+	for project, layout := range src {
+		out[project] = layout.Clone()
+	}
+	return out
+}
+
 // Clone copies one node and everything under it.
 func (n WorkspaceLayoutNode) Clone() *WorkspaceLayoutNode {
 	clone := WorkspaceLayoutNode{

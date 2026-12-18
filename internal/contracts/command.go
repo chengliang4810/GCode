@@ -38,6 +38,7 @@ func (c Command) Clone() Command {
 		v.Hooks = CloneHookRules(v.Hooks)
 		v.ModelPicker.Options = maps.Clone(v.ModelPicker.Options)
 		v.ModelPicker.Selections = maps.Clone(v.ModelPicker.Selections)
+		v.WorkspaceLayouts = CloneWorkspaceLayouts(v.WorkspaceLayouts)
 		c.Settings = &v
 	}
 	if c.Send != nil {

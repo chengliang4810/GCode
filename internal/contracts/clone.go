@@ -90,13 +90,7 @@ func CloneSnapshot(v Snapshot) Snapshot {
 	v.Settings.Hooks = CloneHookRules(v.Settings.Hooks)
 	v.Settings.ModelPicker.Options = maps.Clone(v.Settings.ModelPicker.Options)
 	v.Settings.ModelPicker.Selections = maps.Clone(v.Settings.ModelPicker.Selections)
-	if v.Settings.WorkspaceLayouts != nil {
-		layouts := make(map[string]WorkspaceLayout, len(v.Settings.WorkspaceLayouts))
-		for project, layout := range v.Settings.WorkspaceLayouts {
-			layouts[project] = layout.Clone()
-		}
-		v.Settings.WorkspaceLayouts = layouts
-	}
+	v.Settings.WorkspaceLayouts = CloneWorkspaceLayouts(v.Settings.WorkspaceLayouts)
 	v.Files = slices.Clone(v.Files)
 	v.Changes = slices.Clone(v.Changes)
 	for i := range v.Changes {
