@@ -22,6 +22,10 @@ func TestProjectSelectSearchKeyboardAndFixedActions(t *testing.T) {
 				})
 			}
 			a.state.Projects[16].Name = "中文项目"
+			// The fixture replaces the host's project list directly, so it
+			// also claims the newer revision: a scoped frame the app reads
+			// back would otherwise undo a state the host never saw.
+			a.state.Revision += 100
 			a.projectID, a.draft = "0", "Keep this draft"
 			tt := ui.NewTester(func() {
 				c := ui.Current()

@@ -1013,7 +1013,14 @@ func (a *App) dispatchWithResult(cmd contracts.Command, finished func(error) boo
 		err := a.executeCommand(cmd)
 		a.finishDispatchedCommand(job, err)
 		if s, snapshotErr := a.service.Snapshot(a.ctx, scope...); snapshotErr == nil && a.sessionGenerationCurrent(generation, scope) {
-			a.apply(s)
+			// A tester has no window to deliver events later, so it reads the
+			// result of the command straight away. Only a state the host
+			// advanced is newer: applying an equal one would overwrite what
+			// the window already accepted with the state the command left
+			// untouched.
+			if s.Revision > a.state.Revision {
+				a.apply(s)
+			}
 			a.creationCommandApplied(cmd, err)
 		} else if snapshotErr != nil && a.sessionGenerationCurrent(generation, scope) {
 			a.branchSnapshotFailed(cmd, snapshotErr)
