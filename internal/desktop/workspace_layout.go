@@ -23,13 +23,19 @@ import (
 const paneHistoryDepth = 10
 
 // paneLayoutSnapshot is one point in the layout's history: the tree, what each
-// leaf carried (conversation, host terminal or workspace tabs), the active leaf
-// and the next pane number.
+// leaf carried (conversation, host terminal or workspace tabs), the tabs the
+// right-column workspace showed for the snapshot's conversation, the active
+// leaf and the next pane number.
 type paneLayoutSnapshot struct {
 	tree       worklayout.Tree
 	sessions   map[worklayout.PaneID]string
 	terminals  map[worklayout.PaneID]string
 	workspaces map[worklayout.PaneID]paneWorkspace
+	// right holds the right-column workspace's tabs as the snapshot's
+	// conversation had them: a tab dragged out of that workspace leaves it, and
+	// undo gives the workspace the tab - with its open document - back.
+	right      paneWorkspace
+	rightScope string
 	active     worklayout.PaneID
 	next       int
 }
@@ -57,11 +63,18 @@ func (a *App) rememberPaneLayout(tree worklayout.Tree) {
 	if tree == nil || region.tree == nil {
 		return
 	}
+	right, rightScope := paneWorkspace{}, ""
+	if a.workspace != nil {
+		tabs, active := a.workspace.Tabs()
+		right, rightScope = paneWorkspace{tabs: tabs, active: active}, a.sessionID
+	}
 	a.paneUndo = append(a.paneUndo, paneLayoutSnapshot{
 		tree:       tree,
 		sessions:   maps.Clone(region.sessions),
 		terminals:  maps.Clone(region.terminals),
 		workspaces: a.paneWorkspaces(),
+		right:      right,
+		rightScope: rightScope,
 		active:     region.active,
 		next:       region.next,
 	})
@@ -121,7 +134,18 @@ func (a *App) restorePaneLayout(snapshot paneLayoutSnapshot) {
 	}
 	previous := a.panes
 	a.panes = region
-	a.reconcileLeafWorkspaces(snapshot.workspaces)
+	// Restoring tabs opens surfaces and pulls a dragged-out tab back out of the
+	// leaf that holds it now; the restored arrangement is written once when the
+	// undo ends.
+	a.quietPaneSaves(func() {
+		a.restoreWorkspaceTabs(snapshot)
+		a.reconcileLeafWorkspaces(snapshot.workspaces)
+	})
+	if _, ok := leafOf(region.tree, snapshot.active); ok {
+		// Opening a restored surface asked for its leaf; the leaf the snapshot
+		// had focused keeps the focus (section 11).
+		region.active = snapshot.active
+	}
 	a.reconcilePaneProjections(previous)
 	a.markPaneLayout()
 	a.refreshPanelLayout()
@@ -129,6 +153,64 @@ func (a *App) restorePaneLayout(snapshot paneLayoutSnapshot) {
 		a.selectSession(session)
 	}
 	a.savePaneLayout()
+}
+
+// restoreWorkspaceTabs puts the tabs of the right-column workspace and of every
+// workspace leaf the tree restores back the way the snapshot had them. A tab a
+// drag moved out is taken back from the workspace that holds it now, together
+// with its open document, unsaved edits and autosave, so undo returns the tab
+// and its buffer instead of leaving them in a leaf the restore releases
+// (sections 9 and 11). Tabs the snapshot does not name stay after the saved
+// ones: a layout undo never drops a surface the user opened since.
+func (a *App) restoreWorkspaceTabs(snapshot paneLayoutSnapshot) {
+	type target struct {
+		state *workbench.State
+		want  paneWorkspace
+	}
+	var targets []target
+	if a.workspace != nil && a.sessionID == snapshot.rightScope {
+		targets = append(targets, target{state: a.workspace, want: snapshot.right})
+	}
+	for _, leaf := range worklayout.Leaves(a.paneRegion().tree) {
+		if leaf.Kind != worklayout.PaneKindWorkspace {
+			continue
+		}
+		state := a.leafWorkspaces[leaf.ID]
+		if state == nil {
+			state = a.createLeafWorkspace(leaf.ID, nil, 0)
+		}
+		targets = append(targets, target{state: state, want: snapshot.workspaces[leaf.ID]})
+	}
+	var sources []*workbench.State
+	if a.workspace != nil && a.sessionID == snapshot.rightScope {
+		sources = append(sources, a.workspace)
+	}
+	for _, state := range a.leafWorkspaces {
+		sources = append(sources, state)
+	}
+	for _, t := range targets {
+		for _, tab := range t.want.tabs {
+			if t.state.HoldsTab(tab.Kind, tab.ID) {
+				continue
+			}
+			moved := false
+			for _, source := range sources {
+				if source == t.state || !source.HoldsTab(tab.Kind, tab.ID) {
+					continue
+				}
+				if source.TransferTab(t.state, tab.Kind, tab.ID) {
+					moved = true
+					break
+				}
+			}
+			if !moved {
+				t.state.Reopen([]workbench.TabRef{tab}, 0)
+			}
+		}
+	}
+	for _, t := range targets {
+		t.state.OrderTabs(t.want.tabs, t.want.active)
+	}
 }
 
 // paneLayoutEntry is the saved shape of the region on screen for the project
@@ -345,7 +427,16 @@ func (a *App) openPaneLayout(region *workspaceRegion, workspaces map[worklayout.
 		return
 	}
 	savedActive := region.active
+	// A layout without a conversation leaf has none for the selection to
+	// follow: selecting the canvas updates the selection and the canvas only,
+	// where following it would open a conversation leaf the layout never had
+	// and save it (section 9).
+	held := a.paneSelectionHeld
+	if session == "" && !hasConversationLeaf(region.tree) {
+		a.paneSelectionHeld = true
+	}
 	a.selectSession(session)
+	a.paneSelectionHeld = held
 	// Selecting the conversation does not take the focus away from the saved
 	// active terminal or workspace leaf: the saved layout's active leaf is
 	// restored as it was (sections 3 and 9).
@@ -354,6 +445,20 @@ func (a *App) openPaneLayout(region *workspaceRegion, workspaces map[worklayout.
 		a.markPaneLayout()
 		a.refreshPanelLayout()
 	}
+	// The restored active leaf is what the project keeps: a selection change
+	// above may have settled the region on another leaf before the saved one
+	// came back.
+	a.savePaneLayout()
+}
+
+// hasConversationLeaf reports whether the tree holds a leaf showing a conversation.
+func hasConversationLeaf(tree worklayout.Tree) bool {
+	for _, leaf := range worklayout.Leaves(tree) {
+		if leaf.Kind == worklayout.PaneKindSession {
+			return true
+		}
+	}
+	return false
 }
 
 // paneFocusedSession is the conversation a restored layout selects: the one
@@ -499,8 +604,9 @@ func encodePaneLayout(tree worklayout.Tree, layout paneLayout) contracts.Workspa
 
 // decodePaneLayout reads a saved tree and what its leaves carry. A node that
 // mixes a leaf with split children, names an unknown kind, repeats a pane ID,
-// lacks one of its two children or names a terminal leaf without its terminal
-// is refused whole.
+// lacks one of its two children, names a terminal leaf without its terminal or
+// puts one terminal in two leaves is refused whole: one terminal lives in at
+// most one leaf (section 1).
 func decodePaneLayout(node contracts.WorkspaceLayoutNode) (worklayout.Tree, paneLayout, bool) {
 	layout := paneLayout{
 		sessions:   map[worklayout.PaneID]string{},
@@ -508,14 +614,15 @@ func decodePaneLayout(node contracts.WorkspaceLayoutNode) (worklayout.Tree, pane
 		workspaces: map[worklayout.PaneID]paneWorkspace{},
 	}
 	seen := map[worklayout.PaneID]bool{}
-	tree, ok := decodePaneNode(node, &layout, seen)
+	terminals := map[string]bool{}
+	tree, ok := decodePaneNode(node, &layout, seen, terminals)
 	if !ok || tree == nil || len(seen) == 0 {
 		return nil, paneLayout{}, false
 	}
 	return tree, layout, true
 }
 
-func decodePaneNode(node contracts.WorkspaceLayoutNode, layout *paneLayout, seen map[worklayout.PaneID]bool) (worklayout.Tree, bool) {
+func decodePaneNode(node contracts.WorkspaceLayoutNode, layout *paneLayout, seen map[worklayout.PaneID]bool, terminals map[string]bool) (worklayout.Tree, bool) {
 	if node.Pane != "" {
 		if node.First != nil || node.Second != nil {
 			return nil, false
@@ -534,9 +641,10 @@ func decodePaneNode(node contracts.WorkspaceLayoutNode, layout *paneLayout, seen
 		// the other kinds stay empty rather than borrowing another meaning.
 		switch kind {
 		case worklayout.PaneKindTerminal:
-			if node.Terminal == "" {
+			if node.Terminal == "" || terminals[node.Terminal] {
 				return nil, false
 			}
+			terminals[node.Terminal] = true
 			layout.terminals[id] = node.Terminal
 		case worklayout.PaneKindWorkspace:
 			workspace := paneWorkspace{active: max(node.ActiveTab, 0)}
@@ -566,11 +674,11 @@ func decodePaneNode(node contracts.WorkspaceLayoutNode, layout *paneLayout, seen
 	if !(ratio > 0 && ratio < 1) {
 		ratio = .5
 	}
-	first, ok := decodePaneNode(*node.First, layout, seen)
+	first, ok := decodePaneNode(*node.First, layout, seen, terminals)
 	if !ok {
 		return nil, false
 	}
-	second, ok := decodePaneNode(*node.Second, layout, seen)
+	second, ok := decodePaneNode(*node.Second, layout, seen, terminals)
 	if !ok {
 		return nil, false
 	}

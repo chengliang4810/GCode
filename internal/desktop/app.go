@@ -240,6 +240,11 @@ type App struct {
 	// pulled into a new leaf) moves a surface between workspaces: the
 	// rearrangement saves its final tree once.
 	paneSaveQuiet int
+	// paneSelectionHeld stops a selection change from rearranging the region
+	// while a saved layout is being restored: the layout owns its leaves, and a
+	// selection with no conversation leaf to follow only updates the selection
+	// (docs/workspace-split.md section 9).
+	paneSelectionHeld bool
 	// touchInput reports a pointing device that cannot hover, captured when
 	// the shell is made so a leaf's grip binding never reads ui.Current().
 	touchInput bool

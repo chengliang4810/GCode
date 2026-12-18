@@ -328,6 +328,9 @@ func (a *App) sessionInPane(session string) bool {
 // bindings without one. A save asked for inside an applied snapshot is held in
 // paneSavePending and flushed once the apply returns (see savePaneLayout).
 func (a *App) rememberPaneSelection(session string) {
+	if a.paneSelectionHeld {
+		return
+	}
 	region := a.panes
 	if region == nil {
 		return
@@ -585,6 +588,44 @@ func (a *App) conversationArea() worklayout.Rect {
 	return worklayout.Rect{W: chat.W, H: max(chat.H-float64(a.shellBand), 0)}
 }
 
+// paneTooNarrow reports a conversation column that cannot hold two leaves side
+// by side: the region draws the active leaf alone until the window widens
+// again (section 12).
+func (a *App) paneTooNarrow(tree worklayout.Tree) bool {
+	return len(worklayout.Leaves(tree)) > 1 && a.conversationArea().W < 2*worklayout.SessionMinWidth
+}
+
+// paneShownTree is the tree the region draws for tree: the whole tree, or the
+// active leaf alone when the column is too narrow for two leaves (section 12).
+// The tree itself keeps every leaf, so widening the window brings the split
+// back exactly where the user left it. The view, the settled geometry of a seam
+// preview and a tab dragged in from another workspace all read this one rule.
+func (a *App) paneShownTree(tree worklayout.Tree) worklayout.Tree {
+	if tree == nil || !a.paneTooNarrow(tree) {
+		return tree
+	}
+	region := a.paneRegion()
+	kind := worklayout.PaneKindSession
+	if leaf, ok := leafOf(tree, region.active); ok {
+		kind = leaf.Kind
+	}
+	return &worklayout.Leaf{Kind: kind, ID: region.active}
+}
+
+// paneLeafArea is the box the region lays its leaves out in: a lone
+// conversation leaf fills the conversation column edge to edge, under the
+// window's title bar overlay, while any arrangement with headers starts below
+// the title band (section 3). A narrow column's shown leaf counts as lone by
+// the same rule (section 12).
+func (a *App) paneLeafArea(tree worklayout.Tree) worklayout.Rect {
+	leaves := worklayout.Leaves(tree)
+	if len(leaves) == 1 && leaves[0].Kind == worklayout.PaneKindSession {
+		chat := a.liveFrame().Rects[columnChat]
+		return worklayout.Rect{W: chat.W, H: chat.H}
+	}
+	return a.conversationArea()
+}
+
 // paneDropRects is where one split box puts every leaf, in window coordinates:
 // the conversation column below the window's title band, which is where the
 // region's leaves draw once there are two. The drop zone, the split minimum
@@ -636,14 +677,9 @@ func (a *App) workspaceRegionView(band float32) {
 	// A column too narrow for two leaves shows the active one alone (section
 	// 12). The tree keeps both, so widening the window brings the split back
 	// exactly where the user left it.
-	degraded := false
-	if len(worklayout.Leaves(tree)) > 1 && a.conversationArea().W < 2*worklayout.SessionMinWidth {
-		degraded = true
-		kind := worklayout.PaneKindSession
-		if leaf, ok := leafOf(tree, region.active); ok {
-			kind = leaf.Kind
-		}
-		tree = &worklayout.Leaf{Kind: kind, ID: region.active}
+	degraded := a.paneTooNarrow(tree)
+	if degraded {
+		tree = a.paneShownTree(tree)
 	}
 	leaves := worklayout.Leaves(tree)
 	// One conversation leaf keeps today's conversation, edge to edge below the
@@ -667,12 +703,7 @@ func (a *App) workspaceRegionView(band float32) {
 	area := func() worklayout.Rect {
 		revision.Get()
 		a.shellRevisionSignal().Get()
-		chat := a.liveFrame().Rects[columnChat]
-		height := chat.H
-		if !lone {
-			height = max(chat.H-float64(origin), 0)
-		}
-		return worklayout.Rect{W: chat.W, H: height}
+		return a.paneLeafArea(liveTree())
 	}
 	// The region lays its leaves out once per revision this view sees: the
 	// leaf styles and the preview painter ask for their rects several times a

@@ -26,6 +26,7 @@ func (a *App) createLeafWorkspace(pane worklayout.PaneID, tabs []workbench.TabRe
 		a.leafWorkspaces = map[worklayout.PaneID]*workbench.State{}
 	}
 	if old := a.leafWorkspaces[pane]; old != nil {
+		old.FlushAutosaves()
 		_ = old.Close()
 	}
 	state := workbench.New(a.win, a.service)
@@ -71,8 +72,11 @@ func (a *App) wireLeafWorkspace(state *workbench.State, pane worklayout.PaneID) 
 
 // releaseLeafWorkspace drops one leaf's workbench state: its views let go of
 // what they subscribed to, and the host's terminals keep running (section 9).
+// The edits its autosave timer has not written yet are handed to the host
+// first: closing the state only stops the timer (section 9).
 func (a *App) releaseLeafWorkspace(pane worklayout.PaneID) {
 	if state := a.leafWorkspaces[pane]; state != nil {
+		state.FlushAutosaves()
 		_ = state.Close()
 		delete(a.leafWorkspaces, pane)
 	}
@@ -465,8 +469,7 @@ func (a *App) claimTerminal(origin *workbench.State, originPane worklayout.PaneI
 		return false
 	}
 	if a.workspace != nil && a.workspace != origin && a.workspace.ShowsTerminal(terminal) {
-		a.right = true
-		a.refreshPanelLayout()
+		a.setPanel(1, true)
 		return false
 	}
 	if pane, ok := a.paneTerminalLeaf(terminal); ok && pane != originPane {
