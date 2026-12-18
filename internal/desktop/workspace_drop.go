@@ -449,17 +449,29 @@ func (a *App) dropForeignWorkspaceTab(drag workbench.TabDrag, at ui.Point) {
 	if a.panes == nil || a.panes.tree == nil {
 		return
 	}
-	rects := a.paneDropRects(a.paneRegion().tree)
 	point := worklayout.Point{X: float64(at.X), Y: float64(at.Y)}
-	for _, leaf := range worklayout.Leaves(a.paneRegion().tree) {
+	leaf, rect, ok := a.foreignTabDropLeaf(point)
+	if !ok {
+		return
+	}
+	a.applyPaneDrop(ui.Current(), tabPaneDrag(drag), leaf, a.paneConstraints().Zone(rect, point))
+}
+
+// foreignTabDropLeaf finds the leaf under point that takes a tab dragged from
+// another workspace, with the drop box of that leaf. It reads the leaves the
+// region shows on screen, so a narrow window's shown leaf takes the tab rather
+// than a leaf the degradation hides (section 12).
+func (a *App) foreignTabDropLeaf(point worklayout.Point) (worklayout.Leaf, worklayout.Rect, bool) {
+	tree := a.paneShownTree(a.paneRegion().tree)
+	rects := a.paneDropRects(tree)
+	for _, leaf := range worklayout.Leaves(tree) {
 		rect, ok := rects[leaf.ID]
 		if !ok || point.X < rect.X || point.X > rect.Right() || point.Y < rect.Y || point.Y > rect.Bottom() {
 			continue
 		}
-		zone := a.paneConstraints().Zone(rect, point)
-		a.applyPaneDrop(ui.Current(), tabPaneDrag(drag), leaf, zone)
-		return
+		return leaf, rect, true
 	}
+	return worklayout.Leaf{}, worklayout.Rect{}, false
 }
 
 // bindPaneDrop makes one conversation leaf a drop target: the pointer's moves

@@ -1,0 +1,532 @@
+package desktop
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+
+	"gcode/internal/contracts"
+	"gcode/internal/workbench"
+	"gcode/internal/worklayout"
+	"github.com/egoist/mygo/ui"
+)
+
+// workspaceTabs is a workspace's tab list alone, for failure messages.
+func workspaceTabs(state *workbench.State) []workbench.TabRef {
+	tabs, _ := state.Tabs()
+	return tabs
+}
+
+// enableWorkspaceAutosave turns autosave on for the window and the leaf states
+// it already has, so an edit that has not reached its timer is pending.
+func enableWorkspaceAutosave(a *App) {
+	a.state.Settings.Files.Autosave = true
+	a.workspace.Update(a.state)
+	a.updateLeafWorkspaces(a.state)
+}
+
+// editWorkspaceTypes puts text into the code editor of file labeled name and
+// checks the edit is waiting in the state's pending autosave.
+func editWorkspaceTypes(t *testing.T, tt *ui.Tester, text, fileID, name string, state *workbench.State) {
+	t.Helper()
+	info, ok := tt.AccessByRole(ui.RoleTextField, name)
+	if !ok {
+		t.Fatalf("no code editor for %q in the window", name)
+	}
+	tt.ClickAt(info.Bounds.Center())
+	tt.Type(text)
+	pending := state.PendingAutosaves()
+	if len(pending) != 1 || pending[0].ID != fileID || !strings.Contains(pending[0].Text, text) {
+		t.Fatalf("the edit did not reach the pending autosave: %+v", pending)
+	}
+}
+
+// Undoing a file tab dragged out of the right-column workspace gives the
+// workspace the tab, its open document and its unsaved edit back, and the
+// restored document keeps taking edits (sections 9 and 11).
+func TestUndoAfterDraggingOutRightWorkspaceFileKeepsTheEdit(t *testing.T) {
+	a := testApp(t, "default")
+	a.sidebar, a.right, a.files = false, true, false
+	a.panelOpened = [3]uint64{1, 2, 3}
+	a.selectSession("chat-0")
+	a.workspace.OpenFile("file-layout")
+	tt := ui.NewTester(a.View, 1600, 880)
+	tt.Frame()
+	if !a.workspace.HoldsTab("file", "file-layout") {
+		t.Fatalf("fixture right workspace tabs = %+v, want the file tab", workspaceTabs(a.workspace))
+	}
+	enableWorkspaceAutosave(a)
+	editWorkspaceTypes(t, tt, "X", "file-layout", "layout.go", a.workspace)
+	area := conversationAreaBox(t, tt)
+	to := ui.Point{X: area.X + area.W/5, Y: area.Center().Y}
+	from := tabCenter(t, tt, "layout.go")
+	tt.Press(from, 0)
+	tt.MoveTo(ui.Point{X: from.X + 8, Y: from.Y + 8})
+	tt.MoveTo(to)
+	tt.Release(to)
+	tt.Frame()
+	leaves := worklayout.Leaves(a.paneRegion().tree)
+	if len(leaves) != 2 {
+		t.Fatalf("the drop left %d leaves, want a workspace leaf beside the conversation: %+v", len(leaves), leaves)
+	}
+	var moved worklayout.PaneID
+	for _, leaf := range leaves {
+		if leaf.Kind == worklayout.PaneKindWorkspace {
+			moved = leaf.ID
+		}
+	}
+	if moved == "" {
+		t.Fatalf("the drop opened no workspace leaf: %+v", leaves)
+	}
+	if a.workspace.HoldsTab("file", "file-layout") {
+		t.Fatal("the drag kept the file tab in the right workspace")
+	}
+	if pending := a.leafWorkspaces[moved].PendingAutosaves(); len(pending) != 1 || !strings.Contains(pending[0].Text, "X") {
+		t.Fatalf("the moved leaf did not take the unsaved edit: %+v", pending)
+	}
+	if !a.undoPaneLayout(nil) {
+		t.Fatal("undo reported no step to take")
+	}
+	tt.Frame()
+	if got := worklayout.Leaves(a.paneRegion().tree); len(got) != 1 || got[0].ID != "conversation-1" {
+		t.Fatalf("undo restored %+v, want the single conversation leaf", got)
+	}
+	if a.leafWorkspaces[moved] != nil {
+		t.Fatal("undo kept the removed leaf's workbench state")
+	}
+	if !a.workspace.HoldsTab("file", "file-layout") {
+		t.Fatalf("undo lost the file tab the drag moved out: tabs=%+v", workspaceTabs(a.workspace))
+	}
+	pending := a.workspace.PendingAutosaves()
+	if len(pending) != 1 || pending[0].ID != "file-layout" || !strings.Contains(pending[0].Text, "X") {
+		t.Fatalf("undo lost the unsaved edit: %+v", pending)
+	}
+	editWorkspaceTypes(t, tt, "Y", "file-layout", "layout.go", a.workspace)
+	if pending := a.workspace.PendingAutosaves(); len(pending) != 1 || !strings.Contains(pending[0].Text, "X") || !strings.Contains(pending[0].Text, "Y") {
+		t.Fatalf("editing the restored document lost text: %+v", pending)
+	}
+}
+
+// Undoing a tab dragged out of a workspace leaf gives the leaf its tab back and
+// releases the leaf the drag opened (sections 9 and 11).
+func TestUndoAfterDraggingOutALeafTabRestoresTheSourceWorkspace(t *testing.T) {
+	a := testApp(t, "default")
+	a.sidebar, a.right, a.files = false, false, false
+	a.selectSession("chat-0")
+	tt := ui.NewTester(a.View, 2000, 900)
+	tt.Frame()
+	source, ok := a.openWorkspacePane(a.paneRegion().active, worklayout.SideRight, workbench.TabRef{Kind: "files", ID: "files"})
+	if !ok {
+		t.Fatal("the source workspace leaf did not open")
+	}
+	tt.Frame()
+	if !a.leafWorkspaces[source].HoldsTab("files", "files") {
+		t.Fatalf("fixture source tabs = %+v, want the files tab", workspaceTabs(a.leafWorkspaces[source]))
+	}
+	box := paneLeafBox(a, "conversation-1")
+	to := ui.Point{X: float32(box.X + box.W/5), Y: float32(box.Y + box.H/2)}
+	from := tabCenter(t, tt, "Files")
+	tt.Press(from, 0)
+	tt.MoveTo(ui.Point{X: from.X + 8, Y: from.Y + 8})
+	tt.MoveTo(to)
+	tt.Release(to)
+	tt.Frame()
+	var moved worklayout.PaneID
+	for _, leaf := range worklayout.Leaves(a.paneRegion().tree) {
+		if leaf.Kind == worklayout.PaneKindWorkspace && leaf.ID != source {
+			moved = leaf.ID
+		}
+	}
+	if moved == "" {
+		t.Fatalf("the drop left %+v, want a new workspace leaf", worklayout.Leaves(a.paneRegion().tree))
+	}
+	if a.leafWorkspaces[source].HoldsTab("files", "files") {
+		t.Fatal("the drag kept the tab in its source workspace leaf")
+	}
+	if !a.undoPaneLayout(nil) {
+		t.Fatal("undo reported no step to take")
+	}
+	tt.Frame()
+	got := worklayout.Leaves(a.paneRegion().tree)
+	if len(got) != 2 || got[0].ID != "conversation-1" || got[1].ID != source {
+		t.Fatalf("undo restored %+v, want the conversation and the source workspace", got)
+	}
+	if a.leafWorkspaces[moved] != nil {
+		t.Fatal("undo kept the removed leaf's workbench state")
+	}
+	if !a.leafWorkspaces[source].HoldsTab("files", "files") {
+		t.Fatal("undo lost the tab the drag moved out of the workspace leaf")
+	}
+	if tabs, active := a.leafWorkspaces[source].Tabs(); len(tabs) != 1 || tabs[0].Kind != "files" || active != 0 {
+		t.Fatalf("source leaf tabs after undo = %+v active %d, want the files tab", tabs, active)
+	}
+}
+
+// Closing a workspace leaf whose editor edit has not reached its autosave
+// timer hands the edit to the host instead of dropping it with the state
+// (section 9).
+func TestClosingAWorkspaceLeafFlushesItsUnsavedEdit(t *testing.T) {
+	a := testApp(t, "default")
+	a.sidebar, a.right, a.files = false, false, false
+	a.selectSession("chat-0")
+	tt := ui.NewTester(a.View, 1900, 900)
+	tt.Frame()
+	leaf, ok := a.openWorkspacePane(a.paneRegion().active, worklayout.SideRight, workbench.TabRef{Kind: "file", ID: "file-layout"})
+	if !ok {
+		t.Fatal("the workspace leaf did not open")
+	}
+	tt.Frame()
+	enableWorkspaceAutosave(a)
+	editWorkspaceTypes(t, tt, "Q", "file-layout", "layout.go", a.leafWorkspaces[leaf])
+	recorder := &recordingService{Service: a.service}
+	a.service = recorder
+	a.closePane(leaf)
+	tt.Frame()
+	saves := 0
+	for _, command := range recorder.executed {
+		if command.Kind == "file.save" && command.ID == "file-layout" && strings.Contains(command.Text, "Q") {
+			saves++
+		}
+	}
+	if saves != 1 {
+		t.Fatalf("closing the leaf sent %d saves of the pending edit, want 1: %+v", saves, recorder.executed)
+	}
+}
+
+// Switching projects flushes the edit a workspace leaf had not autosaved yet
+// before the leaf states of the project being left are rebuilt (section 9).
+func TestProjectSwitchFlushesTheLeafsUnsavedEdit(t *testing.T) {
+	a := testApp(t, "default")
+	a.sidebar, a.right, a.files = false, false, false
+	a.selectSession("chat-0")
+	tt := ui.NewTester(a.View, 1900, 900)
+	tt.Frame()
+	leaf, ok := a.openWorkspacePane(a.paneRegion().active, worklayout.SideRight, workbench.TabRef{Kind: "file", ID: "file-layout"})
+	if !ok {
+		t.Fatal("the workspace leaf did not open")
+	}
+	tt.Frame()
+	enableWorkspaceAutosave(a)
+	editWorkspaceTypes(t, tt, "K", "file-layout", "layout.go", a.leafWorkspaces[leaf])
+	recorder := &recordingService{Service: a.service}
+	a.service = recorder
+	a.selectComposerProject(projectBy(t, a, "gcode"))
+	tt.Frame()
+	if a.projectID != "gcode" {
+		t.Fatalf("the switch landed on %q, want gcode", a.projectID)
+	}
+	saves := 0
+	for _, command := range recorder.executed {
+		if command.Kind == "file.save" && command.ID == "file-layout" && strings.Contains(command.Text, "K") {
+			saves++
+		}
+	}
+	if saves != 1 {
+		t.Fatalf("the project switch sent %d saves of the pending edit, want 1: %+v", saves, recorder.executed)
+	}
+}
+
+// A lone conversation leaf fills the whole conversation column below the title
+// bar overlay, so a shell seam drag keeps its content at the size it had: the
+// composer keeps its height and its width stays frozen until the release
+// (sections 3 and 4).
+func TestLoneConversationLeafKeepsItsHeightDuringShellSeamDrag(t *testing.T) {
+	a := testApp(t, "default")
+	a.sidebar, a.right, a.files = true, false, false
+	a.sidebarWidth = 250
+	a.selectSession("chat-0")
+	tt := ui.NewTester(a.View, 1600, 880)
+	tt.Frame()
+	composer := func() ui.Rect {
+		t.Helper()
+		box, ok := tt.Find("Message")
+		if !ok {
+			t.Fatal("composer missing")
+		}
+		return box
+	}
+	before := composer()
+	beforeChat := a.liveFrame().Rects[columnChat]
+	handle, ok := paneSeamHandleAt(a, string(columnChat))
+	if !ok {
+		t.Fatal("the sidebar seam has no handle")
+	}
+	at := handle.Center()
+	tt.Press(at, 0)
+	for i := 1; i <= 3; i++ {
+		tt.MoveTo(ui.Point{X: at.X + float32(20*i), Y: at.Y})
+		tt.Frame()
+		during := composer()
+		if during.Y != before.Y || during.H != before.H {
+			t.Fatalf("step %d: the shell preview moved the lone conversation's content: %+v, want its %+v", i, during, before)
+		}
+		settled, ok := a.settledLeaves["conversation-1"]
+		if !ok {
+			t.Fatalf("step %d: the preview settled no box for the lone conversation", i)
+		}
+		if settled.W != beforeChat.W || settled.H != beforeChat.H {
+			t.Fatalf("step %d: the lone conversation's content box = %+v, want the frozen %+v", i, settled, beforeChat)
+		}
+	}
+	tt.Release(ui.Point{X: at.X + 60, Y: at.Y})
+	tt.Frame()
+	after := composer()
+	if after.Y != before.Y || after.H != before.H {
+		t.Fatalf("the release moved the lone conversation's height: %+v, want %+v", after, before)
+	}
+	if a.settledLeaves != nil {
+		t.Fatal("the release kept the settled content boxes")
+	}
+	if afterChat := a.liveFrame().Rects[columnChat]; afterChat.W >= beforeChat.W {
+		t.Fatalf("the release did not commit the narrower column: %g stayed at %g", afterChat.W, beforeChat.W)
+	}
+}
+
+// The same holds for a narrow column's shown leaf: degrading the split to the
+// active conversation leaf lays it out at the full column height, and a shell
+// seam drag keeps that content in place (sections 4 and 12).
+func TestDegradedConversationLeafKeepsItsHeightDuringShellSeamDrag(t *testing.T) {
+	a := testApp(t, "default")
+	a.sidebar, a.right, a.files = true, false, false
+	a.sidebarWidth = 250
+	a.selectSession("chat-0")
+	tt := ui.NewTester(a.View, 1600, 880)
+	tt.Frame()
+	a.openSessionBeside("chat-1")
+	tt.Frame()
+	tt.Resize(900, 880)
+	tt.Frame()
+	if !a.paneTooNarrow(a.paneRegion().tree) {
+		t.Fatalf("fixture column %g is not narrow", a.conversationArea().W)
+	}
+	composer := func() ui.Rect {
+		t.Helper()
+		box, ok := tt.Find("Message")
+		if !ok {
+			t.Fatal("composer missing")
+		}
+		return box
+	}
+	before := composer()
+	beforeChat := a.liveFrame().Rects[columnChat]
+	active := a.paneRegion().active
+	handle, ok := paneSeamHandleAt(a, string(columnChat))
+	if !ok {
+		t.Fatal("the sidebar seam has no handle")
+	}
+	at := handle.Center()
+	tt.Press(at, 0)
+	tt.MoveTo(ui.Point{X: at.X + 40, Y: at.Y})
+	tt.Frame()
+	during := composer()
+	if during.Y != before.Y || during.H != before.H {
+		t.Fatalf("the preview moved the degraded leaf's content: %+v, want its %+v", during, before)
+	}
+	settled, ok := a.settledLeaves[active]
+	if !ok || settled.W != beforeChat.W || settled.H != beforeChat.H {
+		t.Fatalf("the degraded leaf's settled box = %+v, want the frozen %+v", settled, beforeChat)
+	}
+	tt.Release(ui.Point{X: at.X + 40, Y: at.Y})
+	tt.Frame()
+	after := composer()
+	if after.Y != before.Y || after.H != before.H {
+		t.Fatalf("the release moved the degraded leaf's height: %+v, want %+v", after, before)
+	}
+	if a.settledLeaves != nil {
+		t.Fatal("the release kept the settled content boxes")
+	}
+	if afterChat := a.liveFrame().Rects[columnChat]; afterChat.W >= beforeChat.W {
+		t.Fatalf("the release did not commit the narrower column: %g stayed at %g", afterChat.W, beforeChat.W)
+	}
+}
+
+// Switching to a project whose layout holds only terminal or workspace leaves
+// keeps those leaves: the canvas selection updates without opening a
+// conversation leaf, the saved active leaf stays, and switching again and
+// again never grows the layout (section 9).
+func TestProjectWithOnlyTerminalLeafKeepsItsLeaves(t *testing.T) {
+	a := testApp(t, "default")
+	a.sidebar, a.right, a.files = false, false, false
+	a.selectSession("chat-0")
+	tt := ui.NewTester(a.View, 1600, 900)
+	tt.Frame()
+	terminalLeaf, ok := a.openTerminalPane(a.paneRegion().active, worklayout.SideRight, "terminal-1")
+	if !ok {
+		t.Fatal("the terminal leaf did not open")
+	}
+	tt.Frame()
+	a.activatePane("conversation-1")
+	tt.Frame()
+	a.closePane("conversation-1")
+	tt.Frame()
+	if got := worklayout.Leaves(a.paneRegion().tree); len(got) != 1 || got[0].ID != terminalLeaf {
+		t.Fatalf("fixture closed down to %+v, want the terminal leaf alone", got)
+	}
+	savedBefore, ok := a.state.Settings.WorkspaceLayouts["fieldnotes"]
+	if !ok {
+		t.Fatal("the terminal-only layout was not saved")
+	}
+	for round := 0; round < 3; round++ {
+		a.selectComposerProject(projectBy(t, a, "gcode"))
+		tt.Frame()
+		a.selectSession("chat-6")
+		tt.Frame()
+		a.selectComposerProject(projectBy(t, a, "fieldnotes"))
+		tt.Frame()
+		if a.projectID != "fieldnotes" {
+			t.Fatalf("round %d landed on project %q", round, a.projectID)
+		}
+		got := worklayout.Leaves(a.paneRegion().tree)
+		if len(got) != 1 || got[0].Kind != worklayout.PaneKindTerminal || got[0].ID != terminalLeaf {
+			t.Fatalf("round %d: returning restored %+v, want the terminal leaf alone", round, got)
+		}
+		if a.paneRegion().active != terminalLeaf {
+			t.Fatalf("round %d: active leaf = %q, want the saved terminal leaf %q", round, a.paneRegion().active, terminalLeaf)
+		}
+		if a.sessionID != "" {
+			t.Fatalf("round %d: selected session = %q, want the canvas", round, a.sessionID)
+		}
+		saved, ok := a.state.Settings.WorkspaceLayouts["fieldnotes"]
+		if !ok || !reflect.DeepEqual(saved, savedBefore) {
+			t.Fatalf("round %d: saved fieldnotes layout changed: %+v, want %+v", round, saved, savedBefore)
+		}
+	}
+}
+
+// A saved layout that puts one terminal in two leaves is refused whole: the
+// project opens its plain conversation leaf instead of a second terminal leaf
+// that would draw "Missing terminal" and steal the focus (sections 1, 3 and 9).
+func TestDuplicateTerminalLeafLayoutIsRefusedWhole(t *testing.T) {
+	tree := &worklayout.Split{
+		Axis: worklayout.AxisHorizontal, Ratio: .5,
+		First:  &worklayout.Leaf{Kind: worklayout.PaneKindTerminal, ID: "terminal-1"},
+		Second: &worklayout.Leaf{Kind: worklayout.PaneKindTerminal, ID: "terminal-2"},
+	}
+	root := encodePaneLayout(tree, paneLayout{terminals: map[worklayout.PaneID]string{"terminal-1": "terminal-1", "terminal-2": "terminal-1"}})
+	if _, _, ok := decodePaneLayout(root); ok {
+		t.Fatal("a layout naming one terminal in two leaves decoded")
+	}
+	a := testApp(t, "default")
+	a.sidebar, a.right, a.files = false, false, false
+	a.selectSession("chat-0")
+	tt := ui.NewTester(a.View, 1600, 900)
+	tt.Frame()
+	if a.state.Settings.WorkspaceLayouts == nil {
+		a.state.Settings.WorkspaceLayouts = map[string]contracts.WorkspaceLayout{}
+	}
+	a.state.Settings.WorkspaceLayouts["fieldnotes"] = contracts.WorkspaceLayout{Version: contracts.WorkspaceLayoutVersion, Root: root, Active: "terminal-1"}
+	a.loadPaneLayout("fieldnotes", true)
+	tt.Frame()
+	got := worklayout.Leaves(a.paneRegion().tree)
+	if len(got) != 1 || got[0].Kind != worklayout.PaneKindSession {
+		t.Fatalf("the refused layout opened %+v, want the plain conversation leaf", got)
+	}
+	if tt.HasText("Missing terminal") {
+		t.Fatal("the refused layout drew a missing-terminal placeholder")
+	}
+}
+
+// A workspace that would open a terminal the right-column workspace already
+// shows brings that panel back through the shared panel entry, so its open
+// count and motion follow a real open (sections 5 and 9).
+func TestClaimingARightWorkspaceTerminalOpensThePanelThroughSetPanel(t *testing.T) {
+	a := testApp(t, "default")
+	a.sidebar, a.right, a.files = false, true, false
+	a.panelOpened = [3]uint64{1, 2, 3}
+	a.selectSession("chat-0")
+	a.workspace.OpenSurface("terminal")
+	tt := ui.NewTester(a.View, 1600, 900)
+	tt.Frame()
+	if !a.workspace.ShowsTerminal("terminal-1") {
+		t.Fatal("fixture right workspace shows no terminal")
+	}
+	leaf, ok := a.openWorkspacePane(a.paneRegion().active, worklayout.SideRight, workbench.TabRef{})
+	if !ok {
+		t.Fatal("the workspace leaf did not open")
+	}
+	tt.Frame()
+	a.setPanel(1, false)
+	before := a.panelOpened
+	a.leafWorkspaces[leaf].OpenSurface("terminal")
+	if a.leafWorkspaces[leaf].ShowsTerminal("terminal-1") {
+		t.Fatal("a second view opened the terminal the right workspace already shows")
+	}
+	if !a.right {
+		t.Fatal("claiming the terminal did not bring the right workspace back on screen")
+	}
+	if a.panelOpened[1] <= before[1] {
+		t.Fatalf("panel open count = %d, want it past %d: the panel was shown without the shared panel entry", a.panelOpened[1], before[1])
+	}
+	tt.Frame()
+}
+
+// siblingLeafOf names the leaf a split puts beside id, when the split holds id
+// as a direct child.
+func siblingLeafOf(tree worklayout.Tree, id worklayout.PaneID) (worklayout.Leaf, bool) {
+	split, ok := tree.(*worklayout.Split)
+	if !ok {
+		return worklayout.Leaf{}, false
+	}
+	if leaf, ok := split.First.(*worklayout.Leaf); ok && leaf.ID == id {
+		if sibling, ok := split.Second.(*worklayout.Leaf); ok {
+			return *sibling, true
+		}
+		return worklayout.Leaf{}, false
+	}
+	if leaf, ok := split.Second.(*worklayout.Leaf); ok && leaf.ID == id {
+		if sibling, ok := split.First.(*worklayout.Leaf); ok {
+			return *sibling, true
+		}
+		return worklayout.Leaf{}, false
+	}
+	if sibling, ok := siblingLeafOf(split.First, id); ok {
+		return sibling, true
+	}
+	return siblingLeafOf(split.Second, id)
+}
+
+// A tab dragged from another workspace over a chip in a narrow column lands on
+// the leaf the window shows, not on a leaf the degradation hides (sections 7
+// and 12).
+func TestForeignTabDropInANarrowColumnTargetsTheShownLeaf(t *testing.T) {
+	a := testApp(t, "default")
+	a.sidebar, a.right, a.files = false, true, false
+	a.panelOpened = [3]uint64{1, 2, 3}
+	a.selectSession("chat-0")
+	a.workspace.OpenSurface("files")
+	tt := ui.NewTester(a.View, 1600, 900)
+	tt.Frame()
+	shownLeaf, ok := a.openWorkspacePane(a.paneRegion().active, worklayout.SideRight, workbench.TabRef{Kind: "changes", ID: "changes"})
+	if !ok {
+		t.Fatal("the shown workspace leaf did not open")
+	}
+	tt.Frame()
+	tt.Resize(1100, 900)
+	tt.Frame()
+	if !a.paneTooNarrow(a.paneRegion().tree) {
+		t.Fatalf("fixture column %g is not narrow", a.conversationArea().W)
+	}
+	if a.paneRegion().active != shownLeaf {
+		t.Fatalf("fixture active leaf = %q, want the shown workspace leaf %q", a.paneRegion().active, shownLeaf)
+	}
+	from := tabCenter(t, tt, "Files")
+	to := tabCenter(t, tt, "Changes")
+	tt.Press(from, 0)
+	tt.MoveTo(ui.Point{X: from.X + 8, Y: from.Y + 8})
+	tt.MoveTo(to)
+	tt.Release(to)
+	tt.Frame()
+	sibling, ok := siblingLeafOf(a.paneRegion().tree, shownLeaf)
+	if !ok {
+		t.Fatalf("the drop did not split the shown leaf %q: %+v", shownLeaf, worklayout.Leaves(a.paneRegion().tree))
+	}
+	if sibling.ID == "conversation-1" || sibling.Kind != worklayout.PaneKindWorkspace {
+		t.Fatalf("the drop split off %+v, want a new workspace leaf beside the shown leaf", sibling)
+	}
+	if !a.leafWorkspaces[sibling.ID].HoldsTab("files", "files") {
+		t.Fatalf("the new leaf tabs = %+v, want the dragged files tab", workspaceTabs(a.leafWorkspaces[sibling.ID]))
+	}
+	if got := a.paneSession("conversation-1"); got != "chat-0" {
+		t.Fatalf("the hidden conversation leaf changed to %q", got)
+	}
+}

@@ -181,24 +181,17 @@ func (a *App) captureSettledRects() {
 }
 
 // captureSettledLeaves records what each conversation-column leaf's content
-// was laid out at when a seam drag began.
+// was laid out at when a seam drag began. It lays the leaves out exactly where
+// the view draws them: a lone conversation leaf (including the active leaf a
+// narrow column degrades to) fills the whole conversation column, while an
+// arrangement with headers starts below the title band (section 3).
 func (a *App) captureSettledLeaves(tree worklayout.Tree) {
 	a.settledLeaves = nil
 	if tree == nil {
 		return
 	}
-	// A narrow column draws the active leaf alone; its content fills the whole
-	// column, so that is the settled box the preview must keep.
-	if len(worklayout.Leaves(tree)) > 1 && a.conversationArea().W < 2*worklayout.SessionMinWidth {
-		if region := a.paneRegion(); region != nil {
-			kind := worklayout.PaneKindSession
-			if leaf, ok := leafOf(tree, region.active); ok {
-				kind = leaf.Kind
-			}
-			tree = &worklayout.Leaf{Kind: kind, ID: region.active}
-		}
-	}
-	a.settledLeaves = worklayout.Layout(tree, a.conversationArea())
+	shown := a.paneShownTree(tree)
+	a.settledLeaves = worklayout.Layout(shown, a.paneLeafArea(shown))
 }
 
 // clearSettledRects lets the content take the committed size: the release is
