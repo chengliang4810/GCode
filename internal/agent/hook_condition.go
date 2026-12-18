@@ -96,10 +96,8 @@ func (condition hookCondition) matches(input HookInput) bool {
 	if source == "" {
 		return true
 	}
-	switch input.Event {
-	case contracts.HookPreToolUse, contracts.HookPostToolUse, contracts.HookPostToolUseFailure,
-		contracts.HookPermissionRequest, contracts.HookPermissionDenied:
-	default:
+	spec, ok := contracts.HookEventSpecFor(input.Event)
+	if !ok || !spec.IfCondition {
 		return false
 	}
 	name, pattern, hasPattern := strings.Cut(source, "(")

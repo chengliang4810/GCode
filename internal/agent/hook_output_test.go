@@ -57,7 +57,7 @@ func TestHookOutputControlAndObservation(t *testing.T) {
 	if err != nil || result.Continue == nil || *result.Continue || result.StopReason != "finished" || !result.SuppressOutput || result.SystemMessage != "visible" || result.Context != "facts" {
 		t.Fatalf("%+v %v", result, err)
 	}
-	result, err = parseHookOutput(contracts.HookNotification, `{"continue":false,"stopReason":"ignored"}`, false)
+	result, err = parseHookOutput(contracts.HookPostCompact, `{"continue":false,"stopReason":"ignored"}`, false)
 	if err != nil || result.Continue != nil {
 		t.Fatalf("observational hook stopped run: %+v %v", result, err)
 	}
@@ -107,7 +107,7 @@ func TestHookExitTwoDecisionMatrix(t *testing.T) {
 		{"stop continues", contracts.HookStop, true, ""},
 		{"post feeds context", contracts.HookPostToolUse, false, "policy"},
 		{"permission ignored", contracts.HookPermissionRequest, false, ""},
-		{"notification ignored", contracts.HookNotification, false, ""},
+		{"compact observation ignored", contracts.HookPostCompact, false, ""},
 		{"session ignored", contracts.HookSessionStart, false, ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {

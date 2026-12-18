@@ -20,7 +20,6 @@ type hookJSONOutput struct {
 	Decision         string              `json:"decision"`
 	Reason           string              `json:"reason"`
 	Specific         *hookSpecificOutput `json:"hookSpecificOutput"`
-	WatchPaths       []string            `json:"watchPaths"`
 }
 
 type hookSpecificOutput struct {
@@ -34,13 +33,8 @@ type hookSpecificOutput struct {
 	Decision             *hookPermissionOutput `json:"decision"`
 	InitialUserMessage   string                `json:"initialUserMessage"`
 	SessionTitle         string                `json:"sessionTitle"`
-	WatchPaths           []string              `json:"watchPaths"`
 	ReloadSkills         bool                  `json:"reloadSkills"`
-	Retry                bool                  `json:"retry"`
 	DisplayContent       *string               `json:"displayContent"`
-	WorktreePath         string                `json:"worktreePath"`
-	Action               string                `json:"action"`
-	Content              json.RawMessage       `json:"content"`
 }
 
 type hookPermissionOutput struct {
@@ -52,6 +46,7 @@ type hookPermissionOutput struct {
 }
 
 func parseHookOutput(event contracts.HookEvent, text string, jsonOnly bool) (HookResult, error) {
+	spec, _ := contracts.HookEventSpecFor(event)
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return HookResult{}, nil
@@ -60,10 +55,7 @@ func parseHookOutput(event contracts.HookEvent, text string, jsonOnly bool) (Hoo
 		if jsonOnly {
 			return HookResult{}, errors.New("expected a JSON object")
 		}
-		if event == contracts.HookWorktreeCreate {
-			return HookResult{WorktreePath: text}, nil
-		}
-		if slices.Contains([]contracts.HookEvent{contracts.HookSessionStart, contracts.HookUserPromptSubmit}, event) {
+		if spec.PlainTextContext {
 			return HookResult{Context: escapeHookContext(text)}, nil
 		}
 		return HookResult{}, nil
@@ -81,23 +73,19 @@ func parseHookOutput(event contracts.HookEvent, text string, jsonOnly bool) (Hoo
 	}
 	result := HookResult{Continue: output.Continue, StopReason: output.StopReason, SuppressOutput: output.SuppressOutput,
 		SystemMessage: output.SystemMessage, TerminalSequence: output.TerminalSequence}
-	if event == contracts.HookCwdChanged || event == contracts.HookFileChanged {
-		result.WatchPaths = slices.Clone(output.WatchPaths)
-	}
-	if output.Decision == "block" && topLevelHookDecision(event) {
+	if output.Decision == "block" && spec.TopLevelDecision {
 		result.Deny, result.Reason = true, firstHookText(output.Reason, "Hook blocked execution.")
 	}
 	if specific := output.Specific; specific != nil {
 		if specific.Event == "" || specific.Event != event {
 			return HookResult{}, fmt.Errorf("hookSpecificOutput.hookEventName must be %q", event)
 		}
-		if hookContextEvent(event) {
+		if spec.Context {
 			result.Context = escapeHookContext(specific.Context)
 		}
 		switch event {
-		case contracts.HookPreToolUse, contracts.HookPreModelSwitch:
-			if !slices.Contains([]string{"", "allow", "deny", "ask", "defer"}, specific.PermissionDecision) ||
-				event == contracts.HookPreModelSwitch && specific.PermissionDecision == "defer" {
+		case contracts.HookPreToolUse:
+			if !slices.Contains([]string{"", "allow", "deny", "ask", "defer"}, specific.PermissionDecision) {
 				return HookResult{}, errors.New("invalid permissionDecision")
 			}
 			result.PermissionDecision = specific.PermissionDecision
@@ -138,46 +126,20 @@ func parseHookOutput(event contracts.HookEvent, text string, jsonOnly bool) (Hoo
 			result.UpdatedMCPToolOutput = slices.Clone(specific.UpdatedMCPToolOutput)
 		case contracts.HookSessionStart:
 			result.InitialUserMessage, result.SessionTitle = specific.InitialUserMessage, specific.SessionTitle
-			result.WatchPaths, result.ReloadSkills = slices.Clone(specific.WatchPaths), specific.ReloadSkills
-		case contracts.HookPermissionDenied:
-			result.Retry = specific.Retry
+			result.ReloadSkills = specific.ReloadSkills
 		case contracts.HookMessageDisplay:
 			result.DisplayContent = specific.DisplayContent
-		case contracts.HookWorktreeCreate:
-			result.WorktreePath = specific.WorktreePath
-		case contracts.HookElicitation, contracts.HookElicitationResult:
-			if !slices.Contains([]string{"", "accept", "decline", "cancel"}, specific.Action) {
-				return HookResult{}, errors.New("invalid elicitation action")
-			}
-			result.Action, result.Content = specific.Action, slices.Clone(specific.Content)
 		}
 		if event == contracts.HookUserPromptSubmit {
 			result.SessionTitle = specific.SessionTitle
 		}
 	}
-	if event == contracts.HookElicitation || event == contracts.HookElicitationResult {
-		if result.Deny {
-			result.Action = "decline"
-		}
-	}
-	// Observational/display events cannot terminate or redirect processing.
-	if hookObservationalEvent(event) {
+	// Observational and compact events cannot terminate or redirect processing.
+	if spec.SuppressContinue {
 		result.Continue, result.StopReason = nil, ""
 	}
-	if slices.Contains([]contracts.HookEvent{contracts.HookPreCompact, contracts.HookConfigChange, contracts.HookElicitation, contracts.HookElicitationResult, contracts.HookWorktreeCreate}, event) {
-		result.Continue, result.StopReason = nil, ""
-	}
-	if slices.Contains([]contracts.HookEvent{contracts.HookSetup, contracts.HookInstructionsLoaded, contracts.HookMessageDisplay,
-		contracts.HookNotification, contracts.HookConfigChange, contracts.HookWorktreeCreate, contracts.HookWorktreeRemove,
-		contracts.HookPreCompact, contracts.HookPostCompact, contracts.HookSessionEnd, contracts.HookStopFailure,
-		contracts.HookElicitation, contracts.HookElicitationResult}, event) {
+	if spec.SuppressSystemMessage {
 		result.SystemMessage = ""
-	}
-	if event == contracts.HookTaskCreated {
-		result.Continue, result.StopReason = nil, ""
-	}
-	if event == contracts.HookWorktreeRemove {
-		return HookResult{}, nil
 	}
 	return result, nil
 }
@@ -192,42 +154,18 @@ func escapeHookContext(text string) string {
 	return strings.ReplaceAll(text, "</system-reminder>", "&lt;/system-reminder>")
 }
 
-func topLevelHookDecision(event contracts.HookEvent) bool {
-	return slices.Contains([]contracts.HookEvent{contracts.HookUserPromptSubmit, contracts.HookUserPromptExpansion,
-		contracts.HookPostToolUse, contracts.HookPostToolUseFailure, contracts.HookPostToolBatch,
-		contracts.HookStop, contracts.HookSubagentStop, contracts.HookConfigChange, contracts.HookPreCompact,
-		contracts.HookTaskCreated, contracts.HookPreModelSwitch, contracts.HookElicitation, contracts.HookElicitationResult}, event)
-}
-
-func hookContextEvent(event contracts.HookEvent) bool {
-	return slices.Contains([]contracts.HookEvent{contracts.HookSessionStart, contracts.HookSubagentStart,
-		contracts.HookUserPromptSubmit, contracts.HookUserPromptExpansion, contracts.HookPreToolUse,
-		contracts.HookPostToolUse, contracts.HookPostToolUseFailure, contracts.HookPostToolBatch,
-		contracts.HookStop, contracts.HookSubagentStop, contracts.HookPostModelSwitch}, event)
-}
-
-func hookObservationalEvent(event contracts.HookEvent) bool {
-	return slices.Contains([]contracts.HookEvent{contracts.HookSetup, contracts.HookNotification,
-		contracts.HookSessionEnd, contracts.HookPostCompact, contracts.HookInstructionsLoaded,
-		contracts.HookStopFailure, contracts.HookCwdChanged, contracts.HookDirectoryAdded,
-		contracts.HookFileChanged, contracts.HookMessageDisplay, contracts.HookPostModelSwitch}, event)
-}
-
 func exitTwoHookResult(event contracts.HookEvent, reason string) HookResult {
-	if event == contracts.HookPermissionRequest || event == contracts.HookPermissionDenied || hookObservationalEvent(event) {
+	spec, _ := contracts.HookEventSpecFor(event)
+	if event == contracts.HookPermissionRequest || spec.Observational {
 		return HookResult{}
 	}
-	if event == contracts.HookPostToolUse || event == contracts.HookPostToolUseFailure {
+	if spec.ExitTwoContext {
 		return HookResult{Context: escapeHookContext(reason)}
 	}
-	if event == contracts.HookSessionStart || event == contracts.HookSubagentStart {
+	if spec.ExitTwoSystemMessage {
 		return HookResult{SystemMessage: reason}
 	}
-	result := HookResult{Deny: true, Reason: reason}
-	if event == contracts.HookElicitation || event == contracts.HookElicitationResult {
-		result.Action = "decline"
-	}
-	return result
+	return HookResult{Deny: true, Reason: reason}
 }
 
 func parseHookEvaluation(rule contracts.HookRule, output string) (HookResult, error) {
@@ -248,7 +186,7 @@ func parseHookEvaluation(rule contracts.HookRule, output string) (HookResult, er
 	if strings.TrimSpace(evaluation.Reason) == "" {
 		return HookResult{}, errors.New("hook evaluator requires reason when ok is false")
 	}
-	if rule.Event == contracts.HookPermissionRequest || rule.Event == contracts.HookPermissionDenied {
+	if rule.Event == contracts.HookPermissionRequest {
 		return HookResult{}, nil
 	}
 	if rule.Type == "prompt" && evaluation.Impossible && (rule.Event == contracts.HookStop || rule.Event == contracts.HookSubagentStop) {

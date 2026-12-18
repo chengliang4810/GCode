@@ -75,16 +75,12 @@ func (h *HookRunner) execute(ctx context.Context, timeout time.Duration, rule co
 	if execution.Err == nil && (result.ExitCode == 0 || result.ExitCode == 2) {
 		switch {
 		case result.ExitCode == 2:
-			if strings.HasPrefix(strings.TrimSpace(result.Output), "{") && input.Event != contracts.HookElicitation && input.Event != contracts.HookElicitationResult {
+			if strings.HasPrefix(strings.TrimSpace(result.Output), "{") {
 				execution.Result, execution.Err = parseHookOutput(input.Event, result.Output, false)
 			}
 			execution.Result = mergeHookResults(execution.Result, exitTwoHookResult(input.Event, firstHookText(result.Stderr, "Hook blocked execution.")))
 		case rule.Type == "prompt" || rule.Type == "agent":
 			execution.Result, execution.Err = parseHookEvaluation(rule, result.Output)
-		case input.Event == contracts.HookWorktreeCreate && rule.Type == "command":
-			if result.ExitCode == 0 {
-				execution.Result.WorktreePath = strings.TrimSpace(result.Output)
-			}
 		default:
 			text := result.Output
 			if rule.Async || rule.AsyncRewake {
@@ -99,10 +95,6 @@ func (h *HookRunner) execute(ctx context.Context, timeout time.Duration, rule co
 				execution.Result = parsed
 			}
 		}
-	}
-	if input.Event == contracts.HookWorktreeCreate && execution.Err == nil &&
-		(execution.ExitCode != 0 || execution.Result.WorktreePath == "") {
-		execution.Err = errors.New("WorktreeCreate hook must return a worktree path")
 	}
 	if execution.Err != nil {
 		execution.Err = fmt.Errorf("hook %q: %w", rule.ID, execution.Err)
@@ -123,12 +115,6 @@ func (h *HookRunner) execute(ctx context.Context, timeout time.Duration, rule co
 }
 
 func hookTimeout(rule contracts.HookRule) time.Duration {
-	if rule.Event == contracts.HookSessionEnd {
-		if rule.TimeoutSeconds == 0 {
-			return 1500 * time.Millisecond
-		}
-		return time.Duration(min(rule.TimeoutSeconds, 60) * float64(time.Second))
-	}
 	if rule.TimeoutSeconds > 0 {
 		return time.Duration(rule.TimeoutSeconds * float64(time.Second))
 	}
@@ -138,25 +124,17 @@ func hookTimeout(rule contracts.HookRule) time.Duration {
 	if rule.Type == "agent" {
 		return 60 * time.Second
 	}
-	switch rule.Event {
-	case contracts.HookUserPromptSubmit, contracts.HookPreModelSwitch, contracts.HookPostModelSwitch:
-		return 30 * time.Second
-	case contracts.HookMessageDisplay:
-		return 10 * time.Second
-	default:
-		return 600 * time.Second
+	if spec, ok := contracts.HookEventSpecFor(rule.Event); ok && spec.DefaultTimeout > 0 {
+		return spec.DefaultTimeout
 	}
+	return 600 * time.Second
 }
 
 func hookFailureBlocks(rule contracts.HookRule, input HookInput) bool {
 	if rule.Async || rule.AsyncRewake {
 		return false
 	}
-	if input.Event == contracts.HookWorktreeCreate || input.Event == contracts.HookWorktreeRemove || input.Event == contracts.HookPreModelSwitch {
-		return true
-	}
-	if slices.Contains([]contracts.HookEvent{contracts.HookStop, contracts.HookSubagentStop,
-		contracts.HookTaskCompleted}, input.Event) {
+	if spec, ok := contracts.HookEventSpecFor(input.Event); ok && spec.FailuresNeverBlock {
 		return false
 	}
 	if rule.OnFailure == "block" && (rule.Type == "command" || rule.Type == "http") {
@@ -279,7 +257,8 @@ func expandHookPaths(text string, rule contracts.HookRule, input HookInput, user
 func hookEnvironment(rule contracts.HookRule, input HookInput) []string {
 	var env []string
 	owned := map[string]string{"CLAUDE_PROJECT_DIR": input.CWD}
-	envFileAvailable := input.EnvFile != "" && slices.Contains([]contracts.HookEvent{contracts.HookSessionStart, contracts.HookSetup, contracts.HookCwdChanged, contracts.HookFileChanged}, input.Event)
+	spec, _ := contracts.HookEventSpecFor(input.Event)
+	envFileAvailable := input.EnvFile != "" && spec.EnvFile
 	if envFileAvailable {
 		owned["CLAUDE_ENV_FILE"] = input.EnvFile
 	}

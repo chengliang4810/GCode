@@ -29,8 +29,8 @@ Hook 的外部事件与 JSON 契约遵循 [Claude Code 公开规范](https://cod
 
 没有注入对应的模型或 MCP 评估器时，执行记录明确报告缺少运行时。类型被识别、
 规则能加载，不等于真实模型或服务已运行。测试中的注入评估器也不构成真实供应商证据。
-公开事件与 handler 类型的支持矩阵在 `contracts.HookTypeSupported` 中统一维护，
-不支持的组合跳过执行。
+公开事件、handler 支持、匹配方式、输出语义和默认超时集中记录在
+`contracts.HookEventSpec` 表（`contracts.HookTypeSupported` 等查询该表）；不支持的组合跳过执行。
 
 真实宿主已注入当前执行上下文绑定的模型与已连接的 MCP 工具。prompt 单次调用；
 agent 使用真实工具循环，最多 50 次模型请求，并排除 Agent、AskUserQuestion、
@@ -55,8 +55,8 @@ Unix shell form 默认 `sh`，可用 `shell: "bash"`；Windows 优先 Git Bash�
 shell form 使用对应环境变量，避免把配置值当作脚本。
 
 默认 command/http/mcp 超时 600 秒；prompt 30 秒，agent 60 秒。
-`UserPromptSubmit` 与模型切换默认 30 秒，`MessageDisplay` 默认 10 秒；
-`SessionEnd` 默认 1.5 秒，显式超时最多 60 秒。`timeout` 可按规则指定秒数，支持小数秒，不截断为整数。
+`UserPromptSubmit` 默认 30 秒，`MessageDisplay` 默认 10 秒。
+`timeout` 可按规则指定秒数，支持小数秒，不截断为整数。
 `async: true` 与 `asyncRewake` 同样受超时约束（未指定时按上表默认时长），
 异步 Hook 在宿主上下文中运行，不阻塞当前回合，其结果在后续边界投递；
 宿主关闭时后台 Hook 被取消并回收。
@@ -112,17 +112,15 @@ shell form 使用对应环境变量，避免把配置值当作脚本。
 无效值保留原输出并记录诊断，MCP 结果允许服务自定形状。
 `updatedMCPToolOutput` 只对 MCP 生效。当前 Read 改写支持文本结果，
 尚未实现图片或其他 Read 变体的结果改写。观测类事件忽略控制字段。
-普通文本 stdout 仅在 `SessionStart`/`UserPromptSubmit` 进入上下文；
-`WorktreeCreate` 的命令 stdout 是路径。HTTP 只能返回 JSON。
+普通文本 stdout 仅在 `SessionStart`/`UserPromptSubmit` 进入上下文。HTTP 只能返回 JSON。
 
 退出码 2 按事件处理：工具执行前可阻止动作，工具执行后把 stderr 反馈给模型；
 `PermissionRequest` 与观测事件不把退出码 2 当成结构化权限拒绝。
-退出码 2 仍读取 JSON 字段，且保持事件对应的阻止效果；Elicitation 是例外，
-会忽略同次输出的 `hookSpecificOutput`。只有真实进程退出才在 `hook.finished`
-上记录 `ExitCode`，进程未启动、HTTP 与模型评估没有伪造的退出码。
+退出码 2 仍读取 JSON 字段，且保持事件对应的阻止效果。只有真实进程退出才在
+`hook.finished` 上记录 `ExitCode`，进程未启动、HTTP 与模型评估没有伪造的退出码。
 其他退出码、超时、无效 JSON 默认记录诊断并继续；适用事件可以显式
-`onFailure: "block"`。Stop、SubagentStop、TaskCompleted 不因
-执行错误自动进入继续循环。宿主上下文取消及审计记录保存失败仍传播给调用方。
+`onFailure: "block"`。Stop、SubagentStop 不因执行错误自动进入继续循环。
+宿主上下文取消及审计记录保存失败仍传播给调用方。
 
 多个匹配 handler 并行执行，按注册顺序汇总上下文和参数改写。权限冲突优先级为
 deny、ask、allow。prompt/agent 同时最多 12 个。matcher 为简单工具名时精确匹配，
@@ -136,14 +134,10 @@ deny、ask、allow。prompt/agent 同时最多 12 个。matcher 为简单工具�
 
 ## 生命周期与证据边界
 
-`HookEvents()` 声明公开的 32 个事件：
-SessionStart、Setup、InstructionsLoaded、UserPromptSubmit、UserPromptExpansion、
-MessageDisplay、PreToolUse、PermissionRequest、PermissionDenied、PostToolUse、
-PostToolUseFailure、PostToolBatch、Notification、SubagentStart、SubagentStop、
-TaskCreated、TaskCompleted、Stop、StopFailure、ConfigChange、
-CwdChanged、DirectoryAdded、FileChanged、WorktreeCreate、WorktreeRemove、
-PreCompact、PostCompact、PreModelSwitch、PostModelSwitch、Elicitation、
-ElicitationResult、SessionEnd。
+`HookEvents()` 声明公开的 15 个事件：
+SessionStart、UserPromptSubmit、UserPromptExpansion、MessageDisplay、PreToolUse、
+PermissionRequest、PostToolUse、PostToolUseFailure、PostToolBatch、SubagentStart、
+SubagentStop、Stop、StopFailure、PreCompact、PostCompact。
 
 声明和解析这些事件不代表产品已实现所有事件对应的能力；事件必须由实际发生该动作的
 核心模块触发。不存在的文件监听或 WebView 生命周期不能靠构造输入冒充真实运行。
@@ -171,9 +165,8 @@ MessageDisplay 采用公开的非交互模式：每个有文本的完整消息�
 `once` 只对来源为 `skill` 的规则生效；失败或阻止后的尝试不消耗 once，
 成功后在该 runner 生命周期内不再执行。宿主要跨多次 run 维持同一 session 的
 once 语义时，必须维持该生命周期或用 `WithHookOnceState` 注入共享状态，
-不应把每次 run 当成新 session。`HookInput.EnvFile` 允许宿主仅为 SessionStart
-等公开允许的事件注入 `CLAUDE_ENV_FILE`（另有 Setup、CwdChanged、FileChanged）；
-通过 PowerShell 执行的 Hook 不注入此变量。文件内容导入后续工具环境属于宿主职责，
+不应把每次 run 当成新 session。`HookInput.EnvFile` 允许宿主仅为 `SessionStart`
+注入 `CLAUDE_ENV_FILE`；通过 PowerShell 执行的 Hook 不注入此变量。文件内容导入后续工具环境属于宿主职责，
 单独设置路径并不能证明环境已经生效。
 
 外部 Hook 的 JSONL 会话投影绑定 `Session.StorageRootID`，
@@ -186,8 +179,7 @@ once 语义时，必须维持该生命周期或用 `WithHookOnceState` 注入共
 转录是可重建投影，不再按每个事件 fsync；完整业务历史仍遵循会话存储的同步提交规则。
 多模式脱敏合并所有重叠凭据覆盖区间，避免较短匹配泄露较长凭据的尾部。
 
-`updatedPermissions`、文件监听列表、技能重扫、初始自动用户消息、
-elicitation 动作与终端控制序列尚未全部获得宿主动作实现；
+`updatedPermissions`、技能重扫、初始自动用户消息与终端控制序列尚未全部获得宿主动作实现；
 执行记录明确标出未消费字段，不因能解析这些字段就算成功。
 
 本次替换了旧文档中七事件、`process`、Windows 默认 PowerShell、

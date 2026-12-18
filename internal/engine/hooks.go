@@ -209,20 +209,8 @@ func unsupportedHookOutputs(result agent.HookResult) []string {
 	if result.InitialUserMessage != "" {
 		fields = append(fields, "initialUserMessage")
 	}
-	if result.WatchPaths != nil {
-		fields = append(fields, "watchPaths")
-	}
 	if result.ReloadSkills {
 		fields = append(fields, "reloadSkills")
-	}
-	if result.Retry {
-		fields = append(fields, "retry")
-	}
-	if result.WorktreePath != "" {
-		fields = append(fields, "worktreePath")
-	}
-	if result.Action != "" || result.Content != nil {
-		fields = append(fields, "elicitation action/content")
 	}
 	if result.TerminalSequence != "" {
 		fields = append(fields, "terminalSequence")

@@ -17,38 +17,172 @@ type HookEvent string
 
 const (
 	HookSessionStart        HookEvent = "SessionStart"
-	HookSetup               HookEvent = "Setup"
-	HookInstructionsLoaded  HookEvent = "InstructionsLoaded"
 	HookUserPromptSubmit    HookEvent = "UserPromptSubmit"
 	HookUserPromptExpansion HookEvent = "UserPromptExpansion"
 	HookMessageDisplay      HookEvent = "MessageDisplay"
 	HookPreToolUse          HookEvent = "PreToolUse"
 	HookPermissionRequest   HookEvent = "PermissionRequest"
-	HookPermissionDenied    HookEvent = "PermissionDenied"
 	HookPostToolUse         HookEvent = "PostToolUse"
 	HookPostToolUseFailure  HookEvent = "PostToolUseFailure"
 	HookPostToolBatch       HookEvent = "PostToolBatch"
-	HookNotification        HookEvent = "Notification"
 	HookSubagentStart       HookEvent = "SubagentStart"
 	HookSubagentStop        HookEvent = "SubagentStop"
-	HookTaskCreated         HookEvent = "TaskCreated"
-	HookTaskCompleted       HookEvent = "TaskCompleted"
 	HookStop                HookEvent = "Stop"
 	HookStopFailure         HookEvent = "StopFailure"
-	HookConfigChange        HookEvent = "ConfigChange"
-	HookCwdChanged          HookEvent = "CwdChanged"
-	HookDirectoryAdded      HookEvent = "DirectoryAdded"
-	HookFileChanged         HookEvent = "FileChanged"
-	HookWorktreeCreate      HookEvent = "WorktreeCreate"
-	HookWorktreeRemove      HookEvent = "WorktreeRemove"
 	HookPreCompact          HookEvent = "PreCompact"
 	HookPostCompact         HookEvent = "PostCompact"
-	HookPreModelSwitch      HookEvent = "PreModelSwitch"
-	HookPostModelSwitch     HookEvent = "PostModelSwitch"
-	HookElicitation         HookEvent = "Elicitation"
-	HookElicitationResult   HookEvent = "ElicitationResult"
-	HookSessionEnd          HookEvent = "SessionEnd"
 )
+
+// HookMatchField selects the input field used as a rule's matcher value.
+type HookMatchField uint8
+
+const (
+	HookMatchToolName HookMatchField = iota
+	HookMatchSource
+	HookMatchSubagentType
+	HookMatchTrigger
+	HookMatchStopFailure
+	HookMatchCommand
+)
+
+// HookEventSpec is the single table of event behavior. Matchers, handler
+// support, output semantics, default timeouts and failure policy are read
+// here instead of enumerating events in each runtime file.
+type HookEventSpec struct {
+	Event      HookEvent
+	MatchField HookMatchField
+
+	// Matcher gates
+	IgnoreMatcher bool
+	NarrowMatcher bool
+
+	// Handler types: command and mcp_tool are supported for every event.
+	HTTP   bool
+	Prompt bool
+	Agent  bool
+
+	// Output semantics
+	PlainTextContext      bool
+	Context               bool
+	TopLevelDecision      bool
+	Observational         bool
+	SuppressContinue      bool
+	SuppressSystemMessage bool
+	ExitTwoContext        bool
+	ExitTwoSystemMessage  bool
+
+	// Runtime policy
+	IfCondition        bool
+	EnvFile            bool
+	FailuresNeverBlock bool
+	DefaultTimeout     time.Duration
+}
+
+// hookEventSpecs is ordered as HookEvents() returns it.
+var hookEventSpecs = []HookEventSpec{
+	{
+		Event: HookSessionStart, MatchField: HookMatchSource,
+		HTTP: false, Prompt: false, Agent: false,
+		PlainTextContext: true, Context: true, ExitTwoSystemMessage: true,
+		EnvFile: true, DefaultTimeout: 600 * time.Second,
+	},
+	{
+		Event: HookUserPromptSubmit, MatchField: HookMatchToolName,
+		IgnoreMatcher: true, HTTP: true, Prompt: true, Agent: true,
+		PlainTextContext: true, Context: true, TopLevelDecision: true,
+		DefaultTimeout: 30 * time.Second,
+	},
+	{
+		Event: HookUserPromptExpansion, MatchField: HookMatchCommand,
+		HTTP: true, Prompt: true, Agent: true,
+		Context: true, TopLevelDecision: true,
+		DefaultTimeout: 600 * time.Second,
+	},
+	{
+		Event: HookMessageDisplay, MatchField: HookMatchToolName,
+		IgnoreMatcher: true, HTTP: true, Prompt: false, Agent: false,
+		Observational: true, SuppressContinue: true, SuppressSystemMessage: true,
+		DefaultTimeout: 10 * time.Second,
+	},
+	{
+		Event: HookPreToolUse, MatchField: HookMatchToolName,
+		HTTP: true, Prompt: true, Agent: true,
+		Context: true, IfCondition: true,
+		DefaultTimeout: 600 * time.Second,
+	},
+	{
+		Event: HookPermissionRequest, MatchField: HookMatchToolName,
+		HTTP: true, Prompt: true, Agent: false,
+		IfCondition:    true,
+		DefaultTimeout: 600 * time.Second,
+	},
+	{
+		Event: HookPostToolUse, MatchField: HookMatchToolName,
+		HTTP: true, Prompt: true, Agent: true,
+		Context: true, TopLevelDecision: true, ExitTwoContext: true,
+		IfCondition:    true,
+		DefaultTimeout: 600 * time.Second,
+	},
+	{
+		Event: HookPostToolUseFailure, MatchField: HookMatchToolName,
+		HTTP: true, Prompt: true, Agent: true,
+		Context: true, TopLevelDecision: true, ExitTwoContext: true,
+		IfCondition:    true,
+		DefaultTimeout: 600 * time.Second,
+	},
+	{
+		Event: HookPostToolBatch, MatchField: HookMatchToolName,
+		IgnoreMatcher: true, HTTP: true, Prompt: true, Agent: true,
+		Context: true, TopLevelDecision: true,
+		DefaultTimeout: 600 * time.Second,
+	},
+	{
+		Event: HookSubagentStart, MatchField: HookMatchSubagentType,
+		HTTP: true, Prompt: false, Agent: false,
+		Context: true, ExitTwoSystemMessage: true,
+		DefaultTimeout: 600 * time.Second,
+	},
+	{
+		Event: HookSubagentStop, MatchField: HookMatchSubagentType,
+		HTTP: true, Prompt: true, Agent: true,
+		Context: true, TopLevelDecision: true,
+		FailuresNeverBlock: true, DefaultTimeout: 600 * time.Second,
+	},
+	{
+		Event: HookStop, MatchField: HookMatchToolName,
+		IgnoreMatcher: true, HTTP: true, Prompt: true, Agent: true,
+		Context: true, TopLevelDecision: true,
+		FailuresNeverBlock: true, DefaultTimeout: 600 * time.Second,
+	},
+	{
+		Event: HookStopFailure, MatchField: HookMatchStopFailure,
+		NarrowMatcher: true, HTTP: true, Prompt: false, Agent: false,
+		Observational: true, SuppressContinue: true, SuppressSystemMessage: true,
+		DefaultTimeout: 600 * time.Second,
+	},
+	{
+		Event: HookPreCompact, MatchField: HookMatchTrigger,
+		HTTP: true, Prompt: false, Agent: false,
+		TopLevelDecision: true, SuppressContinue: true, SuppressSystemMessage: true,
+		DefaultTimeout: 600 * time.Second,
+	},
+	{
+		Event: HookPostCompact, MatchField: HookMatchTrigger,
+		HTTP: true, Prompt: false, Agent: false,
+		Observational: true, SuppressContinue: true, SuppressSystemMessage: true,
+		DefaultTimeout: 600 * time.Second,
+	},
+}
+
+// HookEventSpecFor returns the behavior table entry for one event.
+func HookEventSpecFor(event HookEvent) (HookEventSpec, bool) {
+	for _, spec := range hookEventSpecs {
+		if spec.Event == event {
+			return spec, true
+		}
+	}
+	return HookEventSpec{}, false
+}
 
 // HookRule is a flattened Claude handler plus its containing matcher group.
 // Args nil means shell form; an empty nonnil slice means exec form.
@@ -90,14 +224,11 @@ type HookRule struct {
 }
 
 func HookEvents() []HookEvent {
-	return []HookEvent{HookSessionStart, HookSetup, HookInstructionsLoaded, HookUserPromptSubmit,
-		HookUserPromptExpansion, HookMessageDisplay, HookPreToolUse, HookPermissionRequest,
-		HookPermissionDenied, HookPostToolUse, HookPostToolUseFailure, HookPostToolBatch,
-		HookNotification, HookSubagentStart, HookSubagentStop, HookTaskCreated, HookTaskCompleted,
-		HookStop, HookStopFailure, HookConfigChange, HookCwdChanged,
-		HookDirectoryAdded, HookFileChanged, HookWorktreeCreate, HookWorktreeRemove,
-		HookPreCompact, HookPostCompact, HookPreModelSwitch, HookPostModelSwitch,
-		HookElicitation, HookElicitationResult, HookSessionEnd}
+	events := make([]HookEvent, len(hookEventSpecs))
+	for i, spec := range hookEventSpecs {
+		events[i] = spec.Event
+	}
+	return events
 }
 
 func CloneHookRules(rules []HookRule) []HookRule {
@@ -113,27 +244,25 @@ func CloneHookRules(rules []HookRule) []HookRule {
 	return result
 }
 
-// HookTypeSupported follows the public event/type matrix. Unsupported handlers
-// can be retained in plugin manifests; execution skips them.
+// HookTypeSupported follows the event/type matrix in HookEventSpec. Unsupported
+// handlers can be retained in plugin manifests; execution skips them.
 func HookTypeSupported(event HookEvent, kind string) bool {
 	if kind == "command" || kind == "mcp_tool" {
 		return true
 	}
-	if event == HookSessionStart || event == HookSetup {
+	spec, ok := HookEventSpecFor(event)
+	if !ok {
 		return false
 	}
-	if kind == "http" {
-		return true
+	switch kind {
+	case "http":
+		return spec.HTTP
+	case "prompt":
+		return spec.Prompt
+	case "agent":
+		return spec.Agent
 	}
-	if kind != "prompt" && kind != "agent" {
-		return false
-	}
-	if event == HookPermissionRequest {
-		return kind == "prompt"
-	}
-	return slices.Contains([]HookEvent{HookPermissionDenied, HookPostToolBatch, HookPostToolUse,
-		HookPostToolUseFailure, HookPreToolUse, HookStop, HookSubagentStop, HookTaskCompleted,
-		HookTaskCreated, HookUserPromptExpansion, HookUserPromptSubmit}, event)
+	return false
 }
 
 func ValidateHookRules(rules []HookRule) error {
@@ -143,7 +272,7 @@ func ValidateHookRules(rules []HookRule) error {
 			return fmt.Errorf("hook IDs must be nonempty and unique")
 		}
 		seen[rule.ID] = true
-		if !slices.Contains(HookEvents(), rule.Event) {
+		if _, ok := HookEventSpecFor(rule.Event); !ok {
 			return fmt.Errorf("hook %q has an unsupported event", rule.ID)
 		}
 		switch rule.Type {
@@ -192,13 +321,12 @@ func ValidateHookRules(rules []HookRule) error {
 	return nil
 }
 
-func hookLiteralMatcher(event HookEvent, matcher string) bool {
-	narrow := event == HookFileChanged || event == HookStopFailure
+func hookLiteralMatcher(spec HookEventSpec, matcher string) bool {
 	for _, c := range matcher {
 		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '|' {
 			continue
 		}
-		if !narrow && (c == '-' || c == ' ' || c == ',') {
+		if !spec.NarrowMatcher && (c == '-' || c == ' ' || c == ',') {
 			continue
 		}
 		return false
@@ -207,14 +335,13 @@ func hookLiteralMatcher(event HookEvent, matcher string) bool {
 }
 
 // HookMatches distinguishes literal alternatives from unanchored regexes.
-// Events without matchers ignore a configured matcher.
+// Events whose HookEventSpec ignores matchers ignore a configured matcher.
 func HookMatches(event HookEvent, matcher, value string) bool {
-	if slices.Contains([]HookEvent{HookUserPromptSubmit, HookPostToolBatch, HookStop,
-		HookTaskCreated, HookTaskCompleted, HookWorktreeCreate,
-		HookWorktreeRemove, HookMessageDisplay, HookCwdChanged}, event) || matcher == "" || matcher == "*" {
+	spec, _ := HookEventSpecFor(event)
+	if spec.IgnoreMatcher || matcher == "" || matcher == "*" {
 		return true
 	}
-	if hookLiteralMatcher(event, matcher) {
+	if hookLiteralMatcher(spec, matcher) {
 		for _, item := range strings.FieldsFunc(matcher, func(c rune) bool { return c == '|' || c == ',' }) {
 			if strings.TrimSpace(item) == value {
 				return true

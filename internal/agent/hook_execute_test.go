@@ -29,9 +29,9 @@ func TestHookTimeoutPreservesFractionalSeconds(t *testing.T) {
 		want time.Duration
 	}{
 		{"fractional", contracts.HookRule{TimeoutSeconds: 0.125}, 125 * time.Millisecond},
-		{"session end fractional", contracts.HookRule{Event: contracts.HookSessionEnd, TimeoutSeconds: 0.125}, 125 * time.Millisecond},
-		{"session end default", contracts.HookRule{Event: contracts.HookSessionEnd}, 1500 * time.Millisecond},
-		{"session end cap", contracts.HookRule{Event: contracts.HookSessionEnd, TimeoutSeconds: 60.125}, time.Minute},
+		{"user prompt default", contracts.HookRule{Event: contracts.HookUserPromptSubmit}, 30 * time.Second},
+		{"message display default", contracts.HookRule{Event: contracts.HookMessageDisplay}, 10 * time.Second},
+		{"stop failure default", contracts.HookRule{Event: contracts.HookStopFailure}, 600 * time.Second},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if got := hookTimeout(test.rule); got != test.want {
