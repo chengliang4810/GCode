@@ -209,8 +209,16 @@ type App struct {
 	// flashes.
 	panes              *sessionPaneRegion
 	paneRevisionSignal *ui.Signal[uint64]
-	paneDropState      *ui.Signal[paneDrop]
-	dropTiming         paneDropTiming
+	// paneSessionRevision wakes the leaves' headers when a conversation's
+	// metadata changes (renamed, archived, deleted, activity): transcript
+	// deltas never bump it, so a busy conversation does not rebuild the
+	// headers of the others (sections 5 and 9).
+	paneSessionRevision *ui.Signal[uint64]
+	paneDropState       *ui.Signal[paneDrop]
+	dropTiming          paneDropTiming
+	// touchInput reports a pointing device that cannot hover, captured when
+	// the shell is made so a leaf's grip binding never reads ui.Current().
+	touchInput bool
 	// paneUndo is the layout's own undo stack (section 11): it holds the
 	// arrangements a layout change replaced, never a content edit.
 	paneUndo        []paneLayoutSnapshot
@@ -658,6 +666,7 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 	refScope := a.footerGit.Scope
 	previousRefs := a.state.RepoRefs[refScope.Key()]
 	applySnapshot := s.Revision > a.state.Revision || s.Revision == a.state.Revision && a.snapshotAddsDetails(s)
+	sessionsChanged := applySnapshot && !reflect.DeepEqual(a.state.Sessions, s.Sessions)
 	if applySnapshot {
 		a.authoritativeSettings = copySettings(s.Settings)
 		if a.settingsPending > 0 && a.desiredSettings != nil {
@@ -782,6 +791,9 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		a.publishTranscriptUpdates()
 		a.publishConversationMetrics()
 		a.refreshSessionInfo()
+		if sessionsChanged {
+			a.publishPaneSessionUpdates()
+		}
 		if selectedID != "" && selectedID == a.sessionID && selectedExists != a.hasSession(selectedID) {
 			a.refreshPanelLayout()
 		}
@@ -1454,10 +1466,20 @@ func (a *App) appearanceView(c *ui.Context) {
 		route         string
 		revision      uint64
 		systemReduced bool
+		pointer       ui.PointerAccuracy
+		noHover       bool
 	}
 	ui.DynamicOn(func() shellLayoutKey {
-		return shellLayoutKey{size.Get(), titleBar.Get(), route.Get(), a.panelLayoutRevision.Get(), c.Preferences().ReduceMotion}
-	}, func(key shellLayoutKey) { a.panelLayoutView(key.size.Width, a.reduceMotion()) })
+		preferences := c.Preferences()
+		return shellLayoutKey{
+			size: size.Get(), titleBar: titleBar.Get(), route: route.Get(),
+			revision: a.panelLayoutRevision.Get(), systemReduced: preferences.ReduceMotion,
+			pointer: preferences.Pointer, noHover: preferences.NoHover,
+		}
+	}, func(key shellLayoutKey) {
+		a.touchInput = key.pointer == ui.PointerCoarse || key.noHover
+		a.panelLayoutView(key.size.Width, a.reduceMotion())
+	})
 	a.overlays()
 	a.sessionDeleteDialog()
 	a.projectRemoveDialog()

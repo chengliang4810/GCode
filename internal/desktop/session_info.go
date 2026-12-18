@@ -5,6 +5,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/worklayout"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -26,6 +27,12 @@ func sessionCardReserve(main, transcript float32) (float32, bool) {
 }
 func (a *App) infoVisibility() (float32, bool) {
 	if a.sessionID == "" || a.route != "chat" || a.rightExpanded {
+		return 0, false
+	}
+	// The card floats over the whole conversation column: in a split region
+	// it would cover a leaf whose own reserve knows nothing of it, so it stays
+	// hidden until the column is a lone conversation again (section 10).
+	if a.panes != nil && len(worklayout.Leaves(a.panes.tree)) > 1 {
 		return 0, false
 	}
 	width := float32(a.state.Settings.Appearance.TranscriptWidth)

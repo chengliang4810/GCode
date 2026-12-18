@@ -184,7 +184,17 @@ func (a *App) storeSessionView() {
 	}
 	a.drafts[a.sessionID] = a.draft
 	a.saveMessageDraft(a.sessionID, a.draft)
-	a.sessionStates[a.sessionID] = sessionViewState{Draft: a.draft, Attachments: append([]contracts.Attachment(nil), a.attachments...), Annotations: append([]contracts.Annotation(nil), a.annotations...), Files: a.files, Right: a.right, RightExpanded: a.rightExpanded, PanelOpened: a.panelOpened, Messages: a.scrollOf(a.sessionID)}
+	view := sessionViewState{Draft: a.draft, Attachments: append([]contracts.Attachment(nil), a.attachments...), Annotations: append([]contracts.Annotation(nil), a.annotations...), Files: a.files, Right: a.right, RightExpanded: a.rightExpanded, PanelOpened: a.panelOpened}
+	// The reading position belongs to the conversation, not to the leaf that
+	// held it: a selection that already left the leaf (it was closed first)
+	// keeps the scroll the conversation remembered instead of erasing it with
+	// nothing (section 10).
+	if scroll := a.scrollOf(a.sessionID); scroll != nil {
+		view.Messages = scroll
+	} else if previous, ok := a.sessionStates[a.sessionID]; ok {
+		view.Messages = previous.Messages
+	}
+	a.sessionStates[a.sessionID] = view
 }
 func (a *App) restoreSessionView(id string) {
 	v, exists := a.sessionStates[id]

@@ -33,10 +33,14 @@ type appJob struct {
 
 // sessionScopeIDs is computed on the UI thread from the conversation leaf on
 // screen, the other leaves of the region, and the workspace surfaces that can
-// render conversation data. Every leaf is in scope, not only the focused one:
-// a leaf that is not active still shows its conversation's newest words
-// (docs/workspace-split.md section 10). The returned slice is owned by the
-// caller and can be captured by a worker.
+// render conversation data. Every live leaf is in scope, not only the focused
+// one: a leaf that is not active still shows its conversation's newest words
+// (docs/workspace-split.md section 10). A leaf whose conversation was archived
+// or deleted draws the placeholder instead, so its conversation leaves the
+// scope and its projected messages are released; the focused conversation
+// stays in scope through the selection, because the active leaf keeps drawing
+// it until the selection moves. The returned slice is owned by the caller and
+// can be captured by a worker.
 func (a *App) sessionScopeIDs() []string {
 	capacity := 1
 	if a.workspace != nil {
@@ -51,7 +55,10 @@ func (a *App) sessionScopeIDs() []string {
 	}
 	if a.panes != nil {
 		for _, session := range a.panes.sessions {
-			if session != "" {
+			if session == "" || session == a.sessionID {
+				continue
+			}
+			if row, ok := a.sessionByID(session); ok && !row.Archived {
 				ids = append(ids, session)
 			}
 		}

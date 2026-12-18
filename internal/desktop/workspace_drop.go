@@ -323,6 +323,9 @@ func (a *App) insertPaneReference(c *ui.Context, pane worklayout.PaneID, ref con
 	}
 	draft := a.sessionDraft(session)
 	if promptHasReference(draft, ref) {
+		// The reference is already in that leaf's draft: it flashes there
+		// instead of arriving twice, exactly as it does in the focused leaf.
+		a.flashPromptReference(c, ref)
 		return false
 	}
 	a.storeSessionDraft(session, promptInsertReference(draft, ref))

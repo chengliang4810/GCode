@@ -97,7 +97,9 @@ func (a *App) restorePaneLayout(snapshot paneLayoutSnapshot) {
 			region.active = leaves[0].ID
 		}
 	}
+	previous := a.panes
 	a.panes = region
+	a.reconcilePaneProjections(previous)
 	a.markPaneLayout()
 	a.refreshPanelLayout()
 	if session, ok := region.sessions[region.active]; ok && session != a.sessionID {
@@ -166,6 +168,7 @@ func (a *App) loadPaneLayout(project string, focusSaved bool) {
 func (a *App) openPaneLayout(region *sessionPaneRegion, focusSaved bool) {
 	previous := a.panes
 	a.panes = region
+	a.reconcilePaneProjections(previous)
 	a.markPaneLayout()
 	// A project switch that lands on the same arrangement - one leaf showing
 	// the canvas - needs no rebuilt view: a rebuild in the middle of another
