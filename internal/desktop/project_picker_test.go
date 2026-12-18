@@ -20,11 +20,25 @@ type fixtureSnapshotService struct {
 	snapshot contracts.Snapshot
 }
 
-func (s fixtureSnapshotService) Snapshot(ctx context.Context, sessionIDs ...string) (contracts.Snapshot, error) {
+func (s *fixtureSnapshotService) Snapshot(ctx context.Context, sessionIDs ...string) (contracts.Snapshot, error) {
 	if err := ctx.Err(); err != nil {
 		return contracts.Snapshot{}, err
 	}
 	return contracts.CloneSnapshot(contracts.SessionProjection(s.snapshot, sessionIDs)), nil
+}
+
+// Execute mirrors a completed settings save into the fixture snapshot, the
+// read-back the real host would serve next, while the rest of the fixture
+// stays static so direct edits remain authoritative for navigation loads.
+func (s *fixtureSnapshotService) Execute(ctx context.Context, command contracts.Command) error {
+	if err := s.Service.Execute(ctx, command); err != nil {
+		return err
+	}
+	if command.Kind == "settings.update" && command.Settings != nil {
+		s.snapshot.Settings = copySettings(*command.Settings)
+		s.snapshot.Revision++
+	}
+	return nil
 }
 
 func stabilizeFixtureSnapshot(t *testing.T, app *App, sessionIDs ...string) {
@@ -48,7 +62,7 @@ func stabilizeFixtureSnapshot(t *testing.T, app *App, sessionIDs ...string) {
 			}
 		}
 	}
-	app.service = fixtureSnapshotService{Service: service, snapshot: snapshot}
+	app.service = &fixtureSnapshotService{Service: service, snapshot: snapshot}
 }
 
 func TestComposerProjectHoverClearKeepsDraftAndRemovesTarget(t *testing.T) {

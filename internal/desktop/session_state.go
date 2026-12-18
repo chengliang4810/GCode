@@ -84,11 +84,16 @@ func (a *App) restoreCanvasTarget() {
 			}
 		}
 	}
+	// Returning to the canvas clears the conversation before the layout
+	// switch: the conversation still selected belongs to the project being
+	// left, and parking it in the target layout's active leaf would evict that
+	// leaf's projection only to have the canvas replace it when the selection
+	// settles.
+	a.sessionID = ""
 	// Returning to the canvas can name another project than the one on screen:
 	// that is a project switch like the picker's, so the layout being left is
-	// saved and the target project's own tree opens (section 9). The selection
-	// has not settled yet; the conversation on screen only holds the entered
-	// leaf until setSelectedSession puts the canvas there.
+	// saved and the target project's own tree opens with the canvas in its
+	// active leaf (section 9).
 	if project != a.projectID {
 		a.switchPaneLayout(project, false)
 	}

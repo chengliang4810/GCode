@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"math"
+	"slices"
 	"testing"
 
 	"gcode/internal/contracts"
@@ -994,5 +995,238 @@ func TestCanvasReturnRestoresTheProjectLayout(t *testing.T) {
 	}
 	if sessions[leaves[0].ID] != "chat-0" {
 		t.Fatalf("switching to gcode lost fieldnotes' chat-0 leaf: %v", sessions)
+	}
+}
+
+// A pending save for a project the host deleted is dropped when the apply
+// flushes instead of bringing the deleted entry back (section 9).
+func TestFlushDropsPendingLayoutForDeletedProject(t *testing.T) {
+	a := testApp(t, "default")
+	layout := contracts.WorkspaceLayout{
+		Version: contracts.WorkspaceLayoutVersion,
+		Root:    encodePaneLayout(layoutTree(), layoutSessions()),
+		Active:  "conversation-1",
+	}
+	a.paneSavePending = map[string]contracts.WorkspaceLayout{"retired": layout}
+	a.flushPaneLayoutSaves()
+	if len(a.paneSavePending) != 0 {
+		t.Fatalf("the flush left %d layout saves pending", len(a.paneSavePending))
+	}
+	if _, ok := a.state.Settings.WorkspaceLayouts["retired"]; ok {
+		t.Fatal("a pending save for a deleted project reached the store")
+	}
+}
+
+// Switching away from a project the host no longer lists writes neither its
+// layout nor an empty default entry for the project entered (section 9).
+func TestDeletedProjectIsNotSavedByLayoutSwitch(t *testing.T) {
+	a := testApp(t, "default")
+	tt := ui.NewTester(a.View, 1600, 880)
+	a.sidebar = false
+	tt.Frame()
+	a.selectSession("chat-0")
+	a.openSessionBeside("chat-1")
+	tt.Frame()
+	if a.projectID != "fieldnotes" {
+		t.Fatalf("fixture is on project %q, want fieldnotes", a.projectID)
+	}
+	// The host no longer lists fieldnotes while the window still shows it.
+	a.state.Projects = slices.DeleteFunc(a.state.Projects, func(p contracts.Project) bool { return p.ID == "fieldnotes" })
+	a.state.Settings.WorkspaceLayouts = map[string]contracts.WorkspaceLayout{}
+	// Pin the fixture snapshot so the read-back of a layout's navigation load
+	// sees the same deleted project the window is looking at.
+	stabilizeFixtureSnapshot(t, a)
+	recorder := &paneSaveRecordingService{Service: a.service}
+	a.service = recorder
+	a.switchPaneLayout("gcode", true)
+	tt.Frame()
+	if len(recorder.saved) != 0 {
+		t.Fatalf("switching away from a deleted project wrote settings: %+v", recorder.saved)
+	}
+	if _, ok := a.state.Settings.WorkspaceLayouts["fieldnotes"]; ok {
+		t.Fatal("switching away from a deleted project wrote its layout")
+	}
+	if _, ok := a.state.Settings.WorkspaceLayouts["gcode"]; ok {
+		t.Fatal("switching to a project on its default canvas wrote a layout entry")
+	}
+}
+
+// deleteFieldnotesSnapshot returns a snapshot that removes the fieldnotes
+// project and its conversations the way a host update does.
+func deleteFieldnotesSnapshot(a *App) contracts.Snapshot {
+	next := contracts.CloneSnapshot(a.state)
+	next.Revision++
+	next.Projects = slices.DeleteFunc(next.Projects, func(p contracts.Project) bool { return p.ID == "fieldnotes" })
+	next.Sessions = slices.DeleteFunc(next.Sessions, func(s contracts.Session) bool { return s.ProjectID == "fieldnotes" })
+	return next
+}
+
+// Deleting the window's project inside an applied snapshot takes its layout
+// with it (section 9): the save held back for the project being left is
+// dropped when the apply ends, and the fallback project the canvas lands on
+// gains no entry of its own.
+func TestDeletedProjectInsideApplyDropsItsLayout(t *testing.T) {
+	a := testApp(t, "default")
+	tt := ui.NewTester(a.View, 1600, 880)
+	a.sidebar = false
+	tt.Frame()
+	// Choosing a conversation from fieldnotes' canvas remembers fieldnotes as
+	// the canvas target; the snapshot then removes that project and its chats.
+	a.selectSession("chat-0")
+	tt.Frame()
+	next := deleteFieldnotesSnapshot(a)
+	// Pin the fixture snapshot so a nested read-back during the apply sees the
+	// same deletion the window is applying.
+	a.service = &fixtureSnapshotService{Service: a.service, snapshot: next}
+	a.apply(next)
+	tt.Frame()
+	if a.projectID != "gcode" {
+		t.Fatalf("the deleted project's snapshot landed on %q, want the gcode fallback", a.projectID)
+	}
+	if len(a.paneSavePending) != 0 {
+		t.Fatalf("the apply left %d layout saves pending", len(a.paneSavePending))
+	}
+	if _, ok := a.state.Settings.WorkspaceLayouts["fieldnotes"]; ok {
+		t.Fatal("the deleted project kept a layout entry")
+	}
+	if _, ok := a.state.Settings.WorkspaceLayouts["gcode"]; ok {
+		t.Fatal("leaving the deleted project wrote a layout for the fallback project")
+	}
+}
+
+// When the same snapshot that deletes the window's project also carries a
+// project created from the picker, the created project opens on its canvas
+// and neither the deleted project nor the fallback gains a layout entry.
+func TestDeletedProjectInsideApplyWithCreatedProjectWritesNoLayouts(t *testing.T) {
+	a := testApp(t, "default")
+	tt := ui.NewTester(a.View, 1600, 880)
+	a.sidebar = false
+	tt.Frame()
+	a.selectSession("chat-0")
+	tt.Frame()
+	request := contracts.ProjectCreate{DeviceID: "remote", Path: "/created-after-delete", Name: "Created After Delete"}
+	project := contracts.Project{ID: "created-after-delete", DeviceID: request.DeviceID, Path: request.Path, Name: request.Name, Branch: "feature"}
+	a.newProject.submission, a.newProject.submissionID = &request, "create"
+	a.projectDialogSignal().Set(true)
+	a.projectCommandFinished(contracts.Command{Kind: "project.create", ID: "create", ProjectCreate: &request}, nil)
+	next := deleteFieldnotesSnapshot(a)
+	next.Projects = append(next.Projects, project)
+	a.service = &fixtureSnapshotService{Service: a.service, snapshot: next}
+	a.apply(next)
+	tt.Frame()
+	if a.projectID != project.ID || a.sessionID != "" {
+		t.Fatalf("the applied snapshot did not open the created project's canvas: project=%q session=%q", a.projectID, a.sessionID)
+	}
+	if len(a.paneSavePending) != 0 {
+		t.Fatalf("the apply left %d layout saves pending", len(a.paneSavePending))
+	}
+	if len(a.state.Settings.WorkspaceLayouts) != 0 {
+		t.Fatalf("the apply stored layouts for projects nobody arranged: %+v", a.state.Settings.WorkspaceLayouts)
+	}
+}
+
+// A settings save hands the worker its own copy of the project layouts: the
+// window keeps editing live layout trees while the queued command carries the
+// arrangement the save asked for (section 9).
+func TestSaveSettingsCommandOwnsWorkspaceLayouts(t *testing.T) {
+	a := testApp(t, "default")
+	tt := ui.NewTester(a.View, 1600, 880)
+	a.sidebar = false
+	tt.Frame()
+	a.selectSession("chat-0")
+	a.openSessionBeside("chat-1")
+	tt.Frame()
+	liveMap := a.state.Settings.WorkspaceLayouts
+	live, ok := liveMap["fieldnotes"]
+	if !ok || live.Root.First == nil {
+		t.Fatalf("fixture saved no split layout: %+v", live)
+	}
+	recorder := &recordingService{Service: a.service}
+	a.service = recorder
+	a.saveSettings()
+	var settings *contracts.Settings
+	for i := range recorder.executed {
+		if recorder.executed[i].Kind == "settings.update" && recorder.executed[i].Settings != nil {
+			settings = recorder.executed[i].Settings
+		}
+	}
+	if settings == nil {
+		t.Fatal("saveSettings queued no settings command")
+	}
+	queued, ok := settings.WorkspaceLayouts["fieldnotes"]
+	if !ok || queued.Root.First == nil {
+		t.Fatalf("the queued command carried no layout for fieldnotes: %+v", settings.WorkspaceLayouts)
+	}
+	if queued.Root.First == live.Root.First {
+		t.Fatal("the queued command shares the live layout tree")
+	}
+	live.Root.First.Pane = "conversation-edited"
+	liveMap["gcode"] = queued
+	if queued.Root.First.Pane != "conversation-1" {
+		t.Fatalf("editing the live tree reached the queued command: %q", queued.Root.First.Pane)
+	}
+	if _, ok := settings.WorkspaceLayouts["gcode"]; ok {
+		t.Fatal("adding to the live map reached the queued command")
+	}
+}
+
+// Returning to the canvas switches to the target project's layout with the
+// canvas in its active leaf; the conversation still selected in the project
+// being left never lands in that leaf or evicts its transcript projection.
+func TestCanvasReturnDoesNotParkTheOldProjectsSessionInTheTargetLeaf(t *testing.T) {
+	a := testApp(t, "default")
+	tt := ui.NewTester(a.View, 1600, 880)
+	a.sidebar = false
+	tt.Frame()
+	// fieldnotes keeps two leaves, its active leaf showing the canvas.
+	a.selectSession("chat-0")
+	tt.Frame()
+	if _, ok := a.splitPane(a.paneRegion().active, worklayout.SideRight, "chat-1"); !ok {
+		t.Fatal("fieldnotes did not split into two leaves")
+	}
+	a.selectSession("")
+	tt.Frame()
+	a.savePaneLayout()
+	// Leaving fieldnotes' canvas for gcode's conversation remembers the
+	// canvas target; gcode then gets two leaves with the same pane IDs and its
+	// second leaf showing the canvas, so returning keeps that leaf's cache.
+	a.selectSession("chat-6")
+	tt.Frame()
+	if a.projectID != "gcode" || a.sessionID != "chat-6" {
+		t.Fatalf("fixture is on project %q session %q, want gcode/chat-6", a.projectID, a.sessionID)
+	}
+	if _, ok := a.splitPane(a.paneRegion().active, worklayout.SideRight, ""); !ok {
+		t.Fatal("gcode did not split off a canvas leaf")
+	}
+	tt.Frame()
+	sentinel := a.paneTranscript("conversation-2")
+	if a.paneSession("conversation-2") != "" {
+		t.Fatalf("the gcode canvas leaf shows %q, want the canvas", a.paneSession("conversation-2"))
+	}
+	if a.canvasTarget == nil || a.canvasTarget.ProjectID != "fieldnotes" {
+		t.Fatalf("fixture lost the fieldnotes canvas target: %+v", a.canvasTarget)
+	}
+	// The canvas return switches back to fieldnotes while gcode's chat-6 is
+	// still the selected conversation.
+	a.restoreCanvasTarget()
+	tt.Frame()
+	if a.projectID != "fieldnotes" {
+		t.Fatalf("the canvas return landed on %q, want fieldnotes", a.projectID)
+	}
+	if a.sessionID != "" {
+		t.Fatalf("the canvas return kept session %q selected, want the canvas", a.sessionID)
+	}
+	active := a.paneRegion().active
+	if active != "conversation-2" {
+		t.Fatalf("fieldnotes opened active leaf %q, want the saved canvas leaf conversation-2", active)
+	}
+	if got := a.paneSession(active); got != "" {
+		t.Fatalf("the canvas return wrote %q into the target leaf, want the canvas", got)
+	}
+	if a.paneTranscripts[active] != sentinel {
+		t.Fatal("the canvas return evicted the target leaf's transcript projection for the old project's conversation")
+	}
+	if got := a.paneSession("conversation-1"); got != "chat-0" {
+		t.Fatalf("the canvas return changed fieldnotes' other leaf to %q, want chat-0", got)
 	}
 }

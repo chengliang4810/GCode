@@ -137,12 +137,23 @@ func (a *App) savedPaneLayout(project string) (contracts.WorkspaceLayout, bool) 
 // being applied the entry goes to paneSavePending instead: writing the
 // settings store would re-enter apply in the middle of the read-back, and
 // dropping it would lose the layout being left (see App.applying).
+//
+// A project the host no longer lists is never saved: deleting a project takes
+// its layout with it (section 9), and the layout the window holds while an
+// apply settles the deleted project must not bring the entry back. A project
+// with no entry yet that sits on the plain single canvas leaf stores nothing
+// either: that is what a missing entry opens on, so the entry would carry no
+// arrangement of its own.
 func (a *App) savePaneLayout() {
 	layout, ok := a.paneLayoutEntry()
-	if !ok {
+	if !ok || !a.hasProject(a.projectID) {
 		return
 	}
-	if saved, found := a.savedPaneLayout(a.projectID); found && reflect.DeepEqual(saved, layout) {
+	saved, found := a.savedPaneLayout(a.projectID)
+	if found && reflect.DeepEqual(saved, layout) {
+		return
+	}
+	if !found && a.paneLayoutIsDefaultCanvas() {
 		return
 	}
 	if a.applying {
@@ -153,6 +164,31 @@ func (a *App) savePaneLayout() {
 		return
 	}
 	a.writePaneLayout(a.projectID, layout)
+}
+
+// hasProject reports whether the host still lists the project. A snapshot
+// that deleted a project drops its layout, and no path may write it back
+// before the next prune (section 9).
+func (a *App) hasProject(id string) bool {
+	for _, project := range a.state.Projects {
+		if project.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// paneLayoutIsDefaultCanvas reports whether the region on screen is just the
+// single conversation leaf showing the new-conversation canvas.
+func (a *App) paneLayoutIsDefaultCanvas() bool {
+	if a.panes == nil || a.panes.tree == nil {
+		return false
+	}
+	leaves := worklayout.Leaves(a.panes.tree)
+	if len(leaves) != 1 || leaves[0].Kind != worklayout.PaneKindSession {
+		return false
+	}
+	return a.panes.sessions[leaves[0].ID] == ""
 }
 
 // writePaneLayout stores one project's layout and tells the settings store
@@ -179,7 +215,9 @@ func (a *App) flushPaneLayoutSaves() {
 	a.paneSavePending = nil
 	changed := false
 	for project, layout := range pending {
-		if project == "" {
+		// A project the apply deleted takes its layout with it: the pending
+		// entry belongs to a layout the window only held on its way out.
+		if project == "" || !a.hasProject(project) {
 			continue
 		}
 		if saved, ok := a.state.Settings.WorkspaceLayouts[project]; ok && reflect.DeepEqual(saved, layout) {
