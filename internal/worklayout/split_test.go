@@ -1,6 +1,9 @@
 package worklayout
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
 
 func TestSplitAtHonoursMinimumSizesAndPercent(t *testing.T) {
 	session := func(id string) *Leaf { return leafNode(id, PaneKindSession) }
@@ -311,5 +314,61 @@ func TestSplitAtPreservesUntouchedSubtrees(t *testing.T) {
 	}
 	if leaves := Leaves(result); len(leaves) != 3 || leaves[2].ID != "b" {
 		t.Fatalf("leaves = %v, want a, n, b in creation order", leaves)
+	}
+}
+
+// SplitAt refuses unless both halves hold the floors of both kinds.
+func TestSplitAtExactFloorBoundaries(t *testing.T) {
+	base := DefaultConstraints()
+	type tc struct {
+		name     string
+		target   PaneKind
+		leaf     PaneKind
+		side     Side
+		area     Rect
+		cell     float64
+		wantOK   bool
+		minFirst float64
+	}
+	cases := []tc{
+		{"session half exact 720", PaneKindSession, PaneKindSession, SideRight, Rect{W: 720, H: 800}, 0, true, 360},
+		{"session half 719.9", PaneKindSession, PaneKindSession, SideRight, Rect{W: 719.9, H: 800}, 0, false, 360},
+		{"vertical exact 560", PaneKindSession, PaneKindSession, SideBottom, Rect{W: 800, H: 560}, 0, true, 280},
+		{"vertical 559.9", PaneKindSession, PaneKindSession, SideBottom, Rect{W: 800, H: 559.9}, 0, false, 280},
+		{"session terminal exact cols", PaneKindSession, PaneKindTerminal, SideRight, Rect{W: 936, H: 800}, 7.8, true, 468},
+		{"session terminal 935.9 cols", PaneKindSession, PaneKindTerminal, SideRight, Rect{W: 935.9, H: 800}, 7.8, false, 468},
+		{"workspace session 720", PaneKindWorkspace, PaneKindSession, SideLeft, Rect{W: 720, H: 800}, 0, true, 360},
+		{"workspace session 719", PaneKindWorkspace, PaneKindSession, SideLeft, Rect{W: 719, H: 800}, 0, false, 360},
+		{"odd 721 halves 360.5", PaneKindSession, PaneKindSession, SideRight, Rect{W: 721, H: 800}, 0, true, 360},
+		{"cross axis short", PaneKindSession, PaneKindTerminal, SideRight, Rect{W: 1200, H: 279}, 0, false, 360},
+	}
+	for _, c0 := range cases {
+		t.Run(c0.name, func(t *testing.T) {
+			c := base
+			c.Area = c0.area
+			c.CellWidth = c0.cell
+			idA, idB := PaneID("a"), PaneID("b")
+			tree := Tree(&Leaf{Kind: c0.target, ID: idA})
+			next, _, ok := SplitAt(tree, idA, c0.side, Leaf{Kind: c0.leaf, ID: idB}, c)
+			if ok != c0.wantOK {
+				t.Fatalf("SplitAt ok=%v, want %v (area=%+v cell=%g)", ok, c0.wantOK, c0.area, c0.cell)
+			}
+			if !ok {
+				if next != tree {
+					t.Fatal("a refused split changed the tree")
+				}
+				return
+			}
+			rects := Layout(next, c0.area)
+			axis := c0.side.Axis()
+			for id, r := range rects {
+				if math.Abs(r.Along(axis)-c0.area.Along(axis)/2) > 1e-6 {
+					t.Fatalf("leaf %s extent %g is not half of %g", id, r.Along(axis), c0.area.Along(axis))
+				}
+				if r.Along(axis) < c0.minFirst-1e-9 {
+					t.Fatalf("leaf %s extent %g fell under the floor %g", id, r.Along(axis), c0.minFirst)
+				}
+			}
+		})
 	}
 }

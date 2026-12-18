@@ -265,6 +265,60 @@ func TestSeamAndDropPreviewPixelsWithSidebar(t *testing.T) {
 			t.Fatalf("divider hit box %+v is not centered on the painted seam %.1f", want, seamWindowX)
 		}
 	}
+	// The handle capsule paints in window coordinates too: its body columns
+	// (the thickness of the capsule, clear of the 1px seam line at the
+	// center) carry the seam token a single coat over the flat backdrop for
+	// about the 48pt grip, at the window column and not at the box-local one.
+	handle := worklayout.Seams(a.paneRegion().tree, area)[0].Handle()
+	if !handle.OK {
+		t.Fatal("the two-leaf seam has no handle capsule")
+	}
+	thickness := int(design.WorkspaceHandleHit - 2)
+	capsuleX := int(math.Round(float64(float32(chat.X) + float32(handle.Line.From.X) - float32(thickness)/2)))
+	capsuleY := int(math.Round(float64(float32(chat.Y) + origin + float32(handle.Grip.Start))))
+	capsuleRows := 0
+	for y := capsuleY - 2; y <= capsuleY+48+2; y++ {
+		bg := rgbAt(base, capsuleX-8, y)
+		if rgbAt(base, capsuleX+thickness+4, y) != bg {
+			continue
+		}
+		want := seamBlendOver(bg, seam)
+		if nearColor(want, bg, 3) {
+			continue
+		}
+		for _, x := range []int{capsuleX, capsuleX + thickness - 1} {
+			if nearColor(rgbAt(base, x, y), want, 3) {
+				capsuleRows++
+				break
+			}
+		}
+	}
+	t.Logf("handle capsule window x=%d..%d y=%d rows=%d", capsuleX, capsuleX+thickness-1, capsuleY, capsuleRows)
+	if capsuleRows < 42 || capsuleRows > 48 {
+		t.Fatalf("the handle capsule covers %d rows at the window columns x=%d..%d, want about the 48pt grip (42..48)", capsuleRows, capsuleX, capsuleX+thickness-1)
+	}
+	localCapsuleHits, localCapsuleClean := 0, 0
+	for y := capsuleY; y < capsuleY+48; y++ {
+		bg := rgbAt(base, localX-7, y)
+		if rgbAt(base, localX+7, y) != bg {
+			continue
+		}
+		localCapsuleClean++
+		want := seamBlendOver(bg, seam)
+		for dx := -thickness / 2; dx <= thickness/2; dx++ {
+			if nearColor(rgbAt(base, localX+dx, y), want, 3) {
+				localCapsuleHits++
+				break
+			}
+		}
+	}
+	t.Logf("handle capsule local x=%d hits=%d/%d", localX, localCapsuleHits, localCapsuleClean)
+	if localCapsuleClean < 20 {
+		t.Fatalf("only %d clean rows to check the box-local handle capsule against", localCapsuleClean)
+	}
+	if localCapsuleHits != 0 {
+		t.Fatalf("the handle capsule painted at the box-local x=%d: %d rows", localX, localCapsuleHits)
+	}
 	// The drop preview already works in window coordinates and must keep
 	// matching paneDropRects.
 	dropRect := a.paneDropRects(a.paneRegion().tree)[leaves[0].ID]
@@ -293,7 +347,7 @@ func TestSeamAndDropPreviewPixelsWithSidebar(t *testing.T) {
 	tt.Frame()
 }
 
-// / The cross anchor and the horizontal seam of a T tree follow the same
+// The cross anchor and the horizontal seam of a T tree follow the same
 // window-origin shift as the straight seams, and every divider's hit target
 // lands where its seam is painted (section 4).
 func TestSidebarPaneSeamAnchorPixelsOnTee(t *testing.T) {
@@ -361,6 +415,56 @@ func TestSidebarPaneSeamAnchorPixelsOnTee(t *testing.T) {
 	if leftHits != 0 {
 		t.Fatalf("horizontal seam ran left of the window column %d: %d samples hit at box-local columns %d..%d", windowCx, leftHits, localCx+20, windowCx-20)
 	}
+	// The horizontal seam's handle capsule follows the same window shift: its
+	// top and bottom rows carry the seam token across the grip at the window
+	// columns, and the box-local columns stay clear. (The seam line itself
+	// runs at the capsule's middle row in both, so the probe reads the two
+	// rows beside it.)
+	var horizontal worklayout.Seam
+	for _, seam := range seams {
+		if seam.Line.From.Y == seam.Line.To.Y {
+			horizontal = seam
+			break
+		}
+	}
+	if horizontal.Line.From == horizontal.Line.To {
+		t.Fatalf("the T tree has no horizontal seam: %+v", seams)
+	}
+	hHandle := horizontal.Handle()
+	if !hHandle.OK {
+		t.Fatal("the horizontal seam has no handle capsule")
+	}
+	thickness := int(design.WorkspaceHandleHit - 2)
+	capY := int(math.Round(float64(float32(chat.Y) + origin + float32(horizontal.Line.From.Y) - float32(thickness)/2)))
+	capsuleColumns := func(x0, x1 int) (hits, clean int) {
+		for x := x0; x <= x1; x++ {
+			bg := rgbAt(img, x, capY-8)
+			if rgbAt(img, x, capY+thickness+5) != bg {
+				continue
+			}
+			clean++
+			want := seamBlendOver(bg, seam)
+			if nearColor(want, bg, 3) {
+				continue
+			}
+			if nearColor(rgbAt(img, x, capY), want, 3) || nearColor(rgbAt(img, x, capY+thickness-1), want, 3) {
+				hits++
+			}
+		}
+		return hits, clean
+	}
+	capX0 := int(math.Round(float64(float32(chat.X) + float32(hHandle.Grip.Start))))
+	capX1 := int(math.Round(float64(float32(chat.X) + float32(hHandle.Grip.End))))
+	windowCapsuleHits, windowCapsuleClean := capsuleColumns(capX0+3, capX1-3)
+	t.Logf("horizontal capsule window x=%d..%d y=%d hits=%d/%d", capX0, capX1, capY, windowCapsuleHits, windowCapsuleClean)
+	if windowCapsuleClean < 36 || windowCapsuleHits < windowCapsuleClean-2 {
+		t.Fatalf("the horizontal handle capsule is missing from the window columns x=%d..%d: %d of %d columns", capX0+3, capX1-3, windowCapsuleHits, windowCapsuleClean)
+	}
+	localX0 := int(math.Round(float64(float32(hHandle.Grip.Start))))
+	localX1 := int(math.Round(float64(float32(hHandle.Grip.End))))
+	if localHits, _ := capsuleColumns(localX0+3, localX1-3); localHits != 0 {
+		t.Fatalf("the horizontal handle capsule painted at the box-local columns x=%d..%d: %d columns", localX0+3, localX1-3, localHits)
+	}
 	// Every divider's hit target lands where its seam is painted.
 	for _, divider := range seams {
 		hit, ok := paneSeamHit(area, origin, divider)
@@ -371,5 +475,48 @@ func TestSidebarPaneSeamAnchorPixelsOnTee(t *testing.T) {
 		if !hasAccessBox(tt, ui.RoleSplitter, "Conversation divider", want) {
 			t.Fatalf("divider hit box is not at window box %+v", want)
 		}
+	}
+}
+
+// A workbench FileDrag over the shell seam handle yields the pointer to the
+// conversation leaf underneath (section 4), just like a session payload: the
+// handle steps aside while the file travels and the leaf resolves its greyed
+// right band.
+func TestFileDragOverShellSeamHandleYieldsToLeaf(t *testing.T) {
+	a := testApp(t, "default")
+	a.selectSession("chat-0")
+	projectFiles(t, a)
+	a.sidebar = false
+	a.right = false
+	a.files = true
+	tt := ui.NewTester(a.View, 1900, 900)
+	tt.Frame()
+	var handle ui.Rect
+	for _, seam := range a.liveSeams() {
+		if seam.Key != string(columnFiles) {
+			continue
+		}
+		if box, ok := seamHandleHit(a.shellViewport(), worklayout.HandleSegment(seam.Line, seam.Crossings)); ok {
+			handle = box
+		}
+	}
+	if handle.W == 0 && handle.H == 0 {
+		t.Fatal("no chat/files seam handle")
+	}
+	target := ui.Point{X: handle.Center().X - 2, Y: handle.Center().Y}
+	t.Logf("handle=%+v target=%+v", handle, target)
+	from := fileRowCenter(t, tt, "go.mod")
+	tt.Press(from, 0)
+	tt.MoveTo(ui.Point{X: from.X + 8, Y: from.Y + 8})
+	tt.MoveTo(ui.Point{X: target.X + 60, Y: target.Y})
+	tt.Frame()
+	tt.MoveTo(target)
+	tt.Frame()
+	drop := a.paneDrop()
+	t.Logf("file drag over seam handle resolved %+v", drop)
+	tt.Release(target)
+	tt.Frame()
+	if !drop.Active || drop.Target != "conversation-1" || !drop.Disabled {
+		t.Errorf("FileDrag over the shell seam handle was swallowed: %+v (want the leaf's greyed right band)", drop)
 	}
 }

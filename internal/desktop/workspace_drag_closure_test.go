@@ -947,9 +947,20 @@ func TestConversationRegionTAndCrossDropPreviews(t *testing.T) {
 				}
 			}
 			row, _ := a.sessionByID(tc.row)
-			// An edge band previews the split on a leaf that can take it.
+			// An edge band previews the split on a leaf that can take it. The
+			// pointer starts on geometry this test derives itself: the leaf's
+			// box comes from worklayout.Layout and the region's window origin,
+			// and the production drop boxes must agree with it. A point
+			// computed from paneDropRects and then checked against
+			// paneDropRects would only prove the map agrees with itself.
+			wantBand := a.paneWindowRect(rects[tc.bandLeaf], origin)
 			bandRect := a.paneDropRects(a.paneRegion().tree)[tc.bandLeaf]
-			bandAt := edgeTarget(bandRect, tc.bandSide)
+			if math.Abs(bandRect.X-wantBand.X) > .01 || math.Abs(bandRect.Y-wantBand.Y) > .01 ||
+				math.Abs(bandRect.W-wantBand.W) > .01 || math.Abs(bandRect.H-wantBand.H) > .01 {
+				t.Fatalf("leaf %s drop box %+v disagrees with its laid-out window box %+v", tc.bandLeaf, bandRect, wantBand)
+			}
+			bandAt := edgeTarget(wantBand, tc.bandSide)
+			base := tt.Image()
 			dragFromSidebar(t, tt, row.Title, bandAt)
 			wantZone := zoneOfSide(tc.bandSide)
 			drop := a.paneDrop()
@@ -961,14 +972,10 @@ func TestConversationRegionTAndCrossDropPreviews(t *testing.T) {
 			if got := a.paneDrop(); !got.Visible {
 				t.Fatalf("the band preview never showed: %+v", got)
 			}
-			// paneDropRects already returns window boxes: use them as they
-			// are. Passing them through paneWindowRect again added chat.X and
-			// the title band a second time and compared the preview against a
-			// box it had made up itself.
-			leafBox := ui.Rect{X: float32(bandRect.X), Y: float32(bandRect.Y), W: float32(bandRect.W), H: float32(bandRect.H)}
-			leafBounds := worklayout.Rect{X: float64(leafBox.X), Y: float64(leafBox.Y), W: float64(leafBox.W), H: float64(leafBox.H)}
-			// The pointer point and the preview geometry speak the same window
-			// coordinates: the leaf box holds the point that resolved on it.
+			// The preview block and line are checked against the box the
+			// layout derived above, not against the drop map.
+			leafBox := ui.Rect{X: float32(wantBand.X), Y: float32(wantBand.Y), W: float32(wantBand.W), H: float32(wantBand.H)}
+			leafBounds := wantBand
 			if bandAt.X < leafBox.X || bandAt.X > leafBox.X+leafBox.W || bandAt.Y < leafBox.Y || bandAt.Y > leafBox.Y+leafBox.H {
 				t.Fatalf("the drop point %+v is outside the leaf box %+v it resolved on", bandAt, leafBox)
 			}
@@ -988,11 +995,25 @@ func TestConversationRegionTAndCrossDropPreviews(t *testing.T) {
 					t.Fatalf("the band preview line sits at y=%g, want the leaf's middle %g", got, want)
 				}
 			}
+			// The rendered frame carries the preview line's accent ink along
+			// that middle seam, so the painter and the pointer resolve in the
+			// same window geometry.
+			accentColor := design.WorkspaceDropBand(a.palette, true)
+			accent := [3]uint8{accentColor.R, accentColor.G, accentColor.B}
+			if got := newColorPixels(base, tt.Image(), line, accent, 10); got < 200 {
+				t.Fatalf("the band preview line painted %d accent pixels inside %+v, want the leaf's middle seam", got, line)
+			}
 			cancelHeldDrag(tt, bandAt)
 
-			// The center of a leaf previews a reference.
+			// The center of a leaf previews a reference, again computed from
+			// the laid-out window box.
+			wantCenter := a.paneWindowRect(rects[tc.centerLeaf], origin)
 			centerRect := a.paneDropRects(a.paneRegion().tree)[tc.centerLeaf]
-			centerAt := ui.Point{X: float32(centerRect.X + centerRect.W/2), Y: float32(centerRect.Y + centerRect.H/2)}
+			if math.Abs(centerRect.X-wantCenter.X) > .01 || math.Abs(centerRect.Y-wantCenter.Y) > .01 ||
+				math.Abs(centerRect.W-wantCenter.W) > .01 || math.Abs(centerRect.H-wantCenter.H) > .01 {
+				t.Fatalf("leaf %s drop box %+v disagrees with its laid-out window box %+v", tc.centerLeaf, centerRect, wantCenter)
+			}
+			centerAt := ui.Point{X: float32(wantCenter.X + wantCenter.W/2), Y: float32(wantCenter.Y + wantCenter.H/2)}
 			dragFromSidebar(t, tt, row.Title, centerAt)
 			drop = a.paneDrop()
 			if !drop.Active || drop.Target != tc.centerLeaf || drop.Zone != worklayout.ZoneCenter || drop.Disabled {
@@ -1003,17 +1024,21 @@ func TestConversationRegionTAndCrossDropPreviews(t *testing.T) {
 			if got := a.paneDrop(); !got.Visible {
 				t.Fatalf("the center preview never showed: %+v", got)
 			}
-			centerBox := ui.Rect{X: float32(centerRect.X), Y: float32(centerRect.Y), W: float32(centerRect.W), H: float32(centerRect.H)}
+			centerBox := ui.Rect{X: float32(wantCenter.X), Y: float32(wantCenter.Y), W: float32(wantCenter.W), H: float32(wantCenter.H)}
 			if centerAt.X < centerBox.X || centerAt.X > centerBox.X+centerBox.W || centerAt.Y < centerBox.Y || centerAt.Y > centerBox.Y+centerBox.H {
 				t.Fatalf("the center drop point %+v is outside the leaf box %+v it resolved on", centerAt, centerBox)
 			}
 			inner, ok := dropReferenceGeometry(centerBox)
-			centerBounds := worklayout.Rect{X: float64(centerBox.X), Y: float64(centerBox.Y), W: float64(centerBox.W), H: float64(centerBox.H)}
-			if !ok || !insideLeaf(inner, centerBounds) {
+			if !ok || !insideLeaf(inner, wantCenter) {
 				t.Fatalf("the center preview box %+v left its leaf %+v", inner, centerBox)
 			}
 			if math.Abs(float64(inner.X+inner.W/2-(centerBox.X+centerBox.W/2))) > .5 || math.Abs(float64(inner.Y+inner.H/2-(centerBox.Y+centerBox.H/2))) > .5 {
 				t.Fatalf("the center preview box %+v is not centered on its leaf %+v", inner, centerBox)
+			}
+			// The rendered frame paints the center box's accent ink inside
+			// the box the layout derived.
+			if got := newColorPixels(base, tt.Image(), inner, accent, 30); got == 0 {
+				t.Fatalf("the center preview painted no accent ink inside %+v", inner)
 			}
 			cancelHeldDrag(tt, centerAt)
 
