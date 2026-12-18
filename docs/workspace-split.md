@@ -202,13 +202,14 @@ Intent = Reference(targetPane) | Split(side, kind) | Move(paneID, side) | None
 | 无障碍与键盘（§11） | 接缝分隔器角色与比例；`Ctrl+Alt+←/→` 在会话叶子间移动焦点，工具区前台显示终端时让位；布局操作的撤销栈保留 10 步（命令面板"撤销布局调整"与 `Ctrl+Alt+Z`），内容操作不入栈；`@` 选择器包含目录，键盘选中即插入目录文件引用 |
 | 退化（§12） | 窄窗（会话列宽 < 2×360）退化为单叶子显示，树本身不变，窗口变宽即恢复；减少动效下无分割动画；移动端不提供分屏 |
 | 提交时机（§4） | 接缝拖动期间工具列（终端所在列）的内容保持拖动前的尺寸，松手才按新宽度重排，因此终端只需一次 `cols/rows` 提交；侧栏与文件列每帧重排，它们的滚动不涉及 PTY |
+| 终端叶与工作区叶（§3、§5、§7、§9） | 会话列的分割树承载 `session | terminal | workspace` 三种叶：单会话叶仍是今日的单栏外观（无标题栏、无接缝），终端叶与工作区叶各带标题栏（活动标记、名称/状态图形、关闭、6 点 grip）、可激活、可关闭；终端结束或删除后叶子原位显示占位与关闭按钮，不自动重排。**拖拽源**：`workbench.TabDrag` 导出为标签 chip 的拖拽载荷（`OnTabDrag` 与 `OnFileDrag` 一样在拖拽期间让外壳接缝拖柄让出热区）；终端标签拖到任意叶边缘 → 终端叶（同一终端只在一个终端叶，已打开时该手势移动它），其他工作区标签 → 工作区叶并载入该 surface；任何叶的标题栏 grip 拖动都移动该叶。**按叶持有 surface**：每个终端/工作区叶有自己的 `workbench.State`（`leafWorkspaces`），标签、活动 surface 与滚动互不共享；`State.SetConversation` 只更新会话归属（`terminal.create`、链接配置），不切换该叶的 surface；右侧工作台仍是单实例、`SwitchSession` 行为不变。关闭叶只关闭视图（终端仅断开 stream，发 `terminal.close` 的是标签关闭而非叶关闭）。**约束**：`paneConstraints()` 注入实测终端 cell 宽度（终端 mono 字体测得并缓存），终端叶的 60 列下限与 360×280 一起参与 `SplitAt` 与落点置灰；未渲染过时 cell 宽为 0，退回终端自身 360 宽。**持久化**：`WorkspaceLayoutNode` 增加 `Terminal`、`Tabs`、`ActiveTab`（会话叶仍用 `Session`），终端叶缺 `Terminal` 或工作区标签缺 `Kind` 时整棵树拒绝；工作区叶标签变化即写盘，切项目/重启重建终端视图与工作区标签；项目删除仍由 `prunePaneLayouts` 清理。**命令面板等价入口**：`Open “<终端>” on the right`（`pane:terminal:<id>`）与 `Open a workspace on the right`（`pane:workspace`）；`pane:move` 对非会话叶同样有效且不改选中会话 |
 
 ### 15.2 未实现（含原因）
 
 | 项 | 原因 / 现状 |
 | --- | --- |
-| 终端叶子、工作区叶子作为分割树的叶子 | 外层 shell 仍是固定列链（侧栏/会话/工具/文件），把工具列拆成可编辑的叶子需要工作台按叶子渲染 surface，超出本期；`worklayout` 的 `PaneKindTerminal`/`PaneKindWorkspace` 与终端 60 列约束已就绪 |
-| 终端拖拽源 | 终端标签在工作区包内（`tabDrag` 未导出）；`PayloadTerminal` 与判定已支持，落到会话叶子边缘目前置灰 |
+| 外层 shell 仍是固定列链 | 侧栏/会话列/工具列/文件列仍是外壳的固定列；三种叶进入的是会话列内部的分割树。把外壳各列本身也变成可拖拽的树节点需要重做外壳列分配与列内工作台定位，超出本轮 |
+| 工作区叶的部分 surface 不能还原 | 布局载荷只存标签的 kind 与 id；终端、files/changes/history、文件与 diff 标签按它重建，浏览器与回复 diff 等没有稳定重建路径的标签在恢复/撤销时跳过（不改写布局里的条目） |
 | 消息条目引用 | `contracts.PromptReference` 尚无 message kind，载荷存在但叶子声明不接受 |
 | 拖动幽灵、落空回弹动画、贴角内边距、外壳明度差 | 视觉层，且外壳明度差属于暂停中的视觉一致性优化 |
 | 出向拖拽、拖到边缘自动滚动 | 规格明确不做 |
