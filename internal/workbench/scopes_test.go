@@ -118,3 +118,25 @@ func TestSwitchFlushesEnabledAutosaveAndShutdownCapturesPendingEdits(t *testing.
 		t.Fatal("disabled autosave wrote an explicit unsaved draft")
 	}
 }
+
+// A leaf state about to close hands the host the edit its autosave timer has
+// not written yet, the way switching conversation does, and a state that is
+// already closed flushes nothing (section 9).
+func TestFlushAutosavesSendsPendingEditsBeforeClose(t *testing.T) {
+	s, _, snapshot := testWorkspace(t)
+	s.snapshot.Settings.Files.Autosave = true
+	id := openableFile(snapshot).ID
+	s.OpenFile(id)
+	s.documents[id].editor.Buffer.Set("edited before close")
+	var sent []contracts.Command
+	s.Dispatch = func(command contracts.Command, _ func(error) bool) { sent = append(sent, command) }
+	s.FlushAutosaves()
+	if len(sent) != 1 || sent[0].Kind != "file.save" || sent[0].ID != id || sent[0].Text != "edited before close" {
+		t.Fatalf("flush lost the pending edit: %+v", sent)
+	}
+	_ = s.Close()
+	s.FlushAutosaves()
+	if len(sent) != 1 {
+		t.Fatalf("a closed state flushed again: %+v", sent)
+	}
+}

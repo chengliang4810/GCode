@@ -237,3 +237,58 @@ func TestSetConversationKeepsLeafSurfaces(t *testing.T) {
 		t.Fatalf("a leaf kept per-conversation buckets: %+v", s.scopes)
 	}
 }
+
+// Pulling a reply diff tab out of one workspace into another carries its diff
+// state along, and a surface no workspace can reopen from the snapshot keeps
+// its tab in the source instead of vanishing from both (section 7).
+func TestTransferTabMovesReplyDiffAndRefusesUnknownKinds(t *testing.T) {
+	s, backend, snapshot := testWorkspace(t)
+	dst := leafState(t, backend, snapshot, "leaf-dst")
+	s.OpenReplyDiff("message-1", contracts.ReplyFileChange{Path: "internal/layout.go", Before: "old\n", After: "new\n", HasDiff: true})
+	id := "reply:message-1:internal/layout.go"
+	if !s.HoldsTab("reply-diff", id) {
+		t.Fatalf("fixture tabs = %+v, want the reply diff", s.tabs)
+	}
+	diff := s.diffs[id]
+	if diff == nil {
+		t.Fatal("fixture reply diff has no diff state")
+	}
+	if !s.TransferTab(dst, "reply-diff", id) {
+		t.Fatal("the reply diff tab was not transferred")
+	}
+	if s.HoldsTab("reply-diff", id) || s.diffs[id] != nil {
+		t.Fatal("the source kept the reply diff after the transfer")
+	}
+	if !dst.HoldsTab("reply-diff", id) || dst.diffs[id] != diff {
+		t.Fatalf("destination did not take the reply diff: tabs=%+v diff=%v", dst.tabs, dst.diffs[id] != nil)
+	}
+	s.choose("session", "chat-9", "Side chat")
+	if s.TransferTab(dst, "session", "chat-9") {
+		t.Fatal("a surface no workspace can reopen was transferred")
+	}
+	if !s.HoldsTab("session", "chat-9") {
+		t.Fatal("a refused transfer took the source's tab")
+	}
+}
+
+// A file tab pulled into a workspace that already has the same file open keeps
+// both buffers: the transfer is refused instead of overwriting the document the
+// destination holds (section 7).
+func TestTransferTabRefusesToOverwriteAnOpenDocument(t *testing.T) {
+	s, backend, snapshot := testWorkspace(t)
+	dst := leafState(t, backend, snapshot, "leaf-dst")
+	file := openableFile(snapshot)
+	s.OpenFile(file.ID)
+	dst.OpenFile(file.ID)
+	s.documents[file.ID].editor.Buffer.Set("source edit")
+	dst.documents[file.ID].editor.Buffer.Set("destination edit")
+	if s.TransferTab(dst, "file", file.ID) {
+		t.Fatal("the transfer overwrote a document the destination already held")
+	}
+	if !s.HoldsTab("file", file.ID) || s.documents[file.ID].editor.Buffer.String() != "source edit" {
+		t.Fatal("a refused transfer changed the source's tab or document")
+	}
+	if got := dst.documents[file.ID].editor.Buffer.String(); got != "destination edit" {
+		t.Fatalf("destination buffer = %q, want its own edit", got)
+	}
+}

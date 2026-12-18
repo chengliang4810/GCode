@@ -1,6 +1,9 @@
 package workbench
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+)
 
 // A workspace leaf holds its own workbench state (docs/workspace-split.md
 // sections 3 and 9): the desktop gives every leaf its own State, so the two
@@ -96,6 +99,65 @@ func (s *State) reopenTab(tab TabRef) {
 	}
 }
 
+// reopenableTab reports the kinds Reopen opens from the snapshot alone: a
+// surface another workspace can be handed, and a saved layout can restore.
+// Reply diffs carry their own diff state, so Reopen skips them; a drag moves
+// that state with the tab (TransferTab) instead.
+func reopenableTab(kind string) bool {
+	switch kind {
+	case "terminal", "file", "files", "changes", "history", "diff":
+		return true
+	}
+	return false
+}
+
+// OrderTabs puts the tabs named by order first, in that order, and shows the
+// one at active among them. A tab the workspace holds that order does not name
+// stays after them in its current order; a tab order names that the workspace
+// does not hold is skipped. Undo uses it to put the tabs a drag moved out back
+// the way the snapshot had them, without reopening what is already open.
+func (s *State) OrderTabs(order []TabRef, active int) {
+	if s.closed.Load() {
+		return
+	}
+	s.quietTabs(func() {
+		tabs := make([]surface, 0, len(s.tabs))
+		used := make([]bool, len(s.tabs))
+		for _, ref := range order {
+			for i, tab := range s.tabs {
+				if used[i] || tab.kind != ref.Kind || tab.id != ref.ID {
+					continue
+				}
+				used[i] = true
+				tabs = append(tabs, tab)
+				break
+			}
+		}
+		for i, tab := range s.tabs {
+			if !used[i] {
+				tabs = append(tabs, tab)
+			}
+		}
+		s.tabs = tabs
+		if len(tabs) == 0 {
+			s.active = 0
+			return
+		}
+		selectAt := min(max(active, 0), len(tabs)-1)
+		if active >= 0 && active < len(order) {
+			for i, tab := range tabs {
+				if tab.kind == order[active].Kind && tab.id == order[active].ID {
+					selectAt = i
+					break
+				}
+			}
+		}
+		s.active = -1
+		s.selectTab(selectAt)
+	})
+	s.refreshTabs()
+}
+
 // tabIndex reports the position of one surface in the tab list, -1 when the
 // workspace does not hold it.
 func (s *State) tabIndex(kind, id string) int {
@@ -154,8 +216,11 @@ func (s *State) DetachTab(kind, id string) bool {
 // way pulling a surface out into its own leaf does: a file moves with its open
 // document, unsaved edits and autosave responsibility, so pulling a tab out
 // never drops an edit or leaves two views saving one buffer. A terminal keeps
-// running in the host and dst opens its own view of the same terminal. It
-// reports whether this workspace held the tab and dst took it.
+// running in the host and dst opens its own view of the same terminal, and a
+// reply diff carries its diff state along. A file dst already has open stays
+// where it is rather than overwriting the buffer dst holds, and so does a kind
+// no workspace can reopen from the snapshot. It reports whether this workspace
+// held the tab and dst took it.
 func (s *State) TransferTab(dst *State, kind, id string) bool {
 	if dst == nil || dst == s || s.closed.Load() || dst.closed.Load() {
 		return false
@@ -165,7 +230,8 @@ func (s *State) TransferTab(dst *State, kind, id string) bool {
 		return false
 	}
 	tab := s.tabs[i]
-	if kind == "browser" {
+	switch kind {
+	case "browser":
 		b := s.browsers[id]
 		var address, file string
 		if b != nil {
@@ -179,38 +245,59 @@ func (s *State) TransferTab(dst *State, kind, id string) bool {
 		}
 		dst.openBrowser(address)
 		return true
-	}
-	if kind != "file" {
-		if !s.DetachTab(kind, id) {
+	case "file":
+		if dst.tabIndex(kind, id) >= 0 || dst.documents[id] != nil {
+			// The destination already has its own view of this file: moving the
+			// document over it would drop one of the two buffers.
 			return false
 		}
-		dst.Reopen([]TabRef{{Kind: kind, ID: id}}, 0)
-		return true
-	}
-	d := s.documents[id]
-	if d != nil {
-		if d.autosave != nil {
-			d.autosave.Stop()
-			d.autosave = nil
+		d := s.documents[id]
+		if d != nil {
+			if d.autosave != nil {
+				d.autosave.Stop()
+				d.autosave = nil
+			}
+			d.reloadOpen.Set(false)
+			if s.pendingClose.Peek() == id {
+				s.pendingClose.Set("")
+			}
+			delete(s.documents, id)
+			dst.documents[id] = d
 		}
-		d.reloadOpen.Set(false)
-		if s.pendingClose.Peek() == id {
-			s.pendingClose.Set("")
-		}
-		delete(s.documents, id)
-		dst.documents[id] = d
-	}
-	s.removeTab(i)
-	if at := dst.tabIndex(kind, id); at < 0 {
+		s.removeTab(i)
 		dst.tabs = append(dst.tabs, tab)
 		dst.quietTabs(func() { dst.selectTab(len(dst.tabs) - 1) })
-	} else {
-		dst.quietTabs(func() { dst.selectTab(at) })
+		dst.refreshTabs()
+		if d != nil {
+			dst.scheduleAutosave(id)
+		}
+		return true
+	case "reply-diff":
+		d := s.diffs[id]
+		if d == nil && dst.diffs[id] == nil {
+			return false
+		}
+		s.removeTab(i)
+		delete(s.diffs, id)
+		if at := dst.tabIndex(kind, id); at >= 0 {
+			dst.quietTabs(func() { dst.selectTab(at) })
+		} else {
+			dst.tabs = append(dst.tabs, tab)
+			dst.quietTabs(func() { dst.selectTab(len(dst.tabs) - 1) })
+		}
+		if d != nil && dst.diffs[id] == nil {
+			if dst.diffs == nil {
+				dst.diffs = map[string]*editor.DiffState{}
+			}
+			dst.diffs[id] = d
+		}
+		dst.refreshTabs()
+		return true
 	}
-	dst.refreshTabs()
-	if d != nil {
-		dst.scheduleAutosave(id)
+	if !reopenableTab(kind) || !s.DetachTab(kind, id) {
+		return false
 	}
+	dst.Reopen([]TabRef{{Kind: kind, ID: id}}, 0)
 	return true
 }
 

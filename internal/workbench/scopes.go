@@ -101,6 +101,20 @@ func (s *State) currentAutosaves() []contracts.Command {
 	return documentAutosaves(s.documents)
 }
 
+// FlushAutosaves hands the host the edits whose autosave timer has not fired
+// yet, the way switching conversation does before a scope leaves the screen. A
+// leaf state calls it before it closes, so a project switch or a closed leaf
+// never drops an edit that reached neither a save nor its timer: closing the
+// state only stops the timers (docs/workspace-split.md section 9).
+func (s *State) FlushAutosaves() {
+	if s.closed.Load() {
+		return
+	}
+	for _, command := range s.currentAutosaves() {
+		s.command(command)
+	}
+}
+
 func documentAutosaves(documents map[string]*document) []contracts.Command {
 	var commands []contracts.Command
 	for id, d := range documents {
