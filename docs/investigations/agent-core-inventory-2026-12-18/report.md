@@ -74,25 +74,25 @@
 | 删除 `engine/hook_runtime.go` 白名单中的 `EnterPlanMode`、`ExitPlanMode`、`LocalMemoryRecall`、`VaultHttpFetch` | 四个工具在本仓库不存在，永远匹配不到 |
 | 合并 24 个小文件到同主题文件（见 §3） | 纯移动，无行为变化；三包测试通过 |
 | 提取 `Engine.chinese()` 替换 5 个文件里的 8 处 `Language == "zh-CN"` 重复判断 | 行为等价，减少重复条件 |
+| 删除 17 个运行期从未构造的 Hook 事件（`Setup`、`InstructionsLoaded`、`PermissionDenied`、`Notification`、`TaskCreated`、`TaskCompleted`、`ConfigChange`、`CwdChanged`、`DirectoryAdded`、`FileChanged`、`WorktreeCreate`、`WorktreeRemove`、`PreModelSwitch`、`PostModelSwitch`、`Elicitation`、`ElicitationResult`、`SessionEnd`），连同专属输入/输出字段、`WorktreeCreate`/`Elicitation` 分支与测试 | 运行时代码没有构造这些事件的 `HookInput` 点；`HookEvents()` 从 32 降到 15。同步更新 `docs/hooks.md`。 |
+| 新增 `contracts.HookEventSpec` / `HookEventSpecFor` 事件表：匹配字段、matcher 忽略/窄匹配、handler 支持（http/prompt/agent）、`additionalContext`、顶层 `decision`、观测/清 continue/清 systemMessage、退出码 2 语义、`if` 条件、`EnvFile`、失败不阻断与默认超时集中一处；`contracts.HookTypeSupported`/`HookMatches` 与 agent 各文件改为查表 | 原来 5 个文件里各写一份事件列表；事件表只有 15 行数据。 |
+| 删除 `agent.ScopeResourceWrites`/`fileTool.resourceRoot`（含专用测试）；删 `agent.RunToolSet`，测试改用 `RunToolSetWithTasks` | 生产代码无调用，全部属死 API |
+| 统一手动与自动折叠：`foldPlan`/`foldRange`/`prepareFold`/`withSummary`/`transcript` 与边界函数收进新文件 `agent/fold.go`；`Compact` 与 `planAutomaticFold` 共用 `prepareFold`；`ordinaryCompactionBoundary` 改为只算切点的 `ordinaryCompactCut`；`retainUserInputs` 移入共享文件 | 一份投影规则（保护最近 8 条、保留最新输入与图片引用、idle todo 快照替换、goal todo 单独保留）；手动摘要材料与指令保持不变 |
 
-### 2.2 建议直接删（运行期永不可达）
+### 2.2 已实施：删除运行期不可达代码
 
-1. **17 个从未触发的 Hook 事件**。`HookEvents()` 定义了 32 个事件，但运行时代码实际构造
-   `HookInput` 的只有 15 个：`SessionStart`、`UserPromptSubmit`、`UserPromptExpansion`、
-   `MessageDisplay`、`PreToolUse`、`PermissionRequest`、`PostToolUse`、`PostToolUseFailure`、
-   `PostToolBatch`、`SubagentStart`、`SubagentStop`（由 `Stop` 改名）、`Stop`、`StopFailure`、
-   `PreCompact`、`PostCompact`。以下 17 个只在契约、支持矩阵、输出解析里出现，没有任何构造点：
-   `Setup`、`InstructionsLoaded`、`PermissionDenied`、`Notification`、`TaskCreated`、`TaskCompleted`、
-   `ConfigChange`、`CwdChanged`、`DirectoryAdded`、`FileChanged`、`WorktreeCreate`、`WorktreeRemove`、
-   `PreModelSwitch`、`PostModelSwitch`、`Elicitation`、`ElicitationResult`、`SessionEnd`。
-   删它们会同时删掉 `contracts/hooks.go` 的矩阵分支、`agent/hook_output.go` 的专门解析、
-   `agent/hook_execute.go` 的默认超时/失败阻断分支、`agent/hook_condition.go` 的分支与对应测试。
-   **不删**也不会触发，只是白占代码与契约面。
-2. **`agent.ScopeResourceWrites` / `fileTool.resourceRoot`**。生产代码已无调用（team 功能移除后），
-   只有 `tools_test.go` 的一个用例。若确认不再需要“把技能资源目录纳入 Write/Edit 白名单”，
-   连同该测试一并删除。
-3. **`agent.RunToolSet`**。生产代码只需 `RunToolSetWithTasks`；`RunToolSet` 仅是测试用包装。
-   可以让测试改用后者并删除包装。
+1. **17 个从未触发的 Hook 事件已删除**。`HookEvents()` 现声明 15 个可达事件（原 32 个）：
+   `SessionStart`、`UserPromptSubmit`、`UserPromptExpansion`、`MessageDisplay`、
+   `PreToolUse`、`PermissionRequest`、`PostToolUse`、`PostToolUseFailure`、`PostToolBatch`、
+   `SubagentStart`、`SubagentStop`、`Stop`、`StopFailure`、`PreCompact`、`PostCompact`。
+   同步删掉契约常量、`HookTypeSupported`/`HookMatches` 分支、`agent/hook_output.go` 的解析
+   （PermissionDenied 的 `retry`、WorktreeCreate 的路径输出、Elicitation 的 action/content）、
+   `hook_execute.go` 的 SessionEnd 超时/WorktreeCreate 处理、`hook_condition.go` 的 PermissionDenied
+   分支、相关 `HookInput`/`HookResult` 专属字段和测试。`docs/hooks.md` 已同步。
+2. **`agent.ScopeResourceWrites` / `fileTool.resourceRoot` 已删除**。`Write`/`Edit` 现在只允许
+   工作目录与项目记忆目录；`tools_test.go` 的专用用例一并删除。
+3. **`agent.RunToolSet` 已删除**。生产与测试统一使用 `RunToolSetWithTasks`（后台任务、
+   change capture、tool presentation 测试已改用后者）。
 
 ### 2.3 建议删/移出内核（需拍板，规模大）
 
@@ -105,15 +105,20 @@
 | 非内核观测与派生功能 | `application_usage.go`、`metrics.go`、`performance.go`、`persistence_statistics.go` | 统计/缓存可移到独立层，内核只保留运行所需 |
 | 多数据根、工作树、终端、链接文件 | `locations*.go`、`worktree.go`、`terminal*.go`、`linked_files.go` | 宿主功能，与模型/工具循环解耦，可拆出 |
 
-### 2.4 建议后续合并（功能不变但重构面较大）
+### 2.4 已实施的合并与剩余
 
-- 手动 `Compact` 与自动 `automaticCompact` 的两次 fold 计划（`ordinaryCompactionBoundary` vs
-  `planAutomaticFold`）目前规则不同；统一为一份“折叠范围与摘要材料”实现。
-- Hook 事件属性（可控制/观测/可注入上下文/可接收上下文/顶层 decision/可用 handler）目前散落在
-  `contracts/hooks.go`、`agent/hook_output.go`、`agent/hook_execute.go`、`agent/hook_condition.go`、
-  `agent/hooks.go` 五处，各有一份事件列表。可收拢为一张事件元数据表。
-- `engine/patch.go` 的 `patchDomainTable` 与 `commands.go` 的命令分支、`contracts/command.go` 的
-  命令校验三处各维护一遍命令元数据。
+- **已实施**：手动 `Compact` 与自动 `automaticCompact` 共用一份折叠投影规则。新文件
+  `internal/agent/fold.go` 持有 `foldRange`/`foldPlan`/`prepareFold`/`withSummary`/`transcript`、
+  边界函数（`foldableEnd`、`ordinaryCompactCut`、`contextBoundary`、`latestContextInput`）与
+  `retainUserInputs`。`Compact` 用 `prepareFold(history, {0, cut}, goalInputID)` 构造投影，
+  `planAutomaticFold` 用 `prepareFold(history, span, "")`；`ordinaryCompactionBoundary` 缩减为
+  只返回切点的 `ordinaryCompactCut`。手动摘要材料与指令不变；手动路径也获得统一的
+  “fold 范围内已保留最新用户输入” 提示头和 todo 快照替换规则。
+- **已实施**：Hook 事件性质集中到 `contracts.HookEventSpec` 一张表（15 行），
+  `contracts.HookTypeSupported`/`HookMatches` 与 `agent` 的 `hook_output.go`、`hook_execute.go`、
+  `hook_condition.go`、`hooks.go` 均按表读取，不再各自维护事件列表。
+- 待后续：`engine/patch.go` 的 `patchDomainTable` 与 `commands.go` 的命令分支、
+  `contracts/command.go` 的命令校验三处各维护一遍命令元数据。
 
 ## 3. 已完成的文件合并
 
@@ -142,11 +147,14 @@
 
 ## 4. 验证
 
-- `go test ./internal/agent`：通过（7.7s）。
-- `go test ./internal/engine`：通过（139s）。首次重跑时 `TestPatchSitesNameRegisteredDomains`
-  因 `provider_model_fetch.go` 并入 `provider_checks.go` 后 `residualSites` 仍按旧文件名登记而失败；
-  同一门禁的登记表已改为 `provider_checks.go: 4`，补丁站点门禁与全包复跑通过。
-- `go test ./internal/model`：基线通过（0.5s）；本次未改 model 包。
-- `go build ./internal/...`、`go vet ./internal/agent ./internal/engine ./internal/model`、`gofmt -l`：通过。
+- `go test ./internal/agent`：通过（7.5s，压缩统一与 Hook 事件删除后）。
+- `go test ./internal/contracts`：通过（0.03s，`HookEvents()` 15 个事件）。
+- `go test ./internal/engine`：通过（123s，含 `agent.Compact` 与 Hook 运行时回归）。此前一次
+  `TestPatchSitesNameRegisteredDomains` 因文件合并后 `residualSites` 旧文件名登记失败，
+  登记已改为 `provider_checks.go: 4`，复跑通过。
+- `go test ./internal/model`：通过（0.5s）；本轮未改 model 包。
+- `go test ./internal/desktop -run TestHookEditor -count=1`：通过（Hook 编辑器事件目录遍历新的 15 个事件）。
+- `go build ./...`、`go vet ./internal/agent ./internal/contracts ./internal/engine ./internal/desktop`、
+  `gofmt -l`：通过。
 - 工作树中同时存在他人未提交的 desktop / mobile / i18n 改动，本次未触碰，也未用它们作为证据。
-- 未运行：全仓 `go test ./...`（含桌面并行改动）与 `-race`；待合并建议确认后再补。
+- 未运行：全仓 `go test ./...`（含桌面并行改动）与 `-race`。
