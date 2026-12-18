@@ -47,45 +47,52 @@ func (a *App) restoreCanvasTarget() {
 	if syntheticCloud {
 		pickedDevice = target.ProjectDeviceID
 	}
-	a.projectID, a.deviceID, a.branch = target.ProjectID, pickedDevice, ""
-	if target.ProjectID == "" {
-		return
-	}
-	projects := slices.Clone(a.state.Projects)
-	slices.SortFunc(projects, func(x, y contracts.Project) int {
-		if order := cmp.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name)); order != 0 {
-			return order
-		}
-		return cmp.Compare(x.ID, y.ID)
-	})
-	var picked *contracts.Project
-	for i := range projects {
-		if projects[i].ID == target.ProjectID {
-			picked = &projects[i]
-			break
-		}
-	}
-	if picked == nil {
+	project, device, branch := "", pickedDevice, ""
+	if target.ProjectID != "" {
+		projects := slices.Clone(a.state.Projects)
+		slices.SortFunc(projects, func(x, y contracts.Project) int {
+			if order := cmp.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name)); order != 0 {
+				return order
+			}
+			return cmp.Compare(x.ID, y.ID)
+		})
+		var picked *contracts.Project
 		for i := range projects {
-			if projects[i].DeviceID == pickedDevice {
+			if projects[i].ID == target.ProjectID {
 				picked = &projects[i]
 				break
 			}
 		}
-		if picked == nil && len(projects) > 0 {
-			picked = &projects[0]
+		if picked == nil {
+			for i := range projects {
+				if projects[i].DeviceID == pickedDevice {
+					picked = &projects[i]
+					break
+				}
+			}
+			if picked == nil && len(projects) > 0 {
+				picked = &projects[0]
+			}
+		}
+		if picked != nil {
+			project, branch = picked.ID, picked.Branch
+			// Effective device follows the chosen project's host. Only the same
+			// project/host may retain its synthetic Cloud checkout display.
+			device = picked.DeviceID
+			if syntheticCloud && picked.ID == target.ProjectID && picked.DeviceID == target.ProjectDeviceID {
+				device = target.DeviceID
+			}
 		}
 	}
-	a.projectID, a.branch = "", ""
-	if picked != nil {
-		a.projectID, a.branch = picked.ID, picked.Branch
-		// Effective device follows the chosen project's host. Only the same
-		// project/host may retain its synthetic Cloud checkout display.
-		a.deviceID = picked.DeviceID
-		if syntheticCloud && picked.ID == target.ProjectID && picked.DeviceID == target.ProjectDeviceID {
-			a.deviceID = target.DeviceID
-		}
+	// Returning to the canvas can name another project than the one on screen:
+	// that is a project switch like the picker's, so the layout being left is
+	// saved and the target project's own tree opens (section 9). The selection
+	// has not settled yet; the conversation on screen only holds the entered
+	// leaf until setSelectedSession puts the canvas there.
+	if project != a.projectID {
+		a.switchPaneLayout(project, false)
 	}
+	a.deviceID, a.branch = device, branch
 }
 
 // TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]

@@ -897,3 +897,102 @@ func TestConversationRegionAtLargeText(t *testing.T) {
 		}
 	}
 }
+
+// The new-conversation canvas belongs to the project the canvas target
+// remembered: returning to it from another project's conversation is a project
+// switch like the picker's, so the window lands on that project's own tree and
+// neither project's saved layout is written over the other's (section 9).
+func TestCanvasReturnRestoresTheProjectLayout(t *testing.T) {
+	a := testApp(t, "default")
+	tt := ui.NewTester(a.View, 1600, 880)
+	a.sidebar = false
+	tt.Frame()
+	// Starting on the fieldnotes canvas and opening its two conversations
+	// remembers fieldnotes as the canvas target and saves its two leaves.
+	a.selectSession("chat-0")
+	tt.Frame()
+	a.openSessionBeside("chat-1")
+	tt.Frame()
+	if a.projectID != "fieldnotes" {
+		t.Fatalf("the fixture started on project %q, want fieldnotes", a.projectID)
+	}
+	leaves := worklayout.Leaves(a.paneRegion().tree)
+	if len(leaves) != 2 {
+		t.Fatalf("fieldnotes opened %d leaves, want 2", len(leaves))
+	}
+	// Picking gcode's conversation leaves fieldnotes with the two-leaf tree
+	// it showed, saved under fieldnotes' own key.
+	a.selectSession("chat-6")
+	tt.Frame()
+	if a.projectID != "gcode" {
+		t.Fatalf("selecting gcode's conversation stayed on %q", a.projectID)
+	}
+	left, ok := a.state.Settings.WorkspaceLayouts["fieldnotes"]
+	if !ok {
+		t.Fatal("leaving fieldnotes saved no layout")
+	}
+	if tree := mustDecode(t, left); len(worklayout.Leaves(tree)) != 2 {
+		t.Fatalf("fieldnotes saved %d leaves when the window left it, want 2", len(worklayout.Leaves(tree)))
+	}
+	if _, sessions, ok := decodePaneLayout(left.Root); !ok || sessions[leaves[0].ID] != "chat-0" || sessions[leaves[1].ID] != "chat-1" {
+		t.Fatalf("leaving fieldnotes saved conversations %v, want chat-0 and chat-1", sessions)
+	}
+	// The canvas is in fieldnotes: returning to it switches projects, draws
+	// fieldnotes' own two leaves, and puts the canvas in the active leaf.
+	a.selectSession("")
+	tt.Frame()
+	if a.projectID != "fieldnotes" {
+		t.Fatalf("the canvas returned to project %q, want fieldnotes", a.projectID)
+	}
+	if a.sessionID != "" {
+		t.Fatalf("the canvas kept session %q selected", a.sessionID)
+	}
+	back := worklayout.Leaves(a.paneRegion().tree)
+	if len(back) != 2 || back[0].ID != leaves[0].ID || back[1].ID != leaves[1].ID {
+		t.Fatalf("the canvas drew leaves %v on fieldnotes, want fieldnotes' %v", back, leaves)
+	}
+	if got := a.paneSession(back[0].ID); got != "chat-0" {
+		t.Fatalf("the canvas replaced leaf %s's conversation with %q, want chat-0", back[0].ID, got)
+	}
+	if got := a.paneSession(back[1].ID); got != "" {
+		t.Fatalf("the active leaf %s shows %q, want the canvas", back[1].ID, got)
+	}
+	// gcode keeps the single leaf it showed, and going back to the canvas
+	// did not rewrite fieldnotes' stored conversations.
+	right, ok := a.state.Settings.WorkspaceLayouts["gcode"]
+	if !ok {
+		t.Fatal("leaving gcode for the canvas saved no layout")
+	}
+	if tree := mustDecode(t, right); len(worklayout.Leaves(tree)) != 1 {
+		t.Fatalf("gcode saved %d leaves, want the single leaf it showed", len(worklayout.Leaves(tree)))
+	}
+	kept, ok := a.state.Settings.WorkspaceLayouts["fieldnotes"]
+	if !ok {
+		t.Fatal("returning to the canvas dropped fieldnotes' layout")
+	}
+	if _, sessions, ok := decodePaneLayout(kept.Root); !ok || sessions[leaves[0].ID] != "chat-0" || sessions[leaves[1].ID] != "chat-1" {
+		t.Fatalf("returning to the canvas rewrote fieldnotes' saved conversations: %v", sessions)
+	}
+	// The picker then switches to gcode: the window draws gcode's single
+	// conversation, and fieldnotes still stores its own two-leaf tree.
+	a.selectComposerProject(projectBy(t, a, "gcode"))
+	tt.Frame()
+	if a.projectID != "gcode" {
+		t.Fatalf("the picker landed on %q, want gcode", a.projectID)
+	}
+	opened := worklayout.Leaves(a.paneRegion().tree)
+	if len(opened) != 1 || a.paneSession(opened[0].ID) != "chat-6" {
+		t.Fatalf("gcode opened %v, want its single chat-6 leaf", opened)
+	}
+	final, ok := a.state.Settings.WorkspaceLayouts["fieldnotes"]
+	if !ok {
+		t.Fatal("switching to gcode dropped fieldnotes' layout")
+	}
+	tree, sessions, ok := decodePaneLayout(final.Root)
+	if !ok || len(worklayout.Leaves(tree)) != 2 {
+		t.Fatalf("switching to gcode wrote %v under fieldnotes' key, want fieldnotes' two leaves", tree)
+	}
+	if sessions[leaves[0].ID] != "chat-0" {
+		t.Fatalf("switching to gcode lost fieldnotes' chat-0 leaf: %v", sessions)
+	}
+}

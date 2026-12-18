@@ -303,7 +303,8 @@ func (a *App) sessionInPane(session string) bool {
 // written when the change ends elsewhere (commitPaneStructure, commitPaneLayout
 // and switchPaneLayout), not here: selecting a conversation also runs outside a
 // window's handler, where writing the settings store would wake the window's
-// bindings without one.
+// bindings without one. A save asked for inside an applied snapshot is held in
+// paneSavePending and flushed once the apply returns (see savePaneLayout).
 func (a *App) rememberPaneSelection(session string) {
 	region := a.panes
 	if region == nil {

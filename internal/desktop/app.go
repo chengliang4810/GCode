@@ -217,10 +217,14 @@ type App struct {
 	dropTiming          paneDropTiming
 	// applying marks a snapshot being applied to the window. Writing the
 	// settings store dispatches settings.update, whose reply re-enters apply
-	// with the host's snapshot; a layout switch inside an apply therefore
-	// leaves the project being left for its next settled change instead of
-	// writing settings in the middle of the read-back.
+	// with the host's snapshot, so a layout change inside an apply is held in
+	// paneSavePending instead and flushed once the outer apply returns.
 	applying bool
+	// paneSavePending holds the layout entries savePaneLayout could not write
+	// while a snapshot was being applied: each entry keeps the project it
+	// belongs to, because the project on screen may have changed by the time
+	// the apply ends.
+	paneSavePending map[string]contracts.WorkspaceLayout
 	// touchInput reports a pointing device that cannot hover, captured when
 	// the shell is made so a leaf's grip binding never reads ui.Current().
 	touchInput bool
@@ -470,7 +474,7 @@ func (a *App) AttachDeviceView(win *mygo.Window) {
 		// A file drag held while the window loses the focus never sees its
 		// release; the signal goes with the focus so the shell's seam
 		// handles come back instead of staying hidden for good.
-		win.OnBlur(func() { win.Update(func() { a.setFileDragActive(false) }) }))
+		win.OnBlur(func() { win.Update(func() { a.fileDragFocusLost() }) }))
 
 	_ = a.workspace.Close()
 	a.workspace = workbench.New(win, a.service)
@@ -673,7 +677,12 @@ func (a *App) apply(s contracts.Snapshot) {
 func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 	previousApplying := a.applying
 	a.applying = true
-	defer func() { a.applying = previousApplying }()
+	defer func() {
+		a.applying = previousApplying
+		if !a.applying {
+			a.flushPaneLayoutSaves()
+		}
+	}()
 	defer a.refreshSidebarRows()
 	selectedID := a.sessionID
 	selectedExists := selectedID != "" && a.hasSession(selectedID)

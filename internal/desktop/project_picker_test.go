@@ -3,10 +3,12 @@ package desktop
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
 	"gcode/internal/contracts"
+	"gcode/internal/worklayout"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -447,4 +449,112 @@ func TestExplorerAndOfflinePickerEvidence(t *testing.T) {
 	tt.Key(0, ui.KeyEnter)
 	tt.Key(0, ui.KeyEnter)
 	captureWorkbenchAudit(t, tt, "project-offline-error-900")
+}
+
+// splitFieldnotesForProjectCreate opens two conversation leaves in fieldnotes
+// and focuses the first one again, so the live active leaf and the saved
+// active leaf disagree the way a user's focus change leaves them.
+func splitFieldnotesForProjectCreate(t *testing.T) (*App, *ui.Tester, []worklayout.Leaf) {
+	t.Helper()
+	a := testApp(t, "default")
+	tt := ui.NewTester(a.View, 1600, 880)
+	a.sidebar = false
+	tt.Frame()
+	a.selectSession("chat-0")
+	tt.Frame()
+	a.openSessionBeside("chat-1")
+	tt.Frame()
+	leaves := worklayout.Leaves(a.paneRegion().tree)
+	if len(leaves) != 2 {
+		t.Fatalf("fixture opened %d leaves, want 2", len(leaves))
+	}
+	// The split focused its new leaf; focus the first leaf again so its
+	// conversation is what the live layout shows while the store still holds
+	// the tree the split saved.
+	a.selectSession("chat-0")
+	if a.paneRegion().active != leaves[0].ID {
+		t.Fatalf("focus stayed on %q, want %q", a.paneRegion().active, leaves[0].ID)
+	}
+	return a, tt, leaves
+}
+
+// Creating a project leaves the project being left the tree it showed: the
+// active leaf keeps its conversation instead of the canvas the new-project
+// navigation put there (section 9).
+func TestCreatedProjectKeepsLeftProjectsActiveConversation(t *testing.T) {
+	a, tt, leaves := splitFieldnotesForProjectCreate(t)
+	if before := a.state.Settings.WorkspaceLayouts["fieldnotes"]; before.Active != string(leaves[1].ID) {
+		t.Fatalf("fixture saved Active=%q, want the split's %q", before.Active, leaves[1].ID)
+	}
+	request := contracts.ProjectCreate{DeviceID: "remote", Path: "/created-left-layout", Name: "Created"}
+	project := contracts.Project{ID: "created-left", DeviceID: request.DeviceID, Path: request.Path, Name: request.Name, Branch: "feature"}
+	a.state.Projects = append(a.state.Projects, project)
+	stabilizeFixtureSnapshot(t, a)
+	a.newProject.submission, a.newProject.submissionID = &request, "create"
+	a.projectDialogSignal().Set(true)
+	a.projectCommandFinished(contracts.Command{Kind: "project.create", ID: "create", ProjectCreate: &request}, nil)
+	tt.Frame()
+	if a.projectID != project.ID || a.sessionID != "" || a.route != "chat" {
+		t.Fatalf("the created project did not open its canvas: project=%q session=%q route=%q", a.projectID, a.sessionID, a.route)
+	}
+	saved := a.state.Settings.WorkspaceLayouts["fieldnotes"]
+	if saved.Active != string(leaves[0].ID) {
+		t.Fatalf("the left project saved Active=%q, the live active leaf was %q", saved.Active, leaves[0].ID)
+	}
+	tree, sessions, ok := decodePaneLayout(saved.Root)
+	if !ok || len(worklayout.Leaves(tree)) != 2 {
+		t.Fatalf("the left project saved tree %v, want its two leaves", tree)
+	}
+	if sessions[leaves[0].ID] != "chat-0" || sessions[leaves[1].ID] != "chat-1" {
+		t.Fatalf("the left project saved conversations %v, want chat-0 and chat-1", sessions)
+	}
+}
+
+// Creating a project whose snapshot arrives inside an apply still saves the
+// layout being left: the settings store cannot be written in the middle of the
+// read-back, so the entry is held in paneSavePending and flushed once the
+// apply returns, and the saved tree is the one the window left.
+func TestCreatedProjectInsideApplyFlushesTheLeftLayout(t *testing.T) {
+	a, tt, leaves := splitFieldnotesForProjectCreate(t)
+	liveRoot := encodePaneLayout(a.paneRegion().tree, a.paneRegion().sessions)
+	liveActive := string(a.paneRegion().active)
+	request := contracts.ProjectCreate{DeviceID: "remote", Path: "/created-apply-layout", Name: "Created Apply"}
+	project := contracts.Project{ID: "created-apply", DeviceID: request.DeviceID, Path: request.Path, Name: request.Name, Branch: "feature"}
+	a.newProject.submission, a.newProject.submissionID = &request, "create"
+	a.projectDialogSignal().Set(true)
+	// The reply reaches the picker before the snapshot carrying the project's
+	// ID: the request is remembered and nothing is selected yet.
+	a.projectCommandFinished(contracts.Command{Kind: "project.create", ID: "create", ProjectCreate: &request}, nil)
+	if a.newProject.created == nil || a.projectID != "fieldnotes" {
+		t.Fatalf("a reply without the project selected something early: created=%+v project=%q", a.newProject.created, a.projectID)
+	}
+	// The snapshot that carries the project arrives through apply.
+	next := contracts.CloneSnapshot(a.state)
+	next.Projects = append(next.Projects, project)
+	next.Revision++
+	a.apply(next)
+	tt.Frame()
+	if a.projectID != project.ID || a.sessionID != "" {
+		t.Fatalf("the applied snapshot did not open the created project's canvas: project=%q session=%q", a.projectID, a.sessionID)
+	}
+	if len(a.paneSavePending) != 0 {
+		t.Fatalf("the apply left %d layout saves pending", len(a.paneSavePending))
+	}
+	saved, ok := a.state.Settings.WorkspaceLayouts["fieldnotes"]
+	if !ok {
+		t.Fatal("the apply dropped the left project's layout")
+	}
+	if saved.Active != liveActive {
+		t.Fatalf("saved Active=%q, the live active leaf when leaving was %q", saved.Active, liveActive)
+	}
+	if !reflect.DeepEqual(saved.Root, liveRoot) {
+		t.Fatalf("saved tree %+v differs from the live tree the window left %+v", saved.Root, liveRoot)
+	}
+	tree, sessions, ok := decodePaneLayout(saved.Root)
+	if !ok || len(worklayout.Leaves(tree)) != 2 {
+		t.Fatalf("the apply saved tree %v, want the two leaves the window left", tree)
+	}
+	if sessions[leaves[0].ID] != "chat-0" || sessions[leaves[1].ID] != "chat-1" {
+		t.Fatalf("the apply saved conversations %v, want chat-0 and chat-1", sessions)
+	}
 }

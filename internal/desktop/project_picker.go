@@ -390,13 +390,23 @@ func (a *App) selectCreatedProject() {
 			continue
 		}
 		a.newProject.created = nil
+		// The created project is an explicit destination: a canvas target
+		// remembered for the project being left must not pull the window back
+		// while the new project opens its canvas (see selectComposerProject).
+		a.canvasTarget = nil
+		// The project being left keeps the tree it shows: write it while its
+		// active leaf still holds its conversation, because navigating to the
+		// canvas below replaces that conversation with the canvas (section 9).
+		a.savePaneLayout()
 		// A command reply can precede the snapshot carrying the project's ID.
 		// Leave existing conversations intact and target the new-chat canvas.
 		a.navigate("chat")
-		// The project being left keeps its layout; the new one has none yet,
-		// so it opens on the new-conversation canvas.
+		// The new project has no layout yet, so it opens on the
+		// new-conversation canvas. The left project was already written
+		// above, so the canvas the navigation settled in its active leaf is
+		// not saved over the tree it showed.
 		a.deviceID, a.branch = project.DeviceID, project.Branch
-		a.switchPaneLayout(project.ID, true)
+		a.switchPaneLayoutSaved(project.ID, true, true)
 		a.projectMenuSignal().Set(false)
 		a.deviceMenuSignal().Set(false)
 		a.branchMenu = false

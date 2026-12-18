@@ -108,26 +108,97 @@ func (a *App) restorePaneLayout(snapshot paneLayoutSnapshot) {
 	a.savePaneLayout()
 }
 
-// savePaneLayout writes the current tree into this project's saved layout. A
-// change that left the saved tree as it was writes nothing: the store hears of
-// a layout once its change ends, not on every step of it.
-func (a *App) savePaneLayout() {
+// paneLayoutEntry is the saved shape of the region on screen for the project
+// the window belongs to.
+func (a *App) paneLayoutEntry() (contracts.WorkspaceLayout, bool) {
 	if a.projectID == "" || a.panes == nil || a.panes.tree == nil {
-		return
+		return contracts.WorkspaceLayout{}, false
 	}
-	layout := contracts.WorkspaceLayout{
+	return contracts.WorkspaceLayout{
 		Version: contracts.WorkspaceLayoutVersion,
 		Root:    encodePaneLayout(a.panes.tree, a.panes.sessions),
 		Active:  string(a.panes.active),
+	}, true
+}
+
+// savedPaneLayout reports the entry a project has, including one a save held
+// back during an apply has not written yet.
+func (a *App) savedPaneLayout(project string) (contracts.WorkspaceLayout, bool) {
+	if layout, ok := a.paneSavePending[project]; ok {
+		return layout, true
 	}
-	if saved, ok := a.state.Settings.WorkspaceLayouts[a.projectID]; ok && reflect.DeepEqual(saved, layout) {
+	layout, ok := a.state.Settings.WorkspaceLayouts[project]
+	return layout, ok
+}
+
+// savePaneLayout writes the current tree into this project's saved layout. A
+// change that left the saved tree as it was writes nothing: the store hears of
+// a layout once its change ends, not on every step of it. While a snapshot is
+// being applied the entry goes to paneSavePending instead: writing the
+// settings store would re-enter apply in the middle of the read-back, and
+// dropping it would lose the layout being left (see App.applying).
+func (a *App) savePaneLayout() {
+	layout, ok := a.paneLayoutEntry()
+	if !ok {
+		return
+	}
+	if saved, found := a.savedPaneLayout(a.projectID); found && reflect.DeepEqual(saved, layout) {
+		return
+	}
+	if a.applying {
+		if a.paneSavePending == nil {
+			a.paneSavePending = map[string]contracts.WorkspaceLayout{}
+		}
+		a.paneSavePending[a.projectID] = layout
+		return
+	}
+	a.writePaneLayout(a.projectID, layout)
+}
+
+// writePaneLayout stores one project's layout and tells the settings store
+// once.
+func (a *App) writePaneLayout(project string, layout contracts.WorkspaceLayout) {
+	if project == "" {
 		return
 	}
 	if a.state.Settings.WorkspaceLayouts == nil {
 		a.state.Settings.WorkspaceLayouts = map[string]contracts.WorkspaceLayout{}
 	}
-	a.state.Settings.WorkspaceLayouts[a.projectID] = layout
+	a.state.Settings.WorkspaceLayouts[project] = layout
 	a.saveSettings()
+}
+
+// flushPaneLayoutSaves writes the layouts savePaneLayout held back while a
+// snapshot was being applied. It runs once the outermost apply has returned,
+// so the settings write is no longer inside a read-back.
+func (a *App) flushPaneLayoutSaves() {
+	if len(a.paneSavePending) == 0 {
+		return
+	}
+	pending := a.paneSavePending
+	a.paneSavePending = nil
+	changed := false
+	for project, layout := range pending {
+		if project == "" {
+			continue
+		}
+		if saved, ok := a.state.Settings.WorkspaceLayouts[project]; ok && reflect.DeepEqual(saved, layout) {
+			continue
+		}
+		if a.state.Settings.WorkspaceLayouts == nil {
+			a.state.Settings.WorkspaceLayouts = map[string]contracts.WorkspaceLayout{}
+		}
+		a.state.Settings.WorkspaceLayouts[project] = layout
+		changed = true
+	}
+	// A window's job queue takes the settings update and its read-back
+	// arrives through the normal event path. A tester has no window: dispatch
+	// would run the update synchronously and read a snapshot back over the
+	// caller's own state, so the entry stays in the in-memory settings for the
+	// next write.
+	if changed && a.win != nil {
+		a.saveSettings()
+	}
 }
 
 // loadPaneLayout restores one project's saved layout, or opens a single leaf
@@ -143,7 +214,7 @@ func (a *App) loadPaneLayout(project string, focusSaved bool) {
 		// layout opens on the canvas instead.
 		seed = ""
 	}
-	layout, ok := a.state.Settings.WorkspaceLayouts[project]
+	layout, ok := a.savedPaneLayout(project)
 	if !ok || layout.Version != contracts.WorkspaceLayoutVersion {
 		a.openPaneLayout(newPaneRegion(seed), focusSaved)
 		return
@@ -223,14 +294,24 @@ func (a *App) sessionInProject(session, project string) bool {
 // focusSaved re-selects the conversation the saved layout had active;
 // otherwise the conversation already on screen takes the active leaf.
 func (a *App) switchPaneLayout(project string, focusSaved bool) {
+	a.switchPaneLayoutSaved(project, focusSaved, false)
+}
+
+// switchPaneLayoutSaved is switchPaneLayout with control over writing the
+// project being left. leftSaved reports that the caller already saved it
+// before a navigation settled the region on the canvas (selectCreatedProject):
+// saving again here would write the canvas in place of the conversation the
+// left project's active leaf showed.
+func (a *App) switchPaneLayoutSaved(project string, focusSaved, leftSaved bool) {
 	if project == a.projectID {
 		return
 	}
 	// Write the layout being left while the window still belongs to it: a
 	// selection change settles the region first, and whatever it holds is
-	// what coming back must find. A snapshot being applied cannot write the
-	// settings store (see App.applying).
-	if !a.applying {
+	// what coming back must find. A switch inside an applied snapshot holds
+	// the entry in paneSavePending instead, and the apply flushes it once the
+	// read-back ends (see savePaneLayout).
+	if !leftSaved {
 		a.savePaneLayout()
 	}
 	a.projectID = project
