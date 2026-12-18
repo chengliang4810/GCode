@@ -183,6 +183,15 @@ func (a *App) setFileDragActive(held bool) {
 // the signal tracked lets a handle hide itself while a file travels.
 func (a *App) fileDragActive() bool { return a.fileDragActiveSignal().Get() }
 
+// fileDragFocusLost settles a workbench file drag when the window loses the
+// focus: the pointer release happens in another window and its end callback
+// never reaches this one, so the drag would stay in flight and keep the
+// shell's seam handles hidden. The window's blur hook calls it on the UI
+// thread.
+func (a *App) fileDragFocusLost() {
+	a.setFileDragActive(false)
+}
+
 // settleFileDrag clears a file drag whose end never reached OnDragging: the
 // frame gives up a drag whose source left the tree without telling the
 // source's callback (third_party/mygo/ui/dragdrop.go end looks the source up

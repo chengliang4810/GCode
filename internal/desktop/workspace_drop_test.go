@@ -566,3 +566,21 @@ func TestStaleFileDragSettlesOnInput(t *testing.T) {
 		})
 	}
 }
+
+// A window that loses the focus while a workbench file drag is held never sees
+// the release; the blur hook settles the drag so the shell's seam handles come
+// back instead of staying hidden for good (section 4).
+func TestWindowBlurClearsAFileDrag(t *testing.T) {
+	a := testApp(t, "default")
+	tt := ui.NewTester(a.View, 1320, 880)
+	tt.Frame()
+	a.setFileDragActive(true)
+	if !a.fileDragActive() || !a.seamPayloadActive() {
+		t.Fatal("a held file drag did not hide the shell's seam handles")
+	}
+	// The window's blur hook runs fileDragFocusLost on the UI thread.
+	a.fileDragFocusLost()
+	if a.fileDragActive() || a.seamPayloadActive() {
+		t.Fatalf("focus loss kept the file drag in flight: active=%v payload=%v", a.fileDragActive(), a.seamPayloadActive())
+	}
+}
