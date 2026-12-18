@@ -101,16 +101,15 @@ func (w downloadResponseWriter) Write(p []byte) (int, error) {
 	if !w.active() {
 		panic(http.ErrAbortHandler)
 	}
-	_ = w.controller.SetWriteDeadline(time.Now().Add(30 * time.Second))
-	n, err := w.ResponseWriter.Write(p)
-	if err == nil {
-		err = w.controller.Flush()
-	}
-	if err != nil {
+	var n int
+	if err := writeAndFlushStream(w.controller, 30*time.Second, func() error {
+		var err error
+		n, err = w.ResponseWriter.Write(p)
+		return err
+	}); err != nil {
 		// ServeContent ignores copy errors, so abort the response explicitly.
 		panic(http.ErrAbortHandler)
 	}
-	_ = w.controller.SetWriteDeadline(time.Time{})
 	return n, nil
 }
 

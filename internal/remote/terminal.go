@@ -50,14 +50,12 @@ func (s Server) terminalHandlers(mux *http.ServeMux) {
 				return
 			}
 			if n > 0 {
-				_ = controller.SetWriteDeadline(time.Now().Add(30 * time.Second))
-				if _, err = w.Write(data[:n]); err != nil {
+				if err := writeAndFlushStream(controller, 30*time.Second, func() error {
+					_, err := w.Write(data[:n])
+					return err
+				}); err != nil {
 					return
 				}
-				if err = controller.Flush(); err != nil {
-					return
-				}
-				_ = controller.SetWriteDeadline(time.Time{})
 			}
 			if readErr != nil {
 				return
