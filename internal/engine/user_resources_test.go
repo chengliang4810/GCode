@@ -41,6 +41,37 @@ func saveResource(t *testing.T, core *Engine, kind string, resource *contracts.R
 	}
 }
 
+func TestUserResourceCatalogSaveRespectsReaderSizeLimit(t *testing.T) {
+	core, root := resourceCore(t)
+	input := contracts.MCPServerInput{ID: "fixture", Name: "fixture", Transport: "stdio", Command: "fixture", Args: []string{"x"}}
+	command := contracts.Command{Kind: "resource.mcp.save", Resource: &contracts.ResourceInput{MCP: &input}}
+	if err := core.Execute(t.Context(), command); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, resourceCatalogFile)
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const limit = 16 << 20
+	accepted := limit - int(info.Size()) + 1
+	input.Args[0] = strings.Repeat("x", accepted)
+	if err := core.Execute(t.Context(), command); err != nil {
+		t.Fatalf("save at the reader limit: %v", err)
+	}
+	input.Args[0] += "x"
+	if err := core.Execute(t.Context(), command); err == nil {
+		t.Fatal("saved a catalog that exceeds the reader limit")
+	}
+	catalog, err := readResourceCatalog(root)
+	if err != nil {
+		t.Fatalf("previous catalog cannot be read: %v", err)
+	}
+	if len(catalog.MCP) != 1 || len(catalog.MCP[0].Args) != 1 || len(catalog.MCP[0].Args[0]) != accepted {
+		t.Fatal("rejected save did not preserve the previous catalog")
+	}
+}
+
 func TestUserSkillImportName(t *testing.T) {
 	for _, tc := range []struct {
 		label, content, name, wantName, wantDescription string
