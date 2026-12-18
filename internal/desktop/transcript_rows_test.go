@@ -72,7 +72,7 @@ func TestTranscriptListBuildsOnlyTheRowsInView(t *testing.T) {
 		c := ui.Current()
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
-		a.chatView()
+		a.chatView(chatPaneFrame(a, 900))
 	}, 900, 600)
 	// The conversation follows its end, so the tail's rows are the built ones.
 	if !tt.HasText("Paragraph 59 of the reply") {
@@ -81,7 +81,7 @@ func TestTranscriptListBuildsOnlyTheRowsInView(t *testing.T) {
 	if tt.HasText("Paragraph 00 of the reply") {
 		t.Fatal("a block far above the view was built")
 	}
-	a.messages.jump(0, s.Start, false)
+	a.activePaneScroll().jump(0, s.Start, false)
 	tt.Frame()
 	if !tt.HasText("Paragraph 00 of the reply") {
 		t.Fatal("scrolling to the start did not build the first block")
@@ -107,9 +107,9 @@ func TestTranscriptSelectionCopiesAfterItsRowsScrollOut(t *testing.T) {
 		c := ui.Current()
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
-		a.chatView()
+		a.chatView(chatPaneFrame(a, 900))
 	}, 900, 600)
-	a.messages.jump(0, s.Start, false)
+	a.activePaneScroll().jump(0, s.Start, false)
 	tt.Frame()
 	first, ok := tt.Find("Paragraph 00 of the reply")
 	if !ok {
@@ -128,7 +128,7 @@ func TestTranscriptSelectionCopiesAfterItsRowsScrollOut(t *testing.T) {
 		t.Fatalf("copy while rows were visible = %q, want %q", got, want)
 	}
 	tt.SetClipboard("")
-	a.messages.jump(0, 0, true)
+	a.activePaneScroll().jump(0, 0, true)
 	tt.Frame()
 	if tt.HasText("Paragraph 01 of the reply") {
 		t.Fatal("the selected rows are still built, so nothing was tested")
@@ -161,7 +161,7 @@ func TestTranscriptFooterFollowsTheMessageRows(t *testing.T) {
 		c := ui.Current()
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
-		a.chatView()
+		a.chatView(chatPaneFrame(a, 900))
 	}, 900, 600)
 	first, ok := tt.Find("First block of the reply")
 	if !ok {

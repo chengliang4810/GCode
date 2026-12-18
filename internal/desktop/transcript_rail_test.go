@@ -118,7 +118,7 @@ func messageRailTester(t *testing.T, width int, dark bool, turns int) (*App, *ui
 		c := ui.Current()
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
-		a.chatView()
+		a.chatView(chatPaneFrame(a, float32(width)))
 	}, float32(width), 600)
 	tt.Frame()
 	return a, tt
@@ -133,8 +133,8 @@ func TestMessageRailNavigationPreviewAndFollow(t *testing.T) {
 			if !found || firstMark.X != design.MessageRail().Left || firstMark.H != design.MessageRail().SlotHeight {
 				t.Fatalf("compact left rail missing or misplaced: %+v", firstMark)
 			}
-			first := a.messages.viewport().first
-			if activeMessageRailTick(a.transcriptCache.rail, first) != 2 {
+			first := a.activePaneScroll().viewport().first
+			if activeMessageRailTick(a.activePaneTranscript().rail, first) != 2 {
 				t.Fatal("latest reading position did not activate its mark")
 			}
 			before, _ := tt.Find("Message")
@@ -146,8 +146,8 @@ func TestMessageRailNavigationPreviewAndFollow(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			first = a.messages.viewport().first
-			if first != a.transcriptCache.rail[0].Row || !tt.HasText("Reply 00 paragraph 00") {
+			first = a.activePaneScroll().viewport().first
+			if first != a.activePaneTranscript().rail[0].Row || !tt.HasText("Reply 00 paragraph 00") {
 				t.Fatal("click did not navigate from the tail to the first prompt")
 			}
 			tt.MoveTo(ui.Point{X: 850, Y: 550})
@@ -170,10 +170,10 @@ func TestMessageRailNavigationPreviewAndFollow(t *testing.T) {
 			}
 			tt.Key(0, ui.KeyEnter)
 			tt.Frame()
-			first = a.messages.viewport().first
-			position := a.transcriptCache.rail[1].bounds
-			if first < a.transcriptCache.rail[1].Row-1 || first > a.transcriptCache.rail[1].Row ||
-				position.H <= 0 || position.Y > a.messages.viewport().bounds.Y+transcriptListTopPadding+transcriptTurnGap+20 {
+			first = a.activePaneScroll().viewport().first
+			position := a.activePaneTranscript().rail[1].bounds
+			if first < a.activePaneTranscript().rail[1].Row-1 || first > a.activePaneTranscript().rail[1].Row ||
+				position.H <= 0 || position.Y > a.activePaneScroll().viewport().bounds.Y+transcriptListTopPadding+transcriptTurnGap+20 {
 				t.Fatalf("keyboard activation did not align the second prompt: first=%d prompt=%+v", first, position)
 			}
 			tt.MoveTo(ui.Point{X: 850, Y: 550})
@@ -188,7 +188,7 @@ func TestMessageRailNavigationPreviewAndFollow(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			if !a.messages.viewport().atEnd {
+			if !a.activePaneScroll().viewport().atEnd {
 				t.Fatal("returning to latest did not restore following")
 			}
 			after, _ := tt.Find("Message")
@@ -211,7 +211,7 @@ func TestBackToLatestFloatsAboveTheComposer(t *testing.T) {
 	if !ok {
 		t.Fatal("return button missing while reading history")
 	}
-	viewport := a.messages.viewport().bounds
+	viewport := a.activePaneScroll().viewport().bounds
 	gap := viewport.Y + viewport.H - (button.Y + button.H)
 	if gap < 0 || gap > 2*design.SpaceMD {
 		t.Fatalf("return button is not at the conversation tail: %+v, viewport %+v", button, viewport)
@@ -328,7 +328,7 @@ func TestMessageRailPointerInFullShell(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if first := a.messages.viewport().first; first != 0 {
+	if first := a.activePaneScroll().viewport().first; first != 0 {
 		t.Fatalf("full shell blocks the rail pointer click: first=%d", first)
 	}
 	tt.Resize(900, 600)

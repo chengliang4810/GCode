@@ -7,6 +7,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/worklayout"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -424,6 +425,7 @@ func TestConversationSeamDoubleClickResets(t *testing.T) {
 	a, tt, _ := splitTestApp(t)
 	area := a.conversationArea()
 	a.nudgePaneSeam(worklayout.Path(nil), 60, area)
+	tt.Frame()
 	divider, ok := tt.Find("Conversation divider")
 	if !ok {
 		t.Fatal("the conversation seam has no handle")
@@ -687,31 +689,49 @@ func TestEvictionSkipsImagesALeafShows(t *testing.T) {
 // switching back to a leaf finds its position, not the other's (section 10).
 func TestEachLeafKeepsItsOwnScroll(t *testing.T) {
 	a, tt, leaves := splitTestApp(t)
-	for _, leaf := range leaves {
-		_ = a.paneScroll(leaf.ID)
-	}
-	if a.paneScroll(leaves[0].ID) == a.paneScroll(leaves[1].ID) {
+	first, second := leaves[0].ID, leaves[1].ID
+	if a.paneScroll(first) == a.paneScroll(second) {
 		t.Fatal("two leaves share one scroll")
 	}
+	// Enough history that leaving the tail is a real move.
+	for i := 0; i < 24; i++ {
+		a.state.Messages["chat-0"] = append(a.state.Messages["chat-0"], contracts.Message{
+			ID: fmt.Sprintf("scroll-fill-%d", i), SessionID: "chat-0", Role: "assistant", TurnID: "scroll-fill",
+			Blocks: []contracts.Block{{ID: fmt.Sprintf("scroll-fill-block-%d", i), Kind: "text", Text: fmt.Sprintf("SCROLL LINE %02d", i)}},
+		})
+	}
+	a.state.Revision++
+	a.publishTranscriptUpdates()
+	a.activatePane(first)
 	tt.Frame()
-	if a.messages != a.paneScroll(a.paneRegion().active) {
-		t.Fatal("the active leaf did not render with its own scroll")
-	}
-	other := leaves[0].ID
-	if other == a.paneRegion().active {
-		other = leaves[1].ID
-	}
-	a.activatePane(other)
+	scroll := a.paneScroll(first)
+	scroll.jump(0, s.Start, false)
 	tt.Frame()
-	if a.messages != a.paneScroll(other) {
-		t.Fatal("switching leaves did not switch the scroll")
+	tt.Frame()
+	if scroll.viewport().atEnd {
+		t.Fatal("the leaf stayed at its tail after being sent to its start")
 	}
-	// The tail state is the leaf's own: each starts following the tail.
-	if !a.paneScroll(other).viewport().atEnd {
+	// The other leaf is a conversation of its own: it renders with its own
+	// scroll and starts following its own tail.
+	a.activatePane(second)
+	tt.Frame()
+	if got := a.paneScroll(second); got == scroll {
+		t.Fatal("the activated leaf rendered with the other leaf's scroll")
+	}
+	if !a.paneScroll(second).viewport().atEnd {
 		t.Fatal("the activated leaf did not start at its own tail")
 	}
-	a.closePane(other)
-	if _, ok := a.paneScrolls[other]; ok {
+	// Coming back finds the position the first leaf was left at.
+	a.activatePane(first)
+	tt.Frame()
+	if scroll.viewport().atEnd {
+		t.Fatal("returning to the leaf lost its position")
+	}
+	if _, ok := tt.Find("SCROLL LINE 00"); !ok {
+		t.Fatal("the leaf did not render at its own position")
+	}
+	a.closePane(first)
+	if _, ok := a.paneScrolls[first]; ok {
 		t.Fatal("closing a leaf kept its scroll state")
 	}
 }

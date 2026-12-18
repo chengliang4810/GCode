@@ -50,14 +50,20 @@ func (a *App) rememberPaneLayout(tree worklayout.Tree) {
 }
 
 // commitPaneLayout ends one ratio change: the tree already holds the new
-// divider, so this writes the layout to the project's entry once.
-func (a *App) commitPaneLayout() { a.savePaneLayout() }
+// divider, so this writes the layout to the project's entry once, and the
+// settled widths reach every leaf's content through one more view.
+func (a *App) commitPaneLayout() {
+	a.refreshPanelLayout()
+	a.savePaneLayout()
+}
 
 // commitPaneStructure ends a change that added, moved or removed leaves: the
-// view is made again, because the set of leaves it draws changed.
+// view is made again, because the set of leaves it draws changed, and the
+// detail scope follows the conversations the new set shows.
 func (a *App) commitPaneStructure() {
 	a.markPaneLayout()
 	a.refreshPanelLayout()
+	a.refreshSessionSubscription()
 	a.savePaneLayout()
 }
 
@@ -70,6 +76,9 @@ func (a *App) undoPaneLayout(_ *ui.Context) bool {
 	snapshot := a.paneUndo[len(a.paneUndo)-1]
 	a.paneUndo = a.paneUndo[:len(a.paneUndo)-1]
 	a.restorePaneLayout(snapshot)
+	// The restored region may hold conversations the window was not loading
+	// any more, so the detail scope follows them.
+	a.refreshSessionSubscription()
 	return true
 }
 
@@ -205,10 +214,12 @@ func (a *App) sessionInProject(session, project string) bool {
 }
 
 // switchPaneLayout saves the project being left and restores the one being
-// entered, so switching projects switches the layout with it (section 9).
+// entered, so switching projects switches the layout with it (section 9). The
+// detail scope follows the conversations the entered layout holds.
 func (a *App) switchPaneLayout(project string) {
 	a.savePaneLayout()
 	a.loadPaneLayout(project, true)
+	a.refreshSessionSubscription()
 }
 
 // prunePaneLayouts drops the layouts of projects the host no longer has, which is

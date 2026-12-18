@@ -36,7 +36,7 @@ func TestBackToLatestStaysPutWhenTodosToggle(t *testing.T) {
 		if !ok {
 			t.Fatal("return button missing while reading history")
 		}
-		viewport := a.messages.viewport().bounds
+		viewport := a.activePaneScroll().viewport().bounds
 		if gap := viewport.Y + viewport.H - (button.Y + button.H); gap != design.SpaceMD {
 			t.Fatalf("return button left the tail: gap %g, button %+v, viewport %+v", gap, button, viewport)
 		}
@@ -60,7 +60,7 @@ func TestBackToLatestStaysPutWhenTodosToggle(t *testing.T) {
 
 func TestSessionStorageErrorKeepsTranscriptBounds(t *testing.T) {
 	a, tt := messageRailTester(t, 360, false, 3)
-	a.messages.jump(0, s.Start, false)
+	a.activePaneScroll().jump(0, s.Start, false)
 	tt.Frame()
 	const label = "Prompt 00"
 	before, ok := tt.Find(label)

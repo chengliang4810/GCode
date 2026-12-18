@@ -34,7 +34,7 @@ func TestTranscriptScrollbarTracksConversationPaneEdge(t *testing.T) {
 				}
 				tt := ui.NewTester(a.View, float32(scene.width), 800)
 				tt.Frame()
-				viewport := a.messages.viewport().bounds
+				viewport := a.activePaneScroll().viewport().bounds
 				pane, ok := tt.Find("Conversation pane")
 				if !ok || viewport.H <= 0 {
 					t.Fatal("conversation viewport missing")
@@ -54,10 +54,10 @@ func TestTranscriptScrollbarTracksConversationPaneEdge(t *testing.T) {
 				if !ok || math.Abs(float64(text.X-wantLeft)) > 1 {
 					t.Fatalf("reading column moved: text=%+v expected x=%v reserve=%v", text, wantLeft, reserve)
 				}
-				before := a.messages.viewport().first
+				before := a.activePaneScroll().viewport().first
 				tt.Scroll(ui.Point{X: viewport.X + viewport.W - 12, Y: viewport.Y + viewport.H/2}, 0, -180)
 				tt.Frame()
-				after := a.messages.viewport().first
+				after := a.activePaneScroll().viewport().first
 				if after >= before {
 					t.Fatal("scrolling near the pane edge did not reach the transcript")
 				}

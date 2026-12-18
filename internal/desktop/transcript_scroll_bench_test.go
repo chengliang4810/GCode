@@ -59,9 +59,9 @@ func BenchmarkTranscriptWheel(b *testing.B) {
 			app.state.Revision++
 			publishMetricsFixture(app)
 			var bounds ui.Rect
-			tt := ui.NewTester(func() { app.View(); bounds = app.messages.viewport().bounds }, 1320, 880)
+			tt := ui.NewTester(func() { app.View(); bounds = app.activePaneScroll().viewport().bounds }, 1320, 880)
 			tt.Frame()
-			app.messages.jump(len(app.transcriptCache.flat)/2, s.Start, false)
+			app.activePaneScroll().jump(len(app.activePaneTranscript().flat)/2, s.Start, false)
 			tt.Frame()
 			b.ReportAllocs()
 			n := 0
@@ -144,19 +144,19 @@ func BenchmarkStoredTranscriptWheel(b *testing.B) {
 				}
 			}
 			var bounds ui.Rect
-			tt := ui.NewTester(func() { app.View(); bounds = app.messages.viewport().bounds }, 1320, 880)
+			tt := ui.NewTester(func() { app.View(); bounds = app.activePaneScroll().viewport().bounds }, 1320, 880)
 			tt.SetScale(scene.scale)
 			tt.Frame()
 			row := 0
 			if position == "middle" {
-				row = len(app.transcriptCache.flat) / 2
+				row = len(app.activePaneTranscript().flat) / 2
 			}
 			if position == "end" {
-				row = len(app.transcriptCache.flat) - 1
+				row = len(app.activePaneTranscript().flat) - 1
 			}
-			app.messages.jump(row, s.Start, false)
+			app.activePaneScroll().jump(row, s.Start, false)
 			tt.Frame()
-			b.ReportMetric(float64(len(app.transcriptCache.flat)), "rows")
+			b.ReportMetric(float64(len(app.activePaneTranscript().flat)), "rows")
 			b.ReportAllocs()
 			n := 0
 			timings := make([]float64, 0, 4096)
@@ -170,10 +170,10 @@ func BenchmarkStoredTranscriptWheel(b *testing.B) {
 					delta = 36
 				}
 				if strings.HasPrefix(position, "sweep") {
-					if app.messages.viewport().atEnd {
+					if app.activePaneScroll().viewport().atEnd {
 						direction = -120
 					}
-					first := app.messages.viewport().first
+					first := app.activePaneScroll().viewport().first
 					if first == 0 && direction < 0 {
 						direction = 120
 					}
@@ -184,7 +184,7 @@ func BenchmarkStoredTranscriptWheel(b *testing.B) {
 				timings = append(timings, float64(time.Since(started))/float64(time.Millisecond))
 				n++
 			}
-			b.ReportMetric(float64(len(app.transcriptCache.flat)), "rows")
+			b.ReportMetric(float64(len(app.activePaneTranscript().flat)), "rows")
 			slices.Sort(timings)
 			b.ReportMetric(timings[(len(timings)-1)*95/100], "p95-ms")
 			b.ReportMetric(timings[len(timings)-1], "max-ms")
@@ -239,15 +239,15 @@ func BenchmarkTranscriptLongSession(b *testing.B) {
 				app, tt := longTranscriptTester(b, messages)
 				b.ReportAllocs()
 				for b.Loop() {
-					app.transcriptCache = transcriptCache{}
+					*app.activePaneTranscript() = transcriptCache{}
 					// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-					app.messages = newTranscriptScroll()
+					app.paneScrolls[app.paneRegion().active] = newTranscriptScroll()
 					tt.Frame()
 				}
 			})
 			b.Run("stream-while-reading-history", func(b *testing.B) {
 				app, tt := longTranscriptTester(b, messages)
-				app.messages.jump(len(app.transcriptCache.flat)/2, s.Start, false)
+				app.activePaneScroll().jump(len(app.activePaneTranscript().flat)/2, s.Start, false)
 				tt.Frame()
 				b.ReportAllocs()
 				for b.Loop() {

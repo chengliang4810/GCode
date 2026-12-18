@@ -31,17 +31,30 @@ type appJob struct {
 	finished func(error) bool
 }
 
-// sessionScopeIDs is computed on the UI thread from the current central
-// conversation and the workspace surfaces that can render conversation data.
-// The returned slice is owned by the caller and can be captured by a worker.
+// sessionScopeIDs is computed on the UI thread from the conversation leaf on
+// screen, the other leaves of the region, and the workspace surfaces that can
+// render conversation data. Every leaf is in scope, not only the focused one:
+// a leaf that is not active still shows its conversation's newest words
+// (docs/workspace-split.md section 10). The returned slice is owned by the
+// caller and can be captured by a worker.
 func (a *App) sessionScopeIDs() []string {
 	capacity := 1
 	if a.workspace != nil {
 		capacity += len(a.workspace.VisibleSessionIDs())
 	}
+	if a.panes != nil {
+		capacity += len(a.panes.sessions)
+	}
 	ids := make([]string, 0, capacity)
 	if a.sessionID != "" {
 		ids = append(ids, a.sessionID)
+	}
+	if a.panes != nil {
+		for _, session := range a.panes.sessions {
+			if session != "" {
+				ids = append(ids, session)
+			}
+		}
 	}
 	if a.workspace != nil {
 		ids = append(ids, a.workspace.VisibleSessionIDs()...)
@@ -96,8 +109,27 @@ func (a *App) releaseUnrequestedSessionProjections(scope []string) {
 			a.sessionDetailsLoaded(id)
 		}
 	}
-	if cachedSession := a.transcriptCache.session; cachedSession != "" && cachedSession != a.sessionID {
-		a.transcriptCache = transcriptCache{}
+	a.prunePaneProjections()
+}
+
+// prunePaneProjections drops the rows and reading positions of leaves the
+// region no longer holds: a cache and a scroll belong to a leaf, so a leaf that
+// left the layout takes both with it. A leaf that is still there keeps its own,
+// however many conversations the window loads beside it (section 9).
+func (a *App) prunePaneProjections() {
+	if a.panes == nil {
+		a.paneTranscripts, a.paneScrolls = nil, nil
+		return
+	}
+	for pane := range a.paneTranscripts {
+		if _, ok := a.panes.sessions[pane]; !ok {
+			delete(a.paneTranscripts, pane)
+		}
+	}
+	for pane := range a.paneScrolls {
+		if _, ok := a.panes.sessions[pane]; !ok {
+			delete(a.paneScrolls, pane)
+		}
 	}
 }
 

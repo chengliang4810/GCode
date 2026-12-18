@@ -31,7 +31,7 @@ func TestChatFailureOnlyAppearsInTranscript(t *testing.T) {
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				c.SetTheme(a.palette.UI())
-				a.chatView()
+				a.chatView(chatPaneFrame(a, 900))
 			}, 900, 600)
 			for _, text := range tt.Texts() {
 				if text == "Run failed" {

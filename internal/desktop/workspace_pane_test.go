@@ -22,6 +22,13 @@ func conversationLeaf(id worklayout.PaneID) worklayout.Leaf {
 	return worklayout.Leaf{Kind: worklayout.PaneKindSession, ID: id}
 }
 
+// chatPaneFrame is the frame a standalone conversation tester draws with: the
+// active leaf's own cache and scroll, laid out at the width the tester gives
+// the view.
+func chatPaneFrame(a *App, width float32) paneFrame {
+	return a.livePaneFrame(a.paneRegion().active, width)
+}
+
 // splitTestApp opens two conversation leaves and returns the app, its tester and
 // the leaf IDs in window order.
 func splitTestApp(t *testing.T) (*App, *ui.Tester, []worklayout.Leaf) {

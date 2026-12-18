@@ -20,7 +20,7 @@ func TestLoadingPlaceholderWaitsForTheRevealDelay(t *testing.T) {
 		c := ui.Current()
 		c.SetTheme(a.palette.UI())
 		a.now = c.Now
-		a.chatView()
+		a.chatView(chatPaneFrame(a, 900))
 	}, 900, 700)
 	// The panes read the app clock for the delay, so it has to be the frame's
 	// clock for Advance to mean anything.
@@ -130,7 +130,7 @@ func TestStoppingLabelReflectsPendingStop(t *testing.T) {
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(a.palette.UI())
-		a.chatView()
+		a.chatView(chatPaneFrame(a, 900))
 	}, 900, 700)
 	if !tt.HasText("Stop response") {
 		t.Fatalf("a running turn lost its stop action: %v", tt.Texts())

@@ -21,14 +21,14 @@ const (
 	transcriptListTopPadding = float32(28)
 )
 
-func (a *App) selectedChatView() {
+func (a *App) selectedChatView(view paneFrame) {
 	if a.selectedSession == nil {
 		a.selectedSession = ui.NewSignal(a.sessionID)
 	}
-	ui.DynamicOn(a.selectedSession.Get, func(string) { a.chatView() })
+	ui.DynamicOn(a.selectedSession.Get, func(string) { a.chatView(view) })
 }
 
-func (a *App) chatView() {
+func (a *App) chatView(view paneFrame) {
 	c := ui.Current()
 	find := a.findVisibility()
 	ui.Show(func() bool { return !find.Get() }, func() {
@@ -52,9 +52,9 @@ func (a *App) chatView() {
 			}
 		})
 	})
-	sessionID := a.sessionID
-	projection := a.transcriptProjectionFor(&a.transcriptCache, sessionID)
-	reserve, _ := a.infoVisibility()
+	sessionID := view.session
+	projection := a.transcriptProjectionFor(view.cache, sessionID)
+	reserve := a.paneReserve(view.width)
 
 	// The blank canvas is the route with no selected session. A send starts
 	// the handoff immediately (launchingNewSession) instead of waiting for
@@ -118,10 +118,9 @@ func (a *App) chatView() {
 	root := ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.Align(s.Stretch), s.Overflow(s.Clip))
 	a.acknowledgeConversationPress(root)
 	a.paintConversationBackground(root, func() float32 { return 1 - frame.Get().Dissolve })
-	if a.messages == nil {
-		a.messages = newTranscriptScroll()
-	}
-	scroll := a.messages
+	// The scroll and the projected rows belong to the leaf (section 10): two
+	// conversations never move, follow or evict each other's position.
+	scroll := view.scroll
 	root.DrawOver(func(_ *ui.Painter, bounds ui.Rect) { a.conversationViewport = bounds })
 	root.Children(func() {
 		// TODO(mygo 1.0): .Padding(reserve) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -153,8 +152,8 @@ func (a *App) chatView() {
 					if width <= 0 {
 						width = 736
 					}
-					pane := transcriptPane{cache: &a.transcriptCache, scope: a.sessionID, session: a.sessionID, scroll: scroll}
-					a.transcriptScope(a.sessionID, func() {
+					pane := transcriptPane{cache: view.cache, scope: sessionID, session: sessionID, scroll: scroll}
+					a.transcriptScope(sessionID, func() {
 						// Reserve the card inside the content; the scroll viewport
 						// and its scrollbar still reach the conversation pane edge.
 						// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
@@ -162,7 +161,7 @@ func (a *App) chatView() {
 						a.transcriptList(scroll, rows, func(i int) {
 							current := projection.Peek()
 							a.transcriptRowView(pane, current.messages, current.rows, i, transcriptRowLayout{
-								width: width, padding: 24, viewport: a.chatWidth - reserve,
+								width: width, padding: 24, viewport: view.width - reserve,
 							})
 						}).Key("chat-transcript-list").
 							Style(s.Grow(1), s.Width(s.Fill), s.Gap(0), s.Padding(transcriptListTopPadding, reserve, 24, 0))
@@ -173,12 +172,12 @@ func (a *App) chatView() {
 		ui.Show(showRail.Get, func() {
 			ui.DynamicOn(func() *messageRailTick {
 				projection.Get()
-				if len(a.transcriptCache.rail) == 0 {
+				if len(view.cache.rail) == 0 {
 					return nil
 				}
-				return &a.transcriptCache.rail[0]
+				return &view.cache.rail[0]
 			}, func(*messageRailTick) {
-				a.messageRail(a.transcriptCache.rail, scroll, root.Size())
+				a.messageRail(view.cache.rail, scroll, root.Size())
 			})
 		})
 		// The return button floats over the conversation's tail, above the
@@ -195,7 +194,7 @@ func (a *App) chatView() {
 					Style(s.Position(s.Absolute), s.Bottom(design.SpaceMD), s.Right(reserve+design.SpaceMD)).OnClick(func() { scroll.jump(0, 0, true) })
 			})
 		})
-		a.composerView(func() bool { return !dockTarget() }, frame.Get)
+		a.composerView(view, func() bool { return !dockTarget() }, frame.Get)
 		ui.Spacer().Style(s.Grow(func() float32 {
 			// The disappearing header also moves the input during the first few frames.
 			// Ease the remaining space so the two movements do not add up to a jump.
@@ -372,12 +371,16 @@ func (a *App) composerTranscriptWidth() float32 {
 	return width
 }
 
-func (a *App) composerView(hero func() bool, frame func() composerDockFrame) {
-	reserve, _ := a.infoVisibility()
+func (a *App) composerView(view paneFrame, hero func() bool, frame func() composerDockFrame) {
+	sessionID := view.session
+	reserve := a.paneReserve(view.width)
+	// The composer measures the leaf it belongs to, not the whole conversation
+	// column: two leaves never lay their input out at one another's width.
 	outerWidth := func() float32 {
 		width := a.composerTranscriptWidth()
-		heroWidth := composerOuterWidth(a.chatWidth-reserve, width, true)
-		threadWidth := composerOuterWidth(a.chatWidth-reserve, width, false)
+		panel := view.width - reserve
+		heroWidth := composerOuterWidth(panel, width, true)
+		threadWidth := composerOuterWidth(panel, width, false)
 		return heroWidth + (threadWidth-heroWidth)*frame().Amount
 	}
 	// TODO(mygo 1.0): .Padding(reserve) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -386,8 +389,8 @@ func (a *App) composerView(hero func() bool, frame func() composerDockFrame) {
 		block := ui.Column().Key("main-composer-block").Style(s.Width(s.Fill), s.MaxWidth(outerWidth), s.Padding(0, 16, 16, 16))
 		block.Children(func() {
 			a.remoteConnectionStatus()
-			a.queueRows(a.sessionID)
-			a.questionOrMessageComposer(a.sessionID, "main:"+a.sessionID, func() {
+			a.queueRows(sessionID)
+			a.questionOrMessageComposer(sessionID, "main:"+sessionID, func() {
 				selectors := func() float32 { return frame().Selectors }
 				ui.Show(func() bool { return selectors() > .001 }, func() {
 					a.composerGreeting(selectors)
@@ -424,7 +427,7 @@ func (a *App) composerView(hero func() bool, frame func() composerDockFrame) {
 					running: running,
 					stopping: func() bool {
 						a.transcriptUpdates().Get()
-						return a.sessionRunStopping(a.sessionID)
+						return a.sessionRunStopping(sessionID)
 					},
 					focusPending: &a.focusComposer,
 					sending:      a.pendingSendInFlight(),
@@ -453,7 +456,7 @@ func (a *App) composerView(hero func() bool, frame func() composerDockFrame) {
 							})
 						})
 					},
-					onSend: a.send, onStop: func() { a.dispatch(contracts.Command{Kind: "message.stop", SessionID: a.sessionID}) },
+					onSend: a.send, onStop: func() { a.dispatch(contracts.Command{Kind: "message.stop", SessionID: sessionID}) },
 					onChooseAttach: a.chooseAttachments, onPaste: a.pasteAttachments,
 					onFilesDrop: func(paths []string) { a.importAttachments(contracts.AttachmentImportRequest{Paths: paths}) },
 					onMention:   func(file workbench.FileDrag) { a.draft += " @" + file.Path },
@@ -471,7 +474,7 @@ func (a *App) composerView(hero func() bool, frame func() composerDockFrame) {
 				ui.Box().Style(s.Height(8), s.NoShrink(true))
 				ui.Row().Key("composer-footer").Style(s.Width(s.Fill), s.Height(composerFooterHeight), s.Margin(0, 0, -8, 0), s.Gap(8), s.Align(s.Center)).Children(func() {
 					ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center)).Children(func() { a.composerFooterGit() })
-					a.conversationMetricsView(a.sessionID)
+					a.conversationMetricsView(sessionID)
 					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					footer := func() float32 { return frame().Footer }
 					ui.Show(func() bool { return footer() > .001 }, func() {

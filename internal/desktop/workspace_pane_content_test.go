@@ -1,0 +1,238 @@
+package desktop
+
+import (
+	"fmt"
+	"math"
+	"testing"
+	"time"
+
+	"gcode/internal/contracts"
+	"gcode/internal/worklayout"
+	"github.com/egoist/mygo/ui"
+)
+
+// insideLeaf reports whether a box lies inside a leaf's box, allowing the
+// half-pixel layout rounding the shell may apply.
+func insideLeaf(inner ui.Rect, leaf worklayout.Rect) bool {
+	return inner.X >= float32(leaf.X)-.5 && inner.Y >= float32(leaf.Y)-.5 &&
+		inner.X+inner.W <= float32(leaf.Right())+.5 && inner.Y+inner.H <= float32(leaf.Bottom())+.5
+}
+
+// activeAndInactive split the leaves of a region into the one that holds the
+// focus and another one, which draws the summary.
+func activeAndInactive(region *sessionPaneRegion, leaves []worklayout.Leaf) (worklayout.PaneID, worklayout.PaneID) {
+	inactive := leaves[0].ID
+	if inactive == region.active {
+		inactive = leaves[1].ID
+	}
+	return region.active, inactive
+}
+
+// A split leaf lays its own conversation out inside its own rect: the transcript,
+// the composer and the header stay clear of the seam, and the leaf that does not
+// hold the focus shows its conversation's newest words instead of a lone glyph.
+func TestSplitLeavesRenderTheirOwnContent(t *testing.T) {
+	a, tt, leaves := splitTestApp(t)
+	a.state.Messages["chat-1"] = append(a.state.Messages["chat-1"], contracts.Message{
+		ID: "active-leaf-row", SessionID: "chat-1", Role: "assistant", TurnID: "active-leaf",
+		Blocks: []contracts.Block{{ID: "active-leaf-text", Kind: "text", Text: "ACTIVE LEAF ROW TEXT"}},
+	})
+	a.state.Revision++
+	a.publishTranscriptUpdates()
+	tt.Frame()
+	tt.Advance(time.Second)
+
+	active, inactive := activeAndInactive(a.paneRegion(), leaves)
+	activeBox := paneLeafBox(a, active)
+	if !insideLeaf(a.conversationViewport, activeBox) {
+		t.Fatalf("the active leaf's conversation laid out at %+v, outside its leaf %+v", a.conversationViewport, activeBox)
+	}
+	row, ok := tt.Find("ACTIVE LEAF ROW TEXT")
+	if !ok {
+		t.Fatal("the active leaf lost its transcript row")
+	}
+	if !insideLeaf(row, activeBox) {
+		t.Fatalf("the transcript row %+v crossed the leaf %+v", row, activeBox)
+	}
+	composer, ok := tt.Find("Message")
+	if !ok {
+		t.Fatal("the active leaf lost its composer")
+	}
+	if !insideLeaf(composer, activeBox) {
+		t.Fatalf("the composer %+v crossed the leaf %+v", composer, activeBox)
+	}
+	header, ok := tt.Find(paneCloseName(a.paneTitle(a.sessionOfLeaf(active), true)))
+	if !ok {
+		t.Fatal("the active leaf lost its header")
+	}
+	if !insideLeaf(header, activeBox) {
+		t.Fatalf("the header %+v crossed the leaf %+v", header, activeBox)
+	}
+	// The composer measures the leaf: its input is the leaf's width, capped by
+	// the appearance setting, and centered in the leaf.
+	width := float32(a.state.Settings.Appearance.TranscriptWidth)
+	if width <= 0 {
+		width = 736
+	}
+	want := min(float32(activeBox.W), width+32) - 32
+	if math.Abs(float64(a.composerSurface.W-want)) > 1 {
+		t.Fatalf("the composer measured %g in a %g leaf, want %g", a.composerSurface.W, activeBox.W, want)
+	}
+
+	// The inactive leaf names its conversation, draws its activity glyph and
+	// carries the newest words: not a blank body and not a single fading icon.
+	quiet := a.paneSession(inactive)
+	title := a.paneTitle(a.sessionOfLeaf(inactive), true)
+	if _, ok := tt.Find(paneCloseName(title)); !ok {
+		t.Fatalf("the inactive leaf %s lost its header", inactive)
+	}
+	digest := paneDigest(a.state.Messages[quiet])
+	if digest == "" {
+		t.Fatalf("conversation %q has no digest to show", quiet)
+	}
+	if !tt.HasText(digest) {
+		t.Fatalf("the inactive leaf does not show the digest %q: %v", digest, tt.Texts())
+	}
+	if _, ok := tt.Find("Open conversation " + title); !ok {
+		t.Fatal("the inactive leaf's summary is not pressable")
+	}
+
+	// Every leaf's conversation is projected, not only the focused one.
+	for _, leaf := range leaves {
+		session := a.paneSession(leaf.ID)
+		if len(a.state.Messages[session]) == 0 {
+			t.Fatalf("leaf %s shows %q with no projected messages", leaf.ID, session)
+		}
+	}
+
+	// A narrow leaf keeps the same summary and still lays its own content out
+	// inside its rect.
+	tt.Resize(800, 700)
+	tt.Frame()
+	activeBox = paneLeafBox(a, a.paneRegion().active)
+	if !insideLeaf(a.composerSurface, activeBox) {
+		t.Fatalf("the narrow leaf's composer %+v crossed its leaf %+v", a.composerSurface, activeBox)
+	}
+	if !tt.HasText(digest) {
+		t.Fatalf("the narrow leaf lost its summary %q", digest)
+	}
+
+	// Pressing the summary hands the leaf the focus.
+	if err := tt.Click("Open conversation " + title); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.paneRegion().active != inactive {
+		t.Fatalf("pressing the summary left %q active", a.paneRegion().active)
+	}
+	if a.sessionID != quiet {
+		t.Fatalf("pressing the summary selected %q, want %q", a.sessionID, quiet)
+	}
+}
+
+// A leaf that is not active follows its conversation: a message that arrives
+// while the focus is elsewhere reaches its summary without moving the focus.
+func TestInactiveLeafSummaryFollowsItsConversation(t *testing.T) {
+	a, tt, leaves := splitTestApp(t)
+	_, inactive := activeAndInactive(a.paneRegion(), leaves)
+	quiet := a.paneSession(inactive)
+	start := a.sessionID
+	a.state.Messages[quiet] = append(a.state.Messages[quiet], contracts.Message{
+		ID: "quiet-leaf-message", SessionID: quiet, Role: "assistant", TurnID: "quiet",
+		Blocks: []contracts.Block{{ID: "quiet-leaf-text", Kind: "text", Text: "NEWEST WORDS IN THE QUIET LEAF"}},
+	})
+	a.state.Revision++
+	a.publishTranscriptUpdates()
+	tt.Frame()
+	if !tt.HasText("NEWEST WORDS IN THE QUIET LEAF") {
+		t.Fatalf("the summary did not follow its conversation: %v", tt.Texts())
+	}
+	if a.sessionID != start {
+		t.Fatalf("a summary update moved the focus to %q", a.sessionID)
+	}
+	// A conversation with nothing to show says so instead of an empty body.
+	a.state.Messages[quiet] = nil
+	a.state.Revision++
+	a.publishTranscriptUpdates()
+	tt.Frame()
+	if !tt.HasText("No messages yet") {
+		t.Fatalf("an empty conversation drew no empty state: %v", tt.Texts())
+	}
+}
+
+// Each leaf glues its own measured width to its own conversation: two, three and
+// four leaves all lay their transcript, composer and cache out at their own rect.
+func TestEachLeafLaysOutAtItsOwnWidth(t *testing.T) {
+	for _, n := range []int{2, 3, 4} {
+		t.Run(fmt.Sprintf("%d leaves", n), func(t *testing.T) {
+			a, tt, leaves := openConversationLeaves(t, n, 2000, 880)
+			seen := map[*transcriptCache]worklayout.PaneID{}
+			for _, leaf := range leaves {
+				cache := a.paneTranscript(leaf.ID)
+				if other, ok := seen[cache]; ok {
+					t.Fatalf("leaves %s and %s share one transcript cache", other, leaf.ID)
+				}
+				seen[cache] = leaf.ID
+			}
+			for _, leaf := range leaves {
+				a.activatePane(leaf.ID)
+				tt.Frame()
+				tt.Advance(50 * time.Millisecond)
+				box := paneLeafBox(a, leaf.ID)
+				viewport := a.conversationViewport
+				if math.Abs(float64(viewport.W)-box.W) > 1 {
+					t.Fatalf("leaf %s laid its conversation out %g wide, its rect is %g", leaf.ID, viewport.W, box.W)
+				}
+				if !insideLeaf(viewport, box) {
+					t.Fatalf("leaf %s drew its conversation at %+v, outside %+v", leaf.ID, viewport, box)
+				}
+				if !insideLeaf(a.composerSurface, box) {
+					t.Fatalf("leaf %s drew its composer at %+v, outside %+v", leaf.ID, a.composerSurface, box)
+				}
+				if len(a.paneTranscript(leaf.ID).flat) == 0 {
+					t.Fatalf("leaf %s rendered without projecting its rows", leaf.ID)
+				}
+			}
+			// Moving the focus away and back keeps the leaf's own projection.
+			first := a.paneTranscript(leaves[0].ID)
+			a.activatePane(leaves[len(leaves)-1].ID)
+			tt.Frame()
+			a.activatePane(leaves[0].ID)
+			tt.Frame()
+			if got := a.paneTranscript(leaves[0].ID); got != first || len(first.flat) == 0 {
+				t.Fatal("the leaf's projection did not survive the focus moving away")
+			}
+		})
+	}
+}
+
+// A wide table stays inside the leaf that holds it: the leaf's own width, not the
+// conversation column's, decides how far a block may expand.
+func TestSplitLeafTableStaysInsideItsLeaf(t *testing.T) {
+	a := testApp(t, "default")
+	a.sidebar, a.right, a.files = false, false, false
+	tt := ui.NewTester(a.View, 1200, 880)
+	tt.Frame()
+	a.selectSession("chat-0")
+	a.openSessionBeside("chat-1")
+	a.state.Messages["chat-1"] = append(a.state.Messages["chat-1"], contracts.Message{
+		ID: "wide-table", SessionID: "chat-1", Role: "assistant", TurnID: "wide-table",
+		Blocks: []contracts.Block{{ID: "wide-table-block", Kind: "text", Text: "| A | B | C | D | E |\n|---|---|---|---|---|\n| wide-cell-abcdefghijklmnopqrstuvwxyz | second | third | fourth | fifth |\n"}},
+	})
+	a.state.Revision++
+	a.publishTranscriptUpdates()
+	tt.Frame()
+	tt.Advance(time.Second)
+	active := a.paneRegion().active
+	box := paneLeafBox(a, active)
+	table, ok := tt.Find("Table frame")
+	if !ok {
+		t.Fatalf("the fixture table did not render: %v", tt.Texts())
+	}
+	if !insideLeaf(table, box) {
+		t.Fatalf("the table %+v crossed its leaf %+v", table, box)
+	}
+	if !insideLeaf(a.conversationViewport, box) {
+		t.Fatalf("the conversation laid out outside its leaf: %+v vs %+v", a.conversationViewport, box)
+	}
+}

@@ -31,7 +31,7 @@ func TestTranscriptPushesHistoryUpOnNewTurn(t *testing.T) {
 	if !ok {
 		t.Fatal("the history did not fill the viewport")
 	}
-	if !a.messages.viewport().atEnd {
+	if !a.activePaneScroll().viewport().atEnd {
 		t.Fatal("an untouched transcript must sit at its end")
 	}
 	a.state.Messages["chat-0"] = append(a.state.Messages["chat-0"], contracts.Message{
@@ -54,7 +54,7 @@ func TestTranscriptPushesHistoryUpOnNewTurn(t *testing.T) {
 	if _, ok := tt.Find("CHECK_PUSH_UP"); !ok {
 		t.Fatal("the new turn is not in view")
 	}
-	if !a.messages.viewport().atEnd {
+	if !a.activePaneScroll().viewport().atEnd {
 		t.Fatal("following the end stopped without the reader scrolling away")
 	}
 }
@@ -79,11 +79,11 @@ func TestTranscriptStreamingKeepsHistoryAnchor(t *testing.T) {
 				a.state.Revision++
 				tt := ui.NewTester(a.View, float32(width), 720)
 				tt.Frame()
-				a.messages.jump(13*15, s.Start, false)
+				a.activePaneScroll().jump(13*15, s.Start, false)
 				tt.Advance(32 * time.Millisecond)
 				tt.Frame()
-				first := a.messages.viewport().first
-				if a.messages.viewport().atEnd {
+				first := a.activePaneScroll().viewport().first
+				if a.activePaneScroll().viewport().atEnd {
 					t.Fatal("fixture did not leave the end")
 				}
 				a.applyEvent(contracts.Event{
@@ -91,15 +91,15 @@ func TestTranscriptStreamingKeepsHistoryAnchor(t *testing.T) {
 					MessageID: reply.ID, BlockKind: "text", Text: " STREAMED APPEND",
 				})
 				tt.Frame()
-				if after := a.messages.viewport().first; a.messages.viewport().atEnd || after != first {
+				if after := a.activePaneScroll().viewport().first; a.activePaneScroll().viewport().atEnd || after != first {
 					t.Fatalf("streaming moved the reading position: row %d -> %d", first, after)
 				}
-				cache := &a.transcriptCache
+				cache := a.activePaneTranscript()
 				hits := a.conversationMatches(cache, cache.entries, cache.flat, "STREAMED APPEND")
 				if len(hits) != 1 || hits[0] != len(cache.flat)-1 {
 					t.Fatalf("search did not see streamed text at the correct row: %v", hits)
 				}
-				a.messages.jump(0, 0, true)
+				a.activePaneScroll().jump(0, 0, true)
 				tt.Advance(time.Second)
 				tt.Frame()
 				if !tt.HasText("FINAL REPLY STREAMED APPEND") {

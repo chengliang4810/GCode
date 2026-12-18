@@ -53,7 +53,7 @@ func TestSessionStorageErrorVisibleInBothConversationPanes(t *testing.T) {
 					c := ui.Current()
 					c.SetTheme(app.palette.UI())
 					if pane == "main" {
-						app.chatView()
+						app.chatView(chatPaneFrame(app, 900))
 					} else {
 						app.sideTranscript(session.ID)
 					}

@@ -41,7 +41,7 @@ func (a *App) conversationFindBar(projection func() conversationProjection) {
 	query := ui.NewSignal(a.conversationQuery)
 	matches := ui.NewMemoFunc(func() []int {
 		current := projection()
-		return a.conversationMatches(&a.transcriptCache, current.messages, current.rows, query.Get())
+		return a.conversationMatches(a.activePaneTranscript(), current.messages, current.rows, query.Get())
 	}, slices.Equal[[]int])
 	selected := ui.NewSignal(a.findIndex)
 	ui.Watch(query.Get, func(value, _ string) {
@@ -104,7 +104,7 @@ func (a *App) moveConversationFind(matches []int, delta int) {
 	} else {
 		a.findIndex = (a.findIndex + delta + len(matches)) % len(matches)
 	}
-	a.messages.jump(matches[a.findIndex], 0, false)
+	a.activePaneScroll().jump(matches[a.findIndex], 0, false)
 }
 
 // conversationMatches returns the rows whose text holds the query, as the list

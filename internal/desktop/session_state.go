@@ -175,13 +175,16 @@ func (a *App) clearComposerProject() {
 // NewConversation opens an empty draft from the native application menu.
 func (a *App) NewConversation() { a.newConversation() }
 
+// storeSessionView keeps what the window shows for one conversation, so
+// selecting it again finds the same draft, panels and reading position. The
+// reading position is the scroll of the leaf holding it.
 func (a *App) storeSessionView() {
 	if a.sessionStates == nil {
 		a.sessionStates = make(map[string]sessionViewState)
 	}
 	a.drafts[a.sessionID] = a.draft
 	a.saveMessageDraft(a.sessionID, a.draft)
-	a.sessionStates[a.sessionID] = sessionViewState{Draft: a.draft, Attachments: append([]contracts.Attachment(nil), a.attachments...), Annotations: append([]contracts.Annotation(nil), a.annotations...), Files: a.files, Right: a.right, RightExpanded: a.rightExpanded, PanelOpened: a.panelOpened, Messages: a.messages}
+	a.sessionStates[a.sessionID] = sessionViewState{Draft: a.draft, Attachments: append([]contracts.Attachment(nil), a.attachments...), Annotations: append([]contracts.Annotation(nil), a.annotations...), Files: a.files, Right: a.right, RightExpanded: a.rightExpanded, PanelOpened: a.panelOpened, Messages: a.scrollOf(a.sessionID)}
 }
 func (a *App) restoreSessionView(id string) {
 	v, exists := a.sessionStates[id]
@@ -206,7 +209,6 @@ func (a *App) restoreSessionView(id string) {
 	if a.panelOpened == [3]uint64{} {
 		a.panelOpened = [3]uint64{1, 2, 3}
 	}
-	a.messages = v.Messages
 }
 func (a *App) commandFinished(cmd contracts.Command, err error) {
 	if cmd.Kind == "resource.skill.preview" {

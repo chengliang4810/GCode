@@ -45,6 +45,25 @@ func (a *App) infoVisibility() (float32, bool) {
 	}
 	return reserve, true
 }
+
+// paneReserve is the room the session information card takes inside one leaf.
+// The card docks beside the conversation, so only a leaf wide enough for it
+// reserves any: a split leaf is narrower than the column it sits in, and the
+// card is a window-level surface rather than a leaf's own content.
+func (a *App) paneReserve(width float32) float32 {
+	if width <= 0 {
+		return 0
+	}
+	if _, visible := a.infoVisibility(); !visible {
+		return 0
+	}
+	reserve, docked := sessionCardReserve(width, a.composerTranscriptWidth())
+	if !docked {
+		return 0
+	}
+	return reserve
+}
+
 func (a *App) toggleInfo() {
 	_, visible := a.infoVisibility()
 	a.expanded["session-info-user"] = true

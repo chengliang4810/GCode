@@ -232,7 +232,6 @@ type App struct {
 	messageDrafts                                 *MessageDrafts
 	expanded                                      map[string]bool
 	integrationUI                                 integrationUIState
-	messages                                      *transcriptScroll
 	md                                            markdown.Options
 	userMD                                        markdown.Options
 	transcriptImageLoads                          int
@@ -248,7 +247,10 @@ type App struct {
 	transcriptHover      map[string]*ui.Signal[string]
 	sideTranscripts      map[string]*transcriptCache
 	activityDetails      activityDetailsCache
-	transcriptCache      transcriptCache
+	// paneTranscripts is one projection cache per conversation leaf: rows
+	// belong to the leaf that shows them, so two leaves never evict each
+	// other's (docs/workspace-split.md section 9).
+	paneTranscripts      map[worklayout.PaneID]*transcriptCache
 	activityMotion       *activityFoldMotion
 	activityReveals      map[string]time.Time
 	activityRevealOwners map[string]string
@@ -917,8 +919,13 @@ func (a *App) applyEvent(event contracts.Event) {
 				}
 				messages[i].Blocks[index].Text = stream.blocks[part].Append(messages[i].Blocks[index].Text, event.Text)
 				if i == len(messages)-1 {
-					if a.transcriptCache.session == event.SessionID {
-						a.transcriptCache.updateTail(event.Revision, before, messages)
+					// One conversation may be shown by one leaf: the
+					// delta patches the cache of the leaf that holds it,
+					// whichever leaf currently holds the focus.
+					for _, cache := range a.paneTranscripts {
+						if cache.session == event.SessionID {
+							cache.updateTail(event.Revision, before, messages)
+						}
 					}
 					if cache := a.sideTranscripts[event.SessionID]; cache != nil {
 						cache.updateTail(event.Revision, before, messages)

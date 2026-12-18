@@ -72,6 +72,89 @@ func (a *App) paneScroll(pane worklayout.PaneID) *transcriptScroll {
 	return scroll
 }
 
+// activePaneScroll is the scroll the window's own readers move: the find bar
+// addresses the leaf on screen.
+func (a *App) activePaneScroll() *transcriptScroll { return a.paneScroll(a.paneRegion().active) }
+
+// paneTranscript is the projection cache of one leaf. The rows belong to the
+// leaf, not to the window: moving the focus between two conversations keeps
+// both projections instead of evicting one to build the other (section 9).
+func (a *App) paneTranscript(pane worklayout.PaneID) *transcriptCache {
+	if a.paneTranscripts == nil {
+		a.paneTranscripts = map[worklayout.PaneID]*transcriptCache{}
+	}
+	cache := a.paneTranscripts[pane]
+	if cache == nil {
+		cache = &transcriptCache{}
+		a.paneTranscripts[pane] = cache
+	}
+	return cache
+}
+
+// activePaneTranscript is the cache of the leaf on screen, which the find bar
+// and the delta patch address.
+func (a *App) activePaneTranscript() *transcriptCache {
+	return a.paneTranscript(a.paneRegion().active)
+}
+
+// paneFrame is what one leaf renders with: the conversation on screen, the
+// projection cache and the scroll that belong to the leaf, and the width its
+// own rect lays it out in. The view runs once per leaf activation, so its
+// bindings capture the frame instead of reading the window's shared state: two
+// leaves never measure each other's text nor scroll each other's transcript.
+type paneFrame struct {
+	session string
+	cache   *transcriptCache
+	scroll  *transcriptScroll
+	width   float32
+}
+
+// livePaneFrame is the frame of the leaf that draws the live conversation: the
+// window's selected conversation, the leaf's own cache and scroll, and the
+// width of the leaf's rect.
+func (a *App) livePaneFrame(pane worklayout.PaneID, width float32) paneFrame {
+	return paneFrame{
+		session: a.sessionID,
+		cache:   a.paneTranscript(pane),
+		scroll:  a.paneScroll(pane),
+		width:   width,
+	}
+}
+
+// paneShows makes a leaf show a conversation: the leaf takes the conversation's
+// own remembered scroll instead of keeping the one it had, and the rows it
+// projected for the last conversation go with it.
+func (a *App) paneShows(pane worklayout.PaneID, session string) {
+	region := a.paneRegion()
+	if shown, ok := region.sessions[pane]; ok && shown == session {
+		return
+	}
+	region.sessions[pane] = session
+	if a.paneScrolls == nil {
+		a.paneScrolls = map[worklayout.PaneID]*transcriptScroll{}
+	}
+	a.paneScrolls[pane] = a.sessionScroll(session)
+	delete(a.paneTranscripts, pane)
+}
+
+// sessionScroll is the position a conversation was left at, or a fresh scroll
+// for one that has not been shown yet.
+func (a *App) sessionScroll(session string) *transcriptScroll {
+	if state, ok := a.sessionStates[session]; ok && state.Messages != nil {
+		return state.Messages
+	}
+	return newTranscriptScroll()
+}
+
+// scrollOf is the scroll showing one conversation: the layout holds one leaf
+// per conversation, so the conversation's scroll is that leaf's.
+func (a *App) scrollOf(session string) *transcriptScroll {
+	if pane, ok := a.paneSessionLeaf(session); ok {
+		return a.paneScroll(pane)
+	}
+	return nil
+}
+
 // retainPaneMedia replaces the images one leaf shows, so the media cache
 // knows who is still using them. An empty session is the new-conversation
 // canvas and releases what the leaf showed before.
@@ -139,7 +222,7 @@ func (a *App) rememberPaneSelection(session string) {
 	if region.sessions[region.active] == session {
 		return
 	}
-	region.sessions[region.active] = session
+	a.paneShows(region.active, session)
 	a.markPaneLayout()
 }
 
@@ -157,7 +240,8 @@ func (a *App) splitPane(target worklayout.PaneID, side worklayout.Side, session 
 		return "", false
 	}
 	a.rememberPaneLayout(region.tree)
-	region.tree, region.sessions[id] = tree, session
+	region.tree = tree
+	a.paneShows(id, session)
 	region.next++
 	region.active = id
 	a.commitPaneStructure()
@@ -223,6 +307,7 @@ func (a *App) closePane(pane worklayout.PaneID) {
 	// stays decoded, and the conversation's own scroll state goes with it.
 	releaseMedia(string(pane))
 	delete(a.paneScrolls, pane)
+	delete(a.paneTranscripts, pane)
 	a.rememberPaneLayout(region.tree)
 	region.tree = worklayout.Close(region.tree, pane)
 	delete(region.sessions, pane)
@@ -393,61 +478,84 @@ func (a *App) sessionPaneRegionView(band float32) {
 	})
 }
 
-// sessionPaneLeaf places one conversation leaf: its header, then the conversation
-// it holds. The active leaf draws the live conversation; every other one draws
-// the summary section 10 asks for instead of a second full transcript.
-func (a *App) sessionPaneLeaf(leaf worklayout.Leaf, rects func() map[worklayout.PaneID]worklayout.Rect, band, origin float32, header bool) {
-	shown := a.paneSession(leaf.ID)
+// paneLeafState is what decides how one leaf draws: whether it holds the focus,
+// which conversation it shows, and whether that conversation is still there. It
+// is comparable, so the leaf only builds its content again when one of these
+// actually changed.
+type paneLeafState struct {
+	live    bool
+	session string
+	present bool
+}
+
+// paneLeafStateOf reads one leaf's state. A leaf whose conversation was deleted
+// or archived (present false) keeps its place in the layout and draws the
+// placeholder instead (section 9). A leaf that holds the focus keeps drawing
+// the conversation for a deleted conversation, because the view already handles
+// one that is no longer in the snapshot and a canvas must keep its composer;
+// an archived one does not, because there is nothing left to talk to.
+func (a *App) paneLeafStateOf(pane worklayout.PaneID) paneLeafState {
+	region := a.paneRegion()
+	shown := region.sessions[pane]
 	session, found := a.sessionByID(shown)
-	// A leaf holds either a conversation or the new-conversation canvas, which
-	// is a conversation too. A conversation that was deleted or archived
-	// leaves its leaf in place (section 9): the leaf shows a placeholder and a
-	// close control instead of reflowing the layout around an empty hole.
-	//
-	// The active leaf keeps drawing the conversation view for a deleted
-	// conversation: the view already handles a conversation that is no longer
-	// in the snapshot, and a canvas must keep its composer. An archived one
-	// does not: its leaf is the placeholder, because there is nothing left to
-	// talk to.
-	canvas := shown == ""
 	archived := found && session.Archived
-	present := canvas || (found && !archived)
+	return paneLeafState{
+		live:    region.active == pane && !archived,
+		session: shown,
+		present: shown == "" || (found && !archived),
+	}
+}
+
+// sessionPaneLeaf places one conversation leaf: its header, then the conversation
+// it holds. The active leaf draws the live conversation in its own rect; every
+// other one draws the summary section 10 asks for instead of a second full
+// transcript, so one busy leaf never costs the others their frame.
+func (a *App) sessionPaneLeaf(leaf worklayout.Leaf, rects func() map[worklayout.PaneID]worklayout.Rect, band, origin float32, header bool) {
 	id := leaf.ID
+	width := func() float32 { return float32(rects()[id].W) }
 	box := ui.Box().Key("conversation-leaf:"+string(id)).Style(
 		s.Position(s.Absolute),
 		s.Left(func() float32 { return float32(rects()[id].X) }),
 		s.Top(func() float32 { return origin + float32(rects()[id].Y) }),
-		s.Width(func() float32 { return float32(rects()[id].W) }),
+		s.Width(width),
 		s.Height(func() float32 { return float32(rects()[id].H) }),
 		s.MinWidth(0), s.MinHeight(0), s.Overflow(s.Clip),
 	)
 	a.bindPaneDrop(box, leaf, rects, origin)
-	// A leaf holds its conversation's images for as long as it exists
-	// (section 9): closing one releases only what no other leaf still shows.
-	a.retainPaneMedia(id, a.paneSession(id))
 	box.Children(func() {
-		if header {
-			a.sessionPaneHeader(leaf, session, present, func() float32 { return float32(rects()[id].W) })
-		}
-		padding := float32(0)
-		if !header {
-			// A lone leaf keeps the band the window's title bar draws over.
-			padding = band
-		}
-		ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.Padding(padding, 0, 0, 0), s.MinWidth(0), s.MinHeight(0)).Children(func() {
-			ui.DynamicOn(func() string {
-				a.activeSessionSignal().Get()
-				return a.sessionID
-			}, func(active string) {
-				if active == shown && !archived {
-					// The active leaf draws its conversation with its own
-					// scroll: position and tail-following are the leaf's
-					// state, not the window's (section 10).
-					a.messages = a.paneScroll(id)
-					a.selectedChatView()
+		ui.DynamicOn(func() paneLeafState {
+			// The focus decides which leaf draws the conversation, and a
+			// selection change decides which conversation the leaf holds.
+			a.activeSessionSignal().Get()
+			return a.paneLeafStateOf(id)
+		}, func(state paneLeafState) {
+			session, _ := a.sessionByID(state.session)
+			// A leaf holds its conversation's images for as long as it exists
+			// (section 9): closing one releases only what no other leaf still
+			// shows.
+			shown := state.session
+			if state.live {
+				shown = a.sessionID
+			}
+			a.retainPaneMedia(id, shown)
+			if header {
+				a.sessionPaneHeader(leaf, session, state.present, width)
+			}
+			padding := float32(0)
+			if !header {
+				// A lone leaf keeps the band the window's title bar draws over.
+				padding = band
+			}
+			ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.Padding(padding, 0, 0, 0), s.MinWidth(0), s.MinHeight(0)).Children(func() {
+				if state.live {
+					// The active leaf draws its conversation in its own rect,
+					// with its own cache and scroll: position, tail-following
+					// and projected rows are the leaf's state, not the window's
+					// (section 10).
+					a.selectedChatView(a.livePaneFrame(id, width()))
 					return
 				}
-				a.sessionPaneSummary(leaf, session, present)
+				a.sessionPaneSummary(leaf, session, state.present)
 			})
 		})
 	})
@@ -512,8 +620,8 @@ func (a *App) paneGrip(leaf worklayout.Leaf, hovered *ui.Signal[bool]) {
 
 // sessionPaneSummary is what a leaf that does not hold the active conversation
 // draws (section 10): the header keeps naming it and its activity, while the
-// body stays a summary instead of a second full transcript. Pressing it makes
-// the leaf active.
+// body carries the conversation's newest words instead of a second full
+// transcript. Pressing it makes the leaf active.
 //
 // A leaf whose conversation was deleted or archived (present false) draws the
 // placeholder section 9 asks for: a shape that says "gone", one line of text
@@ -532,19 +640,66 @@ func (a *App) sessionPaneSummary(leaf worklayout.Leaf, session contracts.Session
 		}
 	})
 	button.Children(func() {
-		ui.Column().Style(s.Gap(8), s.Align(s.Center), s.Justify(s.Center), s.Padding(12, 0)).Children(func() {
-			if present {
+		if !present {
+			ui.Column().Style(s.Gap(8), s.Align(s.Center), s.Justify(s.Center), s.Padding(12, 0)).Children(func() {
 				ui.Box().Style(s.TextColor(a.palette.Faint)).Children(func() {
-					icon("chat-round-line", design.WorkspacePanePlaceholderIcon)
+					icon("dismiss-circle", design.WorkspacePanePlaceholderIcon)
 				})
+				ui.Text(tr("This conversation is gone")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
+				close := inlineIconButton("close", paneCloseLabel(title)).OnClick(func() { a.closePane(leaf.ID) })
+				close.Key("pane-gone-close:" + string(leaf.ID))
+			})
+			return
+		}
+		a.sessionPaneDigest(session)
+	})
+}
+
+// paneDigestLimit bounds the summary a leaf reads of a conversation: enough to
+// tell one conversation from another, little enough to project on every frame.
+const paneDigestLimit = 240
+
+// paneDigest is the newest words of a conversation: the last entry that has
+// text, which is the reply while one arrives and the prompt while none has yet.
+func paneDigest(messages []contracts.Message) string {
+	for i := len(messages) - 1; i >= 0; i-- {
+		if text := railPreviewText(contracts.MessageText(messages[i]), paneDigestLimit); text != "" {
+			return text
+		}
+	}
+	return ""
+}
+
+// sessionPaneDigest draws the body of an inactive leaf: the conversation's
+// newest words, and while it works, the same status line its transcript would
+// show. The header above already names the conversation and draws its activity
+// glyph, so the body never repeats either.
+func (a *App) sessionPaneDigest(session contracts.Session) {
+	column := ui.Column().Style(
+		s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0),
+		s.Justify(s.Center), s.Padding(0, 16), s.Gap(8),
+	)
+	column.Children(func() {
+		ui.DynamicOn(a.workingDisplayReader(session.ID), func(status workingDisplay) {
+			if !status.visible {
 				return
 			}
-			ui.Box().Style(s.TextColor(a.palette.Faint)).Children(func() {
-				icon("dismiss-circle", design.WorkspacePanePlaceholderIcon)
-			})
-			ui.Text(tr("This conversation is gone")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
-			close := inlineIconButton("close", paneCloseLabel(title)).OnClick(func() { a.closePane(leaf.ID) })
-			close.Key("pane-gone-close:" + string(leaf.ID))
+			ui.Text(status.caption).Style(
+				s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.SingleLine(true),
+			)
+		})
+		ui.DynamicOn(func() string {
+			a.transcriptUpdates().Get()
+			return paneDigest(a.state.Messages[session.ID])
+		}, func(text string) {
+			if text == "" {
+				ui.Text(tr("No messages yet")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Faint))
+				return
+			}
+			ui.Text(text).Style(
+				s.MaxLines(3), s.FontSize(design.TextSize(design.TextBase)),
+				s.TextColor(a.palette.Muted),
+			)
 		})
 	})
 }
