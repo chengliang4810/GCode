@@ -18,7 +18,7 @@ func TestBashUsesOwnedTemporaryDirectory(t *testing.T) {
 	}
 	temporary := filepath.ToSlash(t.TempDir())
 	before := os.Getenv("TEMP")
-	tools, cleanup := RunToolSet(context.Background(), RunToolOptions{Env: map[string]string{
+	tools, cleanup, _ := RunToolSetWithTasks(context.Background(), RunToolOptions{Env: map[string]string{
 		"TEMP": temporary, "TMP": temporary, "TMPDIR": temporary,
 	}})
 	defer cleanup()
