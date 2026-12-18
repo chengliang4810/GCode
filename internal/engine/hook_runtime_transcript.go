@@ -14,6 +14,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/storage"
 )
 
 func (e *Engine) writeHookTranscript(sessionID string) (string, error) {
@@ -216,27 +217,50 @@ func redactHookTranscriptValue(value any, redact func(string) string) any {
 
 // Explicit conversation deletion verifies ownership before collecting the
 // derived transcript; malformed or foreign records are left untouched.
-func (e *Engine) removeHookTranscript(session contracts.Session) {
+func (e *Engine) removeHookTranscript(session contracts.Session) error {
+	const name = "hook-transcript.jsonl"
 	folder, err := e.openStoredSessionDirectory(session.StorageRootID, session.ID)
 	if err != nil {
-		return
+		return err
 	}
 	defer folder.Close()
-	info, err := folder.Lstat("hook-transcript.jsonl")
-	if err != nil || !info.Mode().IsRegular() {
-		return
-	}
-	file, err := folder.Open("hook-transcript.jsonl")
+	info, err := folder.Lstat(name)
 	if err != nil {
-		return
+		return err
 	}
+	if !info.Mode().IsRegular() {
+		return nil
+	}
+	file, err := openWorkspaceReadFile(folder, name)
+	if err != nil {
+		return err
+	}
+	owned, err := ownsHookTranscript(file, info, session.ID)
+	if err := errors.Join(err, file.Close()); err != nil {
+		return err
+	}
+	if !owned {
+		return nil
+	}
+	current, err := folder.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if !sameCachedFile(info, current) {
+		return errors.New("hook transcript changed before removal")
+	}
+	return storage.RemoveRoot(folder, name)
+}
+
+func ownsHookTranscript(file *os.File, info os.FileInfo, sessionID string) (bool, error) {
 	opened, err := file.Stat()
-	if err != nil || !sameCachedFile(info, opened) {
-		_ = file.Close()
-		return
+	if err != nil {
+		return false, err
+	}
+	if !sameCachedFile(info, opened) {
+		return false, errors.New("hook transcript changed while opening it")
 	}
 	decoder := json.NewDecoder(file)
-	owned := true
 	for index := 0; ; index++ {
 		var record struct {
 			SessionID string `json:"sessionId"`
@@ -244,16 +268,13 @@ func (e *Engine) removeHookTranscript(session contracts.Session) {
 		}
 		err := decoder.Decode(&record)
 		if err == io.EOF {
-			break
+			return true, nil
 		}
-		if err != nil || record.SessionID != session.ID || record.UUID != session.ID+"-"+strconv.Itoa(index) {
-			owned = false
-			break
+		if _, ok := errors.AsType[*os.PathError](err); ok {
+			return false, err
 		}
-	}
-	_ = file.Close()
-	current, err := folder.Lstat("hook-transcript.jsonl")
-	if owned && err == nil && sameCachedFile(info, current) {
-		_ = folder.Remove("hook-transcript.jsonl")
+		if err != nil || record.SessionID != sessionID || record.UUID != sessionID+"-"+strconv.Itoa(index) {
+			return false, nil
+		}
 	}
 }

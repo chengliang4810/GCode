@@ -123,7 +123,10 @@ func (e *Engine) cleanDeletedSession(job sessionCleanup) bool {
 	if !e.cleanDeletedSessionImages(job.RootID, job.Images) {
 		return false
 	}
-	e.removeHookTranscript(session)
+	if err := e.removeHookTranscript(session); err != nil && !errors.Is(err, os.ErrNotExist) {
+		applog.Printf(applog.Storage, "", "remove hook transcript %q: %v", job.id, err)
+		return false
+	}
 	if err := e.removeSessionRecord(job.RootID, job.id, job.Record); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return false
 	}

@@ -56,6 +56,35 @@ func TestHookTranscriptCacheIsReleasedAfterConversationDeletion(t *testing.T) {
 	}
 }
 
+func TestHookTranscriptCleanupLeavesUnownedFiles(t *testing.T) {
+	core := openStorageTestCore(t, t.TempDir())
+	defer core.Close()
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+		t.Fatal(err)
+	}
+	core.mu.Lock()
+	session := core.state.Sessions[0]
+	core.mu.Unlock()
+	path := filepath.Join(core.storage.Directory(), "sessions", session.ID, "hook-transcript.jsonl")
+	for name, content := range map[string]string{
+		"foreign":   `{"sessionId":"other","uuid":"other-0"}`,
+		"malformed": `{"sessionId":`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := core.removeHookTranscript(session); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil || string(data) != content {
+				t.Fatalf("unowned transcript changed: %v", err)
+			}
+		})
+	}
+}
+
 func TestHookTranscriptRebuildsAfterExternalChange(t *testing.T) {
 	for _, kind := range []string{"delete", "truncate", "replace"} {
 		t.Run(kind, func(t *testing.T) {
