@@ -143,12 +143,12 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 			}
 		}
 		label := "Context compacted. Full execution history is retained."
-		if e.state.Settings.General.Language == "zh-CN" {
+		if e.chinese() {
 			label = "上下文已压缩，完整执行历史仍保留。"
 		}
 		if err != nil {
 			label = "Context compaction failed: " + err.Error()
-			if e.state.Settings.General.Language == "zh-CN" {
+			if e.chinese() {
 				label = "上下文压缩未完成：" + err.Error()
 			}
 		}
@@ -158,7 +158,7 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 		if persistErr != nil {
 			e.context[sessionID], e.history[sessionID] = previousContext, previousHistory
 			e.state.Messages[sessionID][len(e.state.Messages[sessionID])-1].Blocks[0].Text = "Context compaction could not be saved: " + persistErr.Error()
-			if e.state.Settings.General.Language == "zh-CN" {
+			if e.chinese() {
 				e.state.Messages[sessionID][len(e.state.Messages[sessionID])-1].Blocks[0].Text = "上下文压缩未保存：" + persistErr.Error()
 			}
 			for i := range e.state.Runs {

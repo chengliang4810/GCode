@@ -6,17 +6,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"gcode/internal/agent"
+	"gcode/internal/contracts"
+	"gcode/internal/model"
+	"gcode/internal/plugins"
+	"log"
 	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
-
-	"gcode/internal/agent"
-	"gcode/internal/contracts"
-	"gcode/internal/model"
-	"gcode/internal/plugins"
 )
 
 func enabledSubagentProfiles(profiles []contracts.SubagentProfile) []contracts.SubagentProfile {
@@ -450,7 +450,7 @@ func (e *Engine) failSubagentContinuationLocked(parentID string, err error) {
 	parent.Unread = true
 	parent.UpdatedAt = time.Now()
 	text := fmt.Sprintf("Cannot continue after a background subagent: %s. The result is saved in the queue; fix the model configuration and retry.", err)
-	if e.state.Settings.General.Language == "zh-CN" {
+	if e.chinese() {
 		text = fmt.Sprintf("后台子 Agent 已返回，但父会话无法继续：%s。结果保留在队列中，请修正模型配置后重试。", err)
 	}
 	e.state.Messages[parentID] = append(e.state.Messages[parentID], contracts.Message{
@@ -459,4 +459,68 @@ func (e *Engine) failSubagentContinuationLocked(parentID string, err error) {
 	})
 	_ = e.persistLocked(parentID)
 	e.publishLocked(contracts.Event{Kind: "run.failed", SessionID: parentID})
+}
+
+func globalAgentsDirectory(configRoot string) string {
+	if configRoot == "" {
+		return ""
+	}
+	return filepath.Join(configRoot, "agents")
+}
+
+func discoverGlobalAgents(configRoot string) ([]contracts.GlobalResource, error) {
+	return discoverGlobalMarkdownResources(globalAgentsDirectory(configRoot), "agents")
+}
+
+func (r *runtimeResources) addMarkdownAgent(c plugins.MarkdownComponent, source ...contracts.SubagentProfileSource) {
+	profile := markdownAgentProfile(c, source...)
+	if profile.ModelError != "" {
+		r.warnings = append(r.warnings, c.Name+": "+profile.ModelError)
+	}
+	r.profiles = append(r.profiles, profile)
+}
+
+const maxSubagentPreloadSkills = 32
+
+func (e *Engine) preloadedSubagentSkills(r runtimeResources, session contracts.Session, profile contracts.SubagentProfile) string {
+	var out strings.Builder
+	requested, loaded := map[string]bool{}, map[string]bool{}
+	for _, name := range profile.Skills {
+		name = strings.TrimSpace(name)
+		if name == "" || requested[name] {
+			continue
+		}
+		if len(requested) == maxSubagentPreloadSkills {
+			break
+		}
+		requested[name] = true
+		skill, ok := r.skills[name]
+		if !ok && profile.PluginComponentID != "" {
+			if namespace, _, scoped := strings.Cut(profile.ID, ":"); scoped {
+				skill, ok = r.skills[namespace+":"+name]
+			}
+		}
+		if !ok || skill.component.Metadata.DisableModelInvocation || !e.pluginComponentAvailable(skill.componentID) {
+			log.Printf("subagent %q: preload skill %q is unavailable", profile.ID, name)
+			continue
+		}
+		if loaded[skill.name] {
+			continue
+		}
+		text, err := r.renderSkillText(skill, skill.component.Content, session.CWD, session.ID)
+		if err != nil {
+			log.Printf("subagent %q: preload skill %q: %v", profile.ID, name, err)
+			continue
+		}
+		if out.Len() == 0 {
+			out.WriteString("\n\nPreloaded skills. Apply them where relevant to the assigned task and project instructions.")
+		}
+		loaded[skill.name] = true
+		fmt.Fprintf(&out, "\n\nSkill %s\n", skill.name)
+		if skill.component.Path != "" {
+			fmt.Fprintf(&out, "Base directory: %s\n", filepath.Dir(skill.component.Path))
+		}
+		out.WriteString("\n" + text)
+	}
+	return out.String()
 }

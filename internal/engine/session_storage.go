@@ -7,17 +7,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"gcode/internal/accounting"
+	"gcode/internal/applog"
+	"gcode/internal/contracts"
+	"gcode/internal/model"
+	"gcode/internal/storage"
 	"io"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-
-	"gcode/internal/accounting"
-	"gcode/internal/contracts"
-	"gcode/internal/model"
-	"gcode/internal/storage"
+	"time"
 )
 
 // The same decoder reads inline records and compact records. The new write
@@ -704,5 +705,13 @@ func (e *Engine) reserveSessionLocked(rootID string) (string, string, error) {
 			return "", "", err
 		}
 		return sessionID, root, nil
+	}
+}
+
+// sessionLogf is called under the engine lock, before a session can be deleted.
+func (e *Engine) sessionLogf(session contracts.Session, format string, args ...any) {
+	line := time.Now().UTC().Format(time.RFC3339Nano) + " " + fmt.Sprintf(format, args...) + "\n"
+	if err := storage.AppendSessionLog(e.storage, session.StorageRootID, session.ID, []byte(line)); err != nil {
+		applog.Printf(applog.Storage, "", "write session log %q: %v", session.ID, err)
 	}
 }

@@ -1,19 +1,9 @@
-// Package engine is the authoritative Go application core shared by desktop and headless hosts.
 package engine
 
 import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"log"
-	"os"
-	"path/filepath"
-	"runtime"
-	"slices"
-	"strings"
-	"sync"
-	"time"
-
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
@@ -22,6 +12,14 @@ import (
 	"gcode/internal/storage"
 	"gcode/internal/streamtext"
 	"gcode/internal/terminalhost"
+	"log"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"time"
 )
 
 type Options struct {
@@ -776,3 +774,49 @@ func closeInterruptedCalls(history []model.Message) []model.Message {
 	}
 	return history
 }
+
+// stateMutex serializes mutations through transaction while view protects the
+// live state. I/O releases view while retaining transaction. Read-only staging
+// and progress saves admit live reads; pending mutations retain a read barrier
+// until the caller settles. No mutation can invalidate a save-failure rollback.
+// Always acquire transaction before view for mutations.
+type stateMutex struct {
+	transaction sync.Mutex
+	view        sync.Mutex
+}
+
+func (m *stateMutex) Lock() {
+	m.transaction.Lock()
+	m.view.Lock()
+}
+
+func (m *stateMutex) Unlock() {
+	m.view.Unlock()
+	m.transaction.Unlock()
+}
+
+func (m *stateMutex) TryLock() bool {
+	if !m.transaction.TryLock() {
+		return false
+	}
+	if !m.view.TryLock() {
+		m.transaction.Unlock()
+		return false
+	}
+	return true
+}
+
+// HostStatus reports the counters a probe needs without building a snapshot.
+// It only takes the state lock: a busy turn must not turn a health check into a
+// timeout, and the facts returned here are cheap to read.
+func (e *Engine) HostStatus(context.Context) (contracts.HostStatus, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed {
+		return contracts.HostStatus{}, errors.New("the engine is closed")
+	}
+	return contracts.HostStatus{Revision: e.state.Revision, Sequence: e.sequence}, nil
+}
+
+// chinese reports whether host-authored conversation diagnostics use Chinese.
+func (e *Engine) chinese() bool { return e.state.Settings.General.Language == "zh-CN" }

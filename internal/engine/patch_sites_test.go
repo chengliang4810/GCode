@@ -85,7 +85,7 @@ var residualSites = map[string]map[string]int{
 	// Git 引用刷新：RepoRefs + Projects。
 	"git.refs.changed": {"worktree.go": 2},
 	// 供应商模型检查与抓取进度：customProviders。
-	"providers.changed": {"provider_checks.go": 2, "provider_model_fetch.go": 2},
+	"providers.changed": {"provider_checks.go": 4},
 }
 
 // TestPatchSitesNameRegisteredDomains 是站点级门禁：每一处 publishLocked 的 kind
