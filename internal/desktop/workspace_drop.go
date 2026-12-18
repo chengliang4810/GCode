@@ -159,6 +159,27 @@ func (a *App) setPaneDrop(state paneDrop) {
 // lets a handle hide itself while a payload travels.
 func (a *App) paneDragActive() bool { return a.paneDropSignal().Get().Active }
 
+// fileDragActiveSignal carries whether a workbench file drag is in flight. A
+// file drag has no paneDrop of its own until it reaches a leaf, so the shell's
+// seam handles follow this signal to step aside while a file travels over them.
+func (a *App) fileDragActiveSignal() *ui.Signal[bool] {
+	if a.fileDragState == nil {
+		a.fileDragState = ui.NewSignal(false)
+	}
+	return a.fileDragState
+}
+
+// setFileDragActive records a workbench file drag starting or ending. The
+// workbench calls it from its OnFileDrag hook on the UI thread, the same path
+// paneDragHeld follows.
+func (a *App) setFileDragActive(held bool) {
+	a.fileDragActiveSignal().Set(held)
+}
+
+// fileDragActive reports whether a workbench file drag is in flight. Reading
+// the signal tracked lets a handle hide itself while a file travels.
+func (a *App) fileDragActive() bool { return a.fileDragActiveSignal().Get() }
+
 // paneDragHeld follows a drag source: while a leaf's own header travels, every
 // grip stays visible, so its target never disappears mid-gesture.
 func (a *App) paneDragHeld(held bool, header bool) {

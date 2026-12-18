@@ -284,7 +284,7 @@ func (s *State) fileSearchResults(host string, controls *fileExplorerControls) {
 	list := ui.List(q.rows, func(file contracts.File) string { return file.ID }, func(file contracts.File, row ui.ListRow) {
 		depth := strings.Count(strings.Trim(file.Path, "/"), "/")
 		// TODO(mygo 1.0): .Padding(8 + 14*float32(depth)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		button := ui.ButtonBase().Label(file.Name).Style(style.Height(fileSearchRowHeight), style.Width(style.Fill), style.Padding(0, 8, 0, 8+14*float32(depth)), style.Gap(4), style.Align(style.Center)).Drag(FileDrag{ID: file.ID, ProjectID: file.ProjectID, Path: file.Path, Directory: file.Kind == "directory"}).OnClick(func() { selected.Set(row.Index()); s.activateFileSearch() }).ContextMenu(func(menu *ui.Menu) { s.fileContext(file, menu, host) })
+		button := ui.ButtonBase().Label(file.Name).Style(style.Height(fileSearchRowHeight), style.Width(style.Fill), style.Padding(0, 8, 0, 8+14*float32(depth)), style.Gap(4), style.Align(style.Center)).Drag(FileDrag{ID: file.ID, ProjectID: file.ProjectID, Path: file.Path, Directory: file.Kind == "directory"}).OnDragging(s.fileDragHeld).OnClick(func() { selected.Set(row.Index()); s.activateFileSearch() }).ContextMenu(func(menu *ui.Menu) { s.fileContext(file, menu, host) })
 		button.Style(style.Background(func() style.Color {
 			if row.Index() == selected.Get() {
 				return sourceInk(p.Dark, .1)

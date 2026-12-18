@@ -198,6 +198,10 @@ type State struct {
 	linkCancel            context.CancelFunc
 	linkGeneration        uint64
 	pendingNavigation     *fileNavigation
+	// OnFileDrag reports a workspace file row starting (held true) or ending
+	// (held false) its drag: a host with drop targets over its own hit areas,
+	// such as the shell's seam handles, steps them aside while a file travels.
+	OnFileDrag func(held bool)
 }
 
 func New(win *mygo.Window, backend contracts.Service) *State {
@@ -612,6 +616,16 @@ func (s *State) OpenSurface(kind string) {
 		s.choose("files", "files", "Files")
 	default:
 		s.choose("picker", "picker", "Workspace")
+	}
+}
+
+// fileDragHeld reports a file row's drag starting or ending to the host. Both
+// file drag sources - the explorer tree and the search results - hand it to
+// Element.OnDragging, so a host can step its shell seam handles aside while a
+// file or directory travels over them.
+func (s *State) fileDragHeld(held bool) {
+	if s.OnFileDrag != nil {
+		s.OnFileDrag(held)
 	}
 }
 
@@ -1060,6 +1074,7 @@ func (s *State) fileTree(host string, p design.Tokens) ui.Element {
 				return style.Hover(style.Background(sourceInk(p.Dark, .055)))
 			}),
 		).Drag(FileDrag{ID: file.ID, ProjectID: file.ProjectID, Path: file.Path, Directory: directory}).
+			OnDragging(s.fileDragHeld).
 			ContextMenu(func(menu *ui.Menu) { s.fileContext(file, menu, host) })
 		row.Draw(func(painter *ui.Painter, rect ui.Rect) {
 			for level := 0; level < depth; level++ {

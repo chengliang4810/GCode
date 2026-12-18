@@ -213,6 +213,7 @@ type App struct {
 	// headers of the others (sections 5 and 9).
 	paneSessionRevision *ui.Signal[uint64]
 	paneDropState       *ui.Signal[paneDrop]
+	fileDragState       *ui.Signal[bool]
 	dropTiming          paneDropTiming
 	// touchInput reports a pointing device that cannot hover, captured when
 	// the shell is made so a leaf's grip binding never reads ui.Current().
@@ -400,6 +401,7 @@ func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 	a.workspace.ProjectID = a.projectID
 	a.workspace.OnOpenSurface = func() { a.setPanel(1, true) }
 	a.workspace.OnCloseSurface = func() { a.setPanel(1, false) }
+	a.workspace.OnFileDrag = a.setFileDragActive
 	a.workspace.OnOpenSession = a.selectSession
 	a.workspace.OnSessionVisible = func(string) { a.refreshSessionSubscription() }
 	a.workspace.OnSessionHidden = func(string) { a.refreshSessionSubscription() }
@@ -467,6 +469,7 @@ func (a *App) AttachDeviceView(win *mygo.Window) {
 	a.workspace.ProjectID = a.projectID
 	a.workspace.OnOpenSurface = func() { a.setPanel(1, true) }
 	a.workspace.OnCloseSurface = func() { a.setPanel(1, false) }
+	a.workspace.OnFileDrag = a.setFileDragActive
 	a.workspace.OnOpenSession = a.selectSession
 	a.workspace.OnSessionVisible = func(string) { a.refreshSessionSubscription() }
 	a.workspace.OnSessionHidden = func(string) { a.refreshSessionSubscription() }
