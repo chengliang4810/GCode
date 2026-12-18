@@ -28,11 +28,16 @@ func layoutTree() worklayout.Tree {
 	}
 }
 
-func layoutSessions() map[worklayout.PaneID]string {
-	return map[worklayout.PaneID]string{
-		"conversation-1": "chat-0",
-		"conversation-2": "chat-1",
-		"conversation-3": "",
+// layoutSessions is what layoutTree's leaves carry: two conversations and the
+// host terminal the third leaf names.
+func layoutSessions() paneLayout {
+	return paneLayout{
+		sessions: map[worklayout.PaneID]string{
+			"conversation-1": "chat-0",
+			"conversation-2": "chat-1",
+		},
+		terminals:  map[worklayout.PaneID]string{"conversation-3": "terminal-1"},
+		workspaces: map[worklayout.PaneID]paneWorkspace{},
 	}
 }
 
@@ -41,15 +46,18 @@ func layoutSessions() map[worklayout.PaneID]string {
 func TestPaneLayoutEncodingRoundTrip(t *testing.T) {
 	tree := layoutTree()
 	saved := encodePaneLayout(tree, layoutSessions())
-	restored, sessions, ok := decodePaneLayout(saved)
+	restored, layout, ok := decodePaneLayout(saved)
 	if !ok {
 		t.Fatal("the layout this build wrote was refused")
 	}
 	if got := worklayout.Leaves(restored); len(got) != 3 {
 		t.Fatalf("restored %d leaves, want 3", len(got))
 	}
-	if sessions["conversation-1"] != "chat-0" || sessions["conversation-3"] != "" {
-		t.Fatalf("restored sessions = %v", sessions)
+	if layout.sessions["conversation-1"] != "chat-0" || layout.terminals["conversation-3"] != "terminal-1" {
+		t.Fatalf("restored layout = %+v", layout)
+	}
+	if _, session := layout.sessions["conversation-3"]; session {
+		t.Fatalf("a terminal leaf carried a conversation: %+v", layout.sessions)
 	}
 	root := restored.(*worklayout.Split)
 	if math.Abs(root.Ratio-.4) > 1e-9 {
@@ -935,8 +943,8 @@ func TestCanvasReturnRestoresTheProjectLayout(t *testing.T) {
 	if tree := mustDecode(t, left); len(worklayout.Leaves(tree)) != 2 {
 		t.Fatalf("fieldnotes saved %d leaves when the window left it, want 2", len(worklayout.Leaves(tree)))
 	}
-	if _, sessions, ok := decodePaneLayout(left.Root); !ok || sessions[leaves[0].ID] != "chat-0" || sessions[leaves[1].ID] != "chat-1" {
-		t.Fatalf("leaving fieldnotes saved conversations %v, want chat-0 and chat-1", sessions)
+	if _, layout, ok := decodePaneLayout(left.Root); !ok || layout.sessions[leaves[0].ID] != "chat-0" || layout.sessions[leaves[1].ID] != "chat-1" {
+		t.Fatalf("leaving fieldnotes saved conversations %v, want chat-0 and chat-1", layout.sessions)
 	}
 	// The canvas is in fieldnotes: returning to it switches projects, draws
 	// fieldnotes' own two leaves, and puts the canvas in the active leaf.
@@ -971,8 +979,8 @@ func TestCanvasReturnRestoresTheProjectLayout(t *testing.T) {
 	if !ok {
 		t.Fatal("returning to the canvas dropped fieldnotes' layout")
 	}
-	if _, sessions, ok := decodePaneLayout(kept.Root); !ok || sessions[leaves[0].ID] != "chat-0" || sessions[leaves[1].ID] != "chat-1" {
-		t.Fatalf("returning to the canvas rewrote fieldnotes' saved conversations: %v", sessions)
+	if _, layout, ok := decodePaneLayout(kept.Root); !ok || layout.sessions[leaves[0].ID] != "chat-0" || layout.sessions[leaves[1].ID] != "chat-1" {
+		t.Fatalf("returning to the canvas rewrote fieldnotes' saved conversations: %v", layout.sessions)
 	}
 	// The picker then switches to gcode: the window draws gcode's single
 	// conversation, and fieldnotes still stores its own two-leaf tree.
@@ -989,12 +997,12 @@ func TestCanvasReturnRestoresTheProjectLayout(t *testing.T) {
 	if !ok {
 		t.Fatal("switching to gcode dropped fieldnotes' layout")
 	}
-	tree, sessions, ok := decodePaneLayout(final.Root)
+	tree, layout, ok := decodePaneLayout(final.Root)
 	if !ok || len(worklayout.Leaves(tree)) != 2 {
 		t.Fatalf("switching to gcode wrote %v under fieldnotes' key, want fieldnotes' two leaves", tree)
 	}
-	if sessions[leaves[0].ID] != "chat-0" {
-		t.Fatalf("switching to gcode lost fieldnotes' chat-0 leaf: %v", sessions)
+	if layout.sessions[leaves[0].ID] != "chat-0" {
+		t.Fatalf("switching to gcode lost fieldnotes' chat-0 leaf: %v", layout.sessions)
 	}
 }
 

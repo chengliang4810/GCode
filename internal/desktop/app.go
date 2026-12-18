@@ -202,11 +202,21 @@ type App struct {
 	shellOverlay  func()
 	shellOverride *shellOverride
 	paneDirty     paneDirty
-	// The conversation region: its own leaves, the drag payload in flight, the
+	// The workspace region: its own leaves (conversations, terminals and
+	// workspace surfaces), the drag payload in flight, the
 	// band the title bar takes above it, and the chip a repeated reference
 	// flashes.
-	panes              *sessionPaneRegion
+	panes              *workspaceRegion
 	paneRevisionSignal *ui.Signal[uint64]
+	// leafWorkspaces holds one workbench state per terminal or workspace leaf
+	// (docs/workspace-split.md section 9): a leaf owns its tabs, active surface
+	// and scroll, so two leaves never share one workbench. The right-column
+	// workspace keeps a.workspace of its own.
+	leafWorkspaces map[worklayout.PaneID]*workbench.State
+	// terminalCellWidth is the measured width of one terminal cell, cached per
+	// terminal font: the terminal leaf's 60 column floor reads it (section 3).
+	terminalCellWidth float64
+	terminalCellKey   string
 	// paneSessionRevision wakes the leaves' headers when a conversation's
 	// metadata changes (renamed, archived, deleted, activity): transcript
 	// deltas never bump it, so a busy conversation does not rebuild the
@@ -214,6 +224,7 @@ type App struct {
 	paneSessionRevision *ui.Signal[uint64]
 	paneDropState       *ui.Signal[paneDrop]
 	fileDragState       *ui.Signal[bool]
+	tabDragState        *ui.Signal[bool]
 	dropTiming          paneDropTiming
 	// applying marks a snapshot being applied to the window. Writing the
 	// settings store dispatches settings.update, whose reply re-enters apply
@@ -500,6 +511,7 @@ func (a *App) AttachDeviceView(win *mygo.Window) {
 	a.workspace.OnToggleExpand = a.toggleWorkspaceExpanded
 	a.workspace.OnAnnotation = a.attachAnnotation
 	a.configureWorkspaceLinks()
+	a.rebuildLeafWorkspaces()
 	a.refreshSessionSubscription()
 	a.notifications.Start(a.ctx, nativeNotificationSink{activate: func(sessionID string) {
 		win.Update(func() { a.activateDesktopNotification(sessionID) })
@@ -595,6 +607,9 @@ func (a *App) startClose() {
 		saveInstructions := a.agentsSaving || a.agentsDraft != a.agentsSaved
 		instructionsDone := a.agentsSaveDone
 		autosaves := a.workspace.PendingAutosaves()
+		for _, state := range a.leafWorkspaces {
+			autosaves = append(autosaves, state.PendingAutosaves()...)
+		}
 		performanceDone := a.performanceDone
 		a.saveMessageDraft(a.sessionID, a.draft)
 		drafts := a.messageDrafts
@@ -613,6 +628,7 @@ func (a *App) startClose() {
 		a.notifications.Close()
 		a.releaseUnrequestedSessionProjections(nil)
 		_ = a.workspace.Close()
+		a.closeLeafWorkspaces()
 		go func() {
 			defer close(a.closeDone)
 			if drafts != nil {
@@ -690,6 +706,7 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 	previousRefs := a.state.RepoRefs[refScope.Key()]
 	applySnapshot := s.Revision > a.state.Revision || s.Revision == a.state.Revision && a.snapshotAddsDetails(s)
 	sessionsChanged := applySnapshot && !reflect.DeepEqual(a.state.Sessions, s.Sessions)
+	terminalsChanged := applySnapshot && !reflect.DeepEqual(a.state.Terminals, s.Terminals)
 	if applySnapshot {
 		a.authoritativeSettings = copySettings(s.Settings)
 		if a.settingsPending > 0 && a.desiredSettings != nil {
@@ -776,6 +793,7 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		a.reconcileMediaRefs(mediaRefs)
 		a.prefetchMedia(mediaRefs)
 		a.workspace.Update(s)
+		a.updateLeafWorkspaces(s)
 		if a.sessionID == "" && a.projectID != "" {
 			if _, found := a.footerGitProject(); !found {
 				a.clearComposerProject()
@@ -814,7 +832,7 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		a.publishTranscriptUpdates()
 		a.publishConversationMetrics()
 		a.refreshSessionInfo()
-		if sessionsChanged {
+		if sessionsChanged || terminalsChanged {
 			a.publishPaneSessionUpdates()
 		}
 		if selectedID != "" && selectedID == a.sessionID && selectedExists != a.hasSession(selectedID) {
@@ -979,8 +997,10 @@ func (a *App) applyEvent(event contracts.Event) {
 		}
 		if event.Kind == "message.delta" {
 			a.workspace.UpdateTranscript(s)
+			a.updateLeafTranscripts(s)
 		} else {
 			a.workspace.Update(s)
+			a.updateLeafWorkspaces(s)
 		}
 	}
 	if event.Kind == "run.finished" {
@@ -1346,6 +1366,7 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 func (a *App) syncChatWorkspace() {
 	a.workspace.ProjectID = a.projectID
 	a.workspace.SwitchSession(a.sessionID)
+	a.syncLeafWorkspaces()
 	a.chatWorkspacePending = false
 	a.refreshSessionSubscription()
 }
@@ -1413,10 +1434,13 @@ func (a *App) View() {
 	c := ui.Current()
 	c.Root().ObserveInput(func(event ui.InputEvent) {
 		a.workspace.ObserveTabPointerRelease(event)
+		for _, state := range a.leafWorkspaces {
+			state.ObserveTabPointerRelease(event)
+		}
 		if event.Kind == ui.InputPointerDown || event.Kind == ui.InputKeyDown {
 			a.sidebarToggleFocus = false
 		}
-		a.settleFileDrag(event)
+		a.settleWorkbenchDrag(event)
 	})
 	defer func() { a.saveMessageDraft(a.sessionID, a.draft) }()
 	a.syncCloudSettingsPage()
@@ -1719,9 +1743,10 @@ func (a *App) workspacePanes(columns panelWidths, band float32) []shellPane {
 			if a.fit.Right && columns.Chat < design.ChatMin {
 				return
 			}
-			// The conversation column holds the region's own leaves: one
-			// conversation until a drop or a command splits it.
-			a.sessionPaneRegionView(band)
+			// The conversation column holds the region's leaves: one
+			// conversation until a drop or a command splits it, then
+			// conversations, terminals and workspace leaves side by side.
+			a.workspaceRegionView(band)
 		}})
 	}
 	if a.fit.Right && columns.Right > 0.5 {

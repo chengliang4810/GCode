@@ -20,7 +20,7 @@ func insideLeaf(inner ui.Rect, leaf worklayout.Rect) bool {
 
 // activeAndInactive split the leaves of a region into the one that holds the
 // focus and another one, which draws the summary.
-func activeAndInactive(region *sessionPaneRegion, leaves []worklayout.Leaf) (worklayout.PaneID, worklayout.PaneID) {
+func activeAndInactive(region *workspaceRegion, leaves []worklayout.Leaf) (worklayout.PaneID, worklayout.PaneID) {
 	inactive := leaves[0].ID
 	if inactive == region.active {
 		inactive = leaves[1].ID

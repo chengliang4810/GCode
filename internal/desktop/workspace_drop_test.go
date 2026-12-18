@@ -578,8 +578,8 @@ func TestWindowBlurClearsAFileDrag(t *testing.T) {
 	if !a.fileDragActive() || !a.seamPayloadActive() {
 		t.Fatal("a held file drag did not hide the shell's seam handles")
 	}
-	// The window's blur hook runs fileDragFocusLost on the UI thread.
-	a.fileDragFocusLost()
+	// The window's blur hook runs workbenchDragFocusLost on the UI thread.
+	a.workbenchDragFocusLost()
 	if a.fileDragActive() || a.seamPayloadActive() {
 		t.Fatalf("focus loss kept the file drag in flight: active=%v payload=%v", a.fileDragActive(), a.seamPayloadActive())
 	}
@@ -607,7 +607,7 @@ func (w *blurHookWindow) Update(fn func()) {
 }
 
 // The window's blur hook is registered through OnBlur and runs
-// fileDragFocusLost inside win.Update, so focus loss settles a held file drag
+// workbenchDragFocusLost inside win.Update, so focus loss settles a held file drag
 // and brings the shell's seam handles back (section 4).
 func TestWindowBlurHookRegistrationClearsAFileDrag(t *testing.T) {
 	a := testApp(t, "default")

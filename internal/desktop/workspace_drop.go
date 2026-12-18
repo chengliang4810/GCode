@@ -24,6 +24,12 @@ type paneDrag struct {
 	session string
 	path    string
 	label   string
+	// terminal is the host terminal a PayloadTerminal carries: the drop makes
+	// (or moves) the leaf showing it.
+	terminal string
+	// tab is the workspace surface a PayloadWorkspace carries: the new leaf's
+	// own workbench opens it.
+	tab workbench.TabRef
 }
 
 // payload is the resolver's view of the drag: an opened conversation reports the
@@ -64,8 +70,23 @@ func filePaneDrag(file workbench.FileDrag) paneDrag {
 
 // terminalPaneDrag is a workspace terminal tab or its entry point: it can only
 // become a terminal leaf, never a reference.
-func terminalPaneDrag(label string) paneDrag {
-	return paneDrag{kind: worklayout.PayloadTerminal, label: label}
+func terminalPaneDrag(terminal, label string) paneDrag {
+	return paneDrag{kind: worklayout.PayloadTerminal, terminal: terminal, label: label}
+}
+
+// workspacePaneDrag is a workspace tab that is not a terminal: an edge drop
+// pulls that surface out into its own workspace leaf.
+func workspacePaneDrag(tab workbench.TabRef, label string) paneDrag {
+	return paneDrag{kind: worklayout.PayloadWorkspace, tab: tab, label: label}
+}
+
+// tabPaneDrag is the payload one workspace tab chip carries: a terminal tab
+// becomes a terminal leaf, every other surface a workspace leaf.
+func tabPaneDrag(drag workbench.TabDrag) paneDrag {
+	if drag.Kind == "terminal" {
+		return terminalPaneDrag(drag.ID, drag.Title)
+	}
+	return workspacePaneDrag(workbench.TabRef{Kind: drag.Kind, ID: drag.ID}, drag.Title)
 }
 
 // composerFileDrop is the composer's FileDrag handler. A lone conversation
@@ -183,13 +204,33 @@ func (a *App) setFileDragActive(held bool) {
 // the signal tracked lets a handle hide itself while a file travels.
 func (a *App) fileDragActive() bool { return a.fileDragActiveSignal().Get() }
 
-// fileDragFocusLost settles a workbench file drag when the window loses the
-// focus: the pointer release happens in another window and its end callback
-// never reaches this one, so the drag would stay in flight and keep the
-// shell's seam handles hidden. The window's blur hook calls it on the UI
-// thread.
-func (a *App) fileDragFocusLost() {
+// tabDragActiveSignal carries whether a workbench tab drag is in flight: a tab
+// chip has no paneDrop of its own until it reaches a leaf, so the shell's seam
+// handles follow this signal too.
+func (a *App) tabDragActiveSignal() *ui.Signal[bool] {
+	if a.tabDragState == nil {
+		a.tabDragState = ui.NewSignal(false)
+	}
+	return a.tabDragState
+}
+
+// setTabDragActive records a workbench tab drag starting or ending, the same
+// way setFileDragActive does for file rows.
+func (a *App) setTabDragActive(held bool) {
+	a.tabDragActiveSignal().Set(held)
+}
+
+// tabDragActive reports whether a workbench tab drag is in flight.
+func (a *App) tabDragActive() bool { return a.tabDragActiveSignal().Get() }
+
+// workbenchDragFocusLost settles a workbench drag (a file row or a tab chip)
+// when the window loses the focus: the pointer release happens in another
+// window and its end callback never reaches this one, so the drag would stay in
+// flight and keep the shell's seam handles hidden. The window's blur hook calls
+// it on the UI thread.
+func (a *App) workbenchDragFocusLost() {
 	a.setFileDragActive(false)
+	a.setTabDragActive(false)
 }
 
 // windowBlurHook is the slice of a window the file-drag fallback registers
@@ -201,21 +242,23 @@ type windowBlurHook interface {
 }
 
 // registerFileDragBlurHook registers the window's focus-loss hook: the
-// callback runs fileDragFocusLost on the UI thread through win.Update, and
+// callback runs workbenchDragFocusLost on the UI thread through win.Update, and
 // the returned detach function is kept with the window's other hooks.
 func (a *App) registerFileDragBlurHook(win windowBlurHook) func() {
-	return win.OnBlur(func() { win.Update(func() { a.fileDragFocusLost() }) })
+	return win.OnBlur(func() { win.Update(func() { a.workbenchDragFocusLost() }) })
 }
 
-// settleFileDrag clears a file drag whose end never reached OnDragging: the
-// frame gives up a drag whose source left the tree without telling the
-// source's callback (third_party/mygo/ui/dragdrop.go end looks the source up
-// and finds none). Left true, the shell's seam handles would stay hidden for
-// good (section 4). A pointer release ends the gesture, a new press cannot
-// belong to a drag that is no longer held, and Escape cancels it; any of them
-// reaching the window settles the signal.
-func (a *App) settleFileDrag(event ui.InputEvent) {
-	if a.fileDragState == nil || !a.fileDragState.Peek() {
+// settleWorkbenchDrag clears a file or tab drag whose end never reached
+// OnDragging: the frame gives up a drag whose source left the tree without
+// telling the source's callback (third_party/mygo/ui/dragdrop.go end looks the
+// source up and finds none). Left true, the shell's seam handles would stay
+// hidden for good (section 4). A pointer release ends the gesture, a new press
+// cannot belong to a drag that is no longer held, and Escape cancels it; any of
+// them reaching the window settles both signals.
+func (a *App) settleWorkbenchDrag(event ui.InputEvent) {
+	file := a.fileDragState != nil && a.fileDragState.Peek()
+	tab := a.tabDragState != nil && a.tabDragState.Peek()
+	if !file && !tab {
 		return
 	}
 	switch {
@@ -225,6 +268,7 @@ func (a *App) settleFileDrag(event ui.InputEvent) {
 		return
 	}
 	a.setFileDragActive(false)
+	a.setTabDragActive(false)
 }
 
 // paneDragHeld follows a drag source: while a leaf's own header travels, every
@@ -305,10 +349,16 @@ func (a *App) paneDropIntent(drag paneDrag, leaf worklayout.Leaf, zone worklayou
 	}
 	switch intent.Kind {
 	case worklayout.IntentSplit:
-		if intent.Pane != worklayout.PaneKindSession {
-			return intent, true
+		switch intent.Pane {
+		case worklayout.PaneKindTerminal:
+			// A terminal leaf keeps sixty columns (section 3): a band that
+			// cannot hold the terminal and its sibling is greyed, the same
+			// judgement SplitAt makes.
+			return intent, !a.terminalSplitFits(drag.terminal, leaf.ID, intent.Side)
+		case worklayout.PaneKindWorkspace:
+			return intent, drag.tab.Kind == "" || !a.paneSplitFits(leaf.ID, intent.Side, worklayout.PaneKindWorkspace)
 		}
-		return intent, !a.paneSplitFits(leaf.ID, intent.Side)
+		return intent, !a.paneSplitFits(leaf.ID, intent.Side, worklayout.PaneKindSession)
 	case worklayout.IntentMove:
 		return intent, !a.paneMoveFits(intent.Source, leaf.ID, intent.Side)
 	case worklayout.IntentReference:
@@ -318,13 +368,13 @@ func (a *App) paneDropIntent(drag paneDrag, leaf worklayout.Leaf, zone worklayou
 	return intent, true
 }
 
-// paneAcceptsPayload is the conversation leaf's declaration of what it takes
-// (section 7). A terminal, a workspace leaf and the "@" items declare nothing
-// here: their own panes arrive with the workspace renderer, and a message entry
-// has no reference kind to insert yet.
+// paneAcceptsPayload is a leaf's declaration of what it takes (section 7). A
+// terminal tab and a workspace tab are taken, but only by an edge band: the
+// split is what they mean. A message entry has no reference kind to insert yet.
 func (a *App) paneAcceptsPayload(kind worklayout.PayloadKind) bool {
 	switch kind {
-	case worklayout.PayloadSession, worklayout.PayloadFile, worklayout.PayloadPaneHeader:
+	case worklayout.PayloadSession, worklayout.PayloadFile, worklayout.PayloadPaneHeader,
+		worklayout.PayloadTerminal, worklayout.PayloadWorkspace:
 		return true
 	}
 	return false
@@ -334,24 +384,25 @@ func (a *App) paneAcceptsPayload(kind worklayout.PayloadKind) bool {
 // with: it never reaches the tree, so it only has to be unused.
 const probePaneID worklayout.PaneID = "conversation-probe"
 
-// paneSplitFits reports whether a drop on side would leave both conversations at
-// their minimum (section 3), which is what greys a band near the floor.
-func (a *App) paneSplitFits(target worklayout.PaneID, side worklayout.Side) bool {
-	_, ok := a.paneSplit(a.paneRegion().tree, target, side, probePaneID)
+// paneSplitFits reports whether a drop on side would leave both leaves at their
+// kind's minimum (section 3), which is what greys a band near the floor.
+func (a *App) paneSplitFits(target worklayout.PaneID, side worklayout.Side, kind worklayout.PaneKind) bool {
+	_, ok := a.paneSplit(a.paneRegion().tree, target, side, worklayout.Leaf{Kind: kind, ID: probePaneID})
 	return ok
 }
 
-// paneMoveFits reports whether moving source beside target fits: the source's own
-// room is freed first, which is what the move will do.
+// paneMoveFits reports whether moving source beside target fits: the source's
+// own room is freed first, which is what the move will do.
 func (a *App) paneMoveFits(source, target worklayout.PaneID, side worklayout.Side) bool {
 	region := a.paneRegion()
 	if source == "" || source == target {
 		return false
 	}
-	if _, ok := region.sessions[source]; !ok {
+	leaf, ok := leafOf(region.tree, source)
+	if !ok {
 		return false
 	}
-	_, ok := a.paneSplit(worklayout.Close(region.tree, source), target, side, source)
+	_, ok = a.paneSplit(worklayout.Close(region.tree, source), target, side, leaf)
 	return ok
 }
 
@@ -369,12 +420,19 @@ func (a *App) applyPaneDrop(c *ui.Context, drag paneDrag, leaf worklayout.Leaf, 
 			a.insertPaneReference(c, leaf.ID, ref)
 		}
 	case worklayout.IntentSplit:
-		if _, ok := a.splitPane(leaf.ID, intent.Side, drag.session); ok {
-			a.selectSession(drag.session)
+		switch intent.Pane {
+		case worklayout.PaneKindTerminal:
+			a.openTerminalPane(leaf.ID, intent.Side, drag.terminal)
+		case worklayout.PaneKindWorkspace:
+			a.openWorkspacePane(leaf.ID, intent.Side, drag.tab)
+		default:
+			if _, ok := a.splitPane(leaf.ID, intent.Side, drag.session); ok {
+				a.selectSession(drag.session)
+			}
 		}
 	case worklayout.IntentMove:
 		if a.movePane(intent.Source, leaf.ID, intent.Side) {
-			a.selectSession(drag.session)
+			a.activateLeaf(intent.Source)
 		}
 	}
 }
@@ -397,6 +455,9 @@ func (a *App) bindPaneDrop(box ui.Element, leaf worklayout.Leaf, rects func() ma
 	box.OnDragMove(func(file workbench.FileDrag, point ui.Point) {
 		a.paneDropMoved(c, filePaneDrag(file), leaf, zone(point))
 	})
+	box.OnDragMove(func(drag workbench.TabDrag, point ui.Point) {
+		a.paneDropMoved(c, tabPaneDrag(drag), leaf, zone(point))
+	})
 	box.OnDragOver(func(_ paneDrag, over bool) {
 		if !over {
 			a.paneDragLeft(id)
@@ -407,9 +468,17 @@ func (a *App) bindPaneDrop(box ui.Element, leaf worklayout.Leaf, rects func() ma
 			a.paneDragLeft(id)
 		}
 	})
+	box.OnDragOver(func(_ workbench.TabDrag, over bool) {
+		if !over {
+			a.paneDragLeft(id)
+		}
+	})
 	box.OnDrop(func(drag paneDrag, point ui.Point) { a.applyPaneDrop(c, drag, leaf, zone(point)) })
 	box.OnDrop(func(file workbench.FileDrag, point ui.Point) {
 		a.applyPaneDrop(c, filePaneDrag(file), leaf, zone(point))
+	})
+	box.OnDrop(func(drag workbench.TabDrag, point ui.Point) {
+		a.applyPaneDrop(c, tabPaneDrag(drag), leaf, zone(point))
 	})
 }
 
@@ -678,6 +747,10 @@ func dropPreviewGlyph(payload worklayout.PayloadKind) *ui.SVG {
 		return assets.Icon("document")
 	case worklayout.PayloadPaneHeader:
 		return assets.Icon("drag-handle")
+	case worklayout.PayloadTerminal:
+		return assets.Icon("terminal")
+	case worklayout.PayloadWorkspace:
+		return assets.Icon("pane-split")
 	}
 	return nil
 }

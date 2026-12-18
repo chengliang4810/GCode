@@ -7,11 +7,12 @@ import (
 	"strings"
 
 	"gcode/internal/contracts"
+	"gcode/internal/workbench"
 	"gcode/internal/worklayout"
 	"github.com/egoist/mygo/ui"
 )
 
-// The conversation column's layout is a display projection
+// The workspace region's layout is a display projection
 // (docs/workspace-split.md section 9): it lives in the UI, it is saved per
 // project, and it is written once a change ends rather than on every frame of a
 // drag. This file owns that state: the snapshot the undo stack holds, the saved
@@ -21,13 +22,31 @@ import (
 // Content edits - a reference chip, a draft - never enter it.
 const paneHistoryDepth = 10
 
-// paneLayoutSnapshot is one point in the layout's history: the tree, the
-// conversation each leaf showed, the active leaf and the next pane number.
+// paneLayoutSnapshot is one point in the layout's history: the tree, what each
+// leaf carried (conversation, host terminal or workspace tabs), the active leaf
+// and the next pane number.
 type paneLayoutSnapshot struct {
-	tree     worklayout.Tree
-	sessions map[worklayout.PaneID]string
-	active   worklayout.PaneID
-	next     int
+	tree       worklayout.Tree
+	sessions   map[worklayout.PaneID]string
+	terminals  map[worklayout.PaneID]string
+	workspaces map[worklayout.PaneID]paneWorkspace
+	active     worklayout.PaneID
+	next       int
+}
+
+// paneWorkspace is what a workspace leaf carries in a saved or snapshotted
+// layout: the surfaces its own workbench holds and the one it shows.
+type paneWorkspace struct {
+	tabs   []workbench.TabRef
+	active int
+}
+
+// paneLayout is what a saved tree carries leaf by leaf: a conversation leaf its
+// session, a terminal leaf its host terminal, a workspace leaf its tabs.
+type paneLayout struct {
+	sessions   map[worklayout.PaneID]string
+	terminals  map[worklayout.PaneID]string
+	workspaces map[worklayout.PaneID]paneWorkspace
 }
 
 // rememberPaneLayout pushes the layout a change is about to replace. It is called
@@ -39,10 +58,12 @@ func (a *App) rememberPaneLayout(tree worklayout.Tree) {
 		return
 	}
 	a.paneUndo = append(a.paneUndo, paneLayoutSnapshot{
-		tree:     tree,
-		sessions: maps.Clone(region.sessions),
-		active:   region.active,
-		next:     region.next,
+		tree:       tree,
+		sessions:   maps.Clone(region.sessions),
+		terminals:  maps.Clone(region.terminals),
+		workspaces: a.paneWorkspaces(),
+		active:     region.active,
+		next:       region.next,
 	})
 	if len(a.paneUndo) > paneHistoryDepth {
 		a.paneUndo = a.paneUndo[len(a.paneUndo)-paneHistoryDepth:]
@@ -86,19 +107,21 @@ func (a *App) undoPaneLayout(_ *ui.Context) bool {
 // leaf that held the focus. A restored leaf keeps its own conversation, so undo
 // never moves a conversation into another pane's place.
 func (a *App) restorePaneLayout(snapshot paneLayoutSnapshot) {
-	region := &sessionPaneRegion{
-		tree:     snapshot.tree,
-		sessions: maps.Clone(snapshot.sessions),
-		active:   snapshot.active,
-		next:     snapshot.next,
+	region := &workspaceRegion{
+		tree:      snapshot.tree,
+		sessions:  maps.Clone(snapshot.sessions),
+		terminals: maps.Clone(snapshot.terminals),
+		active:    snapshot.active,
+		next:      snapshot.next,
 	}
-	if _, ok := region.sessions[region.active]; !ok {
+	if _, ok := leafOf(region.tree, region.active); !ok {
 		if leaves := worklayout.Leaves(region.tree); len(leaves) > 0 {
 			region.active = leaves[0].ID
 		}
 	}
 	previous := a.panes
 	a.panes = region
+	a.reconcileLeafWorkspaces(snapshot.workspaces)
 	a.reconcilePaneProjections(previous)
 	a.markPaneLayout()
 	a.refreshPanelLayout()
@@ -116,9 +139,20 @@ func (a *App) paneLayoutEntry() (contracts.WorkspaceLayout, bool) {
 	}
 	return contracts.WorkspaceLayout{
 		Version: contracts.WorkspaceLayoutVersion,
-		Root:    encodePaneLayout(a.panes.tree, a.panes.sessions),
+		Root:    encodePaneLayout(a.panes.tree, a.paneLayout()),
 		Active:  string(a.panes.active),
 	}, true
+}
+
+// paneLayout is the payload of the region on screen: what every leaf carries
+// right now.
+func (a *App) paneLayout() paneLayout {
+	region := a.paneRegion()
+	return paneLayout{
+		sessions:   region.sessions,
+		terminals:  region.terminals,
+		workspaces: a.paneWorkspaces(),
+	}
 }
 
 // savedPaneLayout reports the entry a project has, including one a save held
@@ -254,29 +288,30 @@ func (a *App) loadPaneLayout(project string, focusSaved bool) {
 	}
 	layout, ok := a.savedPaneLayout(project)
 	if !ok || layout.Version != contracts.WorkspaceLayoutVersion {
-		a.openPaneLayout(newPaneRegion(seed), focusSaved)
+		a.openPaneLayout(newPaneRegion(seed), nil, focusSaved)
 		return
 	}
-	tree, sessions, ok := decodePaneLayout(layout.Root)
+	tree, saved, ok := decodePaneLayout(layout.Root)
 	if !ok {
-		a.openPaneLayout(newPaneRegion(seed), focusSaved)
+		a.openPaneLayout(newPaneRegion(seed), nil, focusSaved)
 		return
 	}
-	region := &sessionPaneRegion{tree: tree, sessions: sessions, next: nextPaneNumber(sessions)}
+	region := &workspaceRegion{tree: tree, sessions: saved.sessions, terminals: saved.terminals, next: nextPaneNumber(saved.sessions)}
 	region.active = worklayout.PaneID(layout.Active)
-	if _, ok := sessions[region.active]; !ok {
+	if _, ok := leafOf(tree, region.active); !ok {
 		region.active = worklayout.Leaves(tree)[0].ID
 	}
-	a.openPaneLayout(region, focusSaved)
+	a.openPaneLayout(region, saved.workspaces, focusSaved)
 }
 
 // openPaneLayout installs one region. focusSaved re-selects the conversation
 // the saved layout had active, which is what a project switch does; otherwise
 // the conversation the window is already on takes the active leaf, so a
 // navigation never jumps away from the row the user pressed.
-func (a *App) openPaneLayout(region *sessionPaneRegion, focusSaved bool) {
+func (a *App) openPaneLayout(region *workspaceRegion, workspaces map[worklayout.PaneID]paneWorkspace, focusSaved bool) {
 	previous := a.panes
 	a.panes = region
+	a.reconcileLeafWorkspaces(workspaces)
 	a.reconcilePaneProjections(previous)
 	a.markPaneLayout()
 	// A project switch that lands on the same arrangement - one leaf showing
@@ -298,13 +333,13 @@ func (a *App) openPaneLayout(region *sessionPaneRegion, focusSaved bool) {
 
 // samePaneArrangement reports whether two regions draw the same leaves holding
 // the same conversations, which is what makes a switch invisible.
-func samePaneArrangement(a, b *sessionPaneRegion) bool {
+func samePaneArrangement(a, b *workspaceRegion) bool {
 	before, after := worklayout.Leaves(a.tree), worklayout.Leaves(b.tree)
 	if len(before) != len(after) {
 		return false
 	}
 	for i := range before {
-		if before[i] != after[i] || a.sessions[before[i].ID] != b.sessions[after[i].ID] {
+		if before[i] != after[i] || a.sessions[before[i].ID] != b.sessions[after[i].ID] || a.terminals[before[i].ID] != b.terminals[after[i].ID] {
 			return false
 		}
 	}
@@ -382,16 +417,28 @@ func (a *App) prunePaneLayouts(projects []contracts.Project) {
 }
 
 // encodePaneLayout turns a tree into the saved shape: a leaf carries its pane,
-// its kind and the conversation it shows, a split carries its axis and ratio.
-func encodePaneLayout(tree worklayout.Tree, sessions map[worklayout.PaneID]string) contracts.WorkspaceLayoutNode {
+// its kind and what it shows (a conversation, a host terminal or the tabs of
+// its own workbench), a split carries its axis and ratio.
+func encodePaneLayout(tree worklayout.Tree, layout paneLayout) contracts.WorkspaceLayoutNode {
 	switch node := tree.(type) {
 	case *worklayout.Leaf:
-		return contracts.WorkspaceLayoutNode{
-			Pane: string(node.ID), Kind: paneKindName(node.Kind), Session: sessions[node.ID],
+		saved := contracts.WorkspaceLayoutNode{Pane: string(node.ID), Kind: paneKindName(node.Kind)}
+		switch node.Kind {
+		case worklayout.PaneKindTerminal:
+			saved.Terminal = layout.terminals[node.ID]
+		case worklayout.PaneKindWorkspace:
+			workspace := layout.workspaces[node.ID]
+			saved.ActiveTab = workspace.active
+			for _, tab := range workspace.tabs {
+				saved.Tabs = append(saved.Tabs, contracts.WorkspaceLayoutTab{Kind: tab.Kind, ID: tab.ID})
+			}
+		default:
+			saved.Session = layout.sessions[node.ID]
 		}
+		return saved
 	case *worklayout.Split:
-		first := encodePaneLayout(node.First, sessions)
-		second := encodePaneLayout(node.Second, sessions)
+		first := encodePaneLayout(node.First, layout)
+		second := encodePaneLayout(node.Second, layout)
 		return contracts.WorkspaceLayoutNode{
 			Axis:   paneAxisName(node.Axis),
 			Ratio:  node.Ratio,
@@ -402,22 +449,25 @@ func encodePaneLayout(tree worklayout.Tree, sessions map[worklayout.PaneID]strin
 	return contracts.WorkspaceLayoutNode{}
 }
 
-// decodePaneLayout reads a saved tree and the conversations its leaves showed.
-// A node that mixes a leaf with split children, names an unknown kind, repeats a
-// pane ID or lacks one of its two children is refused whole.
-func decodePaneLayout(node contracts.WorkspaceLayoutNode) (worklayout.Tree, map[worklayout.PaneID]string, bool) {
-	sessions := map[worklayout.PaneID]string{}
-	tree, ok := decodePaneNode(node, sessions)
-	if !ok || tree == nil {
-		return nil, nil, false
+// decodePaneLayout reads a saved tree and what its leaves carry. A node that
+// mixes a leaf with split children, names an unknown kind, repeats a pane ID,
+// lacks one of its two children or names a terminal leaf without its terminal
+// is refused whole.
+func decodePaneLayout(node contracts.WorkspaceLayoutNode) (worklayout.Tree, paneLayout, bool) {
+	layout := paneLayout{
+		sessions:   map[worklayout.PaneID]string{},
+		terminals:  map[worklayout.PaneID]string{},
+		workspaces: map[worklayout.PaneID]paneWorkspace{},
 	}
-	if len(sessions) == 0 {
-		return nil, nil, false
+	seen := map[worklayout.PaneID]bool{}
+	tree, ok := decodePaneNode(node, &layout, seen)
+	if !ok || tree == nil || len(seen) == 0 {
+		return nil, paneLayout{}, false
 	}
-	return tree, sessions, true
+	return tree, layout, true
 }
 
-func decodePaneNode(node contracts.WorkspaceLayoutNode, sessions map[worklayout.PaneID]string) (worklayout.Tree, bool) {
+func decodePaneNode(node contracts.WorkspaceLayoutNode, layout *paneLayout, seen map[worklayout.PaneID]bool) (worklayout.Tree, bool) {
 	if node.Pane != "" {
 		if node.First != nil || node.Second != nil {
 			return nil, false
@@ -427,10 +477,34 @@ func decodePaneNode(node contracts.WorkspaceLayoutNode, sessions map[worklayout.
 			return nil, false
 		}
 		id := worklayout.PaneID(node.Pane)
-		if _, exists := sessions[id]; exists {
+		if seen[id] {
 			return nil, false
 		}
-		sessions[id] = node.Session
+		seen[id] = true
+		// What a leaf carries is per kind: a session saves its conversation, a
+		// terminal its host terminal, a workspace its own tabs. The fields of
+		// the other kinds stay empty rather than borrowing another meaning.
+		switch kind {
+		case worklayout.PaneKindTerminal:
+			if node.Terminal == "" {
+				return nil, false
+			}
+			layout.terminals[id] = node.Terminal
+		case worklayout.PaneKindWorkspace:
+			workspace := paneWorkspace{active: max(node.ActiveTab, 0)}
+			for _, tab := range node.Tabs {
+				if tab.Kind == "" {
+					return nil, false
+				}
+				workspace.tabs = append(workspace.tabs, workbench.TabRef{Kind: tab.Kind, ID: tab.ID})
+			}
+			if workspace.active >= len(workspace.tabs) {
+				workspace.active = 0
+			}
+			layout.workspaces[id] = workspace
+		default:
+			layout.sessions[id] = node.Session
+		}
 		return &worklayout.Leaf{Kind: kind, ID: id}, true
 	}
 	if node.First == nil || node.Second == nil {
@@ -444,11 +518,11 @@ func decodePaneNode(node contracts.WorkspaceLayoutNode, sessions map[worklayout.
 	if !(ratio > 0 && ratio < 1) {
 		ratio = .5
 	}
-	first, ok := decodePaneNode(*node.First, sessions)
+	first, ok := decodePaneNode(*node.First, layout, seen)
 	if !ok {
 		return nil, false
 	}
-	second, ok := decodePaneNode(*node.Second, sessions)
+	second, ok := decodePaneNode(*node.Second, layout, seen)
 	if !ok {
 		return nil, false
 	}

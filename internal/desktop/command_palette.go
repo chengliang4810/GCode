@@ -445,6 +445,20 @@ func (a *App) palettePaneRows(rows *[]paletteRow, section, query string) {
 	if len(worklayout.Leaves(a.paneRegion().tree)) > 1 {
 		add(paletteRow{key: "pane-move", title: "Move this conversation to the next pane", glyph: "pane-split", command: "pane:move"})
 	}
+	// A terminal or workspace leaf has no drag source of its own in the layout
+	// commands, so the palette is their keyboard path (section 11): the same
+	// split the edge drop of its tab makes.
+	for _, terminal := range a.state.Terminals {
+		if a.projectID != "" && terminal.ProjectID != a.projectID {
+			continue
+		}
+		title := terminal.Title
+		if title == "" {
+			title = terminal.ID
+		}
+		add(paletteRow{key: "pane-terminal:" + terminal.ID, title: fmt.Sprintf("Open “%s” on the right", title), glyph: "terminal", command: "pane:terminal:" + terminal.ID})
+	}
+	add(paletteRow{key: "pane-workspace", title: "Open a workspace on the right", glyph: "pane-split", command: "pane:workspace"})
 	// The per-conversation rows answer a query, like a setting found by its
 	// name, so an empty palette stays a short list of what people do most.
 	if query == "" {
@@ -480,10 +494,16 @@ func (a *App) runPaneCommand(c *ui.Context, command string) bool {
 			}
 			next := leaves[(i+1)%len(leaves)]
 			if a.movePane(leaf.ID, next.ID, worklayout.SideRight) {
-				a.selectSession(a.paneSession(leaf.ID))
+				a.activateLeaf(leaf.ID)
 			}
 			return true
 		}
+		return true
+	case strings.HasPrefix(command, "pane:terminal:"):
+		a.openTerminalPane(a.paneRegion().active, worklayout.SideRight, strings.TrimPrefix(command, "pane:terminal:"))
+		return true
+	case command == "pane:workspace":
+		a.openWorkspacePane(a.paneRegion().active, worklayout.SideRight, workbench.TabRef{})
 		return true
 	case strings.HasPrefix(command, "pane:split:"):
 		a.openSessionBeside(strings.TrimPrefix(command, "pane:split:"))

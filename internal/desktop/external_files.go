@@ -87,9 +87,16 @@ func (a *App) openExternalWorkspaceFile(sessionID string, result contracts.Linke
 }
 
 // openPreviewWorkspaceFile opens a renderable file, such as HTML or PDF, in the
-// embedded browser. The preview never claims a remote host path is local: its
-// resource is downloaded first.
+// right-column workspace's embedded browser.
 func (a *App) openPreviewWorkspaceFile(sessionID string, result contracts.LinkedFileResult) {
+	a.openPreviewFileWith(sessionID, result, a.workspace.OpenFilePreview)
+}
+
+// openPreviewFileWith opens a renderable file in the workbench that asked for
+// it: the right-column workspace, or a workspace leaf's own workbench, so the
+// preview lands in the leaf whose file link was followed. The preview never
+// claims a remote host path is local: its resource is downloaded first.
+func (a *App) openPreviewFileWith(sessionID string, result contracts.LinkedFileResult, open func(string, string) error) {
 	config := a.linkConfig(sessionID, "", a.openURL)
 	destination, ok := config.Resolve(result.AbsolutePath)
 	if !ok {
@@ -105,7 +112,7 @@ func (a *App) openPreviewWorkspaceFile(sessionID string, result contracts.Linked
 		path, err := resolveWorkspaceFile(a.ctx, a.service, sessionID, result, destination.Local)
 		return func() {
 			if err == nil {
-				err = a.workspace.OpenFilePreview(path, name)
+				err = open(path, name)
 			}
 			if err != nil {
 				a.setError(err.Error())

@@ -460,10 +460,11 @@ func seamHandleHit(area worklayout.Rect, segment worklayout.Segment) (ui.Rect, b
 // (section 7) or a workbench file drag. A drop target has the pointer then,
 // not a seam handle.
 func (a *App) seamPayloadActive() bool {
-	// Both signals are read before they are compared, so a handle reading this
-	// from a reactive attribute follows either drag starting and ending.
-	pane, file := a.paneDragActive(), a.fileDragActive()
-	return pane || file
+	// The signals are read before they are compared, so a handle reading this
+	// from a reactive attribute follows either drag starting and ending: a pane
+	// payload, a workbench file row or a workbench tab chip.
+	pane, file, tab := a.paneDragActive(), a.fileDragActive(), a.tabDragActive()
+	return pane || file || tab
 }
 
 // seamHover keeps the seam the pointer rests on, so the handle can point at it.

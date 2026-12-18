@@ -94,12 +94,12 @@ func TestActiveLeafSurvivesProjectSwitch(t *testing.T) {
 	if saved.Active != string(leaves[0].ID) {
 		t.Fatalf("saved Active=%q, live active was %q", saved.Active, leaves[0].ID)
 	}
-	savedTree, savedSessions, ok := decodePaneLayout(saved.Root)
+	savedTree, savedLayout, ok := decodePaneLayout(saved.Root)
 	if !ok || savedTree == nil {
 		t.Fatalf("saved layout did not decode: %+v", saved)
 	}
-	if savedSessions[leaves[0].ID] != "chat-0" || savedSessions[leaves[1].ID] != "chat-1" {
-		t.Fatalf("saved leaves = %v, want %q->chat-0 %q->chat-1", savedSessions, leaves[0].ID, leaves[1].ID)
+	if savedLayout.sessions[leaves[0].ID] != "chat-0" || savedLayout.sessions[leaves[1].ID] != "chat-1" {
+		t.Fatalf("saved leaves = %v, want %q->chat-0 %q->chat-1", savedLayout.sessions, leaves[0].ID, leaves[1].ID)
 	}
 	if a.sessionID != "" {
 		t.Fatalf("gcode has no saved layout, so the window should open its canvas: session=%q", a.sessionID)

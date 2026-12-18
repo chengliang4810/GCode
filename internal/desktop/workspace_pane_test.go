@@ -6,6 +6,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/workbench"
 	"gcode/internal/worklayout"
 	"github.com/egoist/mygo/ui"
 )
@@ -72,8 +73,13 @@ func TestPaneDropMatrix(t *testing.T) {
 		{"a conversation on its own leaf", paneDrag{kind: worklayout.PayloadSession, pane: first, session: "chat-0", label: "First"}, worklayout.ZoneTop, first, worklayout.IntentNone, true},
 		{"file in the middle", paneDrag{kind: worklayout.PayloadFile, path: "internal/app.go", label: "internal/app.go"}, worklayout.ZoneCenter, "", worklayout.IntentReference, false},
 		{"file on an edge", paneDrag{kind: worklayout.PayloadFile, path: "internal/app.go", label: "internal/app.go"}, worklayout.ZoneBottom, "", worklayout.IntentNone, true},
-		{"terminal on an edge", terminalPaneDrag("bash"), worklayout.ZoneRight, "", worklayout.IntentSplit, true},
-		{"terminal in the middle", terminalPaneDrag("bash"), worklayout.ZoneCenter, "", worklayout.IntentNone, true},
+		// The target is one half of a 1600 point column: 400 points cannot hold
+		// the terminal's sixty columns at a 7.8 point cell, so the band is greyed
+		// by the geometry, not by the leaf kind (section 3).
+		{"terminal on an edge", terminalPaneDrag("terminal-1", "Terminal"), worklayout.ZoneRight, "", worklayout.IntentSplit, true},
+		{"terminal in the middle", terminalPaneDrag("terminal-1", "Terminal"), worklayout.ZoneCenter, "", worklayout.IntentNone, true},
+		{"workspace tab on an edge", workspacePaneDrag(workbench.TabRef{Kind: "files", ID: "files"}, "Files"), worklayout.ZoneLeft, "", worklayout.IntentSplit, false},
+		{"workspace tab in the middle", workspacePaneDrag(workbench.TabRef{Kind: "files", ID: "files"}, "Files"), worklayout.ZoneCenter, "", worklayout.IntentNone, true},
 		{"message in the middle", paneDrag{kind: worklayout.PayloadMessage, session: "chat-1"}, worklayout.ZoneCenter, "", worklayout.IntentReference, true},
 		{"pane header in the middle", paneDrag{kind: worklayout.PayloadPaneHeader, pane: first, session: "chat-0"}, worklayout.ZoneCenter, "", worklayout.IntentNone, true},
 		{"pane header on an edge", paneDrag{kind: worklayout.PayloadPaneHeader, pane: first, session: "chat-0"}, worklayout.ZoneLeft, "", worklayout.IntentMove, false},

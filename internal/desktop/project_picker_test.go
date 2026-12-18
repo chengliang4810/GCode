@@ -515,12 +515,12 @@ func TestCreatedProjectKeepsLeftProjectsActiveConversation(t *testing.T) {
 	if saved.Active != string(leaves[0].ID) {
 		t.Fatalf("the left project saved Active=%q, the live active leaf was %q", saved.Active, leaves[0].ID)
 	}
-	tree, sessions, ok := decodePaneLayout(saved.Root)
+	tree, layout, ok := decodePaneLayout(saved.Root)
 	if !ok || len(worklayout.Leaves(tree)) != 2 {
 		t.Fatalf("the left project saved tree %v, want its two leaves", tree)
 	}
-	if sessions[leaves[0].ID] != "chat-0" || sessions[leaves[1].ID] != "chat-1" {
-		t.Fatalf("the left project saved conversations %v, want chat-0 and chat-1", sessions)
+	if layout.sessions[leaves[0].ID] != "chat-0" || layout.sessions[leaves[1].ID] != "chat-1" {
+		t.Fatalf("the left project saved conversations %v, want chat-0 and chat-1", layout.sessions)
 	}
 }
 
@@ -530,7 +530,7 @@ func TestCreatedProjectKeepsLeftProjectsActiveConversation(t *testing.T) {
 // apply returns, and the saved tree is the one the window left.
 func TestCreatedProjectInsideApplyFlushesTheLeftLayout(t *testing.T) {
 	a, tt, leaves := splitFieldnotesForProjectCreate(t)
-	liveRoot := encodePaneLayout(a.paneRegion().tree, a.paneRegion().sessions)
+	liveRoot := encodePaneLayout(a.paneRegion().tree, a.paneLayout())
 	liveActive := string(a.paneRegion().active)
 	request := contracts.ProjectCreate{DeviceID: "remote", Path: "/created-apply-layout", Name: "Created Apply"}
 	project := contracts.Project{ID: "created-apply", DeviceID: request.DeviceID, Path: request.Path, Name: request.Name, Branch: "feature"}
@@ -564,11 +564,11 @@ func TestCreatedProjectInsideApplyFlushesTheLeftLayout(t *testing.T) {
 	if !reflect.DeepEqual(saved.Root, liveRoot) {
 		t.Fatalf("saved tree %+v differs from the live tree the window left %+v", saved.Root, liveRoot)
 	}
-	tree, sessions, ok := decodePaneLayout(saved.Root)
+	tree, layout, ok := decodePaneLayout(saved.Root)
 	if !ok || len(worklayout.Leaves(tree)) != 2 {
 		t.Fatalf("the apply saved tree %v, want the two leaves the window left", tree)
 	}
-	if sessions[leaves[0].ID] != "chat-0" || sessions[leaves[1].ID] != "chat-1" {
-		t.Fatalf("the apply saved conversations %v, want chat-0 and chat-1", sessions)
+	if layout.sessions[leaves[0].ID] != "chat-0" || layout.sessions[leaves[1].ID] != "chat-1" {
+		t.Fatalf("the apply saved conversations %v, want chat-0 and chat-1", layout.sessions)
 	}
 }
