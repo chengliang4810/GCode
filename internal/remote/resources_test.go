@@ -2,8 +2,6 @@ package remote
 
 import (
 	"bytes"
-	"context"
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -20,27 +18,8 @@ import (
 )
 
 func TestBinaryFileUploadStoresBytesOnHost(t *testing.T) {
-	store, err := storage.Open(storage.Options{Home: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	core, err := engine.Open(engine.Options{Storage: store})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer core.Close()
-	devices, token := testPairedDevices(t, ScopeAdmin)
-	handler, err := (Server{Core: core, Devices: devices}).Handler()
-	if err != nil {
-		t.Fatal(err)
-	}
-	host := httptest.NewServer(handler)
-	defer host.Close()
-	client, err := NewClient(host.URL, token)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer client.Close()
+	core, store := openStoredHost(t, t.TempDir())
+	client := openTestClient(t, core)
 	source := filepath.Join(t.TempDir(), "client report.pdf")
 	payload := []byte("%PDF-1.7\n\x00\xffbinary data")
 	if err := os.WriteFile(source, payload, 0600); err != nil {
@@ -66,59 +45,64 @@ func TestBinaryFileUploadStoresBytesOnHost(t *testing.T) {
 }
 
 func TestAttachmentBatchKeepsSourceSessionForEveryUpload(t *testing.T) {
-	var sessions []string
-	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/attachments" {
-			t.Errorf("unexpected upload path %q", r.URL.Path)
-			http.NotFound(w, r)
-			return
-		}
-		data, err := io.ReadAll(r.Body)
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		sessions = append(sessions, r.URL.Query().Get("sessionId"))
-		if r.Header.Get("Content-Type") != "application/octet-stream" ||
-			r.URL.Query().Get("name") == "" || len(data) == 0 {
-			t.Error("remote attachment did not stream binary bytes and metadata")
-		}
-		_ = json.NewEncoder(w).Encode([]contracts.Attachment{{ID: "uploaded"}})
-	}))
-	defer host.Close()
-	client, err := NewClient(host.URL, strings.Repeat("fixture-token", 3))
+	home := t.TempDir()
+	core, store := openStoredHost(t, home)
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
+		t.Fatal(err)
+	}
+	before, err := core.Snapshot(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer client.Close()
+	session := before.Sessions[0]
+	original := store.Directory()
+	if err := core.ChangeStorage(t.Context(), contracts.ChangeStorage{Path: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.Close(); err != nil {
+		t.Fatal(err)
+	}
+	core, store = openStoredHost(t, home)
+	client := openTestClient(t, core)
+	if session.StorageRootID == store.ActiveRootID() {
+		t.Fatal("host kept the original directory")
+	}
 	path := filepath.Join(t.TempDir(), "local.txt")
 	if err := os.WriteFile(path, []byte("local file"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	items, err := client.ImportAttachments(t.Context(), contracts.AttachmentImportRequest{
-		SessionID: "old-session", Paths: []string{path},
+		SessionID: session.ID, Paths: []string{path},
 		Clipboard: &contracts.ClipboardAttachment{Name: "clipboard.txt", Data: []byte("clipboard")},
 	})
-	if err != nil || len(items) != 2 || len(sessions) != 2 {
-		t.Fatalf("uploaded batch = %+v, sessions %v, error %v", items, sessions, err)
+	if err != nil || len(items) != 2 {
+		t.Fatalf("uploaded batch = %+v, error %v", items, err)
 	}
-	for _, session := range sessions {
-		if session != "old-session" {
-			t.Fatalf("upload lost source session: %q", session)
+	for i, want := range []string{"local file", "clipboard"} {
+		item := items[i]
+		if item.StorageRootID != session.StorageRootID {
+			t.Fatalf("lost source session for %s", item.Name)
+		}
+		data, err := os.ReadFile(filepath.Join(original, "uploads", item.ID))
+		if err != nil || string(data) != want {
+			t.Fatalf("host saved %q, %v", data, err)
 		}
 	}
 }
 
-type attachmentUploadCore struct {
-	contracts.Service
-	calls int
-	size  int
-}
-
-func (c *attachmentUploadCore) ImportAttachments(_ context.Context, request contracts.AttachmentImportRequest) ([]contracts.Attachment, error) {
-	c.calls++
-	c.size = len(request.Clipboard.Data)
-	return []contracts.Attachment{{ID: "uploaded", Name: request.Clipboard.Name}}, nil
+func assertStoredUploads(t *testing.T, core *engine.Engine, store *storage.Store, count int) {
+	t.Helper()
+	snapshot, err := core.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(filepath.Join(store.Directory(), "uploads"))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if len(snapshot.Attachments) != count || len(entries) != count {
+		t.Fatalf("found %d attachments and %d files, want %d", len(snapshot.Attachments), len(entries), count)
+	}
 }
 
 type unreadUpload struct{ t *testing.T }
@@ -138,7 +122,7 @@ func (generatedUpload) Read(data []byte) (int, error) {
 }
 
 func TestAttachmentChunkedUploadRejectsActualOversize(t *testing.T) {
-	core := &attachmentUploadCore{}
+	core, store := openStoredHost(t, t.TempDir())
 	devices, token := testPairedDevices(t, ScopeAdmin)
 	handler, err := (Server{Core: core, Devices: devices}).Handler()
 	if err != nil {
@@ -152,9 +136,10 @@ func TestAttachmentChunkedUploadRejectsActualOversize(t *testing.T) {
 	request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusRequestEntityTooLarge || core.calls != 0 {
-		t.Fatalf("chunked oversized upload reached import: status=%d calls=%d", response.Code, core.calls)
+	if response.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversize upload: %d", response.Code)
 	}
+	assertStoredUploads(t, core, store, 0)
 }
 
 func TestAttachmentUploadEnforcesBinaryBoundaryBeforeImport(t *testing.T) {
@@ -171,7 +156,7 @@ func TestAttachmentUploadEnforcesBinaryBoundaryBeforeImport(t *testing.T) {
 		{"oversized declaration", "application/octet-stream", "", contracts.MaxAttachmentBytes + 1, http.StatusRequestEntityTooLarge},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			core := &attachmentUploadCore{}
+			core, store := openStoredHost(t, t.TempDir())
 			devices, token := testPairedDevices(t, ScopeAdmin)
 			handler, err := (Server{Core: core, Devices: devices}).Handler()
 			if err != nil {
@@ -188,8 +173,21 @@ func TestAttachmentUploadEnforcesBinaryBoundaryBeforeImport(t *testing.T) {
 			request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, request)
-			if response.Code != tc.want || (tc.want == http.StatusOK) != (core.calls == 1) {
-				t.Fatalf("status=%d calls=%d body=%s", response.Code, core.calls, response.Body.String())
+			if response.Code != tc.want {
+				t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+			}
+			if tc.want != http.StatusOK {
+				assertStoredUploads(t, core, store, 0)
+				return
+			}
+			assertStoredUploads(t, core, store, 1)
+			items, err := decodeResponse[[]contracts.Attachment](response.Result(), 64<<10)
+			if err != nil || len(items) != 1 {
+				t.Fatalf("attachment receipt: %v, %v", items, err)
+			}
+			data, err := core.ReadResource(t.Context(), items[0].AssetRef)
+			if err != nil || string(data) != tc.body {
+				t.Fatalf("stored upload: %q, %v", data, err)
 			}
 		})
 	}
@@ -221,4 +219,21 @@ func TestAttachmentBatchRejectsOversizeBeforeAnyUpload(t *testing.T) {
 	if err == nil || calls != 0 {
 		t.Fatalf("oversized batch uploaded data: %v calls=%d", err, calls)
 	}
+}
+
+func TestRejectedSecondAttachmentRemovesAlreadyAcceptedFile(t *testing.T) {
+	core, store := openStoredHost(t, t.TempDir())
+	client := openTestClient(t, core)
+	good := filepath.Join(t.TempDir(), "valid.txt")
+	if err := os.WriteFile(good, []byte("first"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := client.ImportAttachments(t.Context(), contracts.AttachmentImportRequest{
+		Paths:     []string{good},
+		Clipboard: &contracts.ClipboardAttachment{Name: "invalid.png", Data: []byte("\x89PNG\r\n\x1a\n")},
+	})
+	if err == nil {
+		t.Fatal("host accepted a truncated image")
+	}
+	assertStoredUploads(t, core, store, 0)
 }

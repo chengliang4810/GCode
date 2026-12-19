@@ -22,7 +22,13 @@ type authzHost struct {
 
 func openTestHost(t *testing.T) *engine.Engine {
 	t.Helper()
-	store, err := storage.Open(storage.Options{Home: t.TempDir()})
+	core, _ := openStoredHost(t, t.TempDir())
+	return core
+}
+
+func openStoredHost(t testing.TB, home string) (*engine.Engine, *storage.Store) {
+	t.Helper()
+	store, err := storage.Open(storage.Options{Home: home})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +42,24 @@ func openTestHost(t *testing.T) *engine.Engine {
 			t.Error(err)
 		}
 	})
-	return core
+	return core, store
+}
+
+func openTestClient(t *testing.T, core contracts.Service) *Client {
+	t.Helper()
+	devices, token := testPairedDevices(t, ScopeAdmin)
+	handler, err := (Server{Core: core, Devices: devices}).Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	client, err := NewClient(server.URL, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	return client
 }
 
 func newAuthzHost(t *testing.T) *authzHost {

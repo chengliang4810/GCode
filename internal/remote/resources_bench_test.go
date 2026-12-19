@@ -11,7 +11,7 @@ import (
 )
 
 func BenchmarkAttachmentBinaryUploadBoundary(b *testing.B) {
-	core := &attachmentUploadCore{}
+	core, _ := openStoredHost(b, b.TempDir())
 	devices, token := testPairedDevices(b, ScopeAdmin)
 	handler, err := (Server{Core: core, Devices: devices}).Handler()
 	if err != nil {
@@ -27,8 +27,14 @@ func BenchmarkAttachmentBinaryUploadBoundary(b *testing.B) {
 		request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)
-		if response.Code != http.StatusOK || core.size != len(payload) {
-			b.Fatal("binary upload failed")
+		b.StopTimer()
+		items, err := decodeResponse[[]contracts.Attachment](response.Result(), 64<<10)
+		if response.Code != http.StatusOK || err != nil || len(items) != 1 || items[0].Size != int64(len(payload)) {
+			b.Fatal("binary upload failed", err)
 		}
+		if err := core.ReleaseAttachment(b.Context(), contracts.ReleaseAttachment{ID: items[0].ID}); err != nil {
+			b.Fatal(err)
+		}
+		b.StartTimer()
 	}
 }

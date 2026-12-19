@@ -21,7 +21,7 @@ import (
 // machine that owns the files, not its own.
 func TestRemoteDirectoryLocationsComeFromTheHost(t *testing.T) {
 	core := openTestHost(t)
-	client := remoteDirectoryTestClient(t, core)
+	client := openTestClient(t, core)
 	want, err := core.ListDirectoryLocations(context.Background(), contracts.DirectoryRequest{DeviceID: "local"})
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +60,7 @@ func TestRemoteDirectoryLocationsComeFromTheHost(t *testing.T) {
 // must learn the new folder's listing instead of guessing it.
 func TestRemoteDirectoryCreationWritesOnTheHost(t *testing.T) {
 	core := openTestHost(t)
-	client := remoteDirectoryTestClient(t, core)
+	client := openTestClient(t, core)
 	parent := t.TempDir()
 	created, err := client.CreateDirectory(context.Background(), contracts.DirectoryCreateRequest{DeviceID: "local", Parent: parent, Name: "remote-folder"})
 	if err != nil {
@@ -79,23 +79,6 @@ func TestRemoteDirectoryCreationWritesOnTheHost(t *testing.T) {
 	if _, err := client.CreateDirectory(context.Background(), contracts.DirectoryCreateRequest{DeviceID: "local", Parent: parent, Name: "../escape"}); err == nil {
 		t.Fatal("the host accepted a nested folder name")
 	}
-}
-
-func remoteDirectoryTestClient(t *testing.T, core contracts.Service) *Client {
-	t.Helper()
-	devices, token := testPairedDevices(t, ScopeAdmin)
-	handler, err := (Server{Core: core, Devices: devices}).Handler()
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := httptest.NewServer(handler)
-	t.Cleanup(server.Close)
-	client, err := NewClient(server.URL, token)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = client.Close() })
-	return client
 }
 
 func TestRemoteDirectoryTruncatedStateRoundTrip(t *testing.T) {

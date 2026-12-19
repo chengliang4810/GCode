@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"gcode/internal/attachmentio"
 	"gcode/internal/contracts"
@@ -110,7 +111,7 @@ func (c *Client) ReadResource(ctx context.Context, ref string) ([]byte, error) {
 	}
 	return data, err
 }
-func (c *Client) ImportAttachments(ctx context.Context, request contracts.AttachmentImportRequest) ([]contracts.Attachment, error) {
+func (c *Client) ImportAttachments(ctx context.Context, request contracts.AttachmentImportRequest) (_ []contracts.Attachment, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -121,6 +122,18 @@ func (c *Client) ImportAttachments(ctx context.Context, request contracts.Attach
 		return nil, err
 	}
 	var result []contracts.Attachment
+	defer func() {
+		if err == nil || len(result) == 0 {
+			return
+		}
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		for _, item := range result {
+			if remove := c.ReleaseAttachment(cleanup, contracts.ReleaseAttachment{ID: item.ID}); remove != nil {
+				err = errors.Join(err, remove)
+			}
+		}
+	}()
 	upload := func(name, mime string, size int64, body io.Reader) error {
 		query := url.Values{"name": {name}, "sessionId": {request.SessionID}, "mime": {mime}}
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url+"/v1/attachments?"+query.Encode(), body)
@@ -133,13 +146,14 @@ func (c *Client) ImportAttachments(ctx context.Context, request contracts.Attach
 		if err != nil {
 			return err
 		}
-		var items []contracts.Attachment
-		err = json.NewDecoder(response.Body).Decode(&items)
-		_ = response.Body.Close()
+		items, err := decodeResponse[[]contracts.Attachment](response, 64<<10)
 		if err != nil {
 			return err
 		}
-		result = append(result, items...)
+		if len(items) != 1 || items[0].ID == "" {
+			return errors.New("invalid attachment receipt")
+		}
+		result = append(result, items[0])
 		return nil
 	}
 	remaining := int64(contracts.MaxAttachmentBatchBytes)
