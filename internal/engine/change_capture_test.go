@@ -225,8 +225,8 @@ func TestChangeCaptureAggregatesTurnsAndPreservesIndividualToolDiffs(t *testing.
 func TestChangeCaptureFollowsRealShellRedirection(t *testing.T) {
 	dir := t.TempDir()
 	core := newChangeCore(t, dir)
-	tools, closeTools, _ := agent.RunToolSetWithTasks(t.Context())
-	defer closeTools()
+	tools, taskSet := agent.NewToolSet(t.Context(), agent.RunToolOptions{})
+	defer taskSet.Close()
 	var shell agent.Tool
 	for _, tool := range tools {
 		if tool.Definition().Name == "shell" {

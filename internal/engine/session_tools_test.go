@@ -232,17 +232,13 @@ func TestHostCloseWaitsForDetachedSessionOwnerCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	session := core.state.Sessions[0]
-	if _, err := openSessionTools(core, session); err != nil {
-		t.Fatal(err)
-	}
 	entered, release := make(chan struct{}), make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(release) })
 	defer unblock()
-	core.mu.Lock()
-	owner := core.sessionTools[session.ID]
-	cleanup := owner.cleanup
-	owner.cleanup = func() { close(entered); <-release; cleanup() }
-	core.mu.Unlock()
+	startDeletionTask(t, core, session.ID, func() {
+		close(entered)
+		<-release
+	})
 	deleted := make(chan error, 1)
 	go func() { deleted <- core.DeleteSession(ctx, contracts.DeleteSession{ID: session.ID}) }()
 	select {

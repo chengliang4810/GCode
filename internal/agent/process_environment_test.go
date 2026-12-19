@@ -18,10 +18,10 @@ func TestBashUsesOwnedTemporaryDirectory(t *testing.T) {
 	}
 	temporary := filepath.ToSlash(t.TempDir())
 	before := os.Getenv("TEMP")
-	tools, cleanup, _ := RunToolSetWithTasks(context.Background(), RunToolOptions{Shell: "bash", Env: map[string]string{
+	tools, taskSet := NewToolSet(context.Background(), RunToolOptions{Shell: "bash", Env: map[string]string{
 		"TEMP": temporary, "TMP": temporary, "TMPDIR": temporary,
 	}})
-	defer cleanup()
+	defer taskSet.Close()
 	raw := json.RawMessage(`{"description":"Run test command","command":"test \"$TEMP\" = \"$TMP\" && test \"$TMP\" = \"$TMPDIR\" && mktemp \"$TMPDIR/owned.XXXXXXXX\""}`)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

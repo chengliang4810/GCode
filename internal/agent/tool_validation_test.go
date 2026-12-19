@@ -15,8 +15,8 @@ import (
 )
 
 func TestToolSchemaRequiresBooleanBackground(t *testing.T) {
-	tools, closeTasks, _ := RunToolSetWithTasks(t.Context())
-	defer closeTasks()
+	tools, taskSet := NewToolSet(t.Context(), RunToolOptions{})
+	defer taskSet.Close()
 	def := ownedTool(t, tools, "shell").Definition()
 	for _, test := range []struct {
 		name, args, wantError string

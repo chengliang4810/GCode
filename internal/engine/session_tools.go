@@ -16,9 +16,8 @@ import (
 )
 
 type sessionToolSet struct {
-	cleanup func()
-	tasks   agent.BackgroundTasks
-	goals   map[string]goalScope
+	tasks *agent.BackgroundTasks
+	goals map[string]goalScope
 }
 
 func (e *Engine) hasBackgroundTasksLocked(sessionID string) bool {
@@ -58,7 +57,7 @@ func (e *Engine) sessionRuntimeTools(session contracts.Session, loaded resources
 	}
 	owner := &sessionToolSet{goals: make(map[string]goalScope)}
 	var tools []agent.Tool
-	tools, owner.cleanup, owner.tasks = agent.RunToolSetWithTasks(context.Background(), agent.RunToolOptions{
+	tools, owner.tasks = agent.NewToolSet(context.Background(), agent.RunToolOptions{
 		Shell: shell, Env: loaded.Environment, EnvFile: loaded.EnvFile,
 		OpenOutput: func() (io.WriteCloser, string, error) { return e.journal.OpenOutput(session) },
 		TaskStarted: func(taskID string) {

@@ -92,7 +92,7 @@ func (e *Engine) drainSessionCleanup(done chan struct{}) {
 
 func (e *Engine) cleanDeletedSession(job sessionCleanup) bool {
 	if job.owner != nil {
-		job.owner.cleanup()
+		job.owner.tasks.Close()
 	}
 	logErr := storage.RemoveSessionLogs(e.storage, job.id)
 	if logErr != nil {

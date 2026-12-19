@@ -84,13 +84,13 @@ func TestReadStreamsOversizedInputAndPreservesSelectedRange(t *testing.T) {
 		t.Fatal(err)
 	}
 	output := filepath.Join(t.TempDir(), "range.txt")
-	tools, cleanup, _ := RunToolSetWithTasks(t.Context(), RunToolOptions{
+	tools, taskSet := NewToolSet(t.Context(), RunToolOptions{
 		OpenOutput: func() (io.WriteCloser, string, error) {
 			file, err := os.OpenFile(output, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 			return file, output, err
 		},
 	})
-	defer cleanup()
+	defer taskSet.Close()
 	reader := ownedTool(t, tools, "read")
 	first, err := reader.Execute(t.Context(), dir, json.RawMessage(`{"path":"input.txt","offset":2,"limit":2}`))
 	if err != nil || first.OutputFile != output || !strings.Contains(first.Text, "Line 2 is 18874368 bytes") {
@@ -144,13 +144,13 @@ func TestReadFullPageKeepsAllLinesAndUnannotatedOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "page.txt")
-	tools, cleanup, _ := RunToolSetWithTasks(t.Context(), RunToolOptions{
+	tools, taskSet := NewToolSet(t.Context(), RunToolOptions{
 		OpenOutput: func() (io.WriteCloser, string, error) {
 			file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
 			return file, path, err
 		},
 	})
-	defer cleanup()
+	defer taskSet.Close()
 	call := model.Call{ID: "page", Name: "read", Arguments: `{"path":"input.txt","limit":2000}`}
 	result, err := ownedTool(t, tools, "read").Execute(t.Context(), dir, json.RawMessage(call.Arguments))
 	if err != nil {

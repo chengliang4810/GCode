@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"gcode/internal/agent"
 	sessionstore "gcode/internal/session/store"
 	"os"
 	"path/filepath"
@@ -82,6 +83,27 @@ func waitSessionCleanup(t *testing.T, core *Engine) {
 	}
 }
 
+func startDeletionTask(t *testing.T, core *Engine, id string, onExit func()) {
+	t.Helper()
+	tools, tasks := agent.NewToolSet(t.Context(), agent.RunToolOptions{
+		Shell: "bash",
+		TaskCompleted: func(task contracts.BackgroundTask, _ string) {
+			if task.Status != "killed" {
+				t.Errorf("deleted session command ended with %s", task.Status)
+			}
+			onExit()
+		},
+	})
+	t.Cleanup(tasks.Close)
+	core.mu.Lock()
+	core.sessionTools[id] = &sessionToolSet{tasks: tasks}
+	core.mu.Unlock()
+	callSessionTestTool(t, tools, "shell", map[string]any{"command": "sleep 60", "run_in_background": true})
+	if list := tasks.List(); len(list) != 1 || list[0].Status != "running" {
+		t.Fatalf("no running command for %v: %+v", id, list)
+	}
+}
+
 func TestSessionDeletesCommitWhileCleanupWorkerIsBlocked(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
@@ -117,19 +139,16 @@ func TestSessionDeletesCommitWhileCleanupWorkerIsBlocked(t *testing.T) {
 	finished := make(chan string, count)
 	core.mu.Lock()
 	keptID := core.state.Sessions[0].ID
-	if core.sessionTools == nil {
-		core.sessionTools = make(map[string]*sessionToolSet)
-	}
+	core.mu.Unlock()
 	for i, sid := range ids {
-		core.sessionTools[sid] = &sessionToolSet{cleanup: func() {
+		startDeletionTask(t, core, sid, func() {
 			if i == 0 {
 				close(entered)
 				<-release
 			}
 			finished <- sid
-		}}
+		})
 	}
-	core.mu.Unlock()
 
 	events, err := core.Subscribe(ctx)
 	if err != nil {
@@ -299,11 +318,8 @@ func TestSessionCleanupRetriesAfterStorageRetry(t *testing.T) {
 	target, offline := core.state.Sessions[0], core.state.Sessions[1]
 	survivor := core.state.Sessions[2]
 	var ownerCleanupCalls atomic.Int32
-	if core.sessionTools == nil {
-		core.sessionTools = make(map[string]*sessionToolSet)
-	}
-	core.sessionTools[target.ID] = &sessionToolSet{cleanup: func() { ownerCleanupCalls.Add(1) }}
 	core.mu.Unlock()
+	startDeletionTask(t, core, target.ID, func() { ownerCleanupCalls.Add(1) })
 	root := core.storage.Directory()
 	targetBody := filepath.Join(root, "sessions", target.ID, storage.SessionJournal)
 	offlineBody := filepath.Join(root, "sessions", offline.ID, storage.SessionJournal)

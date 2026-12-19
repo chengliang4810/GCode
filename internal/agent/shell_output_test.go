@@ -13,11 +13,11 @@ import (
 func TestShellForegroundPersistsLineOverflow(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "log.txt")
-	tools, cleanup, _ := RunToolSetWithTasks(t.Context(), RunToolOptions{Shell: "bash", OpenOutput: func() (io.WriteCloser, string, error) {
+	tools, taskSet := NewToolSet(t.Context(), RunToolOptions{Shell: "bash", OpenOutput: func() (io.WriteCloser, string, error) {
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		return f, path, err
 	}})
-	defer cleanup()
+	defer taskSet.Close()
 	args, _ := json.Marshal(map[string]string{"command": `for ((i=0;i<2300;i++)); do printf 'one\n'; done; printf 'done'`})
 	out, err := ownedTool(t, tools, "shell").Execute(t.Context(), dir, args)
 	if err != nil || out.OutputFile != path || !strings.HasSuffix(out.Text, "done") || strings.Count(out.Text, "one\n") != maxToolLines-1 {

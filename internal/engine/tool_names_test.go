@@ -39,8 +39,8 @@ func TestToolRowNamesTheSubagentTaskInsteadOfItsID(t *testing.T) {
 
 func TestToolRowNamesTheBackgroundCommandInsteadOfItsID(t *testing.T) {
 	core := &Engine{state: contracts.Snapshot{Messages: map[string][]contracts.Message{}}}
-	tools, cleanup, tasks := agent.RunToolSetWithTasks(t.Context())
-	defer cleanup()
+	tools, tasks := agent.NewToolSet(t.Context(), agent.RunToolOptions{})
+	defer tasks.Close()
 	core.sessionTools = map[string]*sessionToolSet{"session": {tasks: tasks}}
 	for _, cmd := range tools {
 		if cmd.Definition().Name == "shell" {

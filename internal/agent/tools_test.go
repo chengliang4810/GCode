@@ -18,8 +18,8 @@ import (
 )
 
 func TestCoreToolSchemas(t *testing.T) {
-	tools, cleanup, _ := RunToolSetWithTasks(t.Context())
-	defer cleanup()
+	tools, taskSet := NewToolSet(t.Context(), RunToolOptions{})
+	defer taskSet.Close()
 	tools = append(tools, NewWebSearchTool(&WebSearchConfig{}))
 	for _, tool := range tools {
 		switch tool.Definition().Name {
@@ -38,8 +38,8 @@ func TestCoreToolSchemas(t *testing.T) {
 }
 
 func TestCoreToolsRejectInvalidArguments(t *testing.T) {
-	tools, cleanup, _ := RunToolSetWithTasks(t.Context())
-	defer cleanup()
+	tools, taskSet := NewToolSet(t.Context(), RunToolOptions{})
+	defer taskSet.Close()
 	tools = append(tools, NewWebSearchTool(nil))
 	for name, inputs := range map[string][]string{
 		"read":       {`{"file_path":"file"}`, `{"path":"file","offset":0}`, `{"path":"file","limit":0}`},

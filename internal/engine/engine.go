@@ -333,7 +333,7 @@ func (e *Engine) shutdown() error {
 	}
 	e.mu.Unlock()
 	for _, owner := range toolOwners {
-		owner.cleanup()
+		owner.tasks.Close()
 	}
 	for _, host := range hosts {
 		_ = host.Close()

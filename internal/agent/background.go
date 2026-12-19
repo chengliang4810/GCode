@@ -35,7 +35,8 @@ const (
 	maxCompletedBackgroundTasks = 64
 )
 
-type runTasks struct {
+type BackgroundTasks struct {
+	closeOnce     sync.Once
 	ctx           context.Context
 	cancel        context.CancelFunc
 	env           map[string]string
@@ -62,56 +63,29 @@ type backgroundTask struct {
 	err                      error
 }
 
-type BackgroundTasks interface {
-	ToolsForShell(shell, envFile string) []Tool
-	List() []contracts.BackgroundTask
-	Stop(id string) error
-}
-
-// RunToolSetWithTasks gives an execution owner its own background task
-// namespace. Cleanup cancels and joins only processes started by this set; it
-// is safe to repeat. At most 64 tasks run concurrently; the latest 64
-// completed results remain queryable.
-func RunToolSetWithTasks(ctx context.Context, options ...RunToolOptions) ([]Tool, func(), BackgroundTasks) {
+func NewToolSet(ctx context.Context, options RunToolOptions) ([]Tool, *BackgroundTasks) {
 	ownerCtx, cancel := context.WithCancel(ctx)
-	owner := &runTasks{ctx: ownerCtx, cancel: cancel, env: map[string]string{}, tasks: map[string]*backgroundTask{}}
-	var shell, envFile string
-	for _, option := range options {
-		if option.Shell != "" {
-			shell = option.Shell
-		}
-		if option.TaskCompleted != nil {
-			owner.taskCompleted = option.TaskCompleted
-		}
-		for key, value := range option.Env {
-			if !strings.EqualFold(key, "GCODE_SESSION_ENV_FILE") {
-				owner.env[key] = value
-			}
-		}
-		if option.EnvFile != "" {
-			envFile = option.EnvFile
-		}
-		if option.OpenOutput != nil {
-			owner.openOutput = option.OpenOutput
-		}
-		if option.TaskStarted != nil {
-			owner.taskStarted = option.TaskStarted
+	owner := &BackgroundTasks{ctx: ownerCtx, cancel: cancel, env: make(map[string]string, len(options.Env)),
+		tasks: map[string]*backgroundTask{}, openOutput: options.OpenOutput, taskStarted: options.TaskStarted, taskCompleted: options.TaskCompleted}
+	for key, value := range options.Env {
+		if !strings.EqualFold(key, "GCODE_SESSION_ENV_FILE") {
+			owner.env[key] = value
 		}
 	}
-	tools := owner.ToolsForShell(shell, envFile)
-	var once sync.Once
-	return tools, func() {
-		once.Do(func() {
-			owner.mu.Lock()
-			owner.closed = true
-			owner.cancel()
-			owner.mu.Unlock()
-			owner.wg.Wait()
-		})
-	}, owner
+	return owner.ToolsForShell(options.Shell, options.EnvFile), owner
 }
 
-func (r *runTasks) ToolsForShell(shell, envFile string) []Tool {
+func (r *BackgroundTasks) Close() {
+	r.closeOnce.Do(func() {
+		r.mu.Lock()
+		r.closed = true
+		r.cancel()
+		r.mu.Unlock()
+		r.wg.Wait()
+	})
+}
+
+func (r *BackgroundTasks) ToolsForShell(shell, envFile string) []Tool {
 	if shell == "" {
 		shell = DefaultShell()
 	}
@@ -123,7 +97,7 @@ func (r *runTasks) ToolsForShell(shell, envFile string) []Tool {
 	return append(tools, taskOutputTool{r}, taskStopTool{r})
 }
 
-func (r *runTasks) List() []contracts.BackgroundTask {
+func (r *BackgroundTasks) List() []contracts.BackgroundTask {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	tasks := make([]contracts.BackgroundTask, 0, len(r.tasks))
@@ -154,7 +128,7 @@ func firstTaskTitle(task *backgroundTask) string {
 	return task.command
 }
 
-func (r *runTasks) Stop(id string) error {
+func (r *BackgroundTasks) Stop(id string) error {
 	task, err := r.find(id)
 	if err == nil {
 		task.cancel()
@@ -163,7 +137,7 @@ func (r *runTasks) Stop(id string) error {
 }
 
 type shellTool struct {
-	owner *runTasks
+	owner *BackgroundTasks
 	shell string
 	env   map[string]string
 }
@@ -316,7 +290,7 @@ func (t shellTool) runForeground(ctx context.Context, cwd, command, description 
 	return model.ToolOutput{Text: task.output.String(), OutputFile: task.output.OutputPath(), Data: data}, errors.Join(task.err, waitErr)
 }
 
-func (r *runTasks) promote(ctx context.Context, task *backgroundTask) bool {
+func (r *BackgroundTasks) promote(ctx context.Context, task *backgroundTask) bool {
 	r.mu.Lock()
 	if r.closed || r.ctx.Err() != nil || ctx.Err() != nil || r.active >= maxActiveBackgroundTasks {
 		r.mu.Unlock()
@@ -334,13 +308,13 @@ func (r *runTasks) promote(ctx context.Context, task *backgroundTask) bool {
 	return true
 }
 
-func (r *runTasks) publishLocked(task *backgroundTask) {
+func (r *BackgroundTasks) publishLocked(task *backgroundTask) {
 	task.announced = make(chan struct{})
 	r.tasks[task.id] = task
 	r.active++
 }
 
-func (r *runTasks) announce(task *backgroundTask) {
+func (r *BackgroundTasks) announce(task *backgroundTask) {
 	defer close(task.announced)
 	if r.taskStarted != nil {
 		r.taskStarted(task.id)
@@ -435,7 +409,7 @@ func (t shellTool) start(cwd, command, description string, publish bool, timeout
 	return task, nil
 }
 
-func (r *runTasks) find(id string) (*backgroundTask, error) {
+func (r *BackgroundTasks) find(id string) (*backgroundTask, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	task := r.tasks[id]
@@ -458,7 +432,7 @@ func (t *backgroundTask) snapshot() map[string]any {
 	return data
 }
 
-type taskOutputTool struct{ owner *runTasks }
+type taskOutputTool struct{ owner *BackgroundTasks }
 
 func (taskOutputTool) Concurrent() bool { return true }
 func (taskOutputTool) Definition() model.Tool {
@@ -515,7 +489,7 @@ func (t taskOutputTool) Execute(ctx context.Context, _ string, raw json.RawMessa
 	return model.ToolOutput{Text: string(output), Data: data, OutputFile: task.output.OutputPath()}, err
 }
 
-type taskStopTool struct{ owner *runTasks }
+type taskStopTool struct{ owner *BackgroundTasks }
 
 func (taskStopTool) Concurrent() bool { return true }
 func (taskStopTool) Definition() model.Tool {
