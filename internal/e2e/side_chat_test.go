@@ -60,9 +60,9 @@ func TestDesktopLocalSideChat(t *testing.T) {
 				}
 			}
 			snapshot, _ := core.Snapshot(ctx)
-			if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
+			if err := core.SendMessage(ctx, contracts.SendMessage{
 				RequestID: "parent-seed", ProjectID: snapshot.Projects[0].ID, ModelID: "side/test", Text: "PARENT CONTEXT",
-			}}); err != nil {
+			}); err != nil {
 				t.Fatal(err)
 			}
 			deadline := time.Now().Add(stateTimeout)

@@ -58,17 +58,17 @@ func TestComposerFooterCommandCloneOwnsNestedPayloads(t *testing.T) {
 	})
 	t.Run("send request and checkout plan", func(t *testing.T) {
 		t.Parallel()
-		original := SendMessage{Send: &SendRequest{Text: "Start", Checkout: &CheckoutPlan{Kind: CheckoutNew, Base: "main"}}}
+		original := SendMessage{Text: "Start", Checkout: &CheckoutPlan{Kind: CheckoutNew, Base: "main"}}
 		frozen := original.Clone()
-		if frozen.Send == original.Send || frozen.Send.Checkout == original.Send.Checkout {
+		if frozen.Checkout == original.Checkout {
 			t.Fatal("cloned send command shares mutable request or checkout plan")
 		}
-		original.Send.Text, original.Send.Checkout.Base = "Caller edit", "caller-base"
-		if frozen.Send.Text != "Start" || frozen.Send.Checkout.Base != "main" {
-			t.Fatalf("caller mutation reached frozen send: %+v", frozen.Send)
+		original.Text, original.Checkout.Base = "Caller edit", "caller-base"
+		if frozen.Text != "Start" || frozen.Checkout.Base != "main" {
+			t.Fatalf("caller mutation reached frozen send: %+v", frozen)
 		}
-		frozen.Send.Text, frozen.Send.Checkout.Kind = "Worker edit", CheckoutCurrent
-		if original.Send.Text != "Caller edit" || original.Send.Checkout.Kind != CheckoutNew {
+		frozen.Text, frozen.Checkout.Kind = "Worker edit", CheckoutCurrent
+		if original.Text != "Caller edit" || original.Checkout.Kind != CheckoutNew {
 			t.Fatal("worker mutation reached caller send")
 		}
 	})
@@ -100,14 +100,14 @@ func TestComposerFooterCommandValidateTypedPayloads(t *testing.T) {
 	}{
 		{name: "list refs", command: ChangeGitRef{Action: GitListRefs, Git: &GitRequest{Scope: scope, Force: true}}},
 		{name: "switch local ref", command: ChangeGitRef{Action: GitSwitchRef, Git: &GitRequest{Scope: scope, Ref: "topic"}}},
-		{name: "send unresolved new worktree base", command: SendMessage{Send: &SendRequest{Checkout: &CheckoutPlan{Kind: CheckoutNew}}}},
+		{name: "send unresolved new worktree base", command: SendMessage{Checkout: &CheckoutPlan{Kind: CheckoutNew}}},
 		{name: "list missing payload", command: ChangeGitRef{Action: GitListRefs}, wantErr: true},
 		{name: "switch missing payload", command: ChangeGitRef{Action: GitSwitchRef}, wantErr: true},
 		{name: "list missing scope", command: ChangeGitRef{Action: GitListRefs, Git: &GitRequest{}}, wantErr: true},
 		{name: "list cannot carry ref", command: ChangeGitRef{Action: GitListRefs, Git: &GitRequest{Scope: scope, Ref: "topic"}}, wantErr: true},
 		{name: "switch requires ref", command: ChangeGitRef{Action: GitSwitchRef, Git: &GitRequest{Scope: scope}}, wantErr: true},
 		{name: "switch rejects blank ref", command: ChangeGitRef{Action: GitSwitchRef, Git: &GitRequest{Scope: scope, Ref: " \t"}}, wantErr: true},
-		{name: "send rejects invalid checkout variant", command: SendMessage{Send: &SendRequest{Checkout: &CheckoutPlan{Kind: CheckoutNew, Path: "/wt/old"}}}, wantErr: true},
+		{name: "send rejects invalid checkout variant", command: SendMessage{Checkout: &CheckoutPlan{Kind: CheckoutNew, Path: "/wt/old"}}, wantErr: true},
 		{name: "branch in a new worktree", command: ForkSession{Action: ForkBranch, SessionID: "parent", Checkout: &CheckoutPlan{Kind: CheckoutNew, Base: "main"}}},
 		{name: "branch in an existing checkout", command: ForkSession{Action: ForkBranch, SessionID: "parent", Checkout: &CheckoutPlan{Kind: CheckoutCurrent}}, wantErr: true},
 		{name: "branch without parent", command: ForkSession{Action: ForkBranch, Checkout: &CheckoutPlan{Kind: CheckoutNew}}, wantErr: true},

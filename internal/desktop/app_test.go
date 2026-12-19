@@ -171,7 +171,7 @@ func addDesktopTerminal(t *testing.T, a *App) string {
 
 func sendDesktopMessage(t *testing.T, a *App, id, text string) contracts.Snapshot {
 	t.Helper()
-	desktopExecute(t, a.service, contracts.SendMessage{Send: &contracts.SendRequest{SessionID: id, Text: text}})
+	desktopExecute(t, a.service, contracts.SendMessage{SessionID: id, Text: text})
 	snapshot := awaitDesktopSnapshot(t, a.service, id, func(s contracts.Snapshot) bool {
 		for _, session := range s.Sessions {
 			if session.ID == id {

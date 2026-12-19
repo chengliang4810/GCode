@@ -68,7 +68,7 @@ func streamDuringSave(t *testing.T, fail bool) {
 		t.Fatal(err)
 	}
 	<-events
-	if err = core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{SessionID: active.ID, Text: "Reply", ModelID: "goal/model"}}); err != nil {
+	if err = core.SendMessage(ctx, contracts.SendMessage{SessionID: active.ID, Text: "Reply", ModelID: "goal/model"}); err != nil {
 		t.Fatal(err)
 	}
 	waitText := func(text string) {

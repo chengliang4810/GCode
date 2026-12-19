@@ -150,13 +150,12 @@ func (panel *chatActionSheet) replacementCommand(sessionID string) contracts.Sen
 	if panel.request.RequestID == "" || panel.request.Text != text {
 		// Keep the request ID when retrying identical text after an uncertain
 		// response. The host already deduplicates sends with that ID.
-		panel.request = contracts.SendRequest{
-			SessionID: sessionID, ReplaceMessageID: panel.edit.messageID, Text: text, RequestID: rand.Text(),
+		panel.request = contracts.SendMessage{
+			ProjectID: panel.edit.projectID, SessionID: sessionID, ReplaceMessageID: panel.edit.messageID, Text: text, RequestID: rand.Text(),
 			Attachments: slices.Clone(panel.edit.attachments),
 		}
 	}
-	send := panel.request
-	return contracts.SendMessage{ProjectID: panel.edit.projectID, Send: &send}
+	return panel.request
 }
 
 func (a *app) settleEditedMessage(state *chatActionState, panel *chatActionSheet, err error) {

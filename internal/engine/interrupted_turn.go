@@ -10,7 +10,7 @@ import (
 
 // The enclosing send transaction restores the transcript and both execution
 // histories if the replacement cannot be prepared or persisted.
-func (e *Engine) replaceUserMessageLocked(send *contracts.SendRequest) error {
+func (e *Engine) replaceUserMessageLocked(send *contracts.SendMessage) error {
 	id := send.SessionID
 	ix := e.state.SessionIndex(id)
 	if ix < 0 || e.runs[id] != nil || send.Delivery != "" || send.Checkout != nil ||

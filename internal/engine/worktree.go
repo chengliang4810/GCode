@@ -199,10 +199,7 @@ func (e *Engine) checkoutSend(ctx context.Context, command contracts.SendMessage
 		e.mu.Unlock()
 		return err
 	}
-	projectID := command.Send.ProjectID
-	if projectID == "" {
-		projectID = command.ProjectID
-	}
+	projectID := command.ProjectID
 	var project contracts.Project
 	for _, candidate := range e.state.Projects {
 		if candidate.ID == projectID {
@@ -212,18 +209,18 @@ func (e *Engine) checkoutSend(ctx context.Context, command contracts.SendMessage
 	}
 	if project.ID == "" {
 		e.mu.Unlock()
-		if projectID == "" && command.Send.Checkout.Kind == contracts.CheckoutCurrent && command.Send.Checkout.Branch == "" {
+		if projectID == "" && command.Checkout.Kind == contracts.CheckoutCurrent && command.Checkout.Branch == "" {
 			return e.sendMessage(ctx, command, nil, nil)
 		}
 		return errors.New("choose a project before selecting a checkout")
 	}
-	if strings.TrimSpace(command.Send.Text) == "" && len(command.Send.Attachments) == 0 {
+	if strings.TrimSpace(command.Text) == "" && len(command.Attachments) == 0 {
 		e.mu.Unlock()
 		return errors.New("message is empty")
 	}
-	if command.Send.RequestID != "" {
+	if command.RequestID != "" {
 		for _, run := range e.state.Runs {
-			if run.RequestID == command.Send.RequestID {
+			if run.RequestID == command.RequestID {
 				e.mu.Unlock()
 				return nil
 			}
@@ -234,25 +231,23 @@ func (e *Engine) checkoutSend(ctx context.Context, command contracts.SendMessage
 		e.mu.Unlock()
 		return err
 	}
-	if command.Send.ModelID == "" {
+	if command.ModelID == "" {
 		selected, err := registry.Preferred(cfg.Providers, cfg.Settings.ModelPicker)
 		if err != nil {
 			e.mu.Unlock()
 			return err
 		}
-		send := *command.Send
-		send.ModelID = selected.ModelID
-		if send.ReasoningLevel == "" {
-			send.ReasoningLevel = selected.Reasoning
+		command.ModelID = selected.ModelID
+		if command.ReasoningLevel == "" {
+			command.ReasoningLevel = selected.Reasoning
 		}
-		command.Send = &send
 	}
-	provider, selected, err := registry.Resolve(cfg.Providers, command.Send.ModelID)
+	provider, selected, err := registry.Resolve(cfg.Providers, command.ModelID)
 	if err != nil {
 		e.mu.Unlock()
 		return err
 	}
-	if _, err := selected.ResolveEffort(command.Send.ReasoningLevel); err != nil {
+	if _, err := selected.ResolveEffort(command.ReasoningLevel); err != nil {
 		e.mu.Unlock()
 		return err
 	}
@@ -260,8 +255,8 @@ func (e *Engine) checkoutSend(ctx context.Context, command contracts.SendMessage
 		e.mu.Unlock()
 		return err
 	}
-	prompt := command.Send.Text
-	goal, err := goals.Parse(*command.Send)
+	prompt := command.Text
+	goal, err := goals.Parse(command)
 	if err != nil {
 		e.mu.Unlock()
 		return err
@@ -282,7 +277,7 @@ func (e *Engine) checkoutSend(ctx context.Context, command contracts.SendMessage
 			return err
 		}
 	}
-	input, err := e.inputMessageLocked(prompt, command.Send.Attachments)
+	input, err := e.inputMessageLocked(prompt, command.Attachments)
 	if err != nil {
 		e.mu.Unlock()
 		return err
@@ -295,7 +290,7 @@ func (e *Engine) checkoutSend(ctx context.Context, command contracts.SendMessage
 	}
 	dataDirectory := e.storage.Directory()
 	storageRootID := e.storage.ActiveRootID()
-	if command.Send.Checkout.Kind == contracts.CheckoutNew {
+	if command.Checkout.Kind == contracts.CheckoutNew {
 		dataDirectory, err = e.storage.Resolve(storageRootID)
 		if err != nil {
 			e.mu.Unlock()
@@ -303,13 +298,13 @@ func (e *Engine) checkoutSend(ctx context.Context, command contracts.SendMessage
 		}
 	}
 	general := e.state.Settings.General
-	jobCtx, finish, err := e.git.Begin(ctx, project.ID, gitworkspace.Prepare, command.Send.RequestID)
+	jobCtx, finish, err := e.git.Begin(ctx, project.ID, gitworkspace.Prepare, command.RequestID)
 	e.mu.Unlock()
 	if err != nil {
 		return err
 	}
 	defer finish()
-	checkout, err := gitworkspace.PrepareCheckout(jobCtx, general, project, *command.Send.Checkout, dataDirectory)
+	checkout, err := gitworkspace.PrepareCheckout(jobCtx, general, project, *command.Checkout, dataDirectory)
 	if err != nil {
 		return errors.Join(err, gitworkspace.Cleanup(checkout))
 	}

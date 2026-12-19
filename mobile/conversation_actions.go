@@ -38,7 +38,7 @@ type chatActionSheet struct {
 	kind     chatActionPanel
 	queuedID string
 	edit     messageEditTarget
-	request  contracts.SendRequest
+	request  contracts.SendMessage
 	text     *ui.Signal[string]
 	busy     bool
 	notice   string

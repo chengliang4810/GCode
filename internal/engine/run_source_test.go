@@ -57,9 +57,9 @@ func TestRunSourceRefreshesFollowUpAndQueuedTaskFromActualCWD(t *testing.T) {
 	project := state.Projects[0]
 	send := func(sessionID, text string) {
 		t.Helper()
-		if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
+		if err := core.SendMessage(t.Context(), contracts.SendMessage{
 			ProjectID: project.ID, SessionID: sessionID, ModelID: "checks/unselected", Text: text,
-		}}); err != nil {
+		}); err != nil {
 			t.Fatal(err)
 		}
 	}

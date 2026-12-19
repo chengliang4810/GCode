@@ -89,9 +89,9 @@ func TestDesktopLocalHistoryTextDoesNotReplay(t *testing.T) {
 				}
 			}
 			snapshot, _ = core.Snapshot(t.Context())
-			if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
+			if err := core.SendMessage(t.Context(), contracts.SendMessage{
 				ProjectID: snapshot.Projects[0].ID, ModelID: "fixture/test", Text: "Seed the history fixture.",
-			}}); err != nil {
+			}); err != nil {
 				t.Fatal(err)
 			}
 			deadline := time.Now().Add(stateTimeout)

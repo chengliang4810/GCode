@@ -257,9 +257,9 @@ func TestAcceptedRequestRemainsIdempotentAfterBodyEvictionAndRestart(t *testing.
 	}))
 	t.Cleanup(server.Close)
 	core := modelCheckCore(t, model.Chat, server.URL)
-	command := contracts.SendMessage{Send: &contracts.SendRequest{
+	command := contracts.SendMessage{
 		RequestID: "durable-accepted-request", ModelID: "checks/unselected", Text: "Run once",
-	}}
+	}
 	if err := command.Apply(t.Context(), core); err != nil {
 		t.Fatal(err)
 	}

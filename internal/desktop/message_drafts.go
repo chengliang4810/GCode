@@ -129,7 +129,7 @@ func (a *App) executeOperation(cmd contracts.Operation) error {
 	if cmd, ok := cmd.(contracts.UpdateSettings); ok && cmd.Settings != nil {
 		return a.executeSettingsCommand(cmd)
 	}
-	if cmd, ok := cmd.(contracts.SendMessage); ok && a.messageDrafts != nil && cmd.Send != nil && strings.HasPrefix(cmd.Send.RequestID, "primary:") {
+	if cmd, ok := cmd.(contracts.SendMessage); ok && a.messageDrafts != nil && strings.HasPrefix(cmd.RequestID, "primary:") {
 		// The editor has already cleared the submitted text. Make that clear
 		// durable before the core can accept the request.
 		if err := a.messageDrafts.flush(); err != nil {

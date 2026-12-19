@@ -36,9 +36,9 @@ func TestFirstMessageTitlesAnExistingConversationInTheAcceptedRunFrame(t *testin
 		t.Fatalf("a fresh conversation already has a title: %+v", created)
 	}
 
-	send := contracts.SendMessage{Send: &contracts.SendRequest{
+	send := contracts.SendMessage{
 		SessionID: created.ID, Text: "Rejected message must not become a title",
-	}}
+	}
 	indexPath := filepath.Join(core.storage.ConfigDirectory(), "engine.json")
 	backup := indexPath + ".title-test"
 	if err := os.Rename(indexPath, backup); err != nil {
@@ -71,7 +71,7 @@ func TestFirstMessageTitlesAnExistingConversationInTheAcceptedRunFrame(t *testin
 	}()
 
 	want := strings.Repeat("测", 48)
-	send.Send.Text = "  " + want + "试  "
+	send.Text = "  " + want + "试  "
 	if err := send.Apply(ctx, core); err != nil {
 		t.Fatal(err)
 	}
@@ -123,9 +123,9 @@ func TestFirstSendKeepsActualTitlesAndTitlesAnInitialGoal(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
+			if err := core.SendMessage(t.Context(), contracts.SendMessage{
 				SessionID: id, Text: tc.text,
-			}}); err != nil {
+			}); err != nil {
 				t.Fatal(err)
 			}
 			state, err = core.Snapshot(t.Context())

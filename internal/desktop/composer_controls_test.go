@@ -123,10 +123,10 @@ func TestSharedComposerSideModelKeepsConfigurationIndependent(t *testing.T) {
 	}
 	tt.Type("Plan a schema review")
 	tt.Key(0, ui.KeyEnter)
-	var sent *contracts.SendRequest
+	var sent *contracts.SendMessage
 	for _, command := range queuedOperations[contracts.Operation](a) {
 		if command, ok := command.(contracts.SendMessage); ok {
-			sent = command.Send
+			sent = &command
 		}
 	}
 	if sent == nil || sent.SessionID != child.ID || sent.ModelID != state.modelID ||

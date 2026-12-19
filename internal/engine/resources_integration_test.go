@@ -204,7 +204,7 @@ func TestMCPResourceChangeAppliesOnNextRunInSameSession(t *testing.T) {
 	if len(state.Sessions) != 1 || requests.Load() != 2 || called.Load() != 1 {
 		t.Fatalf("active request lost its MCP connection: requests=%d calls=%d", requests.Load(), called.Load())
 	}
-	if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{SessionID: state.Sessions[0].ID, Text: "Report available tools"}}); err != nil {
+	if err := core.SendMessage(t.Context(), contracts.SendMessage{SessionID: state.Sessions[0].ID, Text: "Report available tools"}); err != nil {
 		t.Fatal(err)
 	}
 	state = waitSubagentState(t, core, runsFinished)

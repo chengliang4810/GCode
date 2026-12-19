@@ -79,7 +79,7 @@ func TestRealCoreSubscriptionAppliesStreamingDeltas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{SessionID: sessionID, Text: "stream", ModelID: "delta/model"}}); err != nil {
+	if err := core.SendMessage(ctx, contracts.SendMessage{SessionID: sessionID, Text: "stream", ModelID: "delta/model"}); err != nil {
 		t.Fatal(err)
 	}
 	var deltas strings.Builder

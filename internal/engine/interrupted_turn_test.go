@@ -53,10 +53,10 @@ func testMessageReplacement(t *testing.T, fail bool) {
 		}
 	}
 	original := importCleanupAttachment(t, core)
-	execute(contracts.SendMessage{Send: &contracts.SendRequest{
+	execute(contracts.SendMessage{
 		Text: "ORIGINAL_INPUT", RequestID: "first", Attachments: []contracts.Attachment{original},
 		Annotations: []contracts.Annotation{{Title: "original annotation"}},
-	}})
+	})
 	select {
 	case <-started:
 	case <-time.After(5 * time.Second):
@@ -66,14 +66,14 @@ func testMessageReplacement(t *testing.T, fail bool) {
 	sid := state.Sessions[0].ID
 	state, _ = core.Snapshot(ctx, sid)
 	old := state.Messages[sid][0].ID
-	edit := contracts.SendMessage{Send: &contracts.SendRequest{
+	edit := contracts.SendMessage{
 		SessionID: sid, ReplaceMessageID: old, Text: "EDITED_INPUT", RequestID: "replacement",
-	}}
-	edit.Send.Annotations = []contracts.Annotation{{Title: "request annotation"}}
+	}
+	edit.Annotations = []contracts.Annotation{{Title: "request annotation"}}
 	var replacementAttachment contracts.Attachment
 	if fail {
 		replacementAttachment = importCleanupAttachment(t, core)
-		edit.Send.Attachments = []contracts.Attachment{replacementAttachment}
+		edit.Attachments = []contracts.Attachment{replacementAttachment}
 	}
 	if err := edit.Apply(ctx, core); err == nil {
 		t.Fatal("accepted replacement while running")
@@ -93,8 +93,8 @@ func testMessageReplacement(t *testing.T, fail bool) {
 		t.Fatalf("missing stopped anchor: session=%+v runs=%+v messages=%+v", state.Sessions[0], state.Runs, state.Messages[sid])
 	}
 	empty := edit.Clone()
-	empty.Send.Text = ""
-	empty.Send.Attachments = []contracts.Attachment{}
+	empty.Text = ""
+	empty.Attachments = []contracts.Attachment{}
 	if err := empty.Apply(ctx, core); err == nil {
 		t.Fatal("accepted empty replacement")
 	}
@@ -154,20 +154,20 @@ func TestCompletedHistoricalMessageReplacement(t *testing.T) {
 		goalResponse(w, model.Chat, "Fixture reply.", nil, true)
 	}))
 	ctx := t.Context()
-	send := func(req contracts.SendRequest) {
+	send := func(req contracts.SendMessage) {
 		t.Helper()
-		if err := core.SendMessage(ctx, contracts.SendMessage{Send: &req}); err != nil {
+		if err := core.SendMessage(ctx, req); err != nil {
 			t.Fatal(err)
 		}
 	}
-	send(contracts.SendRequest{Text: "KEEP_INPUT", RequestID: "keep"})
+	send(contracts.SendMessage{Text: "KEEP_INPUT", RequestID: "keep"})
 	state, err := core.Snapshot(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	sid := state.Sessions[0].ID
 	waitIdle(t, core, sid)
-	send(contracts.SendRequest{SessionID: sid, Text: "CHANGE_INPUT", RequestID: "change"})
+	send(contracts.SendMessage{SessionID: sid, Text: "CHANGE_INPUT", RequestID: "change"})
 	state = waitIdle(t, core, sid)
 	var target string
 	for _, message := range state.Messages[sid] {
@@ -178,9 +178,9 @@ func TestCompletedHistoricalMessageReplacement(t *testing.T) {
 	if target == "" {
 		t.Fatal("missing historical message")
 	}
-	send(contracts.SendRequest{SessionID: sid, Text: "LATER_INPUT", RequestID: "later"})
+	send(contracts.SendMessage{SessionID: sid, Text: "LATER_INPUT", RequestID: "later"})
 	waitIdle(t, core, sid)
-	send(contracts.SendRequest{SessionID: sid, Text: "REVISED_INPUT", RequestID: "replace", ReplaceMessageID: target})
+	send(contracts.SendMessage{SessionID: sid, Text: "REVISED_INPUT", RequestID: "replace", ReplaceMessageID: target})
 	state = waitIdle(t, core, sid)
 
 	var users []string

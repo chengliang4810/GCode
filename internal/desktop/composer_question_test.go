@@ -39,7 +39,7 @@ data: [DONE]
 	})
 	id := app.state.Sessions[0].ID
 	app.selectSession(id)
-	desktopExecute(t, app.service, contracts.SendMessage{Send: &contracts.SendRequest{SessionID: id, Text: "Choose an approach"}})
+	desktopExecute(t, app.service, contracts.SendMessage{SessionID: id, Text: "Choose an approach"})
 	app.apply(awaitDesktopSnapshot(t, app.service, id, func(s contracts.Snapshot) bool {
 		for _, session := range s.Sessions {
 			if session.ID == id {

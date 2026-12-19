@@ -359,9 +359,6 @@ type QueuedMessage struct {
 	Annotations    []Annotation `json:"annotations,omitempty"`
 	ModelID        string       `json:"modelId,omitempty"`
 	ReasoningLevel string       `json:"reasoningLevel,omitempty"`
-	DeviceID       string       `json:"deviceId,omitempty"`
-	Branch         string       `json:"branch,omitempty"`
-	WorktreeID     string       `json:"worktreeId,omitempty"`
 	ID             string       `json:"id"`
 	SessionID      string       `json:"sessionId"`
 	Text           string       `json:"text"`
@@ -566,23 +563,6 @@ type Event struct {
 
 // For a replacement, Attachments is the complete new list (nil or empty clears it).
 // Annotations are carried forward from the original message.
-type SendRequest struct {
-	PlanMode         bool          `json:"planMode,omitempty"`
-	ReplaceMessageID string        `json:"replaceMessageId,omitempty"`
-	Delivery         string        `json:"delivery"`
-	Checkout         *CheckoutPlan `json:"checkout,omitempty"`
-	Annotations      []Annotation  `json:"annotations,omitempty"`
-	DeviceID         string        `json:"deviceId,omitempty"`
-	Branch           string        `json:"branch,omitempty"`
-	WorktreeID       string        `json:"worktreeId,omitempty"`
-	ProjectID        string        `json:"projectId,omitempty"`
-	SessionID        string        `json:"sessionId"`
-	Text             string        `json:"text"`
-	ModelID          string        `json:"modelId"`
-	ReasoningLevel   string        `json:"reasoningLevel"`
-	Attachments      []Attachment  `json:"attachments"`
-	RequestID        string        `json:"requestId"`
-}
 type TerminalSize struct {
 	Columns int `json:"columns"`
 	Rows    int `json:"rows"`

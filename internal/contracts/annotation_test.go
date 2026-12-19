@@ -41,11 +41,11 @@ func TestAnnotationBoundsAndCanonicalLink(t *testing.T) {
 
 func TestCommandCloneOwnsAnnotationPayload(t *testing.T) {
 	a := Annotation{Index: 1, Path: []string{"body", "button"}, Styles: [][2]string{{"color", "red"}}}
-	cmd := SendMessage{Send: &SendRequest{Annotations: []Annotation{a}}}
+	cmd := SendMessage{Annotations: []Annotation{a}}
 	frozen := cmd.Clone()
-	cmd.Send.Annotations[0].Path[0] = "mutated"
-	cmd.Send.Annotations[0].Styles[0][1] = "blue"
-	if frozen.Send.Annotations[0].Path[0] != "body" || frozen.Send.Annotations[0].Styles[0][1] != "red" {
+	cmd.Annotations[0].Path[0] = "mutated"
+	cmd.Annotations[0].Styles[0][1] = "blue"
+	if frozen.Annotations[0].Path[0] != "body" || frozen.Annotations[0].Styles[0][1] != "red" {
 		t.Fatal("annotation mutation crossed command queue ownership")
 	}
 }

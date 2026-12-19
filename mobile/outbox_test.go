@@ -64,9 +64,9 @@ func TestOutboxFlushesInOrderOnceTheLinkIsLive(t *testing.T) {
 	if err := phone.watch(session.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := phone.sendRequest(t.Context(), contracts.SendRequest{
+	if err := phone.sendRequest(t.Context(), contracts.SendMessage{
 		SessionID: session.ID, RequestID: "mobile:ongoing", Text: "keep working until I stop you",
-		ProjectID: session.ProjectID, DeviceID: session.DeviceID, Branch: session.Branch,
+		ProjectID: session.ProjectID,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestOutboxFlushesInOrderOnceTheLinkIsLive(t *testing.T) {
 	defer phone.stopRun(t.Context(), session.ID)
 	first := a.deviceNavigation()
 	for _, text := range []string{"first", "second"} {
-		a.enqueueOutgoing(first, outgoing{send: contracts.SendRequest{
+		a.enqueueOutgoing(first, outgoing{send: contracts.SendMessage{
 			SessionID: session.ID, RequestID: "mobile:" + text, Text: text, Delivery: contracts.DeliveryFollowUp,
 		}})
 	}
@@ -100,7 +100,7 @@ func TestOutgoingAttachmentsStayOnOriginalDevice(t *testing.T) {
 	a.deviceAddress = "first"
 	first := a.deviceNavigation()
 	a.deviceAddress = "second"
-	a.enqueueOutgoing(first, outgoing{send: contracts.SendRequest{
+	a.enqueueOutgoing(first, outgoing{send: contracts.SendMessage{
 		SessionID: "chat", Text: "check file", Attachments: []contracts.Attachment{{ID: "file"}},
 	}})
 	next := a.conversationNavigation("chat")

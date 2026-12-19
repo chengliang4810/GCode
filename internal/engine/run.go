@@ -20,7 +20,7 @@ import (
 // waiting. This is a scheduling interval, not a hard bound on disk latency.
 const messagePersistInterval = 5 * time.Second
 
-func (e *Engine) sendLocked(send contracts.SendRequest) error {
+func (e *Engine) sendLocked(send contracts.SendMessage) error {
 	return e.sendWithCheckoutLocked(send, nil, nil)
 }
 
@@ -29,7 +29,7 @@ type preparedInput struct {
 	message model.Message
 }
 
-func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *gitworkspace.Checkout, prepared *preparedInput) error {
+func (e *Engine) sendWithCheckoutLocked(send contracts.SendMessage, checkout *gitworkspace.Checkout, prepared *preparedInput) error {
 	replacing := send.ReplaceMessageID != ""
 	for _, refs := range e.state.RepoRefs {
 		if refs.Scope.ProjectID == send.ProjectID && refs.Switching != "" {
@@ -155,7 +155,7 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *gi
 		if send.Delivery == "" {
 			send.Delivery = contracts.DeliveryFollowUp
 		}
-		e.state.Queue = append(e.state.Queue, contracts.QueuedMessage{ID: contracts.NewID("queue"), RequestID: send.RequestID, SessionID: sessionID, Text: send.Text, Prompt: prompt, Delivery: send.Delivery, Attachments: slices.Clone(send.Attachments), Annotations: slices.Clone(send.Annotations), DeviceID: send.DeviceID, Branch: send.Branch, WorktreeID: send.WorktreeID, ModelID: session.ModelID, ReasoningLevel: session.ReasoningLevel, CreatedAt: time.Now()})
+		e.state.Queue = append(e.state.Queue, contracts.QueuedMessage{ID: contracts.NewID("queue"), RequestID: send.RequestID, SessionID: sessionID, Text: send.Text, Prompt: prompt, Delivery: send.Delivery, Attachments: slices.Clone(send.Attachments), Annotations: slices.Clone(send.Annotations), ModelID: session.ModelID, ReasoningLevel: session.ReasoningLevel, CreatedAt: time.Now()})
 		if err := e.persistLocked(session.ID); err != nil {
 			return err
 		}

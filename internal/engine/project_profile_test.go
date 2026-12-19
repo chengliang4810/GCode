@@ -88,11 +88,11 @@ func TestProjectModelChoicesAndRequestsUseTheSameScope(t *testing.T) {
 	check()
 	state := check()
 	for i, name := range []string{"alpha", "beta"} {
-		input := &contracts.SendRequest{ProjectID: state.Projects[i].ID, Text: "Read repository", RequestID: "check-" + name}
+		input := contracts.SendMessage{ProjectID: state.Projects[i].ID, Text: "Read repository", RequestID: "check-" + name}
 		if i == 0 {
 			input.Checkout = &contracts.CheckoutPlan{Kind: contracts.CheckoutNew, Base: "main"}
 		}
-		if err := core.SendMessage(ctx, contracts.SendMessage{Send: input}); err != nil {
+		if err := core.SendMessage(ctx, input); err != nil {
 			t.Fatal(err)
 		}
 		snapshot, err := core.Snapshot(ctx)

@@ -87,7 +87,7 @@ func settledReply(t *testing.T, status string) (*App, contracts.Message) {
 	t.Cleanup(func() { close(release) })
 	id := a.state.Sessions[0].ID
 	a.selectSession(id)
-	desktopExecute(t, a.service, contracts.SendMessage{Send: &contracts.SendRequest{SessionID: id, Text: "Read note.md"}})
+	desktopExecute(t, a.service, contracts.SendMessage{SessionID: id, Text: "Read note.md"})
 	if status == runStatusInterrupted {
 		select {
 		case <-paused:

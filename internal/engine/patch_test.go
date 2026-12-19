@@ -52,9 +52,9 @@ func TestPatchTurnStaysWithinByteGates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
+	if err := core.SendMessage(ctx, contracts.SendMessage{
 		Text: "Summarize the workspace.", ModelID: "goal/model", ProjectID: state.Projects[0].ID,
-	}}); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -203,9 +203,9 @@ func TestPatchSequenceRebuildsAuthoritativeState(t *testing.T) {
 		t.Fatal("a subscription must open with a full snapshot")
 	}
 	view := *initial.Snapshot
-	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
+	if err := core.SendMessage(ctx, contracts.SendMessage{
 		SessionID: scope, Text: "Check the workspace.", ModelID: "goal/model", ProjectID: state.Projects[0].ID,
-	}}); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 	applied := 0

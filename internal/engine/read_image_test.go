@@ -81,9 +81,9 @@ func TestReadImagesReachEveryProtocolAndSurviveRestart(t *testing.T) {
 				t.Fatal(err)
 			}
 			before, _ := core.Snapshot(ctx)
-			if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
+			if err := core.SendMessage(ctx, contracts.SendMessage{
 				ProjectID: before.Projects[0].ID, ModelID: "images/vision", Text: "Read the local photo and note",
-			}}); err != nil {
+			}); err != nil {
 				t.Fatal(err)
 			}
 			summary, err := core.Snapshot(ctx)
@@ -123,9 +123,9 @@ func TestReadImagesReachEveryProtocolAndSurviveRestart(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
+			if err := core.SendMessage(ctx, contracts.SendMessage{
 				SessionID: sid, Text: "Look at that image again",
-			}}); err != nil {
+			}); err != nil {
 				t.Fatal(err)
 			}
 			state = waitIdle(t, core, sid)
@@ -191,10 +191,10 @@ func TestImageAttachmentsBoundWirePayloadAndDeduplicateAcrossRestart(t *testing.
 				t.Fatal(err)
 			}
 			snapshot, _ := core.Snapshot(t.Context())
-			if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
+			if err := core.SendMessage(t.Context(), contracts.SendMessage{
 				ProjectID: snapshot.Projects[0].ID, ModelID: "images/vision", Text: "Read the photo and note",
 				Attachments: append(attachments, attachments...),
-			}}); err != nil {
+			}); err != nil {
 				t.Fatal(err)
 			}
 			snapshot, _ = core.Snapshot(t.Context())
@@ -251,9 +251,9 @@ func TestImageAttachmentsBoundWirePayloadAndDeduplicateAcrossRestart(t *testing.
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
+			if err := core.SendMessage(t.Context(), contracts.SendMessage{
 				SessionID: sid, Text: "Inspect the attached image again", Attachments: attachments,
-			}}); err != nil {
+			}); err != nil {
 				t.Fatal(err)
 			}
 			release = pinSessionView(t, core, sid)

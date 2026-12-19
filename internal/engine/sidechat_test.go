@@ -219,9 +219,9 @@ func TestSideChatRunningParentBoundaryAndProtocolRequests(t *testing.T) {
 				{Role: "assistant", Text: "STABLE_ANSWER"},
 			}
 			core.journal.Transcripts[parent.ID].Context = model.CloneMessages(core.journal.Transcripts[parent.ID].History)
-			if err = core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
+			if err = core.SendMessage(ctx, contracts.SendMessage{
 				SessionID: parent.ID, ModelID: "p/m", Text: "PARENT_CURRENT_INPUT",
-			}}); err != nil {
+			}); err != nil {
 				t.Fatal(err)
 			}
 			waitSideChatSession(t, core, parent.ID, contracts.AwaitingInput)
@@ -262,9 +262,9 @@ func TestSideChatRunningParentBoundaryAndProtocolRequests(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err = core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
+			if err = core.SendMessage(ctx, contracts.SendMessage{
 				SessionID: side.ID, Text: "SIDE_QUESTION",
-			}}); err != nil {
+			}); err != nil {
 				t.Fatal(err)
 			}
 			waitSideChatSession(t, core, side.ID, contracts.Idle)
@@ -337,9 +337,9 @@ func TestSideChatRetryRequiresOwnHumanInputAfterCompaction(t *testing.T) {
 	sideID := snapshot.Sessions[0].ID
 	releaseSideView := pinSessionView(t, core, sideID)
 	defer releaseSideView()
-	if err = core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
+	if err = core.SendMessage(ctx, contracts.SendMessage{
 		SessionID: sideID, Text: "/compact",
-	}}); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 	waitSideChatSession(t, core, sideID, contracts.Idle)
@@ -356,9 +356,9 @@ func TestSideChatRetryRequiresOwnHumanInputAfterCompaction(t *testing.T) {
 	if requests.Load() != 1 {
 		t.Fatal("rejected retry still invoked the model")
 	}
-	if err = core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
+	if err = core.SendMessage(ctx, contracts.SendMessage{
 		SessionID: sideID, Text: "my own side chat question",
-	}}); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 	waitSideChatSession(t, core, sideID, contracts.Idle)
@@ -371,9 +371,9 @@ func TestSideChatRetryRequiresOwnHumanInputAfterCompaction(t *testing.T) {
 		core.journal.Transcripts[sideID].Context = append(core.journal.Transcripts[sideID].Context, message)
 	}
 	core.mu.Unlock()
-	if err = core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
+	if err = core.SendMessage(ctx, contracts.SendMessage{
 		SessionID: sideID, Text: "/compact",
-	}}); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 	waitSideChatSession(t, core, sideID, contracts.Idle)

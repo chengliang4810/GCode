@@ -153,9 +153,9 @@ func TestDesktopLocalSemanticToolLabels(t *testing.T) {
 				}
 			}
 			snapshot, _ = core.Snapshot(t.Context())
-			if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
+			if err := core.SendMessage(t.Context(), contracts.SendMessage{
 				RequestID: "tool-label-seed", ProjectID: snapshot.Projects[0].ID, ModelID: "labels/test", Text: "核对工具名称",
-			}}); err != nil {
+			}); err != nil {
 				t.Fatal(err)
 			}
 			deadline := time.Now().Add(60 * time.Second)

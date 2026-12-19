@@ -67,8 +67,8 @@ func TestComposerProjectHoverClearKeepsDraftAndRemovesTarget(t *testing.T) {
 	holdDesktopJobs(t, a)
 	a.send(a.draft)
 	command := nextSendJob(t, a)
-	if command.ProjectID != "" || command.Send.ProjectID != "" || command.Send.Branch != "" || command.Send.Checkout != nil {
-		t.Fatalf("project-free draft sent a stale target: project=%q request=%+v", command.ProjectID, command.Send)
+	if command.ProjectID != "" || command.Checkout != nil {
+		t.Fatalf("project-free draft sent a stale target: project=%q request=%+v", command.ProjectID, command)
 	}
 }
 

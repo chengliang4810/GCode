@@ -86,20 +86,20 @@ func TestLocalSendShowsBubbleBeforeCoreAccepts(t *testing.T) {
 					tt := ui.NewTester(a.View, float32(width), 880)
 					// No elapsed time or service execution: the very first
 					// post-send build must contain the bubble and attachment.
-					if !tt.HasText(command.Send.Text) || !tt.HasText("notes.txt") {
+					if !tt.HasText(command.Text) || !tt.HasText("notes.txt") {
 						t.Fatal("first frame omitted the pending bubble or attachment")
 					}
-					if _, ok := tt.Find("send-status:" + command.Send.RequestID); ok {
+					if _, ok := tt.Find("send-status:" + command.RequestID); ok {
 						t.Fatal("pending bubble showed a sending status row")
 					}
-					bubbles := requestMessages(a, session, command.Send.RequestID)
+					bubbles := requestMessages(a, session, command.RequestID)
 					if len(bubbles) != 1 || len(bubbles[0].Blocks) != 2 {
 						t.Fatalf("pending message = %+v", bubbles)
 					}
 					snapshot := contracts.CloneSnapshot(a.state)
 					snapshot.Revision++
 					a.apply(snapshot)
-					if len(requestMessages(a, session, command.Send.RequestID)) != 1 {
+					if len(requestMessages(a, session, command.RequestID)) != 1 {
 						t.Fatal("unrelated snapshot erased the local bubble")
 					}
 				})
@@ -122,7 +122,7 @@ func TestLocalSendConfirmationDoesNotDuplicate(t *testing.T) {
 					t.Fatal("send refused")
 				}
 				command := nextSendJob(t, a)
-				req := command.Send
+				req := command
 				snapshot := contracts.CloneSnapshot(a.state)
 				snapshot.Revision++
 				sessionID := req.SessionID
@@ -164,17 +164,17 @@ func TestLocalSendFailureRetainsContentAndRetryPreservesNewDraft(t *testing.T) {
 	a.attachments = []contracts.Attachment{{ID: "new", Name: "new.txt", MIME: "text/plain"}}
 	a.commandFinished(command, errors.New("delivery failed"))
 	tt := ui.NewTester(a.View, 1320, 880)
-	if !tt.HasText(command.Send.Text) || !tt.HasText("Send failed") {
+	if !tt.HasText(command.Text) || !tt.HasText("Send failed") {
 		t.Fatal("failure discarded the message or its status")
 	}
 	if _, ok := tt.Find("Retry"); !ok || a.errorText != "" {
 		t.Fatal("failure row has no retry action, or is covered by a dialog")
 	}
 	holdDesktopJobs(t, a)
-	a.retryLocalSend(command.Send.RequestID)
+	a.retryLocalSend(command.RequestID)
 	retry := nextSendJob(t, a)
-	if retry.Send.RequestID != command.Send.RequestID || retry.Send.Text != command.Send.Text ||
-		!slices.Equal(retry.Send.Attachments, command.Send.Attachments) {
+	if retry.RequestID != command.RequestID || retry.Text != command.Text ||
+		!slices.Equal(retry.Attachments, command.Attachments) {
 		t.Fatal("retry did not preserve the original request")
 	}
 	if a.draft != "New draft after sending" || len(a.attachments) != 1 || a.attachments[0].ID != "new" {
@@ -194,16 +194,16 @@ func TestLocalSendQueueAndIdenticalTextUseRequestIdentity(t *testing.T) {
 	snapshot := contracts.CloneSnapshot(a.state)
 	snapshot.Revision++
 	snapshot.Queue = append(snapshot.Queue, contracts.QueuedMessage{
-		ID: "queue-accepted", RequestID: first.Send.RequestID, SessionID: a.sessionID, Text: "Identical",
+		ID: "queue-accepted", RequestID: first.RequestID, SessionID: a.sessionID, Text: "Identical",
 	})
 	a.apply(snapshot)
-	if len(requestMessages(a, a.sessionID, first.Send.RequestID)) != 0 ||
-		len(requestMessages(a, a.sessionID, second.Send.RequestID)) != 1 {
+	if len(requestMessages(a, a.sessionID, first.RequestID)) != 0 ||
+		len(requestMessages(a, a.sessionID, second.RequestID)) != 1 {
 		t.Fatal("queue acknowledgment matched the wrong identical message")
 	}
 	a.commandFinished(first, nil)
 	a.commandFinished(second, errors.New("second failed"))
-	if send := a.localSendByRequest(second.Send.RequestID); send == nil || send.failure == "" {
+	if send := a.localSendByRequest(second.RequestID); send == nil || send.failure == "" {
 		t.Fatal("older acknowledgment discarded a later send")
 	}
 }
@@ -217,9 +217,9 @@ func TestLocalSendCreationKeepsBubbleUntilHistoryLoads(t *testing.T) {
 	snapshot := contracts.CloneSnapshot(a.state)
 	snapshot.Revision++
 	snapshot.Sessions = append(snapshot.Sessions, contracts.Session{ID: "created"})
-	snapshot.Runs = append(snapshot.Runs, contracts.Run{ID: "new-run", RequestID: command.Send.RequestID, SessionID: "created"})
+	snapshot.Runs = append(snapshot.Runs, contracts.Run{ID: "new-run", RequestID: command.RequestID, SessionID: "created"})
 	a.apply(snapshot)
-	if len(requestMessages(a, "created", command.Send.RequestID)) != 1 {
+	if len(requestMessages(a, "created", command.RequestID)) != 1 {
 		t.Fatal("new-session metadata removed the bubble before scoped history")
 	}
 	a.sessionID = "" // Starting another canvas must abandon the old projection.
@@ -241,7 +241,7 @@ func TestLocalSendSideBubbleAndFailurePreserveNewerInput(t *testing.T) {
 	}
 	command := nextSendJob(t, a)
 	tt.Frame()
-	if state.Draft != "" || !tt.HasText(command.Send.Text) || len(requestMessages(a, child.ID, command.Send.RequestID)) != 1 {
+	if state.Draft != "" || !tt.HasText(command.Text) || len(requestMessages(a, child.ID, command.RequestID)) != 1 {
 		t.Fatal("side composer did not immediately hand content to the bubble")
 	}
 	state.Draft = "Newer side message"
@@ -262,10 +262,10 @@ func TestLocalSendSideSuccessKeepsIdenticalNewDraft(t *testing.T) {
 	state.Attachments = []contracts.Attachment{{ID: "same-file", Name: "same.txt"}}
 	a.sendSideMessage(child, state, state.Draft)
 	command := nextSendJob(t, a)
-	state.Draft = command.Send.Text
-	state.Attachments = slices.Clone(command.Send.Attachments)
+	state.Draft = command.Text
+	state.Attachments = slices.Clone(command.Attachments)
 	a.commandFinished(command, nil)
-	if state.Draft != command.Send.Text || !slices.Equal(state.Attachments, command.Send.Attachments) {
+	if state.Draft != command.Text || !slices.Equal(state.Attachments, command.Attachments) {
 		t.Fatal("completion erased an identical draft entered after sending")
 	}
 }
@@ -301,13 +301,13 @@ func TestLocalSendAckWithoutSnapshotKeepsBubble(t *testing.T) {
 	snapshot := contracts.CloneSnapshot(a.state)
 	snapshot.Revision++
 	a.apply(snapshot)
-	if len(requestMessages(a, a.sessionID, command.Send.RequestID)) != 1 {
+	if len(requestMessages(a, a.sessionID, command.RequestID)) != 1 {
 		t.Fatal("successful acknowledgment without history erased the bubble")
 	}
 	// Commands may validly update state without adding a user message. Their
 	// applied command snapshot still settles that temporary projection.
 	a.creationCommandApplied(command, nil)
-	if a.localSendByRequest(command.Send.RequestID) != nil {
+	if a.localSendByRequest(command.RequestID) != nil {
 		t.Fatal("applied command snapshot did not settle a message-less command")
 	}
 }

@@ -122,9 +122,9 @@ func TestDesktopLocalHookRecords(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
+			if err := core.SendMessage(ctx, contracts.SendMessage{
 				ProjectID: snapshot.Projects[0].ID, ModelID: "hooks/test", Text: "Hello hook fixture.",
-			}}); err != nil {
+			}); err != nil {
 				t.Fatal(err)
 			}
 			deadline := time.Now().Add(stateTimeout)

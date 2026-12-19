@@ -123,16 +123,16 @@ func TestDesktopLocalTranscriptFoldMotion(t *testing.T) {
 				}
 			}
 			snapshot, _ = core.Snapshot(t.Context())
-			if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
+			if err := core.SendMessage(t.Context(), contracts.SendMessage{
 				RequestID: "fold-history", ProjectID: snapshot.Projects[0].ID, ModelID: "fold/test", Text: "Produce the earlier history.",
-			}}); err != nil {
+			}); err != nil {
 				t.Fatal(err)
 			}
 			snapshot = awaitFoldSeed(t, core)
 			sessionID := snapshot.Sessions[0].ID
-			if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
+			if err := core.SendMessage(t.Context(), contracts.SendMessage{
 				RequestID: "fold-current", SessionID: sessionID, ModelID: "fold/test", Text: "Read the fold fixture.",
-			}}); err != nil {
+			}); err != nil {
 				t.Fatal(err)
 			}
 			snapshot = awaitFoldSeed(t, core)

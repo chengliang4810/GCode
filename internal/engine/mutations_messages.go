@@ -15,19 +15,15 @@ func (e *Engine) SendMessage(ctx context.Context, command contracts.SendMessage)
 	if err := command.Validate(); err != nil {
 		return err
 	}
-	if command.Send.SessionID == "" && command.Send.Checkout != nil {
+	if command.SessionID == "" && command.Checkout != nil {
 		return e.checkoutSend(ctx, command)
 	}
 	return e.sendMessage(ctx, command, nil, nil)
 }
 
 func (e *Engine) sendMessage(ctx context.Context, command contracts.SendMessage, checkout *gitworkspace.Checkout, prepared *preparedInput) error {
-	return e.mutate(ctx, mutationScope{sessionID: command.Send.SessionID, checkout: checkout}, func(tx *mutation) error {
-		send := *command.Send
-		if send.ProjectID == "" {
-			send.ProjectID = command.ProjectID
-		}
-		return e.sendWithCheckoutLocked(send, checkout, prepared)
+	return e.mutate(ctx, mutationScope{sessionID: command.SessionID, checkout: checkout}, func(tx *mutation) error {
+		return e.sendWithCheckoutLocked(command, checkout, prepared)
 	})
 }
 

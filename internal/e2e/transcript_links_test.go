@@ -197,9 +197,9 @@ reportViewport();
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
+			if err := core.SendMessage(t.Context(), contracts.SendMessage{
 				RequestID: "links-seed", ProjectID: snapshot.Projects[0].ID, ModelID: "links/test", Text: "Show the local files.",
-			}}); err != nil {
+			}); err != nil {
 				t.Fatal(err)
 			}
 			deadline := time.Now().Add(stateTimeout)

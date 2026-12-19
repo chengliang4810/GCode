@@ -23,7 +23,7 @@ type newConversationDraft struct {
 	modelID            string
 	reasoningLevel     string
 	submitting         bool
-	pending            *contracts.SendRequest
+	pending            *contracts.SendMessage
 }
 
 func (a *app) composerPosition() *conversationNavigation {
@@ -101,7 +101,7 @@ func (a *app) sendDraft() {
 		a.repaint()
 		return
 	}
-	request := contracts.SendRequest{
+	request := contracts.SendMessage{
 		RequestID: "mobile:" + rand.Text(), ProjectID: draft.projectID, Checkout: checkout,
 		PlanMode: draft.planMode, Text: text, ModelID: modelID, ReasoningLevel: draft.reasoningLevel,
 		Attachments: append([]contracts.Attachment(nil), position.attachments...),
@@ -159,7 +159,7 @@ func (a *app) sendDraft() {
 	})
 }
 
-func sameDraftSend(a, b contracts.SendRequest) bool {
+func sameDraftSend(a, b contracts.SendMessage) bool {
 	if a.PlanMode != b.PlanMode || a.Text != b.Text || a.ModelID != b.ModelID || a.ReasoningLevel != b.ReasoningLevel || a.ProjectID != b.ProjectID || len(a.Attachments) != len(b.Attachments) {
 		return false
 	}

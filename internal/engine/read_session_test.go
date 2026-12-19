@@ -129,9 +129,9 @@ func TestReadSessionModelGetsMetadataBeforeItRequestsHistory(t *testing.T) {
 	}
 	storeTestMessage(t, core, target.ID, secret)
 	ref := contracts.PromptReference{Kind: "session", ID: target.ID, Label: target.Title}
-	if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
+	if err := core.SendMessage(t.Context(), contracts.SendMessage{
 		SessionID: source.ID, ModelID: "goal/model", Text: "Read the linked decision: " + ref.Markdown(),
-	}}); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot := waitSubagentState(t, core, func(s contracts.Snapshot) bool { return runsFinished(s) }, source.ID)

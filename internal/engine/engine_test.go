@@ -115,7 +115,7 @@ func TestRealProtocolToolLoopAndPersistentHistory(t *testing.T) {
 			if before.CustomProviders[0].Provider.APIKey != "" || !before.CustomProviders[0].HasAPIKey {
 				t.Fatal("secret leaked or missing key metadata")
 			}
-			if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{RequestID: "one", ProjectID: before.Projects[0].ID, ModelID: "custom/model", Text: "写文件并确认"}}); err != nil {
+			if err := core.SendMessage(ctx, contracts.SendMessage{RequestID: "one", ProjectID: before.Projects[0].ID, ModelID: "custom/model", Text: "写文件并确认"}); err != nil {
 				t.Fatal(err)
 			}
 			summary, err := core.Snapshot(ctx)
@@ -255,10 +255,7 @@ func TestRestartAndModelSwitchPreserveScopedContinuation(t *testing.T) {
 					}
 					core = openCore()
 				}
-				if err := core.SendMessage(context.Background(), contracts.SendMessage{
-
-					Send: &contracts.SendRequest{SessionID: sid, ModelID: modelID, Text: "continue"},
-				}); err != nil {
+				if err := core.SendMessage(context.Background(), contracts.SendMessage{SessionID: sid, ModelID: modelID, Text: "continue"}); err != nil {
 					t.Fatal(err)
 				}
 				state := waitIdle(t, core, sid)

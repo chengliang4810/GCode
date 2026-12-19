@@ -227,7 +227,7 @@ func TestMobileDevicesKeepIndependentBindingsAndRestoreSelection(t *testing.T) {
 	pair(first, firstCode, "Desktop host", true)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	firstOnly, err := phone.link.sendFirst(ctx, contracts.SendRequest{RequestID: "phone-desktop-fixture", Text: "Desktop host only"})
+	firstOnly, err := phone.link.sendFirst(ctx, contracts.SendMessage{RequestID: "phone-desktop-fixture", Text: "Desktop host only"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -77,9 +77,9 @@ func TestDesktopLocalApplicationUsage(t *testing.T) {
 			var sessionID string
 			for _, modelID := range []string{"usage/alpha", "usage/beta"} {
 				requestID := "usage-" + strings.ReplaceAll(modelID, "/", "-")
-				if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
+				if err := core.SendMessage(ctx, contracts.SendMessage{
 					RequestID: requestID, SessionID: sessionID, ProjectID: snapshot.Projects[0].ID, ModelID: modelID, Text: "Record usage",
-				}}); err != nil {
+				}); err != nil {
 					t.Fatal(err)
 				}
 				if sessionID == "" {

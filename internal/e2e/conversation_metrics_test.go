@@ -84,7 +84,7 @@ func TestDesktopLocalConversationMetricsPanels(t *testing.T) {
 			}
 			snapshot, _ := core.Snapshot(ctx)
 			requestID := "metrics-full"
-			if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{RequestID: requestID, ProjectID: snapshot.Projects[0].ID, ModelID: "metrics/model", Text: "Show full metrics"}}); err != nil {
+			if err := core.SendMessage(ctx, contracts.SendMessage{RequestID: requestID, ProjectID: snapshot.Projects[0].ID, ModelID: "metrics/model", Text: "Show full metrics"}); err != nil {
 				t.Fatal(err)
 			}
 			snapshot, err = core.Snapshot(ctx)
@@ -385,9 +385,9 @@ func TestDesktopLocalConversationMetricsVisibility(t *testing.T) {
 				t.Fatal(err)
 			}
 			requestID := "metrics-failure"
-			if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
+			if err := core.SendMessage(ctx, contracts.SendMessage{
 				RequestID: requestID, ProjectID: snapshot.Projects[0].ID, ModelID: "metrics/model", Text: "Fail without usage",
-			}}); err != nil {
+			}); err != nil {
 				t.Fatal(err)
 			}
 			snapshot, err = core.Snapshot(ctx)

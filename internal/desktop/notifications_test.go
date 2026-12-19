@@ -15,7 +15,7 @@ func activeNotificationRun(t *testing.T) contracts.Snapshot {
 	settings := app.state.Settings
 	settings.Notifications = contracts.NotificationSettings{Enabled: true, Sound: true, Completion: true, Questions: true, Errors: true}
 	desktopExecute(t, app.service, contracts.UpdateSettings{Settings: &settings})
-	desktopExecute(t, app.service, contracts.SendMessage{Send: &contracts.SendRequest{SessionID: app.sessionID, Text: "Review changes"}})
+	desktopExecute(t, app.service, contracts.SendMessage{SessionID: app.sessionID, Text: "Review changes"})
 	active := awaitDesktopSnapshot(t, app.service, app.sessionID, func(s contracts.Snapshot) bool {
 		return len(s.Runs) > 0 && s.Runs[0].SessionID == app.sessionID && s.Runs[0].Status == "running"
 	})

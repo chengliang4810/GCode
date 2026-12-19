@@ -34,7 +34,7 @@ func TestStoppingARunFromThePhoneSettlesItOnTheHost(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := phone.sendRequest(ctx, contracts.SendRequest{SessionID: session.ID, RequestID: "mobile:stop", Text: "keep working until I stop you", ProjectID: session.ProjectID, DeviceID: session.DeviceID, Branch: session.Branch}); err != nil {
+	if err := phone.sendRequest(ctx, contracts.SendMessage{SessionID: session.ID, RequestID: "mobile:stop", Text: "keep working until I stop you", ProjectID: session.ProjectID}); err != nil {
 		t.Fatalf("send through the relay: %v", err)
 	}
 	eventually(t, 10*time.Second, "the host to start the turn", func() bool {
@@ -125,7 +125,7 @@ func TestRepeatedFirstSendResolvesToOneConversation(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	send := contracts.SendRequest{RequestID: "mobile-test-first-send", Text: "Hello once"}
+	send := contracts.SendMessage{RequestID: "mobile-test-first-send", Text: "Hello once"}
 	first, err := phone.sendFirst(ctx, send)
 	if err != nil {
 		t.Fatal(err)

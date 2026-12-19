@@ -326,48 +326,46 @@ func (c ReorderGroup) Validate() error {
 }
 
 type SendMessage struct {
-	ProjectID string       `json:"projectId,omitempty"`
-	Send      *SendRequest `json:"send,omitempty"`
+	PlanMode         bool          `json:"planMode,omitempty"`
+	ReplaceMessageID string        `json:"replaceMessageId,omitempty"`
+	Delivery         string        `json:"delivery"`
+	Checkout         *CheckoutPlan `json:"checkout,omitempty"`
+	Annotations      []Annotation  `json:"annotations,omitempty"`
+	ProjectID        string        `json:"projectId,omitempty"`
+	SessionID        string        `json:"sessionId"`
+	Text             string        `json:"text"`
+	ModelID          string        `json:"modelId"`
+	ReasoningLevel   string        `json:"reasoningLevel"`
+	Attachments      []Attachment  `json:"attachments"`
+	RequestID        string        `json:"requestId"`
 }
 
 func (c SendMessage) Apply(ctx context.Context, to Mutations) error { return to.SendMessage(ctx, c) }
 
 func (c SendMessage) Clone() SendMessage {
-	if c.Send != nil {
-		v := *c.Send
-		v.Checkout = copyPointer(v.Checkout)
-		v.Annotations = slices.Clone(v.Annotations)
-		for i := range v.Annotations {
-			v.Annotations[i] = v.Annotations[i].Bounded()
-		}
-		v.Attachments = slices.Clone(v.Attachments)
-		c.Send = &v
+	c.Checkout = copyPointer(c.Checkout)
+	c.Annotations = slices.Clone(c.Annotations)
+	for i := range c.Annotations {
+		c.Annotations[i] = c.Annotations[i].Bounded()
 	}
+	c.Attachments = slices.Clone(c.Attachments)
 	return c
 }
 
 func (c SendMessage) Freeze() Operation { return c.Clone() }
 
-func (c SendMessage) TargetSessionID() string {
-	if c.Send == nil {
-		return ""
-	}
-	return c.Send.SessionID
-}
+func (c SendMessage) TargetSessionID() string { return c.SessionID }
 
 func (c SendMessage) Validate() error {
-	if c.Send == nil {
-		return errors.New("send payload is required")
-	}
-	if c.Send.Delivery != "" && c.Send.Delivery != DeliveryFollowUp && c.Send.Delivery != DeliverySteer {
+	if c.Delivery != "" && c.Delivery != DeliveryFollowUp && c.Delivery != DeliverySteer {
 		return errors.New("invalid message delivery")
 	}
-	if c.Send.Checkout != nil {
-		if err := c.Send.Checkout.Validate(); err != nil {
+	if c.Checkout != nil {
+		if err := c.Checkout.Validate(); err != nil {
 			return err
 		}
 	}
-	if c.Send.ReplaceMessageID != "" && (c.Send.SessionID == "" || c.Send.RequestID == "" || c.Send.Delivery != "" || c.Send.Checkout != nil) {
+	if c.ReplaceMessageID != "" && (c.SessionID == "" || c.RequestID == "" || c.Delivery != "" || c.Checkout != nil) {
 		return errors.New("message replacement requires an existing session and a new request")
 	}
 	return nil

@@ -73,11 +73,11 @@ func (a *App) dismissSideComposer(id string) {
 
 func (a *App) sideCommandFinished(operation contracts.Operation, err error) bool {
 	command, ok := operation.(contracts.SendMessage)
-	if !ok || command.Send == nil {
+	if !ok {
 		return false
 	}
-	state := a.sideComposers[command.Send.SessionID]
-	if state == nil || state.Pending == nil || state.Pending.RequestID != command.Send.RequestID {
+	state := a.sideComposers[command.SessionID]
+	if state == nil || state.Pending == nil || state.Pending.RequestID != command.RequestID {
 		return false
 	}
 	pending := state.Pending
@@ -112,11 +112,11 @@ func (a *App) sendSideMessage(session contracts.Session, state *sideComposerStat
 	}
 	state.Pending = &sidePendingSend{RequestID: id, Draft: text, Attachments: append([]contracts.Attachment(nil), state.Attachments...), Queued: busy}
 	state.Failure = ""
-	command := contracts.SendMessage{ProjectID: session.ProjectID, Send: &contracts.SendRequest{
-		RequestID: id, SessionID: session.ID, ProjectID: session.ProjectID, DeviceID: session.DeviceID,
+	command := contracts.SendMessage{
+		RequestID: id, SessionID: session.ID, ProjectID: session.ProjectID,
 		ModelID: state.modelID, ReasoningLevel: state.reasoning, Delivery: delivery,
-		Branch: session.Branch, WorktreeID: session.WorktreeID, Text: strings.TrimSpace(text), Attachments: append([]contracts.Attachment(nil), state.Attachments...),
-	}}
+		Text: strings.TrimSpace(text), Attachments: append([]contracts.Attachment(nil), state.Attachments...),
+	}
 	state.Draft, state.Attachments = "", nil
 	state.refreshStaged()
 	a.stageLocalSend(command)

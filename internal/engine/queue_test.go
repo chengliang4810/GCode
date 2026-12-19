@@ -183,7 +183,7 @@ func TestQueueSteeringJoinsTurnAndFollowUpsRunSeparately(t *testing.T) {
 	})
 	core, _ := goalTestCore(t, model.Chat, handler)
 	ctx := context.Background()
-	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{Text: "first", ModelID: "goal/model"}}); err != nil {
+	if err := core.SendMessage(ctx, contracts.SendMessage{Text: "first", ModelID: "goal/model"}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -198,7 +198,7 @@ func TestQueueSteeringJoinsTurnAndFollowUpsRunSeparately(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, text := range []string{"queued one", "queued two"} {
-		if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{Text: text, SessionID: sessionID}}); err != nil {
+		if err := core.SendMessage(ctx, contracts.SendMessage{Text: text, SessionID: sessionID}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -284,7 +284,7 @@ func TestStopRestoresSteeringAsEditableFollowUps(t *testing.T) {
 	core, sid := startBlockingShell(t)
 	ctx := t.Context()
 	for _, delivery := range []string{"follow-up", "steer"} {
-		if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{Text: delivery, SessionID: sid, Delivery: delivery}}); err != nil {
+		if err := core.SendMessage(ctx, contracts.SendMessage{Text: delivery, SessionID: sid, Delivery: delivery}); err != nil {
 			t.Fatal(err)
 		}
 	}

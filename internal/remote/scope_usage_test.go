@@ -49,8 +49,8 @@ func TestScopedSnapshotSubscriptionAndUsageRoundTrip(t *testing.T) {
 	}
 	var ids []string
 	for _, key := range []string{"scope-one", "scope-two"} {
-		req := contracts.SendRequest{Text: "Scoped transcript " + key, RequestID: key, ModelID: "test/model"}
-		if err := client.SendMessage(ctx, contracts.SendMessage{Send: &req}); err != nil {
+		req := contracts.SendMessage{Text: "Scoped transcript " + key, RequestID: key, ModelID: "test/model"}
+		if err := client.SendMessage(ctx, req); err != nil {
 			t.Fatal(err)
 		}
 		waiting := true

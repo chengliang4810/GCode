@@ -58,7 +58,7 @@ func failureApp(t *testing.T) *App {
 		http.Error(w, "Unavailable model", http.StatusBadRequest)
 	})
 	id := a.state.Sessions[0].ID
-	desktopExecute(t, a.service, contracts.SendMessage{Send: &contracts.SendRequest{SessionID: id, Text: "Open this model"}})
+	desktopExecute(t, a.service, contracts.SendMessage{SessionID: id, Text: "Open this model"})
 	a.apply(awaitDesktopSnapshot(t, a.service, id, func(s contracts.Snapshot) bool {
 		for _, session := range s.Sessions {
 			if session.ID == id {

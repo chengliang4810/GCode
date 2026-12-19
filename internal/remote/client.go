@@ -578,8 +578,8 @@ func (c *Client) adoptFrame(stream *clientEventStream, event contracts.Event) er
 	return nil
 }
 func (c *Client) submit(ctx context.Context, operation contracts.Operation) error {
-	if send, ok := operation.(contracts.SendMessage); ok && send.Send != nil && send.Send.RequestID != "" {
-		return c.SubmitWithID(ctx, send.Send.RequestID, operation)
+	if send, ok := operation.(contracts.SendMessage); ok && send.RequestID != "" {
+		return c.SubmitWithID(ctx, send.RequestID, operation)
 	}
 	return c.SubmitWithID(ctx, crand.Text(), operation)
 }

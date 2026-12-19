@@ -207,9 +207,9 @@ func (a *App) commandFinished(cmd contracts.Operation, err error) {
 		}
 		return
 	}
-	send, _ := cmd.(contracts.SendMessage)
-	if send.Send != nil && send.Send.ReplaceMessageID != "" {
-		if state := &a.messageEditor; state.requestID == send.Send.RequestID {
+	send, isSend := cmd.(contracts.SendMessage)
+	if isSend && send.ReplaceMessageID != "" {
+		if state := &a.messageEditor; state.requestID == send.RequestID {
 			state.requestID = ""
 			if err == nil {
 				*state = messageEditorState{}
@@ -244,13 +244,13 @@ func (a *App) commandFinished(cmd contracts.Operation, err error) {
 		return
 	}
 	primaryCurrent := false
-	if send.Send != nil {
-		if pending, ok := a.pendingSends[send.Send.SessionID]; ok && pending.RequestID == send.Send.RequestID {
-			primaryCurrent = send.Send.SessionID != "" || pending.DraftEpoch == a.draftEpoch
-			if err == nil && primaryCurrent && send.Send.SessionID == "" {
+	if isSend {
+		if pending, ok := a.pendingSends[send.SessionID]; ok && pending.RequestID == send.RequestID {
+			primaryCurrent = send.SessionID != "" || pending.DraftEpoch == a.draftEpoch
+			if err == nil && primaryCurrent && send.SessionID == "" {
 				a.composerControls.planDraft = false
 			}
-			delete(a.pendingSends, send.Send.SessionID)
+			delete(a.pendingSends, send.SessionID)
 		}
 	}
 	if a.projectCommandFinished(cmd, err) {
@@ -268,7 +268,7 @@ func (a *App) commandFinished(cmd contracts.Operation, err error) {
 	if a.sideCommandFinished(cmd, err) {
 		return
 	}
-	if send.Send != nil && (!primaryCurrent || send.Send.SessionID != "" && !a.hasSession(send.Send.SessionID)) {
+	if isSend && (!primaryCurrent || send.SessionID != "" && !a.hasSession(send.SessionID)) {
 		return
 	}
 	if _, ok := cmd.(contracts.AcknowledgeSession); ok {
@@ -283,49 +283,44 @@ func (a *App) commandFinished(cmd contracts.Operation, err error) {
 		a.setError(a.t("Settings changed elsewhere. Review the latest settings and try again."))
 		return
 	}
-	if send.Send == nil || a.localSendByRequest(send.Send.RequestID) == nil {
+	if !isSend || a.localSendByRequest(send.RequestID) == nil {
 		a.setError(err.Error())
 	}
-	if send.Send != nil {
-		req := send.Send
-		text := req.Text
-		for i := len(req.Annotations) - 1; i >= 0; i-- {
-			text = strings.TrimSuffix(text, "\n\n"+req.Annotations[i].Link())
+	if isSend {
+		text := send.Text
+		for i := len(send.Annotations) - 1; i >= 0; i-- {
+			text = strings.TrimSuffix(text, "\n\n"+send.Annotations[i].Link())
 		}
-		if req.SessionID == "" {
+		if send.SessionID == "" {
 			a.pendingNew = false
 			a.pendingNewRequestID = ""
 			// The session was never minted: the composer returns to the
 			// canvas along the same dock clock it left on.
 			a.launchingNewSession = false
-			projectID := req.ProjectID
-			if projectID == "" {
-				projectID = send.ProjectID
-			}
-			if req.Checkout != nil && a.sessionID == "" && a.projectID == projectID {
+			if send.Checkout != nil && a.sessionID == "" && a.projectID == send.ProjectID {
 				a.ensureComposerFooterRefs(true)
 			}
 		}
-		if a.sessionID == req.SessionID {
+		if a.sessionID == send.SessionID {
 			if a.draft == "" && len(a.attachments) == 0 && len(a.annotations) == 0 {
 				a.draft = text
-				a.saveMessageDraft(req.SessionID, text)
-				a.attachments = append([]contracts.Attachment(nil), req.Attachments...)
-				a.annotations = append([]contracts.Annotation(nil), req.Annotations...)
+				a.saveMessageDraft(send.SessionID, text)
+				a.attachments = append([]contracts.Attachment(nil), send.Attachments...)
+				a.annotations = append([]contracts.Annotation(nil), send.Annotations...)
 				a.refreshStagedComposer()
 			}
 		} else {
 			if a.sessionStates == nil {
 				a.sessionStates = make(map[string]sessionViewState)
 			}
-			v := a.sessionStates[req.SessionID]
+			v := a.sessionStates[send.SessionID]
 			if v.Draft == "" && len(v.Attachments) == 0 && len(v.Annotations) == 0 {
 				v.Draft = text
-				v.Attachments = append([]contracts.Attachment(nil), req.Attachments...)
-				v.Annotations = append([]contracts.Annotation(nil), req.Annotations...)
-				a.sessionStates[req.SessionID] = v
-				a.drafts[req.SessionID] = text
-				a.saveMessageDraft(req.SessionID, text)
+				v.Attachments = append([]contracts.Attachment(nil), send.Attachments...)
+				v.Annotations = append([]contracts.Annotation(nil), send.Annotations...)
+				a.sessionStates[send.SessionID] = v
+				a.drafts[send.SessionID] = text
+				a.saveMessageDraft(send.SessionID, text)
 			}
 		}
 	}

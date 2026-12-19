@@ -17,7 +17,7 @@ func TestSettledChildRefreshesVisibleParentMetrics(t *testing.T) {
 	a.sessionSubscriptionGeneration = 1
 	a.state.Sessions = append(a.state.Sessions, contracts.Session{ID: "child", ParentSessionID: parent, SubagentType: "worker"})
 	revision := a.state.Revision
-	desktopExecute(t, a.service, contracts.SendMessage{Send: &contracts.SendRequest{SessionID: parent, Text: "Summarize"}})
+	desktopExecute(t, a.service, contracts.SendMessage{SessionID: parent, Text: "Summarize"})
 	done := awaitDesktopSnapshot(t, a.service, parent, func(s contracts.Snapshot) bool {
 		for _, session := range s.Sessions {
 			if session.ID == parent {

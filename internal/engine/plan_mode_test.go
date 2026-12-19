@@ -122,7 +122,7 @@ func TestPlanModeQuestionRevisionApprovalAndCleanup(t *testing.T) {
 	if err != nil || len(index.Projects) != 1 {
 		t.Fatalf("project: %v", err)
 	}
-	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{RequestID: "proposal", ProjectID: index.Projects[0].ID, ModelID: "plan/local", Text: "请规划迁移", PlanMode: true}}); err != nil {
+	if err := core.SendMessage(ctx, contracts.SendMessage{RequestID: "proposal", ProjectID: index.Projects[0].ID, ModelID: "plan/local", Text: "请规划迁移", PlanMode: true}); err != nil {
 		t.Fatal(err)
 	}
 	index, err = core.Snapshot(ctx)
@@ -206,7 +206,7 @@ func TestPlanModeQuestionRevisionApprovalAndCleanup(t *testing.T) {
 		t.Fatalf("duplicate approval: %v", err)
 	}
 	for _, enabled := range []bool{true, false} {
-		if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{SessionID: id, Text: "/plan"}}); err != nil {
+		if err := core.SendMessage(ctx, contracts.SendMessage{SessionID: id, Text: "/plan"}); err != nil {
 			t.Fatal(err)
 		}
 		toggled, err := core.Snapshot(ctx, id)
@@ -277,7 +277,7 @@ func TestRejectedPlanRequestPreservesSessionOnDisk(t *testing.T) {
 	}
 	id := state.Sessions[0].ID
 	send := func(text string) error {
-		return core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{RequestID: contracts.NewID("request"), SessionID: id, Text: text, ModelID: "unavailable/model"}})
+		return core.SendMessage(ctx, contracts.SendMessage{RequestID: contracts.NewID("request"), SessionID: id, Text: text, ModelID: "unavailable/model"})
 	}
 	assertMode := func(expected bool) {
 		t.Helper()

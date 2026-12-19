@@ -172,7 +172,7 @@ func TestStopSemanticsCompletionRecordsStop(t *testing.T) {
 	if err := core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{Text: "hello", ModelID: "p/m"}}); err != nil {
+	if err := core.SendMessage(ctx, contracts.SendMessage{Text: "hello", ModelID: "p/m"}); err != nil {
 		t.Fatal(err)
 	}
 	state, err := core.Snapshot(ctx)

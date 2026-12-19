@@ -178,9 +178,7 @@ func TestUserPromptHookDenialStopsBeforeModelRequest(t *testing.T) {
 		!strings.Contains(state.Runs[0].Error, "local policy") {
 		t.Fatalf("hook denial was accepted as success: requests=%d runs=%+v", requests.Load(), state.Runs)
 	}
-	if err := core.SendMessage(context.Background(), contracts.SendMessage{
-		Send: &contracts.SendRequest{SessionID: sessionID, Text: "allowed request"},
-	}); err != nil {
+	if err := core.SendMessage(context.Background(), contracts.SendMessage{SessionID: sessionID, Text: "allowed request"}); err != nil {
 		t.Fatal(err)
 	}
 	state = waitSubagentState(t, core, func(snapshot contracts.Snapshot) bool { return len(snapshot.Runs) == 2 && runsFinished(snapshot) }, sessionID)
@@ -245,9 +243,7 @@ func TestSteeringHookDenialDoesNotRequestAnotherReply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := core.SendMessage(t.Context(), contracts.SendMessage{
-		Send: &contracts.SendRequest{SessionID: sessionID, Text: "DENIED QUEUED", Delivery: contracts.DeliverySteer},
-	}); err != nil {
+	if err := core.SendMessage(t.Context(), contracts.SendMessage{SessionID: sessionID, Text: "DENIED QUEUED", Delivery: contracts.DeliverySteer}); err != nil {
 		t.Fatal(err)
 	}
 	resume()
@@ -283,9 +279,7 @@ func TestSteeringHookDenialDoesNotRequestAnotherReply(t *testing.T) {
 func TestQueuedHookDenialsDoNotLeakUncheckedBatchInputs(t *testing.T) {
 	core, sessionID, resume, requests, leaked := blockedInputCore(t)
 	for _, text := range []string{"DENIED QUEUED", "APPROVED QUEUED"} {
-		if err := core.SendMessage(context.Background(), contracts.SendMessage{
-			Send: &contracts.SendRequest{SessionID: sessionID, Text: text},
-		}); err != nil {
+		if err := core.SendMessage(context.Background(), contracts.SendMessage{SessionID: sessionID, Text: text}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -294,9 +288,7 @@ func TestQueuedHookDenialsDoNotLeakUncheckedBatchInputs(t *testing.T) {
 	if len(state.Runs) != 2 || state.Runs[0].Status != "completed" || state.Runs[1].Status != "failed" {
 		t.Fatalf("queued denial did not fail only its own user task: %+v", state.Runs)
 	}
-	if err := core.SendMessage(context.Background(), contracts.SendMessage{
-		Send: &contracts.SendRequest{SessionID: sessionID, Text: "continue allowed work"},
-	}); err != nil {
+	if err := core.SendMessage(context.Background(), contracts.SendMessage{SessionID: sessionID, Text: "continue allowed work"}); err != nil {
 		t.Fatal(err)
 	}
 	// The denied input owns its failed task; the approved row remains queued
@@ -402,9 +394,7 @@ func TestGoalHookRejectionClearsOnlyTheInitialGoalInput(t *testing.T) {
 				case <-time.After(5 * time.Second):
 					t.Fatal("valid goal did not reach the model")
 				}
-				if err := core.SendMessage(context.Background(), contracts.SendMessage{
-					Send: &contracts.SendRequest{SessionID: sessionID, Text: "DENIED ADDITIONAL"},
-				}); err != nil {
+				if err := core.SendMessage(context.Background(), contracts.SendMessage{SessionID: sessionID, Text: "DENIED ADDITIONAL"}); err != nil {
 					t.Fatal(err)
 				}
 				close(release)

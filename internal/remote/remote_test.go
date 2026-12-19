@@ -83,7 +83,7 @@ func TestDisconnectDoesNotCancelHostTaskAndReconnectRestoresState(t *testing.T) 
 	if first.Snapshot == nil || first.Snapshot.Runtime == nil || !first.Snapshot.Runtime.Remote {
 		t.Fatal("missing initial authoritative snapshot")
 	}
-	err = client.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{Text: "Work on the host", ModelID: "test/model", RequestID: "remote-request"}})
+	err = client.SendMessage(ctx, contracts.SendMessage{Text: "Work on the host", ModelID: "test/model", RequestID: "remote-request"})
 	if err != nil {
 		t.Fatal(err)
 	}

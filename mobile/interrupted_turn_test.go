@@ -164,17 +164,17 @@ func TestMobileInterruptedMessageEditPreservesDraftAndRetries(t *testing.T) {
 						t.Fatalf("editor text = %q, want %q", field.Value, want)
 					}
 				}
-				readSend := func() contracts.SendRequest {
+				readSend := func() contracts.SendMessage {
 					t.Helper()
 					select {
 					case cmd := <-commands:
-						if cmd.ProjectID != "work" || cmd.Send == nil {
+						if cmd.ProjectID != "work" {
 							t.Fatalf("unexpected replacement command: %+v", cmd)
 						}
-						return *cmd.Send
+						return cmd
 					default:
 						t.Fatal("host did not receive replacement")
-						return contracts.SendRequest{}
+						return contracts.SendMessage{}
 					}
 				}
 

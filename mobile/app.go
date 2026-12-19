@@ -542,9 +542,9 @@ func (a *app) send() {
 		a.repaint()
 		return
 	}
-	request := contracts.SendRequest{
+	request := contracts.SendMessage{
 		SessionID: session.ID, RequestID: "mobile:" + rand.Text(), ProjectID: session.ProjectID,
-		Text: text, Delivery: l.activeDelivery(session.ID), DeviceID: session.DeviceID, Branch: session.Branch, Attachments: attachments,
+		Text: text, Delivery: l.activeDelivery(session.ID), Attachments: attachments,
 	}
 	view.draftSignal().Set("")
 	view.attachments = nil

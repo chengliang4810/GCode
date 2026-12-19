@@ -10,7 +10,7 @@ import (
 
 type outgoing struct {
 	draft bool
-	send  contracts.SendRequest
+	send  contracts.SendMessage
 }
 
 func (a *app) enqueueOutgoing(device *deviceNavigation, item outgoing) {

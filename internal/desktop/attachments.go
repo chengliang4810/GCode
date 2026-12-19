@@ -331,7 +331,7 @@ func (a *App) attachmentInDraft(id string) bool {
 		}
 	}
 	for _, send := range a.localSends {
-		if send.command.Send != nil && contains(send.command.Send.Attachments) {
+		if contains(send.command.Attachments) {
 			return true
 		}
 	}

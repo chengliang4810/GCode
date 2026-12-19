@@ -54,7 +54,7 @@ func savePickerProvider(t *testing.T, a *App, id, name string, models []model.Mo
 
 func startPickerTurn(t *testing.T, a *App, id string) {
 	t.Helper()
-	desktopExecute(t, a.service, contracts.SendMessage{Send: &contracts.SendRequest{SessionID: id, Text: "Review these changes"}})
+	desktopExecute(t, a.service, contracts.SendMessage{SessionID: id, Text: "Review these changes"})
 	a.apply(awaitDesktopSnapshot(t, a.service, id, func(s contracts.Snapshot) bool {
 		for _, session := range s.Sessions {
 			if session.ID == id {

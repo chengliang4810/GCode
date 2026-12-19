@@ -184,7 +184,7 @@ func TestOfflineHistoricalRootDoesNotBecomeEmptyConversation(t *testing.T) {
 	if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 		t.Fatal("offline old root blocked a new conversation", err)
 	}
-	if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{SessionID: old.ID, Text: "continue"}}); err == nil {
+	if err := core.SendMessage(t.Context(), contracts.SendMessage{SessionID: old.ID, Text: "continue"}); err == nil {
 		t.Fatal("an offline conversation accepted new execution")
 	}
 	if _, err := os.Stat(first); !os.IsNotExist(err) {
@@ -259,7 +259,7 @@ func TestLateLoadFailedCommandDoesNotLoseHistory(t *testing.T) {
 	delete(core.journal.Transcripts, session.ID)
 	delete(core.state.Messages, session.ID)
 	core.mu.Unlock()
-	err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{SessionID: session.ID, Text: "fails without a model"}})
+	err := core.SendMessage(t.Context(), contracts.SendMessage{SessionID: session.ID, Text: "fails without a model"})
 	if err == nil {
 		t.Fatal("missing provider accepted")
 	}

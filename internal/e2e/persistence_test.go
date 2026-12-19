@@ -142,7 +142,7 @@ func sendTurn(t *testing.T, core *engine.Engine, id, modelID, text string) strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{SessionID: id, ModelID: modelID, Text: text}}); err != nil {
+	if err := core.SendMessage(ctx, contracts.SendMessage{SessionID: id, ModelID: modelID, Text: text}); err != nil {
 		t.Fatal(err)
 	}
 	for {

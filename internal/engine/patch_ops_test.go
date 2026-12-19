@@ -413,9 +413,9 @@ func TestPatchEntryOpsFollowRealSites(t *testing.T) {
 	drainPatchFrames(t, events, &view, seen)
 	assertPatchSections(t, "session.update", view, after)
 
-	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
+	if err := core.SendMessage(ctx, contracts.SendMessage{
 		SessionID: base.Sessions[0].ID, Text: "Summarize the workspace.", ModelID: "goal/model", ProjectID: state.Projects[0].ID,
-	}}); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 	for done := false; !done; {
@@ -544,9 +544,9 @@ func TestPatchEntryOpsSplitMessagesOnARealTurn(t *testing.T) {
 		t.Fatal("a subscription must open with a full snapshot")
 	}
 	view := *initial.Snapshot
-	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
+	if err := core.SendMessage(ctx, contracts.SendMessage{
 		SessionID: first, Text: "Summarize the workspace.", ModelID: "goal/model", ProjectID: state.Projects[0].ID,
-	}}); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 	sawMessageOps := 0
@@ -974,9 +974,9 @@ func TestPatchEntryOpsKeepTheFourRequestedKindsUnderR1(t *testing.T) {
 	}
 	measure("session.edited", editedBytes)
 
-	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
+	if err := core.SendMessage(ctx, contracts.SendMessage{
 		SessionID: base.Sessions[0].ID, Text: "Summarize the workspace.", ModelID: "goal/model", ProjectID: state.Projects[0].ID,
-	}}); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 	for done := false; !done; {

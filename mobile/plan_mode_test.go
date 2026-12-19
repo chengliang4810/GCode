@@ -56,7 +56,7 @@ func TestMobilePlanModeHostReviewEditAndConfirm(t *testing.T) {
 			if err != nil || len(index.Projects) == 0 {
 				t.Fatalf("project: %v", err)
 			}
-			if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{ProjectID: index.Projects[0].ID, ModelID: "phone/local", Text: "Review", PlanMode: true}}); err != nil {
+			if err := core.SendMessage(ctx, contracts.SendMessage{ProjectID: index.Projects[0].ID, ModelID: "phone/local", Text: "Review", PlanMode: true}); err != nil {
 				t.Fatal(err)
 			}
 			state, err := core.Snapshot(ctx)

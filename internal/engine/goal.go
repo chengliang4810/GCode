@@ -104,7 +104,7 @@ func (e *Engine) goalCommandLocked(command contracts.UpdateGoal) error {
 	return nil
 }
 
-func (e *Engine) goalTextLocked(send contracts.SendRequest, checkout *gitworkspace.Checkout) (bool, error) {
+func (e *Engine) goalTextLocked(send contracts.SendMessage, checkout *gitworkspace.Checkout) (bool, error) {
 	command, err := goals.Parse(send)
 	if err != nil || command == nil {
 		return err != nil, err

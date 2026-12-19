@@ -131,9 +131,9 @@ func TestDesktopLocalTranscriptActivity(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
+			if err := core.SendMessage(ctx, contracts.SendMessage{
 				RequestID: "activity-seed", ProjectID: snapshot.Projects[0].ID, ModelID: "activity/test", Text: "Read the activity fixture.",
-			}}); err != nil {
+			}); err != nil {
 				t.Fatal(err)
 			}
 			deadline := time.Now().Add(stateTimeout)

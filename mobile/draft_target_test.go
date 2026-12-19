@@ -42,7 +42,7 @@ func TestDraftTargetCheckoutPlans(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			draft := newConversationDraft{projectID: project.ID, branch: tc.branch, newWorktree: map[string]bool{project.ID: tc.newWorktree}}
 			got, available := draft.checkoutPlan(project)
-			if available != tc.available || !sameDraftSend(contracts.SendRequest{Checkout: got}, contracts.SendRequest{Checkout: tc.want}) {
+			if available != tc.available || !sameDraftSend(contracts.SendMessage{Checkout: got}, contracts.SendMessage{Checkout: tc.want}) {
 				t.Fatalf("checkout=%+v available=%v, want %+v and %v", got, available, tc.want, tc.available)
 			}
 		})
@@ -51,7 +51,7 @@ func TestDraftTargetCheckoutPlans(t *testing.T) {
 	if got, available := draft.checkoutPlan(contracts.Project{ID: "plain"}); got != nil || !available {
 		t.Fatalf("plain directory checkout = %+v, %v", got, available)
 	}
-	unchanged := contracts.SendRequest{ProjectID: project.ID, Checkout: &contracts.CheckoutPlan{Kind: contracts.CheckoutNew, Base: "topic"}}
+	unchanged := contracts.SendMessage{ProjectID: project.ID, Checkout: &contracts.CheckoutPlan{Kind: contracts.CheckoutNew, Base: "topic"}}
 	changed := unchanged
 	changed.Checkout = &contracts.CheckoutPlan{Kind: contracts.CheckoutNew, Base: "review"}
 	if sameDraftSend(unchanged, changed) {
@@ -99,10 +99,10 @@ func TestDraftTargetCheckoutTravelsWithFirstSend(t *testing.T) {
 	a.sendDraft()
 	select {
 	case command := <-commands:
-		if command.Send == nil || command.Send.SessionID != "" || command.Send.ProjectID != project.ID {
+		if command.SessionID != "" || command.ProjectID != project.ID {
 			t.Fatalf("unexpected first command: %+v", command)
 		}
-		if plan := command.Send.Checkout; plan == nil || plan.Kind != contracts.CheckoutNew || plan.Base != "topic" {
+		if plan := command.Checkout; plan == nil || plan.Kind != contracts.CheckoutNew || plan.Base != "topic" {
 			t.Fatalf("first send checkout = %+v", plan)
 		}
 	default:

@@ -53,7 +53,7 @@ func TestSessionTreePhoneBrowseSwitchAndFork(t *testing.T) {
 				t.Fatal(err)
 			}
 			for i, question := range []string{"Read the project", "Explain the model", "Review the changes"} {
-				if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{SessionID: id, ModelID: "tree/local", Text: question}}); err != nil {
+				if err := core.SendMessage(ctx, contracts.SendMessage{SessionID: id, ModelID: "tree/local", Text: question}); err != nil {
 					t.Fatal(err)
 				}
 				for {

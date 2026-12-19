@@ -88,10 +88,7 @@ func TestEmbeddedRipgrepThroughThreeProtocols(t *testing.T) {
 				t.Fatal(err)
 			}
 			before, _ := core.Snapshot(ctx)
-			if err := core.SendMessage(ctx, contracts.SendMessage{
-
-				Send: &contracts.SendRequest{ProjectID: before.Projects[0].ID, ModelID: "p/m", Text: "search files"},
-			}); err != nil {
+			if err := core.SendMessage(ctx, contracts.SendMessage{ProjectID: before.Projects[0].ID, ModelID: "p/m", Text: "search files"}); err != nil {
 				t.Fatal(err)
 			}
 			summary, err := core.Snapshot(ctx)

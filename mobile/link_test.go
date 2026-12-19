@@ -203,11 +203,11 @@ func TestConversationSubscriptionCarriesItsBodies(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	before := len(link.transcript(sessionID))
-	if err := core.SendMessage(context.Background(), contracts.SendMessage{Send: &contracts.SendRequest{
+	if err := core.SendMessage(context.Background(), contracts.SendMessage{
 		SessionID: sessionID,
 		Text:      "hello from the phone",
 		ModelID:   "phone/assistant",
-	}}); err != nil {
+	}); err != nil {
 		t.Fatalf("send through the host's core: %v", err)
 	}
 	for {
@@ -362,8 +362,8 @@ func prepareMobileHost(t *testing.T, core *engine.Engine, seeds ...string) {
 		t.Fatal(err)
 	}
 	for _, text := range seeds {
-		msg := contracts.SendRequest{Text: text, ModelID: "phone/assistant"}
-		if err := core.SendMessage(ctx, contracts.SendMessage{Send: &msg}); err != nil {
+		msg := contracts.SendMessage{Text: text, ModelID: "phone/assistant"}
+		if err := core.SendMessage(ctx, msg); err != nil {
 			t.Fatal(err)
 		}
 		for {

@@ -125,7 +125,7 @@ func TestRemotePlanApprovalScopesAndConcurrentEdits(t *testing.T) {
 		}
 		t.Fatalf("run %d did not finish: %v", count, ctx.Err())
 	}
-	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{RequestID: "review", SessionID: id, ModelID: "remote-plan/local", Text: "inspect"}}); err != nil {
+	if err := core.SendMessage(ctx, contracts.SendMessage{RequestID: "review", SessionID: id, ModelID: "remote-plan/local", Text: "inspect"}); err != nil {
 		t.Fatal(err)
 	}
 	wait(1)

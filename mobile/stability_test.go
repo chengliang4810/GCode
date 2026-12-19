@@ -244,7 +244,7 @@ func TestOpeningWithoutAConnectionExplainsItself(t *testing.T) {
 	if !errors.As(err, &failure) {
 		t.Fatalf("the error is not a translatable failure: %v", err)
 	}
-	if err := phone.sendRequest(t.Context(), contracts.SendRequest{SessionID: "session", Text: "hello"}); err == nil {
+	if err := phone.sendRequest(t.Context(), contracts.SendMessage{SessionID: "session", Text: "hello"}); err == nil {
 		t.Fatal("sending without a connection succeeded")
 	} else if !errors.As(err, &failure) {
 		t.Fatalf("the send error is not a translatable failure: %v", err)

@@ -71,7 +71,7 @@ func TestAutoCompactPreservesLatestInputAndRetriesOverflowOnce(t *testing.T) {
 					core.journal.Transcripts[id].Context = append(core.journal.Transcripts[id].Context, m)
 					core.mu.Unlock()
 				}
-				if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{SessionID: id, Text: "latest request"}}); err != nil {
+				if err := core.SendMessage(t.Context(), contracts.SendMessage{SessionID: id, Text: "latest request"}); err != nil {
 					t.Fatal(err)
 				}
 				state = waitSubagentState(t, core, runsFinished, id)

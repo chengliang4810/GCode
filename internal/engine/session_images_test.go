@@ -261,7 +261,7 @@ func TestSessionImageDamageKeepsTranscriptReadableAndStopsModel(t *testing.T) {
 			}
 			send := func() contracts.Snapshot {
 				t.Helper()
-				if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{SessionID: id, ModelID: "images/vision", Text: "continue"}}); err != nil {
+				if err := core.SendMessage(t.Context(), contracts.SendMessage{SessionID: id, ModelID: "images/vision", Text: "continue"}); err != nil {
 					t.Fatal(err)
 				}
 				return waitIdle(t, core, id)

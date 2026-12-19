@@ -24,9 +24,9 @@ func TestInterruptedMessageEditor(t *testing.T) {
 			})
 			firstID := a.state.Sessions[0].ID
 			a.selectSession(firstID)
-			if err := a.service.SendMessage(a.ctx, contracts.SendMessage{Send: &contracts.SendRequest{
+			if err := a.service.SendMessage(a.ctx, contracts.SendMessage{
 				SessionID: a.sessionID, Text: "Original question", RequestID: "stopped-request",
-			}}); err != nil {
+			}); err != nil {
 				t.Fatal(err)
 			}
 			a.apply(awaitDesktopSnapshot(t, a.service, firstID, func(s contracts.Snapshot) bool {

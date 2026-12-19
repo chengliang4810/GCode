@@ -60,9 +60,9 @@ func TestNamingUsesSelectedModeAcrossProtocols(t *testing.T) {
 					t.Fatal(err)
 				}
 				project := createNamingProject(t, core)
-				if err := core.SendMessage(context.Background(), contracts.SendMessage{Send: &contracts.SendRequest{
+				if err := core.SendMessage(context.Background(), contracts.SendMessage{
 					ProjectID: project.ID, ModelID: "checks/unselected", Text: "请帮我分析项目结构",
-				}}); err != nil {
+				}); err != nil {
 					t.Fatal(err)
 				}
 				summary, err := core.Snapshot(context.Background())
@@ -136,9 +136,9 @@ func TestNamingUsesUserInputBeforeMainReplyWithReasoning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
+	if err := core.SendMessage(t.Context(), contracts.SendMessage{
 		SessionID: created.Sessions[0].ID, ModelID: "checks/unselected", Text: "这两个文件的内容都有啥",
-	}}); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -177,9 +177,9 @@ func TestNamingManualRenameCancelsEvenWhenTitleUnchanged(t *testing.T) {
 	if err := core.UpdateSettings(context.Background(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.SendMessage(context.Background(), contracts.SendMessage{Send: &contracts.SendRequest{
+	if err := core.SendMessage(context.Background(), contracts.SendMessage{
 		ProjectID: project.ID, ModelID: "checks/unselected", Text: "Initial title",
-	}}); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -212,9 +212,9 @@ func TestNamingFirstMessageDoesNotCallNamingModel(t *testing.T) {
 	t.Cleanup(server.Close)
 	core := modelCheckCore(t, model.Chat, server.URL)
 	project := createNamingProject(t, core)
-	if err := core.SendMessage(context.Background(), contracts.SendMessage{Send: &contracts.SendRequest{
+	if err := core.SendMessage(context.Background(), contracts.SendMessage{
 		ProjectID: project.ID, ModelID: "checks/unselected", Text: "首条消息作为标题",
-	}}); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 	summary, err := core.Snapshot(context.Background())
@@ -248,9 +248,9 @@ func TestNamingShutdownCancelsAndJoins(t *testing.T) {
 	if err := core.UpdateSettings(context.Background(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.SendMessage(context.Background(), contracts.SendMessage{Send: &contracts.SendRequest{
+	if err := core.SendMessage(context.Background(), contracts.SendMessage{
 		ProjectID: project.ID, ModelID: "checks/unselected", Text: "Title",
-	}}); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 	select {

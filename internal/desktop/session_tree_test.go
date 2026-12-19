@@ -29,7 +29,7 @@ func TestSessionTreeDesktopSwitchSideChatAndFork(t *testing.T) {
 			desktopExecute(t, a.service, contracts.UpdateSettings{Settings: &settings})
 			a.palette = design.Palette("gcode-"+settings.Appearance.Mode, shape.dark)
 			for i, prompt := range []string{"Read the module", "Explain the session manager"} {
-				desktopExecute(t, a.service, contracts.SendMessage{Send: &contracts.SendRequest{SessionID: id, ModelID: "local/assistant", Text: prompt}})
+				desktopExecute(t, a.service, contracts.SendMessage{SessionID: id, ModelID: "local/assistant", Text: prompt})
 				a.apply(awaitDesktopSnapshot(t, a.service, id, func(s contracts.Snapshot) bool {
 					return s.Sessions[0].Status == contracts.Idle && len(s.Messages[id]) == 2*(i+1)
 				}))

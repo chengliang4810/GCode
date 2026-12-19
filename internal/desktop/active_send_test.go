@@ -42,7 +42,7 @@ func TestActiveTurnSendFollowsTheSetting(t *testing.T) {
 			if len(queuedOperations[contracts.SendMessage](a)) != 1 {
 				t.Fatalf("dispatched %d sends, want 1", len(queuedOperations[contracts.SendMessage](a)))
 			}
-			if got := queuedOperations[contracts.SendMessage](a)[0].Send.Delivery; got != tc.delivery {
+			if got := queuedOperations[contracts.SendMessage](a)[0].Delivery; got != tc.delivery {
 				t.Fatalf("delivery = %q, want %q", got, tc.delivery)
 			}
 		})

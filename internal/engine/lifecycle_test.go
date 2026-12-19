@@ -165,7 +165,7 @@ func testReplyRetriesWithoutRepeatingCompletedTools(t *testing.T, failure string
 			if err = core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
 				t.Fatal(err)
 			}
-			if err = core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{Text: "Write once then confirm", ModelID: "p/m"}}); err != nil {
+			if err = core.SendMessage(ctx, contracts.SendMessage{Text: "Write once then confirm", ModelID: "p/m"}); err != nil {
 				t.Fatal(err)
 			}
 			summary, err := core.Snapshot(ctx)
@@ -228,7 +228,7 @@ func TestFailedSendDoesNotCreateConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer core.Close()
-	err = core.SendMessage(context.Background(), contracts.SendMessage{Send: &contracts.SendRequest{Text: "no provider"}})
+	err = core.SendMessage(context.Background(), contracts.SendMessage{Text: "no provider"})
 	state, _ := core.Snapshot(context.Background())
 	if err == nil || len(state.Sessions) != 0 || len(state.Messages) != 0 {
 		t.Fatal("failed send changed authoritative state")
@@ -262,7 +262,7 @@ func TestRemoveQueuedMessagePreventsExecutionAndStopCancels(t *testing.T) {
 	if err := core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{Text: "first", ModelID: "p/m"}}); err != nil {
+	if err := core.SendMessage(ctx, contracts.SendMessage{Text: "first", ModelID: "p/m"}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -272,7 +272,7 @@ func TestRemoveQueuedMessagePreventsExecutionAndStopCancels(t *testing.T) {
 	}
 	state, _ := core.Snapshot(ctx)
 	sid := state.Sessions[0].ID
-	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{Text: "must not execute", SessionID: sid}}); err != nil {
+	if err := core.SendMessage(ctx, contracts.SendMessage{Text: "must not execute", SessionID: sid}); err != nil {
 		t.Fatal(err)
 	}
 	state, _ = core.Snapshot(ctx, sid)
@@ -418,7 +418,7 @@ func TestQuestionAnswerIsRecordedOnceBeforeContinuing(t *testing.T) {
 	if err = core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
 		t.Fatal(err)
 	}
-	if err = core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{Text: "Ask", ModelID: "p/m"}}); err != nil {
+	if err = core.SendMessage(ctx, contracts.SendMessage{Text: "Ask", ModelID: "p/m"}); err != nil {
 		t.Fatal(err)
 	}
 	var questionID, sessionID string

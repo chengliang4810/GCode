@@ -59,7 +59,7 @@ func TestTurnStaysStreamingAcrossToolRounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{ProjectID: before.Projects[0].ID, ModelID: "custom/model", Text: "run it"}}); err != nil {
+	if err := core.SendMessage(ctx, contracts.SendMessage{ProjectID: before.Projects[0].ID, ModelID: "custom/model", Text: "run it"}); err != nil {
 		t.Fatal(err)
 	}
 	// The window between message.end and the round's tool.start is exactly

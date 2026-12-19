@@ -113,7 +113,7 @@ func TestPlanModeDesktopQuestionReviewEditAndConfirm(t *testing.T) {
 				}
 				t.Fatalf("status %s not reached: %v", status, ctx.Err())
 			}
-			if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{SessionID: id, ModelID: "desk/local", Text: "review"}}); err != nil {
+			if err := core.SendMessage(ctx, contracts.SendMessage{SessionID: id, ModelID: "desk/local", Text: "review"}); err != nil {
 				t.Fatal(err)
 			}
 			until(contracts.AwaitingInput, 1)

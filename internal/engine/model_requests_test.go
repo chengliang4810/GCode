@@ -63,9 +63,9 @@ func TestModelRequestsAccountRetriesToolsModelsAndRestart(t *testing.T) {
 	state, _ := core.Snapshot(ctx)
 	var sessionID string
 	for _, provider := range []string{"A", "B"} {
-		if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
+		if err := core.SendMessage(ctx, contracts.SendMessage{
 			ProjectID: state.Projects[0].ID, SessionID: sessionID, ModelID: provider + "/family/model", Text: "meter this turn",
-		}}); err != nil {
+		}); err != nil {
 			t.Fatal(err)
 		}
 		if sessionID == "" {

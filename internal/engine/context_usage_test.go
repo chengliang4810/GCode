@@ -89,9 +89,9 @@ func TestContextUsageFollowsReportedInput(t *testing.T) {
 			state, _ := core.Snapshot(ctx)
 			var sessionID string
 			for i, step := range steps {
-				if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
+				if err := core.SendMessage(ctx, contracts.SendMessage{
 					ProjectID: state.Projects[0].ID, SessionID: sessionID, ModelID: "P/family/model", Text: step.name,
-				}}); err != nil {
+				}); err != nil {
 					t.Fatal(err)
 				}
 				if sessionID == "" {

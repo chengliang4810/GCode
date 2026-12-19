@@ -58,9 +58,9 @@ func TestProviderDraftPersistsAndBecomesRunnableAcrossProtocols(t *testing.T) {
 			if err := core.TestProvider(ctx, contracts.TestProvider{ID: "draft/selected"}); err == nil {
 				t.Fatal("endpoint-free model diagnostic was accepted")
 			}
-			if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
+			if err := core.SendMessage(ctx, contracts.SendMessage{
 				Text: "must not run", ModelID: "draft/selected",
-			}}); err == nil {
+			}); err == nil {
 				t.Fatal("endpoint-free model execution was accepted")
 			}
 			state, _ := core.Snapshot(ctx)
@@ -71,9 +71,9 @@ func TestProviderDraftPersistsAndBecomesRunnableAcrossProtocols(t *testing.T) {
 			draft.BaseURL = server.URL + "/v1"
 			saveModelCheckConfig(t, core, draft)
 			assertProviderDraft(t, core, false)
-			if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
+			if err := core.SendMessage(ctx, contracts.SendMessage{
 				Text: "run after configuration", ModelID: "draft/selected",
-			}}); err != nil {
+			}); err != nil {
 				t.Fatal(err)
 			}
 			summary, err := core.Snapshot(ctx)

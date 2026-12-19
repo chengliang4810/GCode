@@ -71,9 +71,9 @@ func testDesktopSameNameProviderSwitch(t *testing.T, appearance string) {
 		}
 	}
 	requestID := "provider-failure"
-	if err := core.SendMessage(context.Background(), contracts.SendMessage{Send: &contracts.SendRequest{
+	if err := core.SendMessage(context.Background(), contracts.SendMessage{
 		RequestID: requestID, ModelID: "provider-0/same-name", Text: "First provider failure",
-	}}); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 	state, err := core.Snapshot(context.Background())

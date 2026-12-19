@@ -46,10 +46,10 @@ func TestWorktreeDataDirectoryRealGitAndRestart(t *testing.T) {
 	if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}
-	send := contracts.SendMessage{Send: &contracts.SendRequest{
+	send := contracts.SendMessage{
 		RequestID: "create-tree", ProjectID: project.ID, ModelID: "checks/unselected", Text: "Inspect checkout",
 		Checkout: &contracts.CheckoutPlan{Kind: contracts.CheckoutNew, Base: "main"},
-	}}
+	}
 	if err := send.Apply(context.Background(), core); err != nil {
 		t.Fatal(err)
 	}
@@ -106,10 +106,10 @@ func TestWorktreeDataDirectoryRealGitAndRestart(t *testing.T) {
 		restored.Sessions[0].SourceContext.HeadSHA != session.SourceContext.HeadSHA {
 		t.Fatal("worktree ownership was not restored after restart")
 	}
-	if err := reopened.SendMessage(context.Background(), contracts.SendMessage{Send: &contracts.SendRequest{
+	if err := reopened.SendMessage(context.Background(), contracts.SendMessage{
 		ProjectID: project.ID, ModelID: "checks/unselected", Text: "Reuse existing tree",
 		Checkout: &contracts.CheckoutPlan{Kind: contracts.CheckoutReuse, Path: session.CWD, Branch: session.Branch},
-	}}); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 	reopenedSummary, err := reopened.Snapshot(context.Background())
@@ -247,17 +247,17 @@ func TestWorktreeDefaultCurrentFollowsActualBranchAfterExternalSwitch(t *testing
 	if stale.Projects[0].Branch != "main" {
 		t.Fatal("fixture did not preserve the old refs cache")
 	}
-	send := contracts.SendMessage{Send: &contracts.SendRequest{
+	send := contracts.SendMessage{
 		ProjectID: project.ID, ModelID: "checks/unselected", Text: "Use the actual current checkout",
 		Checkout: &contracts.CheckoutPlan{Kind: contracts.CheckoutCurrent, Branch: "main"},
-	}}
+	}
 	if err := send.Apply(t.Context(), core); err == nil {
 		t.Fatal("an explicit stale branch silently executed somewhere else")
 	}
 	if state, _ := core.Snapshot(t.Context()); len(state.Sessions) != 0 || requests.Load() != 0 {
 		t.Fatal("rejected explicit selection still created a conversation or called the provider")
 	}
-	send.Send.Checkout.Branch = ""
+	send.Checkout.Branch = ""
 	if err := send.Apply(t.Context(), core); err != nil {
 		t.Fatal(err)
 	}
@@ -769,11 +769,11 @@ func TestWorktreeRejectedMessagesDoNotCreateCheckouts(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			for retry := 0; retry < 2; retry++ {
-				err := core.SendMessage(context.Background(), contracts.SendMessage{Send: &contracts.SendRequest{
+				err := core.SendMessage(context.Background(), contracts.SendMessage{
 					ProjectID: state.Projects[0].ID, ModelID: "checks/unselected", Text: test.text,
 					ReasoningLevel: test.effort, Attachments: test.attachments,
 					Checkout: &contracts.CheckoutPlan{Kind: contracts.CheckoutNew},
-				}})
+				})
 				if err == nil {
 					t.Fatal("invalid submission was accepted")
 				}
@@ -809,10 +809,10 @@ func TestWorktreePersistFailureRollsBackOnlyOwnedCheckout(t *testing.T) {
 		_ = os.Rename(backup, path)
 	}()
 	for retry := 0; retry < 2; retry++ {
-		err := core.SendMessage(context.Background(), contracts.SendMessage{Send: &contracts.SendRequest{
+		err := core.SendMessage(context.Background(), contracts.SendMessage{
 			ProjectID: state.Projects[0].ID, ModelID: "checks/unselected", Text: "Inspect",
 			Checkout: &contracts.CheckoutPlan{Kind: contracts.CheckoutNew},
-		}})
+		})
 		if err == nil {
 			t.Fatal("run was accepted despite persistence failure")
 		}
@@ -887,10 +887,10 @@ func TestWorktreeGoalAcceptsPreparedCheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 	state, _ := core.Snapshot(context.Background())
-	if err := core.SendMessage(context.Background(), contracts.SendMessage{Send: &contracts.SendRequest{
+	if err := core.SendMessage(context.Background(), contracts.SendMessage{
 		ProjectID: state.Projects[0].ID, ModelID: "checks/unselected", Text: "/goal Inspect checkout",
 		Checkout: &contracts.CheckoutPlan{Kind: contracts.CheckoutNew},
-	}}); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 	summary, err := core.Snapshot(context.Background())

@@ -80,8 +80,8 @@ func TestSideComposerSendsToChildAndHandlesIME(t *testing.T) {
 	if len(sent) != 1 {
 		t.Fatalf("side sends: %d", len(sent))
 	}
-	request := sent[0].Send
-	if request == nil || request.SessionID != child.ID || request.ModelID != child.ModelID || request.ProjectID != child.ProjectID || request.DeviceID != child.DeviceID || request.Text != "Review the fixture fields" {
+	request := sent[0]
+	if request.SessionID != child.ID || request.ModelID != child.ModelID || request.ProjectID != child.ProjectID || request.Text != "Review the fixture fields" {
 		t.Fatalf("side request ownership %+v", request)
 	}
 	if !tt.Focused("Message to " + child.Title) {
@@ -168,10 +168,10 @@ func TestSideCompletionDoesNotEraseNewerDraftOrAttachment(t *testing.T) {
 	state.Draft = "Newer draft"
 	state.Attachments = []contracts.Attachment{{ID: "submitted"}, {ID: "new"}}
 	state.Pending = &sidePendingSend{RequestID: "request-1", Draft: "Submitted draft", Attachments: []contracts.Attachment{{ID: "submitted"}}}
-	if a.sideCommandFinished(contracts.SendMessage{Send: &contracts.SendRequest{SessionID: child.ID, RequestID: "older-request"}}, nil) {
+	if a.sideCommandFinished(contracts.SendMessage{SessionID: child.ID, RequestID: "older-request"}, nil) {
 		t.Fatal("stale request took current draft")
 	}
-	a.commandFinished(contracts.SendMessage{Send: &contracts.SendRequest{SessionID: child.ID, RequestID: "request-1"}}, nil)
+	a.commandFinished(contracts.SendMessage{SessionID: child.ID, RequestID: "request-1"}, nil)
 	if state.Draft != "Newer draft" || len(state.Attachments) != 2 || state.Attachments[0].ID != "submitted" || state.Attachments[1].ID != "new" || state.Pending != nil {
 		t.Fatal("async send completion erased a later edit")
 	}
@@ -281,7 +281,7 @@ func TestSideRunningSessionQueuesAndEditsItsOwnMessage(t *testing.T) {
 	a.draft = "Preserve central draft"
 	a.state.Settings.General.ActiveTurnSendBehavior = "follow-up"
 	child := createSideSession(t, a)
-	desktopExecute(t, a.service, contracts.SendMessage{Send: &contracts.SendRequest{SessionID: child.ID, Text: "Start review"}})
+	desktopExecute(t, a.service, contracts.SendMessage{SessionID: child.ID, Text: "Start review"})
 	a.apply(desktopSnapshot(t, a.service, a.sessionID, child.ID))
 	a.state.Settings.General.ActiveTurnSendBehavior = "follow-up"
 	a.workspace.OpenSession(child.ID)

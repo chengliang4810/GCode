@@ -43,7 +43,7 @@ func TestInternalFeedbackKeepsAcceptedTaskModelUntilUserInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	state = waitIdle(t, core, sid)
-	if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{SessionID: sid, Text: "New user task"}}); err != nil {
+	if err := core.SendMessage(t.Context(), contracts.SendMessage{SessionID: sid, Text: "New user task"}); err != nil {
 		t.Fatal(err)
 	}
 	state = waitIdle(t, core, sid)
@@ -93,9 +93,9 @@ func TestEachQueuedUserInputRetainsItsSubmittedSelection(t *testing.T) {
 			state, _ = core.Snapshot(t.Context())
 			sid := state.Sessions[0].ID
 			for _, selected := range []string{"goal/two", "goal/three"} {
-				if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
+				if err := core.SendMessage(t.Context(), contracts.SendMessage{
 					SessionID: sid, Text: "Task for " + selected, Delivery: delivery, ModelID: selected,
-				}}); err != nil {
+				}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -162,9 +162,9 @@ func TestLiveModelChangeSuppliesNewProviderToInheritedSubagent(t *testing.T) {
 	if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
+	if err := core.SendMessage(t.Context(), contracts.SendMessage{
 		Text: "Delegate after writing", ModelID: "goal/model", ProjectID: state.Projects[0].ID,
-	}}); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -179,7 +179,7 @@ func TestLiveModelChangeSuppliesNewProviderToInheritedSubagent(t *testing.T) {
 	for _, command := range []contracts.Operation{
 		contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}},
 		contracts.UpdateSession{ID: sid, ModelID: &target, ReasoningLevel: &effort},
-		contracts.SendMessage{Send: &contracts.SendRequest{SessionID: sid, Text: "Delegate with the new model", Delivery: "follow-up"}},
+		contracts.SendMessage{SessionID: sid, Text: "Delegate with the new model", Delivery: "follow-up"},
 	} {
 		if err := command.Apply(t.Context(), core); err != nil {
 			t.Fatal(err)
@@ -239,9 +239,9 @@ func TestLiveModelChangeKeepsRetriesOnAdmittedRequest(t *testing.T) {
 		{ID: "other", ReasoningLevels: []string{"low", "high"}},
 	}
 	saveModelCheckConfig(t, core, provider)
-	if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
+	if err := core.SendMessage(t.Context(), contracts.SendMessage{
 		Text: "Write retry.txt", ModelID: "goal/model", ReasoningLevel: "Low",
-	}}); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -258,7 +258,7 @@ func TestLiveModelChangeKeepsRetriesOnAdmittedRequest(t *testing.T) {
 	}
 	unblock()
 	state = waitIdle(t, core, sid)
-	if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{SessionID: sid, Text: "Next task"}}); err != nil {
+	if err := core.SendMessage(t.Context(), contracts.SendMessage{SessionID: sid, Text: "Next task"}); err != nil {
 		t.Fatal(err)
 	}
 	state = waitIdle(t, core, sid)
@@ -346,9 +346,9 @@ func TestLiveModelChangesApplyAtUserInputBoundaries(t *testing.T) {
 					target.ID, target.Name, target.Protocol, target.APIKey = "target", "Target", nextProtocol, "new-fixture-key"
 					save(target)
 				}
-				if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
+				if err := core.SendMessage(t.Context(), contracts.SendMessage{
 					Text: "Write live.txt", ProjectID: state.Projects[0].ID, ModelID: "goal/model", ReasoningLevel: "Low",
-				}}); err != nil {
+				}); err != nil {
 					t.Fatal(err)
 				}
 				select {
@@ -372,9 +372,9 @@ func TestLiveModelChangesApplyAtUserInputBoundaries(t *testing.T) {
 					wantKey = "new-fixture-key"
 				}
 				if change == "steer" || change == "follow-up" {
-					if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
+					if err := core.SendMessage(t.Context(), contracts.SendMessage{
 						SessionID: sid, Text: "Keep going", ModelID: wantModel, ReasoningLevel: wantReason, Delivery: change,
-					}}); err != nil {
+					}); err != nil {
 						t.Fatalf("live send was rejected: %v", err)
 					}
 				} else if err := core.UpdateSession(t.Context(), contracts.UpdateSession{
@@ -392,7 +392,7 @@ func TestLiveModelChangesApplyAtUserInputBoundaries(t *testing.T) {
 					if len(state.Runs) != 1 || state.Runs[0].Status != "completed" {
 						t.Fatalf("picker edit interrupted the current task: %+v", state.Runs)
 					}
-					if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{SessionID: sid, Text: "Next task"}}); err != nil {
+					if err := core.SendMessage(t.Context(), contracts.SendMessage{SessionID: sid, Text: "Next task"}); err != nil {
 						t.Fatal(err)
 					}
 					state = waitIdle(t, core, sid)
@@ -524,9 +524,9 @@ func TestSteeringCarriesFileSummaryToFinalReply(t *testing.T) {
 	wait(first)
 	state, _ := core.Snapshot(t.Context())
 	sessionID := state.Sessions[0].ID
-	if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
+	if err := core.SendMessage(t.Context(), contracts.SendMessage{
 		SessionID: sessionID, Delivery: "steer", Text: "Write the corrected version",
-	}}); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 	unblockFirst()

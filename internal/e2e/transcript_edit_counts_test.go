@@ -77,9 +77,9 @@ func TestDesktopLocalTranscriptEditLineCounts(t *testing.T) {
 				}
 			}
 			snapshot, _ := core.Snapshot(t.Context())
-			if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
+			if err := core.SendMessage(t.Context(), contracts.SendMessage{
 				ProjectID: snapshot.Projects[0].ID, ModelID: "fixture/test", Text: "Edit and write the line-count fixtures.",
-			}}); err != nil {
+			}); err != nil {
 				t.Fatal(err)
 			}
 			deadline := time.Now().Add(stateTimeout)

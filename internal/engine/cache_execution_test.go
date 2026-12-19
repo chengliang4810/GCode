@@ -68,7 +68,7 @@ func TestCacheStableToolOutputAndManualSummaryAcrossProtocols(t *testing.T) {
 			if prompt.System == "" || len(prompt.Tools) == 0 {
 				t.Fatal("manual compaction has no durable request prefix")
 			}
-			if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{SessionID: session.ID, Text: "/compact"}}); err != nil {
+			if err := core.SendMessage(t.Context(), contracts.SendMessage{SessionID: session.ID, Text: "/compact"}); err != nil {
 				t.Fatal(err)
 			}
 			after := waitSubagentState(t, core, runsFinished, session.ID)

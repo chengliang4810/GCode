@@ -364,19 +364,18 @@ func TestRemoteQuestionAnswerReachesCoreOnce(t *testing.T) {
 func TestCommandMessageRetriesUseTheSendRequestID(t *testing.T) {
 	host := newCommandHost(t)
 	setupCommandProvider(t, host.core, false)
-	send := &contracts.SendRequest{ModelID: "test/model", Text: "message", RequestID: "one-send"}
-	cmd := contracts.SendMessage{Send: send}
+	cmd := contracts.SendMessage{ModelID: "test/model", Text: "message", RequestID: "one-send"}
 	for range 2 {
 		if err := host.client.SendMessage(t.Context(), cmd); err != nil {
 			t.Fatal(err)
 		}
 	}
-	send.Text = "different"
+	cmd.Text = "different"
 	if err := host.client.SendMessage(t.Context(), cmd); err == nil {
 		t.Fatal("request id accepted conflicting text")
 	}
 	state, err := host.core.Snapshot(t.Context())
-	if err != nil || len(state.Runs) != 1 || state.Runs[0].RequestID != send.RequestID {
+	if err != nil || len(state.Runs) != 1 || state.Runs[0].RequestID != cmd.RequestID {
 		t.Fatalf("runs: %+v, err=%v", state.Runs, err)
 	}
 }
@@ -865,7 +864,7 @@ func startRemoteQuestion(t *testing.T, ctx context.Context) (*commandHost, strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = host.client.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{ModelID: "test/model", Text: "Ask me", RequestID: "ask"}}); err != nil {
+	if err = host.client.SendMessage(ctx, contracts.SendMessage{ModelID: "test/model", Text: "Ask me", RequestID: "ask"}); err != nil {
 		t.Fatal(err)
 	}
 	var sessionID, questionID string
@@ -902,7 +901,7 @@ func TestRemoteQueuedEditAndSteering(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	host, sessionID, _ := startRemoteQuestion(t, ctx)
-	next := contracts.SendMessage{Send: &contracts.SendRequest{SessionID: sessionID, ModelID: "test/model", Text: "Initial follow-up", RequestID: "follow-up"}}
+	next := contracts.SendMessage{SessionID: sessionID, ModelID: "test/model", Text: "Initial follow-up", RequestID: "follow-up"}
 	if err := host.client.SendMessage(ctx, next); err != nil {
 		t.Fatal(err)
 	}

@@ -35,7 +35,7 @@ func TestPromptReferencesResolveHostResources(t *testing.T) {
 	if _, err := resources.ExpandPrompt(root, "", ref.Markdown()); err == nil {
 		t.Fatal("missing skill remained invocable")
 	}
-	err = core.SendMessage(context.Background(), contracts.SendMessage{Send: &contracts.SendRequest{Text: "/goal build " + ref.Markdown()}})
+	err = core.SendMessage(context.Background(), contracts.SendMessage{Text: "/goal build " + ref.Markdown()})
 	if err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("goal path bypassed resource validation: %v", err)
 	}

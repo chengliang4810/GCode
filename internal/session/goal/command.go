@@ -7,7 +7,7 @@ import (
 	"gcode/internal/contracts"
 )
 
-func Parse(send contracts.SendRequest) (*contracts.UpdateGoal, error) {
+func Parse(send contracts.SendMessage) (*contracts.UpdateGoal, error) {
 	prompt := send.Text
 	if body, selected := stripSelectedCommand(prompt, "goal"); selected {
 		prompt = "/goal " + strings.TrimSpace(body)

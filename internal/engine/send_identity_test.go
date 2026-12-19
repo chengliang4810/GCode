@@ -18,9 +18,9 @@ func TestSendRequestIdentitySurvivesQueueHandoff(t *testing.T) {
 		}
 	}))
 	ctx := t.Context()
-	first := contracts.SendMessage{Send: &contracts.SendRequest{
+	first := contracts.SendMessage{
 		RequestID: "first-request", Text: "Identical text", ModelID: "goal/model",
-	}}
+	}
 	if err := first.Apply(ctx, core); err != nil {
 		t.Fatal(err)
 	}
@@ -33,18 +33,18 @@ func TestSendRequestIdentitySurvivesQueueHandoff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state.Messages[sessionID][0].RequestID != first.Send.RequestID {
+	if state.Messages[sessionID][0].RequestID != first.RequestID {
 		t.Fatal("accepted user message lost its request identity")
 	}
 	queued := first.Clone()
-	queued.Send.SessionID, queued.Send.RequestID = sessionID, "queued-request"
+	queued.SessionID, queued.RequestID = sessionID, "queued-request"
 	for range 2 {
 		if err := queued.Apply(ctx, core); err != nil {
 			t.Fatal(err)
 		}
 	}
 	state, _ = core.Snapshot(ctx, sessionID)
-	if len(state.Queue) != 1 || state.Queue[0].RequestID != queued.Send.RequestID {
+	if len(state.Queue) != 1 || state.Queue[0].RequestID != queued.RequestID {
 		t.Fatalf("queue lost request identity or duplicated a retry: %+v", state.Queue)
 	}
 	close(release)
@@ -55,7 +55,7 @@ func TestSendRequestIdentitySurvivesQueueHandoff(t *testing.T) {
 			requestIDs = append(requestIDs, message.RequestID)
 		}
 	}
-	if len(requestIDs) != 2 || requestIDs[0] != first.Send.RequestID || requestIDs[1] != queued.Send.RequestID {
+	if len(requestIDs) != 2 || requestIDs[0] != first.RequestID || requestIDs[1] != queued.RequestID {
 		t.Fatalf("handoff lost the submitted request identities: %v", requestIDs)
 	}
 	// Once the queued run has ended, its original request must still be

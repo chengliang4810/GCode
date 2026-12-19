@@ -662,12 +662,12 @@ func TestComposerFooterFailedCheckoutRestoresDraftAndRefreshes(t *testing.T) {
 	holdDesktopJobs(t, a)
 	a.pendingNew = true
 	a.pendingSends = map[string]primaryPendingSend{"": {RequestID: "stale-selection", DraftEpoch: a.draftEpoch}}
-	command := contracts.SendMessage{ProjectID: a.projectID, Send: &contracts.SendRequest{
+	command := contracts.SendMessage{ProjectID: a.projectID,
 		RequestID: "stale-selection", Text: "Keep this draft", Attachments: []contracts.Attachment{{Name: "draft.txt"}},
 		Checkout: &contracts.CheckoutPlan{Kind: contracts.CheckoutCurrent, Branch: "old"},
-	}}
+	}
 	a.commandFinished(command, errors.New("selected checkout changed"))
-	if a.pendingNew || a.draft != command.Send.Text || len(a.attachments) != 1 {
+	if a.pendingNew || a.draft != command.Text || len(a.attachments) != 1 {
 		t.Fatal("failed checkout lost the pending message or left send locked")
 	}
 	if len(a.jobs) != 1 {

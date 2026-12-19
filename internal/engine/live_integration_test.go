@@ -55,7 +55,7 @@ func TestLiveUnifiedShellUsesHostRuntime(t *testing.T) {
 		script = `printf 'Bash|%s|%s' "$BASH_VERSION" "$(pwd -W)" > shell-proof.txt`
 	}
 	prompt := "这是实际宿主 shell 验证。请仅调用 Bash 工具，在当前工作目录实际执行下列脚本，不能使用 Write 工具替代，不要安装软件或访问其他目录。执行成功后只回复 GCODE_HOST_SHELL_OK。\n" + script
-	if err = core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{ProjectID: snapshot.Projects[0].ID, Text: prompt, ModelID: "live/" + modelID}}); err != nil {
+	if err = core.SendMessage(ctx, contracts.SendMessage{ProjectID: snapshot.Projects[0].ID, Text: prompt, ModelID: "live/" + modelID}); err != nil {
 		t.Fatal(err)
 	}
 	for {
@@ -154,7 +154,7 @@ func TestLiveModelToolRoundTrip(t *testing.T) {
 	}
 	started := time.Now()
 	prompt := "这是一次真实工具调用验证。请调用 write 工具，在当前工作目录创建 gcode-live-proof.txt，内容严格为 GCODE_REAL_MODEL_OK 加一个换行；再调用 read 工具读取这个文件，确认内容正确后，最后只回复 GCODE_LIVE_OK。必须实际调用这两个工具，不要只描述操作。不要使用 shell，不要访问或修改其他文件。"
-	if err = core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{RequestID: "live-model-check", ProjectID: initial.Projects[0].ID, ModelID: "live/" + modelID, Text: prompt}}); err != nil {
+	if err = core.SendMessage(ctx, contracts.SendMessage{RequestID: "live-model-check", ProjectID: initial.Projects[0].ID, ModelID: "live/" + modelID, Text: prompt}); err != nil {
 		t.Fatal(err)
 	}
 	var state contracts.Snapshot

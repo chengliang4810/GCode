@@ -19,7 +19,7 @@ func TestGoalCommandAttachmentsReturnError(t *testing.T) {
 	for _, text := range []string{"/goal Inspect the project", "Inspect the project [Goal](gcode://command/goal)"} {
 		t.Run(text, func(t *testing.T) {
 			core := &Engine{}
-			handled, err := core.goalTextLocked(contracts.SendRequest{
+			handled, err := core.goalTextLocked(contracts.SendMessage{
 				Text: text, Attachments: []contracts.Attachment{{}},
 			}, nil)
 			if !handled || err == nil || !strings.Contains(err.Error(), "attachments") {
@@ -106,9 +106,7 @@ func sendGoal(t *testing.T, core *Engine, text string) {
 	t.Helper()
 	state, _ := core.Snapshot(context.Background())
 	if err := core.SendMessage(context.Background(), contracts.SendMessage{
-		Send: &contracts.SendRequest{
-			Text: text, ModelID: "goal/model", ProjectID: state.Projects[0].ID,
-		},
+		Text: text, ModelID: "goal/model", ProjectID: state.Projects[0].ID,
 	}); err != nil {
 		t.Fatal(err)
 	}

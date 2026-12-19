@@ -18,7 +18,7 @@ func TestSeenFailureReturnsTheSessionToIdle(t *testing.T) {
 		http.Error(w, "fixture failure", http.StatusBadRequest)
 	}))
 	ctx := context.Background()
-	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{Text: "first", RequestID: "failure"}}); err != nil {
+	if err := core.SendMessage(ctx, contracts.SendMessage{Text: "first", RequestID: "failure"}); err != nil {
 		t.Fatal(err)
 	}
 	state, err := core.Snapshot(ctx)

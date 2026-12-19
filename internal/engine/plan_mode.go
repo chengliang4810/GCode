@@ -13,7 +13,7 @@ import (
 
 var _ contracts.PlanService = (*Engine)(nil)
 
-func (e *Engine) planCommandLocked(send *contracts.SendRequest) (bool, error) {
+func (e *Engine) planCommandLocked(send *contracts.SendMessage) (bool, error) {
 	body, command := plan.Command(send.Text)
 	if !command {
 		return false, nil

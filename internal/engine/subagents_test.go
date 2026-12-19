@@ -126,9 +126,7 @@ func TestSubagentUsesConfiguredProviderAndReasoningAcrossProtocols(t *testing.T)
 				link.ModelID != childSession.ModelID || link.Summary != "CHILD FINISHED" {
 				t.Fatalf("parent row is not the actual child projection: %+v", link)
 			}
-			if err = core.SendMessage(context.Background(), contracts.SendMessage{
-				Send: &contracts.SendRequest{SessionID: childSession.ID, Text: "delegate again"},
-			}); err == nil {
+			if err = core.SendMessage(context.Background(), contracts.SendMessage{SessionID: childSession.ID, Text: "delegate again"}); err == nil {
 				t.Fatal("read-only child session accepted a new root execution")
 			}
 		})
@@ -241,9 +239,7 @@ func TestSynchronousSubagentInheritsAndCancelsWithParent(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.SendMessage(context.Background(), contracts.SendMessage{
-		Send: &contracts.SendRequest{ModelID: "parent/parent-model", ReasoningLevel: "High", Text: "Start"},
-	}); err != nil {
+	if err := core.SendMessage(context.Background(), contracts.SendMessage{ModelID: "parent/parent-model", ReasoningLevel: "High", Text: "Start"}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -325,9 +321,7 @@ func TestBackgroundSubagentRetainsAcceptedModelWhenConfigurationIsRemoved(t *tes
 	if len(state.Queue) != 0 || parentCalls.Load() != 3 {
 		t.Fatalf("automatic continuation did not consume the saved result once: queue=%+v calls=%d", state.Queue, parentCalls.Load())
 	}
-	if err := core.SendMessage(context.Background(), contracts.SendMessage{
-		Send: &contracts.SendRequest{SessionID: parentID, Text: "New user task"},
-	}); err == nil {
+	if err := core.SendMessage(context.Background(), contracts.SendMessage{SessionID: parentID, Text: "New user task"}); err == nil {
 		t.Fatal("a new user task bypassed the removed provider configuration")
 	}
 	if err := core.SaveProvider(context.Background(), contracts.SaveProvider{
@@ -338,7 +332,7 @@ func TestBackgroundSubagentRetainsAcceptedModelWhenConfigurationIsRemoved(t *tes
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.SendMessage(context.Background(), contracts.SendMessage{Send: &contracts.SendRequest{SessionID: parentID, Text: "New user task"}}); err != nil {
+	if err := core.SendMessage(context.Background(), contracts.SendMessage{SessionID: parentID, Text: "New user task"}); err != nil {
 		t.Fatal(err)
 	}
 	state = waitSubagentState(t, core, func(s contracts.Snapshot) bool {
@@ -589,9 +583,7 @@ func startSubagentParent(t *testing.T, core *Engine) {
 	t.Helper()
 	state, _ := core.Snapshot(context.Background())
 	if err := core.SendMessage(context.Background(), contracts.SendMessage{
-		Send: &contracts.SendRequest{
-			ProjectID: state.Projects[0].ID, ModelID: "parent/parent-model", Text: "Start",
-		},
+		ProjectID: state.Projects[0].ID, ModelID: "parent/parent-model", Text: "Start",
 	}); err != nil {
 		t.Fatal(err)
 	}

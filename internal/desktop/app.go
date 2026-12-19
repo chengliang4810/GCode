@@ -1003,7 +1003,7 @@ func (a *App) settleCreatedSession(id string) {
 func (a *App) creationCommandApplied(command contracts.Operation, err error) {
 	a.branchCommandApplied(command, err)
 	a.localSendSnapshotApplied(command, err)
-	if command, ok := command.(contracts.SendMessage); ok && err == nil && a.pendingNew && command.Send != nil && command.Send.SessionID == "" && command.Send.RequestID == a.pendingNewRequestID {
+	if command, ok := command.(contracts.SendMessage); ok && err == nil && a.pendingNew && command.SessionID == "" && command.RequestID == a.pendingNewRequestID {
 		// A concurrent deletion can remove both the created row and its run
 		// before this complete snapshot. A finished command must still settle.
 		a.pendingNew = false
@@ -1850,22 +1850,22 @@ func (a *App) send(text string) bool {
 	if text == "" && len(a.attachments) == 0 && len(a.annotations) == 0 {
 		return false
 	}
-	cmd := contracts.SendMessage{ProjectID: a.projectID, Send: &contracts.SendRequest{SessionID: a.sessionID, Text: text, ModelID: a.modelID, ReasoningLevel: a.reasoning, DeviceID: a.deviceID, Branch: a.branch, Attachments: append([]contracts.Attachment(nil), a.attachments...)}}
-	cmd.Send.PlanMode = a.sessionID == "" && a.composerControls.planDraft
-	cmd.Send.Annotations = append([]contracts.Annotation(nil), a.annotations...)
-	cmd.Send.RequestID = "primary:" + rand.Text()
+	cmd := contracts.SendMessage{ProjectID: a.projectID, SessionID: a.sessionID, Text: text, ModelID: a.modelID, ReasoningLevel: a.reasoning, Attachments: append([]contracts.Attachment(nil), a.attachments...)}
+	cmd.PlanMode = a.sessionID == "" && a.composerControls.planDraft
+	cmd.Annotations = append([]contracts.Annotation(nil), a.annotations...)
+	cmd.RequestID = "primary:" + rand.Text()
 	busy := a.currentSession().Status == contracts.Working || a.currentSession().Status == contracts.AwaitingInput
 	if busy {
-		cmd.Send.Delivery = a.state.Settings.General.ActiveDelivery()
+		cmd.Delivery = a.state.Settings.General.ActiveDelivery()
 	}
 	if a.pendingSends == nil {
 		a.pendingSends = make(map[string]primaryPendingSend)
 	}
-	a.pendingSends[a.sessionID] = primaryPendingSend{RequestID: cmd.Send.RequestID, DraftEpoch: a.draftEpoch, StartedAt: a.now().UTC(), Queued: busy}
-	cmd.Send.Checkout = a.composerFooterCheckoutPlan()
+	a.pendingSends[a.sessionID] = primaryPendingSend{RequestID: cmd.RequestID, DraftEpoch: a.draftEpoch, StartedAt: a.now().UTC(), Queued: busy}
+	cmd.Checkout = a.composerFooterCheckoutPlan()
 	if a.sessionID == "" {
 		a.pendingNew = true
-		a.pendingNewRequestID = cmd.Send.RequestID
+		a.pendingNewRequestID = cmd.RequestID
 		a.pendingNewEpoch = a.draftEpoch
 		a.pendingNewRuns = make(map[string]bool, len(a.state.Runs))
 		for _, run := range a.state.Runs {

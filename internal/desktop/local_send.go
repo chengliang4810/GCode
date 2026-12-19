@@ -28,8 +28,7 @@ type localSend struct {
 }
 
 func (a *App) stageLocalSend(command contracts.SendMessage) {
-	command = command.Clone()
-	req := command.Send
+	req := command.Clone()
 	message := contracts.Message{
 		ID: pendingMessagePrefix + req.RequestID, RequestID: req.RequestID, SessionID: req.SessionID,
 		Role: "user", CreatedAt: a.now().UTC(),
@@ -47,7 +46,7 @@ func (a *App) stageLocalSend(command contracts.SendMessage) {
 			ID: req.RequestID + ":" + annotation.Link(), Kind: "annotation", Annotation: &annotation,
 		})
 	}
-	a.localSends = append(a.localSends, &localSend{command: command, message: message, epoch: a.draftEpoch})
+	a.localSends = append(a.localSends, &localSend{command: req, message: message, epoch: a.draftEpoch})
 	a.publishTranscriptUpdates()
 }
 
@@ -138,10 +137,10 @@ func steeringMessageID(queuedID string) string {
 
 func (a *App) localSendFinished(operation contracts.Operation, err error) {
 	command, ok := operation.(contracts.SendMessage)
-	if !ok || command.Send == nil {
+	if !ok {
 		return
 	}
-	if send := a.localSendByRequest(command.Send.RequestID); send != nil {
+	if send := a.localSendByRequest(command.RequestID); send != nil {
 		if err != nil {
 			send.failure = err.Error()
 			a.publishTranscriptUpdates()
@@ -151,10 +150,10 @@ func (a *App) localSendFinished(operation contracts.Operation, err error) {
 
 func (a *App) localSendSnapshotApplied(operation contracts.Operation, err error) {
 	command, ok := operation.(contracts.SendMessage)
-	if err != nil || !ok || command.Send == nil {
+	if err != nil || !ok {
 		return
 	}
-	if send := a.localSendByRequest(command.Send.RequestID); send != nil {
+	if send := a.localSendByRequest(command.RequestID); send != nil {
 		send.completed = true
 		a.reconcileLocalSends()
 		a.publishTranscriptUpdates()
@@ -163,7 +162,7 @@ func (a *App) localSendSnapshotApplied(operation contracts.Operation, err error)
 
 func (a *App) reconcileLocalSends() {
 	a.localSends = slices.DeleteFunc(a.localSends, func(send *localSend) bool {
-		req := send.command.Send
+		req := send.command
 		if req.SessionID == "" && send.epoch != a.draftEpoch {
 			return true
 		}
@@ -200,7 +199,7 @@ func (a *App) retryLocalSend(id string) {
 	if send == nil || send.failure == "" {
 		return
 	}
-	req := send.command.Send
+	req := send.command
 	busy := false
 	for _, session := range a.state.Sessions {
 		if session.ID == req.SessionID {

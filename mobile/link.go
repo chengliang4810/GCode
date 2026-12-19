@@ -946,16 +946,14 @@ func (l *link) activeDelivery(sessionID string) string {
 	return ""
 }
 
-func (l *link) sendRequest(ctx context.Context, send contracts.SendRequest) error {
+func (l *link) sendRequest(ctx context.Context, send contracts.SendMessage) error {
 	l.mu.Lock()
 	client := l.client
 	l.mu.Unlock()
 	if client == nil {
 		return fail("Not connected to a host.")
 	}
-	return client.SendMessage(ctx, contracts.SendMessage{
-		ProjectID: send.ProjectID, Send: &send,
-	})
+	return client.SendMessage(ctx, send)
 }
 
 // stopRun asks the host to stop the run it is working on in one conversation.
@@ -975,7 +973,7 @@ func (l *link) stopRun(ctx context.Context, sessionID string) error {
 // sendFirst submits the draft as a first message. The host creates and names
 // the session in the same path desktop uses. The request ID also identifies
 // the resulting run if the subscription reconnects before receiving it.
-func (l *link) sendFirst(ctx context.Context, send contracts.SendRequest) (string, error) {
+func (l *link) sendFirst(ctx context.Context, send contracts.SendMessage) (string, error) {
 	l.mu.Lock()
 	client := l.client
 	if client == nil {
@@ -1002,9 +1000,7 @@ func (l *link) sendFirst(ctx context.Context, send contracts.SendRequest) (strin
 		return result.sessionID, result.err
 	default:
 	}
-	if err := client.SendMessage(ctx, contracts.SendMessage{
-		ProjectID: send.ProjectID, Send: &send,
-	}); err != nil {
+	if err := client.SendMessage(ctx, send); err != nil {
 		return "", err
 	}
 	select {

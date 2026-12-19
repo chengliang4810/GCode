@@ -356,7 +356,7 @@ func TestHookRuntimeManualCompactionTriggersActualLifecycle(t *testing.T) {
 	if err := core.UpdateSettings(context.Background(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.SendMessage(context.Background(), contracts.SendMessage{Send: &contracts.SendRequest{SessionID: sessionID, Text: "/compact"}}); err != nil {
+	if err := core.SendMessage(context.Background(), contracts.SendMessage{SessionID: sessionID, Text: "/compact"}); err != nil {
 		t.Fatal(err)
 	}
 	state = waitSubagentState(t, core, runsFinished, sessionID)

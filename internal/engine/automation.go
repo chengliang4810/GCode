@@ -81,7 +81,7 @@ func (e *Engine) fireAutomation(ctx context.Context, due contracts.Automation, n
 			return err
 		}
 		job.LastSessionID = s.ID
-		err = e.sendLocked(contracts.SendRequest{SessionID: s.ID, ProjectID: s.ProjectID, Text: job.Prompt,
+		err = e.sendLocked(contracts.SendMessage{SessionID: s.ID, ProjectID: s.ProjectID, Text: job.Prompt,
 			ModelID: selected.ModelID, ReasoningLevel: selected.Reasoning, RequestID: contracts.NewID("scheduled")})
 		if err != nil {
 			return err

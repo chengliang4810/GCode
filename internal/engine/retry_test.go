@@ -72,9 +72,9 @@ func TestModelRetryProjectionPreservesCompletedToolAndClearsOnSettlement(t *test
 				}
 			}
 			state, _ := core.Snapshot(ctx)
-			if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
+			if err := core.SendMessage(ctx, contracts.SendMessage{
 				ProjectID: state.Projects[0].ID, ModelID: "p/m", Text: "write once then finish",
-			}}); err != nil {
+			}); err != nil {
 				t.Fatal(err)
 			}
 			select {

@@ -176,7 +176,7 @@ func TestLateFailedSendCannotResurrectDeletedSession(t *testing.T) {
 			a.draft = "Canvas is independent"
 			a.selectSession(firstID)
 			a.pendingSends = map[string]primaryPendingSend{firstID: {RequestID: "r11-send"}}
-			command := contracts.SendMessage{Send: &contracts.SendRequest{SessionID: firstID, RequestID: "r11-send", Text: "Old failed message"}}
+			command := contracts.SendMessage{SessionID: firstID, RequestID: "r11-send", Text: "Old failed message"}
 			if failureFirst {
 				a.commandFinished(command, errors.New("delivery failed"))
 				if a.draft != "Old failed message" {
@@ -203,7 +203,7 @@ func TestNewConversationRejectsOldCanvasSendFailure(t *testing.T) {
 	a.pendingNew = true
 	a.pendingSends = map[string]primaryPendingSend{"": {RequestID: "old", DraftEpoch: a.draftEpoch}}
 	a.newConversation()
-	a.commandFinished(contracts.SendMessage{Send: &contracts.SendRequest{RequestID: "old", Text: "Old canvas"}}, errors.New("old failure"))
+	a.commandFinished(contracts.SendMessage{RequestID: "old", Text: "Old canvas"}, errors.New("old failure"))
 	if a.pendingNew || a.draft != "" || a.errorText != "" {
 		t.Fatal("old completion changed new canvas generation")
 	}
@@ -268,7 +268,7 @@ func TestCreatedSessionAckSurvivesCoalescingAndNavigation(t *testing.T) {
 				desktopExecute(t, a.service, command)
 				current := awaitDesktopSnapshot(t, a.service, "", func(s contracts.Snapshot) bool {
 					for _, run := range s.Runs {
-						if run.RequestID == command.Send.RequestID && run.Status == "completed" {
+						if run.RequestID == command.RequestID && run.Status == "completed" {
 							return true
 						}
 					}
@@ -306,7 +306,7 @@ func TestHistoricalRequestIdentityCannotAdoptOldRun(t *testing.T) {
 	firstID := a.state.Sessions[0].ID
 	a.state.Runs = append(a.state.Runs, contracts.Run{ID: "historical-run", SessionID: firstID, RequestID: "primary::1"})
 	command := queueCanvasSend(t, a)
-	if command.Send.RequestID == "primary::1" {
+	if command.RequestID == "primary::1" {
 		t.Fatal("a fresh request reused a historical desktop request ID")
 	}
 	a.apply(a.state)
@@ -365,7 +365,7 @@ func TestOldCanvasCreationCannotOverrideNewGeneration(t *testing.T) {
 	}
 	a.apply(oldSnapshot)
 	a.commandFinished(old, errors.New("old completion"))
-	if a.sessionID != "" || !a.pendingNew || a.pendingNewRequestID != current.Send.RequestID || a.draft != "" || a.errorText != "" {
+	if a.sessionID != "" || !a.pendingNew || a.pendingNewRequestID != current.RequestID || a.draft != "" || a.errorText != "" {
 		t.Fatal("an old generation's completion changed the newer pending canvas")
 	}
 	if err := current.Apply(a.ctx, a.service); err != nil {
@@ -379,7 +379,7 @@ func TestOldCanvasCreationCannotOverrideNewGeneration(t *testing.T) {
 	a.apply(currentSnapshot)
 	var currentID string
 	for _, run := range currentSnapshot.Runs {
-		if run.RequestID == current.Send.RequestID {
+		if run.RequestID == current.RequestID {
 			currentID = run.SessionID
 		}
 	}
@@ -400,7 +400,7 @@ func TestCreationDeletedBeforeCompletionSettlesWithoutResurrection(t *testing.T)
 	}
 	var run contracts.Run
 	for _, candidate := range created.Runs {
-		if candidate.RequestID == command.Send.RequestID {
+		if candidate.RequestID == command.RequestID {
 			run = candidate
 		}
 	}
@@ -425,7 +425,7 @@ func TestCreationDeletedBeforeCompletionSettlesWithoutResurrection(t *testing.T)
 	a.commandFinished(command, nil)
 	a.apply(removed)
 	a.creationCommandApplied(command, nil)
-	a.applyEvent(contracts.Event{Kind: "run.started", RequestID: command.Send.RequestID, SessionID: run.SessionID, RunID: run.ID, Snapshot: &created})
+	a.applyEvent(contracts.Event{Kind: "run.started", RequestID: command.RequestID, SessionID: run.SessionID, RunID: run.ID, Snapshot: &created})
 	if a.pendingNew || a.sessionID != "" || a.hasSession(run.SessionID) {
 		t.Fatal("late ACK resurrected the removed created session or retained pending")
 	}
