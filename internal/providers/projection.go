@@ -55,7 +55,7 @@ func Choices(configs []model.Provider) contracts.ModelChoices {
 			for _, level := range m.ReasoningLevels {
 				levels = append(levels, model.ReasoningLabel(level))
 			}
-			state.Models = append(state.Models, contracts.Model{ID: key, ProviderID: config.ID, Label: m.ID, ContextLimit: m.ContextWindow, ReasoningLevels: levels})
+			state.Models = append(state.Models, contracts.Model{ID: key, ProviderID: config.ID, Label: m.ID, ReasoningLevels: levels})
 			provider.Models = append(provider.Models, key)
 		}
 		state.Providers = append(state.Providers, provider)

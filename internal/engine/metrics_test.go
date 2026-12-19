@@ -30,7 +30,7 @@ func TestExecutionMetricsPersistWithoutReopeningHistory(t *testing.T) {
 		{ID: "tool", Kind: "tool", Tool: &contracts.ToolCall{ID: "tool", Kind: contracts.ToolExec, Status: "completed", StartedAt: start, FinishedAt: &finish}},
 	}}}
 	core.state.Runs = append(core.state.Runs, contracts.Run{ID: "run", SessionID: session.ID, Status: "completed", StartedAt: start, FinishedAt: &finish, DurationMS: 2500})
-	core.state.ModelRequests = append(core.state.ModelRequests, contracts.ModelRequest{ID: "request", SessionID: session.ID, TurnID: "run", ProviderID: "p", ProviderName: "Provider", ModelID: "m", Usage: model.Usage{Known: true, OutputKnown: true, Input: 100, Output: 20}})
+	core.state.ModelRequests = append(core.state.ModelRequests, contracts.ModelRequest{SessionID: session.ID, TurnID: "run", ProviderID: "p", ProviderName: "Provider", ModelID: "m", Usage: model.Usage{Known: true, OutputKnown: true, Input: 100, Output: 20}})
 	err := core.persistLocked(session.ID)
 	stats := core.state.Metrics[session.ID]
 	summary := core.state.Runs[len(core.state.Runs)-1].Summary
@@ -109,13 +109,13 @@ func TestDelegatedMetricsUpdateUnloadedParent(t *testing.T) {
 	core.state.Sessions[childIndex].SubagentType = "Explore"
 	core.journal.Transcripts[parent.ID] = &sessions.Transcript{}
 	core.state.Messages[parent.ID] = nil
-	core.state.ModelRequests = append(core.state.ModelRequests, contracts.ModelRequest{ID: "parent-req", SessionID: parent.ID, TurnID: "parent-turn", Usage: model.Usage{Known: true, Input: 100}})
+	core.state.ModelRequests = append(core.state.ModelRequests, contracts.ModelRequest{SessionID: parent.ID, TurnID: "parent-turn", Usage: model.Usage{Known: true, Input: 100}})
 	err = core.persistLocked(parent.ID, child.ID)
 	if err == nil {
 		delete(core.state.Messages, parent.ID)
 		delete(core.journal.Transcripts, parent.ID)
 		core.state.Messages[child.ID] = nil
-		core.state.ModelRequests = append(core.state.ModelRequests, contracts.ModelRequest{ID: "child-req", SessionID: child.ID, TurnID: "child-turn", Usage: model.Usage{Known: true, Input: 20}})
+		core.state.ModelRequests = append(core.state.ModelRequests, contracts.ModelRequest{SessionID: child.ID, TurnID: "child-turn", Usage: model.Usage{Known: true, Input: 20}})
 		err = core.persistLocked(child.ID)
 	}
 	stats := core.state.Metrics[parent.ID]
@@ -156,8 +156,8 @@ func TestStatisticsCommitOnlyWithTheirSessionRecords(t *testing.T) {
 	core.state.Messages[bad.ID] = []contracts.Message{{ID: "bad-initial", SessionID: bad.ID, Role: "assistant", CreatedAt: start, Usage: contracts.Usage{InputTokens: 10}}}
 	core.state.Messages[good.ID] = []contracts.Message{{ID: "good-initial", SessionID: good.ID, Role: "assistant", CreatedAt: start, Usage: contracts.Usage{InputTokens: 20}}}
 	core.state.ModelRequests = append(core.state.ModelRequests,
-		contracts.ModelRequest{ID: "bad-initial", SessionID: bad.ID, Usage: model.Usage{Known: true, Input: 10}},
-		contracts.ModelRequest{ID: "good-initial", SessionID: good.ID, Usage: model.Usage{Known: true, Input: 20}},
+		contracts.ModelRequest{SessionID: bad.ID, Usage: model.Usage{Known: true, Input: 10}},
+		contracts.ModelRequest{SessionID: good.ID, Usage: model.Usage{Known: true, Input: 20}},
 	)
 	err := core.persistLocked(bad.ID, good.ID)
 	path := filepath.Join(core.storage.Directory(), "sessions", bad.ID)
@@ -174,8 +174,8 @@ func TestStatisticsCommitOnlyWithTheirSessionRecords(t *testing.T) {
 	}
 	core.mu.Lock()
 	core.state.ModelRequests = append(core.state.ModelRequests,
-		contracts.ModelRequest{ID: "bad-new", SessionID: bad.ID, Usage: model.Usage{Known: true, Input: 30}},
-		contracts.ModelRequest{ID: "good-new", SessionID: good.ID, Usage: model.Usage{Known: true, Input: 40}},
+		contracts.ModelRequest{SessionID: bad.ID, Usage: model.Usage{Known: true, Input: 30}},
+		contracts.ModelRequest{SessionID: good.ID, Usage: model.Usage{Known: true, Input: 40}},
 	)
 	core.state.Messages[bad.ID] = append(core.state.Messages[bad.ID], contracts.Message{ID: "bad-new", SessionID: bad.ID, CreatedAt: start, Usage: contracts.Usage{InputTokens: 30}})
 	core.state.Messages[good.ID] = append(core.state.Messages[good.ID], contracts.Message{ID: "good-new", SessionID: good.ID, CreatedAt: start, Usage: contracts.Usage{InputTokens: 40}})
@@ -245,8 +245,8 @@ func TestDeletingDelegatedSessionRemovesItsSavedTotals(t *testing.T) {
 	core.state.Messages[parent.ID] = nil
 	core.state.Messages[child.ID] = nil
 	core.state.ModelRequests = append(core.state.ModelRequests,
-		contracts.ModelRequest{ID: "p", SessionID: parent.ID, TurnID: "turn", Usage: model.Usage{Known: true, Input: 100}},
-		contracts.ModelRequest{ID: "c", SessionID: child.ID, TurnID: "child-turn", Usage: model.Usage{Known: true, Input: 20}},
+		contracts.ModelRequest{SessionID: parent.ID, TurnID: "turn", Usage: model.Usage{Known: true, Input: 100}},
+		contracts.ModelRequest{SessionID: child.ID, TurnID: "child-turn", Usage: model.Usage{Known: true, Input: 20}},
 	)
 	err = core.persistLocked(parent.ID, child.ID)
 	core.mu.Unlock()

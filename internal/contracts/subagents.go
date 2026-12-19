@@ -15,7 +15,6 @@ import (
 type SubagentProfileSource string
 
 const (
-	SubagentProfileSourceBuiltin  SubagentProfileSource = "builtin"
 	SubagentProfileSourceSettings SubagentProfileSource = "settings"
 	SubagentProfileSourceGlobal   SubagentProfileSource = "global"
 	SubagentProfileSourceProject  SubagentProfileSource = "project"

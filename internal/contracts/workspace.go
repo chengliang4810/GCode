@@ -84,18 +84,3 @@ type Terminal struct {
 	Status           string `json:"status"`
 	Output           string `json:"output"`
 }
-type Update struct {
-	CurrentVersion   string  `json:"currentVersion"`
-	AvailableVersion string  `json:"availableVersion"`
-	Status           string  `json:"status"`
-	Progress         float64 `json:"progress"`
-}
-type BrowserTab struct {
-	ID           string `json:"id"`
-	URL          string `json:"url"`
-	Title        string `json:"title"`
-	Loading      bool   `json:"loading"`
-	CanGoBack    bool   `json:"canGoBack"`
-	CanGoForward bool   `json:"canGoForward"`
-	Error        string `json:"error,omitempty"`
-}

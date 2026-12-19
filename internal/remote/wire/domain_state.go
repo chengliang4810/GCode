@@ -34,7 +34,6 @@ var domainField = map[contracts.Domain]func(*contracts.Snapshot) any{
 	contracts.DomainMetrics:         func(snapshot *contracts.Snapshot) any { return &snapshot.Metrics },
 	contracts.DomainAttachments:     func(snapshot *contracts.Snapshot) any { return &snapshot.Attachments },
 	contracts.DomainModelCatalog:    func(snapshot *contracts.Snapshot) any { return &snapshot.ModelCatalog },
-	contracts.DomainCapabilities:    func(snapshot *contracts.Snapshot) any { return &snapshot.Capabilities },
 	contracts.DomainDevices:         func(snapshot *contracts.Snapshot) any { return &snapshot.Devices },
 }
 

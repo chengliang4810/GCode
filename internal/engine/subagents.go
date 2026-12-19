@@ -179,7 +179,7 @@ func (e *Engine) spawnSubagentLocked(
 	e.journal.AppendMessage(contracts.SendMessage{SessionID: child.ID, Text: prompt}.UserMessage(contracts.NewID("message"), now))
 	block := contracts.Block{ID: blockID, Kind: "subagent", Subagent: &contracts.Subagent{
 		ID: child.ID, SessionID: child.ID, Name: profile.Name, Task: child.Title,
-		Status: "running", Background: background, ModelID: child.ModelID, ReasoningLevel: child.ReasoningLevel,
+		Status: "running", Background: background, ModelID: child.ModelID,
 	}}
 	if parallel {
 		parentMessage.Blocks = append(priorBlocks, block)
@@ -206,7 +206,6 @@ func (e *Engine) spawnSubagentLocked(
 	}
 	startedRun := e.runs[child.ID]
 	block.Subagent.ModelID = startedRun.selection.ModelID
-	block.Subagent.ReasoningLevel = startedRun.selection.Reasoning
 	e.updateRunningSubagentsLocked(parentID)
 	e.publishLocked(contracts.Event{Kind: contracts.EventSubagentStarted, SessionID: parentID})
 	return child, startedRun, nil

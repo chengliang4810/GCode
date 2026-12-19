@@ -121,3 +121,19 @@ func TestComposerFooterCommandValidateTypedPayloads(t *testing.T) {
 		})
 	}
 }
+
+func TestRepoScopeKeySeparatesEscapedIDsAndPaths(t *testing.T) {
+	seen := make(map[string]bool)
+	for _, scope := range []RepoRefScope{
+		{ProjectID: "p/a", TargetID: "b", RepoPath: "c/d"},
+		{ProjectID: "p", TargetID: "a/b", RepoPath: "c/d"},
+		{ProjectID: "p", TargetID: "a", RepoPath: "b/c/d"},
+		{ProjectID: "p%2Fa", TargetID: "b", RepoPath: "c/d"},
+	} {
+		if key := scope.Key(); seen[key] {
+			t.Fatalf("repository key collision: %q", key)
+		} else {
+			seen[key] = true
+		}
+	}
+}

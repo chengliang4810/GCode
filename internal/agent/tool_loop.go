@@ -112,9 +112,6 @@ func executeTools(ctx context.Context, options Options, tools map[string]Tool, c
 			message := model.Message{
 				Role: "tool", CallID: call.ID, Text: modelText, ContentHash: output.ContentHash, Images: output.Images, OutputFile: output.OutputFile, IsError: result.err != nil,
 			}
-			if data, ok := output.Data.(map[string]any); ok && (call.Name == "shell" || call.Name == "subagent") {
-				message.BackgroundTaskID, _ = data["backgroundTaskId"].(string)
-			}
 			if options.prepareToolResult != nil {
 				prepared, err := options.prepareToolResult(call, message)
 				if err == nil {

@@ -37,7 +37,7 @@ func TestModelRequestTotalsUsesPairedDecodeWeights(t *testing.T) {
 
 func TestModelRequestsCloneAndWireRoundTrip(t *testing.T) {
 	snapshot := Snapshot{ModelRequests: []ModelRequest{{
-		ID: "request", SessionID: "session", TurnID: "turn", ProviderID: "custom",
+		SessionID: "session", TurnID: "turn", ProviderID: "custom",
 		ProviderName: "User provider", ModelID: "family/model",
 		Usage:           model.Usage{Known: true, OutputKnown: true, CacheKnown: true, Input: 20, Output: 8, Cached: 10},
 		DecodeDuration:  250 * time.Millisecond,

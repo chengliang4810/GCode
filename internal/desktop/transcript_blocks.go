@@ -106,10 +106,6 @@ func (a *App) transcriptBlock(m contracts.Message, b contracts.Block) {
 				a.attachmentChip(*b.Attachment, false)
 			}
 		}
-	case "math", "diagram":
-		if b.Artifact != nil {
-			a.artifactView(*b.Artifact, b.Kind)
-		}
 	case "annotation":
 		if b.Annotation != nil {
 			annotation := *b.Annotation

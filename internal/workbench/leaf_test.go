@@ -304,7 +304,7 @@ func TestTransferTabKeepsABrowserTabWhosePreviewIsRefused(t *testing.T) {
 	dst := leafState(t, backend, snapshot, "leaf-dst")
 	s.nextBrowser++
 	id := fmt.Sprintf("browser-%d", s.nextBrowser)
-	b := &browser{data: contracts.BrowserTab{ID: id, URL: "report.html", Title: "report.html"}, file: "report.html"}
+	b := &browser{data: browserTab{ID: id, URL: "report.html", Title: "report.html"}, file: "report.html"}
 	s.browsers[id] = b
 	s.choose("browser", id, "report.html")
 	if !s.HoldsTab("browser", id) {

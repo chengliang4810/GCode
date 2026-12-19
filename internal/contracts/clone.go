@@ -160,7 +160,6 @@ func CloneBlocks(src []Block) []Block {
 			b.Subagent = &v
 		}
 		b.Attachment = copyPointer(b.Attachment)
-		b.Artifact = copyPointer(b.Artifact)
 	}
 	return out
 }

@@ -84,8 +84,6 @@ func copySections(to, from *Snapshot, domains []Domain) {
 			to.Attachments = from.Attachments
 		case DomainModelCatalog:
 			to.ModelCatalog = from.ModelCatalog
-		case DomainCapabilities:
-			to.Capabilities = from.Capabilities
 		case DomainDevices:
 			to.Devices = from.Devices
 		}

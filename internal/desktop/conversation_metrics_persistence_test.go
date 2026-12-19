@@ -50,7 +50,7 @@ func TestStoppedConversationMetricsDoNotRecalculateOnScroll(t *testing.T) {
 		Sessions:      []contracts.Session{{ID: "session"}},
 		Messages:      map[string][]contracts.Message{"session": {{ID: "message", TurnID: "turn", Blocks: []contracts.Block{{Tool: &contracts.ToolCall{ID: "tool", StartedAt: start, FinishedAt: &finish}}}}}},
 		Runs:          []contracts.Run{{ID: "turn", SessionID: "session", StartedAt: start, FinishedAt: &finish, Status: "completed"}},
-		ModelRequests: []contracts.ModelRequest{metricRequest("session", "turn", "provider", "request", 100, 20, time.Second)},
+		ModelRequests: []contracts.ModelRequest{metricRequest("session", "turn", "provider", 100, 20, time.Second)},
 	}}
 	accounting.Refresh(&a.state, []string{"session"})
 	a.metricsFor("session", "")
@@ -58,7 +58,7 @@ func TestStoppedConversationMetricsDoNotRecalculateOnScroll(t *testing.T) {
 	if allocs := testing.AllocsPerRun(30, func() { a.metricsFor("session", ""); a.metricsFor("session", "turn") }); allocs != 0 {
 		t.Fatalf("scroll rebuilt stopped metrics: %.0f allocations", allocs)
 	}
-	a.state.ModelRequests = append(a.state.ModelRequests, metricRequest("session", "turn", "provider", "request2", 50, 10, time.Second))
+	a.state.ModelRequests = append(a.state.ModelRequests, metricRequest("session", "turn", "provider", 50, 10, time.Second))
 	a.state.Revision++
 	accounting.Refresh(&a.state, []string{"session"})
 	if stats := a.metricsFor("session", ""); stats.totals.Requests != 2 {
@@ -74,7 +74,7 @@ func TestRunningMetricsOnlyAdvanceTheClock(t *testing.T) {
 		Messages:      map[string][]contracts.Message{"session": nil},
 		Sessions:      []contracts.Session{{ID: "session", Status: contracts.Working}},
 		Runs:          []contracts.Run{{ID: "turn", SessionID: "session", StartedAt: start, Status: "running"}},
-		ModelRequests: []contracts.ModelRequest{metricRequest("session", "turn", "provider", "request", 100, 20, time.Second)},
+		ModelRequests: []contracts.ModelRequest{metricRequest("session", "turn", "provider", 100, 20, time.Second)},
 	}}
 	accounting.Refresh(&a.state, []string{"session"})
 	first := a.metricsFor("session", "")
@@ -102,7 +102,7 @@ func TestSavedMetricsFollowSameRevisionDetails(t *testing.T) {
 	a.sessionSubscriptionScope = []string{firstID}
 	next := contracts.CloneSnapshot(a.state)
 	next.Messages[firstID] = []contracts.Message{{ID: "loaded", SessionID: firstID, TurnID: "loaded-turn"}}
-	next.ModelRequests = append(next.ModelRequests, metricRequest(firstID, "loaded-turn", "provider", "loaded-request", 100, 20, time.Second))
+	next.ModelRequests = append(next.ModelRequests, metricRequest(firstID, "loaded-turn", "provider", 100, 20, time.Second))
 	accounting.Refresh(&next, []string{firstID})
 	delete(a.state.Messages, firstID)
 

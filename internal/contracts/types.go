@@ -37,7 +37,6 @@ type Snapshot struct {
 	ModelCatalog     ModelCatalogState              `json:"modelCatalog"`
 	SchemaVersion    int                            `json:"schemaVersion"`
 	Revision         uint64                         `json:"revision"`
-	Capabilities     Capabilities                   `json:"capabilities"`
 	Projects         []Project                      `json:"projects"`
 	Devices          []Device                       `json:"devices"`
 	Sessions         []Session                      `json:"sessions"`
@@ -55,7 +54,6 @@ type Snapshot struct {
 	Runs             []Run                          `json:"runs"`
 	ModelRequests    []ModelRequest                 `json:"modelRequests"`
 	Attachments      []Attachment                   `json:"attachments"`
-	Update           Update                         `json:"update"`
 
 	ContextUsage map[string]ContextUsage `json:"contextUsage"`
 }
@@ -72,16 +70,12 @@ type BackgroundTask struct {
 	Error      string    `json:"error,omitempty"`
 }
 
-type Capabilities struct {
-	Browser bool `json:"browser"`
-}
 type Project struct {
 	ModelChoices    *ModelChoices `json:"modelChoices,omitempty"`
 	FilesState      LoadStatus    `json:"filesState,omitempty"`
 	FilesError      string        `json:"filesError,omitempty"`
 	PullRequestsURL string        `json:"pullRequestsUrl,omitempty"`
 	GitDetected     bool          `json:"gitDetected"`
-	DefaultBranch   string        `json:"defaultBranch,omitempty"`
 	ID              string        `json:"id"`
 	Name            string        `json:"name"`
 	Path            string        `json:"path"`
@@ -101,14 +95,11 @@ type Worktree struct {
 	Branch        string    `json:"branch"`
 }
 type Device struct {
-	Version      string    `json:"version,omitempty"`
-	ID           string    `json:"id"`
-	Name         string    `json:"name"`
-	Platform     string    `json:"platform"`
-	Architecture string    `json:"architecture"`
-	Status       string    `json:"status"`
-	Current      bool      `json:"current"`
-	LastSeen     time.Time `json:"lastSeen"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Platform string `json:"platform"`
+	Status   string `json:"status"`
+	Current  bool   `json:"current"`
 }
 type Session struct {
 	ArchivedAt        time.Time                  `json:"archivedAt,omitzero"`
@@ -219,13 +210,11 @@ type Block struct {
 	Question   *Question   `json:"question,omitempty"`
 	Subagent   *Subagent   `json:"subagent,omitempty"`
 	Attachment *Attachment `json:"attachment,omitempty"`
-	Artifact   *Artifact   `json:"artifact,omitempty"`
 }
 type ToolCall struct {
 	Progress   *PlanProgress `json:"progress,omitempty"`
 	Kind       ToolKind      `json:"kind,omitempty"`
 	Args       string        `json:"args,omitempty"`
-	Language   string        `json:"language,omitempty"`
 	IsError    bool          `json:"isError"`
 	ExitCode   *int          `json:"exitCode,omitempty"`
 	Diff       *Change       `json:"diff,omitempty"`
@@ -271,15 +260,14 @@ type QuestionAnswer struct {
 	Text    string   `json:"text,omitempty"`
 }
 type Subagent struct {
-	Background     bool   `json:"background,omitempty"`
-	ID             string `json:"id"`
-	SessionID      string `json:"sessionId"`
-	Name           string `json:"name"`
-	Task           string `json:"task"`
-	Status         string `json:"status"`
-	Summary        string `json:"summary"`
-	ModelID        string `json:"modelId,omitempty"`
-	ReasoningLevel string `json:"reasoningLevel,omitempty"`
+	Background bool   `json:"background,omitempty"`
+	ID         string `json:"id"`
+	SessionID  string `json:"sessionId"`
+	Name       string `json:"name"`
+	Task       string `json:"task"`
+	Status     string `json:"status"`
+	Summary    string `json:"summary"`
+	ModelID    string `json:"modelId,omitempty"`
 }
 type Attachment struct {
 	LocalPath     string `json:"localPath,omitempty"`
@@ -292,15 +280,6 @@ type Attachment struct {
 	Height        int    `json:"height"`
 	AssetRef      string `json:"assetRef"`
 	Status        string `json:"status"`
-	SourceApp     string `json:"sourceApp,omitempty"`
-	WindowTitle   string `json:"windowTitle,omitempty"`
-}
-type Artifact struct {
-	Source   string  `json:"source"`
-	AssetRef string  `json:"assetRef"`
-	Width    float64 `json:"width"`
-	Height   float64 `json:"height"`
-	Baseline float64 `json:"baseline"`
 }
 type Usage struct {
 	InputTokens   int     `json:"inputTokens"`
@@ -331,19 +310,18 @@ const (
 )
 
 type Run struct {
-	RequestID            string          `json:"requestId,omitempty"`
-	DurationMS           int64           `json:"durationMs"`
-	Summary              ActivitySummary `json:"summary"`
-	ID                   string          `json:"id"`
-	SessionID            string          `json:"sessionId"`
-	Status               string          `json:"status"`
-	Compacting           bool            `json:"compacting,omitempty"`
-	CompactionDiagnostic string          `json:"compactionDiagnostic,omitempty"`
-	FinishReason         string          `json:"finishReason"`
-	Error                string          `json:"error,omitempty"`
-	OutputFile           string          `json:"outputFile,omitempty"`
-	StartedAt            time.Time       `json:"startedAt"`
-	FinishedAt           *time.Time      `json:"finishedAt,omitempty"`
+	RequestID    string          `json:"requestId,omitempty"`
+	DurationMS   int64           `json:"durationMs"`
+	Summary      ActivitySummary `json:"summary"`
+	ID           string          `json:"id"`
+	SessionID    string          `json:"sessionId"`
+	Status       string          `json:"status"`
+	Compacting   bool            `json:"compacting,omitempty"`
+	FinishReason string          `json:"finishReason"`
+	Error        string          `json:"error,omitempty"`
+	OutputFile   string          `json:"outputFile,omitempty"`
+	StartedAt    time.Time       `json:"startedAt"`
+	FinishedAt   *time.Time      `json:"finishedAt,omitempty"`
 }
 type QueuedMessage struct {
 	RequestID      string       `json:"requestId,omitempty"`
@@ -365,14 +343,12 @@ type Model struct {
 	Label           string   `json:"label"`
 	Description     string   `json:"description"`
 	ReasoningLevels []string `json:"reasoningLevels"`
-	ContextLimit    int      `json:"contextLimit"`
 }
 type Provider struct {
 	ID      string   `json:"id"`
 	Name    string   `json:"name"`
 	Logo    string   `json:"logo"`
 	Status  string   `json:"status"`
-	Account string   `json:"account"`
 	Enabled bool     `json:"enabled"`
 	Models  []string `json:"models"`
 }
@@ -503,12 +479,11 @@ type NotificationSettings struct {
 	WhenFocused bool `json:"whenFocused"`
 }
 type FileSettings struct {
-	Autosave      bool    `json:"autosave"`
-	AutosaveDelay int     `json:"autosaveDelay"`
-	ShowHidden    bool    `json:"showHidden"`
-	WordWrap      bool    `json:"wordWrap"`
-	LineNumbers   bool    `json:"lineNumbers"`
-	FontSize      float64 `json:"fontSize"`
+	Autosave      bool `json:"autosave"`
+	AutosaveDelay int  `json:"autosaveDelay"`
+	ShowHidden    bool `json:"showHidden"`
+	WordWrap      bool `json:"wordWrap"`
+	LineNumbers   bool `json:"lineNumbers"`
 }
 type Shortcut struct {
 	ID    string `json:"id"`

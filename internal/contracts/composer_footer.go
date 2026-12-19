@@ -1,23 +1,20 @@
 package contracts
 
 import (
-	"encoding/json"
 	"errors"
+	"net/url"
 	"strings"
 	"time"
 )
 
 type RepoRefScope struct {
-	ProjectID     string `json:"projectId"`
-	TargetID      string `json:"targetId"`
-	RepoPath      string `json:"repoPath"`
-	string        `json:"cloudRepository,omitempty"`
-	DefaultBranch string `json:"defaultBranch,omitempty"`
+	ProjectID string `json:"projectId"`
+	TargetID  string `json:"targetId"`
+	RepoPath  string `json:"repoPath"`
 }
 
 func (s RepoRefScope) Key() string {
-	data, _ := json.Marshal(s)
-	return string(data)
+	return url.PathEscape(s.ProjectID) + "/" + url.PathEscape(s.TargetID) + "/" + s.RepoPath
 }
 
 func (s RepoRefScope) Valid() bool {

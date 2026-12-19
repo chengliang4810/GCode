@@ -49,8 +49,8 @@ func TestRefreshUsesSavedChildAndUnloadedAncestorSummaries(t *testing.T) {
 		Sessions: []contracts.Session{{ID: "parent"}, {ID: "child", ParentSessionID: "parent", ParentRunID: "turn", SubagentType: "Explore"}},
 		Messages: map[string][]contracts.Message{"parent": nil, "child": nil},
 		ModelRequests: []contracts.ModelRequest{
-			{ID: "parent-request", SessionID: "parent", TurnID: "turn", Usage: model.Usage{Known: true, Input: 100}},
-			{ID: "child-request", SessionID: "child", TurnID: "child-turn", Usage: model.Usage{Known: true, Input: 20}},
+			{SessionID: "parent", TurnID: "turn", Usage: model.Usage{Known: true, Input: 100}},
+			{SessionID: "child", TurnID: "child-turn", Usage: model.Usage{Known: true, Input: 20}},
 		},
 	}
 	Refresh(&snapshot, []string{"child", "parent"})
@@ -58,7 +58,7 @@ func TestRefreshUsesSavedChildAndUnloadedAncestorSummaries(t *testing.T) {
 		t.Fatal("initial parent composition failed")
 	}
 	delete(snapshot.Messages, "parent")
-	snapshot.ModelRequests = append(snapshot.ModelRequests, contracts.ModelRequest{ID: "child-request2", SessionID: "child", TurnID: "child-turn", Usage: model.Usage{Known: true, Input: 5}})
+	snapshot.ModelRequests = append(snapshot.ModelRequests, contracts.ModelRequest{SessionID: "child", TurnID: "child-turn", Usage: model.Usage{Known: true, Input: 5}})
 	Refresh(&snapshot, []string{"child"})
 	if snapshot.Metrics["parent"].Total.Totals.Input != 125 || snapshot.Metrics["parent"].Turns["turn"].Totals.Input != 125 {
 		t.Fatal("child update lost parent own summary")

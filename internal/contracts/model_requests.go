@@ -10,7 +10,6 @@ import (
 // transcript folding, compaction and the currently selected provider.
 // TurnID is empty for conversation maintenance such as automatic naming.
 type ModelRequest struct {
-	ID                 string        `json:"id"`
 	SessionID          string        `json:"sessionId"`
 	TurnID             string        `json:"turnId,omitempty"`
 	ProviderID         string        `json:"providerId"`

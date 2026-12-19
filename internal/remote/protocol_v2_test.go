@@ -36,7 +36,7 @@ func newProtocolV2Core(sessions, messagesPerSession, textBytes int) *protocolV2C
 		Settings:      contracts.Settings{SidebarWidth: 280, ShowIcons: true},
 		Models: []contracts.Model{{
 			ID: "model_1", ProviderID: "provider_1", Label: "Model One",
-			ReasoningLevels: []string{"low", "high"}, ContextLimit: 200_000,
+			ReasoningLevels: []string{"low", "high"},
 		}},
 		Providers: []contracts.Provider{{ID: "provider_1", Name: "Provider", Status: "connected", Enabled: true}},
 	}

@@ -23,7 +23,6 @@ const (
 	DomainMetrics         Domain = "metrics"
 	DomainAttachments     Domain = "attachments"
 	DomainModelCatalog    Domain = "modelCatalog"
-	DomainCapabilities    Domain = "capabilities"
 	DomainDevices         Domain = "devices"
 )
 
@@ -32,5 +31,5 @@ var AllDomains = []Domain{
 	DomainAutomations, DomainContextUsage, DomainBackgroundTasks,
 	DomainTerminals, DomainProjects, DomainFiles, DomainChanges, DomainCommits, DomainRepoRefs,
 	DomainModels, DomainProviders, DomainSettings, DomainMetrics, DomainAttachments,
-	DomainModelCatalog, DomainCapabilities, DomainDevices,
+	DomainModelCatalog, DomainDevices,
 }

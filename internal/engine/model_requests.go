@@ -61,7 +61,7 @@ func (m meteredModel) recordAttempt(result model.Result) error {
 		return nil
 	}
 	m.core.state.ModelRequests = append(m.core.state.ModelRequests, contracts.ModelRequest{
-		ID: contracts.NewID("request"), SessionID: m.sessionID, TurnID: m.turnID,
+		SessionID: m.sessionID, TurnID: m.turnID,
 		ProviderID: m.provider.ID, ProviderName: m.provider.Name, ModelID: m.modelID,
 		Usage: result.Usage, DecodeDuration: result.DecodeDuration,
 		RequestDuration:   result.RequestDuration,

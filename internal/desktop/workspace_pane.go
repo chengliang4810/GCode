@@ -270,17 +270,12 @@ func (a *App) retainPaneMedia(pane worklayout.PaneID, session string) {
 	retainMedia(string(pane), messageMediaRefs(a.state.Messages[session]))
 }
 
-// messageMediaRefs lists the images a conversation's entries show: the
-// attachment a user sent and the artifact a tool produced.
 func messageMediaRefs(messages []contracts.Message) []string {
 	var refs []string
 	for _, message := range messages {
 		for _, block := range message.Blocks {
 			if block.Attachment != nil && block.Attachment.AssetRef != "" {
 				refs = append(refs, block.Attachment.AssetRef)
-			}
-			if block.Artifact != nil && block.Artifact.AssetRef != "" {
-				refs = append(refs, block.Artifact.AssetRef)
 			}
 		}
 	}

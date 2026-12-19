@@ -13,7 +13,6 @@ type WorkspaceSearchRequest struct {
 	FileLimit      int    `json:"fileLimit"`
 	ContentLimit   int    `json:"contentLimit"`
 	MatchesPerFile int    `json:"matchesPerFile"`
-	Recent         bool   `json:"recent"`
 	IncludeHidden  bool   `json:"includeHidden"`
 	NamesOnly      bool   `json:"namesOnly"`
 }
@@ -85,7 +84,6 @@ type DirectoryListing struct {
 	Parent   string           `json:"parent"`
 	Home     string           `json:"home"`
 	Entries  []DirectoryEntry `json:"entries"`
-	Revision uint64           `json:"revision"`
 	// Truncated means result/scan limits prevented proving completeness. The
 	// returned subset is path-sorted, not necessarily the first paths globally.
 	Truncated bool `json:"truncated"`

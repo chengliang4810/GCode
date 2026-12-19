@@ -8,8 +8,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"gcode/internal/contracts"
 )
 
 type scriptTestPage struct {
@@ -104,7 +102,7 @@ func TestSwitchingWorkspaceStopsHiddenPicker(t *testing.T) {
 	page := &scriptTestPage{}
 	queue := newScriptQueue(s.ctx, page)
 	ctx, cancel := context.WithCancel(s.ctx)
-	b := &browser{data: contracts.BrowserTab{ID: "test-browser"}, scripts: queue, annotation: &annotationSession{cancel: cancel, nonce: 17, page: queue}}
+	b := &browser{data: browserTab{ID: "test-browser"}, scripts: queue, annotation: &annotationSession{cancel: cancel, nonce: 17, page: queue}}
 	s.browsers[b.data.ID] = b
 	s.choose("browser", b.data.ID, "Browser")
 	s.OpenSurface("history")
@@ -125,7 +123,7 @@ func TestAnnotationResetIsAnOrderedBarrier(t *testing.T) {
 	s, _, _ := testWorkspace(t)
 	page := &scriptTestPage{entered: make(chan string, 1), release: make(chan struct{})}
 	queue := newScriptQueue(s.ctx, page)
-	b := &browser{data: contracts.BrowserTab{ID: "test-browser"}, scripts: queue}
+	b := &browser{data: browserTab{ID: "test-browser"}, scripts: queue}
 	s.browsers[b.data.ID] = b
 	if err := queue.post("block", ""); err != nil {
 		t.Fatal(err)

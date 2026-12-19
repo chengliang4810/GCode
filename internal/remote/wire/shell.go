@@ -103,9 +103,6 @@ func messagePayloadBytes(m *contracts.Message) int {
 				n += len(t.Diff.OldContent) + len(t.Diff.NewContent)
 			}
 		}
-		if b.Artifact != nil {
-			n += len(b.Artifact.Source)
-		}
 	}
 	return n
 }

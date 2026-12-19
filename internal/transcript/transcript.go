@@ -41,8 +41,6 @@ const (
 	KindError Kind = "error"
 	// KindAttachment is a file or image the reply carries.
 	KindAttachment Kind = "attachment"
-	// KindArtifact is a generated image or rendered formula.
-	KindArtifact Kind = "artifact"
 	// KindAnnotation is a comment the reader left on the conversation.
 	KindAnnotation Kind = "annotation"
 )
@@ -234,8 +232,6 @@ func RowOf(block contracts.Block, live bool) (Row, bool) {
 		if block.Attachment != nil {
 			row.Detail = block.Attachment.Name
 		}
-	case block.Kind == "artifact":
-		row.Kind, row.Glyph, row.Label = KindArtifact, "image", "Artifact"
 	case block.Kind == "annotation":
 		row.Kind, row.Glyph, row.Label = KindAnnotation, "pen", "Note"
 		row.Detail = firstLine(block.Text)

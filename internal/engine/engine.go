@@ -150,9 +150,9 @@ func Open(options Options) (*Engine, error) {
 	if err := runtimeRoot.Close(); err != nil {
 		return nil, err
 	}
-	e.state = contracts.Snapshot{SchemaVersion: contracts.SchemaVersion, Revision: 1, Settings: contracts.DefaultSettings(), Messages: map[string][]contracts.Message{}, ContextUsage: map[string]contracts.ContextUsage{}, Capabilities: contracts.Capabilities{Browser: true}, ModelCatalog: contracts.ModelCatalogState{State: contracts.CatalogEmpty}}
+	e.state = contracts.Snapshot{SchemaVersion: contracts.SchemaVersion, Revision: 1, Settings: contracts.DefaultSettings(), Messages: map[string][]contracts.Message{}, ContextUsage: map[string]contracts.ContextUsage{}, ModelCatalog: contracts.ModelCatalogState{State: contracts.CatalogEmpty}}
 	hostname, _ := os.Hostname()
-	e.state.Devices = []contracts.Device{{ID: "local", Name: hostname, Platform: runtime.GOOS, Architecture: runtime.GOARCH, Current: true, Status: "connected", LastSeen: time.Now()}}
+	e.state.Devices = []contracts.Device{{ID: "local", Name: hostname, Platform: runtime.GOOS, Current: true, Status: "connected"}}
 	config, err := profile.Load(e.storage)
 	if err != nil {
 		return nil, err

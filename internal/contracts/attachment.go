@@ -26,8 +26,6 @@ type AttachmentImportRequest struct {
 	Clipboard *ClipboardAttachment `json:"clipboard,omitempty"`
 	// ReferenceFiles keeps non-image paths on the local execution host.
 	ReferenceFiles bool `json:"-"`
-	// Transfer simulates a cancellable backend transfer after local ingestion.
-	Transfer bool `json:"transfer"`
 }
 
 // Clone freezes native input before dispatch to a background importer.

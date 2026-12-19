@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"gcode/internal/assets"
-	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
 	"gcode/internal/linktarget"
@@ -21,8 +20,18 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+type browserTab struct {
+	ID           string
+	URL          string
+	Title        string
+	Loading      bool
+	CanGoBack    bool
+	CanGoForward bool
+	Error        string
+}
+
 type browser struct {
-	data contracts.BrowserTab
+	data browserTab
 	// file is the absolute path of a host file this surface renders itself
 	// instead of loading a web address.
 	file string
@@ -147,7 +156,7 @@ func (s *State) openFilePreview(wanted, absolute, name string) (string, error) {
 		return "", fmt.Errorf("browser tab %s is already open", wanted)
 	}
 	b := &browser{
-		data:    contracts.BrowserTab{ID: id, URL: absolute, Title: name},
+		data:    browserTab{ID: id, URL: absolute, Title: name},
 		file:    absolute,
 		address: ui.NewSignal(absolute), addressError: ui.NewSignal(""), device: ui.NewSignal(0), revision: ui.NewSignal(uint64(0)), focusRequest: ui.NewSignal(uint64(0)),
 		zoom:      1,
@@ -179,7 +188,7 @@ func (s *State) openBrowser(wanted, address string) string {
 	if id == "" {
 		return ""
 	}
-	b := &browser{data: contracts.BrowserTab{ID: id, URL: normalized, Title: "Browser"}, address: ui.NewSignal(normalized), addressError: ui.NewSignal(""), device: ui.NewSignal(0), revision: ui.NewSignal(uint64(0)), focusRequest: ui.NewSignal(uint64(0)), zoom: 1, focusBody: normalized != "", focusAddress: normalized == ""}
+	b := &browser{data: browserTab{ID: id, URL: normalized, Title: "Browser"}, address: ui.NewSignal(normalized), addressError: ui.NewSignal(""), device: ui.NewSignal(0), revision: ui.NewSignal(uint64(0)), focusRequest: ui.NewSignal(uint64(0)), zoom: 1, focusBody: normalized != "", focusAddress: normalized == ""}
 	s.browsers[id] = b
 	s.choose("browser", id, "Browser")
 	s.createBrowserView(b)

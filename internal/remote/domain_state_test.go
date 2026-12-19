@@ -77,7 +77,7 @@ func newDomainStateCore() *domainStateCore {
 		},
 		Settings: contracts.Settings{SidebarWidth: 280, ShowIcons: true},
 		Models: []contracts.Model{{ID: "model_1", ProviderID: "provider_1", Label: "Model One",
-			ReasoningLevels: []string{"low", "high"}, ContextLimit: 200_000}},
+			ReasoningLevels: []string{"low", "high"}}},
 	}
 	return core
 }

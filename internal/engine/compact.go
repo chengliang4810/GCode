@@ -269,7 +269,6 @@ func (e *Engine) setCompactingLocked(sessionID, runID string, active bool, diagn
 		}
 		r.Compacting = active
 		if active {
-			r.CompactionDiagnostic = diagnostic
 			e.publishLocked(contracts.Event{Kind: contracts.EventContextCompacting, SessionID: sessionID, RunID: runID, Text: diagnostic})
 		} else {
 			e.publishLocked(contracts.Event{Kind: contracts.EventContextCompactionFinished, SessionID: sessionID, RunID: runID})

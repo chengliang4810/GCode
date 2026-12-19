@@ -183,7 +183,7 @@ func (a *App) refreshPaletteSearch() {
 	ctx, cancel := context.WithCancel(a.ctx)
 	p.cancel = cancel
 	generation := p.generation
-	request := contracts.WorkspaceSearchRequest{ProjectID: p.projectID, Query: p.query, FileLimit: 50, ContentLimit: 100, MatchesPerFile: 3, Recent: p.query == ""}
+	request := contracts.WorkspaceSearchRequest{ProjectID: p.projectID, Query: p.query, FileLimit: 50, ContentLimit: 100, MatchesPerFile: 3}
 	p.loading = true
 	finish := func(result contracts.WorkspaceSearchResult, err error) {
 		if a.closed || ctx.Err() != nil || !a.paletteVisibility().Peek() || a.commands.generation != generation {

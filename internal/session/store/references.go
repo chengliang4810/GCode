@@ -84,9 +84,6 @@ func attachmentIDsInRecord(record Record, candidates []string) []string {
 			if file := block.Attachment; file != nil {
 				add(file.ID)
 			}
-			if file := block.Artifact; file != nil {
-				scan(file.AssetRef, file.Source)
-			}
 			if tool := block.Tool; tool != nil {
 				scan(tool.Path, tool.Args, tool.Command, tool.Output)
 			}

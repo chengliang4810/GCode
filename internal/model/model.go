@@ -241,8 +241,6 @@ type Message struct {
 	// UserInput distinguishes human submissions from host-generated context,
 	// goal continuations and subagent notifications. Providers never receive it.
 	UserInput bool `json:"userInput,omitempty"`
-	// BackgroundTaskID is a host receipt, never a model-supplied value.
-	BackgroundTaskID string `json:"backgroundTaskId,omitempty"`
 	// InputIDs track accepted queued inputs through compaction. Adapters do
 	// not send these host-owned identifiers to providers.
 	InputIDs     []string      `json:"inputIds,omitempty"`

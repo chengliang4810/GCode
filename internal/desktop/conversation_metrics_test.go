@@ -14,8 +14,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func metricRequest(session, turn, provider, id string, input, output int, duration time.Duration) contracts.ModelRequest {
-	return contracts.ModelRequest{ID: id, SessionID: session, TurnID: turn,
+func metricRequest(session, turn, provider string, input, output int, duration time.Duration) contracts.ModelRequest {
+	return contracts.ModelRequest{SessionID: session, TurnID: turn,
 		ProviderID: provider, ProviderName: provider, ModelID: "family/model",
 		Usage:          model.Usage{Known: true, OutputKnown: true, CacheKnown: true, Input: input, Output: output, Cached: input / 2},
 		DecodeDuration: duration}
@@ -45,15 +45,15 @@ func TestConversationMetricsIncludeOnlyOwnedWork(t *testing.T) {
 			{ID: "fork-turn", SessionID: "fork", StartedAt: t0, FinishedAt: at(90)},
 		},
 		ModelRequests: []contracts.ModelRequest{
-			metricRequest("main", "first", "A", "a", 100, 100, time.Second),
-			metricRequest("main", "first", "A", "retry", 20, 10, time.Second),
-			metricRequest("main", "second", "B", "b", 200, 90, 9*time.Second),
-			metricRequest("main", "", "Naming", "name", 1, 1, time.Second),
-			metricRequest("child", "child-turn", "C", "c", 10, 10, time.Second),
-			metricRequest("nested", "nested-turn", "D", "d", 10, 10, time.Second),
-			metricRequest("other-child", "other-turn", "C", "e", 5, 5, time.Second),
-			metricRequest("side", "side-turn", "S", "s", 999, 999, time.Second),
-			metricRequest("fork", "fork-turn", "F", "f", 999, 999, time.Second),
+			metricRequest("main", "first", "A", 100, 100, time.Second),
+			metricRequest("main", "first", "A", 20, 10, time.Second),
+			metricRequest("main", "second", "B", 200, 90, 9*time.Second),
+			metricRequest("main", "", "Naming", 1, 1, time.Second),
+			metricRequest("child", "child-turn", "C", 10, 10, time.Second),
+			metricRequest("nested", "nested-turn", "D", 10, 10, time.Second),
+			metricRequest("other-child", "other-turn", "C", 5, 5, time.Second),
+			metricRequest("side", "side-turn", "S", 999, 999, time.Second),
+			metricRequest("fork", "fork-turn", "F", 999, 999, time.Second),
 		},
 	}}
 	accounting.Refresh(&a.state, []string{"main", "child"})
@@ -111,7 +111,7 @@ func TestConversationMetricsMarkUnrecordedRunsWithoutChargingForks(t *testing.T)
 			"main": {{Role: "assistant", ModelID: "P/M", TurnID: "old"}},
 			"fork": {{Role: "assistant", ModelID: "P/M", TurnID: "old"}},
 		},
-		ModelRequests: []contracts.ModelRequest{metricRequest("main", "new", "P", "r", 100, 20, time.Second)},
+		ModelRequests: []contracts.ModelRequest{metricRequest("main", "new", "P", 100, 20, time.Second)},
 	}}
 	accounting.Refresh(&a.state, []string{"main", "fork"})
 	if stats := a.metricsFor("main", ""); !stats.totals.Unrecorded || stats.totals.Input+stats.totals.Output != 120 {
@@ -289,7 +289,7 @@ func TestConversationMetricsFooterThemesAndNarrowWidth(t *testing.T) {
 		a := testApp(t)
 		sessionID := a.state.Sessions[0].ID
 		a.palette = design.Palette("gcode-dark", dark)
-		a.state.ModelRequests = []contracts.ModelRequest{metricRequest(sessionID, "turn", "Custom provider", "r", 100, 20, time.Second)}
+		a.state.ModelRequests = []contracts.ModelRequest{metricRequest(sessionID, "turn", "Custom provider", 100, 20, time.Second)}
 		turnStarted, turnFinished := a.now().Add(-time.Second), a.now()
 		a.state.Runs = []contracts.Run{{ID: "turn", SessionID: sessionID, StartedAt: turnStarted, FinishedAt: &turnFinished, DurationMS: 1000}}
 		message := contracts.Message{ID: "reply", SessionID: sessionID, TurnID: "turn", CreatedAt: time.Now(),
@@ -375,8 +375,8 @@ func TestConversationMetricsFooterThemesAndNarrowWidth(t *testing.T) {
 func TestConversationMetricsMultiModelPanelUpdatesAndMissingTiming(t *testing.T) {
 	a := testApp(t)
 	sessionID := a.state.Sessions[0].ID
-	first := metricRequest(sessionID, "turn", "Provider A", "first", 100, 20, time.Second)
-	second := metricRequest(sessionID, "turn", "Provider B", "second", 200, 40, 2*time.Second)
+	first := metricRequest(sessionID, "turn", "Provider A", 100, 20, time.Second)
+	second := metricRequest(sessionID, "turn", "Provider B", 200, 40, 2*time.Second)
 	second.Usage.CacheKnown = false
 	a.state.ModelRequests = []contracts.ModelRequest{first, second}
 	turnStarted, turnFinished := a.now().Add(-4*time.Second), a.now()
@@ -397,7 +397,7 @@ func TestConversationMetricsMultiModelPanelUpdatesAndMissingTiming(t *testing.T)
 			t.Fatalf("multi-model or missing-cache detail omitted %q: %v", text, tt.Texts())
 		}
 	}
-	a.state.ModelRequests = append(a.state.ModelRequests, metricRequest(sessionID, "turn", "Provider A", "third", 100, 20, time.Second))
+	a.state.ModelRequests = append(a.state.ModelRequests, metricRequest(sessionID, "turn", "Provider A", 100, 20, time.Second))
 	a.state.Revision++
 	accounting.Refresh(&a.state, []string{sessionID})
 	a.publishConversationMetrics()
@@ -428,7 +428,7 @@ func TestSubagentFooterWrapAndStop(t *testing.T) {
 				a.state.Sessions[i] = child
 			}
 		}
-		a.state.ModelRequests = []contracts.ModelRequest{metricRequest(child.ID, "turn", "Magipe", "r", 100, 20, time.Second)}
+		a.state.ModelRequests = []contracts.ModelRequest{metricRequest(child.ID, "turn", "Magipe", 100, 20, time.Second)}
 		finished := a.now()
 		a.state.Runs = []contracts.Run{{ID: "turn", SessionID: child.ID, StartedAt: finished.Add(-time.Second), FinishedAt: &finished, Status: "completed"}}
 		a.state.Messages[child.ID] = nil
