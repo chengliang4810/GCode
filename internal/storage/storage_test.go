@@ -43,7 +43,7 @@ func TestDirectoryChangeDoesNotCopyAndConfigurationStaysFixed(t *testing.T) {
 	options := Options{Home: home}
 	s := mustOpen(t, options)
 	original, originalID := s.Directory(), s.ActiveRootID()
-	if original != filepath.Join(home, ".gcode") || s.ConfigDirectory() != original {
+	if original != filepath.Join(home, ".gcode", "host") || s.ConfigDirectory() != original {
 		t.Fatal("unexpected default directories")
 	}
 	if err := s.Save("connection.json", map[string]string{"token": "kept"}); err != nil {
@@ -434,7 +434,7 @@ func TestExplicitProfileIsIndependentAndSaveRejectsReservedPaths(t *testing.T) {
 	if s.Directory() != target || s.ConfigDirectory() != profile {
 		t.Fatal("explicit profile discarded the saved directory choice")
 	}
-	if _, err := os.Stat(filepath.Join(home, ".gcode")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(home, ".gcode", "host")); !os.IsNotExist(err) {
 		t.Fatal("isolated profile changed the default entrance")
 	}
 	for _, name := range []string{"", ".", "..", "../outside", `sub\file`, locationFile, rootMarkerFile, rootLockFile,
@@ -459,7 +459,7 @@ func TestOldLocationAndUnregisteredDataAreRejectedWithoutOverwrite(t *testing.T)
 	for _, kind := range []string{"location", "data"} {
 		t.Run(kind, func(t *testing.T) {
 			home := t.TempDir()
-			anchor := filepath.Join(home, ".gcode")
+			anchor := filepath.Join(home, ".gcode", "host")
 			name, value := "engine.json", `{"history":"keep"}`
 			if kind == "location" {
 				name, value = locationFile, `{"directory":"`+filepath.ToSlash(anchor)+`"}`

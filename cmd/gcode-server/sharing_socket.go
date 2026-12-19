@@ -87,7 +87,7 @@ func startPairingSocket(directory string, issue func() (pairinvite.Invitation, e
 
 func requestInvitation(args []string) error {
 	flags := flag.NewFlagSet("pair", flag.ContinueOnError)
-	directory := flags.String("data-dir", "", "Configuration directory (default ~/.gcode)")
+	directory := flags.String("data-dir", "", "Configuration directory (default ~/.gcode/host)")
 	linkOnly := flags.Bool("link-only", false, "Print only the sensitive one-time invitation link")
 	if err := flags.Parse(args); err != nil {
 		return err

@@ -35,7 +35,7 @@ func TestMissingSettingsChoicesReadAsDefaults(t *testing.T) {
 	if err := core.Close(); err != nil {
 		t.Fatal(err)
 	}
-	index := filepath.Join(home, ".gcode", "engine.json")
+	index := filepath.Join(home, ".gcode", "host", "engine.json")
 	data, err := os.ReadFile(index)
 	if err != nil {
 		t.Fatal(err)

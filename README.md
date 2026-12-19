@@ -106,7 +106,7 @@ go build -o gcode-server ./cmd/gcode-server
 2. 打开 **设置 → 模型设置**，添加供应商：填写名称、协议、Base URL、凭据与模型名。
 3. 新建对话，直接输入需求即可。
 
-默认数据目录是 `~/.gcode`，可在 **设置 → 通用 → 数据保存目录** 更改（重启后生效，不搬迁旧数据）。
+默认数据目录是 `~/.gcode/host`，可在 **设置 → 通用 → 数据保存目录** 更改（重启后生效，不搬迁旧数据）。
 
 连接远程宿主：**设置 → Devices**，或用 `--connect` 搭配 `--token-file` 启动。
 
@@ -158,7 +158,7 @@ go run ./cmd/gcode-server --help
 | `--listen <addr>` | 监听地址，默认 `127.0.0.1:27655` |
 | `--tls-cert` / `--tls-key` | TLS 证书与私钥（配合安全隧道或反向代理） |
 | `--allow-insecure-listen` | 允许无 TLS 的非回环监听 |
-| `--data-dir <path>` | 指定配置/状态目录，默认 `~/.gcode` |
+| `--data-dir <path>` | 指定配置/状态目录，默认 `~/.gcode/host` |
 | `--pair` | 生成引导首台设备的配对码（非 TTY 时写 0600 文件）后退出 |
 | `--version` / `--verify` / `--probe` | 打印构建信息 / 只读校验配置入口 / 存活探针（退出码 0·1·75） |
 

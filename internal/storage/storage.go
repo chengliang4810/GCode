@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	locationVersion = 2
+	locationVersion = 3
 	rootVersion     = 1
 	locationFile    = "location.json"
 	rootMarkerFile  = ".gcode-root.json"
@@ -69,7 +69,7 @@ func (options Options) directories() (anchor, home string, err error) {
 		}
 	}
 	if options.Directory == "" {
-		anchor, err = filepath.Abs(filepath.Join(home, ".gcode"))
+		anchor, err = filepath.Abs(filepath.Join(home, ".gcode", "host"))
 	} else {
 		anchor, err = expand(options.Directory, home)
 	}
