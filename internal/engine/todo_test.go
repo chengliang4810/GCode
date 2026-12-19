@@ -3,11 +3,11 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"gcode/internal/storage"
 	"net/http"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
@@ -41,12 +41,21 @@ func TestTodoRecordsOnlySuccessfulValidatedCalls(t *testing.T) {
 		{"clear", "update_plan", "completed", `{"plan":[]}`, false, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			tool := toolPresentation(model.Call{ID: "call", Name: test.tool, Arguments: test.args}, "", time.Now())
-			tool.Status, tool.IsError = test.status, test.isError
-			completePlan(&tool, nil)
-			core := &Engine{state: contracts.Snapshot{Messages: map[string][]contracts.Message{
-				"session": {{ID: "message", Role: "assistant", Blocks: []contracts.Block{{ID: "call", Kind: "tool", Tool: &tool}}}},
-			}}}
+			core := &Engine{state: contracts.Snapshot{Messages: map[string][]contracts.Message{}}, runs: map[string]*activeRun{"session": {id: "run"}}}
+			call := model.Call{ID: "call", Name: test.tool, Arguments: test.args}
+			events := []agent.Event{agent.MessageStarted{}, agent.ToolStarted{Call: call}}
+			if test.status != "running" {
+				var err error
+				if test.isError {
+					err = errors.New("rejected")
+				}
+				events = append(events, agent.ToolEnded{Call: call, Err: err})
+			}
+			for _, event := range events {
+				if err := core.applyAgentEvent("session", "run", event); err != nil {
+					t.Fatal(err)
+				}
+			}
 			snapshot, err := core.Snapshot(context.Background(), "session")
 			if err != nil {
 				t.Fatal(err)
@@ -114,7 +123,7 @@ func TestTodoEventsAndResynchronizationCarryLists(t *testing.T) {
 		agent.ToolStarted{Call: model.Call{ID: "two", Name: "update_plan", Arguments: `{"plan":[{"step":"First","status":"completed"},{"step":"Second","status":"completed"}]}`}},
 		agent.ToolEnded{Call: model.Call{ID: "two"}, Output: "success"},
 	} {
-		if err := core.applyAgentEventLocked("session", "run", event, nil, nil); err != nil {
+		if err := core.applyAgentEvent("session", "run", event); err != nil {
 			t.Fatal(err)
 		}
 	}

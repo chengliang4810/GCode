@@ -70,3 +70,17 @@ func FinishReply(message *contracts.Message, usage model.Usage, m model.Model, c
 	}
 	return next
 }
+
+func ReplaceDisplay(message *contracts.Message, text string) {
+	replaced := false
+	for i := range message.Blocks {
+		if message.Blocks[i].Kind != "text" {
+			continue
+		}
+		message.Blocks[i].Text = text
+		replaced, text = true, ""
+	}
+	if !replaced && text != "" {
+		message.Blocks = append(message.Blocks, contracts.Block{ID: contracts.NewID("block"), Kind: "text", Text: text})
+	}
+}

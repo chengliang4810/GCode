@@ -1,0 +1,144 @@
+package session
+
+import (
+	"testing"
+	"time"
+
+	"gcode/internal/agent"
+	"gcode/internal/contracts"
+	"gcode/internal/model"
+	"gcode/internal/transcript"
+)
+
+func TestToolPresentationDecodesReadableFieldsAndPreservesArguments(t *testing.T) {
+	for _, test := range []struct {
+		name, tool, args, command, summary string
+	}{
+		{"command", "shell", `{"command":"go test ./...","timeout":60}`, "go test ./...", "shell"},
+		{"invalid", "shell", `{"command":`, "", "shell"},
+		{"todo", "update_plan", `{"plan":[{"step":"one","status":"completed"},{"step":"two","status":"in_progress"}]}`, "", "1/2"},
+		// 编号不当作名字：任务名由引擎按任务注册表补，这里只留编号字段。
+		{"task output", "task_output", `{"task_id":"task-check","block":true}`, "", ""},
+		{"task stop", "task_stop", `{"task_id":"task-check"}`, "", ""},
+		{"goal", "get_goal", `{}`, "", ""},
+		{"create goal", "create_goal", `{"objective":"  Verify the login fix\nRun the regression tests.  "}`, "", "Verify the login fix Run the regression tests."},
+		{"invalid create goal", "create_goal", `{"objective":`, "", ""},
+		{"agent", "subagent", `{"agent":"worker","task":"Check the controls"}`, "Check the controls", "worker"},
+		{"batch", "subagent", `{"tasks":[{"agent":"worker","task":"Check controls"},{"agent":"explore","task":"Find tests"}]}`, "", "worker, explore"},
+		{"fetch", "web_fetch", `{"url":"https://example.test/docs"}`, "", "https://example.test/docs"},
+		{"web", "web_search", `{"query":"Go documentation"}`, "", "Go documentation"},
+		{"mcp", "mcp__files__read_text", `{"path":"README.md"}`, "", "files: read_text"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			started := time.Now()
+			call := model.Call{ID: "call", Name: test.tool, Arguments: test.args}
+			got := NewToolCall(call, started)
+			if got.Command != test.command || got.Summary != test.summary || got.Args != test.args {
+				t.Fatalf("incorrect readable projection: %+v", got)
+			}
+			path := ""
+			if test.name == "mcp" {
+				path = "README.md"
+			}
+			if got.ID != call.ID || got.Path != path || got.StartedAt != started {
+				t.Fatalf("lost call identity: %+v", got)
+			}
+		})
+	}
+}
+
+func TestBuiltinToolInventoryHasReadableCategories(t *testing.T) {
+	tools, taskSet := agent.NewToolSet(t.Context(), agent.RunToolOptions{})
+	defer taskSet.Close()
+	tools = append(tools, agent.NewWebSearchTool(nil))
+	for _, tool := range tools {
+		name := tool.Definition().Name
+		if contracts.ToolKindFor(name) == contracts.ToolUnknown {
+			t.Errorf("built-in tool %s has no presentation category", name)
+		}
+	}
+	for _, name := range []string{"subagent", "get_goal", "update_goal", "create_goal", "update_plan"} {
+		if contracts.ToolKindFor(name) == contracts.ToolUnknown {
+			t.Errorf("host tool %s has no presentation category", name)
+		}
+	}
+}
+
+func TestHostToolInventoryHasReadableTitles(t *testing.T) {
+	names := []string{"read_session"}
+	for _, name := range names {
+		call := NewToolCall(model.Call{Name: name, Arguments: "{}"}, time.Time{})
+		label, _, _, ok := transcript.Title(contracts.Block{Tool: call})
+		if !ok || label == "" || label == "Tool" || label == name {
+			t.Errorf("host tool %s has no readable title: %q", name, label)
+		}
+	}
+}
+
+func TestGoalReadPresentationOwnsItsSnapshotAndEmptyGoal(t *testing.T) {
+	goal := &contracts.SessionGoal{Objective: "Verify tools", Status: contracts.GoalActive, TokensUsed: 1000}
+	tool := NewToolCall(model.Call{Name: "get_goal", Arguments: `{}`}, time.Now())
+	tool.Output = "raw goal protocol"
+	goalReadPresentation(tool, goal)
+	goal.Objective, goal.TokensUsed = "later goal", 2000
+	clone := contracts.CloneBlocks([]contracts.Block{{Tool: tool}})[0].Tool
+	if tool.Summary != "Verify tools" || tool.Output != "" || tool.GoalSnapshot.Objective != "Verify tools" ||
+		clone.GoalSnapshot.TokensUsed != 1000 {
+		t.Fatalf("goal result changed with live goal: %+v", tool)
+	}
+	clone.GoalSnapshot.Objective = "subscriber edit"
+	if tool.GoalSnapshot.Objective != "Verify tools" {
+		t.Fatal("goal result clone aliases the authoritative snapshot")
+	}
+	empty := NewToolCall(model.Call{Name: "get_goal", Arguments: `{}`}, time.Now())
+	empty.Output = `{"goal":null}`
+	goalReadPresentation(empty, (*contracts.SessionGoal)(nil))
+	if empty.GoalSnapshot != nil || empty.Output != "" {
+		t.Fatal("empty goal still displays a protocol envelope")
+	}
+}
+
+func TestTaskStopPresentationDistinguishesRequestedAndFinishedStops(t *testing.T) {
+	for _, status := range []string{"stopping", "killed", "completed"} {
+		t.Run(status, func(t *testing.T) {
+			tool := NewToolCall(model.Call{Name: "task_stop", Arguments: `{"task_id":"task-check"}`}, time.Now())
+			tool.Output = "raw task protocol"
+			taskStopPresentation(tool, map[string]any{"status": status, "description": "Verify controls", "command": "go test ./..."})
+			if tool.TaskStatus != status || tool.Summary != "Verify controls" || tool.Command != "go test ./..." || tool.Output != "" {
+				t.Fatalf("lost stop result: %+v", tool)
+			}
+		})
+	}
+}
+
+func TestTaskOutputPresentationPreservesUnstructuredErrors(t *testing.T) {
+	tool := NewToolCall(model.Call{Name: "task_output", Arguments: `{"task_id":"expired"}`}, time.Now())
+	tool.Output = "task not found"
+	taskOutputPresentation(tool, map[string]any{"error": "task not found"})
+	if tool.Output != "task not found" || tool.TaskID != "expired" {
+		t.Fatalf("lost task lookup error: %+v", tool)
+	}
+}
+
+// A read reports the window it actually returned, so a row can state it
+// without the file's text reaching the transcript.
+func TestReadLineCountFollowsTheTypedResult(t *testing.T) {
+	text := map[string]any{"type": "text", "file": map[string]any{"numLines": 80, "startLine": 1, "totalLines": 120}}
+	rewritten := map[string]any{"type": "text", "file": map[string]any{"numLines": float64(3)}}
+	for _, test := range []struct {
+		name string
+		data any
+		want int
+	}{
+		{"typed text read", text, 80},
+		{"hook rewrite", rewritten, 3},
+		{"image read", map[string]any{"type": "image", "file": map[string]any{"numLines": 9}}, 0},
+		{"replaced result", "plain text", 0},
+		{"no result", nil, 0},
+		{"negative window", map[string]any{"type": "text", "file": map[string]any{"numLines": -1}}, 0},
+	} {
+		if got := readLineCount(test.data); got != test.want {
+			t.Fatalf("%s: readLineCount = %d, want %d", test.name, got, test.want)
+		}
+	}
+}

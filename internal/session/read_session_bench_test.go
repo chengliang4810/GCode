@@ -1,4 +1,4 @@
-package engine
+package session
 
 import (
 	"strings"
@@ -14,7 +14,7 @@ func BenchmarkReadSessionLargeMessage(b *testing.B) {
 	}}
 	b.ReportAllocs()
 	for b.Loop() {
-		page, err := pageSessionMessages(messages, "")
+		page, err := ReadPage(messages, "")
 		if err != nil || len(page.Messages) != 1 || !page.Messages[0].Truncated {
 			b.Fatalf("expected one truncated message: %v", err)
 		}

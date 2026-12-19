@@ -70,7 +70,7 @@ func (t *turn) tools(ctx context.Context, loaded resources.Runtime) (sessions.Pr
 	}}
 	tools = append(tools, questionTool)
 	if child == nil {
-		tools = append(tools, e.readSessionTool(session.ID))
+		tools = append(tools, sessions.LinkedReader{SourceID: session.ID, Read: e.readLinkedSession})
 	}
 	return prompt, prompt.SelectTools(tools), toolErr
 }

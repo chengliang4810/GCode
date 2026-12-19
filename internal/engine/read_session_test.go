@@ -34,7 +34,7 @@ func TestReadSessionRequiresReferenceAndPagesOlderMessages(t *testing.T) {
 		},
 		journal: sessionstore.Repository{Transcripts: sessions.Transcripts{"target": {}}},
 	}
-	tool := core.readSessionTool("source")
+	tool := sessions.LinkedReader{SourceID: "source", Read: core.readLinkedSession}
 	if _, err := tool.Execute(t.Context(), "", json.RawMessage(`{"sessionId":"unlinked"}`)); err == nil {
 		t.Fatal("tool accepted an unlinked session")
 	}
@@ -42,13 +42,13 @@ func TestReadSessionRequiresReferenceAndPagesOlderMessages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page := output.Data.(sessionReadPage)
+	page := output.Data.(sessions.Page)
 	if len(page.Messages) != 12 || page.Messages[0].Text != "message 02" ||
 		page.Messages[11].Text != "message 13" || page.NextCursor == "" || strings.Contains(output.Text, "private tool output") {
 		t.Fatalf("unexpected latest page: %+v", page)
 	}
 	olderArgs := fmt.Sprintf(`{"sessionId":"target","cursor":%q}`, page.NextCursor)
-	olderCall := toolPresentation(model.Call{Name: "read_session", Arguments: olderArgs}, "", time.Time{})
+	olderCall := sessions.NewToolCall(model.Call{Name: "read_session", Arguments: olderArgs}, time.Time{})
 	if olderCall.SessionReadPage != 2 {
 		t.Fatalf("older page activity number = %d, want 2", olderCall.SessionReadPage)
 	}
@@ -56,47 +56,9 @@ func TestReadSessionRequiresReferenceAndPagesOlderMessages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page = output.Data.(sessionReadPage)
+	page = output.Data.(sessions.Page)
 	if len(page.Messages) != 2 || page.Messages[0].Text != "message 00" || page.Messages[1].Text != "message 01" || page.NextCursor != "" {
 		t.Fatalf("unexpected older page: %+v", page)
-	}
-}
-
-func TestReadSessionUnicodeBudgetAndPaging(t *testing.T) {
-	label := contracts.PromptReference{Kind: "session", ID: "target", Label: "A&B"}
-	prefix := strings.Repeat("\u754c", 5995)
-	for _, test := range []struct {
-		name, suffix string
-		truncated    bool
-	}{
-		{name: "exact", suffix: "\u3000\n"},
-		{name: "extra rune", suffix: "\u754c", truncated: true},
-		{name: "internal whitespace", suffix: strings.Repeat(" ", 7000) + "x", truncated: true},
-		{name: "long tail", suffix: strings.Repeat("x", 1<<20), truncated: true},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			messages := []contracts.Message{
-				{ID: "older", Role: "user", Blocks: []contracts.Block{{Kind: "text", Text: "previous"}}},
-				{ID: "blank", Role: "assistant", Blocks: []contracts.Block{{Kind: "text", Text: " \n\t"}}},
-				{ID: "latest", Role: "assistant", Blocks: []contracts.Block{
-					{Kind: "text", Text: "\u3000" + prefix},
-					{Kind: "tool", Text: "hidden"},
-					{Kind: "text", Text: label.Markdown() + "\U0001f680" + test.suffix},
-				}},
-			}
-			page, err := pageSessionMessages(messages, "")
-			if err != nil || len(page.Messages) != 1 || page.NextCursor != "2:latest" {
-				t.Fatalf("page has %d messages, cursor=%q err=%v", len(page.Messages), page.NextCursor, err)
-			}
-			got := page.Messages[0]
-			if got.Text != prefix+"\nA&B\U0001f680" || got.Truncated != test.truncated {
-				t.Fatalf("got %d bytes, truncated=%v", len(got.Text), got.Truncated)
-			}
-			before, err := pageSessionMessages(messages, page.NextCursor)
-			if err != nil || len(before.Messages) != 1 || before.Messages[0].Text != "previous" || before.NextCursor != "" {
-				t.Fatalf("earlier page lost: %+v err=%v", before, err)
-			}
-		})
 	}
 }
 
@@ -151,5 +113,35 @@ func TestReadSessionModelGetsMetadataBeforeItRequestsHistory(t *testing.T) {
 	}
 	if !foundTool || !foundReply {
 		t.Fatalf("expected the agent to call ReadSession and finish, got tool=%t reply=%t", foundTool, foundReply)
+	}
+}
+
+func TestReadSessionQuotesUnloadedHistoryWithoutResumingIt(t *testing.T) {
+	core := openStorageTestCore(t, t.TempDir())
+	defer core.Close()
+	core.mu.Lock()
+	target := newTestSession(t, core, "", "Decisions")
+	source := newTestSession(t, core, "", "Current")
+	core.retainSessionDataLocked([]string{source.ID})
+	core.mu.Unlock()
+	storeTestMessage(t, core, target.ID, "Kept only on disk")
+	ref := contracts.PromptReference{Kind: "session", ID: target.ID, Label: target.Title}
+	storeTestMessage(t, core, source.ID, ref.Markdown())
+	core.mu.Lock()
+	core.evictIdleSessionsLocked()
+	stored := core.journal.Records[target.ID]
+	onDisk := stored != "" && !core.journal.Transcripts.Loaded(target.ID)
+	core.mu.Unlock()
+	if !onDisk {
+		t.Fatal("expected a stored and unloaded target")
+	}
+	page, err := core.readLinkedSession(t.Context(), source.ID, target.ID, "")
+	if err != nil || len(page.Messages) != 1 || page.Messages[0].Text != "Kept only on disk" {
+		t.Fatalf("read linked history: %+v, %v", page, err)
+	}
+	core.mu.Lock()
+	defer core.mu.Unlock()
+	if core.journal.Transcripts.Loaded(target.ID) || core.state.Messages[target.ID] != nil || core.journal.Records[target.ID] != stored {
+		t.Fatal("linked read opened or modified the target")
 	}
 }

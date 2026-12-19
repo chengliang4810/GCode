@@ -1,38 +1,18 @@
 package engine
 
 import (
-	"encoding/json"
+	sessions "gcode/internal/session"
 	"gcode/internal/workspace"
 	"path/filepath"
+	"time"
 
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 )
 
-func tracksWorkingTree(kind contracts.ToolKind) bool {
-	return kind == contracts.ToolExec
-}
-
-func carriesToolDiff(kind contracts.ToolKind) bool {
-	return kind == contracts.ToolWriteFile || kind == contracts.ToolEditFile
-}
-
-func (e *Engine) toolPathLocked(sessionID string, call model.Call) string {
-	var args struct {
-		Path string `json:"path"`
-	}
-	if json.Unmarshal([]byte(call.Arguments), &args) != nil {
-		return ""
-	}
-	path := args.Path
-	if i := e.state.SessionIndex(sessionID); i >= 0 && path != "" && !filepath.IsAbs(path) {
-		path = filepath.Join(e.state.Sessions[i].CWD, path)
-	}
-	return path
-}
-
 type preparedToolChange struct {
+	tool    *contracts.ToolCall
 	id      string
 	ended   bool
 	run     *activeRun
@@ -55,33 +35,43 @@ func (e *Engine) prepareToolChange(sessionID, runID string, event agent.Event) p
 		return preparedToolChange{}
 	}
 	kind := contracts.ToolKindFor(call.Name)
-	if !tracksWorkingTree(kind) && !carriesToolDiff(kind) {
-		return preparedToolChange{}
+	prepared := preparedToolChange{id: call.ID, ended: ended}
+	if !ended {
+		prepared.tool = sessions.NewToolCall(call, time.Now())
+		if start, ok := event.(agent.ToolStarted); ok && kind == contracts.ToolMCP && start.DisplayName != "" {
+			prepared.tool.Summary = start.DisplayName
+		}
+	}
+	shell := kind == contracts.ToolExec
+	edit := kind == contracts.ToolWriteFile || kind == contracts.ToolEditFile
+	if !shell && !edit && (prepared.tool == nil || prepared.tool.Path == "") {
+		return prepared
 	}
 	e.mu.Lock()
-	run := e.runs[sessionID]
-	index := e.state.SessionIndex(sessionID)
+	run, index := e.runs[sessionID], e.state.SessionIndex(sessionID)
 	if run == nil || run.id != runID || index < 0 {
 		e.mu.Unlock()
-		return preparedToolChange{}
+		return prepared
 	}
 	session := e.state.Sessions[index]
 	before, exists := run.edits[call.ID]
-	path := e.toolPathLocked(sessionID, call)
 	e.mu.Unlock()
-	prepared := preparedToolChange{run: run, id: call.ID, ended: ended}
+	prepared.run = run
+	if tool := prepared.tool; tool != nil && tool.Path != "" && !filepath.IsAbs(tool.Path) {
+		tool.Path = filepath.Join(session.CWD, tool.Path)
+	}
 	if ended {
 		if exists {
 			prepared.changes = before.Changes(session, call)
 		}
 		return prepared
 	}
-	if tracksWorkingTree(kind) {
+	if shell {
 		if !exists {
 			prepared.before = workspace.BeforeShell(session.CWD)
 		}
-	} else if path != "" {
-		prepared.before = workspace.BeforeEdit(path)
+	} else if edit && prepared.tool.Path != "" {
+		prepared.before = workspace.BeforeEdit(prepared.tool.Path)
 	}
 	return prepared
 }

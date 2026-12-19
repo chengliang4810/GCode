@@ -17,7 +17,7 @@ func toolRow(t *testing.T, core *Engine, name, arguments string) *contracts.Tool
 		agent.MessageStarted{},
 		agent.ToolStarted{Call: call},
 	} {
-		if err := core.applyAgentEventLocked("session", "run", event, nil, nil); err != nil {
+		if err := core.applyAgentEvent("session", "run", event); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -64,5 +64,16 @@ func TestToolRowKeepsTheActionWhenTheTaskHasNoName(t *testing.T) {
 	tool := toolRow(t, core, "task_stop", `{"task_id":"task-missing"}`)
 	if tool.TaskID != "task-missing" || tool.Summary != "" {
 		t.Fatalf("an unknown task must not lend its id to the row: %+v", tool)
+	}
+}
+
+func TestToolRowHidesTaskNamesFromOtherSessions(t *testing.T) {
+	core := &Engine{state: contracts.Snapshot{
+		Messages: map[string][]contracts.Message{},
+		Sessions: []contracts.Session{{ID: "task-other", ParentSessionID: "other", Title: "Private task"}},
+	}}
+	tool := toolRow(t, core, "task_output", "{\"task_id\":\"task-other\"}")
+	if tool.Summary != "" {
+		t.Fatalf("unrelated session leaked a task name: %s", tool.Summary)
 	}
 }

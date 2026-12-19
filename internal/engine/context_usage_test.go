@@ -153,7 +153,7 @@ func TestContextUsageKeepsPreviousWindowUntilNewModelReportsInput(t *testing.T) 
 		run.model.ContextWindow = step.window
 		if step.event == nil {
 			core.setCompactingLocked(sessionID, runID, true, "")
-		} else if err := core.applyAgentEventLocked(sessionID, runID, step.event, nil, nil); err != nil {
+		} else if err := core.applyAgentEvent(sessionID, runID, step.event); err != nil {
 			t.Fatal(err)
 		}
 		usage := core.state.ContextUsage[sessionID]
