@@ -44,24 +44,6 @@ func UsageRecordsFromMessages(messages []Message) []UsageRecord {
 	return records
 }
 
-// UsageRuns projects runs to the fields required for usage statistics and
-// drops request, error, summary, and timing payloads.
-func UsageRuns(runs []Run) []Run {
-	if runs == nil {
-		return nil
-	}
-	projected := make([]Run, len(runs))
-	for i, run := range runs {
-		projected[i] = Run{
-			ID:         run.ID,
-			SessionID:  run.SessionID,
-			Status:     run.Status,
-			DurationMS: run.DurationMS,
-		}
-	}
-	return projected
-}
-
 // ApplicationUsage is the compact, persisted application-wide usage state.
 // Records are keyed by session ID and contain no transcript text. Report is
 // the already-generated presentation projection; GeneratedAt is its calendar

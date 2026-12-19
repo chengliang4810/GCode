@@ -11,7 +11,6 @@ import (
 // Derived caches belong to the host and never participate in persistence or
 // rollback. Entries must validate their source before use.
 type enginePerformance struct {
-	applicationUsage *applicationUsageCache
 	hookMu           sync.Mutex
 	hookTranscripts  map[string]*hookTranscriptCache
 	automationSource *contracts.AutomationRun

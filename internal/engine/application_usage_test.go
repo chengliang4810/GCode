@@ -35,7 +35,7 @@ func TestRefreshApplicationUsageLockedUpdatesLoadedDirtySessions(t *testing.T) {
 		journal: sessionstore.Repository{Transcripts: sessions.Transcripts{"resident": {}}},
 	}
 
-	engine.refreshApplicationUsageLocked([]string{"resident", "deleted"})
+	engine.usage.Refresh(&engine.state, engine.journal.Transcripts.Loaded, []string{"resident", "deleted"}, time.Now())
 	usage := engine.state.ApplicationUsage
 	if usage == nil {
 		t.Fatal("refresh did not create application usage state")
@@ -66,7 +66,7 @@ func TestRefreshApplicationUsageLockedDoesNotImportUnloadedMessages(t *testing.T
 		journal: sessionstore.Repository{Transcripts: sessions.Transcripts{}},
 	}
 
-	engine.refreshApplicationUsageLocked([]string{"history"})
+	engine.usage.Refresh(&engine.state, engine.journal.Transcripts.Loaded, []string{"history"}, time.Now())
 	if engine.state.ApplicationUsage != nil {
 		t.Fatal("unloaded session created a compact ledger from resident messages")
 	}
@@ -162,9 +162,9 @@ func TestRefreshApplicationUsageLockedPreservesRunOrderWhenUnchanged(t *testing.
 		},
 		journal: sessionstore.Repository{Transcripts: sessions.Transcripts{"first": {}, "second": {}}},
 	}
-	engine.refreshApplicationUsageAtLocked([]string{"first", "second"}, now)
+	engine.usage.Refresh(&engine.state, engine.journal.Transcripts.Loaded, []string{"first", "second"}, now)
 	before := engine.state.ApplicationUsage.GeneratedAt
-	engine.refreshApplicationUsageAtLocked([]string{"first", "second"}, now.Add(time.Second))
+	engine.usage.Refresh(&engine.state, engine.journal.Transcripts.Loaded, []string{"first", "second"}, now.Add(time.Second))
 	if !engine.state.ApplicationUsage.GeneratedAt.Equal(before) {
 		t.Fatal("unchanged dirty sessions rebuilt the durable usage report")
 	}
@@ -186,7 +186,7 @@ func TestRefreshApplicationUsageLockedRebuildsCurrentStreakAfterDateChange(t *te
 			},
 		},
 	}
-	engine.refreshApplicationUsageLocked(nil)
+	engine.usage.Refresh(&engine.state, engine.journal.Transcripts.Loaded, nil, time.Now())
 	if appusageDate(engine.state.ApplicationUsage.GeneratedAt) != appusageDate(now) {
 		t.Fatalf("generated date = %s, want %s", appusageDate(engine.state.ApplicationUsage.GeneratedAt), appusageDate(now))
 	}
@@ -202,19 +202,19 @@ func appusageDate(value time.Time) string {
 func TestApplicationUsageIncrementalCacheRebuildsAfterSourceRollback(t *testing.T) {
 	now := time.Now()
 	core := &Engine{state: contracts.Snapshot{Sessions: []contracts.Session{{ID: "history"}, {ID: "live"}}, Messages: map[string][]contracts.Message{"live": {{ID: "live-message", CreatedAt: now, Usage: contracts.Usage{InputTokens: 10}}}}, ApplicationUsage: &contracts.ApplicationUsage{Records: map[string][]contracts.UsageRecord{"history": {{ID: "history-message", CreatedAt: now, Usage: contracts.Usage{InputTokens: 20}}}}}}, journal: sessionstore.Repository{Transcripts: sessions.Transcripts{"live": {}}}}
-	core.refreshApplicationUsageAtLocked([]string{"live"}, now)
+	core.usage.Refresh(&core.state, core.journal.Transcripts.Loaded, []string{"live"}, now)
 	if core.state.ApplicationUsage.Report.Summary.Total != 30 {
 		t.Fatal("initial report wrong")
 	}
 	restored := core.state.ApplicationUsage.Clone()
 	restored.Records["history"][0].Usage.InputTokens = 80
 	core.state.ApplicationUsage = &restored
-	core.refreshApplicationUsageAtLocked([]string{"live"}, now)
+	core.usage.Refresh(&core.state, core.journal.Transcripts.Loaded, []string{"live"}, now)
 	if got := core.state.ApplicationUsage.Report.Summary.Total; got != 90 {
 		t.Fatalf("rollback source reused stale aggregation: %d", got)
 	}
 	core.state.Sessions = core.state.Sessions[1:]
-	core.refreshApplicationUsageAtLocked(nil, now)
+	core.usage.Refresh(&core.state, core.journal.Transcripts.Loaded, nil, now)
 	if got := core.state.ApplicationUsage.Report.Summary.Total; got != 10 {
 		t.Fatalf("deleted session retained cached usage: %d", got)
 	}
@@ -223,11 +223,11 @@ func TestApplicationUsageFutureRecordsMatureWithoutLedgerChange(t *testing.T) {
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
 	due := now.Add(time.Hour)
 	core := &Engine{state: contracts.Snapshot{Sessions: []contracts.Session{{ID: "live"}}, Messages: map[string][]contracts.Message{"live": {{ID: "future", CreatedAt: due, Usage: contracts.Usage{InputTokens: 25}}}}}, journal: sessionstore.Repository{Transcripts: sessions.Transcripts{"live": {}}}}
-	core.refreshApplicationUsageAtLocked([]string{"live"}, now)
+	core.usage.Refresh(&core.state, core.journal.Transcripts.Loaded, []string{"live"}, now)
 	if core.state.ApplicationUsage.Report.Summary.Total != 0 {
 		t.Fatal("future usage counted early")
 	}
-	core.refreshApplicationUsageAtLocked(nil, due)
+	core.usage.Refresh(&core.state, core.journal.Transcripts.Loaded, nil, due)
 	usage := core.state.ApplicationUsage
 	want := appusage.ToContractReport(appusage.BuildRecords(usage.Records, usage.Runs, due))
 	if usage.Report.Summary.Total != 25 || !reflect.DeepEqual(usage.Report, want) {

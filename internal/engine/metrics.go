@@ -2,7 +2,7 @@ package engine
 
 import (
 	"context"
-	"slices"
+	"time"
 
 	"gcode/internal/accounting"
 	"gcode/internal/contracts"
@@ -33,69 +33,12 @@ func (e *Engine) refreshStatisticsLocked() {
 	for id := range e.journal.Dirty {
 		dirty = append(dirty, id)
 	}
-	e.refreshMetricsLocked()
-	changed := e.refreshApplicationUsageLocked(dirty)
+	accounting.Prepare(&e.state, dirty)
+	changed := e.usage.Refresh(&e.state, e.journal.Transcripts.Loaded, dirty, time.Now())
 	if changed || len(dirty) > 0 {
 		// The statistics file is written only by full commits outside an
 		// active turn; mark the projection dirty so the next eligible
 		// commit persists it once.
 		e.journal.StatisticsDirty = true
-	}
-}
-
-// Summaries and their source records commit through the same index transaction.
-// Merely taking a snapshot or opening a history does not rebuild summaries.
-func (e *Engine) refreshMetricsLocked() {
-	dirty := make([]string, 0, len(e.journal.Dirty))
-	for id := range e.journal.Dirty {
-		dirty = append(dirty, id)
-	}
-	if len(dirty) > 0 {
-		accounting.Refresh(&e.state, dirty)
-	} else {
-		// Persists without conversation changes only prune summaries of
-		// removed conversations; skip rebuilding the per-session request and
-		// run indexes on every quiet save.
-		for id := range e.state.Metrics {
-			if e.state.SessionIndex(id) < 0 {
-				delete(e.state.Metrics, id)
-			}
-		}
-	}
-	for i := range e.state.Runs {
-		run := &e.state.Runs[i]
-		metrics, exists := e.state.Metrics[run.SessionID]
-		if !exists {
-			continue
-		}
-		if turn, exists := metrics.OwnTurns[run.ID]; exists {
-			run.Summary = turn.Activity
-		}
-	}
-	// Message time is execution-owned metadata, not a render-time scan of Runs.
-	for _, id := range dirty {
-		messages, loaded := e.state.Messages[id]
-		if !loaded {
-			continue
-		}
-		times := make(map[string]int64)
-		for _, run := range e.state.Runs {
-			if run.SessionID == id && run.Status != "running" {
-				times[run.ID] = run.DurationMS
-			}
-		}
-		copied := false
-		for i := range messages {
-			ms, exists := times[messages[i].TurnID]
-			if !exists || messages[i].DurationMS == ms {
-				continue
-			}
-			if !copied {
-				messages = slices.Clone(messages)
-				e.state.Messages[id] = messages
-				copied = true
-			}
-			messages[i].DurationMS = ms
-		}
 	}
 }

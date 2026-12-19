@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"gcode/internal/agent"
+	"gcode/internal/appusage"
 	"gcode/internal/contracts"
 	"gcode/internal/gitworkspace"
 	"gcode/internal/host/subscription"
@@ -60,6 +61,7 @@ type activeRun struct {
 }
 
 type Engine struct {
+	usage          appusage.Ledger
 	journal        sessionstore.Repository
 	mcpSessions    mcp.Manager
 	sessionCleanup []sessionCleanup
