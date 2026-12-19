@@ -48,9 +48,9 @@ func (e *Repository) deletedAssets(session contracts.Session) Cleanup {
 		Attachments: make(map[string]string),
 	}
 	if _, dirty := e.Dirty[session.ID]; dirty && e.Transcripts.Loaded(session.ID) {
-		live := e.LiveRecord(session.ID)
-		job.Outputs = append(job.Outputs, ToolOutputFiles(live)...)
-		candidates = append(candidates, AttachmentIDsInRecord(live, AttachmentIDs(e.state.Attachments))...)
+		live := e.liveRecord(session.ID)
+		job.Outputs = append(job.Outputs, toolOutputFiles(live)...)
+		candidates = append(candidates, attachmentIDsInRecord(live, attachmentIDs(e.state.Attachments))...)
 	}
 	// Forks may refer to an upload on a different root long after its catalog row is released.
 	for _, item := range e.state.Attachments {

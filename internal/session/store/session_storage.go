@@ -338,7 +338,7 @@ func (e *Repository) Commit(required ...string) (resultErr error) {
 		}
 		refs.Hashes = imageHashes
 		updateSessionImageRefs(images, session.ID, refs, imageCandidates)
-		outputRefs[session.ID] = mergeJournalReferences(outputRefs[session.ID], ToolOutputFiles(disk))
+		outputRefs[session.ID] = mergeJournalReferences(outputRefs[session.ID], toolOutputFiles(disk))
 		records[session.ID] = record
 		saved = append(saved, i)
 	}
@@ -536,7 +536,7 @@ func (e *Repository) AppendJournal(disk Record, previous string, refs *ImageRefs
 	refs.Attachments = mergeJournalReferences(refs.Attachments, additions)
 	refs.Queued = nil
 	if len(disk.Queue) > 0 {
-		refs.Queued = AttachmentIDsInRecord(Record{Queue: disk.Queue}, AttachmentIDs(e.state.Attachments))
+		refs.Queued = attachmentIDsInRecord(Record{Queue: disk.Queue}, attachmentIDs(e.state.Attachments))
 		slices.Sort(refs.Queued)
 	}
 	cache.journal = journalRevision{pos, rev}

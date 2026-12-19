@@ -19,7 +19,7 @@ type Cleanup struct {
 	Images      []string          `json:"images,omitempty"`
 }
 
-func ToolOutputFiles(disk Record) []string {
+func toolOutputFiles(disk Record) []string {
 	var paths map[string]struct{}
 	add := func(path string) {
 		if path != "" {
@@ -42,7 +42,7 @@ func ToolOutputFiles(disk Record) []string {
 	return slices.Sorted(maps.Keys(paths))
 }
 
-func AttachmentIDs(items []contracts.Attachment) []string {
+func attachmentIDs(items []contracts.Attachment) []string {
 	ids := make([]string, len(items))
 	for i, item := range items {
 		ids[i] = item.ID
@@ -50,7 +50,7 @@ func AttachmentIDs(items []contracts.Attachment) []string {
 	return ids
 }
 
-func AttachmentIDsInRecord(record Record, candidates []string) []string {
+func attachmentIDsInRecord(record Record, candidates []string) []string {
 	if len(candidates) == 0 {
 		return nil
 	}
@@ -131,14 +131,14 @@ func (e *Repository) AttachmentReferenced(ctx context.Context, attachmentID stri
 		if _, dirty := e.Dirty[session.ID]; !dirty || !e.Transcripts.Loaded(session.ID) {
 			continue
 		}
-		if len(AttachmentIDsInRecord(e.LiveRecord(session.ID), []string{attachmentID})) > 0 {
+		if len(attachmentIDsInRecord(e.liveRecord(session.ID), []string{attachmentID})) > 0 {
 			return true, nil
 		}
 	}
 	return false, nil
 }
 
-func (e *Repository) LiveRecord(sessionID string) Record {
+func (e *Repository) liveRecord(sessionID string) Record {
 	disk := Record{Messages: e.state.Messages[sessionID], History: e.Transcripts[sessionID].History, Context: e.Transcripts[sessionID].Context}
 	for _, run := range e.state.Runs {
 		if run.SessionID == sessionID {

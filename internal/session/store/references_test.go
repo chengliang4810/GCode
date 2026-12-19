@@ -13,7 +13,7 @@ func BenchmarkAttachmentReferences(b *testing.B) {
 	for i := range files {
 		files[i] = contracts.Attachment{ID: contracts.NewID("attachment") + ".png"}
 	}
-	ids := AttachmentIDs(files)
+	ids := attachmentIDs(files)
 	payload := strings.Repeat("x", 2048)
 	queue := make([]contracts.QueuedMessage, 50)
 	for i := range queue {
@@ -29,7 +29,7 @@ func BenchmarkAttachmentReferences(b *testing.B) {
 	b.Run("Queued", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			if got := AttachmentIDsInRecord(Record{Queue: queue}, ids); len(got) != 50 {
+			if got := attachmentIDsInRecord(Record{Queue: queue}, ids); len(got) != 50 {
 				b.Fatal(len(got))
 			}
 		}
@@ -37,7 +37,7 @@ func BenchmarkAttachmentReferences(b *testing.B) {
 	b.Run("Live", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			if got := AttachmentIDsInRecord(disk, ids); len(got) != 1 || got[0] != ids[91] {
+			if got := attachmentIDsInRecord(disk, ids); len(got) != 1 || got[0] != ids[91] {
 				b.Fatal(got)
 			}
 		}

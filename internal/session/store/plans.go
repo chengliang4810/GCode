@@ -44,7 +44,7 @@ func (r *Repository) ReadPlan(session contracts.Session, id string) (contracts.P
 	return plan.Read(folder, session)
 }
 
-func (r *Repository) RemovePlans(session contracts.Session) error {
+func (r *Repository) removePlans(session contracts.Session) error {
 	root, err := r.OpenDirectory(session.StorageRootID, session.ID)
 	if err != nil {
 		return err

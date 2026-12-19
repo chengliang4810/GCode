@@ -104,7 +104,7 @@ func (output *durableToolOutput) Close() error {
 	return errors.Join(err, output.directory.Close())
 }
 
-func (e *Repository) OwnedOutputs(session contracts.Session) ([]string, error) {
+func (e *Repository) ownedOutputs(session contracts.Session) ([]string, error) {
 	folder, err := e.OpenDirectory(session.StorageRootID, session.ID)
 	if err != nil {
 		return nil, err
@@ -131,7 +131,7 @@ func (e *Repository) OwnedOutputs(session contracts.Session) ([]string, error) {
 	return paths, nil
 }
 
-func (e *Repository) RemoveOutput(path string, activeSessions map[string]string) error {
+func (e *Repository) removeOutput(path string, activeSessions map[string]string) error {
 	for _, registered := range e.storage.Roots() {
 		relative, err := filepath.Rel(registered.Directory, path)
 		if err != nil {
