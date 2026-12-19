@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -269,5 +270,39 @@ func TestAutoArchiveFollowsSideChatActivityAndPin(t *testing.T) {
 		} else {
 			check(false, 0)
 		}
+	}
+}
+
+func TestArchivedConversationRestoresOnAcceptedInput(t *testing.T) {
+	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		goalResponse(w, model.Chat, "Done.", nil, true)
+	}))
+	ctx := t.Context()
+	if err := core.CreateSession(ctx, contracts.CreateSession{}); err != nil {
+		t.Fatal(err)
+	}
+	state, err := core.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := state.Sessions[0].ID
+	if err = core.ArchiveSession(ctx, contracts.ArchiveSession{ID: id, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	send := contracts.SendMessage{SessionID: id, ModelID: "unavailable/missing", Text: "Continue"}
+	if err = core.SendMessage(ctx, send); err == nil {
+		t.Fatal("accepted unavailable model")
+	}
+	state, err = core.Snapshot(ctx, id)
+	if err != nil || !state.Sessions[0].Archived || state.Sessions[0].ArchivedAt.IsZero() {
+		t.Fatal("failed input restored the archive")
+	}
+	send.ModelID = "goal/model"
+	if err = core.SendMessage(ctx, send); err != nil {
+		t.Fatal(err)
+	}
+	state = waitRunSettled(t, core, id)
+	if s := state.Sessions[0]; s.Archived || !s.ArchivedAt.IsZero() || s.LastOutcome != "completed" {
+		t.Fatalf("after send archived=%t since=%v outcome=%s", s.Archived, s.ArchivedAt, s.LastOutcome)
 	}
 }

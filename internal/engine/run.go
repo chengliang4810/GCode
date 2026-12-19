@@ -151,6 +151,9 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendMessage, checkout *gi
 		}
 	}
 	if run := e.runs[sessionID]; run != nil {
+		if session.Archived {
+			return errors.New("wait for the archived conversation to stop before sending")
+		}
 		if run.compacting {
 			return errors.New("wait for context compaction to finish before sending")
 		}
@@ -281,6 +284,10 @@ func (e *Engine) startRunWithModelLocked(
 	index := e.state.SessionIndex(session.ID)
 	priorSession := e.state.Sessions[index]
 	priorSession.Goal = priorSession.Goal.Clone()
+	if child == nil && accepted == nil && priorSession.Archived {
+		session.SetArchived(false, time.Now())
+		e.state.Sessions[index].SetArchived(false, session.UpdatedAt)
+	}
 	// Commit the initial title in the same transaction as the accepted turn.
 	e.state.Sessions[index].Title = session.Title
 	e.state.Sessions[index].TitlePlaceholder = session.TitlePlaceholder

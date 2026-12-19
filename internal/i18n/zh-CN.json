@@ -1,4 +1,5 @@
 {
+  "wait for the archived conversation to stop before sending": "请等待已归档对话停止运行再发送",
   "The model returned three empty replies while continuing this goal.": "继续执行目标时，模型连续三次返回空回复。",
   "The shell could not start for three consecutive turns.": "连续三轮无法启动命令行解释器。",
   "Delete this automation? Conversations are kept.": "删除此自动化任务？已生成的会话会保留。",

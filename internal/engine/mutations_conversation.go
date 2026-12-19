@@ -131,6 +131,9 @@ func (e *Engine) ArchiveSession(ctx context.Context, command contracts.ArchiveSe
 			archivedGoal = e.pauseArchivedGoalLocked(&e.state.Sessions[index])
 		}
 		tx.afterCommit = func() {
+			if run := e.runs[command.ID]; command.Enabled && run != nil {
+				run.Stop()
+			}
 			if archivedGoal.id != "" {
 				e.stopGoalWorkLocked(archivedGoal)
 			}

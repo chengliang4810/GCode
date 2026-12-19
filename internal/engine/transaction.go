@@ -104,13 +104,6 @@ func (tx *mutation) commit(event contracts.Event) error {
 	if tx.afterCommit != nil {
 		tx.afterCommit()
 	}
-	for _, session := range e.state.Sessions {
-		if session.Archived {
-			if run := e.runs[session.ID]; run != nil {
-				run.Stop()
-			}
-		}
-	}
 	e.publishLocked(event)
 	return nil
 }
