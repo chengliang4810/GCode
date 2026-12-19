@@ -122,3 +122,58 @@ func TestRefusedTabMoveTellsTheUser(t *testing.T) {
 		t.Fatalf("the refused move left %d undo steps, want %d", len(a.paneUndo), beforeUndo)
 	}
 }
+
+// The same return holds when the terminal tab was dragged out of a workspace
+// leaf instead of the right workspace: undo gives the leaf its terminal tab and
+// view back, replaces no state, and releases the terminal leaf (sections 9 and
+// 11).
+func TestUndoTerminalLeafDragReturnsTheTerminalToItsWorkspaceLeaf(t *testing.T) {
+	a := testApp(t, "default")
+	a.sidebar, a.right, a.files = false, false, false
+	a.selectSession("chat-0")
+	tt := ui.NewTester(a.View, 2400, 900)
+	tt.Frame()
+	holder, ok := a.openWorkspacePane(a.paneRegion().active, worklayout.SideRight, workbench.TabRef{Kind: "terminal", ID: "terminal-1"})
+	if !ok {
+		t.Fatal("the workspace leaf holding the terminal did not open")
+	}
+	tt.Frame()
+	if state := a.leafWorkspaces[holder]; state == nil || !state.ShowsTerminal("terminal-1") {
+		t.Fatalf("fixture workspace leaf does not hold terminal-1: %+v", state)
+	}
+	terminalLeaf, ok := a.openTerminalPane(a.paneRegion().active, worklayout.SideRight, "terminal-1")
+	if !ok {
+		t.Fatal("dragging the terminal out did not open a terminal leaf")
+	}
+	tt.Frame()
+	if state := a.leafWorkspaces[holder]; state.HoldsTab("terminal", "terminal-1") {
+		t.Fatalf("the source workspace leaf kept the dragged terminal: tabs=%+v", workspaceTabs(state))
+	}
+	if state := a.leafWorkspaces[terminalLeaf]; state == nil || !state.ShowsTerminal("terminal-1") {
+		t.Fatalf("the terminal leaf has no view of its own: %+v", state)
+	}
+	if !a.undoPaneLayout(nil) {
+		t.Fatal("undo reported no step to take")
+	}
+	tt.Frame()
+	leaves := worklayout.Leaves(a.paneRegion().tree)
+	if len(leaves) != 2 || leaves[0].ID != "conversation-1" || leaves[1].ID != holder || leaves[1].Kind != worklayout.PaneKindWorkspace {
+		t.Fatalf("undo restored %+v, want the conversation and the workspace leaf %q", leaves, holder)
+	}
+	if a.leafWorkspaces[terminalLeaf] != nil {
+		t.Fatal("undo kept the released terminal leaf workbench")
+	}
+	if len(a.leafWorkspaces) != 1 {
+		t.Fatalf("undo left %d leaf workbenches, want only the workspace leaf", len(a.leafWorkspaces))
+	}
+	state := a.leafWorkspaces[holder]
+	if state == nil || !state.HoldsTab("terminal", "terminal-1") || !state.ShowsTerminal("terminal-1") || state.TabCount() != 1 {
+		t.Fatalf("undo did not return terminal-1 to its workspace leaf: tabs=%+v", workspaceTabs(state))
+	}
+	if state.ActiveKind() != "terminal" {
+		t.Fatalf("undo did not select the returned terminal: active=%q", state.ActiveKind())
+	}
+	if !tt.HasText("Unable to open terminal") {
+		t.Fatalf("the returned terminal view is not rendered: %v", tt.Texts())
+	}
+}
