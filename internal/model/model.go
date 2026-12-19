@@ -297,13 +297,10 @@ type Usage struct {
 }
 
 type Request struct {
-	// BoundedRetry allows up to two short retries before handing control back
-	// to the owner, which can schedule a later attempt on disk.
-	BoundedRetry bool
-	System       string
-	History      []Message
-	Tools        []Tool
-	Effort       string
+	System  string
+	History []Message
+	Tools   []Tool
+	Effort  string
 	// MaxOutputTokens can further restrict the configured model limit for one request.
 	MaxOutputTokens int
 	// Temperature is optional. Reasoning models keep their own sampling defaults.

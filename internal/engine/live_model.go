@@ -136,8 +136,7 @@ func (m sessionModel) Stream(ctx context.Context, request model.Request, emit fu
 			return model.Result{}, persistErr
 		}
 	}
-	bound := meteredModel{inner: gateway, core: e, sessionID: session.ID, turnID: m.run.id, provider: provider, modelID: selected.ID}
-	result, err := bound.Stream(ctx, request, emit)
+	result, err := m.streamAttempts(ctx, gateway, request, emit)
 	if err == nil && m.trackReply && emit != nil {
 		compaction.RecordUsage(request, &result, model.ContextKey(provider, selected, effort))
 	}

@@ -252,11 +252,12 @@ data: [DONE]
 			}))
 			defer server.Close()
 			p := model.Provider{ID: "p", Name: "P", Protocol: model.Chat, BaseURL: server.URL, Models: []model.Model{{ID: "m"}}}
-			gateway, err := model.NewClient().Bind(p, p.Models[0])
+			client := model.NewClient()
+			client.RetryPolicy = &model.RetryPolicy{}
+			gateway, err := client.Bind(p, p.Models[0])
 			if err != nil {
 				t.Fatal(err)
 			}
-			gateway.SingleAttempt = true
 			var recorded model.Message
 			raw, err := json.Marshal(map[string]string{"url": server.URL + "/release", "prompt": test.prompt})
 			if err != nil {

@@ -56,7 +56,6 @@ type adapter interface {
 // Gateway binds a frozen provider/model configuration to one protocol adapter.
 // Its Stream input and output contain no endpoint or credentials.
 type Gateway struct {
-	SingleAttempt        bool
 	WireCaptureDirectory string
 	DiagnosticSecrets    []string
 	http                 *http.Client
@@ -278,15 +277,8 @@ func (g *Gateway) StreamWithAttempts(ctx context.Context, input Request, emit fu
 		if consumerErr != nil {
 			return result, consumerErr
 		}
-		if g.SingleAttempt {
-			return result, err
-		}
 		failure := ClassifyFailure(err)
 		maxRetries, maxDelay := g.retry.MaxRetries, g.retry.MaxDelay
-		if input.BoundedRetry {
-			maxRetries = min(maxRetries, 2)
-			maxDelay = min(maxDelay, 10*time.Second)
-		}
 		if err == nil || !failure.Retryable || attempt >= maxRetries || (failure.RetryAfter != nil && *failure.RetryAfter > maxDelay) {
 			return result, err
 		}

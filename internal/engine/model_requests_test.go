@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -135,15 +136,6 @@ func TestModelRequestsAccountRetriesToolsModelsAndRestart(t *testing.T) {
 	}
 }
 
-type metricsFailureModel struct{}
-
-func (metricsFailureModel) Stream(ctx context.Context, _ model.Request, _ func(model.Delta) error) (model.Result, error) {
-	return model.Result{
-		Usage:          model.Usage{OutputKnown: true, Output: 7},
-		DecodeDuration: time.Second,
-	}, context.Canceled
-}
-
 func TestModelRequestsRetainPartialUsageOnCancellation(t *testing.T) {
 	store, err := storage.Open(storage.Options{Directory: t.TempDir()})
 	if err != nil {
@@ -159,12 +151,31 @@ func TestModelRequestsRetainPartialUsageOnCancellation(t *testing.T) {
 	}
 	state, _ := core.Snapshot(t.Context())
 	sessionID := state.Sessions[0].ID
-	meter := meteredModel{inner: metricsFailureModel{}, core: core, sessionID: sessionID,
-		turnID: "cancelled", provider: model.Provider{ID: "P", Name: "Original"}, modelID: "M"}
-	_, _ = meter.Stream(t.Context(), model.Request{}, nil)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}],\"usage\":{\"completion_tokens\":7}}\n\n")
+	}))
+	defer server.Close()
+	configured := model.Model{ID: "M"}
+	provider := model.Provider{ID: "P", Name: "Original", Protocol: model.Chat, BaseURL: server.URL, Models: []model.Model{configured}}
+	meter := sessionModel{
+		core: core, sessionID: sessionID, run: &activeRun{id: "cancelled"},
+		target: modelTarget{provider: provider, model: configured},
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	result, err := meter.Stream(ctx, model.Request{History: []model.Message{{Role: "user", Text: "partial usage"}}}, func(delta model.Delta) error {
+		if delta.Text == "partial" {
+			cancel()
+		}
+		return ctx.Err()
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("request not cancelled: %v", err)
+	}
 	state, _ = core.Snapshot(t.Context(), sessionID)
 	if len(state.ModelRequests) != 1 || state.ModelRequests[0].Usage.Known || state.ModelRequests[0].Usage.Output != 7 ||
-		state.ModelRequests[0].ProviderName != "Original" || state.ModelRequests[0].DecodeDuration != time.Second {
+		state.ModelRequests[0].ProviderName != "Original" || !state.ModelRequests[0].FirstTokenObserved || state.ModelRequests[0].DecodeDuration != result.DecodeDuration || !state.ModelRequests[0].Usage.OutputKnown {
 		t.Fatalf("cancellation lost partial request accounting: %+v", state.ModelRequests)
 	}
 }

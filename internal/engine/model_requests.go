@@ -2,29 +2,13 @@ package engine
 
 import (
 	"context"
-	"errors"
-	goals "gcode/internal/session/goal"
-	"time"
-
-	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	goals "gcode/internal/session/goal"
+	"time"
 )
 
-// meteredModel sees every attempt, including failed streams, retries, hooks
-// and compaction. It never reconstructs usage from visible text.
-type meteredModel struct {
-	inner             agent.Model
-	core              *Engine
-	sessionID, turnID string
-	provider          model.Provider
-	modelID           string
-}
-
-func (m meteredModel) Stream(ctx context.Context, request model.Request, emit func(model.Delta) error) (model.Result, error) {
-	if err := ctx.Err(); err != nil {
-		return model.Result{}, err
-	}
+func (m sessionModel) streamAttempts(ctx context.Context, gateway *model.Gateway, request model.Request, emit func(model.Delta) error) (model.Result, error) {
 	retrying := false
 	defer func() {
 		if retrying {
@@ -44,32 +28,25 @@ func (m meteredModel) Stream(ctx context.Context, request model.Request, emit fu
 		}
 		return nil
 	}
-	if inner, ok := m.inner.(interface {
-		StreamWithAttempts(context.Context, model.Request, func(model.Delta) error, func(model.Result) error) (model.Result, error)
-	}); ok {
-		return inner.StreamWithAttempts(ctx, request, project, m.recordAttempt)
-	}
-	// Injected models without a physical transport represent one attempt.
-	result, callErr := m.inner.Stream(ctx, request, project)
-	return result, errors.Join(callErr, m.recordAttempt(result))
+	return gateway.StreamWithAttempts(ctx, request, project, m.recordAttempt)
 }
 
-func (m meteredModel) recordAttempt(result model.Result) error {
+func (m sessionModel) recordAttempt(result model.Result) error {
 	m.core.mu.Lock()
 	defer m.core.mu.Unlock()
 	if m.core.state.SessionIndex(m.sessionID) < 0 {
 		return nil
 	}
 	m.core.state.ModelRequests = append(m.core.state.ModelRequests, contracts.ModelRequest{
-		SessionID: m.sessionID, TurnID: m.turnID,
-		ProviderID: m.provider.ID, ProviderName: m.provider.Name, ModelID: m.modelID,
+		SessionID: m.sessionID, TurnID: m.run.id,
+		ProviderID: m.target.provider.ID, ProviderName: m.target.provider.Name, ModelID: m.target.model.ID,
 		Usage: result.Usage, DecodeDuration: result.DecodeDuration,
 		RequestDuration:   result.RequestDuration,
 		FirstTokenLatency: result.FirstTokenLatency, FirstTokenObserved: result.FirstTokenObserved,
 	})
 	// Accounting survives an error or cancellation even when no assistant
 	// execution message can safely be committed.
-	if run := m.core.runs[m.sessionID]; run != nil && run.id == m.turnID {
+	if run := m.core.runs[m.sessionID]; run != nil && run.id == m.run.id {
 		if g := m.core.goalLocked(run.goal); g.Running() {
 			goals.Account(g, result.Usage, time.Now())
 			if run.goal.sessionID != m.sessionID {
@@ -81,20 +58,20 @@ func (m meteredModel) recordAttempt(result model.Result) error {
 		}
 	}
 	err := m.core.persistProgressLocked(m.sessionID)
-	m.core.publishLocked(contracts.Event{Kind: contracts.EventModelRequestRecorded, SessionID: m.sessionID, RunID: m.turnID})
+	m.core.publishLocked(contracts.Event{Kind: contracts.EventModelRequestRecorded, SessionID: m.sessionID, RunID: m.run.id})
 	return err
 }
 
-func (m meteredModel) updateRetry(status *model.RetryStatus) {
+func (m sessionModel) updateRetry(status *model.RetryStatus) {
 	// Naming has no active turn and must not replace the main run's status.
-	if m.turnID == "" {
+	if m.run.id == "" {
 		return
 	}
 	m.core.mu.Lock()
 	defer m.core.mu.Unlock()
 	run := m.core.runs[m.sessionID]
 	index := m.core.state.SessionIndex(m.sessionID)
-	if m.core.closed || run == nil || run.id != m.turnID || index < 0 {
+	if m.core.closed || run == nil || run.id != m.run.id || index < 0 {
 		return
 	}
 	session := &m.core.state.Sessions[index]
@@ -106,5 +83,5 @@ func (m meteredModel) updateRetry(status *model.RetryStatus) {
 		copy := *status
 		session.ModelRetry = &copy
 	}
-	m.core.publishLocked(contracts.Event{Kind: contracts.EventModelRetryUpdated, SessionID: m.sessionID, RunID: m.turnID})
+	m.core.publishLocked(contracts.Event{Kind: contracts.EventModelRetryUpdated, SessionID: m.sessionID, RunID: m.run.id})
 }
