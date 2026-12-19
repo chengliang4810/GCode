@@ -1,9 +1,12 @@
 package engine
 
 import (
+	"fmt"
+	"gcode/internal/model"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"gcode/internal/contracts"
 )
@@ -83,5 +86,42 @@ func TestAttachmentReleaseRetainsUnloadedHistoryUntilConversationDeletion(t *tes
 	}
 	if _, err := os.Stat(filepath.Join(core.storage.Directory(), "uploads", item.ID)); !os.IsNotExist(err) {
 		t.Fatalf("deleted attachment file retained: %v", err)
+	}
+}
+
+func TestAttachmentReleaseRespectsUnsavedReferences(t *testing.T) {
+	core := openStorageTestCore(t, t.TempDir())
+	defer core.Close()
+	ctx := t.Context()
+	if err := core.CreateSession(ctx, contracts.CreateSession{}); err != nil {
+		t.Fatal(err)
+	}
+	one, two, three, four := importCleanupAttachment(t, core), importCleanupAttachment(t, core), importCleanupAttachment(t, core), importCleanupAttachment(t, core)
+	core.mu.Lock()
+	id := core.state.Sessions[0].ID
+	if err := core.journal.EnsureLoaded(id); err != nil {
+		core.mu.Unlock()
+		t.Fatal(err)
+	}
+	core.state.Queue = append(core.state.Queue, contracts.QueuedMessage{ID: "next", SessionID: id, Attachments: []contracts.Attachment{one}})
+	core.journal.AppendMessage(contracts.SendMessage{SessionID: id, Text: "look", Attachments: []contracts.Attachment{two}}.UserMessage(contracts.NewID("message"), time.Now()))
+	core.journal.Transcripts[id].Append(model.Message{Role: "assistant", Calls: []model.Call{{Name: "read", Arguments: fmt.Sprintf("{\"path\":%q}", three.AssetRef)}}})
+	core.journal.Transcripts[id].Context = append(core.journal.Transcripts[id].Context, model.Message{Role: "user", Text: "Uploaded " + four.AssetRef})
+	core.journal.MarkDirty(id)
+	core.mu.Unlock()
+	for _, item := range []contracts.Attachment{one, two, three, four} {
+		if err := core.ReleaseAttachment(ctx, contracts.ReleaseAttachment{ID: item.ID}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := core.ReadResource(ctx, item.AssetRef); err != nil {
+			t.Fatalf("lost reference %q: %v", item.ID, err)
+		}
+	}
+	if err := core.DeleteSession(ctx, contracts.DeleteSession{ID: id}); err != nil {
+		t.Fatal(err)
+	}
+	waitSessionCleanup(t, core)
+	if len(core.state.Attachments) != 0 {
+		t.Fatal("deleted conversation left attachment references")
 	}
 }

@@ -1,14 +1,13 @@
 package store
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 type Cleanup struct {
@@ -51,22 +50,73 @@ func AttachmentIDs(items []contracts.Attachment) []string {
 	return ids
 }
 
-func AttachmentIDsInRecord(record any, candidates []string) []string {
+func AttachmentIDsInRecord(record Record, candidates []string) []string {
 	if len(candidates) == 0 {
 		return nil
 	}
-	data, err := json.Marshal(record)
-	if err != nil {
-		// Preserve all candidates if a resource reference cannot be checked.
-		return slices.Clone(candidates)
+	var found map[string]bool
+	add := func(id string) {
+		if found == nil {
+			found = make(map[string]bool)
+		}
+		found[id] = true
 	}
-	var referenced []string
-	for _, id := range candidates {
-		if bytes.Contains(data, []byte(id)) {
-			referenced = append(referenced, id)
+	scan := func(values ...string) {
+		for _, text := range values {
+			if !strings.Contains(text, "attachment-") {
+				continue
+			}
+			for _, id := range candidates {
+				if !found[id] && strings.Contains(text, id) {
+					add(id)
+				}
+			}
 		}
 	}
-	return referenced
+	for _, row := range record.Queue {
+		for _, file := range row.Attachments {
+			add(file.ID)
+		}
+		scan(row.Prompt, row.Text)
+	}
+	for _, message := range record.Messages {
+		for _, block := range message.Blocks {
+			if file := block.Attachment; file != nil {
+				add(file.ID)
+			}
+			if file := block.Artifact; file != nil {
+				scan(file.AssetRef, file.Source)
+			}
+			if tool := block.Tool; tool != nil {
+				scan(tool.Path, tool.Args, tool.Command, tool.Output)
+			}
+			if hook := block.Hook; hook != nil {
+				scan(hook.Details)
+			}
+			scan(block.Text)
+		}
+	}
+	for _, history := range [][]model.Message{record.History, record.Context} {
+		for i := range history {
+			m := &history[i]
+			scan(m.SourceText, m.Text, m.Reasoning)
+			scan(m.ReadFiles...)
+			scan(m.ModifiedFiles...)
+			for _, call := range m.Calls {
+				scan(call.Arguments)
+			}
+		}
+	}
+	if len(found) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(found))
+	for _, id := range candidates {
+		if found[id] {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 func (e *Repository) AttachmentReferenced(ctx context.Context, attachmentID string) (bool, error) {
