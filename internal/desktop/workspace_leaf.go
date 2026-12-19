@@ -445,6 +445,9 @@ func (a *App) openWorkspacePaneFrom(target worklayout.PaneID, side worklayout.Si
 		region.active = snapshot.active
 		a.restorePaneShellPanels(panels)
 		a.markPaneLayout()
+		// A refused pull-out keeps the surface where it is; the light toast
+		// tells the user the drop did nothing instead of vanishing silently.
+		a.notification(toastWarning, "This tab cannot be moved here")
 		return "", false
 	}
 	a.pushPaneLayout(snapshot)
@@ -527,9 +530,24 @@ func (a *App) claimTerminal(origin *workbench.State, originPane worklayout.PaneI
 	if terminal == "" {
 		return false
 	}
+	var tree worklayout.Tree
+	if a.panes != nil {
+		tree = a.panes.tree
+	}
 	for pane, state := range a.leafWorkspaces {
 		if pane == originPane || state == origin || state == nil || !state.ShowsTerminal(terminal) {
 			continue
+		}
+		// Undo installs the restored tree before it hands dragged-out tabs
+		// back (restoreWorkspaceTabs), so a leaf state the restored tree no
+		// longer holds is still in a.leafWorkspaces until
+		// reconcileLeafWorkspaces releases it. That state is on its way out
+		// and must not keep the terminal claimed: the tab is travelling back
+		// to the workspace or restored leaf that owned it.
+		if tree != nil {
+			if _, live := leafOf(tree, pane); !live {
+				continue
+			}
 		}
 		a.activatePane(pane)
 		return false
