@@ -86,8 +86,8 @@ jobs:
           go-version-file: go.mod
       - name: Platform regressions
         run: >-
-          go test ./internal/agent ./internal/engine ./internal/workbench ./scripts/plugin-acceptance/acceptance
-          -run 'Test(HookProcessReceivesTypedEnvironmentWithoutJSONLeak|ReadImagesReachEveryProtocolAndSurviveRestart|TabTooltipUsesDetachedSystemFontAndSnappedLineBox|ArtifactDigest)'
+          go test ./internal/agent ./internal/engine ./internal/workbench ./internal/ripgrep
+          -run 'Test(HookProcessReceivesTypedEnvironmentWithoutJSONLeak|ReadImagesReachEveryProtocolAndSurviveRestart|TabTooltipUsesDetachedSystemFontAndSnappedLineBox|EmbeddedRipgrep)'
           -count=1 -timeout 2m
       - name: Mobile frame timing
         run: go test ./mobile -run '^TestPhoneFrameWorkFitsOneFrame$' -count=1
