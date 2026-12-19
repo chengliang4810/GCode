@@ -41,3 +41,8 @@ func (g GeneralSettings) RetentionChanged(next GeneralSettings) bool {
 	return g.AutoArchiveAfter != next.AutoArchiveAfter || g.AutoDeleteAfter != next.AutoDeleteAfter ||
 		g.WorktreeCleanupAfter != next.WorktreeCleanupAfter
 }
+
+func RetentionDue(now, since time.Time, after string) bool {
+	days := RetentionDays(after)
+	return days > 0 && !since.IsZero() && !since.Add(time.Duration(days)*24*time.Hour).After(now)
+}

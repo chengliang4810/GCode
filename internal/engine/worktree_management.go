@@ -248,7 +248,7 @@ func (e *Engine) removeWorktree(ctx context.Context, request contracts.WorktreeR
 	if !gitworkspace.SameRecordedPath(current.Path, project.Path) || !slices.Contains(current.Worktrees, tree) || e.treeInUseLocked(tree) {
 		return errors.New("the worktree is in use or changed")
 	}
-	if !released.IsZero() && (!tree.ReleasedAt.Equal(released) || !retentionDue(now, released, e.state.Settings.General.WorktreeCleanupAfter)) {
+	if !released.IsZero() && (!tree.ReleasedAt.Equal(released) || !contracts.RetentionDue(now, released, e.state.Settings.General.WorktreeCleanupAfter)) {
 		return errors.New("worktree retention changed")
 	}
 	paths := e.liveCheckoutPathsLocked()
@@ -278,9 +278,4 @@ func (e *Engine) removeWorktree(ctx context.Context, request contracts.WorktreeR
 	e.startProjectFilesLocked(current)
 	e.publishLocked(contracts.Event{Kind: contracts.EventGitRefsChanged})
 	return err
-}
-
-func retentionDue(now, since time.Time, after string) bool {
-	days := contracts.RetentionDays(after)
-	return days > 0 && !since.IsZero() && !since.Add(time.Duration(days)*24*time.Hour).After(now)
 }

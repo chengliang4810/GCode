@@ -2,7 +2,7 @@ package engine
 
 import (
 	"errors"
-	"slices"
+	sessions "gcode/internal/session"
 	"time"
 
 	"gcode/internal/contracts"
@@ -15,34 +15,8 @@ func (e *Engine) deleteSessionLocked(id string) error {
 	return e.deleteConversationsLocked([]string{id}, time.Now())
 }
 
-func conversationOwners(sessions []contracts.Session, roots []string) map[string]string {
-	children := make(map[string][]string)
-	for _, s := range sessions {
-		if s.ParentSessionID != "" {
-			children[s.ParentSessionID] = append(children[s.ParentSessionID], s.ID)
-		}
-	}
-	owners := make(map[string]string, len(roots))
-	pending := slices.Clone(roots)
-	for _, id := range roots {
-		owners[id] = id
-	}
-	for len(pending) > 0 {
-		parent := pending[0]
-		pending = pending[1:]
-		for _, id := range children[parent] {
-			if owners[id] != "" {
-				continue
-			}
-			owners[id] = owners[parent]
-			pending = append(pending, id)
-		}
-	}
-	return owners
-}
-
 func (e *Engine) deleteConversationsLocked(ids []string, now time.Time) error {
-	deleted := conversationOwners(e.state.Sessions, ids)
+	deleted := sessions.ConversationOwners(e.state.Sessions, ids)
 	for key, run := range e.runs {
 		if deleted[key] != "" {
 			return errors.New("stop the session before deleting it")

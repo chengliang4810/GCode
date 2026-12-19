@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"gcode/internal/storage"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -304,5 +305,55 @@ func TestArchivedConversationRestoresOnAcceptedInput(t *testing.T) {
 	state = waitRunSettled(t, core, id)
 	if s := state.Sessions[0]; s.Archived || !s.ArchivedAt.IsZero() || s.LastOutcome != "completed" {
 		t.Fatalf("after send archived=%t since=%v outcome=%s", s.Archived, s.ArchivedAt, s.LastOutcome)
+	}
+}
+
+func TestAutoArchiveRetainsUnavailableFamilyAndPurgesOtherRoots(t *testing.T) {
+	core := openRetentionHost(t, t.TempDir())
+	now := time.Now().UTC()
+	earlier := now.Add(-72 * time.Hour)
+	core.mu.Lock()
+	ids := make([]string, 4)
+	for i, name := range []string{"Parent", "Side", "Child", "Independent"} {
+		item := newTestSession(t, core, "", name)
+		ids[i] = item.ID
+		record := &core.state.Sessions[core.state.SessionIndex(item.ID)]
+		record.UpdatedAt = earlier
+		switch i {
+		case 1, 2:
+			record.ParentSessionID = ids[i-1]
+			record.SideChat = true
+		default:
+			record.SetArchived(true, earlier)
+		}
+	}
+	err := core.persistLocked(ids...)
+	core.evictIdleSessionsLocked()
+	core.state.Settings.General.AutoDeleteAfter = "2d"
+	core.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(core.storage.Directory(), "sessions", ids[2], storage.SessionJournal)
+	if err = os.Rename(path, path+".offline"); err != nil {
+		t.Fatal(err)
+	}
+	core.scanAutoArchive(now)
+	waitSessionCleanup(t, core)
+	view, err := core.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view.Sessions) != 3 || view.SessionIndex(ids[3]) >= 0 || view.SessionIndex(ids[2]) < 0 {
+		t.Fatalf("expected the whole unavailable family to remain: %d", len(view.Sessions))
+	}
+	if err = os.Rename(path+".offline", path); err != nil {
+		t.Fatal(err)
+	}
+	core.scanAutoArchive(now)
+	waitSessionCleanup(t, core)
+	view, err = core.Snapshot(t.Context())
+	if err != nil || len(view.Sessions) != 0 {
+		t.Fatalf("remaining after storage recovery: %d, %v", len(view.Sessions), err)
 	}
 }
