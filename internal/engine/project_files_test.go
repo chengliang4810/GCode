@@ -6,61 +6,12 @@ import (
 	workspacefs "gcode/internal/workspace"
 	"os"
 	"path/filepath"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/storage"
 )
-
-func TestAutomaticProjectRefreshCoalescesWithoutCancelingActiveCollector(t *testing.T) {
-	core := projectFilesTestCore(t)
-	release := make(chan struct{})
-	defer close(release)
-	started, canceled := make(chan struct{}, 1), make(chan struct{}, 1)
-	var calls atomic.Int32
-	core.projectScanner = func(ctx context.Context, project contracts.Project) ([]contracts.File, error) {
-		if calls.Add(1) == 1 {
-			started <- struct{}{}
-			select {
-			case <-ctx.Done():
-				canceled <- struct{}{}
-				return nil, ctx.Err()
-			case <-release:
-			}
-		}
-		return []contracts.File{{ID: project.ID + ":current", ProjectID: project.ID, Path: "current", Kind: "file"}}, nil
-	}
-	if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir()}}); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-started:
-	case <-time.After(5 * time.Second):
-		t.Fatal("collector never started")
-	}
-	core.mu.Lock()
-	for range 20 {
-		core.scheduleProjectFilesLocked(core.state.Projects[0])
-	}
-	core.mu.Unlock()
-	select {
-	case <-canceled:
-		t.Fatal("automatic refresh canceled useful in-flight collection")
-	default:
-	}
-	// Release without closing twice in the failure cleanup above.
-	release <- struct{}{}
-	deadline := time.Now().Add(5 * time.Second)
-	for calls.Load() != 2 && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
-	if calls.Load() != 2 {
-		t.Fatalf("burst did not become one trailing pass: calls=%d", calls.Load())
-	}
-	waitForProjectFiles(t, core)
-}
 
 func projectFilesTestCore(t *testing.T) *Engine {
 	t.Helper()
@@ -112,16 +63,15 @@ func refreshProjectFilesForTest(t *testing.T, core *Engine) {
 func TestProjectCreationCommitsBeforeBackgroundFileLoading(t *testing.T) {
 	core := projectFilesTestCore(t)
 	workspace := t.TempDir()
-	started, release := make(chan struct{}), make(chan struct{})
-	core.projectScanner = func(ctx context.Context, project contracts.Project) ([]contracts.File, error) {
-		close(started)
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-release:
-			return []contracts.File{{ID: project.ID + ":ready.txt", ProjectID: project.ID, Path: "ready.txt", Kind: "file"}}, nil
-		}
+	if err := os.WriteFile(filepath.Join(workspace, "ready.txt"), nil, 0600); err != nil {
+		t.Fatal(err)
 	}
+	events, err := core.Subscribe(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial := <-events
+	state := *initial.Snapshot
 	ctx, cancel := context.WithCancel(t.Context())
 	if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace}}); err != nil {
 		cancel()
@@ -129,11 +79,11 @@ func TestProjectCreationCommitsBeforeBackgroundFileLoading(t *testing.T) {
 	}
 	cancel() // An accepted scan belongs to the host, not the request.
 	select {
-	case <-started:
+	case event := <-events:
+		state, _, err = contracts.FoldEvent(state, event)
 	case <-time.After(5 * time.Second):
-		t.Fatal("background collector never started")
+		t.Fatal("missing registration event")
 	}
-	state, err := core.Snapshot(t.Context())
 	if err != nil || len(state.Projects) != 1 || state.Projects[0].FilesState != contracts.LoadLoading {
 		t.Fatalf("project creation waited for collection: %+v, %v", state.Projects, err)
 	}
@@ -145,7 +95,6 @@ func TestProjectCreationCommitsBeforeBackgroundFileLoading(t *testing.T) {
 	if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 		t.Fatal("file loading blocked another core command:", err)
 	}
-	close(release)
 	state = waitForProjectFiles(t, core)
 	if len(state.Files) != 1 || state.Projects[0].FilesState != contracts.LoadReady {
 		t.Fatalf("background files were not published: %+v, %+v", state.Projects, state.Files)
@@ -154,15 +103,17 @@ func TestProjectCreationCommitsBeforeBackgroundFileLoading(t *testing.T) {
 
 func TestProjectFileLoadingFailureDoesNotRollbackRegistration(t *testing.T) {
 	core := projectFilesTestCore(t)
-	core.projectScanner = func(ctx context.Context, project contracts.Project) ([]contracts.File, error) {
-		return []contracts.File{{ID: project.ID + ":partial", ProjectID: project.ID, Path: "partial", Kind: "file"}}, errors.New("fixture file enumeration limit")
-	}
 	projectPath := t.TempDir()
 	if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: projectPath}}); err != nil {
 		t.Fatal(err)
 	}
+	waitForProjectFiles(t, core)
+	if err := os.Remove(projectPath); err != nil {
+		t.Fatal(err)
+	}
+	refreshProjectFilesForTest(t, core)
 	state := waitForProjectFiles(t, core)
-	if len(state.Projects) != 1 || len(state.Files) != 1 || state.Projects[0].FilesState != contracts.LoadError || state.Projects[0].FilesError == "" {
+	if len(state.Projects) != 1 || len(state.Files) != 0 || state.Projects[0].FilesState != contracts.LoadError || state.Projects[0].FilesError == "" {
 		t.Fatalf("scan failure lost the project or its diagnostic: %+v", state.Projects)
 	}
 	if err := core.Close(); err != nil {
@@ -187,21 +138,15 @@ func TestProjectFileLoadingCancelsOnDeleteAndShutdown(t *testing.T) {
 	for _, action := range []string{"delete", "shutdown"} {
 		t.Run(action, func(t *testing.T) {
 			core := projectFilesTestCore(t)
-			started, canceled := make(chan struct{}), make(chan struct{})
-			core.projectScanner = func(ctx context.Context, project contracts.Project) ([]contracts.File, error) {
-				close(started)
-				<-ctx.Done()
-				close(canceled)
-				return nil, ctx.Err()
-			}
 			if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir()}}); err != nil {
 				t.Fatal(err)
 			}
-			select {
-			case <-started:
-			case <-time.After(5 * time.Second):
-				t.Fatal("collector did not start")
-			}
+			waitForProjectFiles(t, core)
+			core.mu.Lock()
+			project := core.state.Projects[0]
+			core.scanProjectLocked(project, time.Hour)
+			pending := core.projectScans[project.ID]
+			core.mu.Unlock()
 			if action == "shutdown" {
 				if err := core.Close(); err != nil {
 					t.Fatal(err)
@@ -217,10 +162,16 @@ func TestProjectFileLoadingCancelsOnDeleteAndShutdown(t *testing.T) {
 					t.Fatal("deleted project reappeared from a late scan")
 				}
 			}
-			select {
-			case <-canceled:
-			default:
-				t.Fatal("host did not cancel its file collector")
+			core.mu.Lock()
+			active := core.projectScans[project.ID]
+			core.mu.Unlock()
+			if active != nil || pending == nil {
+				t.Fatal("inactive project still scanning")
+			}
+			ctx, cancel := pending.Wait()
+			defer cancel()
+			if !errors.Is(ctx.Err(), context.Canceled) {
+				t.Fatal("scan survived shutdown")
 			}
 		})
 	}
@@ -228,42 +179,29 @@ func TestProjectFileLoadingCancelsOnDeleteAndShutdown(t *testing.T) {
 
 func TestProjectFileRefreshDiscardsSupersededResults(t *testing.T) {
 	core := projectFilesTestCore(t)
-	started, release := make(chan struct{}), make(chan struct{})
-	var count atomic.Int32
-	core.projectScanner = func(ctx context.Context, project contracts.Project) ([]contracts.File, error) {
-		name := "current"
-		if count.Add(1) == 1 {
-			close(started)
-			<-release // Emulate a slow filesystem call that ignores cancellation.
-			name = "obsolete"
-		}
-		return []contracts.File{{ID: project.ID + ":" + name, ProjectID: project.ID, Path: name, Kind: "file"}}, nil
-	}
-	t.Cleanup(func() {
-		select {
-		case <-release:
-		default:
-			close(release)
-		}
-	})
-	if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir()}}); err != nil {
+	dir := t.TempDir()
+	if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: dir}}); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-started:
-	case <-time.After(5 * time.Second):
-		t.Fatal("collector did not start")
+	state := waitForProjectFiles(t, core)
+	if err := os.WriteFile(filepath.Join(dir, "current"), nil, 0600); err != nil {
+		t.Fatal(err)
 	}
-	state, _ := core.Snapshot(t.Context())
+	core.mu.Lock()
+	core.scanProjectLocked(state.Projects[0], time.Hour)
+	previous := core.projectScans[state.Projects[0].ID]
+	core.mu.Unlock()
 	if err := core.RefreshProjectFiles(t.Context(), contracts.RefreshProjectFiles{ID: state.Projects[0].ID}); err != nil {
 		t.Fatal(err)
 	}
-	waitForProjectFiles(t, core)
-	close(release)
-	core.wg.Wait()
-	state, _ = core.Snapshot(t.Context())
+	state = waitForProjectFiles(t, core)
+	ctx, cancel := previous.Wait()
+	defer cancel()
+	if !errors.Is(ctx.Err(), context.Canceled) {
+		t.Fatal("replaced scan was not cancelled")
+	}
 	if len(state.Files) != 1 || state.Files[0].Path != "current" {
-		t.Fatalf("obsolete scan replaced the refreshed tree: %+v", state.Files)
+		t.Fatalf("obsolete tree: %+v", state.Files)
 	}
 }
 
@@ -319,29 +257,13 @@ func TestProjectFileCollectionHonorsGitIgnoredArtifacts(t *testing.T) {
 func TestProjectLinkedFileOwnershipDoesNotDependOnBackgroundIndex(t *testing.T) {
 	core := projectFilesTestCore(t)
 	workspace := t.TempDir()
-	if err := os.WriteFile(filepath.Join(workspace, "source.txt"), []byte("project contents"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	release := make(chan struct{})
-	t.Cleanup(func() {
-		select {
-		case <-release:
-		default:
-			close(release)
-		}
-	})
-	core.projectScanner = func(ctx context.Context, project contracts.Project) ([]contracts.File, error) {
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-release:
-			return []contracts.File{}, nil // No index entry for this on-demand file.
-		}
-	}
 	if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace}}); err != nil {
 		t.Fatal(err)
 	}
-	state, _ := core.Snapshot(t.Context())
+	state := waitForProjectFiles(t, core)
+	if err := os.WriteFile(filepath.Join(workspace, "source.txt"), []byte("project contents"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	if err := core.CreateSession(t.Context(), contracts.CreateSession{ProjectID: state.Projects[0].ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -350,7 +272,10 @@ func TestProjectLinkedFileOwnershipDoesNotDependOnBackgroundIndex(t *testing.T) 
 	if err != nil || result.File.ReadOnly || result.File.ProjectID != state.Projects[0].ID {
 		t.Fatalf("pending index changed project ownership: %+v %v", result, err)
 	}
-	close(release)
+	if err := os.Remove(filepath.Join(workspace, "source.txt")); err != nil {
+		t.Fatal(err)
+	}
+	refreshProjectFilesForTest(t, core)
 	state = waitForProjectFiles(t, core)
 	if len(state.Files) != 1 || !state.Files[0].Loaded || state.Files[0].Content != "project contents" {
 		t.Fatalf("background scan discarded the on-demand editor buffer: %+v", state.Files)

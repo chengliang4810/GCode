@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -752,26 +754,9 @@ func TestPatchEntryOpsFollowTheProjectFileTree(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	projectID := state.Projects[0].ID
-	tree := func(changed bool) []contracts.File {
-		files := make([]contracts.File, 0, 21)
-		for i := range 20 {
-			files = append(files, projectFileFixture(projectID, i, i))
-		}
-		if !changed {
-			return files
-		}
-		files[0] = projectFileFixture(projectID, 0, 99)
-		return append(files[:19], projectFileFixture(projectID, 20, 20))
-	}
+	dir := state.Projects[0].Path
 	refreshProjectFilesForTest(t, core)
-	next := tree(false)
-	core.mu.Lock()
-	core.projectScanner = func(context.Context, contracts.Project) ([]contracts.File, error) {
-		return next, nil
-	}
-	core.mu.Unlock()
-
+	createTreeEntries(t, dir)
 	events, err := subscribeFrames(t, core, ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -805,9 +790,18 @@ func TestPatchEntryOpsFollowTheProjectFileTree(t *testing.T) {
 	}
 	assertPatchFileTree(t, "unchanged rescan", &view, core, ctx)
 
-	core.mu.Lock()
-	next = tree(true)
-	core.mu.Unlock()
+	if err := os.Remove(filepath.Join(dir, "file-19.go")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "file-20.go"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, "file-00.go")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "file-00.go"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	refreshProjectFilesForTest(t, core)
 	frames = drainPatchFrames(t, events, &view, seen)
 	if len(frames) != 1 || frames[0].Kind != "project.files.changed" {
@@ -841,11 +835,12 @@ func TestPatchEntryOpsFollowTheProjectFileTree(t *testing.T) {
 	}
 }
 
-func projectFileFixture(projectID string, index, version int) contracts.File {
-	name := fmt.Sprintf("file-%02d.go", index)
-	return contracts.File{
-		ID: projectID + ":dir/pkg/" + name, ProjectID: projectID,
-		Path: "dir/pkg/" + name, Name: name, Kind: "file", Version: uint64(version),
+func createTreeEntries(t *testing.T, dir string) {
+	t.Helper()
+	for i := range 20 {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("file-%02d.go", i)), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -1117,16 +1112,8 @@ func TestPatchEntryOpsKeepTheRemainingFramesUnderR1(t *testing.T) {
 	waitRunSettled(t, core, event.SessionID)
 	waitForProjectFiles(t, core)
 
-	projectID := base.Projects[0].ID
-	core.mu.Lock()
-	core.projectScanner = func(context.Context, contracts.Project) ([]contracts.File, error) {
-		files := make([]contracts.File, 20)
-		for i := range files {
-			files[i] = projectFileFixture(projectID, i, i)
-		}
-		return files, nil
-	}
-	core.mu.Unlock()
+	dir := base.Projects[0].Path
+	createTreeEntries(t, dir)
 	firstScan, firstScanBytes, _ := patchSiteFrame(t, core, "project.files.changed", func() {
 		refreshProjectFilesForTest(t, core)
 	})
@@ -1142,16 +1129,12 @@ func TestPatchEntryOpsKeepTheRemainingFramesUnderR1(t *testing.T) {
 	t.Logf("project.files.changed (first scan, 20 new files): %d B (the tree itself is %d B)",
 		firstScanBytes, section(scanned, contracts.DomainFiles))
 
-	core.mu.Lock()
-	core.projectScanner = func(context.Context, contracts.Project) ([]contracts.File, error) {
-		files := make([]contracts.File, 20)
-		for i := range files {
-			files[i] = projectFileFixture(projectID, i, i)
-		}
-		files[3] = projectFileFixture(projectID, 3, 42)
-		return files, nil
+	if err := os.Remove(filepath.Join(dir, "file-03.go")); err != nil {
+		t.Fatal(err)
 	}
-	core.mu.Unlock()
+	if err := os.Mkdir(filepath.Join(dir, "file-03.go"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	changed, changedBytes, _ := patchSiteFrame(t, core, "project.files.changed", func() {
 		refreshProjectFilesForTest(t, core)
 	})

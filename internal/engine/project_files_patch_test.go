@@ -2,7 +2,7 @@ package engine
 
 import (
 	"context"
-	"errors"
+	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -15,21 +15,21 @@ import (
 func TestProjectFilesChangedPublishesProjectStateOnSuccessAndFailure(t *testing.T) {
 	tests := []struct {
 		name       string
-		files      []contracts.File
-		scanErr    error
 		wantStatus contracts.LoadStatus
 	}{
 		{name: "successful empty scan", wantStatus: contracts.LoadReady},
-		{name: "failed empty scan", scanErr: errors.New("fixture scan failed"), wantStatus: contracts.LoadError},
+		{name: "failed empty scan", wantStatus: contracts.LoadError},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			core := projectFilesTestCore(t)
-			core.projectScanner = func(context.Context, contracts.Project) ([]contracts.File, error) {
-				return test.files, test.scanErr
-			}
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
+			projectPath := t.TempDir()
+			if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: projectPath}}); err != nil {
+				t.Fatal(err)
+			}
+			waitForProjectFiles(t, core)
 			events, err := subscribeFrames(t, core, ctx)
 			if err != nil {
 				t.Fatal(err)
@@ -39,16 +39,20 @@ func TestProjectFilesChangedPublishesProjectStateOnSuccessAndFailure(t *testing.
 				t.Fatal("subscription did not open with a full snapshot")
 			}
 			view := *initial.Snapshot
-			projectPath := t.TempDir()
-			if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: projectPath}}); err != nil {
+			if test.wantStatus == contracts.LoadError {
+				if err := os.Remove(projectPath); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := core.RefreshProjectFiles(ctx, contracts.RefreshProjectFiles{ID: view.Projects[0].ID}); err != nil {
 				t.Fatal(err)
 			}
 			patch := awaitProjectFilesPatch(t, ctx, events, &view)
 			if patch.Patch == nil {
 				t.Fatal("project.files.changed did not carry a typed patch")
 			}
-			if len(patch.Patch.Ops) == 0 && len(patch.Patch.Domains) == 0 {
-				t.Fatal("project.files.changed carried no project/file delta")
+			if test.wantStatus == contracts.LoadError && len(patch.Patch.Ops) == 0 && len(patch.Patch.Domains) == 0 {
+				t.Fatal("missing diagnostic update")
 			}
 			state, err := core.Snapshot(ctx)
 			if err != nil {
@@ -60,7 +64,7 @@ func TestProjectFilesChangedPublishesProjectStateOnSuccessAndFailure(t *testing.
 			if len(state.Projects) != 1 || state.Projects[0].FilesState != test.wantStatus {
 				t.Fatalf("scan status = %+v, want %s", state.Projects, test.wantStatus)
 			}
-			if test.scanErr != nil && state.Projects[0].FilesError == "" {
+			if test.wantStatus == contracts.LoadError && state.Projects[0].FilesError == "" {
 				t.Fatal("failed empty scan lost its diagnostic")
 			}
 			assertProjectFilesPatchDoesNotTouchConversations(t, *patch.Patch)

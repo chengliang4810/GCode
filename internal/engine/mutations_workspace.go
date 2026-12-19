@@ -79,10 +79,7 @@ func (e *Engine) DeleteProject(ctx context.Context, command contracts.DeleteProj
 					}
 				}
 			}
-			if scan := e.projectScans[command.ID]; scan != nil {
-				scan.cancel()
-				delete(e.projectScans, command.ID)
-			}
+			e.projectScans.Cancel(command.ID)
 		}
 		return tx.commit(contracts.Event{Kind: contracts.EventStateChanged})
 	})

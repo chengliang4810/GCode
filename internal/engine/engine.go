@@ -105,8 +105,7 @@ type Engine struct {
 	flushDone         chan struct{}
 	runtimes          map[string]*sessions.Runtime
 	sessionTools      map[string]*sessionToolSet
-	projectScans      map[string]*projectScan
-	projectScanner    func(context.Context, contracts.Project) ([]contracts.File, error)
+	projectScans      workspace.Scans
 	// background is canceled when the host closes; asynchronous hooks use it
 	// because they outlive the turn that started them.
 	background     context.Context
@@ -136,8 +135,7 @@ func Open(options Options) (*Engine, error) {
 	}
 	e.modelChecks, e.modelCheckResults = map[string]*modelCheckRun{}, map[string]contracts.ModelCheck{}
 	e.modelFetchRuns, e.modelFetchResults = map[string]*modelFetchRun{}, map[string]contracts.ModelFetch{}
-	e.projectScans = map[string]*projectScan{}
-	e.projectScanner = workspace.Scan
+	e.projectScans = workspace.Scans{}
 	e.naming = map[string]*namingRun{}
 	if err := os.MkdirAll(filepath.Join(options.Storage.ConfigDirectory(), "skills"), 0700); err != nil {
 		return nil, err
@@ -351,9 +349,7 @@ func (e *Engine) Close() error {
 func (e *Engine) shutdown() error {
 	e.mu.Lock()
 	e.closed = true
-	for _, scan := range e.projectScans {
-		scan.cancel()
-	}
+	e.projectScans.Close()
 	e.catalogCancel()
 	close(e.done)
 	for _, check := range e.modelChecks {
