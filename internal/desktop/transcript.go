@@ -12,6 +12,7 @@ import (
 	"gcode/internal/designsystem"
 	"gcode/internal/transcript"
 	"gcode/internal/workbench"
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -273,11 +274,7 @@ func (a *App) activityGroup(row transcriptRow, message contracts.Message, status
 			// reused painting would keep whichever backdrop it was made with.
 			ui.Watch(func() ui.Rect { return scroll.viewport().bounds }, func(_, _ ui.Rect) { trigger.Repaint() })
 		}
-		trigger.Draw(func(p *ui.Painter, bounds ui.Rect) {
-			if heldAtTop(bounds, root.Bounds(), a.groupViewport(scroll)) {
-				p.Fill(bounds, a.palette.Background, 0)
-			}
-		})
+		trigger.Material(activityStickyBackdrop{a: a, root: root, scroll: scroll, vibrant: c.Vibrancy()})
 		if statusSession != "" {
 			activityLabel, groupLabel := a.activityStatusLabel(statusSession), tr("Activity: ")+summary
 			trigger.Label(func() string {
@@ -394,6 +391,39 @@ func heldAtTop(header, group, viewport ui.Rect) bool {
 		return false
 	}
 	return header.Y > group.Y && header.Y <= viewport.Y+transcriptStickyTolerance
+}
+
+// activityStickyBlur is how much the held activity group header blurs the
+// rows scrolling under it, in DIPs, where the shell is glass.
+const activityStickyBlur = float32(12)
+
+// activityStickyBackdrop is an activity group header's backdrop. In the list
+// it paints nothing; held at the top it hides the rows scrolling under it.
+// Where the shell is glass over the window material, the page shows through
+// a progressive blur fading out down the header, so the band has no colour
+// of its own to stand out against the page's glass and artwork. Where the
+// shell is opaque the band takes the shell's own fill, the colour the
+// window's root paints — not the darker window background.
+type activityStickyBackdrop struct {
+	a       *App
+	root    ui.Element
+	scroll  *transcriptScroll
+	vibrant ui.Reader[bool]
+}
+
+func (m activityStickyBackdrop) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
+	if !heldAtTop(box, m.root.Bounds(), m.a.groupViewport(m.scroll)) {
+		return
+	}
+	surface := m.a.state.Settings.Appearance.Surface
+	vibrant := ui.Untrack(m.vibrant.Get)
+	if design.Frost(m.a.palette, surface, vibrant) && !p.Preferences().ReduceTransparency {
+		(glass.Blur{Radius: activityStickyBlur, Mask: &ui.LinearGradient{
+			From: style.RGB(0, 0, 0), To: style.Transparent, Angle: 180,
+		}}).PaintMaterial(p, box, radii)
+		return
+	}
+	p.Fill(box, m.a.palette.Shell, 0)
 }
 
 func activityMotionAt(starts []time.Time, index, count int, now time.Time, still bool) activityRowMotion {
