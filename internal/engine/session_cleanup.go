@@ -31,7 +31,7 @@ func (e *Engine) newSessionCleanupLocked(session contracts.Session) sessionClean
 		Attachments: make(map[string]string),
 	}}
 	if _, dirty := e.journal.Dirty[session.ID]; dirty && e.journal.Transcripts.Loaded(session.ID) {
-		live := e.liveCleanupRecordLocked(session.ID)
+		live := e.journal.LiveRecord(session.ID)
 		job.Outputs = append(job.Outputs, sessionstore.ToolOutputFiles(live)...)
 		candidates = append(candidates, sessionstore.AttachmentIDsInRecord(live, sessionstore.AttachmentIDs(e.state.Attachments))...)
 	}
@@ -160,7 +160,7 @@ func (e *Engine) cleanUnreferencedSessionAssets(outputs []string, attachments ma
 			keepAttachments[id] = true
 		}
 		if _, dirty := e.journal.Dirty[id]; dirty && e.journal.Transcripts.Loaded(id) {
-			live := e.liveCleanupRecordLocked(id)
+			live := e.journal.LiveRecord(id)
 			keep(sessionstore.ToolOutputFiles(live), sessionstore.AttachmentIDsInRecord(live, ids))
 		}
 	}
@@ -173,7 +173,7 @@ func (e *Engine) cleanUnreferencedSessionAssets(outputs []string, attachments ma
 		if keepAttachments[id] {
 			continue
 		}
-		if err := e.removeAttachmentFile(root, id); err != nil {
+		if err := e.uploads().Remove(root, id); err != nil {
 			return false
 		}
 	}

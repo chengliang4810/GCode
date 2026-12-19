@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
@@ -68,15 +69,36 @@ func AttachmentIDsInRecord(record any, candidates []string) []string {
 	return referenced
 }
 
-func ManagedResourceComponent(value string) bool {
-	if value == "" || value == "." || value == ".." {
-		return false
-	}
-	for _, char := range value {
-		if char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9' || char == '-' || char == '_' || char == '.' {
+func (e *Repository) AttachmentReferenced(ctx context.Context, attachmentID string) (bool, error) {
+	for _, session := range e.state.Sessions {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		refs := e.Images[session.ID]
+		if slices.Contains(refs.Attachments, attachmentID) || slices.Contains(refs.Queued, attachmentID) {
+			return true, nil
+		}
+		if _, dirty := e.Dirty[session.ID]; !dirty || !e.Transcripts.Loaded(session.ID) {
 			continue
 		}
-		return false
+		if len(AttachmentIDsInRecord(e.LiveRecord(session.ID), []string{attachmentID})) > 0 {
+			return true, nil
+		}
 	}
-	return true
+	return false, nil
+}
+
+func (e *Repository) LiveRecord(sessionID string) Record {
+	disk := Record{Messages: e.state.Messages[sessionID], History: e.Transcripts[sessionID].History, Context: e.Transcripts[sessionID].Context}
+	for _, run := range e.state.Runs {
+		if run.SessionID == sessionID {
+			disk.Runs = append(disk.Runs, run)
+		}
+	}
+	for _, queued := range e.state.Queue {
+		if queued.SessionID == sessionID {
+			disk.Queue = append(disk.Queue, queued)
+		}
+	}
+	return disk
 }

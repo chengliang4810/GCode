@@ -1,287 +1,88 @@
 package engine
 
 import (
-	"bytes"
 	"context"
-	"encoding/base64"
 	"errors"
-	"fmt"
+	"slices"
+
 	"gcode/internal/attachmentio"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
-	sessionstore "gcode/internal/session/store"
-	"gcode/internal/storage"
-	"image"
-	_ "image/gif"
-	_ "image/jpeg"
-	_ "image/png"
-	"io"
-	"net/http"
-	"os"
-	"path/filepath"
-	"slices"
-	"strings"
+	"gcode/internal/workspace"
 )
 
-func (e *Engine) ImportAttachments(ctx context.Context, request contracts.AttachmentImportRequest) ([]contracts.Attachment, error) {
-	if err := ctx.Err(); err != nil {
+func (e *Engine) uploads() workspace.Uploads {
+	return workspace.Uploads{Roots: e.storage, Files: e.Files}
+}
+
+func (e *Engine) attachmentRootLocked(ctx context.Context, id string) (string, error) {
+	if err := e.checkLocked(ctx); err != nil {
+		return "", err
+	}
+	if id == "" {
+		return e.storage.ActiveRootID(), nil
+	}
+	index := e.state.SessionIndex(id)
+	if index < 0 {
+		return "", errors.New("source session not found")
+	}
+	return e.state.Sessions[index].StorageRootID, nil
+}
+
+func (e *Engine) ImportAttachments(ctx context.Context, request contracts.AttachmentImportRequest) (items []contracts.Attachment, err error) {
+	e.mu.Lock()
+	root, err := e.attachmentRootLocked(ctx, request.SessionID)
+	if err != nil {
+		e.mu.Unlock()
 		return nil, err
 	}
-	files, err := attachmentio.Plan(request)
+	e.wg.Add(1)
+	e.mu.Unlock()
+	defer e.wg.Done()
+	batch, err := e.uploads().Stage(ctx, root, request.Clone())
 	if err != nil {
 		return nil, err
 	}
-	request = request.Clone()
-	type stagedFile struct {
-		name  string
-		data  []byte
-		index int
-	}
-	var staged []stagedFile
-	attachments := make([]contracts.Attachment, len(files))
-	remaining := int64(contracts.MaxAttachmentBatchBytes)
-	if request.Clipboard != nil {
-		remaining -= int64(len(request.Clipboard.Data))
-	}
-	for index, file := range files {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		if file.Reference {
-			attachments[index] = contracts.Attachment{
-				ID: contracts.NewID("attachment"), Name: file.Name, LocalPath: file.Path, Size: file.Size, Status: "ready",
-			}
-			continue
-		}
-		f, size, err := attachmentio.Open(file, remaining)
-		if err != nil {
-			return nil, err
-		}
-		data, readErr := attachmentio.Read(f, size, min(remaining, int64(contracts.MaxAttachmentBytes)))
-		_ = f.Close()
-		if readErr != nil {
-			return nil, readErr
-		}
-		remaining -= int64(len(data))
-		staged = append(staged, stagedFile{name: file.Name, data: data, index: index})
-	}
-	if request.Clipboard != nil {
-		data := request.Clipboard.Data
-		staged = append(staged, stagedFile{name: request.Clipboard.Name, data: data, index: len(attachments)})
-		attachments = append(attachments, contracts.Attachment{})
-	}
+	defer func() { err = errors.Join(err, batch.Close()) }()
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if err := e.checkLocked(ctx); err != nil {
-		return nil, err
-	}
-	rootID := e.storage.ActiveRootID()
-	if request.SessionID != "" {
-		index := e.state.SessionIndex(request.SessionID)
-		if index < 0 {
-			return nil, errors.New("source session not found")
-		}
-		session := e.state.Sessions[index]
-		rootID = session.StorageRootID
-	}
-	var uploads *os.Root
-	for index := range attachments {
-		attachments[index].StorageRootID = rootID
-	}
-	var paths []string
-	cleanup := func() {
-		if uploads != nil {
-			for _, path := range paths {
-				_ = uploads.Remove(path)
-			}
-		}
-	}
-	err = e.withStateUnlocked(true, func() error {
-		if len(staged) == 0 {
-			return nil
-		}
-		directory, err := e.storage.Resolve(rootID)
-		if err != nil {
-			return err
-		}
-		uploads, err = attachmentio.EnsureUploads(directory)
-		if err != nil {
-			return err
-		}
-		for _, file := range staged {
-			key := contracts.NewID("attachment")
-			// Keep common file extensions so agent tools can select the right reader.
-			if ext := filepath.Ext(file.name); sessionstore.ManagedResourceComponent(ext) {
-				key += ext
-			}
-			mime := http.DetectContentType(file.data)
-			item := contracts.Attachment{ID: key, StorageRootID: rootID, Name: file.name, MIME: mime, Size: int64(len(file.data)), Status: "ready", AssetRef: attachmentio.ManagedRef(rootID, key)}
-			if strings.HasPrefix(mime, "image/") {
-				config, _, err := image.DecodeConfig(bytes.NewReader(file.data))
-				if err != nil {
-					cleanup()
-					return err
-				}
-				if config.Width > contracts.MaxAttachmentImageDimension || config.Height > contracts.MaxAttachmentImageDimension || config.Width*config.Height > contracts.MaxAttachmentImagePixels {
-					cleanup()
-					return errors.New("image dimensions are too large")
-				}
-				item.Width, item.Height = config.Width, config.Height
-			}
-			target, err := uploads.OpenFile(key, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-			if err != nil {
-				cleanup()
-				return err
-			}
-			paths = append(paths, key)
-			_, writeErr := target.Write(file.data)
-			closeErr := target.Close()
-			if err := errors.Join(writeErr, closeErr); err != nil {
-				cleanup()
-				return err
-			}
-			attachments[file.index] = item
-		}
-		return nil
-	})
-	if uploads != nil {
-		defer uploads.Close()
-	}
+	current, err := e.attachmentRootLocked(ctx, request.SessionID)
 	if err != nil {
 		return nil, err
 	}
-	before := len(e.state.Attachments)
-	e.state.Attachments = append(e.state.Attachments, attachments...)
-	if err := e.persistLocked(); err != nil {
-		e.state.Attachments = e.state.Attachments[:before]
-		cleanup()
+	if current != root {
+		return nil, errors.New("attachment storage changed during import")
+	}
+	before := e.state.Attachments
+	e.state.Attachments = append(e.state.Attachments, batch.Items...)
+	if err = e.persistLocked(); err != nil {
+		e.state.Attachments = before
 		return nil, err
 	}
+	batch.Commit()
 	e.publishLocked(contracts.Event{Kind: contracts.EventAttachmentsImported})
-	return attachments, nil
+	return batch.Items, nil
 }
 
 func (e *Engine) ReadResource(ctx context.Context, ref string) ([]byte, error) {
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	if err := e.checkLocked(ctx); err != nil {
+		e.mu.Unlock()
 		return nil, err
 	}
-	var data []byte
-	err := e.withStateUnlocked(true, func() error {
-		var err error
-		data, err = e.resourceLocked(ref)
-		return err
-	})
-	return data, err
+	e.wg.Add(1)
+	e.mu.Unlock()
+	defer e.wg.Done()
+	return e.uploads().Read(ref)
 }
-func (e *Engine) resourceLocked(ref string) ([]byte, error) {
-	file, err := e.openResourceLocked(ref)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	return readManagedResource(file)
-}
-
-func readManagedResource(file io.Reader) ([]byte, error) {
-	data, err := io.ReadAll(io.LimitReader(file, contracts.MaxAttachmentBytes+1))
-	if len(data) > contracts.MaxAttachmentBytes {
-		return nil, errors.New("managed resource exceeds size limit")
-	}
-	return data, err
-}
-
-// Open through os.Root before exposing a host path, preserving the same
-// registered-root and symlink boundary used by resource reads.
-func (e *Engine) openResourceLocked(ref string) (*os.File, error) {
-	if !strings.HasPrefix(ref, attachmentio.ManagedPrefix) {
-		return nil, errors.New("unknown resource")
-	}
-	parts := strings.Split(strings.TrimPrefix(ref, attachmentio.ManagedPrefix), "/")
-	if len(parts) != 2 || !sessionstore.ManagedResourceComponent(parts[0]) || !sessionstore.ManagedResourceComponent(parts[1]) {
-		return nil, errors.New("invalid managed resource")
-	}
-	directory, err := e.storage.Resolve(parts[0])
-	if err != nil {
-		return nil, err
-	}
-	root, err := os.OpenRoot(directory)
-	if err != nil {
-		return nil, err
-	}
-	defer root.Close()
-	uploads, err := attachmentio.OpenUploads(root)
-	if err != nil {
-		return nil, err
-	}
-	defer uploads.Close()
-	file, size, err := e.OpenFile(uploads, parts[1])
-	if err != nil {
-		return nil, err
-	}
-	if size > contracts.MaxAttachmentBytes {
-		_ = file.Close()
-		return nil, errors.New("managed resource exceeds size limit")
-	}
-	return file, nil
-}
-
 func (e *Engine) inputMessageLocked(text string, attachments []contracts.Attachment) (model.Message, error) {
 	var message model.Message
 	err := e.withStateUnlocked(false, func() error {
 		var err error
-		message, err = e.inputMessage(text, attachments)
+		message, err = e.uploads().Input(text, attachments, e.state.Attachments)
 		return err
 	})
 	return message, err
-}
-
-// The transaction gate keeps the attachment catalog stable during resource I/O.
-func (e *Engine) inputMessage(text string, attachments []contracts.Attachment) (model.Message, error) {
-	message := model.Message{Role: "user", Text: text, UserInput: true, InputIDs: []string{contracts.NewID("input")}}
-	if len(attachments) > contracts.MaxAttachmentCount {
-		return message, errors.New("too many attachments")
-	}
-	for _, input := range attachments {
-		var stored *contracts.Attachment
-		for i := range e.state.Attachments {
-			if e.state.Attachments[i].ID == input.ID {
-				stored = &e.state.Attachments[i]
-				break
-			}
-		}
-		if stored == nil {
-			return message, errors.New("attachment not found")
-		}
-		if stored.LocalPath != "" {
-			message.Text += fmt.Sprintf("\n\n<attachment name=%q path=%q />", stored.Name, stored.LocalPath)
-			continue
-		}
-		file, err := e.openResourceLocked(stored.AssetRef)
-		if err != nil {
-			return message, err
-		}
-		path := file.Name()
-		isImage := strings.HasPrefix(stored.MIME, "image/")
-		var data []byte
-		if isImage {
-			data, err = readManagedResource(file)
-		}
-		if err := errors.Join(err, file.Close()); err != nil {
-			return message, err
-		}
-		if isImage {
-			message.Images = append(message.Images, (model.Image{
-				MIME: stored.MIME, Data: base64.StdEncoding.EncodeToString(data),
-				Width: stored.Width, Height: stored.Height,
-			}).WithCachedHashes())
-			message.Text += fmt.Sprintf("\n\n<attachment name=%q path=%q image=%q />", stored.Name, path, "original")
-		} else {
-			message.Text += fmt.Sprintf("\n\n<attachment name=%q path=%q />", stored.Name, path)
-		}
-	}
-	return message, nil
 }
 
 // releaseAttachment releases an explicitly discarded draft import only when no
@@ -300,7 +101,7 @@ func (e *Engine) releaseAttachment(ctx context.Context, attachmentID string) err
 		return nil
 	}
 	item := e.state.Attachments[index]
-	used, err := e.attachmentReferencedLocked(ctx, item.ID)
+	used, err := e.journal.AttachmentReferenced(ctx, item.ID)
 	if err != nil {
 		return err
 	}
@@ -314,76 +115,11 @@ func (e *Engine) releaseAttachment(ctx context.Context, attachmentID string) err
 		return err
 	}
 	if item.AssetRef == attachmentio.ManagedRef(item.StorageRootID, item.ID) {
-		if err := e.removeAttachmentFile(item.StorageRootID, item.ID); err != nil {
+		if err := e.uploads().Remove(item.StorageRootID, item.ID); err != nil {
 			e.state.Attachments = before
 			return errors.Join(err, e.persistLocked())
 		}
 	}
 	e.publishLocked(contracts.Event{Kind: contracts.EventAttachmentsReleased, ResourceID: item.ID})
 	return nil
-}
-
-func (e *Engine) attachmentReferencedLocked(ctx context.Context, attachmentID string) (bool, error) {
-	for _, session := range e.state.Sessions {
-		if err := ctx.Err(); err != nil {
-			return false, err
-		}
-		refs := e.journal.Images[session.ID]
-		if slices.Contains(refs.Attachments, attachmentID) || slices.Contains(refs.Queued, attachmentID) {
-			return true, nil
-		}
-		if _, dirty := e.journal.Dirty[session.ID]; !dirty || !e.journal.Transcripts.Loaded(session.ID) {
-			continue
-		}
-		if len(sessionstore.AttachmentIDsInRecord(e.liveCleanupRecordLocked(session.ID), []string{attachmentID})) > 0 {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
-func (e *Engine) liveCleanupRecordLocked(sessionID string) sessionstore.Record {
-	disk := sessionstore.Record{Messages: e.state.Messages[sessionID], History: e.journal.Transcripts[sessionID].History, Context: e.journal.Transcripts[sessionID].Context}
-	for _, run := range e.state.Runs {
-		if run.SessionID == sessionID {
-			disk.Runs = append(disk.Runs, run)
-		}
-	}
-	for _, queued := range e.state.Queue {
-		if queued.SessionID == sessionID {
-			disk.Queue = append(disk.Queue, queued)
-		}
-	}
-	return disk
-}
-
-func (e *Engine) removeAttachmentFile(rootID, id string) error {
-	if !strings.HasPrefix(id, "attachment-") || !sessionstore.ManagedResourceComponent(id) {
-		return errors.New("invalid managed upload name")
-	}
-	directory, err := e.storage.Resolve(rootID)
-	if err != nil {
-		return err
-	}
-	root, err := os.OpenRoot(directory)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	uploads, err := attachmentio.OpenUploads(root)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	defer uploads.Close()
-	info, err := uploads.Lstat(id)
-	if errors.Is(err, os.ErrNotExist) || err == nil && !info.Mode().IsRegular() {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	return storage.RemoveRoot(uploads, id)
 }

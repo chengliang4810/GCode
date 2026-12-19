@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"gcode/internal/accounting"
 	"gcode/internal/applog"
+	"gcode/internal/attachmentio"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 	sessions "gcode/internal/session"
@@ -123,7 +124,7 @@ func (e *Repository) Load() error {
 			}
 		}
 		for item, root := range job.Attachments {
-			if _, ok := e.storage.Root(root); !ok || !strings.HasPrefix(item, "attachment-") || !ManagedResourceComponent(item) {
+			if _, ok := e.storage.Root(root); !ok || !strings.HasPrefix(item, "attachment-") || !attachmentio.ValidComponent(item) {
 				return errors.New("invalid pending conversation cleanup attachment")
 			}
 		}
