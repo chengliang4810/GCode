@@ -143,16 +143,18 @@ func TestContextUsageKeepsPreviousWindowUntilNewModelReportsInput(t *testing.T) 
 		wantWindow uint64
 		tokens     string
 	}{
-		{agent.Event{Kind: "message.start"}, 1000000, 0, "unknown"},
-		{agent.Event{Kind: "message.end"}, 1000000, 1000000, "unknown"},
-		{agent.Event{Kind: "message.end", Usage: model.Usage{Known: true, Input: 329000}}, 1000000, 1000000, "329000"},
-		{agent.Event{Kind: "context.compacting"}, 200000, 1000000, "329000"},
-		{agent.Event{Kind: "message.start"}, 200000, 1000000, "329000"},
-		{agent.Event{Kind: "message.end", Usage: model.Usage{Output: 10}}, 200000, 1000000, "329000"},
-		{agent.Event{Kind: "message.end", Usage: model.Usage{Known: true, Input: 17000}}, 200000, 200000, "17000"},
+		{agent.MessageStarted{}, 1000000, 0, "unknown"},
+		{agent.MessageEnded{}, 1000000, 1000000, "unknown"},
+		{agent.MessageEnded{Usage: model.Usage{Known: true, Input: 329000}}, 1000000, 1000000, "329000"},
+		{nil, 200000, 1000000, "329000"},
+		{agent.MessageStarted{}, 200000, 1000000, "329000"},
+		{agent.MessageEnded{Usage: model.Usage{Output: 10}}, 200000, 1000000, "329000"},
+		{agent.MessageEnded{Usage: model.Usage{Known: true, Input: 17000}}, 200000, 200000, "17000"},
 	} {
 		run.model.ContextWindow = step.window
-		if err := core.applyAgentEventLocked(sessionID, runID, &current, step.event, nil, nil); err != nil {
+		if step.event == nil {
+			core.setCompactingLocked(sessionID, runID, true, "")
+		} else if err := core.applyAgentEventLocked(sessionID, runID, &current, step.event, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 		usage := core.state.ContextUsage[sessionID]
@@ -161,7 +163,7 @@ func TestContextUsageKeepsPreviousWindowUntilNewModelReportsInput(t *testing.T) 
 			window = *usage.Window
 		}
 		if window != step.wantWindow || contextInput(usage.Tokens) != step.tokens {
-			t.Fatalf("%s: usage=%s/%d, want %s/%d", step.event.Kind, contextInput(usage.Tokens), window, step.tokens, step.wantWindow)
+			t.Fatalf("%T: usage=%s/%d, want %s/%d", step.event, contextInput(usage.Tokens), window, step.tokens, step.wantWindow)
 		}
 	}
 }

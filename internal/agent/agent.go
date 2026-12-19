@@ -34,20 +34,6 @@ type Model interface {
 	Stream(context.Context, model.Request, func(model.Delta) error) (model.Result, error)
 }
 
-type Event struct {
-	Kind        string
-	Text        string
-	Reasoning   string
-	Call        model.Call
-	DisplayName string
-	Output      string
-	// Data is the same typed result the tool returned, for hosts that project
-	// structured fields. It is in-process only and never serialized here.
-	Data  any
-	Error bool
-	Usage model.Usage
-}
-
 type Options struct {
 	Model          Model
 	PrepareRequest func(context.Context, model.Request, error) (model.Request, error)
@@ -242,11 +228,11 @@ func Run(ctx context.Context, options Options) (runErr error) {
 				return err
 			}
 		}
-		startEvent := "message.start"
+		var startEvent Event = MessageStarted{}
 		if overflowErr != nil {
-			startEvent = "message.retry"
+			startEvent = MessageRetry{}
 		}
-		if err := options.Emit(Event{Kind: startEvent}); err != nil {
+		if err := options.Emit(startEvent); err != nil {
 			return err
 		}
 		result, err := streamResponse(ctx, options, request)
@@ -267,7 +253,7 @@ func Run(ctx context.Context, options Options) (runErr error) {
 			return err
 		}
 		request.ContextChange = ""
-		if err := options.Emit(Event{Kind: "message.end", Usage: result.Usage}); err != nil {
+		if err := options.Emit(MessageEnded{Usage: result.Usage}); err != nil {
 			return err
 		}
 		if result.Message.Text != "" {
@@ -276,7 +262,7 @@ func Run(ctx context.Context, options Options) (runErr error) {
 				return err
 			}
 			if display.DisplayContent != nil {
-				if err := options.Emit(Event{Kind: "message.display", Text: *display.DisplayContent}); err != nil {
+				if err := options.Emit(MessageDisplay{Text: *display.DisplayContent}); err != nil {
 					return err
 				}
 			}
@@ -383,8 +369,8 @@ func hookUUID() string {
 func streamResponse(ctx context.Context, options Options, request model.Request) (model.Result, error) {
 	return options.Model.Stream(ctx, request, func(delta model.Delta) error {
 		if delta.Retry != nil {
-			return options.Emit(Event{Kind: "message.retry"})
+			return options.Emit(MessageRetry{})
 		}
-		return options.Emit(Event{Kind: "message.delta", Text: delta.Text, Reasoning: delta.Reasoning})
+		return options.Emit(MessageDelta{Text: delta.Text, Reasoning: delta.Reasoning})
 	})
 }

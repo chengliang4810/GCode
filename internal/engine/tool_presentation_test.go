@@ -76,9 +76,9 @@ func TestToolPresentationKeepsMCPDisplayNamesAndUpdatedInputs(t *testing.T) {
 	call := model.Call{ID: "mcp-call", Name: "mcp__plugin_files_service__read_text", Arguments: `{"path":"first.md"}`}
 	current := ""
 	for _, event := range []agent.Event{
-		{Kind: "message.start"},
-		{Kind: "tool.start", Call: call, DisplayName: "文件服务: 读取文本"},
-		{Kind: "tool.input.changed", Call: model.Call{ID: call.ID, Name: call.Name, Arguments: `{"path":"second.md"}`}},
+		agent.MessageStarted{},
+		agent.ToolStarted{Call: call, DisplayName: "文件服务: 读取文本"},
+		agent.ToolInputChanged{Call: model.Call{ID: call.ID, Name: call.Name, Arguments: `{"path":"second.md"}`}},
 	} {
 		if err := core.applyAgentEventLocked("session", "run", &current, event, nil, nil); err != nil {
 			t.Fatal(err)
@@ -153,9 +153,9 @@ func TestTaskOutputPresentationFollowsCommandAndSubagentResults(t *testing.T) {
 			}
 			current := ""
 			for _, event := range []agent.Event{
-				{Kind: "message.start"},
-				{Kind: "tool.start", Call: call},
-				{Kind: "tool.end", Call: call, Data: data, Output: "raw protocol envelope"},
+				agent.MessageStarted{},
+				agent.ToolStarted{Call: call},
+				agent.ToolEnded{Call: call, Data: data, Output: "raw protocol envelope"},
 			} {
 				if err := core.applyAgentEventLocked("session", "run", &current, event, nil, nil); err != nil {
 					t.Fatal(err)

@@ -18,12 +18,12 @@ import (
 func TestToolEventsRejectRetiredRunOwnership(t *testing.T) {
 	core, current := newChangeCore(t, t.TempDir())
 	core.runs["session"] = &activeRun{id: "replacement"}
-	err := core.applyAgentEvent("session", "run", current, agent.Event{Kind: "tool.start", Call: model.Call{ID: "stale", Name: "shell", Arguments: `{"command":"echo"}`}})
+	err := core.applyAgentEvent("session", "run", current, agent.ToolStarted{Call: model.Call{ID: "stale", Name: "shell", Arguments: `{"command":"echo"}`}})
 	if err != context.Canceled || len(core.state.Messages["session"][0].Blocks) != 0 {
 		t.Fatalf("retired worker mutated the replacement run: %v", err)
 	}
 	delete(core.runs, "session")
-	if err := core.applyAgentEvent("session", "run", current, agent.Event{Kind: "message.delta", Text: "late"}); err != context.Canceled {
+	if err := core.applyAgentEvent("session", "run", current, agent.MessageDelta{Text: "late"}); err != context.Canceled {
 		t.Fatal("retired worker without owner was accepted")
 	}
 }
@@ -41,7 +41,7 @@ func newChangeCore(t *testing.T, dir string) (*Engine, *string) {
 		subs: map[uint64]chan contracts.Event{}, done: make(chan struct{}),
 	}
 	current := ""
-	if err := core.applyAgentEvent("session", "run", &current, agent.Event{Kind: "message.start"}); err != nil {
+	if err := core.applyAgentEvent("session", "run", &current, agent.MessageStarted{}); err != nil {
 		t.Fatal(err)
 	}
 	return core, &current
@@ -59,9 +59,9 @@ func applyChangeEvent(t *testing.T, core *Engine, current *string, event agent.E
 func runExecTool(t *testing.T, core *Engine, current *string, callID string, write func()) {
 	t.Helper()
 	call := model.Call{ID: callID, Name: "shell", Arguments: `{"command":"write"}`}
-	applyChangeEvent(t, core, current, agent.Event{Kind: "tool.start", Call: call})
+	applyChangeEvent(t, core, current, agent.ToolStarted{Call: call})
 	write()
-	applyChangeEvent(t, core, current, agent.Event{Kind: "tool.end", Call: call, Output: "ok"})
+	applyChangeEvent(t, core, current, agent.ToolEnded{Call: call, Output: "ok"})
 }
 
 func TestChangeCaptureRecordsShellWritesAndRemovals(t *testing.T) {
@@ -140,11 +140,11 @@ func TestChangeCaptureKeepsWriteAndEditBehaviour(t *testing.T) {
 				}
 			}
 			call := model.Call{ID: "call-edit", Name: test.tool, Arguments: test.arguments}
-			applyChangeEvent(t, core, current, agent.Event{Kind: "tool.start", Call: call})
+			applyChangeEvent(t, core, current, agent.ToolStarted{Call: call})
 			if err := os.WriteFile(path, []byte(test.after), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			applyChangeEvent(t, core, current, agent.Event{Kind: "tool.end", Call: call, Output: "ok"})
+			applyChangeEvent(t, core, current, agent.ToolEnded{Call: call, Output: "ok"})
 			if len(core.state.Changes) != 1 {
 				t.Fatalf("%s produced %d changes: %+v", test.tool, len(core.state.Changes), core.state.Changes)
 			}
@@ -172,11 +172,11 @@ func TestChangeCaptureReplacesRepeatedWritesInOneTurn(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	applyChangeEvent(t, core, current, agent.Event{Kind: "tool.start", Call: model.Call{ID: "call-write", Name: "write", Arguments: `{"path":"out.txt","content":"two\n"}`}})
+	applyChangeEvent(t, core, current, agent.ToolStarted{Call: model.Call{ID: "call-write", Name: "write", Arguments: `{"path":"out.txt","content":"two\n"}`}})
 	if err := os.WriteFile(path, []byte("two\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	applyChangeEvent(t, core, current, agent.Event{Kind: "tool.end", Call: model.Call{ID: "call-write", Name: "write"}, Output: "ok"})
+	applyChangeEvent(t, core, current, agent.ToolEnded{Call: model.Call{ID: "call-write", Name: "write"}, Output: "ok"})
 	runExecTool(t, core, current, "call-last", func() {
 		if err := os.WriteFile(path, []byte("three\n"), 0o600); err != nil {
 			t.Fatal(err)
@@ -202,11 +202,11 @@ func TestChangeCaptureAggregatesTurnsAndPreservesIndividualToolDiffs(t *testing.
 	for turn, text := range []string{"intermediate\n", "latest\n"} {
 		core.runs["session"] = &activeRun{id: "run", edits: map[string]editBefore{}}
 		call := model.Call{ID: fmt.Sprint(turn), Name: "write", Arguments: `{"path":"file.txt"}`}
-		applyChangeEvent(t, core, current, agent.Event{Kind: "tool.start", Call: call})
+		applyChangeEvent(t, core, current, agent.ToolStarted{Call: call})
 		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
 			t.Fatal(err)
 		}
-		applyChangeEvent(t, core, current, agent.Event{Kind: "tool.end", Call: call})
+		applyChangeEvent(t, core, current, agent.ToolEnded{Call: call})
 	}
 	if len(core.state.Changes) != 1 || core.state.Changes[0].OldContent != "original\n" || core.state.Changes[0].NewContent != "latest\n" {
 		t.Fatalf("cross-turn bodies were duplicated or baseline lost: %+v", core.state.Changes)
@@ -293,9 +293,9 @@ func TestChangeCaptureFollowsRealShellRedirection(t *testing.T) {
 		t.Fatal("the shell tool is unavailable")
 	}
 	call := model.Call{ID: "call-real-shell", Name: "shell", Arguments: `{"command":"echo hi > file.txt","description":"Write text using shell redirection"}`}
-	applyChangeEvent(t, core, current, agent.Event{Kind: "tool.start", Call: call})
+	applyChangeEvent(t, core, current, agent.ToolStarted{Call: call})
 	output, err := shell.Execute(t.Context(), dir, json.RawMessage(call.Arguments))
-	applyChangeEvent(t, core, current, agent.Event{Kind: "tool.end", Call: call, Output: output.Text, Data: output.Data, Error: err != nil})
+	applyChangeEvent(t, core, current, agent.ToolEnded{Call: call, Output: output.Text, Data: output.Data, Error: err != nil})
 	if err != nil {
 		t.Fatalf("shell command failed: %v", err)
 	}

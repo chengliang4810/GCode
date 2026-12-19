@@ -175,7 +175,7 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 	return nil
 }
 
-func (m sessionModel) prepareRequest(ctx context.Context, req model.Request, overflow error, current *string) (model.Request, error) {
+func (m sessionModel) prepareRequest(ctx context.Context, req model.Request, overflow error) (model.Request, error) {
 	if compaction.NeedsBaseline(req.History) {
 		req.ContextChange = "compacted"
 	}
@@ -197,9 +197,13 @@ func (m sessionModel) prepareRequest(ctx context.Context, req model.Request, ove
 	}
 	e := m.core
 	diagnostic := fmt.Sprintf("usage=%d threshold=%d source=%s provider_overflow=%t", used, limits.Threshold(), source, overflow != nil)
-	if err := e.applyAgentEvent(m.sessionID, m.run.id, current, agent.Event{Kind: "context.compacting", Text: diagnostic}); err != nil {
-		return req, err
+	e.mu.Lock()
+	if e.runs[m.sessionID] != m.run {
+		e.mu.Unlock()
+		return req, context.Canceled
 	}
+	e.setCompactingLocked(m.sessionID, m.run.id, true, diagnostic)
+	e.mu.Unlock()
 	compacted, err := compaction.Compact(ctx, m, req, limits, true)
 	if ctx.Err() != nil {
 		return req, ctx.Err()
@@ -253,4 +257,24 @@ func afterCompact(ctx context.Context, invoke func(context.Context, agent.HookIn
 		return nil, nil
 	}
 	return []model.Message{{Role: "user", Text: "<system-reminder>\n" + started.Context + "\n</system-reminder>"}}, nil
+}
+
+func (e *Engine) setCompactingLocked(sessionID, runID string, active bool, diagnostic string) {
+	for i := len(e.state.Runs) - 1; i >= 0; i-- {
+		r := &e.state.Runs[i]
+		if r.ID != runID {
+			continue
+		}
+		if r.Compacting == active {
+			return
+		}
+		r.Compacting = active
+		if active {
+			r.CompactionDiagnostic = diagnostic
+			e.publishLocked(contracts.Event{Kind: "context.compacting", SessionID: sessionID, RunID: runID, Text: diagnostic})
+		} else {
+			e.publishLocked(contracts.Event{Kind: "context.compaction.finished", SessionID: sessionID, RunID: runID})
+		}
+		return
+	}
 }

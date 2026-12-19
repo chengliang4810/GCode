@@ -14,8 +14,8 @@ func toolRow(t *testing.T, core *Engine, name, arguments string) *contracts.Tool
 	current := ""
 	call := model.Call{ID: "call", Name: name, Arguments: arguments}
 	for _, event := range []agent.Event{
-		{Kind: "message.start"},
-		{Kind: "tool.start", Call: call},
+		agent.MessageStarted{},
+		agent.ToolStarted{Call: call},
 	} {
 		if err := core.applyAgentEventLocked("session", "run", &current, event, nil, nil); err != nil {
 			t.Fatal(err)

@@ -41,7 +41,7 @@ func TestInterruptedStepRecoveryIsBoundedAndCancelable(t *testing.T) {
 				Model:  gateway,
 				Record: func(model.Message) error { recorded++; return nil },
 				Emit: func(event Event) error {
-					if event.Kind == "message.retry" {
+					if _, ok := event.(MessageRetry); ok {
 						retries++
 						if cancelOnRetry {
 							cancel()

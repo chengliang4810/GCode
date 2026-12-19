@@ -22,7 +22,7 @@ func TestHookLifecyclePreparesOriginalInputAfterStartupContext(t *testing.T) {
 		Model:   chatService(t, chatStep{reply: "original display", contains: []string{"expanded skill", "startup facts"}}),
 		Request: model.Request{History: []model.Message{{Role: "user", Text: "/example:skill", SourceText: "/example:skill", UserInput: true}}},
 		Record:  func(model.Message) error { return nil }, Emit: func(event Event) error {
-			if event.Kind == "message.display" {
+			if event, ok := event.(MessageDisplay); ok {
 				display = event.Text
 			}
 			return nil

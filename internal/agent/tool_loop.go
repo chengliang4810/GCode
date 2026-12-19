@@ -31,7 +31,7 @@ func executeTools(ctx context.Context, options Options, tools map[string]Tool, c
 			if tool := tools[call.Name]; tool != nil {
 				displayName = tool.Definition().DisplayName
 			}
-			if err := options.Emit(Event{Kind: "tool.start", Call: call, DisplayName: displayName}); err != nil {
+			if err := options.Emit(ToolStarted{Call: call, DisplayName: displayName}); err != nil {
 				return err
 			}
 		}
@@ -63,7 +63,7 @@ func executeTools(ctx context.Context, options Options, tools map[string]Tool, c
 				if string(raw) != call.Arguments {
 					call.Arguments = string(raw)
 					results[index].call = call
-					if err := options.Emit(Event{Kind: "tool.input.changed", Call: call}); err != nil {
+					if err := options.Emit(ToolInputChanged{Call: call}); err != nil {
 						results[index].err = err
 						return
 					}
@@ -77,7 +77,7 @@ func executeTools(ctx context.Context, options Options, tools map[string]Tool, c
 					tool = hookedTool{Tool: tool, hook: options.Hook, callID: call.ID,
 						inputUpdated: func(raw json.RawMessage) {
 							call.Arguments = string(raw)
-							results[index].err = errors.Join(results[index].err, options.Emit(Event{Kind: "tool.input.changed", Call: call}))
+							results[index].err = errors.Join(results[index].err, options.Emit(ToolInputChanged{Call: call}))
 						}}
 				}
 				output, err := tool.Execute(ctx, options.CWD, json.RawMessage(call.Arguments))
@@ -129,7 +129,7 @@ func executeTools(ctx context.Context, options Options, tools map[string]Tool, c
 			if err := record(message); err != nil && firstError == nil {
 				firstError = err
 			}
-			if err := options.Emit(Event{Kind: "tool.end", Call: call, Output: output.Text, Data: output.Data, Error: result.err != nil}); err != nil && firstError == nil {
+			if err := options.Emit(ToolEnded{Call: call, Output: output.Text, Data: output.Data, Error: result.err != nil}); err != nil && firstError == nil {
 				firstError = err
 			}
 		}

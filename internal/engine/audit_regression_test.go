@@ -25,13 +25,13 @@ func TestStreamTextRetainsSnapshotsAndResetsAfterRetry(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	apply(agent.Event{Kind: "message.start"})
-	apply(agent.Event{Kind: "message.delta", Text: "first"})
+	apply(agent.MessageStarted{})
+	apply(agent.MessageDelta{Text: "first"})
 	first := core.snapshotLocked("session")
-	apply(agent.Event{Kind: "message.delta", Text: " second", Reasoning: "thinking"})
+	apply(agent.MessageDelta{Text: " second", Reasoning: "thinking"})
 	second := core.snapshotLocked("session")
-	apply(agent.Event{Kind: "message.retry"})
-	apply(agent.Event{Kind: "message.delta", Text: "retry"})
+	apply(agent.MessageRetry{})
+	apply(agent.MessageDelta{Text: "retry"})
 	if first.Messages["session"][0].Blocks[0].Text != "first" ||
 		second.Messages["session"][0].Blocks[0].Text != "first second" ||
 		core.state.Messages["session"][0].Blocks[0].Text != "retry" {

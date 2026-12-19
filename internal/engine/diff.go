@@ -112,13 +112,29 @@ func (e *Engine) toolPathLocked(sessionID string, call model.Call) string {
 }
 
 type preparedToolChange struct {
+	id      string
+	ended   bool
 	run     *activeRun
 	before  *editBefore
 	changes []contracts.Change
 }
 
 func (e *Engine) prepareToolChange(sessionID, runID string, event agent.Event) preparedToolChange {
-	if event.Kind != "tool.start" && event.Kind != "tool.input.changed" && event.Kind != "tool.end" {
+	var call model.Call
+	ended := false
+	switch event := event.(type) {
+	case agent.ToolStarted:
+		call = event.Call
+	case agent.ToolInputChanged:
+		call = event.Call
+	case agent.ToolEnded:
+		call = event.Call
+		ended = true
+	default:
+		return preparedToolChange{}
+	}
+	kind := contracts.ToolKindFor(call.Name)
+	if !tracksWorkingTree(kind) && !carriesToolDiff(kind) {
 		return preparedToolChange{}
 	}
 	e.mu.Lock()
@@ -129,17 +145,16 @@ func (e *Engine) prepareToolChange(sessionID, runID string, event agent.Event) p
 		return preparedToolChange{}
 	}
 	session := e.state.Sessions[index]
-	before, exists := run.edits[event.Call.ID]
-	path := e.toolPathLocked(sessionID, event.Call)
+	before, exists := run.edits[call.ID]
+	path := e.toolPathLocked(sessionID, call)
 	e.mu.Unlock()
-	prepared := preparedToolChange{run: run}
-	if event.Kind == "tool.end" {
+	prepared := preparedToolChange{run: run, id: call.ID, ended: ended}
+	if ended {
 		if exists {
-			prepared.changes = finishCapturedToolChanges(session, event.Call, before)
+			prepared.changes = finishCapturedToolChanges(session, call, before)
 		}
 		return prepared
 	}
-	kind := contracts.ToolKindFor(event.Call.Name)
 	if tracksWorkingTree(kind) {
 		if !exists {
 			tree := captureTree(session.CWD, nil)

@@ -18,7 +18,7 @@ func TestToolErrorsDropImagesAndKeepDisplayText(t *testing.T) {
 	img := attachmentImage(t, 3, 2)
 	writePNG(t, filepath.Join(dir, "source.png"), decodeReadImage(t, img))
 	var recorded model.Message
-	var ended Event
+	var ended ToolEnded
 	err := Run(t.Context(), Options{CWD: dir, Tools: CoreTools(),
 		Model: chatService(t, chatStep{calls: []model.Call{{ID: "image", Name: "read", Arguments: `{"path":"source.png"}`}}},
 			chatStep{reply: "done", contains: []string{"image withheld"}, inspect: func(raw string) {
@@ -27,7 +27,7 @@ func TestToolErrorsDropImagesAndKeepDisplayText(t *testing.T) {
 				}
 			}}),
 		Emit: func(event Event) error {
-			if event.Kind == "tool.end" {
+			if event, ok := event.(ToolEnded); ok {
 				ended = event
 			}
 			return nil

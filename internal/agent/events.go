@@ -1,0 +1,31 @@
+package agent
+
+import "gcode/internal/model"
+
+type Event interface{ agentEvent() }
+
+type MessageStarted struct{}
+type MessageRetry struct{}
+type MessageDelta struct{ Text, Reasoning string }
+type MessageDisplay struct{ Text string }
+type MessageEnded struct{ Usage model.Usage }
+type ToolStarted struct {
+	Call        model.Call
+	DisplayName string
+}
+type ToolInputChanged struct{ Call model.Call }
+type ToolEnded struct {
+	Call   model.Call
+	Output string
+	Data   any
+	Error  bool
+}
+
+func (MessageStarted) agentEvent()   {}
+func (MessageRetry) agentEvent()     {}
+func (MessageDelta) agentEvent()     {}
+func (MessageDisplay) agentEvent()   {}
+func (MessageEnded) agentEvent()     {}
+func (ToolStarted) agentEvent()      {}
+func (ToolInputChanged) agentEvent() {}
+func (ToolEnded) agentEvent()        {}
