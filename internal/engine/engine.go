@@ -43,8 +43,8 @@ type activeRun struct {
 	hook           func(context.Context, agent.HookInput) (agent.HookResult, error)
 	id             string
 	question       *sessions.Question
-	edits          map[string]editBefore
-	replyChanges   map[string]replyFileChange
+	edits          map[string]workspace.Before
+	replyChanges   workspace.ReplyChanges
 	compacting     bool
 	output         string
 	outputFile     string

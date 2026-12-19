@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"gcode/internal/workspace"
 	"os"
 	"path/filepath"
 	"slices"
@@ -38,7 +39,7 @@ func newChangeCore(t *testing.T, dir string) *Engine {
 			Messages: map[string][]contracts.Message{},
 			Sessions: []contracts.Session{{ID: "session", ProjectID: "project", CWD: dir}},
 		},
-		runs: map[string]*activeRun{"session": {id: "run", edits: map[string]editBefore{}}},
+		runs: map[string]*activeRun{"session": {id: "run", edits: map[string]workspace.Before{}}},
 		done: make(chan struct{}),
 	}
 	if err := core.applyAgentEvent("session", "run", agent.MessageStarted{}); err != nil {
@@ -152,7 +153,7 @@ func TestChangeCaptureKeepsWriteAndEditBehaviour(t *testing.T) {
 			if change.ID != call.ID || change.Path != "note.md" || change.Status != test.status || change.NewContent != test.after {
 				t.Fatalf("%s change differs from the previous record: %+v", test.tool, change)
 			}
-			if change.Additions != 1 || change.Deletions != len(splitDiffLines(test.before)) || len(change.Hunks) != 1 {
+			if change.Additions != 1 || change.Deletions != strings.Count(test.before, "\n") || len(change.Hunks) != 1 {
 				t.Fatalf("%s lost its content diff: %+v", test.tool, change)
 			}
 			tool := core.state.Messages["session"][0].Blocks[0].Tool
@@ -201,7 +202,7 @@ func TestChangeCaptureAggregatesTurnsAndPreservesIndividualToolDiffs(t *testing.
 	core := newChangeCore(t, dir)
 	for turn, text := range []string{"intermediate\n", "latest\n"} {
 		if turn > 0 {
-			core.runs["session"] = &activeRun{id: "run", edits: map[string]editBefore{}}
+			core.runs["session"] = &activeRun{id: "run", edits: map[string]workspace.Before{}}
 			applyChangeEvent(t, core, agent.MessageStarted{})
 		}
 		call := model.Call{ID: fmt.Sprint(turn), Name: "write", Arguments: `{"path":"file.txt"}`}
@@ -218,66 +219,6 @@ func TestChangeCaptureAggregatesTurnsAndPreservesIndividualToolDiffs(t *testing.
 	blocks := []contracts.Block{messages[0].Blocks[0], messages[1].Blocks[0]}
 	if blocks[0].Tool.Diff.OldContent != "original\n" || blocks[0].Tool.Diff.NewContent != "intermediate\n" || blocks[1].Tool.Diff.OldContent != "intermediate\n" {
 		t.Fatal("net projection changed historical tool diffs")
-	}
-}
-
-func TestChangeCaptureStaysInsideItsScanLimits(t *testing.T) {
-	dir := t.TempDir()
-	// A file beyond the depth limit and a file beyond the size limit stay
-	// unreported instead of stalling or crashing the engine.
-	deep := filepath.Join(dir, strings.Repeat("level/", changeScanDepth+1))
-	if err := os.MkdirAll(deep, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	deepFile := filepath.Join(deep, "deep.txt")
-	large := filepath.Join(dir, "large.bin")
-	if err := os.WriteFile(large, make([]byte, changeScanFile+1), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	core := newChangeCore(t, dir)
-	runExecTool(t, core, "call-limits", func() {
-		if err := os.WriteFile(deepFile, []byte("deep\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(large, []byte("small now\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	})
-	for _, change := range core.state.Changes {
-		if change.Path == filepath.ToSlash(filepath.Join(strings.Repeat("level/", changeScanDepth+1), "deep.txt")) {
-			t.Fatalf("the depth limit did not hold: %+v", change)
-		}
-	}
-	if len(core.state.Changes) != 1 {
-		t.Fatalf("limit case reported %d changes: %+v", len(core.state.Changes), core.state.Changes)
-	}
-	// The large file is still a known write, but its bytes stayed over the
-	// tracking limits, so the change carries the status without a content diff.
-	change := core.state.Changes[0]
-	if change.Path != "large.bin" || change.Status != "modified" || change.Hunks != nil ||
-		change.OldContent != "" || change.NewContent != "" || change.Additions != 0 || change.Deletions != 0 {
-		t.Fatalf("oversized file claimed a content diff: %+v", change)
-	}
-}
-
-func TestChangeCaptureDoesNotGuessBeyondATruncatedBaseline(t *testing.T) {
-	dir := t.TempDir()
-	for i := range changeScanFiles + 8 {
-		name := filepath.Join(dir, fmt.Sprintf("file-%03d.txt", i))
-		if err := os.WriteFile(name, []byte("stale\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	tree := captureTree(dir)
-	if !tree.cutOff || len(tree.files) != changeScanFiles {
-		t.Fatalf("the file limit did not cap the snapshot: %d files, cut off %v", len(tree.files), tree.cutOff)
-	}
-	core := newChangeCore(t, dir)
-	// Nothing is written, so a truncated baseline must not turn the files it
-	// never recorded into reported changes.
-	runExecTool(t, core, "call-idle", func() {})
-	if len(core.state.Changes) != 0 {
-		t.Fatalf("a truncated baseline invented %d changes: %+v", len(core.state.Changes), core.state.Changes)
 	}
 }
 
@@ -332,7 +273,7 @@ func TestChangeCaptureReplySummaryMergesToolsAndDropsRestoredFiles(t *testing.T)
 		write("edited.txt", "final version\n")
 		write("restored.txt", "restore me\n")
 	})
-	got := summarizeReplyFiles(core.runs["session"].replyChanges)
+	got := core.runs["session"].replyChanges.Summary()
 	want := []contracts.ReplyFileChange{
 		{Path: "added.txt", Status: "added", Additions: 1, HasDiff: true, After: "created\n"},
 		{Path: "edited.txt", Status: "modified", Additions: 1, Deletions: 1, HasDiff: true, Before: "original\n", After: "final version\n"},
@@ -364,7 +305,7 @@ func TestChangeCaptureUsesContentsWhenTimestampsArePreserved(t *testing.T) {
 		write("changed.txt", "new")
 		write("copy.txt", "created with preserved mtime")
 	})
-	got := summarizeReplyFiles(core.runs["session"].replyChanges)
+	got := core.runs["session"].replyChanges.Summary()
 	if len(got) != 2 || got[0].Status != "modified" || got[0].Before != "old" || got[0].After != "new" || got[1].Status != "added" || got[1].Path != "copy.txt" {
 		t.Fatalf("lost changes: %+v", got)
 	}

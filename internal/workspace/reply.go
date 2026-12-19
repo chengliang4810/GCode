@@ -1,4 +1,4 @@
-package engine
+package workspace
 
 import (
 	"slices"
@@ -13,13 +13,17 @@ type replyFileChange struct {
 	hasDiff         bool
 }
 
-func (run *activeRun) recordReplyFiles(changes []contracts.Change) {
-	if len(changes) > 0 && run.replyChanges == nil {
-		run.replyChanges = make(map[string]replyFileChange)
+type ReplyChanges map[string]replyFileChange
+
+func (r *ReplyChanges) Record(changes []contracts.Change) {
+	files := *r
+	if len(changes) > 0 && files == nil {
+		files = make(ReplyChanges)
+		*r = files
 	}
 	for _, change := range changes {
 		known := len(change.Hunks) > 0
-		file, recorded := run.replyChanges[change.Path]
+		file, recorded := files[change.Path]
 		if !recorded {
 			file.before = change.OldContent
 			file.existed = change.Status != "added"
@@ -29,11 +33,11 @@ func (run *activeRun) recordReplyFiles(changes []contracts.Change) {
 		}
 		file.after = change.NewContent
 		file.exists = change.Status != "deleted"
-		run.replyChanges[change.Path] = file
+		files[change.Path] = file
 	}
 }
 
-func summarizeReplyFiles(files map[string]replyFileChange) []contracts.ReplyFileChange {
+func (files ReplyChanges) Summary() []contracts.ReplyFileChange {
 	if len(files) == 0 {
 		return nil
 	}
@@ -61,6 +65,3 @@ func summarizeReplyFiles(files map[string]replyFileChange) []contracts.ReplyFile
 	})
 	return summary
 }
-
-// The correction's user row owns the pending summary until its run settles.
-// User rows never display file cards.

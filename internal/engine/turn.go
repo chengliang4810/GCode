@@ -206,7 +206,7 @@ func (t *turn) finish(runCtx context.Context, runErr error) {
 	captured := run.replyChanges
 	run.replyChanges = nil
 	e.mu.Unlock()
-	fileChanges := summarizeReplyFiles(captured)
+	fileChanges := captured.Summary()
 	if child != nil && runErr == nil {
 		// Preserve accepted child results before publishing completion.
 		// File I/O stays outside the core lock, including after cancellation.

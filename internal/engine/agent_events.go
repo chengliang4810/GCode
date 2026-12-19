@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"gcode/internal/workspace"
 	"slices"
 	"time"
 
@@ -21,17 +22,15 @@ func (e *Engine) applyAgentEvent(sessionID, runID string, event agent.Event) err
 		e.mu.view.Unlock()
 	}
 	prepared := e.prepareToolChange(sessionID, runID, event)
-	var plans []netChangePlan
+	var plans workspace.ChangePlans
 	if len(prepared.changes) > 0 {
 		for {
 			e.mu.Lock()
-			plans = e.netChangePlansLocked(sessionID, prepared.changes)
+			plans = workspace.PlanChanges(e.state.Changes, sessionID, prepared.changes)
 			e.mu.Unlock()
-			for i := range plans {
-				plans[i].compute()
-			}
+			plans.Compute()
 			e.mu.Lock()
-			if e.netChangePlansCurrentLocked(sessionID, plans) {
+			if plans.Current(e.state.Changes, sessionID) {
 				break
 			}
 			e.mu.Unlock()
@@ -46,7 +45,7 @@ func (e *Engine) applyAgentEvent(sessionID, runID string, event agent.Event) err
 	}
 	if prepared.before != nil {
 		if run.edits == nil {
-			run.edits = make(map[string]editBefore)
+			run.edits = make(map[string]workspace.Before)
 		}
 		run.edits[prepared.id] = *prepared.before
 	}
@@ -56,7 +55,7 @@ func (e *Engine) applyAgentEvent(sessionID, runID string, event agent.Event) err
 	return e.applyAgentEventLocked(sessionID, runID, event, prepared.changes, plans)
 }
 
-func (e *Engine) applyAgentEventLocked(sessionID, runID string, event agent.Event, changes []contracts.Change, plans []netChangePlan) error {
+func (e *Engine) applyAgentEventLocked(sessionID, runID string, event agent.Event, changes []contracts.Change, plans workspace.ChangePlans) error {
 	run := e.runs[sessionID]
 	if run == nil || run.id != runID {
 		return context.Canceled
@@ -149,8 +148,8 @@ func (e *Engine) applyAgentEventLocked(sessionID, runID string, event agent.Even
 				// block keeps its redirected writes in the change list only, so
 				// the engine never reports a command as a file edit.
 				if index := e.state.SessionIndex(sessionID); index >= 0 {
-					e.installNetChangesLocked(e.state.Sessions[index], plans)
-					run.recordReplyFiles(changes)
+					plans.Apply(&e.state, e.state.Sessions[index])
+					run.replyChanges.Record(changes)
 				}
 				if len(changes) > 0 && carriesToolDiff(block.Tool.Kind) {
 					block.Tool.Diff = &changes[0]
