@@ -16,6 +16,7 @@ type Encoder struct {
 	files    []contracts.File
 	projects []contracts.Project
 	refs     map[string]contracts.RepoRefs
+	metrics  map[string]contracts.ConversationMetrics
 	settings contracts.Settings
 	ready    bool
 }
@@ -27,6 +28,7 @@ func (e *Encoder) Encode(event contracts.Event) (Frame, error) {
 			e.files = snapshot.Files
 		}
 		e.projects, e.refs, e.settings = snapshot.Projects, snapshot.RepoRefs, snapshot.Settings
+		e.metrics = snapshot.Metrics
 		e.ready = true
 		return frame, nil
 	}
@@ -46,6 +48,10 @@ func (e *Encoder) Encode(event contracts.Event) (Frame, error) {
 	var delta EntryDelta
 	if e.ready {
 		switch event.Kind {
+		case contracts.EventSessionDeleted:
+			if sections.Replaces(contracts.DomainMetrics) {
+				delta = EntryDelta{contracts.DomainMetrics: mapChanges(contracts.DomainMetrics, e.metrics, next.Metrics)}
+			}
 		case contracts.EventSettingsChanged:
 			delta = settingsDelta(e.settings, next.Settings)
 		case contracts.EventProjectFilesChanged:
@@ -61,6 +67,8 @@ func (e *Encoder) Encode(event contracts.Event) (Frame, error) {
 	}
 	for _, domain := range sections.Domains {
 		switch domain {
+		case contracts.DomainMetrics:
+			e.metrics = next.Metrics
 		case contracts.DomainFiles:
 			e.files = next.Files
 		case contracts.DomainProjects:

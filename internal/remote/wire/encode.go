@@ -206,8 +206,7 @@ func fileTreeEntryDelta(before, after []contracts.File) EntryDelta {
 
 func projectMetadataEntryDelta(projectID string, beforeProjects []contracts.Project, beforeRefs map[string]contracts.RepoRefs, afterProjects []contracts.Project, afterRefs map[string]contracts.RepoRefs) EntryDelta {
 	encodedProjects, projectErr := json.Marshal(beforeProjects)
-	encodedRefs, refsErr := json.Marshal(beforeRefs)
-	if projectErr != nil || refsErr != nil {
+	if projectErr != nil {
 		return nil
 	}
 	return EntryDelta{
@@ -215,10 +214,7 @@ func projectMetadataEntryDelta(projectID string, beforeProjects []contracts.Proj
 			Before: encodedProjects,
 			Ops:    projectEntryOps(projectID, beforeProjects, afterProjects),
 		},
-		contracts.DomainRepoRefs: {
-			Before: encodedRefs,
-			Ops:    repoRefsEntryOps(projectID, beforeRefs, afterRefs),
-		},
+		contracts.DomainRepoRefs: mapChanges(contracts.DomainRepoRefs, beforeRefs, afterRefs),
 	}
 }
 
@@ -241,41 +237,31 @@ func projectEntryOps(projectID string, before, after []contracts.Project) []Patc
 	}}
 }
 
-func repoRefsEntryOps(projectID string, before, after map[string]contracts.RepoRefs) []PatchOp {
-	keys := make(map[string]struct{}, len(before)+len(after))
-	for key, refs := range before {
-		if refs.Scope.ProjectID == projectID {
-			keys[key] = struct{}{}
+func mapChanges[V any](domain contracts.Domain, before, after map[string]V) patchDomainDelta {
+	encoded, err := json.Marshal(before)
+	if err != nil {
+		return patchDomainDelta{}
+	}
+	var ops []PatchOp
+	for _, key := range slices.Sorted(maps.Keys(before)) {
+		if _, exists := after[key]; !exists {
+			ops = append(ops, PatchOp{Domain: domain, Op: PatchOpRemove, ID: key})
 		}
 	}
-	for key, refs := range after {
-		if refs.Scope.ProjectID == projectID {
-			keys[key] = struct{}{}
-		}
-	}
-	ops := make([]PatchOp, 0, len(keys))
-	for _, key := range slices.Sorted(maps.Keys(keys)) {
-		afterValue, afterExists := after[key]
-		if !afterExists {
-			ops = append(ops, PatchOp{Domain: contracts.DomainRepoRefs, Op: PatchOpRemove, ID: key})
-			continue
-		}
-		value, err := json.Marshal(afterValue)
+	for _, key := range slices.Sorted(maps.Keys(after)) {
+		value, err := json.Marshal(after[key])
 		if err != nil {
-			return nil
+			return patchDomainDelta{}
 		}
-		if beforeValue, ok := before[key]; ok {
-			previous, err := json.Marshal(beforeValue)
-			if err != nil {
-				return nil
-			}
-			if bytes.Equal(previous, value) {
+		if prior, exists := before[key]; exists {
+			previous, err := json.Marshal(prior)
+			if err == nil && bytes.Equal(previous, value) {
 				continue
 			}
 		}
-		ops = append(ops, PatchOp{Domain: contracts.DomainRepoRefs, Op: PatchOpUpsert, ID: key, Value: value})
+		ops = append(ops, PatchOp{Domain: domain, Op: PatchOpUpsert, ID: key, Value: value})
 	}
-	return ops
+	return patchDomainDelta{Before: encoded, Ops: ops}
 }
 
 func fileTreeEntryOps(before, after []contracts.File) []PatchOp {

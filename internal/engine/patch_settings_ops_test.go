@@ -254,23 +254,78 @@ func TestPatchReorderCannotExpressTheSessionReorderBranch(t *testing.T) {
 	assertPatchSections(t, "session.reorder", view, after)
 }
 
-func TestNoPatchKindNamesMetrics(t *testing.T) {
-	for kind, domains := range eventDomains {
-		if slices.Contains(domains, contracts.DomainMetrics) {
-			t.Fatalf("kind %q now names metrics; wire the map ops and record its byte account", kind)
-		}
-	}
-	if !slices.Contains(contracts.AllDomains, contracts.DomainMetrics) {
-		t.Fatal("metrics left the patch vocabulary, so a full resync could not refresh it either")
-	}
+func TestDeleteSessionRemovesOnlyItsMetricsFromLocalAndRemoteViews(t *testing.T) {
 	core := patchSitesFixture(t)
-	base, err := core.Snapshot(t.Context())
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	native, err := core.Subscribe(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	metrics, known := wire.DomainValue(base, contracts.DomainMetrics)
-	if !known {
-		t.Fatal("the metrics domain is not readable")
+	local := *(<-native).Snapshot
+	events, err := subscribeFrames(t, core, ctx)
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Logf("metrics: no publish kind names it; section = %d B with 12 sessions and it rides the next full frame", len(metrics))
+	remote := *events.next(t).Snapshot
+	target, keep := local.Sessions[0].ID, local.Sessions[1].ID
+	for _, id := range []string{target, keep} {
+		if _, ok := local.Metrics[id]; !ok {
+			t.Fatalf("missing initial metrics for %s", id)
+		}
+	}
+	if err := core.DeleteSession(ctx, contracts.DeleteSession{ID: target}); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		select {
+		case event, open := <-native:
+			if !open {
+				t.Fatal("subscription closed")
+			}
+			local, _, err = contracts.FoldEvent(local, event)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if event.Kind != contracts.EventSessionDeleted {
+				continue
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		break
+	}
+	var delta wire.Frame
+	for {
+		delta = events.next(t)
+		remote, _, err = contracts.FoldEvent(remote, delta.Native())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if delta.Kind == contracts.EventSessionDeleted {
+			break
+		}
+	}
+	saved, err := core.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, state := range map[string]contracts.Snapshot{"host": saved, "local": local, "remote": remote} {
+		if _, ok := state.Metrics[target]; ok {
+			t.Fatalf("%s retained deleted metrics", name)
+		}
+		if _, ok := state.Metrics[keep]; !ok {
+			t.Fatalf("%s lost unrelated metrics", name)
+		}
+		got, _ := wire.DomainValue(state, contracts.DomainMetrics)
+		want, _ := wire.DomainValue(saved, contracts.DomainMetrics)
+		if !bytes.Equal(got, want) {
+			t.Fatalf("%s metrics diverged from host after deletion", name)
+		}
+	}
+	if delta.Patch == nil || !slices.ContainsFunc(delta.Patch.Ops, func(op wire.PatchOp) bool {
+		return op.Domain == contracts.DomainMetrics && op.Op == wire.PatchOpRemove && op.ID == target
+	}) {
+		t.Fatal("deleting one session resent all conversation metrics")
+	}
 }
