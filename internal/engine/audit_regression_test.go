@@ -40,15 +40,17 @@ func TestStreamTextRetainsSnapshotsAndResetsAfterRetry(t *testing.T) {
 }
 
 func TestPublishedSnapshotsRetainIndependentSubscriberOwnership(t *testing.T) {
-	a, b := make(chan contracts.Event, 1), make(chan contracts.Event, 1)
 	core := &Engine{
+		loadedSessions: map[string]bool{"session": true},
 		state: contracts.Snapshot{
 			Sessions: []contracts.Session{{ID: "session", Title: "original"}},
 			Messages: map[string][]contracts.Message{"session": {{ID: "message", Blocks: []contracts.Block{{Kind: "text", Text: "original"}}}}},
 		},
-		subs:        map[uint64]chan contracts.Event{1: a, 2: b},
-		subSessions: map[uint64][]string{1: {"session"}, 2: {"session"}},
 	}
+	a := observeState(t, core, "session")
+	b := observeState(t, core, "session")
+	<-a
+	<-b
 	core.publishLocked(contracts.Event{Kind: "state.changed"})
 	first, second := <-a, <-b
 	first.Snapshot.Sessions[0].Title = "changed"
@@ -123,4 +125,13 @@ func TestWaitingTerminalCommandDoesNotBlockSnapshots(t *testing.T) {
 			t.Fatal("waiting on a terminal holds the engine mutex")
 		}
 	}
+}
+
+func observeState(t *testing.T, core *Engine, ids ...string) <-chan contracts.Event {
+	t.Helper()
+	ch, err := core.Subscribe(t.Context(), ids...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ch
 }

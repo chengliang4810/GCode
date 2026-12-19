@@ -7,12 +7,13 @@ import (
 )
 
 func TestBackpressureSnapshotRemembersDeliveredCollectionGeneration(t *testing.T) {
-	ch := make(chan contracts.Event, 1)
-	core := &Engine{state: contracts.Snapshot{Files: []contracts.File{{ID: "file", Content: "old"}}}, subs: map[uint64]chan contracts.Event{1: ch}}
-	core.publishLocked(contracts.Event{Kind: "state.changed"})
+	core := &Engine{state: contracts.Snapshot{Files: []contracts.File{{ID: "file", Content: "old"}}}}
+	ch := observeState(t, core)
 	<-ch
 	core.state.Files[0].Content = "new"
-	core.publishLocked(contracts.Event{Kind: "message.delta", Text: "fill queue"})
+	for range cap(ch) {
+		core.publishLocked(contracts.Event{Kind: "message.delta", Text: "fill queue"})
+	}
 	core.publishLocked(contracts.Event{Kind: "message.delta", Text: "force recovery"})
 	recovered := <-ch
 	if recovered.Snapshot == nil || recovered.Snapshot.Files[0].Content != "new" {
@@ -27,13 +28,13 @@ func TestBackpressureSnapshotRemembersDeliveredCollectionGeneration(t *testing.T
 }
 
 func TestPublishedCollectionsAreOmittedOnlyAfterOwnedDelivery(t *testing.T) {
-	ch := make(chan contracts.Event, 1)
 	core := &Engine{state: contracts.Snapshot{
 		Files:          []contracts.File{{ID: "file", Path: "first.txt"}},
 		AutomationRuns: []contracts.AutomationRun{{ID: "auto", Status: "running"}},
-	}, subs: map[uint64]chan contracts.Event{1: ch}}
+	}}
+	ch := observeState(t, core)
 	publish := func() contracts.Event { core.publishLocked(contracts.Event{Kind: "state.changed"}); return <-ch }
-	first := publish()
+	first := <-ch
 	if first.FilesUnchanged || first.AutomationRunsUnchanged || len(first.Snapshot.Files) != 1 {
 		t.Fatal("first delivery was incomplete")
 	}
@@ -54,8 +55,9 @@ func TestPublishedCollectionsAreOmittedOnlyAfterOwnedDelivery(t *testing.T) {
 	if removed.FilesUnchanged || removed.AutomationRunsUnchanged {
 		t.Fatal("collection removal was mistaken for no change")
 	}
-	core.publishLocked(contracts.Event{Kind: "state.changed"})
-	core.publishLocked(contracts.Event{Kind: "state.changed"})
+	for range cap(ch) + 1 {
+		core.publishLocked(contracts.Event{Kind: "state.changed"})
+	}
 	recovery := <-ch
 	if recovery.Kind != "snapshot" || recovery.FilesUnchanged || recovery.AutomationRunsUnchanged {
 		t.Fatal("backpressure recovery retained partial fields")

@@ -79,8 +79,8 @@ func patchEntryOpsPatch(t *testing.T, core *Engine, kind, sessionID string, chan
 	// 与 publishLocked 同一步骤：先推进 revision/sequence，再编码该事件的补丁。
 	// 这里跳过“投递到订阅者通道”，投递路径由端到端用例覆盖。
 	core.state.Revision++
-	core.sequence++
-	patch, ok := wire.EncodePatch(kind, sessionID, patchDomains(kind), core.snapshotProjectionLocked(scope...), core.sequence, nil)
+
+	patch, ok := wire.EncodePatch(kind, sessionID, patchDomains(kind), core.snapshotProjectionLocked(scope...), core.events.Sequence()+1, nil)
 	if !ok {
 		t.Fatalf("%s has no typed delta", kind)
 	}
@@ -1086,7 +1086,7 @@ func TestPatchEntryOpsKeepTheFourRequestedKindsUnderR1(t *testing.T) {
 	// TestPatchEntryOpsMatchThePostEventProjection 的 session.updated 用例保证。
 	core.mu.Lock()
 	core.state.Sessions[core.sessionIndex(base.Sessions[0].ID)].Title = "Renamed conversation"
-	updated, ok := wire.EncodePatch("session.updated", base.Sessions[0].ID, patchDomains("session.updated"), core.snapshotProjectionLocked(), core.sequence, nil)
+	updated, ok := wire.EncodePatch("session.updated", base.Sessions[0].ID, patchDomains("session.updated"), core.snapshotProjectionLocked(), core.events.Sequence()+1, nil)
 	core.mu.Unlock()
 	if !ok {
 		t.Fatal("session.updated has no typed delta")
@@ -1178,7 +1178,7 @@ func TestPatchEntryOpsKeepTheFourRequestedKindsUnderR1(t *testing.T) {
 	// TestPatchSettingsFrameCarriesOnlyTheChangedFields 与
 	// TestPatchSettingsFallsBackOutsideTheFieldVocabulary。
 	core.mu.Lock()
-	reordered, reorderedOK := wire.EncodePatch("session.edited", "", patchDomains("session.edited"), core.snapshotProjectionLocked(), core.sequence, nil)
+	reordered, reorderedOK := wire.EncodePatch("session.edited", "", patchDomains("session.edited"), core.snapshotProjectionLocked(), core.events.Sequence()+1, nil)
 	core.mu.Unlock()
 	if !reorderedOK {
 		t.Fatal("session.edited has no typed delta")
@@ -1386,7 +1386,7 @@ func TestPatchEntryOpsKeepTheRemainingFramesUnderR1(t *testing.T) {
 		}
 		core.mu.Lock()
 		defer core.mu.Unlock()
-		return wire.EncodePatch("session.edited", "", patchDomains("session.edited"), core.snapshotProjectionLocked(), core.sequence, nil)
+		return wire.EncodePatch("session.edited", "", patchDomains("session.edited"), core.snapshotProjectionLocked(), core.events.Sequence()+1, nil)
 	}()
 	if !reorderedOK {
 		t.Fatal("session.edited has no typed delta")

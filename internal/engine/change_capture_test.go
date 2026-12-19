@@ -38,7 +38,7 @@ func newChangeCore(t *testing.T, dir string) (*Engine, *string) {
 			Sessions: []contracts.Session{{ID: "session", ProjectID: "project", CWD: dir}},
 		},
 		runs: map[string]*activeRun{"session": {id: "run", edits: map[string]editBefore{}}},
-		subs: map[uint64]chan contracts.Event{}, done: make(chan struct{}),
+		done: make(chan struct{}),
 	}
 	current := ""
 	if err := core.applyAgentEvent("session", "run", &current, agent.MessageStarted{}); err != nil {

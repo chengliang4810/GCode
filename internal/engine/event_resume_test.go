@@ -13,7 +13,7 @@ func TestEventResumeAfterRingWrapKeepsSequenceOrder(t *testing.T) {
 	for range 200 {
 		core.publishLocked(contracts.Event{Kind: "later"})
 	}
-	cursor := core.sequence - 3
+	cursor := core.events.Sequence() - 3
 	core.mu.Unlock()
 	stream, err := core.SubscribeFrom(t.Context(), cursor)
 	if err != nil {
@@ -36,7 +36,7 @@ func TestEventResumeReplaysGapThenOwnedSnapshot(t *testing.T) {
 	session := newTestSession(t, core, "", "resume")
 	core.mu.Lock()
 	core.publishLocked(contracts.Event{Kind: "run.started", SessionID: session.ID})
-	cursor := core.sequence
+	cursor := core.events.Sequence()
 	core.publishLocked(contracts.Event{Kind: "message.delta", SessionID: session.ID, Text: "missed text"})
 	core.publishLocked(contracts.Event{Kind: "run.finished", SessionID: session.ID})
 	core.mu.Unlock()
@@ -61,12 +61,9 @@ func TestEventResumeExpiredCursorRebuildsAndJournalIsBounded(t *testing.T) {
 	defer core.Close()
 	core.mu.Lock()
 	core.publishLocked(contracts.Event{Kind: "first"})
-	cursor := core.sequence
+	cursor := core.events.Sequence()
 	for range 130 {
 		core.publishLocked(contracts.Event{Kind: "later"})
-	}
-	if len(core.recentEvents) != 128 {
-		t.Fatal("event journal is not bounded")
 	}
 	core.mu.Unlock()
 	stream, err := core.SubscribeFrom(t.Context(), cursor)
@@ -80,8 +77,8 @@ func TestEventResumeExpiredCursorRebuildsAndJournalIsBounded(t *testing.T) {
 
 func TestEventResumeAcceptsZeroCursor(t *testing.T) {
 	core := &Engine{
-		state: contracts.Snapshot{}, subs: make(map[uint64]chan contracts.Event),
-		done: make(chan struct{}),
+		state: contracts.Snapshot{},
+		done:  make(chan struct{}),
 	}
 	core.mu.Lock()
 	core.publishLocked(contracts.Event{Kind: "first"})

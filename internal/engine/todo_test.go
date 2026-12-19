@@ -91,7 +91,7 @@ func TestTodoEventsAndResynchronizationCarryLists(t *testing.T) {
 	defer cancel()
 	core := &Engine{
 		state: contracts.Snapshot{Messages: map[string][]contracts.Message{}},
-		subs:  map[uint64]chan contracts.Event{}, done: make(chan struct{}),
+		done:  make(chan struct{}),
 	}
 	events, err := core.Subscribe(ctx, "session")
 	if err != nil {

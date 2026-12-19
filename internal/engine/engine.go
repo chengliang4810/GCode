@@ -6,6 +6,7 @@ import (
 	"errors"
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
+	"gcode/internal/host/subscription"
 	"gcode/internal/mcp"
 	"gcode/internal/model"
 	"gcode/internal/modelcatalog"
@@ -17,7 +18,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -96,15 +96,9 @@ type Engine struct {
 	gitOperations     map[string]context.CancelFunc
 	checkoutProjects  map[string]int
 	checkoutRequests  map[string]bool
-	subs              map[uint64]chan contracts.Event
-	subSessions       map[uint64][]string
+	events            subscription.Feed
 	sessionRefs       map[string]int
 	sessionReads      map[string]*sessionRead
-	subNext           uint64
-	sequence          uint64
-	recentEvents      []contracts.Event
-	recentEventHead   int
-	eventFloor        uint64
 	closeOnce         sync.Once
 	closeErr          error
 	closed            bool
@@ -163,7 +157,7 @@ func Open(options Options) (*Engine, error) {
 	if client == nil {
 		client = model.NewClient()
 	}
-	e := &Engine{storage: options.Storage, client: client, runs: map[string]*activeRun{}, subs: map[uint64]chan contracts.Event{}, done: make(chan struct{}), history: map[string][]model.Message{}, context: map[string][]model.Message{}, terminals: map[string]*terminalhost.Session{}}
+	e := &Engine{storage: options.Storage, client: client, runs: map[string]*activeRun{}, done: make(chan struct{}), history: map[string][]model.Message{}, context: map[string][]model.Message{}, terminals: map[string]*terminalhost.Session{}}
 	for _, path := range options.CredentialPaths {
 		if path == "" {
 			continue
@@ -351,14 +345,14 @@ func (e *Engine) Snapshot(ctx context.Context, sessionIDs ...string) (contracts.
 	return e.snapshotLocked(sessionIDs...), nil
 }
 func (e *Engine) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan contracts.Event, error) {
-	return e.subscribeFrom(ctx, 0, false, sessionIDs...)
+	return e.subscribeFrom(ctx, nil, sessionIDs...)
 }
 
 func (e *Engine) SubscribeFrom(ctx context.Context, after uint64, sessionIDs ...string) (<-chan contracts.Event, error) {
-	return e.subscribeFrom(ctx, after, true, sessionIDs...)
+	return e.subscribeFrom(ctx, &after, sessionIDs...)
 }
 
-func (e *Engine) subscribeFrom(ctx context.Context, after uint64, resume bool, sessionIDs ...string) (<-chan contracts.Event, error) {
+func (e *Engine) subscribeFrom(ctx context.Context, after *uint64, sessionIDs ...string) (<-chan contracts.Event, error) {
 	sessionIDs = uniqueSessionIDs(sessionIDs)
 	if err := e.prepareSessionView(ctx, sessionIDs); err != nil {
 		return nil, err
@@ -369,61 +363,21 @@ func (e *Engine) subscribeFrom(ctx context.Context, after uint64, resume bool, s
 		e.releaseSessionDataLocked(sessionIDs)
 		return nil, err
 	}
-	e.subNext++
-	id := e.subNext
-	ch := make(chan contracts.Event, 256)
-	e.subs[id] = ch
-	if e.subSessions == nil {
-		e.subSessions = make(map[uint64][]string)
-	}
-	e.subSessions[id] = sessionIDs
-	if resume && after >= e.eventFloor && after <= e.sequence {
-		for offset := range e.recentEvents {
-			event := e.recentEvents[(e.recentEventHead+offset)%len(e.recentEvents)]
-			if event.Sequence <= after {
-				continue
-			}
-			owned := event
-			if owned.SessionID != "" && !slices.Contains(sessionIDs, owned.SessionID) {
-				owned.Text = ""
-			}
-			if event.ExitCode != nil {
-				code := *event.ExitCode
-				owned.ExitCode = &code
-			}
-			ch <- owned
-		}
-	}
-	snapshot := e.snapshotLocked(sessionIDs...)
-	e.rememberSubscriberFilesLocked(id)
-	// A subscription without a session scope receives no conversation bodies:
-	// the projection only fills in the sessions it was scoped to. The frame says
-	// so rather than letting an empty map mean "every conversation lost its
-	// history" (contracts.Event.MessagesUnchanged, contracts.FoldEvent).
-	initial := contracts.Event{Kind: "snapshot", Revision: snapshot.Revision, Sequence: e.sequence}
-	if len(sessionIDs) == 0 {
-		initial.MessagesUnchanged = true
-	}
-	initial.Snapshot = &snapshot
-	ch <- initial
-	go func() {
+
+	ch := e.events.Subscribe(e.snapshotLocked(sessionIDs...), sessionIDs, after)
+	e.wg.Go(func() {
 		select {
 		case <-ctx.Done():
 		case <-e.done:
 		}
 		e.mu.Lock()
 		defer e.mu.Unlock()
-		if current, ok := e.subs[id]; ok {
-			delete(e.subs, id)
-			delete(e.subSessions, id)
-			delete(e.performance.subscriberFiles, id)
-			delete(e.performance.subscriberAutomations, id)
-			close(current)
-			e.releaseSessionDataLocked(sessionIDs)
-		}
-	}()
+		e.events.Remove(ch)
+		e.releaseSessionDataLocked(sessionIDs)
+	})
 	return ch, nil
 }
+
 func (e *Engine) Close() error {
 	e.closeOnce.Do(func() { e.closeErr = e.shutdown() })
 	return e.closeErr
@@ -533,131 +487,15 @@ func (e *Engine) refreshProvidersLocked() {
 
 func (e *Engine) publishLocked(event contracts.Event) {
 	e.state.Revision++
-	e.sequence++
-	event.Revision = e.state.Revision
-	event.Sequence = e.sequence
+
 	event.EventID = id("event")
-	// Keep only immutable metadata/deltas. Full message bodies are restored by
-	// the snapshot after replay, so the journal never pins tool output, images,
-	// or nested mutable business objects. Large deltas expire older cursors.
-	journal := event
-	journal.Message, journal.Snapshot = nil, nil
-	if event.ExitCode != nil {
-		code := *event.ExitCode
-		journal.ExitCode = &code
-	}
-	payloadBytes := len(journal.ResourceID) +
-		len(journal.Error) + len(journal.MessageID) + len(journal.BlockKind) +
-		len(journal.EventID) + len(journal.Kind) + len(journal.SessionID) +
-		len(journal.RunID) + len(journal.RequestID) + len(journal.Text)
-	if payloadBytes > 64<<10 {
-		e.recentEvents = nil
-		e.recentEventHead = 0
-		e.eventFloor = e.sequence
-	} else {
-		if len(e.recentEvents) == 128 {
-			e.eventFloor = e.recentEvents[e.recentEventHead].Sequence
-			e.recentEvents[e.recentEventHead] = journal
-			e.recentEventHead = (e.recentEventHead + 1) % len(e.recentEvents)
-		} else {
-			e.recentEvents = append(e.recentEvents, journal)
-		}
-	}
-	if len(e.subs) == 0 {
-		return
-	}
 	if event.Message != nil {
 		message := projectMessageTodos(*event.Message)
 		event.Message = &message
 	}
-	// Each subscriber receives its own deep copy: one subscriber's projection
-	// must never observe another subscriber's mutation.
-	if event.Message == nil && event.Kind != "message.delta" {
-		e.refreshPublishedFilesLocked()
-	}
-	type projectionKey struct {
-		scope  string
-		retain collectionRetention
-	}
-	projections := make(map[projectionKey]contracts.Snapshot)
-	snapshotFor := func(scope []string, retain collectionRetention) contracts.Snapshot {
-		key := projectionKey{strings.Join(scope, "\x00"), retain}
-		projection, ok := projections[key]
-		if !ok {
-			projection = e.snapshotProjectionLocked(scope...)
-			if retain.files {
-				projection.Files = nil
-			}
-			if retain.automations {
-				projection.AutomationRuns = nil
-			}
-			projections[key] = projection
-		}
-		return contracts.CloneSnapshot(projection)
-	}
-	for subID, ch := range e.subs {
-		scope := e.subSessions[subID]
-		owned := event
-		if event.ExitCode != nil {
-			value := *event.ExitCode
-			owned.ExitCode = &value
-		}
-		// A metadata event carries the typed delta of the sections it changed.
-		// The whole projection stays as the fallback for kinds that cannot be
-		// expressed as domains: a frame is always one authoritative shape,
-		// never a snapshot plus a patch and never a partial patch.
-		if event.Message == nil && event.Kind != "message.delta" {
-			if domains := patchDomains(event.Kind); domains != nil {
-				owned.Update = e.projectSectionsLocked(domains, scope)
-			} else {
-				retain := e.subscriberCollectionRetention(subID)
-				snapshot := snapshotFor(scope, retain)
-				owned.FilesUnchanged, owned.AutomationRunsUnchanged = retain.files, retain.automations
-				owned.MessagesUnchanged = len(scope) == 0
-				owned.Snapshot = &snapshot
-			}
-		}
-		if event.Message != nil {
-			if slices.Contains(scope, event.SessionID) {
-				message := *event.Message
-				message = message.Clone()
-				owned.Message = &message
-			} else {
-				owned.Message = nil
-			}
-		}
-		if event.Kind == "message.delta" && !slices.Contains(scope, event.SessionID) {
-			owned.Text = ""
-		}
-		select {
-		case ch <- owned:
-			if owned.Snapshot != nil {
-				e.rememberCollectionGeneration(subID)
-			}
-		default:
-			// A slow consumer gets a complete resynchronization instead of a gap:
-			// drop the backlog and send one full snapshot. The frame is stamped as
-			// "snapshot" and carries no partial-collection flags, so the consumer
-			// rebuilds every section instead of trusting a delta it may have missed.
-			e.refreshPublishedFilesLocked()
-		drainBacklog:
-			for {
-				select {
-				case <-ch:
-				default:
-					break drainBacklog
-				}
-			}
-			snapshot := snapshotFor(scope, collectionRetention{})
-			e.rememberCollectionGeneration(subID)
-			recovery := contracts.Event{Kind: "snapshot", Revision: snapshot.Revision, Sequence: e.sequence, Snapshot: &snapshot}
-			// A recovery frame rebuilds every section it carries, but it still
-			// carries no bodies for a subscriber without a session scope.
-			recovery.MessagesUnchanged = len(scope) == 0
-			ch <- recovery
-		}
-	}
+	e.events.Publish(event, &e.state, patchDomains(event.Kind), e.snapshotProjectionLocked, e.projectSectionsLocked)
 }
+
 func (e *Engine) sessionIndex(id string) int {
 	for i := range e.state.Sessions {
 		if e.state.Sessions[i].ID == id {
@@ -739,7 +577,7 @@ func (e *Engine) HostStatus(context.Context) (contracts.HostStatus, error) {
 	if e.closed {
 		return contracts.HostStatus{}, errors.New("the engine is closed")
 	}
-	return contracts.HostStatus{Revision: e.state.Revision, Sequence: e.sequence}, nil
+	return contracts.HostStatus{Revision: e.state.Revision, Sequence: e.events.Sequence()}, nil
 }
 
 // chinese reports whether host-authored conversation diagnostics use Chinese.

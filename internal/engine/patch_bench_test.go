@@ -75,7 +75,6 @@ func BenchmarkApplyDeltaBaseline(b *testing.B) {
 var deltaBenchSink string
 
 // patchBenchCore 造一个只活在内存里的引擎：基准只发布事件，不读盘、不跑模型，
-// 订阅者直接挂在 e.subs 上，因此被测路径就是 publishLocked 本身。
 func patchBenchCore(tb testing.TB) *Engine {
 	tb.Helper()
 	messages := []contracts.Message{}
@@ -102,26 +101,7 @@ func patchBenchCore(tb testing.TB) *Engine {
 			Providers:     []contracts.Provider{{ID: "bench", Name: "Bench", Enabled: true, Status: "ready"}},
 			Settings:      contracts.DefaultSettings(),
 		},
-		subs:        make(map[uint64]chan contracts.Event),
-		subSessions: map[uint64][]string{},
 	}
-	ch := make(chan contracts.Event, 256)
-	core.subs[1] = ch
-	tb.Cleanup(func() {
-		core.mu.Lock()
-		defer core.mu.Unlock()
-		if _, ok := core.subs[1]; ok {
-			delete(core.subs, 1)
-			close(ch)
-		}
-	})
-	core.subSessions[1] = []string{"session"}
-	go func() {
-		// One consumer keeps the channel drained, so the measured path is the
-		// normal publish path and never the slow-consumer resynchronization.
-		for range ch {
-		}
-	}()
 	return core
 }
 
