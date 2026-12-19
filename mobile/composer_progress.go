@@ -11,40 +11,16 @@ import (
 )
 
 func composerTodo(messages []contracts.Message) transcript.Row {
-	for i := len(messages) - 1; i >= 0; i-- {
-		message := messages[i]
-		if message.Role != "assistant" {
-			continue
-		}
-		for j := len(message.Blocks) - 1; j >= 0; j-- {
-			block := message.Blocks[j]
-			if block.Kind != "todo" && block.Kind != "todos" {
-				continue
-			}
-			next := -1
-			for k, item := range block.Todos {
-				if item.Status == "completed" {
-					continue
-				}
-				if next < 0 {
-					next = k
-				}
-				if item.Status == "in_progress" {
-					next = k
-					break
-				}
-			}
-			// An empty or completed write also replaces the previous list.
-			if next < 0 {
-				return transcript.Row{}
-			}
-			row, _ := transcript.RowOf(block, false)
-			row.ID = message.ID + ":" + block.ID
-			row.Detail += " — " + block.Todos[next].Text
-			return row
-		}
+	id, progress := contracts.LatestProgress(messages)
+	if progress == nil {
+		return transcript.Row{}
 	}
-	return transcript.Row{}
+	_, next := progress.Counts()
+	if next < 0 {
+		return transcript.Row{}
+	}
+	return transcript.Row{ID: id, Kind: transcript.KindTool, Glyph: "checklist", Label: "Todo", Status: transcript.StatusDone,
+		Detail: progress.Summary() + " — " + progress.Plan[next].Text, Body: transcript.TodoBody(progress.Plan)}
 }
 
 func (a *app) composerProgress(k tokens, status conversationStatus) {

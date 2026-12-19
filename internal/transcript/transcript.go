@@ -33,8 +33,6 @@ const (
 	KindNote Kind = "note"
 	// KindQuestion is an ask-the-user tool call.
 	KindQuestion Kind = "question"
-	// KindTodos is a checklist the host recorded.
-	KindTodos Kind = "todos"
 	// KindSubagent is a delegated agent session.
 	KindSubagent Kind = "subagent"
 	// KindHook is a host hook execution.
@@ -226,11 +224,6 @@ func RowOf(block contracts.Block, live bool) (Row, bool) {
 			row.Change = block.Tool.Diff
 		}
 		row.Body = ToolBody(block)
-	case block.Kind == "todos" || block.Kind == "todo":
-		row.Kind, row.Glyph, row.Label = KindTodos, "checklist", "Todo"
-		row.Detail = todoProgress(block.Todos)
-		row.Body = TodoBody(block.Todos)
-		row.Status = StatusDone
 	case block.Kind == "error":
 		row.Kind, row.Glyph, row.Label = KindError, "widget", "Error"
 		row.Detail = firstLine(block.Text)
@@ -324,8 +317,8 @@ func ToolBody(block contracts.Block) string {
 	if tool == nil {
 		return ""
 	}
-	if tool.Category() == contracts.ToolTodo && len(block.Todos) > 0 {
-		return TodoBody(block.Todos)
+	if plan := tool.CompletedPlan(); plan != nil {
+		return TodoBody(plan.Plan)
 	}
 	parts := make([]string, 0, 2)
 	if tool.Command != "" {
@@ -341,7 +334,7 @@ func ToolBody(block contracts.Block) string {
 
 // TodoBody renders a checklist the way both interfaces read it back: one line
 // per item, with the prerequisite on the following line when present.
-func TodoBody(todos []contracts.Todo) string {
+func TodoBody(todos []contracts.PlanStep) string {
 	lines := make([]string, 0, len(todos))
 	for _, item := range todos {
 		mark := "[ ]"
@@ -350,29 +343,11 @@ func TodoBody(todos []contracts.Todo) string {
 			mark = "[x]"
 		case "in_progress":
 			mark = "[~]"
-		case "waiting":
-			mark = "[…]"
 		}
 		line := mark + " " + item.Text
-		if item.WaitReason != "" {
-			line += "\n  " + item.WaitReason
-		}
 		lines = append(lines, line)
 	}
 	return strings.Join(lines, "\n")
-}
-
-func todoProgress(todos []contracts.Todo) string {
-	if len(todos) == 0 {
-		return ""
-	}
-	done := 0
-	for _, item := range todos {
-		if item.Status == "completed" {
-			done++
-		}
-	}
-	return fmt.Sprintf("%d/%d", done, len(todos))
 }
 
 func questionDetail(question *contracts.Question) string {

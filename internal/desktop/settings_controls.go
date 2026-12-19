@@ -171,8 +171,6 @@ func controlTodoGlyph(status string, live, animate bool, colors [3]mygostyle.Col
 		switch {
 		case status == "completed":
 			ui.Row().Style(mygostyle.TextColor(mygostyle.Palette.Success)).Children(func() { icon("check", 12) })
-		case status == "waiting":
-			icon("clock-circle", 12)
 		case status == "in_progress" && live:
 			cell := design.AttachedPanels().MiniCellSize
 			gap := cell / 2

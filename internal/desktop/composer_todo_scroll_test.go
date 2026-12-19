@@ -56,7 +56,7 @@ func TestTodoScrollSurvivesCollapseAndConversationNavigation(t *testing.T) {
 	a.selectSession(a.state.Sessions[0].ID)
 	session := a.currentSession()
 	a.state.Messages[session.ID] = []contracts.Message{{ID: "write", Role: "assistant", Blocks: []contracts.Block{
-		{ID: "todos", Kind: "todos", Todos: testTodos(60, 30)},
+		progressBlock("todos", testTodos(60, 30)),
 	}}}
 	a.state.Revision++
 	state := a.todoPanel("main", session.ID)

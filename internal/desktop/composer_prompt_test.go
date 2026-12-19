@@ -338,7 +338,7 @@ func TestComposerPromptPickerAboveAndCoversGoalTodos(t *testing.T) {
 			session := a.currentSession()
 			session.Goal = &contracts.SessionGoal{ID: "overlap", Objective: "Goal behind completions", Status: contracts.GoalPaused}
 			a.state.Messages[session.ID] = []contracts.Message{{ID: "todo-message", Role: "assistant",
-				Blocks: []contracts.Block{{ID: "todos", Kind: "todos", Todos: []contracts.Todo{{Text: "Todo behind completions", Status: "pending"}}}}}}
+				Blocks: []contracts.Block{progressBlock("todos", []contracts.PlanStep{{Text: "Todo behind completions", Status: "pending"}})}}}
 			a.state.Revision++
 			controller := a.centralControls()
 			draft, input, surface := &a.draft, &a.composer, &a.composerSurface

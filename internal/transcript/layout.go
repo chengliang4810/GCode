@@ -112,11 +112,6 @@ func LayoutRows(message contracts.Message, compact bool) []LayoutRow {
 	}
 	for i := range blocks {
 		block := &blocks[i]
-		// Checklists belong to the selected chat's composer tray. The tool
-		// record remains in the activity tree, including its historical output.
-		if block.Kind == "todo" || block.Kind == "todos" {
-			continue
-		}
 		if block.Tool != nil && block.Tool.IsQuestion() {
 			if !block.Tool.Failed() {
 				continue

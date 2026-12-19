@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"gcode/internal/contracts"
 	"slices"
 	"strings"
 
@@ -14,38 +15,28 @@ import (
 
 const Name = "update_plan"
 
-type Step struct {
-	Text   string `json:"step"`
-	Status string `json:"status"`
-}
-
-type Update struct {
-	Explanation string `json:"explanation,omitempty"`
-	Plan        []Step `json:"plan"`
-}
-
-func Parse(data json.RawMessage) (Update, error) {
-	var u Update
+func Parse(data json.RawMessage) (contracts.PlanProgress, error) {
+	var u contracts.PlanProgress
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if !json.Valid(data) || decoder.Decode(&u) != nil || u.Plan == nil {
-		return Update{}, errors.New("update_plan requires a plan array")
+		return contracts.PlanProgress{}, errors.New("update_plan requires a plan array")
 	}
 	active := false
 	for i, step := range u.Plan {
 		u.Plan[i].Text = strings.TrimSpace(step.Text)
 		if u.Plan[i].Text == "" {
-			return Update{}, errors.New("each step needs text")
+			return contracts.PlanProgress{}, errors.New("each step needs text")
 		}
 		switch step.Status {
 		case "completed", "pending":
 		case "in_progress":
 			if active {
-				return Update{}, errors.New("only one step can be in progress")
+				return contracts.PlanProgress{}, errors.New("only one step can be in progress")
 			}
 			active = true
 		default:
-			return Update{}, fmt.Errorf("invalid step status %q", step.Status)
+			return contracts.PlanProgress{}, fmt.Errorf("invalid step status %q", step.Status)
 		}
 	}
 	return u, nil

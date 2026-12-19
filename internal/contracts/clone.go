@@ -101,8 +101,7 @@ func CloneSnapshot(v Snapshot) Snapshot {
 func RemoveBranchTodos(messages []Message) {
 	for i := range messages {
 		messages[i].Blocks = slices.DeleteFunc(messages[i].Blocks, func(block Block) bool {
-			return block.Kind == "todo" || block.Kind == "todos" ||
-				block.Tool != nil && (block.Tool.Kind == ToolTodo || block.Tool.Name == "update_plan")
+			return block.Tool != nil && block.Tool.Category() == ToolTodo
 		})
 	}
 }
@@ -135,6 +134,10 @@ func CloneBlocks(src []Block) []Block {
 		if b.Tool != nil {
 			v := *b.Tool
 			v.GoalSnapshot = v.GoalSnapshot.Clone()
+			if v.Progress != nil {
+				v.Progress = copyPointer(v.Progress)
+				v.Progress.Plan = slices.Clone(v.Progress.Plan)
+			}
 			v.ExitCode = copyPointer(v.ExitCode)
 			if v.Diff != nil {
 				v.Diff = copyPointer(v.Diff)
@@ -152,7 +155,6 @@ func CloneBlocks(src []Block) []Block {
 			v.Answers = CloneQuestionAnswers(v.Answers)
 			b.Question = &v
 		}
-		b.Todos = slices.Clone(b.Todos)
 		if b.Subagent != nil {
 			v := *b.Subagent
 			b.Subagent = &v

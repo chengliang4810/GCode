@@ -263,11 +263,11 @@ func TestRowOfACommandCarriesHowLongItTook(t *testing.T) {
 }
 
 func TestRowOfATodoListReadsBackAsAChecklist(t *testing.T) {
-	block := contracts.Block{ID: "t", Kind: "todos", Todos: []contracts.Todo{
+	block := contracts.Block{ID: "t", Kind: "tool", Tool: &contracts.ToolCall{Kind: contracts.ToolTodo, Name: "update_plan", Status: "completed", Summary: "1/3", Progress: &contracts.PlanProgress{Plan: []contracts.PlanStep{
 		{Text: "read the code", Status: "completed"},
 		{Text: "write the test", Status: "in_progress"},
-		{Text: "ship it"},
-	}}
+		{Text: "ship it", Status: "pending"},
+	}}}}
 	row, _ := RowOf(block, false)
 	if row.Detail != "1/3" {
 		t.Fatalf("detail = %q", row.Detail)

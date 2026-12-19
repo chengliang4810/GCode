@@ -217,27 +217,27 @@ type Block struct {
 	Language   string      `json:"language,omitempty"`
 	Tool       *ToolCall   `json:"tool,omitempty"`
 	Question   *Question   `json:"question,omitempty"`
-	Todos      []Todo      `json:"todos,omitempty"`
 	Subagent   *Subagent   `json:"subagent,omitempty"`
 	Attachment *Attachment `json:"attachment,omitempty"`
 	Artifact   *Artifact   `json:"artifact,omitempty"`
 }
 type ToolCall struct {
-	Kind       ToolKind   `json:"kind,omitempty"`
-	Args       string     `json:"args,omitempty"`
-	Language   string     `json:"language,omitempty"`
-	IsError    bool       `json:"isError"`
-	ExitCode   *int       `json:"exitCode,omitempty"`
-	Diff       *Change    `json:"diff,omitempty"`
-	ID         string     `json:"id"`
-	Name       string     `json:"name"`
-	Summary    string     `json:"summary"`
-	Command    string     `json:"command"`
-	Path       string     `json:"path"`
-	Status     string     `json:"status"`
-	Output     string     `json:"output"`
-	StartedAt  time.Time  `json:"startedAt"`
-	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+	Progress   *PlanProgress `json:"progress,omitempty"`
+	Kind       ToolKind      `json:"kind,omitempty"`
+	Args       string        `json:"args,omitempty"`
+	Language   string        `json:"language,omitempty"`
+	IsError    bool          `json:"isError"`
+	ExitCode   *int          `json:"exitCode,omitempty"`
+	Diff       *Change       `json:"diff,omitempty"`
+	ID         string        `json:"id"`
+	Name       string        `json:"name"`
+	Summary    string        `json:"summary"`
+	Command    string        `json:"command"`
+	Path       string        `json:"path"`
+	Status     string        `json:"status"`
+	Output     string        `json:"output"`
+	StartedAt  time.Time     `json:"startedAt"`
+	FinishedAt *time.Time    `json:"finishedAt,omitempty"`
 	// ReadLines is how many text lines a Read returned. It stays zero for
 	// image reads and failed reads, which have no line window.
 	ReadLines int `json:"readLines,omitempty"`
@@ -269,12 +269,6 @@ type QuestionOption struct {
 type QuestionAnswer struct {
 	Options []string `json:"options,omitempty"`
 	Text    string   `json:"text,omitempty"`
-}
-type Todo struct {
-	ID         string `json:"id"`
-	Text       string `json:"text"`
-	Status     string `json:"status"`
-	WaitReason string `json:"waitReason,omitempty"`
 }
 type Subagent struct {
 	Background     bool   `json:"background,omitempty"`

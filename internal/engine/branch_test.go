@@ -50,7 +50,7 @@ func TestBranchCopiesTranscriptAsTopLevelConversation(t *testing.T) {
 	core.journal.Transcripts[parent.ID].Context = model.CloneMessages(core.journal.Transcripts[parent.ID].History)
 	core.state.Messages[parent.ID] = []contracts.Message{{ID: "parent-display", SessionID: parent.ID, Role: "assistant",
 		Blocks: []contracts.Block{
-			{ID: "Parent_Todo", Kind: "tool", Tool: &contracts.ToolCall{ID: "Parent_Todo", Name: "update_plan", Status: "completed", Args: todoArgs}},
+			{ID: "Parent_Todo", Kind: "tool", Tool: &contracts.ToolCall{ID: "Parent_Todo", Name: "update_plan", Kind: contracts.ToolTodo, Status: "completed", Args: todoArgs, Progress: &contracts.PlanProgress{Plan: []contracts.PlanStep{{Text: "Parent task", Status: "in_progress"}}}}},
 			{ID: "answer", Kind: "text", Text: "parent answer"},
 		}}}
 	if err = core.ForkSession(ctx, contracts.ForkSession{Action: contracts.ForkBranch, SessionID: parent.ID, RequestID: "branch-once", Name: "Parent branch"}); err != nil {

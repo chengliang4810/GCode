@@ -141,47 +141,54 @@ func hasActivityIndicatorInk(pixels [100]color.RGBA) bool {
 func TestTranscriptActivityStaysBeforeLaterUserMessage(t *testing.T) {
 	const steering = "Please check the tests too."
 	const narration = "The first check passed."
-	const caption = "Waiting for the model…"
-	a := newApp()
-	a.language, a.screen, a.openSession = i18n.English, screenTranscript, "s1"
-	a.link.mirror.state = contracts.Snapshot{
-		Sessions: []contracts.Session{{ID: "s1", Title: "Build", Goal: &contracts.SessionGoal{
-			ID: "goal", Status: contracts.GoalActive, Objective: "Ship the build",
-		}}},
-		Runs: []contracts.Run{{ID: "turn", SessionID: "s1", Status: contracts.RunStatusRunning}},
-		Messages: map[string][]contracts.Message{"s1": {
-			{ID: "old-reply", Role: "assistant", TurnID: "old-turn", Blocks: []contracts.Block{
-				{ID: "old-todos", Kind: "todo", Todos: []contracts.Todo{{Text: "Old task"}, {Text: "Another old task"}}},
-			}},
-			{ID: "reply", Role: "assistant", TurnID: "turn", Streaming: true, Blocks: []contracts.Block{
-				{ID: "tool", Kind: "tool", Tool: &contracts.ToolCall{
-					ID: "call", Kind: contracts.ToolExec, Command: "go test ./...", Status: "running",
+	for _, tc := range []struct{ status, caption string }{
+		{"completed", "Waiting for the model…"},
+		{"running", "go test ./...…"},
+	} {
+		t.Run(tc.status, func(t *testing.T) {
+			caption := tc.caption
+			a := newApp()
+			a.language, a.screen, a.openSession = i18n.English, screenTranscript, "s1"
+			a.link.mirror.state = contracts.Snapshot{
+				Sessions: []contracts.Session{{ID: "s1", Title: "Build", Goal: &contracts.SessionGoal{
+					ID: "goal", Status: contracts.GoalActive, Objective: "Ship the build",
+				}}},
+				Runs: []contracts.Run{{ID: "turn", SessionID: "s1", Status: contracts.RunStatusRunning}},
+				Messages: map[string][]contracts.Message{"s1": {
+					{ID: "old-reply", Role: "assistant", TurnID: "old-turn", Blocks: []contracts.Block{
+						{ID: "old-todos", Kind: "tool", Tool: &contracts.ToolCall{ID: "old-todos", Kind: contracts.ToolTodo, Name: "update_plan", Status: "completed", Progress: &contracts.PlanProgress{Plan: []contracts.PlanStep{{Text: "Old task"}, {Text: "Another old task"}}}}},
+					}},
+					{ID: "reply", Role: "assistant", TurnID: "turn", Streaming: true, Blocks: []contracts.Block{
+						{ID: "tool", Kind: "tool", Tool: &contracts.ToolCall{
+							ID: "call", Kind: contracts.ToolExec, Command: "go test ./...", Status: tc.status,
+						}},
+						textBlock("progress", narration),
+						{ID: "todos", Kind: "tool", Tool: &contracts.ToolCall{ID: "todos", Kind: contracts.ToolTodo, Name: "update_plan", Status: "completed", Progress: &contracts.PlanProgress{Plan: []contracts.PlanStep{{Text: "Check tests"}}}}},
+					}},
+					{ID: "steering", Role: "user", TurnID: "turn", Blocks: []contracts.Block{textBlock("body", steering)}},
 				}},
-				textBlock("progress", narration),
-				{ID: "todos", Kind: "todo", Todos: []contracts.Todo{{Text: "Check tests"}}},
-			}},
-			{ID: "steering", Role: "user", TurnID: "turn", Blocks: []contracts.Block{textBlock("body", steering)}},
-		}},
-	}
-	tt := build(t, a)
-	header, headerOK := tt.AccessByRole(ui.RoleDisclosure, a.t("Activity status")+": "+caption)
-	before, beforeOK := tt.Find(narration)
-	after, afterOK := tt.Find(steering)
-	if _, ok := tt.AccessByRole(ui.RoleDisclosure, a.t("Todo")+": 0/2"); ok {
-		t.Fatal("historical todo list is visible")
-	}
-	todoLabel := a.t("Todo") + ": 0/1 — Check tests"
-	todo, todoOK := tt.AccessByRole(ui.RoleDisclosure, todoLabel)
-	goal, goalOK := tt.AccessByRole(ui.RoleDisclosure, a.t("Active goal")+": Ship the build")
-	input, inputOK := tt.AccessByRole(ui.RoleTextField, a.t("Message the host"))
-	if !headerOK || !beforeOK || !afterOK || !todoOK || !goalOK || !inputOK {
-		t.Fatalf("missing conversation rows: %v", tt.Texts())
-	}
-	if !(before.Y < header.Bounds.Y && header.Bounds.Y < after.Y && after.Y < todo.Bounds.Y && todo.Bounds.Y < goal.Bounds.Y && goal.Bounds.Y < input.Bounds.Y) {
-		t.Fatal("want narration, activity, steering, todo, goal, then composer")
-	}
-	clickTranscriptDisclosure(t, tt, todoLabel)
-	if node, ok := tt.AccessByRole(ui.RoleDisclosure, todoLabel); !ok || !node.Expanded {
-		t.Fatal("todo list did not expand")
+			}
+			tt := build(t, a)
+			header, headerOK := tt.AccessByRole(ui.RoleDisclosure, a.t("Activity status")+": "+caption)
+			before, beforeOK := tt.Find(narration)
+			after, afterOK := tt.Find(steering)
+			if _, ok := tt.AccessByRole(ui.RoleDisclosure, a.t("Todo")+": 0/2"); ok {
+				t.Fatal("historical todo list is visible")
+			}
+			todoLabel := a.t("Todo") + ": 0/1 — Check tests"
+			todo, todoOK := tt.AccessByRole(ui.RoleDisclosure, todoLabel)
+			goal, goalOK := tt.AccessByRole(ui.RoleDisclosure, a.t("Active goal")+": Ship the build")
+			input, inputOK := tt.AccessByRole(ui.RoleTextField, a.t("Message the host"))
+			if !headerOK || !beforeOK || !afterOK || !todoOK || !goalOK || !inputOK {
+				t.Fatalf("missing conversation rows: %v", tt.Texts())
+			}
+			if !(before.Y < header.Bounds.Y && header.Bounds.Y < after.Y && after.Y < todo.Bounds.Y && todo.Bounds.Y < goal.Bounds.Y && goal.Bounds.Y < input.Bounds.Y) {
+				t.Fatal("want narration, activity, steering, todo, goal, then composer")
+			}
+			clickTranscriptDisclosure(t, tt, todoLabel)
+			if node, ok := tt.AccessByRole(ui.RoleDisclosure, todoLabel); !ok || !node.Expanded {
+				t.Fatal("todo list did not expand")
+			}
+		})
 	}
 }

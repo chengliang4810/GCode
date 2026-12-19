@@ -236,7 +236,7 @@ func TestMessageRailStaysPutWhenTodosToggle(t *testing.T) {
 				a, tt := messageRailTester(t, width, dark, 3)
 				messages := a.state.Messages[a.sessionID]
 				last := &messages[len(messages)-1]
-				last.Blocks = append(last.Blocks, contracts.Block{ID: "todo", Kind: "todos", Todos: testTodos(10, 4)})
+				last.Blocks = append(last.Blocks, progressBlock("todo", testTodos(10, 4)))
 				a.state.Revision++
 				a.publishTranscriptUpdates()
 				tt.Frame()

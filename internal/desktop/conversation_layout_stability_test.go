@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"gcode/internal/contracts"
 	"gcode/internal/design"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -20,7 +19,7 @@ func TestBackToLatestStaysPutWhenTodosToggle(t *testing.T) {
 	a.state.Messages[a.sessionID] = transcriptTurns(a.sessionID, 3)
 	messages := a.state.Messages[a.sessionID]
 	last := &messages[len(messages)-1]
-	last.Blocks = append(last.Blocks, contracts.Block{ID: "todo", Kind: "todos", Todos: testTodos(10, 4)})
+	last.Blocks = append(last.Blocks, progressBlock("todo", testTodos(10, 4)))
 	a.state.Revision++
 	a.publishTranscriptUpdates()
 	tt := ui.NewTester(a.View, 1320, 880)

@@ -1,8 +1,6 @@
 package engine
 
 import (
-	"slices"
-
 	"gcode/internal/contracts"
 )
 
@@ -10,9 +8,6 @@ func (e *Engine) projectSectionsLocked(domains []contracts.Domain, sessionIDs []
 	update := contracts.SelectSections(e.state, domains, sessionIDs)
 	if update.Replaces(contracts.DomainBackgroundTasks) {
 		e.projectTasksLocked(&update.State, sessionIDs)
-	}
-	if update.Replaces(contracts.DomainMessages) {
-		projectProgress(&update.State)
 	}
 	return update
 }
@@ -25,7 +20,6 @@ func (e *Engine) snapshotProjectionLocked(sessionIDs ...string) contracts.Snapsh
 	snapshot := contracts.SessionProjection(e.state, sessionIDs)
 	snapshot.UserResources.FileAgents = e.fileSubagentProjectionLocked()
 	e.projectTasksLocked(&snapshot, sessionIDs)
-	projectProgress(&snapshot)
 	return snapshot
 }
 
@@ -36,24 +30,6 @@ func (e *Engine) projectTasksLocked(snapshot *contracts.Snapshot, sessionIDs []s
 				task.SessionID = sessionID
 				snapshot.BackgroundTasks = append(snapshot.BackgroundTasks, task)
 			}
-		}
-	}
-}
-
-func projectProgress(snapshot *contracts.Snapshot) {
-	for sessionID, messages := range snapshot.Messages {
-		owned := false
-		for i := range messages {
-			blocks := projectedTodoBlocks(messages[i].Blocks)
-			if blocks == nil {
-				continue
-			}
-			if !owned {
-				messages = slices.Clone(messages)
-				snapshot.Messages[sessionID] = messages
-				owned = true
-			}
-			messages[i].Blocks = blocks
 		}
 	}
 }

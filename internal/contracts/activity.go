@@ -201,7 +201,7 @@ func TurnActivity(messages []*Message, turnID string) []Block {
 		for _, block := range message.Blocks {
 			blocks = append(blocks, block)
 			switch block.Kind {
-			case "reasoning", "tool", "toolCall", "toolResult", "todo", "todos", "subagent", "question", "hook":
+			case "reasoning", "tool", "toolCall", "toolResult", "subagent", "question", "hook":
 				last = len(blocks) - 1
 			}
 		}

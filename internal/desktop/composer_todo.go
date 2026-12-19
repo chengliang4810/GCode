@@ -13,42 +13,21 @@ import (
 
 type todoWrite struct {
 	ID    string
-	Items []contracts.Todo
+	Items []contracts.PlanStep
 }
 
-type todoSummary struct {
-	done, total, active, next int
+type todoSummary struct{ done, total, current int }
+
+func summarizeTodos(items []contracts.PlanStep) todoSummary {
+	done, current := (contracts.PlanProgress{Plan: items}).Counts()
+	return todoSummary{done: done, total: len(items), current: current}
 }
 
-func summarizeTodos(items []contracts.Todo) todoSummary {
-	s := todoSummary{total: len(items), active: -1, next: -1}
-	for i, item := range items {
-		if item.Status == "completed" {
-			s.done++
-			continue
-		}
-		if s.next < 0 || items[s.next].Status == "waiting" && item.Status != "waiting" {
-			s.next = i
-		}
-		if item.Status == "in_progress" && s.active < 0 {
-			s.active = i
-		}
-	}
-	return s
-}
-
-func (s todoSummary) headline() int {
-	if s.active >= 0 {
-		return s.active
-	}
-	return s.next
-}
-
-func todoFocusWindow(items []contracts.Todo, summary todoSummary) (int, int) {
+func todoFocusWindow(items []contracts.PlanStep, summary todoSummary) (int, int) {
 	if len(items) <= 6 {
 		return 0, len(items)
 	}
-	focus := summary.headline()
+	focus := summary.current
 	if focus < 0 {
 		focus = len(items) - 1
 	}
@@ -57,23 +36,13 @@ func todoFocusWindow(items []contracts.Todo, summary todoSummary) (int, int) {
 }
 
 func latestTodoWrite(messages []contracts.Message) todoWrite {
-	for i := len(messages) - 1; i >= 0; i-- {
-		if messages[i].Role != "assistant" {
-			continue
-		}
-		for j := len(messages[i].Blocks) - 1; j >= 0; j-- {
-			block := &messages[i].Blocks[j]
-			if block.Kind == "todo" || block.Kind == "todos" {
-				return todoWrite{ID: messages[i].ID + ":" + block.ID, Items: block.Todos}
-			}
-		}
+	id, progress := contracts.LatestProgress(messages)
+	if progress == nil {
+		return todoWrite{}
 	}
-	return todoWrite{}
+	return todoWrite{ID: id, Items: progress.Plan}
 }
 
-// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
-// Full authoritative transcripts are available in GCode; no replay-window
-// watermark or legacy history fallback is needed. Only presentation lives here.
 type todoPanelState struct {
 	write                    todoWrite
 	summary                  todoSummary
@@ -231,7 +200,7 @@ func (a *App) todoTrayView(sessionID, scope string, state *todoPanelState, live,
 				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Textf("%d/%d", summary.done, summary.total).Key(key+":count").Style(style.SingleLine(true), style.TextColor(a.palette.Muted))
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if i := summary.headline(); !state.expanded && i >= 0 {
+				if i := summary.current; !state.expanded && i >= 0 {
 					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(state.write.Items[i].Text).Key(key+":headline").Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.TextColor(a.palette.Muted))
 				} else {
@@ -288,9 +257,6 @@ func (a *App) todoTrayView(sessionID, scope string, state *todoPanelState, live,
 						continue
 					}
 					row := controlTodoRow(item.Status).Key(fmt.Sprintf("%s:item:%d", key, i))
-					if item.WaitReason != "" {
-						row.Tooltip(item.WaitReason)
-					}
 					row.Children(func() {
 						controlTodoGlyph(item.Status, live, live && !a.reduceMotion() && !ui.Current().Instant(), a.palette.Glyph)
 						ui.Text(item.Text).Key(fmt.Sprintf("%s:text:%d", key, i)).Style(style.Grow(1), style.MinWidth(0))

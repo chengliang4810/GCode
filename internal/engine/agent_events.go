@@ -145,6 +145,7 @@ func (e *Engine) applyAgentEventLocked(sessionID, runID string, event agent.Even
 					block.Tool.Status = "failed"
 				}
 				block.Tool.FinishedAt = &now
+				completePlan(block.Tool, event.Data)
 				// A file edit and a patch block show their own change; an exec
 				// block keeps its redirected writes in the change list only, so
 				// the engine never reports a command as a file edit.

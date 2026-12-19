@@ -383,10 +383,6 @@ func (e *Engine) publishLocked(event contracts.Event) {
 	e.state.Revision++
 
 	event.EventID = contracts.NewID("event")
-	if event.Message != nil {
-		message := projectMessageTodos(*event.Message)
-		event.Message = &message
-	}
 	e.events.Publish(event, &e.state, changedDomains(event.Kind), e.snapshotProjectionLocked, e.projectSectionsLocked)
 }
 

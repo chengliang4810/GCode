@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"gcode/internal/transcript"
 	"strings"
 
 	"gcode/internal/contracts"
@@ -25,20 +26,9 @@ func detailSource(block contracts.Block, live bool) activityDetailSource {
 	}
 	if t := block.Tool; t != nil {
 		source.command, source.args, source.path, source.output = t.Command, t.Args, t.Path, t.Output
-		if t.Kind == contracts.ToolTodo && t.Status == "completed" && !t.IsError {
+		if plan := t.CompletedPlan(); plan != nil {
 			source.todo, source.args = true, ""
-			var lines []string
-			for _, item := range block.Todos {
-				mark := "[ ]"
-				switch item.Status {
-				case "completed":
-					mark = "[x]"
-				case "in_progress":
-					mark = "[~]"
-				}
-				lines = append(lines, mark+" "+item.Text)
-			}
-			source.command, source.path = strings.Join(lines, "\n"), ""
+			source.command, source.path = transcript.TodoBody(plan.Plan), ""
 		}
 	}
 	return source
@@ -64,8 +54,6 @@ func detailLines(source activityDetailSource) []thoughtLine {
 	} else {
 		invocation = firstNonempty(source.command, source.path)
 	}
-	// TodoWrite's result already contains this checklist followed by counts.
-	// Keep it once, while retaining distinct result text and failed inputs.
 	if source.todo && invocation != "" && strings.HasPrefix(source.output, invocation+"\n\n") {
 		invocation = ""
 	}

@@ -109,9 +109,9 @@ func TestTodoToolDetailRefreshesWhenMountedCallCompletes(t *testing.T) {
 	a.state.Settings.Appearance.ReduceMotion = true
 	message := func(status, itemStatus string) contracts.Message {
 		block := contracts.Block{ID: "write", Kind: "tool", Tool: &contracts.ToolCall{
-			ID: "write", Kind: contracts.ToolTodo, Name: "TodoWrite", Status: status, Summary: "Build",
-			Args: `{"todos":[{"text":"Build","status":"pending"}]}`,
-		}, Todos: []contracts.Todo{{Text: "Build", Status: itemStatus}}}
+			ID: "write", Kind: contracts.ToolTodo, Name: "update_plan", Status: status, Summary: "Build",
+			Args:     `{"plan":[{"step":"Build","status":"pending"}]}`,
+			Progress: &contracts.PlanProgress{Plan: []contracts.PlanStep{{Text: "Build", Status: itemStatus}}}}}
 		return contracts.Message{ID: "reply", SessionID: a.sessionID, Role: "assistant", Streaming: true, Blocks: []contracts.Block{block}}
 	}
 	initial := message("running", "pending")
@@ -120,7 +120,7 @@ func TestTodoToolDetailRefreshesWhenMountedCallCompletes(t *testing.T) {
 	a.rememberActivityFold(group+":write", true)
 	a.state.Messages[a.sessionID] = []contracts.Message{initial}
 	tt := ui.NewTester(a.View, 1220, 780)
-	if !strings.Contains(strings.Join(tt.Texts(), " "), `"todos"`) {
+	if !strings.Contains(strings.Join(tt.Texts(), " "), `"plan"`) {
 		t.Fatalf("running call did not show arguments: %v", tt.Texts())
 	}
 	for _, test := range []struct{ status, label string }{{"in_progress", "[~] Build"}, {"completed", "[x] Build"}} {
@@ -128,7 +128,7 @@ func TestTodoToolDetailRefreshesWhenMountedCallCompletes(t *testing.T) {
 		a.state.Revision++
 		a.publishTranscriptUpdates()
 		tt.Frame()
-		if !tt.HasText(test.label) || strings.Contains(strings.Join(tt.Texts(), " "), `"todos"`) {
+		if !tt.HasText(test.label) || strings.Contains(strings.Join(tt.Texts(), " "), `"plan"`) {
 			t.Fatalf("same-key activity did not refresh to %q: %v", test.label, tt.Texts())
 		}
 	}
@@ -136,10 +136,10 @@ func TestTodoToolDetailRefreshesWhenMountedCallCompletes(t *testing.T) {
 
 func TestTodoToolDetailShowsCurrentStatusInsteadOfJSON(t *testing.T) {
 	block := contracts.Block{Kind: "tool", Tool: &contracts.ToolCall{
-		Kind: contracts.ToolTodo, Status: "completed", Args: `{"todos":[]}`, Output: "Updated task list",
-	}, Todos: []contracts.Todo{
-		{Text: "Build", Status: "completed"}, {Text: "Verify", Status: "in_progress"}, {Text: "Deliver", Status: "pending"},
-	}}
+		Kind: contracts.ToolTodo, Status: "completed", Args: `{"plan":[]}`, Output: "Updated task list",
+		Progress: &contracts.PlanProgress{Plan: []contracts.PlanStep{
+			{Text: "Build", Status: "completed"}, {Text: "Verify", Status: "in_progress"}, {Text: "Deliver", Status: "pending"},
+		}}}}
 	var lines []string
 	for _, line := range detailLines(detailSource(block, false)) {
 		var text strings.Builder

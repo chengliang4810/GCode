@@ -11,8 +11,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func testTodos(count, active int) []contracts.Todo {
-	items := make([]contracts.Todo, count)
+func testTodos(count, active int) []contracts.PlanStep {
+	items := make([]contracts.PlanStep, count)
 	for i := range items {
 		status := "pending"
 		if i < active {
@@ -20,7 +20,7 @@ func testTodos(count, active int) []contracts.Todo {
 		} else if i == active {
 			status = "in_progress"
 		}
-		items[i] = contracts.Todo{ID: fmt.Sprint(i), Text: fmt.Sprintf("Task %d", i+1), Status: status}
+		items[i] = contracts.PlanStep{Text: fmt.Sprintf("Task %d", i+1), Status: status}
 	}
 	return items
 }
@@ -67,9 +67,9 @@ func TestTodoPanelLifecycleAndFocusWindow(t *testing.T) {
 
 func TestLatestTodoWriteKeepsClearBoundaryAndChatOwnership(t *testing.T) {
 	messages := []contracts.Message{
-		{ID: "one", Role: "assistant", Blocks: []contracts.Block{{ID: "todo", Kind: "todos", Todos: testTodos(2, 0)}}},
-		{ID: "two", Role: "user", Blocks: []contracts.Block{{ID: "untrusted", Kind: "todos", Todos: testTodos(4, 1)}}},
-		{ID: "three", Role: "assistant", Blocks: []contracts.Block{{ID: "clear", Kind: "todos"}}},
+		{ID: "one", Role: "assistant", Blocks: []contracts.Block{progressBlock("todo", testTodos(2, 0))}},
+		{ID: "two", Role: "user", Blocks: []contracts.Block{progressBlock("untrusted", testTodos(4, 1))}},
+		{ID: "three", Role: "assistant", Blocks: []contracts.Block{progressBlock("clear", nil)}},
 	}
 	if got := latestTodoWrite(messages); got.ID != "three:clear" || len(got.Items) != 0 {
 		t.Fatalf("empty latest write rediscovered historical work: %+v", got)
@@ -89,7 +89,7 @@ func TestTodoPanelKeepsStateWhileSwitchingBackToLoadingSession(t *testing.T) {
 	firstID := a.state.Sessions[0].ID
 	parent, branch := firstID, "branch"
 	messages := []contracts.Message{{ID: "write", Role: "assistant", Blocks: []contracts.Block{
-		{ID: "todo", Kind: "todos", Todos: testTodos(2, 0)},
+		progressBlock("todo", testTodos(2, 0)),
 	}}}
 	a.state.Messages[parent] = messages
 	state := a.todoPanel("main", parent)
@@ -126,7 +126,7 @@ func TestComposerAttachedGoalTodoGeometryAndInteraction(t *testing.T) {
 				session.Goal = &contracts.SessionGoal{ID: "goal", Objective: "Keep the current goal above the input", Status: contracts.GoalPaused}
 				a.state.Sessions[0].Goal = session.Goal
 				a.state.Messages[session.ID] = []contracts.Message{{ID: "write", Role: "assistant", Blocks: []contracts.Block{
-					{ID: "todo", Kind: "todos", Todos: testTodos(10, 4)},
+					progressBlock("todo", testTodos(10, 4)),
 				}}}
 				a.state.Revision++
 				var todoBounds, goalBounds, inputBounds ui.Rect
@@ -208,8 +208,7 @@ func TestComposerAttachedGoalTodoGeometryAndInteraction(t *testing.T) {
 func TestTranscriptTodosRemainOnlyInToolHistory(t *testing.T) {
 	for _, compact := range []bool{false, true} {
 		rows := transcriptRows(contracts.Message{ID: "message", Role: "assistant", Blocks: []contracts.Block{
-			{ID: "call", Kind: "tool", Tool: &contracts.ToolCall{ID: "call", Name: "TodoWrite", Status: "completed"}},
-			{ID: "typed-list", Kind: "todos", Todos: testTodos(10, 4)},
+			progressBlock("typed-list", testTodos(10, 4)),
 		}}, compact)
 		if len(rows) != 1 || len(rows[0].Activity) != 1 {
 			t.Fatalf("todo list leaked into transcript rows: %+v", rows)
@@ -226,7 +225,7 @@ func TestTodoProgressDoesNotStealComposerFocus(t *testing.T) {
 	}
 	tt.Type("Keep editing this message")
 	for _, count := range []int{1, 3, 0} {
-		a.state.Messages[a.sessionID] = []contracts.Message{{ID: fmt.Sprint(count), Role: "assistant", Blocks: []contracts.Block{{ID: "todos", Kind: "todos", Todos: testTodos(count, 0)}}}}
+		a.state.Messages[a.sessionID] = []contracts.Message{{ID: fmt.Sprint(count), Role: "assistant", Blocks: []contracts.Block{progressBlock("todos", testTodos(count, 0))}}}
 		a.state.Revision++
 		tt.Frame()
 		tt.Frame()
@@ -245,7 +244,7 @@ func TestAttachedPanelsStayInsideRealComposer(t *testing.T) {
 				session := a.currentSession()
 				a.state.Sessions[0].Goal = &contracts.SessionGoal{ID: "goal", Objective: "Keep the command picker above the composer.", Status: contracts.GoalPaused}
 				a.state.Messages[session.ID] = []contracts.Message{{ID: "todos", Role: "assistant", Blocks: []contracts.Block{
-					{ID: "todo", Kind: "todos", Todos: testTodos(2, 0)},
+					progressBlock("todo", testTodos(2, 0)),
 				}}}
 				a.state.Revision++
 				a.state.Settings.Appearance.FontSize = 16
@@ -270,4 +269,10 @@ func TestAttachedPanelsStayInsideRealComposer(t *testing.T) {
 			})
 		}
 	}
+}
+
+func progressBlock(id string, steps []contracts.PlanStep) contracts.Block {
+	return contracts.Block{ID: id, Kind: "tool", Tool: &contracts.ToolCall{
+		ID: id, Kind: contracts.ToolTodo, Name: "update_plan", Status: "completed", Progress: &contracts.PlanProgress{Plan: steps},
+	}}
 }

@@ -203,9 +203,11 @@ func transcriptStamp(stamp uint64, message contracts.Message, compact bool) uint
 			hash = fnvMix(hash, tool.TaskStatus)
 			hash = fnvMixInt(hash, len(tool.Output))
 			hash = fnvMixInt(hash, len(tool.Args))
-			for _, todo := range block.Todos {
-				hash = fnvMix(hash, todo.Status)
-				hash = fnvMix(hash, todo.Text)
+			if plan := tool.CompletedPlan(); plan != nil {
+				for _, item := range plan.Plan {
+					hash = fnvMix(hash, item.Status)
+					hash = fnvMix(hash, item.Text)
+				}
 			}
 		}
 		if block.Subagent != nil {

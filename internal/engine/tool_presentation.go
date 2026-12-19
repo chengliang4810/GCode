@@ -66,7 +66,7 @@ func toolPresentation(call model.Call, path string, started time.Time) contracts
 		tool.Summary = service + ": " + operation
 	case contracts.ToolTodo:
 		if update, err := progress.Parse(json.RawMessage(call.Arguments)); err == nil {
-			tool.Summary = todoProgress(update)
+			tool.Summary = update.Summary()
 		} else {
 			tool.Summary = call.Name
 		}
@@ -208,4 +208,20 @@ func (e *Engine) taskNameLocked(sessionID, taskID string) string {
 		}
 	}
 	return ""
+}
+
+func completePlan(tool *contracts.ToolCall, data any) {
+	if tool.Kind != contracts.ToolTodo || tool.Status != "completed" || tool.IsError {
+		return
+	}
+	update, ok := data.(contracts.PlanProgress)
+	if !ok {
+		var err error
+		update, err = progress.Parse(json.RawMessage(tool.Args))
+		if err != nil {
+			return
+		}
+	}
+	tool.Progress = &update
+	tool.Summary = update.Summary()
 }

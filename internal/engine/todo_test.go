@@ -2,7 +2,12 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
+	"gcode/internal/storage"
+	"net/http"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
@@ -13,7 +18,7 @@ func todoLists(messages []contracts.Message) []contracts.Block {
 	var lists []contracts.Block
 	for _, message := range messages {
 		for _, block := range message.Blocks {
-			if block.Kind == "todos" {
+			if block.Tool.CompletedPlan() != nil {
 				lists = append(lists, block)
 			}
 		}
@@ -21,7 +26,7 @@ func todoLists(messages []contracts.Message) []contracts.Block {
 	return lists
 }
 
-func TestTodoSnapshotProjectsOnlySuccessfulValidatedCalls(t *testing.T) {
+func TestTodoRecordsOnlySuccessfulValidatedCalls(t *testing.T) {
 	for _, test := range []struct {
 		name, tool, status, args string
 		isError, wantList        bool
@@ -36,7 +41,9 @@ func TestTodoSnapshotProjectsOnlySuccessfulValidatedCalls(t *testing.T) {
 		{"clear", "update_plan", "completed", `{"plan":[]}`, false, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			tool := contracts.ToolCall{ID: "call", Name: test.tool, Status: test.status, Args: test.args, IsError: test.isError}
+			tool := toolPresentation(model.Call{ID: "call", Name: test.tool, Arguments: test.args}, "", time.Now())
+			tool.Status, tool.IsError = test.status, test.isError
+			completePlan(&tool, nil)
 			core := &Engine{state: contracts.Snapshot{Messages: map[string][]contracts.Message{
 				"session": {{ID: "message", Role: "assistant", Blocks: []contracts.Block{{ID: "call", Kind: "tool", Tool: &tool}}}},
 			}}}
@@ -49,13 +56,13 @@ func TestTodoSnapshotProjectsOnlySuccessfulValidatedCalls(t *testing.T) {
 				t.Fatalf("got %d todo lists, want list=%t", len(lists), test.wantList)
 			}
 			if test.wantList && test.name != "clear" {
-				if lists[0].Todos[0].Text != "Verify native UI" || lists[0].Todos[0].Status != "in_progress" ||
-					lists[0].ID == "" || lists[0].Todos[0].ID == "" {
+				if lists[0].Tool.Progress.Plan[0].Text != "Verify native UI" || lists[0].Tool.Progress.Plan[0].Status != "in_progress" ||
+					lists[0].ID == "" {
 					t.Fatalf("lost typed todo content or stable identity: %+v", lists[0])
 				}
-				lists[0].Todos[0].Text = "subscriber mutation"
+				lists[0].Tool.Progress.Plan[0].Text = "subscriber mutation"
 				again, _ := core.Snapshot(context.Background(), "session")
-				if todoLists(again.Messages["session"])[0].Todos[0].Text != "Verify native UI" {
+				if todoLists(again.Messages["session"])[0].Tool.Progress.Plan[0].Text != "Verify native UI" {
 					t.Fatal("snapshot mutation leaked into core")
 				}
 			}
@@ -66,8 +73,8 @@ func TestTodoSnapshotProjectsOnlySuccessfulValidatedCalls(t *testing.T) {
 	}
 }
 
-func TestSnapshotTodoProjectionKeepsMessagesIndependent(t *testing.T) {
-	tool := &contracts.ToolCall{Name: "update_plan", Status: "completed", Args: `{"plan":[]}`}
+func TestSnapshotKeepsPlanProgressIndependent(t *testing.T) {
+	tool := &contracts.ToolCall{Kind: contracts.ToolTodo, Name: "update_plan", Status: "completed", Progress: &contracts.PlanProgress{Plan: []contracts.PlanStep{{Text: "saved", Status: "pending"}}}}
 	source := map[string][]contracts.Message{
 		"text": {{ID: "a", Blocks: []contracts.Block{{Kind: "text", Text: "original"}}}},
 		"todo": {{ID: "b", Blocks: []contracts.Block{{Kind: "tool", Tool: tool}}}},
@@ -77,12 +84,13 @@ func TestSnapshotTodoProjectionKeepsMessagesIndependent(t *testing.T) {
 	snapshot.Messages["text"][0].ID = "changed"
 	snapshot.Messages["text"][0].Blocks[0].Text = "changed"
 	snapshot.Messages["todo"][0].Blocks[0].Tool.Status = "changed"
+	snapshot.Messages["todo"][0].Blocks[0].Tool.Progress.Plan[0].Text = "changed"
 	delete(snapshot.Messages, "text")
 	if source["text"][0].ID != "a" || source["text"][0].Blocks[0].Text != "original" {
 		t.Fatal("subscriber mutated the source transcript")
 	}
-	if len(source["todo"][0].Blocks) != 1 || tool.Status != "completed" || len(snapshot.Messages["todo"][0].Blocks) != 2 {
-		t.Fatal("todo projection must only change the subscriber's copy")
+	if len(source["todo"][0].Blocks) != 1 || tool.Status != "completed" || len(snapshot.Messages["todo"][0].Blocks) != 1 || tool.Progress.Plan[0].Text != "saved" {
+		t.Fatal("subscriber mutated or duplicated the saved plan")
 	}
 }
 
@@ -118,13 +126,13 @@ func TestTodoEventsAndResynchronizationCarryLists(t *testing.T) {
 			changed = append(changed, *event.Message)
 		}
 	}
-	if lists := todoLists(changed[2:3]); len(lists) != 1 || lists[0].Todos[0].Status != "in_progress" {
+	if lists := todoLists(changed[2:3]); len(lists) != 1 || lists[0].Tool.Progress.Plan[0].Status != "in_progress" {
 		t.Fatalf("first successful tool event lacks todos: %+v", lists)
 	}
 	assertLatest := func(messages []contracts.Message) {
 		t.Helper()
 		lists := todoLists(messages)
-		if len(lists) != 2 || lists[1].Todos[0].Status != "completed" || lists[1].Todos[1].Status != "completed" {
+		if len(lists) != 2 || lists[1].Tool.Progress.Plan[0].Status != "completed" || lists[1].Tool.Progress.Plan[1].Status != "completed" {
 			t.Fatalf("updates lost call order or completion: %+v", lists)
 		}
 	}
@@ -171,5 +179,81 @@ func applyTestFrame(t *testing.T, view *contracts.Snapshot, event contracts.Even
 		}
 	default:
 		t.Fatalf("frame carries neither a patch nor a snapshot: %+v", event)
+	}
+}
+
+func TestPlanProgressRestartAndBranch(t *testing.T) {
+	var calls atomic.Int32
+	first, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Messages []struct{ Role, Content string }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			http.Error(w, "invalid", 400)
+			return
+		}
+		switch calls.Add(1) {
+		case 1:
+			goalResponse(w, model.Chat, "", &model.Call{ID: "progress-call", Name: "update_plan", Arguments: `{"explanation":"Local check","plan":[{"step":"Build","status":"completed"},{"step":"Verify","status":"in_progress"}]}`}, true)
+		case 2:
+			last := body.Messages[len(body.Messages)-1]
+			if last.Role != "tool" || last.Content != "Plan updated" {
+				t.Errorf("progress output: %+v", last)
+			}
+			goalResponse(w, model.Chat, "Working.", nil, true)
+		default:
+			http.Error(w, "unexpected call", 400)
+		}
+	}))
+	ctx := t.Context()
+	sendGoal(t, first, "Run the checks")
+	state, err := first.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := state.Sessions[0].ID
+	verify := func(s contracts.Snapshot) string {
+		t.Helper()
+		key, plan := contracts.LatestProgress(s.Messages[id])
+		if key == "" || plan == nil || plan.Summary() != "1/2" || plan.Plan[1].Text != "Verify" || plan.Explanation != "Local check" {
+			t.Fatalf("plan on %s: %+v", key, plan)
+		}
+		if got := len(todoLists(s.Messages[id])); got != 1 {
+			t.Fatalf("received %d lists", got)
+		}
+		return key
+	}
+	key := verify(waitRunSettled(t, first, id))
+	directory := first.storage.ConfigDirectory()
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := storage.Open(storage.Options{Directory: directory})
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := Open(Options{Storage: data})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.Close()
+	if err := next.ForkSession(ctx, contracts.ForkSession{Action: contracts.ForkBranch, SessionID: id, Name: "Isolated", RequestID: "copy"}); err != nil {
+		t.Fatal(err)
+	}
+	state, err = next.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	branch := state.Sessions[0].ID
+	state, err = next.Snapshot(ctx, id, branch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if verify(state) != key {
+		t.Fatal("restart changed the call identity")
+	}
+	if _, p := contracts.LatestProgress(state.Messages[branch]); p != nil {
+		t.Fatal("branch retained parent progress")
 	}
 }

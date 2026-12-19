@@ -70,6 +70,13 @@ func turnPhaseActivity(messages []contracts.Message, turnID string) (contracts.B
 			if block.Subagent != nil && block.Subagent.Background {
 				continue
 			}
+			if block.Tool.CompletedPlan() != nil {
+				if last.Tool == nil || last.Tool.Status != "running" {
+					last = contracts.Block{}
+					found = false
+				}
+				continue
+			}
 			if block.Tool != nil {
 				switch block.Tool.Category() {
 				case contracts.ToolEditFile, contracts.ToolWriteFile:
@@ -79,7 +86,7 @@ func turnPhaseActivity(messages []contracts.Message, turnID string) (contracts.B
 				}
 			}
 			switch block.Kind {
-			case "reasoning", "tool", "toolCall", "toolResult", "todo", "todos", "subagent", "question":
+			case "reasoning", "tool", "toolCall", "toolResult", "subagent", "question":
 				last, edited, found = block, max(1, len(paths)), true
 			}
 		}
