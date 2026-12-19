@@ -196,7 +196,7 @@ func (e *Engine) ConfirmPlan(ctx context.Context, sessionID, planID string) erro
 		}
 		text := instruction + "\n\n" + doc.Markdown
 		requestID := contracts.NewID("plan")
-		e.appendInputLocked(session, requestID, text, model.Message{Role: "user", UserInput: true, Text: text})
+		e.journal.RecordInput(contracts.SendMessage{SessionID: session.ID, RequestID: requestID, Text: text}, model.Message{Role: "user", UserInput: true, Text: text})
 		return e.startLocked(session, requestID)
 	})
 }

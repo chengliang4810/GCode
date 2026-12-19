@@ -27,10 +27,10 @@ func TestSessionRecoveryAfterAbruptProcessExit(t *testing.T) {
 		budget := int64(24000)
 		core.state.Sessions[core.state.SessionIndex(session.ID)].Goal = &contracts.SessionGoal{ID: "goal", Objective: "finish the file", Revision: 8, Status: contracts.GoalActive, ActiveSince: &began, LastSeenAt: began.Add(6 * time.Second), TimeUsedMS: 250, TokenBudget: &budget}
 		core.state.Runs = []contracts.Run{{ID: "run", SessionID: session.ID, Status: contracts.RunStatusRunning, StartedAt: time.Now()}}
-		core.appendUserLocked(session.ID, "change one file")
-		core.appendTaskInputLocked(session, model.Message{Role: "user", Text: "change one file", UserInput: true, InputIDs: []string{core.state.Messages[session.ID][0].ID}})
-		core.appendTaskInputLocked(session, model.Message{Role: "assistant", Calls: []model.Call{{ID: "done", Name: "write", Arguments: "{}"}, {ID: "pending", Name: "shell", Arguments: "{}"}}})
-		core.appendTaskInputLocked(session, model.Message{Role: "tool", CallID: "done", Text: "result already recorded"})
+		core.journal.AppendMessage(contracts.SendMessage{SessionID: session.ID, Text: "change one file"}.UserMessage(contracts.NewID("message"), time.Now()))
+		core.journal.Transcripts[session.ID].Append(model.Message{Role: "user", Text: "change one file", UserInput: true, InputIDs: []string{core.state.Messages[session.ID][0].ID}})
+		core.journal.Transcripts[session.ID].Append(model.Message{Role: "assistant", Calls: []model.Call{{ID: "done", Name: "write", Arguments: "{}"}, {ID: "pending", Name: "shell", Arguments: "{}"}}})
+		core.journal.Transcripts[session.ID].Append(model.Message{Role: "tool", CallID: "done", Text: "result already recorded"})
 		core.state.Messages[session.ID] = append(core.state.Messages[session.ID], contracts.Message{ID: "assistant", SessionID: session.ID, Role: "assistant", Streaming: true, Blocks: []contracts.Block{
 			{Kind: "tool", Tool: &contracts.ToolCall{ID: "done", Status: "completed", Output: "result already recorded"}},
 			{Kind: "tool", Tool: &contracts.ToolCall{ID: "pending", Status: "running"}},

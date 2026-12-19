@@ -29,23 +29,7 @@ type localSend struct {
 
 func (a *App) stageLocalSend(command contracts.SendMessage) {
 	req := command.Clone()
-	message := contracts.Message{
-		ID: pendingMessagePrefix + req.RequestID, RequestID: req.RequestID, SessionID: req.SessionID,
-		Role: "user", CreatedAt: a.now().UTC(),
-		Blocks: []contracts.Block{{ID: req.RequestID + ":text", Kind: "text", Text: req.Text}},
-	}
-	for _, item := range req.Attachments {
-		attachment := item
-		message.Blocks = append(message.Blocks, contracts.Block{
-			ID: req.RequestID + ":attachment:" + item.ID, Kind: "attachment", Attachment: &attachment,
-		})
-	}
-	for i := range req.Annotations {
-		annotation := req.Annotations[i]
-		message.Blocks = append(message.Blocks, contracts.Block{
-			ID: req.RequestID + ":" + annotation.Link(), Kind: "annotation", Annotation: &annotation,
-		})
-	}
+	message := req.UserMessage(pendingMessagePrefix+req.RequestID, a.now().UTC())
 	a.localSends = append(a.localSends, &localSend{command: req, message: message, epoch: a.draftEpoch})
 	a.publishTranscriptUpdates()
 }
@@ -112,20 +96,7 @@ func (a *App) projectedMessages(sessionID string) []contracts.Message {
 // already is. The core keeps the row until the next step boundary hands it
 // over; the conversation shows it right away.
 func steeringMessage(queued contracts.QueuedMessage) contracts.Message {
-	message := contracts.Message{
-		ID: steeringMessageID(queued.ID), RequestID: queued.RequestID, SessionID: queued.SessionID,
-		Role: "user", CreatedAt: queued.CreatedAt,
-		Blocks: []contracts.Block{{ID: queued.ID + ":text", Kind: "text", Text: queued.Text}},
-	}
-	for _, item := range queued.Attachments {
-		attachment := item
-		message.Blocks = append(message.Blocks, contracts.Block{ID: queued.ID + ":attachment:" + item.ID, Kind: "attachment", Attachment: &attachment})
-	}
-	for _, item := range queued.Annotations {
-		annotation := item
-		message.Blocks = append(message.Blocks, contracts.Block{ID: queued.ID + ":" + annotation.Link(), Kind: "annotation", Annotation: &annotation})
-	}
-	return message
+	return queued.UserMessage(steeringMessageID(queued.ID), queued.CreatedAt)
 }
 
 // steeringMessageID marks a projected steering message, so the conversation

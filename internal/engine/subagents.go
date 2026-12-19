@@ -175,9 +175,8 @@ func (e *Engine) spawnSubagentLocked(
 	e.state.Sessions = append([]contracts.Session{child}, e.state.Sessions...)
 	e.journal.Transcripts[child.ID] = &sessions.Transcript{}
 	e.journal.MarkDirty(child.ID, parentID)
-	e.journal.Transcripts[child.ID].History = []model.Message{{Role: "user", Text: prompt}}
-	e.journal.Transcripts[child.ID].Context = model.CloneMessages(e.journal.Transcripts[child.ID].History)
-	e.appendUserLocked(child.ID, prompt)
+	e.journal.Transcripts[child.ID].Append(model.Message{Role: "user", Text: prompt})
+	e.journal.AppendMessage(contracts.SendMessage{SessionID: child.ID, Text: prompt}.UserMessage(contracts.NewID("message"), now))
 	block := contracts.Block{ID: blockID, Kind: "subagent", Subagent: &contracts.Subagent{
 		ID: child.ID, SessionID: child.ID, Name: profile.Name, Task: child.Title,
 		Status: "running", Background: background, ModelID: child.ModelID, ReasoningLevel: child.ReasoningLevel,

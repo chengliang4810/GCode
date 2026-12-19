@@ -47,7 +47,7 @@ func storeTestMessage(t *testing.T, core *Engine, sessionID, text string) {
 	if err := core.journal.EnsureLoaded(sessionID); err != nil {
 		t.Fatal(err)
 	}
-	core.appendUserLocked(sessionID, text)
+	core.journal.AppendMessage(contracts.SendMessage{SessionID: sessionID, Text: text}.UserMessage(contracts.NewID("message"), time.Now()))
 	core.journal.Transcripts[sessionID].History = append(core.journal.Transcripts[sessionID].History, model.Message{Role: "user", Text: text})
 	core.journal.Transcripts[sessionID].Context = model.CloneMessages(core.journal.Transcripts[sessionID].History)
 	core.journal.MarkDirty(sessionID)
@@ -640,7 +640,7 @@ func TestCloseFlushesOnlineConversationWhenHistoricalRootIsOffline(t *testing.T)
 		if ensureErr = core.journal.EnsureLoaded(session.ID); ensureErr != nil {
 			break
 		}
-		core.appendUserLocked(session.ID, "pending final flush")
+		core.journal.AppendMessage(contracts.SendMessage{SessionID: session.ID, Text: "pending final flush"}.UserMessage(contracts.NewID("message"), time.Now()))
 		core.journal.Transcripts[session.ID].History = append(core.journal.Transcripts[session.ID].History, model.Message{Role: "user", Text: "pending final flush"})
 		core.state.Sessions[core.state.SessionIndex(session.ID)].Title = "Uncommitted title"
 		core.journal.MarkDirty(session.ID)

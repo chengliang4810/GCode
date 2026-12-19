@@ -24,13 +24,13 @@ func appendHistoryTurn(t *testing.T, core *Engine, session contracts.Session, te
 	if err := core.journal.EnsureLoaded(session.ID); err != nil {
 		t.Fatal(err)
 	}
-	core.appendUserLocked(session.ID, text)
+	core.journal.AppendMessage(contracts.SendMessage{SessionID: session.ID, Text: text}.UserMessage(contracts.NewID("message"), time.Now()))
 	visible := core.state.Messages[session.ID]
 	input := visible[len(visible)-1].ID
-	core.appendTaskInputLocked(session, model.Message{Role: "user", Text: text, SourceText: text, UserInput: true, InputIDs: []string{input}})
+	core.journal.Transcripts[session.ID].Append(model.Message{Role: "user", Text: text, SourceText: text, UserInput: true, InputIDs: []string{input}})
 	reply := contracts.NewID("message")
 	core.state.Messages[session.ID] = append(visible, contracts.Message{ID: reply, SessionID: session.ID, Role: "assistant", CreatedAt: time.Now(), Blocks: []contracts.Block{{Kind: "text", Text: answer}}})
-	core.appendTaskInputLocked(session, model.Message{Role: "assistant", Text: answer})
+	core.journal.Transcripts[session.ID].Append(model.Message{Role: "assistant", Text: answer})
 	if err := core.persistLocked(session.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -128,10 +128,10 @@ func TestSessionTreeUserNodeRetainsSummaryAndExcludesLaterExecution(t *testing.T
 	defer release()
 	core.mu.Lock()
 	core.journal.Transcripts[session.ID].Context = []model.Message{{Role: "user", Summary: true, Text: "compressed initial exchange"}}
-	core.appendUserLocked(session.ID, "next request")
+	core.journal.AppendMessage(contracts.SendMessage{SessionID: session.ID, Text: "next request"}.UserMessage(contracts.NewID("message"), time.Now()))
 	request := core.state.Messages[session.ID][2].ID
-	core.appendTaskInputLocked(session, model.Message{Role: "user", Text: "next request", SourceText: "next request", UserInput: true, InputIDs: []string{request}})
-	core.appendTaskInputLocked(session, model.Message{Role: "assistant", Text: "hidden subsequent action"})
+	core.journal.Transcripts[session.ID].Append(model.Message{Role: "user", Text: "next request", SourceText: "next request", UserInput: true, InputIDs: []string{request}})
+	core.journal.Transcripts[session.ID].Append(model.Message{Role: "assistant", Text: "hidden subsequent action"})
 	err := core.persistLocked(session.ID)
 	core.mu.Unlock()
 	if err != nil {
@@ -258,12 +258,12 @@ func TestSessionTreeInactiveBranchResourcesRetainedUntilFinalDeletion(t *testing
 	}
 	raw := []byte("historical image")
 	core.mu.Lock()
-	core.appendUserLocked(parent.ID, "see files")
+	core.journal.AppendMessage(contracts.SendMessage{SessionID: parent.ID, Text: "see files"}.UserMessage(contracts.NewID("message"), time.Now()))
 	messages := core.state.Messages[parent.ID]
 	message := &messages[len(messages)-1]
 	message.Blocks = append(message.Blocks, contracts.Block{Kind: "attachment", Attachment: &item})
 	selected := message.ID
-	core.appendTaskInputLocked(parent, model.Message{Role: "user", UserInput: true, Text: "see files", InputIDs: []string{selected}, Images: []model.Image{imageFixture(raw)}, OutputFile: output})
+	core.journal.Transcripts[parent.ID].Append(model.Message{Role: "user", UserInput: true, Text: "see files", InputIDs: []string{selected}, Images: []model.Image{imageFixture(raw)}, OutputFile: output})
 	err = core.persistLocked(parent.ID)
 	core.mu.Unlock()
 	if err != nil {

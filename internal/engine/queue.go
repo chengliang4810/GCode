@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
@@ -46,21 +47,6 @@ func (e *Engine) queuedInputLocked(row contracts.QueuedMessage) (model.Message, 
 	return message, nil
 }
 
-func (e *Engine) displayQueuedInputLocked(row contracts.QueuedMessage, runID string) *contracts.Message {
-	e.appendUserLocked(row.SessionID, row.Text)
-	messages := e.state.Messages[row.SessionID]
-	user := &messages[len(messages)-1]
-	user.ID, user.RequestID, user.TurnID = row.ID, row.RequestID, runID
-	for _, item := range row.Attachments {
-		user.Blocks = append(user.Blocks, contracts.Block{ID: contracts.NewID("block"), Kind: "attachment", Attachment: &item})
-	}
-	for _, item := range row.Annotations {
-		annotation := item.Bounded()
-		user.Blocks = append(user.Blocks, contracts.Block{ID: contracts.NewID("block"), Kind: "annotation", Annotation: &annotation})
-	}
-	return user
-}
-
 func (e *Engine) commitSteeringLocked(sessionID string, run *activeRun, message model.Message) error {
 	i := queue.Find(e.state.Queue, sessionID, message.InputIDs[0])
 	if i < 0 || !e.state.Queue[i].Steering() {
@@ -71,7 +57,10 @@ func (e *Engine) commitSteeringLocked(sessionID string, run *activeRun, message 
 	e.state.Queue = slices.Delete(slices.Clone(rows), i, i+1)
 	var user *contracts.Message
 	if !row.Internal() {
-		user = e.displayQueuedInputLocked(row, run.id)
+		display := row.UserMessage(row.ID, time.Now())
+		display.TurnID = run.id
+		e.journal.AppendMessage(display)
+		user = &display
 	}
 	if err := e.persistLocked(sessionID); err != nil {
 		e.state.Queue, e.state.Messages[sessionID] = rows, messages
@@ -127,11 +116,11 @@ func (e *Engine) handoffQueuedLocked(index int) error {
 	history, executionContext := e.journal.Transcripts[sessionID].History, e.journal.Transcripts[sessionID].Context
 	dirty := maps.Clone(e.journal.Dirty)
 	e.state.Queue = slices.Delete(slices.Clone(rows), index, index+1)
-	e.appendTaskInputLocked(session, message)
+	e.journal.Transcripts[sessionID].Append(message)
 	if queued.Internal() {
 		err = e.startAutomaticLocked(session, queued.RequestID)
 	} else {
-		e.displayQueuedInputLocked(queued, "")
+		e.journal.AppendMessage(queued.UserMessage(queued.ID, time.Now()))
 		err = e.startLocked(session, queued.RequestID)
 	}
 	if err != nil {

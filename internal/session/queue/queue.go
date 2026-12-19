@@ -3,6 +3,7 @@ package queue
 import (
 	"errors"
 	"slices"
+	"time"
 
 	"gcode/internal/contracts"
 )
@@ -29,7 +30,22 @@ func Next(rows []contracts.QueuedMessage, sessionID string) int {
 	return first
 }
 
-func Size(rows []contracts.QueuedMessage, sessionID string) int {
+func Append(rows []contracts.QueuedMessage, session contracts.Session, send contracts.SendMessage, prompt string) ([]contracts.QueuedMessage, error) {
+	if size(rows, session.ID) >= 100 {
+		return rows, errors.New("session message queue is full")
+	}
+	if send.Delivery == "" {
+		send.Delivery = contracts.DeliveryFollowUp
+	}
+	return append(rows, contracts.QueuedMessage{
+		ID: contracts.NewID("queue"), SessionID: session.ID, RequestID: send.RequestID, CreatedAt: time.Now(),
+		Text: send.Text, Prompt: prompt, Delivery: send.Delivery,
+		Attachments: send.Attachments, Annotations: send.Annotations,
+		ModelID: session.ModelID, ReasoningLevel: session.ReasoningLevel,
+	}), nil
+}
+
+func size(rows []contracts.QueuedMessage, sessionID string) int {
 	count := 0
 	for _, row := range rows {
 		if row.SessionID == sessionID && !row.Internal() {

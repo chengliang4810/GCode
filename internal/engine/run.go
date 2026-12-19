@@ -154,18 +154,15 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendMessage, checkout *gi
 		if run.compacting {
 			return errors.New("wait for context compaction to finish before sending")
 		}
-		if queue.Size(e.state.Queue, sessionID) >= 100 {
-			return errors.New("session message queue is full")
-		}
 		if len(files) > 0 {
 			if err := e.withStateUnlocked(false, func() error { return e.uploads().Check(files) }); err != nil {
 				return err
 			}
 		}
-		if send.Delivery == "" {
-			send.Delivery = contracts.DeliveryFollowUp
+		e.state.Queue, err = queue.Append(e.state.Queue, session, send, prompt)
+		if err != nil {
+			return err
 		}
-		e.state.Queue = append(e.state.Queue, contracts.QueuedMessage{ID: contracts.NewID("queue"), RequestID: send.RequestID, SessionID: sessionID, Text: send.Text, Prompt: prompt, Delivery: send.Delivery, Attachments: send.Attachments, Annotations: send.Annotations, ModelID: session.ModelID, ReasoningLevel: session.ReasoningLevel, CreatedAt: time.Now()})
 		if err := e.persistLocked(session.ID); err != nil {
 			return err
 		}
@@ -182,14 +179,8 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendMessage, checkout *gi
 			return inputErr
 		}
 	}
-	user := e.appendInputLocked(session, send.RequestID, send.Text, message)
-	for _, attachment := range send.Attachments {
-		user.Blocks = append(user.Blocks, contracts.Block{ID: contracts.NewID("block"), Kind: "attachment", Attachment: &attachment})
-	}
-	for _, item := range send.Annotations {
-		annotation := item.Bounded()
-		user.Blocks = append(user.Blocks, contracts.Block{ID: contracts.NewID("block"), Kind: "annotation", Annotation: &annotation})
-	}
+	send.SessionID = sessionID
+	e.journal.RecordInput(send, message)
 	initialTitle := session.SetInitialTitle(contracts.DisplayPrompt(send.Text))
 	if err := e.startLocked(session, send.RequestID); err != nil {
 		return err
@@ -203,29 +194,9 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendMessage, checkout *gi
 	return nil
 }
 
-func (e *Engine) appendInputLocked(session contracts.Session, requestID, text string, input model.Message) *contracts.Message {
-	e.appendUserLocked(session.ID, text)
-	messages := e.state.Messages[session.ID]
-	user := &messages[len(messages)-1]
-	user.RequestID = requestID
-	input.SourceText = text
-	input.InputIDs = []string{user.ID}
-	e.appendTaskInputLocked(session, input)
-	return user
-}
-
-func (e *Engine) appendTaskInputLocked(session contracts.Session, message model.Message) {
-	e.journal.Transcripts[session.ID].Append(message)
-}
-
-func (e *Engine) appendUserLocked(sessionID, text string) {
-	message := contracts.Message{ID: contracts.NewID("message"), SessionID: sessionID, Role: "user", CreatedAt: time.Now(), Blocks: []contracts.Block{{ID: contracts.NewID("block"), Kind: "text", Text: text}}}
-	e.state.Messages[sessionID] = append(e.state.Messages[sessionID], message)
-}
-
 func (e *Engine) resumeTurnLocked(session contracts.Session, requestID string) error {
 	e.journal.Transcripts[session.ID].Interrupt()
-	e.appendTaskInputLocked(session, model.Message{Role: "user", Text: "Continue from the saved state. Inspect any uncertain effects before retrying. Do not repeat completed actions."})
+	e.journal.Transcripts[session.ID].Append(model.Message{Role: "user", Text: "Continue from the saved state. Inspect any uncertain effects before retrying. Do not repeat completed actions."})
 	return e.startLocked(session, requestID)
 }
 

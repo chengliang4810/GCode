@@ -79,8 +79,7 @@ func (e *Engine) goalCommandLocked(command contracts.UpdateGoal) error {
 		if instructions != "" {
 			prompt += "\n\n" + instructions
 		}
-		message := e.appendInputLocked(*session, command.RequestID, display, model.Message{Role: "user", UserInput: true, Text: prompt})
-		session.Goal.InitialInputID = message.ID
+		session.Goal.InitialInputID = e.journal.RecordInput(contracts.SendMessage{SessionID: session.ID, RequestID: command.RequestID, Text: display}, model.Message{Role: "user", UserInput: true, Text: prompt})
 		start := *session
 		initial := start.SetInitialTitle(start.Goal.Objective)
 		if err := e.startLocked(start, command.RequestID); err != nil {

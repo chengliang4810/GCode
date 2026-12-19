@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
@@ -234,7 +235,7 @@ func TestSessionImageDamageKeepsTranscriptReadableAndStopsModel(t *testing.T) {
 				core.mu.Unlock()
 				t.Fatal(err)
 			}
-			core.appendUserLocked(id, "readable history")
+			core.journal.AppendMessage(contracts.SendMessage{SessionID: id, Text: "readable history"}.UserMessage(contracts.NewID("message"), time.Now()))
 			core.journal.Transcripts[id].History = []model.Message{{Role: "user", Text: "readable history", Images: []model.Image{imageFixture(raw)}}}
 			core.journal.Transcripts[id].Context = model.CloneMessages(core.journal.Transcripts[id].History)
 			err := core.persistLocked(id)

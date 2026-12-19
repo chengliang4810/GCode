@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"gcode/internal/contracts"
 	sessionstore "gcode/internal/session/store"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"gcode/internal/model"
 	"gcode/internal/storage"
@@ -29,13 +31,13 @@ func TestSessionStorageCorpus(t *testing.T) {
 		for turn := range 4 {
 			text := fmt.Sprintf("会话 %d，第 %d 轮。", n, turn) + strings.Repeat("正文内含换行符\n\t\\", 8192)
 			core.mu.Lock()
-			core.appendUserLocked(session.ID, text)
+			core.journal.AppendMessage(contracts.SendMessage{SessionID: session.ID, Text: text}.UserMessage(contracts.NewID("message"), time.Now()))
 			visible := core.state.Messages[session.ID]
 			input := model.Message{Role: "user", UserInput: true, Text: text, SourceText: text, InputIDs: []string{visible[len(visible)-1].ID}}
 			if turn == 0 {
 				input.Images = []model.Image{imageFixture(pixels)}
 			}
-			core.appendTaskInputLocked(session, input)
+			core.journal.Transcripts[session.ID].Append(input)
 			record := sessionstore.Record{SessionID: session.ID, RootID: session.StorageRootID, Session: session, Messages: visible, History: core.journal.Transcripts[session.ID].History, Context: core.journal.Transcripts[session.ID].Context, Prompt: model.ClonePrompt(core.journal.Transcripts[session.ID].Prompt)}
 			want, err := json.Marshal(record)
 			if err == nil {
