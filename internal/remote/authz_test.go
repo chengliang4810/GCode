@@ -14,24 +14,34 @@ import (
 	"gcode/internal/storage"
 )
 
-// authzHost is one handler over the mock core with a device for every scope.
 type authzHost struct {
 	handler http.Handler
 	devices *Devices
 	tokens  map[Scope]string
 }
 
+func openTestHost(t *testing.T) *engine.Engine {
+	t.Helper()
+	store, err := storage.Open(storage.Options{Home: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	core, err := engine.Open(engine.Options{Storage: store})
+	if err != nil {
+		_ = store.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := core.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return core
+}
+
 func newAuthzHost(t *testing.T) *authzHost {
 	t.Helper()
-	hostStore, err := storage.Open(storage.Options{Home: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	core, err := engine.Open(engine.Options{Storage: hostStore})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = core.Close() })
+	core := openTestHost(t)
 	devices := testDevices(t)
 	host := &authzHost{devices: devices, tokens: map[Scope]string{}}
 	// The admin device comes first: only the bootstrap path grants admin, and
@@ -153,15 +163,7 @@ func TestAuthzUnknownDeviceAndRouteAreIndistinguishable(t *testing.T) {
 // TestAuthzRevocationTakesEffectOnTheNextRequest is the R12 rule: a revoked
 // device fails immediately, without restarting the host.
 func TestAuthzRevocationTakesEffectOnTheNextRequest(t *testing.T) {
-	hostStore, err := storage.Open(storage.Options{Home: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	core, err := engine.Open(engine.Options{Storage: hostStore})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = core.Close() })
+	core := openTestHost(t)
 	devices := testDevices(t)
 	adminToken := testDeviceToken(t, devices, ScopeAdmin)
 	phoneToken := testDeviceToken(t, devices, ScopeControl)

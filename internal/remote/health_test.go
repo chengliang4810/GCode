@@ -1,7 +1,6 @@
 package remote
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -13,26 +12,7 @@ import (
 	"gcode/internal/contracts"
 )
 
-type healthCore struct {
-	contracts.Service
-	status contracts.HostStatus
-	err    error
-	calls  int
-}
-
-func (c *healthCore) HostStatus(context.Context) (contracts.HostStatus, error) {
-	c.calls++
-	return c.status, c.err
-}
-
-// healthFixture is one server with a device for every scope plus the tokens.
-type healthFixture struct {
-	handler http.Handler
-	devices *Devices
-	token   string
-}
-
-func handshakeServer(t *testing.T, core contracts.Service) healthFixture {
+func handshakeServer(t *testing.T, core contracts.Service) (http.Handler, string) {
 	t.Helper()
 	devices, token := testPairedDevices(t, ScopeAdmin)
 	server := Server{
@@ -42,27 +22,27 @@ func handshakeServer(t *testing.T, core contracts.Service) healthFixture {
 			ID: "b7f1c0de", Name: "studio", Version: "0.0.9-beta", Commit: "3d85108f1234",
 			StartedAt: time.Now().Add(-90 * time.Second), TLS: true,
 		},
-		BootID: "boot-fixture",
+		BootID: "boot-test",
 	}
 	handler, err := server.Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return healthFixture{handler: handler, devices: devices, token: token}
+	return handler, token
 }
 
 // 握手不需要凭据、不碰引擎、体积受限：它是容器与代理的存活探针。
 func TestHandshakeAnswersWithoutCredentialsWithinBudget(t *testing.T) {
-	core := &healthCore{}
-	fixture := handshakeServer(t, core)
+	core := openTestHost(t)
+	handler, _ := handshakeServer(t, core)
+	if err := core.Close(); err != nil {
+		t.Fatal(err)
+	}
 	request := httptest.NewRequest(http.MethodGet, "/v1/handshake", nil)
 	recorder := httptest.NewRecorder()
-	fixture.handler.ServeHTTP(recorder, request)
+	handler.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("handshake = %d, want 200 (%s)", recorder.Code, recorder.Body.String())
-	}
-	if core.calls != 0 {
-		t.Fatal("handshake must not touch the engine")
 	}
 	if recorder.Body.Len() > HandshakeBudget {
 		t.Fatalf("handshake body = %d bytes, budget %d", recorder.Body.Len(), HandshakeBudget)
@@ -115,22 +95,29 @@ func TestHandshakeAnswersWithoutCredentialsWithinBudget(t *testing.T) {
 
 // 健康端点要凭据，并回报引擎计数；引擎报错时如实变红。
 func TestHealthRequiresCredentialsAndReportsEngineState(t *testing.T) {
-	core := &healthCore{status: contracts.HostStatus{Revision: 902, Sequence: 1841}}
-	fixture := handshakeServer(t, core)
+	core := openTestHost(t)
+	handler, token := handshakeServer(t, core)
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
+		t.Fatal(err)
+	}
+	status, err := core.HostStatus(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	request := httptest.NewRequest(http.MethodGet, "/v1/health", nil)
 	request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
 	recorder := httptest.NewRecorder()
-	fixture.handler.ServeHTTP(recorder, request)
+	handler.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated health = %d, want 401", recorder.Code)
 	}
 
 	request = httptest.NewRequest(http.MethodGet, "/v1/health", nil)
 	request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
-	request.Header.Set("Authorization", "Bearer "+fixture.token)
+	request.Header.Set("Authorization", "Bearer "+token)
 	recorder = httptest.NewRecorder()
-	fixture.handler.ServeHTTP(recorder, request)
+	handler.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("health = %d, want 200 (%s)", recorder.Code, recorder.Body.String())
 	}
@@ -146,19 +133,21 @@ func TestHealthRequiresCredentialsAndReportsEngineState(t *testing.T) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if !body.OK || body.Revision != 902 || body.Sequence != 1841 || body.BootID != "boot-fixture" {
+	if !body.OK || body.Revision != status.Revision || body.Sequence != status.Sequence || body.BootID != "boot-test" {
 		t.Fatalf("health body = %+v", body)
 	}
 	if body.StartedAt == "" || body.Uptime < 60 {
 		t.Fatalf("health lost its uptime facts: %+v", body)
 	}
 
-	core.err = context.DeadlineExceeded
+	if err := core.Close(); err != nil {
+		t.Fatal(err)
+	}
 	request = httptest.NewRequest(http.MethodGet, "/v1/health", nil)
 	request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
-	request.Header.Set("Authorization", "Bearer "+fixture.token)
+	request.Header.Set("Authorization", "Bearer "+token)
 	recorder = httptest.NewRecorder()
-	fixture.handler.ServeHTTP(recorder, request)
+	handler.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusServiceUnavailable {
 		t.Fatalf("a failing engine must turn health red, got %d", recorder.Code)
 	}

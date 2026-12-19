@@ -15,12 +15,11 @@ import (
 	"testing"
 	"time"
 
-	"gcode/internal/contracts"
+	"gcode/internal/engine"
 	"gcode/internal/relay"
 	"gcode/internal/remote"
+	"gcode/internal/storage"
 )
-
-type stubCore struct{ contracts.Service }
 
 // relayHarness 是回环上的一个真中继：它用宿主的设备表认证，行为与部署环境
 // 一致，只是地址是本机临时端口。
@@ -184,17 +183,33 @@ func handshakeThroughTunnel(t *testing.T, h *relayHarness) (int, string) {
 
 // 这是宿主接入中继的端到端证据：注册 → 中继接受一条流 → 隧道内 TLS 握手
 // → GET /v1/handshake 返回 200。中继自身只看得到字节。
-func TestRelayBridgeServesHandshakeInsideTheTunnel(t *testing.T) {
-	h := newRelayHarness(t)
-	devices, err := remote.OpenDevices(filepath.Join(t.TempDir(), "backend"))
+func (h *relayHarness) backend(t *testing.T, devices *remote.Devices) http.Handler {
+	t.Helper()
+	store, err := storage.Open(storage.Options{Home: t.TempDir()})
 	if err != nil {
-		t.Fatalf("open backend devices: %v", err)
+		t.Fatal(err)
 	}
-	backend := remote.Server{Core: stubCore{}, Devices: devices, Meta: remote.HostMeta{ID: h.hostID, StartedAt: time.Now(), TLS: true}, BootID: "boot"}
+	core, err := engine.Open(engine.Options{Storage: store})
+	if err != nil {
+		_ = store.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := core.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	backend := remote.Server{Core: core, Devices: devices, Meta: remote.HostMeta{ID: h.hostID, StartedAt: time.Now(), TLS: true}, BootID: "boot"}
 	handler, err := backend.Handler()
 	if err != nil {
-		t.Fatalf("backend handler: %v", err)
+		t.Fatal(err)
 	}
+	return handler
+}
+
+func TestRelayBridgeServesHandshakeInsideTheTunnel(t *testing.T) {
+	h := newRelayHarness(t)
+	handler := h.backend(t, h.devices)
 	startBridge(t, h, &http.Server{Handler: handler}, tunnelCertificate(t))
 
 	status, hostID := handshakeThroughTunnel(t, h)
@@ -210,15 +225,7 @@ func TestRelayBridgeServesHandshakeInsideTheTunnel(t *testing.T) {
 // 路径并存，本地那条只给运维用。单独跑其中一条测不出并发调用 Serve 的问题。
 func TestLocalAndTunnelListenersShareOneServer(t *testing.T) {
 	h := newRelayHarness(t)
-	devices, err := remote.OpenDevices(filepath.Join(t.TempDir(), "backend"))
-	if err != nil {
-		t.Fatalf("open backend devices: %v", err)
-	}
-	backend := remote.Server{Core: stubCore{}, Devices: devices, Meta: remote.HostMeta{ID: h.hostID, StartedAt: time.Now(), TLS: true}, BootID: "boot"}
-	handler, err := backend.Handler()
-	if err != nil {
-		t.Fatalf("backend handler: %v", err)
-	}
+	handler := h.backend(t, h.devices)
 	tlsConfig := tunnelCertificate(t)
 	server := &http.Server{Handler: handler}
 	t.Cleanup(func() { _ = server.Close() })

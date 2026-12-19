@@ -2,6 +2,7 @@ package appconfig
 
 import (
 	"context"
+	"gcode/internal/engine"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -18,7 +19,12 @@ func TestPairDeviceStoresTheIssuedCredential(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer hostStore.Close()
+	core, err := engine.Open(engine.Options{Storage: hostStore})
+	if err != nil {
+		_ = hostStore.Close()
+		t.Fatal(err)
+	}
+	defer core.Close()
 	devices, err := remote.OpenDevices(hostStore.ConfigDirectory())
 	if err != nil {
 		t.Fatal(err)
@@ -27,7 +33,7 @@ func TestPairDeviceStoresTheIssuedCredential(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := remote.Server{Core: stubCore{}, Devices: devices, Meta: remote.HostMeta{ID: "host1"}}
+	server := remote.Server{Core: core, Devices: devices, Meta: remote.HostMeta{ID: "host1"}}
 	handler, err := server.Handler()
 	if err != nil {
 		t.Fatal(err)
@@ -73,7 +79,12 @@ func TestPairDeviceKeepsTheSavedConnectionOnFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer hostStore.Close()
+	core, err := engine.Open(engine.Options{Storage: hostStore})
+	if err != nil {
+		_ = hostStore.Close()
+		t.Fatal(err)
+	}
+	defer core.Close()
 	devices, err := remote.OpenDevices(hostStore.ConfigDirectory())
 	if err != nil {
 		t.Fatal(err)
@@ -81,7 +92,7 @@ func TestPairDeviceKeepsTheSavedConnectionOnFailure(t *testing.T) {
 	if _, _, err := devices.BootstrapCode(); err != nil {
 		t.Fatal(err)
 	}
-	server := remote.Server{Core: stubCore{}, Devices: devices, Meta: remote.HostMeta{ID: "host1"}}
+	server := remote.Server{Core: core, Devices: devices, Meta: remote.HostMeta{ID: "host1"}}
 	handler, err := server.Handler()
 	if err != nil {
 		t.Fatal(err)
@@ -112,5 +123,3 @@ func TestPairDeviceKeepsTheSavedConnectionOnFailure(t *testing.T) {
 		t.Fatalf("a failed pairing replaced the saved connection: %+v", saved)
 	}
 }
-
-type stubCore struct{ contracts.Service }

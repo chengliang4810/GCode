@@ -34,11 +34,7 @@ func startPairingHost(t *testing.T, h *relayHarness) (string, *remote.Devices) {
 	if err != nil {
 		t.Fatalf("bootstrap pairing code: %v", err)
 	}
-	backend := remote.Server{Core: stubCore{}, Devices: devices, Meta: remote.HostMeta{ID: h.hostID, StartedAt: time.Now(), TLS: true}, BootID: "boot"}
-	handler, err := backend.Handler()
-	if err != nil {
-		t.Fatalf("backend handler: %v", err)
-	}
+	handler := h.backend(t, devices)
 	startBridge(t, h, &http.Server{Handler: handler}, tunnelCertificate(t))
 	return code, devices
 }
