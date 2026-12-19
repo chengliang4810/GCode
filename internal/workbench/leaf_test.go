@@ -183,8 +183,12 @@ func TestTransferTabMovesAFileDocumentWithItsEdits(t *testing.T) {
 	}
 	timer := time.AfterFunc(time.Hour, func() {})
 	doc.autosave = timer
-	if !s.TransferTab(dst, "file", file.ID) {
+	moved, ok := s.TransferTab(dst, "file", file.ID)
+	if !ok {
 		t.Fatal("the file tab was not transferred")
+	}
+	if moved != (TabRef{Kind: "file", ID: file.ID}) {
+		t.Fatalf("transferred tab = %+v, want the file tab", moved)
 	}
 	if tabs, _ := s.Tabs(); len(tabs) != 0 {
 		t.Fatalf("source kept its tab after the transfer: %+v", tabs)
@@ -255,8 +259,8 @@ func TestTransferTabMovesReplyDiffAndRefusesUnknownKinds(t *testing.T) {
 	if diff == nil {
 		t.Fatal("fixture reply diff has no diff state")
 	}
-	if !s.TransferTab(dst, "reply-diff", id) {
-		t.Fatal("the reply diff tab was not transferred")
+	if moved, ok := s.TransferTab(dst, "reply-diff", id); !ok || moved != (TabRef{Kind: "reply-diff", ID: id}) {
+		t.Fatalf("reply diff transfer = %+v, %v, want the reply diff tab", moved, ok)
 	}
 	if s.HoldsTab("reply-diff", id) || s.diffs[id] != nil {
 		t.Fatal("the source kept the reply diff after the transfer")
@@ -265,7 +269,7 @@ func TestTransferTabMovesReplyDiffAndRefusesUnknownKinds(t *testing.T) {
 		t.Fatalf("destination did not take the reply diff: tabs=%+v diff=%v", dst.tabs, dst.diffs[id] != nil)
 	}
 	s.choose("session", "chat-9", "Side chat")
-	if s.TransferTab(dst, "session", "chat-9") {
+	if _, ok := s.TransferTab(dst, "session", "chat-9"); ok {
 		t.Fatal("a surface no workspace can reopen was transferred")
 	}
 	if !s.HoldsTab("session", "chat-9") {
@@ -284,7 +288,7 @@ func TestTransferTabRefusesToOverwriteAnOpenDocument(t *testing.T) {
 	dst.OpenFile(file.ID)
 	s.documents[file.ID].editor.Buffer.Set("source edit")
 	dst.documents[file.ID].editor.Buffer.Set("destination edit")
-	if s.TransferTab(dst, "file", file.ID) {
+	if _, ok := s.TransferTab(dst, "file", file.ID); ok {
 		t.Fatal("the transfer overwrote a document the destination already held")
 	}
 	if !s.HoldsTab("file", file.ID) || s.documents[file.ID].editor.Buffer.String() != "source edit" {
@@ -309,7 +313,7 @@ func TestTransferTabKeepsABrowserTabWhosePreviewIsRefused(t *testing.T) {
 	if !s.HoldsTab("browser", id) {
 		t.Fatalf("fixture tabs = %+v, want the browser tab", s.tabs)
 	}
-	if s.TransferTab(dst, "browser", id) {
+	if _, ok := s.TransferTab(dst, "browser", id); ok {
 		t.Fatal("a browser tab whose preview cannot open was transferred")
 	}
 	if !s.HoldsTab("browser", id) || s.browsers[id] != b {
@@ -334,14 +338,24 @@ func TestTransferTabMovesABrowserPreview(t *testing.T) {
 		t.Fatalf("fixture tabs = %+v, want the browser preview", tabs)
 	}
 	id := tabs[0].ID
-	if !s.TransferTab(dst, "browser", id) {
+	moved, ok := s.TransferTab(dst, "browser", id)
+	if !ok {
 		t.Fatal("the browser preview was not transferred")
+	}
+	// The moved preview keeps its own browser-N ID, so a layout snapshot that
+	// recorded the tab before the move still names it (undo restores order and
+	// active selection).
+	if moved != (TabRef{Kind: "browser", ID: id}) {
+		t.Fatalf("moved preview = %+v, want the same ID %q", moved, id)
 	}
 	if s.HoldsTab("browser", id) || s.browsers[id] != nil {
 		t.Fatal("the source kept the browser preview after the transfer")
 	}
 	if dst.ActiveKind() != "browser" || dst.TabCount() != 1 {
 		t.Fatalf("destination tabs = %+v, want the browser preview", dst.tabs)
+	}
+	if !dst.HoldsTab("browser", id) || dst.browsers[id] == nil {
+		t.Fatalf("destination did not hold the preview under its own ID %q: tabs=%+v", id, dst.tabs)
 	}
 }
 
@@ -359,7 +373,7 @@ func TestTransferTabKeepsAStaleDiffTabInTheSource(t *testing.T) {
 	next.Changes = nil
 	s.Update(next)
 	dst.Update(next)
-	if s.TransferTab(dst, "diff", "change-layout") {
+	if _, ok := s.TransferTab(dst, "diff", "change-layout"); ok {
 		t.Fatal("a diff the destination cannot reopen was transferred")
 	}
 	if !s.HoldsTab("diff", "change-layout") {
@@ -367,5 +381,120 @@ func TestTransferTabKeepsAStaleDiffTabInTheSource(t *testing.T) {
 	}
 	if dst.TabCount() != 0 {
 		t.Fatalf("a refused transfer opened a tab in the destination: %+v", dst.tabs)
+	}
+}
+
+// Pulling the second of two browsers out of a workspace keeps its own browser-N
+// ID in the destination: the destination holds that ID, the source no longer
+// does, and a browser opened fresh there continues after the moved number
+// instead of colliding with it (sections 7 and 9).
+func TestTransferTabKeepsTheBrowserIDAndTheNextBrowserContinues(t *testing.T) {
+	s, backend, snapshot := testWorkspace(t)
+	dst := leafState(t, backend, snapshot, "leaf-dst")
+	s.OpenBrowser("https://example.com/first")
+	s.OpenBrowser("https://example.com/second")
+	if !s.HoldsTab("browser", "browser-1") || !s.HoldsTab("browser", "browser-2") {
+		t.Fatalf("fixture tabs = %+v, want browser-1 and browser-2", s.tabs)
+	}
+	if !s.DetachTab("browser", "browser-1") {
+		t.Fatal("fixture did not close browser-1")
+	}
+	moved, ok := s.TransferTab(dst, "browser", "browser-2")
+	if !ok {
+		t.Fatal("the second browser was not transferred")
+	}
+	if moved != (TabRef{Kind: "browser", ID: "browser-2"}) {
+		t.Fatalf("moved browser = %+v, want browser-2", moved)
+	}
+	if left, _ := s.Tabs(); len(left) != 0 {
+		t.Fatalf("source kept tabs after moving its last browser: %+v", left)
+	}
+	if dst.browsers["browser-2"] == nil || !dst.HoldsTab("browser", "browser-2") || dst.TabCount() != 1 {
+		t.Fatalf("destination tabs = %+v, want browser-2 with its view", dst.tabs)
+	}
+	dst.OpenSurface("browser")
+	if !dst.HoldsTab("browser", "browser-3") || dst.TabCount() != 2 {
+		t.Fatalf("a fresh browser in the destination = %+v, want browser-3 after the moved browser-2", dst.tabs)
+	}
+}
+
+// A browser tab whose ID the destination already holds stays in its source: the
+// destination never overwrites its own surface, and the refused move drops
+// neither tab (sections 7 and 9).
+func TestTransferTabRefusesABrowserIDAlreadyHeldByTheDestination(t *testing.T) {
+	s, backend, snapshot := testWorkspace(t)
+	dst := leafState(t, backend, snapshot, "leaf-dst")
+	s.OpenBrowser("https://example.com/source")
+	dst.OpenBrowser("https://example.com/destination")
+	if _, ok := s.TransferTab(dst, "browser", "browser-1"); ok {
+		t.Fatal("a browser tab overwrote the destination tab with the same ID")
+	}
+	if !s.HoldsTab("browser", "browser-1") || s.browsers["browser-1"] == nil {
+		t.Fatalf("a refused transfer dropped the source browser: tabs=%+v", s.tabs)
+	}
+	if !dst.HoldsTab("browser", "browser-1") || dst.browsers["browser-1"].data.URL != "https://example.com/destination" {
+		t.Fatalf("a refused transfer changed the destination browser: tabs=%+v", dst.tabs)
+	}
+}
+
+// A browser preview the destination already shows is not duplicated: the move
+// reports the tab the destination actually holds (sections 7 and 9).
+func TestTransferTabReportsThePreviewTheDestinationAlreadyHolds(t *testing.T) {
+	s, backend, snapshot := testWorkspace(t)
+	dst := leafState(t, backend, snapshot, "leaf-dst")
+	dir := t.TempDir()
+	report := filepath.Join(dir, "report.html")
+	notes := filepath.Join(dir, "notes.html")
+	if err := s.OpenFilePreview(report, "report.html"); err != nil {
+		t.Fatal(err)
+	}
+	if err := dst.OpenFilePreview(notes, "notes.html"); err != nil {
+		t.Fatal(err)
+	}
+	if !dst.DetachTab("browser", "browser-1") {
+		t.Fatal("fixture did not close the destination's first preview")
+	}
+	if err := dst.OpenFilePreview(report, "report.html"); err != nil {
+		t.Fatal(err)
+	}
+	if !dst.HoldsTab("browser", "browser-2") {
+		t.Fatalf("fixture destination tabs = %+v, want the report preview as browser-2", dst.tabs)
+	}
+	moved, ok := s.TransferTab(dst, "browser", "browser-1")
+	if !ok {
+		t.Fatal("a preview the destination already shows was not transferred")
+	}
+	if moved != (TabRef{Kind: "browser", ID: "browser-2"}) {
+		t.Fatalf("moved preview = %+v, want the destination's existing browser-2", moved)
+	}
+	if s.HoldsTab("browser", "browser-1") || s.TabCount() != 0 {
+		t.Fatalf("source kept the preview after the move: tabs=%+v", s.tabs)
+	}
+	if dst.TabCount() != 1 || !dst.HoldsTab("browser", "browser-2") {
+		t.Fatalf("destination duplicated the preview: tabs=%+v", dst.tabs)
+	}
+}
+
+// A terminal the destination refuses (another workspace or leaf already shows
+// it) stays in its source with its view: the source is detached only once the
+// destination actually holds the tab (sections 7 and 9).
+func TestTransferTabKeepsTheSourceWhenTheDestinationRefusesTheTerminal(t *testing.T) {
+	s, backend, snapshot := testWorkspace(t)
+	dst := leafState(t, backend, snapshot, "leaf-dst")
+	terminal := snapshot.Terminals[0]
+	s.Dispatch = func(contracts.Command, func(error) bool) {}
+	s.OpenSurface("terminal")
+	if !s.HoldsTab("terminal", terminal.ID) || s.terminals[terminal.ID] == nil {
+		t.Fatalf("fixture tabs = %+v, want the terminal tab and its view", s.tabs)
+	}
+	dst.OnTerminalOpen = func(string) bool { return false }
+	if moved, ok := s.TransferTab(dst, "terminal", terminal.ID); ok {
+		t.Fatalf("a terminal the destination refused was transferred as %+v", moved)
+	}
+	if !s.HoldsTab("terminal", terminal.ID) || s.terminals[terminal.ID] == nil {
+		t.Fatalf("a refused transfer dropped the source's terminal tab or view: tabs=%+v", s.tabs)
+	}
+	if dst.TabCount() != 0 || dst.terminals[terminal.ID] != nil {
+		t.Fatalf("a refused transfer opened the terminal in the destination: tabs=%+v", dst.tabs)
 	}
 }

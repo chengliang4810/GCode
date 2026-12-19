@@ -111,7 +111,7 @@ func (s *State) openLinkTarget(sessionID string, target linktarget.Target) error
 		return err
 	}
 	if target.Kind == linktarget.Web {
-		s.openBrowser(target.URL)
+		s.openBrowser("", target.URL)
 		return nil
 	}
 	if target.Kind != linktarget.File {

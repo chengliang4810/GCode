@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -82,16 +83,55 @@ func NormalizeURL(raw string) (string, error) {
 	return target.URL, nil
 }
 
-func (s *State) OpenBrowser(address string) { s.openBrowser(address) }
+func (s *State) OpenBrowser(address string) { s.openBrowser("", address) }
 
 // OpenFilePreview renders a host file with the embedded browser. HTML keeps the
 // document's own relative resources; PDF uses the platform webview's viewer.
 func (s *State) OpenFilePreview(absolute, name string) error {
+	_, err := s.openFilePreview("", absolute, name)
+	return err
+}
+
+// browserTabID picks the ID a browser surface opened in this workspace takes: a
+// tab handed over from another workspace keeps its own ID (wanted), so a moved
+// tab still names the same surface and undo puts it back in its recorded order;
+// a fresh browser takes the next browser-N. The empty string reports that
+// wanted is already taken here.
+func (s *State) browserTabID(wanted string) string {
+	if wanted == "" {
+		s.nextBrowser++
+		return fmt.Sprintf("browser-%d", s.nextBrowser)
+	}
+	if s.browsers[wanted] != nil || s.tabIndex("browser", wanted) >= 0 {
+		return ""
+	}
+	for _, scope := range s.scopes {
+		for _, tab := range scope.tabs {
+			if tab.kind == "browser" && tab.id == wanted {
+				return ""
+			}
+		}
+	}
+	// Fresh browsers continue after the handed-over number, so a new tab never
+	// collides with the one that kept its old ID.
+	if number, ok := strings.CutPrefix(wanted, "browser-"); ok {
+		if n, err := strconv.Atoi(number); err == nil && n > s.nextBrowser {
+			s.nextBrowser = n
+		}
+	}
+	return wanted
+}
+
+// openFilePreview opens a host file preview, taking wanted as its tab ID when
+// it is non-empty and the next browser-N otherwise. A workspace that already
+// previews the same file selects that tab and reports its ID instead of making
+// a second preview. It reports the preview tab's ID.
+func (s *State) openFilePreview(wanted, absolute, name string) (string, error) {
 	if s.closed.Load() {
-		return nil
+		return "", nil
 	}
 	if absolute == "" || !filepath.IsAbs(absolute) {
-		return fmt.Errorf("file preview needs an absolute path")
+		return "", fmt.Errorf("file preview needs an absolute path")
 	}
 	if name == "" {
 		name = filepath.Base(absolute)
@@ -99,11 +139,13 @@ func (s *State) OpenFilePreview(absolute, name string) error {
 	for id, b := range s.browsers {
 		if b.file != "" && sameHostPath(b.file, absolute) {
 			s.choose("browser", id, b.data.Title)
-			return nil
+			return id, nil
 		}
 	}
-	s.nextBrowser++
-	id := fmt.Sprintf("browser-%d", s.nextBrowser)
+	id := s.browserTabID(wanted)
+	if id == "" {
+		return "", fmt.Errorf("browser tab %s is already open", wanted)
+	}
 	b := &browser{
 		data:    contracts.BrowserTab{ID: id, URL: absolute, Title: name},
 		file:    absolute,
@@ -114,12 +156,15 @@ func (s *State) OpenFilePreview(absolute, name string) error {
 	s.browsers[id] = b
 	s.choose("browser", id, name)
 	s.createBrowserView(b)
-	return nil
+	return id, nil
 }
 
-func (s *State) openBrowser(address string) {
+// openBrowser opens a browser tab, taking wanted as its ID when it is non-empty
+// and the next browser-N otherwise. It reports the opened tab's ID, empty when
+// the address was refused or wanted is already taken here.
+func (s *State) openBrowser(wanted, address string) string {
 	if s.closed.Load() {
-		return
+		return ""
 	}
 	normalized := ""
 	if strings.TrimSpace(address) != "" {
@@ -127,15 +172,18 @@ func (s *State) openBrowser(address string) {
 		normalized, err = NormalizeURL(address)
 		if err != nil {
 			s.Error = err.Error()
-			return
+			return ""
 		}
 	}
-	s.nextBrowser++
-	id := fmt.Sprintf("browser-%d", s.nextBrowser)
+	id := s.browserTabID(wanted)
+	if id == "" {
+		return ""
+	}
 	b := &browser{data: contracts.BrowserTab{ID: id, URL: normalized, Title: "Browser"}, address: ui.NewSignal(normalized), addressError: ui.NewSignal(""), device: ui.NewSignal(0), revision: ui.NewSignal(uint64(0)), focusRequest: ui.NewSignal(uint64(0)), zoom: 1, focusBody: normalized != "", focusAddress: normalized == ""}
 	s.browsers[id] = b
 	s.choose("browser", id, "Browser")
 	s.createBrowserView(b)
+	return id
 }
 
 func (s *State) createBrowserView(b *browser) {

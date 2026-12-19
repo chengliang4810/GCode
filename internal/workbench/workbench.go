@@ -639,7 +639,7 @@ func (s *State) OpenSurface(kind string) {
 			s.OnNewSideChat()
 		}
 	case "browser":
-		s.openBrowser("")
+		s.openBrowser("", "")
 	case "terminal":
 		for _, t := range s.snapshot.Terminals {
 			if (s.ProjectID == "" || t.ProjectID == s.ProjectID) && (s.snapshot.Runtime == nil || t.Status == "running" && t.SessionID == s.scopeID) {

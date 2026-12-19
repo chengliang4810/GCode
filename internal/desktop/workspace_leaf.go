@@ -393,7 +393,8 @@ func (a *App) openWorkspacePane(target worklayout.PaneID, side worklayout.Side, 
 // taking an open file document and its unsaved edits with it (section 7).
 // A surface the source cannot hand over, or a snapshot cannot reopen, refuses
 // the whole drop: the new leaf is dropped before it reaches the tree, the
-// focus stays where it was, nothing is saved and no undo step is pushed.
+// focus and the shell's panels stay where they were, nothing is saved and no
+// undo step is pushed.
 func (a *App) openWorkspacePaneFrom(target worklayout.PaneID, side worklayout.Side, tab workbench.TabRef, host string) (worklayout.PaneID, bool) {
 	region := a.paneRegion()
 	id := nextLeafID(region.tree, "workspace-")
@@ -407,6 +408,11 @@ func (a *App) openWorkspacePaneFrom(target worklayout.PaneID, side worklayout.Si
 	if !ok {
 		return "", false
 	}
+	// Resolving a terminal another workspace or leaf already shows focuses
+	// that holder or opens the right panel (claimTerminal): a refused drop
+	// puts the panels and the focus back, so rolling the new leaf back leaves
+	// no trace of the attempt.
+	panels := a.capturePaneShellPanels()
 	source := a.workspaceHolding(host, tab)
 	opened := true
 	a.quietPaneSaves(func() {
@@ -423,14 +429,22 @@ func (a *App) openWorkspacePaneFrom(target worklayout.PaneID, side worklayout.Si
 		}
 		state := a.createLeafWorkspace(id, nil, 0)
 		// A surface the source cannot hand over stays with the source: a kind
-		// the snapshot cannot reopen has no fallback to open from, and a file
-		// the destination already has open is refused rather than overwritten
-		// (TransferTab), so the new leaf never opens a second copy of a
-		// document (section 9).
-		opened = source.TransferTab(state, tab.Kind, tab.ID) && state.HoldsTab(tab.Kind, tab.ID)
+		// the snapshot cannot reopen has no fallback to open from, a file the
+		// destination already has open is refused rather than overwritten, and
+		// a terminal the destination refuses stays where it is (TransferTab), so
+		// the new leaf never opens a second copy of a document (section 9).
+		// TransferTab reports the tab the leaf actually holds: a moved browser
+		// tab keeps its own ID, and a file preview already open there hands
+		// back that tab, so the leaf counts as opened only when it really
+		// holds the tab.
+		moved, ok := source.TransferTab(state, tab.Kind, tab.ID)
+		opened = ok && state.HoldsTab(moved.Kind, moved.ID)
 	})
 	if !opened {
 		a.releaseLeafWorkspace(id)
+		region.active = snapshot.active
+		a.restorePaneShellPanels(panels)
+		a.markPaneLayout()
 		return "", false
 	}
 	a.pushPaneLayout(snapshot)
@@ -438,6 +452,41 @@ func (a *App) openWorkspacePaneFrom(target worklayout.PaneID, side worklayout.Si
 	region.active = id
 	a.commitPaneStructure()
 	return id, true
+}
+
+// paneShellPanels is the shell's panel state a refused drop puts back: opening
+// a surface can resolve a terminal another workspace already shows, which
+// focuses that holder or opens the right panel, and a drop that is rolled back
+// must leave the panels as the user had them (section 9).
+type paneShellPanels struct {
+	sidebar, right, files bool
+	rightExpanded         bool
+	opened                [3]uint64
+	motion                [3]bool
+}
+
+// capturePaneShellPanels records the panels before a change that can be rolled
+// back.
+func (a *App) capturePaneShellPanels() paneShellPanels {
+	return paneShellPanels{
+		sidebar: a.sidebar, right: a.right, files: a.files,
+		rightExpanded: a.rightExpanded, opened: a.panelOpened, motion: a.panelMotion,
+	}
+}
+
+// restorePaneShellPanels puts back the panels a rolled-back change opened or
+// focused.
+func (a *App) restorePaneShellPanels(panels paneShellPanels) {
+	if a.sidebar == panels.sidebar && a.right == panels.right && a.files == panels.files &&
+		a.rightExpanded == panels.rightExpanded && a.panelOpened == panels.opened && a.panelMotion == panels.motion {
+		return
+	}
+	a.sidebar, a.right, a.files, a.rightExpanded = panels.sidebar, panels.right, panels.files, panels.rightExpanded
+	a.panelOpened, a.panelMotion = panels.opened, panels.motion
+	if a.workspaceExpanded != nil {
+		a.workspaceExpanded.Set(panels.rightExpanded)
+	}
+	a.refreshPanelLayout()
 }
 
 // workspaceHolding finds the workspace state that holds tab, preferring the

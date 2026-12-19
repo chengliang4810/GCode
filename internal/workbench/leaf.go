@@ -216,18 +216,25 @@ func (s *State) DetachTab(kind, id string) bool {
 // way pulling a surface out into its own leaf does: a file moves with its open
 // document, unsaved edits and autosave responsibility, so pulling a tab out
 // never drops an edit or leaves two views saving one buffer. A terminal keeps
-// running in the host and dst opens its own view of the same terminal, and a
-// reply diff carries its diff state along. A file dst already has open stays
-// where it is rather than overwriting the buffer dst holds, and so does a kind
-// no workspace can reopen from the snapshot. It reports whether this workspace
-// held the tab and dst took it.
-func (s *State) TransferTab(dst *State, kind, id string) bool {
+// running in the host and dst opens its own view of the same terminal, a reply
+// diff carries its diff state along, and a browser tab keeps its own browser-N
+// ID in dst, so a moved tab and the layout snapshot taken before the move still
+// name the same surface (undo restores its order and active selection); a
+// destination already previewing the same file hands back that tab's ID. A file
+// dst already has open stays where it is rather than overwriting the buffer dst
+// holds, and so does a kind no workspace can reopen from the snapshot. The
+// destination opens the surface first and the source lets it go only once dst
+// actually holds it: a destination that refuses the surface (a terminal another
+// workspace or leaf already shows, a browser preview it cannot open) leaves the
+// source's tab and view where they are. It reports the tab dst holds and
+// whether the transfer took place.
+func (s *State) TransferTab(dst *State, kind, id string) (TabRef, bool) {
 	if dst == nil || dst == s || s.closed.Load() || dst.closed.Load() {
-		return false
+		return TabRef{}, false
 	}
 	i := s.tabIndex(kind, id)
 	if i < 0 {
-		return false
+		return TabRef{}, false
 	}
 	tab := s.tabs[i]
 	switch kind {
@@ -238,20 +245,31 @@ func (s *State) TransferTab(dst *State, kind, id string) bool {
 			address, file = b.data.URL, b.file
 		}
 		// The destination opens the surface first: a preview it cannot open
-		// leaves the source's tab and its browser view where they are.
+		// leaves the source's tab and its browser view where they are. The
+		// moved tab keeps its ID, so a snapshot taken before the move still
+		// finds it in the destination.
+		var opened string
 		if file != "" {
-			if err := dst.OpenFilePreview(file, tab.title); err != nil {
-				return false
+			preview, err := dst.openFilePreview(id, file, tab.title)
+			if err != nil {
+				return TabRef{}, false
 			}
+			opened = preview
 		} else {
-			dst.openBrowser(address)
+			opened = dst.openBrowser(id, address)
 		}
-		return s.DetachTab(kind, id)
+		if opened == "" || !dst.HoldsTab(kind, opened) {
+			return TabRef{}, false
+		}
+		if !s.DetachTab(kind, id) {
+			return TabRef{}, false
+		}
+		return TabRef{Kind: kind, ID: opened}, true
 	case "file":
 		if dst.tabIndex(kind, id) >= 0 || dst.documents[id] != nil {
 			// The destination already has its own view of this file: moving the
 			// document over it would drop one of the two buffers.
-			return false
+			return TabRef{}, false
 		}
 		d := s.documents[id]
 		if d != nil {
@@ -273,11 +291,11 @@ func (s *State) TransferTab(dst *State, kind, id string) bool {
 		if d != nil {
 			dst.scheduleAutosave(id)
 		}
-		return true
+		return TabRef{Kind: kind, ID: id}, true
 	case "reply-diff":
 		d := s.diffs[id]
 		if d == nil && dst.diffs[id] == nil {
-			return false
+			return TabRef{}, false
 		}
 		s.removeTab(i)
 		delete(s.diffs, id)
@@ -294,13 +312,22 @@ func (s *State) TransferTab(dst *State, kind, id string) bool {
 			dst.diffs[id] = d
 		}
 		dst.refreshTabs()
-		return true
+		return TabRef{Kind: kind, ID: id}, true
 	}
-	if !reopenableTab(kind) || !dst.canReopenTab(kind, id) || !s.DetachTab(kind, id) {
-		return false
+	if !reopenableTab(kind) || !dst.canReopenTab(kind, id) {
+		return TabRef{}, false
 	}
+	// Open the destination first and detach the source only once dst holds the
+	// tab: a destination that refuses the surface (a terminal another workspace
+	// or leaf already shows) leaves the source's tab where it is.
 	dst.Reopen([]TabRef{{Kind: kind, ID: id}}, 0)
-	return true
+	if !dst.HoldsTab(kind, id) {
+		return TabRef{}, false
+	}
+	if !s.DetachTab(kind, id) {
+		return TabRef{}, false
+	}
+	return TabRef{Kind: kind, ID: id}, true
 }
 
 // canReopenTab reports whether Reopen would open one of the surfaces a drag

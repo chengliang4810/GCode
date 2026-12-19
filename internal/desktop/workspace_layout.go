@@ -213,7 +213,7 @@ func (a *App) restoreWorkspaceTabs(snapshot paneLayoutSnapshot) {
 			if source == target || !source.HoldsTab(tab.Kind, tab.ID) {
 				continue
 			}
-			if source.TransferTab(target, tab.Kind, tab.ID) {
+			if _, ok := source.TransferTab(target, tab.Kind, tab.ID); ok {
 				return true
 			}
 		}
