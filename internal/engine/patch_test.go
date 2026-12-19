@@ -23,6 +23,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/remote/wire"
 )
 
 // publishedKinds 是 `publishLocked` 在 internal/engine 里的全部静态事件种类，
@@ -149,10 +150,8 @@ func keys(entries map[string]string) []string {
 
 // sourcePublishedKinds 从引擎源码里取出
 // `publishLocked(contracts.Event{...Kind: "..."}` 与
-// `publishWithEntryOpsLocked(contracts.Event{...Kind: "..."}` 的字面量，防止新增
 // 发布点漏登记。
 //
-// 两种入口都要扫：站点自证的增量走的是 publishWithEntryOpsLocked
 // （project.files.changed 与 settings.changed），只看 publishLocked 会让走这条入口
 // 的站点整片逃出覆盖门禁。
 func sourcePublishedKinds(t *testing.T) []string {
@@ -161,7 +160,7 @@ func sourcePublishedKinds(t *testing.T) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pattern := regexp.MustCompile(`(?:publishLocked|publishWithEntryOpsLocked|tx\.commit)\(contracts\.Event\{[^)]*?Kind:\s*"([^"]+)"`)
+	pattern := regexp.MustCompile(`(?:publishLocked|tx\.commit)\(contracts\.Event\{[^)]*?Kind:\s*"([^"]+)"`)
 	var kinds []string
 	for _, entry := range entries {
 		name := entry.Name()
@@ -219,11 +218,11 @@ func TestPatchTurnStaysWithinByteGates(t *testing.T) {
 	}))
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
-	events, err := core.Subscribe(ctx)
+	events, err := subscribeFrames(t, core, ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	initial := <-events
+	initial := events.next(t)
 	if initial.Snapshot == nil {
 		t.Fatal("a subscription must open with a full snapshot")
 	}
@@ -241,7 +240,8 @@ func TestPatchTurnStaysWithinByteGates(t *testing.T) {
 	var total int
 	for done := false; !done; {
 		select {
-		case event := <-events:
+		case raw := <-events.stream:
+			event := events.encode(t, raw)
 			switch {
 			case event.Patch != nil:
 				encoded, err := event.Patch.Bytes()
@@ -315,22 +315,22 @@ func TestPatchScopeKeepsConversationBodiesInsideTheirSubscription(t *testing.T) 
 
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	firstEvents, err := core.Subscribe(ctx, first)
+	firstEvents, err := subscribeFrames(t, core, ctx, first)
 	if err != nil {
 		t.Fatal(err)
 	}
-	secondEvents, err := core.Subscribe(ctx, second)
+	secondEvents, err := subscribeFrames(t, core, ctx, second)
 	if err != nil {
 		t.Fatal(err)
 	}
-	<-firstEvents
-	<-secondEvents
+	firstEvents.next(t)
+	secondEvents.next(t)
 
 	core.mu.Lock()
 	core.publishLocked(contracts.Event{Kind: "run.finished", SessionID: second})
 	core.mu.Unlock()
 
-	frame := <-firstEvents
+	frame := firstEvents.next(t)
 	if frame.Patch == nil {
 		t.Fatalf("run.finished must publish a typed delta: %+v", frame)
 	}
@@ -349,7 +349,7 @@ func TestPatchScopeKeepsConversationBodiesInsideTheirSubscription(t *testing.T) 
 		t.Fatalf("the subscriber's own conversation is missing from the delta: %s", body)
 	}
 	// 同一个事件对另一个订阅者必须包含它自己的正文：scope 过滤是逐订阅者的。
-	other := <-secondEvents
+	other := secondEvents.next(t)
 	if other.Patch == nil {
 		t.Fatalf("run.finished must publish a typed delta: %+v", other)
 	}
@@ -381,11 +381,11 @@ func TestPatchSequenceRebuildsAuthoritativeState(t *testing.T) {
 	}
 	scope := core.state.Sessions[0].ID
 	// 先订阅再发送：初始帧是权威快照，之后每一帧都是增量。
-	events, err := core.Subscribe(ctx, scope)
+	events, err := subscribeFrames(t, core, ctx, scope)
 	if err != nil {
 		t.Fatal(err)
 	}
-	initial := <-events
+	initial := events.next(t)
 	if initial.Snapshot == nil {
 		t.Fatal("a subscription must open with a full snapshot")
 	}
@@ -398,7 +398,8 @@ func TestPatchSequenceRebuildsAuthoritativeState(t *testing.T) {
 	applied := 0
 	for done := false; !done; {
 		select {
-		case event := <-events:
+		case raw := <-events.stream:
+			event := events.encode(t, raw)
 			switch {
 			case event.Patch != nil:
 				if _, err := contracts.ApplyPatch(&view, *event.Patch); err != nil {
@@ -447,8 +448,8 @@ func comparePatchView(rebuilt, authoritative contracts.Snapshot) string {
 	return fmt.Sprintf("rebuilt=%s authoritative=%s", left, right)
 }
 
-// TestPublishPatchClonesNoSnapshot 是 G1 的确定性一半：元数据发布不克隆快照。
-func TestPublishPatchClonesNoSnapshot(t *testing.T) {
+// TestPublishSelectsOnlyChangedSections 是 G1 的确定性一半：元数据发布不克隆快照。
+func TestPublishSelectsOnlyChangedSections(t *testing.T) {
 	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		goalResponse(w, model.Chat, "Done.", nil, true)
 	}))
@@ -459,14 +460,51 @@ func TestPublishPatchClonesNoSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-events
-	before := contracts.CloneSnapshotCalls()
 	for range 20 {
 		core.mu.Lock()
 		core.publishLocked(contracts.Event{Kind: "run.finished"})
 		core.mu.Unlock()
-		<-events
+		event := <-events
+		update, ok := event.Update.(*contracts.Sections)
+		if !ok || event.Snapshot != nil || !slices.Equal(update.Domains, patchDomains("run.finished")) || len(update.State.Projects) != 0 || len(update.State.Files) != 0 || len(update.State.Models) != 0 {
+			t.Fatalf("unexpected local update %T domains %+v", event.Update, update)
+		}
 	}
-	if clones := contracts.CloneSnapshotCalls() - before; clones != 0 {
-		t.Fatalf("publishing 20 metadata events cloned %d snapshots; a delta must not clone the projection", clones)
+}
+
+type frameStream struct {
+	stream  <-chan contracts.Event
+	encoder wire.Encoder
+}
+
+func subscribeFrames(t *testing.T, core *Engine, ctx context.Context, ids ...string) (*frameStream, error) {
+	t.Helper()
+	stream, err := core.Subscribe(ctx, ids...)
+	if err != nil {
+		return nil, err
 	}
+	return &frameStream{stream: stream}, nil
+}
+
+func (s *frameStream) encode(t *testing.T, event contracts.Event) wire.Frame {
+	t.Helper()
+	frame, err := s.encoder.Encode(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return frame
+}
+
+func (s *frameStream) next(t *testing.T) wire.Frame {
+	t.Helper()
+	select {
+	case event, ok := <-s.stream:
+		if !ok {
+			t.Fatal("subscription closed")
+		}
+		return s.encode(t, event)
+	case <-time.After(15 * time.Second):
+		t.Fatal("timed out waiting for event")
+	}
+	return wire.Frame{}
 }

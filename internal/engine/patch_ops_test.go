@@ -1,7 +1,7 @@
 package engine
 
 // 本文件是条目级 ops（contracts.PatchOp）的三组门禁：
-//   - 等价性：对每个登记在 patchEntryOpKinds 的 kind，把发出去的 ops 应用到
+//   - 等价性：对每个登记在 wire.EntryKinds 的 kind，把发出去的 ops 应用到
 //     **事件前的投影**，结果必须与**事件后的投影**逐字段相等。这是“只发一条
 //     会话/几条正文”能被允许的唯一理由；证不出来就退回整域。
 //   - 站点自证的增量：project.files.changed 的文件树 diff 与 settings.changed 的
@@ -36,6 +36,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/remote/wire"
 )
 
 // patchEntryOpsFixture 造一个 12 会话、两个会话带正文的引擎：Sessions 整段因此
@@ -79,7 +80,7 @@ func patchEntryOpsPatch(t *testing.T, core *Engine, kind, sessionID string, chan
 	// 这里跳过“投递到订阅者通道”，投递路径由端到端用例覆盖。
 	core.state.Revision++
 	core.sequence++
-	patch, ok := core.encodePatchLocked(kind, sessionID, patchDomains(kind), scope, nil)
+	patch, ok := wire.EncodePatch(kind, sessionID, patchDomains(kind), core.snapshotProjectionLocked(scope...), core.sequence, nil)
 	if !ok {
 		t.Fatalf("%s has no typed delta", kind)
 	}
@@ -154,11 +155,11 @@ func assertPatchEntryOpsRebuild(t *testing.T, kind string, patch contracts.Patch
 // 会话插到列表首位，帧里的 upsert 必须带 position:"head"。ops 应用到事件前投影后
 // 与事件后投影逐字段相等（含列表顺序），这就是位置语义被证出来的地方。
 func TestPatchEntryOpsMatchThePostEventProjection(t *testing.T) {
-	if len(patchEntryOpKinds) == 0 {
+	if len(wire.EntryKinds) == 0 {
 		t.Fatal("no kind is registered for entry-level ops")
 	}
-	kinds := make([]string, 0, len(patchEntryOpKinds))
-	for kind := range patchEntryOpKinds {
+	kinds := make([]string, 0, len(wire.EntryKinds))
+	for kind := range wire.EntryKinds {
 		kinds = append(kinds, kind)
 	}
 	slices.Sort(kinds)
@@ -166,8 +167,8 @@ func TestPatchEntryOpsMatchThePostEventProjection(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			core, first, second := patchEntryOpsFixture(t)
 			scope := []string{first, second}
-			entry := patchEntryOpKinds[kind]
-			if entry.sessions == "" && entry.messages == "" {
+			entry := wire.EntryKinds[kind]
+			if !entry.Sessions && !entry.Messages {
 				t.Fatalf("%s is registered without a domain or a reason", kind)
 			}
 			// 受控变化：事件会话多一行状态变化；登记了 messages 的 kind 再改一条正文。
@@ -176,7 +177,7 @@ func TestPatchEntryOpsMatchThePostEventProjection(t *testing.T) {
 				index := core.sessionIndex(first)
 				core.state.Sessions[index].Unread = !core.state.Sessions[index].Unread
 				core.state.Sessions[index].UpdatedAt = time.Now()
-				if entry.messages != "" {
+				if entry.Messages {
 					messages := core.state.Messages[first]
 					messages[len(messages)-1].Streaming = !messages[len(messages)-1].Streaming
 				}
@@ -212,11 +213,11 @@ func TestPatchEntryOpsMatchThePostEventProjection(t *testing.T) {
 			patch, before, after := patchEntryOpsPatch(t, core, kind, eventSession, change, scope...)
 			assertPatchEntryOpsRebuild(t, kind, patch, before, after)
 			// 顺序声明必须与登记表一致：新增行靠 position 落到宿主放它的位置。
-			if entry.sessionsPosition != "" {
+			if entry.Position != "" {
 				if !slices.ContainsFunc(patch.Ops, func(op contracts.PatchOp) bool {
-					return op.Domain == contracts.DomainSessions && op.Position == entry.sessionsPosition
+					return op.Domain == contracts.DomainSessions && op.Position == entry.Position
 				}) {
-					t.Fatalf("%s registered position %q but the frame carries %+v", kind, entry.sessionsPosition, patch.Ops)
+					t.Fatalf("%s registered position %q but the frame carries %+v", kind, entry.Position, patch.Ops)
 				}
 			}
 			// 每个登记的域都必须真的变成 ops，而不是悄悄退回整域。
@@ -224,12 +225,12 @@ func TestPatchEntryOpsMatchThePostEventProjection(t *testing.T) {
 			for _, want := range []struct {
 				name    string
 				domain  contracts.PatchDomain
-				enabled string
+				enabled bool
 			}{
-				{"sessions", contracts.DomainSessions, entry.sessions},
-				{"messages", contracts.DomainMessages, entry.messages},
+				{"sessions", contracts.DomainSessions, entry.Sessions},
+				{"messages", contracts.DomainMessages, entry.Messages},
 			} {
-				if want.enabled == "" {
+				if !want.enabled {
 					continue
 				}
 				if slices.ContainsFunc(patch.Domains, func(domain contracts.DomainPatch) bool { return domain.Domain == want.domain }) {
@@ -247,21 +248,21 @@ func TestPatchEntryOpsMatchThePostEventProjection(t *testing.T) {
 // 已登记的发布种类、登记的域必须真的在这个 kind 的域集合里（否则 ops 永远不会被
 // 发出，登记只是安慰），而且每条都要写清楚依据。
 func TestPatchEntryOpRegistrationsAreConsistent(t *testing.T) {
-	for kind, entry := range patchEntryOpKinds {
+	for kind, entry := range wire.EntryKinds {
 		domains := patchDomains(kind)
 		if domains == nil {
 			t.Fatalf("%s is registered for entry-level ops but names no domain", kind)
 		}
-		if entry.sessions == "" && entry.messages == "" {
+		if !entry.Sessions && !entry.Messages {
 			t.Fatalf("%s is registered without any entry-level domain", kind)
 		}
-		if entry.sessions != "" && !slices.Contains(domains, contracts.DomainSessions) {
+		if entry.Sessions && !slices.Contains(domains, contracts.DomainSessions) {
 			t.Fatalf("%s registers sessions ops but never sends the sessions section", kind)
 		}
-		if entry.messages != "" && !slices.Contains(domains, contracts.DomainMessages) {
+		if entry.Messages && !slices.Contains(domains, contracts.DomainMessages) {
 			t.Fatalf("%s registers message ops but never sends the messages section", kind)
 		}
-		if entry.sessions != "" && !contracts.ItemDomain(contracts.DomainSessions) {
+		if entry.Sessions && !contracts.ItemDomain(contracts.DomainSessions) {
 			t.Fatalf("sessions is registered as entry-level but the applier does not accept entry ops for it")
 		}
 	}
@@ -317,7 +318,7 @@ func TestPatchEntryOpsFallBackToWholeSections(t *testing.T) {
 	})
 	t.Run("long conversation", func(t *testing.T) {
 		core.mu.Lock()
-		for i := range patchEntryOpMessageLimit + 1 {
+		for i := range wire.MessageLimit + 1 {
 			core.state.Messages[first] = append(core.state.Messages[first], contracts.Message{
 				ID: fmt.Sprintf("filler-%d", i), SessionID: first, Role: "user",
 				Blocks: []contracts.Block{{ID: fmt.Sprintf("filler-block-%d", i), Kind: "text", Text: "filler"}},
@@ -343,11 +344,11 @@ func TestPatchEntryOpsFollowTheRealSessionEdits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	events, err := core.Subscribe(ctx)
+	events, err := subscribeFrames(t, core, ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	initial := <-events
+	initial := events.next(t)
 	if initial.Snapshot == nil {
 		t.Fatal("a subscription must open with a full snapshot")
 	}
@@ -447,11 +448,11 @@ func TestPatchEntryOpsFollowRealSites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	events, err := core.Subscribe(ctx)
+	events, err := subscribeFrames(t, core, ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	initial := <-events
+	initial := events.next(t)
 	if initial.Snapshot == nil {
 		t.Fatal("a subscription must open with a full snapshot")
 	}
@@ -493,7 +494,8 @@ func TestPatchEntryOpsFollowRealSites(t *testing.T) {
 	}
 	for done := false; !done; {
 		select {
-		case event := <-events:
+		case raw := <-events.stream:
+			event := events.encode(t, raw)
 			if event.Snapshot != nil {
 				view = *event.Snapshot
 			}
@@ -530,12 +532,13 @@ func TestPatchEntryOpsFollowRealSites(t *testing.T) {
 
 // drainPatchFrames 排空当前已经排队的帧，把它们应用到 view（整份快照帧直接替换），
 // 并把应用过的补丁帧返回给需要逐个断言帧形状的用例。
-func drainPatchFrames(t *testing.T, events <-chan contracts.Event, view *contracts.Snapshot, seen map[string]int) []contracts.Event {
+func drainPatchFrames(t *testing.T, events *frameStream, view *contracts.Snapshot, seen map[string]int) []wire.Frame {
 	t.Helper()
-	var frames []contracts.Event
+	var frames []wire.Frame
 	for {
 		select {
-		case event := <-events:
+		case raw := <-events.stream:
+			event := events.encode(t, raw)
 			switch {
 			case event.Snapshot != nil:
 				*view = *event.Snapshot
@@ -575,7 +578,7 @@ func assertPatchSections(t *testing.T, step string, view, host contracts.Snapsho
 
 // assertSessionSectionIsEntryLevel 断言一帧里的 sessions 区段以 ops 到达：整段已经
 // 超过 R1，退回整段会让这一帧立刻超预算。
-func assertSessionSectionIsEntryLevel(t *testing.T, event contracts.Event) {
+func assertSessionSectionIsEntryLevel(t *testing.T, event wire.Frame) {
 	t.Helper()
 	if !slices.Contains(patchDomains(event.Kind), contracts.DomainSessions) {
 		return
@@ -617,11 +620,11 @@ func TestPatchEntryOpsSplitMessagesOnARealTurn(t *testing.T) {
 	first, second := base.Sessions[0].ID, base.Sessions[1].ID
 	storeTestMessage(t, core, first, "first conversation history")
 	storeTestMessage(t, core, second, "second conversation history")
-	events, err := core.Subscribe(ctx, first, second)
+	events, err := subscribeFrames(t, core, ctx, first, second)
 	if err != nil {
 		t.Fatal(err)
 	}
-	initial := <-events
+	initial := events.next(t)
 	if initial.Snapshot == nil {
 		t.Fatal("a subscription must open with a full snapshot")
 	}
@@ -635,7 +638,8 @@ func TestPatchEntryOpsSplitMessagesOnARealTurn(t *testing.T) {
 	messageOps := 0
 	for done := false; !done; {
 		select {
-		case event := <-events:
+		case raw := <-events.stream:
+			event := events.encode(t, raw)
 			switch {
 			case event.Snapshot != nil:
 				view = *event.Snapshot
@@ -652,7 +656,7 @@ func TestPatchEntryOpsSplitMessagesOnARealTurn(t *testing.T) {
 				}
 				// 只有登记了 messages 条目化的 kind 才做这个断言：run.started 仍然整段发
 				// 正文（编辑重发会先截断消息，见 patch.go 的登记表）。
-				if patchEntryOpKinds[event.Kind].messages != "" &&
+				if wire.EntryKinds[event.Kind].Messages &&
 					slices.ContainsFunc(event.Patch.Domains, func(domain contracts.DomainPatch) bool {
 						return domain.Domain == contracts.DomainMessages
 					}) {
@@ -699,11 +703,11 @@ func TestPatchEntryOpsFollowTheAutomationTrigger(t *testing.T) {
 	}
 
 	// 第一次触发：新建会话，帧里必须是一条 sessions upsert 带 position:"head"。
-	events, err := core.Subscribe(ctx)
+	events, err := subscribeFrames(t, core, ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	initial := <-events
+	initial := events.next(t)
 	if initial.Snapshot == nil {
 		t.Fatal("a subscription must open with a full snapshot")
 	}
@@ -715,7 +719,8 @@ func TestPatchEntryOpsFollowTheAutomationTrigger(t *testing.T) {
 	triggered := ""
 	for triggered == "" {
 		select {
-		case event := <-events:
+		case raw := <-events.stream:
+			event := events.encode(t, raw)
 			if event.Snapshot != nil {
 				view = *event.Snapshot
 				continue
@@ -748,11 +753,11 @@ func TestPatchEntryOpsFollowTheAutomationTrigger(t *testing.T) {
 	for _, session := range host.Sessions {
 		scope = append(scope, session.ID)
 	}
-	scoped, err := core.Subscribe(ctx, scope...)
+	scoped, err := subscribeFrames(t, core, ctx, scope...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	opened := <-scoped
+	opened := scoped.next(t)
 	if opened.Snapshot == nil {
 		t.Fatal("a subscription must open with a full snapshot")
 	}
@@ -764,7 +769,8 @@ func TestPatchEntryOpsFollowTheAutomationTrigger(t *testing.T) {
 	reused := ""
 	for reused == "" {
 		select {
-		case event := <-scoped:
+		case raw := <-scoped.stream:
+			event := scoped.encode(t, raw)
 			if event.Snapshot != nil {
 				view = *event.Snapshot
 				continue
@@ -797,7 +803,7 @@ func TestPatchEntryOpsFollowTheAutomationTrigger(t *testing.T) {
 
 // assertAutomationDueFrame 断言 automation.due 的帧形状：sessions 以一条 upsert 到达
 // （带登记的位置声明），正文也以条目到达（事件会话在 scope 里时），并且返回事件会话 id。
-func assertAutomationDueFrame(t *testing.T, event contracts.Event, position string, wantMessageOps bool) string {
+func assertAutomationDueFrame(t *testing.T, event wire.Frame, position string, wantMessageOps bool) string {
 	t.Helper()
 	if slices.ContainsFunc(event.Patch.Domains, func(domain contracts.DomainPatch) bool {
 		return domain.Domain == contracts.DomainSessions
@@ -874,11 +880,11 @@ func TestPatchEntryOpsFollowTheProjectFileTree(t *testing.T) {
 	}
 	core.mu.Unlock()
 
-	events, err := core.Subscribe(ctx)
+	events, err := subscribeFrames(t, core, ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	initial := <-events
+	initial := events.next(t)
 	if initial.Snapshot == nil {
 		t.Fatal("a subscription must open with a full snapshot")
 	}
@@ -905,8 +911,8 @@ func TestPatchEntryOpsFollowTheProjectFileTree(t *testing.T) {
 	if len(frames) != 1 {
 		t.Fatalf("an unchanged rescan published %d frame(s): %+v", len(frames), seen)
 	}
-	if domains := patchFrameDomains(frames[0].Patch); !slices.Equal(domains, []string{string(contracts.DomainProjects)}) {
-		t.Fatalf("an unchanged rescan named %v, want projects only: %+v", domains, frames[0].Patch)
+	if domains := patchFrameDomains(frames[0].Patch); len(domains) != 0 {
+		t.Fatalf("an unchanged rescan sent redundant data for %v: %+v", domains, frames[0].Patch)
 	}
 	assertPatchFileTree(t, "unchanged rescan", &view, core, ctx)
 
@@ -1007,11 +1013,11 @@ func TestPatchEntryOpsKeepTheFourRequestedKindsUnderR1(t *testing.T) {
 	}
 	t.Logf("12 sessions: whole sessions section = %d B (the pre-ops cost of every frame that names it)", len(sessions))
 
-	events, err := core.Subscribe(ctx)
+	events, err := subscribeFrames(t, core, ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	<-events
+	events.next(t)
 	frames := map[string]int{}
 
 	measure := func(kind string, bytes int) {
@@ -1039,13 +1045,14 @@ func TestPatchEntryOpsKeepTheFourRequestedKindsUnderR1(t *testing.T) {
 	}
 
 	// session.created
-	next := func() contracts.Event {
+	next := func() wire.Frame {
 		select {
-		case event := <-events:
+		case raw := <-events.stream:
+			event := events.encode(t, raw)
 			return event
 		case <-ctx.Done():
 			t.Fatal("the event never arrived")
-			return contracts.Event{}
+			return wire.Frame{}
 		}
 	}
 	if err := core.CreateSession(ctx, contracts.CreateSession{ProjectID: state.Projects[0].ID}); err != nil {
@@ -1079,7 +1086,7 @@ func TestPatchEntryOpsKeepTheFourRequestedKindsUnderR1(t *testing.T) {
 	// TestPatchEntryOpsMatchThePostEventProjection 的 session.updated 用例保证。
 	core.mu.Lock()
 	core.state.Sessions[core.sessionIndex(base.Sessions[0].ID)].Title = "Renamed conversation"
-	updated, ok := core.encodePatchLocked("session.updated", base.Sessions[0].ID, patchDomains("session.updated"), nil, nil)
+	updated, ok := wire.EncodePatch("session.updated", base.Sessions[0].ID, patchDomains("session.updated"), core.snapshotProjectionLocked(), core.sequence, nil)
 	core.mu.Unlock()
 	if !ok {
 		t.Fatal("session.updated has no typed delta")
@@ -1129,7 +1136,8 @@ func TestPatchEntryOpsKeepTheFourRequestedKindsUnderR1(t *testing.T) {
 	}
 	for done := false; !done; {
 		select {
-		case event := <-events:
+		case raw := <-events.stream:
+			event := events.encode(t, raw)
 			if event.Patch == nil {
 				continue
 			}
@@ -1170,7 +1178,7 @@ func TestPatchEntryOpsKeepTheFourRequestedKindsUnderR1(t *testing.T) {
 	// TestPatchSettingsFrameCarriesOnlyTheChangedFields 与
 	// TestPatchSettingsFallsBackOutsideTheFieldVocabulary。
 	core.mu.Lock()
-	reordered, reorderedOK := core.encodePatchLocked("session.edited", "", patchDomains("session.edited"), nil, nil)
+	reordered, reorderedOK := wire.EncodePatch("session.edited", "", patchDomains("session.edited"), core.snapshotProjectionLocked(), core.sequence, nil)
 	core.mu.Unlock()
 	if !reorderedOK {
 		t.Fatal("session.edited has no typed delta")
@@ -1320,8 +1328,8 @@ func TestPatchEntryOpsKeepTheRemainingFramesUnderR1(t *testing.T) {
 	unchanged, unchangedBytes, _ := patchSiteFrame(t, core, "project.files.changed", func() {
 		refreshProjectFilesForTest(t, core)
 	})
-	if domains := patchFrameDomains(unchanged.Patch); !slices.Equal(domains, []string{string(contracts.DomainProjects)}) {
-		t.Fatalf("an unchanged rescan named %v, want projects only: %+v", domains, unchanged.Patch)
+	if domains := patchFrameDomains(unchanged.Patch); len(domains) != 0 {
+		t.Fatalf("an unchanged rescan sent redundant data for %v: %+v", domains, unchanged.Patch)
 	}
 	if unchangedBytes > 2048 {
 		t.Fatalf("an unchanged rescan is %d B; project state must remain under the 2 KiB gate", unchangedBytes)
@@ -1378,7 +1386,7 @@ func TestPatchEntryOpsKeepTheRemainingFramesUnderR1(t *testing.T) {
 		}
 		core.mu.Lock()
 		defer core.mu.Unlock()
-		return core.encodePatchLocked("session.edited", "", patchDomains("session.edited"), nil, nil)
+		return wire.EncodePatch("session.edited", "", patchDomains("session.edited"), core.snapshotProjectionLocked(), core.sequence, nil)
 	}()
 	if !reorderedOK {
 		t.Fatal("session.edited has no typed delta")

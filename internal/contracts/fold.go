@@ -43,7 +43,7 @@ var ErrConflictingEventShapes = errors.New("event carries both snapshot and patc
 // reintroduce the per-frame clone this protocol exists to remove. Callers own the
 // value they pass in; FoldEvent never mutates it in place.
 func FoldEvent(held Snapshot, event Event) (Snapshot, bool, error) {
-	if event.Snapshot != nil && event.Patch != nil {
+	if (event.Snapshot != nil && (event.Update != nil || event.Patch != nil)) || (event.Update != nil && event.Patch != nil) {
 		return held, false, ErrConflictingEventShapes
 	}
 	if event.Snapshot != nil {
@@ -55,9 +55,17 @@ func FoldEvent(held Snapshot, event Event) (Snapshot, bool, error) {
 			next.AutomationRuns = held.AutomationRuns
 		}
 		if event.MessagesUnchanged {
-			next.Messages = pruneMessagesForRemovedSessions(held.Messages, held.Sessions, next.Sessions)
+			next.Messages = PruneMessages(held.Messages, held.Sessions, next.Sessions)
 		}
 		return next, true, nil
+	}
+	if event.Update != nil {
+		next := held
+		applied, err := event.Update.ApplyTo(&next)
+		if err != nil {
+			return held, false, err
+		}
+		return next, applied, nil
 	}
 	if event.Patch == nil {
 		return held, false, nil
@@ -74,12 +82,12 @@ func FoldEvent(held Snapshot, event Event) (Snapshot, bool, error) {
 	}
 }
 
-// pruneMessagesForRemovedSessions drops bodies only for session IDs that were
+// PruneMessages drops bodies only for session IDs that were
 // present in the previous authoritative session list and disappeared from the
 // new one. A scoped projection may omit bodies for sessions that still exist,
 // and a caller may retain a lazy body for a session outside the current scope;
 // neither case is a deletion signal.
-func pruneMessagesForRemovedSessions(messages map[string][]Message, before, after []Session) map[string][]Message {
+func PruneMessages(messages map[string][]Message, before, after []Session) map[string][]Message {
 	if len(messages) == 0 || len(before) == 0 {
 		return messages
 	}

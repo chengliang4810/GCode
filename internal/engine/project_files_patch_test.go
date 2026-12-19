@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/remote/wire"
 )
 
 func TestProjectFilesChangedPublishesProjectStateOnSuccessAndFailure(t *testing.T) {
@@ -29,11 +30,11 @@ func TestProjectFilesChangedPublishesProjectStateOnSuccessAndFailure(t *testing.
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
-			events, err := core.Subscribe(ctx)
+			events, err := subscribeFrames(t, core, ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
-			initial := <-events
+			initial := events.next(t)
 			if initial.Snapshot == nil {
 				t.Fatal("subscription did not open with a full snapshot")
 			}
@@ -89,11 +90,11 @@ func TestProjectFilesChangedPublishesRealGitAndRepoRefs(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	events, err := core.Subscribe(ctx)
+	events, err := subscribeFrames(t, core, ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	initial := <-events
+	initial := events.next(t)
 	if initial.Snapshot == nil {
 		t.Fatal("subscription did not open with a full snapshot")
 	}
@@ -127,11 +128,12 @@ func TestProjectFilesChangedPublishesRealGitAndRepoRefs(t *testing.T) {
 	assertProjectFilesPatchDoesNotTouchConversations(t, *patch.Patch)
 }
 
-func awaitProjectFilesPatch(t *testing.T, ctx context.Context, events <-chan contracts.Event, view *contracts.Snapshot) contracts.Event {
+func awaitProjectFilesPatch(t *testing.T, ctx context.Context, events *frameStream, view *contracts.Snapshot) wire.Frame {
 	t.Helper()
 	for {
 		select {
-		case event := <-events:
+		case raw := <-events.stream:
+			event := events.encode(t, raw)
 			if event.Snapshot != nil {
 				*view = *event.Snapshot
 				continue

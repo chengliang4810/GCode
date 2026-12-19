@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -79,8 +78,8 @@ func TestSessionBackgroundTaskPanelLifecycle(t *testing.T) {
 				switch {
 				case event.Snapshot != nil:
 					view = *event.Snapshot
-				case event.Patch != nil:
-					if _, err := contracts.ApplyPatch(&view, *event.Patch); err != nil && !errors.Is(err, contracts.ErrStalePatch) {
+				case event.Update != nil:
+					if _, err := event.Update.ApplyTo(&view); err != nil {
 						t.Fatalf("apply %s patch: %v", event.Kind, err)
 					}
 				default:

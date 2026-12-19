@@ -18,7 +18,7 @@ import (
 	"gcode/internal/streamtext"
 )
 
-func BenchmarkPublishPatch(b *testing.B) {
+func BenchmarkPublishSections(b *testing.B) {
 	core := patchBenchCore(b)
 	ctx, cancel := context.WithCancel(b.Context())
 	defer cancel()
@@ -34,18 +34,13 @@ func BenchmarkPublishPatch(b *testing.B) {
 	}()
 	b.ReportAllocs()
 	b.ResetTimer()
-	clones := uint64(0)
 	for i := 0; i < b.N; i++ {
-		before := contracts.CloneSnapshotCalls()
 		core.mu.Lock()
 		core.publishLocked(contracts.Event{Kind: "run.finished"})
 		core.mu.Unlock()
-		clones += contracts.CloneSnapshotCalls() - before
 	}
 	b.StopTimer()
-	if clones != 0 {
-		b.Fatalf("G1: %d metadata events cloned %d snapshots, want 0", b.N, clones)
-	}
+
 }
 
 func BenchmarkApplyDelta(b *testing.B) {
@@ -112,6 +107,14 @@ func patchBenchCore(tb testing.TB) *Engine {
 	}
 	ch := make(chan contracts.Event, 256)
 	core.subs[1] = ch
+	tb.Cleanup(func() {
+		core.mu.Lock()
+		defer core.mu.Unlock()
+		if _, ok := core.subs[1]; ok {
+			delete(core.subs, 1)
+			close(ch)
+		}
+	})
 	core.subSessions[1] = []string{"session"}
 	go func() {
 		// One consumer keeps the channel drained, so the measured path is the

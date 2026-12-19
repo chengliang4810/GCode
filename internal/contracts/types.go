@@ -542,13 +542,14 @@ type Shortcut struct {
 // version: the client states it on every request and the handshake agrees on it,
 // while Snapshot.SchemaVersion keeps the persisted-shape meaning.
 type Event struct {
-	DeltaAt    time.Time `json:"deltaAt,omitzero"`
-	ResourceID string    `json:"resourceId,omitempty"`
-	ExitCode   *int      `json:"exitCode,omitempty"`
-	Error      string    `json:"error,omitempty"`
-	Message    *Message  `json:"message,omitempty"`
-	MessageID  string    `json:"messageId,omitempty"`
-	BlockKind  string    `json:"blockKind,omitempty"`
+	DeltaAt    time.Time   `json:"deltaAt,omitzero"`
+	ResourceID string      `json:"resourceId,omitempty"`
+	ExitCode   *int        `json:"exitCode,omitempty"`
+	Error      string      `json:"error,omitempty"`
+	Message    *Message    `json:"message,omitempty"`
+	MessageID  string      `json:"messageId,omitempty"`
+	BlockKind  string      `json:"blockKind,omitempty"`
+	Update     StateUpdate `json:"-"`
 	// Patch 是元数据事件的类型化增量。设了 Patch 就不要再带 Snapshot：
 	// 一个事件只允许一种权威形状，客户端按帧种类选择应用路径。
 	Patch     *PatchSet `json:"patch,omitempty"`

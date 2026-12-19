@@ -294,8 +294,8 @@ func TestReadLinkedFilePublishesLoadedFileBeforeLaterDeltas(t *testing.T) {
 	}
 	// 事件可以带补丁或整份快照，但两种形状都必须带出宿主返回的那份已载入文件。
 	projected := *initial.Snapshot
-	if read.Patch != nil {
-		if _, err := contracts.ApplyPatch(&projected, *read.Patch); err != nil {
+	if read.Update != nil {
+		if _, err := read.Update.ApplyTo(&projected); err != nil {
 			t.Fatalf("file event patch does not apply: %v", err)
 		}
 	} else if read.Snapshot != nil {

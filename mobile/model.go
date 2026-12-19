@@ -148,7 +148,7 @@ func (m *mirror) apply(event contracts.Event) (bool, error) {
 	m.state = next
 	// Patched or replaced message bodies are authoritative: dropping the pending
 	// stream offsets stops a later delta from appending text twice.
-	if event.Snapshot != nil || patchesDomain(*event.Patch, contracts.DomainMessages) {
+	if event.Replaces(contracts.DomainMessages) {
 		clear(m.text)
 	}
 	return true, nil
@@ -250,15 +250,6 @@ func (m *mirror) appendText(event contracts.Event) bool {
 		m.state.Revision = event.Revision
 	}
 	return true
-}
-
-func patchesDomain(set contracts.PatchSet, domain contracts.PatchDomain) bool {
-	for _, patch := range set.Domains {
-		if patch.Domain == domain {
-			return true
-		}
-	}
-	return false
 }
 
 // cloneMessage copies the payloads a later frame may mutate in place. Messages

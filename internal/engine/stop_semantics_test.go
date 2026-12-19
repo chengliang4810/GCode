@@ -108,8 +108,8 @@ func TestStopSemanticsUserStopPublishesStoppingThenInterrupted(t *testing.T) {
 			if ev.Snapshot != nil {
 				view = *ev.Snapshot
 			}
-			if ev.Patch != nil {
-				if _, err := contracts.ApplyPatch(&view, *ev.Patch); err != nil {
+			if ev.Update != nil {
+				if _, err := ev.Update.ApplyTo(&view); err != nil {
 					t.Fatal(err)
 				}
 			}

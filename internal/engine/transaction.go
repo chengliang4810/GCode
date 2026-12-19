@@ -22,7 +22,6 @@ type mutation struct {
 	before           contracts.Snapshot
 	providers        []model.Provider
 	providersChanged bool
-	delta            patchEntryDelta
 	required         []string
 	afterCommit      func()
 	afterUnlock      []func()
@@ -134,6 +133,6 @@ func (tx *mutation) commit(event contracts.Event) error {
 			}
 		}
 	}
-	e.publishWithEntryOpsLocked(event, tx.delta)
+	e.publishLocked(event)
 	return nil
 }

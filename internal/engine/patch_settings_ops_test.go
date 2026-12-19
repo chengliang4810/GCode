@@ -55,11 +55,11 @@ func TestPatchSettingsFrameCarriesOnlyTheChangedFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	events, err := core.Subscribe(ctx)
+	events, err := subscribeFrames(t, core, ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	initial := <-events
+	initial := events.next(t)
 	if initial.Snapshot == nil {
 		t.Fatal("a subscription must open with a full snapshot")
 	}
@@ -128,11 +128,11 @@ func TestPatchSettingsFallsBackOutsideTheFieldVocabulary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	events, err := core.Subscribe(ctx)
+	events, err := subscribeFrames(t, core, ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	initial := <-events
+	initial := events.next(t)
 	if initial.Snapshot == nil {
 		t.Fatal("a subscription must open with a full snapshot")
 	}
@@ -194,11 +194,11 @@ func TestPatchReorderCannotExpressTheSessionReorderBranch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	events, err := core.Subscribe(ctx)
+	events, err := subscribeFrames(t, core, ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	initial := <-events
+	initial := events.next(t)
 	if initial.Snapshot == nil {
 		t.Fatal("a subscription must open with a full snapshot")
 	}
@@ -218,7 +218,8 @@ func TestPatchReorderCannotExpressTheSessionReorderBranch(t *testing.T) {
 		select {
 		case <-ctx.Done():
 			t.Fatal("session.reorder published no typed delta")
-		case event, ok := <-events:
+		case raw, ok := <-events.stream:
+			event := events.encode(t, raw)
 			if !ok {
 				t.Fatal("subscription closed before session.reorder")
 			}

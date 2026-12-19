@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"reflect"
 	"slices"
@@ -43,7 +42,6 @@ func (e *Engine) UpdateSettings(ctx context.Context, command contracts.UpdateSet
 		if fileSubagentsMayChange && !reflect.DeepEqual(fileSubagentsBefore, e.fileSubagentProjectionLocked()) {
 			return tx.commit(contracts.Event{Kind: "user.resources.changed"})
 		}
-		tx.delta = patchSettingsDeltaLocked(tx.before.Settings, e.state.Settings)
 		return tx.commit(contracts.Event{Kind: "settings.changed"})
 	})
 }
@@ -274,33 +272,6 @@ func sameSubagentProfiles(left, right []contracts.SubagentProfile) bool {
 		}
 	}
 	return true
-}
-
-func patchSettingsDeltaLocked(before, after contracts.Settings) patchEntryDelta {
-	encodedBefore, err := json.Marshal(before)
-	if err != nil {
-		return nil
-	}
-	beforeFields, afterFields := contracts.SettingsFieldValues(before), contracts.SettingsFieldValues(after)
-	changed := make(map[string]any, len(afterFields))
-	for _, path := range contracts.SettingsFieldPaths() {
-		if beforeFields[path] != afterFields[path] {
-			changed[path] = afterFields[path]
-		}
-	}
-	var ops []contracts.PatchOp
-	if len(changed) > 0 {
-		value, err := json.Marshal(changed)
-		if err != nil {
-			return nil
-		}
-		ops = []contracts.PatchOp{{
-			Domain: contracts.DomainSettings,
-			Op:     contracts.PatchOpPatchSettings,
-			Value:  value,
-		}}
-	}
-	return patchEntryDelta{contracts.DomainSettings: patchDomainDelta{Before: encodedBefore, Ops: ops}}
 }
 
 func removedProviderModelKeys(previous, next model.Provider) []string {

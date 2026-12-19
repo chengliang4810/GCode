@@ -292,7 +292,7 @@ func ApplyPatchReport(snapshot *Snapshot, patch PatchSet) (bool, PatchReport, er
 			if err := json.Unmarshal(domain.Value, &carried); err != nil {
 				return false, report, fmt.Errorf("patch domain %s: %w", domain.Domain, err)
 			}
-			staged.Messages = mergeCarriedBodies(staged.Messages, carried)
+			staged.Messages = MergeMessages(staged.Messages, carried)
 			continue
 		}
 		if domain.Domain == DomainSessions {
@@ -314,7 +314,7 @@ func ApplyPatchReport(snapshot *Snapshot, patch PatchSet) (bool, PatchReport, er
 	if sessionsDomainReplaced || slices.ContainsFunc(patch.Ops, func(op PatchOp) bool {
 		return op.Domain == DomainSessions && op.Op == PatchOpRemove
 	}) {
-		staged.Messages = pruneMessagesForRemovedSessions(staged.Messages, snapshot.Sessions, staged.Sessions)
+		staged.Messages = PruneMessages(staged.Messages, snapshot.Sessions, staged.Sessions)
 	}
 	staged.Revision = patch.Revision
 	*snapshot = staged
@@ -922,10 +922,10 @@ func applyMessageOps(snapshot *Snapshot, ops []PatchOp) (upserts, removes, noops
 			removes++
 		}
 	}
-	return upserts, removes, noops, mergeCarriedBodies(snapshot.Messages, messages), nil
+	return upserts, removes, noops, MergeMessages(snapshot.Messages, messages), nil
 }
 
-// mergeCarriedBodies folds one messages section into the bodies the client
+// MergeMessages folds one messages section into the bodies the client
 // already holds. The section is filtered by the host to the conversations this
 // subscriber is scoped to and has loaded, so a conversation it does not name was
 // simply not carried by this frame; a conversation it does name is authoritative,
@@ -937,18 +937,6 @@ func applyMessageOps(snapshot *Snapshot, ops []PatchOp) (upserts, removes, noops
 //
 // Both callers supply a fresh map (decoded or staged). Complete that map with
 // unchanged lists; never write to the held snapshot.
-func mergeCarriedBodies(held, carried map[string][]Message) map[string][]Message {
-	if carried == nil {
-		// 段值是 null：宿主没有这一段，已持正文照旧。
-		return held
-	}
-	for sessionID, messages := range held {
-		if _, replaced := carried[sessionID]; !replaced {
-			carried[sessionID] = messages
-		}
-	}
-	return carried
-}
 
 // itemDomainEntries reads one list domain as raw entries, so an op can replace
 // one entry without the contract restating every entry's schema.

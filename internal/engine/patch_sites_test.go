@@ -30,6 +30,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/remote/wire"
 )
 
 // patchSite 是源码里的一处 publishLocked 调用点。
@@ -166,16 +167,16 @@ func patchSitesFixture(t *testing.T) *Engine {
 
 // patchSiteFrame 触发一个站点，返回它发布的那一帧、这一帧的字节数与整份快照的
 // 字节数（用来证明“补丁远小于整份投影”）。
-func patchSiteFrame(t *testing.T, core *Engine, wantKind string, trigger func()) (contracts.Event, int, int) {
+func patchSiteFrame(t *testing.T, core *Engine, wantKind string, trigger func()) (wire.Frame, int, int) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
-	events, err := core.Subscribe(ctx)
+	events, err := subscribeFrames(t, core, ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	whole := 0
-	if initial := <-events; initial.Snapshot != nil {
+	if initial := events.next(t); initial.Snapshot != nil {
 		encoded, err := json.Marshal(*initial.Snapshot)
 		if err != nil {
 			t.Fatal(err)
@@ -185,7 +186,8 @@ func patchSiteFrame(t *testing.T, core *Engine, wantKind string, trigger func())
 	trigger()
 	for {
 		select {
-		case event := <-events:
+		case raw := <-events.stream:
+			event := events.encode(t, raw)
 			if event.Kind != wantKind {
 				continue
 			}
@@ -215,7 +217,7 @@ func patchSiteFrame(t *testing.T, core *Engine, wantKind string, trigger func())
 //
 // 条目级 ops 作用在同一个域上：一个只发 ops 的帧同样“点名”了那个域，所以集合由
 // Domains 与 Ops 合并得出（`session.created` 就是只带一条 sessions upsert 的帧）。
-func expectDomains(t *testing.T, event contracts.Event, want []contracts.PatchDomain) {
+func expectDomains(t *testing.T, event wire.Frame, want []contracts.PatchDomain) {
 	t.Helper()
 	got := patchFrameDomains(event.Patch)
 	expected := make([]string, 0, len(want))
@@ -256,11 +258,11 @@ func TestPatchSiteSequenceRebuildsTheSectionsItNames(t *testing.T) {
 	core := patchSitesFixture(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
-	events, err := core.Subscribe(ctx)
+	events, err := subscribeFrames(t, core, ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	initial := <-events
+	initial := events.next(t)
 	if initial.Snapshot == nil {
 		t.Fatal("a subscription must open with a full snapshot")
 	}
@@ -303,12 +305,13 @@ func TestPatchSiteSequenceRebuildsTheSectionsItNames(t *testing.T) {
 }
 
 // assertPatchSiteSections 排空这一轮发布的所有帧，应用后逐区段比对宿主。
-func assertPatchSiteSections(t *testing.T, core *Engine, ctx context.Context, events <-chan contracts.Event, view *contracts.Snapshot, step string) {
+func assertPatchSiteSections(t *testing.T, core *Engine, ctx context.Context, events *frameStream, view *contracts.Snapshot, step string) {
 	t.Helper()
 	applied := 0
 	for {
 		select {
-		case event := <-events:
+		case raw := <-events.stream:
+			event := events.encode(t, raw)
 			switch {
 			case event.Snapshot != nil:
 				*view = *event.Snapshot
@@ -608,15 +611,16 @@ func TestPatchResidualSitesStillShipTheDocumentedSnapshot(t *testing.T) {
 			core := patchSitesFixture(t)
 			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 			defer cancel()
-			events, err := core.Subscribe(ctx)
+			events, err := subscribeFrames(t, core, ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
-			<-events
+			events.next(t)
 			tc.drive(t, core)
 			for {
 				select {
-				case event := <-events:
+				case raw := <-events.stream:
+					event := events.encode(t, raw)
 					if event.Kind != tc.kind {
 						continue
 					}

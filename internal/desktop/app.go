@@ -861,11 +861,7 @@ func (a *App) applyEventState(event contracts.Event) bool {
 		a.apply(next)
 		return true
 	}
-	if slices.ContainsFunc(event.Patch.Domains, func(domain contracts.DomainPatch) bool {
-		return domain.Domain == contracts.DomainMessages
-	}) {
-		// Patched message bodies are authoritative. Dropping the pending
-		// stream offsets stops a later delta from appending text twice.
+	if event.Replaces(contracts.DomainMessages) {
 		a.streamText = nil
 	}
 	a.applyProjection(next, false)

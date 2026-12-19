@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -501,10 +500,10 @@ func TestSubscriberSnapshotsHaveIndependentOwnership(t *testing.T) {
 			*pair.view = *pair.event.Snapshot
 			continue
 		}
-		if pair.event.Patch == nil {
+		if pair.event.Update == nil {
 			t.Fatalf("event carries neither a patch nor a snapshot: %+v", pair.event)
 		}
-		if _, err := contracts.ApplyPatch(pair.view, *pair.event.Patch); err != nil && !errors.Is(err, contracts.ErrStalePatch) {
+		if _, err := pair.event.Update.ApplyTo(pair.view); err != nil {
 			t.Fatalf("subscription patch does not apply: %v", err)
 		}
 	}

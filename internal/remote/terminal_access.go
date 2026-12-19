@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"gcode/internal/contracts"
+	"gcode/internal/remote/wire"
 )
 
 func (s Server) terminalAllowed(r *http.Request) bool {
@@ -55,7 +56,7 @@ func (s Server) terminalProjection(r *http.Request, snapshot *contracts.Snapshot
 	}
 }
 
-func (s Server) terminalEvent(r *http.Request, event *contracts.Event) {
+func (s Server) terminalEvent(r *http.Request, event *wire.Frame) {
 	if event.Patch == nil || s.terminalAllowed(r) {
 		return
 	}

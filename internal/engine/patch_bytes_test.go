@@ -53,7 +53,7 @@ func TestPatchBytesReplaceWholeSnapshotOnMetadataEvents(t *testing.T) {
 		t.Fatalf("fixture has %d sessions, want 12", len(snapshot.Sessions))
 	}
 
-	events, err := core.Subscribe(context.Background())
+	events, err := subscribeFrames(t, core, context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,8 @@ func TestPatchBytesReplaceWholeSnapshotOnMetadataEvents(t *testing.T) {
 	core.mu.Unlock()
 	var patchBytes, snapshotBytes int
 	select {
-	case event := <-events:
+	case raw := <-events.stream:
+		event := events.encode(t, raw)
 		if event.Snapshot != nil {
 			encoded, _ := json.Marshal(*event.Snapshot)
 			snapshotBytes = len(encoded)
@@ -114,7 +115,7 @@ func TestPatchesRebuildTheAuthoritativeSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	events, err := core.Subscribe(context.Background())
+	events, err := subscribeFrames(t, core, context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +134,8 @@ func TestPatchesRebuildTheAuthoritativeSnapshot(t *testing.T) {
 	frames := []frame{}
 	for {
 		select {
-		case event := <-events:
+		case raw := <-events.stream:
+			event := events.encode(t, raw)
 			frames = append(frames, frame{patch: event.Patch, snapshot: event.Snapshot})
 			continue
 		default:

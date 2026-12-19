@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"gcode/internal/agent"
@@ -138,7 +137,7 @@ func TestTodoEventsAndResynchronizationCarryLists(t *testing.T) {
 	assertLatest(view.Messages["session"])
 	// Full state publications and slow-consumer recovery use the same view:
 	// a metadata frame is either a typed delta or a whole projection, and the
-	// client reaches the same checklist through contracts.ApplyPatch.
+	// client reaches the same checklist through contracts.FoldEvent.
 	core.publishLocked(contracts.Event{Kind: "run.finished"})
 	applyTestFrame(t, view, <-events)
 	assertLatest(view.Messages["session"])
@@ -148,7 +147,7 @@ func TestTodoEventsAndResynchronizationCarryLists(t *testing.T) {
 	var resync *contracts.Event
 	for len(events) > 0 {
 		frame := <-events
-		if frame.Patch != nil || frame.Snapshot != nil {
+		if frame.Update != nil || frame.Snapshot != nil {
 			resync = &frame
 		}
 	}
@@ -166,8 +165,8 @@ func applyTestFrame(t *testing.T, view *contracts.Snapshot, event contracts.Even
 	switch {
 	case event.Snapshot != nil:
 		*view = *event.Snapshot
-	case event.Patch != nil:
-		if _, err := contracts.ApplyPatch(view, *event.Patch); err != nil && !errors.Is(err, contracts.ErrStalePatch) {
+	case event.Update != nil:
+		if _, err := event.Update.ApplyTo(view); err != nil {
 			t.Fatalf("apply %s patch: %v", event.Kind, err)
 		}
 	default:

@@ -231,7 +231,7 @@ func TestFileSubagentModelSettingsNotifyExistingSubscribers(t *testing.T) {
 	}
 	for _, events := range subscribers {
 		event := nextEvent(events)
-		if event.Kind != "settings.changed" || event.Patch == nil || event.Snapshot != nil {
+		if event.Kind != "settings.changed" || event.Update == nil || event.Snapshot != nil {
 			t.Fatalf("changing the theme sent the wrong settings frame: %+v", event)
 		}
 	}

@@ -3,13 +3,11 @@ package contracts
 import (
 	"maps"
 	"slices"
-	"sync/atomic"
 )
 
 // CloneSnapshot deliberately shares only immutable strings and time values.
 // This avoids serializing thousands of historical messages on each UI update.
 func CloneSnapshot(v Snapshot) Snapshot {
-	cloneSnapshotCalls.Add(1)
 	v.BackgroundTasks = slices.Clone(v.BackgroundTasks)
 	v.Automations = slices.Clone(v.Automations)
 	v.AutomationRuns = slices.Clone(v.AutomationRuns)
@@ -174,13 +172,3 @@ func cloneComposerFooterGitSnapshots(v *Snapshot) {
 		v.RepoRefs[key] = resource
 	}
 }
-
-// CloneSnapshotCalls reports how many snapshots this process has cloned. It
-// exists so the publish path can be held to "0 clones per metadata event"
-// (roadmap §4.5 G1) without inspecting allocations.
-var cloneSnapshotCalls atomic.Uint64
-
-// CloneSnapshotCalls returns the process-wide clone count. Counting is what
-// makes the perf gate deterministic; the counter is monotonic, so callers
-// compare two readings.
-func CloneSnapshotCalls() uint64 { return cloneSnapshotCalls.Load() }

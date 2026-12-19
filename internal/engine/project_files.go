@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"log"
-	"maps"
 	"slices"
 	"time"
 
@@ -99,19 +98,9 @@ func (e *Engine) startProjectFilesLocked(project contracts.Project) {
 		if index < 0 {
 			return
 		}
-		beforeProjects := slices.Clone(e.state.Projects)
-		beforeRepoRefs := maps.Clone(e.state.RepoRefs)
 		e.applyGitProjectLocked(project.ID, repository)
-		var delta patchEntryDelta
 		if files != nil || scanErr == nil {
-			// applyProjectFilesLocked 交回“事件前的文件树 + 条目增量”，发布路径会
-			// 现场重放一遍：重放不出事件后的树就退回整段 Files（见 patch.go 的
-			// patchVerifiedEntryOps）。没有变化时整段 Files 直接省略。
-			delta = e.applyProjectFilesLocked(project, files)
-		} else {
-			// 枚举失败且没有带回任何结果：文件树一行都没动；项目状态仍由
-			// projectMetadataEntryDelta 在同一帧发布。
-			delta = fileTreeEntryDelta(e.state.Files, e.state.Files)
+			e.applyProjectFilesLocked(project, files)
 		}
 		e.state.Projects[index].FilesState = contracts.LoadReady
 		if scanErr != nil {
@@ -127,12 +116,6 @@ func (e *Engine) startProjectFilesLocked(project contracts.Project) {
 		if scan.rescan {
 			e.scheduleProjectFilesLocked(project)
 		}
-		for domain, domainDelta := range projectMetadataEntryDelta(project.ID, beforeProjects, beforeRepoRefs, e.state.Projects, e.state.RepoRefs) {
-			if delta == nil {
-				delta = make(patchEntryDelta)
-			}
-			delta[domain] = domainDelta
-		}
-		e.publishWithEntryOpsLocked(contracts.Event{Kind: "project.files.changed", ResourceID: project.ID}, delta)
+		e.publishLocked(contracts.Event{Kind: "project.files.changed", ResourceID: project.ID})
 	}()
 }

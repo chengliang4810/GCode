@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -322,7 +321,7 @@ func waitIdle(t *testing.T, core *Engine, sessionIDs ...string) contracts.Snapsh
 		t.Fatal(err)
 	}
 	// The subscription opens with a full snapshot; metadata events then carry
-	// typed deltas, so this wait keeps a client view through contracts.ApplyPatch
+	// typed deltas, so this wait keeps a client view through contracts.FoldEvent
 	// exactly like a real consumer instead of expecting a snapshot per event.
 	var last contracts.Snapshot
 	for {
@@ -334,8 +333,8 @@ func waitIdle(t *testing.T, core *Engine, sessionIDs ...string) contracts.Snapsh
 			switch {
 			case event.Snapshot != nil:
 				last = *event.Snapshot
-			case event.Patch != nil:
-				if _, err := contracts.ApplyPatch(&last, *event.Patch); err != nil && !errors.Is(err, contracts.ErrStalePatch) {
+			case event.Update != nil:
+				if _, err := event.Update.ApplyTo(&last); err != nil {
 					t.Fatalf("apply %s patch: %v", event.Kind, err)
 				}
 			default:

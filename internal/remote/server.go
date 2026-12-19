@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/remote/wire"
 )
 
 const streamEpochHeader = "X-GCode-Stream-Epoch"
@@ -181,6 +182,7 @@ func (s Server) Handler() (http.Handler, error) {
 				return nil
 			}) == nil
 		}
+		var encoder wire.Encoder
 		heartbeat := time.NewTicker(15 * time.Second)
 		defer heartbeat.Stop()
 		for {
@@ -206,8 +208,12 @@ func (s Server) Handler() (http.Handler, error) {
 					s.terminalProjection(r, &snapshot)
 					event.Snapshot = &snapshot
 				}
-				s.terminalEvent(r, &event)
-				data, err := json.Marshal(event)
+				frame, err := encoder.Encode(event)
+				if err != nil {
+					return
+				}
+				s.terminalEvent(r, &frame)
+				data, err := json.Marshal(frame)
 				if err != nil {
 					return
 				}
