@@ -160,7 +160,7 @@ func (a *app) conversationSheet(k tokens) {
 			} else if p.kind == conversationBranchPicker && p.branch.pending != nil {
 				rows++
 			} else if p.kind == conversationModel {
-				rows = float32(min(7, max(1, len(a.link.composerModels()))))
+				rows = float32(min(7, max(1, len(a.composerModels()))))
 			} else if p.kind == conversationReasoning {
 				rows = float32(min(7, max(1, len(a.currentComposerMetadata().selectedModel.ReasoningLevels))))
 			}

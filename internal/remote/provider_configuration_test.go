@@ -1,12 +1,15 @@
 package remote
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -145,4 +148,73 @@ func TestRemoteProviderConfigurationLifecycle(t *testing.T) {
 	if err != nil || len(result.Providers) != 0 {
 		t.Fatalf("provider deletion did not settle: %v", err)
 	}
+}
+
+func TestProjectModelChangesReachRemotePickerWithoutCredentials(t *testing.T) {
+	host := newCommandHost(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	root := t.TempDir()
+	profile := filepath.Join(root, ".gcode")
+	if err := os.Mkdir(profile, 0700); err != nil {
+		t.Fatal(err)
+	}
+	key := rand.Text()
+	save := func(file string, data any) {
+		t.Helper()
+		raw, err := json.Marshal(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(profile, file), raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := model.Provider{ID: "project-only", Name: "Project", Protocol: model.Chat, BaseURL: "https://local.test", Models: []model.Model{{ID: "first"}}}
+	save("models.json", []model.Provider{cfg})
+	save("credentials.json", map[string]any{"providers": map[string]any{cfg.ID: map[string]any{"key": key, "baseUrl": cfg.BaseURL, "protocol": cfg.Protocol}}})
+	if err := host.core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: root}}); err != nil {
+		t.Fatal(err)
+	}
+	events, err := host.client.Subscribe(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var view contracts.Snapshot
+	wait := func(expected string) {
+		t.Helper()
+		for {
+			select {
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			case event, ok := <-events:
+				if !ok {
+					t.Fatal("closed project subscription")
+				}
+				view, _, err = contracts.FoldEvent(view, event)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(view.Projects) == 0 {
+					continue
+				}
+				rows := view.ChoicesFor(view.Projects[0].ID)
+				if len(rows.Models) != 1 || rows.Models[0].Label != expected {
+					continue
+				}
+				raw, err := json.Marshal(view)
+				if err != nil || strings.Contains(string(raw), key) || len(view.Models) != 0 || len(view.CustomProviders) != 0 {
+					t.Fatal("project leaked credentials or replaced global providers")
+				}
+				return
+			}
+		}
+	}
+	wait("first")
+	cfg.Models[0].ID = "second"
+	save("models.json", []model.Provider{cfg})
+	if err := host.client.RefreshModelCatalog(ctx, contracts.RefreshModelCatalog{ProjectID: view.Projects[0].ID}); err != nil {
+		t.Fatal(err)
+	}
+	wait("second")
 }

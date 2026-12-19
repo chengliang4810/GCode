@@ -84,7 +84,7 @@ func (a *composerController) invalidModelSelection() bool {
 	if id == "" && a.sessionID != "" {
 		id = a.currentSession().ModelID
 	}
-	return id != "" && len(a.state.Models) != 0 && !slices.ContainsFunc(a.state.Models, func(entry contracts.Model) bool { return entry.ID == id })
+	return id != "" && len(a.pickerModels()) != 0 && !slices.ContainsFunc(a.pickerModels(), func(entry contracts.Model) bool { return entry.ID == id })
 }
 
 func (a *composerController) selectedProvider() contracts.Provider {
@@ -97,7 +97,11 @@ func (a *composerController) selectedProvider() contracts.Provider {
 }
 
 func (a *App) runtimeModelLabel(model contracts.Model) string {
-	for _, provider := range a.state.Providers {
+	return modelProviderLabel(a.state.Providers, model)
+}
+
+func modelProviderLabel(providers []contracts.Provider, model contracts.Model) string {
+	for _, provider := range providers {
 		if provider.ID == model.ProviderID {
 			return provider.Name + "/" + model.Label
 		}

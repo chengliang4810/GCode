@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"gcode/internal/contracts"
+	"gcode/internal/providers"
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -148,4 +151,16 @@ func readProjectFile(root *os.Root, name string, dst any) error {
 		return errors.New("trailing data in configuration file")
 	}
 	return nil
+}
+
+func (base Config) Choices(cwd string) *contracts.ModelChoices {
+	cfg, err := base.Project(cwd)
+	if err != nil {
+		return &contracts.ModelChoices{Error: err.Error()}
+	}
+	if reflect.DeepEqual(cfg.Providers, base.Providers) {
+		return nil
+	}
+	options := providers.Choices(cfg.Providers)
+	return &options
 }

@@ -482,7 +482,7 @@ func (a *app) createForProject(projectID string) {
 	}
 	navigation := a.deviceNavigation()
 	if !navigation.newChat.submitting {
-		navigation.newChat.setProject(projectID)
+		a.setDraftProject(&navigation.newChat, projectID)
 	}
 	navigation.newChat.swipeReturnSession = ""
 	navigation.resumeDraft, navigation.resumeSession = true, ""

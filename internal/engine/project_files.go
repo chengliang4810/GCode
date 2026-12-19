@@ -4,6 +4,7 @@ import (
 	"gcode/internal/gitworkspace"
 	"gcode/internal/workspace"
 	"log"
+	"reflect"
 	"slices"
 	"time"
 
@@ -32,12 +33,25 @@ func (e *Engine) scanProjectLocked(project contracts.Project, delay time.Duratio
 	}
 	e.state.Projects[i].FilesState = contracts.LoadLoading
 	e.state.Projects[i].FilesError = ""
+	base := e.profileLocked()
+	previous := e.state.Projects[i].ModelChoices
 	e.wg.Go(func() {
 		ctx, cancel := scan.Wait()
 		defer cancel()
 		if ctx.Err() != nil {
 			return
 		}
+		options := base.Choices(project.Path)
+		e.mu.Lock()
+		if !e.closed && ctx.Err() == nil && reflect.DeepEqual(base.Providers, e.providers) {
+			for j, p := range e.state.Projects {
+				if p.ID == project.ID && p.Path == project.Path && p.ModelChoices == previous {
+					e.applyProjectChoicesLocked(j, options)
+					break
+				}
+			}
+		}
+		e.mu.Unlock()
 		repository, _ := gitworkspace.Inspect(ctx, project.Path)
 		files, scanErr := workspace.Scan(ctx, project)
 		e.mu.Lock()

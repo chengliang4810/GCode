@@ -78,15 +78,20 @@ func (a *app) sendDraft() {
 	if draft.submitting || position.pickingAttachments || text == "" && len(position.attachments) == 0 {
 		return
 	}
-	modelID := draftComposerModelID(a.link.composerModels(), draft.modelID, a.phone.prefs.ComposerModels[a.deviceAddress])
-	if modelID == "" {
-		a.notice = a.t("Select model")
-		a.repaint()
-		return
-	}
 	project, _ := a.link.draftProject(draft.projectID)
 	if draft.projectID != "" && project.ID == "" {
 		a.notice = a.t("Select project")
+		a.repaint()
+		return
+	}
+	if project.ModelChoices != nil && project.ModelChoices.Error != "" {
+		a.notice = project.ModelChoices.Error
+		a.repaint()
+		return
+	}
+	modelID := draftComposerModelID(a.composerModels(), draft.modelID, a.phone.prefs.ComposerModels[a.deviceAddress])
+	if modelID == "" {
+		a.notice = a.t("Select model")
 		a.repaint()
 		return
 	}

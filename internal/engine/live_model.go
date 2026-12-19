@@ -41,7 +41,7 @@ func (e *Engine) setSessionModelLocked(session *contracts.Session, modelID, reas
 	}
 	providers := e.providers
 	if session.CWD != "" {
-		cfg, err := e.projectProfileLocked(session.CWD)
+		cfg, err := e.sessionProfileLocked(*session)
 		if err != nil {
 			return err
 		}

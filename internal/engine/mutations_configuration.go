@@ -87,7 +87,7 @@ func (tx *mutation) saveProviders(id string, next []model.Provider) error {
 	tx.afterCommit = func() {
 		e.cancelProviderNamingLocked(id)
 		e.probes.Invalidate(id)
-		e.refreshProvidersLocked()
+		e.providerSettingsChangedLocked()
 	}
 	return tx.commit(contracts.Event{Kind: contracts.EventStateChanged})
 }
@@ -103,7 +103,7 @@ func (e *Engine) ReorderProvider(ctx context.Context, command contracts.ReorderP
 			return err
 		}
 		e.providers = next
-		tx.afterCommit = e.refreshProvidersLocked
+		tx.afterCommit = e.providerSettingsChangedLocked
 		return tx.commit(contracts.Event{Kind: contracts.EventStateChanged})
 	})
 }

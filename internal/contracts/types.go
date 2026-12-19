@@ -76,19 +76,20 @@ type Capabilities struct {
 	Browser bool `json:"browser"`
 }
 type Project struct {
-	FilesState      LoadStatus `json:"filesState,omitempty"`
-	FilesError      string     `json:"filesError,omitempty"`
-	PullRequestsURL string     `json:"pullRequestsUrl,omitempty"`
-	GitDetected     bool       `json:"gitDetected"`
-	DefaultBranch   string     `json:"defaultBranch,omitempty"`
-	ID              string     `json:"id"`
-	Name            string     `json:"name"`
-	Path            string     `json:"path"`
-	DeviceID        string     `json:"deviceId"`
-	Icon            string     `json:"icon"`
-	Branch          string     `json:"branch"`
-	Branches        []string   `json:"branches"`
-	Worktrees       []Worktree `json:"worktrees"`
+	ModelChoices    *ModelChoices `json:"modelChoices,omitempty"`
+	FilesState      LoadStatus    `json:"filesState,omitempty"`
+	FilesError      string        `json:"filesError,omitempty"`
+	PullRequestsURL string        `json:"pullRequestsUrl,omitempty"`
+	GitDetected     bool          `json:"gitDetected"`
+	DefaultBranch   string        `json:"defaultBranch,omitempty"`
+	ID              string        `json:"id"`
+	Name            string        `json:"name"`
+	Path            string        `json:"path"`
+	DeviceID        string        `json:"deviceId"`
+	Icon            string        `json:"icon"`
+	Branch          string        `json:"branch"`
+	Branches        []string      `json:"branches"`
+	Worktrees       []Worktree    `json:"worktrees"`
 }
 type Worktree struct {
 	StorageRootID string    `json:"storageRootId,omitempty"`

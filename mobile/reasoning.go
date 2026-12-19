@@ -99,7 +99,7 @@ func (a *app) rememberComposerModel(host, id string) {
 func (l *link) draftComposerMetadata(draft *newConversationDraft, remembered string) composerMetadata {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	models := l.mirror.state.Models
+	models := l.mirror.state.ChoicesFor(draft.projectID).Models
 	id := draftComposerModelID(models, draft.modelID, remembered)
 	entry := findComposerModel(models, id)
 	missingModel := id != "" && entry.ID == "" && len(models) != 0
@@ -152,7 +152,7 @@ func (a *app) openComposerPicker(kind conversationPanel) {
 func (a *app) composerPickerRows(k tokens) {
 	metadata := a.currentComposerMetadata()
 	if a.chatPanel.kind == conversationModel {
-		for _, entry := range a.link.composerModels() {
+		for _, entry := range a.composerModels() {
 			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 			cardRow(k, cardRowOptions{
 				Label: composerModelLabel(entry.ID, entry), Radio: true,
@@ -179,7 +179,7 @@ func (a *app) pickComposerModel(id string) {
 	if !metadata.canPickModel {
 		return
 	}
-	entry := findComposerModel(a.link.composerModels(), id)
+	entry := findComposerModel(a.composerModels(), id)
 	if entry.ID == "" {
 		return
 	}

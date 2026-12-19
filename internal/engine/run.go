@@ -243,7 +243,7 @@ func (e *Engine) startRunWithModelLocked(
 			return errors.New("wait for the project's branch switch to finish")
 		}
 	}
-	config, err := e.projectProfileLocked(session.CWD)
+	config, err := e.sessionProfileLocked(session)
 	if err != nil {
 		return err
 	}

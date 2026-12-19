@@ -27,13 +27,14 @@ func (l *link) composerMetadata(sessionID string) composerMetadata {
 	info := composerMetadata{usage: state.ContextUsage[sessionID]}
 	for _, session := range state.Sessions {
 		if session.ID == sessionID {
-			info.selectedModel = findComposerModel(state.Models, session.ModelID)
+			models := state.ChoicesFor(session.ProjectID).Models
+			info.selectedModel = findComposerModel(models, session.ModelID)
 			info.model = composerModelLabel(session.ModelID, info.selectedModel)
 			info.effort = session.ReasoningLevel
 			if info.effort == "" {
 				info.effort = defaultComposerEffort(info.selectedModel, "")
 			}
-			info.canPickModel = l.phase == phaseLive && len(state.Models) != 0 && !session.ManagedExecution()
+			info.canPickModel = l.phase == phaseLive && len(models) != 0 && !session.ManagedExecution()
 			info.missingModel = info.canPickModel && session.ModelID != "" && info.selectedModel.ID == ""
 			if info.missingModel {
 				info.model, info.effort = "", ""
@@ -44,14 +45,20 @@ func (l *link) composerMetadata(sessionID string) composerMetadata {
 	return info
 }
 
-func (l *link) composerModels() []contracts.Model {
+func (a *app) composerModels() []contracts.Model {
+	l := a.link
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return append([]contracts.Model(nil), l.mirror.state.Models...)
+	state := &l.mirror.state
+	projectID := ""
+	if a.isDraftComposer() {
+		projectID = a.deviceNavigation().newChat.projectID
+	} else if i := state.SessionIndex(a.openSession); i >= 0 {
+		projectID = state.Sessions[i].ProjectID
+	}
+	return append([]contracts.Model(nil), state.ChoicesFor(projectID).Models...)
 }
 
-// conversationComposer stays pinned below the message history. Each draft's
-// stable key keeps its native caret and selection as the send icon appears.
 func (a *app) conversationComposer(k tokens, position *conversationNavigation, status conversationStatus) {
 	lineHeight := k.Title * k.TranscriptLineHeight
 	padY := max(k.GapSmall, (k.TapTarget-lineHeight)/2)

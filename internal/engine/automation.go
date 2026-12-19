@@ -72,7 +72,7 @@ func (e *Engine) fireAutomation(ctx context.Context, due contracts.Automation, n
 		if err != nil {
 			return err
 		}
-		cfg, err := e.projectProfileLocked(s.CWD)
+		cfg, err := e.sessionProfileLocked(s)
 		if err != nil {
 			return err
 		}

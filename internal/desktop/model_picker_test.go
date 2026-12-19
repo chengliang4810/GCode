@@ -580,3 +580,49 @@ func TestModelCatalogLoadingErrorRetryAndNoAgents(t *testing.T) {
 		t.Fatal("no-agents send lost the draft or created a session")
 	}
 }
+
+func TestProjectModelPickerUsesScopedCatalog(t *testing.T) {
+	for _, scheme := range []string{"light", "dark"} {
+		t.Run(scheme, func(t *testing.T) {
+			a := testApp(t)
+			project := a.state.Projects[0]
+			root := filepath.Join(project.Path, ".gcode")
+			if err := os.MkdirAll(root, 0700); err != nil {
+				t.Fatal(err)
+			}
+			provider := a.state.CustomProviders[0].Provider
+			provider.Name = "Project team"
+			provider.Models = []model.Model{{ID: "project-small", ReasoningLevels: []string{"low"}}, {ID: "project-large", ReasoningLevels: []string{"high"}}}
+			data, err := json.Marshal([]model.Provider{provider})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, "models.json"), data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			desktopExecute(t, a.service, contracts.RefreshModelCatalog{ProjectID: project.ID})
+			a.apply(desktopSnapshot(t, a.service))
+			a.state.Settings.Appearance.Mode = scheme
+			a.newProjectConversation(project.ID)
+			tt := ui.NewTesterWith(a.View, 900, 620, ui.TesterOptions{Dark: scheme == "dark"})
+			if a.modelID != "local/project-small" || a.reasoning != "Low" {
+				t.Fatalf("project defaults: %s, %s", a.modelID, a.reasoning)
+			}
+			if err := openTestModelList(tt, "Select model"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Type("project-large")
+			tt.Key(0, ui.KeyEnter)
+			if a.modelID != "local/project-large" || a.reasoning != "High" || a.modelMenuOpen() {
+				t.Fatalf("project model not selected: %s %s", a.modelID, a.reasoning)
+			}
+			a.clearComposerProject()
+			if a.modelID != "local/assistant" {
+				t.Fatalf("project model leaked into regular conversations: %s", a.modelID)
+			}
+			if options := a.sideControls(a.state.Sessions[0].ID, &sideComposerState{}).modelChoices(); len(options.Models) != 2 || options.Models[0].Label != "project-small" {
+				t.Fatal("side chat lost project models")
+			}
+		})
+	}
+}

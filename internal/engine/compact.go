@@ -29,7 +29,7 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 		return errors.New("stop the current run before compacting")
 	}
 	session := e.state.Sessions[index]
-	config, err := e.projectProfileLocked(session.CWD)
+	config, err := e.sessionProfileLocked(session)
 	if err != nil {
 		return err
 	}

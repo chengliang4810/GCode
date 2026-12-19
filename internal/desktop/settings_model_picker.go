@@ -16,18 +16,19 @@ type settingsModelPicker struct {
 	selectID    func(string)
 }
 
-func (a *composerController) pickerProviders() []contracts.Provider {
+func (a *composerController) modelChoices() contracts.ModelChoices {
 	if a.picker != nil {
-		return a.picker.providers
+		return contracts.ModelChoices{Providers: a.picker.providers, Models: a.picker.models}
 	}
-	return a.state.Providers
+	return a.state.ChoicesFor(a.promptProjectID(a.sessionID))
+}
+
+func (a *composerController) pickerProviders() []contracts.Provider {
+	return a.modelChoices().Providers
 }
 
 func (a *composerController) pickerModels() []contracts.Model {
-	if a.picker != nil {
-		return a.picker.models
-	}
-	return a.state.Models
+	return a.modelChoices().Models
 }
 
 func (a *composerController) chooseSettingsModel(id string) {

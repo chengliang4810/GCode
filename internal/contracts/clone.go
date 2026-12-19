@@ -27,6 +27,10 @@ func CloneSnapshot(v Snapshot) Snapshot {
 	v.CustomProviders = CloneProviderConfigurations(v.CustomProviders)
 	v.Projects = slices.Clone(v.Projects)
 	for i := range v.Projects {
+		if options := v.Projects[i].ModelChoices; options != nil {
+			selected := options.Clone()
+			v.Projects[i].ModelChoices = &selected
+		}
 		v.Projects[i].Branches = slices.Clone(v.Projects[i].Branches)
 		v.Projects[i].Worktrees = slices.Clone(v.Projects[i].Worktrees)
 	}
@@ -58,15 +62,8 @@ func CloneSnapshot(v Snapshot) Snapshot {
 		}
 		v.ContextUsage = usage
 	}
-	v.Models = slices.Clone(v.Models)
-	for i := range v.Models {
-		v.Models[i].ReasoningLevels = slices.Clone(v.Models[i].ReasoningLevels)
-
-	}
-	v.Providers = slices.Clone(v.Providers)
-	for i := range v.Providers {
-		v.Providers[i].Models = slices.Clone(v.Providers[i].Models)
-	}
+	choices := v.ChoicesFor("").Clone()
+	v.Models, v.Providers = choices.Models, choices.Providers
 	v.Settings.Shortcuts = slices.Clone(v.Settings.Shortcuts)
 	v.Settings.Subagents = CloneSubagentProfiles(v.Settings.Subagents)
 	v.Settings.Hooks = CloneHookRules(v.Settings.Hooks)

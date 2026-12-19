@@ -332,12 +332,7 @@ func (a *App) commandFinished(cmd contracts.Operation, err error) {
 }
 
 func (a *App) selectedModel() contracts.Model {
-	for _, m := range a.state.Models {
-		if m.ID == a.modelID {
-			return m
-		}
-	}
-	return contracts.Model{}
+	return a.centralControls().selectedModel()
 }
 func (a *App) modelChanged() {
 	a.normalizeReasoning()

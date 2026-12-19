@@ -31,6 +31,7 @@ func ProjectIndex(snapshot contracts.Snapshot) PersistedSnapshot {
 	}
 	projects := slices.Clone(snapshot.Projects)
 	for i := range projects {
+		projects[i].ModelChoices = nil
 		projects[i].FilesState = ""
 		projects[i].FilesError = ""
 	}

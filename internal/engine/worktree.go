@@ -228,11 +228,25 @@ func (e *Engine) checkoutSend(ctx context.Context, command contracts.SendMessage
 			}
 		}
 	}
-	modelID := command.Send.ModelID
-	if modelID == "" && len(e.state.Models) > 0 {
-		modelID = e.state.Models[0].ID
+	cfg, err := e.projectProfileLocked(project.Path)
+	if err != nil {
+		e.mu.Unlock()
+		return err
 	}
-	provider, selected, err := registry.Resolve(e.providers, modelID)
+	if command.Send.ModelID == "" {
+		selected, err := registry.Preferred(cfg.Providers, cfg.Settings.ModelPicker)
+		if err != nil {
+			e.mu.Unlock()
+			return err
+		}
+		send := *command.Send
+		send.ModelID = selected.ModelID
+		if send.ReasoningLevel == "" {
+			send.ReasoningLevel = selected.Reasoning
+		}
+		command.Send = &send
+	}
+	provider, selected, err := registry.Resolve(cfg.Providers, command.Send.ModelID)
 	if err != nil {
 		e.mu.Unlock()
 		return err

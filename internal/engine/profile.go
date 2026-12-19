@@ -19,8 +19,23 @@ func (e *Engine) persistProfileLocked(settings contracts.Settings, providers []m
 	return nil
 }
 
+func (e *Engine) profileLocked() profile.Config {
+	return profile.Config{Settings: e.state.Settings, Providers: e.providers}
+}
+
+func (e *Engine) sessionProfileLocked(session contracts.Session) (profile.Config, error) {
+	if session.ProjectID != "" {
+		for _, p := range e.state.Projects {
+			if p.ID == session.ProjectID {
+				return e.projectProfileLocked(p.Path)
+			}
+		}
+	}
+	return e.projectProfileLocked(session.CWD)
+}
+
 func (e *Engine) projectProfileLocked(cwd string) (profile.Config, error) {
-	base := profile.Config{Settings: e.state.Settings, Providers: e.providers}
+	base := e.profileLocked()
 	var current profile.Config
 	err := e.withStateUnlocked(false, func() error {
 		var err error
@@ -28,4 +43,22 @@ func (e *Engine) projectProfileLocked(cwd string) (profile.Config, error) {
 		return err
 	})
 	return current, err
+}
+
+func (e *Engine) projectChoicesLocked(path string) *contracts.ModelChoices {
+	var choices *contracts.ModelChoices
+	e.withStateUnlocked(false, func() error {
+		choices = e.profileLocked().Choices(path)
+		return nil
+	})
+	return choices
+}
+
+func (e *Engine) providerSettingsChangedLocked() {
+	e.refreshProvidersLocked()
+	for i, p := range e.state.Projects {
+		if p.ModelChoices != nil {
+			e.state.Projects[i].ModelChoices = e.projectChoicesLocked(p.Path)
+		}
+	}
 }

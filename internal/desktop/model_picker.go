@@ -560,7 +560,7 @@ func (a *composerController) modelListPanel(budget, providerWidth, modelWidth fl
 				return catalogPanel{status: status}
 			}
 		case contracts.CatalogError:
-			return catalogPanel{status: status, message: a.state.ModelCatalog.Error}
+			return catalogPanel{status: status, message: a.pickerCatalog().Error}
 		case contracts.CatalogNoAgents:
 			return catalogPanel{status: status}
 		}

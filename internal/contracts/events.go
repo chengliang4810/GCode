@@ -16,6 +16,7 @@ const (
 	EventBackgroundAdjust             EventKind = "background.adjust"
 	EventBackgroundInstall            EventKind = "background.install"
 	EventBackgroundRemove             EventKind = "background.remove"
+	EventProjectModelsChanged         EventKind = "project.models.changed"
 	EventCatalogChanged               EventKind = "catalog.changed"
 	EventCommandApplied               EventKind = "command.applied"
 	EventConnectionConnected          EventKind = "connection.connected"

@@ -92,7 +92,7 @@ func TestDraftTargetCheckoutTravelsWithFirstSend(t *testing.T) {
 	defer client.Close()
 	a.link.client = client
 	draft := &a.deviceNavigation().newChat
-	draft.setProject(project.ID)
+	a.setDraftProject(draft, project.ID)
 	draft.setNewWorktree(project, true)
 	draft.branch, draft.modelID = "topic", "provider/model"
 	draft.position.draftSignal().Set("First message")
@@ -188,5 +188,36 @@ func TestDraftTargetSelectsProjectAndCheckoutLocally(t *testing.T) {
 				t.Fatalf("changing target changed or submitted other draft data: %+v", draft)
 			}
 		})
+	}
+}
+
+func TestProjectScopesMobileDraftAndConversationModels(t *testing.T) {
+	a := newApp()
+	a.link.phase = phaseLive
+	a.drafting = true
+	state := &a.link.mirror.state
+	state.Models = []contracts.Model{{ID: "all/default", Label: "Default"}}
+	state.Projects = []contracts.Project{
+		{ID: "left", ModelChoices: &contracts.ModelChoices{Models: []contracts.Model{{ID: "local/chat", Label: "Local", ReasoningLevels: []string{"Low"}}}}},
+		{ID: "right", ModelChoices: &contracts.ModelChoices{Models: []contracts.Model{{ID: "local/chat", Label: "Other", ReasoningLevels: []string{"High"}}}}},
+	}
+	draft := &a.deviceNavigation().newChat
+	a.setDraftProject(draft, "left")
+	if got := a.currentComposerMetadata(); got.selectedModel.Label != "Local" || got.effort != "Low" || !got.canPickModel {
+		t.Fatalf("draft: %+v", got)
+	}
+	draft.modelID, draft.reasoningLevel = "local/chat", "Low"
+	a.setDraftProject(draft, "right")
+	if got := a.currentComposerMetadata(); got.selectedModel.Label != "Other" || got.effort != "High" || draft.reasoningLevel != "" {
+		t.Fatalf("other draft: %+v", got)
+	}
+	a.setDraftProject(draft, "")
+	if got := a.currentComposerMetadata(); got.selectedModel.Label != "Default" || draft.modelID != "" {
+		t.Fatalf("outside project: %+v", got)
+	}
+	a.drafting, a.openSession = false, "s"
+	state.Sessions = []contracts.Session{{ID: "s", ProjectID: "left", ModelID: "local/chat"}}
+	if got := a.currentComposerMetadata(); got.selectedModel.Label != "Local" || len(a.composerModels()) != 1 || a.composerModels()[0].Label != "Local" {
+		t.Fatalf("selected conversation: %+v", got)
 	}
 }

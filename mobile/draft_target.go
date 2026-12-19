@@ -32,7 +32,7 @@ func (p *draftTargetPicker) refresh() {
 
 // A different project resets the branch. Each project's worktree preference
 // stays with that project, and the rest of the draft stays as typed.
-func (d *newConversationDraft) setProject(id string) {
+func (a *app) setDraftProject(d *newConversationDraft, id string) {
 	if id == unassignedProjectID {
 		id = ""
 	}
@@ -40,6 +40,14 @@ func (d *newConversationDraft) setProject(id string) {
 		return
 	}
 	d.projectID, d.branch = id, ""
+	if d.modelID != "" {
+		metadata := a.link.draftComposerMetadata(d, "")
+		if metadata.missingModel {
+			d.modelID, d.reasoningLevel = "", ""
+		} else if metadata.selectedModel.ID != "" && d.reasoningLevel != "" && matchComposerEffort(metadata.selectedModel.ReasoningLevels, d.reasoningLevel) == "" {
+			d.reasoningLevel = ""
+		}
+	}
 	d.targetPicker.refresh()
 }
 
@@ -264,7 +272,7 @@ func (a *app) draftProjectRows(k tokens, draft *newConversationDraft, query stri
 }
 
 func (a *app) pickDraftProject(draft *newConversationDraft, id string) {
-	draft.setProject(id)
+	a.setDraftProject(draft, id)
 	if draft.targetPicker.open != nil {
 		draft.targetPicker.open.Set(false)
 	}

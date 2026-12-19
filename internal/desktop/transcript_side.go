@@ -201,9 +201,10 @@ func (a *App) sideTranscript(sessionID string) {
 
 func (a *App) subagentTranscriptFooter(session contracts.Session) {
 	label := session.ModelID
-	for _, candidate := range a.state.Models {
+	choices := a.state.ChoicesFor(session.ProjectID)
+	for _, candidate := range choices.Models {
 		if candidate.ID == session.ModelID {
-			label = a.runtimeModelLabel(candidate)
+			label = modelProviderLabel(choices.Providers, candidate)
 			break
 		}
 	}

@@ -302,12 +302,8 @@ func (e *Engine) newSessionLocked(projectID, title, rootID string) (contracts.Se
 		ID: sessionID, StorageRootID: rootID, Title: title, TitlePlaceholder: placeholder,
 		ProjectID: projectID, CWD: cwd, DeviceID: "local", Status: contracts.Idle, CreatedAt: now, UpdatedAt: now,
 	}
-	if len(e.state.Models) > 0 {
-		session.ModelID = e.state.Models[0].ID
-	}
-	// 新会话插在列表首位：移动端按快照顺序渲染。条目级 upsert 用
-	// position:"head" 表达同一件事（见 patch.go 的 patchEntryOpKinds），
-	// 两边顺序因此逐字段相等。
+	selection := e.state.ChoicesFor(projectID).Preferred(e.state.Settings.ModelPicker)
+	session.ModelID, session.ReasoningLevel = selection.ModelID, selection.Reasoning
 	e.state.Sessions = append([]contracts.Session{session}, e.state.Sessions...)
 	e.journal.Transcripts[session.ID] = &sessions.Transcript{}
 	e.state.Messages[session.ID] = []contracts.Message{}

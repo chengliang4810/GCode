@@ -31,7 +31,8 @@ var eventDomains = map[contracts.EventKind][]contracts.Domain{
 		contracts.DomainSessions, contracts.DomainRuns, contracts.DomainQueue, contracts.DomainMessages,
 	},
 
-	contracts.EventCatalogChanged: {contracts.DomainModelCatalog},
+	contracts.EventProjectModelsChanged: {contracts.DomainProjects},
+	contracts.EventCatalogChanged:       {contracts.DomainModelCatalog},
 
 	contracts.EventSessionUpdated: sessionState,
 

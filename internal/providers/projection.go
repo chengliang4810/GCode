@@ -27,12 +27,18 @@ func (p *Probes) Project(state *contracts.Snapshot, configs []model.Provider) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	state.CustomProviders = nil
-	state.Providers = nil
-	state.Models = nil
+	choices := Choices(configs)
+	state.Models, state.Providers = choices.Models, choices.Providers
 	for _, config := range configs {
 		public := model.CloneProvider(config)
 		public.APIKey = ""
 		state.CustomProviders = append(state.CustomProviders, contracts.ProviderConfiguration{Provider: public, HasAPIKey: config.APIKey != "", ModelChecks: p.results(config), ModelFetch: p.models(config.ID)})
+	}
+}
+
+func Choices(configs []model.Provider) contracts.ModelChoices {
+	var state contracts.ModelChoices
+	for _, config := range configs {
 		provider := contracts.Provider{ID: config.ID, Name: config.Name, Logo: config.Logo, Enabled: !config.Disabled, Status: "ready"}
 		ready := config.Ready()
 		if config.Disabled {
@@ -54,4 +60,5 @@ func (p *Probes) Project(state *contracts.Snapshot, configs []model.Provider) {
 		}
 		state.Providers = append(state.Providers, provider)
 	}
+	return state
 }

@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"math"
+	"slices"
 	"time"
 
 	"gcode/internal/contracts"
@@ -13,8 +14,27 @@ import (
 // modelCatalogStatus returns the catalog status this composer shows. The
 // aggregate status may describe local agents while this composer targets
 // another device, so the provider details own availability.
+func (a *composerController) pickerCatalog() contracts.ModelCatalogState {
+	choices := a.modelChoices()
+	if choices.Error != "" {
+		return contracts.ModelCatalogState{State: contracts.CatalogError, Error: choices.Error}
+	}
+	if len(choices.Models) > 0 && len(a.state.Models) == 0 {
+		return contracts.ModelCatalogState{State: contracts.CatalogReady}
+	}
+	return a.state.ModelCatalog
+}
+
+func (a *composerController) retryModelCatalog() {
+	refresh := contracts.RefreshModelCatalog{}
+	if a.modelChoices().Error != "" {
+		refresh.ProjectID = a.promptProjectID(a.sessionID)
+	}
+	a.dispatch(refresh)
+}
+
 func (a *composerController) modelCatalogStatus() contracts.ModelCatalogStatus {
-	status := a.state.ModelCatalog.State
+	status := a.pickerCatalog().State
 	if status != contracts.CatalogLoading && status != contracts.CatalogError && a.modelNoAgents() {
 		if a.sessionID != "" && a.selectedModel().ID != "" {
 			return contracts.CatalogReady
@@ -34,13 +54,13 @@ func (a *composerController) modelCatalogStatus() contracts.ModelCatalogStatus {
 // waits for the network, so a refresh only shows a skeleton while no model is
 // configured at all.
 func (a *composerController) modelCatalogSkeleton() bool {
-	return a.modelCatalogStatus() == contracts.CatalogLoading && len(a.state.Models) == 0
+	return a.modelCatalogStatus() == contracts.CatalogLoading && len(a.pickerModels()) == 0
 }
 
 // modelCatalogReplacesList reports whether the catalog panel stands in for the
 // model list. A loading catalog keeps an existing list.
 func (a *composerController) modelCatalogReplacesList() bool {
-	switch a.state.ModelCatalog.State {
+	switch a.pickerCatalog().State {
 	case contracts.CatalogReady, "":
 		return false
 	case contracts.CatalogLoading:
@@ -60,8 +80,8 @@ func (a *composerController) modelCatalogState(budget float32) bool {
 	case contracts.CatalogError:
 		ui.Column().Style(s.Width(s.Fill), s.Padding(16), s.Gap(6)).Children(func() {
 			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(a.state.ModelCatalog.Error).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Readable(a.palette.Danger)))
-			secondaryButton(tr("Retry")).OnClick(func() { a.dispatch(contracts.RefreshModelCatalog{}) })
+			ui.Text(a.pickerCatalog().Error).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Readable(a.palette.Danger)))
+			secondaryButton(tr("Retry")).OnClick(a.retryModelCatalog)
 		})
 	case contracts.CatalogNoAgents:
 		ui.Column().Style(s.Width(s.Fill), s.Padding(16), s.Gap(8), s.Align(s.Center)).Children(func() {
@@ -76,12 +96,12 @@ func (a *composerController) modelCatalogState(budget float32) bool {
 }
 
 func (a *composerController) modelNoAgents() bool {
-	switch a.state.ModelCatalog.State {
+	switch a.pickerCatalog().State {
 	case contracts.CatalogLoading, contracts.CatalogError:
 		return false
 	}
-	for _, provider := range a.state.Providers {
-		if a.modelProviderAvailable(provider.ID) {
+	for _, provider := range a.pickerProviders() {
+		if provider.Enabled {
 			return false
 		}
 	}
@@ -89,7 +109,7 @@ func (a *composerController) modelNoAgents() bool {
 }
 
 func (a *composerController) modelProviderAvailable(id string) bool {
-	for _, p := range a.state.Providers {
+	for _, p := range a.pickerProviders() {
 		if p.ID == id {
 			return p.Enabled
 		}
@@ -105,48 +125,20 @@ func (a *composerController) restoreModelSelection() {
 	if a.sessionID != "" {
 		return
 	}
-	if current := a.selectedModel(); current.ID != "" {
-		if a.modelProviderAvailable(current.ProviderID) {
-			return
+	if current := a.selectedModel(); current.ID != "" && a.modelProviderAvailable(current.ProviderID) {
+		if a.reasoning != "" && !slices.Contains(current.ReasoningLevels, a.reasoning) {
+			a.reasoning = ""
+			a.normalizeReasoning()
 		}
-	}
-	if len(a.state.Models) == 0 && (a.state.ModelCatalog.State == contracts.CatalogLoading || a.state.ModelCatalog.State == contracts.CatalogError) {
 		return
 	}
-	a.modelID, a.reasoning = "", ""
-	preferred := a.state.Settings.ModelPicker.ProviderID
-	remembered := a.state.Settings.ModelPicker.Selections[preferred]
-	for _, provider := range a.state.Providers {
-		if !a.modelProviderAvailable(provider.ID) || provider.ID != preferred {
-			continue
-		}
-		for _, model := range a.state.Models {
-			if model.ProviderID == preferred && model.ID == remembered.ModelID {
-				a.modelID, a.reasoning = model.ID, remembered.Reasoning
-				a.normalizeReasoning()
-				return
-			}
-		}
-		for _, model := range a.state.Models {
-			if model.ProviderID == preferred {
-				a.modelID = model.ID
-				a.normalizeReasoning()
-				return
-			}
-		}
+	choices := a.modelChoices()
+	if len(choices.Models) == 0 && choices.Error == "" && (a.pickerCatalog().State == contracts.CatalogLoading || a.pickerCatalog().State == contracts.CatalogError) {
+		return
 	}
-	for _, provider := range a.state.Providers {
-		if !a.modelProviderAvailable(provider.ID) {
-			continue
-		}
-		for _, model := range a.state.Models {
-			if model.ProviderID == provider.ID {
-				a.modelID = model.ID
-				a.normalizeReasoning()
-				return
-			}
-		}
-	}
+	selection := choices.Preferred(a.state.Settings.ModelPicker)
+	a.modelID, a.reasoning = selection.ModelID, selection.Reasoning
+	a.normalizeReasoning()
 }
 
 // modelSkeletonPeriod is the shared breathing cycle of every ghost row.

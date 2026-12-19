@@ -191,6 +191,7 @@ func (c ChangeStorage) Validate() error {
 }
 
 type RefreshModelCatalog struct {
+	ProjectID string `json:"projectId,omitempty"`
 }
 
 func (c RefreshModelCatalog) Apply(ctx context.Context, to Mutations) error {
