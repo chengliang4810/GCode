@@ -110,7 +110,7 @@ func (a *app) drawTranscriptRow(k tokens, row transcriptRow, pos transcriptPosit
 			}
 			for _, item := range row.Layout {
 				if item.Block != nil && item.Block.Kind != "text" {
-					a.standaloneTranscriptBlock(k, *item.Block)
+					a.standaloneTranscriptBlock(k, *item.Block, working.since)
 				}
 			}
 		} else {
@@ -121,12 +121,12 @@ func (a *app) drawTranscriptRow(k tokens, row transcriptRow, pos transcriptPosit
 			case item.Block.Kind == "text":
 				body(item.Block.Text, row.Streaming && item.Block.ID == streamingText)
 			default:
-				a.standaloneTranscriptBlock(k, *item.Block)
+				a.standaloneTranscriptBlock(k, *item.Block, working.since)
 			}
 		}
 		if pos.last {
 			for _, prompt := range row.Prompts {
-				a.stepRow(k, prompt, stepStandalone)
+				a.stepRow(k, prompt, stepStandalone, working.since)
 			}
 			if row.hasReplyFooter() {
 				a.replyFooter(k, row, copied)
@@ -136,7 +136,7 @@ func (a *app) drawTranscriptRow(k tokens, row transcriptRow, pos transcriptPosit
 	})
 }
 
-func (a *app) standaloneTranscriptBlock(k tokens, block contracts.Block) {
+func (a *app) standaloneTranscriptBlock(k tokens, block contracts.Block, start time.Time) {
 	if item := block.Attachment; item != nil && item.AssetRef != "" && strings.HasPrefix(item.MIME, "image/") {
 		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 		cardRow(k, cardRowOptions{
@@ -146,7 +146,7 @@ func (a *app) standaloneTranscriptBlock(k tokens, block contracts.Block) {
 		return
 	}
 	if step, ok := transcript.RowOf(block, false); ok {
-		a.stepRow(k, step, stepStandalone)
+		a.stepRow(k, step, stepStandalone, start)
 	}
 }
 
@@ -196,7 +196,7 @@ func (a *app) transcriptActivity(k tokens, message contracts.Message, row transc
 				live := message.Streaming && rail == stepRailEnds &&
 					len(message.Blocks) > 0 && block.ID == message.Blocks[len(message.Blocks)-1].ID
 				if step, ok := transcript.RowOf(block, live); ok {
-					a.stepRow(k, step, rail)
+					a.stepRow(k, step, rail, working.since)
 				}
 			}
 		})
@@ -205,13 +205,15 @@ func (a *app) transcriptActivity(k tokens, message contracts.Message, row transc
 
 type mobileWorkingDisplay struct {
 	caption string
+	// since anchors the loading indicator's phase to the run it stands for.
+	since   time.Time
 	elapsed *ui.Signal[string]
 	retry   bool
 }
 
 func (a *app) workingDisplay(status conversationStatus) mobileWorkingDisplay {
 	c := ui.Current()
-	display := mobileWorkingDisplay{caption: status.Phase, retry: status.Retrying}
+	display := mobileWorkingDisplay{caption: status.Phase, since: status.Since, retry: status.Retrying}
 	if display.caption == "" || display.retry || status.Since.IsZero() {
 		return display
 	}

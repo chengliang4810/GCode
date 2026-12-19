@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"math"
@@ -117,6 +118,74 @@ func TestTranscriptActivityIndicatorFollowsAppearance(t *testing.T) {
 				t.Fatalf("the fallback moved the caption: %+v want %+v", got, want)
 			}
 		})
+	}
+}
+
+// thinkingStreamingApp is a conversation whose assistant is streaming a
+// reasoning block, with a running run whose start anchors the indicator.
+func thinkingStreamingApp(t *testing.T) *App {
+	t.Helper()
+	a := testApp(t, "default")
+	a.selectSession("chat-0")
+	a.state.Settings.Appearance.MotionPreference = "full"
+	a.state.Settings.Appearance.ReduceMotion = false
+	started := time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC)
+	a.now = func() time.Time { return started.Add(30 * time.Second) }
+	for i := range a.state.Sessions {
+		if a.state.Sessions[i].ID == "chat-0" {
+			a.state.Sessions[i].Status = contracts.Working
+		}
+	}
+	a.state.Runs = []contracts.Run{{ID: "thinking-run", SessionID: "chat-0", Status: runStatusRunning, StartedAt: started}}
+	user := contracts.Message{ID: "u1", SessionID: "chat-0", Role: "user",
+		Blocks: []contracts.Block{{ID: "p1", Kind: "text", Text: "hello"}}}
+	reply := contracts.Message{ID: "a1", SessionID: "chat-0", TurnID: "thinking-run", Role: "assistant", Streaming: true,
+		Blocks: []contracts.Block{{ID: "r1", Kind: "reasoning", Text: "thinking"}}}
+	a.state.Messages["chat-0"] = []contracts.Message{user, reply}
+	a.state.Revision++
+	return a
+}
+
+// indicatorCrop returns the pixels of the indicator labeled "Working".
+func indicatorCrop(t *testing.T, tt *ui.Tester) []byte {
+	t.Helper()
+	r, ok := tt.Find("Working")
+	if !ok {
+		t.Fatalf("indicator missing: %v", tt.Texts())
+	}
+	img := tt.Image()
+	var out []byte
+	for y := int(r.Y); y < int(r.Y+r.H); y++ {
+		off := img.PixOffset(int(r.X), y)
+		out = append(out, img.Pix[off:off+int(r.W)*4]...)
+	}
+	return out
+}
+
+// Every streamed reasoning delta rebuilds the activity row that carries the
+// thinking indicator. The indicator runs from its run's start, so the row
+// painted anew shows the phase the undisturbed one does at the same time:
+// the motion goes on instead of playing again from the beginning.
+func TestThinkingIndicatorKeepsItsPhaseAcrossStreamedUpdates(t *testing.T) {
+	steady := thinkingStreamingApp(t)
+	streaming := thinkingStreamingApp(t)
+	ttSteady := ui.NewTester(steady.View, 760, 700)
+	ttStream := ui.NewTester(streaming.View, 760, 700)
+	if !ttSteady.HasText("Thinking…") || !ttStream.HasText("Thinking…") {
+		t.Fatalf("thinking caption missing: %v / %v", ttSteady.Texts(), ttStream.Texts())
+	}
+	// Both testers advance the same absolute time; the streaming one is
+	// rebuilt by a reasoning delta every five frames.
+	for i := range 60 {
+		ttSteady.Frame()
+		if i%5 == 0 {
+			streaming.applyEvent(contracts.Event{Kind: "message.delta", Revision: streaming.state.Revision + 1,
+				SessionID: "chat-0", MessageID: "a1", BlockKind: "reasoning", Text: " more"})
+		}
+		ttStream.Frame()
+	}
+	if !bytes.Equal(indicatorCrop(t, ttSteady), indicatorCrop(t, ttStream)) {
+		t.Fatal("streamed updates restarted the thinking indicator")
 	}
 }
 

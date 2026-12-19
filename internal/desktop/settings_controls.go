@@ -963,7 +963,7 @@ func controlEffortSwatch(palette design.EffortPalette) ui.Element {
 // setting's choices. It is decoration beside the choice's own text, which
 // names it, so assistive technology skips it.
 func (a *App) controlIndicatorPreview(name string) ui.Element {
-	return a.activityIndicator(name, "", a.palette.Muted).AccessHidden(true)
+	return a.activityIndicator(name, "", a.palette.Muted, time.Time{}).AccessHidden(true)
 }
 
 func controlAccentSwatch(label string, palette design.Tokens, selected func() bool, gradient bool) ui.Element {

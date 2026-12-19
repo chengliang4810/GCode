@@ -211,7 +211,7 @@ func (a *App) workingDisplayContent(sessionID string, status workingDisplay, gro
 		a.workingCaptionShimmer(label, a.palette.Text)
 		return
 	}
-	a.activityIndicator(a.state.Settings.Appearance.ActivityIndicator, tr("Working"), a.palette.Muted)
+	a.activityIndicator(a.state.Settings.Appearance.ActivityIndicator, tr("Working"), a.palette.Muted, a.activityIndicatorStart(sessionID))
 	text := ui.Row().Key("activity-text:"+sessionID).Style(s.Align(s.Center), s.Gap(8), s.MinWidth(0), s.Shrink(1))
 	text.Children(func() {
 		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -264,15 +264,26 @@ func activitySpinner(name string) loading.Spinner {
 	return loading.Spinner{Name: contracts.DefaultActivityIndicator, New: loading.Slide}
 }
 
+// activityIndicatorStart is the phase the session's working indicator runs
+// from: the start of its run. Streamed updates rebuild the activity row that
+// carries the indicator; a phase anchored to the run keeps it moving on
+// instead of playing from the beginning after every delta.
+func (a *App) activityIndicatorStart(sessionID string) time.Time {
+	if run, ok := a.latestRun(sessionID); ok && !run.StartedAt.IsZero() {
+		return run.StartedAt
+	}
+	return time.Time{}
+}
+
 // activityIndicator centers each animation in the same slot, including
-// indicators wider than they are tall.
-func (a *App) activityIndicator(name, label string, color s.Color) ui.Element {
+// indicators wider than they are tall. A zero start begins now.
+func (a *App) activityIndicator(name, label string, color s.Color, start time.Time) ui.Element {
 	c := ui.Current()
 	slot := ui.Box().Style(s.Width(activityGlyphSize), s.Height(activityGlyphSize), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center))
 	slot.Children(func() {
 		spinner := activitySpinner(name)
 		element := spinner.New(loading.Options{
-			Size: activityGlyphSize, Color: color, Paused: func() bool { return a.reduceMotion() || c.Instant() },
+			Size: activityGlyphSize, Color: color, Start: start, Paused: func() bool { return a.reduceMotion() || c.Instant() },
 		})
 		if label == "" {
 			element.AccessHidden(true)

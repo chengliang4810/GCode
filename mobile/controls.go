@@ -3,6 +3,7 @@ package main
 import (
 	"path/filepath"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -1243,6 +1244,11 @@ type stepOptions struct {
 	Glyph       *ui.SVG
 	ResultGlyph *ui.SVG
 	Motion      stepMotion
+	// Start anchors a running step's motion to when its work began: the
+	// pending indicator, the terminal cursor and the writing glyph show the
+	// phase of that time, so a row rebuilt while its run streams goes on
+	// instead of beginning again. Zero starts when drawn.
+	Start time.Time
 }
 
 type stepRail int

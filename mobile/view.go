@@ -698,7 +698,7 @@ func joinReading(parts ...string) string {
 // A file row keeps only the file's own name on the line and gives the whole path
 // to assistive technology: at 360 DIP a path takes the room the name needs, and
 // the name is what a person recognises (survey.md §4b).
-func (a *app) stepRow(k tokens, step transcript.Row, rail stepRail) {
+func (a *app) stepRow(k tokens, step transcript.Row, rail stepRail, start time.Time) {
 	label := ""
 	if step.Label != "" {
 		label = a.t(step.Label)
@@ -749,7 +749,7 @@ func (a *app) stepRow(k tokens, step transcript.Row, rail stepRail) {
 		Label: label, Detail: detail, DetailSuffix: diff, Meta: meta,
 		Failed: step.Status == transcript.StatusFailed,
 		Body:   step.Body, Accessible: accessible,
-		Rail: rail, Glyph: icon(step.Glyph), ResultGlyph: resultGlyph, Motion: motion,
+		Rail: rail, Glyph: icon(step.Glyph), ResultGlyph: resultGlyph, Motion: motion, Start: start,
 	}).Key("step:" + step.ID)
 }
 
