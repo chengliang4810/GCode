@@ -315,6 +315,33 @@ func TestIOSInfoPlistFileAssociations(t *testing.T) {
 	}
 }
 
+// Text sharing alone registers only SEND. An existing text/plain file
+// association keeps its three actions without a second SEND filter.
+func TestAndroidManifestReceiveSharedText(t *testing.T) {
+	dir := t.TempDir()
+	writeBytes(t, filepath.Join(dir, jsonConfig), []byte(`{"android":{"receiveSharedText":true}}`))
+	c, err := loadConfig(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := string(androidManifest(c, nil))
+	if strings.Count(m, `android.intent.action.SEND"`) != 1 || strings.Count(m, `android:mimeType="text/plain"`) != 1 ||
+		strings.Contains(m, "android.intent.action.SEND_MULTIPLE") || strings.Contains(m, "android.intent.action.VIEW") {
+		t.Fatalf("unexpected text share filters:\n%s", m)
+	}
+	c.FileAssociations = []FileAssociation{
+		{Ext: []string{"txt"}, MimeType: "text/plain"},
+		{Ext: []string{"log"}, MimeType: "text/plain"},
+	}
+	m = string(androidManifest(c, nil))
+	for _, action := range []string{"VIEW", "SEND", "SEND_MULTIPLE"} {
+		want := `android:name="android.intent.action.` + action + `"`
+		if got := strings.Count(m, want); got != 1 {
+			t.Errorf("%s filters = %d, want 1\n%s", action, got, m)
+		}
+	}
+}
+
 func TestAndroidAdaptiveIcon(t *testing.T) {
 	dir := t.TempDir()
 	writeBytes(t, filepath.Join(dir, "fg.png"), solidPNG(t, 432, color.NRGBA{255, 0, 0, 255}))
@@ -979,5 +1006,18 @@ func TestAndroidTVBannerWithAlias(t *testing.T) {
 	alias := strings.Index(m, "<activity-alias")
 	if alias < 0 || strings.Count(m, "LEANBACK_LAUNCHER") != 1 || strings.Index(m, "LEANBACK_LAUNCHER") < alias {
 		t.Errorf("LEANBACK_LAUNCHER not in the alias alone:\n%s", m)
+	}
+}
+
+func TestAndroidManifestAllFilesAccessKeepsLegacyStorage(t *testing.T) {
+	if m := string(androidManifest(&Config{Android: Android{Permissions: []string{"CAMERA"}}}, nil)); strings.Contains(m, "requestLegacyExternalStorage") {
+		t.Fatalf("manifest without MANAGE_EXTERNAL_STORAGE asks for legacy storage:\n%s", m)
+	}
+	for _, p := range []string{"MANAGE_EXTERNAL_STORAGE", "android.permission.MANAGE_EXTERNAL_STORAGE"} {
+		m := string(androidManifest(&Config{Android: Android{Permissions: []string{p}}}, nil))
+		if !strings.Contains(m, `<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />`) ||
+			!strings.Contains(m, `android:requestLegacyExternalStorage="true"`) {
+			t.Fatalf("manifest of %s:\n%s", p, m)
+		}
 	}
 }

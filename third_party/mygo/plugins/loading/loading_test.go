@@ -161,6 +161,44 @@ func TestReduceMotion(t *testing.T) {
 	}
 }
 
+// An indicator whose Start names when its motion began shows the phase of
+// that time, and one made again with the same Start after its view rebuilds
+// goes on from the same phase instead of beginning again.
+func TestStart(t *testing.T) {
+	origin := time.Unix(1_000_000, 0)
+	slide := Spinner{Name: "Slide", New: Slide}
+	o := Options{Duration: time.Second, Start: origin}
+	steady := tester(slide, &o)
+	rebuild := ui.NewSignal(0)
+	rebuilt := ui.NewTester(func() {
+		ui.Column().Style(page).Children(func() {
+			ui.Dynamic(func() {
+				rebuild.Get()
+				Slide(o).Label("Slide")
+			})
+		})
+	}, 64, 64)
+	for i := range 20 {
+		if i == 10 {
+			rebuild.Set(1)
+		}
+		steady.Advance(16 * time.Millisecond)
+		rebuilt.Advance(16 * time.Millisecond)
+	}
+	if differ(at(steady), at(rebuilt)) {
+		t.Fatal("rebuilding with the same Start began the cycle again")
+	}
+	shifted := tester(slide, &Options{Duration: time.Second, Start: origin.Add(500 * time.Millisecond)})
+	steady = tester(slide, &o)
+	for range 20 {
+		steady.Advance(16 * time.Millisecond)
+		shifted.Advance(16 * time.Millisecond)
+	}
+	if !differ(at(steady), at(shifted)) {
+		t.Fatal("a Start half a cycle on painted the same frame")
+	}
+}
+
 // Paused, an indicator stops where it is, and goes on from there.
 func TestPaused(t *testing.T) {
 	for _, s := range All() {

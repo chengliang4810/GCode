@@ -1,0 +1,79 @@
+diff --git a/plugins/loading/loading.go b/plugins/loading/loading.go
+index 080711f..71aa4b4 100644
+--- a/plugins/loading/loading.go
++++ b/plugins/loading/loading.go
+@@ -42,6 +42,12 @@ type Options struct {
+ 	// Duration is the time of one cycle of the indicator's motion, its
+ 	// own (as loading.dev's) if 0.
+ 	Duration time.Duration
++	// Start is when the indicator's motion began, Zero for when it is
++	// made: an indicator made again while what it stands for goes on,
++	// as one a view rebuilds on every streamed update does, paints the
++	// phase its Start says at the frame's time rather than beginning
++	// again.
++	Start time.Time
+ 	// Paused stops the indicator where it is while it returns true, and
+ 	// it goes on from there once false again, as CSS's paused
+ 	// animation-play-state. It runs in an effect: it may read signals,
+@@ -189,7 +195,11 @@ func show(c *ui.Context, s *spec, opts []Options) ui.Element {
+ 	}
+ 	// A progress indicator of unknown length.
+ 	e := ui.Box().BaseStyle(style.Width(size*s.aspect), style.Height(size), style.NoShrink(true)).Role(ui.RoleProgress)
+-	k := &timer{start: c.Now()}
++	start := c.Now()
++	if !o.Start.IsZero() {
++		start = o.Start
++	}
++	k := &timer{start: start}
+ 	pause := false
+ 	if o.Paused != nil {
+ 		// Paused is read in an effect: it may follow signals. The frame
+diff --git a/plugins/loading/loading_test.go b/plugins/loading/loading_test.go
+index eead74d..3917640 100644
+--- a/plugins/loading/loading_test.go
++++ b/plugins/loading/loading_test.go
+@@ -161,6 +161,44 @@ func TestReduceMotion(t *testing.T) {
+ 	}
+ }
+ 
++// An indicator whose Start names when its motion began shows the phase of
++// that time, and one made again with the same Start after its view rebuilds
++// goes on from the same phase instead of beginning again.
++func TestStart(t *testing.T) {
++	origin := time.Unix(1_000_000, 0)
++	slide := Spinner{Name: "Slide", New: Slide}
++	o := Options{Duration: time.Second, Start: origin}
++	steady := tester(slide, &o)
++	rebuild := ui.NewSignal(0)
++	rebuilt := ui.NewTester(func() {
++		ui.Column().Style(page).Children(func() {
++			ui.Dynamic(func() {
++				rebuild.Get()
++				Slide(o).Label("Slide")
++			})
++		})
++	}, 64, 64)
++	for i := range 20 {
++		if i == 10 {
++			rebuild.Set(1)
++		}
++		steady.Advance(16 * time.Millisecond)
++		rebuilt.Advance(16 * time.Millisecond)
++	}
++	if differ(at(steady), at(rebuilt)) {
++		t.Fatal("rebuilding with the same Start began the cycle again")
++	}
++	shifted := tester(slide, &Options{Duration: time.Second, Start: origin.Add(500 * time.Millisecond)})
++	steady = tester(slide, &o)
++	for range 20 {
++		steady.Advance(16 * time.Millisecond)
++		shifted.Advance(16 * time.Millisecond)
++	}
++	if !differ(at(steady), at(shifted)) {
++		t.Fatal("a Start half a cycle on painted the same frame")
++	}
++}
++
+ // Paused, an indicator stops where it is, and goes on from there.
+ func TestPaused(t *testing.T) {
+ 	for _, s := range All() {

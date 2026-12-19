@@ -250,10 +250,6 @@ func (u *UpdaterModule) RolledBack() string { return rolledBackOnce() }
 // calls it once it is up.
 func (u *UpdaterModule) ConfirmStart() { proveStart() }
 
-// CompareUpdateVersions orders release versions as Updater.Check does. It
-// returns -1, 0, or 1 when a is older than, the same as, or newer than b.
-func CompareUpdateVersions(a, b string) int { return update.Compare(a, b) }
-
 // feedSource is the update feed that mygo.config.ts configures, the URL of
 // a manifest or a feed that update.ResolveFeed resolves.
 type feedSource string

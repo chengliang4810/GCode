@@ -352,6 +352,13 @@ func androidManifest(c *Config, plugins mobilePlugins) []byte {
 	if len(c.Android.cleartextHosts(c.DevURL)) > 0 {
 		security = "\n        android:networkSecurityConfig=\"@xml/" + androidNetworkSecurity + "\""
 	}
+	// An app that reads the shared storage by path (All files access from
+	// Android 11) keeps the storage permissions' access to it on Android
+	// 10, which would otherwise give it media alone; later versions ignore
+	// it.
+	if slices.Contains(perms, "android.permission.MANAGE_EXTERNAL_STORAGE") {
+		security += "\n        android:requestLegacyExternalStorage=\"true\""
+	}
 	b.WriteString(`    <application
         android:label="${mygoAppName}"
         android:icon="${mygoIcon}"` + banner + security + `
@@ -400,25 +407,33 @@ func androidManifest(c *Config, plugins mobilePlugins) []byte {
             </intent-filter>
 `, data)
 	}
-	for _, fa := range c.FileAssociations {
-		mimeType := fa.MimeType
-		if mimeType == "" && len(fa.Ext) > 0 {
-			mimeType, _ = c.mimeType(fa)
-		}
-		if mimeType == "" {
-			continue
-		}
-		// File associations are also Android's share target declaration. Keep
-		// each action in its own filter so Android can match the same MIME type
-		// for opening one file and sharing one or many files.
-		for _, action := range []string{"android.intent.action.VIEW", "android.intent.action.SEND", "android.intent.action.SEND_MULTIPLE"} {
-			fmt.Fprintf(&b, `            <intent-filter>
+	mimeFilter := func(action, mimeType string) {
+		fmt.Fprintf(&b, `            <intent-filter>
                 <action android:name="%s" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="%s" />
             </intent-filter>
 `, xmlEscape(action), xmlEscape(mimeType))
+	}
+	shareMIMEs := make(map[string]bool)
+	for _, fa := range c.FileAssociations {
+		mimeType := fa.MimeType
+		if mimeType == "" && len(fa.Ext) > 0 {
+			mimeType, _ = c.mimeType(fa)
 		}
+		if mimeType == "" || shareMIMEs[mimeType] {
+			continue
+		}
+		shareMIMEs[mimeType] = true
+		// File associations are also Android's share target declaration. Keep
+		// each action in its own filter so Android can match the same MIME type
+		// for opening one file and sharing one or many files.
+		for _, action := range []string{"android.intent.action.VIEW", "android.intent.action.SEND", "android.intent.action.SEND_MULTIPLE"} {
+			mimeFilter(action, mimeType)
+		}
+	}
+	if c.Android.ReceiveSharedText && !shareMIMEs["text/plain"] {
+		mimeFilter("android.intent.action.SEND", "text/plain")
 	}
 	b.WriteString("        </activity>\n")
 	if alias != "" {

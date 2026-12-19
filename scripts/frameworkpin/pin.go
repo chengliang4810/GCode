@@ -24,20 +24,20 @@ const (
 	UpstreamVersion = appinfo.FrameworkVersion
 	Revision        = appinfo.FrameworkRevision
 	Replacement     = "./third_party/mygo"
-	UpstreamSum     = "h1:dm93nt6oGi/tKuE1SwSRmkal+0FlxH2P7eBYuHtCTQA="
+	UpstreamSum     = "h1:4H3bIkT94odXl/WHvI5QoVVt96+JXWMOJY/EyUUiw64="
 
 	stampPackage = "gcode/internal/appinfo"
 
-	ExpectedTreeSHA256 = "efcedbd078b3539d92c98b5d00523b9fac640cf3efc28de88558e4ea931eb94b"
+	ExpectedTreeSHA256 = "5100f7683dad62f7fac312ec148ecd2cbfd630988e7fd7946094207c87e5c494"
 )
 
 // patchChain lists the reviewed local patches in application order over
 // the pinned upstream module.
 var patchChain = []Patch{
-	{Path: "patches/mygo-v1.0.0-beta.13-02-build-and-packaging.patch", SHA256: "7578bef710faeaa02d74892a891137d363f16aeb7c5f8a17a99123fe5eb5f3c3"},
-	{Path: "patches/mygo-v1.0.0-beta.13-03-update-check.patch", SHA256: "5d47460d61f70130888171c1f94b8d4d62801a95064c739b95124e1b30015877"},
-	{Path: "patches/mygo-v1.0.0-beta.13-04-inline-link-input.patch", SHA256: "a754e78891f772a54250ba8e0050e3024d43fb36fa2adb5c7795eb2da42328f7"},
-	{Path: "patches/mygo-v1.0.0-beta.13-05-headless-e2e.patch", SHA256: "0bbbcb6f6af12d78fe645b6323adba149692220cb20de85d7bb249b85d1818ca"},
+	{Path: "patches/mygo-v1.0.0-beta.14-02-build-and-packaging.patch", SHA256: "c522f173a67964080beeda8196de832fa6835d17d80be8d637a7d8d660d8c1b5"},
+	{Path: "patches/mygo-v1.0.0-beta.14-04-inline-link-input.patch", SHA256: "b03e9fe9f42450789702a7cb64ad1a6cec438ad8b4e7399e3f26a23f1dcafb77"},
+	{Path: "patches/mygo-v1.0.0-beta.14-05-headless-e2e.patch", SHA256: "0bbbcb6f6af12d78fe645b6323adba149692220cb20de85d7bb249b85d1818ca"},
+	{Path: "patches/mygo-v1.0.0-beta.14-06-loading-start.patch", SHA256: "47dd15a1b92b15ff9a41715dab264dc81c7d6568d54b89d3968632d2b8fea542"},
 }
 
 type Patch struct {

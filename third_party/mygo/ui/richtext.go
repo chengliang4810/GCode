@@ -194,7 +194,8 @@ type textNode struct {
 	// hover is the run the pointer is on, press the one it pressed, fl
 	// the link with the keyboard's focus, -1 for none.
 	hover, press, fl int
-	// linkPress is where a selection drag from a link starts.
+	// linkPress is the press on the link press is, which a drag from it
+	// selects from.
 	linkPress PointerEvent
 	// tips says runs have tooltips (richtext_tips.go).
 	tips bool

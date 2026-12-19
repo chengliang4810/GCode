@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "noticeSha256": "4ba75ca310fa1ad8cb68d2921ca13349c089a89d4f7ea80cdf01169fbd0867e8",
+  "noticeSha256": "9728c0b5fdfa401bfee931fc65471a274e02ce68a485f67c07e17dcd1c9fdb67",
   "files": [
     {
       "path": "OPEN-ITEMS.md",
@@ -11,7 +11,7 @@
     {
       "path": "README.md",
       "bytes": 6391,
-      "sha256": "e7cfe9ddf709fbf5ede3dd27d936ea1019726d63448dba1006ebd5080c0d8f52",
+      "sha256": "32ae349edf201a8c96e0450fba80d28a84f1ecc80b464fd84e9934b5ab72da66",
       "source": "project-maintained component/source index; no substituted license terms"
     },
     {
@@ -258,7 +258,7 @@
       "path": "mygo/LICENSE.txt",
       "bytes": 1074,
       "sha256": "f0b56f4ab53beb6e18c5e155219c2e2b6000b5475c0ae3ddb3af3894fd9349b4",
-      "source": "github.com/egoist/mygo@v1.0.0-beta.13/LICENSE (fixed local source copy)"
+      "source": "github.com/egoist/mygo@v1.0.0-beta.14/LICENSE (fixed local source copy)"
     },
     {
       "path": "native/Ghostty-MIT.txt",
@@ -294,7 +294,7 @@
       "path": "native/ghostty-vt-manifest.json",
       "bytes": 1934,
       "sha256": "2d7c464140e016bf4790671bcd4e61af8995c75a86e491f347297b1a637a29a4",
-      "source": "github.com/egoist/mygo@v1.0.0-beta.13/plugins/terminal/mygo-plugin.json (verbatim local source)"
+      "source": "github.com/egoist/mygo@v1.0.0-beta.14/plugins/terminal/mygo-plugin.json (verbatim local source)"
     },
     {
       "path": "native/simdutf-9.0.0-Apache-2.0.txt",
@@ -384,7 +384,7 @@
       "path": "themes/iTerm2-Color-Schemes-MIT.txt",
       "bytes": 1244,
       "sha256": "bddc663c9774e998502e82633e5b7a436e1bbebcbc3ec1314d80e0360b08d805",
-      "source": "github.com/egoist/mygo@v1.0.0-beta.13/plugins/terminal/ghostty_themes.go, original complete license comment with comment markers removed"
+      "source": "github.com/egoist/mygo@v1.0.0-beta.14/plugins/terminal/ghostty_themes.go, original complete license comment with comment markers removed"
     },
     {
       "path": "zeron/LICENSE.txt",

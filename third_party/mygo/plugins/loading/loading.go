@@ -42,6 +42,12 @@ type Options struct {
 	// Duration is the time of one cycle of the indicator's motion, its
 	// own (as loading.dev's) if 0.
 	Duration time.Duration
+	// Start is when the indicator's motion began, Zero for when it is
+	// made: an indicator made again while what it stands for goes on,
+	// as one a view rebuilds on every streamed update does, paints the
+	// phase its Start says at the frame's time rather than beginning
+	// again.
+	Start time.Time
 	// Paused stops the indicator where it is while it returns true, and
 	// it goes on from there once false again, as CSS's paused
 	// animation-play-state. It runs in an effect: it may read signals,
@@ -189,7 +195,11 @@ func show(c *ui.Context, s *spec, opts []Options) ui.Element {
 	}
 	// A progress indicator of unknown length.
 	e := ui.Box().BaseStyle(style.Width(size*s.aspect), style.Height(size), style.NoShrink(true)).Role(ui.RoleProgress)
-	k := &timer{start: c.Now()}
+	start := c.Now()
+	if !o.Start.IsZero() {
+		start = o.Start
+	}
+	k := &timer{start: start}
 	pause := false
 	if o.Paused != nil {
 		// Paused is read in an effect: it may follow signals. The frame
