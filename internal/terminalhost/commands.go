@@ -31,6 +31,20 @@ func (p Processes) Prepare(command contracts.CreateTerminal, terminals []contrac
 	return contracts.Terminal{ID: id, StorageRootID: rootID, SessionID: command.SessionID, ProjectID: projectID, Title: "Terminal", CWD: directory, Columns: 80, Rows: 24, Status: "running"}, nil
 }
 
+func (p Processes) Detach(previous []contracts.Terminal, removed map[string]string) map[string][]*Session {
+	out := make(map[string][]*Session)
+	for _, row := range previous {
+		if removed[row.SessionID] == "" {
+			continue
+		}
+		if process := p[row.ID]; process != nil {
+			delete(p, row.ID)
+			out[row.SessionID] = append(out[row.SessionID], process)
+		}
+	}
+	return out
+}
+
 func (p Processes) Release(id string, owner *Session) bool {
 	if owner == nil || p[id] != owner {
 		return false

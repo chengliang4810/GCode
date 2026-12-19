@@ -3,8 +3,8 @@ package engine
 import (
 	"errors"
 	"gcode/internal/applog"
-	"gcode/internal/attachmentio"
 	sessionstore "gcode/internal/session/store"
+	"gcode/internal/terminalhost"
 	"io"
 	"maps"
 	"os"
@@ -18,30 +18,8 @@ import (
 type sessionCleanup struct {
 	id string
 	sessionstore.Cleanup
-	owner *sessionToolSet
-}
-
-func (e *Engine) newSessionCleanupLocked(session contracts.Session) sessionCleanup {
-	refs := e.journal.Images[session.ID]
-	candidates := slices.Concat(refs.Attachments, refs.Queued)
-	job := sessionCleanup{id: session.ID, Cleanup: sessionstore.Cleanup{
-		RootID: session.StorageRootID, Workspace: session.CWD, Record: e.journal.Records[session.ID],
-		Images:      refs.Hashes,
-		Outputs:     slices.Clone(e.journal.OutputRefs[session.ID]),
-		Attachments: make(map[string]string),
-	}}
-	if _, dirty := e.journal.Dirty[session.ID]; dirty && e.journal.Transcripts.Loaded(session.ID) {
-		live := e.journal.LiveRecord(session.ID)
-		job.Outputs = append(job.Outputs, sessionstore.ToolOutputFiles(live)...)
-		candidates = append(candidates, sessionstore.AttachmentIDsInRecord(live, sessionstore.AttachmentIDs(e.state.Attachments))...)
-	}
-	// Forks may refer to an upload on a different root long after its catalog row is released.
-	for _, item := range e.state.Attachments {
-		if slices.Contains(candidates, item.ID) && item.AssetRef == attachmentio.ManagedRef(item.StorageRootID, item.ID) {
-			job.Attachments[item.ID] = item.StorageRootID
-		}
-	}
-	return job
+	owner     *sessionToolSet
+	terminals []*terminalhost.Session
 }
 
 func (e *Engine) enqueueSessionCleanupLocked(job sessionCleanup) {
@@ -91,6 +69,9 @@ func (e *Engine) drainSessionCleanup(done chan struct{}) {
 }
 
 func (e *Engine) cleanDeletedSession(job sessionCleanup) bool {
+	for _, process := range job.terminals {
+		_ = process.Close()
+	}
 	if job.owner != nil {
 		job.owner.tasks.Close()
 	}

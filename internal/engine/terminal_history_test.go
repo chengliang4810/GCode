@@ -102,3 +102,91 @@ finished:
 		t.Fatal("closed terminal can still be opened")
 	}
 }
+
+func TestSessionDeleteRemovesOnlyItsTerminals(t *testing.T) {
+	core := openStorageTestCore(t, t.TempDir())
+	defer core.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+	defer cancel()
+	if err := core.CreateSession(ctx, contracts.CreateSession{}); err != nil {
+		t.Fatal(err)
+	}
+	state, err := core.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := state.Sessions[0].ID
+	events, err := core.Subscribe(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, owner := range []string{id, ""} {
+		if err := core.CreateTerminal(ctx, contracts.CreateTerminal{SessionID: owner}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state, err = core.Snapshot(ctx, id)
+	if err != nil || len(state.Terminals) != 2 {
+		t.Fatalf("initial terminals: %v %v", len(state.Terminals), err)
+	}
+	var owned, other string
+	for _, m := range state.Terminals {
+		if m.SessionID == id {
+			owned = m.ID
+		} else {
+			other = m.ID
+		}
+	}
+	restore := blockSessionIndex(t, core)
+	defer restore()
+	if err = core.DeleteSession(ctx, contracts.DeleteSession{ID: id}); err == nil {
+		t.Fatal("deletion with blocked index succeeded")
+	}
+	restore()
+	stream, err := core.OpenTerminal(ctx, owned)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	if err = testenv.AwaitShell(ctx, stream); err != nil {
+		t.Fatal(err)
+	}
+	core.mu.Lock()
+	sessionTerminal := core.terminals[owned]
+	core.mu.Unlock()
+	if err = core.DeleteSession(ctx, contracts.DeleteSession{ID: id}); err != nil {
+		t.Fatal(err)
+	}
+	waitSessionCleanup(t, core)
+	core.mu.Lock()
+	unrelated := core.terminals[other] != nil
+	leak := core.terminals[owned] != nil || len(core.state.Terminals) != 1
+	core.mu.Unlock()
+	if leak || !unrelated {
+		t.Fatalf("after delete retained conversation terminal=%v, kept independent terminal=%v", leak, unrelated)
+	}
+	ended := make(chan struct{})
+	go func() { _, _ = sessionTerminal.Result(); close(ended) }()
+	select {
+	case <-ctx.Done():
+		t.Fatal("orphaned terminal process")
+	case <-ended:
+	}
+	for {
+		select {
+		case event, ok := <-events:
+			if !ok {
+				t.Fatal("subscriber disconnected")
+			}
+			if event.Kind != contracts.EventSessionDeleted {
+				continue
+			}
+			if event.Update == nil || !event.Update.Replaces(contracts.DomainTerminals) {
+				t.Fatal("terminal list not updated")
+			}
+			return
+		case <-ctx.Done():
+			t.Fatal("missing delete event")
+		}
+	}
+}

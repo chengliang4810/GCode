@@ -2,7 +2,6 @@ package engine
 
 import (
 	"errors"
-	sessionstore "gcode/internal/session/store"
 	"slices"
 	"time"
 
@@ -53,33 +52,7 @@ func (e *Engine) deleteConversationsLocked(ids []string, now time.Time) error {
 		}
 	}
 	before := e.journal.Checkpoint()
-	if e.journal.PendingCleanup == nil {
-		e.journal.PendingCleanup = make(map[string]sessionstore.Cleanup)
-	}
-	jobs := make([]sessionCleanup, 0, len(deleted))
-	for _, session := range e.state.Sessions {
-		if deleted[session.ID] == "" {
-			continue
-		}
-		job := e.newSessionCleanupLocked(session)
-		jobs = append(jobs, job)
-		e.journal.PendingCleanup[session.ID] = job.Cleanup
-		if session.ManagedExecution() && deleted[session.ParentSessionID] == "" {
-			e.journal.MarkDirty(session.ParentSessionID)
-		}
-		delete(e.state.Messages, session.ID)
-		delete(e.state.ContextUsage, session.ID)
-	}
-	e.state.Sessions = slices.DeleteFunc(e.state.Sessions, func(s contracts.Session) bool { return deleted[s.ID] != "" })
-	e.state.ModelRequests = slices.DeleteFunc(slices.Clone(e.state.ModelRequests), func(r contracts.ModelRequest) bool { return deleted[r.SessionID] != "" })
-	e.state.Runs = slices.DeleteFunc(e.state.Runs, func(r contracts.Run) bool { return deleted[r.SessionID] != "" })
-	e.state.Changes = slices.DeleteFunc(slices.Clone(e.state.Changes), func(c contracts.Change) bool { return deleted[c.SessionID] != "" })
-	e.state.Queue = slices.DeleteFunc(e.state.Queue, func(q contracts.QueuedMessage) bool { return deleted[q.SessionID] != "" })
-	for i, job := range e.state.Automations {
-		if deleted[job.LastSessionID] != "" {
-			e.state.Automations[i].LastSessionID = ""
-		}
-	}
+	removed := e.journal.StageDeletion(deleted)
 	var treesChanged bool
 	for _, session := range before.Sessions {
 		if deleted[session.ID] != "" && e.releaseWorktreeLocked(session, now) {
@@ -95,8 +68,9 @@ func (e *Engine) deleteConversationsLocked(ids []string, now time.Time) error {
 		}
 		return err
 	}
-	for _, job := range jobs {
-		key := job.id
+	terminals := e.terminals.Detach(before.Terminals, deleted)
+	for _, key := range removed {
+		job := sessionCleanup{id: key, Cleanup: e.journal.PendingCleanup[key], terminals: terminals[key]}
 		e.cancelNamingLocked(key)
 		delete(e.taskModels, key)
 		delete(e.journal.Transcripts, key)

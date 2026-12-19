@@ -186,23 +186,7 @@ func TestSessionDeletePersistenceFailureKeepsBackgroundOwner(t *testing.T) {
 	original := core.runtimeLocked(session.ID)
 	original.FirstTurn()
 	core.mu.Unlock()
-	path := filepath.Join(core.storage.ConfigDirectory(), "engine.json")
-	backup := path + ".test-backup"
-	if err := os.Rename(path, backup); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(path, 0700); err != nil {
-		_ = os.Rename(backup, path)
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := os.Remove(path); err != nil {
-			t.Error(err)
-		}
-		if err := os.Rename(backup, path); err != nil {
-			t.Error(err)
-		}
-	}()
+	defer blockSessionIndex(t, core)()
 	if err := core.DeleteSession(context.Background(), contracts.DeleteSession{ID: session.ID}); err == nil {
 		t.Fatal("delete succeeded without saving the index")
 	}
@@ -329,4 +313,25 @@ func TestSessionDeleteRemovesStoredBodyAndSessionState(t *testing.T) {
 	if _, ok := core.journal.Records[session.ID]; ok {
 		t.Fatal("deleted conversation still has a stored record")
 	}
+}
+
+func blockSessionIndex(t *testing.T, core *Engine) func() {
+	t.Helper()
+	path := filepath.Join(core.storage.ConfigDirectory(), "engine.json")
+	backup := path + ".test-backup"
+	if err := os.Rename(path, backup); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		_ = os.Rename(backup, path)
+		t.Fatal(err)
+	}
+	return sync.OnceFunc(func() {
+		if err := os.Remove(path); err != nil {
+			t.Error(err)
+		}
+		if err := os.Rename(backup, path); err != nil {
+			t.Error(err)
+		}
+	})
 }

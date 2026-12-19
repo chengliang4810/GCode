@@ -12,7 +12,7 @@ var eventDomains = map[contracts.EventKind][]contracts.Domain{
 	contracts.EventSessionCreated:       sessionState,
 	contracts.EventSessionForked:        {contracts.DomainSessions, contracts.DomainMessages},
 	contracts.EventSessionEdited:        {contracts.DomainSessions, contracts.DomainQueue},
-	contracts.EventSessionDeleted:       {contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns, contracts.DomainChanges, contracts.DomainQueue, contracts.DomainAutomations},
+	contracts.EventSessionDeleted:       {contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns, contracts.DomainChanges, contracts.DomainQueue, contracts.DomainAutomations, contracts.DomainTerminals, contracts.DomainBackgroundTasks, contracts.DomainContextUsage, contracts.DomainMetrics},
 	contracts.EventSessionGroupsChanged: {contracts.DomainSessionGroups, contracts.DomainSessions},
 	contracts.EventQueueChanged:         {contracts.DomainQueue, contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns},
 	contracts.EventSettingsChanged:      {contracts.DomainSettings},
