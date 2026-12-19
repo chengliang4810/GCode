@@ -25,8 +25,8 @@ func TestToolOutputCleanupKeepsForkReferenceUntilLastHistoryIsDeleted(t *testing
 		core.mu.Unlock()
 		t.Fatal(err)
 	}
-	core.history[source.ID] = []model.Message{{Role: "tool", OutputFile: path}}
-	core.context[source.ID] = model.CloneMessages(core.history[source.ID])
+	core.transcripts[source.ID].History = []model.Message{{Role: "tool", OutputFile: path}}
+	core.transcripts[source.ID].Context = model.CloneMessages(core.transcripts[source.ID].History)
 	err = core.persistLocked(source.ID)
 	core.mu.Unlock()
 	if err != nil {

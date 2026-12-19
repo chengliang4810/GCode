@@ -118,7 +118,7 @@ func TestPersistenceIndexFailurePreservesCommittedRecordOutsideLock(t *testing.T
 		t.Fatal(err)
 	}
 	old := core.sessionRecords[session.ID]
-	core.history[session.ID] = []model.Message{{Role: "user", Text: "new unsaved body"}}
+	core.transcripts[session.ID].History = []model.Message{{Role: "user", Text: "new unsaved body"}}
 	index := filepath.Join(core.storage.ConfigDirectory(), "engine.json")
 	if err := os.Remove(index); err != nil {
 		core.mu.Unlock()

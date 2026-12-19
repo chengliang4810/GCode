@@ -229,7 +229,7 @@ func cacheLinkedFile(ctx context.Context, directory, extension string, data []by
 	if present, err := exists(); present || err != nil {
 		return key, err
 	}
-	tempName := id("linked-file")
+	tempName := contracts.NewID("linked-file")
 	temp, err := root.OpenFile(tempName, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return "", err

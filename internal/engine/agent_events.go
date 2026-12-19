@@ -67,7 +67,7 @@ func (e *Engine) applyAgentEventLocked(sessionID, runID string, event agent.Even
 	}
 	messages := e.state.Messages[sessionID]
 	if _, ok := event.(agent.MessageStarted); ok {
-		message := contracts.Message{ID: id("message"), SessionID: sessionID, TurnID: runID, Role: "assistant", CreatedAt: time.Now(), Streaming: true}
+		message := contracts.Message{ID: contracts.NewID("message"), SessionID: sessionID, TurnID: runID, Role: "assistant", CreatedAt: time.Now(), Streaming: true}
 		message.ModelID = run.selection.ModelID
 		run.reply.Start(message.ID, len(messages))
 		e.state.Messages[sessionID] = append(messages, message)
@@ -92,7 +92,7 @@ func (e *Engine) applyAgentEventLocked(sessionID, runID string, event agent.Even
 			}
 		}
 		if !replaced && event.Text != "" {
-			message.Blocks = append(message.Blocks, contracts.Block{ID: id("block"), Kind: "text", Text: event.Text})
+			message.Blocks = append(message.Blocks, contracts.Block{ID: contracts.NewID("block"), Kind: "text", Text: event.Text})
 		}
 	case agent.MessageRetry:
 		run.reply.Retry(message)

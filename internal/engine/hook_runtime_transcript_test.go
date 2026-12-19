@@ -25,7 +25,7 @@ func TestHookTranscriptCacheIsReleasedAfterConversationDeletion(t *testing.T) {
 		core.mu.Unlock()
 		t.Fatal(err)
 	}
-	core.history[sid] = []model.Message{{Role: "user", Text: "retained text"}}
+	core.transcripts[sid].History = []model.Message{{Role: "user", Text: "retained text"}}
 	if err := core.persistLocked(sid); err != nil {
 		core.mu.Unlock()
 		t.Fatal(err)
@@ -104,7 +104,8 @@ func TestHookTranscriptRebuildsAfterExternalChange(t *testing.T) {
 				t.Fatal(err)
 			}
 			sid := core.state.Sessions[0].ID
-			core.history[sid] = []model.Message{{Role: "user", Text: "first"}}
+			defer pinSessionView(t, core, sid)()
+			core.transcripts[sid].History = []model.Message{{Role: "user", Text: "first"}}
 			path, err := core.writeHookTranscript(sid)
 			if err != nil {
 				t.Fatal(err)
@@ -126,7 +127,7 @@ func TestHookTranscriptRebuildsAfterExternalChange(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core.history[sid] = append(core.history[sid], model.Message{Role: "assistant", Text: "second"})
+			core.transcripts[sid].History = append(core.transcripts[sid].History, model.Message{Role: "assistant", Text: "second"})
 			if _, err = core.writeHookTranscript(sid); err != nil {
 				t.Fatal(err)
 			}
@@ -145,7 +146,8 @@ func TestHookTranscriptReusesUnchangedAndAppendsOnlyNewRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	sid := core.state.Sessions[0].ID
-	core.history[sid] = []model.Message{{Role: "user", Text: "first"}}
+	defer pinSessionView(t, core, sid)()
+	core.transcripts[sid].History = []model.Message{{Role: "user", Text: "first"}}
 	path, err := core.writeHookTranscript(sid)
 	if err != nil {
 		t.Fatal(err)
@@ -166,7 +168,7 @@ func TestHookTranscriptReusesUnchangedAndAppendsOnlyNewRecords(t *testing.T) {
 	if !os.SameFile(first, unchanged) || !first.ModTime().Equal(unchanged.ModTime()) {
 		t.Fatal("unchanged export rewrote the transcript")
 	}
-	core.history[sid] = append(core.history[sid], model.Message{Role: "assistant", Text: "second"})
+	core.transcripts[sid].History = append(core.transcripts[sid].History, model.Message{Role: "assistant", Text: "second"})
 	if _, err := core.writeHookTranscript(sid); err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +177,7 @@ func TestHookTranscriptReusesUnchangedAndAppendsOnlyNewRecords(t *testing.T) {
 	if err != nil || !os.SameFile(first, appended) || bytes.Count(data, []byte("\n")) != 2 {
 		t.Fatalf("append replaced or duplicated records: %s %v", data, err)
 	}
-	core.history[sid][0].Text = "revised"
+	core.transcripts[sid].History[0].Text = "revised"
 	if _, err := core.writeHookTranscript(sid); err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +185,7 @@ func TestHookTranscriptReusesUnchangedAndAppendsOnlyNewRecords(t *testing.T) {
 	if !bytes.Contains(data, []byte("revised")) || bytes.Contains(data, []byte("first")) {
 		t.Fatalf("changed prefix was not replaced: %s", data)
 	}
-	core.history[sid] = core.history[sid][:1]
+	core.transcripts[sid].History = core.transcripts[sid].History[:1]
 	if _, err := core.writeHookTranscript(sid); err != nil {
 		t.Fatal(err)
 	}
@@ -219,10 +221,11 @@ func TestHookTranscriptUsesExistingBoundDirectory(t *testing.T) {
 	}
 	core = openStorageTestCore(t, home)
 	defer core.Close()
+	defer pinSessionView(t, core, session.ID)()
 	directory := filepath.Join(firstRoot, "sessions", session.ID)
 	for _, text := range []string{"first export", "replaced export"} {
 		core.mu.Lock()
-		core.history[session.ID] = []model.Message{{Role: "user", Text: text}}
+		core.transcripts[session.ID].History = []model.Message{{Role: "user", Text: text}}
 		core.mu.Unlock()
 		path, err := core.writeHookTranscript(session.ID)
 		if err != nil {

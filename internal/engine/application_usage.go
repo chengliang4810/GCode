@@ -79,7 +79,7 @@ func (e *Engine) refreshApplicationUsageAtLocked(dirty []string, now time.Time) 
 		}
 	}
 	for sessionID := range dirtySet {
-		if _, valid := validSessions[sessionID]; !valid || !e.loadedSessions[sessionID] {
+		if _, valid := validSessions[sessionID]; !valid || !e.transcripts.Loaded(sessionID) {
 			continue
 		}
 		records := contracts.UsageRecordsFromMessages(e.state.Messages[sessionID])
@@ -189,7 +189,7 @@ func replaceApplicationUsageRuns(current []contracts.Run, sessionID string, repl
 
 func (e *Engine) hasLoadedDirtyUsageSessionLocked(dirty []string) bool {
 	for _, sessionID := range dirty {
-		if sessionID != "" && e.sessionIndex(sessionID) >= 0 && e.loadedSessions[sessionID] {
+		if sessionID != "" && e.sessionIndex(sessionID) >= 0 && e.transcripts.Loaded(sessionID) {
 			return true
 		}
 	}

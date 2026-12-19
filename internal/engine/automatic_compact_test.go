@@ -67,8 +67,8 @@ func TestAutoCompactPreservesLatestInputAndRetriesOverflowOnce(t *testing.T) {
 				if mode == "predict" || mode == "summary-failed" {
 					core.mu.Lock()
 					m := model.Message{Role: "assistant", Text: strings.Repeat("long previous result ", 11000)}
-					core.history[id] = append(core.history[id], m)
-					core.context[id] = append(core.context[id], m)
+					core.transcripts[id].History = append(core.transcripts[id].History, m)
+					core.transcripts[id].Context = append(core.transcripts[id].Context, m)
 					core.mu.Unlock()
 				}
 				if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{SessionID: id, Text: "latest request"}}); err != nil {
@@ -80,7 +80,7 @@ func TestAutoCompactPreservesLatestInputAndRetriesOverflowOnce(t *testing.T) {
 					expected++
 				}
 				core.mu.Lock()
-				h, c := model.CloneMessages(core.history[id]), model.CloneMessages(core.context[id])
+				h, c := model.CloneMessages(core.transcripts[id].History), model.CloneMessages(core.transcripts[id].Context)
 				core.mu.Unlock()
 				if attempts.Load() != expected || summaries.Load() != 1 || len(c) == 0 || c[0].Summary != (mode != "summary-failed") || len(h) == 0 || h[0].Summary || !slices.ContainsFunc(h, func(m model.Message) bool { return strings.Contains(m.Text, "original request") }) {
 					t.Fatalf("attempts=%d summaries=%d context=%d history=%d run=%+v", attempts.Load(), summaries.Load(), len(c), len(h), state.Runs[len(state.Runs)-1])

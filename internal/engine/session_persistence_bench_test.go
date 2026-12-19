@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	sessions "gcode/internal/session"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,9 +27,7 @@ func benchmarkSessionPersistenceCore(b *testing.B, count int) *Engine {
 	core := &Engine{
 		storage:        store,
 		sessionRecords: make(map[string]string),
-		loadedSessions: make(map[string]bool),
-		history:        make(map[string][]model.Message),
-		context:        make(map[string][]model.Message),
+		transcripts:    make(sessions.Transcripts),
 		state: contracts.Snapshot{
 			SchemaVersion: contracts.SchemaVersion,
 			Revision:      1,
@@ -50,9 +49,9 @@ func benchmarkSessionPersistenceCore(b *testing.B, count int) *Engine {
 			ID: fmt.Sprintf("message-%012d", i), SessionID: id, Role: "user",
 			Blocks: []contracts.Block{{ID: fmt.Sprintf("block-%012d", i), Kind: "text", Text: fixtureText}},
 		}}
-		core.history[id] = []model.Message{{Role: "user", Text: fixtureText}}
-		core.context[id] = []model.Message{{Role: "user", Text: fixtureText}}
-		core.loadedSessions[id] = true
+		core.transcripts[id] = &sessions.Transcript{}
+		core.transcripts[id].History = []model.Message{{Role: "user", Text: fixtureText}}
+		core.transcripts[id].Context = []model.Message{{Role: "user", Text: fixtureText}}
 		ids = append(ids, id)
 	}
 	core.mu.Lock()

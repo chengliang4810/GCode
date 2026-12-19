@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	sessions "gcode/internal/session"
 	"io"
 	"time"
 
@@ -171,7 +172,7 @@ func (e *Engine) sessionTaskTool(parentID string, inner agent.Tool) agent.Tool {
 			status = session.LastOutcome
 			e.consumeNotificationLocked(parentID, "subagent-result-"+session.ID)
 		}
-		output := model.Message{Text: finalReply(e.history[session.ID])}
+		output := model.Message{Text: sessions.FinalReply(e.transcripts[session.ID].History)}
 		var latest time.Time
 		for _, run := range e.state.Runs {
 			if run.SessionID == session.ID && !run.StartedAt.Before(latest) {

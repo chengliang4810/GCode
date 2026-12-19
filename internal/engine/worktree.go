@@ -169,7 +169,7 @@ func (e *Engine) applyGitProjectLocked(projectID string, repo *gitRepository) {
 }
 
 func (e *Engine) gitOperationLocked(parent context.Context) (context.Context, func()) {
-	return e.beginGitLocked(parent, id("git-operation"))
+	return e.beginGitLocked(parent, contracts.NewID("git-operation"))
 }
 
 func (e *Engine) beginGitLocked(parent context.Context, key string) (context.Context, func()) {

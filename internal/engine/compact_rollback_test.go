@@ -39,10 +39,10 @@ func TestManualCompactionPersistenceFailureRestoresContext(t *testing.T) {
 	core.mu.Lock()
 	for range 12 {
 		message := model.Message{Role: "assistant", Text: "Original full context and evidence."}
-		core.history[sessionID] = append(core.history[sessionID], message)
-		core.context[sessionID] = append(core.context[sessionID], message)
+		core.transcripts[sessionID].History = append(core.transcripts[sessionID].History, message)
+		core.transcripts[sessionID].Context = append(core.transcripts[sessionID].Context, message)
 	}
-	before := model.CloneMessages(core.context[sessionID])
+	before := model.CloneMessages(core.transcripts[sessionID].Context)
 	err := core.compactLocked(sessionID, "")
 	core.mu.Unlock()
 	if err != nil {
@@ -70,7 +70,7 @@ func TestManualCompactionPersistenceFailureRestoresContext(t *testing.T) {
 	close(release)
 	state = waitSubagentState(t, core, runsFinished, sessionID)
 	core.mu.Lock()
-	after := model.CloneMessages(core.context[sessionID])
+	after := model.CloneMessages(core.transcripts[sessionID].Context)
 	core.mu.Unlock()
 	if !reflect.DeepEqual(before, after) {
 		t.Fatal("failed durable commit replaced the execution context")

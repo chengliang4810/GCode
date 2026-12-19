@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"gcode/internal/appusage"
+	sessions "gcode/internal/session"
 	"reflect"
 	"testing"
 	"time"
@@ -30,7 +31,7 @@ func TestRefreshApplicationUsageLockedUpdatesLoadedDirtySessions(t *testing.T) {
 				Runs: []contracts.Run{{ID: "old-run", SessionID: "deleted", Status: "completed", DurationMS: 99}},
 			},
 		},
-		loadedSessions: map[string]bool{"resident": true},
+		transcripts: sessions.Transcripts{"resident": {}},
 	}
 
 	engine.refreshApplicationUsageLocked([]string{"resident", "deleted"})
@@ -61,7 +62,7 @@ func TestRefreshApplicationUsageLockedDoesNotImportUnloadedMessages(t *testing.T
 				"history": {{ID: "body", CreatedAt: now, Usage: contracts.Usage{InputTokens: 90}}},
 			},
 		},
-		loadedSessions: map[string]bool{"history": false},
+		transcripts: sessions.Transcripts{},
 	}
 
 	engine.refreshApplicationUsageLocked([]string{"history"})
@@ -158,7 +159,7 @@ func TestRefreshApplicationUsageLockedPreservesRunOrderWhenUnchanged(t *testing.
 				GeneratedAt: now,
 			},
 		},
-		loadedSessions: map[string]bool{"first": true, "second": true},
+		transcripts: sessions.Transcripts{"first": {}, "second": {}},
 	}
 	engine.refreshApplicationUsageAtLocked([]string{"first", "second"}, now)
 	before := engine.state.ApplicationUsage.GeneratedAt
@@ -199,7 +200,7 @@ func appusageDate(value time.Time) string {
 
 func TestApplicationUsageIncrementalCacheRebuildsAfterSourceRollback(t *testing.T) {
 	now := time.Now()
-	core := &Engine{state: contracts.Snapshot{Sessions: []contracts.Session{{ID: "history"}, {ID: "live"}}, Messages: map[string][]contracts.Message{"live": {{ID: "live-message", CreatedAt: now, Usage: contracts.Usage{InputTokens: 10}}}}, ApplicationUsage: &contracts.ApplicationUsage{Records: map[string][]contracts.UsageRecord{"history": {{ID: "history-message", CreatedAt: now, Usage: contracts.Usage{InputTokens: 20}}}}}}, loadedSessions: map[string]bool{"live": true}}
+	core := &Engine{state: contracts.Snapshot{Sessions: []contracts.Session{{ID: "history"}, {ID: "live"}}, Messages: map[string][]contracts.Message{"live": {{ID: "live-message", CreatedAt: now, Usage: contracts.Usage{InputTokens: 10}}}}, ApplicationUsage: &contracts.ApplicationUsage{Records: map[string][]contracts.UsageRecord{"history": {{ID: "history-message", CreatedAt: now, Usage: contracts.Usage{InputTokens: 20}}}}}}, transcripts: sessions.Transcripts{"live": {}}}
 	core.refreshApplicationUsageAtLocked([]string{"live"}, now)
 	if core.state.ApplicationUsage.Report.Summary.Total != 30 {
 		t.Fatal("initial report wrong")
@@ -220,7 +221,7 @@ func TestApplicationUsageIncrementalCacheRebuildsAfterSourceRollback(t *testing.
 func TestApplicationUsageFutureRecordsMatureWithoutLedgerChange(t *testing.T) {
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
 	due := now.Add(time.Hour)
-	core := &Engine{state: contracts.Snapshot{Sessions: []contracts.Session{{ID: "live"}}, Messages: map[string][]contracts.Message{"live": {{ID: "future", CreatedAt: due, Usage: contracts.Usage{InputTokens: 25}}}}}, loadedSessions: map[string]bool{"live": true}}
+	core := &Engine{state: contracts.Snapshot{Sessions: []contracts.Session{{ID: "live"}}, Messages: map[string][]contracts.Message{"live": {{ID: "future", CreatedAt: due, Usage: contracts.Usage{InputTokens: 25}}}}}, transcripts: sessions.Transcripts{"live": {}}}
 	core.refreshApplicationUsageAtLocked([]string{"live"}, now)
 	if core.state.ApplicationUsage.Report.Summary.Total != 0 {
 		t.Fatal("future usage counted early")

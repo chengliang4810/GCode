@@ -10,6 +10,7 @@ import (
 	"gcode/internal/applog"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	sessions "gcode/internal/session"
 	"gcode/internal/session/tree"
 	"gcode/internal/storage"
 	"io"
@@ -55,7 +56,7 @@ type sessionDisk struct {
 }
 
 func (e *Engine) loadPersistence() error {
-	e.loadedSessions = make(map[string]bool)
+	e.transcripts = make(sessions.Transcripts)
 	e.sessionRecords = make(map[string]string)
 	data, err := os.ReadFile(filepath.Join(e.storage.ConfigDirectory(), "engine.json"))
 	if errors.Is(err, os.ErrNotExist) {
@@ -105,12 +106,7 @@ func (e *Engine) loadPersistence() error {
 		if refs, ok := disk.Images[session.ID]; ok && (refs.RootID != session.StorageRootID || !refs.valid()) {
 			return errors.New("session index has invalid image references")
 		}
-		session.ModelRetry = nil
-		session.RunningSubagents = 0
-		pauseRecoveredGoal(session.Goal)
-		if session.Status == contracts.Working || session.Status == contracts.AwaitingInput {
-			session.Status, session.LastOutcome = contracts.Idle, "interrupted"
-		}
+		sessions.RecoverHeader(session)
 		if _, err := e.storage.Resolve(session.StorageRootID); err != nil {
 			session.StorageError = err.Error()
 		}
@@ -185,8 +181,7 @@ func (e *Engine) installSessionDiskLocked(disk sessionDisk) {
 	session := disk.Session
 	e.recordEncoding(session.ID).journal = disk.journal
 	e.state.Messages[session.ID] = disk.Messages
-	e.history[session.ID], e.context[session.ID] = disk.History, disk.Context
-	e.prompts[session.ID] = model.ClonePrompt(disk.Prompt)
+	e.transcripts[session.ID] = &sessions.Transcript{History: disk.History, Context: disk.Context, Prompt: model.ClonePrompt(disk.Prompt)}
 	e.state.Runs = slices.DeleteFunc(e.state.Runs, func(run contracts.Run) bool { return run.SessionID == session.ID })
 	e.state.Runs = append(e.state.Runs, disk.Runs...)
 	e.state.ModelRequests = append(e.state.ModelRequests, disk.ModelRequests...)
@@ -195,8 +190,9 @@ func (e *Engine) installSessionDiskLocked(disk sessionDisk) {
 	e.state.Changes = append(e.state.Changes, disk.Changes...)
 	e.state.Terminals = append(e.state.Terminals, disk.Terminals...)
 	e.state.Sessions[e.sessionIndex(session.ID)] = disk.Session
-	e.loadedSessions[session.ID] = true
-	e.reconcileSessionLocked(session.ID)
+	if e.transcripts[session.ID].Recover(&e.state, e.sessionIndex(session.ID)) {
+		e.markSessionDirtyLocked(session.ID)
+	}
 }
 
 func (e *Engine) ensureSessionDataLocked(sessionID string) error {
@@ -209,7 +205,7 @@ func (e *Engine) ensureSessionDataLocked(sessionID string) error {
 		session.StorageError = err.Error()
 		return err
 	}
-	if !e.loadedSessions[sessionID] {
+	if !e.transcripts.Loaded(sessionID) {
 		if err := e.loadSessionLocked(*session); err != nil {
 			session.StorageError = err.Error()
 			return err
@@ -281,7 +277,7 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		e.collectSessionImages(unreferencedImages(e.sessionImages, imageCandidates))
 	}()
 	for i, session := range e.state.Sessions {
-		if !e.loadedSessions[session.ID] {
+		if !e.transcripts.Loaded(session.ID) {
 			continue
 		}
 		if _, ok := dirty[session.ID]; !ok {
@@ -290,8 +286,8 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		disk := sessionDisk{
 			SessionID: session.ID, RootID: session.StorageRootID,
 			Session:  session,
-			Messages: e.state.Messages[session.ID], History: e.history[session.ID], Context: e.context[session.ID],
-			Prompt:       model.ClonePrompt(e.prompts[session.ID]),
+			Messages: e.state.Messages[session.ID], History: e.transcripts[session.ID].History, Context: e.transcripts[session.ID].Context,
+			Prompt:       model.ClonePrompt(e.transcripts[session.ID].Prompt),
 			ContextUsage: e.state.ContextUsage[session.ID],
 		}
 		disk.Session.StorageError = ""

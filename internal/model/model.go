@@ -232,7 +232,6 @@ type ToolOutput struct {
 
 // Message is execution history, not a reconstruction from display summaries.
 type Message struct {
-	TeamMessageID string `json:"teamMessageId,omitempty"`
 	// ImageRefs tracks deduplicated media for host-owned context compaction.
 	// Protocol adapters send Text and Images, never these identifiers.
 	ImageRefs []string `json:"imageRefs,omitempty"`

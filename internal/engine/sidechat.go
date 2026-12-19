@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	sessions "gcode/internal/session"
 	"slices"
 	"strings"
 	"time"
@@ -13,31 +14,11 @@ import (
 	"gcode/internal/session/tree"
 )
 
-func throughLatestHumanInput(messages []model.Message) []model.Message {
-	for i := len(messages) - 1; i >= 0; i-- {
-		if messages[i].UserInput {
-			return model.CloneMessages(messages[:i+1])
-		}
-	}
-	return model.CloneMessages(messages)
-}
-
 func (e *Engine) sideChatSnapshotLocked(parentID string) ([]model.Message, []model.Message) {
-	history, executionContext := e.history[parentID], e.context[parentID]
 	if run := e.runs[parentID]; run != nil && !run.compacting {
-		history, executionContext = run.sideChatHistory, run.sideChatContext
+		return run.sideChat.SideChat()
 	}
-	return sideChatHistory(history), sideChatHistory(executionContext)
-}
-
-func sideChatHistory(messages []model.Message) []model.Message {
-	messages = model.CloneMessages(messages)
-	for i := range messages {
-		// Parent inputs are context, not newly accepted child inputs.
-		messages[i].UserInput = false
-		messages[i].InputIDs = nil
-	}
-	return messages
+	return e.transcripts[parentID].SideChat()
 }
 
 func (e *Engine) ForkSessionNode(ctx context.Context, request tree.Fork) (string, error) {
@@ -122,7 +103,7 @@ func (e *Engine) newForkLocked(parent contracts.Session, requestID, title string
 		session.SourceContext, session.WorktreeMissing = checkout.source, false
 	}
 	e.state.Sessions = append([]contracts.Session{session}, e.state.Sessions...)
-	e.loadedSessions[session.ID] = true
+	e.transcripts[session.ID] = &sessions.Transcript{}
 	if err := e.forkSessionLocked(parent, session, nodeID); err != nil {
 		e.discardForkLocked(session)
 		return contracts.Session{}, err
@@ -148,8 +129,8 @@ func (e *Engine) discardForkLocked(session contracts.Session) {
 
 func (e *Engine) forkSessionLocked(parent, session contracts.Session, nodeID string) error {
 	messages := e.state.Messages[parent.ID]
-	history, execution := e.history[parent.ID], e.context[parent.ID]
-	prompt := e.prompts[parent.ID]
+	history, execution := e.transcripts[parent.ID].History, e.transcripts[parent.ID].Context
+	prompt := e.transcripts[parent.ID].Prompt
 	if nodeID != "" {
 		disk, _, err := e.selectedSessionLocked(parent, nodeID)
 		if err != nil {
@@ -157,10 +138,10 @@ func (e *Engine) forkSessionLocked(parent, session contracts.Session, nodeID str
 		}
 		messages, history, execution, prompt = disk.Messages, disk.History, disk.Context, disk.Prompt
 	}
-	e.prompts[session.ID] = model.ClonePrompt(prompt)
+	e.transcripts[session.ID].Prompt = model.ClonePrompt(prompt)
 	if session.SideChat {
 		if nodeID != "" {
-			history, execution = sideChatHistory(history), sideChatHistory(execution)
+			history, execution = sessions.ParentContext(history), sessions.ParentContext(execution)
 		} else {
 			history, execution = e.sideChatSnapshotLocked(parent.ID)
 			if run := e.runs[parent.ID]; run != nil && !run.compacting {
@@ -178,16 +159,16 @@ func (e *Engine) forkSessionLocked(parent, session contracts.Session, nodeID str
 		ids := make(map[string]string, len(messages))
 		for i, m := range messages {
 			branch[i] = m.Clone()
-			branch[i].ID = id("message")
+			branch[i].ID = contracts.NewID("message")
 			branch[i].SessionID = session.ID
 			ids[m.ID] = branch[i].ID
 		}
 		contracts.RemoveBranchTodos(branch)
-		settleJournalMessages(branch)
+		sessions.SettleJournal(branch)
 		e.state.Messages[session.ID] = branch
 		history, execution = branchHistory(history, ids), branchHistory(execution, ids)
 	}
-	e.history[session.ID], e.context[session.ID] = history, execution
+	e.transcripts[session.ID].History, e.transcripts[session.ID].Context = history, execution
 	if session.StorageRootID != parent.StorageRootID {
 		if err := e.copyBranchImagesLocked(session.ID, parent.StorageRootID); err != nil {
 			return err
@@ -214,5 +195,5 @@ func branchHistory(source []model.Message, ids map[string]string) []model.Messag
 			}
 		}
 	}
-	return closeInterruptedCalls(branch)
+	return sessions.CloseInterruptedCalls(branch)
 }

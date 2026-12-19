@@ -307,7 +307,7 @@ func TestQueuedHookDenialsDoNotLeakUncheckedBatchInputs(t *testing.T) {
 	}
 	core.mu.Lock()
 	defer core.mu.Unlock()
-	data, _ := json.Marshal(core.history[sessionID])
+	data, _ := json.Marshal(core.transcripts[sessionID].History)
 	if strings.Contains(string(data), "DENIED QUEUED") || !strings.Contains(string(data), "APPROVED QUEUED") {
 		t.Fatalf("batch admission lost accepted input or retained denial: %s", data)
 	}

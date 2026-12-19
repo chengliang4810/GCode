@@ -3,12 +3,12 @@ package engine
 import (
 	"context"
 	"fmt"
+	sessions "gcode/internal/session"
 	"runtime"
 	"slices"
 	"testing"
 
 	"gcode/internal/contracts"
-	"gcode/internal/model"
 	"gcode/internal/streamtext"
 )
 
@@ -72,9 +72,7 @@ func patchBenchCore(tb testing.TB) *Engine {
 	}
 	core := &Engine{
 		sessionRecords: map[string]string{},
-		loadedSessions: map[string]bool{"session": true},
-		history:        map[string][]model.Message{},
-		context:        map[string][]model.Message{},
+		transcripts:    sessions.Transcripts{"session": {}},
 		state: contracts.Snapshot{
 			SchemaVersion: contracts.SchemaVersion,
 			Revision:      1,

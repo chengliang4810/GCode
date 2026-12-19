@@ -47,8 +47,8 @@ func storeTestMessage(t *testing.T, core *Engine, sessionID, text string) {
 		t.Fatal(err)
 	}
 	core.appendUserLocked(sessionID, text)
-	core.history[sessionID] = append(core.history[sessionID], model.Message{Role: "user", Text: text})
-	core.context[sessionID] = model.CloneMessages(core.history[sessionID])
+	core.transcripts[sessionID].History = append(core.transcripts[sessionID].History, model.Message{Role: "user", Text: text})
+	core.transcripts[sessionID].Context = model.CloneMessages(core.transcripts[sessionID].History)
 	core.markSessionDirtyLocked(sessionID)
 	if err := core.persistLocked(); err != nil {
 		t.Fatal(err)
@@ -86,7 +86,7 @@ func TestConversationStorageSwitchKeepsHistoryAndWorkspaceAtOrigin(t *testing.T)
 	}
 	core.mu.Lock()
 	err := core.ensureSessionDataLocked(old.ID)
-	history := model.CloneMessages(core.history[old.ID])
+	history := model.CloneMessages(core.transcripts[old.ID].History)
 	core.mu.Unlock()
 	if err != nil || len(history) != 1 || history[0].Text != "historical-private-body" {
 		t.Fatal("history was not reconstructed across roots")
@@ -195,7 +195,7 @@ func TestOfflineHistoricalRootDoesNotBecomeEmptyConversation(t *testing.T) {
 	core.mu.Lock()
 	err := core.ensureSessionDataLocked(old.ID)
 	core.mu.Unlock()
-	if err != nil || len(core.history[old.ID]) != 1 {
+	if err != nil || len(core.transcripts[old.ID].History) != 1 {
 		t.Fatal("reattached history could not be restored", err)
 	}
 }
@@ -239,7 +239,7 @@ func TestConversationCommitFailureKeepsPreviousRecord(t *testing.T) {
 	core.mu.Lock()
 	err = core.ensureSessionDataLocked(session.ID)
 	titleAfterRestart := core.state.Sessions[core.sessionIndex(session.ID)].Title
-	historyAfterRestart := model.CloneMessages(core.history[session.ID])
+	historyAfterRestart := model.CloneMessages(core.transcripts[session.ID].History)
 	core.mu.Unlock()
 	if err != nil || titleAfterRestart != session.Title || len(historyAfterRestart) != 1 {
 		t.Fatal("a rejected operation changed the restarted conversation")
@@ -255,9 +255,7 @@ func TestLateLoadFailedCommandDoesNotLoseHistory(t *testing.T) {
 	session := core.state.Sessions[0]
 	storeTestMessage(t, core, session.ID, "late-loaded-body")
 	core.mu.Lock()
-	core.loadedSessions[session.ID] = false
-	delete(core.history, session.ID)
-	delete(core.context, session.ID)
+	delete(core.transcripts, session.ID)
 	delete(core.state.Messages, session.ID)
 	core.mu.Unlock()
 	err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{SessionID: session.ID, Text: "fails without a model"}})
@@ -266,7 +264,7 @@ func TestLateLoadFailedCommandDoesNotLoseHistory(t *testing.T) {
 	}
 	releaseView := pinSessionView(t, core, session.ID)
 	defer releaseView()
-	if len(core.history[session.ID]) != 1 || core.history[session.ID][0].Text != "late-loaded-body" {
+	if len(core.transcripts[session.ID].History) != 1 || core.transcripts[session.ID].History[0].Text != "late-loaded-body" {
 		t.Fatal("failed validation erased lazily restored history")
 	}
 	storeTestMessage(t, core, session.ID, "continued")
@@ -362,7 +360,7 @@ func TestDirtyPersistenceIsolatesEncodingFailureAndRetries(t *testing.T) {
 	if err := core.persistLocked(bad.ID); err == nil {
 		t.Fatal("required conversation with an invalid timestamp was accepted")
 	}
-	core.history[good.ID] = []model.Message{{Role: "user", Text: "must survive"}}
+	core.transcripts[good.ID].History = []model.Message{{Role: "user", Text: "must survive"}}
 	if err := core.persistLocked(good.ID); err != nil {
 		t.Fatalf("one unencodable conversation blocked an unrelated save: %v", err)
 	}
@@ -455,7 +453,7 @@ func TestConversationSaveRechecksCachedRecord(t *testing.T) {
 			core.mu.Lock()
 			defer core.mu.Unlock()
 			session := newTestSession(t, core, "", "cached conversation")
-			core.history[session.ID] = []model.Message{{Role: "user", Text: "saved body"}}
+			core.transcripts[session.ID].History = []model.Message{{Role: "user", Text: "saved body"}}
 			if err := core.persistLocked(session.ID); err != nil {
 				t.Fatal(err)
 			}
@@ -642,7 +640,7 @@ func TestCloseFlushesOnlineConversationWhenHistoricalRootIsOffline(t *testing.T)
 			break
 		}
 		core.appendUserLocked(session.ID, "pending final flush")
-		core.history[session.ID] = append(core.history[session.ID], model.Message{Role: "user", Text: "pending final flush"})
+		core.transcripts[session.ID].History = append(core.transcripts[session.ID].History, model.Message{Role: "user", Text: "pending final flush"})
 		core.state.Sessions[core.sessionIndex(session.ID)].Title = "Uncommitted title"
 		core.markSessionDirtyLocked(session.ID)
 	}
@@ -677,8 +675,8 @@ func TestCloseFlushesOnlineConversationWhenHistoricalRootIsOffline(t *testing.T)
 	if ensureErr == nil {
 		ensureErr = core.ensureSessionDataLocked(old.ID)
 	}
-	freshHistory := model.CloneMessages(core.history[fresh.ID])
-	oldHistory := model.CloneMessages(core.history[old.ID])
+	freshHistory := model.CloneMessages(core.transcripts[fresh.ID].History)
+	oldHistory := model.CloneMessages(core.transcripts[old.ID].History)
 	core.mu.Unlock()
 	if ensureErr != nil {
 		t.Fatal(ensureErr)

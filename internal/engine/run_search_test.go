@@ -107,7 +107,7 @@ func TestEmbeddedRipgrepThroughThreeProtocols(t *testing.T) {
 				t.Fatal(err)
 			}
 			core.mu.Lock()
-			historyCount := len(core.history[sid])
+			historyCount := len(core.transcripts[sid].History)
 			core.mu.Unlock()
 			if requests.Load() != 3 || after.Sessions[0].LastOutcome != "completed" ||
 				historyCount != 6 {

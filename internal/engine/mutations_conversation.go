@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	sessions "gcode/internal/session"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,7 +11,6 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
-	"gcode/internal/model"
 	"gcode/internal/reorder"
 	"gcode/internal/storage"
 )
@@ -56,63 +56,10 @@ func (e *Engine) forkSession(ctx context.Context, command contracts.ForkSession,
 			}
 		}
 		parent := e.state.Sessions[index]
-		if err := e.ensureSessionDataLocked(parentID); err != nil {
-			return err
-		}
-		sessionID, _, err := e.reserveSessionLocked(e.storage.ActiveRootID())
-		if err != nil {
-			return err
-		}
 		side := command.Action == contracts.ForkSideChat
-		session := parent
-		session.ID = sessionID
-		session.StorageRootID = e.storage.ActiveRootID()
-		session.StorageError = ""
-		e.loadedSessions[session.ID] = true
-		// A side chat stays a child of its parent; a branch is the user's own
-		// conversation and takes a place in the conversation list.
-		session.ParentSessionID = ""
-		if side {
-			session.ParentSessionID = parentID
-		}
-		session.SubagentType = ""
-		session.ParentRunID = ""
-		session.RunningSubagents = 0
-		session.Goal = nil
-		session.CreationRequestID = command.RequestID
-		session.SideChat = side
-		session.Title = command.Name
-		session.TitlePlaceholder = false
-		session.Status = contracts.Idle
-		session.Pinned = false
-		session.PinOrder = 0
-		session.SetArchived(false, time.Now())
-		session.PlanID = ""
-		session.PlanMode = false
-		session.Unread = false
-		session.LastOutcome = ""
-		session.CreatedAt = time.Now()
-		session.UpdatedAt = session.CreatedAt
-		if session.Title == "" {
-			session.Title = "Branch chat"
-			if side {
-				session.Title = "Side chat"
-			}
-		}
-		if checkout != nil {
-			session.ProjectID = checkout.projectID
-			session.CWD, session.Branch, session.WorktreeID = checkout.cwd, checkout.branch, checkout.worktreeID
-			session.SourceContext = checkout.source
-			checkout.accepted = true
-		}
-		e.state.Sessions = append([]contracts.Session{session}, e.state.Sessions...)
-		if err := e.forkSessionLocked(parent, session, ""); err != nil {
+		if _, err := e.newForkLocked(parent, command.RequestID, command.Name, side, checkout, ""); err != nil {
 			return err
 		}
-		if checkout != nil {
-			e.applyGitProjectLocked(session.ProjectID, checkout.repo)
-		}
-		e.markSessionDirtyLocked(session.ID)
 		if side {
 			return tx.commit(contracts.Event{Kind: contracts.EventSessionForked})
 		}
@@ -294,7 +241,7 @@ func (e *Engine) CreateGroup(ctx context.Context, command contracts.CreateGroup)
 		for _, group := range e.state.SessionGroups {
 			order = max(order, group.Order+1)
 		}
-		e.state.SessionGroups = append(e.state.SessionGroups, contracts.SessionGroup{ID: id("group"), Title: title, Order: order})
+		e.state.SessionGroups = append(e.state.SessionGroups, contracts.SessionGroup{ID: contracts.NewID("group"), Title: title, Order: order})
 		return tx.commit(contracts.Event{Kind: contracts.EventSessionGroupsChanged})
 	})
 }
@@ -433,9 +380,8 @@ func (e *Engine) newSessionLocked(projectID, title, rootID string) (contracts.Se
 	// position:"head" 表达同一件事（见 patch.go 的 patchEntryOpKinds），
 	// 两边顺序因此逐字段相等。
 	e.state.Sessions = append([]contracts.Session{session}, e.state.Sessions...)
-	e.loadedSessions[session.ID] = true
+	e.transcripts[session.ID] = &sessions.Transcript{}
 	e.state.Messages[session.ID] = []contracts.Message{}
-	e.history[session.ID], e.context[session.ID] = []model.Message{}, []model.Message{}
 	e.markSessionDirtyLocked(session.ID)
 	attached = true
 	return session, nil

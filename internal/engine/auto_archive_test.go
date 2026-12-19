@@ -132,8 +132,8 @@ func TestAutoArchivePurgePreservesPinnedForkAssets(t *testing.T) {
 	}
 	core.mu.Lock()
 	core.state.Messages[source.ID] = []contracts.Message{{ID: "first", SessionID: source.ID, Role: "user", Blocks: []contracts.Block{{Kind: "attachment", Attachment: &item}}}}
-	core.history[source.ID] = []model.Message{{Role: "tool", OutputFile: output}}
-	core.context[source.ID] = model.CloneMessages(core.history[source.ID])
+	core.transcripts[source.ID].History = []model.Message{{Role: "tool", OutputFile: output}}
+	core.transcripts[source.ID].Context = model.CloneMessages(core.transcripts[source.ID].History)
 	err = core.persistLocked(source.ID)
 	core.mu.Unlock()
 	if err != nil {

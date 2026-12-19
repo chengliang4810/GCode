@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"encoding/json"
+	sessions "gcode/internal/session"
 	"os"
 	"path/filepath"
 	"testing"
@@ -16,7 +17,7 @@ func markTurnActive(core *Engine, sessionID string) {
 }
 
 func addProgressMessage(core *Engine, sessionID, text string) {
-	core.loadedSessions[sessionID] = true
+	core.transcripts[sessionID] = &sessions.Transcript{}
 	core.state.Messages[sessionID] = append(core.state.Messages[sessionID], contracts.Message{
 		ID: "message-" + text, SessionID: sessionID, Role: "assistant",
 		Blocks: []contracts.Block{{ID: "block-" + text, Kind: "text", Text: text}},

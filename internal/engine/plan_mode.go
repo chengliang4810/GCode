@@ -232,7 +232,7 @@ func (e *Engine) ConfirmPlan(ctx context.Context, sessionID, planID string) erro
 	}
 	index := e.sessionIndex(sessionID)
 	prior := session
-	beforeMessages, beforeHistory, beforeContext := e.state.Messages[sessionID], e.history[sessionID], e.context[sessionID]
+	beforeMessages, beforeHistory, beforeContext := e.state.Messages[sessionID], e.transcripts[sessionID].History, e.transcripts[sessionID].Context
 	session.PlanMode = false
 	e.state.Sessions[index] = session
 	instruction := "Implement the approved plan."
@@ -243,11 +243,11 @@ func (e *Engine) ConfirmPlan(ctx context.Context, sessionID, planID string) erro
 	e.appendUserLocked(sessionID, text)
 	messages := e.state.Messages[sessionID]
 	message := &messages[len(messages)-1]
-	message.RequestID = id("plan")
+	message.RequestID = contracts.NewID("plan")
 	e.appendTaskInputLocked(session, model.Message{Role: "user", UserInput: true, SourceText: text, Text: text, InputIDs: []string{message.ID}})
 	if err = e.startLocked(session, message.RequestID); err != nil {
 		e.state.Sessions[index] = prior
-		e.state.Messages[sessionID], e.history[sessionID], e.context[sessionID] = beforeMessages, beforeHistory, beforeContext
+		e.state.Messages[sessionID], e.transcripts[sessionID].History, e.transcripts[sessionID].Context = beforeMessages, beforeHistory, beforeContext
 		return err
 	}
 	return nil

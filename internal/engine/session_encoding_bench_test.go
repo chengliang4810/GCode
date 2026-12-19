@@ -39,8 +39,8 @@ func BenchmarkSessionRecordLargeCommit(b *testing.B) {
 	id := core.state.Sessions[0].ID
 	text := strings.Repeat("a", 8<<20)
 	core.state.Messages[id][0].Blocks[0].Text = text
-	core.history[id][0].Text = text
-	core.context[id][0].Text = text
+	core.transcripts[id].History[0].Text = text
+	core.transcripts[id].Context[0].Text = text
 	b.ReportAllocs()
 	for b.Loop() {
 		core.mu.Lock()

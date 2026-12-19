@@ -322,7 +322,7 @@ func updateSessionImageRefs(index map[string]sessionImageRefs, id string, next s
 // A branch created after a root switch owns its own bytes, even when its
 // inherited pictures occur only in a compressed memory block.
 func (e *Engine) copyBranchImagesLocked(sessionID, sourceRoot string) error {
-	disk := sessionDisk{History: e.history[sessionID], Context: e.context[sessionID]}
+	disk := sessionDisk{History: e.transcripts[sessionID].History, Context: e.transcripts[sessionID].Context}
 	err := e.withStateUnlocked(false, func() error {
 		reader := sessionImageReader{sessionImageStore: sessionImageStore{storage: e.storage, rootID: sourceRoot}}
 		defer reader.close()
@@ -331,7 +331,7 @@ func (e *Engine) copyBranchImagesLocked(sessionID, sourceRoot string) error {
 	if err != nil {
 		return err
 	}
-	e.history[sessionID], e.context[sessionID] = disk.History, disk.Context
+	e.transcripts[sessionID].History, e.transcripts[sessionID].Context = disk.History, disk.Context
 	return nil
 }
 

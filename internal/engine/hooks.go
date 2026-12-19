@@ -8,7 +8,6 @@ import (
 
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
-	"gcode/internal/model"
 )
 
 func (e *Engine) runHookRunner(session contracts.Session, run *activeRun, rules []contracts.HookRule, runtimeOptions ...hookRuntimeOptions) (*agent.HookRunner, func(context.Context, agent.HookInput) (agent.HookResult, error)) {
@@ -61,9 +60,9 @@ func (e *Engine) runHookRunner(session contracts.Session, run *activeRun, rules 
 			}
 		}
 		message := contracts.Message{
-			ID: id("message"), SessionID: session.ID, TurnID: run.id,
+			ID: contracts.NewID("message"), SessionID: session.ID, TurnID: run.id,
 			Role: "assistant", CreatedAt: time.Now(),
-			Blocks: []contracts.Block{{ID: id("block"), Kind: "hook", Hook: &record}},
+			Blocks: []contracts.Block{{ID: contracts.NewID("block"), Kind: "hook", Hook: &record}},
 		}
 		e.state.Messages[session.ID] = append(e.state.Messages[session.ID], message)
 		if err := e.persistLocked(session.ID); err != nil {
@@ -171,16 +170,8 @@ func (e *Engine) rejectHookInputLocked(sessionID, inputID string, run *activeRun
 		e.state.Queue = slices.Delete(e.state.Queue, i, i+1)
 		return false, true
 	}
-	withoutInput := func(history []model.Message) []model.Message {
-		if index := slices.IndexFunc(history, func(m model.Message) bool { return slices.Contains(m.InputIDs, inputID) }); index >= 0 {
-			return slices.Delete(slices.Clone(history), index, index+1)
-		}
-		return history
-	}
-	e.history[sessionID] = withoutInput(e.history[sessionID])
-	e.context[sessionID] = withoutInput(e.context[sessionID])
-	run.sideChatHistory = withoutInput(run.sideChatHistory)
-	run.sideChatContext = withoutInput(run.sideChatContext)
+	e.transcripts[sessionID].Reject(inputID)
+	run.sideChat.Reject(inputID)
 	if goal := e.goalLocked(run.goal); goal != nil && goal.InitialInputID == inputID {
 		e.state.Sessions[e.sessionIndex(sessionID)].Goal = nil
 		return true, false

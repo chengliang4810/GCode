@@ -144,7 +144,7 @@ func (e *Engine) editAutomationLocked(command contracts.EditAutomation) error {
 			if a.ID != "" {
 				return errors.New("automation not found")
 			}
-			a.ID, a.CreatedAt = id("automation"), time.Now()
+			a.ID, a.CreatedAt = contracts.NewID("automation"), time.Now()
 			a.SessionID = ""
 		} else {
 			previous := e.state.Automations[i]
@@ -222,12 +222,12 @@ func (e *Engine) fireAutomationLocked(i int, now time.Time) error {
 			preparationErr = errors.New("automation session is unavailable")
 		} else if e.runs[a.SessionID] != nil {
 			return errors.New("automation session is busy")
-		} else if !e.loadedSessions[a.SessionID] {
+		} else if !e.transcripts.Loaded(a.SessionID) {
 			// Slash commands inspect the goal before ordinary message admission.
 			preparationErr = e.ensureSessionDataLocked(a.SessionID)
 		}
 	}
-	r := contracts.AutomationRun{ID: id("automation-run"), AutomationID: a.ID, Status: "running", StartedAt: now}
+	r := contracts.AutomationRun{ID: contracts.NewID("automation-run"), AutomationID: a.ID, Status: "running", StartedAt: now}
 	if !a.Continuous || a.SessionID == "" {
 		session, err := e.newSessionLocked(a.ProjectID, a.Name, "")
 		preparationErr = err

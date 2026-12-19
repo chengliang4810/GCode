@@ -76,7 +76,7 @@ func TestNamingUsesSelectedModeAcrossProtocols(t *testing.T) {
 					t.Fatalf("naming changed execution model or repeated: %+v", after.Sessions[0])
 				}
 				core.mu.Lock()
-				for _, message := range core.history[after.Sessions[0].ID] {
+				for _, message := range core.transcripts[after.Sessions[0].ID].History {
 					if message.Text == "真实模型标题" {
 						t.Error("naming contaminated Agent history")
 					}

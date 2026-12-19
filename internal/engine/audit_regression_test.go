@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	sessions "gcode/internal/session"
 	"os"
 	"path/filepath"
 	"sync"
@@ -40,7 +41,7 @@ func TestStreamTextRetainsSnapshotsAndResetsAfterRetry(t *testing.T) {
 
 func TestPublishedSnapshotsRetainIndependentSubscriberOwnership(t *testing.T) {
 	core := &Engine{
-		loadedSessions: map[string]bool{"session": true},
+		transcripts: sessions.Transcripts{"session": {}},
 		state: contracts.Snapshot{
 			Sessions: []contracts.Session{{ID: "session", Title: "original"}},
 			Messages: map[string][]contracts.Message{"session": {{ID: "message", Blocks: []contracts.Block{{Kind: "text", Text: "original"}}}}},

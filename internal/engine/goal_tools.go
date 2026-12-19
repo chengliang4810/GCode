@@ -82,7 +82,7 @@ func (e *Engine) goalTool(ctx context.Context, sessionID string, run *activeRun,
 		if err := input.Validate(); err != nil {
 			return empty, err
 		}
-		next = goals.New(id("goal"), input, now)
+		next = goals.New(contracts.NewID("goal"), input, now)
 		next.ActiveSince = &now
 	case "update_goal":
 		if previous == nil {

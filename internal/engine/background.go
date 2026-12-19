@@ -57,7 +57,7 @@ func (e *Engine) updateBackground(ctx context.Context, command contracts.ChangeB
 	case contracts.InstallBackground:
 		event = contracts.EventBackgroundInstall
 		rootID := e.storage.ActiveRootID()
-		key := id("background") + "." + format
+		key := contracts.NewID("background") + "." + format
 		directory, err := e.storage.Resolve(rootID)
 		if err != nil {
 			return err

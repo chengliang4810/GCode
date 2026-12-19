@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	sessions "gcode/internal/session"
 	"testing"
 
 	"gcode/internal/contracts"
@@ -23,7 +24,7 @@ func bodyState() contracts.Snapshot {
 // 没有会话 scope 的订阅者收不到正文：帧必须说“没带”，不能给出一个会被读成
 // “所有会话都空了”的空 map。
 func TestUnscopedSnapshotFrameDeclaresMissingBodies(t *testing.T) {
-	core := &Engine{state: bodyState(), loadedSessions: map[string]bool{"s_1": true}}
+	core := &Engine{state: bodyState(), transcripts: sessions.Transcripts{"s_1": {}}}
 	unscoped := observeState(t, core)
 	scoped := observeState(t, core, "s_1")
 	<-unscoped

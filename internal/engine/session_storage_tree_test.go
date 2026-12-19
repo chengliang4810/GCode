@@ -27,7 +27,7 @@ func appendHistoryTurn(t *testing.T, core *Engine, session contracts.Session, te
 	visible := core.state.Messages[session.ID]
 	input := visible[len(visible)-1].ID
 	core.appendTaskInputLocked(session, model.Message{Role: "user", Text: text, SourceText: text, UserInput: true, InputIDs: []string{input}})
-	reply := id("message")
+	reply := contracts.NewID("message")
 	core.state.Messages[session.ID] = append(visible, contracts.Message{ID: reply, SessionID: session.ID, Role: "assistant", CreatedAt: time.Now(), Blocks: []contracts.Block{{Kind: "text", Text: answer}}})
 	core.appendTaskInputLocked(session, model.Message{Role: "assistant", Text: answer})
 	if err := core.persistLocked(session.ID); err != nil {
@@ -88,7 +88,7 @@ func TestSessionTreeMultipleBranchesSurviveRestart(t *testing.T) {
 	}
 	core = openStorageTestCore(t, home)
 	requireHistoryNode(t, core, session.ID, alternate, 6)
-	if core.loadedSessions[session.ID] {
+	if core.transcripts.Loaded(session.ID) {
 		t.Fatal("tree read pinned an evicted body")
 	}
 	for _, check := range []struct {
@@ -126,7 +126,7 @@ func TestSessionTreeUserNodeRetainsSummaryAndExcludesLaterExecution(t *testing.T
 	release := pinSessionView(t, core, session.ID)
 	defer release()
 	core.mu.Lock()
-	core.context[session.ID] = []model.Message{{Role: "user", Summary: true, Text: "compressed initial exchange"}}
+	core.transcripts[session.ID].Context = []model.Message{{Role: "user", Summary: true, Text: "compressed initial exchange"}}
 	core.appendUserLocked(session.ID, "next request")
 	request := core.state.Messages[session.ID][2].ID
 	core.appendTaskInputLocked(session, model.Message{Role: "user", Text: "next request", SourceText: "next request", UserInput: true, InputIDs: []string{request}})
@@ -189,7 +189,7 @@ func TestSessionTreeNavigationRollbackAndBusyState(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireHistoryNode(t, core, session.ID, current, 2)
-	if len(core.history[session.ID]) != 2 || len(core.context[session.ID]) != 2 || len(core.state.Messages[session.ID]) != 2 {
+	if len(core.transcripts[session.ID].History) != 2 || len(core.transcripts[session.ID].Context) != 2 || len(core.state.Messages[session.ID]) != 2 {
 		t.Fatal("rejected navigation changed the live conversation")
 	}
 	if err := core.SwitchSessionNode(ctx, session.ID, input); err != nil {

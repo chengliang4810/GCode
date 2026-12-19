@@ -66,7 +66,11 @@ func (e *Engine) writeHookTranscriptOnce(sessionID string) (string, error) {
 	appendable := statErr == nil && info.Mode().IsRegular() && cached.root == root &&
 		cached.redactionKey == redactionKey && sameCachedFile(cached.file, info)
 	e.mu.Lock()
-	source := e.history[sessionID]
+	if err := e.ensureSessionDataLocked(sessionID); err != nil {
+		e.mu.Unlock()
+		return "", err
+	}
+	source := e.transcripts[sessionID].History
 	from := 0
 	if len(source) < len(cached.history) {
 		appendable = false
@@ -86,6 +90,7 @@ func (e *Engine) writeHookTranscriptOnce(sessionID string) (string, error) {
 		from = 0
 	}
 	history := model.CloneMessages(source[from:])
+	e.evictIdleSessionsLocked()
 	e.mu.Unlock()
 	if appendable && len(history) == 0 {
 		return path, nil

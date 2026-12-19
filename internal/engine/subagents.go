@@ -8,6 +8,7 @@ import (
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	sessions "gcode/internal/session"
 	"gcode/internal/session/delegation"
 	"maps"
 	"path/filepath"
@@ -203,7 +204,7 @@ func (e *Engine) spawnSubagentLocked(
 	priorBlocks := parentMessage.Blocks
 	blockID := priorBlocks[at].ID
 	if parallel {
-		blockID = id("block")
+		blockID = contracts.NewID("block")
 	}
 	childID, _, err := e.reserveSessionLocked(parent.StorageRootID)
 	if err != nil {
@@ -226,10 +227,10 @@ func (e *Engine) spawnSubagentLocked(
 	}
 	priorDirty := maps.Clone(e.sessionDirty)
 	e.state.Sessions = append([]contracts.Session{child}, e.state.Sessions...)
-	e.loadedSessions[child.ID] = true
+	e.transcripts[child.ID] = &sessions.Transcript{}
 	e.markSessionDirtyLocked(child.ID, parentID)
-	e.history[child.ID] = []model.Message{{Role: "user", Text: prompt}}
-	e.context[child.ID] = model.CloneMessages(e.history[child.ID])
+	e.transcripts[child.ID].History = []model.Message{{Role: "user", Text: prompt}}
+	e.transcripts[child.ID].Context = model.CloneMessages(e.transcripts[child.ID].History)
 	e.appendUserLocked(child.ID, prompt)
 	block := contracts.Block{ID: blockID, Kind: "subagent", Subagent: &contracts.Subagent{
 		ID: child.ID, SessionID: child.ID, Name: profile.Name, Task: child.Title,
@@ -251,10 +252,8 @@ func (e *Engine) spawnSubagentLocked(
 		parentMessage.Blocks = priorBlocks
 		e.state.Sessions = e.state.Sessions[1:]
 		e.state.Sessions[e.sessionIndex(parentID)].RunningSubagents = priorCount
-		delete(e.history, child.ID)
-		delete(e.context, child.ID)
 		delete(e.state.Messages, child.ID)
-		delete(e.loadedSessions, child.ID)
+		delete(e.transcripts, child.ID)
 		delete(e.sessionRecords, child.ID)
 		e.sessionDirty = priorDirty
 		e.releaseEmptySessionDirectories(child)
@@ -266,15 +265,6 @@ func (e *Engine) spawnSubagentLocked(
 	e.updateRunningSubagentsLocked(parentID)
 	e.publishLocked(contracts.Event{Kind: contracts.EventSubagentStarted, SessionID: parentID})
 	return child, startedRun, nil
-}
-
-func finalReply(history []model.Message) string {
-	for i := len(history) - 1; i >= 0; i-- {
-		if history[i].Role == "assistant" && len(history[i].Calls) == 0 && history[i].Text != "" {
-			return history[i].Text
-		}
-	}
-	return ""
 }
 
 func subagentResult(sessionID, reply string, err error) string {

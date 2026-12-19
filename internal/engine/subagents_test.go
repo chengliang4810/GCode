@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	sessions "gcode/internal/session"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -377,8 +378,8 @@ func TestSubagentRestartAndForkRebuildExecutionState(t *testing.T) {
 	child.ID, child.SubagentType, child.ParentSessionID = childID, "Explore", parent.ID
 	child.Status = contracts.Working
 	core.state.Sessions = append(core.state.Sessions, child)
-	core.loadedSessions[child.ID] = true
-	core.history[child.ID], core.context[child.ID] = []model.Message{}, []model.Message{}
+	core.transcripts[child.ID] = &sessions.Transcript{}
+	core.transcripts[child.ID].History, core.transcripts[child.ID].Context = []model.Message{}, []model.Message{}
 	core.state.Messages[child.ID] = []contracts.Message{}
 	core.state.Sessions[0].RunningSubagents = 1
 	core.state.Messages[parent.ID] = []contracts.Message{{
@@ -474,7 +475,7 @@ func TestSubagentStartupFailureDoesNotLeaveAnOrphanRun(t *testing.T) {
 	if len(core.state.Runs) != 0 || len(core.state.Sessions) != 1 || len(core.runs) != 1 {
 		t.Fatalf("failed startup left an orphan execution: runs=%+v sessions=%+v", core.state.Runs, core.state.Sessions)
 	}
-	if len(core.loadedSessions) != 1 || !core.loadedSessions[parent.ID] {
+	if len(core.transcripts) != 1 || !core.transcripts.Loaded(parent.ID) {
 		t.Fatal("failed startup left an orphan loaded-session identity")
 	}
 	entries, err := os.ReadDir(filepath.Join(core.storage.Directory(), "sessions"))

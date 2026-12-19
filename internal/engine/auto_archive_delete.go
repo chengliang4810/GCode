@@ -92,11 +92,8 @@ func (e *Engine) deleteConversationsLocked(ids []string, now time.Time) error {
 	for _, job := range jobs {
 		key := job.id
 		e.cancelNamingLocked(key)
-		delete(e.history, key)
-		delete(e.context, key)
-		delete(e.prompts, key)
 		delete(e.taskModels, key)
-		delete(e.loadedSessions, key)
+		delete(e.transcripts, key)
 		delete(e.sessionDirty, key)
 		if e.performance.encoding != nil {
 			delete(e.performance.encoding.sessions, key)

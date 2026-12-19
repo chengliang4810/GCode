@@ -40,13 +40,13 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 	if _, err := e.bindModelLocked(target.provider, target.model); err != nil {
 		return err
 	}
-	history := model.CloneMessages(e.context[sessionID])
-	prompt := model.ClonePrompt(e.prompts[sessionID])
+	history := model.CloneMessages(e.transcripts[sessionID].Context)
+	prompt := model.ClonePrompt(e.transcripts[sessionID].Prompt)
 	if len(history) < 2 {
 		return errors.New("not enough history to compact")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	run := &activeRun{general: config.Settings.General, id: id("run"), cancel: cancel, compacting: true, model: target.model, providers: providers,
+	run := &activeRun{general: config.Settings.General, id: contracts.NewID("run"), cancel: cancel, compacting: true, model: target.model, providers: providers,
 		selection: contracts.ModelSelection{ModelID: session.ModelID, Reasoning: session.ReasoningLevel}}
 	hookRules := contracts.CloneHookRules(e.state.Settings.Hooks)
 	profileSnapshot := contracts.CloneSubagentProfiles(e.state.Settings.Subagents)
@@ -103,12 +103,12 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 		e.mu.Lock()
 		defer e.mu.Unlock()
 		defer e.evictIdleSessionsLocked()
-		previousContext, previousHistory := e.context[sessionID], e.history[sessionID]
+		previousContext, previousHistory := e.transcripts[sessionID].Context, e.transcripts[sessionID].History
 		previousUsage := e.state.ContextUsage[sessionID]
 		if err == nil {
 			e.state.ContextUsage[sessionID] = contracts.ContextUsage{Window: previousUsage.Window}
-			e.context[sessionID] = append(model.CloneMessages(compacted), model.CloneMessages(startupContext)...)
-			e.history[sessionID] = append(e.history[sessionID], model.CloneMessages(startupContext)...)
+			e.transcripts[sessionID].Context = append(model.CloneMessages(compacted), model.CloneMessages(startupContext)...)
+			e.transcripts[sessionID].History = append(e.transcripts[sessionID].History, model.CloneMessages(startupContext)...)
 		}
 		if index := e.sessionIndex(sessionID); index >= 0 {
 			e.state.Sessions[index].Status = contracts.Idle
@@ -143,11 +143,11 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 				label = "上下文压缩未完成：" + err.Error()
 			}
 		}
-		e.state.Messages[sessionID] = append(e.state.Messages[sessionID], contracts.Message{ID: id("message"), SessionID: sessionID, TurnID: run.id, Role: "assistant", CreatedAt: time.Now(), Blocks: []contracts.Block{{ID: id("block"), Kind: "text", Text: label}}})
+		e.state.Messages[sessionID] = append(e.state.Messages[sessionID], contracts.Message{ID: contracts.NewID("message"), SessionID: sessionID, TurnID: run.id, Role: "assistant", CreatedAt: time.Now(), Blocks: []contracts.Block{{ID: contracts.NewID("block"), Kind: "text", Text: label}}})
 		delete(e.runs, sessionID)
 		persistErr := e.persistLocked(sessionID)
 		if persistErr != nil {
-			e.context[sessionID], e.history[sessionID] = previousContext, previousHistory
+			e.transcripts[sessionID].Context, e.transcripts[sessionID].History = previousContext, previousHistory
 			e.state.ContextUsage[sessionID] = previousUsage
 			e.state.Messages[sessionID][len(e.state.Messages[sessionID])-1].Blocks[0].Text = "Context compaction could not be saved: " + persistErr.Error()
 			if e.chinese() {
@@ -229,13 +229,13 @@ func (m sessionModel) prepareRequest(ctx context.Context, req model.Request, ove
 	if err := ctx.Err(); err != nil {
 		return req, err
 	}
-	previous, history := e.context[m.sessionID], e.history[m.sessionID]
+	previous, history := e.transcripts[m.sessionID].Context, e.transcripts[m.sessionID].History
 	usage := e.state.ContextUsage[m.sessionID]
 	e.state.ContextUsage[m.sessionID] = contracts.ContextUsage{Window: usage.Window}
-	e.context[m.sessionID] = model.CloneMessages(req.History)
-	e.history[m.sessionID] = append(history, startup...)
+	e.transcripts[m.sessionID].Context = model.CloneMessages(req.History)
+	e.transcripts[m.sessionID].History = append(history, startup...)
 	if err := e.persistLocked(m.sessionID); err != nil {
-		e.context[m.sessionID], e.history[m.sessionID] = previous, history
+		e.transcripts[m.sessionID].Context, e.transcripts[m.sessionID].History = previous, history
 		e.state.ContextUsage[m.sessionID] = usage
 		return req, err
 	}

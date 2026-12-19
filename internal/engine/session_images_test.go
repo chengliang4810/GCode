@@ -57,8 +57,8 @@ func TestSessionImagesShareWithinRootAndCopyAcrossRoots(t *testing.T) {
 		core.mu.Unlock()
 		t.Fatal(err)
 	}
-	core.history[parent.ID] = []model.Message{{Role: "user", Text: "read image", UserInput: true, Images: []model.Image{imageFixture(visible)}}}
-	core.context[parent.ID] = model.CloneMessages(core.history[parent.ID])
+	core.transcripts[parent.ID].History = []model.Message{{Role: "user", Text: "read image", UserInput: true, Images: []model.Image{imageFixture(visible)}}}
+	core.transcripts[parent.ID].Context = model.CloneMessages(core.transcripts[parent.ID].History)
 	err := core.persistLocked(parent.ID)
 	core.mu.Unlock()
 	if err != nil {
@@ -131,8 +131,8 @@ func TestSessionImageIndexFailurePreservesCommittedObjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	save := func(raw []byte) error {
-		core.history[session.ID] = []model.Message{{Role: "user", Images: []model.Image{imageFixture(raw)}}}
-		core.context[session.ID] = model.CloneMessages(core.history[session.ID])
+		core.transcripts[session.ID].History = []model.Message{{Role: "user", Images: []model.Image{imageFixture(raw)}}}
+		core.transcripts[session.ID].Context = model.CloneMessages(core.transcripts[session.ID].History)
 		return core.persistLocked(session.ID)
 	}
 	a, b := []byte("old"), []byte("new")
@@ -178,14 +178,14 @@ func TestSessionImageCommitProtectsConcurrentLastRelease(t *testing.T) {
 	core.mu.Lock()
 	parent := newTestSession(t, core, "", "first owner")
 	raw := []byte("shared while committing")
-	core.history[parent.ID] = []model.Message{{Role: "user", Images: []model.Image{imageFixture(raw)}}}
+	core.transcripts[parent.ID].History = []model.Message{{Role: "user", Images: []model.Image{imageFixture(raw)}}}
 	if err := core.persistLocked(parent.ID); err != nil {
 		core.mu.Unlock()
 		t.Fatal(err)
 	}
 	child := newTestSession(t, core, "", "next owner")
 	hash := core.sessionImages[parent.ID].Hashes[0]
-	core.history[child.ID] = []model.Message{{Role: "user", Images: []model.Image{{MIME: "image/png", BlobSHA256: hash, BlobSize: int64(len(raw))}}}}
+	core.transcripts[child.ID].History = []model.Message{{Role: "user", Images: []model.Image{{MIME: "image/png", BlobSHA256: hash, BlobSize: int64(len(raw))}}}}
 	writing, deleting := make(chan struct{}), make(chan struct{})
 	deleted := make(chan error, 1)
 	go func() {
@@ -236,8 +236,8 @@ func TestSessionImageDamageKeepsTranscriptReadableAndStopsModel(t *testing.T) {
 				t.Fatal(err)
 			}
 			core.appendUserLocked(id, "readable history")
-			core.history[id] = []model.Message{{Role: "user", Text: "readable history", Images: []model.Image{imageFixture(raw)}}}
-			core.context[id] = model.CloneMessages(core.history[id])
+			core.transcripts[id].History = []model.Message{{Role: "user", Text: "readable history", Images: []model.Image{imageFixture(raw)}}}
+			core.transcripts[id].Context = model.CloneMessages(core.transcripts[id].History)
 			err := core.persistLocked(id)
 			core.mu.Unlock()
 			if err != nil {
@@ -303,7 +303,7 @@ func TestSessionImageCleanupResumesAfterRootReturns(t *testing.T) {
 	core.mu.Lock()
 	session := newTestSession(t, core, "", "offline")
 	pixels := []byte("old root image")
-	core.history[session.ID] = []model.Message{{Role: "user", Images: []model.Image{imageFixture(pixels)}}}
+	core.transcripts[session.ID].History = []model.Message{{Role: "user", Images: []model.Image{imageFixture(pixels)}}}
 	err := core.persistLocked(session.ID)
 	core.mu.Unlock()
 	if err != nil {

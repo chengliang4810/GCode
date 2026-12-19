@@ -57,7 +57,7 @@ func (e *Engine) createTerminalLocked(command contracts.CreateTerminal) error {
 	}
 	terminalID := command.ID
 	if terminalID == "" {
-		terminalID = id("terminal")
+		terminalID = contracts.NewID("terminal")
 	} else if suffix, ok := strings.CutPrefix(terminalID, "terminal_"); !ok || len(suffix) != 26 || strings.ContainsFunc(suffix, func(r rune) bool {
 		return (r < 'A' || r > 'Z') && (r < '2' || r > '7')
 	}) {

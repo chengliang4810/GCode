@@ -50,7 +50,7 @@ func (e *Engine) prepareViewedSession(ctx context.Context, id string) error {
 			return err
 		}
 		index := e.sessionIndex(id)
-		if index < 0 || e.loadedSessions[id] {
+		if index < 0 || e.transcripts.Loaded(id) {
 			e.mu.Unlock()
 			return nil
 		}
@@ -80,7 +80,7 @@ func (e *Engine) prepareViewedSession(ctx context.Context, id string) error {
 		}
 		index = e.sessionIndex(id)
 		current := index >= 0 && e.sessionRecords[id] == record
-		if current && !e.loadedSessions[id] {
+		if current && !e.transcripts.Loaded(id) {
 			if err != nil {
 				e.state.Sessions[index].StorageError = err.Error()
 			} else {
@@ -121,7 +121,7 @@ func (e *Engine) releaseSessionDataLocked(ids []string) {
 }
 
 func (e *Engine) evictIdleSessionsLocked() {
-	for id := range e.loadedSessions {
+	for id := range e.transcripts {
 		if _, dirty := e.sessionDirty[id]; dirty {
 			continue
 		}
@@ -161,10 +161,7 @@ func (e *Engine) evictSessionLocked(id string) {
 	e.performance.hookMu.Lock()
 	delete(e.performance.hookTranscripts, id)
 	e.performance.hookMu.Unlock()
-	delete(e.loadedSessions, id)
-	delete(e.history, id)
-	delete(e.context, id)
-	delete(e.prompts, id)
+	delete(e.transcripts, id)
 	delete(e.state.Messages, id)
 	for i := range e.state.Runs {
 		if e.state.Runs[i].SessionID == id {

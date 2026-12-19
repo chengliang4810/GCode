@@ -50,7 +50,7 @@ func (e *Engine) ImportAttachments(ctx context.Context, request contracts.Attach
 		}
 		if file.Reference {
 			attachments[index] = contracts.Attachment{
-				ID: id("attachment"), Name: file.Name, LocalPath: file.Path, Size: file.Size, Status: "ready",
+				ID: contracts.NewID("attachment"), Name: file.Name, LocalPath: file.Path, Size: file.Size, Status: "ready",
 			}
 			continue
 		}
@@ -110,7 +110,7 @@ func (e *Engine) ImportAttachments(ctx context.Context, request contracts.Attach
 			return err
 		}
 		for _, file := range staged {
-			key := id("attachment")
+			key := contracts.NewID("attachment")
 			// Keep common file extensions so agent tools can select the right reader.
 			if ext := filepath.Ext(file.name); managedResourceComponent(ext) {
 				key += ext
@@ -290,7 +290,7 @@ func (e *Engine) inputMessageLocked(text string, attachments []contracts.Attachm
 
 // The transaction gate keeps the attachment catalog stable during resource I/O.
 func (e *Engine) inputMessage(text string, attachments []contracts.Attachment) (model.Message, error) {
-	message := model.Message{Role: "user", Text: text, UserInput: true, InputIDs: []string{id("input")}}
+	message := model.Message{Role: "user", Text: text, UserInput: true, InputIDs: []string{contracts.NewID("input")}}
 	if len(attachments) > contracts.MaxAttachmentCount {
 		return message, errors.New("too many attachments")
 	}
@@ -383,7 +383,7 @@ func (e *Engine) attachmentReferencedLocked(ctx context.Context, attachmentID st
 		if slices.Contains(refs.Attachments, attachmentID) || slices.Contains(refs.Queued, attachmentID) {
 			return true, nil
 		}
-		if _, dirty := e.sessionDirty[session.ID]; !dirty || !e.loadedSessions[session.ID] {
+		if _, dirty := e.sessionDirty[session.ID]; !dirty || !e.transcripts.Loaded(session.ID) {
 			continue
 		}
 		if len(attachmentIDsInRecord(e.liveCleanupRecordLocked(session.ID), []string{attachmentID})) > 0 {
@@ -394,7 +394,7 @@ func (e *Engine) attachmentReferencedLocked(ctx context.Context, attachmentID st
 }
 
 func (e *Engine) liveCleanupRecordLocked(sessionID string) sessionDisk {
-	disk := sessionDisk{Messages: e.state.Messages[sessionID], History: e.history[sessionID], Context: e.context[sessionID]}
+	disk := sessionDisk{Messages: e.state.Messages[sessionID], History: e.transcripts[sessionID].History, Context: e.transcripts[sessionID].Context}
 	for _, run := range e.state.Runs {
 		if run.SessionID == sessionID {
 			disk.Runs = append(disk.Runs, run)

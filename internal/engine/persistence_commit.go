@@ -56,8 +56,7 @@ func (e *Engine) preparePersistenceLocked(required []string, readLive bool) *Eng
 	state.Terminals = slices.Clone(state.Terminals)
 	writer := &Engine{
 		storage: e.storage, state: state,
-		history: e.history, context: e.context,
-		prompts: e.prompts, loadedSessions: e.loadedSessions,
+		transcripts:    e.transcripts,
 		sessionRecords: e.sessionRecords, sessionImages: e.sessionImages, imageGarbage: e.imageGarbage,
 		toolOutputRefs: e.toolOutputRefs, pendingSessionCleanup: e.pendingSessionCleanup,
 		sessionDirty: e.sessionDirty,

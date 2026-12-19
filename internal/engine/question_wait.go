@@ -19,7 +19,7 @@ func (e *Engine) askQuestion(ctx context.Context, sessionID string, run *activeR
 	index := run.reply.Index
 	if index >= len(messages) || messages[index].ID != run.reply.ID {
 		index = len(messages)
-		messages = append(messages, contracts.Message{ID: id("message"), SessionID: sessionID, TurnID: run.id, Role: "assistant", CreatedAt: time.Now()})
+		messages = append(messages, contracts.Message{ID: contracts.NewID("message"), SessionID: sessionID, TurnID: run.id, Role: "assistant", CreatedAt: time.Now()})
 	}
 	if run.question != nil {
 		e.mu.Unlock()
@@ -30,7 +30,7 @@ func (e *Engine) askQuestion(ctx context.Context, sessionID string, run *activeR
 		e.mu.Unlock()
 		return nil, context.Canceled
 	}
-	pending := session.Ask(&messages[index], index, id("question"), pages)
+	pending := session.Ask(&messages[index], index, contracts.NewID("question"), pages)
 	e.state.Messages[sessionID] = messages
 	e.state.Sessions[at].Status = contracts.AwaitingInput
 	if err := e.persistLocked(sessionID); err != nil {

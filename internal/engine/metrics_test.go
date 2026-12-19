@@ -2,6 +2,7 @@ package engine
 
 import (
 	"encoding/json"
+	sessions "gcode/internal/session"
 	"os"
 	"path/filepath"
 	"testing"
@@ -23,7 +24,7 @@ func TestExecutionMetricsPersistWithoutReopeningHistory(t *testing.T) {
 	start := time.Date(2026, 11, 13, 0, 0, 0, 0, time.UTC)
 	finish := start.Add(2500 * time.Millisecond)
 	core.mu.Lock()
-	core.loadedSessions[session.ID] = true
+	core.transcripts[session.ID] = &sessions.Transcript{}
 	core.state.Messages[session.ID] = []contracts.Message{{ID: "reply", SessionID: session.ID, TurnID: "run", Role: "assistant", ModelID: "p/m", Blocks: []contracts.Block{
 		{ID: "tool", Kind: "tool", Tool: &contracts.ToolCall{ID: "tool", Kind: contracts.ToolExec, Status: "completed", StartedAt: start, FinishedAt: &finish}},
 	}}}
@@ -61,7 +62,7 @@ func TestExecutionMetricsPersistWithoutReopeningHistory(t *testing.T) {
 	}
 	reopened := openStorageTestCore(t, home)
 	defer reopened.Close()
-	if reopened.loadedSessions[session.ID] {
+	if reopened.transcripts.Loaded(session.ID) {
 		t.Fatal("restart eagerly loaded historical messages")
 	}
 	if err = os.Rename(recordPath, recordPath+".hidden"); err != nil {
@@ -105,19 +106,19 @@ func TestDelegatedMetricsUpdateUnloadedParent(t *testing.T) {
 	core.state.Sessions[childIndex].ParentSessionID = parent.ID
 	core.state.Sessions[childIndex].ParentRunID = "parent-turn"
 	core.state.Sessions[childIndex].SubagentType = "Explore"
-	core.loadedSessions[parent.ID] = true
+	core.transcripts[parent.ID] = &sessions.Transcript{}
 	core.state.Messages[parent.ID] = nil
 	core.state.ModelRequests = append(core.state.ModelRequests, contracts.ModelRequest{ID: "parent-req", SessionID: parent.ID, TurnID: "parent-turn", Usage: model.Usage{Known: true, Input: 100}})
 	err = core.persistLocked(parent.ID, child.ID)
 	if err == nil {
 		delete(core.state.Messages, parent.ID)
-		core.loadedSessions[parent.ID] = false
+		delete(core.transcripts, parent.ID)
 		core.state.Messages[child.ID] = nil
 		core.state.ModelRequests = append(core.state.ModelRequests, contracts.ModelRequest{ID: "child-req", SessionID: child.ID, TurnID: "child-turn", Usage: model.Usage{Known: true, Input: 20}})
 		err = core.persistLocked(child.ID)
 	}
 	stats := core.state.Metrics[parent.ID]
-	parentLoaded := core.loadedSessions[parent.ID]
+	parentLoaded := core.transcripts.Loaded(parent.ID)
 	core.mu.Unlock()
 	if err != nil {
 		t.Fatal(err)
@@ -149,8 +150,8 @@ func TestStatisticsCommitOnlyWithTheirSessionRecords(t *testing.T) {
 	bad, good := core.state.Sessions[0], core.state.Sessions[1]
 	start := time.Now().Add(-time.Minute)
 	core.mu.Lock()
-	core.loadedSessions[bad.ID] = true
-	core.loadedSessions[good.ID] = true
+	core.transcripts[bad.ID] = &sessions.Transcript{}
+	core.transcripts[good.ID] = &sessions.Transcript{}
 	core.state.Messages[bad.ID] = []contracts.Message{{ID: "bad-initial", SessionID: bad.ID, Role: "assistant", CreatedAt: start, Usage: contracts.Usage{InputTokens: 10}}}
 	core.state.Messages[good.ID] = []contracts.Message{{ID: "good-initial", SessionID: good.ID, Role: "assistant", CreatedAt: start, Usage: contracts.Usage{InputTokens: 20}}}
 	core.state.ModelRequests = append(core.state.ModelRequests,
@@ -239,7 +240,7 @@ func TestDeletingDelegatedSessionRemovesItsSavedTotals(t *testing.T) {
 	core.state.Sessions[core.sessionIndex(child.ID)].ParentSessionID = parent.ID
 	core.state.Sessions[core.sessionIndex(child.ID)].ParentRunID = "turn"
 	core.state.Sessions[core.sessionIndex(child.ID)].SubagentType = "Explore"
-	core.loadedSessions[parent.ID] = true
+	core.transcripts[parent.ID] = &sessions.Transcript{}
 	core.state.Messages[parent.ID] = nil
 	core.state.Messages[child.ID] = nil
 	core.state.ModelRequests = append(core.state.ModelRequests,

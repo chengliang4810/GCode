@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	sessions "gcode/internal/session"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -240,7 +241,7 @@ func TestSubagentResultStorageFailureKeepsOriginalReply(t *testing.T) {
 		if err := core.ensureSessionDataLocked(session.ID); err != nil {
 			t.Fatal(err)
 		}
-		if finalReply(core.history[session.ID]) != full {
+		if sessions.FinalReply(core.transcripts[session.ID].History) != full {
 			t.Fatal("storage failure discarded the original child result")
 		}
 		if session.LastOutcome != "failed" {

@@ -153,7 +153,7 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 		if send.Delivery == "" {
 			send.Delivery = contracts.DeliveryFollowUp
 		}
-		e.state.Queue = append(e.state.Queue, contracts.QueuedMessage{ID: id("queue"), RequestID: send.RequestID, SessionID: sessionID, Text: send.Text, Prompt: prompt, Delivery: send.Delivery, Attachments: slices.Clone(send.Attachments), Annotations: slices.Clone(send.Annotations), DeviceID: send.DeviceID, Branch: send.Branch, WorktreeID: send.WorktreeID, ModelID: session.ModelID, ReasoningLevel: session.ReasoningLevel, CreatedAt: time.Now()})
+		e.state.Queue = append(e.state.Queue, contracts.QueuedMessage{ID: contracts.NewID("queue"), RequestID: send.RequestID, SessionID: sessionID, Text: send.Text, Prompt: prompt, Delivery: send.Delivery, Attachments: slices.Clone(send.Attachments), Annotations: slices.Clone(send.Annotations), DeviceID: send.DeviceID, Branch: send.Branch, WorktreeID: send.WorktreeID, ModelID: session.ModelID, ReasoningLevel: session.ReasoningLevel, CreatedAt: time.Now()})
 		if err := e.persistLocked(session.ID); err != nil {
 			return err
 		}
@@ -178,11 +178,11 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 	e.appendTaskInputLocked(session, message)
 	user := &messages[len(messages)-1]
 	for _, attachment := range send.Attachments {
-		user.Blocks = append(user.Blocks, contracts.Block{ID: id("block"), Kind: "attachment", Attachment: &attachment})
+		user.Blocks = append(user.Blocks, contracts.Block{ID: contracts.NewID("block"), Kind: "attachment", Attachment: &attachment})
 	}
 	for _, item := range send.Annotations {
 		annotation := item.Bounded()
-		user.Blocks = append(user.Blocks, contracts.Block{ID: id("block"), Kind: "annotation", Annotation: &annotation})
+		user.Blocks = append(user.Blocks, contracts.Block{ID: contracts.NewID("block"), Kind: "annotation", Annotation: &annotation})
 	}
 	initialTitle := session.SetInitialTitle(contracts.DisplayPrompt(send.Text))
 	if err := e.startLocked(session, send.RequestID); err != nil {
@@ -198,12 +198,11 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 }
 
 func (e *Engine) appendTaskInputLocked(session contracts.Session, message model.Message) {
-	e.history[session.ID] = append(e.history[session.ID], message)
-	e.context[session.ID] = append(e.context[session.ID], message)
+	e.transcripts[session.ID].Append(message)
 }
 
 func (e *Engine) appendUserLocked(sessionID, text string) {
-	message := contracts.Message{ID: id("message"), SessionID: sessionID, Role: "user", CreatedAt: time.Now(), Blocks: []contracts.Block{{ID: id("block"), Kind: "text", Text: text}}}
+	message := contracts.Message{ID: contracts.NewID("message"), SessionID: sessionID, Role: "user", CreatedAt: time.Now(), Blocks: []contracts.Block{{ID: contracts.NewID("block"), Kind: "text", Text: text}}}
 	e.state.Messages[sessionID] = append(e.state.Messages[sessionID], message)
 }
 
@@ -229,8 +228,7 @@ func resolveConfiguredModel(providers []model.Provider, key string) (model.Provi
 }
 
 func (e *Engine) resumeTurnLocked(session contracts.Session, requestID string) error {
-	e.history[session.ID] = closeInterruptedCalls(e.history[session.ID])
-	e.context[session.ID] = closeInterruptedCalls(e.context[session.ID])
+	e.transcripts[session.ID].Interrupt()
 	e.appendTaskInputLocked(session, model.Message{Role: "user", Text: "Continue from the saved state. Inspect any uncertain effects before retrying. Do not repeat completed actions."})
 	return e.startLocked(session, requestID)
 }
@@ -301,7 +299,7 @@ func (e *Engine) startRunWithModelLocked(
 	runCtx, cancel := context.WithCancel(ctx)
 	run := &activeRun{
 		general: config.Settings.General,
-		cancel:  cancel, id: id("run"),
+		cancel:  cancel, id: contracts.NewID("run"),
 		done: make(chan struct{}), subagent: child,
 		selection: contracts.ModelSelection{ModelID: session.ModelID, Reasoning: session.ReasoningLevel},
 		model:     target.model, providers: providers,
@@ -328,7 +326,7 @@ func (e *Engine) startRunWithModelLocked(
 		e.state.Sessions[index].ModelID = session.ModelID
 		e.state.Sessions[index].ReasoningLevel = session.ReasoningLevel
 	}
-	priorHistory, priorContext := e.history[session.ID], e.context[session.ID]
+	priorHistory, priorContext := e.transcripts[session.ID].History, e.transcripts[session.ID].Context
 	priorDirty := maps.Clone(e.sessionDirty)
 	priorRunCount := len(e.state.Runs)
 	e.state.Sessions[index].Status = contracts.Working
@@ -339,16 +337,14 @@ func (e *Engine) startRunWithModelLocked(
 		goal.ActiveSince, goal.LastSeenAt, goal.UpdatedAt = &now, now, now
 	}
 	e.state.Runs = append(e.state.Runs, contracts.Run{ID: run.id, SessionID: session.ID, RequestID: requestID, Status: contracts.RunStatusRunning, StartedAt: time.Now()})
-	e.history[session.ID] = closeInterruptedCalls(e.history[session.ID])
-	e.context[session.ID] = closeInterruptedCalls(e.context[session.ID])
-	run.sideChatHistory = throughLatestHumanInput(e.history[session.ID])
-	run.sideChatContext = throughLatestHumanInput(e.context[session.ID])
-	history := model.CloneMessages(e.context[session.ID])
+	e.transcripts[session.ID].Interrupt()
+	run.sideChat = e.transcripts[session.ID].SideChatBoundary()
+	history := model.CloneMessages(e.transcripts[session.ID].Context)
 	if err := e.persistLocked(session.ID); err != nil {
 		delete(e.runs, session.ID)
 		e.state.Sessions[index] = priorSession
 		e.state.Runs = e.state.Runs[:priorRunCount]
-		e.history[session.ID], e.context[session.ID] = priorHistory, priorContext
+		e.transcripts[session.ID].History, e.transcripts[session.ID].Context = priorHistory, priorContext
 		e.sessionDirty = priorDirty
 		cancel()
 		return err
@@ -459,8 +455,7 @@ func (e *Engine) startRunWithModelLocked(
 				contextMessages := []model.Message{{Role: "user", Text: "<system-reminder>\n" + started.Context + "\n</system-reminder>"}}
 				history = append(model.CloneMessages(contextMessages), history...)
 				e.mu.Lock()
-				e.history[session.ID] = append(model.CloneMessages(contextMessages), e.history[session.ID]...)
-				e.context[session.ID] = append(model.CloneMessages(contextMessages), e.context[session.ID]...)
+				e.transcripts[session.ID].Prepend(contextMessages[0])
 				runErr = errors.Join(runErr, e.persistLocked(session.ID))
 				e.mu.Unlock()
 			}
@@ -475,18 +470,7 @@ func (e *Engine) startRunWithModelLocked(
 				CommitPreparedInput: func(input model.Message) error {
 					e.mu.Lock()
 					defer e.mu.Unlock()
-					for i := len(e.history[session.ID]) - 1; i >= 0; i-- {
-						if e.history[session.ID][i].UserInput {
-							e.history[session.ID][i] = input
-							break
-						}
-					}
-					for i := len(e.context[session.ID]) - 1; i >= 0; i-- {
-						if e.context[session.ID][i].UserInput {
-							e.context[session.ID][i] = input
-							break
-						}
-					}
+					e.transcripts[session.ID].ReplaceInput(input)
 					return e.persistLocked(session.ID)
 				},
 				Model: bound,
@@ -502,26 +486,24 @@ func (e *Engine) startRunWithModelLocked(
 				Record: func(message model.Message) error {
 					e.mu.Lock()
 					defer e.mu.Unlock()
-					history, executionContext := e.history[session.ID], e.context[session.ID]
-					e.history[session.ID] = append(e.history[session.ID], message)
-					e.context[session.ID] = append(e.context[session.ID], message)
+					history, executionContext := e.transcripts[session.ID].History, e.transcripts[session.ID].Context
+					e.transcripts[session.ID].Append(message)
 					if message.Role == "user" && len(message.InputIDs) == 1 {
 						if err := e.commitSteeringLocked(session.ID, run, message); err != nil {
-							e.history[session.ID], e.context[session.ID] = history, executionContext
+							e.transcripts[session.ID].History, e.transcripts[session.ID].Context = history, executionContext
 							return err
 						}
 						return nil
 					}
 					if message.Role == "tool" || len(message.Calls) > 0 {
 						if err := e.persistLocked(session.ID); err != nil {
-							e.history[session.ID], e.context[session.ID] = history, executionContext
+							e.transcripts[session.ID].History, e.transcripts[session.ID].Context = history, executionContext
 							return fmt.Errorf("cannot persist tool execution: %w", err)
 						}
 						return nil
 					}
 					if message.UserInput {
-						run.sideChatHistory = model.CloneMessages(e.history[session.ID])
-						run.sideChatContext = model.CloneMessages(e.context[session.ID])
+						run.sideChat = e.transcripts[session.ID].SideChatBoundary()
 					}
 					e.markSessionDirtyLocked(session.ID)
 					// Save nonterminal progress at a bounded cadence. Readers may
@@ -554,7 +536,7 @@ func (e *Engine) startRunWithModelLocked(
 			cancel()
 		}
 		e.mu.Lock()
-		run.output = finalReply(e.history[session.ID])
+		run.output = sessions.FinalReply(e.transcripts[session.ID].History)
 		captured := run.replyChanges
 		run.replyChanges = nil
 		e.mu.Unlock()
@@ -587,97 +569,11 @@ func (e *Engine) startRunWithModelLocked(
 		if child == nil {
 			e.finishGoalTurnLocked(run, runErr)
 		}
-		index := e.sessionIndex(session.ID)
-		if index >= 0 {
-			e.state.Sessions[index].Status = contracts.Idle
-			e.state.Sessions[index].LastOutcome = "completed"
-			e.state.Sessions[index].Unread = true
-			e.state.Sessions[index].UpdatedAt = time.Now()
-			if runErr != nil {
-				e.state.Sessions[index].LastOutcome = "failed"
-				if errors.Is(runErr, context.Canceled) {
-					e.state.Sessions[index].LastOutcome = "interrupted"
-				} else {
-					e.state.Sessions[index].Status = contracts.Errored
-				}
-			}
-		}
+		result := sessions.Outcome{SessionID: session.ID, RunID: run.id, ReplyID: run.reply.ID, OutputFile: run.outputFile,
+			Changes: fileChanges, At: time.Now(), Err: runErr}
 		var attempt *contracts.AutomationRun
-		for i := range e.state.Runs {
-			r := &e.state.Runs[i]
-			if r.ID == run.id {
-				// message.stop presets the reason while the run stops. Read it
-				// before this settlement overwrites it, so a user stop stays
-				// distinguishable from every other cancellation.
-				requested := r.FinishReason
-				now := time.Now()
-				r.FinishedAt = &now
-				r.DurationMS = now.Sub(r.StartedAt).Milliseconds()
-				r.Status = contracts.RunStatusCompleted
-				r.Compacting = false
-				r.FinishReason = contracts.FinishReasonStop
-				r.OutputFile = run.outputFile
-				if runErr != nil {
-					r.Status = contracts.RunStatusFailed
-					r.FinishReason = contracts.FinishReasonError
-					r.Error = runErr.Error()
-					if errors.Is(runErr, context.Canceled) {
-						r.Status = contracts.RunStatusInterrupted
-						r.FinishReason = contracts.FinishReasonCanceled
-						if requested == contracts.FinishReasonUserStop {
-							r.FinishReason = contracts.FinishReasonUserStop
-						}
-					}
-				}
-				attempt = e.settleRunAutomationLocked(r)
-			}
-		}
-		// A correction can be stopped before its first model response. Give
-		// its carried changes a reply row so they remain visible after settlement.
-		if len(fileChanges) > 0 && run.reply.ID == "" {
-			run.reply.ID = id("message")
-			e.state.Messages[session.ID] = append(e.state.Messages[session.ID], contracts.Message{
-				ID: run.reply.ID, SessionID: session.ID, TurnID: run.id, Role: "assistant", CreatedAt: time.Now(),
-			})
-		}
-		for i := range e.state.Messages[session.ID] {
-			message := &e.state.Messages[session.ID][i]
-			if message.Streaming {
-				message.FinishThinking(time.Now())
-			}
-			message.Streaming = false
-			if message.ID == run.reply.ID {
-				message.FileChanges = fileChanges
-			}
-			for j := range e.state.Messages[session.ID][i].Blocks {
-				tool := e.state.Messages[session.ID][i].Blocks[j].Tool
-				if question := e.state.Messages[session.ID][i].Blocks[j].Question; question != nil && e.state.Messages[session.ID][i].TurnID == run.id {
-					question.Resolved = true
-				}
-				if tool != nil && tool.Status == "running" {
-					now := time.Now()
-					tool.Status = "interrupted"
-					tool.FinishedAt = &now
-				}
-			}
-		}
-		if index := e.sessionIndex(session.ID); index >= 0 {
-			e.state.Sessions[index].ModelRetry = nil
-		}
-		if runErr != nil && !errors.Is(runErr, context.Canceled) {
-			label := "Run failed: "
-			detail := runErr.Error()
-			if errors.Is(runErr, model.ErrStreamInterrupted) {
-				detail = "The model connection closed before the reply finished, and retries did not recover it. Completed tool results are saved; send a message to continue."
-			}
-			if e.chinese() {
-				label = "运行失败："
-				if errors.Is(runErr, model.ErrStreamInterrupted) {
-					detail = "模型连接在回复完成前断开，重试后仍未恢复。已完成的工具结果已保留，可继续发送消息。"
-				}
-			}
-			message := contracts.Message{ID: id("message"), SessionID: session.ID, TurnID: run.id, Role: "assistant", CreatedAt: time.Now(), Blocks: []contracts.Block{{ID: id("block"), Kind: "error", Text: label + detail}}}
-			e.state.Messages[session.ID] = append(e.state.Messages[session.ID], message)
+		if record := result.Finish(&e.state); record != nil {
+			attempt = e.settleRunAutomationLocked(record)
 		}
 		delete(e.runs, session.ID)
 		if child != nil {

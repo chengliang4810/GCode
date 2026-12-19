@@ -52,11 +52,11 @@ func (e *Engine) displayQueuedInputLocked(row contracts.QueuedMessage, runID str
 	user := &messages[len(messages)-1]
 	user.ID, user.RequestID, user.TurnID = row.ID, row.RequestID, runID
 	for _, item := range row.Attachments {
-		user.Blocks = append(user.Blocks, contracts.Block{ID: id("block"), Kind: "attachment", Attachment: &item})
+		user.Blocks = append(user.Blocks, contracts.Block{ID: contracts.NewID("block"), Kind: "attachment", Attachment: &item})
 	}
 	for _, item := range row.Annotations {
 		annotation := item.Bounded()
-		user.Blocks = append(user.Blocks, contracts.Block{ID: id("block"), Kind: "annotation", Annotation: &annotation})
+		user.Blocks = append(user.Blocks, contracts.Block{ID: contracts.NewID("block"), Kind: "annotation", Annotation: &annotation})
 	}
 	return user
 }
@@ -78,8 +78,7 @@ func (e *Engine) commitSteeringLocked(sessionID string, run *activeRun, message 
 		return err
 	}
 	if user != nil {
-		run.sideChatHistory = model.CloneMessages(e.history[sessionID])
-		run.sideChatContext = model.CloneMessages(e.context[sessionID])
+		run.sideChat = e.transcripts[sessionID].SideChatBoundary()
 		e.publishLocked(contracts.Event{Kind: contracts.EventMessageChanged, SessionID: sessionID, RunID: run.id, RequestID: row.RequestID, Message: user})
 	}
 	e.publishLocked(contracts.Event{Kind: contracts.EventQueueChanged, SessionID: sessionID, RunID: run.id, RequestID: row.RequestID})
@@ -125,7 +124,7 @@ func (e *Engine) handoffQueuedLocked(index int) error {
 		return err
 	}
 	rows, messages := e.state.Queue, e.state.Messages[sessionID]
-	history, executionContext := e.history[sessionID], e.context[sessionID]
+	history, executionContext := e.transcripts[sessionID].History, e.transcripts[sessionID].Context
 	dirty := maps.Clone(e.sessionDirty)
 	e.state.Queue = slices.Delete(slices.Clone(rows), index, index+1)
 	e.appendTaskInputLocked(session, message)
@@ -137,7 +136,7 @@ func (e *Engine) handoffQueuedLocked(index int) error {
 	}
 	if err != nil {
 		e.state.Queue, e.state.Messages[sessionID] = rows, messages
-		e.history[sessionID], e.context[sessionID] = history, executionContext
+		e.transcripts[sessionID].History, e.transcripts[sessionID].Context = history, executionContext
 		e.sessionDirty = dirty
 		return err
 	}

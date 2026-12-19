@@ -27,10 +27,6 @@ func (e *Engine) goalLocked(scope goalScope) *contracts.SessionGoal {
 	return goal
 }
 
-func settleGoalTime(goal *contracts.SessionGoal, now time.Time) {
-	goals.Settle(goal, now)
-}
-
 func (e *Engine) pauseArchivedGoalLocked(session *contracts.Session) goalScope {
 	if !session.Goal.Running() {
 		return goalScope{}
@@ -92,8 +88,8 @@ func (e *Engine) goalCommandLocked(command contracts.UpdateGoal) error {
 		if err != nil {
 			return err
 		}
-		initialInputID := id("input")
-		session.Goal = goals.New(id("goal"), *command.Goal, time.Now())
+		initialInputID := contracts.NewID("input")
+		session.Goal = goals.New(contracts.NewID("goal"), *command.Goal, time.Now())
 		session.Goal.InitialInputID = initialInputID
 		display := (contracts.PromptReference{Kind: "command", ID: "goal", Label: "Goal"}).Markdown() + " " + session.Goal.Objective
 		if selected.Len() > 0 {

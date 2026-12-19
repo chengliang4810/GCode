@@ -130,7 +130,7 @@ func (m sessionModel) Stream(ctx context.Context, request model.Request, emit fu
 	request.Tools = tools
 	if m.trackReply && emit != nil {
 		e.mu.Lock()
-		e.prompts[session.ID] = model.ClonePrompt(model.Prompt{System: request.System, Tools: request.Tools, Effort: request.Effort})
+		e.transcripts[session.ID].Prompt = model.ClonePrompt(model.Prompt{System: request.System, Tools: request.Tools, Effort: request.Effort})
 		persistErr := e.persistLocked(session.ID)
 		e.mu.Unlock()
 		if persistErr != nil {

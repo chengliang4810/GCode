@@ -36,7 +36,7 @@ func TestConversationStartupReadsOnlyIndexAndRequestedBody(t *testing.T) {
 	first, second := seedViewedConversations(t, home)
 	core := openStorageTestCore(t, home)
 	defer core.Close()
-	if len(core.loadedSessions) != 0 || len(core.history) != 0 || len(core.state.Messages) != 0 {
+	if len(core.transcripts) != 0 || len(core.state.Messages) != 0 {
 		t.Fatal("startup loaded historical conversation bodies")
 	}
 	summary, err := core.Bootstrap(t.Context())
@@ -47,7 +47,7 @@ func TestConversationStartupReadsOnlyIndexAndRequestedBody(t *testing.T) {
 	if err != nil || len(view.Messages[first]) != 1 || len(view.Messages[second]) != 0 {
 		t.Fatalf("view contains wrong conversation details: %+v, %v", view.Messages, err)
 	}
-	if len(core.loadedSessions) != 0 || len(core.history) != 0 {
+	if len(core.transcripts) != 0 {
 		t.Fatal("one-shot snapshot retained unreferenced conversation bodies")
 	}
 	if view.Messages[first][0].Blocks[0].Text != "first-body" {
@@ -81,7 +81,7 @@ func TestConversationSubscribersOwnIndependentScopesAndReleaseBodies(t *testing.
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		core.mu.Lock()
-		released, retained := !core.loadedSessions[first], core.loadedSessions[second]
+		released, retained := !core.transcripts.Loaded(first), core.transcripts.Loaded(second)
 		core.mu.Unlock()
 		if released && retained {
 			break
@@ -116,14 +116,14 @@ func TestClosingViewRetainsExecutingAndUnsavedConversation(t *testing.T) {
 	}
 	core.runs[first] = &activeRun{}
 	core.evictIdleSessionsLocked()
-	if !core.loadedSessions[first] {
+	if !core.transcripts.Loaded(first) {
 		core.mu.Unlock()
 		t.Fatal("closing a viewer evicted an executing conversation")
 	}
 	delete(core.runs, first)
 	core.markSessionDirtyLocked(first)
 	core.evictIdleSessionsLocked()
-	if !core.loadedSessions[first] {
+	if !core.transcripts.Loaded(first) {
 		core.mu.Unlock()
 		t.Fatal("closing a viewer evicted uncommitted state")
 	}
@@ -132,7 +132,7 @@ func TestClosingViewRetainsExecutingAndUnsavedConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	core.evictIdleSessionsLocked()
-	if core.loadedSessions[first] {
+	if core.transcripts.Loaded(first) {
 		core.mu.Unlock()
 		t.Fatal("saved, idle conversation still retains its body")
 	}
@@ -178,7 +178,7 @@ func TestApplicationUsageReadsUnloadedHistoryWithoutRetainingBodies(t *testing.T
 	if len(usage.Records) != 0 || len(usage.Runs) != 0 {
 		t.Fatal("usage response exposed the ledger instead of the report")
 	}
-	if len(core.loadedSessions) != 0 || len(core.state.Messages) != 0 {
+	if len(core.transcripts) != 0 || len(core.state.Messages) != 0 {
 		t.Fatal("reading usage installed historical bodies")
 	}
 	if _, err := core.Snapshot(t.Context(), first); err != nil {
@@ -222,7 +222,7 @@ func TestCanceledNamingKeepsBodyUntilRequestAccountingCommits(t *testing.T) {
 	core.mu.Lock()
 	core.cancelNamingLocked(session.ID)
 	core.evictIdleSessionsLocked()
-	retained := core.loadedSessions[session.ID]
+	retained := core.transcripts.Loaded(session.ID)
 	core.mu.Unlock()
 	if !retained {
 		t.Fatal("canceled request still needs to commit accounting, but its body was evicted")
@@ -231,7 +231,7 @@ func TestCanceledNamingKeepsBodyUntilRequestAccountingCommits(t *testing.T) {
 	for {
 		core.mu.Lock()
 		pending := len(core.state.ModelRequests) != 0
-		released := !core.loadedSessions[session.ID]
+		released := !core.transcripts.Loaded(session.ID)
 		core.mu.Unlock()
 		if released && !pending {
 			break
@@ -268,7 +268,7 @@ func TestAcceptedRequestRemainsIdempotentAfterBodyEvictionAndRestart(t *testing.
 	}
 	core.mu.Lock()
 	core.evictIdleSessionsLocked()
-	resident := core.loadedSessions[state.Sessions[0].ID]
+	resident := core.transcripts.Loaded(state.Sessions[0].ID)
 	core.mu.Unlock()
 	if resident {
 		t.Fatal("completed conversation body is still resident")
@@ -285,7 +285,7 @@ func TestAcceptedRequestRemainsIdempotentAfterBodyEvictionAndRestart(t *testing.
 	}
 	reopened := openStorageTestCore(t, home)
 	defer reopened.Close()
-	if len(reopened.loadedSessions) != 0 {
+	if len(reopened.transcripts) != 0 {
 		t.Fatal("restart eagerly loaded body to reconstruct request identity")
 	}
 	if err := command.Apply(t.Context(), reopened); err != nil {
@@ -306,7 +306,7 @@ func TestHiddenSessionCommandReleasesItsCommittedBody(t *testing.T) {
 		t.Fatal(err)
 	}
 	core.mu.Lock()
-	resident := core.loadedSessions[first]
+	resident := core.transcripts.Loaded(first)
 	core.mu.Unlock()
 	if resident {
 		t.Fatal("a command retained an unviewed conversation after committing")
@@ -336,11 +336,11 @@ func TestBackgroundSubagentRetainsItsIdleParentsBody(t *testing.T) {
 	core.runs[child] = &activeRun{subagent: &subagentExecution{parentSessionID: parent, background: true}}
 	core.updateRunningSubagentsLocked(parent)
 	core.evictIdleSessionsLocked()
-	retained := core.loadedSessions[parent]
+	retained := core.transcripts.Loaded(parent)
 	delete(core.runs, child)
 	core.updateRunningSubagentsLocked(parent)
 	core.evictIdleSessionsLocked()
-	released := !core.loadedSessions[parent]
+	released := !core.transcripts.Loaded(parent)
 	core.mu.Unlock()
 	if !retained || !released {
 		t.Fatal("parent body lifetime did not follow its background child")
@@ -395,7 +395,7 @@ func TestTaskOutputReloadsCompletedSubagentWithoutRetainingItsBody(t *testing.T)
 	}
 	core.state.Sessions[core.sessionIndex(child)].ParentSessionID = parent
 	core.state.Sessions[core.sessionIndex(child)].SubagentType = "worker"
-	core.history[child] = append(core.history[child], model.Message{Role: "assistant", Text: "Completed child answer"})
+	core.transcripts[child].History = append(core.transcripts[child].History, model.Message{Role: "assistant", Text: "Completed child answer"})
 	err := core.persistLocked(child)
 	core.evictIdleSessionsLocked()
 	parentSession := core.state.Sessions[core.sessionIndex(parent)]
@@ -412,7 +412,7 @@ func TestTaskOutputReloadsCompletedSubagentWithoutRetainingItsBody(t *testing.T)
 		t.Fatal("TaskOutput lost the released child's saved response")
 	}
 	core.mu.Lock()
-	resident := core.loadedSessions[child]
+	resident := core.transcripts.Loaded(child)
 	core.mu.Unlock()
 	if resident {
 		t.Fatal("reading TaskOutput retained the completed child's body")

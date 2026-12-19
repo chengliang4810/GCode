@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	sessions "gcode/internal/session"
 	"slices"
 	"strings"
 	"time"
@@ -113,9 +114,9 @@ func (e *Engine) selectedSessionLocked(session contracts.Session, nodeID string)
 			}
 			disk.Messages = slices.Clip(disk.Messages[:target.Count])
 		}
-		disk.History = closeInterruptedCalls(disk.History)
-		disk.Context = closeInterruptedCalls(disk.Context)
-		settleJournalMessages(disk.Messages)
+		disk.History = sessions.CloseInterruptedCalls(disk.History)
+		disk.Context = sessions.CloseInterruptedCalls(disk.Context)
+		sessions.SettleJournal(disk.Messages)
 		return nil
 	})
 	return disk, revision, err
@@ -212,15 +213,15 @@ func (e *Engine) SwitchSessionNode(ctx context.Context, sessionID, nodeID string
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	history, execution := e.history[sessionID], e.context[sessionID]
-	prompt, usage := e.prompts[sessionID], e.state.ContextUsage[sessionID]
+	history, execution := e.transcripts[sessionID].History, e.transcripts[sessionID].Context
+	prompt, usage := e.transcripts[sessionID].Prompt, e.state.ContextUsage[sessionID]
 	updated := current
 	updated.UpdatedAt = time.Now()
 	updated.Status, updated.LastOutcome, updated.PlanID = contracts.Idle, "", ""
 	e.state.Sessions[index] = updated
 	e.state.Messages[sessionID] = disk.Messages
-	e.history[sessionID], e.context[sessionID] = disk.History, disk.Context
-	e.prompts[sessionID], e.state.ContextUsage[sessionID] = disk.Prompt, disk.ContextUsage
+	e.transcripts[sessionID].History, e.transcripts[sessionID].Context = disk.History, disk.Context
+	e.transcripts[sessionID].Prompt, e.state.ContextUsage[sessionID] = disk.Prompt, disk.ContextUsage
 	e.recordEncoding(sessionID)
 	encoding := e.performance.encoding
 	if encoding.navigation == nil {
@@ -231,8 +232,8 @@ func (e *Engine) SwitchSessionNode(ctx context.Context, sessionID, nodeID string
 	if err = e.persistLocked(sessionID); err != nil {
 		e.state.Sessions[index] = current
 		e.state.Messages[sessionID] = messages
-		e.history[sessionID], e.context[sessionID] = history, execution
-		e.prompts[sessionID], e.state.ContextUsage[sessionID] = prompt, usage
+		e.transcripts[sessionID].History, e.transcripts[sessionID].Context = history, execution
+		e.transcripts[sessionID].Prompt, e.state.ContextUsage[sessionID] = prompt, usage
 		delete(e.sessionDirty, sessionID)
 		return err
 	}

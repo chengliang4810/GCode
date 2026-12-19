@@ -31,10 +31,10 @@ func TestToolOutputAndPromptSurviveRestartAndRootSwitch(t *testing.T) {
 		core.mu.Unlock()
 		t.Fatal(err)
 	}
-	core.prompts[session.ID] = model.ClonePrompt(prompt)
-	core.history[session.ID] = []model.Message{{Role: "tool", CallID: "saved", Text: "stable preview", OutputFile: path, ContentHash: "original",
+	core.transcripts[session.ID].Prompt = model.ClonePrompt(prompt)
+	core.transcripts[session.ID].History = []model.Message{{Role: "tool", CallID: "saved", Text: "stable preview", OutputFile: path, ContentHash: "original",
 		ContextUsage: &model.ContextUsage{Known: true, InputTokens: 500, HistoryLength: 0}}}
-	core.context[session.ID] = model.CloneMessages(core.history[session.ID])
+	core.transcripts[session.ID].Context = model.CloneMessages(core.transcripts[session.ID].History)
 	err = core.persistLocked(session.ID)
 	core.mu.Unlock()
 	if err != nil {
@@ -50,8 +50,8 @@ func TestToolOutputAndPromptSurviveRestartAndRootSwitch(t *testing.T) {
 	defer core.Close()
 	core.mu.Lock()
 	err = core.ensureSessionDataLocked(session.ID)
-	restored := model.CloneMessages(core.context[session.ID])
-	prefix := model.ClonePrompt(core.prompts[session.ID])
+	restored := model.CloneMessages(core.transcripts[session.ID].Context)
+	prefix := model.ClonePrompt(core.transcripts[session.ID].Prompt)
 	core.mu.Unlock()
 	if err != nil || len(restored) != 1 || restored[0].OutputFile != path || prefix.System != prompt.System || prefix.Effort != prompt.Effort || len(prefix.Tools) != 1 {
 		t.Fatalf("restart lost stable context: %v history=%+v prompt=%+v", err, restored, prefix)

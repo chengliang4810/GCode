@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
@@ -11,14 +10,13 @@ import (
 	"gcode/internal/model"
 	"gcode/internal/modelcatalog"
 	"gcode/internal/profile"
-	"gcode/internal/session"
+	sessions "gcode/internal/session"
 	"gcode/internal/storage"
 	"gcode/internal/terminalhost"
 	"log"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"sync"
 	"time"
 )
@@ -35,27 +33,26 @@ type Options struct {
 type activeRun struct {
 	general contracts.GeneralSettings
 
-	reply           session.Reply
-	goalBudgetSeen  bool
-	goalRevision    uint64 // revision delivered to the latest admitted model request; guarded by Engine.mu
-	hook            func(context.Context, agent.HookInput) (agent.HookResult, error)
-	cancel          context.CancelFunc
-	id              string
-	question        *session.Question
-	edits           map[string]editBefore
-	replyChanges    map[string]replyFileChange
-	compacting      bool
-	done            chan struct{}
-	err             error
-	output          string
-	outputFile      string
-	subagent        *subagentExecution
-	selection       contracts.ModelSelection
-	providers       []model.Provider
-	model           model.Model
-	goal            goalScope
-	sideChatHistory []model.Message
-	sideChatContext []model.Message
+	reply          sessions.Reply
+	goalBudgetSeen bool
+	goalRevision   uint64 // revision delivered to the latest admitted model request; guarded by Engine.mu
+	hook           func(context.Context, agent.HookInput) (agent.HookResult, error)
+	cancel         context.CancelFunc
+	id             string
+	question       *sessions.Question
+	edits          map[string]editBefore
+	replyChanges   map[string]replyFileChange
+	compacting     bool
+	done           chan struct{}
+	err            error
+	output         string
+	outputFile     string
+	subagent       *subagentExecution
+	selection      contracts.ModelSelection
+	providers      []model.Provider
+	model          model.Model
+	goal           goalScope
+	sideChat       sessions.Transcript
 	// lastPersist bounds how often a running turn rewrites the conversation.
 	// It is guarded by Engine.mu.
 	lastPersist time.Time
@@ -81,13 +78,10 @@ type Engine struct {
 	imageGarbage      []rootImage
 	persistErrors     []error
 	persistLiveRead   bool
-	loadedSessions    map[string]bool
+	transcripts       sessions.Transcripts
 	client            *model.Client
 	state             contracts.Snapshot
 	providers         []model.Provider
-	history           map[string][]model.Message
-	context           map[string][]model.Message
-	prompts           map[string]model.Prompt
 	runs              map[string]*activeRun
 	taskModels        map[string]taskModel
 	naming            map[string]*namingRun
@@ -155,7 +149,7 @@ func Open(options Options) (*Engine, error) {
 	if client == nil {
 		client = model.NewClient()
 	}
-	e := &Engine{storage: options.Storage, client: client, runs: map[string]*activeRun{}, done: make(chan struct{}), history: map[string][]model.Message{}, context: map[string][]model.Message{}, terminals: map[string]*terminalhost.Session{}}
+	e := &Engine{storage: options.Storage, client: client, runs: map[string]*activeRun{}, done: make(chan struct{}), terminals: map[string]*terminalhost.Session{}}
 	for _, path := range options.CredentialPaths {
 		if path == "" {
 			continue
@@ -166,7 +160,6 @@ func Open(options Options) (*Engine, error) {
 		}
 		e.credentialPaths = append(e.credentialPaths, absolute)
 	}
-	e.prompts = map[string]model.Prompt{}
 	e.modelChecks, e.modelCheckResults = map[string]*modelCheckRun{}, map[string]contracts.ModelCheck{}
 	e.modelFetchRuns, e.modelFetchResults = map[string]*modelFetchRun{}, map[string]contracts.ModelFetch{}
 	e.projectScans = map[string]*projectScan{}
@@ -316,7 +309,7 @@ func (e *Engine) Snapshot(ctx context.Context, sessionIDs ...string) (contracts.
 	e.mu.view.Lock()
 	ready := e.persistLiveRead
 	for _, sessionID := range sessionIDs {
-		if e.sessionIndex(sessionID) >= 0 && !e.loadedSessions[sessionID] {
+		if e.sessionIndex(sessionID) >= 0 && !e.transcripts.Loaded(sessionID) {
 			ready = false
 			break
 		}
@@ -447,7 +440,6 @@ func (e *Engine) checkLocked(ctx context.Context) error {
 	}
 	return nil
 }
-func id(prefix string) string { return prefix + "-" + strings.ToLower(rand.Text()) }
 func (e *Engine) refreshStorageLocked() {
 	e.state.Runtime = &contracts.RuntimeInfo{ConfigDirectory: e.storage.ConfigDirectory(), DataDirectory: e.storage.Directory(), PendingDirectory: e.storage.Pending(), StorageError: e.storage.ChangeError()}
 }
@@ -486,7 +478,7 @@ func (e *Engine) refreshProvidersLocked() {
 func (e *Engine) publishLocked(event contracts.Event) {
 	e.state.Revision++
 
-	event.EventID = id("event")
+	event.EventID = contracts.NewID("event")
 	if event.Message != nil {
 		message := projectMessageTodos(*event.Message)
 		event.Message = &message
@@ -517,22 +509,6 @@ func (e *Engine) projectPath(projectID string) string {
 		}
 	}
 	return filepath.Join(e.storage.Directory(), "workspaces")
-}
-
-func closeInterruptedCalls(history []model.Message) []model.Message {
-	pending := map[string]bool{}
-	for _, message := range history {
-		for _, call := range message.Calls {
-			pending[call.ID] = true
-		}
-		if message.Role == "tool" {
-			delete(pending, message.CallID)
-		}
-	}
-	for callID := range pending {
-		history = append(history, model.Message{Role: "tool", CallID: callID, IsError: true, Text: "Execution was interrupted before a result was recorded. Inspect current state before retrying side effects."})
-	}
-	return history
 }
 
 // stateMutex serializes mutations through transaction while view protects the

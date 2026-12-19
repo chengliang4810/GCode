@@ -39,7 +39,7 @@ func (e *Engine) newSessionCleanupLocked(session contracts.Session) sessionClean
 		Outputs:     slices.Clone(e.toolOutputRefs[session.ID]),
 		Attachments: make(map[string]string),
 	}}
-	if _, dirty := e.sessionDirty[session.ID]; dirty && e.loadedSessions[session.ID] {
+	if _, dirty := e.sessionDirty[session.ID]; dirty && e.transcripts.Loaded(session.ID) {
 		live := e.liveCleanupRecordLocked(session.ID)
 		job.Outputs = append(job.Outputs, toolOutputFiles(live)...)
 		candidates = append(candidates, attachmentIDsInRecord(live, attachmentIDs(e.state.Attachments))...)
@@ -198,7 +198,7 @@ func (e *Engine) cleanUnreferencedSessionAssets(outputs []string, attachments ma
 		for _, id := range refs.Queued {
 			keepAttachments[id] = true
 		}
-		if _, dirty := e.sessionDirty[id]; dirty && e.loadedSessions[id] {
+		if _, dirty := e.sessionDirty[id]; dirty && e.transcripts.Loaded(id) {
 			live := e.liveCleanupRecordLocked(id)
 			keep(toolOutputFiles(live), attachmentIDsInRecord(live, ids))
 		}

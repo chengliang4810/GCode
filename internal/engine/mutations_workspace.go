@@ -40,7 +40,7 @@ func (e *Engine) CreateProject(ctx context.Context, command contracts.CreateProj
 		if name == "" {
 			name = filepath.Base(path)
 		}
-		e.state.Projects = append(e.state.Projects, contracts.Project{ID: id("project"), Name: name, Path: path, DeviceID: "local", Icon: "folder", FilesState: contracts.LoadLoading})
+		e.state.Projects = append(e.state.Projects, contracts.Project{ID: contracts.NewID("project"), Name: name, Path: path, DeviceID: "local", Icon: "folder", FilesState: contracts.LoadLoading})
 		tx.afterCommit = func() {
 			e.startProjectFilesLocked(e.state.Projects[len(e.state.Projects)-1])
 		}

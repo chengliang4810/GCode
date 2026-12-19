@@ -201,8 +201,8 @@ func TestLazySessionReorderPersistsAllAffectedRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	state, _ = core.Snapshot(ctx)
-	if len(core.loadedSessions) != 0 {
-		t.Fatalf("restart eagerly loaded session bodies: %d", len(core.loadedSessions))
+	if len(core.transcripts) != 0 {
+		t.Fatalf("restart eagerly loaded session bodies: %d", len(core.transcripts))
 	}
 	byTitle = make(map[string]contracts.Session, len(state.Sessions))
 	for _, session := range state.Sessions {

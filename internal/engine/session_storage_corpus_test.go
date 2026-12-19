@@ -35,7 +35,7 @@ func TestSessionStorageCorpus(t *testing.T) {
 				input.Images = []model.Image{imageFixture(pixels)}
 			}
 			core.appendTaskInputLocked(session, input)
-			record := sessionDisk{SessionID: session.ID, RootID: session.StorageRootID, Session: session, Messages: visible, History: core.history[session.ID], Context: core.context[session.ID], Prompt: model.ClonePrompt(core.prompts[session.ID])}
+			record := sessionDisk{SessionID: session.ID, RootID: session.StorageRootID, Session: session, Messages: visible, History: core.transcripts[session.ID].History, Context: core.transcripts[session.ID].Context, Prompt: model.ClonePrompt(core.transcripts[session.ID].Prompt)}
 			want, err := json.Marshal(record)
 			if err == nil {
 				err = core.persistLocked(session.ID)
@@ -59,7 +59,7 @@ func TestSessionStorageCorpus(t *testing.T) {
 		t.Fatal(err)
 	}
 	core = openStorageTestCore(t, home)
-	if len(core.loadedSessions) != 0 {
+	if len(core.transcripts) != 0 {
 		t.Fatal("startup loaded conversation bodies")
 	}
 	entries, err := os.ReadDir(filepath.Join(core.storage.Directory(), "session-images"))

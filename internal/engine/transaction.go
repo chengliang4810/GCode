@@ -77,13 +77,13 @@ func (e *Engine) mutate(ctx context.Context, scope mutationScope, apply func(*mu
 	}
 	tx.providers = providers
 	taskModels := maps.Clone(e.taskModels)
-	history, executionContext := maps.Clone(e.history), maps.Clone(e.context)
-	records, loaded := maps.Clone(e.sessionRecords), maps.Clone(e.loadedSessions)
+	transcripts := e.transcripts.Checkpoint()
+	records := maps.Clone(e.sessionRecords)
 	dirty := maps.Clone(e.sessionDirty)
 	defer func() {
 		if resultErr != nil {
 			for _, session := range e.state.Sessions {
-				if !loaded[session.ID] && e.loadedSessions[session.ID] && !slices.ContainsFunc(tx.before.Sessions, func(previous contracts.Session) bool { return previous.ID == session.ID }) {
+				if !transcripts.Loaded(session.ID) && e.transcripts.Loaded(session.ID) && !slices.ContainsFunc(tx.before.Sessions, func(previous contracts.Session) bool { return previous.ID == session.ID }) {
 					e.releaseEmptySessionDirectories(session)
 				}
 			}
@@ -93,9 +93,9 @@ func (e *Engine) mutate(ctx context.Context, scope mutationScope, apply func(*mu
 					storageErrors[session.ID] = session.StorageError
 				}
 			}
-			e.state, e.providers, e.history, e.context = tx.before, providers, history, executionContext
+			e.state, e.providers, e.transcripts = tx.before, providers, transcripts
 			e.taskModels = taskModels
-			e.sessionRecords, e.loadedSessions = records, loaded
+			e.sessionRecords = records
 			e.sessionDirty = dirty
 			for i := range e.state.Sessions {
 				if message := storageErrors[e.state.Sessions[i].ID]; message != "" {

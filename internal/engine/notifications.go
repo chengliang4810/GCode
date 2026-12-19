@@ -94,8 +94,8 @@ func (e *Engine) failTaskContinuationLocked(parentID string, err error) {
 		text = fmt.Sprintf("后台任务已结束，会话未能继续。%s。结果已保留在队列中。", err)
 	}
 	e.state.Messages[parentID] = append(e.state.Messages[parentID], contracts.Message{
-		ID: id("message"), SessionID: parentID, Role: "assistant", CreatedAt: time.Now(),
-		Blocks: []contracts.Block{{ID: id("block"), Kind: "text", Text: text}},
+		ID: contracts.NewID("message"), SessionID: parentID, Role: "assistant", CreatedAt: time.Now(),
+		Blocks: []contracts.Block{{ID: contracts.NewID("block"), Kind: "text", Text: text}},
 	})
 	_ = e.persistLocked(parentID)
 	e.publishLocked(contracts.Event{Kind: contracts.EventRunFailed, SessionID: parentID})
