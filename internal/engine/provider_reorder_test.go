@@ -38,23 +38,23 @@ func TestProviderReorderPreservesConfigurationAndPersistsPickerOrder(t *testing.
 		{ID: "draft", Name: "Draft", Protocol: model.Messages, APIKey: "fixture-draft-secret"},
 	}
 	for _, config := range configs {
-		if err := core.Execute(ctx, contracts.Command{Kind: "provider.save",
+		if err := core.SaveProvider(ctx, contracts.SaveProvider{
 			Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	execute := func(kind string, input contracts.ReorderInput) {
+	execute := func(kind contracts.ReorderProviderAction, input contracts.ReorderInput) {
 		t.Helper()
-		if err := core.Execute(ctx, contracts.Command{Kind: kind, Reorder: &input}); err != nil {
+		if err := core.ReorderProvider(ctx, contracts.ReorderProvider{Action: kind, Reorder: &input}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	execute("provider.reorder", contracts.ReorderInput{SourceID: "draft", TargetID: "z"})
-	execute("provider.reorder", contracts.ReorderInput{SourceID: "a", TargetID: "draft", After: true})
-	execute("provider.models.reorder", contracts.ReorderInput{
+	execute(contracts.MoveProvider, contracts.ReorderInput{SourceID: "draft", TargetID: "z"})
+	execute(contracts.MoveProvider, contracts.ReorderInput{SourceID: "a", TargetID: "draft", After: true})
+	execute(contracts.MoveModel, contracts.ReorderInput{
 		ProviderID: "z", SourceID: "last/variant", TargetID: "first",
 	})
-	execute("provider.models.reorder", contracts.ReorderInput{
+	execute(contracts.MoveModel, contracts.ReorderInput{
 		ProviderID: "z", SourceID: "disabled", TargetID: "last/variant", After: true,
 	})
 	wantZ := model.CloneProvider(configs[0])
@@ -90,11 +90,11 @@ func TestProviderReorderPreservesConfigurationAndPersistsPickerOrder(t *testing.
 	edit := model.CloneProvider(core.providers[2])
 	edit.Name = "Renamed while dragging"
 	edit.Models[2].MaxOutput = 750
-	if err := core.Execute(ctx, contracts.Command{Kind: "provider.save", Version: testProviderVersion(t, core, edit.ID),
+	if err := core.SaveProvider(ctx, contracts.SaveProvider{Version: testProviderVersion(t, core, edit.ID),
 		Provider: &contracts.ProviderInput{Provider: edit, PreserveKey: true}}); err != nil {
 		t.Fatal(err)
 	}
-	execute("provider.reorder", contracts.ReorderInput{SourceID: "a", TargetID: "draft", After: true})
+	execute(contracts.MoveProvider, contracts.ReorderInput{SourceID: "a", TargetID: "draft", After: true})
 	if core.providers[2].Name != edit.Name || core.providers[2].Models[2].MaxOutput != 750 {
 		t.Fatal("move overwrote a newer configuration edit")
 	}
@@ -125,27 +125,28 @@ func TestProviderReorderInvalidIDsDoNotChangeStateOrDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		name, kind string
-		input      contracts.ReorderInput
+		name  string
+		kind  contracts.ReorderProviderAction
+		input contracts.ReorderInput
 	}{
-		{name: "missing provider source", kind: "provider.reorder", input: contracts.ReorderInput{
+		{name: "missing provider source", kind: contracts.MoveProvider, input: contracts.ReorderInput{
 			SourceID: "gone", TargetID: "checks",
 		}},
-		{name: "missing provider target", kind: "provider.reorder", input: contracts.ReorderInput{
+		{name: "missing provider target", kind: contracts.MoveProvider, input: contracts.ReorderInput{
 			SourceID: "checks", TargetID: "gone",
 		}},
-		{name: "missing model provider", kind: "provider.models.reorder", input: contracts.ReorderInput{
+		{name: "missing model provider", kind: contracts.MoveModel, input: contracts.ReorderInput{
 			ProviderID: "gone", SourceID: "unselected", TargetID: "selected/model",
 		}},
-		{name: "missing model source", kind: "provider.models.reorder", input: contracts.ReorderInput{
+		{name: "missing model source", kind: contracts.MoveModel, input: contracts.ReorderInput{
 			ProviderID: "checks", SourceID: "gone", TargetID: "selected/model",
 		}},
-		{name: "missing model target", kind: "provider.models.reorder", input: contracts.ReorderInput{
+		{name: "missing model target", kind: contracts.MoveModel, input: contracts.ReorderInput{
 			ProviderID: "checks", SourceID: "unselected", TargetID: "gone",
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := core.Execute(ctx, contracts.Command{Kind: tc.kind, Reorder: &tc.input}); err == nil {
+			if err := core.ReorderProvider(ctx, contracts.ReorderProvider{Action: tc.kind, Reorder: &tc.input}); err == nil {
 				t.Fatal("accepted obsolete reorder IDs")
 			}
 			got, err := core.Snapshot(ctx)

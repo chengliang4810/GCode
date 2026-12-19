@@ -43,11 +43,11 @@ func TestDisconnectDoesNotCancelHostTaskAndReconnectRestoresState(t *testing.T) 
 	}
 	settings := snapshot.Settings
 	settings.General.ThreadNamingModel = "first-message"
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+	if err := core.UpdateSettings(context.Background(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}
 	config := model.Provider{ID: "test", Name: "Test", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "model"}}}
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
+	if err := core.SaveProvider(context.Background(), contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
 		t.Fatal(err)
 	}
 	devices, token := testPairedDevices(t, ScopeAdmin)
@@ -83,7 +83,7 @@ func TestDisconnectDoesNotCancelHostTaskAndReconnectRestoresState(t *testing.T) 
 	if first.Snapshot == nil || first.Snapshot.Runtime == nil || !first.Snapshot.Runtime.Remote {
 		t.Fatal("missing initial authoritative snapshot")
 	}
-	err = client.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{Text: "Work on the host", ModelID: "test/model", RequestID: "remote-request"}})
+	err = client.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{Text: "Work on the host", ModelID: "test/model", RequestID: "remote-request"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestDisconnectDoesNotCancelHostTaskAndReconnectRestoresState(t *testing.T) 
 		t.Fatal("reconnect lost host result")
 	}
 	target := t.TempDir()
-	if err := reconnected.Execute(context.Background(), contracts.Command{Kind: "storage.change", Path: target}); err != nil {
+	if err := reconnected.ChangeStorage(context.Background(), contracts.ChangeStorage{Path: target}); err != nil {
 		t.Fatal(err)
 	}
 	state, _ = reconnected.Snapshot(context.Background())

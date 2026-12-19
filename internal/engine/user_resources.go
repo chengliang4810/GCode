@@ -88,18 +88,29 @@ func (e *Engine) refreshUserResourcesLocked() {
 	e.state.UserResources = public
 }
 
-func (e *Engine) resourceCommandLocked(command contracts.Command) error {
-	if command.Kind == "resource.mcp.test" {
+func (e *Engine) refreshResourcesLocked(command contracts.RefreshResources) error {
+	otherwise := e.fileAgentsCWD
+	if command.Action == contracts.ListFileAgents || command.SessionID == "" && command.ProjectID == "" {
+		otherwise = ""
+	}
+	cwd := e.resourceProjectionCWDLocked(command.SessionID, command.ProjectID, otherwise)
+	return e.updateResourcesLocked(cwd, command.Action == contracts.ListResources, nil)
+}
+
+func (e *Engine) editResourceLocked(command contracts.EditResource) error {
+	if command.Action == contracts.TestMCP {
 		return e.startMCPTestLocked(command.ID)
 	}
+	cwd := e.resourceProjectionCWDLocked(command.SessionID, command.ProjectID, e.fileAgentsCWD)
+	return e.updateResourcesLocked(cwd, false, &command)
+}
+
+func (e *Engine) updateResourcesLocked(cwd string, reset bool, command *contracts.EditResource) error {
 	root := e.storage.ConfigDirectory()
-	cwd := e.resourceProjectionCWDLocked(command)
-	if command.Kind == "resource.refresh" && command.SessionID == "" && command.ProjectID == "" {
-		cwd = ""
-	}
+
 	var catalog userResourceCatalog
 	var global []contracts.GlobalResource
-	updated := command.ID
+	var updated string
 	err := e.withStateUnlocked(true, func() error {
 		var err error
 		catalog, err = resourceCatalogAt(root, cwd)
@@ -110,12 +121,14 @@ func (e *Engine) resourceCommandLocked(command contracts.Command) error {
 		if err != nil {
 			return err
 		}
-		switch command.Kind {
-		case "resource.refresh", "resource.fileAgents.list":
+		if command == nil {
 			return nil
-		case "resource.skill-root.toggle", "resource.hook-root.toggle":
+		}
+		updated = command.ID
+		switch command.Action {
+		case contracts.ToggleSkillRoot, contracts.ToggleHookRoot:
 			roots := &catalog.SkillRoots
-			if command.Kind == "resource.hook-root.toggle" {
+			if command.Action == contracts.ToggleHookRoot {
 				roots = &catalog.HookRoots
 				if command.Enabled {
 					rules, issues := resources.SkillHooks(root, []string{command.Path})
@@ -137,16 +150,16 @@ func (e *Engine) resourceCommandLocked(command contracts.Command) error {
 			}
 			catalog.files = catalog.Settings.Catalog(root, cwd)
 			return nil
-		case "resource.mcp-project.toggle":
+		case contracts.ToggleMCPProject:
 			catalog.MCP.TrustedProjects, err = resources.ToggleRoot(catalog.MCP.TrustedProjects, command.Path, command.Enabled)
 			if err != nil {
 				return err
 			}
 			return catalog.MCP.Save(root)
-		case "resource.global-agents.toggle":
+		case contracts.ToggleGlobalAgents:
 			catalog.GlobalAgentsDisabled = !command.Enabled
 			return catalog.Settings.Save(root)
-		case "resource.global-agent.toggle":
+		case contracts.ToggleGlobalAgent:
 			if !slices.ContainsFunc(global, func(item contracts.GlobalResource) bool { return item.ID == command.ID }) {
 				return errors.New("global agent not found")
 			}
@@ -159,7 +172,7 @@ func (e *Engine) resourceCommandLocked(command contracts.Command) error {
 				catalog.DisabledGlobalAgents[command.ID] = true
 			}
 			return catalog.Settings.Save(root)
-		case "resource.mcp.save":
+		case contracts.SaveMCP:
 			if command.Resource == nil || command.Resource.MCP == nil {
 				return errors.New("missing MCP settings")
 			}
@@ -167,13 +180,13 @@ func (e *Engine) resourceCommandLocked(command contracts.Command) error {
 			if err := saveMCPServer(&catalog.MCP, *command.Resource.MCP); err != nil {
 				return err
 			}
-		case "resource.mcp.delete", "resource.mcp.toggle":
+		case contracts.DeleteMCP, contracts.ToggleMCP:
 			servers := catalog.MCP.Servers
 			i := slices.IndexFunc(servers, func(c mcp.Config) bool { return c.ID == command.ID })
 			if i < 0 {
 				return errors.New("MCP server not found")
 			}
-			if command.Kind == "resource.mcp.toggle" {
+			if command.Action == contracts.ToggleMCP {
 				servers[i].Disabled = !command.Enabled
 			} else {
 				catalog.MCP.Servers = slices.Delete(servers, i, i+1)
@@ -191,7 +204,7 @@ func (e *Engine) resourceCommandLocked(command contracts.Command) error {
 	e.refreshUserResourcesLocked()
 	e.refreshFileSubagentsLocked(cwd)
 	for i, server := range e.state.UserResources.MCPServers {
-		if server.ID == updated || command.Kind == "resource.refresh" {
+		if server.ID == updated || reset {
 			e.state.UserResources.MCPServers[i].Test = contracts.MCPTestResult{State: "idle"}
 		}
 	}

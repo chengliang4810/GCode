@@ -1,26 +1,11 @@
 package desktop
 
 import (
-	"context"
 	"testing"
 
 	"gcode/internal/contracts"
 	"github.com/egoist/mygo/ui"
 )
-
-// sendRecordingService keeps the sends the app dispatches, so a test can read
-// the delivery policy they carry.
-type sendRecordingService struct {
-	contracts.Service
-	commands []contracts.Command
-}
-
-func (s *sendRecordingService) Execute(ctx context.Context, command contracts.Command) error {
-	if command.Kind == "message.send" {
-		s.commands = append(s.commands, command.Clone())
-	}
-	return s.Service.Execute(ctx, command)
-}
 
 func setSessionStatus(a *App, status contracts.SessionStatus) {
 	for i := range a.state.Sessions {
@@ -50,15 +35,14 @@ func TestActiveTurnSendFollowsTheSetting(t *testing.T) {
 			if tc.working {
 				setSessionStatus(a, contracts.Working)
 			}
-			service := &sendRecordingService{Service: a.service}
-			a.service = service
+			holdDesktopJobs(t, a)
 			if !a.send("A correction for the run") {
 				t.Fatal("the send was refused")
 			}
-			if len(service.commands) != 1 {
-				t.Fatalf("dispatched %d sends, want 1", len(service.commands))
+			if len(queuedOperations[contracts.SendMessage](a)) != 1 {
+				t.Fatalf("dispatched %d sends, want 1", len(queuedOperations[contracts.SendMessage](a)))
 			}
-			if got := service.commands[0].Send.Delivery; got != tc.delivery {
+			if got := queuedOperations[contracts.SendMessage](a)[0].Send.Delivery; got != tc.delivery {
 				t.Fatalf("delivery = %q, want %q", got, tc.delivery)
 			}
 		})

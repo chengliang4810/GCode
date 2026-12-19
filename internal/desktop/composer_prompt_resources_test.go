@@ -34,7 +34,7 @@ func TestComposerPromptDiscoversWorkspaceResourcesWithoutOpeningSettings(t *test
 		}
 		write(project, ".gcode/skills/check/SKILL.md", "---\nname: check\ndescription: "+name+"\n---\nLocal skill")
 		write(project, ".gcode/prompts/"+name+".md", "Run "+name+" $ARGUMENTS")
-		desktopExecute(t, core, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: project}})
+		desktopExecute(t, core, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: project}})
 	}
 	app, _ := settingsAppForCore(t, core)
 	app.syncPromptResources()

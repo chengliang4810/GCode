@@ -113,7 +113,7 @@ func (options desktopLaunch) configureAppearance(backend contracts.Service) erro
 				return fmt.Errorf("unknown theme variant %q", options.themeID)
 			}
 		}
-		if err := backend.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &s.Settings}); err != nil {
+		if err := backend.UpdateSettings(context.Background(), contracts.UpdateSettings{Settings: &s.Settings}); err != nil {
 			return err
 		}
 	}

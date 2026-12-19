@@ -78,22 +78,22 @@ func testWorkspace(t *testing.T) (*State, *engine.Engine, contracts.Snapshot) {
 			t.Fatal(err)
 		}
 	}
-	execute := func(cmd contracts.Command) {
+	execute := func(cmd contracts.Operation) {
 		t.Helper()
-		if err := core.Execute(t.Context(), cmd); err != nil {
+		if err := cmd.Apply(t.Context(), core); err != nil {
 			t.Fatal(err)
 		}
 	}
-	execute(contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: project}})
+	execute(contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: project}})
 	snapshot := projectSnapshot(t, core)
 	projectID := snapshot.Projects[0].ID
 	snapshot.Settings.General.Language = "en"
 	snapshot.Settings.Appearance.Mode = "dark"
-	execute(contracts.Command{Kind: "settings.update", Settings: &snapshot.Settings})
-	execute(contracts.Command{Kind: "session.create", ProjectID: projectID, Name: "Open files"})
+	execute(contracts.UpdateSettings{Settings: &snapshot.Settings})
+	execute(contracts.CreateSession{ProjectID: projectID, Name: "Open files"})
 	for _, f := range snapshot.Files {
 		if f.Kind == "file" {
-			execute(contracts.Command{Kind: "file.open", ID: f.ID})
+			execute(contracts.ChangeFile{Action: contracts.FileOpen, ID: f.ID})
 		}
 	}
 	snapshot = projectSnapshot(t, core)
@@ -202,7 +202,7 @@ func TestConflictPreservesLocalBuffer(t *testing.T) {
 	s.OpenFile(file.ID)
 	d := s.documents[file.ID]
 	d.editor.Buffer.Set("local edit")
-	if err := backend.Execute(context.Background(), contracts.Command{Kind: "file.save", ID: file.ID, Text: "remote edit", Version: file.Version}); err != nil {
+	if err := backend.ChangeFile(context.Background(), contracts.ChangeFile{Action: contracts.FileSave, ID: file.ID, Text: "remote edit", Version: file.Version}); err != nil {
 		t.Fatal(err)
 	}
 	current, err := backend.Snapshot(context.Background())
@@ -285,17 +285,18 @@ func TestFileSaveFailureCanReadTheCurrentVersionWithoutLosingDraft(t *testing.T)
 	d := s.documents[file.ID]
 	d.editor.Buffer.Set("unsaved changes")
 	var finishRead func(error) bool
-	s.Dispatch = func(cmd contracts.Command, finished func(error) bool) {
+	s.Dispatch = func(operation contracts.Operation, finished func(error) bool) {
+		cmd := operation.(contracts.ChangeFile)
 		if cmd.ID != file.ID {
 			t.Fatalf("command targeted a different file: %+v", cmd)
 		}
-		switch cmd.Kind {
-		case "file.save":
+		switch cmd.Action {
+		case contracts.FileSave:
 			finished(errors.New("version changed on disk"))
-		case "file.open":
+		case contracts.FileOpen:
 			finishRead = finished
 		default:
-			t.Fatalf("unexpected file command: %q", cmd.Kind)
+			t.Fatalf("unexpected file action: %d", cmd.Action)
 		}
 	}
 	tt := ui.NewTester(s.View, 360, 600)

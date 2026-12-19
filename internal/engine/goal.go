@@ -54,7 +54,7 @@ func (e *Engine) stopGoalWorkLocked(scope goalScope) {
 	}
 }
 
-func (e *Engine) goalCommandLocked(command contracts.Command) error {
+func (e *Engine) goalCommandLocked(command contracts.UpdateGoal) error {
 	if err := e.ensureSessionDataLocked(command.SessionID); err != nil {
 		return err
 	}
@@ -66,11 +66,11 @@ func (e *Engine) goalCommandLocked(command contracts.Command) error {
 	if session.ManagedExecution() {
 		return errors.New("subagent sessions cannot own goals")
 	}
-	if (session.Archived || session.PlanMode) && (command.Kind == "goal.set" || command.Kind == "goal.replace" || command.Kind == "goal.resume") {
+	if (session.Archived || session.PlanMode) && (command.Action == contracts.GoalSet || command.Action == contracts.GoalReplace || command.Action == contracts.GoalResume) {
 		return errors.New("restore the conversation and exit plan mode before running a goal")
 	}
-	if command.Kind == "goal.set" || command.Kind == "goal.replace" {
-		if command.Kind == "goal.set" && session.Goal != nil && session.Goal.Status != contracts.GoalComplete {
+	if command.Action == contracts.GoalSet || command.Action == contracts.GoalReplace {
+		if command.Action == contracts.GoalSet && session.Goal != nil && session.Goal.Status != contracts.GoalComplete {
 			return errors.New("a goal already exists; use /goal replace <objective> to replace it")
 		}
 		if e.runs[session.ID] != nil || session.RunningSubagents > 0 {
@@ -129,8 +129,8 @@ func (e *Engine) goalCommandLocked(command contracts.Command) error {
 	scope := goalScope{session.ID, goal.ID}
 	now := time.Now()
 	stop := false
-	switch command.Kind {
-	case "goal.edit":
+	switch command.Action {
+	case contracts.GoalEdit:
 		if err := command.GoalEdit.Validate(); err != nil {
 			return err
 		}
@@ -160,16 +160,16 @@ func (e *Engine) goalCommandLocked(command contracts.Command) error {
 			}
 		}
 		session.Goal = goal
-	case "goal.pause":
+	case contracts.GoalPause:
 		if goal.Status == contracts.GoalComplete || goal.Status == contracts.GoalBudgetLimited {
 			return nil
 		}
 		goals.SetStatus(goal, contracts.GoalPaused, "Paused by the user.", now)
 		stop = true
-	case "goal.clear":
+	case contracts.GoalClear:
 		session.Goal = nil
 		stop = true
-	case "goal.resume":
+	case contracts.GoalResume:
 		if goal.Status == contracts.GoalComplete {
 			return errors.New("the goal is already complete")
 		}
@@ -230,8 +230,8 @@ func (e *Engine) goalTextLocked(send contracts.SendRequest, checkout *checkoutRe
 		if index < 0 || e.state.Sessions[index].Goal == nil {
 			return true, errors.New("no goal is set in this conversation")
 		}
-		return true, e.goalCommandLocked(contracts.Command{
-			Kind: "goal." + remainder, SessionID: send.SessionID,
+		action := map[string]contracts.GoalAction{"pause": contracts.GoalPause, "resume": contracts.GoalResume, "clear": contracts.GoalClear}[remainder]
+		return true, e.goalCommandLocked(contracts.UpdateGoal{Action: action, SessionID: send.SessionID,
 			ID: e.state.Sessions[index].Goal.ID, RequestID: send.RequestID,
 		})
 	}
@@ -248,18 +248,18 @@ func (e *Engine) goalTextLocked(send contracts.SendRequest, checkout *checkoutRe
 		}
 	}
 	input.Objective = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(objective.String()), "/goal"))
-	kind := "goal.set"
+	kind := contracts.GoalSet
 	if fields := strings.Fields(input.Objective); len(fields) > 0 && fields[0] == "replace" {
-		kind = "goal.replace"
+		kind = contracts.GoalReplace
 		input.Objective = strings.TrimSpace(strings.TrimPrefix(input.Objective, "replace"))
 	}
 	if err := input.Validate(); err != nil {
 		return true, err
 	}
-	if _, _, err := e.promptResourcesLocked(e.resourceProjectionCWDLocked(contracts.Command{SessionID: send.SessionID, ProjectID: send.ProjectID}), send.Text); err != nil {
+	if _, _, err := e.promptResourcesLocked(e.resourceProjectionCWDLocked(send.SessionID, send.ProjectID, ""), send.Text); err != nil {
 		return true, err
 	}
-	if kind == "goal.set" && index >= 0 && e.state.Sessions[index].Goal != nil &&
+	if kind == contracts.GoalSet && index >= 0 && e.state.Sessions[index].Goal != nil &&
 		e.state.Sessions[index].Goal.Status != contracts.GoalComplete {
 		return true, errors.New("a goal already exists; use /goal replace <objective> to replace it")
 	}
@@ -288,8 +288,8 @@ func (e *Engine) goalTextLocked(send contracts.SendRequest, checkout *checkoutRe
 	if send.ReasoningLevel != "" {
 		e.state.Sessions[index].ReasoningLevel = send.ReasoningLevel
 	}
-	return true, e.goalCommandLocked(contracts.Command{
-		Kind: kind, SessionID: send.SessionID, Goal: input, RequestID: send.RequestID,
+	return true, e.goalCommandLocked(contracts.UpdateGoal{
+		Action: kind, SessionID: send.SessionID, Goal: input, RequestID: send.RequestID,
 	})
 }
 

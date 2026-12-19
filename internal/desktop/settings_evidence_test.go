@@ -53,7 +53,7 @@ func TestUserSettingsSixPageRenderEvidence(t *testing.T) {
 				case "mcp-import":
 					app.openSettingsImport()
 				case "removal-confirm":
-					app.confirmSettingsRemoval("provider", fixture.ID, fixture.Name)
+					app.confirmProviderRemoval(fixture.ID, fixture.Name)
 				}
 				tt := ui.NewTester(func() {
 					c := ui.Current()

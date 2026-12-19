@@ -23,7 +23,7 @@ func TestSessionTreeRequiresReadAndControlScopes(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
-	if err = core.Execute(ctx, contracts.Command{Kind: "session.create", Name: "Permissions"}); err != nil {
+	if err = core.CreateSession(ctx, contracts.CreateSession{Name: "Permissions"}); err != nil {
 		t.Fatal(err)
 	}
 	state, err := core.Snapshot(ctx)

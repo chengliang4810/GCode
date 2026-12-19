@@ -46,14 +46,14 @@ func testMessageReplacement(t *testing.T, fail bool) {
 		goalResponse(w, model.Chat, "New reply.", nil, true)
 	}))
 	ctx := context.Background()
-	execute := func(command contracts.Command) {
+	execute := func(command contracts.Operation) {
 		t.Helper()
-		if err := core.Execute(ctx, command); err != nil {
+		if err := command.Apply(ctx, core); err != nil {
 			t.Fatal(err)
 		}
 	}
 	original := importCleanupAttachment(t, core)
-	execute(contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+	execute(contracts.SendMessage{Send: &contracts.SendRequest{
 		Text: "ORIGINAL_INPUT", RequestID: "first", Attachments: []contracts.Attachment{original},
 		Annotations: []contracts.Annotation{{Title: "original annotation"}},
 	}})
@@ -66,7 +66,7 @@ func testMessageReplacement(t *testing.T, fail bool) {
 	sid := state.Sessions[0].ID
 	state, _ = core.Snapshot(ctx, sid)
 	old := state.Messages[sid][0].ID
-	edit := contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+	edit := contracts.SendMessage{Send: &contracts.SendRequest{
 		SessionID: sid, ReplaceMessageID: old, Text: "EDITED_INPUT", RequestID: "replacement",
 	}}
 	edit.Send.Annotations = []contracts.Annotation{{Title: "request annotation"}}
@@ -75,7 +75,7 @@ func testMessageReplacement(t *testing.T, fail bool) {
 		replacementAttachment = importCleanupAttachment(t, core)
 		edit.Send.Attachments = []contracts.Attachment{replacementAttachment}
 	}
-	if err := core.Execute(ctx, edit); err == nil {
+	if err := edit.Apply(ctx, core); err == nil {
 		t.Fatal("accepted replacement while running")
 	}
 	if fail {
@@ -85,7 +85,7 @@ func testMessageReplacement(t *testing.T, fail bool) {
 			t.Fatalf("expected failed turn, got %s", state.Sessions[0].Status)
 		}
 	} else {
-		execute(contracts.Command{Kind: "message.stop", SessionID: sid})
+		execute(contracts.StopMessage{SessionID: sid})
 		waitSideChatSession(t, core, sid, contracts.Idle)
 	}
 	state, _ = core.Snapshot(ctx, sid)
@@ -95,7 +95,7 @@ func testMessageReplacement(t *testing.T, fail bool) {
 	empty := edit.Clone()
 	empty.Send.Text = ""
 	empty.Send.Attachments = []contracts.Attachment{}
-	if err := core.Execute(ctx, empty); err == nil {
+	if err := empty.Apply(ctx, core); err == nil {
 		t.Fatal("accepted empty replacement")
 	}
 	state, _ = core.Snapshot(ctx, sid)
@@ -156,7 +156,7 @@ func TestCompletedHistoricalMessageReplacement(t *testing.T) {
 	ctx := t.Context()
 	send := func(req contracts.SendRequest) {
 		t.Helper()
-		if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &req}); err != nil {
+		if err := core.SendMessage(ctx, contracts.SendMessage{Send: &req}); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -49,7 +49,7 @@ func TestGoalRealCoreBudgetEditAndResume(t *testing.T) {
 			}
 			settings := app.state.Settings
 			settings.Appearance.Mode = theme
-			if err := app.service.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+			if err := app.service.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 				t.Fatal(err)
 			}
 			app.apply(desktopSnapshot(t, app.service, id))

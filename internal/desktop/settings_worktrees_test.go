@@ -49,7 +49,7 @@ func TestWorktreesSettings(t *testing.T) {
 	}
 	settings := snapshot().Settings
 	settings.General.Language = "en"
-	if err := core.Execute(ctx, contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+	if err := core.UpdateSettings(ctx, contracts.UpdateSettings{Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}
 	app, err := New(core)
@@ -81,7 +81,7 @@ func TestWorktreesSettings(t *testing.T) {
 	if !tt.HasText("Open a Git project to manage its worktrees.") {
 		t.Fatal("expected the empty projects view")
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: root}}); err != nil {
+	if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: root}}); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(10 * time.Second)

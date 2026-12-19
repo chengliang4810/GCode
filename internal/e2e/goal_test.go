@@ -425,14 +425,14 @@ func createGoalConversation(t *testing.T, data, baseURL string) string {
 	}
 	settings := snapshot.Settings
 	settings.Appearance.ReduceMotion = true
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+	if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}
 	provider := model.Provider{ID: "goal", Name: "Local", Protocol: model.Chat, BaseURL: baseURL, Models: []model.Model{{ID: "test"}}}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
+	if err := core.SaveProvider(t.Context(), contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", Name: "Goal and todos"}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{Name: "Goal and todos"}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err = core.Snapshot(t.Context())
@@ -441,7 +441,7 @@ func createGoalConversation(t *testing.T, data, baseURL string) string {
 	}
 	sessionID := snapshot.Sessions[0].ID
 	modelID := "goal/test"
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.update", SessionID: sessionID,
+	if err := core.UpdateSession(t.Context(), contracts.UpdateSession{
 		Session: &contracts.SessionUpdate{ID: sessionID, ModelID: &modelID}}); err != nil {
 		t.Fatal(err)
 	}

@@ -30,7 +30,7 @@ func TestDesktopLocalGeneratedFileLink(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer core.Close()
-				if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", Name: "Generated file link"}); err != nil {
+				if err := core.CreateSession(t.Context(), contracts.CreateSession{Name: "Generated file link"}); err != nil {
 					t.Fatal(err)
 				}
 				snapshot, err := core.Snapshot(t.Context())

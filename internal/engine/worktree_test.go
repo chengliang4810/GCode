@@ -31,7 +31,7 @@ func TestWorktreeDataDirectoryRealGitAndRestart(t *testing.T) {
 	home := t.TempDir()
 	core := openRetentionHost(t, home, false)
 	saveModelCheckConfig(t, core, modelCheckConfig(model.Chat, server.URL))
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
+	if err := core.CreateProject(context.Background(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
 		t.Fatal(err)
 	}
 	before := waitForProjectFiles(t, core)
@@ -42,14 +42,14 @@ func TestWorktreeDataDirectoryRealGitAndRestart(t *testing.T) {
 	settings := before.Settings
 	settings.General.ThreadNamingModel = "first-message"
 	settings.General.WorktreeBranchPrefix = "worktree/task"
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+	if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}
-	send := contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+	send := contracts.SendMessage{Send: &contracts.SendRequest{
 		RequestID: "create-tree", ProjectID: project.ID, ModelID: "checks/unselected", Text: "Inspect checkout",
 		Checkout: &contracts.CheckoutPlan{Kind: contracts.CheckoutNew, Base: "main"},
 	}}
-	if err := core.Execute(context.Background(), send); err != nil {
+	if err := send.Apply(context.Background(), core); err != nil {
 		t.Fatal(err)
 	}
 	summary, err := core.Snapshot(context.Background())
@@ -89,7 +89,7 @@ func TestWorktreeDataDirectoryRealGitAndRestart(t *testing.T) {
 	if len(after.Projects[0].Worktrees) != 2 || after.Projects[0].Branch != "main" {
 		t.Fatalf("new worktree changed main checkout: %+v", after.Projects[0])
 	}
-	if err := core.Execute(context.Background(), send); err != nil {
+	if err := send.Apply(context.Background(), core); err != nil {
 		t.Fatal(err)
 	}
 	deduped, _ := core.Snapshot(context.Background(), session.ID)
@@ -105,7 +105,7 @@ func TestWorktreeDataDirectoryRealGitAndRestart(t *testing.T) {
 		restored.Sessions[0].SourceContext.HeadSHA != session.SourceContext.HeadSHA {
 		t.Fatal("worktree ownership was not restored after restart")
 	}
-	if err := reopened.Execute(context.Background(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+	if err := reopened.SendMessage(context.Background(), contracts.SendMessage{Send: &contracts.SendRequest{
 		ProjectID: project.ID, ModelID: "checks/unselected", Text: "Reuse existing tree",
 		Checkout: &contracts.CheckoutPlan{Kind: contracts.CheckoutReuse, Path: session.CWD, Branch: session.Branch},
 	}}); err != nil {
@@ -146,7 +146,7 @@ func TestGitRefsOnlyLocalBranches(t *testing.T) {
 	runGitTest(t, repository, "update-ref", "refs/remotes/origin/main", "HEAD")
 	runGitTest(t, repository, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 	core := modelCheckCore(t, model.Chat, "http://unused.invalid")
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
+	if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
 		t.Fatal(err)
 	}
 	state, err := core.Snapshot(t.Context())
@@ -155,7 +155,7 @@ func TestGitRefsOnlyLocalBranches(t *testing.T) {
 	}
 	project := state.Projects[0]
 	scope := contracts.RepoRefScope{ProjectID: project.ID, TargetID: "local", RepoPath: repository}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "git.refs.load", Git: &contracts.GitRequest{Scope: scope}}); err != nil {
+	if err := core.ChangeGitRef(t.Context(), contracts.ChangeGitRef{Action: contracts.GitListRefs, Git: &contracts.GitRequest{Scope: scope}}); err != nil {
 		t.Fatal(err)
 	}
 	state = waitGitRefs(t, core, scope)
@@ -185,20 +185,20 @@ func TestGitRefsSwitchRealCheckoutAndDirtyFailure(t *testing.T) {
 	runGitTest(t, repository, "add", "tracked.txt")
 	runGitTest(t, repository, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "topic change")
 	runGitTest(t, repository, "switch", "main")
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
+	if err := core.CreateProject(context.Background(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
 		t.Fatal(err)
 	}
 	state, _ := core.Snapshot(context.Background())
 	project := state.Projects[0]
 	scope := contracts.RepoRefScope{ProjectID: project.ID, TargetID: "local", RepoPath: repository}
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "git.refs.load", Git: &contracts.GitRequest{Scope: scope}}); err != nil {
+	if err := core.ChangeGitRef(context.Background(), contracts.ChangeGitRef{Action: contracts.GitListRefs, Git: &contracts.GitRequest{Scope: scope}}); err != nil {
 		t.Fatal(err)
 	}
 	waitGitRefs(t, core, scope)
 	if err := os.WriteFile(filepath.Join(repository, "tracked.txt"), []byte("user uncommitted change"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "git.ref.switch", Git: &contracts.GitRequest{Scope: scope, Ref: "topic"}}); err != nil {
+	if err := core.ChangeGitRef(context.Background(), contracts.ChangeGitRef{Action: contracts.GitSwitchRef, Git: &contracts.GitRequest{Scope: scope, Ref: "topic"}}); err != nil {
 		t.Fatal(err)
 	}
 	failed := waitGitRefs(t, core, scope)
@@ -211,7 +211,7 @@ func TestGitRefsSwitchRealCheckoutAndDirtyFailure(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repository, "tracked.txt"), []byte("baseline"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "git.ref.switch", Git: &contracts.GitRequest{Scope: scope, Ref: "topic"}}); err != nil {
+	if err := core.ChangeGitRef(context.Background(), contracts.ChangeGitRef{Action: contracts.GitSwitchRef, Git: &contracts.GitRequest{Scope: scope, Ref: "topic"}}); err != nil {
 		t.Fatal(err)
 	}
 	switched := waitGitRefs(t, core, scope)
@@ -232,12 +232,12 @@ func TestWorktreeDefaultCurrentFollowsActualBranchAfterExternalSwitch(t *testing
 	}))
 	defer server.Close()
 	core := modelCheckCore(t, model.Chat, server.URL)
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
+	if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
 		t.Fatal(err)
 	}
 	project := waitForProjectFiles(t, core).Projects[0]
 	scope := contracts.RepoRefScope{ProjectID: project.ID, TargetID: "local", RepoPath: repository}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "git.refs.load", Git: &contracts.GitRequest{Scope: scope}}); err != nil {
+	if err := core.ChangeGitRef(t.Context(), contracts.ChangeGitRef{Action: contracts.GitListRefs, Git: &contracts.GitRequest{Scope: scope}}); err != nil {
 		t.Fatal(err)
 	}
 	waitGitRefs(t, core, scope)
@@ -246,18 +246,18 @@ func TestWorktreeDefaultCurrentFollowsActualBranchAfterExternalSwitch(t *testing
 	if stale.Projects[0].Branch != "main" {
 		t.Fatal("fixture did not preserve the old refs cache")
 	}
-	send := contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+	send := contracts.SendMessage{Send: &contracts.SendRequest{
 		ProjectID: project.ID, ModelID: "checks/unselected", Text: "Use the actual current checkout",
 		Checkout: &contracts.CheckoutPlan{Kind: contracts.CheckoutCurrent, Branch: "main"},
 	}}
-	if err := core.Execute(t.Context(), send); err == nil {
+	if err := send.Apply(t.Context(), core); err == nil {
 		t.Fatal("an explicit stale branch silently executed somewhere else")
 	}
 	if state, _ := core.Snapshot(t.Context()); len(state.Sessions) != 0 || requests.Load() != 0 {
 		t.Fatal("rejected explicit selection still created a conversation or called the provider")
 	}
 	send.Send.Checkout.Branch = ""
-	if err := core.Execute(t.Context(), send); err != nil {
+	if err := send.Apply(t.Context(), core); err != nil {
 		t.Fatal(err)
 	}
 	summary, err := core.Snapshot(t.Context())
@@ -753,7 +753,7 @@ func TestWorktreeReuseKeepsRegisteredPathOutsideProjectGrouping(t *testing.T) {
 func TestWorktreeRejectedMessagesDoNotCreateCheckouts(t *testing.T) {
 	repository := temporaryGitRepository(t)
 	core := modelCheckCore(t, model.Chat, "http://unused.invalid")
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
+	if err := core.CreateProject(context.Background(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
 		t.Fatal(err)
 	}
 	state, _ := core.Snapshot(context.Background())
@@ -768,7 +768,7 @@ func TestWorktreeRejectedMessagesDoNotCreateCheckouts(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			for retry := 0; retry < 2; retry++ {
-				err := core.Execute(context.Background(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+				err := core.SendMessage(context.Background(), contracts.SendMessage{Send: &contracts.SendRequest{
 					ProjectID: state.Projects[0].ID, ModelID: "checks/unselected", Text: test.text,
 					ReasoningLevel: test.effort, Attachments: test.attachments,
 					Checkout: &contracts.CheckoutPlan{Kind: contracts.CheckoutNew},
@@ -791,7 +791,7 @@ func TestWorktreeRejectedMessagesDoNotCreateCheckouts(t *testing.T) {
 func TestWorktreePersistFailureRollsBackOnlyOwnedCheckout(t *testing.T) {
 	repository := temporaryGitRepository(t)
 	core := modelCheckCore(t, model.Chat, "http://unused.invalid")
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
+	if err := core.CreateProject(context.Background(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
 		t.Fatal(err)
 	}
 	state, _ := core.Snapshot(context.Background())
@@ -808,7 +808,7 @@ func TestWorktreePersistFailureRollsBackOnlyOwnedCheckout(t *testing.T) {
 		_ = os.Rename(backup, path)
 	}()
 	for retry := 0; retry < 2; retry++ {
-		err := core.Execute(context.Background(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+		err := core.SendMessage(context.Background(), contracts.SendMessage{Send: &contracts.SendRequest{
 			ProjectID: state.Projects[0].ID, ModelID: "checks/unselected", Text: "Inspect",
 			Checkout: &contracts.CheckoutPlan{Kind: contracts.CheckoutNew},
 		}})
@@ -882,11 +882,11 @@ func TestWorktreeGoalAcceptsPreparedCheckout(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	core := modelCheckCore(t, model.Chat, server.URL)
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
+	if err := core.CreateProject(context.Background(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
 		t.Fatal(err)
 	}
 	state, _ := core.Snapshot(context.Background())
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+	if err := core.SendMessage(context.Background(), contracts.SendMessage{Send: &contracts.SendRequest{
 		ProjectID: state.Projects[0].ID, ModelID: "checks/unselected", Text: "/goal Inspect checkout",
 		Checkout: &contracts.CheckoutPlan{Kind: contracts.CheckoutNew},
 	}}); err != nil {

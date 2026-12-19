@@ -165,6 +165,7 @@ func TestMobileDevicesKeepIndependentBindingsAndRestoreSelection(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = core.Close() })
+		prepareMobileHost(t, core)
 		var connection *relay.Conn
 		handler, err := remote.Server{
 			Core: core, Devices: fixture.devices,

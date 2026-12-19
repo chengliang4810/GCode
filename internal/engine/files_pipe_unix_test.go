@@ -32,7 +32,7 @@ func TestFileCommandsRejectNonRegularFiles(t *testing.T) {
 	}
 	defer core.Close()
 	ctx := context.Background()
-	if err := core.Execute(ctx, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace}}); err != nil {
+	if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace}}); err != nil {
 		t.Fatal(err)
 	}
 	state := waitForProjectFiles(t, core)
@@ -46,7 +46,7 @@ func TestFileCommandsRejectNonRegularFiles(t *testing.T) {
 		t.Skip("project enumeration did not register the pipe")
 	}
 	done := make(chan error, 1)
-	go func() { done <- core.Execute(ctx, contracts.Command{Kind: "file.open", ID: file.ID}) }()
+	go func() { done <- core.ChangeFile(ctx, contracts.ChangeFile{Action: contracts.FileOpen, ID: file.ID}) }()
 	select {
 	case err := <-done:
 		if err == nil {

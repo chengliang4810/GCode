@@ -67,7 +67,7 @@ func (a *app) openMobileGoal() {
 	r.open.Set(true)
 }
 
-func (a *app) goalAction(command contracts.Command) {
+func (a *app) goalAction(command contracts.UpdateGoal) {
 	r := a.mobileGoal()
 	if !r.open.Peek() || r.busy.Peek() || r.owner == nil {
 		return
@@ -85,7 +85,7 @@ func (a *app) goalAction(command contracts.Command) {
 	a.deviceWork(func() {
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
-		err := client.Execute(ctx, command)
+		err := client.UpdateGoal(ctx, command)
 		a.update(func() {
 			r.busy.Set(false)
 			if a.goalReview != r || l != a.link || a.openSession != command.SessionID || a.screen != screenTranscript || a.drafting {
@@ -116,11 +116,11 @@ func (a *app) saveMobileGoal() {
 		return
 	}
 	if r.goalID == "" {
-		a.goalAction(contracts.Command{Kind: "goal.set", SessionID: r.sessionID, Goal: &input})
+		a.goalAction(contracts.UpdateGoal{Action: contracts.GoalSet, SessionID: r.sessionID, Goal: &input})
 		return
 	}
 	edit := contracts.GoalEditInput{Objective: input.Objective, TokenBudget: input.TokenBudget, ExpectedRevision: r.revision}
-	a.goalAction(contracts.Command{Kind: "goal.edit", SessionID: r.sessionID, ID: r.goalID, GoalEdit: &edit})
+	a.goalAction(contracts.UpdateGoal{Action: contracts.GoalEdit, SessionID: r.sessionID, ID: r.goalID, GoalEdit: &edit})
 }
 
 func (a *app) mobileGoalSheet(k tokens) {
@@ -136,7 +136,9 @@ func (a *app) mobileGoalSheet(k tokens) {
 		}
 		return session.Goal
 	}
-	action := func(kind string) { a.goalAction(contracts.Command{Kind: kind, SessionID: r.sessionID, ID: r.goalID}) }
+	action := func(kind contracts.GoalAction) {
+		a.goalAction(contracts.UpdateGoal{Action: kind, SessionID: r.sessionID, ID: r.goalID})
+	}
 	phoneBottomSheet(k, r.open, a.t("Goal"), func() {
 		viewport := ui.Current().Size()
 		title := "Start a goal"
@@ -150,7 +152,7 @@ func (a *app) mobileGoalSheet(k tokens) {
 			},
 			Trailing: func() {
 				if r.goalID != "" {
-					barIconBase(k, "trash-bin-minimalistic", a.t("Clear goal"), false).Key("goal-clear").Disabled(r.busy.Get).OnClick(func() { action("goal.clear") })
+					barIconBase(k, "trash-bin-minimalistic", a.t("Clear goal"), false).Key("goal-clear").Disabled(r.busy.Get).OnClick(func() { action(contracts.GoalClear) })
 				}
 			},
 		})
@@ -186,9 +188,9 @@ func (a *app) mobileGoalSheet(k tokens) {
 				}
 				switch goal.Status {
 				case contracts.GoalActive:
-					actionButton(k, actionOptions{Label: a.t("Pause goal"), OnClick: func() { action("goal.pause") }}).Key("goal-toggle").Disabled(r.busy.Get)
+					actionButton(k, actionOptions{Label: a.t("Pause goal"), OnClick: func() { action(contracts.GoalPause) }}).Key("goal-toggle").Disabled(r.busy.Get)
 				case contracts.GoalPaused, contracts.GoalBlocked, contracts.GoalUsageLimited:
-					actionButton(k, actionOptions{Label: a.t("Resume goal"), OnClick: func() { action("goal.resume") }}).Key("goal-toggle").Disabled(func() bool {
+					actionButton(k, actionOptions{Label: a.t("Resume goal"), OnClick: func() { action(contracts.GoalResume) }}).Key("goal-toggle").Disabled(func() bool {
 						a.hostRevision.Get()
 						session, ok := a.link.session(r.sessionID)
 						return r.busy.Get() || changed() || !ok || session.PlanMode || session.Status == contracts.Working || session.Status == contracts.AwaitingInput

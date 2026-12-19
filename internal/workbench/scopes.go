@@ -148,7 +148,7 @@ func (s *State) ScopeTabs(scopeID string) ([]TabRef, int) {
 	return tabs, scope.active
 }
 
-func (s *State) currentAutosaves() []contracts.Command {
+func (s *State) currentAutosaves() []contracts.ChangeFile {
 	if !s.snapshot.Settings.Files.Autosave {
 		return nil
 	}
@@ -173,7 +173,7 @@ func (s *State) FlushAutosaves() {
 // allAutosaves is every edit the state holds whose autosave timer has not fired
 // yet: the shown conversation scope and every scope it left behind, one save
 // per file.
-func (s *State) allAutosaves() []contracts.Command {
+func (s *State) allAutosaves() []contracts.ChangeFile {
 	commands := s.currentAutosaves()
 	if !s.snapshot.Settings.Files.Autosave {
 		return commands
@@ -198,14 +198,14 @@ func (s *State) allAutosaves() []contracts.Command {
 	return commands
 }
 
-func documentAutosaves(documents map[string]*document) []contracts.Command {
-	var commands []contracts.Command
+func documentAutosaves(documents map[string]*document) []contracts.ChangeFile {
+	var commands []contracts.ChangeFile
 	for id, d := range documents {
 		if d.editor != nil && d.editor.Buffer != nil && d.editor.Buffer.Modified() && !d.file.ReadOnly && d.conflict == nil {
-			commands = append(commands, contracts.Command{Kind: "file.save", ID: id, Text: d.editor.Buffer.String(), Version: d.file.Version})
+			commands = append(commands, contracts.ChangeFile{Action: contracts.FileSave, ID: id, Text: d.editor.Buffer.String(), Version: d.file.Version})
 		}
 	}
-	slices.SortFunc(commands, func(a, b contracts.Command) int {
+	slices.SortFunc(commands, func(a, b contracts.ChangeFile) int {
 		if a.ID < b.ID {
 			return -1
 		}
@@ -219,7 +219,7 @@ func documentAutosaves(documents map[string]*document) []contracts.Command {
 
 // PendingAutosaves freezes only enabled, writable, conflict-free edits for the
 // shutdown worker, before the normal UI task queue is canceled.
-func (s *State) PendingAutosaves() []contracts.Command {
+func (s *State) PendingAutosaves() []contracts.ChangeFile {
 	return s.allAutosaves()
 }
 

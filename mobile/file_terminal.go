@@ -58,7 +58,7 @@ func (a *app) openFileTerminal() {
 		defer cancel()
 		if create {
 			createCtx, stop := context.WithTimeout(ctx, 30*time.Second)
-			err := client.Execute(createCtx, contracts.Command{Kind: "terminal.create", ID: id, ProjectID: request.ProjectID, Path: request.Path})
+			err := client.CreateTerminal(createCtx, contracts.CreateTerminal{ID: id, ProjectID: request.ProjectID, Path: request.Path})
 			stop()
 			if err != nil {
 				a.update(func() {
@@ -154,7 +154,7 @@ func (a *app) closeFileTerminal(t *fileTerminal) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		err := client.Execute(ctx, contracts.Command{Kind: "terminal.close", ID: id})
+		err := client.CloseTerminal(ctx, contracts.CloseTerminal{ID: id})
 		a.update(func() {
 			if a.fileTerminal != t {
 				return

@@ -85,8 +85,8 @@ func goalTestCore(t *testing.T, protocol model.Protocol, handler http.Handler) (
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
-	if err = core.Execute(context.Background(), contracts.Command{
-		Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{
+	if err = core.SaveProvider(context.Background(), contracts.SaveProvider{
+		Provider: &contracts.ProviderInput{Provider: model.Provider{
 			ID: "goal", Name: "Local provider", Protocol: protocol, BaseURL: server.URL,
 			Models: []model.Model{{ID: "model"}},
 		}},
@@ -94,8 +94,8 @@ func goalTestCore(t *testing.T, protocol model.Protocol, handler http.Handler) (
 		t.Fatal(err)
 	}
 	workspace := t.TempDir()
-	if err = core.Execute(context.Background(), contracts.Command{
-		Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace},
+	if err = core.CreateProject(context.Background(), contracts.CreateProject{
+		ProjectCreate: &contracts.ProjectCreate{Path: workspace},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -105,8 +105,8 @@ func goalTestCore(t *testing.T, protocol model.Protocol, handler http.Handler) (
 func sendGoal(t *testing.T, core *Engine, text string) {
 	t.Helper()
 	state, _ := core.Snapshot(context.Background())
-	if err := core.Execute(context.Background(), contracts.Command{
-		Kind: "message.send", Send: &contracts.SendRequest{
+	if err := core.SendMessage(context.Background(), contracts.SendMessage{
+		Send: &contracts.SendRequest{
 			Text: text, ModelID: "goal/model", ProjectID: state.Projects[0].ID,
 		},
 	}); err != nil {

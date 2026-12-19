@@ -61,7 +61,7 @@ func (a *composerController) modelCatalogState(budget float32) bool {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(16), s.Gap(6)).Children(func() {
 			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(a.state.ModelCatalog.Error).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Readable(a.palette.Danger)))
-			secondaryButton(tr("Retry")).OnClick(func() { a.dispatch(contracts.Command{Kind: "catalog.retry"}) })
+			secondaryButton(tr("Retry")).OnClick(func() { a.dispatch(contracts.RefreshModelCatalog{}) })
 		})
 	case contracts.CatalogNoAgents:
 		ui.Column().Style(s.Width(s.Fill), s.Padding(16), s.Gap(8), s.Align(s.Center)).Children(func() {

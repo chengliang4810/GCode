@@ -72,7 +72,7 @@ func TestProviderLogoRemoteFetchPersistenceAndAuthentication(t *testing.T) {
 				if err != nil || !strings.HasPrefix(saved, "data:image/png;base64,") {
 					t.Fatalf("typed remote website fetch failed: %v", err)
 				}
-				err = client.Execute(t.Context(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{
+				err = client.SaveProvider(t.Context(), contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: model.Provider{
 					ID: "logo", Name: "Logo", Protocol: model.Chat, BaseURL: website.URL + "/v1", APIKey: "private-logo-key",
 					Logo: saved, Models: []model.Model{{ID: "model"}},
 				}}})

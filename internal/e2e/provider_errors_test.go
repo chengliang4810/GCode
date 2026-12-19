@@ -62,7 +62,7 @@ func testDesktopSameNameProviderSwitch(t *testing.T, appearance string) {
 	defer core.Close()
 	for i, endpoint := range []string{first.URL, second.URL} {
 		id := fmt.Sprintf("provider-%d", i)
-		err := core.Execute(context.Background(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{
+		err := core.SaveProvider(context.Background(), contracts.SaveProvider{Provider: &contracts.ProviderInput{
 			Provider: model.Provider{ID: id, Name: id, Protocol: model.Chat, BaseURL: endpoint,
 				APIKey: "fixture-secret", Models: []model.Model{{ID: "same-name", ReasoningLevels: []string{"low", "high", "max"}}}},
 		}})
@@ -71,7 +71,7 @@ func testDesktopSameNameProviderSwitch(t *testing.T, appearance string) {
 		}
 	}
 	requestID := "provider-failure"
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+	if err := core.SendMessage(context.Background(), contracts.SendMessage{Send: &contracts.SendRequest{
 		RequestID: requestID, ModelID: "provider-0/same-name", Text: "First provider failure",
 	}}); err != nil {
 		t.Fatal(err)

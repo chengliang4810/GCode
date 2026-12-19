@@ -42,21 +42,21 @@ func TestMobilePlanModeHostReviewEditAndConfirm(t *testing.T) {
 				t.Fatal(err)
 			}
 			initial.Settings.General.ThreadNamingModel = "first-message"
-			if err := core.Execute(ctx, contracts.Command{Kind: "settings.update", Settings: &initial.Settings}); err != nil {
+			if err := core.UpdateSettings(ctx, contracts.UpdateSettings{Settings: &initial.Settings}); err != nil {
 				t.Fatal(err)
 			}
-			if err := core.Execute(ctx, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{ID: "phone", Name: "Planner", Protocol: model.Chat, BaseURL: svc.URL, Models: []model.Model{{ID: "local"}}}}}); err != nil {
+			if err := core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: model.Provider{ID: "phone", Name: "Planner", Protocol: model.Chat, BaseURL: svc.URL, Models: []model.Model{{ID: "local"}}}}}); err != nil {
 				t.Fatal(err)
 			}
 			project := t.TempDir()
-			if err := core.Execute(ctx, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Name: "Workspace", Path: project}}); err != nil {
+			if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Name: "Workspace", Path: project}}); err != nil {
 				t.Fatal(err)
 			}
 			index, err := core.Snapshot(ctx)
 			if err != nil || len(index.Projects) == 0 {
 				t.Fatalf("project: %v", err)
 			}
-			if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{ProjectID: index.Projects[0].ID, ModelID: "phone/local", Text: "Review", PlanMode: true}}); err != nil {
+			if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{ProjectID: index.Projects[0].ID, ModelID: "phone/local", Text: "Review", PlanMode: true}}); err != nil {
 				t.Fatal(err)
 			}
 			state, err := core.Snapshot(ctx)

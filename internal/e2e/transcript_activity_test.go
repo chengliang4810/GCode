@@ -118,12 +118,12 @@ func TestDesktopLocalTranscriptActivity(t *testing.T) {
 			settings.Appearance.FontSize, settings.Appearance.CodeFontSize = 14, 12
 			provider := model.Provider{ID: "activity", Name: "Activity fixture", Protocol: model.Chat,
 				BaseURL: server.URL, Models: []model.Model{{ID: "test"}}}
-			for _, command := range []contracts.Command{
-				{Kind: "settings.update", Settings: &settings},
-				{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}},
-				{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Activity fixture"}},
+			for _, command := range []contracts.Operation{
+				contracts.UpdateSettings{Settings: &settings},
+				contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}},
+				contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Activity fixture"}},
 			} {
-				if err := core.Execute(ctx, command); err != nil {
+				if err := command.Apply(ctx, core); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -131,7 +131,7 @@ func TestDesktopLocalTranscriptActivity(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+			if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
 				RequestID: "activity-seed", ProjectID: snapshot.Projects[0].ID, ModelID: "activity/test", Text: "Read the activity fixture.",
 			}}); err != nil {
 				t.Fatal(err)

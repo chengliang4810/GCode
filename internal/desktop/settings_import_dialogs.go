@@ -61,30 +61,30 @@ func decodeSettingsImport(text string, value any) error {
 	return nil
 }
 
-func (s *settingsImportState) command() (contracts.Command, error) {
+func (s *settingsImportState) command() (contracts.EditResource, error) {
 	value := contracts.MCPServerInput{Exposure: "deferred", Enabled: true}
 	if err := decodeSettingsImport(s.json, &value); err != nil {
-		return contracts.Command{}, err
+		return contracts.EditResource{}, err
 	}
 	value.ID = s.id
 	value.Name = strings.TrimSpace(value.Name)
 	if value.Name == "" {
-		return contracts.Command{}, errors.New("MCP server name is required")
+		return contracts.EditResource{}, errors.New("MCP server name is required")
 	}
 	switch value.Transport {
 	case "stdio":
 		if strings.TrimSpace(value.Command) == "" || value.URL != "" {
-			return contracts.Command{}, errors.New("stdio requires an executable and no URL")
+			return contracts.EditResource{}, errors.New("stdio requires an executable and no URL")
 		}
 	case "http":
 		if strings.TrimSpace(value.URL) == "" || value.Command != "" {
-			return contracts.Command{}, errors.New("HTTP requires a URL and no executable")
+			return contracts.EditResource{}, errors.New("HTTP requires a URL and no executable")
 		}
 	default:
-		return contracts.Command{}, errors.New("transport must be stdio or http")
+		return contracts.EditResource{}, errors.New("transport must be stdio or http")
 	}
-	return contracts.Command{
-		Kind:     "resource.mcp.save",
+	return contracts.EditResource{
+		Action:   contracts.SaveMCP,
 		Resource: &contracts.ResourceInput{MCP: &value},
 	}, nil
 }
@@ -106,12 +106,16 @@ func (a *App) saveSettingsImport() {
 	a.dispatch(command)
 }
 
-func (a *App) settingsImportCommandFinished(command contracts.Command, err error) {
+func (a *App) settingsImportCommandFinished(operation contracts.Operation, err error) {
+	command, ok := operation.(contracts.EditResource)
+	if !ok {
+		return
+	}
 	s := &a.settingsImport
 	if !s.open || s.pendingID == "" || command.Resource == nil {
 		return
 	}
-	if command.Kind != "resource.mcp.save" || command.Resource.MCP == nil || command.Resource.MCP.ID != s.pendingID {
+	if command.Action != contracts.SaveMCP || command.Resource.MCP == nil || command.Resource.MCP.ID != s.pendingID {
 		return
 	}
 	s.pendingID = ""

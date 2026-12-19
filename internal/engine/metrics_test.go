@@ -16,7 +16,7 @@ import (
 func TestExecutionMetricsPersistWithoutReopeningHistory(t *testing.T) {
 	home := t.TempDir()
 	core := openStorageTestCore(t, home)
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	session := core.state.Sessions[0]
@@ -91,7 +91,7 @@ func TestDelegatedMetricsUpdateUnloadedParent(t *testing.T) {
 	home := t.TempDir()
 	core := openStorageTestCore(t, home)
 	defer core.Close()
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	parent := core.state.Sessions[0]
@@ -142,7 +142,7 @@ func TestStatisticsCommitOnlyWithTheirSessionRecords(t *testing.T) {
 	core := openStorageTestCore(t, home)
 	defer core.Close()
 	for range 2 {
-		if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+		if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -226,7 +226,7 @@ func TestRestartFreezesSavedRunningMetricsWithoutHistory(t *testing.T) {
 func TestDeletingDelegatedSessionRemovesItsSavedTotals(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	parent := core.state.Sessions[0]
@@ -251,7 +251,7 @@ func TestDeletingDelegatedSessionRemovesItsSavedTotals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: child.ID}); err != nil {
+	if err = core.DeleteSession(t.Context(), contracts.DeleteSession{ID: child.ID}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err := core.Snapshot(t.Context(), parent.ID)

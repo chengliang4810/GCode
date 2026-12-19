@@ -31,7 +31,7 @@ func TestFileSubagentProjectionSeparatesFileBodyAndSettingsModel(t *testing.T) {
 		ModelSource: contracts.SubagentModelSourceSettings,
 	}}
 	core.mu.Unlock()
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "resource.refresh", ProjectID: "project"}); err != nil {
+	if err := core.RefreshResources(t.Context(), contracts.RefreshResources{Action: contracts.ListResources, ProjectID: "project"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -79,7 +79,7 @@ func TestFileSubagentProjectionRecoversConfiguredModel(t *testing.T) {
 	core.state.Projects = append(core.state.Projects, contracts.Project{ID: "project", Path: project})
 	core.state.Sessions = append(core.state.Sessions, contracts.Session{ID: "current", DeviceID: "local", CWD: project, UpdatedAt: time.Now()})
 	core.mu.Unlock()
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "resource.refresh", ProjectID: "project"}); err != nil {
+	if err := core.RefreshResources(t.Context(), contracts.RefreshResources{Action: contracts.ListResources, ProjectID: "project"}); err != nil {
 		t.Fatal(err)
 	}
 	first, err := core.Snapshot(t.Context())
@@ -132,7 +132,7 @@ func TestFileSubagentModelSettingsNotifyExistingSubscribers(t *testing.T) {
 	core.state.Sessions = append(core.state.Sessions, contracts.Session{ID: "current", DeviceID: "local", CWD: project, UpdatedAt: time.Now()})
 	core.state.Models = append(core.state.Models, contracts.Model{ID: "provider/model"})
 	core.mu.Unlock()
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "resource.refresh", ProjectID: "project"}); err != nil {
+	if err := core.RefreshResources(t.Context(), contracts.RefreshResources{Action: contracts.ListResources, ProjectID: "project"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -196,7 +196,7 @@ func TestFileSubagentModelSettingsNotifyExistingSubscribers(t *testing.T) {
 		Model: &contracts.ModelSelection{ModelID: "provider/opus"}, ModelSet: true,
 		ModelSource: contracts.SubagentModelSourceSettings,
 	}}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &state.Settings}); err != nil {
+	if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &state.Settings}); err != nil {
 		t.Fatal(err)
 	}
 	checkModel("provider/opus", contracts.SubagentModelSourceSettings, true)
@@ -206,7 +206,7 @@ func TestFileSubagentModelSettingsNotifyExistingSubscribers(t *testing.T) {
 		t.Fatal(err)
 	}
 	state.Settings.Subagents = nil
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &state.Settings}); err != nil {
+	if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &state.Settings}); err != nil {
 		t.Fatal(err)
 	}
 	checkModel("provider/model", contracts.SubagentModelSourceFile, false)
@@ -219,14 +219,14 @@ func TestFileSubagentModelSettingsNotifyExistingSubscribers(t *testing.T) {
 		ID: "review", Name: "review", Description: "Review changes",
 		ModelSet: true, ModelSource: contracts.SubagentModelSourceSettings,
 	}}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &state.Settings}); err != nil {
+	if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &state.Settings}); err != nil {
 		t.Fatal(err)
 	}
 	checkModel("", contracts.SubagentModelSourceSettings, true)
 
 	state.Settings = currentSettings(t, core)
 	state.Settings.Appearance.Mode = "dark"
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &state.Settings}); err != nil {
+	if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &state.Settings}); err != nil {
 		t.Fatal(err)
 	}
 	for _, events := range subscribers {

@@ -25,7 +25,7 @@ func TestBranchCopiesTranscriptAsTopLevelConversation(t *testing.T) {
 	}
 	defer func() { _ = core.Close() }()
 	ctx := context.Background()
-	if err = core.Execute(ctx, contracts.Command{Kind: "session.create", Name: "Parent"}); err != nil {
+	if err = core.CreateSession(ctx, contracts.CreateSession{Name: "Parent"}); err != nil {
 		t.Fatal(err)
 	}
 	parent := core.state.Sessions[0]
@@ -52,7 +52,7 @@ func TestBranchCopiesTranscriptAsTopLevelConversation(t *testing.T) {
 			{ID: "Parent_Todo", Kind: "tool", Tool: &contracts.ToolCall{ID: "Parent_Todo", Name: "update_plan", Status: "completed", Args: todoArgs}},
 			{ID: "answer", Kind: "text", Text: "parent answer"},
 		}}}
-	if err = core.Execute(ctx, contracts.Command{Kind: "session.branch", SessionID: parent.ID, RequestID: "branch-once", Name: "Parent branch"}); err != nil {
+	if err = core.ForkSession(ctx, contracts.ForkSession{Action: contracts.ForkBranch, SessionID: parent.ID, RequestID: "branch-once", Name: "Parent branch"}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, _ := core.Snapshot(ctx)
@@ -98,7 +98,7 @@ func TestBranchCopiesTranscriptAsTopLevelConversation(t *testing.T) {
 			t.Fatalf("branch inherited the parent's checklist or lost its answer: %+v", message.Blocks)
 		}
 	}
-	if err = core.Execute(ctx, contracts.Command{Kind: "session.branch", SessionID: parent.ID, RequestID: "branch-once"}); err != nil {
+	if err = core.ForkSession(ctx, contracts.ForkSession{Action: contracts.ForkBranch, SessionID: parent.ID, RequestID: "branch-once"}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, _ = core.Snapshot(ctx)
@@ -120,7 +120,7 @@ func TestBranchIntoNewWorktreeTakesOwnCheckout(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = core.Close() })
 	ctx := context.Background()
-	if err = core.Execute(ctx, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
+	if err = core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
 		t.Fatal(err)
 	}
 	before := waitForProjectFiles(t, core)
@@ -128,17 +128,17 @@ func TestBranchIntoNewWorktreeTakesOwnCheckout(t *testing.T) {
 	if !project.GitDetected || len(project.Worktrees) != 1 {
 		t.Fatalf("project Git detection failed: %+v", project)
 	}
-	if err = core.Execute(ctx, contracts.Command{Kind: "session.create", ProjectID: project.ID, Name: "Parent"}); err != nil {
+	if err = core.CreateSession(ctx, contracts.CreateSession{ProjectID: project.ID, Name: "Parent"}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, _ := core.Snapshot(ctx)
 	parent := snapshot.Sessions[0]
 	settings := snapshot.Settings
 	settings.General.WorktreeBranchPrefix = "fix"
-	if err = core.Execute(ctx, contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+	if err = core.UpdateSettings(ctx, contracts.UpdateSettings{Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}
-	if err = core.Execute(ctx, contracts.Command{Kind: "session.branch", SessionID: parent.ID,
+	if err = core.ForkSession(ctx, contracts.ForkSession{Action: contracts.ForkBranch, SessionID: parent.ID,
 		Name: "Worktree branch", Checkout: &contracts.CheckoutPlan{Kind: contracts.CheckoutNew, Base: "main"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -215,11 +215,11 @@ func TestBranchIntoNewWorktreeRequiresProject(t *testing.T) {
 	}
 	defer func() { _ = core.Close() }()
 	ctx := context.Background()
-	if err = core.Execute(ctx, contracts.Command{Kind: "session.create", Name: "Parent"}); err != nil {
+	if err = core.CreateSession(ctx, contracts.CreateSession{Name: "Parent"}); err != nil {
 		t.Fatal(err)
 	}
 	parent := core.state.Sessions[0]
-	err = core.Execute(ctx, contracts.Command{Kind: "session.branch", SessionID: parent.ID,
+	err = core.ForkSession(ctx, contracts.ForkSession{Action: contracts.ForkBranch, SessionID: parent.ID,
 		Checkout: &contracts.CheckoutPlan{Kind: contracts.CheckoutNew}})
 	if err == nil || !strings.Contains(err.Error(), "choose a project") {
 		t.Fatalf("a branch without a project prepared a worktree: %v", err)

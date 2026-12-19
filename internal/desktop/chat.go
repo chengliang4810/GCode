@@ -467,7 +467,7 @@ func (a *App) composerView(view paneFrame, hero func() bool, frame func() compos
 							})
 						})
 					},
-					onResume: func() { a.resumeTurn(sessionID) }, onSend: a.send, onStop: func() { a.dispatch(contracts.Command{Kind: "message.stop", SessionID: sessionID}) },
+					onResume: func() { a.resumeTurn(sessionID) }, onSend: a.send, onStop: func() { a.dispatch(contracts.StopMessage{SessionID: sessionID}) },
 					onChooseAttach: a.chooseAttachments, onPaste: a.pasteAttachments,
 					onFilesDrop: func(paths []string) { a.importAttachments(contracts.AttachmentImportRequest{Paths: paths}) },
 					fileDrop:    a.composerFileDrop(),
@@ -622,6 +622,6 @@ func (a *App) attachmentChipWithRemove(item contracts.Attachment, remove func())
 
 func (a *App) resumeTurn(sessionID string) {
 	if contracts.RetryableRunID(a.state, sessionID) != "" {
-		a.dispatch(contracts.Command{Kind: "message.retry", SessionID: sessionID})
+		a.dispatch(contracts.RetryMessage{SessionID: sessionID})
 	}
 }

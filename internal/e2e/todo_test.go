@@ -97,21 +97,21 @@ func TestDesktopLocalUpdatePlan(t *testing.T) {
 			settings := snapshot.Settings
 			settings.Appearance.ReduceMotion = true
 			settings.General.CompactMode = appearance == "dark"
-			for _, command := range []contracts.Command{
-				{Kind: "settings.update", Settings: &settings},
-				{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{
+			for _, command := range []contracts.Operation{
+				contracts.UpdateSettings{Settings: &settings},
+				contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: model.Provider{
 					ID: "todos", Name: "Todo fixture", Protocol: model.Chat, BaseURL: server.URL, Models: []model.Model{{ID: "test"}},
 				}}},
-				{Kind: "session.create", Name: "Native todos"},
+				contracts.CreateSession{Name: "Native todos"},
 			} {
-				if err := core.Execute(t.Context(), command); err != nil {
+				if err := command.Apply(t.Context(), core); err != nil {
 					t.Fatal(err)
 				}
 			}
 			snapshot, _ = core.Snapshot(t.Context())
 			sessionID := snapshot.Sessions[0].ID
 			modelID := "todos/test"
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "session.update", SessionID: sessionID,
+			if err := core.UpdateSession(t.Context(), contracts.UpdateSession{
 				Session: &contracts.SessionUpdate{ID: sessionID, ModelID: &modelID}}); err != nil {
 				t.Fatal(err)
 			}

@@ -17,7 +17,7 @@ func queueCore(t *testing.T) (*Engine, string) {
 	t.Helper()
 	core, _ := resourceCore(t)
 	ctx := context.Background()
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(ctx, contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	state, err := core.Snapshot(ctx)
@@ -92,7 +92,7 @@ func queueIDs(queue []contracts.QueuedMessage) string {
 
 func TestQueueActionsRespectExplicitSession(t *testing.T) {
 	core, owner := queueCore(t)
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	core.mu.Lock()
@@ -103,14 +103,14 @@ func TestQueueActionsRespectExplicitSession(t *testing.T) {
 	defer cancel()
 	core.runs[owner] = &activeRun{cancel: cancel}
 	core.mu.Unlock()
-	for _, command := range []contracts.Command{
-		{Kind: "queue.remove", ID: "a", SessionID: other},
-		{Kind: "queue.steer", ID: "a", SessionID: other},
-		{Kind: "queue.move", Reorder: &contracts.ReorderInput{SourceID: "b", TargetID: "a"}, SessionID: other},
-		{Kind: "queue.edit", ID: "a", SessionID: other, Name: "changed"},
+	for _, command := range []contracts.Operation{
+		contracts.RemoveQueuedMessage{ID: "a", SessionID: other},
+		contracts.SteerQueuedMessage{ID: "a", SessionID: other},
+		contracts.MoveQueuedMessage{Reorder: &contracts.ReorderInput{SourceID: "b", TargetID: "a"}, SessionID: other},
+		contracts.EditQueuedMessage{ID: "a", SessionID: other, Text: "changed"},
 	} {
-		if err := core.Execute(t.Context(), command); err == nil {
-			t.Errorf("%s accepted a queue row from another conversation", command.Kind)
+		if err := command.Apply(t.Context(), core); err == nil {
+			t.Errorf("%T accepted a queue row from another conversation", command)
 		}
 	}
 	if stopping.Err() != nil {
@@ -177,7 +177,7 @@ func TestQueueSteeringJoinsTurnAndFollowUpsRunSeparately(t *testing.T) {
 	})
 	core, _ := goalTestCore(t, model.Chat, handler)
 	ctx := context.Background()
-	if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{Text: "first", ModelID: "goal/model"}}); err != nil {
+	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{Text: "first", ModelID: "goal/model"}}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -192,7 +192,7 @@ func TestQueueSteeringJoinsTurnAndFollowUpsRunSeparately(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, text := range []string{"queued one", "queued two"} {
-		if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{Text: text, SessionID: sessionID}}); err != nil {
+		if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{Text: text, SessionID: sessionID}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -200,10 +200,10 @@ func TestQueueSteeringJoinsTurnAndFollowUpsRunSeparately(t *testing.T) {
 	if len(state.Queue) != 2 || state.Queue[0].Text != "queued one" || state.Queue[1].Text != "queued two" {
 		t.Fatalf("queue = %+v", state.Queue)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "queue.edit", ID: state.Queue[0].ID, SessionID: sessionID, Name: "edited one"}); err != nil {
+	if err := core.EditQueuedMessage(ctx, contracts.EditQueuedMessage{ID: state.Queue[0].ID, SessionID: sessionID, Text: "edited one"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "queue.steer", ID: state.Queue[1].ID, SessionID: sessionID}); err != nil {
+	if err := core.SteerQueuedMessage(ctx, contracts.SteerQueuedMessage{ID: state.Queue[1].ID, SessionID: sessionID}); err != nil {
 		t.Fatal(err)
 	}
 	state, _ = core.Snapshot(ctx, sessionID)

@@ -42,7 +42,7 @@ func TestDesktopDeviceSelectionPreparesIndependentViewsAndKeepsLocalCore(t *test
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = core.Close() })
-		if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", Name: title}); err != nil {
+		if err := core.CreateSession(t.Context(), contracts.CreateSession{Name: title}); err != nil {
 			t.Fatal(err)
 		}
 		devices, err := remote.OpenDevices(t.TempDir())

@@ -203,7 +203,7 @@ func (a *app) addProjectFolder() {
 	}
 	request := contracts.ProjectCreate{DeviceID: "local", Path: p.listing.Path}
 	runProjectPickerJob(a, func(ctx context.Context, client *remote.Client) (struct{}, error) {
-		return struct{}{}, client.Execute(ctx, contracts.Command{Kind: "project.create", ProjectCreate: &request})
+		return struct{}{}, client.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &request})
 	}, func(_ *projectPicker, _ struct{}) {
 		a.projectQuery.Set("")
 		a.closeNewProject()

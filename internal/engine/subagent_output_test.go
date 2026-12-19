@@ -83,7 +83,7 @@ func TestSubagentLargeResultDeliveryAndRestart(t *testing.T) {
 				ID: "worker", Name: "Worker", Description: "Return findings",
 				Model: &contracts.ModelSelection{ModelID: "child/child-model", Reasoning: "Low"},
 			}}
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &state.Settings}); err != nil {
+			if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &state.Settings}); err != nil {
 				t.Fatal(err)
 			}
 			startSubagentParent(t, core)
@@ -143,7 +143,7 @@ func TestSubagentLargeResultDeliveryAndRestart(t *testing.T) {
 			}
 			check(core)
 			anchor := core.storage.ConfigDirectory()
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "storage.change", Path: filepath.Join(t.TempDir(), "new-root")}); err != nil {
+			if err := core.ChangeStorage(t.Context(), contracts.ChangeStorage{Path: filepath.Join(t.TempDir(), "new-root")}); err != nil {
 				t.Fatal(err)
 			}
 			if err := core.Close(); err != nil {
@@ -225,7 +225,7 @@ func TestSubagentResultStorageFailureKeepsOriginalReply(t *testing.T) {
 		ID: "worker", Name: "Worker", Description: "Return findings",
 		Model: &contracts.ModelSelection{ModelID: "child/child-model", Reasoning: "Low"},
 	}}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &state.Settings}); err != nil {
+	if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &state.Settings}); err != nil {
 		t.Fatal(err)
 	}
 	startSubagentParent(t, core)

@@ -25,10 +25,10 @@ func (e *Engine) refreshFileSubagentsLocked(cwd string) {
 	e.state.UserResources.FileAgents = e.mergeFileSubagentSettingsLocked(base)
 }
 
-func (e *Engine) resourceProjectionCWDLocked(command contracts.Command) string {
-	if command.SessionID != "" {
+func (e *Engine) resourceProjectionCWDLocked(sessionID, projectID, otherwise string) string {
+	if sessionID != "" {
 		for _, session := range e.state.Sessions {
-			if session.ID == command.SessionID {
+			if session.ID == sessionID {
 				if session.CWD != "" {
 					return session.CWD
 				}
@@ -36,17 +36,14 @@ func (e *Engine) resourceProjectionCWDLocked(command contracts.Command) string {
 			}
 		}
 	}
-	if command.ProjectID != "" {
+	if projectID != "" {
 		for _, project := range e.state.Projects {
-			if project.ID == command.ProjectID {
+			if project.ID == projectID {
 				return project.Path
 			}
 		}
 	}
-	if command.Kind == "resource.fileAgents.list" {
-		return ""
-	}
-	return e.fileAgentsCWD
+	return otherwise
 }
 
 func (e *Engine) discoverFileSubagentDefinitionsLocked(cwd string) []contracts.SubagentProfile {

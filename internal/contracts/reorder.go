@@ -19,29 +19,34 @@ type ReorderInput struct {
 	After      bool   `json:"after"`
 }
 
-// IsReorderCommand reports whether kind carries only a ReorderInput payload.
-func IsReorderCommand(kind string) bool {
-	spec, ok := CommandSpecFor(kind)
-	return ok && spec.payload&payloadReorder != 0
-}
+type ReorderTarget uint8
 
-func (r ReorderInput) Validate(kind string) error {
+const (
+	ProviderOrder ReorderTarget = iota + 1
+	ProviderModelOrder
+	GroupOrder
+	SessionOrder
+	ProjectSessionOrder
+	QueueOrder
+)
+
+func (r ReorderInput) Validate(target ReorderTarget) error {
 	if strings.TrimSpace(r.SourceID) == "" {
 		return errors.New("source ID is required for reordering")
 	}
-	if strings.TrimSpace(r.TargetID) == "" && kind != "session.reorder" {
+	if strings.TrimSpace(r.TargetID) == "" && target != SessionOrder {
 		return errors.New("source and target IDs are required for reordering")
 	}
-	switch kind {
-	case "session.project.reorder":
+	switch target {
+	case ProjectSessionOrder:
 		if r.ProviderID != "" || r.GroupID != "" {
 			return errors.New("project conversation reordering does not accept provider or group scopes")
 		}
-	case "provider.models.reorder":
+	case ProviderModelOrder:
 		if strings.TrimSpace(r.ProviderID) == "" {
 			return errors.New("provider ID is required for model reordering")
 		}
-	case "session.reorder":
+	case SessionOrder:
 		if r.ProviderID != "" {
 			return errors.New("session reordering does not accept a provider scope")
 		}

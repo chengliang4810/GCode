@@ -34,8 +34,7 @@ func TestRunningComposersAllowSilentProviderAndReasoningChanges(t *testing.T) {
 						}
 					}
 					a.state.Settings.Appearance.Mode = appearance
-					recorder := &sideRecordingService{Service: a.service}
-					a.service = recorder
+					holdDesktopJobs(t, a)
 					tt := ui.NewTester(a.View, float32(width), 880)
 					if err := openTestModelList(tt, "Select model"+suffix); err != nil {
 						t.Fatal(err)
@@ -62,11 +61,11 @@ func TestRunningComposersAllowSilentProviderAndReasoningChanges(t *testing.T) {
 						tt.Key(0, ui.KeyHome)
 					}
 					updated := 0
-					for _, command := range recorder.commands {
-						if command.Kind == "session.update" && command.Session != nil && command.Session.ID == sid {
+					for _, command := range queuedOperations[contracts.Operation](a) {
+						if command, ok := command.(contracts.UpdateSession); ok && command.Session != nil && command.Session.ID == sid {
 							updated++
 						}
-						if command.Kind == "message.stop" {
+						if _, ok := command.(contracts.StopMessage); ok {
 							t.Fatal("changing settings stopped the run")
 						}
 					}
@@ -87,8 +86,7 @@ func TestSharedComposerSideModelKeepsConfigurationIndependent(t *testing.T) {
 		}
 	}
 	mainModel, mainReason := a.modelID, a.reasoning
-	recorder := &sideRecordingService{Service: a.service}
-	a.service = recorder
+	holdDesktopJobs(t, a)
 	if err := openTestModelList(tt, "Select model in "+child.Title); err != nil {
 		t.Fatal(err)
 	}
@@ -108,6 +106,7 @@ func TestSharedComposerSideModelKeepsConfigurationIndependent(t *testing.T) {
 		t.Fatal("side model choice mutated central controls")
 	}
 	tt.Key(0, ui.KeyEscape)
+	flushDesktopJobs(t, a)
 	snapshot, err := a.service.Snapshot(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -125,8 +124,8 @@ func TestSharedComposerSideModelKeepsConfigurationIndependent(t *testing.T) {
 	tt.Type("Plan a schema review")
 	tt.Key(0, ui.KeyEnter)
 	var sent *contracts.SendRequest
-	for _, command := range recorder.commands {
-		if command.Kind == "message.send" {
+	for _, command := range queuedOperations[contracts.Operation](a) {
+		if command, ok := command.(contracts.SendMessage); ok {
 			sent = command.Send
 		}
 	}
@@ -138,8 +137,7 @@ func TestSharedComposerSideModelKeepsConfigurationIndependent(t *testing.T) {
 
 func TestSharedComposerSideConfigFailureRestoresItsSnapshot(t *testing.T) {
 	a, tt, child := sideViewTester(t)
-	recorder := &sideRecordingService{Service: a.service, updateErr: errors.New("Unable to update this conversation")}
-	a.service = recorder
+	holdDesktopJobs(t, a)
 	if err := openTestModelList(tt, "Select model in "+child.Title); err != nil {
 		t.Fatal(err)
 	}
@@ -151,6 +149,7 @@ func TestSharedComposerSideConfigFailureRestoresItsSnapshot(t *testing.T) {
 	}
 	tt.Type("Code")
 	tt.Key(0, ui.KeyEnter)
+	finishQueued[contracts.UpdateSession](t, a, errors.New("Unable to update this conversation"))
 	state := a.sideComposer(child.ID)
 	if len(state.configPending) != 0 || state.modelID != child.ModelID ||
 		state.reasoning != child.ReasoningLevel || state.Failure == "" || a.errorText != "" {

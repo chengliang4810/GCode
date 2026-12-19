@@ -89,11 +89,11 @@ func TestDesktopLocalNamingAndWorktree(t *testing.T) {
 		ID: "native-test", Name: "Native local HTTP fixture", Protocol: model.Chat,
 		BaseURL: server.URL, Models: []model.Model{{ID: "test-model", MaxOutput: 512}},
 	}
-	for _, command := range []contracts.Command{
-		{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: config}},
-		{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: repository}},
+	for _, command := range []contracts.Operation{
+		contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}},
+		contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: repository}},
 	} {
-		if err := core.Execute(ctx, command); err != nil {
+		if err := command.Apply(ctx, core); err != nil {
 			_ = core.Close()
 			t.Fatal(err)
 		}
@@ -115,7 +115,7 @@ func TestDesktopLocalNamingAndWorktree(t *testing.T) {
 	// Test delivery separately through injected sinks; avoid OS notifications
 	// or sounds from this real-window fixture.
 	settings.Notifications = contracts.NotificationSettings{}
-	if err := core.Execute(ctx, contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+	if err := core.UpdateSettings(ctx, contracts.UpdateSettings{Settings: &settings}); err != nil {
 		_ = core.Close()
 		t.Fatal(err)
 	}

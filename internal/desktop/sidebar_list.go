@@ -120,7 +120,7 @@ func (a *App) sidebarHeader(row sidebarRow, index int) {
 				a.startSidebarGroupRename(row.GroupID)
 			})
 			menu.Item(tr("Delete")).OnClick(func() {
-				a.dispatch(contracts.Command{Kind: "group.delete", ID: row.GroupID})
+				a.dispatch(contracts.DeleteGroup{ID: row.GroupID})
 			})
 		})
 	}

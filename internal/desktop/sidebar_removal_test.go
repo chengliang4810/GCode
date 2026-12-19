@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"context"
 	"errors"
 	"testing"
 
@@ -9,33 +8,20 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-type failingSidebarRemoval struct {
-	contracts.Service
-	command string
-}
-
-func (s failingSidebarRemoval) Execute(ctx context.Context, command contracts.Command) error {
-	if command.Kind == s.command {
-		return errors.New("could not update the conversation")
-	}
-	return s.Service.Execute(ctx, command)
-}
-
 func TestSidebarRemovalFailureKeepsCurrentConversation(t *testing.T) {
 	for _, action := range []struct {
 		name    string
-		command string
 		confirm bool
 	}{
-		{"Archive", "session.archive", false},
-		{"Delete", "session.delete", true},
+		{"Archive", false},
+		{"Delete", true},
 	} {
 		t.Run(action.name, func(t *testing.T) {
 			app := testApp(t)
 			firstID := app.state.Sessions[0].ID
 			app.selectSession(firstID)
 			session := sidebarSession(t, app, firstID)
-			app.service = failingSidebarRemoval{app.service, action.command}
+			holdDesktopJobs(t, app)
 			tester := ui.NewTester(app.View, 900, 600)
 			if err := rightClickAccessible(tester, ui.RoleButton, session.Title); err != nil {
 				t.Fatal(err)
@@ -48,6 +34,14 @@ func TestSidebarRemovalFailureKeepsCurrentConversation(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			failure := errors.New("could not update the conversation")
+			if action.confirm {
+				finishQueued[contracts.DeleteSession](t, app, failure)
+			} else {
+				finishQueued[contracts.ArchiveSession](t, app, failure)
+			}
+			app.jobs = nil
+			tester.Frame()
 			if err := tester.Click("Dismiss"); err != nil {
 				t.Fatal(err)
 			}

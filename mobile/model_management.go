@@ -44,7 +44,7 @@ func (a *app) openModelManagement() {
 	a.showPanel(panelModels)
 	if client != nil {
 		m.ctx, m.cancel = context.WithCancel(conn)
-		a.runModelSettings(m, contracts.Command{}, nil)
+		a.runModelSettings(m, nil, nil)
 	}
 }
 
@@ -107,8 +107,8 @@ func findConfiguredModel(provider model.Provider, id string) (model.Model, bool)
 	return provider.Models[index], true
 }
 
-func providerSave(config model.Provider, version uint64, preserve bool) contracts.Command {
-	return contracts.Command{Kind: "provider.save", Version: version, Provider: &contracts.ProviderInput{
+func providerSave(config model.Provider, version uint64, preserve bool) contracts.SaveProvider {
+	return contracts.SaveProvider{Version: version, Provider: &contracts.ProviderInput{
 		Provider: config, PreserveKey: preserve,
 	}}
 }
@@ -119,18 +119,18 @@ func updateProvider(config contracts.ProviderConfiguration) (model.Provider, uin
 	return provider, contracts.ProviderConfigurationVersion(provider, config.HasAPIKey)
 }
 
-func (a *app) runModelSettings(m *modelManagement, command contracts.Command, done func()) {
-	if m.busy || m.client == nil || command.Kind != "" && !m.canManage {
+func (a *app) runModelSettings(m *modelManagement, command contracts.Operation, done func()) {
+	if m.busy || m.client == nil || command != nil && !m.canManage {
 		return
 	}
 	m.busy, m.err = true, nil
 	m.refresh()
 	go func() {
 		var err error
-		if command.Kind != "" {
-			err = m.client.Execute(m.ctx, command)
+		if command != nil {
+			err = command.Apply(m.ctx, m.client)
 		}
-		if command.Provider != nil {
+		if command, ok := command.(contracts.SaveProvider); ok && command.Provider != nil {
 			// Never retain a server error that may contain the submitted credential.
 			if err != nil && command.Provider.Provider.APIKey != "" {
 				err = fail("Could not save provider settings.")
@@ -174,7 +174,7 @@ func (a *app) scheduleModelSettingsRefresh(m *modelManagement) {
 				if a.phone.models == m {
 					// Refresh quietly while the host is finishing a test or fetch.
 					previousError := m.err
-					a.runModelSettings(m, contracts.Command{}, nil)
+					a.runModelSettings(m, nil, nil)
 					m.err = previousError
 				}
 			})

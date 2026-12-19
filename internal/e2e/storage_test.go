@@ -46,11 +46,11 @@ func TestDesktopLocalStorageSwitchAndContinuation(t *testing.T) {
 	defer core.Close()
 	provider := model.Provider{ID: "storage-test", Name: "Storage fixture", Protocol: model.Chat,
 		BaseURL: server.URL, Models: []model.Model{{ID: "test"}}}
-	for _, command := range []contracts.Command{
-		{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}},
-		{Kind: "message.send", Send: &contracts.SendRequest{Text: "STORAGE_ORIGINAL_CONTEXT", ModelID: "storage-test/test"}},
+	for _, command := range []contracts.Operation{
+		contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}},
+		contracts.SendMessage{Send: &contracts.SendRequest{Text: "STORAGE_ORIGINAL_CONTEXT", ModelID: "storage-test/test"}},
 	} {
-		if err := core.Execute(context.Background(), command); err != nil {
+		if err := command.Apply(context.Background(), core); err != nil {
 			t.Fatal(err)
 		}
 	}

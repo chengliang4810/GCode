@@ -86,14 +86,23 @@ func TestConversationBranchRejectsArchivedAndChildSources(t *testing.T) {
 func TestConversationBranchSurvivesRefusalAndReusesRequestID(t *testing.T) {
 	a := conversationActionApp(t)
 	a.link.mirror.state.Projects[0].GitDetected = true
-	commands := make(chan contracts.Command, 2)
+	commands := make(chan contracts.ForkSession, 2)
 	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body contracts.CommandSubmission
+		var body struct {
+			CommandID string
+			Command   struct {
+				Kind string
+				contracts.ForkSession
+			}
+		}
 		if r.Method != http.MethodPost || r.URL.Path != "/v1/commands" || json.NewDecoder(r.Body).Decode(&body) != nil {
 			http.Error(w, "unexpected request", http.StatusBadRequest)
 			return
 		}
-		commands <- body.Command
+		if body.Command.Kind != "session.branch" {
+			t.Errorf("unexpected request: %s", body.Command.Kind)
+		}
+		commands <- body.Command.ForkSession
 		http.Error(w, "fixture refused the branch", http.StatusBadRequest)
 	}))
 	t.Cleanup(host.Close)
@@ -105,7 +114,7 @@ func TestConversationBranchSurvivesRefusalAndReusesRequestID(t *testing.T) {
 		clickComposerChoice(t, tt, ui.RoleButton, a.t("New worktree"), false)
 		select {
 		case command := <-commands:
-			if command.Kind != "session.branch" || command.SessionID != "s1" || command.Name != "Branch of Original title" ||
+			if command.SessionID != "s1" || command.Name != "Branch of Original title" ||
 				command.Checkout == nil || command.Checkout.Kind != contracts.CheckoutNew || command.Checkout.Base != "" {
 				t.Fatalf("wrong host command: %+v", command)
 			}
@@ -125,7 +134,13 @@ func TestConversationBranchSurvivesRefusalAndReusesRequestID(t *testing.T) {
 func TestConversationBranchWaitsForMatchingProjection(t *testing.T) {
 	posted := make(chan struct{}, 1)
 	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var submission contracts.CommandSubmission
+		var submission struct {
+			CommandID string
+			Command   struct {
+				Kind string
+				contracts.ForkSession
+			}
+		}
 		if err := json.NewDecoder(r.Body).Decode(&submission); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -136,8 +151,8 @@ func TestConversationBranchWaitsForMatchingProjection(t *testing.T) {
 	t.Cleanup(host.Close)
 	owner := newLink()
 	client := attachBranchTestClient(t, owner, host.URL, rand.Text())
-	request := &conversationBranchRequest{owner: owner, client: client, command: contracts.Command{
-		Kind: "session.branch", SessionID: "source", RequestID: "wanted",
+	request := &conversationBranchRequest{owner: owner, client: client, command: contracts.ForkSession{
+		Action: contracts.ForkBranch, SessionID: "source", RequestID: "wanted",
 	}}
 	owner.mirror.state.Sessions = []contracts.Session{
 		{ID: "source", CreationRequestID: "wanted"},
@@ -178,7 +193,7 @@ func TestConversationBranchCompletionCannotTakeOverAnotherPanel(t *testing.T) {
 		a.openConversationPanel(conversationBranchPicker)
 		request := &conversationBranchRequest{
 			owner: a.link, panelID: a.chatPanel.panelID, panelKind: conversationBranchPicker,
-			command: contracts.Command{Kind: "session.branch", SessionID: a.openSession, RequestID: "wanted"},
+			command: contracts.ForkSession{Action: contracts.ForkBranch, SessionID: a.openSession, RequestID: "wanted"},
 		}
 		a.chatPanel.branch.pending = request
 		a.link.mirror.state.Sessions = append(a.link.mirror.state.Sessions, contracts.Session{ID: "branch", CreationRequestID: "wanted"})
@@ -228,7 +243,7 @@ func mountConversationCreationHost(t *testing.T, a *app) (*engine.Engine, contra
 	}
 	t.Cleanup(func() { _ = core.Close() })
 	ctx := t.Context()
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.create", Name: "Source conversation"}); err != nil {
+	if err := core.CreateSession(ctx, contracts.CreateSession{Name: "Source conversation"}); err != nil {
 		t.Fatal(err)
 	}
 	state, err := core.Snapshot(ctx)

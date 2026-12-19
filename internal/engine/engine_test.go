@@ -37,7 +37,7 @@ func openExecutionFixture(t *testing.T, options Options) (*Engine, error) {
 		}
 		settings := snapshot.Settings
 		settings.General.ThreadNamingModel = "first-message"
-		err = core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings})
+		err = core.UpdateSettings(context.Background(), contracts.UpdateSettings{Settings: &settings})
 		if err != nil {
 			_ = core.Close()
 		}
@@ -105,17 +105,17 @@ func TestRealProtocolToolLoopAndPersistentHistory(t *testing.T) {
 			}
 			ctx := context.Background()
 			config := model.Provider{ID: "custom", Name: "My provider", Protocol: protocol, BaseURL: fixture.URL, APIKey: "fixture-only-secret", Models: []model.Model{{ID: "model"}}}
-			if err := core.Execute(ctx, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
+			if err := core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
 				t.Fatal(err)
 			}
-			if err := core.Execute(ctx, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Test"}}); err != nil {
+			if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Test"}}); err != nil {
 				t.Fatal(err)
 			}
 			before, _ := core.Snapshot(ctx)
 			if before.CustomProviders[0].Provider.APIKey != "" || !before.CustomProviders[0].HasAPIKey {
 				t.Fatal("secret leaked or missing key metadata")
 			}
-			if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{RequestID: "one", ProjectID: before.Projects[0].ID, ModelID: "custom/model", Text: "写文件并确认"}}); err != nil {
+			if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{RequestID: "one", ProjectID: before.Projects[0].ID, ModelID: "custom/model", Text: "写文件并确认"}}); err != nil {
 				t.Fatal(err)
 			}
 			summary, err := core.Snapshot(ctx)
@@ -242,8 +242,8 @@ func TestRestartAndModelSwitchPreserveScopedContinuation(t *testing.T) {
 				ID: "p", Name: "Configured channel", Protocol: protocol, BaseURL: fixture.URL,
 				Models: []model.Model{{ID: "one"}, {ID: "two"}},
 			}
-			if err := core.Execute(context.Background(), contracts.Command{
-				Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider},
+			if err := core.SaveProvider(context.Background(), contracts.SaveProvider{
+				Provider: &contracts.ProviderInput{Provider: provider},
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -255,8 +255,8 @@ func TestRestartAndModelSwitchPreserveScopedContinuation(t *testing.T) {
 					}
 					core = openCore()
 				}
-				if err := core.Execute(context.Background(), contracts.Command{
-					Kind: "message.send",
+				if err := core.SendMessage(context.Background(), contracts.SendMessage{
+
 					Send: &contracts.SendRequest{SessionID: sid, ModelID: modelID, Text: "continue"},
 				}); err != nil {
 					t.Fatal(err)

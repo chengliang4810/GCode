@@ -27,7 +27,7 @@ func workspaceLayoutFixture() WorkspaceLayout {
 // every node under it belong to the clone alone.
 func TestCommandCloneOwnsWorkspaceLayouts(t *testing.T) {
 	original := workspaceLayoutFixture()
-	command := Command{Kind: "settings.update", Settings: &Settings{WorkspaceLayouts: map[string]WorkspaceLayout{"fieldnotes": original}}}
+	command := UpdateSettings{Settings: &Settings{WorkspaceLayouts: map[string]WorkspaceLayout{"fieldnotes": original}}}
 	clone := command.Clone()
 	if clone.Settings == nil || clone.Settings.WorkspaceLayouts == nil {
 		t.Fatal("cloning dropped the workspace layouts")
@@ -64,7 +64,7 @@ func TestCommandCloneOwnsWorkspaceLayouts(t *testing.T) {
 }
 
 func TestCommandCloneKeepsNilWorkspaceLayouts(t *testing.T) {
-	command := Command{Kind: "settings.update", Settings: &Settings{}}
+	command := UpdateSettings{Settings: &Settings{}}
 	clone := command.Clone()
 	if clone.Settings == nil || clone.Settings.WorkspaceLayouts != nil {
 		t.Fatalf("a nil layout map did not stay nil: %+v", clone.Settings)

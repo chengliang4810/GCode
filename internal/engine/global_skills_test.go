@@ -28,14 +28,14 @@ func TestResourceRefreshUsesFileMetadataAndRuntimeReadsSelectedSkill(t *testing.
 	if len(state.UserResources.Skills) != 1 || state.UserResources.Skills[0].Name != "shared" {
 		t.Fatalf("global skill discovery %+v", state.UserResources.Skills)
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: project}}); err != nil {
+	if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: project}}); err != nil {
 		t.Fatal(err)
 	}
 	state, err = core.Snapshot(t.Context())
 	if err != nil || len(state.Projects) != 1 {
 		t.Fatalf("resource project not created: %v %+v", err, state.Projects)
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "resource.refresh", ProjectID: state.Projects[0].ID}); err != nil {
+	if err := core.RefreshResources(t.Context(), contracts.RefreshResources{Action: contracts.ListResources, ProjectID: state.Projects[0].ID}); err != nil {
 		t.Fatal(err)
 	}
 	state, err = core.Snapshot(t.Context())

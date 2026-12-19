@@ -42,10 +42,10 @@ func TestAutomationBelongsToHostAfterClientDisconnect(t *testing.T) {
 	state, _ := core.Snapshot(t.Context())
 	settings := state.Settings
 	settings.General.ThreadNamingModel = "first-message"
-	if err = core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+	if err = core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}
-	if err = core.Execute(t.Context(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{ID: "schedule", Name: "Fixture", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "model"}}}}}); err != nil {
+	if err = core.SaveProvider(t.Context(), contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: model.Provider{ID: "schedule", Name: "Fixture", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "model"}}}}}); err != nil {
 		t.Fatal(err)
 	}
 	devices, token := testPairedDevices(t, ScopeAdmin)
@@ -60,14 +60,14 @@ func TestAutomationBelongsToHostAfterClientDisconnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	job := contracts.Automation{Name: "Remote automation", Prompt: "Reply with host proof", ModelID: "schedule/model", Mode: "manual", Enabled: true, Timezone: "UTC"}
-	if err = client.Execute(t.Context(), contracts.Command{Kind: "automation.save", Automation: &job}); err != nil {
+	if err = client.EditAutomation(t.Context(), contracts.EditAutomation{Action: contracts.SaveAutomation, Automation: &job}); err != nil {
 		t.Fatal(err)
 	}
 	state, err = client.Snapshot(t.Context())
 	if err != nil || len(state.Automations) != 1 {
 		t.Fatalf("remote projection: %v %+v", err, state.Automations)
 	}
-	if err = client.Execute(t.Context(), contracts.Command{Kind: "automation.run", ID: state.Automations[0].ID}); err != nil {
+	if err = client.RunAutomation(t.Context(), contracts.RunAutomation{ID: state.Automations[0].ID}); err != nil {
 		t.Fatal(err)
 	}
 	select {

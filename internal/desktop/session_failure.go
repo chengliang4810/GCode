@@ -34,7 +34,7 @@ func (a *App) acknowledgeSessionFailure(session contracts.Session) {
 		a.acknowledgedFailures = make(map[string]time.Time)
 	}
 	a.acknowledgedFailures[session.ID] = session.UpdatedAt
-	a.dispatch(contracts.Command{Kind: "session.acknowledge", SessionID: session.ID})
+	a.dispatch(contracts.AcknowledgeSession{SessionID: session.ID})
 }
 
 // acknowledgeVisibleFailures reports the failure of the conversation that is

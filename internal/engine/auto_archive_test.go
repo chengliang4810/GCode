@@ -56,7 +56,7 @@ func TestAutoArchiveSettingsAndRestore(t *testing.T) {
 	core.scanAutoArchive(time.Now())
 	settings := assertArchived(core, false).Settings
 	settings.General.AutoArchiveAfter = "3d"
-	if err := core.Execute(ctx, contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+	if err := core.UpdateSettings(ctx, contracts.UpdateSettings{Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}
 	assertArchived(core, true)
@@ -67,7 +67,7 @@ func TestAutoArchiveSettingsAndRestore(t *testing.T) {
 	if got := assertArchived(reopened, true).Settings.General.AutoArchiveAfter; got != "3d" {
 		t.Fatalf("reopened auto-archive interval = %q", got)
 	}
-	if err := reopened.Execute(ctx, contracts.Command{Kind: "session.archive", ID: old.ID}); err != nil {
+	if err := reopened.ArchiveSession(ctx, contracts.ArchiveSession{ID: old.ID}); err != nil {
 		t.Fatal(err)
 	}
 	reopened.scanAutoArchive(time.Now())
@@ -84,7 +84,7 @@ func TestAutoArchiveRunsOnHostStartup(t *testing.T) {
 		}
 		settings := snapshot.Settings
 		settings.General.AutoArchiveAfter = "7d"
-		if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+		if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 			t.Fatal(err)
 		}
 		core.mu.Lock()
@@ -141,7 +141,7 @@ func TestAutoArchivePurgePreservesPinnedForkAssets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.branch", ID: source.ID, Name: "Fork"}); err != nil {
+	if err := core.ForkSession(t.Context(), contracts.ForkSession{Action: contracts.ForkBranch, SessionID: source.ID, Name: "Fork"}); err != nil {
 		t.Fatal(err)
 	}
 	core.mu.Lock()

@@ -60,15 +60,15 @@ func TestMobileGoalControlsUseHostProjection(t *testing.T) {
 				t.Fatal(err)
 			}
 			state.Settings.General.ThreadNamingModel = "first-message"
-			if err := core.Execute(ctx, contracts.Command{Kind: "settings.update", Settings: &state.Settings}); err != nil {
+			if err := core.UpdateSettings(ctx, contracts.UpdateSettings{Settings: &state.Settings}); err != nil {
 				t.Fatal(err)
 			}
 			provider := model.Provider{ID: "phone", Name: "Local", Protocol: model.Chat, BaseURL: server.URL, Models: []model.Model{{ID: "goal"}}}
-			if err := core.Execute(ctx, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
+			if err := core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
 				t.Fatal(err)
 			}
 			modelID := "phone/goal"
-			if err := core.Execute(ctx, contracts.Command{Kind: "session.update", SessionID: source.ID, Session: &contracts.SessionUpdate{ID: source.ID, ModelID: &modelID}}); err != nil {
+			if err := core.UpdateSession(ctx, contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: source.ID, ModelID: &modelID}}); err != nil {
 				t.Fatal(err)
 			}
 			eventually(t, 5*time.Second, "phone model selection", func() bool {

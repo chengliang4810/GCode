@@ -41,7 +41,7 @@ func TestDesktopLocalSmartModelConfiguration(t *testing.T) {
 				t.Fatal(err)
 			}
 			provider := model.Provider{ID: "smart", Name: "My models", Protocol: model.Chat, BaseURL: "https://gateway.example/v1"}
-			if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
+			if err := core.SaveProvider(context.Background(), contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
 				t.Fatal(err)
 			}
 			expected, err := core.LookupModelMetadata(context.Background(), modelcatalog.Query{ID: "deepseek-v4.1-flash", BaseURL: provider.BaseURL})

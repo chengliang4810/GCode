@@ -10,11 +10,13 @@ import (
 )
 
 type globalResourceLabels struct {
-	itemKey, groupKey string
-	load, enable      string
+	itemKey, groupKey       string
+	itemAction, groupAction contracts.EditResourceAction
+	load, enable            string
 }
 
 var globalAgentLabels = globalResourceLabels{
+	itemAction: contracts.ToggleGlobalAgent, groupAction: contracts.ToggleGlobalAgents,
 	itemKey: "global-agent", groupKey: "global-agents",
 	load:   "Load global subagents",
 	enable: "Enable global subagent %s",
@@ -23,7 +25,7 @@ var globalAgentLabels = globalResourceLabels{
 func (a *App) globalResourceLoadSwitch(global contracts.GlobalResourceState, labels globalResourceLabels) {
 	enabled := !global.Disabled
 	a.controlSwitch(&enabled, tr(labels.load), false, func(enabled bool) {
-		a.dispatch(contracts.Command{Kind: "resource." + labels.groupKey + ".toggle", Enabled: enabled})
+		a.dispatch(contracts.EditResource{Action: labels.groupAction, Enabled: enabled})
 	}).Key(labels.groupKey + "-enabled")
 }
 
@@ -59,7 +61,7 @@ func (a *App) globalResourceSettings(query string, global contracts.GlobalResour
 			enabled := !global.Disabled && !item.Disabled
 			label := tr(labels.enable, item.Name)
 			a.controlSwitch(&enabled, label, global.Disabled, func(enabled bool) {
-				a.dispatch(contracts.Command{Kind: "resource." + labels.itemKey + ".toggle", ID: item.ID, Enabled: enabled})
+				a.dispatch(contracts.EditResource{Action: labels.itemAction, ID: item.ID, Enabled: enabled})
 			}).Key(labels.itemKey + "-enabled-" + item.ID)
 		})
 	}

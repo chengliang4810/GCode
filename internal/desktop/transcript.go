@@ -882,7 +882,7 @@ func (a *App) transcriptFooter(message contracts.Message, hovered func() bool) {
 				// for again; the engine reuses the tool results it already has.
 				// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
 				iconButton("refresh", tr("Retry response")).Disabled(a.sessionRunInFlight(message.SessionID)).OnClick(func() {
-					a.dispatch(contracts.Command{Kind: "message.retry", SessionID: message.SessionID})
+					a.dispatch(contracts.RetryMessage{SessionID: message.SessionID})
 				})
 			}
 			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})

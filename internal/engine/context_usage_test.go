@@ -77,19 +77,19 @@ func TestContextUsageFollowsReportedInput(t *testing.T) {
 			}
 			defer core.Close()
 			ctx := t.Context()
-			if err := core.Execute(ctx, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{
+			if err := core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: model.Provider{
 				ID: "P", Name: "Reported", Protocol: protocol, BaseURL: server.URL,
 				Models: []model.Model{{ID: "family/model", ContextWindow: 1000000}},
 			}}}); err != nil {
 				t.Fatal(err)
 			}
-			if err := core.Execute(ctx, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir(), Name: "Context"}}); err != nil {
+			if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir(), Name: "Context"}}); err != nil {
 				t.Fatal(err)
 			}
 			state, _ := core.Snapshot(ctx)
 			var sessionID string
 			for i, step := range steps {
-				if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+				if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
 					ProjectID: state.Projects[0].ID, SessionID: sessionID, ModelID: "P/family/model", Text: step.name,
 				}}); err != nil {
 					t.Fatal(err)

@@ -24,7 +24,7 @@ func TestUserResourcesCloneOwnsAllMutableFields(t *testing.T) {
 		input.UserResources.MCPServers[0].Test.Tools[0].Name != "tool" {
 		t.Fatal("cloned resource snapshot aliases mutable state")
 	}
-	command := Command{Kind: "resource.mcp.save", Resource: &ResourceInput{MCP: &MCPServerInput{
+	command := EditResource{Action: SaveMCP, Resource: &ResourceInput{MCP: &MCPServerInput{
 		Env: map[string]string{"KEY": "secret"}, Args: []string{"arg"}, RemoveHeaderKeys: []string{"Authorization"},
 	}}}
 	copied := command.Clone()
@@ -36,19 +36,13 @@ func TestUserResourcesCloneOwnsAllMutableFields(t *testing.T) {
 	}
 }
 
-func TestUserResourceCommandsRejectAmbiguousPayloads(t *testing.T) {
-	tests := []Command{
-		{Kind: "resource.mcp.save", Resource: &ResourceInput{MCP: &MCPServerInput{}}, Settings: &Settings{}},
-		{Kind: "resource.mcp.delete"},
-		{Kind: "resource.mcp.toggle", ID: "command", Resource: &ResourceInput{}},
-		{Kind: "resource.unknown"},
-		{Kind: "message.send", Resource: &ResourceInput{}},
-	}
-	for _, command := range tests {
-		t.Run(command.Kind, func(t *testing.T) {
-			if err := command.Validate(); err == nil {
-				t.Fatal("ambiguous or incomplete resource command was accepted")
-			}
-		})
+func TestEditResourceRejectsIncompleteInputs(t *testing.T) {
+	for _, request := range []EditResource{
+		{}, {Action: SaveMCP}, {Action: DeleteMCP}, {Action: ToggleMCP, ID: "server", Resource: &ResourceInput{}},
+		{Action: ToggleSkillRoot, Path: "relative"}, {Action: ToggleHookRoot, Path: "relative"}, {Action: ToggleMCPProject, Path: "relative"},
+	} {
+		if err := request.Validate(); err == nil {
+			t.Fatalf("accepted %+v", request)
+		}
 	}
 }

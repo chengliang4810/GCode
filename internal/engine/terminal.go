@@ -16,7 +16,7 @@ import (
 
 var _ contracts.TerminalService = (*Engine)(nil)
 
-func (e *Engine) createTerminalLocked(command contracts.Command) error {
+func (e *Engine) createTerminalLocked(command contracts.CreateTerminal) error {
 	if len(e.terminals) >= 32 {
 		return errors.New("too many terminals; close unused terminal tabs")
 	}
@@ -145,7 +145,7 @@ func terminalDirectory(project, relative string) (string, error) {
 	return target, nil
 }
 
-func (e *Engine) terminalCommand(ctx context.Context, command contracts.Command, persist bool) error {
+func (e *Engine) terminalCommand(ctx context.Context, command contracts.UpdateTerminal, persist bool) error {
 	e.mu.Lock()
 	if err := e.checkLocked(ctx); err != nil {
 		e.mu.Unlock()
@@ -178,8 +178,8 @@ func (e *Engine) terminalCommand(ctx context.Context, command contracts.Command,
 	if err != nil {
 		return err
 	}
-	switch command.Kind {
-	case "terminal.input":
+	switch command.Action {
+	case contracts.TerminalWrite:
 		if len(command.Text) > 64<<10 {
 			return errors.New("terminal input exceeds 64 KiB")
 		}
@@ -187,7 +187,7 @@ func (e *Engine) terminalCommand(ctx context.Context, command contracts.Command,
 		if err != nil {
 			return err
 		}
-	case "terminal.resize":
+	case contracts.TerminalResize:
 		if command.TerminalSize == nil {
 			return errors.New("terminal size is required")
 		}
@@ -195,12 +195,12 @@ func (e *Engine) terminalCommand(ctx context.Context, command contracts.Command,
 		if err := host.Resize(size.Columns, size.Rows); err != nil {
 			return err
 		}
-	case "terminal.clear":
+	case contracts.TerminalClear:
 		if err := host.Clear(); err != nil {
 			return err
 		}
 	default:
-		return fmt.Errorf("unknown terminal command %s", command.Kind)
+		return fmt.Errorf("unknown terminal operation %d", command.Action)
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -216,7 +216,7 @@ func (e *Engine) terminalCommand(ctx context.Context, command contracts.Command,
 			continue
 		}
 		before := *meta
-		if command.Kind == "terminal.resize" {
+		if command.Action == contracts.TerminalResize {
 			meta.Columns, meta.Rows = command.TerminalSize.Columns, command.TerminalSize.Rows
 		}
 		if persist {
@@ -227,7 +227,7 @@ func (e *Engine) terminalCommand(ctx context.Context, command contracts.Command,
 			// Input and clear only write to the PTY: the metadata is committed but
 			// no snapshot section moved, so the frame names none (see
 			// patchEmptyDomains). A resize rewrites the terminal row instead.
-			if command.Kind == "terminal.resize" {
+			if command.Action == contracts.TerminalResize {
 				e.publishLocked(contracts.Event{Kind: "terminal.resized"})
 			} else {
 				e.publishLocked(contracts.Event{Kind: "terminal.changed"})
@@ -304,8 +304,8 @@ type engineTerminalStream struct {
 }
 
 func (s *engineTerminalStream) Resize(columns, rows int) error {
-	return s.engine.terminalCommand(context.Background(), contracts.Command{
-		Kind: "terminal.resize", ID: s.id,
+	return s.engine.terminalCommand(context.Background(), contracts.UpdateTerminal{
+		Action: contracts.TerminalResize, ID: s.id,
 		TerminalSize: &contracts.TerminalSize{Columns: columns, Rows: rows},
 	}, false)
 }

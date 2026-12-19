@@ -92,13 +92,13 @@ func writeConversationActionShot(t *testing.T, tt *ui.Tester, name string) {
 	}
 }
 
-func settleConversationFailure(a *app, command contracts.Command) {
+func settleConversationFailure(a *app, command contracts.Operation) {
 	a.chatPanel.busy = true
 	a.settleConversationAction(a.link, a.openSession, a.chatPanel.panelID, command,
 		errors.New("the fixture rejected the conversation action"))
 }
 
-func settleConversationSuccess(a *app, command contracts.Command) {
+func settleConversationSuccess(a *app, command contracts.Operation) {
 	a.chatPanel.busy = true
 	a.settleConversationAction(a.link, a.openSession, a.chatPanel.panelID, command, nil)
 }
@@ -129,8 +129,8 @@ func TestConversationRenameFailureKeepsPanelAndDraft(t *testing.T) {
 	writeConversationActionShot(t, tt, "rename-failure-before")
 
 	title := "Draft title"
-	command := contracts.Command{
-		Kind:    "session.update",
+	command := contracts.UpdateSession{
+
 		Session: &contracts.SessionUpdate{ID: "s1", Title: &title},
 	}
 	settleConversationFailure(a, command)
@@ -152,7 +152,7 @@ func TestConversationArchiveFailureKeepsConfirmation(t *testing.T) {
 	tt.Frame()
 	writeConversationActionShot(t, tt, "archive-failure-before")
 
-	command := contracts.Command{Kind: "session.archive", ID: "s1", Enabled: true}
+	command := contracts.ArchiveSession{ID: "s1", Enabled: true}
 	settleConversationFailure(a, command)
 	tt.Frame()
 	writeConversationActionShot(t, tt, "archive-failure-after")
@@ -172,8 +172,8 @@ func TestConversationActionFailureDoesNotReopenAfterBack(t *testing.T) {
 	panelID := a.chatPanel.panelID
 	a.chatPanelOpen.Set(false)
 	a.chatPanel.busy = true
-	a.settleConversationAction(a.link, a.openSession, panelID, contracts.Command{
-		Kind:    "session.update",
+	a.settleConversationAction(a.link, a.openSession, panelID, contracts.UpdateSession{
+
 		Session: &contracts.SessionUpdate{ID: "s1", Title: ptr("Draft title")},
 	}, errors.New("the fixture rejected the conversation action"))
 	if a.chatPanelOpen.Get() || a.notice != "" {
@@ -186,8 +186,8 @@ func TestConversationActionIgnoresDuplicateSubmit(t *testing.T) {
 	a.openConversationPanel(conversationRename)
 	a.chatPanel.busy = true
 	panelID := a.chatPanel.panelID
-	a.sendConversationAction(contracts.Command{
-		Kind:    "session.update",
+	a.sendConversationAction(contracts.UpdateSession{
+
 		Session: &contracts.SessionUpdate{ID: "s1", Title: ptr("Draft title")},
 	})
 	if !a.chatPanelOpen.Get() || !a.chatPanel.busy || a.chatPanel.panelID != panelID {
@@ -203,8 +203,8 @@ func TestConversationActionFailureCannotOverwriteANewPanel(t *testing.T) {
 	a.openConversationPanel(conversationRename)
 	a.chatPanel.title = "New draft"
 	a.chatPanel.busy = true
-	a.settleConversationAction(a.link, a.openSession, oldPanelID, contracts.Command{
-		Kind:    "session.update",
+	a.settleConversationAction(a.link, a.openSession, oldPanelID, contracts.UpdateSession{
+
 		Session: &contracts.SessionUpdate{ID: "s1", Title: ptr("Old draft")},
 	}, errors.New("the fixture rejected the conversation action"))
 	if a.chatPanel.title != "New draft" || a.chatPanel.notice != "" || !a.chatPanel.busy {
@@ -213,17 +213,17 @@ func TestConversationActionFailureCannotOverwriteANewPanel(t *testing.T) {
 }
 
 func TestConversationPinAndModelKeepTheirCloseOnSubmitBehavior(t *testing.T) {
-	for _, command := range []contracts.Command{
-		{Kind: "session.update", Session: &contracts.SessionUpdate{ID: "s1", Pinned: ptr(true)}},
-		{Kind: "session.update", Session: &contracts.SessionUpdate{ID: "s1", ModelID: ptr("model")}},
+	for _, command := range []contracts.Operation{
+		contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: "s1", Pinned: ptr(true)}},
+		contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: "s1", ModelID: ptr("model")}},
 	} {
 		if conversationActionKeepsPanel(command) {
 			t.Fatalf("existing action unexpectedly became an in-panel action: %+v", command)
 		}
 	}
-	for _, command := range []contracts.Command{
-		{Kind: "session.update", Session: &contracts.SessionUpdate{ID: "s1", Title: ptr("title")}},
-		{Kind: "session.archive", ID: "s1", Enabled: true},
+	for _, command := range []contracts.Operation{
+		contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: "s1", Title: ptr("title")}},
+		contracts.ArchiveSession{ID: "s1", Enabled: true},
 	} {
 		if !conversationActionKeepsPanel(command) {
 			t.Fatalf("editor action does not keep its panel: %+v", command)
@@ -235,8 +235,8 @@ func TestConversationRenameSuccessClosesPanel(t *testing.T) {
 	a := conversationActionApp(t)
 	a.openConversationPanel(conversationRename)
 	a.chatPanel.title = "New title"
-	command := contracts.Command{
-		Kind:    "session.update",
+	command := contracts.UpdateSession{
+
 		Session: &contracts.SessionUpdate{ID: "s1", Title: ptr("New title")},
 	}
 	settleConversationSuccess(a, command)
@@ -249,8 +249,8 @@ func TestConversationRenameSuccessKeepsEditsMadeDuringRequest(t *testing.T) {
 	a := conversationActionApp(t)
 	a.openConversationPanel(conversationRename)
 	a.chatPanel.title = "Newer draft"
-	settleConversationSuccess(a, contracts.Command{
-		Kind:    "session.update",
+	settleConversationSuccess(a, contracts.UpdateSession{
+
 		Session: &contracts.SessionUpdate{ID: "s1", Title: ptr("Submitted title")},
 	})
 	if !a.chatPanelOpen.Get() || a.chatPanel.busy || a.chatPanel.title != "Newer draft" {
@@ -262,7 +262,7 @@ func TestConversationArchiveCompletionLeavesAnotherScreenOpen(t *testing.T) {
 	a := conversationActionApp(t)
 	a.openConversationPanel(conversationArchive)
 	a.screen = screenSettings
-	settleConversationSuccess(a, contracts.Command{Kind: "session.archive", ID: "s1", Enabled: true})
+	settleConversationSuccess(a, contracts.ArchiveSession{ID: "s1", Enabled: true})
 	if a.screen != screenSettings {
 		t.Fatal("archive completion changed the active screen")
 	}
@@ -277,7 +277,7 @@ func TestConversationRestoreKeepsCurrentConversationOpen(t *testing.T) {
 	if !tt.HasText(a.t("Restore")) || tt.HasText(a.t("Archive")) {
 		t.Fatalf("archived actions = %v", tt.Texts())
 	}
-	settleConversationSuccess(a, contracts.Command{Kind: "session.archive", ID: "s1"})
+	settleConversationSuccess(a, contracts.ArchiveSession{ID: "s1"})
 	if a.chatPanelOpen.Get() || a.screen != screenTranscript || a.openSession != "s1" {
 		t.Fatal("restoring changed the active conversation")
 	}
@@ -299,7 +299,7 @@ func TestConversationDeleteRequiresConfirmationAndReturnsToList(t *testing.T) {
 	if a.chatPanel.kind != conversationDelete || a.chatPanel.busy || !tt.HasText(a.t("Delete session?")) {
 		t.Fatal("delete skipped confirmation")
 	}
-	command := contracts.Command{Kind: "session.delete", ID: "s1"}
+	command := contracts.DeleteSession{ID: "s1"}
 	settleConversationFailure(a, command)
 	if !a.chatPanelOpen.Get() || a.chatPanel.notice == "" {
 		t.Fatal("failed delete closed the confirmation or hid its error")
@@ -313,7 +313,7 @@ func TestConversationDeleteRequiresConfirmationAndReturnsToList(t *testing.T) {
 func TestConversationArchiveSuccessReturnsToList(t *testing.T) {
 	a := conversationActionApp(t)
 	a.openConversationPanel(conversationArchive)
-	settleConversationSuccess(a, contracts.Command{Kind: "session.archive", ID: "s1", Enabled: true})
+	settleConversationSuccess(a, contracts.ArchiveSession{ID: "s1", Enabled: true})
 	if a.chatPanelOpen.Get() || a.screen != screenSessions {
 		t.Fatalf("successful archive left panel=%v screen=%d", a.chatPanelOpen.Get(), a.screen)
 	}

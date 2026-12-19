@@ -93,8 +93,7 @@ func TestSendGuardEnterKeepsDraftAndShowsHint(t *testing.T) {
 		t.Fatal("the fixture has no model to restore")
 	}
 	a.modelID = ""
-	recorder := &sendRecordingService{Service: a.service}
-	a.service = recorder
+	holdDesktopJobs(t, a)
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.Frame()
 	if err := tt.Click("Message"); err != nil {
@@ -103,8 +102,8 @@ func TestSendGuardEnterKeepsDraftAndShowsHint(t *testing.T) {
 	tt.Type("Keep this draft")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if len(recorder.commands) != 0 {
-		t.Fatalf("a blocked Enter dispatched %d sends", len(recorder.commands))
+	if len(queuedOperations[contracts.SendMessage](a)) != 0 {
+		t.Fatalf("a blocked Enter dispatched %d sends", len(queuedOperations[contracts.SendMessage](a)))
 	}
 	if a.draft != "Keep this draft" {
 		t.Fatalf("a blocked Enter changed the draft to %q", a.draft)
@@ -120,8 +119,8 @@ func TestSendGuardEnterKeepsDraftAndShowsHint(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if len(recorder.commands) != 1 {
-		t.Fatalf("the corrected Enter dispatched %d sends", len(recorder.commands))
+	if len(queuedOperations[contracts.SendMessage](a)) != 1 {
+		t.Fatalf("the corrected Enter dispatched %d sends", len(queuedOperations[contracts.SendMessage](a)))
 	}
 	if tt.HasText("Choose a model before sending.") {
 		t.Fatal("a successful send kept the blocked hint")
@@ -133,8 +132,7 @@ func TestSendGuardEscapeOnlyStopsWhileRunning(t *testing.T) {
 	a := testApp(t)
 	a.selectSession(a.state.Sessions[0].ID)
 	a.state.Settings.General.StopWithEscape = true
-	recorder := &recordingService{Service: a.service}
-	a.service = recorder
+	holdDesktopJobs(t, a)
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.Frame()
 	if err := tt.Click("Message"); err != nil {
@@ -142,8 +140,8 @@ func TestSendGuardEscapeOnlyStopsWhileRunning(t *testing.T) {
 	}
 	stops := func() int {
 		count := 0
-		for _, command := range recorder.executed {
-			if command.Kind == "message.stop" {
+		for _, command := range queuedOperations[contracts.StopMessage](a) {
+			if command.SessionID == a.sessionID {
 				count++
 			}
 		}
@@ -192,8 +190,7 @@ func TestSendGuardModEnterSendsOnThisPlatform(t *testing.T) {
 	a := testApp(t)
 	a.selectSession(a.state.Sessions[0].ID)
 	a.state.Settings.General.SendBehavior = "modEnter"
-	recorder := &sendRecordingService{Service: a.service}
-	a.service = recorder
+	holdDesktopJobs(t, a)
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.Frame()
 	if err := tt.Click("Message"); err != nil {
@@ -209,12 +206,12 @@ func TestSendGuardModEnterSendsOnThisPlatform(t *testing.T) {
 	}
 	tt.Key(foreign, ui.KeyEnter)
 	tt.Frame()
-	if len(recorder.commands) != 0 {
-		t.Fatalf("the foreign modifier sent %d times", len(recorder.commands))
+	if len(queuedOperations[contracts.SendMessage](a)) != 0 {
+		t.Fatalf("the foreign modifier sent %d times", len(queuedOperations[contracts.SendMessage](a)))
 	}
 	tt.Key(ui.Cmd, ui.KeyEnter)
 	tt.Frame()
-	if len(recorder.commands) != 1 {
-		t.Fatalf("the platform modifier dispatched %d sends", len(recorder.commands))
+	if len(queuedOperations[contracts.SendMessage](a)) != 1 {
+		t.Fatalf("the platform modifier dispatched %d sends", len(queuedOperations[contracts.SendMessage](a)))
 	}
 }

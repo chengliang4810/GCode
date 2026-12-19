@@ -303,7 +303,7 @@ func (a *App) startMediaWork() {
 func (a *App) releaseAttachments(items []contracts.Attachment) {
 	for _, item := range items {
 		if item.ID != "" && !a.attachmentInDraft(item.ID) {
-			a.dispatch(contracts.Command{Kind: "attachment.release", ID: item.ID})
+			a.dispatch(contracts.ReleaseAttachment{ID: item.ID})
 		}
 	}
 }

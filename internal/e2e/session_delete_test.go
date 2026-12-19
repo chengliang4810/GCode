@@ -29,7 +29,7 @@ func TestDesktopLocalSessionDeleteConfirmation(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = core.Close() })
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", Name: "Deletion confirmation fixture"}); err != nil {
+			if err := core.CreateSession(t.Context(), contracts.CreateSession{Name: "Deletion confirmation fixture"}); err != nil {
 				t.Fatal(err)
 			}
 			snapshot, err := core.Snapshot(t.Context())
@@ -37,7 +37,7 @@ func TestDesktopLocalSessionDeleteConfirmation(t *testing.T) {
 				t.Fatalf("session fixture: %v", err)
 			}
 			id := snapshot.Sessions[0].ID
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "session.archive", ID: id, Enabled: true}); err != nil {
+			if err := core.ArchiveSession(t.Context(), contracts.ArchiveSession{ID: id, Enabled: true}); err != nil {
 				t.Fatal(err)
 			}
 			if err := core.Close(); err != nil {

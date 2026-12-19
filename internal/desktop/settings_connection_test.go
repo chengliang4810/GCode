@@ -66,7 +66,7 @@ func pairingTestApp(t *testing.T, connections contracts.ConnectionSettingsServic
 	backend := desktopCore(t)
 	settings := desktopSnapshot(t, backend).Settings
 	settings.General.Language = "en"
-	desktopExecute(t, backend, contracts.Command{Kind: "settings.update", Settings: &settings})
+	desktopExecute(t, backend, contracts.UpdateSettings{Settings: &settings})
 	app, err := NewWithOptions(backend, Options{Connections: connections})
 	if err != nil {
 		t.Fatal(err)

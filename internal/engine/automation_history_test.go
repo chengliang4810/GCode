@@ -41,8 +41,8 @@ func automationReopenFixture(t *testing.T, home string) (*Engine, string) {
 		ID: "goal", Name: "Goal fixture", Protocol: model.Chat, BaseURL: server.URL,
 		Models: []model.Model{{ID: "model"}},
 	})
-	if err = core.Execute(context.Background(), contracts.Command{
-		Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir()},
+	if err = core.CreateProject(context.Background(), contracts.CreateProject{
+		ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir()},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestAutomationRunHistoryCapsApply(t *testing.T) {
 	core.state.Automations = []contracts.Automation{{ID: "capped", Name: "Capped", Prompt: "Reply with Done", ModelID: "goal/model", ProjectID: projectID, Mode: "interval", IntervalSeconds: 60, Enabled: true}}
 	core.state.AutomationRuns = automationRunFixtures("capped", maxAutomationRunsPerDefinition, "completed")
 	core.mu.Unlock()
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "automation.run", ID: "capped"}); err != nil {
+	if err := core.RunAutomation(t.Context(), contracts.RunAutomation{ID: "capped"}); err != nil {
 		t.Fatal(err)
 	}
 	waitIdle(t, core)

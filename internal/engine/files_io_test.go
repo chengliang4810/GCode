@@ -30,7 +30,7 @@ func TestFileIOAllowsPriorSnapshotsAndSerializesMutations(t *testing.T) {
 			go func() {
 				core.mu.Lock()
 				defer core.mu.Unlock()
-				done <- core.fileCommandWithIOLocked(contracts.Command{Kind: "file.open", ID: "file"}, func(_ contracts.Command, _ contracts.Project, file contracts.File, exists bool) (fileCommandResult, error) {
+				done <- core.fileCommandWithIOLocked(contracts.ChangeFile{Action: contracts.FileOpen, ID: "file"}, func(_ contracts.ChangeFile, _ contracts.Project, file contracts.File, exists bool) (fileCommandResult, error) {
 					close(started)
 					<-release
 					if fail {

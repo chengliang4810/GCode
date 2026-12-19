@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
-	"github.com/egoist/mygo"
 )
 
 func TestSettingsQueuedEditsOnlyFollowOwnSuccess(t *testing.T) {
@@ -17,23 +16,22 @@ func TestSettingsQueuedEditsOnlyFollowOwnSuccess(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			app, core := settingsTestApp(t)
-			app.win = &mygo.Window{}
-			defer func() { app.win = nil }()
+			app.jobs = make(chan appJob, 128)
+			defer func() { app.jobs = nil }()
 			// Exercise the dispatch queue without starting a native event loop.
 			queue := func() {
 				app.settingsPending++
-				app.dispatch(contracts.Command{Kind: "settings.update", Settings: &app.state.Settings})
+				app.dispatch(contracts.UpdateSettings{Settings: &app.state.Settings})
 			}
 			app.state.Settings.SidebarWidth = 301
 			queue()
 			app.state.Settings.FilesWidth = 392
 			queue()
-			app.win = nil
 			if len(app.jobs) != 2 {
 				t.Fatalf("expected two queued saves, got %d", len(app.jobs))
 			}
 			first, second := <-app.jobs, <-app.jobs
-			if err := app.executeCommand(first.Command); err != nil {
+			if err := app.executeOperation(first.Operation); err != nil {
 				t.Fatal(err)
 			}
 			if external {
@@ -42,11 +40,11 @@ func TestSettingsQueuedEditsOnlyFollowOwnSuccess(t *testing.T) {
 					t.Fatal(err)
 				}
 				state.Settings.SidebarWidth = 355
-				if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &state.Settings}); err != nil {
+				if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &state.Settings}); err != nil {
 					t.Fatal(err)
 				}
 			}
-			err := app.executeCommand(second.Command)
+			err := app.executeOperation(second.Operation)
 			if external && !errors.Is(err, contracts.ErrSettingsChanged) || !external && err != nil {
 				t.Fatalf("second save: %v", err)
 			}
@@ -77,7 +75,7 @@ func TestSettingsConflictDropsOnlyThePendingDraft(t *testing.T) {
 	if !app.applyEventState(contracts.Event{Kind: "settings.changed", Patch: &patch}) {
 		t.Fatal("settings patch rejected")
 	}
-	app.commandFinished(contracts.Command{Kind: "settings.update", Settings: &draft}, contracts.ErrSettingsChanged)
+	app.commandFinished(contracts.UpdateSettings{Settings: &draft}, contracts.ErrSettingsChanged)
 	if got := app.state.Settings; got.SidebarWidth != original || got.Appearance.FontSize != 18 || got.Revision != 3 {
 		t.Fatalf("after conflict: sidebar=%v font=%v revision=%d", got.SidebarWidth, got.Appearance.FontSize, got.Revision)
 	}

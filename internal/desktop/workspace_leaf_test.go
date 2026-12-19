@@ -134,7 +134,7 @@ func TestTerminalLeafShowsPlaceholderWhenTerminalEnded(t *testing.T) {
 	if terminalLeaf.Kind != worklayout.PaneKindTerminal {
 		t.Fatalf("leaves = %+v, want a terminal leaf", leaves)
 	}
-	desktopExecute(t, a.service, contracts.Command{Kind: "terminal.close", ID: terminalID})
+	desktopExecute(t, a.service, contracts.CloseTerminal{ID: terminalID})
 	a.apply(desktopSnapshot(t, a.service, a.sessionID))
 	tt.Frame()
 	if !tt.HasText("This terminal is closed") {

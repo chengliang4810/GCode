@@ -38,12 +38,12 @@ func TestDesktopLocalPanelDragToClose(t *testing.T) {
 			settings.Appearance.MotionPreference = "off"
 			settings.Appearance.ReduceMotion = false
 			settings.Appearance.PauseInBackground = false
-			for _, command := range []contracts.Command{
-				{Kind: "settings.update", Settings: &settings},
-				{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace}},
-				{Kind: "session.create", Name: "Drag to close"},
+			for _, command := range []contracts.Operation{
+				contracts.UpdateSettings{Settings: &settings},
+				contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace}},
+				contracts.CreateSession{Name: "Drag to close"},
 			} {
-				if err := core.Execute(t.Context(), command); err != nil {
+				if err := command.Apply(t.Context(), core); err != nil {
 					t.Fatal(err)
 				}
 			}

@@ -163,7 +163,7 @@ func (a *composerController) modelChanged() {
 }
 
 func (a *composerController) saveComposerConfig(update *contracts.SessionUpdate) {
-	command := contracts.Command{Kind: "session.update", Session: update}
+	command := contracts.UpdateSession{Session: update}
 	if a.side != nil {
 		a.side.configSequence++
 		command.Version = a.side.configSequence

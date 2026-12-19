@@ -72,8 +72,8 @@ func (a *App) dismissSideComposer(id string) {
 	}
 }
 
-func (a *App) sideCommandFinished(command contracts.Command, err error) bool {
-	if command.Kind == "session.update" && command.Session != nil {
+func (a *App) sideCommandFinished(operation contracts.Operation, err error) bool {
+	if command, ok := operation.(contracts.UpdateSession); ok && command.Session != nil {
 		state := a.sideComposers[command.Session.ID]
 		if state != nil && state.configPending[command.Version] {
 			delete(state.configPending, command.Version)
@@ -91,7 +91,8 @@ func (a *App) sideCommandFinished(command contracts.Command, err error) bool {
 			return true
 		}
 	}
-	if command.Kind != "message.send" || command.Send == nil {
+	command, ok := operation.(contracts.SendMessage)
+	if !ok || command.Send == nil {
 		return false
 	}
 	state := a.sideComposers[command.Send.SessionID]
@@ -130,7 +131,7 @@ func (a *App) sendSideMessage(session contracts.Session, state *sideComposerStat
 	}
 	state.Pending = &sidePendingSend{RequestID: id, Draft: text, Attachments: append([]contracts.Attachment(nil), state.Attachments...), Queued: busy}
 	state.Failure = ""
-	command := contracts.Command{Kind: "message.send", ProjectID: session.ProjectID, Send: &contracts.SendRequest{
+	command := contracts.SendMessage{ProjectID: session.ProjectID, Send: &contracts.SendRequest{
 		RequestID: id, SessionID: session.ID, ProjectID: session.ProjectID, DeviceID: session.DeviceID,
 		ModelID: state.modelID, ReasoningLevel: state.reasoning, Delivery: delivery,
 		Branch: session.Branch, WorktreeID: session.WorktreeID, Text: strings.TrimSpace(text), Attachments: append([]contracts.Attachment(nil), state.Attachments...),
@@ -349,6 +350,6 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 
 func (a *App) stopSideMessage(id string) {
 	if sideSessionBusy(a.sideSessionSnapshot(id)) {
-		a.dispatch(contracts.Command{Kind: "message.stop", SessionID: id})
+		a.dispatch(contracts.StopMessage{SessionID: id})
 	}
 }

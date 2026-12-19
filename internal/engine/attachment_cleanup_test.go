@@ -26,7 +26,7 @@ func TestAttachmentReleaseCollectsOnlyUnreferencedImport(t *testing.T) {
 	defer core.Close()
 	item := importCleanupAttachment(t, core)
 	path := filepath.Join(core.storage.Directory(), "uploads", item.ID)
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "attachment.release", ID: item.ID}); err != nil {
+	if err := core.ReleaseAttachment(t.Context(), contracts.ReleaseAttachment{ID: item.ID}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -41,7 +41,7 @@ func TestAttachmentReleaseRetainsUnloadedHistoryUntilConversationDeletion(t *tes
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
 	item := importCleanupAttachment(t, core)
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	session := core.state.Sessions[0]
@@ -57,24 +57,24 @@ func TestAttachmentReleaseRetainsUnloadedHistoryUntilConversationDeletion(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "attachment.release", ID: item.ID}); err != nil {
+	if err := core.ReleaseAttachment(t.Context(), contracts.ReleaseAttachment{ID: item.ID}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := core.ReadResource(t.Context(), item.AssetRef); err != nil {
 		t.Fatalf("unloaded historical attachment was removed: %v", err)
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.branch", ID: session.ID, Name: "attachment fork"}); err != nil {
+	if err := core.ForkSession(t.Context(), contracts.ForkSession{Action: contracts.ForkBranch, SessionID: session.ID, Name: "attachment fork"}); err != nil {
 		t.Fatal(err)
 	}
 	fork := core.state.Sessions[0]
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: session.ID}); err != nil {
+	if err := core.DeleteSession(t.Context(), contracts.DeleteSession{ID: session.ID}); err != nil {
 		t.Fatal(err)
 	}
 	waitSessionCleanup(t, core)
 	if _, err := core.ReadResource(t.Context(), item.AssetRef); err != nil {
 		t.Fatal("source deletion removed a fork's attachment", err)
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: fork.ID}); err != nil {
+	if err := core.DeleteSession(t.Context(), contracts.DeleteSession{ID: fork.ID}); err != nil {
 		t.Fatal(err)
 	}
 	waitSessionCleanup(t, core)

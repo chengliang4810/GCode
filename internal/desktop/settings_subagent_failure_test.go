@@ -20,7 +20,7 @@ func TestSubagentSaveFailureStaysInFormAndRetries(t *testing.T) {
 			app.route, app.section = "settings", "Subagents"
 			app.state.Settings.Appearance.FontSize = 20
 			app.saveSettings()
-			app.service = failingLanguageService{core}
+			holdDesktopJobs(t, app)
 			description := "Keep this " + kind + " draft"
 			prompt := "Keep this " + kind + " prompt"
 			if kind == "custom" {
@@ -37,6 +37,11 @@ func TestSubagentSaveFailureStaysInFormAndRetries(t *testing.T) {
 			if err := tt.Click("Save"); err != nil {
 				t.Fatal(err)
 			}
+			finishQueued[contracts.UpdateSettings](t, app, errors.New("settings unavailable"))
+			app.jobs = nil
+			app.apply(desktopSnapshot(t, app.service))
+			tt.Frame()
+
 			tt.Frame()
 			if app.state.Settings.Appearance.FontSize != 20 {
 				t.Fatal("settings rollback changed the audit font size")
@@ -110,7 +115,7 @@ func TestLateSubagentSaveFailureAfterSectionChangeStaysLocal(t *testing.T) {
 		t.Fatal("section navigation discarded the request identity before its result arrived")
 	}
 
-	app.commandFinished(contracts.Command{Kind: "settings.update", ID: "subagent-save-late", Settings: &desired}, errors.New("late settings failure"))
+	app.commandFinished(contracts.UpdateSettings{ID: "subagent-save-late", Settings: &desired}, errors.New("late settings failure"))
 	if app.errorText != "" || app.runtimeUI.subagentPendingID != "" || app.settingsPending != 0 || app.desiredSettings != nil {
 		t.Fatalf("late subagent failure escaped or left settings pending: global=%q pendingID=%q settingsPending=%d desired=%v", app.errorText, app.runtimeUI.subagentPendingID, app.settingsPending, app.desiredSettings != nil)
 	}
@@ -129,7 +134,7 @@ func TestSubagentListShowsFailedToggleWithoutAnEditor(t *testing.T) {
 	profile := contracts.SubagentProfile{ID: "audit-agent", Name: "Audit agent", Description: "A temporary test profile"}
 	settings := copySettings(app.state.Settings)
 	settings.Subagents = append(settings.Subagents, profile)
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+	if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err := core.Snapshot(t.Context())
@@ -137,11 +142,16 @@ func TestSubagentListShowsFailedToggleWithoutAnEditor(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.apply(snapshot)
-	app.service = failingLanguageService{core}
+	holdDesktopJobs(t, app)
 	tt := ui.NewTester(app.View, 900, 600)
 	if err := tt.Click("Enable Audit agent"); err != nil {
 		t.Fatal(err)
 	}
+	finishQueued[contracts.UpdateSettings](t, app, errors.New("settings unavailable"))
+	app.jobs = nil
+	app.apply(desktopSnapshot(t, app.service))
+	tt.Frame()
+
 	tt.Frame()
 	if app.errorText != "" || app.runtimeUI.subagentVisibility().Peek() {
 		t.Fatal("a failed list toggle interrupted the settings page")

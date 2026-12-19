@@ -65,14 +65,23 @@ func TestDraftTargetCheckoutTravelsWithFirstSend(t *testing.T) {
 	a.link.phase = phaseLive
 	project := draftTargetTestProject()
 	a.link.mirror.state.Projects = []contracts.Project{project}
-	commands := make(chan contracts.Command, 1)
+	commands := make(chan contracts.SendMessage, 1)
 	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body contracts.CommandSubmission
+		var body struct {
+			CommandID string
+			Command   struct {
+				Kind string
+				contracts.SendMessage
+			}
+		}
 		if r.Method != http.MethodPost || r.URL.Path != "/v1/commands" || json.NewDecoder(r.Body).Decode(&body) != nil {
 			http.Error(w, "unexpected request", http.StatusBadRequest)
 			return
 		}
-		commands <- body.Command
+		if body.Command.Kind != "message.send" {
+			t.Errorf("unexpected request: %s", body.Command.Kind)
+		}
+		commands <- body.Command.SendMessage
 		http.Error(w, "fixture refusal", http.StatusBadRequest)
 	}))
 	defer host.Close()
@@ -90,7 +99,7 @@ func TestDraftTargetCheckoutTravelsWithFirstSend(t *testing.T) {
 	a.sendDraft()
 	select {
 	case command := <-commands:
-		if command.Kind != "message.send" || command.Send == nil || command.Send.SessionID != "" || command.Send.ProjectID != project.ID {
+		if command.Send == nil || command.Send.SessionID != "" || command.Send.ProjectID != project.ID {
 			t.Fatalf("unexpected first command: %+v", command)
 		}
 		if plan := command.Send.Checkout; plan == nil || plan.Kind != contracts.CheckoutNew || plan.Base != "topic" {

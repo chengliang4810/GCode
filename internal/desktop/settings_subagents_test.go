@@ -71,7 +71,7 @@ func TestSubagentProfileModelSwitchAndInheritance(t *testing.T) {
 		{ID: "second", ReasoningLevels: []string{"medium", "high", "xhigh"}},
 		{ID: "plain"},
 	}}
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
+	if err := core.SaveProvider(context.Background(), contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, _ := core.Snapshot(context.Background())

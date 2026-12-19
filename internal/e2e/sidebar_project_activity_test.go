@@ -37,9 +37,9 @@ func TestDesktopLocalCollapsedProjectActivity(t *testing.T) {
 			}))
 			t.Cleanup(func() { close(stop); service.Close() })
 			configureChat(t, core, service.URL)
-			execute(t, core, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir(), Name: "Workspace"}})
+			execute(t, core, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir(), Name: "Workspace"}})
 			projectID := snapshot(t, core).Projects[0].ID
-			execute(t, core, contracts.Command{Kind: "session.create", ProjectID: projectID, Name: "Active conversation"})
+			execute(t, core, contracts.CreateSession{ProjectID: projectID, Name: "Active conversation"})
 			id := snapshot(t, core).Sessions[0].ID
 			closeProfile(t, core)
 			app := startApp(t, binary, artifacts, "project-activity", data, "--local", "--appearance", appearance, "--width", "900")

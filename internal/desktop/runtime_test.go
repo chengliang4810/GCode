@@ -50,7 +50,7 @@ func TestLiveChatAfterDesktopRestart(t *testing.T) {
 			ctx := context.Background()
 			if attempt == 1 {
 				config := model.Provider{ID: "live", Name: "Live chat verification", Protocol: model.Chat, BaseURL: baseURL, APIKey: key, Models: []model.Model{{ID: modelID, MaxOutput: 512}}}
-				if err = core.Execute(ctx, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
+				if err = core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -134,7 +134,7 @@ func TestChatSendSurvivesDesktopAndEngineRestart(t *testing.T) {
 				}
 				settings := snapshot.Settings
 				settings.General.ThreadNamingModel = "first-message"
-				if err := core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+				if err := core.UpdateSettings(context.Background(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 					t.Fatal(err)
 				}
 				app, err := New(core)
@@ -147,18 +147,18 @@ func TestChatSendSurvivesDesktopAndEngineRestart(t *testing.T) {
 			first, core := open()
 			ctx := context.Background()
 			config := model.Provider{ID: "restart", Name: "Restart fixture", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "model"}}}
-			if err := core.Execute(ctx, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
+			if err := core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
 				t.Fatal(err)
 			}
 			var sessionID string
 			if surface != "canvas" {
-				if err := core.Execute(ctx, contracts.Command{Kind: "session.create", Name: "Restart conversation"}); err != nil {
+				if err := core.CreateSession(ctx, contracts.CreateSession{Name: "Restart conversation"}); err != nil {
 					t.Fatal(err)
 				}
 				snapshot, _ := core.Snapshot(ctx)
 				sessionID = snapshot.Sessions[0].ID
 				if surface == "side" {
-					if err := core.Execute(ctx, contracts.Command{Kind: "session.sidechat", SessionID: sessionID}); err != nil {
+					if err := core.ForkSession(ctx, contracts.ForkSession{Action: contracts.ForkSideChat, SessionID: sessionID}); err != nil {
 						t.Fatal(err)
 					}
 					snapshot, _ = core.Snapshot(ctx)

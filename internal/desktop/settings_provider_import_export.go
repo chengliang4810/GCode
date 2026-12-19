@@ -91,10 +91,10 @@ func (a *App) dismissProviderImport() {
 
 // command validates the pasted JSON as a provider configuration. The ID in the
 // document is ignored: the import owns the new identity.
-func (s *providerImportState) command() (contracts.Command, error) {
+func (s *providerImportState) command() (contracts.SaveProvider, error) {
 	var provider model.Provider
 	if err := decodeSettingsImport(s.text, &provider); err != nil {
-		return contracts.Command{}, err
+		return contracts.SaveProvider{}, err
 	}
 	provider = model.CloneProvider(provider)
 	provider.ID = s.id
@@ -105,12 +105,12 @@ func (s *providerImportState) command() (contracts.Command, error) {
 		provider.Protocol = model.Chat
 	}
 	if provider.Name == "" {
-		return contracts.Command{}, errors.New("provider name is required")
+		return contracts.SaveProvider{}, errors.New("provider name is required")
 	}
 	if err := provider.Validate(); err != nil {
-		return contracts.Command{}, err
+		return contracts.SaveProvider{}, err
 	}
-	return contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}}, nil
+	return contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}}, nil
 }
 
 func (a *App) saveProviderImport() {
@@ -130,9 +130,10 @@ func (a *App) saveProviderImport() {
 	a.dispatch(command)
 }
 
-func (a *App) providerImportCommandFinished(command contracts.Command, err error) {
+func (a *App) providerImportCommandFinished(operation contracts.Operation, err error) {
 	s := &a.providerImport
-	if command.Kind != "provider.save" || command.Provider == nil || s.pendingID == "" ||
+	command, ok := operation.(contracts.SaveProvider)
+	if !ok || command.Provider == nil || s.pendingID == "" ||
 		command.Provider.Provider.ID != s.pendingID {
 		return
 	}

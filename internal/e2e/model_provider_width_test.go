@@ -35,8 +35,8 @@ func TestDesktopLocalModelProviderMenuWidth(t *testing.T) {
 					BaseURL: "http://127.0.0.1:1/v1",
 					Models:  []model.Model{{ID: "deepseek-v4.1-flash"}},
 				}
-				if err := core.Execute(context.Background(), contracts.Command{
-					Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider},
+				if err := core.SaveProvider(context.Background(), contracts.SaveProvider{
+					Provider: &contracts.ProviderInput{Provider: provider},
 				}); err != nil {
 					t.Fatal(err)
 				}

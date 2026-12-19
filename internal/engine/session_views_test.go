@@ -256,10 +256,10 @@ func TestAcceptedRequestRemainsIdempotentAfterBodyEvictionAndRestart(t *testing.
 	}))
 	t.Cleanup(server.Close)
 	core := modelCheckCore(t, model.Chat, server.URL)
-	command := contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+	command := contracts.SendMessage{Send: &contracts.SendRequest{
 		RequestID: "durable-accepted-request", ModelID: "checks/unselected", Text: "Run once",
 	}}
-	if err := core.Execute(t.Context(), command); err != nil {
+	if err := command.Apply(t.Context(), core); err != nil {
 		t.Fatal(err)
 	}
 	state := waitIdle(t, core)
@@ -273,7 +273,7 @@ func TestAcceptedRequestRemainsIdempotentAfterBodyEvictionAndRestart(t *testing.
 	if resident {
 		t.Fatal("completed conversation body is still resident")
 	}
-	if err := core.Execute(t.Context(), command); err != nil {
+	if err := command.Apply(t.Context(), core); err != nil {
 		t.Fatal(err)
 	}
 	if calls.Load() != 1 || len(core.state.Sessions) != 1 {
@@ -288,7 +288,7 @@ func TestAcceptedRequestRemainsIdempotentAfterBodyEvictionAndRestart(t *testing.
 	if len(reopened.loadedSessions) != 0 {
 		t.Fatal("restart eagerly loaded body to reconstruct request identity")
 	}
-	if err := reopened.Execute(t.Context(), command); err != nil {
+	if err := command.Apply(t.Context(), reopened); err != nil {
 		t.Fatal(err)
 	}
 	if calls.Load() != 1 || len(reopened.state.Sessions) != 1 {
@@ -302,7 +302,7 @@ func TestHiddenSessionCommandReleasesItsCommittedBody(t *testing.T) {
 	core := openStorageTestCore(t, home)
 	defer core.Close()
 	title := "Renamed while hidden"
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: first, Title: &title}}); err != nil {
+	if err := core.UpdateSession(t.Context(), contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: first, Title: &title}}); err != nil {
 		t.Fatal(err)
 	}
 	core.mu.Lock()
@@ -536,7 +536,7 @@ func TestLateAsyncHookAfterSessionDeleteDoesNotRecreateState(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: session}); err != nil {
+	if err := core.DeleteSession(t.Context(), contracts.DeleteSession{ID: session}); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(releasePath, []byte("release"), 0600); err != nil {

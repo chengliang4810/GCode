@@ -85,7 +85,7 @@ func TestSubagentSettingsAndModelLevelsAreOwnedSnapshots(t *testing.T) {
 		source.CustomProviders[0].Provider.Models[0].ReasoningLevels[0] != "low" {
 		t.Fatal("snapshot shares mutable subagent or model configuration")
 	}
-	command := Command{Kind: "settings.update", Settings: &settings}
+	command := UpdateSettings{Settings: &settings}
 	frozen := command.Clone()
 	frozen.Settings.Subagents[0].Model.ModelID = "other/model"
 	if settings.Subagents[0].Model.ModelID != "p/m" {
@@ -103,7 +103,7 @@ func TestSubagentProfilesRejectAmbiguousConfiguration(t *testing.T) {
 		{{ID: "a", Name: "A", Description: "Task"}, {ID: "a", Name: "B", Description: "Task"}},
 	} {
 		settings := Settings{Subagents: profiles}
-		if err := (Command{Kind: "settings.update", Settings: &settings}).Validate(); err == nil {
+		if err := (UpdateSettings{Settings: &settings}).Validate(); err == nil {
 			t.Fatalf("invalid subagent profiles accepted: %+v", profiles)
 		}
 	}

@@ -69,8 +69,8 @@ func TestModernMCPProductionUserTestAndRuntimeConnection(t *testing.T) {
 	defer server.Close()
 	core, root := resourceCore(t)
 	input := contracts.MCPServerInput{ID: "modern", Name: "modern", Transport: "http", URL: server.URL, Enabled: true}
-	saveResource(t, core, "resource.mcp.save", &contracts.ResourceInput{MCP: &input})
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "resource.mcp.test", ID: "modern"}); err != nil {
+	saveResource(t, core, contracts.SaveMCP, &contracts.ResourceInput{MCP: &input})
+	if err := core.EditResource(context.Background(), contracts.EditResource{Action: contracts.TestMCP, ID: "modern"}); err != nil {
 		t.Fatal(err)
 	}
 	state := waitResourceState(t, core, func(s contracts.Snapshot) bool {

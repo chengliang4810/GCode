@@ -195,7 +195,7 @@ func (a *app) queueMessageActions(k tokens, state *chatActionState, panel *chatA
 			actionButton(k, actionOptions{
 				Label: a.t("Save"), Primary: true, Disabled: disabled,
 				OnClick: func() {
-					a.performQueueAction(state, panel, contracts.Command{Kind: "queue.edit", ID: row.ID, SessionID: row.SessionID, Name: panel.text.Peek()})
+					a.performQueueAction(state, panel, contracts.EditQueuedMessage{ID: row.ID, SessionID: row.SessionID, Text: panel.text.Peek()})
 				},
 			})
 		})
@@ -219,7 +219,7 @@ func (a *app) queueMessageActions(k tokens, state *chatActionState, panel *chatA
 		label = "Send as steering"
 	}
 	add("queue-steer", "arrow-up", label, stopping, func() {
-		a.performQueueAction(state, panel, contracts.Command{Kind: "queue.steer", ID: row.ID, SessionID: row.SessionID})
+		a.performQueueAction(state, panel, contracts.SteerQueuedMessage{ID: row.ID, SessionID: row.SessionID})
 	})
 	add("queue-edit", "pen", "Edit queued message", false, func() {
 		text := row.Text
@@ -233,14 +233,14 @@ func (a *app) queueMessageActions(k tokens, state *chatActionState, panel *chatA
 		if to < 0 || to >= len(queue) {
 			return
 		}
-		a.performQueueAction(state, panel, contracts.Command{Kind: "queue.move", SessionID: row.SessionID, Reorder: &contracts.ReorderInput{SourceID: row.ID, TargetID: queue[to].ID, After: to > index}})
+		a.performQueueAction(state, panel, contracts.MoveQueuedMessage{SessionID: row.SessionID, Reorder: &contracts.ReorderInput{SourceID: row.ID, TargetID: queue[to].ID, After: to > index}})
 	}
 	if len(queue) > 1 {
 		add("queue-up", "arrow-up", "Move up", index == 0, func() { move(index - 1) })
 		add("queue-down", "arrow-down", "Move down", index == len(queue)-1, func() { move(index + 1) })
 	}
 	add("queue-remove", "trash-bin-minimalistic", "Remove queued message", false, func() {
-		a.performQueueAction(state, panel, contracts.Command{Kind: "queue.remove", ID: row.ID, SessionID: row.SessionID})
+		a.performQueueAction(state, panel, contracts.RemoveQueuedMessage{ID: row.ID, SessionID: row.SessionID})
 	})
 }
 
@@ -252,8 +252,8 @@ func queueAttachmentNames(row contracts.QueuedMessage) string {
 	return strings.Join(names, ", ")
 }
 
-func (a *app) performQueueAction(state *chatActionState, panel *chatActionSheet, command contracts.Command) {
-	if panel.busy || state.sheet.Peek() != panel || a.isChildConversation() || command.SessionID != a.openSession {
+func (a *app) performQueueAction(state *chatActionState, panel *chatActionSheet, command contracts.SessionOperation) {
+	if panel.busy || state.sheet.Peek() != panel || a.isChildConversation() || command.TargetSessionID() != a.openSession {
 		return
 	}
 	owner := a.link
@@ -302,7 +302,7 @@ func (a *app) retryConversation(state *chatActionState, runID string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		err := owner.executeConversationAction(ctx, contracts.Command{Kind: "message.retry", SessionID: sessionID})
+		err := owner.executeConversationAction(ctx, contracts.RetryMessage{SessionID: sessionID})
 		a.update(func() {
 			if state.owner != owner || state.sessionID != sessionID || a.link != owner || a.openSession != sessionID {
 				return

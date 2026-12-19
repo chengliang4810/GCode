@@ -107,7 +107,7 @@ func (a *App) sessionBackgroundTasks(sessionID string) {
 }
 
 func (a *App) stopBackgroundTask(task contracts.BackgroundTask) {
-	a.dispatch(contracts.Command{Kind: "task.stop", SessionID: task.SessionID, ID: task.ID})
+	a.dispatch(contracts.StopTask{SessionID: task.SessionID, ID: task.ID})
 }
 
 func (a *App) openBackgroundTask(task contracts.BackgroundTask) {

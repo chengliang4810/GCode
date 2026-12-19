@@ -227,7 +227,7 @@ func TestResourceSaveFailureRetainsCurrentDraft(t *testing.T) {
 	if app.capabilityUI.editorError == "" || app.errorText != "" || !resourceEditorVisibility(&app.capabilityUI.mcpOpen).Peek() || app.capabilityUI.mcp.Name != "invalid name" || app.capabilityUI.mcpEnv != `{"TOKEN":"retry-secret"}` {
 		t.Fatalf("failed draft or inline error lost: %+v, global error=%q", app.capabilityUI, app.errorText)
 	}
-	old := contracts.Command{Kind: "resource.mcp.save", Resource: &contracts.ResourceInput{MCP: &contracts.MCPServerInput{ID: app.capabilityUI.mcp.ID}}}
+	old := contracts.EditResource{Action: contracts.SaveMCP, Resource: &contracts.ResourceInput{MCP: &contracts.MCPServerInput{ID: app.capabilityUI.mcp.ID}}}
 	app.editMCP(nil)
 	id := app.capabilityUI.mcp.ID
 	app.capabilityCommandFinished(old, context.Canceled)

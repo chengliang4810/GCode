@@ -145,7 +145,7 @@ func (a *app) resendEditedMessage(state *chatActionState, panel *chatActionSheet
 	}()
 }
 
-func (panel *chatActionSheet) replacementCommand(sessionID string) contracts.Command {
+func (panel *chatActionSheet) replacementCommand(sessionID string) contracts.SendMessage {
 	text := strings.TrimSpace(panel.text.Get())
 	if panel.request.RequestID == "" || panel.request.Text != text {
 		// Keep the request ID when retrying identical text after an uncertain
@@ -156,7 +156,7 @@ func (panel *chatActionSheet) replacementCommand(sessionID string) contracts.Com
 		}
 	}
 	send := panel.request
-	return contracts.Command{Kind: "message.send", ProjectID: panel.edit.projectID, Send: &send}
+	return contracts.SendMessage{ProjectID: panel.edit.projectID, Send: &send}
 }
 
 func (a *app) settleEditedMessage(state *chatActionState, panel *chatActionSheet, err error) {

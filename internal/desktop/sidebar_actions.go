@@ -93,7 +93,7 @@ func (a *App) commitSidebarRename() {
 		}
 		requestID := "sidebar-group-rename-" + rand.Text()
 		state.renameRequestID, state.renameError = requestID, ""
-		a.dispatchWithResult(contracts.Command{Kind: "group.rename", ID: groupID, Text: title}, func(err error) bool {
+		a.dispatchWithResult(contracts.RenameGroup{ID: groupID, Text: title}, func(err error) bool {
 			return a.sidebarGroupRenameCommandFinished(requestID, groupID, title, err)
 		})
 		return
@@ -109,7 +109,7 @@ func (a *App) commitSidebarRename() {
 	}
 	requestID := "sidebar-rename-" + rand.Text()
 	state.renameRequestID, state.renameError = requestID, ""
-	a.dispatchWithResult(contracts.Command{Kind: "session.update", ID: requestID,
+	a.dispatchWithResult(contracts.UpdateSession{ID: requestID,
 		Session: &contracts.SessionUpdate{ID: id, Title: &title}}, func(err error) bool {
 		return a.sidebarRenameCommandFinished(requestID, id, title, err)
 	})
@@ -176,13 +176,13 @@ func (a *App) cancelSidebarProjectRename() {
 }
 
 func (a *App) archiveSidebarSession(id string) {
-	a.removeSidebarSession(contracts.Command{Kind: "session.archive", ID: id, Enabled: true})
+	a.removeSidebarSession(id, contracts.ArchiveSession{ID: id, Enabled: true})
 }
 
-func (a *App) removeSidebarSession(command contracts.Command) {
+func (a *App) removeSidebarSession(id string, command contracts.Operation) {
 	a.dispatchWithResult(command, func(err error) bool {
-		if err == nil && a.route == "chat" && a.sessionID == command.ID {
-			a.nextSidebarSession(command.ID)
+		if err == nil && a.route == "chat" && a.sessionID == id {
+			a.nextSidebarSession(id)
 		}
 		return false
 	})
@@ -191,7 +191,7 @@ func (a *App) removeSidebarSession(command contracts.Command) {
 // assignSidebarSessionGroup moves one conversation into a session group, or
 // back to the ungrouped root with an empty ID.
 func (a *App) assignSidebarSessionGroup(sessionID, groupID string) {
-	a.dispatch(contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: sessionID, GroupID: &groupID}})
+	a.dispatch(contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: sessionID, GroupID: &groupID}})
 }
 
 func (a *App) nextSidebarSession(skip string) {
@@ -226,7 +226,7 @@ func (a *App) sessionDeleteDialog() {
 				dangerButton(tr("Delete")).Key("session-delete-confirm").OnClick(func() {
 					id := a.sidebarUI.deleteID
 					open.Set(false)
-					a.removeSidebarSession(contracts.Command{Kind: "session.delete", ID: id})
+					a.removeSidebarSession(id, contracts.DeleteSession{ID: id})
 				})
 			})
 		})
@@ -257,7 +257,7 @@ func (a *App) projectRenameDialog() {
 			requestID := "sidebar-project-rename-" + rand.Text()
 			state.renameProjectRequestID, state.renameProjectError, state.renameProjectFocus = requestID, "", false
 			a.refreshSidebarRows()
-			a.dispatchWithResult(contracts.Command{Kind: "project.rename", ID: id, Name: title}, func(err error) bool {
+			a.dispatchWithResult(contracts.RenameProject{ID: id, Name: title}, func(err error) bool {
 				return a.sidebarProjectRenameCommandFinished(requestID, id, title, err)
 			})
 		}
@@ -323,7 +323,7 @@ func (a *App) projectRemoveDialog() {
 				textButton(tr("Cancel")).OnClick(func() { open.Set(false) })
 				dangerButton(tr("Remove")).Key("project-remove-confirm").OnClick(func() {
 					open.Set(false)
-					a.dispatch(contracts.Command{Kind: "project.delete", ID: a.sidebarUI.removeProject.ID})
+					a.dispatch(contracts.DeleteProject{ID: a.sidebarUI.removeProject.ID})
 				})
 			})
 		})
@@ -348,7 +348,7 @@ func (a *App) reorderSidebarRows(rows []sidebarRow, from []int, to int) {
 	}
 	if !moved.Pinned && a.state.Settings.SidebarGrouping == "grouped" {
 		if groupID, targetID, after, ok := a.sidebarGroupDrop(rows, to); ok {
-			a.dispatch(contracts.Command{Kind: "session.reorder", Reorder: &contracts.ReorderInput{
+			a.dispatch(contracts.ReorderSession{Reorder: &contracts.ReorderInput{
 				GroupID: groupID, SourceID: moved.ID, TargetID: targetID, After: after,
 			}})
 			return
@@ -357,7 +357,7 @@ func (a *App) reorderSidebarRows(rows []sidebarRow, from []int, to int) {
 	if !moved.Pinned && strings.HasPrefix(row.Group, "project:") {
 		if target, after, ok := sidebarProjectDrop(rows, row.Group, to); ok {
 			if target != moved.ID {
-				a.dispatch(contracts.Command{Kind: "session.project.reorder", Reorder: &contracts.ReorderInput{
+				a.dispatch(contracts.ReorderProjectSession{Reorder: &contracts.ReorderInput{
 					SourceID: moved.ID, TargetID: target, After: after,
 				}})
 			}
@@ -422,7 +422,7 @@ func (a *App) reorderSessionGroups(rows []sidebarRow, sourceID string, to int) {
 	if targetID == "" || targetID == sourceID {
 		return
 	}
-	a.dispatch(contracts.Command{Kind: "group.reorder", Reorder: &contracts.ReorderInput{
+	a.dispatch(contracts.ReorderGroup{Reorder: &contracts.ReorderInput{
 		SourceID: sourceID, TargetID: targetID, After: after,
 	}})
 }
@@ -546,5 +546,5 @@ func (a *App) reorderPinnedSession(rows []sidebarRow, moved contracts.Session, t
 		return
 	}
 	pinned := true
-	a.dispatch(contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: moved.ID, Pinned: &pinned, PinOrder: &rank}})
+	a.dispatch(contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: moved.ID, Pinned: &pinned, PinOrder: &rank}})
 }

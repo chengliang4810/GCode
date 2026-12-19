@@ -104,7 +104,7 @@ func TestCustomSubagentPendingSaveAndFailureRetainDraft(t *testing.T) {
 	app, core := settingsTestApp(t)
 	app.editSubagent(nil)
 	app.runtimeUI.subagent.Name, app.runtimeUI.subagent.Description, app.runtimeUI.subagent.Prompt = "Queued", "Retain draft", "Investigate without losing this draft."
-	app.service = failingLanguageService{core}
+	holdDesktopJobs(t, app)
 	var ctx *ui.Context
 	tt := ui.NewTester(func() {
 		c := ui.Current()
@@ -115,6 +115,11 @@ func TestCustomSubagentPendingSaveAndFailureRetainDraft(t *testing.T) {
 	if err := tt.Click("Save"); err != nil {
 		t.Fatal(err)
 	}
+	finishQueued[contracts.UpdateSettings](t, app, errors.New("settings unavailable"))
+	app.jobs = nil
+	app.apply(desktopSnapshot(t, app.service))
+	tt.Frame()
+
 	if app.runtimeUI.subagentPendingID != "" || !app.runtimeUI.subagentVisibility().Peek() ||
 		app.runtimeUI.subagent.Name != "Queued" || app.runtimeUI.subagentError == "" {
 		t.Fatal("failed save lost the editor draft or error")
@@ -140,7 +145,7 @@ func TestCustomSubagentPendingSaveAndFailureRetainDraft(t *testing.T) {
 	if !app.runtimeUI.subagentVisibility().Peek() {
 		t.Fatal("Cancel discarded a draft while it was being saved")
 	}
-	app.subagentCommandFinished(contracts.Command{Kind: "settings.update", ID: "obsolete"}, errors.New("late failure"))
+	app.subagentCommandFinished(contracts.UpdateSettings{ID: "obsolete"}, errors.New("late failure"))
 	if app.runtimeUI.subagentPendingID != "retry" {
 		t.Fatal("obsolete completion settled a newer save")
 	}

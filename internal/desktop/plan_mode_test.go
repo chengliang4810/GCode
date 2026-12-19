@@ -38,18 +38,18 @@ func TestPlanModeDesktopQuestionReviewEditAndConfirm(t *testing.T) {
 			app, core := settingsTestApp(t)
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()
-			if err := core.Execute(ctx, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{ID: "desk", Name: "Desktop planner", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "local"}}}}}); err != nil {
+			if err := core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: model.Provider{ID: "desk", Name: "Desktop planner", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "local"}}}}}); err != nil {
 				t.Fatal(err)
 			}
 			project := t.TempDir()
-			if err := core.Execute(ctx, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Name: "Workspace", Path: project}}); err != nil {
+			if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Name: "Workspace", Path: project}}); err != nil {
 				t.Fatal(err)
 			}
 			index, err := core.Snapshot(ctx)
 			if err != nil || len(index.Projects) == 0 {
 				t.Fatalf("project: %v", err)
 			}
-			if err := core.Execute(ctx, contracts.Command{Kind: "session.create", Name: "Review", ProjectID: index.Projects[0].ID}); err != nil {
+			if err := core.CreateSession(ctx, contracts.CreateSession{Name: "Review", ProjectID: index.Projects[0].ID}); err != nil {
 				t.Fatal(err)
 			}
 			index, err = core.Snapshot(ctx)
@@ -66,7 +66,7 @@ func TestPlanModeDesktopQuestionReviewEditAndConfirm(t *testing.T) {
 			if dark {
 				index.Settings.Appearance.Mode = "dark"
 			}
-			if err := core.Execute(ctx, contracts.Command{Kind: "settings.update", Settings: &index.Settings}); err != nil {
+			if err := core.UpdateSettings(ctx, contracts.UpdateSettings{Settings: &index.Settings}); err != nil {
 				t.Fatal(err)
 			}
 			state, err := core.Snapshot(ctx, id)
@@ -113,7 +113,7 @@ func TestPlanModeDesktopQuestionReviewEditAndConfirm(t *testing.T) {
 				}
 				t.Fatalf("status %s not reached: %v", status, ctx.Err())
 			}
-			if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: id, ModelID: "desk/local", Text: "review"}}); err != nil {
+			if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{SessionID: id, ModelID: "desk/local", Text: "review"}}); err != nil {
 				t.Fatal(err)
 			}
 			until(contracts.AwaitingInput, 1)

@@ -19,13 +19,13 @@ func TestSessionGroupCommandsCreateMoveAndPersist(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if err = core.Execute(ctx, contracts.Command{Kind: "session.create", Name: "Grouped"}); err != nil {
+	if err = core.CreateSession(ctx, contracts.CreateSession{Name: "Grouped"}); err != nil {
 		t.Fatal(err)
 	}
-	if err = core.Execute(ctx, contracts.Command{Kind: "group.create", Text: "Research"}); err != nil {
+	if err = core.CreateGroup(ctx, contracts.CreateGroup{Text: "Research"}); err != nil {
 		t.Fatal(err)
 	}
-	if err = core.Execute(ctx, contracts.Command{Kind: "group.create", Text: "  "}); err == nil {
+	if err = core.CreateGroup(ctx, contracts.CreateGroup{Text: "  "}); err == nil {
 		t.Fatal("empty group title must be rejected")
 	}
 	snapshot, _ := core.Snapshot(ctx)
@@ -34,17 +34,17 @@ func TestSessionGroupCommandsCreateMoveAndPersist(t *testing.T) {
 	}
 	group := snapshot.SessionGroups[0].ID
 	session := snapshot.Sessions[0].ID
-	if err = core.Execute(ctx, contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: session, GroupID: &group}}); err != nil {
+	if err = core.UpdateSession(ctx, contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: session, GroupID: &group}}); err != nil {
 		t.Fatal(err)
 	}
 	missing := "group-missing"
-	if err = core.Execute(ctx, contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: session, GroupID: &missing}}); err == nil {
+	if err = core.UpdateSession(ctx, contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: session, GroupID: &missing}}); err == nil {
 		t.Fatal("unknown group membership must be rejected")
 	}
-	if err = core.Execute(ctx, contracts.Command{Kind: "group.rename", ID: group, Text: "Renamed"}); err != nil {
+	if err = core.RenameGroup(ctx, contracts.RenameGroup{ID: group, Text: "Renamed"}); err != nil {
 		t.Fatal(err)
 	}
-	if err = core.Execute(ctx, contracts.Command{Kind: "group.rename", ID: "group-missing", Text: "X"}); err == nil {
+	if err = core.RenameGroup(ctx, contracts.RenameGroup{ID: "group-missing", Text: "X"}); err == nil {
 		t.Fatal("renaming a missing group must fail")
 	}
 	if err = core.Close(); err != nil {
@@ -67,7 +67,7 @@ func TestSessionGroupCommandsCreateMoveAndPersist(t *testing.T) {
 	if snapshot.Sessions[0].GroupID != group {
 		t.Fatal("group membership did not persist")
 	}
-	if err = core.Execute(ctx, contracts.Command{Kind: "group.delete", ID: group}); err != nil {
+	if err = core.DeleteGroup(ctx, contracts.DeleteGroup{ID: group}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, _ = core.Snapshot(ctx)
@@ -89,12 +89,12 @@ func TestGroupAndSessionReorderPersistDenseOrder(t *testing.T) {
 	defer core.Close()
 	ctx := context.Background()
 	for _, title := range []string{"First", "Second", "Third"} {
-		if err = core.Execute(ctx, contracts.Command{Kind: "group.create", Text: title}); err != nil {
+		if err = core.CreateGroup(ctx, contracts.CreateGroup{Text: title}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, name := range []string{"A", "B", "C"} {
-		if err = core.Execute(ctx, contracts.Command{Kind: "session.create", Name: name}); err != nil {
+		if err = core.CreateSession(ctx, contracts.CreateSession{Name: name}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -102,7 +102,7 @@ func TestGroupAndSessionReorderPersistDenseOrder(t *testing.T) {
 	groups := snapshot.SessionGroups
 	ids := []string{groups[0].ID, groups[1].ID, groups[2].ID}
 	// Move the last group before the first one.
-	if err = core.Execute(ctx, contracts.Command{Kind: "group.reorder", Reorder: &contracts.ReorderInput{
+	if err = core.ReorderGroup(ctx, contracts.ReorderGroup{Reorder: &contracts.ReorderInput{
 		SourceID: ids[2], TargetID: ids[0],
 	}}); err != nil {
 		t.Fatal(err)
@@ -117,10 +117,10 @@ func TestGroupAndSessionReorderPersistDenseOrder(t *testing.T) {
 	}
 	// Move a conversation into that group beside another, then reorder it.
 	first, second := snapshot.Sessions[0].ID, snapshot.Sessions[1].ID
-	if err = core.Execute(ctx, contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: first, GroupID: &ids[2]}}); err != nil {
+	if err = core.UpdateSession(ctx, contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: first, GroupID: &ids[2]}}); err != nil {
 		t.Fatal(err)
 	}
-	if err = core.Execute(ctx, contracts.Command{Kind: "session.reorder", Reorder: &contracts.ReorderInput{
+	if err = core.ReorderSession(ctx, contracts.ReorderSession{Reorder: &contracts.ReorderInput{
 		GroupID: ids[2], SourceID: second, TargetID: first,
 	}}); err != nil {
 		t.Fatal(err)
@@ -140,7 +140,7 @@ func TestGroupAndSessionReorderPersistDenseOrder(t *testing.T) {
 		t.Fatalf("cross-group drag did not place the source beside its target: %v", ranks)
 	}
 	// An empty group and target append the conversation to the ungrouped root.
-	if err = core.Execute(ctx, contracts.Command{Kind: "session.reorder", Reorder: &contracts.ReorderInput{
+	if err = core.ReorderSession(ctx, contracts.ReorderSession{Reorder: &contracts.ReorderInput{
 		SourceID: second,
 	}}); err != nil {
 		t.Fatal(err)
@@ -164,13 +164,13 @@ func TestLazySessionReorderPersistsAllAffectedRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if err = core.Execute(ctx, contracts.Command{Kind: "group.create", Text: "Research"}); err != nil {
+	if err = core.CreateGroup(ctx, contracts.CreateGroup{Text: "Research"}); err != nil {
 		t.Fatal(err)
 	}
 	state, _ := core.Snapshot(ctx)
 	groupID := state.SessionGroups[0].ID
 	for _, name := range []string{"A", "B", "C"} {
-		if err = core.Execute(ctx, contracts.Command{Kind: "session.create", Name: name}); err != nil {
+		if err = core.CreateSession(ctx, contracts.CreateSession{Name: name}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -181,11 +181,11 @@ func TestLazySessionReorderPersistsAllAffectedRecords(t *testing.T) {
 	}
 	for _, name := range []string{"A", "B"} {
 		group := groupID
-		if err = core.Execute(ctx, contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: byTitle[name].ID, GroupID: &group}}); err != nil {
+		if err = core.UpdateSession(ctx, contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: byTitle[name].ID, GroupID: &group}}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err = core.Execute(ctx, contracts.Command{Kind: "session.reorder", Reorder: &contracts.ReorderInput{GroupID: groupID, SourceID: byTitle["B"].ID, TargetID: byTitle["A"].ID}}); err != nil {
+	if err = core.ReorderSession(ctx, contracts.ReorderSession{Reorder: &contracts.ReorderInput{GroupID: groupID, SourceID: byTitle["B"].ID, TargetID: byTitle["A"].ID}}); err != nil {
 		t.Fatal(err)
 	}
 	if err = core.Close(); err != nil {
@@ -208,7 +208,7 @@ func TestLazySessionReorderPersistsAllAffectedRecords(t *testing.T) {
 	for _, session := range state.Sessions {
 		byTitle[session.Title] = session
 	}
-	if err = core.Execute(ctx, contracts.Command{Kind: "session.reorder", Reorder: &contracts.ReorderInput{GroupID: groupID, SourceID: byTitle["C"].ID, TargetID: byTitle["A"].ID}}); err != nil {
+	if err = core.ReorderSession(ctx, contracts.ReorderSession{Reorder: &contracts.ReorderInput{GroupID: groupID, SourceID: byTitle["C"].ID, TargetID: byTitle["A"].ID}}); err != nil {
 		t.Fatal(err)
 	}
 	state, _ = core.Snapshot(ctx)

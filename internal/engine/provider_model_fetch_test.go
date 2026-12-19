@@ -27,7 +27,7 @@ func TestModelFetchCloseCancelsAcceptedListing(t *testing.T) {
 	defer server.Close()
 	defer close(release)
 	core := modelCheckCore(t, model.Chat, server.URL)
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "provider.models.fetch", ID: "checks"}); err != nil {
+	if err := core.FetchProviderModels(t.Context(), contracts.FetchProviderModels{ID: "checks"}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -68,7 +68,7 @@ func TestModelFetchReadsConfiguredProviderEndpoint(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 			core := modelCheckCore(t, protocol, server.URL)
-			if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.models.fetch", ID: "checks"}); err != nil {
+			if err := core.FetchProviderModels(context.Background(), contracts.FetchProviderModels{ID: "checks"}); err != nil {
 				t.Fatal(err)
 			}
 			state := waitSubagentState(t, core, func(state contracts.Snapshot) bool {
@@ -99,7 +99,7 @@ func TestModelFetchSurfacesSanitizedErrors(t *testing.T) {
 		}))
 		t.Cleanup(server.Close)
 		core := modelCheckCore(t, model.Chat, server.URL)
-		if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.models.fetch", ID: "checks"}); err != nil {
+		if err := core.FetchProviderModels(context.Background(), contracts.FetchProviderModels{ID: "checks"}); err != nil {
 			t.Fatal(err)
 		}
 		state := waitSubagentState(t, core, func(state contracts.Snapshot) bool {
@@ -122,7 +122,7 @@ func TestModelFetchSurfacesSanitizedErrors(t *testing.T) {
 		}))
 		t.Cleanup(server.Close)
 		core := modelCheckCore(t, model.Chat, server.URL)
-		if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.models.fetch", ID: "checks"}); err != nil {
+		if err := core.FetchProviderModels(context.Background(), contracts.FetchProviderModels{ID: "checks"}); err != nil {
 			t.Fatal(err)
 		}
 		state := waitSubagentState(t, core, func(state contracts.Snapshot) bool {
@@ -148,16 +148,16 @@ func TestModelFetchRejectsUnknownAndDisabledProviders(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	core := modelCheckCore(t, model.Chat, server.URL)
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.models.fetch", ID: "missing"}); err == nil {
+	if err := core.FetchProviderModels(context.Background(), contracts.FetchProviderModels{ID: "missing"}); err == nil {
 		t.Fatal("unknown provider fetch was accepted")
 	}
 	config := modelCheckConfig(model.Chat, server.URL)
 	config.Disabled = true
 	saveModelCheckConfig(t, core, config)
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.models.fetch", ID: "checks"}); err == nil {
+	if err := core.FetchProviderModels(context.Background(), contracts.FetchProviderModels{ID: "checks"}); err == nil {
 		t.Fatal("disabled provider fetch was accepted")
 	}
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.models.fetch", ID: "checks"}); err == nil {
+	if err := core.FetchProviderModels(context.Background(), contracts.FetchProviderModels{ID: "checks"}); err == nil {
 		t.Fatal("fetch without provider ID was accepted")
 	}
 	if requests.Load() != 0 {
@@ -176,7 +176,7 @@ func TestModelFetchConfigurationChangesCancelAndDiscardResults(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 			core := modelCheckCore(t, model.Chat, server.URL)
-			if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.models.fetch", ID: "checks"}); err != nil {
+			if err := core.FetchProviderModels(context.Background(), contracts.FetchProviderModels{ID: "checks"}); err != nil {
 				t.Fatal(err)
 			}
 			select {
@@ -184,14 +184,14 @@ func TestModelFetchConfigurationChangesCancelAndDiscardResults(t *testing.T) {
 			case <-time.After(5 * time.Second):
 				t.Fatal("fetch request did not start")
 			}
-			if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.models.fetch", ID: "checks"}); err == nil {
+			if err := core.FetchProviderModels(context.Background(), contracts.FetchProviderModels{ID: "checks"}); err == nil {
 				t.Fatal("duplicate simultaneous fetch was accepted")
 			}
 			if change == "save" {
 				config := modelCheckConfig(model.Chat, server.URL)
 				config.Name = "Changed provider"
 				saveModelCheckConfig(t, core, config)
-			} else if err := core.Execute(t.Context(), contracts.Command{Kind: "provider.delete", ID: "checks", Version: testProviderVersion(t, core, "checks")}); err != nil {
+			} else if err := core.DeleteProvider(t.Context(), contracts.DeleteProvider{ID: "checks", Version: testProviderVersion(t, core, "checks")}); err != nil {
 				t.Fatal(err)
 			}
 			select {

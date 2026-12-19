@@ -14,21 +14,21 @@ func TestProjectSessionReorderPersistsLazyRecordsAndKeepsOtherOrders(t *testing.
 	core := openStorageTestCore(t, home)
 	defer func() { _ = core.Close() }()
 	for _, path := range []string{t.TempDir(), t.TempDir()} {
-		if err := core.Execute(t.Context(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: path}}); err != nil {
+		if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: path}}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	state, _ := core.Snapshot(t.Context())
 	project, other := state.Projects[0].ID, state.Projects[1].ID
 	for _, name := range []string{"A", "B", "C", "Pinned"} {
-		if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", ProjectID: project, Name: name}); err != nil {
+		if err := core.CreateSession(t.Context(), contracts.CreateSession{ProjectID: project, Name: name}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", ProjectID: other, Name: "Other"}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{ProjectID: other, Name: "Other"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "group.create", Text: "Independent group"}); err != nil {
+	if err := core.CreateGroup(t.Context(), contracts.CreateGroup{Text: "Independent group"}); err != nil {
 		t.Fatal(err)
 	}
 	state, _ = core.Snapshot(t.Context())
@@ -42,7 +42,7 @@ func TestProjectSessionReorderPersistsLazyRecordsAndKeepsOtherOrders(t *testing.
 		{ID: byTitle["Pinned"].ID, Pinned: &pinned},
 		{ID: byTitle["A"].ID, GroupID: &group},
 	} {
-		if err := core.Execute(t.Context(), contracts.Command{Kind: "session.update", Session: &update}); err != nil {
+		if err := core.UpdateSession(t.Context(), contracts.UpdateSession{Session: &update}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -52,7 +52,7 @@ func TestProjectSessionReorderPersistsLazyRecordsAndKeepsOtherOrders(t *testing.
 	core = openStorageTestCore(t, home)
 	move := func(source, target string, after bool) {
 		t.Helper()
-		if err := core.Execute(t.Context(), contracts.Command{Kind: "session.project.reorder", Reorder: &contracts.ReorderInput{
+		if err := core.ReorderProjectSession(t.Context(), contracts.ReorderProjectSession{Reorder: &contracts.ReorderInput{
 			SourceID: byTitle[source].ID, TargetID: byTitle[target].ID, After: after,
 		}}); err != nil {
 			t.Fatal(err)
@@ -112,7 +112,7 @@ func TestProjectSessionReorderPersistsLazyRecordsAndKeepsOtherOrders(t *testing.
 		{SourceID: byTitle["Pinned"].ID, TargetID: byTitle["A"].ID},
 		{SourceID: byTitle["A"].ID, TargetID: byTitle["Pinned"].ID},
 	} {
-		if err := core.Execute(t.Context(), contracts.Command{Kind: "session.project.reorder", Reorder: &input}); err == nil {
+		if err := core.ReorderProjectSession(t.Context(), contracts.ReorderProjectSession{Reorder: &input}); err == nil {
 			t.Fatal("invalid project move was accepted")
 		}
 	}
@@ -120,7 +120,7 @@ func TestProjectSessionReorderPersistsLazyRecordsAndKeepsOtherOrders(t *testing.
 	if !reflect.DeepEqual(before.Sessions, after.Sessions) {
 		t.Fatal("invalid moves changed conversation state")
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", ProjectID: project, Name: "New"}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{ProjectID: project, Name: "New"}); err != nil {
 		t.Fatal(err)
 	}
 	assertOrder([]string{"New", "A", "B", "C"})

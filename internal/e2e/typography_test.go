@@ -34,7 +34,7 @@ func TestDesktopLocalTypography(t *testing.T) {
 				settings := executionSettings(t, core)
 				settings.Appearance.FontSize = size
 				settings.General.Language = "en"
-				err = core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings})
+				err = core.UpdateSettings(context.Background(), contracts.UpdateSettings{Settings: &settings})
 				closeErr := core.Close()
 				if err != nil || closeErr != nil {
 					t.Fatalf("private typography settings: %v %v", err, closeErr)

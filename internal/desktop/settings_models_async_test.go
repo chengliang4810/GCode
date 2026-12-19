@@ -8,7 +8,6 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
-	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -16,9 +15,9 @@ import (
 func TestModelSettingsAutomaticSaveRetainsNewerKeyAndFailedDraft(t *testing.T) {
 	app, core := settingsTestApp(t)
 	provider := model.Provider{ID: "auto-key", Name: "Auto key", Protocol: model.Chat}
-	app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
-	app.win = &mygo.Window{}
-	t.Cleanup(func() { app.win = nil })
+	app.dispatch(contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}})
+	app.jobs = make(chan appJob, 128)
+	t.Cleanup(func() { app.jobs = nil })
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(app.palette.UI())
@@ -44,11 +43,11 @@ func TestModelSettingsAutomaticSaveRetainsNewerKeyAndFailedDraft(t *testing.T) {
 		t.Fatal("a second save started before the first completed")
 	default:
 	}
-	err := core.Execute(context.Background(), first.Command)
+	err := first.Operation.Apply(context.Background(), core)
 	if err != nil {
 		t.Fatal(err)
 	}
-	app.commandFinished(first.Command, nil)
+	app.commandFinished(first.Operation, nil)
 	snapshot, err := core.Snapshot(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -56,10 +55,10 @@ func TestModelSettingsAutomaticSaveRetainsNewerKeyAndFailedDraft(t *testing.T) {
 	app.apply(snapshot)
 	tt.Frame()
 	next := <-app.jobs
-	if next.Provider.Provider.APIKey != "first-second" {
+	if next.Operation.(contracts.SaveProvider).Provider.Provider.APIKey != "first-second" {
 		t.Fatal("automatic save discarded the newer key")
 	}
-	app.commandFinished(next.Command, errors.New("credential write failed"))
+	app.commandFinished(next.Operation, errors.New("credential write failed"))
 	tt.Frame()
 	tt.Advance(time.Second)
 	if app.runtimeUI.key != "first-second" || !app.modelsUI.inlineDirty || !tt.HasText("credential write failed") {
@@ -76,8 +75,8 @@ func TestModelSettingsQueuedSaveKeepsNewerInputAndWaitsBeforeNavigation(t *testi
 	app, core := settingsTestApp(t)
 	app.route, app.section = "settings", "Model settings"
 	// Exercise the native command queue without attaching a graphics window.
-	app.win = &mygo.Window{}
-	t.Cleanup(func() { app.win = nil })
+	app.jobs = make(chan appJob, 128)
+	t.Cleanup(func() { app.jobs = nil })
 	app.addCustomProvider()
 	id := app.modelsUI.selected
 	tt := ui.NewTester(func() {
@@ -90,9 +89,9 @@ func TestModelSettingsQueuedSaveKeepsNewerInputAndWaitsBeforeNavigation(t *testi
 	if id == "" || app.modelsUI.selected != id || !app.modelsUI.inlineSaving {
 		t.Fatal("pending provider creation lost its selected draft")
 	}
-	complete := func(command contracts.Command) {
+	complete := func(command contracts.Operation) {
 		t.Helper()
-		err := core.Execute(context.Background(), command)
+		err := command.Apply(context.Background(), core)
 		app.commandFinished(command, err)
 		if err != nil {
 			t.Fatal(err)
@@ -104,7 +103,7 @@ func TestModelSettingsQueuedSaveKeepsNewerInputAndWaitsBeforeNavigation(t *testi
 		app.apply(snapshot)
 		tt.Frame()
 	}
-	complete((<-app.jobs).Command)
+	complete((<-app.jobs).Operation)
 	if app.modelsUI.selected != id || !tt.HasText("Base URL") {
 		t.Fatal("completed empty provider creation did not display its editor")
 	}
@@ -119,13 +118,13 @@ func TestModelSettingsQueuedSaveKeepsNewerInputAndWaitsBeforeNavigation(t *testi
 	app.runtimeUI.key = "second-test-key"
 	app.markInlineProviderDirty()
 	app.selectSettingsSection("Skills")
-	complete(firstSave.Command)
+	complete(firstSave.Operation)
 	if app.section != "Model settings" || !app.modelsUI.inlineDirty ||
 		app.runtimeUI.key != "second-test-key" || app.runtimeUI.provider.BaseURL != "https://second.example.com/v1" {
 		t.Fatal("an older save discarded newer input or navigated before saving it")
 	}
 	app.saveInlineProvider()
-	complete((<-app.jobs).Command)
+	complete((<-app.jobs).Operation)
 	if app.section != "Skills" || app.runtimeUI.key != "" {
 		t.Fatal("navigation did not resume after the current draft was saved")
 	}
@@ -142,7 +141,7 @@ func TestModelSettingsQueuedSaveKeepsNewerInputAndWaitsBeforeNavigation(t *testi
 	if app.route != "settings" {
 		t.Fatal("left settings before the key was saved")
 	}
-	complete((<-app.jobs).Command)
+	complete((<-app.jobs).Operation)
 	if app.route != "chat" {
 		t.Fatal("did not leave settings after saving")
 	}

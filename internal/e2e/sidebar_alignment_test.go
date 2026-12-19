@@ -15,15 +15,15 @@ func TestDesktopLocalSidebarAlignment(t *testing.T) {
 			binary, artifacts := testPaths(t)
 			data := filepath.Join(artifacts, "data")
 			core := openProfile(t, data)
-			execute(t, core, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir(), Name: "Workspace"}})
+			execute(t, core, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir(), Name: "Workspace"}})
 			projectID := snapshot(t, core).Projects[0].ID
-			execute(t, core, contracts.Command{Kind: "session.create", ProjectID: projectID, Name: "Project conversation"})
+			execute(t, core, contracts.CreateSession{ProjectID: projectID, Name: "Project conversation"})
 			nestedID := snapshot(t, core).Sessions[0].ID
-			execute(t, core, contracts.Command{Kind: "session.create", Name: "Pinned conversation"})
+			execute(t, core, contracts.CreateSession{Name: "Pinned conversation"})
 			pinnedID := snapshot(t, core).Sessions[0].ID
 			pin := true
-			execute(t, core, contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: pinnedID, Pinned: &pin}})
-			execute(t, core, contracts.Command{Kind: "session.create", Name: "Conversation"})
+			execute(t, core, contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: pinnedID, Pinned: &pin}})
+			execute(t, core, contracts.CreateSession{Name: "Conversation"})
 			independentID := snapshot(t, core).Sessions[0].ID
 			closeProfile(t, core)
 			app := startApp(t, binary, artifacts, "sidebar-alignment", data, "--local", "--appearance", appearance, "--width", "900")

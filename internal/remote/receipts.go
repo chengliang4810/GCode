@@ -104,7 +104,7 @@ func (s *receiptSubscriber) accepts(event contracts.Event) bool {
 // frame carries the id, the success bit and the error text; it never carries a
 // snapshot or a patch, because a receipt describes one command's outcome and no
 // part of the state.
-func (s Server) publishReceipt(receipts *receiptHub, commandID string, command contracts.Command, outcome idempotencyOutcome) {
+func (s Server) publishReceipt(receipts *receiptHub, commandID string, command contracts.Operation, outcome idempotencyOutcome) {
 	ok := outcome.status == claimAccepted
 	receipts.publish(contracts.Event{
 		Kind:      contracts.CommandAppliedKind,
@@ -118,12 +118,9 @@ func (s Server) publishReceipt(receipts *receiptHub, commandID string, command c
 // commandSessionID is the session a command belongs to, which decides which
 // subscriptions see its receipt. Empty means the command is host-wide and every
 // subscriber receives the receipt.
-func commandSessionID(command contracts.Command) string {
-	if command.Send != nil && command.Send.SessionID != "" {
-		return command.Send.SessionID
+func commandSessionID(operation contracts.Operation) string {
+	if scoped, ok := operation.(contracts.SessionOperation); ok {
+		return scoped.TargetSessionID()
 	}
-	if command.Session != nil && command.Session.ID != "" {
-		return command.Session.ID
-	}
-	return command.SessionID
+	return ""
 }

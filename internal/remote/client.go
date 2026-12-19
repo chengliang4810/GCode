@@ -576,11 +576,11 @@ func (c *Client) adoptFrame(stream *clientEventStream, event contracts.Event) er
 	stream.start, c.epoch, c.local = stream.epoch, stream.epoch, next
 	return nil
 }
-func (c *Client) Execute(ctx context.Context, command contracts.Command) error {
-	if command.Kind == "message.send" && command.Send != nil && command.Send.RequestID != "" {
-		return c.ExecuteWithID(ctx, command.Send.RequestID, command)
+func (c *Client) submit(ctx context.Context, operation contracts.Operation) error {
+	if send, ok := operation.(contracts.SendMessage); ok && send.Send != nil && send.Send.RequestID != "" {
+		return c.SubmitWithID(ctx, send.Send.RequestID, operation)
 	}
-	return c.ExecuteWithID(ctx, crand.Text(), command)
+	return c.SubmitWithID(ctx, crand.Text(), operation)
 }
 
 // ErrCommandOutcomeUnknown requires reconciliation, not a fresh command ID.
@@ -595,23 +595,24 @@ type SettingsConflict struct {
 func (e *SettingsConflict) Error() string { return contracts.ErrSettingsChanged.Error() }
 func (e *SettingsConflict) Unwrap() error { return contracts.ErrSettingsChanged }
 
-// ExecuteWithID submits under a caller-owned ID. The bounded host ledger
-// survives restarts; a missing final receipt never authorizes a blind retry.
-func (c *Client) ExecuteWithID(ctx context.Context, commandID string, command contracts.Command) error {
+// A caller-owned ID keeps a retry bound to the original host receipt.
+func (c *Client) SubmitWithID(ctx context.Context, commandID string, operation contracts.Operation) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	submission := contracts.CommandSubmission{CommandID: commandID, Command: command}
+	submission := commandSubmission{CommandID: commandID, Operation: operation}
 	var extraStatus int
-	if command.Kind == "provider.save" || command.Kind == "provider.delete" {
+	switch request := operation.(type) {
+	case contracts.SaveProvider, contracts.DeleteProvider:
 		extraStatus = http.StatusConflict
-	}
-	if command.Kind == "settings.update" && command.Settings != nil {
+	case contracts.UpdateSettings:
+		if request.Settings == nil {
+			return errors.New("settings payload is required")
+		}
 		extraStatus = http.StatusConflict
-		// A background refresh may already have advanced the mirror. The
-		// precondition belongs to the caller's draft, not that newer mirror.
-		settings := *command.Settings
+		settings := *request.Settings
 		submission.ExpectedRevision, settings.Revision = settings.Revision, 0
-		submission.Command.Settings = &settings
+		request.Settings = &settings
+		submission.Operation = request
 	}
 	request, err := c.newRequest(ctx, http.MethodPost, "/v1/commands", submission)
 	if err != nil {
@@ -642,7 +643,7 @@ func (c *Client) ExecuteWithID(ctx context.Context, commandID string, command co
 		if reply.Error == staleProviderCode {
 			return contracts.ErrProviderConfigurationChanged
 		}
-		if command.Kind == "settings.update" && reply.Error == staleRevisionCode {
+		if submission.ExpectedRevision != 0 && reply.Error == staleRevisionCode {
 			var conflict SettingsConflict
 			if reply.Patch == nil || reply.Patch.Domain != contracts.DomainSettings ||
 				json.Unmarshal(reply.Patch.Value, &conflict.Current) != nil || conflict.Current.Revision == 0 {

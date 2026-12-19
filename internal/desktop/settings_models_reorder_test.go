@@ -10,7 +10,6 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/model"
-	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -21,7 +20,7 @@ func TestModelSettingsDragReordersProvidersAndModels(t *testing.T) {
 			app, core := settingsTestApp(t)
 			app.palette = design.Palette(theme, theme == "gcode-dark")
 			for _, id := range []string{"a", "b", "c"} {
-				app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{
+				app.dispatch(contracts.SaveProvider{Provider: &contracts.ProviderInput{
 					Provider: model.Provider{ID: id, Name: id, Protocol: model.Chat,
 						BaseURL: "https://example.com/v1", APIKey: "test-secret",
 						Models: []model.Model{{ID: "first"}, {ID: "second"}, {ID: "third"}}},
@@ -107,7 +106,7 @@ func TestModelSettingsDragReordersProvidersAndModels(t *testing.T) {
 
 func TestModelSettingsReorderQueuePreservesDraftAndReportsFailure(t *testing.T) {
 	app, core := settingsTestApp(t)
-	app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{
+	app.dispatch(contracts.SaveProvider{Provider: &contracts.ProviderInput{
 		Provider: model.Provider{ID: "a", Name: "Provider", Protocol: model.Chat,
 			Models: []model.Model{{ID: "first"}, {ID: "second"}}},
 	}})
@@ -121,8 +120,8 @@ func TestModelSettingsReorderQueuePreservesDraftAndReportsFailure(t *testing.T) 
 		t.Fatal(err)
 	}
 	tt.Type("unsubmitted-key")
-	app.win = &mygo.Window{}
-	t.Cleanup(func() { app.win = nil })
+	app.jobs = make(chan appJob, 128)
+	t.Cleanup(func() { app.jobs = nil })
 	from, _ := tt.Find("Model row first")
 	to, _ := tt.Find("Model row second")
 	tt.Press(ui.Point{X: from.X + from.W/2, Y: from.Y + from.H/2}, 0)
@@ -133,8 +132,8 @@ func TestModelSettingsReorderQueuePreservesDraftAndReportsFailure(t *testing.T) 
 	}
 	select {
 	case command := <-app.jobs:
-		if command.Kind != "provider.models.reorder" || command.Reorder == nil {
-			t.Fatalf("drag submitted %s instead of a reorder", command.Kind)
+		if edit, ok := command.Operation.(contracts.ReorderProvider); !ok || edit.Action != contracts.MoveModel || edit.Reorder == nil {
+			t.Fatalf("drag submitted %T instead of a reorder", command.Operation)
 		}
 		if app.runtimeUI.key != "unsubmitted-key" || !app.modelsUI.inlineDirty {
 			t.Fatal("reorder discarded an unsubmitted provider draft")
@@ -142,7 +141,7 @@ func TestModelSettingsReorderQueuePreservesDraftAndReportsFailure(t *testing.T) 
 		if app.submitProviderSettings(app.runtimeUI.provider, app.modelsUI.inlineVersion) {
 			t.Fatal("a provider save can overwrite an in-flight reorder")
 		}
-		app.commandFinished(command.Command, errors.New("reorder failed"))
+		app.commandFinished(command.Operation, errors.New("reorder failed"))
 		tt.Frame()
 		if app.modelSettingsBusy() || !tt.HasText("reorder failed") || app.runtimeUI.key != "unsubmitted-key" {
 			t.Fatal("failed reorder did not restore interaction and retain the draft")
@@ -161,9 +160,9 @@ func TestModelSettingsReorderQueuePreservesDraftAndReportsFailure(t *testing.T) 
 	tt.Press(ui.Point{X: from.X + from.W/2, Y: from.Y + from.H/2}, 0)
 	tt.MoveTo(ui.Point{X: to.X + to.W/2, Y: to.Y + to.H - 2})
 	tt.Release(ui.Point{X: to.X + to.W/2, Y: to.Y + to.H - 2})
-	complete := func(command contracts.Command) {
+	complete := func(command contracts.Operation) {
 		t.Helper()
-		err := core.Execute(context.Background(), command)
+		err := command.Apply(context.Background(), core)
 		app.commandFinished(command, err)
 		if err != nil {
 			t.Fatal(err)
@@ -174,7 +173,7 @@ func TestModelSettingsReorderQueuePreservesDraftAndReportsFailure(t *testing.T) 
 	}
 	select {
 	case command := <-app.jobs:
-		complete(command.Command)
+		complete(command.Operation)
 	default:
 		t.Fatal("failed reorder could not be retried")
 	}
@@ -183,7 +182,7 @@ func TestModelSettingsReorderQueuePreservesDraftAndReportsFailure(t *testing.T) 
 	}
 	select {
 	case command := <-app.jobs:
-		complete(command.Command)
+		complete(command.Operation)
 	default:
 		t.Fatal("draft save did not queue")
 	}

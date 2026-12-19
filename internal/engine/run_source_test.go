@@ -49,14 +49,14 @@ func TestRunSourceRefreshesFollowUpAndQueuedTaskFromActualCWD(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	core = modelCheckCore(t, model.Chat, server.URL)
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: subdirectory}}); err != nil {
+	if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: subdirectory}}); err != nil {
 		t.Fatal(err)
 	}
 	state := waitForProjectFiles(t, core)
 	project := state.Projects[0]
 	send := func(sessionID, text string) {
 		t.Helper()
-		if err := core.Execute(t.Context(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+		if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
 			ProjectID: project.ID, SessionID: sessionID, ModelID: "checks/unselected", Text: text,
 		}}); err != nil {
 			t.Fatal(err)

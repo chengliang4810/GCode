@@ -19,7 +19,7 @@ type markdownResource struct {
 
 func (a *App) skillSettings() {
 	search := a.capabilityToolbar("Skills", "", nil)
-	a.resourceDirectories(skillDirectory, search)
+	a.resourceDirectories(contracts.ToggleSkillRoot, search)
 	a.markdownResources(search, "No skills", func(show func(markdownResource)) {
 		for _, item := range a.state.UserResources.Skills {
 			show(markdownResource{"skill-" + item.ID, "/skill:" + item.Name, item.Description, item.Path})
@@ -116,24 +116,21 @@ func (a *App) openResourceFile(path string) {
 	})
 }
 
-const (
-	skillDirectory      = "resource.skill-root.toggle"
-	hookDirectory       = "resource.hook-root.toggle"
-	mcpProjectDirectory = "resource.mcp-project.toggle"
-)
-
-func (a *App) resourceDirectories(kind string, search func() string) {
-	var heading, add, consent string
+func (a *App) resourceDirectories(action contracts.EditResourceAction, search func() string) {
+	var key, heading, add, consent string
 	var paths func() []string
-	switch kind {
-	case skillDirectory:
+	switch action {
+	case contracts.ToggleSkillRoot:
+		key = "skill-roots"
 		heading, add = "Skill directories", "Add skill directory"
 		paths = func() []string { return a.state.UserResources.SkillRoots }
-	case hookDirectory:
+	case contracts.ToggleHookRoot:
+		key = "hook-roots"
 		heading, add = "Trusted hook directories", "Trust hook directory"
 		consent = "Allow this directory’s hooks to run commands on the host."
 		paths = func() []string { return a.state.UserResources.HookRoots }
-	case mcpProjectDirectory:
+	case contracts.ToggleMCPProject:
+		key = "mcp-projects"
 		heading, add = "Trusted MCP projects", "Trust MCP project"
 		consent = "Allow .gcode/mcp.json in this project to start programs and connect to servers."
 		paths = func() []string { return a.state.UserResources.TrustedMCPProjects }
@@ -147,12 +144,12 @@ func (a *App) resourceDirectories(kind string, search func() string) {
 		state.editorChanges().Get()
 		return state.editorPending != nil
 	}
-	ui.Row().Key(kind+"-heading").Style(s.Width(s.Fill), s.Wrap(true), s.Align(s.Center), s.Gap(8)).Children(func() {
+	ui.Row().Key(key+"-heading").Style(s.Width(s.Fill), s.Wrap(true), s.Align(s.Center), s.Gap(8)).Children(func() {
 		ui.Text(tr(heading)).Style(s.Grow(1), s.FontWeight(500)).Role(ui.RoleHeading)
-		textButton(tr(add)).Key(kind + "-add").Disabled(busy).OnClick(func() {
+		textButton(tr(add)).Key(key + "-add").Disabled(busy).OnClick(func() {
 			generation++
 			path.Set("")
-			if kind == mcpProjectDirectory {
+			if action == contracts.ToggleMCPProject {
 				for _, project := range a.state.Projects {
 					if project.ID == a.projectID {
 						path.Set(project.Path)
@@ -172,15 +169,19 @@ func (a *App) resourceDirectories(kind string, search func() string) {
 			if !matchesResource(query, directory) {
 				continue
 			}
-			designsystem.ResourceListRow(a.palette.Border).Key(kind + "-" + directory).Children(func() {
+			designsystem.ResourceListRow(a.palette.Border).Key(key + "-" + directory).Children(func() {
 				ui.Text(directory).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…")).TooltipTruncated()
 				iconButton("trash-bin-minimalistic", tr("Remove")+" "+directory).Key("remove-directory").
-					OnClick(func() { a.confirmSettingsRemoval(kind, directory, directory) })
+					OnClick(func() {
+						a.confirmSettingsRemoval(directory, func() {
+							a.dispatch(contracts.EditResource{Action: action, Path: directory, ProjectID: a.projectID, SessionID: a.sessionID})
+						})
+					})
 			})
 		}
 	})
 	ui.Watch(open.Get, func(visible, _ bool) {
-		if !visible && state.editorPending != nil && state.editorPending.Kind == kind {
+		if !visible && state.editorPending != nil && state.editorPending.Action == action {
 			open.Set(true)
 		}
 	})
@@ -222,7 +223,7 @@ func (a *App) resourceDirectories(kind string, search func() string) {
 			textButton(tr("Cancel")).Key("directory-cancel").Disabled(busy).OnClick(func() { open.Set(false) })
 			primaryButton(tr("Save")).Key("directory-save").Disabled(disabled).OnClick(func() {
 				if !disabled() {
-					a.saveResourceEditor(contracts.Command{Kind: kind, Path: strings.TrimSpace(path.Peek()), Enabled: true, ProjectID: a.projectID, SessionID: a.sessionID})
+					a.saveResourceEditor(contracts.EditResource{Action: action, Path: strings.TrimSpace(path.Peek()), Enabled: true, ProjectID: a.projectID, SessionID: a.sessionID})
 				}
 			})
 		})

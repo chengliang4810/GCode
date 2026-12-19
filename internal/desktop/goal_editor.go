@@ -91,11 +91,11 @@ func (a *App) saveGoalEditor(sessionID string, state *goalEditorState) {
 	}
 	state.failure.Set("")
 	if state.goalID == "" {
-		a.updateGoal(contracts.Command{Kind: "goal.set", SessionID: sessionID, Goal: &input}, state)
+		a.updateGoal(contracts.UpdateGoal{Action: contracts.GoalSet, SessionID: sessionID, Goal: &input}, state)
 		return
 	}
 	edit := contracts.GoalEditInput{Objective: input.Objective, TokenBudget: input.TokenBudget, ExpectedRevision: state.revision}
-	a.updateGoal(contracts.Command{Kind: "goal.edit", SessionID: sessionID, ID: state.goalID, GoalEdit: &edit}, state)
+	a.updateGoal(contracts.UpdateGoal{Action: contracts.GoalEdit, SessionID: sessionID, ID: state.goalID, GoalEdit: &edit}, state)
 }
 
 func (a *App) goalEditorView(sessionID string) {

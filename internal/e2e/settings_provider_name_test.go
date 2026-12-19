@@ -27,7 +27,7 @@ func TestDesktopLocalModelSettingsRevealsLongProviderNames(t *testing.T) {
 	defer core.Close()
 	settings := executionSettings(t, core)
 	settings.Appearance.FontSize = 20
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+	if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}
 	const longName = "OpenAI gateway managed by this workspace (Development)"
@@ -35,7 +35,7 @@ func TestDesktopLocalModelSettingsRevealsLongProviderNames(t *testing.T) {
 		{ID: "develop", Name: longName, Protocol: model.Chat},
 		{ID: "production", Name: "OpenAI gateway managed by this workspace (Production)", Protocol: model.Chat},
 	} {
-		if err := core.Execute(t.Context(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
+		if err := core.SaveProvider(t.Context(), contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
 			t.Fatal(err)
 		}
 	}

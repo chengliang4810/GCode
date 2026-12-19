@@ -86,7 +86,7 @@ func TestBackgroundShellReturnsToOriginalConversation(t *testing.T) {
 			state, _ := core.Snapshot(t.Context())
 			sid := state.Sessions[0].ID
 			if tc.stop {
-				if err := core.Execute(t.Context(), contracts.Command{Kind: "message.stop", SessionID: sid}); err != nil {
+				if err := core.StopMessage(t.Context(), contracts.StopMessage{SessionID: sid}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -109,7 +109,7 @@ func TestBackgroundShellReturnsToOriginalConversation(t *testing.T) {
 				if calls.Load() != 2 {
 					t.Fatal("stopped turn restarted")
 				}
-				if err := core.Execute(t.Context(), contracts.Command{Kind: "message.retry", SessionID: sid}); err != nil {
+				if err := core.RetryMessage(t.Context(), contracts.RetryMessage{SessionID: sid}); err != nil {
 					t.Fatal(err)
 				}
 			}

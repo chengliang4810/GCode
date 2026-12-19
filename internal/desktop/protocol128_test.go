@@ -31,7 +31,9 @@ func TestAnnotationSendKeepsStructuredContent(t *testing.T) {
 
 func TestFailedAnnotatedSendRetainsEditableDraft(t *testing.T) {
 	a := testApp(t)
-	a.service = failingSendService{a.service}
+	if err := a.service.Close(); err != nil {
+		t.Fatal(err)
+	}
 	a.draft = "Change this button"
 	a.attachAnnotation(contracts.Annotation{Index: 2, URL: "https://example.com", Element: "button"})
 	a.send(a.draft)

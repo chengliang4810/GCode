@@ -15,7 +15,7 @@ import (
 func revisionHost(t *testing.T, core *engine.Engine) *commandHost {
 	t.Helper()
 	devices, token := testPairedDevices(t, ScopeAdmin)
-	return startCommandHost(t, Server{Core: core, Devices: devices}, nil, nil, token)
+	return startCommandHost(t, Server{Core: core, Devices: devices}, core, nil, token)
 }
 
 func revisionEngine(t *testing.T, home string) *engine.Engine {
@@ -42,20 +42,20 @@ func TestSettingsUpdatesUseAnAtomicDomainRevision(t *testing.T) {
 	// Separate listeners also have separate command ledgers. Only the core
 	// can serialize the two writes against the same local desktop.
 	hosts := []*commandHost{revisionHost(t, core), revisionHost(t, core)}
-	var edits [2]contracts.CommandSubmission
+	var edits [2]commandSubmission
 	for i, host := range hosts {
 		snapshot, err := host.client.Snapshot(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
 		snapshot.Settings.SidebarWidth = float64(300 + i)
-		edits[i] = contracts.CommandSubmission{
+		edits[i] = commandSubmission{
 			CommandID: "edit", ExpectedRevision: 1,
-			Command: contracts.Command{Kind: "settings.update", Settings: &snapshot.Settings},
+			Operation: contracts.UpdateSettings{Settings: &snapshot.Settings},
 		}
 	}
 	// Unrelated state changes must not invalidate either settings draft.
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "group.create", Text: "other"}); err != nil {
+	if err := core.CreateGroup(t.Context(), contracts.CreateGroup{Text: "other"}); err != nil {
 		t.Fatal(err)
 	}
 	var status [2]int
@@ -79,7 +79,7 @@ func TestSettingsUpdatesUseAnAtomicDomainRevision(t *testing.T) {
 	if status[winner] != http.StatusAccepted || status[loser] != http.StatusConflict || replies[loser]["error"] != "stale-revision" {
 		t.Fatalf("concurrent saves = %v, errors = %v / %v", status, replies[0]["error"], replies[1]["error"])
 	}
-	width := edits[winner].Command.Settings.SidebarWidth
+	width := edits[winner].Operation.(contracts.UpdateSettings).Settings.SidebarWidth
 	for i, host := range hosts {
 		code, reply := host.submit(t, edits[i])
 		if code != http.StatusOK || reply["replayed"] != true || reply["ok"] != (i == winner) {
@@ -126,21 +126,21 @@ func TestSettingsClientRetainsDraftRevision(t *testing.T) {
 	}
 	old := edit.Settings
 	edit.Settings.SidebarWidth = 333
-	command := contracts.Command{Kind: "settings.update", Settings: &edit.Settings}
-	if code, _ := host.submit(t, contracts.CommandSubmission{CommandID: "no-base", Command: command}); code != http.StatusBadRequest {
+	command := contracts.UpdateSettings{Settings: &edit.Settings}
+	if code, _ := host.submit(t, commandSubmission{CommandID: "no-base", Operation: command}); code != http.StatusBadRequest {
 		t.Fatalf("save without an explicit precondition returned %d", code)
 	}
-	if err := host.client.Execute(t.Context(), command); err != nil {
+	if err := command.Apply(t.Context(), host.client); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := host.client.Snapshot(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	old.FilesWidth = 321
-	stale := contracts.Command{Kind: "settings.update", Settings: &old}
+	stale := contracts.UpdateSettings{Settings: &old}
 	var conflict *SettingsConflict
 	for range 2 {
-		err = host.client.ExecuteWithID(t.Context(), "old", stale)
+		err = host.client.SubmitWithID(t.Context(), "old", stale)
 		if !errors.Is(err, contracts.ErrSettingsChanged) || !errors.As(err, &conflict) ||
 			conflict.Current.SidebarWidth != 333 || conflict.Current.Revision != old.Revision+1 {
 			t.Fatalf("stale draft did not return a usable conflict: %v", err)
@@ -148,7 +148,7 @@ func TestSettingsClientRetainsDraftRevision(t *testing.T) {
 	}
 	reviewed := conflict.Current
 	reviewed.FilesWidth = 321
-	if err := host.client.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &reviewed}); err != nil {
+	if err := host.client.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &reviewed}); err != nil {
 		t.Fatal(err)
 	}
 	state, err := host.client.Snapshot(t.Context())

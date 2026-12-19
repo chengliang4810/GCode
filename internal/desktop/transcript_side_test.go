@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -15,28 +14,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 )
-
-type sideRecordingService struct {
-	contracts.Service
-	commands  []contracts.Command
-	sendErr   error
-	updateErr error
-	stopOnly  bool
-}
-
-func (s *sideRecordingService) Execute(ctx context.Context, command contracts.Command) error {
-	s.commands = append(s.commands, command.Clone())
-	if command.Kind == "message.send" && s.sendErr != nil {
-		return s.sendErr
-	}
-	if command.Kind == "session.update" && s.updateErr != nil {
-		return s.updateErr
-	}
-	if command.Kind == "message.stop" && s.stopOnly {
-		return nil
-	}
-	return s.Service.Execute(ctx, command)
-}
 
 func sideSession(t *testing.T, a *App, id string) contracts.Session {
 	t.Helper()
@@ -54,7 +31,7 @@ func createSideSession(t *testing.T, a *App) contracts.Session {
 	if a.sessionID == "" {
 		a.selectSession(a.state.Sessions[0].ID)
 	}
-	desktopExecute(t, a.service, contracts.Command{Kind: "session.sidechat", SessionID: a.sessionID})
+	desktopExecute(t, a.service, contracts.ForkSession{Action: contracts.ForkSideChat, SessionID: a.sessionID})
 	a.apply(desktopSnapshot(t, a.service, a.sessionID))
 	for _, session := range a.state.Sessions {
 		if session.ParentSessionID == a.sessionID && session.SideChat {
@@ -78,32 +55,32 @@ func sideViewTester(t *testing.T) (*App, *ui.Tester, contracts.Session) {
 
 func TestSideComposerSendsToChildAndHandlesIME(t *testing.T) {
 	a, tt, child := sideViewTester(t)
-	recorder := &sideRecordingService{Service: a.service}
-	a.service = recorder
+	holdDesktopJobs(t, a)
 	mainCount, childCount := len(a.state.Messages[a.sessionID]), len(a.state.Messages[child.ID])
 	if err := tt.Click("Message to " + child.Title); err != nil {
 		t.Fatal(err)
 	}
 	tt.Compose("你好", 2)
 	tt.Key(0, ui.KeyEnter)
-	if len(recorder.commands) != 0 {
+	if len(queuedOperations[contracts.Operation](a)) != 0 {
 		t.Fatal("IME composition Enter sent a message")
 	}
 	tt.Compose("", 0)
 	tt.Type("Review the fixture fields")
 	tt.Key(0, ui.KeyEnter)
+	sent := queuedOperations[contracts.SendMessage](a)
+	flushDesktopJobs(t, a)
+	tt.Frame()
 	if len(a.state.Messages[a.sessionID]) != mainCount || len(a.state.Messages[child.ID]) <= childCount {
 		t.Fatal("side send reached the wrong conversation")
 	}
 	if a.draft != "Preserve the central draft" || a.sideComposer(child.ID).Draft != "" || a.sideComposer(child.ID).Pending != nil {
 		t.Fatal("send lost central draft or failed to settle side draft")
 	}
-	var request *contracts.SendRequest
-	for _, command := range recorder.commands {
-		if command.Kind == "message.send" {
-			request = command.Send
-		}
+	if len(sent) != 1 {
+		t.Fatalf("side sends: %d", len(sent))
 	}
+	request := sent[0].Send
 	if request == nil || request.SessionID != child.ID || request.ModelID != child.ModelID || request.ProjectID != child.ProjectID || request.DeviceID != child.DeviceID || request.Text != "Review the fixture fields" {
 		t.Fatalf("side request ownership %+v", request)
 	}
@@ -160,13 +137,13 @@ func TestSideComposerRespectsSendShortcutModes(t *testing.T) {
 
 func TestSideComposerFailureKeepsDraftAndRetry(t *testing.T) {
 	a, tt, child := sideViewTester(t)
-	recorder := &sideRecordingService{Service: a.service, sendErr: errors.New("The request could not be completed.")}
-	a.service = recorder
+	holdDesktopJobs(t, a)
 	if err := tt.Click("Message to " + child.Title); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("Keep my side draft")
 	tt.Key(0, ui.KeyEnter)
+	finishQueued[contracts.SendMessage](t, a, errors.New("The request could not be completed."))
 	state := a.sideComposer(child.ID)
 	if state.Draft != "Keep my side draft" || state.Pending != nil || state.Failure == "" {
 		t.Fatal("failed side send discarded its draft or stayed pending")
@@ -174,7 +151,8 @@ func TestSideComposerFailureKeepsDraftAndRetry(t *testing.T) {
 	if a.errorText != "" || a.draft != "Preserve the central draft" {
 		t.Fatal("side failure mutated central composer/dialog ownership")
 	}
-	recorder.sendErr = nil
+	a.jobs = nil
+	tt.Frame()
 	if err := tt.Click("Send message to " + child.Title); err != nil {
 		t.Fatal(err)
 	}
@@ -190,10 +168,10 @@ func TestSideCompletionDoesNotEraseNewerDraftOrAttachment(t *testing.T) {
 	state.Draft = "Newer draft"
 	state.Attachments = []contracts.Attachment{{ID: "submitted"}, {ID: "new"}}
 	state.Pending = &sidePendingSend{RequestID: "request-1", Draft: "Submitted draft", Attachments: []contracts.Attachment{{ID: "submitted"}}}
-	if a.sideCommandFinished(contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: child.ID, RequestID: "older-request"}}, nil) {
+	if a.sideCommandFinished(contracts.SendMessage{Send: &contracts.SendRequest{SessionID: child.ID, RequestID: "older-request"}}, nil) {
 		t.Fatal("stale request took current draft")
 	}
-	a.commandFinished(contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: child.ID, RequestID: "request-1"}}, nil)
+	a.commandFinished(contracts.SendMessage{Send: &contracts.SendRequest{SessionID: child.ID, RequestID: "request-1"}}, nil)
 	if state.Draft != "Newer draft" || len(state.Attachments) != 2 || state.Attachments[0].ID != "submitted" || state.Attachments[1].ID != "new" || state.Pending != nil {
 		t.Fatal("async send completion erased a later edit")
 	}
@@ -211,8 +189,7 @@ func TestSideComposerStopAndEscapeOnlyTargetChild(t *testing.T) {
 		}
 	}
 	a.apply(snapshot)
-	recorder := &sideRecordingService{Service: a.service, stopOnly: true}
-	a.service = recorder
+	holdDesktopJobs(t, a)
 	tt.Frame()
 	if err := tt.Click("Stop response in " + child.Title); err != nil {
 		t.Fatal(err)
@@ -221,11 +198,11 @@ func TestSideComposerStopAndEscapeOnlyTargetChild(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Key(0, ui.KeyEscape)
-	if len(recorder.commands) != 2 {
-		t.Fatalf("stop commands %+v", recorder.commands)
+	if len(queuedOperations[contracts.Operation](a)) != 2 {
+		t.Fatalf("stop commands %+v", queuedOperations[contracts.Operation](a))
 	}
-	for _, command := range recorder.commands {
-		if command.Kind != "message.stop" || command.SessionID != child.ID {
+	for _, command := range queuedOperations[contracts.Operation](a) {
+		if command, ok := command.(contracts.StopMessage); !ok || command.SessionID != child.ID {
 			t.Fatalf("side stop leaked to central session: %+v", command)
 		}
 	}
@@ -304,7 +281,7 @@ func TestSideRunningSessionQueuesAndEditsItsOwnMessage(t *testing.T) {
 	a.draft = "Preserve central draft"
 	a.state.Settings.General.ActiveTurnSendBehavior = "queue"
 	child := createSideSession(t, a)
-	desktopExecute(t, a.service, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: child.ID, Text: "Start review"}})
+	desktopExecute(t, a.service, contracts.SendMessage{Send: &contracts.SendRequest{SessionID: child.ID, Text: "Start review"}})
 	a.apply(desktopSnapshot(t, a.service, a.sessionID, child.ID))
 	a.state.Settings.General.ActiveTurnSendBehavior = "queue"
 	a.workspace.OpenSession(child.ID)
@@ -317,10 +294,25 @@ func TestSideRunningSessionQueuesAndEditsItsOwnMessage(t *testing.T) {
 	if len(a.state.Queue) != 1 || a.state.Queue[0].SessionID != child.ID || a.sideComposer(child.ID).Draft != "" {
 		t.Fatal("running side session did not queue its own message")
 	}
-	if err := tt.Click("Edit queued side message"); err != nil {
+	queuedID := a.state.Queue[0].ID
+	if err := tt.Click("Edit queued message"); err != nil {
 		t.Fatal(err)
 	}
-	if a.sideComposer(child.ID).Draft != "Queue the next check" || len(a.state.Queue) != 0 || a.draft != "Preserve central draft" {
+	tt.Frame()
+	if !a.queueEditor.open.Peek() || a.queueEditor.draft.Peek() != "Queue the next check" || a.queueEditor.row.ID != queuedID || a.queueEditor.row.SessionID != child.ID {
+		t.Fatal("queue editor opened for the wrong message")
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("Review the next check")
+	if err := tt.Click("Save"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	snapshot := desktopSnapshot(t, a.service, a.sessionID, child.ID)
+	if a.queueEditor.open.Peek() || len(snapshot.Queue) != 1 || snapshot.Queue[0].ID != queuedID || snapshot.Queue[0].SessionID != child.ID || snapshot.Queue[0].Text != "Review the next check" {
+		t.Fatalf("queued edit did not update the original side message: %+v", snapshot.Queue)
+	}
+	if a.sideComposer(child.ID).Draft != "" || a.draft != "Preserve central draft" {
 		t.Fatal("queue edit crossed composer ownership")
 	}
 }

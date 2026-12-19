@@ -57,19 +57,19 @@ func TestClipboardFilesReachModelThroughRealCore(t *testing.T) {
 			settings.General.Language = "en"
 			settings.General.ThreadNamingModel = "first-message"
 			config := model.Provider{ID: "files", Name: "Files fixture", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "test"}}}
-			for _, command := range []contracts.Command{
-				{Kind: "settings.update", Settings: &settings},
-				{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: config}},
-				{Kind: "session.create", Name: "Attachment conversation"},
+			for _, command := range []contracts.Operation{
+				contracts.UpdateSettings{Settings: &settings},
+				contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}},
+				contracts.CreateSession{Name: "Attachment conversation"},
 			} {
-				if err := core.Execute(t.Context(), command); err != nil {
+				if err := command.Apply(t.Context(), core); err != nil {
 					t.Fatal(err)
 				}
 			}
 			snapshot, _ = core.Snapshot(t.Context())
 			mainID := snapshot.Sessions[0].ID
 			if surface == "side" {
-				if err := core.Execute(t.Context(), contracts.Command{Kind: "session.sidechat", SessionID: mainID}); err != nil {
+				if err := core.ForkSession(t.Context(), contracts.ForkSession{Action: contracts.ForkSideChat, SessionID: mainID}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -175,7 +175,7 @@ func TestAttachmentCompletionCannotRecreateDeletedSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.pickAttachmentFiles = func() ([]string, error) {
-		a.dispatch(contracts.Command{Kind: "session.delete", ID: firstID})
+		a.dispatch(contracts.DeleteSession{ID: firstID})
 		return []string{path}, nil
 	}
 	a.attachmentWork(contracts.AttachmentImportRequest{}, true)

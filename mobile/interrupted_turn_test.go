@@ -102,17 +102,26 @@ func TestMobileInterruptedMessageEditPreservesDraftAndRetries(t *testing.T) {
 				view := a.conversationNavigation("s1")
 				view.draftSignal().Set(draftText)
 				view.attachments = []contracts.Attachment{{ID: "draft-file", Name: "draft.txt"}}
-				commands := make(chan contracts.Command, 2)
+				commands := make(chan contracts.SendMessage, 2)
 				responses := make(chan int, 2)
 				defer close(responses)
 				host := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					var submission contracts.CommandSubmission
+					var submission struct {
+						CommandID string
+						Command   struct {
+							Kind string
+							contracts.SendMessage
+						}
+					}
 					if r.Method != http.MethodPost || r.URL.Path != "/v1/commands" || json.NewDecoder(r.Body).Decode(&submission) != nil {
 						t.Error("unexpected host request")
 						http.Error(w, "unexpected host request", http.StatusBadRequest)
 						return
 					}
-					commands <- submission.Command
+					if submission.Command.Kind != "message.send" {
+						t.Errorf("unexpected request: %s", submission.Command.Kind)
+					}
+					commands <- submission.Command.SendMessage
 					select {
 					case status, ok := <-responses:
 						if !ok {
@@ -159,7 +168,7 @@ func TestMobileInterruptedMessageEditPreservesDraftAndRetries(t *testing.T) {
 					t.Helper()
 					select {
 					case cmd := <-commands:
-						if cmd.Kind != "message.send" || cmd.ProjectID != "work" || cmd.Send == nil {
+						if cmd.ProjectID != "work" || cmd.Send == nil {
 							t.Fatalf("unexpected replacement command: %+v", cmd)
 						}
 						return *cmd.Send

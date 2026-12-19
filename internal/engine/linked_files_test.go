@@ -49,7 +49,7 @@ func TestReadLinkedFileSourceOwnershipAndRealSave(t *testing.T) {
 	if err != nil || absolute.File.ID != result.File.ID {
 		t.Fatalf("absolute path should reuse project ID: %+v, %v", absolute, err)
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "file.save", ID: result.File.ID, Text: "保存通过原生核心", Version: result.File.Version}); err != nil {
+	if err := core.ChangeFile(t.Context(), contracts.ChangeFile{Action: contracts.FileSave, ID: result.File.ID, Text: "保存通过原生核心", Version: result.File.Version}); err != nil {
 		t.Fatal(err)
 	}
 	saved, err := os.ReadFile(path)
@@ -474,7 +474,7 @@ func linkedFileTestCore(t *testing.T) (*Engine, string, contracts.Session) {
 	}
 	t.Cleanup(func() { _ = core.Close() })
 	workspace := t.TempDir()
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace}}); err != nil {
+	if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace}}); err != nil {
 		t.Fatal(err)
 	}
 	core.mu.Lock()

@@ -27,7 +27,7 @@ func TestProviderKeyRevealRequiresAuthenticationAndDoesNotPublishSecrets(t *test
 	defer core.Close()
 	provider := model.Provider{ID: "saved", Name: "Saved", Protocol: model.Chat,
 		BaseURL: "https://example.com/v1", APIKey: "private-saved-key"}
-	if err := core.Execute(ctx, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
+	if err := core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
 		t.Fatal(err)
 	}
 	devices, token := testPairedDevices(t, ScopeAdmin)

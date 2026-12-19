@@ -52,6 +52,7 @@ func preparePhoneRelay(t *testing.T, wrap func(http.Handler) http.Handler) (*rel
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
+	prepareMobileHost(t, core, "Relay first", "Relay second")
 	handler, err := remote.Server{
 		Core:    core,
 		Devices: fixture.devices,

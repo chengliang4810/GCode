@@ -30,15 +30,15 @@ func TestWorkspaceCommandsProtectCredentialPaths(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name, source string
-		command      contracts.Command
+		command      contracts.ChangeFile
 	}{
-		{"save", "connection.json", contracts.Command{Kind: "file.save", Text: "changed", Version: fileVersion([]byte(fixture))}},
-		{"rename", "connection.json", contracts.Command{Kind: "file.rename", Name: "renamed.txt"}},
-		{"delete", "connection.json", contracts.Command{Kind: "file.delete"}},
-		{"reserved destination", "notes.txt", contracts.Command{Kind: "file.rename", Name: "pairing-code"}},
-		{"reserved create", "", contracts.Command{Kind: "file.create", Path: "pairing-code"}},
-		{"reserved statistics path", "", contracts.Command{Kind: "file.create", Path: statisticsFile}},
-		{"protected parent", "deployment", contracts.Command{Kind: "file.rename", Name: "renamed"}},
+		{"save", "connection.json", contracts.ChangeFile{Action: contracts.FileSave, Text: "changed", Version: fileVersion([]byte(fixture))}},
+		{"rename", "connection.json", contracts.ChangeFile{Action: contracts.FileRename, Name: "renamed.txt"}},
+		{"delete", "connection.json", contracts.ChangeFile{Action: contracts.FileDelete}},
+		{"reserved destination", "notes.txt", contracts.ChangeFile{Action: contracts.FileRename, Name: "pairing-code"}},
+		{"reserved create", "", contracts.ChangeFile{Action: contracts.FileCreate, Path: "pairing-code"}},
+		{"reserved statistics path", "", contracts.ChangeFile{Action: contracts.FileCreate, Path: statisticsFile}},
+		{"protected parent", "deployment", contracts.ChangeFile{Action: contracts.FileRename, Name: "renamed"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := core.executeFileCommand(tc.command, project, contracts.File{Path: tc.source}, tc.source != "")
@@ -58,17 +58,17 @@ func TestWorkspaceCommandsProtectCredentialPaths(t *testing.T) {
 	if data, err := root.ReadFile("connection.json"); err != nil || string(data) != fixture {
 		t.Fatalf("protected file changed: %v", err)
 	}
-	for _, command := range []contracts.Command{
-		{Kind: "file.create", Path: "draft.txt"},
-		{Kind: "file.rename", Name: "final.txt"},
-		{Kind: "file.delete"},
+	for _, command := range []contracts.ChangeFile{
+		contracts.ChangeFile{Action: contracts.FileCreate, Path: "draft.txt"},
+		contracts.ChangeFile{Action: contracts.FileRename, Name: "final.txt"},
+		contracts.ChangeFile{Action: contracts.FileDelete},
 	} {
 		file := contracts.File{Path: "draft.txt"}
-		if command.Kind == "file.delete" {
+		if command.Action == contracts.FileDelete {
 			file.Path = "final.txt"
 		}
-		if _, err := core.executeFileCommand(command, project, file, command.Kind != "file.create"); err != nil {
-			t.Fatalf("ordinary %s: %v", command.Kind, err)
+		if _, err := core.executeFileCommand(command, project, file, command.Action != contracts.FileCreate); err != nil {
+			t.Fatalf("ordinary %d: %v", command.Action, err)
 		}
 	}
 }

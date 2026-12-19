@@ -232,7 +232,7 @@ func (a *app) conversationSheetContent(k tokens) {
 		name := strings.TrimSpace(p.title)
 		// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
 		actionButton(k, actionOptions{Label: a.t("Save"), Primary: true, Disabled: name == "" || !online || p.busy, OnClick: func() {
-			a.sendConversationAction(contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: session.ID, Title: &name}})
+			a.sendConversationAction(contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: session.ID, Title: &name}})
 		}})
 		if p.notice != "" {
 			cardNote(k, p.notice, k.Danger)
@@ -243,7 +243,7 @@ func (a *app) conversationSheetContent(k tokens) {
 		cardNote(k, a.t("Once deleted, this conversation cannot be recovered."), k.Muted)
 		// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
 		actionButton(k, actionOptions{Label: a.t("Delete"), Disabled: !online || p.busy, OnClick: func() {
-			a.sendConversationAction(contracts.Command{Kind: "session.delete", ID: session.ID})
+			a.sendConversationAction(contracts.DeleteSession{ID: session.ID})
 		}})
 		if p.notice != "" {
 			cardNote(k, p.notice, k.Danger)
@@ -252,7 +252,7 @@ func (a *app) conversationSheetContent(k tokens) {
 		ui.Text(a.t("Archive this conversation?"))
 		// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
 		actionButton(k, actionOptions{Label: a.t("Archive"), Primary: true, Disabled: !online || p.busy, OnClick: func() {
-			a.sendConversationAction(contracts.Command{Kind: "session.archive", ID: session.ID, Enabled: true})
+			a.sendConversationAction(contracts.ArchiveSession{ID: session.ID, Enabled: true})
 		}})
 		if p.notice != "" {
 			cardNote(k, p.notice, k.Danger)
@@ -286,7 +286,7 @@ func (a *app) conversationSheetContent(k tokens) {
 			label = "Unpin"
 		}
 		row("pin", "pin", label, func() {
-			a.sendConversationAction(contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: session.ID, Pinned: &pin}})
+			a.sendConversationAction(contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: session.ID, Pinned: &pin}})
 		})
 		row("rename", "pen", "Rename", func() { a.openConversationPanel(conversationRename) })
 		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
@@ -320,7 +320,7 @@ func (a *app) conversationSheetContent(k tokens) {
 		}
 		if session.Archived {
 			row("restore", "archive-minimalistic", "Restore", func() {
-				a.sendConversationAction(contracts.Command{Kind: "session.archive", ID: session.ID})
+				a.sendConversationAction(contracts.ArchiveSession{ID: session.ID})
 			})
 		} else {
 			row("archive", "archive-minimalistic", "Archive", func() { a.openConversationPanel(conversationArchive) })
@@ -332,14 +332,17 @@ func (a *app) conversationSheetContent(k tokens) {
 	}
 }
 
-func conversationActionKeepsPanel(command contracts.Command) bool {
-	if command.Kind == "session.archive" || command.Kind == "session.delete" {
+func conversationActionKeepsPanel(operation contracts.Operation) bool {
+	switch command := operation.(type) {
+	case contracts.ArchiveSession, contracts.DeleteSession:
 		return true
+	case contracts.UpdateSession:
+		return command.Session != nil && command.Session.Title != nil
 	}
-	return command.Kind == "session.update" && command.Session != nil && command.Session.Title != nil
+	return false
 }
 
-func (a *app) settleConversationAction(owner *link, sessionID string, panelID uint64, command contracts.Command, err error) {
+func (a *app) settleConversationAction(owner *link, sessionID string, panelID uint64, command contracts.Operation, err error) {
 	if a.link != owner || a.openSession != sessionID || a.screen != screenTranscript {
 		return
 	}
@@ -354,11 +357,13 @@ func (a *app) settleConversationAction(owner *link, sessionID string, panelID ui
 			p.notice = a.describe(err)
 			return
 		}
-		if command.Session != nil && command.Session.Title != nil && strings.TrimSpace(p.title) != *command.Session.Title {
+		if command, ok := command.(contracts.UpdateSession); ok && command.Session != nil && command.Session.Title != nil && strings.TrimSpace(p.title) != *command.Session.Title {
 			return
 		}
 		a.chatPanelOpen.Set(false)
-		if command.Kind == "session.delete" || command.Kind == "session.archive" && command.Enabled {
+		_, deleted := command.(contracts.DeleteSession)
+		archive, _ := command.(contracts.ArchiveSession)
+		if deleted || archive.Enabled {
 			a.backFromConversation()
 		}
 		return
@@ -368,7 +373,7 @@ func (a *app) settleConversationAction(owner *link, sessionID string, panelID ui
 	}
 }
 
-func (a *app) sendConversationAction(command contracts.Command) {
+func (a *app) sendConversationAction(command contracts.Operation) {
 	p := a.chatPanel
 	keepPanel := conversationActionKeepsPanel(command)
 	if keepPanel {
@@ -402,7 +407,7 @@ func (a *app) sendConversationAction(command contracts.Command) {
 		defer cancel()
 		err := p.owner.executeConversationAction(ctx, command)
 		a.update(func() {
-			if err == nil && command.Kind == "session.update" && command.Session != nil && command.Session.ModelID != nil {
+			if command, ok := command.(contracts.UpdateSession); err == nil && ok && command.Session != nil && command.Session.ModelID != nil {
 				a.rememberComposerModel(host, *command.Session.ModelID)
 			}
 			a.settleConversationAction(p.owner, p.sessionID, p.panelID, command, err)
@@ -410,14 +415,14 @@ func (a *app) sendConversationAction(command contracts.Command) {
 	}()
 }
 
-func (l *link) executeConversationAction(ctx context.Context, command contracts.Command) error {
+func (l *link) executeConversationAction(ctx context.Context, command contracts.Operation) error {
 	l.mu.Lock()
 	client := l.client
 	l.mu.Unlock()
 	if client == nil {
 		return fail("Not connected to a host.")
 	}
-	return client.Execute(ctx, command)
+	return command.Apply(ctx, client)
 }
 
 func (l *link) conversationProjectName(id string) string {

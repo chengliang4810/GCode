@@ -40,11 +40,11 @@ func TestDesktopLocalPlanReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
-	if err := core.Execute(ctx, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{ID: "planner", Name: "Planner", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "local"}}}}}); err != nil {
+	if err := core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: model.Provider{ID: "planner", Name: "Planner", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "local"}}}}}); err != nil {
 		_ = core.Close()
 		t.Fatal(err)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Name: "示例项目", Path: workspace}}); err != nil {
+	if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Name: "示例项目", Path: workspace}}); err != nil {
 		_ = core.Close()
 		t.Fatal(err)
 	}
@@ -53,11 +53,11 @@ func TestDesktopLocalPlanReview(t *testing.T) {
 		t.Fatalf("project: %v", err)
 	}
 	snapshot.Settings.Appearance.ReduceMotion = true
-	if err := core.Execute(ctx, contracts.Command{Kind: "settings.update", Settings: &snapshot.Settings}); err != nil {
+	if err := core.UpdateSettings(ctx, contracts.UpdateSettings{Settings: &snapshot.Settings}); err != nil {
 		_ = core.Close()
 		t.Fatal(err)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.create", ProjectID: snapshot.Projects[0].ID, Name: "计划审阅"}); err != nil {
+	if err := core.CreateSession(ctx, contracts.CreateSession{ProjectID: snapshot.Projects[0].ID, Name: "计划审阅"}); err != nil {
 		_ = core.Close()
 		t.Fatal(err)
 	}

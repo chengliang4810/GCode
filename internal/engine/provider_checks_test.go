@@ -51,7 +51,7 @@ func TestModelCheckUsesOnlySelectedModelAcrossProtocols(t *testing.T) {
 			if requests.Load() != 0 {
 				t.Fatal("saving a model made an unsolicited request")
 			}
-			if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.test", ID: "checks/selected/model"}); err != nil {
+			if err := core.TestProvider(context.Background(), contracts.TestProvider{ID: "checks/selected/model"}); err != nil {
 				t.Fatal(err)
 			}
 			state := waitSubagentState(t, core, func(state contracts.Snapshot) bool {
@@ -94,7 +94,7 @@ func TestModelCheckRejectsDisabledEntriesWithoutCallingProvider(t *testing.T) {
 				config.Models[1].Disabled = true
 			}
 			saveModelCheckConfig(t, core, config)
-			if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.test", ID: "checks/selected/model"}); err == nil {
+			if err := core.TestProvider(context.Background(), contracts.TestProvider{ID: "checks/selected/model"}); err == nil {
 				t.Fatal("disabled model test was accepted")
 			}
 			state, _ := core.Snapshot(context.Background())
@@ -122,7 +122,7 @@ func TestModelCheckConfigurationChangesCancelAndDiscardResults(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 			core := modelCheckCore(t, model.Chat, server.URL)
-			if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.test", ID: "checks/selected/model"}); err != nil {
+			if err := core.TestProvider(context.Background(), contracts.TestProvider{ID: "checks/selected/model"}); err != nil {
 				t.Fatal(err)
 			}
 			select {
@@ -130,14 +130,14 @@ func TestModelCheckConfigurationChangesCancelAndDiscardResults(t *testing.T) {
 			case <-time.After(5 * time.Second):
 				t.Fatal("test request did not start")
 			}
-			if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.test", ID: "checks/selected/model"}); err == nil {
+			if err := core.TestProvider(context.Background(), contracts.TestProvider{ID: "checks/selected/model"}); err == nil {
 				t.Fatal("duplicate simultaneous test was accepted")
 			}
 			if change == "save" {
 				config := modelCheckConfig(model.Chat, server.URL)
 				config.Name = "Changed provider"
 				saveModelCheckConfig(t, core, config)
-			} else if err := core.Execute(t.Context(), contracts.Command{Kind: "provider.delete", ID: "checks", Version: testProviderVersion(t, core, "checks")}); err != nil {
+			} else if err := core.DeleteProvider(t.Context(), contracts.DeleteProvider{ID: "checks", Version: testProviderVersion(t, core, "checks")}); err != nil {
 				t.Fatal(err)
 			}
 			select {
@@ -166,7 +166,7 @@ func TestModelCheckShutdownCancelsAndJoinsRequest(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	core := modelCheckCore(t, model.Chat, server.URL)
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.test", ID: "checks/selected/model"}); err != nil {
+	if err := core.TestProvider(context.Background(), contracts.TestProvider{ID: "checks/selected/model"}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -202,7 +202,7 @@ func TestModelCheckErrorsDoNotPublishCredentials(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 			core := modelCheckCore(t, model.Chat, server.URL)
-			if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.test", ID: "checks/selected/model"}); err != nil {
+			if err := core.TestProvider(context.Background(), contracts.TestProvider{ID: "checks/selected/model"}); err != nil {
 				t.Fatal(err)
 			}
 			state := waitSubagentState(t, core, func(state contracts.Snapshot) bool {
@@ -253,8 +253,8 @@ func TestProviderConcurrentKeyEditsAndStaleDeleteAfterRestart(t *testing.T) {
 		next := config
 		next.KeyRevision, next.APIKey = 100, replacement
 		go func() {
-			results <- core.Execute(t.Context(), contracts.Command{
-				Kind: "provider.save", Version: base, Provider: &contracts.ProviderInput{Provider: next},
+			results <- core.SaveProvider(t.Context(), contracts.SaveProvider{
+				Version: base, Provider: &contracts.ProviderInput{Provider: next},
 			})
 		}()
 	}
@@ -274,12 +274,12 @@ func TestProviderConcurrentKeyEditsAndStaleDeleteAfterRestart(t *testing.T) {
 		t.Fatal("key rotation revision was lost on restart")
 	}
 	for _, version := range []uint64{0, base} {
-		for _, cmd := range []contracts.Command{
-			{Kind: "provider.delete", ID: config.ID, Version: version},
-			{Kind: "provider.save", Version: version, Provider: &contracts.ProviderInput{Provider: config}},
+		for _, cmd := range []contracts.Operation{
+			contracts.DeleteProvider{ID: config.ID, Version: version},
+			contracts.SaveProvider{Version: version, Provider: &contracts.ProviderInput{Provider: config}},
 		} {
-			if err := core.Execute(t.Context(), cmd); !errors.Is(err, contracts.ErrProviderConfigurationChanged) {
-				t.Fatalf("accepted a stale %s: %v", cmd.Kind, err)
+			if err := cmd.Apply(t.Context(), core); !errors.Is(err, contracts.ErrProviderConfigurationChanged) {
+				t.Fatalf("accepted a stale %T: %v", cmd, err)
 			}
 		}
 	}
@@ -308,8 +308,8 @@ func testProviderVersion(t *testing.T, core *Engine, id string) uint64 {
 
 func saveModelCheckConfig(t *testing.T, core *Engine, config model.Provider) {
 	t.Helper()
-	if err := core.Execute(context.Background(), contracts.Command{
-		Kind: "provider.save", Version: testProviderVersion(t, core, config.ID), Provider: &contracts.ProviderInput{Provider: config},
+	if err := core.SaveProvider(context.Background(), contracts.SaveProvider{
+		Version: testProviderVersion(t, core, config.ID), Provider: &contracts.ProviderInput{Provider: config},
 	}); err != nil {
 		t.Fatal(err)
 	}

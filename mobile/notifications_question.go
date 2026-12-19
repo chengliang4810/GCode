@@ -272,7 +272,7 @@ func (a *app) advanceNotificationQuestion(form *mobileQuestionForm, q *contracts
 		return
 	}
 	l := a.link
-	command := contracts.Command{Kind: "request.answer", SessionID: form.sessionID, ID: q.ID, QuestionAnswers: answers}
+	command := contracts.AnswerQuestion{SessionID: form.sessionID, ID: q.ID, QuestionAnswers: answers}
 	form.sending, form.failure = true, ""
 	a.deviceWork(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

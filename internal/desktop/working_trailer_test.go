@@ -364,11 +364,11 @@ func TestWorkingSendingBridgeAndQueueStayInTheirConversation(t *testing.T) {
 	if word != "" {
 		t.Fatal("queued send showed a delivery status")
 	}
-	a.commandFinished(contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: firstID, RequestID: "older"}}, nil)
+	a.commandFinished(contracts.SendMessage{Send: &contracts.SendRequest{SessionID: firstID, RequestID: "older"}}, nil)
 	if _, ok := a.pendingSends[firstID]; !ok {
 		t.Fatal("an old acknowledgment cleared a newer send")
 	}
-	a.commandFinished(contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: firstID, RequestID: "queued"}}, nil)
+	a.commandFinished(contracts.SendMessage{Send: &contracts.SendRequest{SessionID: firstID, RequestID: "queued"}}, nil)
 	if _, _, visible := a.workingState(firstID); visible {
 		t.Fatal("acknowledged idle send retained a bridge")
 	}
@@ -474,7 +474,7 @@ func TestSidePendingTrailerSurvivesEmptyTranscriptAndStaleAcknowledgment(t *test
 			if _, elapsed, _ := a.workingState(child.ID); elapsed != "" {
 				t.Fatal("pending side send inherited a previous turn's timer")
 			}
-			a.commandFinished(contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: child.ID, RequestID: "older"}}, nil)
+			a.commandFinished(contracts.SendMessage{Send: &contracts.SendRequest{SessionID: child.ID, RequestID: "older"}}, nil)
 			tt.Frame()
 			if state.Pending == nil || state.Pending.RequestID != "pending" {
 				t.Fatal("stale acknowledgment dismissed the newer pending send")
@@ -482,7 +482,7 @@ func TestSidePendingTrailerSurvivesEmptyTranscriptAndStaleAcknowledgment(t *test
 			if tt.HasText(label) {
 				t.Fatal("stale acknowledgment changed the pending trailer")
 			}
-			a.commandFinished(contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: child.ID, RequestID: "pending"}}, errors.New("Delivery failed"))
+			a.commandFinished(contracts.SendMessage{Send: &contracts.SendRequest{SessionID: child.ID, RequestID: "pending"}}, errors.New("Delivery failed"))
 			tt.Frame()
 			if tt.HasText(label) || state.Draft != "Keep this draft" || !tt.HasText("Delivery failed") {
 				t.Fatal("failed side send retained progress or discarded its draft/error")

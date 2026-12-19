@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"context"
 	"slices"
 	"testing"
 	"time"
@@ -49,32 +48,19 @@ func TestLoadingPlaceholderWaitsForTheRevealDelay(t *testing.T) {
 	}
 }
 
-// recordingService keeps the commands the UI dispatches while delegating every
-// call to the fixture backend.
-type recordingService struct {
-	contracts.Service
-	executed []contracts.Command
-}
-
-func (s *recordingService) Execute(ctx context.Context, cmd contracts.Command) error {
-	s.executed = append(s.executed, cmd)
-	return s.Service.Execute(ctx, cmd)
-}
-
-func retryFixture(t *testing.T, status string) (*App, *recordingService, contracts.Message) {
+func retryFixture(t *testing.T, status string) (*App, contracts.Message) {
 	t.Helper()
 	a := testApp(t)
 	firstID := a.state.Sessions[0].ID
 	a.selectSession(firstID)
-	recorder := &recordingService{Service: a.service}
-	a.service = recorder
+	holdDesktopJobs(t, a)
 	for i := range a.state.Sessions {
 		if a.state.Sessions[i].ID == firstID {
 			a.state.Sessions[i].LastOutcome = status
 		}
 	}
 	a.state.Runs = append(a.state.Runs, contracts.Run{ID: "audit-run", SessionID: firstID, Status: status, StartedAt: time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC)})
-	return a, recorder, activityMessage(a)
+	return a, activityMessage(a)
 }
 
 // The footer offers a retry only for the reply whose own turn failed or was
@@ -82,7 +68,7 @@ func retryFixture(t *testing.T, status string) (*App, *recordingService, contrac
 func TestRetryFooterDispatchesRetryForFailedReply(t *testing.T) {
 	for _, status := range []string{runStatusFailed, runStatusInterrupted} {
 		t.Run(status, func(t *testing.T) {
-			a, recorder, message := retryFixture(t, status)
+			a, message := retryFixture(t, status)
 			firstID := a.state.Sessions[0].ID
 			a.palette = design.Palette("gcode-light", false)
 			tt := transcriptTester(t, a, &message, 760, 900, false)
@@ -92,10 +78,10 @@ func TestRetryFooterDispatchesRetryForFailedReply(t *testing.T) {
 			if err := tt.Click("Retry response"); err != nil {
 				t.Fatal(err)
 			}
-			if len(recorder.executed) != 1 {
-				t.Fatalf("retry dispatched %d commands", len(recorder.executed))
+			if len(queuedOperations[contracts.RetryMessage](a)) != 1 {
+				t.Fatalf("retry dispatched %d commands", len(queuedOperations[contracts.RetryMessage](a)))
 			}
-			if got := recorder.executed[0]; got.Kind != "message.retry" || got.SessionID != firstID {
+			if got := queuedOperations[contracts.RetryMessage](a)[0]; got.SessionID != firstID {
 				t.Fatalf("retry dispatched %+v", got)
 			}
 		})
@@ -104,7 +90,7 @@ func TestRetryFooterDispatchesRetryForFailedReply(t *testing.T) {
 
 // A completed reply keeps the footer it always had: copy and the date.
 func TestRetryFooterAbsentForCompletedReply(t *testing.T) {
-	a, recorder, message := retryFixture(t, "completed")
+	a, message := retryFixture(t, "completed")
 	a.palette = design.Palette("gcode-light", false)
 	tt := transcriptTester(t, a, &message, 760, 900, false)
 	if tt.HasText("Retry response") {
@@ -113,8 +99,8 @@ func TestRetryFooterAbsentForCompletedReply(t *testing.T) {
 	if err := tt.Click("Copy message"); err != nil {
 		t.Fatal(err)
 	}
-	if len(recorder.executed) != 0 {
-		t.Fatalf("the completed footer dispatched %+v", recorder.executed)
+	if len(queuedOperations[contracts.RetryMessage](a)) != 0 {
+		t.Fatalf("the completed footer dispatched %+v", queuedOperations[contracts.RetryMessage](a))
 	}
 }
 

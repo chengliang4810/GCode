@@ -67,17 +67,17 @@ func TestDesktopLocalTranscriptEditLineCounts(t *testing.T) {
 			settings.General.ThreadNamingModel = "first-message"
 			provider := model.Provider{ID: "fixture", Name: "Fixture", Protocol: model.Chat,
 				BaseURL: server.URL, Models: []model.Model{{ID: "test"}}}
-			for _, command := range []contracts.Command{
-				{Kind: "settings.update", Settings: &settings},
-				{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}},
-				{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace}},
+			for _, command := range []contracts.Operation{
+				contracts.UpdateSettings{Settings: &settings},
+				contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}},
+				contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace}},
 			} {
-				if err := core.Execute(t.Context(), command); err != nil {
+				if err := command.Apply(t.Context(), core); err != nil {
 					t.Fatal(err)
 				}
 			}
 			snapshot, _ := core.Snapshot(t.Context())
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+			if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
 				ProjectID: snapshot.Projects[0].ID, ModelID: "fixture/test", Text: "Edit and write the line-count fixtures.",
 			}}); err != nil {
 				t.Fatal(err)

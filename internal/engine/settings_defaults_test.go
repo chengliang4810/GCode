@@ -58,7 +58,7 @@ func TestSavedSettingsChoicesSurviveRestart(t *testing.T) {
 	}
 	settings := snapshot.Settings
 	settings.General.ThreadNamingModel = "first-message"
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+	if err := core.UpdateSettings(context.Background(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}
 	if err := core.Close(); err != nil {

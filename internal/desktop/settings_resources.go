@@ -17,7 +17,7 @@ import (
 
 type capabilitySettingsState struct {
 	promptCWD                              string
-	editorPending                          *contracts.Command
+	editorPending                          *contracts.EditResource
 	editorError                            string
 	queries                                map[string]*string
 	mcpOpen, directoryOpen, hookOpen       *ui.Signal[bool]
@@ -69,7 +69,7 @@ func (a *App) capabilityToolbar(page, add string, action func(), importAction ..
 }
 
 func (a *App) refreshResources() {
-	a.dispatch(contracts.Command{Kind: "resource.refresh", ProjectID: a.projectID, SessionID: a.sessionID})
+	a.dispatch(contracts.RefreshResources{Action: contracts.ListResources, ProjectID: a.projectID, SessionID: a.sessionID})
 }
 
 func matchesResource(query string, parts ...string) bool {
@@ -239,7 +239,7 @@ func (a *App) mcpDraft() (contracts.MCPServerInput, error) {
 
 func (a *App) mcpSettings() {
 	search := a.capabilityToolbar("MCP servers", "Add MCP server", func() { a.editMCP(nil) }, a.openSettingsImport)
-	a.resourceDirectories(mcpProjectDirectory, search)
+	a.resourceDirectories(contracts.ToggleMCPProject, search)
 	ui.Dynamic(func() {
 		a.transcriptUpdates().Get()
 		query := search()
@@ -259,11 +259,11 @@ func (a *App) mcpSettings() {
 			a.resourceRow("mcp-"+server.ID, server.Name, detail, server.Enabled,
 				func() { a.editMCP(&server) },
 				func() {
-					a.dispatch(contracts.Command{Kind: "resource.mcp.toggle", ID: server.ID, Enabled: !server.Enabled})
+					a.dispatch(contracts.EditResource{Action: contracts.ToggleMCP, ID: server.ID, Enabled: !server.Enabled})
 				},
-				func() { a.confirmSettingsRemoval("mcp", server.ID, server.Name) },
+				func() { a.confirmMCPRemoval(server.ID, server.Name) },
 				func() {
-					textButton(tr("Test")).Label(tr("Test") + " " + server.Name).Disabled(server.Test.State == "testing").OnClick(func() { a.dispatch(contracts.Command{Kind: "resource.mcp.test", ID: server.ID}) })
+					textButton(tr("Test")).Label(tr("Test") + " " + server.Name).Disabled(server.Test.State == "testing").OnClick(func() { a.dispatch(contracts.EditResource{Action: contracts.TestMCP, ID: server.ID}) })
 				})
 			if server.Test.Error != "" {
 				ui.Text(server.Test.Error).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Readable(a.palette.Danger)))
@@ -386,7 +386,7 @@ func (a *App) mcpSettingsForm() {
 			s.setEditorError(err.Error())
 			return
 		}
-		a.saveResourceEditor(contracts.Command{Kind: "resource.mcp.save", Resource: &contracts.ResourceInput{MCP: &value}})
+		a.saveResourceEditor(contracts.EditResource{Action: contracts.SaveMCP, Resource: &contracts.ResourceInput{MCP: &value}})
 	})
 }
 
@@ -445,26 +445,27 @@ func (a *App) credentialKeys(key string, keys []string, removed *[]string) {
 
 // Editors stay open until their submitted command settles. Failed saves keep
 // their private draft, including credentials, out of the public snapshot.
-func (a *App) capabilityCommandFinished(command contracts.Command, err error) bool {
-	handledError := a.subagentCommandFinished(command, err)
+func (a *App) capabilityCommandFinished(operation contracts.Operation, err error) bool {
+	handledError := a.subagentCommandFinished(operation, err)
+	command, _ := operation.(contracts.EditResource)
 	s := &a.capabilityUI
-	if pending := s.editorPending; pending != nil && command.Kind == pending.Kind && command.Path == pending.Path && command.Enabled == pending.Enabled && reflect.DeepEqual(command.Resource, pending.Resource) {
+	if pending := s.editorPending; pending != nil && command.Action == pending.Action && command.Path == pending.Path && command.Enabled == pending.Enabled && reflect.DeepEqual(command.Resource, pending.Resource) {
 		s.editorPending = nil
 		s.setEditorError("")
 		if err != nil {
 			s.setEditorError(err.Error())
 			return true
 		}
-		switch command.Kind {
-		case "resource.mcp.save":
+		switch command.Action {
+		case contracts.SaveMCP:
 			resourceEditorVisibility(&s.mcpOpen).Set(false)
 			s.mcpEnv, s.mcpHeaders, s.mcpJSON = "", "", ""
-		case "resource.skill-root.toggle", "resource.hook-root.toggle", "resource.mcp-project.toggle":
+		case contracts.ToggleSkillRoot, contracts.ToggleHookRoot, contracts.ToggleMCPProject:
 			resourceEditorVisibility(&s.directoryOpen).Set(false)
 		}
 		return false
 	}
-	if command.Kind == "settings.update" && command.Settings != nil {
+	if command, ok := operation.(contracts.UpdateSettings); ok && command.Settings != nil {
 		if pending := s.pendingHookSave; pending != nil {
 			for _, rule := range command.Settings.Hooks {
 				if reflect.DeepEqual(rule, *pending) {
@@ -485,7 +486,7 @@ func (a *App) capabilityCommandFinished(command contracts.Command, err error) bo
 	return handledError
 }
 
-func (a *App) saveResourceEditor(command contracts.Command) {
+func (a *App) saveResourceEditor(command contracts.EditResource) {
 	s := &a.capabilityUI
 	if s.editorPending != nil {
 		return

@@ -12,15 +12,15 @@ func TestSessionCleanupRetriesOfflineUploadAfterForkDeletion(t *testing.T) {
 	home := t.TempDir()
 	core := openStorageTestCore(t, home)
 	t.Cleanup(func() { _ = core.Close() })
-	submit := func(c contracts.Command) {
+	submit := func(c contracts.Operation) {
 		t.Helper()
-		if err := core.Execute(t.Context(), c); err != nil {
+		if err := c.Apply(t.Context(), core); err != nil {
 			t.Fatal(err)
 		}
 	}
 	item := importCleanupAttachment(t, core)
 	original := core.storage.Directory()
-	submit(contracts.Command{Kind: "session.create", Name: "Original"})
+	submit(contracts.CreateSession{Name: "Original"})
 	id := core.state.Sessions[0].ID
 	core.mu.Lock()
 	err := core.ensureSessionDataLocked(id)
@@ -32,17 +32,17 @@ func TestSessionCleanupRetriesOfflineUploadAfterForkDeletion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	submit(contracts.Command{Kind: "storage.change", Path: filepath.Join(home, "new-root")})
+	submit(contracts.ChangeStorage{Path: filepath.Join(home, "new-root")})
 	if err := core.Close(); err != nil {
 		t.Fatal(err)
 	}
 	core = openStorageTestCore(t, home)
-	submit(contracts.Command{Kind: "session.branch", SessionID: id, Name: "Using original upload"})
+	submit(contracts.ForkSession{Action: contracts.ForkBranch, SessionID: id, Name: "Using original upload"})
 	fork := core.state.Sessions[0]
 	if fork.StorageRootID == item.StorageRootID {
 		t.Fatal("expected a cross-root branch")
 	}
-	submit(contracts.Command{Kind: "session.delete", ID: id})
+	submit(contracts.DeleteSession{ID: id})
 	waitSessionCleanup(t, core)
 	path := filepath.Join(original, "uploads", item.ID)
 	if _, err := os.Stat(path); err != nil {
@@ -52,7 +52,7 @@ func TestSessionCleanupRetriesOfflineUploadAfterForkDeletion(t *testing.T) {
 	if err := os.Rename(marker, marker+".offline"); err != nil {
 		t.Fatal(err)
 	}
-	submit(contracts.Command{Kind: "session.delete", ID: fork.ID})
+	submit(contracts.DeleteSession{ID: fork.ID})
 	waitSessionCleanup(t, core)
 	core.mu.Lock()
 	pending := core.pendingSessionCleanup[fork.ID].Attachments[item.ID]

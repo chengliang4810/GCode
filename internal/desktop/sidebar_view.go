@@ -314,7 +314,7 @@ func (a *App) sidebarSection(row sidebarRow) {
 // createNewSessionGroup adds an empty group titled with ZCode's default name;
 // the header's context menu renames it.
 func (a *App) createNewSessionGroup() {
-	a.dispatch(contracts.Command{Kind: "group.create", Text: a.t("New group")})
+	a.dispatch(contracts.CreateGroup{Text: a.t("New group")})
 }
 
 func (a *App) sidebarProjectRow(row sidebarRow) {

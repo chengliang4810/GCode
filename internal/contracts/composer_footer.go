@@ -97,19 +97,14 @@ type GitRequest struct {
 	Force bool         `json:"force"`
 }
 
-func IsComposerGitCommand(kind string) bool {
-	spec, ok := CommandSpecFor(kind)
-	return ok && spec.payload&payloadGit != 0
-}
-
-func (r GitRequest) Validate(kind string) error {
+func (r GitRequest) Validate(action GitRefAction) error {
 	if !r.Scope.Valid() {
 		return errors.New("repository scope is required")
 	}
-	if kind == "git.ref.switch" && strings.TrimSpace(r.Ref) == "" {
+	if action == GitSwitchRef && strings.TrimSpace(r.Ref) == "" {
 		return errors.New("a local repository ref is required")
 	}
-	if kind == "git.refs.load" && r.Ref != "" {
+	if action == GitListRefs && r.Ref != "" {
 		return errors.New("unexpected ref for list request")
 	}
 	return nil

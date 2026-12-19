@@ -54,14 +54,14 @@ func TestDesktopLocalMessageSendFeedback(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer core.Close()
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{
+			if err := core.SaveProvider(t.Context(), contracts.SaveProvider{Provider: &contracts.ProviderInput{
 				Provider: model.Provider{ID: "feedback", Name: "Send fixture", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "test"}}},
 			}}); err != nil {
 				t.Fatal(err)
 			}
 			sessionID := ""
 			if test.existing {
-				if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", Name: "Send feedback"}); err != nil {
+				if err := core.CreateSession(t.Context(), contracts.CreateSession{Name: "Send feedback"}); err != nil {
 					t.Fatal(err)
 				}
 				snapshot, err := core.Snapshot(t.Context())

@@ -72,13 +72,13 @@ func (s *State) performFileAction() {
 	if s.fileActionPending.Peek() != nil || s.closed.Load() {
 		return
 	}
-	command := contracts.Command{ID: s.fileActionID, ProjectID: s.ProjectID}
+	command := contracts.ChangeFile{ID: s.fileActionID, ProjectID: s.ProjectID}
 	switch s.fileAction {
 	case "rename":
-		command.Kind = "file.rename"
+		command.Action = contracts.FileRename
 		command.Name = strings.TrimSpace(s.fileActionName.Peek())
 	case "delete":
-		command.Kind = "file.delete"
+		command.Action = contracts.FileDelete
 	case "create", "mkdir":
 		base := ""
 		for _, f := range s.snapshot.Files {
@@ -88,7 +88,7 @@ func (s *State) performFileAction() {
 				break
 			}
 		}
-		command.Kind = "file.create"
+		command.Action = contracts.FileCreate
 		command.Path = path.Join(base, strings.TrimSpace(s.fileActionName.Peek()))
 		command.Enabled = s.fileAction == "mkdir"
 	default:
@@ -102,7 +102,7 @@ func (s *State) performFileAction() {
 	s.commandWithResult(command, func(err error) bool { return s.finishFileAction(&command, err) })
 }
 
-func (s *State) finishFileAction(command *contracts.Command, err error) bool {
+func (s *State) finishFileAction(command *contracts.ChangeFile, err error) bool {
 	if s.fileActionPending.Peek() != command {
 		return false
 	}

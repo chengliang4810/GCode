@@ -97,11 +97,11 @@ func TestGoalBudgetEditRestartAndResume(t *testing.T) {
 	if g == nil || g.Status != contracts.GoalBudgetLimited || g.TokensUsed != 8 || calls.Load() != 3 {
 		t.Fatalf("calls=%d goal=%+v", calls.Load(), g)
 	}
-	resume := contracts.Command{Kind: "goal.resume", SessionID: sid, ID: g.ID}
-	if err := core.Execute(t.Context(), resume); err == nil {
+	resume := contracts.UpdateGoal{Action: contracts.GoalResume, SessionID: sid, ID: g.ID}
+	if err := resume.Apply(t.Context(), core); err == nil {
 		t.Fatal("resumed with depleted budget")
 	}
-	edit := contracts.Command{Kind: "goal.edit", SessionID: sid, ID: g.ID, GoalEdit: &contracts.GoalEditInput{Objective: "Check local config", ExpectedRevision: g.Revision, TokenBudget: new(int64(400))}}
+	edit := contracts.UpdateGoal{Action: contracts.GoalEdit, SessionID: sid, ID: g.ID, GoalEdit: &contracts.GoalEditInput{Objective: "Check local config", ExpectedRevision: g.Revision, TokenBudget: new(int64(400))}}
 	home := filepath.Dir(filepath.Dir(core.storage.ConfigDirectory()))
 	if err := core.Close(); err != nil {
 		t.Fatal(err)
@@ -119,11 +119,11 @@ func TestGoalBudgetEditRestartAndResume(t *testing.T) {
 	if err != nil || state.Sessions[0].Goal.Status != contracts.GoalBudgetLimited || calls.Load() != 3 {
 		t.Fatalf("reopen %v, goal=%+v", err, state.Sessions[0].Goal)
 	}
-	if err := reopened.Execute(t.Context(), edit); err != nil {
+	if err := edit.Apply(t.Context(), reopened); err != nil {
 		t.Fatal(err)
 	}
 	state = waitSubagentState(t, reopened, runsFinished, sid)
-	if err := reopened.Execute(t.Context(), edit); err == nil {
+	if err := edit.Apply(t.Context(), reopened); err == nil {
 		t.Fatal("accepted stale revision")
 	}
 	if state.Sessions[0].Goal.Status != contracts.GoalComplete || calls.Load() != 5 {
@@ -167,14 +167,14 @@ func TestGoalInterruptionRequiresExplicitResume(t *testing.T) {
 	}
 	state, _ := core.Snapshot(t.Context())
 	sid := state.Sessions[0].ID
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "message.stop", SessionID: sid}); err != nil {
+	if err := core.StopMessage(t.Context(), contracts.StopMessage{SessionID: sid}); err != nil {
 		t.Fatal(err)
 	}
 	state = waitSubagentState(t, core, runsFinished, sid)
 	if state.Sessions[0].Goal.Status != contracts.GoalPaused || calls.Load() != 1 {
 		t.Fatal(state.Sessions[0].Goal)
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "message.retry", SessionID: sid}); err != nil {
+	if err := core.RetryMessage(t.Context(), contracts.RetryMessage{SessionID: sid}); err != nil {
 		t.Fatal(err)
 	}
 	state = waitSubagentState(t, core, runsFinished, sid)

@@ -15,7 +15,7 @@ func TestHookRuntimeCompactionConnectsModernMCP(t *testing.T) {
 	server := modernMCPFixture(t, &discovered, &called)
 	defer server.Close()
 	core, _ := resourceCore(t)
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(context.Background(), contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	state, err := core.Snapshot(context.Background())

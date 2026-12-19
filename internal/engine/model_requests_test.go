@@ -51,19 +51,19 @@ func TestModelRequestsAccountRetriesToolsModelsAndRestart(t *testing.T) {
 	core := open()
 	ctx := t.Context()
 	for _, provider := range []string{"A", "B"} {
-		if err := core.Execute(ctx, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{
+		if err := core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: model.Provider{
 			ID: provider, Name: "Frozen " + provider, Protocol: model.Chat, BaseURL: server.URL, Models: []model.Model{{ID: "family/model"}},
 		}}}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir(), Name: "Metering"}}); err != nil {
+	if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir(), Name: "Metering"}}); err != nil {
 		t.Fatal(err)
 	}
 	state, _ := core.Snapshot(ctx)
 	var sessionID string
 	for _, provider := range []string{"A", "B"} {
-		if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+		if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
 			ProjectID: state.Projects[0].ID, SessionID: sessionID, ModelID: provider + "/family/model", Text: "meter this turn",
 		}}); err != nil {
 			t.Fatal(err)
@@ -117,7 +117,7 @@ func TestModelRequestsAccountRetriesToolsModelsAndRestart(t *testing.T) {
 		ID: "A", Name: "Renamed later", Protocol: model.Chat, BaseURL: server.URL, Models: []model.Model{{ID: "family/model"}},
 	})
 	// A fork inherits text, never the original conversation's billable requests.
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.branch", SessionID: sessionID}); err != nil {
+	if err := core.ForkSession(ctx, contracts.ForkSession{Action: contracts.ForkBranch, SessionID: sessionID}); err != nil {
 		t.Fatal(err)
 	}
 	if err := core.Close(); err != nil {
@@ -154,7 +154,7 @@ func TestModelRequestsRetainPartialUsageOnCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer core.Close()
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", Name: "Partial"}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{Name: "Partial"}); err != nil {
 		t.Fatal(err)
 	}
 	state, _ := core.Snapshot(t.Context())

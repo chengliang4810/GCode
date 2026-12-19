@@ -125,21 +125,21 @@ func (a *App) saveMessageDraft(id, text string) {
 	}
 }
 
-func (a *App) executeCommand(cmd contracts.Command) error {
-	if cmd.Kind == "settings.update" && cmd.Settings != nil {
+func (a *App) executeOperation(cmd contracts.Operation) error {
+	if cmd, ok := cmd.(contracts.UpdateSettings); ok && cmd.Settings != nil {
 		return a.executeSettingsCommand(cmd)
 	}
-	if a.messageDrafts != nil && cmd.Kind == "message.send" && cmd.Send != nil && strings.HasPrefix(cmd.Send.RequestID, "primary:") {
+	if cmd, ok := cmd.(contracts.SendMessage); ok && a.messageDrafts != nil && cmd.Send != nil && strings.HasPrefix(cmd.Send.RequestID, "primary:") {
 		// The editor has already cleared the submitted text. Make that clear
 		// durable before the core can accept the request.
 		if err := a.messageDrafts.flush(); err != nil {
 			return fmt.Errorf("save desktop draft before sending: %w", err)
 		}
 	}
-	return a.service.Execute(a.ctx, cmd)
+	return cmd.Apply(a.ctx, a.service)
 }
 
-func (a *App) executeSettingsCommand(cmd contracts.Command) error {
+func (a *App) executeSettingsCommand(cmd contracts.UpdateSettings) error {
 	a.settingsWriteMu.Lock()
 	defer a.settingsWriteMu.Unlock()
 	settings := *cmd.Settings
@@ -150,7 +150,7 @@ func (a *App) executeSettingsCommand(cmd contracts.Command) error {
 		settings.Revision = a.settingsWriteRevision
 	}
 	cmd.Settings = &settings
-	if err := a.service.Execute(a.ctx, cmd); err != nil {
+	if err := a.service.UpdateSettings(a.ctx, cmd); err != nil {
 		return err
 	}
 	a.settingsWriteBase, a.settingsWriteRevision = base, settings.Revision+1

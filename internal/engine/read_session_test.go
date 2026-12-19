@@ -127,7 +127,7 @@ func TestReadSessionModelGetsMetadataBeforeItRequestsHistory(t *testing.T) {
 	}
 	storeTestMessage(t, core, target.ID, secret)
 	ref := contracts.PromptReference{Kind: "session", ID: target.ID, Label: target.Title}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+	if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
 		SessionID: source.ID, ModelID: "goal/model", Text: "Read the linked decision: " + ref.Markdown(),
 	}}); err != nil {
 		t.Fatal(err)

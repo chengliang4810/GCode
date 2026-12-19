@@ -41,10 +41,10 @@ func TestSessionTreePhoneBrowseSwitchAndFork(t *testing.T) {
 				t.Fatal(err)
 			}
 			index.Settings.General.ThreadNamingModel = "first-message"
-			if err = core.Execute(ctx, contracts.Command{Kind: "settings.update", Settings: &index.Settings}); err != nil {
+			if err = core.UpdateSettings(ctx, contracts.UpdateSettings{Settings: &index.Settings}); err != nil {
 				t.Fatal(err)
 			}
-			if err = core.Execute(ctx, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{ID: "tree", Name: "Local", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "local"}}}}}); err != nil {
+			if err = core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: model.Provider{ID: "tree", Name: "Local", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "local"}}}}}); err != nil {
 				t.Fatal(err)
 			}
 			id := source.ID
@@ -53,7 +53,7 @@ func TestSessionTreePhoneBrowseSwitchAndFork(t *testing.T) {
 				t.Fatal(err)
 			}
 			for i, question := range []string{"Read the project", "Explain the model", "Review the changes"} {
-				if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: id, ModelID: "tree/local", Text: question}}); err != nil {
+				if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{SessionID: id, ModelID: "tree/local", Text: question}}); err != nil {
 					t.Fatal(err)
 				}
 				for {

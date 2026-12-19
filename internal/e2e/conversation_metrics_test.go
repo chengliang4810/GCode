@@ -74,17 +74,17 @@ func TestDesktopLocalConversationMetricsPanels(t *testing.T) {
 			}
 			defer core.Close()
 			ctx := t.Context()
-			for _, command := range []contracts.Command{
-				{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{ID: "metrics", Name: "Metrics fixture", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "model"}}}}},
-				{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Detailed metrics"}},
+			for _, command := range []contracts.Operation{
+				contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: model.Provider{ID: "metrics", Name: "Metrics fixture", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "model"}}}}},
+				contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Detailed metrics"}},
 			} {
-				if err := core.Execute(ctx, command); err != nil {
+				if err := command.Apply(ctx, core); err != nil {
 					t.Fatal(err)
 				}
 			}
 			snapshot, _ := core.Snapshot(ctx)
 			requestID := "metrics-full"
-			if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{RequestID: requestID, ProjectID: snapshot.Projects[0].ID, ModelID: "metrics/model", Text: "Show full metrics"}}); err != nil {
+			if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{RequestID: requestID, ProjectID: snapshot.Projects[0].ID, ModelID: "metrics/model", Text: "Show full metrics"}}); err != nil {
 				t.Fatal(err)
 			}
 			snapshot, err = core.Snapshot(ctx)
@@ -369,14 +369,14 @@ func TestDesktopLocalConversationMetricsVisibility(t *testing.T) {
 			defer core.Close()
 			ctx, cancel := context.WithTimeout(context.Background(), stateTimeout)
 			defer cancel()
-			for _, command := range []contracts.Command{
-				{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{
+			for _, command := range []contracts.Operation{
+				contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: model.Provider{
 					ID: "metrics", Name: "Local fixture", Protocol: model.Chat, BaseURL: provider.URL,
 					Models: []model.Model{{ID: "model", ContextWindow: 200000}},
 				}}},
-				{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Metrics visibility"}},
+				contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Metrics visibility"}},
 			} {
-				if err := core.Execute(ctx, command); err != nil {
+				if err := command.Apply(ctx, core); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -385,7 +385,7 @@ func TestDesktopLocalConversationMetricsVisibility(t *testing.T) {
 				t.Fatal(err)
 			}
 			requestID := "metrics-failure"
-			if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+			if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
 				RequestID: requestID, ProjectID: snapshot.Projects[0].ID, ModelID: "metrics/model", Text: "Fail without usage",
 			}}); err != nil {
 				t.Fatal(err)

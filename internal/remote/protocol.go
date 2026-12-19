@@ -60,29 +60,6 @@ func Allows(have, need Scope) bool {
 	return ScopeRank(have) >= ScopeRank(need)
 }
 
-// Keep control devices on an explicit set of workspace actions. New command
-// kinds, including new host settings, never inherit control from the HTTP route.
-func commandScope(kind string) Scope {
-	switch kind {
-	case "session.create", "session.update", "session.rename", "session.branch", "session.sidechat",
-		"session.delete", "session.archive", "session.pin", "session.acknowledge", "session.storage.retry",
-		"session.reorder", "session.project.reorder", "group.create", "group.rename", "group.delete", "group.reorder",
-		"message.send", "message.stop", "message.retry", "request.answer", "attachment.release",
-		"queue.remove", "queue.steer", "queue.edit", "queue.move", "task.stop",
-		"project.create", "project.rename", "project.files.refresh", "project.delete",
-		"file.open", "file.save", "file.create", "file.rename", "file.delete",
-		"terminal.create", "terminal.input", "terminal.resize", "terminal.clear", "terminal.close",
-		"goal.set", "goal.replace", "goal.edit", "goal.pause", "goal.resume", "goal.clear",
-		"automation.run",
-		"resource.refresh", "resource.fileAgents.list", "resource.skill.preview", "catalog.retry":
-		return ScopeControl
-	}
-	if contracts.IsComposerGitCommand(kind) {
-		return ScopeControl
-	}
-	return ScopeAdmin
-}
-
 // ProtocolError is the typed body clients act on. The message is user-facing
 // and must stay actionable; it never carries a secret.
 type ProtocolError struct {

@@ -39,7 +39,7 @@ func remoteGitProject(t *testing.T) (*engine.Engine, contracts.Project) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
-	if err := core.Execute(ctx, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: root}}); err != nil {
+	if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: root}}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err := core.Snapshot(ctx)
@@ -51,7 +51,7 @@ func remoteGitProject(t *testing.T) (*engine.Engine, contracts.Project) {
 
 func TestRemoteGitHistoryUsesHostAndAuthentication(t *testing.T) {
 	host, project := remoteGitProject(t)
-	if err := host.Execute(t.Context(), contracts.Command{Kind: "session.create", ProjectID: project.ID}); err != nil {
+	if err := host.CreateSession(t.Context(), contracts.CreateSession{ProjectID: project.ID}); err != nil {
 		t.Fatal(err)
 	}
 	state, err := host.Snapshot(t.Context())

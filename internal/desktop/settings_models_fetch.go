@@ -56,7 +56,7 @@ func (a *App) fetchProviderModels(providerID string) {
 	state.fetchLoading = true
 	state.fetchVisibility().Set(true)
 	state.refreshFetch()
-	a.dispatch(contracts.Command{Kind: "provider.models.fetch", ID: providerID})
+	a.dispatch(contracts.FetchProviderModels{ID: providerID})
 }
 
 // Only consume a new terminal result for an explicitly opened dialog.

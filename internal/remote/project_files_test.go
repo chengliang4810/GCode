@@ -106,8 +106,8 @@ func TestRemoteProjectFileBrowserUsesRegisteredHostRootWithoutSession(t *testing
 	if err := os.WriteFile(filepath.Join(base, "outside.txt"), []byte("outside"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(t.Context(), contracts.Command{
-		Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: project},
+	if err := core.CreateProject(t.Context(), contracts.CreateProject{
+		ProjectCreate: &contracts.ProjectCreate{Path: project},
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -105,7 +105,7 @@ func (a *App) renderSessionRow(session contracts.Session, renameActive, selected
 			target := session
 			target.Pinned = pin
 			a.revealSidebarSession(target)
-			a.dispatch(contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: session.ID, Pinned: &pin}})
+			a.dispatch(contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: session.ID, Pinned: &pin}})
 		})
 		if len(a.state.SessionGroups) > 0 || session.GroupID != "" {
 			menu.Submenu(tr("Move to group"), func(menu *ui.Menu) {

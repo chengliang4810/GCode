@@ -196,8 +196,8 @@ func (a *App) restoreSessionView(id string) {
 		a.panelOpened = [3]uint64{1, 2, 3}
 	}
 }
-func (a *App) commandFinished(cmd contracts.Command, err error) {
-	if cmd.Kind == "queue.edit" && a.queueEditor.row.ID == cmd.ID && a.queueEditor.busy != nil {
+func (a *App) commandFinished(cmd contracts.Operation, err error) {
+	if cmd, ok := cmd.(contracts.EditQueuedMessage); ok && a.queueEditor.row.ID == cmd.ID && a.queueEditor.row.SessionID == cmd.SessionID && a.queueEditor.busy != nil {
 		d := &a.queueEditor
 		d.busy.Set(false)
 		if err != nil {
@@ -207,8 +207,9 @@ func (a *App) commandFinished(cmd contracts.Command, err error) {
 		}
 		return
 	}
-	if cmd.Send != nil && cmd.Send.ReplaceMessageID != "" {
-		if state := &a.messageEditor; state.requestID == cmd.Send.RequestID {
+	send, _ := cmd.(contracts.SendMessage)
+	if send.Send != nil && send.Send.ReplaceMessageID != "" {
+		if state := &a.messageEditor; state.requestID == send.Send.RequestID {
 			state.requestID = ""
 			if err == nil {
 				*state = messageEditorState{}
@@ -223,42 +224,7 @@ func (a *App) commandFinished(cmd contracts.Command, err error) {
 	if a.questionCommandFinished(cmd, err) {
 		return
 	}
-	editorHandledError := a.capabilityCommandFinished(cmd, err)
-	a.modelSettingsCommandFinished(cmd, err)
-	a.settingsImportCommandFinished(cmd, err)
-	a.providerImportCommandFinished(cmd, err)
-	if a.branchCommandFinished(cmd, err) {
-		return
-	}
-	primaryCurrent := false
-	if cmd.Kind == "message.send" && cmd.Send != nil {
-		if pending, ok := a.pendingSends[cmd.Send.SessionID]; ok && pending.RequestID == cmd.Send.RequestID {
-			primaryCurrent = cmd.Send.SessionID != "" || pending.DraftEpoch == a.draftEpoch
-			if err == nil && primaryCurrent && cmd.Send.SessionID == "" {
-				a.composerControls.planDraft = false
-			}
-			delete(a.pendingSends, cmd.Send.SessionID)
-		}
-	}
-	if a.projectCommandFinished(cmd, err) {
-		return
-	}
-	if err != nil && cmd.Kind == "session.update" && cmd.Session != nil && a.sidebarUI.revealID == cmd.Session.ID {
-		a.sidebarUI.revealID, a.sidebarUI.revealGroup = "", ""
-	}
-	if a.composerFooterGitCommandFinished(cmd, err) {
-		return
-	}
-	if a.integrationCommandFinished(cmd, err) {
-		return
-	}
-	if a.sideCommandFinished(cmd, err) {
-		return
-	}
-	if cmd.Kind == "message.send" && cmd.Send != nil && (!primaryCurrent || cmd.Send.SessionID != "" && !a.hasSession(cmd.Send.SessionID)) {
-		return
-	}
-	if cmd.Kind == "settings.update" {
+	if _, ok := cmd.(contracts.UpdateSettings); ok {
 		if a.settingsPending > 0 {
 			a.settingsPending--
 		}
@@ -270,7 +236,42 @@ func (a *App) commandFinished(cmd contracts.Command, err error) {
 			a.refreshBackground()
 		}
 	}
-	if cmd.Kind == "session.acknowledge" {
+	editorHandledError := a.capabilityCommandFinished(cmd, err)
+	a.modelSettingsCommandFinished(cmd, err)
+	a.settingsImportCommandFinished(cmd, err)
+	a.providerImportCommandFinished(cmd, err)
+	if a.branchCommandFinished(cmd, err) {
+		return
+	}
+	primaryCurrent := false
+	if send.Send != nil {
+		if pending, ok := a.pendingSends[send.Send.SessionID]; ok && pending.RequestID == send.Send.RequestID {
+			primaryCurrent = send.Send.SessionID != "" || pending.DraftEpoch == a.draftEpoch
+			if err == nil && primaryCurrent && send.Send.SessionID == "" {
+				a.composerControls.planDraft = false
+			}
+			delete(a.pendingSends, send.Send.SessionID)
+		}
+	}
+	if a.projectCommandFinished(cmd, err) {
+		return
+	}
+	if cmd, ok := cmd.(contracts.UpdateSession); ok && err != nil && cmd.Session != nil && a.sidebarUI.revealID == cmd.Session.ID {
+		a.sidebarUI.revealID, a.sidebarUI.revealGroup = "", ""
+	}
+	if a.composerFooterGitCommandFinished(cmd, err) {
+		return
+	}
+	if a.integrationCommandFinished(cmd, err) {
+		return
+	}
+	if a.sideCommandFinished(cmd, err) {
+		return
+	}
+	if send.Send != nil && (!primaryCurrent || send.Send.SessionID != "" && !a.hasSession(send.Send.SessionID)) {
+		return
+	}
+	if _, ok := cmd.(contracts.AcknowledgeSession); ok {
 		// Clearing a seen failure is bookkeeping the user never asked for: a
 		// host that cannot settle it must not interrupt with an error.
 		return
@@ -282,11 +283,11 @@ func (a *App) commandFinished(cmd contracts.Command, err error) {
 		a.setError(a.t("Settings changed elsewhere. Review the latest settings and try again."))
 		return
 	}
-	if cmd.Send == nil || a.localSendByRequest(cmd.Send.RequestID) == nil {
+	if send.Send == nil || a.localSendByRequest(send.Send.RequestID) == nil {
 		a.setError(err.Error())
 	}
-	if cmd.Kind == "message.send" && cmd.Send != nil {
-		req := cmd.Send
+	if send.Send != nil {
+		req := send.Send
 		text := req.Text
 		for i := len(req.Annotations) - 1; i >= 0; i-- {
 			text = strings.TrimSuffix(text, "\n\n"+req.Annotations[i].Link())
@@ -299,7 +300,7 @@ func (a *App) commandFinished(cmd contracts.Command, err error) {
 			a.launchingNewSession = false
 			projectID := req.ProjectID
 			if projectID == "" {
-				projectID = cmd.ProjectID
+				projectID = send.ProjectID
 			}
 			if req.Checkout != nil && a.sessionID == "" && a.projectID == projectID {
 				a.ensureComposerFooterRefs(true)
@@ -351,7 +352,7 @@ func (a *App) modelChanged() {
 	}
 	if a.sessionID != "" {
 		model, reasoning := a.modelID, a.reasoning
-		a.dispatch(contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: a.sessionID, ModelID: &model, ReasoningLevel: &reasoning}})
+		a.dispatch(contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: a.sessionID, ModelID: &model, ReasoningLevel: &reasoning}})
 	}
 }
 

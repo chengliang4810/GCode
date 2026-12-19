@@ -75,7 +75,7 @@ func TestProjectFileOpenMarksRenderableFileAsPreview(t *testing.T) {
 	}
 	refreshProjectFilesForTest(t, core)
 	fileID := session.ProjectID + ":index.html"
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "file.open", ID: fileID}); err != nil {
+	if err := core.ChangeFile(t.Context(), contracts.ChangeFile{Action: contracts.FileOpen, ID: fileID}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err := core.Snapshot(t.Context())
@@ -97,7 +97,7 @@ func TestProjectFileOpenMarksBinaryForExternalApplication(t *testing.T) {
 	}
 	refreshProjectFilesForTest(t, core)
 	fileID := session.ProjectID + ":unknown.custom"
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "file.open", ID: fileID}); err != nil {
+	if err := core.ChangeFile(t.Context(), contracts.ChangeFile{Action: contracts.FileOpen, ID: fileID}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err := core.Snapshot(t.Context())

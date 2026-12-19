@@ -46,7 +46,7 @@ func TestSessionBackgroundTaskPanelLifecycle(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	for range 2 {
-		if err := core.Execute(ctx, contracts.Command{Kind: "session.create"}); err != nil {
+		if err := core.CreateSession(ctx, contracts.CreateSession{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -102,10 +102,10 @@ func TestSessionBackgroundTaskPanelLifecycle(t *testing.T) {
 	if err != nil || len(snapshot.BackgroundTasks) != 0 {
 		t.Fatalf("task leaked into unrelated conversation: %+v, %v", snapshot.BackgroundTasks, err)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "task.stop", SessionID: other.ID, ID: id}); err == nil {
+	if err := core.StopTask(ctx, contracts.StopTask{SessionID: other.ID, ID: id}); err == nil {
 		t.Fatal("another conversation stopped the task")
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "task.stop", SessionID: session.ID, ID: id}); err != nil {
+	if err := core.StopTask(ctx, contracts.StopTask{SessionID: session.ID, ID: id}); err != nil {
 		t.Fatal(err)
 	}
 	stopped := waitFor("killed")
@@ -118,7 +118,7 @@ func TestSessionDeleteCleanupStopsOnlyOwnedBackgroundTasks(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
 	for range 2 {
-		if err := core.Execute(context.Background(), contracts.Command{Kind: "session.create"}); err != nil {
+		if err := core.CreateSession(context.Background(), contracts.CreateSession{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -139,7 +139,7 @@ func TestSessionDeleteCleanupStopsOnlyOwnedBackgroundTasks(t *testing.T) {
 	core.sessionHookOnce[deleted.ID], core.sessionHookOnce[other.ID] = &agent.HookOnceState{}, &agent.HookOnceState{}
 	core.sessionStarted[deleted.ID], core.sessionStarted[other.ID] = true, true
 	core.mu.Unlock()
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "session.delete", ID: deleted.ID}); err != nil {
+	if err := core.DeleteSession(context.Background(), contracts.DeleteSession{ID: deleted.ID}); err != nil {
 		t.Fatal(err)
 	}
 	core.mu.Lock()
@@ -172,7 +172,7 @@ func TestSessionDeleteCleanupStopsOnlyOwnedBackgroundTasks(t *testing.T) {
 func TestSessionDeletePersistenceFailureKeepsBackgroundOwner(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(context.Background(), contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	session := core.state.Sessions[0]
@@ -203,7 +203,7 @@ func TestSessionDeletePersistenceFailureKeepsBackgroundOwner(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "session.delete", ID: session.ID}); err == nil {
+	if err := core.DeleteSession(context.Background(), contracts.DeleteSession{ID: session.ID}); err == nil {
 		t.Fatal("delete succeeded without saving the index")
 	}
 	waitSessionCleanup(t, core)
@@ -228,7 +228,7 @@ func TestHostCloseWaitsForDetachedSessionOwnerCleanup(t *testing.T) {
 	defer core.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(ctx, contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	session := core.state.Sessions[0]
@@ -244,7 +244,7 @@ func TestHostCloseWaitsForDetachedSessionOwnerCleanup(t *testing.T) {
 	owner.cleanup = func() { close(entered); <-release; cleanup() }
 	core.mu.Unlock()
 	deleted := make(chan error, 1)
-	go func() { deleted <- core.Execute(ctx, contracts.Command{Kind: "session.delete", ID: session.ID}) }()
+	go func() { deleted <- core.DeleteSession(ctx, contracts.DeleteSession{ID: session.ID}) }()
 	select {
 	case err := <-deleted:
 		if err != nil {
@@ -290,7 +290,7 @@ func TestHostCloseWaitsForDetachedSessionOwnerCleanup(t *testing.T) {
 func TestSessionDeleteRemovesStoredBodyAndSessionState(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(context.Background(), contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	session := core.state.Sessions[0]
@@ -305,7 +305,7 @@ func TestSessionDeleteRemovesStoredBodyAndSessionState(t *testing.T) {
 	if _, err := os.Stat(body); err != nil {
 		t.Fatalf("conversation body missing before deletion: %v", err)
 	}
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "session.delete", ID: session.ID}); err != nil {
+	if err := core.DeleteSession(context.Background(), contracts.DeleteSession{ID: session.ID}); err != nil {
 		t.Fatal(err)
 	}
 	waitSessionCleanup(t, core)

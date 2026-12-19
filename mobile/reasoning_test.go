@@ -96,16 +96,25 @@ func TestExistingComposerSendsReasoningUpdateAndFollowsHostProjection(t *testing
 		state.Models = reasoningTestCatalog()
 		state.Sessions[0].ModelID = "provider/first"
 		state.Sessions[0].ReasoningLevel = "low"
-		submissions := make(chan contracts.Command, 1)
+		submissions := make(chan contracts.UpdateSession, 1)
 		accept := make(chan struct{}, 1)
 		defer close(accept)
 		host := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var body contracts.CommandSubmission
+			var body struct {
+				CommandID string
+				Command   struct {
+					Kind string
+					contracts.UpdateSession
+				}
+			}
 			if r.Method != http.MethodPost || r.URL.Path != "/v1/commands" || json.NewDecoder(r.Body).Decode(&body) != nil {
 				http.Error(w, "unexpected request", http.StatusBadRequest)
 				return
 			}
-			submissions <- body.Command
+			if body.Command.Kind != "session.update" {
+				t.Errorf("unexpected request: %s", body.Command.Kind)
+			}
+			submissions <- body.Command.UpdateSession
 			select {
 			case <-accept:
 				writeCommandAccepted(w, body.CommandID)
@@ -128,9 +137,9 @@ func TestExistingComposerSendsReasoningUpdateAndFollowsHostProjection(t *testing
 		clickComposerChoice(t, tt, ui.RoleRadio, "High", false)
 		command := <-submissions
 		change := command.Session
-		if command.Kind != "session.update" || change == nil || change.ID != a.openSession ||
+		if change == nil || change.ID != a.openSession ||
 			change.ModelID != nil || change.ReasoningLevel == nil || *change.ReasoningLevel != "High" {
-			t.Fatalf("unexpected reasoning update: kind=%q session=%+v", command.Kind, change)
+			t.Fatalf("unexpected reasoning update: %+v", change)
 		}
 		if state.Sessions[0].ReasoningLevel != "low" || !tt.HasText("Low") {
 			t.Fatal("the client changed its projection before a host frame")

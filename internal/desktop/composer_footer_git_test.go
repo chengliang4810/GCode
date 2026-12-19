@@ -16,7 +16,6 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/i18n"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -109,7 +108,7 @@ func footerGitClick(t *testing.T, a *App, tt *ui.Tester, label string) {
 	if err := tt.Click(label); err != nil {
 		t.Fatal(err)
 	}
-	if a.win == nil && a.footerGit.Scope.Valid() {
+	if a.jobs == nil && a.footerGit.Scope.Valid() {
 		resource := a.state.RepoRefs[a.footerGit.Scope.Key()]
 		if resource.State == contracts.LoadLoading || resource.Switching != "" {
 			settleGit(t, a)
@@ -440,7 +439,7 @@ func TestComposerFooterRefreshDoesNotDuplicateInFlightOperation(t *testing.T) {
 	for _, switching := range []bool{false, true} {
 		t.Run(fmt.Sprint(switching), func(t *testing.T) {
 			a := footerGitTestApp(t)
-			holdSendJobs(t, a)
+			holdDesktopJobs(t, a)
 			scope := a.footerGit.Scope
 			resource := a.state.RepoRefs[scope.Key()]
 			resource.State = contracts.LoadLoading
@@ -460,8 +459,8 @@ func TestComposerFooterRefreshDoesNotDuplicateInFlightOperation(t *testing.T) {
 
 func TestComposerFooterRefreshWaitsForQueuedRequestSnapshot(t *testing.T) {
 	a := footerGitTestApp(t)
-	a.win = &mygo.Window{}
-	defer func() { a.win = nil }()
+	a.jobs = make(chan appJob, 128)
+	defer func() { a.jobs = nil }()
 	a.footerGit.Requested = false
 	a.ensureComposerFooterRefs(false)
 	command := <-a.jobs
@@ -469,7 +468,7 @@ func TestComposerFooterRefreshWaitsForQueuedRequestSnapshot(t *testing.T) {
 	if len(a.jobs) != 0 {
 		t.Fatal("menu open duplicated a refresh still waiting in the service queue")
 	}
-	a.composerFooterGitCommandFinished(command.Command, nil)
+	a.composerFooterGitCommandFinished(command.Operation, nil)
 	a.ensureComposerFooterRefs(true)
 	if len(a.jobs) != 0 {
 		t.Fatal("command receipt was mistaken for an updated repository snapshot")
@@ -543,8 +542,8 @@ func TestComposerFooterRefreshKeepsCurrentKeyboardRow(t *testing.T) {
 
 func TestComposerFooterCachedRowsStayVisibleWhileRefreshIsQueuedLoadingOrFailed(t *testing.T) {
 	a := footerGitTestApp(t)
-	a.win = &mygo.Window{}
-	defer func() { a.win = nil }()
+	a.jobs = make(chan appJob, 128)
+	defer func() { a.jobs = nil }()
 	tt := footerGitTester(a)
 	footerGitClick(t, a, tt, "Select ref")
 	if len(a.jobs) != 1 {
@@ -585,8 +584,8 @@ func TestComposerFooterCachedRowsStayVisibleWhileRefreshIsQueuedLoadingOrFailed(
 
 func TestComposerFooterRefreshPreservesNavigatedCursorByRefName(t *testing.T) {
 	a := footerGitTestApp(t)
-	a.win = &mygo.Window{}
-	defer func() { a.win = nil }()
+	a.jobs = make(chan appJob, 128)
+	defer func() { a.jobs = nil }()
 	a.footerGit.Kind = contracts.CheckoutNew
 	tt := footerGitTester(a)
 	footerGitClick(t, a, tt, "Select ref")
@@ -614,8 +613,8 @@ func TestComposerFooterCachedSelectionWaitsForRefreshBeforeSwitching(t *testing.
 	for _, removed := range []bool{false, true} {
 		t.Run(fmt.Sprint(removed), func(t *testing.T) {
 			a := footerGitTestApp(t)
-			a.win = &mygo.Window{}
-			defer func() { a.win = nil }()
+			a.jobs = make(chan appJob, 128)
+			defer func() { a.jobs = nil }()
 			tt := footerGitTester(a)
 			footerGitClick(t, a, tt, "Select ref")
 			footerGitClick(t, a, tt, "Ref feature/search")
@@ -638,7 +637,7 @@ func TestComposerFooterCachedSelectionWaitsForRefreshBeforeSwitching(t *testing.
 				t.Fatal("completed refresh retained a pending selection")
 			}
 			refresh := <-a.jobs
-			if refresh.Kind != "git.refs.load" {
+			if cmd, ok := refresh.Operation.(contracts.ChangeGitRef); !ok || cmd.Action != contracts.GitListRefs {
 				t.Fatal("first operation was not the refresh")
 			}
 			if removed {
@@ -651,7 +650,7 @@ func TestComposerFooterCachedSelectionWaitsForRefreshBeforeSwitching(t *testing.
 				t.Fatal("completed refresh did not release the chosen branch switch")
 			}
 			switchCommand := <-a.jobs
-			if switchCommand.Kind != "git.ref.switch" || switchCommand.Git.Ref != "feature/search" {
+			if cmd, ok := switchCommand.Operation.(contracts.ChangeGitRef); !ok || cmd.Action != contracts.GitSwitchRef || cmd.Git.Ref != "feature/search" {
 				t.Fatalf("wrong deferred operation: %+v", switchCommand)
 			}
 		})
@@ -660,10 +659,10 @@ func TestComposerFooterCachedSelectionWaitsForRefreshBeforeSwitching(t *testing.
 
 func TestComposerFooterFailedCheckoutRestoresDraftAndRefreshes(t *testing.T) {
 	a := footerGitTestApp(t)
-	holdSendJobs(t, a)
+	holdDesktopJobs(t, a)
 	a.pendingNew = true
 	a.pendingSends = map[string]primaryPendingSend{"": {RequestID: "stale-selection", DraftEpoch: a.draftEpoch}}
-	command := contracts.Command{Kind: "message.send", ProjectID: a.projectID, Send: &contracts.SendRequest{
+	command := contracts.SendMessage{ProjectID: a.projectID, Send: &contracts.SendRequest{
 		RequestID: "stale-selection", Text: "Keep this draft", Attachments: []contracts.Attachment{{Name: "draft.txt"}},
 		Checkout: &contracts.CheckoutPlan{Kind: contracts.CheckoutCurrent, Branch: "old"},
 	}}
@@ -674,7 +673,7 @@ func TestComposerFooterFailedCheckoutRestoresDraftAndRefreshes(t *testing.T) {
 	if len(a.jobs) != 1 {
 		t.Fatalf("jobs=%d", len(a.jobs))
 	}
-	if job := <-a.jobs; job.Kind != "git.refs.load" || !job.Git.Force {
+	if cmd, ok := (<-a.jobs).Operation.(contracts.ChangeGitRef); !ok || cmd.Action != contracts.GitListRefs || !cmd.Git.Force {
 		t.Fatal("failed checkout did not refresh repository refs")
 	}
 }
@@ -692,7 +691,7 @@ func TestComposerFooterScopeAndGenerationRejectLateSwitch(t *testing.T) {
 	if plan := a.composerFooterCheckoutPlan(); plan.Branch != "" || plan.Kind != contracts.CheckoutCurrent {
 		t.Fatalf("display-only held ref escaped into new project plan: %+v", plan)
 	}
-	a.composerFooterGitCommandFinished(contracts.Command{Kind: "git.ref.switch", Version: oldSequence, Git: &contracts.GitRequest{Scope: oldScope}}, errors.New("late old project failure"))
+	a.composerFooterGitCommandFinished(contracts.ChangeGitRef{Action: contracts.GitSwitchRef, Version: oldSequence, Git: &contracts.GitRequest{Scope: oldScope}}, errors.New("late old project failure"))
 	if a.footerGit.SwitchError != "" {
 		t.Fatal("old project command overwrote the current menu")
 	}
@@ -743,7 +742,7 @@ func TestComposerFooterRefSearchFiltersBeforeSourceCap(t *testing.T) {
 	for _, row := range resource.Rows {
 		a.state.Projects[0].Branches = append(a.state.Projects[0].Branches, row.Name)
 	}
-	holdSendJobs(t, a)
+	holdDesktopJobs(t, a)
 	a.syncComposerFooterGit()
 	a.footerGit.Kind = contracts.CheckoutNew
 	tt := footerGitTester(a)
@@ -754,7 +753,7 @@ func TestComposerFooterRefSearchFiltersBeforeSourceCap(t *testing.T) {
 	job := <-a.jobs
 	resource.Generation++
 	applyFooterRefs(a, a.footerGit.Scope, resource)
-	a.commandFinished(job.Command, nil)
+	a.commandFinished(job.Operation, nil)
 	tt.Frame()
 
 	if !tt.HasText("Showing 300 of 305 refs") {
@@ -777,7 +776,7 @@ func TestComposerFooterRefRankingAndReopenKeepsSelectedKeyboardRow(t *testing.T)
 	resource.Rows = []contracts.RepoRef{{Name: "feature/topic"}, {Name: "topic-one"}, {Name: "TOPIC-two"}, {Name: "main", Current: true}}
 	a.state.RepoRefs[a.footerGit.Scope.Key()] = resource
 	a.state.Projects[0].Branches = []string{"feature/topic", "topic-one", "TOPIC-two", "main"}
-	holdSendJobs(t, a)
+	holdDesktopJobs(t, a)
 	a.syncComposerFooterGit()
 	rows := footerFilteredRefs(resource, " TOPIC ")
 	if len(rows) != 3 || rows[0].Name != "topic-one" || rows[1].Name != "TOPIC-two" || rows[2].Name != "feature/topic" {
@@ -792,7 +791,7 @@ func TestComposerFooterRefRankingAndReopenKeepsSelectedKeyboardRow(t *testing.T)
 	job := <-a.jobs
 	resource.Generation++
 	applyFooterRefs(a, a.footerGit.Scope, resource)
-	a.commandFinished(job.Command, nil)
+	a.commandFinished(job.Operation, nil)
 	tt.Frame()
 
 	if a.footerGit.Cursor != 2 {

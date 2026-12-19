@@ -16,7 +16,7 @@ func TestGlobalAgentSettingsControlRuntimeDiscovery(t *testing.T) {
 	home, plain, project := t.TempDir(), t.TempDir(), t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	configRoot := filepath.Join(home, ".gcode")
+	var configRoot string
 	const agentFile = "agents/review.md"
 	const agentBody = "GLOBAL_REVIEW_BODY"
 	const agentText = "---\nname: shared-review\ndescription: Global reviewer\ntools: [Read]\ndisallowedTools: [Bash]\n---\n" + agentBody
@@ -28,6 +28,7 @@ func TestGlobalAgentSettingsControlRuntimeDiscovery(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		configRoot = store.ConfigDirectory()
 		if seed {
 			writeAgentFile(t, configRoot, agentFile, agentText)
 			writeAgentFile(t, configRoot, "agents/ignored.txt", "Ignored file")
@@ -52,9 +53,9 @@ func TestGlobalAgentSettingsControlRuntimeDiscovery(t *testing.T) {
 		}
 		return state.UserResources.GlobalAgents
 	}
-	command := func(kind, id string, enabled bool) {
+	command := func(op contracts.Operation) {
 		t.Helper()
-		if err := core.Execute(t.Context(), contracts.Command{Kind: kind, ID: id, Enabled: enabled}); err != nil {
+		if err := op.Apply(t.Context(), core); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -102,18 +103,18 @@ func TestGlobalAgentSettingsControlRuntimeDiscovery(t *testing.T) {
 	}
 	assertRuntime(project, "PROJECT_REVIEW_BODY", "")
 
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "resource.global-agent.toggle", ID: "unknown"}); err == nil {
+	if err := core.EditResource(t.Context(), contracts.EditResource{Action: contracts.ToggleGlobalAgent, ID: "unknown"}); err == nil {
 		t.Fatal("accepted a toggle for an undiscovered global agent")
 	}
-	command("resource.global-agent.toggle", item.ID, false)
+	command(contracts.EditResource{Action: contracts.ToggleGlobalAgent, ID: item.ID, Enabled: false})
 	assertRuntime(plain, "", "")
 	assertRuntime(project, "PROJECT_REVIEW_BODY", "")
-	command("resource.global-agents.toggle", "", false)
+	command(contracts.EditResource{Action: contracts.ToggleGlobalAgents, ID: "", Enabled: false})
 
 	const secondFile = "agents/second.md"
 	const secondBody = "SECOND_GLOBAL_BODY"
 	writeAgentFile(t, configRoot, secondFile, secondBody)
-	command("resource.refresh", "", false)
+	command(contracts.RefreshResources{Action: contracts.ListResources})
 	assertPreferences := func() {
 		t.Helper()
 		state := snapshot()
@@ -131,9 +132,9 @@ func TestGlobalAgentSettingsControlRuntimeDiscovery(t *testing.T) {
 	core, store = open(false)
 	assertPreferences()
 	assertRuntime(plain, "", "")
-	command("resource.global-agents.toggle", "", true)
+	command(contracts.EditResource{Action: contracts.ToggleGlobalAgents, ID: "", Enabled: true})
 	assertRuntime(plain, "", secondBody)
-	command("resource.global-agent.toggle", item.ID, true)
+	command(contracts.EditResource{Action: contracts.ToggleGlobalAgent, ID: item.ID, Enabled: true})
 	assertRuntime(plain, agentBody, secondBody)
 	assertRuntime(project, "PROJECT_REVIEW_BODY", secondBody)
 	if data, err := os.ReadFile(filepath.Join(configRoot, agentFile)); err != nil || string(data) != agentText {
@@ -144,7 +145,7 @@ func TestGlobalAgentSettingsControlRuntimeDiscovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeAgentFile(t, configRoot, agentFile, strings.Replace(agentText, "Global reviewer", "Updated reviewer", 1))
-	command("resource.refresh", "", false)
+	command(contracts.RefreshResources{Action: contracts.ListResources})
 	if state := snapshot(); state.Disabled || len(state.Items) != 1 || state.Items[0].ID != item.ID || state.Items[0].Description != "Updated reviewer" || state.Items[0].Disabled {
 		t.Fatalf("refreshed global agents = %+v", state)
 	}

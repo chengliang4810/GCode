@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"gcode/internal/applog"
@@ -104,10 +105,10 @@ func (e *Engine) activeAutomationIndexes() []int {
 // record plus an interval re-arm. Each site therefore names its own kind; the
 // kind is what carries the domain set to subscribers (see patch.go).
 
-func (e *Engine) automationCommandLocked(command contracts.Command) error {
+func (e *Engine) editAutomationLocked(command contracts.EditAutomation) error {
 	i := e.automationIndex(command.ID)
-	switch command.Kind {
-	case "automation.save":
+	switch command.Action {
+	case contracts.SaveAutomation:
 		a := *command.Automation
 		a.Name, a.Prompt = strings.TrimSpace(a.Name), strings.TrimSpace(a.Prompt)
 		if a.Name == "" || a.Prompt == "" {
@@ -161,7 +162,7 @@ func (e *Engine) automationCommandLocked(command contracts.Command) error {
 		} else {
 			e.state.Automations[i] = a
 		}
-	case "automation.toggle":
+	case contracts.ToggleAutomation:
 		if i < 0 {
 			return errors.New("automation not found")
 		}
@@ -172,7 +173,7 @@ func (e *Engine) automationCommandLocked(command contracts.Command) error {
 			return err
 		}
 		a.NextAt = next
-	case "automation.delete":
+	case contracts.DeleteAutomation:
 		if i < 0 {
 			return errors.New("automation not found")
 		}
@@ -181,27 +182,6 @@ func (e *Engine) automationCommandLocked(command contracts.Command) error {
 		}
 		e.state.Automations = slices.Delete(e.state.Automations, i, i+1)
 		e.state.AutomationRuns = slices.DeleteFunc(e.state.AutomationRuns, func(r contracts.AutomationRun) bool { return r.AutomationID == command.ID })
-	case "automation.run", "automation.fire":
-		if i < 0 {
-			return errors.New("automation not found")
-		}
-		if command.Kind == "automation.fire" {
-			a := e.state.Automations[i]
-			if !a.Enabled || a.NextAt.IsZero() || a.NextAt.After(time.Now()) || e.automationBusy(a.ID) {
-				return nil
-			}
-			if e.automationSlotTakenLocked(a, a.NextAt) {
-				// The repeated wall clock after a fall back is the slot that just
-				// ran; move past it instead of running the prompt a second time.
-				if next, err := nextAutomation(a, a.NextAt); err != nil {
-					e.degradeAutomationLocked(&e.state.Automations[i], err)
-				} else {
-					e.state.Automations[i].NextAt = next
-				}
-				break
-			}
-		}
-		return e.fireAutomationLocked(i, time.Now())
 	default:
 		return errors.New("unknown automation command")
 	}
@@ -209,7 +189,7 @@ func (e *Engine) automationCommandLocked(command contracts.Command) error {
 		return err
 	}
 	// Cancellation is a side effect, performed only after the pause is durable.
-	if command.Kind == "automation.toggle" && !command.Enabled {
+	if command.Action == contracts.ToggleAutomation && !command.Enabled {
 		for _, r := range e.state.AutomationRuns {
 			if r.AutomationID == command.ID && r.Status == "running" {
 				if run := e.runs[r.SessionID]; run != nil && slices.ContainsFunc(e.state.Runs, func(record contracts.Run) bool {
@@ -406,7 +386,7 @@ func (e *Engine) fireDueAutomations(now time.Time) {
 	for _, job := range due {
 		id := job.ID
 		// The normal command transaction provides rollback on storage failure.
-		if err := e.executeCommand(e.background, contracts.Command{Kind: "automation.fire", ID: id}, nil); err != nil {
+		if err := e.runAutomation(e.background, id, true); err != nil {
 			if strings.Contains(err.Error(), "concurrency limit") || strings.Contains(err.Error(), "session is busy") {
 				continue
 			}
@@ -595,3 +575,34 @@ func wallClock(t time.Time) time.Time {
 }
 
 func sameWallClock(a, b time.Time) bool { return wallClock(a).Equal(wallClock(b)) }
+
+func (e *Engine) runAutomation(ctx context.Context, id string, scheduled bool) error {
+	return e.mutate(ctx, mutationScope{}, func(tx *mutation) error {
+		i := e.automationIndex(id)
+
+		if i < 0 {
+			return errors.New("automation not found")
+		}
+		if scheduled {
+			a := e.state.Automations[i]
+			if !a.Enabled || a.NextAt.IsZero() || a.NextAt.After(time.Now()) || e.automationBusy(a.ID) {
+				return nil
+			}
+			if e.automationSlotTakenLocked(a, a.NextAt) {
+				// The repeated wall clock after a fall back is the slot that just
+				// ran; move past it instead of running the prompt a second time.
+				if next, err := nextAutomation(a, a.NextAt); err != nil {
+					e.degradeAutomationLocked(&e.state.Automations[i], err)
+				} else {
+					e.state.Automations[i].NextAt = next
+				}
+				if err := e.persistLocked(); err != nil {
+					return err
+				}
+				e.publishLocked(contracts.Event{Kind: "automation.definitions.changed"})
+				return nil
+			}
+		}
+		return e.fireAutomationLocked(i, time.Now())
+	})
+}

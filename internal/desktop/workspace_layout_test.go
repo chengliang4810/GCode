@@ -210,16 +210,15 @@ func TestDeletedProjectDropsItsLayout(t *testing.T) {
 func TestLayoutIsWrittenOncePerChange(t *testing.T) {
 	a := testApp(t)
 	secondID := a.state.Sessions[1].ID
-	recorder := &recordingService{Service: a.service}
-	a.service = recorder
+	holdDesktopJobs(t, a)
 	tt := ui.NewTester(a.View, 1600, 880)
 	a.sidebar = false
 	tt.Frame()
 	a.selectSession(a.state.Sessions[0].ID)
 	writes := func() int {
 		count := 0
-		for _, command := range recorder.executed {
-			if command.Kind == "settings.update" {
+		for _, command := range queuedOperations[contracts.UpdateSettings](a) {
+			if command.Settings != nil {
 				count++
 			}
 		}
@@ -519,7 +518,7 @@ func TestArchivedConversationKeepsItsLeaf(t *testing.T) {
 	app := testApp(t)
 	firstID := app.state.Sessions[0].ID
 	archivedID := addDesktopSession(t, app, app.projectID, "Archived")
-	desktopExecute(t, app.service, contracts.Command{Kind: "session.archive", ID: archivedID, Enabled: true})
+	desktopExecute(t, app.service, contracts.ArchiveSession{ID: archivedID, Enabled: true})
 	app.apply(desktopSnapshot(t, app.service))
 	tt := ui.NewTester(app.View, 1600, 880)
 	app.sidebar = false
@@ -560,8 +559,7 @@ func TestArchivedConversationKeepsItsLeaf(t *testing.T) {
 func TestClosingALeafKeepsTheRun(t *testing.T) {
 	app := testApp(t)
 	secondID := app.state.Sessions[1].ID
-	recorder := &recordingService{Service: app.service}
-	app.service = recorder
+	holdDesktopJobs(t, app)
 	tt := ui.NewTester(app.View, 1600, 880)
 	app.sidebar = false
 	tt.Frame()
@@ -574,8 +572,8 @@ func TestClosingALeafKeepsTheRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, command := range recorder.executed {
-		if command.Kind == "message.stop" {
+	for _, command := range queuedOperations[contracts.StopMessage](app) {
+		if command.SessionID != "" {
 			t.Fatal("closing a leaf stopped the run it was showing")
 		}
 	}
@@ -1083,7 +1081,7 @@ func TestDeletedProjectIsNotSavedByLayoutSwitch(t *testing.T) {
 	if a.projectID != projectID {
 		t.Fatalf("fixture is on project %q, want fieldnotes", a.projectID)
 	}
-	desktopExecute(t, a.service, contracts.Command{Kind: "project.delete", ID: projectID})
+	desktopExecute(t, a.service, contracts.DeleteProject{ID: projectID})
 	persisted := desktopSnapshot(t, a.service)
 	a.state.Projects = persisted.Projects
 	a.state.Settings.WorkspaceLayouts = map[string]contracts.WorkspaceLayout{}
@@ -1118,10 +1116,10 @@ func TestDeletedProjectInsideApplyDropsItsLayout(t *testing.T) {
 	tt.Frame()
 	for _, session := range a.state.Sessions {
 		if session.ProjectID == projectID {
-			desktopExecute(t, a.service, contracts.Command{Kind: "session.delete", ID: session.ID})
+			desktopExecute(t, a.service, contracts.DeleteSession{ID: session.ID})
 		}
 	}
-	desktopExecute(t, a.service, contracts.Command{Kind: "project.delete", ID: projectID})
+	desktopExecute(t, a.service, contracts.DeleteProject{ID: projectID})
 	next := desktopSnapshot(t, a.service)
 	a.apply(next)
 	tt.Frame()
@@ -1150,11 +1148,11 @@ func TestDeletedProjectInsideApplyWithCreatedProjectWritesNoLayouts(t *testing.T
 	a.selectSession(a.state.Sessions[0].ID)
 	tt.Frame()
 	request := contracts.ProjectCreate{DeviceID: "local", Path: t.TempDir(), Name: "Created After Delete"}
-	desktopExecute(t, a.service, contracts.Command{Kind: "project.delete", ID: a.projectID})
-	desktopExecute(t, a.service, contracts.Command{Kind: "project.create", ID: "create", ProjectCreate: &request})
+	desktopExecute(t, a.service, contracts.DeleteProject{ID: a.projectID})
+	desktopExecute(t, a.service, contracts.CreateProject{ID: "create", ProjectCreate: &request})
 	a.newProject.submission, a.newProject.submissionID = &request, "create"
 	a.projectDialogSignal().Set(true)
-	a.projectCommandFinished(contracts.Command{Kind: "project.create", ID: "create", ProjectCreate: &request}, nil)
+	a.projectCommandFinished(contracts.CreateProject{ID: "create", ProjectCreate: &request}, nil)
 	next := desktopSnapshot(t, a.service)
 	project := next.Projects[len(next.Projects)-1]
 	a.apply(next)
@@ -1190,13 +1188,12 @@ func TestSaveSettingsCommandOwnsWorkspaceLayouts(t *testing.T) {
 	if !ok || live.Root.First == nil {
 		t.Fatalf("fixture saved no split layout: %+v", live)
 	}
-	recorder := &recordingService{Service: a.service}
-	a.service = recorder
+	holdDesktopJobs(t, a)
 	a.saveSettings()
 	var settings *contracts.Settings
-	for i := range recorder.executed {
-		if recorder.executed[i].Kind == "settings.update" && recorder.executed[i].Settings != nil {
-			settings = recorder.executed[i].Settings
+	for i := range queuedOperations[contracts.UpdateSettings](a) {
+		if queuedOperations[contracts.UpdateSettings](a)[i].Settings != nil {
+			settings = queuedOperations[contracts.UpdateSettings](a)[i].Settings
 		}
 	}
 	if settings == nil {

@@ -45,8 +45,7 @@ func TestConversationFindKeyboard(t *testing.T) {
 	}
 	a.state.Messages[a.sessionID] = history
 	a.state.Revision++
-	recorder := &recordingService{Service: a.service}
-	a.service = recorder
+	holdDesktopJobs(t, a)
 	setSessionStatus(a, contracts.Working)
 	a.focusComposer = true
 	tt := ui.NewTester(a.View, 900, 700)
@@ -80,8 +79,8 @@ func TestConversationFindKeyboard(t *testing.T) {
 	if _, open := tt.AccessByRole(ui.RoleTextField, "Find in conversation"); open {
 		t.Fatal("Escape left the find bar open")
 	}
-	for _, command := range recorder.executed {
-		if command.Kind == "message.stop" {
+	for _, command := range queuedOperations[contracts.StopMessage](a) {
+		if command.SessionID != "" {
 			t.Fatal("closing the find bar interrupted the running response")
 		}
 	}

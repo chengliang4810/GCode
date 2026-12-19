@@ -53,11 +53,11 @@ func TestRemovedWorktreeReturnsOnNextTask(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	core := modelCheckCore(t, model.Chat, server.URL)
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
+	if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
 		t.Fatal(err)
 	}
 	project := waitForProjectFiles(t, core).Projects[0]
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+	if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
 		ProjectID: project.ID, ModelID: "checks/unselected", Text: "Original task", Checkout: &contracts.CheckoutPlan{Kind: contracts.CheckoutNew, Base: "main"},
 	}}); err != nil {
 		t.Fatal(err)
@@ -94,7 +94,7 @@ func TestRemovedWorktreeReturnsOnNextTask(t *testing.T) {
 		t.Fatalf("view rewrote history: %+v", before)
 	}
 	scope := contracts.RepoRefScope{ProjectID: project.ID, TargetID: "local", RepoPath: repository}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "git.refs.load", Git: &contracts.GitRequest{Scope: scope}}); err != nil {
+	if err := core.ChangeGitRef(t.Context(), contracts.ChangeGitRef{Action: contracts.GitListRefs, Git: &contracts.GitRequest{Scope: scope}}); err != nil {
 		t.Fatal(err)
 	}
 	refreshed := waitGitRefs(t, core, scope)
@@ -122,7 +122,7 @@ func TestRemovedWorktreeReturnsOnNextTask(t *testing.T) {
 			}
 		}()
 		beforeRequests := requests.Load()
-		err := core.Execute(t.Context(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: original.ID, Text: "Rejected task"}})
+		err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{SessionID: original.ID, Text: "Rejected task"}})
 		if err == nil {
 			t.Fatal("task accepted despite persistence failure")
 		}
@@ -136,7 +136,7 @@ func TestRemovedWorktreeReturnsOnNextTask(t *testing.T) {
 	}()
 	runGitTest(t, repository, "switch", "-c", "actual-project-branch")
 	verify.Store(true)
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: original.ID, Text: "Next task"}}); err != nil {
+	if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{SessionID: original.ID, Text: "Next task"}}); err != nil {
 		t.Fatal(err)
 	}
 	after := waitIdle(t, core, original.ID)
@@ -200,7 +200,7 @@ func TestPrepareRunWorkspaceRejectsUnavailableAndReplacedDirectories(t *testing.
 				core.mu.Lock()
 				delete(core.runs, session.ID)
 				core.mu.Unlock()
-				err := core.Execute(context.Background(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: session.ID, Text: "Try", ModelID: "missing/model"}})
+				err := core.SendMessage(context.Background(), contracts.SendMessage{Send: &contracts.SendRequest{SessionID: session.ID, Text: "Try", ModelID: "missing/model"}})
 				if err == nil {
 					t.Fatal("invalid model accepted")
 				}
@@ -240,11 +240,11 @@ func TestRemovedWorktreeQueuedTaskWaitsForBoundary(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	core := modelCheckCore(t, model.Chat, server.URL)
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
+	if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
 		t.Fatal(err)
 	}
 	project := waitForProjectFiles(t, core).Projects[0]
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{ProjectID: project.ID, ModelID: "checks/unselected", Text: "Running task", Checkout: &contracts.CheckoutPlan{Kind: contracts.CheckoutNew, Base: "main"}}}); err != nil {
+	if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{ProjectID: project.ID, ModelID: "checks/unselected", Text: "Running task", Checkout: &contracts.CheckoutPlan{Kind: contracts.CheckoutNew, Base: "main"}}}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -257,7 +257,7 @@ func TestRemovedWorktreeQueuedTaskWaitsForBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	original := summary.Sessions[0]
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: original.ID, Text: "Queued next task"}}); err != nil {
+	if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{SessionID: original.ID, Text: "Queued next task"}}); err != nil {
 		t.Fatal(err)
 	}
 	runGitTest(t, repository, "worktree", "remove", original.CWD)

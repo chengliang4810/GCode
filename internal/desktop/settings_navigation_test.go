@@ -60,7 +60,7 @@ func TestSettingsReturnAfterConversationDeleted(t *testing.T) {
 	firstID := a.state.Sessions[0].ID
 	a.selectSession(firstID)
 	a.OpenRoute("settings")
-	a.dispatch(contracts.Command{Kind: "session.delete", ID: firstID})
+	a.dispatch(contracts.DeleteSession{ID: firstID})
 	tt := ui.NewTester(a.View, 900, 700)
 	if err := tt.Click(a.t("Back to conversations")); err != nil {
 		t.Fatal(err)

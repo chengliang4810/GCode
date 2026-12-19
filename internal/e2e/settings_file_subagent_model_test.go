@@ -135,7 +135,7 @@ func fileSubagentModelFixture(t *testing.T, artifacts string) string {
 		{ID: "team", Name: "团队服务", Protocol: model.Responses, Models: []model.Model{{ID: "GPT-5.4"}}},
 	} {
 		p.BaseURL = "http://127.0.0.1:1/v1"
-		if err := core.Execute(t.Context(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: p}}); err != nil {
+		if err := core.SaveProvider(t.Context(), contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: p}}); err != nil {
 			t.Fatal(err)
 		}
 	}

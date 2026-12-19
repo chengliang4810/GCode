@@ -25,8 +25,8 @@ func TestPatchBytesReplaceWholeSnapshotOnMetadataEvents(t *testing.T) {
 	defer core.Close()
 
 	workspace := t.TempDir()
-	if err := core.Execute(context.Background(), contracts.Command{
-		Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Patch"},
+	if err := core.CreateProject(context.Background(), contracts.CreateProject{
+		ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Patch"},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -35,8 +35,8 @@ func TestPatchBytesReplaceWholeSnapshotOnMetadataEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 12; i++ {
-		if err := core.Execute(context.Background(), contracts.Command{
-			Kind: "session.create", ProjectID: state.Projects[0].ID,
+		if err := core.CreateSession(context.Background(), contracts.CreateSession{
+			ProjectID: state.Projects[0].ID,
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -105,8 +105,8 @@ func TestPatchesRebuildTheAuthoritativeSnapshot(t *testing.T) {
 	defer core.Close()
 
 	workspace := t.TempDir()
-	if err := core.Execute(context.Background(), contracts.Command{
-		Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Rebuild"},
+	if err := core.CreateProject(context.Background(), contracts.CreateProject{
+		ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Rebuild"},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -120,8 +120,8 @@ func TestPatchesRebuildTheAuthoritativeSnapshot(t *testing.T) {
 	}
 	state, _ := core.Snapshot(context.Background())
 	for i := 0; i < 3; i++ {
-		if err := core.Execute(context.Background(), contracts.Command{
-			Kind: "session.create", ProjectID: state.Projects[0].ID,
+		if err := core.CreateSession(context.Background(), contracts.CreateSession{
+			ProjectID: state.Projects[0].ID,
 		}); err != nil {
 			t.Fatal(err)
 		}

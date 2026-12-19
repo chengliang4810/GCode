@@ -126,18 +126,27 @@ func TestMobileNotificationQuestionSendsStructuredAnswer(t *testing.T) {
 		{Question: "Pick features", MultiSelect: true, Options: []contracts.QuestionOption{{Label: "A"}, {Label: "B"}}},
 		{Question: "Other instructions"},
 	}}
-	received := make(chan contracts.Command, 1)
+	received := make(chan contracts.AnswerQuestion, 1)
 	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/v1/commands" {
 			http.NotFound(w, r)
 			return
 		}
-		var submission contracts.CommandSubmission
+		var submission struct {
+			CommandID string
+			Command   struct {
+				Kind string
+				contracts.AnswerQuestion
+			}
+		}
 		if err := json.NewDecoder(r.Body).Decode(&submission); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		received <- submission.Command
+		if submission.Command.Kind != "request.answer" {
+			t.Errorf("unexpected request: %s", submission.Command.Kind)
+		}
+		received <- submission.Command.AnswerQuestion
 		writeCommandAccepted(w, submission.CommandID)
 	}))
 	t.Cleanup(host.Close)
@@ -175,7 +184,7 @@ func TestMobileNotificationQuestionSendsStructuredAnswer(t *testing.T) {
 	select {
 	case command := <-received:
 		want := []contracts.QuestionAnswer{{Options: []string{"Thorough"}}, {Options: []string{"A", "B"}}, {Text: "Keep the names."}}
-		if command.Kind != "request.answer" || command.SessionID != a.openSession || command.ID != request.ID || !reflect.DeepEqual(command.QuestionAnswers, want) {
+		if command.SessionID != a.openSession || command.ID != request.ID || !reflect.DeepEqual(command.QuestionAnswers, want) {
 			t.Fatalf("host received %+v, want answers %+v", command, want)
 		}
 	case <-time.After(time.Second):

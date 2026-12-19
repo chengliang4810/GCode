@@ -20,14 +20,14 @@ const pendingMessagePrefix = "pending:"
 // localSend is a display projection, never an accepted core message. Keep the
 // original command so a failure remains recoverable even after further typing.
 type localSend struct {
-	command   contracts.Command
+	command   contracts.SendMessage
 	message   contracts.Message
 	epoch     uint64
 	failure   string
 	completed bool
 }
 
-func (a *App) stageLocalSend(command contracts.Command) {
+func (a *App) stageLocalSend(command contracts.SendMessage) {
 	command = command.Clone()
 	req := command.Send
 	message := contracts.Message{
@@ -136,8 +136,9 @@ func steeringMessageID(queuedID string) string {
 	return "steering:" + queuedID
 }
 
-func (a *App) localSendFinished(command contracts.Command, err error) {
-	if command.Kind != "message.send" || command.Send == nil {
+func (a *App) localSendFinished(operation contracts.Operation, err error) {
+	command, ok := operation.(contracts.SendMessage)
+	if !ok || command.Send == nil {
 		return
 	}
 	if send := a.localSendByRequest(command.Send.RequestID); send != nil {
@@ -148,8 +149,9 @@ func (a *App) localSendFinished(command contracts.Command, err error) {
 	}
 }
 
-func (a *App) localSendSnapshotApplied(command contracts.Command, err error) {
-	if err != nil || command.Kind != "message.send" || command.Send == nil {
+func (a *App) localSendSnapshotApplied(operation contracts.Operation, err error) {
+	command, ok := operation.(contracts.SendMessage)
+	if err != nil || !ok || command.Send == nil {
 		return
 	}
 	if send := a.localSendByRequest(command.Send.RequestID); send != nil {

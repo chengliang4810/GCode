@@ -164,7 +164,7 @@ func (a *app) removeConversationFile(view *conversationNavigation, item contract
 func releaseConversationFiles(client *remote.Client, items []contracts.Attachment) {
 	for _, item := range items {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		_ = client.Execute(ctx, contracts.Command{Kind: "attachment.release", ID: item.ID})
+		_ = client.ReleaseAttachment(ctx, contracts.ReleaseAttachment{ID: item.ID})
 		cancel()
 	}
 }

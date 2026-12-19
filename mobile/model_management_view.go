@@ -87,7 +87,7 @@ func (a *app) modelManagementContent(k tokens) {
 func (a *app) modelRefreshRow(k tokens, m *modelManagement) {
 	// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 	cardRow(k, cardRowOptions{Label: a.t("Refresh"), Disabled: m.busy,
-		OnClick: func() { a.runModelSettings(m, contracts.Command{}, nil) }})
+		OnClick: func() { a.runModelSettings(m, nil, nil) }})
 }
 
 func (a *app) modelManagementProviders(k tokens, m *modelManagement) {
@@ -168,7 +168,7 @@ func (a *app) modelManagementProvider(k tokens, m *modelManagement, config contr
 			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 			cardRow(k, cardRowOptions{Label: a.t("Fetch models"), Status: status,
 				Disabled: m.busy || p.Disabled || p.BaseURL == "" || fetching,
-				OnClick:  func() { a.runModelSettings(m, contracts.Command{Kind: "provider.models.fetch", ID: p.ID}, nil) }})
+				OnClick:  func() { a.runModelSettings(m, contracts.FetchProviderModels{ID: p.ID}, nil) }})
 			if fetch != nil && fetch.Error != "" {
 				cardError(k, a.t(fetch.Error))
 			}
@@ -225,7 +225,7 @@ func (a *app) modelManagementDetail(k tokens, m *modelManagement, config contrac
 			cardRow(k, cardRowOptions{Label: a.t("Test model"), Result: a.modelCheckStatus(check),
 				Disabled: m.busy || p.Disabled || candidate.Disabled || p.BaseURL == "" || check.State == "testing",
 				OnClick: func() {
-					a.runModelSettings(m, contracts.Command{Kind: "provider.test", ID: p.ID + "/" + candidate.ID}, nil)
+					a.runModelSettings(m, contracts.TestProvider{ID: p.ID + "/" + candidate.ID}, nil)
 				}})
 			if check.Error != "" {
 				cardError(k, a.t(check.Error))

@@ -73,7 +73,7 @@ func TestHookRuntimeMCPUsesExactConnectedNamespace(t *testing.T) {
 	defer server.Close()
 	core, root := resourceCore(t)
 	input := contracts.MCPServerInput{ID: "service", Name: "example_service", Transport: "http", URL: server.URL, Enabled: true}
-	saveResource(t, core, "resource.mcp.save", &contracts.ResourceInput{MCP: &input})
+	saveResource(t, core, contracts.SaveMCP, &contracts.ResourceInput{MCP: &input})
 	tools, _, err := core.loadMCPTools(t.Context(), root, contracts.Session{ID: "hooks", CWD: t.TempDir()}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -111,7 +111,7 @@ func TestHookRuntimePromptUsesActualConfiguredProvider(t *testing.T) {
 	state, _ := core.Snapshot(context.Background())
 	settings := state.Settings
 	settings.Hooks = []contracts.HookRule{{ID: "prompt-check", Event: contracts.HookUserPromptSubmit, Type: "prompt", Prompt: "Check the submitted task. $ARGUMENTS", Model: "haiku", Enabled: true}}
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+	if err := core.UpdateSettings(context.Background(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}
 	sendGoal(t, core, "Inspect the fixture")
@@ -283,7 +283,7 @@ func TestHookRuntimeSubagentStartPrecedesActualChildModel(t *testing.T) {
 		settings.Hooks = append(settings.Hooks, contracts.HookRule{ID: string(event), Event: event, Matcher: "worker", Type: "command", Command: program, Enabled: true,
 			Args: []string{"-test.run=^TestEngineHookProcessHelper$", "--", "engine-hook-helper", filepath.Join(workspace, string(event)+".json"), output}})
 	}
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+	if err := core.UpdateSettings(context.Background(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}
 	sendGoal(t, core, "Delegate the inspection")
@@ -350,10 +350,10 @@ func TestHookRuntimeManualCompactionTriggersActualLifecycle(t *testing.T) {
 		settings.Hooks = append(settings.Hooks, contracts.HookRule{ID: string(event), Event: event, Type: "command", Command: program, Enabled: true,
 			Args: []string{"-test.run=^TestEngineHookProcessHelper$", "--", "engine-hook-helper", filepath.Join(workspace, string(event)+".json"), `{}`}})
 	}
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+	if err := core.UpdateSettings(context.Background(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: sessionID, Text: "/compact"}}); err != nil {
+	if err := core.SendMessage(context.Background(), contracts.SendMessage{Send: &contracts.SendRequest{SessionID: sessionID, Text: "/compact"}}); err != nil {
 		t.Fatal(err)
 	}
 	state = waitSubagentState(t, core, runsFinished, sessionID)

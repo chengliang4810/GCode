@@ -14,7 +14,7 @@ func TestSessionCleanupRetriesLockedHookTranscript(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
 	for range 2 {
-		if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+		if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -32,7 +32,7 @@ func TestSessionCleanupRetriesLockedHookTranscript(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reader.Close()
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: target}); err != nil {
+	if err := core.DeleteSession(t.Context(), contracts.DeleteSession{ID: target}); err != nil {
 		t.Fatal(err)
 	}
 	waitSessionCleanup(t, core)
@@ -45,7 +45,7 @@ func TestSessionCleanupRetriesLockedHookTranscript(t *testing.T) {
 	if err := reader.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.storage.retry", SessionID: survivor}); err != nil {
+	if err := core.RetrySessionStorage(t.Context(), contracts.RetrySessionStorage{SessionID: survivor}); err != nil {
 		t.Fatal(err)
 	}
 	waitSessionCleanup(t, core)
@@ -71,14 +71,14 @@ func TestSessionCleanupRetriesLockedAttachment(t *testing.T) {
 	}
 	defer reader.Close()
 	ctx := t.Context()
-	if err := core.Execute(ctx, contracts.Command{Kind: "attachment.release", ID: item.ID}); err == nil {
+	if err := core.ReleaseAttachment(ctx, contracts.ReleaseAttachment{ID: item.ID}); err == nil {
 		t.Fatal("release of a locked upload succeeded")
 	}
 	if len(core.state.Attachments) != 1 {
 		t.Fatal("failed release lost its catalog entry")
 	}
 	for range 2 {
-		if err := core.Execute(ctx, contracts.Command{Kind: "session.create"}); err != nil {
+		if err := core.CreateSession(ctx, contracts.CreateSession{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -92,7 +92,7 @@ func TestSessionCleanupRetriesLockedAttachment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.delete", ID: target}); err != nil {
+	if err := core.DeleteSession(ctx, contracts.DeleteSession{ID: target}); err != nil {
 		t.Fatal(err)
 	}
 	waitSessionCleanup(t, core)
@@ -105,7 +105,7 @@ func TestSessionCleanupRetriesLockedAttachment(t *testing.T) {
 	if err := reader.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.storage.retry", SessionID: other}); err != nil {
+	if err := core.RetrySessionStorage(ctx, contracts.RetrySessionStorage{SessionID: other}); err != nil {
 		t.Fatal(err)
 	}
 	waitSessionCleanup(t, core)

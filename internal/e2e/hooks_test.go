@@ -109,12 +109,12 @@ func TestDesktopLocalHookRecords(t *testing.T) {
 			}
 			provider := model.Provider{ID: "hooks", Name: "Local hook fixture", Protocol: model.Chat,
 				BaseURL: server.URL, Models: []model.Model{{ID: "test"}}}
-			for _, command := range []contracts.Command{
-				{Kind: "settings.update", Settings: &settings},
-				{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}},
-				{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Hook fixture"}},
+			for _, command := range []contracts.Operation{
+				contracts.UpdateSettings{Settings: &settings},
+				contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}},
+				contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Hook fixture"}},
 			} {
-				if err := core.Execute(ctx, command); err != nil {
+				if err := command.Apply(ctx, core); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -122,7 +122,7 @@ func TestDesktopLocalHookRecords(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+			if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
 				ProjectID: snapshot.Projects[0].ID, ModelID: "hooks/test", Text: "Hello hook fixture.",
 			}}); err != nil {
 				t.Fatal(err)

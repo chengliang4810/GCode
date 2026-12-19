@@ -102,7 +102,7 @@ func TestWaitingTerminalCommandDoesNotBlockSnapshots(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
-		done <- core.Execute(ctx, contracts.Command{Kind: "terminal.input", ID: "terminal", Text: "input"})
+		done <- core.UpdateTerminal(ctx, contracts.UpdateTerminal{Action: contracts.TerminalWrite, ID: "terminal", Text: "input"})
 	}()
 	defer func() {
 		cancel()

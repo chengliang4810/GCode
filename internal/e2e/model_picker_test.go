@@ -47,7 +47,7 @@ func TestDesktopLocalModelPickerLayout(t *testing.T) {
 							ReasoningLevels: []string{"low", "high", "max"},
 						})
 					}
-					if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
+					if err := core.SaveProvider(context.Background(), contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
 						_ = core.Close()
 						t.Fatal(err)
 					}
@@ -64,10 +64,10 @@ func TestDesktopLocalModelPickerLayout(t *testing.T) {
 				settings.General.Language = "zh-CN"
 				settings.ModelPicker.ProviderID = "alpha"
 				settings.ModelPicker.Selections = map[string]contracts.ModelSelection{"alpha": {ModelID: "alpha/m0", Reasoning: "Max"}}
-				if err := core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+				if err := core.UpdateSettings(context.Background(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 					t.Fatal(err)
 				}
-				if err := core.Execute(context.Background(), contracts.Command{Kind: "session.create", Name: "Picker position"}); err != nil {
+				if err := core.CreateSession(context.Background(), contracts.CreateSession{Name: "Picker position"}); err != nil {
 					t.Fatal(err)
 				}
 				snapshot, err = core.Snapshot(context.Background())

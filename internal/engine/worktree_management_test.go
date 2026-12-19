@@ -32,7 +32,7 @@ func TestWorktreeManagementAndCleanup(t *testing.T) {
 	core := openRetentionHost(t, home, false)
 	root := temporaryGitRepository(t)
 	ctx := t.Context()
-	if err := core.Execute(ctx, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: root}}); err != nil {
+	if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: root}}); err != nil {
 		t.Fatal(err)
 	}
 	project := waitForProjectFiles(t, core).Projects[0]
@@ -162,7 +162,7 @@ func TestWorktreeManagementAndCleanup(t *testing.T) {
 func TestWorktreeCleanupRejectsRecreatedCheckout(t *testing.T) {
 	core := openRetentionHost(t, t.TempDir(), false)
 	project := temporaryGitRepository(t)
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: project}}); err != nil {
+	if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: project}}); err != nil {
 		t.Fatal(err)
 	}
 	id := waitForProjectFiles(t, core).Projects[0].ID

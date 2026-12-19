@@ -86,14 +86,14 @@ func TestSubagentConversationUsesAuthorizedModelAfterRejectingInventedModel(t *t
 		ID: "worker", Name: "Worker", Description: "Review evidence",
 		Model: &contracts.ModelSelection{ModelID: "parent/parent-model"},
 	})
-	execute := func(command contracts.Command) {
+	execute := func(command contracts.Operation) {
 		t.Helper()
-		if err := core.Execute(t.Context(), command); err != nil {
+		if err := command.Apply(t.Context(), core); err != nil {
 			t.Fatal(err)
 		}
 	}
-	execute(contracts.Command{Kind: "settings.update", Settings: &state.Settings})
-	execute(contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+	execute(contracts.UpdateSettings{Settings: &state.Settings})
+	execute(contracts.SendMessage{Send: &contracts.SendRequest{
 		ProjectID: state.Projects[0].ID, ModelID: "parent/parent-model", Text: "让 Worker 用 `child/child-model` 模型，high 档。",
 	}})
 	state = waitSubagentState(t, core, runsFinished)

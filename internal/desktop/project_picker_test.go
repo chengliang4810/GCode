@@ -64,7 +64,7 @@ func TestComposerProjectHoverClearKeepsDraftAndRemovesTarget(t *testing.T) {
 	if a.projectID != "" || a.draft != "Keep the draft while clearing its project" {
 		t.Fatal("session browsing restored the removed project or lost the draft")
 	}
-	holdSendJobs(t, a)
+	holdDesktopJobs(t, a)
 	a.send(a.draft)
 	command := nextSendJob(t, a)
 	if command.ProjectID != "" || command.Send.ProjectID != "" || command.Send.Branch != "" || command.Send.Checkout != nil {
@@ -85,8 +85,8 @@ func TestCreatedProjectSelectsNewConversationWithoutChangingExistingSession(t *t
 			}
 			a.newProject.submission, a.newProject.submissionID = &request, "create"
 			a.projectDialogSignal().Set(true)
-			cmd := contracts.Command{Kind: "project.create", ID: "create", ProjectCreate: &request}
-			err := a.service.Execute(t.Context(), cmd)
+			cmd := contracts.CreateProject{ID: "create", ProjectCreate: &request}
+			err := cmd.Apply(t.Context(), a.service)
 			if fail != (err != nil) {
 				t.Fatalf("create: %v", err)
 			}
@@ -124,7 +124,7 @@ func TestCreatedProjectMatchesHostNormalizedPathSeparators(t *testing.T) {
 	a.state.Projects = append(a.state.Projects, project)
 	a.newProject.submission, a.newProject.submissionID = &request, "create"
 	a.projectDialogSignal().Set(true)
-	a.projectCommandFinished(contracts.Command{Kind: "project.create", ID: "create", ProjectCreate: &request}, nil)
+	a.projectCommandFinished(contracts.CreateProject{ID: "create", ProjectCreate: &request}, nil)
 	if a.sessionID != "" || a.projectID != project.ID || a.deviceID != project.DeviceID || a.newProject.created != nil {
 		t.Fatalf("host-normalized path did not select the created project: project %q device %q created %+v", a.projectID, a.deviceID, a.newProject.created)
 	}
@@ -372,12 +372,12 @@ func TestCreatedProjectKeepsLeftProjectsActiveConversation(t *testing.T) {
 		t.Fatalf("fixture saved Active=%q, want the split's %q", before.Active, leaves[1].ID)
 	}
 	request := contracts.ProjectCreate{DeviceID: "local", Path: t.TempDir(), Name: "Created"}
-	desktopExecute(t, a.service, contracts.Command{Kind: "project.create", ID: "create", ProjectCreate: &request})
+	desktopExecute(t, a.service, contracts.CreateProject{ID: "create", ProjectCreate: &request})
 	a.apply(desktopSnapshot(t, a.service, firstID, secondID))
 	project := a.state.Projects[len(a.state.Projects)-1]
 	a.newProject.submission, a.newProject.submissionID = &request, "create"
 	a.projectDialogSignal().Set(true)
-	a.projectCommandFinished(contracts.Command{Kind: "project.create", ID: "create", ProjectCreate: &request}, nil)
+	a.projectCommandFinished(contracts.CreateProject{ID: "create", ProjectCreate: &request}, nil)
 	tt.Frame()
 	if a.projectID != project.ID || a.sessionID != "" || a.route != "chat" {
 		t.Fatalf("the created project did not open its canvas: project=%q session=%q route=%q", a.projectID, a.sessionID, a.route)
@@ -407,12 +407,12 @@ func TestCreatedProjectInsideApplyFlushesTheLeftLayout(t *testing.T) {
 	liveRoot := encodePaneLayout(a.paneRegion().tree, a.paneLayout())
 	liveActive := string(a.paneRegion().active)
 	request := contracts.ProjectCreate{DeviceID: "local", Path: t.TempDir(), Name: "Created Apply"}
-	desktopExecute(t, a.service, contracts.Command{Kind: "project.create", ID: "create", ProjectCreate: &request})
+	desktopExecute(t, a.service, contracts.CreateProject{ID: "create", ProjectCreate: &request})
 	a.newProject.submission, a.newProject.submissionID = &request, "create"
 	a.projectDialogSignal().Set(true)
 	// The reply reaches the picker before the snapshot carrying the project's
 	// ID: the request is remembered and nothing is selected yet.
-	a.projectCommandFinished(contracts.Command{Kind: "project.create", ID: "create", ProjectCreate: &request}, nil)
+	a.projectCommandFinished(contracts.CreateProject{ID: "create", ProjectCreate: &request}, nil)
 	if a.newProject.created == nil || a.projectID != projectID {
 		t.Fatalf("a reply without the project selected something early: created=%+v project=%q", a.newProject.created, a.projectID)
 	}

@@ -34,7 +34,7 @@ func TestDesktopLocalMarkdownTables(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := core.Execute(context.Background(), contracts.Command{Kind: "session.create", Name: "Native Markdown tables"}); err != nil {
+			if err := core.CreateSession(context.Background(), contracts.CreateSession{Name: "Native Markdown tables"}); err != nil {
 				t.Fatal(err)
 			}
 			snapshot, err := core.Snapshot(context.Background())
@@ -44,7 +44,7 @@ func TestDesktopLocalMarkdownTables(t *testing.T) {
 			sessionID := snapshot.Sessions[0].ID
 			settings := snapshot.Settings
 			settings.Appearance.ReduceMotion = true
-			if err := core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+			if err := core.UpdateSettings(context.Background(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 				t.Fatal(err)
 			}
 
@@ -197,7 +197,7 @@ func TestDesktopLocalCollapsedUserTableScrollbar(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", Name: "Collapsed user table"}); err != nil {
+			if err := core.CreateSession(t.Context(), contracts.CreateSession{Name: "Collapsed user table"}); err != nil {
 				t.Fatal(err)
 			}
 			snapshot, err := core.Snapshot(t.Context())
@@ -207,7 +207,7 @@ func TestDesktopLocalCollapsedUserTableScrollbar(t *testing.T) {
 			sessionID := snapshot.Sessions[0].ID
 			settings := snapshot.Settings
 			settings.Appearance.ReduceMotion = true
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+			if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 				t.Fatal(err)
 			}
 

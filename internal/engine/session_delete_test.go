@@ -19,7 +19,7 @@ func TestProjectDeleteRemovesSessionLogs(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
 	ctx := t.Context()
-	if err := core.Execute(ctx, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir()}}); err != nil {
+	if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir()}}); err != nil {
 		t.Fatal(err)
 	}
 	state, err := core.Snapshot(ctx)
@@ -27,7 +27,7 @@ func TestProjectDeleteRemovesSessionLogs(t *testing.T) {
 		t.Fatal(err)
 	}
 	projectID := state.Projects[0].ID
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.create", ProjectID: projectID}); err != nil {
+	if err := core.CreateSession(ctx, contracts.CreateSession{ProjectID: projectID}); err != nil {
 		t.Fatal(err)
 	}
 	state, err = core.Snapshot(ctx)
@@ -49,7 +49,7 @@ func TestProjectDeleteRemovesSessionLogs(t *testing.T) {
 			}
 		}
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "project.delete", ID: projectID}); err != nil {
+	if err := core.DeleteProject(ctx, contracts.DeleteProject{ID: projectID}); err != nil {
 		t.Fatal(err)
 	}
 	for _, root := range roots {
@@ -90,7 +90,7 @@ func TestSessionDeletesCommitWhileCleanupWorkerIsBlocked(t *testing.T) {
 	const count = 5
 	var ids, bodies [count]string
 	for i := range count {
-		if err := core.Execute(ctx, contracts.Command{Kind: "session.create"}); err != nil {
+		if err := core.CreateSession(ctx, contracts.CreateSession{}); err != nil {
 			t.Fatal(err)
 		}
 		core.mu.Lock()
@@ -106,7 +106,7 @@ func TestSessionDeletesCommitWhileCleanupWorkerIsBlocked(t *testing.T) {
 			t.Fatalf("session %s body is missing before deletion: %v", sid, err)
 		}
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(ctx, contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -149,7 +149,7 @@ func TestSessionDeletesCommitWhileCleanupWorkerIsBlocked(t *testing.T) {
 		deleted := make(chan deleteResult, 1)
 		started := time.Now()
 		go func() {
-			err := core.Execute(ctx, contracts.Command{Kind: "session.delete", ID: sid})
+			err := core.DeleteSession(ctx, contracts.DeleteSession{ID: sid})
 			deleted <- deleteResult{done: sessionCleanupDone(core), err: err}
 		}()
 		var result deleteResult
@@ -258,7 +258,7 @@ func TestSessionDeleteWithoutAssetsSkipsUnrelatedHistory(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
 	for range 2 {
-		if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+		if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -270,7 +270,7 @@ func TestSessionDeleteWithoutAssetsSkipsUnrelatedHistory(t *testing.T) {
 	if err := os.Remove(filepath.Join(root, "sessions", unrelated.ID, storage.SessionJournal)); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: target.ID}); err != nil {
+	if err := core.DeleteSession(t.Context(), contracts.DeleteSession{ID: target.ID}); err != nil {
 		t.Fatal(err)
 	}
 	waitSessionCleanup(t, core)
@@ -290,7 +290,7 @@ func TestSessionCleanupRetriesAfterStorageRetry(t *testing.T) {
 	core := openStorageTestCore(t, home)
 	defer core.Close()
 	for range 3 {
-		if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+		if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -316,7 +316,7 @@ func TestSessionCleanupRetriesAfterStorageRetry(t *testing.T) {
 			_ = os.Rename(marker+".offline", marker)
 		}
 	}()
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: target.ID}); err != nil {
+	if err := core.DeleteSession(t.Context(), contracts.DeleteSession{ID: target.ID}); err != nil {
 		t.Fatal(err)
 	}
 	waitSessionCleanup(t, core)
@@ -333,7 +333,7 @@ func TestSessionCleanupRetriesAfterStorageRetry(t *testing.T) {
 	// A long-offline root must not block a different deletion from committing.
 	deleted := make(chan error, 1)
 	go func() {
-		deleted <- core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: offline.ID})
+		deleted <- core.DeleteSession(t.Context(), contracts.DeleteSession{ID: offline.ID})
 	}()
 	select {
 	case err := <-deleted:
@@ -352,7 +352,7 @@ func TestSessionCleanupRetriesAfterStorageRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	restored = true
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.storage.retry", SessionID: survivor.ID}); err != nil {
+	if err := core.RetrySessionStorage(t.Context(), contracts.RetrySessionStorage{SessionID: survivor.ID}); err != nil {
 		t.Fatal(err)
 	}
 	waitSessionCleanup(t, core)

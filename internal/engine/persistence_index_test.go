@@ -12,7 +12,7 @@ import (
 func TestLocalDeviceRenameSurvivesRestart(t *testing.T) {
 	home := t.TempDir()
 	core := openStorageTestCore(t, home)
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "device.rename", ID: "local", Name: "Studio PC"}); err != nil {
+	if err := core.RenameDevice(t.Context(), contracts.RenameDevice{ID: "local", Name: "Studio PC"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := core.Close(); err != nil {

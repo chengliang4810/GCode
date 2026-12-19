@@ -8,14 +8,13 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
-func holdSendJobs(t *testing.T, a *App) {
+func holdDesktopJobs(t *testing.T, a *App) {
 	t.Helper()
-	a.win = &mygo.Window{}
-	t.Cleanup(func() { a.win = nil })
+	a.jobs = make(chan appJob, 128)
+	t.Cleanup(func() { a.jobs = nil })
 }
 
 func TestSteeringMessageShowsContentWithoutStatusOrCancel(t *testing.T) {
@@ -40,18 +39,18 @@ func TestSteeringMessageShowsContentWithoutStatusOrCancel(t *testing.T) {
 	}
 }
 
-func nextSendJob(t *testing.T, a *App) contracts.Command {
+func nextSendJob(t *testing.T, a *App) contracts.SendMessage {
 	t.Helper()
 	select {
 	case job := <-a.jobs:
-		a.win = nil
-		if job.Kind != "message.send" {
-			t.Fatalf("expected send, got %s", job.Kind)
+		a.jobs = nil
+		if _, ok := job.Operation.(contracts.SendMessage); !ok {
+			t.Fatalf("expected send, got %T", job.Operation)
 		}
-		return job.Command
+		return job.Operation.(contracts.SendMessage)
 	default:
 		t.Fatal("send was not dispatched")
-		return contracts.Command{}
+		return contracts.SendMessage{}
 	}
 }
 
@@ -76,7 +75,7 @@ func TestLocalSendShowsBubbleBeforeCoreAccepts(t *testing.T) {
 					a.draft = "Immediately visible user message"
 					a.attachments = []contracts.Attachment{{ID: "file", Name: "notes.txt", MIME: "text/plain"}}
 					before := len(a.state.Messages[session])
-					holdSendJobs(t, a)
+					holdDesktopJobs(t, a)
 					if !a.send(a.draft) {
 						t.Fatal("send refused")
 					}
@@ -117,7 +116,7 @@ func TestLocalSendConfirmationDoesNotDuplicate(t *testing.T) {
 				if !newSession {
 					a.selectSession(a.state.Sessions[0].ID)
 				}
-				holdSendJobs(t, a)
+				holdDesktopJobs(t, a)
 				a.draft = "Repeated text"
 				if !a.send(a.draft) {
 					t.Fatal("send refused")
@@ -156,7 +155,7 @@ func TestLocalSendConfirmationDoesNotDuplicate(t *testing.T) {
 func TestLocalSendFailureRetainsContentAndRetryPreservesNewDraft(t *testing.T) {
 	a := testApp(t)
 	a.selectSession(a.state.Sessions[0].ID)
-	holdSendJobs(t, a)
+	holdDesktopJobs(t, a)
 	a.draft = "Original failed message"
 	a.attachments = []contracts.Attachment{{ID: "original", Name: "original.txt", MIME: "text/plain"}}
 	a.send(a.draft)
@@ -171,7 +170,7 @@ func TestLocalSendFailureRetainsContentAndRetryPreservesNewDraft(t *testing.T) {
 	if _, ok := tt.Find("Retry"); !ok || a.errorText != "" {
 		t.Fatal("failure row has no retry action, or is covered by a dialog")
 	}
-	holdSendJobs(t, a)
+	holdDesktopJobs(t, a)
 	a.retryLocalSend(command.Send.RequestID)
 	retry := nextSendJob(t, a)
 	if retry.Send.RequestID != command.Send.RequestID || retry.Send.Text != command.Send.Text ||
@@ -186,10 +185,10 @@ func TestLocalSendFailureRetainsContentAndRetryPreservesNewDraft(t *testing.T) {
 func TestLocalSendQueueAndIdenticalTextUseRequestIdentity(t *testing.T) {
 	a := testApp(t)
 	a.selectSession(a.state.Sessions[0].ID)
-	holdSendJobs(t, a)
+	holdDesktopJobs(t, a)
 	a.send("Identical")
 	first := nextSendJob(t, a)
-	holdSendJobs(t, a)
+	holdDesktopJobs(t, a)
 	a.send("Identical")
 	second := nextSendJob(t, a)
 	snapshot := contracts.CloneSnapshot(a.state)
@@ -211,7 +210,7 @@ func TestLocalSendQueueAndIdenticalTextUseRequestIdentity(t *testing.T) {
 
 func TestLocalSendCreationKeepsBubbleUntilHistoryLoads(t *testing.T) {
 	a := testApp(t)
-	holdSendJobs(t, a)
+	holdDesktopJobs(t, a)
 	a.send("New conversation message")
 	command := nextSendJob(t, a)
 	a.commandFinished(command, nil)
@@ -234,7 +233,7 @@ func TestLocalSendCreationKeepsBubbleUntilHistoryLoads(t *testing.T) {
 
 func TestLocalSendSideBubbleAndFailurePreserveNewerInput(t *testing.T) {
 	a, tt, child := sideViewTester(t)
-	holdSendJobs(t, a)
+	holdDesktopJobs(t, a)
 	state := a.sideComposer(child.ID)
 	state.Draft = "Immediate side message"
 	if !a.sendSideMessage(child, state, state.Draft) {
@@ -258,7 +257,7 @@ func TestLocalSendSideSuccessKeepsIdenticalNewDraft(t *testing.T) {
 	a := testApp(t)
 	child := createSideSession(t, a)
 	state := a.sideComposer(child.ID)
-	holdSendJobs(t, a)
+	holdDesktopJobs(t, a)
 	state.Draft = "Same text typed again"
 	state.Attachments = []contracts.Attachment{{ID: "same-file", Name: "same.txt"}}
 	a.sendSideMessage(child, state, state.Draft)
@@ -276,7 +275,7 @@ func TestLocalSendDeletedSessionRejectsLateFailure(t *testing.T) {
 	firstID := a.state.Sessions[0].ID
 	a.draft = "Independent canvas"
 	a.selectSession(firstID)
-	holdSendJobs(t, a)
+	holdDesktopJobs(t, a)
 	a.send("Message in a deleted conversation")
 	command := nextSendJob(t, a)
 	snapshot := contracts.CloneSnapshot(a.state)
@@ -293,7 +292,7 @@ func TestLocalSendDeletedSessionRejectsLateFailure(t *testing.T) {
 func TestLocalSendAckWithoutSnapshotKeepsBubble(t *testing.T) {
 	a := testApp(t)
 	a.selectSession(a.state.Sessions[0].ID)
-	holdSendJobs(t, a)
+	holdDesktopJobs(t, a)
 	a.send("Accepted, but the snapshot request failed")
 	command := nextSendJob(t, a)
 	a.commandFinished(command, nil)

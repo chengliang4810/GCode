@@ -1,12 +1,9 @@
 package desktop
 
 import (
-	"context"
-	"errors"
 	"testing"
 
 	"gcode/internal/contracts"
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -61,18 +58,11 @@ func TestSessionPanelsAttachmentsAndWorkspaceStayScoped(t *testing.T) {
 	}
 }
 
-type failingSendService struct{ contracts.Service }
-
-func (s failingSendService) Execute(ctx context.Context, cmd contracts.Command) error {
-	if cmd.Kind == "message.send" {
-		return errors.New("send failed")
-	}
-	return s.Service.Execute(ctx, cmd)
-}
-
 func TestFailedNewSendRestoresComposer(t *testing.T) {
 	a := testApp(t)
-	a.service = failingSendService{a.service}
+	if err := a.service.Close(); err != nil {
+		t.Fatal(err)
+	}
 	a.draft = "keep this prompt"
 	a.attachments = []contracts.Attachment{{ID: "draft-file", Name: "draft.md"}}
 	a.send(a.draft)
@@ -83,13 +73,13 @@ func TestFailedNewSendRestoresComposer(t *testing.T) {
 
 func TestDispatchFreezesQueuedCommand(t *testing.T) {
 	a := testApp(t)
-	a.win = &mygo.Window{}
-	defer func() { a.win = nil }()
+	a.jobs = make(chan appJob, 128)
+	defer func() { a.jobs = nil }()
 	s := a.state.Settings
-	a.dispatch(contracts.Command{Kind: "settings.update", Settings: &s})
+	a.dispatch(contracts.UpdateSettings{Settings: &s})
 	s.Shortcuts[0].Keys = "changed after enqueue"
 	s.Appearance.FontSize = 20
-	queued := <-a.jobs
+	queued := (<-a.jobs).Operation.(contracts.UpdateSettings)
 	if queued.Settings.Shortcuts[0].Keys == "changed after enqueue" || queued.Settings.Appearance.FontSize == 20 {
 		t.Fatal("queued command retained caller-owned memory")
 	}
@@ -109,7 +99,7 @@ func TestFinalSettingsResponseReconcilesConcurrentResourceMutation(t *testing.T)
 	if a.state.Settings.Appearance.Background != "" {
 		t.Fatal("optimistic update did not remain stable while pending")
 	}
-	a.commandFinished(contracts.Command{Kind: "settings.update"}, nil)
+	a.commandFinished(contracts.UpdateSettings{}, nil)
 	a.apply(snapshot)
 	if a.state.Settings.Appearance.Background != "new-background.png" || a.state.Settings.Appearance.Accent != "orange" {
 		t.Fatal("equal-revision completion lost an authoritative backend preference")

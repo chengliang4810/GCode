@@ -59,14 +59,14 @@ func TestConversationStorageSwitchKeepsHistoryAndWorkspaceAtOrigin(t *testing.T)
 	home := t.TempDir()
 	core := openStorageTestCore(t, home)
 	ctx := context.Background()
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(ctx, contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	old := core.state.Sessions[0]
 	firstRoot := core.storage.Directory()
 	storeTestMessage(t, core, old.ID, "historical-private-body")
 	next := filepath.Join(home, "second-data")
-	if err := core.Execute(ctx, contracts.Command{Kind: "storage.change", Path: next}); err != nil {
+	if err := core.ChangeStorage(ctx, contracts.ChangeStorage{Path: next}); err != nil {
 		t.Fatal(err)
 	}
 	if err := core.Close(); err != nil {
@@ -96,7 +96,7 @@ func TestConversationStorageSwitchKeepsHistoryAndWorkspaceAtOrigin(t *testing.T)
 	if err != nil || !bytes.Contains(oldData, []byte("continued-in-original-root")) {
 		t.Fatal("continuation was not saved at origin", err)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.create", RequestID: "one-new-conversation"}); err != nil {
+	if err := core.CreateSession(ctx, contracts.CreateSession{RequestID: "one-new-conversation"}); err != nil {
 		t.Fatal(err)
 	}
 	fresh := core.state.Sessions[0]
@@ -104,7 +104,7 @@ func TestConversationStorageSwitchKeepsHistoryAndWorkspaceAtOrigin(t *testing.T)
 		t.Fatalf("new conversation did not bind current root: %+v", fresh)
 	}
 	count := len(core.state.Sessions)
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.create", RequestID: "one-new-conversation"}); err != nil || len(core.state.Sessions) != count {
+	if err := core.CreateSession(ctx, contracts.CreateSession{RequestID: "one-new-conversation"}); err != nil || len(core.state.Sessions) != count {
 		t.Fatal("creation retry allocated another directory", err)
 	}
 	data, err := os.ReadFile(filepath.Join(firstRoot, "engine.json"))
@@ -118,7 +118,7 @@ func TestIndependentConversationDirectoriesAndDerivedWorkspace(t *testing.T) {
 	defer core.Close()
 	ctx := context.Background()
 	for range 2 {
-		if err := core.Execute(ctx, contracts.Command{Kind: "session.create"}); err != nil {
+		if err := core.CreateSession(ctx, contracts.CreateSession{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -132,14 +132,14 @@ func TestIndependentConversationDirectoriesAndDerivedWorkspace(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(second.CWD, "only-here.txt")); !os.IsNotExist(err) {
 		t.Fatal("unrelated workspace saw another conversation's files")
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.sidechat", SessionID: first.ID}); err != nil {
+	if err := core.ForkSession(ctx, contracts.ForkSession{Action: contracts.ForkSideChat, SessionID: first.ID}); err != nil {
 		t.Fatal(err)
 	}
 	child := core.state.Sessions[0]
 	if child.ID == first.ID || child.CWD != first.CWD {
 		t.Fatal("derived conversation lost its shared workspace")
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.delete", ID: child.ID}); err != nil {
+	if err := core.DeleteSession(ctx, contracts.DeleteSession{ID: child.ID}); err != nil {
 		t.Fatal(err)
 	}
 	waitSessionCleanup(t, core)
@@ -159,7 +159,7 @@ func TestOfflineHistoricalRootDoesNotBecomeEmptyConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	core = openStorageTestCore(t, home)
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	old := core.state.Sessions[0]
@@ -180,10 +180,10 @@ func TestOfflineHistoricalRootDoesNotBecomeEmptyConversation(t *testing.T) {
 	if core.state.Sessions[core.sessionIndex(old.ID)].StorageError == "" {
 		t.Fatal("offline history was exposed as an empty usable conversation")
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 		t.Fatal("offline old root blocked a new conversation", err)
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: old.ID, Text: "continue"}}); err == nil {
+	if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{SessionID: old.ID, Text: "continue"}}); err == nil {
 		t.Fatal("an offline conversation accepted new execution")
 	}
 	if _, err := os.Stat(first); !os.IsNotExist(err) {
@@ -203,7 +203,7 @@ func TestOfflineHistoricalRootDoesNotBecomeEmptyConversation(t *testing.T) {
 func TestConversationCommitFailureKeepsPreviousRecord(t *testing.T) {
 	home := t.TempDir()
 	core := openStorageTestCore(t, home)
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	session := core.state.Sessions[0]
@@ -218,7 +218,7 @@ func TestConversationCommitFailureKeepsPreviousRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	title := "uncommitted title"
-	err := core.Execute(t.Context(), contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: session.ID, Title: &title}})
+	err := core.UpdateSession(t.Context(), contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: session.ID, Title: &title}})
 	if err == nil {
 		t.Fatal("blocked index accepted a conversation change")
 	}
@@ -249,7 +249,7 @@ func TestConversationCommitFailureKeepsPreviousRecord(t *testing.T) {
 func TestLateLoadFailedCommandDoesNotLoseHistory(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	session := core.state.Sessions[0]
@@ -260,7 +260,7 @@ func TestLateLoadFailedCommandDoesNotLoseHistory(t *testing.T) {
 	delete(core.context, session.ID)
 	delete(core.state.Messages, session.ID)
 	core.mu.Unlock()
-	err := core.Execute(t.Context(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: session.ID, Text: "fails without a model"}})
+	err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{SessionID: session.ID, Text: "fails without a model"}})
 	if err == nil {
 		t.Fatal("missing provider accepted")
 	}
@@ -279,7 +279,7 @@ func TestLateLoadFailedCommandDoesNotLoseHistory(t *testing.T) {
 func TestLargeConversationDataStaysOutsideConfigurationIndex(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	session := core.state.Sessions[0]
@@ -317,7 +317,7 @@ func TestDirtyPersistenceSkipsUnchangedConversationThatCannotEncode(t *testing.T
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
 	for range 2 {
-		if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+		if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -487,7 +487,7 @@ func TestConversationSaveRechecksCachedRecord(t *testing.T) {
 func TestSessionRecordCleanupLeavesUnknownRecords(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	session := core.state.Sessions[0]
@@ -500,7 +500,7 @@ func TestSessionRecordCleanupLeavesUnknownRecords(t *testing.T) {
 	if err := os.WriteFile(other, body, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: session.ID}); err != nil {
+	if err := core.DeleteSession(t.Context(), contracts.DeleteSession{ID: session.ID}); err != nil {
 		t.Fatal(err)
 	}
 	waitSessionCleanup(t, core)
@@ -512,7 +512,7 @@ func TestSessionRecordCleanupLeavesUnknownRecords(t *testing.T) {
 func TestSessionRestartDiscardsUncommittedSuffix(t *testing.T) {
 	home := t.TempDir()
 	core := openStorageTestCore(t, home)
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	session := core.state.Sessions[0]
@@ -558,7 +558,7 @@ func TestSessionDirectoriesCannotEscapeRuntimeRoot(t *testing.T) {
 				}
 				t.Fatal(err)
 			}
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err == nil {
+			if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err == nil {
 				t.Fatal("external linked directory was accepted for a conversation")
 			}
 			entries, err := os.ReadDir(outside)
@@ -573,7 +573,7 @@ func TestConversationDirectoryCannotAliasAnotherConversation(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
 	for range 2 {
-		if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+		if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -597,7 +597,7 @@ func TestConversationDirectoryCannotAliasAnotherConversation(t *testing.T) {
 		_ = os.Rename(original, folder)
 	}()
 	title := "must not write into another conversation"
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: first.ID, Title: &title}}); err == nil {
+	if err := core.UpdateSession(t.Context(), contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: first.ID, Title: &title}}); err == nil {
 		t.Fatal("a link to another conversation's directory was accepted")
 	}
 	body, err := os.ReadFile(filepath.Join(core.storage.Directory(), "sessions", second.ID, storage.SessionJournal))
@@ -618,7 +618,7 @@ func TestCloseFlushesOnlineConversationWhenHistoricalRootIsOffline(t *testing.T)
 		t.Fatal(err)
 	}
 	core = openStorageTestCore(t, home)
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	old := core.state.Sessions[0]
@@ -631,7 +631,7 @@ func TestCloseFlushesOnlineConversationWhenHistoricalRootIsOffline(t *testing.T)
 		t.Fatal(err)
 	}
 	core = openStorageTestCore(t, home)
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	fresh := core.state.Sessions[0]
@@ -727,18 +727,18 @@ func TestCompoundSessionChangesRollBackIfAnyRecordCannotCommit(t *testing.T) {
 				_ = os.Remove(folder)
 				_ = os.Rename(backup, folder)
 			}()
-			command := contracts.Command{Kind: kind, ID: "group"}
+			var command contracts.Operation = contracts.DeleteGroup{ID: "group"}
 			if kind == "session.reorder" {
-				command = contracts.Command{Kind: kind, Reorder: &contracts.ReorderInput{
+				command = contracts.ReorderSession{Reorder: &contracts.ReorderInput{
 					SourceID: first.ID, TargetID: second.ID, GroupID: "group", After: true,
 				}}
 			}
 			if kind == "session.project.reorder" {
-				command = contracts.Command{Kind: kind, Reorder: &contracts.ReorderInput{
+				command = contracts.ReorderProjectSession{Reorder: &contracts.ReorderInput{
 					SourceID: first.ID, TargetID: second.ID, After: true,
 				}}
 			}
-			if err := core.Execute(t.Context(), command); err == nil {
+			if err := command.Apply(t.Context(), core); err == nil {
 				t.Fatal("a compound change succeeded without saving every affected conversation")
 			}
 			state, err := core.Snapshot(t.Context())

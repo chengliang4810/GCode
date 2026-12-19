@@ -31,7 +31,7 @@ func TestAutomaticProjectRefreshCoalescesWithoutCancelingActiveCollector(t *test
 		}
 		return []contracts.File{{ID: project.ID + ":current", ProjectID: project.ID, Path: "current", Kind: "file"}}, nil
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir()}}); err != nil {
+	if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir()}}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -122,7 +122,7 @@ func TestProjectCreationCommitsBeforeBackgroundFileLoading(t *testing.T) {
 		}
 	}
 	ctx, cancel := context.WithCancel(t.Context())
-	if err := core.Execute(ctx, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace}}); err != nil {
+	if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace}}); err != nil {
 		cancel()
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestProjectCreationCommitsBeforeBackgroundFileLoading(t *testing.T) {
 	}
 	settings := state.Settings
 	settings.General.Language = "zh-CN"
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+	if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 		t.Fatal("file loading blocked another core command:", err)
 	}
 	close(release)
@@ -157,7 +157,7 @@ func TestProjectFileLoadingFailureDoesNotRollbackRegistration(t *testing.T) {
 		return []contracts.File{{ID: project.ID + ":partial", ProjectID: project.ID, Path: "partial", Kind: "file"}}, errors.New("fixture file enumeration limit")
 	}
 	projectPath := t.TempDir()
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: projectPath}}); err != nil {
+	if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: projectPath}}); err != nil {
 		t.Fatal(err)
 	}
 	state := waitForProjectFiles(t, core)
@@ -193,7 +193,7 @@ func TestProjectFileLoadingCancelsOnDeleteAndShutdown(t *testing.T) {
 				close(canceled)
 				return nil, ctx.Err()
 			}
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir()}}); err != nil {
+			if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir()}}); err != nil {
 				t.Fatal(err)
 			}
 			select {
@@ -207,7 +207,7 @@ func TestProjectFileLoadingCancelsOnDeleteAndShutdown(t *testing.T) {
 				}
 			} else {
 				state, _ := core.Snapshot(t.Context())
-				if err := core.Execute(t.Context(), contracts.Command{Kind: "project.delete", ID: state.Projects[0].ID}); err != nil {
+				if err := core.DeleteProject(t.Context(), contracts.DeleteProject{ID: state.Projects[0].ID}); err != nil {
 					t.Fatal(err)
 				}
 				core.wg.Wait()
@@ -245,7 +245,7 @@ func TestProjectFileRefreshDiscardsSupersededResults(t *testing.T) {
 			close(release)
 		}
 	})
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir()}}); err != nil {
+	if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir()}}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -254,7 +254,7 @@ func TestProjectFileRefreshDiscardsSupersededResults(t *testing.T) {
 		t.Fatal("collector did not start")
 	}
 	state, _ := core.Snapshot(t.Context())
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "project.files.refresh", ID: state.Projects[0].ID}); err != nil {
+	if err := core.RefreshProjectFiles(t.Context(), contracts.RefreshProjectFiles{ID: state.Projects[0].ID}); err != nil {
 		t.Fatal(err)
 	}
 	waitForProjectFiles(t, core)
@@ -337,11 +337,11 @@ func TestProjectLinkedFileOwnershipDoesNotDependOnBackgroundIndex(t *testing.T) 
 			return []contracts.File{}, nil // No index entry for this on-demand file.
 		}
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace}}); err != nil {
+	if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace}}); err != nil {
 		t.Fatal(err)
 	}
 	state, _ := core.Snapshot(t.Context())
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", ProjectID: state.Projects[0].ID}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{ProjectID: state.Projects[0].ID}); err != nil {
 		t.Fatal(err)
 	}
 	state, _ = core.Snapshot(t.Context())

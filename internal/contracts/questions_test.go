@@ -47,7 +47,7 @@ func TestQuestionSnapshotAndCommandOwnNestedValues(t *testing.T) {
 	if question.Pages[0].Options[0].Label != "A" || question.Answers[0].Options[0] != "A" {
 		t.Fatal("snapshot retained mutable question storage")
 	}
-	command := Command{Kind: "request.answer", ID: "request", QuestionAnswers: question.Answers}
+	command := AnswerQuestion{ID: "request", QuestionAnswers: question.Answers}
 	frozen := command.Clone()
 	command.QuestionAnswers[0].Options[0] = "changed"
 	if frozen.QuestionAnswers[0].Options[0] != "A" {

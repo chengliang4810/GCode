@@ -68,7 +68,7 @@ func TestPatchSettingsFrameCarriesOnlyTheChangedFields(t *testing.T) {
 	updated := base.Settings
 	updated.Appearance.FontSize = base.Settings.Appearance.FontSize + 2
 	updated.Appearance.ReduceMotion = !base.Settings.Appearance.ReduceMotion
-	if err := core.Execute(ctx, contracts.Command{Kind: "settings.update", Settings: &updated}); err != nil {
+	if err := core.UpdateSettings(ctx, contracts.UpdateSettings{Settings: &updated}); err != nil {
 		t.Fatal(err)
 	}
 	frames := drainPatchFrames(t, events, &view, map[string]int{})
@@ -140,7 +140,7 @@ func TestPatchSettingsFallsBackOutsideTheFieldVocabulary(t *testing.T) {
 
 	updated := base.Settings
 	updated.ShowIcons = !base.Settings.ShowIcons
-	if err := core.Execute(ctx, contracts.Command{Kind: "settings.update", Settings: &updated}); err != nil {
+	if err := core.UpdateSettings(ctx, contracts.UpdateSettings{Settings: &updated}); err != nil {
 		t.Fatal(err)
 	}
 	frames := drainPatchFrames(t, events, &view, map[string]int{})
@@ -208,7 +208,7 @@ func TestPatchReorderCannotExpressTheSessionReorderBranch(t *testing.T) {
 		t.Fatal("the sessions domain is not readable")
 	}
 
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.reorder", Reorder: &contracts.ReorderInput{
+	if err := core.ReorderSession(ctx, contracts.ReorderSession{Reorder: &contracts.ReorderInput{
 		SourceID: base.Sessions[4].ID, TargetID: base.Sessions[3].ID, After: true,
 	}}); err != nil {
 		t.Fatal(err)

@@ -68,8 +68,8 @@ func TestLeafWorkspacesKeepTheirOwnSurfaces(t *testing.T) {
 // host process: ending a terminal is an explicit terminal.close, not a drag.
 func TestDetachTerminalTabDoesNotCloseTheProcess(t *testing.T) {
 	s, _, snapshot := testWorkspace(t)
-	var sent []contracts.Command
-	s.Dispatch = func(command contracts.Command, _ func(error) bool) { sent = append(sent, command) }
+	var sent []contracts.Operation
+	s.Dispatch = func(command contracts.Operation, _ func(error) bool) { sent = append(sent, command) }
 	terminal := snapshot.Terminals[0]
 	s.openTerminal(terminal)
 	if s.ActiveKind() != "terminal" {
@@ -82,7 +82,7 @@ func TestDetachTerminalTabDoesNotCloseTheProcess(t *testing.T) {
 		t.Fatalf("the detached terminal left %d tabs", s.TabCount())
 	}
 	for _, command := range sent {
-		if command.Kind == "terminal.close" {
+		if _, ok := command.(contracts.CloseTerminal); ok {
 			t.Fatal("dragging a terminal out of the workspace ended its process")
 		}
 	}
@@ -481,7 +481,7 @@ func TestTransferTabKeepsTheSourceWhenTheDestinationRefusesTheTerminal(t *testin
 	s, backend, snapshot := testWorkspace(t)
 	dst := leafState(t, backend, snapshot, "leaf-dst")
 	terminal := snapshot.Terminals[0]
-	s.Dispatch = func(contracts.Command, func(error) bool) {}
+	s.Dispatch = func(contracts.Operation, func(error) bool) {}
 	s.OpenSurface("terminal")
 	if !s.HoldsTab("terminal", terminal.ID) || s.terminals[terminal.ID] == nil {
 		t.Fatalf("fixture tabs = %+v, want the terminal tab and its view", s.tabs)

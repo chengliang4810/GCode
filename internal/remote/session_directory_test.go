@@ -27,7 +27,7 @@ func TestRemoteSessionDirectoryChecksDeviceScopeAndUsesSessionCWD(t *testing.T) 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", Name: "Independent workspace"}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{Name: "Independent workspace"}); err != nil {
 		t.Fatal(err)
 	}
 	state, err := core.Snapshot(t.Context())

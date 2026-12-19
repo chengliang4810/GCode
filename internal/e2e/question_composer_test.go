@@ -73,12 +73,12 @@ func TestDesktopLocalQuestionComposer(t *testing.T) {
 			settings.Appearance.ReduceMotion = true
 			provider := model.Provider{ID: "question", Name: "Question fixture", Protocol: model.Chat,
 				BaseURL: fixture.URL, Models: []model.Model{{ID: "test"}}}
-			for _, command := range []contracts.Command{
-				{Kind: "settings.update", Settings: &settings},
-				{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}},
-				{Kind: "session.create", Name: "Question composer"},
+			for _, command := range []contracts.Operation{
+				contracts.UpdateSettings{Settings: &settings},
+				contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}},
+				contracts.CreateSession{Name: "Question composer"},
 			} {
-				if err := core.Execute(ctx, command); err != nil {
+				if err := command.Apply(ctx, core); err != nil {
 					_ = core.Close()
 					t.Fatal(err)
 				}

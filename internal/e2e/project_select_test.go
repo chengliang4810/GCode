@@ -32,7 +32,7 @@ func TestDesktopLocalProjectSelectionMenu(t *testing.T) {
 			if appearance == "dark" {
 				settings.Appearance.FontSize = 20
 			}
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+			if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 				t.Fatal(err)
 			}
 			for i := range 18 {
@@ -44,7 +44,7 @@ func TestDesktopLocalProjectSelectionMenu(t *testing.T) {
 				if err := os.MkdirAll(directory, 0700); err != nil {
 					t.Fatal(err)
 				}
-				if err := core.Execute(t.Context(), contracts.Command{Kind: "project.create",
+				if err := core.CreateProject(t.Context(), contracts.CreateProject{
 					ProjectCreate: &contracts.ProjectCreate{Path: directory, Name: name}}); err != nil {
 					t.Fatal(err)
 				}

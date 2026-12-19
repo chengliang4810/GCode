@@ -66,7 +66,7 @@ func TestDesktopLocalLiveModelChanges(t *testing.T) {
 					t.Fatal(err)
 				}
 				for _, id := range []string{"alpha", "beta"} {
-					err = core.Execute(t.Context(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{
+					err = core.SaveProvider(t.Context(), contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: model.Provider{
 						ID: id, Name: id, Protocol: model.Chat, BaseURL: server.URL, APIKey: id + "-fixture-key",
 						Models: []model.Model{{ID: "test", ReasoningLevels: []string{"low", "high", "max"}}},
 					}}})
@@ -75,12 +75,12 @@ func TestDesktopLocalLiveModelChanges(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				if err = core.Execute(t.Context(), contracts.Command{Kind: "session.create", Name: "Live model changes"}); err != nil {
+				if err = core.CreateSession(t.Context(), contracts.CreateSession{Name: "Live model changes"}); err != nil {
 					t.Fatal(err)
 				}
 				state, _ := core.Snapshot(t.Context())
 				sid, initialModel, initialEffort := state.Sessions[0].ID, "alpha/test", "Low"
-				err = core.Execute(t.Context(), contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{
+				err = core.UpdateSession(t.Context(), contracts.UpdateSession{Session: &contracts.SessionUpdate{
 					ID: sid, ModelID: &initialModel, ReasoningLevel: &initialEffort,
 				}})
 				if err != nil {

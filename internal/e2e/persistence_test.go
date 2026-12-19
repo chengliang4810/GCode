@@ -30,7 +30,7 @@ func openExecutionCore(t *testing.T, options engine.Options) (*engine.Engine, er
 	state, err := core.Snapshot(t.Context())
 	if err == nil {
 		state.Settings.General.ThreadNamingModel = "first-message"
-		err = core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &state.Settings})
+		err = core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &state.Settings})
 	}
 	if err != nil {
 		return nil, errors.Join(err, core.Close())
@@ -53,10 +53,10 @@ func openProfile(t *testing.T, directory string) *engine.Engine {
 	return core
 }
 
-func execute(t *testing.T, core *engine.Engine, cmd contracts.Command) {
+func execute(t *testing.T, core *engine.Engine, cmd contracts.Operation) {
 	t.Helper()
-	if err := core.Execute(t.Context(), cmd); err != nil {
-		t.Fatalf("%s: %v", cmd.Kind, err)
+	if err := cmd.Apply(t.Context(), core); err != nil {
+		t.Fatalf("%T: %v", cmd, err)
 	}
 }
 
@@ -129,7 +129,7 @@ func chatEndpoint(t *testing.T, answer func(string) string) string {
 func configureChat(t *testing.T, core *engine.Engine, endpoint string) {
 	t.Helper()
 	provider := model.Provider{ID: "local", Name: "Local", Protocol: model.Chat, BaseURL: endpoint, Models: []model.Model{{ID: "assistant"}}}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
+	if err := core.SaveProvider(t.Context(), contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -142,7 +142,7 @@ func sendTurn(t *testing.T, core *engine.Engine, id, modelID, text string) strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: id, ModelID: modelID, Text: text}}); err != nil {
+	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{SessionID: id, ModelID: modelID, Text: text}}); err != nil {
 		t.Fatal(err)
 	}
 	for {

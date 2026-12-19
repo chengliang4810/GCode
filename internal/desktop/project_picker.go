@@ -354,11 +354,12 @@ func (a *App) addPickedProject() {
 	p.submission = &request
 	p.generation++
 	p.submissionID = fmt.Sprintf("project-picker-%d", p.generation)
-	a.dispatch(contracts.Command{Kind: "project.create", ID: p.submissionID, ProjectCreate: &request})
+	a.dispatch(contracts.CreateProject{ID: p.submissionID, ProjectCreate: &request})
 }
-func (a *App) projectCommandFinished(command contracts.Command, err error) bool {
+func (a *App) projectCommandFinished(operation contracts.Operation, err error) bool {
 	defer a.updateProjectPicker()
-	if command.Kind != "project.create" || command.ProjectCreate == nil {
+	command, ok := operation.(contracts.CreateProject)
+	if !ok || command.ProjectCreate == nil {
 		return false
 	}
 	p := &a.newProject

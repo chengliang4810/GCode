@@ -7,8 +7,9 @@ import (
 )
 
 type branchCreation struct {
-	requestID, parentID, kind string
-	worktree                  bool
+	requestID, parentID string
+	kind                contracts.ForkSessionAction
+	worktree            bool
 }
 
 func (a *App) canNewSideChat() bool {
@@ -26,9 +27,9 @@ func (a *App) createSideChat(parentID string) {
 	if a.branchCreation != nil || !a.hasSession(parentID) {
 		return
 	}
-	a.branchCreation = &branchCreation{requestID: "branch:" + rand.Text(), parentID: parentID, kind: "session.sidechat"}
+	a.branchCreation = &branchCreation{requestID: "branch:" + rand.Text(), parentID: parentID, kind: contracts.ForkSideChat}
 	a.setError("")
-	a.dispatch(contracts.Command{Kind: "session.sidechat", SessionID: parentID, RequestID: a.branchCreation.requestID, Name: a.t("Side chat")})
+	a.dispatch(contracts.ForkSession{Action: contracts.ForkSideChat, SessionID: parentID, RequestID: a.branchCreation.requestID, Name: a.t("Side chat")})
 }
 
 // canBranchSession reports whether the sidebar may offer "Branch chat" for the
@@ -56,11 +57,11 @@ func (a *App) branchSession(session contracts.Session, worktree bool) {
 	if worktree && !a.canBranchSessionWorktree(session) || !worktree && !a.canBranchSession(session) {
 		return
 	}
-	request := &branchCreation{requestID: "branch:" + rand.Text(), parentID: session.ID, kind: "session.branch", worktree: worktree}
+	request := &branchCreation{requestID: "branch:" + rand.Text(), parentID: session.ID, kind: contracts.ForkBranch, worktree: worktree}
 	a.branchCreation = request
 	a.setError("")
-	command := contracts.Command{
-		Kind: "session.branch", SessionID: session.ID, RequestID: request.requestID,
+	command := contracts.ForkSession{
+		Action: contracts.ForkBranch, SessionID: session.ID, RequestID: request.requestID,
 		Name: i18n.In(a.state.Settings.General.Language, "Branch of %s", session.Title),
 	}
 	if worktree {
@@ -81,15 +82,19 @@ func (a *App) openRelatedSession(session contracts.Session) {
 	}
 }
 
-func (a *App) ownsBranchCommand(command contracts.Command) bool {
+func (a *App) ownsBranchCommand(operation contracts.Operation) bool {
+	command, ok := operation.(contracts.ForkSession)
+	if !ok {
+		return false
+	}
 	request := a.branchCreation
-	if request == nil || command.RequestID != request.requestID || command.SessionID != request.parentID || command.Kind != request.kind {
+	if request == nil || command.RequestID != request.requestID || command.SessionID != request.parentID || command.Action != request.kind {
 		return false
 	}
 	return (command.Checkout != nil) == request.worktree
 }
 
-func (a *App) branchCommandFinished(command contracts.Command, err error) bool {
+func (a *App) branchCommandFinished(command contracts.Operation, err error) bool {
 	if !a.ownsBranchCommand(command) {
 		return false
 	}
@@ -111,10 +116,10 @@ func (a *App) reconcileBranchCreation() {
 		}
 		// A branch is a conversation of its own; a side chat stays a child of
 		// the conversation that created it.
-		if request.kind == "session.sidechat" && (!session.SideChat || session.ParentSessionID != request.parentID) {
+		if request.kind == contracts.ForkSideChat && (!session.SideChat || session.ParentSessionID != request.parentID) {
 			continue
 		}
-		if request.kind == "session.branch" && (session.SideChat || session.ParentSessionID != "") {
+		if request.kind == contracts.ForkBranch && (session.SideChat || session.ParentSessionID != "") {
 			continue
 		}
 		a.branchCreation = nil
@@ -126,14 +131,14 @@ func (a *App) reconcileBranchCreation() {
 	}
 }
 
-func (a *App) branchCommandApplied(command contracts.Command, err error) {
+func (a *App) branchCommandApplied(command contracts.Operation, err error) {
 	if err == nil && a.ownsBranchCommand(command) {
 		a.branchCreation = nil
 		a.setError(a.t("The new conversation is no longer available."))
 	}
 }
 
-func (a *App) branchSnapshotFailed(command contracts.Command, err error) {
+func (a *App) branchSnapshotFailed(command contracts.Operation, err error) {
 	if err != nil && a.ownsBranchCommand(command) {
 		a.branchCreation = nil
 		a.setError(err.Error())

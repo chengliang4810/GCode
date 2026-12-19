@@ -46,7 +46,7 @@ func (a *App) queueRows(sessionID string) {
 					return ""
 				}).Style(s.Grow(1), s.SingleLine(true), s.TextColor(a.palette.Muted))
 				iconButton("arrow-up", tr("Send as steering")).Key("queue-steer:" + q.ID).OnClick(func() {
-					a.dispatch(contracts.Command{Kind: "queue.steer", ID: q.ID, SessionID: sessionID})
+					a.dispatch(contracts.SteerQueuedMessage{ID: q.ID, SessionID: sessionID})
 				})
 				iconButton("pen", tr("Edit queued message")).Key("queue-edit:" + q.ID).OnClick(func() {
 					for _, item := range a.composerQueueRows(sessionID) {
@@ -57,7 +57,7 @@ func (a *App) queueRows(sessionID string) {
 					}
 				})
 				iconButton("close", tr("Remove queued message")).Key("queue-remove:" + q.ID).OnClick(func() {
-					a.dispatch(contracts.Command{Kind: "queue.remove", ID: q.ID, SessionID: sessionID})
+					a.dispatch(contracts.RemoveQueuedMessage{ID: q.ID, SessionID: sessionID})
 				})
 			})
 			a.queueDragTarget(row, q.SessionID, q.ID)
@@ -109,7 +109,7 @@ func (a *App) queueEditorDialog() {
 			return
 		}
 		state.busy.Set(true)
-		a.dispatch(contracts.Command{Kind: "queue.edit", SessionID: state.row.SessionID, ID: state.row.ID, Name: state.draft.Peek()})
+		a.dispatch(contracts.EditQueuedMessage{SessionID: state.row.SessionID, ID: state.row.ID, Text: state.draft.Peek()})
 	}
 	a.drawSettingsDialogContent("queue-editor", func() string { return a.t("Edit queued message") }, state.open, 600, state.busy.Get, state.failure.Get, func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).OnShortcut(ui.Cmd, ui.KeyS, save).Children(func() {
@@ -134,7 +134,7 @@ func (a *App) queueDragTarget(row ui.Element, sessionID, id string) ui.Element {
 	controlReorderTarget(row, func(value queueRowDrag) bool {
 		return value.SessionID == sessionID && value.ID != id
 	}, func(dragged queueRowDrag, after bool) {
-		a.dispatch(contracts.Command{Kind: "queue.move", SessionID: sessionID, Reorder: &contracts.ReorderInput{
+		a.dispatch(contracts.MoveQueuedMessage{SessionID: sessionID, Reorder: &contracts.ReorderInput{
 			SourceID: dragged.ID, TargetID: id, After: after,
 		}})
 	})

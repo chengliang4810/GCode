@@ -51,7 +51,7 @@ func patchEntryOpsFixture(t *testing.T) (*Engine, string, string) {
 		t.Fatal(err)
 	}
 	for range 12 {
-		if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", ProjectID: state.Projects[0].ID}); err != nil {
+		if err := core.CreateSession(t.Context(), contracts.CreateSession{ProjectID: state.Projects[0].ID}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -356,33 +356,33 @@ func TestPatchEntryOpsFollowTheRealSessionEdits(t *testing.T) {
 	pinned := true
 	for _, step := range []struct {
 		name       string
-		command    contracts.Command
+		command    contracts.Operation
 		entryLevel bool
 	}{
 		{
 			name:       "session.update",
-			command:    contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: base.Sessions[0].ID, Pinned: &pinned}},
+			command:    contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: base.Sessions[0].ID, Pinned: &pinned}},
 			entryLevel: true,
 		},
 		{
 			name:       "session.archive",
-			command:    contracts.Command{Kind: "session.archive", ID: base.Sessions[1].ID, Enabled: true},
+			command:    contracts.ArchiveSession{ID: base.Sessions[1].ID, Enabled: true},
 			entryLevel: true,
 		},
 		{
 			name:       "session.acknowledge",
-			command:    contracts.Command{Kind: "session.acknowledge", SessionID: base.Sessions[2].ID},
+			command:    contracts.AcknowledgeSession{SessionID: base.Sessions[2].ID},
 			entryLevel: true,
 		},
 		{
 			// 重排：整组每一行的 GroupID/GroupOrder 都变，单条 upsert 表达不了多行。
 			name:       "session.reorder",
-			command:    contracts.Command{Kind: "session.reorder", Reorder: &contracts.ReorderInput{SourceID: base.Sessions[4].ID, TargetID: base.Sessions[3].ID, After: true}},
+			command:    contracts.ReorderSession{Reorder: &contracts.ReorderInput{SourceID: base.Sessions[4].ID, TargetID: base.Sessions[3].ID, After: true}},
 			entryLevel: false,
 		},
 	} {
 		t.Run(step.name, func(t *testing.T) {
-			if err := core.Execute(ctx, step.command); err != nil {
+			if err := step.command.Apply(ctx, core); err != nil {
 				t.Fatal(err)
 			}
 			frames := drainPatchFrames(t, events, &view, seen)
@@ -439,7 +439,7 @@ func TestPatchEntryOpsFollowRealSites(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 12 {
-		if err := core.Execute(ctx, contracts.Command{Kind: "session.create", ProjectID: state.Projects[0].ID}); err != nil {
+		if err := core.CreateSession(ctx, contracts.CreateSession{ProjectID: state.Projects[0].ID}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -460,7 +460,7 @@ func TestPatchEntryOpsFollowRealSites(t *testing.T) {
 
 	// 1) 新建会话：帧带一条 sessions upsert（position:"head"，宿主就是插在首位），
 	//    订阅者应用之后必须与宿主逐字段一致——包括列表顺序。
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.create", ProjectID: state.Projects[0].ID}); err != nil {
+	if err := core.CreateSession(ctx, contracts.CreateSession{ProjectID: state.Projects[0].ID}); err != nil {
 		t.Fatal(err)
 	}
 	created, err := core.Snapshot(ctx)
@@ -475,7 +475,7 @@ func TestPatchEntryOpsFollowRealSites(t *testing.T) {
 
 	// 2) 重命名：sessions 域走 ops，视图仍然逐字段一致。
 	renamed := "Renamed conversation"
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: base.Sessions[0].ID, Title: &renamed}}); err != nil {
+	if err := core.UpdateSession(ctx, contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: base.Sessions[0].ID, Title: &renamed}}); err != nil {
 		t.Fatal(err)
 	}
 	after, err := core.Snapshot(ctx)
@@ -486,7 +486,7 @@ func TestPatchEntryOpsFollowRealSites(t *testing.T) {
 	assertPatchSections(t, "session.update", view, after)
 
 	// 3) 一轮对话：run.started / run.finished 同样以条目级增量到达。
-	if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
 		SessionID: base.Sessions[0].ID, Text: "Summarize the workspace.", ModelID: "goal/model", ProjectID: state.Projects[0].ID,
 	}}); err != nil {
 		t.Fatal(err)
@@ -606,7 +606,7 @@ func TestPatchEntryOpsSplitMessagesOnARealTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 12 {
-		if err := core.Execute(ctx, contracts.Command{Kind: "session.create", ProjectID: state.Projects[0].ID}); err != nil {
+		if err := core.CreateSession(ctx, contracts.CreateSession{ProjectID: state.Projects[0].ID}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -626,7 +626,7 @@ func TestPatchEntryOpsSplitMessagesOnARealTurn(t *testing.T) {
 		t.Fatal("a subscription must open with a full snapshot")
 	}
 	view := *initial.Snapshot
-	if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
 		SessionID: first, Text: "Summarize the workspace.", ModelID: "goal/model", ProjectID: state.Projects[0].ID,
 	}}); err != nil {
 		t.Fatal(err)
@@ -694,7 +694,7 @@ func TestPatchEntryOpsFollowTheAutomationTrigger(t *testing.T) {
 	storeTestMessage(t, core, state.Sessions[1].ID, "second conversation history")
 	job := state.Automations[0]
 	job.Continuous = true
-	if err := core.Execute(ctx, contracts.Command{Kind: "automation.save", Automation: &job}); err != nil {
+	if err := core.EditAutomation(ctx, contracts.EditAutomation{Action: contracts.SaveAutomation, Automation: &job}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -709,7 +709,7 @@ func TestPatchEntryOpsFollowTheAutomationTrigger(t *testing.T) {
 	}
 	view := *initial.Snapshot
 	seen := map[string]int{}
-	if err := core.Execute(ctx, contracts.Command{Kind: "automation.run", ID: job.ID}); err != nil {
+	if err := core.RunAutomation(ctx, contracts.RunAutomation{ID: job.ID}); err != nil {
 		t.Fatal(err)
 	}
 	triggered := ""
@@ -758,7 +758,7 @@ func TestPatchEntryOpsFollowTheAutomationTrigger(t *testing.T) {
 	}
 	view = *opened.Snapshot
 	seen = map[string]int{}
-	if err := core.Execute(ctx, contracts.Command{Kind: "automation.run", ID: job.ID}); err != nil {
+	if err := core.RunAutomation(ctx, contracts.RunAutomation{ID: job.ID}); err != nil {
 		t.Fatal(err)
 	}
 	reused := ""
@@ -846,7 +846,7 @@ func TestPatchEntryOpsFollowTheProjectFileTree(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 12 {
-		if err := core.Execute(ctx, contracts.Command{Kind: "session.create", ProjectID: state.Projects[0].ID}); err != nil {
+		if err := core.CreateSession(ctx, contracts.CreateSession{ProjectID: state.Projects[0].ID}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -993,7 +993,7 @@ func TestPatchEntryOpsKeepTheFourRequestedKindsUnderR1(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 12 {
-		if err := core.Execute(ctx, contracts.Command{Kind: "session.create", ProjectID: state.Projects[0].ID}); err != nil {
+		if err := core.CreateSession(ctx, contracts.CreateSession{ProjectID: state.Projects[0].ID}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1048,7 +1048,7 @@ func TestPatchEntryOpsKeepTheFourRequestedKindsUnderR1(t *testing.T) {
 			return contracts.Event{}
 		}
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.create", ProjectID: state.Projects[0].ID}); err != nil {
+	if err := core.CreateSession(ctx, contracts.CreateSession{ProjectID: state.Projects[0].ID}); err != nil {
 		t.Fatal(err)
 	}
 	created := next()
@@ -1097,7 +1097,7 @@ func TestPatchEntryOpsKeepTheFourRequestedKindsUnderR1(t *testing.T) {
 	// Sessions。reorder 分支仍然整段（见函数末尾的缺口说明），archive/acknowledge 与
 	// update 同形。
 	pinned := true
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.update",
+	if err := core.UpdateSession(ctx, contracts.UpdateSession{
 		Session: &contracts.SessionUpdate{ID: base.Sessions[0].ID, Pinned: &pinned}}); err != nil {
 		t.Fatal(err)
 	}
@@ -1122,7 +1122,7 @@ func TestPatchEntryOpsKeepTheFourRequestedKindsUnderR1(t *testing.T) {
 	measure("session.edited", editedBytes)
 
 	// run.started / run.finished
-	if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
 		SessionID: base.Sessions[0].ID, Text: "Summarize the workspace.", ModelID: "goal/model", ProjectID: state.Projects[0].ID,
 	}}); err != nil {
 		t.Fatal(err)
@@ -1243,7 +1243,7 @@ func TestPatchEntryOpsKeepTheRemainingFramesUnderR1(t *testing.T) {
 	// automation.due：一次触发新建会话（插首位）+ 正文 + run + 定义表 + 运行历史。
 	job := base.Automations[0]
 	event, bytes, whole := patchSiteFrame(t, core, "automation.due", func() {
-		if err := core.Execute(t.Context(), contracts.Command{Kind: "automation.run", ID: job.ID}); err != nil {
+		if err := core.RunAutomation(t.Context(), contracts.RunAutomation{ID: job.ID}); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -1345,7 +1345,7 @@ func TestPatchEntryOpsKeepTheRemainingFramesUnderR1(t *testing.T) {
 	settings := base.Settings
 	settings.Appearance.FontSize = base.Settings.Appearance.FontSize + 1
 	settingsEvent, settingsFrameBytes, _ := patchSiteFrame(t, core, "settings.changed", func() {
-		if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+		if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -1371,7 +1371,7 @@ func TestPatchEntryOpsKeepTheRemainingFramesUnderR1(t *testing.T) {
 	// groupId/groupOrder，两者互斥不能混发（已证伪，见
 	// TestPatchReorderCannotExpressTheSessionReorderBranch）。
 	reordered, reorderedOK := func() (contracts.PatchSet, bool) {
-		if err := core.Execute(ctx, contracts.Command{Kind: "session.reorder", Reorder: &contracts.ReorderInput{
+		if err := core.ReorderSession(ctx, contracts.ReorderSession{Reorder: &contracts.ReorderInput{
 			SourceID: base.Sessions[4].ID, TargetID: base.Sessions[3].ID, After: true,
 		}}); err != nil {
 			t.Fatal(err)

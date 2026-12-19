@@ -119,7 +119,7 @@ func TestCommandPaletteSearchRanksMetadataAndIncludesArchived(t *testing.T) {
 		t.Fatalf("cross-field word matching: %+v", rows)
 	}
 	id := addDesktopSession(t, a, a.projectID, "needle")
-	a.dispatch(contracts.Command{Kind: "session.archive", ID: id, Enabled: true})
+	a.dispatch(contracts.ArchiveSession{ID: id, Enabled: true})
 	a.paletteQuery = "needle"
 	rows = a.paletteRows()
 	if len(rows) != 1 || rows[0].session.ID != id {

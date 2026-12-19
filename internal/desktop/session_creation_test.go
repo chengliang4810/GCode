@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -9,7 +8,6 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/i18n"
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -139,18 +137,18 @@ func TestSideChatLauncherLocationsAndIndependentTabs(t *testing.T) {
 	}
 }
 
-func queueBranchCreation(t *testing.T, a *App) contracts.Command {
+func queueBranchCreation(t *testing.T, a *App) contracts.ForkSession {
 	t.Helper()
 	// Hold just dispatch in its native queue; deliver ACKs/snapshots explicitly.
-	a.win = &mygo.Window{}
+	a.jobs = make(chan appJob, 128)
 	a.createSideChat(a.sessionID)
-	a.win = nil
+	defer func() { a.jobs = nil }()
 	select {
 	case job := <-a.jobs:
-		return job.Command
+		return job.Operation.(contracts.ForkSession)
 	default:
 		t.Fatal("branch command was not queued")
-		return contracts.Command{}
+		return contracts.ForkSession{}
 	}
 }
 
@@ -166,7 +164,7 @@ func TestSideCreationMatchesRequestAcrossEventAndAckOrder(t *testing.T) {
 			a.selectSession(firstID)
 			a.draft = "Parent draft"
 			command := queueBranchCreation(t, a)
-			if err := a.service.Execute(a.ctx, contracts.Command{Kind: "session.sidechat", SessionID: firstID, RequestID: "another-client"}); err != nil {
+			if err := a.service.ForkSession(a.ctx, contracts.ForkSession{Action: contracts.ForkSideChat, SessionID: firstID, RequestID: "another-client"}); err != nil {
 				t.Fatal(err)
 			}
 			unrelated, _ := a.service.Snapshot(a.ctx)
@@ -174,7 +172,7 @@ func TestSideCreationMatchesRequestAcrossEventAndAckOrder(t *testing.T) {
 			if a.branchCreation == nil || a.workspace.TabCount() != 0 {
 				t.Fatal("an unrelated child claimed the pending request")
 			}
-			if err := a.service.Execute(a.ctx, command); err != nil {
+			if err := command.Apply(a.ctx, a.service); err != nil {
 				t.Fatal(err)
 			}
 			snapshot, _ := a.service.Snapshot(a.ctx)
@@ -202,7 +200,7 @@ func TestLateSideCreationDoesNotTakeOverAnotherConversation(t *testing.T) {
 	command := queueBranchCreation(t, a)
 	a.selectSession(secondID)
 	a.draft = "Newer draft"
-	if err := a.service.Execute(a.ctx, command); err != nil {
+	if err := command.Apply(a.ctx, a.service); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, _ := a.service.Snapshot(a.ctx)
@@ -214,26 +212,17 @@ func TestLateSideCreationDoesNotTakeOverAnotherConversation(t *testing.T) {
 	}
 }
 
-type failedBranchService struct{ contracts.Service }
-
-func (s failedBranchService) Execute(ctx context.Context, command contracts.Command) error {
-	if command.Kind == "session.sidechat" {
-		return errors.New("branch unavailable")
-	}
-	return s.Service.Execute(ctx, command)
-}
-
 func TestSideCreationFailureCanRetry(t *testing.T) {
 	a := testApp(t)
 	firstID := a.state.Sessions[0].ID
 	a.selectSession(firstID)
-	backend := a.service
-	a.service = failedBranchService{backend}
+	holdDesktopJobs(t, a)
 	a.createSideChat(firstID)
+	finishQueued[contracts.ForkSession](t, a, errors.New("branch unavailable"))
 	if a.branchCreation != nil || a.pendingNew || a.errorText != "branch unavailable" {
 		t.Fatal("creation error did not release the pending state")
 	}
-	a.service = backend
+	a.jobs = nil
 	a.createSideChat(firstID)
 	if a.branchCreation != nil || a.workspace.ActiveKind() != "session" {
 		t.Fatal("retry did not open the side chat")
@@ -328,18 +317,12 @@ func TestSidebarBranchWorktreeNeedsGitRepository(t *testing.T) {
 	}
 }
 
-type failedBranchSnapshotService struct{ contracts.Service }
-
-func (s failedBranchSnapshotService) Snapshot(context.Context, ...string) (contracts.Snapshot, error) {
-	return contracts.Snapshot{}, errors.New("snapshot unavailable")
-}
-
 func TestSideCreationSnapshotFailureDoesNotStayPending(t *testing.T) {
 	a := testApp(t)
 	firstID := a.state.Sessions[0].ID
 	a.selectSession(firstID)
-	a.service = failedBranchSnapshotService{a.service}
-	a.createSideChat(firstID)
+	command := queueBranchCreation(t, a)
+	a.branchSnapshotFailed(command, errors.New("snapshot unavailable"))
 	if a.branchCreation != nil || a.workspace.TabCount() != 0 || a.errorText != "snapshot unavailable" {
 		t.Fatal("snapshot failure left the entry pending or opened stale content")
 	}

@@ -103,7 +103,7 @@ func TestHookRuntimeAgentFiltersMCPNamesForBoundProtocol(t *testing.T) {
 			}))
 			defer server.Close()
 			input := contracts.MCPServerInput{Name: "fixture", ID: "fixture", URL: server.URL, Transport: "http", Enabled: true}
-			saveResource(t, core, "resource.mcp.save", &contracts.ResourceInput{MCP: &input})
+			saveResource(t, core, contracts.SaveMCP, &contracts.ResourceInput{MCP: &input})
 			tools, _, err := core.loadMCPTools(t.Context(), core.storage.ConfigDirectory(), contracts.Session{ID: "protocol", CWD: cwd}, nil)
 			if err != nil {
 				t.Fatal(err)

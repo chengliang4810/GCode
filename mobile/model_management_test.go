@@ -25,7 +25,11 @@ func TestMobileModelManagementEditorUsesWriteOnlyCredentials(t *testing.T) {
 		t.Fatal("editor prefilled a saved key")
 	}
 	editor.provider.Name = "Renamed"
-	command, _, err := editor.command()
+	op, _, err := editor.command()
+	command, ok := op.(contracts.SaveProvider)
+	if !ok {
+		t.Fatalf("unexpected provider update: %T: %v", op, err)
+	}
 	if err != nil || command.Provider == nil || !command.Provider.PreserveKey || command.Provider.Provider.APIKey != "" {
 		t.Fatalf("name edit did not request key preservation: %v", err)
 	}
@@ -38,7 +42,8 @@ func TestMobileModelManagementEditorUsesWriteOnlyCredentials(t *testing.T) {
 		t.Fatal("editor let a saved key follow the new endpoint")
 	}
 	editor.removeKey = true
-	command, _, err = editor.command()
+	op, _, err = editor.command()
+	command = op.(contracts.SaveProvider)
 	if err != nil || command.Provider.PreserveKey || command.Provider.Provider.APIKey != "" {
 		t.Fatalf("explicit key removal was not accepted: %v", err)
 	}
@@ -48,7 +53,8 @@ func TestMobileModelManagementEditorUsesWriteOnlyCredentials(t *testing.T) {
 	candidate.contextLimit = "170000"
 	candidate.outputLimit = "2048"
 	candidate.inputPrice = "1.25"
-	command, id, err := candidate.command()
+	op, id, err := candidate.command()
+	command = op.(contracts.SaveProvider)
 	if err != nil || id != "Added/Variant" || !command.Provider.PreserveKey || len(command.Provider.Provider.Models) != 2 {
 		t.Fatalf("model editor lost configured models or API key preservation: %v", err)
 	}

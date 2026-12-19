@@ -273,16 +273,15 @@ func TestCommittedSeamKeepsItsRatioAndEscapeStopsTheRun(t *testing.T) {
 	if err := tt.Click("Message"); err != nil {
 		t.Fatal(err)
 	}
-	recorder := &recordingService{Service: a.service}
-	a.service = recorder
+	holdDesktopJobs(t, a)
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	if got, _ := worklayout.SplitRatio(a.paneRegion().tree, nil); math.Abs(got-committed) > 1e-6 {
 		t.Fatalf("Escape after the commit restored the ratio to %g, want %g", got, committed)
 	}
 	stopped := false
-	for _, command := range recorder.executed {
-		if command.Kind == "message.stop" {
+	for _, command := range queuedOperations[contracts.StopMessage](a) {
+		if command.SessionID != "" {
 			stopped = true
 		}
 	}

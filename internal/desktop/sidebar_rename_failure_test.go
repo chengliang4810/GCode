@@ -15,17 +15,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-type failingSidebarRenameService struct {
-	contracts.Service
-}
-
-func (s failingSidebarRenameService) Execute(ctx context.Context, command contracts.Command) error {
-	if command.Kind == "session.update" && command.Session != nil && command.Session.Title != nil {
-		return errors.New("fixture rename failed")
-	}
-	return s.Service.Execute(ctx, command)
-}
-
 func TestSidebarRenameFailureRetainsDraftAndRetries(t *testing.T) {
 	for _, tc := range []struct {
 		name, mode string
@@ -42,10 +31,10 @@ func TestSidebarRenameFailureRetainsDraftAndRetries(t *testing.T) {
 			a.state.Settings.Appearance.FontSize = 20
 			backend := a.service
 			settings := a.state.Settings
-			if err := backend.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+			if err := backend.UpdateSettings(context.Background(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 				t.Fatal(err)
 			}
-			a.service = failingSidebarRenameService{Service: backend}
+			holdDesktopJobs(t, a)
 			original := sidebarSession(t, a, firstID).Title
 			tt := ui.NewTester(a.View, 900, 600)
 
@@ -57,6 +46,7 @@ func TestSidebarRenameFailureRetainsDraftAndRetries(t *testing.T) {
 			}
 			tt.Type("Retryable renamed title")
 			tt.Key(0, ui.KeyEnter)
+			finishQueued[contracts.UpdateSession](t, a, errors.New("fixture rename failed"))
 			tt.Frame()
 
 			if got := sidebarSession(t, a, firstID).Title; got != original {
@@ -82,7 +72,7 @@ func TestSidebarRenameFailureRetainsDraftAndRetries(t *testing.T) {
 				t.Fatal("the sidebar hides the full error from pointer users")
 			}
 
-			a.service = backend
+			a.jobs = nil
 			tt.Key(0, ui.KeyEnter)
 			tt.Frame()
 			if got := sidebarSession(t, a, firstID).Title; got != "Retryable renamed title" {
@@ -101,8 +91,7 @@ func TestSidebarRenameEscCancelsAndIgnoresLateFailure(t *testing.T) {
 	firstID := a.state.Sessions[0].ID
 	a.selectSession(firstID)
 	original := sidebarSession(t, a, firstID).Title
-	backend := a.service
-	a.service = failingSidebarRenameService{Service: backend}
+	holdDesktopJobs(t, a)
 	tt := ui.NewTester(a.View, 900, 600)
 
 	if err := rightClickAccessible(tt, ui.RoleButton, original); err != nil {
@@ -113,6 +102,7 @@ func TestSidebarRenameEscCancelsAndIgnoresLateFailure(t *testing.T) {
 	}
 	tt.Type("Cancelled draft")
 	tt.Key(0, ui.KeyEnter)
+	finishQueued[contracts.UpdateSession](t, a, errors.New("fixture rename failed"))
 	tt.Frame()
 	if a.sidebarUI.renameError != "fixture rename failed" || a.sidebarUI.renameTitle != "Cancelled draft" {
 		t.Fatalf("failure did not leave a cancellable draft: %+v", a.sidebarUI)
@@ -125,7 +115,7 @@ func TestSidebarRenameEscCancelsAndIgnoresLateFailure(t *testing.T) {
 	if got := sidebarSession(t, a, firstID).Title; got != original {
 		t.Fatalf("Escape changed the title: %q", got)
 	}
-	a.service = backend
+	a.jobs = nil
 
 	// Simulate the old completion after a new editor has been opened. The late
 	// failure must be swallowed rather than reopening the cancelled editor.

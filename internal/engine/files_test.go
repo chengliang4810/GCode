@@ -41,7 +41,7 @@ func TestWorkspaceReadsRespectCredentialPolicy(t *testing.T) {
 		}
 	}
 	core.state = contracts.Snapshot{Projects: []contracts.Project{project}, Files: files}
-	command := contracts.Command{Kind: "file.open"}
+	command := contracts.ChangeFile{Action: contracts.FileOpen}
 	if result, err := core.executeFileCommand(command, project, protected, true); err == nil || result.updated {
 		t.Fatal("editor did not reject the protected file")
 	}
@@ -66,7 +66,7 @@ func TestWorkspaceReadsSkipFinalSymlinks(t *testing.T) {
 		t.Skipf("symlink creation unavailable: %v", err)
 	}
 	core.state = contracts.Snapshot{Projects: []contracts.Project{project}, Files: []contracts.File{entry}}
-	if result, err := core.executeFileCommand(contracts.Command{Kind: "file.open"}, project, entry, true); err == nil || result.updated {
+	if result, err := core.executeFileCommand(contracts.ChangeFile{Action: contracts.FileOpen}, project, entry, true); err == nil || result.updated {
 		t.Fatal("editor followed a final symlink in the index")
 	}
 	result, err := core.SearchWorkspace(t.Context(), contracts.WorkspaceSearchRequest{Query: "document"})

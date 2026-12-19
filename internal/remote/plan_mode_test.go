@@ -45,20 +45,20 @@ func TestRemotePlanApprovalScopesAndConcurrentEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 	initial.Settings.General.ThreadNamingModel = "first-message"
-	if err := core.Execute(ctx, contracts.Command{Kind: "settings.update", Settings: &initial.Settings}); err != nil {
+	if err := core.UpdateSettings(ctx, contracts.UpdateSettings{Settings: &initial.Settings}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{ID: "remote-plan", Name: "Planner", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "local"}}}}}); err != nil {
+	if err := core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: model.Provider{ID: "remote-plan", Name: "Planner", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "local"}}}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Name: "Plan", Path: t.TempDir()}}); err != nil {
+	if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Name: "Plan", Path: t.TempDir()}}); err != nil {
 		t.Fatal(err)
 	}
 	index, err := core.Snapshot(ctx)
 	if err != nil || len(index.Projects) != 1 {
 		t.Fatalf("projects: %v", err)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.create", Name: "Review", ProjectID: index.Projects[0].ID}); err != nil {
+	if err := core.CreateSession(ctx, contracts.CreateSession{Name: "Review", ProjectID: index.Projects[0].ID}); err != nil {
 		t.Fatal(err)
 	}
 	index, err = core.Snapshot(ctx)
@@ -125,7 +125,7 @@ func TestRemotePlanApprovalScopesAndConcurrentEdits(t *testing.T) {
 		}
 		t.Fatalf("run %d did not finish: %v", count, ctx.Err())
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{RequestID: "review", SessionID: id, ModelID: "remote-plan/local", Text: "inspect"}}); err != nil {
+	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{RequestID: "review", SessionID: id, ModelID: "remote-plan/local", Text: "inspect"}}); err != nil {
 		t.Fatal(err)
 	}
 	wait(1)

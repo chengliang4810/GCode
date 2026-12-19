@@ -85,7 +85,7 @@ func modelCatalogFixture(t *testing.T, upstream *modelCatalogServer) *Engine {
 		ID: "test", Name: "Test", Protocol: model.Chat, BaseURL: "https://example.com/v1",
 		Models: []model.Model{{ID: "test-model", ContextWindow: 1000, MaxOutput: 100}},
 	}}
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.save", Provider: provider}); err != nil {
+	if err := core.SaveProvider(context.Background(), contracts.SaveProvider{Provider: provider}); err != nil {
 		t.Fatal(err)
 	}
 	return core
@@ -179,7 +179,7 @@ func TestModelCatalogKeepsLastStateAfterLaterFailure(t *testing.T) {
 	// falling back to an error the user cannot act on.
 	upstream.failNext()
 	upstream.arm()
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "catalog.retry"}); err != nil {
+	if err := core.RefreshModelCatalog(context.Background(), contracts.RefreshModelCatalog{}); err != nil {
 		t.Fatal(err)
 	}
 	waitForModelCatalogState(t, core, contracts.CatalogReady)
@@ -190,7 +190,7 @@ func TestModelCatalogRetryReportsLoadingFirst(t *testing.T) {
 	core := modelCatalogFixture(t, upstream)
 	upstream.arm()
 	waitForModelCatalogState(t, core, contracts.CatalogReady)
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "catalog.retry"}); err != nil {
+	if err := core.RefreshModelCatalog(context.Background(), contracts.RefreshModelCatalog{}); err != nil {
 		t.Fatal(err)
 	}
 	if state := modelCatalogHostState(t, core); state.State != contracts.CatalogLoading {

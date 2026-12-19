@@ -13,14 +13,23 @@ import (
 )
 
 func TestMarkProjectReadSendsOnlyUnreadConversationsInThatProject(t *testing.T) {
-	commands := make(chan contracts.Command, 10)
+	commands := make(chan contracts.UpdateSession, 10)
 	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var submission contracts.CommandSubmission
+		var submission struct {
+			CommandID string
+			Command   struct {
+				Kind string
+				contracts.UpdateSession
+			}
+		}
 		if r.Method != http.MethodPost || r.URL.Path != "/v1/commands" || json.NewDecoder(r.Body).Decode(&submission) != nil {
 			http.Error(w, "unexpected request", http.StatusBadRequest)
 			return
 		}
-		commands <- submission.Command
+		if submission.Command.Kind != "session.update" {
+			t.Errorf("unexpected request: %s", submission.Command.Kind)
+		}
+		commands <- submission.Command.UpdateSession
 		writeCommandAccepted(w, submission.CommandID)
 	}))
 	defer host.Close()
@@ -50,7 +59,7 @@ func TestMarkProjectReadSendsOnlyUnreadConversationsInThatProject(t *testing.T) 
 	var ids []string
 	for len(commands) > 0 {
 		command := <-commands
-		if command.Kind != "session.update" || command.Session == nil || command.Session.Unread == nil || *command.Session.Unread {
+		if command.Session == nil || command.Session.Unread == nil || *command.Session.Unread {
 			t.Fatalf("expected an update clearing unread, got %+v", command)
 		}
 		ids = append(ids, command.Session.ID)

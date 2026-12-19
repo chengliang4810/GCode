@@ -151,6 +151,6 @@ func (s *terminalStream) writeChunk(data []byte) (int, error) {
 	return len(data), nil
 }
 func (s *terminalStream) Resize(columns, rows int) error {
-	return s.client.Execute(s.ctx, contracts.Command{Kind: "terminal.resize", ID: s.id, TerminalSize: &contracts.TerminalSize{Columns: columns, Rows: rows}})
+	return s.client.UpdateTerminal(s.ctx, contracts.UpdateTerminal{Action: contracts.TerminalResize, ID: s.id, TerminalSize: &contracts.TerminalSize{Columns: columns, Rows: rows}})
 }
 func (s *terminalStream) Close() error { s.cancel(); return s.reader.Close() }

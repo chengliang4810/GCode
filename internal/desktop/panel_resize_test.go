@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -80,22 +79,9 @@ func TestSplitResizeKeepsTheWidthInsideItsLimits(t *testing.T) {
 	}
 }
 
-type paneSaveRecordingService struct {
-	contracts.Service
-	saved []contracts.Settings
-}
-
-func (s *paneSaveRecordingService) Execute(ctx context.Context, command contracts.Command) error {
-	if command.Kind == "settings.update" && command.Settings != nil {
-		s.saved = append(s.saved, *command.Settings)
-	}
-	return s.Service.Execute(ctx, command)
-}
-
 func TestSidebarDragSavesOnceTheDragRests(t *testing.T) {
 	a := testApp(t)
-	recorder := &paneSaveRecordingService{Service: a.service}
-	a.service = recorder
+	holdDesktopJobs(t, a)
 	tt := ui.NewTester(a.View, 1320, 880)
 	divider, ok := tt.Find("Divider")
 	if !ok {
@@ -111,15 +97,15 @@ func TestSidebarDragSavesOnceTheDragRests(t *testing.T) {
 	if width < 316 || width > 336 {
 		t.Fatalf("sidebar drag did not move the width: %g", width)
 	}
-	if len(recorder.saved) != 0 {
-		t.Fatalf("the drag saved on its way: %d settings writes", len(recorder.saved))
+	if len(queuedOperations[contracts.UpdateSettings](a)) != 0 {
+		t.Fatalf("the drag saved on its way: %d settings writes", len(queuedOperations[contracts.UpdateSettings](a)))
 	}
 	tt.Advance(paneWidthSaveDelay)
-	if len(recorder.saved) != 1 {
-		t.Fatalf("the resting drag should save once, got %d", len(recorder.saved))
+	if len(queuedOperations[contracts.UpdateSettings](a)) != 1 {
+		t.Fatalf("the resting drag should save once, got %d", len(queuedOperations[contracts.UpdateSettings](a)))
 	}
-	if recorder.saved[0].SidebarWidth != float64(width) {
-		t.Fatalf("the resting width did not reach the store: %g", recorder.saved[0].SidebarWidth)
+	if queuedOperations[contracts.UpdateSettings](a)[0].Settings.SidebarWidth != float64(width) {
+		t.Fatalf("the resting width did not reach the store: %g", queuedOperations[contracts.UpdateSettings](a)[0].Settings.SidebarWidth)
 	}
 }
 
@@ -138,8 +124,7 @@ func TestPanelDragPastMinimumCloses(t *testing.T) {
 		for _, reduced := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/reduced=%t", panel.name, reduced), func(t *testing.T) {
 				a := testApp(t)
-				recorder := &paneSaveRecordingService{Service: a.service}
-				a.service = recorder
+				holdDesktopJobs(t, a)
 				a.selectSession(a.state.Sessions[0].ID)
 				a.state.Settings.Appearance.ReduceMotion = reduced
 				a.workspace.OpenSurface("changes")
@@ -185,10 +170,10 @@ func TestPanelDragPastMinimumCloses(t *testing.T) {
 				if _, visible := tt.Find(panel.label); !visible || width() != panel.minimum {
 					t.Fatalf("reopened pane: visible=%t width=%g, want %g", visible, width(), panel.minimum)
 				}
-				if len(recorder.saved) == 0 {
+				if len(queuedOperations[contracts.UpdateSettings](a)) == 0 {
 					t.Fatal("dragged width was not saved")
 				}
-				saved := recorder.saved[len(recorder.saved)-1]
+				saved := queuedOperations[contracts.UpdateSettings](a)[len(queuedOperations[contracts.UpdateSettings](a))-1].Settings
 				if got := [3]float64{saved.SidebarWidth, saved.RightPaneWidth, saved.FilesWidth}[panel.index]; got != float64(panel.minimum) {
 					t.Fatalf("saved width=%g, want %g", got, panel.minimum)
 				}
@@ -288,8 +273,7 @@ func TestSplitResizeBouncesAgainAfterReset(t *testing.T) {
 // width another surface changed.
 func TestPaneSaveKeepsWidthsTheUserDidNotDrag(t *testing.T) {
 	a := testApp(t)
-	recorder := &paneSaveRecordingService{Service: a.service}
-	a.service = recorder
+	holdDesktopJobs(t, a)
 	a.state.Settings.FilesWidth = 300
 	a.filesWidth = 286 // as the window read it when it opened
 	tt := ui.NewTester(a.View, 1320, 880)
@@ -302,14 +286,14 @@ func TestPaneSaveKeepsWidthsTheUserDidNotDrag(t *testing.T) {
 	tt.MoveTo(ui.Point{X: handle.X + 40, Y: handle.Y})
 	tt.Release(ui.Point{X: handle.X + 40, Y: handle.Y})
 	tt.Advance(paneWidthSaveDelay)
-	if len(recorder.saved) != 1 {
-		t.Fatalf("the resting drag should save once, got %d", len(recorder.saved))
+	if len(queuedOperations[contracts.UpdateSettings](a)) != 1 {
+		t.Fatalf("the resting drag should save once, got %d", len(queuedOperations[contracts.UpdateSettings](a)))
 	}
-	if recorder.saved[0].FilesWidth != 300 {
-		t.Fatalf("a sidebar drag rewrote the files width: %g", recorder.saved[0].FilesWidth)
+	if queuedOperations[contracts.UpdateSettings](a)[0].Settings.FilesWidth != 300 {
+		t.Fatalf("a sidebar drag rewrote the files width: %g", queuedOperations[contracts.UpdateSettings](a)[0].Settings.FilesWidth)
 	}
-	if recorder.saved[0].SidebarWidth != float64(a.sidebarWidth) {
-		t.Fatalf("the dragged width did not reach the store: %g", recorder.saved[0].SidebarWidth)
+	if queuedOperations[contracts.UpdateSettings](a)[0].Settings.SidebarWidth != float64(a.sidebarWidth) {
+		t.Fatalf("the dragged width did not reach the store: %g", queuedOperations[contracts.UpdateSettings](a)[0].Settings.SidebarWidth)
 	}
 }
 

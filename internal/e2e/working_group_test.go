@@ -66,21 +66,21 @@ func TestDesktopLocalWorkingToolGroup(t *testing.T) {
 			settings := snapshot.Settings
 			settings.General.CompactMode = false
 			settings.Appearance.ReduceMotion = true
-			for _, command := range []contracts.Command{
-				{Kind: "settings.update", Settings: &settings},
-				{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{
+			for _, command := range []contracts.Operation{
+				contracts.UpdateSettings{Settings: &settings},
+				contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: model.Provider{
 					ID: "merged", Name: "Local merged fixture", Protocol: model.Chat, BaseURL: server.URL,
 					Models: []model.Model{{ID: "test"}},
 				}}},
-				{Kind: "session.create", Name: "Merged tool group"},
+				contracts.CreateSession{Name: "Merged tool group"},
 			} {
-				if err := core.Execute(t.Context(), command); err != nil {
+				if err := command.Apply(t.Context(), core); err != nil {
 					t.Fatal(err)
 				}
 			}
 			snapshot, _ = core.Snapshot(t.Context())
 			sessionID, modelID := snapshot.Sessions[0].ID, "merged/test"
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "session.update", SessionID: sessionID,
+			if err := core.UpdateSession(t.Context(), contracts.UpdateSession{
 				Session: &contracts.SessionUpdate{ID: sessionID, ModelID: &modelID}}); err != nil {
 				t.Fatal(err)
 			}

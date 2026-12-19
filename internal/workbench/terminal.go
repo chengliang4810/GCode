@@ -246,7 +246,7 @@ func (s *State) openTerminal(meta contracts.Terminal) {
 		v.err = "A native window is required to display the terminal."
 		return
 	}
-	post := func(command contracts.Command) {
+	post := func(command contracts.UpdateTerminal) {
 		s.win.Update(func() {
 			if !s.closed.Load() && s.terminals[meta.ID] == v {
 				s.command(command)
@@ -254,8 +254,10 @@ func (s *State) openTerminal(meta contracts.Terminal) {
 		})
 	}
 	if !v.live {
-		v.conn = newStreamConn(func(line string) { post(contracts.Command{Kind: "terminal.input", ID: meta.ID, Text: line}) }, func(cols, rows int) {
-			post(contracts.Command{Kind: "terminal.resize", ID: meta.ID, TerminalSize: &contracts.TerminalSize{Columns: cols, Rows: rows}})
+		v.conn = newStreamConn(func(line string) {
+			post(contracts.UpdateTerminal{Action: contracts.TerminalWrite, ID: meta.ID, Text: line})
+		}, func(cols, rows int) {
+			post(contracts.UpdateTerminal{Action: contracts.TerminalResize, ID: meta.ID, TerminalSize: &contracts.TerminalSize{Columns: cols, Rows: rows}})
 		})
 	}
 	font := design.MonoFont(s.snapshot.Settings.Appearance.TerminalFont)
@@ -297,7 +299,10 @@ func (s *State) openTerminal(meta contracts.Terminal) {
 		}
 		options := terminal.Options{Conn: conn, Font: terminal.Font{Family: font, Size: fontSize}, NoBlink: true, NoClipboardWrite: true, Scrollback: 4 * 1024 * 1024}
 		if v.live {
-			options.OnClear = func(terminal.Clear) bool { post(contracts.Command{Kind: "terminal.clear", ID: meta.ID}); return true }
+			options.OnClear = func(terminal.Clear) bool {
+				post(contracts.UpdateTerminal{Action: contracts.TerminalClear, ID: meta.ID})
+				return true
+			}
 		}
 		native, err := terminal.New(options)
 		if native != nil && !v.resource.install(native) {

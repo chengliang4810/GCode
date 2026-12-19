@@ -52,12 +52,12 @@ func TestMessageDraftsRestoreAndClearAfterSend(t *testing.T) {
 	if reopened.draft != "已有会话正文" || len(reopened.attachments) != 0 {
 		t.Fatalf("restored draft = %q, with %d attachments", reopened.draft, len(reopened.attachments))
 	}
-	holdSendJobs(t, reopened)
+	holdDesktopJobs(t, reopened)
 	if !reopened.send(reopened.draft) {
 		t.Fatal("send refused")
 	}
 	command := nextSendJob(t, reopened)
-	if err := reopened.executeCommand(command); err != nil {
+	if err := reopened.executeOperation(command); err != nil {
 		t.Fatal(err)
 	}
 	if got := OpenMessageDrafts(path).get(firstID); got != "" {
@@ -71,7 +71,7 @@ func TestMessageDraftsRestoreFailedSend(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "drafts.json")
 	a.messageDrafts = OpenMessageDrafts(path)
 	a.selectSession(firstID)
-	holdSendJobs(t, a)
+	holdDesktopJobs(t, a)
 	a.draft = "待重试正文"
 	if !a.send(a.draft) {
 		t.Fatal("send refused")

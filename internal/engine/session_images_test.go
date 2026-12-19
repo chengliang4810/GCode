@@ -42,13 +42,13 @@ func TestSessionImagesShareWithinRootAndCopyAcrossRoots(t *testing.T) {
 	home := t.TempDir()
 	core := openStorageTestCore(t, home)
 	t.Cleanup(func() { _ = core.Close() })
-	run := func(command contracts.Command) {
+	run := func(command contracts.Operation) {
 		t.Helper()
-		if err := core.Execute(t.Context(), command); err != nil {
+		if err := command.Apply(t.Context(), core); err != nil {
 			t.Fatal(err)
 		}
 	}
-	run(contracts.Command{Kind: "session.create"})
+	run(contracts.CreateSession{})
 	parent := core.state.Sessions[0]
 	oldRoot := core.storage.Directory()
 	visible := []byte("prepared image pixels")
@@ -71,7 +71,7 @@ func TestSessionImagesShareWithinRootAndCopyAcrossRoots(t *testing.T) {
 	if bytes.Contains(before, []byte(imageFixture(visible).Data)) || bytes.Count(before, []byte(filepath.Base(imageObjectPath(oldRoot, visible)))) != 1 {
 		t.Fatal("record contains embedded image bytes or duplicated context")
 	}
-	run(contracts.Command{Kind: "session.branch", ID: parent.ID})
+	run(contracts.ForkSession{Action: contracts.ForkBranch, SessionID: parent.ID})
 	sibling := core.state.Sessions[0].ID
 	objects, err := os.ReadDir(filepath.Join(oldRoot, "session-images"))
 	if err != nil || len(objects) != 1 {
@@ -80,21 +80,21 @@ func TestSessionImagesShareWithinRootAndCopyAcrossRoots(t *testing.T) {
 	requireStoredBytes(t, oldRoot, visible)
 
 	next := filepath.Join(home, "second-root")
-	run(contracts.Command{Kind: "storage.change", Path: next})
+	run(contracts.ChangeStorage{Path: next})
 	if err := core.Close(); err != nil {
 		t.Fatal(err)
 	}
 	core = openStorageTestCore(t, home)
-	run(contracts.Command{Kind: "session.branch", ID: sibling})
+	run(contracts.ForkSession{Action: contracts.ForkBranch, SessionID: sibling})
 	child := core.state.Sessions[0]
 	if child.StorageRootID == parent.StorageRootID {
 		t.Fatal("branch did not bind to the new root")
 	}
-	run(contracts.Command{Kind: "session.delete", ID: parent.ID})
+	run(contracts.DeleteSession{ID: parent.ID})
 	waitSessionCleanup(t, core)
 	requireStoredBytes(t, oldRoot, visible)
 	requireStoredBytes(t, next, visible)
-	run(contracts.Command{Kind: "session.delete", ID: sibling})
+	run(contracts.DeleteSession{ID: sibling})
 	waitSessionCleanup(t, core)
 	if _, err := os.Stat(imageObjectPath(oldRoot, visible)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("last reference did not release the old root's blob: %v", err)
@@ -121,7 +121,7 @@ func TestSessionImagesShareWithinRootAndCopyAcrossRoots(t *testing.T) {
 func TestSessionImageIndexFailurePreservesCommittedObjects(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	session := core.state.Sessions[0]
@@ -191,7 +191,7 @@ func TestSessionImageCommitProtectsConcurrentLastRelease(t *testing.T) {
 	go func() {
 		<-writing
 		close(deleting)
-		deleted <- core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: parent.ID})
+		deleted <- core.DeleteSession(t.Context(), contracts.DeleteSession{ID: parent.ID})
 	}()
 	close(writing)
 	<-deleting
@@ -202,7 +202,7 @@ func TestSessionImageCommitProtectsConcurrentLastRelease(t *testing.T) {
 		t.Fatal(err, deleteErr)
 	}
 	requireStoredBytes(t, core.storage.Directory(), raw)
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: child.ID}); err != nil {
+	if err := core.DeleteSession(t.Context(), contracts.DeleteSession{ID: child.ID}); err != nil {
 		t.Fatal(err)
 	}
 	waitSessionCleanup(t, core)
@@ -225,7 +225,7 @@ func TestSessionImageDamageKeepsTranscriptReadableAndStopsModel(t *testing.T) {
 			core := openStorageTestCore(t, home)
 			defer func() { _ = core.Close() }()
 			saveModelCheckConfig(t, core, model.Provider{ID: "images", Name: "Images", BaseURL: server.URL, Protocol: model.Chat, Models: []model.Model{{ID: "vision"}}})
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+			if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 				t.Fatal(err)
 			}
 			id := core.state.Sessions[0].ID
@@ -262,7 +262,7 @@ func TestSessionImageDamageKeepsTranscriptReadableAndStopsModel(t *testing.T) {
 			}
 			send := func() contracts.Snapshot {
 				t.Helper()
-				if err := core.Execute(t.Context(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: id, ModelID: "images/vision", Text: "continue"}}); err != nil {
+				if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{SessionID: id, ModelID: "images/vision", Text: "continue"}}); err != nil {
 					t.Fatal(err)
 				}
 				return waitIdle(t, core, id)
@@ -314,7 +314,7 @@ func TestSessionImageCleanupResumesAfterRootReturns(t *testing.T) {
 	if err := os.WriteFile(imageObjectPath(oldRoot, other), other, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "storage.change", Path: filepath.Join(home, "online")}); err != nil {
+	if err := core.ChangeStorage(t.Context(), contracts.ChangeStorage{Path: filepath.Join(home, "online")}); err != nil {
 		t.Fatal(err)
 	}
 	if err := core.Close(); err != nil {
@@ -325,7 +325,7 @@ func TestSessionImageCleanupResumesAfterRootReturns(t *testing.T) {
 	if err := os.Rename(marker, marker+".offline"); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: session.ID}); err != nil {
+	if err := core.DeleteSession(t.Context(), contracts.DeleteSession{ID: session.ID}); err != nil {
 		t.Fatal(err)
 	}
 	requireStoredBytes(t, oldRoot, pixels)

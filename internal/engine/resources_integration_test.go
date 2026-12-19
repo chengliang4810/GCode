@@ -42,9 +42,9 @@ func TestResourceDirectoriesAreExplicitAndSurviveReload(t *testing.T) {
 		}
 		subagentText(w, model.Chat, "Checked.")
 	}))
-	toggle := func(kind, path string, enabled bool) {
+	toggle := func(kind contracts.EditResourceAction, path string, enabled bool) {
 		t.Helper()
-		if err := core.Execute(t.Context(), contracts.Command{Kind: kind, Path: path, Enabled: enabled}); err != nil {
+		if err := core.EditResource(t.Context(), contracts.EditResource{Action: kind, Path: path, Enabled: enabled}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -56,18 +56,18 @@ func TestResourceDirectoriesAreExplicitAndSurviveReload(t *testing.T) {
 		}
 		return state.UserResources
 	}
-	toggle("resource.skill-root.toggle", root, true)
+	toggle(contracts.ToggleSkillRoot, root, true)
 	state := snapshot()
 	if len(state.SkillRoots) != 1 || len(state.Skills) != 1 || len(state.HookRoots) != 0 {
 		t.Fatalf("skill root did not stay passive: %+v", state)
 	}
-	toggle("resource.skill-root.toggle", root, false)
+	toggle(contracts.ToggleSkillRoot, root, false)
 	if len(snapshot().Skills) != 0 {
 		t.Fatal("disabled skill root remained visible")
 	}
-	toggle("resource.hook-root.toggle", repo, true)
-	toggle("resource.mcp-project.toggle", project, true)
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "resource.refresh"}); err != nil {
+	toggle(contracts.ToggleHookRoot, repo, true)
+	toggle(contracts.ToggleMCPProject, project, true)
+	if err := core.RefreshResources(t.Context(), contracts.RefreshResources{Action: contracts.ListResources}); err != nil {
 		t.Fatal(err)
 	}
 	state = snapshot()
@@ -82,8 +82,8 @@ func TestResourceDirectoriesAreExplicitAndSurviveReload(t *testing.T) {
 	if _, err := os.Stat(trace); err != nil {
 		t.Fatal(err)
 	}
-	toggle("resource.hook-root.toggle", repo, false)
-	toggle("resource.mcp-project.toggle", project, false)
+	toggle(contracts.ToggleHookRoot, repo, false)
+	toggle(contracts.ToggleMCPProject, project, false)
 	state = snapshot()
 	if len(state.HookRoots) != 0 || len(state.TrustedMCPProjects) != 0 || len(state.Skills) != 0 {
 		t.Fatal("directory removal did not update projection")
@@ -124,7 +124,7 @@ func TestMCPDeferredSearchLoadsToolOnNextModelCall(t *testing.T) {
 		}
 	}))
 	input := contracts.MCPServerInput{Name: "modern", ID: "modern", Transport: "http", URL: server.URL, Enabled: true}
-	saveResource(t, core, "resource.mcp.save", &contracts.ResourceInput{MCP: &input})
+	saveResource(t, core, contracts.SaveMCP, &contracts.ResourceInput{MCP: &input})
 	sendGoal(t, core, "Find the echo tool and use it")
 	state := waitSubagentState(t, core, runsFinished)
 	if len(state.UserResources.MCPServers) != 1 || state.UserResources.MCPServers[0].Exposure != "deferred" || discovered.Load() != 1 || called.Load() != 1 || requests.Load() != 3 {

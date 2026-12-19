@@ -51,16 +51,16 @@ func TestDesktopLocalSideChat(t *testing.T) {
 			}
 			defer core.Close()
 			ctx := context.Background()
-			for _, command := range []contracts.Command{
-				{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{ID: "side", Name: "Local fixture", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "test"}}}}},
-				{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Side chat fixture"}},
+			for _, command := range []contracts.Operation{
+				contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: model.Provider{ID: "side", Name: "Local fixture", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "test"}}}}},
+				contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Side chat fixture"}},
 			} {
-				if err := core.Execute(ctx, command); err != nil {
+				if err := command.Apply(ctx, core); err != nil {
 					t.Fatal(err)
 				}
 			}
 			snapshot, _ := core.Snapshot(ctx)
-			if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+			if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
 				RequestID: "parent-seed", ProjectID: snapshot.Projects[0].ID, ModelID: "side/test", Text: "PARENT CONTEXT",
 			}}); err != nil {
 				t.Fatal(err)

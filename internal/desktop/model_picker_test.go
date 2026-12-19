@@ -49,12 +49,12 @@ func savePickerProvider(t *testing.T, a *App, id, name string, models []model.Mo
 			version = contracts.ProviderConfigurationVersion(config.Provider, config.HasAPIKey)
 		}
 	}
-	desktopExecute(t, a.service, contracts.Command{Kind: "provider.save", Version: version, Provider: &contracts.ProviderInput{Provider: provider}})
+	desktopExecute(t, a.service, contracts.SaveProvider{Version: version, Provider: &contracts.ProviderInput{Provider: provider}})
 }
 
 func startPickerTurn(t *testing.T, a *App, id string) {
 	t.Helper()
-	desktopExecute(t, a.service, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: id, Text: "Review these changes"}})
+	desktopExecute(t, a.service, contracts.SendMessage{Send: &contracts.SendRequest{SessionID: id, Text: "Review these changes"}})
 	a.apply(awaitDesktopSnapshot(t, a.service, id, func(s contracts.Snapshot) bool {
 		for _, session := range s.Sessions {
 			if session.ID == id {
@@ -334,7 +334,7 @@ func TestUnresolvedModelCannotSilentlySendDefaultAndRetryResolvesIt(t *testing.T
 	if len(a.state.Sessions) != count || a.draft != "Keep this task for Team" || a.modelID != "" {
 		t.Fatal("unresolved catalog sent a default model or discarded the draft")
 	}
-	a.dispatch(contracts.Command{Kind: "catalog.retry"})
+	a.dispatch(contracts.RefreshModelCatalog{})
 	if a.selectedModel().ProviderID != "team" {
 		t.Fatalf("retry did not resolve the preferred provider: %s", a.modelID)
 	}
@@ -511,7 +511,7 @@ func TestModelCatalogLoadingErrorRetryAndNoAgents(t *testing.T) {
 	}
 	a, core := settingsAppForCore(t, desktopCoreWithCatalog(t, catalog))
 	provider := model.Provider{ID: "local", Name: "Local", Protocol: model.Chat, BaseURL: server.URL, Models: []model.Model{{ID: "assistant"}}}
-	desktopExecute(t, core, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
+	desktopExecute(t, core, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}})
 	a.apply(desktopSnapshot(t, core))
 	a.state.Settings.Appearance.ReduceMotion = true
 	a.saveSettings()

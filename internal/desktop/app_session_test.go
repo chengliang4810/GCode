@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,7 +18,7 @@ func TestDeletedSelectedSessionReturnsToCanvasAndCanSend(t *testing.T) {
 	a.selectSession(firstID)
 	a.draft = "Deleted session draft"
 	a.right, a.files, a.rightExpanded = true, true, true
-	a.dispatch(contracts.Command{Kind: "session.delete", ID: firstID})
+	a.dispatch(contracts.DeleteSession{ID: firstID})
 	if a.sessionID != "" || a.draft != "Canvas draft before opening a session" {
 		t.Fatalf("deleted selection did not restore canvas: id=%q draft=%q", a.sessionID, a.draft)
 	}
@@ -88,7 +87,7 @@ func TestDeletedSelectionPreservesSettings(t *testing.T) {
 	a.OpenRoute("settings/Appearance")
 	tt := ui.NewTester(a.View, 1320, 880)
 	beforeRoute := a.route
-	a.dispatch(contracts.Command{Kind: "session.delete", ID: firstID})
+	a.dispatch(contracts.DeleteSession{ID: firstID})
 	tt.Frame()
 	if a.sessionID != "" || a.route != beforeRoute {
 		t.Fatalf("deletion changed page or retained missing selection: id=%q route=%q", a.sessionID, a.route)
@@ -112,7 +111,7 @@ func TestCanvasTargetSurvivesSessionBrowsingAndRemoval(t *testing.T) {
 			a.projectID, a.deviceID = projectID, "local"
 			a.selectSession(firstID)
 			a.selectSession(otherID)
-			a.dispatch(contracts.Command{Kind: "session.delete", ID: otherID})
+			a.dispatch(contracts.DeleteSession{ID: otherID})
 			if a.sessionID != "" || a.projectID != projectID || a.deviceID != "local" {
 				t.Fatalf("canvas target overwritten by session browsing: id=%q project=%q device=%q", a.sessionID, a.projectID, a.deviceID)
 			}
@@ -157,7 +156,7 @@ func TestInvalidSessionHistoryReturnsToRememberedCanvas(t *testing.T) {
 	a.projectID, a.deviceID = projectID, "local"
 	a.draft = "Remember the canvas"
 	a.navigate("chat/" + firstID)
-	a.dispatch(contracts.Command{Kind: "session.delete", ID: firstID})
+	a.dispatch(contracts.DeleteSession{ID: firstID})
 	a.navigate("settings/Appearance")
 	a.back(-1)
 	if a.sessionID != "" || a.route != "chat" || a.projectID != projectID || a.deviceID != "local" || a.draft != "Remember the canvas" {
@@ -177,14 +176,14 @@ func TestLateFailedSendCannotResurrectDeletedSession(t *testing.T) {
 			a.draft = "Canvas is independent"
 			a.selectSession(firstID)
 			a.pendingSends = map[string]primaryPendingSend{firstID: {RequestID: "r11-send"}}
-			command := contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: firstID, RequestID: "r11-send", Text: "Old failed message"}}
+			command := contracts.SendMessage{Send: &contracts.SendRequest{SessionID: firstID, RequestID: "r11-send", Text: "Old failed message"}}
 			if failureFirst {
 				a.commandFinished(command, errors.New("delivery failed"))
 				if a.draft != "Old failed message" {
 					t.Fatal("current failed send lost its recovery draft")
 				}
 			}
-			a.dispatch(contracts.Command{Kind: "session.delete", ID: firstID})
+			a.dispatch(contracts.DeleteSession{ID: firstID})
 			a.commandFinished(command, errors.New("late delivery failure"))
 			if _, ok := a.sessionStates[firstID]; ok {
 				t.Fatal("completion recreated deleted view state")
@@ -204,7 +203,7 @@ func TestNewConversationRejectsOldCanvasSendFailure(t *testing.T) {
 	a.pendingNew = true
 	a.pendingSends = map[string]primaryPendingSend{"": {RequestID: "old", DraftEpoch: a.draftEpoch}}
 	a.newConversation()
-	a.commandFinished(contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{RequestID: "old", Text: "Old canvas"}}, errors.New("old failure"))
+	a.commandFinished(contracts.SendMessage{Send: &contracts.SendRequest{RequestID: "old", Text: "Old canvas"}}, errors.New("old failure"))
 	if a.pendingNew || a.draft != "" || a.errorText != "" {
 		t.Fatal("old completion changed new canvas generation")
 	}
@@ -236,20 +235,20 @@ func TestPendingCreationDoesNotAdoptSideChatOrNavigate(t *testing.T) {
 	}
 }
 
-func queueCanvasSend(t *testing.T, a *App) contracts.Command {
+func queueCanvasSend(t *testing.T, a *App) contracts.SendMessage {
 	t.Helper()
-	a.win = &mygo.Window{}
+	a.jobs = make(chan appJob, 128)
 	ok := a.send("R11 queued new conversation")
-	a.win = nil
+	defer func() { a.jobs = nil }()
 	if !ok {
 		t.Fatal("canvas send was rejected")
 	}
 	select {
 	case job := <-a.jobs:
-		return job.Command
+		return job.Operation.(contracts.SendMessage)
 	default:
 		t.Fatal("send did not enqueue a command")
-		return contracts.Command{}
+		return contracts.SendMessage{}
 	}
 }
 
@@ -315,7 +314,7 @@ func TestHistoricalRequestIdentityCannotAdoptOldRun(t *testing.T) {
 	if a.sessionID != "" || !a.pendingNew {
 		t.Fatal("a historical run/ACK was adopted by a new app's first send")
 	}
-	if err := a.service.Execute(a.ctx, command); err != nil {
+	if err := command.Apply(a.ctx, a.service); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err := a.service.Snapshot(a.ctx)
@@ -338,7 +337,7 @@ func TestDeletionThenSurfaceRouteUsesCanvasProject(t *testing.T) {
 			a.projectID, a.deviceID = projectID, "local"
 			a.selectSession(firstID)
 			a.OpenRoute("history")
-			a.dispatch(contracts.Command{Kind: "session.delete", ID: firstID})
+			a.dispatch(contracts.DeleteSession{ID: firstID})
 			a.OpenRoute(route)
 			if a.chatWorkspacePending || a.workspace.ProjectID != projectID || a.route != "chat" {
 				t.Fatalf("surface route used removed scope: pending=%v project=%q route=%q", a.chatWorkspacePending, a.workspace.ProjectID, a.route)
@@ -357,7 +356,7 @@ func TestOldCanvasCreationCannotOverrideNewGeneration(t *testing.T) {
 	old := queueCanvasSend(t, a)
 	a.newConversation()
 	current := queueCanvasSend(t, a)
-	if err := a.service.Execute(a.ctx, old); err != nil {
+	if err := old.Apply(a.ctx, a.service); err != nil {
 		t.Fatal(err)
 	}
 	oldSnapshot, err := a.service.Snapshot(a.ctx)
@@ -369,7 +368,7 @@ func TestOldCanvasCreationCannotOverrideNewGeneration(t *testing.T) {
 	if a.sessionID != "" || !a.pendingNew || a.pendingNewRequestID != current.Send.RequestID || a.draft != "" || a.errorText != "" {
 		t.Fatal("an old generation's completion changed the newer pending canvas")
 	}
-	if err := a.service.Execute(a.ctx, current); err != nil {
+	if err := current.Apply(a.ctx, a.service); err != nil {
 		t.Fatal(err)
 	}
 	currentSnapshot, err := a.service.Snapshot(a.ctx)
@@ -392,7 +391,7 @@ func TestOldCanvasCreationCannotOverrideNewGeneration(t *testing.T) {
 func TestCreationDeletedBeforeCompletionSettlesWithoutResurrection(t *testing.T) {
 	a := testApp(t)
 	command := queueCanvasSend(t, a)
-	if err := a.service.Execute(a.ctx, command); err != nil {
+	if err := command.Apply(a.ctx, a.service); err != nil {
 		t.Fatal(err)
 	}
 	created, err := a.service.Snapshot(a.ctx)
@@ -416,7 +415,7 @@ func TestCreationDeletedBeforeCompletionSettlesWithoutResurrection(t *testing.T)
 		}
 		return false
 	})
-	if err := a.service.Execute(a.ctx, contracts.Command{Kind: "session.delete", ID: run.SessionID}); err != nil {
+	if err := a.service.DeleteSession(a.ctx, contracts.DeleteSession{ID: run.SessionID}); err != nil {
 		t.Fatal(err)
 	}
 	removed, err := a.service.Snapshot(a.ctx)

@@ -21,7 +21,7 @@ func linkTestApp(t *testing.T) *App {
 		"note.md":        "# Root",
 		"child/note.md":  "# Child",
 	})
-	desktopExecute(t, a.service, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: filepath.Join(a.state.Projects[0].Path, "child"), Name: "Child"}})
+	desktopExecute(t, a.service, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: filepath.Join(a.state.Projects[0].Path, "child"), Name: "Child"}})
 	state := desktopSnapshot(t, a.service)
 	addDesktopSession(t, a, state.Projects[1].ID, "Child conversation")
 	root := addDesktopSession(t, a, a.projectID, "Root conversation")

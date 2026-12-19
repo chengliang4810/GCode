@@ -41,7 +41,7 @@ func TestAnnotationBoundsAndCanonicalLink(t *testing.T) {
 
 func TestCommandCloneOwnsAnnotationPayload(t *testing.T) {
 	a := Annotation{Index: 1, Path: []string{"body", "button"}, Styles: [][2]string{{"color", "red"}}}
-	cmd := Command{Kind: "message.send", Send: &SendRequest{Annotations: []Annotation{a}}}
+	cmd := SendMessage{Send: &SendRequest{Annotations: []Annotation{a}}}
 	frozen := cmd.Clone()
 	cmd.Send.Annotations[0].Path[0] = "mutated"
 	cmd.Send.Annotations[0].Styles[0][1] = "blue"

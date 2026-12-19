@@ -66,11 +66,11 @@ func TestDesktopLocalPromptReferences(t *testing.T) {
 				t.Fatal(err)
 			}
 			provider := model.Provider{ID: "prompt", Name: "Project prompts", Protocol: model.Chat, BaseURL: server.URL, Models: []model.Model{{ID: "test"}}}
-			for _, command := range []contracts.Command{
-				{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}},
-				{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Project prompts"}},
+			for _, command := range []contracts.Operation{
+				contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}},
+				contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Project prompts"}},
 			} {
-				if err := core.Execute(context.Background(), command); err != nil {
+				if err := command.Apply(context.Background(), core); err != nil {
 					_ = core.Close()
 					t.Fatal(err)
 				}
@@ -308,11 +308,11 @@ func TestDesktopPromptPickerOverGoalTodos(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = core.Close() })
 			configureChat(t, core, provider.URL)
-			execute(t, core, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Overlay"}})
+			execute(t, core, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Overlay"}})
 			project := snapshot(t, core).Projects[0]
-			execute(t, core, contracts.Command{Kind: "session.create", ProjectID: project.ID, Name: "Goal and progress"})
+			execute(t, core, contracts.CreateSession{ProjectID: project.ID, Name: "Goal and progress"})
 			session := snapshot(t, core).Sessions[0]
-			execute(t, core, contracts.Command{Kind: "goal.set", SessionID: session.ID, Goal: &contracts.GoalInput{Objective: "Keep the command picker above the composer.\nCover the existing goal details.\nCover the existing task list."}})
+			execute(t, core, contracts.UpdateGoal{Action: contracts.GoalSet, SessionID: session.ID, Goal: &contracts.GoalInput{Objective: "Keep the command picker above the composer.\nCover the existing goal details.\nCover the existing task list."}})
 			select {
 			case <-progressed:
 			case <-time.After(stateTimeout):
@@ -322,7 +322,7 @@ func TestDesktopPromptPickerOverGoalTodos(t *testing.T) {
 			if goal == nil {
 				t.Fatal("no active goal")
 			}
-			execute(t, core, contracts.Command{Kind: "goal.pause", SessionID: session.ID, ID: goal.ID})
+			execute(t, core, contracts.UpdateGoal{Action: contracts.GoalPause, SessionID: session.ID, ID: goal.ID})
 			closeProfile(t, core)
 			app := startApp(t, binary, artifacts, "overlay", data, "--local", "--appearance", appearance, "--width", "900", "--height", "600")
 			app.act("back-to-conversations", "press", "")

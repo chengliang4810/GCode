@@ -26,7 +26,7 @@ func settingsAppForCore(t *testing.T, core *engine.Engine) (*App, *engine.Engine
 	t.Helper()
 	settings := desktopSnapshot(t, core).Settings
 	settings.General.Language = "en"
-	desktopExecute(t, core, contracts.Command{Kind: "settings.update", Settings: &settings})
+	desktopExecute(t, core, contracts.UpdateSettings{Settings: &settings})
 	app, err := New(core)
 	if err != nil {
 		t.Fatal(err)
@@ -286,7 +286,7 @@ func TestRuntimeComposerSwitchSelectsFirstConfiguredLevel(t *testing.T) {
 		{ID: "second", ReasoningLevels: []string{"high", "xhigh"}},
 		{ID: "plain"},
 	}}
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
+	if err := core.SaveProvider(context.Background(), contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, _ := core.Snapshot(context.Background())
@@ -329,7 +329,7 @@ func TestModelPickerManagementEntryDoesNotSelectModel(t *testing.T) {
 	for _, id := range []string{"first", "second"} {
 		provider := model.Provider{ID: id, Name: id, Protocol: model.Chat, BaseURL: "http://127.0.0.1:1/v1",
 			Models: []model.Model{{ID: "folder/model"}}}
-		if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
+		if err := core.SaveProvider(context.Background(), contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
 			t.Fatal(err)
 		}
 	}

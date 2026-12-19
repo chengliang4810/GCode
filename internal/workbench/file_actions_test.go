@@ -15,10 +15,10 @@ import (
 func TestFileActionRetainsTheNameUntilTheHostAcceptsIt(t *testing.T) {
 	s, _, snapshot := testWorkspace(t)
 	s.ProjectID = snapshot.Projects[0].ID
-	var submitted []contracts.Command
+	var submitted []contracts.ChangeFile
 	var finish []func(error) bool
-	s.Dispatch = func(command contracts.Command, done func(error) bool) {
-		submitted = append(submitted, command)
+	s.Dispatch = func(command contracts.Operation, done func(error) bool) {
+		submitted = append(submitted, command.(contracts.ChangeFile))
 		finish = append(finish, done)
 	}
 	s.requestFileAction("create", "", "workspace")

@@ -81,7 +81,7 @@ func TestSubscriptionOpeningFrameDeclaresItsScope(t *testing.T) {
 	defer core.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(ctx, contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err := core.Snapshot(ctx)

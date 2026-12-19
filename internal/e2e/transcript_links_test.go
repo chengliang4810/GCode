@@ -176,12 +176,12 @@ reportViewport();
 			settings.Appearance.FontSize, settings.Appearance.CodeFontSize = 14, 12
 			config := model.Provider{ID: "links", Name: "Local link fixture", Protocol: model.Chat,
 				BaseURL: provider.URL, Models: []model.Model{{ID: "test"}}}
-			for _, command := range []contracts.Command{
-				{Kind: "settings.update", Settings: &settings},
-				{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: config}},
-				{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Native link fixture"}},
+			for _, command := range []contracts.Operation{
+				contracts.UpdateSettings{Settings: &settings},
+				contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}},
+				contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Native link fixture"}},
 			} {
-				if err := core.Execute(t.Context(), command); err != nil {
+				if err := command.Apply(t.Context(), core); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -189,7 +189,7 @@ reportViewport();
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+			if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
 				RequestID: "links-seed", ProjectID: snapshot.Projects[0].ID, ModelID: "links/test", Text: "Show the local fixture links.",
 			}}); err != nil {
 				t.Fatal(err)

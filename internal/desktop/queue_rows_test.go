@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -16,7 +15,7 @@ func TestQueueRowsStayInsideComposerWidth(t *testing.T) {
 		for _, dark := range []bool{false, true} {
 			for _, empty := range []bool{false, true} {
 				t.Run(fmt.Sprintf("width=%d/dark=%t/empty=%t", width, dark, empty), func(t *testing.T) {
-					a, _ := queueRowApp(t)
+					a := queueRowApp(t)
 					a.state.Settings.Appearance.ThemeID = "gcode-light"
 					if dark {
 						a.state.Settings.Appearance.ThemeID = "gcode-dark"
@@ -48,21 +47,7 @@ func TestQueueRowsStayInsideComposerWidth(t *testing.T) {
 	}
 }
 
-// queueCommandRecorder keeps the queue commands the app dispatches so a test
-// can read the rows they name.
-type queueCommandRecorder struct {
-	contracts.Service
-	commands []contracts.Command
-}
-
-func (s *queueCommandRecorder) Execute(ctx context.Context, command contracts.Command) error {
-	if command.Kind == "queue.steer" || command.Kind == "queue.move" {
-		s.commands = append(s.commands, command.Clone())
-	}
-	return s.Service.Execute(ctx, command)
-}
-
-func queueRowApp(t *testing.T) (*App, *queueCommandRecorder) {
+func queueRowApp(t *testing.T) *App {
 	t.Helper()
 	a := testApp(t)
 	firstID := a.state.Sessions[0].ID
@@ -72,30 +57,29 @@ func queueRowApp(t *testing.T) (*App, *queueCommandRecorder) {
 		{ID: "queue-1", SessionID: firstID, Text: "First queued message"},
 		{ID: "queue-2", SessionID: firstID, Text: "Second queued message"},
 	}
-	recorder := &queueCommandRecorder{Service: a.service}
-	a.service = recorder
-	return a, recorder
+	holdDesktopJobs(t, a)
+	return a
 }
 
 func TestQueueRowSteers(t *testing.T) {
-	a, recorder := queueRowApp(t)
+	a := queueRowApp(t)
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.Frame()
 	if _, ok := tt.Find("Send as steering"); !ok {
-		t.Fatal("the queue row has no Send now action")
+		t.Fatal("the queue row has no steering action")
 	}
 	if err := tt.Click("Send as steering"); err != nil {
 		t.Fatal(err)
 	}
-	if len(recorder.commands) != 1 || recorder.commands[0].Kind != "queue.steer" || recorder.commands[0].ID != "queue-1" {
-		t.Fatalf("queue commands = %+v", recorder.commands)
+	if len(queuedOperations[contracts.SteerQueuedMessage](a)) != 1 || queuedOperations[contracts.SteerQueuedMessage](a)[0].ID != "queue-1" {
+		t.Fatalf("queue commands = %+v", queuedOperations[contracts.SteerQueuedMessage](a))
 	}
 }
 
 // The queue row drags as a whole: dropping a row over the lower half of
 // another moves it after that row, and the command names both rows.
 func TestQueueRowDragReorders(t *testing.T) {
-	a, recorder := queueRowApp(t)
+	a := queueRowApp(t)
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.Frame()
 	source, ok := tt.Find("First queued message")
@@ -111,10 +95,10 @@ func TestQueueRowDragReorders(t *testing.T) {
 	tt.Frame()
 	tt.Release(ui.Point{X: target.X + target.W/2, Y: target.Y + target.H*.8})
 	tt.Frame()
-	if len(recorder.commands) != 1 || recorder.commands[0].Kind != "queue.move" {
-		t.Fatalf("queue commands = %+v", recorder.commands)
+	if len(queuedOperations[contracts.MoveQueuedMessage](a)) != 1 {
+		t.Fatalf("queue commands = %+v", queuedOperations[contracts.MoveQueuedMessage](a))
 	}
-	move := *recorder.commands[0].Reorder
+	move := *queuedOperations[contracts.MoveQueuedMessage](a)[0].Reorder
 	if move.SourceID != "queue-1" || move.TargetID != "queue-2" || !move.After {
 		t.Fatalf("move = %+v", move)
 	}

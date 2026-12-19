@@ -91,7 +91,7 @@ func TestSidebarExplicitNavigationRevealsSameConversationAndDeepProject(t *testi
 		t.Fatalf("selected conversation did not scroll into the list viewport: %+v", r)
 	}
 	for i := range 30 {
-		desktopExecute(t, a.service, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir(), Name: fmt.Sprintf("Deep project %d", i)}})
+		desktopExecute(t, a.service, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir(), Name: fmt.Sprintf("Deep project %d", i)}})
 	}
 	state := desktopSnapshot(t, a.service)
 	deepID := state.Projects[len(state.Projects)-1].ID
@@ -140,7 +140,7 @@ func TestSidebarExcludesArchivedConversations(t *testing.T) {
 	a := testApp(t)
 	first, second := a.state.Sessions[0].ID, a.state.Sessions[1].ID
 	for _, id := range []string{first, second} {
-		a.dispatch(contracts.Command{Kind: "session.archive", ID: id, Enabled: true})
+		a.dispatch(contracts.ArchiveSession{ID: id, Enabled: true})
 	}
 	a.selectSession(first)
 	for _, row := range a.sidebarRows() {
@@ -188,7 +188,7 @@ func TestSidebarPinUnpinAndRestoreRevealDestination(t *testing.T) {
 	a.archiveSidebarSession(session.ID)
 	// Settings restores without forcing the pinned group open; the restored
 	// conversation must return under its pinned identity.
-	a.dispatch(contracts.Command{Kind: "session.archive", ID: session.ID, Enabled: false})
+	a.dispatch(contracts.ArchiveSession{ID: session.ID, Enabled: false})
 	tt.Frame()
 	restored := sidebarSession(t, a, session.ID)
 	if restored.Archived || !restored.Pinned || restored.PinOrder != pinned.PinOrder {
@@ -230,7 +230,7 @@ func TestSidebarNewProjectRevealWaitsForAuthoritativeSnapshot(t *testing.T) {
 	request := contracts.ProjectCreate{DeviceID: "local", Name: "Created after reply", Path: "/pending-project"}
 	a.newProject.submission, a.newProject.submissionID = &request, "pending-project"
 	a.projectDialogSignal().Set(true)
-	a.projectCommandFinished(contracts.Command{Kind: "project.create", ID: "pending-project", ProjectCreate: &request}, nil)
+	a.projectCommandFinished(contracts.CreateProject{ID: "pending-project", ProjectCreate: &request}, nil)
 	tt := ui.NewTester(a.View, 900, 600)
 	if a.sidebarUI.revealProject == nil || a.sidebarUI.projectsClosed || a.projectDialogSignal().Peek() {
 		t.Fatal("command reply discarded the pending project reveal before its snapshot")
@@ -270,7 +270,7 @@ func TestSidebarOrganizationRevealWaitsForDestinationAndKeepsOlderPage(t *testin
 			t.Fatal("old snapshot consumed the destination reveal")
 		}
 		pin := false
-		a.dispatch(contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: target.ID, Pinned: &pin}})
+		a.dispatch(contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: target.ID, Pinned: &pin}})
 		a.refreshSidebarRows()
 		for range 3 {
 			tt.Frame()

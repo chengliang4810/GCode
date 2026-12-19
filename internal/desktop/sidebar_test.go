@@ -77,7 +77,7 @@ func TestSidebarVirtualizesStressRowsAndPreservesGroups(t *testing.T) {
 		}
 	}
 	zero := 0
-	a.dispatch(contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: secondID, Pinned: &pin, PinOrder: &zero}})
+	a.dispatch(contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: secondID, Pinned: &pin, PinOrder: &zero}})
 	tt.Frame()
 	pinned := []string{}
 	for _, row := range a.sidebarRows() {

@@ -96,17 +96,17 @@ func (a *App) editAutomation(value *contracts.Automation) {
 	s.showEditor(true)
 }
 
-func (a *App) automationAction(command contracts.Command, after func()) {
+func (a *App) automationAction(command contracts.Operation, after func()) {
 	s := &a.automationUI
 	if s.Busy {
 		return
 	}
 	s.Busy, s.Error = true, ""
 	s.refreshAction()
-	command = command.Clone()
+	command = command.Freeze()
 	scope, generation := a.captureSessionScope()
 	a.backgroundTask(func() func() {
-		err := a.service.Execute(a.ctx, command)
+		err := command.Apply(a.ctx, a.service)
 		snapshot, snapshotErr := a.service.Snapshot(a.ctx, scope...)
 		return func() {
 			s.Busy = false
@@ -276,14 +276,14 @@ func (a *App) automationWorkspace() {
 						automationSummaryTexts(slices.Concat(a.automationSummary(job), []string{job.ModelID})...)
 					})
 					ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8)).Children(func() {
-						buttonWithIcon(tr("Run now"), "action-play", designsystem.ButtonPlain).Key("automation-run-" + job.ID).Disabled(s.busy).OnClick(func() { a.automationAction(contracts.Command{Kind: "automation.run", ID: job.ID}, nil) })
+						buttonWithIcon(tr("Run now"), "action-play", designsystem.ButtonPlain).Key("automation-run-" + job.ID).Disabled(s.busy).OnClick(func() { a.automationAction(contracts.RunAutomation{ID: job.ID}, nil) })
 						textButton(tr("Edit")).Disabled(s.busy).OnClick(func() { a.editAutomation(&job) })
 						label := "Resume"
 						if job.Enabled {
 							label = "Pause"
 						}
 						textButton(tr(label)).Disabled(s.busy).OnClick(func() {
-							a.automationAction(contracts.Command{Kind: "automation.toggle", ID: job.ID, Enabled: !job.Enabled}, nil)
+							a.automationAction(contracts.EditAutomation{Action: contracts.ToggleAutomation, ID: job.ID, Enabled: !job.Enabled}, nil)
 						})
 						textButton(tr("Delete")).Disabled(s.busy).OnClick(func() { s.DeleteID = job.ID; s.refreshPage() })
 					})
@@ -293,7 +293,7 @@ func (a *App) automationWorkspace() {
 							OnShortcut(0, ui.KeyEscape, func() { s.DeleteID = ""; s.refreshPage() }).Children(func() {
 							textButton(tr("Cancel")).AutoFocus().OnClick(func() { s.DeleteID = ""; s.refreshPage() })
 							textButton(tr("Confirm delete")).Disabled(s.busy).OnClick(func() {
-								a.automationAction(contracts.Command{Kind: "automation.delete", ID: job.ID}, func() { s.DeleteID = "" })
+								a.automationAction(contracts.EditAutomation{Action: contracts.DeleteAutomation, ID: job.ID}, func() { s.DeleteID = "" })
 							})
 						})
 					}
@@ -493,7 +493,7 @@ func (a *App) automationFormActions() {
 				s.refreshAction()
 				return
 			}
-			a.automationAction(contracts.Command{Kind: "automation.save", Automation: d}, func() { s.showEditor(false) })
+			a.automationAction(contracts.EditAutomation{Action: contracts.SaveAutomation, Automation: d}, func() { s.showEditor(false) })
 		})
 	})
 }

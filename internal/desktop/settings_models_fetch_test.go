@@ -12,7 +12,6 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 	"gcode/internal/modelcatalog"
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -29,7 +28,7 @@ func TestProviderModelFetchDialogAddsSelectedModels(t *testing.T) {
 
 	app, core := settingsTestApp(t)
 	provider := model.Provider{ID: "fetcher", Name: "List models", Protocol: model.Chat, BaseURL: server.URL + "/v1", APIKey: "fetch-key", Models: []model.Model{{ID: "existing"}}}
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
+	if err := core.SaveProvider(context.Background(), contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err := core.Snapshot(context.Background())
@@ -39,8 +38,8 @@ func TestProviderModelFetchDialogAddsSelectedModels(t *testing.T) {
 	app.apply(snapshot)
 	app.route, app.section = "settings", "Model settings"
 	// Exercise the native command queue without attaching a graphics window.
-	app.win = &mygo.Window{}
-	t.Cleanup(func() { app.win = nil })
+	app.jobs = make(chan appJob, 128)
+	t.Cleanup(func() { app.jobs = nil })
 
 	tt := ui.NewTester(func() {
 		c := ui.Current()
@@ -61,13 +60,13 @@ func TestProviderModelFetchDialogAddsSelectedModels(t *testing.T) {
 		t.Fatal("fetch dialog must open before executing the request")
 	}
 	command := <-app.jobs
-	if command.Kind != "provider.models.fetch" || command.ID != "fetcher" {
+	if command, ok := command.Operation.(contracts.FetchProviderModels); !ok || command.ID != "fetcher" {
 		t.Fatalf("unexpected fetch command: %+v", command)
 	}
-	if err := core.Execute(context.Background(), command.Command); err != nil {
+	if err := command.Operation.Apply(context.Background(), core); err != nil {
 		t.Fatal(err)
 	}
-	app.commandFinished(command.Command, nil)
+	app.commandFinished(command.Operation, nil)
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		snapshot, _ = core.Snapshot(context.Background())
@@ -79,9 +78,9 @@ func TestProviderModelFetchDialogAddsSelectedModels(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	app.win = nil // Synchronous catalog lookup in the component harness.
+	app.jobs = nil // Synchronous catalog lookup in the component harness.
 	app.apply(snapshot)
-	app.win = &mygo.Window{}
+	app.jobs = make(chan appJob, 128)
 	if !app.modelsUI.fetchVisibility().Peek() {
 		t.Fatal("a ready fetch did not open the selection dialog")
 	}
@@ -103,10 +102,10 @@ func TestProviderModelFetchDialogAddsSelectedModels(t *testing.T) {
 		t.Fatal("confirming kept the selection dialog open")
 	}
 	save := <-app.jobs
-	if save.Kind != "provider.save" {
+	if _, ok := save.Operation.(contracts.SaveProvider); !ok {
 		t.Fatalf("confirmation did not save the provider: %+v", save)
 	}
-	if err := core.Execute(context.Background(), save.Command); err != nil {
+	if err := save.Operation.Apply(context.Background(), core); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, _ = core.Snapshot(context.Background())
@@ -142,7 +141,7 @@ func TestProviderModelFetchMetadataSelectionAndManualOverrides(t *testing.T) {
 	app, core := settingsAppForCore(t, desktopCoreWithCatalog(t, catalog))
 	provider := model.Provider{ID: "fetcher", Name: "List models", Protocol: model.Messages, BaseURL: "https://example.com/v1",
 		Models: []model.Model{{ID: "existing", ContextWindow: 10000}}}
-	app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
+	app.dispatch(contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}})
 	app.route, app.section = "settings", "Model settings"
 	app.modelsUI.inlineID, app.modelsUI.selected = provider.ID, provider.ID
 	app.state.CustomProviders[0].ModelFetch = &contracts.ModelFetch{ProviderID: provider.ID, State: "ready",
@@ -224,7 +223,7 @@ func TestProviderModelFetchEditsExistingModelsWithoutReplacingHiddenFields(t *te
 		{ID: "editable", ContextWindow: 10000, MaxOutput: 4096, InputPrice: .3, InputTypes: []string{"text", "audio"}, ReasoningLevels: []string{"high"}},
 		{ID: "unchecked", ContextWindow: 20000, InputTypes: []string{"text"}},
 	}}
-	app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
+	app.dispatch(contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}})
 	app.route, app.section = "settings", "Model settings"
 	app.modelsUI.inlineID = provider.ID
 	app.state.CustomProviders[0].ModelFetch = &contracts.ModelFetch{ProviderID: provider.ID, State: "ready",
@@ -268,7 +267,7 @@ func TestProviderModelFetchDismissAndError(t *testing.T) {
 	app.modelsUI.inlineID = "fetcher"
 	app.modelsUI.fetchVisibility().Set(true)
 	app.modelsUI.fetchLoading = true
-	app.modelSettingsCommandFinished(contracts.Command{Kind: "provider.models.fetch", ID: "fetcher"}, fmt.Errorf("model request failed"))
+	app.modelSettingsCommandFinished(contracts.FetchProviderModels{ID: "fetcher"}, fmt.Errorf("model request failed"))
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(app.palette.UI())
@@ -277,13 +276,13 @@ func TestProviderModelFetchDismissAndError(t *testing.T) {
 	if !tt.HasText("model request failed") || !tt.HasText("Retry") || app.modelsUI.fetchLoading {
 		t.Fatal("fetch error was not recoverable inside the dialog")
 	}
-	app.win = &mygo.Window{}
+	app.jobs = make(chan appJob, 128)
 	if err := tt.Click("Retry"); err != nil {
 		t.Fatal(err)
 	}
 	command := <-app.jobs
-	app.win = nil
-	if command.Kind != "provider.models.fetch" || !tt.HasText("Fetching models…") {
+	app.jobs = nil
+	if _, ok := command.Operation.(contracts.FetchProviderModels); !ok || !tt.HasText("Fetching models…") {
 		t.Fatal("retry did not restart the request inside the dialog")
 	}
 	tt.Key(0, ui.KeyEscape)

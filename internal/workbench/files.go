@@ -98,7 +98,7 @@ func (s *State) projectFilesStatus() {
 			Label(tr("Loading project files…")).Style(style.TextColor(s.palette().Muted), style.Padding(8), style.Width(style.Fill), style.FontSize(design.TextSize(design.TextBase)))
 	case contracts.LoadError:
 		s.fileScanError(project.errorText, func() {
-			s.command(contracts.Command{Kind: "project.files.refresh", ID: project.id})
+			s.command(contracts.RefreshProjectFiles{ID: project.id})
 		})
 	}
 }

@@ -154,7 +154,7 @@ type State struct {
 	pendingClose       *ui.Signal[string]
 	Error              string
 	ProjectID          string
-	Dispatch           func(contracts.Command, func(error) bool)
+	Dispatch           func(contracts.Operation, func(error) bool)
 	OnOpenSession      func(string)
 	OnOpenExternalFile func(string, contracts.LinkedFileResult)
 	// OnOpenFilePreview supplies the local path for a previewable file; a remote
@@ -188,7 +188,7 @@ type State struct {
 	fileActionID          string
 	fileActionName        *ui.Signal[string]
 	fileActionHost        *ui.Signal[string]
-	fileActionPending     *ui.Signal[*contracts.Command]
+	fileActionPending     *ui.Signal[*contracts.ChangeFile]
 	fileActionError       *ui.Signal[string]
 	imageOpen             *ui.Signal[bool]
 	imageID               string
@@ -230,7 +230,7 @@ func New(win *mygo.Window, backend contracts.Service) *State {
 		tabScroll: ui.NewScrollState(), tabSelection: ui.NewSignal(0), pendingClose: ui.NewSignal(""), historySearch: ui.NewSignal(""), commitID: ui.NewSignal(""), historyRevision: ui.NewSignal(uint64(0)),
 		imageOpen: ui.NewSignal(false), fileActionOpen: ui.NewSignal(false),
 		fileActionName: ui.NewSignal(""), fileActionHost: ui.NewSignal(""), fileActionError: ui.NewSignal(""),
-		fileActionPending: ui.NewSignal[*contracts.Command](nil), win: win, backend: backend, ctx: ctx, cancel: cancel,
+		fileActionPending: ui.NewSignal[*contracts.ChangeFile](nil), win: win, backend: backend, ctx: ctx, cancel: cancel,
 		documents: map[string]*document{}, diffs: map[string]*editor.DiffState{},
 		browsers: map[string]*browser{}, terminals: map[string]*terminalView{}, folders: ui.NewSet[string](), scopes: map[string]workspaceScope{}}
 }
@@ -368,11 +368,11 @@ func (s *State) Update(snapshot contracts.Snapshot) {
 	}
 }
 
-func (s *State) command(command contracts.Command) {
+func (s *State) command(command contracts.Operation) {
 	s.commandWithResult(command, nil)
 }
 
-func (s *State) commandWithResult(command contracts.Command, finished func(error) bool) {
+func (s *State) commandWithResult(command contracts.Operation, finished func(error) bool) {
 	if s.closed.Load() {
 		return
 	}
@@ -387,7 +387,7 @@ func (s *State) commandWithResult(command contracts.Command, finished func(error
 		}
 		return
 	}
-	err := s.backend.Execute(s.ctx, command)
+	err := command.Apply(s.ctx, s.backend)
 	handled := finished != nil && finished(err)
 	if err != nil {
 		if !handled {
@@ -534,7 +534,7 @@ func (s *State) OpenFile(id string) {
 			}
 			if s.snapshot.Runtime != nil && !f.Loaded {
 				s.pendingFile = id
-				s.command(contracts.Command{Kind: "file.open", ID: id})
+				s.command(contracts.ChangeFile{Action: contracts.FileOpen, ID: id})
 				return
 			}
 			s.recentFiles = append([]string{id}, slices.DeleteFunc(s.recentFiles, func(previous string) bool { return previous == id })...)
@@ -674,7 +674,7 @@ func (s *State) NewTerminal() {
 		return
 	}
 	s.pendingTerminal = true
-	s.command(contracts.Command{Kind: "terminal.create", ProjectID: s.ProjectID, SessionID: s.scopeID})
+	s.command(contracts.CreateTerminal{ProjectID: s.ProjectID, SessionID: s.scopeID})
 }
 
 // VisibleSessionIDs returns the conversation IDs whose details may be rendered
@@ -782,7 +782,7 @@ func (s *State) closeTab(index int) {
 			v.close()
 			delete(s.terminals, t.id)
 		}
-		s.command(contracts.Command{Kind: "terminal.close", ID: t.id})
+		s.command(contracts.CloseTerminal{ID: t.id})
 	}
 	s.removeTab(index)
 	if t.kind == "session" && s.OnSessionHidden != nil {
@@ -1047,7 +1047,7 @@ func (s *State) fileExplorer(host string, controls *fileExplorerControls, top fl
 			s.iconButton(icon, label, func() {
 				settings := s.snapshot.Settings
 				settings.Files.ShowHidden = !settings.Files.ShowHidden
-				s.command(contracts.Command{Kind: "settings.update", Settings: &settings})
+				s.command(contracts.UpdateSettings{Settings: &settings})
 				if s.fileSearch != "" {
 					s.refreshFileSearch()
 				}
@@ -1413,7 +1413,7 @@ func (s *State) save(id string) {
 	if d == nil || d.file.ReadOnly || d.checkingFile || !d.editor.Buffer.Modified() {
 		return
 	}
-	s.commandWithResult(contracts.Command{Kind: "file.save", ID: id, Text: d.editor.Buffer.String(), Version: d.file.Version}, func(err error) bool {
+	s.commandWithResult(contracts.ChangeFile{Action: contracts.FileSave, ID: id, Text: d.editor.Buffer.String(), Version: d.file.Version}, func(err error) bool {
 		if err != nil {
 			d.closeAfterSave = false
 			d.saveError = err.Error()
@@ -1428,7 +1428,7 @@ func (s *State) save(id string) {
 func (s *State) checkFileVersion(d *document) {
 	d.checkingFile = true
 	d.refreshStatus()
-	s.commandWithResult(contracts.Command{Kind: "file.open", ID: d.file.ID}, func(err error) bool {
+	s.commandWithResult(contracts.ChangeFile{Action: contracts.FileOpen, ID: d.file.ID}, func(err error) bool {
 		d.checkingFile = false
 		if err != nil {
 			d.saveError = err.Error()

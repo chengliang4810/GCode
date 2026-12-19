@@ -16,7 +16,7 @@ import (
 func TestHookTranscriptCacheIsReleasedAfterConversationDeletion(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	sid := core.state.Sessions[0].ID
@@ -42,7 +42,7 @@ func TestHookTranscriptCacheIsReleasedAfterConversationDeletion(t *testing.T) {
 	if err := os.WriteFile(env, []byte("export FEATURE=on\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: sid}); err != nil {
+	if err := core.DeleteSession(t.Context(), contracts.DeleteSession{ID: sid}); err != nil {
 		t.Fatal(err)
 	}
 	core.performance.hookMu.Lock()
@@ -69,7 +69,7 @@ func TestHookTranscriptCacheIsReleasedAfterConversationDeletion(t *testing.T) {
 func TestHookTranscriptCleanupLeavesUnownedFiles(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	core.mu.Lock()
@@ -100,7 +100,7 @@ func TestHookTranscriptRebuildsAfterExternalChange(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			core := openStorageTestCore(t, t.TempDir())
 			defer core.Close()
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+			if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 				t.Fatal(err)
 			}
 			sid := core.state.Sessions[0].ID
@@ -141,7 +141,7 @@ func TestHookTranscriptRebuildsAfterExternalChange(t *testing.T) {
 func TestHookTranscriptReusesUnchangedAndAppendsOnlyNewRecords(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	sid := core.state.Sessions[0].ID
@@ -204,7 +204,7 @@ func TestHookTranscriptReusesUnchangedAndAppendsOnlyNewRecords(t *testing.T) {
 func TestHookTranscriptUsesExistingBoundDirectory(t *testing.T) {
 	home := t.TempDir()
 	core := openStorageTestCore(t, home)
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(context.Background(), contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	session := core.state.Sessions[0]
@@ -266,7 +266,7 @@ func TestHookTranscriptRejectsDirectorySymlinks(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			core := openStorageTestCore(t, t.TempDir())
 			defer core.Close()
-			if err := core.Execute(context.Background(), contracts.Command{Kind: "session.create"}); err != nil {
+			if err := core.CreateSession(context.Background(), contracts.CreateSession{}); err != nil {
 				t.Fatal(err)
 			}
 			session := core.state.Sessions[0]

@@ -78,7 +78,7 @@ func (a *App) dataDirectorySettings() {
 			input := designsystem.TextInput(&state.directory).Element.Key("data-directory").Label(tr("Data directory")).Style(s.Width(s.Fill))
 			a.settingsInputCommit(input, func() {
 				if state.directory != activeDirectory {
-					a.dispatch(contracts.Command{Kind: "storage.change", Path: state.directory})
+					a.dispatch(contracts.ChangeStorage{Path: state.directory})
 				}
 			})
 			ui.Row().Style(s.Gap(8)).Children(func() {
@@ -97,7 +97,7 @@ func (a *App) dataDirectorySettings() {
 								a.setError(err.Error())
 							} else if len(paths) > 0 {
 								a.runtimeUI.directory = paths[0]
-								a.dispatch(contracts.Command{Kind: "storage.change", Path: paths[0]})
+								a.dispatch(contracts.ChangeStorage{Path: paths[0]})
 							}
 						})
 					}()

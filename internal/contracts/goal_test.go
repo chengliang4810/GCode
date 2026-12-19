@@ -7,14 +7,15 @@ import (
 )
 
 func TestGoalEditValidationAndClone(t *testing.T) {
-	command := Command{Kind: "goal.edit", SessionID: "session", ID: "goal",
-		GoalEdit: &GoalEditInput{Objective: "Edited objective", ExpectedRevision: 7}}
+	command := UpdateGoal{Action: GoalEdit, SessionID: "session", ID: "goal",
+		GoalEdit: &GoalEditInput{Objective: "Edited objective", ExpectedRevision: 7, TokenBudget: new(int64(4000))}}
 	if err := command.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	cloned := command.Clone()
+	cloned := command.Freeze().(UpdateGoal)
+	*cloned.GoalEdit.TokenBudget = 1
 	cloned.GoalEdit.Objective = "changed by worker"
-	if command.GoalEdit.Objective != "Edited objective" {
+	if command.GoalEdit.Objective != "Edited objective" || *command.GoalEdit.TokenBudget != 4000 {
 		t.Fatal("goal edit clone shares worker state")
 	}
 	for _, input := range []GoalEditInput{
@@ -52,7 +53,7 @@ func TestGoalValidationAndCloneOwnership(t *testing.T) {
 		t.Fatal("snapshot shares mutable authoritative goal state")
 	}
 	input.References = []PromptReference{{ID: "original"}}
-	command := (Command{Kind: "goal.set", SessionID: "session", Goal: &input}).Clone()
+	command := (UpdateGoal{Action: GoalSet, SessionID: "session", Goal: &input}).Clone()
 	command.Goal.References[0].ID = "worker"
 	if input.References[0].ID != "original" {
 		t.Fatal("goal command retained caller-owned reference")

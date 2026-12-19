@@ -18,10 +18,10 @@ func TestSendRequestIdentitySurvivesQueueHandoff(t *testing.T) {
 		}
 	}))
 	ctx := t.Context()
-	first := contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+	first := contracts.SendMessage{Send: &contracts.SendRequest{
 		RequestID: "first-request", Text: "Identical text", ModelID: "goal/model",
 	}}
-	if err := core.Execute(ctx, first); err != nil {
+	if err := first.Apply(ctx, core); err != nil {
 		t.Fatal(err)
 	}
 	state, err := core.Snapshot(ctx)
@@ -39,7 +39,7 @@ func TestSendRequestIdentitySurvivesQueueHandoff(t *testing.T) {
 	queued := first.Clone()
 	queued.Send.SessionID, queued.Send.RequestID = sessionID, "queued-request"
 	for range 2 {
-		if err := core.Execute(ctx, queued); err != nil {
+		if err := queued.Apply(ctx, core); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -60,7 +60,7 @@ func TestSendRequestIdentitySurvivesQueueHandoff(t *testing.T) {
 	}
 	// Once the queued run has ended, its original request must still be
 	// recognized through the persisted user message rather than sent again.
-	if err := core.Execute(ctx, queued); err != nil {
+	if err := queued.Apply(ctx, core); err != nil {
 		t.Fatal(err)
 	}
 	after, _ := core.Snapshot(ctx, sessionID)

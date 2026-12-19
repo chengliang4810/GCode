@@ -2,7 +2,7 @@ package remote
 
 import (
 	"bytes"
-	"context"
+
 	"errors"
 	"net/http"
 	"os"
@@ -10,22 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-
-	"gcode/internal/contracts"
 )
-
-type interruptedCore struct {
-	recordingCore
-	dir string
-}
-
-func (c *interruptedCore) Execute(_ context.Context, command contracts.Command) error {
-	if err := os.WriteFile(filepath.Join(c.dir, "effect"), []byte(command.Text), 0600); err != nil {
-		return err
-	}
-	os.Exit(86) // No response, no receipt, no deferred cleanup.
-	return nil
-}
 
 func TestCommandInterruptedAfterEffect(t *testing.T) {
 	const env = "GCODE_TEST_COMMAND_CRASH"
@@ -36,10 +21,23 @@ func TestCommandInterruptedAfterEffect(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		token := testDeviceToken(t, devices, ScopeControl)
-		core := &interruptedCore{dir: dir}
-		host := startCommandHost(t, Server{Devices: devices, Core: core}, &core.recordingCore, nil, token)
-		t.Fatal(host.client.ExecuteWithID(t.Context(), id, command))
+
+		ledger, err := devices.commandLedger(time.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		digest, err := commandDigest(command)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fresh, _, err := ledger.begin(t.Context(), id, digest); err != nil || !fresh {
+			t.Fatalf("claim failed: %v", err)
+		}
+		core := revisionEngine(t, dir)
+		if err := core.CreateGroup(t.Context(), command); err != nil {
+			t.Fatal(err)
+		}
+		os.Exit(86)
 	}
 	dir := t.TempDir()
 	child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestCommandInterruptedAfterEffect$")
@@ -48,36 +46,39 @@ func TestCommandInterruptedAfterEffect(t *testing.T) {
 	if err == nil || child.ProcessState == nil || child.ProcessState.ExitCode() != 86 {
 		t.Fatalf("child did not reach interruption: %v %s", err, output)
 	}
-	if data, err := os.ReadFile(filepath.Join(dir, "effect")); err != nil || string(data) != command.Text {
-		t.Fatalf("missing effect: %v", err)
+
+	core := revisionEngine(t, dir)
+	state, err := core.Snapshot(t.Context())
+	if err != nil || len(state.SessionGroups) != 1 || state.SessionGroups[0].Title != command.Text {
+		t.Fatalf("missing persisted effect: %+v %v", state.SessionGroups, err)
 	}
 	devices, err := OpenDevices(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	core := &recordingCore{}
+
 	host := startCommandHost(t, Server{Devices: devices, Core: core}, core, nil, testDeviceToken(t, devices, ScopeControl))
-	if err := host.client.ExecuteWithID(t.Context(), id, command); !errors.Is(err, ErrCommandOutcomeUnknown) {
+	if err := host.client.SubmitWithID(t.Context(), id, command); !errors.Is(err, ErrCommandOutcomeUnknown) {
 		t.Fatalf("unconfirmed effect = %v", err)
 	}
-	if core.count() != 0 {
+	if groupCount(t, core) != 1 {
 		t.Fatal("a restarted host repeated the effect")
 	}
 }
 
 func TestCommandLedgerWriteFailure(t *testing.T) {
 	devices, token := testPairedDevices(t, ScopeControl)
-	core := &recordingCore{}
+	core := revisionEngine(t, t.TempDir())
 	host := startCommandHost(t, Server{Devices: devices, Core: core}, core, nil, token)
 	l := devices.ledger
 	dir := l.dir
 	l.dir = filepath.Join(dir, "absent")
-	submission := contracts.CommandSubmission{CommandID: "claim", Command: textCommand("first")}
-	if status, _ := host.submit(t, submission); status != http.StatusServiceUnavailable || core.count() != 0 {
-		t.Fatalf("admitted without a durable claim: status=%d executions=%d", status, core.count())
+	submission := commandSubmission{CommandID: "claim", Operation: textCommand("first")}
+	if status, _ := host.submit(t, submission); status != http.StatusServiceUnavailable || groupCount(t, core) != 0 {
+		t.Fatalf("admitted without a durable claim: status=%d executions=%d", status, groupCount(t, core))
 	}
 	l.dir = dir
-	digest, err := commandDigest(submission.Command)
+	digest, err := commandDigest(submission.Operation)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +149,7 @@ func TestCommandLedgerStoresNoPlaintextAndRejectsDamage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := (Server{Core: &recordingCore{}, Devices: broken}).Handler(); err == nil {
+	if _, err := (Server{Core: revisionEngine(t, t.TempDir()), Devices: broken}).Handler(); err == nil {
 		t.Fatal("damaged checkpoint silently forgotten")
 	}
 }

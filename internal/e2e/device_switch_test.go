@@ -71,12 +71,12 @@ func TestDesktopNativePairedDeviceSwitch(t *testing.T) {
 			config = model.Provider{ID: "pairing-fixture", Name: "Pairing fixture", Protocol: model.Chat,
 				BaseURL: provider.URL, Models: []model.Model{{ID: "test"}}}
 		}
-		if err := core.Execute(t.Context(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{
+		if err := core.SaveProvider(t.Context(), contracts.SaveProvider{Provider: &contracts.ProviderInput{
 			Provider: config,
 		}}); err != nil {
 			t.Fatal(err)
 		}
-		if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", Name: title}); err != nil {
+		if err := core.CreateSession(t.Context(), contracts.CreateSession{Name: title}); err != nil {
 			t.Fatal(err)
 		}
 		snapshot, err := core.Snapshot(t.Context())
@@ -85,7 +85,7 @@ func TestDesktopNativePairedDeviceSwitch(t *testing.T) {
 		}
 		sessionID := snapshot.Sessions[0].ID
 		modelID := config.ID + "/" + config.Models[0].ID
-		if err := core.Execute(t.Context(), contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: sessionID, ModelID: &modelID}}); err != nil {
+		if err := core.UpdateSession(t.Context(), contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: sessionID, ModelID: &modelID}}); err != nil {
 			t.Fatal(err)
 		}
 		id, err := remote.EnsureHostIdentity(dir)

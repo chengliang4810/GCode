@@ -202,7 +202,7 @@ func (a *App) ensureComposerFooterRefs(force bool) {
 	f.RefLoading, f.RefLoadBaseline = true, resource.Generation
 	f.RefError = ""
 	f.Sequence++
-	a.dispatch(contracts.Command{Kind: "git.refs.load", Version: f.Sequence, Git: &contracts.GitRequest{Scope: f.Scope, Force: force || resource.State != ""}})
+	a.dispatch(contracts.ChangeGitRef{Action: contracts.GitListRefs, Version: f.Sequence, Git: &contracts.GitRequest{Scope: f.Scope, Force: force || resource.State != ""}})
 	a.syncComposerFooterGit()
 }
 
@@ -261,7 +261,7 @@ func (a *App) pickComposerFooterRef(row contracts.RepoRef) {
 	f.Switching, f.SwitchError = row.Name, ""
 	f.SwitchBaseline = resource.Generation
 	f.Sequence++
-	a.dispatch(contracts.Command{Kind: "git.ref.switch", Version: f.Sequence, Git: &contracts.GitRequest{Scope: f.Scope, Ref: row.Name}})
+	a.dispatch(contracts.ChangeGitRef{Action: contracts.GitSwitchRef, Version: f.Sequence, Git: &contracts.GitRequest{Scope: f.Scope, Ref: row.Name}})
 }
 
 func (a *App) composerFooterGitBusy() bool {
@@ -291,8 +291,9 @@ func (a *App) pickComposerFooterCheckout(kind contracts.CheckoutKind) {
 	}
 }
 
-func (a *App) composerFooterGitCommandFinished(command contracts.Command, err error) bool {
-	if !contracts.IsComposerGitCommand(command.Kind) {
+func (a *App) composerFooterGitCommandFinished(operation contracts.Operation, err error) bool {
+	command, ok := operation.(contracts.ChangeGitRef)
+	if !ok {
 		return false
 	}
 	if command.Git == nil {
@@ -303,7 +304,7 @@ func (a *App) composerFooterGitCommandFinished(command contracts.Command, err er
 		return true
 	}
 	if err != nil {
-		if command.Kind == "git.ref.switch" {
+		if command.Action == contracts.GitSwitchRef {
 			f.Switching, f.SwitchError = "", err.Error()
 			f.setRefOpen(true)
 		} else {

@@ -26,7 +26,7 @@ func TestFirstMessageTitlesAnExistingConversationInTheAcceptedRunFrame(t *testin
 		t.Fatal(err)
 	}
 	view := *waitTitleEvent(t, ctx, events, "snapshot", "", nil).Snapshot
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.create", ProjectID: state.Projects[0].ID}); err != nil {
+	if err := core.CreateSession(ctx, contracts.CreateSession{ProjectID: state.Projects[0].ID}); err != nil {
 		t.Fatal(err)
 	}
 	waitTitleEvent(t, ctx, events, "session.created", "", &view)
@@ -35,7 +35,7 @@ func TestFirstMessageTitlesAnExistingConversationInTheAcceptedRunFrame(t *testin
 		t.Fatalf("a fresh conversation already has a title: %+v", created)
 	}
 
-	send := contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+	send := contracts.SendMessage{Send: &contracts.SendRequest{
 		SessionID: created.ID, Text: "Rejected message must not become a title",
 	}}
 	indexPath := filepath.Join(core.storage.ConfigDirectory(), "engine.json")
@@ -57,7 +57,7 @@ func TestFirstMessageTitlesAnExistingConversationInTheAcceptedRunFrame(t *testin
 				t.Error(err)
 			}
 		}()
-		if err := core.Execute(ctx, send); err == nil {
+		if err := send.Apply(ctx, core); err == nil {
 			t.Fatal("host accepted a turn it could not save")
 		}
 		retried, err := core.Snapshot(ctx, created.ID)
@@ -71,7 +71,7 @@ func TestFirstMessageTitlesAnExistingConversationInTheAcceptedRunFrame(t *testin
 
 	want := strings.Repeat("测", 48)
 	send.Send.Text = "  " + want + "试  "
-	if err := core.Execute(ctx, send); err != nil {
+	if err := send.Apply(ctx, core); err != nil {
 		t.Fatal(err)
 	}
 	waitTitleEvent(t, ctx, events, "run.started", created.ID, &view)
@@ -109,7 +109,7 @@ func TestFirstSendKeepsActualTitlesAndTitlesAnInitialGoal(t *testing.T) {
 			core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				goalResponse(w, model.Chat, "Done", nil, true)
 			}))
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", Name: tc.createTitle}); err != nil {
+			if err := core.CreateSession(t.Context(), contracts.CreateSession{Name: tc.createTitle}); err != nil {
 				t.Fatal(err)
 			}
 			state, err := core.Snapshot(t.Context())
@@ -118,11 +118,11 @@ func TestFirstSendKeepsActualTitlesAndTitlesAnInitialGoal(t *testing.T) {
 			}
 			id := state.Sessions[0].ID
 			if tc.rename != "" {
-				if err := core.Execute(t.Context(), contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: id, Title: &tc.rename}}); err != nil {
+				if err := core.UpdateSession(t.Context(), contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: id, Title: &tc.rename}}); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+			if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
 				SessionID: id, Text: tc.text,
 			}}); err != nil {
 				t.Fatal(err)

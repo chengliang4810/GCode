@@ -36,7 +36,7 @@ func (a *App) customSubagentToolbar() func() string {
 		input.OnChange(func() { *query = search.Peek() })
 		input.Element.Key("resource-search-Subagents").Style(s.Width(220), s.MinWidth(120)).Label(tr("Search Subagents"))
 		iconButton("refresh", tr("Refresh")).Key("refresh-subagents").Disabled(busy).
-			OnClick(func() { a.dispatch(contracts.Command{Kind: "resource.refresh"}) })
+			OnClick(func() { a.dispatch(contracts.RefreshResources{Action: contracts.ListResources}) })
 		buttonWithIcon(tr("Add subagent"), "plus", designsystem.ButtonPrimary).Key("add-subagent").
 			Disabled(busy).OnClick(func() { a.editSubagent(nil) })
 	})
@@ -109,7 +109,7 @@ func (a *App) customSubagentRow(profile contracts.SubagentProfile) {
 			a.startSubagentSave(profile.ID, false)
 		}).Key("subagent-enabled-" + profile.ID)
 		iconButton("trash-bin-minimalistic", tr("Remove subagent")+" "+profile.Name).Key("subagent-delete-" + profile.ID).
-			OnClick(func() { a.confirmSettingsRemoval("subagent", profile.ID, profile.Name) })
+			OnClick(func() { a.confirmSubagentRemoval(profile.ID, profile.Name) })
 	})
 }
 
@@ -364,9 +364,10 @@ func (a *App) startSubagentSave(profileID string, closeAfter bool) {
 	a.saveSettingsWithID(state.subagentPendingID)
 }
 
-func (a *App) subagentCommandFinished(command contracts.Command, err error) bool {
+func (a *App) subagentCommandFinished(operation contracts.Operation, err error) bool {
 	state := &a.runtimeUI
-	if command.Kind != "settings.update" || command.ID == "" || command.ID != state.subagentPendingID {
+	command, ok := operation.(contracts.UpdateSettings)
+	if !ok || command.ID == "" || command.ID != state.subagentPendingID {
 		return false
 	}
 	defer state.refreshSubagent()
@@ -393,7 +394,7 @@ func (a *App) customSubagentActions() {
 		if state.subagentExisting {
 			buttonWithIcon(tr("Remove"), "trash-bin-minimalistic", designsystem.ButtonDanger).Key("delete-subagent").
 				Label(tr("Remove subagent") + " " + state.subagent.Name).Disabled(busy).
-				OnClick(func() { a.confirmSettingsRemoval("subagent", state.subagent.ID, state.subagent.Name) })
+				OnClick(func() { a.confirmSubagentRemoval(state.subagent.ID, state.subagent.Name) })
 		}
 		ui.Spacer()
 		caption := func() string {

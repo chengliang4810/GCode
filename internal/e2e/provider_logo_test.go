@@ -90,7 +90,7 @@ func TestDesktopLocalProviderLogo(t *testing.T) {
 			}
 			provider := model.Provider{ID: "logo", Name: "Logo fixture", Protocol: model.Chat, BaseURL: website.URL + "/v1",
 				APIKey: "private-logo-test-key", Models: []model.Model{{ID: "model", ReasoningLevels: []string{"low", "high"}}}}
-			if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.save",
+			if err := core.SaveProvider(context.Background(), contracts.SaveProvider{
 				Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
 				t.Fatal(err)
 			}

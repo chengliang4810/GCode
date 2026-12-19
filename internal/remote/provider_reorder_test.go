@@ -35,7 +35,7 @@ func TestProviderReorderUsesTypedRemoteCommands(t *testing.T) {
 	defer client.Close()
 	ctx := context.Background()
 	for _, id := range []string{"first", "second"} {
-		if err := client.Execute(ctx, contracts.Command{Kind: "provider.save",
+		if err := client.SaveProvider(ctx, contracts.SaveProvider{
 			Provider: &contracts.ProviderInput{Provider: model.Provider{
 				ID: id, Name: id, Protocol: model.Chat, BaseURL: "http://localhost:2345/v1",
 				APIKey: "private-reorder-fixture", Models: []model.Model{{ID: "a"}, {ID: "b/variant"}},
@@ -43,13 +43,13 @@ func TestProviderReorderUsesTypedRemoteCommands(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, command := range []contracts.Command{
-		{Kind: "provider.reorder", Reorder: &contracts.ReorderInput{SourceID: "second", TargetID: "first"}},
-		{Kind: "provider.models.reorder", Reorder: &contracts.ReorderInput{
+	for _, command := range []contracts.Operation{
+		contracts.ReorderProvider{Action: contracts.MoveProvider, Reorder: &contracts.ReorderInput{SourceID: "second", TargetID: "first"}},
+		contracts.ReorderProvider{Action: contracts.MoveModel, Reorder: &contracts.ReorderInput{
 			ProviderID: "second", SourceID: "b/variant", TargetID: "a",
 		}},
 	} {
-		if err := client.Execute(ctx, command); err != nil {
+		if err := command.Apply(ctx, client); err != nil {
 			t.Fatal(err)
 		}
 	}

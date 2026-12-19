@@ -86,10 +86,10 @@ func BenchmarkSessionRollbackAmong100(b *testing.B) {
 	core.mu.Lock()
 	core.evictIdleSessionsLocked()
 	core.mu.Unlock()
-	cmd := contracts.Command{Kind: "queue.remove", ID: "no-such-entry"}
+	cmd := contracts.RemoveQueuedMessage{ID: "no-such-entry"}
 	b.ReportAllocs()
 	for b.Loop() {
-		if err := core.Execute(b.Context(), cmd); err == nil {
+		if err := cmd.Apply(b.Context(), core); err == nil {
 			b.Fatal("expected a rejected queue mutation")
 		}
 	}

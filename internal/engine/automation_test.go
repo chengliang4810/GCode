@@ -43,7 +43,7 @@ func createTestAutomation(t *testing.T, core *Engine, mode string) contracts.Aut
 	t.Helper()
 	snapshot, _ := core.Snapshot(t.Context())
 	a := contracts.Automation{Name: "Scheduled review", Prompt: "Reply with Done", ModelID: "goal/model", ProjectID: snapshot.Projects[0].ID, Mode: mode, Cron: "0 9 * * *", Timezone: "Asia/Shanghai", IntervalSeconds: 60, Enabled: true, Continuous: true}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "automation.save", Automation: &a}); err != nil {
+	if err := core.EditAutomation(t.Context(), contracts.EditAutomation{Action: contracts.SaveAutomation, Automation: &a}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, _ = core.Snapshot(t.Context())
@@ -57,7 +57,7 @@ func TestAutomationExecutesRealCoreAndContinuesSession(t *testing.T) {
 	}))
 	job := createTestAutomation(t, core, "interval")
 	for n := 0; n < 2; n++ {
-		if err := core.Execute(t.Context(), contracts.Command{Kind: "automation.run", ID: job.ID}); err != nil {
+		if err := core.RunAutomation(t.Context(), contracts.RunAutomation{ID: job.ID}); err != nil {
 			t.Fatal(err)
 		}
 		waitIdle(t, core)
@@ -79,7 +79,7 @@ func TestAutomationExecutesRealCoreAndContinuesSession(t *testing.T) {
 		t.Fatal("interval did not start at completion")
 	}
 	// Paused jobs never fire just because they have a stale due timestamp.
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "automation.toggle", ID: job.ID, Enabled: false}); err != nil {
+	if err := core.EditAutomation(t.Context(), contracts.EditAutomation{Action: contracts.ToggleAutomation, ID: job.ID, Enabled: false}); err != nil {
 		t.Fatal(err)
 	}
 	core.fireDueAutomations(time.Now().Add(24 * time.Hour))
@@ -95,12 +95,12 @@ func TestAutomationSettlesBeforeSessionDeletion(t *testing.T) {
 		http.Error(w, "invalid automation prompt", http.StatusBadRequest)
 	}))
 	job := createTestAutomation(t, core, "interval")
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "automation.run", ID: job.ID}); err != nil {
+	if err := core.RunAutomation(t.Context(), contracts.RunAutomation{ID: job.ID}); err != nil {
 		t.Fatal(err)
 	}
 	state := waitIdle(t, core)
 	attempt := state.AutomationRuns[0]
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: attempt.SessionID}); err != nil {
+	if err := core.DeleteSession(t.Context(), contracts.DeleteSession{ID: attempt.SessionID}); err != nil {
 		t.Fatal(err)
 	}
 	state, err := core.Snapshot(t.Context())
@@ -114,7 +114,7 @@ func TestAutomationSettlesBeforeSessionDeletion(t *testing.T) {
 	if !state.Automations[0].NextAt.Equal(attempt.FinishedAt.Add(time.Minute)) {
 		t.Fatalf("interval not rearmed at settlement: %+v", state.Automations[0])
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "automation.delete", ID: job.ID}); err != nil {
+	if err := core.EditAutomation(t.Context(), contracts.EditAutomation{Action: contracts.DeleteAutomation, ID: job.ID}); err != nil {
 		t.Fatalf("settled automation still busy: %v", err)
 	}
 }
@@ -145,14 +145,14 @@ func TestAutomationSettlesSynchronousGoalCommand(t *testing.T) {
 				}
 			}
 			job := contracts.Automation{Name: "Clear goal", Prompt: "/goal clear", ModelID: "goal/model", Mode: "interval", IntervalSeconds: 60, Enabled: true, TargetSessionID: session.ID}
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "automation.save", Automation: &job}); err != nil {
+			if err := core.EditAutomation(t.Context(), contracts.EditAutomation{Action: contracts.SaveAutomation, Automation: &job}); err != nil {
 				t.Fatal(err)
 			}
 			state, err := core.Snapshot(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "automation.run", ID: state.Automations[0].ID}); err != nil {
+			if err := core.RunAutomation(t.Context(), contracts.RunAutomation{ID: state.Automations[0].ID}); err != nil {
 				t.Fatal(err)
 			}
 			state, err = core.Snapshot(t.Context(), session.ID)
@@ -186,7 +186,7 @@ func TestAutomationDueOnceFailureAndNewSession(t *testing.T) {
 		t.Fatalf("once was not consumed: %+v", state.Automations)
 	}
 	// A manual invocation remains available after a once job completes.
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "automation.run", ID: job.ID}); err != nil {
+	if err := core.RunAutomation(t.Context(), contracts.RunAutomation{ID: job.ID}); err != nil {
 		t.Fatal(err)
 	}
 	waitIdle(t, core)
@@ -198,7 +198,7 @@ func TestAutomationDueOnceFailureAndNewSession(t *testing.T) {
 	core.mu.Lock()
 	core.state.Automations[0].ModelID = "missing/model"
 	core.mu.Unlock()
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "automation.run", ID: job.ID}); err != nil {
+	if err := core.RunAutomation(t.Context(), contracts.RunAutomation{ID: job.ID}); err != nil {
 		t.Fatal(err)
 	}
 	state, _ = core.Snapshot(t.Context())
@@ -226,7 +226,7 @@ func TestAutomationNoOverlapAndPauseCancels(t *testing.T) {
 		}
 	}))
 	job := createTestAutomation(t, core, "interval")
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "automation.run", ID: job.ID}); err != nil {
+	if err := core.RunAutomation(t.Context(), contracts.RunAutomation{ID: job.ID}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -234,10 +234,10 @@ func TestAutomationNoOverlapAndPauseCancels(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("model request never started")
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "automation.run", ID: job.ID}); err == nil {
+	if err := core.RunAutomation(t.Context(), contracts.RunAutomation{ID: job.ID}); err == nil {
 		t.Fatal("overlapping run accepted")
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "automation.toggle", ID: job.ID, Enabled: false}); err != nil {
+	if err := core.EditAutomation(t.Context(), contracts.EditAutomation{Action: contracts.ToggleAutomation, ID: job.ID, Enabled: false}); err != nil {
 		t.Fatal(err)
 	}
 	waitIdle(t, core)
@@ -245,7 +245,7 @@ func TestAutomationNoOverlapAndPauseCancels(t *testing.T) {
 	if state.Automations[0].Enabled || len(state.AutomationRuns) != 1 || state.AutomationRuns[0].Status != "interrupted" {
 		t.Fatalf("pause did not stop run: %+v", state.AutomationRuns)
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "automation.delete", ID: job.ID}); err != nil {
+	if err := core.EditAutomation(t.Context(), contracts.EditAutomation{Action: contracts.DeleteAutomation, ID: job.ID}); err != nil {
 		t.Fatal(err)
 	}
 	state, _ = core.Snapshot(t.Context())
@@ -301,13 +301,13 @@ func TestAutomationBindsExistingSessionAndUnbindsExplicitly(t *testing.T) {
 		goalResponse(w, model.Chat, "Done", nil, true)
 	}))
 	state, _ := core.Snapshot(t.Context())
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", ProjectID: state.Projects[0].ID, Name: "Existing work"}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{ProjectID: state.Projects[0].ID, Name: "Existing work"}); err != nil {
 		t.Fatal(err)
 	}
 	state, _ = core.Snapshot(t.Context())
 	target := state.Sessions[0].ID
 	job := contracts.Automation{Name: "Bound", Prompt: "Continue existing work", ModelID: "goal/model", Mode: "manual", Enabled: true, TargetSessionID: target}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "automation.save", Automation: &job}); err != nil {
+	if err := core.EditAutomation(t.Context(), contracts.EditAutomation{Action: contracts.SaveAutomation, Automation: &job}); err != nil {
 		t.Fatal(err)
 	}
 	state, _ = core.Snapshot(t.Context())
@@ -315,7 +315,7 @@ func TestAutomationBindsExistingSessionAndUnbindsExplicitly(t *testing.T) {
 	if job.SessionID != target || !job.Continuous || job.ProjectID != state.Projects[0].ID {
 		t.Fatal("binding did not inherit target workspace")
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "automation.run", ID: job.ID}); err != nil {
+	if err := core.RunAutomation(t.Context(), contracts.RunAutomation{ID: job.ID}); err != nil {
 		t.Fatal(err)
 	}
 	waitIdle(t, core)
@@ -324,7 +324,7 @@ func TestAutomationBindsExistingSessionAndUnbindsExplicitly(t *testing.T) {
 		t.Fatal("bound run lost session identity or completion unread state")
 	}
 	job.TargetSessionID = ""
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "automation.save", Automation: &job}); err != nil {
+	if err := core.EditAutomation(t.Context(), contracts.EditAutomation{Action: contracts.SaveAutomation, Automation: &job}); err != nil {
 		t.Fatal(err)
 	}
 	state, _ = core.Snapshot(t.Context())

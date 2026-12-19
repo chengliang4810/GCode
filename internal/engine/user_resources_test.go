@@ -35,9 +35,9 @@ func resourceCore(t *testing.T) (*Engine, string) {
 	return core, store.ConfigDirectory()
 }
 
-func saveResource(t *testing.T, core *Engine, kind string, resource *contracts.ResourceInput) {
+func saveResource(t *testing.T, core *Engine, kind contracts.EditResourceAction, resource *contracts.ResourceInput) {
 	t.Helper()
-	if err := core.Execute(context.Background(), contracts.Command{Kind: kind, Resource: resource}); err != nil {
+	if err := core.EditResource(context.Background(), contracts.EditResource{Action: kind, Resource: resource}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -97,10 +97,10 @@ func TestMCPUserSettingsHTTPTestAndRuntimeTools(t *testing.T) {
 	core, root := resourceCore(t)
 	input := contracts.MCPServerInput{ID: "mcp-id", Name: "custom", Transport: "http", URL: server.URL, Enabled: true,
 		Headers: map[string]string{"Authorization": "Bearer user-resource-secret"}}
-	saveResource(t, core, "resource.mcp.save", &contracts.ResourceInput{MCP: &input})
+	saveResource(t, core, contracts.SaveMCP, &contracts.ResourceInput{MCP: &input})
 	input.Headers = nil
 	input.Name = "renamed"
-	saveResource(t, core, "resource.mcp.save", &contracts.ResourceInput{MCP: &input})
+	saveResource(t, core, contracts.SaveMCP, &contracts.ResourceInput{MCP: &input})
 	snapshot, _ := core.Snapshot(context.Background())
 	data, _ := json.Marshal(snapshot)
 	if strings.Contains(string(data), "user-resource-secret") || len(snapshot.UserResources.MCPServers[0].HeaderKeys) != 1 {
@@ -108,7 +108,7 @@ func TestMCPUserSettingsHTTPTestAndRuntimeTools(t *testing.T) {
 	}
 	// Saving another configuration field preserves omitted credentials.
 	blockList.Store(true)
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "resource.mcp.test", ID: input.ID}); err != nil {
+	if err := core.EditResource(context.Background(), contracts.EditResource{Action: contracts.TestMCP, ID: input.ID}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -145,7 +145,7 @@ func TestMCPUserSettingsHTTPTestAndRuntimeTools(t *testing.T) {
 	if !found {
 		t.Fatal("saved MCP tool was not available at runtime")
 	}
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "resource.mcp.toggle", ID: input.ID, Enabled: false}); err != nil {
+	if err := core.EditResource(context.Background(), contracts.EditResource{Action: contracts.ToggleMCP, ID: input.ID, Enabled: false}); err != nil {
 		t.Fatal(err)
 	}
 	before := requests.Load()
@@ -162,7 +162,7 @@ func TestMCPUserSettingsHTTPTestAndRuntimeTools(t *testing.T) {
 			t.Fatal("disabled MCP tool was advertised")
 		}
 	}
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "resource.mcp.delete", ID: input.ID}); err != nil {
+	if err := core.EditResource(context.Background(), contracts.EditResource{Action: contracts.DeleteMCP, ID: input.ID}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -192,15 +192,15 @@ func TestMCPUserSettingsStdioAndCredentialRemoval(t *testing.T) {
 	}
 	input := contracts.MCPServerInput{ID: "stdio-id", Name: "stdio", Transport: "stdio", Command: executable,
 		Args: []string{"-test.run=^TestUserResourceStdioHelper$"}, Env: map[string]string{"GCODE_TEST_USER_MCP": "yes", "REMOVE_ME": "secret"}, Enabled: true}
-	saveResource(t, core, "resource.mcp.save", &contracts.ResourceInput{MCP: &input})
+	saveResource(t, core, contracts.SaveMCP, &contracts.ResourceInput{MCP: &input})
 	input.Env = nil
 	input.RemoveEnvKeys = []string{"REMOVE_ME"}
-	saveResource(t, core, "resource.mcp.save", &contracts.ResourceInput{MCP: &input})
+	saveResource(t, core, contracts.SaveMCP, &contracts.ResourceInput{MCP: &input})
 	catalog, err := readResourceCatalog(root)
 	if err != nil || catalog.MCP.Servers[0].Env["GCODE_TEST_USER_MCP"] != "yes" || catalog.MCP.Servers[0].Env["REMOVE_ME"] != "" {
 		t.Fatalf("credential merge/removal failed: %+v %v", catalog.MCP, err)
 	}
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "resource.mcp.test", ID: input.ID}); err != nil {
+	if err := core.EditResource(context.Background(), contracts.EditResource{Action: contracts.TestMCP, ID: input.ID}); err != nil {
 		t.Fatal(err)
 	}
 	state := waitResourceState(t, core, func(s contracts.Snapshot) bool { return s.UserResources.MCPServers[0].Test.State != "testing" })
@@ -279,7 +279,7 @@ func TestMCPRuntimeFailuresCannotLeakConfiguredCredentials(t *testing.T) {
 					subagentText(w, model.Chat, "Handled the MCP failure.")
 				}
 			}))
-			saveResource(t, core, "resource.mcp.save", &contracts.ResourceInput{MCP: &contracts.MCPServerInput{
+			saveResource(t, core, contracts.SaveMCP, &contracts.ResourceInput{MCP: &contracts.MCPServerInput{
 				ID: "runtime", Name: "runtime", Transport: "http", URL: mcpServer.URL, Enabled: true, Exposure: "direct",
 				Headers: map[string]string{"Authorization": "Bearer runtime-private-token"},
 			}})
@@ -309,7 +309,7 @@ func TestUserResourcesSurviveRestartWithSecretsKeptPrivate(t *testing.T) {
 	root := store.ConfigDirectory()
 	writeResourceFile(t, root, "skills/reloaded/SKILL.md", "---\nname: reloaded\ndescription: Reloaded\n---\nRESTART SKILL")
 	writeResourceFile(t, root, "prompts/reload.md", "RESTART $ARGUMENTS")
-	saveResource(t, core, "resource.mcp.save", &contracts.ResourceInput{MCP: &contracts.MCPServerInput{
+	saveResource(t, core, contracts.SaveMCP, &contracts.ResourceInput{MCP: &contracts.MCPServerInput{
 		ID: "reload-mcp", Name: "reload", Transport: "stdio", Command: "user-configured-executable",
 		Env: map[string]string{"API_TOKEN": "private-restart-secret"}, Enabled: false,
 	}})
@@ -380,8 +380,8 @@ func TestMCPTestCannotOverwriteEditedOrDeletedConfiguration(t *testing.T) {
 			}()
 			core, _ := resourceCore(t)
 			input := contracts.MCPServerInput{ID: "stable-id", Name: "stable", Transport: "http", URL: server.URL, Enabled: true}
-			saveResource(t, core, "resource.mcp.save", &contracts.ResourceInput{MCP: &input})
-			if err := core.Execute(context.Background(), contracts.Command{Kind: "resource.mcp.test", ID: input.ID}); err != nil {
+			saveResource(t, core, contracts.SaveMCP, &contracts.ResourceInput{MCP: &input})
+			if err := core.EditResource(context.Background(), contracts.EditResource{Action: contracts.TestMCP, ID: input.ID}); err != nil {
 				t.Fatal(err)
 			}
 			select {
@@ -392,13 +392,13 @@ func TestMCPTestCannotOverwriteEditedOrDeletedConfiguration(t *testing.T) {
 			switch operation {
 			case "save":
 				// An identical save still invalidates the previous diagnostic.
-				saveResource(t, core, "resource.mcp.save", &contracts.ResourceInput{MCP: &input})
+				saveResource(t, core, contracts.SaveMCP, &contracts.ResourceInput{MCP: &input})
 			case "delete":
-				if err := core.Execute(context.Background(), contracts.Command{Kind: "resource.mcp.delete", ID: input.ID}); err != nil {
+				if err := core.EditResource(context.Background(), contracts.EditResource{Action: contracts.DeleteMCP, ID: input.ID}); err != nil {
 					t.Fatal(err)
 				}
 			case "refresh":
-				if err := core.Execute(context.Background(), contracts.Command{Kind: "resource.refresh"}); err != nil {
+				if err := core.RefreshResources(context.Background(), contracts.RefreshResources{Action: contracts.ListResources}); err != nil {
 					t.Fatal(err)
 				}
 			}

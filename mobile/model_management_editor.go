@@ -267,7 +267,7 @@ func (a *app) submitModelEditor(m *modelManagement, e *modelSettingsEditor) {
 		m.closeEditor()
 		switch e.kind {
 		case providerEditor:
-			m.providerID = command.Provider.Provider.ID
+			m.providerID = command.(contracts.SaveProvider).Provider.Provider.ID
 		case removeProviderEditor:
 			m.providerID, m.modelID = "", ""
 		case configuredModelEditor, removeModelEditor:
@@ -276,13 +276,13 @@ func (a *app) submitModelEditor(m *modelManagement, e *modelSettingsEditor) {
 	})
 }
 
-func (e *modelSettingsEditor) command() (contracts.Command, string, error) {
+func (e *modelSettingsEditor) command() (contracts.Operation, string, error) {
 	provider, version := updateProvider(e.config)
 	var modelID string
 	preserve := true
 	switch e.kind {
 	case removeProviderEditor:
-		return contracts.Command{Kind: "provider.delete", ID: provider.ID, Version: version}, "", nil
+		return contracts.DeleteProvider{ID: provider.ID, Version: version}, "", nil
 	case providerEditor:
 		provider = model.CloneProvider(e.provider)
 		provider.Name = strings.TrimSpace(provider.Name)
@@ -296,12 +296,12 @@ func (e *modelSettingsEditor) command() (contracts.Command, string, error) {
 			provider.ID = "provider-" + strings.ToLower(rand.Text())
 			version = 0
 		} else if preserve && e.config.HasAPIKey && (provider.BaseURL != e.config.Provider.BaseURL || provider.Protocol != e.config.Provider.Protocol) {
-			return contracts.Command{}, "", fail("Replace or remove the saved API key before changing the provider address or protocol.")
+			return nil, "", fail("Replace or remove the saved API key before changing the provider address or protocol.")
 		}
 	case configuredModelEditor:
 		candidate, err := e.modelConfiguration()
 		if err != nil {
-			return contracts.Command{}, "", err
+			return nil, "", err
 		}
 		modelID = candidate.ID
 		index := slices.IndexFunc(provider.Models, func(m model.Model) bool { return m.ID == e.originalModel })
@@ -320,7 +320,7 @@ func (e *modelSettingsEditor) command() (contracts.Command, string, error) {
 		}
 	}
 	if err := provider.Validate(); err != nil {
-		return contracts.Command{}, "", err
+		return nil, "", err
 	}
 	return providerSave(provider, version, preserve), modelID, nil
 }

@@ -20,7 +20,7 @@ func TestDesktopWorkspaceToggleSemantics(t *testing.T) {
 			binary, artifacts := testPaths(t)
 			data := filepath.Join(artifacts, "data")
 			core := openProfile(t, data)
-			execute(t, core, contracts.Command{Kind: "session.create", Name: "Workspace"})
+			execute(t, core, contracts.CreateSession{Name: "Workspace"})
 			id := snapshot(t, core).Sessions[0].ID
 			closeProfile(t, core)
 			app := startApp(t, binary, artifacts, "workspace-toggle", data, "--local",

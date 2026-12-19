@@ -39,7 +39,7 @@ data: [DONE]
 	})
 	id := app.state.Sessions[0].ID
 	app.selectSession(id)
-	desktopExecute(t, app.service, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: id, Text: "Choose an approach"}})
+	desktopExecute(t, app.service, contracts.SendMessage{Send: &contracts.SendRequest{SessionID: id, Text: "Choose an approach"}})
 	app.apply(awaitDesktopSnapshot(t, app.service, id, func(s contracts.Snapshot) bool {
 		for _, session := range s.Sessions {
 			if session.ID == id {
@@ -227,8 +227,8 @@ func TestQuestionComposerTextOverrideFailureAndSessionIsolation(t *testing.T) {
 		t.Fatal("navigation discarded the current question page")
 	}
 	question := app.pendingQuestionRequest(app.sessionID)
-	cmd := contracts.Command{Kind: "request.answer", ID: question.ID, SessionID: app.state.Sessions[1].ID, QuestionAnswers: state.answers(question)}
-	err := app.service.Execute(t.Context(), cmd)
+	cmd := contracts.AnswerQuestion{ID: question.ID, SessionID: app.state.Sessions[1].ID, QuestionAnswers: state.answers(question)}
+	err := cmd.Apply(t.Context(), app.service)
 	if err == nil {
 		t.Fatal("answer was accepted from another session")
 	}
@@ -253,7 +253,7 @@ func TestQuestionComposerTextOverrideFailureAndSessionIsolation(t *testing.T) {
 
 func TestQuestionComposerPassiveHistoryAndStoppedRun(t *testing.T) {
 	app := pagedQuestionApp(t)
-	desktopExecute(t, app.service, contracts.Command{Kind: "message.stop", SessionID: app.sessionID})
+	desktopExecute(t, app.service, contracts.StopMessage{SessionID: app.sessionID})
 	app.apply(awaitDesktopSnapshot(t, app.service, app.sessionID, func(s contracts.Snapshot) bool {
 		for _, session := range s.Sessions {
 			if session.ID == app.sessionID {

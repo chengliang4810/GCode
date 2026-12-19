@@ -99,21 +99,21 @@ func TestPlanModeQuestionRevisionApprovalAndCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	initial.Settings.General.ThreadNamingModel = "first-message"
-	if err := core.Execute(ctx, contracts.Command{Kind: "settings.update", Settings: &initial.Settings}); err != nil {
+	if err := core.UpdateSettings(ctx, contracts.UpdateSettings{Settings: &initial.Settings}); err != nil {
 		t.Fatal(err)
 	}
 	provider := model.Provider{ID: "plan", Name: "Planner", Protocol: model.Chat, BaseURL: svc.URL, Models: []model.Model{{ID: "local"}}}
-	if err := core.Execute(ctx, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
+	if err := core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Name: "Plan", Path: project}}); err != nil {
+	if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Name: "Plan", Path: project}}); err != nil {
 		t.Fatal(err)
 	}
 	index, err := core.Snapshot(ctx)
 	if err != nil || len(index.Projects) != 1 {
 		t.Fatalf("project: %v", err)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{RequestID: "proposal", ProjectID: index.Projects[0].ID, ModelID: "plan/local", Text: "请规划迁移", PlanMode: true}}); err != nil {
+	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{RequestID: "proposal", ProjectID: index.Projects[0].ID, ModelID: "plan/local", Text: "请规划迁移", PlanMode: true}}); err != nil {
 		t.Fatal(err)
 	}
 	index, err = core.Snapshot(ctx)
@@ -126,10 +126,10 @@ func TestPlanModeQuestionRevisionApprovalAndCleanup(t *testing.T) {
 		t.Fatal("changed mode while a question was pending")
 	}
 	answers := []contracts.QuestionAnswer{{Options: []string{"当前"}}, {Options: []string{"编译", "测试"}}, {Text: "自定义"}}
-	if err := core.Execute(ctx, contracts.Command{Kind: "request.answer", SessionID: id, ID: question.ID, QuestionAnswers: answers[:1]}); err == nil {
+	if err := core.AnswerQuestion(ctx, contracts.AnswerQuestion{SessionID: id, ID: question.ID, QuestionAnswers: answers[:1]}); err == nil {
 		t.Fatal("accepted a partial questionnaire")
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "request.answer", SessionID: id, ID: question.ID, QuestionAnswers: answers}); err != nil {
+	if err := core.AnswerQuestion(ctx, contracts.AnswerQuestion{SessionID: id, ID: question.ID, QuestionAnswers: answers}); err != nil {
 		t.Fatal(err)
 	}
 	state := waitIdle(t, core, id)
@@ -180,7 +180,7 @@ func TestPlanModeQuestionRevisionApprovalAndCleanup(t *testing.T) {
 		t.Fatalf("duplicate approval: %v", err)
 	}
 	for _, enabled := range []bool{true, false} {
-		if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: id, Text: "/plan"}}); err != nil {
+		if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{SessionID: id, Text: "/plan"}}); err != nil {
 			t.Fatal(err)
 		}
 		toggled, err := core.Snapshot(ctx, id)
@@ -188,7 +188,7 @@ func TestPlanModeQuestionRevisionApprovalAndCleanup(t *testing.T) {
 			t.Fatalf("mode toggle sent an unexpected request: %+v, %v", toggled.Sessions, err)
 		}
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.delete", ID: id}); err != nil {
+	if err := core.DeleteSession(ctx, contracts.DeleteSession{ID: id}); err != nil {
 		t.Fatal(err)
 	}
 	if err := core.Close(); err != nil {

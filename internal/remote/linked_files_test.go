@@ -35,11 +35,11 @@ func TestRemoteLinkedFilesReadOwningHostAndAuthenticate(t *testing.T) {
 	if err := os.WriteFile(path, []byte("# host-only contents"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace}}); err != nil {
+	if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace}}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, _ := core.Snapshot(t.Context())
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", ProjectID: snapshot.Projects[0].ID}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{ProjectID: snapshot.Projects[0].ID}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, _ = core.Snapshot(t.Context())

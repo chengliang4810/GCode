@@ -19,7 +19,7 @@ func TestModelMetadataDialogIsIsolatedAndPersistsToRealCore(t *testing.T) {
 	app, core := settingsTestApp(t)
 	provider := model.Provider{ID: "modal", Name: "Models", Protocol: model.Chat, BaseURL: "https://example.com/v1",
 		Models: []model.Model{{ID: "first"}, {ID: "second"}}}
-	app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
+	app.dispatch(contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}})
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(app.palette.UI())
@@ -109,8 +109,8 @@ func TestModelSettingsDeleteAndProviderToggleUseRealCore(t *testing.T) {
 		ID: "custom", Name: "My provider", BaseURL: "https://example.com/v1", Protocol: model.Chat, APIKey: "private-value",
 		Models: []model.Model{{ID: "first"}, {ID: "second"}},
 	}
-	if err := core.Execute(context.Background(), contracts.Command{
-		Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider},
+	if err := core.SaveProvider(context.Background(), contracts.SaveProvider{
+		Provider: &contracts.ProviderInput{Provider: provider},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func TestModelSettingsSaveFailureRetainsDraft(t *testing.T) {
 	app.markInlineProviderDirty()
 	// The native asynchronous completion path restores the same draft; an
 	// obsolete failure must not replace a newly selected provider.
-	command := contracts.Command{Kind: "provider.save", ID: "inline-failure", Provider: &contracts.ProviderInput{Provider: app.runtimeUI.provider}}
+	command := contracts.SaveProvider{ID: "inline-failure", Provider: &contracts.ProviderInput{Provider: app.runtimeUI.provider}}
 	command.Provider.Provider.APIKey = app.runtimeUI.key
 	app.modelsUI.selected = command.Provider.Provider.ID
 	app.modelsUI.inlineSaving, app.modelsUI.inlinePending = true, command.Provider
@@ -183,7 +183,7 @@ func TestModelSettingsRevealKeepsUnsubmittedDraft(t *testing.T) {
 			app, core := settingsTestApp(t)
 			provider := model.Provider{ID: "draft-actions", Name: "Draft actions", Protocol: model.Chat, BaseURL: "https://example.com/v1",
 				Models: []model.Model{{ID: "model"}}}
-			app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
+			app.dispatch(contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}})
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				c.SetTheme(app.palette.UI())
@@ -214,7 +214,7 @@ func TestModelSettingsKeySavesOnlyOnBlur(t *testing.T) {
 				app, core := settingsTestApp(t)
 				app.palette = design.Palette("gcode-dark", dark)
 				provider := model.Provider{ID: "auto-key", Name: "Auto key", Protocol: model.Chat}
-				app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
+				app.dispatch(contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}})
 				tt := ui.NewTester(func() {
 					c := ui.Current()
 					c.SetTheme(app.palette.UI())
@@ -261,7 +261,7 @@ func TestModelSettingsRevealSavedKey(t *testing.T) {
 				app.palette = design.Palette("gcode", dark)
 				provider := model.Provider{ID: "saved-key", Name: "Saved key", Protocol: model.Chat,
 					BaseURL: "https://example.com/v1", APIKey: "saved-original-secret"}
-				app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
+				app.dispatch(contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}})
 				tt := ui.NewTester(func() {
 					c := ui.Current()
 					c.SetTheme(app.palette.UI())
@@ -339,7 +339,7 @@ func checkProviderKeyConflict(t *testing.T, dark bool, width int) {
 	app.palette = design.Palette("gcode", dark)
 	provider := model.Provider{ID: "saved", Name: "Saved", Protocol: model.Chat,
 		BaseURL: "https://example.com/v1", APIKey: "original-secret"}
-	app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
+	app.dispatch(contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}})
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(app.palette.UI())
@@ -350,7 +350,7 @@ func checkProviderKeyConflict(t *testing.T, dark bool, width int) {
 	}
 	// Another client rotates the key while this UI still displays its old value.
 	provider.APIKey = "rotated-secret"
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.save", Version: app.modelsUI.inlineVersion, Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
+	if err := core.SaveProvider(context.Background(), contracts.SaveProvider{Version: app.modelsUI.inlineVersion, Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := tt.Click("Provider name"); err != nil {
@@ -398,7 +398,7 @@ func TestModelSettingsDiscardsObsoleteKeyReveal(t *testing.T) {
 			app, core := settingsTestApp(t)
 			provider := model.Provider{ID: "saved", Name: "Saved", Protocol: model.Chat,
 				BaseURL: "https://example.com/v1", APIKey: "original-secret"}
-			app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
+			app.dispatch(contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}})
 			app.modelsUI.selected = provider.ID
 			app.syncInlineProvider(app.state.CustomProviders[0])
 			app.service = providerKeyReadHook{Service: core, read: func(ctx context.Context, id string) (string, error) {
@@ -430,7 +430,7 @@ func TestModelSettingsInlineBlurReachesRealCore(t *testing.T) {
 	app, core := settingsTestApp(t)
 	provider := model.Provider{ID: "inline-input", Name: "Inline inputs", Protocol: model.Chat, BaseURL: "https://example.com/v1",
 		Models: []model.Model{{ID: "model"}}}
-	app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
+	app.dispatch(contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}})
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(app.palette.UI())

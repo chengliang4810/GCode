@@ -24,7 +24,7 @@ func TestInterruptedMessageEditor(t *testing.T) {
 			})
 			firstID := a.state.Sessions[0].ID
 			a.selectSession(firstID)
-			if err := a.service.Execute(a.ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+			if err := a.service.SendMessage(a.ctx, contracts.SendMessage{Send: &contracts.SendRequest{
 				SessionID: a.sessionID, Text: "Original question", RequestID: "stopped-request",
 			}}); err != nil {
 				t.Fatal(err)

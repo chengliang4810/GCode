@@ -102,7 +102,7 @@ func TestEditorModalCannotDismissOrResubmitDuringSave(t *testing.T) {
 	app.capabilityUI.mcp.Name = "private-server"
 	app.capabilityUI.mcp.Command = "node"
 	app.capabilityUI.mcpEnv = `{"TOKEN":"retained-private-value"}`
-	frozen := contracts.Command{Kind: "resource.mcp.save", Resource: &contracts.ResourceInput{MCP: &app.capabilityUI.mcp}}
+	frozen := contracts.EditResource{Action: contracts.SaveMCP, Resource: &contracts.ResourceInput{MCP: &app.capabilityUI.mcp}}
 	app.capabilityUI.editorPending = &frozen
 	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.mcpSettings() }, 900, 600)
 	for _, label := range []string{"Save", "Cancel", "Close dialog"} {

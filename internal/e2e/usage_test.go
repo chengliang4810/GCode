@@ -62,14 +62,14 @@ func TestDesktopLocalApplicationUsage(t *testing.T) {
 			defer core.Close()
 			ctx, cancel := context.WithTimeout(context.Background(), stateTimeout)
 			defer cancel()
-			for _, command := range []contracts.Command{
-				{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{
+			for _, command := range []contracts.Operation{
+				contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: model.Provider{
 					ID: "usage", Name: "Local fixture", Protocol: model.Chat, BaseURL: provider.URL,
 					Models: []model.Model{{ID: "alpha"}, {ID: "beta"}},
 				}}},
-				{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Usage fixture"}},
+				contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Usage fixture"}},
 			} {
-				if err := core.Execute(ctx, command); err != nil {
+				if err := command.Apply(ctx, core); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -77,7 +77,7 @@ func TestDesktopLocalApplicationUsage(t *testing.T) {
 			var sessionID string
 			for _, modelID := range []string{"usage/alpha", "usage/beta"} {
 				requestID := "usage-" + strings.ReplaceAll(modelID, "/", "-")
-				if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+				if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
 					RequestID: requestID, SessionID: sessionID, ProjectID: snapshot.Projects[0].ID, ModelID: modelID, Text: "Record usage",
 				}}); err != nil {
 					t.Fatal(err)
@@ -124,7 +124,7 @@ func TestDesktopLocalApplicationUsage(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := core.Execute(ctx, contracts.Command{Kind: "session.branch", SessionID: sessionID}); err != nil {
+			if err := core.ForkSession(ctx, contracts.ForkSession{Action: contracts.ForkBranch, SessionID: sessionID}); err != nil {
 				t.Fatal(err)
 			}
 			if err := core.Close(); err != nil {

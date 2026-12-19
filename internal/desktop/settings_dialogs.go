@@ -10,9 +10,9 @@ import (
 )
 
 type settingsRemovalState struct {
-	Open           *ui.Signal[bool]
-	Kind, ID, Name string
-	version        uint64
+	Open   *ui.Signal[bool]
+	Name   string
+	remove func()
 }
 
 func (a *App) settingsDialog(key, title string, open *bool, width float32, draw func()) {
@@ -102,13 +102,39 @@ func (state *settingsRemovalState) visibility() *ui.Signal[bool] {
 	return state.Open
 }
 
-func (a *App) confirmSettingsRemoval(kind, id, name string) {
+func (a *App) confirmSettingsRemoval(name string, remove func()) {
 	state := &a.settingsRemoval
-	state.Kind, state.ID, state.Name = kind, id, name
-	if kind == "provider" {
-		state.version = a.modelsUI.inlineVersion
-	}
+	state.Name, state.remove = name, remove
 	state.visibility().Set(true)
+}
+
+func (a *App) confirmProviderRemoval(id, name string) {
+	version := a.modelsUI.inlineVersion
+	a.confirmSettingsRemoval(name, func() { a.dispatch(contracts.DeleteProvider{ID: id, Version: version}) })
+}
+
+func (a *App) confirmMCPRemoval(id, name string) {
+	a.confirmSettingsRemoval(name, func() { a.dispatch(contracts.EditResource{Action: contracts.DeleteMCP, ID: id}) })
+}
+
+func (a *App) confirmSubagentRemoval(id, name string) {
+	a.confirmSettingsRemoval(name, func() {
+		a.state.Settings.Subagents = slices.DeleteFunc(contracts.CloneSubagentProfiles(a.state.Settings.Subagents),
+			func(profile contracts.SubagentProfile) bool { return profile.ID == id })
+		if !contracts.IsBuiltinSubagent(id) {
+			a.startSubagentSave(id, true)
+			return
+		}
+		a.saveSettings()
+	})
+}
+
+func (a *App) confirmHookRemoval(id, name string) {
+	a.confirmSettingsRemoval(name, func() {
+		a.state.Settings.Hooks = slices.DeleteFunc(contracts.CloneHookRules(a.state.Settings.Hooks),
+			func(rule contracts.HookRule) bool { return rule.ID == id })
+		a.saveSettings()
+	})
 }
 
 func (a *App) settingsRemovalDialog() {
@@ -117,30 +143,15 @@ func (a *App) settingsRemovalDialog() {
 		ui.Textf(tr("Remove “%s”?"), state.Name).Style(s.Width(s.Fill))
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8)).Children(func() {
 			textButton(tr("Cancel")).Key("settings-remove-cancel").OnClick(func() {
+				state.remove = nil
 				state.visibility().Set(false)
 			})
 			textButton(tr("Remove")).Key("settings-remove-confirm-action").Label(tr("Confirm delete")).OnClick(func() {
 				state.visibility().Set(false)
-				switch state.Kind {
-
-				case "provider":
-					a.dispatch(contracts.Command{Kind: "provider.delete", ID: state.ID, Version: state.version})
-				case "mcp":
-					a.dispatch(contracts.Command{Kind: "resource.mcp.delete", ID: state.ID})
-				case "resource.skill-root.toggle", "resource.hook-root.toggle", "resource.mcp-project.toggle":
-					a.dispatch(contracts.Command{Kind: state.Kind, Path: state.ID, ProjectID: a.projectID, SessionID: a.sessionID})
-				case "subagent":
-					a.state.Settings.Subagents = slices.DeleteFunc(contracts.CloneSubagentProfiles(a.state.Settings.Subagents),
-						func(profile contracts.SubagentProfile) bool { return profile.ID == state.ID })
-					if !contracts.IsBuiltinSubagent(state.ID) {
-						a.startSubagentSave(state.ID, true)
-						return
-					}
-					a.saveSettings()
-				case "hook":
-					a.state.Settings.Hooks = slices.DeleteFunc(contracts.CloneHookRules(a.state.Settings.Hooks),
-						func(rule contracts.HookRule) bool { return rule.ID == state.ID })
-					a.saveSettings()
+				remove := state.remove
+				state.remove = nil
+				if remove != nil {
+					remove()
 				}
 			})
 		})
@@ -182,6 +193,7 @@ func (a *App) selectSettingsSection(section string) {
 	resourceEditorVisibility(&state.hookOpen).Set(false)
 	state.mcpEnv, state.mcpHeaders, state.mcpJSON = "", "", ""
 	state.pendingHookSave = nil
+	a.settingsRemoval.remove = nil
 	a.settingsRemoval.visibility().Set(false)
 	a.closeSettingsImport()
 	a.dismissProviderImport()

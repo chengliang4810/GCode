@@ -56,20 +56,20 @@ func TestDesktopLocalModelRetry(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, command := range []contracts.Command{
-				{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{
+			for _, command := range []contracts.Operation{
+				contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: model.Provider{
 					ID: "retry", Name: "Local retry fixture", Protocol: model.Chat, BaseURL: server.URL, Models: []model.Model{{ID: "test"}},
 				}}},
-				{Kind: "session.create", Name: "Retry fixture"},
+				contracts.CreateSession{Name: "Retry fixture"},
 			} {
-				if err := core.Execute(t.Context(), command); err != nil {
+				if err := command.Apply(t.Context(), core); err != nil {
 					t.Fatal(err)
 				}
 			}
 			snapshot, _ := core.Snapshot(t.Context())
 			sessionID := snapshot.Sessions[0].ID
 			modelID := "retry/test"
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "session.update", SessionID: sessionID,
+			if err := core.UpdateSession(t.Context(), contracts.UpdateSession{
 				Session: &contracts.SessionUpdate{ID: sessionID, ModelID: &modelID}}); err != nil {
 				t.Fatal(err)
 			}

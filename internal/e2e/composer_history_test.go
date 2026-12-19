@@ -33,7 +33,7 @@ func TestDesktopLocalComposerHistory(t *testing.T) {
 			defer core.Close()
 			const first, other = "Saved input history", "Other conversation"
 			for _, title := range []string{first, other} {
-				if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", Name: title}); err != nil {
+				if err := core.CreateSession(t.Context(), contracts.CreateSession{Name: title}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -43,7 +43,7 @@ func TestDesktopLocalComposerHistory(t *testing.T) {
 			}
 			settings := snapshot.Settings
 			settings.Appearance.ReduceMotion = true
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+			if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 				t.Fatal(err)
 			}
 

@@ -55,11 +55,11 @@ func TestFileSaveCommandPreservesEditorSemantics(t *testing.T) {
 	file := contracts.File{ID: "file", Path: "document.txt", Name: "document.txt", Kind: "file"}
 	project := contracts.Project{Path: dir}
 	core := newWorkspaceFileTestEngine(t)
-	opened, err := core.executeFileCommand(contracts.Command{Kind: "file.open"}, project, file, true)
+	opened, err := core.executeFileCommand(contracts.ChangeFile{Action: contracts.FileOpen}, project, file, true)
 	if err != nil || !opened.updated || !opened.file.Loaded || opened.file.Content != "original" {
 		t.Fatalf("open = %+v, %v", opened, err)
 	}
-	command := contracts.Command{Kind: "file.save", Text: "保存完成\n", Version: opened.file.Version}
+	command := contracts.ChangeFile{Action: contracts.FileSave, Text: "保存完成\n", Version: opened.file.Version}
 	saved, err := core.executeFileCommand(command, project, opened.file, true)
 	if err != nil || !saved.updated || saved.refresh || !saved.file.Loaded ||
 		saved.file.Content != command.Text || saved.file.Version != fileVersion([]byte(command.Text)) {

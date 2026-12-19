@@ -43,14 +43,12 @@ var publishedKinds = []string{
 	"file.read",
 	"git.refs.changed",
 	"goal.changed",
-	"goal.verifying",
 	"hook.finished",
 	"input.requested",
 	"message.changed",
 	"message.delta",
 	"model.request.recorded",
 	"model.retry.updated",
-	"plugins.changed",
 	"project.files.changed",
 	"providers.changed",
 	"queue.changed",
@@ -66,7 +64,6 @@ var publishedKinds = []string{
 	"session.naming.failed",
 	"session.updated",
 	"settings.changed",
-	"skill.invoked",
 	"state.changed",
 	"storage.changed",
 	"storage.unavailable",
@@ -88,7 +85,6 @@ var forwardedPublishedKinds = []string{
 	"background.adjust",
 	"background.remove",
 	"goal.changed",
-	"goal.verifying",
 }
 
 func TestPatchKindCoverage(t *testing.T) {
@@ -165,7 +161,7 @@ func sourcePublishedKinds(t *testing.T) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pattern := regexp.MustCompile(`(?:publishLocked|publishWithEntryOpsLocked)\(contracts\.Event\{[^)]*?Kind:\s*"([^"]+)"`)
+	pattern := regexp.MustCompile(`(?:publishLocked|publishWithEntryOpsLocked|tx\.commit)\(contracts\.Event\{[^)]*?Kind:\s*"([^"]+)"`)
 	var kinds []string
 	for _, entry := range entries {
 		name := entry.Name()
@@ -200,19 +196,13 @@ func TestPatchKindCoverageSeesNewPublishSites(t *testing.T) {
 			t.Fatalf("source scan missed %q, so a new site could escape the coverage gate", kind)
 		}
 	}
-	// 命令派发尾部的事件种类由命令表决定，不再有字面量站点；这里改查表本身，
-	// 确认这些种类仍会被命令事务发布。
-	emitted := map[string]bool{}
-	for _, spec := range contracts.CommandSpecs() {
-		emitted[contracts.CommandEvent(spec.Kind)] = true
-	}
 	for _, kind := range []string{
 		"session.created", "session.forked", "session.edited", "session.deleted",
 		"session.groups.changed", "queue.changed", "settings.changed", "device.changed",
 		"state.changed",
 	} {
-		if !emitted[kind] {
-			t.Fatalf("command table no longer publishes %q", kind)
+		if !slices.Contains(found, kind) {
+			t.Fatalf("mutations no longer publish %q", kind)
 		}
 	}
 }
@@ -241,7 +231,7 @@ func TestPatchTurnStaysWithinByteGates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
 		Text: "Summarize the workspace.", ModelID: "goal/model", ProjectID: state.Projects[0].ID,
 	}}); err != nil {
 		t.Fatal(err)
@@ -310,7 +300,7 @@ func TestPatchScopeKeepsConversationBodiesInsideTheirSubscription(t *testing.T) 
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
 	for range 2 {
-		if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+		if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -386,7 +376,7 @@ func TestPatchSequenceRebuildsAuthoritativeState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.create", ProjectID: state.Projects[0].ID}); err != nil {
+	if err := core.CreateSession(ctx, contracts.CreateSession{ProjectID: state.Projects[0].ID}); err != nil {
 		t.Fatal(err)
 	}
 	scope := core.state.Sessions[0].ID
@@ -400,7 +390,7 @@ func TestPatchSequenceRebuildsAuthoritativeState(t *testing.T) {
 		t.Fatal("a subscription must open with a full snapshot")
 	}
 	view := *initial.Snapshot
-	if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
 		SessionID: scope, Text: "Check the workspace.", ModelID: "goal/model", ProjectID: state.Projects[0].ID,
 	}}); err != nil {
 		t.Fatal(err)

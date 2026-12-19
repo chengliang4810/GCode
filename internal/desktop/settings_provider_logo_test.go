@@ -31,7 +31,7 @@ func TestProviderLogoSelectFetchAndFailurePreserveConfiguration(t *testing.T) {
 		_ = png.Encode(w, image.NewRGBA(image.Rect(0, 0, 32, 32)))
 	}))
 	defer site.Close()
-	app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{
+	app.dispatch(contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: model.Provider{
 		ID: "logos", Name: "Logo fixture", Protocol: model.Chat, BaseURL: site.URL + "/v1", APIKey: "private-api-key",
 		Models: []model.Model{{ID: "model"}},
 	}}})

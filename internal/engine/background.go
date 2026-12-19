@@ -20,10 +20,10 @@ import (
 	_ "golang.org/x/image/webp"
 )
 
-func (e *Engine) updateBackground(ctx context.Context, command contracts.Command) error {
+func (e *Engine) updateBackground(ctx context.Context, command contracts.ChangeBackground) error {
 	var data []byte
 	var format string
-	if command.Kind == "background.install" {
+	if command.Action == contracts.InstallBackground {
 		file, size, err := attachmentio.Open(attachmentio.File{Path: command.Path}, contracts.MaxAttachmentBytes)
 		if err != nil {
 			return err
@@ -52,8 +52,10 @@ func (e *Engine) updateBackground(ctx context.Context, command contracts.Command
 	a := &e.state.Settings.Appearance
 	previous := *a
 	defaultAdjustment := contracts.BackgroundAdjustment{FocalX: .5, FocalY: .5, Zoom: 1}
-	switch command.Kind {
-	case "background.install":
+	var event string
+	switch command.Action {
+	case contracts.InstallBackground:
+		event = "background.install"
 		rootID := e.storage.ActiveRootID()
 		key := id("background") + "." + format
 		directory, err := e.storage.Resolve(rootID)
@@ -78,7 +80,8 @@ func (e *Engine) updateBackground(ctx context.Context, command contracts.Command
 		a.Background = a.BackgroundAssetRef
 		a.BackgroundName = filepath.Base(command.Path)
 		a.BackgroundAdjustment = defaultAdjustment
-	case "background.adjust":
+	case contracts.AdjustBackground:
+		event = "background.adjust"
 		if a.Background == "" || command.Path != a.Background {
 			return errors.New("background changed while adjustment was open")
 		}
@@ -88,7 +91,8 @@ func (e *Engine) updateBackground(ctx context.Context, command contracts.Command
 			FocalY: backgroundValue(adjust.FocalY, .5, 0, 1),
 			Zoom:   backgroundValue(adjust.Zoom, 1, 1, 4),
 		}
-	case "background.remove":
+	case contracts.RemoveBackground:
+		event = "background.remove"
 		a.Background, a.BackgroundAssetRef, a.BackgroundName = "", "", ""
 		a.BackgroundAdjustment = defaultAdjustment
 	}
@@ -98,7 +102,7 @@ func (e *Engine) updateBackground(ctx context.Context, command contracts.Command
 		err = e.persistProfileLocked(priorSettings, e.providers)
 	}
 	if err != nil {
-		if command.Kind == "background.install" {
+		if command.Action == contracts.InstallBackground {
 			e.removeBackgroundAssetLocked(a.BackgroundAssetRef)
 		}
 		*a = previous
@@ -108,7 +112,7 @@ func (e *Engine) updateBackground(ctx context.Context, command contracts.Command
 	if previous.BackgroundAssetRef != a.BackgroundAssetRef {
 		e.removeBackgroundAssetLocked(previous.BackgroundAssetRef)
 	}
-	e.publishLocked(contracts.Event{Kind: command.Kind})
+	e.publishLocked(contracts.Event{Kind: event})
 	return nil
 }
 

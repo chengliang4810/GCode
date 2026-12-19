@@ -104,10 +104,12 @@ func TestSwitchFlushesEnabledAutosaveAndShutdownCapturesPendingEdits(t *testing.
 	s.SwitchSession("first")
 	s.OpenFile(id)
 	s.documents[id].editor.Buffer.Set("edited before switching")
-	var sent []contracts.Command
-	s.Dispatch = func(command contracts.Command, _ func(error) bool) { sent = append(sent, command) }
+	var sent []contracts.ChangeFile
+	s.Dispatch = func(command contracts.Operation, _ func(error) bool) {
+		sent = append(sent, command.(contracts.ChangeFile))
+	}
 	s.SwitchSession("second")
-	if len(sent) != 1 || sent[0].Kind != "file.save" || sent[0].Text != "edited before switching" {
+	if len(sent) != 1 || sent[0].Action != contracts.FileSave || sent[0].Text != "edited before switching" {
 		t.Fatalf("switch lost pending autosave: %+v", sent)
 	}
 	commands := s.PendingAutosaves()
@@ -129,10 +131,12 @@ func TestFlushAutosavesSendsPendingEditsBeforeClose(t *testing.T) {
 	id := openableFile(snapshot).ID
 	s.OpenFile(id)
 	s.documents[id].editor.Buffer.Set("edited before close")
-	var sent []contracts.Command
-	s.Dispatch = func(command contracts.Command, _ func(error) bool) { sent = append(sent, command) }
+	var sent []contracts.ChangeFile
+	s.Dispatch = func(command contracts.Operation, _ func(error) bool) {
+		sent = append(sent, command.(contracts.ChangeFile))
+	}
 	s.FlushAutosaves()
-	if len(sent) != 1 || sent[0].Kind != "file.save" || sent[0].ID != id || sent[0].Text != "edited before close" {
+	if len(sent) != 1 || sent[0].Action != contracts.FileSave || sent[0].ID != id || sent[0].Text != "edited before close" {
 		t.Fatalf("flush lost the pending edit: %+v", sent)
 	}
 	_ = s.Close()
@@ -149,15 +153,17 @@ func TestFlushAutosavesIncludesLeftConversationScopes(t *testing.T) {
 	s, _, snapshot := testWorkspace(t)
 	s.snapshot.Settings.Files.Autosave = true
 	id := openableFile(snapshot).ID
-	var sent []contracts.Command
-	s.Dispatch = func(command contracts.Command, _ func(error) bool) { sent = append(sent, command) }
+	var sent []contracts.ChangeFile
+	s.Dispatch = func(command contracts.Operation, _ func(error) bool) {
+		sent = append(sent, command.(contracts.ChangeFile))
+	}
 	s.SwitchSession("left")
 	s.OpenFile(id)
 	s.documents[id].editor.Buffer.Set("edited in the left scope")
 	s.SwitchSession("shown")
 	sent = nil
 	s.FlushAutosaves()
-	if len(sent) != 1 || sent[0].Kind != "file.save" || sent[0].ID != id || sent[0].Text != "edited in the left scope" {
+	if len(sent) != 1 || sent[0].Action != contracts.FileSave || sent[0].ID != id || sent[0].Text != "edited in the left scope" {
 		t.Fatalf("flush skipped the scope the workspace left: %+v", sent)
 	}
 	if len(s.PendingAutosaves()) != 1 {

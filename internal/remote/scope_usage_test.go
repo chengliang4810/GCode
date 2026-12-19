@@ -1,14 +1,15 @@
 package remote
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http/httptest"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"gcode/internal/contracts"
 	"gcode/internal/engine"
 	"gcode/internal/storage"
 )
@@ -41,6 +42,36 @@ func TestScopedSnapshotSubscriptionAndUsageRoundTrip(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
+	setupCommandProvider(t, backend, false)
+	updates, err := backend.Subscribe(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, key := range []string{"scope-one", "scope-two"} {
+		req := contracts.SendRequest{Text: "Scoped transcript " + key, RequestID: key, ModelID: "test/model"}
+		if err := client.SendMessage(ctx, contracts.SendMessage{Send: &req}); err != nil {
+			t.Fatal(err)
+		}
+		waiting := true
+		for waiting {
+			select {
+			case event, ok := <-updates:
+				if !ok {
+					t.Fatal("session stream ended")
+				}
+				if event.Kind == "run.finished" {
+					ids = append(ids, event.SessionID)
+					waiting = false
+				}
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+		}
+	}
+	if len(ids) != 2 || ids[0] == "" || ids[1] == "" || ids[0] == ids[1] {
+		t.Fatalf("missing independent transcripts: %v", ids)
+	}
 	summary, err := client.Snapshot(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -49,18 +80,18 @@ func TestScopedSnapshotSubscriptionAndUsageRoundTrip(t *testing.T) {
 		t.Fatalf("unscoped snapshot retained transcript bodies: %d sessions", len(summary.Messages))
 	}
 
-	detail, err := client.Snapshot(ctx, "chat-0")
+	detail, err := client.Snapshot(ctx, ids[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(detail.Messages["chat-0"]) == 0 || len(detail.Messages) != 1 {
+	if len(detail.Messages[ids[0]]) == 0 || len(detail.Messages) != 1 {
 		t.Fatalf("scoped snapshot returned the wrong transcript scope: %+v", detail.Messages)
 	}
-	if _, ok := detail.Messages["chat-1"]; ok {
+	if _, ok := detail.Messages[ids[1]]; ok {
 		t.Fatal("scoped snapshot included an unrequested transcript")
 	}
 
-	events, err := client.Subscribe(ctx, "chat-0")
+	events, err := client.Subscribe(ctx, ids[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +100,7 @@ func TestScopedSnapshotSubscriptionAndUsageRoundTrip(t *testing.T) {
 		if !ok || event.Snapshot == nil {
 			t.Fatalf("scoped subscription closed without an initial snapshot: %+v", event)
 		}
-		if len(event.Snapshot.Messages["chat-0"]) == 0 || len(event.Snapshot.Messages) != 1 {
+		if len(event.Snapshot.Messages[ids[0]]) == 0 || len(event.Snapshot.Messages) != 1 {
 			t.Fatalf("scoped subscription returned the wrong transcript scope: %+v", event.Snapshot.Messages)
 		}
 	case <-ctx.Done():
@@ -84,7 +115,15 @@ func TestScopedSnapshotSubscriptionAndUsageRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(usage.Records) != 0 || len(usage.Runs) != 0 || !reflect.DeepEqual(usage.Report, saved.Report) {
+	want, err := json.Marshal(saved.Report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := json.Marshal(usage.Report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(usage.Records) != 0 || len(usage.Runs) != 0 || !bytes.Equal(got, want) {
 		t.Fatal("remote usage did not preserve the core-owned report")
 	}
 
@@ -92,7 +131,7 @@ func TestScopedSnapshotSubscriptionAndUsageRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, message := range detail.Messages["chat-0"] {
+	for _, message := range detail.Messages[ids[0]] {
 		for _, block := range message.Blocks {
 			if block.Text != "" && strings.Contains(string(data), block.Text) {
 				t.Fatalf("usage response leaked transcript text %q", block.Text)

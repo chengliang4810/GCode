@@ -66,10 +66,10 @@ func TestAutomationVisualScheduleEditor(t *testing.T) {
 		}
 		t.Run(fmt.Sprint(dark), func(t *testing.T) {
 			app, core := settingsTestApp(t)
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{ID: "auto", Name: "Local", Protocol: model.Chat, BaseURL: "http://127.0.0.1:1", Models: []model.Model{{ID: "model"}}}}}); err != nil {
+			if err := core.SaveProvider(t.Context(), contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: model.Provider{ID: "auto", Name: "Local", Protocol: model.Chat, BaseURL: "http://127.0.0.1:1", Models: []model.Model{{ID: "model"}}}}}); err != nil {
 				t.Fatal(err)
 			}
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Name: "Workspace", Path: t.TempDir()}}); err != nil {
+			if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Name: "Workspace", Path: t.TempDir()}}); err != nil {
 				t.Fatal(err)
 			}
 			state, err := core.Snapshot(t.Context())

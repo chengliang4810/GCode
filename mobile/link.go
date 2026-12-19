@@ -943,8 +943,8 @@ func (l *link) send(ctx context.Context, sessionID, text string, session contrac
 	if client == nil {
 		return fail("Not connected to a host.")
 	}
-	command := contracts.Command{
-		Kind:      "message.send",
+	command := contracts.SendMessage{
+
 		ProjectID: session.ProjectID,
 		Send: &contracts.SendRequest{
 			SessionID:   sessionID,
@@ -955,7 +955,7 @@ func (l *link) send(ctx context.Context, sessionID, text string, session contrac
 			Attachments: attachments,
 		},
 	}
-	return client.Execute(ctx, command)
+	return command.Apply(ctx, client)
 }
 
 // sendRequest submits one prepared message, keeping the request id the caller
@@ -968,8 +968,8 @@ func (l *link) sendRequest(ctx context.Context, send contracts.SendRequest) erro
 	if client == nil {
 		return fail("Not connected to a host.")
 	}
-	return client.ExecuteWithID(ctx, send.RequestID, contracts.Command{
-		Kind: "message.send", ProjectID: send.ProjectID, Send: &send,
+	return client.SendMessage(ctx, contracts.SendMessage{
+		ProjectID: send.ProjectID, Send: &send,
 	})
 }
 
@@ -984,7 +984,7 @@ func (l *link) stopRun(ctx context.Context, sessionID string) error {
 	if client == nil {
 		return fail("Not connected to a host.")
 	}
-	return client.Execute(ctx, contracts.Command{Kind: "message.stop", SessionID: sessionID})
+	return client.StopMessage(ctx, contracts.StopMessage{SessionID: sessionID})
 }
 
 // sendFirst submits the draft as a first message. The host creates and names
@@ -1017,8 +1017,8 @@ func (l *link) sendFirst(ctx context.Context, send contracts.SendRequest) (strin
 		return result.sessionID, result.err
 	default:
 	}
-	if err := client.Execute(ctx, contracts.Command{
-		Kind: "message.send", ProjectID: send.ProjectID, Send: &send,
+	if err := client.SendMessage(ctx, contracts.SendMessage{
+		ProjectID: send.ProjectID, Send: &send,
 	}); err != nil {
 		return "", err
 	}

@@ -51,8 +51,8 @@ func TestDesktopLocalModelIconActions(t *testing.T) {
 		ID: "icons", Name: "Icon actions", Protocol: model.Chat, BaseURL: server.URL,
 		Models: []model.Model{{ID: "first"}, {ID: "second"}},
 	}
-	if err := core.Execute(context.Background(), contracts.Command{
-		Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider},
+	if err := core.SaveProvider(context.Background(), contracts.SaveProvider{
+		Provider: &contracts.ProviderInput{Provider: provider},
 	}); err != nil {
 		_ = core.Close()
 		t.Fatal(err)

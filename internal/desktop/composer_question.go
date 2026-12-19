@@ -123,11 +123,12 @@ func (a *App) advanceQuestion(q *contracts.Question, state *questionFormState, s
 			}
 		}
 	}
-	a.dispatch(contracts.Command{Kind: "request.answer", SessionID: sessionID, ID: q.ID, QuestionAnswers: answer})
+	a.dispatch(contracts.AnswerQuestion{SessionID: sessionID, ID: q.ID, QuestionAnswers: answer})
 }
 
-func (a *App) questionCommandFinished(cmd contracts.Command, err error) bool {
-	if cmd.Kind != "request.answer" || len(cmd.QuestionAnswers) == 0 {
+func (a *App) questionCommandFinished(operation contracts.Operation, err error) bool {
+	cmd, ok := operation.(contracts.AnswerQuestion)
+	if !ok || len(cmd.QuestionAnswers) == 0 {
 		return false
 	}
 	for _, form := range a.questionForms {

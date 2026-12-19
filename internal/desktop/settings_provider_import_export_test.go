@@ -164,7 +164,7 @@ func TestProviderExportListsExportBelowRemoveAndSavesPlainTextJSON(t *testing.T)
 	provider := model.Provider{ID: "exported", Name: "Export Me", Protocol: model.Chat,
 		BaseURL: "https://export.example.com/v1", APIKey: "export-secret",
 		Models: []model.Model{{ID: "export-model"}}}
-	app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
+	app.dispatch(contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}})
 	app.modelsUI.selected = "exported"
 	tt := providerImportExportTester(app)
 	if err := tt.Click(app.t("Provider actions")); err != nil {
@@ -239,7 +239,7 @@ func TestProviderImportExportDialogsFitEveryThemeAndWidth(t *testing.T) {
 	provider := model.Provider{ID: "narrow", Name: "Narrow provider", Protocol: model.Chat,
 		BaseURL: "https://narrow.example.com/v1", APIKey: "narrow-secret",
 		Models: []model.Model{{ID: "narrow-model"}}}
-	app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
+	app.dispatch(contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}})
 	app.modelsUI.selected = "narrow"
 	for _, dark := range []bool{false, true} {
 		for _, width := range []int{520, 1100} {

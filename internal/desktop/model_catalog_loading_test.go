@@ -57,7 +57,7 @@ func TestModelCatalogLoadingWithoutModelsShowsSkeleton(t *testing.T) {
 func TestModelMetadataHintsWhileCatalogLoads(t *testing.T) {
 	app, _ := settingsTestApp(t)
 	provider := model.Provider{ID: "hint", Name: "Hint", Protocol: model.Responses}
-	app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
+	app.dispatch(contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}})
 	app.openSavedModel(provider.ID, "")
 	app.state.ModelCatalog = contracts.ModelCatalogState{State: contracts.CatalogLoading}
 	var c *ui.Context

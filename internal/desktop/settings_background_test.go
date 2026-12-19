@@ -39,7 +39,7 @@ func backgroundTestFile(t *testing.T, name string) string {
 
 func TestBackgroundAdjustmentAppliesDraftAndCancelPreservesSavedCrop(t *testing.T) {
 	app, backend := settingsTestApp(t)
-	if err := backend.Execute(context.Background(), contracts.Command{Kind: "background.install", Path: backgroundTestFile(t, "landscape.png")}); err != nil {
+	if err := backend.ChangeBackground(context.Background(), contracts.ChangeBackground{Action: contracts.InstallBackground, Path: backgroundTestFile(t, "landscape.png")}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err := backend.Snapshot(context.Background())
@@ -114,7 +114,7 @@ func TestBackgroundAdjustmentAppliesDraftAndCancelPreservesSavedCrop(t *testing.
 func TestBackgroundAdjustmentCannotApplyToReplacementImage(t *testing.T) {
 	app, backend := settingsTestApp(t)
 	ctx := context.Background()
-	if err := backend.Execute(ctx, contracts.Command{Kind: "background.install", Path: backgroundTestFile(t, "first.png")}); err != nil {
+	if err := backend.ChangeBackground(ctx, contracts.ChangeBackground{Action: contracts.InstallBackground, Path: backgroundTestFile(t, "first.png")}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err := backend.Snapshot(ctx)
@@ -131,7 +131,7 @@ func TestBackgroundAdjustmentCannotApplyToReplacementImage(t *testing.T) {
 	if err = tt.Click("Background zoom in"); err != nil {
 		t.Fatal(err)
 	}
-	if err := backend.Execute(ctx, contracts.Command{Kind: "background.install", Path: backgroundTestFile(t, "replacement.png")}); err != nil {
+	if err := backend.ChangeBackground(ctx, contracts.ChangeBackground{Action: contracts.InstallBackground, Path: backgroundTestFile(t, "replacement.png")}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err = backend.Snapshot(ctx)
@@ -158,7 +158,7 @@ func TestBackgroundAdjustmentCannotApplyToReplacementImage(t *testing.T) {
 func TestBackgroundAdjustmentFitsMinimumWindow(t *testing.T) {
 	app, backend := settingsTestApp(t)
 	ctx := context.Background()
-	if err := backend.Execute(ctx, contracts.Command{Kind: "background.install", Path: backgroundTestFile(t, "small.png")}); err != nil {
+	if err := backend.ChangeBackground(ctx, contracts.ChangeBackground{Action: contracts.InstallBackground, Path: backgroundTestFile(t, "small.png")}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err := backend.Snapshot(ctx)
@@ -184,7 +184,7 @@ func TestBackgroundAdjustmentFitsMinimumWindow(t *testing.T) {
 
 func TestBackgroundViewsDoNotStartResourceWork(t *testing.T) {
 	backend := desktopCore(t)
-	if err := backend.Execute(context.Background(), contracts.Command{Kind: "background.install", Path: backgroundTestFile(t, "controller.png")}); err != nil {
+	if err := backend.ChangeBackground(context.Background(), contracts.ChangeBackground{Action: contracts.InstallBackground, Path: backgroundTestFile(t, "controller.png")}); err != nil {
 		t.Fatal(err)
 	}
 	app, err := New(backend)

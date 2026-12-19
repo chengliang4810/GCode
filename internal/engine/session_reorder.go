@@ -13,7 +13,7 @@ import (
 // destination session group and renumbers that group densely. Reordering
 // never changes which conversations are pinned or archived: both own their
 // own sidebar sections.
-func (e *Engine) reorderSessionLocked(command contracts.Command) error {
+func (e *Engine) reorderSessionLocked(command contracts.ReorderSession) error {
 	input := command.Reorder
 	index := e.sessionIndex(input.SourceID)
 	if index < 0 {

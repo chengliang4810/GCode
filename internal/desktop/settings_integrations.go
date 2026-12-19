@@ -64,11 +64,11 @@ func (a *App) renameDevice() {
 	if strings.TrimSpace(s.RenameText) == "" {
 		return
 	}
-	a.dispatch(contracts.Command{Kind: "device.rename", ID: s.RenameID, Name: s.RenameText})
+	a.dispatch(contracts.RenameDevice{ID: s.RenameID, Name: s.RenameText})
 }
 
-func (a *App) integrationCommandFinished(cmd contracts.Command, err error) bool {
-	if cmd.Kind != "device.rename" || err != nil {
+func (a *App) integrationCommandFinished(cmd contracts.Operation, err error) bool {
+	if _, ok := cmd.(contracts.RenameDevice); !ok || err != nil {
 		return false
 	}
 	a.integrationUI.showRename(false)

@@ -74,12 +74,12 @@ func (a *App) backgroundTask(work func() func()) {
 	}()
 }
 
-func (a *App) backgroundCommand(state *backgroundSettingsState, command contracts.Command, after func()) {
+func (a *App) backgroundCommand(state *backgroundSettingsState, command contracts.ChangeBackground, after func()) {
 	command = command.Clone()
 	scope, generation := a.captureSessionScope()
 	state.setError("")
 	a.backgroundTask(func() func() {
-		err := a.service.Execute(a.ctx, command)
+		err := a.service.ChangeBackground(a.ctx, command)
 		snapshot, snapshotErr := a.service.Snapshot(a.ctx, scope...)
 		return func() {
 			if err != nil {
@@ -118,7 +118,7 @@ func (a *App) chooseBackground(state *backgroundSettingsState) {
 				return
 			}
 			if len(paths) > 0 {
-				a.backgroundCommand(state, contracts.Command{Kind: "background.install", Path: paths[0]}, nil)
+				a.backgroundCommand(state, contracts.ChangeBackground{Action: contracts.InstallBackground, Path: paths[0]}, nil)
 			}
 		})
 	}()
@@ -227,7 +227,9 @@ func (a *App) backgroundSettings() {
 						})
 					}
 					textButton(tr("Replace image")).OnClick(func() { a.chooseBackground(state) })
-					textButton(tr("Remove")).Label(tr("Remove background")).OnClick(func() { a.backgroundCommand(state, contracts.Command{Kind: "background.remove"}, nil) })
+					textButton(tr("Remove")).Label(tr("Remove background")).OnClick(func() {
+						a.backgroundCommand(state, contracts.ChangeBackground{Action: contracts.RemoveBackground}, nil)
+					})
 				} else {
 					textButton(tr("Choose image")).OnClick(func() { a.chooseBackground(state) })
 				}
@@ -298,7 +300,7 @@ func (a *App) backgroundAdjustmentDialog(state *backgroundSettingsState) {
 				return
 			}
 			draft := contracts.BackgroundAdjustment{FocalX: state.Draft.FocalX, FocalY: state.Draft.FocalY, Zoom: state.Draft.Zoom}
-			a.backgroundCommand(state, contracts.Command{Kind: "background.adjust", Path: state.DialogPath, Adjustment: &draft}, closeDialog)
+			a.backgroundCommand(state, contracts.ChangeBackground{Action: contracts.AdjustBackground, Path: state.DialogPath, Adjustment: &draft}, closeDialog)
 		}
 		panel.OnShortcut(ui.Cmd, ui.KeyEnter, apply)
 		ui.Row().Style(s.Width(s.Fill), s.Gap(16), s.Align(s.Start)).Children(func() {

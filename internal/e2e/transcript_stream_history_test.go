@@ -76,20 +76,20 @@ func TestDesktopLocalHistoryTextDoesNotReplay(t *testing.T) {
 			settings.General.CompactMode = false
 			settings.Appearance.ReduceMotion = false
 			settings.Appearance.MotionPreference = "full"
-			for _, command := range []contracts.Command{
-				{Kind: "settings.update", Settings: &settings},
-				{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{
+			for _, command := range []contracts.Operation{
+				contracts.UpdateSettings{Settings: &settings},
+				contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: model.Provider{
 					ID: "fixture", Name: "History reveal fixture", Protocol: model.Chat, BaseURL: server.URL,
 					Models: []model.Model{{ID: "test"}},
 				}}},
-				{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "History reveal"}},
+				contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "History reveal"}},
 			} {
-				if err := core.Execute(t.Context(), command); err != nil {
+				if err := command.Apply(t.Context(), core); err != nil {
 					t.Fatal(err)
 				}
 			}
 			snapshot, _ = core.Snapshot(t.Context())
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+			if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
 				ProjectID: snapshot.Projects[0].ID, ModelID: "fixture/test", Text: "Seed the history fixture.",
 			}}); err != nil {
 				t.Fatal(err)

@@ -48,9 +48,9 @@ func (e *Engine) FetchProviderLogo(ctx context.Context, baseURL string) (string,
 	return providerlogo.Fetch(ctx, baseURL)
 }
 
-func (e *Engine) reorderProvidersLocked(command contracts.Command) error {
+func (e *Engine) reorderProvidersLocked(command contracts.ReorderProvider) error {
 	input := command.Reorder
-	if command.Kind == "provider.reorder" {
+	if command.Action == contracts.MoveProvider {
 		providers, err := reorder.Move(e.providers, input.SourceID, input.TargetID, input.After,
 			func(provider model.Provider) string { return provider.ID })
 		if err != nil {

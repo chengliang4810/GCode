@@ -300,11 +300,11 @@ func fileVersion(data []byte) uint64 {
 	return binary.LittleEndian.Uint64(hash[:8])
 }
 
-func (e *Engine) fileCommandLocked(command contracts.Command) error {
+func (e *Engine) fileCommandLocked(command contracts.ChangeFile) error {
 	return e.fileCommandWithIOLocked(command, e.executeFileCommand)
 }
 
-func (e *Engine) fileCommandWithIOLocked(command contracts.Command, operation func(contracts.Command, contracts.Project, contracts.File, bool) (fileCommandResult, error)) error {
+func (e *Engine) fileCommandWithIOLocked(command contracts.ChangeFile, operation func(contracts.ChangeFile, contracts.Project, contracts.File, bool) (fileCommandResult, error)) error {
 	index := slices.IndexFunc(e.state.Files, func(file contracts.File) bool { return file.ID == command.ID })
 	projectID := command.ProjectID
 	if index >= 0 {
@@ -350,15 +350,15 @@ type fileCommandResult struct {
 
 // The transaction gate pins project/file identities while disk work runs without
 // the view lock. Readers see the previous state until the result is installed.
-func (e *Engine) executeFileCommand(command contracts.Command, project contracts.Project, file contracts.File, exists bool) (fileCommandResult, error) {
+func (e *Engine) executeFileCommand(command contracts.ChangeFile, project contracts.Project, file contracts.File, exists bool) (fileCommandResult, error) {
 	result := fileCommandResult{}
 	root, err := os.OpenRoot(project.Path)
 	if err != nil {
 		return result, err
 	}
 	defer root.Close()
-	switch command.Kind {
-	case "file.open":
+	switch command.Action {
+	case contracts.FileOpen:
 		if !exists || file.Kind == "directory" {
 			return result, errors.New("file not found")
 		}
@@ -384,7 +384,7 @@ func (e *Engine) executeFileCommand(command contracts.Command, project contracts
 		file.Loaded = true
 		result.file, result.updated = file, true
 		return result, nil
-	case "file.save":
+	case contracts.FileSave:
 		if !exists {
 			return result, errors.New("file not found")
 		}
@@ -397,7 +397,7 @@ func (e *Engine) executeFileCommand(command contracts.Command, project contracts
 		file.Loaded = true
 		result.file, result.updated = file, true
 		return result, nil
-	case "file.create":
+	case contracts.FileCreate:
 		if command.Path == "" {
 			return result, errors.New("file path is required")
 		}
@@ -423,7 +423,7 @@ func (e *Engine) executeFileCommand(command contracts.Command, project contracts
 		if err = f.Close(); err != nil {
 			return result, err
 		}
-	case "file.rename":
+	case contracts.FileRename:
 		if !exists || command.Name == "" {
 			return result, errors.New("file and new name are required")
 		}
@@ -443,7 +443,7 @@ func (e *Engine) executeFileCommand(command contracts.Command, project contracts
 			return result, err
 		}
 		result.removed = true
-	case "file.delete":
+	case contracts.FileDelete:
 		if !exists {
 			return result, errors.New("file not found")
 		}
@@ -456,7 +456,7 @@ func (e *Engine) executeFileCommand(command contracts.Command, project contracts
 		}
 		result.removed = true
 	default:
-		return result, fmt.Errorf("unknown file command %s", command.Kind)
+		return result, fmt.Errorf("unknown file operation %d", command.Action)
 	}
 	result.refresh = true
 	return result, nil

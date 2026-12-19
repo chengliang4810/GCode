@@ -53,10 +53,10 @@ func desktopSnapshot(t testing.TB, core contracts.Service, sessions ...string) c
 	return snapshot
 }
 
-func desktopExecute(t testing.TB, core contracts.Service, command contracts.Command) {
+func desktopExecute(t testing.TB, core contracts.Service, command contracts.Operation) {
 	t.Helper()
-	if err := core.Execute(t.Context(), command); err != nil {
-		t.Fatalf("%s: %v", command.Kind, err)
+	if err := command.Apply(t.Context(), core); err != nil {
+		t.Fatalf("%T: %v", command, err)
 	}
 }
 
@@ -107,13 +107,13 @@ func projectApp(t testing.TB, path string, respond http.HandlerFunc) *App {
 	settings.General.Language = "en"
 	settings.General.ThreadNamingModel = "first-message"
 	settings.Appearance.Mode = "dark"
-	desktopExecute(t, core, contracts.Command{Kind: "settings.update", Settings: &settings})
+	desktopExecute(t, core, contracts.UpdateSettings{Settings: &settings})
 	config := model.Provider{ID: "local", Name: "Local", Protocol: model.Chat, BaseURL: server.URL, Models: []model.Model{{ID: "assistant", ReasoningLevels: []string{"low", "medium", "high", "max"}}}}
-	desktopExecute(t, core, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: config}})
-	desktopExecute(t, core, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: path, Name: "Project"}})
+	desktopExecute(t, core, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}})
+	desktopExecute(t, core, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: path, Name: "Project"}})
 	snapshot := awaitDesktopSnapshot(t, core, "", func(s contracts.Snapshot) bool { return s.Projects[0].FilesState == contracts.LoadReady })
 	for _, title := range []string{"Second conversation", "First conversation"} {
-		desktopExecute(t, core, contracts.Command{Kind: "session.create", ProjectID: snapshot.Projects[0].ID, Name: title})
+		desktopExecute(t, core, contracts.CreateSession{ProjectID: snapshot.Projects[0].ID, Name: title})
 	}
 	app, err := NewWithOptions(core, Options{Now: func() time.Time { return time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC) }})
 	if err != nil {
@@ -139,7 +139,7 @@ func openProjectFiles(t *testing.T, files map[string]string) *App {
 	a := projectApp(t, dir, completeChat)
 	for _, file := range a.state.Files {
 		if file.Kind == "file" {
-			desktopExecute(t, a.service, contracts.Command{Kind: "file.open", ID: file.ID})
+			desktopExecute(t, a.service, contracts.ChangeFile{Action: contracts.FileOpen, ID: file.ID})
 		}
 	}
 	a.apply(desktopSnapshot(t, a.service))
@@ -160,7 +160,7 @@ func fileProjectApp(t *testing.T) *App {
 
 func addDesktopTerminal(t *testing.T, a *App) string {
 	t.Helper()
-	desktopExecute(t, a.service, contracts.Command{Kind: "terminal.create", ProjectID: a.projectID, SessionID: a.state.Sessions[0].ID})
+	desktopExecute(t, a.service, contracts.CreateTerminal{ProjectID: a.projectID, SessionID: a.state.Sessions[0].ID})
 	next := desktopSnapshot(t, a.service, a.state.Sessions[0].ID)
 	if len(next.Terminals) != 1 {
 		t.Fatalf("terminals = %+v", next.Terminals)
@@ -171,7 +171,7 @@ func addDesktopTerminal(t *testing.T, a *App) string {
 
 func sendDesktopMessage(t *testing.T, a *App, id, text string) contracts.Snapshot {
 	t.Helper()
-	desktopExecute(t, a.service, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: id, Text: text}})
+	desktopExecute(t, a.service, contracts.SendMessage{Send: &contracts.SendRequest{SessionID: id, Text: text}})
 	snapshot := awaitDesktopSnapshot(t, a.service, id, func(s contracts.Snapshot) bool {
 		for _, session := range s.Sessions {
 			if session.ID == id {
@@ -204,7 +204,7 @@ func historyApp(t *testing.T) *App {
 
 func addDesktopProject(t *testing.T, a *App) string {
 	t.Helper()
-	desktopExecute(t, a.service, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir(), Name: "Second project"}})
+	desktopExecute(t, a.service, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir(), Name: "Second project"}})
 	snapshot := awaitDesktopSnapshot(t, a.service, a.sessionID, func(s contracts.Snapshot) bool {
 		return len(s.Projects) > 1 && s.Projects[len(s.Projects)-1].FilesState == contracts.LoadReady
 	})
@@ -214,7 +214,7 @@ func addDesktopProject(t *testing.T, a *App) string {
 
 func addDesktopSession(t *testing.T, a *App, projectID, name string) string {
 	t.Helper()
-	desktopExecute(t, a.service, contracts.Command{Kind: "session.create", ProjectID: projectID, Name: name})
+	desktopExecute(t, a.service, contracts.CreateSession{ProjectID: projectID, Name: name})
 	snapshot := desktopSnapshot(t, a.service, a.sessionScopeIDs()...)
 	a.apply(snapshot)
 	return snapshot.Sessions[0].ID
@@ -269,7 +269,7 @@ func TestNavigationPreservesDraftAndStaleSnapshots(t *testing.T) {
 	}
 	old := a.state
 	pin := true
-	a.dispatch(contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: firstID, Pinned: &pin}})
+	a.dispatch(contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: firstID, Pinned: &pin}})
 	revision := a.state.Revision
 	a.apply(old)
 	if a.state.Revision != revision {
@@ -305,4 +305,46 @@ func TestComposerAndPanelAtSizes(t *testing.T) {
 func nearRect(a, b ui.Rect) bool {
 	return math.Abs(float64(a.X-b.X)) <= .001 && math.Abs(float64(a.Y-b.Y)) <= .001 &&
 		math.Abs(float64(a.W-b.W)) <= .001 && math.Abs(float64(a.H-b.H)) <= .001
+}
+
+func queuedOperations[T contracts.Operation](app *App) []T {
+	var operations []T
+	for range len(app.jobs) {
+		job := <-app.jobs
+		if op, ok := job.Operation.(T); ok {
+			operations = append(operations, op)
+		}
+		app.jobs <- job
+	}
+	return operations
+}
+func finishQueued[T contracts.Operation](t *testing.T, app *App, err error) T {
+	t.Helper()
+	for range len(app.jobs) {
+		job := <-app.jobs
+		if op, ok := job.Operation.(T); ok {
+			app.finishDispatchedCommand(job, err)
+			return op
+		}
+		app.jobs <- job
+	}
+	var empty T
+	t.Fatalf("missing queued operation %T", empty)
+	return empty
+}
+
+func flushDesktopJobs(t *testing.T, a *App) {
+	t.Helper()
+	for range len(a.jobs) {
+		job := <-a.jobs
+		state, err, readErr := a.runJob(job)
+		a.finishDispatchedCommand(job, err)
+		if err != nil || readErr != nil {
+			t.Fatalf("%T: %v, snapshot: %v", job.Operation, err, readErr)
+		}
+		if a.sessionGenerationCurrent(job.generation, job.scope) {
+			a.apply(state)
+			a.creationCommandApplied(job.Operation, err)
+		}
+	}
 }

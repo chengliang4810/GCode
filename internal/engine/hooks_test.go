@@ -79,7 +79,7 @@ func TestHooksExecuteFromUserSettingsInRealEngineLifecycle(t *testing.T) {
 				filepath.Join(workspace, string(event)+".json")},
 		})
 	}
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+	if err := core.UpdateSettings(context.Background(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}
 	// Mutating the caller's slice must not change the accepted configuration.
@@ -161,7 +161,7 @@ func TestUserPromptHookDenialStopsBeforeModelRequest(t *testing.T) {
 		Args: []string{"-test.run=^TestEngineHookProcessHelper$", "--", "engine-hook-helper",
 			filepath.Join(workspace, "denied.json"), `{"decision":"block","reason":"local policy"}`, "blocked request"},
 	}}
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+	if err := core.UpdateSettings(context.Background(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}
 	sendGoal(t, core, "blocked request")
@@ -177,8 +177,8 @@ func TestUserPromptHookDenialStopsBeforeModelRequest(t *testing.T) {
 		!strings.Contains(state.Runs[0].Error, "local policy") {
 		t.Fatalf("hook denial was accepted as success: requests=%d runs=%+v", requests.Load(), state.Runs)
 	}
-	if err := core.Execute(context.Background(), contracts.Command{
-		Kind: "message.send", Send: &contracts.SendRequest{SessionID: sessionID, Text: "allowed request"},
+	if err := core.SendMessage(context.Background(), contracts.SendMessage{
+		Send: &contracts.SendRequest{SessionID: sessionID, Text: "allowed request"},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +219,7 @@ func TestQueuedHookDenialsDoNotLeakUncheckedBatchInputs(t *testing.T) {
 		Args: []string{"-test.run=^TestEngineHookProcessHelper$", "--", "engine-hook-helper",
 			filepath.Join(workspace, "denied.json"), `{"decision":"block","reason":"local policy"}`, "DENIED"},
 	}}
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+	if err := core.UpdateSettings(context.Background(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}
 	sendGoal(t, core, "initial request")
@@ -233,8 +233,8 @@ func TestQueuedHookDenialsDoNotLeakUncheckedBatchInputs(t *testing.T) {
 	releaseView := pinSessionView(t, core, sessionID)
 	defer releaseView()
 	for _, text := range []string{"DENIED QUEUED", "APPROVED QUEUED"} {
-		if err := core.Execute(context.Background(), contracts.Command{
-			Kind: "message.send", Send: &contracts.SendRequest{SessionID: sessionID, Text: text},
+		if err := core.SendMessage(context.Background(), contracts.SendMessage{
+			Send: &contracts.SendRequest{SessionID: sessionID, Text: text},
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -244,8 +244,8 @@ func TestQueuedHookDenialsDoNotLeakUncheckedBatchInputs(t *testing.T) {
 	if len(state.Runs) != 2 || state.Runs[0].Status != "completed" || state.Runs[1].Status != "failed" {
 		t.Fatalf("queued denial did not fail only its own user task: %+v", state.Runs)
 	}
-	if err := core.Execute(context.Background(), contracts.Command{
-		Kind: "message.send", Send: &contracts.SendRequest{SessionID: sessionID, Text: "continue allowed work"},
+	if err := core.SendMessage(context.Background(), contracts.SendMessage{
+		Send: &contracts.SendRequest{SessionID: sessionID, Text: "continue allowed work"},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +308,7 @@ func TestGoalHookRejectionClearsOnlyTheInitialGoalInput(t *testing.T) {
 				Args: []string{"-test.run=^TestEngineHookProcessHelper$", "--", "engine-hook-helper",
 					filepath.Join(workspace, "denied.json"), `{"decision":"block","reason":"local policy"}`, prefix},
 			}}
-			if err := core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+			if err := core.UpdateSettings(context.Background(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 				t.Fatal(err)
 			}
 			ctx, cancel := context.WithCancel(context.Background())
@@ -352,8 +352,8 @@ func TestGoalHookRejectionClearsOnlyTheInitialGoalInput(t *testing.T) {
 				case <-time.After(5 * time.Second):
 					t.Fatal("valid goal did not reach the model")
 				}
-				if err := core.Execute(context.Background(), contracts.Command{
-					Kind: "message.send", Send: &contracts.SendRequest{SessionID: sessionID, Text: "DENIED ADDITIONAL"},
+				if err := core.SendMessage(context.Background(), contracts.SendMessage{
+					Send: &contracts.SendRequest{SessionID: sessionID, Text: "DENIED ADDITIONAL"},
 				}); err != nil {
 					t.Fatal(err)
 				}
@@ -367,8 +367,8 @@ func TestGoalHookRejectionClearsOnlyTheInitialGoalInput(t *testing.T) {
 				if goal != nil || requests.Load() != 0 {
 					t.Fatalf("denied goal remained executable: goal=%+v requests=%d", goal, requests.Load())
 				}
-				if err := core.Execute(context.Background(), contracts.Command{
-					Kind: "goal.resume", SessionID: sessionID, ID: goalID,
+				if err := core.UpdateGoal(context.Background(), contracts.UpdateGoal{
+					Action: contracts.GoalResume, SessionID: sessionID, ID: goalID,
 				}); err == nil {
 					t.Fatal("resume bypassed rejected initial objective")
 				}

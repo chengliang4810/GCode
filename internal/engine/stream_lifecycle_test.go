@@ -48,10 +48,10 @@ func TestTurnStaysStreamingAcrossToolRounds(t *testing.T) {
 	workspace := t.TempDir()
 	ctx := context.Background()
 	config := model.Provider{ID: "custom", Name: "P", Protocol: model.Chat, BaseURL: fixture.URL, APIKey: "k", Models: []model.Model{{ID: "model"}}}
-	if err := core.Execute(ctx, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
+	if err := core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "T"}}); err != nil {
+	if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "T"}}); err != nil {
 		t.Fatal(err)
 	}
 	before, _ := core.Snapshot(ctx)
@@ -59,7 +59,7 @@ func TestTurnStaysStreamingAcrossToolRounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{ProjectID: before.Projects[0].ID, ModelID: "custom/model", Text: "run it"}}); err != nil {
+	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{ProjectID: before.Projects[0].ID, ModelID: "custom/model", Text: "run it"}}); err != nil {
 		t.Fatal(err)
 	}
 	// The window between message.end and the round's tool.start is exactly

@@ -39,7 +39,7 @@ func TestProjectFilesChangedPublishesProjectStateOnSuccessAndFailure(t *testing.
 			}
 			view := *initial.Snapshot
 			projectPath := t.TempDir()
-			if err := core.Execute(ctx, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: projectPath}}); err != nil {
+			if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: projectPath}}); err != nil {
 				t.Fatal(err)
 			}
 			patch := awaitProjectFilesPatch(t, ctx, events, &view)
@@ -70,7 +70,7 @@ func TestProjectFilesChangedPublishesProjectStateOnSuccessAndFailure(t *testing.
 func TestProjectFilesChangedPublishesRealGitAndRepoRefs(t *testing.T) {
 	repository := temporaryGitRepository(t)
 	core := projectFilesTestCore(t)
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
+	if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
 		t.Fatal(err)
 	}
 	state := waitForProjectFiles(t, core)

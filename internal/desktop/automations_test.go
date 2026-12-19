@@ -18,7 +18,7 @@ import (
 
 func TestAutomationSettingsRealCoreCRUD(t *testing.T) {
 	app, core := settingsTestApp(t)
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{ID: "schedule", Name: "Test", Protocol: model.Chat, BaseURL: "http://127.0.0.1:1", Models: []model.Model{{ID: "model"}}}}}); err != nil {
+	if err := core.SaveProvider(t.Context(), contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: model.Provider{ID: "schedule", Name: "Test", Protocol: model.Chat, BaseURL: "http://127.0.0.1:1", Models: []model.Model{{ID: "model"}}}}}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, _ := core.Snapshot(t.Context())

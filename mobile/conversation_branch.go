@@ -27,7 +27,7 @@ type conversationBranchRequest struct {
 	client    *remote.Client
 	panelID   uint64
 	panelKind conversationPanel
-	command   contracts.Command
+	command   contracts.ForkSession
 }
 
 func canBranchConversation(session contracts.Session) bool {
@@ -84,8 +84,8 @@ func (a *app) submitConversationBranch(panelID uint64, target int) {
 	if !canBranchConversation(session) || target == branchWorktree && !p.owner.branchHasWorktreeChoice(session.ProjectID) {
 		return
 	}
-	command := contracts.Command{
-		Kind: "session.branch", SessionID: session.ID, Name: a.t("Branch of %s", sessionTitle(session)),
+	command := contracts.ForkSession{
+		Action: contracts.ForkBranch, SessionID: session.ID, Name: a.t("Branch of %s", sessionTitle(session)),
 	}
 	if target == branchWorktree {
 		command.Checkout = &contracts.CheckoutPlan{Kind: contracts.CheckoutNew}
@@ -93,7 +93,7 @@ func (a *app) submitConversationBranch(panelID uint64, target int) {
 	a.submitRelatedConversation(command, &p.branch.requestIDs[target])
 }
 
-func (a *app) submitRelatedConversation(command contracts.Command, requestID *string) {
+func (a *app) submitRelatedConversation(command contracts.ForkSession, requestID *string) {
 	p := &a.chatPanel
 	owner := p.owner
 	owner.mu.Lock()
@@ -156,7 +156,7 @@ func (r *conversationBranchRequest) execute(ctx context.Context) error {
 	if id, err := r.result(); id != "" || err != nil {
 		return err
 	}
-	commandErr := r.client.Execute(ctx, r.command)
+	commandErr := r.client.ForkSession(ctx, r.command)
 	// The existing subscription can publish the row before the command response.
 	// Wait for it without issuing more network requests or changing the scope.
 	ticker := time.NewTicker(50 * time.Millisecond)
@@ -202,5 +202,5 @@ func (r *conversationBranchRequest) matches(session contracts.Session) bool {
 	if session.ID == "" || session.ID == r.command.SessionID || session.CreationRequestID != r.command.RequestID {
 		return false
 	}
-	return r.command.Kind == "session.branch" && session.TopLevel()
+	return r.command.Action == contracts.ForkBranch && session.TopLevel()
 }

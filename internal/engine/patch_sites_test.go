@@ -42,7 +42,7 @@ type patchSite struct {
 // patchSitePattern 与 patch_test.go 的 sourcePublishedKinds 取同一个形状：
 // 只认字面量 kind；变量转发的站点由 publishedKinds/forwardedPublishedKinds 覆盖。
 // 站点自证的增量走 publishWithEntryOpsLocked，同样是一门 publishLocked，一起扫。
-var patchSitePattern = regexp.MustCompile(`(?:publishLocked|publishWithEntryOpsLocked)\(contracts\.Event\{[^)]*?Kind:\s*"([^"]+)"`)
+var patchSitePattern = regexp.MustCompile(`(?:publishLocked|publishWithEntryOpsLocked|tx\.commit)\(contracts\.Event\{[^)]*?Kind:\s*"([^"]+)"`)
 
 // scanPatchSites 列出 internal/engine 非测试源码里的全部发布点。
 func scanPatchSites(t *testing.T) []patchSite {
@@ -76,16 +76,13 @@ func scanPatchSites(t *testing.T) []patchSite {
 // 出现未登记的文件，或某个文件的站点数变了，门禁失败——新增的兜底站点必须
 // 自己说明为什么写不出域，不能沿用上一个站点的理由。
 var residualSites = map[string]map[string]int{
-	// executeCommand 尾部里写不出域的分支（项目、供应商、文件树、会话存储重试）。
-	// The command tail now derives its event kind from contracts.CommandEvent,
-	// so the catch-all site is no longer a literal in commands.go.
-	"state.changed": {"user_resources.go": 1},
+	"state.changed": {"mutations_configuration.go": 4, "mutations_conversation.go": 3, "mutations_messages.go": 1, "mutations_workspace.go": 5},
 	// 技能/命令/MCP 配置与测试状态：UserResources 没有补丁域。
-	"user.resources.changed": {"commands.go": 1, "user_resources.go": 4},
+	"user.resources.changed": {"mutations_configuration.go": 1, "user_resources.go": 3},
 	// storage.change 改 Runtime。
-	"storage.changed": {"commands.go": 1},
+	"storage.changed": {"mutations_configuration.go": 1},
 	// Git 引用刷新：RepoRefs + Projects。
-	"git.refs.changed": {"worktree.go": 2},
+	"git.refs.changed": {"worktree.go": 2, "worktree_management.go": 2, "auto_archive_delete.go": 1},
 	// 供应商模型检查与抓取进度：customProviders。
 	"providers.changed": {"provider_checks.go": 4},
 }
@@ -153,7 +150,7 @@ func patchSitesFixture(t *testing.T) *Engine {
 		t.Fatal(err)
 	}
 	for range 12 {
-		if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", ProjectID: state.Projects[0].ID}); err != nil {
+		if err := core.CreateSession(t.Context(), contracts.CreateSession{ProjectID: state.Projects[0].ID}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -161,7 +158,7 @@ func patchSitesFixture(t *testing.T) *Engine {
 		Name: "Scheduled review", Prompt: "Reply with Done", ModelID: "goal/model",
 		ProjectID: state.Projects[0].ID, Mode: "manual", Enabled: true,
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "automation.save", Automation: &job}); err != nil {
+	if err := core.EditAutomation(t.Context(), contracts.EditAutomation{Action: contracts.SaveAutomation, Automation: &job}); err != nil {
 		t.Fatal(err)
 	}
 	return core
@@ -273,35 +270,35 @@ func TestPatchSiteSequenceRebuildsTheSectionsItNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	pinned := true
-	steps := []contracts.Command{
-		{Kind: "session.create", ProjectID: base.Projects[0].ID},
-		{Kind: "session.update", Session: &contracts.SessionUpdate{ID: base.Sessions[0].ID, Pinned: &pinned}},
-		{Kind: "group.create", Text: "Review"},
-		{Kind: "settings.update", Settings: &base.Settings},
-		{Kind: "automation.save", Automation: &contracts.Automation{
+	steps := []contracts.Operation{
+		contracts.CreateSession{ProjectID: base.Projects[0].ID},
+		contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: base.Sessions[0].ID, Pinned: &pinned}},
+		contracts.CreateGroup{Text: "Review"},
+		contracts.UpdateSettings{Settings: &base.Settings},
+		contracts.EditAutomation{Action: contracts.SaveAutomation, Automation: &contracts.Automation{
 			Name: "Second review", Prompt: "Reply with Done", ModelID: "goal/model",
 			ProjectID: base.Projects[0].ID, Mode: "manual", Enabled: true,
 		}},
 	}
 	for _, command := range steps {
-		if err := core.Execute(ctx, command); err != nil {
-			t.Fatalf("%s: %v", command.Kind, err)
+		if err := command.Apply(ctx, core); err != nil {
+			t.Fatalf("%T: %v", command, err)
 		}
-		assertPatchSiteSections(t, core, ctx, events, &view, command.Kind)
+		assertPatchSiteSections(t, core, ctx, events, &view, fmt.Sprintf("%T", command))
 	}
 	grouped, err := core.Snapshot(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, command := range []contracts.Command{
-		{Kind: "group.delete", ID: grouped.SessionGroups[0].ID},
-		{Kind: "session.delete", ID: base.Sessions[0].ID},
-		{Kind: "automation.delete", ID: base.Automations[0].ID},
+	for _, command := range []contracts.Operation{
+		contracts.DeleteGroup{ID: grouped.SessionGroups[0].ID},
+		contracts.DeleteSession{ID: base.Sessions[0].ID},
+		contracts.EditAutomation{Action: contracts.DeleteAutomation, ID: base.Automations[0].ID},
 	} {
-		if err := core.Execute(ctx, command); err != nil {
-			t.Fatalf("%s: %v", command.Kind, err)
+		if err := command.Apply(ctx, core); err != nil {
+			t.Fatalf("%T: %v", command, err)
 		}
-		assertPatchSiteSections(t, core, ctx, events, &view, command.Kind)
+		assertPatchSiteSections(t, core, ctx, events, &view, fmt.Sprintf("%T", command))
 	}
 }
 
@@ -432,7 +429,7 @@ func TestPatchSiteFramesNameOnlyTheirDomains(t *testing.T) {
 		core := patchSitesFixture(t)
 		state, _ := core.Snapshot(t.Context())
 		event, bytes, whole := patchSiteFrame(t, core, "automation.due", func() {
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "automation.run", ID: state.Automations[0].ID}); err != nil {
+			if err := core.RunAutomation(t.Context(), contracts.RunAutomation{ID: state.Automations[0].ID}); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -446,7 +443,7 @@ func TestPatchSiteFramesNameOnlyTheirDomains(t *testing.T) {
 		job := state.Automations[0]
 		job.Name = "Renamed review"
 		event, bytes, whole := patchSiteFrame(t, core, "automation.definitions.changed", func() {
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "automation.save", Automation: &job}); err != nil {
+			if err := core.EditAutomation(t.Context(), contracts.EditAutomation{Action: contracts.SaveAutomation, Automation: &job}); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -458,7 +455,7 @@ func TestPatchSiteFramesNameOnlyTheirDomains(t *testing.T) {
 		upstream := newModelCatalogServer(t)
 		core := modelCatalogFixture(t, upstream)
 		for range 12 {
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+			if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -466,7 +463,7 @@ func TestPatchSiteFramesNameOnlyTheirDomains(t *testing.T) {
 		waitForModelCatalogState(t, core, contracts.CatalogReady)
 		// The settled edge is published by the watcher as soon as the refresh
 		// lands; the retry reports loading first and settles again.
-		if err := core.Execute(t.Context(), contracts.Command{Kind: "catalog.retry"}); err != nil {
+		if err := core.RefreshModelCatalog(t.Context(), contracts.RefreshModelCatalog{}); err != nil {
 			t.Fatal(err)
 		}
 		event, bytes, whole := patchSiteFrame(t, core, "catalog.changed", func() {
@@ -487,7 +484,7 @@ func TestPatchSiteFramesNameOnlyTheirDomains(t *testing.T) {
 			}
 		}
 		event, bytes, whole := patchSiteFrame(t, core, "project.files.changed", func() {
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "project.files.refresh", ID: state.Projects[0].ID}); err != nil {
+			if err := core.RefreshProjectFiles(t.Context(), contracts.RefreshProjectFiles{ID: state.Projects[0].ID}); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -501,7 +498,7 @@ func TestPatchSiteFramesNameOnlyTheirDomains(t *testing.T) {
 		core := patchSitesFixture(t)
 		state, _ := core.Snapshot(t.Context())
 		event, bytes, whole := patchSiteFrame(t, core, "session.created", func() {
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", ProjectID: state.Projects[0].ID}); err != nil {
+			if err := core.CreateSession(t.Context(), contracts.CreateSession{ProjectID: state.Projects[0].ID}); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -516,7 +513,7 @@ func TestPatchSiteFramesNameOnlyTheirDomains(t *testing.T) {
 		state, _ := core.Snapshot(t.Context())
 		pinned := true
 		event, bytes, whole := patchSiteFrame(t, core, "session.edited", func() {
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "session.update",
+			if err := core.UpdateSession(t.Context(), contracts.UpdateSession{
 				Session: &contracts.SessionUpdate{ID: state.Sessions[0].ID, Pinned: &pinned}}); err != nil {
 				t.Fatal(err)
 			}
@@ -532,7 +529,7 @@ func TestPatchSiteFramesNameOnlyTheirDomains(t *testing.T) {
 		settings := state.Settings
 		settings.Appearance.FontSize = state.Settings.Appearance.FontSize + 1
 		event, bytes, whole := patchSiteFrame(t, core, "settings.changed", func() {
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+			if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -551,7 +548,7 @@ func TestPatchSiteFramesNameOnlyTheirDomains(t *testing.T) {
 func TestPatchTerminalResizeSitePublishesTerminalsOnly(t *testing.T) {
 	core := patchSitesFixture(t)
 	state, _ := core.Snapshot(t.Context())
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "terminal.create", ProjectID: state.Projects[0].ID}); err != nil {
+	if err := core.CreateTerminal(t.Context(), contracts.CreateTerminal{ProjectID: state.Projects[0].ID}); err != nil {
 		t.Skipf("no PTY available for the resize site: %v", err)
 	}
 	state, _ = core.Snapshot(t.Context())
@@ -560,15 +557,15 @@ func TestPatchTerminalResizeSitePublishesTerminalsOnly(t *testing.T) {
 	}
 	id := state.Terminals[len(state.Terminals)-1].ID
 	t.Cleanup(func() {
-		if err := core.Execute(context.Background(), contracts.Command{Kind: "terminal.close", ID: id}); err != nil {
+		if err := core.CloseTerminal(context.Background(), contracts.CloseTerminal{ID: id}); err != nil {
 			t.Logf("close terminal: %v", err)
 		}
 	})
 	event, bytes, whole := patchSiteFrame(t, core, "terminal.resized", func() {
-		// persist=true 是桌面与远程走的那条路（executeCommand → terminalCommand），
+		// persist=true 是桌面与远程走的那条路（UpdateTerminal → terminalCommand），
 		// 历史上它发的是 state.changed 整份快照。
-		if err := core.Execute(t.Context(), contracts.Command{
-			Kind: "terminal.resize", ID: id, TerminalSize: &contracts.TerminalSize{Columns: 132, Rows: 43},
+		if err := core.UpdateTerminal(t.Context(), contracts.UpdateTerminal{
+			Action: contracts.TerminalResize, ID: id, TerminalSize: &contracts.TerminalSize{Columns: 132, Rows: 43},
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -590,7 +587,7 @@ func TestPatchResidualSitesStillShipTheDocumentedSnapshot(t *testing.T) {
 			name: "user resources",
 			kind: "user.resources.changed",
 			drive: func(t *testing.T, core *Engine) {
-				if err := core.Execute(t.Context(), contracts.Command{Kind: "resource.refresh"}); err != nil {
+				if err := core.RefreshResources(t.Context(), contracts.RefreshResources{Action: contracts.ListResources}); err != nil {
 					t.Fatal(err)
 				}
 			},
@@ -599,8 +596,8 @@ func TestPatchResidualSitesStillShipTheDocumentedSnapshot(t *testing.T) {
 			name: "command tail without a domain",
 			kind: "state.changed",
 			drive: func(t *testing.T, core *Engine) {
-				if err := core.Execute(t.Context(), contracts.Command{
-					Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir(), Name: "Second"},
+				if err := core.CreateProject(t.Context(), contracts.CreateProject{
+					ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir(), Name: "Second"},
 				}); err != nil {
 					t.Fatal(err)
 				}

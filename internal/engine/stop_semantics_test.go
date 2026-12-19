@@ -91,10 +91,10 @@ func openBlockedRunFixture(t *testing.T, entered chan struct{}, release <-chan s
 	t.Cleanup(func() { _ = core.Close() })
 	ctx := context.Background()
 	config := model.Provider{ID: "p", Name: "P", Protocol: model.Chat, BaseURL: fixture.URL, Models: []model.Model{{ID: "m"}}}
-	if err := core.Execute(ctx, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
+	if err := core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{Text: "run a tool", ModelID: "p/m"}}); err != nil {
+	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{Text: "run a tool", ModelID: "p/m"}}); err != nil {
 		t.Fatal(err)
 	}
 	state, err := core.Snapshot(ctx)
@@ -124,7 +124,7 @@ func TestStopSemanticsUserStopPublishesStoppingThenInterrupted(t *testing.T) {
 	if run := runFor(state, sid); run == nil || run.Status != contracts.RunStatusRunning {
 		t.Fatalf("run before stop = %+v", state.Runs)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "message.stop", SessionID: sid}); err != nil {
+	if err := core.StopMessage(ctx, contracts.StopMessage{SessionID: sid}); err != nil {
 		t.Fatal(err)
 	}
 	// The tool batch still holds the run open, so the request is observable.
@@ -155,7 +155,7 @@ func TestStopSemanticsOtherCancellationRecordsCanceled(t *testing.T) {
 	core, sid := openBlockedRunFixture(t, entered, release)
 	ctx := context.Background()
 	// Archiving cancels the live run without a user stop request.
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.archive", ID: sid, Enabled: true}); err != nil {
+	if err := core.ArchiveSession(ctx, contracts.ArchiveSession{ID: sid, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	close(release)
@@ -184,10 +184,10 @@ func TestStopSemanticsCompletionRecordsStop(t *testing.T) {
 	defer core.Close()
 	ctx := context.Background()
 	config := model.Provider{ID: "p", Name: "P", Protocol: model.Chat, BaseURL: fixture.URL, Models: []model.Model{{ID: "m"}}}
-	if err := core.Execute(ctx, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
+	if err := core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{Text: "hello", ModelID: "p/m"}}); err != nil {
+	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{Text: "hello", ModelID: "p/m"}}); err != nil {
 		t.Fatal(err)
 	}
 	state, err := core.Snapshot(ctx)

@@ -117,12 +117,12 @@ func TestRealRemoteTerminalSurvivesDisconnect(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	directory := t.TempDir()
-	if err = core.Execute(ctx, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: directory, Name: "PTY"}}); err != nil {
+	if err = core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: directory, Name: "PTY"}}); err != nil {
 		t.Fatal(err)
 	}
 	state, _ := core.Snapshot(ctx)
 	project := state.Projects[0].ID
-	if err = core.Execute(ctx, contracts.Command{Kind: "session.create", ProjectID: project}); err != nil {
+	if err = core.CreateSession(ctx, contracts.CreateSession{ProjectID: project}); err != nil {
 		t.Fatal(err)
 	}
 	state, _ = core.Snapshot(ctx)
@@ -156,10 +156,10 @@ func TestRealRemoteTerminalSurvivesDisconnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer unapproved.Close()
-	if err := unapproved.Execute(ctx, contracts.Command{Kind: "terminal.create", ProjectID: project}); err == nil {
+	if err := unapproved.CreateTerminal(ctx, contracts.CreateTerminal{ProjectID: project}); err == nil {
 		t.Fatal("paired device created a terminal without explicit permission")
 	}
-	if err = first.Execute(ctx, contracts.Command{Kind: "terminal.create", ProjectID: project, SessionID: session}); err != nil {
+	if err = first.CreateTerminal(ctx, contracts.CreateTerminal{ProjectID: project, SessionID: session}); err != nil {
 		t.Fatal(err)
 	}
 	state, err = first.Snapshot(ctx, session)
@@ -263,10 +263,10 @@ func TestRealRemoteTerminalSurvivesDisconnect(t *testing.T) {
 	resumed := attach(second)
 	writeProof(resumed, "reconnected.txt", "same-process", false)
 	waitProof("reconnected.txt", "same-process")
-	if err = second.Execute(ctx, contracts.Command{Kind: "terminal.clear", ID: meta.ID}); err != nil {
+	if err = second.UpdateTerminal(ctx, contracts.UpdateTerminal{Action: contracts.TerminalClear, ID: meta.ID}); err != nil {
 		t.Fatal(err)
 	}
-	if err = second.Execute(ctx, contracts.Command{Kind: "terminal.close", ID: meta.ID}); err != nil {
+	if err = second.CloseTerminal(ctx, contracts.CloseTerminal{ID: meta.ID}); err != nil {
 		t.Fatal(err)
 	}
 	state, _ = second.Snapshot(ctx, session)
@@ -279,13 +279,13 @@ func TestRealRemoteTerminalSurvivesDisconnect(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(directory, "nested"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	command := contracts.Command{Kind: "terminal.create", ProjectID: project, Path: "../outside"}
-	if err := second.Execute(ctx, command); err == nil {
+	command := contracts.CreateTerminal{ProjectID: project, Path: "../outside"}
+	if err := command.Apply(ctx, second); err == nil {
 		t.Fatal("terminal accepted a directory outside the project")
 	}
 	command.Path = "nested"
 	command.ID = "terminal_ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-	if err := second.Execute(ctx, command); err != nil {
+	if err := command.Apply(ctx, second); err != nil {
 		t.Fatal(err)
 	}
 	state, err = second.Snapshot(ctx)
@@ -299,7 +299,7 @@ func TestRealRemoteTerminalSurvivesDisconnect(t *testing.T) {
 	if got := filepath.Clean(state.Terminals[0].CWD); got != filepath.Clean(wantCWD) {
 		t.Fatalf("nested terminal CWD = %q, want %q", got, wantCWD)
 	}
-	if err := second.Execute(ctx, contracts.Command{Kind: "terminal.close", ID: command.ID}); err != nil {
+	if err := second.CloseTerminal(ctx, contracts.CloseTerminal{ID: command.ID}); err != nil {
 		t.Fatal(err)
 	}
 }

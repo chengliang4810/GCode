@@ -197,8 +197,8 @@ func (a *app) pickComposerModel(id string) {
 		return
 	}
 	// The host resets the previous effort and selects the new model's default.
-	a.sendConversationAction(contracts.Command{
-		Kind: "session.update", Session: &contracts.SessionUpdate{ID: a.openSession, ModelID: &id},
+	a.sendConversationAction(contracts.UpdateSession{
+		Session: &contracts.SessionUpdate{ID: a.openSession, ModelID: &id},
 	})
 }
 
@@ -219,7 +219,7 @@ func (a *app) pickComposerEffort(modelID, level string) {
 		a.chatPanelOpen.Set(false)
 		return
 	}
-	a.sendConversationAction(contracts.Command{
-		Kind: "session.update", Session: &contracts.SessionUpdate{ID: a.openSession, ReasoningLevel: &level},
+	a.sendConversationAction(contracts.UpdateSession{
+		Session: &contracts.SessionUpdate{ID: a.openSession, ReasoningLevel: &level},
 	})
 }

@@ -99,7 +99,7 @@ func (a *App) customProviderSettings() {
 	busy := func() bool { revision.Get(); return a.modelSettingsBusy() }
 	ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center), s.Justify(s.End), s.Margin(8, 0, 0, 0)).Children(func() {
 		iconButton("refresh", tr("Refresh providers")).Key("refresh-providers").Style(s.NoShrink(true)).
-			OnClick(func() { a.dispatch(contracts.Command{Kind: "providers.refresh"}) })
+			OnClick(func() { a.dispatch(contracts.RefreshModelCatalog{}) })
 		buttonWithIcon(tr("Import provider"), "document", designsystem.ButtonSecondary).Key("import-provider").Style(s.NoShrink(true)).
 			Disabled(busy).OnClick(a.openProviderImport)
 		buttonWithIcon(tr("Add provider"), "plus", designsystem.ButtonPrimary).Key("add-provider").Style(s.NoShrink(true)).
@@ -319,7 +319,7 @@ func (a *App) customProviderDetail(config contracts.ProviderConfiguration, busy 
 		iconButton("more-horizontal", tr("Provider actions")).Key("provider-actions").
 			Disabled(busy).Menu(func(menu *ui.Menu) {
 			menu.Item(tr("Remove provider")).OnClick(func() {
-				a.confirmSettingsRemoval("provider", provider.ID, provider.Name)
+				a.confirmProviderRemoval(provider.ID, provider.Name)
 			})
 			menu.Item(tr("Export provider")).OnClick(func() {
 				a.exportProvider(provider.ID)
@@ -430,7 +430,7 @@ func (a *App) configuredModelRow(config contracts.ProviderConfiguration, index i
 				Disabled(func() bool {
 					return busy() || !provider.Ready() || candidate.Disabled || modelCheckRunning(config, provider.ID+"/"+candidate.ID)
 				}).
-				OnClick(func() { a.dispatch(contracts.Command{Kind: "provider.test", ID: provider.ID + "/" + candidate.ID}) })
+				OnClick(func() { a.dispatch(contracts.TestProvider{ID: provider.ID + "/" + candidate.ID}) })
 			iconButton("pen", tr("Edit model")+" "+candidate.ID).Key("edit-model-" + provider.ID + "/" + candidate.ID).
 				Disabled(busy).OnClick(func() { a.openSavedModel(provider.ID, candidate.ID) })
 			iconButton("trash-bin-minimalistic", tr("Remove model")+" "+candidate.ID).Key("delete-model-" + provider.ID + "/" + candidate.ID).
@@ -481,12 +481,12 @@ func (a *App) providerReorderTarget(row ui.Element, providerID, targetID string)
 	controlReorderTarget(row, func(value settingsReorderDrag) bool {
 		return !a.modelSettingsBusy() && value.ProviderID == providerID && value.SourceID != targetID
 	}, func(dragged settingsReorderDrag, after bool) {
-		kind := "provider.reorder"
+		kind := contracts.MoveProvider
 		if providerID != "" {
-			kind = "provider.models.reorder"
+			kind = contracts.MoveModel
 		}
 		a.modelsUI.reorderPendingKey, a.modelsUI.reorderError = "reorder-"+rand.Text(), ""
-		a.dispatch(contracts.Command{Kind: kind, ID: a.modelsUI.reorderPendingKey, Reorder: &contracts.ReorderInput{
+		a.dispatch(contracts.ReorderProvider{Action: kind, ID: a.modelsUI.reorderPendingKey, Reorder: &contracts.ReorderInput{
 			ProviderID: providerID, SourceID: dragged.SourceID, TargetID: targetID, After: after,
 		}})
 	})
@@ -539,7 +539,7 @@ func (a *App) reloadConflictedProvider() {
 	a.runtimeUI.provider, a.runtimeUI.key = model.Provider{}, ""
 	a.reconcileProviderSelection()
 	state.refreshProviders()
-	a.dispatch(contracts.Command{Kind: "providers.refresh"})
+	a.dispatch(contracts.RefreshModelCatalog{})
 }
 
 func (a *App) saveInlineProvider() bool {
@@ -593,12 +593,12 @@ func (a *App) submitProviderSettings(provider model.Provider, version uint64) bo
 	if state.pendingKey != "" && state.pendingKey == state.draft.key && state.providerID == provider.ID {
 		state.pendingCommand = state.inlinePendingKey
 	}
-	a.dispatch(contracts.Command{Kind: "provider.save", ID: state.inlinePendingKey, Provider: input, Version: version})
+	a.dispatch(contracts.SaveProvider{ID: state.inlinePendingKey, Provider: input, Version: version})
 	return true
 }
 
-func (a *App) modelSettingsCommandFinished(command contracts.Command, err error) {
-	if command.Kind == "provider.reorder" || command.Kind == "provider.models.reorder" {
+func (a *App) modelSettingsCommandFinished(operation contracts.Operation, err error) {
+	if command, ok := operation.(contracts.ReorderProvider); ok {
 		if command.ID != "" && command.ID == a.modelsUI.reorderPendingKey {
 			a.modelsUI.reorderPendingKey = ""
 			if err != nil {
@@ -616,7 +616,7 @@ func (a *App) modelSettingsCommandFinished(command contracts.Command, err error)
 		}
 		return
 	}
-	if command.Kind == "provider.models.fetch" {
+	if _, ok := operation.(contracts.FetchProviderModels); ok {
 		if err != nil {
 			a.modelsUI.fetchLoading = false
 			a.modelsUI.fetchError = err.Error()
@@ -624,7 +624,8 @@ func (a *App) modelSettingsCommandFinished(command contracts.Command, err error)
 		}
 		return
 	}
-	if command.Kind != "provider.save" || command.Provider == nil {
+	command, ok := operation.(contracts.SaveProvider)
+	if !ok || command.Provider == nil {
 		return
 	}
 	state := &a.modelsUI

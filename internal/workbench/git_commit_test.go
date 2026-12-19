@@ -44,7 +44,7 @@ func TestGitCommitFromHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer core.Close()
-	if err := core.Execute(ctx, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: root}}); err != nil {
+	if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: root}}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err := core.Snapshot(ctx)

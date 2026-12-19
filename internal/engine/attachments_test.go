@@ -162,7 +162,7 @@ func TestAttachmentsAndLinkedImagesKeepHistoricalRootAfterSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, _ := core.Snapshot(t.Context())

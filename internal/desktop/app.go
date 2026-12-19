@@ -377,7 +377,7 @@ func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 	if snapshot.Settings.General.ActiveTurnSendBehavior == "" {
 		snapshot.Settings.General.ActiveTurnSendBehavior = "steer"
 	}
-	a := &App{service: service, ctx: ctx, cancel: cancel, state: snapshot, jobs: make(chan appJob, 128), panelOpened: [3]uint64{1, 2, 3}, closeDone: make(chan struct{}),
+	a := &App{service: service, ctx: ctx, cancel: cancel, state: snapshot, panelOpened: [3]uint64{1, 2, 3}, closeDone: make(chan struct{}),
 		sessionInfoChanged: ui.NewSignal(uint64(0)),
 		sidebar:            true, route: "chat", section: "General", checkout: "Current checkout",
 		drafts: make(map[string]string), expanded: make(map[string]bool), history: []string{"chat"}}
@@ -461,6 +461,8 @@ func (a *App) Attach(win *mygo.Window) error {
 // AttachDeviceView attaches a new device projection to an existing window.
 func (a *App) AttachDeviceView(win *mygo.Window) {
 	a.win = win
+	jobs := make(chan appJob, 128)
+	a.jobs = jobs
 	a.captionButtons = HideNativeWindowButtons
 	a.systemDark = mygo.Theme.IsDark()
 	a.refreshBackground()
@@ -549,9 +551,8 @@ func (a *App) AttachDeviceView(win *mygo.Window) {
 			select {
 			case <-a.ctx.Done():
 				return
-			case job := <-a.jobs:
-				err := a.executeCommand(job.Command)
-				snapshot, snapshotErr := a.service.Snapshot(a.ctx, job.scope...)
+			case job := <-jobs:
+				snapshot, err, snapshotErr := a.runJob(job)
 				win.Update(func() {
 					if a.closed {
 						return
@@ -562,9 +563,9 @@ func (a *App) AttachDeviceView(win *mygo.Window) {
 					}
 					if snapshotErr == nil {
 						a.apply(snapshot)
-						a.creationCommandApplied(job.Command, err)
+						a.creationCommandApplied(job.Operation, err)
 					}
-					a.branchSnapshotFailed(job.Command, snapshotErr)
+					a.branchSnapshotFailed(job.Operation, snapshotErr)
 				})
 			}
 		}
@@ -653,7 +654,7 @@ func (a *App) startClose() {
 			if len(autosaves) > 0 {
 				ctx, cancel := context.WithTimeout(context.WithoutCancel(a.ctx), 2*time.Second)
 				for _, command := range autosaves {
-					if err := a.service.Execute(ctx, command); err != nil {
+					if err := command.Apply(ctx, a.service); err != nil {
 						applog.Printf(applog.Desktop, "", "save file before shutdown: %v", err)
 					}
 				}
@@ -682,7 +683,7 @@ func (a *App) startClose() {
 			}
 			if savePane {
 				ctx, cancel := context.WithTimeout(context.WithoutCancel(a.ctx), time.Second)
-				_ = a.service.Execute(ctx, contracts.Command{Kind: "settings.update", Settings: &settings})
+				_ = a.service.UpdateSettings(ctx, contracts.UpdateSettings{Settings: &settings})
 				cancel()
 			}
 			if !a.keepServiceOpen {
@@ -1006,10 +1007,10 @@ func (a *App) settleCreatedSession(id string) {
 	a.launchingNewSession = false
 }
 
-func (a *App) creationCommandApplied(command contracts.Command, err error) {
+func (a *App) creationCommandApplied(command contracts.Operation, err error) {
 	a.branchCommandApplied(command, err)
 	a.localSendSnapshotApplied(command, err)
-	if err == nil && a.pendingNew && command.Kind == "message.send" && command.Send != nil && command.Send.SessionID == "" && command.Send.RequestID == a.pendingNewRequestID {
+	if command, ok := command.(contracts.SendMessage); ok && err == nil && a.pendingNew && command.Send != nil && command.Send.SessionID == "" && command.Send.RequestID == a.pendingNewRequestID {
 		// A concurrent deletion can remove both the created row and its run
 		// before this complete snapshot. A finished command must still settle.
 		a.pendingNew = false
@@ -1019,28 +1020,23 @@ func (a *App) creationCommandApplied(command contracts.Command, err error) {
 }
 
 func copySettings(settings contracts.Settings) contracts.Settings {
-	return *contracts.Command{Settings: &settings}.Clone().Settings
+	return *contracts.UpdateSettings{Settings: &settings}.Clone().Settings
 }
-func (a *App) dispatch(cmd contracts.Command) {
+func (a *App) dispatch(cmd contracts.Operation) {
 	a.dispatchWithResult(cmd, nil)
 }
 
-func (a *App) dispatchWithResult(cmd contracts.Command, finished func(error) bool) {
-	cmd = cmd.Clone()
+func (a *App) dispatchWithResult(cmd contracts.Operation, finished func(error) bool) {
+	cmd = cmd.Freeze()
 	if a.closed {
 		return
 	}
 	scope, generation := a.captureSessionScope()
-	job := appJob{Command: cmd, sessionScopeCapture: sessionScopeCapture{scope: scope, generation: generation}, finished: finished}
-	if a.win == nil {
-		err := a.executeCommand(cmd)
+	job := appJob{Operation: cmd, sessionScopeCapture: sessionScopeCapture{scope: scope, generation: generation}, finished: finished}
+	if a.jobs == nil {
+		s, err, snapshotErr := a.runJob(job)
 		a.finishDispatchedCommand(job, err)
-		if s, snapshotErr := a.service.Snapshot(a.ctx, scope...); snapshotErr == nil && a.sessionGenerationCurrent(generation, scope) {
-			// A tester has no window to deliver events later, so it reads the
-			// result of the command straight away. Only a state the host
-			// advanced is newer: applying an equal one would overwrite what
-			// the window already accepted with the state the command left
-			// untouched.
+		if snapshotErr == nil && a.sessionGenerationCurrent(generation, scope) {
 			if s.Revision > a.state.Revision {
 				a.apply(s)
 			}
@@ -1057,9 +1053,15 @@ func (a *App) dispatchWithResult(cmd contracts.Command, finished func(error) boo
 	}
 }
 
+func (a *App) runJob(job appJob) (contracts.Snapshot, error, error) {
+
+	err := a.executeOperation(job.Operation)
+	snapshot, snapshotErr := a.service.Snapshot(a.ctx, job.scope...)
+	return snapshot, err, snapshotErr
+}
 func (a *App) finishDispatchedCommand(job appJob, err error) {
 	if job.finished == nil || !job.finished(err) {
-		a.commandFinished(job.Command, err)
+		a.commandFinished(job.Operation, err)
 	}
 }
 func (a *App) saveSettings() {
@@ -1135,7 +1137,7 @@ func (a *App) saveSettingsWithID(requestID string) {
 	a.syncNativeAppearance()
 	a.refreshAppearanceIfChanged()
 	a.syncNativeLanguage()
-	a.dispatch(contracts.Command{Kind: "settings.update", ID: requestID, Settings: &s})
+	a.dispatch(contracts.UpdateSettings{ID: requestID, Settings: &s})
 	a.refreshBackground()
 }
 func (a *App) routeSignal() *ui.Signal[string] {
@@ -1303,7 +1305,7 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 			a.acknowledgeSessionFailure(s)
 			if s.Unread {
 				unread := false
-				a.dispatch(contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: id, Unread: &unread}})
+				a.dispatch(contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: id, Unread: &unread}})
 			}
 			break
 		}
@@ -1886,7 +1888,7 @@ func (a *App) send(text string) bool {
 	if text == "" && len(a.attachments) == 0 && len(a.annotations) == 0 {
 		return false
 	}
-	cmd := contracts.Command{Kind: "message.send", ProjectID: a.projectID, Send: &contracts.SendRequest{SessionID: a.sessionID, Text: text, ModelID: a.modelID, ReasoningLevel: a.reasoning, DeviceID: a.deviceID, Branch: a.branch, Attachments: append([]contracts.Attachment(nil), a.attachments...)}}
+	cmd := contracts.SendMessage{ProjectID: a.projectID, Send: &contracts.SendRequest{SessionID: a.sessionID, Text: text, ModelID: a.modelID, ReasoningLevel: a.reasoning, DeviceID: a.deviceID, Branch: a.branch, Attachments: append([]contracts.Attachment(nil), a.attachments...)}}
 	cmd.Send.PlanMode = a.sessionID == "" && a.composerControls.planDraft
 	cmd.Send.Annotations = append([]contracts.Annotation(nil), a.annotations...)
 	cmd.Send.RequestID = "primary:" + rand.Text()

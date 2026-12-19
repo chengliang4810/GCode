@@ -26,7 +26,7 @@ type sessionScopeCapture struct {
 }
 
 type appJob struct {
-	contracts.Command
+	contracts.Operation
 	sessionScopeCapture
 	finished func(error) bool
 }

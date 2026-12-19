@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -142,8 +141,8 @@ func (l *idempotencyLedger) finish(id string, result idempotencyOutcome) idempot
 // map keys, so the same command decoded from JSON always digests the same way;
 // a client reusing a commandId for a different command produces a different
 // digest and is refused with 409.
-func commandDigest(command contracts.Command) ([32]byte, error) {
-	data, err := json.Marshal(command)
+func commandDigest(command contracts.Operation) ([32]byte, error) {
+	data, err := encodeOperation(command)
 	if err != nil {
 		return [32]byte{}, err
 	}
@@ -175,36 +174,46 @@ type commandRejection struct {
 // core.
 func (s Server) commandHandler(ledger *idempotencyLedger, receipts *receiptHub) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var submission contracts.CommandSubmission
+		var submission submissionEnvelope
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxCommandBytes))
 		decoder.DisallowUnknownFields()
+		invalid := func() { writeJSONStatus(w, http.StatusBadRequest, commandRejection{Error: "invalid-command"}) }
 		if err := decoder.Decode(&submission); err != nil || decoder.Decode(new(json.RawMessage)) != io.EOF {
-			writeJSONStatus(w, http.StatusBadRequest, commandRejection{Error: "invalid-command"})
+			invalid()
 			return
 		}
-		command := submission.Command
-		if !Allows(requestDevice(r).Scope, commandScope(command.Kind)) || isTerminalCommand(command.Kind) && !s.terminalAllowed(r) {
+		var fields map[string]json.RawMessage
+		var kind string
+		if json.Unmarshal(submission.Command, &fields) != nil || json.Unmarshal(fields["kind"], &kind) != nil || kind == "" {
+			invalid()
+			return
+		}
+		route, known := operationRoutes[kind]
+		if !known || !Allows(requestDevice(r).Scope, route.scope) || isTerminalCommand(kind) && !s.terminalAllowed(r) {
 			ScopeDenied(w)
 			return
 		}
-		if command.Kind == "settings.update" {
+		command, err := route.decode(fields)
+		if err != nil {
+			invalid()
+			return
+		}
+		if update, ok := command.(contracts.UpdateSettings); ok {
 			if submission.ExpectedRevision == 0 {
 				writeJSONStatus(w, http.StatusBadRequest, commandRejection{Error: "expected-revision-required"})
 				return
 			}
-			if command.Settings == nil {
-				writeJSONStatus(w, http.StatusBadRequest, commandRejection{Error: "invalid-command"})
+			if update.Settings == nil {
+				invalid()
 				return
 			}
-			// Carry the precondition with the draft into the core's transaction.
-			// Its value is also part of the command digest below.
-			command.Settings.Revision = submission.ExpectedRevision
+			update.Settings.Revision = submission.ExpectedRevision
 		} else if submission.ExpectedRevision != 0 {
 			writeJSONStatus(w, http.StatusBadRequest, commandRejection{Error: errExpectedRevisionUnsupported.Error()})
 			return
 		}
-		if strings.HasPrefix(command.Kind, "provider.") && command.Provider != nil {
-			command.Provider.Remote = true
+		if save, ok := command.(contracts.SaveProvider); ok && save.Provider != nil {
+			save.Provider.Remote = true
 		}
 		digest, err := commandDigest(command)
 		if err != nil {
@@ -273,11 +282,11 @@ func (s Server) writeCommandReply(w http.ResponseWriter, r *http.Request, id str
 
 // runCommand is the one place a remote submission reaches the core, so the
 // desktop-only refusal cannot be forgotten on a new command kind.
-func (s Server) runCommand(ctx context.Context, command contracts.Command) idempotencyOutcome {
-	if command.Kind == "background.install" {
+func (s Server) runCommand(ctx context.Context, command contracts.Operation) idempotencyOutcome {
+	if change, ok := command.(contracts.ChangeBackground); ok && change.Action == contracts.InstallBackground {
 		return idempotencyOutcome{status: claimRejected, err: "background installation from a local path is desktop-only"}
 	}
-	if err := s.Core.Execute(ctx, command); err != nil {
+	if err := command.Apply(ctx, s.Core); err != nil {
 		if errors.Is(err, contracts.ErrSettingsChanged) {
 			return idempotencyOutcome{status: claimStaleSettings, err: staleRevisionCode}
 		}

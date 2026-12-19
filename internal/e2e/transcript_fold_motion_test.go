@@ -112,24 +112,24 @@ func TestDesktopLocalTranscriptFoldMotion(t *testing.T) {
 			settings.Appearance.FontSize, settings.Appearance.CodeFontSize = 14, 12
 			config := model.Provider{ID: "fold", Name: "Local fold fixture", Protocol: model.Chat,
 				BaseURL: provider.URL, Models: []model.Model{{ID: "test"}}}
-			for _, command := range []contracts.Command{
-				{Kind: "settings.update", Settings: &settings},
-				{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: config}},
-				{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Native fold fixture"}},
+			for _, command := range []contracts.Operation{
+				contracts.UpdateSettings{Settings: &settings},
+				contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}},
+				contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Native fold fixture"}},
 			} {
-				if err := core.Execute(t.Context(), command); err != nil {
+				if err := command.Apply(t.Context(), core); err != nil {
 					t.Fatal(err)
 				}
 			}
 			snapshot, _ = core.Snapshot(t.Context())
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+			if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
 				RequestID: "fold-history", ProjectID: snapshot.Projects[0].ID, ModelID: "fold/test", Text: "Produce the earlier history.",
 			}}); err != nil {
 				t.Fatal(err)
 			}
 			snapshot = awaitFoldSeed(t, core)
 			sessionID := snapshot.Sessions[0].ID
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+			if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
 				RequestID: "fold-current", SessionID: sessionID, ModelID: "fold/test", Text: "Read the fold fixture.",
 			}}); err != nil {
 				t.Fatal(err)
@@ -228,7 +228,7 @@ func TestDesktopLocalTranscriptFoldMotion(t *testing.T) {
 			}
 			settings = persisted.Settings
 			settings.Appearance.MotionPreference, settings.Appearance.ReduceMotion = "on", true
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+			if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 				t.Fatal(err)
 			}
 			if err := core.Close(); err != nil {

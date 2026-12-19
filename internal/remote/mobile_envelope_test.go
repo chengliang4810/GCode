@@ -2,13 +2,13 @@ package remote
 
 import (
 	"bytes"
-	"context"
+
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
-	"sync"
+
 	"testing"
 
 	"gcode/internal/contracts"
@@ -18,7 +18,8 @@ import (
 // 宿主必须接受这个信封，否则移动端第一步发消息就会 400。
 func TestCommandEnvelopeAcceptsTheMobileClientShape(t *testing.T) {
 	devices, token := testPairedDevices(t, ScopeControl)
-	core := &commandSink{}
+	core := revisionEngine(t, t.TempDir())
+	setupCommandProvider(t, core, false)
 	handler, err := (Server{Core: core, Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)
@@ -26,7 +27,7 @@ func TestCommandEnvelopeAcceptsTheMobileClientShape(t *testing.T) {
 	host := httptest.NewServer(handler)
 	defer host.Close()
 
-	body := `{"commandId":"mobile-1","command":{"kind":"message.send","send":{"text":"hello","requestId":"r1"}}}`
+	body := `{"commandId":"mobile-1","command":{"kind":"message.send","send":{"text":"hello","requestId":"r1","modelId":"test/model"}}}`
 	request, err := http.NewRequest(http.MethodPost, host.URL+"/v1/commands", strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
@@ -64,18 +65,9 @@ func TestCommandEnvelopeAcceptsTheMobileClientShape(t *testing.T) {
 	if !bytes.Contains(raw, []byte(`"replayed":true`)) {
 		t.Fatalf("a replay must be labelled as such: %s", bytes.TrimSpace(raw))
 	}
-}
 
-// 移动端信封测试只关心"命令到达核心几次"，用可计数 fake 而不是真引擎。
-type commandSink struct {
-	contracts.Service
-	mu       sync.Mutex
-	executed []contracts.Command
-}
-
-func (c *commandSink) Execute(_ context.Context, command contracts.Command) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.executed = append(c.executed, command)
-	return nil
+	state, err := core.Snapshot(t.Context())
+	if err != nil || len(state.Sessions) != 1 || len(state.Runs) != 1 || state.Runs[0].RequestID != "r1" {
+		t.Fatalf("mobile replay: sessions=%d runs=%d err=%v", len(state.Sessions), len(state.Runs), err)
+	}
 }

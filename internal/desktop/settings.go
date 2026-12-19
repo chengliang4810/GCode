@@ -1014,7 +1014,7 @@ func (a *App) archivedSettings() {
 			a.settingsRowWithText("archived-session:"+s.ID, s.Title, a.projectNameFor(s.ProjectID), func() {
 				textButton(tr("View")).Key("archived-view-" + s.ID).OnClick(func() { a.navigate("chat/" + s.ID) })
 				textButton(tr("Restore")).Key("archived-restore-" + s.ID).OnClick(func() {
-					a.dispatch(contracts.Command{Kind: "session.archive", ID: s.ID, Enabled: false})
+					a.dispatch(contracts.ArchiveSession{ID: s.ID, Enabled: false})
 				})
 				dangerButton(tr("Delete")).Key("archived-delete-" + s.ID).OnClick(func() {
 					a.sidebarUI.deleteID = s.ID

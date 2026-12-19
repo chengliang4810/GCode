@@ -56,11 +56,11 @@ func TestNamingUsesSelectedModeAcrossProtocols(t *testing.T) {
 				state, _ := core.Snapshot(context.Background())
 				settings := state.Settings
 				settings.General.ThreadNamingModel = naming.mode
-				if err := core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+				if err := core.UpdateSettings(context.Background(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 					t.Fatal(err)
 				}
 				project := createNamingProject(t, core)
-				if err := core.Execute(context.Background(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+				if err := core.SendMessage(context.Background(), contracts.SendMessage{Send: &contracts.SendRequest{
 					ProjectID: project.ID, ModelID: "checks/unselected", Text: "请帮我分析项目结构",
 				}}); err != nil {
 					t.Fatal(err)
@@ -126,17 +126,17 @@ func TestNamingUsesUserInputBeforeMainReplyWithReasoning(t *testing.T) {
 	state, _ := core.Snapshot(t.Context())
 	settings := state.Settings
 	settings.General.ThreadNamingModel = "checks/selected/model"
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+	if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", ProjectID: project.ID}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{ProjectID: project.ID}); err != nil {
 		t.Fatal(err)
 	}
 	created, err := core.Snapshot(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+	if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
 		SessionID: created.Sessions[0].ID, ModelID: "checks/unselected", Text: "这两个文件的内容都有啥",
 	}}); err != nil {
 		t.Fatal(err)
@@ -174,10 +174,10 @@ func TestNamingManualRenameCancelsEvenWhenTitleUnchanged(t *testing.T) {
 	state, _ := core.Snapshot(context.Background())
 	settings := state.Settings
 	settings.General.ThreadNamingModel = "checks/selected/model"
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+	if err := core.UpdateSettings(context.Background(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+	if err := core.SendMessage(context.Background(), contracts.SendMessage{Send: &contracts.SendRequest{
 		ProjectID: project.ID, ModelID: "checks/unselected", Text: "Initial title",
 	}}); err != nil {
 		t.Fatal(err)
@@ -189,7 +189,7 @@ func TestNamingManualRenameCancelsEvenWhenTitleUnchanged(t *testing.T) {
 	}
 	state, _ = core.Snapshot(context.Background())
 	title := state.Sessions[0].Title
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: state.Sessions[0].ID, Title: &title}}); err != nil {
+	if err := core.UpdateSession(context.Background(), contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: state.Sessions[0].ID, Title: &title}}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -212,7 +212,7 @@ func TestNamingFirstMessageDoesNotCallNamingModel(t *testing.T) {
 	t.Cleanup(server.Close)
 	core := modelCheckCore(t, model.Chat, server.URL)
 	project := createNamingProject(t, core)
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+	if err := core.SendMessage(context.Background(), contracts.SendMessage{Send: &contracts.SendRequest{
 		ProjectID: project.ID, ModelID: "checks/unselected", Text: "首条消息作为标题",
 	}}); err != nil {
 		t.Fatal(err)
@@ -245,10 +245,10 @@ func TestNamingShutdownCancelsAndJoins(t *testing.T) {
 	state, _ := core.Snapshot(context.Background())
 	settings := state.Settings
 	settings.General.ThreadNamingModel = "checks/selected/model"
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+	if err := core.UpdateSettings(context.Background(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+	if err := core.SendMessage(context.Background(), contracts.SendMessage{Send: &contracts.SendRequest{
 		ProjectID: project.ID, ModelID: "checks/unselected", Text: "Title",
 	}}); err != nil {
 		t.Fatal(err)
@@ -270,7 +270,7 @@ func TestNamingShutdownCancelsAndJoins(t *testing.T) {
 
 func createNamingProject(t *testing.T, core *Engine) contracts.Project {
 	t.Helper()
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir()}}); err != nil {
+	if err := core.CreateProject(context.Background(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir()}}); err != nil {
 		t.Fatal(err)
 	}
 	state, _ := core.Snapshot(context.Background())

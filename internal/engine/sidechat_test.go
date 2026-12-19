@@ -76,7 +76,7 @@ func TestSideChatSnapshotIsHiddenIndependentAndPersistent(t *testing.T) {
 	}
 	defer func() { _ = core.Close() }()
 	ctx := context.Background()
-	if err = core.Execute(ctx, contracts.Command{Kind: "session.create", Name: "Parent"}); err != nil {
+	if err = core.CreateSession(ctx, contracts.CreateSession{Name: "Parent"}); err != nil {
 		t.Fatal(err)
 	}
 	parent := core.state.Sessions[0]
@@ -94,7 +94,7 @@ func TestSideChatSnapshotIsHiddenIndependentAndPersistent(t *testing.T) {
 	}
 	core.context[parent.ID] = model.CloneMessages(core.history[parent.ID])
 	core.state.Messages[parent.ID] = []contracts.Message{{ID: "parent-display", SessionID: parent.ID, Role: "assistant"}}
-	if err = core.Execute(ctx, contracts.Command{Kind: "session.sidechat", SessionID: parent.ID, RequestID: "side-once"}); err != nil {
+	if err = core.ForkSession(ctx, contracts.ForkSession{Action: contracts.ForkSideChat, SessionID: parent.ID, RequestID: "side-once"}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, _ := core.Snapshot(ctx)
@@ -121,7 +121,7 @@ func TestSideChatSnapshotIsHiddenIndependentAndPersistent(t *testing.T) {
 			t.Fatal("inherited history retained parent input ownership")
 		}
 	}
-	if err = core.Execute(ctx, contracts.Command{Kind: "message.retry", SessionID: side.ID}); err == nil {
+	if err = core.RetryMessage(ctx, contracts.RetryMessage{SessionID: side.ID}); err == nil {
 		t.Fatal("empty side chat may not retry the inherited parent task")
 	}
 	beforeHistory := model.CloneMessages(core.history[side.ID])
@@ -141,7 +141,7 @@ func TestSideChatSnapshotIsHiddenIndependentAndPersistent(t *testing.T) {
 		core.history[parent.ID][2].Images[0].Data != "original" || sideContext[2].Images[0].Data != "original" {
 		t.Fatal("side chat mutations leaked into parent or execution context")
 	}
-	if err = core.Execute(ctx, contracts.Command{Kind: "session.sidechat", SessionID: parent.ID, RequestID: "side-once"}); err != nil {
+	if err = core.ForkSession(ctx, contracts.ForkSession{Action: contracts.ForkSideChat, SessionID: parent.ID, RequestID: "side-once"}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, _ = core.Snapshot(ctx)
@@ -203,10 +203,10 @@ func TestSideChatRunningParentBoundaryAndProtocolRequests(t *testing.T) {
 			defer func() { _ = core.Close() }()
 			ctx := context.Background()
 			config := model.Provider{ID: "p", Name: "P", Protocol: protocol, BaseURL: provider.URL, Models: []model.Model{{ID: "m"}}}
-			if err = core.Execute(ctx, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
+			if err = core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
 				t.Fatal(err)
 			}
-			if err = core.Execute(ctx, contracts.Command{Kind: "session.create", Name: "Parent"}); err != nil {
+			if err = core.CreateSession(ctx, contracts.CreateSession{Name: "Parent"}); err != nil {
 				t.Fatal(err)
 			}
 			parent := core.state.Sessions[0]
@@ -219,13 +219,13 @@ func TestSideChatRunningParentBoundaryAndProtocolRequests(t *testing.T) {
 				{Role: "assistant", Text: "STABLE_ANSWER"},
 			}
 			core.context[parent.ID] = model.CloneMessages(core.history[parent.ID])
-			if err = core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+			if err = core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
 				SessionID: parent.ID, ModelID: "p/m", Text: "PARENT_CURRENT_INPUT",
 			}}); err != nil {
 				t.Fatal(err)
 			}
 			waitSideChatSession(t, core, parent.ID, contracts.AwaitingInput)
-			if err = core.Execute(ctx, contracts.Command{Kind: "session.sidechat", SessionID: parent.ID}); err != nil {
+			if err = core.ForkSession(ctx, contracts.ForkSession{Action: contracts.ForkSideChat, SessionID: parent.ID}); err != nil {
 				t.Fatal(err)
 			}
 			snapshot, _ := core.Snapshot(ctx)
@@ -246,7 +246,7 @@ func TestSideChatRunningParentBoundaryAndProtocolRequests(t *testing.T) {
 					}
 				}
 			}
-			if err = core.Execute(ctx, contracts.Command{Kind: "message.stop", SessionID: parent.ID}); err != nil {
+			if err = core.StopMessage(ctx, contracts.StopMessage{SessionID: parent.ID}); err != nil {
 				t.Fatal(err)
 			}
 			waitSideChatSession(t, core, parent.ID, contracts.Idle)
@@ -262,7 +262,7 @@ func TestSideChatRunningParentBoundaryAndProtocolRequests(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err = core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+			if err = core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
 				SessionID: side.ID, Text: "SIDE_QUESTION",
 			}}); err != nil {
 				t.Fatal(err)
@@ -313,10 +313,10 @@ func TestSideChatRetryRequiresOwnHumanInputAfterCompaction(t *testing.T) {
 	defer core.Close()
 	ctx := context.Background()
 	config := model.Provider{ID: "p", Name: "P", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "m"}}}
-	if err = core.Execute(ctx, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
+	if err = core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
 		t.Fatal(err)
 	}
-	if err = core.Execute(ctx, contracts.Command{Kind: "session.create", Name: "Parent"}); err != nil {
+	if err = core.CreateSession(ctx, contracts.CreateSession{Name: "Parent"}); err != nil {
 		t.Fatal(err)
 	}
 	parent := core.state.Sessions[0]
@@ -330,14 +330,14 @@ func TestSideChatRetryRequiresOwnHumanInputAfterCompaction(t *testing.T) {
 		)
 	}
 	core.context[parent.ID] = model.CloneMessages(core.history[parent.ID])
-	if err = core.Execute(ctx, contracts.Command{Kind: "session.sidechat", SessionID: parent.ID}); err != nil {
+	if err = core.ForkSession(ctx, contracts.ForkSession{Action: contracts.ForkSideChat, SessionID: parent.ID}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, _ := core.Snapshot(ctx)
 	sideID := snapshot.Sessions[0].ID
 	releaseSideView := pinSessionView(t, core, sideID)
 	defer releaseSideView()
-	if err = core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+	if err = core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
 		SessionID: sideID, Text: "/compact",
 	}}); err != nil {
 		t.Fatal(err)
@@ -350,13 +350,13 @@ func TestSideChatRetryRequiresOwnHumanInputAfterCompaction(t *testing.T) {
 	if len(snapshot.Messages[sideID]) != 1 || snapshot.Messages[sideID][0].Role != "assistant" || requests.Load() != 1 {
 		t.Fatal("compaction did not produce the expected assistant-only status message")
 	}
-	if err = core.Execute(ctx, contracts.Command{Kind: "message.retry", SessionID: sideID}); err == nil {
+	if err = core.RetryMessage(ctx, contracts.RetryMessage{SessionID: sideID}); err == nil {
 		t.Fatal("compaction status message allowed retrying inherited parent history")
 	}
 	if requests.Load() != 1 {
 		t.Fatal("rejected retry still invoked the model")
 	}
-	if err = core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+	if err = core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
 		SessionID: sideID, Text: "my own side chat question",
 	}}); err != nil {
 		t.Fatal(err)
@@ -371,7 +371,7 @@ func TestSideChatRetryRequiresOwnHumanInputAfterCompaction(t *testing.T) {
 		core.context[sideID] = append(core.context[sideID], message)
 	}
 	core.mu.Unlock()
-	if err = core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+	if err = core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
 		SessionID: sideID, Text: "/compact",
 	}}); err != nil {
 		t.Fatal(err)
@@ -393,7 +393,7 @@ func TestSideChatRetryRequiresOwnHumanInputAfterCompaction(t *testing.T) {
 	if !hasSummary || !contextHasInput || !historyHasInput {
 		t.Fatal("compaction lost the summary or the accepted human input")
 	}
-	if err = core.Execute(ctx, contracts.Command{Kind: "message.retry", SessionID: sideID}); err != nil {
+	if err = core.RetryMessage(ctx, contracts.RetryMessage{SessionID: sideID}); err != nil {
 		t.Fatalf("compaction incorrectly removed the side chat's retry eligibility: %v", err)
 	}
 	waitSideChatSession(t, core, sideID, contracts.Idle)

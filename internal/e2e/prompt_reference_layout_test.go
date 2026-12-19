@@ -29,7 +29,7 @@ func TestDesktopLocalPromptReferenceAlignment(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", Name: "Reference alignment"}); err != nil {
+			if err := core.CreateSession(t.Context(), contracts.CreateSession{Name: "Reference alignment"}); err != nil {
 				t.Fatal(err)
 			}
 			snapshot, err := core.Snapshot(t.Context())

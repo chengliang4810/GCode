@@ -15,7 +15,7 @@ import (
 func TestToolOutputAndPromptSurviveRestartAndRootSwitch(t *testing.T) {
 	home := t.TempDir()
 	core := openStorageTestCore(t, home)
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	session := core.state.Sessions[0]
@@ -40,7 +40,7 @@ func TestToolOutputAndPromptSurviveRestartAndRootSwitch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "storage.change", Path: filepath.Join(home, "next-root")}); err != nil {
+	if err := core.ChangeStorage(t.Context(), contracts.ChangeStorage{Path: filepath.Join(home, "next-root")}); err != nil {
 		t.Fatal(err)
 	}
 	if err := core.Close(); err != nil {
@@ -76,7 +76,7 @@ func TestToolOutputRejectsSymlinkDirectoryAndCancellation(t *testing.T) {
 	}
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	session := core.state.Sessions[0]

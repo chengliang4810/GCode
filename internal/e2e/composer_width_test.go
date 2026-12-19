@@ -31,10 +31,10 @@ func TestDesktopLocalComposerConversationWidth(t *testing.T) {
 				defer core.Close()
 				settings := executionSettings(t, core)
 				settings.Appearance.TranscriptWidth = 1200
-				if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+				if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 					t.Fatal(err)
 				}
-				if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", Name: "Conversation width"}); err != nil {
+				if err := core.CreateSession(t.Context(), contracts.CreateSession{Name: "Conversation width"}); err != nil {
 					t.Fatal(err)
 				}
 				snapshot, err := core.Snapshot(t.Context())

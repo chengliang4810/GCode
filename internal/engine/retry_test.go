@@ -68,18 +68,18 @@ func TestModelRetryProjectionPreservesCompletedToolAndClearsOnSettlement(t *test
 			}
 			defer core.Close()
 			ctx := t.Context()
-			for _, command := range []contracts.Command{
-				{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{
+			for _, command := range []contracts.Operation{
+				contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: model.Provider{
 					ID: "p", Name: "Fixture", Protocol: model.Chat, BaseURL: server.URL, Models: []model.Model{{ID: "m"}},
 				}}},
-				{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Retry"}},
+				contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Retry"}},
 			} {
-				if err := core.Execute(ctx, command); err != nil {
+				if err := command.Apply(ctx, core); err != nil {
 					t.Fatal(err)
 				}
 			}
 			state, _ := core.Snapshot(ctx)
-			if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+			if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
 				ProjectID: state.Projects[0].ID, ModelID: "p/m", Text: "write once then finish",
 			}}); err != nil {
 				t.Fatal(err)
@@ -107,7 +107,7 @@ func TestModelRetryProjectionPreservesCompletedToolAndClearsOnSettlement(t *test
 				t.Fatalf("retry leaked into persistent index: %v", err)
 			}
 			if cancelRun {
-				if err := core.Execute(ctx, contracts.Command{Kind: "message.stop", SessionID: session.ID}); err != nil {
+				if err := core.StopMessage(ctx, contracts.StopMessage{SessionID: session.ID}); err != nil {
 					t.Fatal(err)
 				}
 			} else {

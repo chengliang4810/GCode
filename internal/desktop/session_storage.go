@@ -30,7 +30,7 @@ func (a *App) drawSessionStorageNotice(sessionID string, detail func() string) {
 		ui.Text(tr("Restore access to the original data directory, then retry.")).Style(s.Width(s.Fill))
 	}, func() {
 		textButton(tr("Retry loading conversation")).OnClick(func() {
-			a.dispatch(contracts.Command{Kind: "session.storage.retry", SessionID: sessionID})
+			a.dispatch(contracts.RetrySessionStorage{SessionID: sessionID})
 		})
 	})
 }

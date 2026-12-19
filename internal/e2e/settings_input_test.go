@@ -27,8 +27,8 @@ func TestDesktopLocalProviderInputsSaveOnBlur(t *testing.T) {
 		t.Fatal(err)
 	}
 	provider := model.Provider{ID: "blur", Name: "Blur fixture", Protocol: model.Chat}
-	if err := core.Execute(context.Background(), contracts.Command{
-		Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider},
+	if err := core.SaveProvider(context.Background(), contracts.SaveProvider{
+		Provider: &contracts.ProviderInput{Provider: provider},
 	}); err != nil {
 		_ = core.Close()
 		t.Fatal(err)

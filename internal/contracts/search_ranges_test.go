@@ -13,14 +13,10 @@ func TestSearchRangesPreserveOriginalUnicodeBytes(t *testing.T) {
 	}
 }
 func TestProjectCreateCommandOwnsPayload(t *testing.T) {
-	command := Command{Kind: "project.create", ProjectCreate: &ProjectCreate{DeviceID: "local", Name: "Folder", Path: "~/Folder"}}
+	command := CreateProject{ProjectCreate: &ProjectCreate{DeviceID: "local", Name: "Folder", Path: "~/Folder"}}
 	copy := command.Clone()
 	command.ProjectCreate.Name = "Changed"
 	if copy.ProjectCreate.Name != "Folder" {
 		t.Fatal("queued command aliases caller")
-	}
-	copy.Kind = "file.save"
-	if copy.Validate() == nil {
-		t.Fatal("mismatched tagged payload accepted")
 	}
 }

@@ -426,8 +426,7 @@ func TestSubagentFooterWrapAndStop(t *testing.T) {
 		finished := a.now()
 		a.state.Runs = []contracts.Run{{ID: "turn", SessionID: child.ID, StartedAt: finished.Add(-time.Second), FinishedAt: &finished, Status: "completed"}}
 		publishMetricsFixture(a)
-		recorder := &sideRecordingService{Service: a.service, stopOnly: true}
-		a.service = recorder
+		holdDesktopJobs(t, a)
 		for _, width := range []int{720, int(design.RightMin)} {
 			tt := ui.NewTester(func() {
 				c := ui.Current()
@@ -464,11 +463,11 @@ func TestSubagentFooterWrapAndStop(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if len(recorder.commands) != 2 {
-			t.Fatalf("expected two stop commands, got %+v", recorder.commands)
+		if len(queuedOperations[contracts.StopMessage](a)) != 2 {
+			t.Fatalf("expected two stop commands, got %+v", queuedOperations[contracts.StopMessage](a))
 		}
-		for _, command := range recorder.commands {
-			if command.Kind != "message.stop" || command.SessionID != child.ID {
+		for _, command := range queuedOperations[contracts.StopMessage](a) {
+			if command.SessionID != child.ID {
 				t.Fatalf("wrong stop target: %+v", command)
 			}
 		}

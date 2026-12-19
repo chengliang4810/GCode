@@ -38,7 +38,7 @@ func TestSettingsImportRejectsInvalidObjects(t *testing.T) {
 func TestSettingsImportAlwaysCreatesNewResource(t *testing.T) {
 	app, core := settingsTestApp(t)
 	existing := contracts.MCPServerInput{ID: "existing-mcp", Name: "existing", Command: "old", Transport: "stdio", Enabled: true}
-	app.dispatch(contracts.Command{Kind: "resource.mcp.save", Resource: &contracts.ResourceInput{MCP: &existing}})
+	app.dispatch(contracts.EditResource{Action: contracts.SaveMCP, Resource: &contracts.ResourceInput{MCP: &existing}})
 	app.openSettingsImport()
 	app.settingsImport.json = `{"id":"existing-mcp","name":"tools","transport":"stdio","command":"node","args":["server.js"],"env":{"TOKEN":"import-secret"},"enabled":true}`
 	importedID := app.settingsImport.id
@@ -90,8 +90,8 @@ func TestSettingsImportFailureRetainsDraftAndIgnoresStaleCompletion(t *testing.T
 	oldID := app.settingsImport.id
 	app.openSettingsImport()
 	newID := app.settingsImport.id
-	app.settingsImportCommandFinished(contracts.Command{
-		Kind:     "resource.mcp.save",
+	app.settingsImportCommandFinished(contracts.EditResource{
+		Action:   contracts.SaveMCP,
 		Resource: &contracts.ResourceInput{MCP: &contracts.MCPServerInput{ID: oldID}},
 	}, errors.New("old failure"))
 	if app.settingsImport.id != newID || app.settingsImport.errorText != "" {

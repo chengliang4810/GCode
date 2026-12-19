@@ -41,7 +41,7 @@ func TestComposerFooterCommandCloneOwnsNestedPayloads(t *testing.T) {
 	t.Run("git request", func(t *testing.T) {
 		t.Parallel()
 		scope := RepoRefScope{ProjectID: "project", TargetID: "host", RepoPath: "/repo"}
-		original := Command{Kind: "git.refs.load", Git: &GitRequest{Scope: scope, Force: true}}
+		original := ChangeGitRef{Action: GitListRefs, Git: &GitRequest{Scope: scope, Force: true}}
 		frozen := original.Clone()
 		if frozen.Git == original.Git {
 			t.Fatal("cloned git command shares mutable request")
@@ -58,7 +58,7 @@ func TestComposerFooterCommandCloneOwnsNestedPayloads(t *testing.T) {
 	})
 	t.Run("send request and checkout plan", func(t *testing.T) {
 		t.Parallel()
-		original := Command{Kind: "message.send", Send: &SendRequest{Text: "Start", Checkout: &CheckoutPlan{Kind: CheckoutNew, Base: "main"}}}
+		original := SendMessage{Send: &SendRequest{Text: "Start", Checkout: &CheckoutPlan{Kind: CheckoutNew, Base: "main"}}}
 		frozen := original.Clone()
 		if frozen.Send == original.Send || frozen.Send.Checkout == original.Send.Checkout {
 			t.Fatal("cloned send command shares mutable request or checkout plan")
@@ -74,7 +74,7 @@ func TestComposerFooterCommandCloneOwnsNestedPayloads(t *testing.T) {
 	})
 	t.Run("branch checkout plan", func(t *testing.T) {
 		t.Parallel()
-		original := Command{Kind: "session.branch", SessionID: "parent", Checkout: &CheckoutPlan{Kind: CheckoutNew, Base: "main"}}
+		original := ForkSession{Action: ForkBranch, SessionID: "parent", Checkout: &CheckoutPlan{Kind: CheckoutNew, Base: "main"}}
 		frozen := original.Clone()
 		if frozen.Checkout == original.Checkout {
 			t.Fatal("cloned branch command shares its checkout plan")
@@ -95,50 +95,28 @@ func TestComposerFooterCommandValidateTypedPayloads(t *testing.T) {
 	scope := RepoRefScope{ProjectID: "project", TargetID: "host", RepoPath: "/repo"}
 	for _, test := range []struct {
 		name    string
-		command Command
+		command interface{ Validate() error }
 		wantErr bool
 	}{
-		{name: "list refs", command: Command{Kind: "git.refs.load", Git: &GitRequest{Scope: scope, Force: true}}},
-		{name: "switch local ref", command: Command{Kind: "git.ref.switch", Git: &GitRequest{Scope: scope, Ref: "topic"}}},
-		{name: "send unresolved new worktree base", command: Command{Kind: "message.send", Send: &SendRequest{Checkout: &CheckoutPlan{Kind: CheckoutNew}}}},
-		{name: "git payload on send", command: Command{Kind: "message.send", Git: &GitRequest{Scope: scope}}, wantErr: true},
-		{name: "list missing payload", command: Command{Kind: "git.refs.load"}, wantErr: true},
-		{name: "switch missing payload", command: Command{Kind: "git.ref.switch"}, wantErr: true},
-		{name: "list missing scope", command: Command{Kind: "git.refs.load", Git: &GitRequest{}}, wantErr: true},
-		{name: "list cannot carry ref", command: Command{Kind: "git.refs.load", Git: &GitRequest{Scope: scope, Ref: "topic"}}, wantErr: true},
-		{name: "switch requires ref", command: Command{Kind: "git.ref.switch", Git: &GitRequest{Scope: scope}}, wantErr: true},
-		{name: "switch rejects blank ref", command: Command{Kind: "git.ref.switch", Git: &GitRequest{Scope: scope, Ref: " \t"}}, wantErr: true},
-		{name: "send rejects invalid checkout variant", command: Command{Kind: "message.send", Send: &SendRequest{Checkout: &CheckoutPlan{Kind: CheckoutNew, Path: "/wt/old"}}}, wantErr: true},
-		{name: "send payload on another command", command: Command{Kind: "session.create", Send: &SendRequest{Checkout: &CheckoutPlan{Kind: CheckoutCurrent}}}, wantErr: true},
-		{name: "branch in a new worktree", command: Command{Kind: "session.branch", SessionID: "parent", Checkout: &CheckoutPlan{Kind: CheckoutNew, Base: "main"}}},
-		{name: "branch in an existing checkout", command: Command{Kind: "session.branch", SessionID: "parent", Checkout: &CheckoutPlan{Kind: CheckoutCurrent}}, wantErr: true},
-		{name: "branch without parent", command: Command{Kind: "session.branch", Checkout: &CheckoutPlan{Kind: CheckoutNew}}, wantErr: true},
-		{name: "checkout payload on side chat", command: Command{Kind: "session.sidechat", SessionID: "parent", Checkout: &CheckoutPlan{Kind: CheckoutNew}}, wantErr: true},
+		{name: "list refs", command: ChangeGitRef{Action: GitListRefs, Git: &GitRequest{Scope: scope, Force: true}}},
+		{name: "switch local ref", command: ChangeGitRef{Action: GitSwitchRef, Git: &GitRequest{Scope: scope, Ref: "topic"}}},
+		{name: "send unresolved new worktree base", command: SendMessage{Send: &SendRequest{Checkout: &CheckoutPlan{Kind: CheckoutNew}}}},
+		{name: "list missing payload", command: ChangeGitRef{Action: GitListRefs}, wantErr: true},
+		{name: "switch missing payload", command: ChangeGitRef{Action: GitSwitchRef}, wantErr: true},
+		{name: "list missing scope", command: ChangeGitRef{Action: GitListRefs, Git: &GitRequest{}}, wantErr: true},
+		{name: "list cannot carry ref", command: ChangeGitRef{Action: GitListRefs, Git: &GitRequest{Scope: scope, Ref: "topic"}}, wantErr: true},
+		{name: "switch requires ref", command: ChangeGitRef{Action: GitSwitchRef, Git: &GitRequest{Scope: scope}}, wantErr: true},
+		{name: "switch rejects blank ref", command: ChangeGitRef{Action: GitSwitchRef, Git: &GitRequest{Scope: scope, Ref: " \t"}}, wantErr: true},
+		{name: "send rejects invalid checkout variant", command: SendMessage{Send: &SendRequest{Checkout: &CheckoutPlan{Kind: CheckoutNew, Path: "/wt/old"}}}, wantErr: true},
+		{name: "branch in a new worktree", command: ForkSession{Action: ForkBranch, SessionID: "parent", Checkout: &CheckoutPlan{Kind: CheckoutNew, Base: "main"}}},
+		{name: "branch in an existing checkout", command: ForkSession{Action: ForkBranch, SessionID: "parent", Checkout: &CheckoutPlan{Kind: CheckoutCurrent}}, wantErr: true},
+		{name: "branch without parent", command: ForkSession{Action: ForkBranch, Checkout: &CheckoutPlan{Kind: CheckoutNew}}, wantErr: true},
+		{name: "checkout payload on side chat", command: ForkSession{Action: ForkSideChat, SessionID: "parent", Checkout: &CheckoutPlan{Kind: CheckoutNew}}, wantErr: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			if err := test.command.Validate(); (err != nil) != test.wantErr {
 				t.Fatalf("Validate(%+v) = %v, want error %v", test.command, err, test.wantErr)
-			}
-		})
-	}
-	for _, test := range []struct {
-		name string
-		add  func(*Command)
-	}{
-		{name: "send", add: func(command *Command) { command.Send = &SendRequest{} }},
-		{name: "session", add: func(command *Command) { command.Session = &SessionUpdate{} }},
-		{name: "settings", add: func(command *Command) { command.Settings = &Settings{} }},
-		{name: "project create", add: func(command *Command) { command.ProjectCreate = &ProjectCreate{} }},
-		{name: "background adjustment", add: func(command *Command) { command.Adjustment = &BackgroundAdjustment{} }},
-		{name: "terminal size", add: func(command *Command) { command.TerminalSize = &TerminalSize{} }},
-	} {
-		t.Run("git cannot mix "+test.name+" payload", func(t *testing.T) {
-			t.Parallel()
-			command := Command{Kind: "git.refs.load", Git: &GitRequest{Scope: scope}}
-			test.add(&command)
-			if err := command.Validate(); err == nil {
-				t.Fatal("accepted ambiguous git command payload")
 			}
 		})
 	}

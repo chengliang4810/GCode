@@ -8,6 +8,6 @@ func (a *App) stopRun() {
 	}
 	status := a.currentSession().Status
 	if status == contracts.Working || status == contracts.AwaitingInput {
-		a.dispatch(contracts.Command{Kind: "message.stop", SessionID: a.sessionID})
+		a.dispatch(contracts.StopMessage{SessionID: a.sessionID})
 	}
 }

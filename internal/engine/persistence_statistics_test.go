@@ -121,7 +121,7 @@ func TestSessionIndexDoesNotIncludeProviderCredentials(t *testing.T) {
 	defer core.Close()
 	config := model.Provider{ID: "local", Name: "Local", Protocol: model.Chat, Models: []model.Model{{ID: "test"}}, BaseURL: "http://127.0.0.1:1", APIKey: "private-profile-value"}
 	saveModelCheckConfig(t, core, config)
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", Name: "Isolated profile"}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{Name: "Isolated profile"}); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(filepath.Join(core.storage.ConfigDirectory(), "engine.json"))

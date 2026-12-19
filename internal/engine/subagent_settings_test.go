@@ -61,7 +61,7 @@ func TestBuiltinSubagentExecutesAfterReopeningWithNoSavedProfiles(t *testing.T) 
 	original, _ := subagentCore(t, server.URL, server.URL, model.Chat)
 	state, _ := original.Snapshot(context.Background())
 	state.Settings.Subagents = nil
-	if err := original.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &state.Settings}); err != nil {
+	if err := original.UpdateSettings(context.Background(), contracts.UpdateSettings{Settings: &state.Settings}); err != nil {
 		t.Fatal(err)
 	}
 	directory := original.storage.Directory()
@@ -153,7 +153,7 @@ func TestSubagentSettingsControlActualInstructionsToolsAndAvailability(t *testin
 			Model: &contracts.ModelSelection{ModelID: "child/child-model", Reasoning: "Low"},
 		},
 	}
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &state.Settings}); err != nil {
+	if err := core.UpdateSettings(context.Background(), contracts.UpdateSettings{Settings: &state.Settings}); err != nil {
 		t.Fatal(err)
 	}
 	startSubagentParent(t, core)

@@ -61,10 +61,10 @@ func TestDesktopLocalWorkbenchFileToolbar(t *testing.T) {
 			ctx := t.Context()
 			settings := executionSettings(t, core)
 			settings.Appearance.ReduceMotion = true
-			if err := core.Execute(ctx, contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+			if err := core.UpdateSettings(ctx, contracts.UpdateSettings{Settings: &settings}); err != nil {
 				t.Fatal(err)
 			}
-			if err := core.Execute(ctx, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace}}); err != nil {
+			if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace}}); err != nil {
 				t.Fatal(err)
 			}
 			state, err := core.Snapshot(ctx)
@@ -72,7 +72,7 @@ func TestDesktopLocalWorkbenchFileToolbar(t *testing.T) {
 				t.Fatalf("fixture project missing: %v", err)
 			}
 			project := state.Projects[0].ID
-			if err := core.Execute(ctx, contracts.Command{Kind: "session.create", ProjectID: project, Name: "Release notes review"}); err != nil {
+			if err := core.CreateSession(ctx, contracts.CreateSession{ProjectID: project, Name: "Release notes review"}); err != nil {
 				t.Fatal(err)
 			}
 			state, err = core.Snapshot(ctx)

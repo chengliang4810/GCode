@@ -32,13 +32,13 @@ func TestGeneratedConversationIDsAreLowercase(t *testing.T) {
 	}
 	defer core.Close()
 	ctx := context.Background()
-	if err = core.Execute(ctx, contracts.Command{Kind: "session.create", Name: "Parent"}); err != nil {
+	if err = core.CreateSession(ctx, contracts.CreateSession{Name: "Parent"}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, _ := core.Snapshot(ctx)
 	parent := snapshot.Sessions[0].ID
-	for _, kind := range []string{"session.sidechat", "session.branch"} {
-		if err = core.Execute(ctx, contracts.Command{Kind: kind, SessionID: parent}); err != nil {
+	for _, kind := range []contracts.ForkSessionAction{contracts.ForkSideChat, contracts.ForkBranch} {
+		if err = core.ForkSession(ctx, contracts.ForkSession{Action: kind, SessionID: parent}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -161,10 +161,10 @@ func testReplyRetriesWithoutRepeatingCompletedTools(t *testing.T, failure string
 			defer core.Close()
 			ctx := context.Background()
 			config := model.Provider{ID: "p", Name: "P", Protocol: protocol, BaseURL: provider.URL, Models: []model.Model{{ID: "m"}}}
-			if err = core.Execute(ctx, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
+			if err = core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
 				t.Fatal(err)
 			}
-			if err = core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{Text: "Write once then confirm", ModelID: "p/m"}}); err != nil {
+			if err = core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{Text: "Write once then confirm", ModelID: "p/m"}}); err != nil {
 				t.Fatal(err)
 			}
 			summary, err := core.Snapshot(ctx)
@@ -227,7 +227,7 @@ func TestFailedSendDoesNotCreateConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer core.Close()
-	err = core.Execute(context.Background(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{Text: "no provider"}})
+	err = core.SendMessage(context.Background(), contracts.SendMessage{Send: &contracts.SendRequest{Text: "no provider"}})
 	state, _ := core.Snapshot(context.Background())
 	if err == nil || len(state.Sessions) != 0 || len(state.Messages) != 0 {
 		t.Fatal("failed send changed authoritative state")
@@ -258,10 +258,10 @@ func TestRemoveQueuedMessagePreventsExecutionAndStopCancels(t *testing.T) {
 	defer core.Close()
 	config := model.Provider{ID: "p", Name: "P", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "m"}}}
 	ctx := context.Background()
-	if err := core.Execute(ctx, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
+	if err := core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{Text: "first", ModelID: "p/m"}}); err != nil {
+	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{Text: "first", ModelID: "p/m"}}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -271,21 +271,21 @@ func TestRemoveQueuedMessagePreventsExecutionAndStopCancels(t *testing.T) {
 	}
 	state, _ := core.Snapshot(ctx)
 	sid := state.Sessions[0].ID
-	if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{Text: "must not execute", SessionID: sid}}); err != nil {
+	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{Text: "must not execute", SessionID: sid}}); err != nil {
 		t.Fatal(err)
 	}
 	state, _ = core.Snapshot(ctx, sid)
 	if len(state.Queue) != 1 {
 		t.Fatal("missing queued message")
 	}
-	remove := contracts.Command{Kind: "queue.remove", ID: state.Queue[0].ID, SessionID: sid}
-	if err := core.Execute(ctx, remove); err != nil {
+	remove := contracts.RemoveQueuedMessage{ID: state.Queue[0].ID, SessionID: sid}
+	if err := remove.Apply(ctx, core); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(ctx, remove); err == nil {
+	if err := remove.Apply(ctx, core); err == nil {
 		t.Fatal("a stale removal must not transfer a message back to a client's draft")
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "message.stop", SessionID: sid}); err != nil {
+	if err := core.StopMessage(ctx, contracts.StopMessage{SessionID: sid}); err != nil {
 		t.Fatal(err)
 	}
 	state = waitIdle(t, core, sid)
@@ -307,7 +307,7 @@ func TestRealProjectFileReadConflictAndSearch(t *testing.T) {
 	}
 	defer core.Close()
 	ctx := context.Background()
-	if err := core.Execute(ctx, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace}}); err != nil {
+	if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace}}); err != nil {
 		t.Fatal(err)
 	}
 	state := waitForProjectFiles(t, core)
@@ -315,7 +315,7 @@ func TestRealProjectFileReadConflictAndSearch(t *testing.T) {
 	if file.Loaded || file.Content != "" {
 		t.Fatal("file content was eagerly loaded into every snapshot")
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "file.open", ID: file.ID}); err != nil {
+	if err := core.ChangeFile(ctx, contracts.ChangeFile{Action: contracts.FileOpen, ID: file.ID}); err != nil {
 		t.Fatal(err)
 	}
 	state, _ = core.Snapshot(ctx)
@@ -330,7 +330,7 @@ func TestRealProjectFileReadConflictAndSearch(t *testing.T) {
 	if err := os.WriteFile(path, []byte("external change"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	err = core.Execute(ctx, contracts.Command{Kind: "file.save", ID: file.ID, Version: file.Version, Text: "must not overwrite"})
+	err = core.ChangeFile(ctx, contracts.ChangeFile{Action: contracts.FileSave, ID: file.ID, Version: file.Version, Text: "must not overwrite"})
 	data, _ := os.ReadFile(path)
 	if err == nil || string(data) != "external change" {
 		t.Fatal("external edit was overwritten")
@@ -414,10 +414,10 @@ func TestQuestionAnswerIsRecordedOnceBeforeContinuing(t *testing.T) {
 	defer core.Close()
 	ctx := context.Background()
 	config := model.Provider{ID: "p", Name: "P", Protocol: model.Chat, BaseURL: fixture.URL, Models: []model.Model{{ID: "m"}}}
-	if err = core.Execute(ctx, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
+	if err = core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
 		t.Fatal(err)
 	}
-	if err = core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{Text: "Ask", ModelID: "p/m"}}); err != nil {
+	if err = core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{Text: "Ask", ModelID: "p/m"}}); err != nil {
 		t.Fatal(err)
 	}
 	var questionID, sessionID string
@@ -451,18 +451,18 @@ func TestQuestionAnswerIsRecordedOnceBeforeContinuing(t *testing.T) {
 	if questionID == "" {
 		t.Fatal("no native question was published")
 	}
-	partial := contracts.Command{Kind: "request.answer", ID: questionID, QuestionAnswers: []contracts.QuestionAnswer{{Options: []string{"A"}}}}
-	if err = core.Execute(ctx, partial); err == nil {
+	partial := contracts.AnswerQuestion{ID: questionID, QuestionAnswers: []contracts.QuestionAnswer{{Options: []string{"A"}}}}
+	if err = partial.Apply(ctx, core); err == nil {
 		t.Fatal("a partial answer resolved the whole question request")
 	}
 	if calls.Load() != 1 {
 		t.Fatal("invalid partial answer resumed model execution")
 	}
-	answer := contracts.Command{Kind: "request.answer", ID: questionID, QuestionAnswers: []contracts.QuestionAnswer{{Options: []string{"A"}}, {Options: []string{"X", "Y"}}}}
-	if err = core.Execute(ctx, answer); err != nil {
+	answer := contracts.AnswerQuestion{ID: questionID, QuestionAnswers: []contracts.QuestionAnswer{{Options: []string{"A"}}, {Options: []string{"X", "Y"}}}}
+	if err = answer.Apply(ctx, core); err != nil {
 		t.Fatal(err)
 	}
-	if err = core.Execute(ctx, answer); err == nil {
+	if err = answer.Apply(ctx, core); err == nil {
 		t.Fatal("question accepted two answers")
 	}
 	state := waitIdle(t, core, sessionID)
@@ -487,7 +487,7 @@ func TestSubscriberSnapshotsHaveIndependentOwnership(t *testing.T) {
 	second, _ := core.Subscribe(ctx)
 	<-first
 	<-second
-	if err = core.Execute(ctx, contracts.Command{Kind: "session.create"}); err != nil {
+	if err = core.CreateSession(ctx, contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	one, two := <-first, <-second
@@ -529,11 +529,11 @@ func TestDataDirectoryChangeKeepsExistingWorkspacesAtTheirRoots(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if err = core.Execute(ctx, contracts.Command{Kind: "session.create"}); err != nil {
+	if err = core.CreateSession(ctx, contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	original := core.state.Sessions[0]
-	if err = core.Execute(ctx, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: external}}); err != nil {
+	if err = core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: external}}); err != nil {
 		t.Fatal(err)
 	}
 	source := store.Directory()
@@ -541,7 +541,7 @@ func TestDataDirectoryChangeKeepsExistingWorkspacesAtTheirRoots(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(original.CWD, "proof.txt"), []byte("keep"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err = core.Execute(ctx, contracts.Command{Kind: "storage.change", Path: target}); err != nil {
+	if err = core.ChangeStorage(ctx, contracts.ChangeStorage{Path: target}); err != nil {
 		t.Fatal(err)
 	}
 	if err = core.Close(); err != nil {
@@ -578,7 +578,7 @@ func TestDataDirectoryChangeKeepsExistingWorkspacesAtTheirRoots(t *testing.T) {
 	if err != nil || !strings.Contains(string(journal), "continued-at-original-root") {
 		t.Fatal("continuing an old conversation did not append to its original journal", err)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(ctx, contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	state, _ = core.Snapshot(ctx)

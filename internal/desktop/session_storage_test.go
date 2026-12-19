@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"context"
 	"errors"
 	"testing"
 
@@ -9,25 +8,6 @@ import (
 	"gcode/internal/design"
 	"github.com/egoist/mygo/ui"
 )
-
-type sessionStorageNoticeService struct {
-	contracts.Service
-	snapshot contracts.Snapshot
-	retried  []string
-	err      error
-}
-
-func (s *sessionStorageNoticeService) Snapshot(context.Context, ...string) (contracts.Snapshot, error) {
-	return contracts.CloneSnapshot(s.snapshot), nil
-}
-
-func (s *sessionStorageNoticeService) Execute(_ context.Context, command contracts.Command) error {
-	if command.Kind != "session.storage.retry" {
-		return errors.New("unexpected test command: " + command.Kind)
-	}
-	s.retried = append(s.retried, command.SessionID)
-	return s.err
-}
 
 func TestSessionStorageErrorVisibleInBothConversationPanes(t *testing.T) {
 	for _, pane := range []string{"main", "side"} {
@@ -43,11 +23,7 @@ func TestSessionStorageErrorVisibleInBothConversationPanes(t *testing.T) {
 					}
 				}
 				app.state.Messages[session.ID] = nil
-				service := &sessionStorageNoticeService{
-					Service: app.service, snapshot: contracts.CloneSnapshot(app.state),
-					err: errors.New("original data root is still offline"),
-				}
-				app.service = service
+				holdDesktopJobs(t, app)
 				app.palette = design.Palette(theme, theme == "gcode-dark")
 				tt := ui.NewTester(func() {
 					c := ui.Current()
@@ -73,19 +49,22 @@ func TestSessionStorageErrorVisibleInBothConversationPanes(t *testing.T) {
 				if err := tt.Click("Retry loading conversation"); err != nil {
 					t.Fatal(err)
 				}
-				if len(service.retried) != 1 || service.retried[0] != session.ID {
-					t.Fatalf("retry targeted the wrong conversation: %v", service.retried)
+
+				retry := finishQueued[contracts.RetrySessionStorage](t, app, errors.New("original data root is still offline"))
+				if retry.SessionID != session.ID {
+					t.Fatalf("incorrect retry session: %s", retry.SessionID)
 				}
+				recovered := contracts.CloneSnapshot(app.state)
 				if !tt.HasText("Conversation data is unavailable") {
 					t.Fatal("failed retry hid the storage error")
 				}
-				for i := range service.snapshot.Sessions {
-					if service.snapshot.Sessions[i].ID == session.ID {
-						service.snapshot.Sessions[i].StorageError = ""
+				for i := range recovered.Sessions {
+					if recovered.Sessions[i].ID == session.ID {
+						recovered.Sessions[i].StorageError = ""
 					}
 				}
-				service.snapshot.Revision++
-				app.apply(service.snapshot)
+				recovered.Revision++
+				app.apply(recovered)
 				tt.Frame()
 				if tt.HasText("Conversation data is unavailable") {
 					t.Fatal("the recovered authoritative snapshot retained the storage error")

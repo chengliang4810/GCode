@@ -19,87 +19,10 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/engine"
+	"gcode/internal/model"
+	"sync/atomic"
 )
-
-// recordingCore is a countable contracts.Service: it records every command that
-// reaches the core, which is how these tests assert "executed once" without
-// depending on any business side effect.
-type recordingCore struct {
-	mu       sync.Mutex
-	executed []contracts.Command
-	failure  error
-	// gate, when set, holds every Execute open until it is closed, so a test can
-	// keep a first submission in flight and observe how a second one behaves.
-	gate    chan struct{}
-	entered chan struct{}
-}
-
-func (c *recordingCore) Execute(_ context.Context, command contracts.Command) error {
-	c.mu.Lock()
-	gate, entered := c.gate, c.entered
-	c.mu.Unlock()
-	if entered != nil {
-		select {
-		case entered <- struct{}{}:
-		default:
-		}
-	}
-	if gate != nil {
-		<-gate
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.executed = append(c.executed, command)
-	return c.failure
-}
-
-// hold makes Execute block after announcing that it started, which is the only
-// way to test the in-flight window deterministically.
-func (c *recordingCore) hold() (gate chan struct{}, started <-chan struct{}) {
-	g := make(chan struct{})
-	entered := make(chan struct{}, idempotencyEntries+1)
-	c.mu.Lock()
-	c.gate, c.entered = g, entered
-	c.mu.Unlock()
-	return g, entered
-}
-
-func (c *recordingCore) release() {
-	c.mu.Lock()
-	c.gate, c.entered = nil, nil
-	c.mu.Unlock()
-}
-
-func (c *recordingCore) Bootstrap(context.Context) (contracts.Snapshot, error) {
-	return contracts.Snapshot{}, nil
-}
-
-func (c *recordingCore) Snapshot(context.Context, ...string) (contracts.Snapshot, error) {
-	return contracts.Snapshot{}, nil
-}
-
-// Subscribe keeps one stream open and opens with a snapshot frame. The server
-// registers the receipt subscriber before it reads from a stream, so a client
-// that has seen this frame can no longer race a receipt it caused.
-func (c *recordingCore) Subscribe(context.Context, ...string) (<-chan contracts.Event, error) {
-	events := make(chan contracts.Event, 1)
-	events <- contracts.Event{Kind: "snapshot"}
-	return events, nil
-}
-
-func (c *recordingCore) Close() error { return nil }
-
-func (c *recordingCore) count() int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return len(c.executed)
-}
-
-func (c *recordingCore) fail(err error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.failure = err
-}
 
 // testClock exercises expiry without sleeping.
 type testClock struct {
@@ -119,25 +42,24 @@ func (c *testClock) advance(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
-// commandHost is one listener over the recording core with a control device, the
-// scope POST /v1/commands requires.
 type commandHost struct {
 	server *httptest.Server
 	client *Client
-	core   *recordingCore
+	core   *engine.Engine
+	ledger *idempotencyLedger
 	clock  *testClock
 	token  string
 }
 
 func newCommandHost(t *testing.T) *commandHost {
 	t.Helper()
-	core := &recordingCore{}
+	core := revisionEngine(t, t.TempDir())
 	clock := &testClock{now: time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)}
 	devices, token := testPairedDevices(t, ScopeControl)
 	return startCommandHost(t, Server{Core: core, Devices: devices, Now: clock.Now}, core, clock, token)
 }
 
-func startCommandHost(t *testing.T, config Server, core *recordingCore, clock *testClock, token string) *commandHost {
+func startCommandHost(t *testing.T, config Server, core *engine.Engine, clock *testClock, token string) *commandHost {
 	t.Helper()
 	handler, err := config.Handler()
 	if err != nil {
@@ -150,29 +72,66 @@ func startCommandHost(t *testing.T, config Server, core *recordingCore, clock *t
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = client.Close() })
-	return &commandHost{server: server, client: client, core: core, clock: clock, token: token}
+	return &commandHost{server: server, client: client, core: core, clock: clock, token: token, ledger: config.Devices.ledger}
 }
 
-// textCommand is a command shape the ledger only has to fingerprint; the
-// recording core never validates it.
-func textCommand(text string) contracts.Command {
-	return contracts.Command{Kind: "session.rename", ID: "s1", Text: text}
+func textCommand(text string) contracts.CreateGroup { return contracts.CreateGroup{Text: text} }
+func groupCount(t *testing.T, core *engine.Engine) int {
+	t.Helper()
+	state, err := core.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(state.SessionGroups)
+}
+
+func setupCommandProvider(t *testing.T, core *engine.Engine, question bool) {
+	t.Helper()
+	var asked atomic.Bool
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		if question && asked.CompareAndSwap(false, true) {
+			args := `{"questions":[{"question":"Continue?","header":"Choice","options":[{"label":"Allow","description":"Continue the task"},{"label":"Deny","description":"Stop the task"}]}]}`
+			fmt.Fprintf(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"ask","type":"function","function":{"name":"request_user_input","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n", args)
+			return
+		}
+		fmt.Fprint(w, `data: {"choices":[{"delta":{"content":"done"},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
+	}))
+	t.Cleanup(provider.Close)
+	state, err := core.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.Settings.General.ThreadNamingModel = "first-message"
+	if err = core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &state.Settings}); err != nil {
+		t.Fatal(err)
+	}
+	config := model.Provider{ID: "test", Name: "Test", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "model"}}}
+	if err = core.SaveProvider(t.Context(), contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestCommandEnvelopeRejectedBeforeDispatch(t *testing.T) {
 	host := newCommandHost(t)
-	for _, kind := range []string{
-		"settings.update", "storage.change", "background.remove", "plugins.install",
-		"provider.save", "resource.skill.save", "automation.save",
-		"device.rename", "future.action",
-	} {
-		status, _ := host.submit(t, contracts.CommandSubmission{CommandID: kind, Command: contracts.Command{Kind: kind}})
-		if status != http.StatusForbidden {
-			t.Errorf("control device: %s returned %d, want 403", kind, status)
+
+	for _, kind := range []string{"settings.update", "storage.change", "background.remove", "provider.save", "resource.mcp.save", "automation.save", "device.rename", "future.action"} {
+		body := fmt.Sprintf(`{"commandId":"forbidden","command":{"kind":%q}}`, kind)
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, host.server.URL+"/v1/commands", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := host.client.sendAcceptingStatus(req, http.StatusForbidden)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden {
+			t.Errorf("control cannot submit %s: %d", kind, resp.StatusCode)
 		}
 	}
 	for _, suffix := range []string{"{}", "null", "x", strings.Repeat(" ", maxCommandBytes)} {
-		body := `{"commandId":"one","command":{"kind":"session.rename","id":"s1","text":"updated"}}` + suffix
+		body := `{"commandId":"one","command":{"kind":"group.create","text":"updated"}}` + suffix
 		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, host.server.URL+"/v1/commands", strings.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
@@ -185,7 +144,7 @@ func TestCommandEnvelopeRejectedBeforeDispatch(t *testing.T) {
 			t.Errorf("trailing data (%d bytes): %v", len(suffix), err)
 		}
 	}
-	if n := host.core.count(); n != 0 {
+	if n := groupCount(t, host.core); n != 0 {
 		t.Errorf("rejected commands reached the core %d times", n)
 	}
 }
@@ -197,14 +156,14 @@ func TestCommandReplyMustMatchSubmission(t *testing.T) {
 	defer server.Close()
 	client := clientOn(server.URL, "", nil)
 	defer client.Close()
-	if err := client.ExecuteWithID(t.Context(), "original", textCommand("updated")); err == nil {
+	if err := client.SubmitWithID(t.Context(), "original", textCommand("updated")); err == nil {
 		t.Fatal("command accepted a receipt for another submission")
 	}
 }
 
 // doPost submits one command submission over the real handler and leaves the
 // response open so tests can inspect headers as well as the JSON body.
-func (h *commandHost) doPost(submission contracts.CommandSubmission) (*http.Response, error) {
+func (h *commandHost) doPost(submission commandSubmission) (*http.Response, error) {
 	payload, err := json.Marshal(submission)
 	if err != nil {
 		return nil, err
@@ -221,7 +180,7 @@ func (h *commandHost) doPost(submission contracts.CommandSubmission) (*http.Resp
 
 // post submits one command submission over the real handler: device token,
 // protocol header and control scope are all part of the behaviour under test.
-func (h *commandHost) post(submission contracts.CommandSubmission) (int, map[string]any, error) {
+func (h *commandHost) post(submission commandSubmission) (int, map[string]any, error) {
 	response, err := h.doPost(submission)
 	if err != nil {
 		return 0, nil, err
@@ -235,7 +194,7 @@ func (h *commandHost) post(submission contracts.CommandSubmission) (int, map[str
 }
 
 // submit is post for the test goroutine, where a transport failure is fatal.
-func (h *commandHost) submit(t *testing.T, submission contracts.CommandSubmission) (int, map[string]any) {
+func (h *commandHost) submit(t *testing.T, submission commandSubmission) (int, map[string]any) {
 	t.Helper()
 	status, body, err := h.post(submission)
 	if err != nil {
@@ -289,13 +248,20 @@ func (h *commandHost) openStream(t *testing.T, sessionIDs ...string) <-chan sseF
 		scanner := bufio.NewScanner(response.Body)
 		scanner.Buffer(make([]byte, 4096), 1<<20)
 		var id string
+		initial := true
 		for scanner.Scan() {
 			line := scanner.Text()
 			switch {
 			case strings.HasPrefix(line, "id: "):
 				id = strings.TrimPrefix(line, "id: ")
 			case strings.HasPrefix(line, "data: "):
-				frames <- sseFrame{id: id, data: []byte(strings.TrimPrefix(line, "data: ")), header: response.Header}
+
+				data := []byte(strings.TrimPrefix(line, "data: "))
+				var frame struct{ Kind string }
+				if initial || json.Unmarshal(data, &frame) != nil || frame.Kind == contracts.CommandAppliedKind {
+					frames <- sseFrame{id: id, data: data, header: response.Header}
+					initial = false
+				}
 				// A frame that states no cursor must arrive with an empty id, so
 				// the assertion "the receipt did not advance the cursor" is real.
 				id = ""
@@ -339,7 +305,7 @@ func expectNoFrame(t *testing.T, frames <-chan sseFrame, what string) {
 // commandId execute once, and every replay answers the first result.
 func TestCommandIdempotencyReplaysExecuteOnce(t *testing.T) {
 	host := newCommandHost(t)
-	submission := contracts.CommandSubmission{CommandID: "c_replay", Command: textCommand("first")}
+	submission := commandSubmission{CommandID: "c_replay", Operation: textCommand("first")}
 	status, body := host.submit(t, submission)
 	if status != http.StatusAccepted || body["ok"] != true || body["replayed"] != nil {
 		t.Fatalf("first submission = %d %+v", status, body)
@@ -350,57 +316,72 @@ func TestCommandIdempotencyReplaysExecuteOnce(t *testing.T) {
 			t.Fatalf("replay %d = %d %+v", replay, status, body)
 		}
 	}
-	if got := host.core.count(); got != 1 {
+	if got := groupCount(t, host.core); got != 1 {
 		t.Fatalf("the core executed %d commands, want 1", got)
 	}
 }
 
 func TestRemoteQuestionAnswerReachesCoreOnce(t *testing.T) {
-	host := newCommandHost(t)
-	submission := contracts.CommandSubmission{
-		CommandID: "c_question_answer",
-		Command: contracts.Command{
-			Kind: "request.answer", SessionID: "s1", ID: "question1",
-			QuestionAnswers: []contracts.QuestionAnswer{{Options: []string{"Deny"}}},
-		},
-	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	host, sessionID, questionID := startRemoteQuestion(t, ctx)
+	submission := commandSubmission{CommandID: "c_question_answer", Operation: contracts.AnswerQuestion{
+		SessionID: sessionID, ID: questionID, QuestionAnswers: []contracts.QuestionAnswer{{Options: []string{"Deny"}}},
+	}}
 	for _, want := range []int{http.StatusAccepted, http.StatusOK} {
-		if got, _ := host.submit(t, submission); got != want {
-			t.Fatalf("submit status = %d, want %d", got, want)
+		if got, body := host.submit(t, submission); got != want || body["ok"] != true {
+			t.Fatalf("submit answer: %d %+v", got, body)
 		}
 	}
-	host.core.mu.Lock()
-	defer host.core.mu.Unlock()
-	if got := len(host.core.executed); got != 1 {
-		t.Fatalf("core calls = %d, want 1", got)
+	state, err := host.core.Snapshot(ctx, sessionID)
+	if err != nil {
+		t.Fatal(err)
 	}
-	got := host.core.executed[0]
-	if got.Kind != "request.answer" || got.SessionID != "s1" || got.ID != "question1" || len(got.QuestionAnswers) != 1 || len(got.QuestionAnswers[0].Options) != 1 || got.QuestionAnswers[0].Options[0] != "Deny" {
-		t.Fatalf("core received unexpected answer: %+v", got)
+	found := 0
+	for _, message := range state.Messages[sessionID] {
+		for _, block := range message.Blocks {
+			q := block.Question
+			if q == nil || q.ID != questionID {
+				continue
+			}
+			if !q.Resolved || len(q.Answers) != 1 || len(q.Answers[0].Options) != 1 || q.Answers[0].Options[0] != "Deny" {
+				t.Fatalf("persisted question: %+v", q)
+			}
+			found++
+		}
 	}
+	if found != 1 {
+		t.Fatalf("answered questions: %d", found)
+	}
+
 }
 
 func TestCommandMessageRetriesUseTheSendRequestID(t *testing.T) {
 	host := newCommandHost(t)
-	send := &contracts.SendRequest{SessionID: "s1", Text: "message", RequestID: "one-send"}
-	cmd := contracts.Command{Kind: "message.send", Send: send}
+	setupCommandProvider(t, host.core, false)
+	send := &contracts.SendRequest{ModelID: "test/model", Text: "message", RequestID: "one-send"}
+	cmd := contracts.SendMessage{Send: send}
 	for range 2 {
-		if err := host.client.Execute(t.Context(), cmd); err != nil {
+		if err := host.client.SendMessage(t.Context(), cmd); err != nil {
 			t.Fatal(err)
 		}
 	}
 	send.Text = "different"
-	if err := host.client.Execute(t.Context(), cmd); err == nil || host.core.count() != 1 {
-		t.Fatalf("reused request id: %v, executions=%d", err, host.core.count())
+	if err := host.client.SendMessage(t.Context(), cmd); err == nil {
+		t.Fatal("request id accepted conflicting text")
+	}
+	state, err := host.core.Snapshot(t.Context())
+	if err != nil || len(state.Runs) != 1 || state.Runs[0].RequestID != send.RequestID {
+		t.Fatalf("runs: %+v, err=%v", state.Runs, err)
 	}
 }
 
 func TestCommandIdempotencySurvivesHostRestart(t *testing.T) {
-	core := &recordingCore{}
+	core := revisionEngine(t, t.TempDir())
 	clock := &testClock{now: time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)}
 	devices, token := testPairedDevices(t, ScopeControl)
 	config := Server{Core: core, Devices: devices, Now: clock.Now}
-	submission := contracts.CommandSubmission{CommandID: "c_restart", Command: textCommand("rename")}
+	submission := commandSubmission{CommandID: "c_restart", Operation: textCommand("rename")}
 	host := startCommandHost(t, config, core, clock, token)
 	if status, body := host.submit(t, submission); status != http.StatusAccepted || body["ok"] != true {
 		t.Fatalf("initial submission = %d %+v", status, body)
@@ -416,11 +397,11 @@ func TestCommandIdempotencySurvivesHostRestart(t *testing.T) {
 	if status, body := host.submit(t, submission); status != http.StatusOK || body["replayed"] != true || body["ok"] != true {
 		t.Fatalf("restarted host = %d %+v", status, body)
 	}
-	submission.Command.Text = "different"
+	submission.Operation = textCommand("different")
 	if status, _ := host.submit(t, submission); status != http.StatusConflict {
 		t.Fatalf("changed submission = %d", status)
 	}
-	if got := core.count(); got != 1 {
+	if got := groupCount(t, core); got != 1 {
 		t.Fatalf("core executed %d commands across two listeners, want 1", got)
 	}
 }
@@ -429,11 +410,11 @@ func TestCommandIdempotencySurvivesHostRestart(t *testing.T) {
 // exemption: a submission without an id is refused instead of running unguarded.
 func TestCommandIdempotencyRequiresCommandID(t *testing.T) {
 	host := newCommandHost(t)
-	status, body := host.submit(t, contracts.CommandSubmission{Command: textCommand("no id")})
+	status, body := host.submit(t, commandSubmission{Operation: textCommand("no id")})
 	if status != http.StatusBadRequest || body["error"] != errCommandIDRequired.Error() {
 		t.Fatalf("a submission without commandId = %d %+v", status, body)
 	}
-	if got := host.core.count(); got != 0 {
+	if got := groupCount(t, host.core); got != 0 {
 		t.Fatalf("the core executed %d commands for an id-less submission", got)
 	}
 }
@@ -443,15 +424,15 @@ func TestCommandIdempotencyRequiresCommandID(t *testing.T) {
 // and runs nothing.
 func TestCommandIdempotencyRejectsConflictingBody(t *testing.T) {
 	host := newCommandHost(t)
-	first := contracts.CommandSubmission{CommandID: "c_conflict", Command: textCommand("first")}
+	first := commandSubmission{CommandID: "c_conflict", Operation: textCommand("first")}
 	if status, body := host.submit(t, first); status != http.StatusAccepted {
 		t.Fatalf("first submission = %d %+v", status, body)
 	}
-	status, body := host.submit(t, contracts.CommandSubmission{CommandID: "c_conflict", Command: textCommand("second")})
+	status, body := host.submit(t, commandSubmission{CommandID: "c_conflict", Operation: textCommand("second")})
 	if status != http.StatusConflict || body["error"] != errCommandIDConflict.Error() {
 		t.Fatalf("a conflicting body = %d %+v", status, body)
 	}
-	if got := host.core.count(); got != 1 {
+	if got := groupCount(t, host.core); got != 1 {
 		t.Fatalf("the core executed %d commands, want 1", got)
 	}
 	// The original body still replays: the conflict is about the body, not a
@@ -464,7 +445,7 @@ func TestCommandIdempotencyRejectsConflictingBody(t *testing.T) {
 // Only a retained ID inside the window is deduplicated.
 func TestCommandIdempotencyExpiresAfterTTL(t *testing.T) {
 	host := newCommandHost(t)
-	submission := contracts.CommandSubmission{CommandID: "c_ttl", Command: textCommand("expiring")}
+	submission := commandSubmission{CommandID: "c_ttl", Operation: textCommand("expiring")}
 	if status, body := host.submit(t, submission); status != http.StatusAccepted {
 		t.Fatalf("first submission = %d %+v", status, body)
 	}
@@ -477,7 +458,7 @@ func TestCommandIdempotencyExpiresAfterTTL(t *testing.T) {
 	if status != http.StatusAccepted || body["replayed"] != nil {
 		t.Fatalf("after the window = %d %+v, want a fresh execution", status, body)
 	}
-	if got := host.core.count(); got != 2 {
+	if got := groupCount(t, host.core); got != 2 {
 		t.Fatalf("the core executed %d commands, want 2 (one per window)", got)
 	}
 }
@@ -509,12 +490,12 @@ func BenchmarkCommandLedgerAtCapacity(b *testing.B) {
 
 func TestCommandIdempotencyEvictsOldestAtCapacity(t *testing.T) {
 	host := newCommandHost(t)
-	oldest := contracts.CommandSubmission{CommandID: "c_oldest", Command: textCommand("oldest")}
+	oldest := commandSubmission{CommandID: "c_oldest", Operation: textCommand("oldest")}
 	if status, body := host.submit(t, oldest); status != http.StatusAccepted {
 		t.Fatalf("the oldest submission = %d %+v", status, body)
 	}
 	for i := range idempotencyEntries {
-		submission := contracts.CommandSubmission{CommandID: fmt.Sprintf("c_filler_%03d", i), Command: textCommand(fmt.Sprintf("filler %d", i))}
+		submission := commandSubmission{CommandID: fmt.Sprintf("c_filler_%03d", i), Operation: textCommand(fmt.Sprintf("filler %d", i))}
 		if status, body := host.submit(t, submission); status != http.StatusAccepted {
 			t.Fatalf("filler %d = %d %+v", i, status, body)
 		}
@@ -524,7 +505,7 @@ func TestCommandIdempotencyEvictsOldestAtCapacity(t *testing.T) {
 	if status != http.StatusAccepted || body["replayed"] != nil {
 		t.Fatalf("an evicted id = %d %+v, want a fresh execution", status, body)
 	}
-	if got := host.core.count(); got != idempotencyEntries+2 {
+	if got := groupCount(t, host.core); got != idempotencyEntries+2 {
 		t.Fatalf("the core executed %d commands, want %d", got, idempotencyEntries+2)
 	}
 }
@@ -615,48 +596,18 @@ func TestCommandIdempotencyBoundsInFlightRows(t *testing.T) {
 // command is still executing.
 func TestCommandIdempotencyHTTPRefusesAnOverfullLedger(t *testing.T) {
 	host := newCommandHost(t)
-	gate, started := host.core.hold()
-	type result struct {
-		status  int
-		failure error
-	}
-	const submissions = idempotencyEntries
-	results := make(chan result, submissions)
-	var waiting sync.WaitGroup
-	released := false
-	release := func() {
-		if released {
-			return
-		}
-		released = true
-		close(gate)
-		host.core.release()
-	}
-	defer release()
 
-	// Admit one request only after the previous request has reached Execute. This
-	// keeps the test deterministic on a busy Windows runner while still filling
-	// the real HTTP handler's in-flight ledger.
-	for index := range submissions {
-		waiting.Add(1)
-		go func(index int) {
-			defer waiting.Done()
-			status, _, failure := host.post(contracts.CommandSubmission{
-				CommandID: fmt.Sprintf("http-full-%03d", index),
-				Command:   textCommand(fmt.Sprintf("http-full-%03d", index)),
-			})
-			results <- result{status: status, failure: failure}
-		}(index)
-		select {
-		case <-started:
-			// The request is now in Execute and owns one ledger row.
-		case <-time.After(5 * time.Second):
-			release()
-			waiting.Wait()
-			t.Fatalf("full-ledger command %d did not reach the core", index)
+	for index := range idempotencyEntries {
+		id := fmt.Sprintf("http-full-%03d", index)
+		digest, err := commandDigest(textCommand(id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fresh, _, err := host.ledger.begin(t.Context(), id, digest); err != nil || !fresh {
+			t.Fatalf("reserve %d: %v", index, err)
 		}
 	}
-	response, err := host.doPost(contracts.CommandSubmission{CommandID: "http-overflow", Command: textCommand("overflow")})
+	response, err := host.doPost(commandSubmission{CommandID: "http-overflow", Operation: textCommand("overflow")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -673,57 +624,28 @@ func TestCommandIdempotencyHTTPRefusesAnOverfullLedger(t *testing.T) {
 		t.Fatalf("full-ledger Retry-After = %q, want 1", retryAfter)
 	}
 
-	release()
-	waiting.Wait()
-	for index := 0; index < submissions; index++ {
-		result := <-results
-		if result.failure != nil {
-			t.Fatalf("full-ledger submission %d failed: %v", index, result.failure)
-		}
-		if result.status != http.StatusAccepted {
-			t.Fatalf("full-ledger submission %d status = %d, want 202", index, result.status)
-		}
-	}
-	if got := host.core.count(); got != submissions {
-		t.Fatalf("the core executed %d full-ledger commands, want %d", got, submissions)
+	if got := groupCount(t, host.core); got != 0 {
+		t.Fatalf("overflow changed %d groups", got)
 	}
 }
 
-// TestCommandIdempotencyConcurrentReplays is the race the ledger exists for: ten
-// simultaneous submissions of one id execute once. The first submission is held
-// in flight while the other nine arrive, so they really are replays of a command
-// that is still running, and the test still asserts every one of them answers.
-// Run under -race this also covers the ledger's locking.
 func TestCommandIdempotencyConcurrentReplays(t *testing.T) {
 	t.Parallel()
 	host := newCommandHost(t)
-	submission := contracts.CommandSubmission{CommandID: "c_concurrent", Command: textCommand("racing")}
-	gate, started := host.core.hold()
+	submission := commandSubmission{CommandID: "c_concurrent", Operation: textCommand("racing")}
+
 	const replays = 10
 	statuses := make([]int, replays)
 	failures := make([]error, replays)
+	start := make(chan struct{})
 	var waiting sync.WaitGroup
-	submit := func(index int) {
-		statuses[index], _, failures[index] = host.post(submission)
+	for replay := range replays {
+		waiting.Go(func() {
+			<-start
+			statuses[replay], _, failures[replay] = host.post(submission)
+		})
 	}
-	waiting.Add(1)
-	go func() {
-		defer waiting.Done()
-		submit(0)
-	}()
-	<-started
-	for replay := 1; replay < replays; replay++ {
-		waiting.Add(1)
-		go func() {
-			defer waiting.Done()
-			submit(replay)
-		}()
-	}
-	// Give the nine replays time to reach the ledger and wait for the first
-	// result, then let the first submission finish.
-	time.Sleep(50 * time.Millisecond)
-	close(gate)
-	host.core.release()
+	close(start)
 	waiting.Wait()
 	accepted := 0
 	for replay := range replays {
@@ -741,7 +663,7 @@ func TestCommandIdempotencyConcurrentReplays(t *testing.T) {
 	if accepted != 1 {
 		t.Fatalf("%d submissions were treated as new, want 1", accepted)
 	}
-	if got := host.core.count(); got != 1 {
+	if got := groupCount(t, host.core); got != 1 {
 		t.Fatalf("the core executed %d commands, want 1", got)
 	}
 }
@@ -754,7 +676,7 @@ func TestCommandReceiptFrameCarriesNoState(t *testing.T) {
 	if initial := nextFrame(t, frames).event(t); initial.Kind != "snapshot" {
 		t.Fatalf("the stream opened with %q, want the initial snapshot", initial.Kind)
 	}
-	if status, body := host.submit(t, contracts.CommandSubmission{CommandID: "c_receipt", Command: textCommand("hello")}); status != http.StatusAccepted {
+	if status, body := host.submit(t, commandSubmission{CommandID: "c_receipt", Operation: textCommand("hello")}); status != http.StatusAccepted {
 		t.Fatalf("submission = %d %+v", status, body)
 	}
 	frame := nextFrame(t, frames)
@@ -791,18 +713,18 @@ func TestCommandReceiptFrameCarriesNoState(t *testing.T) {
 // still gets a receipt, with ok=false and the error text.
 func TestCommandReceiptReportsFailure(t *testing.T) {
 	host := newCommandHost(t)
-	host.core.fail(errors.New("rename rejected"))
+
 	frames := host.openStream(t)
 	nextFrame(t, frames)
-	status, body := host.submit(t, contracts.CommandSubmission{CommandID: "c_failed", Command: textCommand("boom")})
-	if status != http.StatusBadRequest || body["ok"] != false || body["error"] != "rename rejected" {
+	status, body := host.submit(t, commandSubmission{CommandID: "c_failed", Operation: textCommand("")})
+	if status != http.StatusBadRequest || body["ok"] != false || body["error"] != "group title is required" {
 		t.Fatalf("a failing submission = %d %+v", status, body)
 	}
 	receipt := nextFrame(t, frames).event(t)
 	if receipt.Kind != contracts.CommandAppliedKind || receipt.CommandID != "c_failed" {
 		t.Fatalf("receipt = %+v", receipt)
 	}
-	if receipt.OK == nil || *receipt.OK || receipt.Error != "rename rejected" {
+	if receipt.OK == nil || *receipt.OK || receipt.Error != "group title is required" {
 		t.Fatalf("a failing receipt = %+v", receipt)
 	}
 }
@@ -812,25 +734,33 @@ func TestCommandReceiptReportsFailure(t *testing.T) {
 // to no session goes to every subscriber.
 func TestCommandReceiptScopeFiltering(t *testing.T) {
 	host := newCommandHost(t)
-	ownerStream := host.openStream(t, "s-owner")
-	otherStream := host.openStream(t, "s-other")
+
+	for _, name := range []string{"owner", "other"} {
+		if err := host.core.CreateSession(t.Context(), contracts.CreateSession{Name: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state, err := host.core.Snapshot(t.Context())
+	if err != nil || len(state.Sessions) != 2 {
+		t.Fatalf("sessions=%d err=%v", len(state.Sessions), err)
+	}
+	ownerID := state.Sessions[0].ID
+	ownerStream := host.openStream(t, ownerID)
+	otherStream := host.openStream(t, state.Sessions[1].ID)
 	nextFrame(t, ownerStream)
 	nextFrame(t, otherStream)
-	owned := contracts.CommandSubmission{
-		CommandID: "c_owned",
-		Command:   contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: "s-owner", Text: "scoped", RequestID: "r1"}},
-	}
+	owned := commandSubmission{CommandID: "c_owned", Operation: contracts.ArchiveSession{ID: ownerID, Enabled: true}}
 	if status, body := host.submit(t, owned); status != http.StatusAccepted {
 		t.Fatalf("scoped submission = %d %+v", status, body)
 	}
-	if receipt := nextFrame(t, ownerStream).event(t); receipt.CommandID != "c_owned" || receipt.SessionID != "s-owner" {
+	if receipt := nextFrame(t, ownerStream).event(t); receipt.CommandID != "c_owned" || receipt.SessionID != ownerID {
 		t.Fatalf("the owning subscription received %+v", receipt)
 	}
 	expectNoFrame(t, otherStream, "a subscription scoped to another session")
 
 	// group.create belongs to no session, so every subscriber sees its
 	// receipt: no subscription is a better owner of a host-wide command.
-	hostWide := contracts.CommandSubmission{CommandID: "c_global", Command: contracts.Command{Kind: "group.create", Text: "shared"}}
+	hostWide := commandSubmission{CommandID: "c_global", Operation: contracts.CreateGroup{Text: "shared"}}
 	if status, body := host.submit(t, hostWide); status != http.StatusAccepted {
 		t.Fatalf("host-wide submission = %d %+v", status, body)
 	}
@@ -848,37 +778,35 @@ func TestCommandReceiptScopeFiltering(t *testing.T) {
 func TestCommandIdempotencyClientPath(t *testing.T) {
 	host := newCommandHost(t)
 	command := textCommand("via client")
-	if err := host.client.ExecuteWithID(t.Context(), "c_client", command); err != nil {
+	if err := host.client.SubmitWithID(t.Context(), "c_client", command); err != nil {
 		t.Fatal(err)
 	}
-	if err := host.client.ExecuteWithID(t.Context(), "c_client", command); err != nil {
+	if err := host.client.SubmitWithID(t.Context(), "c_client", command); err != nil {
 		t.Fatal(err)
 	}
-	if got := host.core.count(); got != 1 {
+	if got := groupCount(t, host.core); got != 1 {
 		t.Fatalf("the core executed %d commands for one client id, want 1", got)
 	}
-	// Execute mints a fresh id per call, which is the right choice for a caller
-	// that means "submit once" rather than "retry the same submission".
-	if err := host.client.Execute(t.Context(), command); err != nil {
+	if err := host.client.CreateGroup(t.Context(), command); err != nil {
 		t.Fatal(err)
 	}
-	if got := host.core.count(); got != 2 {
+	if got := groupCount(t, host.core); got != 2 {
 		t.Fatalf("the core executed %d commands, want 2", got)
 	}
 }
 
 func TestCommandIdempotencyClientReplayFailureRemainsAnError(t *testing.T) {
 	host := newCommandHost(t)
-	host.core.fail(errors.New("rename rejected"))
-	command := textCommand("via client failure")
-	if err := host.client.ExecuteWithID(t.Context(), "c_client_failure", command); err == nil || !strings.Contains(err.Error(), "rename rejected") {
+
+	command := textCommand("")
+	if err := host.client.SubmitWithID(t.Context(), "c_client_failure", command); err == nil || !strings.Contains(err.Error(), "group title is required") {
 		t.Fatalf("first failed command = %v, want the core error", err)
 	}
-	if err := host.client.ExecuteWithID(t.Context(), "c_client_failure", command); err == nil || !strings.Contains(err.Error(), "rename rejected") {
+	if err := host.client.SubmitWithID(t.Context(), "c_client_failure", command); err == nil || !strings.Contains(err.Error(), "group title is required") {
 		t.Fatalf("replayed failed command = %v, want the saved core error", err)
 	}
-	if got := host.core.count(); got != 1 {
-		t.Fatalf("the core executed %d failed commands, want 1", got)
+	if got := groupCount(t, host.core); got != 0 {
+		t.Fatalf("failed write created %d groups", got)
 	}
 }
 
@@ -886,16 +814,16 @@ func TestCommandIdempotencyClientAcceptsLongReplayReceipt(t *testing.T) {
 	host := newCommandHost(t)
 	commandID := strings.Repeat("long-command-id-", 1024)
 	command := textCommand("long client id")
-	if err := host.client.ExecuteWithID(t.Context(), commandID, command); err != nil {
+	if err := host.client.SubmitWithID(t.Context(), commandID, command); err != nil {
 		t.Fatalf("first long-id command = %v", err)
 	}
-	if err := host.client.ExecuteWithID(t.Context(), commandID, command); err != nil {
+	if err := host.client.SubmitWithID(t.Context(), commandID, command); err != nil {
 		t.Fatalf("replayed long-id command = %v", err)
 	}
-	if err := host.client.ExecuteWithID(t.Context(), commandID+"2", command); err != nil {
+	if err := host.client.SubmitWithID(t.Context(), commandID+"2", command); err != nil {
 		t.Fatalf("distinct long-id command = %v", err)
 	}
-	if got := host.core.count(); got != 2 {
+	if got := groupCount(t, host.core); got != 2 {
 		t.Fatalf("the core executed %d long-id commands, want 2 distinct IDs", got)
 	}
 }
@@ -921,5 +849,85 @@ func TestCommandIdempotencyBudgetMatchesGates(t *testing.T) {
 	}
 	if seconds := int(idempotencyTTL / time.Second); seconds != gates.Budgets.IdempotencySeconds {
 		t.Fatalf("the ledger keeps rows for %d s, the budget says %d", seconds, gates.Budgets.IdempotencySeconds)
+	}
+}
+
+func startRemoteQuestion(t *testing.T, ctx context.Context) (*commandHost, string, string) {
+	t.Helper()
+	host := newCommandHost(t)
+	setupCommandProvider(t, host.core, true)
+	events, err := host.core.Subscribe(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = host.client.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{ModelID: "test/model", Text: "Ask me", RequestID: "ask"}}); err != nil {
+		t.Fatal(err)
+	}
+	var sessionID, questionID string
+	for questionID == "" {
+		select {
+		case <-ctx.Done():
+			t.Fatal("question did not arrive")
+		case event, ok := <-events:
+			if !ok {
+				t.Fatal("event stream closed")
+			}
+			if event.Kind != "input.requested" {
+				continue
+			}
+			sessionID = event.SessionID
+			state, err := host.core.Snapshot(ctx, sessionID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, message := range state.Messages[sessionID] {
+				for _, block := range message.Blocks {
+					if block.Question != nil {
+						questionID = block.Question.ID
+					}
+				}
+			}
+		}
+	}
+
+	return host, sessionID, questionID
+}
+
+func TestRemoteQueuedEditAndSteering(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	host, sessionID, _ := startRemoteQuestion(t, ctx)
+	next := contracts.SendMessage{Send: &contracts.SendRequest{SessionID: sessionID, ModelID: "test/model", Text: "Initial follow-up", RequestID: "follow-up"}}
+	if err := host.client.SendMessage(ctx, next); err != nil {
+		t.Fatal(err)
+	}
+	read := func() contracts.QueuedMessage {
+		t.Helper()
+		state, err := host.core.Snapshot(ctx, sessionID)
+		if err != nil || len(state.Queue) != 1 {
+			t.Fatalf("queued follow-up: %v %v", state.Queue, err)
+		}
+		return state.Queue[0]
+	}
+	row := read()
+	edit := contracts.EditQueuedMessage{ID: row.ID, SessionID: sessionID, Text: "Updated follow-up"}
+	for range 2 {
+		if err := host.client.SubmitWithID(ctx, "edit-once", edit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	changed := edit
+	changed.Text = "Conflicting follow-up"
+	if err := host.client.SubmitWithID(ctx, "edit-once", changed); err == nil {
+		t.Fatal("same operation ID accepted a different edit")
+	}
+	if err := host.client.SteerQueuedMessage(ctx, contracts.SteerQueuedMessage{ID: row.ID, SessionID: sessionID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := host.client.EditQueuedMessage(ctx, changed); err == nil {
+		t.Fatal("an active steering message remained editable")
+	}
+	if got := read(); got.ID != row.ID || got.SessionID != sessionID || !got.Steering() || got.Text != edit.Text {
+		t.Fatalf("unexpected steering message: %+v", got)
 	}
 }

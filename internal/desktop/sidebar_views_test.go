@@ -22,7 +22,7 @@ func createSidebarGroup(t *testing.T, a *App, title string) string {
 	for _, group := range before.SessionGroups {
 		seen[group.ID] = true
 	}
-	a.dispatch(contracts.Command{Kind: "group.create", Text: title})
+	a.dispatch(contracts.CreateGroup{Text: title})
 	snapshot, err := a.service.Snapshot(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -98,7 +98,7 @@ func TestSidebarGroupedViewKeepsManualGroups(t *testing.T) {
 		t.Fatal("group rename did not persist")
 	}
 	// Deleting the group returns its conversations to the ungrouped list.
-	a.dispatch(contracts.Command{Kind: "group.delete", ID: group})
+	a.dispatch(contracts.DeleteGroup{ID: group})
 	a.state.Settings.SidebarGrouping = "grouped"
 	rows = a.sidebarRows()
 	for _, row := range rows {
@@ -215,7 +215,7 @@ func TestSidebarGroupedDropResolvesDestinationGroup(t *testing.T) {
 	}
 	// The resolved commands move the conversation between groups for real.
 	if got, target, after, ok := a.sidebarGroupDrop(rows, indexOf(sessions[0].ID)); ok {
-		a.dispatch(contracts.Command{Kind: "session.reorder", Reorder: &contracts.ReorderInput{
+		a.dispatch(contracts.ReorderSession{Reorder: &contracts.ReorderInput{
 			GroupID: got, SourceID: sessions[2].ID, TargetID: target, After: after,
 		}})
 	}
@@ -244,7 +244,7 @@ func TestSidebarGroupedDropResolvesDestinationGroup(t *testing.T) {
 		t.Fatal("no ungrouped conversation row")
 	}
 	if got, target, after, ok := a.sidebarGroupDrop(rows, ungrouped); ok {
-		a.dispatch(contracts.Command{Kind: "session.reorder", Reorder: &contracts.ReorderInput{
+		a.dispatch(contracts.ReorderSession{Reorder: &contracts.ReorderInput{
 			GroupID: got, SourceID: sessions[2].ID, TargetID: target, After: after,
 		}})
 	}
@@ -292,7 +292,7 @@ func TestSidebarProjectDragReordersConversations(t *testing.T) {
 			settings := a.state.Settings
 			settings.SidebarGrouping = "project"
 			settings.Appearance.Mode = appearance
-			a.dispatch(contracts.Command{Kind: "settings.update", Settings: &settings})
+			a.dispatch(contracts.UpdateSettings{Settings: &settings})
 			var members []contracts.Session
 			for _, row := range a.sidebarRows() {
 				if row.Group == "project:"+a.projectID && row.Session.ID != "" {

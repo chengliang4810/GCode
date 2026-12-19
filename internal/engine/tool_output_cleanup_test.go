@@ -12,7 +12,7 @@ import (
 func TestToolOutputCleanupKeepsForkReferenceUntilLastHistoryIsDeleted(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	source := core.state.Sessions[0]
@@ -32,21 +32,21 @@ func TestToolOutputCleanupKeepsForkReferenceUntilLastHistoryIsDeleted(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.branch", ID: source.ID, Name: "fork"}); err != nil {
+	if err := core.ForkSession(t.Context(), contracts.ForkSession{Action: contracts.ForkBranch, SessionID: source.ID, Name: "fork"}); err != nil {
 		t.Fatal(err)
 	}
 	fork := core.state.Sessions[0]
 	if fork.ID == source.ID {
 		t.Fatal("fork not created")
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: source.ID}); err != nil {
+	if err := core.DeleteSession(t.Context(), contracts.DeleteSession{ID: source.ID}); err != nil {
 		t.Fatal(err)
 	}
 	waitSessionCleanup(t, core)
 	if data, err := os.ReadFile(path); err != nil || string(data) != "shared output" {
 		t.Fatalf("source deletion removed fork output: %q %v", data, err)
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: fork.ID}); err != nil {
+	if err := core.DeleteSession(t.Context(), contracts.DeleteSession{ID: fork.ID}); err != nil {
 		t.Fatal(err)
 	}
 	waitSessionCleanup(t, core)
@@ -58,7 +58,7 @@ func TestToolOutputCleanupKeepsForkReferenceUntilLastHistoryIsDeleted(t *testing
 func TestToolOutputCleanupRemovesOwnedOutputsAndKeepsUnknownFiles(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	session := core.state.Sessions[0]
@@ -80,7 +80,7 @@ func TestToolOutputCleanupRemovesOwnedOutputsAndKeepsUnknownFiles(t *testing.T) 
 	if err := os.WriteFile(unknown, []byte("keep"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: session.ID}); err != nil {
+	if err := core.DeleteSession(t.Context(), contracts.DeleteSession{ID: session.ID}); err != nil {
 		t.Fatal(err)
 	}
 	waitSessionCleanup(t, core)

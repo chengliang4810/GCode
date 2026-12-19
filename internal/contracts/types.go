@@ -625,35 +625,6 @@ type SessionUpdate struct {
 	ModelID        *string `json:"modelId,omitempty"`
 }
 
-// Command is a typed action envelope used by the application coordinator.
-type Command struct {
-	Automation      *Automation           `json:"automation,omitempty"`
-	QuestionAnswers []QuestionAnswer      `json:"questionAnswers,omitempty"`
-	Resource        *ResourceInput        `json:"resource,omitempty"`
-	Goal            *GoalInput            `json:"goal,omitempty"`
-	GoalEdit        *GoalEditInput        `json:"goalEdit,omitempty"`
-	Provider        *ProviderInput        `json:"provider,omitempty"`
-	Reorder         *ReorderInput         `json:"reorder,omitempty"`
-	RequestID       string                `json:"requestId,omitempty"`
-	Git             *GitRequest           `json:"git,omitempty"`
-	ProjectCreate   *ProjectCreate        `json:"projectCreate,omitempty"`
-	Adjustment      *BackgroundAdjustment `json:"adjustment,omitempty"`
-	TerminalSize    *TerminalSize         `json:"terminalSize,omitempty"`
-	Kind            string                `json:"kind"`
-	ID              string                `json:"id,omitempty"`
-	SessionID       string                `json:"sessionId,omitempty"`
-	ProjectID       string                `json:"projectId,omitempty"`
-	Text            string                `json:"text,omitempty"`
-	Name            string                `json:"name,omitempty"`
-	Path            string                `json:"path,omitempty"`
-	Enabled         bool                  `json:"enabled"`
-	Version         uint64                `json:"version,omitempty"`
-	Send            *SendRequest          `json:"send,omitempty"`
-	Settings        *Settings             `json:"settings,omitempty"`
-	Session         *SessionUpdate        `json:"session,omitempty"`
-	Checkout        *CheckoutPlan         `json:"checkout,omitempty"`
-}
-
 type TerminalSize struct {
 	Columns int `json:"columns"`
 	Rows    int `json:"rows"`
@@ -661,7 +632,7 @@ type TerminalSize struct {
 type Service interface {
 	Bootstrap(context.Context) (Snapshot, error)
 	Snapshot(context.Context, ...string) (Snapshot, error)
-	Execute(context.Context, Command) error
+	Mutations
 	Subscribe(context.Context, ...string) (<-chan Event, error)
 	Close() error
 }

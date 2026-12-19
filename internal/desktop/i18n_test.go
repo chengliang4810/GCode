@@ -66,20 +66,13 @@ func TestLanguageDefaultsAndSwitchesWithoutRestart(t *testing.T) {
 	}
 }
 
-type failingLanguageService struct{ contracts.Service }
-
-func (s failingLanguageService) Execute(ctx context.Context, command contracts.Command) error {
-	if command.Kind == "settings.update" {
-		return errors.New("settings unavailable")
-	}
-	return s.Service.Execute(ctx, command)
-}
-
 func TestLanguageSaveFailureRestoresRenderAndWorkspace(t *testing.T) {
 	a := testApp(t)
-	a.service = failingLanguageService{a.service}
+	holdDesktopJobs(t, a)
 	a.state.Settings.General.Language = i18n.Chinese
 	a.saveSettings()
+	finishQueued[contracts.UpdateSettings](t, a, errors.New("settings unavailable"))
+	a.jobs = nil
 	a.OpenRoute("settings/General")
 	tt := ui.NewTester(a.View, 1320, 1000)
 	if a.state.Settings.General.Language != i18n.English || !tt.HasText("General") {

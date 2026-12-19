@@ -217,7 +217,7 @@ func (e *Engine) projectForGitLocked(scope contracts.RepoRefScope) (contracts.Pr
 	return contracts.Project{}, errors.New("repository does not match the selected project")
 }
 
-func (e *Engine) gitCommand(ctx context.Context, command contracts.Command) error {
+func (e *Engine) gitCommand(ctx context.Context, command contracts.ChangeGitRef) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if err := e.checkLocked(ctx); err != nil {
@@ -241,7 +241,7 @@ func (e *Engine) gitCommand(ctx context.Context, command contracts.Command) erro
 			return errors.New("repository operation is already running")
 		}
 	}
-	switching := command.Kind == "git.ref.switch"
+	switching := command.Action == contracts.GitSwitchRef
 	if switching {
 		if e.checkoutProjects[project.ID] != 0 {
 			return errors.New("wait for checkout preparation to finish before switching branches")
@@ -319,16 +319,13 @@ func sourceContext(repo *gitRepository, cwd, treeID string) *contracts.Conversat
 // the service caller's worker, outside the state mutex, then creates the
 // conversation under that mutex. The new conversation is a top-level one, so a
 // failed creation must release the checkout it never accepted.
-func (e *Engine) branchCheckout(ctx context.Context, command contracts.Command) error {
+func (e *Engine) branchCheckout(ctx context.Context, command contracts.ForkSession) error {
 	e.mu.Lock()
 	if err := e.checkLocked(ctx); err != nil {
 		e.mu.Unlock()
 		return err
 	}
 	parentID := command.SessionID
-	if parentID == "" {
-		parentID = command.ID
-	}
 	index := e.sessionIndex(parentID)
 	if index < 0 {
 		e.mu.Unlock()
@@ -400,7 +397,7 @@ func (e *Engine) branchCheckout(ctx context.Context, command contracts.Command) 
 	}
 	checkout.projectID, checkout.projectPath = project.ID, project.Path
 	checkout.setStorageRoot(storageRootID)
-	if err := e.executeCommand(jobCtx, command, checkout); err != nil {
+	if err := e.forkSession(jobCtx, command, checkout); err != nil {
 		return errors.Join(err, cleanupUnacceptedCheckout(checkout))
 	}
 	if checkout.owned && !checkout.accepted {
@@ -411,7 +408,7 @@ func (e *Engine) branchCheckout(ctx context.Context, command contracts.Command) 
 
 // Checkout preparation runs on the service caller's worker, outside the state
 // mutex. The UI still communicates with this core using typed Go commands.
-func (e *Engine) checkoutSend(ctx context.Context, command contracts.Command) error {
+func (e *Engine) checkoutSend(ctx context.Context, command contracts.SendMessage) error {
 	e.mu.Lock()
 	if err := e.checkLocked(ctx); err != nil {
 		e.mu.Unlock()
@@ -431,7 +428,7 @@ func (e *Engine) checkoutSend(ctx context.Context, command contracts.Command) er
 	if project.ID == "" {
 		e.mu.Unlock()
 		if projectID == "" && command.Send.Checkout.Kind == contracts.CheckoutCurrent && command.Send.Checkout.Branch == "" {
-			return e.executeCommand(ctx, command, nil)
+			return e.sendMessage(ctx, command, nil)
 		}
 		return errors.New("choose a project before selecting a checkout")
 	}
@@ -547,7 +544,7 @@ func (e *Engine) checkoutSend(ctx context.Context, command contracts.Command) er
 	checkout.projectID, checkout.projectPath = project.ID, project.Path
 	checkout.setStorageRoot(storageRootID)
 	checkout.prompt, checkout.input = prompt, &input
-	if err := e.executeCommand(jobCtx, command, checkout); err != nil {
+	if err := e.sendMessage(jobCtx, command, checkout); err != nil {
 		return errors.Join(err, cleanupUnacceptedCheckout(checkout))
 	}
 	// A non-run command cannot silently consume a newly created checkout.

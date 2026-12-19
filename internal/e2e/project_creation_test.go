@@ -97,7 +97,7 @@ func TestDesktopLocalProjectCreationWithIgnoredArtifacts(t *testing.T) {
 		t.Fatal(err)
 	}
 	projectID := loaded.Projects[0].ID
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", Name: "File tree", ProjectID: projectID}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{Name: "File tree", ProjectID: projectID}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err := core.Snapshot(t.Context())

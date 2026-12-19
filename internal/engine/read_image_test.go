@@ -70,18 +70,18 @@ func TestReadImagesReachEveryProtocolAndSurviveRestart(t *testing.T) {
 				Models: []model.Model{{ID: "vision"}},
 			}
 			ctx := context.Background()
-			if err := core.Execute(ctx, contracts.Command{
-				Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider},
+			if err := core.SaveProvider(ctx, contracts.SaveProvider{
+				Provider: &contracts.ProviderInput{Provider: provider},
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if err := core.Execute(ctx, contracts.Command{
-				Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Images"},
+			if err := core.CreateProject(ctx, contracts.CreateProject{
+				ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Images"},
 			}); err != nil {
 				t.Fatal(err)
 			}
 			before, _ := core.Snapshot(ctx)
-			if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+			if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
 				ProjectID: before.Projects[0].ID, ModelID: "images/vision", Text: "Read the local photo and note",
 			}}); err != nil {
 				t.Fatal(err)
@@ -123,7 +123,7 @@ func TestReadImagesReachEveryProtocolAndSurviveRestart(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+			if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
 				SessionID: sid, Text: "Look at that image again",
 			}}); err != nil {
 				t.Fatal(err)
@@ -180,10 +180,10 @@ func TestImageAttachmentsBoundWirePayloadAndDeduplicateAcrossRestart(t *testing.
 			defer func() { _ = core.Close() }()
 			provider := model.Provider{ID: "images", Name: "Image fixture", Protocol: protocol, BaseURL: fixture.URL,
 				Models: []model.Model{{ID: "vision"}}}
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
+			if err := core.SaveProvider(t.Context(), contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
 				t.Fatal(err)
 			}
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Images"}}); err != nil {
+			if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Images"}}); err != nil {
 				t.Fatal(err)
 			}
 			attachments, err := core.ImportAttachments(t.Context(), contracts.AttachmentImportRequest{Paths: []string{path}})
@@ -191,7 +191,7 @@ func TestImageAttachmentsBoundWirePayloadAndDeduplicateAcrossRestart(t *testing.
 				t.Fatal(err)
 			}
 			snapshot, _ := core.Snapshot(t.Context())
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+			if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
 				ProjectID: snapshot.Projects[0].ID, ModelID: "images/vision", Text: "Read the photo and note",
 				Attachments: append(attachments, attachments...),
 			}}); err != nil {
@@ -251,7 +251,7 @@ func TestImageAttachmentsBoundWirePayloadAndDeduplicateAcrossRestart(t *testing.
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+			if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
 				SessionID: sid, Text: "Inspect the attached image again", Attachments: attachments,
 			}}); err != nil {
 				t.Fatal(err)

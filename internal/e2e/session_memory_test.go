@@ -29,7 +29,7 @@ func TestDesktopLocalLongSessionSwitch(t *testing.T) {
 	}
 	defer core.Close()
 	workspace := t.TempDir()
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace}}); err != nil {
+	if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace}}); err != nil {
 		t.Fatal(err)
 	}
 	projects, err := core.Snapshot(t.Context())
@@ -37,7 +37,7 @@ func TestDesktopLocalLongSessionSwitch(t *testing.T) {
 		t.Fatalf("project setup: %v", err)
 	}
 	for i := range 4 {
-		if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", ProjectID: projects.Projects[0].ID, Name: fmt.Sprintf("History %d", i)}); err != nil {
+		if err := core.CreateSession(t.Context(), contracts.CreateSession{ProjectID: projects.Projects[0].ID, Name: fmt.Sprintf("History %d", i)}); err != nil {
 			t.Fatal(err)
 		}
 	}

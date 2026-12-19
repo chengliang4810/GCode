@@ -47,7 +47,7 @@ func (a *App) editHook(hook *contracts.HookRule) {
 
 func (a *App) hookSettings() {
 	search := a.capabilityToolbar("Hooks", "Add hook", func() { a.editHook(nil) })
-	a.resourceDirectories(hookDirectory, search)
+	a.resourceDirectories(contracts.ToggleHookRoot, search)
 	ui.Dynamic(func() {
 		a.transcriptUpdates().Get()
 		query := search()
@@ -71,7 +71,7 @@ func (a *App) hookSettings() {
 				}
 				a.saveSettings()
 			}, func() {
-				a.confirmSettingsRemoval("hook", hook.ID, title)
+				a.confirmHookRemoval(hook.ID, title)
 			}, nil)
 		}
 		if found == 0 {

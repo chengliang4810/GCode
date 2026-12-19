@@ -25,7 +25,7 @@ type fileSubagentSettingsState struct {
 func (a *App) requestFileSubagents() {
 	state := &a.fileSubagentsUI
 	state.loaded, state.loading, state.projectID, state.loadErr = true, true, a.projectID, ""
-	a.dispatchWithResult(contracts.Command{Kind: "resource.fileAgents.list", ProjectID: a.projectID, SessionID: a.sessionID}, func(err error) bool {
+	a.dispatchWithResult(contracts.RefreshResources{Action: contracts.ListFileAgents, ProjectID: a.projectID, SessionID: a.sessionID}, func(err error) bool {
 		state.loading = false
 		if err != nil {
 			state.loadErr = a.t(err.Error())
@@ -211,7 +211,7 @@ func (a *App) saveFileSubagentModel() {
 	}
 	state.saving, state.error = true, ""
 	state.refresh()
-	a.dispatchWithResult(contracts.Command{Kind: "settings.update", Settings: &settings}, func(err error) bool {
+	a.dispatchWithResult(contracts.UpdateSettings{Settings: &settings}, func(err error) bool {
 		state.saving = false
 		if err != nil {
 			state.error = a.t(err.Error())

@@ -32,13 +32,13 @@ func TestDesktopLocalProjectConversationReorder(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = core.Close() })
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace}}); err != nil {
+			if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace}}); err != nil {
 				t.Fatal(err)
 			}
 			snapshot, _ := core.Snapshot(t.Context())
 			project := snapshot.Projects[0].ID
 			for _, name := range []string{"Conversation A", "Conversation B", "Conversation C"} {
-				if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", ProjectID: project, Name: name}); err != nil {
+				if err := core.CreateSession(t.Context(), contracts.CreateSession{ProjectID: project, Name: name}); err != nil {
 					t.Fatal(err)
 				}
 			}

@@ -115,7 +115,7 @@ func (a *App) userMessageEditor(m contracts.Message) {
 				}
 				s.requestID, s.err = rand.Text(), ""
 				a.publishTranscriptUpdates()
-				a.dispatch(contracts.Command{Kind: "message.send", ProjectID: session.ProjectID, Send: &contracts.SendRequest{
+				a.dispatch(contracts.SendMessage{ProjectID: session.ProjectID, Send: &contracts.SendRequest{
 					SessionID: s.session, ReplaceMessageID: s.message, Text: strings.TrimSpace(text), RequestID: s.requestID,
 					Attachments: slices.Clone(staged.Attachments),
 				}})

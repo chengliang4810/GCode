@@ -56,11 +56,11 @@ func TestDesktopLocalProjectNewConversation(t *testing.T) {
 				settings.SidebarWidth, settings.Appearance.FontSize = 264, 20
 			}
 			ctx := t.Context()
-			for _, command := range []contracts.Command{
-				{Kind: "settings.update", Settings: &settings},
-				{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{ID: "project", Name: "Project fixture", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "model"}}}}},
+			for _, command := range []contracts.Operation{
+				contracts.UpdateSettings{Settings: &settings},
+				contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: model.Provider{ID: "project", Name: "Project fixture", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "model"}}}}},
 			} {
-				if err := core.Execute(ctx, command); err != nil {
+				if err := command.Apply(ctx, core); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -72,7 +72,7 @@ func TestDesktopLocalProjectNewConversation(t *testing.T) {
 				if err := os.WriteFile(filepath.Join(directory, "marker.txt"), []byte(name), 0600); err != nil {
 					t.Fatal(err)
 				}
-				if err := core.Execute(ctx, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: directory, Name: name}}); err != nil {
+				if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: directory, Name: name}}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -84,7 +84,7 @@ func TestDesktopLocalProjectNewConversation(t *testing.T) {
 			for _, project := range snapshot.Projects {
 				projects[project.Name] = project
 			}
-			if err := core.Execute(ctx, contracts.Command{Kind: "session.create", ProjectID: projects["first-project"].ID, Name: "Existing conversation"}); err != nil {
+			if err := core.CreateSession(ctx, contracts.CreateSession{ProjectID: projects["first-project"].ID, Name: "Existing conversation"}); err != nil {
 				t.Fatal(err)
 			}
 			snapshot, err = core.Snapshot(ctx)
@@ -305,7 +305,7 @@ func TestDesktopLocalSidebarLayout(t *testing.T) {
 				settings.Appearance.FontSize = 20
 				settings.SidebarWidth = 264
 			}
-			if err := core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+			if err := core.UpdateSettings(context.Background(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 				t.Fatal(err)
 			}
 			for _, name := range []string{"first-project", "second-project", "third-project"} {
@@ -313,8 +313,8 @@ func TestDesktopLocalSidebarLayout(t *testing.T) {
 				if err := os.MkdirAll(path, 0700); err != nil {
 					t.Fatal(err)
 				}
-				if err := core.Execute(context.Background(), contracts.Command{
-					Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: path},
+				if err := core.CreateProject(context.Background(), contracts.CreateProject{
+					ProjectCreate: &contracts.ProjectCreate{Path: path},
 				}); err != nil {
 					t.Fatal(err)
 				}
@@ -332,8 +332,8 @@ func TestDesktopLocalSidebarLayout(t *testing.T) {
 				if i == 9 {
 					projectID, title = "", "独立对话"
 				}
-				if err := core.Execute(context.Background(), contracts.Command{
-					Kind: "session.create", Name: title, ProjectID: projectID,
+				if err := core.CreateSession(context.Background(), contracts.CreateSession{
+					Name: title, ProjectID: projectID,
 				}); err != nil {
 					t.Fatal(err)
 				}

@@ -47,7 +47,7 @@ func TestRealCoreSubscriptionAppliesStreamingDeltas(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	config := model.Provider{ID: "delta", Name: "Streaming fixture", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "model"}}}
-	if err := core.Execute(ctx, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
+	if err := core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
 		t.Fatal(err)
 	}
 	state, err := core.Snapshot(ctx)
@@ -56,10 +56,10 @@ func TestRealCoreSubscriptionAppliesStreamingDeltas(t *testing.T) {
 	}
 	settings := state.Settings
 	settings.General.ThreadNamingModel = "first-message"
-	if err := core.Execute(ctx, contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+	if err := core.UpdateSettings(ctx, contracts.UpdateSettings{Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.create", Name: "delta fixture"}); err != nil {
+	if err := core.CreateSession(ctx, contracts.CreateSession{Name: "delta fixture"}); err != nil {
 		t.Fatal(err)
 	}
 	state, err = core.Snapshot(ctx)
@@ -79,7 +79,7 @@ func TestRealCoreSubscriptionAppliesStreamingDeltas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: sessionID, Text: "stream", ModelID: "delta/model"}}); err != nil {
+	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{SessionID: sessionID, Text: "stream", ModelID: "delta/model"}}); err != nil {
 		t.Fatal(err)
 	}
 	var deltas strings.Builder

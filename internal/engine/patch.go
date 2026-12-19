@@ -57,12 +57,17 @@ var (
 
 var patchDomainTable = buildPatchDomainTable()
 
-// buildPatchDomainTable merges the event-only domains with the command event
-// domains from contracts.CommandSpecs: session.created/forked/edited/deleted,
-// session.groups.changed, queue.changed, settings.changed and device.changed
-// are owned by the command table and must not be listed again here.
 func buildPatchDomainTable() map[string][]contracts.PatchDomain {
 	table := map[string][]contracts.PatchDomain{
+		"session.created":        patchSessions,
+		"session.forked":         {contracts.DomainSessions, contracts.DomainMessages},
+		"session.edited":         {contracts.DomainSessions, contracts.DomainQueue},
+		"session.deleted":        {contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns, contracts.DomainChanges, contracts.DomainQueue},
+		"session.groups.changed": {contracts.DomainSessionGroups, contracts.DomainSessions},
+		"queue.changed":          {contracts.DomainQueue, contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns},
+		"settings.changed":       {contracts.DomainSettings},
+		"device.changed":         {contracts.DomainDevices},
+
 		// 一轮对话的骨架：run 记录与会话状态，统计摘要随 Runs.Summary 一起变。
 		"run.started":  patchRuns,
 		"run.finished": patchRuns,
@@ -149,15 +154,6 @@ func buildPatchDomainTable() map[string][]contracts.PatchDomain {
 		// 编码器只在回放验证通过时发送条目增量。
 		"project.files.changed": []contracts.PatchDomain{contracts.DomainProjects, contracts.DomainFiles, contracts.DomainRepoRefs},
 	}
-	for _, spec := range contracts.CommandSpecs() {
-		if spec.Event == "" || len(spec.Domains) == 0 {
-			continue
-		}
-		if existing, ok := table[spec.Event]; ok && !slices.Equal(existing, spec.Domains) {
-			panic("conflicting patch domains for command event " + spec.Event)
-		}
-		table[spec.Event] = slices.Clone(spec.Domains)
-	}
 	return table
 }
 
@@ -178,12 +174,12 @@ func buildPatchDomainTable() map[string][]contracts.PatchDomain {
 // position:"head"（契约见 contracts.PatchPositionHead）。已有 id 仍然原地覆盖，
 // 位置只描述新行，因此给这一行声明"head"不会挪动任何既有会话。
 // 为什么 `session.edited` 的 reorder 分支仍然整域：见 commands.go 的
-// publishCommandChangedLocked——重排会重写整组每一行的 GroupID/GroupOrder，而
+// mutation.commit——重排会重写整组每一行的 GroupID/GroupOrder，而
 // `reorder` op（与 contracts.PatchOpReorder 同名同义）表达的是**整表排列**，两者互斥不能混发。已用
 // TestPatchReorderCannotExpressTheSessionReorderBranch 现场证伪，所以这里保留整域。
 var patchEntryOpKinds = map[string]patchEntryOpScope{
 	"session.created": {sessions: "新建会话只新增事件会话那一行，宿主把它插在首位（newSessionLocked）", sessionsPosition: contracts.PatchPositionHead},
-	"session.edited":  {sessions: "session.update / archive / acknowledge 只写事件会话那一行（reorder 分支整域，见 publishCommandChangedLocked）"},
+	"session.edited":  {sessions: "session.update / archive / acknowledge 只写事件会话那一行（reorder 分支整域，见 mutation.commit）"},
 	"session.updated": {sessions: "标题/分支/来源上下文只写事件会话那一行"},
 	"run.started": {
 		sessions: "会话状态进入 running，只写事件会话那一行",
@@ -251,7 +247,6 @@ var emptyPatchDomains = []contracts.PatchDomain{}
 // 区段确实没有变化（或只变了词汇表未覆盖的记账/统计），推进序号即可，
 // 不需要客户端重建任何区段。
 var patchEmptyDomains = map[string]string{
-	"skill.invoked":          "只带技能标识与所在插件，宿主状态未变",
 	"session.naming.failed":  "标题保持原样，只带失败文案",
 	"model.request.recorded": "只追加请求记账行（modelRequests 与 statistics 未进补丁词汇表）",
 	// 终端输入/清屏只写 PTY，元数据已落盘但快照区段没变。
@@ -268,11 +263,7 @@ var patchEmptyDomains = map[string]string{
 // patchSnapshotOnly 登记仍然发整份快照的种类与原因。这张表是**解释**，不是豁免：
 // 每个条目都必须指明未覆盖的快照区段。
 var patchSnapshotOnly = map[string]string{
-	// state.changed 只剩一个站点：executeCommand 的派发尾部里那些写不出域的
-	// 分支（供应商、文件树、会话存储重试）。其余 11 个历史站点已经各
-	// 自声明域（§3.5「每个 publishLocked 调用点显式声明 domains」），细节见
-	// publishCommandChangedLocked 的注释。
-	"state.changed": "remaining catch-all: the command-tail branches that write customProviders, the project file state or a reloaded body",
+	"state.changed": "provider changes, project files and reloaded session bodies span several snapshot sections",
 	// 用户资源（技能/命令/MCP 配置及测试状态）整段落在 UserResources 里，
 	// 该区段还没有补丁域（RM5 逐域水合时补）。
 	"user.resources.changed": "userResources has no patch domain",

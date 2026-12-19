@@ -68,7 +68,7 @@ func TestRemoteProviderConfigurationLifecycle(t *testing.T) {
 	config := model.Provider{ID: "parity", Name: "Fixture", Protocol: model.Chat, BaseURL: upstream.URL + "/v1", APIKey: key}
 	var version uint64
 	save := func(p model.Provider, preserve bool, client *Client) error {
-		return client.Execute(ctx, contracts.Command{Kind: "provider.save", Version: version, Provider: &contracts.ProviderInput{
+		return client.SaveProvider(ctx, contracts.SaveProvider{Version: version, Provider: &contracts.ProviderInput{
 			Provider: p, PreserveKey: preserve,
 		}})
 	}
@@ -107,8 +107,8 @@ func TestRemoteProviderConfigurationLifecycle(t *testing.T) {
 	if err := save(moved, true, admin); err == nil {
 		t.Fatal("host allowed the saved key to follow a changed endpoint")
 	}
-	for _, command := range []contracts.Command{{Kind: "provider.test", ID: "parity/selected/model"}, {Kind: "provider.models.fetch", ID: "parity"}} {
-		if err := admin.Execute(ctx, command); err != nil {
+	for _, command := range []contracts.Operation{contracts.TestProvider{ID: "parity/selected/model"}, contracts.FetchProviderModels{ID: "parity"}} {
+		if err := command.Apply(ctx, admin); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -133,12 +133,12 @@ func TestRemoteProviderConfigurationLifecycle(t *testing.T) {
 	if len(read(admin, true).Provider.Models) != 0 {
 		t.Fatal("removed model remains configured")
 	}
-	if err := admin.Execute(ctx, contracts.Command{Kind: "provider.delete", ID: config.ID, Version: version}); err == nil {
+	if err := admin.DeleteProvider(ctx, contracts.DeleteProvider{ID: config.ID, Version: version}); err == nil {
 		t.Fatal("stale delete removed the changed provider")
 	}
 	current := read(admin, true)
 	version = contracts.ProviderConfigurationVersion(current.Provider, current.HasAPIKey)
-	if err := admin.Execute(ctx, contracts.Command{Kind: "provider.delete", ID: config.ID, Version: version}); err != nil {
+	if err := admin.DeleteProvider(ctx, contracts.DeleteProvider{ID: config.ID, Version: version}); err != nil {
 		t.Fatal(err)
 	}
 	result, err := admin.ProviderConfigurations(ctx)

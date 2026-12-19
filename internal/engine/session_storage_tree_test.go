@@ -50,7 +50,7 @@ func TestSessionTreeMultipleBranchesSurviveRestart(t *testing.T) {
 	core := openStorageTestCore(t, home)
 	t.Cleanup(func() { _ = core.Close() })
 	ctx := t.Context()
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.create", Name: "original"}); err != nil {
+	if err := core.CreateSession(ctx, contracts.CreateSession{Name: "original"}); err != nil {
 		t.Fatal(err)
 	}
 	session := core.state.Sessions[0]
@@ -118,7 +118,7 @@ func TestSessionTreeUserNodeRetainsSummaryAndExcludesLaterExecution(t *testing.T
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
 	ctx := t.Context()
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(ctx, contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	session := core.state.Sessions[0]
@@ -156,7 +156,7 @@ func TestSessionTreeNavigationRollbackAndBusyState(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
 	ctx := t.Context()
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(ctx, contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	session := core.state.Sessions[0]
@@ -202,14 +202,14 @@ func TestSessionTreeSharedForkMetadataAndHiddenHistory(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
 	ctx := t.Context()
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(ctx, contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	parent := core.state.Sessions[0]
 	_, first := appendHistoryTurn(t, core, parent, "one", "previous")
 	_, last := appendHistoryTurn(t, core, parent, "two", "latest")
-	for _, kind := range []string{"session.branch", "session.sidechat"} {
-		if err := core.Execute(ctx, contracts.Command{Kind: kind, SessionID: parent.ID}); err != nil {
+	for _, kind := range []contracts.ForkSessionAction{contracts.ForkBranch, contracts.ForkSideChat} {
+		if err := core.ForkSession(ctx, contracts.ForkSession{Action: kind, SessionID: parent.ID}); err != nil {
 			t.Fatal(err)
 		}
 		child := core.state.Sessions[0]
@@ -245,7 +245,7 @@ func TestSessionTreeInactiveBranchResourcesRetainedUntilFinalDeletion(t *testing
 	t.Cleanup(func() { _ = core.Close() })
 	ctx := t.Context()
 	item := importCleanupAttachment(t, core)
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(ctx, contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	parent := core.state.Sessions[0]
@@ -268,7 +268,7 @@ func TestSessionTreeInactiveBranchResourcesRetainedUntilFinalDeletion(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.branch", SessionID: parent.ID}); err != nil {
+	if err := core.ForkSession(ctx, contracts.ForkSession{Action: contracts.ForkBranch, SessionID: parent.ID}); err != nil {
 		t.Fatal(err)
 	}
 	child := core.state.Sessions[0]
@@ -286,10 +286,10 @@ func TestSessionTreeInactiveBranchResourcesRetainedUntilFinalDeletion(t *testing
 		t.Fatal(err)
 	}
 	core = openStorageTestCore(t, home)
-	if err := core.Execute(ctx, contracts.Command{Kind: "attachment.release", ID: item.ID}); err != nil {
+	if err := core.ReleaseAttachment(ctx, contracts.ReleaseAttachment{ID: item.ID}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.delete", ID: parent.ID}); err != nil {
+	if err := core.DeleteSession(ctx, contracts.DeleteSession{ID: parent.ID}); err != nil {
 		t.Fatal(err)
 	}
 	waitSessionCleanup(t, core)
@@ -307,7 +307,7 @@ func TestSessionTreeInactiveBranchResourcesRetainedUntilFinalDeletion(t *testing
 	if err != nil || len(disk.History) != 3 || disk.History[2].OutputFile != output {
 		t.Fatal("reactivated branch did not restore files", err)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.delete", ID: child.ID}); err != nil {
+	if err := core.DeleteSession(ctx, contracts.DeleteSession{ID: child.ID}); err != nil {
 		t.Fatal(err)
 	}
 	waitSessionCleanup(t, core)

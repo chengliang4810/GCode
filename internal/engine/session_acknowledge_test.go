@@ -18,7 +18,7 @@ func TestSeenFailureReturnsTheSessionToIdle(t *testing.T) {
 		http.Error(w, "fixture failure", http.StatusBadRequest)
 	}))
 	ctx := context.Background()
-	if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{Text: "first", RequestID: "failure"}}); err != nil {
+	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{Text: "first", RequestID: "failure"}}); err != nil {
 		t.Fatal(err)
 	}
 	state, err := core.Snapshot(ctx)
@@ -30,7 +30,7 @@ func TestSeenFailureReturnsTheSessionToIdle(t *testing.T) {
 	if session := state.Sessions[0]; session.Status != contracts.Errored || session.LastOutcome != "failed" {
 		t.Fatalf("unseen failure = %s/%s", session.Status, session.LastOutcome)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.acknowledge", SessionID: sid}); err != nil {
+	if err := core.AcknowledgeSession(ctx, contracts.AcknowledgeSession{SessionID: sid}); err != nil {
 		t.Fatal(err)
 	}
 	state, err = core.Snapshot(ctx, sid)
@@ -46,10 +46,10 @@ func TestSeenFailureReturnsTheSessionToIdle(t *testing.T) {
 		t.Fatalf("a seen failure lost its edit anchor: runs=%+v", state.Runs)
 	}
 	// Reading a failure twice is harmless, an unknown session is not.
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.acknowledge", SessionID: sid}); err != nil {
+	if err := core.AcknowledgeSession(ctx, contracts.AcknowledgeSession{SessionID: sid}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.acknowledge", SessionID: "missing"}); err == nil {
+	if err := core.AcknowledgeSession(ctx, contracts.AcknowledgeSession{SessionID: "missing"}); err == nil {
 		t.Fatal("acknowledged an unknown session")
 	}
 }

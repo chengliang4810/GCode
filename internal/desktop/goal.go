@@ -80,7 +80,7 @@ func (a *App) goalUsageText(goal *contracts.SessionGoal) string {
 	return i18n.In(a.state.Settings.General.Language, "%s Token used", used)
 }
 
-func (a *App) updateGoal(command contracts.Command, editor *goalEditorState) {
+func (a *App) updateGoal(command contracts.UpdateGoal, editor *goalEditorState) {
 	id := command.SessionID
 	if a.closed || a.goalActions[id] {
 		return
@@ -92,7 +92,7 @@ func (a *App) updateGoal(command contracts.Command, editor *goalEditorState) {
 	a.publishTranscriptUpdates()
 	scope, generation := a.captureSessionScope()
 	a.backgroundTask(func() func() {
-		err := a.service.Execute(a.ctx, command)
+		err := a.service.UpdateGoal(a.ctx, command)
 		snapshot, snapshotErr := a.service.Snapshot(a.ctx, scope...)
 		return func() {
 			delete(a.goalActions, id)
@@ -215,17 +215,19 @@ func (a *App) drawGoalBanner(sessionID string, read func() contracts.Session) {
 				})
 				ui.Show(func() bool { return !read().Archived }, func() {
 					pending := a.goalPending(sessionID)
-					action := func(kind string) { a.updateGoal(contracts.Command{Kind: kind, SessionID: sessionID, ID: goalID}, nil) }
-					inlineIconButton("trash-bin-minimalistic", tr("Clear goal")).Key("goal-clear:" + sessionID).Disabled(pending).OnClick(func() { action("goal.clear") })
+					action := func(kind contracts.GoalAction) {
+						a.updateGoal(contracts.UpdateGoal{Action: kind, SessionID: sessionID, ID: goalID}, nil)
+					}
+					inlineIconButton("trash-bin-minimalistic", tr("Clear goal")).Key("goal-clear:" + sessionID).Disabled(pending).OnClick(func() { action(contracts.GoalClear) })
 					ui.DynamicOn(func() contracts.GoalStatus { return goal().Status }, func(status contracts.GoalStatus) {
 						switch status {
 						case contracts.GoalActive:
-							inlineIconButton("action-pause", tr("Pause goal")).Key("goal-toggle:" + sessionID).Disabled(pending).OnClick(func() { action("goal.pause") })
+							inlineIconButton("action-pause", tr("Pause goal")).Key("goal-toggle:" + sessionID).Disabled(pending).OnClick(func() { action(contracts.GoalPause) })
 						case contracts.GoalPaused, contracts.GoalBlocked, contracts.GoalUsageLimited:
 							inlineIconButton("action-play", tr("Resume goal")).Key("goal-toggle:" + sessionID).Disabled(func() bool {
 								s := read()
 								return pending() || s.PlanMode || s.Status == contracts.Working || s.Status == contracts.AwaitingInput
-							}).OnClick(func() { action("goal.resume") })
+							}).OnClick(func() { action(contracts.GoalResume) })
 						}
 					})
 					inlineIconButton("pen", tr("Edit goal")).Key("goal-edit:" + sessionID).Disabled(pending).OnClick(func() { a.openGoalEditor(sessionID) })

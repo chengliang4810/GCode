@@ -73,11 +73,11 @@ func TestDesktopLocalRepositoryRefsRefresh(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer core.Close()
-			for _, command := range []contracts.Command{
-				{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{ID: "refs", Name: "Refs fixture", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "model"}}}}},
-				{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: repository, Name: "Refs refresh"}},
+			for _, command := range []contracts.Operation{
+				contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: model.Provider{ID: "refs", Name: "Refs fixture", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "model"}}}}},
+				contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: repository, Name: "Refs refresh"}},
 			} {
-				if err := core.Execute(t.Context(), command); err != nil {
+				if err := command.Apply(t.Context(), core); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -87,7 +87,7 @@ func TestDesktopLocalRepositoryRefsRefresh(t *testing.T) {
 			}
 			project := snapshot.Projects[0]
 			scope := contracts.RepoRefScope{ProjectID: project.ID, TargetID: "local", RepoPath: repository}
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "git.refs.load", Git: &contracts.GitRequest{Scope: scope}}); err != nil {
+			if err := core.ChangeGitRef(t.Context(), contracts.ChangeGitRef{Action: contracts.GitListRefs, Git: &contracts.GitRequest{Scope: scope}}); err != nil {
 				t.Fatal(err)
 			}
 			deadline := time.Now().Add(stateTimeout)

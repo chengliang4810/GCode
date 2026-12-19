@@ -19,7 +19,7 @@ func TestSessionTreeRemotePagesAfterNavigation(t *testing.T) {
 	core := openStorageTestCore(t, home)
 	t.Cleanup(func() { _ = core.Close() })
 	ctx := t.Context()
-	if err := core.Execute(ctx, contracts.Command{Kind: "session.create"}); err != nil {
+	if err := core.CreateSession(ctx, contracts.CreateSession{}); err != nil {
 		t.Fatal(err)
 	}
 	session := core.state.Sessions[0]
@@ -139,7 +139,7 @@ func TestSessionTreeRemotePagesAfterNavigation(t *testing.T) {
 	if err := client.SwitchSessionNode(ctx, session.ID, ids[3]); !errors.Is(err, tree.ErrBusy) {
 		t.Fatal("navigation ignored a running background task", err)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "task.stop", ID: taskID, SessionID: session.ID}); err != nil {
+	if err := core.StopTask(ctx, contracts.StopTask{ID: taskID, SessionID: session.ID}); err != nil {
 		t.Fatal(err)
 	}
 	check(ids)

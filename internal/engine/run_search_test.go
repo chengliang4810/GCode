@@ -77,19 +77,19 @@ func TestEmbeddedRipgrepThroughThreeProtocols(t *testing.T) {
 				ID: "p", Name: "Custom", Protocol: protocol, BaseURL: server.URL,
 				Models: []model.Model{{ID: "m"}},
 			}
-			if err := core.Execute(ctx, contracts.Command{
-				Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider},
+			if err := core.SaveProvider(ctx, contracts.SaveProvider{
+				Provider: &contracts.ProviderInput{Provider: provider},
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if err := core.Execute(ctx, contracts.Command{
-				Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: root, Name: "Search fixture"},
+			if err := core.CreateProject(ctx, contracts.CreateProject{
+				ProjectCreate: &contracts.ProjectCreate{Path: root, Name: "Search fixture"},
 			}); err != nil {
 				t.Fatal(err)
 			}
 			before, _ := core.Snapshot(ctx)
-			if err := core.Execute(ctx, contracts.Command{
-				Kind: "message.send",
+			if err := core.SendMessage(ctx, contracts.SendMessage{
+
 				Send: &contracts.SendRequest{ProjectID: before.Projects[0].ID, ModelID: "p/m", Text: "search files"},
 			}); err != nil {
 				t.Fatal(err)
@@ -180,7 +180,7 @@ func TestWebSearchSurvivesSessionRuntimeToolSelection(t *testing.T) {
 			settings := state.Settings
 			settings.General.WebSearch.Enabled = enabled
 			settings.General.WebSearch.Endpoint = search.URL
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+			if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 				t.Fatal(err)
 			}
 			startSubagentParent(t, core)

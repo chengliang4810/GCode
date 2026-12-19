@@ -28,13 +28,13 @@ func TestDesktopLocalTranscriptScrollbarEdge(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer core.Close()
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", Name: "Scrollbar history"}); err != nil {
+			if err := core.CreateSession(t.Context(), contracts.CreateSession{Name: "Scrollbar history"}); err != nil {
 				t.Fatal(err)
 			}
 			state, _ := core.Snapshot(t.Context())
 			settings := state.Settings
 			settings.Appearance.ReduceMotion = true
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+			if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 				t.Fatal(err)
 			}
 			sessionID := state.Sessions[0].ID
