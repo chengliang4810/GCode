@@ -61,11 +61,11 @@ func TestEffectiveSubagentsIncludeBuiltinsAndOwnedOverrides(t *testing.T) {
 	}
 }
 
-func TestRetiredClaudeSubagentIsNotExposed(t *testing.T) {
-	configured := []SubagentProfile{{ID: "claude", Name: "General", Description: "Old built-in"}}
+func TestCustomSubagentUsesItsOwnName(t *testing.T) {
+	configured := []SubagentProfile{{ID: "claude", Name: "Custom", Description: "User profile"}}
 	profiles := EffectiveSubagentProfiles(configured)
-	if len(profiles) != 3 || IsBuiltinSubagent("claude") {
-		t.Fatalf("retired Claude subagent is still available: %+v", profiles)
+	if len(profiles) != len(DefaultSubagentProfiles())+1 || IsBuiltinSubagent("claude") {
+		t.Fatalf("custom ID should not be reserved: %+v", profiles)
 	}
 }
 

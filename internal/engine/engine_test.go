@@ -57,15 +57,15 @@ func TestRealProtocolToolLoopAndPersistentHistory(t *testing.T) {
 				}
 				w.Header().Set("Content-Type", "text/event-stream")
 				if calls.Add(1) == 1 {
-					arguments := `{"file_path":"answer.txt","content":"真实 Go 工具写入"}`
+					arguments := `{"path":"answer.txt","content":"真实 Go 工具写入"}`
 					switch protocol {
 					case model.Chat:
-						sendSSE(w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"reasoning_content": "tool-round-reasoning", "tool_calls": []any{map[string]any{"index": 0, "id": "write-1", "function": map[string]any{"name": "Write", "arguments": arguments}}}}, "finish_reason": "tool_calls"}}})
+						sendSSE(w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"reasoning_content": "tool-round-reasoning", "tool_calls": []any{map[string]any{"index": 0, "id": "write-1", "function": map[string]any{"name": "write", "arguments": arguments}}}}, "finish_reason": "tool_calls"}}})
 						fmt.Fprint(w, "data: [DONE]\n\n")
 					case model.Responses:
-						sendSSE(w, map[string]any{"type": "response.completed", "response": map[string]any{"status": "completed", "output": []any{map[string]any{"type": "function_call", "call_id": "write-1", "name": "Write", "arguments": arguments}}}})
+						sendSSE(w, map[string]any{"type": "response.completed", "response": map[string]any{"status": "completed", "output": []any{map[string]any{"type": "function_call", "call_id": "write-1", "name": "write", "arguments": arguments}}}})
 					case model.Messages:
-						sendSSE(w, map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "tool_use", "id": "write-1", "name": "Write", "input": map[string]any{}}})
+						sendSSE(w, map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "tool_use", "id": "write-1", "name": "write", "input": map[string]any{}}})
 						sendSSE(w, map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "input_json_delta", "partial_json": arguments}})
 						sendSSE(w, map[string]any{"type": "message_delta", "delta": map[string]any{"stop_reason": "tool_use"}})
 						sendSSE(w, map[string]any{"type": "message_stop"})

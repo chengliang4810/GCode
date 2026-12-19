@@ -35,7 +35,7 @@ func TestCacheStableToolOutputAndManualSummaryAcrossProtocols(t *testing.T) {
 					if step == 2 {
 						id = "second-read"
 					}
-					goalResponse(w, protocol, "", &model.Call{ID: id, Name: "Read", Arguments: `{"file_path":"large.txt","limit":2000}`}, true)
+					goalResponse(w, protocol, "", &model.Call{ID: id, Name: "read", Arguments: `{"path":"large.txt","limit":2000}`}, true)
 					return
 				}
 				goalResponse(w, protocol, "Done.", nil, true)

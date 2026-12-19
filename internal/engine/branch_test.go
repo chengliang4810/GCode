@@ -40,7 +40,7 @@ func TestBranchCopiesTranscriptAsTopLevelConversation(t *testing.T) {
 		{Role: "user", Text: "parent request", UserInput: true, InputIDs: []string{"parent-input"}},
 		{Role: "assistant", Calls: []model.Call{
 			{ID: "Parent_Todo", Name: "update_plan", Arguments: todoArgs},
-			{ID: "Stable_Call", Name: "Read", Arguments: `{"file_path":"proof.txt"}`},
+			{ID: "Stable_Call", Name: "read", Arguments: `{"path":"proof.txt"}`},
 		}},
 		{Role: "tool", CallID: "Parent_Todo", Text: "Parent task"},
 		{Role: "tool", CallID: "Stable_Call", Text: "parent proof"},

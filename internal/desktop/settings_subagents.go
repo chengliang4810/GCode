@@ -263,18 +263,11 @@ func (a *App) subagentSettingsForm() {
 				if all {
 					state.subagent.Tools = nil
 				} else {
-					state.subagent.Tools = []string{"Read", "ListDirectory", "Glob", "Grep"}
+					state.subagent.Tools = slices.Clone(customSubagentTools)
 				}
 			})
-			tools := []string{"Read", "ListDirectory", "Glob", "Grep", "Bash", "Write", "Edit", "AskUserQuestion"}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if contracts.IsReadOnlySubagent(state.subagent.ID) {
-				tools = tools[:4]
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(tr("This built-in agent can only inspect files.")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
-			}
 			ui.DynamicOn(defaults.Get, func(_ bool) {
-				for _, group := range [][]string{tools[:4], tools[4:]} {
+				for group := range slices.Chunk(customSubagentTools, 3) {
 					ui.Row().Style(s.Gap(12)).Children(func() {
 						for _, name := range group {
 							enabled := len(state.subagent.Tools) == 0 || slices.Contains(state.subagent.Tools, name)

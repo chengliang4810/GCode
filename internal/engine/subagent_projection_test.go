@@ -114,7 +114,7 @@ func TestFileSubagentProjectionRecoversConfiguredModel(t *testing.T) {
 	if recovered.ID == "" || recovered.FileModel == nil || recovered.FileModel.ModelID != "provider/model" || recovered.ModelStatus != contracts.SubagentModelStatusResolved {
 		t.Fatalf("provider model did not recover file declaration: %+v", recovered)
 	}
-	if filepath.Clean(recovered.SourcePath) != filepath.Join(project, ".agents", "agents", "review.md") {
+	if filepath.Clean(recovered.SourcePath) != filepath.Join(project, ".gcode", "agents", "review.md") {
 		t.Fatalf("project source path = %q", recovered.SourcePath)
 	}
 }

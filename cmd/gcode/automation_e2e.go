@@ -74,7 +74,7 @@ func captureLocalView(options desktopLaunch, path string, scale float32) error {
 		return err
 	}
 	defer store.Close()
-	core, err := engine.Open(engine.Options{Storage: store, LocalDesktop: true})
+	core, err := engine.Open(engine.Options{Storage: store})
 	if err != nil {
 		return err
 	}

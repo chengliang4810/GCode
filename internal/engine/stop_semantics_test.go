@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"gcode/internal/agent"
 	"net/http"
 	"net/http/httptest"
-	"sync/atomic"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -50,72 +52,35 @@ func waitRunSettled(t *testing.T, core *Engine, sessionID string) contracts.Snap
 	}
 }
 
-// openBlockedRunFixture starts a run whose first tool batch waits in a guard
-// until release is closed. The guard deliberately ignores cancellation: a tool
-// batch is drained before the run settles, which keeps stopping observable.
-func openBlockedRunFixture(t *testing.T, entered chan struct{}, release <-chan struct{}) (*Engine, string) {
+func startBlockingShell(t *testing.T) (*Engine, string) {
 	t.Helper()
-	var requests atomic.Int32
-	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		if requests.Add(1) == 1 {
-			sendSSE(w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": "stop-probe-1", "function": map[string]any{"name": "Bash", "arguments": `{"description":"Run test command","command":"true"}`}}}}, "finish_reason": "tool_calls"}}})
-			fmt.Fprint(w, "data: [DONE]\n\n")
-			return
-		}
-		sendSSE(w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": "done"}, "finish_reason": "stop"}}})
-		fmt.Fprint(w, "data: [DONE]\n\n")
+	cmd := "echo running > started; sleep 15"
+	if agent.DefaultShell() == "powershell" {
+		cmd = "Set-Content -LiteralPath started -Value running; Start-Sleep -Seconds 15"
+	}
+	args, err := json.Marshal(map[string]string{"command": cmd})
+	if err != nil {
+		t.Fatal(err)
+	}
+	core, workspace := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = stringMustRequest(t, r)
+		goalResponse(w, model.Chat, "", &model.Call{ID: "stop-probe", Name: "shell", Arguments: string(args)}, true)
 	}))
-	t.Cleanup(fixture.Close)
-	store, err := storage.Open(storage.Options{Home: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
+	sendGoal(t, core, "Test task cancellation")
+	state, _ := core.Snapshot(t.Context())
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if info, err := os.Stat(filepath.Join(workspace, "started")); err == nil && info.Size() > 0 {
+			return core, state.Sessions[0].ID
+		}
+		time.Sleep(15 * time.Millisecond)
 	}
-	core, err := openExecutionFixture(t, Options{
-		Storage: store,
-		ToolGuard: func(ctx context.Context, cwd, name string, args json.RawMessage) error {
-			if name != "Bash" {
-				return nil
-			}
-			select {
-			case entered <- struct{}{}:
-			default:
-			}
-			<-release
-			return nil
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = core.Close() })
-	ctx := context.Background()
-	config := model.Provider{ID: "p", Name: "P", Protocol: model.Chat, BaseURL: fixture.URL, Models: []model.Model{{ID: "m"}}}
-	if err := core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{Text: "run a tool", ModelID: "p/m"}}); err != nil {
-		t.Fatal(err)
-	}
-	state, err := core.Snapshot(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(state.Sessions) != 1 {
-		t.Fatalf("sessions = %+v", state.Sessions)
-	}
-	select {
-	case <-entered:
-	case <-time.After(20 * time.Second):
-		t.Fatal("the run never reached its tool batch")
-	}
-	return core, state.Sessions[0].ID
+	t.Fatal("shell did not create its marker")
+	return nil, ""
 }
 
 func TestStopSemanticsUserStopPublishesStoppingThenInterrupted(t *testing.T) {
-	entered := make(chan struct{}, 1)
-	release := make(chan struct{})
-	core, sid := openBlockedRunFixture(t, entered, release)
+	core, sid := startBlockingShell(t)
 	ctx := context.Background()
 	state, err := core.Snapshot(ctx, sid)
 	if err != nil {
@@ -124,21 +89,44 @@ func TestStopSemanticsUserStopPublishesStoppingThenInterrupted(t *testing.T) {
 	if run := runFor(state, sid); run == nil || run.Status != contracts.RunStatusRunning {
 		t.Fatalf("run before stop = %+v", state.Runs)
 	}
-	if err := core.StopMessage(ctx, contracts.StopMessage{SessionID: sid}); err != nil {
-		t.Fatal(err)
-	}
-	// The tool batch still holds the run open, so the request is observable.
-	state, err = core.Snapshot(ctx, sid)
+	events, err := core.Subscribe(t.Context(), sid)
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := runFor(state, sid)
-	if run == nil || run.Status != contracts.RunStatusStopping || run.FinishReason != contracts.FinishReasonUserStop {
-		t.Fatalf("run during stop = %+v, want stopping/userStop", state.Runs)
+	if err := core.StopMessage(ctx, contracts.StopMessage{SessionID: sid}); err != nil {
+		t.Fatal(err)
 	}
-	close(release)
+	timer := time.NewTimer(10 * time.Second)
+	defer timer.Stop()
+	var view contracts.Snapshot
+	for {
+		select {
+		case ev, ok := <-events:
+			if !ok {
+				t.Fatal("subscription closed")
+			}
+			if ev.Snapshot != nil {
+				view = *ev.Snapshot
+			}
+			if ev.Patch != nil {
+				if _, err := contracts.ApplyPatch(&view, *ev.Patch); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if ev.Kind != "run.stopping" {
+				continue
+			}
+			run := runFor(view, sid)
+			if run == nil || run.Status != contracts.RunStatusStopping || run.FinishReason != contracts.FinishReasonUserStop {
+				t.Fatalf("stop event missing stopping status: %v", run)
+			}
+		case <-timer.C:
+			t.Fatal("no stop event")
+		}
+		break
+	}
 	state = waitRunSettled(t, core, sid)
-	run = runFor(state, sid)
+	run := runFor(state, sid)
 	if run == nil || run.Status != contracts.RunStatusInterrupted || run.FinishReason != contracts.FinishReasonUserStop {
 		t.Fatalf("run after stop = %+v, want interrupted/userStop", state.Runs)
 	}
@@ -150,15 +138,12 @@ func TestStopSemanticsUserStopPublishesStoppingThenInterrupted(t *testing.T) {
 }
 
 func TestStopSemanticsOtherCancellationRecordsCanceled(t *testing.T) {
-	entered := make(chan struct{}, 1)
-	release := make(chan struct{})
-	core, sid := openBlockedRunFixture(t, entered, release)
+	core, sid := startBlockingShell(t)
 	ctx := context.Background()
 	// Archiving cancels the live run without a user stop request.
 	if err := core.ArchiveSession(ctx, contracts.ArchiveSession{ID: sid, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
-	close(release)
 	state := waitRunSettled(t, core, sid)
 	run := runFor(state, sid)
 	if run == nil || run.Status != contracts.RunStatusInterrupted || run.FinishReason != contracts.FinishReasonCanceled {

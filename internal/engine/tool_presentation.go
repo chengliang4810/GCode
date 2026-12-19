@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/session/delegation"
 	"gcode/internal/session/progress"
 	"strings"
 	"time"
@@ -17,17 +18,18 @@ func toolPresentation(call model.Call, path string, started time.Time) contracts
 		Args: call.Arguments, Path: path, Status: "running", StartedAt: started,
 	}
 	var args struct {
-		Command     string `json:"command"`
-		TaskID      string `json:"task_id"`
-		Path        string `json:"path"`
-		Description string `json:"description"`
-		Query       string `json:"query"`
-		URL         string `json:"url"`
-		Prompt      string `json:"prompt"`
-		AgentType   string `json:"subagent_type"`
-		Status      string `json:"status"`
-		Objective   string `json:"objective"`
-		Cursor      string `json:"cursor"`
+		Command     string                  `json:"command"`
+		TaskID      string                  `json:"task_id"`
+		Path        string                  `json:"path"`
+		Description string                  `json:"description"`
+		Query       string                  `json:"query"`
+		URL         string                  `json:"url"`
+		Task        string                  `json:"task"`
+		AgentType   string                  `json:"agent"`
+		Tasks       []delegation.Assignment `json:"tasks"`
+		Status      string                  `json:"status"`
+		Objective   string                  `json:"objective"`
+		Cursor      string                  `json:"cursor"`
 	}
 	if json.Unmarshal([]byte(call.Arguments), &args) != nil {
 		if tool.Kind != contracts.ToolGoalCreate {
@@ -45,9 +47,13 @@ func toolPresentation(call model.Call, path string, started time.Time) contracts
 		// 注册表补；补不到就留空，界面不拿编号顶替名字。
 		tool.TaskID = args.TaskID
 	case contracts.ToolAgent:
-		tool.Summary, tool.Command = args.Description, args.Prompt
-		if tool.Summary == "" {
-			tool.Summary = args.AgentType
+		tool.Summary, tool.Command = args.AgentType, args.Task
+		if len(args.Tasks) > 0 {
+			agents := make([]string, 0, len(args.Tasks))
+			for _, task := range args.Tasks {
+				agents = append(agents, task.Agent)
+			}
+			tool.Summary = strings.Join(agents, ", ")
 		}
 	case contracts.ToolGoalRead:
 		tool.Summary = ""

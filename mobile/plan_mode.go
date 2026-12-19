@@ -155,7 +155,7 @@ func (a *app) exportMobilePlan() {
 		return err
 	}, func() {
 		r.exporting.Set(false)
-		a.notice = a.t("Plan saved") + " · " + path
+		a.notice = a.t("Plan saved") + " — " + path
 		r.open.Set(false)
 	})
 }

@@ -24,7 +24,7 @@ func TestBuiltinSubagentExecutesAfterReopeningWithNoSavedProfiles(t *testing.T) 
 		isParent := false
 		for _, raw := range body["tools"].([]any) {
 			function := raw.(map[string]any)["function"].(map[string]any)
-			if function["name"] == "Agent" {
+			if function["name"] == "subagent" {
 				isParent = true
 			}
 		}
@@ -39,7 +39,7 @@ func TestBuiltinSubagentExecutesAfterReopeningWithNoSavedProfiles(t *testing.T) 
 				if strings.Contains(string(schema), `"claude"`) {
 					t.Error("retired built-in is still in the tool schema")
 				}
-				subagentCall(w, `{"description":"Investigate files","prompt":"Report the evidence.","subagent_type":"Explore"}`)
+				subagentCall(w, `{"agent":"Explore","task":"Report the evidence."}`)
 				return
 			}
 			subagentText(w, model.Chat, "Parent received evidence.")
@@ -49,11 +49,9 @@ func TestBuiltinSubagentExecutesAfterReopeningWithNoSavedProfiles(t *testing.T) 
 		if body["model"] != "parent-model" {
 			t.Error("built-in did not inherit its parent model")
 		}
-		for _, raw := range body["tools"].([]any) {
-			name := raw.(map[string]any)["function"].(map[string]any)["name"].(string)
-			if !slices.Contains([]string{"Read", "ListDirectory", "Glob", "Grep"}, name) {
-				t.Errorf("Explore exposes unavailable tool %s", name)
-			}
+		encoded, _ := json.Marshal(body)
+		if !strings.Contains(string(encoded), "Read only.") || !strings.Contains(string(encoded), `"name":"shell"`) || strings.Contains(string(encoded), `"name":"subagent"`) {
+			t.Error("Explore must use read-only instructions, with shell access and no nested delegation")
 		}
 		subagentText(w, model.Chat, "Built-in investigation complete.")
 	}))
@@ -101,13 +99,13 @@ func TestSubagentSettingsControlActualInstructionsToolsAndAvailability(t *testin
 		}
 		if parentCalls.Add(1) == 1 {
 			schema := delegationSchema(t, body)
-			types := schema["properties"].(map[string]any)["subagent_type"].(map[string]any)["enum"].([]any)
+			types := schema["properties"].(map[string]any)["agent"].(map[string]any)["enum"].([]any)
 			for _, value := range types {
 				if value == "disabled-worker" {
 					t.Error("disabled subagent was advertised")
 				}
 			}
-			subagentCall(w, `{"description":"Read evidence","prompt":"Read evidence.txt","subagent_type":"worker"}`)
+			subagentCall(w, `{"agent":"worker","task":"Read evidence.txt"}`)
 		} else {
 			subagentText(w, model.Chat, "Reviewed child evidence.")
 		}
@@ -125,11 +123,11 @@ func TestSubagentSettingsControlActualInstructionsToolsAndAvailability(t *testin
 			function := raw.(map[string]any)["function"].(map[string]any)
 			names = append(names, function["name"].(string))
 		}
-		if !slices.Equal(names, []string{"Read"}) {
+		if !slices.Equal(names, []string{"read"}) {
 			t.Errorf("subagent ignored its tool selection: %v", names)
 		}
 		if childCalls.Add(1) == 1 {
-			subagentWireCall(w, model.Chat, "Read", `{"file_path":"evidence.txt"}`)
+			subagentWireCall(w, model.Chat, "read", `{"path":"evidence.txt"}`)
 		} else {
 			if !strings.Contains(string(encoded), "ACTUAL FILE EVIDENCE") {
 				t.Error("selected read tool did not execute")
@@ -149,7 +147,7 @@ func TestSubagentSettingsControlActualInstructionsToolsAndAvailability(t *testin
 	state.Settings.Subagents = []contracts.SubagentProfile{
 		{ID: "disabled-worker", Name: "Disabled", Description: "Unavailable", Disabled: true},
 		{
-			ID: "worker", Name: "Worker", Description: "Read evidence", Tools: []string{"Read"}, SkipProjectInstructions: true,
+			ID: "worker", Name: "Worker", Description: "Read evidence", Tools: []string{"read"}, SkipProjectInstructions: true,
 			Model: &contracts.ModelSelection{ModelID: "child/child-model", Reasoning: "Low"},
 		},
 	}
@@ -163,13 +161,13 @@ func TestSubagentSettingsControlActualInstructionsToolsAndAvailability(t *testin
 	}
 }
 
-func TestFileSubagentOmitClaudeMdControlsStartupInstructions(t *testing.T) {
+func TestFileSubagentProjectInstructions(t *testing.T) {
 	for _, tc := range []struct {
 		name, directory, field string
 		omit                   bool
 	}{
-		{name: "Claude project file", directory: ".claude/agents", field: "omitClaudeMd: true\n", omit: true},
-		{name: "GCode project file", directory: ".agents/agents", field: "omitClaudeMd: false\n"},
+		{name: "Local agent skipping instructions", directory: ".gcode/agents", field: "skipProjectInstructions: true\n", omit: true},
+		{name: "GCode project file", directory: ".gcode/agents", field: "skipProjectInstructions: false\n"},
 		{name: "global default", directory: "agents"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -189,7 +187,7 @@ func TestFileSubagentOmitClaudeMdControlsStartupInstructions(t *testing.T) {
 				if isChild {
 					childCalls.Add(1)
 				} else if parentCalls.Add(1) == 1 {
-					subagentCall(w, `{"description":"Review evidence","prompt":"Review the evidence","subagent_type":"file-reviewer"}`)
+					subagentCall(w, `{"agent":"file-reviewer","task":"Review the evidence"}`)
 					return
 				}
 				subagentText(w, model.Chat, "Review done.")

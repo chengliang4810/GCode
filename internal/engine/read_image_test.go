@@ -216,7 +216,7 @@ func TestImageAttachmentsBoundWirePayloadAndDeduplicateAcrossRestart(t *testing.
 					prepared = picture
 				}
 			}
-			if prepared.Width != 2048 || prepared.Height != 32 || len(prepared.Data) > 4<<20 {
+			if prepared.Width != 2000 || prepared.Height != 31 || len(prepared.Data) > 4<<20 {
 				t.Fatal("attachment did not use bounded model representation")
 			}
 			assertWireImage := func(body []byte) {
@@ -269,8 +269,8 @@ func TestImageAttachmentsBoundWirePayloadAndDeduplicateAcrossRestart(t *testing.
 
 func sendImageReadCalls(w http.ResponseWriter, protocol model.Protocol) {
 	calls := []model.Call{
-		{ID: "photo-call", Name: "Read", Arguments: `{"file_path":"photo.png"}`},
-		{ID: "text-call", Name: "Read", Arguments: `{"file_path":"note.txt"}`},
+		{ID: "photo-call", Name: "read", Arguments: `{"path":"photo.png"}`},
+		{ID: "text-call", Name: "read", Arguments: `{"path":"note.txt"}`},
 	}
 	switch protocol {
 	case model.Chat:

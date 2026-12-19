@@ -299,7 +299,7 @@ func TestSubagentUserControlsPersist(t *testing.T) {
 	profile := app.state.Settings.Subagents[0]
 	app.editSubagent(&profile)
 	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.subagentSettings() }, 1000, 1200)
-	for _, label := range []string{"Use project instructions", "All default tools", "Available tools Read"} {
+	for _, label := range []string{"Use project instructions", "All default tools", "Available tools read"} {
 		if err := tt.Click(label); err != nil {
 			t.Fatal(err)
 		}
@@ -312,7 +312,7 @@ func TestSubagentUserControlsPersist(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := snapshot.Settings.Subagents[0]
-	if !got.SkipProjectInstructions || !slices.Equal(got.Tools, []string{"ListDirectory", "Glob", "Grep"}) {
+	if !got.SkipProjectInstructions || !slices.Equal(got.Tools, customSubagentTools[1:]) {
 		t.Fatalf("subagent controls not saved: %+v", got)
 	}
 	if err := tt.Click("Enable " + profile.ID); err != nil {

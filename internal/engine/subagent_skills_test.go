@@ -25,7 +25,7 @@ func TestSubagentDiscoversSkillsWithoutPreloadingTheirBodies(t *testing.T) {
 		if strings.Contains(messages, "FILE_AGENT_PROMPT") {
 			childCalls.Add(1)
 		} else if parentCalls.Add(1) == 1 {
-			subagentCall(w, `{"description":"Project review","prompt":"Review findings","subagent_type":"file-reviewer"}`)
+			subagentCall(w, `{"agent":"file-reviewer","task":"Review findings"}`)
 			return
 		}
 		subagentText(w, model.Chat, "Review done.")

@@ -24,10 +24,14 @@ func imageHash(image model.Image) string {
 // Decisions are made only for the new result. Searching the current context,
 // rather than an ever-growing read cache, makes dedup safe after compact/resume.
 func prepareToolResult(ctx context.Context, store func(context.Context, string) (string, error), history []model.Message, call model.Call, message model.Message) (model.Message, error) {
-	if !message.IsError && call.Name == "read" && message.OutputFile == "" && len(message.Images) == 0 {
-		key := resultHash(message.Text)
+	if !message.IsError && call.Name == "read" && (message.OutputFile == "" || message.ContentHash != "") && len(message.Images) == 0 {
+		key := message.ContentHash
+		if message.OutputFile == "" {
+			key = resultHash(message.Text)
+		}
 		for _, prior := range history {
 			if prior.Role == "tool" && !prior.IsError && prior.ContentHash == key {
+				message.ContentHash = ""
 				message.Text = "Identical read content is still available in tool result " + prior.CallID + "."
 				if prior.OutputFile != "" {
 					message.Text += "\nFull output: " + prior.OutputFile

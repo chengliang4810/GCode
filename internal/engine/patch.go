@@ -169,26 +169,15 @@ func buildPatchDomainTable() map[string][]contracts.PatchDomain {
 // 与“事件后的投影”逐字段比一遍。证不出来就不登记——退回整域只是字节代价，
 // 猜错是客户端状态错。
 //
-// sessionsPosition 是“新增行在宿主列表里的位置”这一条顺序声明：新建会话由宿主
-// 插在列表首位（commands.go 的 newSessionLocked），所以这些 kind 的 upsert 带
-// position:"head"（契约见 contracts.PatchPositionHead）。已有 id 仍然原地覆盖，
-// 位置只描述新行，因此给这一行声明"head"不会挪动任何既有会话。
-// 为什么 `session.edited` 的 reorder 分支仍然整域：见 commands.go 的
-// mutation.commit——重排会重写整组每一行的 GroupID/GroupOrder，而
-// `reorder` op（与 contracts.PatchOpReorder 同名同义）表达的是**整表排列**，两者互斥不能混发。已用
-// TestPatchReorderCannotExpressTheSessionReorderBranch 现场证伪，所以这里保留整域。
+// 新会话插在列表首位。已存在的会话按 ID 原地替换，避免更新时改变顺序。
+// 重排会改写整组的 GroupID 和 GroupOrder。仅传排列顺序会丢失行字段，因此发送完整会话列表。
 var patchEntryOpKinds = map[string]patchEntryOpScope{
 	"session.created": {sessions: "新建会话只新增事件会话那一行，宿主把它插在首位（newSessionLocked）", sessionsPosition: contracts.PatchPositionHead},
 	"session.edited":  {sessions: "session.update / archive / acknowledge 只写事件会话那一行（reorder 分支整域，见 mutation.commit）"},
 	"session.updated": {sessions: "标题/分支/来源上下文只写事件会话那一行"},
 	"run.started": {
 		sessions: "会话状态进入 running，只写事件会话那一行",
-		// 位置同样声明 head：一行会话第一次出现在客户端时，它一定是宿主刚建的，
-		// 而宿主的**每一条**创建路径都插在首位（commands.go 的 newSessionLocked、
-		// fork/sidechat 的 466 行、subagents.go 的子会话）。一次 message.send 或
-		// automation fire 会先发 run.started（startLocked）再发 session.created /
-		// automation.due，新行若在 run.started 这一帧按 tail 落地，客户端列表顺序会
-		// 永久与宿主错开。已有 id 仍然原地覆盖，位置不生效。
+		// run.started 有时先于 session.created 和 automation.due 到达。首帧就要把新会话放在首位。
 		sessionsPosition: contracts.PatchPositionHead,
 		// messages 不登记：编辑并重发被中断的回合会先截断正文
 		// （replaceInterruptedTurnLocked），只发 upsert 会把被删的旧消息留在客户端。

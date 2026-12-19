@@ -156,7 +156,7 @@ func (r *planReview) export() {
 		return err
 	}, func() {
 		r.exporting.Set(false)
-		a.notification(toastSuccess, a.t("Plan saved")+" · "+path)
+		a.notification(toastSuccess, a.t("Plan saved")+" — "+path)
 	})
 }
 

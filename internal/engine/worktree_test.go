@@ -29,7 +29,7 @@ func TestWorktreeDataDirectoryRealGitAndRestart(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	home := t.TempDir()
-	core := openRetentionHost(t, home, false)
+	core := openRetentionHost(t, home)
 	saveModelCheckConfig(t, core, modelCheckConfig(model.Chat, server.URL))
 	if err := core.CreateProject(context.Background(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
 		t.Fatal(err)
@@ -99,7 +99,7 @@ func TestWorktreeDataDirectoryRealGitAndRestart(t *testing.T) {
 	if err := core.Close(); err != nil {
 		t.Fatal(err)
 	}
-	reopened := openRetentionHost(t, home, false)
+	reopened := openRetentionHost(t, home)
 	restored, _ := reopened.Snapshot(context.Background())
 	if restored.Sessions[0].CWD != session.CWD || restored.Sessions[0].WorktreeID != session.WorktreeID ||
 		restored.Sessions[0].SourceContext.HeadSHA != session.SourceContext.HeadSHA {

@@ -110,7 +110,7 @@ func executeTools(ctx context.Context, options Options, tools map[string]Tool, c
 			}
 			toolCalls = append(toolCalls, HookToolCall{ToolName: call.Name, ToolInput: json.RawMessage(call.Arguments), ToolCallID: call.ID, ToolResponse: response})
 			message := model.Message{
-				Role: "tool", CallID: call.ID, Text: modelText, Images: output.Images, OutputFile: output.OutputFile, IsError: result.err != nil,
+				Role: "tool", CallID: call.ID, Text: modelText, ContentHash: output.ContentHash, Images: output.Images, OutputFile: output.OutputFile, IsError: result.err != nil,
 			}
 			if data, ok := output.Data.(map[string]any); ok && (call.Name == "shell" || call.Name == "subagent") {
 				message.BackgroundTaskID, _ = data["backgroundTaskId"].(string)

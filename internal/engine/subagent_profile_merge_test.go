@@ -124,7 +124,7 @@ func TestFileAgentModelDeclarationReportsIndependentFieldErrors(t *testing.T) {
 	}
 	component = readMarkdownAgent(t, "model: 12\neffort: false\n")
 	profile = markdownAgentProfile(component, contracts.SubagentProfileSourceProject)
-	if profile.Model != nil || profile.ModelError != "model: model declaration must be text; effort: effort declaration must be text" {
+	if profile.Model != nil || profile.ModelError != "model: declaration must be text; effort: declaration must be text" {
 		t.Fatalf("non-text declarations were not reported independently: %+v", profile)
 	}
 }

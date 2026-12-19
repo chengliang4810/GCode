@@ -32,7 +32,7 @@ func TestGitHistoryReadsCurrentCheckout(t *testing.T) {
 	if err := os.Mkdir(sub, 0700); err != nil {
 		t.Fatal(err)
 	}
-	core := openRetentionHost(t, t.TempDir(), false)
+	core := openRetentionHost(t, t.TempDir())
 	core.mu.Lock()
 	session := newTestSession(t, core, "", "History")
 	core.state.Sessions[core.sessionIndex(session.ID)].CWD = sub

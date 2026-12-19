@@ -24,21 +24,16 @@ import (
 )
 
 type Options struct {
-	LocalDesktop bool
-	ToolGuard    ToolGuard
-	Storage      *storage.Store
-	Client       *model.Client
-	Catalog      *modelcatalog.Cache
+	Storage *storage.Store
+	Client  *model.Client
+	Catalog *modelcatalog.Cache
 
 	// CredentialPaths lists deployment-specific files excluded from file reads.
 	CredentialPaths []string
 }
 
 type activeRun struct {
-	general          contracts.GeneralSettings
-	modelIntents     []subagentModelIntent
-	usedModelIntents map[subagentModelIntent]bool
-	modelDecision    contracts.SubagentModelDecision
+	general contracts.GeneralSettings
 
 	messageID       string
 	messageIndex    int
@@ -58,7 +53,6 @@ type activeRun struct {
 	outputFile      string
 	subagent        *subagentExecution
 	selection       contracts.ModelSelection
-	profiles        []contracts.SubagentProfile
 	providers       []model.Provider
 	model           model.Model
 	goal            goalScope
@@ -76,9 +70,7 @@ type Engine struct {
 	sessionCleanup        []sessionCleanup
 	cleanupDone           chan struct{}
 
-	localDesktop      bool
 	performance       enginePerformance
-	toolGuard         ToolGuard
 	instructionsMu    sync.Mutex
 	mu                stateMutex
 	storage           *storage.Store
@@ -171,7 +163,7 @@ func Open(options Options) (*Engine, error) {
 	if client == nil {
 		client = model.NewClient()
 	}
-	e := &Engine{toolGuard: options.ToolGuard, storage: options.Storage, client: client, runs: map[string]*activeRun{}, subs: map[uint64]chan contracts.Event{}, done: make(chan struct{}), history: map[string][]model.Message{}, context: map[string][]model.Message{}, terminals: map[string]*terminalhost.Session{}}
+	e := &Engine{storage: options.Storage, client: client, runs: map[string]*activeRun{}, subs: map[uint64]chan contracts.Event{}, done: make(chan struct{}), history: map[string][]model.Message{}, context: map[string][]model.Message{}, terminals: map[string]*terminalhost.Session{}}
 	for _, path := range options.CredentialPaths {
 		if path == "" {
 			continue
@@ -182,7 +174,6 @@ func Open(options Options) (*Engine, error) {
 		}
 		e.credentialPaths = append(e.credentialPaths, absolute)
 	}
-	e.localDesktop = options.LocalDesktop
 	e.prompts = map[string]model.Prompt{}
 	e.modelChecks, e.modelCheckResults = map[string]*modelCheckRun{}, map[string]contracts.ModelCheck{}
 	e.modelFetchRuns, e.modelFetchResults = map[string]*modelFetchRun{}, map[string]contracts.ModelFetch{}

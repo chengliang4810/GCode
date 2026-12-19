@@ -153,14 +153,14 @@ func (a *app) conversationTreePage(k tokens, session contracts.Session, online b
 			glyph = "git-branch"
 		}
 		if row.ID == state.leaf {
-			role = a.t("Current message") + " · " + role
+			role = a.t("Current message") + " — " + role
 		}
 		title := row.Text
 		if title == "" {
 			title = role
 		}
 		if !row.CreatedAt.IsZero() {
-			role += " · " + row.CreatedAt.Local().Format("01-02 15:04")
+			role += " — " + row.CreatedAt.Local().Format("01-02 15:04")
 		}
 		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 0, 0, float32(min(4, row.Depth))*k.GapSmall)).Children(func() {
 			cardRow(k, cardRowOptions{

@@ -164,3 +164,43 @@ func TestReadFullPageKeepsAllLinesAndUnannotatedOutput(t *testing.T) {
 		t.Fatalf("full output contains metadata or unrequested data: %v, bytes=%d", err, len(data))
 	}
 }
+
+func TestReadDeduplicatesIdenticalStreamsOnly(t *testing.T) {
+	dir := t.TempDir()
+	reader := readTool{openOutput: func() (io.WriteCloser, string, error) {
+		f, err := os.CreateTemp(dir, "page-")
+		if err != nil {
+			return nil, "", err
+		}
+		return f, f.Name(), nil
+	}}
+	var history []model.Message
+	for i, tail := range []string{"one", "two", "two"} {
+		content := strings.Repeat("0123456789\n", maxToolLines+1) + tail
+		if err := os.WriteFile(filepath.Join(dir, "data"), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		call := model.Call{ID: []string{"first", "second", "third"}[i], Name: "read", Arguments: `{"path":"data","limit":3000}`}
+		out, err := reader.Execute(t.Context(), dir, json.RawMessage(call.Arguments))
+		if err != nil {
+			t.Fatal(err)
+		}
+		full, err := os.ReadFile(out.OutputFile)
+		if err != nil || string(full) != content || out.ContentHash != resultHash(content) {
+			t.Fatalf("unexpected stream content on read %d: %v", i, err)
+		}
+		prepared, err := prepareToolResult(t.Context(), nil, history, call, model.Message{
+			Role: "tool", CallID: call.ID, Text: out.Text, OutputFile: out.OutputFile, ContentHash: out.ContentHash,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i < 2 && !strings.Contains(prepared.Text, "Complete output saved to:") {
+			t.Fatal("different suffixes must keep distinct results")
+		}
+		if i == 2 && !strings.Contains(prepared.Text, "tool result second") {
+			t.Fatal("duplicate full file was not recognized")
+		}
+		history = append(history, prepared)
+	}
+}

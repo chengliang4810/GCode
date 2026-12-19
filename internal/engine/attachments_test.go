@@ -62,10 +62,10 @@ func TestFileAttachmentsPassManagedPathsInsteadOfContents(t *testing.T) {
 			}
 			if test.name == "说明 文档.txt" {
 				for _, tool := range agent.CoreTools() {
-					if tool.Definition().Name != "Read" {
+					if tool.Definition().Name != "read" {
 						continue
 					}
-					output, err := tool.Execute(t.Context(), t.TempDir(), []byte(fmt.Sprintf(`{"file_path":%q}`, path)))
+					output, err := tool.Execute(t.Context(), t.TempDir(), []byte(fmt.Sprintf(`{"path":%q}`, path)))
 					if err != nil || !strings.Contains(output.Text, string(test.data)) {
 						t.Fatalf("agent Read could not use the attachment path: %+v, %v", output, err)
 					}

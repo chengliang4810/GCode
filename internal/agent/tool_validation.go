@@ -70,8 +70,6 @@ func compileToolSchema(name string, parameters map[string]any) (*jsonschema.Sche
 	return schema, nil
 }
 
-// PrepareToolArguments validates before any tool effect. Only Agent's explicitly
-// supported string booleans are normalized; other fields retain their JSON types.
 func PrepareToolArguments(def model.Tool, raw json.RawMessage) (json.RawMessage, error) {
 	if len(raw) == 0 {
 		raw = json.RawMessage(`{}`)
@@ -79,26 +77,6 @@ func PrepareToolArguments(def model.Tool, raw json.RawMessage) (json.RawMessage,
 	value, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
 	if err != nil {
 		return nil, fmt.Errorf("%s arguments must be valid JSON; correct the call and retry", def.Name)
-	}
-	normalized := false
-	if def.Name == "Agent" {
-		if fields, ok := value.(map[string]any); ok {
-			if text, ok := fields["run_in_background"].(string); ok {
-				switch text {
-				case "true":
-					fields["run_in_background"] = true
-					normalized = true
-				case "false":
-					fields["run_in_background"] = false
-					normalized = true
-				}
-			}
-			if v, exists := fields["run_in_background"]; exists {
-				if _, ok := v.(bool); !ok {
-					return nil, errors.New("Agent.run_in_background must be a boolean true/false (the string \"true\"/\"false\" is also accepted); correct the call and retry")
-				}
-			}
-		}
 	}
 	if len(def.Parameters) > 0 {
 		// Definitions contain typed Go slices; compile once per stable schema
@@ -122,10 +100,6 @@ func PrepareToolArguments(def model.Tool, raw json.RawMessage) (json.RawMessage,
 			}
 			return nil, fmt.Errorf("%s arguments do not match the tool schema; correct the call and retry", def.Name)
 		}
-	}
-	// Preserve the original bytes unless the Agent compatibility rule applied.
-	if normalized {
-		return json.Marshal(value)
 	}
 	return raw, nil
 }

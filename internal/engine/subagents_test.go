@@ -16,28 +16,9 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/session/delegation"
 	"gcode/internal/storage"
 )
-
-func TestSubagentAdmissionUsesHostConcurrencySetting(t *testing.T) {
-	parent := &activeRun{}
-	core := &Engine{
-		state: contracts.Snapshot{Settings: contracts.DefaultSettings(), Sessions: []contracts.Session{{ID: "parent"}}},
-		runs:  map[string]*activeRun{"parent": parent},
-	}
-	for i := range 9 {
-		core.runs[fmt.Sprint(i)] = &activeRun{subagent: &subagentExecution{}}
-	}
-	_, _, err := core.spawnSubagentLocked(t.Context(), "parent", parent, contracts.SubagentProfile{}, "", "", true)
-	if err == nil || !strings.Contains(err.Error(), "at most 9 subagents") {
-		t.Fatalf("default host limit was not enforced: %v", err)
-	}
-	core.state.Settings.General.SubagentConcurrency = 2
-	_, _, err = core.spawnSubagentLocked(t.Context(), "parent", parent, contracts.SubagentProfile{}, "", "", true)
-	if err == nil || !strings.Contains(err.Error(), "at most 2 subagents") {
-		t.Fatalf("updated host limit was not enforced: %v", err)
-	}
-}
 
 func TestSubagentUsesConfiguredProviderAndReasoningAcrossProtocols(t *testing.T) {
 	for _, protocol := range []model.Protocol{model.Chat, model.Responses, model.Messages} {
@@ -49,10 +30,10 @@ func TestSubagentUsesConfiguredProviderAndReasoningAcrossProtocols(t *testing.T)
 				if parentCalls.Add(1) == 1 {
 					schema := delegationSchema(t, body)
 					properties := schema["properties"].(map[string]any)
-					if properties["model"] == nil || properties["effort"] == nil {
-						t.Error("Agent must expose both explicitly authorized selection fields")
+					if properties["model"] != nil || properties["effort"] != nil || properties["tasks"] == nil || properties["task"] == nil {
+						t.Error("subagent exposes the wrong task parameters")
 					}
-					subagentCall(w, `{"description":"Write the answer","prompt":"CHILD TASK","subagent_type":"worker"}`)
+					subagentCall(w, `{"agent":"worker","task":"CHILD TASK"}`)
 					return
 				}
 				data, _ := json.Marshal(body)
@@ -84,12 +65,12 @@ func TestSubagentUsesConfiguredProviderAndReasoningAcrossProtocols(t *testing.T)
 					t.Errorf("child effort = %v, want max", effort)
 				}
 				encoded, _ := json.Marshal(body["tools"])
-				if strings.Contains(string(encoded), `"name":"Agent"`) {
+				if strings.Contains(string(encoded), `"name":"subagent"`) {
 					t.Error("child can recursively delegate")
 				}
 				w.Header().Set("Content-Type", "text/event-stream")
 				if childCalls.Add(1) == 1 {
-					subagentWireCall(w, protocol, "Write", `{"file_path":"child.txt","content":"child content"}`)
+					subagentWireCall(w, protocol, "write", `{"path":"child.txt","content":"child content"}`)
 				} else {
 					subagentText(w, protocol, "CHILD FINISHED")
 				}
@@ -153,62 +134,6 @@ func TestSubagentUsesConfiguredProviderAndReasoningAcrossProtocols(t *testing.T)
 	}
 }
 
-func TestSubagentUnavailableSelectionRunsWithAnExplainedFallback(t *testing.T) {
-	for _, tc := range []struct {
-		name                  string
-		selection             contracts.ModelSelection
-		wantModel, wantEffort string
-	}{
-		{name: "missing concrete model", selection: contracts.ModelSelection{ModelID: "missing/model", Reasoning: "High"}, wantModel: "parent/parent-model"},
-		{name: "unsupported effort adjusts upward", selection: contracts.ModelSelection{ModelID: "child/child-model", Reasoning: "High"}, wantModel: "child/child-model", wantEffort: "max"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var parentCalls, childCalls atomic.Int32
-			parent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				body := subagentRequest(t, r)
-				data, _ := json.Marshal(body)
-				if strings.Contains(string(data), "You are a subagent.") {
-					childCalls.Add(1)
-					subagentText(w, model.Chat, "child completed")
-					return
-				}
-				if parentCalls.Add(1) == 1 {
-					subagentCall(w, `{"description":"Try selection","prompt":"task","subagent_type":"worker"}`)
-				} else {
-					if !strings.Contains(string(data), "Model selection: requested") ||
-						!strings.Contains(string(data), "actual "+tc.wantModel) {
-						t.Errorf("parent lost the model selection notice: %s", data)
-					}
-					subagentText(w, model.Chat, "child completed with notice")
-				}
-			}))
-			defer parent.Close()
-			child := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				body := subagentRequest(t, r)
-				if body["reasoning_effort"] != tc.wantEffort {
-					t.Errorf("actual effort was %v, want %q", body["reasoning_effort"], tc.wantEffort)
-				}
-				childCalls.Add(1)
-				subagentText(w, model.Chat, "child completed")
-			}))
-			defer child.Close()
-			core, _ := subagentCore(t, parent.URL, child.URL, model.Chat)
-			state, _ := core.Snapshot(context.Background())
-			state.Settings.Subagents = []contracts.SubagentProfile{{
-				ID: "worker", Name: "Worker", Description: "A task", Model: &tc.selection,
-			}}
-			if err := core.UpdateSettings(context.Background(), contracts.UpdateSettings{Settings: &state.Settings}); err != nil {
-				t.Fatal(err)
-			}
-			startSubagentParent(t, core)
-			state = waitSubagentState(t, core, runsFinished)
-			if childCalls.Load() != 1 || parentCalls.Load() != 2 || len(state.Sessions) != 2 {
-				t.Fatalf("selection did not run the expected fallback: %d %+v", childCalls.Load(), state.Sessions)
-			}
-		})
-	}
-}
-
 func TestBackgroundSubagentNotifiesParentAfterItsTurnEnds(t *testing.T) {
 	var parentCalls atomic.Int32
 	childStarted, releaseChild := make(chan struct{}), make(chan struct{})
@@ -217,7 +142,7 @@ func TestBackgroundSubagentNotifiesParentAfterItsTurnEnds(t *testing.T) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		switch parentCalls.Add(1) {
 		case 1:
-			subagentCall(w, `{"description":"Background lookup","prompt":"task","subagent_type":"worker","run_in_background":"true"}`)
+			subagentCall(w, `{"agent":"worker","task":"task","run_in_background":true}`)
 		case 2:
 			subagentText(w, model.Chat, "PARENT FIRST TURN")
 		default:
@@ -294,14 +219,13 @@ func TestSynchronousSubagentInheritsAndCancelsWithParent(t *testing.T) {
 			t.Error("parent or inherited child lost reasoning selection")
 		}
 		encoded, _ := json.Marshal(body["tools"])
-		if strings.Contains(string(encoded), `"name":"Agent"`) {
-			subagentCall(w, `{"description":"Investigate","prompt":"task","subagent_type":"Explore"}`)
+		if strings.Contains(string(encoded), `"name":"subagent"`) {
+			subagentCall(w, `{"agent":"Explore","task":"task"}`)
 			return
 		}
-		for _, name := range []string{"Write", "Edit", "Bash"} {
-			if strings.Contains(string(encoded), `"name":"`+name+`"`) {
-				t.Errorf("read-only explorer has %s", name)
-			}
+		instructions, _ := json.Marshal(body["messages"])
+		if !strings.Contains(string(instructions), "Read only.") || !strings.Contains(string(encoded), `"name":"shell"`) {
+			t.Error("missing read-only guidance or workspace search")
 		}
 		close(childStarted)
 		<-r.Context().Done()
@@ -351,7 +275,7 @@ func TestBackgroundSubagentRetainsAcceptedModelWhenConfigurationIsRemoved(t *tes
 		body := subagentRequest(t, r)
 		switch parentCalls.Add(1) {
 		case 1:
-			subagentCall(w, `{"description":"Lookup","prompt":"task","subagent_type":"worker","run_in_background":true}`)
+			subagentCall(w, `{"agent":"worker","task":"task","run_in_background":true}`)
 		case 2:
 			subagentText(w, model.Chat, "WAITING")
 		default:
@@ -434,6 +358,14 @@ func TestSubagentRestartAndForkRebuildExecutionState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	snapshot, err := core.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot.Settings.Subagents[0].Model = &contracts.ModelSelection{ModelID: "configured/model", Reasoning: "Max"}
+	if err = core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &snapshot.Settings}); err != nil {
+		t.Fatal(err)
+	}
 	core.mu.Lock()
 	parent := newTestSession(t, core, "", "Parent")
 	childID, _, err := core.reserveSessionLocked(parent.StorageRootID)
@@ -449,7 +381,6 @@ func TestSubagentRestartAndForkRebuildExecutionState(t *testing.T) {
 	core.history[child.ID], core.context[child.ID] = []model.Message{}, []model.Message{}
 	core.state.Messages[child.ID] = []contracts.Message{}
 	core.state.Sessions[0].RunningSubagents = 1
-	core.state.Settings.Subagents[0].Model = &contracts.ModelSelection{ModelID: "configured/model", Reasoning: "Max"}
 	core.state.Messages[parent.ID] = []contracts.Message{{
 		ID: "parent-message", SessionID: parent.ID, Role: "assistant",
 		Blocks: []contracts.Block{{
@@ -520,7 +451,7 @@ func TestSubagentStartupFailureDoesNotLeaveAnOrphanRun(t *testing.T) {
 	core.state.Messages[parent.ID] = []contracts.Message{{
 		ID: "parent-message", TurnID: run.id, Role: "assistant",
 		Blocks: []contracts.Block{{ID: "agent-call", Kind: "tool", Tool: &contracts.ToolCall{
-			ID: "agent-call", Name: "Agent", Status: "running",
+			ID: "agent-call", Name: "subagent", Status: "running",
 		}}},
 	}}
 	path := filepath.Join(core.storage.Directory(), "engine.json")
@@ -536,7 +467,7 @@ func TestSubagentStartupFailureDoesNotLeaveAnOrphanRun(t *testing.T) {
 		_ = os.Rename(saved, path)
 	}()
 	profile := contracts.SubagentProfile{ID: "worker", Name: "Worker", Description: "Task"}
-	_, _, err := core.spawnSubagentLocked(context.Background(), parent.ID, run, profile, "Task", "Do work", false)
+	_, _, err := core.spawnSubagentLocked(context.Background(), parent.ID, run, delegation.Task{Profile: profile, Prompt: "Do work"}, false, false)
 	if err == nil {
 		t.Fatal("unwritable execution history was accepted")
 	}
@@ -560,7 +491,7 @@ func TestSubagentUsesFrozenProfileAndProviderConfiguration(t *testing.T) {
 			close(requestStarted)
 			select {
 			case <-releaseParent:
-				subagentCall(w, `{"description":"Frozen task","prompt":"task","subagent_type":"worker"}`)
+				subagentCall(w, `{"agent":"worker","task":"task"}`)
 			case <-r.Context().Done():
 			}
 			return
@@ -678,7 +609,7 @@ func delegationSchema(t *testing.T, body map[string]any) map[string]any {
 	t.Helper()
 	for _, raw := range body["tools"].([]any) {
 		tool := raw.(map[string]any)["function"].(map[string]any)
-		if tool["name"] == "Agent" {
+		if tool["name"] == "subagent" {
 			return tool["parameters"].(map[string]any)
 		}
 	}
@@ -687,7 +618,7 @@ func delegationSchema(t *testing.T, body map[string]any) map[string]any {
 }
 
 func subagentCall(w http.ResponseWriter, arguments string) {
-	subagentWireCall(w, model.Chat, "Agent", arguments)
+	subagentWireCall(w, model.Chat, "subagent", arguments)
 }
 
 func subagentWireCall(w http.ResponseWriter, protocol model.Protocol, name, arguments string) {

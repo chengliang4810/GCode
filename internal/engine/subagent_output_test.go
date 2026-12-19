@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"unicode/utf8"
 
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
@@ -37,7 +36,7 @@ func TestSubagentLargeResultDeliveryAndRestart(t *testing.T) {
 				w.Header().Set("Content-Type", "text/event-stream")
 				switch calls.Add(1) {
 				case 1:
-					subagentCall(w, fmt.Sprintf(`{"description":"Large result","prompt":"Return findings","subagent_type":"worker","run_in_background":%t}`, background))
+					subagentCall(w, fmt.Sprintf(`{"agent":"worker","task":"Return findings","run_in_background":%t}`, background))
 				case 2:
 					if background {
 						subagentText(w, model.Chat, "PARENT WAITING")
@@ -129,17 +128,17 @@ func TestSubagentLargeResultDeliveryAndRestart(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				result := callSessionTestTool(t, tools, "TaskOutput", map[string]any{"task_id": childSession.ID, "block": false})
+				result := callSessionTestTool(t, tools, "task_output", map[string]any{"task_id": childSession.ID, "block": false})
 				data := result.Data.(map[string]any)
 				if data["output_file"] != outputFile || data["output_truncated"] != true ||
-					!strings.Contains(result.Text, "RESULT TAIL") || utf8.RuneCountInString(result.Text) > 5000 {
+					!strings.Contains(result.Text, "RESULT TAIL") || len(result.Text) > 52*1024 || strings.Count(result.Text, "\n") > 2010 {
 					t.Fatal("TaskOutput lost the original bounded result reference")
 				}
 				content, err := os.ReadFile(outputFile)
 				if err != nil || string(content) != full {
 					t.Fatal("preserved final reply is incomplete", err)
 				}
-				callSessionTestTool(t, tools, "Read", map[string]any{"file_path": outputFile, "limit": 1})
+				callSessionTestTool(t, tools, "read", map[string]any{"path": outputFile, "limit": 1})
 			}
 			check(core)
 			anchor := core.storage.ConfigDirectory()
@@ -164,7 +163,7 @@ func TestSubagentLargeResultDeliveryAndRestart(t *testing.T) {
 }
 
 func TestSubagentOutputBudgetUsesSharedUnicodeBoundary(t *testing.T) {
-	for _, size := range []int{32000, 32001} {
+	for _, size := range []int{17066, 17067} {
 		text := strings.Repeat("中", size)
 		stored := false
 		got, err := agent.PrepareOutput(t.Context(), func(_ context.Context, full string) (string, error) {
@@ -174,7 +173,7 @@ func TestSubagentOutputBudgetUsesSharedUnicodeBoundary(t *testing.T) {
 			}
 			return "/session/full.txt", nil
 		}, model.Message{Text: text})
-		if err != nil || stored != (size > 32000) {
+		if err != nil || stored != (size > 17066) {
 			t.Fatal("shared Unicode boundary changed", size, err)
 		}
 		if !stored && got.Text != text {
@@ -189,7 +188,7 @@ func TestSubagentResultStorageFailureKeepsOriginalReply(t *testing.T) {
 	parent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body := subagentRequest(t, r)
 		if calls.Add(1) == 1 {
-			subagentCall(w, `{"description":"Storage failure","prompt":"Return findings","subagent_type":"worker"}`)
+			subagentCall(w, `{"agent":"worker","task":"Return findings"}`)
 			return
 		}
 		text, _ := json.Marshal(body)

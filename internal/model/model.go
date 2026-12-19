@@ -216,8 +216,9 @@ type Image struct {
 
 // ToolOutput preserves multimodal results without encoding them as display text.
 type ToolOutput struct {
-	Text   string
-	Images []Image
+	ContentHash string
+	Text        string
+	Images      []Image
 	// OutputFile is a host-owned complete stream, separate from bounded UI
 	// text. It is set only after the tool has actually opened that output.
 	OutputFile string

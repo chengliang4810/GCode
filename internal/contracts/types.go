@@ -286,26 +286,15 @@ type Todo struct {
 	WaitReason string `json:"waitReason,omitempty"`
 }
 type Subagent struct {
-	Background     bool                   `json:"background,omitempty"`
-	ID             string                 `json:"id"`
-	SessionID      string                 `json:"sessionId"`
-	Name           string                 `json:"name"`
-	Task           string                 `json:"task"`
-	Status         string                 `json:"status"`
-	Summary        string                 `json:"summary"`
-	ModelID        string                 `json:"modelId,omitempty"`
-	ReasoningLevel string                 `json:"reasoningLevel,omitempty"`
-	ModelDecision  *SubagentModelDecision `json:"modelDecision,omitempty"`
-}
-
-// SubagentModelDecision records the requested selection and the model that
-// actually served the task. A reason explains a substitution or fallback.
-type SubagentModelDecision struct {
-	RequestedModel  string `json:"requestedModel,omitempty"`
-	RequestedEffort string `json:"requestedEffort,omitempty"`
-	ActualModel     string `json:"actualModel,omitempty"`
-	ActualEffort    string `json:"actualEffort,omitempty"`
-	Reason          string `json:"reason,omitempty"`
+	Background     bool   `json:"background,omitempty"`
+	ID             string `json:"id"`
+	SessionID      string `json:"sessionId"`
+	Name           string `json:"name"`
+	Task           string `json:"task"`
+	Status         string `json:"status"`
+	Summary        string `json:"summary"`
+	ModelID        string `json:"modelId,omitempty"`
+	ReasoningLevel string `json:"reasoningLevel,omitempty"`
 }
 type Attachment struct {
 	LocalPath     string `json:"localPath,omitempty"`

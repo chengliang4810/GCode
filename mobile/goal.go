@@ -160,7 +160,7 @@ func (a *app) mobileGoalSheet(k tokens) {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(k.PagePadding), s.Gap(k.GapSmall)).Children(func() {
 				ui.Dynamic(func() {
 					if goal := current(); goal != nil {
-						cardNote(k, a.t(composerGoalLabel(goal))+" · "+a.goalUsage(goal), k.Muted)
+						cardNote(k, a.t(composerGoalLabel(goal))+" — "+a.goalUsage(goal), k.Muted)
 						if goal.Reason != "" && goal.Reason != "Token budget reached." && goal.Reason != "Paused by the user." {
 							cardNote(k, a.t(goal.Reason), k.Text)
 						}

@@ -13,7 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-var customSubagentTools = []string{"Read", "ListDirectory", "Glob", "Grep", "Bash", "Write", "Edit", "AskUserQuestion"}
+var customSubagentTools = []string{"read", "shell", "write", "edit", "web_search", "web_fetch", "request_user_input", "update_plan", "task_output", "task_stop"}
 
 func (a *App) customSubagentToolbar() func() string {
 	query := a.capabilityQuery("Subagents")

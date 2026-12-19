@@ -23,8 +23,8 @@ func (t schemaProbe) Execute(_ context.Context, _ string, raw json.RawMessage) (
 	return model.ToolOutput{Text: "done"}, nil
 }
 
-func TestToolSchemaValidationAndAgentStringBooleans(t *testing.T) {
-	def := model.Tool{Name: "Agent", Parameters: map[string]any{
+func TestToolSchemaRequiresBooleanBackground(t *testing.T) {
+	def := model.Tool{Name: "subagent", Parameters: map[string]any{
 		"type": "object", "additionalProperties": false,
 		"required": []string{"prompt"},
 		"properties": map[string]any{
@@ -37,12 +37,12 @@ func TestToolSchemaValidationAndAgentStringBooleans(t *testing.T) {
 		background            bool
 	}{
 		{"boolean", `{"prompt":"task","run_in_background":true}`, "", true},
-		{"string true", `{"prompt":"task","run_in_background":"true"}`, "", true},
-		{"string false", `{"prompt":"task","run_in_background":"false"}`, "", false},
+		{"string true", `{"prompt":"task","run_in_background":"true"}`, "expected boolean", false},
+		{"string false", `{"prompt":"task","run_in_background":"false"}`, "expected boolean", false},
 		{"omitted", `{"prompt":"task"}`, "", false},
-		{"bad string", `{"prompt":"task","run_in_background":"yes"}`, "must be a boolean", false},
-		{"null", `{"prompt":"task","run_in_background":null}`, "must be a boolean", false},
-		{"number", `{"prompt":"task","run_in_background":1}`, "must be a boolean", false},
+		{"bad string", `{"prompt":"task","run_in_background":"yes"}`, "expected boolean", false},
+		{"null", `{"prompt":"task","run_in_background":null}`, "expected boolean", false},
+		{"number", `{"prompt":"task","run_in_background":1}`, "expected boolean", false},
 		{"wrong prompt", `{"prompt":5}`, "prompt argument type is wrong", false},
 		{"missing", `{}`, "required", false},
 		{"unknown", `{"prompt":"task","extra":true}`, "additionalProperties", false},
@@ -55,12 +55,12 @@ func TestToolSchemaValidationAndAgentStringBooleans(t *testing.T) {
 					Background bool `json:"run_in_background"`
 				}
 				if err := json.Unmarshal(raw, &args); err != nil || args.Background != test.background {
-					t.Fatalf("not normalized: %s (%v)", raw, err)
+					t.Fatalf("unexpected background flag: %s (%v)", raw, err)
 				}
 			}}
 			var result model.Message
 			err := executeTools(t.Context(), Options{Emit: func(Event) error { return nil }},
-				map[string]Tool{"Agent": tool}, []model.Call{{ID: "call", Name: "Agent", Arguments: test.args}},
+				map[string]Tool{"subagent": tool}, []model.Call{{ID: "call", Name: "subagent", Arguments: test.args}},
 				func(m model.Message) error { result = m; return nil })
 			if err != nil {
 				t.Fatal(err)
@@ -184,7 +184,7 @@ func TestCoreToolSchemasCompileForExecutionValidation(t *testing.T) {
 
 func TestRunReturnsSchemaErrorToModelForCorrection(t *testing.T) {
 	steps, effects := 0, 0
-	def := model.Tool{Name: "Agent", Parameters: map[string]any{
+	def := model.Tool{Name: "subagent", Parameters: map[string]any{
 		"type": "object", "properties": map[string]any{"run_in_background": map[string]any{"type": "boolean"}},
 	}}
 	tool := schemaProbe{def: def, run: func(json.RawMessage) { effects++ }}
@@ -193,15 +193,15 @@ func TestRunReturnsSchemaErrorToModelForCorrection(t *testing.T) {
 		switch steps {
 		case 1:
 			return model.Result{Message: model.Message{Role: "assistant", Calls: []model.Call{{
-				ID: "bad", Name: "Agent", Arguments: `{"run_in_background":"yes"}`,
+				ID: "bad", Name: "subagent", Arguments: `{"run_in_background":"yes"}`,
 			}}}, Stop: model.StopTools}, nil
 		case 2:
 			last := request.History[len(request.History)-1]
-			if !last.IsError || !strings.Contains(last.Text, "run_in_background must be a boolean") || effects != 0 {
+			if !last.IsError || !strings.Contains(last.Text, "expected boolean") || effects != 0 {
 				t.Fatalf("model did not receive actionable error before effects: %+v, effects=%d", last, effects)
 			}
 			return model.Result{Message: model.Message{Role: "assistant", Calls: []model.Call{{
-				ID: "fixed", Name: "Agent", Arguments: `{"run_in_background":true}`,
+				ID: "fixed", Name: "subagent", Arguments: `{"run_in_background":true}`,
 			}}}, Stop: model.StopTools}, nil
 		default:
 			return model.Result{Message: model.Message{Role: "assistant", Text: "finished"}, Stop: model.StopComplete}, nil

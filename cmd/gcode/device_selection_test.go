@@ -22,7 +22,7 @@ func TestDesktopDeviceSelectionPreparesIndependentViewsAndKeepsLocalCore(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	local, err := engine.Open(engine.Options{Storage: store, LocalDesktop: true})
+	local, err := engine.Open(engine.Options{Storage: store})
 	if err != nil {
 		t.Fatal(err)
 	}

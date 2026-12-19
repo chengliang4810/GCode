@@ -3,7 +3,6 @@ package engine
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -21,7 +20,7 @@ import (
 func TestModelRetryProjectionPreservesCompletedToolAndClearsOnSettlement(t *testing.T) {
 	for _, cancelRun := range []bool{false, true} {
 		t.Run(fmt.Sprintf("cancel=%v", cancelRun), func(t *testing.T) {
-			var calls, writes, waits atomic.Int32
+			var calls, waits atomic.Int32
 			retrying, release := make(chan struct{}), make(chan struct{})
 			client := model.NewClient()
 			policy := model.DefaultRetryPolicy()
@@ -40,7 +39,7 @@ func TestModelRetryProjectionPreservesCompletedToolAndClearsOnSettlement(t *test
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch calls.Add(1) {
 				case 1:
-					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"write-once\",\"function\":{\"name\":\"Write\",\"arguments\":\"{\\\"file_path\\\":\\\"once.txt\\\",\\\"content\\\":\\\"written once\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n")
+					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"write-once\",\"function\":{\"name\":\"write\",\"arguments\":\"{\\\"path\\\":\\\"once.txt\\\",\\\"content\\\":\\\"written once\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n")
 				case 2:
 					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"discarded partial\"}}],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":2}}\n\n")
 				case 3, 4:
@@ -56,13 +55,7 @@ func TestModelRetryProjectionPreservesCompletedToolAndClearsOnSettlement(t *test
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, Options{Storage: store, Client: client,
-				ToolGuard: func(_ context.Context, _, name string, _ json.RawMessage) error {
-					if name == "Write" {
-						writes.Add(1)
-					}
-					return nil
-				}})
+			core, err := openExecutionFixture(t, Options{Storage: store, Client: client})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -93,7 +86,7 @@ func TestModelRetryProjectionPreservesCompletedToolAndClearsOnSettlement(t *test
 			session := state.Sessions[0]
 			state, _ = core.Snapshot(ctx, session.ID)
 			if session.Status != contracts.Working || session.ModelRetry == nil || session.ModelRetry.Attempt != 3 ||
-				session.ModelRetry.MaxRetries != 10 || session.ModelRetry.HTTPStatus != 503 || calls.Load() != 4 {
+				session.ModelRetry.MaxRetries != model.DefaultMaxRetries || session.ModelRetry.HTTPStatus != 503 || calls.Load() != 4 {
 				t.Fatalf("wrong retry projection: %+v calls=%d", session, calls.Load())
 			}
 			session.ModelRetry.Attempt = 999
@@ -118,10 +111,10 @@ func TestModelRetryProjectionPreservesCompletedToolAndClearsOnSettlement(t *test
 			if cancelRun {
 				wantCalls, wantOutcome = 4, "interrupted"
 			}
-			if calls.Load() != wantCalls || writes.Load() != 1 || state.Sessions[0].ModelRetry != nil ||
+			if calls.Load() != wantCalls || state.Sessions[0].ModelRetry != nil ||
 				len(state.ModelRequests) != int(wantCalls) || state.Runs[0].Status != wantOutcome {
-				t.Fatalf("settlement replayed work or lost attempts: calls=%d writes=%d session=%+v requests=%d runs=%+v",
-					calls.Load(), writes.Load(), state.Sessions[0], len(state.ModelRequests), state.Runs)
+				t.Fatalf("settlement replayed work or lost attempts: calls=%d session=%+v requests=%d runs=%+v",
+					calls.Load(), state.Sessions[0], len(state.ModelRequests), state.Runs)
 			}
 			if state.ModelRequests[1].Usage.Input != 7 || state.ModelRequests[1].Usage.Output != 2 {
 				t.Fatal("discarded partial response lost reported usage")
@@ -132,7 +125,7 @@ func TestModelRetryProjectionPreservesCompletedToolAndClearsOnSettlement(t *test
 					if block.Text == "discarded partial" {
 						t.Fatal("incomplete response survived retry")
 					}
-					if block.Tool != nil && block.Tool.Name == "Write" {
+					if block.Tool != nil && block.Tool.Name == "write" {
 						toolCount++
 					}
 				}

@@ -68,6 +68,7 @@ func markdownAgentProfile(c resources.Markdown, source contracts.SubagentProfile
 		Tools:           frontmatterNames(c.Fields["tools"]),
 		DisallowedTools: frontmatterNames(c.Fields["disallowedTools"]),
 	}
+	profile.SkipProjectInstructions, _ = c.Fields["skipProjectInstructions"].(bool)
 	var issues []string
 	field := func(key string, normalize func(string) (string, error)) string {
 		value, ok := c.Fields[key]

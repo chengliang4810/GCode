@@ -244,7 +244,7 @@ func (a *App) worktreeRow(project contracts.Project, row contracts.WorktreeStatu
 		for _, item := range row.Sessions[:min(2, len(row.Sessions))] {
 			names = append(names, item.Title)
 		}
-		path += "\n" + strings.Join(names, " · ")
+		path += "\n" + strings.Join(names, " — ")
 		if len(row.Sessions) > 2 {
 			path += " …"
 		}
@@ -262,15 +262,15 @@ func (a *App) worktreeRow(project contracts.Project, row contracts.WorktreeStatu
 			case row.Protection == contracts.WorktreeExternal:
 				status = "worktree"
 			}
-			iconButton(status, tr("Worktree details")+" · "+title).Key(key + "-details").Tooltip(reason).OnClick(func() { details.Set(true) })
+			iconButton(status, tr("Worktree details")+" — "+title).Key(key + "-details").Tooltip(reason).OnClick(func() { details.Set(true) })
 			if a.localProjectFolder(project) {
-				iconButton("folder", tr("Open folder")+" · "+title).Key(key + "-folder").Disabled(func() bool { return row.Protection == contracts.WorktreeUnavailable }).OnClick(func() {
+				iconButton("folder", tr("Open folder")+" — "+title).Key(key + "-folder").Disabled(func() bool { return row.Protection == contracts.WorktreeUnavailable }).OnClick(func() {
 					folder := project
 					folder.Path = tree.Path
 					a.openProjectFolder(folder)
 				})
 			}
-			iconButton("pen-new-square", tr("New chat in worktree")+" · "+title).Key(key + "-open").Disabled(func() bool { return disabled() || tree.Branch == "" || row.Protection == contracts.WorktreeUnavailable }).OnClick(func() {
+			iconButton("pen-new-square", tr("New chat in worktree")+" — "+title).Key(key + "-open").Disabled(func() bool { return disabled() || tree.Branch == "" || row.Protection == contracts.WorktreeUnavailable }).OnClick(func() {
 				a.newWorktreeConversation(project.ID, tree)
 			})
 			if row.Protection != contracts.WorktreePrimary && row.Protection != contracts.WorktreeExternal {
@@ -278,7 +278,7 @@ func (a *App) worktreeRow(project contracts.Project, row contracts.WorktreeStatu
 				if row.Protection != "" {
 					tooltip = reason
 				}
-				iconButton("trash-bin-minimalistic", tr("Remove worktree")+" · "+title).Key(key + "-remove").Tooltip(tooltip).Disabled(func() bool { return disabled() || row.Protection != "" }).OnClick(remove)
+				iconButton("trash-bin-minimalistic", tr("Remove worktree")+" — "+title).Key(key + "-remove").Tooltip(tooltip).Disabled(func() bool { return disabled() || row.Protection != "" }).OnClick(remove)
 			}
 		})
 	}).Tooltip(tree.Path)

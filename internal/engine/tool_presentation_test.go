@@ -23,7 +23,8 @@ func TestToolPresentationDecodesReadableFieldsAndPreservesArguments(t *testing.T
 		{"goal", "get_goal", `{}`, "", ""},
 		{"create goal", "create_goal", `{"objective":"  Verify the login fix\nRun the regression tests.  "}`, "", "Verify the login fix Run the regression tests."},
 		{"invalid create goal", "create_goal", `{"objective":`, "", ""},
-		{"agent", "subagent", `{"description":"Inspect layout","prompt":"Check the controls"}`, "Check the controls", "Inspect layout"},
+		{"agent", "subagent", `{"agent":"worker","task":"Check the controls"}`, "Check the controls", "worker"},
+		{"batch", "subagent", `{"tasks":[{"agent":"worker","task":"Check controls"},{"agent":"explore","task":"Find tests"}]}`, "", "worker, explore"},
 		{"fetch", "web_fetch", `{"url":"https://example.test/docs"}`, "", "https://example.test/docs"},
 		{"web", "web_search", `{"query":"Go documentation"}`, "", "Go documentation"},
 		{"mcp", "mcp__files__read_text", `{"path":"README.md"}`, "", "files: read_text"},
@@ -198,8 +199,8 @@ func TestTaskOutputPresentationPreservesUnstructuredErrors(t *testing.T) {
 // A read reports the window it actually returned, so a row can state it
 // without the file's text reaching the transcript.
 func TestReadLineCountFollowsTheTypedResult(t *testing.T) {
-	text := map[string]any{"type": "step", "file": map[string]any{"numLines": 80, "startLine": 1, "totalLines": 120}}
-	rewritten := map[string]any{"type": "step", "file": map[string]any{"numLines": float64(3)}}
+	text := map[string]any{"type": "text", "file": map[string]any{"numLines": 80, "startLine": 1, "totalLines": 120}}
+	rewritten := map[string]any{"type": "text", "file": map[string]any{"numLines": float64(3)}}
 	for _, test := range []struct {
 		name string
 		data any
@@ -210,7 +211,7 @@ func TestReadLineCountFollowsTheTypedResult(t *testing.T) {
 		{"image read", map[string]any{"type": "image", "file": map[string]any{"numLines": 9}}, 0},
 		{"replaced result", "plain text", 0},
 		{"no result", nil, 0},
-		{"negative window", map[string]any{"type": "step", "file": map[string]any{"numLines": -1}}, 0},
+		{"negative window", map[string]any{"type": "text", "file": map[string]any{"numLines": -1}}, 0},
 	} {
 		if got := readLineCount(test.data); got != test.want {
 			t.Fatalf("%s: readLineCount = %d, want %d", test.name, got, test.want)

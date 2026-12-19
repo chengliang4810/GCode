@@ -33,7 +33,7 @@ func TestWorktreesSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := engine.Open(engine.Options{Storage: store, LocalDesktop: true})
+	core, err := engine.Open(engine.Options{Storage: store})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,8 +140,8 @@ func TestWorktreesSettings(t *testing.T) {
 		t.Fatalf("tree missing: %+v, %v", rows, tt.Texts())
 	}
 	tree := rows[1]
-	open := "New chat in worktree · " + tree.Branch
-	remove := "Remove worktree · " + tree.Branch
+	open := "New chat in worktree — " + tree.Branch
+	remove := "Remove worktree — " + tree.Branch
 	app.draft = "Keep this draft"
 	click(open)
 	if app.draft != "Keep this draft" {
@@ -176,7 +176,7 @@ func TestWorktreesSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	click("Refresh worktrees")
-	click("Worktree details · " + tree.Branch)
+	click("Worktree details — " + tree.Branch)
 	if !tt.HasText("private.txt") {
 		t.Fatalf("worktree changes missing: %v", tt.Texts())
 	}

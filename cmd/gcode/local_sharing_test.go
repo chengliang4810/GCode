@@ -21,7 +21,7 @@ func TestDesktopSharingStartsDirectTLSAndPreservesLocalIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	core, err := engine.Open(engine.Options{Storage: store, LocalDesktop: true})
+	core, err := engine.Open(engine.Options{Storage: store})
 	if err != nil {
 		t.Fatal(err)
 	}

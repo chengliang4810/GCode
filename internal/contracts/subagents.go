@@ -110,9 +110,6 @@ func ValidateSubagentProfiles(profiles []SubagentProfile) error {
 				return fmt.Errorf("subagent %q tool names must be nonempty and unique", profile.ID)
 			}
 			toolSeen[name] = true
-			if IsReadOnlySubagent(profile.ID) && !slices.Contains([]string{"Read", "ListDirectory", "Glob", "Grep"}, name) {
-				return fmt.Errorf("%s only supports Read, ListDirectory, Glob and Grep", profile.ID)
-			}
 		}
 	}
 	return nil
@@ -231,7 +228,7 @@ func EffectiveSubagentProfiles(configured []SubagentProfile) []SubagentProfile {
 	profiles := DefaultSubagentProfiles()
 	for _, profile := range CloneSubagentProfiles(configured) {
 		// A saved file override only applies when the runtime discovers its body.
-		if profile.ID == "claude" || IsFileSubagentProfile(profile) {
+		if IsFileSubagentProfile(profile) {
 			continue
 		}
 		index := slices.IndexFunc(profiles, func(candidate SubagentProfile) bool { return candidate.ID == profile.ID })

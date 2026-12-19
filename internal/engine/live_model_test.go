@@ -143,8 +143,10 @@ func TestLiveModelChangeSuppliesNewProviderToInheritedSubagent(t *testing.T) {
 			}
 			goalResponse(w, model.Chat, "", &model.Call{ID: "write", Name: "write", Arguments: `{"path":"first.txt","content":"done"}`}, true)
 		case 2:
-			subagentCall(w, `{"description":"Inherited task","prompt":"Inspect","subagent_type":"worker"}`)
+			subagentText(w, model.Chat, "Write finished.")
 		case 3:
+			subagentCall(w, `{"agent":"worker","task":"Inspect"}`)
+		case 4:
 			if body["model"] != "new-model" || body["reasoning_effort"] != "high" {
 				t.Errorf("child did not inherit new request selection: %+v", body)
 			}
@@ -177,7 +179,7 @@ func TestLiveModelChangeSuppliesNewProviderToInheritedSubagent(t *testing.T) {
 	for _, command := range []contracts.Operation{
 		contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}},
 		contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: sid, ModelID: &target, ReasoningLevel: &effort}},
-		contracts.SendMessage{Send: &contracts.SendRequest{SessionID: sid, Text: "Delegate with the new model", Delivery: "steer"}},
+		contracts.SendMessage{Send: &contracts.SendRequest{SessionID: sid, Text: "Delegate with the new model", Delivery: "follow-up"}},
 	} {
 		if err := command.Apply(t.Context(), core); err != nil {
 			t.Fatal(err)
@@ -185,7 +187,7 @@ func TestLiveModelChangeSuppliesNewProviderToInheritedSubagent(t *testing.T) {
 	}
 	unblock()
 	state = waitSubagentState(t, core, func(state contracts.Snapshot) bool { return runsFinished(state) && len(state.Runs) == 3 })
-	if calls.Load() != 4 {
+	if calls.Load() != 5 {
 		t.Fatalf("inherited task did not execute: calls=%d runs=%+v", calls.Load(), state.Runs)
 	}
 	for _, session := range state.Sessions {
@@ -386,7 +388,7 @@ func TestLiveModelChangesApplyAtUserInputBoundaries(t *testing.T) {
 				}
 				unblock()
 				state = waitQueueDone(t, core, sid)
-				if change != "steer" && change != "follow-up" {
+				if change != "follow-up" {
 					if len(state.Runs) != 1 || state.Runs[0].Status != "completed" {
 						t.Fatalf("picker edit interrupted the current task: %+v", state.Runs)
 					}
@@ -406,8 +408,11 @@ func TestLiveModelChangesApplyAtUserInputBoundaries(t *testing.T) {
 				captured, capturedPaths, capturedKeys := append([]map[string]any(nil), requests...), append([]string(nil), paths...), append([]string(nil), keys...)
 				mu.Unlock()
 				wantCalls, boundary := 3, 2
-				if change == "steer" {
-					wantCalls, boundary = 2, 1
+				if change == "steer" && len(captured) >= 2 {
+					raw, _ := json.Marshal(captured[1])
+					if !strings.Contains(string(raw), "Keep going") {
+						t.Fatal("steering was not included in the active turn")
+					}
 				}
 				if len(captured) != wantCalls {
 					t.Fatalf("requests=%d, want %d", len(captured), wantCalls)

@@ -12,13 +12,13 @@ import (
 	"gcode/internal/storage"
 )
 
-func openRetentionHost(t *testing.T, home string, local bool) *Engine {
+func openRetentionHost(t *testing.T, home string) *Engine {
 	t.Helper()
 	store, err := storage.Open(storage.Options{Home: home})
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := Open(Options{Storage: store, LocalDesktop: local})
+	core, err := Open(Options{Storage: store})
 	if err != nil {
 		_ = store.Close()
 		t.Fatal(err)
@@ -29,7 +29,7 @@ func openRetentionHost(t *testing.T, home string, local bool) *Engine {
 
 func TestWorktreeManagementAndCleanup(t *testing.T) {
 	home := t.TempDir()
-	core := openRetentionHost(t, home, false)
+	core := openRetentionHost(t, home)
 	root := temporaryGitRepository(t)
 	ctx := t.Context()
 	if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: root}}); err != nil {
@@ -74,7 +74,7 @@ func TestWorktreeManagementAndCleanup(t *testing.T) {
 	if err := core.Close(); err != nil {
 		t.Fatal(err)
 	}
-	core = openRetentionHost(t, home, false)
+	core = openRetentionHost(t, home)
 	check("", 0)
 	now := time.Now().UTC().Truncate(time.Second)
 	session := func(name string) string {
@@ -111,7 +111,7 @@ func TestWorktreeManagementAndCleanup(t *testing.T) {
 	if err := core.Close(); err != nil {
 		t.Fatal(err)
 	}
-	core = openRetentionHost(t, home, false)
+	core = openRetentionHost(t, home)
 	core.scanAutoArchive(now.Add(90 * 24 * time.Hour))
 	if got := check("", 0); !got.ReleasedAt.Equal(now) {
 		t.Fatalf("lost release time: %+v", got)
@@ -149,7 +149,7 @@ func TestWorktreeManagementAndCleanup(t *testing.T) {
 	if err := core.Close(); err != nil {
 		t.Fatal(err)
 	}
-	core = openRetentionHost(t, home, false)
+	core = openRetentionHost(t, home)
 	state, err := core.Snapshot(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -160,7 +160,7 @@ func TestWorktreeManagementAndCleanup(t *testing.T) {
 }
 
 func TestWorktreeCleanupRejectsRecreatedCheckout(t *testing.T) {
-	core := openRetentionHost(t, t.TempDir(), false)
+	core := openRetentionHost(t, t.TempDir())
 	project := temporaryGitRepository(t)
 	if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: project}}); err != nil {
 		t.Fatal(err)

@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -185,6 +187,7 @@ func hasImageExtension(path string) bool {
 
 func readText(ctx context.Context, r *bufio.Reader, path string, offset, limit int, output *boundedOutput) (model.ToolOutput, error) {
 	var body strings.Builder
+	digest := sha256.New()
 	var total, shown, fragment, oversized int
 	var cut bool
 	for {
@@ -199,6 +202,7 @@ func readText(ctx context.Context, r *bufio.Reader, path string, offset, limit i
 			if index == limit-1 {
 				chunk = bytes.TrimSuffix(chunk, []byte{'\n'})
 			}
+			digest.Write(chunk)
 			if _, writeErr := output.Write(chunk); writeErr != nil {
 				return model.ToolOutput{}, writeErr
 			}
@@ -254,7 +258,11 @@ func readText(ctx context.Context, r *bufio.Reader, path string, offset, limit i
 			return model.ToolOutput{}, err
 		}
 	}
-	return model.ToolOutput{Text: text, Data: map[string]any{"type": "text", "file": map[string]any{
+	var key string
+	if output.stream != nil {
+		key = hex.EncodeToString(digest.Sum(nil))
+	}
+	return model.ToolOutput{Text: text, ContentHash: key, Data: map[string]any{"type": "text", "file": map[string]any{
 		"filePath": path, "content": content, "numLines": shown, "startLine": offset, "totalLines": total,
 	}}}, nil
 }

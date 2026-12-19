@@ -159,7 +159,6 @@ func CloneBlocks(src []Block) []Block {
 		b.Todos = slices.Clone(b.Todos)
 		if b.Subagent != nil {
 			v := *b.Subagent
-			v.ModelDecision = copyPointer(v.ModelDecision)
 			b.Subagent = &v
 		}
 		b.Attachment = copyPointer(b.Attachment)

@@ -5,9 +5,7 @@ import (
 	"net/http"
 )
 
-// writeCommandAccepted mirrors the command plane's successful first-submission
-// response. Clients must be tested against the real receipt shape: a bare 202
-// is not a valid command response because ExecuteWithID decodes commandReply.
+// SubmitWithID validates the receipt ID and acceptance flag even on HTTP 202.
 func writeCommandAccepted(w http.ResponseWriter, commandID string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)

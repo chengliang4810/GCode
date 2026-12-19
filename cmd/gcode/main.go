@@ -151,7 +151,6 @@ func runDesktop(options desktopLaunch) {
 	hostRelay := options.hostRelay
 	localCore, err := engine.Open(engine.Options{
 		Storage:         store,
-		LocalDesktop:    true,
 		CredentialPaths: []string{hostRelay.privateKey, hostRelay.passwordFile, hostRelay.pairCodeFile, options.tokenFile},
 	})
 	if err != nil {

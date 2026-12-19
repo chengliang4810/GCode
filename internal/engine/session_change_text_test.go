@@ -12,7 +12,7 @@ import (
 func TestSessionChangeTextsPreserveEditUndoRenameAndDelete(t *testing.T) {
 	a, b, c := strings.Repeat("甲", 180), strings.Repeat("乙", 180), strings.Repeat("丙", 180)
 	edit := func(path, oldPath, status, before, after string) contracts.Block {
-		return contracts.Block{Kind: "tool", Tool: &contracts.ToolCall{Name: "Edit", Diff: &contracts.Change{
+		return contracts.Block{Kind: "tool", Tool: &contracts.ToolCall{Name: "edit", Diff: &contracts.Change{
 			Path: path, OldPath: oldPath, Status: status, OldContent: before, NewContent: after,
 			Hunks: []contracts.DiffHunk{{Header: path, Lines: []contracts.DiffLine{{Kind: "added", Text: status}}}},
 		}}}

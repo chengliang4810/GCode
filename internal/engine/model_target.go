@@ -26,29 +26,6 @@ func concreteTarget(providers []model.Provider, key, reasoning string) (modelTar
 	return modelTarget{provider: p, model: selected, effort: effort}, err
 }
 
-func (e *Engine) parentTargetLocked(parentID string) *modelTarget {
-	if run := e.runs[parentID]; run != nil {
-		target, err := concreteTarget(run.providers, run.selection.ModelID, run.selection.Reasoning)
-		if err == nil {
-			return &target
-		}
-	}
-	if accepted, ok := e.taskModels[parentID]; ok {
-		target, err := concreteTarget(accepted.providers, accepted.selection.ModelID, accepted.selection.Reasoning)
-		if err == nil {
-			return &target
-		}
-	}
-	if index := e.sessionIndex(parentID); index >= 0 {
-		parent := e.state.Sessions[index]
-		target, err := concreteTarget(e.providers, parent.ModelID, parent.ReasoningLevel)
-		if err == nil {
-			return &target
-		}
-	}
-	return nil
-}
-
 // bindModelLocked applies host-owned policy to every model consumer, including
 // naming, compaction, hook models, subagents and provider checks.
 func (e *Engine) bindModelLocked(provider model.Provider, selected model.Model) (*model.Gateway, error) {

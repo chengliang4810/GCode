@@ -243,9 +243,6 @@ func (a *App) subagentTranscriptFooter(session contracts.Session) {
 					})
 				})
 			})
-			if decision := a.subagentDecisionForSession(session.ID); decision != nil {
-				a.modelDecisionDetails("subagent-decision:"+session.ID, decision)
-			}
 		})
 		ui.Show(func() bool {
 			a.transcriptUpdates().Get()

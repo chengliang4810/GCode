@@ -16,7 +16,7 @@ package engine
 //     metrics（没有 kind 点名它，所以没有发布点）与 session.reorder 的多行组序重写
 //     （`reorder` op 只能换顺序，表达不了行字段，已现场证伪）。
 //
-// 顺序语义：新建会话由宿主插在列表首位（commands.go 的 newSessionLocked），所以
+// 顺序语义：新建会话由宿主插在列表首位（newSessionLocked），所以
 // 这些帧的 upsert 带 position:"head"（contracts.PatchPositionHead）。等价性用例
 // 因此也覆盖“新行插首位”这一形态——逐字段比较里包含列表顺序。
 //

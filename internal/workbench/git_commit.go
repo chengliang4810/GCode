@@ -114,7 +114,7 @@ func (s *State) gitCommitButton() {
 				if state == nil {
 					return
 				}
-				ui.Text(tr("Branch") + " · " + state.Branch)
+				ui.Text(tr("Branch") + " — " + state.Branch)
 				if len(state.Staged)+len(state.Unstaged) == 0 {
 					ui.Text(tr("No changes to commit."))
 					return

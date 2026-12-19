@@ -264,7 +264,7 @@ func TestHookRuntimeSubagentStartPrecedesActualChildModel(t *testing.T) {
 			return
 		}
 		if parentCalls.Add(1) == 1 {
-			goalResponse(w, model.Chat, "", &model.Call{ID: "delegate", Name: "subagent", Arguments: `{"agent":"worker","task":"Inspect the code","background":false}`}, true)
+			goalResponse(w, model.Chat, "", &model.Call{ID: "delegate", Name: "subagent", Arguments: `{"agent":"worker","task":"Inspect the code"}`}, true)
 			return
 		}
 		goalResponse(w, model.Chat, "Parent completed.", nil, true)
@@ -275,6 +275,7 @@ func TestHookRuntimeSubagentStartPrecedesActualChildModel(t *testing.T) {
 	}
 	state, _ := core.Snapshot(context.Background())
 	settings := state.Settings
+	settings.Subagents = []contracts.SubagentProfile{{ID: "worker", Name: "Worker", Description: "Inspect code"}}
 	for _, event := range []contracts.HookEvent{contracts.HookSubagentStart, contracts.HookSubagentStop} {
 		output := `{}`
 		if event == contracts.HookSubagentStart {

@@ -247,7 +247,7 @@ func (a *App) automationScheduleEditor() {
 				if !ok {
 					return tr("Choose a valid date, time and time zone.")
 				}
-				return tr("Next run") + " " + at.Format("2006-01-02 15:04") + "   ·   " + expr
+				return tr("Next run") + " " + at.Format("2006-01-02 15:04") + "   " + expr
 			}
 			return tr("Cron") + "   " + expr
 		}).Key("automation-cron-preview").Style(style.Width(style.Fill), style.FontFeatures("tnum"), style.TextColor(style.Palette.TextMuted)).Selectable()

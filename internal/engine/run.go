@@ -7,6 +7,7 @@ import (
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/session/delegation"
 	"gcode/internal/session/progress"
 	"gcode/internal/session/queue"
 	"gcode/internal/streamtext"
@@ -276,19 +277,7 @@ func (e *Engine) startRunWithModelLocked(
 		providers = child.providers
 	}
 	providers = model.CloneProviders(providers)
-	var target modelTarget
-	var modelDecision contracts.SubagentModelDecision
-	if child != nil {
-		modelDecision = newSubagentModelDecision(session)
-		selection := contracts.ModelSelection{ModelID: session.ModelID, Reasoning: session.ReasoningLevel}
-		var selectionReason string
-		target, selectionReason, err = e.selectConcreteSubagentLocked(selection, providers, child.parentSessionID)
-		if selectionReason != "" {
-			modelDecision.Reason = selectionReason
-		}
-	} else {
-		target, err = concreteTarget(providers, session.ModelID, session.ReasoningLevel)
-	}
+	target, err := concreteTarget(providers, session.ModelID, session.ReasoningLevel)
 	if err != nil {
 		return err
 	}
@@ -316,16 +305,7 @@ func (e *Engine) startRunWithModelLocked(
 		cancel:  cancel, id: id("run"), answers: map[string]chan []contracts.QuestionAnswer{},
 		done: make(chan struct{}), subagent: child,
 		selection: contracts.ModelSelection{ModelID: session.ModelID, Reasoning: session.ReasoningLevel},
-		profiles:  contracts.EffectiveSubagentProfiles(e.state.Settings.Subagents),
 		model:     target.model, providers: providers,
-		modelDecision: modelDecision,
-	}
-	e.recordSubagentModelLocked(run, target, "")
-	if history := e.history[session.ID]; child == nil && accepted == nil && len(history) > 0 {
-		last := history[len(history)-1]
-		if last.UserInput && last.SourceText != "" {
-			run.modelIntents = parseSubagentModelIntents(last.SourceText, providers)
-		}
 	}
 	if child != nil {
 		run.goal = child.goal
@@ -419,9 +399,6 @@ func (e *Engine) startRunWithModelLocked(
 		var bound agent.Model = liveModel
 		var auxiliary agent.Model = sessionModel{core: e, sessionID: session.ID, run: run}
 		resources, resourcesErr := e.prepareRuntimeResources(root, session, profileSnapshot)
-		e.mu.Lock()
-		run.profiles = resources.profiles
-		e.mu.Unlock()
 		hookRules = append(hookRules, resources.hooks...)
 		system := basePrompt
 		system += "\n" + agent.EnvironmentInstructions(session.CWD, shell)
@@ -465,7 +442,8 @@ func (e *Engine) startRunWithModelLocked(
 			if !session.PlanMode {
 				tools = append(tools, e.goalTools(session.ID, run)...)
 			}
-			if profiles := enabledSubagentProfiles(run.profiles); len(profiles) > 0 {
+			if profiles := enabledSubagentProfiles(resources.profiles); len(profiles) > 0 {
+				system += "\n\n" + delegation.Instructions(profiles)
 				tools = append(tools, e.delegationTool(session.ID, run, profiles))
 			}
 		}
@@ -505,7 +483,6 @@ func (e *Engine) startRunWithModelLocked(
 		if child != nil {
 			tools = filterSubagentTools(tools, child.profile)
 		}
-		tools = e.guardTools(tools)
 		runErr := toolErr
 		_, invokeHook := e.runHookRunner(session, run, hookRules, hookRuntimeOptions{Protocol: target.provider.Protocol, Model: auxiliary, Tools: tools, Warnings: mcpWarnings, EnvFile: resources.envFile, OnceState: onceState})
 		e.mu.Lock()

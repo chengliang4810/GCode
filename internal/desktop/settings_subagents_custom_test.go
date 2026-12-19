@@ -45,7 +45,7 @@ func TestCustomSubagentToolsAreProgressiveAndValidateEmptySelection(t *testing.T
 		c.SetTheme(app.palette.UI())
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() { app.subagentSettings() })
 	}, 1000, 1000)
-	if _, present := tt.Find("Available tools Read"); present {
+	if _, present := tt.Find("Available tools read"); present {
 		t.Fatal("inherited tools expose unnecessary checkboxes")
 	}
 	if err := tt.Click("Save"); err != nil {
@@ -83,11 +83,11 @@ func TestCustomSubagentToolsAreProgressiveAndValidateEmptySelection(t *testing.T
 	if !tt.HasText("Select at least one tool.") || !app.runtimeUI.subagentVisibility().Peek() {
 		t.Fatal("empty explicit tools were saved as unrestricted inheritance")
 	}
-	if err := tt.Click("Available tools Read"); err != nil {
+	if err := tt.Click("Available tools read"); err != nil {
 		t.Fatal(err)
 	}
 	chooseTools("All default tools")
-	if _, present := tt.Find("Available tools Read"); present {
+	if _, present := tt.Find("Available tools read"); present {
 		t.Fatal("switching back to default tools did not collapse the tool grid")
 	}
 	if err := tt.Click("Save"); err != nil {

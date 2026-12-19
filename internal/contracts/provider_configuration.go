@@ -40,7 +40,7 @@ func (p *ProviderInput) SavedKeyRevision(previous uint64, hadKey bool) uint64 {
 }
 
 // ProviderConfigurationVersion identifies the editable public configuration.
-// The credential's value never participates. Command.Version == 0 is create-only.
+// The credential's value never participates. SaveProvider.Version == 0 is create-only.
 func ProviderConfigurationVersion(provider model.Provider, hasAPIKey bool) uint64 {
 	provider.APIKey = ""
 	data, _ := json.Marshal(struct {

@@ -130,10 +130,10 @@ func (a *App) sessionTreeRows(d *sessionTreeDialogState, content *sessionTreeCon
 			role = tr("You")
 		}
 		if row.ID == content.leaf {
-			role = tr("Current message") + " · " + role
+			role = tr("Current message") + " — " + role
 		}
 		if row.Text != "" {
-			return role + " · " + row.Text
+			return role + " — " + row.Text
 		}
 		return role
 	}

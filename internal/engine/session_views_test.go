@@ -365,7 +365,7 @@ func TestSubagentCompletionPersistsItsParentsUpdatedBlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	core.finishSubagentLocked(contracts.Session{ID: child}, &activeRun{
-		output: "Saved child answer", subagent: &subagentExecution{parentSessionID: parent, parentBlockID: "child-result"},
+		output: "Saved child answer", subagent: &subagentExecution{parentSessionID: parent},
 	}, nil)
 	err := core.persistLocked(child)
 	core.evictIdleSessionsLocked()

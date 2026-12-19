@@ -12,7 +12,7 @@ import (
 
 func TestAutoArchiveSettingsAndRestore(t *testing.T) {
 	home := t.TempDir()
-	core := openRetentionHost(t, home, false)
+	core := openRetentionHost(t, home)
 	ctx := t.Context()
 	core.mu.Lock()
 
@@ -63,7 +63,7 @@ func TestAutoArchiveSettingsAndRestore(t *testing.T) {
 	if err := core.Close(); err != nil {
 		t.Fatal(err)
 	}
-	reopened := openRetentionHost(t, home, false)
+	reopened := openRetentionHost(t, home)
 	if got := assertArchived(reopened, true).Settings.General.AutoArchiveAfter; got != "3d" {
 		t.Fatalf("reopened auto-archive interval = %q", got)
 	}
@@ -75,53 +75,51 @@ func TestAutoArchiveSettingsAndRestore(t *testing.T) {
 }
 
 func TestAutoArchiveRunsOnHostStartup(t *testing.T) {
-	for _, local := range []bool{false, true} {
-		home := t.TempDir()
-		core := openRetentionHost(t, home, local)
-		snapshot, err := core.Snapshot(t.Context())
+	home := t.TempDir()
+	core := openRetentionHost(t, home)
+	snapshot, err := core.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := snapshot.Settings
+	settings.General.AutoArchiveAfter = "7d"
+	if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &settings}); err != nil {
+		t.Fatal(err)
+	}
+	core.mu.Lock()
+	session := newTestSession(t, core, "", "Inactive")
+	core.state.Sessions[core.sessionIndex(session.ID)].UpdatedAt = time.Now().Add(-8 * 24 * time.Hour)
+	err = core.persistLocked(session.ID)
+	core.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := core.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened := openRetentionHost(t, home)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		snapshot, err := reopened.Snapshot(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
-		settings := snapshot.Settings
-		settings.General.AutoArchiveAfter = "7d"
-		if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &settings}); err != nil {
-			t.Fatal(err)
+		if len(snapshot.Sessions) == 1 && snapshot.Sessions[0].Archived && !snapshot.Sessions[0].ArchivedAt.IsZero() {
+			break
 		}
-		core.mu.Lock()
-		session := newTestSession(t, core, "", "Inactive")
-		core.state.Sessions[core.sessionIndex(session.ID)].UpdatedAt = time.Now().Add(-8 * 24 * time.Hour)
-		err = core.persistLocked(session.ID)
-		core.mu.Unlock()
-		if err != nil {
-			t.Fatal(err)
+		if time.Now().After(deadline) {
+			t.Fatalf("host startup did not archive inactive conversation: %+v", snapshot.Sessions)
 		}
-		if err := core.Close(); err != nil {
-			t.Fatal(err)
-		}
-		reopened := openRetentionHost(t, home, local)
-		deadline := time.Now().Add(5 * time.Second)
-		for {
-			snapshot, err := reopened.Snapshot(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(snapshot.Sessions) == 1 && snapshot.Sessions[0].Archived && !snapshot.Sessions[0].ArchivedAt.IsZero() {
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("host startup did not archive inactive conversation: local=%v, %+v", local, snapshot.Sessions)
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-		if err := reopened.Close(); err != nil {
-			t.Fatal(err)
-		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := reopened.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
 
 func TestAutoArchivePurgePreservesPinnedForkAssets(t *testing.T) {
 	home := t.TempDir()
-	core := openRetentionHost(t, home, false)
+	core := openRetentionHost(t, home)
 	now := time.Now().UTC().Truncate(time.Second)
 	item := importCleanupAttachment(t, core)
 	attachment := filepath.Join(core.storage.Directory(), "uploads", item.ID)
@@ -166,7 +164,7 @@ func TestAutoArchivePurgePreservesPinnedForkAssets(t *testing.T) {
 	if err := core.Close(); err != nil {
 		t.Fatal(err)
 	}
-	core = openRetentionHost(t, home, false)
+	core = openRetentionHost(t, home)
 	check := func(expected int) {
 		t.Helper()
 		waitSessionCleanup(t, core)
@@ -212,13 +210,13 @@ func TestAutoArchivePurgePreservesPinnedForkAssets(t *testing.T) {
 	if err := core.Close(); err != nil {
 		t.Fatal(err)
 	}
-	core = openRetentionHost(t, home, false)
+	core = openRetentionHost(t, home)
 	check(0)
 }
 
 func TestAutoArchiveFollowsSideChatActivityAndPin(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
-	core := openRetentionHost(t, t.TempDir(), false)
+	core := openRetentionHost(t, t.TempDir())
 	core.mu.Lock()
 	parent := newTestSession(t, core, "", "Parent")
 	child := newTestSession(t, core, "", "Side chat")

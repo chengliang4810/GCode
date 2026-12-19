@@ -88,7 +88,7 @@ func testReplyRetriesWithoutRepeatingCompletedTools(t *testing.T, failure string
 						callID = ""
 					}
 				}
-				arguments := fmt.Sprintf(`{"file_path":%q,"content":%q}`, path, content)
+				arguments := fmt.Sprintf(`{"path":%q,"content":%q}`, path, content)
 				if attempt > 1 && (!strings.Contains(string(payload), "Call_KeepCase") || !strings.Contains(string(payload), "Wrote")) {
 					t.Error("completed tool result was lost during recovery")
 				}
@@ -98,7 +98,7 @@ func testReplyRetriesWithoutRepeatingCompletedTools(t *testing.T, failure string
 				switch protocol {
 				case model.Chat:
 					if attempt < 3 {
-						delta := map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": callID, "function": map[string]any{"name": "Write", "arguments": arguments}}}}
+						delta := map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": callID, "function": map[string]any{"name": "write", "arguments": arguments}}}}
 						choice := map[string]any{"delta": delta}
 						if attempt == 1 || invalidToolCall || indexConflict {
 							choice["finish_reason"] = "tool_calls"
@@ -108,7 +108,7 @@ func testReplyRetriesWithoutRepeatingCompletedTools(t *testing.T, failure string
 							if indexConflict {
 								delta["tool_calls"] = append(delta["tool_calls"].([]any), map[string]any{
 									"index": 0, "id": "Call_Conflict",
-									"function": map[string]any{"name": "Write", "arguments": arguments},
+									"function": map[string]any{"name": "write", "arguments": arguments},
 								})
 							}
 						}
@@ -122,14 +122,14 @@ func testReplyRetriesWithoutRepeatingCompletedTools(t *testing.T, failure string
 				case model.Responses:
 					switch attempt {
 					case 1:
-						sendSSE(w, map[string]any{"type": "response.completed", "response": map[string]any{"status": "completed", "output": []any{map[string]any{"type": "function_call", "call_id": callID, "name": "Write", "arguments": arguments}}}})
+						sendSSE(w, map[string]any{"type": "response.completed", "response": map[string]any{"status": "completed", "output": []any{map[string]any{"type": "function_call", "call_id": callID, "name": "write", "arguments": arguments}}}})
 					case 2:
 						fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"discarded partial\"}\n\n")
 						if invalidToolCall {
 							sendSSE(w, map[string]any{"type": "response.completed", "response": map[string]any{"status": "completed",
 								"output": []any{
 									map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": "discarded partial"}}},
-									map[string]any{"type": "function_call", "call_id": callID, "name": "Write", "arguments": arguments},
+									map[string]any{"type": "function_call", "call_id": callID, "name": "write", "arguments": arguments},
 								}}})
 						}
 					default:
@@ -138,13 +138,13 @@ func testReplyRetriesWithoutRepeatingCompletedTools(t *testing.T, failure string
 				case model.Messages:
 					switch attempt {
 					case 1:
-						sendSSE(w, map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "tool_use", "id": callID, "name": "Write", "input": map[string]any{"file_path": path, "content": content}}})
+						sendSSE(w, map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "tool_use", "id": callID, "name": "write", "input": map[string]any{"path": path, "content": content}}})
 						fmt.Fprint(w, "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n")
 					case 2:
 						fmt.Fprint(w, "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"discarded partial\"}}\n\n")
 						if invalidToolCall {
 							sendSSE(w, map[string]any{"type": "content_block_start", "index": 1, "content_block": map[string]any{
-								"type": "tool_use", "id": callID, "name": "Write", "input": map[string]any{"file_path": path, "content": content}}})
+								"type": "tool_use", "id": callID, "name": "write", "input": map[string]any{"path": path, "content": content}}})
 							fmt.Fprint(w, "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n")
 						}
 					default:
@@ -196,7 +196,7 @@ func testReplyRetriesWithoutRepeatingCompletedTools(t *testing.T, failure string
 			calls := 0
 			for _, message := range snapshot.Messages[run.SessionID] {
 				for _, block := range message.Blocks {
-					if block.Tool != nil && block.Tool.Name == "Write" {
+					if block.Tool != nil && block.Tool.Name == "write" {
 						calls++
 					}
 				}
@@ -372,7 +372,7 @@ func TestQuestionAnswerIsRecordedOnceBeforeContinuing(t *testing.T) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		if calls.Add(1) == 1 {
 			arguments := `{"questions":[{"question":"Choose","header":"Choice","options":[{"label":"A","description":"First choice"},{"label":"B","description":"Second choice"}],"multiSelect":false},{"question":"Features","header":"Features","options":[{"label":"X","description":"Feature X"},{"label":"Y","description":"Feature Y"}],"multiSelect":true}]}`
-			sendSSE(w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": "ask", "function": map[string]any{"name": "AskUserQuestion", "arguments": arguments}}}}, "finish_reason": "tool_calls"}}})
+			sendSSE(w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": "ask", "function": map[string]any{"name": "request_user_input", "arguments": arguments}}}}, "finish_reason": "tool_calls"}}})
 			fmt.Fprint(w, "data: [DONE]\n\n")
 		} else {
 			var request struct {
@@ -390,9 +390,9 @@ func TestQuestionAnswerIsRecordedOnceBeforeContinuing(t *testing.T) {
 					continue
 				}
 				var result struct {
-					Answers map[string]string `json:"answers"`
+					Answers map[string]json.RawMessage `json:"answers"`
 				}
-				if json.Unmarshal([]byte(message.Content), &result) == nil && result.Answers["Choose"] == "A" && result.Answers["Features"] == `["X","Y"]` {
+				if json.Unmarshal([]byte(message.Content), &result) == nil && string(result.Answers["Choose"]) == `"A"` && string(result.Answers["Features"]) == `["X","Y"]` {
 					recorded++
 				}
 			}

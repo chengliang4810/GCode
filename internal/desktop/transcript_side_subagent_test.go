@@ -42,7 +42,7 @@ func TestSubagentSideTranscriptIsReadOnlyAndPreservesMainDraft(t *testing.T) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		switch calls.Add(1) {
 		case 1:
-			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"inspect\",\"function\":{\"name\":\"Agent\",\"arguments\":\"{\\\"description\\\":\\\"Schema reviewer\\\",\\\"prompt\\\":\\\"Check the schema revision\\\",\\\"subagent_type\\\":\\\"Explore\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n")
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"inspect\",\"function\":{\"name\":\"subagent\",\"arguments\":\"{\\\"agent\\\":\\\"Explore\\\",\\\"task\\\":\\\"Check the schema revision\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n")
 		case 2:
 			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"The schema revision is 1.\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":41,\"completion_tokens\":6,\"total_tokens\":47}}\n\ndata: [DONE]\n\n")
 		default:
