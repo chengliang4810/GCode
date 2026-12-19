@@ -376,15 +376,8 @@ func (e *Engine) startMCPTestLocked(serverID, project string) error {
 	e.wg.Add(1)
 	go func() {
 		defer e.wg.Done()
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		ctx, cancel := context.WithTimeout(e.background, 20*time.Second)
 		defer cancel()
-		go func() {
-			select {
-			case <-e.done:
-				cancel()
-			case <-ctx.Done():
-			}
-		}()
 		result := contracts.MCPTestResult{State: "ready", TestedAt: time.Now()}
 		client, err := mcp.ConnectServer(ctx, processConfig, root)
 		if err == nil {

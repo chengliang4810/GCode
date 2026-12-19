@@ -49,7 +49,6 @@ func (e *Engine) withStateUnlocked(readLive bool, commit func() error) error {
 // Flush independently of model/tool output: a quiet tool must not leave the
 // preceding tool results pending until the next message arrives.
 func (e *Engine) flushRunningConversations(ctx context.Context) {
-	defer close(e.flushDone)
 	ticker := time.NewTicker(messagePersistInterval)
 	defer ticker.Stop()
 	for {

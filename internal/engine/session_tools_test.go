@@ -261,7 +261,7 @@ func TestHostCloseWaitsForDetachedSessionOwnerCleanup(t *testing.T) {
 	closed := make(chan error, 2)
 	go func() { closed <- core.Close() }()
 	select {
-	case <-core.done:
+	case <-core.background.Done():
 	case <-ctx.Done():
 		t.Fatal("host shutdown did not start")
 	}

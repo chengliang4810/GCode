@@ -13,13 +13,11 @@ import (
 const autoArchiveInterval = 5 * time.Minute
 
 func (e *Engine) runAutoArchive() {
-	e.scanAutoArchive(time.Now())
-	e.wg.Done()
 	ticker := time.NewTicker(autoArchiveInterval)
 	defer ticker.Stop()
 	for {
 		select {
-		case <-e.done:
+		case <-e.background.Done():
 			return
 		case now := <-ticker.C:
 			e.scanAutoArchive(now)
@@ -59,7 +57,7 @@ func (e *Engine) scanAutoArchive(now time.Time) {
 	e.mu.Unlock()
 	for _, candidate := range expired {
 		select {
-		case <-e.done:
+		case <-e.background.Done():
 			return
 		default:
 		}

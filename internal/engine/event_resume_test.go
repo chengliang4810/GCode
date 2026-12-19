@@ -77,8 +77,8 @@ func TestEventResumeExpiredCursorRebuildsAndJournalIsBounded(t *testing.T) {
 
 func TestEventResumeAcceptsZeroCursor(t *testing.T) {
 	core := &Engine{
-		state: contracts.Snapshot{},
-		done:  make(chan struct{}),
+		state:      contracts.Snapshot{},
+		background: t.Context(),
 	}
 	core.mu.Lock()
 	core.publishLocked(contracts.Event{Kind: "first"})

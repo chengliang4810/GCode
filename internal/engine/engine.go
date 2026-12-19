@@ -73,45 +73,35 @@ type Engine struct {
 	mu             stateMutex
 	storage        *storage.Store
 	*workspace.Files
-	persistLiveRead  bool
-	client           *model.Client
-	state            contracts.Snapshot
-	providers        []model.Provider
-	runs             map[string]*activeRun
-	taskModels       map[string]taskModel
-	naming           map[string]*namingRun
-	git              gitworkspace.Operations
-	events           subscription.Feed
-	sessionRefs      map[string]int
-	sessionReads     map[string]*sessionRead
-	closeOnce        sync.Once
-	closeErr         error
-	closed           bool
-	done             chan struct{}
-	wg               sync.WaitGroup
-	terminals        terminalhost.Processes
-	resources        userResourceCatalog
-	fileAgentsCWD    string
-	probes           *registry.Probes
-	catalog          *modelcatalog.Cache
-	catalogCancel    context.CancelFunc
-	catalogDone      chan struct{}
-	catalogWatchDone chan struct{}
-	catalogRefresh   sync.WaitGroup
-	automationDone   chan struct{}
-	maintenanceDone  chan struct{}
-	flushDone        chan struct{}
-	runtimes         map[string]*sessions.Runtime
-	sessionTools     map[string]*sessionToolSet
-	projectScans     workspace.Scans
+	persistLiveRead bool
+	client          *model.Client
+	state           contracts.Snapshot
+	providers       []model.Provider
+	runs            map[string]*activeRun
+	taskModels      map[string]taskModel
+	naming          map[string]*namingRun
+	git             gitworkspace.Operations
+	events          subscription.Feed
+	sessionRefs     map[string]int
+	sessionReads    map[string]*sessionRead
+	closeOnce       sync.Once
+	closeErr        error
+	closed          bool
+	wg              sync.WaitGroup
+	terminals       terminalhost.Processes
+	resources       userResourceCatalog
+	fileAgentsCWD   string
+	probes          *registry.Probes
+	catalog         *registry.Catalog
+	cancel          context.CancelFunc
+	workers         sync.WaitGroup
+	runtimes        map[string]*sessions.Runtime
+	sessionTools    map[string]*sessionToolSet
+	projectScans    workspace.Scans
 	// background is canceled when the host closes; asynchronous hooks use it
 	// because they outlive the turn that started them.
 	background     context.Context
 	hookBackground sync.WaitGroup
-
-	// catalogPending marks a refresh this engine started; the remote catalog
-	// reports loading until it settles.
-	catalogPending bool
 }
 
 var _ contracts.Service = (*Engine)(nil)
@@ -125,7 +115,7 @@ func Open(options Options) (*Engine, error) {
 	if client == nil {
 		client = model.NewClient()
 	}
-	e := &Engine{storage: options.Storage, client: client, runs: map[string]*activeRun{}, done: make(chan struct{}), terminals: terminalhost.Processes{}}
+	e := &Engine{storage: options.Storage, client: client, runs: map[string]*activeRun{}, terminals: terminalhost.Processes{}}
 	e.journal = sessionstore.New(e.storage, &e.state)
 	e.Files, err = workspace.New(options.Storage.ConfigDirectory(), options.CredentialPaths, e.workspaceRoot)
 	if err != nil {
@@ -203,38 +193,20 @@ func Open(options Options) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	e.catalog = options.Catalog
-	if e.catalog == nil {
-		e.catalog, err = modelcatalog.Open(modelcatalog.Options{Directory: filepath.Join(options.Storage.Directory(), "cache", "gcode")})
+	cache := options.Catalog
+	if cache == nil {
+		cache, err = modelcatalog.Open(modelcatalog.Options{Directory: filepath.Join(options.Storage.Directory(), "cache", "gcode")})
 		if err != nil {
 			return nil, err
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	e.catalogCancel = cancel
-	e.background = ctx
-	e.catalogDone = make(chan struct{})
-	// The watcher lives as long as the engine, so it keeps its own done
-	// channel: e.wg tracks work a caller may wait on mid-life, and a permanent
-	// goroutine there would make every such wait block forever.
-	e.catalogWatchDone = make(chan struct{})
-	go func() {
-		defer close(e.catalogWatchDone)
-		e.watchModelCatalog(ctx)
-	}()
-	go func() {
-		defer close(e.catalogDone)
-		e.catalog.Run(ctx)
-	}()
-	e.mu.Lock()
-	// A refresh that is already due starts immediately, so the first snapshot
-	// reports loading instead of a settled catalog.
-	e.settleModelCatalogLocked()
-	e.mu.Unlock()
+	e.background, e.cancel = ctx, cancel
+	e.catalog = registry.NewCatalog(cache, e.catalogChanged)
+	e.state.ModelCatalog = e.catalog.State(len(e.state.Models) > 0)
+	e.catalog.Start(ctx)
 	maintenance := storage.StartRuntimeMaintenance(ctx, options.Storage)
-	e.maintenanceDone = make(chan struct{})
-	go func() {
-		defer close(e.maintenanceDone)
+	e.workers.Go(func() {
 		ticker := time.NewTicker(storage.RuntimeMaintenanceInterval)
 		defer ticker.Stop()
 		for {
@@ -250,7 +222,7 @@ func Open(options Options) (*Engine, error) {
 				e.mu.Unlock()
 			}
 		}
-	}()
+	})
 	e.mu.Lock()
 	for _, project := range e.state.Projects {
 		if project.FilesState == contracts.LoadLoading {
@@ -258,15 +230,13 @@ func Open(options Options) (*Engine, error) {
 		}
 	}
 	e.mu.Unlock()
-	e.flushDone = make(chan struct{})
-	go e.flushRunningConversations(ctx)
-	e.automationDone = make(chan struct{})
-	go e.runAutomationScheduler()
+	e.workers.Go(func() { e.flushRunningConversations(ctx) })
+	e.workers.Go(e.runAutomationScheduler)
 	e.mu.Lock()
 	e.retryPendingSessionCleanupLocked()
 	e.mu.Unlock()
-	e.wg.Add(1)
-	go e.runAutoArchive()
+	e.wg.Go(func() { e.scanAutoArchive(time.Now()) })
+	e.workers.Go(e.runAutoArchive)
 	return e, nil
 }
 
@@ -328,7 +298,7 @@ func (e *Engine) subscribeFrom(ctx context.Context, after *uint64, sessionIDs ..
 	e.wg.Go(func() {
 		select {
 		case <-ctx.Done():
-		case <-e.done:
+		case <-e.background.Done():
 		}
 		e.mu.Lock()
 		defer e.mu.Unlock()
@@ -347,8 +317,7 @@ func (e *Engine) shutdown() error {
 	e.mu.Lock()
 	e.closed = true
 	e.projectScans.Close()
-	e.catalogCancel()
-	close(e.done)
+	e.cancel()
 	for _, run := range e.runs {
 		run.Stop()
 	}
@@ -372,17 +341,13 @@ func (e *Engine) shutdown() error {
 	}
 	e.git.Close()
 	e.mcpSessions.Close()
+	e.workers.Wait()
 	e.wg.Wait()
 	e.probes.Wait()
 	// The background context is already canceled, so background hooks stop and
 	// their final report still reaches the state before storage closes.
 	e.hookBackground.Wait()
-	<-e.catalogWatchDone
-	e.catalogRefresh.Wait()
-	<-e.catalogDone
-	<-e.maintenanceDone
-	<-e.flushDone
-	<-e.automationDone
+	e.catalog.Wait()
 	e.mu.Lock()
 	// Flush available roots even when an unrelated historical disk vanished.
 	// Report any unsaved records after committing the roots that remain online.
@@ -408,7 +373,9 @@ func (e *Engine) refreshStorageLocked() {
 }
 func (e *Engine) refreshProvidersLocked() {
 	e.probes.Project(&e.state, e.providers)
-	e.settleModelCatalogLocked()
+	if e.catalog != nil {
+		e.state.ModelCatalog = e.catalog.State(len(e.state.Models) > 0)
+	}
 }
 
 func (e *Engine) publishLocked(event contracts.Event) {

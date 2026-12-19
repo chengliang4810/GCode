@@ -397,7 +397,6 @@ func (e *Engine) fireDueAutomations(now time.Time) {
 }
 
 func (e *Engine) runAutomationScheduler() {
-	defer close(e.automationDone)
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {

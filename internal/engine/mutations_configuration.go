@@ -122,16 +122,6 @@ func (e *Engine) ChangeStorage(ctx context.Context, command contracts.ChangeStor
 	})
 }
 
-func (e *Engine) RefreshModelCatalog(ctx context.Context, command contracts.RefreshModelCatalog) error {
-	return e.mutate(ctx, mutationScope{}, func(tx *mutation) error {
-		e.refreshProvidersLocked()
-		// The remote catalog is what the retry is about: report loading at
-		// once and settle when the refresh finishes.
-		e.startModelCatalogRefreshLocked()
-		return tx.commit(contracts.Event{Kind: contracts.EventStateChanged})
-	})
-}
-
 func (e *Engine) RenameDevice(ctx context.Context, command contracts.RenameDevice) error {
 	if err := command.Validate(); err != nil {
 		return err

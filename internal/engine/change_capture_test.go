@@ -39,8 +39,8 @@ func newChangeCore(t *testing.T, dir string) *Engine {
 			Messages: map[string][]contracts.Message{},
 			Sessions: []contracts.Session{{ID: "session", ProjectID: "project", CWD: dir}},
 		},
-		runs: map[string]*activeRun{"session": {id: "run", edits: map[string]workspace.Before{}}},
-		done: make(chan struct{}),
+		runs:       map[string]*activeRun{"session": {id: "run", edits: map[string]workspace.Before{}}},
+		background: t.Context(),
 	}
 	if err := core.applyAgentEvent("session", "run", agent.MessageStarted{}); err != nil {
 		t.Fatal(err)
