@@ -135,7 +135,7 @@ func (a *App) listProjectLocations() {
 		defer a.updateProjectPicker()
 		p.loading = false
 		if err != nil {
-			p.error = err.Error()
+			p.error = a.serviceError(err)
 			return
 		}
 		p.locations = result
@@ -186,7 +186,7 @@ func (a *App) projectBrowse(folder string) {
 		defer a.updateProjectPicker()
 		p.loading = false
 		if err != nil {
-			p.error = err.Error()
+			p.error = a.serviceError(err)
 		} else {
 			p.listing = result
 			p.typedPath = result.Path
@@ -314,7 +314,7 @@ func (a *App) createProjectFolder() {
 		defer a.updateProjectPicker()
 		p.folderBusy = false
 		if err != nil {
-			p.error = err.Error()
+			p.error = a.serviceError(err)
 			return
 		}
 		p.folderForm = false
@@ -368,7 +368,7 @@ func (a *App) projectCommandFinished(operation contracts.Operation, err error) b
 	}
 	p.submission = nil
 	if err != nil {
-		p.error = err.Error()
+		p.error = a.serviceError(err)
 	} else {
 		a.projectDialogSignal().Set(false)
 		a.stopProjectBrowse()

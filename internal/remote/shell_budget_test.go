@@ -26,6 +26,11 @@ func TestShellOverBudgetIsTypedForTheClient(t *testing.T) {
 			want:   wire.ErrShellOverBudget,
 		},
 		{
+			name:   "an unrelated message quotes the code",
+			status: http.StatusInternalServerError,
+			body:   `{"error":"storage","message":"shell-over-budget"}`,
+		},
+		{
 			name:   "another internal failure is not that case",
 			status: http.StatusInternalServerError,
 			body:   `{"error":"storage","message":"disk"}`,

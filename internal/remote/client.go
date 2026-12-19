@@ -286,41 +286,6 @@ func (c *Client) sendAcceptingStatus(request *http.Request, extraStatus int) (*h
 	return response, nil
 }
 
-// remoteFailure turns a non-2xx answer into the error a caller sees, keeping the
-// typed protocol cause when the route has one.
-func remoteFailure(path string, response *http.Response) error {
-	body, _ := io.ReadAll(io.LimitReader(response.Body, 2048))
-	_ = response.Body.Close()
-	if path == "/v1/commands" && response.StatusCode == http.StatusServiceUnavailable {
-		var reply commandReply
-		if json.Unmarshal(body, &reply) == nil && reply.Error == unknownOutcomeCode {
-			return ErrCommandOutcomeUnknown
-		}
-	}
-	err := fmt.Errorf("remote host returned HTTP %d: %s", response.StatusCode, strings.TrimSpace(string(body)))
-	if cause := directoryErrorCause(path, response.StatusCode); cause != nil {
-		return fmt.Errorf("%v: %w", err, cause)
-	}
-	if cause := shellOverBudgetCause(path, response.StatusCode, body); cause != nil {
-		return fmt.Errorf("%v: %w", err, cause)
-	}
-	return err
-}
-
-// shellOverBudgetCause recognizes the host refusing a shell snapshot because the
-// conversation list alone does not fit its budget. The host names the fallback
-// in the same answer (the full snapshot), so a client can take it instead of
-// leaving the phone with no conversation list at all.
-func shellOverBudgetCause(path string, status int, body []byte) error {
-	if path != "/v1/snapshot" || status != http.StatusInternalServerError {
-		return nil
-	}
-	if !bytes.Contains(body, []byte(`"shell-over-budget"`)) {
-		return nil
-	}
-	return wire.ErrShellOverBudget
-}
-
 // Pair exchanges a one-time pairing code for a device token and adopts that
 // token: the client is authenticated from this call on. It sends neither a
 // credential nor a protocol version because the exchange is the endpoint a

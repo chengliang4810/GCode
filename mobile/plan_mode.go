@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"strings"
 
 	"gcode/internal/contracts"
@@ -111,9 +110,6 @@ func (a *app) planAction(work func(context.Context, contracts.PlanService) error
 			}
 			if err != nil {
 				message := a.describe(err)
-				if errors.Is(err, contracts.ErrPlanChanged) {
-					message = a.t("The plan changed. Reopen it to review the latest version.")
-				}
 				if r.open.Peek() {
 					r.failure.Set(message)
 				} else {

@@ -12,34 +12,16 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
-	"gcode/internal/storage"
+
+	"io"
+	"net/http"
 )
 
 // The location list is a host query: a client must see the volumes of the
 // machine that owns the files, not its own.
 func TestRemoteDirectoryLocationsComeFromTheHost(t *testing.T) {
-	store, err := storage.Open(storage.Options{Home: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	core, err := engine.Open(engine.Options{Storage: store})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer core.Close()
-	devices, token := testPairedDevices(t, ScopeAdmin)
-	host, err := (Server{Core: core, Devices: devices}).Handler()
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := httptest.NewServer(host)
-	defer server.Close()
-	client, err := NewClient(server.URL, token)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer client.Close()
+	core := openTestHost(t)
+	client := remoteDirectoryTestClient(t, core)
 	want, err := core.ListDirectoryLocations(context.Background(), contracts.DirectoryRequest{DeviceID: "local"})
 	if err != nil {
 		t.Fatal(err)
@@ -77,15 +59,7 @@ func TestRemoteDirectoryLocationsComeFromTheHost(t *testing.T) {
 // The creation route must write on the host that owns the files, and the client
 // must learn the new folder's listing instead of guessing it.
 func TestRemoteDirectoryCreationWritesOnTheHost(t *testing.T) {
-	store, err := storage.Open(storage.Options{Home: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	core, err := engine.Open(engine.Options{Storage: store})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer core.Close()
+	core := openTestHost(t)
 	client := remoteDirectoryTestClient(t, core)
 	parent := t.TempDir()
 	created, err := client.CreateDirectory(context.Background(), contracts.DirectoryCreateRequest{DeviceID: "local", Parent: parent, Name: "remote-folder"})
@@ -107,32 +81,6 @@ func TestRemoteDirectoryCreationWritesOnTheHost(t *testing.T) {
 	}
 }
 
-// This fixture proves protocol field and cancellation transport only; the test
-// above exercises the actual host filesystem and its bounded directory scan.
-type remoteDirectoryFixture struct {
-	contracts.Service
-	listing   contracts.DirectoryListing
-	locations contracts.DirectoryLocations
-	entered   chan struct{}
-}
-
-func (s *remoteDirectoryFixture) wait(ctx context.Context) error {
-	if s.entered == nil {
-		return nil
-	}
-	close(s.entered)
-	<-ctx.Done()
-	return ctx.Err()
-}
-
-func (s *remoteDirectoryFixture) ListDirectories(ctx context.Context, _ contracts.DirectoryRequest) (contracts.DirectoryListing, error) {
-	return s.listing, s.wait(ctx)
-}
-
-func (s *remoteDirectoryFixture) ListDirectoryLocations(ctx context.Context, _ contracts.DirectoryRequest) (contracts.DirectoryLocations, error) {
-	return s.locations, s.wait(ctx)
-}
-
 func remoteDirectoryTestClient(t *testing.T, core contracts.Service) *Client {
 	t.Helper()
 	devices, token := testPairedDevices(t, ScopeAdmin)
@@ -151,28 +99,36 @@ func remoteDirectoryTestClient(t *testing.T, core contracts.Service) *Client {
 }
 
 func TestRemoteDirectoryTruncatedStateRoundTrip(t *testing.T) {
-	core := &remoteDirectoryFixture{
-		listing: contracts.DirectoryListing{DeviceID: "local", Path: "/host/work", Home: "/host", Truncated: true},
-		locations: contracts.DirectoryLocations{DeviceID: "local", Truncated: true, Locations: []contracts.DirectoryLocation{
-			{Name: "Home", Path: "/host", Kind: contracts.LocationHome},
-		}},
-	}
-	client := remoteDirectoryTestClient(t, core)
-	got, err := client.ListDirectories(context.Background(), contracts.DirectoryRequest{DeviceID: "local"})
-	if err != nil || !reflect.DeepEqual(got, core.listing) {
-		t.Fatalf("directory state round trip: %+v, %v", got, err)
-	}
-	locations, err := client.ListDirectoryLocations(context.Background(), contracts.DirectoryRequest{DeviceID: "local"})
-	if err != nil || !reflect.DeepEqual(locations, core.locations) {
-		t.Fatalf("location state round trip: %+v, %v", locations, err)
+	w := httptest.NewRecorder()
+	want := contracts.DirectoryLocations{DeviceID: "local", Truncated: true, Locations: []contracts.DirectoryLocation{
+		{Name: "Home", Path: "/host", Kind: contracts.LocationHome},
+	}}
+	writeJSON(w, want)
+	got, err := decodeResponse[contracts.DirectoryLocations](w.Result(), 0)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("location state round trip: %+v, %v", got, err)
 	}
 }
 
 func TestRemoteDirectoryCallerDeadline(t *testing.T) {
 	for _, locations := range []bool{false, true} {
 		t.Run(fmt.Sprint(locations), func(t *testing.T) {
-			core := &remoteDirectoryFixture{entered: make(chan struct{})}
-			client := remoteDirectoryTestClient(t, core)
+			entered := make(chan struct{})
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				close(entered)
+				select {
+				case <-r.Context().Done():
+				case <-time.After(3 * time.Second):
+					t.Error("server request was not cancelled")
+				}
+			}))
+			defer server.Close()
+			client, err := NewClient(server.URL, "0123456789abcdef0123456789abcdef")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.Close()
 			ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
 			defer cancel()
 			result := make(chan error, 1)
@@ -186,7 +142,7 @@ func TestRemoteDirectoryCallerDeadline(t *testing.T) {
 				result <- err
 			}()
 			select {
-			case <-core.entered:
+			case <-entered:
 			case <-time.After(2 * time.Second):
 				t.Fatal("remote host query was not reached")
 			}

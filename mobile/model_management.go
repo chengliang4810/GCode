@@ -192,10 +192,3 @@ func modelSettingsPending(providers []contracts.ProviderConfiguration) bool {
 	}
 	return false
 }
-
-func modelSettingsError(a *app, err error) string {
-	if errors.Is(err, contracts.ErrProviderConfigurationChanged) {
-		return a.t("Provider settings changed on the host. Reopen the editor and try again.")
-	}
-	return a.describe(err)
-}

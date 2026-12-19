@@ -57,7 +57,7 @@ func (a *app) modelManagementContent(k tokens) {
 		return
 	}
 	if m.err != nil {
-		card(k, func() { cardNote(k, modelSettingsError(a, m.err), k.Text) })
+		card(k, func() { cardNote(k, a.describe(m.err), k.Text) })
 	}
 	if !m.loaded {
 		card(k, func() {

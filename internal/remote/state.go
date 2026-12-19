@@ -216,7 +216,7 @@ func (s Server) shellSnapshot(w http.ResponseWriter, r *http.Request, sessionIDs
 			// The conversation list alone does not fit: refusing honestly beats
 			// answering a body the client asked to be small.
 			writeProtocolError(w, http.StatusInternalServerError, ProtocolError{
-				Error:   "shell-over-budget",
+				Error:   shellOverBudgetCode,
 				Message: "会话外壳本身超出预算，请改用完整快照",
 			})
 			return

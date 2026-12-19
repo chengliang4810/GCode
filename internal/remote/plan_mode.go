@@ -71,7 +71,7 @@ func writePlanReply(w http.ResponseWriter, reply any, err error) {
 	w.Header().Set("Cache-Control", "no-store")
 	switch {
 	case errors.Is(err, contracts.ErrPlanChanged):
-		writeProtocolError(w, http.StatusConflict, ProtocolError{Error: "plan-changed", Message: contracts.ErrPlanChanged.Error()})
+		writeProtocolError(w, http.StatusConflict, ProtocolError{Error: planChangedCode, Message: contracts.ErrPlanChanged.Error()})
 	case err != nil:
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	default:
@@ -82,20 +82,7 @@ func writePlanReply(w http.ResponseWriter, reply any, err error) {
 func planRequest[T any](ctx context.Context, c *Client, method, path string, body any) (T, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	var empty T
-	request, err := c.newRequest(ctx, method, path, body)
-	if err != nil {
-		return empty, err
-	}
-	response, err := c.sendAcceptingStatus(request, http.StatusConflict)
-	if err != nil {
-		return empty, err
-	}
-	if response.StatusCode == http.StatusConflict {
-		_ = response.Body.Close()
-		return empty, contracts.ErrPlanChanged
-	}
-	return decodeResponse[T](response, planRequestLimit)
+	return requestJSON[T](ctx, c, method, path, body, planRequestLimit)
 }
 
 func (c *Client) SetPlanMode(ctx context.Context, sessionID string, enabled bool) error {

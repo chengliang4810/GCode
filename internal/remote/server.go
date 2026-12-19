@@ -469,7 +469,7 @@ func writePairingFailure(w http.ResponseWriter, err error) {
 		})
 	case errors.Is(err, ErrPairingCode):
 		writeProtocolError(w, http.StatusUnauthorized, ProtocolError{
-			Error:   "pairing-code-invalid",
+			Error:   pairingInvalidCode,
 			Message: "配对码无效或已过期，请在宿主上重新生成",
 		})
 	case errors.As(err, &limited):
@@ -480,7 +480,7 @@ func writePairingFailure(w http.ResponseWriter, err error) {
 			w.Header().Set("Retry-After", strconv.Itoa(max(seconds, 1)))
 		}
 		writeProtocolError(w, http.StatusTooManyRequests, ProtocolError{
-			Error:   ErrRateLimited.Error(),
+			Error:   rateLimitCode,
 			Message: "配对尝试过多，请稍后再试",
 		})
 	default:

@@ -79,26 +79,38 @@ type DomainError struct {
 	Message string   `json:"message,omitempty"`
 }
 
+const (
+	unauthorizedCode     = "unauthorized"
+	forbiddenCode        = "forbidden"
+	unsupportedCode      = "protocol-unsupported"
+	pairingInvalidCode   = "pairing-code-invalid"
+	rateLimitCode        = "too-many-requests"
+	planChangedCode      = "plan-changed"
+	shellOverBudgetCode  = "shell-over-budget"
+	directoryBusyCode    = "directory-busy"
+	directoryTimeoutCode = "directory-timeout"
+)
+
 // Sentinel errors the transport maps to status codes.
 var (
-	ErrUnauthorized = errors.New("unauthorized")
-	ErrProtocol     = errors.New("protocol-unsupported")
-	ErrScope        = errors.New("forbidden")
-	ErrPairingCode  = errors.New("pairing-code-invalid")
-	ErrRateLimited  = errors.New("too-many-requests")
+	ErrUnauthorized = errors.New(unauthorizedCode)
+	ErrProtocol     = errors.New(unsupportedCode)
+	ErrScope        = errors.New(forbiddenCode)
+	ErrPairingCode  = errors.New(pairingInvalidCode)
+	ErrRateLimited  = errors.New(rateLimitCode)
 )
 
 // Unauthorized writes the one shape every failed authentication returns: no
 // detail, no timing hint, no difference between a wrong token and a revoked one.
 func Unauthorized(w http.ResponseWriter) {
-	writeProtocolError(w, http.StatusUnauthorized, ProtocolError{Error: "unauthorized"})
+	writeProtocolError(w, http.StatusUnauthorized, ProtocolError{Error: unauthorizedCode})
 }
 
 // ProtocolMismatch answers a missing or unsupported version. The client must
 // show Message and stop; the host has no downgrade path by design.
 func ProtocolMismatch(w http.ResponseWriter, got int) {
 	writeProtocolError(w, http.StatusUpgradeRequired, ProtocolError{
-		Error:   "protocol-unsupported",
+		Error:   unsupportedCode,
 		Accept:  []int{contracts.RemoteProtocolVersion},
 		Got:     got,
 		Message: "宿主协议与客户端不一致，请更新客户端",
@@ -107,7 +119,7 @@ func ProtocolMismatch(w http.ResponseWriter, got int) {
 
 // ScopeDenied answers a device that is too weak for the route it called.
 func ScopeDenied(w http.ResponseWriter) {
-	writeProtocolError(w, http.StatusForbidden, ProtocolError{Error: "forbidden"})
+	writeProtocolError(w, http.StatusForbidden, ProtocolError{Error: forbiddenCode})
 }
 
 // ParseProtocolHeader reads the client's stated version. A missing header is

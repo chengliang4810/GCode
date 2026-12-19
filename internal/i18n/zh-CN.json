@@ -1,4 +1,12 @@
 {
+  "The pairing code is invalid or expired. Get a new code from the host.": "配对码无效或已过期，请在宿主上重新生成。",
+  "The host rejected this device's credential. Pair the device again.": "设备凭据已失效，请重新配对。",
+  "This device does not have permission for this action.": "当前设备无权执行此操作。",
+  "Too many requests. Try again later.": "请求过于频繁，请稍后重试。",
+  "The host and client use different protocol versions. Update the older app.": "宿主与客户端的协议版本不一致，请更新版本较低的一端。",
+  "Check the result on the host before trying again.": "操作结果未知，请先在宿主上核对，再决定是否重试。",
+  "The host is busy reading folders. Try again shortly.": "宿主正在读取其他目录，请稍后重试。",
+  "The operation timed out. Try again.": "操作超时，请重试。",
   "wait for the archived conversation to stop before sending": "请等待已归档对话停止运行再发送",
   "The model returned three empty replies while continuing this goal.": "继续执行目标时，模型连续三次返回空回复。",
   "The shell could not start for three consecutive turns.": "连续三轮无法启动命令行解释器。",

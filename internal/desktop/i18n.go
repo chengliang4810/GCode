@@ -1,6 +1,8 @@
 package desktop
 
 import (
+	"context"
+	"errors"
 	"gcode/internal/contracts"
 	"gcode/internal/i18n"
 	localize "gcode/internal/i18n/view"
@@ -73,4 +75,17 @@ func (a *App) deviceDisplayName(device contracts.Device) string {
 		return a.t("This device")
 	}
 	return device.Name
+}
+
+func (a *App) serviceError(err error) string {
+	if err == nil {
+		return ""
+	}
+	if message := localize.ServiceError(a.state.Settings.General.Language, err); message != "" {
+		return message
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return a.t("The operation timed out. Try again.")
+	}
+	return err.Error()
 }

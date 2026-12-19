@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"errors"
 	"strings"
 
 	"gcode/internal/contracts"
@@ -90,10 +89,7 @@ func (r *planReview) run(refresh bool, work func() error, commit func()) {
 				return
 			}
 			if err != nil {
-				message := err.Error()
-				if errors.Is(err, contracts.ErrPlanChanged) {
-					message = a.t("The plan changed. Reopen it to review the latest version.")
-				}
+				message := a.serviceError(err)
 				if r.open.Peek() {
 					r.failure.Set(message)
 				} else {

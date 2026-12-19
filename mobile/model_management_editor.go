@@ -124,7 +124,7 @@ func (a *app) modelManagementEditor(k tokens) {
 				ui.DynamicOn(m.changes().Get, func(uint64) {
 					for _, err := range []error{e.err, m.err} {
 						if err != nil {
-							card(k, func() { cardNote(k, modelSettingsError(a, err), k.Text) })
+							card(k, func() { cardNote(k, a.describe(err), k.Text) })
 						}
 					}
 				})

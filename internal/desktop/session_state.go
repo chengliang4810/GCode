@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"cmp"
-	"errors"
 	"slices"
 	"strings"
 
@@ -201,7 +200,7 @@ func (a *App) commandFinished(cmd contracts.Operation, err error) {
 		d := &a.queueEditor
 		d.busy.Set(false)
 		if err != nil {
-			d.failure.Set(err.Error())
+			d.failure.Set(a.serviceError(err))
 		} else {
 			d.open.Set(false)
 		}
@@ -214,7 +213,7 @@ func (a *App) commandFinished(cmd contracts.Operation, err error) {
 			if err == nil {
 				*state = messageEditorState{}
 			} else {
-				state.err = err.Error()
+				state.err = a.serviceError(err)
 			}
 			a.publishTranscriptUpdates()
 		}
@@ -279,12 +278,8 @@ func (a *App) commandFinished(cmd contracts.Operation, err error) {
 	if err == nil || editorHandledError {
 		return
 	}
-	if errors.Is(err, contracts.ErrSettingsChanged) {
-		a.setError(a.t("Settings changed elsewhere. Review the latest settings and try again."))
-		return
-	}
 	if !isSend || a.localSendByRequest(send.RequestID) == nil {
-		a.setError(err.Error())
+		a.setError(a.serviceError(err))
 	}
 	if isSend {
 		text := send.Text

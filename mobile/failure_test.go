@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"gcode/internal/i18n"
+	"gcode/internal/remote"
 )
 
 // 手机把连接失败交给读者能读懂的句子，原始错误留在下面：界面语言是中文时，
@@ -29,9 +30,10 @@ func TestFailuresArePhrasedInTheReadersLanguage(t *testing.T) {
 			"连不上宿主。\nGet \"https://host.example\": dial tcp: connect: connection refused"},
 		{"timeout", &url.Error{Op: "Get", URL: "https://host.example", Err: context.DeadlineExceeded},
 			"宿主长时间没有响应。\nGet \"https://host.example\": context deadline exceeded"},
-		{"rejected credential",
-			errors.New(`remote host returned HTTP 401: {"error":"unauthorized"}`),
-			"宿主不接受这台手机的凭据。\n" + `remote host returned HTTP 401: {"error":"unauthorized"}`},
+		{"rejected credential", fmt.Errorf("device: %w", remote.ErrUnauthorized), "设备凭据已失效，请重新配对。"},
+		{"scope", remote.ErrScope, "当前设备无权执行此操作。"},
+		{"invalid code", remote.ErrPairingCode, "配对码无效或已过期，请在宿主上重新生成。"},
+		{"unrelated status", errors.New("HTTP 401 log"), "出现了意外问题：HTTP 401 log"},
 		{"unknown", errors.New("something nobody classified"), "出现了意外问题：something nobody classified"},
 		{"nothing", nil, ""},
 	}

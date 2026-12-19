@@ -182,7 +182,7 @@ func (a *App) requestDeviceSwitch(address string) {
 	a.switchDevice(address, func(err error) {
 		a.runtimeUI.connectionSaving = false
 		if err != nil {
-			a.setError(err.Error())
+			a.setError(a.serviceError(err))
 		}
 	})
 }
@@ -215,7 +215,7 @@ func (a *App) connectionPairingDialog(pairing *connectionPairingState) {
 					}
 					target, err := contracts.ParseTarget(link.Host)
 					if err != nil {
-						pairing.failure.Set(err.Error())
+						pairing.failure.Set(a.serviceError(err))
 						return
 					}
 					a.runtimeUI.remoteURL = target.Raw
@@ -279,7 +279,7 @@ func (a *App) pairConnectionDevice(pairing *connectionPairingState) {
 		return func() {
 			pairing.busy.Set(false)
 			if err != nil {
-				pairing.failure.Set(err.Error())
+				pairing.failure.Set(a.serviceError(err))
 				return
 			}
 			pairing.clearSecrets()
@@ -310,11 +310,11 @@ func (a *App) disconnectConnection() {
 		return func() {
 			a.runtimeUI.connectionSaving = false
 			if err != nil {
-				a.setError(err.Error())
+				a.setError(a.serviceError(err))
 				return
 			}
 			if infoErr != nil {
-				a.setError(infoErr.Error())
+				a.setError(a.serviceError(infoErr))
 				return
 			}
 			a.setConnectionInfo(info)

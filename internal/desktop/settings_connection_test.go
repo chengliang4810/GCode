@@ -238,7 +238,7 @@ func TestPairingShowsHostRejectionMessage(t *testing.T) {
 	tt.Type("abcd2345")
 	tt.Frame()
 	clickDialogButton(t, tt, "Connect")
-	if !tt.HasText("pairing-code-invalid") {
+	if !tt.HasText("The pairing code is invalid or expired. Get a new code from the host.") || tt.HasText("pairing-code-invalid") {
 		t.Fatalf("host rejection is hidden from the user: %v", tt.Texts())
 	}
 	if _, ok := tt.AccessByRole(ui.RoleDialog, "Connect to another device"); !ok {
