@@ -17,6 +17,8 @@ import (
 	"gcode/internal/ripgrep"
 )
 
+var ErrShellUnavailable = errors.New("shell unavailable")
+
 func DefaultShell() string {
 	if runtime.GOOS == "windows" {
 		return "powershell"
@@ -47,6 +49,9 @@ func RunShell(ctx context.Context, cwd, shell, command string, env map[string]st
 	output.openOutput = openOutput
 	cmd.Stdout, cmd.Stderr = io.MultiWriter(&output, &stdout), io.MultiWriter(&output, &stderr)
 	err = cmd.Run()
+	if err != nil && cmd.Process == nil && runCtx.Err() == nil {
+		err = fmt.Errorf("%w: %w", ErrShellUnavailable, err)
+	}
 	err = errors.Join(err, output.Close())
 	if runCtx.Err() != nil {
 		err = errors.Join(err, runCtx.Err())
@@ -72,7 +77,7 @@ func newShellCommand(ctx context.Context, cwd, shell, command string, env map[st
 	case "bash":
 		path, err := bashExecutable()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%w: %w", ErrShellUnavailable, err)
 		}
 		program = path
 		if env["GCODE_SESSION_ENV_FILE"] != "" {
@@ -87,7 +92,7 @@ func newShellCommand(ctx context.Context, cwd, shell, command string, env map[st
 		if _, err := exec.LookPath(program); err != nil {
 			program = "powershell"
 			if _, err := exec.LookPath(program); err != nil {
-				return nil, errors.New("PowerShell shell requires pwsh or powershell on PATH")
+				return nil, fmt.Errorf("%w: PowerShell shell requires pwsh or powershell on PATH", ErrShellUnavailable)
 			}
 		}
 		argv = []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop'; $OutputEncoding=[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); $LASTEXITCODE=0;\n" + command + "\nif ($LASTEXITCODE) { exit $LASTEXITCODE }"}
@@ -98,7 +103,7 @@ func newShellCommand(ctx context.Context, cwd, shell, command string, env map[st
 	cmd.Dir = cwd
 	rg, err := ripgrep.Path()
 	if err != nil {
-		return nil, fmt.Errorf("prepare bundled rg: %w", err)
+		return nil, fmt.Errorf("%w: prepare bundled rg: %w", ErrShellUnavailable, err)
 	}
 	variables := processutil.Environment(processutil.ToolEnvironment(os.Environ()), env)
 	path := filepath.Dir(rg)

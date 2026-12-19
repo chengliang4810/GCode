@@ -1,4 +1,6 @@
 {
+  "The model returned three empty replies while continuing this goal.": "继续执行目标时，模型连续三次返回空回复。",
+  "The shell could not start for three consecutive turns.": "连续三轮无法启动命令行解释器。",
   "Delete this automation? Conversations are kept.": "删除此自动化任务？已生成的会话会保留。",
   "The model connection closed before the reply finished, and retries did not recover it. Completed tool results are saved; send a message to continue.": "模型连接在回复完成前断开，重试后仍未恢复。已完成的工具结果已保留，可继续发送消息。",
   "Run failed: %s": "运行失败：%s",

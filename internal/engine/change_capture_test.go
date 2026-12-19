@@ -240,7 +240,7 @@ func TestChangeCaptureFollowsRealShellRedirection(t *testing.T) {
 	call := model.Call{ID: "call-real-shell", Name: "shell", Arguments: `{"command":"echo hi > file.txt","description":"Write text using shell redirection"}`}
 	applyChangeEvent(t, core, agent.ToolStarted{Call: call})
 	output, err := shell.Execute(t.Context(), dir, json.RawMessage(call.Arguments))
-	applyChangeEvent(t, core, agent.ToolEnded{Call: call, Output: output.Text, Data: output.Data, Error: err != nil})
+	applyChangeEvent(t, core, agent.ToolEnded{Call: call, Output: output.Text, Data: output.Data, Err: err})
 	if err != nil {
 		t.Fatalf("shell command failed: %v", err)
 	}

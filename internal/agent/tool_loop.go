@@ -129,7 +129,7 @@ func executeTools(ctx context.Context, options Options, tools map[string]Tool, c
 			if err := record(message); err != nil && firstError == nil {
 				firstError = err
 			}
-			if err := options.Emit(ToolEnded{Call: call, Output: output.Text, Data: output.Data, Error: result.err != nil}); err != nil && firstError == nil {
+			if err := options.Emit(ToolEnded{Call: call, Output: output.Text, Data: output.Data, Err: result.err}); err != nil && firstError == nil {
 				firstError = err
 			}
 		}

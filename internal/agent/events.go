@@ -18,7 +18,7 @@ type ToolEnded struct {
 	Call   model.Call
 	Output string
 	Data   any
-	Error  bool
+	Err    error
 }
 
 func (MessageStarted) agentEvent()   {}

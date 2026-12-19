@@ -45,7 +45,7 @@ func TestToolErrorsDropImagesAndKeepDisplayText(t *testing.T) {
 			return nil
 		},
 	})
-	if err != nil || !recorded.IsError || len(recorded.Images) != 0 || !strings.Contains(recorded.Text, "image withheld") || !ended.Error || strings.Contains(ended.Output, img.Data) {
+	if err != nil || !recorded.IsError || len(recorded.Images) != 0 || !strings.Contains(recorded.Text, "image withheld") || ended.Err == nil || strings.Contains(ended.Output, img.Data) {
 		t.Fatalf("invalid error: %+v %+v %v", recorded, ended, err)
 	}
 }

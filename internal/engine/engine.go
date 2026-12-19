@@ -16,6 +16,7 @@ import (
 	registry "gcode/internal/providers"
 	"gcode/internal/resources"
 	sessions "gcode/internal/session"
+	goals "gcode/internal/session/goal"
 	"gcode/internal/session/hooks"
 	sessionstore "gcode/internal/session/store"
 	"gcode/internal/storage"
@@ -43,23 +44,22 @@ type activeRun struct {
 	*sessions.Execution
 	general contracts.GeneralSettings
 
-	reply          sessions.Reply
-	goalBudgetSeen bool
-	goalRevision   uint64 // revision delivered to the latest admitted model request; guarded by Engine.mu
-	hook           func(context.Context, agent.HookInput) (agent.HookResult, error)
-	id             string
-	question       *sessions.Question
-	edits          map[string]workspace.Before
-	replyChanges   workspace.ReplyChanges
-	compacting     bool
-	output         string
-	outputFile     string
-	subagent       *subagentExecution
-	selection      contracts.ModelSelection
-	providers      []model.Provider
-	model          model.Model
-	goal           goalScope
-	sideChat       sessions.Transcript
+	reply        sessions.Reply
+	continuation goals.Continuation
+	hook         func(context.Context, agent.HookInput) (agent.HookResult, error)
+	id           string
+	question     *sessions.Question
+	edits        map[string]workspace.Before
+	replyChanges workspace.ReplyChanges
+	compacting   bool
+	output       string
+	outputFile   string
+	subagent     *subagentExecution
+	selection    contracts.ModelSelection
+	providers    []model.Provider
+	model        model.Model
+	goal         goalScope
+	sideChat     sessions.Transcript
 	// lastPersist bounds how often a running turn rewrites the conversation.
 	// It is guarded by Engine.mu.
 	lastPersist time.Time

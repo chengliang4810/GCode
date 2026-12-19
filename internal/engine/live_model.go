@@ -10,7 +10,6 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 	"gcode/internal/session/compaction"
-	goals "gcode/internal/session/goal"
 )
 
 type taskModel struct {
@@ -101,9 +100,7 @@ func (m sessionModel) Stream(ctx context.Context, request model.Request, emit fu
 	if m.trackReply && emit != nil {
 		if m.run.subagent == nil {
 			if g := e.goalLocked(m.run.goal); g != nil {
-				m.run.goalRevision = g.Revision
-				m.run.goalBudgetSeen = g.Status == contracts.GoalBudgetLimited
-				if text := goals.Instructions(g); text != "" {
+				if text := m.run.continuation.Admit(g); text != "" {
 					request.System += "\n\n" + text
 				}
 			}

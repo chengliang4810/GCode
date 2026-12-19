@@ -158,6 +158,7 @@ func (t *turn) record(message model.Message) error {
 	transcript := e.journal.Transcripts[id]
 	before := *transcript
 	transcript.Append(message)
+	run.continuation.Record(message)
 	switch {
 	case message.Role == "user" && len(message.InputIDs) == 1:
 		if err := e.commitSteeringLocked(id, run, message); err != nil {

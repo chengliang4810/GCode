@@ -294,7 +294,7 @@ func (e *Engine) startRunWithModelLocked(
 		run.goal = child.goal
 	} else if session.Goal.Running() {
 		run.goal = goalScope{session.ID, session.Goal.ID}
-		run.goalRevision = session.Goal.Revision
+		run.continuation.Accept(session.Goal)
 	}
 	e.runs[session.ID] = run
 	index := e.state.SessionIndex(session.ID)

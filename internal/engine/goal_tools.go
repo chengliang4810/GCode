@@ -88,7 +88,7 @@ func (e *Engine) goalTool(ctx context.Context, sessionID string, run *activeRun,
 		if previous == nil {
 			return empty, errors.New("no goal exists")
 		}
-		if previous.ID != run.goal.id || (previous.Revision != run.goalRevision && previous.Status != contracts.GoalBudgetLimited) {
+		if previous.ID != run.goal.id || (!run.continuation.Current(previous)) {
 			return empty, errors.New("the goal changed; check get_goal before continuing")
 		}
 		switch update.Status {
@@ -110,7 +110,8 @@ func (e *Engine) goalTool(ctx context.Context, sessionID string, run *activeRun,
 		session.Goal = previous
 		return empty, err
 	}
-	run.goal, run.goalRevision = goalScope{sessionID, next.ID}, next.Revision
+	run.goal = goalScope{sessionID, next.ID}
+	run.continuation.Accept(next)
 	e.publishLocked(contracts.Event{Kind: contracts.EventGoalChanged, SessionID: sessionID, RunID: run.id})
 	return goals.Result(sessionID, next, name == "update_goal", now)
 }

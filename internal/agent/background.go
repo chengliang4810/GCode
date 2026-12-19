@@ -361,6 +361,9 @@ func (t shellTool) start(cwd, command, description string, publish bool, timeout
 	cmd.Stdout = io.MultiWriter(&task.output, &task.stdout)
 	cmd.Stderr = io.MultiWriter(&task.output, &task.stderr)
 	if err := cmd.Start(); err != nil {
+		if taskCtx.Err() == nil {
+			err = fmt.Errorf("%w: %w", ErrShellUnavailable, err)
+		}
 		cancel()
 		return nil, err
 	}

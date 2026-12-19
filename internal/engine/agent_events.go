@@ -133,14 +133,15 @@ func (e *Engine) applyAgentEventLocked(sessionID, runID string, event agent.Even
 			}
 		}
 	case agent.ToolEnded:
+		run.continuation.Tool(event.Err == nil, errors.Is(event.Err, agent.ErrShellUnavailable))
 		for i := range message.Blocks {
 			block := &message.Blocks[i]
 			if block.Tool != nil && block.Tool.ID == event.Call.ID {
 				now := time.Now()
 				block.Tool.Output = event.Output
-				block.Tool.IsError = event.Error
+				block.Tool.IsError = event.Err != nil
 				block.Tool.Status = "completed"
-				if event.Error {
+				if event.Err != nil {
 					block.Tool.Status = "failed"
 				}
 				block.Tool.FinishedAt = &now
@@ -157,13 +158,13 @@ func (e *Engine) applyAgentEventLocked(sessionID, runID string, event agent.Even
 				if block.Tool.Kind == contracts.ToolReadFile {
 					block.Tool.ReadLines = readLineCount(event.Data)
 				}
-				if block.Tool.Kind == contracts.ToolTaskOutput && !event.Error {
+				if block.Tool.Kind == contracts.ToolTaskOutput && event.Err == nil {
 					taskOutputPresentation(block.Tool, event.Data)
 				}
-				if block.Tool.Kind == contracts.ToolTaskStop && !event.Error {
+				if block.Tool.Kind == contracts.ToolTaskStop && event.Err == nil {
 					taskStopPresentation(block.Tool, event.Data)
 				}
-				if (block.Tool.Kind == contracts.ToolGoalRead || block.Tool.Kind == contracts.ToolGoalUpdate || block.Tool.Kind == contracts.ToolGoalCreate) && !event.Error {
+				if (block.Tool.Kind == contracts.ToolGoalRead || block.Tool.Kind == contracts.ToolGoalUpdate || block.Tool.Kind == contracts.ToolGoalCreate) && event.Err == nil {
 					goalReadPresentation(block.Tool, event.Data)
 				}
 			}

@@ -309,13 +309,7 @@ func (e *Engine) continueGoalLocked(run *activeRun) []model.Message {
 	if g == nil {
 		return nil
 	}
-	if g.Status == contracts.GoalBudgetLimited && !run.goalBudgetSeen {
-		return []model.Message{{Role: "user", Text: "The active goal reached its budget. Summarize progress and remaining work."}}
-	}
-	if !g.Running() || e.goalHasTasksLocked(run.goal) {
-		return nil
-	}
-	return []model.Message{{Role: "user", Text: "Continue the active goal from the existing work. Verify the result and update the goal when complete."}}
+	return run.continuation.Next(g, e.goalHasTasksLocked(run.goal), time.Now())
 }
 
 func (e *Engine) goalHasTasksLocked(scope goalScope) bool {
