@@ -35,7 +35,7 @@ func TestGitHistoryReadsCurrentCheckout(t *testing.T) {
 	core := openRetentionHost(t, t.TempDir())
 	core.mu.Lock()
 	session := newTestSession(t, core, "", "History")
-	core.state.Sessions[core.sessionIndex(session.ID)].CWD = sub
+	core.state.Sessions[core.state.SessionIndex(session.ID)].CWD = sub
 	core.mu.Unlock()
 	result, err = core.ListGitHistory(t.Context(), contracts.GitHistoryRequest{SessionID: session.ID})
 	if err != nil || len(result.Commits) != 3 || !sameCheckoutPath(result.Root, dir) || result.Commits[0].Subject != "merge feature" || len(result.Commits[0].Parents) != 2 || result.Commits[0].Author != "历史作者" || len(result.Commits[0].Refs) == 0 || result.Commits[0].AuthoredAt.IsZero() {

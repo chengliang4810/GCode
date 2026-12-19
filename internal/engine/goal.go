@@ -16,7 +16,7 @@ type goalScope struct {
 }
 
 func (e *Engine) goalLocked(scope goalScope) *contracts.SessionGoal {
-	index := e.sessionIndex(scope.sessionID)
+	index := e.state.SessionIndex(scope.sessionID)
 	if index < 0 {
 		return nil
 	}
@@ -54,7 +54,7 @@ func (e *Engine) goalCommandLocked(command contracts.UpdateGoal) error {
 	if err := e.ensureSessionDataLocked(command.SessionID); err != nil {
 		return err
 	}
-	index := e.sessionIndex(command.SessionID)
+	index := e.state.SessionIndex(command.SessionID)
 	if index < 0 {
 		return errors.New("select a conversation before managing its goal")
 	}
@@ -212,7 +212,7 @@ func (e *Engine) goalTextLocked(send contracts.SendRequest, checkout *checkoutRe
 		return true, errors.New("goal commands do not support attachments")
 	}
 	remainder := strings.TrimSpace(strings.TrimPrefix(text, "/goal"))
-	index := e.sessionIndex(send.SessionID)
+	index := e.state.SessionIndex(send.SessionID)
 	if send.SessionID != "" && index < 0 {
 		return true, errors.New("session not found")
 	}
@@ -268,7 +268,7 @@ func (e *Engine) goalTextLocked(send contracts.SendRequest, checkout *checkoutRe
 		if err != nil {
 			return true, err
 		}
-		index, send.SessionID = e.sessionIndex(session.ID), session.ID
+		index, send.SessionID = e.state.SessionIndex(session.ID), session.ID
 		if checkout != nil {
 			e.state.Sessions[index].CWD, e.state.Sessions[index].Branch, e.state.Sessions[index].WorktreeID = checkout.cwd, checkout.branch, checkout.worktreeID
 			e.state.Sessions[index].SourceContext = checkout.source

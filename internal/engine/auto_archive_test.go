@@ -23,10 +23,10 @@ func TestAutoArchiveSettingsAndRestore(t *testing.T) {
 	unread := newTestSession(t, core, "", "Unread")
 	cutoff := time.Now().Add(-4 * 24 * time.Hour)
 	for _, id := range []string{old.ID, pinned.ID, active.ID, unread.ID} {
-		core.state.Sessions[core.sessionIndex(id)].UpdatedAt = cutoff
+		core.state.Sessions[core.state.SessionIndex(id)].UpdatedAt = cutoff
 	}
-	core.state.Sessions[core.sessionIndex(pinned.ID)].Pinned = true
-	core.state.Sessions[core.sessionIndex(unread.ID)].Unread = true
+	core.state.Sessions[core.state.SessionIndex(pinned.ID)].Pinned = true
+	core.state.Sessions[core.state.SessionIndex(unread.ID)].Unread = true
 	core.state.Queue = append(core.state.Queue, contracts.QueuedMessage{SessionID: active.ID})
 	if err := core.persistLocked(); err != nil {
 		core.mu.Unlock()
@@ -88,7 +88,7 @@ func TestAutoArchiveRunsOnHostStartup(t *testing.T) {
 	}
 	core.mu.Lock()
 	session := newTestSession(t, core, "", "Inactive")
-	core.state.Sessions[core.sessionIndex(session.ID)].UpdatedAt = time.Now().Add(-8 * 24 * time.Hour)
+	core.state.Sessions[core.state.SessionIndex(session.ID)].UpdatedAt = time.Now().Add(-8 * 24 * time.Hour)
 	err = core.persistLocked(session.ID)
 	core.mu.Unlock()
 	if err != nil {
@@ -220,8 +220,8 @@ func TestAutoArchiveFollowsSideChatActivityAndPin(t *testing.T) {
 	core.mu.Lock()
 	parent := newTestSession(t, core, "", "Parent")
 	child := newTestSession(t, core, "", "Side chat")
-	core.state.Sessions[core.sessionIndex(parent.ID)].UpdatedAt = now.Add(-30 * 24 * time.Hour)
-	side := &core.state.Sessions[core.sessionIndex(child.ID)]
+	core.state.Sessions[core.state.SessionIndex(parent.ID)].UpdatedAt = now.Add(-30 * 24 * time.Hour)
+	side := &core.state.Sessions[core.state.SessionIndex(child.ID)]
 	side.ParentSessionID = parent.ID
 	side.SideChat = true
 	side.UpdatedAt = now
@@ -236,7 +236,7 @@ func TestAutoArchiveFollowsSideChatActivityAndPin(t *testing.T) {
 		t.Helper()
 		core.mu.Lock()
 		defer core.mu.Unlock()
-		if len(core.state.Sessions) != remain || remain > 0 && core.state.Sessions[core.sessionIndex(parent.ID)].Archived != archived {
+		if len(core.state.Sessions) != remain || remain > 0 && core.state.Sessions[core.state.SessionIndex(parent.ID)].Archived != archived {
 			t.Fatalf("unexpected archive: %+v", core.state.Sessions)
 		}
 	}
@@ -250,7 +250,7 @@ func TestAutoArchiveFollowsSideChatActivityAndPin(t *testing.T) {
 			core.mu.Unlock()
 			t.Fatal(err)
 		}
-		core.state.Sessions[core.sessionIndex(child.ID)].Pinned = pinned
+		core.state.Sessions[core.state.SessionIndex(child.ID)].Pinned = pinned
 		err = core.persistLocked(child.ID)
 		core.mu.Unlock()
 		if err != nil {

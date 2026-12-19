@@ -611,3 +611,12 @@ type Service interface {
 	Subscribe(context.Context, ...string) (<-chan Event, error)
 	Close() error
 }
+
+func (s *Snapshot) SessionIndex(id string) int {
+	for i := range s.Sessions {
+		if s.Sessions[i].ID == id {
+			return i
+		}
+	}
+	return -1
+}

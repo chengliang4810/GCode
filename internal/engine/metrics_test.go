@@ -102,7 +102,7 @@ func TestDelegatedMetricsUpdateUnloadedParent(t *testing.T) {
 		core.mu.Unlock()
 		t.Fatal(err)
 	}
-	childIndex := core.sessionIndex(child.ID)
+	childIndex := core.state.SessionIndex(child.ID)
 	core.state.Sessions[childIndex].ParentSessionID = parent.ID
 	core.state.Sessions[childIndex].ParentRunID = "parent-turn"
 	core.state.Sessions[childIndex].SubagentType = "Explore"
@@ -237,9 +237,9 @@ func TestDeletingDelegatedSessionRemovesItsSavedTotals(t *testing.T) {
 		core.mu.Unlock()
 		t.Fatal(err)
 	}
-	core.state.Sessions[core.sessionIndex(child.ID)].ParentSessionID = parent.ID
-	core.state.Sessions[core.sessionIndex(child.ID)].ParentRunID = "turn"
-	core.state.Sessions[core.sessionIndex(child.ID)].SubagentType = "Explore"
+	core.state.Sessions[core.state.SessionIndex(child.ID)].ParentSessionID = parent.ID
+	core.state.Sessions[core.state.SessionIndex(child.ID)].ParentRunID = "turn"
+	core.state.Sessions[core.state.SessionIndex(child.ID)].SubagentType = "Explore"
 	core.transcripts[parent.ID] = &sessions.Transcript{}
 	core.state.Messages[parent.ID] = nil
 	core.state.Messages[child.ID] = nil

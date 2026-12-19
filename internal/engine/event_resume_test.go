@@ -51,7 +51,7 @@ func TestEventResumeReplaysGapThenOwnedSnapshot(t *testing.T) {
 	snapshot.Snapshot.Sessions[0].Title = "consumer mutation"
 	core.mu.Lock()
 	defer core.mu.Unlock()
-	if core.state.Sessions[core.sessionIndex(session.ID)].Title == "consumer mutation" {
+	if core.state.Sessions[core.state.SessionIndex(session.ID)].Title == "consumer mutation" {
 		t.Fatal("resumed snapshot shares mutable state")
 	}
 }

@@ -40,7 +40,7 @@ func (e *Engine) writeHookTranscriptOnce(sessionID string) (string, error) {
 	defer cached.mu.Unlock()
 	redact, redactionKey := e.hookTextRedactorState(sessionID, nil)
 	e.mu.Lock()
-	index := e.sessionIndex(sessionID)
+	index := e.state.SessionIndex(sessionID)
 	if index < 0 {
 		e.mu.Unlock()
 		return "", errors.New("hook transcript session was not found")

@@ -38,7 +38,7 @@ func (e *Engine) completeShellTask(sessionID string, owner *sessionToolSet, task
 }
 
 func (e *Engine) enqueueTaskResultLocked(sessionID string, scope goalScope, source, taskID, text string) bool {
-	idx := e.sessionIndex(sessionID)
+	idx := e.state.SessionIndex(sessionID)
 	if e.closed || idx < 0 || e.state.Sessions[idx].Archived || scope.id != "" && !e.goalLocked(scope).Running() {
 		return false
 	}
@@ -67,7 +67,7 @@ func (e *Engine) consumeNotificationLocked(sessionID, id string) {
 }
 
 func (e *Engine) resumeAfterTaskLocked(sessionID string, scope goalScope) {
-	index := e.sessionIndex(sessionID)
+	index := e.state.SessionIndex(sessionID)
 	if index < 0 || e.closed || e.runs[sessionID] != nil {
 		return
 	}
@@ -81,7 +81,7 @@ func (e *Engine) resumeAfterTaskLocked(sessionID string, scope goalScope) {
 }
 
 func (e *Engine) failTaskContinuationLocked(parentID string, err error) {
-	index := e.sessionIndex(parentID)
+	index := e.state.SessionIndex(parentID)
 	if index < 0 {
 		return
 	}

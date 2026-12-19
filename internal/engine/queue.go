@@ -99,7 +99,7 @@ func (e *Engine) handoffQueuedLocked(index int) error {
 	if err := e.ensureSessionDataLocked(sessionID); err != nil {
 		return err
 	}
-	si := e.sessionIndex(sessionID)
+	si := e.state.SessionIndex(sessionID)
 	if si < 0 {
 		return errors.New("session not found")
 	}
@@ -149,7 +149,7 @@ func (e *Engine) editQueuedLocked(i int, text string) error {
 	if strings.TrimSpace(text) == "" && len(row.Attachments) == 0 && len(row.Annotations) == 0 {
 		return errors.New("message is empty")
 	}
-	session := e.sessionIndex(row.SessionID)
+	session := e.state.SessionIndex(row.SessionID)
 	if session < 0 {
 		return errors.New("session not found")
 	}

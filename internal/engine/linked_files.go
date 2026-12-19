@@ -63,7 +63,7 @@ func (e *Engine) readLinkedFile(ctx context.Context, request contracts.LinkedFil
 	}
 	var session contracts.Session
 	if request.SessionID != "" {
-		index := e.sessionIndex(request.SessionID)
+		index := e.state.SessionIndex(request.SessionID)
 		if index < 0 {
 			e.mu.Unlock()
 			return result, errors.New("source session not found")
@@ -173,7 +173,7 @@ func (e *Engine) readLinkedFile(ctx context.Context, request contracts.LinkedFil
 	e.mu.Lock()
 	err = e.checkLocked(ctx)
 	if err == nil && file.ProjectID != "" {
-		sessionIndex := e.sessionIndex(request.SessionID)
+		sessionIndex := e.state.SessionIndex(request.SessionID)
 		projectIndex := slices.IndexFunc(e.state.Projects, func(candidate contracts.Project) bool {
 			return candidate.ID == project.ID && candidate.Path == project.Path
 		})

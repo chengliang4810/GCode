@@ -189,7 +189,7 @@ func replaceApplicationUsageRuns(current []contracts.Run, sessionID string, repl
 
 func (e *Engine) hasLoadedDirtyUsageSessionLocked(dirty []string) bool {
 	for _, sessionID := range dirty {
-		if sessionID != "" && e.sessionIndex(sessionID) >= 0 && e.transcripts.Loaded(sessionID) {
+		if sessionID != "" && e.state.SessionIndex(sessionID) >= 0 && e.transcripts.Loaded(sessionID) {
 			return true
 		}
 	}

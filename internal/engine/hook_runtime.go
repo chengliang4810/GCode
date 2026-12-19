@@ -133,7 +133,7 @@ func (e *Engine) queueHookResult(sessionID string, execution agent.HookExecution
 	text = redact(text)
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	index := e.sessionIndex(sessionID)
+	index := e.state.SessionIndex(sessionID)
 	if index < 0 || e.closed || e.state.Sessions[index].Archived {
 		return nil
 	}

@@ -57,7 +57,7 @@ func (e *Engine) readSessionTool(sourceID string) delegationTool {
 func (e *Engine) readLinkedSession(sourceID, targetID, cursor string) (sessionReadPage, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	index := e.sessionIndex(targetID)
+	index := e.state.SessionIndex(targetID)
 	if sourceID == targetID || index < 0 || !e.state.Sessions[index].TopLevel() ||
 		!sessionIsReferenced(e.state.Messages[sourceID], targetID) {
 		return sessionReadPage{}, errors.New("read_session requires a session linked by the user in this chat")

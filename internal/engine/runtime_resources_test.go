@@ -28,7 +28,7 @@ func TestSessionBackgroundTaskSurvivesModelTurn(t *testing.T) {
 	session := newTestSession(t, core, "", "background owner")
 	core.mu.Lock()
 	session.CWD = t.TempDir()
-	core.state.Sessions[core.sessionIndex(session.ID)] = session
+	core.state.Sessions[core.state.SessionIndex(session.ID)] = session
 	core.mu.Unlock()
 	tools, err := core.sessionRuntimeTools(session, "")
 	if err != nil {

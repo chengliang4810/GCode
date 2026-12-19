@@ -208,7 +208,7 @@ func TestSessionDeletePersistenceFailureKeepsBackgroundOwner(t *testing.T) {
 	}
 	waitSessionCleanup(t, core)
 	core.mu.Lock()
-	kept := core.sessionIndex(session.ID) >= 0 && core.sessionTools[session.ID] != nil && core.runtimes[session.ID] == original
+	kept := core.state.SessionIndex(session.ID) >= 0 && core.sessionTools[session.ID] != nil && core.runtimes[session.ID] == original
 	core.mu.Unlock()
 	if !kept {
 		t.Fatal("failed delete discarded live session ownership")
@@ -317,7 +317,7 @@ func TestSessionDeleteRemovesStoredBodyAndSessionState(t *testing.T) {
 	}
 	core.mu.Lock()
 	defer core.mu.Unlock()
-	if core.sessionIndex(session.ID) >= 0 {
+	if core.state.SessionIndex(session.ID) >= 0 {
 		t.Fatal("deleted conversation is still listed")
 	}
 	for _, run := range core.state.Runs {

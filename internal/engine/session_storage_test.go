@@ -80,7 +80,7 @@ func TestConversationStorageSwitchKeepsHistoryAndWorkspaceAtOrigin(t *testing.T)
 	if core.storage.Directory() != next || core.storage.ConfigDirectory() != firstRoot {
 		t.Fatal("configuration moved with the runtime root")
 	}
-	index := core.sessionIndex(old.ID)
+	index := core.state.SessionIndex(old.ID)
 	if core.state.Sessions[index].CWD != old.CWD || core.state.Sessions[index].StorageRootID != old.StorageRootID {
 		t.Fatal("old conversation changed storage identity")
 	}
@@ -177,7 +177,7 @@ func TestOfflineHistoricalRootDoesNotBecomeEmptyConversation(t *testing.T) {
 	}
 	core = openStorageTestCore(t, home)
 	defer core.Close()
-	if core.state.Sessions[core.sessionIndex(old.ID)].StorageError == "" {
+	if core.state.Sessions[core.state.SessionIndex(old.ID)].StorageError == "" {
 		t.Fatal("offline history was exposed as an empty usable conversation")
 	}
 	if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
@@ -238,7 +238,7 @@ func TestConversationCommitFailureKeepsPreviousRecord(t *testing.T) {
 	defer core.Close()
 	core.mu.Lock()
 	err = core.ensureSessionDataLocked(session.ID)
-	titleAfterRestart := core.state.Sessions[core.sessionIndex(session.ID)].Title
+	titleAfterRestart := core.state.Sessions[core.state.SessionIndex(session.ID)].Title
 	historyAfterRestart := model.CloneMessages(core.transcripts[session.ID].History)
 	core.mu.Unlock()
 	if err != nil || titleAfterRestart != session.Title || len(historyAfterRestart) != 1 {
@@ -330,7 +330,7 @@ func TestDirtyPersistenceSkipsUnchangedConversationThatCannotEncode(t *testing.T
 	// targeted save must not inspect it.
 	core.state.Messages[unchanged.ID] = []contracts.Message{{SessionID: unchanged.ID, Role: "user", CreatedAt: time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC), Blocks: []contracts.Block{{Kind: "text", Text: "corrupt in-memory history"}}}}
 	title := "targeted update"
-	core.state.Sessions[core.sessionIndex(target.ID)].Title = title
+	core.state.Sessions[core.state.SessionIndex(target.ID)].Title = title
 	err := core.persistLocked(target.ID)
 	core.mu.Unlock()
 	if err != nil {
@@ -353,7 +353,7 @@ func TestDirtyPersistenceIsolatesEncodingFailureAndRetries(t *testing.T) {
 		t.Fatal(err)
 	}
 	previous := core.sessionRecords[bad.ID]
-	core.state.Sessions[core.sessionIndex(bad.ID)].Title = "pending title"
+	core.state.Sessions[core.state.SessionIndex(bad.ID)].Title = "pending title"
 	core.state.Messages[bad.ID] = []contracts.Message{{
 		SessionID: bad.ID, Role: "user", CreatedAt: time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC),
 	}}
@@ -365,7 +365,7 @@ func TestDirtyPersistenceIsolatesEncodingFailureAndRetries(t *testing.T) {
 		t.Fatalf("one unencodable conversation blocked an unrelated save: %v", err)
 	}
 	if _, dirty := core.sessionDirty[bad.ID]; !dirty || len(core.persistErrors) != 1 ||
-		core.state.Sessions[core.sessionIndex(bad.ID)].StorageError == "" {
+		core.state.Sessions[core.state.SessionIndex(bad.ID)].StorageError == "" {
 		t.Fatal("failed conversation lost its pending data or error")
 	}
 	data, err := os.ReadFile(filepath.Join(core.storage.ConfigDirectory(), "engine.json"))
@@ -376,7 +376,7 @@ func TestDirtyPersistenceIsolatesEncodingFailureAndRetries(t *testing.T) {
 	if err := json.Unmarshal(data, &index); err != nil {
 		t.Fatal(err)
 	}
-	if index.Records[bad.ID] != previous || index.Snapshot.Sessions[core.sessionIndex(bad.ID)].Title != bad.Title {
+	if index.Records[bad.ID] != previous || index.Snapshot.Sessions[core.state.SessionIndex(bad.ID)].Title != bad.Title {
 		t.Fatal("index published a change whose conversation record was not saved")
 	}
 	saved, err := core.readSessionDisk(good, index.Records[good.ID])
@@ -388,7 +388,7 @@ func TestDirtyPersistenceIsolatesEncodingFailureAndRetries(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, dirty := core.sessionDirty[bad.ID]; dirty || len(core.persistErrors) != 0 ||
-		core.state.Sessions[core.sessionIndex(bad.ID)].StorageError != "" || core.sessionRecords[bad.ID] == previous {
+		core.state.Sessions[core.state.SessionIndex(bad.ID)].StorageError != "" || core.sessionRecords[bad.ID] == previous {
 		t.Fatal("successful retry did not settle the failed conversation")
 	}
 }
@@ -641,7 +641,7 @@ func TestCloseFlushesOnlineConversationWhenHistoricalRootIsOffline(t *testing.T)
 		}
 		core.appendUserLocked(session.ID, "pending final flush")
 		core.transcripts[session.ID].History = append(core.transcripts[session.ID].History, model.Message{Role: "user", Text: "pending final flush"})
-		core.state.Sessions[core.sessionIndex(session.ID)].Title = "Uncommitted title"
+		core.state.Sessions[core.state.SessionIndex(session.ID)].Title = "Uncommitted title"
 		core.markSessionDirtyLocked(session.ID)
 	}
 	core.mu.Unlock()
@@ -667,7 +667,7 @@ func TestCloseFlushesOnlineConversationWhenHistoricalRootIsOffline(t *testing.T)
 	}
 	core = openStorageTestCore(t, home)
 	defer core.Close()
-	if core.state.Sessions[core.sessionIndex(old.ID)].Title != old.Title {
+	if core.state.Sessions[core.state.SessionIndex(old.ID)].Title != old.Title {
 		t.Fatal("the index committed metadata for a conversation whose record could not be saved")
 	}
 	core.mu.Lock()
@@ -699,7 +699,7 @@ func TestCompoundSessionChangesRollBackIfAnyRecordCannotCommit(t *testing.T) {
 			core.mu.Lock()
 			core.state.SessionGroups = []contracts.SessionGroup{{ID: "group", Title: "Group"}}
 			for rank, session := range []contracts.Session{first, second} {
-				index := core.sessionIndex(session.ID)
+				index := core.state.SessionIndex(session.ID)
 				core.state.Sessions[index].GroupID, core.state.Sessions[index].GroupOrder = "group", rank
 				if kind == "session.project.reorder" {
 					core.state.Sessions[index].ProjectID = "project"

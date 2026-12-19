@@ -52,7 +52,7 @@ func (e *Engine) SessionTree(ctx context.Context, sessionID string) (tree.View, 
 		e.mu.Unlock()
 		return tree.View{}, err
 	}
-	i := e.sessionIndex(sessionID)
+	i := e.state.SessionIndex(sessionID)
 	if i < 0 {
 		e.mu.Unlock()
 		return tree.View{}, errors.New("session not found")
@@ -189,7 +189,7 @@ func (e *Engine) SwitchSessionNode(ctx context.Context, sessionID, nodeID string
 	if err := e.ensureSessionDataLocked(sessionID); err != nil {
 		return err
 	}
-	index := e.sessionIndex(sessionID)
+	index := e.state.SessionIndex(sessionID)
 	current := e.state.Sessions[index]
 	if e.runs[sessionID] != nil || current.ManagedExecution() || current.Status == contracts.Working || current.Status == contracts.AwaitingInput || current.RunningSubagents > 0 ||
 		current.Goal != nil && current.Goal.Status == contracts.GoalActive ||
@@ -222,13 +222,7 @@ func (e *Engine) SwitchSessionNode(ctx context.Context, sessionID, nodeID string
 	e.state.Messages[sessionID] = disk.Messages
 	e.transcripts[sessionID].History, e.transcripts[sessionID].Context = disk.History, disk.Context
 	e.transcripts[sessionID].Prompt, e.state.ContextUsage[sessionID] = disk.Prompt, disk.ContextUsage
-	e.recordEncoding(sessionID)
-	encoding := e.performance.encoding
-	if encoding.navigation == nil {
-		encoding.navigation = make(map[string]journalNavigation)
-	}
-	encoding.navigation[sessionID] = journalNavigation{nodeID: nodeID, revision: revision}
-	defer delete(encoding.navigation, sessionID)
+	defer e.navigateJournal(sessionID, nodeID, revision)()
 	if err = e.persistLocked(sessionID); err != nil {
 		e.state.Sessions[index] = current
 		e.state.Messages[sessionID] = messages

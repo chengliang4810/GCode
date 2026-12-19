@@ -148,7 +148,7 @@ func (e *Engine) applyAgentEventLocked(sessionID, runID string, event agent.Even
 				// A file edit and a patch block show their own change; an exec
 				// block keeps its redirected writes in the change list only, so
 				// the engine never reports a command as a file edit.
-				if index := e.sessionIndex(sessionID); index >= 0 {
+				if index := e.state.SessionIndex(sessionID); index >= 0 {
 					e.installNetChangesLocked(e.state.Sessions[index], plans)
 					run.recordReplyFiles(changes)
 				}

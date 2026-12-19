@@ -27,7 +27,7 @@ func (e *Engine) createTerminalLocked(command contracts.CreateTerminal) error {
 		return errors.New("project not found")
 	}
 	if command.SessionID != "" {
-		index := e.sessionIndex(command.SessionID)
+		index := e.state.SessionIndex(command.SessionID)
 		if index < 0 {
 			return errors.New("session not found")
 		}

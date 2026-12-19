@@ -127,7 +127,7 @@ func (e *Engine) cleanDeletedSession(job sessionCleanup) bool {
 	if (len(outputs) != 0 || len(job.Attachments) != 0) && !e.cleanUnreferencedSessionAssets(outputs, job.Attachments) {
 		return false
 	}
-	if !e.cleanDeletedSessionImages(job.RootID, job.Images) {
+	if !e.cleanDeletedSessionImages(&e.mu, job.RootID, job.Images) {
 		return false
 	}
 	if err := e.removeHookTranscript(session); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -142,40 +142,6 @@ func (e *Engine) cleanDeletedSession(job sessionCleanup) bool {
 	}
 	e.releaseEmptySessionDirectories(session)
 	return logErr == nil
-}
-
-func (e *Engine) cleanDeletedSessionImages(rootID string, hashes []string) bool {
-	if len(hashes) == 0 {
-		return true
-	}
-	store := sessionImageStore{storage: e.storage, rootID: rootID}
-	if err := store.open(false); err != nil {
-		return errors.Is(err, errImageDirectoryMissing)
-	}
-	defer store.close()
-	for _, hash := range hashes {
-		// Hash the file without blocking commits. Recheck committed references
-		// under the transaction gate immediately before unlinking it.
-		err := store.copyVerified(imageBlob{hash, -1}, io.Discard)
-		if err == nil {
-			e.mu.Lock()
-			referenced := false
-			for _, refs := range e.sessionImages {
-				if refs.RootID == rootID && slices.Contains(refs.Hashes, hash) {
-					referenced = true
-					break
-				}
-			}
-			if !referenced {
-				err = storage.RemoveRoot(store.folder, hash)
-			}
-			e.mu.Unlock()
-		}
-		if err != nil && !errors.Is(err, os.ErrNotExist) && !errors.Is(err, errImageTypeOrSize) && !errors.Is(err, errImageChecksum) {
-			return false
-		}
-	}
-	return true
 }
 
 func (e *Engine) cleanUnreferencedSessionAssets(outputs []string, attachments map[string]string) bool {

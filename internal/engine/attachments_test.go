@@ -268,8 +268,8 @@ func TestImportAttachmentsBindsSourceSessionAndRejectsUnavailableSession(t *test
 	for _, unavailable := range []string{"missing", session.ID} {
 		if unavailable == session.ID {
 			core.mu.Lock()
-			core.state.Sessions[core.sessionIndex(session.ID)].StorageRootID = "missing-root"
-			core.state.Sessions[core.sessionIndex(session.ID)].StorageError = "session storage is unavailable"
+			core.state.Sessions[core.state.SessionIndex(session.ID)].StorageRootID = "missing-root"
+			core.state.Sessions[core.state.SessionIndex(session.ID)].StorageError = "session storage is unavailable"
 			core.mu.Unlock()
 		}
 		if _, err := core.ImportAttachments(t.Context(), contracts.AttachmentImportRequest{

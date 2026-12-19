@@ -93,3 +93,22 @@ func BenchmarkSessionRollbackAmong100(b *testing.B) {
 		}
 	}
 }
+
+func BenchmarkSessionRecordLargeCommit(b *testing.B) {
+	core := benchmarkSessionPersistenceCore(b, 1)
+	id := core.state.Sessions[0].ID
+	text := strings.Repeat("a", 8<<20)
+	core.state.Messages[id][0].Blocks[0].Text = text
+	core.transcripts[id].History[0].Text = text
+	core.transcripts[id].Context[0].Text = text
+	b.ReportAllocs()
+	for b.Loop() {
+		core.mu.Lock()
+		core.state.Messages[id][0].Usage.InputTokens++
+		err := core.persistLocked(id)
+		core.mu.Unlock()
+		if err != nil {
+			b.Fatal(err)
+		}
+	}
+}

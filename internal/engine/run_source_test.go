@@ -122,8 +122,8 @@ func TestRunSourcePersistsOnlyTheObservedSession(t *testing.T) {
 	}
 	core.mu.Lock()
 	delete(core.runs, session.ID)
-	observed := core.state.Sessions[core.sessionIndex(session.ID)]
-	unchanged := core.state.Sessions[core.sessionIndex(other.ID)]
+	observed := core.state.Sessions[core.state.SessionIndex(session.ID)]
+	unchanged := core.state.Sessions[core.state.SessionIndex(other.ID)]
 	projectBranch := core.state.Projects[0].Branch
 	core.mu.Unlock()
 	if observed.SourceContext == nil || observed.SourceContext.Branch != "main" || observed.WorktreeID != "" {

@@ -247,7 +247,7 @@ func (e *Engine) gitCommand(ctx context.Context, command contracts.ChangeGitRef)
 			return errors.New("wait for checkout preparation to finish before switching branches")
 		}
 		for sid := range e.runs {
-			if index := e.sessionIndex(sid); index >= 0 && e.state.Sessions[index].ProjectID == project.ID {
+			if index := e.state.SessionIndex(sid); index >= 0 && e.state.Sessions[index].ProjectID == project.ID {
 				return errors.New("stop active project sessions before switching branches")
 			}
 		}
@@ -326,7 +326,7 @@ func (e *Engine) branchCheckout(ctx context.Context, command contracts.ForkSessi
 		return err
 	}
 	parentID := command.SessionID
-	index := e.sessionIndex(parentID)
+	index := e.state.SessionIndex(parentID)
 	if index < 0 {
 		e.mu.Unlock()
 		return errors.New("parent session not found")

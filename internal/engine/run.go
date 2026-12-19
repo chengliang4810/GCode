@@ -65,7 +65,7 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 		return errors.New("message is empty")
 	}
 	sessionID := send.SessionID
-	index := e.sessionIndex(sessionID)
+	index := e.state.SessionIndex(sessionID)
 	created := index < 0
 	var session contracts.Session
 	if sessionID != "" && index < 0 {
@@ -311,7 +311,7 @@ func (e *Engine) startRunWithModelLocked(
 		run.goalRevision = session.Goal.Revision
 	}
 	e.runs[session.ID] = run
-	index := e.sessionIndex(session.ID)
+	index := e.state.SessionIndex(session.ID)
 	priorSession := e.state.Sessions[index]
 	priorSession.Goal = priorSession.Goal.Clone()
 	// Commit the initial title in the same transaction as the accepted turn.

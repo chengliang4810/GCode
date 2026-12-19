@@ -189,14 +189,14 @@ func (e *Engine) installSessionDiskLocked(disk sessionDisk) {
 	e.state.ContextUsage[session.ID] = disk.ContextUsage
 	e.state.Changes = append(e.state.Changes, disk.Changes...)
 	e.state.Terminals = append(e.state.Terminals, disk.Terminals...)
-	e.state.Sessions[e.sessionIndex(session.ID)] = disk.Session
-	if e.transcripts[session.ID].Recover(&e.state, e.sessionIndex(session.ID)) {
+	e.state.Sessions[e.state.SessionIndex(session.ID)] = disk.Session
+	if e.transcripts[session.ID].Recover(&e.state, e.state.SessionIndex(session.ID)) {
 		e.markSessionDirtyLocked(session.ID)
 	}
 }
 
 func (e *Engine) ensureSessionDataLocked(sessionID string) error {
-	index := e.sessionIndex(sessionID)
+	index := e.state.SessionIndex(sessionID)
 	if index < 0 {
 		return errors.New("session not found")
 	}
@@ -352,7 +352,7 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		Terminals: slices.DeleteFunc(slices.Clone(e.state.Terminals), func(terminal contracts.Terminal) bool { return terminal.SessionID != "" }),
 	}
 	for sessionID := range records {
-		if e.sessionIndex(sessionID) < 0 {
+		if e.state.SessionIndex(sessionID) < 0 {
 			delete(records, sessionID)
 			delete(outputRefs, sessionID)
 			if _, queued := e.pendingSessionCleanup[sessionID]; queued {
@@ -463,7 +463,7 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		delete(e.sessionDirty, e.state.Sessions[i].ID)
 	}
 	for sessionID := range e.sessionDirty {
-		if e.sessionIndex(sessionID) < 0 {
+		if e.state.SessionIndex(sessionID) < 0 {
 			delete(e.sessionDirty, sessionID)
 		}
 	}
@@ -683,7 +683,7 @@ func (e *Engine) reserveSessionLocked(rootID string) (string, string, error) {
 	defer parent.Close()
 	for {
 		sessionID := sessionIDPrefix + newShortID()
-		if e.sessionIndex(sessionID) >= 0 {
+		if e.state.SessionIndex(sessionID) >= 0 {
 			continue
 		}
 		if err := storage.MkdirRoot(parent, sessionID, 0700); errors.Is(err, os.ErrExist) {

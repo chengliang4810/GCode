@@ -133,7 +133,7 @@ func TestAutomationSettlesSynchronousGoalCommand(t *testing.T) {
 			session := newTestSession(t, core, "", "Existing goal")
 			goal := goals.New(contracts.NewID("goal"), contracts.GoalInput{Objective: "Review changes"}, time.Now())
 			goals.SetStatus(goal, contracts.GoalPaused, "Paused", time.Now())
-			core.state.Sessions[core.sessionIndex(session.ID)].Goal = goal
+			core.state.Sessions[core.state.SessionIndex(session.ID)].Goal = goal
 			err := core.persistLocked(session.ID)
 			core.mu.Unlock()
 			if err != nil {

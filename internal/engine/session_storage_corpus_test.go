@@ -71,9 +71,7 @@ func TestSessionStorageCorpus(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		reader := sessionImageReader{sessionImageStore: sessionImageStore{storage: core.storage, rootID: session.StorageRootID}}
-		err = disk.mapImages(reader.resolve)
-		reader.close()
+		err = core.resolveDiskImages(session.StorageRootID, &disk)
 		if err != nil {
 			t.Fatal(err)
 		}

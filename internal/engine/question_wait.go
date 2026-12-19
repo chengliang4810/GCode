@@ -25,7 +25,7 @@ func (e *Engine) askQuestion(ctx context.Context, sessionID string, run *activeR
 		e.mu.Unlock()
 		return nil, contracts.ErrQuestionClosed
 	}
-	at := e.sessionIndex(sessionID)
+	at := e.state.SessionIndex(sessionID)
 	if at < 0 {
 		e.mu.Unlock()
 		return nil, context.Canceled
@@ -65,7 +65,7 @@ func (e *Engine) AnswerQuestion(ctx context.Context, command contracts.AnswerQue
 	}
 	sessionID := command.SessionID
 	run := e.runs[sessionID]
-	at := e.sessionIndex(sessionID)
+	at := e.state.SessionIndex(sessionID)
 	if run == nil || run.question == nil || at < 0 || e.state.Sessions[at].Status != contracts.AwaitingInput {
 		return contracts.ErrQuestionClosed
 	}

@@ -42,7 +42,7 @@ func (e *Engine) sessionRuntimeTools(session contracts.Session, envFile string) 
 	if e.closed {
 		return nil, errors.New("host is closed")
 	}
-	if e.sessionIndex(session.ID) < 0 {
+	if e.state.SessionIndex(session.ID) < 0 {
 		return nil, errors.New("session not found")
 	}
 	if e.sessionTools == nil {
@@ -104,7 +104,7 @@ func (e *Engine) sessionTaskTool(parentID string, inner agent.Tool) agent.Tool {
 			return model.ToolOutput{}, err
 		}
 		e.mu.Lock()
-		index := e.sessionIndex(input.TaskID)
+		index := e.state.SessionIndex(input.TaskID)
 		owned := index >= 0 && e.state.Sessions[index].ParentSessionID == parentID && e.state.Sessions[index].SubagentType != ""
 		if !owned {
 			e.mu.Unlock()
@@ -158,7 +158,7 @@ func (e *Engine) sessionTaskTool(parentID string, inner agent.Tool) agent.Tool {
 		}
 		e.mu.Lock()
 		defer e.mu.Unlock()
-		index = e.sessionIndex(input.TaskID)
+		index = e.state.SessionIndex(input.TaskID)
 		if index < 0 {
 			return model.ToolOutput{}, errors.New("subagent task is no longer available")
 		}

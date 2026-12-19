@@ -84,7 +84,7 @@ func (e *Engine) RetryMessage(ctx context.Context, command contracts.RetryMessag
 		if e.runs[command.SessionID] != nil {
 			return errors.New("session is already running")
 		}
-		index := e.sessionIndex(command.SessionID)
+		index := e.state.SessionIndex(command.SessionID)
 		if index < 0 {
 			return errors.New("session not found")
 		}
@@ -195,7 +195,7 @@ func (e *Engine) UpdateGoal(ctx context.Context, command contracts.UpdateGoal) e
 	}
 	return e.mutate(ctx, mutationScope{sessionID: command.SessionID}, func(tx *mutation) error {
 		err := e.goalCommandLocked(command)
-		if index := e.sessionIndex(command.SessionID); index >= 0 {
+		if index := e.state.SessionIndex(command.SessionID); index >= 0 {
 			e.sessionLogf(e.state.Sessions[index], "goal.action kind=%d goal=%q request=%q failed=%t", command.Action, command.ID, command.RequestID, err != nil)
 		}
 		return err

@@ -140,7 +140,7 @@ func (e *Engine) spawnSubagentLocked(
 	if err := e.checkLocked(ctx); err != nil {
 		return contracts.Session{}, nil, err
 	}
-	parentIndex := e.sessionIndex(parentID)
+	parentIndex := e.state.SessionIndex(parentID)
 	if parentIndex < 0 || e.runs[parentID] != parentRun || parentRun.subagent != nil {
 		return contracts.Session{}, nil, errors.New("parent execution is no longer available")
 	}
@@ -204,7 +204,7 @@ func (e *Engine) spawnSubagentLocked(
 		parentMessage.Blocks = slices.Clone(priorBlocks)
 		parentMessage.Blocks[at] = block
 	}
-	parentIndex = e.sessionIndex(parentID)
+	parentIndex = e.state.SessionIndex(parentID)
 	priorCount := e.state.Sessions[parentIndex].RunningSubagents
 	e.state.Sessions[parentIndex].RunningSubagents++
 	if background {
@@ -213,7 +213,7 @@ func (e *Engine) spawnSubagentLocked(
 	if err = e.startRunLocked(ctx, child, "", execution); err != nil {
 		parentMessage.Blocks = priorBlocks
 		e.state.Sessions = e.state.Sessions[1:]
-		e.state.Sessions[e.sessionIndex(parentID)].RunningSubagents = priorCount
+		e.state.Sessions[e.state.SessionIndex(parentID)].RunningSubagents = priorCount
 		delete(e.state.Messages, child.ID)
 		delete(e.transcripts, child.ID)
 		delete(e.sessionRecords, child.ID)
@@ -242,7 +242,7 @@ func subagentResult(sessionID, reply string, err error) string {
 }
 
 func (e *Engine) updateRunningSubagentsLocked(parentID string) {
-	if index := e.sessionIndex(parentID); index >= 0 {
+	if index := e.state.SessionIndex(parentID); index >= 0 {
 		e.state.Sessions[index].RunningSubagents = 0
 		for _, run := range e.runs {
 			if run.subagent != nil && run.subagent.parentSessionID == parentID {

@@ -26,7 +26,7 @@ func TestSessionFilesUseExactCWD(t *testing.T) {
 				t.Fatal(err)
 			}
 			core.mu.Lock()
-			index := core.sessionIndex(session.ID)
+			index := core.state.SessionIndex(session.ID)
 			core.state.Sessions[index].CWD = cwd
 			if !projectBound {
 				core.state.Sessions[index].ProjectID = ""

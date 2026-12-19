@@ -600,7 +600,7 @@ func TestDataDirectoryChangeKeepsExistingWorkspacesAtTheirRoots(t *testing.T) {
 	}
 	defer core.Close()
 	state, _ := core.Snapshot(ctx)
-	old := state.Sessions[core.sessionIndex(original.ID)]
+	old := state.Sessions[core.state.SessionIndex(original.ID)]
 	if old.CWD != original.CWD || old.StorageRootID != original.StorageRootID || state.Projects[0].Path != external {
 		t.Fatal("directory change moved an existing workspace, storage identity, or user project")
 	}

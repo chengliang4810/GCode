@@ -131,7 +131,7 @@ func TestPatchEntryOpsMatchThePostEventProjection(t *testing.T) {
 			}
 			eventSession := first
 			change := func() {
-				index := core.sessionIndex(first)
+				index := core.state.SessionIndex(first)
 				core.state.Sessions[index].Unread = !core.state.Sessions[index].Unread
 				core.state.Sessions[index].UpdatedAt = time.Now()
 				if entry.Messages {
@@ -142,7 +142,7 @@ func TestPatchEntryOpsMatchThePostEventProjection(t *testing.T) {
 			switch {
 			case kind == "automation.due":
 				change = func() {
-					index := core.sessionIndex(first)
+					index := core.state.SessionIndex(first)
 					core.state.Sessions[index].Status = contracts.Working
 					core.state.Sessions[index].UpdatedAt = time.Now()
 					core.state.Messages[first] = append(core.state.Messages[first], contracts.Message{
@@ -232,7 +232,7 @@ func TestPatchEntryOpsFallBackToWholeSections(t *testing.T) {
 	})
 	t.Run("subagent session", func(t *testing.T) {
 		core.mu.Lock()
-		index := core.sessionIndex(first)
+		index := core.state.SessionIndex(first)
 		core.state.Sessions[index].ParentSessionID, core.state.Sessions[index].SubagentType = second, "explore"
 		core.mu.Unlock()
 		t.Cleanup(func() {
@@ -957,7 +957,7 @@ func TestPatchEntryOpsKeepTheFourRequestedKindsUnderR1(t *testing.T) {
 	measure("session.created", createdBytes)
 
 	core.mu.Lock()
-	core.state.Sessions[core.sessionIndex(base.Sessions[0].ID)].Title = "Renamed conversation"
+	core.state.Sessions[core.state.SessionIndex(base.Sessions[0].ID)].Title = "Renamed conversation"
 	updated, ok := wire.EncodePatch("session.updated", base.Sessions[0].ID, changedDomains("session.updated"), core.snapshotProjectionLocked(), core.events.Sequence()+1, nil)
 	core.mu.Unlock()
 	if !ok {

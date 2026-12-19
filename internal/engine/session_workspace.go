@@ -20,7 +20,7 @@ func linkedSessionWorkspace(session contracts.Session, project contracts.Project
 // Run preparation owns rebinding; the client never probes host paths itself.
 func (e *Engine) refreshViewedWorkspace(ctx context.Context, id string) {
 	e.mu.Lock()
-	index := e.sessionIndex(id)
+	index := e.state.SessionIndex(id)
 	if index < 0 {
 		e.mu.Unlock()
 		return
@@ -43,7 +43,7 @@ func (e *Engine) refreshViewedWorkspace(ctx context.Context, id string) {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	index = e.sessionIndex(id)
+	index = e.state.SessionIndex(id)
 	if index >= 0 && sameRecordedPath(e.state.Sessions[index].CWD, session.CWD) &&
 		e.state.Sessions[index].WorktreeID == session.WorktreeID {
 		e.state.Sessions[index].WorktreeMissing = missing

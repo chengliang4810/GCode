@@ -68,7 +68,7 @@ func TestRemovedWorktreeReturnsOnNextTask(t *testing.T) {
 	core.mu.Lock()
 	other := newTestSession(t, core, project.ID, "Other conversation")
 	other.CWD, other.Branch, other.WorktreeID, other.SourceContext = original.CWD, original.Branch, original.WorktreeID, original.SourceContext
-	core.state.Sessions[core.sessionIndex(other.ID)] = other
+	core.state.Sessions[core.state.SessionIndex(other.ID)] = other
 	core.mu.Unlock()
 	runGitTest(t, repository, "worktree", "remove", original.CWD)
 	runGitTest(t, repository, "branch", "-D", original.Branch)
@@ -127,7 +127,7 @@ func TestRemovedWorktreeReturnsOnNextTask(t *testing.T) {
 			t.Fatal("task accepted despite persistence failure")
 		}
 		core.mu.Lock()
-		current := core.state.Sessions[core.sessionIndex(original.ID)]
+		current := core.state.Sessions[core.state.SessionIndex(original.ID)]
 		active := core.runs[original.ID]
 		core.mu.Unlock()
 		if current.CWD != original.CWD || current.Branch != original.Branch || active != nil || requests.Load() != beforeRequests {
@@ -178,7 +178,7 @@ func TestPrepareRunWorkspaceRejectsUnavailableAndReplacedDirectories(t *testing.
 			core.state.Projects = append(core.state.Projects, project)
 			session := newTestSession(t, core, project.ID, "Original")
 			session.CWD, session.Branch, session.WorktreeID = tree, "topic", worktreeIdentity(tree)
-			core.state.Sessions[core.sessionIndex(session.ID)] = session
+			core.state.Sessions[core.state.SessionIndex(session.ID)] = session
 			run := &activeRun{id: "test", Execution: testExecution(t)}
 			core.runs[session.ID] = run
 			core.mu.Unlock()
@@ -212,7 +212,7 @@ func TestPrepareRunWorkspaceRejectsUnavailableAndReplacedDirectories(t *testing.
 				}
 			}
 			core.mu.Lock()
-			current := core.state.Sessions[core.sessionIndex(session.ID)]
+			current := core.state.Sessions[core.state.SessionIndex(session.ID)]
 			delete(core.runs, session.ID)
 			core.mu.Unlock()
 			if current.CWD != session.CWD || current.Branch != session.Branch || current.WorktreeID != session.WorktreeID {

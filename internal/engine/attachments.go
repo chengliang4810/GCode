@@ -78,7 +78,7 @@ func (e *Engine) ImportAttachments(ctx context.Context, request contracts.Attach
 	}
 	rootID := e.storage.ActiveRootID()
 	if request.SessionID != "" {
-		index := e.sessionIndex(request.SessionID)
+		index := e.state.SessionIndex(request.SessionID)
 		if index < 0 {
 			return nil, errors.New("source session not found")
 		}

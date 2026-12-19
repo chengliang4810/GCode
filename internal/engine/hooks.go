@@ -37,7 +37,7 @@ func (e *Engine) runHookRunner(session contracts.Session, run *activeRun, rules 
 		e.mu.Lock()
 		defer e.mu.Unlock()
 		defer e.evictIdleSessionsLocked()
-		if e.sessionIndex(session.ID) < 0 {
+		if e.state.SessionIndex(session.ID) < 0 {
 			// The session may have been deleted while the asynchronous hook was
 			// still running. Its late result has no owner and must be dropped.
 			return nil
@@ -55,7 +55,7 @@ func (e *Engine) runHookRunner(session contracts.Session, run *activeRun, rules 
 			goalCleared, queueChanged = e.rejectHookInputLocked(session.ID, execution.Input.UserInputID, run)
 		}
 		if title != "" {
-			if index := e.sessionIndex(session.ID); index >= 0 {
+			if index := e.state.SessionIndex(session.ID); index >= 0 {
 				e.state.Sessions[index].Title = title
 			}
 		}
@@ -173,7 +173,7 @@ func (e *Engine) rejectHookInputLocked(sessionID, inputID string, run *activeRun
 	e.transcripts[sessionID].Reject(inputID)
 	run.sideChat.Reject(inputID)
 	if goal := e.goalLocked(run.goal); goal != nil && goal.InitialInputID == inputID {
-		e.state.Sessions[e.sessionIndex(sessionID)].Goal = nil
+		e.state.Sessions[e.state.SessionIndex(sessionID)].Goal = nil
 		return true, false
 	}
 	return false, false

@@ -63,7 +63,7 @@ func (e *Engine) goalTool(ctx context.Context, sessionID string, run *activeRun,
 	if err := ctx.Err(); err != nil {
 		return empty, err
 	}
-	index := e.sessionIndex(sessionID)
+	index := e.state.SessionIndex(sessionID)
 	if e.closed || index < 0 || e.runs[sessionID] != run {
 		return empty, errors.New("the conversation run has ended")
 	}

@@ -318,7 +318,7 @@ func TestHiddenSessionCommandReleasesItsCommittedBody(t *testing.T) {
 	if len(snapshot.Messages[first]) != 1 || len(snapshot.Messages[first][0].Blocks) != 1 || snapshot.Messages[first][0].Blocks[0].Text != "first-body" {
 		t.Fatal("reloading the renamed conversation lost its original body")
 	}
-	if snapshot.Sessions[core.sessionIndex(first)].Title != "Renamed while hidden" {
+	if snapshot.Sessions[core.state.SessionIndex(first)].Title != "Renamed while hidden" {
 		t.Fatal("reloading the conversation lost its committed title")
 	}
 }
@@ -393,12 +393,12 @@ func TestTaskOutputReloadsCompletedSubagentWithoutRetainingItsBody(t *testing.T)
 		core.mu.Unlock()
 		t.Fatal(err)
 	}
-	core.state.Sessions[core.sessionIndex(child)].ParentSessionID = parent
-	core.state.Sessions[core.sessionIndex(child)].SubagentType = "worker"
+	core.state.Sessions[core.state.SessionIndex(child)].ParentSessionID = parent
+	core.state.Sessions[core.state.SessionIndex(child)].SubagentType = "worker"
 	core.transcripts[child].History = append(core.transcripts[child].History, model.Message{Role: "assistant", Text: "Completed child answer"})
 	err := core.persistLocked(child)
 	core.evictIdleSessionsLocked()
-	parentSession := core.state.Sessions[core.sessionIndex(parent)]
+	parentSession := core.state.Sessions[core.state.SessionIndex(parent)]
 	core.mu.Unlock()
 	if err != nil {
 		t.Fatal(err)
@@ -457,7 +457,7 @@ func TestAsyncHookCompletionCommitsRecordAfterConversationBodyWasReleased(t *tes
 		t.Fatal(err)
 	}
 	core.mu.Lock()
-	sessionIndex := core.sessionIndex(session)
+	sessionIndex := core.state.SessionIndex(session)
 	if sessionIndex < 0 {
 		core.mu.Unlock()
 		t.Fatal("seeded session is missing")
@@ -510,7 +510,7 @@ func TestLateAsyncHookAfterSessionDeleteDoesNotRecreateState(t *testing.T) {
 		t.Fatal(err)
 	}
 	core.mu.Lock()
-	sessionIndex := core.sessionIndex(session)
+	sessionIndex := core.state.SessionIndex(session)
 	if sessionIndex < 0 {
 		core.mu.Unlock()
 		t.Fatal("seeded session is missing")
@@ -547,7 +547,7 @@ func TestLateAsyncHookAfterSessionDeleteDoesNotRecreateState(t *testing.T) {
 	}
 	core.mu.Lock()
 	defer core.mu.Unlock()
-	if core.sessionIndex(session) >= 0 {
+	if core.state.SessionIndex(session) >= 0 {
 		t.Fatal("deleted session was recreated by its late hook")
 	}
 	if _, ok := core.state.Messages[session]; ok {

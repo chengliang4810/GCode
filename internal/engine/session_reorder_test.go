@@ -103,7 +103,7 @@ func TestProjectSessionReorderPersistsLazyRecordsAndKeepsOtherOrders(t *testing.
 	core = openStorageTestCore(t, home)
 	assertOrder([]string{"A", "B", "C"})
 	core.mu.Lock()
-	core.state.Sessions[core.sessionIndex(byTitle["C"].ID)].UpdatedAt = time.Now().Add(time.Hour)
+	core.state.Sessions[core.state.SessionIndex(byTitle["C"].ID)].UpdatedAt = time.Now().Add(time.Hour)
 	core.mu.Unlock()
 	assertOrder([]string{"A", "B", "C"})
 	before, _ := core.Snapshot(t.Context())

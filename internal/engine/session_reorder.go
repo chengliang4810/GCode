@@ -15,7 +15,7 @@ import (
 // own sidebar sections.
 func (e *Engine) reorderSessionLocked(command contracts.ReorderSession) error {
 	input := command.Reorder
-	index := e.sessionIndex(input.SourceID)
+	index := e.state.SessionIndex(input.SourceID)
 	if index < 0 {
 		return errors.New("session not found")
 	}
@@ -62,7 +62,7 @@ func (e *Engine) reorderSessionLocked(command contracts.ReorderSession) error {
 		members = append(members, source)
 	}
 	for rank, session := range members {
-		member := &e.state.Sessions[e.sessionIndex(session.ID)]
+		member := &e.state.Sessions[e.state.SessionIndex(session.ID)]
 		member.GroupID = input.GroupID
 		member.GroupOrder = rank
 		e.markSessionDirtyLocked(member.ID)
@@ -100,7 +100,7 @@ func (e *Engine) groupMembersLocked(groupID string) []contracts.Session {
 // reorderProjectSessionLocked changes only the source project's manual order.
 // Project ownership, custom groups and pinning have independent semantics.
 func (e *Engine) reorderProjectSessionLocked(input *contracts.ReorderInput) ([]string, error) {
-	index := e.sessionIndex(input.SourceID)
+	index := e.state.SessionIndex(input.SourceID)
 	if index < 0 {
 		return nil, errors.New("session not found")
 	}
@@ -130,7 +130,7 @@ func (e *Engine) reorderProjectSessionLocked(input *contracts.ReorderInput) ([]s
 		ids = append(ids, session.ID)
 	}
 	for rank, id := range ids {
-		e.state.Sessions[e.sessionIndex(id)].ProjectOrder = rank + 1
+		e.state.Sessions[e.state.SessionIndex(id)].ProjectOrder = rank + 1
 		e.markSessionDirtyLocked(id)
 	}
 	return ids, nil

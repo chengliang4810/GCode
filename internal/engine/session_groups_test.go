@@ -234,7 +234,7 @@ func TestLazySessionReorderPersistsAllAffectedRecords(t *testing.T) {
 		if viewErr != nil {
 			t.Fatal(viewErr)
 		}
-		index := core.sessionIndex(id)
+		index := core.state.SessionIndex(id)
 		if index < 0 {
 			t.Fatalf("lazy reorder lost session %s", id)
 		}

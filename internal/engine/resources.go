@@ -121,7 +121,7 @@ func (e *Engine) promptSessionMetadataLocked(text string) (string, error) {
 			continue
 		}
 		seen[ref.ID] = true
-		index := e.sessionIndex(ref.ID)
+		index := e.state.SessionIndex(ref.ID)
 		if index < 0 || !e.state.Sessions[index].TopLevel() {
 			return "", errors.New("referenced session not found: " + ref.ID)
 		}

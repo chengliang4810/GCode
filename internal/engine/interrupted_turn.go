@@ -12,7 +12,7 @@ import (
 // histories if the replacement cannot be prepared or persisted.
 func (e *Engine) replaceUserMessageLocked(send *contracts.SendRequest) error {
 	id := send.SessionID
-	ix := e.sessionIndex(id)
+	ix := e.state.SessionIndex(id)
 	if ix < 0 || e.runs[id] != nil || send.Delivery != "" || send.Checkout != nil ||
 		!contracts.CanEditUserMessages(e.state.Sessions[ix]) {
 		return errors.New("this message cannot be edited right now")

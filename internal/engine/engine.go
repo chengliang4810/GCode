@@ -302,7 +302,7 @@ func (e *Engine) Snapshot(ctx context.Context, sessionIDs ...string) (contracts.
 	e.mu.view.Lock()
 	ready := e.persistLiveRead
 	for _, sessionID := range sessionIDs {
-		if e.sessionIndex(sessionID) >= 0 && !e.transcripts.Loaded(sessionID) {
+		if e.state.SessionIndex(sessionID) >= 0 && !e.transcripts.Loaded(sessionID) {
 			ready = false
 			break
 		}
@@ -479,14 +479,6 @@ func (e *Engine) publishLocked(event contracts.Event) {
 	e.events.Publish(event, &e.state, changedDomains(event.Kind), e.snapshotProjectionLocked, e.projectSectionsLocked)
 }
 
-func (e *Engine) sessionIndex(id string) int {
-	for i := range e.state.Sessions {
-		if e.state.Sessions[i].ID == id {
-			return i
-		}
-	}
-	return -1
-}
 func (e *Engine) sessionGroupIndex(id string) int {
 	for i := range e.state.SessionGroups {
 		if e.state.SessionGroups[i].ID == id {

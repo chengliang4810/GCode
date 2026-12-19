@@ -81,7 +81,7 @@ func TestWorktreeManagementAndCleanup(t *testing.T) {
 		core.mu.Lock()
 		defer core.mu.Unlock()
 		s := newTestSession(t, core, project.ID, name)
-		row := &core.state.Sessions[core.sessionIndex(s.ID)]
+		row := &core.state.Sessions[core.state.SessionIndex(s.ID)]
 		row.WorktreeID, row.CWD, row.Branch = tree.ID, tree.Path, tree.Branch
 		if err := core.persistLocked(s.ID); err != nil {
 			t.Fatal(err)

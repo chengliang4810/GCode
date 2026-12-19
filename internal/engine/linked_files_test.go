@@ -87,7 +87,7 @@ func TestReadLinkedFileSourceOwnershipAndRealSave(t *testing.T) {
 	}
 	// Worktree/session roots are authoritative even inside the same project.
 	core.mu.Lock()
-	core.state.Sessions[core.sessionIndex(session.ID)].CWD = filepath.Dir(path)
+	core.state.Sessions[core.state.SessionIndex(session.ID)].CWD = filepath.Dir(path)
 	core.mu.Unlock()
 	outsideCWD := filepath.Join(workspace, "root.txt")
 	if err := os.WriteFile(outsideCWD, []byte("outside cwd"), 0600); err != nil {

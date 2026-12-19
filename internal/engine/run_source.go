@@ -66,7 +66,7 @@ func (e *Engine) refreshRunSource(ctx context.Context, session contracts.Session
 	if e.closed || ctx.Err() != nil || e.runs[session.ID] != run {
 		return nil
 	}
-	index := e.sessionIndex(session.ID)
+	index := e.state.SessionIndex(session.ID)
 	if index < 0 {
 		return nil
 	}

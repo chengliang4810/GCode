@@ -22,10 +22,10 @@ func TestSessionRecoveryAfterAbruptProcessExit(t *testing.T) {
 		core := openStorageTestCore(t, home)
 		core.mu.Lock()
 		session := newTestSession(t, core, "", "committed title")
-		core.state.Sessions[core.sessionIndex(session.ID)].Status = contracts.Working
+		core.state.Sessions[core.state.SessionIndex(session.ID)].Status = contracts.Working
 		began := time.Unix(100, 0)
 		budget := int64(24000)
-		core.state.Sessions[core.sessionIndex(session.ID)].Goal = &contracts.SessionGoal{ID: "goal", Objective: "finish the file", Revision: 8, Status: contracts.GoalActive, ActiveSince: &began, LastSeenAt: began.Add(6 * time.Second), TimeUsedMS: 250, TokenBudget: &budget}
+		core.state.Sessions[core.state.SessionIndex(session.ID)].Goal = &contracts.SessionGoal{ID: "goal", Objective: "finish the file", Revision: 8, Status: contracts.GoalActive, ActiveSince: &began, LastSeenAt: began.Add(6 * time.Second), TimeUsedMS: 250, TokenBudget: &budget}
 		core.state.Runs = []contracts.Run{{ID: "run", SessionID: session.ID, Status: contracts.RunStatusRunning, StartedAt: time.Now()}}
 		core.appendUserLocked(session.ID, "change one file")
 		core.appendTaskInputLocked(session, model.Message{Role: "user", Text: "change one file", UserInput: true, InputIDs: []string{core.state.Messages[session.ID][0].ID}})
@@ -43,15 +43,8 @@ func TestSessionRecoveryAfterAbruptProcessExit(t *testing.T) {
 			t.Fatal(err)
 		}
 		disk.Session.Title = "unpublished title"
-		batch, _, err := core.encodeSessionJournal(disk, disk.journal.revision, journalFork{}, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		folder, err := core.openStoredSessionDirectory(session.StorageRootID, session.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := storage.AppendSessionJournal(folder, disk.journal.position, batch.Write); err != nil {
+		refs := core.sessionImages[session.ID]
+		if _, err := core.writeSessionJournal(disk, core.sessionRecords[session.ID], &refs); err != nil {
 			t.Fatal(err)
 		}
 		os.Exit(stop)

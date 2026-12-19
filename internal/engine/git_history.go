@@ -15,7 +15,7 @@ func (e *Engine) gitScopeLocked(ctx context.Context, request contracts.GitHistor
 		return "", "", err
 	}
 	if request.SessionID != "" {
-		index := e.sessionIndex(request.SessionID)
+		index := e.state.SessionIndex(request.SessionID)
 		if index < 0 {
 			return "", "", errors.New("session not found")
 		}
@@ -70,7 +70,7 @@ func (e *Engine) CommitGit(ctx context.Context, request contracts.GitCommitReque
 		return contracts.GitCommitResult{}, err
 	}
 	for id := range e.runs {
-		if index := e.sessionIndex(id); index >= 0 && sameRecordedPath(e.state.Sessions[index].CWD, directory) {
+		if index := e.state.SessionIndex(id); index >= 0 && sameRecordedPath(e.state.Sessions[index].CWD, directory) {
 			e.mu.Unlock()
 			return contracts.GitCommitResult{}, errors.New("wait for the active agent to finish before committing")
 		}

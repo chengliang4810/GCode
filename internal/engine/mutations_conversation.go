@@ -27,7 +27,7 @@ func (e *Engine) CreateSession(ctx context.Context, command contracts.CreateSess
 			return err
 		}
 
-		e.state.Sessions[e.sessionIndex(session.ID)].CreationRequestID = command.RequestID
+		e.state.Sessions[e.state.SessionIndex(session.ID)].CreationRequestID = command.RequestID
 		return tx.commit(contracts.Event{Kind: contracts.EventSessionCreated, SessionID: session.ID})
 	})
 }
@@ -46,7 +46,7 @@ func (e *Engine) ForkSession(ctx context.Context, command contracts.ForkSession)
 func (e *Engine) forkSession(ctx context.Context, command contracts.ForkSession, checkout *checkoutResult) error {
 	return e.mutate(ctx, mutationScope{sessionID: command.SessionID, checkout: checkout}, func(tx *mutation) error {
 		parentID := command.SessionID
-		index := e.sessionIndex(parentID)
+		index := e.state.SessionIndex(parentID)
 		if index < 0 {
 			return errors.New("parent session not found")
 		}
@@ -74,7 +74,7 @@ func (e *Engine) UpdateSession(ctx context.Context, command contracts.UpdateSess
 	}
 	return e.mutate(ctx, mutationScope{sessionID: command.Session.ID}, func(tx *mutation) error {
 		var archivedGoal goalScope
-		index := e.sessionIndex(command.Session.ID)
+		index := e.state.SessionIndex(command.Session.ID)
 		if index < 0 {
 			return errors.New("session not found")
 		}
@@ -132,7 +132,7 @@ func (e *Engine) AcknowledgeSession(ctx context.Context, command contracts.Ackno
 		return err
 	}
 	return e.mutate(ctx, mutationScope{sessionID: command.SessionID}, func(tx *mutation) error {
-		index := e.sessionIndex(command.SessionID)
+		index := e.state.SessionIndex(command.SessionID)
 		if index < 0 {
 			return errors.New("session not found")
 		}
@@ -152,7 +152,7 @@ func (e *Engine) ArchiveSession(ctx context.Context, command contracts.ArchiveSe
 	}
 	return e.mutate(ctx, mutationScope{sessionID: command.ID}, func(tx *mutation) error {
 		var archivedGoal goalScope
-		index := e.sessionIndex(command.ID)
+		index := e.state.SessionIndex(command.ID)
 		if index < 0 {
 			return errors.New("session not found")
 		}

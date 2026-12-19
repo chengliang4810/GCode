@@ -80,7 +80,7 @@ func (e *Engine) startNamingLocked(session contracts.Session, text string) {
 			return
 		}
 		delete(e.naming, session.ID)
-		index := e.sessionIndex(session.ID)
+		index := e.state.SessionIndex(session.ID)
 		if index < 0 || e.state.Sessions[index].Title != session.Title {
 			return
 		}

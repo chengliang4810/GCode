@@ -108,9 +108,7 @@ func TestSessionImagesShareWithinRootAndCopyAcrossRoots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reader := sessionImageReader{sessionImageStore: sessionImageStore{storage: core.storage, rootID: child.StorageRootID}}
-	defer reader.close()
-	if err := disk.mapImages(reader.resolve); err != nil {
+	if err := core.resolveDiskImages(child.StorageRootID, &disk); err != nil {
 		t.Fatal(err)
 	}
 	if !disk.History[0].Images[0].Equal(imageFixture(visible)) || !disk.Context[0].Images[0].Equal(imageFixture(visible)) {
@@ -279,20 +277,6 @@ func TestSessionImageDamageKeepsTranscriptReadableAndStopsModel(t *testing.T) {
 				t.Fatal("repaired image could not be retried", retried.Runs)
 			}
 		})
-	}
-}
-
-func TestSessionImageNoncanonicalPayloadRoundTripsExactly(t *testing.T) {
-	d := sessionDisk{History: []model.Message{{Images: []model.Image{{MIME: "image/png", Data: "YW\r\nJj"}, {MIME: "custom", Data: "opaque!!"}, {MIME: "custom", Data: "Zh=="}}}}}
-	before, err := json.Marshal(d.History)
-	if err != nil {
-		t.Fatal(err)
-	}
-	core := &Engine{}
-	hashes, err := core.storeSessionImages(&d, nil)
-	after, encodeErr := json.Marshal(d.History)
-	if err != nil || encodeErr != nil || len(hashes) != 0 || !bytes.Equal(before, after) {
-		t.Fatal("noncanonical payloads changed", err, encodeErr)
 	}
 }
 

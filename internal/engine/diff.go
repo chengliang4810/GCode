@@ -105,7 +105,7 @@ func (e *Engine) toolPathLocked(sessionID string, call model.Call) string {
 		return ""
 	}
 	path := args.Path
-	if i := e.sessionIndex(sessionID); i >= 0 && path != "" && !filepath.IsAbs(path) {
+	if i := e.state.SessionIndex(sessionID); i >= 0 && path != "" && !filepath.IsAbs(path) {
 		path = filepath.Join(e.state.Sessions[i].CWD, path)
 	}
 	return path
@@ -139,7 +139,7 @@ func (e *Engine) prepareToolChange(sessionID, runID string, event agent.Event) p
 	}
 	e.mu.Lock()
 	run := e.runs[sessionID]
-	index := e.sessionIndex(sessionID)
+	index := e.state.SessionIndex(sessionID)
 	if run == nil || run.id != runID || index < 0 {
 		e.mu.Unlock()
 		return preparedToolChange{}

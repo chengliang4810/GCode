@@ -10,7 +10,7 @@ import (
 )
 
 func (e *Engine) deleteSessionLocked(id string) error {
-	if e.sessionIndex(id) < 0 {
+	if e.state.SessionIndex(id) < 0 {
 		return nil
 	}
 	return e.deleteConversationsLocked([]string{id}, time.Now())
@@ -95,11 +95,7 @@ func (e *Engine) deleteConversationsLocked(ids []string, now time.Time) error {
 		delete(e.taskModels, key)
 		delete(e.transcripts, key)
 		delete(e.sessionDirty, key)
-		if e.performance.encoding != nil {
-			delete(e.performance.encoding.sessions, key)
-			delete(e.performance.encoding.forks, key)
-			delete(e.performance.encoding.navigation, key)
-		}
+		e.evictJournal(key)
 		e.performance.hookMu.Lock()
 		delete(e.performance.hookTranscripts, key)
 		e.performance.hookMu.Unlock()

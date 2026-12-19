@@ -369,3 +369,31 @@ func ownedEncodingBytes(v reflect.Value, seen map[uintptr]bool) int {
 	}
 	return 0
 }
+
+func (e *Engine) navigateJournal(sessionID, nodeID string, revision tree.Revision) func() {
+	e.recordEncoding(sessionID)
+	encoding := e.performance.encoding
+	if encoding.navigation == nil {
+		encoding.navigation = make(map[string]journalNavigation)
+	}
+	encoding.navigation[sessionID] = journalNavigation{nodeID: nodeID, revision: revision}
+	return func() { delete(encoding.navigation, sessionID) }
+}
+func (e *Engine) forkJournal(sessionID, parentID, nodeID string) {
+	e.recordEncoding(sessionID)
+	store := e.performance.encoding
+	if store.forks == nil {
+		store.forks = make(map[string]journalFork)
+	}
+	store.forks[sessionID] = journalFork{parentID, nodeID}
+}
+func (e *Engine) evictJournal(sessionID string) {
+	if enc := e.performance.encoding; enc != nil {
+		delete(enc.sessions, sessionID)
+		delete(enc.forks, sessionID)
+		delete(enc.navigation, sessionID)
+	}
+}
+func (e *Engine) journalCached(sessionID string) bool {
+	return e.performance.encoding != nil && e.performance.encoding.sessions[sessionID] != nil
+}

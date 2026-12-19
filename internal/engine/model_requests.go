@@ -57,7 +57,7 @@ func (m meteredModel) Stream(ctx context.Context, request model.Request, emit fu
 func (m meteredModel) recordAttempt(result model.Result) error {
 	m.core.mu.Lock()
 	defer m.core.mu.Unlock()
-	if m.core.sessionIndex(m.sessionID) < 0 {
+	if m.core.state.SessionIndex(m.sessionID) < 0 {
 		return nil
 	}
 	m.core.state.ModelRequests = append(m.core.state.ModelRequests, contracts.ModelRequest{
@@ -93,7 +93,7 @@ func (m meteredModel) updateRetry(status *model.RetryStatus) {
 	m.core.mu.Lock()
 	defer m.core.mu.Unlock()
 	run := m.core.runs[m.sessionID]
-	index := m.core.sessionIndex(m.sessionID)
+	index := m.core.state.SessionIndex(m.sessionID)
 	if m.core.closed || run == nil || run.id != m.turnID || index < 0 {
 		return
 	}

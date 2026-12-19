@@ -53,7 +53,7 @@ func (e *Engine) ForkSessionNode(ctx context.Context, request tree.Fork) (string
 	if err := e.ensureSessionDataLocked(request.SessionID); err != nil {
 		return "", err
 	}
-	parent := e.state.Sessions[e.sessionIndex(request.SessionID)]
+	parent := e.state.Sessions[e.state.SessionIndex(request.SessionID)]
 	if !parent.TopLevel() || parent.Archived {
 		return "", errors.New("cannot branch from this conversation")
 	}
@@ -117,13 +117,10 @@ func (e *Engine) newForkLocked(parent contracts.Session, requestID, title string
 }
 
 func (e *Engine) discardForkLocked(session contracts.Session) {
-	index := e.sessionIndex(session.ID)
+	index := e.state.SessionIndex(session.ID)
 	e.evictSessionLocked(session.ID)
 	e.state.Sessions = slices.Delete(e.state.Sessions, index, index+1)
 	delete(e.sessionDirty, session.ID)
-	if e.performance.encoding != nil {
-		delete(e.performance.encoding.forks, session.ID)
-	}
 	e.releaseEmptySessionDirectories(session)
 }
 
@@ -177,12 +174,7 @@ func (e *Engine) forkSessionLocked(parent, session contracts.Session, nodeID str
 	if nodeID == "" && len(messages) > 0 {
 		nodeID = messages[len(messages)-1].ID
 	}
-	e.recordEncoding(session.ID)
-	store := e.performance.encoding
-	if store.forks == nil {
-		store.forks = make(map[string]journalFork)
-	}
-	store.forks[session.ID] = journalFork{parent.ID, nodeID}
+	e.forkJournal(session.ID, parent.ID, nodeID)
 	return nil
 }
 
@@ -196,4 +188,16 @@ func branchHistory(source []model.Message, ids map[string]string) []model.Messag
 		}
 	}
 	return sessions.CloseInterruptedCalls(branch)
+}
+
+func (e *Engine) copyBranchImagesLocked(sessionID, sourceRoot string) error {
+	disk := sessionDisk{History: e.transcripts[sessionID].History, Context: e.transcripts[sessionID].Context}
+	err := e.withStateUnlocked(false, func() error {
+		return e.resolveDiskImages(sourceRoot, &disk)
+	})
+	if err != nil {
+		return err
+	}
+	e.transcripts[sessionID].History, e.transcripts[sessionID].Context = disk.History, disk.Context
+	return nil
 }

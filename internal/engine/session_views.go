@@ -49,7 +49,7 @@ func (e *Engine) prepareViewedSession(ctx context.Context, id string) error {
 			e.mu.Unlock()
 			return err
 		}
-		index := e.sessionIndex(id)
+		index := e.state.SessionIndex(id)
 		if index < 0 || e.transcripts.Loaded(id) {
 			e.mu.Unlock()
 			return nil
@@ -78,7 +78,7 @@ func (e *Engine) prepareViewedSession(ctx context.Context, id string) error {
 			e.mu.Unlock()
 			return viewErr
 		}
-		index = e.sessionIndex(id)
+		index = e.state.SessionIndex(id)
 		current := index >= 0 && e.sessionRecords[id] == record
 		if current && !e.transcripts.Loaded(id) {
 			if err != nil {
@@ -128,7 +128,7 @@ func (e *Engine) evictIdleSessionsLocked() {
 		if e.sessionRefs[id] > 0 || e.sessionReads[id] != nil || e.runs[id] != nil || e.naming[id] != nil {
 			continue
 		}
-		index := e.sessionIndex(id)
+		index := e.state.SessionIndex(id)
 		if index < 0 || e.state.Sessions[index].StorageError != "" || e.sessionRecords[id] == "" ||
 			e.state.Sessions[index].RunningSubagents > 0 {
 			continue
@@ -155,9 +155,7 @@ func (e *Engine) evictSessionLocked(id string) {
 			e.wg.Go(release)
 		}
 	}
-	if e.performance.encoding != nil {
-		delete(e.performance.encoding.sessions, id)
-	}
+	e.evictJournal(id)
 	e.performance.hookMu.Lock()
 	delete(e.performance.hookTranscripts, id)
 	e.performance.hookMu.Unlock()
@@ -194,7 +192,7 @@ func (e *Engine) sessionFileWorkspace(ctx context.Context, sessionID string) (co
 	if err := e.checkLocked(ctx); err != nil {
 		return contracts.Session{}, err
 	}
-	index := e.sessionIndex(sessionID)
+	index := e.state.SessionIndex(sessionID)
 	if index < 0 {
 		return contracts.Session{}, errors.New("session not found")
 	}

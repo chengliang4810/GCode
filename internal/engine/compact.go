@@ -20,7 +20,7 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 	if err := e.ensureSessionDataLocked(sessionID); err != nil {
 		return err
 	}
-	index := e.sessionIndex(sessionID)
+	index := e.state.SessionIndex(sessionID)
 	if index < 0 {
 		return errors.New("select a conversation before compacting")
 	}
@@ -107,7 +107,7 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 			e.transcripts[sessionID].Context = append(model.CloneMessages(compacted), model.CloneMessages(startupContext)...)
 			e.transcripts[sessionID].History = append(e.transcripts[sessionID].History, model.CloneMessages(startupContext)...)
 		}
-		if index := e.sessionIndex(sessionID); index >= 0 {
+		if index := e.state.SessionIndex(sessionID); index >= 0 {
 			e.state.Sessions[index].Status = contracts.Idle
 			e.state.Sessions[index].ModelRetry = nil
 		}
@@ -165,7 +165,7 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 		if handoffErr == nil && !e.closed && slices.ContainsFunc(e.state.Queue, func(message contracts.QueuedMessage) bool {
 			return message.SessionID == sessionID && message.Source == "hook" && strings.HasPrefix(message.ID, "hook-rewake-")
 		}) {
-			if index := e.sessionIndex(sessionID); index >= 0 && !e.state.Sessions[index].Archived {
+			if index := e.state.SessionIndex(sessionID); index >= 0 && !e.state.Sessions[index].Archived {
 				handoffErr = e.startAutomaticLocked(e.state.Sessions[index], "")
 			}
 		}

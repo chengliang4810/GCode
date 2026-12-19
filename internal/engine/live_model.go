@@ -82,7 +82,7 @@ func (m sessionModel) Stream(ctx context.Context, request model.Request, emit fu
 	e.mu.Lock()
 	var session contracts.Session
 	if m.sessionID != "" {
-		index := e.sessionIndex(m.sessionID)
+		index := e.state.SessionIndex(m.sessionID)
 		if index < 0 {
 			e.mu.Unlock()
 			return model.Result{}, errors.New("session not found")

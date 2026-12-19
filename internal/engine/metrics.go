@@ -57,7 +57,7 @@ func (e *Engine) refreshMetricsLocked() {
 		// removed conversations; skip rebuilding the per-session request and
 		// run indexes on every quiet save.
 		for id := range e.state.Metrics {
-			if e.sessionIndex(id) < 0 {
+			if e.state.SessionIndex(id) < 0 {
 				delete(e.state.Metrics, id)
 			}
 		}

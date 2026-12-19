@@ -52,7 +52,7 @@ func TestHookTranscriptCacheIsReleasedAfterConversationDeletion(t *testing.T) {
 		t.Fatal("deleted conversation remains pinned by hook transcript cache")
 	}
 	core.mu.Lock()
-	encoded := core.performance.encoding != nil && core.performance.encoding.sessions[sid] != nil
+	encoded := core.journalCached(sid)
 	core.mu.Unlock()
 	if encoded {
 		t.Fatal("deleted conversation remains pinned by encoding cache")

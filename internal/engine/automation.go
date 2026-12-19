@@ -118,7 +118,7 @@ func (e *Engine) editAutomationLocked(command contracts.EditAutomation) error {
 			return err
 		}
 		if a.TargetSessionID != "" {
-			target := e.sessionIndex(a.TargetSessionID)
+			target := e.state.SessionIndex(a.TargetSessionID)
 			if target < 0 || e.state.Sessions[target].Archived || e.state.Sessions[target].ManagedExecution() {
 				return errors.New("target session is unavailable")
 			}
@@ -217,7 +217,7 @@ func (e *Engine) fireAutomationLocked(i int, now time.Time) error {
 	}
 	var preparationErr error
 	if a.Continuous && a.SessionID != "" {
-		si := e.sessionIndex(a.SessionID)
+		si := e.state.SessionIndex(a.SessionID)
 		if si < 0 || e.state.Sessions[si].Archived {
 			preparationErr = errors.New("automation session is unavailable")
 		} else if e.runs[a.SessionID] != nil {

@@ -51,7 +51,7 @@ func (e *Engine) planSessionLocked(sessionID string, edit bool) (contracts.Sessi
 	if err := e.ensureSessionDataLocked(sessionID); err != nil {
 		return contracts.Session{}, err
 	}
-	s := e.state.Sessions[e.sessionIndex(sessionID)]
+	s := e.state.Sessions[e.state.SessionIndex(sessionID)]
 	if edit && (!s.CanChangePlanMode() || e.runs[sessionID] != nil) {
 		return contracts.Session{}, errors.New("finish the active task and open an editable conversation first")
 	}
@@ -85,7 +85,7 @@ func (e *Engine) setPlanModeLocked(session contracts.Session, enabled bool) erro
 }
 
 func (e *Engine) applyPlanLocked(session contracts.Session) error {
-	index := e.sessionIndex(session.ID)
+	index := e.state.SessionIndex(session.ID)
 	previous := e.state.Sessions[index]
 	session.UpdatedAt = time.Now()
 	e.state.Sessions[index] = session
@@ -98,7 +98,7 @@ func (e *Engine) applyPlanLocked(session contracts.Session) error {
 }
 
 func (e *Engine) capturePlanLocked(session contracts.Session, runID string) error {
-	index := e.sessionIndex(session.ID)
+	index := e.state.SessionIndex(session.ID)
 	if index < 0 || !e.state.Sessions[index].PlanMode {
 		return nil
 	}
@@ -230,7 +230,7 @@ func (e *Engine) ConfirmPlan(ctx context.Context, sessionID, planID string) erro
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	index := e.sessionIndex(sessionID)
+	index := e.state.SessionIndex(sessionID)
 	prior := session
 	beforeMessages, beforeHistory, beforeContext := e.state.Messages[sessionID], e.transcripts[sessionID].History, e.transcripts[sessionID].Context
 	session.PlanMode = false

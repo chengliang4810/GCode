@@ -257,7 +257,7 @@ func (t *turn) finish(runCtx context.Context, runErr error) {
 				e.state.Runs[i].Error = runErr.Error()
 			}
 		}
-		if index := e.sessionIndex(session.ID); index >= 0 {
+		if index := e.state.SessionIndex(session.ID); index >= 0 {
 			e.state.Sessions[index].Status = contracts.Errored
 			e.state.Sessions[index].LastOutcome = "failed"
 		}

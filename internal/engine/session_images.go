@@ -11,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 
 	"gcode/internal/model"
 	"gcode/internal/storage"
@@ -319,22 +320,6 @@ func updateSessionImageRefs(index map[string]sessionImageRefs, id string, next s
 	}
 }
 
-// A branch created after a root switch owns its own bytes, even when its
-// inherited pictures occur only in a compressed memory block.
-func (e *Engine) copyBranchImagesLocked(sessionID, sourceRoot string) error {
-	disk := sessionDisk{History: e.transcripts[sessionID].History, Context: e.transcripts[sessionID].Context}
-	err := e.withStateUnlocked(false, func() error {
-		reader := sessionImageReader{sessionImageStore: sessionImageStore{storage: e.storage, rootID: sourceRoot}}
-		defer reader.close()
-		return disk.mapImages(reader.resolve)
-	})
-	if err != nil {
-		return err
-	}
-	e.transcripts[sessionID].History, e.transcripts[sessionID].Context = disk.History, disk.Context
-	return nil
-}
-
 // Only a blob we wrote or an indexed predecessor is eligible. Produce stable
 // index bytes regardless of the order in which sessions were saved.
 func unreferencedImages(index map[string]sessionImageRefs, candidates map[rootImage]struct{}) []rootImage {
@@ -384,4 +369,44 @@ func (e *Engine) collectSessionImages(unused []rootImage) []rootImage {
 		}
 	}
 	return pending
+}
+
+func (e *Engine) resolveDiskImages(rootID string, disk *sessionDisk) error {
+	reader := sessionImageReader{sessionImageStore: sessionImageStore{storage: e.storage, rootID: rootID}}
+	defer reader.close()
+	return disk.mapImages(reader.resolve)
+}
+
+func (e *Engine) cleanDeletedSessionImages(gate sync.Locker, rootID string, hashes []string) bool {
+	if len(hashes) == 0 {
+		return true
+	}
+	store := sessionImageStore{storage: e.storage, rootID: rootID}
+	if err := store.open(false); err != nil {
+		return errors.Is(err, errImageDirectoryMissing)
+	}
+	defer store.close()
+	for _, hash := range hashes {
+		// Hash the file without blocking commits. Recheck committed references
+		// under the transaction gate immediately before unlinking it.
+		err := store.copyVerified(imageBlob{hash, -1}, io.Discard)
+		if err == nil {
+			gate.Lock()
+			referenced := false
+			for _, refs := range e.sessionImages {
+				if refs.RootID == rootID && slices.Contains(refs.Hashes, hash) {
+					referenced = true
+					break
+				}
+			}
+			if !referenced {
+				err = storage.RemoveRoot(store.folder, hash)
+			}
+			gate.Unlock()
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) && !errors.Is(err, errImageTypeOrSize) && !errors.Is(err, errImageChecksum) {
+			return false
+		}
+	}
+	return true
 }

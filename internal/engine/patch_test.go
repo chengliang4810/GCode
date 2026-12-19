@@ -125,7 +125,7 @@ func TestPatchScopeKeepsConversationBodiesInsideTheirSubscription(t *testing.T) 
 	storeTestMessage(t, core, first, "first viewer's private body")
 	storeTestMessage(t, core, second, "second viewer's private body")
 	core.mu.Lock()
-	if index := core.sessionIndex(second); index >= 0 {
+	if index := core.state.SessionIndex(second); index >= 0 {
 		core.state.Sessions[index].Goal = &contracts.SessionGoal{ID: "goal", Objective: "second viewer's goal"}
 	}
 	core.mu.Unlock()
