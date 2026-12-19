@@ -1,4 +1,4 @@
-package engine
+package store
 
 import (
 	"bytes"
@@ -17,7 +17,7 @@ func TestSessionChangeTextsPreserveEditUndoRenameAndDelete(t *testing.T) {
 			Hunks: []contracts.DiffHunk{{Header: path, Lines: []contracts.DiffLine{{Kind: "added", Text: status}}}},
 		}}}
 	}
-	disk := sessionDisk{
+	disk := Record{
 		Changes: []contracts.Change{{Path: "new.go", OldPath: "a.go", Status: "deleted", OldContent: a}},
 		Messages: []contracts.Message{
 			{Blocks: []contracts.Block{edit("a.go", "", "modified", a, b), edit("a.go", "", "modified", b, c)},
@@ -29,7 +29,7 @@ func TestSessionChangeTextsPreserveEditUndoRenameAndDelete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := (&Engine{}).marshalSessionRecord(disk)
+	raw, err := (&Repository{}).marshalSessionRecord(disk)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,11 +38,11 @@ func TestSessionChangeTextsPreserveEditUndoRenameAndDelete(t *testing.T) {
 			t.Fatal("file version was not stored once")
 		}
 	}
-	var restored sessionDisk
+	var restored Record
 	if err := decodeSessionRecord(raw, &restored); err != nil {
 		t.Fatal(err)
 	}
-	for _, value := range []sessionDisk{disk, restored} {
+	for _, value := range []Record{disk, restored} {
 		got, err := json.Marshal(value)
 		if err != nil || !bytes.Equal(got, want) {
 			t.Fatal("a tool card, reply, or cumulative change was altered")
@@ -56,7 +56,7 @@ func TestSessionChangeTextsPreserveEditUndoRenameAndDelete(t *testing.T) {
 
 func TestSessionChangeTextsRejectInvalidReferences(t *testing.T) {
 	for _, slots := range [][]int{{0, 0}, {-1, 0}, {0, 2}, {0, 1}} {
-		d := sessionDisk{
+		d := Record{
 			Changes:     []contracts.Change{{NewContent: "occupied"}},
 			ChangeTexts: []storedChangeText{{Text: "shared", Slots: slots}},
 		}

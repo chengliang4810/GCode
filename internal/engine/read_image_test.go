@@ -100,9 +100,9 @@ func TestReadImagesReachEveryProtocolAndSurviveRestart(t *testing.T) {
 			<-bodies
 			body := <-bodies
 			assertImageToolRequest(t, protocol, body, encoded.Bytes())
-			if len(core.transcripts[sid].History) != 5 || len(core.transcripts[sid].History[2].Images) != 1 ||
-				core.transcripts[sid].History[2].CallID != "photo-call" || core.transcripts[sid].History[3].CallID != "text-call" {
-				t.Fatalf("typed image result or paired tool identity was lost: %+v", core.transcripts[sid].History)
+			if len(core.journal.Transcripts[sid].History) != 5 || len(core.journal.Transcripts[sid].History[2].Images) != 1 ||
+				core.journal.Transcripts[sid].History[2].CallID != "photo-call" || core.journal.Transcripts[sid].History[3].CallID != "text-call" {
+				t.Fatalf("typed image result or paired tool identity was lost: %+v", core.journal.Transcripts[sid].History)
 			}
 			snapshotJSON, _ := json.Marshal(state)
 			if bytes.Contains(snapshotJSON, []byte(base64.StdEncoding.EncodeToString(encoded.Bytes()))) {
@@ -205,7 +205,7 @@ func TestImageAttachmentsBoundWirePayloadAndDeduplicateAcrossRestart(t *testing.
 				t.Fatal("attachment round trip failed")
 			}
 			core.mu.Lock()
-			history := model.CloneMessages(core.transcripts[sid].History)
+			history := model.CloneMessages(core.journal.Transcripts[sid].History)
 			core.mu.Unlock()
 			var prepared model.Image
 			for _, message := range history {

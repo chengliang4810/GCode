@@ -50,7 +50,7 @@ func (e *Engine) prepareViewedSession(ctx context.Context, id string) error {
 			return err
 		}
 		index := e.state.SessionIndex(id)
-		if index < 0 || e.transcripts.Loaded(id) {
+		if index < 0 || e.journal.Transcripts.Loaded(id) {
 			e.mu.Unlock()
 			return nil
 		}
@@ -63,14 +63,14 @@ func (e *Engine) prepareViewedSession(ctx context.Context, id string) error {
 				continue
 			}
 		}
-		session, record := e.state.Sessions[index], e.sessionRecords[id]
+		session, record := e.state.Sessions[index], e.journal.Records[id]
 		pending := &sessionRead{done: make(chan struct{})}
 		if e.sessionReads == nil {
 			e.sessionReads = make(map[string]*sessionRead)
 		}
 		e.sessionReads[id] = pending
 		e.mu.Unlock()
-		disk, err := e.readSessionDisk(session, record)
+		disk, err := e.journal.Read(session, record)
 		e.mu.Lock()
 		delete(e.sessionReads, id)
 		close(pending.done)
@@ -79,13 +79,13 @@ func (e *Engine) prepareViewedSession(ctx context.Context, id string) error {
 			return viewErr
 		}
 		index = e.state.SessionIndex(id)
-		current := index >= 0 && e.sessionRecords[id] == record
-		if current && !e.transcripts.Loaded(id) {
+		current := index >= 0 && e.journal.Records[id] == record
+		if current && !e.journal.Transcripts.Loaded(id) {
 			if err != nil {
 				e.state.Sessions[index].StorageError = err.Error()
 			} else {
-				e.installSessionDiskLocked(disk)
-				if _, dirty := e.sessionDirty[id]; dirty {
+				e.journal.InstallRecord(disk)
+				if _, dirty := e.journal.Dirty[id]; dirty {
 					if saveErr := e.persistLocked(id); saveErr != nil {
 						e.state.Sessions[index].StorageError = saveErr.Error()
 					}
@@ -121,15 +121,15 @@ func (e *Engine) releaseSessionDataLocked(ids []string) {
 }
 
 func (e *Engine) evictIdleSessionsLocked() {
-	for id := range e.transcripts {
-		if _, dirty := e.sessionDirty[id]; dirty {
+	for id := range e.journal.Transcripts {
+		if _, dirty := e.journal.Dirty[id]; dirty {
 			continue
 		}
 		if e.sessionRefs[id] > 0 || e.sessionReads[id] != nil || e.runs[id] != nil || e.naming[id] != nil {
 			continue
 		}
 		index := e.state.SessionIndex(id)
-		if index < 0 || e.state.Sessions[index].StorageError != "" || e.sessionRecords[id] == "" ||
+		if index < 0 || e.state.Sessions[index].StorageError != "" || e.journal.Records[id] == "" ||
 			e.state.Sessions[index].RunningSubagents > 0 {
 			continue
 		}
@@ -155,11 +155,11 @@ func (e *Engine) evictSessionLocked(id string) {
 			e.wg.Go(release)
 		}
 	}
-	e.evictJournal(id)
+	e.journal.Evict(id)
 	e.performance.hookMu.Lock()
 	delete(e.performance.hookTranscripts, id)
 	e.performance.hookMu.Unlock()
-	delete(e.transcripts, id)
+	delete(e.journal.Transcripts, id)
 	delete(e.state.Messages, id)
 	for i := range e.state.Runs {
 		if e.state.Runs[i].SessionID == id {

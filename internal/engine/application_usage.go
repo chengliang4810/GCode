@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"reflect"
-	"slices"
 	"time"
 
 	"gcode/internal/appusage"
@@ -79,7 +78,7 @@ func (e *Engine) refreshApplicationUsageAtLocked(dirty []string, now time.Time) 
 		}
 	}
 	for sessionID := range dirtySet {
-		if _, valid := validSessions[sessionID]; !valid || !e.transcripts.Loaded(sessionID) {
+		if _, valid := validSessions[sessionID]; !valid || !e.journal.Transcripts.Loaded(sessionID) {
 			continue
 		}
 		records := contracts.UsageRecordsFromMessages(e.state.Messages[sessionID])
@@ -189,72 +188,11 @@ func replaceApplicationUsageRuns(current []contracts.Run, sessionID string, repl
 
 func (e *Engine) hasLoadedDirtyUsageSessionLocked(dirty []string) bool {
 	for _, sessionID := range dirty {
-		if sessionID != "" && e.state.SessionIndex(sessionID) >= 0 && e.transcripts.Loaded(sessionID) {
+		if sessionID != "" && e.state.SessionIndex(sessionID) >= 0 && e.journal.Transcripts.Loaded(sessionID) {
 			return true
 		}
 	}
 	return false
-}
-
-// RestoreUnavailableUsage restores compact records for sessions whose storage
-// write could not commit. The durable index must continue to describe the
-// previous record for those sessions while retaining newly committed data from
-// other sessions.
-func RestoreUnavailableUsage(
-	current, committed *contracts.ApplicationUsage,
-	unavailable []string,
-) *contracts.ApplicationUsage {
-	if current == nil && committed == nil {
-		return nil
-	}
-	base := committed
-	if current != nil {
-		copy := current.Clone()
-		base = &copy
-	} else {
-		copy := committed.Clone()
-		base = &copy
-	}
-	if base.Records == nil {
-		base.Records = make(map[string][]contracts.UsageRecord)
-	}
-	ids := make(map[string]struct{}, len(unavailable))
-	for _, sessionID := range unavailable {
-		if sessionID != "" {
-			ids[sessionID] = struct{}{}
-		}
-	}
-	if len(ids) == 0 {
-		return base
-	}
-	for sessionID := range ids {
-		delete(base.Records, sessionID)
-		if committed == nil {
-			continue
-		}
-		if records, ok := committed.Records[sessionID]; ok {
-			base.Records[sessionID] = slices.Clone(records)
-		}
-	}
-	keptRuns := make([]contracts.Run, 0, len(base.Runs))
-	for _, run := range base.Runs {
-		if _, unavailable := ids[run.SessionID]; !unavailable {
-			keptRuns = append(keptRuns, run)
-		}
-	}
-	if committed != nil {
-		for _, run := range committed.Runs {
-			if _, unavailable := ids[run.SessionID]; unavailable {
-				keptRuns = append(keptRuns, run)
-			}
-		}
-	}
-	base.Runs = keptRuns
-	if base.GeneratedAt.IsZero() {
-		base.GeneratedAt = time.Now()
-	}
-	base.Report = appusage.ToContractReport(appusage.BuildRecords(base.Records, base.Runs, base.GeneratedAt))
-	return base
 }
 
 // ReadApplicationUsage returns the durable report without loading historical
@@ -277,7 +215,7 @@ func (e *Engine) ReadApplicationUsage(ctx context.Context) (contracts.Applicatio
 		e.state.ApplicationUsage.GeneratedAt.Location() != now.Location()
 	if calendarChanged || cache != nil && cache.source == e.state.ApplicationUsage && cache.aggregator.NeedsTimeRefresh(now) {
 		if e.refreshApplicationUsageLocked(nil) {
-			e.statisticsDirty = true
+			e.journal.StatisticsDirty = true
 		}
 		if err := e.persistLocked(); err != nil {
 			return contracts.ApplicationUsage{}, err

@@ -78,7 +78,7 @@ func (e *Engine) refreshRunSource(ctx context.Context, session contracts.Session
 	}
 	priorBranch, priorSource := current.Branch, current.SourceContext
 	current.Branch, current.SourceContext = repo.branch, observed
-	e.markSessionDirtyLocked(session.ID)
+	e.journal.MarkDirty(session.ID)
 	if err := e.persistLocked(session.ID); err != nil {
 		e.state.Sessions[index].Branch, e.state.Sessions[index].SourceContext = priorBranch, priorSource
 		return err

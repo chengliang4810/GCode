@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	sessionstore "gcode/internal/session/store"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -87,7 +88,7 @@ func TestFirstMessageTitlesAnExistingConversationInTheAcceptedRunFrame(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	var onDisk diskState
+	var onDisk sessionstore.Index
 	if err := json.Unmarshal(data, &onDisk); err != nil {
 		t.Fatal(err)
 	}

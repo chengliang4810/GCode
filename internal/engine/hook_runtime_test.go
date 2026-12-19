@@ -162,7 +162,7 @@ func TestHookRuntimeQueueIsInternalAndSurvivesObserverDisconnect(t *testing.T) {
 	defer core.mu.Unlock()
 	for _, text := range []string{"async facts", "verify the background result"} {
 		found := 0
-		for _, message := range core.transcripts[sessionID].History {
+		for _, message := range core.journal.Transcripts[sessionID].History {
 			if strings.Contains(message.Text, text) {
 				found++
 				if message.UserInput {
@@ -338,8 +338,8 @@ func TestHookRuntimeManualCompactionTriggersActualLifecycle(t *testing.T) {
 	core.mu.Lock()
 	for i := 0; i < 4; i++ {
 		message := model.Message{Role: "user", Text: "fixture history"}
-		core.transcripts[sessionID].History = append(core.transcripts[sessionID].History, message)
-		core.transcripts[sessionID].Context = append(core.transcripts[sessionID].Context, message)
+		core.journal.Transcripts[sessionID].History = append(core.journal.Transcripts[sessionID].History, message)
+		core.journal.Transcripts[sessionID].Context = append(core.journal.Transcripts[sessionID].Context, message)
 	}
 	core.mu.Unlock()
 	program, err := os.Executable()

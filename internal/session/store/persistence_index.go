@@ -1,4 +1,4 @@
-package engine
+package store
 
 import (
 	"slices"
@@ -9,7 +9,7 @@ import (
 // persistedSnapshot contains identities, never refreshable
 // file trees or conversation bodies. Conversation records commit separately.
 // Large statistics projections live in engine-statistics.json.
-type persistedSnapshot struct {
+type PersistedSnapshot struct {
 	Automations     []contracts.Automation    `json:"automations"`
 	AutomationRuns  []contracts.AutomationRun `json:"automationRuns"`
 	SchemaVersion   int                       `json:"schemaVersion"`
@@ -24,7 +24,7 @@ type persistedSnapshot struct {
 	Attachments []contracts.Attachment `json:"attachments"`
 }
 
-func persistenceIndex(snapshot contracts.Snapshot) persistedSnapshot {
+func ProjectIndex(snapshot contracts.Snapshot) PersistedSnapshot {
 	sessions := slices.Clone(snapshot.Sessions)
 	for i := range sessions {
 		sessions[i].StorageError = ""
@@ -48,7 +48,7 @@ func persistenceIndex(snapshot contracts.Snapshot) persistedSnapshot {
 			break
 		}
 	}
-	return persistedSnapshot{
+	return PersistedSnapshot{
 		LocalDeviceName: localDeviceName,
 		Automations:     snapshot.Automations, AutomationRuns: snapshot.AutomationRuns,
 		SchemaVersion: snapshot.SchemaVersion, Revision: snapshot.Revision,
@@ -58,7 +58,7 @@ func persistenceIndex(snapshot contracts.Snapshot) persistedSnapshot {
 	}
 }
 
-func (disk persistedSnapshot) restore(defaults contracts.Snapshot) contracts.Snapshot {
+func (disk PersistedSnapshot) Restore(defaults contracts.Snapshot) contracts.Snapshot {
 	if disk.LocalDeviceName != "" {
 		for i := range defaults.Devices {
 			if defaults.Devices[i].ID == "local" {

@@ -1,10 +1,9 @@
 package engine
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"gcode/internal/applog"
+	sessionstore "gcode/internal/session/store"
 	"io"
 	"maps"
 	"os"
@@ -15,34 +14,25 @@ import (
 	"gcode/internal/storage"
 )
 
-type sessionCleanupRecord struct {
-	RootID      string            `json:"rootId"`
-	Workspace   string            `json:"workspace,omitempty"`
-	Record      string            `json:"record"`
-	Attachments map[string]string `json:"attachments,omitempty"`
-	Outputs     []string          `json:"outputs,omitempty"`
-	Images      []string          `json:"images,omitempty"`
-}
-
 type sessionCleanup struct {
 	id string
-	sessionCleanupRecord
+	sessionstore.Cleanup
 	owner *sessionToolSet
 }
 
 func (e *Engine) newSessionCleanupLocked(session contracts.Session) sessionCleanup {
-	refs := e.sessionImages[session.ID]
+	refs := e.journal.Images[session.ID]
 	candidates := slices.Concat(refs.Attachments, refs.Queued)
-	job := sessionCleanup{id: session.ID, sessionCleanupRecord: sessionCleanupRecord{
-		RootID: session.StorageRootID, Workspace: session.CWD, Record: e.sessionRecords[session.ID],
+	job := sessionCleanup{id: session.ID, Cleanup: sessionstore.Cleanup{
+		RootID: session.StorageRootID, Workspace: session.CWD, Record: e.journal.Records[session.ID],
 		Images:      refs.Hashes,
-		Outputs:     slices.Clone(e.toolOutputRefs[session.ID]),
+		Outputs:     slices.Clone(e.journal.OutputRefs[session.ID]),
 		Attachments: make(map[string]string),
 	}}
-	if _, dirty := e.sessionDirty[session.ID]; dirty && e.transcripts.Loaded(session.ID) {
+	if _, dirty := e.journal.Dirty[session.ID]; dirty && e.journal.Transcripts.Loaded(session.ID) {
 		live := e.liveCleanupRecordLocked(session.ID)
-		job.Outputs = append(job.Outputs, toolOutputFiles(live)...)
-		candidates = append(candidates, attachmentIDsInRecord(live, attachmentIDs(e.state.Attachments))...)
+		job.Outputs = append(job.Outputs, sessionstore.ToolOutputFiles(live)...)
+		candidates = append(candidates, sessionstore.AttachmentIDsInRecord(live, sessionstore.AttachmentIDs(e.state.Attachments))...)
 	}
 	// Forks may refer to an upload on a different root long after its catalog row is released.
 	for _, item := range e.state.Attachments {
@@ -72,8 +62,8 @@ func (e *Engine) retryPendingSessionCleanupLocked() {
 	if e.closed || e.cleanupDone != nil {
 		return
 	}
-	for id, job := range e.pendingSessionCleanup {
-		e.enqueueSessionCleanupLocked(sessionCleanup{id: id, sessionCleanupRecord: job})
+	for id, job := range e.journal.PendingCleanup {
+		e.enqueueSessionCleanupLocked(sessionCleanup{id: id, Cleanup: job})
 	}
 }
 
@@ -93,7 +83,7 @@ func (e *Engine) drainSessionCleanup(done chan struct{}) {
 		e.mu.Unlock()
 		if e.cleanDeletedSession(job) {
 			e.mu.Lock()
-			delete(e.pendingSessionCleanup, job.id)
+			delete(e.journal.PendingCleanup, job.id)
 			e.mu.Unlock()
 		}
 	}
@@ -114,8 +104,12 @@ func (e *Engine) cleanDeletedSession(job sessionCleanup) bool {
 		return false
 	}
 	session := contracts.Session{ID: job.id, StorageRootID: job.RootID, CWD: job.Workspace}
-	outputs := append(slices.Clone(job.Outputs), e.ownedSessionToolOutputs(session)...)
-	folder, err := e.openStoredSessionDirectory(session.StorageRootID, session.ID)
+	owned, err := e.journal.OwnedOutputs(session)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false
+	}
+	outputs := append(slices.Clone(job.Outputs), owned...)
+	folder, err := e.journal.OpenDirectory(session.StorageRootID, session.ID)
 	if err == nil {
 		_, err = storage.ReadSessionJournal(folder, job.Record, io.Discard)
 		_ = folder.Close()
@@ -127,7 +121,7 @@ func (e *Engine) cleanDeletedSession(job sessionCleanup) bool {
 	if (len(outputs) != 0 || len(job.Attachments) != 0) && !e.cleanUnreferencedSessionAssets(outputs, job.Attachments) {
 		return false
 	}
-	if !e.cleanDeletedSessionImages(&e.mu, job.RootID, job.Images) {
+	if !e.journal.CleanImages(&e.mu, job.RootID, job.Images) {
 		return false
 	}
 	if err := e.removeHookTranscript(session); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -137,17 +131,17 @@ func (e *Engine) cleanDeletedSession(job sessionCleanup) bool {
 	if err := e.removeSessionPlans(session); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return false
 	}
-	if err := e.removeSessionRecord(job.RootID, job.id, job.Record); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := e.journal.Remove(job.RootID, job.id, job.Record); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return false
 	}
-	e.releaseEmptySessionDirectories(session)
+	e.journal.ReleaseEmpty(session)
 	return logErr == nil
 }
 
 func (e *Engine) cleanUnreferencedSessionAssets(outputs []string, attachments map[string]string) bool {
 	ids := slices.Collect(maps.Keys(attachments))
 	e.mu.Lock()
-	records := maps.Clone(e.sessionRecords)
+	records := maps.Clone(e.journal.Records)
 	keepOutputs, keepAttachments := make(map[string]bool), make(map[string]bool)
 	keep := func(paths, uploads []string) {
 		for _, path := range paths {
@@ -159,14 +153,14 @@ func (e *Engine) cleanUnreferencedSessionAssets(outputs []string, attachments ma
 	}
 	for _, session := range e.state.Sessions {
 		id := session.ID
-		refs := e.sessionImages[id]
-		keep(e.toolOutputRefs[id], refs.Attachments)
+		refs := e.journal.Images[id]
+		keep(e.journal.OutputRefs[id], refs.Attachments)
 		for _, id := range refs.Queued {
 			keepAttachments[id] = true
 		}
-		if _, dirty := e.sessionDirty[id]; dirty && e.transcripts.Loaded(id) {
+		if _, dirty := e.journal.Dirty[id]; dirty && e.journal.Transcripts.Loaded(id) {
 			live := e.liveCleanupRecordLocked(id)
-			keep(toolOutputFiles(live), attachmentIDsInRecord(live, ids))
+			keep(sessionstore.ToolOutputFiles(live), sessionstore.AttachmentIDsInRecord(live, ids))
 		}
 	}
 	ok := e.collectDeletedAttachmentsLocked(attachments, keepAttachments)
@@ -184,7 +178,9 @@ func (e *Engine) cleanUnreferencedSessionAssets(outputs []string, attachments ma
 	}
 	for _, path := range outputs {
 		if !keepOutputs[path] {
-			e.removeUnreferencedToolOutput(path, records)
+			if err := e.journal.RemoveOutput(path, records); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return false
+			}
 		}
 	}
 	return true
@@ -216,30 +212,4 @@ func (e *Engine) collectDeletedAttachmentsLocked(candidates map[string]string, k
 		e.publishLocked(contracts.Event{Kind: contracts.EventAttachmentsReleased, ResourceID: item.ID})
 	}
 	return true
-}
-
-func attachmentIDs(items []contracts.Attachment) []string {
-	ids := make([]string, len(items))
-	for i, item := range items {
-		ids[i] = item.ID
-	}
-	return ids
-}
-
-func attachmentIDsInRecord(record any, candidates []string) []string {
-	if len(candidates) == 0 {
-		return nil
-	}
-	data, err := json.Marshal(record)
-	if err != nil {
-		// Preserve all candidates if a resource reference cannot be checked.
-		return slices.Clone(candidates)
-	}
-	var referenced []string
-	for _, id := range candidates {
-		if bytes.Contains(data, []byte(id)) {
-			referenced = append(referenced, id)
-		}
-	}
-	return referenced
 }

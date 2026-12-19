@@ -21,20 +21,20 @@ func TestToolOutputAndPromptSurviveRestartAndRootSwitch(t *testing.T) {
 	session := core.state.Sessions[0]
 	root := core.storage.Directory()
 	full := strings.Repeat("完整输出\n", 10000)
-	path, err := core.storeToolOutput(t.Context(), session, full)
+	path, err := core.journal.StoreOutput(t.Context(), session, full)
 	if err != nil || !strings.HasPrefix(path, filepath.Join(root, "sessions", session.ID)+string(os.PathSeparator)) {
 		t.Fatalf("tool output escaped session ownership: %s %v", path, err)
 	}
 	prompt := model.Prompt{System: "stable system", Effort: "high", Tools: []model.Tool{{Name: "Read", Parameters: map[string]any{"nested": map[string]any{"type": "object"}}}}}
 	core.mu.Lock()
-	if err := core.ensureSessionDataLocked(session.ID); err != nil {
+	if err := core.journal.EnsureLoaded(session.ID); err != nil {
 		core.mu.Unlock()
 		t.Fatal(err)
 	}
-	core.transcripts[session.ID].Prompt = model.ClonePrompt(prompt)
-	core.transcripts[session.ID].History = []model.Message{{Role: "tool", CallID: "saved", Text: "stable preview", OutputFile: path, ContentHash: "original",
+	core.journal.Transcripts[session.ID].Prompt = model.ClonePrompt(prompt)
+	core.journal.Transcripts[session.ID].History = []model.Message{{Role: "tool", CallID: "saved", Text: "stable preview", OutputFile: path, ContentHash: "original",
 		ContextUsage: &model.ContextUsage{Known: true, InputTokens: 500, HistoryLength: 0}}}
-	core.transcripts[session.ID].Context = model.CloneMessages(core.transcripts[session.ID].History)
+	core.journal.Transcripts[session.ID].Context = model.CloneMessages(core.journal.Transcripts[session.ID].History)
 	err = core.persistLocked(session.ID)
 	core.mu.Unlock()
 	if err != nil {
@@ -49,9 +49,9 @@ func TestToolOutputAndPromptSurviveRestartAndRootSwitch(t *testing.T) {
 	core = openStorageTestCore(t, home)
 	defer core.Close()
 	core.mu.Lock()
-	err = core.ensureSessionDataLocked(session.ID)
-	restored := model.CloneMessages(core.transcripts[session.ID].Context)
-	prefix := model.ClonePrompt(core.transcripts[session.ID].Prompt)
+	err = core.journal.EnsureLoaded(session.ID)
+	restored := model.CloneMessages(core.journal.Transcripts[session.ID].Context)
+	prefix := model.ClonePrompt(core.journal.Transcripts[session.ID].Prompt)
 	core.mu.Unlock()
 	if err != nil || len(restored) != 1 || restored[0].OutputFile != path || prefix.System != prompt.System || prefix.Effort != prompt.Effort || len(prefix.Tools) != 1 {
 		t.Fatalf("restart lost stable context: %v history=%+v prompt=%+v", err, restored, prefix)
@@ -59,7 +59,7 @@ func TestToolOutputAndPromptSurviveRestartAndRootSwitch(t *testing.T) {
 	if data, err := os.ReadFile(path); err != nil || string(data) != full {
 		t.Fatal("full output was moved, removed or changed")
 	}
-	second, err := core.storeToolOutput(t.Context(), session, full)
+	second, err := core.journal.StoreOutput(t.Context(), session, full)
 	if err != nil || second != path {
 		t.Fatalf("old session switched to current root: %s %v", second, err)
 	}
@@ -85,7 +85,7 @@ func TestToolOutputRejectsSymlinkDirectoryAndCancellation(t *testing.T) {
 	if err := os.Symlink(outside, directory); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := core.storeToolOutput(t.Context(), session, "private"); err == nil {
+	if _, err := core.journal.StoreOutput(t.Context(), session, "private"); err == nil {
 		t.Fatal("tool output followed a symlink directory")
 	}
 	if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
@@ -93,7 +93,7 @@ func TestToolOutputRejectsSymlinkDirectoryAndCancellation(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := core.storeToolOutput(ctx, session, "private"); err == nil {
+	if _, err := core.journal.StoreOutput(ctx, session, "private"); err == nil {
 		t.Fatal("canceled output storage continued")
 	}
 }

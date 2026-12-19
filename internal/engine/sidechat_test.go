@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	sessions "gcode/internal/session"
+	sessionstore "gcode/internal/session/store"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -48,8 +49,8 @@ func TestSideChatSnapshotBoundariesDuringRunAndCompaction(t *testing.T) {
 				executionContext = []model.Message{{Role: "user", Text: "new live compacted summary"}}
 			}
 			core := &Engine{
-				transcripts: sessions.Transcripts{"parent": {History: live, Context: executionContext}},
-				runs:        map[string]*activeRun{"parent": test.run},
+				journal: sessionstore.Repository{Transcripts: sessions.Transcripts{"parent": {History: live, Context: executionContext}}},
+				runs:    map[string]*activeRun{"parent": test.run},
 			}
 			history, executionContext := core.sideChatSnapshotLocked("parent")
 			want := model.CloneMessages(test.want)
@@ -85,13 +86,13 @@ func TestSideChatSnapshotIsHiddenIndependentAndPersistent(t *testing.T) {
 	parent.Goal = &contracts.SessionGoal{ID: "parent-goal", Status: contracts.GoalPaused}
 	parent.SubagentType, parent.RunningSubagents, parent.LastOutcome = "Explore", 2, "completed"
 	core.state.Sessions[0] = parent
-	core.transcripts[parent.ID].History = []model.Message{
+	core.journal.Transcripts[parent.ID].History = []model.Message{
 		{Role: "user", Text: "parent request", UserInput: true, InputIDs: []string{"parent-input"}},
 		{Role: "assistant", Calls: []model.Call{{ID: "Stable_Call", Name: "read", Arguments: `{"path":"proof.txt"}`}}},
 		{Role: "tool", CallID: "Stable_Call", Text: "parent proof", Images: []model.Image{{MIME: "image/png", Data: "original"}}},
 		{Role: "assistant", Text: "parent answer"},
 	}
-	core.transcripts[parent.ID].Context = model.CloneMessages(core.transcripts[parent.ID].History)
+	core.journal.Transcripts[parent.ID].Context = model.CloneMessages(core.journal.Transcripts[parent.ID].History)
 	core.state.Messages[parent.ID] = []contracts.Message{{ID: "parent-display", SessionID: parent.ID, Role: "assistant"}}
 	if err = core.ForkSession(ctx, contracts.ForkSession{Action: contracts.ForkSideChat, SessionID: parent.ID, RequestID: "side-once"}); err != nil {
 		t.Fatal(err)
@@ -112,10 +113,10 @@ func TestSideChatSnapshotIsHiddenIndependentAndPersistent(t *testing.T) {
 		side.Pinned || side.Archived || side.Unread || side.PinOrder != 0 || side.LastOutcome != "" {
 		t.Fatalf("side chat inherited parent execution or presentation state: %+v", side)
 	}
-	if len(snapshot.Messages[side.ID]) != 0 || len(core.transcripts[side.ID].History) != 4 || len(core.transcripts[side.ID].Context) != 4 {
+	if len(snapshot.Messages[side.ID]) != 0 || len(core.journal.Transcripts[side.ID].History) != 4 || len(core.journal.Transcripts[side.ID].Context) != 4 {
 		t.Fatal("side chat lost hidden model history or exposed it as display messages")
 	}
-	for _, message := range core.transcripts[side.ID].History {
+	for _, message := range core.journal.Transcripts[side.ID].History {
 		if message.UserInput || len(message.InputIDs) != 0 {
 			t.Fatal("inherited history retained parent input ownership")
 		}
@@ -123,21 +124,21 @@ func TestSideChatSnapshotIsHiddenIndependentAndPersistent(t *testing.T) {
 	if err = core.RetryMessage(ctx, contracts.RetryMessage{SessionID: side.ID}); err == nil {
 		t.Fatal("empty side chat may not retry the inherited parent task")
 	}
-	beforeHistory := model.CloneMessages(core.transcripts[side.ID].History)
-	beforeContext := model.CloneMessages(core.transcripts[side.ID].Context)
-	core.transcripts[parent.ID].History[1].Calls[0].Name = "changed-parent"
-	core.transcripts[parent.ID].Context[2].Images[0].Width = 128
-	core.transcripts[parent.ID].History = append(core.transcripts[parent.ID].History, model.Message{Role: "user", Text: "later parent input"})
-	if !reflect.DeepEqual(core.transcripts[side.ID].History, beforeHistory) || !reflect.DeepEqual(core.transcripts[side.ID].Context, beforeContext) {
+	beforeHistory := model.CloneMessages(core.journal.Transcripts[side.ID].History)
+	beforeContext := model.CloneMessages(core.journal.Transcripts[side.ID].Context)
+	core.journal.Transcripts[parent.ID].History[1].Calls[0].Name = "changed-parent"
+	core.journal.Transcripts[parent.ID].Context[2].Images[0].Width = 128
+	core.journal.Transcripts[parent.ID].History = append(core.journal.Transcripts[parent.ID].History, model.Message{Role: "user", Text: "later parent input"})
+	if !reflect.DeepEqual(core.journal.Transcripts[side.ID].History, beforeHistory) || !reflect.DeepEqual(core.journal.Transcripts[side.ID].Context, beforeContext) {
 		t.Fatal("parent changes mutated the side chat snapshot")
 	}
-	core.transcripts[side.ID].History[2].Images[0].Width = 256
-	sideContext, err := core.executionImages(side.StorageRootID, core.transcripts[side.ID].Context)
+	core.journal.Transcripts[side.ID].History[2].Images[0].Width = 256
+	sideContext, err := core.journal.ExecutionImages(side.StorageRootID, core.journal.Transcripts[side.ID].Context)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if core.transcripts[parent.ID].History[2].Images[0].Width != 0 || sideContext[2].Images[0].Width != 0 ||
-		core.transcripts[parent.ID].History[2].Images[0].Data != "original" || sideContext[2].Images[0].Data != "original" {
+	if core.journal.Transcripts[parent.ID].History[2].Images[0].Width != 0 || sideContext[2].Images[0].Width != 0 ||
+		core.journal.Transcripts[parent.ID].History[2].Images[0].Data != "original" || sideContext[2].Images[0].Data != "original" {
 		t.Fatal("side chat mutations leaked into parent or execution context")
 	}
 	if err = core.ForkSession(ctx, contracts.ForkSession{Action: contracts.ForkSideChat, SessionID: parent.ID, RequestID: "side-once"}); err != nil {
@@ -164,8 +165,8 @@ func TestSideChatSnapshotIsHiddenIndependentAndPersistent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(snapshot.Messages[side.ID]) != 0 || !reflect.DeepEqual(core.transcripts[side.ID].Context, beforeContext) ||
-		len(core.transcripts[side.ID].History) != 4 {
+	if len(snapshot.Messages[side.ID]) != 0 || !reflect.DeepEqual(core.journal.Transcripts[side.ID].Context, beforeContext) ||
+		len(core.journal.Transcripts[side.ID].History) != 4 {
 		t.Fatal("restart lost hidden inherited history or exposed it in the transcript")
 	}
 }
@@ -211,13 +212,13 @@ func TestSideChatRunningParentBoundaryAndProtocolRequests(t *testing.T) {
 			parent := core.state.Sessions[0]
 			releaseParentView := pinSessionView(t, core, parent.ID)
 			defer releaseParentView()
-			core.transcripts[parent.ID].History = []model.Message{
+			core.journal.Transcripts[parent.ID].History = []model.Message{
 				{Role: "user", Text: "STABLE_USER", UserInput: true},
 				{Role: "assistant", Calls: []model.Call{{ID: "Stable_Call", Name: "read", Arguments: `{"path":"proof.txt"}`}}},
 				{Role: "tool", CallID: "Stable_Call", Text: "STABLE_TOOL_RESULT"},
 				{Role: "assistant", Text: "STABLE_ANSWER"},
 			}
-			core.transcripts[parent.ID].Context = model.CloneMessages(core.transcripts[parent.ID].History)
+			core.journal.Transcripts[parent.ID].Context = model.CloneMessages(core.journal.Transcripts[parent.ID].History)
 			if err = core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
 				SessionID: parent.ID, ModelID: "p/m", Text: "PARENT_CURRENT_INPUT",
 			}}); err != nil {
@@ -235,10 +236,10 @@ func TestSideChatRunningParentBoundaryAndProtocolRequests(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(snapshot.Messages[side.ID]) != 0 || len(core.transcripts[side.ID].Context) != 5 {
-				t.Fatalf("running parent boundary was not copied as hidden context: %+v", core.transcripts[side.ID].Context)
+			if len(snapshot.Messages[side.ID]) != 0 || len(core.journal.Transcripts[side.ID].Context) != 5 {
+				t.Fatalf("running parent boundary was not copied as hidden context: %+v", core.journal.Transcripts[side.ID].Context)
 			}
-			for _, message := range core.transcripts[side.ID].Context {
+			for _, message := range core.journal.Transcripts[side.ID].Context {
 				for _, call := range message.Calls {
 					if call.ID == "Active_Call" {
 						t.Fatal("side chat copied the active parent tool request")
@@ -323,12 +324,12 @@ func TestSideChatRetryRequiresOwnHumanInputAfterCompaction(t *testing.T) {
 	defer releaseParentView()
 	core.state.Sessions[0].ModelID = "p/m"
 	for i := range 6 {
-		core.transcripts[parent.ID].History = append(core.transcripts[parent.ID].History,
+		core.journal.Transcripts[parent.ID].History = append(core.journal.Transcripts[parent.ID].History,
 			model.Message{Role: "user", Text: fmt.Sprintf("parent input %d", i), UserInput: true},
 			model.Message{Role: "assistant", Text: fmt.Sprintf("parent answer %d", i)},
 		)
 	}
-	core.transcripts[parent.ID].Context = model.CloneMessages(core.transcripts[parent.ID].History)
+	core.journal.Transcripts[parent.ID].Context = model.CloneMessages(core.journal.Transcripts[parent.ID].History)
 	if err = core.ForkSession(ctx, contracts.ForkSession{Action: contracts.ForkSideChat, SessionID: parent.ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -366,8 +367,8 @@ func TestSideChatRetryRequiresOwnHumanInputAfterCompaction(t *testing.T) {
 	core.mu.Lock()
 	for i := range 10 {
 		message := model.Message{Role: "assistant", Text: fmt.Sprintf("later model step %d", i)}
-		core.transcripts[sideID].History = append(core.transcripts[sideID].History, message)
-		core.transcripts[sideID].Context = append(core.transcripts[sideID].Context, message)
+		core.journal.Transcripts[sideID].History = append(core.journal.Transcripts[sideID].History, message)
+		core.journal.Transcripts[sideID].Context = append(core.journal.Transcripts[sideID].Context, message)
 	}
 	core.mu.Unlock()
 	if err = core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
@@ -377,15 +378,15 @@ func TestSideChatRetryRequiresOwnHumanInputAfterCompaction(t *testing.T) {
 	}
 	waitSideChatSession(t, core, sideID, contracts.Idle)
 	core.mu.Lock()
-	compacted := core.transcripts[sideID].Context
+	compacted := core.journal.Transcripts[sideID].Context
 	contextHasInput := slices.ContainsFunc(compacted, func(message model.Message) bool {
 		return message.UserInput && message.Text == "my own side chat question"
 	})
 	hasSummary := len(compacted) > 0 && compacted[0].Summary
-	historyHasInput := slices.ContainsFunc(core.transcripts[sideID].History, func(message model.Message) bool { return message.UserInput })
+	historyHasInput := slices.ContainsFunc(core.journal.Transcripts[sideID].History, func(message model.Message) bool { return message.UserInput })
 	// Exercise retry with a model context that contains only the summary and
 	// recent results. The full execution log remains the authority.
-	core.transcripts[sideID].Context = slices.DeleteFunc(model.CloneMessages(compacted), func(message model.Message) bool {
+	core.journal.Transcripts[sideID].Context = slices.DeleteFunc(model.CloneMessages(compacted), func(message model.Message) bool {
 		return message.UserInput
 	})
 	core.mu.Unlock()

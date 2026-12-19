@@ -126,14 +126,14 @@ func TestAutoArchivePurgePreservesPinnedForkAssets(t *testing.T) {
 	core.mu.Lock()
 	source := newTestSession(t, core, "", "Source")
 	core.mu.Unlock()
-	output, err := core.storeToolOutput(t.Context(), source, "shared output")
+	output, err := core.journal.StoreOutput(t.Context(), source, "shared output")
 	if err != nil {
 		t.Fatal(err)
 	}
 	core.mu.Lock()
 	core.state.Messages[source.ID] = []contracts.Message{{ID: "first", SessionID: source.ID, Role: "user", Blocks: []contracts.Block{{Kind: "attachment", Attachment: &item}}}}
-	core.transcripts[source.ID].History = []model.Message{{Role: "tool", OutputFile: output}}
-	core.transcripts[source.ID].Context = model.CloneMessages(core.transcripts[source.ID].History)
+	core.journal.Transcripts[source.ID].History = []model.Message{{Role: "tool", OutputFile: output}}
+	core.journal.Transcripts[source.ID].Context = model.CloneMessages(core.journal.Transcripts[source.ID].History)
 	err = core.persistLocked(source.ID)
 	core.mu.Unlock()
 	if err != nil {
@@ -146,7 +146,7 @@ func TestAutoArchivePurgePreservesPinnedForkAssets(t *testing.T) {
 	fork := core.state.Sessions[0].ID
 	for i := range core.state.Sessions {
 		row := &core.state.Sessions[i]
-		if err := core.ensureSessionDataLocked(row.ID); err != nil {
+		if err := core.journal.EnsureLoaded(row.ID); err != nil {
 			core.mu.Unlock()
 			t.Fatal(err)
 		}
@@ -195,7 +195,7 @@ func TestAutoArchivePurgePreservesPinnedForkAssets(t *testing.T) {
 	core.scanAutoArchive(now.Add(7 * 24 * time.Hour))
 	check(1)
 	core.mu.Lock()
-	if err := core.ensureSessionDataLocked(fork); err != nil {
+	if err := core.journal.EnsureLoaded(fork); err != nil {
 		core.mu.Unlock()
 		t.Fatal(err)
 	}
@@ -246,7 +246,7 @@ func TestAutoArchiveFollowsSideChatActivityAndPin(t *testing.T) {
 	check(true, 2)
 	for _, pinned := range []bool{true, false} {
 		core.mu.Lock()
-		if err := core.ensureSessionDataLocked(child.ID); err != nil {
+		if err := core.journal.EnsureLoaded(child.ID); err != nil {
 			core.mu.Unlock()
 			t.Fatal(err)
 		}

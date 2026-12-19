@@ -63,7 +63,7 @@ func (e *Engine) sessionRuntimeTools(session contracts.Session, envFile string) 
 	var tools []agent.Tool
 	tools, owner.cleanup, owner.tasks = agent.RunToolSetWithTasks(context.Background(), agent.RunToolOptions{
 		Shell: shell, Env: environment, EnvFile: envFile,
-		OpenOutput: func() (io.WriteCloser, string, error) { return e.openToolOutput(session) },
+		OpenOutput: func() (io.WriteCloser, string, error) { return e.journal.OpenOutput(session) },
 		TaskStarted: func(taskID string) {
 			e.mu.Lock()
 			defer e.mu.Unlock()
@@ -162,7 +162,7 @@ func (e *Engine) sessionTaskTool(parentID string, inner agent.Tool) agent.Tool {
 		if index < 0 {
 			return model.ToolOutput{}, errors.New("subagent task is no longer available")
 		}
-		if err := e.ensureSessionDataLocked(input.TaskID); err != nil {
+		if err := e.journal.EnsureLoaded(input.TaskID); err != nil {
 			return model.ToolOutput{}, err
 		}
 		defer e.evictIdleSessionsLocked()
@@ -172,7 +172,7 @@ func (e *Engine) sessionTaskTool(parentID string, inner agent.Tool) agent.Tool {
 			status = session.LastOutcome
 			e.consumeNotificationLocked(parentID, "subagent-result-"+session.ID)
 		}
-		output := model.Message{Text: sessions.FinalReply(e.transcripts[session.ID].History)}
+		output := model.Message{Text: sessions.FinalReply(e.journal.Transcripts[session.ID].History)}
 		var latest time.Time
 		for _, run := range e.state.Runs {
 			if run.SessionID == session.ID && !run.StartedAt.Before(latest) {

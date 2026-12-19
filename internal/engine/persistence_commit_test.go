@@ -15,9 +15,9 @@ func (e *Engine) holdPersistenceLocked(sessionID string, readLive bool, started 
 	err := e.withStateUnlocked(readLive, func() error {
 		close(started)
 		<-release
-		return writer.commitPersistence(sessionID)
+		return writer.Commit(sessionID)
 	})
-	e.installPersistenceLocked(writer, err)
+	e.journal.Install(writer, err)
 	return err
 }
 
@@ -95,7 +95,7 @@ func TestPersistenceIOAllowsSnapshotsAndSerializesMutations(t *testing.T) {
 				t.Fatal(err)
 			}
 			core.mu.Lock()
-			saved, err := core.readSessionDisk(session, core.sessionRecords[session.ID])
+			saved, err := core.journal.Read(session, core.journal.Records[session.ID])
 			core.mu.Unlock()
 			want := "pending then second"
 			if fail {
@@ -117,8 +117,8 @@ func TestPersistenceIndexFailurePreservesCommittedRecordOutsideLock(t *testing.T
 		core.mu.Unlock()
 		t.Fatal(err)
 	}
-	old := core.sessionRecords[session.ID]
-	core.transcripts[session.ID].History = []model.Message{{Role: "user", Text: "new unsaved body"}}
+	old := core.journal.Records[session.ID]
+	core.journal.Transcripts[session.ID].History = []model.Message{{Role: "user", Text: "new unsaved body"}}
 	index := filepath.Join(core.storage.ConfigDirectory(), "engine.json")
 	if err := os.Remove(index); err != nil {
 		core.mu.Unlock()
@@ -129,9 +129,9 @@ func TestPersistenceIndexFailurePreservesCommittedRecordOutsideLock(t *testing.T
 		t.Fatal(err)
 	}
 	err := core.persistLocked(session.ID)
-	record := core.sessionRecords[session.ID]
-	_, dirty := core.sessionDirty[session.ID]
-	saved, readErr := core.readSessionDisk(session, record)
+	record := core.journal.Records[session.ID]
+	_, dirty := core.journal.Dirty[session.ID]
+	saved, readErr := core.journal.Read(session, record)
 	core.mu.Unlock()
 	if err == nil || readErr != nil || record != old || !dirty || len(saved.History) != 0 {
 		t.Fatalf("failed index changed committed history: err=%v read=%v record=%s dirty=%v", err, readErr, record, dirty)

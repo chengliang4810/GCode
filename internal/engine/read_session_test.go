@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	sessions "gcode/internal/session"
+	sessionstore "gcode/internal/session/store"
 	"net/http"
 	"strconv"
 	"strings"
@@ -31,7 +32,7 @@ func TestReadSessionRequiresReferenceAndPagesOlderMessages(t *testing.T) {
 				"target": messages,
 			},
 		},
-		transcripts: sessions.Transcripts{"target": {}},
+		journal: sessionstore.Repository{Transcripts: sessions.Transcripts{"target": {}}},
 	}
 	tool := core.readSessionTool("source")
 	if _, err := tool.Execute(t.Context(), "", json.RawMessage(`{"sessionId":"unlinked"}`)); err == nil {

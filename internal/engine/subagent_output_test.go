@@ -238,10 +238,10 @@ func TestSubagentResultStorageFailureKeepsOriginalReply(t *testing.T) {
 		if session.SubagentType == "" {
 			continue
 		}
-		if err := core.ensureSessionDataLocked(session.ID); err != nil {
+		if err := core.journal.EnsureLoaded(session.ID); err != nil {
 			t.Fatal(err)
 		}
-		if sessions.FinalReply(core.transcripts[session.ID].History) != full {
+		if sessions.FinalReply(core.journal.Transcripts[session.ID].History) != full {
 			t.Fatal("storage failure discarded the original child result")
 		}
 		if session.LastOutcome != "failed" {

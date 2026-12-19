@@ -1,4 +1,4 @@
-package engine
+package store
 
 import (
 	"errors"
@@ -17,7 +17,7 @@ const minSharedChangeText = 256
 // Slot order is part of the record format: session changes, then each message's
 // tool diffs followed by its reply changes. Within each pair, before precedes after.
 // Detach only the containers whose strings the writer replaces. Hunks are read-only.
-func (d *sessionDisk) visitChangeTexts(detach bool, visit func(int, *string)) {
+func (d *Record) visitChangeTexts(detach bool, visit func(int, *string)) {
 	slot := 0
 	pair := func(before, after *string) {
 		visit(slot, before)
@@ -61,7 +61,7 @@ func (d *sessionDisk) visitChangeTexts(detach bool, visit func(int, *string)) {
 	}
 }
 
-func (d *sessionDisk) packChangeTexts() {
+func (d *Record) packChangeTexts() {
 	counts := make(map[string]int)
 	duplicates := false
 	d.visitChangeTexts(false, func(_ int, text *string) {
@@ -89,7 +89,7 @@ func (d *sessionDisk) packChangeTexts() {
 	})
 }
 
-func (d *sessionDisk) unpackChangeTexts() error {
+func (d *Record) unpackChangeTexts() error {
 	if len(d.ChangeTexts) == 0 {
 		return nil
 	}

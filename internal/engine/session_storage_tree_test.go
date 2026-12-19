@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"errors"
+	sessionstore "gcode/internal/session/store"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,7 +21,7 @@ func appendHistoryTurn(t *testing.T, core *Engine, session contracts.Session, te
 	t.Helper()
 	core.mu.Lock()
 	defer core.mu.Unlock()
-	if err := core.ensureSessionDataLocked(session.ID); err != nil {
+	if err := core.journal.EnsureLoaded(session.ID); err != nil {
 		t.Fatal(err)
 	}
 	core.appendUserLocked(session.ID, text)
@@ -88,7 +89,7 @@ func TestSessionTreeMultipleBranchesSurviveRestart(t *testing.T) {
 	}
 	core = openStorageTestCore(t, home)
 	requireHistoryNode(t, core, session.ID, alternate, 6)
-	if core.transcripts.Loaded(session.ID) {
+	if core.journal.Transcripts.Loaded(session.ID) {
 		t.Fatal("tree read pinned an evicted body")
 	}
 	for _, check := range []struct {
@@ -103,7 +104,7 @@ func TestSessionTreeMultipleBranchesSurviveRestart(t *testing.T) {
 		if err != nil || len(snap.Messages[session.ID]) != check.count || contracts.MessageText(snap.Messages[session.ID][check.count-1]) != check.text {
 			t.Fatal("wrong displayed branch", check, err)
 		}
-		disk, err := core.readSessionDisk(session, core.sessionRecords[session.ID])
+		disk, err := core.journal.Read(session, core.journal.Records[session.ID])
 		if err != nil || len(disk.History) != check.count || len(disk.Context) != check.count || disk.History[check.count-1].Text != check.text || disk.Context[check.count-1].Text != check.text {
 			t.Fatal("wrong model branch", check, err)
 		}
@@ -126,7 +127,7 @@ func TestSessionTreeUserNodeRetainsSummaryAndExcludesLaterExecution(t *testing.T
 	release := pinSessionView(t, core, session.ID)
 	defer release()
 	core.mu.Lock()
-	core.transcripts[session.ID].Context = []model.Message{{Role: "user", Summary: true, Text: "compressed initial exchange"}}
+	core.journal.Transcripts[session.ID].Context = []model.Message{{Role: "user", Summary: true, Text: "compressed initial exchange"}}
 	core.appendUserLocked(session.ID, "next request")
 	request := core.state.Messages[session.ID][2].ID
 	core.appendTaskInputLocked(session, model.Message{Role: "user", Text: "next request", SourceText: "next request", UserInput: true, InputIDs: []string{request}})
@@ -142,7 +143,7 @@ func TestSessionTreeUserNodeRetainsSummaryAndExcludesLaterExecution(t *testing.T
 	if err := core.SwitchSessionNode(ctx, session.ID, request); err != nil {
 		t.Fatal(err)
 	}
-	disk, err := core.readSessionDisk(session, core.sessionRecords[session.ID])
+	disk, err := core.journal.Read(session, core.journal.Records[session.ID])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +190,7 @@ func TestSessionTreeNavigationRollbackAndBusyState(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireHistoryNode(t, core, session.ID, current, 2)
-	if len(core.transcripts[session.ID].History) != 2 || len(core.transcripts[session.ID].Context) != 2 || len(core.state.Messages[session.ID]) != 2 {
+	if len(core.journal.Transcripts[session.ID].History) != 2 || len(core.journal.Transcripts[session.ID].Context) != 2 || len(core.state.Messages[session.ID]) != 2 {
 		t.Fatal("rejected navigation changed the live conversation")
 	}
 	if err := core.SwitchSessionNode(ctx, session.ID, input); err != nil {
@@ -213,11 +214,11 @@ func TestSessionTreeSharedForkMetadataAndHiddenHistory(t *testing.T) {
 			t.Fatal(err)
 		}
 		child := core.state.Sessions[0]
-		doc, _, err := core.readSessionJournal(child, core.sessionRecords[child.ID])
+		doc, _, err := core.journal.ReadJournal(child, core.journal.Records[child.ID])
 		if err != nil || doc.Header.ParentSession != parent.ID || doc.Header.ParentEntry != last {
 			t.Fatal("fork lost origin", kind, err)
 		}
-		disk, _, err := restoreJournal(doc, doc.Head())
+		disk, _, err := sessionstore.RestoreJournal(doc, doc.Head())
 		if err != nil || len(disk.History) != 4 || disk.History[3].Text != "latest" {
 			t.Fatal("fork lost its execution context", kind, err)
 		}
@@ -251,7 +252,7 @@ func TestSessionTreeInactiveBranchResourcesRetainedUntilFinalDeletion(t *testing
 	parent := core.state.Sessions[0]
 	_, branchPoint := appendHistoryTurn(t, core, parent, "text", "before files")
 	long := strings.Repeat("output\n", 16000)
-	output, err := core.storeToolOutput(ctx, parent, long)
+	output, err := core.journal.StoreOutput(ctx, parent, long)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +304,7 @@ func TestSessionTreeInactiveBranchResourcesRetainedUntilFinalDeletion(t *testing
 	if err := core.SwitchSessionNode(ctx, child.ID, childView.Nodes[2].ID); err != nil {
 		t.Fatal(err)
 	}
-	disk, err := core.readSessionDisk(child, core.sessionRecords[child.ID])
+	disk, err := core.journal.Read(child, core.journal.Records[child.ID])
 	if err != nil || len(disk.History) != 3 || disk.History[2].OutputFile != output {
 		t.Fatal("reactivated branch did not restore files", err)
 	}

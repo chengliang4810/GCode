@@ -3,6 +3,7 @@ package engine
 import (
 	"encoding/json"
 	sessions "gcode/internal/session"
+	sessionstore "gcode/internal/session/store"
 	"os"
 	"path/filepath"
 	"testing"
@@ -24,7 +25,7 @@ func TestExecutionMetricsPersistWithoutReopeningHistory(t *testing.T) {
 	start := time.Date(2026, 11, 13, 0, 0, 0, 0, time.UTC)
 	finish := start.Add(2500 * time.Millisecond)
 	core.mu.Lock()
-	core.transcripts[session.ID] = &sessions.Transcript{}
+	core.journal.Transcripts[session.ID] = &sessions.Transcript{}
 	core.state.Messages[session.ID] = []contracts.Message{{ID: "reply", SessionID: session.ID, TurnID: "run", Role: "assistant", ModelID: "p/m", Blocks: []contracts.Block{
 		{ID: "tool", Kind: "tool", Tool: &contracts.ToolCall{ID: "tool", Kind: contracts.ToolExec, Status: "completed", StartedAt: start, FinishedAt: &finish}},
 	}}}
@@ -34,7 +35,7 @@ func TestExecutionMetricsPersistWithoutReopeningHistory(t *testing.T) {
 	stats := core.state.Metrics[session.ID]
 	summary := core.state.Runs[len(core.state.Runs)-1].Summary
 	milliseconds := core.state.Messages[session.ID][0].DurationMS
-	indexPath := filepath.Join(core.storage.ConfigDirectory(), statisticsFile)
+	indexPath := filepath.Join(core.storage.ConfigDirectory(), sessionstore.StatisticsFile)
 	recordPath := filepath.Join(core.storage.Directory(), "sessions", session.ID, storage.SessionJournal)
 	core.mu.Unlock()
 	if err != nil {
@@ -50,7 +51,7 @@ func TestExecutionMetricsPersistWithoutReopeningHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var index persistedStatistics
+	var index sessionstore.Statistics
 	if err = json.Unmarshal(data, &index); err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +63,7 @@ func TestExecutionMetricsPersistWithoutReopeningHistory(t *testing.T) {
 	}
 	reopened := openStorageTestCore(t, home)
 	defer reopened.Close()
-	if reopened.transcripts.Loaded(session.ID) {
+	if reopened.journal.Transcripts.Loaded(session.ID) {
 		t.Fatal("restart eagerly loaded historical messages")
 	}
 	if err = os.Rename(recordPath, recordPath+".hidden"); err != nil {
@@ -106,19 +107,19 @@ func TestDelegatedMetricsUpdateUnloadedParent(t *testing.T) {
 	core.state.Sessions[childIndex].ParentSessionID = parent.ID
 	core.state.Sessions[childIndex].ParentRunID = "parent-turn"
 	core.state.Sessions[childIndex].SubagentType = "Explore"
-	core.transcripts[parent.ID] = &sessions.Transcript{}
+	core.journal.Transcripts[parent.ID] = &sessions.Transcript{}
 	core.state.Messages[parent.ID] = nil
 	core.state.ModelRequests = append(core.state.ModelRequests, contracts.ModelRequest{ID: "parent-req", SessionID: parent.ID, TurnID: "parent-turn", Usage: model.Usage{Known: true, Input: 100}})
 	err = core.persistLocked(parent.ID, child.ID)
 	if err == nil {
 		delete(core.state.Messages, parent.ID)
-		delete(core.transcripts, parent.ID)
+		delete(core.journal.Transcripts, parent.ID)
 		core.state.Messages[child.ID] = nil
 		core.state.ModelRequests = append(core.state.ModelRequests, contracts.ModelRequest{ID: "child-req", SessionID: child.ID, TurnID: "child-turn", Usage: model.Usage{Known: true, Input: 20}})
 		err = core.persistLocked(child.ID)
 	}
 	stats := core.state.Metrics[parent.ID]
-	parentLoaded := core.transcripts.Loaded(parent.ID)
+	parentLoaded := core.journal.Transcripts.Loaded(parent.ID)
 	core.mu.Unlock()
 	if err != nil {
 		t.Fatal(err)
@@ -150,8 +151,8 @@ func TestStatisticsCommitOnlyWithTheirSessionRecords(t *testing.T) {
 	bad, good := core.state.Sessions[0], core.state.Sessions[1]
 	start := time.Now().Add(-time.Minute)
 	core.mu.Lock()
-	core.transcripts[bad.ID] = &sessions.Transcript{}
-	core.transcripts[good.ID] = &sessions.Transcript{}
+	core.journal.Transcripts[bad.ID] = &sessions.Transcript{}
+	core.journal.Transcripts[good.ID] = &sessions.Transcript{}
 	core.state.Messages[bad.ID] = []contracts.Message{{ID: "bad-initial", SessionID: bad.ID, Role: "assistant", CreatedAt: start, Usage: contracts.Usage{InputTokens: 10}}}
 	core.state.Messages[good.ID] = []contracts.Message{{ID: "good-initial", SessionID: good.ID, Role: "assistant", CreatedAt: start, Usage: contracts.Usage{InputTokens: 20}}}
 	core.state.ModelRequests = append(core.state.ModelRequests,
@@ -160,7 +161,7 @@ func TestStatisticsCommitOnlyWithTheirSessionRecords(t *testing.T) {
 	)
 	err := core.persistLocked(bad.ID, good.ID)
 	path := filepath.Join(core.storage.Directory(), "sessions", bad.ID)
-	statsPath := filepath.Join(core.storage.ConfigDirectory(), statisticsFile)
+	statsPath := filepath.Join(core.storage.ConfigDirectory(), sessionstore.StatisticsFile)
 	core.mu.Unlock()
 	if err != nil {
 		t.Fatal(err)
@@ -178,7 +179,7 @@ func TestStatisticsCommitOnlyWithTheirSessionRecords(t *testing.T) {
 	)
 	core.state.Messages[bad.ID] = append(core.state.Messages[bad.ID], contracts.Message{ID: "bad-new", SessionID: bad.ID, CreatedAt: start, Usage: contracts.Usage{InputTokens: 30}})
 	core.state.Messages[good.ID] = append(core.state.Messages[good.ID], contracts.Message{ID: "good-new", SessionID: good.ID, CreatedAt: start, Usage: contracts.Usage{InputTokens: 40}})
-	core.markSessionDirtyLocked(bad.ID)
+	core.journal.MarkDirty(bad.ID)
 	err = core.persistLocked(good.ID)
 	core.mu.Unlock()
 	if err != nil {
@@ -188,7 +189,7 @@ func TestStatisticsCommitOnlyWithTheirSessionRecords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var stats persistedStatistics
+	var stats sessionstore.Statistics
 	if err = json.Unmarshal(data, &stats); err != nil {
 		t.Fatal(err)
 	}
@@ -208,11 +209,11 @@ func TestRestartFreezesSavedRunningMetricsWithoutHistory(t *testing.T) {
 		Runs:     []contracts.Run{{ID: "run", SessionID: "session", Status: "running", StartedAt: start, DurationMS: 2500}},
 	}
 	accounting.Refresh(&snapshot, []string{"session"})
-	index := persistenceIndex(snapshot)
-	restored := index.restore(contracts.Snapshot{})
+	index := sessionstore.ProjectIndex(snapshot)
+	restored := index.Restore(contracts.Snapshot{})
 	restored.Metrics = snapshot.Metrics
 	restored.ApplicationUsage = snapshot.ApplicationUsage
-	freezeRecoveredMetrics(&restored)
+	sessionstore.FreezeRecoveredMetrics(&restored)
 	for _, stats := range []contracts.ExecutionMetrics{restored.Metrics["session"].Own, restored.Metrics["session"].Total, restored.Metrics["session"].Turns["run"]} {
 		duration, known := stats.Elapsed(start.Add(24 * time.Hour))
 		if !known || duration != 2500*time.Millisecond || !stats.RunningSince.IsZero() {
@@ -240,7 +241,7 @@ func TestDeletingDelegatedSessionRemovesItsSavedTotals(t *testing.T) {
 	core.state.Sessions[core.state.SessionIndex(child.ID)].ParentSessionID = parent.ID
 	core.state.Sessions[core.state.SessionIndex(child.ID)].ParentRunID = "turn"
 	core.state.Sessions[core.state.SessionIndex(child.ID)].SubagentType = "Explore"
-	core.transcripts[parent.ID] = &sessions.Transcript{}
+	core.journal.Transcripts[parent.ID] = &sessions.Transcript{}
 	core.state.Messages[parent.ID] = nil
 	core.state.Messages[child.ID] = nil
 	core.state.ModelRequests = append(core.state.ModelRequests,

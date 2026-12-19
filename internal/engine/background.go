@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	sessionstore "gcode/internal/session/store"
 	"image"
 	_ "image/gif"
 	_ "image/jpeg"
@@ -128,7 +129,7 @@ func (e *Engine) removeBackgroundAssetLocked(ref string) {
 		return
 	}
 	rootID, key, ok := strings.Cut(strings.TrimPrefix(ref, resourcePrefix), "/")
-	if !ok || !managedResourceComponent(rootID) || !managedResourceComponent(key) || !strings.HasPrefix(key, "background-") {
+	if !ok || !sessionstore.ManagedResourceComponent(rootID) || !sessionstore.ManagedResourceComponent(key) || !strings.HasPrefix(key, "background-") {
 		return
 	}
 	directory, err := e.storage.Resolve(rootID)

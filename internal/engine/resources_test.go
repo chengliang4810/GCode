@@ -80,7 +80,7 @@ func TestPromptMentionAddsFileAndSessionMetadata(t *testing.T) {
 	core.mu.Lock()
 	defer core.mu.Unlock()
 	session := core.state.Sessions[0]
-	wasLoaded := core.transcripts.Loaded(session.ID)
+	wasLoaded := core.journal.Transcripts.Loaded(session.ID)
 	core.state.Messages[session.ID] = []contracts.Message{
 		{Role: "user", Blocks: []contracts.Block{{Kind: "text", Text: "Previous question"}}},
 		{Role: "assistant", Blocks: []contracts.Block{{Kind: "text", Text: "Previous decision"}, {Kind: "tool", Text: "hidden tool output"}}},
@@ -100,7 +100,7 @@ func TestPromptMentionAddsFileAndSessionMetadata(t *testing.T) {
 	}
 	if !strings.Contains(prompt, "name="+strconv.Quote(session.Title)) ||
 		!strings.Contains(prompt, "host working directory="+strconv.Quote(session.CWD)) ||
-		core.transcripts.Loaded(session.ID) != wasLoaded {
+		core.journal.Transcripts.Loaded(session.ID) != wasLoaded {
 		t.Fatalf("reference metadata is incomplete or opened the transcript: %q", prompt)
 	}
 	for _, unexpected := range []string{"Previous question", "Previous decision", "hidden tool output", "unfinished draft", "gcode://"} {
@@ -141,7 +141,7 @@ func TestQueueKeepsReferenceDisplaySeparateFromExecution(t *testing.T) {
 	if err := core.handoffQueuedLocked(len(core.state.Queue) - 1); err != nil {
 		t.Fatal(err)
 	}
-	messages := core.transcripts[session.ID].History
+	messages := core.journal.Transcripts[session.ID].History
 	if len(messages) != 1 || messages[0].Text != "RESOLVED SKILL CONTENT" {
 		t.Fatalf("execution used canonical display: %+v", messages)
 	}

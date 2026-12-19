@@ -9,6 +9,7 @@ import (
 	"gcode/internal/attachmentio"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	sessionstore "gcode/internal/session/store"
 	"gcode/internal/storage"
 	"image"
 	_ "image/gif"
@@ -112,7 +113,7 @@ func (e *Engine) ImportAttachments(ctx context.Context, request contracts.Attach
 		for _, file := range staged {
 			key := contracts.NewID("attachment")
 			// Keep common file extensions so agent tools can select the right reader.
-			if ext := filepath.Ext(file.name); managedResourceComponent(ext) {
+			if ext := filepath.Ext(file.name); sessionstore.ManagedResourceComponent(ext) {
 				key += ext
 			}
 			mime := http.DetectContentType(file.data)
@@ -200,7 +201,7 @@ func (e *Engine) openResourceLocked(ref string) (*os.File, error) {
 		return nil, errors.New("unknown resource")
 	}
 	parts := strings.Split(strings.TrimPrefix(ref, resourcePrefix), "/")
-	if len(parts) != 2 || !managedResourceComponent(parts[0]) || !managedResourceComponent(parts[1]) {
+	if len(parts) != 2 || !sessionstore.ManagedResourceComponent(parts[0]) || !sessionstore.ManagedResourceComponent(parts[1]) {
 		return nil, errors.New("invalid managed resource")
 	}
 	directory, err := e.storage.Resolve(parts[0])
@@ -229,19 +230,6 @@ func (e *Engine) openResourceLocked(ref string) (*os.File, error) {
 }
 
 func managedResourceRef(rootID, key string) string { return resourcePrefix + rootID + "/" + key }
-
-func managedResourceComponent(value string) bool {
-	if value == "" || value == "." || value == ".." {
-		return false
-	}
-	for _, char := range value {
-		if char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9' || char == '-' || char == '_' || char == '.' {
-			continue
-		}
-		return false
-	}
-	return true
-}
 
 func managedUploadsRoot(directory string) (*os.Root, error) {
 	root, err := os.OpenRoot(directory)
@@ -379,22 +367,22 @@ func (e *Engine) attachmentReferencedLocked(ctx context.Context, attachmentID st
 		if err := ctx.Err(); err != nil {
 			return false, err
 		}
-		refs := e.sessionImages[session.ID]
+		refs := e.journal.Images[session.ID]
 		if slices.Contains(refs.Attachments, attachmentID) || slices.Contains(refs.Queued, attachmentID) {
 			return true, nil
 		}
-		if _, dirty := e.sessionDirty[session.ID]; !dirty || !e.transcripts.Loaded(session.ID) {
+		if _, dirty := e.journal.Dirty[session.ID]; !dirty || !e.journal.Transcripts.Loaded(session.ID) {
 			continue
 		}
-		if len(attachmentIDsInRecord(e.liveCleanupRecordLocked(session.ID), []string{attachmentID})) > 0 {
+		if len(sessionstore.AttachmentIDsInRecord(e.liveCleanupRecordLocked(session.ID), []string{attachmentID})) > 0 {
 			return true, nil
 		}
 	}
 	return false, nil
 }
 
-func (e *Engine) liveCleanupRecordLocked(sessionID string) sessionDisk {
-	disk := sessionDisk{Messages: e.state.Messages[sessionID], History: e.transcripts[sessionID].History, Context: e.transcripts[sessionID].Context}
+func (e *Engine) liveCleanupRecordLocked(sessionID string) sessionstore.Record {
+	disk := sessionstore.Record{Messages: e.state.Messages[sessionID], History: e.journal.Transcripts[sessionID].History, Context: e.journal.Transcripts[sessionID].Context}
 	for _, run := range e.state.Runs {
 		if run.SessionID == sessionID {
 			disk.Runs = append(disk.Runs, run)
@@ -409,7 +397,7 @@ func (e *Engine) liveCleanupRecordLocked(sessionID string) sessionDisk {
 }
 
 func (e *Engine) removeAttachmentFile(rootID, id string) error {
-	if !strings.HasPrefix(id, "attachment-") || !managedResourceComponent(id) {
+	if !strings.HasPrefix(id, "attachment-") || !sessionstore.ManagedResourceComponent(id) {
 		return errors.New("invalid managed upload name")
 	}
 	directory, err := e.storage.Resolve(rootID)

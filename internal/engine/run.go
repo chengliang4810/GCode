@@ -72,7 +72,7 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 		return errors.New("session not found")
 	}
 	if index >= 0 {
-		if err := e.ensureSessionDataLocked(sessionID); err != nil {
+		if err := e.journal.EnsureLoaded(sessionID); err != nil {
 			return err
 		}
 		for _, message := range e.state.Messages[sessionID] {
@@ -194,7 +194,7 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 }
 
 func (e *Engine) appendTaskInputLocked(session contracts.Session, message model.Message) {
-	e.transcripts[session.ID].Append(message)
+	e.journal.Transcripts[session.ID].Append(message)
 }
 
 func (e *Engine) appendUserLocked(sessionID, text string) {
@@ -224,7 +224,7 @@ func resolveConfiguredModel(providers []model.Provider, key string) (model.Provi
 }
 
 func (e *Engine) resumeTurnLocked(session contracts.Session, requestID string) error {
-	e.transcripts[session.ID].Interrupt()
+	e.journal.Transcripts[session.ID].Interrupt()
 	e.appendTaskInputLocked(session, model.Message{Role: "user", Text: "Continue from the saved state. Inspect any uncertain effects before retrying. Do not repeat completed actions."})
 	return e.startLocked(session, requestID)
 }
@@ -250,7 +250,7 @@ func (e *Engine) startRunWithModelLocked(
 	accepted *taskModel,
 ) error {
 
-	if err := e.ensureSessionDataLocked(session.ID); err != nil {
+	if err := e.journal.EnsureLoaded(session.ID); err != nil {
 		return err
 	}
 	for _, refs := range e.state.RepoRefs {
@@ -326,8 +326,8 @@ func (e *Engine) startRunWithModelLocked(
 		e.state.Sessions[index].ModelID = session.ModelID
 		e.state.Sessions[index].ReasoningLevel = session.ReasoningLevel
 	}
-	priorHistory, priorContext := e.transcripts[session.ID].History, e.transcripts[session.ID].Context
-	priorDirty := maps.Clone(e.sessionDirty)
+	priorHistory, priorContext := e.journal.Transcripts[session.ID].History, e.journal.Transcripts[session.ID].Context
+	priorDirty := maps.Clone(e.journal.Dirty)
 	priorRunCount := len(e.state.Runs)
 	e.state.Sessions[index].Status = contracts.Working
 	e.state.Sessions[index].UpdatedAt = time.Now()
@@ -337,15 +337,15 @@ func (e *Engine) startRunWithModelLocked(
 		goal.ActiveSince, goal.LastSeenAt, goal.UpdatedAt = &now, now, now
 	}
 	e.state.Runs = append(e.state.Runs, contracts.Run{ID: run.id, SessionID: session.ID, RequestID: requestID, Status: contracts.RunStatusRunning, StartedAt: time.Now()})
-	e.transcripts[session.ID].Interrupt()
-	run.sideChat = e.transcripts[session.ID].SideChatBoundary()
-	history := model.CloneMessages(e.transcripts[session.ID].Context)
+	e.journal.Transcripts[session.ID].Interrupt()
+	run.sideChat = e.journal.Transcripts[session.ID].SideChatBoundary()
+	history := model.CloneMessages(e.journal.Transcripts[session.ID].Context)
 	if err := e.persistLocked(session.ID); err != nil {
 		delete(e.runs, session.ID)
 		e.state.Sessions[index] = priorSession
 		e.state.Runs = e.state.Runs[:priorRunCount]
-		e.transcripts[session.ID].History, e.transcripts[session.ID].Context = priorHistory, priorContext
-		e.sessionDirty = priorDirty
+		e.journal.Transcripts[session.ID].History, e.journal.Transcripts[session.ID].Context = priorHistory, priorContext
+		e.journal.Dirty = priorDirty
 		run.Finish(err)
 		return err
 	}
@@ -355,7 +355,7 @@ func (e *Engine) startRunWithModelLocked(
 		}
 		e.taskModels[session.ID] = taskModel{selection: run.selection, providers: run.providers}
 	}
-	e.sessionLogf(session, "run.started run=%q request=%q", run.id, requestID)
+	e.journal.Logf(session, "run.started run=%q request=%q", run.id, requestID)
 	e.publishLocked(contracts.Event{Kind: contracts.EventRunStarted, SessionID: session.ID, RunID: run.id, RequestID: requestID})
 	hookSource := "startup"
 	for _, previous := range e.state.Runs[:priorRunCount] {

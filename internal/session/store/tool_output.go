@@ -1,4 +1,4 @@
-package engine
+package store
 
 import (
 	"context"
@@ -7,21 +7,18 @@ import (
 	"encoding/hex"
 	"errors"
 	"gcode/internal/contracts"
-	"gcode/internal/model"
 	"gcode/internal/storage"
 	"io"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 )
 
 // Tool output belongs to the conversation's original root. It is not a global
 // cache or temporary file and must survive restart and runtime-root switches.
-func (e *Engine) storeToolOutput(ctx context.Context, session contracts.Session, text string) (string, error) {
+func (e *Repository) StoreOutput(ctx context.Context, session contracts.Session, text string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -32,7 +29,7 @@ func (e *Engine) storeToolOutput(ctx context.Context, session contracts.Session,
 	return path, err
 }
 
-func (e *Engine) writeToolOutput(session contracts.Session, text string) (string, error) {
+func (e *Repository) writeToolOutput(session contracts.Session, text string) (string, error) {
 	results, directory, err := e.toolOutputDirectory(session)
 	if err != nil {
 		return "", err
@@ -47,8 +44,8 @@ func (e *Engine) writeToolOutput(session contracts.Session, text string) (string
 	return filepath.Join(directory, name), nil
 }
 
-func (e *Engine) toolOutputDirectory(session contracts.Session) (*os.Root, string, error) {
-	folder, err := e.openStoredSessionDirectory(session.StorageRootID, session.ID)
+func (e *Repository) toolOutputDirectory(session contracts.Session) (*os.Root, string, error) {
+	folder, err := e.OpenDirectory(session.StorageRootID, session.ID)
 	if err != nil {
 		return nil, "", err
 	}
@@ -56,14 +53,14 @@ func (e *Engine) toolOutputDirectory(session contracts.Session) (*os.Root, strin
 	if err := folder.Mkdir("tool-results", 0700); err != nil && !errors.Is(err, os.ErrExist) {
 		return nil, "", err
 	}
-	results, err := openRealDirectory(folder, "tool-results")
+	results, err := OpenRealDirectory(folder, "tool-results")
 	if err != nil {
 		return nil, "", err
 	}
 	return results, results.Name(), nil
 }
 
-func (e *Engine) openToolOutput(session contracts.Session) (io.WriteCloser, string, error) {
+func (e *Repository) OpenOutput(session contracts.Session) (io.WriteCloser, string, error) {
 	file, path, err := e.createToolOutput(session)
 	if errors.Is(err, os.ErrNotExist) {
 		return e.createToolOutput(session)
@@ -71,7 +68,7 @@ func (e *Engine) openToolOutput(session contracts.Session) (io.WriteCloser, stri
 	return file, path, err
 }
 
-func (e *Engine) createToolOutput(session contracts.Session) (io.WriteCloser, string, error) {
+func (e *Repository) createToolOutput(session contracts.Session) (io.WriteCloser, string, error) {
 	directory, path, err := e.toolOutputDirectory(session)
 	if err != nil {
 		return nil, "", err
@@ -107,21 +104,21 @@ func (output *durableToolOutput) Close() error {
 	return errors.Join(err, output.directory.Close())
 }
 
-func (e *Engine) ownedSessionToolOutputs(session contracts.Session) []string {
-	folder, err := e.openStoredSessionDirectory(session.StorageRootID, session.ID)
+func (e *Repository) OwnedOutputs(session contracts.Session) ([]string, error) {
+	folder, err := e.OpenDirectory(session.StorageRootID, session.ID)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer folder.Close()
-	results, err := openRealDirectory(folder, "tool-results")
+	results, err := OpenRealDirectory(folder, "tool-results")
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	directory := results.Name()
 	files, err := fs.ReadDir(results.FS(), ".")
 	_ = results.Close()
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var paths []string
 	for _, file := range files {
@@ -131,94 +128,70 @@ func (e *Engine) ownedSessionToolOutputs(session contracts.Session) []string {
 		}
 	}
 	_ = folder.Remove("tool-results") // only removes an empty directory
-	return paths
+	return paths, nil
 }
 
-func toolOutputFiles(disk sessionDisk) []string {
-	var paths map[string]struct{}
-	add := func(path string) {
-		if path != "" {
-			if paths == nil {
-				paths = make(map[string]struct{})
-			}
-			paths[filepath.Clean(path)] = struct{}{}
-		}
-	}
-	addMessages := func(messages []model.Message) {
-		for _, message := range messages {
-			add(message.OutputFile)
-		}
-	}
-	addMessages(disk.History)
-	addMessages(disk.Context)
-	for _, run := range disk.Runs {
-		add(run.OutputFile)
-	}
-	return slices.Sorted(maps.Keys(paths))
-}
-
-func (e *Engine) removeUnreferencedToolOutput(path string, activeSessions map[string]string) {
+func (e *Repository) RemoveOutput(path string, activeSessions map[string]string) error {
 	for _, registered := range e.storage.Roots() {
 		relative, err := filepath.Rel(registered.Directory, path)
 		if err != nil {
 			continue
 		}
 		parts := strings.Split(filepath.ToSlash(relative), "/")
-		if len(parts) != 4 || parts[0] != "sessions" || !validSessionDirectoryID(parts[1]) || parts[2] != "tool-results" {
+		if len(parts) != 4 || parts[0] != "sessions" || !ValidSessionDirectoryID(parts[1]) || parts[2] != "tool-results" {
 			continue
 		}
 		if activeSessions[parts[1]] != "" || !validToolOutputName(parts[3]) {
-			return
+			return nil
 		}
-		directory, err := e.storage.Resolve(registered.ID)
+		folder, err := e.OpenDirectory(registered.ID, parts[1])
 		if err != nil {
-			return
+			return err
 		}
-		root, err := os.OpenRoot(directory)
+		results, err := OpenRealDirectory(folder, "tool-results")
 		if err != nil {
-			return
+			_ = folder.Close()
+			return err
 		}
-		defer root.Close()
-		folder, err := openSessionDirectory(root, parts[1])
-		if err != nil {
-			return
+		name := parts[3]
+		owned, err := ownedToolOutput(results, name)
+		if err == nil && owned {
+			err = storage.RemoveRoot(results, name)
 		}
-		results, err := openRealDirectory(folder, "tool-results")
-		if err == nil {
-			name := parts[3]
-			if ownedToolOutput(results, name) {
-				_ = results.Remove(name)
-			}
-			_ = results.Close()
-			_ = folder.Remove("tool-results")
+		if err = errors.Join(err, results.Close()); err != nil {
+			_ = folder.Close()
+			return err
 		}
-		_ = folder.Close()
-		_ = root.Remove(filepath.Join("sessions", parts[1]))
-		return
+		_ = folder.Remove("tool-results")
+		if err := folder.Close(); err != nil {
+			return err
+		}
+		e.ReleaseEmpty(contracts.Session{ID: parts[1], StorageRootID: registered.ID})
+		return nil
 	}
+	return nil
 }
 
-func ownedToolOutput(results *os.Root, name string) bool {
+func ownedToolOutput(results *os.Root, name string) (bool, error) {
 	info, err := results.Lstat(name)
 	if err != nil || !info.Mode().IsRegular() {
-		return false
+		return false, err
 	}
 	if validStreamOutputName(name) {
-		return true
+		return true, nil
 	}
 	file, err := results.Open(name)
 	if err != nil {
-		return false
+		return false, err
 	}
-	defer file.Close()
 	digest := sha256.New()
 	_, err = io.Copy(digest, file)
-	return err == nil && hex.EncodeToString(digest.Sum(nil))+".txt" == name
+	return hex.EncodeToString(digest.Sum(nil))+".txt" == name, errors.Join(err, file.Close())
 }
 
 func validToolOutputName(name string) bool {
 	hash, ok := strings.CutSuffix(name, ".txt")
-	return validStreamOutputName(name) || (ok && validRecordHash(hash))
+	return validStreamOutputName(name) || (ok && ValidRecordHash(hash))
 }
 
 func validStreamOutputName(name string) bool {

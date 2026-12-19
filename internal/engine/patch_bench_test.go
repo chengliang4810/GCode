@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	sessions "gcode/internal/session"
+	sessionstore "gcode/internal/session/store"
 	"runtime"
 	"slices"
 	"testing"
@@ -71,8 +72,7 @@ func patchBenchCore(tb testing.TB) *Engine {
 		})
 	}
 	core := &Engine{
-		sessionRecords: map[string]string{},
-		transcripts:    sessions.Transcripts{"session": {}},
+		journal: sessionstore.Repository{Transcripts: sessions.Transcripts{"session": {}}},
 		state: contracts.Snapshot{
 			SchemaVersion: contracts.SchemaVersion,
 			Revision:      1,

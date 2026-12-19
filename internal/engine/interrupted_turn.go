@@ -23,7 +23,7 @@ func (e *Engine) replaceUserMessageLocked(send *contracts.SendRequest) error {
 		return errors.New("this message cannot be edited right now")
 	}
 
-	history, view := e.transcripts[id].History, e.transcripts[id].Context
+	history, view := e.journal.Transcripts[id].History, e.journal.Transcripts[id].Context
 	h := executionInputForEdit(history, messages, at)
 	if h < 0 {
 		return errors.New("the original message is no longer available in execution history")
@@ -42,8 +42,8 @@ func (e *Engine) replaceUserMessageLocked(send *contracts.SendRequest) error {
 			send.Annotations = append(send.Annotations, *b.Annotation)
 		}
 	}
-	e.transcripts[id].History = history[:h:h]
-	e.transcripts[id].Context = view[:v:v]
+	e.journal.Transcripts[id].History = history[:h:h]
+	e.journal.Transcripts[id].Context = view[:v:v]
 	e.state.Messages[id] = messages[:at:at]
 	return nil
 }

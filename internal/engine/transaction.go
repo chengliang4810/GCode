@@ -65,7 +65,7 @@ func (e *Engine) mutate(ctx context.Context, scope mutationScope, apply func(*mu
 	// Load before taking the transaction snapshot. Failed validation must not
 	// leave a loaded flag paired with rolled-back, empty execution history.
 	if affectedSession != "" {
-		if err := e.ensureSessionDataLocked(affectedSession); err != nil {
+		if err := e.journal.EnsureLoaded(affectedSession); err != nil {
 			e.publishLocked(contracts.Event{Kind: contracts.EventStorageUnavailable, SessionID: affectedSession})
 			return err
 		}
@@ -77,14 +77,14 @@ func (e *Engine) mutate(ctx context.Context, scope mutationScope, apply func(*mu
 	}
 	tx.providers = providers
 	taskModels := maps.Clone(e.taskModels)
-	transcripts := e.transcripts.Checkpoint()
-	records := maps.Clone(e.sessionRecords)
-	dirty := maps.Clone(e.sessionDirty)
+	transcripts := e.journal.Transcripts.Checkpoint()
+	records := maps.Clone(e.journal.Records)
+	dirty := maps.Clone(e.journal.Dirty)
 	defer func() {
 		if resultErr != nil {
 			for _, session := range e.state.Sessions {
-				if !transcripts.Loaded(session.ID) && e.transcripts.Loaded(session.ID) && !slices.ContainsFunc(tx.before.Sessions, func(previous contracts.Session) bool { return previous.ID == session.ID }) {
-					e.releaseEmptySessionDirectories(session)
+				if !transcripts.Loaded(session.ID) && e.journal.Transcripts.Loaded(session.ID) && !slices.ContainsFunc(tx.before.Sessions, func(previous contracts.Session) bool { return previous.ID == session.ID }) {
+					e.journal.ReleaseEmpty(session)
 				}
 			}
 			storageErrors := map[string]string{}
@@ -93,10 +93,10 @@ func (e *Engine) mutate(ctx context.Context, scope mutationScope, apply func(*mu
 					storageErrors[session.ID] = session.StorageError
 				}
 			}
-			e.state, e.providers, e.transcripts = tx.before, providers, transcripts
+			e.state, e.providers, e.journal.Transcripts = tx.before, providers, transcripts
 			e.taskModels = taskModels
-			e.sessionRecords = records
-			e.sessionDirty = dirty
+			e.journal.Records = records
+			e.journal.Dirty = dirty
 			for i := range e.state.Sessions {
 				if message := storageErrors[e.state.Sessions[i].ID]; message != "" {
 					e.state.Sessions[i].StorageError = message

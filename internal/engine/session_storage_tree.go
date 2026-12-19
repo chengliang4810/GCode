@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	sessions "gcode/internal/session"
+	sessionstore "gcode/internal/session/store"
 	"slices"
 	"strings"
 	"time"
@@ -58,9 +59,9 @@ func (e *Engine) SessionTree(ctx context.Context, sessionID string) (tree.View, 
 		return tree.View{}, errors.New("session not found")
 	}
 	// An appended turn cannot change this published prefix.
-	session, record := e.state.Sessions[i], e.sessionRecords[sessionID]
+	session, record := e.state.Sessions[i], e.journal.Records[sessionID]
 	e.mu.Unlock()
-	journal, _, err := e.readSessionJournal(session, record)
+	journal, _, err := e.journal.ReadJournal(session, record)
 	if err != nil {
 		return tree.View{}, err
 	}
@@ -73,12 +74,12 @@ func (e *Engine) SessionTree(ctx context.Context, sessionID string) (tree.View, 
 	return view, err
 }
 
-func (e *Engine) selectedSessionLocked(session contracts.Session, nodeID string) (sessionDisk, tree.Revision, error) {
-	var disk sessionDisk
+func (e *Engine) selectedSessionLocked(session contracts.Session, nodeID string) (sessionstore.Record, tree.Revision, error) {
+	var disk sessionstore.Record
 	var revision tree.Revision
-	record := e.sessionRecords[session.ID]
+	record := e.journal.Records[session.ID]
 	err := e.withStateUnlocked(false, func() error {
-		journal, _, err := e.readSessionJournal(session, record)
+		journal, _, err := e.journal.ReadJournal(session, record)
 		if err != nil {
 			return err
 		}
@@ -90,7 +91,7 @@ func (e *Engine) selectedSessionLocked(session contracts.Session, nodeID string)
 		if !ok {
 			return errors.New("session node not found")
 		}
-		disk, revision, err = restoreJournal(journal, target.Head)
+		disk, revision, err = sessionstore.RestoreJournal(journal, target.Head)
 		if err != nil {
 			return err
 		}
@@ -186,7 +187,7 @@ func (e *Engine) SwitchSessionNode(ctx context.Context, sessionID, nodeID string
 	if nodeID == "" {
 		return errors.New("session node is required")
 	}
-	if err := e.ensureSessionDataLocked(sessionID); err != nil {
+	if err := e.journal.EnsureLoaded(sessionID); err != nil {
 		return err
 	}
 	index := e.state.SessionIndex(sessionID)
@@ -201,7 +202,7 @@ func (e *Engine) SwitchSessionNode(ctx context.Context, sessionID, nodeID string
 	if len(messages) > 0 && messages[len(messages)-1].ID == nodeID {
 		return nil
 	}
-	if _, dirty := e.sessionDirty[sessionID]; dirty {
+	if _, dirty := e.journal.Dirty[sessionID]; dirty {
 		if err := e.persistLocked(sessionID); err != nil {
 			return err
 		}
@@ -213,22 +214,22 @@ func (e *Engine) SwitchSessionNode(ctx context.Context, sessionID, nodeID string
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	history, execution := e.transcripts[sessionID].History, e.transcripts[sessionID].Context
-	prompt, usage := e.transcripts[sessionID].Prompt, e.state.ContextUsage[sessionID]
+	history, execution := e.journal.Transcripts[sessionID].History, e.journal.Transcripts[sessionID].Context
+	prompt, usage := e.journal.Transcripts[sessionID].Prompt, e.state.ContextUsage[sessionID]
 	updated := current
 	updated.UpdatedAt = time.Now()
 	updated.Status, updated.LastOutcome, updated.PlanID = contracts.Idle, "", ""
 	e.state.Sessions[index] = updated
 	e.state.Messages[sessionID] = disk.Messages
-	e.transcripts[sessionID].History, e.transcripts[sessionID].Context = disk.History, disk.Context
-	e.transcripts[sessionID].Prompt, e.state.ContextUsage[sessionID] = disk.Prompt, disk.ContextUsage
-	defer e.navigateJournal(sessionID, nodeID, revision)()
+	e.journal.Transcripts[sessionID].History, e.journal.Transcripts[sessionID].Context = disk.History, disk.Context
+	e.journal.Transcripts[sessionID].Prompt, e.state.ContextUsage[sessionID] = disk.Prompt, disk.ContextUsage
+	defer e.journal.Navigate(sessionID, nodeID, revision)()
 	if err = e.persistLocked(sessionID); err != nil {
 		e.state.Sessions[index] = current
 		e.state.Messages[sessionID] = messages
-		e.transcripts[sessionID].History, e.transcripts[sessionID].Context = history, execution
-		e.transcripts[sessionID].Prompt, e.state.ContextUsage[sessionID] = prompt, usage
-		delete(e.sessionDirty, sessionID)
+		e.journal.Transcripts[sessionID].History, e.journal.Transcripts[sessionID].Context = history, execution
+		e.journal.Transcripts[sessionID].Prompt, e.state.ContextUsage[sessionID] = prompt, usage
+		delete(e.journal.Dirty, sessionID)
 		return err
 	}
 	e.publishLocked(contracts.Event{Kind: contracts.EventSessionNavigated, SessionID: sessionID})

@@ -300,7 +300,7 @@ func TestStopRestoresSteeringAsEditableFollowUps(t *testing.T) {
 		t.Fatal(err)
 	}
 	core.mu.Lock()
-	disk, err := core.readSessionDisk(state.Sessions[0], core.sessionRecords[sid])
+	disk, err := core.journal.Read(state.Sessions[0], core.journal.Records[sid])
 	core.mu.Unlock()
 	if err != nil || len(disk.Queue) != 2 || disk.Queue[1].Text != "edited" || disk.Queue[1].Steering() {
 		t.Fatalf("saved queue: %+v, %v", disk.Queue, err)
@@ -315,11 +315,11 @@ func TestDeniedTurnPreservesCompaction(t *testing.T) {
 	before := model.Message{Role: "assistant", Text: "long transcript"}
 	compact := model.Message{Role: "user", Text: "summary"}
 	denied := model.Message{Role: "user", Text: "denied input", InputIDs: []string{"denied"}, UserInput: true}
-	core.transcripts[sid].History = []model.Message{before, denied}
-	core.transcripts[sid].Context = []model.Message{compact, denied}
-	run := &activeRun{sideChat: core.transcripts[sid].SideChatBoundary()}
+	core.journal.Transcripts[sid].History = []model.Message{before, denied}
+	core.journal.Transcripts[sid].Context = []model.Message{compact, denied}
+	run := &activeRun{sideChat: core.journal.Transcripts[sid].SideChatBoundary()}
 	core.rejectHookInputLocked(sid, "denied", run)
-	if len(core.transcripts[sid].History) != 1 || core.transcripts[sid].History[0].Text != before.Text || len(core.transcripts[sid].Context) != 1 || core.transcripts[sid].Context[0].Text != compact.Text || len(run.sideChat.History) != 1 || len(run.sideChat.Context) != 1 {
+	if len(core.journal.Transcripts[sid].History) != 1 || core.journal.Transcripts[sid].History[0].Text != before.Text || len(core.journal.Transcripts[sid].Context) != 1 || core.journal.Transcripts[sid].Context[0].Text != compact.Text || len(run.sideChat.History) != 1 || len(run.sideChat.Context) != 1 {
 		t.Fatal("rejection replaced a compacted context or kept the blocked input")
 	}
 }

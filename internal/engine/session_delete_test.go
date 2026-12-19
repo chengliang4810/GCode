@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	sessionstore "gcode/internal/session/store"
 	"os"
 	"path/filepath"
 	"slices"
@@ -95,7 +96,7 @@ func TestSessionDeletesCommitWhileCleanupWorkerIsBlocked(t *testing.T) {
 		}
 		core.mu.Lock()
 		sid := core.state.Sessions[0].ID
-		record := core.sessionRecords[sid]
+		record := core.journal.Records[sid]
 		core.mu.Unlock()
 		if record == "" {
 			t.Fatalf("session %s has no stored body", sid)
@@ -198,7 +199,7 @@ func TestSessionDeletesCommitWhileCleanupWorkerIsBlocked(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var index diskState
+		var index sessionstore.Index
 		if err := json.Unmarshal(data, &index); err != nil {
 			t.Fatal(err)
 		}
@@ -264,7 +265,7 @@ func TestSessionDeleteWithoutAssetsSkipsUnrelatedHistory(t *testing.T) {
 	}
 	core.mu.Lock()
 	target, unrelated := core.state.Sessions[0], core.state.Sessions[1]
-	delete(core.toolOutputRefs, unrelated.ID)
+	delete(core.journal.OutputRefs, unrelated.ID)
 	core.mu.Unlock()
 	root := core.storage.Directory()
 	if err := os.Remove(filepath.Join(root, "sessions", unrelated.ID, storage.SessionJournal)); err != nil {
@@ -278,7 +279,7 @@ func TestSessionDeleteWithoutAssetsSkipsUnrelatedHistory(t *testing.T) {
 		t.Fatalf("cleanup without assets depended on unrelated history: %v", err)
 	}
 	core.mu.Lock()
-	_, pending := core.pendingSessionCleanup[target.ID]
+	_, pending := core.journal.PendingCleanup[target.ID]
 	core.mu.Unlock()
 	if pending {
 		t.Fatal("cleanup without assets remained pending")
@@ -324,7 +325,7 @@ func TestSessionCleanupRetriesAfterStorageRetry(t *testing.T) {
 		t.Fatalf("failed cleanup removed the source record: %v", err)
 	}
 	core.mu.Lock()
-	_, pending := core.pendingSessionCleanup[target.ID]
+	_, pending := core.journal.PendingCleanup[target.ID]
 	core.mu.Unlock()
 	if !pending {
 		t.Fatal("failed cleanup was not retained as a durable pending record")

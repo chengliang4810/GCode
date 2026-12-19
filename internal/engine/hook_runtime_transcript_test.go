@@ -21,11 +21,11 @@ func TestHookTranscriptCacheIsReleasedAfterConversationDeletion(t *testing.T) {
 	}
 	sid := core.state.Sessions[0].ID
 	core.mu.Lock()
-	if err := core.ensureSessionDataLocked(sid); err != nil {
+	if err := core.journal.EnsureLoaded(sid); err != nil {
 		core.mu.Unlock()
 		t.Fatal(err)
 	}
-	core.transcripts[sid].History = []model.Message{{Role: "user", Text: "retained text"}}
+	core.journal.Transcripts[sid].History = []model.Message{{Role: "user", Text: "retained text"}}
 	if err := core.persistLocked(sid); err != nil {
 		core.mu.Unlock()
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func TestHookTranscriptCacheIsReleasedAfterConversationDeletion(t *testing.T) {
 		t.Fatal("deleted conversation remains pinned by hook transcript cache")
 	}
 	core.mu.Lock()
-	encoded := core.journalCached(sid)
+	encoded := core.journal.Cached(sid)
 	core.mu.Unlock()
 	if encoded {
 		t.Fatal("deleted conversation remains pinned by encoding cache")
@@ -105,7 +105,7 @@ func TestHookTranscriptRebuildsAfterExternalChange(t *testing.T) {
 			}
 			sid := core.state.Sessions[0].ID
 			defer pinSessionView(t, core, sid)()
-			core.transcripts[sid].History = []model.Message{{Role: "user", Text: "first"}}
+			core.journal.Transcripts[sid].History = []model.Message{{Role: "user", Text: "first"}}
 			path, err := core.writeHookTranscript(sid)
 			if err != nil {
 				t.Fatal(err)
@@ -127,7 +127,7 @@ func TestHookTranscriptRebuildsAfterExternalChange(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core.transcripts[sid].History = append(core.transcripts[sid].History, model.Message{Role: "assistant", Text: "second"})
+			core.journal.Transcripts[sid].History = append(core.journal.Transcripts[sid].History, model.Message{Role: "assistant", Text: "second"})
 			if _, err = core.writeHookTranscript(sid); err != nil {
 				t.Fatal(err)
 			}
@@ -147,7 +147,7 @@ func TestHookTranscriptReusesUnchangedAndAppendsOnlyNewRecords(t *testing.T) {
 	}
 	sid := core.state.Sessions[0].ID
 	defer pinSessionView(t, core, sid)()
-	core.transcripts[sid].History = []model.Message{{Role: "user", Text: "first"}}
+	core.journal.Transcripts[sid].History = []model.Message{{Role: "user", Text: "first"}}
 	path, err := core.writeHookTranscript(sid)
 	if err != nil {
 		t.Fatal(err)
@@ -168,7 +168,7 @@ func TestHookTranscriptReusesUnchangedAndAppendsOnlyNewRecords(t *testing.T) {
 	if !os.SameFile(first, unchanged) || !first.ModTime().Equal(unchanged.ModTime()) {
 		t.Fatal("unchanged export rewrote the transcript")
 	}
-	core.transcripts[sid].History = append(core.transcripts[sid].History, model.Message{Role: "assistant", Text: "second"})
+	core.journal.Transcripts[sid].History = append(core.journal.Transcripts[sid].History, model.Message{Role: "assistant", Text: "second"})
 	if _, err := core.writeHookTranscript(sid); err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestHookTranscriptReusesUnchangedAndAppendsOnlyNewRecords(t *testing.T) {
 	if err != nil || !os.SameFile(first, appended) || bytes.Count(data, []byte("\n")) != 2 {
 		t.Fatalf("append replaced or duplicated records: %s %v", data, err)
 	}
-	core.transcripts[sid].History[0].Text = "revised"
+	core.journal.Transcripts[sid].History[0].Text = "revised"
 	if _, err := core.writeHookTranscript(sid); err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func TestHookTranscriptReusesUnchangedAndAppendsOnlyNewRecords(t *testing.T) {
 	if !bytes.Contains(data, []byte("revised")) || bytes.Contains(data, []byte("first")) {
 		t.Fatalf("changed prefix was not replaced: %s", data)
 	}
-	core.transcripts[sid].History = core.transcripts[sid].History[:1]
+	core.journal.Transcripts[sid].History = core.journal.Transcripts[sid].History[:1]
 	if _, err := core.writeHookTranscript(sid); err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +225,7 @@ func TestHookTranscriptUsesExistingBoundDirectory(t *testing.T) {
 	directory := filepath.Join(firstRoot, "sessions", session.ID)
 	for _, text := range []string{"first export", "replaced export"} {
 		core.mu.Lock()
-		core.transcripts[session.ID].History = []model.Message{{Role: "user", Text: text}}
+		core.journal.Transcripts[session.ID].History = []model.Message{{Role: "user", Text: text}}
 		core.mu.Unlock()
 		path, err := core.writeHookTranscript(session.ID)
 		if err != nil {

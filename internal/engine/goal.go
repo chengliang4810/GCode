@@ -51,7 +51,7 @@ func (e *Engine) stopGoalWorkLocked(scope goalScope) {
 }
 
 func (e *Engine) goalCommandLocked(command contracts.UpdateGoal) error {
-	if err := e.ensureSessionDataLocked(command.SessionID); err != nil {
+	if err := e.journal.EnsureLoaded(command.SessionID); err != nil {
 		return err
 	}
 	index := e.state.SessionIndex(command.SessionID)

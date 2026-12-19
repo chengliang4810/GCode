@@ -1,4 +1,4 @@
-package engine
+package store
 
 import (
 	"crypto/sha256"
@@ -17,16 +17,16 @@ import (
 	"gcode/internal/storage"
 )
 
-type sessionImageRefs struct {
+type ImageRefs struct {
 	RootID      string   `json:"rootId"`
 	Hashes      []string `json:"hashes,omitempty"`
 	Attachments []string `json:"attachments,omitempty"`
 	Queued      []string `json:"queued,omitempty"`
 }
 
-func (r sessionImageRefs) valid() bool {
+func (r ImageRefs) valid() bool {
 	for i, hash := range r.Hashes {
-		if !validRecordHash(hash) || i > 0 && r.Hashes[i-1] >= hash {
+		if !ValidRecordHash(hash) || i > 0 && r.Hashes[i-1] >= hash {
 			return false
 		}
 	}
@@ -45,7 +45,7 @@ type imageBlob struct {
 	size int64
 }
 
-type rootImage struct {
+type RootImage struct {
 	RootID string `json:"rootId"`
 	Hash   string `json:"hash"`
 }
@@ -82,7 +82,7 @@ func (s *sessionImageStore) open(create bool) error {
 			return err
 		}
 	}
-	s.folder, err = openRealDirectory(root, "session-images")
+	s.folder, err = OpenRealDirectory(root, "session-images")
 	if errors.Is(err, os.ErrNotExist) {
 		return errors.Join(errImageDirectoryMissing, err)
 	}
@@ -98,7 +98,7 @@ func (s *sessionImageStore) close() {
 // copyVerified does not expose the result to a caller until the raw byte
 // count and digest match. A negative size is used only to verify a GC candidate.
 func (s *sessionImageStore) copyVerified(blob imageBlob, dst io.Writer) error {
-	if !validRecordHash(blob.hash) {
+	if !ValidRecordHash(blob.hash) {
 		return errors.New("invalid conversation image digest")
 	}
 	name := blob.hash
@@ -164,7 +164,7 @@ func mapMessageImages(messages []model.Message, transform func(model.Image) (mod
 	return out, nil
 }
 
-func (d *sessionDisk) mapImages(transform func(model.Image) (model.Image, error)) error {
+func (d *Record) mapImages(transform func(model.Image) (model.Image, error)) error {
 	var err error
 	if d.History, err = mapMessageImages(d.History, transform); err != nil {
 		return err
@@ -188,7 +188,7 @@ func (r *sessionImageReader) resolve(image model.Image) (model.Image, error) {
 		return image, nil
 	}
 	blob := imageBlob{image.BlobSHA256, image.BlobSize}
-	if image.Data != "" || blob.size <= 0 || !validRecordHash(blob.hash) {
+	if image.Data != "" || blob.size <= 0 || !ValidRecordHash(blob.hash) {
 		return model.Image{}, errors.New("invalid stored conversation image reference")
 	}
 	data, ok := r.encoded[blob]
@@ -211,7 +211,7 @@ func (r *sessionImageReader) resolve(image model.Image) (model.Image, error) {
 	return image.WithCachedHashes(), nil
 }
 
-func (e *Engine) executionImages(rootID string, messages []model.Message) ([]model.Message, error) {
+func (e *Repository) ExecutionImages(rootID string, messages []model.Message) ([]model.Message, error) {
 	reader := sessionImageReader{sessionImageStore: sessionImageStore{storage: e.storage, rootID: rootID}}
 	defer reader.close()
 	return mapMessageImages(messages, reader.resolve)
@@ -222,7 +222,7 @@ type sessionImageWriter struct {
 	cache      *sessionEncoding
 	previous   []string
 	seen       map[string]int64
-	candidates map[rootImage]struct{}
+	candidates map[RootImage]struct{}
 }
 
 func (w *sessionImageWriter) reference(image model.Image) (model.Image, error) {
@@ -261,7 +261,7 @@ func (w *sessionImageWriter) reference(image model.Image) (model.Image, error) {
 				w.cache.entries++
 			}
 		}
-	} else if image.Data != "" || blob.size <= 0 || !validRecordHash(blob.hash) {
+	} else if image.Data != "" || blob.size <= 0 || !ValidRecordHash(blob.hash) {
 		return model.Image{}, errors.New("invalid stored conversation image reference")
 	}
 	seenSize, seen := w.seen[blob.hash]
@@ -280,7 +280,7 @@ func (w *sessionImageWriter) reference(image model.Image) (model.Image, error) {
 					return model.Image{}, err
 				}
 			}
-			w.candidates[rootImage{w.rootID, blob.hash}] = struct{}{}
+			w.candidates[RootImage{w.rootID, blob.hash}] = struct{}{}
 			err = storage.WriteBytesRoot(w.folder, blob.hash, raw)
 		}
 		if err != nil {
@@ -294,10 +294,10 @@ func (w *sessionImageWriter) reference(image model.Image) (model.Image, error) {
 	return model.Image{MIME: image.MIME, Width: image.Width, Height: image.Height, BlobSHA256: blob.hash, BlobSize: blob.size}, nil
 }
 
-func (e *Engine) storeSessionImages(disk *sessionDisk, candidates map[rootImage]struct{}) ([]string, error) {
+func (e *Repository) storeSessionImages(disk *Record, candidates map[RootImage]struct{}) ([]string, error) {
 	writer := sessionImageWriter{
 		sessionImageStore: sessionImageStore{storage: e.storage, rootID: disk.RootID},
-		cache:             e.recordEncoding(disk.SessionID), previous: e.sessionImages[disk.SessionID].Hashes, candidates: candidates,
+		cache:             e.recordEncoding(disk.SessionID), previous: e.Images[disk.SessionID].Hashes, candidates: candidates,
 	}
 	defer writer.close()
 	if err := disk.mapImages(writer.reference); err != nil {
@@ -306,11 +306,11 @@ func (e *Engine) storeSessionImages(disk *sessionDisk, candidates map[rootImage]
 	return slices.Sorted(maps.Keys(writer.seen)), nil
 }
 
-func updateSessionImageRefs(index map[string]sessionImageRefs, id string, next sessionImageRefs, candidates map[rootImage]struct{}) {
+func updateSessionImageRefs(index map[string]ImageRefs, id string, next ImageRefs, candidates map[RootImage]struct{}) {
 	previous := index[id]
 	if !slices.Equal(previous.Hashes, next.Hashes) || previous.RootID != next.RootID {
 		for _, hash := range previous.Hashes {
-			candidates[rootImage{previous.RootID, hash}] = struct{}{}
+			candidates[RootImage{previous.RootID, hash}] = struct{}{}
 		}
 	}
 	if len(next.Hashes)+len(next.Attachments)+len(next.Queued) == 0 {
@@ -322,17 +322,17 @@ func updateSessionImageRefs(index map[string]sessionImageRefs, id string, next s
 
 // Only a blob we wrote or an indexed predecessor is eligible. Produce stable
 // index bytes regardless of the order in which sessions were saved.
-func unreferencedImages(index map[string]sessionImageRefs, candidates map[rootImage]struct{}) []rootImage {
+func unreferencedImages(index map[string]ImageRefs, candidates map[RootImage]struct{}) []RootImage {
 	if len(candidates) == 0 {
 		return nil
 	}
 	unused := maps.Clone(candidates)
 	for _, refs := range index {
 		for _, hash := range refs.Hashes {
-			delete(unused, rootImage{refs.RootID, hash})
+			delete(unused, RootImage{refs.RootID, hash})
 		}
 	}
-	return slices.SortedFunc(maps.Keys(unused), func(a, b rootImage) int {
+	return slices.SortedFunc(maps.Keys(unused), func(a, b RootImage) int {
 		if a.RootID != b.RootID {
 			return strings.Compare(a.RootID, b.RootID)
 		}
@@ -342,8 +342,8 @@ func unreferencedImages(index map[string]sessionImageRefs, candidates map[rootIm
 
 // Run under the persistence transaction or before the engine starts. Keep an
 // offline root's candidates for another attempt, across restarts if necessary.
-func (e *Engine) collectSessionImages(unused []rootImage) []rootImage {
-	var pending []rootImage
+func (e *Repository) collectSessionImages(unused []RootImage) []RootImage {
+	var pending []RootImage
 	var store sessionImageStore
 	var openErr error
 	defer store.close()
@@ -371,13 +371,13 @@ func (e *Engine) collectSessionImages(unused []rootImage) []rootImage {
 	return pending
 }
 
-func (e *Engine) resolveDiskImages(rootID string, disk *sessionDisk) error {
+func (e *Repository) ResolveImages(rootID string, disk *Record) error {
 	reader := sessionImageReader{sessionImageStore: sessionImageStore{storage: e.storage, rootID: rootID}}
 	defer reader.close()
 	return disk.mapImages(reader.resolve)
 }
 
-func (e *Engine) cleanDeletedSessionImages(gate sync.Locker, rootID string, hashes []string) bool {
+func (e *Repository) CleanImages(gate sync.Locker, rootID string, hashes []string) bool {
 	if len(hashes) == 0 {
 		return true
 	}
@@ -393,7 +393,7 @@ func (e *Engine) cleanDeletedSessionImages(gate sync.Locker, rootID string, hash
 		if err == nil {
 			gate.Lock()
 			referenced := false
-			for _, refs := range e.sessionImages {
+			for _, refs := range e.Images {
 				if refs.RootID == rootID && slices.Contains(refs.Hashes, hash) {
 					referenced = true
 					break

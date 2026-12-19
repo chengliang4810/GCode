@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	sessions "gcode/internal/session"
+	sessionstore "gcode/internal/session/store"
 	"os"
 	"path/filepath"
 	"slices"
@@ -187,7 +188,7 @@ func (e *Engine) RetrySessionStorage(ctx context.Context, command contracts.Retr
 		return err
 	}
 	return e.mutate(ctx, mutationScope{sessionID: command.SessionID}, func(tx *mutation) error {
-		if err := e.ensureSessionDataLocked(command.SessionID); err != nil {
+		if err := e.journal.EnsureLoaded(command.SessionID); err != nil {
 			return err
 		}
 		tx.afterCommit = func() {
@@ -283,7 +284,7 @@ func (e *Engine) DeleteGroup(ctx context.Context, command contracts.DeleteGroup)
 		memberSet := make(map[string]struct{}, len(memberIDs))
 		for _, sessionID := range memberIDs {
 			memberSet[sessionID] = struct{}{}
-			if err := e.ensureSessionDataLocked(sessionID); err != nil {
+			if err := e.journal.EnsureLoaded(sessionID); err != nil {
 				return err
 			}
 		}
@@ -293,7 +294,7 @@ func (e *Engine) DeleteGroup(ctx context.Context, command contracts.DeleteGroup)
 			if _, ok := memberSet[e.state.Sessions[i].ID]; ok {
 				e.state.Sessions[i].GroupID = ""
 				e.state.Sessions[i].GroupOrder = 0
-				e.markSessionDirtyLocked(e.state.Sessions[i].ID)
+				e.journal.MarkDirty(e.state.Sessions[i].ID)
 			}
 		}
 		return tx.commit(contracts.Event{Kind: contracts.EventSessionGroupsChanged})
@@ -338,14 +339,14 @@ func (e *Engine) newSessionLocked(projectID, title, rootID string) (contracts.Se
 			return contracts.Session{}, errors.New("project not found")
 		}
 	}
-	sessionID, root, err := e.reserveSessionLocked(rootID)
+	sessionID, root, err := e.journal.Reserve(rootID)
 	if err != nil {
 		return contracts.Session{}, err
 	}
 	attached := false
 	defer func() {
 		if !attached {
-			e.releaseEmptySessionDirectories(contracts.Session{ID: sessionID, StorageRootID: rootID, CWD: cwd})
+			e.journal.ReleaseEmpty(contracts.Session{ID: sessionID, StorageRootID: rootID, CWD: cwd})
 		}
 	}()
 	if projectID == "" {
@@ -357,7 +358,7 @@ func (e *Engine) newSessionLocked(projectID, title, rootID string) (contracts.Se
 		if err := storage.MkdirRoot(handle, "workspaces", 0700); err != nil && !errors.Is(err, os.ErrExist) {
 			return contracts.Session{}, err
 		}
-		workspace, err := openRealDirectory(handle, "workspaces")
+		workspace, err := sessionstore.OpenRealDirectory(handle, "workspaces")
 		if err != nil {
 			return contracts.Session{}, err
 		}
@@ -380,9 +381,9 @@ func (e *Engine) newSessionLocked(projectID, title, rootID string) (contracts.Se
 	// position:"head" 表达同一件事（见 patch.go 的 patchEntryOpKinds），
 	// 两边顺序因此逐字段相等。
 	e.state.Sessions = append([]contracts.Session{session}, e.state.Sessions...)
-	e.transcripts[session.ID] = &sessions.Transcript{}
+	e.journal.Transcripts[session.ID] = &sessions.Transcript{}
 	e.state.Messages[session.ID] = []contracts.Message{}
-	e.markSessionDirtyLocked(session.ID)
+	e.journal.MarkDirty(session.ID)
 	attached = true
 	return session, nil
 }

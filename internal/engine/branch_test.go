@@ -36,7 +36,7 @@ func TestBranchCopiesTranscriptAsTopLevelConversation(t *testing.T) {
 	parent.SubagentType, parent.RunningSubagents, parent.LastOutcome = "Explore", 2, "completed"
 	core.state.Sessions[0] = parent
 	const todoArgs = `{"plan":[{"step":"Parent task","status":"in_progress"}]}`
-	core.transcripts[parent.ID].History = []model.Message{
+	core.journal.Transcripts[parent.ID].History = []model.Message{
 		{Role: "user", Text: "parent request", UserInput: true, InputIDs: []string{"parent-input"}},
 		{Role: "assistant", Calls: []model.Call{
 			{ID: "Parent_Todo", Name: "update_plan", Arguments: todoArgs},
@@ -46,7 +46,7 @@ func TestBranchCopiesTranscriptAsTopLevelConversation(t *testing.T) {
 		{Role: "tool", CallID: "Stable_Call", Text: "parent proof"},
 		{Role: "assistant", Text: "parent answer"},
 	}
-	core.transcripts[parent.ID].Context = model.CloneMessages(core.transcripts[parent.ID].History)
+	core.journal.Transcripts[parent.ID].Context = model.CloneMessages(core.journal.Transcripts[parent.ID].History)
 	core.state.Messages[parent.ID] = []contracts.Message{{ID: "parent-display", SessionID: parent.ID, Role: "assistant",
 		Blocks: []contracts.Block{
 			{ID: "Parent_Todo", Kind: "tool", Tool: &contracts.ToolCall{ID: "Parent_Todo", Name: "update_plan", Status: "completed", Args: todoArgs}},
@@ -78,12 +78,12 @@ func TestBranchCopiesTranscriptAsTopLevelConversation(t *testing.T) {
 	if branch.CWD != parent.CWD || branch.ProjectID != parent.ProjectID || branch.ModelID != parent.ModelID {
 		t.Fatalf("branch did not inherit its workspace and model: %+v", branch)
 	}
-	history := core.transcripts[branch.ID].History
+	history := core.journal.Transcripts[branch.ID].History
 	if len(history) != 4 || len(history[1].Calls) != 1 || history[1].Calls[0].ID != "Stable_Call" ||
-		history[2].CallID != "Stable_Call" || !reflect.DeepEqual(core.transcripts[branch.ID].Context, history) {
+		history[2].CallID != "Stable_Call" || !reflect.DeepEqual(core.journal.Transcripts[branch.ID].Context, history) {
 		t.Fatalf("branch model history did not retain just the non-todo exchange: %+v", history)
 	}
-	if len(core.transcripts[parent.ID].History) != 5 || len(todoLists(snapshot.Messages[parent.ID])) != 1 {
+	if len(core.journal.Transcripts[parent.ID].History) != 5 || len(todoLists(snapshot.Messages[parent.ID])) != 1 {
 		t.Fatal("copying the branch changed the parent's todo records")
 	}
 	messages := snapshot.Messages[branch.ID]

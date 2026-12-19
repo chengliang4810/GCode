@@ -16,10 +16,10 @@ func TestRunningConversationFlushesWithoutAnotherMessage(t *testing.T) {
 		core.mu.Unlock()
 		t.Fatal(err)
 	}
-	before := core.sessionRecords[session.ID]
+	before := core.journal.Records[session.ID]
 	core.runs[session.ID] = &activeRun{Execution: testExecution(t)}
-	core.transcripts[session.ID].History = append(core.transcripts[session.ID].History, model.Message{Role: "user", Text: "pending while tool waits"})
-	core.markSessionDirtyLocked(session.ID)
+	core.journal.Transcripts[session.ID].History = append(core.journal.Transcripts[session.ID].History, model.Message{Role: "user", Text: "pending while tool waits"})
+	core.journal.MarkDirty(session.ID)
 	core.mu.Unlock()
 	defer func() {
 		core.mu.Lock()
@@ -36,8 +36,8 @@ func TestRunningConversationFlushesWithoutAnotherMessage(t *testing.T) {
 			t.Fatal("quiet running conversation was not persisted")
 		case <-poll.C:
 			core.mu.Lock()
-			record := core.sessionRecords[session.ID]
-			saved, err := core.readSessionDisk(session, record)
+			record := core.journal.Records[session.ID]
+			saved, err := core.journal.Read(session, record)
 			core.mu.Unlock()
 			if record != before && err == nil && len(saved.History) == 1 && saved.History[0].Text == "pending while tool waits" {
 				return

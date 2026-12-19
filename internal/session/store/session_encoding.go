@@ -1,4 +1,4 @@
-package engine
+package store
 
 import (
 	"encoding/json"
@@ -29,7 +29,7 @@ type journalNavigation struct {
 }
 
 const sessionEncodingLimit = 16 << 20
-const sessionEncodingSlots = 4
+const CacheCapacity = 4
 const sessionEncodingEntries = 4096
 
 type encodedMessage[T any] struct {
@@ -64,7 +64,7 @@ func (s *sessionEncodingStore) session(id string) *sessionEncoding {
 		entry.used = s.clock
 		return entry
 	}
-	if len(s.sessions) >= sessionEncodingSlots {
+	if len(s.sessions) >= CacheCapacity {
 		var oldest string
 		var stamp uint64 = ^uint64(0)
 		for id, entry := range s.sessions {
@@ -79,14 +79,14 @@ func (s *sessionEncodingStore) session(id string) *sessionEncoding {
 	return entry
 }
 
-func (e *Engine) recordEncoding(id string) *sessionEncoding {
-	if e.performance.encoding == nil {
-		e.performance.encoding = &sessionEncodingStore{}
+func (e *Repository) recordEncoding(id string) *sessionEncoding {
+	if e.encoding == nil {
+		e.encoding = &sessionEncodingStore{}
 	}
-	return e.performance.encoding.session(id)
+	return e.encoding.session(id)
 }
 
-func (e *Engine) encodeSessionJournal(disk sessionDisk, prior tree.Revision, fork journalFork, nodeID string) (*tree.Batch, tree.Revision, error) {
+func (e *Repository) encodeSessionJournal(disk Record, prior tree.Revision, fork journalFork, nodeID string) (*tree.Batch, tree.Revision, error) {
 	cache := e.recordEncoding(disk.SessionID)
 	disk.packChangeTexts()
 	tail := 0
@@ -186,12 +186,12 @@ func (cache *encodedMessages[T]) encode(enc *sessionEncoder, owner *sessionEncod
 	enc.batch.Set(kind, rows)
 }
 
-func restoreJournal(j *tree.Journal, head string) (sessionDisk, tree.Revision, error) {
+func RestoreJournal(j *tree.Journal, head string) (Record, tree.Revision, error) {
 	rows, rev, err := j.Project(head)
 	if err != nil {
-		return sessionDisk{}, tree.Revision{}, err
+		return Record{}, tree.Revision{}, err
 	}
-	d := sessionDisk{SessionID: j.Header.ID, RootID: j.Header.RootID}
+	d := Record{SessionID: j.Header.ID, RootID: j.Header.RootID}
 	var tail int
 	dec := sessionDecoder{rows: rows}
 	dec.scalar("session_info", &d.Session)
@@ -208,23 +208,23 @@ func restoreJournal(j *tree.Journal, head string) (sessionDisk, tree.Revision, e
 	decodeRows(&dec, "queue", &d.Queue)
 	decodeRows(&dec, "terminal", &d.Terminals)
 	if dec.err != nil {
-		return sessionDisk{}, tree.Revision{}, dec.err
+		return Record{}, tree.Revision{}, dec.err
 	}
 	if len(rows) != 0 {
-		return sessionDisk{}, tree.Revision{}, errors.New("unknown session journal record")
+		return Record{}, tree.Revision{}, errors.New("unknown session journal record")
 	}
 	if d.Session.ID != d.SessionID || d.Session.StorageRootID != d.RootID {
-		return sessionDisk{}, tree.Revision{}, errors.New("conversation storage identity does not match its index")
+		return Record{}, tree.Revision{}, errors.New("conversation storage identity does not match its index")
 	}
 	if tail < 0 || tail > len(d.History) {
-		return sessionDisk{}, tree.Revision{}, errors.New("invalid session context reference")
+		return Record{}, tree.Revision{}, errors.New("invalid session context reference")
 	}
 	if tail > 0 {
 		d.Context = append(d.Context, model.CloneMessages(d.History[len(d.History)-tail:])...)
 	}
 	d.shareMessageText()
 	if err := d.unpackChangeTexts(); err != nil {
-		return sessionDisk{}, tree.Revision{}, err
+		return Record{}, tree.Revision{}, err
 	}
 	return d, rev, nil
 }
@@ -266,7 +266,7 @@ func decodeRows[T any](d *sessionDecoder, kind string, dst *[]T) {
 
 // JSON decoding gives display, history and context separate copies of the
 // same text. Share only immutable strings, and discard the lookup on return.
-func (disk *sessionDisk) shareMessageText() {
+func (disk *Record) shareMessageText() {
 	seen := make(map[string]string)
 	share := func(text *string) {
 		if len(*text) < 256 {
@@ -370,30 +370,30 @@ func ownedEncodingBytes(v reflect.Value, seen map[uintptr]bool) int {
 	return 0
 }
 
-func (e *Engine) navigateJournal(sessionID, nodeID string, revision tree.Revision) func() {
+func (e *Repository) Navigate(sessionID, nodeID string, revision tree.Revision) func() {
 	e.recordEncoding(sessionID)
-	encoding := e.performance.encoding
+	encoding := e.encoding
 	if encoding.navigation == nil {
 		encoding.navigation = make(map[string]journalNavigation)
 	}
 	encoding.navigation[sessionID] = journalNavigation{nodeID: nodeID, revision: revision}
 	return func() { delete(encoding.navigation, sessionID) }
 }
-func (e *Engine) forkJournal(sessionID, parentID, nodeID string) {
+func (e *Repository) Fork(sessionID, parentID, nodeID string) {
 	e.recordEncoding(sessionID)
-	store := e.performance.encoding
+	store := e.encoding
 	if store.forks == nil {
 		store.forks = make(map[string]journalFork)
 	}
 	store.forks[sessionID] = journalFork{parentID, nodeID}
 }
-func (e *Engine) evictJournal(sessionID string) {
-	if enc := e.performance.encoding; enc != nil {
+func (e *Repository) Evict(sessionID string) {
+	if enc := e.encoding; enc != nil {
 		delete(enc.sessions, sessionID)
 		delete(enc.forks, sessionID)
 		delete(enc.navigation, sessionID)
 	}
 }
-func (e *Engine) journalCached(sessionID string) bool {
-	return e.performance.encoding != nil && e.performance.encoding.sessions[sessionID] != nil
+func (e *Repository) Cached(sessionID string) bool {
+	return e.encoding != nil && e.encoding.sessions[sessionID] != nil
 }

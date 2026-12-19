@@ -45,8 +45,8 @@ func (e *Engine) enqueueTaskResultLocked(sessionID string, scope goalScope, sour
 	if e.state.Sessions[idx].ManagedExecution() && e.runs[sessionID] == nil {
 		return false
 	}
-	if err := e.ensureSessionDataLocked(sessionID); err != nil {
-		e.sessionLogf(e.state.Sessions[idx], "task notification unavailable: %v", err)
+	if err := e.journal.EnsureLoaded(sessionID); err != nil {
+		e.journal.Logf(e.state.Sessions[idx], "task notification unavailable: %v", err)
 		return false
 	}
 	row := contracts.QueuedMessage{ID: source + "-result-" + taskID, SessionID: sessionID, Source: source, Delivery: contracts.DeliverySteer, Text: text, CreatedAt: time.Now()}
@@ -55,14 +55,14 @@ func (e *Engine) enqueueTaskResultLocked(sessionID string, scope goalScope, sour
 	} else {
 		e.state.Queue = append(e.state.Queue, row)
 	}
-	e.markSessionDirtyLocked(sessionID)
+	e.journal.MarkDirty(sessionID)
 	return true
 }
 
 func (e *Engine) consumeNotificationLocked(sessionID, id string) {
 	if i := e.queuedIndexLocked(id, sessionID); i >= 0 {
 		e.state.Queue = slices.Delete(e.state.Queue, i, i+1)
-		e.markSessionDirtyLocked(sessionID)
+		e.journal.MarkDirty(sessionID)
 	}
 }
 

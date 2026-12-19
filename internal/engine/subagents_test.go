@@ -369,7 +369,7 @@ func TestSubagentRestartAndForkRebuildExecutionState(t *testing.T) {
 	}
 	core.mu.Lock()
 	parent := newTestSession(t, core, "", "Parent")
-	childID, _, err := core.reserveSessionLocked(parent.StorageRootID)
+	childID, _, err := core.journal.Reserve(parent.StorageRootID)
 	if err != nil {
 		core.mu.Unlock()
 		t.Fatal(err)
@@ -378,8 +378,8 @@ func TestSubagentRestartAndForkRebuildExecutionState(t *testing.T) {
 	child.ID, child.SubagentType, child.ParentSessionID = childID, "Explore", parent.ID
 	child.Status = contracts.Working
 	core.state.Sessions = append(core.state.Sessions, child)
-	core.transcripts[child.ID] = &sessions.Transcript{}
-	core.transcripts[child.ID].History, core.transcripts[child.ID].Context = []model.Message{}, []model.Message{}
+	core.journal.Transcripts[child.ID] = &sessions.Transcript{}
+	core.journal.Transcripts[child.ID].History, core.journal.Transcripts[child.ID].Context = []model.Message{}, []model.Message{}
 	core.state.Messages[child.ID] = []contracts.Message{}
 	core.state.Sessions[0].RunningSubagents = 1
 	core.state.Messages[parent.ID] = []contracts.Message{{
@@ -390,7 +390,7 @@ func TestSubagentRestartAndForkRebuildExecutionState(t *testing.T) {
 		}},
 	}}
 	core.state.Runs = append(core.state.Runs, contracts.Run{ID: "saved-run", SessionID: child.ID, Status: "running"})
-	core.markSessionDirtyLocked(parent.ID, child.ID)
+	core.journal.MarkDirty(parent.ID, child.ID)
 	if err = core.persistLocked(); err != nil {
 		t.Fatal(err)
 	}
@@ -475,7 +475,7 @@ func TestSubagentStartupFailureDoesNotLeaveAnOrphanRun(t *testing.T) {
 	if len(core.state.Runs) != 0 || len(core.state.Sessions) != 1 || len(core.runs) != 1 {
 		t.Fatalf("failed startup left an orphan execution: runs=%+v sessions=%+v", core.state.Runs, core.state.Sessions)
 	}
-	if len(core.transcripts) != 1 || !core.transcripts.Loaded(parent.ID) {
+	if len(core.journal.Transcripts) != 1 || !core.journal.Transcripts.Loaded(parent.ID) {
 		t.Fatal("failed startup left an orphan loaded-session identity")
 	}
 	entries, err := os.ReadDir(filepath.Join(core.storage.Directory(), "sessions"))

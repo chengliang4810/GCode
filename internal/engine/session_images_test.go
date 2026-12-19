@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	sessionstore "gcode/internal/session/store"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -53,12 +54,12 @@ func TestSessionImagesShareWithinRootAndCopyAcrossRoots(t *testing.T) {
 	oldRoot := core.storage.Directory()
 	visible := []byte("prepared image pixels")
 	core.mu.Lock()
-	if err := core.ensureSessionDataLocked(parent.ID); err != nil {
+	if err := core.journal.EnsureLoaded(parent.ID); err != nil {
 		core.mu.Unlock()
 		t.Fatal(err)
 	}
-	core.transcripts[parent.ID].History = []model.Message{{Role: "user", Text: "read image", UserInput: true, Images: []model.Image{imageFixture(visible)}}}
-	core.transcripts[parent.ID].Context = model.CloneMessages(core.transcripts[parent.ID].History)
+	core.journal.Transcripts[parent.ID].History = []model.Message{{Role: "user", Text: "read image", UserInput: true, Images: []model.Image{imageFixture(visible)}}}
+	core.journal.Transcripts[parent.ID].Context = model.CloneMessages(core.journal.Transcripts[parent.ID].History)
 	err := core.persistLocked(parent.ID)
 	core.mu.Unlock()
 	if err != nil {
@@ -104,11 +105,11 @@ func TestSessionImagesShareWithinRootAndCopyAcrossRoots(t *testing.T) {
 		t.Fatal(err)
 	}
 	core = openStorageTestCore(t, home)
-	disk, err := core.readSessionDisk(child, core.sessionRecords[child.ID])
+	disk, err := core.journal.Read(child, core.journal.Records[child.ID])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := core.resolveDiskImages(child.StorageRootID, &disk); err != nil {
+	if err := core.journal.ResolveImages(child.StorageRootID, &disk); err != nil {
 		t.Fatal(err)
 	}
 	if !disk.History[0].Images[0].Equal(imageFixture(visible)) || !disk.Context[0].Images[0].Equal(imageFixture(visible)) {
@@ -125,19 +126,19 @@ func TestSessionImageIndexFailurePreservesCommittedObjects(t *testing.T) {
 	session := core.state.Sessions[0]
 	core.mu.Lock()
 	defer core.mu.Unlock()
-	if err := core.ensureSessionDataLocked(session.ID); err != nil {
+	if err := core.journal.EnsureLoaded(session.ID); err != nil {
 		t.Fatal(err)
 	}
 	save := func(raw []byte) error {
-		core.transcripts[session.ID].History = []model.Message{{Role: "user", Images: []model.Image{imageFixture(raw)}}}
-		core.transcripts[session.ID].Context = model.CloneMessages(core.transcripts[session.ID].History)
+		core.journal.Transcripts[session.ID].History = []model.Message{{Role: "user", Images: []model.Image{imageFixture(raw)}}}
+		core.journal.Transcripts[session.ID].Context = model.CloneMessages(core.journal.Transcripts[session.ID].History)
 		return core.persistLocked(session.ID)
 	}
 	a, b := []byte("old"), []byte("new")
 	if err := save(a); err != nil {
 		t.Fatal(err)
 	}
-	record := core.sessionRecords[session.ID]
+	record := core.journal.Records[session.ID]
 	indexPath := filepath.Join(core.storage.ConfigDirectory(), "engine.json")
 	if err := os.Rename(indexPath, indexPath+".saved"); err != nil {
 		t.Fatal(err)
@@ -148,7 +149,7 @@ func TestSessionImageIndexFailurePreservesCommittedObjects(t *testing.T) {
 	if err := save(b); err == nil {
 		t.Fatal("index failure was accepted")
 	}
-	if core.sessionRecords[session.ID] != record || !slices.Equal(core.sessionImages[session.ID].Hashes, []string{filepath.Base(imageObjectPath("", a))}) {
+	if core.journal.Records[session.ID] != record || !slices.Equal(core.journal.Images[session.ID].Hashes, []string{filepath.Base(imageObjectPath("", a))}) {
 		t.Fatal("failed transaction advanced the record or its image references")
 	}
 	requireStoredBytes(t, core.storage.Directory(), a)
@@ -176,14 +177,14 @@ func TestSessionImageCommitProtectsConcurrentLastRelease(t *testing.T) {
 	core.mu.Lock()
 	parent := newTestSession(t, core, "", "first owner")
 	raw := []byte("shared while committing")
-	core.transcripts[parent.ID].History = []model.Message{{Role: "user", Images: []model.Image{imageFixture(raw)}}}
+	core.journal.Transcripts[parent.ID].History = []model.Message{{Role: "user", Images: []model.Image{imageFixture(raw)}}}
 	if err := core.persistLocked(parent.ID); err != nil {
 		core.mu.Unlock()
 		t.Fatal(err)
 	}
 	child := newTestSession(t, core, "", "next owner")
-	hash := core.sessionImages[parent.ID].Hashes[0]
-	core.transcripts[child.ID].History = []model.Message{{Role: "user", Images: []model.Image{{MIME: "image/png", BlobSHA256: hash, BlobSize: int64(len(raw))}}}}
+	hash := core.journal.Images[parent.ID].Hashes[0]
+	core.journal.Transcripts[child.ID].History = []model.Message{{Role: "user", Images: []model.Image{{MIME: "image/png", BlobSHA256: hash, BlobSize: int64(len(raw))}}}}
 	writing, deleting := make(chan struct{}), make(chan struct{})
 	deleted := make(chan error, 1)
 	go func() {
@@ -229,13 +230,13 @@ func TestSessionImageDamageKeepsTranscriptReadableAndStopsModel(t *testing.T) {
 			id := core.state.Sessions[0].ID
 			raw := []byte("prepared bytes")
 			core.mu.Lock()
-			if err := core.ensureSessionDataLocked(id); err != nil {
+			if err := core.journal.EnsureLoaded(id); err != nil {
 				core.mu.Unlock()
 				t.Fatal(err)
 			}
 			core.appendUserLocked(id, "readable history")
-			core.transcripts[id].History = []model.Message{{Role: "user", Text: "readable history", Images: []model.Image{imageFixture(raw)}}}
-			core.transcripts[id].Context = model.CloneMessages(core.transcripts[id].History)
+			core.journal.Transcripts[id].History = []model.Message{{Role: "user", Text: "readable history", Images: []model.Image{imageFixture(raw)}}}
+			core.journal.Transcripts[id].Context = model.CloneMessages(core.journal.Transcripts[id].History)
 			err := core.persistLocked(id)
 			core.mu.Unlock()
 			if err != nil {
@@ -287,7 +288,7 @@ func TestSessionImageCleanupResumesAfterRootReturns(t *testing.T) {
 	core.mu.Lock()
 	session := newTestSession(t, core, "", "offline")
 	pixels := []byte("old root image")
-	core.transcripts[session.ID].History = []model.Message{{Role: "user", Images: []model.Image{imageFixture(pixels)}}}
+	core.journal.Transcripts[session.ID].History = []model.Message{{Role: "user", Images: []model.Image{imageFixture(pixels)}}}
 	err := core.persistLocked(session.ID)
 	core.mu.Unlock()
 	if err != nil {
@@ -317,7 +318,7 @@ func TestSessionImageCleanupResumesAfterRootReturns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var committed diskState
+	var committed sessionstore.Index
 	if err := json.Unmarshal(index, &committed); err != nil {
 		t.Fatal(err)
 	}

@@ -46,7 +46,7 @@ func TestAttachmentReleaseRetainsUnloadedHistoryUntilConversationDeletion(t *tes
 	}
 	session := core.state.Sessions[0]
 	core.mu.Lock()
-	if err := core.ensureSessionDataLocked(session.ID); err != nil {
+	if err := core.journal.EnsureLoaded(session.ID); err != nil {
 		core.mu.Unlock()
 		t.Fatal(err)
 	}

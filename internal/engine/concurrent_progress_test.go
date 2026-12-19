@@ -92,11 +92,11 @@ func TestOneSessionStreamsDuringAnotherSessionSave(t *testing.T) {
 		defer core.mu.Unlock()
 		err := core.holdPersistenceLocked(saving.ID, true, started, release)
 		if err == nil {
-			if _, dirty := core.sessionDirty[active.ID]; !dirty {
+			if _, dirty := core.journal.Dirty[active.ID]; !dirty {
 				saved <- fmt.Errorf("newer text lost its pending write")
 				return
 			}
-			disk, readErr := core.readSessionDisk(active, core.sessionRecords[active.ID])
+			disk, readErr := core.journal.Read(active, core.journal.Records[active.ID])
 			err = readErr
 			if err == nil && lastReplyText(disk.Messages) != "first" {
 				err = fmt.Errorf("in-flight save mixed revisions: %q", lastReplyText(disk.Messages))

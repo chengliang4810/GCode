@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	sessions "gcode/internal/session"
+	sessionstore "gcode/internal/session/store"
 	"slices"
 	"strings"
 	"time"
@@ -18,7 +19,7 @@ func (e *Engine) sideChatSnapshotLocked(parentID string) ([]model.Message, []mod
 	if run := e.runs[parentID]; run != nil && !run.compacting {
 		return run.sideChat.SideChat()
 	}
-	return e.transcripts[parentID].SideChat()
+	return e.journal.Transcripts[parentID].SideChat()
 }
 
 func (e *Engine) ForkSessionNode(ctx context.Context, request tree.Fork) (string, error) {
@@ -35,9 +36,9 @@ func (e *Engine) ForkSessionNode(ctx context.Context, request tree.Fork) (string
 		if session.CreationRequestID != request.RequestID {
 			continue
 		}
-		record := e.sessionRecords[session.ID]
+		record := e.journal.Records[session.ID]
 		if err := e.withStateUnlocked(false, func() error {
-			doc, _, err := e.readSessionJournal(session, record)
+			doc, _, err := e.journal.ReadJournal(session, record)
 			if err != nil {
 				return err
 			}
@@ -50,7 +51,7 @@ func (e *Engine) ForkSessionNode(ctx context.Context, request tree.Fork) (string
 		}
 		return session.ID, nil
 	}
-	if err := e.ensureSessionDataLocked(request.SessionID); err != nil {
+	if err := e.journal.EnsureLoaded(request.SessionID); err != nil {
 		return "", err
 	}
 	parent := e.state.Sessions[e.state.SessionIndex(request.SessionID)]
@@ -75,7 +76,7 @@ func (e *Engine) ForkSessionNode(ctx context.Context, request tree.Fork) (string
 
 func (e *Engine) newForkLocked(parent contracts.Session, requestID, title string, side bool, checkout *checkoutResult, nodeID string) (contracts.Session, error) {
 	rootID := e.storage.ActiveRootID()
-	sessionID, _, err := e.reserveSessionLocked(rootID)
+	sessionID, _, err := e.journal.Reserve(rootID)
 	if err != nil {
 		return contracts.Session{}, err
 	}
@@ -103,7 +104,7 @@ func (e *Engine) newForkLocked(parent contracts.Session, requestID, title string
 		session.SourceContext, session.WorktreeMissing = checkout.source, false
 	}
 	e.state.Sessions = append([]contracts.Session{session}, e.state.Sessions...)
-	e.transcripts[session.ID] = &sessions.Transcript{}
+	e.journal.Transcripts[session.ID] = &sessions.Transcript{}
 	if err := e.forkSessionLocked(parent, session, nodeID); err != nil {
 		e.discardForkLocked(session)
 		return contracts.Session{}, err
@@ -112,7 +113,7 @@ func (e *Engine) newForkLocked(parent contracts.Session, requestID, title string
 		checkout.accepted = true
 		e.applyGitProjectLocked(session.ProjectID, checkout.repo)
 	}
-	e.markSessionDirtyLocked(session.ID)
+	e.journal.MarkDirty(session.ID)
 	return session, nil
 }
 
@@ -120,14 +121,14 @@ func (e *Engine) discardForkLocked(session contracts.Session) {
 	index := e.state.SessionIndex(session.ID)
 	e.evictSessionLocked(session.ID)
 	e.state.Sessions = slices.Delete(e.state.Sessions, index, index+1)
-	delete(e.sessionDirty, session.ID)
-	e.releaseEmptySessionDirectories(session)
+	delete(e.journal.Dirty, session.ID)
+	e.journal.ReleaseEmpty(session)
 }
 
 func (e *Engine) forkSessionLocked(parent, session contracts.Session, nodeID string) error {
 	messages := e.state.Messages[parent.ID]
-	history, execution := e.transcripts[parent.ID].History, e.transcripts[parent.ID].Context
-	prompt := e.transcripts[parent.ID].Prompt
+	history, execution := e.journal.Transcripts[parent.ID].History, e.journal.Transcripts[parent.ID].Context
+	prompt := e.journal.Transcripts[parent.ID].Prompt
 	if nodeID != "" {
 		disk, _, err := e.selectedSessionLocked(parent, nodeID)
 		if err != nil {
@@ -135,7 +136,7 @@ func (e *Engine) forkSessionLocked(parent, session contracts.Session, nodeID str
 		}
 		messages, history, execution, prompt = disk.Messages, disk.History, disk.Context, disk.Prompt
 	}
-	e.transcripts[session.ID].Prompt = model.ClonePrompt(prompt)
+	e.journal.Transcripts[session.ID].Prompt = model.ClonePrompt(prompt)
 	if session.SideChat {
 		if nodeID != "" {
 			history, execution = sessions.ParentContext(history), sessions.ParentContext(execution)
@@ -165,7 +166,7 @@ func (e *Engine) forkSessionLocked(parent, session contracts.Session, nodeID str
 		e.state.Messages[session.ID] = branch
 		history, execution = branchHistory(history, ids), branchHistory(execution, ids)
 	}
-	e.transcripts[session.ID].History, e.transcripts[session.ID].Context = history, execution
+	e.journal.Transcripts[session.ID].History, e.journal.Transcripts[session.ID].Context = history, execution
 	if session.StorageRootID != parent.StorageRootID {
 		if err := e.copyBranchImagesLocked(session.ID, parent.StorageRootID); err != nil {
 			return err
@@ -174,7 +175,7 @@ func (e *Engine) forkSessionLocked(parent, session contracts.Session, nodeID str
 	if nodeID == "" && len(messages) > 0 {
 		nodeID = messages[len(messages)-1].ID
 	}
-	e.forkJournal(session.ID, parent.ID, nodeID)
+	e.journal.Fork(session.ID, parent.ID, nodeID)
 	return nil
 }
 
@@ -191,13 +192,13 @@ func branchHistory(source []model.Message, ids map[string]string) []model.Messag
 }
 
 func (e *Engine) copyBranchImagesLocked(sessionID, sourceRoot string) error {
-	disk := sessionDisk{History: e.transcripts[sessionID].History, Context: e.transcripts[sessionID].Context}
+	disk := sessionstore.Record{History: e.journal.Transcripts[sessionID].History, Context: e.journal.Transcripts[sessionID].Context}
 	err := e.withStateUnlocked(false, func() error {
-		return e.resolveDiskImages(sourceRoot, &disk)
+		return e.journal.ResolveImages(sourceRoot, &disk)
 	})
 	if err != nil {
 		return err
 	}
-	e.transcripts[sessionID].History, e.transcripts[sessionID].Context = disk.History, disk.Context
+	e.journal.Transcripts[sessionID].History, e.journal.Transcripts[sessionID].Context = disk.History, disk.Context
 	return nil
 }

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	sessionstore "gcode/internal/session/store"
 	"os"
 	"path/filepath"
 	"slices"
@@ -294,7 +295,7 @@ func (e *Engine) gitCommand(ctx context.Context, command contracts.ChangeGitRef)
 				if session.ProjectID == project.ID && sameRecordedPath(session.CWD, project.Path) {
 					session.Branch = repo.branch
 					session.SourceContext = sourceContext(repo, session.CWD, session.WorktreeID)
-					e.markSessionDirtyLocked(session.ID)
+					e.journal.MarkDirty(session.ID)
 				}
 			}
 		}
@@ -601,7 +602,7 @@ func prepareCheckout(ctx context.Context, general contracts.GeneralSettings, pro
 		defer worktrees.Close()
 		var name string
 		for {
-			name = newShortID()
+			name = sessionstore.NewShortID()
 			checkout.cwd = filepath.Join(parent, name)
 			if err := worktrees.Mkdir(name, 0700); errors.Is(err, os.ErrExist) {
 				continue
@@ -734,7 +735,7 @@ func openWorktreeParent(dataDirectory, projectName string) (*os.Root, error) {
 	if err := root.Mkdir("worktrees", 0700); err != nil && !errors.Is(err, os.ErrExist) {
 		return nil, fmt.Errorf("create worktree parent: %w", err)
 	}
-	parent, err := openRealDirectory(root, "worktrees")
+	parent, err := sessionstore.OpenRealDirectory(root, "worktrees")
 	if err != nil {
 		return nil, fmt.Errorf("open worktree parent: %w", err)
 	}
@@ -742,7 +743,7 @@ func openWorktreeParent(dataDirectory, projectName string) (*os.Root, error) {
 	if err := parent.Mkdir(projectName, 0700); err != nil && !errors.Is(err, os.ErrExist) {
 		return nil, fmt.Errorf("create worktree project directory: %w", err)
 	}
-	folder, err := openRealDirectory(parent, projectName)
+	folder, err := sessionstore.OpenRealDirectory(parent, projectName)
 	if err != nil {
 		return nil, fmt.Errorf("open worktree project directory: %w", err)
 	}

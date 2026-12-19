@@ -23,7 +23,7 @@ func TestSessionCleanupRetriesOfflineUploadAfterForkDeletion(t *testing.T) {
 	submit(contracts.CreateSession{Name: "Original"})
 	id := core.state.Sessions[0].ID
 	core.mu.Lock()
-	err := core.ensureSessionDataLocked(id)
+	err := core.journal.EnsureLoaded(id)
 	if err == nil {
 		core.state.Messages[id] = []contracts.Message{{ID: "attached", Role: "user", SessionID: id, Blocks: []contracts.Block{{Kind: "attachment", Attachment: &item}}}}
 		err = core.persistLocked(id)
@@ -55,7 +55,7 @@ func TestSessionCleanupRetriesOfflineUploadAfterForkDeletion(t *testing.T) {
 	submit(contracts.DeleteSession{ID: fork.ID})
 	waitSessionCleanup(t, core)
 	core.mu.Lock()
-	pending := core.pendingSessionCleanup[fork.ID].Attachments[item.ID]
+	pending := core.journal.PendingCleanup[fork.ID].Attachments[item.ID]
 	core.mu.Unlock()
 	if pending != item.StorageRootID {
 		t.Fatal("cleanup lost ownership of the offline upload")
@@ -73,7 +73,7 @@ func TestSessionCleanupRetriesOfflineUploadAfterForkDeletion(t *testing.T) {
 	}
 	core.mu.Lock()
 	defer core.mu.Unlock()
-	if len(core.state.Attachments) != 0 || len(core.pendingSessionCleanup) != 0 {
+	if len(core.state.Attachments) != 0 || len(core.journal.PendingCleanup) != 0 {
 		t.Fatal("completed upload cleanup was not settled")
 	}
 }

@@ -49,8 +49,8 @@ func TestCacheStableToolOutputAndManualSummaryAcrossProtocols(t *testing.T) {
 			release := pinSessionView(t, core, session.ID)
 			defer release()
 			core.mu.Lock()
-			history := model.CloneMessages(core.transcripts[session.ID].Context)
-			prompt := model.ClonePrompt(core.transcripts[session.ID].Prompt)
+			history := model.CloneMessages(core.journal.Transcripts[session.ID].Context)
+			prompt := model.ClonePrompt(core.journal.Transcripts[session.ID].Prompt)
 			core.mu.Unlock()
 			var outputs []model.Message
 			for _, message := range history {

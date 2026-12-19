@@ -65,8 +65,8 @@ func (e *Engine) readLinkedSession(sourceID, targetID, cursor string) (sessionRe
 	// Use the live transcript if loaded. Reading a stored transcript must not
 	// resume it or install its runs, queue, and execution state into the host.
 	messages := e.state.Messages[targetID]
-	if !e.transcripts.Loaded(targetID) {
-		disk, err := e.readSessionDisk(e.state.Sessions[index], e.sessionRecords[targetID])
+	if !e.journal.Transcripts.Loaded(targetID) {
+		disk, err := e.journal.Read(e.state.Sessions[index], e.journal.Records[targetID])
 		if err != nil {
 			return sessionReadPage{}, err
 		}

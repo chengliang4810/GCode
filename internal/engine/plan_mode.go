@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	sessionstore "gcode/internal/session/store"
 	"os"
 	"slices"
 	"strings"
@@ -48,7 +49,7 @@ func (e *Engine) planCommandLocked(send *contracts.SendRequest) (bool, error) {
 }
 
 func (e *Engine) planSessionLocked(sessionID string, edit bool) (contracts.Session, error) {
-	if err := e.ensureSessionDataLocked(sessionID); err != nil {
+	if err := e.journal.EnsureLoaded(sessionID); err != nil {
 		return contracts.Session{}, err
 	}
 	s := e.state.Sessions[e.state.SessionIndex(sessionID)]
@@ -232,7 +233,7 @@ func (e *Engine) ConfirmPlan(ctx context.Context, sessionID, planID string) erro
 	}
 	index := e.state.SessionIndex(sessionID)
 	prior := session
-	beforeMessages, beforeHistory, beforeContext := e.state.Messages[sessionID], e.transcripts[sessionID].History, e.transcripts[sessionID].Context
+	beforeMessages, beforeHistory, beforeContext := e.state.Messages[sessionID], e.journal.Transcripts[sessionID].History, e.journal.Transcripts[sessionID].Context
 	session.PlanMode = false
 	e.state.Sessions[index] = session
 	instruction := "Implement the approved plan."
@@ -247,14 +248,14 @@ func (e *Engine) ConfirmPlan(ctx context.Context, sessionID, planID string) erro
 	e.appendTaskInputLocked(session, model.Message{Role: "user", UserInput: true, SourceText: text, Text: text, InputIDs: []string{message.ID}})
 	if err = e.startLocked(session, message.RequestID); err != nil {
 		e.state.Sessions[index] = prior
-		e.state.Messages[sessionID], e.transcripts[sessionID].History, e.transcripts[sessionID].Context = beforeMessages, beforeHistory, beforeContext
+		e.state.Messages[sessionID], e.journal.Transcripts[sessionID].History, e.journal.Transcripts[sessionID].Context = beforeMessages, beforeHistory, beforeContext
 		return err
 	}
 	return nil
 }
 
 func (e *Engine) openPlanFolder(session contracts.Session, create bool) (*os.Root, error) {
-	dir, err := e.openStoredSessionDirectory(session.StorageRootID, session.ID)
+	dir, err := e.journal.OpenDirectory(session.StorageRootID, session.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -264,7 +265,7 @@ func (e *Engine) openPlanFolder(session contracts.Session, create bool) (*os.Roo
 			return nil, err
 		}
 	}
-	return openRealDirectory(dir, "plans")
+	return sessionstore.OpenRealDirectory(dir, "plans")
 }
 
 func (e *Engine) savePlanLocked(session contracts.Session, markdown string) (contracts.PlanDocument, error) {
@@ -299,12 +300,12 @@ func (e *Engine) readPlanLocked(session contracts.Session, planID string) (contr
 }
 
 func (e *Engine) removeSessionPlans(session contracts.Session) error {
-	root, err := e.openStoredSessionDirectory(session.StorageRootID, session.ID)
+	root, err := e.journal.OpenDirectory(session.StorageRootID, session.ID)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	plans, err := openRealDirectory(root, "plans")
+	plans, err := sessionstore.OpenRealDirectory(root, "plans")
 	if err != nil {
 		return err
 	}

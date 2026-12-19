@@ -11,6 +11,7 @@ import (
 	"gcode/internal/modelcatalog"
 	"gcode/internal/profile"
 	sessions "gcode/internal/session"
+	sessionstore "gcode/internal/session/store"
 	"gcode/internal/storage"
 	"gcode/internal/terminalhost"
 	"log"
@@ -57,26 +58,17 @@ type activeRun struct {
 }
 
 type Engine struct {
-	mcpSessions           mcp.Manager
-	toolOutputRefs        map[string][]string
-	pendingSessionCleanup map[string]sessionCleanupRecord
-	sessionCleanup        []sessionCleanup
-	cleanupDone           chan struct{}
+	journal        sessionstore.Repository
+	mcpSessions    mcp.Manager
+	sessionCleanup []sessionCleanup
+	cleanupDone    chan struct{}
 
 	performance       enginePerformance
 	instructionsMu    sync.Mutex
 	mu                stateMutex
 	storage           *storage.Store
 	credentialPaths   []string
-	sessionDirty      map[string]struct{}
-	indexHash         [32]byte
-	indexHashKnown    bool
-	sessionRecords    map[string]string
-	sessionImages     map[string]sessionImageRefs
-	imageGarbage      []rootImage
-	persistErrors     []error
 	persistLiveRead   bool
-	transcripts       sessions.Transcripts
 	client            *model.Client
 	state             contracts.Snapshot
 	providers         []model.Provider
@@ -122,14 +114,6 @@ type Engine struct {
 	// catalogPending marks a refresh this engine started; the remote catalog
 	// reports loading until it settles.
 	catalogPending bool
-
-	// statisticsDirty marks usage projections that differ from the durable
-	// engine-statistics.json. Progress saves and commits during an active
-	// turn leave it pending; the next full commit outside a turn writes it.
-	statisticsDirty bool
-	// statisticsWrite is writer-local: this commit may rewrite the large
-	// statistics projection.
-	statisticsWrite bool
 }
 
 var _ contracts.Service = (*Engine)(nil)
@@ -144,6 +128,7 @@ func Open(options Options) (*Engine, error) {
 		client = model.NewClient()
 	}
 	e := &Engine{storage: options.Storage, client: client, runs: map[string]*activeRun{}, done: make(chan struct{}), terminals: map[string]*terminalhost.Session{}}
+	e.journal = sessionstore.New(e.storage, &e.state)
 	for _, path := range options.CredentialPaths {
 		if path == "" {
 			continue
@@ -186,7 +171,7 @@ func Open(options Options) (*Engine, error) {
 		return nil, err
 	}
 	e.state.Settings, e.providers = config.Settings, config.Providers
-	if err := e.loadPersistence(); err != nil {
+	if err := e.journal.Load(); err != nil {
 		return nil, err
 	}
 	for i := range e.state.Sessions {
@@ -195,7 +180,7 @@ func Open(options Options) (*Engine, error) {
 	if err := e.recoverAutomationsLocked(time.Now()); err != nil {
 		return nil, err
 	}
-	e.loadStandaloneTerminals()
+	e.journal.LoadStandaloneTerminals()
 	e.refreshProvidersLocked()
 	for i := range e.state.Terminals {
 		if e.state.Terminals[i].Status == "running" {
@@ -302,7 +287,7 @@ func (e *Engine) Snapshot(ctx context.Context, sessionIDs ...string) (contracts.
 	e.mu.view.Lock()
 	ready := e.persistLiveRead
 	for _, sessionID := range sessionIDs {
-		if e.state.SessionIndex(sessionID) >= 0 && !e.transcripts.Loaded(sessionID) {
+		if e.state.SessionIndex(sessionID) >= 0 && !e.journal.Transcripts.Loaded(sessionID) {
 			ready = false
 			break
 		}
@@ -417,7 +402,7 @@ func (e *Engine) shutdown() error {
 	// Flush available roots even when an unrelated historical disk vanished.
 	// Report any unsaved records after committing the roots that remain online.
 	err := e.persistLocked()
-	err = errors.Join(err, errors.Join(e.persistErrors...))
+	err = errors.Join(err, errors.Join(e.journal.Errors...))
 	e.mu.Unlock()
 	if err != nil {
 		log.Printf("save runtime state before shutdown: %v", err)

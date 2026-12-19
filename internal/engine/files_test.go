@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	sessionstore "gcode/internal/session/store"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,7 +22,9 @@ func newWorkspaceFileTestEngine(t testing.TB) *Engine {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	return &Engine{storage: store}
+	core := &Engine{storage: store}
+	core.journal = sessionstore.New(store, &core.state)
+	return core
 }
 
 func TestWorkspaceReadsRespectCredentialPolicy(t *testing.T) {

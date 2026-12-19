@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	sessionstore "gcode/internal/session/store"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -48,7 +49,7 @@ func TestGeneratedConversationIDsAreLowercase(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	for _, session := range snapshot.Sessions {
-		if !strings.HasPrefix(session.ID, "session-") || !validSessionDirectoryID(session.ID) || seen[session.ID] {
+		if !strings.HasPrefix(session.ID, "session-") || !sessionstore.ValidSessionDirectoryID(session.ID) || seen[session.ID] {
 			t.Fatalf("invalid generated conversation ID: %s", session.ID)
 		}
 		seen[session.ID] = true

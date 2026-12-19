@@ -3,6 +3,7 @@ package engine
 import (
 	"fmt"
 	sessions "gcode/internal/session"
+	sessionstore "gcode/internal/session/store"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,9 +26,7 @@ func benchmarkSessionPersistenceCore(b *testing.B, count int) *Engine {
 		b.Fatal(err)
 	}
 	core := &Engine{
-		storage:        store,
-		sessionRecords: make(map[string]string),
-		transcripts:    make(sessions.Transcripts),
+		storage: store,
 		state: contracts.Snapshot{
 			SchemaVersion: contracts.SchemaVersion,
 			Revision:      1,
@@ -35,6 +34,7 @@ func benchmarkSessionPersistenceCore(b *testing.B, count int) *Engine {
 			ContextUsage:  make(map[string]contracts.ContextUsage),
 		},
 	}
+	core.journal = sessionstore.New(core.storage, &core.state)
 	ids := make([]string, 0, count)
 	fixtureText := strings.Repeat("x", 32<<10)
 	for i := range count {
@@ -49,9 +49,9 @@ func benchmarkSessionPersistenceCore(b *testing.B, count int) *Engine {
 			ID: fmt.Sprintf("message-%012d", i), SessionID: id, Role: "user",
 			Blocks: []contracts.Block{{ID: fmt.Sprintf("block-%012d", i), Kind: "text", Text: fixtureText}},
 		}}
-		core.transcripts[id] = &sessions.Transcript{}
-		core.transcripts[id].History = []model.Message{{Role: "user", Text: fixtureText}}
-		core.transcripts[id].Context = []model.Message{{Role: "user", Text: fixtureText}}
+		core.journal.Transcripts[id] = &sessions.Transcript{}
+		core.journal.Transcripts[id].History = []model.Message{{Role: "user", Text: fixtureText}}
+		core.journal.Transcripts[id].Context = []model.Message{{Role: "user", Text: fixtureText}}
 		ids = append(ids, id)
 	}
 	core.mu.Lock()
@@ -99,8 +99,8 @@ func BenchmarkSessionRecordLargeCommit(b *testing.B) {
 	id := core.state.Sessions[0].ID
 	text := strings.Repeat("a", 8<<20)
 	core.state.Messages[id][0].Blocks[0].Text = text
-	core.transcripts[id].History[0].Text = text
-	core.transcripts[id].Context[0].Text = text
+	core.journal.Transcripts[id].History[0].Text = text
+	core.journal.Transcripts[id].Context[0].Text = text
 	b.ReportAllocs()
 	for b.Loop() {
 		core.mu.Lock()

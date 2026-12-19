@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	sessionstore "gcode/internal/session/store"
 	"io"
 	"os"
 	"path/filepath"
@@ -56,7 +57,7 @@ func (e *Engine) writeHookTranscriptOnce(sessionID string) (string, error) {
 		return "", err
 	}
 	defer handle.Close()
-	folder, err := openSessionDirectory(handle, sessionID)
+	folder, err := sessionstore.OpenSessionDirectory(handle, sessionID)
 	if err != nil {
 		return "", err
 	}
@@ -64,13 +65,13 @@ func (e *Engine) writeHookTranscriptOnce(sessionID string) (string, error) {
 	path := filepath.Join(root, "sessions", sessionID, "hook-transcript.jsonl")
 	info, statErr := folder.Lstat("hook-transcript.jsonl")
 	appendable := statErr == nil && info.Mode().IsRegular() && cached.root == root &&
-		cached.redactionKey == redactionKey && sameCachedFile(cached.file, info)
+		cached.redactionKey == redactionKey && sessionstore.SameCachedFile(cached.file, info)
 	e.mu.Lock()
-	if err := e.ensureSessionDataLocked(sessionID); err != nil {
+	if err := e.journal.EnsureLoaded(sessionID); err != nil {
 		e.mu.Unlock()
 		return "", err
 	}
-	source := e.transcripts[sessionID].History
+	source := e.journal.Transcripts[sessionID].History
 	from := 0
 	if len(source) < len(cached.history) {
 		appendable = false
@@ -135,7 +136,7 @@ func (e *Engine) writeHookTranscriptOnce(sessionID string) (string, error) {
 			return "", err
 		}
 		opened, err := file.Stat()
-		if err != nil || !sameCachedFile(info, opened) {
+		if err != nil || !sessionstore.SameCachedFile(info, opened) {
 			_ = file.Close()
 			cached.file = nil
 			return "", errors.New("hook transcript changed during append")
@@ -153,7 +154,7 @@ func (e *Engine) writeHookTranscriptOnce(sessionID string) (string, error) {
 	var file *os.File
 	var temporary string
 	for {
-		temporary = ".transcript-" + newShortID()
+		temporary = ".transcript-" + sessionstore.NewShortID()
 		file, err = folder.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		if errors.Is(err, os.ErrExist) {
 			continue
@@ -184,11 +185,6 @@ func (e *Engine) writeHookTranscriptOnce(sessionID string) (string, error) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-}
-
-// Metadata validates the cache without re-reading an unchanged immutable output.
-func sameCachedFile(a, b os.FileInfo) bool {
-	return a != nil && b != nil && os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
 }
 
 func (c *hookTranscriptCache) remember(from int, history []model.Message, root string, key [32]byte, info os.FileInfo) {
@@ -230,12 +226,12 @@ func (e *Engine) removeHookEnvironment(session contracts.Session) error {
 		return err
 	}
 	defer root.Close()
-	hooks, err := openRealDirectory(root, "hooks")
+	hooks, err := sessionstore.OpenRealDirectory(root, "hooks")
 	if err != nil {
 		return err
 	}
 	defer hooks.Close()
-	files, err := openRealDirectory(hooks, "sessions")
+	files, err := sessionstore.OpenRealDirectory(hooks, "sessions")
 	if err != nil {
 		return err
 	}
@@ -255,7 +251,7 @@ func (e *Engine) removeHookTranscript(session contracts.Session) error {
 		return err
 	}
 	const name = "hook-transcript.jsonl"
-	folder, err := e.openStoredSessionDirectory(session.StorageRootID, session.ID)
+	folder, err := e.journal.OpenDirectory(session.StorageRootID, session.ID)
 	if err != nil {
 		return err
 	}
@@ -282,7 +278,7 @@ func (e *Engine) removeHookTranscript(session contracts.Session) error {
 	if err != nil {
 		return err
 	}
-	if !sameCachedFile(info, current) {
+	if !sessionstore.SameCachedFile(info, current) {
 		return errors.New("hook transcript changed before removal")
 	}
 	return storage.RemoveRoot(folder, name)
@@ -293,7 +289,7 @@ func ownsHookTranscript(file *os.File, info os.FileInfo, sessionID string) (bool
 	if err != nil {
 		return false, err
 	}
-	if !sameCachedFile(info, opened) {
+	if !sessionstore.SameCachedFile(info, opened) {
 		return false, errors.New("hook transcript changed while opening it")
 	}
 	decoder := json.NewDecoder(file)

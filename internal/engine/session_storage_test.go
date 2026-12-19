@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	sessionstore "gcode/internal/session/store"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -43,13 +44,13 @@ func storeTestMessage(t *testing.T, core *Engine, sessionID, text string) {
 	t.Helper()
 	core.mu.Lock()
 	defer core.mu.Unlock()
-	if err := core.ensureSessionDataLocked(sessionID); err != nil {
+	if err := core.journal.EnsureLoaded(sessionID); err != nil {
 		t.Fatal(err)
 	}
 	core.appendUserLocked(sessionID, text)
-	core.transcripts[sessionID].History = append(core.transcripts[sessionID].History, model.Message{Role: "user", Text: text})
-	core.transcripts[sessionID].Context = model.CloneMessages(core.transcripts[sessionID].History)
-	core.markSessionDirtyLocked(sessionID)
+	core.journal.Transcripts[sessionID].History = append(core.journal.Transcripts[sessionID].History, model.Message{Role: "user", Text: text})
+	core.journal.Transcripts[sessionID].Context = model.CloneMessages(core.journal.Transcripts[sessionID].History)
+	core.journal.MarkDirty(sessionID)
 	if err := core.persistLocked(); err != nil {
 		t.Fatal(err)
 	}
@@ -85,8 +86,8 @@ func TestConversationStorageSwitchKeepsHistoryAndWorkspaceAtOrigin(t *testing.T)
 		t.Fatal("old conversation changed storage identity")
 	}
 	core.mu.Lock()
-	err := core.ensureSessionDataLocked(old.ID)
-	history := model.CloneMessages(core.transcripts[old.ID].History)
+	err := core.journal.EnsureLoaded(old.ID)
+	history := model.CloneMessages(core.journal.Transcripts[old.ID].History)
 	core.mu.Unlock()
 	if err != nil || len(history) != 1 || history[0].Text != "historical-private-body" {
 		t.Fatal("history was not reconstructed across roots")
@@ -123,7 +124,7 @@ func TestIndependentConversationDirectoriesAndDerivedWorkspace(t *testing.T) {
 		}
 	}
 	first, second := core.state.Sessions[0], core.state.Sessions[1]
-	if !validSessionDirectoryID(first.ID) || !validSessionDirectoryID(second.ID) || first.CWD == second.CWD {
+	if !sessionstore.ValidSessionDirectoryID(first.ID) || !sessionstore.ValidSessionDirectoryID(second.ID) || first.CWD == second.CWD {
 		t.Fatal("independent conversations share their working directory")
 	}
 	if err := os.WriteFile(filepath.Join(first.CWD, "only-here.txt"), []byte("result"), 0600); err != nil {
@@ -193,9 +194,9 @@ func TestOfflineHistoricalRootDoesNotBecomeEmptyConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	core.mu.Lock()
-	err := core.ensureSessionDataLocked(old.ID)
+	err := core.journal.EnsureLoaded(old.ID)
 	core.mu.Unlock()
-	if err != nil || len(core.transcripts[old.ID].History) != 1 {
+	if err != nil || len(core.journal.Transcripts[old.ID].History) != 1 {
 		t.Fatal("reattached history could not be restored", err)
 	}
 }
@@ -208,7 +209,7 @@ func TestConversationCommitFailureKeepsPreviousRecord(t *testing.T) {
 	}
 	session := core.state.Sessions[0]
 	storeTestMessage(t, core, session.ID, "committed history")
-	previous := core.sessionRecords[session.ID]
+	previous := core.journal.Records[session.ID]
 	index := filepath.Join(core.storage.ConfigDirectory(), "engine.json")
 	backup := index + ".test-backup"
 	if err := os.Rename(index, backup); err != nil {
@@ -222,7 +223,7 @@ func TestConversationCommitFailureKeepsPreviousRecord(t *testing.T) {
 	if err == nil {
 		t.Fatal("blocked index accepted a conversation change")
 	}
-	if core.sessionRecords[session.ID] != previous || core.state.Sessions[0].Title != session.Title {
+	if core.journal.Records[session.ID] != previous || core.state.Sessions[0].Title != session.Title {
 		t.Fatal("failed commit advanced the record or left changed memory")
 	}
 	if err := os.Remove(index); err != nil {
@@ -237,9 +238,9 @@ func TestConversationCommitFailureKeepsPreviousRecord(t *testing.T) {
 	core = openStorageTestCore(t, home)
 	defer core.Close()
 	core.mu.Lock()
-	err = core.ensureSessionDataLocked(session.ID)
+	err = core.journal.EnsureLoaded(session.ID)
 	titleAfterRestart := core.state.Sessions[core.state.SessionIndex(session.ID)].Title
-	historyAfterRestart := model.CloneMessages(core.transcripts[session.ID].History)
+	historyAfterRestart := model.CloneMessages(core.journal.Transcripts[session.ID].History)
 	core.mu.Unlock()
 	if err != nil || titleAfterRestart != session.Title || len(historyAfterRestart) != 1 {
 		t.Fatal("a rejected operation changed the restarted conversation")
@@ -255,7 +256,7 @@ func TestLateLoadFailedCommandDoesNotLoseHistory(t *testing.T) {
 	session := core.state.Sessions[0]
 	storeTestMessage(t, core, session.ID, "late-loaded-body")
 	core.mu.Lock()
-	delete(core.transcripts, session.ID)
+	delete(core.journal.Transcripts, session.ID)
 	delete(core.state.Messages, session.ID)
 	core.mu.Unlock()
 	err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{SessionID: session.ID, Text: "fails without a model"}})
@@ -264,7 +265,7 @@ func TestLateLoadFailedCommandDoesNotLoseHistory(t *testing.T) {
 	}
 	releaseView := pinSessionView(t, core, session.ID)
 	defer releaseView()
-	if len(core.transcripts[session.ID].History) != 1 || core.transcripts[session.ID].History[0].Text != "late-loaded-body" {
+	if len(core.journal.Transcripts[session.ID].History) != 1 || core.journal.Transcripts[session.ID].History[0].Text != "late-loaded-body" {
 		t.Fatal("failed validation erased lazily restored history")
 	}
 	storeTestMessage(t, core, session.ID, "continued")
@@ -352,7 +353,7 @@ func TestDirtyPersistenceIsolatesEncodingFailureAndRetries(t *testing.T) {
 	if err := core.persistLocked(bad.ID, good.ID); err != nil {
 		t.Fatal(err)
 	}
-	previous := core.sessionRecords[bad.ID]
+	previous := core.journal.Records[bad.ID]
 	core.state.Sessions[core.state.SessionIndex(bad.ID)].Title = "pending title"
 	core.state.Messages[bad.ID] = []contracts.Message{{
 		SessionID: bad.ID, Role: "user", CreatedAt: time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC),
@@ -360,11 +361,11 @@ func TestDirtyPersistenceIsolatesEncodingFailureAndRetries(t *testing.T) {
 	if err := core.persistLocked(bad.ID); err == nil {
 		t.Fatal("required conversation with an invalid timestamp was accepted")
 	}
-	core.transcripts[good.ID].History = []model.Message{{Role: "user", Text: "must survive"}}
+	core.journal.Transcripts[good.ID].History = []model.Message{{Role: "user", Text: "must survive"}}
 	if err := core.persistLocked(good.ID); err != nil {
 		t.Fatalf("one unencodable conversation blocked an unrelated save: %v", err)
 	}
-	if _, dirty := core.sessionDirty[bad.ID]; !dirty || len(core.persistErrors) != 1 ||
+	if _, dirty := core.journal.Dirty[bad.ID]; !dirty || len(core.journal.Errors) != 1 ||
 		core.state.Sessions[core.state.SessionIndex(bad.ID)].StorageError == "" {
 		t.Fatal("failed conversation lost its pending data or error")
 	}
@@ -372,14 +373,14 @@ func TestDirtyPersistenceIsolatesEncodingFailureAndRetries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var index diskState
+	var index sessionstore.Index
 	if err := json.Unmarshal(data, &index); err != nil {
 		t.Fatal(err)
 	}
 	if index.Records[bad.ID] != previous || index.Snapshot.Sessions[core.state.SessionIndex(bad.ID)].Title != bad.Title {
 		t.Fatal("index published a change whose conversation record was not saved")
 	}
-	saved, err := core.readSessionDisk(good, index.Records[good.ID])
+	saved, err := core.journal.Read(good, index.Records[good.ID])
 	if err != nil || len(saved.History) != 1 || saved.History[0].Text != "must survive" {
 		t.Fatalf("unrelated conversation was not durable: %v", err)
 	}
@@ -387,8 +388,8 @@ func TestDirtyPersistenceIsolatesEncodingFailureAndRetries(t *testing.T) {
 	if err := core.persistLocked(); err != nil {
 		t.Fatal(err)
 	}
-	if _, dirty := core.sessionDirty[bad.ID]; dirty || len(core.persistErrors) != 0 ||
-		core.state.Sessions[core.state.SessionIndex(bad.ID)].StorageError != "" || core.sessionRecords[bad.ID] == previous {
+	if _, dirty := core.journal.Dirty[bad.ID]; dirty || len(core.journal.Errors) != 0 ||
+		core.state.Sessions[core.state.SessionIndex(bad.ID)].StorageError != "" || core.journal.Records[bad.ID] == previous {
 		t.Fatal("successful retry did not settle the failed conversation")
 	}
 }
@@ -411,7 +412,7 @@ func TestConversationRollbackPreservesPreexistingRecord(t *testing.T) {
 	if err := core.persistLocked(session.ID); err != nil {
 		t.Fatal(err)
 	}
-	current := core.sessionRecords[session.ID]
+	current := core.journal.Records[session.ID]
 	committed, err := os.ReadFile(path)
 	if err != nil || !bytes.HasPrefix(committed, original) || len(committed) == len(original) {
 		t.Fatal("new revision did not extend the journal", err)
@@ -430,11 +431,11 @@ func TestConversationRollbackPreservesPreexistingRecord(t *testing.T) {
 	if got, err := os.ReadFile(path); err != nil || !bytes.HasPrefix(got, committed) {
 		t.Fatalf("rollback removed a preexisting record: %v", err)
 	}
-	disk, readErr := core.readSessionDisk(session, current)
+	disk, readErr := core.journal.Read(session, current)
 	if readErr != nil || disk.Session.Title != "second" {
 		t.Fatal("unpublished revision became visible", readErr)
 	}
-	if core.sessionRecords[session.ID] != current {
+	if core.journal.Records[session.ID] != current {
 		t.Fatal("failed transaction changed committed record")
 	}
 	if err := os.Remove(index); err != nil {
@@ -453,17 +454,17 @@ func TestConversationSaveRechecksCachedRecord(t *testing.T) {
 			core.mu.Lock()
 			defer core.mu.Unlock()
 			session := newTestSession(t, core, "", "cached conversation")
-			core.transcripts[session.ID].History = []model.Message{{Role: "user", Text: "saved body"}}
+			core.journal.Transcripts[session.ID].History = []model.Message{{Role: "user", Text: "saved body"}}
 			if err := core.persistLocked(session.ID); err != nil {
 				t.Fatal(err)
 			}
-			record := core.sessionRecords[session.ID]
+			record := core.journal.Records[session.ID]
 			path := filepath.Join(core.storage.Directory(), "sessions", session.ID, storage.SessionJournal)
 			if damage == "missing" {
 				if err := os.Remove(path); err != nil {
 					t.Fatal(err)
 				}
-				if err := core.persistLocked(session.ID); err == nil || core.sessionRecords[session.ID] != record {
+				if err := core.persistLocked(session.ID); err == nil || core.journal.Records[session.ID] != record {
 					t.Fatal("a missing journal was recreated without its historical branches")
 				}
 				return
@@ -636,13 +637,13 @@ func TestCloseFlushesOnlineConversationWhenHistoricalRootIsOffline(t *testing.T)
 	core.mu.Lock()
 	var ensureErr error
 	for _, session := range []contracts.Session{old, fresh} {
-		if ensureErr = core.ensureSessionDataLocked(session.ID); ensureErr != nil {
+		if ensureErr = core.journal.EnsureLoaded(session.ID); ensureErr != nil {
 			break
 		}
 		core.appendUserLocked(session.ID, "pending final flush")
-		core.transcripts[session.ID].History = append(core.transcripts[session.ID].History, model.Message{Role: "user", Text: "pending final flush"})
+		core.journal.Transcripts[session.ID].History = append(core.journal.Transcripts[session.ID].History, model.Message{Role: "user", Text: "pending final flush"})
 		core.state.Sessions[core.state.SessionIndex(session.ID)].Title = "Uncommitted title"
-		core.markSessionDirtyLocked(session.ID)
+		core.journal.MarkDirty(session.ID)
 	}
 	core.mu.Unlock()
 	if ensureErr != nil {
@@ -671,12 +672,12 @@ func TestCloseFlushesOnlineConversationWhenHistoricalRootIsOffline(t *testing.T)
 		t.Fatal("the index committed metadata for a conversation whose record could not be saved")
 	}
 	core.mu.Lock()
-	ensureErr = core.ensureSessionDataLocked(fresh.ID)
+	ensureErr = core.journal.EnsureLoaded(fresh.ID)
 	if ensureErr == nil {
-		ensureErr = core.ensureSessionDataLocked(old.ID)
+		ensureErr = core.journal.EnsureLoaded(old.ID)
 	}
-	freshHistory := model.CloneMessages(core.transcripts[fresh.ID].History)
-	oldHistory := model.CloneMessages(core.transcripts[old.ID].History)
+	freshHistory := model.CloneMessages(core.journal.Transcripts[fresh.ID].History)
+	oldHistory := model.CloneMessages(core.journal.Transcripts[old.ID].History)
 	core.mu.Unlock()
 	if ensureErr != nil {
 		t.Fatal(ensureErr)
@@ -707,7 +708,7 @@ func TestCompoundSessionChangesRollBackIfAnyRecordCannotCommit(t *testing.T) {
 			}
 			err := core.persistLocked(first.ID, second.ID)
 			before := contracts.CloneSnapshot(core.state)
-			beforeRecord := core.sessionRecords[first.ID]
+			beforeRecord := core.journal.Records[first.ID]
 			core.mu.Unlock()
 			if err != nil {
 				t.Fatal(err)
@@ -743,7 +744,7 @@ func TestCompoundSessionChangesRollBackIfAnyRecordCannotCommit(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(state.SessionGroups) != len(before.SessionGroups) || core.sessionRecords[first.ID] != beforeRecord {
+			if len(state.SessionGroups) != len(before.SessionGroups) || core.journal.Records[first.ID] != beforeRecord {
 				t.Fatal("failed compound change replaced its committed group or record")
 			}
 			for _, session := range state.Sessions {

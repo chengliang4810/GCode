@@ -37,7 +37,7 @@ func TestSessionCleanupRetriesLockedHookTranscript(t *testing.T) {
 	}
 	waitSessionCleanup(t, core)
 	core.mu.Lock()
-	_, pending := core.pendingSessionCleanup[target]
+	_, pending := core.journal.PendingCleanup[target]
 	core.mu.Unlock()
 	if !pending {
 		t.Fatal("cleanup forgot the locked transcript")
@@ -53,7 +53,7 @@ func TestSessionCleanupRetriesLockedHookTranscript(t *testing.T) {
 		t.Fatalf("transcript not removed on retry: %v", err)
 	}
 	core.mu.Lock()
-	_, pending = core.pendingSessionCleanup[target]
+	_, pending = core.journal.PendingCleanup[target]
 	core.mu.Unlock()
 	if pending {
 		t.Fatal("cleanup remained pending after transcript was removed")
@@ -84,7 +84,7 @@ func TestSessionCleanupRetriesLockedAttachment(t *testing.T) {
 	}
 	target, other := core.state.Sessions[0].ID, core.state.Sessions[1].ID
 	core.mu.Lock()
-	if err = core.ensureSessionDataLocked(target); err == nil {
+	if err = core.journal.EnsureLoaded(target); err == nil {
 		core.state.Messages[target] = []contracts.Message{{ID: "with-upload", SessionID: target, Role: "user", Blocks: []contracts.Block{{Kind: "attachment", Attachment: &item}}}}
 		err = core.persistLocked(target)
 	}
@@ -97,7 +97,7 @@ func TestSessionCleanupRetriesLockedAttachment(t *testing.T) {
 	}
 	waitSessionCleanup(t, core)
 	core.mu.Lock()
-	root := core.pendingSessionCleanup[target].Attachments[item.ID]
+	root := core.journal.PendingCleanup[target].Attachments[item.ID]
 	core.mu.Unlock()
 	if root != item.StorageRootID {
 		t.Fatal("cleanup forgot the locked upload")

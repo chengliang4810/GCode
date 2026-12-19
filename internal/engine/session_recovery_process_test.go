@@ -38,13 +38,13 @@ func TestSessionRecoveryAfterAbruptProcessExit(t *testing.T) {
 		if err := core.persistProgressLocked(session.ID); err != nil {
 			t.Fatal(err)
 		}
-		disk, err := core.readSessionDisk(session, core.sessionRecords[session.ID])
+		disk, err := core.journal.Read(session, core.journal.Records[session.ID])
 		if err != nil {
 			t.Fatal(err)
 		}
 		disk.Session.Title = "unpublished title"
-		refs := core.sessionImages[session.ID]
-		if _, err := core.writeSessionJournal(disk, core.sessionRecords[session.ID], &refs); err != nil {
+		refs := core.journal.Images[session.ID]
+		if _, err := core.journal.AppendJournal(disk, core.journal.Records[session.ID], &refs); err != nil {
 			t.Fatal(err)
 		}
 		os.Exit(stop)
@@ -80,7 +80,7 @@ func TestSessionRecoveryAfterAbruptProcessExit(t *testing.T) {
 		if response.Streaming || response.Blocks[0].Tool.Status != "completed" || response.Blocks[1].Tool.Status != "interrupted" {
 			t.Fatal("tool cards lost their completion boundary")
 		}
-		disk, err := core.readSessionDisk(session, core.sessionRecords[session.ID])
+		disk, err := core.journal.Read(session, core.journal.Records[session.ID])
 		if err != nil {
 			t.Fatal(err)
 		}

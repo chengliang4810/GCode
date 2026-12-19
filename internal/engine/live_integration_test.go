@@ -100,7 +100,7 @@ func TestLiveUnifiedShellUsesHostRuntime(t *testing.T) {
 	}
 	shellCalls := 0
 	reply := ""
-	for _, message := range core.transcripts[run.SessionID].History {
+	for _, message := range core.journal.Transcripts[run.SessionID].History {
 		for _, call := range message.Calls {
 			if call.Name != "Bash" {
 				t.Fatalf("unexpected tool used instead of the unified shell: %s", call.Name)
@@ -185,7 +185,7 @@ func TestLiveModelToolRoundTrip(t *testing.T) {
 		t.Fatalf("real file verification failed: %q, %v", proof, err)
 	}
 	var calls []string
-	for _, message := range core.transcripts[run.SessionID].History {
+	for _, message := range core.journal.Transcripts[run.SessionID].History {
 		for _, call := range message.Calls {
 			calls = append(calls, call.Name)
 		}

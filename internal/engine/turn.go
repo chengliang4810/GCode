@@ -103,7 +103,7 @@ func (t *turn) execute(ctx context.Context, history []model.Message) error {
 			input := model.Message{Role: "user", Text: "<system-reminder>\n" + started.Context + "\n</system-reminder>"}
 			history = append([]model.Message{input}, history...)
 			e.mu.Lock()
-			e.transcripts[session.ID].Prepend(input)
+			e.journal.Transcripts[session.ID].Prepend(input)
 			err = e.persistLocked(session.ID)
 			e.mu.Unlock()
 			if err != nil {
@@ -111,7 +111,7 @@ func (t *turn) execute(ctx context.Context, history []model.Message) error {
 			}
 		}
 	}
-	history, err := e.executionImages(session.StorageRootID, history)
+	history, err := e.journal.ExecutionImages(session.StorageRootID, history)
 	if err != nil {
 		return err
 	}
@@ -132,7 +132,7 @@ func (t *turn) commitInput(input model.Message) error {
 	e, id := t.live.core, t.session.ID
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	transcript := e.transcripts[id]
+	transcript := e.journal.Transcripts[id]
 	before := *transcript
 	transcript.ReplaceInput(input)
 	if err := e.persistLocked(id); err != nil {
@@ -143,14 +143,14 @@ func (t *turn) commitInput(input model.Message) error {
 }
 
 func (t *turn) storeOutput(ctx context.Context, text string) (string, error) {
-	return t.live.core.storeToolOutput(ctx, t.session, text)
+	return t.live.core.journal.StoreOutput(ctx, t.session, text)
 }
 
 func (t *turn) record(message model.Message) error {
 	e, run, id := t.live.core, t.live.run, t.session.ID
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	transcript := e.transcripts[id]
+	transcript := e.journal.Transcripts[id]
 	before := *transcript
 	transcript.Append(message)
 	switch {
@@ -169,7 +169,7 @@ func (t *turn) record(message model.Message) error {
 	case message.UserInput:
 		run.sideChat = transcript.SideChatBoundary()
 	}
-	e.markSessionDirtyLocked(id)
+	e.journal.MarkDirty(id)
 	if time.Since(run.lastPersist) < messagePersistInterval {
 		return nil
 	}
@@ -201,7 +201,7 @@ func (t *turn) finish(runCtx context.Context, runErr error) {
 		run.Stop()
 	}
 	e.mu.Lock()
-	run.output = sessions.FinalReply(e.transcripts[session.ID].History)
+	run.output = sessions.FinalReply(e.journal.Transcripts[session.ID].History)
 	captured := run.replyChanges
 	run.replyChanges = nil
 	e.mu.Unlock()
@@ -276,7 +276,7 @@ func (t *turn) finish(runCtx context.Context, runErr error) {
 			e.resumeAfterTaskLocked(child.parentSessionID, run.goal)
 		}
 	}
-	e.sessionLogf(session, "run.finished run=%q request=%q failed=%t canceled=%t persistence_failed=%t", run.id, requestID, runErr != nil && !errors.Is(runErr, context.Canceled), errors.Is(runErr, context.Canceled), persistErr != nil)
+	e.journal.Logf(session, "run.finished run=%q request=%q failed=%t canceled=%t persistence_failed=%t", run.id, requestID, runErr != nil && !errors.Is(runErr, context.Canceled), errors.Is(runErr, context.Canceled), persistErr != nil)
 	e.publishLocked(contracts.Event{Kind: contracts.EventRunFinished, SessionID: session.ID, RunID: run.id, RequestID: requestID})
 	run.Finish(runErr)
 	if runErr == nil && persistErr == nil && !e.closed && child == nil {
@@ -284,7 +284,7 @@ func (t *turn) finish(runCtx context.Context, runErr error) {
 			if queue.RestoreFollowUps(e.state.Queue, session.ID) {
 				err = errors.Join(err, e.persistLocked(session.ID))
 			}
-			e.sessionLogf(session, "queue handoff failed: %v", err)
+			e.journal.Logf(session, "queue handoff failed: %v", err)
 			e.publishLocked(contracts.Event{Kind: contracts.EventQueueChanged, SessionID: session.ID, Text: err.Error()})
 		}
 	}

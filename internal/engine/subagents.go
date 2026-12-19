@@ -168,7 +168,7 @@ func (e *Engine) spawnSubagentLocked(
 	if parallel {
 		blockID = contracts.NewID("block")
 	}
-	childID, _, err := e.reserveSessionLocked(parent.StorageRootID)
+	childID, _, err := e.journal.Reserve(parent.StorageRootID)
 	if err != nil {
 		return contracts.Session{}, nil, err
 	}
@@ -187,12 +187,12 @@ func (e *Engine) spawnSubagentLocked(
 		providers: parentRun.providers,
 		goal:      parentRun.goal,
 	}
-	priorDirty := maps.Clone(e.sessionDirty)
+	priorDirty := maps.Clone(e.journal.Dirty)
 	e.state.Sessions = append([]contracts.Session{child}, e.state.Sessions...)
-	e.transcripts[child.ID] = &sessions.Transcript{}
-	e.markSessionDirtyLocked(child.ID, parentID)
-	e.transcripts[child.ID].History = []model.Message{{Role: "user", Text: prompt}}
-	e.transcripts[child.ID].Context = model.CloneMessages(e.transcripts[child.ID].History)
+	e.journal.Transcripts[child.ID] = &sessions.Transcript{}
+	e.journal.MarkDirty(child.ID, parentID)
+	e.journal.Transcripts[child.ID].History = []model.Message{{Role: "user", Text: prompt}}
+	e.journal.Transcripts[child.ID].Context = model.CloneMessages(e.journal.Transcripts[child.ID].History)
 	e.appendUserLocked(child.ID, prompt)
 	block := contracts.Block{ID: blockID, Kind: "subagent", Subagent: &contracts.Subagent{
 		ID: child.ID, SessionID: child.ID, Name: profile.Name, Task: child.Title,
@@ -215,10 +215,10 @@ func (e *Engine) spawnSubagentLocked(
 		e.state.Sessions = e.state.Sessions[1:]
 		e.state.Sessions[e.state.SessionIndex(parentID)].RunningSubagents = priorCount
 		delete(e.state.Messages, child.ID)
-		delete(e.transcripts, child.ID)
-		delete(e.sessionRecords, child.ID)
-		e.sessionDirty = priorDirty
-		e.releaseEmptySessionDirectories(child)
+		delete(e.journal.Transcripts, child.ID)
+		delete(e.journal.Records, child.ID)
+		e.journal.Dirty = priorDirty
+		e.journal.ReleaseEmpty(child)
 		return contracts.Session{}, nil, err
 	}
 	startedRun := e.runs[child.ID]
@@ -254,7 +254,7 @@ func (e *Engine) updateRunningSubagentsLocked(parentID string) {
 
 func (e *Engine) finishSubagentLocked(session contracts.Session, run *activeRun, runErr error) {
 	child := run.subagent
-	e.markSessionDirtyLocked(child.parentSessionID)
+	e.journal.MarkDirty(child.parentSessionID)
 	status, summary := "completed", run.output
 	if runErr != nil {
 		status, summary = "failed", runErr.Error()

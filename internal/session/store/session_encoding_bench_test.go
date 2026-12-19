@@ -1,4 +1,4 @@
-package engine
+package store
 
 import (
 	"fmt"
@@ -12,8 +12,8 @@ import (
 )
 
 func BenchmarkSessionRecordProgressEncoding(b *testing.B) {
-	core := &Engine{}
-	disk := sessionDisk{SessionID: "bench", Messages: make([]contracts.Message, 1000), History: make([]model.Message, 1000)}
+	core := &Repository{}
+	disk := Record{SessionID: "bench", Messages: make([]contracts.Message, 1000), History: make([]model.Message, 1000)}
 	text := strings.Repeat("retained history <json> ", 40)
 	for i := range disk.Messages {
 		disk.Messages[i] = contracts.Message{ID: fmt.Sprint(i), Role: "assistant", Blocks: []contracts.Block{{Kind: "text", Text: text}}}
@@ -36,7 +36,7 @@ func BenchmarkSessionRecordProgressEncoding(b *testing.B) {
 
 func BenchmarkSessionRecordLoadedHeap(b *testing.B) {
 	text := strings.Repeat("a", 8<<20)
-	data, err := (&Engine{}).marshalSessionRecord(sessionDisk{
+	data, err := (&Repository{}).marshalSessionRecord(Record{
 		Messages: []contracts.Message{{Role: "assistant", Blocks: []contracts.Block{{Kind: "text", Text: text}}}},
 		History:  []model.Message{{Role: "assistant", Text: text}},
 		Context:  []model.Message{{Role: "assistant", Text: text}},
@@ -49,9 +49,9 @@ func BenchmarkSessionRecordLoadedHeap(b *testing.B) {
 	runtime.GC()
 	runtime.GC()
 	runtime.ReadMemStats(&before)
-	var loaded sessionDisk
+	var loaded Record
 	for b.Loop() {
-		loaded = sessionDisk{}
+		loaded = Record{}
 		if err := decodeSessionRecord(data, &loaded); err != nil {
 			b.Fatal(err)
 		}

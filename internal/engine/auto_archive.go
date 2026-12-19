@@ -91,7 +91,7 @@ func (e *Engine) retireSessionsLocked(now time.Time, settings contracts.GeneralS
 	}
 	owners := conversationOwners(e.state.Sessions, candidates)
 	for key, owner := range owners {
-		if err := e.ensureSessionDataLocked(key); err != nil {
+		if err := e.journal.EnsureLoaded(key); err != nil {
 			log.Printf("retained unavailable conversation %s: %v", key, err)
 			delete(owners, owner)
 		}
@@ -104,7 +104,7 @@ func (e *Engine) retireSessionsLocked(now time.Time, settings contracts.GeneralS
 			recentChildren[owner] = true
 		}
 	}
-	dirty := maps.Clone(e.sessionDirty)
+	dirty := maps.Clone(e.journal.Dirty)
 	previous := slices.Clone(e.state.Sessions)
 	var archived, purge []string
 	for index := range e.state.Sessions {
@@ -124,7 +124,7 @@ func (e *Engine) retireSessionsLocked(now time.Time, settings contracts.GeneralS
 	}
 	if len(archived) > 0 {
 		if err := e.persistLocked(archived...); err != nil {
-			e.state.Sessions, e.sessionDirty = previous, dirty
+			e.state.Sessions, e.journal.Dirty = previous, dirty
 			log.Printf("auto-archive inactive conversations: %v", err)
 			return
 		}

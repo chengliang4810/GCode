@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	sessionstore "gcode/internal/session/store"
 	"image"
 	"image/color"
 	"image/png"
@@ -153,7 +154,7 @@ func TestReadLinkedFileRejectsCredentialStores(t *testing.T) {
 	core, workspace, session := linkedFileTestCore(t)
 	configuration := core.storage.ConfigDirectory()
 	for _, name := range []string{
-		"engine.json", statisticsFile, "connection.json", "server.json",
+		"engine.json", sessionstore.StatisticsFile, "connection.json", "server.json",
 		"settings.json", "models.json", "credentials.json", "mcp.json", "mcp-credentials.json",
 		"host-signing-key.json", "tls/tls-key.pem", "pairing-code",
 		"remote-access.json", "local-sharing.json", "devices.json", resourceCatalogFile,

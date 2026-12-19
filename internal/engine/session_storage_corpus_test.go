@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	sessionstore "gcode/internal/session/store"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,7 +20,7 @@ func TestSessionStorageCorpus(t *testing.T) {
 	t.Cleanup(func() { _ = core.Close() })
 	expected := map[string][]byte{}
 	pixels := []byte("shared image")
-	for n := 0; n < sessionEncodingSlots+2; n++ {
+	for n := 0; n < sessionstore.CacheCapacity+2; n++ {
 		core.mu.Lock()
 		session := newTestSession(t, core, "", fmt.Sprintf("conversation %d", n))
 		core.mu.Unlock()
@@ -35,7 +36,7 @@ func TestSessionStorageCorpus(t *testing.T) {
 				input.Images = []model.Image{imageFixture(pixels)}
 			}
 			core.appendTaskInputLocked(session, input)
-			record := sessionDisk{SessionID: session.ID, RootID: session.StorageRootID, Session: session, Messages: visible, History: core.transcripts[session.ID].History, Context: core.transcripts[session.ID].Context, Prompt: model.ClonePrompt(core.transcripts[session.ID].Prompt)}
+			record := sessionstore.Record{SessionID: session.ID, RootID: session.StorageRootID, Session: session, Messages: visible, History: core.journal.Transcripts[session.ID].History, Context: core.journal.Transcripts[session.ID].Context, Prompt: model.ClonePrompt(core.journal.Transcripts[session.ID].Prompt)}
 			want, err := json.Marshal(record)
 			if err == nil {
 				err = core.persistLocked(session.ID)
@@ -59,7 +60,7 @@ func TestSessionStorageCorpus(t *testing.T) {
 		t.Fatal(err)
 	}
 	core = openStorageTestCore(t, home)
-	if len(core.transcripts) != 0 {
+	if len(core.journal.Transcripts) != 0 {
 		t.Fatal("startup loaded conversation bodies")
 	}
 	entries, err := os.ReadDir(filepath.Join(core.storage.Directory(), "session-images"))
@@ -67,11 +68,11 @@ func TestSessionStorageCorpus(t *testing.T) {
 		t.Fatal("shared picture was not deduplicated", err)
 	}
 	for _, session := range core.state.Sessions {
-		disk, err := core.readSessionDisk(session, core.sessionRecords[session.ID])
+		disk, err := core.journal.Read(session, core.journal.Records[session.ID])
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = core.resolveDiskImages(session.StorageRootID, &disk)
+		err = core.journal.ResolveImages(session.StorageRootID, &disk)
 		if err != nil {
 			t.Fatal(err)
 		}

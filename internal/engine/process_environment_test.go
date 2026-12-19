@@ -2,6 +2,7 @@ package engine
 
 import (
 	"encoding/json"
+	sessionstore "gcode/internal/session/store"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,6 +28,7 @@ func TestProcessEnvironmentStaysAtOwningRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	core.storage = store
+	core.journal = sessionstore.New(store, &core.state)
 	for rootID, directory := range map[string]string{oldID: oldDirectory, store.ActiveRootID(): next} {
 		env, err := core.processEnvironment(rootID, "session-owner")
 		if err != nil {

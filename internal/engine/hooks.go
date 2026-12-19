@@ -46,7 +46,7 @@ func (e *Engine) runHookRunner(session contracts.Session, run *activeRun, rules 
 		// conversation body has been evicted. Load the committed body before
 		// appending the completion record so a later queue update cannot replace
 		// it with the older disk snapshot.
-		if err := e.ensureSessionDataLocked(session.ID); err != nil {
+		if err := e.journal.EnsureLoaded(session.ID); err != nil {
 			return err
 		}
 		goalCleared, queueChanged := false, false
@@ -170,7 +170,7 @@ func (e *Engine) rejectHookInputLocked(sessionID, inputID string, run *activeRun
 		e.state.Queue = slices.Delete(e.state.Queue, i, i+1)
 		return false, true
 	}
-	e.transcripts[sessionID].Reject(inputID)
+	e.journal.Transcripts[sessionID].Reject(inputID)
 	run.sideChat.Reject(inputID)
 	if goal := e.goalLocked(run.goal); goal != nil && goal.InitialInputID == inputID {
 		e.state.Sessions[e.state.SessionIndex(sessionID)].Goal = nil

@@ -275,7 +275,7 @@ func TestRestartAndModelSwitchPreserveScopedContinuation(t *testing.T) {
 			releaseView := pinSessionView(t, core, sid)
 			defer releaseView()
 			core.mu.Lock()
-			history := model.CloneMessages(core.transcripts[sid].History)
+			history := model.CloneMessages(core.journal.Transcripts[sid].History)
 			core.mu.Unlock()
 			if len(history) != 8 || history[1].Continuation == nil {
 				t.Fatal("restart or model switch discarded original execution history")

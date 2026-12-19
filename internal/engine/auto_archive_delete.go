@@ -2,6 +2,7 @@ package engine
 
 import (
 	"errors"
+	sessionstore "gcode/internal/session/store"
 	"maps"
 	"slices"
 	"time"
@@ -53,9 +54,9 @@ func (e *Engine) deleteConversationsLocked(ids []string, now time.Time) error {
 		}
 	}
 	before := contracts.CloneSnapshot(e.state)
-	dirty := maps.Clone(e.sessionDirty)
-	if e.pendingSessionCleanup == nil {
-		e.pendingSessionCleanup = make(map[string]sessionCleanupRecord)
+	dirty := maps.Clone(e.journal.Dirty)
+	if e.journal.PendingCleanup == nil {
+		e.journal.PendingCleanup = make(map[string]sessionstore.Cleanup)
 	}
 	jobs := make([]sessionCleanup, 0, len(deleted))
 	for _, session := range e.state.Sessions {
@@ -64,9 +65,9 @@ func (e *Engine) deleteConversationsLocked(ids []string, now time.Time) error {
 		}
 		job := e.newSessionCleanupLocked(session)
 		jobs = append(jobs, job)
-		e.pendingSessionCleanup[session.ID] = job.sessionCleanupRecord
+		e.journal.PendingCleanup[session.ID] = job.Cleanup
 		if session.ManagedExecution() && deleted[session.ParentSessionID] == "" {
-			e.markSessionDirtyLocked(session.ParentSessionID)
+			e.journal.MarkDirty(session.ParentSessionID)
 		}
 		delete(e.state.Messages, session.ID)
 		delete(e.state.ContextUsage, session.ID)
@@ -83,9 +84,9 @@ func (e *Engine) deleteConversationsLocked(ids []string, now time.Time) error {
 		}
 	}
 	if err := e.persistLocked(); err != nil {
-		e.state, e.sessionDirty = before, dirty
+		e.state, e.journal.Dirty = before, dirty
 		for key := range deleted {
-			delete(e.pendingSessionCleanup, key)
+			delete(e.journal.PendingCleanup, key)
 		}
 		return err
 	}
@@ -93,9 +94,9 @@ func (e *Engine) deleteConversationsLocked(ids []string, now time.Time) error {
 		key := job.id
 		e.cancelNamingLocked(key)
 		delete(e.taskModels, key)
-		delete(e.transcripts, key)
-		delete(e.sessionDirty, key)
-		e.evictJournal(key)
+		delete(e.journal.Transcripts, key)
+		delete(e.journal.Dirty, key)
+		e.journal.Evict(key)
 		e.performance.hookMu.Lock()
 		delete(e.performance.hookTranscripts, key)
 		e.performance.hookMu.Unlock()

@@ -11,11 +11,9 @@ import (
 // Derived caches belong to the host and never participate in persistence or
 // rollback. Entries must validate their source before use.
 type enginePerformance struct {
-	encoding         *sessionEncodingStore
 	applicationUsage *applicationUsageCache
 	hookMu           sync.Mutex
 	hookTranscripts  map[string]*hookTranscriptCache
-	terminalOutputs  map[string]terminalOutputCache
 	automationSource *contracts.AutomationRun
 	automationCount  int
 	automationActive []int
@@ -35,9 +33,4 @@ type hookTranscriptMessage struct {
 	role, text, callID string
 	isError            bool
 	calls              []model.Call
-}
-
-type terminalOutputCache struct {
-	output, ref, root string
-	file              os.FileInfo
 }

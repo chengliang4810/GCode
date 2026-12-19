@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	sessionstore "gcode/internal/session/store"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,12 +19,12 @@ func TestStandaloneTerminalWarmCacheRevalidatesTruncationAndReplacement(t *testi
 		t.Run(kind, func(t *testing.T) {
 			core, _ := terminalStorageCore(t)
 			snapshot := core.state
-			if err := core.persistStandaloneTerminals(&snapshot); err != nil {
+			if err := core.journal.PersistStandaloneTerminals(&snapshot); err != nil {
 				t.Fatal(err)
 			}
-			core.commitStandaloneTerminals(&snapshot)
+			core.journal.CommitStandaloneTerminals(&snapshot)
 			item := core.state.Terminals[0]
-			if _, err := core.writeTerminalOutput(item); err != nil {
+			if _, err := core.journal.WriteTerminalOutput(item); err != nil {
 				t.Fatal(err)
 			}
 			path := filepath.Join(core.storage.Directory(), "terminals", item.OutputRef+".json")
@@ -50,7 +51,7 @@ func TestStandaloneTerminalWarmCacheRevalidatesTruncationAndReplacement(t *testi
 					t.Fatal(err)
 				}
 			}
-			if _, err := core.writeTerminalOutput(item); err == nil {
+			if _, err := core.journal.WriteTerminalOutput(item); err == nil {
 				t.Fatal("warm cache accepted changed immutable record without checksum validation")
 			}
 		})
@@ -65,6 +66,7 @@ func terminalStorageCore(t *testing.T) (*Engine, string) {
 		t.Fatal(err)
 	}
 	core := &Engine{storage: store}
+	core.journal = sessionstore.New(store, &core.state)
 	t.Cleanup(func() { _ = core.storage.Close() })
 	core.state.Terminals = []contracts.Terminal{{
 		ID: "terminal-saved", StorageRootID: store.ActiveRootID(), Status: "exited",
@@ -77,11 +79,11 @@ func TestStandaloneTerminalOutputShardsAndCommitsAfterIndex(t *testing.T) {
 	core, _ := terminalStorageCore(t)
 	output := core.state.Terminals[0].Output
 	snapshot := core.state
-	if err := core.persistStandaloneTerminals(&snapshot); err != nil {
+	if err := core.journal.PersistStandaloneTerminals(&snapshot); err != nil {
 		t.Fatal(err)
 	}
 	saved := snapshot.Terminals[0]
-	if saved.Output != "" || !validRecordHash(saved.OutputRef) || saved.StorageError != "" {
+	if saved.Output != "" || !sessionstore.ValidRecordHash(saved.OutputRef) || saved.StorageError != "" {
 		t.Fatalf("large terminal output remained in the index: %+v", saved)
 	}
 	if core.state.Terminals[0].OutputRef != "" || core.state.Terminals[0].Output != output {
@@ -97,9 +99,9 @@ func TestStandaloneTerminalOutputShardsAndCommitsAfterIndex(t *testing.T) {
 		t.Fatal("immutable reference does not match the actual bytes")
 	}
 	// 模拟固定索引提交成功后，宿主才公开新的引用。
-	core.commitStandaloneTerminals(&snapshot)
+	core.journal.CommitStandaloneTerminals(&snapshot)
 	core.state = snapshot
-	if err := core.loadStandaloneTerminals(); err != nil {
+	if err := core.journal.LoadStandaloneTerminals(); err != nil {
 		t.Fatal(err)
 	}
 	if core.state.Terminals[0].Output != output || core.state.Terminals[0].StorageError != "" {
@@ -110,15 +112,15 @@ func TestStandaloneTerminalOutputShardsAndCommitsAfterIndex(t *testing.T) {
 func TestStandaloneTerminalFailedIndexKeepsOldReferenceAndBlob(t *testing.T) {
 	core, _ := terminalStorageCore(t)
 	first := core.state
-	if err := core.persistStandaloneTerminals(&first); err != nil {
+	if err := core.journal.PersistStandaloneTerminals(&first); err != nil {
 		t.Fatal(err)
 	}
-	core.commitStandaloneTerminals(&first)
+	core.journal.CommitStandaloneTerminals(&first)
 	oldRef := core.state.Terminals[0].OutputRef
 	oldPath := filepath.Join(core.storage.Directory(), "terminals", oldRef+".json")
 	core.state.Terminals[0].Output = "new output that is not yet indexed"
 	next := core.state
-	if err := core.persistStandaloneTerminals(&next); err != nil {
+	if err := core.journal.PersistStandaloneTerminals(&next); err != nil {
 		t.Fatal(err)
 	}
 	if next.Terminals[0].OutputRef == oldRef || core.state.Terminals[0].OutputRef != oldRef {
@@ -129,13 +131,13 @@ func TestStandaloneTerminalFailedIndexKeepsOldReferenceAndBlob(t *testing.T) {
 	}
 	// 丢弃 next 即索引替换失败；旧索引仍能恢复旧正文。
 	core.state.Terminals[0].Output = ""
-	if err := core.loadStandaloneTerminals(); err != nil || core.state.Terminals[0].StorageError != "" ||
+	if err := core.journal.LoadStandaloneTerminals(); err != nil || core.state.Terminals[0].StorageError != "" ||
 		core.state.Terminals[0].Output != strings.Repeat("private terminal history\n", 10000) {
 		t.Fatal("discarding a staged index damaged the previous history", err)
 	}
 	// 后续真正提交新索引后，才允许删除旧引用。
 	core.state.Terminals[0].Output = "new output that is not yet indexed"
-	core.commitStandaloneTerminals(&next)
+	core.journal.CommitStandaloneTerminals(&next)
 	if _, err := os.Stat(oldPath); !os.IsNotExist(err) {
 		t.Fatal("unreferenced old blob was not cleaned after commit")
 	}
@@ -144,24 +146,24 @@ func TestStandaloneTerminalFailedIndexKeepsOldReferenceAndBlob(t *testing.T) {
 func TestStandaloneTerminalCorruptionRemainsVisibleWithoutBlockingIndex(t *testing.T) {
 	core, _ := terminalStorageCore(t)
 	snapshot := core.state
-	if err := core.persistStandaloneTerminals(&snapshot); err != nil {
+	if err := core.journal.PersistStandaloneTerminals(&snapshot); err != nil {
 		t.Fatal(err)
 	}
-	core.commitStandaloneTerminals(&snapshot)
+	core.journal.CommitStandaloneTerminals(&snapshot)
 	core.state = snapshot
 	ref := core.state.Terminals[0].OutputRef
 	path := filepath.Join(core.storage.Directory(), "terminals", ref+".json")
 	if err := os.WriteFile(path, []byte(`{"output":"wrong bytes"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.loadStandaloneTerminals(); err != nil {
+	if err := core.journal.LoadStandaloneTerminals(); err != nil {
 		t.Fatal("one corrupt terminal blocked global startup", err)
 	}
 	if core.state.Terminals[0].StorageError == "" || core.state.Terminals[0].Output != "" {
 		t.Fatal("corrupt terminal history appeared as a usable empty history")
 	}
 	after := core.state
-	if err := core.persistStandaloneTerminals(&after); err != nil {
+	if err := core.journal.PersistStandaloneTerminals(&after); err != nil {
 		t.Fatal("one corrupt historical terminal blocked another index commit", err)
 	}
 	if after.Terminals[0].OutputRef != ref || after.Terminals[0].Output != "" {
@@ -181,12 +183,13 @@ func TestStandaloneTerminalOfflineRootDoesNotBlockAnotherRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	core.storage = store
+	core.journal = sessionstore.New(store, &core.state)
 	core.state.Terminals[0].StorageRootID = store.ActiveRootID()
 	snapshot := core.state
-	if err := core.persistStandaloneTerminals(&snapshot); err != nil {
+	if err := core.journal.PersistStandaloneTerminals(&snapshot); err != nil {
 		t.Fatal(err)
 	}
-	core.commitStandaloneTerminals(&snapshot)
+	core.journal.CommitStandaloneTerminals(&snapshot)
 	if err := store.RequestDirectory(filepath.Join(home, "second")); err != nil {
 		t.Fatal(err)
 	}
@@ -199,18 +202,19 @@ func TestStandaloneTerminalOfflineRootDoesNotBlockAnotherRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	core.storage, core.state = store, snapshot
-	if err := core.loadStandaloneTerminals(); err != nil || core.state.Terminals[0].StorageError == "" {
+	core.journal = sessionstore.New(store, &core.state)
+	if err := core.journal.LoadStandaloneTerminals(); err != nil || core.state.Terminals[0].StorageError == "" {
 		t.Fatal("offline terminal root was not isolated", err)
 	}
 	core.state.Terminals = append(core.state.Terminals, contracts.Terminal{
 		ID: "terminal-online", StorageRootID: store.ActiveRootID(), Status: "exited", Output: "online history",
 	})
 	next := core.state
-	if err := core.persistStandaloneTerminals(&next); err != nil {
+	if err := core.journal.PersistStandaloneTerminals(&next); err != nil {
 		t.Fatal("offline old terminal blocked the online terminal", err)
 	}
 	if next.Terminals[0].OutputRef != snapshot.Terminals[0].OutputRef ||
-		!validRecordHash(next.Terminals[1].OutputRef) {
+		!sessionstore.ValidRecordHash(next.Terminals[1].OutputRef) {
 		t.Fatal("offline reference was lost or online output was not stored")
 	}
 	if _, err := os.Stat(firstPath); !os.IsNotExist(err) {
@@ -221,20 +225,20 @@ func TestStandaloneTerminalOfflineRootDoesNotBlockAnotherRoot(t *testing.T) {
 func TestStandaloneTerminalReferencesCannotTraverseOrBorrowIdentity(t *testing.T) {
 	core, _ := terminalStorageCore(t)
 	snapshot := core.state
-	if err := core.persistStandaloneTerminals(&snapshot); err != nil {
+	if err := core.journal.PersistStandaloneTerminals(&snapshot); err != nil {
 		t.Fatal(err)
 	}
 	ref := snapshot.Terminals[0].OutputRef
 	for _, bad := range []string{"../state", `..\state`, "state.json", strings.Repeat("a", 63)} {
 		item := snapshot.Terminals[0]
 		item.OutputRef = bad
-		if _, err := core.readTerminalOutput(item); err == nil {
+		if _, err := core.journal.ReadTerminalOutput(item); err == nil {
 			t.Fatalf("accepted unsafe output reference %q", bad)
 		}
 	}
 	other := snapshot.Terminals[0]
 	other.ID, other.OutputRef = "terminal-another", ref
-	if _, err := core.readTerminalOutput(other); err == nil {
+	if _, err := core.journal.ReadTerminalOutput(other); err == nil {
 		t.Fatal("another terminal borrowed the first terminal's output identity")
 	}
 }
@@ -243,7 +247,7 @@ func TestStandaloneTerminalHelperLeavesSessionOwnedOutputToItsShard(t *testing.T
 	core, _ := terminalStorageCore(t)
 	core.state.Terminals[0].SessionID = "session-owned"
 	snapshot := core.state
-	if err := core.persistStandaloneTerminals(&snapshot); err != nil {
+	if err := core.journal.PersistStandaloneTerminals(&snapshot); err != nil {
 		t.Fatal(err)
 	}
 	if snapshot.Terminals[0].Output != core.state.Terminals[0].Output || snapshot.Terminals[0].OutputRef != "" {
@@ -259,10 +263,10 @@ func TestStandaloneTerminalCloseRemovesOnlyCommittedUnreferencedOutput(t *testin
 		t.Run(map[bool]string{false: "commit", true: "failed-index"}[failIndex], func(t *testing.T) {
 			core, _ := terminalStorageCore(t)
 			snapshot := core.state
-			if err := core.persistStandaloneTerminals(&snapshot); err != nil {
+			if err := core.journal.PersistStandaloneTerminals(&snapshot); err != nil {
 				t.Fatal(err)
 			}
-			core.commitStandaloneTerminals(&snapshot)
+			core.journal.CommitStandaloneTerminals(&snapshot)
 			item := core.state.Terminals[0]
 			path := filepath.Join(core.storage.Directory(), "terminals", item.OutputRef+".json")
 			if failIndex {
@@ -335,7 +339,7 @@ func TestStandaloneTerminalFirstOutputFailureSurvivesRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	if core.state.Terminals[0].OutputIncomplete || core.state.Terminals[0].StorageError != "" ||
-		!validRecordHash(core.state.Terminals[0].OutputRef) {
+		!sessionstore.ValidRecordHash(core.state.Terminals[0].OutputRef) {
 		t.Fatal("successful new output did not clear the incomplete marker")
 	}
 }

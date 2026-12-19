@@ -98,7 +98,7 @@ func (e *Engine) applyAgentEventLocked(sessionID, runID string, event agent.Even
 		run.reply.Retry(message)
 	case agent.MessageDelta:
 		run.reply.Append(message, event, e.publishLocked)
-		e.markSessionDirtyLocked(sessionID)
+		e.journal.MarkDirty(sessionID)
 		return nil
 	case agent.MessageEnded:
 		e.state.ContextUsage[sessionID] = session.FinishReply(message, event.Usage, run.model, e.state.ContextUsage[sessionID])

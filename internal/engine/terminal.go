@@ -31,7 +31,7 @@ func (e *Engine) createTerminalLocked(command contracts.CreateTerminal) error {
 		if index < 0 {
 			return errors.New("session not found")
 		}
-		if err := e.ensureSessionDataLocked(command.SessionID); err != nil {
+		if err := e.journal.EnsureLoaded(command.SessionID); err != nil {
 			return err
 		}
 		session := e.state.Sessions[index]
@@ -251,8 +251,8 @@ func (e *Engine) closeTerminalLocked(id string) (func(), error) {
 	if err := e.persistLocked(sessionID); err != nil {
 		return nil, err
 	}
-	if removed.SessionID == "" && removed.OutputRef != "" && !e.terminalRefInUse(removed.StorageRootID, removed.OutputRef) {
-		e.removeTerminalOutput(removed.StorageRootID, removed.OutputRef)
+	if removed.SessionID == "" && removed.OutputRef != "" && !e.journal.TerminalRefInUse(removed.StorageRootID, removed.OutputRef) {
+		e.journal.RemoveTerminalOutput(removed.StorageRootID, removed.OutputRef)
 	}
 	host := e.terminals[id]
 	delete(e.terminals, id)

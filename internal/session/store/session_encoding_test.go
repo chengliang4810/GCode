@@ -1,4 +1,4 @@
-package engine
+package store
 
 import (
 	"bytes"
@@ -16,7 +16,7 @@ import (
 	"gcode/internal/session/tree"
 )
 
-func (e *Engine) marshalSessionRecord(disk sessionDisk) ([]byte, error) {
+func (e *Repository) marshalSessionRecord(disk Record) ([]byte, error) {
 	batch, _, err := e.encodeSessionJournal(disk, tree.Revision{}, journalFork{}, "")
 	if err != nil {
 		return nil, err
@@ -26,7 +26,7 @@ func (e *Engine) marshalSessionRecord(disk sessionDisk) ([]byte, error) {
 	return data.Bytes(), err
 }
 
-func decodeSessionRecord(data []byte, disk *sessionDisk) error {
+func decodeSessionRecord(data []byte, disk *Record) error {
 	header, _, _ := bytes.Cut(data, []byte{'\n'})
 	var root tree.Header
 	if err := json.Unmarshal(header, &root); err != nil {
@@ -36,15 +36,15 @@ func decodeSessionRecord(data []byte, disk *sessionDisk) error {
 	if err != nil {
 		return err
 	}
-	*disk, _, err = restoreJournal(doc, doc.Head())
+	*disk, _, err = RestoreJournal(doc, doc.Head())
 	return err
 }
 
 func TestSessionRecordStreamingPreservesUncachedTail(t *testing.T) {
-	core := &Engine{}
+	core := &Repository{}
 	base := strings.Repeat("large\n<text>", 4096)
 	other := base[:len(base)-1] + "!"
-	disk := sessionDisk{
+	disk := Record{
 		SessionID: "conversation", Session: contracts.Session{ID: "conversation"},
 		Messages: []contracts.Message{
 			{Blocks: []contracts.Block{{Kind: "text", Text: base}}},
@@ -63,7 +63,7 @@ func TestSessionRecordStreamingPreservesUncachedTail(t *testing.T) {
 	if err := batch.Write(&body); err != nil {
 		t.Fatal(err)
 	}
-	var restored sessionDisk
+	var restored Record
 	if err := decodeSessionRecord(body.Bytes(), &restored); err != nil {
 		t.Fatal(err)
 	}
@@ -79,8 +79,8 @@ func TestSessionRecordStreamingPreservesUncachedTail(t *testing.T) {
 func TestSessionRecordWritePropagatesErrors(t *testing.T) {
 	for _, size := range []int{1, 64 << 10} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
-			disk := sessionDisk{History: []model.Message{{Role: "user", Text: strings.Repeat("x", size)}}}
-			batch, _, err := (&Engine{}).encodeSessionJournal(disk, tree.Revision{}, journalFork{}, "")
+			disk := Record{History: []model.Message{{Role: "user", Text: strings.Repeat("x", size)}}}
+			batch, _, err := (&Repository{}).encodeSessionJournal(disk, tree.Revision{}, journalFork{}, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -95,9 +95,9 @@ func TestSessionRecordWritePropagatesErrors(t *testing.T) {
 }
 
 func TestSessionEncodingMatchesCurrentRecordAcrossMutations(t *testing.T) {
-	core := &Engine{}
+	core := &Repository{}
 	now := time.Now()
-	disk := sessionDisk{SessionID: "session", RootID: "root", Session: contracts.Session{ID: "session", StorageRootID: "root"},
+	disk := Record{SessionID: "session", RootID: "root", Session: contracts.Session{ID: "session", StorageRootID: "root"},
 		Messages: []contracts.Message{{ID: "message", CreatedAt: now, Blocks: []contracts.Block{{Kind: "tool", Tool: &contracts.ToolCall{ID: "tool", Output: "original", FinishedAt: &now, Diff: &contracts.Change{NewContent: "first", Hunks: []contracts.DiffHunk{{Lines: []contracts.DiffLine{{Text: "line"}}}}}}}}}},
 		History:  []model.Message{{Role: "assistant", Text: "history", Calls: []model.Call{{ID: "call", Arguments: `{"n":1}`}}}},
 	}
@@ -112,7 +112,7 @@ func TestSessionEncodingMatchesCurrentRecordAcrossMutations(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var restored sessionDisk
+		var restored Record
 		if err := decodeSessionRecord(got, &restored); err != nil {
 			t.Fatal(err)
 		}
@@ -163,8 +163,8 @@ func TestSessionEncodingSharesOnlyIdenticalExecutionViews(t *testing.T) {
 		}, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			d := sessionDisk{History: history, Context: tt.change(model.CloneMessages(history))}
-			raw, err := (&Engine{}).marshalSessionRecord(d)
+			d := Record{History: history, Context: tt.change(model.CloneMessages(history))}
+			raw, err := (&Repository{}).marshalSessionRecord(d)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -183,7 +183,7 @@ func TestSessionEncodingSharesOnlyIdenticalExecutionViews(t *testing.T) {
 			if (len(fields["context"]) == 0) != tt.shared || (tail == len(history)) != tt.shared || tail+len(fields["context"]) != len(d.Context) {
 				t.Fatal("wrong on-disk context representation")
 			}
-			var restored sessionDisk
+			var restored Record
 			if err := decodeSessionRecord(raw, &restored); err != nil {
 				t.Fatal(err)
 			}
@@ -207,29 +207,29 @@ func TestSessionEncodingSharesOnlyIdenticalExecutionViews(t *testing.T) {
 }
 
 func TestSessionEncodingCacheIsBoundedAndEvictsInactiveOwners(t *testing.T) {
-	core := &Engine{}
-	disk := sessionDisk{SessionID: "large", History: []model.Message{{Role: "user", Text: strings.Repeat("x", sessionEncodingLimit+1)}}}
+	core := &Repository{}
+	disk := Record{SessionID: "large", History: []model.Message{{Role: "user", Text: strings.Repeat("x", sessionEncodingLimit+1)}}}
 	if _, err := core.marshalSessionRecord(disk); err != nil {
 		t.Fatal(err)
 	}
-	if core.performance.encoding.sessions["large"].weight > sessionEncodingLimit {
+	if core.encoding.sessions["large"].weight > sessionEncodingLimit {
 		t.Fatal("oversized message escaped cache budget")
 	}
 	disk.History = make([]model.Message, sessionEncodingEntries+100)
 	if _, err := core.marshalSessionRecord(disk); err != nil {
 		t.Fatal(err)
 	}
-	if core.performance.encoding.sessions["large"].entries > sessionEncodingEntries {
+	if core.encoding.sessions["large"].entries > sessionEncodingEntries {
 		t.Fatal("tiny-message struct overhead escaped item budget")
 	}
-	for i := range sessionEncodingSlots + 1 {
+	for i := range CacheCapacity + 1 {
 		disk.SessionID = fmt.Sprint(i)
 		disk.History = nil
 		if _, err := core.marshalSessionRecord(disk); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if len(core.performance.encoding.sessions) > sessionEncodingSlots || core.performance.encoding.sessions["large"] != nil {
+	if len(core.encoding.sessions) > CacheCapacity || core.encoding.sessions["large"] != nil {
 		t.Fatal("inactive session encoding remained pinned")
 	}
 }

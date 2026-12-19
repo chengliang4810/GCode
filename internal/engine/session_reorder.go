@@ -40,7 +40,7 @@ func (e *Engine) reorderSessionLocked(command contracts.ReorderSession) error {
 		toLoad = append(toLoad, source)
 	}
 	for _, member := range toLoad {
-		if err := e.ensureSessionDataLocked(member.ID); err != nil {
+		if err := e.journal.EnsureLoaded(member.ID); err != nil {
 			return err
 		}
 	}
@@ -65,7 +65,7 @@ func (e *Engine) reorderSessionLocked(command contracts.ReorderSession) error {
 		member := &e.state.Sessions[e.state.SessionIndex(session.ID)]
 		member.GroupID = input.GroupID
 		member.GroupOrder = rank
-		e.markSessionDirtyLocked(member.ID)
+		e.journal.MarkDirty(member.ID)
 	}
 	return nil
 }
@@ -124,14 +124,14 @@ func (e *Engine) reorderProjectSessionLocked(input *contracts.ReorderInput) ([]s
 	// projection; return all IDs for the command's atomic persistence boundary.
 	ids := make([]string, 0, len(members))
 	for _, session := range members {
-		if err := e.ensureSessionDataLocked(session.ID); err != nil {
+		if err := e.journal.EnsureLoaded(session.ID); err != nil {
 			return nil, err
 		}
 		ids = append(ids, session.ID)
 	}
 	for rank, id := range ids {
 		e.state.Sessions[e.state.SessionIndex(id)].ProjectOrder = rank + 1
-		e.markSessionDirtyLocked(id)
+		e.journal.MarkDirty(id)
 	}
 	return ids, nil
 }

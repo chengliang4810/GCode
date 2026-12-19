@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	sessionstore "gcode/internal/session/store"
 	"maps"
 	"os"
 	"path/filepath"
@@ -126,7 +127,7 @@ func (e *Engine) worktreeProjectLocked(ctx context.Context, projectID string) (c
 }
 
 func (e *Engine) managedWorktreeLocation(tree contracts.Worktree, sourceRoot string) error {
-	if tree.StorageRootID == "" || tree.BaseRef == "" || !validSessionDirectoryID(tree.Name) || len(tree.Name) != 12 ||
+	if tree.StorageRootID == "" || tree.BaseRef == "" || !sessionstore.ValidSessionDirectoryID(tree.Name) || len(tree.Name) != 12 ||
 		!strings.HasSuffix(tree.Branch, "/"+tree.Name) || tree.ID != worktreeIdentity(tree.Path) {
 		return errors.New("worktree is not managed by GCode")
 	}

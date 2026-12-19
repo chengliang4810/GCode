@@ -78,7 +78,7 @@ func (e *Engine) commitSteeringLocked(sessionID string, run *activeRun, message 
 		return err
 	}
 	if user != nil {
-		run.sideChat = e.transcripts[sessionID].SideChatBoundary()
+		run.sideChat = e.journal.Transcripts[sessionID].SideChatBoundary()
 		e.publishLocked(contracts.Event{Kind: contracts.EventMessageChanged, SessionID: sessionID, RunID: run.id, RequestID: row.RequestID, Message: user})
 	}
 	e.publishLocked(contracts.Event{Kind: contracts.EventQueueChanged, SessionID: sessionID, RunID: run.id, RequestID: row.RequestID})
@@ -96,7 +96,7 @@ func (e *Engine) handoffNextQueuedLocked(sessionID string) (bool, error) {
 func (e *Engine) handoffQueuedLocked(index int) error {
 	queued := e.state.Queue[index]
 	sessionID := queued.SessionID
-	if err := e.ensureSessionDataLocked(sessionID); err != nil {
+	if err := e.journal.EnsureLoaded(sessionID); err != nil {
 		return err
 	}
 	si := e.state.SessionIndex(sessionID)
@@ -124,8 +124,8 @@ func (e *Engine) handoffQueuedLocked(index int) error {
 		return err
 	}
 	rows, messages := e.state.Queue, e.state.Messages[sessionID]
-	history, executionContext := e.transcripts[sessionID].History, e.transcripts[sessionID].Context
-	dirty := maps.Clone(e.sessionDirty)
+	history, executionContext := e.journal.Transcripts[sessionID].History, e.journal.Transcripts[sessionID].Context
+	dirty := maps.Clone(e.journal.Dirty)
 	e.state.Queue = slices.Delete(slices.Clone(rows), index, index+1)
 	e.appendTaskInputLocked(session, message)
 	if queued.Internal() {
@@ -136,8 +136,8 @@ func (e *Engine) handoffQueuedLocked(index int) error {
 	}
 	if err != nil {
 		e.state.Queue, e.state.Messages[sessionID] = rows, messages
-		e.transcripts[sessionID].History, e.transcripts[sessionID].Context = history, executionContext
-		e.sessionDirty = dirty
+		e.journal.Transcripts[sessionID].History, e.journal.Transcripts[sessionID].Context = history, executionContext
+		e.journal.Dirty = dirty
 		return err
 	}
 	e.publishLocked(contracts.Event{Kind: contracts.EventQueueChanged, SessionID: sessionID})

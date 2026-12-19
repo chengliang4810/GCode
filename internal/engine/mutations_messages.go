@@ -94,7 +94,7 @@ func (e *Engine) RetryMessage(ctx context.Context, command contracts.RetryMessag
 		if goal := e.state.Sessions[index].Goal; goal != nil && (goal.Running() || (goal.Status == contracts.GoalPaused || goal.Status == contracts.GoalUsageLimited) && (e.state.Sessions[index].LastOutcome == "interrupted" || e.state.Sessions[index].LastOutcome == "failed")) {
 			return e.goalCommandLocked(contracts.UpdateGoal{Action: contracts.GoalResume, SessionID: command.SessionID, ID: goal.ID, RequestID: command.RequestID})
 		}
-		history := e.transcripts[command.SessionID].History
+		history := e.journal.Transcripts[command.SessionID].History
 		if len(history) == 0 || (e.state.Sessions[index].SideChat && !slices.ContainsFunc(history, func(message model.Message) bool {
 			return message.UserInput
 		})) {
@@ -196,7 +196,7 @@ func (e *Engine) UpdateGoal(ctx context.Context, command contracts.UpdateGoal) e
 	return e.mutate(ctx, mutationScope{sessionID: command.SessionID}, func(tx *mutation) error {
 		err := e.goalCommandLocked(command)
 		if index := e.state.SessionIndex(command.SessionID); index >= 0 {
-			e.sessionLogf(e.state.Sessions[index], "goal.action kind=%d goal=%q request=%q failed=%t", command.Action, command.ID, command.RequestID, err != nil)
+			e.journal.Logf(e.state.Sessions[index], "goal.action kind=%d goal=%q request=%q failed=%t", command.Action, command.ID, command.RequestID, err != nil)
 		}
 		return err
 	})

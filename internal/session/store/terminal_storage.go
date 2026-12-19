@@ -1,4 +1,4 @@
-package engine
+package store
 
 import (
 	"crypto/sha256"
@@ -31,7 +31,7 @@ type terminalOutputDisk struct {
 
 // persistStandaloneTerminals stages immutable output and changes only the index
 // projection. The caller commits its references after engine.json succeeds.
-func (e *Engine) persistStandaloneTerminals(snapshot *contracts.Snapshot) error {
+func (e *Repository) PersistStandaloneTerminals(snapshot *contracts.Snapshot) error {
 	if snapshot == nil {
 		return errors.New("terminal index snapshot is required")
 	}
@@ -47,13 +47,13 @@ func (e *Engine) persistStandaloneTerminals(snapshot *contracts.Snapshot) error 
 		if restoring {
 			// 离线载入时的空投影不能作为真实空历史覆盖已提交引用。
 			var output string
-			output, err = e.readTerminalOutput(*item)
+			output, err = e.ReadTerminalOutput(*item)
 			ref = item.OutputRef
 			if err == nil {
 				e.setTerminalStorage(item.ID, output, "")
 			}
 		} else {
-			ref, err = e.writeTerminalOutput(*item)
+			ref, err = e.WriteTerminalOutput(*item)
 		}
 		if err != nil {
 			// 独立终端的离线根只影响该历史，其他根的会话和配置仍可提交。
@@ -79,7 +79,7 @@ func (e *Engine) persistStandaloneTerminals(snapshot *contracts.Snapshot) error 
 
 // commitStandaloneTerminals runs only after the fixed index was replaced.
 // Until then the previous references and their immutable files remain valid.
-func (e *Engine) commitStandaloneTerminals(snapshot *contracts.Snapshot) {
+func (e *Repository) CommitStandaloneTerminals(snapshot *contracts.Snapshot) {
 	if snapshot == nil {
 		return
 	}
@@ -95,8 +95,8 @@ func (e *Engine) commitStandaloneTerminals(snapshot *contracts.Snapshot) {
 			old := current.OutputRef
 			current.OutputRef = saved.OutputRef
 			current.OutputIncomplete = saved.OutputIncomplete
-			if old != "" && old != saved.OutputRef && !e.terminalRefInUse(saved.StorageRootID, old) {
-				e.removeTerminalOutput(saved.StorageRootID, old)
+			if old != "" && old != saved.OutputRef && !e.TerminalRefInUse(saved.StorageRootID, old) {
+				e.RemoveTerminalOutput(saved.StorageRootID, old)
 			}
 			break
 		}
@@ -105,13 +105,13 @@ func (e *Engine) commitStandaloneTerminals(snapshot *contracts.Snapshot) {
 
 // loadStandaloneTerminals reconstructs display history without starting shells.
 // An unavailable root remains visible as a per-terminal error.
-func (e *Engine) loadStandaloneTerminals() error {
+func (e *Repository) LoadStandaloneTerminals() error {
 	for i := range e.state.Terminals {
 		item := &e.state.Terminals[i]
 		if item.SessionID != "" {
 			continue
 		}
-		output, err := e.readTerminalOutput(*item)
+		output, err := e.ReadTerminalOutput(*item)
 		if err != nil {
 			item.Output, item.StorageError = "", err.Error()
 			continue
@@ -124,7 +124,7 @@ func (e *Engine) loadStandaloneTerminals() error {
 	return nil
 }
 
-func (e *Engine) setTerminalStorage(id, output, message string) {
+func (e *Repository) setTerminalStorage(id, output, message string) {
 	for i := range e.state.Terminals {
 		if e.state.Terminals[i].ID == id {
 			e.state.Terminals[i].Output = output
@@ -134,7 +134,7 @@ func (e *Engine) setTerminalStorage(id, output, message string) {
 	}
 }
 
-func (e *Engine) setTerminalSaveState(id string, incomplete bool, err error) {
+func (e *Repository) setTerminalSaveState(id string, incomplete bool, err error) {
 	for i := range e.state.Terminals {
 		if e.state.Terminals[i].ID == id {
 			e.state.Terminals[i].OutputIncomplete = incomplete
@@ -150,11 +150,11 @@ func (e *Engine) setTerminalSaveState(id string, incomplete bool, err error) {
 	}
 }
 
-func (e *Engine) writeTerminalOutput(item contracts.Terminal) (string, error) {
+func (e *Repository) WriteTerminalOutput(item contracts.Terminal) (string, error) {
 	if item.StorageRootID == "" {
 		return "", errors.New("terminal storage root is missing")
 	}
-	if item.OutputRef != "" && !validRecordHash(item.OutputRef) {
+	if item.OutputRef != "" && !ValidRecordHash(item.OutputRef) {
 		return "", errors.New("terminal output reference is invalid")
 	}
 	if _, err := e.storage.Resolve(item.StorageRootID); err != nil {
@@ -163,7 +163,7 @@ func (e *Engine) writeTerminalOutput(item contracts.Terminal) (string, error) {
 	if item.Output == "" && item.OutputRef == "" {
 		return "", nil
 	}
-	if cached, ok := e.performance.terminalOutputs[item.ID]; ok && cached.root == item.StorageRootID &&
+	if cached, ok := e.terminalOutputs[item.ID]; ok && cached.root == item.StorageRootID &&
 		cached.ref == item.OutputRef && cached.output == item.Output {
 		folder, err := e.openTerminalOutputRoot(item.StorageRootID, false)
 		if err != nil {
@@ -171,7 +171,7 @@ func (e *Engine) writeTerminalOutput(item contracts.Terminal) (string, error) {
 		}
 		info, err := folder.Lstat(item.OutputRef + ".json")
 		_ = folder.Close()
-		if err == nil && info.Mode().IsRegular() && sameCachedFile(cached.file, info) {
+		if err == nil && info.Mode().IsRegular() && SameCachedFile(cached.file, info) {
 			return item.OutputRef, nil
 		}
 	}
@@ -188,7 +188,7 @@ func (e *Engine) writeTerminalOutput(item contracts.Terminal) (string, error) {
 	hash := sha256.Sum256(data)
 	ref := hex.EncodeToString(hash[:])
 	if item.OutputRef == ref {
-		if _, err := e.readTerminalOutput(item); err != nil {
+		if _, err := e.ReadTerminalOutput(item); err != nil {
 			return "", err
 		}
 		e.cacheTerminalOutput(item, ref)
@@ -219,7 +219,7 @@ func (e *Engine) writeTerminalOutput(item contracts.Terminal) (string, error) {
 	return ref, nil
 }
 
-func (e *Engine) cacheTerminalOutput(item contracts.Terminal, ref string) {
+func (e *Repository) cacheTerminalOutput(item contracts.Terminal, ref string) {
 	folder, err := e.openTerminalOutputRoot(item.StorageRootID, false)
 	if err != nil {
 		return
@@ -229,13 +229,13 @@ func (e *Engine) cacheTerminalOutput(item contracts.Terminal, ref string) {
 	if err != nil || !info.Mode().IsRegular() {
 		return
 	}
-	if e.performance.terminalOutputs == nil {
-		e.performance.terminalOutputs = make(map[string]terminalOutputCache)
+	if e.terminalOutputs == nil {
+		e.terminalOutputs = make(map[string]terminalOutputCache)
 	}
-	e.performance.terminalOutputs[item.ID] = terminalOutputCache{output: item.Output, ref: ref, root: item.StorageRootID, file: info}
+	e.terminalOutputs[item.ID] = terminalOutputCache{output: item.Output, ref: ref, root: item.StorageRootID, file: info}
 }
 
-func (e *Engine) readTerminalOutput(item contracts.Terminal) (string, error) {
+func (e *Repository) ReadTerminalOutput(item contracts.Terminal) (string, error) {
 	if item.StorageRootID == "" {
 		return "", errors.New("terminal storage root is missing")
 	}
@@ -248,7 +248,7 @@ func (e *Engine) readTerminalOutput(item contracts.Terminal) (string, error) {
 		}
 		return "", nil
 	}
-	if !validRecordHash(item.OutputRef) {
+	if !ValidRecordHash(item.OutputRef) {
 		return "", errors.New("terminal output reference is invalid")
 	}
 	folder, err := e.openTerminalOutputRoot(item.StorageRootID, false)
@@ -274,7 +274,7 @@ func (e *Engine) readTerminalOutput(item contracts.Terminal) (string, error) {
 	return disk.Output, nil
 }
 
-func (e *Engine) openTerminalOutputRoot(rootID string, create bool) (*os.Root, error) {
+func (e *Repository) openTerminalOutputRoot(rootID string, create bool) (*os.Root, error) {
 	directory, err := e.storage.Resolve(rootID)
 	if err != nil {
 		return nil, err
@@ -289,11 +289,11 @@ func (e *Engine) openTerminalOutputRoot(rootID string, create bool) (*os.Root, e
 			return nil, err
 		}
 	}
-	return openRealDirectory(root, "terminals")
+	return OpenRealDirectory(root, "terminals")
 }
 
 func readTerminalRecordBytes(folder *os.Root, ref string) ([]byte, error) {
-	if !validRecordHash(ref) {
+	if !ValidRecordHash(ref) {
 		return nil, errors.New("terminal output reference is invalid")
 	}
 	file, err := folder.Open(ref + ".json")
@@ -318,14 +318,14 @@ func readTerminalRecordBytes(folder *os.Root, ref string) ([]byte, error) {
 	return data, nil
 }
 
-func (e *Engine) terminalRefInUse(rootID, ref string) bool {
+func (e *Repository) TerminalRefInUse(rootID, ref string) bool {
 	return slices.ContainsFunc(e.state.Terminals, func(item contracts.Terminal) bool {
 		return item.StorageRootID == rootID && item.OutputRef == ref
 	})
 }
 
-func (e *Engine) removeTerminalOutput(rootID, ref string) {
-	if !validRecordHash(ref) {
+func (e *Repository) RemoveTerminalOutput(rootID, ref string) {
+	if !ValidRecordHash(ref) {
 		return
 	}
 	folder, err := e.openTerminalOutputRoot(rootID, false)

@@ -8,6 +8,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	sessionstore "gcode/internal/session/store"
 	"image"
 	"io"
 	"os"
@@ -68,7 +69,7 @@ func (e *Engine) readLinkedFile(ctx context.Context, request contracts.LinkedFil
 			e.mu.Unlock()
 			return result, errors.New("source session not found")
 		}
-		if err := e.ensureSessionDataLocked(request.SessionID); err != nil {
+		if err := e.journal.EnsureLoaded(request.SessionID); err != nil {
 			e.mu.Unlock()
 			return result, err
 		}
@@ -474,7 +475,7 @@ func (r linkedContextReader) Read(p []byte) (int, error) {
 // They include credential stores and the separate application usage projection.
 var credentialFiles = []string{
 	"engine.json",
-	statisticsFile,
+	sessionstore.StatisticsFile,
 	"connection.json",
 	"server.json",
 	"settings.json",

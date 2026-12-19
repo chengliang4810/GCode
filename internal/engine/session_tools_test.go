@@ -295,7 +295,7 @@ func TestSessionDeleteRemovesStoredBodyAndSessionState(t *testing.T) {
 	}
 	session := core.state.Sessions[0]
 	core.mu.Lock()
-	record := core.sessionRecords[session.ID]
+	record := core.journal.Records[session.ID]
 	core.mu.Unlock()
 	if record == "" {
 		t.Fatal("conversation was not stored before deletion")
@@ -330,7 +330,7 @@ func TestSessionDeleteRemovesStoredBodyAndSessionState(t *testing.T) {
 			t.Fatal("deleted conversation still has changes")
 		}
 	}
-	if _, ok := core.sessionRecords[session.ID]; ok {
+	if _, ok := core.journal.Records[session.ID]; ok {
 		t.Fatal("deleted conversation still has a stored record")
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	sessions "gcode/internal/session"
+	sessionstore "gcode/internal/session/store"
 	"os"
 	"path/filepath"
 	"testing"
@@ -13,7 +14,7 @@ import (
 )
 
 func addProgressMessage(core *Engine, sessionID, text string) {
-	core.transcripts[sessionID] = &sessions.Transcript{}
+	core.journal.Transcripts[sessionID] = &sessions.Transcript{}
 	core.state.Messages[sessionID] = append(core.state.Messages[sessionID], contracts.Message{
 		ID: "message-" + text, SessionID: sessionID, Role: "assistant",
 		Blocks: []contracts.Block{{ID: "block-" + text, Kind: "text", Text: text}},
@@ -32,7 +33,7 @@ func TestProgressPersistenceLeavesStatisticsFileUntouched(t *testing.T) {
 	core.mu.Unlock()
 
 	root := core.storage.ConfigDirectory()
-	statsPath := filepath.Join(root, statisticsFile)
+	statsPath := filepath.Join(root, sessionstore.StatisticsFile)
 	before, err := os.ReadFile(statsPath)
 	if err != nil {
 		t.Fatalf("initial statistics file missing: %v", err)
@@ -101,7 +102,7 @@ func TestProgressPersistenceLeavesStatisticsFileUntouched(t *testing.T) {
 	if string(settled) == string(before) {
 		t.Fatal("settlement did not write the pending statistics projection")
 	}
-	var stats persistedStatistics
+	var stats sessionstore.Statistics
 	if err := json.Unmarshal(settled, &stats); err != nil {
 		t.Fatal(err)
 	}

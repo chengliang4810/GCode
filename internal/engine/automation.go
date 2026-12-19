@@ -222,9 +222,9 @@ func (e *Engine) fireAutomationLocked(i int, now time.Time) error {
 			preparationErr = errors.New("automation session is unavailable")
 		} else if e.runs[a.SessionID] != nil {
 			return errors.New("automation session is busy")
-		} else if !e.transcripts.Loaded(a.SessionID) {
+		} else if !e.journal.Transcripts.Loaded(a.SessionID) {
 			// Slash commands inspect the goal before ordinary message admission.
-			preparationErr = e.ensureSessionDataLocked(a.SessionID)
+			preparationErr = e.journal.EnsureLoaded(a.SessionID)
 		}
 	}
 	r := contracts.AutomationRun{ID: contracts.NewID("automation-run"), AutomationID: a.ID, Status: "running", StartedAt: now}
