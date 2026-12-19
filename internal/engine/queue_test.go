@@ -273,3 +273,46 @@ func waitQueueDone(t *testing.T, core *Engine, sessionID string) contracts.Snaps
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+func TestStopRestoresSteeringAsEditableFollowUps(t *testing.T) {
+	core, sid := startBlockingShell(t)
+	ctx := t.Context()
+	for _, delivery := range []string{"follow-up", "steer"} {
+		if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{Text: delivery, SessionID: sid, Delivery: delivery}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := core.StopMessage(ctx, contracts.StopMessage{SessionID: sid}); err != nil {
+		t.Fatal(err)
+	}
+	state := waitRunSettled(t, core, sid)
+	if len(state.Queue) != 2 || state.Queue[0].Text != "follow-up" || state.Queue[1].Text != "steer" || state.Queue[1].Steering() {
+		t.Fatalf("undelivered messages: %+v", state.Queue)
+	}
+	row := state.Queue[1]
+	if err := core.EditQueuedMessage(ctx, contracts.EditQueuedMessage{ID: row.ID, SessionID: sid, Text: "edited"}); err != nil {
+		t.Fatal(err)
+	}
+	core.mu.Lock()
+	disk, err := core.readSessionDisk(state.Sessions[0], core.sessionRecords[sid])
+	core.mu.Unlock()
+	if err != nil || len(disk.Queue) != 2 || disk.Queue[1].Text != "edited" || disk.Queue[1].Steering() {
+		t.Fatalf("saved queue: %+v, %v", disk.Queue, err)
+	}
+}
+
+func TestDeniedTurnPreservesCompaction(t *testing.T) {
+	core, sid := queueCore(t)
+	core.mu.Lock()
+	defer core.mu.Unlock()
+	before := model.Message{Role: "assistant", Text: "long transcript"}
+	compact := model.Message{Role: "user", Text: "summary"}
+	denied := model.Message{Role: "user", Text: "denied input", InputIDs: []string{"denied"}, UserInput: true}
+	core.history[sid] = []model.Message{before, denied}
+	core.context[sid] = []model.Message{compact, denied}
+	run := &activeRun{sideChatHistory: model.CloneMessages(core.history[sid]), sideChatContext: model.CloneMessages(core.context[sid])}
+	core.rejectHookInputLocked(sid, "denied", run)
+	if len(core.history[sid]) != 1 || core.history[sid][0].Text != before.Text || len(core.context[sid]) != 1 || core.context[sid][0].Text != compact.Text || len(run.sideChatHistory) != 1 || len(run.sideChatContext) != 1 {
+		t.Fatal("rejection replaced a compacted context or kept the blocked input")
+	}
+}

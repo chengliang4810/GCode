@@ -11,13 +11,13 @@ import (
 
 func toolRow(t *testing.T, core *Engine, name, arguments string) *contracts.ToolCall {
 	t.Helper()
-	current := ""
+	core.runs = map[string]*activeRun{"session": {id: "run"}}
 	call := model.Call{ID: "call", Name: name, Arguments: arguments}
 	for _, event := range []agent.Event{
 		agent.MessageStarted{},
 		agent.ToolStarted{Call: call},
 	} {
-		if err := core.applyAgentEventLocked("session", "run", &current, event, nil, nil); err != nil {
+		if err := core.applyAgentEventLocked("session", "run", event, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

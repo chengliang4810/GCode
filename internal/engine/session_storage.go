@@ -261,7 +261,7 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		images = make(map[string]sessionImageRefs)
 	}
 	imageCandidates := make(map[rootImage]struct{})
-	dirty := maps.Clone(e.sessionDirty)
+	dirty := e.sessionDirty
 	if records == nil {
 		records = map[string]string{}
 	}

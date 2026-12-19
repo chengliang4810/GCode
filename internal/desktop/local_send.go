@@ -87,7 +87,7 @@ func (a *App) projectedMessages(sessionID string) []contracts.Message {
 	// boundary instead of waiting for the next turn, so it reads as a message
 	// in the conversation rather than as a row waiting in the queue.
 	for _, queued := range a.state.Queue {
-		if queued.SessionID != sessionID || !isUserQueuedMessage(queued) || queued.Delivery != "steer" ||
+		if queued.SessionID != sessionID || !isUserQueuedMessage(queued) || queued.Delivery != contracts.DeliverySteer ||
 			slices.ContainsFunc(messages, func(m contracts.Message) bool { return m.ID == queued.ID }) {
 			continue
 		}

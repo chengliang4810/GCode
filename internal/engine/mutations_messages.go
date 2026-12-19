@@ -132,7 +132,7 @@ func (e *Engine) SteerQueuedMessage(ctx context.Context, command contracts.Steer
 		if e.runs[e.state.Queue[index].SessionID] == nil {
 			return e.handoffQueuedLocked(index)
 		}
-		e.state.Queue[index].Delivery = "steer"
+		e.state.Queue[index].Delivery = contracts.DeliverySteer
 		return tx.commit(contracts.Event{Kind: contracts.EventQueueChanged})
 	})
 }

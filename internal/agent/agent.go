@@ -273,10 +273,13 @@ func Run(ctx context.Context, options Options) (runErr error) {
 				return err
 			}
 			if len(pending) > 0 {
+				before := len(request.History)
 				if err := recordPending(pending); err != nil {
 					return err
 				}
-				continue
+				if len(request.History) > before {
+					continue
+				}
 			}
 			stop, hookErr := applyHook(HookInput{
 				Event: contracts.HookStop, Response: result.Message.Text, StopHookActive: stopContinuations > 0,
@@ -299,31 +302,27 @@ func Run(ctx context.Context, options Options) (runErr error) {
 			if stop.Continue != nil && !*stop.Continue {
 				return nil
 			}
-			pending = hookMessages(stop)
-			if len(pending) > 0 {
-				for _, message := range pending {
-					if err := record(message); err != nil {
-						return err
-					}
+			for _, message := range hookMessages(stop) {
+				if err := record(message); err != nil {
+					return err
 				}
-				pending = nil
 			}
 			if shouldContinue {
 				continue
 			}
-			if len(pending) == 0 && options.Idle != nil {
-				var err error
-				pending, err = options.Idle(ctx, request)
-				if err != nil {
-					return err
-				}
-			}
-			if len(pending) == 0 {
-
+			if options.Idle == nil {
 				return nil
 			}
+			pending, err = options.Idle(ctx, request)
+			if err != nil {
+				return err
+			}
+			before := len(request.History)
 			if err := recordPending(pending); err != nil {
 				return err
+			}
+			if len(request.History) == before {
+				return nil
 			}
 			continue
 		}

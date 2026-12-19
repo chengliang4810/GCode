@@ -13,7 +13,6 @@ import (
 	"gcode/internal/profile"
 	"gcode/internal/session"
 	"gcode/internal/storage"
-	"gcode/internal/streamtext"
 	"gcode/internal/terminalhost"
 	"log"
 	"os"
@@ -36,9 +35,7 @@ type Options struct {
 type activeRun struct {
 	general contracts.GeneralSettings
 
-	messageID       string
-	messageIndex    int
-	textBlocks      [2]streamtext.Buffer
+	reply           session.Reply
 	goalBudgetSeen  bool
 	goalRevision    uint64 // revision delivered to the latest admitted model request; guarded by Engine.mu
 	hook            func(context.Context, agent.HookInput) (agent.HookResult, error)

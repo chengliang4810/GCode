@@ -548,7 +548,7 @@ func (a *App) generalSettings() {
 		line()
 		a.settingsRow("While a response is running", activeTurnSendDescription(g.ActiveTurnSendBehavior), func() {
 			a.settingsChoice("While a response is running", &g.ActiveTurnSendBehavior,
-				[]settingOption{{"steer", "Steer the running response"}, {"queue", "Queue for the next turn"}}, nil)
+				[]settingOption{{contracts.DeliverySteer, "Steer the running response"}, {contracts.DeliveryFollowUp, "Queue for the next turn"}}, nil)
 		})
 		line()
 		a.settingsRow("Compact mode", "", func() { a.settingsToggle("Compact mode", &g.CompactMode) })

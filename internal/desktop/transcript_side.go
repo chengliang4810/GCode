@@ -126,8 +126,8 @@ func (a *App) sendSideMessage(session contracts.Session, state *sideComposerStat
 	id := "side:" + rand.Text()
 	busy := sideSessionBusy(session)
 	delivery := ""
-	if busy && a.activeTurnSend() == "steer" {
-		delivery = "steer"
+	if busy {
+		delivery = a.state.Settings.General.ActiveDelivery()
 	}
 	state.Pending = &sidePendingSend{RequestID: id, Draft: text, Attachments: append([]contracts.Attachment(nil), state.Attachments...), Queued: busy}
 	state.Failure = ""

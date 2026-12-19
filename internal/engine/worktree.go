@@ -469,10 +469,6 @@ func (e *Engine) checkoutSend(ctx context.Context, command contracts.SendMessage
 		e.mu.Unlock()
 		return err
 	}
-	if command.Send.Delivery != "" && command.Send.Delivery != "follow-up" && command.Send.Delivery != "steer" {
-		e.mu.Unlock()
-		return errors.New("invalid message delivery")
-	}
 	prompt := command.Send.Text
 	fields := strings.Fields(contracts.PlainPrompt(prompt))
 	goal := len(fields) > 0 && fields[0] == "/goal" && len(command.Send.Attachments) == 0

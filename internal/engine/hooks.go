@@ -50,10 +50,10 @@ func (e *Engine) runHookRunner(session contracts.Session, run *activeRun, rules 
 		if err := e.ensureSessionDataLocked(session.ID); err != nil {
 			return err
 		}
-		goalCleared := false
+		goalCleared, queueChanged := false, false
 		if !execution.Rule.Async && !execution.Rule.AsyncRewake && execution.Input.Event == contracts.HookUserPromptSubmit &&
 			(execution.Result.Deny || execution.Result.Continue != nil && !*execution.Result.Continue) {
-			goalCleared = e.rejectHookInputLocked(session.ID, execution.Input.UserInputID, run)
+			goalCleared, queueChanged = e.rejectHookInputLocked(session.ID, execution.Input.UserInputID, run)
 		}
 		if title != "" {
 			if index := e.sessionIndex(session.ID); index >= 0 {
@@ -71,6 +71,9 @@ func (e *Engine) runHookRunner(session contracts.Session, run *activeRun, rules 
 		}
 		if title != "" {
 			e.publishLocked(contracts.Event{Kind: contracts.EventSessionUpdated, SessionID: session.ID})
+		}
+		if queueChanged {
+			e.publishLocked(contracts.Event{Kind: contracts.EventQueueChanged, SessionID: session.ID, RunID: run.id})
 		}
 		if goalCleared {
 			e.publishLocked(contracts.Event{Kind: contracts.EventGoalChanged, SessionID: session.ID, RunID: run.id})
@@ -159,27 +162,31 @@ func unsupportedHookOutputs(result agent.HookResult) []string {
 	}
 	return fields
 }
-func (e *Engine) rejectHookInputLocked(sessionID, inputID string, run *activeRun) bool {
+
+func (e *Engine) rejectHookInputLocked(sessionID, inputID string, run *activeRun) (goalCleared, queueChanged bool) {
 	if inputID == "" {
-		return false
+		return false, false
 	}
-	e.history[sessionID] = slices.DeleteFunc(e.history[sessionID], func(message model.Message) bool {
-		return slices.Contains(message.InputIDs, inputID)
-	})
-	// Rebuild after rejection so compacted context cannot retain denied input.
-	e.context[sessionID] = model.CloneMessages(e.history[sessionID])
 	if i := e.queuedIndexLocked(inputID, sessionID); i >= 0 {
 		e.state.Queue = slices.Delete(e.state.Queue, i, i+1)
-		return false
+		return false, true
 	}
+	withoutInput := func(history []model.Message) []model.Message {
+		if index := slices.IndexFunc(history, func(m model.Message) bool { return slices.Contains(m.InputIDs, inputID) }); index >= 0 {
+			return slices.Delete(slices.Clone(history), index, index+1)
+		}
+		return history
+	}
+	e.history[sessionID] = withoutInput(e.history[sessionID])
+	e.context[sessionID] = withoutInput(e.context[sessionID])
+	run.sideChatHistory = withoutInput(run.sideChatHistory)
+	run.sideChatContext = withoutInput(run.sideChatContext)
 	if goal := e.goalLocked(run.goal); goal != nil && goal.InitialInputID == inputID {
 		e.state.Sessions[e.sessionIndex(sessionID)].Goal = nil
-		return true
+		return true, false
 	}
-	return false
+	return false, false
 }
 
-// BackgroundStarted and BackgroundFinished count running asynchronous hooks so
-// shutdown can join them.
 func (e *Engine) BackgroundStarted()  { e.hookBackground.Add(1) }
 func (e *Engine) BackgroundFinished() { e.hookBackground.Done() }

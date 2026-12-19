@@ -369,6 +369,9 @@ func (c SendMessage) Validate() error {
 	if c.Send == nil {
 		return errors.New("send payload is required")
 	}
+	if c.Send.Delivery != "" && c.Send.Delivery != DeliveryFollowUp && c.Send.Delivery != DeliverySteer {
+		return errors.New("invalid message delivery")
+	}
 	if c.Send.Checkout != nil {
 		if err := c.Send.Checkout.Validate(); err != nil {
 			return err

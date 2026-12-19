@@ -98,7 +98,7 @@ func TestTodoEventsAndResynchronizationCarryLists(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-events
-	var current string
+	core.runs = map[string]*activeRun{"session": {id: "run"}}
 	for _, event := range []agent.Event{
 		agent.MessageStarted{},
 		agent.ToolStarted{Call: model.Call{ID: "one", Name: "update_plan", Arguments: `{"plan":[{"step":"First","status":"in_progress"},{"step":"Second","status":"pending"}]}`}},
@@ -106,7 +106,7 @@ func TestTodoEventsAndResynchronizationCarryLists(t *testing.T) {
 		agent.ToolStarted{Call: model.Call{ID: "two", Name: "update_plan", Arguments: `{"plan":[{"step":"First","status":"completed"},{"step":"Second","status":"completed"}]}`}},
 		agent.ToolEnded{Call: model.Call{ID: "two"}, Output: "success"},
 	} {
-		if err := core.applyAgentEventLocked("session", "run", &current, event, nil, nil); err != nil {
+		if err := core.applyAgentEventLocked("session", "run", event, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

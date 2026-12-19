@@ -25,7 +25,7 @@ func (a *App) composerQueueRows(sessionID string) []contracts.QueuedMessage {
 	a.transcriptUpdates().Get()
 	var rows []contracts.QueuedMessage
 	for _, item := range a.state.Queue {
-		if item.SessionID == sessionID && isUserQueuedMessage(item) && item.Delivery != "steer" {
+		if item.SessionID == sessionID && isUserQueuedMessage(item) && item.Delivery != contracts.DeliverySteer {
 			rows = append(rows, item)
 		}
 	}

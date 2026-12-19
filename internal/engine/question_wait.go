@@ -16,8 +16,8 @@ func (e *Engine) askQuestion(ctx context.Context, sessionID string, run *activeR
 	}
 	messages := e.state.Messages[sessionID]
 	count := len(messages)
-	index := run.messageIndex
-	if index >= len(messages) || messages[index].ID != run.messageID {
+	index := run.reply.Index
+	if index >= len(messages) || messages[index].ID != run.reply.ID {
 		index = len(messages)
 		messages = append(messages, contracts.Message{ID: id("message"), SessionID: sessionID, TurnID: run.id, Role: "assistant", CreatedAt: time.Now()})
 	}

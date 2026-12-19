@@ -486,25 +486,22 @@ type WebSearchSettings struct {
 }
 
 type GeneralSettings struct {
-	AutoDeleteAfter      string            `json:"autoDeleteAfter,omitempty"`
-	WorktreeCleanupAfter string            `json:"worktreeCleanupAfter,omitempty"`
-	Shell                string            `json:"shell"`
-	WorktreeBranchPrefix string            `json:"worktreeBranchPrefix,omitempty"`
-	AutoArchiveAfter     string            `json:"autoArchiveAfter,omitempty"`
-	RecordModelWire      bool              `json:"recordModelWire"`
-	WebSearch            WebSearchSettings `json:"webSearch"`
-	OpenLinksExternally  bool              `json:"openLinksExternally"`
-	Language             string            `json:"language"`
-	SendBehavior         string            `json:"sendBehavior"`
-	// ActiveTurnSendBehavior is what a send does while the agent runs:
-	// "steer" injects it into the live response, "queue" holds it for the
-	// next turn. Empty reads as steer, the reference's default.
-	ActiveTurnSendBehavior string `json:"activeTurnSendBehavior"`
-	CompactMode            bool   `json:"compactMode"`
-	AutoExpandToolGroups   bool   `json:"autoExpandToolGroups"`
-	StopWithEscape         bool   `json:"stopWithEscape"`
-	ThreadNamingModel      string `json:"threadNamingModel"`
-	SubagentConcurrency    int    `json:"subagentConcurrency"`
+	AutoDeleteAfter        string            `json:"autoDeleteAfter,omitempty"`
+	WorktreeCleanupAfter   string            `json:"worktreeCleanupAfter,omitempty"`
+	Shell                  string            `json:"shell"`
+	WorktreeBranchPrefix   string            `json:"worktreeBranchPrefix,omitempty"`
+	AutoArchiveAfter       string            `json:"autoArchiveAfter,omitempty"`
+	RecordModelWire        bool              `json:"recordModelWire"`
+	WebSearch              WebSearchSettings `json:"webSearch"`
+	OpenLinksExternally    bool              `json:"openLinksExternally"`
+	Language               string            `json:"language"`
+	SendBehavior           string            `json:"sendBehavior"`
+	ActiveTurnSendBehavior string            `json:"activeTurnSendBehavior"`
+	CompactMode            bool              `json:"compactMode"`
+	AutoExpandToolGroups   bool              `json:"autoExpandToolGroups"`
+	StopWithEscape         bool              `json:"stopWithEscape"`
+	ThreadNamingModel      string            `json:"threadNamingModel"`
+	SubagentConcurrency    int               `json:"subagentConcurrency"`
 }
 type NotificationSettings struct {
 	Errors      bool `json:"errors"`

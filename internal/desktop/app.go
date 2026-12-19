@@ -375,7 +375,7 @@ func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 	snapshot.Settings.General.Language = i18n.Normalize(snapshot.Settings.General.Language)
 	// The reference defaults an unset busy send to a steer.
 	if snapshot.Settings.General.ActiveTurnSendBehavior == "" {
-		snapshot.Settings.General.ActiveTurnSendBehavior = "steer"
+		snapshot.Settings.General.ActiveTurnSendBehavior = contracts.DeliverySteer
 	}
 	a := &App{service: service, ctx: ctx, cancel: cancel, state: snapshot, panelOpened: [3]uint64{1, 2, 3}, closeDone: make(chan struct{}),
 		sessionInfoChanged: ui.NewSignal(uint64(0)),
@@ -1855,10 +1855,8 @@ func (a *App) send(text string) bool {
 	cmd.Send.Annotations = append([]contracts.Annotation(nil), a.annotations...)
 	cmd.Send.RequestID = "primary:" + rand.Text()
 	busy := a.currentSession().Status == contracts.Working || a.currentSession().Status == contracts.AwaitingInput
-	// A steer starts its task at the next step boundary; otherwise the send
-	// waits until the current answer ends (General.ActiveTurnSendBehavior).
-	if busy && a.activeTurnSend() == "steer" {
-		cmd.Send.Delivery = "steer"
+	if busy {
+		cmd.Send.Delivery = a.state.Settings.General.ActiveDelivery()
 	}
 	if a.pendingSends == nil {
 		a.pendingSends = make(map[string]primaryPendingSend)
@@ -1889,31 +1887,21 @@ func (a *App) send(text string) bool {
 	return a.draft == "" && len(a.attachments) == 0 && len(a.annotations) == 0
 }
 
-// activeTurnSend is what a send does while the agent runs: the reference's
-// ActiveTurnSendBehavior, whose default starts the next task at a step boundary.
 func (a *App) activeTurnSendPreference() *ui.Signal[string] {
 	if a.composerSendPreference == nil {
-		a.composerSendPreference = ui.NewSignal(a.activeTurnSend())
+		a.composerSendPreference = ui.NewSignal(a.state.Settings.General.ActiveDelivery())
 	}
 	return a.composerSendPreference
 }
 
 func (a *App) syncComposerSendPreference() {
 	if a.composerSendPreference != nil {
-		a.composerSendPreference.Set(a.activeTurnSend())
+		a.composerSendPreference.Set(a.state.Settings.General.ActiveDelivery())
 	}
 }
 
-func (a *App) activeTurnSend() string {
-	if a.state.Settings.General.ActiveTurnSendBehavior == "queue" {
-		return "queue"
-	}
-	return "steer"
-}
-
-// activeTurnSendDescription names the selected behavior for its settings row.
 func activeTurnSendDescription(behavior string) string {
-	if behavior == "queue" {
+	if behavior == contracts.DeliveryFollowUp {
 		return "Keep the message in the queue until the running response ends."
 	}
 	return "Start the next task at the next step boundary."

@@ -107,9 +107,9 @@ func (m sessionModel) Stream(ctx context.Context, request model.Request, emit fu
 			}
 		}
 		messages := e.state.Messages[session.ID]
-		if index := m.run.messageIndex; index < len(messages) && messages[index].ID == m.run.messageID && messages[index].ModelID != session.ModelID {
-			messages[index].ModelID = session.ModelID
-			e.publishLocked(contracts.Event{Kind: contracts.EventMessageChanged, SessionID: session.ID, RunID: m.run.id, Message: &messages[index]})
+		if reply := m.run.reply.Current(messages); reply != nil && reply.ModelID != session.ModelID {
+			reply.ModelID = session.ModelID
+			e.publishLocked(contracts.Event{Kind: contracts.EventMessageChanged, SessionID: session.ID, RunID: m.run.id, Message: reply})
 		}
 	}
 	e.mu.Unlock()

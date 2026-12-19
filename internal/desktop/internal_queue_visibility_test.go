@@ -10,7 +10,7 @@ import (
 
 func TestInternalQueueInputsStayHiddenOnAllConversationSurfaces(t *testing.T) {
 	for _, source := range []string{"subagent", "hook"} {
-		for _, delivery := range []string{"steer", "queue"} {
+		for _, delivery := range []string{"steer", "follow-up"} {
 			for _, mode := range []string{"light", "dark"} {
 				for _, width := range []int{900, 1320} {
 					t.Run(fmt.Sprintf("%s/%s/%s/%d", source, delivery, mode, width), func(t *testing.T) {

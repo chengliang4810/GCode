@@ -18,10 +18,9 @@ func TestStreamTextRetainsSnapshotsAndResetsAfterRetry(t *testing.T) {
 		state: contracts.Snapshot{Messages: map[string][]contracts.Message{}},
 		runs:  map[string]*activeRun{"session": {id: "run"}},
 	}
-	var current string
 	apply := func(event agent.Event) {
 		t.Helper()
-		if err := core.applyAgentEvent("session", "run", &current, event); err != nil {
+		if err := core.applyAgentEvent("session", "run", event); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -144,7 +144,7 @@ func (e *Engine) queueHookResult(sessionID string, execution agent.HookExecution
 	if wakeIdle {
 		idPrefix = "hook-rewake"
 	}
-	e.state.Queue = append(e.state.Queue, contracts.QueuedMessage{ID: id(idPrefix), SessionID: sessionID, Source: "hook", Delivery: "steer",
+	e.state.Queue = append(e.state.Queue, contracts.QueuedMessage{ID: id(idPrefix), SessionID: sessionID, Source: "hook", Delivery: contracts.DeliverySteer,
 		Text: "<system-reminder>\n" + text + "\n</system-reminder>", Prompt: "<system-reminder>\n" + text + "\n</system-reminder>", CreatedAt: time.Now()})
 	if err := e.persistLocked(sessionID); err != nil {
 		return err

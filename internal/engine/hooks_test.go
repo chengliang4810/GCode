@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -188,7 +189,8 @@ func TestUserPromptHookDenialStopsBeforeModelRequest(t *testing.T) {
 	}
 }
 
-func TestQueuedHookDenialsDoNotLeakUncheckedBatchInputs(t *testing.T) {
+func blockedInputCore(t *testing.T) (*Engine, string, func(), *atomic.Int32, *atomic.Bool) {
+	t.Helper()
 	entered, release := make(chan struct{}), make(chan struct{})
 	var requests atomic.Int32
 	var leaked atomic.Bool
@@ -231,7 +233,55 @@ func TestQueuedHookDenialsDoNotLeakUncheckedBatchInputs(t *testing.T) {
 	state, _ = core.Snapshot(context.Background())
 	sessionID := state.Sessions[0].ID
 	releaseView := pinSessionView(t, core, sessionID)
-	defer releaseView()
+	t.Cleanup(releaseView)
+	resume := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(resume)
+	return core, sessionID, resume, &requests, &leaked
+}
+
+func TestSteeringHookDenialDoesNotRequestAnotherReply(t *testing.T) {
+	core, sessionID, resume, requests, leaked := blockedInputCore(t)
+	events, err := core.Subscribe(t.Context(), sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := core.SendMessage(t.Context(), contracts.SendMessage{
+		Send: &contracts.SendRequest{SessionID: sessionID, Text: "DENIED QUEUED", Delivery: contracts.DeliverySteer},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	resume()
+	state := waitQueueDone(t, core, sessionID)
+	if leaked.Load() || requests.Load() != 1 || len(state.Runs) != 1 || state.Runs[0].Status != "completed" {
+		t.Fatalf("denied steering: leaked=%v requests=%d runs=%+v", leaked.Load(), requests.Load(), state.Runs)
+	}
+	var view contracts.Snapshot
+	sawPending := false
+	timeout := time.After(3 * time.Second)
+	for {
+		select {
+		case event, ok := <-events:
+			if !ok {
+				t.Fatal("subscription closed")
+			}
+			view, _, err = contracts.FoldEvent(view, event)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if event.Kind == contracts.EventQueueChanged && event.SessionID == sessionID {
+				if sawPending && len(view.Queue) == 0 {
+					return
+				}
+				sawPending = len(view.Queue) == 1 && view.Queue[0].Steering()
+			}
+		case <-timeout:
+			t.Fatalf("denied message still visible, sawPending=%t queue=%+v", sawPending, view.Queue)
+		}
+	}
+}
+
+func TestQueuedHookDenialsDoNotLeakUncheckedBatchInputs(t *testing.T) {
+	core, sessionID, resume, requests, leaked := blockedInputCore(t)
 	for _, text := range []string{"DENIED QUEUED", "APPROVED QUEUED"} {
 		if err := core.SendMessage(context.Background(), contracts.SendMessage{
 			Send: &contracts.SendRequest{SessionID: sessionID, Text: text},
@@ -239,8 +289,8 @@ func TestQueuedHookDenialsDoNotLeakUncheckedBatchInputs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	close(release)
-	state = waitSubagentState(t, core, runsFinished, sessionID)
+	resume()
+	state := waitSubagentState(t, core, runsFinished, sessionID)
 	if len(state.Runs) != 2 || state.Runs[0].Status != "completed" || state.Runs[1].Status != "failed" {
 		t.Fatalf("queued denial did not fail only its own user task: %+v", state.Runs)
 	}

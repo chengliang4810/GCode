@@ -78,7 +78,7 @@ func DefaultSettings() Settings {
 		Subagents:  DefaultSubagentProfiles(),
 		Appearance: AppearanceSettings{ActivityIndicator: DefaultActivityIndicator, RenderMath: true, MathFont: "Fira Math", MathScale: 100, Mode: "dark", ThemeID: "gcode-dark", LightThemeID: "gcode-light", DarkThemeID: "gcode-dark", Accent: "theme", EffortTheme: EffortThemePurple, Surface: "theme", Font: "Geist", FontSize: 14, CodeFont: "Geist Mono", CodeFontSize: 12, TerminalFont: "Geist Mono", TerminalFontSize: 13, TranscriptWidth: 736, BackgroundEffect: "none"},
 		General: GeneralSettings{
-			Language: "zh-CN", SendBehavior: "enter", ActiveTurnSendBehavior: "steer", StopWithEscape: true,
+			Language: "zh-CN", SendBehavior: "enter", ActiveTurnSendBehavior: DeliverySteer, StopWithEscape: true,
 			ThreadNamingModel: DefaultThreadNamingModel, SubagentConcurrency: DefaultAgentConcurrency,
 		},
 		Notifications: NotificationSettings{Errors: true, Enabled: true, Completion: true, Questions: true, Sound: false},

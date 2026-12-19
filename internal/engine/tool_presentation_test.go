@@ -74,13 +74,13 @@ func TestHostToolInventoryHasReadableTitles(t *testing.T) {
 func TestToolPresentationKeepsMCPDisplayNamesAndUpdatedInputs(t *testing.T) {
 	core := &Engine{state: contracts.Snapshot{Messages: map[string][]contracts.Message{}}}
 	call := model.Call{ID: "mcp-call", Name: "mcp__plugin_files_service__read_text", Arguments: `{"path":"first.md"}`}
-	current := ""
+	core.runs = map[string]*activeRun{"session": {id: "run"}}
 	for _, event := range []agent.Event{
 		agent.MessageStarted{},
 		agent.ToolStarted{Call: call, DisplayName: "文件服务: 读取文本"},
 		agent.ToolInputChanged{Call: model.Call{ID: call.ID, Name: call.Name, Arguments: `{"path":"second.md"}`}},
 	} {
-		if err := core.applyAgentEventLocked("session", "run", &current, event, nil, nil); err != nil {
+		if err := core.applyAgentEventLocked("session", "run", event, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -151,13 +151,13 @@ func TestTaskOutputPresentationFollowsCommandAndSubagentResults(t *testing.T) {
 			if test.nested {
 				data = map[string]any{"retrieval_status": "success", "task": task}
 			}
-			current := ""
+			core.runs = map[string]*activeRun{"session": {id: "run"}}
 			for _, event := range []agent.Event{
 				agent.MessageStarted{},
 				agent.ToolStarted{Call: call},
 				agent.ToolEnded{Call: call, Data: data, Output: "raw protocol envelope"},
 			} {
-				if err := core.applyAgentEventLocked("session", "run", &current, event, nil, nil); err != nil {
+				if err := core.applyAgentEventLocked("session", "run", event, nil, nil); err != nil {
 					t.Fatal(err)
 				}
 			}

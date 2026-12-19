@@ -279,11 +279,11 @@ func TestSideRunningSessionQueuesAndEditsItsOwnMessage(t *testing.T) {
 	})
 	a.selectSession(a.state.Sessions[1].ID)
 	a.draft = "Preserve central draft"
-	a.state.Settings.General.ActiveTurnSendBehavior = "queue"
+	a.state.Settings.General.ActiveTurnSendBehavior = "follow-up"
 	child := createSideSession(t, a)
 	desktopExecute(t, a.service, contracts.SendMessage{Send: &contracts.SendRequest{SessionID: child.ID, Text: "Start review"}})
 	a.apply(desktopSnapshot(t, a.service, a.sessionID, child.ID))
-	a.state.Settings.General.ActiveTurnSendBehavior = "queue"
+	a.state.Settings.General.ActiveTurnSendBehavior = "follow-up"
 	a.workspace.OpenSession(child.ID)
 	tt := ui.NewTester(a.View, 1600, 1000)
 	if err := tt.Click("Message to " + child.Title); err != nil {

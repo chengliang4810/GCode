@@ -37,9 +37,6 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 	if !replacing && strings.TrimSpace(contracts.PlainPrompt(send.Text)) == "/compact" {
 		return e.compactLocked(send.SessionID, send.RequestID)
 	}
-	if send.Delivery != "" && send.Delivery != "follow-up" && send.Delivery != "steer" {
-		return errors.New("invalid message delivery")
-	}
 	if send.RequestID != "" {
 		for _, run := range e.state.Runs {
 			if run.RequestID == send.RequestID {
@@ -152,6 +149,9 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 		}
 		if queue.Size(e.state.Queue, sessionID) >= 100 {
 			return errors.New("session message queue is full")
+		}
+		if send.Delivery == "" {
+			send.Delivery = contracts.DeliveryFollowUp
 		}
 		e.state.Queue = append(e.state.Queue, contracts.QueuedMessage{ID: id("queue"), RequestID: send.RequestID, SessionID: sessionID, Text: send.Text, Prompt: prompt, Delivery: send.Delivery, Attachments: slices.Clone(send.Attachments), Annotations: slices.Clone(send.Annotations), DeviceID: send.DeviceID, Branch: send.Branch, WorktreeID: send.WorktreeID, ModelID: session.ModelID, ReasoningLevel: session.ReasoningLevel, CreatedAt: time.Now()})
 		if err := e.persistLocked(session.ID); err != nil {
@@ -406,7 +406,6 @@ func (e *Engine) startRunWithModelLocked(
 		if child == nil || !child.profile.SkipProjectInstructions {
 			prompt.Instructions = loadInstructions(root, session.CWD)
 		}
-		currentMessage := ""
 		tools, toolErr := e.sessionRuntimeTools(session, resources.envFile)
 		remote, mcpWarnings, mcpErr := e.loadMCPTools(runCtx, root, session, processEnv)
 		remote, skipped := filterMCPToolsForProtocol(remote, target.provider.Protocol)
@@ -547,7 +546,7 @@ func (e *Engine) startRunWithModelLocked(
 					return e.continueGoalLocked(run), ctx.Err()
 				},
 				Emit: func(event agent.Event) error {
-					return e.applyAgentEvent(session.ID, run.id, &currentMessage, event)
+					return e.applyAgentEvent(session.ID, run.id, event)
 				},
 			})
 		}
@@ -635,10 +634,10 @@ func (e *Engine) startRunWithModelLocked(
 		}
 		// A correction can be stopped before its first model response. Give
 		// its carried changes a reply row so they remain visible after settlement.
-		if len(fileChanges) > 0 && run.messageID == "" {
-			run.messageID = id("message")
+		if len(fileChanges) > 0 && run.reply.ID == "" {
+			run.reply.ID = id("message")
 			e.state.Messages[session.ID] = append(e.state.Messages[session.ID], contracts.Message{
-				ID: run.messageID, SessionID: session.ID, TurnID: run.id, Role: "assistant", CreatedAt: time.Now(),
+				ID: run.reply.ID, SessionID: session.ID, TurnID: run.id, Role: "assistant", CreatedAt: time.Now(),
 			})
 		}
 		for i := range e.state.Messages[session.ID] {
@@ -647,7 +646,7 @@ func (e *Engine) startRunWithModelLocked(
 				message.FinishThinking(time.Now())
 			}
 			message.Streaming = false
-			if message.ID == run.messageID {
+			if message.ID == run.reply.ID {
 				message.FileChanges = fileChanges
 			}
 			for j := range e.state.Messages[session.ID][i].Blocks {
@@ -685,6 +684,7 @@ func (e *Engine) startRunWithModelLocked(
 			e.finishSubagentLocked(session, run, runErr)
 		}
 		e.refreshProjectFilesLocked(session.ProjectID)
+		queueChanged := runErr != nil && queue.RestoreFollowUps(e.state.Queue, session.ID)
 		persistErr := e.persistLocked(session.ID)
 		if persistErr != nil {
 			if child == nil {
@@ -707,6 +707,9 @@ func (e *Engine) startRunWithModelLocked(
 			}
 			e.refreshStatisticsLocked()
 		}
+		if queueChanged || persistErr != nil && queue.RestoreFollowUps(e.state.Queue, session.ID) {
+			e.publishLocked(contracts.Event{Kind: contracts.EventQueueChanged, SessionID: session.ID, RunID: run.id})
+		}
 		e.publishAutomationSettlementLocked(attempt, persistErr)
 		run.err = runErr
 		if child != nil {
@@ -720,6 +723,9 @@ func (e *Engine) startRunWithModelLocked(
 		close(run.done)
 		if runErr == nil && persistErr == nil && !e.closed && child == nil {
 			if _, err := e.handoffNextQueuedLocked(session.ID); err != nil {
+				if queue.RestoreFollowUps(e.state.Queue, session.ID) {
+					err = errors.Join(err, e.persistLocked(session.ID))
+				}
 				e.sessionLogf(session, "queue handoff failed: %v", err)
 				e.publishLocked(contracts.Event{Kind: contracts.EventQueueChanged, SessionID: session.ID, Text: err.Error()})
 			}

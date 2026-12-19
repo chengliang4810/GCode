@@ -2,19 +2,18 @@ package queue
 
 import (
 	"errors"
-	"gcode/internal/contracts"
 	"slices"
+
+	"gcode/internal/contracts"
 )
 
-type Row = contracts.QueuedMessage
-
-func Find(rows []Row, sessionID, id string) int {
-	return slices.IndexFunc(rows, func(row Row) bool {
+func Find(rows []contracts.QueuedMessage, sessionID, id string) int {
+	return slices.IndexFunc(rows, func(row contracts.QueuedMessage) bool {
 		return row.ID == id && (sessionID == "" || row.SessionID == sessionID)
 	})
 }
 
-func Next(rows []Row, sessionID string) int {
+func Next(rows []contracts.QueuedMessage, sessionID string) int {
 	first := -1
 	for i, row := range rows {
 		if row.SessionID != sessionID {
@@ -30,7 +29,7 @@ func Next(rows []Row, sessionID string) int {
 	return first
 }
 
-func Size(rows []Row, sessionID string) int {
+func Size(rows []contracts.QueuedMessage, sessionID string) int {
 	count := 0
 	for _, row := range rows {
 		if row.SessionID == sessionID && !row.Internal() {
@@ -40,7 +39,7 @@ func Size(rows []Row, sessionID string) int {
 	return count
 }
 
-func Move(rows []Row, sessionID string, order contracts.ReorderInput) error {
+func Move(rows []contracts.QueuedMessage, sessionID string, order contracts.ReorderInput) error {
 	from, to := Find(rows, sessionID, order.SourceID), Find(rows, sessionID, order.TargetID)
 	if from < 0 || to < 0 || rows[from].SessionID != rows[to].SessionID {
 		return errors.New("queued messages must belong to the same conversation")
@@ -66,4 +65,15 @@ func Move(rows []Row, sessionID string, order contracts.ReorderInput) error {
 	}
 	rows[to] = item
 	return nil
+}
+
+func RestoreFollowUps(rows []contracts.QueuedMessage, sessionID string) bool {
+	changed := false
+	for i, row := range rows {
+		if row.SessionID == sessionID && !row.Internal() && row.Steering() {
+			rows[i].Delivery = contracts.DeliveryFollowUp
+			changed = true
+		}
+	}
+	return changed
 }

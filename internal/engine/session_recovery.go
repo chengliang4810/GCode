@@ -1,6 +1,9 @@
 package engine
 
-import "gcode/internal/contracts"
+import (
+	"gcode/internal/contracts"
+	"gcode/internal/session/queue"
+)
 
 func pauseRecoveredGoal(goal *contracts.SessionGoal) bool {
 	if goal == nil || goal.Status != contracts.GoalActive {
@@ -27,7 +30,7 @@ func (e *Engine) reconcileSessionLocked(sessionID string) {
 	if index < 0 {
 		return
 	}
-	dirty := false
+	dirty := queue.RestoreFollowUps(e.state.Queue, sessionID)
 	session := &e.state.Sessions[index]
 	if session.ModelRetry != nil {
 		session.ModelRetry = nil

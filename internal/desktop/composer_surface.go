@@ -465,7 +465,7 @@ func composerMode(running, canSend bool, behavior string) composerSendMode {
 		return composerSend
 	case !canSend:
 		return composerStop
-	case behavior == "queue":
+	case behavior == contracts.DeliveryFollowUp:
 		return composerQueue
 	default:
 		return composerSteer

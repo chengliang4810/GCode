@@ -16,21 +16,21 @@ import (
 )
 
 func TestToolEventsRejectRetiredRunOwnership(t *testing.T) {
-	core, current := newChangeCore(t, t.TempDir())
+	core := newChangeCore(t, t.TempDir())
 	core.runs["session"] = &activeRun{id: "replacement"}
-	err := core.applyAgentEvent("session", "run", current, agent.ToolStarted{Call: model.Call{ID: "stale", Name: "shell", Arguments: `{"command":"echo"}`}})
+	err := core.applyAgentEvent("session", "run", agent.ToolStarted{Call: model.Call{ID: "stale", Name: "shell", Arguments: `{"command":"echo"}`}})
 	if err != context.Canceled || len(core.state.Messages["session"][0].Blocks) != 0 {
 		t.Fatalf("retired worker mutated the replacement run: %v", err)
 	}
 	delete(core.runs, "session")
-	if err := core.applyAgentEvent("session", "run", current, agent.MessageDelta{Text: "late"}); err != context.Canceled {
+	if err := core.applyAgentEvent("session", "run", agent.MessageDelta{Text: "late"}); err != context.Canceled {
 		t.Fatal("retired worker without owner was accepted")
 	}
 }
 
 // newChangeCore builds the smallest engine that owns one session with a working
 // directory and an active run, which is all change tracking needs.
-func newChangeCore(t *testing.T, dir string) (*Engine, *string) {
+func newChangeCore(t *testing.T, dir string) *Engine {
 	t.Helper()
 	core := &Engine{
 		state: contracts.Snapshot{
@@ -40,33 +40,32 @@ func newChangeCore(t *testing.T, dir string) (*Engine, *string) {
 		runs: map[string]*activeRun{"session": {id: "run", edits: map[string]editBefore{}}},
 		done: make(chan struct{}),
 	}
-	current := ""
-	if err := core.applyAgentEvent("session", "run", &current, agent.MessageStarted{}); err != nil {
+	if err := core.applyAgentEvent("session", "run", agent.MessageStarted{}); err != nil {
 		t.Fatal(err)
 	}
-	return core, &current
+	return core
 }
 
-func applyChangeEvent(t *testing.T, core *Engine, current *string, event agent.Event) {
+func applyChangeEvent(t *testing.T, core *Engine, event agent.Event) {
 	t.Helper()
-	if err := core.applyAgentEvent("session", "run", current, event); err != nil {
+	if err := core.applyAgentEvent("session", "run", event); err != nil {
 		t.Fatal(err)
 	}
 }
 
 // runExecTool opens a shell-tool call, applies the write the command would have
 // done, and closes the call, mirroring the event order the agent emits.
-func runExecTool(t *testing.T, core *Engine, current *string, callID string, write func()) {
+func runExecTool(t *testing.T, core *Engine, callID string, write func()) {
 	t.Helper()
 	call := model.Call{ID: callID, Name: "shell", Arguments: `{"command":"write"}`}
-	applyChangeEvent(t, core, current, agent.ToolStarted{Call: call})
+	applyChangeEvent(t, core, agent.ToolStarted{Call: call})
 	write()
-	applyChangeEvent(t, core, current, agent.ToolEnded{Call: call, Output: "ok"})
+	applyChangeEvent(t, core, agent.ToolEnded{Call: call, Output: "ok"})
 }
 
 func TestChangeCaptureRecordsShellWritesAndRemovals(t *testing.T) {
 	dir := t.TempDir()
-	core, current := newChangeCore(t, dir)
+	core := newChangeCore(t, dir)
 	overwritten := filepath.Join(dir, "file.txt")
 	if err := os.WriteFile(overwritten, []byte("before\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -79,7 +78,7 @@ func TestChangeCaptureRecordsShellWritesAndRemovals(t *testing.T) {
 	if err := os.WriteFile(removed, []byte("gone\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	runExecTool(t, core, current, "call-shell", func() {
+	runExecTool(t, core, "call-shell", func() {
 		if err := os.WriteFile(overwritten, []byte("hi\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -132,7 +131,7 @@ func TestChangeCaptureKeepsWriteAndEditBehaviour(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			dir := t.TempDir()
-			core, current := newChangeCore(t, dir)
+			core := newChangeCore(t, dir)
 			path := filepath.Join(dir, "note.md")
 			if test.before != "" {
 				if err := os.WriteFile(path, []byte(test.before), 0o600); err != nil {
@@ -140,11 +139,11 @@ func TestChangeCaptureKeepsWriteAndEditBehaviour(t *testing.T) {
 				}
 			}
 			call := model.Call{ID: "call-edit", Name: test.tool, Arguments: test.arguments}
-			applyChangeEvent(t, core, current, agent.ToolStarted{Call: call})
+			applyChangeEvent(t, core, agent.ToolStarted{Call: call})
 			if err := os.WriteFile(path, []byte(test.after), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			applyChangeEvent(t, core, current, agent.ToolEnded{Call: call, Output: "ok"})
+			applyChangeEvent(t, core, agent.ToolEnded{Call: call, Output: "ok"})
 			if len(core.state.Changes) != 1 {
 				t.Fatalf("%s produced %d changes: %+v", test.tool, len(core.state.Changes), core.state.Changes)
 			}
@@ -165,19 +164,19 @@ func TestChangeCaptureKeepsWriteAndEditBehaviour(t *testing.T) {
 
 func TestChangeCaptureReplacesRepeatedWritesInOneTurn(t *testing.T) {
 	dir := t.TempDir()
-	core, current := newChangeCore(t, dir)
+	core := newChangeCore(t, dir)
 	path := filepath.Join(dir, "out.txt")
-	runExecTool(t, core, current, "call-first", func() {
+	runExecTool(t, core, "call-first", func() {
 		if err := os.WriteFile(path, []byte("one\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	})
-	applyChangeEvent(t, core, current, agent.ToolStarted{Call: model.Call{ID: "call-write", Name: "write", Arguments: `{"path":"out.txt","content":"two\n"}`}})
+	applyChangeEvent(t, core, agent.ToolStarted{Call: model.Call{ID: "call-write", Name: "write", Arguments: `{"path":"out.txt","content":"two\n"}`}})
 	if err := os.WriteFile(path, []byte("two\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	applyChangeEvent(t, core, current, agent.ToolEnded{Call: model.Call{ID: "call-write", Name: "write"}, Output: "ok"})
-	runExecTool(t, core, current, "call-last", func() {
+	applyChangeEvent(t, core, agent.ToolEnded{Call: model.Call{ID: "call-write", Name: "write"}, Output: "ok"})
+	runExecTool(t, core, "call-last", func() {
 		if err := os.WriteFile(path, []byte("three\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -198,20 +197,24 @@ func TestChangeCaptureAggregatesTurnsAndPreservesIndividualToolDiffs(t *testing.
 	if err := os.WriteFile(path, []byte("original\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	core, current := newChangeCore(t, dir)
+	core := newChangeCore(t, dir)
 	for turn, text := range []string{"intermediate\n", "latest\n"} {
-		core.runs["session"] = &activeRun{id: "run", edits: map[string]editBefore{}}
+		if turn > 0 {
+			core.runs["session"] = &activeRun{id: "run", edits: map[string]editBefore{}}
+			applyChangeEvent(t, core, agent.MessageStarted{})
+		}
 		call := model.Call{ID: fmt.Sprint(turn), Name: "write", Arguments: `{"path":"file.txt"}`}
-		applyChangeEvent(t, core, current, agent.ToolStarted{Call: call})
+		applyChangeEvent(t, core, agent.ToolStarted{Call: call})
 		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
 			t.Fatal(err)
 		}
-		applyChangeEvent(t, core, current, agent.ToolEnded{Call: call})
+		applyChangeEvent(t, core, agent.ToolEnded{Call: call})
 	}
 	if len(core.state.Changes) != 1 || core.state.Changes[0].OldContent != "original\n" || core.state.Changes[0].NewContent != "latest\n" {
 		t.Fatalf("cross-turn bodies were duplicated or baseline lost: %+v", core.state.Changes)
 	}
-	blocks := core.state.Messages["session"][0].Blocks
+	messages := core.state.Messages["session"]
+	blocks := []contracts.Block{messages[0].Blocks[0], messages[1].Blocks[0]}
 	if blocks[0].Tool.Diff.OldContent != "original\n" || blocks[0].Tool.Diff.NewContent != "intermediate\n" || blocks[1].Tool.Diff.OldContent != "intermediate\n" {
 		t.Fatal("net projection changed historical tool diffs")
 	}
@@ -230,8 +233,8 @@ func TestChangeCaptureStaysInsideItsScanLimits(t *testing.T) {
 	if err := os.WriteFile(large, make([]byte, changeScanFile+1), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	core, current := newChangeCore(t, dir)
-	runExecTool(t, core, current, "call-limits", func() {
+	core := newChangeCore(t, dir)
+	runExecTool(t, core, "call-limits", func() {
 		if err := os.WriteFile(deepFile, []byte("deep\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -268,10 +271,10 @@ func TestChangeCaptureDoesNotGuessBeyondATruncatedBaseline(t *testing.T) {
 	if !tree.cutOff || len(tree.files) != changeScanFiles {
 		t.Fatalf("the file limit did not cap the snapshot: %d files, cut off %v", len(tree.files), tree.cutOff)
 	}
-	core, current := newChangeCore(t, dir)
+	core := newChangeCore(t, dir)
 	// Nothing is written, so a truncated baseline must not turn the files it
 	// never recorded into reported changes.
-	runExecTool(t, core, current, "call-idle", func() {})
+	runExecTool(t, core, "call-idle", func() {})
 	if len(core.state.Changes) != 0 {
 		t.Fatalf("a truncated baseline invented %d changes: %+v", len(core.state.Changes), core.state.Changes)
 	}
@@ -279,7 +282,7 @@ func TestChangeCaptureDoesNotGuessBeyondATruncatedBaseline(t *testing.T) {
 
 func TestChangeCaptureFollowsRealShellRedirection(t *testing.T) {
 	dir := t.TempDir()
-	core, current := newChangeCore(t, dir)
+	core := newChangeCore(t, dir)
 	tools, closeTools, _ := agent.RunToolSetWithTasks(t.Context())
 	defer closeTools()
 	var shell agent.Tool
@@ -293,9 +296,9 @@ func TestChangeCaptureFollowsRealShellRedirection(t *testing.T) {
 		t.Fatal("the shell tool is unavailable")
 	}
 	call := model.Call{ID: "call-real-shell", Name: "shell", Arguments: `{"command":"echo hi > file.txt","description":"Write text using shell redirection"}`}
-	applyChangeEvent(t, core, current, agent.ToolStarted{Call: call})
+	applyChangeEvent(t, core, agent.ToolStarted{Call: call})
 	output, err := shell.Execute(t.Context(), dir, json.RawMessage(call.Arguments))
-	applyChangeEvent(t, core, current, agent.ToolEnded{Call: call, Output: output.Text, Data: output.Data, Error: err != nil})
+	applyChangeEvent(t, core, agent.ToolEnded{Call: call, Output: output.Text, Data: output.Data, Error: err != nil})
 	if err != nil {
 		t.Fatalf("shell command failed: %v", err)
 	}
@@ -310,7 +313,7 @@ func TestChangeCaptureFollowsRealShellRedirection(t *testing.T) {
 
 func TestChangeCaptureReplySummaryMergesToolsAndDropsRestoredFiles(t *testing.T) {
 	dir := t.TempDir()
-	core, current := newChangeCore(t, dir)
+	core := newChangeCore(t, dir)
 	write := func(path, content string) {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(dir, path), []byte(content), 0o600); err != nil {
@@ -319,12 +322,12 @@ func TestChangeCaptureReplySummaryMergesToolsAndDropsRestoredFiles(t *testing.T)
 	}
 	write("edited.txt", "original\n")
 	write("restored.txt", "restore me\n")
-	runExecTool(t, core, current, "first", func() {
+	runExecTool(t, core, "first", func() {
 		write("edited.txt", "intermediate version\n")
 		write("restored.txt", "temporary version\n")
 		write("added.txt", "created\n")
 	})
-	runExecTool(t, core, current, "second", func() {
+	runExecTool(t, core, "second", func() {
 		write("edited.txt", "final version\n")
 		write("restored.txt", "restore me\n")
 	})

@@ -25,7 +25,7 @@ func TestActiveTurnSendFollowsTheSetting(t *testing.T) {
 		delivery       string
 	}{
 		{name: "steer by default", behavior: "", working: true, delivery: "steer"},
-		{name: "queue when chosen", behavior: "queue", working: true, delivery: ""},
+		{name: "queue when chosen", behavior: "follow-up", working: true, delivery: "follow-up"},
 		{name: "idle sends directly", behavior: "steer", working: false, delivery: ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -80,7 +80,7 @@ func TestComposerButtonReflectsTheActiveTurnSetting(t *testing.T) {
 	if _, ok := tt.Find("Steer the running response"); !ok {
 		t.Fatal("the default busy send must offer Steer")
 	}
-	a.state.Settings.General.ActiveTurnSendBehavior = "queue"
+	a.state.Settings.General.ActiveTurnSendBehavior = "follow-up"
 	a.syncComposerSendPreference()
 	tt.Frame()
 	if _, ok := tt.Find("Queue for the next turn"); !ok {

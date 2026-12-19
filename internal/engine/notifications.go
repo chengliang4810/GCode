@@ -49,7 +49,7 @@ func (e *Engine) enqueueTaskResultLocked(sessionID string, scope goalScope, sour
 		e.sessionLogf(e.state.Sessions[idx], "task notification unavailable: %v", err)
 		return false
 	}
-	row := contracts.QueuedMessage{ID: source + "-result-" + taskID, SessionID: sessionID, Source: source, Delivery: "steer", Text: text, CreatedAt: time.Now()}
+	row := contracts.QueuedMessage{ID: source + "-result-" + taskID, SessionID: sessionID, Source: source, Delivery: contracts.DeliverySteer, Text: text, CreatedAt: time.Now()}
 	if i := e.queuedIndexLocked(row.ID, sessionID); i >= 0 {
 		e.state.Queue[i] = row
 	} else {

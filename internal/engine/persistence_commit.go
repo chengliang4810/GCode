@@ -39,6 +39,19 @@ func (e *Engine) preparePersistenceLocked(required []string, readLive bool) *Eng
 	// The writer owns the only slices/maps it changes, so encoding does not
 	// need a second deep copy of messages, images or execution history.
 	state := e.state
+	if readLive {
+		state.Messages = maps.Clone(e.state.Messages)
+		for id, run := range e.runs {
+			messages := state.Messages[id]
+			if _, dirty := e.sessionDirty[id]; !dirty || run.reply.Current(messages) == nil {
+				continue
+			}
+			messages = slices.Clone(messages)
+			at := run.reply.Index
+			messages[at].Blocks = slices.Clone(messages[at].Blocks)
+			state.Messages[id] = messages
+		}
+	}
 	state.Sessions = slices.Clone(state.Sessions)
 	state.Terminals = slices.Clone(state.Terminals)
 	writer := &Engine{
@@ -47,13 +60,14 @@ func (e *Engine) preparePersistenceLocked(required []string, readLive bool) *Eng
 		prompts: e.prompts, loadedSessions: e.loadedSessions,
 		sessionRecords: e.sessionRecords, sessionImages: e.sessionImages, imageGarbage: e.imageGarbage,
 		toolOutputRefs: e.toolOutputRefs, pendingSessionCleanup: e.pendingSessionCleanup,
-		sessionDirty: maps.Clone(e.sessionDirty),
+		sessionDirty: e.sessionDirty,
 		indexHash:    e.indexHash, indexHashKnown: e.indexHashKnown,
 		statisticsDirty: e.statisticsDirty,
 		statisticsWrite: !readLive && (len(e.runs) == 0 || e.closed),
 	}
 	writer.performance.terminalOutputs = e.performance.terminalOutputs
 	writer.performance.encoding = e.performance.encoding
+	e.sessionDirty = nil
 	return writer
 }
 
@@ -75,6 +89,11 @@ func (e *Engine) installPersistenceLocked(writer *Engine, err error) {
 			delete(e.performance.terminalOutputs, id)
 		}
 	}
+	if e.sessionDirty == nil {
+		e.sessionDirty = writer.sessionDirty
+	} else {
+		maps.Copy(e.sessionDirty, writer.sessionDirty)
+	}
 	e.persistErrors = writer.persistErrors
 	for i := range e.state.Sessions {
 		e.state.Sessions[i].StorageError = writer.state.Sessions[i].StorageError
@@ -87,7 +106,6 @@ func (e *Engine) installPersistenceLocked(writer *Engine, err error) {
 		e.toolOutputRefs = writer.toolOutputRefs
 		e.sessionImages = writer.sessionImages
 		e.imageGarbage = writer.imageGarbage
-		e.sessionDirty = writer.sessionDirty
 		e.indexHash, e.indexHashKnown = writer.indexHash, writer.indexHashKnown
 		e.statisticsDirty = writer.statisticsDirty
 	} else if errors.Is(err, storage.ErrReplacementNotSynced) {
