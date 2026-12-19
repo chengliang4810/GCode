@@ -387,7 +387,13 @@ func aLanguage(language, message string, args ...any) string {
 
 func (a *App) appendSidebarConversations(rows []sidebarRow, group string, sessions []contracts.Session, inset bool) []sidebarRow {
 	if len(sessions) == 0 {
-		return append(rows, sidebarRow{Key: group + ":empty", Group: group, Empty: true, Inset: inset})
+		// Only the unassigned top-level list keeps one empty state; a project,
+		// group or device without conversations stays a quiet heading rather
+		// than repeating the same line under every container.
+		if group == "conversations" || group == "grouped" {
+			return append(rows, sidebarRow{Key: group + ":empty", Group: group, Empty: true, Inset: inset})
+		}
+		return rows
 	}
 	limit := max(design.Sidebar().PageSize, a.sidebarUI.limits[group])
 	if a.sidebarUI.revealID != "" && a.sidebarUI.revealGroup == group {

@@ -18,7 +18,6 @@ func (a *App) billingSettings() {
 }
 
 func (a *App) billingSettingsContent() {
-	a.integrationSubtitle("Credits run your Cloud sessions.")
 	b := a.state.Integrations.Billing
 	if b.LoadState == contracts.LoadLoading {
 		a.integrationLoading("Loading billing")

@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"gcode/internal/design"
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -26,27 +25,6 @@ func (a *App) aboutSettings() {
 	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	services := c
 	a.aboutVersion()
-	a.settingsCard(func() {
-		ui.Column().Key("about-introduction").Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(16)).Label(tr("About GCode")).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-				ui.Text("GCode").Style(s.FontSize(design.TextSize(design.TextTitle)), s.FontWeight(600))
-				ui.Text(tr("GCode means “Go Code” — an invitation to start coding — and also stands for Go, the language it is built with.")).
-					Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(s.Palette.TextMuted))
-			})
-			// Capabilities stay one line each: the about page states what the
-			// build is, and the settings pages themselves explain how it works.
-			ui.Column().Key("about-features").Style(s.Width(s.Fill), s.Gap(4)).Label(tr("GCode capabilities")).Children(func() {
-				for _, key := range []string{
-					"Three model protocols: OpenAI Chat Completions, OpenAI Responses and Anthropic Messages, with providers you configure yourself.",
-					"Native desktop UI over the same Go core: chat, files, terminal, Git and subagents.",
-					"Local conversations by default; the core also runs headless on a server you own.",
-				} {
-					ui.Text(tr(key)).Key("about-capability-"+key[:12]).
-						Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.5))
-				}
-			})
-		})
-	})
 	a.settingsCard(func() {
 		a.settingsDataRow("GitHub", gcodeGitHubURL, func() {
 			textButton(tr("View on GitHub")).Key("about-github").

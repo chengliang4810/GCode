@@ -75,10 +75,10 @@ func (a *app) keepaliveWanted() bool {
 func (a *app) keepaliveLabels() mobilekeepalive.Labels {
 	labels := mobilekeepalive.Labels{
 		Title: a.t("GCode"),
-		Body:  a.t("Listening for agent updates from %d paired devices in the background.", len(a.bindings.Hosts)),
+		Body:  a.t("Keeping the connection to %d paired devices in the background.", len(a.bindings.Hosts)),
 	}
 	if len(a.bindings.Hosts) == 1 {
-		labels.Body = a.t("Listening for agent updates from %s in the background.", bindingLabel(a.bindings.Hosts[0]))
+		labels.Body = a.t("Keeping the connection to %s in the background.", bindingLabel(a.bindings.Hosts[0]))
 	}
 	return labels
 }

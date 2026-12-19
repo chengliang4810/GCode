@@ -10,7 +10,6 @@ import (
 )
 
 func (a *App) cloudSettings() {
-	a.integrationSubtitle("Run your agents in cloud sandboxes.")
 	if a.cloudPageRevision == nil {
 		a.cloudPageRevision = ui.NewSignal(uint64(0))
 	}

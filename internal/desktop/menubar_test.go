@@ -52,7 +52,7 @@ func TestMenuBarViewsAndActions(t *testing.T) {
 				app.appUsage.report = appusage.Report{Days: map[string]appusage.Day{now.Format("2006-01-02"): {Tokens: 1800, Turns: 2, Tools: 3, Models: map[string]int64{"local/model": 1800}}}}
 				tt := ui.NewTester(app.menuPanelView, 360, 520)
 				tt.SetLocale(language)
-				if !tt.HasText("Review complete") || !tt.HasText(app.t("Your work, at a glance")) {
+				if !tt.HasText("Review complete") || !tt.HasText(app.t("Tasks and usage")) {
 					t.Fatalf("missing overview: %v", tt.Texts())
 				}
 				for _, tab := range []string{"Unread", "In progress", "Usage today"} {

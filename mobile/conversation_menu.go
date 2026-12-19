@@ -231,7 +231,7 @@ func (a *app) conversationSheetContent(k tokens) {
 	case conversationBranchPicker:
 		a.branchPickerRows(k, session, online)
 	case conversationDelete:
-		cardNote(k, a.t("Once deleted, this conversation cannot be recovered. To hide it from the list instead, use Archive."), k.Muted)
+		cardNote(k, a.t("Once deleted, this conversation cannot be recovered."), k.Muted)
 		// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
 		actionButton(k, actionOptions{Label: a.t("Delete"), Disabled: !online || p.busy, OnClick: func() {
 			a.sendConversationAction(contracts.Command{Kind: "session.delete", ID: session.ID})

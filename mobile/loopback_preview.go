@@ -48,7 +48,7 @@ func (a *app) openLoopbackPreview(raw string) {
 			}
 			defer panel.loading.Set(false)
 			if err != nil {
-				panel.problem = a.t("The host could not preview this page. Check that the port is enabled on the host.")
+				panel.problem = a.t("The host could not preview this page.")
 				return
 			}
 			panel.text = result.Text

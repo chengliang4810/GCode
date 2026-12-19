@@ -157,7 +157,7 @@ func (a *app) modelProviderFields(k tokens, e *modelSettingsEditor) {
 		// TODO(mygo 1.0): cardPassword no longer takes a context: give the key to the element it makes with .Key
 		cardPassword(k, a.t("API key"), &e.apiKey)
 		if e.config.HasAPIKey {
-			cardNote(k, a.t("Leave blank to keep the saved API key. Changing the address or protocol requires a new key or removing the saved key."), k.Muted)
+			cardNote(k, a.t("Leave blank to keep the saved API key."), k.Muted)
 			// TODO(mygo 1.0): cardSwitch no longer takes a context: give the key to the element it makes with .Key
 			cardSwitch(k, "security-lock", a.t("Remove saved API key"), e.removeKey, func(remove bool) {
 				e.removeKey = remove

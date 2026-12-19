@@ -56,10 +56,6 @@ func (a *App) integrationCommand(kind, provider string) contracts.Command {
 	return contracts.Command{Kind: kind, Integration: &contracts.IntegrationRequest{TargetID: a.integrationTarget(), ProviderID: provider}}
 }
 
-func (a *App) integrationSubtitle(text string) {
-	// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Text(tr(text)).Style(style.FontSize(design.TextSize(design.TextBase)), style.LineHeight(1.5), style.TextColor(a.palette.Muted), style.Margin(-12, 8, 8, 8))
-}
 func (a *App) integrationLabel(label string) {
 	// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Text(tr(label)).Style(style.FontSize(design.TextSize(design.TextSmall)), style.FontWeight(500), style.TextColor(a.palette.Muted), style.Margin(0, 0, 4, 0))

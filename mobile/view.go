@@ -23,7 +23,7 @@ func (a *app) t(message string, args ...any) string {
 
 // linkText is what the screen says about the connection right now.
 func (a *app) linkText() string {
-	phase, problem, frames := a.link.state()
+	phase, problem, _ := a.link.state()
 	if phase == phaseLost && a.link.attached() {
 		// The subscriber is retrying. Saying so is enough; naming the failure
 		// would put a sentence on screen for every blip the retry closes.
@@ -33,7 +33,7 @@ func (a *app) linkText() string {
 	case phaseConnecting:
 		return a.t("Connecting to the host…")
 	case phaseLive:
-		return a.t("Connected. %d frames received.", frames)
+		return a.t("Connected")
 	case phaseLost:
 		// The reason is the sentence: "disconnected" alone says nothing a person
 		// can act on, and describing the failure already names what went wrong.
@@ -844,16 +844,6 @@ func (a *app) paintGate() {
 			// TODO(mygo 1.0): .Padding(k.PagePadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			// TODO(mygo 1.0): .Gap(k.Gap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Column().Style(s.Padding(k.PagePadding), s.Gap(k.Gap)).Children(func() {
-				// The budget is a fraction of a frame, so it is stated in milliseconds:
-				// the whole-second duration format would round it to zero and say nothing.
-				// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(a.t("One frame is %s at %d Hz. This client's own work on a frame must stay under %s, a quarter of it.",
-					milliseconds(mobilegate.FrameBudget), mobilegate.RefreshHz,
-					milliseconds(mobilegate.WorkBudget))).Style(s.FontSize(k.Body), s.TextColor(k.Muted))
-				// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(a.t("The run folds one streamed delta per frame and projects %d messages, which is what a screen costs while a turn streams.", gateMessages)).Style(s.FontSize(k.Body), s.TextColor(k.Muted))
 				ui.DynamicOn(a.gate.running.Get, func(running bool) {
 					label := a.t("Start a %s run", i18n.Duration(a.language, gateDuration.Milliseconds()))
 					if running {
@@ -880,9 +870,6 @@ func (a *app) paintGate() {
 						ui.Text(a.t("%s: p99 %s against %s", verdict, roundMicro(worst), milliseconds(mobilegate.WorkBudget))).Style(s.FontSize(k.Body))
 					}
 				})
-				// TODO(mygo 1.0): .FontSize(k.Caption) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(a.t("This is the Go side only. Display frame times and dropped frames need a device: run scripts/mobile-frame-gate and record its report.")).Style(s.FontSize(k.Caption), s.TextColor(k.Muted))
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if a.notice != "" {
 					// The notice is already phrased for the reader: describe (failure.go)

@@ -181,8 +181,10 @@ func (a *App) automationWorkspace() {
 			ui.Text(tr("Automations")).Style(style.FontWeight(style.Bold))
 			ui.Textf("%d", len(a.state.Automations)).Style(style.TextColor(style.Palette.TextMuted))
 			ui.Spacer().Style(style.Grow(1))
-			// TODO(mygo 1.0): buttonWithIcon no longer takes a context: give the key to the element it makes with .Key
-			buttonWithIcon(tr("New automation"), "plus", designsystem.ButtonPrimary).Key("automation-new").Disabled(s.busy).OnClick(func() { a.editAutomation(nil) })
+			ui.Show(func() bool { return len(a.state.Automations) > 0 }, func() {
+				// TODO(mygo 1.0): buttonWithIcon no longer takes a context: give the key to the element it makes with .Key
+				buttonWithIcon(tr("New automation"), "plus", designsystem.ButtonPrimary).Key("automation-new").Disabled(s.busy).OnClick(func() { a.editAutomation(nil) })
+			})
 		})
 		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(style.Palette.Border))
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
@@ -190,6 +192,17 @@ func (a *App) automationWorkspace() {
 			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(s.errorText).Style(style.Margin(12, 20), style.TextColor(a.palette.Readable(a.palette.Danger)))
 		})
+		if len(a.state.Automations) == 0 {
+			ui.Box().Key("automation-empty").Style(style.Width(style.Fill), style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				ui.Column().Style(style.Align(style.Center), style.Gap(12), style.Padding(24)).Children(func() {
+					icon("widget", 28)
+					ui.Text(tr("No automations")).Style(style.TextColor(style.Palette.TextMuted))
+					// TODO(mygo 1.0): buttonWithIcon no longer takes a context: give the key to the element it makes with .Key
+					buttonWithIcon(tr("New automation"), "plus", designsystem.ButtonPrimary).Key("automation-new").Disabled(s.busy).OnClick(func() { a.editAutomation(nil) })
+				})
+			})
+			return
+		}
 		viewport := c.Size()
 		narrow := func() bool { return viewport.Get().Width < 800 }
 		body := ui.Box().Key("automation-body").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Align(style.Stretch),
@@ -242,16 +255,6 @@ func (a *App) automationWorkspace() {
 							})
 						})
 					}
-					if len(jobs) == 0 {
-						label := "No automations"
-						switch s.Filter {
-						case "active":
-							label = "No active automations"
-						case "paused":
-							label = "No paused automations"
-						}
-						ui.Text(tr(label)).Style(style.TextColor(style.Palette.TextMuted))
-					}
 				})
 			})
 			divider := ui.Box().Style(style.Background(style.Palette.Border), style.NoShrink(true))
@@ -263,6 +266,9 @@ func (a *App) automationWorkspace() {
 			}))
 			ui.ScrollView().Key("automation-detail").TrackScroll(s.detailScroll).Style(style.Grow(1), style.MinWidth(0), style.Padding(24), style.Gap(20), style.Justify(style.Start)).Children(func() {
 				if selected == nil {
+					ui.Box().Key("automation-detail-empty").Style(style.Width(style.Fill), style.Height(220), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+						ui.Text(tr(automationEmptyLabel(s.Filter))).Style(style.TextColor(style.Palette.TextMuted))
+					})
 					return
 				}
 				job := *selected
@@ -352,6 +358,16 @@ func (a *App) automationWorkspace() {
 
 // automationSummary returns the schedule reading in parts so the caller renders
 // one text per part and the row gap divides them.
+func automationEmptyLabel(filter string) string {
+	switch filter {
+	case "active":
+		return "No active automations"
+	case "paused":
+		return "No paused automations"
+	}
+	return "No automations"
+}
+
 func (a *App) automationSummary(job contracts.Automation) []string {
 	if !job.Enabled {
 		return []string{tr("Paused")}

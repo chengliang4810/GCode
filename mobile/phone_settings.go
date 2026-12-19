@@ -519,7 +519,6 @@ func (a *app) phoneSheetContent(k tokens, section phonePanel) {
 	case panelSecurity:
 		card(k, func() {
 			cardRow(k, cardRowOptions{Glyph: icon("security-lock"), Label: a.t("End-to-end encryption")})
-			cardNote(k, a.t("The relay forwards encrypted bytes. Your computer decrypts the connection."), k.Muted)
 		})
 	case panelModels:
 		a.modelManagementContent(k)

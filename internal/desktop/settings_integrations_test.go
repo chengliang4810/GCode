@@ -131,8 +131,8 @@ func TestProviderDeviceScopeCloudAPIKeyAndOfflineFailure(t *testing.T) {
 
 func TestDevicesCopyRenameAndScope(t *testing.T) {
 	a, tt := integrationTestView(t, "Devices")
-	if !tt.HasText("Devices synced to this workspace.") || !tt.HasText("Other devices") {
-		t.Fatal("scope subtitle/group missing")
+	if !tt.HasText("Other devices") {
+		t.Fatal("remote device group missing")
 	}
 	if err := tt.Click("Copy device ID local"); err != nil {
 		t.Fatal(err)
@@ -157,7 +157,7 @@ func TestDevicesCopyRenameAndScope(t *testing.T) {
 	snapshot.Integrations.WorkspaceScope = "local"
 	a.apply(snapshot)
 	tt.Frame()
-	if tt.HasText("Other devices") || !tt.HasText("Devices in this local workspace.") {
+	if tt.HasText("Other devices") {
 		t.Fatal("local workspace claimed synced device metadata")
 	}
 }

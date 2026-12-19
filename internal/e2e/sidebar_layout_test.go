@@ -184,7 +184,7 @@ func TestDesktopLocalProjectNewConversation(t *testing.T) {
 			if input := app.waitKey("input"); input.Value != "" {
 				t.Fatalf("new conversation reused the old draft: %s", input.Value)
 			}
-			app.waitKey("sidebar-empty:project:" + target.ID) // the button must not collapse the project.
+			app.waitKey("sidebar-project-row:" + target.ID) // the button must not remove the project.
 			app.capture("project-targeted-canvas")
 			app.act("input", "setValue", "清除项目时保留草稿")
 			if err := app.client.call("idle", map[string]int{"timeout": 2000}, nil); err != nil {
@@ -395,13 +395,7 @@ func TestDesktopLocalSidebarLayout(t *testing.T) {
 			})
 			app.act("sidebar-project:"+firstID, "press", "")
 			count(3)
-			heading := app.waitKey("sidebar-project-row:" + emptyID)
-			empty := app.waitKey("sidebar-empty:project:" + emptyID)
-			gap := empty.Bounds.Y - (heading.Bounds.Y + heading.Bounds.Height)
-			if gap < 0 || gap > 16 {
-				t.Fatalf("empty state is detached from its heading: gap=%g heading=%+v empty=%+v",
-					gap, heading.Bounds, empty.Bounds)
-			}
+			app.waitKey("sidebar-project-row:" + emptyID)
 			if input := app.waitKey("input"); input.Value != "保留当前输入" {
 				t.Fatalf("project accordion changed the draft: %q", input.Value)
 			}

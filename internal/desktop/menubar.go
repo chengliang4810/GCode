@@ -212,7 +212,7 @@ func (a *App) menuPanelContent() {
 		})
 		ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
 			// TODO(mygo 1.0): .FontSize(design.TextSize(spec.Heading)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(tr("Your work, at a glance")).Style(style.FontSize(design.TextSize(spec.Heading)), style.FontWeight(style.Bold))
+			ui.Text(tr("Tasks and usage")).Style(style.FontSize(design.TextSize(spec.Heading)), style.FontWeight(style.Bold))
 			ui.Textf(tr("%d active, %d unread"), len(active), len(unread)).Style(style.TextColor(style.Palette.TextMuted), style.FontFeatures("tnum"))
 		})
 		ui.Row().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
@@ -373,7 +373,7 @@ func (a *App) refreshMenuBarUsage() {
 func (a *App) menuBarSettings() {
 	preview := a.menuBar.previewState()
 	a.settingsCard(func() {
-		a.settingsRow("Show tasks and usage in menu bar", "Unread results, active tasks and Token usage.", func() {
+		a.settingsRow("Show tasks and usage in menu bar", "", func() {
 			ui.Row().Style(style.Gap(8)).Children(func() {
 				iconButton("widget", tr("Open menu bar panel")).Key("menubar-preview").
 					Disabled(func() bool { return !preview.Get().available }).OnClick(a.openMenuPanel)

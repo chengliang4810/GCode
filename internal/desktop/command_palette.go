@@ -685,7 +685,7 @@ func (a *App) commandPalette() {
 						case p.tab == 3:
 							query := strings.TrimSpace(a.paletteQuery)
 							if query == "" {
-								title, hint = "No recent files", "Files you open or change in this workspace show up here."
+								title = "No recent files"
 							} else if len([]rune(query)) < 2 {
 								title = "Enter at least two characters to search files."
 							}

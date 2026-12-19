@@ -56,15 +56,7 @@ func (a *App) deviceSettingsContent() {
 		a.runtimeDeviceSettings()
 		return
 	}
-	copy := "Devices in this workspace."
 	scope := a.state.Integrations.WorkspaceScope
-	switch scope {
-	case "local":
-		copy = "Devices in this local workspace."
-	case "synced":
-		copy = "Devices synced to this workspace."
-	}
-	a.integrationSubtitle(copy)
 	for _, current := range []bool{true, false} {
 		if !current && scope == "local" {
 			continue

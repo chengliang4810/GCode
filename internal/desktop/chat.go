@@ -400,7 +400,6 @@ func (a *App) composerView(view paneFrame, hero func() bool, frame func() compos
 			a.questionOrMessageComposer(sessionID, "main:"+sessionID, func() {
 				selectors := func() float32 { return frame().Selectors }
 				ui.Show(func() bool { return selectors() > .001 }, func() {
-					a.composerGreeting(selectors)
 					ui.Column().Key("composer-selectors").Style(s.Width(s.Fill), s.Height(func() float32 { return 20 * selectors() }),
 						s.Dynamic(func() s.Attr { return s.Margin(0, 0, 8*selectors(), 0) }), s.Overflow(s.Clip)).Children(func() {
 						ui.Row().Style(s.Width(s.Fill), s.Height(20), s.Padding(0, 10), s.Justify(s.End), s.Gap(8), s.Opacity(selectors)).Children(func() {

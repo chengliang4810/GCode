@@ -87,7 +87,7 @@ func (a *App) saveGlobalAgentsDraft() {
 func (a *App) memorySettings() {
 	p := &a.state.Settings.Personalization
 	a.settingsCard(func() {
-		a.settingsRow("Auto memory", "Remember facts about you and your projects across sessions. Off until you turn it on.", func() {
+		a.settingsRow("Auto memory", "Remember facts about you and your projects across sessions.", func() {
 			a.settingsToggle("Auto memory", &p.MemoryEnabled)
 		})
 	})

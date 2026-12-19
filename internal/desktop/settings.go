@@ -571,12 +571,12 @@ func (a *App) generalSettings() {
 		})
 	})
 	a.settingsCard(func() {
-		a.settingsRow("Worktree branch prefix", "Used for new worktree branches. Leave blank to use feat.", func() {
+		a.settingsRow("Worktree branch prefix", "", func() {
 			a.worktreeBranchPrefixSetting()
 		})
 	})
 	a.settingsCard(func() {
-		a.settingsRow("Subagent concurrency limit", "Maximum simultaneous conversation subagents across this host.", func() {
+		a.settingsRow("Subagent concurrency limit", "", func() {
 			a.settingsPositiveInteger("subagent-concurrency", "Subagent concurrency limit", g.SubagentConcurrencyLimit(), func(value int) {
 				g.SubagentConcurrency = value
 				a.saveSettings()
@@ -597,15 +597,15 @@ func (a *App) generalSettings() {
 				[]settingOption{{"steer", "Steer the running response"}, {"queue", "Queue for the next turn"}}, nil)
 		})
 		line()
-		a.settingsRow("Compact mode", "Collapse thinking and tools.", func() { a.settingsToggle("Compact mode", &g.CompactMode) })
+		a.settingsRow("Compact mode", "", func() { a.settingsToggle("Compact mode", &g.CompactMode) })
 		line()
-		a.settingsRow("Auto-expand tool groups", "Expand the current tool group during a response unless Compact mode is on. Keep manually opened groups open when the response ends.", func() {
+		a.settingsRow("Auto-expand tool groups", "", func() {
 			a.settingsToggle("Auto-expand tool groups", &g.AutoExpandToolGroups)
 		})
 		line()
-		a.settingsRow("Stop agent with Escape", "When no dialog or menu is open.", func() { a.settingsToggle("Stop agent with Escape", &g.StopWithEscape) })
+		a.settingsRow("Stop agent with Escape", "", func() { a.settingsToggle("Stop agent with Escape", &g.StopWithEscape) })
 		line()
-		a.settingsRow("Record raw model requests and responses", "Saves sensitive content in the model-wire directory. Applies to new requests.", func() {
+		a.settingsRow("Record raw model requests and responses", "Contains sensitive content, saved in the model-wire directory.", func() {
 			a.settingsToggle("Record raw model requests and responses", &g.RecordModelWire)
 		})
 	})
@@ -614,11 +614,7 @@ func (a *App) generalSettings() {
 			a.transcriptUpdates().Get()
 			return g.ThreadNamingModel
 		}, func(id string) {
-			description := "Uses an additional model request for each new conversation."
-			if id == "first-message" {
-				description = "Use the first message without an additional model request."
-			}
-			a.settingsRow("Thread naming", description, func() {
+			a.settingsRow("Thread naming", "", func() {
 				if id != "current-model" {
 					textButton(tr("Reset")).Label(tr("Reset thread naming")).OnClick(func() { g.ThreadNamingModel = "current-model"; a.saveSettings() })
 				}
@@ -768,45 +764,31 @@ func (a *App) appearanceSettings() {
 	})
 	sectionTitle(tr("Motion"))
 	a.settingsCard(func() {
-		description := "Following the system, which currently allows motion."
-		switch p.MotionPreference {
-		case "on":
-			description = "Animations skip straight to their final state."
-		case "off":
-			description = "Animations play even if the system asks for less motion."
-		}
-		a.settingsRow("Reduce motion", description, func() {
-			a.settingsChoice("Reduce motion", &p.MotionPreference, []settingOption{{"system", "System"}, {"on", "On"}, {"off", "Off"}}, func() {
-				p.ReduceMotion = p.MotionPreference == "on"
-				a.configureMotion()
-			})
-		})
-		line()
-		a.settingsRow("Pause animations in background", "Hold animations still while GCode isn't the focused window.", func() {
+		a.settingsRow("Pause animations in background", "", func() {
 			a.settingsToggle("Pause animations in background", &p.PauseInBackground, a.configureMotion)
 		})
 		line()
-		a.settingsRow("Loading indicator", "The animation shown in front of a running tool group.", func() { a.settingsActivityIndicator() })
+		a.settingsRow("Loading indicator", "", func() { a.settingsActivityIndicator() })
 	})
 	a.themeLibrary()
 	sectionTitle(tr("Fonts and layout"))
 	a.settingsCard(func() {
-		a.settingsRow("Interface font", "Menus and conversations", func() {
+		a.settingsRow("Interface font", "", func() {
 			a.settingsChoice("Interface font", &p.Font, settingsFontOptions(false), nil)
 			a.settingsSizeChoice("Interface font size", &p.FontSize, []float64{12, 13, 14, 15, 16, 18, 20})
 		})
 		line()
-		a.settingsRow("Terminal font", "Terminal output is monospace only", func() {
+		a.settingsRow("Terminal font", "", func() {
 			a.settingsChoice("Terminal font", &p.TerminalFont, settingsFontOptions(true), nil)
 			a.settingsSizeChoice("Terminal font size", &p.TerminalFontSize, fontSizeValues())
 		})
 		line()
-		a.settingsRow("Code & diff font", "Code, diffs, and files", func() {
+		a.settingsRow("Code & diff font", "", func() {
 			a.settingsChoice("Code & diff font", &p.CodeFont, settingsFontOptions(false), nil)
 			a.settingsSizeChoice("Code font size", &p.CodeFontSize, fontSizeValues())
 		})
 		line()
-		a.settingsRow("Conversation width", "Maximum width for messages and the composer.", func() {
+		a.settingsRow("Conversation width", "", func() {
 			width := ui.NewSignal(p.TranscriptWidth)
 			designsystem.StepSliderSignal(width, 560, 1200, 16).Key("conversation-width").Style(style.Width(150)).Label(tr("Conversation width")).OnChange(func() {
 				p.TranscriptWidth = width.Peek()
@@ -819,31 +801,14 @@ func (a *App) appearanceSettings() {
 			})
 		})
 		line()
-		a.settingsRow("Render math", "Typeset LaTeX in messages. Off shows the source as code.", func() { a.settingsToggle("Render math", &p.RenderMath) })
+		a.settingsRow("Render math", "", func() { a.settingsToggle("Render math", &p.RenderMath) })
 		line()
-		a.settingsRow("Math font", mathFontDescription(p.MathFont), func() {
+		a.settingsRow("Math font", "", func() {
 			a.settingsChoice("Math font", &p.MathFont, stringOptions("Fira Math", "STIX Two", "Computer Modern", "Libertinus", "Palatino", "Euler"), nil)
 		})
 		line()
-		a.settingsRow("Math size", "Relative to the text around it.", func() { a.settingsSizeChoice("Math size", &p.MathScale, []float64{90, 100, 110, 120, 135, 150}) })
+		a.settingsRow("Math size", "", func() { a.settingsSizeChoice("Math size", &p.MathScale, []float64{90, 100, 110, 120, 135, 150}) })
 	})
-}
-
-func mathFontDescription(font string) string {
-	switch font {
-	case "STIX Two":
-		return "A Times-like serif face with the TeX look."
-	case "Computer Modern":
-		return "A serif face with the classic LaTeX look."
-	case "Libertinus":
-		return "A warm serif book face."
-	case "Palatino":
-		return "A Palatino serif face, from TeX Gyre Pagella."
-	case "Euler":
-		return "Zapf's upright, hand-drawn math."
-	default:
-		return "A sans face that sits beside the interface font."
-	}
 }
 
 func drawAppearanceMiniature(p *ui.Painter, r ui.Rect, t design.Tokens) {
@@ -980,7 +945,6 @@ func (a *App) themeLibrary() {
 		return nil
 	}
 	a.drawSettingsDialogSignal("add-theme-dialog", "Add a theme", open, 640, false, "", func() {
-		ui.Text(tr("Import a local theme into your library or keep it linked to its source.")).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted))
 		ui.Row().Style(style.Gap(10)).Children(func() {
 			for _, option := range []struct{ id, title, description string }{{"imported", "Import a copy", "Keep a self-contained snapshot."}, {"linked", "Link to file", "Reload changes from the file on disk."}} {
 				selected := func() bool { return mode.Get() == option.id }
