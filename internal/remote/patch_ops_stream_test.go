@@ -1,7 +1,7 @@
 package remote
 
 // 条目级 ops 的端到端传输用例：宿主发出的 ops 帧经 SSE 原样到达客户端，客户端用
-// contracts.ApplyPatch 把它落到本地镜像上。契约语义（upsert 覆盖保位、新 id 按
+// wire.ApplyPatch 把它落到本地镜像上。契约语义（upsert 覆盖保位、新 id 按
 // position 插入、"head" 插首位、"index:<n>" 插第 n 位、remove 缺失不报错、messages
 // 的 upsertMessage/removeMessage）在 internal/contracts 有单元测试，这里证明的是
 // “线形状经过传输层不丢字段、客户端应用器与宿主共用同一个实现”。
@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
+	"gcode/internal/remote/wire"
 )
 
 func TestPatchStreamCarriesEntryLevelOps(t *testing.T) {
@@ -48,22 +49,22 @@ func TestPatchStreamCarriesEntryLevelOps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	frame := contracts.Event{Kind: "session.edited", Sequence: 2, Revision: 6, Patch: &contracts.PatchSet{
+	frame := contracts.Event{Kind: "session.edited", Sequence: 2, Revision: 6, Update: &wire.PatchSet{
 		Revision: 6, Sequence: 2, Base: 5,
-		Domains: []contracts.DomainPatch{{Domain: contracts.DomainSessionGroups, Value: groups}},
-		Ops: []contracts.PatchOp{
-			{Domain: contracts.DomainSessions, Op: contracts.PatchOpUpsert, ID: "s1", Value: updated},
-			{Domain: contracts.DomainSessions, Op: contracts.PatchOpUpsert, ID: "s3", Value: additional},
-			{Domain: contracts.DomainSessions, Op: contracts.PatchOpRemove, ID: "s2"},
+		Domains: []wire.DomainPatch{{Domain: contracts.DomainSessionGroups, Value: groups}},
+		Ops: []wire.PatchOp{
+			{Domain: contracts.DomainSessions, Op: wire.PatchOpUpsert, ID: "s1", Value: updated},
+			{Domain: contracts.DomainSessions, Op: wire.PatchOpUpsert, ID: "s3", Value: additional},
+			{Domain: contracts.DomainSessions, Op: wire.PatchOpRemove, ID: "s2"},
 		},
 	}}
 	stream <- frame
 	delivered := next()
-	if delivered.Patch == nil || len(delivered.Patch.Ops) != 3 {
-		t.Fatalf("the ops frame lost its entries in transit: %+v", delivered.Patch)
+	if delivered.Update.(*wire.PatchSet) == nil || len(delivered.Update.(*wire.PatchSet).Ops) != 3 {
+		t.Fatalf("the ops frame lost its entries in transit: %+v", delivered.Update.(*wire.PatchSet))
 	}
 	// 线形状：upsert 是 {domain,op,id,value}，remove 不带 value。
-	wire, err := json.Marshal(delivered.Patch)
+	payload, err := json.Marshal(delivered.Update.(*wire.PatchSet))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,8 +72,8 @@ func TestPatchStreamCarriesEntryLevelOps(t *testing.T) {
 		`"domain":"sessions","op":"upsert","id":"s1","value":`,
 		`{"domain":"sessions","op":"remove","id":"s2"}`,
 	} {
-		if !strings.Contains(string(wire), want) {
-			t.Fatalf("the ops frame is not the agreed shape, missing %s: %s", want, wire)
+		if !strings.Contains(string(payload), want) {
+			t.Fatalf("the ops frame is not the agreed shape, missing %s: %s", want, payload)
 		}
 	}
 	state := client.LocalSnapshot()
@@ -111,15 +112,15 @@ func TestPatchStreamCarriesEntryLevelOps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stream <- contracts.Event{Kind: "run.finished", Sequence: 3, Revision: 7, Patch: &contracts.PatchSet{
+	stream <- contracts.Event{Kind: "run.finished", Sequence: 3, Revision: 7, Update: &wire.PatchSet{
 		Revision: 7, Sequence: 3, Base: 6,
-		Ops: []contracts.PatchOp{
-			{Domain: contracts.DomainMessages, Op: contracts.PatchOpUpsertMessage, SessionID: "s1", ID: "m1", Value: message},
-			{Domain: contracts.DomainMessages, Op: contracts.PatchOpUpsertMessage, SessionID: "s1", ID: "m2", Value: second},
-			{Domain: contracts.DomainMessages, Op: contracts.PatchOpRemoveMessage, SessionID: "s1", ID: "gone"},
+		Ops: []wire.PatchOp{
+			{Domain: contracts.DomainMessages, Op: wire.PatchOpUpsertMessage, SessionID: "s1", ID: "m1", Value: message},
+			{Domain: contracts.DomainMessages, Op: wire.PatchOpUpsertMessage, SessionID: "s1", ID: "m2", Value: second},
+			{Domain: contracts.DomainMessages, Op: wire.PatchOpRemoveMessage, SessionID: "s1", ID: "gone"},
 		},
 	}}
-	if event := next(); event.Patch == nil || event.Patch.Revision != 7 {
+	if event := next(); event.Update == nil || event.Update.(*wire.PatchSet).Revision != 7 {
 		t.Fatalf("the message ops frame = %+v", event)
 	}
 	state = client.LocalSnapshot()
@@ -138,25 +139,25 @@ func TestPatchStreamCarriesEntryLevelOps(t *testing.T) {
 		t.Fatal(err)
 	}
 	headFrame := contracts.Event{Kind: "session.created", Sequence: 4, Revision: 8, SessionID: "s0",
-		Patch: &contracts.PatchSet{
+		Update: &wire.PatchSet{
 			Revision: 8, Sequence: 4, Base: 7,
-			Ops: []contracts.PatchOp{{
-				Domain: contracts.DomainSessions, Op: contracts.PatchOpUpsert,
-				ID: "s0", Position: contracts.PatchPositionHead, Value: created,
+			Ops: []wire.PatchOp{{
+				Domain: contracts.DomainSessions, Op: wire.PatchOpUpsert,
+				ID: "s0", Position: wire.PatchPositionHead, Value: created,
 			}},
 		}}
 	stream <- headFrame
 	delivered = next()
-	if delivered.Patch == nil || len(delivered.Patch.Ops) != 1 ||
-		delivered.Patch.Ops[0].Position != contracts.PatchPositionHead {
-		t.Fatalf("the head-position op lost its field in transit: %+v", delivered.Patch)
+	if delivered.Update.(*wire.PatchSet) == nil || len(delivered.Update.(*wire.PatchSet).Ops) != 1 ||
+		delivered.Update.(*wire.PatchSet).Ops[0].Position != wire.PatchPositionHead {
+		t.Fatalf("the head-position op lost its field in transit: %+v", delivered.Update.(*wire.PatchSet))
 	}
-	wire, err = json.Marshal(delivered.Patch)
+	payload, err = json.Marshal(delivered.Update.(*wire.PatchSet))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(wire), `"id":"s0","position":"head","value":`) {
-		t.Fatalf("the head-position op is not the agreed shape: %s", wire)
+	if !strings.Contains(string(payload), `"id":"s0","position":"head","value":`) {
+		t.Fatalf("the head-position op is not the agreed shape: %s", payload)
 	}
 	state = client.LocalSnapshot()
 	if len(state.Sessions) != 3 || state.Sessions[0].ID != "s0" ||

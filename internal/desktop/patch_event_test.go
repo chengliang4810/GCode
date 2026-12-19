@@ -6,19 +6,20 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
+	"gcode/internal/remote/wire"
 	"github.com/egoist/mygo/ui"
 )
 
 // patchFrame builds one patch frame the way a host does: the named domain is
 // encoded exactly as the snapshot would encode it, and nothing else travels.
-func patchFrame(t *testing.T, revision, sequence uint64, domain contracts.PatchDomain, value any) contracts.PatchSet {
+func patchFrame(t *testing.T, revision, sequence uint64, domain contracts.Domain, value any) wire.PatchSet {
 	t.Helper()
 	encoded, err := json.Marshal(value)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return contracts.PatchSet{Revision: revision, Sequence: sequence, Base: revision - 1,
-		Domains: []contracts.DomainPatch{{Domain: domain, Value: encoded}}}
+	return wire.PatchSet{Revision: revision, Sequence: sequence, Base: revision - 1,
+		Domains: []wire.DomainPatch{{Domain: domain, Value: encoded}}}
 }
 
 func sessionIndex(t *testing.T, sessions []contracts.Session, id string) int {
@@ -50,7 +51,7 @@ func TestPatchEventUpdatesSessionTitleWithoutFullSnapshot(t *testing.T) {
 	sessions[sessionIndex(t, sessions, firstID)].Title = "Renamed by a patch frame"
 	patch := patchFrame(t, revision+1, 1, contracts.DomainSessions, sessions)
 
-	a.applyEvent(contracts.Event{Kind: "session.renamed", Revision: patch.Revision, Sequence: 1, Patch: &patch})
+	a.applyEvent(contracts.Event{Kind: "session.renamed", Revision: patch.Revision, Sequence: 1, Update: &patch})
 	if a.state.Revision != revision+1 {
 		t.Fatalf("revision = %d, want %d", a.state.Revision, revision+1)
 	}
@@ -71,7 +72,7 @@ func TestPatchEventUpdatesSessionTitleWithoutFullSnapshot(t *testing.T) {
 		t.Fatal("the previous title is still on screen")
 	}
 	// A replay of the same frame is normal after a reconnect and changes nothing.
-	a.applyEvent(contracts.Event{Kind: "session.renamed", Revision: patch.Revision, Sequence: 1, Patch: &patch})
+	a.applyEvent(contracts.Event{Kind: "session.renamed", Revision: patch.Revision, Sequence: 1, Update: &patch})
 	if a.state.Revision != revision+1 || a.errorText != "" {
 		t.Fatalf("a replayed patch changed state: revision %d, error %q", a.state.Revision, a.errorText)
 	}
@@ -83,10 +84,10 @@ func TestPatchEventRejectsAnUnknownDomain(t *testing.T) {
 	a.selectSession(a.state.Sessions[0].ID)
 	revision := a.state.Revision
 	titles := slices.Clone(a.state.Sessions)
-	patch := contracts.PatchSet{Revision: revision + 1, Sequence: 1, Base: revision,
-		Domains: []contracts.DomainPatch{{Domain: "not-a-section", Value: json.RawMessage(`[]`)}}}
+	patch := wire.PatchSet{Revision: revision + 1, Sequence: 1, Base: revision,
+		Domains: []wire.DomainPatch{{Domain: "not-a-section", Value: json.RawMessage(`[]`)}}}
 
-	a.applyEvent(contracts.Event{Kind: "settings.changed", Revision: patch.Revision, Patch: &patch})
+	a.applyEvent(contracts.Event{Kind: "settings.changed", Revision: patch.Revision, Update: &patch})
 	if a.state.Revision != revision {
 		t.Fatalf("a rejected patch advanced the revision to %d", a.state.Revision)
 	}
@@ -109,12 +110,12 @@ func TestPatchEventKeepsStreamOffsetsUnlessMessagesArePatched(t *testing.T) {
 	sessions := slices.Clone(a.state.Sessions)
 	sessions[sessionIndex(t, sessions, firstID)].Unread = true
 	a.applyEvent(contracts.Event{Kind: "session.changed", Revision: revision + 1,
-		Patch: ptr(patchFrame(t, revision+1, 1, contracts.DomainSessions, sessions))})
+		Update: ptr(patchFrame(t, revision+1, 1, contracts.DomainSessions, sessions))})
 	if a.streamText == nil {
 		t.Fatal("a session patch dropped the pending delta offsets")
 	}
 	a.applyEvent(contracts.Event{Kind: "message.finished", Revision: revision + 2,
-		Patch: ptr(patchFrame(t, revision+2, 2, contracts.DomainMessages, a.state.Messages))})
+		Update: ptr(patchFrame(t, revision+2, 2, contracts.DomainMessages, a.state.Messages))})
 	if a.streamText != nil {
 		t.Fatal("a messages patch kept offsets for text it just replaced")
 	}

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"gcode/internal/contracts"
+	"gcode/internal/remote/wire"
 )
 
 // stateHandlers serves the on-demand half of lazy hydration:
@@ -35,11 +36,11 @@ func (s Server) stateHandlers(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/state/{domain}", func(w http.ResponseWriter, r *http.Request) {
 		// The domain check comes first: an unknown name is a client bug, and a
 		// client bug must not pull a whole snapshot out of the core.
-		domain := contracts.PatchDomain(r.PathValue("domain"))
-		if !contracts.KnownDomain(domain) {
+		domain := contracts.Domain(r.PathValue("domain"))
+		if !wire.KnownDomain(domain) {
 			writeProtocolErrorBody(w, http.StatusBadRequest, DomainError{
 				Error:   "unknown-domain",
-				Accept:  contracts.DomainNames(),
+				Accept:  wire.DomainNames(),
 				Message: "该宿主没有这个域，请按 accept 列表重取",
 			})
 			return
@@ -82,14 +83,14 @@ func (s Server) stateHandlers(mux *http.ServeMux) {
 		}
 		remoteSnapshot(&snapshot)
 		s.terminalProjection(r, &snapshot)
-		value, encoded := contracts.DomainValue(snapshot, domain)
+		value, encoded := wire.DomainValue(snapshot, domain)
 		if !encoded {
 			// The domain was known a moment ago, so the only way here is an
 			// unencodable section: refuse instead of answering a null value.
 			http.Error(w, "state domain cannot be encoded", http.StatusInternalServerError)
 			return
 		}
-		writeJSON(w, contracts.DomainValueReply{
+		writeJSON(w, wire.DomainValueReply{
 			Domain:   string(domain),
 			Revision: snapshot.Revision,
 			Sequence: status.Sequence,
@@ -119,10 +120,10 @@ func (s Server) messagePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	limit, err := strconv.Atoi(strings.TrimSpace(query.Get("limit")))
-	if err != nil || limit < 1 || limit > contracts.MessagePageLimit {
+	if err != nil || limit < 1 || limit > wire.MessagePageLimit {
 		writeProtocolError(w, http.StatusBadRequest, ProtocolError{
 			Error:   "invalid-request",
-			Message: "limit 必须是 1…" + strconv.Itoa(contracts.MessagePageLimit) + " 的整数",
+			Message: "limit 必须是 1…" + strconv.Itoa(wire.MessagePageLimit) + " 的整数",
 		})
 		return
 	}
@@ -149,10 +150,10 @@ func (s Server) messagePage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	page, err := contracts.MessagePageOf(snapshot.Messages[sessionIDs[0]], after, limit,
+	page, err := wire.MessagePageOf(snapshot.Messages[sessionIDs[0]], after, limit,
 		sessionIDs[0], snapshot.Revision, status.Sequence)
 	if err != nil {
-		if errors.Is(err, contracts.ErrMessageAnchor) {
+		if errors.Is(err, wire.ErrMessageAnchor) {
 			writeProtocolError(w, http.StatusBadRequest, ProtocolError{
 				Error:   "message-anchor-unknown",
 				Message: "分页锚点不在该会话的正文里，请从头重取",
@@ -209,9 +210,9 @@ func (s Server) shellSnapshot(w http.ResponseWriter, r *http.Request, sessionIDs
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	shell, err := contracts.ShellOf(snapshot, contracts.ShellTailMessages, status.Sequence)
+	shell, err := wire.ShellOf(snapshot, wire.ShellTailMessages, status.Sequence)
 	if err != nil {
-		if errors.Is(err, contracts.ErrShellOverBudget) {
+		if errors.Is(err, wire.ErrShellOverBudget) {
 			// The conversation list alone does not fit: refusing honestly beats
 			// answering a body the client asked to be small.
 			writeProtocolError(w, http.StatusInternalServerError, ProtocolError{

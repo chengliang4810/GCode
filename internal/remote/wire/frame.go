@@ -9,7 +9,7 @@ import (
 
 type Frame struct {
 	contracts.Event
-	Patch *contracts.PatchSet `json:"patch,omitempty"`
+	Patch *PatchSet `json:"patch,omitempty"`
 }
 
 type Encoder struct {
@@ -31,7 +31,11 @@ func (e *Encoder) Encode(event contracts.Event) (Frame, error) {
 		return frame, nil
 	}
 	if event.Update == nil {
-		frame.Patch = event.Patch
+		return frame, nil
+	}
+	if patch, ok := event.Update.(*PatchSet); ok {
+		frame.Patch = patch
+		frame.Update = nil
 		return frame, nil
 	}
 	sections, ok := event.Update.(*contracts.Sections)
@@ -70,4 +74,29 @@ func (e *Encoder) Encode(event contracts.Event) (Frame, error) {
 	frame.Update = nil
 	frame.Patch = &patch
 	return frame, nil
+}
+
+func (f Frame) Native() contracts.Event {
+	event := f.Event
+	if f.Patch != nil {
+		event.Update = f.Patch
+	}
+	return event
+}
+
+func (p *PatchSet) ApplyTo(dst *contracts.Snapshot) (bool, error) {
+	applied, err := ApplyPatch(dst, *p)
+	if errors.Is(err, ErrStalePatch) {
+		return false, nil
+	}
+	return applied, err
+}
+
+func (p *PatchSet) Replaces(domain contracts.Domain) bool {
+	for _, section := range p.Domains {
+		if section.Domain == domain {
+			return true
+		}
+	}
+	return false
 }

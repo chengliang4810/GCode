@@ -1,7 +1,6 @@
 package contracts
 
 import (
-	"encoding/json"
 	"errors"
 	"testing"
 )
@@ -80,59 +79,6 @@ func TestFoldEventPartialSnapshotIsPerCollection(t *testing.T) {
 }
 
 // 补丁在副本上合并，成功才前进 revision。
-func TestFoldEventPatchMergesAndAdvancesRevision(t *testing.T) {
-	held := foldFixture()
-	sessions, _ := json.Marshal([]Session{{ID: "s9", Title: "Patched"}})
-	next, changed, err := FoldEvent(held, Event{Patch: &PatchSet{
-		Revision: 11,
-		Domains:  []DomainPatch{{Domain: DomainSessions, Value: sessions}},
-	}})
-	if err != nil || !changed {
-		t.Fatalf("fold = %v, %v", changed, err)
-	}
-	if next.Revision != 11 || len(next.Sessions) != 1 || next.Sessions[0].ID != "s9" {
-		t.Fatalf("patch was not applied: %+v", next)
-	}
-	if held.Revision != 10 || held.Sessions[0].ID != "s1" {
-		t.Fatalf("fold mutated the held state: %+v", held)
-	}
-	if len(next.Files) != 1 || next.Files[0].ID != "f1" {
-		t.Fatalf("patch cleared an unnamed collection: %+v", next.Files)
-	}
-}
-
-// 重连重放同一帧不是错误：返回原状态且不报告变化。
-func TestFoldEventStalePatchIsNoChange(t *testing.T) {
-	held := foldFixture()
-	next, changed, err := FoldEvent(held, Event{Patch: &PatchSet{Revision: 10}})
-	if err != nil || changed {
-		t.Fatalf("stale fold = %v, %v", changed, err)
-	}
-	if next.Revision != 10 || len(next.Sessions) != 1 || next.Sessions[0].ID != "s1" {
-		t.Fatalf("stale patch changed state: %+v", next)
-	}
-}
-
-// 未知域整帧拒绝，已认识的域也不许落一半。
-func TestFoldEventUnknownDomainKeepsHeldState(t *testing.T) {
-	held := foldFixture()
-	sessions, _ := json.Marshal([]Session{{ID: "s9"}})
-	next, changed, err := FoldEvent(held, Event{Patch: &PatchSet{
-		Revision: 11,
-		Domains: []DomainPatch{
-			{Domain: DomainSessions, Value: sessions},
-			{Domain: "not-a-section", Value: json.RawMessage(`[]`)},
-		},
-	}})
-	if !errors.Is(err, ErrUnknownDomain) || changed {
-		t.Fatalf("unknown domain = %v, %v", changed, err)
-	}
-	if next.Revision != 10 || next.Sessions[0].ID != "s1" {
-		t.Fatalf("a rejected patch changed state: %+v", next)
-	}
-}
-
-// 不描述整份状态的帧（流式增量、回执、通知）不改镜像。
 func TestFoldEventIgnoresFramesWithoutState(t *testing.T) {
 	held := foldFixture()
 	next, changed, err := FoldEvent(held, Event{Kind: "message.delta", Text: "hi"})
@@ -177,10 +123,10 @@ func TestFoldEventRejectsConflictingStateShapes(t *testing.T) {
 		Revision: 10,
 		Sessions: []Session{{ID: "s1", Title: "Held"}},
 	}
-	patch := PatchSet{Revision: 11}
+	update := SelectSections(Snapshot{Revision: 11}, nil, nil)
 	next, changed, err := FoldEvent(held, Event{
 		Snapshot: &Snapshot{Revision: 11, Sessions: []Session{{ID: "s2", Title: "Snapshot"}}},
-		Patch:    &patch,
+		Update:   update,
 	})
 	if !errors.Is(err, ErrConflictingEventShapes) || changed {
 		t.Fatalf("conflicting state shapes = changed %v, err %v; want ErrConflictingEventShapes", changed, err)

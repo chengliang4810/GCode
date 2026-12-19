@@ -8,6 +8,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/remote/wire"
 	"gcode/internal/storage"
 )
 
@@ -128,7 +129,7 @@ func TestPatchesRebuildTheAuthoritativeSnapshot(t *testing.T) {
 		}
 	}
 	type frame struct {
-		patch    *contracts.PatchSet
+		patch    *wire.PatchSet
 		snapshot *contracts.Snapshot
 	}
 	frames := []frame{}
@@ -152,8 +153,8 @@ func TestPatchesRebuildTheAuthoritativeSnapshot(t *testing.T) {
 		case f.snapshot != nil:
 			rebuilt = *f.snapshot
 		case f.patch != nil:
-			ok, err := contracts.ApplyPatch(&rebuilt, *f.patch)
-			if err != nil && err != contracts.ErrStalePatch {
+			ok, err := wire.ApplyPatch(&rebuilt, *f.patch)
+			if err != nil && err != wire.ErrStalePatch {
 				t.Fatalf("patch does not apply: %v", err)
 			}
 			if ok {

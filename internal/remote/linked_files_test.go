@@ -87,11 +87,11 @@ func TestRemoteLinkedFilesReadOwningHostAndAuthenticate(t *testing.T) {
 				continue
 			}
 			// 元数据事件带的是被点名的域，不再是整份快照：按补丁契约应用一次就能看到宿主读出的缓冲区。
-			if event.Snapshot != nil || event.Patch == nil {
+			if event.Snapshot != nil || event.Update == nil {
 				t.Fatalf("remote file read published the wrong frame shape: %+v", event)
 			}
 			var patched contracts.Snapshot
-			if _, err := contracts.ApplyPatch(&patched, *event.Patch); err != nil {
+			if _, err := event.Update.ApplyTo(&patched); err != nil {
 				t.Fatalf("remote file read patch: %v", err)
 			}
 			if len(patched.Files) != 1 || patched.Files[0] != result.File {

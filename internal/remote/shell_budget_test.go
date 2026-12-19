@@ -2,11 +2,10 @@ package remote
 
 import (
 	"errors"
+	"gcode/internal/remote/wire"
 	"net/http"
 	"net/http/httptest"
 	"testing"
-
-	"gcode/internal/contracts"
 )
 
 // A host whose conversation list alone does not fit a shell snapshot answers
@@ -24,7 +23,7 @@ func TestShellOverBudgetIsTypedForTheClient(t *testing.T) {
 			name:   "the host's own over-budget answer",
 			status: http.StatusInternalServerError,
 			body:   `{"error":"shell-over-budget","message":"the shell itself is over budget"}`,
-			want:   contracts.ErrShellOverBudget,
+			want:   wire.ErrShellOverBudget,
 		},
 		{
 			name:   "another internal failure is not that case",
@@ -52,7 +51,7 @@ func TestShellOverBudgetIsTypedForTheClient(t *testing.T) {
 				}
 				return
 			}
-			if errors.Is(shellErr, contracts.ErrShellOverBudget) {
+			if errors.Is(shellErr, wire.ErrShellOverBudget) {
 				t.Fatalf("Shell error = %v, a plain failure must not read as over budget", shellErr)
 			}
 		})

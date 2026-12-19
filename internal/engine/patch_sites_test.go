@@ -217,7 +217,7 @@ func patchSiteFrame(t *testing.T, core *Engine, wantKind string, trigger func())
 //
 // 条目级 ops 作用在同一个域上：一个只发 ops 的帧同样“点名”了那个域，所以集合由
 // Domains 与 Ops 合并得出（`session.created` 就是只带一条 sessions upsert 的帧）。
-func expectDomains(t *testing.T, event wire.Frame, want []contracts.PatchDomain) {
+func expectDomains(t *testing.T, event wire.Frame, want []contracts.Domain) {
 	t.Helper()
 	got := patchFrameDomains(event.Patch)
 	expected := make([]string, 0, len(want))
@@ -232,10 +232,10 @@ func expectDomains(t *testing.T, event wire.Frame, want []contracts.PatchDomain)
 }
 
 // patchFrameDomains 是一个帧名点到的域集合：整域替换与条目级 ops 都算。
-func patchFrameDomains(patch *contracts.PatchSet) []string {
-	seen := map[contracts.PatchDomain]bool{}
+func patchFrameDomains(patch *wire.PatchSet) []string {
+	seen := map[contracts.Domain]bool{}
 	var domains []string
-	add := func(domain contracts.PatchDomain) {
+	add := func(domain contracts.Domain) {
 		if seen[domain] {
 			return
 		}
@@ -316,7 +316,7 @@ func assertPatchSiteSections(t *testing.T, core *Engine, ctx context.Context, ev
 			case event.Snapshot != nil:
 				*view = *event.Snapshot
 			case event.Patch != nil:
-				if _, err := contracts.ApplyPatch(view, *event.Patch); err != nil {
+				if _, err := wire.ApplyPatch(view, *event.Patch); err != nil {
 					t.Fatalf("%s: apply %s patch: %v", step, event.Kind, err)
 				}
 				applied++
@@ -493,7 +493,7 @@ func TestPatchSiteFramesNameOnlyTheirDomains(t *testing.T) {
 		})
 		// This fixture has no Git repository or repo-ref scope, so only the
 		// changed project row and file tree are named in the actual frame.
-		expectDomains(t, event, []contracts.PatchDomain{contracts.DomainProjects, contracts.DomainFiles})
+		expectDomains(t, event, []contracts.Domain{contracts.DomainProjects, contracts.DomainFiles})
 		checkPatchSiteBudget(t, "project.files.changed", bytes, whole)
 	})
 
@@ -538,7 +538,7 @@ func TestPatchSiteFramesNameOnlyTheirDomains(t *testing.T) {
 		})
 		expectDomains(t, event, patchDomains("settings.changed"))
 		checkPatchSiteBudget(t, "settings.changed", bytes, whole)
-		if slices.ContainsFunc(event.Patch.Domains, func(domain contracts.DomainPatch) bool {
+		if slices.ContainsFunc(event.Patch.Domains, func(domain wire.DomainPatch) bool {
 			return domain.Domain == contracts.DomainSettings
 		}) {
 			t.Fatalf("a field-level change still shipped the whole settings section: %+v", event.Patch.Domains)

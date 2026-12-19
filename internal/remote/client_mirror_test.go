@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
+	"gcode/internal/remote/wire"
 )
 
 func TestClientMirrorOwnsFetchedSnapshot(t *testing.T) {
@@ -183,11 +184,11 @@ func TestClientMirrorAppliesPatchesAndToleratesReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	sessions, _ := json.Marshal([]contracts.Session{{ID: "s1", Title: "First"}})
-	patch := contracts.PatchSet{Revision: 2, Domains: []contracts.DomainPatch{{Domain: contracts.DomainSessions, Value: sessions}}}
-	if err := client.adoptFrame(&clientEventStream{}, contracts.Event{Patch: &patch}); err != nil {
+	patch := wire.PatchSet{Revision: 2, Domains: []wire.DomainPatch{{Domain: contracts.DomainSessions, Value: sessions}}}
+	if err := client.adoptFrame(&clientEventStream{}, contracts.Event{Update: &patch}); err != nil {
 		t.Fatal(err)
 	}
-	if err := client.adoptFrame(&clientEventStream{}, contracts.Event{Patch: &patch}); err != nil {
+	if err := client.adoptFrame(&clientEventStream{}, contracts.Event{Update: &patch}); err != nil {
 		t.Fatalf("replayed patch = %v", err)
 	}
 	state := client.LocalSnapshot()
@@ -202,11 +203,11 @@ func TestClientMirrorRejectsUnknownDomain(t *testing.T) {
 	if err := client.adoptFrame(&clientEventStream{}, contracts.Event{Snapshot: &contracts.Snapshot{Revision: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	err := client.adoptFrame(&clientEventStream{}, contracts.Event{Patch: &contracts.PatchSet{
+	err := client.adoptFrame(&clientEventStream{}, contracts.Event{Update: &wire.PatchSet{
 		Revision: 2,
-		Domains:  []contracts.DomainPatch{{Domain: "not-a-section", Value: json.RawMessage(`[]`)}},
+		Domains:  []wire.DomainPatch{{Domain: "not-a-section", Value: json.RawMessage(`[]`)}},
 	}})
-	if !errors.Is(err, contracts.ErrUnknownDomain) {
+	if !errors.Is(err, wire.ErrUnknownDomain) {
 		t.Fatalf("unknown domain = %v", err)
 	}
 	if state := client.LocalSnapshot(); state.Revision != 1 {

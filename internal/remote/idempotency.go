@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/remote/wire"
 )
 
 // The idempotency budget. The numbers mirror docs/remote-protocol-v2-gates.json
@@ -153,11 +154,11 @@ func commandDigest(command contracts.Operation) ([32]byte, error) {
 // executed", 200 means "this id replayed the first result" and 4xx means the
 // command was refused (the same body shape carries the cause).
 type commandReply struct {
-	CommandID string                 `json:"commandId"`
-	OK        bool                   `json:"ok"`
-	Error     string                 `json:"error,omitempty"`
-	Replayed  bool                   `json:"replayed,omitempty"`
-	Patch     *contracts.DomainPatch `json:"patch,omitempty"`
+	CommandID string            `json:"commandId"`
+	OK        bool              `json:"ok"`
+	Error     string            `json:"error,omitempty"`
+	Replayed  bool              `json:"replayed,omitempty"`
+	Patch     *wire.DomainPatch `json:"patch,omitempty"`
 }
 
 // commandRejection is the body of a refusal the command plane decides itself.
@@ -262,8 +263,8 @@ func (s Server) writeCommandReply(w http.ResponseWriter, r *http.Request, id str
 		status = http.StatusConflict
 		if snapshot, err := s.Core.Snapshot(r.Context()); err == nil {
 			remoteSnapshot(&snapshot)
-			if value, ok := contracts.DomainValue(snapshot, contracts.DomainSettings); ok {
-				reply.Patch = &contracts.DomainPatch{Domain: contracts.DomainSettings, Value: value}
+			if value, ok := wire.DomainValue(snapshot, contracts.DomainSettings); ok {
+				reply.Patch = &wire.DomainPatch{Domain: contracts.DomainSettings, Value: value}
 			}
 		}
 	} else if outcome.status == claimStaleProvider {

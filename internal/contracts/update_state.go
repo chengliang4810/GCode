@@ -7,23 +7,23 @@ import (
 
 type StateUpdate interface {
 	ApplyTo(*Snapshot) (bool, error)
-	Replaces(PatchDomain) bool
+	Replaces(Domain) bool
 }
 
 type Sections struct {
 	State   Snapshot
-	Domains []PatchDomain
+	Domains []Domain
 }
 
-func SelectSections(state Snapshot, domains []PatchDomain) *Sections {
+func SelectSections(state Snapshot, domains []Domain, sessionIDs []string) *Sections {
 	selected := Sections{Domains: slices.Clone(domains)}
 	selected.State.Revision = state.Revision
 	copySections(&selected.State, &state, domains)
-	selected.State = CloneSnapshot(selected.State)
+	selected.State = CloneSnapshot(SessionProjection(selected.State, sessionIDs))
 	return &selected
 }
 
-func (s *Sections) Replaces(d PatchDomain) bool { return slices.Contains(s.Domains, d) }
+func (s *Sections) Replaces(d Domain) bool { return slices.Contains(s.Domains, d) }
 
 func (s *Sections) ApplyTo(dst *Snapshot) (bool, error) {
 	if s.State.Revision <= dst.Revision {
@@ -41,7 +41,7 @@ func (s *Sections) ApplyTo(dst *Snapshot) (bool, error) {
 	return true, nil
 }
 
-func copySections(to, from *Snapshot, domains []PatchDomain) {
+func copySections(to, from *Snapshot, domains []Domain) {
 	for _, domain := range domains {
 		switch domain {
 		case DomainSessions:

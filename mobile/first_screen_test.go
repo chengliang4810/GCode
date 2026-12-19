@@ -13,6 +13,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/remote"
+	"gcode/internal/remote/wire"
 )
 
 func TestLargeConversationListThroughRelayDoesNotFetchFullSnapshot(t *testing.T) {
@@ -69,7 +70,7 @@ func TestLargeConversationListThroughRelayDoesNotFetchFullSnapshot(t *testing.T)
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = client.Close() })
-	if _, err := client.Shell(t.Context()); !errors.Is(err, contracts.ErrShellOverBudget) {
+	if _, err := client.Shell(t.Context()); !errors.Is(err, wire.ErrShellOverBudget) {
 		t.Fatalf("expected the session list to exceed the shell budget: %v", err)
 	}
 	first, err := newLink().firstScreen(t.Context(), client)

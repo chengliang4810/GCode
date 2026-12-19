@@ -21,6 +21,7 @@ import (
 
 	"gcode/internal/appinfo"
 	"gcode/internal/contracts"
+	"gcode/internal/remote/wire"
 )
 
 // Client speaks the remote protocol as one paired device. Its token is the
@@ -317,7 +318,7 @@ func shellOverBudgetCause(path string, status int, body []byte) error {
 	if !bytes.Contains(body, []byte(`"shell-over-budget"`)) {
 		return nil
 	}
-	return contracts.ErrShellOverBudget
+	return wire.ErrShellOverBudget
 }
 
 // Pair exchanges a one-time pairing code for a device token and adopts that
@@ -445,15 +446,15 @@ func (c *Client) Snapshot(ctx context.Context, sessionIDs ...string) (contracts.
 // trimmed away (protocol §10.3, gates R3/R4). It deliberately does not replace
 // the client's mirror: a shell is a screen, not a state, and treating it as one
 // would drop every message the tail cut off.
-func (c *Client) Shell(ctx context.Context, sessionIDs ...string) (contracts.ShellSnapshot, error) {
+func (c *Client) Shell(ctx context.Context, sessionIDs ...string) (wire.ShellSnapshot, error) {
 	query, err := scopeValues(sessionIDs)
 	if err != nil {
-		return contracts.ShellSnapshot{}, err
+		return wire.ShellSnapshot{}, err
 	}
 	query.Set("shell", "1")
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	return requestJSON[contracts.ShellSnapshot](ctx, c, http.MethodGet, "/v1/snapshot?"+query.Encode(), nil, contracts.ShellSnapshotBytes)
+	return requestJSON[wire.ShellSnapshot](ctx, c, http.MethodGet, "/v1/snapshot?"+query.Encode(), nil, wire.ShellSnapshotBytes)
 }
 
 // Messages reads one page of a conversation's transcript, in conversation order.
@@ -461,13 +462,13 @@ func (c *Client) Shell(ctx context.Context, sessionIDs ...string) (contracts.She
 // client walks the history the shell's tail left out. The page carries the
 // revision and sequence it was read at, so a client can tell whether a patch it
 // already applied covers it.
-func (c *Client) Messages(ctx context.Context, sessionID string, limit int, after string) (contracts.MessagePage, error) {
+func (c *Client) Messages(ctx context.Context, sessionID string, limit int, after string) (wire.MessagePage, error) {
 	if sessionID == "" {
-		return contracts.MessagePage{}, errors.New("message page needs a session ID")
+		return wire.MessagePage{}, errors.New("message page needs a session ID")
 	}
 	query, err := scopeValues([]string{sessionID})
 	if err != nil {
-		return contracts.MessagePage{}, err
+		return wire.MessagePage{}, err
 	}
 	query.Set("limit", strconv.Itoa(limit))
 	if after != "" {
@@ -475,11 +476,11 @@ func (c *Client) Messages(ctx context.Context, sessionID string, limit int, afte
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	// The host caps ordinary pages at contracts.MessagePageBytes, but deliberately
+	// The host caps ordinary pages at wire.MessagePageBytes, but deliberately
 	// serves one oversized message so an anchor can always advance. Do not apply
 	// a second byte limit here: it would truncate that legal single-message page
 	// before the decoder can read its nextAfter anchor.
-	return requestJSON[contracts.MessagePage](ctx, c, http.MethodGet, "/v1/state/messages?"+query.Encode(), nil, 0)
+	return requestJSON[wire.MessagePage](ctx, c, http.MethodGet, "/v1/state/messages?"+query.Encode(), nil, 0)
 }
 
 // LocalSnapshot returns the state the client has built from the frames it has
@@ -507,20 +508,20 @@ func (c *Client) mirrorPosition() (string, uint64) {
 
 // State fetches one domain of the host's state instead of the whole snapshot. It
 // is the client half of lazy hydration: the value comes back as the section's
-// own JSON, decoded into the caller's typed target by contracts.DomainValueReply.
+// own JSON, decoded into the caller's typed target by wire.DomainValueReply.
 // The optional session IDs scope the read exactly like a subscription, so a
 // scoped client never learns more than its subscription would have sent.
-func (c *Client) State(ctx context.Context, domain string, sessionIDs ...string) (contracts.DomainValueReply, error) {
+func (c *Client) State(ctx context.Context, domain string, sessionIDs ...string) (wire.DomainValueReply, error) {
 	if strings.TrimSpace(domain) == "" {
-		return contracts.DomainValueReply{}, errors.New("state domain is required")
+		return wire.DomainValueReply{}, errors.New("state domain is required")
 	}
 	path, err := scopedPath("/v1/state/"+url.PathEscape(domain), sessionIDs...)
 	if err != nil {
-		return contracts.DomainValueReply{}, err
+		return wire.DomainValueReply{}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	return requestJSON[contracts.DomainValueReply](ctx, c, http.MethodGet, path, nil, 64<<20)
+	return requestJSON[wire.DomainValueReply](ctx, c, http.MethodGet, path, nil, 64<<20)
 }
 
 var errSupersededHost = errors.New("the host restarted during this read; refresh the snapshot")
@@ -563,7 +564,7 @@ func (c *Client) adoptFrame(stream *clientEventStream, event contracts.Event) er
 	defer c.localMu.Unlock()
 	base := c.local
 	if c.epoch != stream.epoch {
-		if c.epoch != stream.start || event.Patch != nil {
+		if c.epoch != stream.start || event.Update != nil {
 			return errSupersededHost
 		}
 		// Never inherit collections or a patch baseline from a prior listener.
@@ -719,10 +720,11 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 				if !strings.HasPrefix(line, "data: ") {
 					continue
 				}
-				var event contracts.Event
-				if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &event); err != nil {
+				var frame wire.Frame
+				if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &frame); err != nil {
 					break
 				}
+				event := frame.Native()
 				if err := c.adoptFrame(body, event); errors.Is(err, errSupersededHost) {
 					lastID = ""
 					break

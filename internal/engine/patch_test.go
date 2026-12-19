@@ -124,10 +124,10 @@ func TestPatchKindCoverage(t *testing.T) {
 			t.Fatalf("kind %q has no patch domain and no snapshot-only reason: register it in patch.go", kind)
 		}
 	}
-	// 映射表里的域必须都能被 contracts.ApplyPatch 应用，否则客户端会拒绝补丁。
+	// 映射表里的域必须都能被 wire.ApplyPatch 应用，否则客户端会拒绝补丁。
 	for kind, domains := range patchDomainTable {
 		for _, domain := range domains {
-			if !slices.Contains(contracts.AllPatchDomains, domain) {
+			if !slices.Contains(contracts.AllDomains, domain) {
 				t.Fatalf("kind %q names domain %q, which no applier accepts", kind, domain)
 			}
 		}
@@ -402,7 +402,7 @@ func TestPatchSequenceRebuildsAuthoritativeState(t *testing.T) {
 			event := events.encode(t, raw)
 			switch {
 			case event.Patch != nil:
-				if _, err := contracts.ApplyPatch(&view, *event.Patch); err != nil {
+				if _, err := wire.ApplyPatch(&view, *event.Patch); err != nil {
 					t.Fatalf("apply %s delta: %v", event.Kind, err)
 				}
 				applied++

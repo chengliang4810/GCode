@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/remote/wire"
 )
 
 // gzipFrameBudget is the R9 budget for one frame on a loopback connection. A
@@ -257,27 +258,27 @@ func (f *sseFrames) next(t *testing.T, within time.Duration) string {
 
 func decodeFrame(t *testing.T, payload string) contracts.Event {
 	t.Helper()
-	var event contracts.Event
-	if err := json.Unmarshal([]byte(payload), &event); err != nil {
+	var frame wire.Frame
+	if err := json.Unmarshal([]byte(payload), &frame); err != nil {
 		t.Fatalf("frame is not valid JSON after inflating: %v (%q)", err, payload)
 	}
-	return event
+	return frame.Native()
 }
 
-func sessionsPatch(t *testing.T, revision, sequence uint64, sessions []contracts.Session) contracts.PatchSet {
+func sessionsPatch(t *testing.T, revision, sequence uint64, sessions []contracts.Session) wire.PatchSet {
 	t.Helper()
 	value, err := json.Marshal(sessions)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return contracts.PatchSet{Revision: revision, Sequence: sequence, Base: revision - 1,
-		Domains: []contracts.DomainPatch{{Domain: contracts.DomainSessions, Value: value}}}
+	return wire.PatchSet{Revision: revision, Sequence: sequence, Base: revision - 1,
+		Domains: []wire.DomainPatch{{Domain: contracts.DomainSessions, Value: value}}}
 }
 
 func sessionFrame(t *testing.T, revision, sequence uint64, title string) contracts.Event {
 	t.Helper()
 	patch := sessionsPatch(t, revision, sequence, []contracts.Session{{ID: "s1", Title: title}})
-	return contracts.Event{Kind: "session.renamed", Sequence: sequence, Revision: revision, Patch: &patch}
+	return contracts.Event{Kind: "session.renamed", Sequence: sequence, Revision: revision, Update: &patch}
 }
 
 // R9：声明 gzip 的请求收到 Content-Encoding: gzip，且每一帧写完立刻可见，
@@ -298,8 +299,8 @@ func TestEventGzipFlushesEveryFrame(t *testing.T) {
 	}
 	frames := framesOf(inflater)
 	first := decodeFrame(t, frames.next(t, 5*time.Second))
-	if first.Patch == nil || first.Patch.Revision != 6 || len(first.Patch.Domains) != 1 ||
-		first.Patch.Domains[0].Domain != contracts.DomainSessions {
+	if first.Update.(*wire.PatchSet) == nil || first.Update.(*wire.PatchSet).Revision != 6 || len(first.Update.(*wire.PatchSet).Domains) != 1 ||
+		first.Update.(*wire.PatchSet).Domains[0].Domain != contracts.DomainSessions {
 		t.Fatalf("the first frame lost its patch: %+v", first)
 	}
 	for sequence := uint64(2); sequence <= 3; sequence++ {
@@ -310,7 +311,7 @@ func TestEventGzipFlushesEveryFrame(t *testing.T) {
 		if elapsed := time.Since(started); elapsed > gzipFrameBudget {
 			t.Fatalf("frame %d took %v, over the %v single-frame budget", sequence, elapsed, gzipFrameBudget)
 		}
-		if event.Patch == nil || event.Patch.Revision != revision {
+		if event.Update == nil || event.Update.(*wire.PatchSet).Revision != revision {
 			t.Fatalf("frame %d lost its patch: %+v", sequence, event)
 		}
 	}
@@ -330,7 +331,7 @@ func TestEventGzipSkippedWithoutAcceptEncoding(t *testing.T) {
 		t.Fatalf("first frame = %+v", event)
 	}
 	stream <- sessionFrame(t, 2, 2, "Plain")
-	if event := decodeFrame(t, frames.next(t, 5*time.Second)); event.Patch == nil || event.Patch.Revision != 2 {
+	if event := decodeFrame(t, frames.next(t, 5*time.Second)); event.Update == nil || event.Update.(*wire.PatchSet).Revision != 2 {
 		t.Fatalf("second frame = %+v", event)
 	}
 }
@@ -418,18 +419,18 @@ func TestPatchStreamForwardsAndAppliesPatches(t *testing.T) {
 		t.Fatalf("first frame = %+v", event)
 	}
 	patched := sessionsPatch(t, 6, 2, []contracts.Session{{ID: "s1", Title: "Patched"}})
-	stream <- contracts.Event{Kind: "session.renamed", Sequence: 2, Revision: 6, Patch: &patched}
-	if event := next(); event.Patch == nil || event.Patch.Revision != 6 {
+	stream <- contracts.Event{Kind: "session.renamed", Sequence: 2, Revision: 6, Update: &patched}
+	if event := next(); event.Update == nil || event.Update.(*wire.PatchSet).Revision != 6 {
 		t.Fatalf("a patch frame must reach the subscriber unchanged: %+v", event)
 	}
 	// The same frame again is what a reconnect replay looks like: applied once,
 	// delivered again, never an error and never a stopped stream.
-	stream <- contracts.Event{Kind: "connection.replay", Sequence: 2, Revision: 6, Patch: &patched}
+	stream <- contracts.Event{Kind: "connection.replay", Sequence: 2, Revision: 6, Update: &patched}
 	if event := next(); event.Kind != "connection.replay" || event.Error != "" {
 		t.Fatalf("a replayed frame was reported as a failure: %+v", event)
 	}
 	later := sessionsPatch(t, 7, 3, []contracts.Session{{ID: "s1", Title: "Later"}})
-	stream <- contracts.Event{Kind: "session.renamed", Sequence: 3, Revision: 7, Patch: &later}
+	stream <- contracts.Event{Kind: "session.renamed", Sequence: 3, Revision: 7, Update: &later}
 	next()
 	state := client.LocalSnapshot()
 	if state.Revision != 7 || len(state.Sessions) != 1 || state.Sessions[0].Title != "Later" {
@@ -463,9 +464,9 @@ func TestPatchStreamReportsUnappliableFrames(t *testing.T) {
 		contracts.Event{Kind: "snapshot", Sequence: 1, Revision: 3, Snapshot: &snapshot})
 	next := streamEvents(t, events)
 	next()
-	unknown := contracts.PatchSet{Revision: 4, Sequence: 2, Base: 3,
-		Domains: []contracts.DomainPatch{{Domain: "not-a-section", Value: json.RawMessage(`[]`)}}}
-	stream <- contracts.Event{Kind: "settings.changed", Sequence: 2, Revision: 4, Patch: &unknown}
+	unknown := wire.PatchSet{Revision: 4, Sequence: 2, Base: 3,
+		Domains: []wire.DomainPatch{{Domain: "not-a-section", Value: json.RawMessage(`[]`)}}}
+	stream <- contracts.Event{Kind: "settings.changed", Sequence: 2, Revision: 4, Update: &unknown}
 	reported := next()
 	if reported.Kind != "error" || !strings.Contains(reported.Error, "not-a-section") {
 		t.Fatalf("an unappliable frame was not reported: %+v", reported)
@@ -475,8 +476,8 @@ func TestPatchStreamReportsUnappliableFrames(t *testing.T) {
 	}
 	// The stream keeps running: the next frame is applied normally.
 	recovered := sessionsPatch(t, 5, 3, []contracts.Session{{ID: "s1", Title: "After the error"}})
-	stream <- contracts.Event{Kind: "session.renamed", Sequence: 3, Revision: 5, Patch: &recovered}
-	if event := next(); event.Patch == nil {
+	stream <- contracts.Event{Kind: "session.renamed", Sequence: 3, Revision: 5, Update: &recovered}
+	if event := next(); event.Update == nil {
 		t.Fatalf("the stream stopped after an unappliable frame: %+v", event)
 	}
 	if state := client.LocalSnapshot(); state.Revision != 5 || state.Sessions[0].Title != "After the error" {
@@ -501,7 +502,7 @@ func TestEventResumeContinuesAfterDisconnect(t *testing.T) {
 		t.Fatalf("first frame = %+v", event)
 	}
 	stream <- sessionFrame(t, 6, 8, "Before the break")
-	if event := next(); event.Patch == nil {
+	if event := next(); event.Update == nil {
 		t.Fatalf("patch frame = %+v", event)
 	}
 	close(stream)
@@ -522,10 +523,10 @@ func TestEventResumeContinuesAfterDisconnect(t *testing.T) {
 	if event := next(); event.Kind != "connection.connected" {
 		t.Fatalf("reconnect announcement = %+v", event)
 	}
-	if event := next(); event.Patch == nil || event.Patch.Revision != 6 {
+	if event := next(); event.Update == nil || event.Update.(*wire.PatchSet).Revision != 6 {
 		t.Fatalf("replayed frame = %+v", event)
 	}
-	if event := next(); event.Patch == nil || event.Patch.Revision != 7 {
+	if event := next(); event.Update == nil || event.Update.(*wire.PatchSet).Revision != 7 {
 		t.Fatalf("post-resume frame = %+v", event)
 	}
 	if state := client.LocalSnapshot(); state.Revision != 7 || state.Sessions[0].Title != "After the break" {

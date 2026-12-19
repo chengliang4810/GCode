@@ -16,16 +16,9 @@ type EventResumeService interface {
 // from "the host ran it and the answer was lost" (§4.3, gate R14).
 const CommandAppliedKind = "command.applied"
 
-func (event Event) Replaces(domain PatchDomain) bool {
+func (event Event) Replaces(domain Domain) bool {
 	if event.Update != nil {
 		return event.Update.Replaces(domain)
-	}
-	if event.Patch != nil {
-		for _, d := range event.Patch.Domains {
-			if d.Domain == domain {
-				return true
-			}
-		}
 	}
 	return event.Snapshot != nil
 }

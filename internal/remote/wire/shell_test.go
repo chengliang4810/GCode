@@ -1,4 +1,4 @@
-package contracts
+package wire
 
 import (
 	"encoding/json"
@@ -7,21 +7,21 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"gcode/internal/contracts"
 )
 
-// newShellSnapshotFixture builds n sessions, each holding count messages with a
-// body of textBytes, numbered so the test can tell which tail was kept.
-func newShellSnapshotFixture(n, count, textBytes int) Snapshot {
-	snapshot := Snapshot{SchemaVersion: SchemaVersion, Revision: 77, Messages: map[string][]Message{}}
+func newShellSnapshotFixture(n, count, textBytes int) contracts.Snapshot {
+	snapshot := contracts.Snapshot{SchemaVersion: contracts.SchemaVersion, Revision: 77, Messages: map[string][]contracts.Message{}}
 	for index := 0; index < n; index++ {
 		id := fmt.Sprintf("s_%02d", index)
-		snapshot.Sessions = append(snapshot.Sessions, Session{ID: id, Title: fmt.Sprintf("Conversation %02d", index)})
-		messages := make([]Message, count)
+		snapshot.Sessions = append(snapshot.Sessions, contracts.Session{ID: id, Title: fmt.Sprintf("Conversation %02d", index)})
+		messages := make([]contracts.Message, count)
 		for position := range messages {
-			messages[position] = Message{
+			messages[position] = contracts.Message{
 				ID:        fmt.Sprintf("m_%02d_%03d", index, position+1),
 				SessionID: id,
-				Blocks: []Block{{
+				Blocks: []contracts.Block{{
 					ID:   fmt.Sprintf("b_%02d_%03d", index, position+1),
 					Kind: "text",
 					Text: strings.Repeat(fmt.Sprintf("w%d ", position), max(textBytes/4, 1)),
@@ -33,7 +33,6 @@ func newShellSnapshotFixture(n, count, textBytes int) Snapshot {
 	return snapshot
 }
 
-// 外壳只保留尾部、只带三节，懒域清单不重不漏；预算内不裁剪，预算外按会话统一削减。
 func TestShellBudgetIncludesSequence(t *testing.T) {
 	source := newShellSnapshotFixture(1, 0, 0)
 	source.Messages = nil
@@ -78,7 +77,7 @@ func TestShellBudgetIncludesResponseNewline(t *testing.T) {
 func TestShellSkipsLargeToolBodyWithoutDroppingNewerText(t *testing.T) {
 	source := newShellSnapshotFixture(1, 3, 16)
 	list := source.Messages["s_00"]
-	list[1].Blocks = []Block{{Kind: "tool", Tool: &ToolCall{Output: strings.Repeat("x", ShellSnapshotBytes)}}}
+	list[1].Blocks = []contracts.Block{{Kind: "tool", Tool: &contracts.ToolCall{Output: strings.Repeat("x", ShellSnapshotBytes)}}}
 	shell, err := ShellOf(source, 0, 1)
 	if err != nil {
 		t.Fatal(err)
@@ -142,7 +141,6 @@ func TestShellOfKeepsTailsAndReportsTrimming(t *testing.T) {
 		if !shell.TailTruncated || shell.Tail < 1 {
 			t.Fatalf("tail = %d, truncated %v", shell.Tail, shell.TailTruncated)
 		}
-		// 每个会话保留的条数一致，且都是尾部。
 		for id, messages := range shell.Messages {
 			if len(messages) != shell.Tail {
 				t.Fatalf("%s kept %d, shell reports tail=%d", id, len(messages), shell.Tail)
@@ -160,8 +158,8 @@ func TestShellOfKeepsTailsAndReportsTrimming(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := 0
-		for _, domain := range AllPatchDomains {
-			if domain != DomainSessions && domain != DomainSessionGroups && domain != DomainMessages {
+		for _, domain := range contracts.AllDomains {
+			if domain != contracts.DomainSessions && domain != contracts.DomainSessionGroups && domain != contracts.DomainMessages {
 				want++
 			}
 		}
@@ -169,29 +167,28 @@ func TestShellOfKeepsTailsAndReportsTrimming(t *testing.T) {
 			t.Fatalf("lazy lists %d domains, want %d", len(shell.Lazy), want)
 		}
 		for i, name := range shell.Lazy {
-			if name == string(DomainSessions) || name == string(DomainSessionGroups) || name == string(DomainMessages) {
+			if name == string(contracts.DomainSessions) || name == string(contracts.DomainSessionGroups) || name == string(contracts.DomainMessages) {
 				t.Fatalf("lazy[%d] = %q, which the shell already carries", i, name)
 			}
-			if !KnownDomain(PatchDomain(name)) {
+			if !KnownDomain(contracts.Domain(name)) {
 				t.Fatalf("lazy[%d] = %q is not a domain", i, name)
 			}
 		}
-		// 顺序必须跟着 AllPatchDomains，客户端才能按同一份清单对账。
 		position := 0
-		for _, domain := range AllPatchDomains {
+		for _, domain := range contracts.AllDomains {
 			if position < len(shell.Lazy) && shell.Lazy[position] == string(domain) {
 				position++
 			}
 		}
 		if position != len(shell.Lazy) {
-			t.Fatalf("lazy is not a subsequence of AllPatchDomains: %v", shell.Lazy)
+			t.Fatalf("lazy is not a subsequence of AllDomains: %v", shell.Lazy)
 		}
 	})
 
 	t.Run("a shell that cannot fit even without tails is refused", func(t *testing.T) {
 		source := newShellSnapshotFixture(12, 0, 0)
 		for index := range source.Sessions {
-			source.Sessions[index].Goal = &SessionGoal{ID: fmt.Sprintf("g_%02d", index), Objective: strings.Repeat("目标正文 ", 400)}
+			source.Sessions[index].Goal = &contracts.SessionGoal{ID: fmt.Sprintf("g_%02d", index), Objective: strings.Repeat("目标正文 ", 400)}
 		}
 		if _, err := ShellOf(source, 0, 0); !errors.Is(err, ErrShellOverBudget) {
 			t.Fatalf("over-budget shell error = %v", err)
@@ -199,11 +196,10 @@ func TestShellOfKeepsTailsAndReportsTrimming(t *testing.T) {
 	})
 }
 
-// 分页：排他锚点、未知锚点、limit 夹取、字节上限与"至少一条"的兜底。
 func TestMessagePageOfWalksTheTranscript(t *testing.T) {
-	messages := make([]Message, 50)
+	messages := make([]contracts.Message, 50)
 	for index := range messages {
-		messages[index] = Message{ID: fmt.Sprintf("m_%03d", index+1)}
+		messages[index] = contracts.Message{ID: fmt.Sprintf("m_%03d", index+1)}
 	}
 	first, err := MessagePageOf(messages, "", 20, "", 0, 0)
 	if err != nil {
@@ -233,15 +229,12 @@ func TestMessagePageOfWalksTheTranscript(t *testing.T) {
 	if _, err := MessagePageOf(messages, "m_999", 20, "", 0, 0); !errors.Is(err, ErrMessageAnchor) {
 		t.Fatalf("an unknown anchor error = %v", err)
 	}
-	// limit 夹取：0 与超上限都变成 1 / MessagePageLimit，不返回空页。
 	tiny, err := MessagePageOf(messages, "", 0, "", 0, 0)
 	if err != nil || len(tiny.Messages) != 1 {
 		t.Fatalf("limit 0 page = %d messages, %v", len(tiny.Messages), err)
 	}
 	huge, err := MessagePageOf(messages, "", MessagePageLimit+50, "", 0, 0)
 	if err != nil || len(huge.Messages) != 50 || huge.HasMore {
-		// The transcript is shorter than the clamped limit: the whole remaining
-		// history comes back, reported as complete rather than as a cap.
 		t.Fatalf("over-limit page = %d messages, hasMore %v, %v", len(huge.Messages), huge.HasMore, err)
 	}
 	if _, err := MessagePageOf(nil, "", 10, "", 0, 0); err != nil {
@@ -249,11 +242,10 @@ func TestMessagePageOfWalksTheTranscript(t *testing.T) {
 	}
 }
 
-// 单页体积上限：页在 128 KiB 处截断，但一条超大消息不会被永久挡住。
 func TestMessagePageOfCutsAtTheByteBudget(t *testing.T) {
-	small := make([]Message, 400)
+	small := make([]contracts.Message, 400)
 	for index := range small {
-		small[index] = Message{ID: fmt.Sprintf("m_%03d", index+1), Blocks: []Block{{ID: "b", Kind: "text", Text: strings.Repeat("x", 900)}}}
+		small[index] = contracts.Message{ID: fmt.Sprintf("m_%03d", index+1), Blocks: []contracts.Block{{ID: "b", Kind: "text", Text: strings.Repeat("x", 900)}}}
 	}
 	page, err := MessagePageOf(small, "", MessagePageLimit, "", 0, 0)
 	if err != nil {
@@ -271,8 +263,8 @@ func TestMessagePageOfCutsAtTheByteBudget(t *testing.T) {
 	}
 	t.Logf("byte-cut page: %d messages, %d B raw", len(page.Messages), len(encoded))
 
-	monster := []Message{
-		{ID: "m_001", Blocks: []Block{{ID: "b", Kind: "text", Text: strings.Repeat("y", MessagePageBytes)}}},
+	monster := []contracts.Message{
+		{ID: "m_001", Blocks: []contracts.Block{{ID: "b", Kind: "text", Text: strings.Repeat("y", MessagePageBytes)}}},
 		{ID: "m_002"},
 	}
 	blocked, err := MessagePageOf(monster, "", 1, "", 0, 0)
@@ -290,13 +282,13 @@ func TestMessagePageOfCutsAtTheByteBudget(t *testing.T) {
 func TestMessagePageOfRespectsFinalJSONBudget(t *testing.T) {
 	const textBytes = 64<<10 - 385
 	sessionID := "session-" + strings.Repeat("x", 26)
-	messages := make([]Message, 3)
+	messages := make([]contracts.Message, 3)
 	for i := range messages {
-		messages[i] = Message{
+		messages[i] = contracts.Message{
 			ID:        fmt.Sprintf("message-%02d", i),
 			SessionID: sessionID,
 			Role:      "assistant",
-			Blocks:    []Block{{ID: "block", Kind: "text", Text: strings.Repeat("x", textBytes)}},
+			Blocks:    []contracts.Block{{ID: "block", Kind: "text", Text: strings.Repeat("x", textBytes)}},
 		}
 	}
 

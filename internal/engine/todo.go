@@ -3,7 +3,6 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 
 	"gcode/internal/contracts"
@@ -68,39 +67,3 @@ func todoProgress(update progress.Update) string {
 
 // All snapshot paths (initial, reconnect and slow-subscriber recovery) share
 // the same projection used by incremental message events.
-func (e *Engine) snapshotLocked(sessionIDs ...string) contracts.Snapshot {
-	return contracts.CloneSnapshot(e.snapshotProjectionLocked(sessionIDs...))
-}
-
-// This temporary projection shares core state and may only be used under mu.
-// Project once per scope, then deep-copy for every subscriber.
-func (e *Engine) snapshotProjectionLocked(sessionIDs ...string) contracts.Snapshot {
-	snapshot := contracts.SessionProjection(e.state, sessionIDs)
-	snapshot.UserResources.FileAgents = e.fileSubagentProjectionLocked()
-	for _, sessionID := range sessionIDs {
-		if owner := e.sessionTools[sessionID]; owner != nil {
-			for _, task := range owner.tasks.List() {
-				task.SessionID = sessionID
-				snapshot.BackgroundTasks = append(snapshot.BackgroundTasks, task)
-			}
-		}
-	}
-	// SessionProjection owns the map, but borrows its lists. Copy a list only
-	// when a completed update_plan actually adds display blocks.
-	for sessionID, messages := range snapshot.Messages {
-		owned := false
-		for i := range messages {
-			blocks := projectedTodoBlocks(messages[i].Blocks)
-			if blocks == nil {
-				continue
-			}
-			if !owned {
-				messages = slices.Clone(messages)
-				snapshot.Messages[sessionID] = messages
-				owned = true
-			}
-			messages[i].Blocks = blocks
-		}
-	}
-	return snapshot
-}

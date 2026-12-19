@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
+	"gcode/internal/remote/wire"
 )
 
 // domainStateCore answers the per-domain read from a fixed snapshot and records
@@ -96,7 +97,7 @@ func newDomainStateHost(t *testing.T, core contracts.Service) *authzHost {
 	return &authzHost{handler: handler, devices: devices, tokens: tokens}
 }
 
-func domainStatePath(domain contracts.PatchDomain, sessionIDs ...string) string {
+func domainStatePath(domain contracts.Domain, sessionIDs ...string) string {
 	path := "/v1/state/" + string(domain)
 	query := make(url.Values)
 	for _, id := range sessionIDs {
@@ -134,12 +135,12 @@ func TestReadConversationMetricsUsesExistingScopedDomain(t *testing.T) {
 	}
 }
 
-func decodeDomainReply(t *testing.T, recorder *httptest.ResponseRecorder) contracts.DomainValueReply {
+func decodeDomainReply(t *testing.T, recorder *httptest.ResponseRecorder) wire.DomainValueReply {
 	t.Helper()
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("state read answered %d: %s", recorder.Code, recorder.Body.String())
 	}
-	var reply contracts.DomainValueReply
+	var reply wire.DomainValueReply
 	if err := json.Unmarshal(recorder.Body.Bytes(), &reply); err != nil {
 		t.Fatalf("state read is not a domain value reply: %v (%s)", err, recorder.Body.String())
 	}
@@ -194,18 +195,18 @@ func TestDomainStateUnknownDomainAnswersAcceptList(t *testing.T) {
 	if body.Error != "unknown-domain" {
 		t.Fatalf("unknown-domain body states %q", body.Error)
 	}
-	if got := body.Accept; !slices.Equal(got, contracts.DomainNames()) {
-		t.Fatalf("accept = %v, want DomainNames() %v", got, contracts.DomainNames())
+	if got := body.Accept; !slices.Equal(got, wire.DomainNames()) {
+		t.Fatalf("accept = %v, want DomainNames() %v", got, wire.DomainNames())
 	}
-	if len(body.Accept) != len(contracts.AllPatchDomains) {
-		t.Fatalf("accept lists %d domains, AllPatchDomains has %d", len(body.Accept), len(contracts.AllPatchDomains))
+	if len(body.Accept) != len(contracts.AllDomains) {
+		t.Fatalf("accept lists %d domains, AllDomains has %d", len(body.Accept), len(contracts.AllDomains))
 	}
 	if body.Message == "" {
 		t.Fatal("an unknown-domain refusal carries no message")
 	}
 	// The accept list is a contract, not decoration: every name in it resolves.
 	for _, name := range body.Accept {
-		if recorder := host.call(ScopeRead, http.MethodGet, domainStatePath(contracts.PatchDomain(name)), ""); recorder.Code != http.StatusOK {
+		if recorder := host.call(ScopeRead, http.MethodGet, domainStatePath(contracts.Domain(name)), ""); recorder.Code != http.StatusOK {
 			t.Fatalf("accept names %q but reading it answered %d: %s", name, recorder.Code, recorder.Body.String())
 		}
 	}
@@ -217,7 +218,7 @@ func TestDomainStateValueMatchesSnapshot(t *testing.T) {
 	core := newDomainStateCore()
 	host := newDomainStateHost(t, core)
 	cases := []struct {
-		domain   contracts.PatchDomain
+		domain   contracts.Domain
 		sessions []string
 		empty    any
 		field    func(contracts.Snapshot) any

@@ -41,15 +41,17 @@ func CloneSnapshot(v Snapshot) Snapshot {
 		session.SourceContext = copyPointer(session.SourceContext)
 	}
 	cloneComposerFooterGitSnapshots(&v)
-	messages := make(map[string][]Message, len(v.Messages))
-	for key, ms := range v.Messages {
-		out := slices.Clone(ms)
-		for i := range out {
-			out[i] = out[i].Clone()
+	if v.Messages != nil {
+		messages := make(map[string][]Message, len(v.Messages))
+		for key, ms := range v.Messages {
+			out := slices.Clone(ms)
+			for i := range out {
+				out[i] = out[i].Clone()
+			}
+			messages[key] = out
 		}
-		messages[key] = out
+		v.Messages = messages
 	}
-	v.Messages = messages
 	if v.ContextUsage != nil {
 		usage := make(map[string]ContextUsage, len(v.ContextUsage))
 		for id, context := range v.ContextUsage {

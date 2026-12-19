@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
+	"gcode/internal/remote/wire"
 )
 
 func TestSettingsQueuedEditsOnlyFollowOwnSuccess(t *testing.T) {
@@ -65,14 +66,14 @@ func TestSettingsConflictDropsOnlyThePendingDraft(t *testing.T) {
 	app.state.Settings.SidebarWidth = original + 10
 	draft := copySettings(app.state.Settings)
 	app.desiredSettings, app.settingsPending = &draft, 1
-	patch := contracts.PatchSet{
+	patch := wire.PatchSet{
 		Base: app.state.Revision, Revision: app.state.Revision + 1,
-		Ops: []contracts.PatchOp{{
-			Domain: contracts.DomainSettings, Op: contracts.PatchOpPatchSettings,
+		Ops: []wire.PatchOp{{
+			Domain: contracts.DomainSettings, Op: wire.PatchOpPatchSettings,
 			Value: json.RawMessage(`{"appearance.fontSize":18,"revision":3}`),
 		}},
 	}
-	if !app.applyEventState(contracts.Event{Kind: "settings.changed", Patch: &patch}) {
+	if !app.applyEventState(contracts.Event{Kind: "settings.changed", Update: &patch}) {
 		t.Fatal("settings patch rejected")
 	}
 	app.commandFinished(contracts.UpdateSettings{Settings: &draft}, contracts.ErrSettingsChanged)

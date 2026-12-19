@@ -3,15 +3,15 @@ package engine
 import "gcode/internal/contracts"
 
 var (
-	patchSessions = []contracts.PatchDomain{contracts.DomainSessions}
-	patchRuns     = []contracts.PatchDomain{contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns, contracts.DomainContextUsage}
-	patchMessage  = []contracts.PatchDomain{contracts.DomainMessages, contracts.DomainSessions}
+	patchSessions = []contracts.Domain{contracts.DomainSessions}
+	patchRuns     = []contracts.Domain{contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns, contracts.DomainContextUsage}
+	patchMessage  = []contracts.Domain{contracts.DomainMessages, contracts.DomainSessions}
 )
 
 var patchDomainTable = buildPatchDomainTable()
 
-func buildPatchDomainTable() map[string][]contracts.PatchDomain {
-	table := map[string][]contracts.PatchDomain{
+func buildPatchDomainTable() map[string][]contracts.Domain {
+	table := map[string][]contracts.Domain{
 		"session.created":        patchSessions,
 		"session.forked":         {contracts.DomainSessions, contracts.DomainMessages},
 		"session.edited":         {contracts.DomainSessions, contracts.DomainQueue},
@@ -23,19 +23,19 @@ func buildPatchDomainTable() map[string][]contracts.PatchDomain {
 
 		"run.started":       patchRuns,
 		"run.finished":      patchRuns,
-		"run.failed":        []contracts.PatchDomain{contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns},
+		"run.failed":        []contracts.Domain{contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns},
 		"run.stopping":      patchRuns,
 		"subagent.started":  patchRuns,
-		"subagent.finished": []contracts.PatchDomain{contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns},
+		"subagent.finished": []contracts.Domain{contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns},
 
-		"automation.definitions.changed": []contracts.PatchDomain{contracts.DomainAutomations, contracts.DomainAutomationRuns},
-		"automation.due": []contracts.PatchDomain{
+		"automation.definitions.changed": []contracts.Domain{contracts.DomainAutomations, contracts.DomainAutomationRuns},
+		"automation.due": []contracts.Domain{
 			contracts.DomainAutomations, contracts.DomainAutomationRuns,
 			contracts.DomainSessions, contracts.DomainRuns, contracts.DomainQueue, contracts.DomainMessages,
 		},
-		"automation.runs.changed": []contracts.PatchDomain{contracts.DomainAutomationRuns, contracts.DomainAutomations},
+		"automation.runs.changed": []contracts.Domain{contracts.DomainAutomationRuns, contracts.DomainAutomations},
 
-		"catalog.changed": []contracts.PatchDomain{contracts.DomainModelCatalog},
+		"catalog.changed": []contracts.Domain{contracts.DomainModelCatalog},
 
 		"session.updated": patchSessions,
 
@@ -46,27 +46,27 @@ func buildPatchDomainTable() map[string][]contracts.PatchDomain {
 		"message.changed": patchMessage,
 		"message.delta":   patchMessage,
 
-		"context.compacting":          []contracts.PatchDomain{contracts.DomainRuns, contracts.DomainMessages},
-		"context.compaction.finished": []contracts.PatchDomain{contracts.DomainRuns, contracts.DomainMessages, contracts.DomainContextUsage},
+		"context.compacting":          []contracts.Domain{contracts.DomainRuns, contracts.DomainMessages},
+		"context.compaction.finished": []contracts.Domain{contracts.DomainRuns, contracts.DomainMessages, contracts.DomainContextUsage},
 
-		"task.changed": []contracts.PatchDomain{contracts.DomainBackgroundTasks},
+		"task.changed": []contracts.Domain{contracts.DomainBackgroundTasks},
 
 		"hook.finished": patchMessage,
-		"file.read":     []contracts.PatchDomain{contracts.DomainFiles},
+		"file.read":     []contracts.Domain{contracts.DomainFiles},
 
-		"attachments.imported": []contracts.PatchDomain{contracts.DomainAttachments},
-		"attachments.released": []contracts.PatchDomain{contracts.DomainAttachments},
+		"attachments.imported": []contracts.Domain{contracts.DomainAttachments},
+		"attachments.released": []contracts.Domain{contracts.DomainAttachments},
 
-		"terminal.created": []contracts.PatchDomain{contracts.DomainTerminals},
-		"terminal.closed":  []contracts.PatchDomain{contracts.DomainTerminals},
-		"terminal.exited":  []contracts.PatchDomain{contracts.DomainTerminals},
-		"terminal.resized": []contracts.PatchDomain{contracts.DomainTerminals},
+		"terminal.created": []contracts.Domain{contracts.DomainTerminals},
+		"terminal.closed":  []contracts.Domain{contracts.DomainTerminals},
+		"terminal.exited":  []contracts.Domain{contracts.DomainTerminals},
+		"terminal.resized": []contracts.Domain{contracts.DomainTerminals},
 
-		"background.install": []contracts.PatchDomain{contracts.DomainSettings},
-		"background.adjust":  []contracts.PatchDomain{contracts.DomainSettings},
-		"background.remove":  []contracts.PatchDomain{contracts.DomainSettings},
+		"background.install": []contracts.Domain{contracts.DomainSettings},
+		"background.adjust":  []contracts.Domain{contracts.DomainSettings},
+		"background.remove":  []contracts.Domain{contracts.DomainSettings},
 
-		"session.navigated": []contracts.PatchDomain{contracts.DomainSessions, contracts.DomainMessages, contracts.DomainContextUsage, contracts.DomainChanges, contracts.DomainRuns},
+		"session.navigated": []contracts.Domain{contracts.DomainSessions, contracts.DomainMessages, contracts.DomainContextUsage, contracts.DomainChanges, contracts.DomainRuns},
 
 		"storage.unavailable": patchSessions,
 
@@ -75,12 +75,12 @@ func buildPatchDomainTable() map[string][]contracts.PatchDomain {
 
 		"sessions.auto-archived": patchSessions,
 
-		"project.files.changed": []contracts.PatchDomain{contracts.DomainProjects, contracts.DomainFiles, contracts.DomainRepoRefs},
+		"project.files.changed": []contracts.Domain{contracts.DomainProjects, contracts.DomainFiles, contracts.DomainRepoRefs},
 	}
 	return table
 }
 
-var emptyPatchDomains = []contracts.PatchDomain{}
+var emptyPatchDomains = []contracts.Domain{}
 
 var patchEmptyDomains = map[string]string{
 	"session.naming.failed":  "标题保持原样，只带失败文案",
@@ -96,7 +96,7 @@ var patchSnapshotOnly = map[string]string{
 	"providers.changed":      "customProviders (model checks and fetch progress) has no patch domain",
 }
 
-func patchDomains(kind string) []contracts.PatchDomain {
+func patchDomains(kind string) []contracts.Domain {
 	if domains, ok := patchDomainTable[kind]; ok {
 		return domains
 	}

@@ -9,6 +9,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/engine"
+	"gcode/internal/remote/wire"
 	"gcode/internal/storage"
 )
 
@@ -110,7 +111,7 @@ func checkConflictPatch(t *testing.T, reply map[string]any, width float64) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var patch contracts.DomainPatch
+	var patch wire.DomainPatch
 	var current contracts.Settings
 	if json.Unmarshal(data, &patch) != nil || patch.Domain != contracts.DomainSettings ||
 		json.Unmarshal(patch.Value, &current) != nil || current.SidebarWidth != width {

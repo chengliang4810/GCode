@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/remote/wire"
 	"gcode/internal/streamtext"
 	"gcode/internal/transcript"
 )
@@ -18,7 +19,7 @@ import (
 // opens a conversation. The shell snapshot carries sessions, groups and message
 // bodies only. The conversation reads these sections when opened and reads
 // turn metrics again when a run finishes.
-var lazyDomains = []contracts.PatchDomain{
+var lazyDomains = []contracts.Domain{
 	contracts.DomainRuns, contracts.DomainQueue, contracts.DomainBackgroundTasks,
 	contracts.DomainContextUsage,
 }
@@ -29,7 +30,7 @@ var lazyDomains = []contracts.PatchDomain{
 // describe the same host state, and a snapshot frame that follows carries its
 // own. A value that cannot be decoded is refused whole rather than half-applied,
 // so a bad reply leaves the screens with what they already had.
-func (m *mirror) adoptDomain(domain contracts.PatchDomain, value json.RawMessage) error {
+func (m *mirror) adoptDomain(domain contracts.Domain, value json.RawMessage) error {
 	switch domain {
 	case contracts.DomainRuns:
 		var runs []contracts.Run
@@ -103,7 +104,7 @@ func newMirror() *mirror {
 // adoptShell takes the first screen the host sends before the subscription's
 // own snapshot arrives. A shell is a screen, not a state: it fills in the parts
 // it carries and leaves the rest of the projection alone.
-func (m *mirror) adoptShell(shell contracts.ShellSnapshot) {
+func (m *mirror) adoptShell(shell wire.ShellSnapshot) {
 	m.state.Sessions = shell.Sessions
 	m.state.SessionGroups = shell.SessionGroups
 	if len(shell.Messages) > 0 {

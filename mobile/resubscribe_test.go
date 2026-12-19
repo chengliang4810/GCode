@@ -11,6 +11,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/remote"
+	"gcode/internal/remote/wire"
 )
 
 func TestNewConversationSelectionCancelsPendingSubscription(t *testing.T) {
@@ -52,13 +53,13 @@ func TestNewConversationSelectionCancelsPendingSubscription(t *testing.T) {
 
 // messagesDomain encodes one patch's message section exactly as the host does:
 // the section value, not a per-entry delta.
-func messagesDomain(t *testing.T, bodies map[string][]contracts.Message) contracts.DomainPatch {
+func messagesDomain(t *testing.T, bodies map[string][]contracts.Message) wire.DomainPatch {
 	t.Helper()
 	value, err := json.Marshal(bodies)
 	if err != nil {
 		t.Fatalf("encode the message section: %v", err)
 	}
-	return contracts.DomainPatch{Domain: contracts.DomainMessages, Value: value}
+	return wire.DomainPatch{Domain: contracts.DomainMessages, Value: value}
 }
 
 // openConversation is the state a phone holds after opening a conversation: the
@@ -108,13 +109,13 @@ func TestSendAfterTheConnectionWasRebuiltKeepsTheTranscript(t *testing.T) {
 
 	// 重建后宿主的第一帧：发送把这条会话排进队列，messages 域随帧发出，但
 	// 投影里没有这条会话的正文。
-	queue := contracts.PatchSet{
+	queue := wire.PatchSet{
 		Revision: 11,
 		Sequence: 1,
 		Base:     10,
-		Domains:  []contracts.DomainPatch{messagesDomain(t, map[string][]contracts.Message{})},
+		Domains:  []wire.DomainPatch{messagesDomain(t, map[string][]contracts.Message{})},
 	}
-	if _, err := m.apply(contracts.Event{Kind: "queue.changed", Patch: &queue, Revision: 11}); err != nil {
+	if _, err := m.apply(contracts.Event{Kind: "queue.changed", Update: &queue, Revision: 11}); err != nil {
 		t.Fatalf("fold the queue frame: %v", err)
 	}
 	if got := m.state.Messages["s1"]; len(got) != 1 {
@@ -122,13 +123,13 @@ func TestSendAfterTheConnectionWasRebuiltKeepsTheTranscript(t *testing.T) {
 	}
 
 	// 运行开始：同一形状的第二帧。
-	running := contracts.PatchSet{
+	running := wire.PatchSet{
 		Revision: 12,
 		Sequence: 2,
 		Base:     11,
-		Domains:  []contracts.DomainPatch{messagesDomain(t, map[string][]contracts.Message{})},
+		Domains:  []wire.DomainPatch{messagesDomain(t, map[string][]contracts.Message{})},
 	}
-	if _, err := m.apply(contracts.Event{Kind: "run.started", Patch: &running, Revision: 12}); err != nil {
+	if _, err := m.apply(contracts.Event{Kind: "run.started", Update: &running, Revision: 12}); err != nil {
 		t.Fatalf("fold the run frame: %v", err)
 	}
 
@@ -142,13 +143,13 @@ func TestSendAfterTheConnectionWasRebuiltKeepsTheTranscript(t *testing.T) {
 
 	bodies := append([]contracts.Message{}, m.state.Messages["s1"]...)
 	bodies = append(bodies, reply("m2", "s1", "reply after reconnect"))
-	finished := contracts.PatchSet{
+	finished := wire.PatchSet{
 		Revision: 13,
 		Sequence: 3,
 		Base:     12,
-		Domains:  []contracts.DomainPatch{messagesDomain(t, map[string][]contracts.Message{"s1": bodies})},
+		Domains:  []wire.DomainPatch{messagesDomain(t, map[string][]contracts.Message{"s1": bodies})},
 	}
-	event := contracts.Event{Kind: "run.finished", Patch: &finished, Revision: 13}
+	event := contracts.Event{Kind: "run.finished", Update: &finished, Revision: 13}
 	if changed, err := m.apply(event); err != nil || !changed {
 		t.Fatalf("apply new reply: changed=%v err=%v", changed, err)
 	}
@@ -166,13 +167,13 @@ func TestSendAfterTheConnectionWasRebuiltKeepsTheTranscript(t *testing.T) {
 func TestMessagesSectionThatNamesAConversationStillClearsIt(t *testing.T) {
 	m := openConversation(t, "s1")
 
-	cleared := contracts.PatchSet{
+	cleared := wire.PatchSet{
 		Revision: 11,
 		Sequence: 1,
 		Base:     10,
-		Domains:  []contracts.DomainPatch{messagesDomain(t, map[string][]contracts.Message{"s1": {}})},
+		Domains:  []wire.DomainPatch{messagesDomain(t, map[string][]contracts.Message{"s1": {}})},
 	}
-	if _, err := m.apply(contracts.Event{Kind: "run.finished", Patch: &cleared, Revision: 11}); err != nil {
+	if _, err := m.apply(contracts.Event{Kind: "run.finished", Update: &cleared, Revision: 11}); err != nil {
 		t.Fatalf("fold the clearing frame: %v", err)
 	}
 	if got := m.state.Messages["s1"]; len(got) != 0 {
@@ -185,16 +186,16 @@ func TestMessagesSectionThatNamesAConversationStillClearsIt(t *testing.T) {
 func TestDeletingAConversationDropsItsBodies(t *testing.T) {
 	m := openConversation(t, "s1")
 
-	deleted := contracts.PatchSet{
+	deleted := wire.PatchSet{
 		Revision: 11,
 		Sequence: 1,
 		Base:     10,
-		Domains: []contracts.DomainPatch{
+		Domains: []wire.DomainPatch{
 			messagesDomain(t, map[string][]contracts.Message{}),
 		},
-		Ops: []contracts.PatchOp{{Op: contracts.PatchOpRemove, Domain: contracts.DomainSessions, ID: "s1"}},
+		Ops: []wire.PatchOp{{Op: wire.PatchOpRemove, Domain: contracts.DomainSessions, ID: "s1"}},
 	}
-	if _, err := m.apply(contracts.Event{Kind: "session.deleted", Patch: &deleted, Revision: 11}); err != nil {
+	if _, err := m.apply(contracts.Event{Kind: "session.deleted", Update: &deleted, Revision: 11}); err != nil {
 		t.Fatalf("fold the delete frame: %v", err)
 	}
 	// The session row is gone, so the transcript is unreachable from the list and

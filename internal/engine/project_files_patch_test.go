@@ -144,7 +144,7 @@ func awaitProjectFilesPatch(t *testing.T, ctx context.Context, events *frameStre
 			if event.Patch == nil {
 				t.Fatalf("project.files.changed shipped a full snapshot")
 			}
-			if _, err := contracts.ApplyPatch(view, *event.Patch); err != nil {
+			if _, err := wire.ApplyPatch(view, *event.Patch); err != nil {
 				t.Fatalf("apply project.files.changed patch: %v", err)
 			}
 			return event
@@ -154,7 +154,7 @@ func awaitProjectFilesPatch(t *testing.T, ctx context.Context, events *frameStre
 	}
 }
 
-func assertProjectFilesPatchDoesNotTouchConversations(t *testing.T, patch contracts.PatchSet) {
+func assertProjectFilesPatchDoesNotTouchConversations(t *testing.T, patch wire.PatchSet) {
 	t.Helper()
 	for _, domain := range patch.Domains {
 		if domain.Domain == contracts.DomainSessions || domain.Domain == contracts.DomainMessages {
@@ -168,7 +168,7 @@ func assertProjectFilesPatchDoesNotTouchConversations(t *testing.T, patch contra
 	}
 }
 
-func projectPatchContainsDomain(domains []contracts.DomainPatch, want contracts.PatchDomain) bool {
+func projectPatchContainsDomain(domains []wire.DomainPatch, want contracts.Domain) bool {
 	for _, domain := range domains {
 		if domain.Domain == want {
 			return true
@@ -177,7 +177,7 @@ func projectPatchContainsDomain(domains []contracts.DomainPatch, want contracts.
 	return false
 }
 
-func projectPatchContainsOpDomain(ops []contracts.PatchOp, want contracts.PatchDomain) bool {
+func projectPatchContainsOpDomain(ops []wire.PatchOp, want contracts.Domain) bool {
 	for _, op := range ops {
 		if op.Domain == want {
 			return true

@@ -1,8 +1,10 @@
-package contracts
+package wire
 
 import (
 	"strings"
 	"testing"
+
+	"gcode/internal/contracts"
 )
 
 func BenchmarkShellOf(b *testing.B) {
@@ -10,8 +12,8 @@ func BenchmarkShellOf(b *testing.B) {
 		b.Run(name, func(b *testing.B) {
 			source := newShellSnapshotFixture(2, 40, 16)
 			if name == "large-tool" {
-				source.Messages["s_00"][39].Blocks[0] = Block{
-					Kind: "tool", Tool: &ToolCall{Output: strings.Repeat("x", 2<<20)},
+				source.Messages["s_00"][39].Blocks[0] = contracts.Block{
+					Kind: "tool", Tool: &contracts.ToolCall{Output: strings.Repeat("x", 2<<20)},
 				}
 			}
 			for b.Loop() {

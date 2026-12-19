@@ -704,7 +704,7 @@ func TestCommandReceiptFrameCarriesNoState(t *testing.T) {
 	if receipt.OK == nil || !*receipt.OK || receipt.Error != "" {
 		t.Fatalf("a successful receipt = %+v", receipt)
 	}
-	if receipt.Snapshot != nil || receipt.Patch != nil {
+	if receipt.Snapshot != nil || receipt.Update != nil {
 		t.Fatal("a receipt frame carried a snapshot or a patch")
 	}
 }

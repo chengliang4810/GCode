@@ -1,25 +1,26 @@
-package contracts
+package wire
 
 import (
 	"encoding/json"
 	"errors"
 	"slices"
 	"testing"
+
+	"gcode/internal/contracts"
 )
 
 func patchFixture() PatchSet {
-	sessions, _ := json.Marshal([]Session{{ID: "s1", Title: "Patched"}})
+	sessions, _ := json.Marshal([]contracts.Session{{ID: "s1", Title: "Patched"}})
 	return PatchSet{
 		Revision: 9,
 		Sequence: 41,
 		Base:     8,
-		Domains:  []DomainPatch{{Domain: DomainSessions, Value: sessions}},
+		Domains:  []DomainPatch{{Domain: contracts.DomainSessions, Value: sessions}},
 	}
 }
 
-// 打补丁只替换被点名的域，其他域必须保持原值。
 func TestApplyPatchReplacesOnlyNamedDomains(t *testing.T) {
-	snapshot := Snapshot{Revision: 8, Sessions: []Session{{ID: "s0", Title: "Old"}}, Devices: []Device{{ID: "d1"}}}
+	snapshot := contracts.Snapshot{Revision: 8, Sessions: []contracts.Session{{ID: "s0", Title: "Old"}}, Devices: []contracts.Device{{ID: "d1"}}}
 	applied, err := ApplyPatch(&snapshot, patchFixture())
 	if err != nil || !applied {
 		t.Fatalf("apply = %v, %v", applied, err)
@@ -35,9 +36,8 @@ func TestApplyPatchReplacesOnlyNamedDomains(t *testing.T) {
 	}
 }
 
-// 幂等：重复或倒退的 revision 不改任何内容。
 func TestApplyPatchIsIdempotent(t *testing.T) {
-	snapshot := Snapshot{Revision: 9, Sessions: []Session{{ID: "s1"}}}
+	snapshot := contracts.Snapshot{Revision: 9, Sessions: []contracts.Session{{ID: "s1"}}}
 	patch := patchFixture()
 	if _, err := ApplyPatch(&snapshot, patch); !errors.Is(err, ErrStalePatch) {
 		t.Fatalf("replaying the same revision = %v, want ErrStalePatch", err)
@@ -51,9 +51,8 @@ func TestApplyPatchIsIdempotent(t *testing.T) {
 	}
 }
 
-// 未知域必须报错而不是静默跳过：客户端不能猜宿主的语义。
 func TestApplyPatchRejectsUnknownDomain(t *testing.T) {
-	snapshot := Snapshot{Revision: 1}
+	snapshot := contracts.Snapshot{Revision: 1}
 	patch := PatchSet{Revision: 2, Domains: []DomainPatch{{Domain: "not-a-section", Value: json.RawMessage(`[]`)}}}
 	if _, err := ApplyPatch(&snapshot, patch); !errors.Is(err, ErrUnknownDomain) {
 		t.Fatalf("unknown domain = %v, want ErrUnknownDomain", err)
@@ -63,11 +62,10 @@ func TestApplyPatchRejectsUnknownDomain(t *testing.T) {
 	}
 }
 
-// 域清单与 Applier 必须一一对应：新增域忘了接线就会被这个测试挡住。
 func TestEveryPatchDomainIsAppliable(t *testing.T) {
-	snapshot := Snapshot{Revision: 1}
+	snapshot := contracts.Snapshot{Revision: 1}
 	revision := uint64(1)
-	for _, domain := range AllPatchDomains {
+	for _, domain := range contracts.AllDomains {
 		revision++
 		patch := PatchSet{Revision: revision, Domains: []DomainPatch{{Domain: domain, Value: json.RawMessage(`null`)}}}
 		if _, err := ApplyPatch(&snapshot, patch); err != nil {
@@ -76,7 +74,6 @@ func TestEveryPatchDomainIsAppliable(t *testing.T) {
 	}
 }
 
-// 字节账：一个只带会话列表的补丁远小于整份快照，这是 RM3 的收益来源。
 func TestPatchBytesAreSmallForOneDomain(t *testing.T) {
 	bytes, err := patchFixture().Bytes()
 	if err != nil {
@@ -93,12 +90,11 @@ func TestApplyPatchRequiresASnapshot(t *testing.T) {
 	}
 }
 
-// opsFixture 造一个会话列表 + 消息 map 的补丁帧，便于逐条断言条目语义。
 func opsFixture(revision uint64, ops ...PatchOp) PatchSet {
 	return PatchSet{Revision: revision, Sequence: revision, Base: revision - 1, Ops: ops}
 }
 
-func sessionValue(t *testing.T, session Session) json.RawMessage {
+func sessionValue(t *testing.T, session contracts.Session) json.RawMessage {
 	t.Helper()
 	encoded, err := json.Marshal(session)
 	if err != nil {
@@ -107,14 +103,13 @@ func sessionValue(t *testing.T, session Session) json.RawMessage {
 	return encoded
 }
 
-// upsert 语义：同 id 覆盖且位置不变，新 id 追加到尾部。
 func TestApplyPatchOpsUpsertOverwritesAndAppends(t *testing.T) {
-	snapshot := Snapshot{Revision: 1, Sessions: []Session{
+	snapshot := contracts.Snapshot{Revision: 1, Sessions: []contracts.Session{
 		{ID: "s1", Title: "First"}, {ID: "s2", Title: "Second"}, {ID: "s3", Title: "Third"},
-	}, Devices: []Device{{ID: "d1"}}}
+	}, Devices: []contracts.Device{{ID: "d1"}}}
 	patch := opsFixture(2,
-		PatchOp{Domain: DomainSessions, Op: PatchOpUpsert, ID: "s2", Value: sessionValue(t, Session{ID: "s2", Title: "Rewritten"})},
-		PatchOp{Domain: DomainSessions, Op: PatchOpUpsert, ID: "s4", Value: sessionValue(t, Session{ID: "s4", Title: "Appended"})},
+		PatchOp{Domain: contracts.DomainSessions, Op: PatchOpUpsert, ID: "s2", Value: sessionValue(t, contracts.Session{ID: "s2", Title: "Rewritten"})},
+		PatchOp{Domain: contracts.DomainSessions, Op: PatchOpUpsert, ID: "s4", Value: sessionValue(t, contracts.Session{ID: "s4", Title: "Appended"})},
 	)
 	applied, report, err := ApplyPatchReport(&snapshot, patch)
 	if err != nil || !applied {
@@ -140,12 +135,11 @@ func TestApplyPatchOpsUpsertOverwritesAndAppends(t *testing.T) {
 	}
 }
 
-// remove 语义：存在的 id 删除，不存在的 id 计为 noopRemovals 而不是错误。
 func TestApplyPatchOpsRemoveIsIdempotent(t *testing.T) {
-	snapshot := Snapshot{Revision: 1, Sessions: []Session{{ID: "s1"}, {ID: "s2"}, {ID: "s3"}}}
+	snapshot := contracts.Snapshot{Revision: 1, Sessions: []contracts.Session{{ID: "s1"}, {ID: "s2"}, {ID: "s3"}}}
 	patch := opsFixture(2,
-		PatchOp{Domain: DomainSessions, Op: PatchOpRemove, ID: "s2"},
-		PatchOp{Domain: DomainSessions, Op: PatchOpRemove, ID: "gone"},
+		PatchOp{Domain: contracts.DomainSessions, Op: PatchOpRemove, ID: "s2"},
+		PatchOp{Domain: contracts.DomainSessions, Op: PatchOpRemove, ID: "gone"},
 	)
 	applied, report, err := ApplyPatchReport(&snapshot, patch)
 	if err != nil || !applied {
@@ -159,8 +153,7 @@ func TestApplyPatchOpsRemoveIsIdempotent(t *testing.T) {
 	}
 }
 
-// sessionIDs 按列表顺序取出会话 id，供位置语义逐条断言。
-func sessionIDs(snapshot Snapshot) []string {
+func sessionIDs(snapshot contracts.Snapshot) []string {
 	ids := make([]string, 0, len(snapshot.Sessions))
 	for _, session := range snapshot.Sessions {
 		ids = append(ids, session.ID)
@@ -168,9 +161,6 @@ func sessionIDs(snapshot Snapshot) []string {
 	return ids
 }
 
-// 位置语义：新 id 按 position 插入。空串与 "tail" 是历史上唯一的追加行为，
-// "head" 让宿主“新会话插首位”的顺序能被增量表达，"index:<n>" 指定下标，
-// 越界按 tail（列表比客户端记得的短）。
 func TestApplyPatchOpsPlaceNewEntriesByPosition(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -186,10 +176,10 @@ func TestApplyPatchOpsPlaceNewEntriesByPosition(t *testing.T) {
 		{name: "index past the end appends", position: PatchPositionIndexPrefix + "99", want: []string{"s1", "s2", "s3", "s4"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			snapshot := Snapshot{Revision: 1, Sessions: []Session{{ID: "s1"}, {ID: "s2"}, {ID: "s3"}}}
+			snapshot := contracts.Snapshot{Revision: 1, Sessions: []contracts.Session{{ID: "s1"}, {ID: "s2"}, {ID: "s3"}}}
 			applied, report, err := ApplyPatchReport(&snapshot, opsFixture(2,
-				PatchOp{Domain: DomainSessions, Op: PatchOpUpsert, ID: "s4", Position: tc.position,
-					Value: sessionValue(t, Session{ID: "s4", Title: "Inserted"})}))
+				PatchOp{Domain: contracts.DomainSessions, Op: PatchOpUpsert, ID: "s4", Position: tc.position,
+					Value: sessionValue(t, contracts.Session{ID: "s4", Title: "Inserted"})}))
 			if err != nil || !applied {
 				t.Fatalf("apply = %v, %v", applied, err)
 			}
@@ -207,13 +197,11 @@ func TestApplyPatchOpsPlaceNewEntriesByPosition(t *testing.T) {
 	}
 }
 
-// 位置只对“新条目”生效：已经在列表里的 id 覆盖后必须留在原位，否则一条改标题的
-// 帧就会把行挪到别处。
 func TestApplyPatchOpsKeepThePositionOfExistingEntries(t *testing.T) {
-	snapshot := Snapshot{Revision: 1, Sessions: []Session{{ID: "s1"}, {ID: "s2"}, {ID: "s3"}}}
+	snapshot := contracts.Snapshot{Revision: 1, Sessions: []contracts.Session{{ID: "s1"}, {ID: "s2"}, {ID: "s3"}}}
 	applied, _, err := ApplyPatchReport(&snapshot, opsFixture(2,
-		PatchOp{Domain: DomainSessions, Op: PatchOpUpsert, ID: "s3", Position: PatchPositionHead,
-			Value: sessionValue(t, Session{ID: "s3", Title: "Rewritten"})}))
+		PatchOp{Domain: contracts.DomainSessions, Op: PatchOpUpsert, ID: "s3", Position: PatchPositionHead,
+			Value: sessionValue(t, contracts.Session{ID: "s3", Title: "Rewritten"})}))
 	if err != nil || !applied {
 		t.Fatalf("apply = %v, %v", applied, err)
 	}
@@ -225,12 +213,11 @@ func TestApplyPatchOpsKeepThePositionOfExistingEntries(t *testing.T) {
 	}
 }
 
-// remove 忽略 position：删除不产生位置，存活条目的相对顺序不变。
 func TestApplyPatchOpsRemoveIgnoresThePosition(t *testing.T) {
 	for _, position := range []string{"", PatchPositionHead, PatchPositionIndexPrefix + "2"} {
-		snapshot := Snapshot{Revision: 1, Sessions: []Session{{ID: "s1"}, {ID: "s2"}, {ID: "s3"}}}
+		snapshot := contracts.Snapshot{Revision: 1, Sessions: []contracts.Session{{ID: "s1"}, {ID: "s2"}, {ID: "s3"}}}
 		applied, report, err := ApplyPatchReport(&snapshot, opsFixture(2,
-			PatchOp{Domain: DomainSessions, Op: PatchOpRemove, ID: "s2", Position: position}))
+			PatchOp{Domain: contracts.DomainSessions, Op: PatchOpRemove, ID: "s2", Position: position}))
 		if err != nil || !applied {
 			t.Fatalf("apply %q = %v, %v", position, applied, err)
 		}
@@ -243,14 +230,12 @@ func TestApplyPatchOpsRemoveIgnoresThePosition(t *testing.T) {
 	}
 }
 
-// 位置是一段词汇表而不是提示：认不出的写法必须报 ErrPatchOpPosition，且整帧
-// 一条都没写（校验先于任何写入）。
 func TestApplyPatchOpsRejectUnknownPositions(t *testing.T) {
 	for _, position := range []string{"start", "HEAD", "index:", "index:x", "index:-1", "index:1.5", "index: 2", "head:0"} {
-		snapshot := Snapshot{Revision: 1, Sessions: []Session{{ID: "s1"}}}
+		snapshot := contracts.Snapshot{Revision: 1, Sessions: []contracts.Session{{ID: "s1"}}}
 		_, _, err := ApplyPatchReport(&snapshot, opsFixture(2,
-			PatchOp{Domain: DomainSessions, Op: PatchOpUpsert, ID: "s2", Position: position,
-				Value: sessionValue(t, Session{ID: "s2"})}))
+			PatchOp{Domain: contracts.DomainSessions, Op: PatchOpUpsert, ID: "s2", Position: position,
+				Value: sessionValue(t, contracts.Session{ID: "s2"})}))
 		if !errors.Is(err, ErrPatchOpPosition) {
 			t.Fatalf("position %q = %v, want ErrPatchOpPosition", position, err)
 		}
@@ -260,17 +245,15 @@ func TestApplyPatchOpsRejectUnknownPositions(t *testing.T) {
 	}
 }
 
-// 同一帧先整域替换、再按位置插条目：head 以**整域结果**为基础，而不是以客户端
-// 原来那份列表为基础。
 func TestApplyPatchOpsPlaceHeadOnTopOfTheWholeSectionsOfTheSameFrame(t *testing.T) {
-	sessions, err := json.Marshal([]Session{{ID: "s1", Title: "Whole"}, {ID: "s2", Title: "Whole"}})
+	sessions, err := json.Marshal([]contracts.Session{{ID: "s1", Title: "Whole"}, {ID: "s2", Title: "Whole"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot := Snapshot{Revision: 1, Sessions: []Session{{ID: "stale-1"}, {ID: "stale-2"}, {ID: "stale-3"}}}
-	patch := opsFixture(2, PatchOp{Domain: DomainSessions, Op: PatchOpUpsert, ID: "s9",
-		Position: PatchPositionHead, Value: sessionValue(t, Session{ID: "s9", Title: "Head of the whole section"})})
-	patch.Domains = []DomainPatch{{Domain: DomainSessions, Value: sessions}}
+	snapshot := contracts.Snapshot{Revision: 1, Sessions: []contracts.Session{{ID: "stale-1"}, {ID: "stale-2"}, {ID: "stale-3"}}}
+	patch := opsFixture(2, PatchOp{Domain: contracts.DomainSessions, Op: PatchOpUpsert, ID: "s9",
+		Position: PatchPositionHead, Value: sessionValue(t, contracts.Session{ID: "s9", Title: "Head of the whole section"})})
+	patch.Domains = []DomainPatch{{Domain: contracts.DomainSessions, Value: sessions}}
 	applied, _, err := ApplyPatchReport(&snapshot, patch)
 	if err != nil || !applied {
 		t.Fatalf("apply = %v, %v", applied, err)
@@ -280,18 +263,17 @@ func TestApplyPatchOpsPlaceHeadOnTopOfTheWholeSectionsOfTheSameFrame(t *testing.
 	}
 }
 
-// 同一帧先整域替换、再按顺序应用 ops：ops 看到的是替换后的值。
 func TestApplyPatchOpsFollowTheWholeSectionsOfTheSameFrame(t *testing.T) {
-	sessions, err := json.Marshal([]Session{{ID: "s1", Title: "Whole"}})
+	sessions, err := json.Marshal([]contracts.Session{{ID: "s1", Title: "Whole"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot := Snapshot{Revision: 1, Sessions: []Session{{ID: "old"}}}
+	snapshot := contracts.Snapshot{Revision: 1, Sessions: []contracts.Session{{ID: "old"}}}
 	patch := opsFixture(2,
-		PatchOp{Domain: DomainSessions, Op: PatchOpUpsert, ID: "s1", Value: sessionValue(t, Session{ID: "s1", Title: "Op"})},
-		PatchOp{Domain: DomainSessions, Op: PatchOpUpsert, ID: "s2", Value: sessionValue(t, Session{ID: "s2", Title: "Tail"})},
+		PatchOp{Domain: contracts.DomainSessions, Op: PatchOpUpsert, ID: "s1", Value: sessionValue(t, contracts.Session{ID: "s1", Title: "Op"})},
+		PatchOp{Domain: contracts.DomainSessions, Op: PatchOpUpsert, ID: "s2", Value: sessionValue(t, contracts.Session{ID: "s2", Title: "Tail"})},
 	)
-	patch.Domains = []DomainPatch{{Domain: DomainSessions, Value: sessions}}
+	patch.Domains = []DomainPatch{{Domain: contracts.DomainSessions, Value: sessions}}
 	applied, report, err := ApplyPatchReport(&snapshot, patch)
 	if err != nil || !applied {
 		t.Fatalf("apply = %v, %v", applied, err)
@@ -305,10 +287,9 @@ func TestApplyPatchOpsFollowTheWholeSectionsOfTheSameFrame(t *testing.T) {
 	}
 }
 
-// 条目级 ops 只接受列表域：整域字段（settings/metrics）不可条目化。
 func TestApplyPatchOpsRejectNonEntryDomains(t *testing.T) {
-	for _, domain := range []PatchDomain{DomainSettings, DomainSessionGroups, DomainContextUsage, DomainProviders} {
-		snapshot := Snapshot{Revision: 1}
+	for _, domain := range []contracts.Domain{contracts.DomainSettings, contracts.DomainSessionGroups, contracts.DomainContextUsage, contracts.DomainProviders} {
+		snapshot := contracts.Snapshot{Revision: 1}
 		_, _, err := ApplyPatchReport(&snapshot, opsFixture(2,
 			PatchOp{Domain: domain, Op: PatchOpUpsert, ID: "x", Value: json.RawMessage(`{"id":"x"}`)}))
 		if !errors.Is(err, ErrPatchOpDomain) {
@@ -318,32 +299,30 @@ func TestApplyPatchOpsRejectNonEntryDomains(t *testing.T) {
 			t.Fatalf("a rejected op on %s advanced the revision", domain)
 		}
 	}
-	// messages 只能走消息专用的两种 op。
-	_, _, err := ApplyPatchReport(&Snapshot{Revision: 1}, opsFixture(2,
-		PatchOp{Domain: DomainMessages, Op: PatchOpUpsert, ID: "m1", Value: json.RawMessage(`{"id":"m1"}`)}))
+	_, _, err := ApplyPatchReport(&contracts.Snapshot{Revision: 1}, opsFixture(2,
+		PatchOp{Domain: contracts.DomainMessages, Op: PatchOpUpsert, ID: "m1", Value: json.RawMessage(`{"id":"m1"}`)}))
 	if !errors.Is(err, ErrPatchOpDomain) {
 		t.Fatalf("a list op on messages = %v, want ErrPatchOpDomain", err)
 	}
 }
 
 func TestApplyPatchOpsRejectUnknownOpAndDomain(t *testing.T) {
-	_, _, err := ApplyPatchReport(&Snapshot{Revision: 1}, opsFixture(2,
-		PatchOp{Domain: DomainSessions, Op: "replace", ID: "s1", Value: json.RawMessage(`{"id":"s1"}`)}))
+	_, _, err := ApplyPatchReport(&contracts.Snapshot{Revision: 1}, opsFixture(2,
+		PatchOp{Domain: contracts.DomainSessions, Op: "replace", ID: "s1", Value: json.RawMessage(`{"id":"s1"}`)}))
 	if !errors.Is(err, ErrUnknownPatchOp) {
 		t.Fatalf("unknown op = %v, want ErrUnknownPatchOp", err)
 	}
-	_, _, err = ApplyPatchReport(&Snapshot{Revision: 1}, opsFixture(2,
+	_, _, err = ApplyPatchReport(&contracts.Snapshot{Revision: 1}, opsFixture(2,
 		PatchOp{Domain: "not-a-section", Op: PatchOpUpsert, ID: "s1", Value: json.RawMessage(`{"id":"s1"}`)}))
 	if !errors.Is(err, ErrUnknownDomain) {
 		t.Fatalf("unknown op domain = %v, want ErrUnknownDomain", err)
 	}
 }
 
-// upsert 的值必须自报与 op 相同的 id：否则客户端会存下一条“身份不符”的条目。
 func TestApplyPatchOpsRequireValueToCarryTheOpID(t *testing.T) {
-	snapshot := Snapshot{Revision: 1, Sessions: []Session{{ID: "s1"}}}
+	snapshot := contracts.Snapshot{Revision: 1, Sessions: []contracts.Session{{ID: "s1"}}}
 	_, _, err := ApplyPatchReport(&snapshot, opsFixture(2,
-		PatchOp{Domain: DomainSessions, Op: PatchOpUpsert, ID: "s1", Value: sessionValue(t, Session{ID: "s2"})}))
+		PatchOp{Domain: contracts.DomainSessions, Op: PatchOpUpsert, ID: "s1", Value: sessionValue(t, contracts.Session{ID: "s2"})}))
 	if err == nil {
 		t.Fatal("an upsert whose value carries another id must fail")
 	}
@@ -352,24 +331,23 @@ func TestApplyPatchOpsRequireValueToCarryTheOpID(t *testing.T) {
 	}
 }
 
-// 消息 map：upsertMessage 按 id 覆盖或追加，removeMessage 删除且缺失不报错。
 func TestApplyPatchMessageOps(t *testing.T) {
-	snapshot := Snapshot{Revision: 1, Messages: map[string][]Message{
+	snapshot := contracts.Snapshot{Revision: 1, Messages: map[string][]contracts.Message{
 		"s1": {{ID: "m1", SessionID: "s1", Role: "user"}, {ID: "m2", SessionID: "s1", Role: "assistant"}},
 	}}
 	message := func(id, text string) json.RawMessage {
-		encoded, err := json.Marshal(Message{ID: id, SessionID: "s1", Role: "assistant", Blocks: []Block{{ID: id + "-b", Kind: "text", Text: text}}})
+		encoded, err := json.Marshal(contracts.Message{ID: id, SessionID: "s1", Role: "assistant", Blocks: []contracts.Block{{ID: id + "-b", Kind: "text", Text: text}}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return encoded
 	}
 	patch := opsFixture(2,
-		PatchOp{Domain: DomainMessages, Op: PatchOpUpsertMessage, SessionID: "s1", ID: "m2", Value: message("m2", "rewritten")},
-		PatchOp{Domain: DomainMessages, Op: PatchOpUpsertMessage, SessionID: "s1", ID: "m3", Value: message("m3", "appended")},
-		PatchOp{Domain: DomainMessages, Op: PatchOpRemoveMessage, SessionID: "s1", ID: "m1"},
-		PatchOp{Domain: DomainMessages, Op: PatchOpRemoveMessage, SessionID: "s1", ID: "gone"},
-		PatchOp{Domain: DomainMessages, Op: PatchOpRemoveMessage, SessionID: "s2", ID: "m9"},
+		PatchOp{Domain: contracts.DomainMessages, Op: PatchOpUpsertMessage, SessionID: "s1", ID: "m2", Value: message("m2", "rewritten")},
+		PatchOp{Domain: contracts.DomainMessages, Op: PatchOpUpsertMessage, SessionID: "s1", ID: "m3", Value: message("m3", "appended")},
+		PatchOp{Domain: contracts.DomainMessages, Op: PatchOpRemoveMessage, SessionID: "s1", ID: "m1"},
+		PatchOp{Domain: contracts.DomainMessages, Op: PatchOpRemoveMessage, SessionID: "s1", ID: "gone"},
+		PatchOp{Domain: contracts.DomainMessages, Op: PatchOpRemoveMessage, SessionID: "s2", ID: "m9"},
 	)
 	applied, report, err := ApplyPatchReport(&snapshot, patch)
 	if err != nil || !applied {
@@ -388,9 +366,8 @@ func TestApplyPatchMessageOps(t *testing.T) {
 		t.Fatalf("removing from an absent conversation created it: %+v", snapshot.Messages)
 	}
 
-	// 位置语义对正文同样成立：新消息按 position 插进该会话的正文链表。
 	applied, _, err = ApplyPatchReport(&snapshot, opsFixture(3,
-		PatchOp{Domain: DomainMessages, Op: PatchOpUpsertMessage, SessionID: "s1", ID: "m0",
+		PatchOp{Domain: contracts.DomainMessages, Op: PatchOpUpsertMessage, SessionID: "s1", ID: "m0",
 			Position: PatchPositionHead, Value: message("m0", "prepended")}))
 	if err != nil || !applied {
 		t.Fatalf("apply = %v, %v", applied, err)
@@ -401,19 +378,19 @@ func TestApplyPatchMessageOps(t *testing.T) {
 }
 
 func TestMessageBatchKeepsPriorSnapshotIntact(t *testing.T) {
-	backing := []Message{{ID: "a"}, {ID: "b"}, {ID: "spare"}}
-	held := Snapshot{Messages: map[string][]Message{"left": backing[:2], "right": {{ID: "x"}}}}
+	backing := []contracts.Message{{ID: "a"}, {ID: "b"}, {ID: "spare"}}
+	held := contracts.Snapshot{Messages: map[string][]contracts.Message{"left": backing[:2], "right": {{ID: "x"}}}}
 	upsert := func(session, id string) PatchOp {
-		data, err := json.Marshal(Message{SessionID: session, ID: id, Role: "new"})
+		data, err := json.Marshal(contracts.Message{SessionID: session, ID: id, Role: "new"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return PatchOp{Domain: DomainMessages, Op: PatchOpUpsertMessage, SessionID: session, ID: id, Value: data}
+		return PatchOp{Domain: contracts.DomainMessages, Op: PatchOpUpsertMessage, SessionID: session, ID: id, Value: data}
 	}
 	patch := opsFixture(1,
 		upsert("left", "c"),
 		upsert("right", "x"),
-		PatchOp{Domain: DomainMessages, Op: PatchOpRemoveMessage, SessionID: "left", ID: "a"},
+		PatchOp{Domain: contracts.DomainMessages, Op: PatchOpRemoveMessage, SessionID: "left", ID: "a"},
 		upsert("left", "b"),
 	)
 	bad := upsert("left", "wrong")
@@ -435,10 +412,9 @@ func TestMessageBatchKeepsPriorSnapshotIntact(t *testing.T) {
 	}
 }
 
-// 条目级 ops 与整域补丁遵守同一条幂等规则。
 func TestApplyPatchOpsAreIdempotent(t *testing.T) {
-	snapshot := Snapshot{Revision: 3, Sessions: []Session{{ID: "s1"}}}
-	patch := opsFixture(3, PatchOp{Domain: DomainSessions, Op: PatchOpRemove, ID: "s1"})
+	snapshot := contracts.Snapshot{Revision: 3, Sessions: []contracts.Session{{ID: "s1"}}}
+	patch := opsFixture(3, PatchOp{Domain: contracts.DomainSessions, Op: PatchOpRemove, ID: "s1"})
 	if _, _, err := ApplyPatchReport(&snapshot, patch); !errors.Is(err, ErrStalePatch) {
 		t.Fatalf("stale op frame = %v, want ErrStalePatch", err)
 	}
@@ -448,24 +424,21 @@ func TestApplyPatchOpsAreIdempotent(t *testing.T) {
 }
 
 func TestApplyPatchPrunesBodiesForDeletedSessions(t *testing.T) {
-	snapshot := Snapshot{
+	snapshot := contracts.Snapshot{
 		Revision: 1,
-		Sessions: []Session{{ID: "kept"}, {ID: "deleted"}},
-		Messages: map[string][]Message{
+		Sessions: []contracts.Session{{ID: "kept"}, {ID: "deleted"}},
+		Messages: map[string][]contracts.Message{
 			"kept":    {{ID: "kept-message", SessionID: "kept"}},
 			"deleted": {{ID: "deleted-message", SessionID: "deleted"}},
 		},
 	}
-	sessions, err := json.Marshal([]Session{{ID: "kept"}})
+	sessions, err := json.Marshal([]contracts.Session{{ID: "kept"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A scoped messages projection omits bodies it no longer carries. The
-	// sessions domain is the authoritative deletion signal; omission alone
-	// cannot mean deletion because ordinary scope changes also omit bodies.
 	patch := PatchSet{Revision: 2, Domains: []DomainPatch{
-		{Domain: DomainSessions, Value: sessions},
-		{Domain: DomainMessages, Value: json.RawMessage(`{}`)},
+		{Domain: contracts.DomainSessions, Value: sessions},
+		{Domain: contracts.DomainMessages, Value: json.RawMessage(`{}`)},
 	}}
 	if _, err := ApplyPatch(&snapshot, patch); err != nil {
 		t.Fatal(err)
@@ -479,16 +452,16 @@ func TestApplyPatchPrunesBodiesForDeletedSessions(t *testing.T) {
 }
 
 func TestApplyPatchPrunesBodiesForRemovedSessionOp(t *testing.T) {
-	messages := map[string][]Message{
+	messages := map[string][]contracts.Message{
 		"kept":    {{ID: "kept-message", SessionID: "kept"}},
 		"deleted": {{ID: "deleted-message", SessionID: "deleted"}},
 	}
-	snapshot := Snapshot{
+	snapshot := contracts.Snapshot{
 		Revision: 1,
-		Sessions: []Session{{ID: "kept"}, {ID: "deleted"}},
+		Sessions: []contracts.Session{{ID: "kept"}, {ID: "deleted"}},
 		Messages: messages,
 	}
-	patch := PatchSet{Revision: 2, Ops: []PatchOp{{Domain: DomainSessions, Op: PatchOpRemove, ID: "deleted"}}}
+	patch := PatchSet{Revision: 2, Ops: []PatchOp{{Domain: contracts.DomainSessions, Op: PatchOpRemove, ID: "deleted"}}}
 	if _, err := ApplyPatch(&snapshot, patch); err != nil {
 		t.Fatal(err)
 	}
@@ -503,36 +476,34 @@ func TestApplyPatchPrunesBodiesForRemovedSessionOp(t *testing.T) {
 	}
 }
 
-// VerifyEntryOps 是站点自证增量的重放器：只有“事件前 + ops == 事件后”才允许发 ops。
-// 这里覆盖三种判定：精确重放相等、漏一条就不同、以及跨域/未知域被拒。
 func TestVerifyEntryOpsReplaysTheWholeDelta(t *testing.T) {
-	before := Snapshot{Files: []File{
+	before := contracts.Snapshot{Files: []contracts.File{
 		{ID: "a", ProjectID: "p", Path: "a.go", Name: "a.go", Version: 1},
 		{ID: "b", ProjectID: "p", Path: "b.go", Name: "b.go", Version: 1},
 	}}
-	beforeEncoded, known := DomainValue(before, DomainFiles)
+	beforeEncoded, known := DomainValue(before, contracts.DomainFiles)
 	if !known {
 		t.Fatal("the files domain is not readable")
 	}
-	after := Snapshot{Files: []File{
+	after := contracts.Snapshot{Files: []contracts.File{
 		{ID: "a", ProjectID: "p", Path: "a.go", Name: "a.go", Version: 2},
 		{ID: "c", ProjectID: "p", Path: "c.go", Name: "c.go", Version: 1},
 	}}
-	afterEncoded, _ := DomainValue(after, DomainFiles)
-	changed, err := json.Marshal(File{ID: "a", ProjectID: "p", Path: "a.go", Name: "a.go", Version: 2})
+	afterEncoded, _ := DomainValue(after, contracts.DomainFiles)
+	changed, err := json.Marshal(contracts.File{ID: "a", ProjectID: "p", Path: "a.go", Name: "a.go", Version: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
-	added, err := json.Marshal(File{ID: "c", ProjectID: "p", Path: "c.go", Name: "c.go", Version: 1})
+	added, err := json.Marshal(contracts.File{ID: "c", ProjectID: "p", Path: "c.go", Name: "c.go", Version: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ops := []PatchOp{
-		{Domain: DomainFiles, Op: PatchOpRemove, ID: "b"},
-		{Domain: DomainFiles, Op: PatchOpUpsert, ID: "a", Value: changed},
-		{Domain: DomainFiles, Op: PatchOpUpsert, ID: "c", Position: PatchPositionIndexPrefix + "1", Value: added},
+		{Domain: contracts.DomainFiles, Op: PatchOpRemove, ID: "b"},
+		{Domain: contracts.DomainFiles, Op: PatchOpUpsert, ID: "a", Value: changed},
+		{Domain: contracts.DomainFiles, Op: PatchOpUpsert, ID: "c", Position: PatchPositionIndexPrefix + "1", Value: added},
 	}
-	replayed, err := VerifyEntryOps(DomainFiles, beforeEncoded, ops)
+	replayed, err := VerifyEntryOps(contracts.DomainFiles, beforeEncoded, ops)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -540,39 +511,35 @@ func TestVerifyEntryOpsReplaysTheWholeDelta(t *testing.T) {
 		t.Fatalf("replay = %s, want %s", replayed, afterEncoded)
 	}
 
-	// 少一条 remove：重放留着 b，宿主已经没有它——这正是“证不出来”的样子。
-	if _, err := VerifyEntryOps(DomainFiles, beforeEncoded, ops[1:]); err != nil {
+	if _, err := VerifyEntryOps(contracts.DomainFiles, beforeEncoded, ops[1:]); err != nil {
 		t.Fatal(err)
-	} else if replayed, _ := VerifyEntryOps(DomainFiles, beforeEncoded, ops[1:]); string(replayed) == string(afterEncoded) {
+	} else if replayed, _ := VerifyEntryOps(contracts.DomainFiles, beforeEncoded, ops[1:]); string(replayed) == string(afterEncoded) {
 		t.Fatal("an ops list that drops the removal still replayed to the post-event section")
 	}
 
-	// 跨域与未知域、缺失的 before 都必须是错误：验证器不能替调用方猜。
-	if _, err := VerifyEntryOps(DomainFiles, beforeEncoded, []PatchOp{{Domain: DomainSessions, Op: PatchOpRemove, ID: "s"}}); !errors.Is(err, ErrPatchOpDomain) {
+	if _, err := VerifyEntryOps(contracts.DomainFiles, beforeEncoded, []PatchOp{{Domain: contracts.DomainSessions, Op: PatchOpRemove, ID: "s"}}); !errors.Is(err, ErrPatchOpDomain) {
 		t.Fatalf("cross-domain verification = %v, want ErrPatchOpDomain", err)
 	}
-	if _, err := VerifyEntryOps(PatchDomain("metrics2"), beforeEncoded, nil); !errors.Is(err, ErrUnknownDomain) {
+	if _, err := VerifyEntryOps(contracts.Domain("metrics2"), beforeEncoded, nil); !errors.Is(err, ErrUnknownDomain) {
 		t.Fatalf("unknown domain = %v, want ErrUnknownDomain", err)
 	}
-	if _, err := VerifyEntryOps(DomainFiles, nil, nil); err == nil {
+	if _, err := VerifyEntryOps(contracts.DomainFiles, nil, nil); err == nil {
 		t.Fatal("verification without a before value succeeded")
 	}
 }
 
-// 与移动端同一套拼写规则：remove 忽略 position、upsertMessage 认位置、index 只认纯数字。
 func TestPatchOpPositionParityWithTheClient(t *testing.T) {
-	base := func() Snapshot {
-		return Snapshot{Revision: 1, Sessions: []Session{{ID: "s_1"}, {ID: "s_2"}}}
+	base := func() contracts.Snapshot {
+		return contracts.Snapshot{Revision: 1, Sessions: []contracts.Session{{ID: "s_1"}, {ID: "s_2"}}}
 	}
-	// remove 带非法 position 不拒帧：删除不产生位置。
 	snapshot := base()
-	upsert, err := json.Marshal(Session{ID: "s_9"})
+	upsert, err := json.Marshal(contracts.Session{ID: "s_9"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	patch := PatchSet{Revision: 2, Ops: []PatchOp{
-		{Domain: DomainSessions, Op: PatchOpUpsert, ID: "s_9", Position: "head", Value: upsert},
-		{Domain: DomainSessions, Op: PatchOpRemove, ID: "s_2", Position: "middle"},
+		{Domain: contracts.DomainSessions, Op: PatchOpUpsert, ID: "s_9", Position: "head", Value: upsert},
+		{Domain: contracts.DomainSessions, Op: PatchOpRemove, ID: "s_2", Position: "middle"},
 	}}
 	if _, err := ApplyPatch(&snapshot, patch); err != nil {
 		t.Fatalf("remove must ignore position: %v", err)
@@ -581,14 +548,13 @@ func TestPatchOpPositionParityWithTheClient(t *testing.T) {
 		t.Fatalf("head upsert + remove = %+v", snapshot.Sessions)
 	}
 
-	// upsertMessage 的 head 必须生效。
-	messages := Snapshot{Revision: 1, Messages: map[string][]Message{"s_1": {{ID: "m_2"}}}}
-	value, err := json.Marshal(Message{ID: "m_1"})
+	messages := contracts.Snapshot{Revision: 1, Messages: map[string][]contracts.Message{"s_1": {{ID: "m_2"}}}}
+	value, err := json.Marshal(contracts.Message{ID: "m_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	messagePatch := PatchSet{Revision: 2, Ops: []PatchOp{
-		{Domain: DomainMessages, Op: PatchOpUpsertMessage, SessionID: "s_1", ID: "m_1", Position: "head", Value: value},
+		{Domain: contracts.DomainMessages, Op: PatchOpUpsertMessage, SessionID: "s_1", ID: "m_1", Position: "head", Value: value},
 	}}
 	if _, err := ApplyPatch(&messages, messagePatch); err != nil {
 		t.Fatal(err)
@@ -597,11 +563,10 @@ func TestPatchOpPositionParityWithTheClient(t *testing.T) {
 		t.Fatalf("upsertMessage head = %+v", got)
 	}
 
-	// index:+1 / index:-0 / index: 都拒帧，与 Dart 端一致。
 	for _, position := range []string{"index:+1", "index:-0", "index:", "HEAD"} {
 		snapshot := base()
 		bad := PatchSet{Revision: 2, Ops: []PatchOp{
-			{Domain: DomainSessions, Op: PatchOpUpsert, ID: "s_9", Position: position, Value: upsert},
+			{Domain: contracts.DomainSessions, Op: PatchOpUpsert, ID: "s_9", Position: position, Value: upsert},
 		}}
 		if _, err := ApplyPatch(&snapshot, bad); !errors.Is(err, ErrPatchOpPosition) {
 			t.Fatalf("position %q = %v, want ErrPatchOpPosition", position, err)

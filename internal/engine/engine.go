@@ -608,7 +608,7 @@ func (e *Engine) publishLocked(event contracts.Event) {
 		// never a snapshot plus a patch and never a partial patch.
 		if event.Message == nil && event.Kind != "message.delta" {
 			if domains := patchDomains(event.Kind); domains != nil {
-				owned.Update = contracts.SelectSections(e.snapshotProjectionLocked(scope...), domains)
+				owned.Update = e.projectSectionsLocked(domains, scope)
 			} else {
 				retain := e.subscriberCollectionRetention(subID)
 				snapshot := snapshotFor(scope, retain)

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/remote/wire"
 )
 
 // The mirror is the phone's whole business surface, so its tests are the ones
@@ -78,12 +79,12 @@ func TestMirrorAppliesSessionPatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	patch := contracts.PatchSet{
+	patch := wire.PatchSet{
 		Revision: 4,
 		Base:     3,
-		Domains:  []contracts.DomainPatch{{Domain: contracts.DomainSessions, Value: value}},
+		Domains:  []wire.DomainPatch{{Domain: contracts.DomainSessions, Value: value}},
 	}
-	changed, err := m.apply(contracts.Event{Kind: "session.updated", Revision: 4, Patch: &patch})
+	changed, err := m.apply(contracts.Event{Kind: "session.updated", Revision: 4, Update: &patch})
 	if err != nil || !changed {
 		t.Fatalf("patch frame: changed=%v err=%v", changed, err)
 	}
@@ -95,12 +96,12 @@ func TestMirrorAppliesSessionPatch(t *testing.T) {
 func TestMirrorUnknownDomainRejectsTheWholeFrame(t *testing.T) {
 	m := newMirror()
 	m.state = contracts.Snapshot{Sessions: []contracts.Session{{ID: "s1", Title: "Before"}}, Revision: 3}
-	patch := contracts.PatchSet{
+	patch := wire.PatchSet{
 		Revision: 4,
 		Base:     3,
-		Domains:  []contracts.DomainPatch{{Domain: contracts.PatchDomain("invented"), Value: json.RawMessage(`[]`)}},
+		Domains:  []wire.DomainPatch{{Domain: contracts.Domain("invented"), Value: json.RawMessage(`[]`)}},
 	}
-	_, err := m.apply(contracts.Event{Kind: "session.updated", Revision: 4, Patch: &patch})
+	_, err := m.apply(contracts.Event{Kind: "session.updated", Revision: 4, Update: &patch})
 	if err == nil {
 		t.Fatal("an unknown domain must be reported, not skipped")
 	}
@@ -267,7 +268,7 @@ func TestMirrorDropsPendingDeltaAfterAuthoritativeBody(t *testing.T) {
 // （docs/investigations/relay-only-2026-12-01/device.md §6.1）。
 func TestMirrorKeepsTranscriptWhenTheFrameCarriesNoBodies(t *testing.T) {
 	m := newMirror()
-	m.adoptShell(contracts.ShellSnapshot{
+	m.adoptShell(wire.ShellSnapshot{
 		Revision: 4,
 		Sessions: []contracts.Session{{ID: "s1", Title: "Books", ModelID: "gpt"}},
 		Messages: map[string][]contracts.Message{"s1": {reply("m1", "s1", "the library has three books")}},

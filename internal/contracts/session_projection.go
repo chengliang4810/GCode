@@ -14,7 +14,9 @@ func SessionProjection(source Snapshot, sessionIDs []string) Snapshot {
 			out.BackgroundTasks = append(out.BackgroundTasks, task)
 		}
 	}
-	out.Metrics = make(map[string]ConversationMetrics, len(source.Metrics))
+	if source.Metrics != nil {
+		out.Metrics = make(map[string]ConversationMetrics, len(source.Metrics))
+	}
 	for id, metrics := range source.Metrics {
 		if !slices.Contains(sessionIDs, id) {
 			metrics.Turns = nil
@@ -23,7 +25,9 @@ func SessionProjection(source Snapshot, sessionIDs []string) Snapshot {
 		out.Metrics[id] = metrics
 	}
 
-	out.Messages = make(map[string][]Message, len(sessionIDs))
+	if source.Messages != nil {
+		out.Messages = make(map[string][]Message, len(sessionIDs))
+	}
 	for _, id := range sessionIDs {
 		if messages, ok := source.Messages[id]; ok {
 			out.Messages[id] = messages

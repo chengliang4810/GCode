@@ -205,15 +205,6 @@ type Message struct {
 	FileChanges    []ReplyFileChange `json:"fileChanges,omitempty"`
 }
 
-func messageIndex(messages []Message, id string) int {
-	for i := range messages {
-		if messages[i].ID == id {
-			return i
-		}
-	}
-	return -1
-}
-
 // Block is a tagged union. Exactly the payload matching Kind is populated.
 type Block struct {
 	StartedAt  time.Time   `json:"startedAt,omitzero"`
@@ -550,18 +541,15 @@ type Event struct {
 	MessageID  string      `json:"messageId,omitempty"`
 	BlockKind  string      `json:"blockKind,omitempty"`
 	Update     StateUpdate `json:"-"`
-	// Patch 是元数据事件的类型化增量。设了 Patch 就不要再带 Snapshot：
-	// 一个事件只允许一种权威形状，客户端按帧种类选择应用路径。
-	Patch     *PatchSet `json:"patch,omitempty"`
-	EventID   string    `json:"eventId"`
-	Sequence  uint64    `json:"sequence"`
-	Revision  uint64    `json:"revision"`
-	Kind      string    `json:"kind"`
-	SessionID string    `json:"sessionId,omitempty"`
-	RunID     string    `json:"runId,omitempty"`
-	RequestID string    `json:"requestId,omitempty"`
-	Text      string    `json:"text,omitempty"`
-	Snapshot  *Snapshot `json:"snapshot,omitempty"`
+	EventID    string      `json:"eventId"`
+	Sequence   uint64      `json:"sequence"`
+	Revision   uint64      `json:"revision"`
+	Kind       string      `json:"kind"`
+	SessionID  string      `json:"sessionId,omitempty"`
+	RunID      string      `json:"runId,omitempty"`
+	RequestID  string      `json:"requestId,omitempty"`
+	Text       string      `json:"text,omitempty"`
+	Snapshot   *Snapshot   `json:"snapshot,omitempty"`
 	// FilesUnchanged makes this event's snapshot a partial projection: retain
 	// the subscriber's existing Files. Initial/recovery snapshots are complete.
 	FilesUnchanged          bool `json:"filesUnchanged,omitempty"`

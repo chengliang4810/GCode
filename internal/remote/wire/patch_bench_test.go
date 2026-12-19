@@ -1,9 +1,11 @@
-package contracts
+package wire
 
 import (
 	"encoding/json"
 	"fmt"
 	"testing"
+
+	"gcode/internal/contracts"
 )
 
 func BenchmarkApplyMessageBatch(b *testing.B) {
@@ -14,13 +16,13 @@ func BenchmarkApplyMessageBatch(b *testing.B) {
 		b.Run(fmt.Sprintf("messages=%d", count), func(b *testing.B) {
 			patch := PatchSet{Revision: source.Revision + 1}
 			for _, message := range list[history-count:] {
-				message.Blocks = []Block{{Kind: "text", Text: "revised"}}
+				message.Blocks = []contracts.Block{{Kind: "text", Text: "revised"}}
 				body, err := json.Marshal(message)
 				if err != nil {
 					b.Fatal(err)
 				}
 				patch.Ops = append(patch.Ops, PatchOp{
-					Domain: DomainMessages, Op: PatchOpUpsertMessage,
+					Domain: contracts.DomainMessages, Op: PatchOpUpsertMessage,
 					SessionID: message.SessionID, ID: message.ID, Value: body,
 				})
 			}

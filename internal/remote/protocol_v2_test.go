@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/remote/wire"
 )
 
 // RM4 的翻牌验收：协议常量 2、426 矩阵、外壳预算与尾部裁剪、正文分页与客户端往返。
@@ -110,7 +111,7 @@ func TestProtocolV2ShellSequenceCannotSkipConcurrentChanges(t *testing.T) {
 			if recorder.Code != http.StatusOK {
 				t.Fatalf("shell answered %d: %s", recorder.Code, recorder.Body.String())
 			}
-			shell := decodeBody[contracts.ShellSnapshot](t, recorder)
+			shell := decodeBody[wire.ShellSnapshot](t, recorder)
 			if shell.Sequence == 0 || shell.Sequence > shell.Revision {
 				t.Fatalf("sequence %d not covered by revision %d", shell.Sequence, shell.Revision)
 			}
@@ -240,18 +241,18 @@ func TestProtocolV2ShellStaysWithinBudgetAndReportsTruncatedTail(t *testing.T) {
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("shell answered %d: %s", recorder.Code, recorder.Body.String())
 	}
-	if recorder.Body.Len() > contracts.ShellSnapshotBytes {
-		t.Fatalf("shell = %d B, budget %d", recorder.Body.Len(), contracts.ShellSnapshotBytes)
+	if recorder.Body.Len() > wire.ShellSnapshotBytes {
+		t.Fatalf("shell = %d B, budget %d", recorder.Body.Len(), wire.ShellSnapshotBytes)
 	}
-	shell := decodeBody[contracts.ShellSnapshot](t, recorder)
+	shell := decodeBody[wire.ShellSnapshot](t, recorder)
 	if len(shell.Sessions) != 12 {
 		t.Fatalf("shell carries %d sessions, want all 12", len(shell.Sessions))
 	}
 	if !shell.TailTruncated {
-		t.Fatalf("a 12×40×400 B transcript fit %d tails inside %d B", shell.Tail, contracts.ShellSnapshotBytes)
+		t.Fatalf("a 12×40×400 B transcript fit %d tails inside %d B", shell.Tail, wire.ShellSnapshotBytes)
 	}
-	if shell.Tail < 1 || shell.Tail >= contracts.ShellTailMessages {
-		t.Fatalf("tail = %d, want 1…%d after trimming", shell.Tail, contracts.ShellTailMessages-1)
+	if shell.Tail < 1 || shell.Tail >= wire.ShellTailMessages {
+		t.Fatalf("tail = %d, want 1…%d after trimming", shell.Tail, wire.ShellTailMessages-1)
 	}
 	for id, messages := range shell.Messages {
 		if len(messages) != shell.Tail {
@@ -274,11 +275,11 @@ func TestProtocolV2ShellStaysWithinBudgetAndReportsTruncatedTail(t *testing.T) {
 			}
 		}
 	}
-	if len(shell.Lazy) != len(contracts.AllPatchDomains)-3 {
-		t.Fatalf("lazy lists %d domains, want %d", len(shell.Lazy), len(contracts.AllPatchDomains)-3)
+	if len(shell.Lazy) != len(contracts.AllDomains)-3 {
+		t.Fatalf("lazy lists %d domains, want %d", len(shell.Lazy), len(contracts.AllDomains)-3)
 	}
 	for _, domain := range shell.Lazy {
-		if recorder := host.call(ScopeRead, http.MethodGet, domainStatePath(contracts.PatchDomain(domain)), ""); recorder.Code != http.StatusOK {
+		if recorder := host.call(ScopeRead, http.MethodGet, domainStatePath(contracts.Domain(domain)), ""); recorder.Code != http.StatusOK {
 			t.Fatalf("lazy names %q but reading it answered %d", domain, recorder.Code)
 		}
 	}
@@ -301,12 +302,12 @@ func TestProtocolV2ShellKeepsShortTranscriptsWhole(t *testing.T) {
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("shell answered %d: %s", recorder.Code, recorder.Body.String())
 	}
-	shell := decodeBody[contracts.ShellSnapshot](t, recorder)
+	shell := decodeBody[wire.ShellSnapshot](t, recorder)
 	if shell.TailTruncated {
 		t.Fatalf("nothing was trimmed but tailTruncated is set (tail=%d)", shell.Tail)
 	}
-	if shell.Tail != contracts.ShellTailMessages {
-		t.Fatalf("tail = %d, want the full %d", shell.Tail, contracts.ShellTailMessages)
+	if shell.Tail != wire.ShellTailMessages {
+		t.Fatalf("tail = %d, want the full %d", shell.Tail, wire.ShellTailMessages)
 	}
 	if len(shell.Messages) != 12 {
 		t.Fatalf("shell carries %d conversations, want 12", len(shell.Messages))
@@ -374,7 +375,7 @@ func TestProtocolV2MessagePagesContinueFromAnchor(t *testing.T) {
 		if recorder.Code != http.StatusOK {
 			t.Fatalf("page %d answered %d: %s", pages, recorder.Code, recorder.Body.String())
 		}
-		page := decodeBody[contracts.MessagePage](t, recorder)
+		page := decodeBody[wire.MessagePage](t, recorder)
 		pages++
 		if page.SessionID != "s_00" || page.Revision != 901 || page.Sequence != 4242 {
 			t.Fatalf("page %d states %+v", pages, page)
@@ -439,7 +440,7 @@ func TestProtocolV2MessagePageRefusesBadRequests(t *testing.T) {
 		{"no session", "/v1/state/messages?limit=2", "invalid-request"},
 		{"two sessions", "/v1/state/messages?sessionId=s_00&sessionId=s_01&limit=2", "invalid-request"},
 		{"zero limit", "/v1/state/messages?sessionId=s_00&limit=0", "invalid-request"},
-		{"limit too large", "/v1/state/messages?sessionId=s_00&limit=" + strconv.Itoa(contracts.MessagePageLimit+1), "invalid-request"},
+		{"limit too large", "/v1/state/messages?sessionId=s_00&limit=" + strconv.Itoa(wire.MessagePageLimit+1), "invalid-request"},
 		{"limit not a number", "/v1/state/messages?sessionId=s_00&limit=abc", "invalid-request"},
 		{"anchor without limit", "/v1/state/messages?sessionId=s_00&after=m_00_001", "invalid-request"},
 	} {
@@ -458,7 +459,7 @@ func TestProtocolV2MessagePageRefusesBadRequests(t *testing.T) {
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("whole-domain read answered %d", recorder.Code)
 	}
-	reply := decodeBody[contracts.DomainValueReply](t, recorder)
+	reply := decodeBody[wire.DomainValueReply](t, recorder)
 	if reply.Domain != "messages" || len(reply.Value) == 0 {
 		t.Fatalf("whole-domain reply = %+v", reply)
 	}
@@ -469,9 +470,9 @@ func TestProtocolV2MessagePageRefusesBadRequests(t *testing.T) {
 func TestProtocolV2ClientReadsOversizedSingleMessageAndAdvancesAnchor(t *testing.T) {
 	t.Parallel()
 	core := newProtocolV2Core(1, 2, 1)
-	core.snapshot.Messages["s_00"][0].Blocks[0].Text = strings.Repeat("x", contracts.MessagePageBytes+8192)
+	core.snapshot.Messages["s_00"][0].Blocks[0].Text = strings.Repeat("x", wire.MessagePageBytes+8192)
 	messages := core.snapshot.Messages["s_00"]
-	expected, err := contracts.MessagePageOf(messages, "", 1, "s_00", core.snapshot.Revision, core.sequence)
+	expected, err := wire.MessagePageOf(messages, "", 1, "s_00", core.snapshot.Revision, core.sequence)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -479,8 +480,8 @@ func TestProtocolV2ClientReadsOversizedSingleMessageAndAdvancesAnchor(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(encoded) <= contracts.MessagePageBytes+4096 {
-		t.Fatalf("oversized page body = %d bytes, want more than old client limit %d", len(encoded), contracts.MessagePageBytes+4096)
+	if len(encoded) <= wire.MessagePageBytes+4096 {
+		t.Fatalf("oversized page body = %d bytes, want more than old client limit %d", len(encoded), wire.MessagePageBytes+4096)
 	}
 
 	devices, token := testPairedDevices(t, ScopeRead)
@@ -501,7 +502,7 @@ func TestProtocolV2ClientReadsOversizedSingleMessageAndAdvancesAnchor(t *testing
 		t.Fatal(err)
 	}
 	if len(first.Messages) != 1 || first.Messages[0].ID != "m_00_001" ||
-		len(first.Messages[0].Blocks[0].Text) <= contracts.MessagePageBytes+4096 ||
+		len(first.Messages[0].Blocks[0].Text) <= wire.MessagePageBytes+4096 ||
 		!first.HasMore || first.NextAfter != "m_00_001" {
 		t.Fatalf("first oversized page = %+v", first)
 	}

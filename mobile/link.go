@@ -16,6 +16,7 @@ import (
 	"gcode/internal/model"
 	"gcode/internal/relaydial"
 	"gcode/internal/remote"
+	"gcode/internal/remote/wire"
 	"gcode/internal/transcript"
 )
 
@@ -342,7 +343,7 @@ func (l *link) hydrate(sessionID string) error {
 		}
 		l.mu.Lock()
 		if l.client == client && l.streamVersion == version {
-			if err := l.mirror.adoptDomain(contracts.PatchDomain(reply.Domain), reply.Value); err != nil && firstErr == nil {
+			if err := l.mirror.adoptDomain(contracts.Domain(reply.Domain), reply.Value); err != nil && firstErr == nil {
 				firstErr = err
 			}
 		}
@@ -622,32 +623,32 @@ func (l *link) connectVia(ctx, lifetime context.Context, address string, open fu
 // firstScreen loads the conversation list before subscribing. If the list alone
 // exceeds the shell budget, read only the list and its groups. A full snapshot
 // can include much larger unrelated domains, such as automation history.
-func (l *link) firstScreen(ctx context.Context, client *remote.Client) (contracts.ShellSnapshot, error) {
+func (l *link) firstScreen(ctx context.Context, client *remote.Client) (wire.ShellSnapshot, error) {
 	shell, err := client.Shell(ctx)
 	if err == nil {
 		return shell, nil
 	}
-	if !errors.Is(err, contracts.ErrShellOverBudget) {
-		return contracts.ShellSnapshot{}, err
+	if !errors.Is(err, wire.ErrShellOverBudget) {
+		return wire.ShellSnapshot{}, err
 	}
 	sessions, err := client.State(ctx, string(contracts.DomainSessions))
 	if err != nil {
-		return contracts.ShellSnapshot{}, fmt.Errorf("read sessions: %w", err)
+		return wire.ShellSnapshot{}, fmt.Errorf("read sessions: %w", err)
 	}
 	groups, err := client.State(ctx, string(contracts.DomainSessionGroups))
 	if err != nil {
-		return contracts.ShellSnapshot{}, fmt.Errorf("read session groups: %w", err)
+		return wire.ShellSnapshot{}, fmt.Errorf("read session groups: %w", err)
 	}
-	shell = contracts.ShellSnapshot{
+	shell = wire.ShellSnapshot{
 		SchemaVersion: contracts.SchemaVersion,
 		Revision:      min(sessions.Revision, groups.Revision),
 		Sequence:      min(sessions.Sequence, groups.Sequence),
 	}
 	if err := json.Unmarshal(sessions.Value, &shell.Sessions); err != nil {
-		return contracts.ShellSnapshot{}, fmt.Errorf("decode sessions: %w", err)
+		return wire.ShellSnapshot{}, fmt.Errorf("decode sessions: %w", err)
 	}
 	if err := json.Unmarshal(groups.Value, &shell.SessionGroups); err != nil {
-		return contracts.ShellSnapshot{}, fmt.Errorf("decode session groups: %w", err)
+		return wire.ShellSnapshot{}, fmt.Errorf("decode session groups: %w", err)
 	}
 	return shell, nil
 }
