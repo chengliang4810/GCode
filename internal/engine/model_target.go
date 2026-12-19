@@ -61,6 +61,7 @@ func (e *Engine) bindModelLocked(provider model.Provider, selected model.Model) 
 		if err != nil {
 			return nil, fmt.Errorf("resolve model wire capture data directory: %w", err)
 		}
+		gateway.DiagnosticSecrets = e.diagnosticSecretsLocked()
 		gateway.WireCaptureDirectory = filepath.Join(directory, "model-wire")
 	}
 	return gateway, nil

@@ -1,9 +1,11 @@
 package model
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"gcode/internal/diagnostics"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,16 +13,22 @@ import (
 	"time"
 )
 
+const maxCaptureSize = 16 << 20
+
 type wireCapture struct {
 	dir      string
-	file     *os.File
+	buffer   bytes.Buffer
+	redactor diagnostics.Redactor
 	body     io.ReadCloser
 	complete bool
 	readErr  error
 	writeErr error
 }
 
-func startWireCapture(parent, id string, attempt int, request []byte) (*wireCapture, error) {
+func startWireCapture(parent, id string, attempt int, request []byte, redactor diagnostics.Redactor) (*wireCapture, error) {
+	if len(request) > maxCaptureSize {
+		return nil, errors.New("model request exceeds debug capture size limit")
+	}
 	if !filepath.IsAbs(parent) {
 		return nil, errors.New("capture directory must be an absolute path")
 	}
@@ -42,23 +50,27 @@ func startWireCapture(parent, id string, attempt int, request []byte) (*wireCapt
 		_ = os.Remove(dir)
 		return nil, fmt.Errorf("protect capture directory: %w", err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "request.json"), request, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "request.json"), redactor.JSON(request), 0600); err != nil {
 		_ = os.RemoveAll(dir)
 		return nil, err
 	}
-	return &wireCapture{dir: dir}, nil
+	return &wireCapture{dir: dir, redactor: redactor}, nil
 }
 
 func (c *wireCapture) wrap(body io.ReadCloser) io.ReadCloser {
 	c.body = body
-	c.file, c.writeErr = os.OpenFile(filepath.Join(c.dir, "response.body"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	return c
 }
 
 func (c *wireCapture) Read(p []byte) (int, error) {
 	n, err := c.body.Read(p)
 	if n > 0 && c.writeErr == nil {
-		_, c.writeErr = c.file.Write(p[:n])
+		if n > maxCaptureSize-c.buffer.Len() {
+			c.writeErr = errors.New("model response exceeds debug capture size limit")
+			c.buffer = bytes.Buffer{}
+		} else {
+			c.buffer.Write(p[:n])
+		}
 	}
 	if errors.Is(err, io.EOF) {
 		c.complete = true
@@ -82,9 +94,10 @@ func (c *wireCapture) drain() {
 }
 
 func (c *wireCapture) finish(status int, requestID string) error {
-	if c.file != nil {
-		c.writeErr = errors.Join(c.writeErr, c.file.Close())
+	if c.body != nil && c.writeErr == nil {
+		c.writeErr = os.WriteFile(filepath.Join(c.dir, "response.body"), c.redactor.Stream(c.buffer.Bytes()), 0600)
 	}
+	requestID = c.redactor.Text(requestID)
 	meta, err := json.Marshal(struct {
 		HTTPStatus       int    `json:"httpStatus"`
 		RequestID        string `json:"providerRequestId,omitempty"`

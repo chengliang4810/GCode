@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"gcode/internal/diagnostics"
 	"io"
 	"log/slog"
 	"net/http"
@@ -57,6 +58,7 @@ type adapter interface {
 type Gateway struct {
 	SingleAttempt        bool
 	WireCaptureDirectory string
+	DiagnosticSecrets    []string
 	http                 *http.Client
 	provider             Provider
 	target               adapterTarget
@@ -316,7 +318,7 @@ func (g *Gateway) streamAttempt(ctx context.Context, input Request, emit func(De
 	g.adapter.headers(req.Header, g.provider.APIKey)
 	var capture *wireCapture
 	if g.WireCaptureDirectory != "" {
-		capture, err = startWireCapture(g.WireCaptureDirectory, requestID, attempt, body)
+		capture, err = startWireCapture(g.WireCaptureDirectory, requestID, attempt, body, diagnostics.NewRedactor(append([]string{g.provider.APIKey}, g.DiagnosticSecrets...)...))
 		if err != nil {
 			slog.Warn("could not start model wire capture", "error", err)
 		} else {
