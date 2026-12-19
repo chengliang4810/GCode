@@ -8,6 +8,8 @@ import (
 // Navigation memory belongs to this window and is keyed by the paired
 // endpoint. It contains no copies of transcripts, file contents or credentials.
 type deviceNavigation struct {
+	outbox        []outgoing
+	outboxBusy    bool
 	conversations map[string]*conversationNavigation
 	resumeSession string
 	resumeDraft   bool
@@ -72,7 +74,11 @@ func (a *app) deviceNavigation() *deviceNavigation {
 }
 
 func (a *app) conversationNavigation(sessionID string) *conversationNavigation {
-	conversations := a.deviceNavigation().conversations
+	return a.deviceNavigation().conversationNavigation(sessionID)
+}
+
+func (n *deviceNavigation) conversationNavigation(sessionID string) *conversationNavigation {
+	conversations := n.conversations
 	view := conversations[sessionID]
 	if view == nil {
 		view = &conversationNavigation{}

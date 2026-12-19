@@ -34,7 +34,7 @@ func TestStoppingARunFromThePhoneSettlesItOnTheHost(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := phone.send(ctx, session.ID, "keep working until I stop you", session); err != nil {
+	if err := phone.sendRequest(ctx, contracts.SendRequest{SessionID: session.ID, RequestID: "mobile:stop", Text: "keep working until I stop you", ProjectID: session.ProjectID, DeviceID: session.DeviceID, Branch: session.Branch}); err != nil {
 		t.Fatalf("send through the relay: %v", err)
 	}
 	eventually(t, 10*time.Second, "the host to start the turn", func() bool {
@@ -184,10 +184,19 @@ func TestTranscriptOffersStopOnlyWhileTheHostRunsATurn(t *testing.T) {
 	}
 	a.conversationNavigation("s1").draftSignal().Set("Follow up")
 	tt.Frame()
-	if _, ok := tt.AccessByRole(ui.RoleButton, a.t("Send")); !ok {
-		t.Fatalf("the composer cannot queue a nonempty draft: %v", tt.Texts())
+	if _, ok := tt.AccessByRole(ui.RoleButton, a.t("Steer the running response")); !ok {
+		t.Fatalf("no steering action: %v", tt.Texts())
 	}
-
+	a.link.mirror.state.Settings.General.ActiveTurnSendBehavior = contracts.DeliveryFollowUp
+	a.hostProjectionChanged()
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleButton, a.t("Queue for the next turn")); !ok {
+		t.Fatalf("no queue action: %v", tt.Texts())
+	}
+	a.send()
+	if len(a.deviceNavigation().outbox) != 1 || a.deviceNavigation().outbox[0].send.Delivery != contracts.DeliveryFollowUp {
+		t.Fatalf("wrong pending delivery: %+v", a.deviceNavigation().outbox)
+	}
 	a.link.mirror.state.Runs[0].Status = contracts.RunStatusStopping
 	a.hostProjectionChanged()
 	tt.Frame()

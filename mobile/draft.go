@@ -71,7 +71,8 @@ func (a *app) draftPane(k tokens, back bool) {
 }
 
 func (a *app) sendDraft() {
-	draft := &a.deviceNavigation().newChat
+	device := a.deviceNavigation()
+	draft := &device.newChat
 	position := &draft.position
 	text := strings.TrimSpace(position.draftSignal().Peek())
 	if draft.submitting || position.pickingAttachments || text == "" && len(position.attachments) == 0 {
@@ -114,7 +115,7 @@ func (a *app) sendDraft() {
 		// as the stream is back; the draft stays in the outbox until then.
 		draft.submitting = false
 		position.clearComposer()
-		a.enqueueOutgoing(outgoing{address: a.deviceAddress, draft: true, send: request})
+		a.enqueueOutgoing(device, outgoing{draft: true, send: request})
 		return
 	}
 	a.deviceWork(func() {
@@ -134,7 +135,7 @@ func (a *app) sendDraft() {
 					// draft until the stream is back instead of asking the
 					// person to write it again.
 					position.clearComposer()
-					a.enqueueOutgoing(outgoing{address: a.deviceAddress, draft: true, send: request})
+					a.enqueueOutgoing(device, outgoing{draft: true, send: request})
 				}
 				return
 			}

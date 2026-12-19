@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -937,31 +936,16 @@ func (l *link) notify() {
 
 // send hands one message to the host. The host runs it: the phone submits a
 // command and returns, so closing the app does not cancel the turn.
-func (l *link) send(ctx context.Context, sessionID, text string, session contracts.Session, attachments ...contracts.Attachment) error {
+func (l *link) activeDelivery(sessionID string) string {
 	l.mu.Lock()
-	client := l.client
-	l.mu.Unlock()
-	if client == nil {
-		return fail("Not connected to a host.")
+	defer l.mu.Unlock()
+	switch activeRunStatus(l.mirror.state, sessionID) {
+	case contracts.RunStatusRunning, contracts.RunStatusStopping:
+		return l.mirror.state.Settings.General.ActiveDelivery()
 	}
-	command := contracts.SendMessage{
-
-		ProjectID: session.ProjectID,
-		Send: &contracts.SendRequest{
-			SessionID:   sessionID,
-			RequestID:   "mobile:" + rand.Text(),
-			Text:        text,
-			DeviceID:    session.DeviceID,
-			Branch:      session.Branch,
-			Attachments: attachments,
-		},
-	}
-	return command.Apply(ctx, client)
+	return ""
 }
 
-// sendRequest submits one prepared message, keeping the request id the caller
-// chose. The host treats a repeated id as the same submission, so a phone that
-// retries after a failed answer cannot produce the message twice.
 func (l *link) sendRequest(ctx context.Context, send contracts.SendRequest) error {
 	l.mu.Lock()
 	client := l.client

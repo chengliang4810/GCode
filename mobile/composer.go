@@ -127,12 +127,26 @@ func (a *app) conversationComposer(k tokens, position *conversationNavigation, s
 					return strings.TrimSpace(draft.Get()) != "" || len(position.attachments) != 0
 				}, func() {
 					// TODO(mygo 1.0): composerAction no longer takes a context: give the key to the element it makes with .Key
-					ui.DynamicOn(func() bool {
+					type action struct {
+						disabled bool
+						delivery string
+					}
+					ui.DynamicOn(func() action {
 						a.hostRevision.Get()
-						pending := locked()
-						return pending || position.pickingAttachments || position.sendingAttachments || a.currentComposerMetadata().missingModel
-					}, func(disabled bool) {
-						composerAction(k, a.t("Send"), "arrow-up", composerActionOptions{circle: true, disabled: disabled, action: a.send})
+						state := action{disabled: locked() || position.pickingAttachments || position.sendingAttachments || a.currentComposerMetadata().missingModel}
+						if !a.drafting {
+							state.delivery = a.link.activeDelivery(a.openSession)
+						}
+						return state
+					}, func(state action) {
+						label := "Send"
+						switch state.delivery {
+						case contracts.DeliverySteer:
+							label = "Steer the running response"
+						case contracts.DeliveryFollowUp:
+							label = "Queue for the next turn"
+						}
+						composerAction(k, a.t(label), "arrow-up", composerActionOptions{circle: true, disabled: state.disabled, action: a.send})
 					})
 				}, func() {
 					ui.DynamicOn(composerState, func(changes) {

@@ -103,10 +103,6 @@ type app struct {
 	relayPassword             string
 	inviteAddress, inviteName string
 	busy                      bool
-	// outbox holds messages written while the link was not live. They are sent
-	// in order once it is; a person should not have to press send again.
-	outbox     []outgoing
-	outboxBusy bool
 	// notice is the last error the user has to see. It stays until the next
 	// action, so a failed connection does not vanish on the next frame.
 	notice       string
@@ -539,6 +535,7 @@ func (a *app) send() {
 		return
 	}
 	l := a.link
+	device := a.deviceNavigation()
 	session, ok := l.session(a.openSession)
 	if !ok {
 		a.notice = a.t("This conversation is no longer on the host")
@@ -547,7 +544,7 @@ func (a *app) send() {
 	}
 	request := contracts.SendRequest{
 		SessionID: session.ID, RequestID: "mobile:" + rand.Text(), ProjectID: session.ProjectID,
-		Text: text, DeviceID: session.DeviceID, Branch: session.Branch, Attachments: attachments,
+		Text: text, Delivery: l.activeDelivery(session.ID), DeviceID: session.DeviceID, Branch: session.Branch, Attachments: attachments,
 	}
 	view.draftSignal().Set("")
 	view.attachments = nil
@@ -560,7 +557,7 @@ func (a *app) send() {
 		// already retrying, and the person should not have to send it again.
 		view.sendingAttachments = false
 		view.composerChanged()
-		a.enqueueOutgoing(outgoing{address: a.deviceAddress, send: request})
+		a.enqueueOutgoing(device, outgoing{send: request})
 		return
 	}
 	go func() {
@@ -586,7 +583,7 @@ func (a *app) send() {
 				}
 				// The link fell while the request was in flight. Hold the
 				// message so it leaves when the stream is back.
-				a.enqueueOutgoing(outgoing{address: a.deviceAddress, send: request})
+				a.enqueueOutgoing(device, outgoing{send: request})
 			}
 		})
 	}()
