@@ -166,27 +166,17 @@ func (s Server) Handler() (http.Handler, error) {
 			defer compressed.Close()
 			frames = compressed
 		}
-		// flushFrame pushes one frame through every buffer in front of the
-		// socket: the gzip writer compresses into its own block-sized buffer and
-		// the connection has its own, so both must be flushed or a frame waits
-		// for the next one to fill the buffer.
-		flushFrame := func() bool {
-			if compressed != nil {
-				if err := compressed.Flush(); err != nil {
-					return false
-				}
-			}
-			return controller.Flush() == nil
-		}
 		writeFrame := func(write func() error) bool {
-			_ = controller.SetWriteDeadline(time.Now().Add(15 * time.Second))
-			if write() != nil || !flushFrame() {
-				return false
-			}
-			// Keep the deadline scoped to this write. Once a connection's
-			// deadline expires, setting a later one may not revive it.
-			_ = controller.SetWriteDeadline(time.Time{})
-			return true
+			return writeAndFlushStream(controller, 15*time.Second, func() error {
+				if err := write(); err != nil {
+					return err
+				}
+				// The compression buffer must drain before the socket buffer.
+				if compressed != nil {
+					return compressed.Flush()
+				}
+				return nil
+			}) == nil
 		}
 		heartbeat := time.NewTicker(15 * time.Second)
 		defer heartbeat.Stop()

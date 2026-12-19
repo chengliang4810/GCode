@@ -26,10 +26,11 @@ import (
 )
 
 const (
-	resourceCatalogFile = "user-resources.json"
-	maxResourceText     = 256 << 10
-	maxSkillBytes       = 8 << 20
-	maxSkillFiles       = 256
+	resourceCatalogFile     = "user-resources.json"
+	maxResourceCatalogBytes = 16 << 20
+	maxResourceText         = 256 << 10
+	maxSkillBytes           = 8 << 20
+	maxSkillFiles           = 256
 )
 
 var resourceIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,50}$`)
@@ -59,11 +60,11 @@ func readResourceCatalog(root string) (userResourceCatalog, error) {
 		return catalog, err
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, 16<<20+1))
+	data, err := io.ReadAll(io.LimitReader(f, maxResourceCatalogBytes+1))
 	if err != nil {
 		return catalog, err
 	}
-	if len(data) > 16<<20 {
+	if len(data) > maxResourceCatalogBytes {
 		return catalog, errors.New("user resource catalog exceeds 16 MiB")
 	}
 	if err := json.Unmarshal(data, &catalog); err != nil {
@@ -480,8 +481,11 @@ func (e *Engine) resourceCommandLocked(command contracts.Command) error {
 	if len(next.Skills)+len(next.Commands)+len(next.MCP) > 500 {
 		return errors.New("at most 500 user resources are supported")
 	}
-	encoded, err := json.Marshal(next)
-	if err != nil || len(encoded) > 16<<20 {
+	encoded, err := json.MarshalIndent(next, "", "  ")
+	if err != nil {
+		return err
+	}
+	if len(encoded) > maxResourceCatalogBytes {
 		return errors.New("user resource catalog exceeds 16 MiB")
 	}
 	root := e.storage.ConfigDirectory()
@@ -496,7 +500,7 @@ func (e *Engine) resourceCommandLocked(command contracts.Command) error {
 			return err
 		}
 	}
-	if err := storage.WriteJSON(filepath.Join(root, resourceCatalogFile), next); err != nil {
+	if err := storage.WriteJSONBytes(filepath.Join(root, resourceCatalogFile), encoded); err != nil {
 		if finish != nil {
 			finish(false)
 		}

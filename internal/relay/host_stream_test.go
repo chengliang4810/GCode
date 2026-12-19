@@ -119,6 +119,30 @@ func TestClientReceiveOverflowReleasesRelayStream(t *testing.T) {
 	}
 }
 
+func TestClientReceiveQueueLimitsFrameCount(t *testing.T) {
+	f := newFixture(t, Limits{MaxStreamsPerDevice: 1})
+	host := f.dialHost(t)
+	client := f.dialClient(t)
+	accepted := acceptWithin(t, host)
+	stream, err := client.OpenStream()
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer := awaitAccepted(t, accepted)
+	_ = peer.SetReadDeadline(time.Now().Add(3 * time.Second))
+
+	for range MaxQueuedFrames + 1 {
+		stream.(*acceptedStream).deliver([]byte{'x'})
+	}
+	if _, err := peer.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
+		t.Fatalf("peer read = %v, want EOF after the frame budget is exceeded", err)
+	}
+	data, err := io.ReadAll(stream)
+	if !errors.Is(err, ErrStreamOverflow) || len(data) != MaxQueuedFrames {
+		t.Fatalf("drained %d bytes, err = %v; want %d bytes then overflow", len(data), err, MaxQueuedFrames)
+	}
+}
+
 // 两条并发流互不串包：宿主必须按 16 字节前缀把帧分给正确的流。
 func TestByteStreamsStaySeparate(t *testing.T) {
 	f := newFixture(t, Limits{})

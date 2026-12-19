@@ -451,7 +451,8 @@ func (s *acceptedStream) deliver(payload []byte) {
 		s.mu.Unlock()
 		return
 	}
-	if s.queuedBytes+len(payload) > hostStreamQueueBytes {
+	// Slice headers and allocations also consume memory for small frames.
+	if len(s.queue) >= MaxQueuedFrames || s.queuedBytes+len(payload) > hostStreamQueueBytes {
 		s.mu.Unlock()
 		s.abort(ErrStreamOverflow)
 		return
