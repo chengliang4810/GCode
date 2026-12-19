@@ -58,19 +58,15 @@ type backgroundTask struct {
 	err                      error
 }
 
-// RunToolSet gives an execution owner its own background task namespace. Cleanup
-// cancels and joins only processes started by this set; it is safe to repeat.
-// At most 64 tasks run concurrently; the latest 64 completed results remain queryable.
-func RunToolSet(ctx context.Context, options ...RunToolOptions) ([]Tool, func()) {
-	tools, cleanup, _ := RunToolSetWithTasks(ctx, options...)
-	return tools, cleanup
-}
-
 type BackgroundTasks interface {
 	List() []contracts.BackgroundTask
 	Stop(id string) error
 }
 
+// RunToolSetWithTasks gives an execution owner its own background task
+// namespace. Cleanup cancels and joins only processes started by this set; it
+// is safe to repeat. At most 64 tasks run concurrently; the latest 64
+// completed results remain queryable.
 func RunToolSetWithTasks(ctx context.Context, options ...RunToolOptions) ([]Tool, func(), BackgroundTasks) {
 	ownerCtx, cancel := context.WithCancel(ctx)
 	owner := &runTasks{ctx: ownerCtx, cancel: cancel, env: map[string]string{}, tasks: map[string]*backgroundTask{}}

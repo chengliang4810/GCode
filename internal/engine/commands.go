@@ -960,66 +960,25 @@ func (e *Engine) resetDeletedSubagentModelsLocked(modelKeys []string) {
 }
 
 // publishCommandChangedLocked publishes the one frame a dispatched command sends.
-// Each branch names the sections that command wrote, so subscribers get a typed
-// delta instead of the whole projection. sessionID is the event session: the
-// session the command touched, empty when the command is host-wide or touches
-// several rows. delta is the site-certified entry delta of that command (nil for
-// every command that has none): the settings branch folds the changed fields into
-// one patchSettings op and falls back to the whole section when the change is
-// outside the field vocabulary (see patchSettingsDeltaLocked).
-//
-// The default keeps the catch-all kind on purpose: those commands write sections
-// the patch vocabulary cannot express yet, so the only honest frame is the full
-// projection. patchSnapshotOnly carries that reason; the list is
-//   - project.create/rename/delete/files.refresh and session.project.reorder:
-//     Projects has no patch domain (and delete also rewrites Files);
-//   - provider.save/reorder/delete and providers.refresh/catalog.retry:
-//     customProviders has no patch domain;
-//   - file.open/save/create/rename/delete: the file command also rewrites the
-//     project row's FilesState;
-//   - session.storage.retry: the retry reloads a body, so Sessions, Messages
-//     and ContextUsage move together.
+// The command table owns which event kind the shared tail publishes and whether
+// that event carries the session ID; the settings event folds its verified field
+// delta into one patchSettings op (falling back to the whole section outside the
+// field vocabulary, see patchSettingsDeltaLocked). The catch-all state.changed
+// covers commands whose tail writes sections the patch vocabulary cannot express
+// (customProviders, a reloaded body, the project file state): see patchSnapshotOnly.
 func (e *Engine) publishCommandChangedLocked(kind, sessionID string, delta patchEntryDelta) {
-	switch kind {
-	case "session.create":
-		// A new conversation prepends one session row and its empty body. The
-		// row is named so the frame can carry that single entry with
-		// position:"head" (the host prepends, see newSessionLocked).
-		e.publishLocked(contracts.Event{Kind: "session.created", SessionID: sessionID})
-	case "session.sidechat", "session.fork":
-		// The copy carries the parent's body into the new session.
-		e.publishLocked(contracts.Event{Kind: "session.forked"})
-	case "session.update", "session.archive", "session.acknowledge":
-		// Each of these writes exactly one session row, so the frame can address
-		// that entry. Archiving also drops the session's queued rows, which is
-		// why the queue is named; "session.updated" is taken by the
-		// title/branch path (Sessions only).
-		e.publishLocked(contracts.Event{Kind: "session.edited", SessionID: sessionID})
-	case "session.reorder":
-		// 一条重排改写的是**每一行**的 GroupID/GroupOrder（session_reorder.go），
-		// 不是列表顺序：e.state.Sessions 的切片顺序一个下标都不动，所以
-		// `reorder` op（一次排列）与它对不上——把两条形状混进同一帧会让客户端
-		// 收到“顺序变了”和“顺序没变”两个相反的声明。这里保留整段 Sessions，
-		// 实测字节与证伪过程见 patch_ops_test.go 的
-		// TestPatchEntryOpsKeepTheRemainingFramesUnderR1 与
-		// TestPatchReorderCannotExpressTheSessionReorderBranch。
-		e.publishLocked(contracts.Event{Kind: "session.edited"})
-	case "session.delete":
-		e.publishLocked(contracts.Event{Kind: "session.deleted"})
-	case "group.create", "group.rename", "group.delete", "group.reorder":
-		// Deleting a group rewrites its members' group fields.
-		e.publishLocked(contracts.Event{Kind: "session.groups.changed"})
-	case "queue.remove", "queue.move", "queue.steer":
-		e.publishLocked(contracts.Event{Kind: "queue.changed"})
-	case "settings.update":
+	eventKind := contracts.CommandEvent(kind)
+	event := contracts.Event{Kind: eventKind}
+	if contracts.CommandEventSession(kind) {
+		event.SessionID = sessionID
+	}
+	if eventKind == "settings.changed" {
 		// 字段级增量：只带变了的字段（词表见 contracts.SettingsFieldPaths）；
 		// 词表之外的变化由编码器重放失败后自动退回整域。
-		e.publishWithEntryOpsLocked(contracts.Event{Kind: "settings.changed"}, delta)
-	case "device.rename":
-		e.publishLocked(contracts.Event{Kind: "device.changed"})
-	default:
-		e.publishLocked(contracts.Event{Kind: "state.changed"})
+		e.publishWithEntryOpsLocked(event, delta)
+		return
 	}
+	e.publishLocked(event)
 }
 
 // automationOwnsRunLocked reports whether a live automation attempt owns the

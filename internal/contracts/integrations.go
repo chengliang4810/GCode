@@ -1,8 +1,6 @@
 package contracts
 
 import (
-	"errors"
-	"strings"
 	"time"
 )
 
@@ -185,27 +183,6 @@ type IntegrationRequest struct {
 }
 
 func IsIntegrationCommand(kind string) bool {
-	switch kind {
-	case "provider.enable":
-		return true
-	case "providers.refresh", "provider.install", "provider.install.cancel", "provider.update", "provider.update.cancel", "provider.preference", "provider.accounts.refresh", "provider.account.switch", "provider.account.remove", "provider.login.start", "provider.login.submit", "provider.login.cancel", "provider.login.retry", "provider.login.poll", "provider.apiKey.save", "device.rename", "cloud.refresh", "cloud.enable", "cloud.delete", "cloud.retry", "cloud.github.start", "cloud.github.poll", "cloud.github.cancel", "cloud.github.disconnect", "cloud.authorize", "cloud.repositories.refresh", "cloud.repositories.choose", "cloud.usage", "billing.refresh", "billing.subscribe", "billing.buy", "billing.manage", "billing.checkout.poll", "billing.checkout.dismiss":
-		return true
-	}
-	return false
-}
-
-func (c Command) validateIntegration() error {
-	if c.Adjustment != nil || c.Send != nil || c.Settings != nil || c.Session != nil || c.TerminalSize != nil || c.ProjectCreate != nil {
-		return errors.New("unexpected payload for integration command")
-	}
-	if strings.HasPrefix(c.Kind, "provider.") && (c.Integration == nil || c.Kind != "provider.accounts.refresh" && c.Integration.ProviderID == "") {
-		return errors.New("provider is required")
-	}
-	if c.Kind == "device.rename" && (c.ID == "" || strings.TrimSpace(c.Name) == "") {
-		return errors.New("device and name are required")
-	}
-	if c.Kind == "billing.buy" && (c.Integration == nil || c.Integration.Packs < 1 || c.Integration.Packs > 20) {
-		return errors.New("credit packs must be between 1 and 20")
-	}
-	return nil
+	spec, ok := CommandSpecFor(kind)
+	return ok && spec.payload&payloadIntegration != 0
 }

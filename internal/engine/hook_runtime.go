@@ -6,17 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"gcode/internal/agent"
+	"gcode/internal/contracts"
+	"gcode/internal/mcp"
+	"gcode/internal/model"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
-
-	"gcode/internal/agent"
-	"gcode/internal/contracts"
-	"gcode/internal/mcp"
-	"gcode/internal/model"
 )
 
 type hookRuntimeOptions struct {
@@ -84,7 +83,7 @@ func hookRuntimeEvaluator(options hookRuntimeOptions, session contracts.Session)
 		request.System += " You are a verifier. Inspect actual evidence and run the relevant tests with the supplied tools. You cannot delegate, change permission modes, or ask the user. Keep changes limited to verification work; never invent verification."
 		tools := make([]agent.Tool, 0, len(options.Tools))
 		for _, tool := range options.Tools {
-			if !slices.Contains([]string{"Agent", "AskUserQuestion", "EnterPlanMode", "ExitPlanMode", "TaskStop", "TaskOutput", "LocalMemoryRecall", "VaultHttpFetch"}, tool.Definition().Name) {
+			if !slices.Contains([]string{"Agent", "AskUserQuestion", "TaskStop", "TaskOutput"}, tool.Definition().Name) {
 				tools = append(tools, tool)
 			}
 		}
@@ -490,4 +489,105 @@ func firstHookRuntimeText(texts ...string) string {
 		}
 	}
 	return ""
+}
+
+func (e *Engine) signalSubagentStarted(child *subagentExecution) {
+	if child == nil || child.started == nil {
+		return
+	}
+	child.startSignal.Do(func() { close(child.started) })
+}
+
+func (e *Engine) waitSubagentStarted(run *activeRun) {
+	if run != nil && run.subagent != nil && run.subagent.started != nil {
+		<-run.subagent.started
+	}
+}
+
+// Background delegation retains the parent's Start rules until this boundary
+// completes, then accepted background work continues on its own context.
+func (e *Engine) subagentStartHook(ctx context.Context, session contracts.Session, child *subagentExecution) (agent.HookResult, error) {
+	defer e.signalSubagentStarted(child)
+	if child == nil || child.startHook == nil {
+		return agent.HookResult{}, nil
+	}
+	startContext := child.startContext
+	if startContext == nil {
+		startContext = ctx
+	}
+	result, err := child.startHook(startContext, agent.HookInput{Event: contracts.HookSubagentStart, AgentID: session.ID, SubagentType: child.profile.ID})
+	if err != nil && child.background && startContext.Err() != nil && ctx.Err() == nil {
+		return agent.HookResult{}, nil
+	}
+	// The creation already succeeded; Start cannot reverse it.
+	result.Deny = false
+	if errors.Is(err, context.Canceled) && ctx.Err() != nil {
+		return result, ctx.Err()
+	}
+	return result, err
+}
+
+// Resource discovery and connections run on the compact worker, using the
+// configuration/profile snapshots taken before launching it.
+func (e *Engine) compactHookResources(ctx context.Context, session contracts.Session, root string, config map[string]map[string]string, profiles []contracts.SubagentProfile) (runtimeResources, []agent.Tool, func(), error) {
+	resources := runtimeResources{}
+	processEnv, err := e.processEnvironment(session.StorageRootID, session.ID)
+	if err != nil {
+		return resources, nil, func() {}, err
+	}
+	bundles, err := e.plugins.Bundles()
+	if err != nil {
+		return resources, nil, func() {}, err
+	}
+	resources, err = e.prepareRuntimeResources(root, session, bundles, config, profiles)
+	if err != nil {
+		return resources, nil, func() {}, err
+	}
+	userTools, closeUserTools, warnings, err := loadRunTools(ctx, root, session.CWD, processEnv)
+	resources.warnings = append(resources.warnings, warnings...)
+	if err != nil {
+		closeUserTools()
+		return resources, nil, func() {}, err
+	}
+	tools, err := e.sessionRuntimeTools(session, resources.envFile)
+	if err != nil {
+		closeUserTools()
+		return resources, nil, func() {}, err
+	}
+	for _, tool := range userTools {
+		if strings.HasPrefix(tool.Definition().Name, "mcp__") {
+			tools = append(tools, tool)
+		}
+	}
+	var clients []*mcp.Client
+	cleanup := func() {
+		for _, client := range clients {
+			_ = client.Close()
+		}
+		closeUserTools()
+	}
+	for _, config := range resources.mcp {
+		if !e.pluginComponentAvailable(config.componentID) {
+			continue
+		}
+		client, connectErr := connectMCP(ctx, mcpProcessEnvironment(config.Config, processEnv), session.CWD)
+		if connectErr != nil {
+			continue
+		}
+		remote, connectErr := client.Tools(ctx)
+		resources.warnings = append(resources.warnings, mcpDiscoveryWarnings(client)...)
+		if connectErr != nil {
+			_ = client.Close()
+			continue
+		}
+		clients = append(clients, client)
+		for _, tool := range remote {
+			tools = append(tools, e.pluginMCPTool(tool, config))
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		cleanup()
+		return resources, nil, func() {}, err
+	}
+	return resources, tools, cleanup, nil
 }

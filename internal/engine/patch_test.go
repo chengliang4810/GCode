@@ -194,13 +194,25 @@ func TestPatchKindCoverageSeesNewPublishSites(t *testing.T) {
 		"run.finished",
 		"automation.definitions.changed", "automation.due", "automation.runs.changed",
 		"catalog.changed", "run.stopping",
-		"session.created", "session.forked", "session.edited", "session.deleted",
-		"session.groups.changed", "settings.changed", "device.changed",
 		"terminal.changed", "user.resources.changed",
-		"state.changed",
 	} {
 		if !slices.Contains(found, kind) {
 			t.Fatalf("source scan missed %q, so a new site could escape the coverage gate", kind)
+		}
+	}
+	// 命令派发尾部的事件种类由命令表决定，不再有字面量站点；这里改查表本身，
+	// 确认这些种类仍会被命令事务发布。
+	emitted := map[string]bool{}
+	for _, spec := range contracts.CommandSpecs() {
+		emitted[contracts.CommandEvent(spec.Kind)] = true
+	}
+	for _, kind := range []string{
+		"session.created", "session.forked", "session.edited", "session.deleted",
+		"session.groups.changed", "queue.changed", "settings.changed", "device.changed",
+		"state.changed",
+	} {
+		if !emitted[kind] {
+			t.Fatalf("command table no longer publishes %q", kind)
 		}
 	}
 }

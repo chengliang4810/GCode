@@ -580,7 +580,7 @@ func (e *Engine) goalIdle(
 				e.settleGoalRunLocked(run.goal.sessionID, goal, verifyErr, now)
 			}
 			prefix := "Completion check error: "
-			if e.state.Settings.General.Language == "zh-CN" {
+			if e.chinese() {
 				prefix = "完成检查异常："
 			}
 			goal.Reason = prefix + goal.Reason

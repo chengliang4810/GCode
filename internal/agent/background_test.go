@@ -61,7 +61,7 @@ func TestRunBashDefinitionLeavesBaseSchemaImmutable(t *testing.T) {
 
 func TestBashRejectsMissingOrBlankDescription(t *testing.T) {
 	root := t.TempDir()
-	tools, cleanup := RunToolSet(t.Context())
+	tools, cleanup, _ := RunToolSetWithTasks(t.Context())
 	defer cleanup()
 
 	for _, raw := range []string{
@@ -78,7 +78,7 @@ func TestBashRejectsMissingOrBlankDescription(t *testing.T) {
 }
 
 func TestBackgroundTaskRunsAndCanBeRetrieved(t *testing.T) {
-	tools, cleanup := RunToolSet(t.Context())
+	tools, cleanup, _ := RunToolSetWithTasks(t.Context())
 	defer cleanup()
 	out := executeOwned(t, ownedTool(t, tools, "Bash"), map[string]any{"description": "Run test command", "command": "sleep 0.1; printf 'background result'; printf 'warning' >&2", "run_in_background": true})
 	id := out.Data.(map[string]any)["backgroundTaskId"].(string)
@@ -136,7 +136,7 @@ func TestBashForegroundTimeoutWithAutomaticBackgroundDisabled(t *testing.T) {
 func TestBackgroundTaskPreservesCompleteOutputBeyondMemoryLimit(t *testing.T) {
 	directory := t.TempDir()
 	path := filepath.Join(directory, "background-output.txt")
-	tools, cleanup := RunToolSet(t.Context(), RunToolOptions{
+	tools, cleanup, _ := RunToolSetWithTasks(t.Context(), RunToolOptions{
 		OpenOutput: func() (io.WriteCloser, string, error) {
 			file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 			return file, path, err
@@ -159,7 +159,7 @@ func TestBackgroundTaskPreservesCompleteOutputBeyondMemoryLimit(t *testing.T) {
 }
 
 func TestBackgroundOwnerAdmitsNewWorkAfterCompletedHistoryFills(t *testing.T) {
-	tools, cleanup := RunToolSet(t.Context())
+	tools, cleanup, _ := RunToolSetWithTasks(t.Context())
 	defer cleanup()
 	bash, output := ownedTool(t, tools, "Bash"), ownedTool(t, tools, "TaskOutput")
 	running := executeOwned(t, bash, map[string]any{"description": "Run test command", "command": "sleep 120", "run_in_background": true})
@@ -197,9 +197,9 @@ func TestBackgroundOwnerAdmitsNewWorkAfterCompletedHistoryFills(t *testing.T) {
 }
 
 func TestBackgroundTasksAreScopedAndCleanupStopsOnlyOwnedProcess(t *testing.T) {
-	tools, cleanup := RunToolSet(t.Context())
+	tools, cleanup, _ := RunToolSetWithTasks(t.Context())
 	defer cleanup()
-	other, otherCleanup := RunToolSet(t.Context())
+	other, otherCleanup, _ := RunToolSetWithTasks(t.Context())
 	defer otherCleanup()
 	started := executeOwned(t, ownedTool(t, tools, "Bash"), map[string]any{"description": "Run test command", "command": "printf started; sleep 30", "run_in_background": true})
 	id := started.Data.(map[string]any)["backgroundTaskId"].(string)
@@ -224,7 +224,7 @@ func TestBackgroundTasksAreScopedAndCleanupStopsOnlyOwnedProcess(t *testing.T) {
 }
 
 func TestBackgroundTaskStopAndNonblockingOutput(t *testing.T) {
-	tools, cleanup := RunToolSet(t.Context())
+	tools, cleanup, _ := RunToolSetWithTasks(t.Context())
 	defer cleanup()
 	started := executeOwned(t, ownedTool(t, tools, "Bash"), map[string]any{"description": "Run test command", "command": "sleep 30", "run_in_background": true})
 	id := started.Data.(map[string]any)["backgroundTaskId"].(string)
@@ -246,9 +246,9 @@ func TestBackgroundTaskStopAndNonblockingOutput(t *testing.T) {
 func TestBackgroundTaskOwnerCancellationDoesNotAffectAnotherOwner(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	tools, cleanup := RunToolSet(ctx)
+	tools, cleanup, _ := RunToolSetWithTasks(ctx)
 	defer cleanup()
-	other, otherCleanup := RunToolSet(t.Context())
+	other, otherCleanup, _ := RunToolSetWithTasks(t.Context())
 	defer otherCleanup()
 	first := executeOwned(t, ownedTool(t, tools, "Bash"), map[string]any{"description": "Run test command", "command": "sleep 30", "run_in_background": true})
 	second := executeOwned(t, ownedTool(t, other, "Bash"), map[string]any{"description": "Run test command", "command": "sleep 0.2; printf alive", "run_in_background": true})
@@ -293,7 +293,7 @@ func TestRunToolsSourceOnlyManagedSessionEnvFile(t *testing.T) {
 	if err := os.WriteFile(envFile, []byte("export GCODE_PLUGIN_SESSION_VALUE='session value'\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	tools, cleanup := RunToolSet(t.Context(), RunToolOptions{EnvFile: envFile, Env: map[string]string{"GCODE_PLUGIN_ARGUMENT": "argument"}})
+	tools, cleanup, _ := RunToolSetWithTasks(t.Context(), RunToolOptions{EnvFile: envFile, Env: map[string]string{"GCODE_PLUGIN_ARGUMENT": "argument"}})
 	defer cleanup()
 	out := executeOwned(t, ownedTool(t, tools, "Bash"), map[string]any{"description": "Run test command", "command": `printf '%s|%s' "$GCODE_PLUGIN_SESSION_VALUE" "$GCODE_PLUGIN_ARGUMENT"`})
 	if out.Text != "session value|argument" {

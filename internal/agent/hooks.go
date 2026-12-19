@@ -39,14 +39,8 @@ type HookInput struct {
 	Response            string              `json:"last_assistant_message,omitempty"`
 	StopHookActive      bool                `json:"stop_hook_active,omitempty"`
 	AgentTranscriptPath string              `json:"agent_transcript_path,omitempty"`
-	NotificationType    string              `json:"notification_type,omitempty"`
-	Message             string              `json:"message,omitempty"`
-	Title               string              `json:"title,omitempty"`
-	Reason              string              `json:"reason,omitempty"`
 	Trigger             string              `json:"trigger,omitempty"`
 	Command             string              `json:"command,omitempty"`
-	FromModel           string              `json:"from_model,omitempty"`
-	ToModel             string              `json:"to_model,omitempty"`
 	ErrorType           string              `json:"-"`
 	ErrorDetails        string              `json:"error_details,omitempty"`
 	TurnID              string              `json:"turn_id,omitempty"`
@@ -57,12 +51,6 @@ type HookInput struct {
 	ToolCalls           []HookToolCall      `json:"tool_calls,omitempty"`
 	CustomInstructions  *string             `json:"custom_instructions,omitempty"`
 	CompactSummary      string              `json:"compact_summary,omitempty"`
-	MCPServerName       string              `json:"mcp_server_name,omitempty"`
-	FilePath            string              `json:"file_path,omitempty"`
-	LoadReason          string              `json:"load_reason,omitempty"`
-	TaskID              string              `json:"task_id,omitempty"`
-	TaskSubject         string              `json:"task_subject,omitempty"`
-	TaskDescription     string              `json:"task_description,omitempty"`
 	RunID               string              `json:"-"`
 	ParentSessionID     string              `json:"-"`
 	UserInputID         string              `json:"-"`
@@ -124,13 +112,8 @@ type HookResult struct {
 	TerminalSequence     string
 	InitialUserMessage   string
 	SessionTitle         string
-	WatchPaths           []string
 	ReloadSkills         bool
 	DisplayContent       *string
-	Retry                bool
-	WorktreePath         string
-	Action               string
-	Content              json.RawMessage
 }
 
 type HookExecution struct {
@@ -301,17 +284,6 @@ func (h *HookRunner) enabled(rule contracts.HookRule) bool {
 	return rule.Enabled && (h.ruleAllowed == nil || h.ruleAllowed(rule))
 }
 
-func (h *HookRunner) HasEvent(event contracts.HookEvent) bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for _, rule := range h.rules {
-		if h.enabled(rule) && rule.Event == event && contracts.HookTypeSupported(event, rule.Type) {
-			return true
-		}
-	}
-	return false
-}
-
 // MatchesInput checks the same pure matcher/condition gates as Run, before an
 // owner prepares expensive transcript files for handlers that will be skipped.
 func (h *HookRunner) MatchesInput(input HookInput) bool {
@@ -324,13 +296,6 @@ func (h *HookRunner) MatchesInput(input HookInput) bool {
 		}
 	}
 	return false
-}
-
-type inlineHooksKey struct{}
-
-// WithInlineHooks makes all matching hooks part of the caller's checkpoint.
-func WithInlineHooks(ctx context.Context) context.Context {
-	return context.WithValue(ctx, inlineHooksKey{}, true)
 }
 
 func (h *HookRunner) Run(ctx context.Context, input HookInput) (HookResult, error) {
@@ -369,12 +334,6 @@ func (h *HookRunner) Run(ctx context.Context, input HookInput) (HookResult, erro
 			if skip {
 				continue
 			}
-		}
-		if ctx.Value(inlineHooksKey{}) != nil {
-			execution, fatal := h.execute(ctx, hookTimeout(rule), rule, input)
-			h.completeOnce(rule, execution)
-			outcomes[index] = outcome{execution.Result, fatal}
-			continue
 		}
 		if rule.Async || rule.AsyncRewake {
 			// Background hooks run on the host context so they outlive the turn,
@@ -478,29 +437,18 @@ func (h *HookRunner) WaitBackground() error {
 }
 
 func hookMatchValue(input HookInput) string {
-	switch input.Event {
-	case contracts.HookSessionStart, contracts.HookSetup, contracts.HookConfigChange, contracts.HookDirectoryAdded:
+	spec, _ := contracts.HookEventSpecFor(input.Event)
+	switch spec.MatchField {
+	case contracts.HookMatchSource:
 		return input.Source
-	case contracts.HookSessionEnd:
-		return input.Reason
-	case contracts.HookSubagentStart, contracts.HookSubagentStop:
+	case contracts.HookMatchSubagentType:
 		return input.SubagentType
-	case contracts.HookPreCompact, contracts.HookPostCompact:
+	case contracts.HookMatchTrigger:
 		return input.Trigger
-	case contracts.HookNotification:
-		return input.NotificationType
-	case contracts.HookPreModelSwitch, contracts.HookPostModelSwitch:
-		return input.ToModel
-	case contracts.HookStopFailure:
+	case contracts.HookMatchStopFailure:
 		return firstHookText(input.ErrorType, input.ToolError)
-	case contracts.HookInstructionsLoaded:
-		return input.LoadReason
-	case contracts.HookUserPromptExpansion:
+	case contracts.HookMatchCommand:
 		return input.Command
-	case contracts.HookElicitation, contracts.HookElicitationResult:
-		return input.MCPServerName
-	case contracts.HookFileChanged:
-		return input.FilePath
 	default:
 		return input.ToolName
 	}
@@ -541,21 +489,11 @@ func mergeHookResults(result, next HookResult) HookResult {
 	if next.SessionTitle != "" {
 		result.SessionTitle = next.SessionTitle
 	}
-	if next.WorktreePath != "" {
-		result.WorktreePath = next.WorktreePath
-	}
 	if next.DisplayContent != nil {
 		result.DisplayContent = next.DisplayContent
 	}
-	if next.Action != "" {
-		result.Action, result.Content = next.Action, slices.Clone(next.Content)
-	}
-	if next.WatchPaths != nil {
-		result.WatchPaths = slices.Clone(next.WatchPaths)
-	}
 	result.ReloadSkills = result.ReloadSkills || next.ReloadSkills
 	result.SuppressOutput = result.SuppressOutput || next.SuppressOutput
-	result.Retry = result.Retry || next.Retry
 	if next.TerminalSequence != "" {
 		result.TerminalSequence = next.TerminalSequence
 	}

@@ -1,11 +1,13 @@
 package engine
 
 import (
+	"context"
 	"errors"
+	"gcode/internal/applog"
+	"gcode/internal/storage"
 	"maps"
 	"slices"
-
-	"gcode/internal/storage"
+	"time"
 )
 
 // persistLocked requires mu on entry and returns with it still held. The
@@ -96,4 +98,34 @@ func (e *Engine) withStateUnlocked(readLive bool, commit func() error) error {
 		e.persistLiveRead = false
 	}()
 	return commit()
+}
+
+// Flush independently of model/tool output: a quiet tool must not leave the
+// preceding tool results pending until the next message arrives.
+func (e *Engine) flushRunningConversations(ctx context.Context) {
+	defer close(e.flushDone)
+	ticker := time.NewTicker(messagePersistInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			e.mu.Lock()
+			if !e.closed {
+				var dirty []string
+				for id := range e.runs {
+					if _, pending := e.sessionDirty[id]; pending {
+						dirty = append(dirty, id)
+					}
+				}
+				if len(dirty) > 0 {
+					if err := e.persistProgressLocked(dirty...); err != nil {
+						applog.Printf(applog.Storage, "", "flush running conversations: %v", err)
+					}
+				}
+			}
+			e.mu.Unlock()
+		}
+	}
 }

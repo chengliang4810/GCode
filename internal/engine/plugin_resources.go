@@ -3,10 +3,16 @@ package engine
 import (
 	"context"
 	"crypto/sha256"
+	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"gcode/internal/agent"
+	"gcode/internal/contracts"
+	"gcode/internal/mcp"
+	"gcode/internal/model"
+	"gcode/internal/plugins"
 	"maps"
 	"os"
 	"path/filepath"
@@ -16,12 +22,6 @@ import (
 	"strings"
 	"time"
 	"unicode"
-
-	"gcode/internal/agent"
-	"gcode/internal/contracts"
-	"gcode/internal/mcp"
-	"gcode/internal/model"
-	"gcode/internal/plugins"
 )
 
 type runtimeSkill struct {
@@ -1043,4 +1043,48 @@ func firstRuntimeText(values ...string) string {
 		}
 	}
 	return ""
+}
+
+//go:embed builtin_skills/*/SKILL.md
+var builtinSkillFiles embed.FS
+
+var builtinSkillNames = []string{"skill-creator", "plugin-creator", "agent-creator"}
+
+func (r *runtimeResources) loadBuiltinSkills() error {
+	for _, name := range builtinSkillNames {
+		source := "builtin_skills/" + name + "/SKILL.md"
+		data, err := builtinSkillFiles.ReadFile(source)
+		if err != nil {
+			return err
+		}
+		component, err := plugins.ParseMarkdownText(string(data), source)
+		if err != nil {
+			return fmt.Errorf("load built-in skill %s: %w", name, err)
+		}
+		component.Path = ""
+		r.skills[name] = runtimeSkill{name: name, component: component}
+	}
+	return nil
+}
+
+func (r *runtimeResources) addPluginInstructions(bundle plugins.Bundle, data, sessionID string, values map[string]string, secrets []string, budget *int) {
+	for _, instruction := range bundle.Instructions {
+		name := redactPluginConfigText(instruction.Name, secrets)
+		text, err := expandPluginText(instruction.Content, bundle, data, instruction.Path, sessionID, values, false)
+		if err != nil {
+			r.warnings = append(r.warnings, name+": "+redactPluginConfigText(err.Error(), secrets))
+			continue
+		}
+		text = strings.TrimSpace(redactPluginConfigText(text, secrets))
+		if text == "" {
+			continue
+		}
+		entry := fmt.Sprintf("\n\nPlugin instructions (%s)\n%s", name, text)
+		if len(entry) > *budget {
+			r.warnings = append(r.warnings, name+": plugin instruction size limit reached")
+			continue
+		}
+		r.pluginInstructions = append(r.pluginInstructions, entry)
+		*budget -= len(entry)
+	}
 }

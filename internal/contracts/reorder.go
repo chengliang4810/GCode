@@ -21,11 +21,8 @@ type ReorderInput struct {
 
 // IsReorderCommand reports whether kind carries only a ReorderInput payload.
 func IsReorderCommand(kind string) bool {
-	switch kind {
-	case "provider.reorder", "provider.models.reorder", "group.reorder", "session.reorder", "session.project.reorder", "queue.move":
-		return true
-	}
-	return false
+	spec, ok := CommandSpecFor(kind)
+	return ok && spec.payload&payloadReorder != 0
 }
 
 func (r ReorderInput) Validate(kind string) error {

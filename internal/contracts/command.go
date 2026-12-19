@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 
 	"gcode/internal/model"
 )
@@ -79,253 +78,32 @@ func copyPointer[T any](p *T) *T {
 }
 
 // Validate rejects ambiguous tagged payloads before any state is mutated.
+// Per-kind metadata (accepted payloads, validator, tail event and patch
+// domains) lives in commandSpecs.
 func (c Command) Validate() error {
-	if c.Automation != nil && c.Kind != "automation.save" {
-		return errors.New("automation payload does not match command")
+	spec, ok := CommandSpecFor(c.Kind)
+	if !ok {
+		return fmt.Errorf("unsupported command %q", c.Kind)
 	}
-	if strings.HasPrefix(c.Kind, "automation.") {
-		switch c.Kind {
-		case "automation.save":
-			if c.Automation == nil {
-				return errors.New("automation payload is required")
-			}
-			return nil
-		case "automation.run", "automation.toggle", "automation.delete":
-			if c.ID == "" {
-				return errors.New("automation ID is required")
-			}
-			return nil
-		default:
-			return errors.New("unknown automation command")
-		}
-	}
-
-	if c.QuestionAnswers != nil && (c.Kind != "request.answer" || c.Text != "") {
-		return errors.New("question answers require a request.answer command without a text payload")
-	}
-	if err := c.validatePlugins(); err != nil {
+	if err := c.validatePayloads(spec); err != nil {
 		return err
 	}
-	if strings.HasPrefix(c.Kind, "plugins.") {
-		return nil
-	}
-	isReorder := IsReorderCommand(c.Kind)
-	if c.Reorder != nil && !isReorder {
-		return errors.New("reorder payload does not match command")
-	}
-	if isReorder {
-		if c.Reorder == nil {
-			return errors.New("reorder payload is required")
-		}
-		if c.Resource != nil || c.Goal != nil || c.GoalEdit != nil || c.Provider != nil || c.ProjectCreate != nil ||
-			c.Integration != nil || c.Git != nil || c.Adjustment != nil ||
-			c.Settings != nil || c.Send != nil || c.Session != nil ||
-			c.TerminalSize != nil {
-			return errors.New("reorder command requires only its typed reorder payload")
-		}
-		return c.Reorder.Validate(c.Kind)
-	}
-	if err := c.validateResource(); err != nil {
-		return err
-	}
-	if strings.HasPrefix(c.Kind, "resource.") {
-		return nil
-	}
-	if c.Goal != nil && c.Kind != "goal.set" && c.Kind != "goal.replace" {
-		return errors.New("goal payload does not match command")
-	}
-	if c.GoalEdit != nil && c.Kind != "goal.edit" {
-		return errors.New("goal edit payload does not match command")
-	}
-	switch c.Kind {
-	case "goal.edit":
-		if c.SessionID == "" || c.ID == "" || c.GoalEdit == nil {
-			return errors.New("a session, goal ID and edit payload are required")
-		}
-		return c.GoalEdit.Validate()
-	case "goal.set", "goal.replace":
-		if c.SessionID == "" || c.Goal == nil {
-			return errors.New("a session and goal payload are required")
-		}
-		return c.Goal.Validate()
-	case "goal.pause", "goal.resume", "goal.clear":
-		if c.SessionID == "" || c.ID == "" {
-			return errors.New("a session and goal ID are required")
-		}
-		return nil
-	}
-	if c.Provider != nil && c.Kind != "provider.save" {
-		return errors.New("provider configuration does not match command")
-	}
-	switch c.Kind {
-	case "provider.save":
-		if c.Provider == nil {
-			return errors.New("provider configuration is required")
-		}
-		return c.Provider.Provider.Validate()
-	case "provider.delete", "provider.test", "provider.models.fetch":
-		if c.ID == "" {
-			return errors.New("provider ID is required")
-		}
-		return nil
-	case "storage.change":
-		if c.Path == "" {
-			return errors.New("data directory is required")
-		}
-		return nil
-	}
-	if c.RequestID != "" && c.Kind != "session.sidechat" && c.Kind != "session.branch" && c.Kind != "session.create" {
+	if c.RequestID != "" && !commandAllowsRequestID(spec) {
 		return errors.New("conversation request ID does not match command")
 	}
-	if c.Git != nil && !IsComposerGitCommand(c.Kind) {
-		return errors.New("git payload does not match command")
-	}
-	if IsComposerGitCommand(c.Kind) {
-		if c.Git == nil || c.Integration != nil || c.Send != nil || c.Session != nil || c.Settings != nil || c.ProjectCreate != nil || c.Adjustment != nil || c.TerminalSize != nil {
-			return errors.New("git command requires only its typed git payload")
-		}
-		return c.Git.Validate(c.Kind)
-	}
-	if c.Send != nil && c.Send.Checkout != nil {
-		if err := c.Send.Checkout.Validate(); err != nil {
-			return err
-		}
-	}
-	if c.Checkout != nil && c.Kind != "session.branch" {
-		return errors.New("checkout payload does not match command")
-	}
-	if c.ProjectCreate != nil && c.Kind != "project.create" {
-		return errors.New("project create payload does not match command")
-	}
-	if IsIntegrationCommand(c.Kind) {
-		return c.validateIntegration()
-	}
-	if c.Integration != nil {
-		return errors.New("integration payload does not match command")
-	}
-	if c.Adjustment != nil && c.Kind != "background.adjust" {
-		return errors.New("background adjustment does not match command")
-	}
-	if c.Send != nil && c.Kind != "message.send" {
-		return errors.New("send payload does not match command")
-	}
-	if s := c.Send; s != nil && s.ReplaceMessageID != "" &&
-		(s.SessionID == "" || s.RequestID == "" || s.Delivery != "" || s.Checkout != nil) {
-		return errors.New("message replacement requires an existing session and a new request")
-	}
-	if c.Settings != nil && c.Kind != "settings.update" {
-		return errors.New("settings payload does not match command")
-	}
-	if c.Session != nil && c.Kind != "session.update" {
-		return errors.New("session payload does not match command")
-	}
-	if c.TerminalSize != nil && c.Kind != "terminal.resize" {
-		return errors.New("terminal size payload does not match command")
-	}
-	switch c.Kind {
-	case "project.rename":
-		if c.ID == "" || strings.TrimSpace(c.Name) == "" {
-			return errors.New("project ID and name are required")
-		}
-		return nil
-	case "project.files.refresh", "project.delete":
-		if c.ID == "" {
-			return errors.New("project ID is required")
-		}
-		return nil
-	case "catalog.retry":
-		return nil
-	case "background.install":
-		if c.Path == "" {
-			return errors.New("image path is required")
-		}
-		return nil
-	case "background.remove":
-		return nil
-	case "background.adjust":
-		if c.Path == "" || c.Adjustment == nil {
-			return errors.New("current background and adjustment are required")
-		}
-		return nil
-	case "session.branch":
-		if c.SessionID == "" && c.ID == "" {
-			return errors.New("parent session ID is required")
-		}
-		if c.Checkout != nil {
-			if err := c.Checkout.Validate(); err != nil {
+	if c.Send != nil {
+		if c.Send.Checkout != nil {
+			if err := c.Send.Checkout.Validate(); err != nil {
 				return err
 			}
-			if c.Checkout.Kind != CheckoutNew {
-				return errors.New("a new conversation branch requires a new checkout")
-			}
 		}
-		return nil
-	case "session.sidechat":
-		if c.SessionID == "" && c.ID == "" {
-			return errors.New("parent session ID is required")
+		if s := c.Send; s.ReplaceMessageID != "" &&
+			(s.SessionID == "" || s.RequestID == "" || s.Delivery != "" || s.Checkout != nil) {
+			return errors.New("message replacement requires an existing session and a new request")
 		}
-		return nil
-	case "theme.analyze", "theme.import":
-		return nil
-	case "theme.select", "theme.remove", "theme.reload", "theme.duplicate":
-		if c.ID == "" {
-			return errors.New("theme ID is required")
-		}
-		return nil
-	case "message.send", "session.create", "project.create", "terminal.create", "cloud.toggle", "update.check", "file.create":
-		return nil
-	case "message.stop", "message.retry", "session.storage.retry", "session.acknowledge":
-		if c.SessionID == "" {
-			return errors.New("session ID is required")
-		}
-	case "task.stop":
-		if c.SessionID == "" || c.ID == "" {
-			return errors.New("session ID and task ID are required")
-		}
-	case "session.update":
-		if c.Session == nil || c.Session.ID == "" {
-			return errors.New("session payload with ID is required")
-		}
-	case "settings.update":
-		if c.Settings == nil {
-			return errors.New("settings payload is required")
-		}
-		if err := ValidateHookRules(c.Settings.Hooks); err != nil {
-			return err
-		}
-		if c.Settings.General.SubagentConcurrency < 0 {
-			return errors.New("subagent concurrency cannot be negative")
-		}
-		if err := ValidateWorktreeBranchPrefix(c.Settings.General.WorktreeBranchPrefix); err != nil {
-			return err
-		}
-		switch c.Settings.General.AutoArchiveAfter {
-		case "", "3d", "7d", "14d", "30d":
-		default:
-			return errors.New("invalid automatic archive interval")
-		}
-		return ValidateSubagentProfiles(c.Settings.Subagents)
-	case "attachment.release", "session.archive", "session.pin", "session.rename", "session.delete", "queue.remove", "queue.steer", "queue.send", "request.answer", "file.open", "file.save", "file.rename", "file.delete", "provider.toggle", "provider.connect", "device.toggle", "terminal.input", "terminal.close", "terminal.resize", "terminal.clear":
-		if c.ID == "" {
-			return errors.New("object ID is required")
-		}
-	case "group.create":
-		if strings.TrimSpace(c.Text) == "" {
-			return errors.New("group title is required")
-		}
-	case "group.rename":
-		if c.ID == "" {
-			return errors.New("group ID is required")
-		}
-		if strings.TrimSpace(c.Text) == "" {
-			return errors.New("group title is required")
-		}
-	case "group.delete":
-		if c.ID == "" {
-			return errors.New("group ID is required")
-		}
-	default:
-		return fmt.Errorf("unsupported command %q", c.Kind)
+	}
+	if spec.validate != nil {
+		return spec.validate(c)
 	}
 	return nil
 }

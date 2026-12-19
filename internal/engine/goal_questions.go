@@ -58,7 +58,7 @@ func (e *Engine) askGoalEffectQuestionLocked(sessionID string, goal *contracts.S
 			{Label: "Did not complete", Description: "The operation did not take effect. The goal can continue this step."},
 		},
 	}
-	if e.state.Settings.General.Language == "zh-CN" {
+	if e.chinese() {
 		page.Header = "工具结果"
 		page.Question = fmt.Sprintf("%s 在中断后没有可确认的结果。请核对实际状态，再确认结果。", subject)
 		page.Options = []contracts.QuestionOption{
