@@ -27,7 +27,7 @@ func TestActivitySummaryUsesInvocationIdentityAndUniqueEditedPaths(t *testing.T)
 }
 
 func TestTurnActivityExcludesFinalReplyAndOtherTurns(t *testing.T) {
-	messages := []Message{{TurnID: "a", Role: "user", Blocks: []Block{{Kind: "text", Text: "request"}}}, {TurnID: "a", Role: "assistant", Blocks: []Block{{ID: "r", Kind: "reasoning", Text: "thought"}, {ID: "n", Kind: "text", Text: "intermediate note"}, {ID: "t", Kind: "tool", Tool: &ToolCall{ID: "read", Kind: ToolReadFile}}, {ID: "reply", Kind: "text", Text: "Final answer"}}}, {TurnID: "b", Role: "assistant", Blocks: []Block{{Kind: "tool", Tool: &ToolCall{ID: "other", Kind: ToolExec}}}}}
+	messages := []*Message{{TurnID: "a", Role: "user", Blocks: []Block{{Kind: "text", Text: "request"}}}, {TurnID: "a", Role: "assistant", Blocks: []Block{{ID: "r", Kind: "reasoning", Text: "thought"}, {ID: "n", Kind: "text", Text: "intermediate note"}, {ID: "t", Kind: "tool", Tool: &ToolCall{ID: "read", Kind: ToolReadFile}}, {ID: "reply", Kind: "text", Text: "Final answer"}}}, {TurnID: "b", Role: "assistant", Blocks: []Block{{Kind: "tool", Tool: &ToolCall{ID: "other", Kind: ToolExec}}}}}
 	activity := TurnActivity(messages, "a")
 	if len(activity) != 3 {
 		t.Fatalf("working prefix includes final/foreign blocks: %+v", activity)

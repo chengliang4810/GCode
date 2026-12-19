@@ -10,86 +10,136 @@ import (
 	"gcode/internal/contracts"
 )
 
-// Own computes the metrics owned by one session. An empty turnID selects the
-// whole session, including maintenance requests; a non-empty turnID selects
-// only that turn. Runs are deliberately filtered by their own SessionID so
-// copied transcript text cannot charge the session that inherited it.
-func Own(
-	sessionID, turnID string,
-	messages []contracts.Message,
-	requests []contracts.ModelRequest,
-	runs []contracts.Run,
-) contracts.ExecutionMetrics {
-	var metrics contracts.ExecutionMetrics
-	modelIndexes := make(map[string]int)
-	recordedTurns := make(map[string]bool)
-	eligibleTurns := make(map[string]bool)
+type accumulator struct {
+	contracts.ExecutionMetrics
+	tools map[string]toolTiming
+}
 
-	for _, request := range requests {
-		if request.SessionID != sessionID || turnID != "" && request.TurnID != turnID {
+type turnMetrics struct {
+	accumulator
+	messages     []*contracts.Message
+	ran, replied bool
+}
+
+// Inherited messages have a different owner. Only execution records establish
+// which turns are billable here, including requests without a run.
+func Measure(sessionID string, messages []contracts.Message, requests []contracts.ModelRequest, runs []contracts.Run) (contracts.ExecutionMetrics, map[string]contracts.ExecutionMetrics) {
+	var total accumulator
+	turns := make(map[string]*turnMetrics, len(runs))
+	turn := func(id string) *turnMetrics {
+		if turns[id] == nil {
+			turns[id] = &turnMetrics{}
+		}
+		return turns[id]
+	}
+	for _, req := range requests {
+		if req.SessionID != sessionID {
 			continue
 		}
-		metrics.Totals.Add(request)
-		if request.DecodeDuration > 0 {
-			metrics.GenerationDuration += request.DecodeDuration
+		t := turn(req.TurnID)
+		if req.TurnID != "" && t.Turns == 0 {
+			t.Turns = 1
+			total.Turns++
 		}
-		recordedTurns[request.TurnID] = true
-		eligibleTurns[request.TurnID] = true
-
-		key := request.ProviderID + "\x00" + request.ProviderName + "\x00" + request.ModelID
-		index, exists := modelIndexes[key]
-		if !exists {
-			index = len(metrics.Models)
-			modelIndexes[key] = index
-			metrics.Models = append(metrics.Models, contracts.ModelMetrics{
-				ProviderID: request.ProviderID,
-				Provider:   request.ProviderName,
-				ModelID:    request.ModelID,
-			})
-		}
-		metrics.Models[index].Totals.Add(request)
+		t.addRequest(req)
+		total.addRequest(req)
 	}
-
-	turns := make(map[string]bool)
-	ownedRuns := make([]contracts.Run, 0, len(runs))
-	for _, run := range runs {
-		if run.SessionID != sessionID || turnID != "" && run.ID != turnID {
+	for _, r := range runs {
+		if r.SessionID != sessionID {
 			continue
 		}
-		ownedRuns = append(ownedRuns, run)
-		eligibleTurns[run.ID] = true
-		if span, ok := runSpan(run); ok {
-			metrics.Spans = append(metrics.Spans, span)
+		t := turn(r.ID)
+		t.ran = true
+		if span, ok := runSpan(r); ok {
+			t.Spans = append(t.Spans, span)
+			total.Spans = append(total.Spans, span)
 		}
 	}
-	for _, request := range requests {
-		if request.SessionID == sessionID && (turnID == "" || request.TurnID == turnID) && request.TurnID != "" {
-			turns[request.TurnID] = true
-		}
-	}
-	metrics.Turns = len(turns)
-	setWallFields(&metrics, metrics.Spans)
-
-	selectedMessages := selectMessages(sessionID, turnID, eligibleTurns, messages)
-	metrics.ToolDuration = toolDuration(selectedMessages)
-	metrics.Activity = activityFor(ownedRuns, selectedMessages, eligibleTurns)
-
-	unrecordedAssistant := make(map[string]bool)
-	for _, message := range selectedMessages {
-		if message.Role == "assistant" && message.ModelID != "" {
-			unrecordedAssistant[message.TurnID] = true
-		}
-	}
-	for _, run := range ownedRuns {
-		if recordedTurns[run.ID] {
+	for i := range messages {
+		m := &messages[i]
+		t := turns[m.TurnID]
+		if t == nil || m.SessionID != "" && m.SessionID != sessionID {
 			continue
 		}
-		if unrecordedAssistant[run.ID] {
-			metrics.Totals.Unrecorded = true
-			break
+		if m.Role == "assistant" {
+			t.replied = t.replied || m.ModelID != ""
+			if len(m.Blocks) > 0 {
+				t.messages = append(t.messages, m)
+			}
+		}
+		for j, b := range m.Blocks {
+			if b.Tool == nil {
+				continue
+			}
+			key := b.Tool.ID
+			if key == "" {
+				key = fmt.Sprintf("message:%s:%d:%d", m.ID, i, j)
+			}
+			total.addTool(key, b.Tool)
+			t.addTool(key, b.Tool)
 		}
 	}
-	return metrics
+	details := make(map[string]contracts.ExecutionMetrics, len(turns))
+	for id, t := range turns {
+		if t.ran && t.replied && t.Totals.Requests == 0 {
+			t.Totals.Unrecorded = true
+			total.Totals.Unrecorded = true
+		}
+		t.Activity = contracts.SummarizeActivity(contracts.TurnActivity(t.messages, id))
+		addActivity(&total.Activity, t.Activity)
+		if id != "" {
+			details[id] = t.finish()
+		}
+	}
+	own := total.finish()
+	if t := turns[""]; t != nil && t.ran {
+		details[""] = own
+	}
+	return own, details
+}
+
+func (a *accumulator) addRequest(req contracts.ModelRequest) {
+	a.Totals.Add(req)
+	if req.DecodeDuration > 0 {
+		a.GenerationDuration += req.DecodeDuration
+	}
+	for i, m := range a.Models {
+		if m.ProviderID == req.ProviderID && m.Provider == req.ProviderName && m.ModelID == req.ModelID {
+			a.Models[i].Totals.Add(req)
+			return
+		}
+	}
+	m := contracts.ModelMetrics{ProviderID: req.ProviderID, Provider: req.ProviderName, ModelID: req.ModelID}
+	m.Totals.Add(req)
+	a.Models = append(a.Models, m)
+}
+
+type toolTiming struct {
+	start, finished time.Time
+}
+
+func (a *accumulator) addTool(id string, tool *contracts.ToolCall) {
+	if a.tools == nil {
+		a.tools = make(map[string]toolTiming)
+	}
+	t := a.tools[id]
+	if !tool.StartedAt.IsZero() && (t.start.IsZero() || tool.StartedAt.Before(t.start)) {
+		t.start = tool.StartedAt
+	}
+	if tool.FinishedAt != nil {
+		t.finished = *tool.FinishedAt
+	}
+	a.tools[id] = t
+}
+
+func (a *accumulator) finish() contracts.ExecutionMetrics {
+	setWallFields(&a.ExecutionMetrics, a.Spans)
+	for _, t := range a.tools {
+		if !t.start.IsZero() && t.finished.After(t.start) {
+			a.ToolDuration += t.finished.Sub(t.start)
+		}
+	}
+	return a.ExecutionMetrics
 }
 
 // Merge combines an own view with delegated child views. Model/request and
@@ -131,25 +181,6 @@ func Merge(base contracts.ExecutionMetrics, children ...contracts.ExecutionMetri
 
 func modelKey(providerID, provider, modelID string) string {
 	return providerID + "\x00" + provider + "\x00" + modelID
-}
-
-func selectMessages(sessionID, turnID string, eligibleTurns map[string]bool, messages []contracts.Message) []contracts.Message {
-	selected := make([]contracts.Message, 0, len(messages))
-	for _, message := range messages {
-		if message.SessionID != "" && message.SessionID != sessionID {
-			continue
-		}
-		if turnID != "" {
-			if eligibleTurns[turnID] && message.TurnID == turnID {
-				selected = append(selected, message)
-			}
-			continue
-		}
-		if eligibleTurns[message.TurnID] {
-			selected = append(selected, message)
-		}
-	}
-	return selected
 }
 
 func runSpan(run contracts.Run) (contracts.ExecutionSpan, bool) {
@@ -266,69 +297,6 @@ func unionSpans(spans []contracts.ExecutionSpan) []contracts.ExecutionSpan {
 	return merged
 }
 
-type toolTiming struct {
-	start    time.Time
-	finished time.Time
-	closed   bool
-}
-
-func toolDuration(messages []contracts.Message) time.Duration {
-	tools := make(map[string]toolTiming)
-	for messageIndex, message := range messages {
-		for blockIndex, block := range message.Blocks {
-			if block.Tool == nil {
-				continue
-			}
-			tool := block.Tool
-			key := tool.ID
-			if key == "" {
-				key = fmt.Sprintf("message:%s:%d:%d", message.ID, messageIndex, blockIndex)
-			}
-			current := tools[key]
-			if current.start.IsZero() || !tool.StartedAt.IsZero() && tool.StartedAt.Before(current.start) {
-				if !tool.StartedAt.IsZero() {
-					current.start = tool.StartedAt
-				}
-			}
-			if tool.FinishedAt != nil {
-				current.finished = *tool.FinishedAt
-				current.closed = true
-			}
-			tools[key] = current
-		}
-	}
-	var total time.Duration
-	for _, tool := range tools {
-		if !tool.closed || tool.start.IsZero() {
-			continue
-		}
-		if duration := tool.finished.Sub(tool.start); duration > 0 {
-			total += duration
-		}
-	}
-	return total
-}
-
-func activityFor(runs []contracts.Run, messages []contracts.Message, eligibleTurns map[string]bool) contracts.ActivitySummary {
-	messagesByTurn := make(map[string][]contracts.Message)
-	for _, message := range messages {
-		messagesByTurn[message.TurnID] = append(messagesByTurn[message.TurnID], message)
-	}
-	var summary contracts.ActivitySummary
-	accountedTurns := make(map[string]bool)
-	for _, run := range runs {
-		accountedTurns[run.ID] = true
-		addActivity(&summary, contracts.SummarizeActivity(contracts.TurnActivity(messagesByTurn[run.ID], run.ID)))
-	}
-	for turnID := range eligibleTurns {
-		if accountedTurns[turnID] {
-			continue
-		}
-		addActivity(&summary, contracts.SummarizeActivity(contracts.TurnActivity(messagesByTurn[turnID], turnID)))
-	}
-	return summary
-}
-
 func addActivity(dst *contracts.ActivitySummary, src contracts.ActivitySummary) {
 	dst.ToolCalls += src.ToolCalls
 	dst.Commands += src.Commands
@@ -342,4 +310,5 @@ func addActivity(dst *contracts.ActivitySummary, src contracts.ActivitySummary) 
 	dst.Thoughts += src.Thoughts
 	dst.Notes += src.Notes
 	dst.Subagents += src.Subagents
+	dst.Hooks += src.Hooks
 }

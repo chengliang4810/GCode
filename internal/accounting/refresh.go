@@ -36,37 +36,7 @@ func Refresh(state *contracts.Snapshot, dirty []string) {
 			continue
 		}
 		if messages, loaded := state.Messages[id]; loaded {
-			requests, runs := requestsBySession[id], runsBySession[id]
-			own := Own(id, "", messages, requests, runs)
-			turns := make(map[string]contracts.ExecutionMetrics)
-			ids := make(map[string]bool)
-			messagesByTurn := make(map[string][]contracts.Message)
-			requestsByTurn := make(map[string][]contracts.ModelRequest)
-			runsByTurn := make(map[string][]contracts.Run)
-			for _, run := range runs {
-				ids[run.ID] = true
-				runsByTurn[run.ID] = append(runsByTurn[run.ID], run)
-			}
-			for _, request := range requests {
-				if request.TurnID != "" {
-					ids[request.TurnID] = true
-				}
-				requestsByTurn[request.TurnID] = append(requestsByTurn[request.TurnID], request)
-			}
-			for _, message := range messages {
-				if message.SessionID == "" || message.SessionID == id {
-					messagesByTurn[message.TurnID] = append(messagesByTurn[message.TurnID], message)
-				}
-			}
-			for turn := range ids {
-				// An empty run ID selects the whole session in Own, rather than
-				// an ordinary turn bucket. Preserve that contract for raw records.
-				if turn == "" {
-					turns[turn] = own
-					continue
-				}
-				turns[turn] = Own(id, turn, messagesByTurn[turn], requestsByTurn[turn], runsByTurn[turn])
-			}
+			own, turns := Measure(id, messages, requestsBySession[id], runsBySession[id])
 			state.Metrics[id] = contracts.ConversationMetrics{Own: own, OwnTurns: turns}
 		}
 		for {

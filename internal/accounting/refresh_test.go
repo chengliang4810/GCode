@@ -32,10 +32,10 @@ func TestRefreshTurnBucketsMatchIndependentOwnMetrics(t *testing.T) {
 			{ID: "one", SessionID: "other", StartedAt: start, FinishedAt: finishedAt(start, time.Hour), Status: "completed"},
 		},
 	}
-	wantOwn := Own("main", "", state.Messages["main"], state.ModelRequests, state.Runs)
+	wantOwn := measureScope("main", "", state.Messages["main"], state.ModelRequests, state.Runs)
 	wantTurns := make(map[string]contracts.ExecutionMetrics)
 	for _, turn := range []string{"one", "missing", "request-only"} {
-		wantTurns[turn] = Own("main", turn, state.Messages["main"], state.ModelRequests, state.Runs)
+		wantTurns[turn] = measureScope("main", turn, state.Messages["main"], state.ModelRequests, state.Runs)
 	}
 	Refresh(&state, []string{"main"})
 	got := state.Metrics["main"]

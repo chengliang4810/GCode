@@ -54,7 +54,7 @@ func TestOwnScopesTurnsMaintenanceAndModels(t *testing.T) {
 		{ID: "turn-1", SessionID: "other", Status: "completed", StartedAt: start, FinishedAt: finishedAt(start, time.Hour)},
 	}
 
-	turn := Own("main", "turn-1", messages, requests, runs)
+	turn := measureScope("main", "turn-1", messages, requests, runs)
 	if turn.Totals.Requests != 2 || turn.Totals.UnknownUsage != 1 || turn.Totals.Input != 10 || turn.Totals.Output != 6 {
 		t.Fatalf("turn totals = %+v", turn.Totals)
 	}
@@ -65,7 +65,7 @@ func TestOwnScopesTurnsMaintenanceAndModels(t *testing.T) {
 		t.Fatalf("turn models/wall = %+v", turn)
 	}
 
-	total := Own("main", "", messages, requests, runs)
+	total := measureScope("main", "", messages, requests, runs)
 	if total.Totals.Requests != 4 || total.Turns != 2 || total.GenerationDuration != 5*time.Second {
 		t.Fatalf("session totals = %+v", total)
 	}
@@ -84,17 +84,17 @@ func TestOwnUnrecordedRequiresOwnedRunAndAssistantModel(t *testing.T) {
 		{SessionID: "main", TurnID: "missing", Role: "assistant", ModelID: "p/m"},
 		{SessionID: "fork", TurnID: "missing", Role: "assistant", ModelID: "p/m"},
 	}
-	if got := Own("main", "", messages, nil, runs); !got.Totals.Unrecorded {
+	if got := measureScope("main", "", messages, nil, runs); !got.Totals.Unrecorded {
 		t.Fatal("owned run with assistant model text was not marked unrecorded")
 	}
-	if got := Own("fork", "", messages, nil, runs); got.Totals.Unrecorded || got.Totals.Requests != 0 {
+	if got := measureScope("fork", "", messages, nil, runs); got.Totals.Unrecorded || got.Totals.Requests != 0 {
 		t.Fatalf("copied text without owned run affected accounting: %+v", got)
 	}
-	if got := Own("fork", "missing", messages, nil, runs); got.ToolDuration != 0 || got.Activity != (contracts.ActivitySummary{}) {
+	if got := measureScope("fork", "missing", messages, nil, runs); got.ToolDuration != 0 || got.Activity != (contracts.ActivitySummary{}) {
 		t.Fatalf("turn-scoped copied text affected accounting: %+v", got)
 	}
 	withoutModel := []contracts.Message{{SessionID: "main", TurnID: "missing", Role: "assistant"}}
-	if got := Own("main", "", withoutModel, nil, runs); got.Totals.Unrecorded {
+	if got := measureScope("main", "", withoutModel, nil, runs); got.Totals.Unrecorded {
 		t.Fatal("assistant message without model identity was treated as missing accounting")
 	}
 }
@@ -106,7 +106,7 @@ func TestOwnKnownZeroUnknownAndActiveElapsed(t *testing.T) {
 		metricsRequest("main", "turn", "p", "Provider", "m", model.Usage{Known: true}, 0),
 		metricsRequest("main", "turn", "p", "Provider", "m", model.Usage{}, 0),
 	}
-	got := Own("main", "turn", nil, requests, []contracts.Run{run})
+	got := measureScope("main", "turn", nil, requests, []contracts.Run{run})
 	if !got.WallKnown || got.WallDuration != 0 {
 		t.Fatalf("active wall state = %+v", got)
 	}
@@ -120,19 +120,19 @@ func TestOwnKnownZeroUnknownAndActiveElapsed(t *testing.T) {
 
 func TestMergeUnionsParallelIntervalsAndKeepsBaseTurnsActivity(t *testing.T) {
 	start := time.Date(2026, 11, 12, 10, 0, 0, 0, time.UTC)
-	base := Own("main", "", []contracts.Message{{
+	base := measureScope("main", "", []contracts.Message{{
 		SessionID: "main", TurnID: "base-turn", Role: "assistant",
 		Blocks: []contracts.Block{{ID: "base-call", Kind: "tool", Tool: &contracts.ToolCall{ID: "base-call", Kind: contracts.ToolExec}}},
 	}},
 		[]contracts.ModelRequest{metricsRequest("main", "base-turn", "p", "Provider", "m", model.Usage{Known: true, OutputKnown: true, Output: 2}, time.Second)},
 		[]contracts.Run{{ID: "base-turn", SessionID: "main", Status: "completed", StartedAt: start, FinishedAt: finishedAt(start, 10*time.Second)}})
-	child := Own("child", "", []contracts.Message{{
+	child := measureScope("child", "", []contracts.Message{{
 		SessionID: "child", TurnID: "child-turn", Role: "assistant",
 		Blocks: []contracts.Block{{ID: "child-call", Kind: "tool", Tool: &contracts.ToolCall{ID: "child-call", Kind: contracts.ToolExec}}},
 	}},
 		[]contracts.ModelRequest{metricsRequest("child", "child-turn", "p", "Provider", "m", model.Usage{Known: true, OutputKnown: true, Output: 3}, 2*time.Second)},
 		[]contracts.Run{{ID: "child-turn", SessionID: "child", Status: "completed", StartedAt: start.Add(5 * time.Second), FinishedAt: finishedAt(start.Add(5*time.Second), 15*time.Second)}})
-	active := Own("active", "", nil,
+	active := measureScope("active", "", nil,
 		[]contracts.ModelRequest{metricsRequest("active", "active-turn", "q", "Other", "m2", model.Usage{Known: true, OutputKnown: true, Output: 4}, 3*time.Second)},
 		[]contracts.Run{{ID: "active-turn", SessionID: "active", Status: "running", StartedAt: start.Add(15 * time.Second)}})
 
@@ -173,5 +173,37 @@ func TestMergeSequentialActiveWallUnion(t *testing.T) {
 	}
 	if elapsed, known := merged.Elapsed(start.Add(20 * time.Second)); !known || elapsed != 18*time.Second {
 		t.Fatalf("sequential elapsed = %v, known=%v", elapsed, known)
+	}
+}
+
+func measureScope(sessionID, turnID string, messages []contracts.Message, requests []contracts.ModelRequest, runs []contracts.Run) contracts.ExecutionMetrics {
+	if turnID == "" {
+		own, _ := Measure(sessionID, messages, requests, runs)
+		return own
+	}
+	var selected []contracts.ModelRequest
+	for _, r := range requests {
+		if r.TurnID == turnID {
+			selected = append(selected, r)
+		}
+	}
+	var executions []contracts.Run
+	for _, r := range runs {
+		if r.ID == turnID {
+			executions = append(executions, r)
+		}
+	}
+	own, _ := Measure(sessionID, messages, selected, executions)
+	return own
+}
+
+func TestHookActivityIncludedWithoutCountingFinalText(t *testing.T) {
+	messages := []contracts.Message{
+		{Role: "assistant", TurnID: "one", Blocks: []contracts.Block{{Kind: "hook", Hook: &contracts.HookRecord{}}, {Kind: "text", Text: "reply"}}},
+		{Role: "assistant", TurnID: "two", Blocks: []contracts.Block{{Kind: "hook", Hook: &contracts.HookRecord{}}}},
+	}
+	all, turns := Measure("s", messages, nil, []contracts.Run{{SessionID: "s", ID: "one"}, {SessionID: "s", ID: "two"}})
+	if all.Activity.Hooks != 2 || all.Activity.Notes != 0 || turns["one"].Activity.Hooks != 1 || turns["two"].Activity.Hooks != 1 {
+		t.Fatalf("hook activity: %+v, %+v", all.Activity, turns)
 	}
 }

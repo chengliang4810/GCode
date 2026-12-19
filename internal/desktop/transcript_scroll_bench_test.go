@@ -192,7 +192,7 @@ func BenchmarkStoredConversationMetrics(b *testing.B) {
 	b.Run("recalculate", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			accounting.Own(record.Session.ID, "", record.Messages, record.ModelRequests, record.Runs)
+			accounting.Measure(record.Session.ID, record.Messages, record.ModelRequests, record.Runs)
 		}
 	})
 	b.Run("saved-projection", func(b *testing.B) {
