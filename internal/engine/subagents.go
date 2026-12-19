@@ -18,44 +18,6 @@ import (
 	"time"
 )
 
-func enabledSubagentProfiles(profiles []contracts.SubagentProfile) []contracts.SubagentProfile {
-	return contracts.EnabledSubagentProfiles(profiles)
-}
-
-func filterSubagentTools(tools []agent.Tool, profile contracts.SubagentProfile) []agent.Tool {
-	if len(profile.Tools) == 0 {
-		return slices.DeleteFunc(tools, func(tool agent.Tool) bool {
-			return deniedSubagentTool(profile.DisallowedTools, tool.Definition().Name)
-		})
-	}
-	return slices.DeleteFunc(tools, func(tool agent.Tool) bool {
-		name := tool.Definition().Name
-		return !matchesSubagentTool(profile.Tools, name) || deniedSubagentTool(profile.DisallowedTools, name)
-	})
-}
-
-func matchesSubagentTool(patterns []string, name string) bool {
-	for _, pattern := range patterns {
-		if match, _ := filepath.Match(pattern, name); match {
-			return true
-		}
-	}
-	return false
-}
-
-func deniedSubagentTool(patterns []string, name string) bool {
-	for _, pattern := range patterns {
-		// Never broaden access by dropping an argument-constrained denial.
-		if i := strings.IndexByte(pattern, '('); i >= 0 {
-			pattern = pattern[:i]
-		}
-		if match, _ := filepath.Match(pattern, name); match {
-			return true
-		}
-	}
-	return false
-}
-
 type subagentExecution struct {
 	startHook       func(context.Context, agent.HookInput) (agent.HookResult, error)
 	startContext    context.Context
@@ -148,10 +110,10 @@ func (e *Engine) delegate(ctx context.Context, parentID string, parent *activeRu
 				results[i] = fmt.Sprintf("Background subagent started. child_session_id: %s", c.id)
 				continue
 			}
-			<-c.run.done
-			results[i] = subagentResult(c.id, c.run.output, c.run.err)
-			if len(children) == 1 && c.run.err != nil {
-				return model.ToolOutput{Text: results[i]}, c.run.err
+			err := c.run.Wait()
+			results[i] = subagentResult(c.id, c.run.output, err)
+			if len(children) == 1 && err != nil {
+				return model.ToolOutput{Text: results[i]}, err
 			}
 		}
 		if err := ctx.Err(); err != nil {

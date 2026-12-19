@@ -114,7 +114,7 @@ func TestRunSourcePersistsOnlyTheObservedSession(t *testing.T) {
 	core.state.Projects = append(core.state.Projects, contracts.Project{ID: "project", Path: repository, Branch: "project-observation"})
 	other := newTestSession(t, core, "project", "Other conversation")
 	session := newTestSession(t, core, "project", "Observed conversation")
-	run := &activeRun{id: "observed-run", cancel: func() {}}
+	run := &activeRun{id: "observed-run", Execution: testExecution(t)}
 	core.runs[session.ID] = run
 	core.mu.Unlock()
 	if err := core.refreshRunSource(t.Context(), session, run, inspectRunSource); err != nil {

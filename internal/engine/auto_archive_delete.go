@@ -106,8 +106,7 @@ func (e *Engine) deleteConversationsLocked(ids []string, now time.Time) error {
 		job.owner = e.sessionTools[key]
 		delete(e.sessionTools, key)
 		e.enqueueSessionCleanupLocked(job)
-		delete(e.sessionHookOnce, key)
-		delete(e.sessionStarted, key)
+		delete(e.runtimes, key)
 	}
 	e.wg.Go(func() {
 		for id := range deleted {

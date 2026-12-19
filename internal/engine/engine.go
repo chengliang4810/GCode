@@ -31,20 +31,18 @@ type Options struct {
 }
 
 type activeRun struct {
+	*sessions.Execution
 	general contracts.GeneralSettings
 
 	reply          sessions.Reply
 	goalBudgetSeen bool
 	goalRevision   uint64 // revision delivered to the latest admitted model request; guarded by Engine.mu
 	hook           func(context.Context, agent.HookInput) (agent.HookResult, error)
-	cancel         context.CancelFunc
 	id             string
 	question       *sessions.Question
 	edits          map[string]editBefore
 	replyChanges   map[string]replyFileChange
 	compacting     bool
-	done           chan struct{}
-	err            error
 	output         string
 	outputFile     string
 	subagent       *subagentExecution
@@ -112,14 +110,10 @@ type Engine struct {
 	automationDone    chan struct{}
 	maintenanceDone   chan struct{}
 	flushDone         chan struct{}
-	sessionHookOnce   map[string]*agent.HookOnceState
-	// hookApprovals is this engine's memory of "always allow in this session"
-	// grants: host memory, never session data, and never shared with another
-	// engine in the same process.
-	sessionStarted map[string]bool
-	sessionTools   map[string]*sessionToolSet
-	projectScans   map[string]*projectScan
-	projectScanner func(context.Context, contracts.Project) ([]contracts.File, error)
+	runtimes          map[string]*sessions.Runtime
+	sessionTools      map[string]*sessionToolSet
+	projectScans      map[string]*projectScan
+	projectScanner    func(context.Context, contracts.Project) ([]contracts.File, error)
 	// background is canceled when the host closes; asynchronous hooks use it
 	// because they outlive the turn that started them.
 	background     context.Context
@@ -225,8 +219,7 @@ func Open(options Options) (*Engine, error) {
 	}
 	e.state.UserResources.GlobalAgents.Items = globalAgents
 	e.refreshUserResourcesLocked()
-	e.sessionHookOnce = map[string]*agent.HookOnceState{}
-	e.sessionStarted = map[string]bool{}
+	e.runtimes = make(map[string]*sessions.Runtime)
 	e.sessionTools = map[string]*sessionToolSet{}
 	e.mu.Lock()
 	err = e.persistLocked()
@@ -386,7 +379,7 @@ func (e *Engine) shutdown() error {
 		check.cancel()
 	}
 	for _, run := range e.runs {
-		run.cancel()
+		run.Stop()
 	}
 	for _, run := range e.naming {
 		run.cancel()
@@ -556,3 +549,12 @@ func (e *Engine) HostStatus(context.Context) (contracts.HostStatus, error) {
 
 // chinese reports whether host-authored conversation diagnostics use Chinese.
 func (e *Engine) chinese() bool { return e.state.Settings.General.Language == "zh-CN" }
+
+func (e *Engine) runtimeLocked(id string) *sessions.Runtime {
+	r := e.runtimes[id]
+	if r == nil {
+		r = &sessions.Runtime{}
+		e.runtimes[id] = r
+	}
+	return r
+}

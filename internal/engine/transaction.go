@@ -129,7 +129,7 @@ func (tx *mutation) commit(event contracts.Event) error {
 	for _, session := range e.state.Sessions {
 		if session.Archived {
 			if run := e.runs[session.ID]; run != nil {
-				run.cancel()
+				run.Stop()
 			}
 		}
 	}

@@ -4,13 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
-	sessions "gcode/internal/session"
-	"gcode/internal/session/progress"
 	"gcode/internal/session/queue"
-	"log"
 	"maps"
 	"os"
 	"slices"
@@ -296,11 +292,15 @@ func (e *Engine) startRunWithModelLocked(
 	if err != nil {
 		return err
 	}
-	runCtx, cancel := context.WithCancel(ctx)
+	runtime := e.runtimeLocked(session.ID)
+	runCtx, execution, err := runtime.Begin(ctx)
+	if err != nil {
+		return err
+	}
 	run := &activeRun{
-		general: config.Settings.General,
-		cancel:  cancel, id: contracts.NewID("run"),
-		done: make(chan struct{}), subagent: child,
+		general:   config.Settings.General,
+		Execution: execution, id: contracts.NewID("run"),
+		subagent:  child,
 		selection: contracts.ModelSelection{ModelID: session.ModelID, Reasoning: session.ReasoningLevel},
 		model:     target.model, providers: providers,
 	}
@@ -346,7 +346,7 @@ func (e *Engine) startRunWithModelLocked(
 		e.state.Runs = e.state.Runs[:priorRunCount]
 		e.transcripts[session.ID].History, e.transcripts[session.ID].Context = priorHistory, priorContext
 		e.sessionDirty = priorDirty
-		cancel()
+		run.Finish(err)
 		return err
 	}
 	if child == nil {
@@ -357,23 +357,6 @@ func (e *Engine) startRunWithModelLocked(
 	}
 	e.sessionLogf(session, "run.started run=%q request=%q", run.id, requestID)
 	e.publishLocked(contracts.Event{Kind: contracts.EventRunStarted, SessionID: session.ID, RunID: run.id, RequestID: requestID})
-	root := e.storage.ConfigDirectory()
-	hookRules := contracts.CloneHookRules(e.state.Settings.Hooks)
-	profileSnapshot := contracts.CloneSubagentProfiles(e.state.Settings.Subagents)
-	searchSettings := run.general.WebSearch
-	shell := run.general.Shell
-	if e.sessionHookOnce == nil {
-		e.sessionHookOnce = map[string]*agent.HookOnceState{}
-	}
-	if e.sessionStarted == nil {
-		e.sessionStarted = map[string]bool{}
-	}
-	if e.sessionHookOnce[session.ID] == nil {
-		e.sessionHookOnce[session.ID] = &agent.HookOnceState{}
-	}
-	onceState := e.sessionHookOnce[session.ID]
-	skipSessionStart := child != nil || e.sessionStarted[session.ID]
-	e.sessionStarted[session.ID] = true
 	hookSource := "startup"
 	for _, previous := range e.state.Runs[:priorRunCount] {
 		if previous.SessionID == session.ID {
@@ -382,250 +365,16 @@ func (e *Engine) startRunWithModelLocked(
 		}
 	}
 	session.Goal = session.Goal.Clone()
-	e.wg.Add(1)
-	go func() {
-		defer e.wg.Done()
-		defer cancel()
+	t := turn{
+		live:    sessionModel{core: e, target: target, sessionID: session.ID, run: run, trackReply: true},
+		session: session, requestID: requestID, environment: processEnv,
+		profiles: contracts.CloneSubagentProfiles(config.Settings.Subagents),
+		hooks:    contracts.CloneHookRules(config.Settings.Hooks), once: &runtime.HookOnce,
+		skipStart: child != nil || !runtime.FirstTurn(), source: hookSource,
+	}
+	e.wg.Go(func() {
 		defer e.signalSubagentStarted(child)
-		if err := e.refreshRunSource(runCtx, session, run, inspectRunSource); err != nil {
-			log.Printf("save conversation source context: %v", err)
-		}
-		liveModel := sessionModel{core: e, target: target, sessionID: session.ID, run: run, trackReply: true}
-		var bound agent.Model = liveModel
-		var auxiliary agent.Model = sessionModel{core: e, target: target, sessionID: session.ID, run: run}
-		resources, resourcesErr := e.prepareRuntimeResources(root, session, profileSnapshot)
-		hookRules = append(hookRules, resources.hooks...)
-		prompt := sessions.Prompt{Directory: session.CWD, Shell: shell, PlanMode: session.PlanMode, SideChat: session.SideChat, Skills: resources.instructions()}
-		if child != nil {
-			prompt.Child = &child.profile
-		}
-		if child == nil || !child.profile.SkipProjectInstructions {
-			prompt.Instructions = loadInstructions(root, session.CWD)
-		}
-		tools, toolErr := e.sessionRuntimeTools(session, resources.envFile)
-		remote, mcpWarnings, mcpErr := e.loadMCPTools(runCtx, root, session, processEnv)
-		remote, skipped := filterMCPToolsForProtocol(remote, target.provider.Protocol)
-		mcpWarnings = append(append(resources.warnings, mcpWarnings...), skipped...)
-		tools = append(tools, remote...)
-		toolErr = errors.Join(resourcesErr, toolErr, mcpErr)
-		prompt.Warnings = mcpWarnings
-		prompt.MCP = e.mcpSessions.Instructions(session.ID)
-		if searchSettings.Enabled {
-			tools = append(tools, agent.NewWebSearchTool(&agent.WebSearchConfig{Endpoint: searchSettings.Endpoint, Token: searchSettings.Token}))
-		}
-		if !session.PlanMode {
-			tools = append(tools, progress.Tool{})
-		}
-		if child == nil {
-			if !session.PlanMode {
-				tools = append(tools, e.goalTools(session.ID, run)...)
-			}
-			prompt.Delegates = enabledSubagentProfiles(resources.profiles)
-			if len(prompt.Delegates) > 0 {
-				tools = append(tools, e.delegationTool(session.ID, run, prompt.Delegates))
-			}
-		}
-		questionTool := agent.QuestionTool{Ask: func(ctx context.Context, pages []contracts.QuestionPage) ([]contracts.QuestionAnswer, error) {
-			return e.askQuestion(ctx, session.ID, run, pages)
-		}}
-		tools = append(tools, questionTool)
-		if child == nil {
-			tools = append(tools, e.readSessionTool(session.ID))
-		}
-		if child != nil {
-			tools = filterSubagentTools(tools, child.profile)
-		}
-		if prompt.ReadOnly() {
-			tools = slices.DeleteFunc(tools, func(t agent.Tool) bool {
-				name := t.Definition().Name
-				return name == "write" || name == "edit"
-			})
-		}
-		runErr := toolErr
-		_, invokeHook := e.runHookRunner(session, run, hookRules, hookRuntimeOptions{Protocol: target.provider.Protocol, Model: auxiliary, Tools: tools, Warnings: mcpWarnings, EnvFile: resources.envFile, OnceState: onceState})
-		e.mu.Lock()
-		run.hook = invokeHook
-		e.mu.Unlock()
-		startupStopped := false
-		if child != nil {
-			started, startErr := e.subagentStartHook(runCtx, session, child)
-			runErr = errors.Join(runErr, startErr)
-			startupStopped = started.Continue != nil && !*started.Continue
-			if startErr == nil && started.Context != "" {
-				contextMessages := []model.Message{{Role: "user", Text: "<system-reminder>\n" + started.Context + "\n</system-reminder>"}}
-				history = append(model.CloneMessages(contextMessages), history...)
-				e.mu.Lock()
-				e.transcripts[session.ID].Prepend(contextMessages[0])
-				runErr = errors.Join(runErr, e.persistLocked(session.ID))
-				e.mu.Unlock()
-			}
-		}
-		if runErr == nil && !startupStopped {
-			history, runErr = e.executionImages(session.StorageRootID, history)
-		}
-		if runErr == nil && !startupStopped {
-			runErr = agent.Run(runCtx, agent.Options{
-				ToolAllowed: func(name string) bool { return e.mcpSessions.Active(session.ID, name) },
-				Hook:        invokeHook, HookSource: hookSource, SkipSessionStart: skipSessionStart,
-				CommitPreparedInput: func(input model.Message) error {
-					e.mu.Lock()
-					defer e.mu.Unlock()
-					e.transcripts[session.ID].ReplaceInput(input)
-					return e.persistLocked(session.ID)
-				},
-				Model: bound,
-				PrepareRequest: func(ctx context.Context, req model.Request, overflow error) (model.Request, error) {
-					req.System = prompt.System(req.Tools)
-					return liveModel.prepareRequest(ctx, req, overflow)
-				},
-				Request: model.Request{History: history, Effort: session.ReasoningLevel},
-				CWD:     session.CWD, Tools: tools,
-				StoreToolOutput: func(ctx context.Context, text string) (string, error) {
-					return e.storeToolOutput(ctx, session, text)
-				},
-				Record: func(message model.Message) error {
-					e.mu.Lock()
-					defer e.mu.Unlock()
-					history, executionContext := e.transcripts[session.ID].History, e.transcripts[session.ID].Context
-					e.transcripts[session.ID].Append(message)
-					if message.Role == "user" && len(message.InputIDs) == 1 {
-						if err := e.commitSteeringLocked(session.ID, run, message); err != nil {
-							e.transcripts[session.ID].History, e.transcripts[session.ID].Context = history, executionContext
-							return err
-						}
-						return nil
-					}
-					if message.Role == "tool" || len(message.Calls) > 0 {
-						if err := e.persistLocked(session.ID); err != nil {
-							e.transcripts[session.ID].History, e.transcripts[session.ID].Context = history, executionContext
-							return fmt.Errorf("cannot persist tool execution: %w", err)
-						}
-						return nil
-					}
-					if message.UserInput {
-						run.sideChat = e.transcripts[session.ID].SideChatBoundary()
-					}
-					e.markSessionDirtyLocked(session.ID)
-					// Save nonterminal progress at a bounded cadence. Readers may
-					// inspect it during I/O; final settlement uses a read barrier.
-					if time.Since(run.lastPersist) < messagePersistInterval {
-						return nil
-					}
-					run.lastPersist = time.Now()
-					return e.persistProgressLocked(session.ID)
-				},
-				Pending: func() ([]model.Message, error) {
-					e.mu.Lock()
-					defer e.mu.Unlock()
-					return e.pendingInputsLocked(session.ID)
-				},
-				Idle: func(ctx context.Context, request model.Request) ([]model.Message, error) {
-					if child != nil {
-						return nil, nil
-					}
-					e.mu.Lock()
-					defer e.mu.Unlock()
-					return e.continueGoalLocked(run), ctx.Err()
-				},
-				Emit: func(event agent.Event) error {
-					return e.applyAgentEvent(session.ID, run.id, event)
-				},
-			})
-		}
-		if runErr != nil {
-			cancel()
-		}
-		e.mu.Lock()
-		run.output = sessions.FinalReply(e.transcripts[session.ID].History)
-		captured := run.replyChanges
-		run.replyChanges = nil
-		e.mu.Unlock()
-		fileChanges := summarizeReplyFiles(captured)
-		if child != nil && runErr == nil {
-			// Preserve accepted child results before publishing completion.
-			// File I/O stays outside the core lock, including after cancellation.
-			output, err := agent.PrepareOutput(
-				context.WithoutCancel(runCtx),
-				func(ctx context.Context, text string) (string, error) {
-					return e.storeToolOutput(ctx, session, text)
-				},
-				model.Message{Text: run.output},
-			)
-			if err != nil {
-				runErr = fmt.Errorf("cannot preserve subagent result: %w", err)
-			} else {
-				run.output, run.outputFile = output.Text, output.OutputFile
-			}
-		}
-		e.mu.Lock()
-		defer e.mu.Unlock()
-		defer e.evictIdleSessionsLocked()
-		if runErr == nil {
-			runErr = runCtx.Err()
-		}
-		if runErr == nil && session.PlanMode && child == nil {
-			runErr = e.capturePlanLocked(session, run.id)
-		}
-		if child == nil {
-			e.finishGoalTurnLocked(run, runErr)
-		}
-		result := sessions.Outcome{SessionID: session.ID, RunID: run.id, ReplyID: run.reply.ID, OutputFile: run.outputFile,
-			Changes: fileChanges, At: time.Now(), Err: runErr}
-		var attempt *contracts.AutomationRun
-		if record := result.Finish(&e.state); record != nil {
-			attempt = e.settleRunAutomationLocked(record)
-		}
-		delete(e.runs, session.ID)
-		if child != nil {
-			e.finishSubagentLocked(session, run, runErr)
-		}
-		e.refreshProjectFilesLocked(session.ProjectID)
-		queueChanged := runErr != nil && queue.RestoreFollowUps(e.state.Queue, session.ID)
-		persistErr := e.persistLocked(session.ID)
-		if persistErr != nil {
-			if child == nil {
-				e.finishGoalTurnLocked(run, persistErr)
-			}
-			runErr = errors.Join(runErr, fmt.Errorf("cannot save execution history: %w", persistErr))
-			for i := range e.state.Runs {
-				if e.state.Runs[i].ID == run.id {
-					e.state.Runs[i].Status = contracts.RunStatusFailed
-					e.state.Runs[i].FinishReason = contracts.FinishReasonError
-					e.state.Runs[i].Error = runErr.Error()
-				}
-			}
-			if index := e.sessionIndex(session.ID); index >= 0 {
-				e.state.Sessions[index].Status = contracts.Errored
-				e.state.Sessions[index].LastOutcome = "failed"
-			}
-			if child != nil {
-				e.finishSubagentLocked(session, run, runErr)
-			}
-			e.refreshStatisticsLocked()
-		}
-		if queueChanged || persistErr != nil && queue.RestoreFollowUps(e.state.Queue, session.ID) {
-			e.publishLocked(contracts.Event{Kind: contracts.EventQueueChanged, SessionID: session.ID, RunID: run.id})
-		}
-		e.publishAutomationSettlementLocked(attempt, persistErr)
-		run.err = runErr
-		if child != nil {
-			e.publishLocked(contracts.Event{Kind: contracts.EventSubagentFinished, SessionID: child.parentSessionID})
-			if persistErr == nil && child.background {
-				e.resumeAfterTaskLocked(child.parentSessionID, run.goal)
-			}
-		}
-		e.sessionLogf(session, "run.finished run=%q request=%q failed=%t canceled=%t persistence_failed=%t", run.id, requestID, runErr != nil && !errors.Is(runErr, context.Canceled), errors.Is(runErr, context.Canceled), persistErr != nil)
-		e.publishLocked(contracts.Event{Kind: contracts.EventRunFinished, SessionID: session.ID, RunID: run.id, RequestID: requestID})
-		close(run.done)
-		if runErr == nil && persistErr == nil && !e.closed && child == nil {
-			if _, err := e.handoffNextQueuedLocked(session.ID); err != nil {
-				if queue.RestoreFollowUps(e.state.Queue, session.ID) {
-					err = errors.Join(err, e.persistLocked(session.ID))
-				}
-				e.sessionLogf(session, "queue handoff failed: %v", err)
-				e.publishLocked(contracts.Event{Kind: contracts.EventQueueChanged, SessionID: session.ID, Text: err.Error()})
-			}
-		}
-	}()
+		t.finish(runCtx, t.execute(runCtx, history))
+	})
 	return nil
 }

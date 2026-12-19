@@ -12,10 +12,6 @@ import (
 	"gcode/internal/model"
 )
 
-func markTurnActive(core *Engine, sessionID string) {
-	core.runs[sessionID] = &activeRun{cancel: func() {}}
-}
-
 func addProgressMessage(core *Engine, sessionID, text string) {
 	core.transcripts[sessionID] = &sessions.Transcript{}
 	core.state.Messages[sessionID] = append(core.state.Messages[sessionID], contracts.Message{
@@ -58,7 +54,7 @@ func TestProgressPersistenceLeavesStatisticsFileUntouched(t *testing.T) {
 	}
 
 	core.mu.Lock()
-	markTurnActive(core, session.ID)
+	core.runs[session.ID] = &activeRun{Execution: testExecution(t)}
 	addProgressMessage(core, session.ID, "partial")
 	if err := core.persistProgressLocked(session.ID); err != nil {
 		delete(core.runs, session.ID)

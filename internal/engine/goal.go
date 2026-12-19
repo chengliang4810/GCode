@@ -38,7 +38,7 @@ func (e *Engine) pauseArchivedGoalLocked(session *contracts.Session) goalScope {
 func (e *Engine) stopGoalWorkLocked(scope goalScope) {
 	for _, run := range e.runs {
 		if run.goal == scope {
-			run.cancel()
+			run.Stop()
 		}
 	}
 	for _, owner := range e.sessionTools {

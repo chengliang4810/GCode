@@ -135,15 +135,16 @@ func TestSessionDeleteCleanupStopsOnlyOwnedBackgroundTasks(t *testing.T) {
 	otherStarted := callSessionTestTool(t, otherTools, "shell", map[string]any{"description": "Run test command", "command": "sleep 0.1; echo survived", "run_in_background": true})
 	otherID := otherStarted.Data.(map[string]any)["backgroundTaskId"].(string)
 	core.mu.Lock()
-	core.sessionHookOnce[deleted.ID], core.sessionHookOnce[other.ID] = &agent.HookOnceState{}, &agent.HookOnceState{}
-	core.sessionStarted[deleted.ID], core.sessionStarted[other.ID] = true, true
+	core.runtimeLocked(deleted.ID).FirstTurn()
+	otherRuntime := core.runtimeLocked(other.ID)
+	otherRuntime.FirstTurn()
 	core.mu.Unlock()
 	if err := core.DeleteSession(context.Background(), contracts.DeleteSession{ID: deleted.ID}); err != nil {
 		t.Fatal(err)
 	}
 	core.mu.Lock()
-	detached := core.sessionTools[deleted.ID] == nil && core.sessionHookOnce[deleted.ID] == nil && !core.sessionStarted[deleted.ID]
-	preserved := core.sessionTools[other.ID] != nil && core.sessionHookOnce[other.ID] != nil && core.sessionStarted[other.ID]
+	detached := core.sessionTools[deleted.ID] == nil && core.runtimes[deleted.ID] == nil
+	preserved := core.sessionTools[other.ID] != nil && core.runtimes[other.ID] == otherRuntime
 	core.mu.Unlock()
 	if !detached || !preserved {
 		t.Fatal("delete leaked ownership state or removed unrelated session state")
@@ -182,8 +183,8 @@ func TestSessionDeletePersistenceFailureKeepsBackgroundOwner(t *testing.T) {
 	started := callSessionTestTool(t, tools, "shell", map[string]any{"description": "Run test command", "command": "sleep 30", "run_in_background": true})
 	id := started.Data.(map[string]any)["backgroundTaskId"].(string)
 	core.mu.Lock()
-	core.sessionStarted[session.ID] = true
-	core.sessionHookOnce[session.ID] = &agent.HookOnceState{}
+	original := core.runtimeLocked(session.ID)
+	original.FirstTurn()
 	core.mu.Unlock()
 	path := filepath.Join(core.storage.ConfigDirectory(), "engine.json")
 	backup := path + ".test-backup"
@@ -207,7 +208,7 @@ func TestSessionDeletePersistenceFailureKeepsBackgroundOwner(t *testing.T) {
 	}
 	waitSessionCleanup(t, core)
 	core.mu.Lock()
-	kept := core.sessionIndex(session.ID) >= 0 && core.sessionTools[session.ID] != nil && core.sessionHookOnce[session.ID] != nil && core.sessionStarted[session.ID]
+	kept := core.sessionIndex(session.ID) >= 0 && core.sessionTools[session.ID] != nil && core.runtimes[session.ID] == original
 	core.mu.Unlock()
 	if !kept {
 		t.Fatal("failed delete discarded live session ownership")

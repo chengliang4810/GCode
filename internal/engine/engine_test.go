@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	sessions "gcode/internal/session"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -358,4 +359,15 @@ func waitIdle(t *testing.T, core *Engine, sessionIDs ...string) contracts.Snapsh
 			t.Fatalf("run did not finish: %v; runs=%+v sessions=%+v", ctx.Err(), last.Runs, last.Sessions)
 		}
 	}
+}
+
+func testExecution(t *testing.T) *sessions.Execution {
+	t.Helper()
+	var runtime sessions.Runtime
+	_, exec, err := runtime.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { exec.Finish(nil) })
+	return exec
 }

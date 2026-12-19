@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	sessions "gcode/internal/session"
 	"net/http"
 	"strings"
 	"sync"
@@ -99,9 +100,14 @@ func TestQueueActionsRespectExplicitSession(t *testing.T) {
 	other := core.state.Sessions[0].ID
 	now := time.Now()
 	core.state.Queue = []contracts.QueuedMessage{queuedRow(owner, "a", "A", now), queuedRow(owner, "b", "B", now)}
-	stopping, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	core.runs[owner] = &activeRun{cancel: cancel}
+	var runtime sessions.Runtime
+	stopping, execution, err := runtime.Begin(t.Context())
+	if err != nil {
+		core.mu.Unlock()
+		t.Fatal(err)
+	}
+	defer execution.Finish(nil)
+	core.runs[owner] = &activeRun{Execution: execution}
 	core.mu.Unlock()
 	for _, command := range []contracts.Operation{
 		contracts.RemoveQueuedMessage{ID: "a", SessionID: other},

@@ -45,8 +45,12 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 	if len(history) < 2 {
 		return errors.New("not enough history to compact")
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	run := &activeRun{general: config.Settings.General, id: contracts.NewID("run"), cancel: cancel, compacting: true, model: target.model, providers: providers,
+	runtime := e.runtimeLocked(sessionID)
+	ctx, execution, err := runtime.Begin(context.Background())
+	if err != nil {
+		return err
+	}
+	run := &activeRun{general: config.Settings.General, id: contracts.NewID("run"), Execution: execution, compacting: true, model: target.model, providers: providers,
 		selection: contracts.ModelSelection{ModelID: session.ModelID, Reasoning: session.ReasoningLevel}}
 	hookRules := contracts.CloneHookRules(e.state.Settings.Hooks)
 	profileSnapshot := contracts.CloneSubagentProfiles(e.state.Settings.Subagents)
@@ -54,13 +58,7 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 	priorSession := e.state.Sessions[index]
 	priorRunCount := len(e.state.Runs)
 	priorDirty := maps.Clone(e.sessionDirty)
-	if e.sessionHookOnce == nil {
-		e.sessionHookOnce = map[string]*agent.HookOnceState{}
-	}
-	if e.sessionHookOnce[sessionID] == nil {
-		e.sessionHookOnce[sessionID] = &agent.HookOnceState{}
-	}
-	onceState := e.sessionHookOnce[sessionID]
+	onceState := &runtime.HookOnce
 	e.runs[sessionID] = run
 	e.state.Sessions[index].Status = contracts.Working
 	e.state.Runs = append(e.state.Runs, contracts.Run{ID: run.id, SessionID: sessionID, RequestID: requestID, Status: "running", Compacting: true, StartedAt: time.Now()})
@@ -69,14 +67,13 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 		e.state.Sessions[index] = priorSession
 		e.state.Runs = e.state.Runs[:priorRunCount]
 		e.sessionDirty = priorDirty
-		cancel()
+		run.Finish(err)
 		return err
 	}
 	e.publishLocked(contracts.Event{Kind: contracts.EventRunStarted, SessionID: sessionID, RunID: run.id, RequestID: requestID})
 	e.wg.Add(1)
 	go func() {
 		defer e.wg.Done()
-		defer cancel()
 		bound := sessionModel{core: e, target: target, sessionID: session.ID, run: run}
 		resources, tools, err := e.compactHookResources(ctx, session, root, profileSnapshot)
 		hookRules = append(hookRules, resources.hooks...)
@@ -163,6 +160,7 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 		}
 		e.publishAutomationSettlementLocked(attempt, persistErr)
 		e.publishLocked(contracts.Event{Kind: contracts.EventRunFinished, SessionID: sessionID, RunID: run.id, RequestID: requestID})
+		run.Finish(errors.Join(err, persistErr))
 		handoffErr := persistErr
 		if handoffErr == nil && !e.closed && slices.ContainsFunc(e.state.Queue, func(message contracts.QueuedMessage) bool {
 			return message.SessionID == sessionID && message.Source == "hook" && strings.HasPrefix(message.ID, "hook-rewake-")

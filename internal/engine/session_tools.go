@@ -126,7 +126,7 @@ func (e *Engine) sessionTaskTool(parentID string, inner agent.Tool) agent.Tool {
 			session := e.state.Sessions[index]
 			status := session.LastOutcome
 			if child != nil {
-				child.cancel()
+				child.Stop()
 				status = "stopping"
 			}
 			e.mu.Unlock()
@@ -152,7 +152,7 @@ func (e *Engine) sessionTaskTool(parentID string, inner agent.Tool) agent.Tool {
 			select {
 			case <-ctx.Done():
 				return model.ToolOutput{}, ctx.Err()
-			case <-child.done:
+			case <-child.Done():
 			case <-timer.C:
 			}
 		}

@@ -195,7 +195,7 @@ func (e *Engine) editAutomationLocked(command contracts.EditAutomation) error {
 				if run := e.runs[r.SessionID]; run != nil && slices.ContainsFunc(e.state.Runs, func(record contracts.Run) bool {
 					return record.ID == run.id && record.RequestID == r.ID
 				}) {
-					run.cancel()
+					run.Stop()
 				}
 			}
 		}

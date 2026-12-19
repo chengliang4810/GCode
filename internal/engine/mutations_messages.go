@@ -70,7 +70,7 @@ func (e *Engine) StopMessage(ctx context.Context, command contracts.StopMessage)
 				// the lock keeps settlement from interleaving with the mark.
 				e.publishLocked(contracts.Event{Kind: contracts.EventRunStopping, SessionID: command.SessionID})
 			}
-			run.cancel()
+			run.Stop()
 		}
 		return nil
 	})

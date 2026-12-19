@@ -17,7 +17,7 @@ func TestRunningConversationFlushesWithoutAnotherMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := core.sessionRecords[session.ID]
-	core.runs[session.ID] = &activeRun{cancel: func() {}}
+	core.runs[session.ID] = &activeRun{Execution: testExecution(t)}
 	core.transcripts[session.ID].History = append(core.transcripts[session.ID].History, model.Message{Role: "user", Text: "pending while tool waits"})
 	core.markSessionDirtyLocked(session.ID)
 	core.mu.Unlock()
