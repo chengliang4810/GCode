@@ -29,7 +29,7 @@ func TestDesktopLocalAutomations(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -58,13 +58,13 @@ func TestDesktopLocalAutomations(t *testing.T) {
 			app.act("automation-name", "setValue", "Native scheduled review")
 			app.act("automation-prompt", "setValue", "Reply with Automation native proof")
 			app.act("automation-mode", "press", "")
-			pluginActLabel(app, scheduleLabel)
+			app.pressLabel(scheduleLabel)
 			app.capture("automation-form")
 			app.act("automation-save", "press", "")
 			runKey := app.awaitKeyPrefix("automation-run-")
 			app.act(runKey, "press", "")
 			app.await("completed automation persisted by real core", func() error {
-				state, err := readFixtureSnapshot(data)
+				state, err := readCommittedSnapshot(data)
 				if err != nil {
 					return err
 				}

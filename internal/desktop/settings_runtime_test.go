@@ -3,7 +3,7 @@ package desktop
 import (
 	"context"
 	"fmt"
-	"gcode/internal/assets"
+
 	"reflect"
 	"slices"
 	"testing"
@@ -12,35 +12,26 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/engine"
 	"gcode/internal/model"
-	"gcode/internal/storage"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func runtimeSettingsTestApp(t *testing.T) (*App, *engine.Engine) {
+func settingsTestApp(t *testing.T) (*App, *engine.Engine) {
 	t.Helper()
-	if err := assets.RegisterFonts(); err != nil {
-		t.Fatal(err)
-	}
-	store, err := storage.Open(storage.Options{Home: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	core, err := engine.Open(engine.Options{Storage: store})
-	if err != nil {
-		t.Fatal(err)
-	}
+	return settingsAppForCore(t, desktopCore(t))
+}
+
+func settingsAppForCore(t *testing.T, core *engine.Engine) (*App, *engine.Engine) {
+	t.Helper()
+	settings := desktopSnapshot(t, core).Settings
+	settings.General.Language = "en"
+	desktopExecute(t, core, contracts.Command{Kind: "settings.update", Settings: &settings})
 	app, err := New(core)
 	if err != nil {
-		core.Close()
 		t.Fatal(err)
 	}
 	t.Cleanup(app.Close)
-	app.state.Settings.General.Language = "en"
-	app.saveSettings()
-	if app.errorText != "" {
-		t.Fatal(app.errorText)
-	}
 	app.palette = design.Palette("gcode-dark", true)
 	return app, core
 }
@@ -91,11 +82,11 @@ func TestGeneralSettingsDoNotOfferCustomWorktreeStorage(t *testing.T) {
 	}
 }
 
-func TestGeneralSettingsWorktreeBranchPrefix(t *testing.T) {
+func TestWorktreeSettingsBranchPrefix(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprintf("dark-%t", dark), func(t *testing.T) {
 			app, backend := settingsTestApp(t)
-			app.section = "General"
+			app.section = "Worktrees"
 			app.palette = design.Palette("gcode-light", dark)
 			tt := ui.NewTester(func() {
 				c := ui.Current()
@@ -116,7 +107,7 @@ func TestGeneralSettingsWorktreeBranchPrefix(t *testing.T) {
 				if edit.input == "" {
 					tt.Key(0, ui.KeyBackspace)
 				}
-				if err := tt.Click("Choose Language"); err != nil {
+				if err := tt.Click("Choose Clean up unused worktrees after"); err != nil {
 					t.Fatal(err)
 				}
 				tt.Key(0, ui.KeyEscape)
@@ -164,15 +155,31 @@ func TestGeneralSettingsAutoArchive(t *testing.T) {
 			}
 			app.setConnectionInfo(contracts.ConnectionInfo{ActiveURL: "http://remote.test"})
 			tt.Frame()
-			if tt.HasText(title) {
-				t.Fatal("remote settings exposed the local auto-archive choice")
+			if !tt.HasText(title) {
+				t.Fatal("host retention settings missing on the remote page")
+			}
+			if err := tt.Click("Choose Delete archived chats after"); err != nil {
+				t.Fatal(err)
+			}
+			if err := tt.Click("30 days"); err != nil {
+				t.Fatal(err)
+			}
+			if got := desktopSnapshot(t, backend).Settings.General.AutoDeleteAfter; got != "" {
+				t.Fatalf("selected retention was saved before confirmation: %q", got)
+			}
+			if err := tt.Click("Save"); err != nil {
+				t.Fatal(err)
+			}
+			saved := desktopSnapshot(t, backend).Settings.General
+			if saved.AutoDeleteAfter != "30d" || saved.AutoArchiveAfter != "" {
+				t.Fatalf("archive and deletion intervals were not saved separately: %q / %q", saved.AutoArchiveAfter, saved.AutoDeleteAfter)
 			}
 		})
 	}
 }
 
 func TestCustomProviderModelsHaveIndependentCapabilities(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
+	app, core := settingsTestApp(t)
 	app.addCustomProvider()
 	app.runtimeUI.provider.Name = "User provider"
 	app.runtimeUI.provider.BaseURL = "https://example.com/v1"
@@ -269,16 +276,11 @@ func TestRuntimeComposerDefaultsAndUnavailableReasoning(t *testing.T) {
 	if tt.HasText("Max") || tt.HasText("Reasoning effort") {
 		t.Fatal("reasoning controls appeared for an unconfigured model")
 	}
-	app.state.Runtime = nil
-	app.modelID, app.reasoning = "user/first", ""
-	app.normalizeReasoning()
-	if app.reasoning != "High" {
-		t.Fatal("historical mock fixture default changed")
-	}
+
 }
 
 func TestRuntimeComposerSwitchSelectsFirstConfiguredLevel(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
+	app, core := settingsTestApp(t)
 	provider := model.Provider{ID: "user", Name: "My provider", Protocol: model.Responses, BaseURL: "https://example.com/v1", Models: []model.Model{
 		{ID: "first", ReasoningLevels: []string{"low", "high", "max"}},
 		{ID: "second", ReasoningLevels: []string{"high", "xhigh"}},
@@ -323,7 +325,7 @@ func TestRuntimeComposerSwitchSelectsFirstConfiguredLevel(t *testing.T) {
 }
 
 func TestModelPickerManagementEntryDoesNotSelectModel(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
+	app, core := settingsTestApp(t)
 	for _, id := range []string{"first", "second"} {
 		provider := model.Provider{ID: id, Name: id, Protocol: model.Chat, BaseURL: "http://127.0.0.1:1/v1",
 			Models: []model.Model{{ID: "folder/model"}}}
@@ -357,7 +359,7 @@ func TestModelPickerManagementEntryDoesNotSelectModel(t *testing.T) {
 }
 
 func TestUnconfiguredComposerOpensModelSettingsDirectly(t *testing.T) {
-	app, _ := runtimeSettingsTestApp(t)
+	app, _ := settingsTestApp(t)
 	app.navigate("chat")
 	tt := ui.NewTester(app.View, 900, 600)
 	if !tt.HasText("Configure models") || tt.HasText("No models configured") {

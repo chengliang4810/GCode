@@ -100,7 +100,7 @@ func TestRunSourceRefreshesFollowUpAndQueuedTaskFromActualCWD(t *testing.T) {
 	if !third.SourceContext.ObservedAt.After(second.SourceContext.ObservedAt) {
 		t.Fatal("queued task kept the preceding task's observation")
 	}
-	finished := waitIdle(t, core, first.ID)
+	finished := waitQueueDone(t, core, first.ID)
 	if len(finished.Runs) != 3 || len(finished.Queue) != 0 {
 		t.Fatalf("follow-up/queued execution did not settle: runs=%+v queue=%+v", finished.Runs, finished.Queue)
 	}

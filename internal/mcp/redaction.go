@@ -136,3 +136,5 @@ func argumentSecrets(args []string) []string {
 	}
 	return secrets
 }
+
+func (c Config) Secrets() []string { return configuredSecrets(c) }

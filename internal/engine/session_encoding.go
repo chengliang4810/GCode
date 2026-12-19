@@ -1,20 +1,33 @@
 package engine
 
 import (
-	"bufio"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"io"
+	"fmt"
 	"reflect"
 	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/session/tree"
+	"gcode/internal/storage"
 )
 
-// Charge encoded bytes and a conservative allowance for frozen nested values.
-// An item cap also bounds slice/struct overhead for tiny messages.
+type journalRevision struct {
+	position storage.JournalPosition
+	revision tree.Revision
+}
+
+type journalFork struct {
+	sessionID string
+	nodeID    string
+}
+
+type journalNavigation struct {
+	nodeID   string
+	revision tree.Revision
+}
+
 const sessionEncodingLimit = 16 << 20
 const sessionEncodingSlots = 4
 const sessionEncodingEntries = 4096
@@ -29,14 +42,17 @@ type sessionEncoding struct {
 	messages     encodedMessages[contracts.Message]
 	history      encodedMessages[model.Message]
 	context      encodedMessages[model.Message]
+	journal      journalRevision
 	imageDigests map[string]imageBlob
 	weight       int
 	entries      int
 	used         uint64
 }
 type sessionEncodingStore struct {
-	sessions map[string]*sessionEncoding
-	clock    uint64
+	sessions   map[string]*sessionEncoding
+	clock      uint64
+	forks      map[string]journalFork
+	navigation map[string]journalNavigation
 }
 
 func (s *sessionEncodingStore) session(id string) *sessionEncoding {
@@ -70,88 +86,182 @@ func (e *Engine) recordEncoding(id string) *sessionEncoding {
 	return e.performance.encoding.session(id)
 }
 
-// Reuse encoded messages for both the content address and the atomic write.
-// The record can be larger than the encoding cache; never join its parts.
-type sessionRecord [][]byte
-
-func (record sessionRecord) checksum() (sum [sha256.Size]byte) {
-	h := sha256.New()
-	for _, part := range record {
-		h.Write(part)
-	}
-	h.Sum(sum[:0])
-	return sum
-}
-
-func (record sessionRecord) write(w io.Writer) error {
-	const maxBuffer = 32 << 10
-	size := 0
-	for _, part := range record {
-		size += len(part)
-		if size >= maxBuffer {
-			break
-		}
-	}
-	out := bufio.NewWriterSize(w, min(size, maxBuffer))
-	for _, part := range record {
-		if _, err := out.Write(part); err != nil {
-			return err
-		}
-	}
-	return out.Flush()
-}
-
-func (e *Engine) encodeSessionRecord(disk sessionDisk) (sessionRecord, error) {
+func (e *Engine) encodeSessionJournal(disk sessionDisk, prior tree.Revision, fork journalFork, nodeID string) (*tree.Batch, tree.Revision, error) {
 	cache := e.recordEncoding(disk.SessionID)
 	disk.packChangeTexts()
-	disk.ContextFromHistory = len(disk.History) > 0 && reflect.DeepEqual(disk.History, disk.Context)
-	metadata := struct {
-		*sessionDisk
-		Messages *json.RawMessage `json:"messages,omitempty"`
-		History  *json.RawMessage `json:"history,omitempty"`
-		Context  *json.RawMessage `json:"context,omitempty"`
-	}{sessionDisk: &disk}
-	header, err := json.Marshal(metadata)
-	if err != nil {
-		return nil, err
+	tail := 0
+	for tail < min(len(disk.History), len(disk.Context)) && reflect.DeepEqual(&disk.History[len(disk.History)-tail-1], &disk.Context[len(disk.Context)-tail-1]) {
+		tail++
 	}
-	count := len(disk.Messages) + len(disk.History)
-	if !disk.ContextFromHistory {
-		count += len(disk.Context)
+	prefix := disk.Context[:len(disk.Context)-tail]
+	if tail > 0 && len(prefix) == 0 {
+		prefix = nil
 	}
-	parts := make(sessionRecord, 0, 2*min(count, sessionEncodingEntries)+16)
-	parts = append(parts, header[:len(header)-1], []byte(`,"messages":`))
-	if err := cache.messages.encode(&parts, cache, disk.Messages, contracts.Message.Clone); err != nil {
-		return nil, err
+	batch := tree.Begin(tree.Header{ID: disk.SessionID, RootID: disk.RootID, Timestamp: disk.Session.CreatedAt, CWD: disk.Session.CWD, ParentSession: fork.sessionID, ParentEntry: fork.nodeID}, prior, nodeID)
+	enc := sessionEncoder{batch: batch}
+	enc.scalar("session_info", disk.Session)
+	enc.scalar("prompt", disk.Prompt)
+	enc.scalar("usage", disk.ContextUsage)
+	enc.scalar("history_tail", tail)
+	encodeRows(&enc, "file_text", disk.ChangeTexts)
+	encodeRows(&enc, "change", disk.Changes)
+	encodeRows(&enc, "run", disk.Runs)
+	encodeRows(&enc, "request", disk.ModelRequests)
+	encodeRows(&enc, "queue", disk.Queue)
+	encodeRows(&enc, "terminal", disk.Terminals)
+	cache.history.encode(&enc, cache, "history", disk.History, cloneExecutionMessage)
+	cache.context.encode(&enc, cache, "context", prefix, cloneExecutionMessage)
+	cache.messages.encode(&enc, cache, tree.Message, disk.Messages, contracts.Message.Clone)
+	if enc.err != nil {
+		return nil, tree.Revision{}, enc.err
 	}
-	parts = append(parts, []byte(`,"history":`))
-	if err := cache.history.encode(&parts, cache, disk.History, cloneExecutionMessage); err != nil {
-		return nil, err
-	}
-	if disk.ContextFromHistory {
-		cache.context.trim(cache, 0)
-	} else {
-		parts = append(parts, []byte(`,"context":`))
-		if err := cache.context.encode(&parts, cache, disk.Context, cloneExecutionMessage); err != nil {
-			return nil, err
-		}
-	}
-	return append(parts, []byte("}")), nil
+	return batch, batch.Finish(), nil
 }
 
-func decodeSessionRecord(data []byte, disk *sessionDisk) error {
-	if err := json.Unmarshal(data, disk); err != nil {
-		return err
+type sessionEncoder struct {
+	batch *tree.Batch
+	err   error
+}
+
+func (enc *sessionEncoder) scalar(kind string, value any) {
+	if enc.err != nil {
+		return
 	}
-	disk.shareMessageText()
-	if disk.ContextFromHistory {
-		if disk.Context != nil || disk.History == nil {
-			return errors.New("invalid shared conversation context")
+	data, err := json.Marshal(value)
+	if err != nil {
+		enc.err = err
+		return
+	}
+	enc.batch.Set(kind, []json.RawMessage{data})
+}
+
+func encodeRows[T any](enc *sessionEncoder, kind string, values []T) {
+	if enc.err != nil || values == nil {
+		enc.batch.Set(kind, nil)
+		return
+	}
+	rows := make([]json.RawMessage, len(values))
+	for i := range values {
+		rows[i], enc.err = json.Marshal(&values[i])
+		if enc.err != nil {
+			return
 		}
-		disk.Context = model.CloneMessages(disk.History)
-		disk.ContextFromHistory = false
 	}
-	return disk.unpackChangeTexts()
+	enc.batch.Set(kind, rows)
+}
+
+func (cache *encodedMessages[T]) encode(enc *sessionEncoder, owner *sessionEncoding, kind string, source []T, clone func(T) T) {
+	if enc.err != nil {
+		return
+	}
+	match := 0
+	for match < len(source) && match < len(cache.entries) && reflect.DeepEqual(&source[match], &cache.entries[match].value) {
+		match++
+	}
+	cache.trim(owner, match)
+	if source == nil {
+		enc.batch.Set(kind, nil)
+		return
+	}
+	rows := make([]json.RawMessage, len(source))
+	for i := range cache.entries {
+		rows[i] = cache.entries[i].data
+	}
+	for i := match; i < len(source); i++ {
+		rows[i], enc.err = json.Marshal(&source[i])
+		if enc.err != nil {
+			return
+		}
+		if i != len(cache.entries) || owner.entries >= sessionEncodingEntries || owner.weight+len(rows[i]) > sessionEncodingLimit {
+			continue
+		}
+		frozen := clone(source[i])
+		cost := len(rows[i]) + 2*int(reflect.TypeFor[encodedMessage[T]]().Size()) + ownedEncodingBytes(reflect.ValueOf(&frozen).Elem(), make(map[uintptr]bool))
+		if owner.weight+cost <= sessionEncodingLimit {
+			cache.entries = append(cache.entries, encodedMessage[T]{value: frozen, data: rows[i], cost: cost})
+			owner.weight += cost
+			owner.entries++
+		}
+	}
+	enc.batch.Set(kind, rows)
+}
+
+func restoreJournal(j *tree.Journal, head string) (sessionDisk, tree.Revision, error) {
+	rows, rev, err := j.Project(head)
+	if err != nil {
+		return sessionDisk{}, tree.Revision{}, err
+	}
+	d := sessionDisk{SessionID: j.Header.ID, RootID: j.Header.RootID}
+	var tail int
+	dec := sessionDecoder{rows: rows}
+	dec.scalar("session_info", &d.Session)
+	dec.scalar("prompt", &d.Prompt)
+	dec.scalar("usage", &d.ContextUsage)
+	dec.scalar("history_tail", &tail)
+	decodeRows(&dec, tree.Message, &d.Messages)
+	decodeRows(&dec, "history", &d.History)
+	decodeRows(&dec, "context", &d.Context)
+	decodeRows(&dec, "file_text", &d.ChangeTexts)
+	decodeRows(&dec, "change", &d.Changes)
+	decodeRows(&dec, "run", &d.Runs)
+	decodeRows(&dec, "request", &d.ModelRequests)
+	decodeRows(&dec, "queue", &d.Queue)
+	decodeRows(&dec, "terminal", &d.Terminals)
+	if dec.err != nil {
+		return sessionDisk{}, tree.Revision{}, dec.err
+	}
+	if len(rows) != 0 {
+		return sessionDisk{}, tree.Revision{}, errors.New("unknown session journal record")
+	}
+	if d.Session.ID != d.SessionID || d.Session.StorageRootID != d.RootID {
+		return sessionDisk{}, tree.Revision{}, errors.New("conversation storage identity does not match its index")
+	}
+	if tail < 0 || tail > len(d.History) {
+		return sessionDisk{}, tree.Revision{}, errors.New("invalid session context reference")
+	}
+	if tail > 0 {
+		d.Context = append(d.Context, model.CloneMessages(d.History[len(d.History)-tail:])...)
+	}
+	d.shareMessageText()
+	if err := d.unpackChangeTexts(); err != nil {
+		return sessionDisk{}, tree.Revision{}, err
+	}
+	return d, rev, nil
+}
+
+type sessionDecoder struct {
+	rows tree.State
+	err  error
+}
+
+func (d *sessionDecoder) scalar(kind string, dst any) {
+	if d.err != nil {
+		return
+	}
+	if len(d.rows[kind]) != 1 {
+		d.err = fmt.Errorf("invalid %s session entry", kind)
+		return
+	}
+	d.err = json.Unmarshal(d.rows[kind][0], dst)
+	delete(d.rows, kind)
+}
+
+func decodeRows[T any](d *sessionDecoder, kind string, dst *[]T) {
+	if d.err != nil {
+		return
+	}
+	values := d.rows[kind]
+	delete(d.rows, kind)
+	if values == nil {
+		return
+	}
+	out := make([]T, len(values))
+	for i, value := range values {
+		if d.err = json.Unmarshal(value, &out[i]); d.err != nil {
+			return
+		}
+	}
+	*dst = out
 }
 
 // JSON decoding gives display, history and context separate copies of the
@@ -202,54 +312,6 @@ func (cache *encodedMessages[T]) trim(owner *sessionEncoding, keep int) {
 	}
 	clear(cache.entries[keep:])
 	cache.entries = cache.entries[:keep]
-}
-
-func (cache *encodedMessages[T]) encode(parts *sessionRecord, owner *sessionEncoding, source []T, clone func(T) T) error {
-	match := 0
-	for match < len(source) && match < len(cache.entries) && reflect.DeepEqual(&source[match], &cache.entries[match].value) {
-		match++
-	}
-	cache.trim(owner, match)
-	if source == nil {
-		*parts = append(*parts, []byte("null"))
-		return nil
-	}
-	out := append(*parts, []byte("["))
-	comma := []byte(",")
-	for i := range source {
-		if i > 0 {
-			out = append(out, comma)
-		}
-		if i < match {
-			out = append(out, cache.entries[i].data)
-			continue
-		}
-		data, err := json.Marshal(source[i])
-		if err != nil {
-			return err
-		}
-		out = append(out, data)
-		frozen := clone(source[i])
-		cost := len(data) + 2*int(reflect.TypeFor[encodedMessage[T]]().Size()) + ownedEncodingBytes(reflect.ValueOf(&frozen).Elem(), make(map[uintptr]bool))
-		if owner.weight+cost > sessionEncodingLimit || owner.entries >= sessionEncodingEntries {
-			// Encode an uncached tail in one pass. Per-message allocation on every
-			// save would make an exhausted cache slower than the standard encoder.
-			if i+1 == len(source) {
-				break
-			}
-			tail, err := json.Marshal(source[i+1:])
-			if err != nil {
-				return err
-			}
-			out = append(out, comma, tail[1:len(tail)-1])
-			break
-		}
-		cache.entries = append(cache.entries, encodedMessage[T]{value: frozen, data: data, cost: cost})
-		owner.weight += cost
-		owner.entries++
-	}
-	*parts = append(out, []byte("]"))
-	return nil
 }
 
 // Count frozen nested storage and retained strings as well as encoded bytes.

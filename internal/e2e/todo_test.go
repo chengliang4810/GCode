@@ -20,9 +20,9 @@ import (
 	"gcode/internal/storage"
 )
 
-// Only the provider endpoint is a fixture. TodoWrite runs in the real local
+// Only the provider endpoint is a fixture. update_plan runs in the real local
 // core and reaches a native window through the production subscription path.
-func TestDesktopLocalTodoWrite(t *testing.T) {
+func TestDesktopLocalUpdatePlan(t *testing.T) {
 	for _, appearance := range []string{"light", "dark"} {
 		t.Run(appearance, func(t *testing.T) {
 			binary, artifacts := testPaths(t)
@@ -37,8 +37,8 @@ func TestDesktopLocalTodoWrite(t *testing.T) {
 					return
 				}
 				request := requests.Add(1)
-				if request == 3 && !strings.Contains(string(body), "item status must be pending, in_progress or completed") {
-					t.Error("invalid TodoWrite did not return its validation error to the model")
+				if request == 3 && !strings.Contains(string(body), "status") {
+					t.Error("invalid update_plan did not return its validation error to the model")
 				}
 				select {
 				case <-advance:
@@ -60,22 +60,22 @@ func TestDesktopLocalTodoWrite(t *testing.T) {
 						} else if i == 4 {
 							status = "in_progress"
 						}
-						items = append(items, map[string]string{"text": fmt.Sprintf("Native task %d", i+1), "status": status})
+						items = append(items, map[string]string{"step": fmt.Sprintf("Native task %d", i+1), "status": status})
 					}
-					raw, _ := json.Marshal(map[string]any{"todos": items})
+					raw, _ := json.Marshal(map[string]any{"plan": items})
 					args = string(raw)
 				case 2:
-					args = `{"todos":[{"text":"REJECTED_TODO_MUST_NOT_RENDER","status":"done"}]}`
+					args = `{"plan":[{"step":"REJECTED_TODO_MUST_NOT_RENDER","status":"done"}]}`
 				case 3:
-					args = `{"todos":[{"text":"Inspect native todo list","status":"completed"},{"text":"Verify todo persistence","status":"completed"}]}`
+					args = `{"plan":[{"step":"Inspect native todo list","status":"completed"},{"step":"Verify todo persistence","status":"completed"}]}`
 				case 5:
-					args = `{"todos":[{"text":"Resume this unfinished task later","status":"pending"}],"resolution":{"kind":"blocked","reason":"Waiting for review"}}`
+					args = `{"plan":[{"step":"Resume this unfinished task later","status":"pending"}]}`
 				default:
 					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"TODOS_VERIFIED\"},\"finish_reason\":\"stop\"}]}\n\n")
 					fmt.Fprint(w, "data: [DONE]\n\n")
 					return
 				}
-				fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"todo-%d\",\"function\":{\"name\":\"TodoWrite\",\"arguments\":%s}}]},\"finish_reason\":\"tool_calls\"}]}\n\n", n, strconv.Quote(args))
+				fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"todo-%d\",\"function\":{\"name\":\"update_plan\",\"arguments\":%s}}]},\"finish_reason\":\"tool_calls\"}]}\n\n", n, strconv.Quote(args))
 				fmt.Fprint(w, "data: [DONE]\n\n")
 			}))
 			defer server.Close()
@@ -85,7 +85,7 @@ func TestDesktopLocalTodoWrite(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				_ = store.Close()
 				t.Fatal(err)
@@ -182,7 +182,7 @@ func TestDesktopLocalTodoWrite(t *testing.T) {
 			})
 			app.capture("live-todos")
 			advance <- struct{}{}
-			app.await("failed TodoWrite returns to the model", func() error {
+			app.await("failed update_plan returns to the model", func() error {
 				if requests.Load() >= 3 {
 					return nil
 				}
@@ -213,7 +213,7 @@ func TestDesktopLocalTodoWrite(t *testing.T) {
 			app.capture("completed-todos")
 			advance <- struct{}{}
 			app.await("todo run finishes", func() error {
-				state, err := readFixtureSnapshot(data)
+				state, err := readCommittedSnapshot(data)
 				if err != nil {
 					return err
 				}
@@ -265,7 +265,7 @@ func TestDesktopLocalTodoWrite(t *testing.T) {
 			}
 			advance <- struct{}{}
 			restarted.await("new unfinished run settles", func() error {
-				state, err := readFixtureSnapshot(data)
+				state, err := readCommittedSnapshot(data)
 				if err != nil {
 					return err
 				}

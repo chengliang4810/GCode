@@ -12,7 +12,7 @@ import (
 func TestTranscriptTypographyFollowsUIAndIndependentCodeSizes(t *testing.T) {
 	for _, size := range []float32{12, 14, 20} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
-			app := testApp(t, "transcript")
+			app := testApp(t)
 			app.state.Settings.Appearance.FontSize = float64(size)
 			app.state.Settings.Appearance.CodeFontSize = 17
 			app.state.Settings.Appearance.TerminalFontSize = 19

@@ -13,12 +13,14 @@ import (
 // opens no empty leaf, leaves the focus where it was, writes no layout and
 // leaves no half step on the undo stack (sections 9, 11 and 15.1).
 func TestRefusedTabDropLeavesNoEmptyLeaf(t *testing.T) {
-	a := testApp(t, "default")
+	a := fileProjectApp(t)
+	projectID := a.projectID
+	secondID := a.state.Sessions[1].ID
 	a.sidebar, a.right, a.files = false, true, false
 	a.panelOpened = [3]uint64{1, 2, 3}
-	a.selectSession("chat-0")
-	a.workspace.OpenFile("file-layout")
-	a.workspace.OpenSession("chat-1")
+	a.selectSession(a.state.Sessions[0].ID)
+	a.workspace.OpenFile(a.projectID + ":internal/layout.go")
+	a.workspace.OpenSession(secondID)
 	tt := ui.NewTester(a.View, 1600, 880)
 	tt.Frame()
 	if a.workspace.ActiveKind() != "session" {
@@ -26,7 +28,7 @@ func TestRefusedTabDropLeavesNoEmptyLeaf(t *testing.T) {
 	}
 	title := a.workspace.ActiveTitle()
 	beforeActive := a.paneRegion().active
-	beforeSaved, beforeHadSaved := a.savedPaneLayout("fieldnotes")
+	beforeSaved, beforeHadSaved := a.savedPaneLayout(projectID)
 	beforeTabs, beforeTabActive := a.workspace.Tabs()
 	beforeUndo := len(a.paneUndo)
 	area := conversationAreaBox(t, tt)
@@ -50,7 +52,7 @@ func TestRefusedTabDropLeavesNoEmptyLeaf(t *testing.T) {
 	if len(a.paneUndo) != beforeUndo {
 		t.Fatalf("the refused drop left %d undo steps, want %d", len(a.paneUndo), beforeUndo)
 	}
-	saved, hadSaved := a.savedPaneLayout("fieldnotes")
+	saved, hadSaved := a.savedPaneLayout(projectID)
 	if hadSaved != beforeHadSaved || !reflect.DeepEqual(saved, beforeSaved) {
 		t.Fatalf("the refused drop changed the saved layout: %+v (saved=%v), want %+v (saved=%v)", saved, hadSaved, beforeSaved, beforeHadSaved)
 	}
@@ -58,7 +60,7 @@ func TestRefusedTabDropLeavesNoEmptyLeaf(t *testing.T) {
 	if !reflect.DeepEqual(afterTabs, beforeTabs) || afterTabActive != beforeTabActive {
 		t.Fatalf("the refused drop changed the right workspace: tabs=%+v active=%d, want %+v active %d", afterTabs, afterTabActive, beforeTabs, beforeTabActive)
 	}
-	if !a.workspace.HoldsTab("session", "chat-1") {
+	if !a.workspace.HoldsTab("session", secondID) {
 		t.Fatalf("the refused drop lost the source tab: tabs=%+v", workspaceTabs(a.workspace))
 	}
 }
@@ -66,14 +68,16 @@ func TestRefusedTabDropLeavesNoEmptyLeaf(t *testing.T) {
 // A tab the snapshot cannot reopen opens no empty leaf either: the fresh leaf
 // is refused and the layout stays as it was (sections 9 and 15.1).
 func TestReopeningANonReopenableTabOpensNoEmptyLeaf(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	projectID := a.projectID
+	secondID := a.state.Sessions[1].ID
 	a.sidebar, a.right, a.files = false, false, false
-	a.selectSession("chat-0")
+	a.selectSession(a.state.Sessions[0].ID)
 	tt := ui.NewTester(a.View, 1600, 880)
 	tt.Frame()
-	beforeSaved, beforeHadSaved := a.savedPaneLayout("fieldnotes")
+	beforeSaved, beforeHadSaved := a.savedPaneLayout(projectID)
 	beforeUndo := len(a.paneUndo)
-	if _, ok := a.openWorkspacePane(a.paneRegion().active, worklayout.SideRight, workbench.TabRef{Kind: "session", ID: "chat-1"}); ok {
+	if _, ok := a.openWorkspacePane(a.paneRegion().active, worklayout.SideRight, workbench.TabRef{Kind: "session", ID: secondID}); ok {
 		t.Fatal("a tab no snapshot can reopen opened a workspace leaf")
 	}
 	tt.Frame()
@@ -90,7 +94,7 @@ func TestReopeningANonReopenableTabOpensNoEmptyLeaf(t *testing.T) {
 	if len(a.paneUndo) != beforeUndo {
 		t.Fatalf("the refused reopen left %d undo steps, want %d", len(a.paneUndo), beforeUndo)
 	}
-	saved, hadSaved := a.savedPaneLayout("fieldnotes")
+	saved, hadSaved := a.savedPaneLayout(projectID)
 	if hadSaved != beforeHadSaved || !reflect.DeepEqual(saved, beforeSaved) {
 		t.Fatalf("the refused reopen changed the saved layout: %+v (saved=%v), want %+v (saved=%v)", saved, hadSaved, beforeSaved, beforeHadSaved)
 	}
@@ -100,12 +104,12 @@ func TestReopeningANonReopenableTabOpensNoEmptyLeaf(t *testing.T) {
 // closed since stays closed and a tab opened after the snapshot stays open
 // (sections 9 and 11).
 func TestUndoReturnsDraggedOutTabWithoutReopeningClosedOrDroppingNewTabs(t *testing.T) {
-	a := testApp(t, "default")
+	a := fileProjectApp(t)
 	a.sidebar, a.right, a.files = false, true, false
 	a.panelOpened = [3]uint64{1, 2, 3}
-	a.selectSession("chat-0")
-	a.workspace.OpenFile("file-layout")
-	a.workspace.OpenFile("file-theme")
+	a.selectSession(a.state.Sessions[0].ID)
+	a.workspace.OpenFile(a.projectID + ":internal/layout.go")
+	a.workspace.OpenFile(a.projectID + ":internal/theme.go")
 	tt := ui.NewTester(a.View, 1800, 880)
 	tt.Frame()
 	area := conversationAreaBox(t, tt)
@@ -126,12 +130,12 @@ func TestUndoReturnsDraggedOutTabWithoutReopeningClosedOrDroppingNewTabs(t *test
 	if len(leaves) != 2 || moved == "" {
 		t.Fatalf("the drop left %+v, want a workspace leaf beside the conversation", leaves)
 	}
-	if !a.leafWorkspaces[moved].HoldsTab("file", "file-layout") {
+	if !a.leafWorkspaces[moved].HoldsTab("file", a.projectID+":internal/layout.go") {
 		t.Fatalf("the moved leaf tabs = %+v, want layout.go", workspaceTabs(a.leafWorkspaces[moved]))
 	}
 	// Since the snapshot: close the tab it still names (theme.go) and open a
 	// tab it never named (changes).
-	if tabs, active := a.workspace.Tabs(); len(tabs) != 1 || tabs[active].ID != "file-theme" {
+	if tabs, active := a.workspace.Tabs(); len(tabs) != 1 || tabs[active].ID != a.projectID+":internal/theme.go" {
 		t.Fatalf("fixture right tabs = %+v active %d, want theme.go alone", tabs, active)
 	}
 	a.workspace.CloseActive()
@@ -154,10 +158,10 @@ func TestUndoReturnsDraggedOutTabWithoutReopeningClosedOrDroppingNewTabs(t *test
 	if a.leafWorkspaces[moved] != nil {
 		t.Fatal("undo kept the removed leaf's workbench state")
 	}
-	if !a.workspace.HoldsTab("file", "file-layout") {
+	if !a.workspace.HoldsTab("file", a.projectID+":internal/layout.go") {
 		t.Fatalf("undo lost the tab the drag moved out: tabs=%+v", workspaceTabs(a.workspace))
 	}
-	if a.workspace.HoldsTab("file", "file-theme") {
+	if a.workspace.HoldsTab("file", a.projectID+":internal/theme.go") {
 		t.Fatalf("undo reopened the tab the user closed: tabs=%+v", workspaceTabs(a.workspace))
 	}
 	if !a.workspace.HoldsTab("changes", "changes") {

@@ -34,7 +34,7 @@ func TestCollapsedUserTableDoesNotFloatScrollbarAboveComposer(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, width := range []int{380, 900} {
 			t.Run(fmt.Sprintf("dark=%t/width=%d", dark, width), func(t *testing.T) {
-				app := testApp(t, "default")
+				app := testApp(t)
 				app.palette = design.Palette("gcode", dark)
 				source := "| Column 1 | Column 2 | Column 3 | Column 4 | Column 5 |\n|---|---|---|---|---|\n"
 				source += strings.Repeat("| long-cell-abcdefghijklmnopqrstuvwxyz | first | second | third | long-cell-abcdefghijklmnopqrstuvwxyz |\n", 24)
@@ -123,7 +123,7 @@ func TestTranscriptTableCopyAndCSVKeepCellContents(t *testing.T) {
 }
 
 func TestTranscriptTablePNGPreservesDisplayGeometry(t *testing.T) {
-	app := testApp(t, "default")
+	app := testApp(t)
 	var export transcriptTableImage
 	tt := ui.NewTester(func() {
 		ui.Current().SetTheme(app.palette.UI())
@@ -160,7 +160,7 @@ func TestTranscriptTablePNGPreservesDisplayGeometry(t *testing.T) {
 func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(map[bool]string{false: "light", true: "dark"}[dark], func(t *testing.T) {
-			app := testApp(t, "default")
+			app := testApp(t)
 			app.palette = design.Palette("gcode", dark)
 			export := filepath.Join(t.TempDir(), "table.png")
 			app.chooseTableExportPath = func() (string, error) { return export, nil }
@@ -330,7 +330,7 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 func TestTranscriptTableColumnsFollowPanelWidthOnFirstFrame(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprintf("dark=%t", dark), func(t *testing.T) {
-			app := testApp(t, "default")
+			app := testApp(t)
 			app.palette = design.Palette("gcode", dark)
 			layout := transcriptRowLayout{width: 736, padding: 24, viewport: 900}
 			mount := 0
@@ -368,7 +368,7 @@ func TestTranscriptTableColumnsFollowPanelWidthOnFirstFrame(t *testing.T) {
 }
 
 func TestTranscriptTablePNGContainsRowsAndColumnsOutsideViewport(t *testing.T) {
-	app := testApp(t, "default")
+	app := testApp(t)
 	app.palette = design.Palette("gcode", true)
 	source := "| Heading | Second | Third |\n|---|---|---|\n"
 	for i := 0; i < 80; i++ {
@@ -400,7 +400,7 @@ func TestTranscriptTablePNGContainsRowsAndColumnsOutsideViewport(t *testing.T) {
 }
 
 func TestTranscriptWideTableScrollAndPreviewHeader(t *testing.T) {
-	app := testApp(t, "default")
+	app := testApp(t)
 	nestedTable := ui.NewSignal(false)
 	app.palette = design.Palette("gcode-light", false)
 	source := "| Column 1 | Column 2 | Column 3 | Column 4 | Column 5 |\n|---|---|---|---|---|\n"
@@ -498,7 +498,7 @@ func TestTranscriptWideTableScrollAndPreviewHeader(t *testing.T) {
 }
 
 func TestTranscriptTableStreamingAndWidthAllocation(t *testing.T) {
-	app := testApp(t, "default")
+	app := testApp(t)
 	app.palette = design.Palette("gcode-light", false)
 	source := ui.NewSignal("| A | B |\n|---|---|\n| value | data |")
 	tt := ui.NewTester(func() {

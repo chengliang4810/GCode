@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -183,27 +182,6 @@ func TestCoreToolSchemasCompileForExecutionValidation(t *testing.T) {
 	}
 }
 
-func TestTodoWriteSemanticValidationRunsBeforeTheSchema(t *testing.T) {
-	def := todoWriteTool{}.Definition()
-	// The tool keeps the enum constraint it advertises to the model.
-	items, _ := def.Parameters["properties"].(map[string]any)["todos"].(map[string]any)["items"].(map[string]any)
-	status, _ := items["properties"].(map[string]any)["status"].(map[string]any)
-	if enum, _ := status["enum"].([]string); !slices.Contains(enum, string(TodoCompleted)) {
-		t.Fatalf("todo status enum lost: %v", status)
-	}
-	// The tool's own rule explains the mistake instead of the schema
-	// reporting a generic enum violation.
-	_, err := PrepareToolArguments(def, json.RawMessage(`{"todos":[{"text":"x","status":"done"}]}`))
-	if err == nil || !strings.Contains(err.Error(), "item status must be") {
-		t.Fatalf("semantic error did not reach the model: %v", err)
-	}
-	// Rules the tool does not own stay with the schema.
-	_, err = PrepareToolArguments(def, json.RawMessage(`{"todos":[{"text":"x","status":"pending"}],"extra":true}`))
-	if err == nil || !strings.Contains(err.Error(), "additionalProperties") {
-		t.Fatalf("schema constraint lost: %v", err)
-	}
-}
-
 func TestRunReturnsSchemaErrorToModelForCorrection(t *testing.T) {
 	steps, effects := 0, 0
 	def := model.Tool{Name: "Agent", Parameters: map[string]any{
@@ -231,7 +209,6 @@ func TestRunReturnsSchemaErrorToModelForCorrection(t *testing.T) {
 	}}
 	err := Run(t.Context(), Options{Model: backend, Tools: []Tool{tool},
 		Record: func(model.Message) error { return nil }, Emit: func(Event) error { return nil },
-		Pending: func(bool) []model.Message { return nil },
 	})
 	if err != nil || effects != 1 || steps != 3 {
 		t.Fatalf("correction failed: err=%v effects=%d steps=%d", err, effects, steps)

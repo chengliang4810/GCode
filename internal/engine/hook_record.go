@@ -13,8 +13,8 @@ func hookExecutionRecord(execution agent.HookExecution, redact func(string) stri
 		name = execution.Rule.ID
 	}
 	record := contracts.HookRecord{
-		RuleID: execution.Rule.ID, PluginID: execution.Rule.PluginID,
-		Name: redact(name), Event: execution.Input.Event, Status: "completed",
+		RuleID: execution.Rule.ID,
+		Name:   redact(name), Event: execution.Input.Event, Status: "completed",
 	}
 	var details []string
 	switch {

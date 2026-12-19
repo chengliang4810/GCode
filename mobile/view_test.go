@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -329,33 +330,38 @@ func TestTranscriptActivityKeepsEachToolOutputShutUntilItsRowOpens(t *testing.T)
 	}
 }
 
-func TestTranscriptActivityKeepsReasoningAsItsOwnRow(t *testing.T) {
-	a := newApp()
-	a.link.mirror.state = contracts.Snapshot{
-		Sessions: []contracts.Session{{ID: "s1", Title: "Think", UpdatedAt: time.Now()}},
-		Messages: map[string][]contracts.Message{"s1": {{
-			ID: "m1", SessionID: "s1", Role: "assistant",
-			Blocks: []contracts.Block{
-				{ID: "r", Kind: "reasoning", Text: "The import is missing.\nSo the build fails."},
-				textBlock("t", "I added the import."),
-			},
-		}}},
-	}
-	a.screen = screenTranscript
-	a.openSession = "s1"
-	tt := build(t, a)
-	if tt.HasText(a.t("Thought process")) {
-		t.Fatalf("the activity group exposed reasoning before it opened: %v", tt.Texts())
-	}
-	openActivity(t, tt, a, a.link.mirror.state.Messages["s1"][0].Blocks[:1])
-	if !tt.HasText(a.t("Thought process")) {
-		t.Fatalf("reasoning has no row: %v", tt.Texts())
-	}
-	if !tt.HasText("The import is missing.") {
-		t.Fatalf("the reasoning row has no preview: %v", tt.Texts())
-	}
-	if tt.HasText("So the build fails.") {
-		t.Fatalf("the reasoning text is on the screen before the row was opened: %v", tt.Texts())
+func TestTranscriptThinkingModes(t *testing.T) {
+	for _, mode := range []string{"", "hidden", "collapsed", "auto"} {
+		t.Run(mode, func(t *testing.T) {
+			a := newApp()
+			a.link.mirror.state = contracts.Snapshot{
+				Settings: contracts.Settings{Appearance: contracts.AppearanceSettings{ThinkingDisplay: mode}},
+				Sessions: []contracts.Session{{ID: "s1", Title: "Think", UpdatedAt: time.Now()}},
+				Messages: map[string][]contracts.Message{"s1": {{
+					ID: "m1", SessionID: "s1", Role: "assistant",
+					Blocks: []contracts.Block{
+						{ID: "r", Kind: "reasoning", Text: "The import is missing.\nSo the build fails."},
+						textBlock("t", "I added the import."),
+					},
+				}}},
+			}
+			a.screen = screenTranscript
+			a.openSession = "s1"
+			tt := build(t, a)
+			openActivity(t, tt, a, a.link.mirror.state.Messages["s1"][0].Blocks[:1])
+			label := a.t("Thought process")
+			if !tt.HasText(label) {
+				t.Fatalf("missing thinking status: %v", tt.Texts())
+			}
+			visible := func() bool { return strings.Contains(strings.Join(tt.Texts(), "\n"), "The import is missing.") }
+			if visible() {
+				t.Fatal("reasoning preview revealed content")
+			}
+			clickTranscriptDisclosure(t, tt, label)
+			if visible() != (mode == "collapsed" || mode == "auto") {
+				t.Fatalf("mode %q: %v", mode, tt.Texts())
+			}
+		})
 	}
 }
 

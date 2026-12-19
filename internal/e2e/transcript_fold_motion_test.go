@@ -75,7 +75,7 @@ func TestDesktopLocalTranscriptFoldMotion(t *testing.T) {
 					send(map[string]any{"reasoning_content": thought.String()}, "")
 					send(map[string]any{"tool_calls": []any{map[string]any{
 						"index": 0, "id": "fold-read", "function": map[string]any{
-							"name": "Read", "arguments": `{"file_path":"fold-motion.txt"}`,
+							"name": "read", "arguments": `{"path":"fold-motion.txt"}`,
 						},
 					}}}, "tool_calls")
 				case 3:
@@ -94,7 +94,7 @@ func TestDesktopLocalTranscriptFoldMotion(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				_ = store.Close()
 				t.Fatal(err)
@@ -142,7 +142,7 @@ func TestDesktopLocalTranscriptFoldMotion(t *testing.T) {
 					if block.Kind == "reasoning" && strings.Contains(block.Text, "FOLD THOUGHT 099") {
 						groupID, thoughtID = message.ID+":activity:"+block.ID, block.ID
 					}
-					if block.Tool != nil && block.Tool.Name == "Read" && strings.Contains(block.Tool.Output, "FOLD FILE OUTPUT 099") {
+					if block.Tool != nil && block.Tool.Name == "read" && strings.Contains(block.Tool.Output, "FOLD FILE OUTPUT 099") {
 						if block.Tool.Status != "completed" || block.Tool.IsError {
 							t.Fatalf("real file read failed: %+v", block.Tool)
 						}
@@ -215,7 +215,7 @@ func TestDesktopLocalTranscriptFoldMotion(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err = openExecutionFixture(t, engine.Options{Storage: store})
+			core, err = openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				_ = store.Close()
 				t.Fatal(err)

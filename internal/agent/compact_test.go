@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"gcode/internal/model"
+	"gcode/internal/session/progress"
 )
 
 type slowSummaryModel struct{}
@@ -71,7 +72,7 @@ func TestCompactionReusesOriginalRequestPrefixAndRejectsToolExecution(t *testing
 				}
 				return result, nil
 			}}
-			got, err := Compact(t.Context(), backend, request, "")
+			got, err := Compact(t.Context(), backend, request)
 			if calls {
 				if err == nil || got != nil {
 					t.Fatal("summary accepted tool execution")
@@ -119,7 +120,7 @@ func TestOrdinaryCompactionReplacesLongHistoryWithOneSummary(t *testing.T) {
 		}
 		return model.Result{Message: model.Message{Role: "assistant", Text: "Completed historical checks."}}, nil
 	}}
-	view, err := Compact(t.Context(), backend, request, "")
+	view, err := Compact(t.Context(), backend, request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,17 +133,17 @@ func TestOrdinaryCompactionReplacesLongHistoryWithOneSummary(t *testing.T) {
 	}
 }
 
-func TestOrdinaryCompactionPreservesSeparateGoalAndTaskTodos(t *testing.T) {
+func TestOrdinaryCompactionPreservesLatestTaskPlan(t *testing.T) {
 	const goalID = "goal-input"
 	history := []model.Message{
-		{Role: "user", UserInput: true, GoalInputID: goalID, InputIDs: []string{goalID}, Text: "Ship the app"},
-		{Role: "assistant", GoalInputID: goalID, Calls: []model.Call{{
-			ID: "goal-todo", Name: "TodoWrite", Arguments: `{"todos":[{"text":"Verify deployment","status":"pending"}]}`,
+		{Role: "user", UserInput: true, InputIDs: []string{goalID}, Text: "Ship the app"},
+		{Role: "assistant", Calls: []model.Call{{
+			ID: "goal-todo", Name: "update_plan", Arguments: `{"plan":[{"step":"Verify deployment","status":"pending"}]}`,
 		}}},
 		{Role: "tool", CallID: "goal-todo", Text: "[ ] Verify deployment"},
 		{Role: "user", UserInput: true, Text: "Check a separate issue"},
 		{Role: "assistant", Calls: []model.Call{{
-			ID: "task-todo", Name: "TodoWrite", Arguments: `{"todos":[{"text":"Inspect logs","status":"in_progress"}]}`,
+			ID: "task-todo", Name: "update_plan", Arguments: `{"plan":[{"step":"Inspect logs","status":"in_progress"}]}`,
 		}}},
 		{Role: "tool", CallID: "task-todo", Text: "[~] Inspect logs"},
 	}
@@ -152,14 +153,14 @@ func TestOrdinaryCompactionPreservesSeparateGoalAndTaskTodos(t *testing.T) {
 	backend := testModel{stream: func(model.Request) (model.Result, error) {
 		return model.Result{Message: model.Message{Role: "assistant", Text: "Earlier progress."}}, nil
 	}}
-	view, err := Compact(t.Context(), backend, model.Request{History: history}, goalID)
+	view, err := Compact(t.Context(), backend, model.Request{History: history})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, owner := range []string{goalID, ""} {
-		if want, got := CurrentTodos(history, owner), CurrentTodos(view, owner); want == nil || !reflect.DeepEqual(want, got) {
-			t.Fatalf("todo state for %q after compaction = %+v, want %+v", owner, got, want)
-		}
+	want, ok := progress.Snapshot(history)
+	got, kept := progress.Snapshot(view)
+	if !ok || !kept || !reflect.DeepEqual(want, got) || !strings.Contains(got.Text, "Inspect logs") {
+		t.Fatalf("lost plan: %v", got)
 	}
 }
 
@@ -182,7 +183,7 @@ func TestRunKeepsOldToolResultsUnchangedBelowContextPressure(t *testing.T) {
 		ContextLimits:  func() ContextLimits { return ContextLimits{Window: 1_000_000} },
 		Request:        model.Request{History: history},
 		ReplaceContext: func([]model.Message) error { t.Fatal("unexpected compaction"); return nil },
-		Record:         func(model.Message) error { return nil }, Emit: func(Event) error { return nil }, Pending: func(bool) []model.Message { return nil },
+		Record:         func(model.Message) error { return nil }, Emit: func(Event) error { return nil },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -216,7 +217,6 @@ func TestCompactionUsesUpdatedContextWindowBetweenSteps(t *testing.T) {
 		ReplaceContext: func([]model.Message) error { replacements++; return nil },
 		Record:         func(model.Message) error { return nil },
 		Emit:           func(Event) error { return nil },
-		Pending:        func(bool) []model.Message { return nil },
 	})
 	if err != nil || normal != 2 || summaries != 1 || replacements != 1 {
 		t.Fatalf("updated capacity was not applied: normal=%d summaries=%d replacements=%d err=%v", normal, summaries, replacements, err)
@@ -228,7 +228,7 @@ func TestCompactionPreservesQueuedInputOwnership(t *testing.T) {
 	for i := range history {
 		history[i] = model.Message{Role: "user", Text: "requirement", InputIDs: []string{fmt.Sprint(i)}}
 	}
-	result, err := Compact(context.Background(), &imagePressureModel{}, model.Request{History: history}, "")
+	result, err := Compact(context.Background(), &imagePressureModel{}, model.Request{History: history})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,9 +272,8 @@ func TestFirstImageRequestDoesNotFailTryingToCompactTooLittleHistory(t *testing.
 			t.Fatal("an initial image cannot produce a complete prefix for compaction")
 			return nil
 		},
-		Record:  func(model.Message) error { return nil },
-		Emit:    func(Event) error { return nil },
-		Pending: func(bool) []model.Message { return nil },
+		Record: func(model.Message) error { return nil },
+		Emit:   func(Event) error { return nil },
 	})
 	if err != nil || !bound.called {
 		t.Fatalf("image request failed before reaching the model: %v", err)

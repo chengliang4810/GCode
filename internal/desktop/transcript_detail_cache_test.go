@@ -12,7 +12,7 @@ import (
 )
 
 func TestActivityDetailTenThousandLinesShapesOnlyVisibleRows(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.palette = design.Palette("gcode", false)
 	var text strings.Builder
 	for i := range 10000 {
@@ -93,7 +93,7 @@ func TestActivityDetailsCacheInvalidatesSourceAndFontWithoutCrossingSessions(t *
 }
 
 func TestActivityDetailWidthsPreserveUnicodeMixedStylesAndHorizontalTail(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.palette = design.Palette("gcode", false)
 	longLine := strings.Repeat("宽", 96)
 	source := "**WWW mixed bold** 普通 中文 e\u0301 👩‍💻\n\n" + longLine

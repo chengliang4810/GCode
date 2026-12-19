@@ -10,7 +10,8 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
-	"gcode/internal/mock"
+	"gcode/internal/engine"
+	"gcode/internal/storage"
 )
 
 // authzHost is one handler over the mock core with a device for every scope.
@@ -22,7 +23,11 @@ type authzHost struct {
 
 func newAuthzHost(t *testing.T) *authzHost {
 	t.Helper()
-	core, err := mock.New(mock.Options{Instant: true})
+	hostStore, err := storage.Open(storage.Options{Home: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	core, err := engine.Open(engine.Options{Storage: hostStore})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +153,11 @@ func TestAuthzUnknownDeviceAndRouteAreIndistinguishable(t *testing.T) {
 // TestAuthzRevocationTakesEffectOnTheNextRequest is the R12 rule: a revoked
 // device fails immediately, without restarting the host.
 func TestAuthzRevocationTakesEffectOnTheNextRequest(t *testing.T) {
-	core, err := mock.New(mock.Options{Instant: true})
+	hostStore, err := storage.Open(storage.Options{Home: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	core, err := engine.Open(engine.Options{Storage: hostStore})
 	if err != nil {
 		t.Fatal(err)
 	}

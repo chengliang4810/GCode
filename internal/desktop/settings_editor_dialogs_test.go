@@ -26,7 +26,7 @@ func TestEditorModalsDismissScrollAndKeepActionsVisible(t *testing.T) {
 				}{
 					{"automation", "New automation", func(a *App) { a.editAutomation(nil) }, (*App).automationPage, func(a *App) bool { return a.automationUI.Open }},
 					{"mcp", "Add MCP server", func(a *App) { a.editMCP(nil) }, (*App).mcpSettings, func(a *App) bool { return resourceEditorVisibility(&a.capabilityUI.mcpOpen).Peek() }},
-					{"command", "Add command", func(a *App) { a.editCommand(nil) }, (*App).commandSettings, func(a *App) bool { return resourceEditorVisibility(&a.capabilityUI.commandOpen).Peek() }},
+
 					{"hook", "Add hook", func(a *App) { a.editHook(nil) }, (*App).hookSettings, func(a *App) bool { return resourceEditorVisibility(&a.capabilityUI.hookOpen).Peek() }},
 					{"subagent", "Add subagent", func(a *App) { a.editSubagent(nil) }, (*App).subagentSettings, func(a *App) bool { return a.runtimeUI.subagentVisibility().Peek() }},
 				} {
@@ -130,34 +130,34 @@ func TestEditorModalCannotDismissOrResubmitDuringSave(t *testing.T) {
 }
 
 func TestEditorModalKeepsSaveErrorsVisibleAfterFormScroll(t *testing.T) {
-	app, _ := runtimeSettingsTestApp(t)
+	app, _ := settingsTestApp(t)
 	app.state.Settings.Appearance.FontSize = 20
-	app.editCommand(nil)
-	app.capabilityUI.command.Content = "Keep this draft"
+	app.editMCP(nil)
+	app.capabilityUI.mcp.Command = "Keep this draft"
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		theme := app.palette.UI()
 		theme.FontSize = 20
 		c.SetTheme(theme)
-		app.commandSettings()
+		app.mcpSettings()
 	}, 900, 600)
-	modal, ok := tt.AccessByRole(ui.RoleDialog, "Add command")
+	modal, ok := tt.AccessByRole(ui.RoleDialog, "Add MCP server")
 	if !ok {
-		t.Fatal("missing command editor")
+		t.Fatal("missing MCP server editor")
 	}
 	tt.Scroll(ui.Point{X: modal.Bounds.X + modal.Bounds.W/2, Y: modal.Bounds.Y + modal.Bounds.H/2}, 0, 10000)
 	if err := tt.Click("Save"); err != nil {
 		t.Fatal(err)
 	}
-	if app.capabilityUI.editorError == "" || app.errorText != "" || !resourceEditorVisibility(&app.capabilityUI.commandOpen).Peek() || app.capabilityUI.command.Content != "Keep this draft" {
-		t.Fatal("invalid save did not preserve the command draft and report the error")
+	if app.capabilityUI.editorError == "" || app.errorText != "" || !resourceEditorVisibility(&app.capabilityUI.mcpOpen).Peek() || app.capabilityUI.mcp.Command != "Keep this draft" {
+		t.Fatal("invalid save did not preserve the MCP server draft and report the error")
 	}
 	short, ok := tt.AccessByRole(ui.RoleAlert, app.capabilityUI.editorError)
 	if !ok || short.Bounds.H <= 0 || short.Bounds.H > 80 {
 		t.Fatalf("short error does not fit in a compact visible alert: %+v", short.Bounds)
 	}
 
-	app.capabilityUI.setEditorError(strings.Repeat("The command could not be saved because its definition is invalid. ", 30))
+	app.capabilityUI.setEditorError(strings.Repeat("The server could not be saved because its configuration is invalid. ", 30))
 	tt.Frame()
 	long, ok := tt.AccessByRole(ui.RoleAlert, app.capabilityUI.editorError)
 	if !ok || long.Bounds.H <= short.Bounds.H || long.Bounds.H > 144 || long.Bounds.Y+long.Bounds.H > 600 {

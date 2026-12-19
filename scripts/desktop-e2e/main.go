@@ -133,7 +133,7 @@ func execute(out, filter string, timeout time.Duration, native bool) (resultErr 
 	if err != nil {
 		return fmt.Errorf("normal desktop dependency check: %w", err)
 	}
-	for _, dependency := range []string{report.Automation, "github.com/egoist/mygo/internal/fake"} {
+	for _, dependency := range []string{report.Automation, "github.com/egoist/mygo/internal/fake", "gcode/internal/mock"} {
 		if slices.Contains(strings.Fields(string(dependencies)), dependency) {
 			return fmt.Errorf("%s must be excluded from normal desktop builds", dependency)
 		}

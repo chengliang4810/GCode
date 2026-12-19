@@ -26,7 +26,7 @@ func TestSideChatSnapshotBoundariesDuringRunAndCompaction(t *testing.T) {
 		{Role: "user", Text: "current input", UserInput: true},
 	}
 	live := append(model.CloneMessages(stable),
-		model.Message{Role: "assistant", Calls: []model.Call{{ID: "active", Name: "Read"}}},
+		model.Message{Role: "assistant", Calls: []model.Call{{ID: "active", Name: "read"}}},
 		model.Message{Role: "tool", CallID: "active", Text: "current tool output"},
 		model.Message{Role: "user", Text: "host-generated goal continuation"},
 	)
@@ -70,7 +70,7 @@ func TestSideChatSnapshotIsHiddenIndependentAndPersistent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := openExecutionFixture(t, Options{Storage: store})
+	core, err := Open(Options{Storage: store})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestSideChatSnapshotIsHiddenIndependentAndPersistent(t *testing.T) {
 	core.state.Sessions[0] = parent
 	core.history[parent.ID] = []model.Message{
 		{Role: "user", Text: "parent request", UserInput: true, InputIDs: []string{"parent-input"}},
-		{Role: "assistant", Calls: []model.Call{{ID: "Stable_Call", Name: "Read", Arguments: `{"file_path":"proof.txt"}`}}},
+		{Role: "assistant", Calls: []model.Call{{ID: "Stable_Call", Name: "read", Arguments: `{"path":"proof.txt"}`}}},
 		{Role: "tool", CallID: "Stable_Call", Text: "parent proof", Images: []model.Image{{MIME: "image/png", Data: "original"}}},
 		{Role: "assistant", Text: "parent answer"},
 	}
@@ -155,7 +155,7 @@ func TestSideChatSnapshotIsHiddenIndependentAndPersistent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err = openExecutionFixture(t, Options{Storage: store})
+	core, err = Open(Options{Storage: store})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,9 +185,9 @@ func TestSideChatRunningParentBoundaryAndProtocolRequests(t *testing.T) {
 				w.Header().Set("Content-Type", "text/event-stream")
 				if strings.Contains(body, "SIDE_QUESTION") {
 					requests <- body
-					sideChatFixtureResponse(w, protocol, false)
+					writeSideChatResponse(w, protocol, false)
 				} else {
-					sideChatFixtureResponse(w, protocol, true)
+					writeSideChatResponse(w, protocol, true)
 				}
 			}))
 			defer provider.Close()
@@ -196,7 +196,7 @@ func TestSideChatRunningParentBoundaryAndProtocolRequests(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, Options{Storage: store})
+			core, err := Open(Options{Storage: store})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -214,7 +214,7 @@ func TestSideChatRunningParentBoundaryAndProtocolRequests(t *testing.T) {
 			defer releaseParentView()
 			core.history[parent.ID] = []model.Message{
 				{Role: "user", Text: "STABLE_USER", UserInput: true},
-				{Role: "assistant", Calls: []model.Call{{ID: "Stable_Call", Name: "Read", Arguments: `{"file_path":"proof.txt"}`}}},
+				{Role: "assistant", Calls: []model.Call{{ID: "Stable_Call", Name: "read", Arguments: `{"path":"proof.txt"}`}}},
 				{Role: "tool", CallID: "Stable_Call", Text: "STABLE_TOOL_RESULT"},
 				{Role: "assistant", Text: "STABLE_ANSWER"},
 			}
@@ -258,7 +258,7 @@ func TestSideChatRunningParentBoundaryAndProtocolRequests(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err = openExecutionFixture(t, Options{Storage: store})
+			core, err = Open(Options{Storage: store})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -299,14 +299,14 @@ func TestSideChatRetryRequiresOwnHumanInputAfterCompaction(t *testing.T) {
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
 		w.Header().Set("Content-Type", "text/event-stream")
-		sideChatFixtureResponse(w, model.Chat, false)
+		writeSideChatResponse(w, model.Chat, false)
 	}))
 	defer provider.Close()
 	store, err := storage.Open(storage.Options{Home: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := openExecutionFixture(t, Options{Storage: store})
+	core, err := Open(Options{Storage: store})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -402,7 +402,7 @@ func TestSideChatRetryRequiresOwnHumanInputAfterCompaction(t *testing.T) {
 	}
 }
 
-func sideChatFixtureResponse(w http.ResponseWriter, protocol model.Protocol, question bool) {
+func writeSideChatResponse(w http.ResponseWriter, protocol model.Protocol, question bool) {
 	arguments := `{"questions":[{"question":"ACTIVE_PARENT_QUESTION","header":"Continue","options":[{"label":"Continue","description":"Continue the task"},{"label":"Stop","description":"Stop the task"}],"multiSelect":false}]}`
 	switch protocol {
 	case model.Chat:
@@ -410,7 +410,7 @@ func sideChatFixtureResponse(w http.ResponseWriter, protocol model.Protocol, que
 		finish := "stop"
 		if question {
 			delta = map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": "Active_Call",
-				"function": map[string]any{"name": "AskUserQuestion", "arguments": arguments}}}}
+				"function": map[string]any{"name": "request_user_input", "arguments": arguments}}}}
 			finish = "tool_calls"
 		}
 		sendSSE(w, map[string]any{"choices": []any{map[string]any{"delta": delta, "finish_reason": finish}}})
@@ -418,7 +418,7 @@ func sideChatFixtureResponse(w http.ResponseWriter, protocol model.Protocol, que
 	case model.Responses:
 		output := []any{}
 		if question {
-			output = []any{map[string]any{"type": "function_call", "call_id": "Active_Call", "name": "AskUserQuestion", "arguments": arguments}}
+			output = []any{map[string]any{"type": "function_call", "call_id": "Active_Call", "name": "request_user_input", "arguments": arguments}}
 		} else {
 			sendSSE(w, map[string]any{"type": "response.output_text.delta", "delta": "SIDE_ANSWER"})
 		}
@@ -429,7 +429,7 @@ func sideChatFixtureResponse(w http.ResponseWriter, protocol model.Protocol, que
 			var input map[string]any
 			_ = json.Unmarshal([]byte(arguments), &input)
 			sendSSE(w, map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{
-				"type": "tool_use", "id": "Active_Call", "name": "AskUserQuestion",
+				"type": "tool_use", "id": "Active_Call", "name": "request_user_input",
 				"input": input,
 			}})
 			stop = "tool_use"
@@ -443,9 +443,14 @@ func sideChatFixtureResponse(w http.ResponseWriter, protocol model.Protocol, que
 
 func waitSideChatSession(t *testing.T, core *Engine, sessionID string, status contracts.SessionStatus) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		snapshot, err := core.Snapshot(context.Background())
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	events, err := core.Subscribe(ctx, sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		snapshot, err := core.Snapshot(ctx, sessionID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -459,7 +464,8 @@ func waitSideChatSession(t *testing.T, core *Engine, sessionID string, status co
 				}
 			}
 		}
-		time.Sleep(5 * time.Millisecond)
+		if _, ok := <-events; !ok {
+			t.Fatalf("session %s did not reach %s: %v", sessionID, status, ctx.Err())
+		}
 	}
-	t.Fatalf("session %s did not reach %s", sessionID, status)
 }

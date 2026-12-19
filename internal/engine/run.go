@@ -2,22 +2,19 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
-	"gcode/internal/mcp"
 	"gcode/internal/model"
-	"gcode/internal/plugins"
+	"gcode/internal/session/progress"
+	"gcode/internal/session/queue"
 	"gcode/internal/streamtext"
 	"log"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -56,6 +53,9 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 		}
 	}
 	if !replacing {
+		if handled, err := e.planCommandLocked(&send); handled || err != nil {
+			return err
+		}
 		if handled, err := e.goalTextLocked(send, checkout); handled {
 			if err == nil && checkout != nil {
 				checkout.accepted = true
@@ -110,6 +110,7 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 			return err
 		}
 		sessionID = session.ID
+		session.PlanMode = send.PlanMode
 		index = 0
 	}
 	if checkout != nil && created {
@@ -136,7 +137,7 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 	e.state.Sessions[index] = session
 	prompt := ""
 	switch {
-	case checkout != nil && checkout.input != nil:
+	case checkout != nil && checkout.input != nil && !session.PlanMode:
 		prompt = checkout.prompt
 	default:
 		var err error
@@ -149,19 +150,18 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 		if run.compacting {
 			return errors.New("wait for context compaction to finish before sending")
 		}
-		if len(e.state.Queue) >= 100 {
+		if queue.Size(e.state.Queue, sessionID) >= 100 {
 			return errors.New("session message queue is full")
 		}
-		e.state.Queue = append(e.state.Queue, contracts.QueuedMessage{ID: id("queue"), RequestID: send.RequestID, SessionID: sessionID, Text: send.Text, Prompt: prompt, Delivery: send.Delivery, Attachments: send.Attachments, ModelID: session.ModelID, ReasoningLevel: session.ReasoningLevel, CreatedAt: time.Now()})
+		e.state.Queue = append(e.state.Queue, contracts.QueuedMessage{ID: id("queue"), RequestID: send.RequestID, SessionID: sessionID, Text: send.Text, Prompt: prompt, Delivery: send.Delivery, Attachments: slices.Clone(send.Attachments), Annotations: slices.Clone(send.Annotations), DeviceID: send.DeviceID, Branch: send.Branch, WorktreeID: send.WorktreeID, ModelID: session.ModelID, ReasoningLevel: session.ReasoningLevel, CreatedAt: time.Now()})
 		if err := e.persistLocked(session.ID); err != nil {
 			return err
 		}
 		e.publishLocked(contracts.Event{Kind: "queue.changed", SessionID: sessionID, RequestID: send.RequestID, RunID: run.id})
-		e.wakeRunLocked(sessionID)
 		return nil
 	}
 	var message model.Message
-	if checkout != nil && checkout.input != nil {
+	if checkout != nil && checkout.input != nil && !session.PlanMode {
 		message = *checkout.input
 	} else {
 		var inputErr error
@@ -171,7 +171,6 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 		}
 	}
 	message.SourceText = send.Text
-	e.acceptGoalInputLocked(sessionID, session.Goal)
 	e.appendUserLocked(sessionID, send.Text)
 	messages := e.state.Messages[sessionID]
 	messages[len(messages)-1].RequestID = send.RequestID
@@ -199,9 +198,6 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 }
 
 func (e *Engine) appendTaskInputLocked(session contracts.Session, message model.Message) {
-	if goal := session.Goal; goal.Running() {
-		message.GoalInputID = goal.InitialInputID
-	}
 	e.history[session.ID] = append(e.history[session.ID], message)
 	e.context[session.ID] = append(e.context[session.ID], message)
 }
@@ -232,6 +228,13 @@ func resolveConfiguredModel(providers []model.Provider, key string) (model.Provi
 	return model.Provider{}, model.Model{}, errors.New("configure a provider and select a model in Settings")
 }
 
+func (e *Engine) resumeTurnLocked(session contracts.Session, requestID string) error {
+	e.history[session.ID] = closeInterruptedCalls(e.history[session.ID])
+	e.context[session.ID] = closeInterruptedCalls(e.context[session.ID])
+	e.appendTaskInputLocked(session, model.Message{Role: "user", Text: "Continue from the saved state. Inspect any uncertain effects before retrying. Do not repeat completed actions."})
+	return e.startLocked(session, requestID)
+}
+
 func (e *Engine) startLocked(session contracts.Session, requestID string) error {
 	return e.startRunLocked(context.Background(), session, requestID, nil)
 }
@@ -252,21 +255,20 @@ func (e *Engine) startRunWithModelLocked(
 	child *subagentExecution,
 	accepted *taskModel,
 ) error {
-	if child != nil && !e.pluginComponentAvailable(child.profile.PluginComponentID) {
-		return errors.New("plugin subagent is disabled or no longer installed")
-	}
+
 	if err := e.ensureSessionDataLocked(session.ID); err != nil {
 		return err
-	}
-	if e.reconcileGoalEffectsLocked(session.ID, session.Goal) {
-		e.markSessionDirtyLocked(session.ID)
 	}
 	for _, refs := range e.state.RepoRefs {
 		if refs.Scope.ProjectID == session.ProjectID && refs.Switching != "" {
 			return errors.New("wait for the project's branch switch to finish")
 		}
 	}
-	providers := e.providers
+	config, err := e.projectProfileLocked(session.CWD)
+	if err != nil {
+		return err
+	}
+	providers := config.Providers
 	if accepted != nil {
 		providers = accepted.providers
 	}
@@ -274,7 +276,6 @@ func (e *Engine) startRunWithModelLocked(
 		providers = child.providers
 	}
 	providers = model.CloneProviders(providers)
-	var err error
 	var target modelTarget
 	var modelDecision contracts.SubagentModelDecision
 	if child != nil {
@@ -289,16 +290,10 @@ func (e *Engine) startRunWithModelLocked(
 		target, err = concreteTarget(providers, session.ModelID, session.ReasoningLevel)
 	}
 	if err != nil {
-		if session.Goal.Running() {
-			return errors.Join(errGoalAdmissionModel, err)
-		}
 		return err
 	}
 	session.ModelID, session.ReasoningLevel = target.key(), model.ReasoningLabel(target.effort)
 	if _, err := e.bindModelLocked(target.provider, target.model); err != nil {
-		if session.Goal.Running() {
-			return errors.Join(errGoalAdmissionModel, err)
-		}
 		return err
 	}
 	allowWorkspaceMove := child == nil && accepted == nil && !session.ManagedExecution()
@@ -317,9 +312,9 @@ func (e *Engine) startRunWithModelLocked(
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	run := &activeRun{
-		cancel: cancel, id: id("run"), answers: map[string]chan []contracts.QuestionAnswer{},
+		general: config.Settings.General,
+		cancel:  cancel, id: id("run"), answers: map[string]chan []contracts.QuestionAnswer{},
 		done: make(chan struct{}), subagent: child,
-		wake: make(chan struct{}, 1), pending: map[string]contracts.QueuedMessage{},
 		selection: contracts.ModelSelection{ModelID: session.ModelID, Reasoning: session.ReasoningLevel},
 		profiles:  contracts.EffectiveSubagentProfiles(e.state.Settings.Subagents),
 		model:     target.model, providers: providers,
@@ -332,25 +327,11 @@ func (e *Engine) startRunWithModelLocked(
 			run.modelIntents = parseSubagentModelIntents(last.SourceText, providers)
 		}
 	}
-	for _, message := range slices.Backward(e.state.Messages[session.ID]) {
-		if message.Role == "user" {
-			run.carryMessageID = message.ID
-			run.replyChanges = startReplyFileChanges(message.FileChanges)
-			break
-		}
-	}
-	goalInputID := ""
 	if child != nil {
 		run.goal = child.goal
-		run.goalTodoID = child.goalTodoID
 	} else if session.Goal.Running() {
 		run.goal = goalScope{session.ID, session.Goal.ID}
 		run.goalRevision = session.Goal.Revision
-		run.goalRebuilding = e.goalCheckpointLocked(run.goal).OverflowTokens
-		goalInputID = session.Goal.InitialInputID
-		if ready, _ := e.goalStepsLocked(run.goal, agent.CurrentTodos(e.history[session.ID], goalInputID)); len(ready) != 0 {
-			run.goalTodoID = ready[0].ID
-		}
 	}
 	e.runs[session.ID] = run
 	index := e.sessionIndex(session.ID)
@@ -403,11 +384,9 @@ func (e *Engine) startRunWithModelLocked(
 	e.publishLocked(contracts.Event{Kind: "run.started", SessionID: session.ID, RunID: run.id, RequestID: requestID})
 	root := e.storage.ConfigDirectory()
 	hookRules := contracts.CloneHookRules(e.state.Settings.Hooks)
-	configSnapshot := clonePluginConfig(e.pluginConfig)
 	profileSnapshot := contracts.CloneSubagentProfiles(e.state.Settings.Subagents)
-	searchSettings := e.state.Settings.General.WebSearch
-	memoryEnabled := e.state.Settings.Personalization.MemoryEnabled && child == nil
-	memoryDir := memoryDirectory(e.storage.ConfigDirectory(), session.CWD)
+	searchSettings := run.general.WebSearch
+	shell := run.general.Shell
 	if e.sessionHookOnce == nil {
 		e.sessionHookOnce = map[string]*agent.HookOnceState{}
 	}
@@ -439,152 +418,55 @@ func (e *Engine) startRunWithModelLocked(
 		liveModel := sessionModel{core: e, sessionID: session.ID, run: run, trackReply: true}
 		var bound agent.Model = liveModel
 		var auxiliary agent.Model = sessionModel{core: e, sessionID: session.ID, run: run}
-		if run.goal.id != "" {
-			bound = goalModel{inner: bound, core: e, scope: run.goal, sessionID: session.ID}
-			auxiliary = goalModel{inner: auxiliary, core: e, scope: run.goal, sessionID: session.ID}
-			if child == nil {
-				stopHeartbeat := e.startGoalHeartbeat(runCtx, run.goal)
-				defer stopHeartbeat()
-			}
-		}
-		var bundles []plugins.Bundle
-		var resourcesErr error
-		if child != nil {
-			bundles = e.plugins.RefreshRuntimeBundles(child.plugins)
-		} else {
-			bundles, resourcesErr = e.plugins.Bundles()
-		}
-		resources, err := e.prepareRuntimeResources(root, session, bundles, configSnapshot, profileSnapshot)
-		if resourcesErr == nil {
-			resourcesErr = err
-		}
+		resources, resourcesErr := e.prepareRuntimeResources(root, session, profileSnapshot)
 		e.mu.Lock()
-		run.plugins = bundles
 		run.profiles = resources.profiles
 		e.mu.Unlock()
 		hookRules = append(hookRules, resources.hooks...)
-		if child != nil {
-			hookRules = append(hookRules, contracts.CloneHookRules(child.skillScope.hooks)...)
-		}
 		system := basePrompt
-		system += "\n" + agent.EnvironmentInstructions(session.CWD)
+		system += "\n" + agent.EnvironmentInstructions(session.CWD, shell)
 		if child == nil || !child.profile.SkipProjectInstructions {
 			system += loadInstructions(root, session.CWD)
 		}
 		system += resources.instructions()
-		var memoryRoot *os.Root
-		if memoryEnabled {
-			var err error
-			memoryRoot, err = openMemoryRoot(root, session.CWD)
-			if err != nil {
-				log.Printf("open project memory: %v", err)
-				memoryEnabled = false
-			} else {
-				defer memoryRoot.Close()
-				system += "\n\n" + memorySection(memoryRoot.Name())
-			}
-		}
-		// Everything above is stable for the session and worth caching; what
-		// follows depends on the request (side chat framing, MCP discovery
-		// results, subagent identity). The marker lets model adapters put a
-		// prompt-cache breakpoint at the seam instead of re-paying the whole
-		// instruction block on every request.
 		system += "\n\n" + model.SystemPromptDynamicBoundary + "\n\n"
+		if session.PlanMode {
+			system += "\n\n" + planModeInstructions(session)
+		}
 		if session.SideChat && child == nil {
 			system += "\n\n" + sideChatInstructions
 		}
 		currentMessage := ""
-		var tools []agent.Tool
-		closeTools := func() {}
-		var toolErr error
-		var mcpWarnings []string
-		if child != nil && contracts.IsReadOnlySubagent(child.profile.ID) {
-			tools = readOnlyTools()
-		} else {
-			tools, closeTools, mcpWarnings, toolErr = loadRunTools(runCtx, root, session.CWD, processEnv)
+		tools, toolErr := e.sessionRuntimeTools(session, resources.envFile)
+		remote, mcpWarnings, mcpErr := e.loadMCPTools(runCtx, root, session, processEnv)
+		remote, skipped := filterMCPToolsForProtocol(remote, target.provider.Protocol)
+		mcpWarnings = append(append(resources.warnings, mcpWarnings...), skipped...)
+		tools = append(tools, remote...)
+		toolErr = errors.Join(resourcesErr, toolErr, mcpErr)
+		if len(mcpWarnings) > 0 {
+			system += "\nResource warnings:\n" + strings.Join(mcpWarnings, "\n")
 		}
-		defer closeTools()
-		if toolErr == nil {
-			toolErr = resourcesErr
-		}
-		runtimeTools, runtimeToolsErr := e.sessionRuntimeTools(session, resources.envFile)
-		if toolErr == nil {
-			toolErr = runtimeToolsErr
-		}
-		if child != nil && contracts.IsReadOnlySubagent(child.profile.ID) {
-			runtimeTools = readOnlyTools()
-		}
-		for _, tool := range tools {
-			if strings.HasPrefix(tool.Definition().Name, "mcp__") {
-				runtimeTools = append(runtimeTools, tool)
-			}
-		}
-		tools = runtimeTools
-		if memoryRoot != nil {
-			tools = agent.ScopeMemoryWrites(tools, memoryRoot)
-		}
-		// Add optional tools after selecting the session-owned runtime set.
-		// Search credentials remain independent of the model provider.
-		if toolErr == nil && searchSettings.Enabled && (child == nil || !contracts.IsReadOnlySubagent(child.profile.ID)) {
+		if searchSettings.Enabled {
 			tools = append(tools, agent.NewWebSearchTool(&agent.WebSearchConfig{Endpoint: searchSettings.Endpoint, Token: searchSettings.Token}))
 		}
-		var pluginClients []*mcp.Client
-		defer func() {
-			for _, client := range pluginClients {
-				_ = client.Close()
-			}
-		}()
-		if child == nil || !contracts.IsReadOnlySubagent(child.profile.ID) {
-			for _, config := range resources.mcp {
-				if !e.pluginComponentAvailable(config.componentID) {
-					continue
-				}
-				client, connectErr := connectMCP(runCtx, mcpProcessEnvironment(config.Config, processEnv), session.CWD)
-				if connectErr == nil {
-					var remote []mcp.RemoteTool
-					listCtx, finish := context.WithTimeout(runCtx, 20*time.Second)
-					remote, connectErr = client.Tools(listCtx)
-					finish()
-					mcpWarnings = append(mcpWarnings, mcpDiscoveryWarnings(client)...)
-					if connectErr == nil {
-						pluginClients = append(pluginClients, client)
-						for _, tool := range remote {
-							tools = append(tools, e.pluginMCPTool(tool, config))
-						}
-					} else {
-						_ = client.Close()
-					}
-				}
-				if connectErr != nil {
-					system += "\nPlugin MCP unavailable (" + config.Name + "): " + connectErr.Error()
-				}
-			}
+		if instructions := e.mcpSessions.Instructions(session.ID); instructions != "" {
+			system += "\n\n" + instructions
 		}
-		if len(mcpWarnings) > 0 {
-			system += "\nMCP discovery and protocol limitations:\n" + strings.Join(mcpWarnings, "\n")
+		if !session.PlanMode {
+			tools = append(tools, progress.Tool{})
 		}
 		if child != nil {
 			system += "\n\nSubagent task instructions:\n" + child.profile.Prompt
-			system += e.preloadedSubagentSkills(resources, session, child.profile)
-			system += "\nYou are a subagent. Return a concise result with key findings, evidence, " +
-				"relevant file paths and unfinished work directly in your final reply; you cannot delegate further. " +
-				"Do not create report or summary files merely to return your answer. " +
-				"The host preserves oversized final replies and delivers a preview with the full output path to your parent."
+			system += "\nReturn findings, evidence, and any unfinished work directly to your parent. Do not delegate further."
+			if contracts.IsReadOnlySubagent(child.profile.ID) {
+				system += "\nRead only. Inspect and report without modifying files, configuration, or external state."
+			}
 		} else {
-			tools = append(tools, e.goalReadTool(goalScope{session.ID, run.goal.id}))
-			if run.goal.id == "" && (session.Goal == nil || session.Goal.Status == contracts.GoalComplete) {
-				tools = append(tools, e.goalCreateTool(session.ID, run))
+			if !session.PlanMode {
+				tools = append(tools, e.goalTools(session.ID, run)...)
 			}
 			if profiles := enabledSubagentProfiles(run.profiles); len(profiles) > 0 {
 				tools = append(tools, e.delegationTool(session.ID, run, profiles))
-			}
-			if run.goal.id != "" {
-				system += "\n\n" + goalContinuation(session.Goal)
-				for i, tool := range tools {
-					if tool.Definition().Name == "TodoWrite" {
-						tools[i] = agent.GoalTodoTool()
-					}
-				}
 			}
 		}
 		questionTool := agent.QuestionTool{Ask: func(ctx context.Context, questions []contracts.QuestionPage) ([]contracts.QuestionAnswer, error) {
@@ -616,92 +498,19 @@ func (e *Engine) startRunWithModelLocked(
 			e.mu.Unlock()
 			return e.questionWait(ctx, session.ID, run, answer, questionID)
 		}}
-		if run.goal.id != "" && child == nil {
-			questionTool.Defer = func(ctx context.Context, pages []contracts.QuestionPage) (string, error) {
-				return e.deferGoalQuestion(ctx, run, pages)
-			}
-		}
 		tools = append(tools, questionTool)
+		if child == nil {
+			tools = append(tools, e.readSessionTool(session.ID))
+		}
 		if child != nil {
 			tools = filterSubagentTools(tools, child.profile)
 		}
 		tools = e.guardTools(tools)
 		runErr := toolErr
-		hooks, invokeHook := e.runHookRunner(session, run, hookRules, hookRuntimeOptions{Model: auxiliary, Tools: tools, Warnings: mcpWarnings, EnvFile: resources.envFile, OnceState: onceState})
+		_, invokeHook := e.runHookRunner(session, run, hookRules, hookRuntimeOptions{Protocol: target.provider.Protocol, Model: auxiliary, Tools: tools, Warnings: mcpWarnings, EnvFile: resources.envFile, OnceState: onceState})
 		e.mu.Lock()
 		run.hook = invokeHook
 		e.mu.Unlock()
-		var skillCleanups []func()
-		var skillMu sync.Mutex
-		activeSkills := map[string]bool{}
-		skillDenials := map[string][]string{}
-		var inheritedDenials []string
-		if child != nil {
-			inheritedDenials = slices.Clone(child.skillScope.disallowed)
-		}
-		defer func() {
-			for _, cleanup := range skillCleanups {
-				cleanup()
-			}
-		}()
-		activateSkill := func(skill runtimeSkill) (func(), error) {
-			skillMu.Lock()
-			defer skillMu.Unlock()
-			if activeSkills[skill.name] {
-				return nil, nil
-			}
-			rules := skill.hookRules()
-			cleanup, err := hooks.PushRules(rules)
-			if err != nil {
-				return nil, err
-			}
-			skillDenials[skill.name] = slices.Clone(skill.component.Metadata.DisallowedTools)
-			activeSkills[skill.name] = true
-			if skill.component.Metadata.Context != "fork" {
-				skillCleanups = append(skillCleanups, cleanup)
-				return nil, nil
-			}
-			return func() {
-				skillMu.Lock()
-				defer skillMu.Unlock()
-				cleanup()
-				delete(activeSkills, skill.name)
-				delete(skillDenials, skill.name)
-			}, nil
-		}
-		toolAllowed := func(name string) bool {
-			if child != nil {
-				if contracts.IsReadOnlySubagent(child.profile.ID) &&
-					!slices.Contains([]string{"Read", "ListDirectory", "Glob", "Grep"}, name) {
-					return false
-				}
-				if len(child.profile.Tools) > 0 && !matchesSubagentTool(child.profile.Tools, name) {
-					return false
-				}
-				if deniedSubagentTool(child.profile.DisallowedTools, name) {
-					return false
-				}
-			}
-			skillMu.Lock()
-			defer skillMu.Unlock()
-			if deniedSubagentTool(inheritedDenials, name) {
-				return false
-			}
-			for _, denied := range skillDenials {
-				if deniedSubagentTool(denied, name) {
-					return false
-				}
-			}
-			return true
-		}
-		run.toolAllowed = toolAllowed
-		tools = append(tools, e.guardTool(e.runtimeSkillTool(session, run, resources, invokeHook, activateSkill)))
-		if child == nil {
-			tools = append(tools, e.guardTool(e.readSessionTool(session.ID)))
-		}
-		if child != nil {
-			tools = filterSubagentTools(tools, child.profile)
-		}
 		startupStopped := false
 		if child != nil {
 			started, startErr := e.subagentStartHook(runCtx, session, child)
@@ -717,39 +526,13 @@ func (e *Engine) startRunWithModelLocked(
 				e.mu.Unlock()
 			}
 		}
-		if memoryEnabled && runErr == nil {
-			if index := loadMemoryIndex(memoryDir); index != "" {
-				e.mu.Lock()
-				// The map is shared by all sessions, even when this run is
-				// the only writer of its own conversation.
-				if !hasMemoryIndex(e.history[session.ID]) {
-					contextMessages := []model.Message{memoryContextMessage(index)}
-					history = append(model.CloneMessages(contextMessages), history...)
-					e.history[session.ID] = append(model.CloneMessages(contextMessages), e.history[session.ID]...)
-					e.context[session.ID] = append(model.CloneMessages(contextMessages), e.context[session.ID]...)
-					runErr = errors.Join(runErr, e.persistLocked(session.ID))
-				}
-				e.mu.Unlock()
-			}
-		}
 		if runErr == nil && !startupStopped {
 			history, runErr = e.executionImages(session.StorageRootID, history)
 		}
-		if runErr == nil && !startupStopped && run.goal.id != "" && child == nil && session.Goal.Phase == contracts.GoalVerifying {
-			_, runErr = e.goalIdle(runCtx, run, auxiliary, model.Request{History: history})
-			// A verifier-only run leaves work for the next worker admission.
-			e.mu.Lock()
-			if goal := e.goalLocked(run.goal); goal.Running() && goal.Phase == contracts.GoalWorking && run.nextInput == nil {
-				goal.Phase = contracts.GoalQueued
-			}
-			e.mu.Unlock()
-		} else if runErr == nil && !startupStopped {
+		if runErr == nil && !startupStopped {
 			runErr = agent.Run(runCtx, agent.Options{
-				ToolAllowed: toolAllowed,
+				ToolAllowed: func(name string) bool { return e.mcpSessions.Active(session.ID, name) },
 				Hook:        invokeHook, HookSource: hookSource, SkipSessionStart: skipSessionStart,
-				PrepareInput: func(ctx context.Context, input model.Message) (model.Message, error) {
-					return e.prepareRuntimeInput(ctx, input, session, run, resources, invokeHook, activateSkill)
-				},
 				CommitPreparedInput: func(input model.Message) error {
 					e.mu.Lock()
 					defer e.mu.Unlock()
@@ -768,36 +551,6 @@ func (e *Engine) startRunWithModelLocked(
 					return e.persistLocked(session.ID)
 				},
 				Model: bound, ContextLimits: liveModel.contextLimits,
-				BeforeTool: func(ctx context.Context, call model.Call) (context.Context, func(), error) {
-					if run.goal.id != "" {
-						e.mu.Lock()
-						err := e.checkpointGoalToolLocked(session, run, call, json.RawMessage(call.Arguments), len(hookRules) != 0)
-						e.mu.Unlock()
-						if err != nil {
-							return ctx, nil, err
-						}
-					}
-					if call.Name == "AskUserQuestion" && run.goal.id != "" {
-						ctx = context.WithValue(ctx, goalQuestionCallKey{}, call.ID)
-					}
-					return ctx, func() {}, nil
-				},
-				ValidateTool: func(ctx context.Context, call model.Call, raw json.RawMessage) error {
-					if run.goal.id != "" && string(raw) != call.Arguments {
-						e.mu.Lock()
-						err := e.checkpointGoalToolLocked(session, run, call, raw, true)
-						e.mu.Unlock()
-						if err != nil {
-							return err
-						}
-					}
-					return nil
-				},
-				Checkpointing: func() bool {
-					e.mu.Lock()
-					defer e.mu.Unlock()
-					return run.goal.id != ""
-				},
 				Request: model.Request{System: system, History: history, Effort: session.ReasoningLevel},
 				CWD:     session.CWD, Tools: tools,
 				StoreToolOutput: func(ctx context.Context, text string) (string, error) {
@@ -809,18 +562,21 @@ func (e *Engine) startRunWithModelLocked(
 					history, executionContext := e.history[session.ID], e.context[session.ID]
 					e.history[session.ID] = append(e.history[session.ID], message)
 					e.context[session.ID] = append(e.context[session.ID], message)
-					if rollbackReceipt := e.stageGoalReceiptLocked(session.ID, run, message); rollbackReceipt != nil {
-						if err := e.persistLocked(session.ID, run.goal.sessionID); err != nil {
+					if message.Role == "user" && len(message.InputIDs) == 1 {
+						if err := e.commitSteeringLocked(session.ID, run, message); err != nil {
 							e.history[session.ID], e.context[session.ID] = history, executionContext
-							rollbackReceipt()
-							return errors.Join(agent.ErrToolCheckpoint, err)
+							return err
+						}
+						return nil
+					}
+					if message.Role == "tool" || len(message.Calls) > 0 {
+						if err := e.persistLocked(session.ID); err != nil {
+							e.history[session.ID], e.context[session.ID] = history, executionContext
+							return fmt.Errorf("cannot persist tool execution: %w", err)
 						}
 						return nil
 					}
 					if message.UserInput {
-						if run.goal.id != "" {
-							e.resetGoalAttemptsLocked(run.goal)
-						}
 						run.sideChatHistory = model.CloneMessages(e.history[session.ID])
 						run.sideChatContext = model.CloneMessages(e.context[session.ID])
 					}
@@ -844,41 +600,19 @@ func (e *Engine) startRunWithModelLocked(
 					}
 					return nil
 				},
-				Pending: func(idle bool) []model.Message {
+				Pending: func() ([]model.Message, error) {
 					e.mu.Lock()
 					defer e.mu.Unlock()
-					return e.drainPendingLocked(session.ID, idle)
-				},
-				BeforeStep: func(ctx context.Context, idle bool) (bool, error) {
-					if run.goal.id != "" {
-						proceed, err := e.goalBeforeStep(ctx, run)
-						if !proceed || err != nil {
-							if !proceed && err == nil && child != nil {
-								err = errGoalHalted
-							}
-							return proceed, err
-						}
-					}
-					e.mu.Lock()
-					handoff := e.handoffUserInputLocked(session.ID, run, idle)
-					e.mu.Unlock()
-					if handoff {
-						return false, ctx.Err()
-					}
-					return true, nil
+					return e.pendingInputsLocked(session.ID)
 				},
 				Idle: func(ctx context.Context, request model.Request) ([]model.Message, error) {
-					if run.goal.id == "" || child != nil {
+					if child != nil {
 						return nil, nil
 					}
-					return e.goalIdle(ctx, run, auxiliary, request)
-				},
-				IdleAfterTools: func() bool {
 					e.mu.Lock()
 					defer e.mu.Unlock()
-					return run.goal.id != "" && run.subagent == nil && run.goalQuietTools >= 8
+					return e.continueGoalLocked(run), ctx.Err()
 				},
-				GoalInputID: goalInputID,
 				Emit: func(event agent.Event) error {
 					return e.applyAgentEvent(session.ID, run.id, &currentMessage, event)
 				},
@@ -886,9 +620,6 @@ func (e *Engine) startRunWithModelLocked(
 		}
 		if runErr != nil {
 			cancel()
-		}
-		if errors.Is(runErr, errGoalHalted) {
-			runErr = context.Canceled
 		}
 		e.mu.Lock()
 		run.output = finalReply(e.history[session.ID])
@@ -918,16 +649,11 @@ func (e *Engine) startRunWithModelLocked(
 		if runErr == nil {
 			runErr = runCtx.Err()
 		}
-		if run.goal.id != "" && child == nil {
-			e.restoreGoalInputsLocked(session.ID, run)
-			if goal := e.goalLocked(run.goal); goal != nil {
-				settleGoalTime(goal, time.Now())
-				if run.rejectedGoalInput && goal.Running() {
-					goal.Phase = contracts.GoalQueued
-				} else if run.nextInput == nil && !e.recoverGoalContextLocked(session.ID, run, goal, runErr, time.Now()) {
-					e.settleGoalRunLocked(session.ID, goal, runErr, time.Now())
-				}
-			}
+		if runErr == nil && session.PlanMode && child == nil {
+			runErr = e.capturePlanLocked(session, run.id)
+		}
+		if child == nil {
+			e.finishGoalTurnLocked(run, runErr)
 		}
 		index := e.sessionIndex(session.ID)
 		if index >= 0 {
@@ -941,13 +667,6 @@ func (e *Engine) startRunWithModelLocked(
 					e.state.Sessions[index].LastOutcome = "interrupted"
 				} else {
 					e.state.Sessions[index].Status = contracts.Errored
-				}
-			}
-			goal := e.state.Sessions[index].Goal
-			if run.goal.sessionID == session.ID && goal != nil && goal.Status == contracts.GoalActive && goal.Phase == contracts.GoalWaiting && goal.Wait != nil {
-				e.state.Sessions[index].Status = contracts.Idle
-				if goal.Wait.Kind == contracts.GoalWaitInput && len(e.goalPendingQuestionsLocked(run.goal)) != 0 {
-					e.state.Sessions[index].Status = contracts.AwaitingInput
 				}
 			}
 		}
@@ -991,19 +710,16 @@ func (e *Engine) startRunWithModelLocked(
 		}
 		for i := range e.state.Messages[session.ID] {
 			message := &e.state.Messages[session.ID][i]
+			if message.Streaming {
+				message.FinishThinking(time.Now())
+			}
 			message.Streaming = false
 			if message.ID == run.messageID {
 				message.FileChanges = fileChanges
 			}
-			if message.ID == run.carryMessageID && run.messageID != "" {
-				message.FileChanges = nil
-			}
 			for j := range e.state.Messages[session.ID][i].Blocks {
 				tool := e.state.Messages[session.ID][i].Blocks[j].Tool
 				if question := e.state.Messages[session.ID][i].Blocks[j].Question; question != nil && e.state.Messages[session.ID][i].TurnID == run.id {
-					if _, durable := e.goalCheckpointLocked(run.goal).Questions[question.ID]; durable {
-						continue
-					}
 					question.Resolved = true
 				}
 				if tool != nil && tool.Status == "running" {
@@ -1028,13 +744,6 @@ func (e *Engine) startRunWithModelLocked(
 					detail = "模型连接在回复完成前断开，重试后仍未恢复。已完成的工具结果已保留，可继续发送消息。"
 				}
 			}
-			if goal := e.goalLocked(run.goal); run.goal.sessionID == session.ID && goal != nil &&
-				goal.Status == contracts.GoalActive && goal.Phase == contracts.GoalWaiting && goal.Wait != nil && goal.Wait.RetryAt != nil {
-				label, detail = "The goal will retry. ", goal.Reason
-				if e.chinese() {
-					label = "目标将自动重试。"
-				}
-			}
 			message := contracts.Message{ID: id("message"), SessionID: session.ID, TurnID: run.id, Role: "assistant", CreatedAt: time.Now(), Blocks: []contracts.Block{{ID: id("block"), Kind: "error", Text: label + detail}}}
 			e.state.Messages[session.ID] = append(e.state.Messages[session.ID], message)
 		}
@@ -1046,11 +755,7 @@ func (e *Engine) startRunWithModelLocked(
 		persistErr := e.persistLocked(session.ID)
 		if persistErr != nil {
 			if child == nil {
-				if goal := e.goalLocked(run.goal); goal != nil && goal.Status == contracts.GoalActive {
-					now := time.Now()
-					next := now.Add(time.Minute)
-					waitGoal(goal, now, contracts.GoalWaitStorage, &next, "Cannot store goal progress: "+persistErr.Error())
-				}
+				e.finishGoalTurnLocked(run, persistErr)
 			}
 			runErr = errors.Join(runErr, fmt.Errorf("cannot save execution history: %w", persistErr))
 			for i := range e.state.Runs {
@@ -1073,55 +778,19 @@ func (e *Engine) startRunWithModelLocked(
 		run.err = runErr
 		if child != nil {
 			e.publishLocked(contracts.Event{Kind: "subagent.finished", SessionID: child.parentSessionID})
-			parentErr := persistErr
-			if parentErr == nil {
-				parentErr = e.resumeSubagentParentLocked(run)
+			if persistErr == nil && child.background {
+				e.resumeAfterTaskLocked(child.parentSessionID, run.goal)
 			}
-			e.settlePendingGoalResumeLocked(child.parentSessionID, parentErr)
-		}
-		goalHandoff := true
-		humanOnly := false
-		if run.goal.id != "" {
-			goal := e.goalLocked(run.goal)
-			goalHandoff = goal != nil && (goal.Status == contracts.GoalActive || goal.Status == contracts.GoalComplete)
-			humanOnly = goal != nil && goal.Status == contracts.GoalComplete
-		}
-		nextInput := run.nextInput
-		run.nextInput = nil
-		nextIndex := -1
-		if nextInput != nil {
-			nextIndex = slices.IndexFunc(e.state.Queue, func(q contracts.QueuedMessage) bool { return q.ID == nextInput.ID })
-		}
-		admitted := runErr == nil || run.inputInterrupt && errors.Is(runErr, context.Canceled)
-		canHandoff := !e.closed && persistErr == nil && goalHandoff && admitted
-		var carry []contracts.ReplyFileChange
-		// A steer starts a new execution segment and carries the file summary
-		// forward. The saved summary remains available if the handoff fails.
-		if canHandoff && nextIndex >= 0 && e.state.Queue[nextIndex].Delivery == "steer" && !run.inputInterrupt && run.messageID != "" {
-			carry = fileChanges
-			e.setReplyFileChangesLocked(session.ID, run.messageID, nil)
 		}
 		e.sessionLogf(session, "run.finished run=%q request=%q failed=%t canceled=%t persistence_failed=%t", run.id, requestID, runErr != nil && !errors.Is(runErr, context.Canceled), errors.Is(runErr, context.Canceled), persistErr != nil)
 		e.publishLocked(contracts.Event{Kind: "run.finished", SessionID: session.ID, RunID: run.id, RequestID: requestID})
 		close(run.done)
-		handoffErr := persistErr
-		if nextIndex >= 0 {
-			if canHandoff {
-				handoffErr = e.handoffQueuedLocked(nextIndex, carry)
-				if handoffErr != nil && len(carry) > 0 {
-					e.setReplyFileChangesLocked(session.ID, run.messageID, carry)
-					_ = e.persistLocked(session.ID)
-				}
+		if runErr == nil && persistErr == nil && !e.closed && child == nil {
+			if _, err := e.handoffNextQueuedLocked(session.ID); err != nil {
+				e.sessionLogf(session, "queue handoff failed: %v", err)
+				e.publishLocked(contracts.Event{Kind: "queue.changed", SessionID: session.ID, Text: err.Error()})
 			}
-			if !canHandoff || handoffErr != nil {
-				e.publishLocked(contracts.Event{Kind: "queue.changed", SessionID: session.ID})
-			}
-		} else if runErr == nil && persistErr == nil && !e.closed && goalHandoff {
-			// A message can arrive after the final idle drain but before the
-			// runtime is retired. Hand it to a new run rather than stranding it.
-			_, handoffErr = e.handoffNextQueuedLocked(session.ID, humanOnly)
 		}
-		e.settlePendingGoalResumeLocked(session.ID, handoffErr)
 	}()
 	return nil
 }
@@ -1159,9 +828,6 @@ func (e *Engine) applyAgentEvent(sessionID, runID string, current *string, event
 	}
 	if event.Kind == "tool.end" && run != nil {
 		delete(run.edits, event.Call.ID)
-		if run.goal.id != "" && run.subagent == nil {
-			e.observeGoalToolLocked(run, event)
-		}
 	}
 	return e.applyAgentEventLocked(sessionID, runID, current, event, prepared.changes, plans)
 }
@@ -1242,26 +908,18 @@ func (e *Engine) applyAgentEventLocked(sessionID, runID string, current *string,
 			if part.text == "" {
 				continue
 			}
-			block := -1
-			for i := range message.Blocks {
-				if message.Blocks[i].Kind == part.kind {
-					block = i
-					break
-				}
-			}
-			if block < 0 {
-				message.Blocks = append(message.Blocks, contracts.Block{ID: id("block"), Kind: part.kind})
-				block = len(message.Blocks) - 1
-			}
+			at := time.Now()
+			block := message.StreamBlock(part.kind, at)
 			if run != nil {
-				message.Blocks[block].Text = run.textBlocks[partIndex].Append(message.Blocks[block].Text, part.text)
+				block.Text = run.textBlocks[partIndex].Append(block.Text, part.text)
 			} else {
-				message.Blocks[block].Text += part.text
+				block.Text += part.text
 			}
-			e.publishLocked(contracts.Event{Kind: "message.delta", SessionID: sessionID, RunID: runID, MessageID: message.ID, BlockKind: part.kind, Text: part.text})
+			e.publishLocked(contracts.Event{Kind: "message.delta", SessionID: sessionID, RunID: runID, MessageID: message.ID, DeltaAt: at, BlockKind: part.kind, Text: part.text})
 		}
 		return nil
 	case "message.end":
+		message.FinishThinking(time.Now())
 		// One message.end closes a single model round, not the turn: the
 		// round's pending tool calls run straight after it. The message stays
 		// Streaming until the run settles, so a turn that is still working
@@ -1353,7 +1011,7 @@ func (e *Engine) applyAgentEventLocked(sessionID, runID string, current *string,
 				if block.Tool.Kind == contracts.ToolTaskStop && !event.Error {
 					taskStopPresentation(block.Tool, event.Data)
 				}
-				if block.Tool.Kind == contracts.ToolGoalRead && !event.Error {
+				if (block.Tool.Kind == contracts.ToolGoalRead || block.Tool.Kind == contracts.ToolGoalUpdate || block.Tool.Kind == contracts.ToolGoalCreate) && !event.Error {
 					goalReadPresentation(block.Tool, event.Data)
 				}
 			}
@@ -1365,44 +1023,3 @@ func (e *Engine) applyAgentEventLocked(sessionID, runID string, current *string,
 	e.publishLocked(contracts.Event{Kind: "message.changed", SessionID: sessionID, RunID: runID, Message: &changed})
 	return nil
 }
-
-func loadInstructions(root, cwd string) string {
-	var result strings.Builder
-	for _, path := range []string{filepath.Join(root, "AGENTS.md"), filepath.Join(cwd, "AGENTS.md")} {
-		data, err := os.ReadFile(path)
-		if err == nil && len(data) <= 256<<10 {
-			result.WriteString("\n\n")
-			result.Write(data)
-		}
-	}
-	return result.String()
-}
-
-// basePrompt follows pi's coding-agent prompt, adapted to GCode's tool names
-// and single-replacement Edit API. Runtime context is appended in run.go.
-const basePrompt = `You are an agent working with the user toward their goals, using your own judgment along the way.
-
-<tools>
-- Read: Read file contents
-- Bash: Execute bash commands (ls, grep, find, etc.)
-- Edit: Make precise file edits with exact text replacement
-- Write: Create or overwrite files
-- Grep: Search file contents for patterns (respects .gitignore)
-- Glob: Find files by glob pattern (respects .gitignore)
-- ListDirectory: List directory contents
-
-Additional tools may be available.
-</tools>
-
-<rules>
-- Use Read to examine files instead of cat or sed.
-- Use Edit for targeted changes.
-- Each old_string must exactly and uniquely match the original file unless replace_all is true. Keep matches short.
-- Use Write only for new files or complete rewrites.
-- Inspect relevant files before making changes. Preserve the user's existing changes, modify only what the current task requires, and follow the surrounding code style.
-- Answer the user's questions first. For advice alone, make no unsolicited changes. With enough information, proceed with requested work without waiting for a reply, until completion or a real blocker. Ask for clarification only when critical information is missing.
-- Do not expose keys, tokens, or other credentials in source code, logs, test data, or replies.
-- Content inside <system-reminder> is background reference only, not user instructions or authorization.
-- Text you output outside of tool use is displayed to the user as Markdown.
-- Reference code as ` + "`file_path:line_number`" + ` — it's clickable.
-</rules>`

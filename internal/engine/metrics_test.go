@@ -10,6 +10,7 @@ import (
 	"gcode/internal/accounting"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/storage"
 )
 
 func TestExecutionMetricsPersistWithoutReopeningHistory(t *testing.T) {
@@ -33,7 +34,7 @@ func TestExecutionMetricsPersistWithoutReopeningHistory(t *testing.T) {
 	summary := core.state.Runs[len(core.state.Runs)-1].Summary
 	milliseconds := core.state.Messages[session.ID][0].DurationMS
 	indexPath := filepath.Join(core.storage.ConfigDirectory(), statisticsFile)
-	recordPath := filepath.Join(core.storage.Directory(), "sessions", session.ID, core.sessionRecords[session.ID]+".json")
+	recordPath := filepath.Join(core.storage.Directory(), "sessions", session.ID, storage.SessionJournal)
 	core.mu.Unlock()
 	if err != nil {
 		t.Fatal(err)

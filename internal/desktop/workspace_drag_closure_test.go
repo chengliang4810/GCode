@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"image"
 	"math"
 	"slices"
@@ -51,14 +52,15 @@ func projectFiles(t *testing.T, a *App) {
 // the workbench's real file rows can be dragged onto the leaves.
 func splitWithFilesDock(t *testing.T, width, height float32) (*App, *ui.Tester, []worklayout.Leaf) {
 	t.Helper()
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := fileProjectApp(t)
+	secondID := a.state.Sessions[1].ID
+	a.selectSession(a.state.Sessions[0].ID)
 	projectFiles(t, a)
 	a.sidebar = false
 	a.files = true
 	tt := ui.NewTester(a.View, width, height)
 	tt.Frame()
-	a.openSessionBeside("chat-1")
+	a.openSessionBeside(secondID)
 	tt.Frame()
 	a.files = true
 	a.refreshPanelLayout()
@@ -90,21 +92,22 @@ func hasAccessBox(tt *ui.Tester, role ui.AccessRole, name string, want ui.Rect) 
 // draft: the chip is on screen before the next keystroke, and typing afterwards
 // keeps it instead of writing the old document back over the draft (section 8).
 func TestActiveLeafDropSyncsComposerPrompt(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	secondID := a.state.Sessions[1].ID
 	tt := ui.NewTester(a.View, 1600, 880)
 	tt.Frame()
-	a.selectSession("chat-0")
+	a.selectSession(a.state.Sessions[0].ID)
 	tt.Frame()
 	if err := tt.Click("Message"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("first ")
 	tt.Frame()
-	row, _ := a.sessionByID("chat-1")
+	row, _ := a.sessionByID(secondID)
 	area := conversationAreaBox(t, tt)
 	tcPaneDrag(tt, sidebarGrip(t, tt, row.Title), area.Center())
 	tt.Frame()
-	ref := contracts.PromptReference{Kind: "session", ID: "chat-1", Label: row.Title}
+	ref := contracts.PromptReference{Kind: "session", ID: secondID, Label: row.Title}
 	prompt := &a.composerControls.prompt
 	if !promptHasReference(prompt.raw, ref) {
 		t.Fatalf("composer editor holds %q right after the drop, want the reference %q", prompt.raw, ref.Markdown())
@@ -196,8 +199,8 @@ func TestSplitLeafFileAndDirectoryDropsInsertReferences(t *testing.T) {
 // with one conversation, a file dropped on the composer still arrives as the
 // plain " @path" text the single-pane composer always wrote (section 3).
 func TestSingleLeafComposerKeepsFileMention(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := fileProjectApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	projectFiles(t, a)
 	a.sidebar = false
 	a.files = true
@@ -221,7 +224,7 @@ func TestSingleLeafComposerKeepsFileMention(t *testing.T) {
 // offers directories and Enter inserts the same file reference chip a drop
 // makes.
 func TestDirectoryReferenceFromAtPicker(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.projectID = "project"
 	a.state.Files = []contracts.File{{ID: "dir-docs", ProjectID: "project", Name: "docs", Path: "docs", Kind: "directory"}}
 	a.state.Sessions = []contracts.Session{{ID: "current", Title: "Current", ProjectID: "project"}}
@@ -291,7 +294,7 @@ func TestCommittedSeamKeepsItsRatioAndEscapeStopsTheRun(t *testing.T) {
 // A committed shell seam and a keyboard step forget their origin too: Escape
 // afterwards never moves a width that already settled.
 func TestCommittedShellSeamKeepsItsWidthOnEscape(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.Frame()
 	divider, ok := tt.Find("Divider")
@@ -372,8 +375,9 @@ func TestCommittedShellSeamKeepsItsWidthOnEscape(t *testing.T) {
 // leaf below it (sections 4 and 6): a drop aimed at the leaf edge where the
 // handle sits still resolves the band, shows its preview and splits the leaf.
 func TestPayloadWinsOverShellSeamHandle(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	secondID := a.state.Sessions[1].ID
+	a.selectSession(a.state.Sessions[0].ID)
 	a.sidebar, a.right, a.files = true, true, true
 	a.panelOpened = [3]uint64{1, 2, 3}
 	a.workspace.OpenSurface("changes")
@@ -401,7 +405,7 @@ func TestPayloadWinsOverShellSeamHandle(t *testing.T) {
 	if !hasAccessBox(tt, ui.RoleSplitter, "Divider", handle) {
 		t.Fatalf("the shell seam handle %+v is not on screen at rest", handle)
 	}
-	row, _ := a.sessionByID("chat-1")
+	row, _ := a.sessionByID(secondID)
 	from := sidebarGrip(t, tt, row.Title)
 	tt.Press(from, 0)
 	tt.MoveTo(ui.Point{X: from.X + 8, Y: from.Y + 8})
@@ -428,7 +432,7 @@ func TestPayloadWinsOverShellSeamHandle(t *testing.T) {
 
 // conversationTee is a three-leaf T tree: one full-height leaf beside two
 // stacked ones.
-func conversationTee() (worklayout.Tree, map[worklayout.PaneID]string) {
+func conversationTee() worklayout.Tree {
 	leaf := func(id string) *worklayout.Leaf {
 		return &worklayout.Leaf{Kind: worklayout.PaneKindSession, ID: worklayout.PaneID(id)}
 	}
@@ -437,13 +441,11 @@ func conversationTee() (worklayout.Tree, map[worklayout.PaneID]string) {
 		Second: &worklayout.Split{Axis: worklayout.AxisVertical, Ratio: .5,
 			First: leaf("conversation-2"), Second: leaf("conversation-3")},
 	}
-	return tree, map[worklayout.PaneID]string{
-		"conversation-1": "chat-0", "conversation-2": "chat-1", "conversation-3": "chat-2",
-	}
+	return tree
 }
 
 // conversationCross is a four-leaf cross tree: both sides split top and bottom.
-func conversationCross() (worklayout.Tree, map[worklayout.PaneID]string) {
+func conversationCross() worklayout.Tree {
 	leaf := func(id string) *worklayout.Leaf {
 		return &worklayout.Leaf{Kind: worklayout.PaneKindSession, ID: worklayout.PaneID(id)}
 	}
@@ -454,10 +456,20 @@ func conversationCross() (worklayout.Tree, map[worklayout.PaneID]string) {
 		First:  column("conversation-1", "conversation-2"),
 		Second: column("conversation-3", "conversation-4"),
 	}
-	return tree, map[worklayout.PaneID]string{
-		"conversation-1": "chat-0", "conversation-2": "chat-1",
-		"conversation-3": "chat-2", "conversation-4": "chat-3",
+	return tree
+}
+
+func leafSessions(t *testing.T, a *App, tree worklayout.Tree) map[worklayout.PaneID]string {
+	t.Helper()
+	leaves := worklayout.Leaves(tree)
+	for len(a.state.Sessions) <= len(leaves) {
+		addDesktopSession(t, a, a.projectID, fmt.Sprintf("Conversation %d", len(a.state.Sessions)+1))
 	}
+	sessions := make(map[worklayout.PaneID]string, len(leaves))
+	for i, leaf := range leaves {
+		sessions[leaf.ID] = a.state.Sessions[i+1].ID
+	}
+	return sessions
 }
 
 // installConversationTree puts a prepared conversation region on screen and
@@ -484,16 +496,17 @@ func installConversationTree(t *testing.T, a *App, tt *ui.Tester, tree worklayou
 func TestPaneSeamCrossAnchorsDrawAtCrossings(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		tree func() (worklayout.Tree, map[worklayout.PaneID]string)
+		tree func() worklayout.Tree
 	}{
 		{"T junction", conversationTee},
 		{"cross junction", conversationCross},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
 			a.sidebar = false
-			tree, sessions := tc.tree()
-			a.selectSession("chat-0")
+			tree := tc.tree()
+			sessions := leafSessions(t, a, tree)
+			a.selectSession(a.state.Sessions[0].ID)
 			tt := ui.NewTester(a.View, 2200, 1400)
 			tt.Frame()
 			installConversationTree(t, a, tt, tree, sessions, "conversation-1")
@@ -576,8 +589,9 @@ func TestPaneSeamCrossAnchorsDrawAtCrossings(t *testing.T) {
 // band boundaries partition that box, while the lone leaf still renders edge to
 // edge (sections 3 and 6).
 func TestSingleLeafPreviewMatchesTheSplitSeam(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	secondID := a.state.Sessions[1].ID
+	a.selectSession(a.state.Sessions[0].ID)
 	a.sidebar, a.right, a.files = false, false, false
 	tt := ui.NewTester(a.View, 1600, 880)
 	tt.Frame()
@@ -611,7 +625,7 @@ func TestSingleLeafPreviewMatchesTheSplitSeam(t *testing.T) {
 	}
 	leaf := ui.Rect{X: float32(dropBox.X), Y: float32(dropBox.Y), W: float32(dropBox.W), H: float32(dropBox.H)}
 	_, previewLine := dropBandGeometry(leaf, worklayout.SideBottom, design.WorkspaceDropLine)
-	if _, ok := a.splitPane(id, worklayout.SideBottom, "chat-1"); !ok {
+	if _, ok := a.splitPane(id, worklayout.SideBottom, secondID); !ok {
 		t.Fatal("the bottom split did not fit in the fixture")
 	}
 	seamY := float32(-1)
@@ -729,8 +743,8 @@ func regionHasColor(img *image.RGBA, r ui.Rect, want [3]uint8, tol int) bool {
 // preview state to be set directly (no drag ghost mixes into the pixels).
 func previewFixture(t *testing.T, mode string) (*App, *ui.Tester, worklayout.PaneID) {
 	t.Helper()
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	a.sidebar, a.right, a.files = false, false, false
 	a.state.Settings.Appearance.Mode = mode
 	a.state.Settings.Appearance.ThemeID = "gcode-" + mode
@@ -910,21 +924,23 @@ func edgeTarget(rect worklayout.Rect, side worklayout.Side) ui.Point {
 func TestConversationRegionTAndCrossDropPreviews(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
-		tree       func() (worklayout.Tree, map[worklayout.PaneID]string)
-		row        string
+		tree       func() worklayout.Tree
 		bandLeaf   worklayout.PaneID
 		bandSide   worklayout.Side
 		centerLeaf worklayout.PaneID
 	}{
-		{"T junction", conversationTee, "chat-4", "conversation-1", worklayout.SideRight, "conversation-3"},
-		{"cross junction", conversationCross, "chat-5", "conversation-2", worklayout.SideBottom, "conversation-4"},
+		{"T junction", conversationTee, "conversation-1", worklayout.SideRight, "conversation-3"},
+		{"cross junction", conversationCross, "conversation-2", worklayout.SideBottom, "conversation-4"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := testApp(t, "default")
-			a.selectSession("chat-0")
+			a := testApp(t)
+			a.selectSession(a.state.Sessions[0].ID)
+			a.sidebar = true
+			a.sidebarUI.projectsClosed = false
 			tt := ui.NewTester(a.View, 2200, 1400)
 			tt.Frame()
-			tree, sessions := tc.tree()
+			tree := tc.tree()
+			sessions := leafSessions(t, a, tree)
 			installConversationTree(t, a, tt, tree, sessions, "conversation-1")
 			leaves := worklayout.Leaves(a.paneRegion().tree)
 			if len(leaves) != len(sessions) {
@@ -946,7 +962,7 @@ func TestConversationRegionTAndCrossDropPreviews(t *testing.T) {
 					t.Fatalf("leaf %s header %+v is outside its box %+v (found=%v)", leaf.ID, header, want, ok)
 				}
 			}
-			row, _ := a.sessionByID(tc.row)
+			row := a.state.Sessions[0]
 			// An edge band previews the split on a leaf that can take it. The
 			// pointer starts on geometry this test derives itself: the leaf's
 			// box comes from worklayout.Layout and the region's window origin,
@@ -961,6 +977,8 @@ func TestConversationRegionTAndCrossDropPreviews(t *testing.T) {
 			}
 			bandAt := edgeTarget(wantBand, tc.bandSide)
 			base := tt.Image()
+			a.revealSidebarSession(row)
+			tt.Frame()
 			dragFromSidebar(t, tt, row.Title, bandAt)
 			wantZone := zoneOfSide(tc.bandSide)
 			drop := a.paneDrop()

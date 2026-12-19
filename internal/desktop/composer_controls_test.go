@@ -20,8 +20,8 @@ func TestRunningComposersAllowSilentProviderAndReasoningChanges(t *testing.T) {
 					if side {
 						a, _, child = sideViewTester(t)
 					} else {
-						a = testApp(t, "default")
-						a.selectSession("chat-0")
+						a = catalogApp(t)
+						a.selectSession(a.state.Sessions[0].ID)
 					}
 					sid, suffix := a.sessionID, ""
 					width := 900
@@ -40,10 +40,10 @@ func TestRunningComposersAllowSilentProviderAndReasoningChanges(t *testing.T) {
 					if err := openTestModelList(tt, "Select model"+suffix); err != nil {
 						t.Fatal(err)
 					}
-					if err := tt.Click("Codex"); err != nil {
+					if err := tt.Click("Team"); err != nil {
 						t.Fatal("running composer locked provider:", err)
 					}
-					if err := tt.Click("Select model" + suffix + " GPT-5.4"); err != nil {
+					if err := tt.Click("Select model" + suffix + " Pro"); err != nil {
 						t.Fatal(err)
 					}
 					if err := tt.Click("Select reasoning effort" + suffix); err != nil {
@@ -92,16 +92,16 @@ func TestSharedComposerSideModelKeepsConfigurationIndependent(t *testing.T) {
 	if err := openTestModelList(tt, "Select model in "+child.Title); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.Click("Codex"); err != nil {
+	if err := tt.Click("Team"); err != nil {
 		t.Fatal(err)
 	}
 	if err := tt.Click("Search models in " + child.Title); err != nil {
 		t.Fatal(err)
 	}
-	tt.Type("GPT-5.3")
+	tt.Type("Code")
 	tt.Key(0, ui.KeyEnter)
 	state := a.sideComposer(child.ID)
-	if state.modelID != "gpt-5.3-codex" || state.modelMenuOpen() {
+	if state.modelID != "team/Code" || state.modelMenuOpen() {
 		t.Fatalf("side model picker state %+v", state.composerControls)
 	}
 	if a.modelID != mainModel || a.reasoning != mainReason || a.modelMenuOpen() {
@@ -143,13 +143,13 @@ func TestSharedComposerSideConfigFailureRestoresItsSnapshot(t *testing.T) {
 	if err := openTestModelList(tt, "Select model in "+child.Title); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.Click("Codex"); err != nil {
+	if err := tt.Click("Team"); err != nil {
 		t.Fatal(err)
 	}
 	if err := tt.Click("Search models in " + child.Title); err != nil {
 		t.Fatal(err)
 	}
-	tt.Type("GPT-5.3")
+	tt.Type("Code")
 	tt.Key(0, ui.KeyEnter)
 	state := a.sideComposer(child.ID)
 	if len(state.configPending) != 0 || state.modelID != child.ModelID ||
@@ -159,18 +159,17 @@ func TestSharedComposerSideConfigFailureRestoresItsSnapshot(t *testing.T) {
 }
 
 func TestSharedComposerRunningSideChangesItsProviderIndependently(t *testing.T) {
-	a, tt, child := sideViewTester(t)
-	for i := range a.state.Sessions {
-		if a.state.Sessions[i].ID == child.ID {
-			a.state.Sessions[i].Status = contracts.Working
-		}
-	}
+	a := turnCatalogApp(t)
+	child := createSideSession(t, a)
+	a.workspace.OpenSession(child.ID)
+	startPickerTurn(t, a, child.ID)
+	tt := ui.NewTester(a.View, 1600, 1000)
 	tt.Frame()
 	state := a.sideComposer(child.ID)
 	side := a.sideControls(child.ID, state)
 	mainModel := a.modelID
-	side.activateModelRow([]modelRow{{model: contracts.Model{ID: "gpt-5.4", ProviderID: "openai"}, provider: contracts.Provider{ID: "openai"}}}, 0)
-	if state.modelID != "gpt-5.4" || a.modelID != mainModel || state.Failure != "" {
+	chooseTeamModel(t, side)
+	if state.modelID != "team/Pro" || a.modelID != mainModel || state.Failure != "" {
 		t.Fatal("running side failed to change provider independently")
 	}
 }

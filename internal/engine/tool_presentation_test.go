@@ -14,22 +14,18 @@ func TestToolPresentationDecodesReadableFieldsAndPreservesArguments(t *testing.T
 	for _, test := range []struct {
 		name, tool, args, command, summary string
 	}{
-		{"command", "Bash", `{"command":"go test ./...","timeout":60}`, "go test ./...", "Bash"},
-		{"search", "Grep", `{"pattern":"func main","path":"src"}`, "", "func main, src"},
-		{"Glob", "Glob", `{"pattern":"**/*.go"}`, "", "**/*.go"},
-		{"directory", "ListDirectory", `{"path":"src"}`, "", "src"},
-		{"invalid", "Bash", `{"command":`, "", "Bash"},
-		{"todo", "TodoWrite", `{"todos":[{"text":"one","status":"completed"},{"text":"two","status":"in_progress"}]}`, "", "1/2"},
+		{"command", "shell", `{"command":"go test ./...","timeout":60}`, "go test ./...", "shell"},
+		{"invalid", "shell", `{"command":`, "", "shell"},
+		{"todo", "update_plan", `{"plan":[{"step":"one","status":"completed"},{"step":"two","status":"in_progress"}]}`, "", "1/2"},
 		// 编号不当作名字：任务名由引擎按任务注册表补，这里只留编号字段。
-		{"task output", "TaskOutput", `{"task_id":"task-check","block":true}`, "", ""},
-		{"task stop", "TaskStop", `{"task_id":"task-check"}`, "", ""},
-		{"skill", "Skill", `{"skill":"review-code","args":"src"}`, "src", "review-code"},
-		{"goal", "goal_read", `{}`, "", ""},
-		{"create goal", "goal_create", `{"objective":"  Verify the login fix\nRun the regression tests.  "}`, "", "Verify the login fix Run the regression tests."},
-		{"invalid create goal", "goal_create", `{"objective":`, "", ""},
-		{"agent", "Agent", `{"description":"Inspect layout","prompt":"Check the controls"}`, "Check the controls", "Inspect layout"},
-		{"fetch", "WebFetch", `{"url":"https://example.test/docs"}`, "", "https://example.test/docs"},
-		{"web", "WebSearch", `{"query":"Go documentation"}`, "", "Go documentation"},
+		{"task output", "task_output", `{"task_id":"task-check","block":true}`, "", ""},
+		{"task stop", "task_stop", `{"task_id":"task-check"}`, "", ""},
+		{"goal", "get_goal", `{}`, "", ""},
+		{"create goal", "create_goal", `{"objective":"  Verify the login fix\nRun the regression tests.  "}`, "", "Verify the login fix Run the regression tests."},
+		{"invalid create goal", "create_goal", `{"objective":`, "", ""},
+		{"agent", "subagent", `{"description":"Inspect layout","prompt":"Check the controls"}`, "Check the controls", "Inspect layout"},
+		{"fetch", "web_fetch", `{"url":"https://example.test/docs"}`, "", "https://example.test/docs"},
+		{"web", "web_search", `{"query":"Go documentation"}`, "", "Go documentation"},
 		{"mcp", "mcp__files__read_text", `{"path":"README.md"}`, "", "files: read_text"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -52,19 +48,19 @@ func TestBuiltinToolInventoryHasReadableCategories(t *testing.T) {
 	tools = append(tools, agent.NewWebSearchTool(nil))
 	for _, tool := range tools {
 		name := tool.Definition().Name
-		if toolKind(name) == contracts.ToolUnknown {
+		if contracts.ToolKindFor(name) == contracts.ToolUnknown {
 			t.Errorf("built-in tool %s has no presentation category", name)
 		}
 	}
-	for _, name := range []string{"Skill", "Agent", "goal_read"} {
-		if toolKind(name) == contracts.ToolUnknown {
+	for _, name := range []string{"subagent", "get_goal", "update_goal", "create_goal", "update_plan"} {
+		if contracts.ToolKindFor(name) == contracts.ToolUnknown {
 			t.Errorf("host tool %s has no presentation category", name)
 		}
 	}
 }
 
 func TestHostToolInventoryHasReadableTitles(t *testing.T) {
-	names := []string{"ReadSession"}
+	names := []string{"read_session"}
 	for _, name := range names {
 		call := toolPresentation(model.Call{Name: name, Arguments: "{}"}, "", time.Time{})
 		label, _, _, ok := transcript.Title(contracts.Block{Tool: &call})
@@ -96,7 +92,7 @@ func TestToolPresentationKeepsMCPDisplayNamesAndUpdatedInputs(t *testing.T) {
 
 func TestGoalReadPresentationOwnsItsSnapshotAndEmptyGoal(t *testing.T) {
 	goal := &contracts.SessionGoal{Objective: "Verify tools", Status: contracts.GoalActive, TokensUsed: 1000}
-	tool := toolPresentation(model.Call{Name: "goal_read", Arguments: `{}`}, "", time.Now())
+	tool := toolPresentation(model.Call{Name: "get_goal", Arguments: `{}`}, "", time.Now())
 	tool.Output = "raw goal protocol"
 	goalReadPresentation(&tool, goal)
 	goal.Objective, goal.TokensUsed = "later goal", 2000
@@ -109,7 +105,7 @@ func TestGoalReadPresentationOwnsItsSnapshotAndEmptyGoal(t *testing.T) {
 	if tool.GoalSnapshot.Objective != "Verify tools" {
 		t.Fatal("goal result clone aliases the authoritative snapshot")
 	}
-	empty := toolPresentation(model.Call{Name: "goal_read", Arguments: `{}`}, "", time.Now())
+	empty := toolPresentation(model.Call{Name: "get_goal", Arguments: `{}`}, "", time.Now())
 	empty.Output = `{"goal":null}`
 	goalReadPresentation(&empty, (*contracts.SessionGoal)(nil))
 	if empty.GoalSnapshot != nil || empty.Output != "" {
@@ -120,7 +116,7 @@ func TestGoalReadPresentationOwnsItsSnapshotAndEmptyGoal(t *testing.T) {
 func TestTaskStopPresentationDistinguishesRequestedAndFinishedStops(t *testing.T) {
 	for _, status := range []string{"stopping", "killed", "completed"} {
 		t.Run(status, func(t *testing.T) {
-			tool := toolPresentation(model.Call{Name: "TaskStop", Arguments: `{"task_id":"task-check"}`}, "", time.Now())
+			tool := toolPresentation(model.Call{Name: "task_stop", Arguments: `{"task_id":"task-check"}`}, "", time.Now())
 			tool.Output = "raw task protocol"
 			taskStopPresentation(&tool, map[string]any{"status": status, "description": "Verify controls", "command": "go test ./..."})
 			if tool.TaskStatus != status || tool.Summary != "Verify controls" || tool.Command != "go test ./..." || tool.Output != "" {
@@ -145,7 +141,7 @@ func TestTaskOutputPresentationFollowsCommandAndSubagentResults(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			core := &Engine{state: contracts.Snapshot{Messages: map[string][]contracts.Message{}}}
-			call := model.Call{ID: "call", Name: "TaskOutput", Arguments: `{"task_id":"task-check","block":true}`}
+			call := model.Call{ID: "call", Name: "task_output", Arguments: `{"task_id":"task-check","block":true}`}
 			task := map[string]any{
 				"task_id": "task-check", "status": test.status, "output": test.output,
 				"description": test.description, "command": test.command, "exit_code": test.code,
@@ -191,7 +187,7 @@ func TestTaskOutputPresentationFollowsCommandAndSubagentResults(t *testing.T) {
 }
 
 func TestTaskOutputPresentationPreservesUnstructuredErrors(t *testing.T) {
-	tool := toolPresentation(model.Call{Name: "TaskOutput", Arguments: `{"task_id":"expired"}`}, "", time.Now())
+	tool := toolPresentation(model.Call{Name: "task_output", Arguments: `{"task_id":"expired"}`}, "", time.Now())
 	tool.Output = "task not found"
 	taskOutputPresentation(&tool, map[string]any{"error": "task not found"})
 	if tool.Output != "task not found" || tool.TaskID != "expired" {
@@ -202,8 +198,8 @@ func TestTaskOutputPresentationPreservesUnstructuredErrors(t *testing.T) {
 // A read reports the window it actually returned, so a row can state it
 // without the file's text reaching the transcript.
 func TestReadLineCountFollowsTheTypedResult(t *testing.T) {
-	text := map[string]any{"type": "text", "file": map[string]any{"numLines": 80, "startLine": 1, "totalLines": 120}}
-	rewritten := map[string]any{"type": "text", "file": map[string]any{"numLines": float64(3)}}
+	text := map[string]any{"type": "step", "file": map[string]any{"numLines": 80, "startLine": 1, "totalLines": 120}}
+	rewritten := map[string]any{"type": "step", "file": map[string]any{"numLines": float64(3)}}
 	for _, test := range []struct {
 		name string
 		data any
@@ -214,7 +210,7 @@ func TestReadLineCountFollowsTheTypedResult(t *testing.T) {
 		{"image read", map[string]any{"type": "image", "file": map[string]any{"numLines": 9}}, 0},
 		{"replaced result", "plain text", 0},
 		{"no result", nil, 0},
-		{"negative window", map[string]any{"type": "text", "file": map[string]any{"numLines": -1}}, 0},
+		{"negative window", map[string]any{"type": "step", "file": map[string]any{"numLines": -1}}, 0},
 	} {
 		if got := readLineCount(test.data); got != test.want {
 			t.Fatalf("%s: readLineCount = %d, want %d", test.name, got, test.want)

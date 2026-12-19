@@ -11,6 +11,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -21,10 +22,12 @@ import (
 
 // RunToolOptions contains process-local settings owned by the execution host.
 type RunToolOptions struct {
-	Env         map[string]string
-	EnvFile     string
-	OpenOutput  func() (io.WriteCloser, string, error)
-	TaskChanged func()
+	Shell         string
+	Env           map[string]string
+	EnvFile       string
+	OpenOutput    func() (io.WriteCloser, string, error)
+	TaskStarted   func(string)
+	TaskCompleted func(contracts.BackgroundTask, string)
 }
 
 const (
@@ -33,23 +36,24 @@ const (
 )
 
 type runTasks struct {
-	ctx         context.Context
-	cancel      context.CancelFunc
-	env         map[string]string
-	openOutput  func() (io.WriteCloser, string, error)
-	taskChanged func()
-	mu          sync.Mutex
-	closed      bool
-	tasks       map[string]*backgroundTask
-	active      int
-	completed   []string
-	wg          sync.WaitGroup
+	ctx           context.Context
+	cancel        context.CancelFunc
+	env           map[string]string
+	openOutput    func() (io.WriteCloser, string, error)
+	taskStarted   func(string)
+	taskCompleted func(contracts.BackgroundTask, string)
+	mu            sync.Mutex
+	closed        bool
+	tasks         map[string]*backgroundTask
+	active        int
+	completed     []string
+	wg            sync.WaitGroup
 }
 
 type backgroundTask struct {
 	id, command, description string
 	cancel                   context.CancelFunc
-	done                     chan struct{}
+	done, announced          chan struct{}
 	output, stdout, stderr   boundedOutput
 	mu                       sync.Mutex
 	status                   string
@@ -59,6 +63,7 @@ type backgroundTask struct {
 }
 
 type BackgroundTasks interface {
+	ToolsForShell(shell, envFile string) []Tool
 	List() []contracts.BackgroundTask
 	Stop(id string) error
 }
@@ -70,27 +75,30 @@ type BackgroundTasks interface {
 func RunToolSetWithTasks(ctx context.Context, options ...RunToolOptions) ([]Tool, func(), BackgroundTasks) {
 	ownerCtx, cancel := context.WithCancel(ctx)
 	owner := &runTasks{ctx: ownerCtx, cancel: cancel, env: map[string]string{}, tasks: map[string]*backgroundTask{}}
+	var shell, envFile string
 	for _, option := range options {
+		if option.Shell != "" {
+			shell = option.Shell
+		}
+		if option.TaskCompleted != nil {
+			owner.taskCompleted = option.TaskCompleted
+		}
 		for key, value := range option.Env {
-			owner.env[key] = value
+			if !strings.EqualFold(key, "GCODE_SESSION_ENV_FILE") {
+				owner.env[key] = value
+			}
 		}
 		if option.EnvFile != "" {
-			owner.env["GCODE_SESSION_ENV_FILE"] = option.EnvFile
+			envFile = option.EnvFile
 		}
 		if option.OpenOutput != nil {
 			owner.openOutput = option.OpenOutput
 		}
-		if option.TaskChanged != nil {
-			owner.taskChanged = option.TaskChanged
+		if option.TaskStarted != nil {
+			owner.taskStarted = option.TaskStarted
 		}
 	}
-	tools := CoreTools()
-	for i, tool := range tools {
-		if tool.Definition().Name == "Bash" {
-			tools[i] = runBashTool{owner: owner, base: tool}
-		}
-	}
-	tools = append(tools, taskOutputTool{owner}, taskStopTool{owner})
+	tools := owner.ToolsForShell(shell, envFile)
 	var once sync.Once
 	return tools, func() {
 		once.Do(func() {
@@ -103,24 +111,40 @@ func RunToolSetWithTasks(ctx context.Context, options ...RunToolOptions) ([]Tool
 	}, owner
 }
 
+func (r *runTasks) ToolsForShell(shell, envFile string) []Tool {
+	if shell == "" {
+		shell = DefaultShell()
+	}
+	env := maps.Clone(r.env)
+	if shell == "bash" && envFile != "" {
+		env["GCODE_SESSION_ENV_FILE"] = envFile
+	}
+	tools := coreTools(shellTool{owner: r, shell: shell, env: env})
+	return append(tools, taskOutputTool{r}, taskStopTool{r})
+}
+
 func (r *runTasks) List() []contracts.BackgroundTask {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	tasks := make([]contracts.BackgroundTask, 0, len(r.tasks))
 	for _, task := range r.tasks {
-		task.mu.Lock()
-		detail := contracts.BackgroundTask{
-			ID: task.id, Title: firstTaskTitle(task), Status: task.status, Command: task.command,
-			StartedAt: task.startedAt, FinishedAt: task.finishedAt, ExitCode: task.exitCode,
-		}
-		if task.err != nil {
-			detail.Error = task.err.Error()
-		}
-		tasks = append(tasks, detail)
-		task.mu.Unlock()
+		tasks = append(tasks, task.detail())
 	}
 	slices.SortFunc(tasks, func(a, b contracts.BackgroundTask) int { return strings.Compare(a.ID, b.ID) })
 	return tasks
+}
+
+func (task *backgroundTask) detail() contracts.BackgroundTask {
+	task.mu.Lock()
+	defer task.mu.Unlock()
+	detail := contracts.BackgroundTask{
+		ID: task.id, Title: firstTaskTitle(task), Status: task.status, Command: task.command,
+		StartedAt: task.startedAt, FinishedAt: task.finishedAt, ExitCode: task.exitCode,
+	}
+	if task.err != nil {
+		detail.Error = task.err.Error()
+	}
+	return detail
 }
 
 func firstTaskTitle(task *backgroundTask) string {
@@ -138,84 +162,129 @@ func (r *runTasks) Stop(id string) error {
 	return err
 }
 
-type runBashTool struct {
+type shellTool struct {
 	owner *runTasks
-	base  Tool
+	shell string
+	env   map[string]string
 }
 
-func (t runBashTool) Concurrent() bool { return false }
-func (t runBashTool) Definition() model.Tool {
-	def := t.base.Definition()
-	def.Parameters = maps.Clone(def.Parameters)
-	def.Parameters["properties"] = maps.Clone(def.Parameters["properties"].(map[string]any))
-	def.Description = strings.ReplaceAll(def.Description, "Background execution and sandbox overrides return explicit unsupported errors.", "run_in_background starts an owned task; use TaskOutput and TaskStop with its ID. Sandbox overrides return explicit unsupported errors.")
-	if autoBackgroundBash("") {
-		def.Description += " Eligible foreground commands that reach the timeout automatically continue as background tasks. Use TaskOutput and TaskStop with the returned ID."
-		def.Parameters["properties"].(map[string]any)["timeout"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 600000, "description": "Foreground wait limit in milliseconds (default 120000). Eligible commands continue in the background at this limit. For explicitly backgrounded commands this is an execution limit."}
+func (shellTool) Concurrent() bool { return false }
+
+func (t shellTool) Definition() model.Tool {
+	fields := map[string]any{
+		"command":     map[string]any{"type": "string", "minLength": 1},
+		"description": map[string]any{"type": "string", "description": "Short task label"},
+		"timeout":     map[string]any{"type": "number", "exclusiveMinimum": 0, "maximum": 600, "description": "Seconds to wait (default 120)"},
 	}
-	def.Parameters["properties"].(map[string]any)["run_in_background"] = map[string]any{"type": "boolean", "description": "Run asynchronously and return a background task ID"}
-	return def
+	if t.owner != nil {
+		fields["run_in_background"] = map[string]any{"type": "boolean", "description": "Return a task ID immediately"}
+	}
+	return toolDefinition("shell", "Run a command in the working directory. Use rg for searches.", fields, "command")
 }
-func (t runBashTool) Execute(ctx context.Context, cwd string, raw json.RawMessage) (model.ToolOutput, error) {
+
+func (t shellTool) Execute(ctx context.Context, cwd string, raw json.RawMessage) (model.ToolOutput, error) {
 	var args struct {
-		Command        string `json:"command"`
-		Description    string `json:"description"`
-		Timeout        *int   `json:"timeout"`
-		Background     bool   `json:"run_in_background"`
-		DisableSandbox bool   `json:"dangerouslyDisableSandbox"`
+		Command     string   `json:"command"`
+		Description string   `json:"description"`
+		Timeout     *float64 `json:"timeout"`
+		Background  bool     `json:"run_in_background"`
 	}
-	if err := decodeSearchInput(raw, &args); err != nil {
+	if err := decodeToolInput(raw, &args); err != nil {
 		return model.ToolOutput{}, err
 	}
 	if err := ctx.Err(); err != nil {
 		return model.ToolOutput{}, err
 	}
+	wait := 120 * time.Second
+	if args.Timeout != nil {
+		wait = time.Duration(*args.Timeout * float64(time.Second))
+		if wait <= 0 || wait > 600*time.Second {
+			return model.ToolOutput{}, errors.New("timeout must be positive and at most 600 seconds")
+		}
+	}
+	if t.owner == nil {
+		if args.Background {
+			return model.ToolOutput{}, errors.New("background commands require a session")
+		}
+		return RunShell(ctx, cwd, t.shell, args.Command, t.env, wait, nil)
+	}
 	if err := t.owner.ctx.Err(); err != nil {
 		return model.ToolOutput{}, err
 	}
-	if strings.TrimSpace(args.Description) == "" {
-		return model.ToolOutput{}, errors.New("description is required")
-	}
-	if args.DisableSandbox {
-		return model.ToolOutput{}, errors.New("dangerouslyDisableSandbox is not supported by this host")
-	}
-	timeout := 120000
-	if args.Timeout != nil {
-		timeout = *args.Timeout
-	}
-	if timeout < 1 || timeout > 600000 {
-		return model.ToolOutput{}, errors.New("timeout must be 1..600000 milliseconds")
-	}
-	duration := time.Duration(timeout) * time.Millisecond
-	if !args.Background {
-		if autoBackgroundBash(args.Command) {
-			return t.owner.runForeground(ctx, cwd, args.Command, args.Description, duration)
+	if args.Background {
+		if args.Timeout == nil {
+			wait = 0
 		}
-		callCtx, cancel := context.WithCancel(ctx)
-		defer cancel()
-		stop := context.AfterFunc(t.owner.ctx, cancel)
-		defer stop()
-		return RunShell(callCtx, cwd, "bash", args.Command, t.owner.env, duration, t.owner.openOutput)
+		task, err := t.start(cwd, args.Command, args.Description, true, wait)
+		if err != nil {
+			return model.ToolOutput{}, err
+		}
+		return t.taskStarted(task), nil
 	}
-	task, err := t.owner.start(cwd, args.Command, args.Description, duration)
-	if err != nil {
-		return model.ToolOutput{}, err
+	if autoBackgroundEnabled() {
+		if longForegroundSleep(t.shell, args.Command) {
+			return model.ToolOutput{}, errors.New("foreground sleep of 25 seconds or more is blocked. Start work with run_in_background=true and wait for the completion notification")
+		}
+		return t.runForeground(ctx, cwd, args.Command, args.Description, wait)
 	}
-	data := map[string]any{"stdout": "", "stderr": "", "interrupted": false, "backgroundTaskId": task.id}
-	return model.ToolOutput{Text: "Background task started: " + task.id, Data: data}, nil
+	callCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(t.owner.ctx, cancel)
+	defer stop()
+	return RunShell(callCtx, cwd, t.shell, args.Command, t.env, wait, t.owner.openOutput)
 }
 
-func autoBackgroundBash(command string) bool {
+func longForegroundSleep(shell, command string) bool {
+	first := strings.TrimSpace(command)
+	if i := strings.IndexAny(first, ";&|\n"); i >= 0 {
+		first = first[:i]
+	}
+	args := strings.Fields(first)
+	if len(args) < 2 || len(args) > 3 {
+		return false
+	}
+	scale := 1.0
+	if shell == "powershell" {
+		switch strings.ToLower(args[0]) {
+		case "sleep", "start-sleep":
+		default:
+			return false
+		}
+		if len(args) == 3 {
+			switch strings.ToLower(args[1]) {
+			case "-seconds", "-s":
+			case "-milliseconds", "-ms":
+				scale = 1000
+			default:
+				return false
+			}
+		}
+	} else if args[0] != "sleep" || len(args) != 2 {
+		return false
+	}
+	n, err := strconv.ParseFloat(args[len(args)-1], 64)
+	return err == nil && n >= 25*scale
+}
+
+func (t shellTool) taskStarted(task *backgroundTask) model.ToolOutput {
+	data := map[string]any{"stdout": "", "stderr": "", "interrupted": false, "backgroundTaskId": task.id}
+	text := "Running in background: " + task.id
+	if t.owner.taskCompleted != nil {
+		text += ". Completion will be reported automatically. End the turn if waiting; do not poll or sleep."
+	}
+	return model.ToolOutput{Text: text, Data: data}
+}
+
+func autoBackgroundEnabled() bool {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("GCODE_DISABLE_AUTO_BACKGROUND_TASKS"))) {
 	case "1", "true", "yes", "on":
 		return false
 	}
-	fields := strings.FieldsFunc(command, func(r rune) bool { return strings.ContainsRune(";|&\n", r) })
-	return len(fields) == 0 || strings.TrimSpace(fields[0]) != "sleep"
+	return true
 }
 
-func (r *runTasks) runForeground(ctx context.Context, cwd, command, description string, timeout time.Duration) (model.ToolOutput, error) {
-	task, err := r.start(cwd, command, description, 0)
+func (t shellTool) runForeground(ctx context.Context, cwd, command, description string, timeout time.Duration) (model.ToolOutput, error) {
+	task, err := t.start(cwd, command, description, false, 0)
 	if err != nil {
 		return model.ToolOutput{}, err
 	}
@@ -227,9 +296,8 @@ func (r *runTasks) runForeground(ctx context.Context, cwd, command, description 
 	case <-ctx.Done():
 		waitErr = ctx.Err()
 	case <-timer.C:
-		if r.promote(ctx, task) {
-			data := map[string]any{"stdout": "", "stderr": "", "interrupted": false, "backgroundTaskId": task.id}
-			return model.ToolOutput{Text: "Command reached the foreground timeout and is still running in background task: " + task.id, Data: data}, nil
+		if t.owner.promote(ctx, task) {
+			return t.taskStarted(task), nil
 		}
 		select {
 		case <-task.done:
@@ -260,23 +328,33 @@ func (r *runTasks) promote(ctx context.Context, task *backgroundTask) bool {
 		return false
 	default:
 	}
-	r.tasks[task.id] = task
-	r.active++
+	r.publishLocked(task)
 	r.mu.Unlock()
-	if r.taskChanged != nil {
-		r.taskChanged()
-	}
+	r.announce(task)
 	return true
 }
 
-// A zero timeout starts an unpublished foreground task eligible for promotion.
-func (r *runTasks) start(cwd, command, description string, timeout time.Duration) (*backgroundTask, error) {
+func (r *runTasks) publishLocked(task *backgroundTask) {
+	task.announced = make(chan struct{})
+	r.tasks[task.id] = task
+	r.active++
+}
+
+func (r *runTasks) announce(task *backgroundTask) {
+	defer close(task.announced)
+	if r.taskStarted != nil {
+		r.taskStarted(task.id)
+	}
+}
+
+func (t shellTool) start(cwd, command, description string, publish bool, timeout time.Duration) (*backgroundTask, error) {
+	r := t.owner
 	r.mu.Lock()
-	notify := false
+	var started *backgroundTask
 	defer func() {
 		r.mu.Unlock()
-		if notify && r.taskChanged != nil {
-			r.taskChanged()
+		if started != nil {
+			r.announce(started)
 		}
 	}()
 	if r.closed {
@@ -285,7 +363,7 @@ func (r *runTasks) start(cwd, command, description string, timeout time.Duration
 	if err := r.ctx.Err(); err != nil {
 		return nil, err
 	}
-	if timeout > 0 && r.active >= maxActiveBackgroundTasks {
+	if publish && r.active >= maxActiveBackgroundTasks {
 		return nil, errors.New("this task owner has reached its 64 active background task limit")
 	}
 	token := make([]byte, 12)
@@ -299,7 +377,7 @@ func (r *runTasks) start(cwd, command, description string, timeout time.Duration
 	} else {
 		taskCtx, cancel = context.WithCancel(r.ctx)
 	}
-	cmd, err := newShellCommand(taskCtx, cwd, "bash", command, r.env)
+	cmd, err := newShellCommand(taskCtx, cwd, t.shell, command, t.env)
 	if err != nil {
 		cancel()
 		return nil, err
@@ -313,10 +391,9 @@ func (r *runTasks) start(cwd, command, description string, timeout time.Duration
 		return nil, err
 	}
 	task.startedAt = time.Now()
-	if timeout > 0 {
-		r.tasks[task.id] = task
-		notify = true
-		r.active++
+	if publish {
+		r.publishLocked(task)
+		started = task
 	}
 	r.wg.Add(1)
 	go func() {
@@ -350,8 +427,9 @@ func (r *runTasks) start(cwd, command, description string, timeout time.Duration
 		}
 		close(task.done)
 		r.mu.Unlock()
-		if published && r.taskChanged != nil {
-			r.taskChanged()
+		if published && r.taskCompleted != nil {
+			<-task.announced
+			r.taskCompleted(task.detail(), truncateChars(task.output.String(), 2048))
 		}
 	}()
 	return task, nil
@@ -370,7 +448,7 @@ func (r *runTasks) find(id string) (*backgroundTask, error) {
 func (t *backgroundTask) snapshot() map[string]any {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	data := map[string]any{"task_id": t.id, "task_type": "local_bash", "status": t.status, "command": t.command, "description": t.description, "output": t.output.String()}
+	data := map[string]any{"task_id": t.id, "task_type": "local_shell", "status": t.status, "command": t.command, "description": t.description, "output": t.output.String()}
 	if t.status != "running" {
 		data["exit_code"] = t.exitCode
 	}
@@ -384,7 +462,11 @@ type taskOutputTool struct{ owner *runTasks }
 
 func (taskOutputTool) Concurrent() bool { return true }
 func (taskOutputTool) Definition() model.Tool {
-	return model.Tool{Name: "TaskOutput", Description: "Read output from an owned background task, optionally waiting for completion. The latest 64 completed results are retained; older completed IDs expire.", Parameters: map[string]any{"type": "object", "properties": map[string]any{"task_id": map[string]any{"type": "string"}, "block": map[string]any{"type": "boolean", "default": true}, "timeout": map[string]any{"type": "integer", "minimum": 0, "maximum": 600000, "default": 30000}}, "required": []string{"task_id"}, "additionalProperties": false}}
+	return toolDefinition("task_output", "Read a session task's output.", map[string]any{
+		"task_id": map[string]any{"type": "string", "minLength": 1},
+		"block":   map[string]any{"type": "boolean", "default": true},
+		"timeout": map[string]any{"type": "integer", "minimum": 0, "maximum": 600, "default": 30, "description": "Wait in seconds"},
+	}, "task_id")
 }
 func (t taskOutputTool) Execute(ctx context.Context, _ string, raw json.RawMessage) (model.ToolOutput, error) {
 	var args struct {
@@ -392,15 +474,15 @@ func (t taskOutputTool) Execute(ctx context.Context, _ string, raw json.RawMessa
 		Block   *bool  `json:"block"`
 		Timeout *int   `json:"timeout"`
 	}
-	if err := decodeSearchInput(raw, &args); err != nil {
+	if err := decodeToolInput(raw, &args); err != nil {
 		return model.ToolOutput{}, err
 	}
-	timeout := 30000
+	timeout := 30
 	if args.Timeout != nil {
 		timeout = *args.Timeout
 	}
-	if timeout < 0 || timeout > 600000 {
-		return model.ToolOutput{}, errors.New("timeout must be 0..600000 milliseconds")
+	if timeout < 0 || timeout > 600 {
+		return model.ToolOutput{}, errors.New("timeout must be 0..600 seconds")
 	}
 	task, err := t.owner.find(args.ID)
 	if err != nil {
@@ -411,7 +493,7 @@ func (t taskOutputTool) Execute(ctx context.Context, _ string, raw json.RawMessa
 	}
 	block := args.Block == nil || *args.Block
 	if block && timeout > 0 {
-		timer := time.NewTimer(time.Duration(timeout) * time.Millisecond)
+		timer := time.NewTimer(time.Duration(timeout) * time.Second)
 		defer timer.Stop()
 		select {
 		case <-ctx.Done():
@@ -437,13 +519,15 @@ type taskStopTool struct{ owner *runTasks }
 
 func (taskStopTool) Concurrent() bool { return true }
 func (taskStopTool) Definition() model.Tool {
-	return model.Tool{Name: "TaskStop", Description: "Stop an owned background task and wait for its process tree to exit.", Parameters: map[string]any{"type": "object", "properties": map[string]any{"task_id": map[string]any{"type": "string"}}, "required": []string{"task_id"}, "additionalProperties": false}}
+	return toolDefinition("task_stop", "Stop a session task and its child processes.", map[string]any{
+		"task_id": map[string]any{"type": "string", "minLength": 1},
+	}, "task_id")
 }
 func (t taskStopTool) Execute(ctx context.Context, _ string, raw json.RawMessage) (model.ToolOutput, error) {
 	var args struct {
 		ID string `json:"task_id"`
 	}
-	if err := decodeSearchInput(raw, &args); err != nil {
+	if err := decodeToolInput(raw, &args); err != nil {
 		return model.ToolOutput{}, err
 	}
 	if err := ctx.Err(); err != nil {

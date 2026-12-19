@@ -7,9 +7,11 @@ import (
 )
 
 type UserResourceState struct {
-	Skills       []UserSkill         `json:"skills"`
-	GlobalSkills GlobalSkillState    `json:"globalSkills"`
-	GlobalAgents GlobalResourceState `json:"globalAgents"`
+	SkillRoots         []string            `json:"skillRoots,omitempty"`
+	HookRoots          []string            `json:"hookRoots,omitempty"`
+	TrustedMCPProjects []string            `json:"trustedMcpProjects,omitempty"`
+	Skills             []UserSkill         `json:"skills"`
+	GlobalAgents       GlobalResourceState `json:"globalAgents"`
 	// FileAgents is the host projection of effective Markdown agent profiles.
 	// It is deliberately separate from Settings.Subagents: editing a file agent
 	// writes only a model override to Settings and never serializes the file
@@ -18,9 +20,6 @@ type UserResourceState struct {
 	Commands   []UserCommand     `json:"commands"`
 	MCPServers []MCPServer       `json:"mcpServers"`
 }
-
-type GlobalSkillState = GlobalResourceState
-type GlobalSkill = GlobalResource
 
 type GlobalResourceState struct {
 	Disabled bool             `json:"disabled"`
@@ -38,27 +37,22 @@ type GlobalResource struct {
 }
 
 type UserSkill struct {
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	Description string   `json:"description"`
-	Content     string   `json:"content"`
-	Enabled     bool     `json:"enabled"`
-	Files       []string `json:"files"`
-	// Path is a host-generated display location, never a file operation target.
-	Path string `json:"path,omitempty"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Path        string `json:"path"`
 }
 
 type UserCommand struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	Description  string `json:"description"`
-	ArgumentHint string `json:"argumentHint"`
-	Content      string `json:"content"`
-	Enabled      bool   `json:"enabled"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Path        string `json:"path"`
 }
 
 // MCPServer is a public projection. Credential values never enter snapshots.
 type MCPServer struct {
+	Exposure   string        `json:"exposure,omitempty"`
 	ID         string        `json:"id"`
 	Name       string        `json:"name"`
 	Transport  string        `json:"transport"`
@@ -85,6 +79,7 @@ type MCPToolSummary struct {
 
 // Omitted credential keys are unchanged. Explicit removal uses Remove*Keys.
 type MCPServerInput struct {
+	Exposure         string            `json:"exposure,omitempty"`
 	ID               string            `json:"id"`
 	Name             string            `json:"name"`
 	Transport        string            `json:"transport"`
@@ -98,26 +93,15 @@ type MCPServerInput struct {
 	RemoveHeaderKeys []string          `json:"removeHeaderKeys,omitempty"`
 }
 
-type SkillImportPreview struct {
-	RequestID   string `json:"requestId"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-}
-
 type ResourceInput struct {
-	Skill            *UserSkill      `json:"skill,omitempty"`
-	Command          *UserCommand    `json:"command,omitempty"`
-	MCP              *MCPServerInput `json:"mcp,omitempty"`
-	ImportPath       string          `json:"importPath,omitempty"`
-	MetadataReviewed bool            `json:"metadataReviewed,omitempty"`
+	MCP *MCPServerInput `json:"mcp,omitempty"`
 }
 
 func (r UserResourceState) Clone() UserResourceState {
+	r.SkillRoots = slices.Clone(r.SkillRoots)
+	r.HookRoots = slices.Clone(r.HookRoots)
+	r.TrustedMCPProjects = slices.Clone(r.TrustedMCPProjects)
 	r.Skills = slices.Clone(r.Skills)
-	for i := range r.Skills {
-		r.Skills[i].Files = slices.Clone(r.Skills[i].Files)
-	}
-	r.GlobalSkills.Items = slices.Clone(r.GlobalSkills.Items)
 	r.GlobalAgents.Items = slices.Clone(r.GlobalAgents.Items)
 	r.FileAgents = CloneSubagentProfiles(r.FileAgents)
 	r.Commands = slices.Clone(r.Commands)
@@ -135,11 +119,6 @@ func (r *ResourceInput) Clone() *ResourceInput {
 		return nil
 	}
 	v := *r
-	v.Skill = copyPointer(r.Skill)
-	if v.Skill != nil {
-		v.Skill.Files = slices.Clone(v.Skill.Files)
-	}
-	v.Command = copyPointer(r.Command)
 	v.MCP = copyPointer(r.MCP)
 	if v.MCP != nil {
 		v.MCP.Args = slices.Clone(v.MCP.Args)

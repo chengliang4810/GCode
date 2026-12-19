@@ -1,8 +1,6 @@
 package desktop
 
 import (
-	"context"
-	"errors"
 	"maps"
 	"testing"
 	"time"
@@ -21,35 +19,6 @@ func applyFooterContext(a *App, sessionID string, usage contracts.ContextUsage) 
 	snapshot.ContextUsage[sessionID] = usage
 	snapshot.Revision++
 	a.apply(snapshot)
-}
-
-func TestFooterAccountLimitUsesFirstActiveAndAllWindows(t *testing.T) {
-	accounts := []contracts.ProviderAccount{
-		{ID: "remote", TargetID: "remote", ProviderID: "claude", InUse: true, Usage: []contracts.UsageWindow{{UsedPercent: 100}}},
-		{ID: "inactive", TargetID: "local", ProviderID: "claude", Usage: []contracts.UsageWindow{{UsedPercent: 99}}},
-		{ID: "active", TargetID: "local", ProviderID: "claude", InUse: true, Usage: []contracts.UsageWindow{{UsedPercent: 10}, {UsedPercent: -10}, {UsedPercent: 88}}},
-		{ID: "second-active", TargetID: "local", ProviderID: "claude", InUse: true, Usage: []contracts.UsageWindow{{UsedPercent: 100}}},
-	}
-	if fraction, ok := footerAccountFraction(accounts, "local", "claude"); !ok || fraction != .88 {
-		t.Fatalf("active binding limit = %v, %v", fraction, ok)
-	}
-	accounts[2].Usage[2].UsedPercent = 120
-	if fraction, _ := footerAccountFraction(accounts, "local", "claude"); fraction != 1 {
-		t.Fatal("account ring did not clamp over-capacity windows")
-	}
-	accounts[2].Usage = nil
-	if _, ok := footerAccountFraction(accounts, "local", "claude"); ok {
-		t.Fatal("missing first active window borrowed another active account")
-	}
-	for _, provider := range []string{"antigravity", "mock", "unknown"} {
-		accounts[0].ProviderID = provider
-		if _, ok := footerAccountFraction(accounts, "remote", provider); ok {
-			t.Fatalf("ineligible harness %s exposed an account ring", provider)
-		}
-	}
-	if footerAccountPercent(.125) != "13%" {
-		t.Fatal("account round() lost its tie rule")
-	}
 }
 
 func TestFooterContextDetailsKeepUnknownZeroAndOverCapacity(t *testing.T) {
@@ -83,13 +52,11 @@ func TestFooterContextDetailsKeepUnknownZeroAndOverCapacity(t *testing.T) {
 	p := design.Palette("gcode-dark", true)
 	for _, tc := range []struct {
 		fraction float64
-		account  bool
 		want     style.Color
 	}{
-		{.74, false, p.Muted}, {.75, false, p.Warning}, {.90, false, p.Danger},
-		{.79, true, p.Accent}, {.80, true, p.Warning}, {.95, true, p.Danger},
+		{.74, p.Muted}, {.75, p.Warning}, {.90, p.Danger},
 	} {
-		if footerUsageColor(p, tc.fraction, tc.account) != tc.want {
+		if footerUsageColor(p, tc.fraction) != tc.want {
 			t.Fatalf("wrong threshold %+v", tc)
 		}
 	}
@@ -97,18 +64,9 @@ func TestFooterContextDetailsKeepUnknownZeroAndOverCapacity(t *testing.T) {
 
 func footerUsageTester(t *testing.T, usage contracts.ContextUsage) (*App, *ui.Tester) {
 	t.Helper()
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
-	// This component fixture owns its account DTOs; refresh timing is tested
-	// separately against the stateful backend rather than replacing these rows.
-	a.service = &footerRecordingService{Service: a.service, skipRefresh: true}
-	provider := a.selectedModel().ProviderID
-	a.state.Integrations.Accounts = []contracts.ProviderAccount{
-		{ID: "a", TargetID: "local", ProviderID: provider, InUse: true, Switchable: true, Email: "first@example.test", Plan: "Pro", Usage: []contracts.UsageWindow{{Label: "Session", UsedPercent: 20}, {Label: "Week", UsedPercent: 40}, {Label: "Month", UsedPercent: 90}}},
-		{ID: "b", TargetID: "local", ProviderID: provider, Switchable: true, DisplayName: "Second account"},
-	}
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	a.state.ContextUsage[a.sessionID] = usage
-	a.footerUsage = composerUsageState{session: a.sessionID, target: "local", provider: provider, loaded: true}
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		a.palette = design.Palette("gcode-dark", true)
@@ -120,58 +78,6 @@ func footerUsageTester(t *testing.T, usage contracts.ContextUsage) (*App, *ui.Te
 	}, 840, 560)
 	tt.Advance(time.Second)
 	return a, tt
-}
-
-func TestFooterUsageCardsUseSharedCacheAndOwnContext(t *testing.T) {
-	a, tt := footerUsageTester(t, contracts.ContextUsage{Tokens: footerNumber(240000), Window: footerNumber(200000)})
-	if !tt.HasText("90%") || tt.HasText("120%") {
-		t.Fatal("account percentage missing or context percentage remains outside its panel")
-	}
-	if err := tt.Click("Account usage"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(time.Second)
-	panel, ok := tt.Find("Account usage menu")
-	if !ok || panel.W != 400 {
-		t.Fatalf("account card width: %+v, %v", panel, ok)
-	}
-	if !tt.HasText("Second account") || tt.HasText("Month") || tt.HasText("Settings") {
-		t.Fatalf("account card content: %v", tt.Texts())
-	}
-	first, _ := tt.Find("Use account: first@example.test")
-	second, _ := tt.Find("Use account: Second account")
-	accountChip, _ := tt.Find("Account usage")
-	contextChip, _ := tt.Find("Context usage")
-	heading, _ := tt.Find(trackedHeading(a.state.Providers[0].Name + " accounts"))
-	t.Logf("production footer boxes: account=%+v context=%+v card=%+v heading=%+v first=%+v second=%+v", accountChip, contextChip, panel, heading, first, second)
-	if first.Y >= second.Y {
-		t.Fatal("account rows no longer follow backend order")
-	}
-	if err := tt.Click("Context usage"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(time.Second)
-	if _, ok := tt.Find("Account usage menu"); ok {
-		t.Fatal("two footer popovers stayed open")
-	}
-	if !tt.HasText("240,000/200,000 (120.0%)") {
-		t.Fatal("context card borrowed billing token totals")
-	}
-	applyFooterContext(a, a.sessionID, contracts.ContextUsage{Window: footerNumber(200000)})
-	tt.Frame()
-	if !tt.HasText("—/200,000") {
-		t.Fatal("capacity-only context was rendered as zero")
-	}
-	applyFooterContext(a, a.sessionID, contracts.ContextUsage{Tokens: footerNumber(0), Window: footerNumber(200000)})
-	tt.Frame()
-	if !tt.HasText("0/200,000 (0.0%)") {
-		t.Fatal("reported zero was rendered as unknown")
-	}
-	applyFooterContext(a, a.sessionID, contracts.ContextUsage{})
-	tt.Frame()
-	if _, ok := tt.Find("Context usage"); ok || a.footerUsage.context.open {
-		t.Fatal("a conversation without any reported context must hide the ring and its card")
-	}
 }
 
 func TestFooterUsageIsIndependentAcrossMainAndSide(t *testing.T) {
@@ -284,18 +190,6 @@ func TestFooterUsagePopoversFollowNativeWindowPlacement(t *testing.T) {
 		width, height        float32
 		cases                []windowCase
 	}{
-		// The accounts card is content-sized: its height follows the heading's
-		// fixed line height at TextSmall (12px × 1.618, snapped to the physical
-		// grid) plus four account rows, so it is not a spacing token.
-		{"accounts", "Account usage", "Account usage menu", 400, 131, []windowCase{
-			{"ordinary", 840, 560, ui.Rect{X: 384, Y: 375, W: 400, H: 131}},
-			{"three-pixel-gap-uses-native-inset", 459, 560, ui.Rect{X: 8, Y: 375, W: 400, H: 131}},
-			{"left-edge-uses-native-inset", 456, 560, ui.Rect{X: 8, Y: 375, W: 400, H: 131}},
-			{"one-pixel-overflow", 455, 560, ui.Rect{X: 8, Y: 375, W: 400, H: 131}},
-			{"wide-card-keeps-both-insets", 360, 560, ui.Rect{X: 8, Y: 375, W: 344, H: 131}},
-			{"height-is-bounded-by-room-above", 840, 140, ui.Rect{X: 384, Y: 8, W: 400, H: 78}},
-			{"tall-card-stays-within-window", 840, 80, ui.Rect{X: 384, Y: 8, W: 400, H: 18}},
-		}},
 		{"context", "Context usage", "Context window menu", 360, 74, []windowCase{
 			{"ordinary", 840, 560, ui.Rect{X: 456, Y: 432, W: 360, H: 74}},
 			{"small-gaps-use-native-insets", 387, 132, ui.Rect{X: 8, Y: 8, W: 360, H: 70}},
@@ -338,162 +232,5 @@ func TestFooterUsagePopoversFollowNativeWindowPlacement(t *testing.T) {
 				t.Fatalf("reopened card lost production geometry: %+v, %v", panel, ok)
 			}
 		})
-	}
-}
-
-type footerRecordingService struct {
-	contracts.Service
-	commands    []contracts.Command
-	switchErr   error
-	skipRefresh bool
-}
-
-func (s *footerRecordingService) Execute(ctx context.Context, command contracts.Command) error {
-	s.commands = append(s.commands, command.Clone())
-	if command.Kind == "provider.accounts.refresh" && s.skipRefresh {
-		return nil
-	}
-	if command.Kind == "provider.account.switch" && s.switchErr != nil {
-		return s.switchErr
-	}
-	return s.Service.Execute(ctx, command)
-}
-
-func TestFooterUsagePollAndForceThrottleAreTargetScoped(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
-	a.footerUsage = composerUsageState{}
-	recorder := &footerRecordingService{Service: a.service}
-	a.service = recorder
-	tt := ui.NewTester(a.View, 1320, 880)
-	countRefresh := func() int {
-		n := 0
-		for _, command := range recorder.commands {
-			if command.Kind == "provider.accounts.refresh" {
-				n++
-				if command.Integration.TargetID != "local" || command.Integration.ProviderID != "" {
-					t.Fatal("footer failed to list the whole target")
-				}
-			}
-		}
-		return n
-	}
-	if countRefresh() != 1 {
-		t.Fatal("first eligible session did not load exactly once")
-	}
-	if err := tt.Click("Account usage"); err != nil {
-		t.Fatal(err)
-	}
-	if countRefresh() != 1 {
-		t.Fatal("opening immediately bypassed 30 second throttle")
-	}
-	tt.Advance(31 * time.Second)
-	tt.ClickAt(ui.Point{X: 700, Y: 100})
-	if err := tt.Click("Account usage"); err != nil {
-		t.Fatal(err)
-	}
-	if countRefresh() != 2 {
-		t.Fatal("opening after throttle did not force refresh")
-	}
-	a.navigate("settings/Appearance")
-	tt.Frame()
-	tt.Advance(5 * time.Minute)
-	if countRefresh() != 3 {
-		t.Fatal("live composer stopped background polling while settings was open")
-	}
-}
-
-func TestFooterAccountSwitchFailureRestoresOnlyLoginGroup(t *testing.T) {
-	a, tt := footerUsageTester(t, contracts.ContextUsage{})
-	provider := a.selectedModel().ProviderID
-	a.state.Integrations.Accounts = append(a.state.Integrations.Accounts, contracts.ProviderAccount{ID: "other", TargetID: "local", ProviderID: provider, LoginProvider: "other", InUse: true})
-	recorder := &footerRecordingService{Service: a.service, switchErr: errors.New("Switch refused")}
-	a.service = recorder
-	if err := tt.Click("Account usage"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(time.Second)
-	if err := tt.Click("Use account: Second account"); err != nil {
-		t.Fatal(err)
-	}
-	if !a.state.Integrations.Accounts[0].InUse || a.state.Integrations.Accounts[1].InUse || !a.state.Integrations.Accounts[2].InUse {
-		t.Fatal("failure lost the original login group or changed another group")
-	}
-	if !tt.HasText("Switch refused") || a.errorText != "" {
-		t.Fatal("footer switch failure was routed to another screen")
-	}
-	if got := recorder.commands[len(recorder.commands)-1]; got.Kind != "provider.account.switch" || got.Integration.AccountID != "b" {
-		t.Fatalf("wrong switch command %+v", got)
-	}
-}
-
-func TestFooterPendingSwitchSurvivesUnrelatedSnapshotAndRejectsOldFailure(t *testing.T) {
-	a, _ := footerUsageTester(t, contracts.ContextUsage{})
-	a.closed = true // Hold command responses while exercising the optimistic state.
-	first := a.state.Integrations.Accounts[0]
-	second := a.state.Integrations.Accounts[1]
-	a.switchFooterAccount(&a.footerUsage, second)
-	oldVersion := a.footerUsage.sequence
-	// Choose the first account again before the previous response arrives.
-	first.InUse = false
-	a.switchFooterAccount(&a.footerUsage, first)
-	newVersion := a.footerUsage.sequence
-	snapshot := a.state
-	snapshot.Revision++
-	snapshot.Integrations.Accounts = append([]contracts.ProviderAccount(nil), snapshot.Integrations.Accounts...)
-	snapshot.Integrations.Accounts[0].InUse, snapshot.Integrations.Accounts[1].InUse = false, true
-	a.apply(snapshot)
-	if !a.state.Integrations.Accounts[0].InUse || a.state.Integrations.Accounts[1].InUse {
-		t.Fatal("unrelated snapshot erased latest optimistic selection")
-	}
-	command := contracts.Command{Kind: "provider.account.switch", Version: oldVersion, Integration: &contracts.IntegrationRequest{}}
-	if !a.footerUsageCommandFinished(command, errors.New("late failure")) || a.footerUsage.errorText != "" {
-		t.Fatal("old failed selection overwrote the newer action")
-	}
-	command.Version = newVersion
-	a.footerUsageCommandFinished(command, nil)
-	if len(a.footerUsage.switches) != 0 {
-		t.Fatal("acknowledged switches leaked pending state")
-	}
-}
-
-func TestFooterResetTooltipAndAccountNameMatchSource(t *testing.T) {
-	now := time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC)
-	windows := []contracts.UsageWindow{
-		{Label: "Session", ResetsAt: now.Add(time.Hour)}, {Label: "Week", ResetsAt: now.Add(48 * time.Hour)},
-		{Label: "Month", ResetsAt: now.Add(30 * 24 * time.Hour)}, {Label: "Unknown"},
-	}
-	want := "Session: resets " + windows[0].ResetsAt.Local().Format("3:04 PM") + ", Week: resets " + windows[1].ResetsAt.Local().Format("Mon") + ", Month: resets " + windows[2].ResetsAt.Local().Format("Jan 2") + ", Unknown"
-	if got := footerAccountResets(windows, now); got != want {
-		t.Fatalf("tooltip = %q", got)
-	}
-	if got := footerAccountName(contracts.ProviderAccount{DisplayName: "Name"}); got != "Name" {
-		t.Fatal(got)
-	}
-	if got := footerAccountName(contracts.ProviderAccount{Email: "Email", DisplayName: "Name"}); got != "Email" {
-		t.Fatal(got)
-	}
-	// The heading keeps its own case: hierarchy comes from weight and gray, not
-	// from an all-caps micro label with widened letters.
-	if got := trackedHeading("Context window"); got != "Context window" {
-		t.Fatal(got)
-	}
-}
-
-func TestFooterRepeatedFailedSwitchRebasesRollback(t *testing.T) {
-	a, _ := footerUsageTester(t, contracts.ContextUsage{})
-	a.closed = true
-	a.state.Integrations.Accounts = append(a.state.Integrations.Accounts, contracts.ProviderAccount{ID: "c", TargetID: "local", ProviderID: a.selectedModel().ProviderID, Switchable: true})
-	a.switchFooterAccount(&a.footerUsage, a.state.Integrations.Accounts[1])
-	firstVersion := a.footerUsage.sequence
-	a.switchFooterAccount(&a.footerUsage, a.state.Integrations.Accounts[2])
-	secondVersion := a.footerUsage.sequence
-	for _, version := range []uint64{firstVersion, secondVersion} {
-		a.footerUsageCommandFinished(contracts.Command{Kind: "provider.account.switch", Version: version, Integration: &contracts.IntegrationRequest{}}, errors.New("refused"))
-	}
-	for _, account := range a.state.Integrations.Accounts {
-		if account.InUse != (account.ID == "a") {
-			t.Fatalf("both requests failed, but active account is %+v", account)
-		}
 	}
 }

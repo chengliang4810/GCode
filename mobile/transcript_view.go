@@ -159,7 +159,7 @@ func (a *app) standaloneTranscriptBlock(k tokens, block contracts.Block, start t
 
 func (a *app) transcriptActivity(k tokens, message contracts.Message, row transcript.LayoutRow, working mobileWorkingDisplay, revealGroup func()) {
 	root := ui.Column().Key("activity").Style(s.Width(s.Fill))
-	open := ui.NewSignal(false)
+	open := ui.NewSignal(transcript.LiveThinking(message, row.Activity, a.thinkingDisplay()))
 	summary := transcript.SummaryLabel(a.language, row.Summary)
 	title := summary
 	if row.Compact && !message.Streaming && message.DurationMS > 0 {
@@ -238,4 +238,13 @@ func (a *app) workingDisplay(status conversationStatus) mobileWorkingDisplay {
 	cancel = c.After(time.Second, tick)
 	ui.OnCleanup(func() { cancel() })
 	return display
+}
+
+func (a *app) thinkingDisplay() string {
+	if a.link == nil {
+		return "hidden"
+	}
+	a.link.mu.Lock()
+	defer a.link.mu.Unlock()
+	return a.link.mirror.state.Settings.Appearance.ThinkingDisplay
 }

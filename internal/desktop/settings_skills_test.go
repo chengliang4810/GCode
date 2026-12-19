@@ -1,11 +1,6 @@
 package desktop
 
 import (
-	"context"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"image/png"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,307 +8,236 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
-	"github.com/egoist/mygo/style"
+	"gcode/internal/mcp"
+	"gcode/internal/resources"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func TestGlobalSkillSettingsWithRealCore(t *testing.T) {
-	for _, theme := range []struct {
-		name     string
-		dark     bool
-		width    int
-		language string
+func TestMarkdownResourcesDiscoveredAndRefreshed(t *testing.T) {
+	for _, tc := range []struct {
+		page, language, dir, name, shortcut, description string
+		narrow                                           bool
 	}{
-		{"narrow-dark", true, 900, "zh-CN"},
-		{"wide-light", false, 1320, "en"},
+		{"Skills", "zh-CN", "skills/review", "SKILL.md", "/skill:review", "审查变更", true},
+		{"Commands", "en", "prompts", "review.md", "/review", "Review source", false},
 	} {
-		t.Run(theme.name, func(t *testing.T) {
+		t.Run(tc.page, func(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("HOME", home)
 			t.Setenv("USERPROFILE", home)
-			path := filepath.Join(home, ".agents", "skills", "review-global", "SKILL.md")
-			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, []byte("---\nname: review-global\ndescription: External review skill\n---\nRead-only example."), 0600); err != nil {
-				t.Fatal(err)
-			}
-			app, core := runtimeSettingsTestApp(t)
-			app.route, app.section = "settings", "Skills"
-			app.state.Settings.General.Language = theme.language
+			app, _ := settingsTestApp(t)
+			app.route, app.section = "settings", tc.page
+			app.state.Settings.General.Language = tc.language
 			app.saveSettings()
-			palette := "gcode-light"
-			if theme.dark {
-				palette = "gcode-dark"
+			width := float32(1120)
+			if tc.narrow {
+				width = 560
 			}
-			app.palette = design.Palette(palette, theme.dark)
+			app.palette = design.Palette("gcode-light", tc.narrow)
 			tt := ui.NewTester(func() {
 				c := ui.Current()
-				c.SetTheme(app.palette.UI())
+				theme := app.palette.UI()
+				theme.FontSize = 20
+				c.SetTheme(theme)
 				app.settingsView()
-			}, float32(theme.width), 650)
-			tt.SetLocale(theme.language)
+			}, width, 650)
+			tt.SetLocale(tc.language)
 			click := func(label string) {
 				t.Helper()
-				target, ok := tt.AccessByRole(ui.RoleSwitch, label)
-				if !ok {
-					t.Fatalf("missing switch %q", label)
+				if err := tt.Click(label); err != nil {
+					t.Fatal(err)
 				}
-				tt.ClickAt(ui.Point{X: target.Bounds.X + target.Bounds.W/2, Y: target.Bounds.Y + target.Bounds.H/2})
 				tt.Frame()
 				if app.errorText != "" {
 					t.Fatal(app.errorText)
 				}
 			}
-			state := func() contracts.GlobalSkillState {
-				t.Helper()
-				snapshot, err := core.Snapshot(t.Context())
-				if err != nil {
-					t.Fatal(err)
-				}
-				return snapshot.UserResources.GlobalSkills
-			}
-			if !tt.HasText(app.t("Global skills")) || !tt.HasText(path) || !tt.HasText("External review skill") {
-				t.Fatal("settings omitted global skill metadata")
-			}
-			item := fmt.Sprintf(app.t("Enable global skill %s"), "review-global")
-			master := app.t("Load global skills")
-			click(item)
-			if !state().Items[0].Disabled {
-				t.Fatal("individual toggle did not reach the core")
-			}
-			click(master)
-			if !state().Disabled {
-				t.Fatal("master toggle did not reach the core")
-			}
-			click(master)
-			if got := state(); got.Disabled || !got.Items[0].Disabled {
-				t.Fatal("re-enabling the group lost the per-skill preference")
-			}
-			if err := tt.Click(app.t("Search Skills")); err != nil {
+			path := filepath.Join(app.state.Runtime.ConfigDirectory, tc.dir, tc.name)
+			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 				t.Fatal(err)
 			}
+			if err := os.WriteFile(path, []byte("---\nname: review\ndescription: "+tc.description+"\n---\nReview $ARGUMENTS\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			click(app.t("Refresh"))
+			if !tt.HasText(tc.shortcut) || !tt.HasText(tc.description) {
+				t.Fatalf("resource missing after refresh: %s, %s", tc.shortcut, tc.description)
+			}
+			click(app.t("View") + " " + tc.shortcut)
+			if _, ok := tt.AccessByRole(ui.RoleDialog, tc.shortcut); !ok || !tt.HasText(path) {
+				t.Fatalf("missing resource details for %s", path)
+			}
+			for _, label := range []string{"Open file", "Copy path", "Close dialog"} {
+				bounds, ok := tt.Find(app.t(label))
+				if !ok || bounds.W <= 0 || bounds.H <= 0 || bounds.X < 0 || bounds.X+bounds.W > width || bounds.Y+bounds.H > 650 {
+					t.Fatalf("clipped details control %s: %+v", label, bounds)
+				}
+			}
+			click(app.t("Close dialog"))
+			click(app.t("Search " + tc.page))
 			tt.Type("not-present")
 			tt.Frame()
-			if tt.HasText("External review skill") || !tt.HasText(app.t("No skills")) {
-				t.Fatal("global skills did not respond to the shared search")
+			if tt.HasText(tc.description) {
+				t.Error("search did not filter resource")
 			}
 		})
 	}
 }
 
-func TestSkillDetailsAndEditorUseSeparateModalDialogs(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
-	skill := contracts.UserSkill{ID: "review", Name: "Review change", Description: "Check changes before release.", Content: "# Review\nInspect the working tree.", Enabled: true}
-	app.dispatch(contracts.Command{Kind: "resource.skill.save", Resource: &contracts.ResourceInput{Skill: &skill}})
+func TestRemoteMarkdownResourceUsesHostPath(t *testing.T) {
+	app, _ := settingsTestApp(t)
+	app.state.Runtime.Remote = true
+	app.state.UserResources.Commands = []contracts.UserCommand{{Name: "review", Path: "/host/prompts/review.md"}}
 	tt := ui.NewTester(func() {
-		c := ui.Current()
-		c.SetTheme(app.palette.UI())
-		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16), style.Gap(12)).Children(func() { app.skillSettings() })
-	}, 1000, 800)
-	add, ok := tt.Find("Add skill")
-	if !ok {
-		t.Fatal("missing add action")
-	}
-	if err := tt.Click("Skill details Review change"); err != nil {
+		ui.Current().SetTheme(app.palette.UI())
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(app.commandSettings)
+	}, 700, 600)
+	if err := tt.Click("View /review"); err != nil {
 		t.Fatal(err)
 	}
-	if app.capabilityUI.skillDialogSelection().Peek() != skillDialogDetails || app.capabilityUI.skillDialogSelection().Peek() == skillDialogEdit || !tt.HasText("Status") || !tt.HasText("SKILL.md") {
-		t.Fatal("list did not open the read-only details dialog")
-	}
-	tt.ClickAt(ui.Point{X: add.X + add.W/2, Y: add.Y + add.H/2})
-	if app.capabilityUI.skillDialogSelection().Peek() == skillDialogEdit {
-		t.Fatal("details modal allowed an underlying add action")
-	}
-	if app.capabilityUI.skillDialogSelection().Peek() != skillDialogDetails {
-		if err := tt.Click("Skill details Review change"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	tt.Key(0, ui.KeyEscape)
-	if app.capabilityUI.skillDialogSelection().Peek() == skillDialogDetails {
-		t.Fatal("Escape did not dismiss the details dialog")
-	}
-	if err := tt.Click("Skill details Review change"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tt.Click("Edit skill"); err != nil {
-		t.Fatal(err)
-	}
-	if app.capabilityUI.skillDialogSelection().Peek() != skillDialogEdit || app.capabilityUI.skillDialogSelection().Peek() == skillDialogDetails || tt.HasText("Import directory") {
-		t.Fatal("editing reused the details or import form")
-	}
-	app.capabilityUI.skill.Content = "# Review\nRead and test every changed behavior."
 	tt.Frame()
-	if err := tt.Click("Save"); err != nil {
-		t.Fatal(err)
-	}
-	snapshot, err := core.Snapshot(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if app.capabilityUI.skillDialogSelection().Peek() == skillDialogEdit || snapshot.UserResources.Skills[0].Content != app.capabilityUI.skill.Content {
-		t.Fatalf("skill edit did not persist through the real core: %s", app.errorText)
+	if _, ok := tt.Find("Open file"); ok || !tt.HasText("/host/prompts/review.md") {
+		t.Fatal("remote resources must show the host path without opening it on the client")
 	}
 }
 
-func TestSkillImportDialogPreservesMetadataAndSupportFiles(t *testing.T) {
-	t.Run("dark regular window", func(t *testing.T) { testSkillImportDialog(t, true, 1000) })
-	t.Run("light narrow window", func(t *testing.T) { testSkillImportDialog(t, false, 440) })
-}
-
-func testSkillImportDialog(t *testing.T, dark bool, width int) {
-	t.Helper()
-	app, core := runtimeSettingsTestApp(t)
-	app.palette = design.Palette("gcode", dark)
-	directory := t.TempDir()
-	if err := os.WriteFile(filepath.Join(directory, "SKILL.md"), []byte("---\nname: local-review\ndescription: Imported review instructions\n---\n\nRead supporting examples."), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(directory, "examples"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(directory, "examples", "review.md"), []byte("Review the diff."), 0644); err != nil {
-		t.Fatal(err)
-	}
-	tt := ui.NewTester(func() {
-		c := ui.Current()
-		c.SetTheme(app.palette.UI())
-		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16), style.Gap(12)).Children(func() { app.skillSettings() })
-	}, float32(width), 800)
-	if err := tt.Click("Import skill"); err != nil {
-		t.Fatal(err)
-	}
-	_, importDialog := tt.AccessByRole(ui.RoleDialog, "Import skill")
-	_, skillEditor := tt.AccessByRole(ui.RoleTextField, "SKILL.md")
-	if app.capabilityUI.skillDialogSelection().Peek() != skillDialogImport || app.capabilityUI.skillDialogSelection().Peek() == skillDialogEdit || !importDialog || skillEditor {
-		t.Fatal("import action did not open its own directory dialog")
-	}
-	app.selectSkillImportDirectory(directory)
-	tt.Frame()
-	draft := app.capabilityUI.skill
-	if draft.Name != "local-review" || draft.Description != "Imported review instructions" {
-		t.Fatalf("directory selection did not fill the import form: %+v", draft)
-	}
-	before, err := core.Snapshot(context.Background())
-	if err != nil || len(before.UserResources.Skills) != 0 {
-		t.Fatalf("preview saved a skill: %+v, %v", before.UserResources.Skills, err)
-	}
-	app.capabilityUI.skill.Name = "Renamed review"
-	tt.Frame()
-	if err := tt.Click("Import"); err != nil {
-		t.Fatal(err)
-	}
-	snapshot, err := core.Snapshot(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if app.errorText != "" || len(snapshot.UserResources.Skills) != 1 {
-		t.Fatalf("directory import failed: %s", app.errorText)
-	}
-	got := snapshot.UserResources.Skills[0]
-	if got.Name != "Renamed review" || got.Description != "Imported review instructions" || !slices.Contains(got.Files, "examples/review.md") {
-		t.Fatalf("import lost skill metadata or support files: %+v", got)
-	}
-	if err := tt.Click("Skill details Renamed review"); err != nil {
-		t.Fatal(err)
-	}
-	if !tt.HasText("examples/review.md") || !tt.HasText("Imported review instructions") || got.Path == "" || !tt.HasText(got.Path) {
-		t.Fatal("details omit imported description, host path or support files")
-	}
-}
-
-type failingSkillSettingsService struct{ contracts.Service }
-
-func (s failingSkillSettingsService) Execute(ctx context.Context, command contracts.Command) error {
-	if command.Kind == "resource.skill.import" || command.Kind == "resource.skill.save" {
-		return errors.New("skill storage unavailable")
-	}
-	return s.Service.Execute(ctx, command)
-}
-
-func TestSkillDialogSaveFailuresKeepTheCorrectDraft(t *testing.T) {
-	for _, kind := range []string{"edit", "import"} {
-		t.Run(kind, func(t *testing.T) {
-			app, _ := runtimeSettingsTestApp(t)
-			app.service = failingSkillSettingsService{app.service}
-			action := "Save"
-			if kind == "import" {
-				app.importSkill()
-				app.capabilityUI.skillImport = filepath.Join(t.TempDir(), "keep-directory")
-				action = "Import"
-			} else {
-				app.editSkill(nil)
-			}
-			app.capabilityUI.skill.Name = "Keep my skill"
-			app.capabilityUI.skill.Description = "Retain this unsaved description."
-			tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.skillSettings() }, 1000, 800)
-			if err := tt.Click(action); err != nil {
+func TestResourceDirectoryConsentAndRemovalWithRealCore(t *testing.T) {
+	for _, tc := range []struct {
+		title, consent string
+		draw           func(*App)
+		stored         func(resources.Settings, mcp.Settings) []string
+	}{
+		{"Add skill directory", "", (*App).skillSettings, func(s resources.Settings, _ mcp.Settings) []string { return s.SkillRoots }},
+		{"Trust hook directory", "Allow this directory’s hooks to run commands on the host.", (*App).hookSettings, func(s resources.Settings, _ mcp.Settings) []string { return s.HookRoots }},
+		{"Trust MCP project", "Allow .gcode/mcp.json in this project to start programs and connect to servers.", (*App).mcpSettings, func(_ resources.Settings, s mcp.Settings) []string { return s.TrustedProjects }},
+	} {
+		t.Run(tc.title, func(t *testing.T) {
+			home, dir := t.TempDir(), t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			root, err := filepath.EvalSymlinks(dir)
+			if err != nil {
 				t.Fatal(err)
 			}
-			if app.errorText == "" || app.capabilityUI.skill.Name != "Keep my skill" || app.capabilityUI.skill.Description != "Retain this unsaved description." {
-				t.Fatal("failed save lost its draft or error")
-			}
-			if kind == "import" && (app.capabilityUI.skillDialogSelection().Peek() != skillDialogImport || app.capabilityUI.skillDialogSelection().Peek() == skillDialogEdit) {
-				t.Fatal("failed import reopened the editor instead of import")
-			}
-			if kind == "edit" && app.capabilityUI.skillDialogSelection().Peek() != skillDialogEdit {
-				t.Fatal("failed save did not reopen the editor")
-			}
-		})
-	}
-}
-
-func TestSkillDialogsRenderBothLanguages(t *testing.T) {
-	directory := os.Getenv("GCODE_SETTINGS_EVIDENCE")
-	if directory == "" {
-		t.Skip("set GCODE_SETTINGS_EVIDENCE to record rendered evidence")
-	}
-	for _, language := range []string{"en", "zh-CN"} {
-		t.Run(language, func(t *testing.T) {
-			app, _ := runtimeSettingsTestApp(t)
-			app.state.Settings.General.Language = language
-			app.route, app.section = "settings", "Skills"
-			app.state.UserResources.Skills = []contracts.UserSkill{{ID: "review", Name: "Review change", Description: "Check changes before release.", Content: "# Review\nRead and test changed behavior.", Enabled: true, Path: `C:\Users\user\.gcode\skills\review\SKILL.md`, Files: []string{"examples/review.md", "scripts/check.ps1"}}}
-			tt := ui.NewTester(func() {
-				c := ui.Current()
-				c.SetTheme(app.palette.UI())
-				ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-					ui.Column().Style(style.Width(220), style.Height(style.Fill)).Children(func() { app.settingsNavigation() })
-					app.settingsView()
-				})
-			}, 1100, 850)
-			tt.SetLocale(language)
-			for _, mode := range []string{"details", "edit", "import"} {
-				switch mode {
-				case "details":
-					app.showSkillDetails(app.state.UserResources.Skills[0])
-				case "edit":
-					app.editSkill(&app.state.UserResources.Skills[0])
-				case "import":
-					app.importSkill()
-					app.capabilityUI.skillImport = `D:\skills\release-review`
-				}
-				tt.Frame()
-				if err := os.MkdirAll(directory, 0755); err != nil {
+			skill := filepath.Join(root, "skills", "review", "SKILL.md")
+			hook := filepath.Join(root, "hooks", "hooks.json")
+			for _, path := range []string{skill, hook} {
+				if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 					t.Fatal(err)
 				}
-				path := filepath.Join(directory, "settings-skill-"+mode+"-"+language)
-				file, err := os.Create(path + ".png")
+			}
+			if err := os.WriteFile(skill, []byte("---\nname: review\ndescription: Check source\n---\nRead supporting files."), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(hook, []byte(`{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo inspected"}]}]}}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+			app, core := settingsTestApp(t)
+			app.projectID = ""
+			tt := ui.NewTester(func() {
+				ui.Current().SetTheme(app.palette.UI())
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(12)).Children(func() { tc.draw(app) })
+				app.settingsRemovalDialog()
+			}, 640, 650)
+			click := func(label string) {
+				t.Helper()
+				if err := tt.Click(label); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+				if app.errorText != "" {
+					t.Fatal(app.errorText)
+				}
+			}
+			roots := func() []string {
+				t.Helper()
+				config := app.state.Runtime.ConfigDirectory
+				files, err := resources.ReadSettings(config)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := png.Encode(file, tt.Image()); err != nil {
+				servers, err := mcp.ReadSettings(config, "")
+				if err != nil {
 					t.Fatal(err)
 				}
-				if err := file.Close(); err != nil {
-					t.Fatal(err)
-				}
-				data, _ := json.MarshalIndent(map[string]any{"renderer": "MyGo ui.NewTester; not native-window or visual parity acceptance", "language": language, "dialog": mode, "width": 1100, "height": 850}, "", "  ")
-				if err := os.WriteFile(path+".json", append(data, '\n'), 0644); err != nil {
-					t.Fatal(err)
+				return tc.stored(files, servers)
+			}
+			click(tc.title)
+			click("Directory path")
+			tt.Type(root)
+			tt.Frame()
+			checkDisabled := func(disabled bool) {
+				t.Helper()
+				save, ok := tt.AccessByRole(ui.RoleButton, "Save")
+				if !ok || save.Disabled != disabled {
+					t.Fatalf("save disabled = %v, want %v", save.Disabled, disabled)
 				}
 			}
+			if tc.consent != "" {
+				checkDisabled(true)
+				click(tc.consent)
+				checkDisabled(false)
+				click("Directory path")
+				tt.Key(0, ui.KeyEnd)
+				tt.Type(string(filepath.Separator))
+				tt.Frame()
+				checkDisabled(true)
+				click(tc.consent)
+			}
+			checkDisabled(false)
+			click("Save")
+			if !slices.Equal(roots(), []string{root}) {
+				t.Fatalf("root not saved: %v, %s", roots(), app.capabilityUI.editorError)
+			}
+			if tc.title != "Trust MCP project" {
+				if got := desktopSnapshot(t, core).UserResources.Skills; len(got) != 1 || got[0].Path != skill {
+					t.Fatalf("skill not discovered: %+v", got)
+				}
+			}
+			click("Remove " + root)
+			click("Confirm delete")
+			if len(roots()) != 0 {
+				t.Fatalf("directory still registered: %v", roots())
+			}
+			if _, err := os.Stat(skill); err != nil {
+				t.Fatalf("removing a directory must leave user files intact: %v", err)
+			}
 		})
+	}
+}
+
+func TestHookDirectoryValidationRetainsDraft(t *testing.T) {
+	app, _ := settingsTestApp(t)
+	dir := t.TempDir()
+	tt := ui.NewTester(func() {
+		ui.Current().SetTheme(app.palette.UI())
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(12)).Children(app.hookSettings)
+	}, 720, 620)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	click("Trust hook directory")
+	click("Directory path")
+	tt.Type(dir)
+	tt.Frame()
+	click("Allow this directory’s hooks to run commands on the host.")
+	click("Save")
+	if app.capabilityUI.editorError == "" || app.errorText != "" || !tt.HasText(app.capabilityUI.editorError) {
+		t.Fatalf("missing validation feedback: %s", app.capabilityUI.editorError)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "hooks"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "hooks", "hooks.json"), []byte(`{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo checked"}]}]}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	click("Save")
+	if app.capabilityUI.editorError != "" || len(app.state.UserResources.HookRoots) != 1 {
+		t.Fatalf("retry lost directory: %s", app.capabilityUI.editorError)
 	}
 }

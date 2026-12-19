@@ -24,7 +24,7 @@ func providerImportExportTester(app *App) *ui.Tester {
 }
 
 func TestProviderImportOpensLeftOfAddProvider(t *testing.T) {
-	app, _ := runtimeSettingsTestApp(t)
+	app, _ := settingsTestApp(t)
 	tt := providerImportExportTester(app)
 	importRect, ok := tt.Find(app.t("Import provider"))
 	if !ok || importRect.W <= 0 {
@@ -52,7 +52,7 @@ func TestProviderImportOpensLeftOfAddProvider(t *testing.T) {
 }
 
 func TestProviderImportPersistsPastedJSONAsNewProvider(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
+	app, core := settingsTestApp(t)
 	tt := providerImportExportTester(app)
 	if err := tt.Click(app.t("Import provider")); err != nil {
 		t.Fatal(err)
@@ -98,7 +98,7 @@ func TestProviderImportPersistsPastedJSONAsNewProvider(t *testing.T) {
 }
 
 func TestProviderImportRejectsInvalidJSON(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
+	app, core := settingsTestApp(t)
 	tt := providerImportExportTester(app)
 	if err := tt.Click(app.t("Import provider")); err != nil {
 		t.Fatal(err)
@@ -128,7 +128,7 @@ func TestProviderImportRejectsInvalidJSON(t *testing.T) {
 }
 
 func TestProviderImportReadsChoosenJSONFile(t *testing.T) {
-	app, _ := runtimeSettingsTestApp(t)
+	app, _ := settingsTestApp(t)
 	path := filepath.Join(t.TempDir(), "provider.json")
 	document := `{"name":"From file","protocol":"openai-chat","baseUrl":"https://file.example.com/v1","models":[{"id":"file-model"}]}`
 	if err := os.WriteFile(path, []byte(document), 0600); err != nil {
@@ -160,7 +160,7 @@ func TestProviderImportReadsChoosenJSONFile(t *testing.T) {
 }
 
 func TestProviderExportListsExportBelowRemoveAndSavesPlainTextJSON(t *testing.T) {
-	app, _ := runtimeSettingsTestApp(t)
+	app, _ := settingsTestApp(t)
 	provider := model.Provider{ID: "exported", Name: "Export Me", Protocol: model.Chat,
 		BaseURL: "https://export.example.com/v1", APIKey: "export-secret",
 		Models: []model.Model{{ID: "export-model"}}}
@@ -235,7 +235,7 @@ func TestProviderExportListsExportBelowRemoveAndSavesPlainTextJSON(t *testing.T)
 }
 
 func TestProviderImportExportDialogsFitEveryThemeAndWidth(t *testing.T) {
-	app, _ := runtimeSettingsTestApp(t)
+	app, _ := settingsTestApp(t)
 	provider := model.Provider{ID: "narrow", Name: "Narrow provider", Protocol: model.Chat,
 		BaseURL: "https://narrow.example.com/v1", APIKey: "narrow-secret",
 		Models: []model.Model{{ID: "narrow-model"}}}

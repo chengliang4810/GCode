@@ -35,9 +35,9 @@ func TestInputImagesShareReadPreparationAndPreserveSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(prepared.Images) != 1 || prepared.Images[0].Width != 2048 || prepared.Images[0].Height != 32 ||
+	if len(prepared.Images) != 1 || prepared.Images[0].Width != 2000 || prepared.Images[0].Height != 31 ||
 		len(prepared.Images[0].Data) > maxReadImageBase64 || !strings.Contains(prepared.Text, "this message") ||
-		!strings.Contains(prepared.Text, "Original: 4096x64; displayed: 2048x32") {
+		!strings.Contains(prepared.Text, "Original: 4096x64; displayed: 2000x31") {
 		t.Fatal("attachment was not bounded, identified and deduplicated")
 	}
 	if len(input.Images) != 2 || input.Images[0] != original || input.Text != "inspect both" {
@@ -45,11 +45,11 @@ func TestInputImagesShareReadPreparationAndPreserveSource(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "original.png")
 	writePNG(t, path, decodeReadImage(t, original))
-	read, err := executeRead(t, filepath.Dir(path), map[string]any{"file_path": path})
+	read, err := executeRead(t, filepath.Dir(path), map[string]any{"path": path})
 	if err != nil || !read.Images[0].Equal(prepared.Images[0]) {
 		t.Fatal("Read and attachment generated different images", err)
 	}
-	tool, err := prepareToolResult(t.Context(), nil, []model.Message{prepared}, model.Call{Name: "Read"},
+	tool, err := prepareToolResult(t.Context(), nil, []model.Message{prepared}, model.Call{Name: "read"},
 		model.Message{Role: "tool", CallID: "read-original", Images: read.Images})
 	if err != nil || len(tool.Images) != 0 || !strings.Contains(tool.Text, "earlier user message") {
 		t.Fatal("Read failed to reuse a user attachment", err)
@@ -125,14 +125,13 @@ func TestRunCommitsBoundedInputBeforeFirstRequest(t *testing.T) {
 		Model: testModel{stream: func(request model.Request) (model.Result, error) {
 			calls++
 			if !reflect.DeepEqual(request.History[0], old) || len(committed.Images) != 1 ||
-				committed.Images[0].Width != 2048 || !reflect.DeepEqual(request.History[1], committed) {
+				committed.Images[0].Width != 2000 || !reflect.DeepEqual(request.History[1], committed) {
 				t.Fatal("request escaped before bounded input was committed")
 			}
 			return model.Result{Message: model.Message{Role: "assistant", Text: "done"}}, nil
 		}},
 		CommitPreparedInput: func(message model.Message) error { committed = message; return nil },
 		Record:              func(model.Message) error { return nil }, Emit: func(Event) error { return nil },
-		Pending: func(bool) []model.Message { return nil },
 	})
 	if err != nil || calls != 1 || input.Images[0] != original {
 		t.Fatal("input preparation round trip failed", err, calls)
@@ -143,7 +142,7 @@ func TestInputImagesReappearAfterActualCompaction(t *testing.T) {
 	picture := attachmentImage(t, 3, 2)
 	history := []model.Message{
 		{Role: "user", Text: "inspect"},
-		{Role: "assistant", Calls: []model.Call{{ID: "read", Name: "Read"}}},
+		{Role: "assistant", Calls: []model.Call{{ID: "read", Name: "read"}}},
 		{Role: "tool", CallID: "read", Images: []model.Image{picture}},
 	}
 	for range 8 {
@@ -151,7 +150,7 @@ func TestInputImagesReappearAfterActualCompaction(t *testing.T) {
 	}
 	compacted, err := Compact(t.Context(), testModel{stream: func(model.Request) (model.Result, error) {
 		return model.Result{Message: model.Message{Role: "assistant", Text: "Image inspected; original remains available by path."}}, nil
-	}}, model.Request{History: history}, "")
+	}}, model.Request{History: history})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +175,7 @@ func TestCompactionRetainsPixelsNeededBySurvivingReferences(t *testing.T) {
 	original := model.CloneMessages(history)
 	compacted, err := Compact(t.Context(), testModel{stream: func(model.Request) (model.Result, error) {
 		return model.Result{Message: model.Message{Role: "assistant", Text: "Image inspected."}}, nil
-	}}, model.Request{History: history}, "")
+	}}, model.Request{History: history})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +198,6 @@ func TestRunDoesNotSendImagesWhenInputCommitFails(t *testing.T) {
 		}},
 		CommitPreparedInput: func(model.Message) error { return failure },
 		Record:              func(model.Message) error { return nil }, Emit: func(Event) error { return nil },
-		Pending: func(bool) []model.Message { return nil },
 	})
 	if !errors.Is(err, failure) {
 		t.Fatal("commit failure was lost", err)

@@ -110,7 +110,7 @@ func TestEffortShimmerPhaseHoldsStillUnlessTheAccentLives(t *testing.T) {
 
 // The chosen stop reaches the slider's motion state, which then eases to it.
 func TestReasoningSliderEasesToTheChosenStop(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	tt := ui.NewTester(a.View, 1320, 880)
 	if err := tt.Click("Select reasoning effort"); err != nil {
 		t.Fatal(err)

@@ -12,7 +12,6 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
-	"os"
 
 	_ "golang.org/x/image/bmp"
 	"golang.org/x/image/draw"
@@ -24,15 +23,15 @@ import (
 const (
 	maxReadImageBytes  = 24 << 20
 	maxReadImagePixels = 32_000_000
-	maxReadImageSide   = 2048
-	maxReadImageBase64 = 4 << 20
+	maxReadImageSide   = 2000
+	maxReadImageBase64 = 5 << 20
 	maxSourceImageSide = 32768
 )
 
 // Text reads may overlap freely; large image decoding has a separate memory bound.
 var imageReadSlots = make(chan struct{}, 2)
 
-func readImage(ctx context.Context, file *os.File, size int64, path string) (model.ToolOutput, error) {
+func readImage(ctx context.Context, file io.Reader, size int64, path string) (model.ToolOutput, error) {
 	if size > maxReadImageBytes {
 		return model.ToolOutput{}, errors.New("image file exceeds 24 MiB")
 	}
@@ -62,6 +61,9 @@ func prepareImage(ctx context.Context, data []byte, path string) (model.ToolOutp
 }
 
 func prepareImageData(ctx context.Context, data []byte, path string) (model.ToolOutput, error) {
+	if len(data) == 0 {
+		return model.ToolOutput{}, errors.New("empty image file")
+	}
 	if len(data) > maxReadImageBytes {
 		return model.ToolOutput{}, errors.New("image file exceeds 24 MiB")
 	}
@@ -130,14 +132,15 @@ func prepareImageData(ctx context.Context, data []byte, path string) (model.Tool
 	if format == "gif" {
 		note += " GIF first frame only."
 	}
+	encoded := base64.StdEncoding.EncodeToString(data)
 	return model.ToolOutput{
 		Text: note,
 		Data: map[string]any{"type": "image", "file": map[string]any{
-			"base64": base64.StdEncoding.EncodeToString(data), "type": mime, "originalSize": size,
+			"base64": encoded, "type": mime, "originalSize": size,
 			"dimensions": map[string]any{"originalWidth": original.X, "originalHeight": original.Y, "displayWidth": dimensions.X, "displayHeight": dimensions.Y},
 		}},
 		Images: []model.Image{(model.Image{
-			MIME: mime, Data: base64.StdEncoding.EncodeToString(data),
+			MIME: mime, Data: encoded,
 			Width: dimensions.X, Height: dimensions.Y,
 		}).WithCachedHashes()},
 	}, nil

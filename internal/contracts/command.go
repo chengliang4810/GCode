@@ -13,12 +13,15 @@ import (
 func (c Command) Clone() Command {
 	c.Automation = copyPointer(c.Automation)
 	c.QuestionAnswers = CloneQuestionAnswers(c.QuestionAnswers)
-	c.Plugin = c.Plugin.Clone()
 	c.Resource = c.Resource.Clone()
 	c.Goal = copyPointer(c.Goal)
 	c.GoalEdit = copyPointer(c.GoalEdit)
 	if c.Goal != nil {
 		c.Goal.References = slices.Clone(c.Goal.References)
+		c.Goal.TokenBudget = copyPointer(c.Goal.TokenBudget)
+	}
+	if c.GoalEdit != nil {
+		c.GoalEdit.TokenBudget = copyPointer(c.GoalEdit.TokenBudget)
 	}
 	c.Provider = copyPointer(c.Provider)
 	c.Reorder = copyPointer(c.Reorder)
@@ -27,7 +30,6 @@ func (c Command) Clone() Command {
 		c.Provider.Provider = model.CloneProvider(c.Provider.Provider)
 	}
 	c.ProjectCreate = copyPointer(c.ProjectCreate)
-	c.Integration = copyPointer(c.Integration)
 	c.Git = copyPointer(c.Git)
 	c.Adjustment = copyPointer(c.Adjustment)
 	if c.Settings != nil {
@@ -35,7 +37,6 @@ func (c Command) Clone() Command {
 		v.Shortcuts = slices.Clone(v.Shortcuts)
 		v.Subagents = CloneSubagentProfiles(v.Subagents)
 		v.Hooks = CloneHookRules(v.Hooks)
-		v.ModelPicker.Options = maps.Clone(v.ModelPicker.Options)
 		v.ModelPicker.Selections = maps.Clone(v.ModelPicker.Selections)
 		v.WorkspaceLayouts = CloneWorkspaceLayouts(v.WorkspaceLayouts)
 		c.Settings = &v

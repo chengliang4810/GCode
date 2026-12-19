@@ -13,7 +13,7 @@ import (
 // the pill keeps the reference's light tint over the glass, so the shell
 // shows through; without one, it lies flat on the page.
 func TestComposerPillFollowsTheFrost(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.state.Settings.Appearance.Mode = "dark"
 	a.state.Settings.Appearance.Surface = "theme"
 	tt := ui.NewTester(a.View, 1320, 880)

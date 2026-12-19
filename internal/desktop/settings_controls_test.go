@@ -18,7 +18,7 @@ import (
 func TestSettingsControlsSwitchGeometryAcrossPages(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, fontSize := range []float32{12, 14, 20} {
-			app, _ := runtimeSettingsTestApp(t)
+			app, _ := settingsTestApp(t)
 			app.palette = design.Palette("gcode", dark)
 			app.state.Settings.Appearance.ReduceMotion = true
 			app.state.CustomProviders = []contracts.ProviderConfiguration{{Provider: model.Provider{
@@ -61,7 +61,7 @@ func TestSettingsControlsSwitchGeometryAcrossPages(t *testing.T) {
 }
 
 func TestSettingsControlsKeyboardAndDisabledState(t *testing.T) {
-	app, _ := runtimeSettingsTestApp(t)
+	app, _ := settingsTestApp(t)
 	app.state.Settings.Appearance.ReduceMotion = true
 	var checked, enabled bool
 	disabled := ui.NewSignal(false)
@@ -185,7 +185,7 @@ func TestSettingsControlsCompactButtonGeometryAndInput(t *testing.T) {
 
 func TestSettingsControlsGallery(t *testing.T) {
 	for _, dark := range []bool{false, true} {
-		app, _ := runtimeSettingsTestApp(t)
+		app, _ := settingsTestApp(t)
 		app.palette = design.Palette("gcode", dark)
 		app.state.Settings.Appearance.ReduceMotion = true
 		text, secret, selected := "Shared text input", "", "Choice"
@@ -275,7 +275,7 @@ func TestSettingsControlsGallery(t *testing.T) {
 func TestSettingsControlsPrimaryUsesAccent(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, accent := range []string{"theme", "blue"} {
-			app, _ := runtimeSettingsTestApp(t)
+			app, _ := settingsTestApp(t)
 			app.palette = design.ApplyAccent(design.Palette("gcode", dark), accent)
 			app.state.CustomProviders = []contracts.ProviderConfiguration{{Provider: model.Provider{
 				ID: "accent-provider", Name: "Accent provider", Protocol: model.Chat,
@@ -305,7 +305,7 @@ func TestSettingsControlsPrimaryUsesAccent(t *testing.T) {
 }
 
 func TestSettingsControlsSliderReservesNativeTickHeight(t *testing.T) {
-	app, _ := runtimeSettingsTestApp(t)
+	app, _ := settingsTestApp(t)
 	for _, fontSize := range []float32{6.5, 13, 16.25} {
 		value := float64(1)
 		theme := app.palette.UI()
@@ -330,7 +330,7 @@ func TestSettingsControlsSliderReservesNativeTickHeight(t *testing.T) {
 func TestDangerButtonResolvesTheThemesMutedTone(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, accent := range []string{"theme", "blue"} {
-			app, _ := runtimeSettingsTestApp(t)
+			app, _ := settingsTestApp(t)
 			app.palette = design.ApplyAccent(design.Palette("gcode", dark), accent)
 			tones := design.SemanticTonesFor(app.palette.UI())
 			if tones.Danger != app.palette.Danger || tones.DangerMuted != app.palette.DangerMuted {
@@ -345,7 +345,7 @@ func TestDangerButtonResolvesTheThemesMutedTone(t *testing.T) {
 // the keyboard focus has to ring that thumb: without it the focused control
 // shows nothing.
 func TestHorizontalScrollbarRingsItsThumb(t *testing.T) {
-	app, _ := runtimeSettingsTestApp(t)
+	app, _ := settingsTestApp(t)
 	value := float64(0)
 	tt := ui.NewTester(func() {
 		c := ui.Current()

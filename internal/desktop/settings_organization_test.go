@@ -6,42 +6,35 @@ import (
 	"testing"
 
 	"gcode/internal/assets"
-	"gcode/internal/contracts"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestSettingsNavigationOrderAndDistinctIcons(t *testing.T) {
-	for _, runtime := range []bool{false, true} {
-		app, _ := settingsTestApp(t)
-		if runtime {
-			app.state.Runtime = &contracts.RuntimeInfo{}
+	app, _ := settingsTestApp(t)
+	sections := app.sections()
+	seen := map[[32]byte]string{}
+	for _, section := range sections {
+		name := settingsIcon(section)
+		svg := assets.Icon(name)
+		if svg == nil {
+			svg = assets.Glyph(name)
 		}
-		app.state.Capabilities.Cloud = true
-		app.state.User.SignedIn = true
-		sections := app.sections()
-		seen := map[[32]byte]string{}
-		for _, section := range sections {
-			name := settingsIcon(section)
-			svg := assets.Icon(name)
-			if svg == nil {
-				svg = assets.Glyph(name)
-			}
-			if svg == nil {
-				t.Fatalf("missing icon for %s: %s", section, name)
-			}
-			image := svg.Image(24, 24, color.Black)
-			digest := sha256.Sum256(image.Pix)
-			if previous, ok := seen[digest]; ok {
-				t.Fatalf("%s and %s render the same icon", previous, section)
-			}
-			seen[digest] = section
+		if svg == nil {
+			t.Fatalf("missing icon for %s: %s", section, name)
 		}
+		image := svg.Image(24, 24, color.Black)
+		digest := sha256.Sum256(image.Pix)
+		if previous, ok := seen[digest]; ok {
+			t.Fatalf("%s and %s render the same icon", previous, section)
+		}
+		seen[digest] = section
 	}
 }
 
 func TestSettingsGeneralDataDirectoryLast(t *testing.T) {
-	app, _ := runtimeSettingsTestApp(t)
+	app, _ := settingsTestApp(t)
 	app.route, app.section = "settings", "General"
 	tt := ui.NewTester(app.View, 1320, 1800)
 	directory, ok := tt.Find("Data directory")
@@ -58,7 +51,7 @@ func TestSettingsGeneralDataDirectoryLast(t *testing.T) {
 }
 
 func TestSettingsUsageMenuBarAndConversationGrouping(t *testing.T) {
-	app, _ := runtimeSettingsTestApp(t)
+	app, _ := settingsTestApp(t)
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(app.palette.UI())

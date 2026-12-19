@@ -70,8 +70,8 @@ func TestComposerExpandedHeightMatchesNativeUnicodeWrap(t *testing.T) {
 		{name: "trailing spaces", text: "text" + strings.Repeat(" ", 40), width: 180},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := testApp(t, "default")
-			a.selectSession("chat-0")
+			a := testApp(t)
+			a.selectSession(a.state.Sessions[0].ID)
 			draft := tc.text
 			a.draft = draft
 			font := ui.Font{Family: "Geist", Size: design.TextBase}
@@ -121,8 +121,8 @@ func TestComposerSettledNativeGeometry(t *testing.T) {
 		{name: "thread cap", width: 736, draft: strings.Repeat("a line\n", 30), height: 304, inputHeight: 260, inset: 12},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := testApp(t, "default")
-			a.selectSession("chat-0")
+			a := testApp(t)
+			a.selectSession(a.state.Sessions[0].ID)
 			a.draft = tc.draft
 			tt := ui.NewTester(func() {
 				c := ui.Current()
@@ -164,7 +164,7 @@ func TestComposerCompactHasNoVerticalOverflow(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, size := range []float32{12, 14, 16, 18, 20} {
 			t.Run(strconv.FormatBool(dark)+"/"+strconv.Itoa(int(size)), func(t *testing.T) {
-				a := testApp(t, "default")
+				a := testApp(t)
 				a.palette = design.Palette("gcode", dark)
 				var actionSpace float32
 				tt := ui.NewTester(func() {
@@ -234,8 +234,8 @@ func TestComposerPixelHeightCapSurvivesInterfaceFontSizes(t *testing.T) {
 				route = "hero"
 			}
 			t.Run(strconv.Itoa(int(size))+"/"+route, func(t *testing.T) {
-				a := testApp(t, "default")
-				a.selectSession("chat-0")
+				a := testApp(t)
+				a.selectSession(a.state.Sessions[0].ID)
 				a.draft = strings.Repeat("a line\n", 100)
 				tt := ui.NewTester(func() {
 					c := ui.Current()
@@ -271,8 +271,8 @@ func TestComposerLineHeightFollowsInterfaceFontSize(t *testing.T) {
 				route = "hero"
 			}
 			t.Run(strconv.Itoa(int(size))+"/"+route, func(t *testing.T) {
-				a := testApp(t, "default")
-				a.selectSession("chat-0")
+				a := testApp(t)
+				a.selectSession(a.state.Sessions[0].ID)
 				a.draft = "first line\nsecond line\nthird line\nfourth line"
 				tt := ui.NewTester(func() {
 					c := ui.Current()
@@ -299,8 +299,8 @@ func TestComposerLineHeightFollowsInterfaceFontSize(t *testing.T) {
 }
 
 func TestComposerNativeCapacityUsesCompactViewport(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	font := ui.Font{Family: "Geist", Size: design.TextBase}
 	tt := ui.NewTester(func() {
 		c := ui.Current()
@@ -351,8 +351,8 @@ func TestComposerNativeCapacityUsesCompactViewport(t *testing.T) {
 }
 
 func TestComposerModesKeepNativeIMEUndoAndFocus(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	hero, width := ui.NewSignal(false), ui.NewSignal(float32(736))
 	sends := 0
 	tt := ui.NewTester(func() {
@@ -408,8 +408,8 @@ func TestComposerModesKeepNativeIMEUndoAndFocus(t *testing.T) {
 }
 
 func TestComposerPreeditControlsModeWithoutCommitting(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	a.draft = "before"
 	sends := 0
 	tt := ui.NewTester(func() {

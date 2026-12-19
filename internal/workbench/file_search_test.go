@@ -12,19 +12,19 @@ import (
 
 func TestExplorerSearchUsesServiceHierarchyKeyboardAndScope(t *testing.T) {
 	s, _, _ := testWorkspace(t)
-	s.ProjectID = "fieldnotes"
+	s.ProjectID = s.snapshot.Projects[0].ID
 	s.SwitchSession("first")
 	tt := ui.NewTester(s.FilesView, 286, 600)
 	if err := tt.Click("Search files"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("layout")
-	if len(s.search.rows) != 2 || s.search.rows[0].ID != "dir-internal" || s.search.rows[1].ID != "file-layout" {
+	if len(s.search.rows) != 2 || s.search.rows[0].ID != s.ProjectID+":internal" || s.search.rows[1].ID != s.ProjectID+":internal/layout.go" {
 		t.Fatalf("ancestor context missing: %+v", s.search.rows)
 	}
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyEnter)
-	if s.activeFile() != "file-layout" {
+	if s.activeFile() != s.ProjectID+":internal/layout.go" {
 		t.Fatal("Enter did not open selected file")
 	}
 	s.SwitchSession("second")
@@ -46,22 +46,22 @@ func TestExplorerSearchUsesServiceHierarchyKeyboardAndScope(t *testing.T) {
 }
 func TestOpenSearchLocationUsesUTF8ByteColumnAndRecentOrder(t *testing.T) {
 	s, _, snapshot := testWorkspace(t)
-	s.ProjectID = "fieldnotes"
+	s.ProjectID = s.snapshot.Projects[0].ID
 	s.SwitchSession("one")
 	for i := range snapshot.Files {
-		if snapshot.Files[i].ID == "file-layout" {
+		if snapshot.Files[i].ID == s.ProjectID+":internal/layout.go" {
 			snapshot.Files[i].Content = "package layout\n// 中文 example\n"
 		}
 	}
 	s.Update(snapshot)
-	s.OpenFileAt("file-layout", 2, 10)
-	if got := s.documents["file-layout"].editor.CursorPos(); got != (editor.Pos{Line: 1, Col: 10}) {
+	s.OpenFileAt(s.ProjectID+":internal/layout.go", 2, 10)
+	if got := s.documents[s.ProjectID+":internal/layout.go"].editor.CursorPos(); got != (editor.Pos{Line: 1, Col: 10}) {
 		t.Fatalf("search caret: %+v", got)
 	}
-	s.OpenFile("file-readme")
-	s.OpenFile("file-layout")
+	s.OpenFile(s.ProjectID + ":README.md")
+	s.OpenFile(s.ProjectID + ":internal/layout.go")
 	recent := s.RecentFiles()
-	if len(recent) != 2 || recent[0].FileID != "file-layout" {
+	if len(recent) != 2 || recent[0].FileID != s.ProjectID+":internal/layout.go" {
 		t.Fatalf("recent access order: %+v", recent)
 	}
 	s.SwitchSession("two")
@@ -71,10 +71,11 @@ func TestOpenSearchLocationUsesUTF8ByteColumnAndRecentOrder(t *testing.T) {
 }
 func TestRevealDirectoryClearsSearchAndExpandsAncestors(t *testing.T) {
 	s, _, _ := testWorkspace(t)
+	s.ProjectID = s.snapshot.Projects[0].ID
 	s.fileSearch = "layout"
-	s.folders.Delete("dir-cmd")
-	s.RevealFile("dir-app")
-	if s.fileSearch != "" || !s.folders.Has("dir-cmd") || !s.folders.Has("dir-app") {
+	s.folders.Delete(s.ProjectID + ":cmd")
+	s.RevealFile(s.ProjectID + ":cmd/app")
+	if s.fileSearch != "" || !s.folders.Has(s.ProjectID+":cmd") || !s.folders.Has(s.ProjectID+":cmd/app") {
 		t.Fatal("directory result was not revealed")
 	}
 }
@@ -100,7 +101,7 @@ func TestClosingSideSessionCallsOnlyItsLifecycleHook(t *testing.T) {
 }
 func TestSessionFileSearchDistinguishesExactLimitFromTruncation(t *testing.T) {
 	s, _, _ := testWorkspace(t)
-	s.ProjectID = "fieldnotes"
+	s.ProjectID = s.snapshot.Projects[0].ID
 	s.fileSearch = "match"
 	s.sessionFiles.active = true
 	for i := range 201 {
@@ -119,7 +120,7 @@ func TestSessionFileSearchDistinguishesExactLimitFromTruncation(t *testing.T) {
 
 func TestExplorerSearchNeverUsesContentAsFilename(t *testing.T) {
 	s, _, _ := testWorkspace(t)
-	s.ProjectID = "fieldnotes"
+	s.ProjectID = s.snapshot.Projects[0].ID
 	s.fileSearch = "SidebarWidth"
 	s.refreshFileSearch()
 	if len(s.search.rows) != 0 {
@@ -130,7 +131,7 @@ func TestExplorerSearchNeverUsesContentAsFilename(t *testing.T) {
 
 func TestWorkspaceAndDockExplorerOwnTheirFocusListsAndDialogs(t *testing.T) {
 	s, _, _ := testWorkspace(t)
-	s.ProjectID = "fieldnotes"
+	s.ProjectID = s.snapshot.Projects[0].ID
 	s.OpenSurface("files")
 	showDock := ui.NewSignal(true)
 	var workspaceInput, dockInput ui.Rect
@@ -175,7 +176,7 @@ func TestWorkspaceAndDockExplorerOwnTheirFocusListsAndDialogs(t *testing.T) {
 	tt.Type("layout")
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyEnter)
-	if s.activeFile() != "file-layout" {
+	if s.activeFile() != s.ProjectID+":internal/layout.go" {
 		t.Fatal("workspace search could not open a file")
 	}
 	s.OpenSurface("files")

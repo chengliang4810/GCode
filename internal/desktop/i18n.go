@@ -72,8 +72,5 @@ func (a *App) deviceDisplayName(device contracts.Device) string {
 	if device.Current && device.Name == "This device" {
 		return a.t("This device")
 	}
-	if device.Platform == "cloud" && device.Name == "Cloud" {
-		return a.t("Cloud")
-	}
 	return device.Name
 }

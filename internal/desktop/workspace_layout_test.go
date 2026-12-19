@@ -3,7 +3,6 @@ package desktop
 import (
 	"fmt"
 	"math"
-	"slices"
 	"testing"
 
 	"gcode/internal/contracts"
@@ -132,43 +131,48 @@ func TestPaneLayoutRefusesDamagedNodes(t *testing.T) {
 // A layout is saved per project: switching projects switches the tree with it,
 // and coming back restores the arrangement the user left (section 9).
 func TestLayoutFollowsTheProject(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	projectID := a.projectID
+	firstID := a.state.Sessions[0].ID
+	secondID := a.state.Sessions[1].ID
+	secondProjectID := addDesktopProject(t, a)
+	otherID := addDesktopSession(t, a, secondProjectID, "Other conversation")
 	tt := ui.NewTester(a.View, 1600, 880)
 	a.sidebar = false
 	tt.Frame()
-	a.selectSession("chat-0")
-	a.openSessionBeside("chat-1")
+	a.selectSession(firstID)
+	a.openSessionBeside(secondID)
 	tt.Frame()
 	if leaves := worklayout.Leaves(a.paneRegion().tree); len(leaves) != 2 {
 		t.Fatalf("fixture opened %d leaves", len(leaves))
 	}
-	if a.projectID != "fieldnotes" {
+	if a.projectID != projectID {
 		t.Fatalf("fixture is on project %q", a.projectID)
 	}
-	saved := a.state.Settings.WorkspaceLayouts["fieldnotes"]
+	saved := a.state.Settings.WorkspaceLayouts[projectID]
 	if saved.Version != contracts.WorkspaceLayoutVersion || len(worklayout.Leaves(mustDecode(t, saved))) != 2 {
 		t.Fatalf("the split was not saved: %+v", saved)
 	}
 	// Another project has no layout of its own, so it opens on one leaf.
-	a.selectSession("chat-6")
+	a.selectSession(otherID)
 	tt.Frame()
-	if a.projectID != "gcode" {
+	if a.projectID != secondProjectID {
 		t.Fatalf("selecting another project's conversation stayed on %q", a.projectID)
 	}
 	if leaves := worklayout.Leaves(a.paneRegion().tree); len(leaves) != 1 {
 		t.Fatalf("the other project opened %d leaves, want its own single leaf", len(leaves))
 	}
-	if a.paneSession(a.paneRegion().active) != "chat-6" {
+	if a.paneSession(a.paneRegion().active) != otherID {
 		t.Fatalf("the other project opened on %q", a.paneSession(a.paneRegion().active))
 	}
 	// Returning restores the split exactly.
-	a.selectSession("chat-0")
+	a.selectSession(firstID)
 	tt.Frame()
-	if a.projectID != "fieldnotes" {
+	if a.projectID != projectID {
 		t.Fatalf("returning stayed on %q", a.projectID)
 	}
 	leaves := worklayout.Leaves(a.paneRegion().tree)
-	if len(leaves) != 2 || a.paneSession(leaves[0].ID) != "chat-0" || a.paneSession(leaves[1].ID) != "chat-1" {
+	if len(leaves) != 2 || a.paneSession(leaves[0].ID) != firstID || a.paneSession(leaves[1].ID) != secondID {
 		t.Fatalf("returning restored %+v", leaves)
 	}
 }
@@ -186,16 +190,17 @@ func mustDecode(t *testing.T, layout contracts.WorkspaceLayout) worklayout.Tree 
 // A deleted project takes its layout with it, so the store does not keep trees
 // for projects nobody can open.
 func TestDeletedProjectDropsItsLayout(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	projectID := a.projectID
 	a.state.Settings.WorkspaceLayouts = map[string]contracts.WorkspaceLayout{
-		"fieldnotes": {Version: contracts.WorkspaceLayoutVersion, Root: encodePaneLayout(layoutTree(), layoutSessions())},
-		"retired":    {Version: contracts.WorkspaceLayoutVersion, Root: encodePaneLayout(layoutTree(), layoutSessions())},
+		projectID: {Version: contracts.WorkspaceLayoutVersion, Root: encodePaneLayout(layoutTree(), layoutSessions())},
+		"retired": {Version: contracts.WorkspaceLayoutVersion, Root: encodePaneLayout(layoutTree(), layoutSessions())},
 	}
 	a.prunePaneLayouts(a.state.Projects)
 	if _, ok := a.state.Settings.WorkspaceLayouts["retired"]; ok {
 		t.Fatal("a deleted project kept its layout")
 	}
-	if _, ok := a.state.Settings.WorkspaceLayouts["fieldnotes"]; !ok {
+	if _, ok := a.state.Settings.WorkspaceLayouts[projectID]; !ok {
 		t.Fatal("a live project lost its layout")
 	}
 }
@@ -203,13 +208,14 @@ func TestDeletedProjectDropsItsLayout(t *testing.T) {
 // One change writes the layout once: a drag's every frame and a re-save of the
 // same tree reach the store as one write, not as one per step (section 9).
 func TestLayoutIsWrittenOncePerChange(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	secondID := a.state.Sessions[1].ID
 	recorder := &recordingService{Service: a.service}
 	a.service = recorder
 	tt := ui.NewTester(a.View, 1600, 880)
 	a.sidebar = false
 	tt.Frame()
-	a.selectSession("chat-0")
+	a.selectSession(a.state.Sessions[0].ID)
 	writes := func() int {
 		count := 0
 		for _, command := range recorder.executed {
@@ -220,7 +226,7 @@ func TestLayoutIsWrittenOncePerChange(t *testing.T) {
 		return count
 	}
 	before := writes()
-	a.openSessionBeside("chat-1")
+	a.openSessionBeside(secondID)
 	// One split is one change: the saved tree arrives with it, once.
 	if wrote := writes() - before; wrote != 1 {
 		t.Fatalf("one split wrote %d times, want 1", wrote)
@@ -236,12 +242,14 @@ func TestLayoutIsWrittenOncePerChange(t *testing.T) {
 // Undoing a layout change returns the exact arrangement the change replaced,
 // and an empty stack reports that there was nothing to undo.
 func TestUndoRestoresThePreviousLayout(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	secondID := a.state.Sessions[1].ID
 	tt := ui.NewTester(a.View, 1600, 880)
 	a.sidebar = false
 	tt.Frame()
-	a.selectSession("chat-0")
-	a.openSessionBeside("chat-1")
+	a.selectSession(firstID)
+	a.openSessionBeside(secondID)
 	tt.Frame()
 	if len(a.paneUndo) != 1 {
 		t.Fatalf("the split left %d undo steps", len(a.paneUndo))
@@ -251,10 +259,10 @@ func TestUndoRestoresThePreviousLayout(t *testing.T) {
 	}
 	tt.Frame()
 	leaves := worklayout.Leaves(a.paneRegion().tree)
-	if len(leaves) != 1 || a.paneSession(leaves[0].ID) != "chat-0" {
+	if len(leaves) != 1 || a.paneSession(leaves[0].ID) != firstID {
 		t.Fatalf("undo left %+v", leaves)
 	}
-	if a.sessionID != "chat-0" {
+	if a.sessionID != firstID {
 		t.Fatalf("undo focused %q", a.sessionID)
 	}
 	if a.undoPaneLayout(nil) {
@@ -265,12 +273,13 @@ func TestUndoRestoresThePreviousLayout(t *testing.T) {
 // The undo stack keeps the documented ten steps, so a long session of layout
 // edits cannot grow without bound.
 func TestUndoStackKeepsTenSteps(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	secondID := a.state.Sessions[1].ID
 	tt := ui.NewTester(a.View, 1600, 880)
 	a.sidebar = false
 	tt.Frame()
-	a.selectSession("chat-0")
-	a.openSessionBeside("chat-1")
+	a.selectSession(a.state.Sessions[0].ID)
+	a.openSessionBeside(secondID)
 	for i := 0; i < 12; i++ {
 		// Every ratio change is one layout operation, and one undo step.
 		a.nudgePaneSeam(worklayout.Path(nil), 25, a.conversationArea())
@@ -283,12 +292,15 @@ func TestUndoStackKeepsTenSteps(t *testing.T) {
 // A reference chip is content, not layout: it never enters the layout's undo
 // stack, so undoing a layout change can never eat a draft (section 11).
 func TestReferenceDoesNotEnterTheUndoStack(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	secondID := a.state.Sessions[1].ID
+	thirdID := addDesktopSession(t, a, a.projectID, "Third conversation")
 	tt := ui.NewTester(a.View, 1600, 880)
 	a.sidebar = false
 	tt.Frame()
-	a.selectSession("chat-0")
-	a.openSessionBeside("chat-1")
+	a.selectSession(firstID)
+	a.openSessionBeside(secondID)
 	tt.Frame()
 	if len(a.paneUndo) != 1 {
 		t.Fatalf("fixture left %d steps", len(a.paneUndo))
@@ -299,7 +311,7 @@ func TestReferenceDoesNotEnterTheUndoStack(t *testing.T) {
 	first := worklayout.Leaves(a.paneRegion().tree)[0].ID
 	a.paneRegion().active = first
 	a.selectSession(a.paneSession(first))
-	ref := contracts.PromptReference{Kind: "session", ID: "chat-2", Label: "Third"}
+	ref := contracts.PromptReference{Kind: "session", ID: thirdID, Label: "Third"}
 	a.insertPaneReference(nil, first, ref)
 	if len(a.paneUndo) != 1 {
 		t.Fatalf("a reference push left %d steps", len(a.paneUndo))
@@ -504,13 +516,17 @@ func TestNarrowWindowDegradesToSingleLeaf(t *testing.T) {
 // A conversation that was archived leaves its leaf in place: the layout is not
 // reflowed, and the leaf offers the close control that takes it out (section 9).
 func TestArchivedConversationKeepsItsLeaf(t *testing.T) {
-	app := testApp(t, "default")
+	app := testApp(t)
+	firstID := app.state.Sessions[0].ID
+	archivedID := addDesktopSession(t, app, app.projectID, "Archived")
+	desktopExecute(t, app.service, contracts.Command{Kind: "session.archive", ID: archivedID, Enabled: true})
+	app.apply(desktopSnapshot(t, app.service))
 	tt := ui.NewTester(app.View, 1600, 880)
 	app.sidebar = false
 	tt.Frame()
 	// chat-9 is archived in the fixture, so a leaf pointing at it is dangling.
-	app.selectSession("chat-0")
-	app.openSessionBeside("chat-9")
+	app.selectSession(firstID)
+	app.openSessionBeside(archivedID)
 	tt.Frame()
 	leaves := worklayout.Leaves(app.paneRegion().tree)
 	if len(leaves) != 2 {
@@ -542,14 +558,15 @@ func TestArchivedConversationKeepsItsLeaf(t *testing.T) {
 // Closing a leaf cancels the window's subscription, never the host's task: the
 // run, its tools and its terminal keep going (section 9).
 func TestClosingALeafKeepsTheRun(t *testing.T) {
-	app := testApp(t, "default")
+	app := testApp(t)
+	secondID := app.state.Sessions[1].ID
 	recorder := &recordingService{Service: app.service}
 	app.service = recorder
 	tt := ui.NewTester(app.View, 1600, 880)
 	app.sidebar = false
 	tt.Frame()
-	app.selectSession("chat-0")
-	app.openSessionBeside("chat-1")
+	app.selectSession(app.state.Sessions[0].ID)
+	app.openSessionBeside(secondID)
 	tt.Frame()
 	leaves := worklayout.Leaves(app.paneRegion().tree)
 	title := app.paneTitle(app.sessionOfLeaf(leaves[1].ID), true)
@@ -563,7 +580,7 @@ func TestClosingALeafKeepsTheRun(t *testing.T) {
 		}
 	}
 	// The conversation itself is still there: the host owns it, not the leaf.
-	if _, ok := app.sessionByID("chat-1"); !ok {
+	if _, ok := app.sessionByID(secondID); !ok {
 		t.Fatal("closing a leaf removed the conversation")
 	}
 }
@@ -573,8 +590,8 @@ func TestClosingALeafKeepsTheRun(t *testing.T) {
 // (section 4). That is what lets a terminal commit its pty size once instead of
 // on every frame of the pointer's travel.
 func TestSeamDragFreezesContentUntilTheRelease(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	a.sidebar, a.right, a.files = true, true, true
 	a.panelOpened = [3]uint64{1, 2, 3}
 	a.workspace.OpenSurface("terminal")
@@ -705,14 +722,15 @@ func TestEvictionSkipsImagesALeafShows(t *testing.T) {
 // switching back to a leaf finds its position, not the other's (section 10).
 func TestEachLeafKeepsItsOwnScroll(t *testing.T) {
 	a, tt, leaves := splitTestApp(t)
+	firstID := a.state.Sessions[0].ID
 	first, second := leaves[0].ID, leaves[1].ID
 	if a.paneScroll(first) == a.paneScroll(second) {
 		t.Fatal("two leaves share one scroll")
 	}
 	// Enough history that leaving the tail is a real move.
 	for i := 0; i < 24; i++ {
-		a.state.Messages["chat-0"] = append(a.state.Messages["chat-0"], contracts.Message{
-			ID: fmt.Sprintf("scroll-fill-%d", i), SessionID: "chat-0", Role: "assistant", TurnID: "scroll-fill",
+		a.state.Messages[firstID] = append(a.state.Messages[firstID], contracts.Message{
+			ID: fmt.Sprintf("scroll-fill-%d", i), SessionID: firstID, Role: "assistant", TurnID: "scroll-fill",
 			Blocks: []contracts.Block{{ID: fmt.Sprintf("scroll-fill-block-%d", i), Kind: "text", Text: fmt.Sprintf("SCROLL LINE %02d", i)}},
 		})
 	}
@@ -756,19 +774,29 @@ func TestEachLeafKeepsItsOwnScroll(t *testing.T) {
 // that has no sidebar, and returns their leaves in window order.
 func openConversationLeaves(t *testing.T, n int, width, height float32) (*App, *ui.Tester, []worklayout.Leaf) {
 	t.Helper()
-	a := testApp(t, "default")
+	a := testApp(t)
+	for len(a.state.Sessions) < n {
+		addDesktopSession(t, a, a.projectID, fmt.Sprintf("Conversation %d", len(a.state.Sessions)+1))
+	}
+	ids := make([]string, n)
+	for i, session := range a.state.Sessions {
+		ids[i] = session.ID
+	}
+	for _, id := range ids {
+		sendDesktopMessage(t, a, id, "Read the project files")
+	}
 	a.sidebar, a.right, a.files = false, false, false
 	tt := ui.NewTester(a.View, width, height)
 	tt.Frame()
-	a.selectSession("chat-0")
+	a.selectSession(ids[0])
 	for i := 1; i < n; i++ {
 		// Every pair splits the roomiest leaf, so four leaves fit where
 		// repeated halves of one leaf would not.
 		target := a.roomiestPane()
-		if _, ok := a.splitPane(target, worklayout.SideRight, fmt.Sprintf("chat-%d", i)); !ok {
+		if _, ok := a.splitPane(target, worklayout.SideRight, ids[i]); !ok {
 			t.Fatalf("leaf %d did not fit beside %s", i, target)
 		}
-		a.selectSession(fmt.Sprintf("chat-%d", i))
+		a.selectSession(ids[i])
 		tt.Frame()
 	}
 	leaves := worklayout.Leaves(a.paneRegion().tree)
@@ -888,12 +916,13 @@ func TestContinuousSeamDragStaysStable(t *testing.T) {
 // The region draws with a large system text scale: the headers and the divider
 // keep their places and nothing overlaps.
 func TestConversationRegionAtLargeText(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	secondID := a.state.Sessions[1].ID
 	a.sidebar = false
 	tt := ui.NewTesterWith(a.View, 1600, 880, ui.TesterOptions{Preferences: ui.Preferences{TextScale: 2}})
 	tt.Frame()
-	a.selectSession("chat-0")
-	a.openSessionBeside("chat-1")
+	a.selectSession(a.state.Sessions[0].ID)
+	a.openSessionBeside(secondID)
 	tt.Frame()
 	leaves := worklayout.Leaves(a.paneRegion().tree)
 	if len(leaves) != 2 {
@@ -919,17 +948,22 @@ func TestConversationRegionAtLargeText(t *testing.T) {
 // switch like the picker's, so the window lands on that project's own tree and
 // neither project's saved layout is written over the other's (section 9).
 func TestCanvasReturnRestoresTheProjectLayout(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	projectID := a.projectID
+	firstID := a.state.Sessions[0].ID
+	secondID := a.state.Sessions[1].ID
+	secondProjectID := addDesktopProject(t, a)
+	otherID := addDesktopSession(t, a, secondProjectID, "Other conversation")
 	tt := ui.NewTester(a.View, 1600, 880)
 	a.sidebar = false
 	tt.Frame()
 	// Starting on the fieldnotes canvas and opening its two conversations
 	// remembers fieldnotes as the canvas target and saves its two leaves.
-	a.selectSession("chat-0")
+	a.selectSession(firstID)
 	tt.Frame()
-	a.openSessionBeside("chat-1")
+	a.openSessionBeside(secondID)
 	tt.Frame()
-	if a.projectID != "fieldnotes" {
+	if a.projectID != projectID {
 		t.Fatalf("the fixture started on project %q, want fieldnotes", a.projectID)
 	}
 	leaves := worklayout.Leaves(a.paneRegion().tree)
@@ -938,26 +972,26 @@ func TestCanvasReturnRestoresTheProjectLayout(t *testing.T) {
 	}
 	// Picking gcode's conversation leaves fieldnotes with the two-leaf tree
 	// it showed, saved under fieldnotes' own key.
-	a.selectSession("chat-6")
+	a.selectSession(otherID)
 	tt.Frame()
-	if a.projectID != "gcode" {
+	if a.projectID != secondProjectID {
 		t.Fatalf("selecting gcode's conversation stayed on %q", a.projectID)
 	}
-	left, ok := a.state.Settings.WorkspaceLayouts["fieldnotes"]
+	left, ok := a.state.Settings.WorkspaceLayouts[projectID]
 	if !ok {
 		t.Fatal("leaving fieldnotes saved no layout")
 	}
 	if tree := mustDecode(t, left); len(worklayout.Leaves(tree)) != 2 {
 		t.Fatalf("fieldnotes saved %d leaves when the window left it, want 2", len(worklayout.Leaves(tree)))
 	}
-	if _, layout, ok := decodePaneLayout(left.Root); !ok || layout.sessions[leaves[0].ID] != "chat-0" || layout.sessions[leaves[1].ID] != "chat-1" {
+	if _, layout, ok := decodePaneLayout(left.Root); !ok || layout.sessions[leaves[0].ID] != firstID || layout.sessions[leaves[1].ID] != secondID {
 		t.Fatalf("leaving fieldnotes saved conversations %v, want chat-0 and chat-1", layout.sessions)
 	}
 	// The canvas is in fieldnotes: returning to it switches projects, draws
 	// fieldnotes' own two leaves, and puts the canvas in the active leaf.
 	a.selectSession("")
 	tt.Frame()
-	if a.projectID != "fieldnotes" {
+	if a.projectID != projectID {
 		t.Fatalf("the canvas returned to project %q, want fieldnotes", a.projectID)
 	}
 	if a.sessionID != "" {
@@ -967,7 +1001,7 @@ func TestCanvasReturnRestoresTheProjectLayout(t *testing.T) {
 	if len(back) != 2 || back[0].ID != leaves[0].ID || back[1].ID != leaves[1].ID {
 		t.Fatalf("the canvas drew leaves %v on fieldnotes, want fieldnotes' %v", back, leaves)
 	}
-	if got := a.paneSession(back[0].ID); got != "chat-0" {
+	if got := a.paneSession(back[0].ID); got != firstID {
 		t.Fatalf("the canvas replaced leaf %s's conversation with %q, want chat-0", back[0].ID, got)
 	}
 	if got := a.paneSession(back[1].ID); got != "" {
@@ -975,32 +1009,32 @@ func TestCanvasReturnRestoresTheProjectLayout(t *testing.T) {
 	}
 	// gcode keeps the single leaf it showed, and going back to the canvas
 	// did not rewrite fieldnotes' stored conversations.
-	right, ok := a.state.Settings.WorkspaceLayouts["gcode"]
+	right, ok := a.state.Settings.WorkspaceLayouts[secondProjectID]
 	if !ok {
 		t.Fatal("leaving gcode for the canvas saved no layout")
 	}
 	if tree := mustDecode(t, right); len(worklayout.Leaves(tree)) != 1 {
 		t.Fatalf("gcode saved %d leaves, want the single leaf it showed", len(worklayout.Leaves(tree)))
 	}
-	kept, ok := a.state.Settings.WorkspaceLayouts["fieldnotes"]
+	kept, ok := a.state.Settings.WorkspaceLayouts[projectID]
 	if !ok {
 		t.Fatal("returning to the canvas dropped fieldnotes' layout")
 	}
-	if _, layout, ok := decodePaneLayout(kept.Root); !ok || layout.sessions[leaves[0].ID] != "chat-0" || layout.sessions[leaves[1].ID] != "chat-1" {
+	if _, layout, ok := decodePaneLayout(kept.Root); !ok || layout.sessions[leaves[0].ID] != firstID || layout.sessions[leaves[1].ID] != secondID {
 		t.Fatalf("returning to the canvas rewrote fieldnotes' saved conversations: %v", layout.sessions)
 	}
 	// The picker then switches to gcode: the window draws gcode's single
 	// conversation, and fieldnotes still stores its own two-leaf tree.
-	a.selectComposerProject(projectBy(t, a, "gcode"))
+	a.selectComposerProject(projectBy(t, a, secondProjectID))
 	tt.Frame()
-	if a.projectID != "gcode" {
+	if a.projectID != secondProjectID {
 		t.Fatalf("the picker landed on %q, want gcode", a.projectID)
 	}
 	opened := worklayout.Leaves(a.paneRegion().tree)
-	if len(opened) != 1 || a.paneSession(opened[0].ID) != "chat-6" {
+	if len(opened) != 1 || a.paneSession(opened[0].ID) != otherID {
 		t.Fatalf("gcode opened %v, want its single chat-6 leaf", opened)
 	}
-	final, ok := a.state.Settings.WorkspaceLayouts["fieldnotes"]
+	final, ok := a.state.Settings.WorkspaceLayouts[projectID]
 	if !ok {
 		t.Fatal("switching to gcode dropped fieldnotes' layout")
 	}
@@ -1008,7 +1042,7 @@ func TestCanvasReturnRestoresTheProjectLayout(t *testing.T) {
 	if !ok || len(worklayout.Leaves(tree)) != 2 {
 		t.Fatalf("switching to gcode wrote %v under fieldnotes' key, want fieldnotes' two leaves", tree)
 	}
-	if layout.sessions[leaves[0].ID] != "chat-0" {
+	if layout.sessions[leaves[0].ID] != firstID {
 		t.Fatalf("switching to gcode lost fieldnotes' chat-0 leaf: %v", layout.sessions)
 	}
 }
@@ -1016,7 +1050,7 @@ func TestCanvasReturnRestoresTheProjectLayout(t *testing.T) {
 // A pending save for a project the host deleted is dropped when the apply
 // flushes instead of bringing the deleted entry back (section 9).
 func TestFlushDropsPendingLayoutForDeletedProject(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	layout := contracts.WorkspaceLayout{
 		Version: contracts.WorkspaceLayoutVersion,
 		Root:    encodePaneLayout(layoutTree(), layoutSessions()),
@@ -1035,45 +1069,35 @@ func TestFlushDropsPendingLayoutForDeletedProject(t *testing.T) {
 // Switching away from a project the host no longer lists writes neither its
 // layout nor an empty default entry for the project entered (section 9).
 func TestDeletedProjectIsNotSavedByLayoutSwitch(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	projectID := a.projectID
+	firstID := a.state.Sessions[0].ID
+	secondID := a.state.Sessions[1].ID
+	secondProjectID := addDesktopProject(t, a)
 	tt := ui.NewTester(a.View, 1600, 880)
 	a.sidebar = false
 	tt.Frame()
-	a.selectSession("chat-0")
-	a.openSessionBeside("chat-1")
+	a.selectSession(firstID)
+	a.openSessionBeside(secondID)
 	tt.Frame()
-	if a.projectID != "fieldnotes" {
+	if a.projectID != projectID {
 		t.Fatalf("fixture is on project %q, want fieldnotes", a.projectID)
 	}
-	// The host no longer lists fieldnotes while the window still shows it.
-	a.state.Projects = slices.DeleteFunc(a.state.Projects, func(p contracts.Project) bool { return p.ID == "fieldnotes" })
+	desktopExecute(t, a.service, contracts.Command{Kind: "project.delete", ID: projectID})
+	persisted := desktopSnapshot(t, a.service)
+	a.state.Projects = persisted.Projects
 	a.state.Settings.WorkspaceLayouts = map[string]contracts.WorkspaceLayout{}
-	// Pin the fixture snapshot so the read-back of a layout's navigation load
-	// sees the same deleted project the window is looking at.
-	stabilizeFixtureSnapshot(t, a)
-	recorder := &paneSaveRecordingService{Service: a.service}
-	a.service = recorder
-	a.switchPaneLayout("gcode", true)
+	a.switchPaneLayout(secondProjectID, true)
 	tt.Frame()
-	if len(recorder.saved) != 0 {
-		t.Fatalf("switching away from a deleted project wrote settings: %+v", recorder.saved)
-	}
-	if _, ok := a.state.Settings.WorkspaceLayouts["fieldnotes"]; ok {
+	if _, ok := desktopSnapshot(t, a.service).Settings.WorkspaceLayouts[projectID]; ok {
 		t.Fatal("switching away from a deleted project wrote its layout")
 	}
-	if _, ok := a.state.Settings.WorkspaceLayouts["gcode"]; ok {
+	if _, ok := a.state.Settings.WorkspaceLayouts[projectID]; ok {
+		t.Fatal("switching away from a deleted project wrote its layout")
+	}
+	if _, ok := a.state.Settings.WorkspaceLayouts[secondProjectID]; ok {
 		t.Fatal("switching to a project on its default canvas wrote a layout entry")
 	}
-}
-
-// deleteFieldnotesSnapshot returns a snapshot that removes the fieldnotes
-// project and its conversations the way a host update does.
-func deleteFieldnotesSnapshot(a *App) contracts.Snapshot {
-	next := contracts.CloneSnapshot(a.state)
-	next.Revision++
-	next.Projects = slices.DeleteFunc(next.Projects, func(p contracts.Project) bool { return p.ID == "fieldnotes" })
-	next.Sessions = slices.DeleteFunc(next.Sessions, func(s contracts.Session) bool { return s.ProjectID == "fieldnotes" })
-	return next
 }
 
 // Deleting the window's project inside an applied snapshot takes its layout
@@ -1081,30 +1105,36 @@ func deleteFieldnotesSnapshot(a *App) contracts.Snapshot {
 // dropped when the apply ends, and the fallback project the canvas lands on
 // gains no entry of its own.
 func TestDeletedProjectInsideApplyDropsItsLayout(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	projectID := a.projectID
+	firstID := a.state.Sessions[0].ID
+	secondProjectID := addDesktopProject(t, a)
 	tt := ui.NewTester(a.View, 1600, 880)
 	a.sidebar = false
 	tt.Frame()
 	// Choosing a conversation from fieldnotes' canvas remembers fieldnotes as
 	// the canvas target; the snapshot then removes that project and its chats.
-	a.selectSession("chat-0")
+	a.selectSession(firstID)
 	tt.Frame()
-	next := deleteFieldnotesSnapshot(a)
-	// Pin the fixture snapshot so a nested read-back during the apply sees the
-	// same deletion the window is applying.
-	a.service = &fixtureSnapshotService{Service: a.service, snapshot: next}
+	for _, session := range a.state.Sessions {
+		if session.ProjectID == projectID {
+			desktopExecute(t, a.service, contracts.Command{Kind: "session.delete", ID: session.ID})
+		}
+	}
+	desktopExecute(t, a.service, contracts.Command{Kind: "project.delete", ID: projectID})
+	next := desktopSnapshot(t, a.service)
 	a.apply(next)
 	tt.Frame()
-	if a.projectID != "gcode" {
+	if a.projectID != secondProjectID {
 		t.Fatalf("the deleted project's snapshot landed on %q, want the gcode fallback", a.projectID)
 	}
 	if len(a.paneSavePending) != 0 {
 		t.Fatalf("the apply left %d layout saves pending", len(a.paneSavePending))
 	}
-	if _, ok := a.state.Settings.WorkspaceLayouts["fieldnotes"]; ok {
+	if _, ok := a.state.Settings.WorkspaceLayouts[projectID]; ok {
 		t.Fatal("the deleted project kept a layout entry")
 	}
-	if _, ok := a.state.Settings.WorkspaceLayouts["gcode"]; ok {
+	if _, ok := a.state.Settings.WorkspaceLayouts[secondProjectID]; ok {
 		t.Fatal("leaving the deleted project wrote a layout for the fallback project")
 	}
 }
@@ -1113,20 +1143,20 @@ func TestDeletedProjectInsideApplyDropsItsLayout(t *testing.T) {
 // project created from the picker, the created project opens on its canvas
 // and neither the deleted project nor the fallback gains a layout entry.
 func TestDeletedProjectInsideApplyWithCreatedProjectWritesNoLayouts(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	tt := ui.NewTester(a.View, 1600, 880)
 	a.sidebar = false
 	tt.Frame()
-	a.selectSession("chat-0")
+	a.selectSession(a.state.Sessions[0].ID)
 	tt.Frame()
-	request := contracts.ProjectCreate{DeviceID: "remote", Path: "/created-after-delete", Name: "Created After Delete"}
-	project := contracts.Project{ID: "created-after-delete", DeviceID: request.DeviceID, Path: request.Path, Name: request.Name, Branch: "feature"}
+	request := contracts.ProjectCreate{DeviceID: "local", Path: t.TempDir(), Name: "Created After Delete"}
+	desktopExecute(t, a.service, contracts.Command{Kind: "project.delete", ID: a.projectID})
+	desktopExecute(t, a.service, contracts.Command{Kind: "project.create", ID: "create", ProjectCreate: &request})
 	a.newProject.submission, a.newProject.submissionID = &request, "create"
 	a.projectDialogSignal().Set(true)
 	a.projectCommandFinished(contracts.Command{Kind: "project.create", ID: "create", ProjectCreate: &request}, nil)
-	next := deleteFieldnotesSnapshot(a)
-	next.Projects = append(next.Projects, project)
-	a.service = &fixtureSnapshotService{Service: a.service, snapshot: next}
+	next := desktopSnapshot(t, a.service)
+	project := next.Projects[len(next.Projects)-1]
 	a.apply(next)
 	tt.Frame()
 	if a.projectID != project.ID || a.sessionID != "" {
@@ -1144,15 +1174,19 @@ func TestDeletedProjectInsideApplyWithCreatedProjectWritesNoLayouts(t *testing.T
 // window keeps editing live layout trees while the queued command carries the
 // arrangement the save asked for (section 9).
 func TestSaveSettingsCommandOwnsWorkspaceLayouts(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	projectID := a.projectID
+	firstID := a.state.Sessions[0].ID
+	secondID := a.state.Sessions[1].ID
+	secondProjectID := addDesktopProject(t, a)
 	tt := ui.NewTester(a.View, 1600, 880)
 	a.sidebar = false
 	tt.Frame()
-	a.selectSession("chat-0")
-	a.openSessionBeside("chat-1")
+	a.selectSession(firstID)
+	a.openSessionBeside(secondID)
 	tt.Frame()
 	liveMap := a.state.Settings.WorkspaceLayouts
-	live, ok := liveMap["fieldnotes"]
+	live, ok := liveMap[projectID]
 	if !ok || live.Root.First == nil {
 		t.Fatalf("fixture saved no split layout: %+v", live)
 	}
@@ -1168,7 +1202,7 @@ func TestSaveSettingsCommandOwnsWorkspaceLayouts(t *testing.T) {
 	if settings == nil {
 		t.Fatal("saveSettings queued no settings command")
 	}
-	queued, ok := settings.WorkspaceLayouts["fieldnotes"]
+	queued, ok := settings.WorkspaceLayouts[projectID]
 	if !ok || queued.Root.First == nil {
 		t.Fatalf("the queued command carried no layout for fieldnotes: %+v", settings.WorkspaceLayouts)
 	}
@@ -1176,11 +1210,11 @@ func TestSaveSettingsCommandOwnsWorkspaceLayouts(t *testing.T) {
 		t.Fatal("the queued command shares the live layout tree")
 	}
 	live.Root.First.Pane = "conversation-edited"
-	liveMap["gcode"] = queued
+	liveMap[secondProjectID] = queued
 	if queued.Root.First.Pane != "conversation-1" {
 		t.Fatalf("editing the live tree reached the queued command: %q", queued.Root.First.Pane)
 	}
-	if _, ok := settings.WorkspaceLayouts["gcode"]; ok {
+	if _, ok := settings.WorkspaceLayouts[secondProjectID]; ok {
 		t.Fatal("adding to the live map reached the queued command")
 	}
 }
@@ -1189,14 +1223,19 @@ func TestSaveSettingsCommandOwnsWorkspaceLayouts(t *testing.T) {
 // canvas in its active leaf; the conversation still selected in the project
 // being left never lands in that leaf or evicts its transcript projection.
 func TestCanvasReturnDoesNotParkTheOldProjectsSessionInTheTargetLeaf(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	projectID := a.projectID
+	firstID := a.state.Sessions[0].ID
+	secondID := a.state.Sessions[1].ID
+	secondProjectID := addDesktopProject(t, a)
+	otherID := addDesktopSession(t, a, secondProjectID, "Other conversation")
 	tt := ui.NewTester(a.View, 1600, 880)
 	a.sidebar = false
 	tt.Frame()
 	// fieldnotes keeps two leaves, its active leaf showing the canvas.
-	a.selectSession("chat-0")
+	a.selectSession(firstID)
 	tt.Frame()
-	if _, ok := a.splitPane(a.paneRegion().active, worklayout.SideRight, "chat-1"); !ok {
+	if _, ok := a.splitPane(a.paneRegion().active, worklayout.SideRight, secondID); !ok {
 		t.Fatal("fieldnotes did not split into two leaves")
 	}
 	a.selectSession("")
@@ -1205,9 +1244,9 @@ func TestCanvasReturnDoesNotParkTheOldProjectsSessionInTheTargetLeaf(t *testing.
 	// Leaving fieldnotes' canvas for gcode's conversation remembers the
 	// canvas target; gcode then gets two leaves with the same pane IDs and its
 	// second leaf showing the canvas, so returning keeps that leaf's cache.
-	a.selectSession("chat-6")
+	a.selectSession(otherID)
 	tt.Frame()
-	if a.projectID != "gcode" || a.sessionID != "chat-6" {
+	if a.projectID != secondProjectID || a.sessionID != otherID {
 		t.Fatalf("fixture is on project %q session %q, want gcode/chat-6", a.projectID, a.sessionID)
 	}
 	if _, ok := a.splitPane(a.paneRegion().active, worklayout.SideRight, ""); !ok {
@@ -1218,14 +1257,14 @@ func TestCanvasReturnDoesNotParkTheOldProjectsSessionInTheTargetLeaf(t *testing.
 	if a.paneSession("conversation-2") != "" {
 		t.Fatalf("the gcode canvas leaf shows %q, want the canvas", a.paneSession("conversation-2"))
 	}
-	if a.canvasTarget == nil || a.canvasTarget.ProjectID != "fieldnotes" {
+	if a.canvasTarget == nil || a.canvasTarget.ProjectID != projectID {
 		t.Fatalf("fixture lost the fieldnotes canvas target: %+v", a.canvasTarget)
 	}
 	// The canvas return switches back to fieldnotes while gcode's chat-6 is
 	// still the selected conversation.
 	a.restoreCanvasTarget()
 	tt.Frame()
-	if a.projectID != "fieldnotes" {
+	if a.projectID != projectID {
 		t.Fatalf("the canvas return landed on %q, want fieldnotes", a.projectID)
 	}
 	if a.sessionID != "" {
@@ -1241,7 +1280,7 @@ func TestCanvasReturnDoesNotParkTheOldProjectsSessionInTheTargetLeaf(t *testing.
 	if a.paneTranscripts[active] != sentinel {
 		t.Fatal("the canvas return evicted the target leaf's transcript projection for the old project's conversation")
 	}
-	if got := a.paneSession("conversation-1"); got != "chat-0" {
+	if got := a.paneSession("conversation-1"); got != firstID {
 		t.Fatalf("the canvas return changed fieldnotes' other leaf to %q, want chat-0", got)
 	}
 }

@@ -3,9 +3,7 @@
 package e2e
 
 import (
-	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -45,17 +43,11 @@ func TestDesktopLocalCustomSubagentSettings(t *testing.T) {
 		})
 	}
 	readProfiles := func() ([]contracts.SubagentProfile, error) {
-		payload, err := os.ReadFile(filepath.Join(data, "engine.json"))
+		settings, err := readSavedSettings(data)
 		if err != nil {
 			return nil, err
 		}
-		var disk struct {
-			Snapshot contracts.Snapshot `json:"snapshot"`
-		}
-		if err := json.Unmarshal(payload, &disk); err != nil {
-			return nil, err
-		}
-		return disk.Snapshot.Settings.Subagents, nil
+		return settings.Subagents, nil
 	}
 	app := startApp(t, binary, artifacts, "create", data, "--local")
 	app.act("settings-nav-Subagents", "press", "")

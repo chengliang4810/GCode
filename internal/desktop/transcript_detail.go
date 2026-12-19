@@ -127,18 +127,18 @@ func readableDetailSource(block contracts.Block, live bool) activityDetailSource
 		if tool.ExitCode != nil {
 			source.command = strings.TrimSpace(source.command + "\n" + fmt.Sprintf(tr("Exit code: %d"), *tool.ExitCode))
 		}
-	case contracts.ToolSkill, contracts.ToolAgent, contracts.ToolDirectory, contracts.ToolWebFetch, contracts.ToolWebSearch:
+	case contracts.ToolAgent, contracts.ToolWebFetch, contracts.ToolWebSearch:
 		source.args, source.path = "", ""
 		source.command = firstNonempty(tool.Command, tool.Summary, tool.Path)
-	case contracts.ToolGoalRead:
+	case contracts.ToolGoalRead, contracts.ToolGoalCreate, contracts.ToolGoalUpdate:
 		if goal := tool.GoalSnapshot; goal != nil {
 			lines := []string{
 				fmt.Sprintf(tr("Goal: %s"), goal.Objective),
 				fmt.Sprintf(tr("Status: %s"), tr(goalStatusLabel(goal))),
 				fmt.Sprintf(tr("Token used: %d"), goal.TokensUsed),
 			}
-			if goal.NextAction != "" {
-				lines = append(lines, fmt.Sprintf(tr("Next action: %s"), goal.NextAction))
+			if goal.TokenBudget != nil {
+				lines = append(lines, fmt.Sprintf(tr("Token budget: %d"), *goal.TokenBudget))
 			}
 			if goal.Reason != "" {
 				lines = append(lines, fmt.Sprintf(tr("Reason: %s"), goal.Reason))

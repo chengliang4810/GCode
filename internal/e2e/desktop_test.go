@@ -12,9 +12,9 @@ import (
 
 // Keep native tests sequential: keyboard focus and the desktop compositor are
 // shared resources, even though each test owns its process and data directory.
-func TestDesktopScenarioSettings(t *testing.T) {
+func TestDesktopLocalSettings(t *testing.T) {
 	binary, artifacts := testPaths(t)
-	app := startApp(t, binary, artifacts, "scenario", filepath.Join(artifacts, "data"), "--scenario", "default")
+	app := startApp(t, binary, artifacts, "settings", filepath.Join(artifacts, "data"), "--local")
 	app.capture("general")
 	original := app.waitKey("Compact mode").checked()
 	app.act("Compact mode", "press", "")
@@ -48,7 +48,7 @@ func TestDesktopLocalSettingsPersistence(t *testing.T) {
 	app.act("Compact mode", "press", "")
 	app.waitChecked("Compact mode", want)
 	app.await("real core persisted compact mode", func() error {
-		return persistedCompactMode(filepath.Join(data, "engine.json"), want)
+		return persistedCompactMode(filepath.Join(data, "settings.json"), want)
 	})
 	app.capture("persisted")
 	app.stop()
@@ -57,7 +57,7 @@ func TestDesktopLocalSettingsPersistence(t *testing.T) {
 	restarted.waitKey("data-directory")
 	restarted.waitChecked("Compact mode", want)
 	restarted.await("persisted compact mode after restart", func() error {
-		return persistedCompactMode(filepath.Join(data, "engine.json"), want)
+		return persistedCompactMode(filepath.Join(data, "settings.json"), want)
 	})
 	restarted.capture("restored")
 }
@@ -68,18 +68,14 @@ func persistedCompactMode(path string, want bool) error {
 		return err
 	}
 	var disk struct {
-		Snapshot struct {
-			Settings struct {
-				General struct {
-					CompactMode *bool `json:"compactMode"`
-				} `json:"general"`
-			} `json:"settings"`
-		} `json:"snapshot"`
+		General struct {
+			CompactMode *bool `json:"compactMode"`
+		} `json:"general"`
 	}
 	if err := json.Unmarshal(data, &disk); err != nil {
 		return err
 	}
-	got := disk.Snapshot.Settings.General.CompactMode
+	got := disk.General.CompactMode
 	if got == nil || *got != want {
 		return fmt.Errorf("persisted compactMode=%v, want %t", got, want)
 	}
@@ -100,7 +96,7 @@ func TestDesktopLocalAgentConcurrencySettings(t *testing.T) {
 			app.act(subagentKey, "setValue", "7")
 			app.act("Compact mode", "focus", "")
 			app.await("concurrency settings persisted", func() error {
-				snapshot, err := readFixtureSnapshot(data)
+				snapshot, err := readCommittedSnapshot(data)
 				if err != nil {
 					return err
 				}

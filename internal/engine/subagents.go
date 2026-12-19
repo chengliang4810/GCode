@@ -9,8 +9,6 @@ import (
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
-	"gcode/internal/plugins"
-	"log"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -24,11 +22,6 @@ func enabledSubagentProfiles(profiles []contracts.SubagentProfile) []contracts.S
 }
 
 func filterSubagentTools(tools []agent.Tool, profile contracts.SubagentProfile) []agent.Tool {
-	if contracts.IsReadOnlySubagent(profile.ID) {
-		tools = slices.DeleteFunc(tools, func(tool agent.Tool) bool {
-			return !slices.Contains([]string{"Read", "ListDirectory", "Glob", "Grep"}, tool.Definition().Name)
-		})
-	}
 	if len(profile.Tools) == 0 {
 		return slices.DeleteFunc(tools, func(tool agent.Tool) bool {
 			return deniedSubagentTool(profile.DisallowedTools, tool.Definition().Name)
@@ -67,16 +60,12 @@ type subagentExecution struct {
 	startContext    context.Context
 	started         chan struct{}
 	startSignal     sync.Once
-	skillScope      forkSkillScope
-	plugins         []plugins.Bundle
 	parentSessionID string
 	parentBlockID   string
 	profile         contracts.SubagentProfile
 	background      bool
 	providers       []model.Provider
 	goal            goalScope
-	goalRevision    uint64
-	goalTodoID      string
 }
 
 type delegationTool struct {
@@ -229,7 +218,7 @@ func (e *Engine) spawnSubagentLocked(
 			running++
 		}
 	}
-	limit := e.state.Settings.General.SubagentConcurrencyLimit()
+	limit := parentRun.general.SubagentConcurrencyLimit()
 	if running >= limit {
 		return contracts.Session{}, nil, fmt.Errorf("at most %d subagents can run at once", limit)
 	}
@@ -270,17 +259,10 @@ func (e *Engine) spawnSubagentLocked(
 	}
 	execution := &subagentExecution{
 		startHook: parentRun.hook, startContext: ctx, started: make(chan struct{}),
-		plugins:         slices.Clone(parentRun.plugins),
 		parentSessionID: parentID, parentBlockID: blockID, profile: profile, background: background,
 		providers: parentRun.providers,
 		goal:      parentRun.goal,
 	}
-	if scope, ok := ctx.Value(forkSkillScopeKey{}).(forkSkillScope); ok {
-		execution.skillScope = forkSkillScope{
-			hooks: contracts.CloneHookRules(scope.hooks), disallowed: slices.Clone(scope.disallowed),
-		}
-	}
-	execution.goalRevision, execution.goalTodoID = parentRun.goalRevision, parentRun.goalTodoID
 	priorDirty := maps.Clone(e.sessionDirty)
 	e.state.Sessions = append([]contracts.Session{child}, e.state.Sessions...)
 	e.loadedSessions[child.ID] = true
@@ -320,17 +302,6 @@ func (e *Engine) spawnSubagentLocked(
 	e.updateRunningSubagentsLocked(parentID)
 	e.publishLocked(contracts.Event{Kind: "subagent.started", SessionID: parentID})
 	return child, startedRun, nil
-}
-
-func readOnlyTools() []agent.Tool {
-	tools := []agent.Tool{}
-	for _, tool := range agent.CoreTools() {
-		switch tool.Definition().Name {
-		case "Read", "ListDirectory", "Glob", "Grep":
-			tools = append(tools, tool)
-		}
-	}
-	return tools
 }
 
 func finalReply(history []model.Message) string {
@@ -391,74 +362,9 @@ func (e *Engine) finishSubagentLocked(session contracts.Session, run *activeRun,
 		}
 	}
 	e.updateRunningSubagentsLocked(child.parentSessionID)
-	index := e.sessionIndex(child.parentSessionID)
-	goal := e.goalLocked(run.goal)
-	if run.goal.id != "" {
-		if goal != nil && goal.Status == contracts.GoalActive {
-			e.refreshGoalTasksLocked(run.goal)
-			if child.background && !run.goalCanceled && goal.Revision == child.goalRevision {
-				checkpoint := e.goalCheckpointLocked(run.goal)
-				e.appendGoalTaskResultLocked(run.goal, checkpoint, "Background subagent result:\n"+subagentResult(session.ID, summary, runErr)+modelDecisionText(run.modelDecision))
-				e.wakeRunLocked(child.parentSessionID)
-			}
-		}
-		return
+	if child.background {
+		e.enqueueTaskResultLocked(child.parentSessionID, run.goal, "subagent", session.ID, "Background subagent result:\n"+subagentResult(session.ID, summary, runErr)+modelDecisionText(run.modelDecision))
 	}
-	if child.background && index >= 0 && !e.state.Sessions[index].Archived {
-		result := contracts.QueuedMessage{
-			ID: "subagent-result-" + run.id, SessionID: child.parentSessionID, Source: "subagent", Delivery: "steer",
-			Text:      "Background subagent result:\n" + subagentResult(session.ID, summary, runErr) + modelDecisionText(run.modelDecision),
-			CreatedAt: time.Now(),
-		}
-		for i := range e.state.Queue {
-			if e.state.Queue[i].ID == result.ID {
-				e.state.Queue[i] = result
-				return
-			}
-		}
-		e.state.Queue = append(e.state.Queue, result)
-		e.wakeRunLocked(child.parentSessionID)
-	}
-}
-
-func (e *Engine) resumeSubagentParentLocked(run *activeRun) error {
-	child := run.subagent
-	index := e.sessionIndex(child.parentSessionID)
-	if !child.background || index < 0 || e.closed || e.runs[child.parentSessionID] != nil ||
-		e.state.Sessions[index].Archived || e.state.Sessions[index].LastOutcome != "completed" {
-		return nil
-	}
-	if run.goal.id != "" {
-		// The goal owns the wake-up. Ordinary background callbacks must not
-		// start a competing execution or bypass a provider wait.
-		return nil
-	}
-	if err := e.startAutomaticLocked(e.state.Sessions[index], ""); err != nil {
-		e.failSubagentContinuationLocked(child.parentSessionID, err)
-		return err
-	}
-	return nil
-}
-
-func (e *Engine) failSubagentContinuationLocked(parentID string, err error) {
-	index := e.sessionIndex(parentID)
-	if index < 0 {
-		return
-	}
-	parent := &e.state.Sessions[index]
-	parent.Status, parent.LastOutcome = contracts.Errored, "failed"
-	parent.Unread = true
-	parent.UpdatedAt = time.Now()
-	text := fmt.Sprintf("Cannot continue after a background subagent: %s. The result is saved in the queue; fix the model configuration and retry.", err)
-	if e.chinese() {
-		text = fmt.Sprintf("后台子 Agent 已返回，但父会话无法继续：%s。结果保留在队列中，请修正模型配置后重试。", err)
-	}
-	e.state.Messages[parentID] = append(e.state.Messages[parentID], contracts.Message{
-		ID: id("message"), SessionID: parentID, Role: "assistant", CreatedAt: time.Now(),
-		Blocks: []contracts.Block{{ID: id("block"), Kind: "text", Text: text}},
-	})
-	_ = e.persistLocked(parentID)
-	e.publishLocked(contracts.Event{Kind: "run.failed", SessionID: parentID})
 }
 
 func globalAgentsDirectory(configRoot string) string {
@@ -469,58 +375,5 @@ func globalAgentsDirectory(configRoot string) string {
 }
 
 func discoverGlobalAgents(configRoot string) ([]contracts.GlobalResource, error) {
-	return discoverGlobalMarkdownResources(globalAgentsDirectory(configRoot), "agents")
-}
-
-func (r *runtimeResources) addMarkdownAgent(c plugins.MarkdownComponent, source ...contracts.SubagentProfileSource) {
-	profile := markdownAgentProfile(c, source...)
-	if profile.ModelError != "" {
-		r.warnings = append(r.warnings, c.Name+": "+profile.ModelError)
-	}
-	r.profiles = append(r.profiles, profile)
-}
-
-const maxSubagentPreloadSkills = 32
-
-func (e *Engine) preloadedSubagentSkills(r runtimeResources, session contracts.Session, profile contracts.SubagentProfile) string {
-	var out strings.Builder
-	requested, loaded := map[string]bool{}, map[string]bool{}
-	for _, name := range profile.Skills {
-		name = strings.TrimSpace(name)
-		if name == "" || requested[name] {
-			continue
-		}
-		if len(requested) == maxSubagentPreloadSkills {
-			break
-		}
-		requested[name] = true
-		skill, ok := r.skills[name]
-		if !ok && profile.PluginComponentID != "" {
-			if namespace, _, scoped := strings.Cut(profile.ID, ":"); scoped {
-				skill, ok = r.skills[namespace+":"+name]
-			}
-		}
-		if !ok || skill.component.Metadata.DisableModelInvocation || !e.pluginComponentAvailable(skill.componentID) {
-			log.Printf("subagent %q: preload skill %q is unavailable", profile.ID, name)
-			continue
-		}
-		if loaded[skill.name] {
-			continue
-		}
-		text, err := r.renderSkillText(skill, skill.component.Content, session.CWD, session.ID)
-		if err != nil {
-			log.Printf("subagent %q: preload skill %q: %v", profile.ID, name, err)
-			continue
-		}
-		if out.Len() == 0 {
-			out.WriteString("\n\nPreloaded skills. Apply them where relevant to the assigned task and project instructions.")
-		}
-		loaded[skill.name] = true
-		fmt.Fprintf(&out, "\n\nSkill %s\n", skill.name)
-		if skill.component.Path != "" {
-			fmt.Fprintf(&out, "Base directory: %s\n", filepath.Dir(skill.component.Path))
-		}
-		out.WriteString("\n" + text)
-	}
-	return out.String()
+	return discoverGlobalMarkdownResources(globalAgentsDirectory(configRoot))
 }

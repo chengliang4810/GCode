@@ -88,7 +88,7 @@ func TestReadJPEGUsesEXIFOrientation(t *testing.T) {
 			if err := os.WriteFile(path, data, 0600); err != nil {
 				t.Fatal(err)
 			}
-			output, err := executeRead(t, root, map[string]any{"file_path": path})
+			output, err := executeRead(t, root, map[string]any{"path": path})
 			if err != nil {
 				t.Fatal(err)
 			}

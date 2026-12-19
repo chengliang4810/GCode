@@ -11,7 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"gcode/internal/mock"
+	"gcode/internal/engine"
+	"gcode/internal/storage"
 )
 
 func TestLoopbackPreviewTarget(t *testing.T) {
@@ -55,7 +56,11 @@ func TestLoopbackPreviewPairedRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := mock.New(mock.Options{Instant: true})
+	hostStore, err := storage.Open(storage.Options{Home: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	core, err := engine.Open(engine.Options{Storage: hostStore})
 	if err != nil {
 		t.Fatal(err)
 	}

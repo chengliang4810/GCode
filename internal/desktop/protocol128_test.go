@@ -9,13 +9,14 @@ import (
 )
 
 func TestAnnotationSendKeepsStructuredContent(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	a.selectSession(firstID)
 	a.attachAnnotation(contracts.Annotation{Index: 1, Title: "Example", URL: "https://example.com", Element: "button", Text: "Save"})
 	a.draft = "Change this button"
 	a.send(a.draft)
 	var user contracts.Message
-	for _, message := range a.state.Messages["chat-0"] {
+	for _, message := range a.state.Messages[firstID] {
 		if message.Role == "user" {
 			user = message
 		}
@@ -29,7 +30,7 @@ func TestAnnotationSendKeepsStructuredContent(t *testing.T) {
 }
 
 func TestFailedAnnotatedSendRetainsEditableDraft(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.service = failingSendService{a.service}
 	a.draft = "Change this button"
 	a.attachAnnotation(contracts.Annotation{Index: 2, URL: "https://example.com", Element: "button"})
@@ -79,8 +80,8 @@ func TestUserPreviewRestoresFullText(t *testing.T) {
 
 func checkUserPreviewToggle(t *testing.T, body string) {
 	t.Helper()
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	message := contracts.Message{ID: "long", SessionID: a.sessionID, Role: "user", Blocks: []contracts.Block{{ID: "text", Kind: "text", Text: body}}}
 	tt := ui.NewTester(func() { a.userMessageBubble(message) }, 1000, 1200)
 	hasTail := func() bool { return strings.Contains(strings.Join(tt.Texts(), ""), "tail-marker") }
@@ -96,8 +97,8 @@ func checkUserPreviewToggle(t *testing.T, body string) {
 }
 
 func TestUserMarkdownCollapsesLongPrompt(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	a.state.Messages[a.sessionID] = []contracts.Message{{ID: "long", Role: "user", Blocks: []contracts.Block{{ID: "text", Kind: "text", Text: strings.Repeat("A long **formatted** prompt with context.\n", 12)}}}}
 	tt := ui.NewTester(a.View, 1320, 880)
 	if err := tt.Click("Expand message"); err != nil {
@@ -115,7 +116,7 @@ func TestUserMarkdownCollapsesLongPrompt(t *testing.T) {
 }
 
 func TestExplicitMotionPreferences(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	var reduced bool
 	preference := ui.NewSignal("system")
 	tt := ui.NewTester(func() {

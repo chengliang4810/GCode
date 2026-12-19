@@ -8,29 +8,26 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
-	"gcode/internal/workbench"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"os"
+	"path/filepath"
 )
 
 func linkTestApp(t *testing.T) *App {
 	t.Helper()
-	a := testApp(t, "default")
-	a.state.Projects = []contracts.Project{{ID: "links", Path: "/workspace", Name: "Links"}}
-	a.state.Sessions = []contracts.Session{
-		{ID: "root-links", ProjectID: "links", CWD: "/workspace"},
-		{ID: "child-links", ParentSessionID: "root-links", ProjectID: "links", CWD: "/workspace/child"},
-		{ID: "other-links", ProjectID: "links", CWD: "/other"},
-	}
-	a.state.Files = []contracts.File{
-		{ID: "guide", ProjectID: "links", Path: "guide.MARKDOWN", Name: "guide.MARKDOWN", Kind: "file", Loaded: true, Content: "# Guide\n\nNative preview."},
-		{ID: "root-note", ProjectID: "links", Path: "note.md", Name: "note.md", Kind: "file", Loaded: true, Content: "# Root"},
-		{ID: "child-note", ProjectID: "links", Path: "child/note.md", Name: "note.md", Kind: "file", Loaded: true, Content: "# Child"},
-	}
-	a.sessionID, a.projectID = "root-links", "links"
-	a.workspace.ProjectID = a.projectID
+	a := openProjectFiles(t, map[string]string{
+		"guide.MARKDOWN": "# Guide\n\nNative preview.",
+		"note.md":        "# Root",
+		"child/note.md":  "# Child",
+	})
+	desktopExecute(t, a.service, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: filepath.Join(a.state.Projects[0].Path, "child"), Name: "Child"}})
+	state := desktopSnapshot(t, a.service)
+	addDesktopSession(t, a, state.Projects[1].ID, "Child conversation")
+	root := addDesktopSession(t, a, a.projectID, "Root conversation")
+	a.selectSession(root)
+	a.state.Sessions[1].ParentSessionID = root
 	a.workspace.Update(a.state)
-	a.workspace.SwitchSession(a.sessionID)
 	return a
 }
 
@@ -69,7 +66,7 @@ func TestTranscriptLinksShareFileRoutingAcrossRenderers(t *testing.T) {
 				if a.workspace.ActiveKind() != "file" || a.workspace.TabCount() != 1 || a.errorText != "" {
 					t.Fatalf("link did not open native file: kind=%s error=%s", a.workspace.ActiveKind(), a.errorText)
 				}
-				if a.sessionID != "root-links" || a.draft != "Keep central draft" || !a.right {
+				if a.sessionID != a.state.Sessions[0].ID || a.draft != "Keep central draft" || !a.right {
 					t.Fatal("file link changed central conversation or did not reveal the side pane")
 				}
 				if urls := tt.OpenedURLs(); len(urls) != 0 {
@@ -89,7 +86,7 @@ func TestNativeMarkdownLinkMenusRetainSourceConversation(t *testing.T) {
 		for _, role := range []string{"assistant", "user"} {
 			t.Run(source.name+"/"+role, func(t *testing.T) {
 				a := linkTestApp(t)
-				message := contracts.Message{ID: "native-menu", SessionID: "root-links", Role: role,
+				message := contracts.Message{ID: "native-menu", SessionID: a.state.Sessions[0].ID, Role: role,
 					Blocks: []contracts.Block{{ID: "body", Kind: "text", Text: source.text}}}
 				tt := linkMessageTester(t, a, message, false)
 				if err := rightClickAccessible(tt, ui.RoleLink, "native guide"); err != nil {
@@ -98,7 +95,7 @@ func TestNativeMarkdownLinkMenusRetainSourceConversation(t *testing.T) {
 				if err := tt.ChooseMenuItem("Copy path"); err != nil {
 					t.Fatal(err)
 				}
-				if tt.Clipboard() != "/workspace/guide.MARKDOWN" {
+				if tt.Clipboard() != filepath.ToSlash(a.state.Projects[0].Path)+"/guide.MARKDOWN" {
 					t.Fatalf("native menu copied wrong source path: %q", tt.Clipboard())
 				}
 				if err := rightClickAccessible(tt, ui.RoleLink, "native guide"); err != nil {
@@ -107,7 +104,7 @@ func TestNativeMarkdownLinkMenusRetainSourceConversation(t *testing.T) {
 				if err := tt.ChooseMenuItem("Open in GCode"); err != nil {
 					t.Fatal(err)
 				}
-				if a.workspace.ActiveKind() != "file" || a.sessionID != "root-links" {
+				if a.workspace.ActiveKind() != "file" || a.sessionID != a.state.Sessions[0].ID {
 					t.Fatal("native link menu changed the source conversation or failed to open its file")
 				}
 			})
@@ -118,10 +115,11 @@ func TestNativeMarkdownLinkMenusRetainSourceConversation(t *testing.T) {
 func TestConversationTranscriptFileLinkContextMenu(t *testing.T) {
 	for _, mode := range []string{"light", "dark"} {
 		t.Run(mode, func(t *testing.T) {
-			a := testApp(t, "default")
-			a.selectSession("chat-0")
+			a := testApp(t)
+			firstID := a.state.Sessions[0].ID
+			a.selectSession(firstID)
 			for i := range a.state.Sessions {
-				if a.state.Sessions[i].ID == "chat-0" {
+				if a.state.Sessions[i].ID == firstID {
 					a.state.Sessions[i].CWD = "D:/projects/GCode"
 				}
 			}
@@ -206,13 +204,15 @@ func TestUnresolvedTranscriptFileLinksExplainFailure(t *testing.T) {
 
 func TestTranscriptGeneratedFileWithoutProjectHasActions(t *testing.T) {
 	const filename = "巴中市城乡供水一体化管理平台_平台与设备清单.xlsx"
-	const absolute = "/Users/example/.gcode/workspaces/task/" + filename
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprintf("dark=%t", dark), func(t *testing.T) {
-			a := linkTestApp(t)
-			a.state.Projects, a.state.Files = nil, nil
-			a.state.Sessions[0].ProjectID = ""
-			a.workspace.Update(a.state)
+			a := testApp(t)
+			id := addDesktopSession(t, a, "", "Generated files")
+			a.selectSession(id)
+			absolute := filepath.ToSlash(filepath.Join(t.TempDir(), filename))
+			if err := os.WriteFile(absolute, []byte("generated"), 0600); err != nil {
+				t.Fatal(err)
+			}
 			message := contracts.Message{ID: "generated-file", SessionID: a.sessionID, Role: "assistant",
 				Blocks: []contracts.Block{{ID: "generated-path", Kind: "text", Text: "Excel 已生成：\n\n**`" + absolute + "`**"}}}
 			tt := linkMessageTester(t, a, message, dark)
@@ -265,8 +265,8 @@ func TestTranscriptURLDefaultsToSideBrowserAndRejectsInvalidDestinations(t *test
 func TestTranscriptSourceRemainsBoundAfterAnotherPaneBuilds(t *testing.T) {
 	a := linkTestApp(t)
 	messages := []contracts.Message{
-		{ID: "root", SessionID: "root-links", Role: "assistant", Blocks: []contracts.Block{{ID: "root-text", Kind: "text", Text: "Read [root note](note.md)"}}},
-		{ID: "child", SessionID: "child-links", Role: "assistant", Blocks: []contracts.Block{{ID: "child-text", Kind: "text", Text: "Read [child note](note.md)"}}},
+		{ID: "root", SessionID: a.state.Sessions[0].ID, Role: "assistant", Blocks: []contracts.Block{{ID: "root-text", Kind: "text", Text: "Read [root note](note.md)"}}},
+		{ID: "child", SessionID: a.state.Sessions[1].ID, Role: "assistant", Blocks: []contracts.Block{{ID: "child-text", Kind: "text", Text: "Read [child note](note.md)"}}},
 	}
 	tt := ui.NewTester(func() {
 		c := ui.Current()
@@ -283,26 +283,36 @@ func TestTranscriptSourceRemainsBoundAfterAnotherPaneBuilds(t *testing.T) {
 	if err := tt.Click("root note"); err != nil {
 		t.Fatal(err)
 	}
-	if a.workspace.TabCount() != 1 || len(a.workspace.RecentFiles()) != 1 || a.workspace.RecentFiles()[0].FileID != "root-note" {
-		t.Fatal("root link inherited the child working directory")
+	tabs, selected := a.workspace.Tabs()
+	if len(tabs) != 1 || selected != 0 {
+		t.Fatalf("root link did not open exactly one tab: %+v", tabs)
+	}
+	rootFile := ""
+	for _, file := range a.state.Files {
+		if file.ProjectID == a.projectID && file.Path == "note.md" {
+			rootFile = file.ID
+		}
+	}
+	if rootFile == "" || tabs[0].ID != rootFile {
+		t.Fatalf("opened %q instead of %q", tabs[0].ID, rootFile)
 	}
 	if err := tt.Click("child note"); err != nil {
 		t.Fatal(err)
 	}
-	if a.workspace.TabCount() != 2 || a.sessionID != "root-links" {
+	if a.workspace.TabCount() != 2 || a.sessionID != a.state.Sessions[0].ID {
 		t.Fatal("child link did not preserve source/root ownership")
 	}
 }
 
 func TestLinkResolutionDisambiguatesKnownFilesAndProtectsRemoteSystemActions(t *testing.T) {
 	a := linkTestApp(t)
-	config := a.linkConfig("root-links", "", nil)
+	config := a.linkConfig(a.state.Sessions[0].ID, "", nil)
 	destination, ok := config.Resolve("note.md")
-	if !ok || !destination.KnownFile || destination.Label != "workspace/note.md" {
+	if !ok || !destination.KnownFile || destination.Label != filepath.Base(a.state.Projects[0].Path)+"/note.md" {
 		t.Fatalf("ambiguous file label: %+v", destination)
 	}
 	destination, ok = config.Resolve("guide.MARKDOWN:2:3")
-	if !ok || destination.Tooltip != "/workspace/guide.MARKDOWN:2:3" || !destination.Local {
+	if !ok || destination.Tooltip != filepath.ToSlash(a.state.Projects[0].Path)+"/guide.MARKDOWN:2:3" || !destination.Local {
 		t.Fatalf("missing full target/position: %+v", destination)
 	}
 	a.state.Runtime = &contracts.RuntimeInfo{Remote: true}
@@ -310,7 +320,7 @@ func TestLinkResolutionDisambiguatesKnownFilesAndProtectsRemoteSystemActions(t *
 	if !ok || destination.Local {
 		t.Fatal("remote file advertised local shell actions")
 	}
-	a.workspace.SwitchSession("other-links")
+	a.workspace.SwitchSession(a.state.Sessions[2].ID)
 	if _, ok := config.Resolve("https://example.com/docs"); ok {
 		t.Fatal("stale link remained active after changing root conversation")
 	}
@@ -336,24 +346,20 @@ func TestKnownInlineCodeBecomesFileLinkWhileUnknownCodeRemainsCode(t *testing.T)
 	}
 }
 
-func TestTranscriptRelativeLineLinkOpensWorktreeFileOutsideProjectIndex(t *testing.T) {
+func TestTranscriptRelativeLineLinkOpensFileOutsideProjectIndex(t *testing.T) {
 	const relative = "docs/backend-file-worktree-safety.md"
-	const root = "/worktrees/task"
+
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprintf("dark=%t", dark), func(t *testing.T) {
 			a := linkTestApp(t)
-			a.state.Sessions[0].CWD = root
-			a.state.Files = append(a.state.Files, contracts.File{ID: "main-copy", ProjectID: "links", Path: relative, Kind: "file"})
-			service := &resolvingFileReader{result: contracts.LinkedFileResult{
-				File:         contracts.File{ID: "worktree-file", Name: "backend-file-worktree-safety.md", Path: relative, Kind: "file", Loaded: true, Content: "Worktree content"},
-				AbsolutePath: root + "/" + relative,
-			}}
-			a.workspace = workbench.New(nil, service)
-			a.workspace.ProjectID = a.projectID
-			a.workspace.Update(a.state)
-			a.workspace.SwitchSession(a.sessionID)
-			a.configureWorkspaceLinks()
-
+			root := filepath.ToSlash(a.state.Projects[0].Path)
+			file := filepath.Join(root, relative)
+			if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, []byte("Worktree content"), 0600); err != nil {
+				t.Fatal(err)
+			}
 			raw := relative + ":1"
 			target, ok := a.linkConfig(a.sessionID, "", nil).Resolve(raw)
 			if !ok || target.KnownFile || target.Tooltip != root+"/"+raw {
@@ -365,19 +371,24 @@ func TestTranscriptRelativeLineLinkOpensWorktreeFileOutsideProjectIndex(t *testi
 			if err := tt.Click(target.Label); err != nil {
 				t.Fatal(err)
 			}
-			want := contracts.LinkedFileRequest{SessionID: a.sessionID, Path: relative}
-			if len(service.requests) != 1 || service.requests[0] != want || a.workspace.ActiveKind() != "file" {
-				t.Fatalf("click did not open the file through the worktree session: %+v", service.requests)
+			result, err := a.service.(contracts.LinkedFileService).ReadLinkedFile(t.Context(), contracts.LinkedFileRequest{SessionID: a.sessionID, Path: relative})
+			if err != nil {
+				t.Fatal(err)
 			}
+			if result.File.Content != "Worktree content" || !a.workspace.HoldsTab("file", result.File.ID) || a.workspace.ActiveKind() != "file" {
+				t.Fatalf("relative file not opened in source session: %+v", result)
+			}
+
 		})
 	}
 }
 
 func TestTranscriptFileLabelSelectionCopiesOriginalPath(t *testing.T) {
-	const source = "Read `/workspace/guide.MARKDOWN` then [reference](https://example.com)."
+
 	for _, role := range []string{"assistant", "user"} {
 		t.Run(role, func(t *testing.T) {
 			a := linkTestApp(t)
+			source := "Read `" + filepath.ToSlash(a.state.Projects[0].Path) + "/guide.MARKDOWN` then [reference](https://example.com)."
 			m := contracts.Message{ID: "copy", SessionID: a.sessionID, Role: role, Blocks: []contracts.Block{
 				{ID: "copy-body", Kind: "text", Text: source},
 			}}
@@ -390,7 +401,7 @@ func TestTranscriptFileLabelSelectionCopiesOriginalPath(t *testing.T) {
 			tt.MoveTo(ui.Point{X: file.X + file.W - 1, Y: file.Y + file.H/2})
 			tt.Release(ui.Point{X: file.X + file.W - 1, Y: file.Y + file.H/2})
 			tt.Key(ui.Cmd, ui.KeyC)
-			if tt.Clipboard() != "/workspace/guide.MARKDOWN" || a.workspace.TabCount() != 0 {
+			if tt.Clipboard() != filepath.ToSlash(a.state.Projects[0].Path)+"/guide.MARKDOWN" || a.workspace.TabCount() != 0 {
 				t.Fatalf("drag selection opened a file or lost its original path: tabs=%d copied=%q", a.workspace.TabCount(), tt.Clipboard())
 			}
 			tt.Key(ui.Cmd, ui.KeyA)

@@ -20,13 +20,14 @@ func steeringCount(texts []string, phrase string) int {
 
 func steeringApp(t *testing.T) *App {
 	t.Helper()
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	a.selectSession(firstID)
 	a.state.Runtime = &contracts.RuntimeInfo{}
 	start := time.Date(2026, 11, 1, 8, 0, 0, 0, time.UTC)
 	a.state.Queue = []contracts.QueuedMessage{
-		{ID: "queue-next", SessionID: "chat-0", Text: "Waits for the next turn", Delivery: "queue", CreatedAt: start},
-		{ID: "queue-steer", SessionID: "chat-0", Text: "Correct the live answer", Delivery: "steer", CreatedAt: start.Add(time.Second)},
+		{ID: "queue-next", SessionID: firstID, Text: "Waits for the next turn", Delivery: "queue", CreatedAt: start},
+		{ID: "queue-steer", SessionID: firstID, Text: "Correct the live answer", Delivery: "steer", CreatedAt: start.Add(time.Second)},
 	}
 	a.state.Revision++
 	return a
@@ -37,7 +38,8 @@ func steeringApp(t *testing.T) *App {
 // waiting above the composer for the next turn.
 func TestSteeringRowReadsAsAUserMessage(t *testing.T) {
 	a := steeringApp(t)
-	messages := a.projectedMessages("chat-0")
+	firstID := a.state.Sessions[0].ID
+	messages := a.projectedMessages(firstID)
 	var projected *contracts.Message
 	for i := range messages {
 		if messages[i].ID == steeringMessageID("queue-steer") {
@@ -55,7 +57,7 @@ func TestSteeringRowReadsAsAUserMessage(t *testing.T) {
 	texts := tt.Texts()
 	// Only the ordinary row keeps the queue controls: the steering row is not
 	// drawn above the composer at all.
-	if got := steeringCount(texts, "Send now (interrupt)"); got != 1 {
+	if got := steeringCount(texts, "Send as steering"); got != 1 {
 		t.Fatalf("queue actions rendered %d times, want the ordinary row only: %q", got, texts)
 	}
 	if got := steeringCount(texts, "Remove queued message"); got != 1 {
@@ -88,13 +90,16 @@ func TestSteeringRowReadsAsAUserMessage(t *testing.T) {
 // own message carries the text: the conversation still shows it exactly once.
 func TestSteeringRowLeavesNoDuplicateAfterHandoff(t *testing.T) {
 	a := steeringApp(t)
+	firstID := a.state.Sessions[0].ID
 	a.state.Queue = nil
-	a.state.Messages["chat-0"] = append(a.state.Messages["chat-0"], contracts.Message{
-		ID: "queue-steer", SessionID: "chat-0", Role: "user",
+	a.state.Messages[firstID] = append(a.state.Messages[firstID], contracts.Message{
+		ID: "original", SessionID: firstID, Role: "user", Blocks: []contracts.Block{{ID: "original:text", Kind: "text", Text: "Inspect the live answer"}},
+	}, contracts.Message{
+		ID: "queue-steer", SessionID: firstID, Role: "user",
 		Blocks: []contracts.Block{{ID: "queue-steer:text", Kind: "text", Text: "Correct the live answer"}},
 	})
 	a.state.Revision++
-	for _, message := range a.projectedMessages("chat-0") {
+	for _, message := range a.projectedMessages(firstID) {
 		if message.ID == steeringMessageID("queue-steer") {
 			t.Fatal("the handed-over message is still projected from the queue")
 		}
@@ -112,7 +117,7 @@ func TestSteeringRowLeavesNoDuplicateAfterHandoff(t *testing.T) {
 	if outlined != 1 {
 		t.Fatalf("the handed-over correction has %d outline entries: %q", outlined, tt.Texts())
 	}
-	if got := steeringCount(tt.Texts(), "Send now (interrupt)"); got != 0 {
+	if got := steeringCount(tt.Texts(), "Send as steering"); got != 0 {
 		t.Fatalf("a handed-over correction left a queue row: %q", tt.Texts())
 	}
 }

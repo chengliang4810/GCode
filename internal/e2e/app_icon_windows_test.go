@@ -23,7 +23,7 @@ import (
 func TestDesktopApplicationIcon(t *testing.T) {
 	requireNativeDesktop(t)
 	binary, artifacts := testPaths(t)
-	app := startApp(t, binary, artifacts, "icon", filepath.Join(artifacts, "data"), "--scenario", "default")
+	app := startApp(t, binary, artifacts, "icon", filepath.Join(artifacts, "data"), "--local")
 	user32 := windows.NewLazySystemDLL("user32.dll")
 	enumWindows := user32.NewProc("EnumWindows")
 	getPID := user32.NewProc("GetWindowThreadProcessId")

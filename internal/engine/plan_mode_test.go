@@ -1,0 +1,240 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"gcode/internal/contracts"
+	"gcode/internal/model"
+	"gcode/internal/storage"
+)
+
+func TestPlanModeQuestionRevisionApprovalAndCleanup(t *testing.T) {
+	const proposal = "# 迁移\n\n1. 按选择进行调整\n"
+	const approved = "# 已审阅\n\n1. 先验证导入配置\n"
+	const questions = `{"questions":[{"question":"范围","header":"范围","options":[{"label":"全部","description":"处理所有目录"},{"label":"当前","description":"只处理当前目录"}]},{"question":"结果","header":"结果","options":[{"label":"编译","description":"编译产物"},{"label":"测试","description":"运行测试"}],"multiSelect":true},{"question":"位置","header":"位置"}]}`
+	var requests atomic.Int32
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Messages []struct {
+				Role    string
+				Content json.RawMessage
+			}
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil || len(request.Messages) == 0 {
+			t.Errorf("invalid chat request: %v", err)
+			http.Error(w, "invalid", 400)
+			return
+		}
+		call := requests.Add(1)
+		var system strings.Builder
+		for _, message := range request.Messages {
+			if message.Role == "system" || message.Role == "developer" {
+				system.Write(message.Content)
+			}
+		}
+		if strings.Contains(system.String(), "Plan mode.") != (call <= 2) {
+			t.Errorf("incorrect planning instructions on round %d", call)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		delta := map[string]any{}
+		finish := "stop"
+		switch call {
+		case 1:
+			delta["tool_calls"] = []any{map[string]any{"index": 0, "id": "clarify", "function": map[string]any{"name": "request_user_input", "arguments": questions}}}
+			finish = "tool_calls"
+		case 2:
+			var response string
+			last := request.Messages[len(request.Messages)-1]
+			if last.Role != "tool" || json.Unmarshal(last.Content, &response) != nil || !strings.Contains(response, `"结果":["编译","测试"]`) || !strings.Contains(response, `"位置":"自定义"`) {
+				t.Errorf("lost questionnaire answers: %s", last.Content)
+			}
+			delta["content"] = "已核对。\n<proposed_plan>\n" + proposal + "</proposed_plan>\n请审阅。"
+		case 3:
+			last := request.Messages[len(request.Messages)-1]
+			var content string
+			if last.Role != "user" || json.Unmarshal(last.Content, &content) != nil || !strings.HasSuffix(content, approved) {
+				t.Errorf("did not run reviewed plan: %s", last.Content)
+			}
+			delta["content"] = "已完成。"
+		default:
+			t.Errorf("unexpected request %d", call)
+			delta["content"] = "结束。"
+		}
+		sendSSE(w, map[string]any{"choices": []any{map[string]any{"delta": delta, "finish_reason": finish}}})
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer svc.Close()
+	home, project := t.TempDir(), t.TempDir()
+	open := func() *Engine {
+		store, err := storage.Open(storage.Options{Home: home})
+		if err != nil {
+			t.Fatal(err)
+		}
+		core, err := Open(Options{Storage: store})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return core
+	}
+	core := open()
+	defer func() {
+		if core != nil {
+			_ = core.Close()
+		}
+	}()
+	ctx := t.Context()
+	initial, err := core.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial.Settings.General.ThreadNamingModel = "first-message"
+	if err := core.Execute(ctx, contracts.Command{Kind: "settings.update", Settings: &initial.Settings}); err != nil {
+		t.Fatal(err)
+	}
+	provider := model.Provider{ID: "plan", Name: "Planner", Protocol: model.Chat, BaseURL: svc.URL, Models: []model.Model{{ID: "local"}}}
+	if err := core.Execute(ctx, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.Execute(ctx, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Name: "Plan", Path: project}}); err != nil {
+		t.Fatal(err)
+	}
+	index, err := core.Snapshot(ctx)
+	if err != nil || len(index.Projects) != 1 {
+		t.Fatalf("project: %v", err)
+	}
+	if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{RequestID: "proposal", ProjectID: index.Projects[0].ID, ModelID: "plan/local", Text: "请规划迁移", PlanMode: true}}); err != nil {
+		t.Fatal(err)
+	}
+	index, err = core.Snapshot(ctx)
+	if err != nil || len(index.Sessions) != 1 || !index.Sessions[0].PlanMode {
+		t.Fatalf("new planning session: %v", err)
+	}
+	id := index.Sessions[0].ID
+	question := waitPlanQuestion(t, core, id)
+	if err := core.SetPlanMode(ctx, id, false); err == nil {
+		t.Fatal("changed mode while a question was pending")
+	}
+	answers := []contracts.QuestionAnswer{{Options: []string{"当前"}}, {Options: []string{"编译", "测试"}}, {Text: "自定义"}}
+	if err := core.Execute(ctx, contracts.Command{Kind: "request.answer", SessionID: id, ID: question.ID, QuestionAnswers: answers[:1]}); err == nil {
+		t.Fatal("accepted a partial questionnaire")
+	}
+	if err := core.Execute(ctx, contracts.Command{Kind: "request.answer", SessionID: id, ID: question.ID, QuestionAnswers: answers}); err != nil {
+		t.Fatal(err)
+	}
+	state := waitIdle(t, core, id)
+	if state.Sessions[0].PlanID == "" || !state.Sessions[0].PlanMode || requests.Load() != 2 || len(state.Runs) != 1 {
+		t.Fatalf("expected one planning run waiting for review, got %+v", state.Runs)
+	}
+	last := state.Messages[id][len(state.Messages[id])-1]
+	if len(last.Blocks) == 0 || last.Blocks[0].Text != "已核对。\n"+proposal+"请审阅。" {
+		t.Fatalf("display changed: %+v", last.Blocks)
+	}
+	first, err := core.ReadPlan(ctx, id)
+	if err != nil || first.Markdown != proposal || first.ID != state.Sessions[0].PlanID {
+		t.Fatalf("stored plan %+v: %v", first, err)
+	}
+	if entries, err := os.ReadDir(project); err != nil || len(entries) != 0 {
+		t.Fatalf("unexpected project changes %v: %v", entries, err)
+	}
+	edit := contracts.PlanEdit{SessionID: id, PlanID: first.ID, Markdown: approved}
+	second, err := core.SavePlan(ctx, edit)
+	if err != nil || second.ID == first.ID {
+		t.Fatalf("save: %+v %v", second, err)
+	}
+	if _, err := core.SavePlan(ctx, edit); !errors.Is(err, contracts.ErrPlanChanged) {
+		t.Fatalf("stale edit: %v", err)
+	}
+	if err := core.ConfirmPlan(ctx, id, first.ID); !errors.Is(err, contracts.ErrPlanChanged) {
+		t.Fatalf("stale approval: %v", err)
+	}
+	if err := core.Close(); err != nil {
+		t.Fatal(err)
+	}
+	core = open()
+	if got, err := core.ReadPlan(ctx, id); err != nil || got != second {
+		t.Fatalf("reopened: %+v %v", got, err)
+	}
+	export, err := core.ExportPlan(ctx, contracts.PlanExport{SessionID: id, PlanID: second.ID, RelativePath: "approved.md"})
+	if err != nil || filepath.Clean(export) != filepath.Join(project, "approved.md") {
+		t.Fatalf("export %q: %v", export, err)
+	}
+	if err := core.ConfirmPlan(ctx, id, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	state = waitIdle(t, core, id)
+	if requests.Load() != 3 || len(state.Runs) != 2 || state.Sessions[0].PlanMode {
+		t.Fatalf("approved run: %+v", state.Runs)
+	}
+	if err := core.ConfirmPlan(ctx, id, second.ID); !errors.Is(err, contracts.ErrPlanChanged) {
+		t.Fatalf("duplicate approval: %v", err)
+	}
+	for _, enabled := range []bool{true, false} {
+		if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: id, Text: "/plan"}}); err != nil {
+			t.Fatal(err)
+		}
+		toggled, err := core.Snapshot(ctx, id)
+		if err != nil || toggled.Sessions[0].PlanMode != enabled || toggled.Sessions[0].PlanID != "" || len(toggled.Runs) != 2 || requests.Load() != 3 {
+			t.Fatalf("mode toggle sent an unexpected request: %+v, %v", toggled.Sessions, err)
+		}
+	}
+	if err := core.Execute(ctx, contracts.Command{Kind: "session.delete", ID: id}); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.Close(); err != nil {
+		t.Fatal(err)
+	}
+	core = nil
+	for _, path := range []string{first.Path, second.Path} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("orphan plan %s: %v", path, err)
+		}
+	}
+	if data, err := os.ReadFile(export); err != nil || string(data) != approved {
+		t.Fatalf("lost exported file %q: %v", data, err)
+	}
+}
+
+func waitPlanQuestion(t *testing.T, core *Engine, id string) *contracts.Question {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	events, err := core.Subscribe(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case _, ok := <-events:
+			if !ok {
+				t.Fatal("subscription closed")
+			}
+			state, err := core.Snapshot(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, message := range state.Messages[id] {
+				for _, block := range message.Blocks {
+					if block.Question != nil && !block.Question.Resolved {
+						return block.Question
+					}
+				}
+			}
+			if state.Sessions[0].Status != contracts.Working && state.Sessions[0].Status != contracts.AwaitingInput {
+				t.Fatalf("question missing on settled run: %+v", state.Runs)
+			}
+		}
+	}
+}

@@ -113,7 +113,7 @@ func (condition hookCondition) matches(input HookInput) bool {
 		return false
 	}
 	switch input.ToolName {
-	case "Bash", "PowerShell":
+	case "shell":
 		command, _ := args["command"].(string)
 		_, tail, hasTail := strings.Cut(strings.TrimSpace(pattern), " ")
 		if hasTail && strings.TrimSpace(tail) != "*" && hookShellExpansion(command) {
@@ -135,7 +135,7 @@ func (condition hookCondition) matches(input HookInput) bool {
 			}
 		}
 	default:
-		for _, key := range []string{"file_path", "path", "url", "query"} {
+		for _, key := range []string{"path", "url", "query"} {
 			if value, ok := args[key].(string); ok && condition.wildcard != nil && condition.wildcard.MatchString(strings.ReplaceAll(value, `\`, "/")) {
 				return true
 			}

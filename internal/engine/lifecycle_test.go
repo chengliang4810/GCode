@@ -359,7 +359,7 @@ func TestCompactionDoesNotMutateInputHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	compacted, err := agent.Compact(context.Background(), gateway, model.Request{History: history}, "")
+	compacted, err := agent.Compact(context.Background(), gateway, model.Request{History: history})
 	if err != nil || len(compacted) >= len(history) || history[0].Text != "original-0" {
 		t.Fatalf("compaction: %+v %v", compacted, err)
 	}
@@ -574,23 +574,9 @@ func TestDataDirectoryChangeKeepsExistingWorkspacesAtTheirRoots(t *testing.T) {
 		}
 	}
 	storeTestMessage(t, core, old.ID, "continued-at-original-root")
-	entries, err := os.ReadDir(filepath.Join(source, "sessions", old.ID))
-	if err != nil {
-		t.Fatal(err)
-	}
-	savedAtOrigin := false
-	for _, entry := range entries {
-		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
-			continue
-		}
-		content, err := os.ReadFile(filepath.Join(source, "sessions", old.ID, entry.Name()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		savedAtOrigin = savedAtOrigin || strings.Contains(string(content), "continued-at-original-root")
-	}
-	if !savedAtOrigin {
-		t.Fatal("continuing an old conversation did not save at its original root")
+	journal, err := os.ReadFile(filepath.Join(source, "sessions", old.ID, storage.SessionJournal))
+	if err != nil || !strings.Contains(string(journal), "continued-at-original-root") {
+		t.Fatal("continuing an old conversation did not append to its original journal", err)
 	}
 	if err := core.Execute(ctx, contracts.Command{Kind: "session.create"}); err != nil {
 		t.Fatal(err)

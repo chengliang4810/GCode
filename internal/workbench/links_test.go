@@ -377,7 +377,7 @@ func TestSnapshotLinksResolveAgainstProjectAndPreviewDirectory(t *testing.T) {
 		t.Fatalf("mail link failed: %q %v", opened, err)
 	}
 	if err := s.OpenLink("child", "missing.md"); err == nil || s.documents["missing.md"] != nil {
-		t.Fatal("mock fabricated a linked resource")
+		t.Fatal("missing resource became an open document")
 	}
 }
 

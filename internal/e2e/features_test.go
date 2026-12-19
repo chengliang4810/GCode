@@ -124,6 +124,72 @@ func TestDesktopLocalNamingAndWorktree(t *testing.T) {
 	}
 
 	app := startApp(t, binary, artifacts, "conversation", data, "--local")
+	app.act("auto-archive-choice", "press", "")
+	app.act("auto-archive-7d", "press", "")
+	app.act("auto-delete-choice", "press", "")
+	app.act("auto-delete-custom", "press", "")
+	app.act("auto-delete-days", "setValue", "19")
+	app.act("auto-delete-save", "press", "")
+	app.act("settings-nav-Worktrees", "press", "")
+	app.act("worktree-cleanup-choice", "press", "")
+	app.act("worktree-cleanup-14d", "press", "")
+	app.act("worktree-cleanup-save", "press", "")
+	app.await("independent retention settings committed", func() error {
+		settings, err := readSavedSettings(data)
+		if err != nil {
+			return err
+		}
+		g := settings.General
+		if g.AutoArchiveAfter != "7d" || g.AutoDeleteAfter != "19d" || g.WorktreeCleanupAfter != "14d" {
+			return fmt.Errorf("retention = %q %q %q", g.AutoArchiveAfter, g.AutoDeleteAfter, g.WorktreeCleanupAfter)
+		}
+		return nil
+	})
+	app.act("worktree-new", "press", "")
+	app.act("worktree-confirm-create", "press", "")
+	var linked contracts.Worktree
+	app.await("managed worktree committed", func() error {
+		snapshot, err := readCommittedSnapshot(data)
+		if err != nil {
+			return err
+		}
+		for _, project := range snapshot.Projects {
+			for _, tree := range project.Worktrees {
+				if tree.StorageRootID != "" && tree.BaseRef == "main" {
+					linked = tree
+					_, err := os.Stat(filepath.Join(tree.Path, "README.md"))
+					return err
+				}
+			}
+		}
+		return fmt.Errorf("managed worktree missing")
+	})
+	key := "worktree-" + linked.ID
+	app.waitKey(key + "-details")
+	app.capture("managed-worktrees")
+	app.act(key+"-remove", "press", "")
+	app.waitKey("worktree-confirm-remove")
+	app.capture("managed-remove")
+	app.act("worktree-confirm-remove", "press", "")
+	app.await("managed worktree removed", func() error {
+		if _, err := os.Stat(linked.Path); !os.IsNotExist(err) {
+			return fmt.Errorf("managed path still exists")
+		}
+		snapshot, err := readCommittedSnapshot(data)
+		if err != nil {
+			return err
+		}
+		for _, project := range snapshot.Projects {
+			for _, tree := range project.Worktrees {
+				if tree.ID == linked.ID {
+					return fmt.Errorf("the worktree record remains")
+				}
+			}
+		}
+		return nil
+	})
+	git("show-ref", "--verify", "--quiet", "refs/heads/"+linked.Branch)
+
 	app.act("back-to-conversations", "press", "")
 	app.act("composer-project-picker", "press", "")
 	app.act("composer-project-option:"+snapshot.Projects[0].ID, "press", "")

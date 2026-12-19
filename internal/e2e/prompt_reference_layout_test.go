@@ -13,7 +13,6 @@ import (
 	"gcode/internal/storage"
 )
 
-// Display-only history in a private real core; no model request is made.
 // Pixel alignment is asserted by the component test, and these native captures
 // cover the mixed Latin/CJK message in both themes and a wrapped paragraph.
 func TestDesktopLocalPromptReferenceAlignment(t *testing.T) {
@@ -25,7 +24,8 @@ func TestDesktopLocalPromptReferenceAlignment(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			installProjectPrompts(t, data)
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -37,20 +37,16 @@ func TestDesktopLocalPromptReferenceAlignment(t *testing.T) {
 				t.Fatal(err)
 			}
 			sessionID := snapshot.Sessions[0].ID
-			if err := core.Close(); err != nil {
-				t.Fatal(err)
-			}
+
 			review := (contracts.PromptReference{Kind: "command", ID: "review", Label: "review"}).Markdown()
 			docs := (contracts.PromptReference{Kind: "skill", ID: "docs", Label: "文档"}).Markdown()
 			source := review + " 请检查 " + docs
-			editFixtureConversation(t, data, sessionID, func(_ *contracts.Session, messages *[]contracts.Message) {
-				*messages = []contracts.Message{
-					{ID: "alignment-short", SessionID: sessionID, Role: "user",
-						Blocks: []contracts.Block{{ID: "short", Kind: "text", Text: source}}},
-					{ID: "alignment-wrapped", SessionID: sessionID, Role: "user",
-						Blocks: []contracts.Block{{ID: "wrapped", Kind: "text", Text: strings.Repeat("中英文 mixed text ", 8) + source}}},
-				}
-			})
+			configureChat(t, core, chatEndpoint(t, func(string) string { return "已查看。" }))
+			sendTurn(t, core, sessionID, "local/assistant", source)
+			sendTurn(t, core, sessionID, "local/assistant", strings.Repeat("中英文 mixed text ", 8)+source)
+			if err := core.Close(); err != nil {
+				t.Fatal(err)
+			}
 			app := startApp(t, binary, artifacts, "reference-layout", data,
 				"--local", "--appearance", appearance, "--language", "zh-CN", "--width", "900", "--height", "600")
 			app.act("back-to-conversations", "press", "")

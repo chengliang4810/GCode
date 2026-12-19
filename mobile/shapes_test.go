@@ -98,7 +98,7 @@ func TestRenderShapes(t *testing.T) {
 								Blocks: []contracts.Block{
 									{ID: "r1", Kind: "reasoning", Text: "先看工作目录里有什么。\n再跑一遍清单脚本。"},
 									{ID: "c1", Kind: "tool", Tool: &contracts.ToolCall{
-										ID: "tool1", Kind: contracts.ToolDirectory, Path: "/srv/books",
+										ID: "tool1", Kind: contracts.ToolReadFile, Path: "/srv/books/books.py",
 										Summary: "books.py, 3 books in the list", Status: "completed",
 									}},
 									{ID: "c2", Kind: "tool", Tool: &contracts.ToolCall{

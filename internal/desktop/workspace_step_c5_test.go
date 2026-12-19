@@ -44,10 +44,10 @@ func TestDraggingASecondBrowserTabOutOpensTheWorkspaceLeaf(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
 			a.sidebar, a.right, a.files = false, true, false
 			a.panelOpened = [3]uint64{1, 2, 3}
-			a.selectSession("chat-0")
+			a.selectSession(a.state.Sessions[0].ID)
 			tc.open(t, a)
 			if !a.workspace.HoldsTab("browser", "browser-1") || !a.workspace.HoldsTab("browser", "browser-2") {
 				t.Fatalf("fixture right tabs = %+v, want browser-1 and browser-2", workspaceTabs(a.workspace))
@@ -112,13 +112,14 @@ func TestDraggingASecondBrowserTabOutOpensTheWorkspaceLeaf(t *testing.T) {
 // write is left behind (sections 7, 9, 11 and 15.1).
 func TestRefusedTerminalWorkspaceDropRestoresFocusAndPanels(t *testing.T) {
 	t.Run("focusing the holding terminal leaf", func(t *testing.T) {
-		a := testApp(t, "default")
+		a := testApp(t)
+		terminalID := addDesktopTerminal(t, a)
 		a.sidebar, a.right, a.files = false, false, false
 		a.panelOpened = [3]uint64{1, 2, 3}
-		a.selectSession("chat-0")
+		a.selectSession(a.state.Sessions[0].ID)
 		tt := ui.NewTester(a.View, 1600, 900)
 		tt.Frame()
-		terminalLeaf, ok := a.openTerminalPane(a.paneRegion().active, worklayout.SideRight, "terminal-1")
+		terminalLeaf, ok := a.openTerminalPane(a.paneRegion().active, worklayout.SideRight, terminalID)
 		if !ok {
 			t.Fatal("terminal leaf did not open")
 		}
@@ -128,7 +129,7 @@ func TestRefusedTerminalWorkspaceDropRestoresFocusAndPanels(t *testing.T) {
 		// The terminal leaf keeps naming its terminal, but no workspace holds
 		// the tab any more, so the drop takes the snapshot-reopen path and is
 		// refused by the terminal's uniqueness rule.
-		if !a.leafWorkspaces[terminalLeaf].DetachTab("terminal", "terminal-1") {
+		if !a.leafWorkspaces[terminalLeaf].DetachTab("terminal", terminalID) {
 			t.Fatal("fixture did not detach the terminal leaf's tab")
 		}
 		tt.Frame()
@@ -138,8 +139,8 @@ func TestRefusedTerminalWorkspaceDropRestoresFocusAndPanels(t *testing.T) {
 		}
 		beforePanels := a.capturePaneShellPanels()
 		beforeUndo := len(a.paneUndo)
-		beforeSaved, beforeHadSaved := a.savedPaneLayout("fieldnotes")
-		if leaf, ok := a.openWorkspacePane(beforeActive, worklayout.SideRight, workbench.TabRef{Kind: "terminal", ID: "terminal-1"}); ok || leaf != "" {
+		beforeSaved, beforeHadSaved := a.savedPaneLayout(a.projectID)
+		if leaf, ok := a.openWorkspacePane(beforeActive, worklayout.SideRight, workbench.TabRef{Kind: "terminal", ID: terminalID}); ok || leaf != "" {
 			t.Fatalf("the refused terminal drop opened leaf %q", leaf)
 		}
 		if a.paneRegion().active != beforeActive {
@@ -157,22 +158,23 @@ func TestRefusedTerminalWorkspaceDropRestoresFocusAndPanels(t *testing.T) {
 		if len(a.paneUndo) != beforeUndo {
 			t.Fatalf("the refused drop left %d undo steps, want %d", len(a.paneUndo), beforeUndo)
 		}
-		saved, hadSaved := a.savedPaneLayout("fieldnotes")
+		saved, hadSaved := a.savedPaneLayout(a.projectID)
 		if hadSaved != beforeHadSaved || !reflect.DeepEqual(saved, beforeSaved) {
 			t.Fatalf("the refused drop changed the saved layout: %+v (saved=%v), want %+v (saved=%v)", saved, hadSaved, beforeSaved, beforeHadSaved)
 		}
 	})
 
 	t.Run("opening the right panel for the holding workspace", func(t *testing.T) {
-		a := testApp(t, "default")
+		a := testApp(t)
+		terminalID := addDesktopTerminal(t, a)
 		a.sidebar, a.right, a.files = false, false, false
 		a.panelOpened = [3]uint64{1, 2, 3}
-		a.selectSession("chat-0")
+		a.selectSession(a.state.Sessions[0].ID)
 		tt := ui.NewTester(a.View, 1600, 900)
 		tt.Frame()
 		a.workspace.OpenSurface("terminal")
 		tt.Frame()
-		if !a.workspace.ShowsTerminal("terminal-1") {
+		if !a.workspace.ShowsTerminal(terminalID) {
 			t.Fatal("fixture right workspace did not open the terminal")
 		}
 		// Opening a surface shows the right panel; close it again so the drop
@@ -185,8 +187,8 @@ func TestRefusedTerminalWorkspaceDropRestoresFocusAndPanels(t *testing.T) {
 			t.Fatal("fixture right panel was already open")
 		}
 		beforeUndo := len(a.paneUndo)
-		beforeSaved, beforeHadSaved := a.savedPaneLayout("fieldnotes")
-		if leaf, ok := a.openWorkspacePane(beforeActive, worklayout.SideRight, workbench.TabRef{Kind: "terminal", ID: "terminal-1"}); ok || leaf != "" {
+		beforeSaved, beforeHadSaved := a.savedPaneLayout(a.projectID)
+		if leaf, ok := a.openWorkspacePane(beforeActive, worklayout.SideRight, workbench.TabRef{Kind: "terminal", ID: terminalID}); ok || leaf != "" {
 			t.Fatalf("the refused terminal drop opened leaf %q", leaf)
 		}
 		if a.paneRegion().active != beforeActive {
@@ -204,13 +206,13 @@ func TestRefusedTerminalWorkspaceDropRestoresFocusAndPanels(t *testing.T) {
 		if len(a.leafWorkspaces) != 0 {
 			t.Fatalf("the refused drop kept leaf workbenches: %+v", a.leafWorkspaces)
 		}
-		if !a.workspace.HoldsTab("terminal", "terminal-1") || !a.workspace.ShowsTerminal("terminal-1") {
+		if !a.workspace.HoldsTab("terminal", terminalID) || !a.workspace.ShowsTerminal(terminalID) {
 			t.Fatalf("the refused transfer dropped the right workspace's terminal: tabs=%+v", workspaceTabs(a.workspace))
 		}
 		if len(a.paneUndo) != beforeUndo {
 			t.Fatalf("the refused drop left %d undo steps, want %d", len(a.paneUndo), beforeUndo)
 		}
-		saved, hadSaved := a.savedPaneLayout("fieldnotes")
+		saved, hadSaved := a.savedPaneLayout(a.projectID)
 		if hadSaved != beforeHadSaved || !reflect.DeepEqual(saved, beforeSaved) {
 			t.Fatalf("the refused drop changed the saved layout: %+v (saved=%v), want %+v (saved=%v)", saved, hadSaved, beforeSaved, beforeHadSaved)
 		}

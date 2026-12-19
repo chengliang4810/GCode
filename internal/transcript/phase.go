@@ -72,7 +72,7 @@ func turnPhaseActivity(messages []contracts.Message, turnID string) (contracts.B
 			}
 			if block.Tool != nil {
 				switch block.Tool.Category() {
-				case contracts.ToolEditFile, contracts.ToolWriteFile, contracts.ToolApplyPatch:
+				case contracts.ToolEditFile, contracts.ToolWriteFile:
 					if block.Tool.Path != "" {
 						paths[block.Tool.Path] = true
 					}
@@ -104,7 +104,7 @@ func toolPhaseText(tool *contracts.ToolCall, edited int, root string, translate 
 			target = relative
 		}
 		return fmt.Sprintf(translate("Reading %s"), phaseTarget(target))
-	case contracts.ToolEditFile, contracts.ToolWriteFile, contracts.ToolApplyPatch:
+	case contracts.ToolEditFile, contracts.ToolWriteFile:
 		return fmt.Sprintf(translate("Editing %d files"), edited)
 	default:
 		label, detail, _, known := Title(contracts.Block{Tool: tool})
@@ -145,7 +145,7 @@ func editedFileCount(turn []contracts.Block) int {
 			continue
 		}
 		switch block.Tool.Category() {
-		case contracts.ToolEditFile, contracts.ToolWriteFile, contracts.ToolApplyPatch:
+		case contracts.ToolEditFile, contracts.ToolWriteFile:
 			if block.Tool.Path != "" {
 				paths[block.Tool.Path] = true
 			}

@@ -18,9 +18,9 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 )
 
-func activityFixture() contracts.Message {
+func activityMessage(a *App) contracts.Message {
 	bad, good := 1, 0
-	return contracts.Message{ID: "audit-turn", SessionID: "chat-0", TurnID: "audit-run", Role: "assistant", DurationMS: 147000, CreatedAt: time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC), Blocks: []contracts.Block{
+	return contracts.Message{ID: "audit-turn", SessionID: a.state.Sessions[0].ID, TurnID: "audit-run", Role: "assistant", DurationMS: 147000, CreatedAt: time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC), Blocks: []contracts.Block{
 		{ID: "thought-1", Kind: "reasoning", Text: "I’ll read the layout contract, then run the regression check.\n\n**Keep the existing geometry.** The sidebar width and editor focus should survive the change."},
 		{ID: "read", Kind: "tool", Tool: &contracts.ToolCall{ID: "read", Kind: contracts.ToolReadFile, Path: "README.md", Status: "completed", Output: "# Fieldnotes\nA native desktop workspace.", ReadLines: 80}},
 		{ID: "run-failed", Kind: "tool", Tool: &contracts.ToolCall{ID: "run-failed", Kind: contracts.ToolExec, Command: "go test ./internal/layout -run TestPanelGeometry -count=1", Status: "failed", ExitCode: &bad, IsError: true, Output: "--- FAIL: TestPanelGeometry\n    layout_test.go:42: sidebar width changed\nFAIL"}},
@@ -40,6 +40,7 @@ func transcriptTester(t *testing.T, a *App, message *contracts.Message, width, h
 func transcriptTesterWithUpdates(t *testing.T, a *App, message *contracts.Message, width, height int, dark bool) (*ui.Tester, func()) {
 	t.Helper()
 	a.palette = design.Palette(a.state.Settings.Appearance.ThemeID, dark)
+	a.state.Settings.Appearance.ThinkingDisplay = "collapsed"
 	updates := ui.NewSignal(0)
 	var ctx *ui.Context
 	tt := ui.NewTester(func() {
@@ -69,11 +70,11 @@ func transcriptTesterWithUpdates(t *testing.T, a *App, message *contracts.Messag
 }
 
 func TestTranscriptNativeDisclosureAndFixedTreeGeometry(t *testing.T) {
-	a := testApp(t, "default")
-	m := activityFixture()
+	a := testApp(t)
+	m := activityMessage(a)
 	tt := transcriptTester(t, a, &m, 760, 900, false)
 	summary := contracts.SummarizeActivity(m.Blocks[:len(m.Blocks)-1]).Label()
-	if tt.HasText("Run") || tt.HasText("Thought process: I’ll read the layout contract, then run the regression check.") {
+	if tt.HasText("Run") || tt.HasText("I’ll read the layout contract") {
 		t.Fatal("settled work starts expanded")
 	}
 	header, ok := tt.Find("Activity: " + summary)
@@ -83,7 +84,7 @@ func TestTranscriptNativeDisclosureAndFixedTreeGeometry(t *testing.T) {
 	if err := tt.Click("Activity: " + summary); err != nil {
 		t.Fatal(err)
 	}
-	for _, label := range []string{"Thought process: I’ll read the layout contract, then run the regression check.", "Read", "Run", "Edit", "Write", "README.md", "layout.go", "layout_test.go"} {
+	for _, label := range []string{"Thought process", "Read", "Run", "Edit", "Write", "README.md", "layout.go", "layout_test.go"} {
 		if !tt.HasText(label) {
 			t.Fatalf("missing activity %q: %v", label, tt.Texts())
 		}
@@ -104,9 +105,8 @@ func TestTranscriptNativeDisclosureAndFixedTreeGeometry(t *testing.T) {
 	if !labelOK || !badgeOK || readLabel.X-header.X != activityGutter+activityTextGap || readBadge.X < readLabel.X+readLabel.W {
 		t.Fatalf("read label starts at %v, badge at %v: want the shared tree gutter before the file name", readLabel.X-header.X, readBadge.X)
 	}
-	// A settled thought names its first line, so the row can be found by what
-	// it says; a thought still streaming names its block instead.
-	if err := tt.Click("Thought process: I’ll read the layout contract, then run the regression check."); err != nil {
+
+	if err := clickAccessible(tt, ui.RoleDisclosure, "Thought process"); err != nil {
 		t.Fatal(err)
 	}
 	if !tt.HasText("I’ll read the layout contract") || !tt.HasText("Keep the existing geometry.") {
@@ -132,8 +132,8 @@ func TestTranscriptNativeDisclosureAndFixedTreeGeometry(t *testing.T) {
 func TestTranscriptItemDisclosureAppearsOnHoverWithoutMovingText(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprint(dark), func(t *testing.T) {
-			a := testApp(t, "default")
-			m := activityFixture()
+			a := testApp(t)
+			m := activityMessage(a)
 			a.rememberActivityFold(m.ID+":activity:"+m.Blocks[0].ID, true)
 			tt := transcriptTester(t, a, &m, 600, 700, dark)
 			command := m.Blocks[6].Tool.Command
@@ -191,10 +191,10 @@ func TestTranscriptContentLeftAlignment(t *testing.T) {
 		{name: "compact-side-dark", width: 360, padding: 16, dark: true, compact: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
 			a.palette = design.Palette("gcode", tc.dark)
 			a.state.Settings.General.CompactMode = tc.compact
-			message := activityFixture()
+			message := activityMessage(a)
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				c.DisableAnimations()
@@ -222,19 +222,19 @@ func TestTranscriptContentLeftAlignment(t *testing.T) {
 }
 
 func TestTranscriptExplicitFoldSurvivesStreamingAndVirtualRecreation(t *testing.T) {
-	a := testApp(t, "default")
-	m := activityFixture()
+	a := testApp(t)
+	m := activityMessage(a)
 	m.Blocks = m.Blocks[:1]
 	m.Streaming = true
 	tt, update := transcriptTesterWithUpdates(t, a, &m, 760, 700, true)
-	if _, exists := tt.Find("Thought process: I’ll read the layout contract, then run the regression check."); exists {
+	if _, exists := tt.AccessByRole(ui.RoleDisclosure, "Thought process"); exists {
 		t.Fatal("live activity group opened without user input")
 	}
 	summary := contracts.SummarizeActivity(m.Blocks).Label()
 	if err := tt.Click("Activity: " + summary); err != nil {
 		t.Fatal(err)
 	}
-	if _, exists := tt.Find("Thought process: I’ll read the layout contract, then run the regression check."); !exists {
+	if _, exists := tt.AccessByRole(ui.RoleDisclosure, "Thought process"); !exists {
 		t.Fatal("manual expansion did not show live activity")
 	}
 	if err := tt.Click("Activity: " + summary); err != nil {
@@ -252,7 +252,7 @@ func TestTranscriptExplicitFoldSurvivesStreamingAndVirtualRecreation(t *testing.
 		t.Fatal(err)
 	}
 	tt, update = transcriptTesterWithUpdates(t, a, &m, 760, 700, true)
-	if _, exists := tt.Find("Thought process: I’ll read the layout contract, then run the regression check."); !exists {
+	if _, exists := tt.AccessByRole(ui.RoleDisclosure, "Thought process"); !exists {
 		t.Fatal("virtual row recreation lost manual expansion")
 	}
 	m.Streaming = false
@@ -266,15 +266,15 @@ func TestTranscriptExplicitFoldSurvivesStreamingAndVirtualRecreation(t *testing.
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText(preview) {
-		t.Fatal("settled activity group did not stay open after manual expansion")
+	if _, visible := tt.AccessByRole(ui.RoleDisclosure, "Thought process"); !visible || tt.HasText(preview) {
+		t.Fatal("settled activity did not reopen with a collapsed reasoning row")
 	}
 }
 
 func TestTranscriptCompactNarrationAndWorkedDuration(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.state.Settings.General.CompactMode = true
-	m := activityFixture()
+	m := activityMessage(a)
 	m.Blocks = append(m.Blocks[:2], append([]contracts.Block{{ID: "note", Kind: "text", Text: "I found the layout contract."}}, m.Blocks[2:]...)...)
 	tt, update := transcriptTesterWithUpdates(t, a, &m, 760, 900, false)
 	if !tt.HasText("Worked for 2m 27s") || tt.HasText("I found the layout contract.") || !tt.HasText("The sidebar keeps") {
@@ -307,8 +307,8 @@ func countExactLabels(labels []string, s string) int {
 }
 
 func TestTranscriptActivitySummaryTipOnlyWhereTheHeaderHidesCounts(t *testing.T) {
-	a := testApp(t, "default")
-	m := activityFixture()
+	a := testApp(t)
+	m := activityMessage(a)
 	tt := transcriptTester(t, a, &m, 760, 900, false)
 	summary := contracts.SummarizeActivity(m.Blocks[:len(m.Blocks)-1]).Label()
 	header, ok := tt.Find("Activity: " + summary)
@@ -321,9 +321,9 @@ func TestTranscriptActivitySummaryTipOnlyWhereTheHeaderHidesCounts(t *testing.T)
 		t.Fatalf("normal header shows its summary %d times, want only the row: %v", count, tt.Texts())
 	}
 
-	compact := testApp(t, "default")
+	compact := testApp(t)
 	compact.state.Settings.General.CompactMode = true
-	message := activityFixture()
+	message := activityMessage(a)
 	tt = transcriptTester(t, compact, &message, 760, 900, false)
 	summary = contracts.SummarizeActivity(message.Blocks[:len(message.Blocks)-1]).Label()
 	title := compact.workedFor(message.DurationMS)
@@ -355,17 +355,18 @@ func TestTranscriptWorkingStatusReplacesNewestGroupSummary(t *testing.T) {
 		for _, compact := range []bool{false, true} {
 			for _, width := range []int{360, 760} {
 				t.Run(fmt.Sprintf("dark-%t-compact-%t-width-%d", dark, compact, width), func(t *testing.T) {
-					a := testApp(t, "default")
+					a := testApp(t)
+					firstID := a.state.Sessions[0].ID
 					a.state.Settings.General.CompactMode = compact
 					a.state.Settings.Appearance.ReduceMotion = true
 					started := time.Date(2026, 11, 27, 8, 0, 0, 0, time.UTC)
 					a.now = func() time.Time { return started.Add(17 * time.Second) }
 					for i := range a.state.Sessions {
-						if a.state.Sessions[i].ID == "chat-0" {
+						if a.state.Sessions[i].ID == firstID {
 							a.state.Sessions[i].Status = contracts.Working
 						}
 					}
-					m := activityFixture()
+					m := activityMessage(a)
 					m.Streaming = true
 					m.Blocks = []contracts.Block{m.Blocks[0], m.Blocks[1]}
 					a.state.Runs = []contracts.Run{{ID: m.TurnID, SessionID: m.SessionID, Status: runStatusRunning, StartedAt: started}}
@@ -460,7 +461,7 @@ func TestTranscriptWorkingStatusReplacesNewestGroupSummary(t *testing.T) {
 func TestTranscriptCommandDescriptionAndExactDetails(t *testing.T) {
 	for _, status := range []string{"running", "completed", "failed", "interrupted"} {
 		t.Run(status, func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
 			tool := &contracts.ToolCall{ID: "command", Kind: contracts.ToolExec, Name: "Bash",
 				Summary: "Check flush callers", Command: "git grep -n flush", Status: status,
 				Args:   `{"command":"git grep -n flush","description":"Check flush callers"}`,
@@ -487,13 +488,14 @@ func TestTranscriptCommandDescriptionAndExactDetails(t *testing.T) {
 }
 
 func TestTranscriptWorkingStatusMovesToNewestGroup(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
 	for i := range a.state.Sessions {
-		if a.state.Sessions[i].ID == "chat-0" {
+		if a.state.Sessions[i].ID == firstID {
 			a.state.Sessions[i].Status = contracts.Working
 		}
 	}
-	m := activityFixture()
+	m := activityMessage(a)
 	m.Streaming = true
 	m.Blocks = []contracts.Block{
 		m.Blocks[0], {ID: "note", Kind: "text", Text: "Inspecting callers next."},
@@ -516,24 +518,24 @@ func TestTranscriptWorkingStatusMovesToNewestGroup(t *testing.T) {
 }
 
 func TestTranscriptCompactLiveNeverAutoOpensThought(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.state.Settings.General.CompactMode = true
 	a.state.Settings.General.AutoExpandToolGroups = true
-	m := activityFixture()
+	m := activityMessage(a)
 	m.Blocks = m.Blocks[:1]
 	m.Streaming = true
 	tt := transcriptTester(t, a, &m, 760, 700, false)
 	summary := contracts.SummarizeActivity(m.Blocks).Label()
-	if _, exists := tt.Find("Thought process: I’ll read the layout contract, then run the regression check."); exists {
+	if _, exists := tt.AccessByRole(ui.RoleDisclosure, "Thought process"); exists {
 		t.Fatal("compact group automatically opened")
 	}
 	if err := tt.Click("Activity: " + summary); err != nil {
 		t.Fatal(err)
 	}
-	if _, exists := tt.Find("Activity detail"); !tt.HasText("Thought process: I’ll read the layout contract, then run the regression check.") || exists {
+	if _, exists := tt.Find("Activity detail"); !tt.HasText("Thought process") || exists {
 		t.Fatal("compact live thought automatically opened its detail")
 	}
-	if err := tt.Click("Thought process: I’ll read the layout contract, then run the regression check."); err != nil {
+	if err := clickAccessible(tt, ui.RoleDisclosure, "Thought process"); err != nil {
 		t.Fatal(err)
 	}
 	if !tt.HasText("I’ll read the layout contract") {
@@ -543,14 +545,14 @@ func TestTranscriptCompactLiveNeverAutoOpensThought(t *testing.T) {
 
 func TestTranscriptAutoExpandToolGroups(t *testing.T) {
 	for _, manual := range []bool{false, true} {
-		a := testApp(t, "default")
+		a := testApp(t)
 		a.state.Settings.General.AutoExpandToolGroups = true
-		m := activityFixture()
+		m := activityMessage(a)
 		m.Blocks = m.Blocks[:1]
 		m.Streaming = true
 		tt, update := transcriptTesterWithUpdates(t, a, &m, 760, 700, false)
-		const liveRow = "Thought process: I’ll read the layout contract, then run the regression check."
-		if _, found := tt.Find(liveRow); !found {
+		const liveRow = "Thought process"
+		if _, found := tt.AccessByRole(ui.RoleDisclosure, liveRow); !found {
 			t.Fatal("enabled setting did not open the current group")
 		}
 		if manual {
@@ -558,7 +560,7 @@ func TestTranscriptAutoExpandToolGroups(t *testing.T) {
 			if err := tt.Click(header); err != nil {
 				t.Fatal(err)
 			}
-			if _, found := tt.Find(liveRow); found {
+			if _, found := tt.AccessByRole(ui.RoleDisclosure, liveRow); found {
 				t.Fatal("automatic expansion overrode manual close")
 			}
 			if err := tt.Click(header); err != nil {
@@ -567,15 +569,16 @@ func TestTranscriptAutoExpandToolGroups(t *testing.T) {
 		}
 		m.Streaming = false
 		update()
-		if shown := tt.HasText(reasoningPreview(m.Blocks[0].Text, false)); shown != manual {
+		if _, shown := tt.AccessByRole(ui.RoleDisclosure, "Thought process"); shown != manual {
 			t.Fatalf("settled group visible = %t, manually opened = %t", shown, manual)
 		}
 	}
 }
 
 func TestTranscriptFileBadgeOpensNativeEditorWithoutTogglingRow(t *testing.T) {
-	a := testApp(t, "default")
-	m := activityFixture()
+	a := fileProjectApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
+	m := activityMessage(a)
 	groupID := m.ID + ":activity:" + m.Blocks[0].ID
 	a.rememberActivityFold(groupID, true)
 	tt := transcriptTester(t, a, &m, 760, 900, false)
@@ -593,8 +596,9 @@ func TestTranscriptFileBadgeOpensNativeEditorWithoutTogglingRow(t *testing.T) {
 // A read names the file it opened and how much of it it returned; it never
 // expands into the file's text, and the file name opens the tab instead.
 func TestTranscriptReadRowStaysFlatAndSummarizesItsLines(t *testing.T) {
-	a := testApp(t, "default")
-	m := activityFixture()
+	a := fileProjectApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
+	m := activityMessage(a)
 	groupID := m.ID + ":activity:" + m.Blocks[0].ID
 	a.rememberActivityFold(groupID, true)
 	tt := transcriptTester(t, a, &m, 760, 900, false)
@@ -631,8 +635,8 @@ func TestTranscriptReadRowStaysFlatAndSummarizesItsLines(t *testing.T) {
 // A read whose file is not in the index still opens the file through the
 // source conversation, which is how remote and outside-project paths work.
 func TestTranscriptReadRowOpensLinkedFileOutsideTheIndex(t *testing.T) {
-	a := testApp(t, "default")
-	m := activityFixture()
+	a := testApp(t)
+	m := activityMessage(a)
 	m.Blocks[1].Tool.Path = "docs/absent-from-index.md"
 	m.Blocks[1].Tool.ReadLines = 3
 	groupID := m.ID + ":activity:" + m.Blocks[0].ID
@@ -650,8 +654,8 @@ func TestTranscriptReadRowOpensLinkedFileOutsideTheIndex(t *testing.T) {
 }
 
 func TestTranscriptCopyContainsReplyOnlyAndNoDefaultRetry(t *testing.T) {
-	a := testApp(t, "default")
-	m := activityFixture()
+	a := testApp(t)
+	m := activityMessage(a)
 	tt := transcriptTester(t, a, &m, 760, 900, false)
 	if tt.HasText("Retry response") {
 		t.Fatal("completed source footer has no retry action")
@@ -665,11 +669,14 @@ func TestTranscriptCopyContainsReplyOnlyAndNoDefaultRetry(t *testing.T) {
 }
 
 func TestTranscriptSubagentOpensSideTabAndPreservesCentralDraft(t *testing.T) {
-	a := testApp(t, "transcript")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	a.selectSession(firstID)
 	a.draft = "Keep this central draft"
-	a.state.Messages["chat-0"] = []contracts.Message{{ID: "parent", SessionID: "chat-0", Role: "assistant", Blocks: []contracts.Block{
-		{ID: "child", Kind: "subagent", Subagent: &contracts.Subagent{ID: "child", SessionID: "showcase-agent", Name: "Schema reviewer", Task: "Check the schema fields", Status: "completed"}},
+	child := createSideSession(t, a)
+	a.state.Messages[child.ID] = []contracts.Message{{ID: "review", SessionID: child.ID, Role: "assistant", Blocks: []contracts.Block{{ID: "review-text", Kind: "text", Text: "The schema version is 1."}}}}
+	a.state.Messages[firstID] = []contracts.Message{{ID: "parent", SessionID: firstID, Role: "assistant", Blocks: []contracts.Block{
+		{ID: "child", Kind: "subagent", Subagent: &contracts.Subagent{ID: "child", SessionID: child.ID, Name: "Schema reviewer", Task: "Check the schema fields", Status: "completed"}},
 		{ID: "final", Kind: "text", Text: "The independent review is complete."},
 	}}}
 	a.workspace.Update(a.state)
@@ -678,24 +685,25 @@ func TestTranscriptSubagentOpensSideTabAndPreservesCentralDraft(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Advance(300 * time.Millisecond)
-	if a.sessionID != "chat-0" || a.draft != "Keep this central draft" || a.workspace.ActiveKind() != "session" {
+	if a.sessionID != firstID || a.draft != "Keep this central draft" || a.workspace.ActiveKind() != "session" {
 		t.Fatal("agent link replaced the central conversation or draft")
 	}
-	if !tt.HasText("The fixture uses schemaVersion 1") {
+	if !tt.HasText("The schema version is 1.") {
 		t.Fatal("side tab did not render the actual child transcript")
 	}
 }
 
 func TestTranscriptSideFoldDoesNotChangeCentralFold(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
-	m := activityFixture()
-	a.state.Messages["chat-0"] = []contracts.Message{m}
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	a.selectSession(firstID)
+	m := activityMessage(a)
+	a.state.Messages[firstID] = []contracts.Message{m}
 	a.workspace.Update(a.state)
 	mainID := m.ID + ":activity:" + m.Blocks[0].ID
-	sideID := "side:chat-0:" + mainID
+	sideID := "side:" + firstID + ":" + mainID
 	a.rememberActivityFold(mainID, true)
-	a.workspace.OpenSession("chat-0")
+	a.workspace.OpenSession(firstID)
 	tt := ui.NewTester(a.View, 1600, 1000)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	count := func() int {
@@ -746,8 +754,8 @@ func TestTranscriptSideFoldDoesNotChangeCentralFold(t *testing.T) {
 func TestTranscriptAllThemesKeepGeometryAndFailureTint(t *testing.T) {
 	for _, variant := range design.Themes() {
 		t.Run(variant.ID, func(t *testing.T) {
-			a := testApp(t, "default")
-			m := activityFixture()
+			a := testApp(t)
+			m := activityMessage(a)
 			a.state.Settings.Appearance.ThemeID = variant.ID
 			a.rememberActivityFold(m.ID+":activity:"+m.Blocks[0].ID, true)
 			tt := transcriptTester(t, a, &m, 760, 900, variant.Appearance == "dark")
@@ -778,8 +786,8 @@ func TestTranscriptAllThemesKeepGeometryAndFailureTint(t *testing.T) {
 func absByte(a, b byte) int { return max(int(a)-int(b), int(b)-int(a)) }
 
 func TestTranscriptTreeRailHasNoDoubleAlphaSeams(t *testing.T) {
-	a := testApp(t, "default")
-	m := activityFixture()
+	a := testApp(t)
+	m := activityMessage(a)
 	a.rememberActivityFold(m.ID+":activity:"+m.Blocks[0].ID, true)
 	tt := transcriptTester(t, a, &m, 760, 900, false)
 	image := tt.Image()
@@ -802,8 +810,8 @@ func TestTranscriptTreeRailHasNoDoubleAlphaSeams(t *testing.T) {
 }
 
 func TestTranscriptOutputSelectionSpansNativeLines(t *testing.T) {
-	a := testApp(t, "default")
-	m := activityFixture()
+	a := testApp(t)
+	m := activityMessage(a)
 	groupID := m.ID + ":activity:" + m.Blocks[0].ID
 	a.rememberActivityFold(groupID, true)
 	a.rememberActivityFold(groupID+":run-failed", true)
@@ -828,8 +836,8 @@ func TestTranscriptOutputSelectionSpansNativeLines(t *testing.T) {
 func TestTranscriptLogicalGeometryAtDesktopScales(t *testing.T) {
 	for _, scale := range []float32{1, 1.25, 1.5, 2} {
 		t.Run(fmt.Sprint(scale), func(t *testing.T) {
-			a := testApp(t, "default")
-			m := activityFixture()
+			a := testApp(t)
+			m := activityMessage(a)
 			a.rememberActivityFold(m.ID+":activity:"+m.Blocks[0].ID, true)
 			tt := transcriptTester(t, a, &m, 600, 800, false)
 			tt.SetScale(scale)
@@ -853,9 +861,9 @@ func TestTranscriptLogicalGeometryAtDesktopScales(t *testing.T) {
 }
 
 func TestTranscriptOfficialFoldHonorsReducedMotionAndParks(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.palette = design.Palette("gcode", false)
-	m := activityFixture()
+	m := activityMessage(a)
 	builds, paints := 0, 0
 	tt := ui.NewTester(func() {
 		c := ui.Current()
@@ -916,8 +924,8 @@ func TestTranscriptRenderEvidence(t *testing.T) {
 	}
 	for _, dark := range []bool{false, true} {
 		for _, state := range []string{"collapsed", "expanded", "details", "compact", "live"} {
-			a := testApp(t, "default")
-			m := activityFixture()
+			a := testApp(t)
+			m := activityMessage(a)
 			groupID := m.ID + ":activity:" + m.Blocks[0].ID
 			if state == "expanded" || state == "details" {
 				a.rememberActivityFold(groupID, true)
@@ -947,7 +955,7 @@ func TestTranscriptRenderEvidence(t *testing.T) {
 				t.Fatal(err)
 			}
 			if state == "expanded" || state == "collapsed" {
-				a.selectSession("chat-0")
+				a.selectSession(a.state.Sessions[0].ID)
 				a.state.Messages["chat-0"] = []contracts.Message{
 					{ID: "audit-user", SessionID: "chat-0", Role: "user", Blocks: []contracts.Block{{ID: "audit-prompt", Kind: "text", Text: "Keep the sidebar width after resizing and verify the panel layout."}}}, m,
 				}
@@ -1018,7 +1026,7 @@ func TestTranscriptCopyFeedback(t *testing.T) {
 
 // 活动行的读屏名字说明它做了什么；块编号是数据标识，不念给用户。
 func TestActivityRowsNeverReadOutBlockIDs(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	const token = "151080446adf002f0ee65942"
 	m := contracts.Message{ID: "identifiers", Role: "assistant", Streaming: true, Blocks: []contracts.Block{
 		{ID: "thought-" + token, Kind: "reasoning", Text: "Checking the layout"},

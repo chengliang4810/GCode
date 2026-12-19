@@ -17,3 +17,26 @@ type GitHistoryResult struct {
 	Commits    []Commit `json:"commits"`
 	Truncated  bool     `json:"truncated"`
 }
+
+type GitCommitService interface {
+	GitStatus(context.Context, GitHistoryRequest) (GitStatus, error)
+	CommitGit(context.Context, GitCommitRequest) (GitCommitResult, error)
+}
+
+type GitStatus struct {
+	Branch   string   `json:"branch"`
+	Revision string   `json:"revision"`
+	Staged   []string `json:"staged"`
+	Unstaged []string `json:"unstaged"`
+}
+
+type GitCommitRequest struct {
+	Scope      GitHistoryRequest `json:"scope"`
+	Revision   string            `json:"revision"`
+	Message    string            `json:"message"`
+	IncludeAll bool              `json:"includeAll"`
+}
+
+type GitCommitResult struct {
+	SHA string `json:"sha"`
+}

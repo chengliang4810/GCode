@@ -15,7 +15,6 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
-	"gcode/internal/storage"
 )
 
 func TestWorktreeDataDirectoryRealGitAndRestart(t *testing.T) {
@@ -23,22 +22,14 @@ func TestWorktreeDataDirectoryRealGitAndRestart(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if requests.Add(1) == 1 {
-			subagentWireCall(w, model.Chat, "Write", `{"file_path":"engine-cwd.txt","content":"written in selected checkout"}`)
+			subagentWireCall(w, model.Chat, "write", `{"path":"engine-cwd.txt","content":"written in selected checkout"}`)
 			return
 		}
 		goalResponse(w, model.Chat, "Done", nil, true)
 	}))
 	t.Cleanup(server.Close)
 	home := t.TempDir()
-	store, err := storage.Open(storage.Options{Home: home})
-	if err != nil {
-		t.Fatal(err)
-	}
-	core, err := openExecutionFixture(t, Options{Storage: store})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = core.Close() })
+	core := openRetentionHost(t, home, false)
 	saveModelCheckConfig(t, core, modelCheckConfig(model.Chat, server.URL))
 	if err := core.Execute(context.Background(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
 		t.Fatal(err)
@@ -49,6 +40,7 @@ func TestWorktreeDataDirectoryRealGitAndRestart(t *testing.T) {
 		t.Fatalf("project Git detection failed: %+v", project)
 	}
 	settings := before.Settings
+	settings.General.ThreadNamingModel = "first-message"
 	settings.General.WorktreeBranchPrefix = "worktree/task"
 	if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
 		t.Fatal(err)
@@ -73,7 +65,7 @@ func TestWorktreeDataDirectoryRealGitAndRestart(t *testing.T) {
 	<-view
 	after := waitIdle(t, core, summary.Sessions[0].ID)
 	session := after.Sessions[0]
-	if filepath.Dir(session.CWD) != filepath.Join(store.Directory(), "worktrees", filepath.Base(repository)) || session.CWD == repository ||
+	if filepath.Dir(session.CWD) != filepath.Join(core.storage.Directory(), "worktrees", filepath.Base(repository)) || session.CWD == repository ||
 		session.Branch != "worktree/task/"+filepath.Base(session.CWD) || session.WorktreeID == "" || session.SourceContext == nil ||
 		session.SourceContext.CWD != session.CWD || session.SourceContext.CheckoutID != session.WorktreeID {
 		t.Fatalf("checkout selection did not reach session execution: %+v", session)
@@ -107,15 +99,7 @@ func TestWorktreeDataDirectoryRealGitAndRestart(t *testing.T) {
 	if err := core.Close(); err != nil {
 		t.Fatal(err)
 	}
-	store, err = storage.Open(storage.Options{Home: home})
-	if err != nil {
-		t.Fatal(err)
-	}
-	reopened, err := openExecutionFixture(t, Options{Storage: store})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = reopened.Close() })
+	reopened := openRetentionHost(t, home, false)
 	restored, _ := reopened.Snapshot(context.Background())
 	if restored.Sessions[0].CWD != session.CWD || restored.Sessions[0].WorktreeID != session.WorktreeID ||
 		restored.Sessions[0].SourceContext.HeadSHA != session.SourceContext.HeadSHA {

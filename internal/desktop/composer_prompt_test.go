@@ -2,6 +2,8 @@ package desktop
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -32,7 +34,7 @@ func promptTester(t *testing.T, a *App, width float32, sends, stops *int) *ui.Te
 }
 
 func TestComposerPromptPickerKeyboardAndDismissal(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	sends, stops := 0, 0
 	tt := promptTester(t, a, 600, &sends, &stops)
 	if err := tt.Click("Draft"); err != nil {
@@ -68,7 +70,7 @@ func TestComposerPromptPickerKeyboardAndDismissal(t *testing.T) {
 }
 
 func TestComposerPromptBuiltinLabelsFollowLanguage(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.state.Settings.General.Language = "zh-CN"
 	for id, label := range map[string]string{
 		"init": "初始化", "goal": "目标模式", "compact": "压缩上下文",
@@ -96,7 +98,7 @@ func TestComposerPromptBuiltinLabelsFollowLanguage(t *testing.T) {
 func TestComposerPromptMultilineReferenceStaysOnOneLine(t *testing.T) {
 	for _, theme := range []string{"gcode-light", "gcode-dark"} {
 		t.Run(theme, func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
 			a.palette = design.Palette(theme, false)
 			ref := contracts.PromptReference{Kind: "session", ID: "session-example", Label: "名称: 示例\r\n地址: example.invalid\n端口: 22\u2028用户: demo"}
 			a.draft = ref.Markdown()
@@ -131,7 +133,7 @@ func TestComposerPromptMultilineReferenceStaysOnOneLine(t *testing.T) {
 }
 
 func TestComposerPromptSendsTextWithoutMatchingChoice(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	sends, stops := 0, 0
 	tt := promptTester(t, a, 600, &sends, &stops)
 	if err := tt.Click("Draft"); err != nil {
@@ -151,10 +153,10 @@ func TestComposerPromptSendsTextWithoutMatchingChoice(t *testing.T) {
 }
 
 func TestComposerPromptAtomicUndoAndSameNameIdentity(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.state.UserResources.Skills = []contracts.UserSkill{
-		{ID: "one", Name: "Same", Enabled: true},
-		{ID: "two", Name: "Same", Enabled: true},
+		{ID: "one", Name: "Same"},
+		{ID: "two", Name: "Same"},
 	}
 	sends, stops := 0, 0
 	tt := promptTester(t, a, 600, &sends, &stops)
@@ -181,7 +183,7 @@ func TestComposerPromptAtomicUndoAndSameNameIdentity(t *testing.T) {
 }
 
 func TestComposerPromptMentionResources(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.projectID = "project"
 	a.state.Files = []contracts.File{
 		{ProjectID: "project", Name: "notes.md", Path: "docs/design notes.md"},
@@ -193,18 +195,13 @@ func TestComposerPromptMentionResources(t *testing.T) {
 		{ID: "prior", Title: "Prior"},
 		{ID: "child", Title: "Child", ParentSessionID: "prior"},
 	}
-	a.state.Plugins.Installed = []contracts.InstalledPlugin{
-		{ID: "enabled", Name: "Enabled", Enabled: true},
-		{ID: "disabled", Name: "Disabled"},
-	}
-	a.state.UserResources.Skills = []contracts.UserSkill{{ID: "skill", Name: "Skill", Enabled: true}}
+	a.state.UserResources.Skills = []contracts.UserSkill{{ID: "skill", Name: "Skill"}}
 	a.state.UserResources.MCPServers = []contracts.MCPServer{{ID: "tools", Name: "Tools", Enabled: true}}
 	choices := a.promptChoices("@", "", "current")
 	want := map[string]string{
 		"file:docs/design notes.md": "docs/design notes.md",
 		"file:docs":                 "docs",
 		"session:prior":             "prior",
-		"plugin:enabled":            "enabled",
 		"mcp:tools":                 "tools",
 	}
 	if len(choices) != len(want) {
@@ -241,7 +238,7 @@ func TestComposerPromptMentionResources(t *testing.T) {
 }
 
 func TestComposerPromptAdjacentCopiesKeepBothReferences(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	raw := (contracts.PromptReference{Kind: "skill", ID: "docs", Label: "文档"}).Markdown()
 	text := a.promptText(raw)
 	text = text.Insert(text.Len(), text)
@@ -251,7 +248,7 @@ func TestComposerPromptAdjacentCopiesKeepBothReferences(t *testing.T) {
 }
 
 func TestComposerPromptIMEAndMiddleCompletion(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	sends, stops := 0, 0
 	tt := promptTester(t, a, 360, &sends, &stops)
 	_ = tt.Click("Draft")
@@ -270,7 +267,7 @@ func TestComposerPromptIMEAndMiddleCompletion(t *testing.T) {
 }
 
 func TestComposerPromptMouseSelectionKeepsPickerMounted(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	sends, stops := 0, 0
 	tt := promptTester(t, a, 600, &sends, &stops)
 	_ = tt.Click("Draft")
@@ -293,7 +290,7 @@ func TestComposerPromptCompletionPreservesFollowingProse(t *testing.T) {
 		{"candidate suffix", "/goal完成任务", "go", "Goal 完成任务", 3},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
 			ref := contracts.PromptReference{Kind: "command", ID: "goal", Label: "Goal"}
 			if test.query == "" {
 				ref = contracts.PromptReference{Kind: "skill", ID: "docs", Label: "文档"}
@@ -321,16 +318,25 @@ func TestComposerPromptPickerAboveAndCoversGoalTodos(t *testing.T) {
 		{"side-narrow-light", "/", 360, 350, false, true, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			a := testApp(t, "default")
-			a.selectSession("chat-0")
+			project := t.TempDir()
+			if test.trigger == "@" {
+				for i := range 20 {
+					if err := os.WriteFile(filepath.Join(project, fmt.Sprintf("entry-%02d.go", i)), []byte("package main\n"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			a := projectApp(t, project, completeChat)
+			firstID := a.state.Sessions[0].ID
+			a.selectSession(firstID)
 			a.palette = design.Palette("gcode", test.dark)
 			for i := range 20 {
 				id := fmt.Sprintf("choice-%02d", i)
-				a.state.UserResources.Commands = append(a.state.UserResources.Commands, contracts.UserCommand{ID: id, Name: id, Enabled: true})
-				a.state.UserResources.Skills = append(a.state.UserResources.Skills, contracts.UserSkill{ID: id, Name: id, Enabled: true})
+				a.state.UserResources.Commands = append(a.state.UserResources.Commands, contracts.UserCommand{ID: id, Name: id})
+				a.state.UserResources.Skills = append(a.state.UserResources.Skills, contracts.UserSkill{ID: id, Name: id})
 			}
 			session := a.currentSession()
-			session.Goal = &contracts.SessionGoal{ID: "overlap", Objective: "Goal behind completions", Status: contracts.GoalPaused, Iteration: 1}
+			session.Goal = &contracts.SessionGoal{ID: "overlap", Objective: "Goal behind completions", Status: contracts.GoalPaused}
 			a.state.Messages[session.ID] = []contracts.Message{{ID: "todo-message", Role: "assistant",
 				Blocks: []contracts.Block{{ID: "todos", Kind: "todos", Todos: []contracts.Todo{{Text: "Todo behind completions", Status: "pending"}}}}}}
 			a.state.Revision++
@@ -362,7 +368,7 @@ func TestComposerPromptPickerAboveAndCoversGoalTodos(t *testing.T) {
 					// TODO(mygo 1.0): .Top(max(20, test.top-220)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					// TODO(mygo 1.0): .Width(test.width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Column().Style(style.Position(style.Absolute), style.Top(max(20, test.top-220)), style.Left(20), style.Width(test.width)).Children(func() {
-						a.goalBanner(session)
+						a.drawGoalBanner(session.ID, func() contracts.Session { return session })
 						a.todoTray(session, "overlay")
 					})
 				})
@@ -416,7 +422,7 @@ func TestComposerPromptPickerAboveAndCoversGoalTodos(t *testing.T) {
 // reaching up by its height: the chip's label and icon must sit on that same
 // baseline as the prose typed beside them, not float above it.
 func TestComposerPromptChipSitsOnTheProseBaseline(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.palette = design.Palette("gcode-light", false)
 	ref := contracts.PromptReference{Kind: "command", ID: "goal", Label: "Goal"}
 	at := a.promptAttachment(ref)

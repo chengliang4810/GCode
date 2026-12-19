@@ -26,7 +26,7 @@ func TestDesktopLocalComposerHistory(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -46,30 +46,24 @@ func TestDesktopLocalComposerHistory(t *testing.T) {
 			if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
 				t.Fatal(err)
 			}
-			if err := core.Close(); err != nil {
-				t.Fatal(err)
-			}
+
 			const oldest, newest = "First saved input", "最新输入🙂\nSecond line"
 			const otherInput = "Only in the other conversation"
 			ids := make(map[string]string)
 			for _, session := range snapshot.Sessions {
 				ids[session.Title] = session.ID
-				editFixtureConversation(t, data, session.ID, func(_ *contracts.Session, messages *[]contracts.Message) {
-					*messages = nil
-					add := func(role, text string) {
-						id := fmt.Sprintf("%s-%d", session.ID, len(*messages))
-						*messages = append(*messages, contracts.Message{ID: id, SessionID: session.ID, Role: role,
-							Blocks: []contracts.Block{{ID: id + "-text", Kind: "text", Text: text}}})
-					}
-					if session.Title == first {
-						add("user", oldest)
-						add("assistant", "Earlier answer")
-						add("user", newest)
-						add("assistant", "Latest answer is not an input")
-					} else {
-						add("user", otherInput)
-					}
-				})
+			}
+			configureChat(t, core, chatEndpoint(t, func(prompt string) string {
+				if prompt == oldest {
+					return "Earlier answer"
+				}
+				return "Latest answer is not an input"
+			}))
+			sendTurn(t, core, ids[first], "local/assistant", oldest)
+			newestID := sendTurn(t, core, ids[first], "local/assistant", newest)
+			otherMessageID := sendTurn(t, core, ids[other], "local/assistant", otherInput)
+			if err := core.Close(); err != nil {
+				t.Fatal(err)
 			}
 			app := startApp(t, binary, artifacts, "history", data, "--local", "--appearance", scene.appearance,
 				"--language", scene.language, "--width", scene.width, "--height", "880")
@@ -118,6 +112,7 @@ func TestDesktopLocalComposerHistory(t *testing.T) {
 			app.act("back-to-conversations", "press", "")
 			app.act("sidebar-session:"+ids[first], "press", "")
 			app.waitKey("chat-transcript-list")
+			app.waitKey("user-message-date:" + newestID)
 			waitValue("")
 			key("Up", newest)
 			key("Up", oldest)
@@ -133,6 +128,7 @@ func TestDesktopLocalComposerHistory(t *testing.T) {
 			key("Down", draft)
 			key("Up", newest)
 			app.act("sidebar-session:"+ids[other], "press", "")
+			app.waitKey("user-message-date:" + otherMessageID)
 			waitValue("")
 			key("Up", otherInput)
 			key("Down", "")

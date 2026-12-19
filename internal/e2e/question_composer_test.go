@@ -43,7 +43,7 @@ func TestDesktopLocalQuestionComposer(t *testing.T) {
 						return
 					}
 					args := `{"questions":[{"question":"Which approach should we use?","header":"Approach","options":[{"label":"Approach A","description":"Use the first approach"},{"label":"Approach B","description":"Use the second approach"}]},{"question":"Which features should we include?","header":"Features","multiSelect":true,"options":[{"label":"Skills","description":"Reusable instructions"},{"label":"Hooks","description":"Lifecycle callbacks"}]}]}`
-					fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"question-call\",\"function\":{\"name\":\"AskUserQuestion\",\"arguments\":%s}}]},\"finish_reason\":\"tool_calls\"}]}\n\n", strconv.Quote(args))
+					fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"question-call\",\"function\":{\"name\":\"request_user_input\",\"arguments\":%s}}]},\"finish_reason\":\"tool_calls\"}]}\n\n", strconv.Quote(args))
 				case 2:
 					if !strings.Contains(string(body), "Approach B") || !strings.Contains(string(body), "Custom features") {
 						t.Errorf("model continuation lost the submitted choices or custom answer: %s", body)
@@ -60,7 +60,7 @@ func TestDesktopLocalQuestionComposer(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				_ = store.Close()
 				t.Fatal(err)
@@ -169,7 +169,7 @@ func TestDesktopLocalQuestionComposer(t *testing.T) {
 			app.capture("question-second-page")
 			app.act(submit, "press", "")
 			app.await("answers persist and execution continues once", func() error {
-				state, err := readFixtureSnapshot(data)
+				state, err := readCommittedSnapshot(data)
 				if err != nil {
 					return err
 				}

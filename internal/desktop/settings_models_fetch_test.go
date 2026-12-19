@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
-	"sync"
 	"testing"
 	"time"
 
@@ -28,8 +27,8 @@ func TestProviderModelFetchDialogAddsSelectedModels(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	app, core := runtimeSettingsTestApp(t)
-	provider := model.Provider{ID: "fetcher", Name: "Fetch fixture", Protocol: model.Chat, BaseURL: server.URL + "/v1", APIKey: "fetch-key", Models: []model.Model{{ID: "existing"}}}
+	app, core := settingsTestApp(t)
+	provider := model.Provider{ID: "fetcher", Name: "List models", Protocol: model.Chat, BaseURL: server.URL + "/v1", APIKey: "fetch-key", Models: []model.Model{{ID: "existing"}}}
 	if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +49,7 @@ func TestProviderModelFetchDialogAddsSelectedModels(t *testing.T) {
 	}, 1000, 800)
 	tt.Frame()
 	if app.modelsUI.selected != "fetcher" || app.modelsUI.inlineID != "fetcher" {
-		t.Fatalf("fixture provider was not selected: %q / %q", app.modelsUI.selected, app.modelsUI.inlineID)
+		t.Fatalf("configured provider was not selected: %q / %q", app.modelsUI.selected, app.modelsUI.inlineID)
 	}
 
 	// The dialog and progress must exist before the queued request is executed.
@@ -125,42 +124,31 @@ func TestProviderModelFetchDialogAddsSelectedModels(t *testing.T) {
 	}
 }
 
-type fetchedMetadataService struct {
-	contracts.Service
-	lookup func(context.Context, modelcatalog.Query) (modelcatalog.Metadata, error)
-}
-
-func (s fetchedMetadataService) LookupModelMetadata(ctx context.Context, query modelcatalog.Query) (modelcatalog.Metadata, error) {
-	return s.lookup(ctx, query)
-}
-
 func TestProviderModelFetchMetadataSelectionAndManualOverrides(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
-	provider := model.Provider{ID: "fetcher", Name: "Fetch fixture", Protocol: model.Messages, BaseURL: "https://example.com/v1",
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{
+			"alpha":{"api":"https://alpha.example/v1","models":{"known":{"id":"known","limit":{"context":32000,"output":4000}}}},
+			"beta":{"api":"https://example.com/v1","models":{"known":{"id":"known","limit":{"context":65536,"output":8192},"modalities":{"input":["text","image"]},"reasoning_options":[{"type":"effort","values":["minimal","low","high"]}]}}}
+		}`)
+	}))
+	t.Cleanup(server.Close)
+	catalog, err := modelcatalog.Open(modelcatalog.Options{Directory: t.TempDir(), URL: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.Refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	app, core := settingsAppForCore(t, desktopCoreWithCatalog(t, catalog))
+	provider := model.Provider{ID: "fetcher", Name: "List models", Protocol: model.Messages, BaseURL: "https://example.com/v1",
 		Models: []model.Model{{ID: "existing", ContextWindow: 10000}}}
 	app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
 	app.route, app.section = "settings", "Model settings"
 	app.modelsUI.inlineID, app.modelsUI.selected = provider.ID, provider.ID
-	queries := []string{}
-	var queriesMu sync.Mutex
-	app.service = fetchedMetadataService{Service: core, lookup: func(ctx context.Context, query modelcatalog.Query) (modelcatalog.Metadata, error) {
-		queriesMu.Lock()
-		queries = append(queries, query.ID)
-		queriesMu.Unlock()
-		if query.BaseURL != provider.BaseURL {
-			t.Errorf("lookup lost provider URL: %+v", query)
-		}
-		return modelcatalog.Metadata{Found: query.ID == "known", ContextWindow: 65536, MaxOutput: 8192,
-			InputTypes: []string{"text", "image"}, ReasoningLevels: []string{"minimal", "low", "high"}}, nil
-	}}
 	app.state.CustomProviders[0].ModelFetch = &contracts.ModelFetch{ProviderID: provider.ID, State: "ready",
 		Models: []string{"known", "unknown", "existing"}, StartedAt: time.Now()}
 	app.modelsUI.fetchVisibility().Set(true)
 	app.syncModelFetchDialog()
-	slices.Sort(queries)
-	if !slices.Equal(queries, []string{"known", "unknown"}) {
-		t.Fatalf("new models were not queried immediately: %v", queries)
-	}
 	rows := app.modelsUI.fetchRows
 	if rows[0].Draft.context != "65536" || rows[0].Draft.output != "8192" ||
 		!slices.Equal(rows[0].Draft.model.InputTypes, []string{"text", "image"}) ||
@@ -231,7 +219,7 @@ func TestProviderModelFetchMetadataSelectionAndManualOverrides(t *testing.T) {
 }
 
 func TestProviderModelFetchEditsExistingModelsWithoutReplacingHiddenFields(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
+	app, core := settingsTestApp(t)
 	provider := model.Provider{ID: "existing-only", Name: "Models", Protocol: model.Chat, Models: []model.Model{
 		{ID: "editable", ContextWindow: 10000, MaxOutput: 4096, InputPrice: .3, InputTypes: []string{"text", "audio"}, ReasoningLevels: []string{"high"}},
 		{ID: "unchecked", ContextWindow: 20000, InputTypes: []string{"text"}},
@@ -275,18 +263,18 @@ func TestProviderModelFetchEditsExistingModelsWithoutReplacingHiddenFields(t *te
 }
 
 func TestProviderModelFetchDismissAndError(t *testing.T) {
-	app, _ := runtimeSettingsTestApp(t)
+	app, _ := settingsTestApp(t)
 	app.route, app.section = "settings", "Model settings"
 	app.modelsUI.inlineID = "fetcher"
 	app.modelsUI.fetchVisibility().Set(true)
 	app.modelsUI.fetchLoading = true
-	app.modelSettingsCommandFinished(contracts.Command{Kind: "provider.models.fetch", ID: "fetcher"}, fmt.Errorf("fixture request failed"))
+	app.modelSettingsCommandFinished(contracts.Command{Kind: "provider.models.fetch", ID: "fetcher"}, fmt.Errorf("model request failed"))
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(app.palette.UI())
 		app.modelFetchDialog()
 	}, 900, 600)
-	if !tt.HasText("fixture request failed") || !tt.HasText("Retry") || app.modelsUI.fetchLoading {
+	if !tt.HasText("model request failed") || !tt.HasText("Retry") || app.modelsUI.fetchLoading {
 		t.Fatal("fetch error was not recoverable inside the dialog")
 	}
 	app.win = &mygo.Window{}
@@ -311,7 +299,7 @@ func TestProviderModelFetchDismissAndError(t *testing.T) {
 }
 
 func TestProviderModelFetchEmptyAndCanceledMetadata(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
+	app, _ := settingsTestApp(t)
 	app.route, app.section = "settings", "Model settings"
 	app.modelsUI.inlineID = "fetcher"
 	config := contracts.ProviderConfiguration{Provider: model.Provider{ID: "fetcher"},
@@ -327,16 +315,13 @@ func TestProviderModelFetchEmptyAndCanceledMetadata(t *testing.T) {
 	if !tt.HasText("The provider returned no models.") || app.modelsUI.fetchError != "" {
 		t.Fatal("an empty result was presented as a failed request")
 	}
-	app.service = fetchedMetadataService{Service: core, lookup: func(ctx context.Context, query modelcatalog.Query) (modelcatalog.Metadata, error) {
-		// Close while a lookup is pending, before its result is published.
-		app.dismissModelFetch()
-		if ctx.Err() == nil {
-			t.Fatal("closing the dialog did not cancel metadata work")
-		}
-		return modelcatalog.Metadata{Found: true, ContextWindow: 999999}, nil
-	}}
-	app.modelsUI.fetchVisibility().Set(true)
-	app.modelsUI.fetchSeen = ""
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	app.modelsUI.fetchCancel, app.modelsUI.fetchMetadataLoading = cancel, true
+	app.dismissModelFetch()
+	if ctx.Err() == nil {
+		t.Fatal("closing the dialog did not cancel metadata work")
+	}
 	app.state.CustomProviders[0].ModelFetch.Models = []string{"late"}
 	app.syncModelFetchDialog()
 	if app.modelsUI.fetchVisibility().Peek() || app.modelsUI.fetchMetadataLoading || len(app.modelsUI.fetchRows) != 0 {

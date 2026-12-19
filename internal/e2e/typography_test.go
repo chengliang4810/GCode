@@ -26,12 +26,12 @@ func TestDesktopLocalTypography(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				core, err := openExecutionFixture(t, engine.Options{Storage: store})
+				core, err := openExecutionCore(t, engine.Options{Storage: store})
 				if err != nil {
 					_ = store.Close()
 					t.Fatal(err)
 				}
-				settings := fixtureSettings(t, core)
+				settings := executionSettings(t, core)
 				settings.Appearance.FontSize = size
 				settings.General.Language = "en"
 				err = core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings})

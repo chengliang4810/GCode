@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"gcode/internal/contracts"
@@ -22,7 +23,7 @@ func TestDesktopLocalTranscriptScrollbarEdge(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -37,23 +38,22 @@ func TestDesktopLocalTranscriptScrollbarEdge(t *testing.T) {
 				t.Fatal(err)
 			}
 			sessionID := state.Sessions[0].ID
+
+			configureChat(t, core, chatEndpoint(t, func(prompt string) string {
+				var n int
+				fmt.Sscanf(prompt, "Scrollbar prompt %d", &n)
+				var text strings.Builder
+				for paragraph := range 30 {
+					fmt.Fprintf(&text, "Scrollbar reply %d paragraph %d\n\n", n, paragraph)
+				}
+				return text.String()
+			}))
+			for turn := range 3 {
+				sendTurn(t, core, sessionID, "local/assistant", fmt.Sprintf("Scrollbar prompt %d", turn))
+			}
 			if err := core.Close(); err != nil {
 				t.Fatal(err)
 			}
-			editFixtureConversation(t, data, sessionID, func(_ *contracts.Session, messages *[]contracts.Message) {
-				*messages = nil
-				for turn := range 3 {
-					userID := fmt.Sprintf("user-%d", turn)
-					*messages = append(*messages, contracts.Message{ID: userID, SessionID: sessionID, Role: "user",
-						Blocks: []contracts.Block{{ID: userID + "-text", Kind: "text", Text: fmt.Sprintf("Scrollbar prompt %d", turn)}}})
-					reply := contracts.Message{ID: fmt.Sprintf("reply-%d", turn), SessionID: sessionID, Role: "assistant"}
-					for paragraph := range 30 {
-						reply.Blocks = append(reply.Blocks, contracts.Block{ID: fmt.Sprintf("text-%d-%d", turn, paragraph),
-							Kind: "text", Text: fmt.Sprintf("Scrollbar reply %d paragraph %d", turn, paragraph)})
-					}
-					*messages = append(*messages, reply)
-				}
-			})
 			app := startApp(t, binary, artifacts, "scrollbar", data, "--local", "--appearance", appearance,
 				"--language", "en", "--width", "1500", "--height", "800")
 			app.act("back-to-conversations", "press", "")

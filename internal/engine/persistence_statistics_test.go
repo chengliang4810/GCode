@@ -1,11 +1,11 @@
 package engine
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
@@ -50,9 +50,9 @@ func TestProgressPersistenceLeavesStatisticsFileUntouched(t *testing.T) {
 	if err := json.Unmarshal(indexData, &index); err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{"metrics", "applicationUsage"} {
+	for _, field := range []string{"metrics", "applicationUsage", "settings", "providers", "user"} {
 		if _, exists := index.Snapshot[field]; exists {
-			t.Fatalf("engine.json still embeds statistics field %q", field)
+			t.Fatalf("engine.json still embeds a separate configuration or statistics field %q", field)
 		}
 	}
 
@@ -116,80 +116,28 @@ func TestProgressPersistenceLeavesStatisticsFileUntouched(t *testing.T) {
 	}
 }
 
-func TestLegacyEmbeddedStatisticsUpgradeToDedicatedFile(t *testing.T) {
-	home := t.TempDir()
-	core := openStorageTestCore(t, home)
-	core.mu.Lock()
-	session := newTestSession(t, core, "", "legacy statistics")
-	core.loadedSessions[session.ID] = true
-	core.state.Messages[session.ID] = []contracts.Message{{
-		ID: "reply", SessionID: session.ID, TurnID: "turn", Role: "assistant", CreatedAt: time.Now(),
-		Usage:  contracts.Usage{InputTokens: 12, OutputTokens: 3},
-		Blocks: []contracts.Block{{ID: "text", Kind: "text", Text: "hello"}},
-	}}
-	core.state.ModelRequests = append(core.state.ModelRequests, contracts.ModelRequest{
-		ID: "request", SessionID: session.ID, TurnID: "turn", ProviderID: "p", ProviderName: "Provider", ModelID: "m",
-		Usage: model.Usage{Known: true, Input: 12, Output: 3},
-	})
-	if err := core.persistLocked(session.ID); err != nil {
-		core.mu.Unlock()
+func TestSessionIndexDoesNotIncludeProviderCredentials(t *testing.T) {
+	core := openStoredCore(t, t.TempDir())
+	defer core.Close()
+	config := model.Provider{ID: "local", Name: "Local", Protocol: model.Chat, Models: []model.Model{{ID: "test"}}, BaseURL: "http://127.0.0.1:1", APIKey: "private-profile-value"}
+	saveModelCheckConfig(t, core, config)
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", Name: "Isolated profile"}); err != nil {
 		t.Fatal(err)
 	}
-	core.mu.Unlock()
-	if err := core.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	root := filepath.Join(home, ".gcode")
-	statsPath := filepath.Join(root, statisticsFile)
-	statsData, err := os.ReadFile(statsPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var stats map[string]json.RawMessage
-	if err := json.Unmarshal(statsData, &stats); err != nil {
-		t.Fatal(err)
-	}
-	indexPath := filepath.Join(root, "engine.json")
-	indexData, err := os.ReadFile(indexPath)
+	raw, err := os.ReadFile(filepath.Join(core.storage.ConfigDirectory(), "engine.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var index map[string]json.RawMessage
-	if err := json.Unmarshal(indexData, &index); err != nil {
+	if err := json.Unmarshal(raw, &index); err != nil {
 		t.Fatal(err)
 	}
-	var snapshot map[string]json.RawMessage
-	if err := json.Unmarshal(index["snapshot"], &snapshot); err != nil {
-		t.Fatal(err)
+	if bytes.Contains(raw, []byte(config.APIKey)) || bytes.Contains(raw, []byte(config.BaseURL)) {
+		t.Fatal("provider configuration leaked into the session index")
 	}
-	snapshot["metrics"] = stats["metrics"]
-	snapshot["applicationUsage"] = stats["applicationUsage"]
-	encodedSnapshot, err := json.Marshal(snapshot)
-	if err != nil {
-		t.Fatal(err)
-	}
-	index["snapshot"] = encodedSnapshot
-	encodedIndex, err := json.Marshal(index)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(indexPath, encodedIndex, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(statsPath); err != nil {
-		t.Fatal(err)
-	}
-
-	reopened := openStorageTestCore(t, home)
-	defer reopened.Close()
-	if got := reopened.state.Metrics[session.ID].Total.Totals.Input; got != 12 {
-		t.Fatalf("legacy metrics not restored: %d", got)
-	}
-	if reopened.state.ApplicationUsage == nil || reopened.state.ApplicationUsage.Report.Summary.Total != 15 {
-		t.Fatalf("legacy application usage not restored: %+v", reopened.state.ApplicationUsage)
-	}
-	if _, err := os.Stat(statsPath); err != nil {
-		t.Fatalf("startup did not write the dedicated statistics file: %v", err)
+	for _, key := range []string{"providers", "settings"} {
+		if _, ok := index[key]; ok {
+			t.Fatalf("index still contains %s", key)
+		}
 	}
 }

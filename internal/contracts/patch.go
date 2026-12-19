@@ -41,8 +41,6 @@ const (
 	DomainSettings        PatchDomain = "settings"
 	DomainMetrics         PatchDomain = "metrics"
 	DomainAttachments     PatchDomain = "attachments"
-	DomainPlugins         PatchDomain = "plugins"
-	DomainIntegrations    PatchDomain = "integrations"
 	DomainModelCatalog    PatchDomain = "modelCatalog"
 	DomainCapabilities    PatchDomain = "capabilities"
 	DomainDevices         PatchDomain = "devices"
@@ -55,7 +53,7 @@ var AllPatchDomains = []PatchDomain{
 	DomainAutomations, DomainAutomationRuns, DomainContextUsage, DomainBackgroundTasks,
 	DomainTerminals, DomainProjects, DomainFiles, DomainChanges, DomainCommits, DomainRepoRefs,
 	DomainModels, DomainProviders, DomainSettings, DomainMetrics, DomainAttachments,
-	DomainPlugins, DomainIntegrations, DomainModelCatalog, DomainCapabilities, DomainDevices,
+	DomainModelCatalog, DomainCapabilities, DomainDevices,
 }
 
 // DomainPatch replaces one snapshot section. Value is the section encoded exactly

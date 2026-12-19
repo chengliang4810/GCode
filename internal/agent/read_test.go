@@ -57,7 +57,7 @@ func TestReadImageFormatsReturnActualPixels(t *testing.T) {
 			if err := os.WriteFile(path, data.Bytes(), 0600); err != nil {
 				t.Fatal(err)
 			}
-			output, err := executeRead(t, root, map[string]any{"file_path": filepath.Base(path)})
+			output, err := executeRead(t, root, map[string]any{"path": filepath.Base(path)})
 			if err != nil || len(output.Images) != 1 {
 				t.Fatalf("read %s: %+v %v", format.name, output, err)
 			}
@@ -92,13 +92,13 @@ func TestReadImageResizeAndTransparency(t *testing.T) {
 	source.SetNRGBA(2048, 32, color.NRGBA{R: 255, A: 150})
 	path := filepath.Join(root, "wide.png")
 	writePNG(t, path, source)
-	output, err := executeRead(t, root, map[string]any{"file_path": path})
+	output, err := executeRead(t, root, map[string]any{"path": path})
 	if err != nil {
 		t.Fatal(err)
 	}
 	decoded := decodeReadImage(t, output.Images[0])
-	if decoded.Bounds().Size() != image.Pt(2048, 32) || output.Images[0].MIME != "image/png" ||
-		!strings.Contains(output.Text, "x=2.0000, y=2.0000") {
+	if decoded.Bounds().Size() != image.Pt(2000, 31) || output.Images[0].MIME != "image/png" ||
+		!strings.Contains(output.Text, "x=2.0480, y=2.0645") {
 		t.Fatalf("incorrect resize/coordinate mapping: %+v", output)
 	}
 	_, _, _, alpha := decoded.At(0, 0).RGBA()
@@ -119,7 +119,7 @@ func TestReadImageEncodedBudgetPreservesAlpha(t *testing.T) {
 	}
 	path := filepath.Join(root, "noisy-alpha.png")
 	writePNG(t, path, source)
-	output, err := executeRead(t, root, map[string]any{"file_path": path})
+	output, err := executeRead(t, root, map[string]any{"path": path})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestReadGIFKeepsFirstFrameCanvasAndOffset(t *testing.T) {
 	if err := os.WriteFile(path, data.Bytes(), 0600); err != nil {
 		t.Fatal(err)
 	}
-	output, err := executeRead(t, root, map[string]any{"file_path": path})
+	output, err := executeRead(t, root, map[string]any{"path": path})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,17 +202,17 @@ func TestReadRejectsUnsafeOrInvalidInputs(t *testing.T) {
 		name string
 		args map[string]any
 	}{
-		{"pixel limit", map[string]any{"file_path": "bomb.png"}},
-		{"file limit", map[string]any{"file_path": "oversized.png"}},
-		{"corrupt image", map[string]any{"file_path": "broken.png"}},
-		{"spoofed extension", map[string]any{"file_path": "wrong.png"}},
-		{"binary", map[string]any{"file_path": "binary.bin"}},
-		{"encoding", map[string]any{"file_path": "bad-utf8.txt"}},
-		{"PDF", map[string]any{"file_path": "sample.pdf"}},
-		{"directory", map[string]any{"file_path": "."}},
-		{"missing", map[string]any{"file_path": "missing"}},
-		{"image paging", map[string]any{"file_path": "valid.png", "offset": 1}},
-		{"invalid offset", map[string]any{"file_path": "valid.png", "offset": 0}},
+		{"pixel limit", map[string]any{"path": "bomb.png"}},
+		{"file limit", map[string]any{"path": "oversized.png"}},
+		{"corrupt image", map[string]any{"path": "broken.png"}},
+		{"spoofed extension", map[string]any{"path": "wrong.png"}},
+		{"binary", map[string]any{"path": "binary.bin"}},
+		{"encoding", map[string]any{"path": "bad-utf8.txt"}},
+		{"PDF", map[string]any{"path": "sample.pdf"}},
+		{"directory", map[string]any{"path": "."}},
+		{"missing", map[string]any{"path": "missing"}},
+		{"image paging", map[string]any{"path": "valid.png", "offset": 1}},
+		{"invalid offset", map[string]any{"path": "valid.png", "offset": 0}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -230,17 +230,17 @@ func TestReadTextPagingAndBoundedUnicodeOutput(t *testing.T) {
 	if err := os.WriteFile(path, []byte("一\n二\n三\n四\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	output, err := executeRead(t, root, map[string]any{"file_path": path, "offset": 2, "limit": 2})
-	if err != nil || !strings.Contains(output.Text, "2: 二\n3: 三\n") ||
+	output, err := executeRead(t, root, map[string]any{"path": path, "offset": 2, "limit": 2})
+	if err != nil || !strings.Contains(output.Text, "二\n三\n") ||
 		!strings.Contains(output.Text, "offset=4") || len(output.Images) != 0 {
 		t.Fatalf("paging changed: %+v %v", output, err)
 	}
 	if err := os.WriteFile(path, []byte(strings.Repeat("中文", 40000)), 0600); err != nil {
 		t.Fatal(err)
 	}
-	output, err = executeRead(t, root, map[string]any{"file_path": path})
-	if err != nil || len(output.Text) > maxReadTextOutput || !utf8.ValidString(output.Text) ||
-		!strings.Contains(output.Text, "line 1 truncated") {
+	output, err = executeRead(t, root, map[string]any{"path": path})
+	if err != nil || len(output.Text) > maxToolBytes || !utf8.ValidString(output.Text) ||
+		!strings.Contains(output.Text, "exceeding 50 KiB") {
 		t.Fatalf("unbounded or invalid UTF-8 output: length=%d err=%v", len(output.Text), err)
 	}
 }
@@ -259,7 +259,7 @@ func TestReadImageCancellationWhileWaitingForDecoder(t *testing.T) {
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
-	raw, _ := json.Marshal(map[string]any{"file_path": path})
+	raw, _ := json.Marshal(map[string]any{"path": path})
 	output, err := (readTool{}).Execute(ctx, root, raw)
 	if err != context.DeadlineExceeded || len(output.Images) != 0 {
 		t.Fatalf("decoder wait ignored cancellation: %+v %v", output, err)

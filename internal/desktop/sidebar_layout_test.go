@@ -15,7 +15,7 @@ import (
 
 func sidebarLayoutApp(t *testing.T) *App {
 	t.Helper()
-	app := testApp(t, "default")
+	app := testApp(t)
 	app.state.Settings.General.Language = "zh-CN"
 	app.state.Projects = nil
 	app.state.Sessions = nil
@@ -41,7 +41,9 @@ func sidebarLayoutApp(t *testing.T) *App {
 			CreatedAt: now, UpdatedAt: now,
 		})
 	}
-	app = modelSnapshotApp(t, app.state)
+	app.projectID = app.state.Projects[0].ID
+	app.workspace.ProjectID = app.projectID
+	app.workspace.Update(app.state)
 	app.now = func() time.Time { return now.Add(17 * time.Hour) }
 	app.sidebarWidth = 350
 	return app
@@ -52,7 +54,11 @@ func sidebarLayoutApp(t *testing.T) *App {
 func TestSidebarNestedRowKeepsTheListEdge(t *testing.T) {
 	for _, width := range []float32{264, 350} {
 		t.Run(fmt.Sprintf("width-%g", width), func(t *testing.T) {
-			app := sidebarLayoutApp(t)
+			app := testApp(t)
+			app.state.Settings.General.Language = "zh-CN"
+			app.saveSettings()
+			addDesktopSession(t, app, app.projectID, "Nested conversation")
+			addDesktopSession(t, app, "", "Top conversation")
 			app.sidebarWidth = width
 			tt := ui.NewTester(app.View, 1440, 1400)
 			tt.SetLocale(app.state.Settings.General.Language)
@@ -116,8 +122,8 @@ func TestSidebarNestedRowKeepsTheListEdge(t *testing.T) {
 			}
 			// The unassigned conversation is the top-level reference; the two
 			// project conversations below are both nested.
-			topFirst, topLast, topText := measure("未归属项目的对话")
-			nestedFirst, nestedLast, nestedText := measure("第二项目的对话")
+			topFirst, topLast, topText := measure("Top conversation")
+			nestedFirst, nestedLast, nestedText := measure("Nested conversation")
 			if topLast != nestedLast {
 				t.Fatalf("nested row wash ends at %d, top-level at %d: the indented row overran the list edge", nestedLast, topLast)
 			}

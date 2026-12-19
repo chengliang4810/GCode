@@ -104,19 +104,23 @@ func TestEachQueuedUserInputRetainsItsSubmittedSelection(t *testing.T) {
 				t.Fatal(err)
 			}
 			unblock()
-			state = waitIdle(t, core, sid)
+			state = waitQueueDone(t, core, sid)
 			mu.Lock()
 			captured := strings.Join(selected, ",")
 			mu.Unlock()
-			if captured != "model,two,three" || len(state.Runs) != 3 || len(state.Queue) != 0 || state.Sessions[0].ModelID != latest {
+			wantModels, wantRuns := "model,two,three", 3
+			if delivery == "steer" {
+				wantModels, wantRuns = "model,model", 1
+			}
+			if captured != wantModels || len(state.Runs) != wantRuns || len(state.Queue) != 0 || state.Sessions[0].ModelID != latest {
 				t.Fatalf("queued user tasks were merged or overwritten: models=%s runs=%+v queue=%+v session=%+v", captured, state.Runs, state.Queue, state.Sessions[0])
 			}
 			turns := map[string]string{}
 			for _, request := range state.ModelRequests {
 				turns[request.TurnID] = request.ModelID
 			}
-			if len(turns) != 3 {
-				t.Fatalf("three user inputs did not own three task statistics: %+v", state.ModelRequests)
+			if len(turns) != wantRuns {
+				t.Fatalf("incorrect per-turn usage: %+v", state.ModelRequests)
 			}
 		})
 	}
@@ -137,7 +141,7 @@ func TestLiveModelChangeSuppliesNewProviderToInheritedSubagent(t *testing.T) {
 			case <-r.Context().Done():
 				return
 			}
-			goalResponse(w, model.Chat, "", &model.Call{ID: "write", Name: "Write", Arguments: `{"file_path":"first.txt","content":"done"}`}, true)
+			goalResponse(w, model.Chat, "", &model.Call{ID: "write", Name: "write", Arguments: `{"path":"first.txt","content":"done"}`}, true)
 		case 2:
 			subagentCall(w, `{"description":"Inherited task","prompt":"Inspect","subagent_type":"worker"}`)
 		case 3:
@@ -211,7 +215,7 @@ func TestLiveModelChangeKeepsRetriesOnAdmittedRequest(t *testing.T) {
 		case 1:
 			w.WriteHeader(http.StatusServiceUnavailable)
 		case 2:
-			goalResponse(w, model.Chat, "", &model.Call{ID: "retry-write", Name: "Write", Arguments: `{"file_path":"retry.txt","content":"once"}`}, true)
+			goalResponse(w, model.Chat, "", &model.Call{ID: "retry-write", Name: "write", Arguments: `{"path":"retry.txt","content":"once"}`}, true)
 		default:
 			goalResponse(w, model.Chat, "Done.", nil, true)
 		}
@@ -308,7 +312,7 @@ func TestLiveModelChangesApplyAtUserInputBoundaries(t *testing.T) {
 							t.Error("changing settings canceled the current request")
 							return
 						}
-						goalResponse(w, protocol, "", &model.Call{ID: "live-write", Name: "Write", Arguments: `{"file_path":"live.txt","content":"preserved"}`}, true)
+						goalResponse(w, protocol, "", &model.Call{ID: "live-write", Name: "write", Arguments: `{"path":"live.txt","content":"preserved"}`}, true)
 						return
 					}
 					responseProtocol := protocol
@@ -381,7 +385,7 @@ func TestLiveModelChangesApplyAtUserInputBoundaries(t *testing.T) {
 					t.Fatalf("selection was not saved without stopping: %+v", state)
 				}
 				unblock()
-				state = waitIdle(t, core, sid)
+				state = waitQueueDone(t, core, sid)
 				if change != "steer" && change != "follow-up" {
 					if len(state.Runs) != 1 || state.Runs[0].Status != "completed" {
 						t.Fatalf("picker edit interrupted the current task: %+v", state.Runs)
@@ -484,7 +488,7 @@ func TestSteeringCarriesFileSummaryToFinalReply(t *testing.T) {
 			case <-r.Context().Done():
 				return
 			}
-			goalResponse(w, model.Chat, "", &model.Call{ID: "first-write", Name: "Write", Arguments: `{"file_path":"summary.txt","content":"before correction\n"}`}, true)
+			goalResponse(w, model.Chat, "", &model.Call{ID: "first-write", Name: "write", Arguments: `{"path":"summary.txt","content":"before correction\n"}`}, true)
 		case 2:
 			close(correction)
 			select {
@@ -492,7 +496,7 @@ func TestSteeringCarriesFileSummaryToFinalReply(t *testing.T) {
 			case <-r.Context().Done():
 				return
 			}
-			goalResponse(w, model.Chat, "", &model.Call{ID: "second-write", Name: "Write", Arguments: `{"file_path":"summary.txt","content":"after correction\n"}`}, true)
+			goalResponse(w, model.Chat, "", &model.Call{ID: "second-write", Name: "write", Arguments: `{"path":"summary.txt","content":"after correction\n"}`}, true)
 		default:
 			goalResponse(w, model.Chat, "Done.", nil, true)
 		}

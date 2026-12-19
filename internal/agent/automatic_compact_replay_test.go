@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"gcode/internal/model"
+	"gcode/internal/session/progress"
 )
 
 // Opt in with one text-only session record. Never load account settings,
@@ -99,7 +100,9 @@ func TestAutomaticCompactReplay(t *testing.T) {
 	if !reflect.DeepEqual(wantInput, gotInput) {
 		t.Fatal("invalid replacement or missing latest input")
 	}
-	if !reflect.DeepEqual(todoStateFromHistory(h), todoStateFromHistory(view)) {
+	beforePlan, havePlan := progress.Snapshot(h)
+	afterPlan, retained := progress.Snapshot(view)
+	if havePlan != retained || !reflect.DeepEqual(beforePlan, afterPlan) {
 		t.Fatal("checklist changed")
 	}
 	if historyHash(h[len(h)-8:]) != historyHash(view[len(view)-8:]) {

@@ -32,7 +32,7 @@ func TestQueueRowsStayInsideComposerWidth(t *testing.T) {
 					if surface.W <= 0 || surface.H <= 0 {
 						t.Fatalf("composer has no geometry: %+v", surface)
 					}
-					for _, label := range []string{"First queued message", "Second queued message", "Send now (interrupt)", "Edit queued message", "Remove queued message"} {
+					for _, label := range []string{"First queued message", "Second queued message", "Send as steering", "Edit queued message", "Remove queued message"} {
 						bounds, ok := tt.Find(label)
 						if !ok {
 							t.Fatalf("queue control missing: %s", label)
@@ -56,7 +56,7 @@ type queueCommandRecorder struct {
 }
 
 func (s *queueCommandRecorder) Execute(ctx context.Context, command contracts.Command) error {
-	if command.Kind == "queue.send" || command.Kind == "queue.move" {
+	if command.Kind == "queue.steer" || command.Kind == "queue.move" {
 		s.commands = append(s.commands, command.Clone())
 	}
 	return s.Service.Execute(ctx, command)
@@ -64,31 +64,30 @@ func (s *queueCommandRecorder) Execute(ctx context.Context, command contracts.Co
 
 func queueRowApp(t *testing.T) (*App, *queueCommandRecorder) {
 	t.Helper()
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	a.selectSession(firstID)
 	a.state.Runtime = &contracts.RuntimeInfo{}
 	a.state.Queue = []contracts.QueuedMessage{
-		{ID: "queue-1", SessionID: "chat-0", Text: "First queued message"},
-		{ID: "queue-2", SessionID: "chat-0", Text: "Second queued message"},
+		{ID: "queue-1", SessionID: firstID, Text: "First queued message"},
+		{ID: "queue-2", SessionID: firstID, Text: "Second queued message"},
 	}
 	recorder := &queueCommandRecorder{Service: a.service}
 	a.service = recorder
 	return a, recorder
 }
 
-// Send now is a distinct queue-row action: it names the row it interrupts the
-// run with, rather than steering the row into the current turn.
-func TestQueueRowSendsNow(t *testing.T) {
+func TestQueueRowSteers(t *testing.T) {
 	a, recorder := queueRowApp(t)
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.Frame()
-	if _, ok := tt.Find("Send now (interrupt)"); !ok {
+	if _, ok := tt.Find("Send as steering"); !ok {
 		t.Fatal("the queue row has no Send now action")
 	}
-	if err := tt.Click("Send now (interrupt)"); err != nil {
+	if err := tt.Click("Send as steering"); err != nil {
 		t.Fatal(err)
 	}
-	if len(recorder.commands) != 1 || recorder.commands[0].Kind != "queue.send" || recorder.commands[0].ID != "queue-1" {
+	if len(recorder.commands) != 1 || recorder.commands[0].Kind != "queue.steer" || recorder.commands[0].ID != "queue-1" {
 		t.Fatalf("queue commands = %+v", recorder.commands)
 	}
 }

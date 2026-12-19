@@ -16,7 +16,7 @@ func TestPerformanceSettingsUsesSharedControlsAcrossThemesAndSizes(t *testing.T)
 		for _, width := range []int{900, 1320} {
 			for _, size := range []float32{13, 26} {
 				t.Run(fmt.Sprintf("dark=%t/width=%d/font=%g", dark, width, size), func(t *testing.T) {
-					a := testApp(t, "default")
+					a := testApp(t)
 					a.palette = design.Palette("gcode", dark)
 					a.state.Settings.General.Language = i18n.Chinese
 					calls := 0
@@ -59,7 +59,7 @@ func TestPerformanceSettingsUsesSharedControlsAcrossThemesAndSizes(t *testing.T)
 }
 
 func TestPerformanceCaptureFinishesBeforeBackendShutdown(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	done := make(chan struct{})
 	a.performanceDone = done
 	a.startClose()

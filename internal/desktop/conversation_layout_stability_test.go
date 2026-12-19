@@ -14,8 +14,8 @@ import (
 // the visible area. A todo panel growing over the composer may shrink that
 // area, but the button must stay at its bottom, not drift into its content.
 func TestBackToLatestStaysPutWhenTodosToggle(t *testing.T) {
-	a := testApp(t, "transcript")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	a.state.Settings.Appearance.ReduceMotion = true
 	a.state.Messages[a.sessionID] = railFixtureMessages(3)
 	messages := a.state.Messages[a.sessionID]

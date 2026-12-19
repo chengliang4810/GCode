@@ -12,7 +12,7 @@ import (
 // provider configuration. A refresh in flight therefore keeps the list and only
 // replaces it with a skeleton while no model is configured at all.
 func TestModelCatalogLoadingKeepsConfiguredModelList(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	if len(a.state.Models) == 0 {
 		t.Fatal("the fixture must offer configured models")
 	}
@@ -26,7 +26,7 @@ func TestModelCatalogLoadingKeepsConfiguredModelList(t *testing.T) {
 	if tt.HasText("Loading models") {
 		t.Fatal("a loading catalog hid the locally configured model list")
 	}
-	if !tt.HasText("Sonnet 4.6") {
+	if !tt.HasText("assistant") {
 		t.Fatalf("the model list disappeared while the catalog refreshed: %v", tt.Texts())
 	}
 	if !tt.HasText("Search models") {
@@ -35,7 +35,7 @@ func TestModelCatalogLoadingKeepsConfiguredModelList(t *testing.T) {
 }
 
 func TestModelCatalogLoadingWithoutModelsShowsSkeleton(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.state.Settings.Appearance.ReduceMotion = true
 	a.saveSettings()
 	a.state.Models = nil
@@ -55,7 +55,7 @@ func TestModelCatalogLoadingWithoutModelsShowsSkeleton(t *testing.T) {
 // The model limits come from the remote catalog, so the settings dialog says so
 // while a refresh is in flight and drops the hint once the catalog settles.
 func TestModelMetadataHintsWhileCatalogLoads(t *testing.T) {
-	app, _ := runtimeSettingsTestApp(t)
+	app, _ := settingsTestApp(t)
 	provider := model.Provider{ID: "hint", Name: "Hint", Protocol: model.Responses}
 	app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
 	app.openSavedModel(provider.ID, "")

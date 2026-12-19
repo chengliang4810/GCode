@@ -20,11 +20,11 @@ func TestHookToolOutputRejectsInvalidBuiltinReplacement(t *testing.T) {
 		{"valid", `{"stdout":"changed","stderr":"warn","interrupted":false}`, true, "changedwarn"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			err := ValidateHookToolOutput("Bash", json.RawMessage(test.raw), original.Data)
+			err := ValidateHookToolOutput("shell", json.RawMessage(test.raw), original.Data)
 			if (err == nil) != test.valid {
 				t.Fatalf("validation: %v", err)
 			}
-			result := applyHookToolOutput("Bash", original, json.RawMessage(test.raw))
+			result := applyHookToolOutput("shell", original, json.RawMessage(test.raw))
 			if result.Text != test.want {
 				t.Fatalf("got %q", result.Text)
 			}
@@ -36,10 +36,10 @@ func TestHookToolOutputRejectsInvalidBuiltinReplacement(t *testing.T) {
 	}
 }
 
-func TestHookToolOutputReadPreservesLineNumberFormat(t *testing.T) {
-	raw := json.RawMessage(`{"type":"text","file":{"filePath":"proof.txt","content":"changed\nline two\n","startLine":4,"numLines":2,"totalLines":8}}`)
-	result := applyHookToolOutput("Read", model.ToolOutput{Text: "original"}, raw)
-	if result.Text != "4: changed\n5: line two\n" {
+func TestHookToolOutputReadPreservesPagination(t *testing.T) {
+	raw := json.RawMessage(`{"type":"text","file":{"filePath":"proof.txt","content":"changed\nline two","startLine":4,"numLines":2,"totalLines":8}}`)
+	result := applyHookToolOutput("read", model.ToolOutput{Text: "original"}, raw)
+	if result.Text != "changed\nline two\n\n[Showing lines 4-5 of 8. Use offset=6 to continue.]" {
 		t.Fatalf("%+v", result)
 	}
 }

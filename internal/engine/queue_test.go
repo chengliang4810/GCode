@@ -31,8 +31,6 @@ func queuedRow(sessionID, id, text string, at time.Time) contracts.QueuedMessage
 	return contracts.QueuedMessage{ID: id, SessionID: sessionID, Text: text, Prompt: text, CreatedAt: at}
 }
 
-// Only internal inputs join a task. Each user input, including steering,
-// starts a separate task at its delivery boundary.
 func TestIdleDrainHandsOverOneQueuedMessage(t *testing.T) {
 	core, sessionID := queueCore(t)
 	base := time.Now()
@@ -43,28 +41,16 @@ func TestIdleDrainHandsOverOneQueuedMessage(t *testing.T) {
 		queuedRow(sessionID, "two", "TWO", base.Add(time.Second)),
 		queuedRow(sessionID, "three", "THREE", base.Add(2*time.Second)),
 	}
-	if messages := core.drainPendingLocked(sessionID, true); len(messages) != 0 {
-		t.Fatalf("idle drain folded user input into the current task: %+v", messages)
-	}
-	run := &activeRun{messageID: "started"}
-	if core.handoffUserInputLocked(sessionID, run, false) {
-		t.Fatal("ordinary queued input preempted an active step")
-	}
-	if !core.handoffUserInputLocked(sessionID, run, true) || run.nextInput.ID != "one" {
-		t.Fatal("idle did not hand off the first input")
-	}
-	if len(core.state.Queue) != 3 {
-		t.Fatalf("drain left %+v, want the rest in order", core.state.Queue)
+	if messages, err := core.pendingInputsLocked(sessionID); err != nil || len(messages) != 0 {
+		t.Fatal("follow-up entered the active turn")
 	}
 	core.state.Queue[2].Delivery = "steer"
-	run = &activeRun{messageID: "started"}
-	if !core.handoffUserInputLocked(sessionID, run, false) || run.nextInput.ID != "three" {
-		t.Fatal("step boundary did not select the steering input")
+	pending, err := core.pendingInputsLocked(sessionID)
+	if err != nil || len(pending) != 1 || pending[0].Text != "THREE" || !pending[0].UserInput || len(core.state.Queue) != 3 {
+		t.Fatalf("steering pending=%+v err=%v", pending, err)
 	}
 }
 
-// Moving a row before or after another row of the same session changes the
-// order the queue will hand over, and a cross-session move is refused.
 func TestQueueMoveReordersWithinTheSession(t *testing.T) {
 	core, sessionID := queueCore(t)
 	base := time.Now()
@@ -121,7 +107,7 @@ func TestQueueActionsRespectExplicitSession(t *testing.T) {
 		{Kind: "queue.remove", ID: "a", SessionID: other},
 		{Kind: "queue.steer", ID: "a", SessionID: other},
 		{Kind: "queue.move", Reorder: &contracts.ReorderInput{SourceID: "b", TargetID: "a"}, SessionID: other},
-		{Kind: "queue.send", ID: "a", SessionID: other},
+		{Kind: "queue.edit", ID: "a", SessionID: other, Name: "changed"},
 	} {
 		if err := core.Execute(t.Context(), command); err == nil {
 			t.Errorf("%s accepted a queue row from another conversation", command.Kind)
@@ -137,45 +123,6 @@ func TestQueueActionsRespectExplicitSession(t *testing.T) {
 	}
 }
 
-func TestSendQueuedNowKeepsInputDurableUntilHandoff(t *testing.T) {
-	core, sessionID := queueCore(t)
-	core.mu.Lock()
-	now := time.Now()
-	core.state.Queue = []contracts.QueuedMessage{
-		queuedRow(sessionID, "first", "First", now),
-		queuedRow(sessionID, "selected", "Selected", now),
-	}
-	err := core.persistLocked(sessionID)
-	if err != nil {
-		core.mu.Unlock()
-		t.Fatal(err)
-	}
-	stopping, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	core.runs[sessionID] = &activeRun{cancel: cancel}
-	core.mu.Unlock()
-
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "queue.send", ID: "selected"}); err != nil {
-		t.Fatal(err)
-	}
-	if stopping.Err() == nil {
-		t.Fatal("the current run was not asked to stop")
-	}
-	visible, err := core.Snapshot(t.Context(), sessionID)
-	if err != nil || queueIDs(visible.Queue) != "first" {
-		t.Fatalf("visible queue during handoff = %v, %v", visible.Queue, err)
-	}
-	// Read the committed record while the old run is still stopping. This is
-	// the state available to a fresh host if the process exits at this point.
-	core.mu.Lock()
-	defer core.mu.Unlock()
-	session := core.state.Sessions[core.sessionIndex(sessionID)]
-	disk, err := core.readSessionDisk(session, core.sessionRecords[sessionID])
-	if err != nil || queueIDs(disk.Queue) != "selected,first" {
-		t.Fatalf("durable queue during handoff = %v, %v", queueIDs(disk.Queue), err)
-	}
-}
-
 func TestQueueHandoffFailurePreservesOrder(t *testing.T) {
 	core, sessionID := queueCore(t)
 	core.mu.Lock()
@@ -183,7 +130,7 @@ func TestQueueHandoffFailurePreservesOrder(t *testing.T) {
 	now := time.Now()
 	core.state.Queue = []contracts.QueuedMessage{queuedRow(sessionID, "first", "First", now), queuedRow(sessionID, "second", "Second", now)}
 	core.state.Queue[0].ModelID = "missing/model"
-	if _, err := core.handoffNextQueuedLocked(sessionID, true); err == nil {
+	if _, err := core.handoffNextQueuedLocked(sessionID); err == nil {
 		t.Fatal("started a turn with a missing model")
 	}
 	if got := queueIDs(core.state.Queue); got != "first,second" {
@@ -191,46 +138,10 @@ func TestQueueHandoffFailurePreservesOrder(t *testing.T) {
 	}
 }
 
-func TestRestoreGoalInputPreservesManualQueueOrder(t *testing.T) {
-	core, sessionID := queueCore(t)
-	core.mu.Lock()
-	defer core.mu.Unlock()
-	base := time.Now()
-	retry := queuedRow(sessionID, "retry", "Retry", base.Add(4*time.Second))
-	priority := queuedRow(sessionID, "now", "Send now", base.Add(5*time.Second))
-	for _, tc := range []struct {
-		name      string
-		interrupt bool
-		want      string
-	}{
-		{"paused", false, "retry,b,y,a,x"},
-		{"send now", true, "now,retry,b,y,a,x"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			core.state.Queue = []contracts.QueuedMessage{
-				queuedRow(sessionID, "b", "B", base.Add(2*time.Second)),
-				queuedRow("other", "y", "Y", base.Add(3*time.Second)),
-				queuedRow(sessionID, "a", "A", base),
-				queuedRow("other", "x", "X", base.Add(time.Second)),
-			}
-			run := &activeRun{pending: map[string]contracts.QueuedMessage{retry.ID: retry}}
-			if tc.interrupt {
-				core.state.Queue = append([]contracts.QueuedMessage{priority}, core.state.Queue...)
-				run.inputInterrupt, run.nextInput = true, &priority
-			}
-			core.restoreGoalInputsLocked(sessionID, run)
-			core.restoreGoalInputsLocked(sessionID, run)
-			if got := queueIDs(core.state.Queue); got != tc.want {
-				t.Fatalf("restored queue = %s, want %s", got, tc.want)
-			}
-		})
-	}
-}
-
 // A queue row's Send now stops the live response instead of waiting for it,
 // and the row opens the next turn ahead of the rows that were queued before
 // it. The remaining rows still follow one turn at a time.
-func TestSendQueuedNowStopsTheRunAndOpensTheNextTurn(t *testing.T) {
+func TestQueueSteeringJoinsTurnAndFollowUpsRunSeparately(t *testing.T) {
 	started, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	var mu sync.Mutex
@@ -289,19 +200,22 @@ func TestSendQueuedNowStopsTheRunAndOpensTheNextTurn(t *testing.T) {
 	if len(state.Queue) != 2 || state.Queue[0].Text != "queued one" || state.Queue[1].Text != "queued two" {
 		t.Fatalf("queue = %+v", state.Queue)
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "queue.send", ID: state.Queue[1].ID}); err != nil {
+	if err := core.Execute(ctx, contracts.Command{Kind: "queue.edit", ID: state.Queue[0].ID, SessionID: sessionID, Name: "edited one"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.Execute(ctx, contracts.Command{Kind: "queue.steer", ID: state.Queue[1].ID, SessionID: sessionID}); err != nil {
 		t.Fatal(err)
 	}
 	state, _ = core.Snapshot(ctx, sessionID)
-	if len(state.Queue) != 1 || state.Queue[0].Text != "queued one" {
-		t.Fatalf("Send now left %+v, want the earlier row only", state.Queue)
+	if len(state.Queue) != 2 || state.Queue[0].Text != "edited one" || !state.Queue[1].Steering() {
+		t.Fatalf("pending rows: %+v", state.Queue)
 	}
 	close(release)
 	state = waitQueueDone(t, core, sessionID)
 	if len(asked) != 3 {
-		t.Fatalf("model requests = %q, want three turns", asked)
+		t.Fatalf("model requests = %q, want three requests", asked)
 	}
-	for i, want := range []string{"first", "queued two", "queued one"} {
+	for i, want := range []string{"first", "queued two", "edited one"} {
 		if !strings.Contains(asked[i], want) {
 			t.Fatalf("request %d = %q, want %q", i+1, asked[i], want)
 		}
@@ -328,11 +242,16 @@ func TestSendQueuedNowStopsTheRunAndOpensTheNextTurn(t *testing.T) {
 			}
 		}
 	}
-	if strings.Join(texts, "|") != "first|queued two|queued one" {
+	if strings.Join(texts, "|") != "first|queued two|edited one" {
 		t.Fatalf("transcript order = %v", texts)
 	}
-	if state.Runs[0].Status != "interrupted" {
-		t.Fatalf("the interrupted run = %+v", state.Runs[0])
+	if len(state.Runs) != 2 || state.Runs[0].Status != contracts.RunStatusCompleted || state.Runs[1].Status != contracts.RunStatusCompleted {
+		t.Fatal(state.Runs)
+	}
+	for _, row := range state.Messages[sessionID] {
+		if row.Role == "user" && row.Blocks[0].Text == "queued two" && row.TurnID != state.Runs[0].ID {
+			t.Fatalf("steering started another turn: %+v", row)
+		}
 	}
 }
 
@@ -346,8 +265,6 @@ func waitQueueDone(t *testing.T, core *Engine, sessionID string) contracts.Snaps
 		}
 		if len(state.Queue) == 0 && len(state.Sessions) > 0 && state.Sessions[0].Status == contracts.Idle &&
 			len(state.Runs) > 0 && state.Runs[len(state.Runs)-1].Status != "running" {
-			// The interrupted run must settle before the handoff starts the
-			// next one; both have finished once no run is live.
 			return state
 		}
 		if time.Now().After(deadline) {

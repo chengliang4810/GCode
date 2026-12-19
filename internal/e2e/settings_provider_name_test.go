@@ -20,12 +20,12 @@ func TestDesktopLocalModelSettingsRevealsLongProviderNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := openExecutionFixture(t, engine.Options{Storage: store})
+	core, err := openExecutionCore(t, engine.Options{Storage: store})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer core.Close()
-	settings := fixtureSettings(t, core)
+	settings := executionSettings(t, core)
 	settings.Appearance.FontSize = 20
 	if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
 		t.Fatal(err)

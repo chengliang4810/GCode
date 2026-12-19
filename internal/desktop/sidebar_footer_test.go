@@ -18,7 +18,7 @@ func TestSidebarFooterSettingsAndUpdates(t *testing.T) {
 			dark          bool
 		}{{900, 600, 264, false}, {1320, 900, 400, false}, {900, 600, 264, true}, {1320, 900, 400, true}} {
 			t.Run(fmt.Sprintf("%s-%dx%d-dark=%v", language, size.width, size.height, size.dark), func(t *testing.T) {
-				a := testApp(t, "default")
+				a := testApp(t)
 				a.state.Settings.General.Language = language
 				a.state.Settings.Appearance.Mode = "light"
 				a.state.Settings.Appearance.ThemeID = "gcode-light"
@@ -32,7 +32,7 @@ func TestSidebarFooterSettingsAndUpdates(t *testing.T) {
 				a.checkForUpdates = func() { checks++ }
 				tt := ui.NewTester(a.View, float32(size.width), float32(size.height))
 				tt.SetLocale(language)
-				for _, label := range []string{a.t("Account menu: ") + a.state.User.Name, a.t("Sign out")} {
+				for _, label := range []string{a.t("Sign out")} {
 					if _, ok := tt.Find(label); ok {
 						t.Fatalf("removed sidebar control remains: %q", label)
 					}
@@ -80,7 +80,7 @@ func TestSidebarFooterSettingsAndUpdates(t *testing.T) {
 }
 
 func TestSidebarFooterOpensPairing(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	tt := ui.NewTester(a.View, 900, 600)
 	if err := tt.Click(a.t("Devices")); err != nil {
 		t.Fatal(err)
@@ -92,7 +92,7 @@ func TestSidebarFooterOpensPairing(t *testing.T) {
 }
 
 func TestSidebarFooterWithoutUpdater(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	tt := ui.NewTester(a.View, 900, 600)
 	if _, ok := tt.Find(a.t("Check for updates…")); !ok {
 		t.Fatal("footer update action must always be visible")

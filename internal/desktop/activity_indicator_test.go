@@ -53,16 +53,17 @@ func TestActivityIndicatorSlotAndChoices(t *testing.T) {
 func TestTranscriptActivityIndicatorFollowsAppearance(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprintf("dark-%t", dark), func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
+			firstID := a.state.Sessions[0].ID
 			a.state.Settings.Appearance.ReduceMotion = true
 			started := time.Date(2026, 11, 27, 8, 0, 0, 0, time.UTC)
 			a.now = func() time.Time { return started.Add(17 * time.Second) }
 			for i := range a.state.Sessions {
-				if a.state.Sessions[i].ID == "chat-0" {
+				if a.state.Sessions[i].ID == firstID {
 					a.state.Sessions[i].Status = contracts.Working
 				}
 			}
-			m := activityFixture()
+			m := activityMessage(a)
 			m.Streaming = true
 			m.Blocks = []contracts.Block{m.Blocks[0], m.Blocks[1]}
 			a.state.Runs = []contracts.Run{{ID: m.TurnID, SessionID: m.SessionID, Status: runStatusRunning, StartedAt: started}}
@@ -125,23 +126,24 @@ func TestTranscriptActivityIndicatorFollowsAppearance(t *testing.T) {
 // reasoning block, with a running run whose start anchors the indicator.
 func thinkingStreamingApp(t *testing.T) *App {
 	t.Helper()
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	a.selectSession(firstID)
 	a.state.Settings.Appearance.MotionPreference = "full"
 	a.state.Settings.Appearance.ReduceMotion = false
 	started := time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC)
 	a.now = func() time.Time { return started.Add(30 * time.Second) }
 	for i := range a.state.Sessions {
-		if a.state.Sessions[i].ID == "chat-0" {
+		if a.state.Sessions[i].ID == firstID {
 			a.state.Sessions[i].Status = contracts.Working
 		}
 	}
-	a.state.Runs = []contracts.Run{{ID: "thinking-run", SessionID: "chat-0", Status: runStatusRunning, StartedAt: started}}
-	user := contracts.Message{ID: "u1", SessionID: "chat-0", Role: "user",
+	a.state.Runs = []contracts.Run{{ID: "thinking-run", SessionID: firstID, Status: runStatusRunning, StartedAt: started}}
+	user := contracts.Message{ID: "u1", SessionID: firstID, Role: "user",
 		Blocks: []contracts.Block{{ID: "p1", Kind: "text", Text: "hello"}}}
-	reply := contracts.Message{ID: "a1", SessionID: "chat-0", TurnID: "thinking-run", Role: "assistant", Streaming: true,
+	reply := contracts.Message{ID: "a1", SessionID: firstID, TurnID: "thinking-run", Role: "assistant", Streaming: true,
 		Blocks: []contracts.Block{{ID: "r1", Kind: "reasoning", Text: "thinking"}}}
-	a.state.Messages["chat-0"] = []contracts.Message{user, reply}
+	a.state.Messages[firstID] = []contracts.Message{user, reply}
 	a.state.Revision++
 	return a
 }

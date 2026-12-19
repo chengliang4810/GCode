@@ -15,14 +15,15 @@ import (
 func TestTranscriptHistoryTextDoesNotReplayDuringActiveTurn(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprintf("dark=%t", dark), func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
+			firstID := a.state.Sessions[0].ID
 			a.palette = design.Palette("gcode", dark)
 			a.state.Settings.Appearance.MotionPreference = "full"
 			const history = "Earlier completed narration must remain fully visible when scrolling back through a running task."
 			messages := []contracts.Message{
-				{ID: "earlier", SessionID: "chat-0", TurnID: "turn", Role: "assistant", Streaming: true,
+				{ID: "earlier", SessionID: firstID, TurnID: "turn", Role: "assistant", Streaming: true,
 					Blocks: []contracts.Block{{ID: "earlier-text", Kind: "text", Text: history}}},
-				{ID: "current", SessionID: "chat-0", TurnID: "turn", Role: "assistant", Streaming: true,
+				{ID: "current", SessionID: firstID, TurnID: "turn", Role: "assistant", Streaming: true,
 					Blocks: []contracts.Block{{ID: "current-thought", Kind: "reasoning", Text: "Still working"}}},
 			}
 			var cache transcriptCache
@@ -34,7 +35,7 @@ func TestTranscriptHistoryTextDoesNotReplayDuringActiveTurn(t *testing.T) {
 				a.configureMotion()
 				c.SetTheme(a.palette.UI())
 				a.prepareTranscriptMarkdown()
-				entries := cache.entriesFor(1, "chat-0", messages, false)
+				entries := cache.entriesFor(1, firstID, messages, false)
 				rows := cache.conversationFor(entries, false)
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 					ui.Show(mounted, func() {
@@ -67,12 +68,13 @@ func TestTranscriptHistoryTextDoesNotReplayDuringActiveTurn(t *testing.T) {
 }
 
 func TestTranscriptLiveTextRemountPrimesExistingContentAndRevealsOnlyNewText(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
 	a.state.Settings.Appearance.MotionPreference = "full"
 	const prefix = "This text was already received before its row entered the viewport."
 	source := prefix
 	mounted := ui.NewSignal(true)
-	message := contracts.Message{SessionID: "chat-0", Streaming: true}
+	message := contracts.Message{SessionID: firstID, Streaming: true}
 	setSource := func(text string) {
 		message.Blocks = []contracts.Block{{ID: "live-text", Kind: "text", Text: text}}
 		a.state.Messages[message.SessionID] = []contracts.Message{message}

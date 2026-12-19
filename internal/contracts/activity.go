@@ -12,16 +12,12 @@ const (
 	ToolReadFile   ToolKind = "readFile"
 	ToolWriteFile  ToolKind = "writeFile"
 	ToolEditFile   ToolKind = "editFile"
-	ToolApplyPatch ToolKind = "applyPatch"
-	ToolSearch     ToolKind = "search"
-	ToolGlob       ToolKind = "glob"
-	ToolDirectory  ToolKind = "directory"
 	ToolWebFetch   ToolKind = "webFetch"
 	ToolWebSearch  ToolKind = "webSearch"
 	ToolTodo       ToolKind = "todo"
 	ToolTaskOutput ToolKind = "taskOutput"
 	ToolTaskStop   ToolKind = "taskStop"
-	ToolSkill      ToolKind = "skill"
+	ToolGoalUpdate ToolKind = "goalUpdate"
 	ToolGoalRead   ToolKind = "goalRead"
 	ToolGoalCreate ToolKind = "goalCreate"
 	ToolAgent      ToolKind = "agent"
@@ -29,46 +25,44 @@ const (
 	ToolUnknown    ToolKind = "unknown"
 )
 
-// Category keeps earlier saved tools, whose Kind was absent, readable.
 func (t ToolCall) Category() ToolKind {
 	if t.Kind != "" {
 		return t.Kind
 	}
-	switch strings.ToLower(t.Name) {
-	case "bash", "exec", "command", "terminal", "shell", "run":
+	return ToolKindFor(t.Name)
+}
+
+func ToolKindFor(name string) ToolKind {
+	switch name {
+	case "shell":
 		return ToolExec
-	case "read", "readfile", "read_file":
+	case "read":
 		return ToolReadFile
-	case "write", "writefile", "write_file":
+	case "write":
 		return ToolWriteFile
-	case "edit", "editfile", "edit_file":
+	case "edit":
 		return ToolEditFile
-	case "applypatch", "apply_patch", "patch":
-		return ToolApplyPatch
-	case "grep", "search", "rg":
-		return ToolSearch
-	case "glob", "findfiles":
-		return ToolGlob
-	case "webfetch", "web_fetch":
-		return ToolWebFetch
-	case "websearch", "web_search":
+	case "web_search":
 		return ToolWebSearch
-	case "todowrite", "todo":
+	case "web_fetch":
+		return ToolWebFetch
+	case "update_plan":
 		return ToolTodo
-	case "taskoutput":
-		return ToolTaskOutput
-	case "taskstop":
-		return ToolTaskStop
-	case "skill":
-		return ToolSkill
-	case "goal_read":
-		return ToolGoalRead
-	case "goal_create":
-		return ToolGoalCreate
-	case "agent":
+	case "subagent":
 		return ToolAgent
-	case "listdirectory":
-		return ToolDirectory
+	case "task_output":
+		return ToolTaskOutput
+	case "task_stop":
+		return ToolTaskStop
+	case "get_goal":
+		return ToolGoalRead
+	case "create_goal":
+		return ToolGoalCreate
+	case "update_goal":
+		return ToolGoalUpdate
+	}
+	if strings.HasPrefix(name, "mcp__") {
+		return ToolMCP
 	}
 	return ToolUnknown
 }
@@ -78,11 +72,11 @@ func (t ToolCall) Failed() bool {
 }
 
 func (t ToolCall) IsQuestion() bool {
-	return t.Name == "AskUserQuestion"
+	return t.Name == "request_user_input"
 }
 
 // ActivitySummary is derived from actual ordered activity, never fixture labels.
-// EditedFiles deduplicates paths across write/edit/apply-patch operations.
+// EditedFiles deduplicates paths across write/edit operations.
 type ActivitySummary struct {
 	ToolCalls   int `json:"toolCalls"`
 	Commands    int `json:"commands"`
@@ -170,7 +164,7 @@ func SummarizeActivity(blocks []Block) ActivitySummary {
 		switch tool.Category() {
 		case ToolExec:
 			summary.Commands++
-		case ToolWriteFile, ToolEditFile, ToolApplyPatch:
+		case ToolWriteFile, ToolEditFile:
 			path := tool.Path
 			if path == "" && tool.Diff != nil {
 				path = tool.Diff.Path
@@ -181,7 +175,7 @@ func SummarizeActivity(blocks []Block) ActivitySummary {
 			edited[path] = true
 		case ToolReadFile:
 			summary.Reads++
-		case ToolSearch, ToolGlob, ToolDirectory, ToolWebSearch:
+		case ToolWebSearch:
 			summary.Searches++
 		case ToolWebFetch:
 			summary.Fetches++

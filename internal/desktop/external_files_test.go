@@ -10,12 +10,29 @@ import (
 	"gcode/internal/contracts"
 )
 
+func linkedTestFile(t *testing.T, name, text string) (*App, contracts.LinkedFileResult) {
+	t.Helper()
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
+	if err := os.WriteFile(filepath.Join(a.state.Projects[0].Path, name), []byte(text), 0600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := a.service.(contracts.LinkedFileService).ReadLinkedFile(t.Context(), contracts.LinkedFileRequest{SessionID: a.sessionID, Path: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if file.File.AssetRef == "" {
+		t.Fatalf("no managed file: %+v", file)
+	}
+	return a, file
+}
+
 func TestExternalFileStoreReusesResourceAndCollectsOnClientClose(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	ctx = externalFilesContext(ctx)
 	defer cancel()
-	service := &externalFileReader{}
-	result := contracts.LinkedFileResult{File: contracts.File{Name: "preview.html", AssetRef: "immutable-ref"}}
+	app, result := linkedTestFile(t, "preview.html", "<h1>Preview</h1>")
+	service := app.service
 	first, err := externalFilePath(ctx, service, result, false)
 	if err != nil {
 		t.Fatal(err)
@@ -35,24 +52,11 @@ func TestExternalFileStoreReusesResourceAndCollectsOnClientClose(t *testing.T) {
 	t.Fatal("client cancellation retained external-file temporary directory")
 }
 
-type externalFileReader struct {
-	contracts.Service
-	ref string
-}
-
-func (s *externalFileReader) ReadResource(_ context.Context, ref string) ([]byte, error) {
-	s.ref = ref
-	return []byte("original binary\x00contents"), nil
-}
-
 func TestExternalFilePathKeepsLocalAndDownloadsRemote(t *testing.T) {
-	service := &externalFileReader{}
-	result := contracts.LinkedFileResult{
-		File:         contracts.File{Name: "报告.xlsx", Kind: contracts.FileExternal, AssetRef: "managed"},
-		AbsolutePath: "/host-only/报告.xlsx",
-	}
+	app, result := linkedTestFile(t, "报告.xlsx", "original binary\x00contents")
+	service := app.service
 	local, err := externalFilePath(t.Context(), service, result, true)
-	if err != nil || local != filepath.FromSlash(result.AbsolutePath) || service.ref != "" {
+	if err != nil || local != filepath.FromSlash(result.AbsolutePath) {
 		t.Fatalf("local file was copied or changed: %s %v", local, err)
 	}
 	remote, err := externalFilePath(t.Context(), service, result, false)
@@ -61,7 +65,7 @@ func TestExternalFilePathKeepsLocalAndDownloadsRemote(t *testing.T) {
 	}
 	defer os.RemoveAll(filepath.Dir(remote))
 	data, err := os.ReadFile(remote)
-	if err != nil || string(data) != "original binary\x00contents" || remote == local || filepath.Base(remote) != "报告.xlsx" || service.ref != "managed" {
+	if err != nil || string(data) != "original binary\x00contents" || remote == local || filepath.Base(remote) != "报告.xlsx" {
 		t.Fatalf("remote file did not use downloaded bytes: %s %v", remote, err)
 	}
 	result.File.Name = "../escape.xlsx"
@@ -70,41 +74,19 @@ func TestExternalFilePathKeepsLocalAndDownloadsRemote(t *testing.T) {
 	}
 }
 
-type resolvingFileReader struct {
-	contracts.Service
-	requests  []contracts.LinkedFileRequest
-	result    contracts.LinkedFileResult
-	resources map[string][]byte
-}
-
-func (s *resolvingFileReader) ReadLinkedFile(_ context.Context, request contracts.LinkedFileRequest) (contracts.LinkedFileResult, error) {
-	s.requests = append(s.requests, request)
-	return s.result, nil
-}
-
-func (s *resolvingFileReader) ReadResource(_ context.Context, ref string) ([]byte, error) {
-	return s.resources[ref], nil
-}
-
-// A preview opens this machine's file in place and downloads a remote host's
-// resource first, so the embedded browser never reads a host path.
 func TestResolveWorkspaceFileReadsOnlyRemoteResources(t *testing.T) {
-	service := &resolvingFileReader{
-		result: contracts.LinkedFileResult{
-			File:         contracts.File{Name: "index.html", Kind: contracts.FilePreview, AssetRef: "downloaded"},
-			AbsolutePath: "/host-only/index.html",
-		},
-		resources: map[string][]byte{"downloaded": []byte("<h1>预览</h1>"), "existing": []byte("<h1>已缓存</h1>")},
+	app, resource := linkedTestFile(t, "index.html", "<h1>已缓存</h1>")
+	service := app.service
+	result := resource
+	result.File.AssetRef = ""
+	if err := os.WriteFile(filepath.FromSlash(result.AbsolutePath), []byte("<h1>预览</h1>"), 0600); err != nil {
+		t.Fatal(err)
 	}
-	result := contracts.LinkedFileResult{
-		File:         contracts.File{Name: "index.html", Kind: contracts.FilePreview},
-		AbsolutePath: "/host-only/index.html",
-	}
-	local, err := resolveWorkspaceFile(t.Context(), service, "session", result, true)
-	if err != nil || local != filepath.FromSlash(result.AbsolutePath) || len(service.requests) != 0 {
+	local, err := resolveWorkspaceFile(t.Context(), service, app.sessionID, result, true)
+	if err != nil || local != filepath.FromSlash(result.AbsolutePath) {
 		t.Fatalf("local preview was copied or resolved remotely: %s %v", local, err)
 	}
-	remote, err := resolveWorkspaceFile(t.Context(), service, "session", result, false)
+	remote, err := resolveWorkspaceFile(t.Context(), service, app.sessionID, result, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,16 +95,16 @@ func TestResolveWorkspaceFileReadsOnlyRemoteResources(t *testing.T) {
 	if err != nil || string(data) != "<h1>预览</h1>" || remote == local || filepath.Base(remote) != "index.html" {
 		t.Fatalf("remote preview did not use read bytes: %s %v", remote, err)
 	}
-	if len(service.requests) != 1 || service.requests[0].SessionID != "session" || service.requests[0].Path != "/host-only/index.html" {
-		t.Fatalf("preview read the wrong source: %+v", service.requests)
+	if err := os.Remove(filepath.FromSlash(result.AbsolutePath)); err != nil {
+		t.Fatal(err)
 	}
-	result.File.AssetRef = "existing"
-	cached, err := resolveWorkspaceFile(t.Context(), service, "session", result, false)
+	result.File.AssetRef = resource.File.AssetRef
+	cached, err := resolveWorkspaceFile(t.Context(), service, app.sessionID, result, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(filepath.Dir(cached))
-	if data, err := os.ReadFile(cached); err != nil || string(data) != "<h1>已缓存</h1>" || len(service.requests) != 1 {
-		t.Fatalf("existing resource was re-read: %s %v %+v", data, err, service.requests)
+	if data, err := os.ReadFile(cached); err != nil || string(data) != "<h1>已缓存</h1>" {
+		t.Fatalf("existing resource was re-read: %s %v", data, err)
 	}
 }

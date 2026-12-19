@@ -27,43 +27,36 @@ const (
 )
 
 type Snapshot struct {
-	BackgroundTasks    []BackgroundTask               `json:"backgroundTasks,omitempty"`
-	Automations        []Automation                   `json:"automations"`
-	AutomationRuns     []AutomationRun                `json:"automationRuns"`
-	Metrics            map[string]ConversationMetrics `json:"metrics"`
-	ApplicationUsage   *ApplicationUsage              `json:"applicationUsage,omitempty"`
-	Plugins            PluginState                    `json:"plugins"`
-	UserResources      UserResourceState              `json:"userResources"`
-	SkillImportPreview *SkillImportPreview            `json:"skillImportPreview,omitempty"`
-	Runtime            *RuntimeInfo                   `json:"runtime,omitempty"`
-	CustomProviders    []ProviderConfiguration        `json:"customProviders,omitempty"`
-	Integrations       IntegrationState               `json:"integrations"`
-	ModelCatalog       ModelCatalogState              `json:"modelCatalog"`
-	ThemeLibrary       []ThemeLibraryEntry            `json:"themeLibrary"`
-	ThemeImport        *ThemeImportPreview            `json:"themeImport,omitempty"`
-	SchemaVersion      int                            `json:"schemaVersion"`
-	Revision           uint64                         `json:"revision"`
-	User               User                           `json:"user"`
-	Capabilities       Capabilities                   `json:"capabilities"`
-	Projects           []Project                      `json:"projects"`
-	Devices            []Device                       `json:"devices"`
-	Sessions           []Session                      `json:"sessions"`
-	SessionGroups      []SessionGroup                 `json:"sessionGroups,omitempty"`
-	Messages           map[string][]Message           `json:"messages"`
-	Models             []Model                        `json:"models"`
-	Providers          []Provider                     `json:"providers"`
-	Settings           Settings                       `json:"settings"`
-	Files              []File                         `json:"files"`
-	Changes            []Change                       `json:"changes"`
-	Commits            []Commit                       `json:"commits"`
-	RepoRefs           map[string]RepoRefs            `json:"repoRefs,omitempty"`
-	Terminals          []Terminal                     `json:"terminals"`
-	Queue              []QueuedMessage                `json:"queue"`
-	Runs               []Run                          `json:"runs"`
-	ModelRequests      []ModelRequest                 `json:"modelRequests"`
-	Account            Account                        `json:"account"`
-	Attachments        []Attachment                   `json:"attachments"`
-	Update             Update                         `json:"update"`
+	BackgroundTasks  []BackgroundTask               `json:"backgroundTasks,omitempty"`
+	Automations      []Automation                   `json:"automations"`
+	AutomationRuns   []AutomationRun                `json:"automationRuns"`
+	Metrics          map[string]ConversationMetrics `json:"metrics"`
+	ApplicationUsage *ApplicationUsage              `json:"applicationUsage,omitempty"`
+	UserResources    UserResourceState              `json:"userResources"`
+	Runtime          *RuntimeInfo                   `json:"runtime,omitempty"`
+	CustomProviders  []ProviderConfiguration        `json:"customProviders,omitempty"`
+	ModelCatalog     ModelCatalogState              `json:"modelCatalog"`
+	SchemaVersion    int                            `json:"schemaVersion"`
+	Revision         uint64                         `json:"revision"`
+	Capabilities     Capabilities                   `json:"capabilities"`
+	Projects         []Project                      `json:"projects"`
+	Devices          []Device                       `json:"devices"`
+	Sessions         []Session                      `json:"sessions"`
+	SessionGroups    []SessionGroup                 `json:"sessionGroups,omitempty"`
+	Messages         map[string][]Message           `json:"messages"`
+	Models           []Model                        `json:"models"`
+	Providers        []Provider                     `json:"providers"`
+	Settings         Settings                       `json:"settings"`
+	Files            []File                         `json:"files"`
+	Changes          []Change                       `json:"changes"`
+	Commits          []Commit                       `json:"commits"`
+	RepoRefs         map[string]RepoRefs            `json:"repoRefs,omitempty"`
+	Terminals        []Terminal                     `json:"terminals"`
+	Queue            []QueuedMessage                `json:"queue"`
+	Runs             []Run                          `json:"runs"`
+	ModelRequests    []ModelRequest                 `json:"modelRequests"`
+	Attachments      []Attachment                   `json:"attachments"`
+	Update           Update                         `json:"update"`
 
 	ContextUsage map[string]ContextUsage `json:"contextUsage"`
 }
@@ -80,24 +73,14 @@ type BackgroundTask struct {
 	Error      string    `json:"error,omitempty"`
 }
 
-type User struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Email    string `json:"email"`
-	Initials string `json:"initials"`
-	SignedIn bool   `json:"signedIn"`
-}
 type Capabilities struct {
-	Cloud   bool `json:"cloud"`
 	Browser bool `json:"browser"`
-	Voice   bool `json:"voice"`
 }
 type Project struct {
 	FilesState      LoadStatus `json:"filesState,omitempty"`
 	FilesError      string     `json:"filesError,omitempty"`
 	PullRequestsURL string     `json:"pullRequestsUrl,omitempty"`
 	GitDetected     bool       `json:"gitDetected"`
-	CloudRepository string     `json:"cloudRepository,omitempty"`
 	DefaultBranch   string     `json:"defaultBranch,omitempty"`
 	ID              string     `json:"id"`
 	Name            string     `json:"name"`
@@ -109,11 +92,13 @@ type Project struct {
 	Worktrees       []Worktree `json:"worktrees"`
 }
 type Worktree struct {
-	BaseRef string `json:"baseRef,omitempty"`
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Path    string `json:"path"`
-	Branch  string `json:"branch"`
+	StorageRootID string    `json:"storageRootId,omitempty"`
+	ReleasedAt    time.Time `json:"releasedAt,omitzero"`
+	BaseRef       string    `json:"baseRef,omitempty"`
+	ID            string    `json:"id"`
+	Name          string    `json:"name"`
+	Path          string    `json:"path"`
+	Branch        string    `json:"branch"`
 }
 type Device struct {
 	Version      string    `json:"version,omitempty"`
@@ -126,6 +111,9 @@ type Device struct {
 	LastSeen     time.Time `json:"lastSeen"`
 }
 type Session struct {
+	ArchivedAt        time.Time                  `json:"archivedAt,omitzero"`
+	PlanMode          bool                       `json:"planMode,omitempty"`
+	PlanID            string                     `json:"planId,omitempty"`
 	ModelRetry        *model.RetryStatus         `json:"modelRetry,omitempty"`
 	StorageRootID     string                     `json:"storageRootId"`
 	StorageError      string                     `json:"storageError,omitempty"`
@@ -228,6 +216,8 @@ func messageIndex(messages []Message, id string) int {
 
 // Block is a tagged union. Exactly the payload matching Kind is populated.
 type Block struct {
+	StartedAt  time.Time   `json:"startedAt,omitzero"`
+	FinishedAt time.Time   `json:"finishedAt,omitzero"`
 	Hook       *HookRecord `json:"hook,omitempty"`
 	Annotation *Annotation `json:"annotation,omitempty"`
 	ID         string      `json:"id"`
@@ -399,20 +389,12 @@ type QueuedMessage struct {
 	CreatedAt      time.Time    `json:"createdAt"`
 }
 type Model struct {
-	ID              string        `json:"id"`
-	ProviderID      string        `json:"providerId"`
-	Label           string        `json:"label"`
-	Description     string        `json:"description"`
-	ReasoningLevels []string      `json:"reasoningLevels"`
-	ContextLimit    int           `json:"contextLimit"`
-	Options         []ModelOption `json:"options"`
-}
-type ModelOption struct {
-	ID            string            `json:"id"`
-	Label         string            `json:"label"`
-	Choices       []string          `json:"choices"`
-	ChoiceLabels  map[string]string `json:"choiceLabels,omitempty"`
-	DefaultChoice string            `json:"defaultChoice"`
+	ID              string   `json:"id"`
+	ProviderID      string   `json:"providerId"`
+	Label           string   `json:"label"`
+	Description     string   `json:"description"`
+	ReasoningLevels []string `json:"reasoningLevels"`
+	ContextLimit    int      `json:"contextLimit"`
 }
 type Provider struct {
 	ID      string   `json:"id"`
@@ -426,38 +408,27 @@ type Provider struct {
 
 type Settings struct {
 	// Revision belongs to this settings draft, not the entire event stream.
-	Revision        uint64                  `json:"revision,omitempty"`
-	MenuBar         bool                    `json:"menuBar"`
-	Hooks           []HookRule              `json:"hooks"`
-	Subagents       []SubagentProfile       `json:"subagents"`
-	ModelPicker     ModelPickerSettings     `json:"modelPicker"`
-	Appearance      AppearanceSettings      `json:"appearance"`
-	General         GeneralSettings         `json:"general"`
-	Personalization PersonalizationSettings `json:"personalization"`
-	Notifications   NotificationSettings    `json:"notifications"`
-	Files           FileSettings            `json:"files"`
-	Shortcuts       []Shortcut              `json:"shortcuts"`
-	SidebarWidth    float64                 `json:"sidebarWidth"`
-	FilesWidth      float64                 `json:"filesWidth"`
-	RightPaneWidth  float64                 `json:"rightPaneWidth"`
-	SidebarGrouping string                  `json:"sidebarGrouping"`
-	ShowIcons       bool                    `json:"showIcons"`
+	Revision        uint64               `json:"revision,omitempty"`
+	MenuBar         bool                 `json:"menuBar"`
+	Hooks           []HookRule           `json:"hooks"`
+	Subagents       []SubagentProfile    `json:"subagents"`
+	ModelPicker     ModelPickerSettings  `json:"modelPicker"`
+	Appearance      AppearanceSettings   `json:"appearance"`
+	General         GeneralSettings      `json:"general"`
+	Notifications   NotificationSettings `json:"notifications"`
+	Files           FileSettings         `json:"files"`
+	Shortcuts       []Shortcut           `json:"shortcuts"`
+	SidebarWidth    float64              `json:"sidebarWidth"`
+	FilesWidth      float64              `json:"filesWidth"`
+	RightPaneWidth  float64              `json:"rightPaneWidth"`
+	SidebarGrouping string               `json:"sidebarGrouping"`
+	ShowIcons       bool                 `json:"showIcons"`
 	// WorkspaceLayouts holds the conversation column's split tree per project
 	// (docs/workspace-split.md section 9). Switching projects switches the
 	// layout with it, and deleting a project drops its entry.
 	WorkspaceLayouts map[string]WorkspaceLayout `json:"workspaceLayouts,omitempty"`
 }
 
-// PersonalizationSettings holds opt-in agent-behavior features. Memory stays
-// off by default: it persists facts about the user across sessions, so it only
-// runs after an explicit choice in Settings.
-type PersonalizationSettings struct {
-	MemoryEnabled bool `json:"memoryEnabled"`
-}
-
-// EffortTheme names the device-local palette of the reasoning-effort slider.
-// Design owns the colors; the typed values keep settings persistence and the
-// appearance page on one vocabulary.
 type EffortTheme string
 
 const (
@@ -493,6 +464,7 @@ func NormalizeEffortTheme(theme EffortTheme) EffortTheme {
 const DefaultActivityIndicator = "Slide"
 
 type AppearanceSettings struct {
+	ThinkingDisplay      string               `json:"thinkingDisplay"`
 	MotionPreference     string               `json:"motionPreference"`
 	PauseInBackground    bool                 `json:"pauseInBackground"`
 	RenderMath           bool                 `json:"renderMath"`
@@ -534,6 +506,9 @@ type WebSearchSettings struct {
 }
 
 type GeneralSettings struct {
+	AutoDeleteAfter      string            `json:"autoDeleteAfter,omitempty"`
+	WorktreeCleanupAfter string            `json:"worktreeCleanupAfter,omitempty"`
+	Shell                string            `json:"shell"`
 	WorktreeBranchPrefix string            `json:"worktreeBranchPrefix,omitempty"`
 	AutoArchiveAfter     string            `json:"autoArchiveAfter,omitempty"`
 	RecordModelWire      bool              `json:"recordModelWire"`
@@ -578,14 +553,13 @@ type Shortcut struct {
 // version: the client states it on every request and the handshake agrees on it,
 // while Snapshot.SchemaVersion keeps the persisted-shape meaning.
 type Event struct {
-	ResourceID  string   `json:"resourceId,omitempty"`
-	PluginID    string   `json:"pluginId,omitempty"`
-	ComponentID string   `json:"componentId,omitempty"`
-	ExitCode    *int     `json:"exitCode,omitempty"`
-	Error       string   `json:"error,omitempty"`
-	Message     *Message `json:"message,omitempty"`
-	MessageID   string   `json:"messageId,omitempty"`
-	BlockKind   string   `json:"blockKind,omitempty"`
+	DeltaAt    time.Time `json:"deltaAt,omitzero"`
+	ResourceID string    `json:"resourceId,omitempty"`
+	ExitCode   *int      `json:"exitCode,omitempty"`
+	Error      string    `json:"error,omitempty"`
+	Message    *Message  `json:"message,omitempty"`
+	MessageID  string    `json:"messageId,omitempty"`
+	BlockKind  string    `json:"blockKind,omitempty"`
 	// Patch 是元数据事件的类型化增量。设了 Patch 就不要再带 Snapshot：
 	// 一个事件只允许一种权威形状，客户端按帧种类选择应用路径。
 	Patch     *PatchSet `json:"patch,omitempty"`
@@ -619,6 +593,7 @@ type Event struct {
 // For a replacement, Attachments is the complete new list (nil or empty clears it).
 // Annotations are carried forward from the original message.
 type SendRequest struct {
+	PlanMode         bool          `json:"planMode,omitempty"`
 	ReplaceMessageID string        `json:"replaceMessageId,omitempty"`
 	Delivery         string        `json:"delivery"`
 	Checkout         *CheckoutPlan `json:"checkout,omitempty"`
@@ -654,7 +629,6 @@ type SessionUpdate struct {
 type Command struct {
 	Automation      *Automation           `json:"automation,omitempty"`
 	QuestionAnswers []QuestionAnswer      `json:"questionAnswers,omitempty"`
-	Plugin          *PluginInput          `json:"plugin,omitempty"`
 	Resource        *ResourceInput        `json:"resource,omitempty"`
 	Goal            *GoalInput            `json:"goal,omitempty"`
 	GoalEdit        *GoalEditInput        `json:"goalEdit,omitempty"`
@@ -663,7 +637,6 @@ type Command struct {
 	RequestID       string                `json:"requestId,omitempty"`
 	Git             *GitRequest           `json:"git,omitempty"`
 	ProjectCreate   *ProjectCreate        `json:"projectCreate,omitempty"`
-	Integration     *IntegrationRequest   `json:"integration,omitempty"`
 	Adjustment      *BackgroundAdjustment `json:"adjustment,omitempty"`
 	TerminalSize    *TerminalSize         `json:"terminalSize,omitempty"`
 	Kind            string                `json:"kind"`

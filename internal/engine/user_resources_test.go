@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -31,255 +32,13 @@ func resourceCore(t *testing.T) (*Engine, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
-	return core, store.Directory()
+	return core, store.ConfigDirectory()
 }
 
 func saveResource(t *testing.T, core *Engine, kind string, resource *contracts.ResourceInput) {
 	t.Helper()
 	if err := core.Execute(context.Background(), contracts.Command{Kind: kind, Resource: resource}); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestUserResourceCatalogSaveRespectsReaderSizeLimit(t *testing.T) {
-	core, root := resourceCore(t)
-	input := contracts.MCPServerInput{ID: "fixture", Name: "fixture", Transport: "stdio", Command: "fixture", Args: []string{"x"}}
-	command := contracts.Command{Kind: "resource.mcp.save", Resource: &contracts.ResourceInput{MCP: &input}}
-	if err := core.Execute(t.Context(), command); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(root, resourceCatalogFile)
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	const limit = 16 << 20
-	accepted := limit - int(info.Size()) + 1
-	input.Args[0] = strings.Repeat("x", accepted)
-	if err := core.Execute(t.Context(), command); err != nil {
-		t.Fatalf("save at the reader limit: %v", err)
-	}
-	input.Args[0] += "x"
-	if err := core.Execute(t.Context(), command); err == nil {
-		t.Fatal("saved a catalog that exceeds the reader limit")
-	}
-	catalog, err := readResourceCatalog(root)
-	if err != nil {
-		t.Fatalf("previous catalog cannot be read: %v", err)
-	}
-	if len(catalog.MCP) != 1 || len(catalog.MCP[0].Args) != 1 || len(catalog.MCP[0].Args[0]) != accepted {
-		t.Fatal("rejected save did not preserve the previous catalog")
-	}
-}
-
-func TestUserSkillImportName(t *testing.T) {
-	for _, tc := range []struct {
-		label, content, name, wantName, wantDescription string
-	}{
-		{"YAML metadata", "\ufeff---\r\n  name: \"original: name\" # comment\r\n  description: >\r\n    First line\r\n    continued.\r\n---\r\n# Body", "", "original: name", "First line continued."},
-		{"missing name", "---\n description: Still available\n---\n", "", "original-folder", "Still available"},
-		{"invalid YAML", "---\nname: [unfinished\n---\n", "", "original-folder", ""},
-		{"manual override", "---\nname: original-name\n---\n", "Manually named", "Manually named", ""},
-	} {
-		t.Run(tc.label, func(t *testing.T) {
-			core, _ := resourceCore(t)
-			source := filepath.Join(t.TempDir(), "original-folder")
-			if err := os.Mkdir(source, 0700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(source, "SKILL.md"), []byte(tc.content), 0600); err != nil {
-				t.Fatal(err)
-			}
-			saveResource(t, core, "resource.skill.import", &contracts.ResourceInput{
-				Skill: &contracts.UserSkill{ID: "skill-generated", Name: tc.name, Enabled: true}, ImportPath: source,
-			})
-			snapshot, err := core.Snapshot(context.Background())
-			if err != nil {
-				t.Fatal(err)
-			}
-			skill := snapshot.UserResources.Skills[0]
-			if skill.Name != tc.wantName || skill.Description != tc.wantDescription {
-				t.Fatalf("imported name and description = %q, %q; want %q, %q",
-					skill.Name, skill.Description, tc.wantName, tc.wantDescription)
-			}
-		})
-	}
-}
-
-func TestUserSkillImportEditToggleAndDelete(t *testing.T) {
-	core, root := resourceCore(t)
-	source := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(source, "scripts"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	content := "---\nname: 文档处理\ndescription: Read a document on demand\n---\nPRIVATE SKILL BODY"
-	if err := os.WriteFile(filepath.Join(source, "SKILL.md"), []byte(content), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(source, "scripts", "helper.txt"), []byte("support content"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	saveResource(t, core, "resource.skill.import", &contracts.ResourceInput{
-		Skill: &contracts.UserSkill{ID: "documents", Enabled: true}, ImportPath: source,
-	})
-	snapshot, _ := core.Snapshot(context.Background())
-	skill := snapshot.UserResources.Skills[0]
-	if skill.Name != "文档处理" || skill.Description != "Read a document on demand" || len(skill.Files) != 1 || skill.Files[0] != "scripts/helper.txt" {
-		t.Fatalf("import metadata/support files lost: %+v", skill)
-	}
-	actual, err := os.ReadFile(filepath.Join(root, "skills", "documents", "scripts", "helper.txt"))
-	if err != nil || string(actual) != "support content" {
-		t.Fatalf("support file was not imported: %s %v", actual, err)
-	}
-	instructions := skillInstructions(root, t.TempDir())
-	if !strings.Contains(instructions, "documents") || strings.Contains(instructions, "PRIVATE SKILL BODY") {
-		t.Fatalf("skill catalog must advertise on-demand content: %s", instructions)
-	}
-	expanded, err := expandPrompt(root, "", "/skill:documents task")
-	if err != nil || !strings.Contains(expanded, "PRIVATE SKILL BODY") || !strings.HasSuffix(expanded, "task") {
-		t.Fatalf("skill invocation: %q %v", expanded, err)
-	}
-	skill.Content = "UPDATED CONTENT"
-	saveResource(t, core, "resource.skill.save", &contracts.ResourceInput{Skill: &skill})
-	actual, err = os.ReadFile(filepath.Join(root, "skills", "documents", "SKILL.md"))
-	if err != nil || string(actual) != "UPDATED CONTENT" {
-		t.Fatalf("edited skill was not materialized: %q %v", actual, err)
-	}
-	actual, err = os.ReadFile(filepath.Join(root, "skills", "documents", "scripts", "helper.txt"))
-	if err != nil || string(actual) != "support content" {
-		t.Fatalf("editing deleted support files: %q %v", actual, err)
-	}
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "resource.skill.toggle", ID: skill.ID, Enabled: false}); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(skillInstructions(root, ""), "documents") {
-		t.Fatal("disabled skill was advertised")
-	}
-	if expanded, err := expandPrompt(root, "", "/skill:documents"); err != nil || expanded != "/skill:documents" {
-		t.Fatalf("disabled skill invocation = %q, %v; want the unexpanded prompt", expanded, err)
-	}
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "resource.skill.delete", ID: skill.ID}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(root, "skills", skill.ID)); !os.IsNotExist(err) {
-		t.Fatalf("deleted skill directory remains: %v", err)
-	}
-	entries, _ := os.ReadDir(filepath.Join(root, "skills"))
-	if len(entries) != 0 {
-		t.Fatalf("staging/backup directories leaked: %+v", entries)
-	}
-	original, _ := os.ReadFile(filepath.Join(source, "SKILL.md"))
-	if string(original) != content {
-		t.Fatal("import modified its source")
-	}
-}
-
-func TestUserCommandsExpandArgumentsAndIgnoreProjectResources(t *testing.T) {
-	core, root := resourceCore(t)
-	project := t.TempDir()
-	for _, dir := range []string{filepath.Join(project, ".agents", "prompts"), filepath.Join(project, ".agents", "skills", "project-only")} {
-		if err := os.MkdirAll(dir, 0700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	_ = os.WriteFile(filepath.Join(project, ".agents", "prompts", "review.md"), []byte("PROJECT COMMAND"), 0600)
-	_ = os.WriteFile(filepath.Join(project, ".agents", "skills", "project-only", "SKILL.md"), []byte("PROJECT SKILL"), 0600)
-	command := contracts.UserCommand{ID: "review-id", Name: "review", Description: "Review code",
-		ArgumentHint: "<file> <branch>", Content: "All=$ARGUMENTS; first=$0; second=$1; missing=$2", Enabled: true}
-	saveResource(t, core, "resource.command.save", &contracts.ResourceInput{Command: &command})
-	actual, err := expandPrompt(root, project, "/review alpha beta")
-	if err != nil || actual != "All=alpha beta; first=alpha; second=beta; missing=$2" {
-		t.Fatalf("command arguments = %q %v", actual, err)
-	}
-	if strings.Contains(skillInstructions(root, project), "project-only") {
-		t.Fatal("project skill appeared in user-only catalog")
-	}
-	if expanded, err := expandPrompt(root, project, "/skill:project-only"); err != nil || expanded != "/skill:project-only" {
-		t.Fatalf("project skill invocation = %q, %v; want the unexpanded prompt", expanded, err)
-	}
-	command.Content = "No placeholder"
-	saveResource(t, core, "resource.command.save", &contracts.ResourceInput{Command: &command})
-	actual, err = expandPrompt(root, project, "/review alpha beta")
-	if err != nil || actual != "No placeholder\n\nARGUMENTS: alpha beta" {
-		t.Fatalf("literal command arguments = %q %v", actual, err)
-	}
-	command.Content = "$0 / $1 / $ARGUMENTS"
-	saveResource(t, core, "resource.command.save", &contracts.ResourceInput{Command: &command})
-	actual, err = expandPrompt(root, project, "/review $2 test")
-	if err != nil || actual != "$2 / test / $2 test" {
-		t.Fatalf("replacement recursively expanded user text: %q %v", actual, err)
-	}
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "resource.command.toggle", ID: command.ID, Enabled: false}); err != nil {
-		t.Fatal(err)
-	}
-	if expanded, err := expandPrompt(root, project, "/review"); err != nil || expanded != "/review" {
-		t.Fatalf("disabled command invocation = %q, %v; want the unexpanded prompt", expanded, err)
-	}
-	catalog, err := readResourceCatalog(root)
-	if err != nil || len(catalog.Commands) != 1 || catalog.Commands[0].ArgumentHint != "<file> <branch>" {
-		t.Fatalf("command metadata was not persisted: %+v %v", catalog, err)
-	}
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "resource.command.delete", ID: command.ID}); err != nil {
-		t.Fatal(err)
-	}
-	if expanded, err := expandPrompt(root, project, "/review"); err != nil || strings.Contains(expanded, "PROJECT COMMAND") {
-		t.Fatalf("deleted command fell back to project prompt: %q %v", expanded, err)
-	}
-}
-
-func TestUserSkillRejectsPathEscapeAndRollsBackFailedCatalogCommit(t *testing.T) {
-	core, root := resourceCore(t)
-	for _, name := range []string{"../escape", `..\escape`, "C:escape", ".", "a/b"} {
-		t.Run(name, func(t *testing.T) {
-			err := core.Execute(context.Background(), contracts.Command{Kind: "resource.skill.save", Resource: &contracts.ResourceInput{
-				Skill: &contracts.UserSkill{ID: name, Name: "Invalid", Content: "body", Enabled: true},
-			}})
-			if err == nil {
-				t.Fatal("unsafe resource ID accepted")
-			}
-		})
-	}
-	skill := contracts.UserSkill{ID: "safe", Name: "Safe", Content: "ORIGINAL", Enabled: true}
-	saveResource(t, core, "resource.skill.save", &contracts.ResourceInput{Skill: &skill})
-	catalogPath := filepath.Join(root, resourceCatalogFile)
-	if err := os.Remove(catalogPath); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(catalogPath, 0700); err != nil {
-		t.Fatal(err)
-	}
-	skill.Content = "MUST ROLLBACK"
-	err := core.Execute(context.Background(), contracts.Command{Kind: "resource.skill.save", Resource: &contracts.ResourceInput{Skill: &skill}})
-	if err == nil {
-		t.Fatal("saving over a directory should fail")
-	}
-	actual, err := os.ReadFile(filepath.Join(root, "skills", skill.ID, "SKILL.md"))
-	if err != nil || string(actual) != "ORIGINAL" {
-		t.Fatalf("failed commit changed live skill: %q %v", actual, err)
-	}
-	snapshot, _ := core.Snapshot(context.Background())
-	if snapshot.UserResources.Skills[0].Content != "ORIGINAL" {
-		t.Fatal("failed resource commit mutated public state")
-	}
-}
-
-func TestUserSkillImportRejectsSymlinks(t *testing.T) {
-	core, _ := resourceCore(t)
-	source, outside := t.TempDir(), t.TempDir()
-	if err := os.WriteFile(filepath.Join(source, "SKILL.md"), []byte("safe content"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(outside, "secret"), []byte("must not import"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(outside, "secret"), filepath.Join(source, "link")); err != nil {
-		t.Skipf("symlink creation unavailable: %v", err)
-	}
-	err := core.Execute(context.Background(), contracts.Command{Kind: "resource.skill.import", Resource: &contracts.ResourceInput{
-		Skill: &contracts.UserSkill{ID: "linked", Enabled: true}, ImportPath: source,
-	}})
-	if err == nil {
-		t.Fatal("skill import followed a symlink")
 	}
 }
 
@@ -368,7 +127,7 @@ func TestMCPUserSettingsHTTPTestAndRuntimeTools(t *testing.T) {
 	if test.State != "ready" || len(test.Tools) != 1 || test.Tools[0].Name != "mcp__renamed__echo" {
 		t.Fatalf("MCP test did not discover real tools: %+v", test)
 	}
-	tools, closeTools, _, err := loadRunTools(context.Background(), root, t.TempDir(), nil)
+	tools, _, err := core.loadMCPTools(context.Background(), root, contracts.Session{ID: "session", CWD: t.TempDir()}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -382,7 +141,7 @@ func TestMCPUserSettingsHTTPTestAndRuntimeTools(t *testing.T) {
 			}
 		}
 	}
-	closeTools()
+	core.mcpSessions.Release("session")
 	if !found {
 		t.Fatal("saved MCP tool was not available at runtime")
 	}
@@ -390,11 +149,11 @@ func TestMCPUserSettingsHTTPTestAndRuntimeTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := requests.Load()
-	tools, closeTools, _, err = loadRunTools(context.Background(), root, t.TempDir(), nil)
+	tools, _, err = core.loadMCPTools(context.Background(), root, contracts.Session{ID: "session", CWD: t.TempDir()}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	closeTools()
+	core.mcpSessions.Release("session")
 	if requests.Load() != before {
 		t.Fatal("disabled MCP server was connected")
 	}
@@ -438,7 +197,7 @@ func TestMCPUserSettingsStdioAndCredentialRemoval(t *testing.T) {
 	input.RemoveEnvKeys = []string{"REMOVE_ME"}
 	saveResource(t, core, "resource.mcp.save", &contracts.ResourceInput{MCP: &input})
 	catalog, err := readResourceCatalog(root)
-	if err != nil || catalog.MCP[0].Env["GCODE_TEST_USER_MCP"] != "yes" || catalog.MCP[0].Env["REMOVE_ME"] != "" {
+	if err != nil || catalog.MCP.Servers[0].Env["GCODE_TEST_USER_MCP"] != "yes" || catalog.MCP.Servers[0].Env["REMOVE_ME"] != "" {
 		t.Fatalf("credential merge/removal failed: %+v %v", catalog.MCP, err)
 	}
 	if err := core.Execute(context.Background(), contracts.Command{Kind: "resource.mcp.test", ID: input.ID}); err != nil {
@@ -521,7 +280,7 @@ func TestMCPRuntimeFailuresCannotLeakConfiguredCredentials(t *testing.T) {
 				}
 			}))
 			saveResource(t, core, "resource.mcp.save", &contracts.ResourceInput{MCP: &contracts.MCPServerInput{
-				ID: "runtime", Name: "runtime", Transport: "http", URL: mcpServer.URL, Enabled: true,
+				ID: "runtime", Name: "runtime", Transport: "http", URL: mcpServer.URL, Enabled: true, Exposure: "direct",
 				Headers: map[string]string{"Authorization": "Bearer runtime-private-token"},
 			}})
 			sendGoal(t, core, "Use the configured tool")
@@ -547,13 +306,9 @@ func TestUserResourcesSurviveRestartWithSecretsKeptPrivate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root := store.Directory()
-	saveResource(t, core, "resource.skill.save", &contracts.ResourceInput{Skill: &contracts.UserSkill{
-		ID: "reloaded", Name: "Reloaded", Content: "RESTART SKILL", Enabled: true,
-	}})
-	saveResource(t, core, "resource.command.save", &contracts.ResourceInput{Command: &contracts.UserCommand{
-		ID: "reload-command", Name: "reload", Content: "RESTART $ARGUMENTS", Enabled: true,
-	}})
+	root := store.ConfigDirectory()
+	writeResourceFile(t, root, "skills/reloaded/SKILL.md", "---\nname: reloaded\ndescription: Reloaded\n---\nRESTART SKILL")
+	writeResourceFile(t, root, "prompts/reload.md", "RESTART $ARGUMENTS")
 	saveResource(t, core, "resource.mcp.save", &contracts.ResourceInput{MCP: &contracts.MCPServerInput{
 		ID: "reload-mcp", Name: "reload", Transport: "stdio", Command: "user-configured-executable",
 		Env: map[string]string{"API_TOKEN": "private-restart-secret"}, Enabled: false,
@@ -575,7 +330,7 @@ func TestUserResourcesSurviveRestartWithSecretsKeptPrivate(t *testing.T) {
 	}
 	defer reopened.Close()
 	snapshot, _ := reopened.Snapshot(context.Background())
-	if len(snapshot.UserResources.Skills) != 1 || len(snapshot.UserResources.Commands) != 1 || len(snapshot.UserResources.MCPServers) != 1 {
+	if !slices.ContainsFunc(snapshot.UserResources.Skills, func(skill contracts.UserSkill) bool { return skill.Name == "reloaded" }) || len(snapshot.UserResources.Commands) != 1 || len(snapshot.UserResources.MCPServers) != 1 {
 		t.Fatalf("user resources not rebuilt from catalog: %+v", snapshot.UserResources)
 	}
 	expanded, err := expandPrompt(root, "", "/reload after restart")
@@ -583,7 +338,7 @@ func TestUserResourcesSurviveRestartWithSecretsKeptPrivate(t *testing.T) {
 		t.Fatalf("reloaded command: %q %v", expanded, err)
 	}
 	catalog, err := readResourceCatalog(root)
-	if err != nil || catalog.MCP[0].Env["API_TOKEN"] != "private-restart-secret" || !catalog.MCP[0].Disabled {
+	if err != nil || catalog.MCP.Servers[0].Env["API_TOKEN"] != "private-restart-secret" || !catalog.MCP.Servers[0].Disabled {
 		t.Fatalf("runtime configuration did not preserve private values/state: %v", err)
 	}
 }

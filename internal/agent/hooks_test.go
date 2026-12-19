@@ -72,16 +72,16 @@ func TestHookRunnerSendsJSONWithoutShellInterpolation(t *testing.T) {
 	directory := t.TempDir()
 	path := filepath.Join(directory, "input.json")
 	rule := testHookRule(t, contracts.HookPreToolUse, "capture", path)
-	rule.Matcher = "^Write$"
+	rule.Matcher = "^write$"
 	runner := NewHookRunner([]contracts.HookRule{rule}, nil)
-	input := HookInput{Event: contracts.HookPreToolUse, CWD: directory, SessionID: "s", ToolName: "Read"}
+	input := HookInput{Event: contracts.HookPreToolUse, CWD: directory, SessionID: "s", ToolName: "read"}
 	if _, err := runner.Run(context.Background(), input); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("nonmatching hook executed")
 	}
-	input.ToolName, input.ToolInput = "Write", json.RawMessage(`{"text":"$(echo private) ; & exit 9"}`)
+	input.ToolName, input.ToolInput = "write", json.RawMessage(`{"text":"$(echo private) ; & exit 9"}`)
 	if _, err := runner.Run(context.Background(), input); err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestHookRunnerBlockingAndInvalidOutput(t *testing.T) {
 				return nil
 			})
 			result, err := runner.Run(context.Background(), HookInput{
-				Event: contracts.HookPreToolUse, CWD: t.TempDir(), ToolName: "Write",
+				Event: contracts.HookPreToolUse, CWD: t.TempDir(), ToolName: "write",
 			})
 			if err != nil || result.Deny != test.denied {
 				t.Fatalf("result=%+v error=%v", result, err)
@@ -236,8 +236,8 @@ func TestRunTriggersImplementedHookEvents(t *testing.T) {
 				t.Fatal("hook context did not reach model")
 			}
 			return model.Result{Message: model.Message{Role: "assistant", Calls: []model.Call{
-				{ID: "write", Name: "Write", Arguments: `{"file_path":"proof.txt","content":"done"}`},
-				{ID: "read", Name: "Read", Arguments: `{"file_path":"missing.txt"}`},
+				{ID: "write", Name: "write", Arguments: `{"path":"proof.txt","content":"done"}`},
+				{ID: "read", Name: "read", Arguments: `{"path":"missing.txt"}`},
 			}}}, nil
 		}
 		return model.Result{Message: model.Message{Role: "assistant", Text: "complete"}}, nil
@@ -246,7 +246,7 @@ func TestRunTriggersImplementedHookEvents(t *testing.T) {
 		Model: backend, CWD: directory, Tools: CoreTools(), HookSource: "startup",
 		Request: model.Request{History: []model.Message{{Role: "user", Text: "task", UserInput: true}}},
 		Record:  func(model.Message) error { return nil },
-		Emit:    func(Event) error { return nil }, Pending: func(bool) []model.Message { return nil },
+		Emit:    func(Event) error { return nil },
 		Hook: func(_ context.Context, input HookInput) (HookResult, error) {
 			mu.Lock()
 			seen = append(seen, input.Event)
@@ -282,7 +282,7 @@ func TestHookDeniesToolAndStopCanContinue(t *testing.T) {
 		switch steps {
 		case 1:
 			return model.Result{Message: model.Message{Role: "assistant", Calls: []model.Call{
-				{ID: "write", Name: "Write", Arguments: `{"file_path":"denied.txt","content":"no"}`},
+				{ID: "write", Name: "write", Arguments: `{"path":"denied.txt","content":"no"}`},
 			}}}, nil
 		case 2:
 			if last := request.History[len(request.History)-1]; !last.IsError || !strings.Contains(last.Text, "blocked") {
@@ -300,7 +300,7 @@ func TestHookDeniesToolAndStopCanContinue(t *testing.T) {
 	err := Run(context.Background(), Options{
 		Model: backend, CWD: directory, Tools: CoreTools(),
 		Record: func(model.Message) error { return nil }, Emit: func(Event) error { return nil },
-		Pending: func(bool) []model.Message { return nil },
+
 		Hook: func(_ context.Context, input HookInput) (HookResult, error) {
 			if input.Event == contracts.HookPreToolUse {
 				return HookResult{Deny: true, Reason: "blocked"}, nil
@@ -336,15 +336,15 @@ func TestUserPromptHooksOnlyRunForExplicitHumanInputs(t *testing.T) {
 			{Role: "user", Text: "subagent completion notification"},
 		}},
 		Record: func(model.Message) error { return nil }, Emit: func(Event) error { return nil },
-		Pending: func(bool) []model.Message {
+		Pending: func() ([]model.Message, error) {
 			if drained {
-				return nil
+				return nil, nil
 			}
 			drained = true
 			return []model.Message{
 				{Role: "user", Text: "queued human input", UserInput: true},
 				{Role: "user", Text: "queued subagent notification"},
-			}
+			}, nil
 		},
 		Idle: func(context.Context, model.Request) ([]model.Message, error) {
 			if idle {
@@ -373,7 +373,7 @@ func TestStopHookContextContinuesWithFeedback(t *testing.T) {
 			return model.Result{Message: model.Message{Role: "assistant", Text: "done"}}, nil
 		}},
 		Record: func(model.Message) error { return nil }, Emit: func(Event) error { return nil },
-		Pending: func(bool) []model.Message { return nil },
+
 		Hook: func(_ context.Context, input HookInput) (HookResult, error) {
 			if input.Event == contracts.HookStop && calls == 1 {
 				return HookResult{Context: "Notification recorded."}, nil

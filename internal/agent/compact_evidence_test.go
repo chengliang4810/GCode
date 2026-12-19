@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -8,12 +10,36 @@ import (
 	"gcode/internal/model"
 )
 
+func TestCompactRetainsEmbeddedSearchEvidence(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "evidence.txt"), []byte("first\nneedle found\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	calls := []model.Call{
+		{ID: "search", Name: "shell", Arguments: `{"command":"rg -n needle evidence.txt"}`},
+		{ID: "other", Name: "shell", Arguments: `{"command":"echo unrelated"}`},
+	}
+	history := []model.Message{{Role: "assistant", Calls: calls}}
+	err := executeTools(t.Context(), Options{CWD: dir, Emit: func(Event) error { return nil }}, map[string]Tool{"shell": shellTool{shell: DefaultShell()}}, calls, func(message model.Message) error {
+		history = append(history, message)
+		return nil
+	})
+	if err != nil || len(history) != 3 || history[1].IsError || history[2].IsError {
+		t.Fatalf("shell execution: %v, history=%+v", err, history)
+	}
+	var summary model.Message
+	retainWorkEvidence(&summary, history)
+	if len(summary.RetainedEvidence) != 1 || !strings.Contains(summary.Text, "2:needle found") || strings.Contains(summary.Text, "unrelated") {
+		t.Fatalf("unexpected evidence: %q", summary.Text)
+	}
+}
+
 func TestLightCompactOnlyChangesRecoverableOldOutput(t *testing.T) {
 	old := model.Message{Role: "tool", CallID: "old", OutputFile: "/saved/old.txt",
 		Text: "Complete output saved to: /saved/old.txt\n" + strings.Repeat("old output ", 400)}
 	h := []model.Message{
 		{Role: "user", Text: "previous task", UserInput: true},
-		{Role: "assistant", Calls: []model.Call{{ID: "old", Name: "Bash"}}},
+		{Role: "assistant", Calls: []model.Call{{ID: "old", Name: "shell"}}},
 		old,
 		{Role: "user", Text: "current task", UserInput: true},
 	}
@@ -36,7 +62,7 @@ func TestRunLightCompactSkipsSummary(t *testing.T) {
 		Text: "Complete output saved to: /saved/result\n" + strings.Repeat("archived output ", 1_000)}
 	history := []model.Message{
 		{Role: "user", Text: "old task", UserInput: true},
-		{Role: "assistant", Calls: []model.Call{{ID: "old", Name: "Bash"}}},
+		{Role: "assistant", Calls: []model.Call{{ID: "old", Name: "shell"}}},
 		old, {Role: "user", Text: "new task", UserInput: true},
 	}
 	for range 8 {
@@ -53,7 +79,7 @@ func TestRunLightCompactSkipsSummary(t *testing.T) {
 	err := Run(t.Context(), Options{
 		Request: model.Request{History: history}, ContextLimits: func() ContextLimits { return ContextLimits{Window: 7_000} },
 		Record: func(model.Message) error { return nil }, Emit: func(Event) error { return nil },
-		Pending: func(bool) []model.Message { return nil }, ReplaceContext: save,
+		ReplaceContext: save,
 		Model: testModel{stream: func(req model.Request) (model.Result, error) {
 			requests++
 			if req.ContextChange != "compacted" || writes != 1 || req.History[2].Text == old.Text {

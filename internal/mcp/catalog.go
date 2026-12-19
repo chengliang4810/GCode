@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,7 +10,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"unicode/utf16"
 
 	"gcode/internal/model"
 )
@@ -25,34 +25,16 @@ func (e *ToolNameLimitError) Error() string {
 	return fmt.Sprintf("MCP qualified tool name %q exceeds namespace limit of %d characters", e.Name, e.Limit)
 }
 
-var repeatedNameUnderscores = regexp.MustCompile(`_+`)
+var illegalNameChars = regexp.MustCompile(`[^a-zA-Z0-9_]`)
 
 func NormalizeName(name string) string {
-	var out strings.Builder
-	for _, r := range name {
-		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-' {
-			out.WriteRune(r)
-		} else {
-			out.WriteByte('_')
-			if utf16.RuneLen(r) == 2 {
-				out.WriteByte('_')
-			}
-		}
-	}
-	normalized := out.String()
-	if strings.HasPrefix(name, "claude.ai ") {
-		normalized = strings.Trim(repeatedNameUnderscores.ReplaceAllString(normalized, "_"), "_")
-	}
-	return normalized
+	return strings.ToLower(illegalNameChars.ReplaceAllString(name, "_"))
 }
 func QualifiedToolName(config Config, tool string) (string, error) {
 	if strings.TrimSpace(config.Name) == "" || strings.TrimSpace(tool) == "" {
 		return "", errors.New("MCP server and tool names must not be empty")
 	}
 	server := config.Name
-	if config.Plugin != "" {
-		server = "plugin_" + config.Plugin + "_" + server
-	}
 	name := "mcp__" + NormalizeName(server) + "__" + NormalizeName(tool)
 	if len(name) > 128 {
 		return "", &ToolNameLimitError{Name: name, Limit: 128}
@@ -138,10 +120,10 @@ func (c *Client) Tools(ctx context.Context) (listedTools []RemoteTool, resultErr
 				}
 				return nil, err
 			}
-			if names[name] {
-				return nil, errors.New("MCP tools have colliding qualified names after normalization")
+			if names[tool.Name] {
+				return nil, errors.New("MCP server returned a duplicate tool name")
 			}
-			names[name] = true
+			names[tool.Name] = true
 			var headers []headerProperty
 			if c.ProtocolVersion() == ModernProtocolVersion && c.config.URL != "" {
 				headers, err = collectHeaderProperties(tool.Schema)
@@ -158,16 +140,13 @@ func (c *Client) Tools(ctx context.Context) (listedTools []RemoteTool, resultErr
 				title = tool.Name
 			}
 			service := c.config.Name
-			if c.config.Plugin != "" {
-				service = c.config.Plugin + ": " + service
-			}
 			tools = append(tools, RemoteTool{client: c, original: tool.Name, headers: headers, definition: model.Tool{
 				Name: name, DisplayName: c.scrub(service + ": " + title),
 				Description: c.scrub(tool.Description), Parameters: tool.Schema,
 			}})
 		}
 		if result.Next == "" {
-			return tools, nil
+			return disambiguate(tools), nil
 		}
 		if cursors[result.Next] {
 			return nil, errors.New("MCP tool pagination repeated a cursor")
@@ -177,6 +156,22 @@ func (c *Client) Tools(ctx context.Context) (listedTools []RemoteTool, resultErr
 	}
 	return nil, errors.New("MCP tool listing exceeded page limit")
 }
+func disambiguate(tools []RemoteTool) []RemoteTool {
+	counts := map[string]int{}
+	for _, tool := range tools {
+		counts[tool.definition.Name]++
+	}
+	for i := range tools {
+		def := &tools[i].definition
+		if counts[def.Name] < 2 {
+			continue
+		}
+		digest := sha256.Sum256([]byte(tools[i].original))
+		def.Name = fmt.Sprintf("%.119s_%x", def.Name, digest[:4])
+	}
+	return tools
+}
+
 func (c *Client) valueHasSecrets(value any) bool {
 	switch v := value.(type) {
 	case string:

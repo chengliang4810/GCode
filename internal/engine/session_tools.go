@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"slices"
 	"time"
 
 	"gcode/internal/agent"
@@ -15,19 +14,28 @@ import (
 )
 
 type sessionToolSet struct {
-	tools   []agent.Tool
 	cleanup func()
 	tasks   agent.BackgroundTasks
+	goals   map[string]goalScope
 }
 
-// Background commands belong to the host session, so a completed model turn or
-// a disconnected client cannot accidentally terminate accepted work.
+func (e *Engine) hasBackgroundTasksLocked(sessionID string) bool {
+	owner := e.sessionTools[sessionID]
+	if owner == nil {
+		return false
+	}
+	if len(owner.goals) != 0 {
+		return true
+	}
+	for _, task := range owner.tasks.List() {
+		if task.Status == "running" {
+			return true
+		}
+	}
+	return false
+}
+
 func (e *Engine) sessionRuntimeTools(session contracts.Session, envFile string) ([]agent.Tool, error) {
-	return e.sessionBaseTools(session, envFile)
-}
-
-// sessionBaseTools 是会话的常驻工具集。它按会话缓存：后台任务跟着会话走。
-func (e *Engine) sessionBaseTools(session contracts.Session, envFile string) ([]agent.Tool, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.closed {
@@ -39,43 +47,49 @@ func (e *Engine) sessionBaseTools(session contracts.Session, envFile string) ([]
 	if e.sessionTools == nil {
 		e.sessionTools = map[string]*sessionToolSet{}
 	}
+	shell := e.state.Settings.General.Shell
+	if run := e.runs[session.ID]; run != nil {
+		shell = run.general.Shell
+	}
 	if owner := e.sessionTools[session.ID]; owner != nil {
-		return slices.Clone(owner.tools), nil
+		return e.wrapSessionTools(session.ID, owner.tasks.ToolsForShell(shell, envFile)), nil
 	}
 	environment, err := e.processEnvironment(session.StorageRootID, session.ID)
 	if err != nil {
 		return nil, err
 	}
-	tools, cleanup, tasks := agent.RunToolSetWithTasks(context.Background(), agent.RunToolOptions{Env: environment, EnvFile: envFile,
+	owner := &sessionToolSet{goals: make(map[string]goalScope)}
+	var tools []agent.Tool
+	tools, owner.cleanup, owner.tasks = agent.RunToolSetWithTasks(context.Background(), agent.RunToolOptions{
+		Shell: shell, Env: environment, EnvFile: envFile,
 		OpenOutput: func() (io.WriteCloser, string, error) { return e.openToolOutput(session) },
-		TaskChanged: func() {
+		TaskStarted: func(taskID string) {
 			e.mu.Lock()
 			defer e.mu.Unlock()
-			if !e.closed && e.sessionTools[session.ID] != nil {
-				goalOwner := session.ID
-				if session.ParentSessionID != "" && session.SubagentType != "" {
-					goalOwner = session.ParentSessionID
-				}
-				if index := e.sessionIndex(goalOwner); index >= 0 {
-					if goal := e.state.Sessions[index].Goal; goal != nil &&
-						e.refreshGoalTasksLocked(goalScope{goalOwner, goal.ID}) {
-						if err := e.persistLocked(goalOwner); err != nil {
-							e.deferGoalAdmissionLocked(goalOwner, err, time.Now())
-						}
-						e.publishLocked(contracts.Event{Kind: "goal.changed", SessionID: goalOwner})
-					}
-				}
-				e.publishLocked(contracts.Event{Kind: "task.changed", SessionID: session.ID})
+			if e.closed || e.sessionTools[session.ID] != owner {
+				return
 			}
+			if run := e.runs[session.ID]; run != nil {
+				owner.goals[taskID] = run.goal
+			}
+			e.publishLocked(contracts.Event{Kind: "task.changed", SessionID: session.ID})
+		},
+		TaskCompleted: func(task contracts.BackgroundTask, preview string) {
+			e.completeShellTask(session.ID, owner, task, preview)
 		},
 	})
+	e.sessionTools[session.ID] = owner
+	return e.wrapSessionTools(session.ID, tools), nil
+}
+
+func (e *Engine) wrapSessionTools(sessionID string, tools []agent.Tool) []agent.Tool {
 	for i, inner := range tools {
-		if inner.Definition().Name == "TaskOutput" || inner.Definition().Name == "TaskStop" {
-			tools[i] = e.sessionTaskTool(session.ID, inner)
+		switch inner.Definition().Name {
+		case "task_output", "task_stop":
+			tools[i] = e.sessionTaskTool(sessionID, inner)
 		}
 	}
-	e.sessionTools[session.ID] = &sessionToolSet{tools: tools, cleanup: cleanup, tasks: tasks}
-	return slices.Clone(tools), nil
+	return tools
 }
 
 func (e *Engine) sessionTaskTool(parentID string, inner agent.Tool) agent.Tool {
@@ -93,10 +107,21 @@ func (e *Engine) sessionTaskTool(parentID string, inner agent.Tool) agent.Tool {
 		owned := index >= 0 && e.state.Sessions[index].ParentSessionID == parentID && e.state.Sessions[index].SubagentType != ""
 		if !owned {
 			e.mu.Unlock()
-			return inner.Execute(ctx, "", raw)
+			result, err := inner.Execute(ctx, "", raw)
+			if err == nil && inner.Definition().Name == "task_output" {
+				if data, ok := result.Data.(map[string]any); ok && data["retrieval_status"] == "success" {
+					e.mu.Lock()
+					if owner := e.sessionTools[parentID]; owner != nil {
+						delete(owner.goals, input.TaskID)
+					}
+					e.consumeNotificationLocked(parentID, "background-result-"+input.TaskID)
+					e.mu.Unlock()
+				}
+			}
+			return result, err
 		}
 		child := e.runs[input.TaskID]
-		if inner.Definition().Name == "TaskStop" {
+		if inner.Definition().Name == "task_stop" {
 			session := e.state.Sessions[index]
 			status := session.LastOutcome
 			if child != nil {
@@ -108,20 +133,20 @@ func (e *Engine) sessionTaskTool(parentID string, inner agent.Tool) agent.Tool {
 				"task_id": input.TaskID, "description": session.Title, "status": status,
 			}}, nil
 		}
-		block, timeout := true, 30000
+		block, timeout := true, 30
 		if input.Block != nil {
 			block = *input.Block
 		}
 		if input.Timeout != nil {
 			timeout = *input.Timeout
 		}
-		if timeout < 0 || timeout > 600000 {
+		if timeout < 0 || timeout > 600 {
 			e.mu.Unlock()
-			return model.ToolOutput{}, errors.New("timeout must be 0..600000 milliseconds")
+			return model.ToolOutput{}, errors.New("timeout must be 0..600 seconds")
 		}
 		e.mu.Unlock()
 		if block && child != nil && timeout > 0 {
-			timer := time.NewTimer(time.Duration(timeout) * time.Millisecond)
+			timer := time.NewTimer(time.Duration(timeout) * time.Second)
 			defer timer.Stop()
 			select {
 			case <-ctx.Done():
@@ -144,6 +169,7 @@ func (e *Engine) sessionTaskTool(parentID string, inner agent.Tool) agent.Tool {
 		status := "running"
 		if e.runs[input.TaskID] == nil {
 			status = session.LastOutcome
+			e.consumeNotificationLocked(parentID, "subagent-result-"+session.ID)
 		}
 		output := model.Message{Text: finalReply(e.history[session.ID])}
 		var latest time.Time

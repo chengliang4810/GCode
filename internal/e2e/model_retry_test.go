@@ -52,7 +52,7 @@ func TestDesktopLocalModelRetry(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -132,7 +132,8 @@ func TestDesktopLocalModelRetry(t *testing.T) {
 				t.Fatal(err)
 			}
 			status := app.waitKey("model-retry:" + sessionID)
-			if status.Label != "重新连接中... 3/10" {
+			want := fmt.Sprintf("重新连接中... 3/%d", model.DefaultMaxRetries)
+			if status.Label != want {
 				t.Fatalf("incorrect retry caption: %+v", status)
 			}
 			app.await("HTTP retry tooltip", func() error {
@@ -141,7 +142,7 @@ func TestDesktopLocalModelRetry(t *testing.T) {
 					return err
 				}
 				for _, node := range tree.Nodes {
-					if node.Label == "重新连接中... 3/10, HTTP 503" && tree.isTooltipText(node) {
+					if node.Label == want+", HTTP 503" && tree.isTooltipText(node) {
 						return nil
 					}
 				}
@@ -162,7 +163,7 @@ func TestDesktopLocalModelRetry(t *testing.T) {
 				advance <- struct{}{}
 			}
 			app.await("retry clears when the run settles", func() error {
-				state, err := readFixtureSnapshot(data)
+				state, err := readCommittedSnapshot(data)
 				if err != nil {
 					return err
 				}

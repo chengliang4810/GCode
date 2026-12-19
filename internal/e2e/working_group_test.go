@@ -33,7 +33,7 @@ func TestDesktopLocalWorkingToolGroup(t *testing.T) {
 				if calls.Add(1) == 1 {
 					delta = map[string]any{"tool_calls": []any{map[string]any{
 						"index": 0, "id": "merged-command", "function": map[string]any{
-							"name": "Bash", "arguments": `{"command":"printf MERGED_COMMAND_OUTPUT","description":"Inspect command result"}`,
+							"name": "shell", "arguments": `{"command":"echo MERGED_COMMAND_OUTPUT","description":"Inspect command result"}`,
 						},
 					}}}
 					finish = "tool_calls"
@@ -57,7 +57,7 @@ func TestDesktopLocalWorkingToolGroup(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -139,7 +139,7 @@ func TestDesktopLocalWorkingToolGroup(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				if !activityTreeContains(tree, "printf MERGED_COMMAND_OUTPUT") || !activityTreeContains(tree, "MERGED_COMMAND_OUTPUT") {
+				if !activityTreeContains(tree, "echo MERGED_COMMAND_OUTPUT") || !activityTreeContains(tree, "MERGED_COMMAND_OUTPUT") {
 					return fmt.Errorf("command details missing")
 				}
 				return nil

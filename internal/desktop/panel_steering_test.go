@@ -9,7 +9,7 @@ import (
 // Steering: a drag along the sidebar seam keeps the seam under the pointer
 // while the hand wanders vertically, so the narrow path costs no width drift.
 func TestSidebarDragSteersThroughVerticalWander(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	tt := ui.NewTester(a.View, 1320, 880)
 	divider, ok := tt.Find("Divider")
 	if !ok {

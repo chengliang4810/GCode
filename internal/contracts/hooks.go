@@ -187,40 +187,35 @@ func HookEventSpecFor(event HookEvent) (HookEventSpec, bool) {
 // HookRule is a flattened Claude handler plus its containing matcher group.
 // Args nil means shell form; an empty nonnil slice means exec form.
 type HookRule struct {
-	SensitiveConfigKeys []string          `json:"-"`
-	PluginID            string            `json:"-"`
-	PluginOwnerID       string            `json:"-"`
-	PluginMCPID         string            `json:"-"`
-	ID                  string            `json:"id"`
-	Name                string            `json:"name"`
-	Event               HookEvent         `json:"event"`
-	Matcher             string            `json:"matcher,omitempty"`
-	Type                string            `json:"type"`
-	Command             string            `json:"command,omitempty"`
-	Args                []string          `json:"args"`
-	Shell               string            `json:"shell,omitempty"`
-	Async               bool              `json:"async,omitempty"`
-	AsyncRewake         bool              `json:"asyncRewake,omitempty"`
-	TimeoutSeconds      float64           `json:"timeout,omitempty"`
-	StatusMessage       string            `json:"statusMessage,omitempty"`
-	Once                bool              `json:"once,omitempty"`
-	If                  string            `json:"if,omitempty"`
-	OnFailure           string            `json:"onFailure,omitempty"`
-	URL                 string            `json:"url,omitempty"`
-	Headers             map[string]string `json:"headers,omitempty"`
-	AllowedEnvVars      []string          `json:"allowedEnvVars,omitempty"`
-	Prompt              string            `json:"prompt,omitempty"`
-	Model               string            `json:"model,omitempty"`
-	ContinueOnBlock     bool              `json:"continueOnBlock,omitempty"`
-	MCPServer           string            `json:"server,omitempty"`
-	ToolName            string            `json:"tool,omitempty"`
-	ToolInput           json.RawMessage   `json:"input,omitempty"`
+	ID              string            `json:"id"`
+	Name            string            `json:"name"`
+	Event           HookEvent         `json:"event"`
+	Matcher         string            `json:"matcher,omitempty"`
+	Type            string            `json:"type"`
+	Command         string            `json:"command,omitempty"`
+	Args            []string          `json:"args"`
+	Shell           string            `json:"shell,omitempty"`
+	Async           bool              `json:"async,omitempty"`
+	AsyncRewake     bool              `json:"asyncRewake,omitempty"`
+	TimeoutSeconds  float64           `json:"timeout,omitempty"`
+	StatusMessage   string            `json:"statusMessage,omitempty"`
+	Once            bool              `json:"once,omitempty"`
+	If              string            `json:"if,omitempty"`
+	OnFailure       string            `json:"onFailure,omitempty"`
+	URL             string            `json:"url,omitempty"`
+	Headers         map[string]string `json:"headers,omitempty"`
+	AllowedEnvVars  []string          `json:"allowedEnvVars,omitempty"`
+	Prompt          string            `json:"prompt,omitempty"`
+	Model           string            `json:"model,omitempty"`
+	ContinueOnBlock bool              `json:"continueOnBlock,omitempty"`
+	MCPServer       string            `json:"server,omitempty"`
+	ToolName        string            `json:"tool,omitempty"`
+	ToolInput       json.RawMessage   `json:"input,omitempty"`
 	// Source "skill" enables once; other sources ignore it.
-	Source     string            `json:"source,omitempty"`
-	PluginRoot string            `json:"pluginRoot,omitempty"`
-	PluginData string            `json:"pluginData,omitempty"`
-	UserConfig map[string]string `json:"userConfig,omitempty"`
-	Enabled    bool              `json:"enabled"`
+	Source    string `json:"source,omitempty"`
+	SkillRoot string `json:"-"`
+	SkillData string `json:"-"`
+	Enabled   bool   `json:"enabled"`
 }
 
 func HookEvents() []HookEvent {
@@ -236,16 +231,12 @@ func CloneHookRules(rules []HookRule) []HookRule {
 	for i := range result {
 		result[i].Args = slices.Clone(result[i].Args)
 		result[i].AllowedEnvVars = slices.Clone(result[i].AllowedEnvVars)
-		result[i].SensitiveConfigKeys = slices.Clone(result[i].SensitiveConfigKeys)
 		result[i].Headers = maps.Clone(result[i].Headers)
-		result[i].UserConfig = maps.Clone(result[i].UserConfig)
 		result[i].ToolInput = slices.Clone(result[i].ToolInput)
 	}
 	return result
 }
 
-// HookTypeSupported follows the event/type matrix in HookEventSpec. Unsupported
-// handlers can be retained in plugin manifests; execution skips them.
 func HookTypeSupported(event HookEvent, kind string) bool {
 	if kind == "command" || kind == "mcp_tool" {
 		return true

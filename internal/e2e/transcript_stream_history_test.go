@@ -50,7 +50,7 @@ func TestDesktopLocalHistoryTextDoesNotReplay(t *testing.T) {
 					send(map[string]any{"content": paragraph(n - 2)}, "")
 					send(map[string]any{"tool_calls": []any{map[string]any{
 						"index": 0, "id": fmt.Sprintf("read-%d", n),
-						"function": map[string]any{"name": "Read", "arguments": `{"file_path":"fixture.txt"}`},
+						"function": map[string]any{"name": "read", "arguments": `{"path":"fixture.txt"}`},
 					}}}, "tool_calls")
 				default:
 					send(map[string]any{"reasoning_content": "The native fixture is waiting while history is inspected."}, "")
@@ -65,7 +65,7 @@ func TestDesktopLocalHistoryTextDoesNotReplay(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				_ = store.Close()
 				t.Fatal(err)

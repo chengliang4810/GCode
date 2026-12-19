@@ -73,7 +73,7 @@ func TestDesktopLocalHookRecords(t *testing.T) {
 				number := requests.Add(1)
 				w.Header().Set("Content-Type", "text/event-stream")
 				if number == 1 {
-					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"read-proof\",\"function\":{\"name\":\"Read\",\"arguments\":\"{\\\"file_path\\\":\\\"hook-proof.txt\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n")
+					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"read-proof\",\"function\":{\"name\":\"read\",\"arguments\":\"{\\\"path\\\":\\\"hook-proof.txt\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n")
 				} else {
 					if number != 2 || !strings.Contains(string(body), "NATIVE_READ_PROOF") {
 						t.Error("provider did not receive the real read result")
@@ -86,7 +86,7 @@ func TestDesktopLocalHookRecords(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				_ = store.Close()
 				t.Fatal(err)

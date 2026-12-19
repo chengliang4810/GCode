@@ -1,34 +1,64 @@
 package remote
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
 
 	"gcode/internal/contracts"
-	"gcode/internal/mock"
+	"gcode/internal/engine"
+	"gcode/internal/gitworkspace"
+	"gcode/internal/storage"
 )
 
-type historyHostService struct {
-	contracts.Service
-	received contracts.GitHistoryRequest
-}
-
-func (s *historyHostService) ListGitHistory(_ context.Context, r contracts.GitHistoryRequest) (contracts.GitHistoryResult, error) {
-	s.received = r
-	return contracts.GitHistoryResult{Repository: true, Root: "/remote/checkout", Commits: []contracts.Commit{{SHA: "abc", Subject: "remote commit"}}}, nil
-}
-
-func TestRemoteGitHistoryUsesHostAndAuthentication(t *testing.T) {
-	base, err := mock.New(mock.Options{Instant: true})
+func remoteGitProject(t *testing.T) (*engine.Engine, contracts.Project) {
+	t.Helper()
+	root := t.TempDir()
+	ctx := t.Context()
+	for _, args := range [][]string{
+		{"init", "-b", "main"},
+		{"config", "user.name", "Test"},
+		{"config", "user.email", "test@example.invalid"},
+		{"config", "commit.gpgSign", "false"},
+		{"commit", "--allow-empty", "-m", "初始提交"},
+	} {
+		if _, err := gitworkspace.Output(ctx, root, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store, err := storage.Open(storage.Options{Home: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer base.Close()
-	host := &historyHostService{Service: base}
+	t.Cleanup(func() { _ = store.Close() })
+	core, err := engine.Open(engine.Options{Storage: store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = core.Close() })
+	if err := core.Execute(ctx, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: root}}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := core.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return core, snapshot.Projects[0]
+}
+
+func TestRemoteGitHistoryUsesHostAndAuthentication(t *testing.T) {
+	host, project := remoteGitProject(t)
+	if err := host.Execute(t.Context(), contracts.Command{Kind: "session.create", ProjectID: project.ID}); err != nil {
+		t.Fatal(err)
+	}
+	state, err := host.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := contracts.GitHistoryRequest{SessionID: state.Sessions[0].ID, ProjectID: project.ID}
 	devices, token := testPairedDevices(t, ScopeAdmin)
 	handler, err := (Server{Core: host, Devices: devices}).Handler()
 	if err != nil {
@@ -41,9 +71,25 @@ func TestRemoteGitHistoryUsesHostAndAuthentication(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	result, err := client.ListGitHistory(t.Context(), contracts.GitHistoryRequest{SessionID: "host-session"})
-	if err != nil || host.received.SessionID != "host-session" || result.Root != "/remote/checkout" || len(result.Commits) != 1 || result.Commits[0].Subject != "remote commit" {
+	result, err := client.ListGitHistory(t.Context(), scope)
+	if err != nil || !result.Repository || len(result.Commits) != 1 || result.Commits[0].Subject != "初始提交" {
 		t.Fatalf("remote history: %+v %v", result, err)
+	}
+	want, err := os.Stat(project.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.Stat(result.Root)
+	if err != nil || !os.SameFile(want, got) {
+		t.Fatalf("wrong checkout %q: %v", result.Root, err)
+	}
+	head, err := gitworkspace.Output(t.Context(), project.Path, "rev-parse", "HEAD")
+	if err != nil || result.Commits[0].SHA != head {
+		t.Fatalf("wrong revision: %+v %v", result.Commits[0], err)
+	}
+	scope.ProjectID = "different-project"
+	if _, err := client.ListGitHistory(t.Context(), scope); err == nil {
+		t.Fatal("accepted mismatched project")
 	}
 	request := httptest.NewRequest(http.MethodPost, "/v1/git-history", strings.NewReader(`{"sessionId":"host-session"}`))
 	request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))

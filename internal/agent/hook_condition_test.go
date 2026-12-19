@@ -12,22 +12,24 @@ func TestHookConditionMatchesToolArguments(t *testing.T) {
 		name, condition, tool, args string
 		match                       bool
 	}{
-		{"simple", "Bash(git commit *)", "Bash", `{"command":"git commit -m done"}`, true},
-		{"compound", "Bash(git push *)", "Bash", `{"command":"git status && git push origin main"}`, true},
-		{"leading assignments", "Bash(git *)", "Bash", `{"command":"FOO='two words' BAR=1 git push origin main"}`, true},
-		{"quoted text", "Bash(git push *)", "Bash", `{"command":"echo 'a && git push origin main'"}`, false},
-		{"substitution", "Bash(git push *)", "Bash", `{"command":"echo \"$(git push origin main)\""}`, true},
-		{"detailed pattern uncertain expansion", "Bash(git push *)", "Bash", `{"command":"echo $(date)"}`, true},
-		{"command-only pattern known substitution", "Bash(rm *)", "Bash", `{"command":"echo $(date)"}`, false},
-		{"quoted literal expansion", "Bash(git push *)", "Bash", `{"command":"echo '$USER'"}`, false},
-		{"wrong tool", "Bash(*)", "Read", `{"file_path":"a"}`, false},
-		{"path", "Write(*.go)", "Write", `{"file_path":"src/main.go"}`, true},
-		{"literal metacharacters", "Write(src/[x].go)", "Write", `{"file_path":"src/[x].go"}`, true},
-		{"wildcard excludes newline", "Write(*.go)", "Write", `{"file_path":"src/\nmain.go"}`, false},
-		{"normalized path", "Write(src/*.go)", "Write", `{"file_path":"src\\main.go"}`, true},
-		{"search path", "Glob(*src*)", "Glob", `{"path":"src","pattern":"*.go"}`, true},
-		{"prefix", "Bash(git:*)", "Bash", `{"command":"git status"}`, true},
-		{"prefix boundary", "Bash(git:*)", "Bash", `{"command":"github status"}`, false},
+		{"simple", "shell(git commit *)", "shell", `{"command":"git commit -m done"}`, true},
+		{"compound", "shell(git push *)", "shell", `{"command":"git status && git push origin main"}`, true},
+		{"leading assignments", "shell(git *)", "shell", `{"command":"FOO='two words' BAR=1 git push origin main"}`, true},
+		{"quoted text", "shell(git push *)", "shell", `{"command":"echo 'a && git push origin main'"}`, false},
+		{"substitution", "shell(git push *)", "shell", `{"command":"echo \"$(git push origin main)\""}`, true},
+		{"detailed pattern uncertain expansion", "shell(git push *)", "shell", `{"command":"echo $(date)"}`, true},
+		{"command-only pattern known substitution", "shell(rm *)", "shell", `{"command":"echo $(date)"}`, false},
+		{"quoted literal expansion", "shell(git push *)", "shell", `{"command":"echo '$USER'"}`, false},
+		{"wrong tool", "shell(*)", "read", `{"path":"a"}`, false},
+		{"path", "write(*.go)", "write", `{"path":"src/main.go"}`, true},
+		{"literal metacharacters", "write(src/[x].go)", "write", `{"path":"src/[x].go"}`, true},
+		{"wildcard excludes newline", "write(*.go)", "write", `{"path":"src/\nmain.go"}`, false},
+		{"normalized path", "write(src/*.go)", "write", `{"path":"src\\main.go"}`, true},
+		{"read path", "read(*src*)", "read", `{"path":"src/main.go"}`, true},
+		{"search query", "web_search(*pattern*)", "web_search", `{"query":"typed pattern"}`, true},
+		{"page URL", "web_fetch(https://example.org/*)", "web_fetch", `{"url":"https://example.org/page"}`, true},
+		{"prefix", "shell(git:*)", "shell", `{"command":"git status"}`, true},
+		{"prefix boundary", "shell(git:*)", "shell", `{"command":"github status"}`, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			input := HookInput{Event: contracts.HookPreToolUse, ToolName: test.tool, ToolInput: json.RawMessage(test.args)}
@@ -42,57 +44,36 @@ func TestHookConditionMatchesToolArguments(t *testing.T) {
 	}
 }
 
-func TestHookConditionFollowsPushedAndReplacementRules(t *testing.T) {
-	t.Parallel()
-	executions := 0
-	runner := NewHookRunner(nil, func(HookExecution) error {
-		executions++
-		return nil
-	})
+func TestHookConditionMatchesTheSameRulesDuringDiscoveryAndExecution(t *testing.T) {
 	rule := testHookRule(t, contracts.HookPreToolUse, "output", "{}")
-	rule.If = "Write(*.go)"
-	pop, err := runner.PushRules([]contracts.HookRule{rule})
-	if err != nil {
-		t.Fatal(err)
-	}
-	input := HookInput{Event: contracts.HookPreToolUse, CWD: t.TempDir(),
-		ToolName: "Write", ToolInput: json.RawMessage(`{"file_path":"main.go"}`)}
-	run := func() {
-		t.Helper()
+	rule.If = "write(*.go)"
+	rules := []contracts.HookRule{rule}
+	executions := 0
+	runner := NewHookRunner(rules, func(execution HookExecution) error {
+		executions++
+		return execution.Err
+	})
+	rules[0].If = "write(*.txt)"
+	input := HookInput{Event: contracts.HookPreToolUse, CWD: t.TempDir(), ToolName: "write"}
+	for _, path := range []string{"notes.txt", "main.go"} {
+		input.ToolInput, _ = json.Marshal(map[string]string{"path": path})
+		match := path == "main.go"
+		if runner.MatchesInput(input) != match {
+			t.Fatalf("discovery mismatch for %s", path)
+		}
+		before := executions
 		if _, err := runner.Run(t.Context(), input); err != nil {
 			t.Fatal(err)
 		}
-	}
-	run()
-	if executions != 1 {
-		t.Fatal("pushed condition did not execute")
-	}
-	pop()
-	run()
-	if executions != 1 {
-		t.Fatal("popped condition still executed")
-	}
-	rule.If = "Write(*.txt)"
-	if err := runner.AddRules([]contracts.HookRule{rule}); err != nil {
-		t.Fatal(err)
-	}
-	run()
-	if executions != 1 {
-		t.Fatal("replacement rule retained the previous condition")
-	}
-	input.ToolInput = json.RawMessage(`{"file_path":"notes.txt"}`)
-	run()
-	if executions != 2 {
-		t.Fatal("replacement condition did not execute")
-	}
-	if len(runner.conditions) != 1 {
-		t.Fatal("popped rule patterns were retained")
+		if (executions != before) != match {
+			t.Fatalf("execution mismatch for %s", path)
+		}
 	}
 }
 
 func TestHookMCPInputSubstitutionPreservesJSON(t *testing.T) {
 	result, err := substituteHookInput(json.RawMessage(`{"command":"${tool_input.command}","session":"${session_id}","meta":"${tool_input.meta}","missing":"${no_such_field}","nested":["${tool_name}"]}`),
-		HookInput{SessionID: "s", ToolName: "Bash", ToolInput: json.RawMessage(`{"command":"echo \"hi\"","meta":{"safe":true}}`)})
+		HookInput{SessionID: "s", ToolName: "shell", ToolInput: json.RawMessage(`{"command":"echo \"hi\"","meta":{"safe":true}}`)})
 	if err != nil {
 		t.Fatal(err)
 	}

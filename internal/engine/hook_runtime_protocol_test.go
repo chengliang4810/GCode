@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -60,16 +61,52 @@ func TestHookRuntimeAgentFiltersMCPNamesForBoundProtocol(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var tools []agent.Tool
-			for _, name := range []string{longName, "mcp__fixture__short"} {
-				name := name
-				tools = append(tools, hookFixtureTool{name: name, execute: func(context.Context, string, json.RawMessage) (model.ToolOutput, error) {
-					toolCalls.Add(1)
-					if name != selected {
-						t.Errorf("hook tool was renamed or wrongly selected: %s", name)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost {
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+				var request struct {
+					ID     uint64
+					Method string
+					Params map[string]any
+				}
+				if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+					t.Error(err)
+					return
+				}
+				if request.ID == 0 {
+					w.WriteHeader(http.StatusAccepted)
+					return
+				}
+				result := map[string]any{}
+				switch request.Method {
+				case "initialize":
+					result["protocolVersion"] = "2025-11-25"
+				case "tools/list":
+					var list []map[string]any
+					for _, name := range []string{"short", strings.Repeat("x", 70)} {
+						list = append(list, map[string]any{"name": name, "inputSchema": map[string]string{"type": "object"}})
 					}
-					return model.ToolOutput{Text: "HOOK MCP EXECUTED"}, nil
-				}})
+					result["tools"] = list
+				case "tools/call":
+					toolCalls.Add(1)
+					if "mcp__fixture__"+request.Params["name"].(string) != selected {
+						t.Error("hook invoked incorrect tool")
+					}
+					result["content"] = []any{map[string]string{"type": "text", "text": "HOOK MCP EXECUTED"}}
+				default:
+					t.Error("unexpected method " + request.Method)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": request.ID, "result": result})
+			}))
+			defer server.Close()
+			input := contracts.MCPServerInput{Name: "fixture", ID: "fixture", URL: server.URL, Transport: "http", Enabled: true}
+			saveResource(t, core, "resource.mcp.save", &contracts.ResourceInput{MCP: &input})
+			tools, _, err := core.loadMCPTools(t.Context(), core.storage.ConfigDirectory(), contracts.Session{ID: "protocol", CWD: cwd}, nil)
+			if err != nil {
+				t.Fatal(err)
 			}
 			evaluate := hookRuntimeEvaluator(hookRuntimeOptions{Model: gateway, Protocol: provider.Protocol, Tools: tools, Warnings: []string{"discovery diagnostic fixture"}}, contracts.Session{})
 			result, err := evaluate(context.Background(), contracts.HookRule{Type: "agent", Model: "haiku", Prompt: "Verify using MCP."}, agent.HookInput{CWD: cwd})
@@ -81,17 +118,20 @@ func TestHookRuntimeAgentFiltersMCPNamesForBoundProtocol(t *testing.T) {
 }
 
 func TestHookRuntimeCompactionRetainsMCPDiagnosticsAtModelBoundary(t *testing.T) {
-	backend := hookFixtureModel(func(_ context.Context, request model.Request, _ func(model.Delta) error) (model.Result, error) {
-		if request.ContextChange != "summary" || !strings.Contains(request.System, "MCP skipped fixture") {
-			t.Fatalf("compaction dropped diagnostics while preparing its summary prompt: %s", request.System)
+	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := subagentRequest(t, r)
+		data, _ := json.Marshal(body)
+		if !strings.Contains(string(data), "MCP skipped fixture") {
+			t.Error("compaction dropped MCP diagnostics")
 		}
-		return model.Result{Message: model.Message{Role: "assistant", Text: "Summary."}}, nil
-	})
+		subagentText(w, model.Chat, "Summary.")
+	}))
+	backend := boundHookModel(t, core)
 	var history []model.Message
 	for range 6 {
 		history = append(history, model.Message{Role: "user", Text: "Earlier work"})
 	}
-	_, err := agent.Compact(context.Background(), hookRuntimeDiagnosticModel{inner: backend, warnings: []string{"MCP skipped fixture"}}, model.Request{History: history}, "")
+	_, err := agent.Compact(context.Background(), hookRuntimeDiagnosticModel{inner: backend, warnings: []string{"MCP skipped fixture"}}, model.Request{History: history})
 	if err != nil {
 		t.Fatal(err)
 	}

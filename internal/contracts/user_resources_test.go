@@ -4,19 +4,19 @@ import "testing"
 
 func TestUserResourcesCloneOwnsAllMutableFields(t *testing.T) {
 	input := Snapshot{UserResources: UserResourceState{
-		Skills:     []UserSkill{{ID: "skill", Files: []string{"script.go"}}},
+		Skills:     []UserSkill{{ID: "skill", Path: "script.go"}},
 		FileAgents: []SubagentProfile{{ID: "review", FileModel: &ModelSelection{ModelID: "daily"}}},
 		MCPServers: []MCPServer{{ID: "server", Args: []string{"arg"}, EnvKeys: []string{"KEY"}, HeaderKeys: []string{"Authorization"},
 			Test: MCPTestResult{State: "ready", Tools: []MCPToolSummary{{Name: "tool"}}}}},
 	}}
 	clone := CloneSnapshot(input)
-	clone.UserResources.Skills[0].Files[0] = "changed"
+	clone.UserResources.Skills[0].Path = "changed"
 	clone.UserResources.FileAgents[0].FileModel.ModelID = "changed"
 	clone.UserResources.MCPServers[0].Args[0] = "changed"
 	clone.UserResources.MCPServers[0].EnvKeys[0] = "changed"
 	clone.UserResources.MCPServers[0].HeaderKeys[0] = "changed"
 	clone.UserResources.MCPServers[0].Test.Tools[0].Name = "changed"
-	if input.UserResources.Skills[0].Files[0] != "script.go" ||
+	if input.UserResources.Skills[0].Path != "script.go" ||
 		input.UserResources.FileAgents[0].FileModel.ModelID != "daily" ||
 		input.UserResources.MCPServers[0].Args[0] != "arg" ||
 		input.UserResources.MCPServers[0].EnvKeys[0] != "KEY" ||
@@ -38,11 +38,9 @@ func TestUserResourcesCloneOwnsAllMutableFields(t *testing.T) {
 
 func TestUserResourceCommandsRejectAmbiguousPayloads(t *testing.T) {
 	tests := []Command{
-		{Kind: "resource.skill.save", Resource: &ResourceInput{Skill: &UserSkill{}}, Settings: &Settings{}},
-		{Kind: "resource.skill.save", Resource: &ResourceInput{Skill: &UserSkill{}, MCP: &MCPServerInput{}}},
-		{Kind: "resource.skill.import", Resource: &ResourceInput{Skill: &UserSkill{}}},
-		{Kind: "resource.skill.delete"},
-		{Kind: "resource.command.toggle", ID: "command", Resource: &ResourceInput{}},
+		{Kind: "resource.mcp.save", Resource: &ResourceInput{MCP: &MCPServerInput{}}, Settings: &Settings{}},
+		{Kind: "resource.mcp.delete"},
+		{Kind: "resource.mcp.toggle", ID: "command", Resource: &ResourceInput{}},
 		{Kind: "resource.unknown"},
 		{Kind: "message.send", Resource: &ResourceInput{}},
 	}

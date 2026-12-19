@@ -1,7 +1,6 @@
 package workbench
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -148,7 +147,7 @@ func TestTabStripMenuRevealSurvivesRebuild(t *testing.T) {
 			for _, existing := range []bool{false, true} {
 				t.Run(fmt.Sprintf("width%d-scale%g-existing%t", width, scale, existing), func(t *testing.T) {
 					s, _, _ := testWorkspace(t)
-					s.ProjectID = "fieldnotes"
+					s.ProjectID = s.snapshot.Projects[0].ID
 					s.OnToggleExpand = func() {}
 					if existing {
 						s.OpenSurface("history")
@@ -215,7 +214,7 @@ func TestTabStripDirectAndKeyboardRevealRemainOneShot(t *testing.T) {
 		for _, route := range []string{"direct-new", "direct-existing", "keyboard-End"} {
 			t.Run(fmt.Sprintf("scale%g-%s", scale, route), func(t *testing.T) {
 				s, _, _ := testWorkspace(t)
-				s.ProjectID = "fieldnotes"
+				s.ProjectID = s.snapshot.Projects[0].ID
 				s.OnToggleExpand = func() {}
 				if route != "direct-new" {
 					s.OpenSurface("history")
@@ -1042,28 +1041,22 @@ func TestTabsDragAndWheelKeepSelection(t *testing.T) {
 	}
 }
 
-func TestFileRenameUpdatesTabAndRetainsUnsavedBuffer(t *testing.T) {
-	s, backend, snapshot := testWorkspace(t)
-	var file contracts.File
-	for _, candidate := range snapshot.Files {
-		if candidate.Kind == "file" && !candidate.ReadOnly {
-			file = candidate
-			break
+func TestFileMetadataUpdatesTabAndRetainsUnsavedBuffer(t *testing.T) {
+	s, _, snapshot := testWorkspace(t)
+	for i, file := range snapshot.Files {
+		if file.Kind != "file" || file.ReadOnly {
+			continue
 		}
+		s.OpenFile(file.ID)
+		s.documents[file.ID].editor.Buffer.Set("unsaved edit")
+		snapshot.Files[i].Name = "renamed.go"
+		s.Update(snapshot)
+		if s.tabs[s.active].title != "renamed.go" || s.documents[file.ID].file.Name != "renamed.go" || s.documents[file.ID].editor.Buffer.String() != "unsaved edit" {
+			t.Fatal("rename lost the document identity or its unsaved edits")
+		}
+		return
 	}
-	s.OpenFile(file.ID)
-	s.documents[file.ID].editor.Buffer.Set("unsaved edit")
-	if err := backend.Execute(context.Background(), contracts.Command{Kind: "file.rename", ID: file.ID, Name: "renamed.go"}); err != nil {
-		t.Fatal(err)
-	}
-	next, err := backend.Snapshot(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.Update(next)
-	if s.tabs[s.active].title != "renamed.go" || s.documents[file.ID].file.Name != "renamed.go" || s.documents[file.ID].editor.Buffer.String() != "unsaved edit" {
-		t.Fatal("rename lost the document identity or its unsaved edits")
-	}
+	t.Fatal("no editable file")
 }
 
 func TestExplorerFiltersHiddenAncestorsAndSortsDirectoriesFirst(t *testing.T) {

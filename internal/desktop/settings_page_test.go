@@ -29,7 +29,7 @@ func TestSettingsControlsPageFrameAcrossSections(t *testing.T) {
 		{name: "hidden-sidebar", width: 900, height: 800, hidden: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			app, _ := runtimeSettingsTestApp(t)
+			app, _ := settingsTestApp(t)
 			app.route, app.sidebar = "settings", !test.hidden
 			app.state.Settings.Appearance.Mode = "Light"
 			app.state.Settings.Appearance.ThemeID = "gcode-light"

@@ -8,79 +8,136 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strings"
+	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 
 	"gcode/internal/model"
 )
 
 const (
-	maxReadTextBytes  = 16 << 20
-	maxReadTextOutput = 64000
+	maxToolLines = 2000
+	maxToolBytes = 50 * 1024
 )
 
-type readTool struct{}
+type readTool struct {
+	openOutput func() (io.WriteCloser, string, error)
+}
 
 func (readTool) Definition() model.Tool {
-	return model.Tool{
-		Name: "Read",
-		Description: "Read UTF-8 text or a PNG, JPEG, GIF, WebP or BMP image from a relative or absolute path. " +
-			"Text is numbered and bounded; use the reported next offset to continue. " +
-			"Images are returned as visual attachments, automatically oriented, resized and compressed, " +
-			"with original/display dimensions; GIF uses its first frame. " +
-			"offset and limit apply only to text. SVG is read as text; PDF is not supported.",
-		Parameters: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"file_path": map[string]any{"type": "string", "description": "File path"},
-				"offset":    map[string]any{"type": "integer", "minimum": 1, "description": "First text line (1-based)"},
-				"limit":     map[string]any{"type": "integer", "minimum": 1, "maximum": 2000, "description": "Text lines, default 2000"},
-			},
-			"required": []string{"file_path"}, "additionalProperties": false,
-		},
-	}
+	return toolDefinition("read", "Read UTF-8 text or an image. Text is limited to 2,000 lines or 50 KiB.", map[string]any{
+		"path":   map[string]any{"type": "string", "minLength": 1},
+		"offset": map[string]any{"type": "integer", "minimum": 1, "description": "First line (1-based)"},
+		"limit":  map[string]any{"type": "integer", "minimum": 1, "description": "Number of lines"},
+	}, "path")
 }
 
 func (readTool) Concurrent() bool { return true }
 
-func (readTool) Execute(ctx context.Context, cwd string, raw json.RawMessage) (model.ToolOutput, error) {
+func toolPath(cwd, path string, existing bool) (string, error) {
+	if strings.TrimSpace(path) == "" {
+		return "", errors.New("path is required")
+	}
+	if strings.HasPrefix(path, "file://") {
+		u, err := url.Parse(path)
+		if err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Host != "" && !strings.EqualFold(u.Host, "localhost") {
+			return "", errors.New("expected a local file URL")
+		}
+		path = u.Path
+		if runtime.GOOS == "windows" && len(path) > 2 && path[2] == ':' {
+			path = strings.TrimPrefix(path, "/")
+		}
+		if !filepath.IsAbs(path) {
+			return "", errors.New("file URL requires an absolute path")
+		}
+	}
+	if path == "~" || strings.HasPrefix(filepath.ToSlash(path), "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		cwd, path = home, strings.TrimPrefix(filepath.ToSlash(path[1:]), "/")
+	}
+	if filepath.IsAbs(path) {
+		cwd = ""
+	} else if cwd == "" {
+		return "", errors.New("relative paths require a working directory")
+	}
+	if existing {
+		path = existingSpelling(cwd, path)
+	}
+	return filepath.Abs(filepath.Join(cwd, path))
+}
+
+var screenshotTime = regexp.MustCompile(`(?i) (am|pm)\.`)
+
+func existingSpelling(cwd, path string) string {
+	plain := strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Zs, r) {
+			return ' '
+		}
+		return r
+	}, path)
+	seen := map[string]bool{}
+	for _, base := range []string{path, plain} {
+		decomposed := norm.NFD.String(base)
+		for _, candidate := range []string{
+			base, screenshotTime.ReplaceAllString(base, "\u202f$1."), decomposed,
+			strings.ReplaceAll(base, "'", "’"), strings.ReplaceAll(decomposed, "'", "’"),
+		} {
+			if seen[candidate] {
+				continue
+			}
+			seen[candidate] = true
+			if _, err := os.Lstat(filepath.Join(cwd, candidate)); !errors.Is(err, os.ErrNotExist) {
+				return candidate
+			}
+		}
+	}
+	return path
+}
+
+func (t readTool) Execute(ctx context.Context, cwd string, raw json.RawMessage) (model.ToolOutput, error) {
 	var args struct {
-		Path   string `json:"file_path"`
+		Path   string `json:"path"`
 		Offset *int   `json:"offset"`
 		Limit  *int   `json:"limit"`
 	}
-	if err := decodeSearchInput(raw, &args); err != nil {
+	if err := decodeToolInput(raw, &args); err != nil {
 		return model.ToolOutput{}, err
 	}
-	if strings.TrimSpace(args.Path) == "" {
-		return model.ToolOutput{}, errors.New("file_path is required")
-	}
-	offset, limit := 1, 2000
+	offset, limit := 1, math.MaxInt
 	if args.Offset != nil {
 		offset = *args.Offset
 	}
 	if args.Limit != nil {
 		limit = *args.Limit
 	}
-	if offset < 1 || limit < 1 || limit > 2000 {
-		return model.ToolOutput{}, errors.New("offset must be positive; limit must be 1..2000")
+	if offset < 1 || limit < 1 {
+		return model.ToolOutput{}, errors.New("offset and limit must be positive")
 	}
 	if err := ctx.Err(); err != nil {
 		return model.ToolOutput{}, err
 	}
-	path := args.Path
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(cwd, path)
+	path, err := toolPath(cwd, args.Path, true)
+	if err != nil {
+		return model.ToolOutput{}, err
 	}
 	info, err := os.Stat(path)
 	if err != nil {
 		return model.ToolOutput{}, err
 	}
 	if !info.Mode().IsRegular() {
-		return model.ToolOutput{}, errors.New("read requires a regular file; use ListDirectory for directories")
+		return model.ToolOutput{}, errors.New("read requires a regular file; use rg --files in shell to find files")
 	}
 	file, err := os.Open(path)
 	if err != nil {
@@ -94,95 +151,117 @@ func (readTool) Execute(ctx context.Context, cwd string, raw json.RawMessage) (m
 	if !info.Mode().IsRegular() {
 		return model.ToolOutput{}, errors.New("read requires a regular file")
 	}
-	header := make([]byte, 512)
-	n, err := file.Read(header)
+	reader := bufio.NewReaderSize(file, maxToolBytes+2)
+	header, err := reader.Peek(512)
 	if err != nil && !errors.Is(err, io.EOF) {
-		return model.ToolOutput{}, err
-	}
-	header = header[:n]
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return model.ToolOutput{}, err
 	}
 	mime := http.DetectContentType(header)
 	if strings.HasPrefix(mime, "image/") || hasImageExtension(path) {
 		if args.Offset != nil || args.Limit != nil {
-			return model.ToolOutput{}, errors.New("offset and limit apply to text, not images")
+			return model.ToolOutput{}, errors.New("offset and limit apply only to text")
 		}
-		return readImage(ctx, file, info.Size(), path)
+		return readImage(ctx, reader, info.Size(), path)
 	}
 	if bytes.HasPrefix(header, []byte("%PDF-")) || bytes.IndexByte(header, 0) >= 0 {
 		return model.ToolOutput{}, errors.New("unsupported binary file; read accepts UTF-8 text or supported images")
 	}
-	if info.Size() > maxReadTextBytes {
-		return model.ToolOutput{}, errors.New("text file exceeds 16 MiB; use grep or another file-processing tool")
+	selected := boundedOutput{openOutput: t.openOutput}
+	result, err := readText(ctx, reader, path, offset, limit, &selected)
+	if err = errors.Join(err, selected.Close()); err != nil {
+		return model.ToolOutput{}, err
 	}
-	output, err := readText(ctx, file, offset, limit)
-	if data, ok := output.Data.(map[string]any); ok {
-		data["file"].(map[string]any)["filePath"] = path
-	}
-	return output, err
+	result.OutputFile = selected.OutputPath()
+	return result, nil
 }
 
 func hasImageExtension(path string) bool {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".heic", ".avif", ".ico":
 		return true
-	default:
-		return false
 	}
+	return false
 }
 
-func readText(ctx context.Context, reader io.Reader, offset, limit int) (model.ToolOutput, error) {
-	scanner := bufio.NewScanner(io.LimitReader(reader, maxReadTextBytes+1))
-	scanner.Buffer(make([]byte, 4096), 2<<20)
-	var out, content strings.Builder
-	stopped := false
-	returned := 0
-	line := 0
-	for scanner.Scan() {
-		line++
+func readText(ctx context.Context, r *bufio.Reader, path string, offset, limit int, output *boundedOutput) (model.ToolOutput, error) {
+	var body strings.Builder
+	var total, shown, fragment, oversized int
+	var cut bool
+	for {
 		if err := ctx.Err(); err != nil {
 			return model.ToolOutput{}, err
 		}
-		if !utf8.Valid(scanner.Bytes()) || bytes.IndexByte(scanner.Bytes(), 0) >= 0 {
-			return model.ToolOutput{}, errors.New("file is not UTF-8 text")
-		}
-		if stopped || line < offset {
-			continue
-		}
-		if line-offset >= limit {
-			fmt.Fprintf(&out, "\n[output truncated; continue with offset=%d]", line)
-			stopped = true
-			continue
-		}
-		numbered := fmt.Sprintf("%d: %s\n", line, scanner.Text())
-		if out.Len()+len(numbered) > maxReadTextOutput-160 {
-			if out.Len() == 0 {
-				end := min(len(numbered), maxReadTextOutput-160)
-				for !utf8.ValidString(numbered[:end]) {
-					end--
-				}
-				out.WriteString(numbered[:end])
-				fmt.Fprintf(&out, "\n[line %d truncated; next line offset=%d]", line, line+1)
-			} else {
-				fmt.Fprintf(&out, "\n[output truncated; continue with offset=%d]", line)
+		part, err := r.ReadSlice('\n')
+		index := total + 1 - offset
+		selected := index >= 0 && index < limit
+		if selected && output.openOutput != nil {
+			chunk := part
+			if index == limit-1 {
+				chunk = bytes.TrimSuffix(chunk, []byte{'\n'})
 			}
-			stopped = true
+			if _, writeErr := output.Write(chunk); writeErr != nil {
+				return model.ToolOutput{}, writeErr
+			}
+		}
+		if errors.Is(err, bufio.ErrBufferFull) {
+			fragment += len(part)
 			continue
 		}
-		out.WriteString(numbered)
-		content.WriteString(scanner.Text())
-		content.WriteByte('\n')
-		returned++
+		if err != nil && !errors.Is(err, io.EOF) {
+			return model.ToolOutput{}, err
+		}
+		total++
+		line := bytes.TrimSuffix(part, []byte{'\n'})
+		size := fragment + len(line)
+		if selected && !cut {
+			extra := 0
+			if shown > 0 {
+				extra = 1
+			}
+			switch {
+			case shown >= maxToolLines && !(size == 0 && (err == io.EOF || index == limit-1)):
+				cut = true
+			case size+extra+body.Len() > maxToolBytes:
+				cut = true
+				if shown == 0 {
+					oversized = size
+				}
+			case !utf8.Valid(line) || bytes.IndexByte(line, 0) >= 0:
+				return model.ToolOutput{}, errors.New("file is not UTF-8 text")
+			default:
+				if shown > 0 {
+					body.WriteByte('\n')
+				}
+				body.Write(line)
+				shown++
+			}
+		}
+		fragment = 0
+		if err != nil {
+			break
+		}
 	}
-	if err := scanner.Err(); err != nil {
-		return model.ToolOutput{}, fmt.Errorf("read text: %w", err)
+	if offset > total {
+		return model.ToolOutput{}, fmt.Errorf("offset %d exceeds file length (%d lines)", offset, total)
 	}
-	if line == 0 && offset == 1 {
-		out.WriteString("[empty file]")
+	content := body.String()
+	text := readPage(content, offset, shown, total)
+	if oversized > 0 {
+		text = fmt.Sprintf("[Line %d is %d bytes, exceeding 50 KiB. Use shell to read a smaller range.]", offset, oversized)
+	} else if toolTextTooLarge(text) {
+		// A continuation hint can put an exact-size page over the generic preview limit.
+		if err := output.preserve(); err != nil {
+			return model.ToolOutput{}, err
+		}
 	}
-	if offset > line && !(line == 0 && offset == 1) {
-		return model.ToolOutput{}, fmt.Errorf("offset %d exceeds file length (%d lines)", offset, line)
+	return model.ToolOutput{Text: text, Data: map[string]any{"type": "text", "file": map[string]any{
+		"filePath": path, "content": content, "numLines": shown, "startLine": offset, "totalLines": total,
+	}}}, nil
+}
+
+func readPage(content string, offset, shown, total int) string {
+	if last := offset + shown - 1; last < total {
+		return content + fmt.Sprintf("\n\n[Showing lines %d-%d of %d. Use offset=%d to continue.]", offset, last, total, last+1)
 	}
-	return model.ToolOutput{Text: out.String(), Data: map[string]any{"type": "text", "file": map[string]any{"filePath": "", "content": content.String(), "numLines": returned, "startLine": offset, "totalLines": line}}}, nil
+	return content
 }

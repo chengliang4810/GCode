@@ -1,6 +1,8 @@
 package desktop
 
 import (
+	"net/http"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -12,19 +14,29 @@ import (
 func TestInterruptedMessageEditor(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
-			a := testApp(t, "default")
-			a.sessionID = "chat-0"
+			var attempts atomic.Int32
+			a := projectApp(t, t.TempDir(), func(w http.ResponseWriter, r *http.Request) {
+				if attempts.Add(1) == 1 {
+					http.Error(w, "revise the input", http.StatusBadRequest)
+					return
+				}
+				completeChat(w, r)
+			})
+			firstID := a.state.Sessions[0].ID
+			a.selectSession(firstID)
 			if err := a.service.Execute(a.ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
 				SessionID: a.sessionID, Text: "Original question", RequestID: "stopped-request",
 			}}); err != nil {
 				t.Fatal(err)
 			}
-			a.dispatch(contracts.Command{Kind: "message.stop", SessionID: a.sessionID})
+			a.apply(awaitDesktopSnapshot(t, a.service, firstID, func(s contracts.Snapshot) bool {
+				return s.Sessions[0].LastOutcome == "failed"
+			}))
 			a.palette = design.Palette("gcode-"+theme, theme == "dark")
 			messages := a.state.Messages[a.sessionID]
 			i := contracts.EditableTurnMessage(a.currentSession(), messages, a.state.Runs)
 			if i < 0 {
-				t.Fatal("mock did not stop on a user turn")
+				t.Fatal("failed request did not preserve the editable user turn")
 			}
 			original := messages[i]
 			session := &a.state.Sessions[0]
@@ -125,6 +137,9 @@ func TestInterruptedMessageEditor(t *testing.T) {
 			if a.messageEditor.open || a.draft != "Unrelated draft" {
 				t.Fatalf("unexpected editor or draft state: %+v", a.messageEditor)
 			}
+			a.apply(awaitDesktopSnapshot(t, a.service, firstID, func(s contracts.Snapshot) bool {
+				return s.Sessions[0].LastOutcome == "completed"
+			}))
 			messages = a.state.Messages[a.sessionID]
 			if messages[i].ID == original.ID || messages[i].Blocks[0].Text != "Revised input" {
 				t.Fatal("edited input did not replace the original row")

@@ -16,7 +16,7 @@ func TestTranscriptHookDisclosureAcrossLayouts(t *testing.T) {
 		for _, compact := range []bool{false, true} {
 			for _, width := range []int{360, 900} {
 				t.Run(fmt.Sprintf("dark=%v/compact=%v/width=%d", dark, compact, width), func(t *testing.T) {
-					a := testApp(t, "default")
+					a := testApp(t)
 					a.state.Settings.General.CompactMode = compact
 					details := "HOOK_DETAIL_SENTINEL\n" + strings.Repeat("raw hook output\n", 100) + "HOOK_DETAIL_TAIL"
 					m := contracts.Message{ID: "reply", SessionID: "chat", Role: "assistant", Blocks: []contracts.Block{
@@ -93,7 +93,7 @@ func TestTranscriptHookUnknownStatusIsNotCompleted(t *testing.T) {
 	if label := hookStatusLabel("completed"); label != "Completed" {
 		t.Fatalf("success labelled %q", label)
 	}
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.state.Settings.General.Language = "en"
 	m := contracts.Message{ID: "reply", SessionID: "chat", Role: "assistant", Blocks: []contracts.Block{
 		{ID: "silent", Kind: "hook", Hook: &contracts.HookRecord{Name: "silent", Event: contracts.HookStop}},
@@ -119,7 +119,7 @@ func TestTranscriptHookUnknownStatusIsNotCompleted(t *testing.T) {
 }
 
 func TestTranscriptHookStatusAndFoldState(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.state.Settings.General.Language = "zh-CN"
 	a.state.Settings.General.CompactMode = false
 	m := contracts.Message{ID: "reply", SessionID: "chat", Role: "assistant", Streaming: true, Blocks: []contracts.Block{

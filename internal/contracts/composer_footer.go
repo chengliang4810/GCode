@@ -7,14 +7,12 @@ import (
 	"time"
 )
 
-// RepoRefScope identifies one repository resource, including its host. Cloud
-// branches use the reachable repository identity and default branch as well.
 type RepoRefScope struct {
-	ProjectID       string `json:"projectId"`
-	TargetID        string `json:"targetId"`
-	RepoPath        string `json:"repoPath"`
-	CloudRepository string `json:"cloudRepository,omitempty"`
-	DefaultBranch   string `json:"defaultBranch,omitempty"`
+	ProjectID     string `json:"projectId"`
+	TargetID      string `json:"targetId"`
+	RepoPath      string `json:"repoPath"`
+	string        `json:"cloudRepository,omitempty"`
+	DefaultBranch string `json:"defaultBranch,omitempty"`
 }
 
 func (s RepoRefScope) Key() string {
@@ -49,7 +47,6 @@ const (
 	CheckoutCurrent CheckoutKind = "current"
 	CheckoutReuse   CheckoutKind = "reuseWorktree"
 	CheckoutNew     CheckoutKind = "newWorktree"
-	CheckoutCloud   CheckoutKind = "cloud"
 )
 
 // CheckoutPlan is consumed only when creating a conversation. Current with no
@@ -65,7 +62,7 @@ type CheckoutPlan struct {
 
 func (p CheckoutPlan) Validate() error {
 	switch p.Kind {
-	case CheckoutCurrent, CheckoutCloud:
+	case CheckoutCurrent:
 		if p.Base != "" || p.Path != "" || p.WorktreeID != "" {
 			return errors.New("unexpected checkout plan payload")
 		}
@@ -109,7 +106,7 @@ func (r GitRequest) Validate(kind string) error {
 	if !r.Scope.Valid() {
 		return errors.New("repository scope is required")
 	}
-	if kind == "git.ref.switch" && (strings.TrimSpace(r.Ref) == "" || r.Scope.CloudRepository != "") {
+	if kind == "git.ref.switch" && strings.TrimSpace(r.Ref) == "" {
 		return errors.New("a local repository ref is required")
 	}
 	if kind == "git.refs.load" && r.Ref != "" {

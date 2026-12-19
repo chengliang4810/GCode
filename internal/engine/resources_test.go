@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,29 +17,25 @@ import (
 
 func TestPromptReferencesResolveHostResources(t *testing.T) {
 	core, root := resourceCore(t)
-	skill := contracts.UserSkill{ID: "docs", Name: "文档", Content: "PRIVATE SKILL INSTRUCTIONS", Enabled: true}
-	command := contracts.UserCommand{ID: "review", Name: "review", Content: "Review $ARGUMENTS", Enabled: true}
-	saveResource(t, core, "resource.skill.save", &contracts.ResourceInput{Skill: &skill})
-	saveResource(t, core, "resource.command.save", &contracts.ResourceInput{Command: &command})
+	writeResourceFile(t, root, "skills/docs/SKILL.md", "---\nname: docs\ndescription: Documentation\n---\nPRIVATE SKILL INSTRUCTIONS")
+	writeResourceFile(t, root, "prompts/review.md", "Review $ARGUMENTS")
 	saveResource(t, core, "resource.mcp.save", &contracts.ResourceInput{MCP: &contracts.MCPServerInput{ID: "tools", Name: "tools", Transport: "stdio", Command: "unstarted-test-command", Enabled: true}})
 	ref := contracts.PromptReference{Kind: "skill", ID: "docs", Label: "文档"}
 	mcp := contracts.PromptReference{Kind: "mcp", ID: "tools", Label: "工具"}
 	leading, err := expandPrompt(root, "", ref.Markdown()+" task")
-	if err != nil || leading != skill.Content+"\n\ntask" {
+	if err != nil || !strings.Contains(leading, "PRIVATE SKILL INSTRUCTIONS") || !strings.HasSuffix(leading, "\n\ntask") {
 		t.Fatalf("leading skill command expansion: %q %v", leading, err)
 	}
 	prompt, err := expandPrompt(root, "", "/review task "+ref.Markdown()+" "+ref.Markdown()+" "+mcp.Markdown())
-	if err != nil || !strings.HasPrefix(prompt, "Review task ") || strings.Count(prompt, skill.Content) != 1 || !strings.Contains(prompt, "MCP server tools") || strings.Contains(prompt, "gcode://") {
+	if err != nil || !strings.HasPrefix(prompt, "Review task ") || strings.Contains(prompt, "PRIVATE SKILL INSTRUCTIONS") || strings.Count(prompt, filepath.Join(root, "skills", "docs", "SKILL.md")) != 1 || !strings.Contains(prompt, "MCP server when relevant: tools") || strings.Contains(prompt, "gcode://") {
 		t.Fatalf("resource expansion: %q %v", prompt, err)
 	}
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "resource.skill.toggle", ID: "docs", Enabled: false}); err != nil {
-		t.Fatal(err)
-	}
+	ref.ID = "missing"
 	if _, err := expandPrompt(root, "", ref.Markdown()); err == nil {
-		t.Fatal("disabled skill remained invocable")
+		t.Fatal("missing skill remained invocable")
 	}
 	err = core.Execute(context.Background(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{Text: "/goal build " + ref.Markdown()}})
-	if err == nil || !strings.Contains(err.Error(), "disabled") {
+	if err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("goal path bypassed resource validation: %v", err)
 	}
 	if _, err := expandPrompt(root, "", (contracts.PromptReference{Kind: "mcp", ID: "missing", Label: "fake"}).Markdown()); err == nil {
@@ -62,27 +60,19 @@ func TestPromptWithLeadingAbsolutePathIsNotACommand(t *testing.T) {
 		if err != nil || prompt != text {
 			t.Fatalf("path-like prompt %q = %q, %v", text, prompt, err)
 		}
-		prepared, err := (&Engine{}).prepareRuntimeInput(
-			context.Background(),
-			model.Message{Role: "user", Text: text, SourceText: text},
-			contracts.Session{ID: "test", CWD: cwd}, &activeRun{id: "test-run"}, runtimeResources{}, nil, nil,
-		)
-		if err != nil || prepared.Text != text {
-			t.Fatalf("path-like prompt %q reached the run worker as %q, %v", text, prepared.Text, err)
-		}
+
 	}
 }
 
 func TestPromptRegisteredCommandStillExpands(t *testing.T) {
-	core, root := resourceCore(t)
-	command := contracts.UserCommand{ID: "review", Name: "review", Content: "Review $ARGUMENTS", Enabled: true}
-	saveResource(t, core, "resource.command.save", &contracts.ResourceInput{Command: &command})
+	root := t.TempDir()
+	writeResourceFile(t, root, "prompts/review.md", "Review $ARGUMENTS")
 	if prompt, err := expandPrompt(root, "", "/review these changes"); err != nil || prompt != "Review these changes" {
 		t.Fatalf("registered command = %q, %v", prompt, err)
 	}
 }
 
-func TestPromptMentionAddsFilePluginAndSessionMetadata(t *testing.T) {
+func TestPromptMentionAddsFileAndSessionMetadata(t *testing.T) {
 	core, _ := resourceCore(t)
 	if err := core.Execute(context.Background(), contracts.Command{Kind: "session.create"}); err != nil {
 		t.Fatal(err)
@@ -97,14 +87,13 @@ func TestPromptMentionAddsFilePluginAndSessionMetadata(t *testing.T) {
 		{Role: "assistant", Streaming: true, Blocks: []contracts.Block{{Kind: "text", Text: "unfinished draft"}}},
 	}
 	file := contracts.PromptReference{Kind: "file", ID: "docs/design notes.md", Label: "Design notes"}
-	plugin := contracts.PromptReference{Kind: "plugin", ID: "docs@market", Label: "Docs"}
 	conversation := contracts.PromptReference{Kind: "session", ID: session.ID, Label: session.Title}
-	raw := "Continue with " + file.Markdown() + " " + plugin.Markdown() + " " + conversation.Markdown() + " " + conversation.Markdown()
+	raw := "Continue with " + file.Markdown() + " " + conversation.Markdown() + " " + conversation.Markdown()
 	prompt, err := core.expandPromptLocked("", raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Referenced workspace file: docs/design notes.md", "installed plugin docs@market", "Referenced session: id=", "ReadSession"} {
+	for _, want := range []string{"Referenced workspace file: docs/design notes.md", "Referenced session: id=", "read_session"} {
 		if strings.Count(prompt, want) != 1 {
 			t.Fatalf("expected one occurrence of %q in %q", want, prompt)
 		}
@@ -132,8 +121,10 @@ func TestPromptBuiltinAndInlineCommandSemantics(t *testing.T) {
 	if err != nil || inline != "你好 /init" {
 		t.Fatalf("inline token executed a command: %q %v", inline, err)
 	}
-	if err := validateUserCommand(contracts.UserCommand{ID: "init", Name: "init", Content: "shadow builtin"}); err == nil {
-		t.Fatal("builtin could be shadowed")
+	writeResourceFile(t, root, "prompts/init.md", "SHADOW")
+	expanded, err := expandPrompt(root, "", "/init")
+	if err != nil || strings.Contains(expanded, "SHADOW") {
+		t.Fatal("template shadowed built-in")
 	}
 }
 
@@ -146,7 +137,8 @@ func TestQueueKeepsReferenceDisplaySeparateFromExecution(t *testing.T) {
 	defer core.mu.Unlock()
 	session := newTestSession(t, core, "", "Reference task")
 	queued := contracts.QueuedMessage{ID: "queued", SessionID: session.ID, Text: raw, Prompt: "RESOLVED SKILL CONTENT", ModelID: "goal/model", CreatedAt: time.Now()}
-	if err := core.startQueuedUserLocked(session.ID, queued, nil); err != nil {
+	core.state.Queue = append(core.state.Queue, queued)
+	if err := core.handoffQueuedLocked(len(core.state.Queue) - 1); err != nil {
 		t.Fatal(err)
 	}
 	messages := core.history[session.ID]
@@ -175,21 +167,21 @@ func TestGoalRejectsInvalidStructuredResourceReference(t *testing.T) {
 }
 
 func TestGoalPreservesInlineReferencesAndExecutionInstructions(t *testing.T) {
-	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var calls atomic.Int32
+	core, workspace := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body := subagentRequest(t, r)
-		if isGoalVerification(body) {
-			goalVerdictResponse(w, model.Chat, `{"passed":true,"reason":"The requested comparison was completed."}`, true)
-			return
-		}
 		payload, _ := json.Marshal(body)
-		if !strings.Contains(string(payload), "DOC_A") || !strings.Contains(string(payload), "DOC_B") {
-			t.Error("goal executor lost selected skill instructions")
+		if !strings.Contains(string(payload), "比较A和B的结果") || !strings.Contains(string(payload), "SKILL.md") || strings.Contains(string(payload), "DOC_A") || strings.Contains(string(payload), "DOC_B") {
+			t.Error("goal executor must receive selected skill locations without their bodies")
+		}
+		if calls.Add(1) == 1 {
+			goalResponse(w, model.Chat, "", &model.Call{ID: "finish", Name: "update_goal", Arguments: `{"status":"complete"}`}, true)
+			return
 		}
 		goalResponse(w, model.Chat, "Comparison completed.", nil, true)
 	}))
-	for _, id := range []string{"A", "B"} {
-		saveResource(t, core, "resource.skill.save", &contracts.ResourceInput{Skill: &contracts.UserSkill{ID: id, Name: id, Content: "DOC_" + id, Enabled: true}})
-	}
+	writeResourceFile(t, workspace, ".gcode/skills/A/SKILL.md", "---\nname: A\ndescription: Local skill\n---\nDOC_A")
+	writeResourceFile(t, core.storage.ConfigDirectory(), "skills/B/SKILL.md", "---\nname: B\ndescription: Global skill\n---\nDOC_B")
 	raw := "/goal 比较" + (contracts.PromptReference{Kind: "skill", ID: "A", Label: "A"}).Markdown() +
 		"和" + (contracts.PromptReference{Kind: "skill", ID: "B", Label: "B"}).Markdown() + "的结果"
 	sendGoal(t, core, raw)
@@ -202,7 +194,7 @@ func TestGoalPreservesInlineReferencesAndExecutionInstructions(t *testing.T) {
 		return runsFinished(s) && len(s.Sessions) == 1 && s.Sessions[0].Goal != nil && s.Sessions[0].Goal.Status == contracts.GoalComplete
 	}, sessionID)
 	session := state.Sessions[0]
-	if session.Goal.Objective != "比较A和B的结果" || !strings.Contains(session.Goal.Instructions, "DOC_A") {
+	if session.Goal.Objective != "比较A和B的结果" || calls.Load() != 2 {
 		t.Fatalf("goal semantics changed: %+v", session.Goal)
 	}
 	state, err = core.Snapshot(context.Background(), sessionID)

@@ -14,7 +14,7 @@ func TestSubagentTooltipOnlyWhenTitleIsTruncated(t *testing.T) {
 	const task = "Implement the desktop call trajectory toggle"
 	for _, theme := range []string{"dark", "light"} {
 		t.Run(theme, func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
 			tt := ui.NewTester(func() {
 				viewTheme := ui.LightTheme()
 				if theme == "dark" {

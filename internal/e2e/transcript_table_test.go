@@ -30,7 +30,7 @@ func TestDesktopLocalMarkdownTables(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -47,18 +47,17 @@ func TestDesktopLocalMarkdownTables(t *testing.T) {
 			if err := core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
 				t.Fatal(err)
 			}
-			if err := core.Close(); err != nil {
-				t.Fatal(err)
-			}
+
 			source := "A table with Chinese text and inline formatting.\n\n| 支柱 | 当前状态 |\n|---|---|\n| 修订感知 | `internal/storage/store.go` 已有 **revision + CAS** |\n| 事件日志 | [说明](https://example.com/docs) 与 `Runtime.Events()` 可读回 |\n\n"
 			source += "| Column 1 | Column 2 | Column 3 | Column 4 | Column 5 | Column 6 |\n|---|---|---|---|---|---|\n"
 			for i := range 40 {
 				source += fmt.Sprintf("| row %d long-value-abcdefghijklmnopqrstuvwxyz | second long-value-abcdefghijklmnopqrstuvwxyz | third | fourth | fifth | final long-value-abcdefghijklmnopqrstuvwxyz |\n", i)
 			}
-			editFixtureConversation(t, data, sessionID, func(_ *contracts.Session, messages *[]contracts.Message) {
-				*messages = []contracts.Message{{ID: "native-table-message", SessionID: sessionID, Role: "assistant",
-					Blocks: []contracts.Block{{ID: "native-table-block", Kind: "text", Text: source}}}}
-			})
+			configureChat(t, core, chatEndpoint(t, func(string) string { return source }))
+			sendTurn(t, core, sessionID, "local/assistant", "Show the table.")
+			if err := core.Close(); err != nil {
+				t.Fatal(err)
+			}
 			app := startApp(t, binary, artifacts, "tables", data, "--local", "--appearance", scene.appearance, "--language", scene.language,
 				"--width", fmt.Sprint(scene.width), "--height", fmt.Sprint(scene.height))
 			app.act("back-to-conversations", "press", "")
@@ -194,7 +193,7 @@ func TestDesktopLocalCollapsedUserTableScrollbar(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -211,19 +210,15 @@ func TestDesktopLocalCollapsedUserTableScrollbar(t *testing.T) {
 			if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
 				t.Fatal(err)
 			}
+
+			source := "| Column 1 | Column 2 | Column 3 | Column 4 | Column 5 |\n|---|---|---|---|---|\n"
+			source += strings.Repeat("| long-cell-abcdefghijklmnopqrstuvwxyz | first | second | third | long-cell-abcdefghijklmnopqrstuvwxyz |\n", 40)
+			configureChat(t, core, chatEndpoint(t, func(string) string { return "Done." }))
+			sendTurn(t, core, sessionID, "local/assistant", source)
+			sendTurn(t, core, sessionID, "local/assistant", "继续呢")
 			if err := core.Close(); err != nil {
 				t.Fatal(err)
 			}
-			source := "| Column 1 | Column 2 | Column 3 | Column 4 | Column 5 |\n|---|---|---|---|---|\n"
-			source += strings.Repeat("| long-cell-abcdefghijklmnopqrstuvwxyz | first | second | third | long-cell-abcdefghijklmnopqrstuvwxyz |\n", 40)
-			editFixtureConversation(t, data, sessionID, func(_ *contracts.Session, messages *[]contracts.Message) {
-				*messages = []contracts.Message{
-					{ID: "folded-table", SessionID: sessionID, Role: "user",
-						Blocks: []contracts.Block{{ID: "user-table", Kind: "text", Text: source}}},
-					{ID: "continue", SessionID: sessionID, Role: "user",
-						Blocks: []contracts.Block{{ID: "continue-text", Kind: "text", Text: "继续呢"}}},
-				}
-			})
 			app := startApp(t, binary, artifacts, "collapsed-user-table", data,
 				"--local", "--appearance", appearance, "--language", "en", "--width", "900", "--height", "600")
 			app.act("back-to-conversations", "press", "")

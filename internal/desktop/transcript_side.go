@@ -212,7 +212,7 @@ func (a *App) sideTranscript(sessionID string) {
 			ui.Box().Style(s.Height(composerBottomInset))
 			return
 		}
-		a.sideQueuedMessages(sessionID, state)
+		a.queueRows(sessionID)
 		a.sideComposerView(session, state)
 	})
 }
@@ -277,9 +277,14 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 				running := func() bool { return sideSessionBusy(currentSession()) }
 				action := func(hasText bool) (composerSendMode, bool) {
 					state.stagedUpdates().Get()
-					canSend := state.Pending == nil && state.Importing == 0 && state.modelID != "" &&
-						(hasText || len(state.Attachments) > 0)
-					return composerMode(running(), canSend, a.activeTurnSendPreference().Get()), canSend
+					content := hasText || len(state.Attachments) > 0
+					ready := state.Pending == nil && state.Importing == 0 && state.modelID != ""
+					busy := running()
+					if !busy && !content && contracts.RetryableRunID(a.state, session.ID) != "" {
+						return composerResume, ready
+					}
+					canSend := ready && content
+					return composerMode(busy, canSend, a.activeTurnSendPreference().Get()), canSend
 				}
 				a.composerAttachedPanels(session, "side")
 				a.nativeComposerSurface(composerSurfaceProps{
@@ -315,7 +320,7 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 							})
 						})
 					},
-					onSend: func(text string) bool {
+					onResume: func() { a.resumeTurn(session.ID) }, onSend: func(text string) bool {
 						current := currentSession()
 						return current.ID != "" && a.sendSideMessage(current, state, text)
 					}, onStop: func() { a.stopSideMessage(session.ID) },
@@ -346,30 +351,4 @@ func (a *App) stopSideMessage(id string) {
 	if sideSessionBusy(a.sideSessionSnapshot(id)) {
 		a.dispatch(contracts.Command{Kind: "message.stop", SessionID: id})
 	}
-}
-
-func (a *App) sideQueuedMessages(id string, state *sideComposerState) {
-	ui.For(func() []contracts.QueuedMessage { return a.composerQueueRows(id) },
-		func(q contracts.QueuedMessage) string { return q.ID }, func(q contracts.QueuedMessage) {
-			row := ui.Row().Style(s.Width(s.Fill), s.Padding(6, 16), s.Gap(8), s.Align(s.Center)).Children(func() {
-				icon("queue-drag-handle", 14)
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(q.Text).Style(s.SingleLine(true), s.Grow(1), s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted))
-				if a.state.Runtime != nil {
-					iconButton("queue-send", tr("Send now (interrupt)")).OnClick(func() {
-						a.dispatch(contracts.Command{Kind: "queue.send", ID: q.ID})
-					})
-				}
-				iconButton("pen", tr("Edit queued side message")).OnClick(func() {
-					state.Draft = q.Text
-					a.syncPrompt(&state.composerControls.prompt, q.Text)
-					state.Attachments = append([]contracts.Attachment(nil), q.Attachments...)
-					state.refreshStaged()
-					state.Input.requestFocus()
-					a.dispatch(contracts.Command{Kind: "queue.remove", ID: q.ID})
-				})
-				iconButton("close", tr("Remove queued side message")).OnClick(func() { a.dispatch(contracts.Command{Kind: "queue.remove", ID: q.ID}) })
-			})
-			a.queueDragTarget(row, q.SessionID, q.ID)
-		})
 }

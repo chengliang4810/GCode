@@ -16,7 +16,7 @@ import (
 )
 
 func TestModelMetadataDialogIsIsolatedAndPersistsToRealCore(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
+	app, core := settingsTestApp(t)
 	provider := model.Provider{ID: "modal", Name: "Models", Protocol: model.Chat, BaseURL: "https://example.com/v1",
 		Models: []model.Model{{ID: "first"}, {ID: "second"}}}
 	app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
@@ -104,7 +104,7 @@ func TestModelMetadataDialogIsIsolatedAndPersistsToRealCore(t *testing.T) {
 }
 
 func TestModelSettingsDeleteAndProviderToggleUseRealCore(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
+	app, core := settingsTestApp(t)
 	provider := model.Provider{
 		ID: "custom", Name: "My provider", BaseURL: "https://example.com/v1", Protocol: model.Chat, APIKey: "private-value",
 		Models: []model.Model{{ID: "first"}, {ID: "second"}},
@@ -145,7 +145,7 @@ func TestModelSettingsDeleteAndProviderToggleUseRealCore(t *testing.T) {
 }
 
 func TestModelSettingsSaveFailureRetainsDraft(t *testing.T) {
-	app, _ := runtimeSettingsTestApp(t)
+	app, _ := settingsTestApp(t)
 	app.addCustomProvider()
 	app.runtimeUI.provider.Name = "Draft"
 	app.runtimeUI.provider.BaseURL = "https://example.com/v1"
@@ -180,7 +180,7 @@ func TestModelSettingsRevealKeepsUnsubmittedDraft(t *testing.T) {
 		{name: "reveal", action: "Show API key"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			app, core := runtimeSettingsTestApp(t)
+			app, core := settingsTestApp(t)
 			provider := model.Provider{ID: "draft-actions", Name: "Draft actions", Protocol: model.Chat, BaseURL: "https://example.com/v1",
 				Models: []model.Model{{ID: "model"}}}
 			app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
@@ -211,7 +211,7 @@ func TestModelSettingsKeySavesOnlyOnBlur(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, width := range []int{700, 1000} {
 			t.Run(fmt.Sprintf("dark=%t/width=%d", dark, width), func(t *testing.T) {
-				app, core := runtimeSettingsTestApp(t)
+				app, core := settingsTestApp(t)
 				app.palette = design.Palette("gcode-dark", dark)
 				provider := model.Provider{ID: "auto-key", Name: "Auto key", Protocol: model.Chat}
 				app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
@@ -257,7 +257,7 @@ func TestModelSettingsRevealSavedKey(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, width := range []int{700, 1000} {
 			t.Run(fmt.Sprintf("dark=%v/width=%v", dark, width), func(t *testing.T) {
-				app, core := runtimeSettingsTestApp(t)
+				app, core := settingsTestApp(t)
 				app.palette = design.Palette("gcode", dark)
 				provider := model.Provider{ID: "saved-key", Name: "Saved key", Protocol: model.Chat,
 					BaseURL: "https://example.com/v1", APIKey: "saved-original-secret"}
@@ -335,7 +335,7 @@ func TestModelSettingsRevealedKeyIsNotResubmittedByUnrelatedEdits(t *testing.T) 
 
 func checkProviderKeyConflict(t *testing.T, dark bool, width int) {
 	t.Helper()
-	app, core := runtimeSettingsTestApp(t)
+	app, core := settingsTestApp(t)
 	app.palette = design.Palette("gcode", dark)
 	provider := model.Provider{ID: "saved", Name: "Saved", Protocol: model.Chat,
 		BaseURL: "https://example.com/v1", APIKey: "original-secret"}
@@ -395,7 +395,7 @@ func (s providerKeyReadHook) RevealProviderKey(ctx context.Context, id string) (
 func TestModelSettingsDiscardsObsoleteKeyReveal(t *testing.T) {
 	for _, action := range []string{"edit", "leave", "switch"} {
 		t.Run(action, func(t *testing.T) {
-			app, core := runtimeSettingsTestApp(t)
+			app, core := settingsTestApp(t)
 			provider := model.Provider{ID: "saved", Name: "Saved", Protocol: model.Chat,
 				BaseURL: "https://example.com/v1", APIKey: "original-secret"}
 			app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
@@ -427,7 +427,7 @@ func TestModelSettingsDiscardsObsoleteKeyReveal(t *testing.T) {
 }
 
 func TestModelSettingsInlineBlurReachesRealCore(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
+	app, core := settingsTestApp(t)
 	provider := model.Provider{ID: "inline-input", Name: "Inline inputs", Protocol: model.Chat, BaseURL: "https://example.com/v1",
 		Models: []model.Model{{ID: "model"}}}
 	app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})

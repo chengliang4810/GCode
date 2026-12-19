@@ -38,7 +38,7 @@ func TestSidebarLongTitleHoverCardWraps(t *testing.T) {
 }
 
 func TestSidebarRowHeightStaysCompact(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	tt := ui.NewTester(a.View, 1320, 880)
 	for _, session := range a.visibleSessions() {
 		row, ok := tt.Find(session.Title)
@@ -49,8 +49,8 @@ func TestSidebarRowHeightStaysCompact(t *testing.T) {
 }
 
 func TestSidebarSelectionUsesSourceWashWithoutSolidAccent(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	tt := ui.NewTester(a.View, 1320, 880)
 	row, ok := tt.Find(a.currentSession().Title)
 	if !ok {
@@ -66,7 +66,7 @@ func TestSidebarSelectionUsesSourceWashWithoutSolidAccent(t *testing.T) {
 }
 
 func TestSidebarNativeViewMenuMutatesBackend(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	tt := ui.NewTester(a.View, 1320, 880)
 	for _, path := range [][]string{{"By group"}, {"By project"}} {
 		if err := tt.Click("Sidebar view options"); err != nil {
@@ -90,7 +90,7 @@ func TestSidebarNativeViewMenuMutatesBackend(t *testing.T) {
 }
 
 func TestSidebarRecencyOrderingAndLiteralSearch(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	base := time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC)
 	a.state.Sessions = []contracts.Session{{ID: "a", Title: "Pinned workshop", ProjectID: "gcode", CreatedAt: base, UpdatedAt: base.Add(time.Hour)}, {ID: "b", Title: "Second", ProjectID: "gcode", CreatedAt: base.Add(time.Minute), UpdatedAt: base}, {ID: "child", Title: "Child", ParentSessionID: "a", CreatedAt: base, UpdatedAt: base.Add(2 * time.Hour)}}
 	if sessions := a.visibleSessions(); sessions[0].ID != "a" {
@@ -109,7 +109,7 @@ func TestSidebarRecencyOrderingAndLiteralSearch(t *testing.T) {
 }
 
 func TestSidebarKeyboardSelectionAndInlineRename(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	tt := ui.NewTester(a.View, 1320, 880)
 	first := a.visibleSessions()[0]
 	if err := clickAccessible(tt, ui.RoleButton, first.Title); err != nil {
@@ -145,11 +145,22 @@ func TestSidebarKeyboardSelectionAndInlineRename(t *testing.T) {
 	}
 }
 
+func pinSidebarSession(t *testing.T, a *App, id string, order int) {
+	t.Helper()
+	pin := true
+	a.dispatch(contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: id, Pinned: &pin, PinOrder: &order}})
+	if session := sidebarSession(t, a, id); !session.Pinned || session.PinOrder != order {
+		t.Fatal("pin order did not persist")
+	}
+}
+
 func TestSidebarArchiveRestorePinAndDelete(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	pinSidebarSession(t, a, firstID, 1)
+	a.selectSession(firstID)
 	tt := ui.NewTester(a.View, 1320, 880)
-	first := sidebarSession(t, a, "chat-0")
+	first := sidebarSession(t, a, firstID)
 	if err := rightClickAccessible(tt, ui.RoleButton, first.Title); err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +232,7 @@ func TestSidebarArchiveRestorePinAndDelete(t *testing.T) {
 }
 
 func TestSidebarSearchResetsToConversations(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.commands.tab, a.commands.selected, a.commands.activeKey = 3, 40, "old-file"
 	tt := ui.NewTester(a.View, 1320, 880)
 	if err := tt.Click("Search conversations"); err != nil {
@@ -233,7 +244,10 @@ func TestSidebarSearchResetsToConversations(t *testing.T) {
 }
 
 func TestSidebarPinnedNativeReorder(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	firstID, secondID := a.state.Sessions[0].ID, a.state.Sessions[1].ID
+	pinSidebarSession(t, a, firstID, 1)
+	pinSidebarSession(t, a, secondID, 2)
 	tt := ui.NewTester(a.View, 1320, 880)
 	pins := a.visibleSessions()[:2]
 	first, _ := tt.Find(pins[0].Title)
@@ -263,10 +277,10 @@ func TestSidebarAuditEvidence(t *testing.T) {
 	for _, mode := range []string{"light", "dark"} {
 		for _, group := range []string{"project-tree"} {
 			t.Run(fmt.Sprintf("%s-%s", mode, group), func(t *testing.T) {
-				a := testApp(t, "default")
+				a := testApp(t)
 				a.state.Settings.Appearance.Mode = mode
 				a.state.Settings.Appearance.ThemeID = "gcode-" + mode
-				a.selectSession("chat-0")
+				a.selectSession(a.state.Sessions[0].ID)
 				tt := ui.NewTester(a.View, 1320, 880)
 				captureWorkbenchAudit(t, tt, fmt.Sprintf("sidebar-%s-%s", mode, group))
 			})
@@ -275,8 +289,8 @@ func TestSidebarAuditEvidence(t *testing.T) {
 }
 
 func TestSidebarCommandAndShortcutPromoteHiddenPanels(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := fileProjectApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	a.workspace.OpenSurface("changes")
 	a.files = true
 	a.panelOpened = [3]uint64{3, 2, 1}
@@ -305,19 +319,21 @@ func TestSidebarCommandAndShortcutPromoteHiddenPanels(t *testing.T) {
 }
 
 func TestSidebarCommandSearchKeyboardOpensTopLevelSession(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	thirdID := addDesktopSession(t, a, a.projectID, "Third conversation")
 	tt := ui.NewTester(a.View, 1320, 880)
 	a.paletteVisibility().Set(true)
-	a.paletteQuery = "authentication redirects"
+	a.paletteQuery = "Third conversation"
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
-	if a.paletteVisibility().Peek() || a.sessionID != "chat-2" {
+	if a.paletteVisibility().Peek() || a.sessionID != thirdID {
 		t.Fatalf("command search did not open matched session: %s", a.sessionID)
 	}
 }
 
 func TestSidebarAuditTransientEvidence(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
 	tt := ui.NewTester(a.View, 1320, 880)
 	if err := tt.Click("Search conversations"); err != nil {
 		t.Fatal(err)
@@ -325,7 +341,7 @@ func TestSidebarAuditTransientEvidence(t *testing.T) {
 	tt.Type("GCode")
 	captureWorkbenchAudit(t, tt, "sidebar-conversation-search")
 	tt.Key(0, ui.KeyEscape)
-	a.startSidebarRename("chat-0")
+	a.startSidebarRename(firstID)
 	tt.Frame()
 	captureWorkbenchAudit(t, tt, "sidebar-inline-rename")
 	a.sidebarUI.renameID = ""

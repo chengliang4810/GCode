@@ -2,9 +2,9 @@ package engine
 
 import (
 	"encoding/json"
-	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/session/progress"
 	"strings"
 	"time"
 )
@@ -13,22 +13,19 @@ import (
 // the core event boundary, before publishing them to either local or remote UI.
 func toolPresentation(call model.Call, path string, started time.Time) contracts.ToolCall {
 	tool := contracts.ToolCall{
-		ID: call.ID, Kind: toolKind(call.Name), Name: call.Name,
+		ID: call.ID, Kind: contracts.ToolKindFor(call.Name), Name: call.Name,
 		Args: call.Arguments, Path: path, Status: "running", StartedAt: started,
 	}
 	var args struct {
 		Command     string `json:"command"`
-		Pattern     string `json:"pattern"`
+		TaskID      string `json:"task_id"`
 		Path        string `json:"path"`
-		FilePath    string `json:"file_path"`
 		Description string `json:"description"`
 		Query       string `json:"query"`
 		URL         string `json:"url"`
-		TaskID      string `json:"task_id"`
-		Skill       string `json:"skill"`
-		SkillArgs   string `json:"args"`
 		Prompt      string `json:"prompt"`
 		AgentType   string `json:"subagent_type"`
+		Status      string `json:"status"`
 		Objective   string `json:"objective"`
 		Cursor      string `json:"cursor"`
 	}
@@ -40,15 +37,13 @@ func toolPresentation(call model.Call, path string, started time.Time) contracts
 	}
 	tool.Command = args.Command
 	if tool.Path == "" {
-		tool.Path = args.FilePath
+		tool.Path = args.Path
 	}
 	switch tool.Kind {
 	case contracts.ToolTaskOutput, contracts.ToolTaskStop:
 		// 参数里只有任务编号。这一行读给用户看的是任务名，由引擎按任务
 		// 注册表补；补不到就留空，界面不拿编号顶替名字。
 		tool.TaskID = args.TaskID
-	case contracts.ToolSkill:
-		tool.Summary, tool.Command = args.Skill, args.SkillArgs
 	case contracts.ToolAgent:
 		tool.Summary, tool.Command = args.Description, args.Prompt
 		if tool.Summary == "" {
@@ -58,29 +53,16 @@ func toolPresentation(call model.Call, path string, started time.Time) contracts
 		tool.Summary = ""
 	case contracts.ToolGoalCreate:
 		tool.Summary = strings.Join(strings.Fields(args.Objective), " ")
-	case contracts.ToolDirectory:
-		tool.Summary = args.Path
-		if tool.Path == "" {
-			tool.Path = args.Path
-		}
+	case contracts.ToolGoalUpdate:
+		tool.Summary = args.Status
 	case contracts.ToolMCP:
 		service, operation, _ := strings.Cut(strings.TrimPrefix(call.Name, "mcp__"), "__")
 		tool.Summary = service + ": " + operation
 	case contracts.ToolTodo:
-		if update, err := agent.ParseTodoUpdate(json.RawMessage(call.Arguments)); err == nil {
+		if update, err := progress.Parse(json.RawMessage(call.Arguments)); err == nil {
 			tool.Summary = todoProgress(update)
 		} else {
 			tool.Summary = call.Name
-		}
-	case contracts.ToolSearch:
-		tool.Summary = args.Pattern
-		if args.Path != "" {
-			tool.Summary += ", " + args.Path
-		}
-	case contracts.ToolGlob:
-		tool.Summary = args.Pattern
-		if tool.Summary == "" {
-			tool.Summary = args.Path
 		}
 	case contracts.ToolWebFetch:
 		tool.Summary = args.URL
@@ -88,7 +70,7 @@ func toolPresentation(call model.Call, path string, started time.Time) contracts
 		tool.Summary = args.Query
 	default:
 		switch call.Name {
-		case "ReadSession":
+		case "read_session":
 			tool.SessionReadPage, _ = sessionReadCursor(args.Cursor)
 		default:
 			tool.Summary = strings.TrimSpace(call.Name)

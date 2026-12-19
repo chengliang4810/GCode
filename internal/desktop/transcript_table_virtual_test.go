@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 	"gcode/internal/assets"
-	"gcode/internal/mock"
+
 	"math"
 	"strings"
 	"testing"
@@ -26,7 +26,7 @@ func largeTable(t testing.TB) transcriptTableData {
 }
 
 func TestTranscriptTableVirtualRowsKeepHeightAndSelection(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.palette = design.Palette("gcode", false)
 	table := largeTable(t)
 	var rows transcriptTableRowsState
@@ -112,7 +112,7 @@ func TestTranscriptTableVirtualRowsKeepHeightAndSelection(t *testing.T) {
 }
 
 func TestTranscriptTableVirtualRowsInsideListJump(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.palette = design.Palette("gcode", false)
 	table := largeTable(t)
 	var rows transcriptTableRowsState
@@ -148,7 +148,7 @@ func TestTranscriptTableVirtualRowsInsideListJump(t *testing.T) {
 
 func TestTranscriptTableAsyncCellHeightStaysFullyMounted(t *testing.T) {
 	for _, source := range []string{"| A | B |\n|---|---|\n| ![image](asset:pending) | text |", "| A | B |\n|---|---|\n| $x^2$ | text |"} {
-		a := testApp(t, "default")
+		a := testApp(t)
 		a.palette = design.Palette("gcode", false)
 		a.state.Settings.Appearance.RenderMath = true
 		table := parsedTranscriptTable(t, source)
@@ -172,10 +172,7 @@ func BenchmarkTranscriptTableWarmRows(b *testing.B) {
 	}
 	for _, full := range []bool{true, false} {
 		b.Run(fmt.Sprintf("full=%t", full), func(b *testing.B) {
-			backend, err := mock.New(mock.Options{Scenario: "default", Instant: true})
-			if err != nil {
-				b.Fatal(err)
-			}
+			backend := desktopCore(b)
 			a, err := NewWithOptions(backend, Options{})
 			if err != nil {
 				b.Fatal(err)
@@ -214,7 +211,7 @@ func BenchmarkTranscriptTableWarmRows(b *testing.B) {
 }
 
 func TestTranscriptTableVirtualRowsFollowStreamingTail(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.palette = design.Palette("gcode", false)
 	table := largeTable(t)
 	source := ui.NewSignal(table.markdownText() + "\nTail\n")

@@ -16,7 +16,7 @@ import (
 func TestSubagentSaveFailureStaysInFormAndRetries(t *testing.T) {
 	for _, kind := range []string{"custom", "builtin"} {
 		t.Run(kind, func(t *testing.T) {
-			app, core := runtimeSettingsTestApp(t)
+			app, core := settingsTestApp(t)
 			app.route, app.section = "settings", "Subagents"
 			app.state.Settings.Appearance.FontSize = 20
 			app.saveSettings()
@@ -90,7 +90,7 @@ func TestSubagentSaveFailureStaysInFormAndRetries(t *testing.T) {
 }
 
 func TestLateSubagentSaveFailureAfterSectionChangeStaysLocal(t *testing.T) {
-	app, _ := runtimeSettingsTestApp(t)
+	app, _ := settingsTestApp(t)
 	app.route, app.section = "settings", "Subagents"
 	app.editSubagent(nil)
 	profileID := app.runtimeUI.subagent.ID
@@ -124,7 +124,7 @@ func TestLateSubagentSaveFailureAfterSectionChangeStaysLocal(t *testing.T) {
 }
 
 func TestSubagentListShowsFailedToggleWithoutAnEditor(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
+	app, core := settingsTestApp(t)
 	app.route, app.section = "settings", "Subagents"
 	profile := contracts.SubagentProfile{ID: "audit-agent", Name: "Audit agent", Description: "A temporary test profile"}
 	settings := copySettings(app.state.Settings)

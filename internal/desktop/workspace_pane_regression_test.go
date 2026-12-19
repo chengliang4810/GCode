@@ -77,20 +77,20 @@ func headerProgressCount(tt *ui.Tester, box worklayout.Rect) int {
 // finds the same place (section 10).
 func TestClosingActiveLeafKeepsTheConversationsScroll(t *testing.T) {
 	t.Run("single leaf reopen", func(t *testing.T) {
-		a := testApp(t, "default")
+		a := historyApp(t)
 		a.sidebar = false
 		tt := ui.NewTester(a.View, 1600, 880)
 		tt.Frame()
-		a.selectSession("chat-0")
+		a.selectSession(a.state.Sessions[0].ID)
 		tt.Frame()
 		pane := a.paneRegion().active
 		scroll := scrollLeafToStart(t, a, tt, pane)
 		a.closePane(pane)
 		tt.Frame()
-		if got := a.sessionStates["chat-0"].Messages; got != scroll {
+		if got := a.sessionStates[a.state.Sessions[0].ID].Messages; got != scroll {
 			t.Fatal("closing the active leaf erased the conversation's scroll")
 		}
-		a.selectSession("chat-0")
+		a.selectSession(a.state.Sessions[0].ID)
 		tt.Frame()
 		tt.Frame()
 		reopened := a.paneRegion().active
@@ -103,11 +103,11 @@ func TestClosingActiveLeafKeepsTheConversationsScroll(t *testing.T) {
 	})
 
 	t.Run("single leaf undo", func(t *testing.T) {
-		a := testApp(t, "default")
+		a := historyApp(t)
 		a.sidebar = false
 		tt := ui.NewTester(a.View, 1600, 880)
 		tt.Frame()
-		a.selectSession("chat-0")
+		a.selectSession(a.state.Sessions[0].ID)
 		tt.Frame()
 		pane := a.paneRegion().active
 		scroll := scrollLeafToStart(t, a, tt, pane)
@@ -119,7 +119,7 @@ func TestClosingActiveLeafKeepsTheConversationsScroll(t *testing.T) {
 		tt.Frame()
 		tt.Frame()
 		restored := a.paneRegion().active
-		if a.paneSession(restored) != "chat-0" {
+		if a.paneSession(restored) != a.state.Sessions[0].ID {
 			t.Fatalf("undo restored %q, want chat-0", a.paneSession(restored))
 		}
 		if got := a.paneScroll(restored); got != scroll {
@@ -131,7 +131,7 @@ func TestClosingActiveLeafKeepsTheConversationsScroll(t *testing.T) {
 	})
 
 	t.Run("split leaf undo and reopen", func(t *testing.T) {
-		a, tt, _ := splitTestApp(t)
+		a, tt, _ := splitApp(t, historyApp(t))
 		active := a.paneRegion().active
 		activeSession := a.paneSession(active)
 		scroll := scrollLeafToStart(t, a, tt, active)
@@ -181,9 +181,14 @@ func TestClosingActiveLeafKeepsTheConversationsScroll(t *testing.T) {
 // the conversation it now shows, never the scroll another project's
 // conversation was reading at in the same pane ID (sections 9 and 10).
 func TestSwitchingProjectsKeepsEachLeavesScroll(t *testing.T) {
-	a, tt, leaves := splitTestApp(t)
+	a, tt, leaves := splitApp(t, historyApp(t))
+	projectID := a.projectID
+	firstID := a.state.Sessions[0].ID
+	secondID := a.state.Sessions[1].ID
+	secondProjectID := addDesktopProject(t, a)
+	otherID := addDesktopSession(t, a, secondProjectID, "Other conversation")
 	first, second := leaves[0].ID, leaves[1].ID
-	if a.paneSession(first) != "chat-0" || a.paneSession(second) != "chat-1" {
+	if a.paneSession(first) != firstID || a.paneSession(second) != secondID {
 		t.Fatalf("fixture leaves show %q and %q", a.paneSession(first), a.paneSession(second))
 	}
 	scrollA := scrollLeafToStart(t, a, tt, first)
@@ -195,13 +200,13 @@ func TestSwitchingProjectsKeepsEachLeavesScroll(t *testing.T) {
 	// Switching to another project's conversation opens that project's layout:
 	// the pane ID that used to show chat-0 now shows chat-6, with its own
 	// fresh scroll at its own tail, not the one chat-0 was reading at.
-	a.selectSession("chat-6")
+	a.selectSession(otherID)
 	tt.Frame()
 	tt.Frame()
-	if a.projectID != "gcode" {
+	if a.projectID != secondProjectID {
 		t.Fatalf("selecting another project's conversation stayed on %q", a.projectID)
 	}
-	if got := a.paneSession(first); got != "chat-6" {
+	if got := a.paneSession(first); got != otherID {
 		t.Fatalf("the other project's leaf shows %q, want chat-6", got)
 	}
 	if got := a.paneScroll(first); got == scrollA || got == scrollB {
@@ -210,21 +215,21 @@ func TestSwitchingProjectsKeepsEachLeavesScroll(t *testing.T) {
 	if !a.paneScroll(first).viewport().atEnd {
 		t.Fatal("the other project's conversation did not start at its own tail")
 	}
-	if got := a.sessionStates["chat-0"].Messages; got != scrollA {
+	if got := a.sessionStates[firstID].Messages; got != scrollA {
 		t.Fatal("leaving the project dropped chat-0's reading position")
 	}
-	if got := a.sessionStates["chat-1"].Messages; got != scrollB {
+	if got := a.sessionStates[secondID].Messages; got != scrollB {
 		t.Fatal("leaving the project dropped chat-1's reading position")
 	}
 
 	// Coming back restores both leaves' own conversations and positions.
-	a.selectSession("chat-0")
+	a.selectSession(firstID)
 	tt.Frame()
 	tt.Frame()
-	if a.projectID != "fieldnotes" {
+	if a.projectID != projectID {
 		t.Fatalf("returning stayed on %q", a.projectID)
 	}
-	if a.paneSession(first) != "chat-0" || a.paneSession(second) != "chat-1" {
+	if a.paneSession(first) != firstID || a.paneSession(second) != secondID {
 		t.Fatalf("returning restored %q and %q", a.paneSession(first), a.paneSession(second))
 	}
 	if got := a.paneScroll(first); got != scrollA {
@@ -238,7 +243,7 @@ func TestSwitchingProjectsKeepsEachLeavesScroll(t *testing.T) {
 	}
 	// The conversation the window left in the other project kept its own
 	// scroll, not the one chat-0 had in that pane ID.
-	if got := a.sessionStates["chat-6"].Messages; got == scrollA || got == scrollB {
+	if got := a.sessionStates[otherID].Messages; got == scrollA || got == scrollB {
 		t.Fatal("chat-6 inherited the scroll of a conversation from another project")
 	}
 }
@@ -246,20 +251,22 @@ func TestSwitchingProjectsKeepsEachLeavesScroll(t *testing.T) {
 // Replacing the conversation of a leaf in place leaves the old conversation
 // its reading position and starts the new one at its own tail.
 func TestReplacingALeavesConversationKeepsTheOldScroll(t *testing.T) {
-	a, tt, leaves := splitTestApp(t)
+	a, tt, leaves := splitApp(t, historyApp(t))
+	firstID := a.state.Sessions[0].ID
+	thirdID := addDesktopSession(t, a, a.projectID, "Third conversation")
 	first := leaves[0].ID
-	if a.paneSession(first) != "chat-0" {
+	if a.paneSession(first) != firstID {
 		t.Fatalf("fixture leaf shows %q, want chat-0", a.paneSession(first))
 	}
 	scroll := scrollLeafToStart(t, a, tt, first)
 	// Selecting a conversation no leaf shows replaces the focused leaf's
 	// conversation in place.
-	a.selectSession("chat-2")
+	a.selectSession(thirdID)
 	tt.Frame()
-	if a.paneSession(first) != "chat-2" {
+	if a.paneSession(first) != thirdID {
 		t.Fatalf("the leaf shows %q, want chat-2", a.paneSession(first))
 	}
-	if got := a.sessionStates["chat-0"].Messages; got != scroll {
+	if got := a.sessionStates[firstID].Messages; got != scroll {
 		t.Fatal("replacing the leaf's conversation dropped the old reading position")
 	}
 	if got := a.paneScroll(first); got == scroll {
@@ -402,8 +409,9 @@ func TestLeavesFollowConversationMetadata(t *testing.T) {
 // a split region it reserves nothing inside either leaf, so it stays out of
 // the way instead of covering a leaf's body (section 10).
 func TestInfoCardDoesNotCoverASplitLeaf(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := historyApp(t)
+	secondID := a.state.Sessions[1].ID
+	a.selectSession(a.state.Sessions[0].ID)
 	a.expanded["session-info-user"], a.expanded["session-info"] = true, true
 	tt := ui.NewTester(a.View, 1600, 880)
 	tt.Frame()
@@ -413,7 +421,7 @@ func TestInfoCardDoesNotCoverASplitLeaf(t *testing.T) {
 	if _, visible := a.infoVisibility(); !visible {
 		t.Fatal("the lone conversation reports no information card")
 	}
-	a.openSessionBeside("chat-1")
+	a.openSessionBeside(secondID)
 	tt.Frame()
 	if _, visible := a.infoVisibility(); visible {
 		t.Fatal("the split region still reports the window-level information card")
@@ -448,7 +456,7 @@ func TestInfoCardDoesNotCoverASplitLeaf(t *testing.T) {
 // infoCardShown reports the session information card by the branch-changes
 // control only it carries.
 func infoCardShown(tt *ui.Tester) bool {
-	_, ok := tt.AccessNamed("Branch changes")
+	_, ok := tt.AccessNamed("Changes")
 	return ok
 }
 
@@ -456,7 +464,7 @@ func infoCardShown(tt *ui.Tester) bool {
 // its conversation leaves the detail scope and its projected messages are
 // released (section 10).
 func TestArchivedLeafLeavesTheSubscriptionScope(t *testing.T) {
-	a, tt, leaves := splitTestApp(t)
+	a, tt, leaves := splitApp(t, historyApp(t))
 	_, inactive := activeAndInactive(a.paneRegion(), leaves)
 	quiet := a.paneSession(inactive)
 	active := a.sessionID

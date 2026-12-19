@@ -12,24 +12,30 @@ import (
 
 func TestMessageDraftsRestoreAndClearAfterSend(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "drafts.json")
+	original := testApp(t)
+	firstID := original.state.Sessions[0].ID
 	open := func(local bool) *App {
-		a := testApp(t, "default")
-		a.deviceID = "local"
+		options := Options{KeepServiceOpen: true}
 		if local {
-			a.messageDrafts = OpenMessageDrafts(path)
+			options.MessageDrafts = OpenMessageDrafts(path)
 		}
-		return a
+		app, err := NewWithOptions(original.service, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(app.Close)
+		return app
 	}
 	a := open(true)
 	a.draft = "  本机新对话\n第二行  "
-	a.selectSession("chat-0")
+	a.selectSession(firstID)
 	a.draft = "已有会话正文"
 	a.attachments = []contracts.Attachment{{ID: "test"}}
 	ui.NewTester(a.View, 900, 880)
 	a.Close()
 
 	remote := open(false)
-	remote.selectSession("chat-0")
+	remote.selectSession(firstID)
 	if remote.draft != "" {
 		t.Fatal("remote view restored local text")
 	}
@@ -42,7 +48,7 @@ func TestMessageDraftsRestoreAndClearAfterSend(t *testing.T) {
 	if reopened.draft != "  本机新对话\n第二行  " {
 		t.Fatalf("canvas draft = %q", reopened.draft)
 	}
-	reopened.selectSession("chat-0")
+	reopened.selectSession(firstID)
 	if reopened.draft != "已有会话正文" || len(reopened.attachments) != 0 {
 		t.Fatalf("restored draft = %q, with %d attachments", reopened.draft, len(reopened.attachments))
 	}
@@ -54,16 +60,17 @@ func TestMessageDraftsRestoreAndClearAfterSend(t *testing.T) {
 	if err := reopened.executeCommand(command); err != nil {
 		t.Fatal(err)
 	}
-	if got := OpenMessageDrafts(path).get("chat-0"); got != "" {
+	if got := OpenMessageDrafts(path).get(firstID); got != "" {
 		t.Fatalf("accepted send left draft %q on disk before shutdown", got)
 	}
 }
 
 func TestMessageDraftsRestoreFailedSend(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
 	path := filepath.Join(t.TempDir(), "drafts.json")
 	a.messageDrafts = OpenMessageDrafts(path)
-	a.selectSession("chat-0")
+	a.selectSession(firstID)
 	holdSendJobs(t, a)
 	a.draft = "待重试正文"
 	if !a.send(a.draft) {
@@ -73,7 +80,7 @@ func TestMessageDraftsRestoreFailedSend(t *testing.T) {
 	a.selectSession("")
 	a.commandFinished(command, errors.New("send failed"))
 	a.Close()
-	if got := OpenMessageDrafts(path).get("chat-0"); got != "待重试正文" {
+	if got := OpenMessageDrafts(path).get(firstID); got != "待重试正文" {
 		t.Fatalf("failed send restored %q", got)
 	}
 }

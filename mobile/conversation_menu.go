@@ -24,6 +24,7 @@ const (
 	conversationReasoning
 	conversationBranchPicker
 	conversationDelete
+	conversationTree
 )
 
 type conversationPanelState struct {
@@ -35,6 +36,7 @@ type conversationPanelState struct {
 	busy      bool
 	panelID   uint64
 	branch    conversationBranchState
+	tree      conversationTreeState
 	copyState string
 }
 
@@ -135,7 +137,7 @@ func (a *app) conversationSheet(k tokens) {
 			}
 			labels := [...]string{
 				"Conversation actions", "Add files", "Rename", "Archive conversation",
-				"Select model", "Context usage", "Reasoning effort", "Branch chat", "Delete session?",
+				"Select model", "Context usage", "Reasoning effort", "Branch chat", "Delete session?", "Conversation tree",
 			}
 			title := a.t(labels[p.kind])
 			showTitle := p.kind != conversationMore && p.kind != conversationAdd
@@ -145,9 +147,14 @@ func (a *app) conversationSheet(k tokens) {
 				if p.copyState != "" {
 					rows++
 				}
-				if session, ok := a.link.session(p.sessionID); ok && canBranchConversation(session) {
+				if session, ok := a.link.session(p.sessionID); ok && session.TopLevel() {
 					rows++
+					if canBranchConversation(session) {
+						rows++
+					}
 				}
+			} else if p.kind == conversationTree {
+				rows = p.tree.panelRows(k)
 			} else if p.kind == conversationDelete {
 				rows = 3
 			} else if p.kind == conversationBranchPicker && p.branch.pending != nil {
@@ -204,6 +211,8 @@ func (a *app) conversationSheetContent(k tokens) {
 	openWorkspace := func() { a.chatPanelOpen.Set(false); a.openSessionWorkspace() }
 	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch p.kind {
+	case conversationTree:
+		a.conversationTreeRows(k, session, online)
 	case conversationUsage:
 		usage := a.link.composerMetadata(session.ID).usage
 		if usage.Tokens != nil {
@@ -250,6 +259,12 @@ func (a *app) conversationSheetContent(k tokens) {
 		}
 	default:
 		row("new", "pen", "New conversation", func() { a.chatPanelOpen.Set(false); a.createForProject(session.ProjectID) })
+		if session.TopLevel() {
+			cardRow(k, cardRowOptions{
+				Glyph: icon("clock-circle"), Label: a.t("Conversation tree"), Chevron: true,
+				Disabled: !online, OnClick: a.openConversationTree,
+			}).Key("session-tree-open")
+		}
 		if canBranchConversation(session) {
 			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 			cardRow(k, cardRowOptions{

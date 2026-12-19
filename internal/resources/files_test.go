@@ -1,0 +1,180 @@
+package resources
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"gcode/internal/contracts"
+)
+
+func put(t *testing.T, root, path, body string) string {
+	t.Helper()
+	file := filepath.Join(root, filepath.FromSlash(path))
+	if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return file
+}
+
+func TestInstructionOrderingOverridesAndWorktree(t *testing.T) {
+	config, project := t.TempDir(), t.TempDir()
+	put(t, config, "AGENTS.md", "GLOBAL_NOTE")
+	put(t, project, "AGENTS.md", "MAIN_NOTE")
+	put(t, project, ".git/worktrees/topic/commondir", "../..\n")
+	put(t, project, "nested/topic/.git", "gitdir: ../../.git/worktrees/topic\n")
+	put(t, project, "nested/topic/AGENTS.md", "WORKTREE_NOTE")
+	put(t, project, "nested/topic/pkg/AGENTS.md", "LOWER_NOTE")
+	put(t, project, "nested/topic/pkg/AGENTS.override.md", "\ufeffOVERRIDE_NOTE")
+	put(t, project, "nested/topic/pkg/sub/CLAUDE.md", "FALLBACK_NOTE")
+	got := Instructions(config, filepath.Join(project, "nested", "topic", "pkg", "sub"))
+	if strings.Contains(got, "LOWER_NOTE") || strings.Contains(got, "MAIN_NOTE") || strings.Contains(got, "\ufeff") {
+		t.Fatal(got)
+	}
+	last := -1
+	for _, note := range []string{"GLOBAL_NOTE", "WORKTREE_NOTE", "OVERRIDE_NOTE", "FALLBACK_NOTE"} {
+		index := strings.Index(got, note)
+		if index <= last || strings.Count(got, note) != 1 {
+			t.Fatal(got)
+		}
+		last = index
+	}
+}
+
+func TestProgressiveSkillsAndExplicitLoading(t *testing.T) {
+	config, home, project := t.TempDir(), t.TempDir(), t.TempDir()
+	write := func(base, path, name, body string) {
+		put(t, base, path, "---\nname: "+name+"\ndescription: '<sample & data>'\n---\n"+body)
+	}
+	put(t, project, "repo/.git/HEAD", "")
+	write(project, ".agents/skills/no/SKILL.md", "outer", "outside-repo")
+	write(project, "repo/.agents/skills/parent/SKILL.md", "parent", "PARENT_BODY")
+	write(home, ".agents/skills/common/SKILL.md", "common", "COMMON_BODY")
+	write(config, "skills/global/SKILL.md", "global", "GLOBAL_BODY")
+	write(config, "skills/other/SKILL.md", "parent", "SHADOWED_BODY")
+	write(config, "skills/global/nested/SKILL.md", "nested", "NESTED_BODY")
+	write(config, "skills/node_modules/a/SKILL.md", "package", "PACKAGE_BODY")
+	put(t, config, "skills/.ignore", "ignored/\n")
+	write(config, "skills/ignored/SKILL.md", "ignored", "IGNORED_BODY")
+	write(project, "repo/sub/.gcode/skills/test/SKILL.md", "test", "LOCAL_BODY")
+	put(t, project, "repo/sub/.gcode/skills/manual/SKILL.md", "---\nname: private\ndescription: manual only\ndisable-model-invocation: true\n---\nMANUAL_BODY")
+	catalog := Load(Paths{Config: config, Home: home, CWD: filepath.Join(project, "repo", "sub")})
+	prompt := catalog.Instructions()
+	if len(catalog.Skills) != 5 || len(catalog.Warnings) != 1 || strings.Contains(prompt, "_BODY") || strings.Contains(prompt, "manual only") || !strings.Contains(prompt, "&lt;sample &amp; data&gt;") {
+		t.Fatalf("%q %v %v", prompt, catalog.Skills, catalog.Warnings)
+	}
+	for _, item := range catalog.Skills {
+		if item.Body != "" || item.Fields != nil {
+			t.Fatalf("eagerly kept skill body: %+v", item)
+		}
+	}
+	for name, body := range map[string]string{"parent": "PARENT_BODY", "test": "LOCAL_BODY", "private": "MANUAL_BODY", "common": "COMMON_BODY", "global": "GLOBAL_BODY"} {
+		got, err := catalog.Expand("/skill:" + name + " 中文问题")
+		if err != nil || !strings.Contains(got, body) || !strings.HasSuffix(got, "中文问题") || strings.Contains(got, "description:") {
+			t.Fatalf("%s: %s %v", name, got, err)
+		}
+	}
+	if prompt, err := catalog.Expand("/skill:unknown task"); err != nil || prompt != "/skill:unknown task" {
+		t.Fatalf("unknown command %q: %v", prompt, err)
+	}
+}
+
+func TestTemplateArgumentsAndProjectPriority(t *testing.T) {
+	config, project := t.TempDir(), t.TempDir()
+	put(t, config, "prompts/review.md", "wrong")
+	put(t, project, ".gcode/prompts/review.md", "---\r\ndescription: 检查\r\nargument-hint: '[topic]'\r\n---\r\n$1|$2|$\u007b3:-default}|$\u007b@:2:2}|$ARGUMENTS|$@|$\u007b5:-$1}")
+	put(t, project, ".gcode/prompts/nested/private.md", "not discovered")
+	put(t, config, "prompts/literal.md", "!`echo must-not-run`")
+	catalog := Load(Paths{Config: config, CWD: project})
+	if len(catalog.Templates) != 2 || catalog.Templates[0].ArgumentHint != "[topic]" {
+		t.Fatalf("%+v", catalog)
+	}
+	actual, err := catalog.Expand(`/review "one two" "say \"hello\"" '' don't`)
+	want := `one two|say "hello"|default|say "hello" |one two say "hello"  don't|one two say "hello"  don't|$1`
+	if err != nil || actual != want {
+		t.Fatalf("%q %v", actual, err)
+	}
+	if got, err := catalog.Expand("/literal"); err != nil || got != "!`echo must-not-run`" {
+		t.Fatalf("%q %v", got, err)
+	}
+	for _, literal := range []string{"/tmp/file", "/review/obj", " /review", "/unknown", "/skill:../x", "/"} {
+		if actual, err = catalog.Expand(literal); err != nil || actual != literal {
+			t.Fatalf("%q %v", actual, err)
+		}
+	}
+	if args := parseArgs(`'unclosed quote`); len(args) != 2 || args[0] != "'unclosed" {
+		t.Fatal(args)
+	}
+}
+
+func TestTrustedLifecycleHookManifests(t *testing.T) {
+	config, superpowers, ponytail := t.TempDir(), t.TempDir(), t.TempDir()
+	put(t, superpowers, "hooks/hooks.json", `{"hooks":{"SessionStart":[{"matcher":"startup|clear|compact","hooks":[{"type":"command","command":"\"$\u007bCLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" session-start","shell":"bash"}]}],"Stop":[{"hooks":[{"type":"command","command":"unused"}]}]}}`)
+	put(t, ponytail, "hooks/claude-codex-hooks.json", `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"node ./activate.js","timeout":15}]}],"SubagentStart":[{"hooks":[{"type":"command","command":"node ./subagent.js"}]}],"UserPromptSubmit":[{"hooks":[{"type":"command","command":"node ./prompt.js"}]}]}}`)
+	if rules, _ := SkillHooks(config, nil); len(rules) != 0 {
+		t.Fatal("hooks enabled without configured roots")
+	}
+	rules, warnings := SkillHooks(config, []string{superpowers, ponytail, ponytail, "."})
+	if len(rules) != 4 || len(warnings) != 1 || !contracts.HookMatches(rules[0].Event, rules[0].Matcher, "compact") || rules[1].TimeoutSeconds != 15 || rules[2].Event != contracts.HookSubagentStart || rules[3].Event != contracts.HookUserPromptSubmit {
+		t.Fatalf("%+v %v", rules, warnings)
+	}
+	for _, rule := range rules {
+		if rule.Source != "skill" || !filepath.IsAbs(rule.SkillRoot) || !strings.HasPrefix(rule.SkillData, config) || !rule.Enabled {
+			t.Fatalf("%+v", rule)
+		}
+	}
+}
+
+func TestTrustedRootsAreExplicitAndReversible(t *testing.T) {
+	root, repo := t.TempDir(), t.TempDir()
+	put(t, repo, "skills/check/SKILL.md", "---\nname: check\ndescription: Run checks\n---\nCHECKS")
+	put(t, repo, "hooks/hooks.json", `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo check"}]}]}}`)
+	settings, err := ReadSettings(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = ToggleRoot(nil, "relative", true); err == nil {
+		t.Fatal("accepted relative directory")
+	}
+	if _, err = ToggleRoot(nil, filepath.Join(repo, "hooks", "hooks.json"), true); err == nil {
+		t.Fatal("accepted file as directory")
+	}
+	for range 2 {
+		settings.SkillRoots, err = ToggleRoot(settings.SkillRoots, filepath.Join(repo, "skills"), true)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(settings.SkillRoots) != 1 {
+		t.Fatal("duplicate skill directory")
+	}
+	if rules, _ := SkillHooks(root, settings.HookRoots); len(rules) != 0 {
+		t.Fatal("passive skill discovery activated hooks")
+	}
+	settings.SkillRoots = nil
+	settings.HookRoots, err = ToggleRoot(settings.HookRoots, repo, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.Save(root); err != nil {
+		t.Fatal(err)
+	}
+	persisted, err := ReadSettings(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, found := persisted.Catalog(root, "").Skill("check"); !found {
+		t.Fatal("trusted repository did not load its skills")
+	}
+	if rules, issues := SkillHooks(root, persisted.HookRoots); len(rules) != 1 || len(issues) != 0 {
+		t.Fatalf("trusted hooks %v %v", rules, issues)
+	}
+	persisted.HookRoots, err = ToggleRoot(persisted.HookRoots, repo, false)
+	if err != nil || len(persisted.HookRoots) != 0 {
+		t.Fatal("stale trust", err)
+	}
+}

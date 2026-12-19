@@ -215,9 +215,40 @@ func redactHookTranscriptValue(value any, redact func(string) string) any {
 	return value
 }
 
+func (e *Engine) removeHookEnvironment(session contracts.Session) error {
+	directory, err := e.storage.Resolve(session.StorageRootID)
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	hooks, err := openRealDirectory(root, "hooks")
+	if err != nil {
+		return err
+	}
+	defer hooks.Close()
+	files, err := openRealDirectory(hooks, "sessions")
+	if err != nil {
+		return err
+	}
+	defer files.Close()
+	name := hookEnvironmentName(session.ID)
+	info, err := files.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() {
+		return err
+	}
+	return storage.RemoveRoot(files, name)
+}
+
 // Explicit conversation deletion verifies ownership before collecting the
 // derived transcript; malformed or foreign records are left untouched.
 func (e *Engine) removeHookTranscript(session contracts.Session) error {
+	if err := e.removeHookEnvironment(session); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	const name = "hook-transcript.jsonl"
 	folder, err := e.openStoredSessionDirectory(session.StorageRootID, session.ID)
 	if err != nil {

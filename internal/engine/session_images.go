@@ -17,8 +17,10 @@ import (
 )
 
 type sessionImageRefs struct {
-	RootID string   `json:"rootId"`
-	Hashes []string `json:"hashes"`
+	RootID      string   `json:"rootId"`
+	Hashes      []string `json:"hashes,omitempty"`
+	Attachments []string `json:"attachments,omitempty"`
+	Queued      []string `json:"queued,omitempty"`
 }
 
 func (r sessionImageRefs) valid() bool {
@@ -27,7 +29,14 @@ func (r sessionImageRefs) valid() bool {
 			return false
 		}
 	}
-	return len(r.Hashes) > 0
+	for _, ids := range [][]string{r.Attachments, r.Queued} {
+		for i, id := range ids {
+			if id == "" || i > 0 && ids[i-1] >= id {
+				return false
+			}
+		}
+	}
+	return len(r.Hashes)+len(r.Attachments)+len(r.Queued) > 0
 }
 
 type imageBlob struct {
@@ -296,18 +305,17 @@ func (e *Engine) storeSessionImages(disk *sessionDisk, candidates map[rootImage]
 	return slices.Sorted(maps.Keys(writer.seen)), nil
 }
 
-func updateSessionImageRefs(index map[string]sessionImageRefs, id, rootID string, hashes []string, candidates map[rootImage]struct{}) {
+func updateSessionImageRefs(index map[string]sessionImageRefs, id string, next sessionImageRefs, candidates map[rootImage]struct{}) {
 	previous := index[id]
-	if slices.Equal(previous.Hashes, hashes) && (len(hashes) == 0 || previous.RootID == rootID) {
-		return
+	if !slices.Equal(previous.Hashes, next.Hashes) || previous.RootID != next.RootID {
+		for _, hash := range previous.Hashes {
+			candidates[rootImage{previous.RootID, hash}] = struct{}{}
+		}
 	}
-	for _, hash := range previous.Hashes {
-		candidates[rootImage{previous.RootID, hash}] = struct{}{}
-	}
-	if len(hashes) == 0 {
+	if len(next.Hashes)+len(next.Attachments)+len(next.Queued) == 0 {
 		delete(index, id)
 	} else {
-		index[id] = sessionImageRefs{RootID: rootID, Hashes: hashes}
+		index[id] = next
 	}
 }
 

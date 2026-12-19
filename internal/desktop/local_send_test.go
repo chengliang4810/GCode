@@ -21,7 +21,7 @@ func holdSendJobs(t *testing.T, a *App) {
 func TestSteeringMessageShowsContentWithoutStatusOrCancel(t *testing.T) {
 	for _, mode := range []string{"light", "dark"} {
 		t.Run(mode, func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
 			a.palette = design.Palette("gcode-"+mode, mode == "dark")
 			m := steeringMessage(contracts.QueuedMessage{ID: "correction", Text: "Use the smaller file"})
 			tt := ui.NewTester(func() {
@@ -64,10 +64,12 @@ func requestMessages(a *App, sessionID, requestID string) []contracts.Message {
 func TestLocalSendShowsBubbleBeforeCoreAccepts(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		for _, width := range []int{900, 1320} {
-			for _, session := range []string{"", "chat-0"} {
-				t.Run(fmt.Sprintf("%s/%d/%s", theme, width, session), func(t *testing.T) {
-					a := testApp(t, "default")
-					if session != "" {
+			for _, mode := range []string{"new", "existing"} {
+				t.Run(fmt.Sprintf("%s/%d/%s", theme, width, mode), func(t *testing.T) {
+					a := testApp(t)
+					session := ""
+					if mode == "existing" {
+						session = a.state.Sessions[0].ID
 						a.selectSession(session)
 					}
 					a.state.Settings.Appearance.Mode = theme
@@ -111,9 +113,9 @@ func TestLocalSendConfirmationDoesNotDuplicate(t *testing.T) {
 	for _, newSession := range []bool{false, true} {
 		for _, ackFirst := range []bool{false, true} {
 			t.Run(fmt.Sprintf("new=%t/ackFirst=%t", newSession, ackFirst), func(t *testing.T) {
-				a := testApp(t, "default")
+				a := testApp(t)
 				if !newSession {
-					a.selectSession("chat-0")
+					a.selectSession(a.state.Sessions[0].ID)
 				}
 				holdSendJobs(t, a)
 				a.draft = "Repeated text"
@@ -152,8 +154,8 @@ func TestLocalSendConfirmationDoesNotDuplicate(t *testing.T) {
 }
 
 func TestLocalSendFailureRetainsContentAndRetryPreservesNewDraft(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	holdSendJobs(t, a)
 	a.draft = "Original failed message"
 	a.attachments = []contracts.Attachment{{ID: "original", Name: "original.txt", MIME: "text/plain"}}
@@ -182,8 +184,8 @@ func TestLocalSendFailureRetainsContentAndRetryPreservesNewDraft(t *testing.T) {
 }
 
 func TestLocalSendQueueAndIdenticalTextUseRequestIdentity(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	holdSendJobs(t, a)
 	a.send("Identical")
 	first := nextSendJob(t, a)
@@ -208,7 +210,7 @@ func TestLocalSendQueueAndIdenticalTextUseRequestIdentity(t *testing.T) {
 }
 
 func TestLocalSendCreationKeepsBubbleUntilHistoryLoads(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	holdSendJobs(t, a)
 	a.send("New conversation message")
 	command := nextSendJob(t, a)
@@ -253,8 +255,8 @@ func TestLocalSendSideBubbleAndFailurePreserveNewerInput(t *testing.T) {
 }
 
 func TestLocalSendSideSuccessKeepsIdenticalNewDraft(t *testing.T) {
-	a := testApp(t, "transcript")
-	child := sideSession(t, a, "showcase-agent")
+	a := testApp(t)
+	child := createSideSession(t, a)
 	state := a.sideComposer(child.ID)
 	holdSendJobs(t, a)
 	state.Draft = "Same text typed again"
@@ -270,16 +272,17 @@ func TestLocalSendSideSuccessKeepsIdenticalNewDraft(t *testing.T) {
 }
 
 func TestLocalSendDeletedSessionRejectsLateFailure(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
 	a.draft = "Independent canvas"
-	a.selectSession("chat-0")
+	a.selectSession(firstID)
 	holdSendJobs(t, a)
 	a.send("Message in a deleted conversation")
 	command := nextSendJob(t, a)
 	snapshot := contracts.CloneSnapshot(a.state)
 	snapshot.Revision++
-	snapshot.Sessions = slices.DeleteFunc(snapshot.Sessions, func(s contracts.Session) bool { return s.ID == "chat-0" })
-	delete(snapshot.Messages, "chat-0")
+	snapshot.Sessions = slices.DeleteFunc(snapshot.Sessions, func(s contracts.Session) bool { return s.ID == firstID })
+	delete(snapshot.Messages, firstID)
 	a.apply(snapshot)
 	a.commandFinished(command, errors.New("late failure"))
 	if len(a.localSends) != 0 || a.draft != "Independent canvas" || a.errorText != "" {
@@ -288,8 +291,8 @@ func TestLocalSendDeletedSessionRejectsLateFailure(t *testing.T) {
 }
 
 func TestLocalSendAckWithoutSnapshotKeepsBubble(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	holdSendJobs(t, a)
 	a.send("Accepted, but the snapshot request failed")
 	command := nextSendJob(t, a)

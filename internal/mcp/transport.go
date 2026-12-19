@@ -11,7 +11,6 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -147,7 +146,7 @@ func (c *Client) post(ctx context.Context, message envelope) (envelope, error) {
 		c.session = value
 		c.mu.Unlock()
 	}
-	if message.ID == 0 || c.config.Transport == "sse" {
+	if message.ID == 0 {
 		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
 		return envelope{}, nil
 	}
@@ -266,85 +265,6 @@ func readSSE(reader io.Reader, consume func(string, []byte) (bool, error)) error
 	}
 	_, err := flush()
 	return err
-}
-func (c *Client) openLegacySSE(ctx context.Context) error {
-	ready := make(chan error, 1)
-	c.workers.Add(1)
-	go func() {
-		defer c.workers.Done()
-		req, err := c.newRequest(c.lifetime, http.MethodGet, c.config.URL, nil)
-		if err != nil {
-			ready <- err
-			return
-		}
-		req.Header.Set("Accept", "text/event-stream")
-		response, err := c.do(req)
-		if err != nil {
-			ready <- err
-			return
-		}
-		defer response.Body.Close()
-		if response.StatusCode != http.StatusOK {
-			ready <- &HTTPStatusError{StatusCode: response.StatusCode}
-			return
-		}
-		media, _, _ := mime.ParseMediaType(response.Header.Get("Content-Type"))
-		if media != "text/event-stream" {
-			ready <- errors.New("MCP SSE endpoint requires text/event-stream")
-			return
-		}
-		received := false
-		err = readSSE(response.Body, func(event string, data []byte) (bool, error) {
-			if event == "endpoint" {
-				if received {
-					return false, errors.New("MCP SSE endpoint changed during a connection")
-				}
-				base, _ := url.Parse(c.config.URL)
-				relative, err := url.Parse(string(data))
-				if err != nil {
-					return false, err
-				}
-				target := base.ResolveReference(relative)
-				if target.Scheme != base.Scheme || !strings.EqualFold(target.Host, base.Host) || target.User != nil || target.Fragment != "" {
-					return false, errors.New("MCP SSE POST endpoint must use the configured origin")
-				}
-				c.mu.Lock()
-				c.endpoint = target.String()
-				for _, values := range target.Query() {
-					c.secrets = append(c.secrets, values...)
-				}
-				c.mu.Unlock()
-				received = true
-				ready <- nil
-				return false, nil
-			}
-			if !received {
-				return false, errors.New("MCP SSE stream omitted its endpoint event")
-			}
-			if event == "" || event == "message" {
-				return false, c.dispatch(data)
-			}
-			return false, nil
-		})
-		if !received {
-			if err == nil {
-				err = errors.New("MCP SSE stream ended before its endpoint")
-			}
-			select {
-			case ready <- err:
-			default:
-			}
-		}
-		c.fail()
-	}()
-	select {
-	case err := <-ready:
-		return err
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-c.done:
-		return errors.New("MCP SSE connection closed")
-	}
 }
 func (c *Client) deleteSession() {
 	c.mu.Lock()

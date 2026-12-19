@@ -38,13 +38,13 @@ func TestWorkingTrailerStaysBelowUserUntilReplyHasContent(t *testing.T) {
 	for _, appearance := range []string{"light", "dark"} {
 		for _, pane := range []string{"main", "side"} {
 			t.Run(appearance+"/"+pane, func(t *testing.T) {
-				a := testApp(t, "transcript")
-				a.selectSession("chat-0")
+				a := testApp(t)
+				a.selectSession(a.state.Sessions[0].ID)
 				a.state.Settings.Appearance.Mode = appearance
 				a.state.Settings.Appearance.ReduceMotion = true
 				session, width := a.sessionID, 650
 				if pane == "side" {
-					session, width = "showcase-agent", 1200
+					session, width = createSideSession(t, a).ID, 1200
 					a.workspace.OpenSession(session)
 				}
 				for i := range a.state.Sessions {
@@ -96,16 +96,17 @@ func TestWorkingTrailerStaysBelowUserUntilReplyHasContent(t *testing.T) {
 func TestWorkingTrailerShowsContextCompaction(t *testing.T) {
 	for _, appearance := range []string{"light", "dark"} {
 		t.Run(appearance, func(t *testing.T) {
-			a := testApp(t, "default")
-			a.selectSession("chat-0")
+			a := testApp(t)
+			firstID := a.state.Sessions[0].ID
+			a.selectSession(firstID)
 			a.state.Settings.Appearance.Mode = appearance
 			a.state.Settings.General.Language = "zh-CN"
 			for i := range a.state.Sessions {
-				if a.state.Sessions[i].ID == "chat-0" {
+				if a.state.Sessions[i].ID == firstID {
 					a.state.Sessions[i].Status = contracts.Working
 				}
 			}
-			a.state.Runs = []contracts.Run{{ID: "compact", SessionID: "chat-0", Status: runStatusRunning, Compacting: true}}
+			a.state.Runs = []contracts.Run{{ID: "compact", SessionID: firstID, Status: runStatusRunning, Compacting: true}}
 			tt := ui.NewTester(func() { a.View() }, 650, 600)
 			if !tt.HasText("正在压缩上下文") {
 				t.Fatal("compaction caption is not visible")
@@ -133,14 +134,15 @@ func TestWorkingGroupSharesRetryCompactionAndStoppingStatus(t *testing.T) {
 		{name: "stopping", caption: "Stopping…", stopping: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
+			firstID := a.state.Sessions[0].ID
 			for i := range a.state.Sessions {
-				if a.state.Sessions[i].ID == "chat-0" {
+				if a.state.Sessions[i].ID == firstID {
 					a.state.Sessions[i].Status = contracts.Working
 					a.state.Sessions[i].ModelRetry = test.retry
 				}
 			}
-			m := activityFixture()
+			m := activityMessage(a)
 			m.Streaming, m.Blocks = true, m.Blocks[:1]
 			a.state.Messages[m.SessionID] = []contracts.Message{m}
 			run := contracts.Run{ID: m.TurnID, SessionID: m.SessionID, Status: runStatusRunning, Compacting: test.compacting}
@@ -155,7 +157,7 @@ func TestWorkingGroupSharesRetryCompactionAndStoppingStatus(t *testing.T) {
 			if err := tt.Click(activityLabel(t, a, m.SessionID) + ": " + test.caption); err != nil {
 				t.Fatal(err)
 			}
-			if !tt.HasText("Thought process:") {
+			if _, ok := tt.AccessByRole(ui.RoleDisclosure, "Thought process"); !ok {
 				t.Fatal("status stopped acting as the group toggle")
 			}
 		})
@@ -166,11 +168,11 @@ func TestWorkingGroupCaptionShimmers(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, reduced := range []bool{false, true} {
 			t.Run(fmt.Sprintf("dark=%t/reduced=%t", dark, reduced), func(t *testing.T) {
-				a := testApp(t, "default")
+				a := testApp(t)
 				a.palette = design.Palette("rcode", dark)
 				a.state.Settings.Appearance.MotionPreference = "full"
 				a.state.Settings.Appearance.ReduceMotion = reduced
-				m := activityFixture()
+				m := activityMessage(a)
 				m.Streaming, m.Blocks = true, m.Blocks[:1]
 				a.state.Sessions = []contracts.Session{{ID: m.SessionID, Status: contracts.Working}}
 				started := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
@@ -219,14 +221,15 @@ func TestWorkingGroupCaptionShimmers(t *testing.T) {
 func TestWorkingRetryVisibilityThresholdAndReset(t *testing.T) {
 	for _, appearance := range []string{"light", "dark"} {
 		t.Run(appearance, func(t *testing.T) {
-			a := testApp(t, "default")
-			a.selectSession("chat-0")
+			a := testApp(t)
+			firstID := a.state.Sessions[0].ID
+			a.selectSession(firstID)
 			a.state.Settings.Appearance.Mode = appearance
 			a.state.Settings.Appearance.ReduceMotion = true
 			a.state.Settings.General.Language = "zh-CN"
 			var index int
 			for i := range a.state.Sessions {
-				if a.state.Sessions[i].ID == "chat-0" {
+				if a.state.Sessions[i].ID == firstID {
 					index = i
 				}
 			}
@@ -305,28 +308,30 @@ func TestSideRetryStatusIsIndependent(t *testing.T) {
 }
 
 func TestWorkingTrailerFollowsSessionAndParksAfterCompletion(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	secondID := a.state.Sessions[1].ID
+	a.selectSession(firstID)
 	started := time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC)
 	a.now = func() time.Time { return started.Add(17 * time.Second) }
 	for i := range a.state.Sessions {
-		if a.state.Sessions[i].ID == "chat-0" {
+		if a.state.Sessions[i].ID == firstID {
 			a.state.Sessions[i].Status = contracts.Working
 		}
 	}
-	a.state.Runs = append(a.state.Runs, contracts.Run{ID: "status-test", SessionID: "chat-0", StartedAt: started, Status: "running"})
+	a.state.Runs = append(a.state.Runs, contracts.Run{ID: "status-test", SessionID: firstID, StartedAt: started, Status: "running"})
 	builds := 0
 	var ctx *ui.Context
 	tt := ui.NewTester(func() { ctx = ui.Current(); builds++; a.View() }, 1320, 880)
-	label := activityLabel(t, a, "chat-0")
+	label := activityLabel(t, a, firstID)
 	if !tt.HasText(label) || !tt.HasText("17s") {
 		t.Fatal("working indicator was not attached to the transcript tail")
 	}
-	if _, _, visible := a.workingState("chat-1"); visible {
+	if _, _, visible := a.workingState(secondID); visible {
 		t.Fatal("another conversation inherited the active indicator")
 	}
 	for i := range a.state.Sessions {
-		if a.state.Sessions[i].ID == "chat-0" {
+		if a.state.Sessions[i].ID == firstID {
 			a.state.Sessions[i].Status = contracts.Idle
 		}
 	}
@@ -344,25 +349,27 @@ func TestWorkingTrailerFollowsSessionAndParksAfterCompletion(t *testing.T) {
 }
 
 func TestWorkingSendingBridgeAndQueueStayInTheirConversation(t *testing.T) {
-	a := testApp(t, "default")
-	a.pendingSends = map[string]primaryPendingSend{"chat-0": {RequestID: "pending", StartedAt: a.now()}}
-	if word, elapsed, visible := a.workingState("chat-0"); visible || word != "" || elapsed != "" {
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	secondID := a.state.Sessions[1].ID
+	a.pendingSends = map[string]primaryPendingSend{firstID: {RequestID: "pending", StartedAt: a.now()}}
+	if word, elapsed, visible := a.workingState(firstID); visible || word != "" || elapsed != "" {
 		t.Fatal("pending send showed an activity row instead of only its bubble")
 	}
-	if _, _, visible := a.workingState("chat-1"); visible {
+	if _, _, visible := a.workingState(secondID); visible {
 		t.Fatal("pending send crossed conversations")
 	}
-	a.pendingSends["chat-0"] = primaryPendingSend{RequestID: "queued", Queued: true}
-	word, _, _ := a.workingState("chat-0")
+	a.pendingSends[firstID] = primaryPendingSend{RequestID: "queued", Queued: true}
+	word, _, _ := a.workingState(firstID)
 	if word != "" {
 		t.Fatal("queued send showed a delivery status")
 	}
-	a.commandFinished(contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: "chat-0", RequestID: "older"}}, nil)
-	if _, ok := a.pendingSends["chat-0"]; !ok {
+	a.commandFinished(contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: firstID, RequestID: "older"}}, nil)
+	if _, ok := a.pendingSends[firstID]; !ok {
 		t.Fatal("an old acknowledgment cleared a newer send")
 	}
-	a.commandFinished(contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: "chat-0", RequestID: "queued"}}, nil)
-	if _, _, visible := a.workingState("chat-0"); visible {
+	a.commandFinished(contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: firstID, RequestID: "queued"}}, nil)
+	if _, _, visible := a.workingState(firstID); visible {
 		t.Fatal("acknowledged idle send retained a bridge")
 	}
 }
@@ -490,10 +497,7 @@ func TestToolPhaseLabelUsesToolActivity(t *testing.T) {
 		want string
 	}{
 		{contracts.ToolCall{Kind: contracts.ToolWebSearch, Summary: "Go release notes"}, "Search web Go release notes"},
-		{contracts.ToolCall{Kind: contracts.ToolDirectory, Path: "docs"}, "List directory docs"},
 		{contracts.ToolCall{Kind: contracts.ToolAgent, Summary: "Review tests"}, "Start agent Review tests"},
-		{contracts.ToolCall{Kind: contracts.ToolSearch, Summary: "TODO"}, "Search file contents TODO"},
-		{contracts.ToolCall{Kind: contracts.ToolGlob, Summary: "**/*.go"}, "Find files **/*.go"},
 		{contracts.ToolCall{Kind: contracts.ToolTodo, Args: `{"todos":[]}`}, "Update todos"},
 		{contracts.ToolCall{Kind: contracts.ToolUnknown, Name: "CustomTool"}, "Tool CustomTool"},
 	} {
@@ -519,18 +523,19 @@ func TestToolPhaseLabelReadPath(t *testing.T) {
 }
 
 func TestToolPhaseLabelPrefersTheRunDescription(t *testing.T) {
-	a := testApp(t, "dispatcher")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	a.selectSession(firstID)
 	started := time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC)
 	a.now = func() time.Time { return started.Add(5 * time.Second) }
 	for i := range a.state.Sessions {
-		if a.state.Sessions[i].ID == "chat-0" {
+		if a.state.Sessions[i].ID == firstID {
 			a.state.Sessions[i].Status = contracts.Working
 		}
 	}
-	a.state.Runs = append(a.state.Runs, contracts.Run{ID: "exec-turn", SessionID: "chat-0", StartedAt: started, Status: "running"})
-	a.state.Messages["chat-0"] = append(a.state.Messages["chat-0"], contracts.Message{
-		ID: "exec-message", SessionID: "chat-0", TurnID: "exec-turn", Role: "assistant",
+	a.state.Runs = append(a.state.Runs, contracts.Run{ID: "exec-turn", SessionID: firstID, StartedAt: started, Status: "running"})
+	a.state.Messages[firstID] = append(a.state.Messages[firstID], contracts.Message{
+		ID: "exec-message", SessionID: firstID, TurnID: "exec-turn", Role: "assistant",
 		Blocks: []contracts.Block{{ID: "exec-block", Kind: "tool", Tool: &contracts.ToolCall{
 			ID: "exec-call", Kind: contracts.ToolExec, Name: "Bash", Status: "running", StartedAt: started,
 			Command: "go test ./internal/desktop -run TestThing -count=1", Summary: "Run the desktop tests",
@@ -550,19 +555,20 @@ func TestToolPhaseLabelPrefersTheRunDescription(t *testing.T) {
 func TestWorkingTrailerWaitsOnlyForForegroundSubagent(t *testing.T) {
 	for _, appearance := range []string{"light", "dark"} {
 		t.Run(appearance, func(t *testing.T) {
-			a := testApp(t, "default")
-			a.selectSession("chat-0")
+			a := testApp(t)
+			firstID := a.state.Sessions[0].ID
+			a.selectSession(firstID)
 			a.state.Settings.Appearance.Mode = appearance
 			a.state.Settings.General.Language = "zh-CN"
 			for i := range a.state.Sessions {
-				if a.state.Sessions[i].ID == "chat-0" {
+				if a.state.Sessions[i].ID == firstID {
 					a.state.Sessions[i].Status = contracts.Working
 				}
 			}
-			a.state.Runs = []contracts.Run{{ID: "parent-run", SessionID: "chat-0", Status: runStatusRunning}}
+			a.state.Runs = []contracts.Run{{ID: "parent-run", SessionID: firstID, Status: runStatusRunning}}
 			child := &contracts.Subagent{ID: "child", SessionID: "child", Status: "running", Task: "Run delegated work"}
-			a.state.Messages["chat-0"] = []contracts.Message{{
-				ID: "parent-message", SessionID: "chat-0", TurnID: "parent-run", Role: "assistant",
+			a.state.Messages[firstID] = []contracts.Message{{
+				ID: "parent-message", SessionID: firstID, TurnID: "parent-run", Role: "assistant",
 				Blocks: []contracts.Block{{ID: "child-block", Kind: "subagent", Subagent: child}},
 			}}
 			tt := ui.NewTester(a.View, 650, 600)
@@ -573,9 +579,9 @@ func TestWorkingTrailerWaitsOnlyForForegroundSubagent(t *testing.T) {
 				snapshot := a.state
 				snapshot.Revision++
 				snapshot.Messages = maps.Clone(snapshot.Messages)
-				message := snapshot.Messages["chat-0"][0].Clone()
+				message := snapshot.Messages[firstID][0].Clone()
 				message.Blocks[0].Subagent.Status, message.Blocks[0].Subagent.Background = status, background
-				snapshot.Messages["chat-0"] = []contracts.Message{message}
+				snapshot.Messages[firstID] = []contracts.Message{message}
 				a.apply(snapshot)
 			}
 			publishChild("completed", false)

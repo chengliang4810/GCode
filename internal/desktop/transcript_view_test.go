@@ -37,8 +37,9 @@ func (a *App) transcriptMessageForTest(message contracts.Message) {
 // Conversation code keeps its original tabs; the shared code-block view
 // supplies the editor's tab stops without rewriting the source.
 func TestTranscriptCodeBlockUsesNativeTabs(t *testing.T) {
-	a := testApp(t, "transcript")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	a.selectSession(firstID)
 	a.state.Messages[a.sessionID] = []contracts.Message{
 		{ID: "m", SessionID: a.sessionID, Role: "assistant", Blocks: []contracts.Block{
 			{ID: "b", Kind: "text", Text: "```go\nfunc main() {\n\tif x {\n\t\tpanic(1)\n\t}\n}\n```"},

@@ -17,7 +17,7 @@ import (
 	"gcode/internal/storage"
 )
 
-func TestSearchToolsRoundTripThroughThreeProtocols(t *testing.T) {
+func TestEmbeddedRipgrepThroughThreeProtocols(t *testing.T) {
 	for _, protocol := range []model.Protocol{model.Chat, model.Responses, model.Messages} {
 		t.Run(string(protocol), func(t *testing.T) {
 			var requests atomic.Int32
@@ -28,20 +28,18 @@ func TestSearchToolsRoundTripThroughThreeProtocols(t *testing.T) {
 					return
 				}
 				text := string(body)
-				if !strings.Contains(text, `"name":"Glob"`) ||
-					!strings.Contains(text, `"name":"Grep"`) || strings.Contains(text, `"name":"find"`) {
+				if !strings.Contains(text, `"name":"shell"`) || strings.Contains(text, `"name":"Glob"`) || strings.Contains(text, `"name":"Grep"`) || strings.Contains(text, `"name":"ListDirectory"`) {
 					t.Errorf("model received the wrong search tool registry: %s", text)
 				}
 				w.Header().Set("Content-Type", "text/event-stream")
 				switch requests.Add(1) {
 				case 1:
-					emitSearchCall(w, protocol, "glob-1", "Glob", `{"pattern":"src/**/*.go"}`)
+					emitSearchCall(w, protocol, "list", "shell", `{"command":"rg --files --path-separator / -g '*.go' src"}`)
 				case 2:
 					if !strings.Contains(text, "src/main.go") || !strings.Contains(text, "src/deep/other.go") {
 						t.Errorf("model did not receive actual glob results: %s", text)
 					}
-					emitSearchCall(w, protocol, "grep-1", "Grep",
-						`{"pattern":"SearchNeedle","glob":"src/**/*.go","output_mode":"content","head_limit":1}`)
+					emitSearchCall(w, protocol, "search", "shell", `{"command":"rg --path-separator / -n SearchNeedle -g '*.go' src"}`)
 				case 3:
 					if !strings.Contains(text, "src/main.go:2:func SearchNeedle() {}") {
 						t.Errorf("model did not receive actual grep content: %s", text)
@@ -126,7 +124,7 @@ func TestSearchToolsRoundTripThroughThreeProtocols(t *testing.T) {
 					}
 				}
 			}
-			if kinds["Glob"] != contracts.ToolGlob || kinds["Grep"] != contracts.ToolSearch {
+			if len(kinds) != 1 || kinds["shell"] != contracts.ToolExec {
 				t.Fatalf("search tool projection lost its kind: %+v", kinds)
 			}
 		})
@@ -153,7 +151,7 @@ func TestWebSearchSurvivesSessionRuntimeToolSelection(t *testing.T) {
 				body := subagentRequest(t, r)
 				found := 0
 				for _, raw := range body["tools"].([]any) {
-					if raw.(map[string]any)["function"].(map[string]any)["name"] == "WebSearch" {
+					if raw.(map[string]any)["function"].(map[string]any)["name"] == "web_search" {
 						found++
 					}
 				}
@@ -162,7 +160,7 @@ func TestWebSearchSurvivesSessionRuntimeToolSelection(t *testing.T) {
 				}
 				if calls.Add(1) == 1 && enabled {
 					w.Header().Set("Content-Type", "text/event-stream")
-					emitSearchCall(w, model.Chat, "web-search", "WebSearch", `{"query":"tool catalog"}`)
+					emitSearchCall(w, model.Chat, "web-search", "web_search", `{"query":"tool catalog"}`)
 					return
 				}
 				if enabled {

@@ -8,7 +8,7 @@ import (
 )
 
 func TestCommandPaletteTruncationIsAccessible(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.paletteVisibility().Set(true)
 	a.commands.result = contracts.WorkspaceSearchResult{Truncated: true}
 	view := ui.NewTester(a.View, 900, 700)
@@ -33,8 +33,8 @@ func TestCommandPaletteSearchStatusStates(t *testing.T) {
 			{"file-query-no-matches", "zzzz-no-match", "", "No results", 3, false},
 		} {
 			t.Run(mode+"/"+test.name, func(t *testing.T) {
-				a := testApp(t, "default")
-				a.selectSession("chat-0")
+				a := testApp(t)
+				a.selectSession(a.state.Sessions[0].ID)
 				a.paletteVisibility().Set(true)
 				a.paletteQuery = test.query
 				a.state.Settings.Appearance.Mode = mode

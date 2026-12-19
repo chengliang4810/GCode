@@ -141,7 +141,7 @@ func TestComposerMorphGeometryMeetsBothRoutes(t *testing.T) {
 func TestNewConversationInputKeepsHorizontalPosition(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, width := range []int{900, 1600} {
-			a := testApp(t, "default")
+			a := testApp(t)
 			a.state.Settings.Appearance.MotionPreference = "full"
 			a.state.Settings.Appearance.ReduceMotion = false
 			a.state.Settings.Appearance.Mode = "light"
@@ -151,7 +151,7 @@ func TestNewConversationInputKeepsHorizontalPosition(t *testing.T) {
 				a.state.Settings.Appearance.ThemeID = "gcode-dark"
 			}
 			a.saveSettings()
-			a.selectSession("chat-0")
+			a.selectSession(a.state.Sessions[0].ID)
 			tt := ui.NewTester(a.View, float32(width), 880)
 			tt.Advance(time.Second)
 			if a.sessionID == "" || a.composerFrame.Amount != 1 {
@@ -184,7 +184,7 @@ func TestNewConversationInputKeepsHorizontalPosition(t *testing.T) {
 // The blank canvas send must start travelling on the key, not when the host
 // answers, and the composer must cross every frame's position without a jump.
 func TestComposerDocksWithoutJumpingOnSend(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	tt := ui.NewTester(a.View, 1320, 880)
 	if err := tt.Click("Message"); err != nil {
 		t.Fatal(err)
@@ -236,7 +236,7 @@ func TestComposerDocksWithoutJumpingOnSend(t *testing.T) {
 
 // The same handoff must run without motion when the desktop asks for less.
 func TestComposerDockHonoursReducedMotion(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.state.Settings.Appearance.ReduceMotion = true
 	a.state.Settings.Appearance.MotionPreference = "reduced"
 	// Persist through the service: the send's snapshot would otherwise
@@ -261,7 +261,7 @@ func TestComposerDockHonoursReducedMotion(t *testing.T) {
 // A tall blank-canvas draft must hand its height to the dock instead of
 // collapsing to the compact row on the send frame.
 func TestComposerDockCarriesTheTallDraftHeight(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	tt := ui.NewTester(a.View, 1320, 880)
 	if err := tt.Click("Message"); err != nil {
 		t.Fatal(err)

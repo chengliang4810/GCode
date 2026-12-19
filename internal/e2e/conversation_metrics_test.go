@@ -45,7 +45,7 @@ func TestDesktopLocalConversationMetricsPanels(t *testing.T) {
 				delta, finish := map[string]any{"content": "Detailed metrics answer"}, "stop"
 				if step < 7 {
 					delta = map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": fmt.Sprintf("read-%d", step),
-						"function": map[string]any{"name": "Read", "arguments": `{"file_path":"metrics.txt"}`}}}}
+						"function": map[string]any{"name": "read", "arguments": `{"path":"metrics.txt"}`}}}}
 					finish = "tool_calls"
 				}
 				payload, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": delta, "finish_reason": finish}}, "usage": usage})
@@ -68,7 +68,7 @@ func TestDesktopLocalConversationMetricsPanels(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -362,7 +362,7 @@ func TestDesktopLocalConversationMetricsVisibility(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				t.Fatal(err)
 			}

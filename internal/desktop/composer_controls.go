@@ -13,6 +13,7 @@ import (
 // composerControls is UI/configuration state, shared by the central and side
 // composers. It owns no service, goroutine, settings transaction or window.
 type composerControls struct {
+	planDraft                           bool
 	prompt                              promptEditor
 	modelID, reasoning                  string
 	modelQuery, modelProvider           string

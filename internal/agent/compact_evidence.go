@@ -18,19 +18,13 @@ func retainWorkEvidence(summary *model.Message, history []model.Message) {
 			calls[call.ID] = call
 		}
 		call, ok := calls[msg.CallID]
-		if msg.Role != "tool" || !ok || len(msg.Text) == 0 || len(msg.Text) > 3_000 || len(call.Arguments) > 1_000 || len(msg.Images) > 0 {
+		if msg.Role != "tool" || !ok || call.Name != "shell" || len(msg.Text) == 0 || len(msg.Text) > 3_000 || len(call.Arguments) > 1_000 || len(msg.Images) > 0 {
 			continue
 		}
-		switch call.Name {
-		case "Grep", "Glob":
-		case "Bash":
-			var args struct{ Command string }
-			if json.Unmarshal([]byte(call.Arguments), &args) != nil ||
-				(!strings.Contains(args.Command, "rg ") && !strings.Contains(args.Command, "go test ") &&
-					!strings.Contains(args.Command, "git diff ") && !strings.Contains(args.Command, "git status")) {
-				continue
-			}
-		default:
+		var args struct{ Command string }
+		if json.Unmarshal([]byte(call.Arguments), &args) != nil ||
+			(!strings.Contains(args.Command, "rg ") && !strings.Contains(args.Command, "go test ") &&
+				!strings.Contains(args.Command, "git diff ") && !strings.Contains(args.Command, "git status")) {
 			continue
 		}
 		status := "result"

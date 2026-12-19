@@ -19,11 +19,7 @@ func BenchmarkSnapshotDuringPersistenceIO(b *testing.B) {
 	go func() {
 		core.mu.Lock()
 		defer core.mu.Unlock()
-		done <- core.persistWithWriterLocked([]string{core.state.Sessions[0].ID}, true, func(writer *Engine, required ...string) error {
-			close(started)
-			<-release
-			return writer.commitPersistence(required...)
-		})
+		done <- core.holdPersistenceLocked(core.state.Sessions[0].ID, true, started, release)
 	}()
 	<-started
 	b.Cleanup(func() {

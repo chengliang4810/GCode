@@ -307,31 +307,23 @@ func TestHookInjectedEvaluatorsAndSkillOnce(t *testing.T) {
 	}
 }
 
-func TestHookScopedRulesAndOnceAcrossRuns(t *testing.T) {
+func TestHookOnceAcrossRuns(t *testing.T) {
 	state := &HookOnceState{}
-	var calls atomic.Int32
-	rule := contracts.HookRule{ID: "skill-once", Event: contracts.HookStop, Type: "prompt", Prompt: "check", Enabled: true, Source: "skill", Once: true}
-	evaluator := WithHookEvaluator(func(context.Context, contracts.HookRule, HookInput) (HookEvaluation, error) {
-		calls.Add(1)
-		return HookEvaluation{Output: `{"ok":true}`}, nil
-	})
-	for i := 0; i < 2; i++ {
-		runner := NewHookRunner(nil, nil, evaluator, WithHookOnceState(state))
-		cleanup, err := runner.PushRules([]contracts.HookRule{rule})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := runner.Run(context.Background(), HookInput{Event: contracts.HookStop}); err != nil {
-			t.Fatal(err)
-		}
-		cleanup()
-		cleanup()
-		if _, err := runner.Run(context.Background(), HookInput{Event: contracts.HookStop}); err != nil {
+	rule := testHookRule(t, contracts.HookStop, "output", "{}")
+	rule.Source, rule.Once = "skill", true
+	input := HookInput{Event: contracts.HookStop, CWD: t.TempDir()}
+	calls := 0
+	for range 2 {
+		runner := NewHookRunner([]contracts.HookRule{rule}, func(execution HookExecution) error {
+			calls++
+			return execution.Err
+		}, WithHookOnceState(state))
+		if _, err := runner.Run(t.Context(), input); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if calls.Load() != 1 {
-		t.Fatalf("once state did not survive runs: %d", calls.Load())
+	if calls != 1 {
+		t.Fatalf("once state did not survive runs: %d", calls)
 	}
 }
 
@@ -423,24 +415,48 @@ func TestHookAsyncPreservesOutputSuppressionForReports(t *testing.T) {
 	}
 }
 
+func TestHookSkillPathsAreHostOnlyAndScopeHandlerIdentity(t *testing.T) {
+	root, other := t.TempDir(), t.TempDir()
+	rule := contracts.HookRule{ID: "first", Type: "command", Command: "node launch.js", SkillRoot: root, SkillData: other, Source: "skill"}
+	id := hookHandlerIdentity(rule, HookInput{})
+	rule.ID = "second"
+	if hookHandlerIdentity(rule, HookInput{}) != id {
+		t.Fatal("duplicate handler with another display ID was not deduplicated")
+	}
+	rule.SkillRoot = other
+	if hookHandlerIdentity(rule, HookInput{}) == id {
+		t.Fatal("different skill roots were deduplicated")
+	}
+	b, err := json.Marshal(rule)
+	if err != nil || strings.Contains(string(b), "skillRoot") || strings.Contains(string(b), "skillData") {
+		t.Fatalf("serialized host-only path: %s %v", b, err)
+	}
+	var incoming contracts.HookRule
+	if err := json.Unmarshal([]byte(`{"skillRoot":"path","skillData":"other"}`), &incoming); err != nil || incoming.SkillRoot != "" || incoming.SkillData != "" {
+		t.Fatalf("untrusted hook paths accepted: %#v %v", incoming, err)
+	}
+}
+
 func TestHookCommandExecFormEnvironmentAndEmptyArgs(t *testing.T) {
 	directory := t.TempDir()
-	input := HookInput{Event: contracts.HookSessionStart, CWD: directory, Effort: &HookEffort{Level: "high"}, EnvFile: filepath.Join(directory, "env")}
-	rule := contracts.HookRule{Command: "${CLAUDE_PLUGIN_ROOT}/helper", Args: []string{}, PluginRoot: directory, PluginData: filepath.Join(directory, "data"),
-		UserConfig: map[string]string{"key": "value"}}
+	input := HookInput{Event: contracts.HookSessionStart, CWD: directory, Environment: map[string]string{"PLUGIN_DATA": "inherited", "CLAUDE_CONFIG_DIR": "inherited"}, Effort: &HookEffort{Level: "high"}, EnvFile: filepath.Join(directory, "env")}
+	rule := contracts.HookRule{Command: "${CLAUDE_PLUGIN_ROOT}/helper", Args: []string{}, SkillRoot: directory, SkillData: filepath.Join(directory, "data"),
+		Source: "skill"}
 	program, args, err := hookCommand(rule, input)
 	if err != nil || program != directory+"/helper" || args == nil || len(args) != 0 {
 		t.Fatalf("%s %#v %v", program, args, err)
 	}
 	env := strings.Join(hookEnvironment(rule, input), "\n")
-	for _, value := range []string{"CLAUDE_PROJECT_DIR=" + directory, "CLAUDE_PLUGIN_ROOT=" + directory, "CLAUDE_PLUGIN_DATA=" + rule.PluginData,
-		"CLAUDE_PLUGIN_OPTION_KEY=value", "CLAUDE_EFFORT=high", "CLAUDE_ENV_FILE=" + input.EnvFile} {
-		if !strings.Contains(env, value) {
+	for _, value := range []string{"CLAUDE_PROJECT_DIR=" + directory, "CLAUDE_PLUGIN_ROOT=" + directory, "CLAUDE_PLUGIN_DATA=" + rule.SkillData,
+		"PLUGIN_ROOT=" + directory, "PLUGIN_DATA=" + rule.SkillData,
+		"CLAUDE_CONFIG_DIR=" + rule.SkillData, "CLAUDE_EFFORT=high", "CLAUDE_ENV_FILE=" + input.EnvFile} {
+		if !strings.Contains("\n"+env+"\n", "\n"+value+"\n") {
 			t.Errorf("missing %s", value)
 		}
 	}
-	if _, _, err := hookCommand(contracts.HookRule{Command: "echo ${user_config.key}"}, input); err == nil {
-		t.Fatal("shell form interpolated user config")
+	_, shellArgs, err := hookCommand(contracts.HookRule{Command: `echo "${CLAUDE_PROJECT_DIR}"`}, input)
+	if err != nil || strings.Contains(strings.Join(shellArgs, " "), directory) {
+		t.Fatalf("shell form must resolve the directory through its environment: %q %v", shellArgs, err)
 	}
 }
 

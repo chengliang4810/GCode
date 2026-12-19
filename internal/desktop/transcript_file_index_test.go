@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -13,14 +14,14 @@ func TestTranscriptFileLinksDoNotRescanFilesOnScroll(t *testing.T) {
 	a := linkTestApp(t)
 	for i := range 5000 {
 		a.state.Files = append(a.state.Files, contracts.File{
-			ID: fmt.Sprint(i), ProjectID: "links", Path: fmt.Sprintf("src/package%d/file.go", i), Kind: "file",
+			ID: fmt.Sprint(i), ProjectID: a.projectID, Path: fmt.Sprintf("src/package%d/file.go", i), Kind: "file",
 		})
 	}
 	targets := []string{"src/package0/file.go", "src/package1/file.go", "src/package2/file.go", "unknown.go"}
 	resolve := func() {
 		for _, target := range targets {
 			// Markdown creates a config per block on each rebuild.
-			a.linkConfig("root-links", "", nil).Resolve(target)
+			a.linkConfig(a.sessionID, "", nil).Resolve(target)
 		}
 	}
 	resolve()
@@ -31,7 +32,7 @@ func TestTranscriptFileLinksDoNotRescanFilesOnScroll(t *testing.T) {
 
 func TestTranscriptFileLinksRefreshOnAcceptedSnapshot(t *testing.T) {
 	a := linkTestApp(t)
-	config := a.linkConfig("root-links", "", nil)
+	config := a.linkConfig(a.sessionID, "", nil)
 	initial, ok := config.Resolve("guide.MARKDOWN")
 	if !ok || !initial.KnownFile || initial.Label != "guide.MARKDOWN" {
 		t.Fatalf("initial file link: %+v, %v", initial, ok)
@@ -39,16 +40,16 @@ func TestTranscriptFileLinksRefreshOnAcceptedSnapshot(t *testing.T) {
 	next := a.state
 	next.Revision++
 	next.Files = append(slices.Clone(next.Files), contracts.File{
-		ID: "duplicate", ProjectID: "links", Path: "docs/guide.MARKDOWN", Kind: "file",
+		ID: "duplicate", ProjectID: a.projectID, Path: "docs/guide.MARKDOWN", Kind: "file",
 	})
 	a.apply(next)
 	duplicate, ok := config.Resolve("guide.MARKDOWN")
-	if !ok || !duplicate.KnownFile || duplicate.Label != "workspace/guide.MARKDOWN" {
+	if !ok || !duplicate.KnownFile || duplicate.Label != filepath.Base(a.state.Projects[0].Path)+"/guide.MARKDOWN" {
 		t.Fatalf("new duplicate did not update the label: %+v, %v", duplicate, ok)
 	}
 	next = a.state
 	next.Revision++
-	next.Files = slices.DeleteFunc(slices.Clone(next.Files), func(file contracts.File) bool { return file.ID == "guide" })
+	next.Files = slices.DeleteFunc(slices.Clone(next.Files), func(file contracts.File) bool { return file.ProjectID == a.projectID && file.Path == "guide.MARKDOWN" })
 	a.apply(next)
 	deleted, ok := config.Resolve("guide.MARKDOWN")
 	if !ok || deleted.KnownFile {

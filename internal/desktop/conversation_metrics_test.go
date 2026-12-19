@@ -141,7 +141,7 @@ func TestConversationMetricsVisibilityFollowsUsefulData(t *testing.T) {
 		{name: "cache", request: contracts.ModelRequest{Usage: model.Usage{CacheKnown: true, Input: 20, Cached: 10}}, want: []string{"20 Token", "Cache hit 50.0%"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
 			a.state.ModelRequests = nil
 			a.state.Runs = nil
 			sessionID := "metrics"
@@ -230,7 +230,7 @@ func TestConversationMetricsElapsedSecondsAndStableDigits(t *testing.T) {
 		for _, dark := range []bool{false, true} {
 			for _, reply := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/dark=%v/reply=%v", language, dark, reply), func(t *testing.T) {
-					a := testApp(t, "default")
+					a := testApp(t)
 					a.state.Settings.General.Language = language
 					a.palette = design.Palette("gcode-dark", dark)
 					stats := conversationMetrics{turns: 2, wallKnown: true, totals: contracts.ModelRequestTotals{Requests: 47, Input: 100}}
@@ -284,7 +284,7 @@ func TestConversationMetricsElapsedSecondsAndStableDigits(t *testing.T) {
 
 func TestConversationMetricsFooterThemesAndNarrowWidth(t *testing.T) {
 	for _, dark := range []bool{false, true} {
-		a := testApp(t, "default")
+		a := testApp(t)
 		a.palette = design.Palette("gcode-dark", dark)
 		a.state.ModelRequests = []contracts.ModelRequest{metricRequest("metrics", "turn", "Custom provider", "r", 100, 20, time.Second)}
 		turnStarted, turnFinished := a.now().Add(-time.Second), a.now()
@@ -369,7 +369,7 @@ func TestConversationMetricsFooterThemesAndNarrowWidth(t *testing.T) {
 }
 
 func TestConversationMetricsMultiModelPanelUpdatesAndMissingTiming(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	first := metricRequest("metrics", "turn", "Provider A", "first", 100, 20, time.Second)
 	second := metricRequest("metrics", "turn", "Provider B", "second", 200, 40, 2*time.Second)
 	second.Usage.CacheKnown = false
@@ -410,9 +410,9 @@ func TestConversationMetricsMultiModelPanelUpdatesAndMissingTiming(t *testing.T)
 
 func TestSubagentFooterWrapAndStop(t *testing.T) {
 	for _, dark := range []bool{false, true} {
-		a := testApp(t, "transcript")
+		a := testApp(t)
 		a.palette = design.Palette("gcode-dark", dark)
-		child := sideSession(t, a, "showcase-agent")
+		child := createSideSession(t, a)
 		child.SubagentType = "general"
 		child.Status = contracts.Working
 		child.ModelID = "Magipe/group/deepseek-v4.1-flash"
@@ -423,6 +423,8 @@ func TestSubagentFooterWrapAndStop(t *testing.T) {
 			}
 		}
 		a.state.ModelRequests = []contracts.ModelRequest{metricRequest(child.ID, "turn", "Magipe", "r", 100, 20, time.Second)}
+		finished := a.now()
+		a.state.Runs = []contracts.Run{{ID: "turn", SessionID: child.ID, StartedAt: finished.Add(-time.Second), FinishedAt: &finished, Status: "completed"}}
 		publishMetricsFixture(a)
 		recorder := &sideRecordingService{Service: a.service, stopOnly: true}
 		a.service = recorder

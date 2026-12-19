@@ -10,8 +10,9 @@ import (
 	"github.com/egoist/mygo"
 
 	"gcode/internal/contracts"
-	"gcode/internal/mock"
+	"gcode/internal/engine"
 	"gcode/internal/remote"
+	"gcode/internal/storage"
 )
 
 // recordingHost wraps the host's handler and records the event-stream scope the
@@ -49,7 +50,11 @@ func TestOpeningAConversationPointsTheSubscriptionAtIt(t *testing.T) {
 	testRoots = roots
 	t.Cleanup(func() { testRoots = previousRoots })
 
-	core, err := mock.New(mock.Options{})
+	hostStore, err := storage.Open(storage.Options{Home: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	core, err := engine.Open(engine.Options{Storage: hostStore})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +146,11 @@ func TestConversationSubscriptionCarriesItsBodies(t *testing.T) {
 	testRoots = roots
 	t.Cleanup(func() { testRoots = previousRoots })
 
-	core, err := mock.New(mock.Options{})
+	hostStore, err := storage.Open(storage.Options{Home: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	core, err := engine.Open(engine.Options{Storage: hostStore})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +228,11 @@ func TestReopeningAfterAReconnectResubscribesToTheOpenConversation(t *testing.T)
 	testRoots = roots
 	t.Cleanup(func() { testRoots = previousRoots })
 
-	core, err := mock.New(mock.Options{})
+	hostStore, err := storage.Open(storage.Options{Home: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	core, err := engine.Open(engine.Options{Storage: hostStore})
 	if err != nil {
 		t.Fatal(err)
 	}

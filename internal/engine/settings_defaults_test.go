@@ -2,7 +2,7 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
+
 	"os"
 	"path/filepath"
 	"testing"
@@ -27,28 +27,14 @@ func openStoredCore(t *testing.T, home string) *Engine {
 	return core
 }
 
-// 旧设置文件里没有的字段读出来是空串。空串必须补成当前默认值，否则设置页的
-// 选择器没有可显示的那一项，看上去就是空白。
 func TestMissingSettingsChoicesReadAsDefaults(t *testing.T) {
 	home := t.TempDir()
 	core := openStoredCore(t, home)
 	if err := core.Close(); err != nil {
 		t.Fatal(err)
 	}
-	index := filepath.Join(home, ".gcode", "host", "engine.json")
-	data, err := os.ReadFile(index)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var disk diskState
-	if err := json.Unmarshal(data, &disk); err != nil {
-		t.Fatal(err)
-	}
-	disk.Snapshot.Settings.General.ThreadNamingModel = ""
-	if data, err = json.Marshal(disk); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(index, data, 0600); err != nil {
+	path := filepath.Join(home, ".gcode", "host", "settings.json")
+	if err := os.WriteFile(path, []byte(`{"general":{"threadNamingModel":""}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	reopened := openStoredCore(t, home)

@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -36,7 +35,7 @@ func TestHookLifecyclePreparesOriginalInputAfterStartupContext(t *testing.T) {
 				display = event.Text
 			}
 			return nil
-		}, Pending: func(bool) []model.Message { return nil },
+		},
 		PrepareInput: func(_ context.Context, message model.Message) (model.Message, error) {
 			prepared++
 			if message.SourceText != "/example:skill" {
@@ -88,11 +87,11 @@ func TestHookLifecyclePostBatchUsesModelFacingToolResults(t *testing.T) {
 			calls++
 			if calls == 1 {
 				return model.Result{Message: model.Message{Role: "assistant", Calls: []model.Call{
-					{ID: "a", Name: "Read", Arguments: `{"file_path":"a.txt"}`}, {ID: "b", Name: "Read", Arguments: `{"file_path":"b.txt"}`}}}}, nil
+					{ID: "a", Name: "read", Arguments: `{"path":"a.txt"}`}, {ID: "b", Name: "read", Arguments: `{"path":"b.txt"}`}}}}, nil
 			}
 			return model.Result{Message: model.Message{Role: "assistant", Text: "done"}}, nil
 		}},
-		Record: func(model.Message) error { return nil }, Emit: func(Event) error { return nil }, Pending: func(bool) []model.Message { return nil },
+		Record: func(model.Message) error { return nil }, Emit: func(Event) error { return nil },
 		Hook: func(_ context.Context, input HookInput) (HookResult, error) {
 			if input.Event == contracts.HookPostToolUse {
 				postTools.Add(1)
@@ -106,7 +105,7 @@ func TestHookLifecyclePostBatchUsesModelFacingToolResults(t *testing.T) {
 					t.Errorf("partial batch: %+v", input.ToolCalls)
 				}
 				for _, call := range input.ToolCalls {
-					if text, ok := call.ToolResponse.(string); !ok || !strings.HasPrefix(text, "1: ") {
+					if text, ok := call.ToolResponse.(string); !ok || text != call.ToolCallID+".txt" {
 						t.Errorf("batch received structured data instead of model content: %+v", call)
 					}
 				}
@@ -125,9 +124,9 @@ func TestHookLifecycleContinueFalseStopsToolAndModel(t *testing.T) {
 	err := Run(context.Background(), Options{CWD: directory, Tools: CoreTools(),
 		Model: testModel{stream: func(model.Request) (model.Result, error) {
 			calls++
-			return model.Result{Message: model.Message{Role: "assistant", Calls: []model.Call{{ID: "write", Name: "Write", Arguments: `{"file_path":"never.txt","content":"no"}`}}}}, nil
+			return model.Result{Message: model.Message{Role: "assistant", Calls: []model.Call{{ID: "write", Name: "write", Arguments: `{"path":"never.txt","content":"no"}`}}}}, nil
 		}},
-		Record: func(model.Message) error { return nil }, Emit: func(Event) error { return nil }, Pending: func(bool) []model.Message { return nil },
+		Record: func(model.Message) error { return nil }, Emit: func(Event) error { return nil },
 		Hook: func(_ context.Context, input HookInput) (HookResult, error) {
 			if input.Event == contracts.HookPreToolUse {
 				return HookResult{Continue: &stop, StopReason: "finished"}, nil
@@ -152,9 +151,9 @@ func TestHookLifecyclePostBatchCanStopBeforeNextModelRequest(t *testing.T) {
 	err := Run(context.Background(), Options{CWD: directory, Tools: CoreTools(),
 		Model: testModel{stream: func(model.Request) (model.Result, error) {
 			calls++
-			return model.Result{Message: model.Message{Role: "assistant", Calls: []model.Call{{ID: "read", Name: "Read", Arguments: `{"file_path":"a.txt"}`}}}}, nil
+			return model.Result{Message: model.Message{Role: "assistant", Calls: []model.Call{{ID: "read", Name: "read", Arguments: `{"path":"a.txt"}`}}}}, nil
 		}},
-		Record: func(message model.Message) error { recorded = append(recorded, message); return nil }, Emit: func(Event) error { return nil }, Pending: func(bool) []model.Message { return nil },
+		Record: func(message model.Message) error { recorded = append(recorded, message); return nil }, Emit: func(Event) error { return nil },
 		Hook: func(_ context.Context, input HookInput) (HookResult, error) {
 			if input.Event == contracts.HookPostToolBatch {
 				return HookResult{Deny: true, Reason: "batch gate"}, nil
@@ -174,7 +173,7 @@ func TestHookLifecycleStopFailureUsesPublicErrorType(t *testing.T) {
 	var failure HookInput
 	stopped := false
 	err := Run(context.Background(), Options{Model: testModel{stream: func(model.Request) (model.Result, error) { return model.Result{}, expected }},
-		Record: func(model.Message) error { return nil }, Emit: func(Event) error { return nil }, Pending: func(bool) []model.Message { return nil },
+		Record: func(model.Message) error { return nil }, Emit: func(Event) error { return nil },
 		Hook: func(_ context.Context, input HookInput) (HookResult, error) {
 			if input.Event == contracts.HookStopFailure {
 				failure = input
@@ -210,7 +209,7 @@ func TestHookLifecycleCompactionEventsSurroundActualSummary(t *testing.T) {
 			}
 			return nil
 		},
-		Emit: func(Event) error { return nil }, Pending: func(bool) []model.Message { return nil },
+		Emit: func(Event) error { return nil },
 		Hook: func(_ context.Context, input HookInput) (HookResult, error) {
 			if input.Event == contracts.HookPreCompact || input.Event == contracts.HookPostCompact {
 				events = append(events, input)
@@ -222,30 +221,29 @@ func TestHookLifecycleCompactionEventsSurroundActualSummary(t *testing.T) {
 	}
 }
 
-type hookScopeActivationTool struct{ activate func() }
-
-func (t hookScopeActivationTool) Definition() model.Tool { return model.Tool{Name: "Skill"} }
-func (t hookScopeActivationTool) Concurrent() bool       { return false }
-func (t hookScopeActivationTool) Execute(context.Context, string, json.RawMessage) (model.ToolOutput, error) {
-	t.activate()
-	return model.ToolOutput{Text: "skill activated"}, nil
-}
-
 func TestHookLifecycleSkillDenialAppliesWithinSameToolBatch(t *testing.T) {
 	directory := t.TempDir()
 	var denied atomic.Bool
 	calls := 0
-	tools := append(CoreTools(), hookScopeActivationTool{activate: func() { denied.Store(true) }})
-	err := Run(context.Background(), Options{CWD: directory, Tools: tools, ToolAllowed: func(name string) bool { return !denied.Load() || name != "Write" },
+	if err := os.WriteFile(filepath.Join(directory, "SKILL.md"), []byte("Read only."), 0600); err != nil {
+		t.Fatal(err)
+	}
+	err := Run(t.Context(), Options{CWD: directory, Tools: CoreTools(), ToolAllowed: func(name string) bool { return !denied.Load() || name != "write" },
+		Hook: func(_ context.Context, input HookInput) (HookResult, error) {
+			if input.Event == contracts.HookPostToolUse && input.ToolName == "read" {
+				denied.Store(true)
+			}
+			return HookResult{}, nil
+		},
 		Model: testModel{stream: func(request model.Request) (model.Result, error) {
 			calls++
 			if calls == 1 {
 				return model.Result{Message: model.Message{Role: "assistant", Calls: []model.Call{
-					{ID: "activate", Name: "Skill", Arguments: `{}`}, {ID: "write", Name: "Write", Arguments: `{"file_path":"blocked.txt","content":"must not execute"}`}}}}, nil
+					{ID: "activate", Name: "read", Arguments: `{"path":"SKILL.md"}`}, {ID: "write", Name: "write", Arguments: `{"path":"blocked.txt","content":"must not execute"}`}}}}, nil
 			}
 			for _, tool := range request.Tools {
-				if tool.Name == "Write" {
-					t.Error("disabled Write remained in next model request")
+				if tool.Name == "write" {
+					t.Error("disabled write remained in next model request")
 				}
 			}
 			last := request.History[len(request.History)-1]
@@ -254,7 +252,7 @@ func TestHookLifecycleSkillDenialAppliesWithinSameToolBatch(t *testing.T) {
 			}
 			return model.Result{Message: model.Message{Role: "assistant", Text: "done"}}, nil
 		}},
-		Record: func(model.Message) error { return nil }, Emit: func(Event) error { return nil }, Pending: func(bool) []model.Message { return nil }})
+		Record: func(model.Message) error { return nil }, Emit: func(Event) error { return nil }})
 	if err != nil || calls != 2 {
 		t.Fatalf("calls=%d err=%v", calls, err)
 	}

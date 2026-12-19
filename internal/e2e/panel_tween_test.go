@@ -30,13 +30,13 @@ func TestDesktopLocalPanelToggleHeight(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				_ = store.Close()
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = core.Close() })
-			settings := fixtureSettings(t, core)
+			settings := executionSettings(t, core)
 			settings.Appearance.MotionPreference = "off"
 			settings.Appearance.ReduceMotion = false
 			settings.Appearance.PauseInBackground = false

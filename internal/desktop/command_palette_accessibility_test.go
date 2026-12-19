@@ -9,8 +9,8 @@ import (
 )
 
 func TestCommandPaletteTabsExposeTheirKeyboardShortcuts(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	a.toggleCommandPalette()
 	tt := ui.NewTester(a.View, 1320, 880)
 
@@ -32,8 +32,8 @@ func TestCommandPaletteTabsExposeTheirKeyboardShortcuts(t *testing.T) {
 }
 
 func TestCommandPaletteRowsHaveRoomAt200PercentText(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	a.paletteVisibility().Set(true)
 	a.commands.tab = 2
 
@@ -73,8 +73,8 @@ func TestCommandPaletteRowsHaveRoomAt200PercentText(t *testing.T) {
 }
 
 func TestCommandPaletteEscapeRestoresOpeningFocus(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	tt := ui.NewTester(a.View, 1320, 880)
 	if err := tt.Click("Message"); err != nil {
 		t.Fatal(err)
@@ -93,8 +93,8 @@ func TestCommandPaletteEscapeRestoresOpeningFocus(t *testing.T) {
 }
 
 func TestCommandPaletteThreadRowsHaveRoomAt200PercentText(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	a.paletteVisibility().Set(true)
 	a.commands.tab = 1
 	rows := a.paletteRows()

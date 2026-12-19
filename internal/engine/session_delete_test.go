@@ -101,7 +101,7 @@ func TestSessionDeletesCommitWhileCleanupWorkerIsBlocked(t *testing.T) {
 			t.Fatalf("session %s has no stored body", sid)
 		}
 		ids[i] = sid
-		bodies[i] = filepath.Join(core.storage.Directory(), "sessions", sid, record+".json")
+		bodies[i] = filepath.Join(core.storage.Directory(), "sessions", sid, storage.SessionJournal)
 		if _, err := os.Stat(bodies[i]); err != nil {
 			t.Fatalf("session %s body is missing before deletion: %v", sid, err)
 		}
@@ -264,19 +264,17 @@ func TestSessionDeleteWithoutAssetsSkipsUnrelatedHistory(t *testing.T) {
 	}
 	core.mu.Lock()
 	target, unrelated := core.state.Sessions[0], core.state.Sessions[1]
-	targetRecord := core.sessionRecords[target.ID]
-	unrelatedRecord := core.sessionRecords[unrelated.ID]
 	delete(core.toolOutputRefs, unrelated.ID)
 	core.mu.Unlock()
 	root := core.storage.Directory()
-	if err := os.Remove(filepath.Join(root, "sessions", unrelated.ID, unrelatedRecord+".json")); err != nil {
+	if err := os.Remove(filepath.Join(root, "sessions", unrelated.ID, storage.SessionJournal)); err != nil {
 		t.Fatal(err)
 	}
 	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: target.ID}); err != nil {
 		t.Fatal(err)
 	}
 	waitSessionCleanup(t, core)
-	if _, err := os.Stat(filepath.Join(root, "sessions", target.ID, targetRecord+".json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(root, "sessions", target.ID, storage.SessionJournal)); !os.IsNotExist(err) {
 		t.Fatalf("cleanup without assets depended on unrelated history: %v", err)
 	}
 	core.mu.Lock()
@@ -299,7 +297,6 @@ func TestSessionCleanupRetriesAfterStorageRetry(t *testing.T) {
 	core.mu.Lock()
 	target, offline := core.state.Sessions[0], core.state.Sessions[1]
 	survivor := core.state.Sessions[2]
-	targetRecord, offlineRecord := core.sessionRecords[target.ID], core.sessionRecords[offline.ID]
 	var ownerCleanupCalls atomic.Int32
 	if core.sessionTools == nil {
 		core.sessionTools = make(map[string]*sessionToolSet)
@@ -307,8 +304,8 @@ func TestSessionCleanupRetriesAfterStorageRetry(t *testing.T) {
 	core.sessionTools[target.ID] = &sessionToolSet{cleanup: func() { ownerCleanupCalls.Add(1) }}
 	core.mu.Unlock()
 	root := core.storage.Directory()
-	targetBody := filepath.Join(root, "sessions", target.ID, targetRecord+".json")
-	offlineBody := filepath.Join(root, "sessions", offline.ID, offlineRecord+".json")
+	targetBody := filepath.Join(root, "sessions", target.ID, storage.SessionJournal)
+	offlineBody := filepath.Join(root, "sessions", offline.ID, storage.SessionJournal)
 	marker := filepath.Join(root, ".gcode-root.json")
 	if err := os.Rename(marker, marker+".offline"); err != nil {
 		t.Fatal(err)

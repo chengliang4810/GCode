@@ -18,8 +18,8 @@ func TestFileSubagentProjectionSeparatesFileBodyAndSettingsModel(t *testing.T) {
 	core := openStorageTestCore(t, home)
 	defer core.Close()
 
-	writePluginFile(t, core.storage.ConfigDirectory(), "agents/global-review.md", "---\nname: global-review\ndescription: Global reviewer\nmodel: provider/fable\neffort: high\n---\nFILE BODY")
-	writePluginFile(t, project, ".agents/agents/project-review.md", "---\nname: project-review\ndescription: Project reviewer\n---\nPROJECT BODY")
+	writeAgentFile(t, core.storage.ConfigDirectory(), "agents/global-review.md", "---\nname: global-review\ndescription: Global reviewer\nmodel: provider/fable\neffort: high\n---\nFILE BODY")
+	writeAgentFile(t, project, ".gcode/agents/project-review.md", "---\nname: project-review\ndescription: Project reviewer\n---\nPROJECT BODY")
 
 	core.mu.Lock()
 	core.state.Projects = append(core.state.Projects, contracts.Project{ID: "project", Path: project})
@@ -73,7 +73,7 @@ func TestFileSubagentProjectionRecoversConfiguredModel(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	core := openStorageTestCore(t, home)
 	defer core.Close()
-	writePluginFile(t, project, ".agents/agents/review.md", "---\nname: review\ndescription: Review\nmodel: provider/model\n---\nBODY")
+	writeAgentFile(t, project, ".gcode/agents/review.md", "---\nname: review\ndescription: Review\nmodel: provider/model\n---\nBODY")
 
 	core.mu.Lock()
 	core.state.Projects = append(core.state.Projects, contracts.Project{ID: "project", Path: project})
@@ -125,7 +125,7 @@ func TestFileSubagentModelSettingsNotifyExistingSubscribers(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	core := openStorageTestCore(t, home)
 	defer core.Close()
-	writePluginFile(t, project, ".agents/agents/review.md", "---\nname: review\ndescription: Review changes\nmodel: provider/model\n---\nBODY")
+	writeAgentFile(t, project, ".gcode/agents/review.md", "---\nname: review\ndescription: Review changes\nmodel: provider/model\n---\nBODY")
 
 	core.mu.Lock()
 	core.state.Projects = append(core.state.Projects, contracts.Project{ID: "project", Path: project})

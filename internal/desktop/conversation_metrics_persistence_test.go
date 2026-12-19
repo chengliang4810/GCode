@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -9,46 +8,36 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-type conversationMetricsReadService struct {
-	contracts.Service
-	read func(...string) contracts.ConversationMetricsSnapshot
-}
-
-func (s conversationMetricsReadService) ReadConversationMetrics(_ context.Context, scope ...string) (contracts.ConversationMetricsSnapshot, error) {
-	return s.read(scope...), nil
-}
-
 func TestSettledChildRefreshesVisibleParentMetrics(t *testing.T) {
-	a := &App{
-		state: contracts.Snapshot{
-			Revision: 4,
-			Sessions: []contracts.Session{
-				{ID: "parent"}, {ID: "child", ParentSessionID: "parent", SubagentType: "worker"}, {ID: "other"},
-			},
-		},
-		sessionSubscriptionScope:      []string{"parent"},
-		sessionSubscriptionGeneration: 1,
-	}
-	reads := 0
-	a.service = conversationMetricsReadService{read: func(scope ...string) contracts.ConversationMetricsSnapshot {
-		reads++
-		if len(scope) != 1 || scope[0] != "parent" {
-			t.Fatalf("metrics scope = %v, want visible parent", scope)
+	a := usageApp(t)
+	parent, other := a.state.Sessions[0].ID, a.state.Sessions[1].ID
+	a.selectSession(parent)
+	a.sessionSubscriptionScope = []string{parent}
+	a.sessionSubscriptionGeneration = 1
+	a.state.Sessions = append(a.state.Sessions, contracts.Session{ID: "child", ParentSessionID: parent, SubagentType: "worker"})
+	revision := a.state.Revision
+	desktopExecute(t, a.service, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: parent, Text: "Summarize"}})
+	done := awaitDesktopSnapshot(t, a.service, parent, func(s contracts.Snapshot) bool {
+		for _, session := range s.Sessions {
+			if session.ID == parent {
+				return session.Status == contracts.Idle && session.LastOutcome == "completed"
+			}
 		}
-		return contracts.ConversationMetricsSnapshot{Revision: 7, Metrics: map[string]contracts.ConversationMetrics{
-			"parent": {Own: contracts.ExecutionMetrics{Totals: contracts.ModelRequestTotals{Input: 120}}},
-		}}
-	}}
-	a.refreshSettledConversationMetrics(contracts.Event{SessionID: "other", Revision: 5})
-	a.refreshSettledConversationMetrics(contracts.Event{SessionID: "child", Revision: 6})
-	a.refreshSettledConversationMetrics(contracts.Event{SessionID: "parent", Revision: 7})
-	if reads != 1 || a.state.Revision != 4 || a.metricsFor("parent", "").totals.Input != 120 {
-		t.Fatalf("scoped read disturbed the event stream or left metrics stale: reads=%d, state=%+v", reads, a.state)
+		return false
+	})
+	a.refreshSettledConversationMetrics(contracts.Event{SessionID: other, Revision: done.Revision})
+	if a.conversationMetricsRead.revision >= done.Revision {
+		t.Fatal("unrelated conversation refreshed the active metrics")
 	}
-	late := contracts.Snapshot{Revision: 6}
+	a.refreshSettledConversationMetrics(contracts.Event{SessionID: "child", Revision: done.Revision})
+	a.refreshSettledConversationMetrics(contracts.Event{SessionID: parent, Revision: done.Revision})
+	if a.state.Revision != revision || a.metricsFor(parent, "").totals.Input != 20 {
+		t.Fatalf("scoped read disturbed event stream or left stale metrics: revision=%d metrics=%+v", a.state.Revision, a.state.Metrics[parent])
+	}
+	late := contracts.Snapshot{Revision: revision}
 	a.adoptSnapshotConversationMetrics(&late)
-	if late.Metrics["parent"].Own.Totals.Input != 120 {
-		t.Fatal("late snapshot would roll back freshly read metrics")
+	if late.Metrics[parent].Own.Totals.Input != 20 {
+		t.Fatal("late snapshot rolled back fresh metrics")
 	}
 }
 
@@ -105,20 +94,21 @@ func TestRunningMetricsOnlyAdvanceTheClock(t *testing.T) {
 }
 
 func TestSavedMetricsFollowSameRevisionDetails(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
-	a.sessionSubscriptionScope = []string{"chat-0"}
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	a.selectSession(firstID)
+	a.sessionSubscriptionScope = []string{firstID}
 	next := contracts.CloneSnapshot(a.state)
-	next.Messages["chat-0"] = []contracts.Message{{ID: "loaded", SessionID: "chat-0", TurnID: "loaded-turn"}}
-	next.ModelRequests = append(next.ModelRequests, metricRequest("chat-0", "loaded-turn", "provider", "loaded-request", 100, 20, time.Second))
+	next.Messages[firstID] = []contracts.Message{{ID: "loaded", SessionID: firstID, TurnID: "loaded-turn"}}
+	next.ModelRequests = append(next.ModelRequests, metricRequest(firstID, "loaded-turn", "provider", "loaded-request", 100, 20, time.Second))
 	prepared := &App{state: next}
 	publishMetricsFixture(prepared)
 	next = prepared.state
-	delete(a.state.Messages, "chat-0")
+	delete(a.state.Messages, firstID)
 
-	before := a.metricsFor("chat-0", "").totals.Requests
+	before := a.metricsFor(firstID, "").totals.Requests
 	a.apply(next)
-	if after := a.metricsFor("chat-0", "").totals.Requests; after != before+1 {
+	if after := a.metricsFor(firstID, "").totals.Requests; after != before+1 {
 		t.Fatalf("same revision details retained old metrics: %d -> %d", before, after)
 	}
 	stale := contracts.CloneSnapshot(a.state)
@@ -128,7 +118,7 @@ func TestSavedMetricsFollowSameRevisionDetails(t *testing.T) {
 	stale.ModelRequests = nil
 	stale.Metrics = nil
 	a.apply(stale)
-	if a.metricsFor("chat-0", "").totals.Requests != before+1 {
+	if a.metricsFor(firstID, "").totals.Requests != before+1 {
 		t.Fatal("stale snapshot changed saved projection")
 	}
 }
@@ -153,7 +143,7 @@ func TestMetricsReadSavedSummaryWithoutExecutionRecords(t *testing.T) {
 }
 
 func TestActiveSavedMetricsRefreshClockWithoutOtherUIWork(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	now := a.now()
 	a.now = func() time.Time { return now }
 	a.state.Metrics = map[string]contracts.ConversationMetrics{"clock": {Own: contracts.ExecutionMetrics{

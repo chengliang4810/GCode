@@ -4,57 +4,28 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"gcode/internal/agent"
+	"gcode/internal/contracts"
 	"gcode/internal/mcp"
 	"gcode/internal/model"
 )
 
-func loadRunTools(ctx context.Context, root, cwd string, environment map[string]string) ([]agent.Tool, func(), []string, error) {
-	tools := agent.CoreTools()
-	var warnings []string
-	var clients []*mcp.Client
-	closeAll := func() {
-		for _, client := range clients {
-			_ = client.Close()
-		}
-	}
-	catalog, err := readResourceCatalog(root)
+func (e *Engine) loadMCPTools(ctx context.Context, root string, session contracts.Session, environment map[string]string) ([]agent.Tool, []string, error) {
+	settings, err := mcp.ReadSettings(root, session.CWD)
 	if err != nil {
-		return nil, closeAll, warnings, err
+		e.mcpSessions.Release(session.ID)
+		return nil, []string{err.Error()}, nil
 	}
-	for _, config := range catalog.MCP {
-		if config.Disabled {
-			continue
-		}
-		client, err := connectMCP(ctx, mcpProcessEnvironment(config, environment), cwd)
-		if err != nil {
-			closeAll()
-			return nil, func() {}, warnings, err
-		}
-		clients = append(clients, client)
-		listCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		serverTools, err := client.Tools(listCtx)
-		cancel()
-		warnings = append(warnings, mcpDiscoveryWarnings(client)...)
-		if err != nil {
-			closeAll()
-			return nil, func() {}, warnings, err
-		}
-		for _, tool := range serverTools {
-			tools = append(tools, tool)
-		}
+	for i, config := range settings.Servers {
+		settings.Servers[i] = mcpProcessEnvironment(config, environment)
 	}
-	return tools, closeAll, warnings, nil
-}
-
-func mcpDiscoveryWarnings(client *mcp.Client) []string {
-	var warnings []string
-	for _, diagnostic := range client.ToolDiagnostics() {
-		warnings = append(warnings, "MCP tool skipped: "+diagnostic.Message)
+	discovered, warnings, err := e.mcpSessions.Tools(ctx, session.ID, session.CWD, settings.Servers)
+	tools := make([]agent.Tool, len(discovered))
+	for i, tool := range discovered {
+		tools[i] = tool
 	}
-	return warnings
+	return tools, append(settings.Warnings, warnings...), err
 }
 
 // The namespace is stable across providers; protocol filtering never renames it.
@@ -81,10 +52,4 @@ func mcpToolProtocolWarning(name string, protocol model.Protocol) string {
 		return fmt.Sprintf("MCP tool %q skipped for %s: qualified name has %d characters, limit %d; other server tools remain available.", name, protocol, len(name), limit)
 	}
 	return ""
-}
-
-// connectMCP selects the server's actual protocol era before exposing any tools.
-// Discovery is read-only; business calls are never retried as negotiation.
-func connectMCP(ctx context.Context, config mcp.Config, cwd string) (*mcp.Client, error) {
-	return mcp.ConnectWithOptions(ctx, config, cwd, mcp.Options{ProtocolVersion: "auto"})
 }

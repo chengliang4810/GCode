@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 	"gcode/internal/reorder"
@@ -101,9 +100,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 			return err
 		}
 	}
-	if strings.HasPrefix(command.Kind, "plugins.") {
-		return e.startPluginOperationLocked(command)
-	}
+
 	if checkout != nil {
 		found := false
 		for _, project := range e.state.Projects {
@@ -155,16 +152,11 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 	history, executionContext := maps.Clone(e.history), maps.Clone(e.context)
 	records, loaded := maps.Clone(e.sessionRecords), maps.Clone(e.loadedSessions)
 	dirty := maps.Clone(e.sessionDirty)
-	goalCheckpoints := maps.Clone(e.goalCheckpoints)
 	var answerChannel chan []contracts.QuestionAnswer
 	var answerOwner *activeRun
-	// A deleted conversation keeps its stored body until the index commit
-	// succeeds, so a failed delete leaves the conversation intact.
-	var deleted sessionCleanup
 	// createdSession is the row a create branch just prepended: the frame names it
 	// so the patch can address that one entry instead of the whole section.
 	var createdSession string
-	var wokenGoals []string
 	var archivedGoal goalScope
 	requiredSessions := []string{affectedSession}
 	defer func() {
@@ -184,7 +176,6 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 			e.taskModels = taskModels
 			e.sessionRecords, e.loadedSessions = records, loaded
 			e.sessionDirty = dirty
-			e.goalCheckpoints = goalCheckpoints
 			for i := range e.state.Sessions {
 				if message := storageErrors[e.state.Sessions[i].ID]; message != "" {
 					e.state.Sessions[i].StorageError = message
@@ -202,11 +193,8 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		return e.startModelCheckLocked(command.ID)
 	case "provider.models.fetch":
 		return e.startModelFetchLocked(command.ID)
-	case "resource.skill.preview":
-		return e.previewSkillImportLocked(command)
-	case "resource.refresh", "resource.fileAgents.list", "resource.skill.save", "resource.skill.import", "resource.skill.delete", "resource.skill.toggle",
-		"resource.command.save", "resource.command.delete", "resource.command.toggle",
-		"resource.global-skill.toggle", "resource.global-skills.toggle",
+	case "resource.refresh", "resource.fileAgents.list",
+		"resource.skill-root.toggle", "resource.hook-root.toggle", "resource.mcp-project.toggle",
 		"resource.global-agent.toggle", "resource.global-agents.toggle",
 		"resource.mcp.save", "resource.mcp.delete", "resource.mcp.toggle", "resource.mcp.test":
 		return e.resourceCommandLocked(command)
@@ -287,7 +275,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		if e.state.Sessions[index].ManagedExecution() {
 			return errors.New("managed execution sessions are read-only")
 		}
-		if goal := e.state.Sessions[index].Goal; goal != nil && goal.Status == contracts.GoalActive {
+		if goal := e.state.Sessions[index].Goal; goal != nil && (goal.Running() || (goal.Status == contracts.GoalPaused || goal.Status == contracts.GoalUsageLimited) && (e.state.Sessions[index].LastOutcome == "interrupted" || e.state.Sessions[index].LastOutcome == "failed")) {
 			return e.goalCommandLocked(contracts.Command{Kind: "goal.resume", SessionID: command.SessionID, ID: goal.ID, RequestID: command.RequestID})
 		}
 		history := e.history[command.SessionID]
@@ -296,7 +284,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		})) {
 			return errors.New("no execution history to retry")
 		}
-		return e.startLocked(e.state.Sessions[index], "")
+		return e.resumeTurnLocked(e.state.Sessions[index], command.RequestID)
 	case "request.answer":
 		for _, run := range e.runs {
 			if answer := run.answers[command.ID]; answer != nil {
@@ -306,19 +294,6 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 			}
 		}
 		if answerChannel == nil || len(answerChannel) != 0 {
-			sessionID, err := e.stageGoalAnswerLocked(command)
-			if err != nil {
-				return err
-			}
-			if sessionID != "" {
-				if err := e.persistLocked(sessionID); err != nil {
-					return err
-				}
-				e.publishLocked(contracts.Event{Kind: "input.answered", SessionID: sessionID})
-				e.publishLocked(contracts.Event{Kind: "goal.changed", SessionID: sessionID})
-				e.wakeRunLocked(sessionID)
-				return nil
-			}
 			return errors.New("question is no longer waiting for an answer")
 		}
 		foundQuestion := false
@@ -371,7 +346,6 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 				config.APIKey = current.APIKey
 			}
 		}
-		changed := index < 0 || !reflect.DeepEqual(e.providers[index], config)
 		if index < 0 {
 			e.providers = append(e.providers, config)
 		} else {
@@ -379,11 +353,6 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		}
 		e.resetDeletedSubagentModelsLocked(removedModels)
 		e.refreshProvidersLocked()
-		if changed {
-			wokenGoals = e.reconsiderWaitingGoalsLocked(func(modelID string) bool {
-				return goalModelUsesProvider(modelID, config.ID)
-			})
-		}
 	case "provider.reorder", "provider.models.reorder":
 		if err := e.reorderProvidersLocked(command); err != nil {
 			return err
@@ -531,7 +500,9 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		session.Status = contracts.Idle
 		session.Pinned = false
 		session.PinOrder = 0
-		session.Archived = false
+		session.SetArchived(false, time.Now())
+		session.PlanID = ""
+		session.PlanMode = false
 		session.Unread = false
 		session.LastOutcome = ""
 		session.CreatedAt = time.Now()
@@ -549,26 +520,8 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 			checkout.accepted = true
 		}
 		e.state.Sessions = append([]contracts.Session{session}, e.state.Sessions...)
-		e.prompts[session.ID] = model.ClonePrompt(e.prompts[parent.ID])
-		if side {
-			e.history[session.ID], e.context[session.ID] = e.sideChatSnapshotLocked(parent.ID)
-			e.state.Messages[session.ID] = []contracts.Message{}
-		} else {
-			e.history[session.ID] = agent.CloneHistoryWithoutTodos(e.history[parent.ID])
-			e.context[session.ID] = agent.CloneHistoryWithoutTodos(e.context[parent.ID])
-			messages := contracts.CloneSnapshot(contracts.Snapshot{Messages: map[string][]contracts.Message{parent.ID: e.state.Messages[parent.ID]}}).Messages[parent.ID]
-			contracts.RemoveBranchTodos(messages)
-			for i := range messages {
-				messages[i].ID = id("message")
-				messages[i].SessionID = session.ID
-				messages[i].Streaming = false
-			}
-			e.state.Messages[session.ID] = messages
-		}
-		if session.StorageRootID != parent.StorageRootID {
-			if err := e.copyBranchImagesLocked(session.ID, parent.StorageRootID); err != nil {
-				return err
-			}
+		if err := e.forkSessionLocked(parent, session, ""); err != nil {
+			return err
 		}
 		if checkout != nil {
 			e.applyGitProjectLocked(session.ProjectID, checkout.repo)
@@ -593,7 +546,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 			session.Pinned = *change.Pinned
 		}
 		if change.Archived != nil {
-			session.Archived = *change.Archived
+			session.SetArchived(*change.Archived, time.Now())
 			if *change.Archived {
 				e.state.Queue = slices.DeleteFunc(e.state.Queue, func(q contracts.QueuedMessage) bool { return q.SessionID == session.ID })
 				archivedGoal = e.pauseArchivedGoalLocked(session)
@@ -615,12 +568,8 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 			session.GroupOrder = *change.GroupOrder
 		}
 		if change.ModelID != nil || change.ReasoningLevel != nil {
-			modelID, reasoning := session.ModelID, session.ReasoningLevel
 			if err := e.setSessionModelLocked(session, change.ModelID, change.ReasoningLevel); err != nil {
 				return err
-			}
-			if session.ModelID != modelID || session.ReasoningLevel != reasoning {
-				e.reconsiderGoalModelLocked(session)
 			}
 		}
 	case "session.acknowledge":
@@ -639,10 +588,10 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		if index < 0 {
 			return errors.New("session not found")
 		}
-		if e.localDesktop && e.state.Sessions[index].Archived && !command.Enabled {
+		if e.state.Sessions[index].Archived && !command.Enabled {
 			e.state.Sessions[index].UpdatedAt = time.Now()
 		}
-		e.state.Sessions[index].Archived = command.Enabled
+		e.state.Sessions[index].SetArchived(command.Enabled, time.Now())
 		if command.Enabled {
 			e.state.Queue = slices.DeleteFunc(e.state.Queue, func(q contracts.QueuedMessage) bool { return q.SessionID == command.ID })
 			archivedGoal = e.pauseArchivedGoalLocked(&e.state.Sessions[index])
@@ -696,44 +645,24 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 			}
 		}
 	case "session.delete":
-		if run := e.runs[command.ID]; run != nil {
-			return errors.New("stop the session before deleting it")
-		}
-		for _, run := range e.runs {
-			if run.subagent != nil && run.subagent.parentSessionID == command.ID {
-				return errors.New("stop active subagents before deleting their parent session")
-			}
-		}
-		e.cancelNamingLocked(command.ID)
-		if index := e.sessionIndex(command.ID); index >= 0 {
-			session := e.state.Sessions[index]
-			deleted = e.newSessionCleanupLocked(session)
-			if session.ManagedExecution() && session.ParentSessionID != "" {
-				e.markSessionDirtyLocked(session.ParentSessionID)
-			}
-		}
-		e.state.Sessions = slices.DeleteFunc(e.state.Sessions, func(s contracts.Session) bool { return s.ID == command.ID })
-		delete(e.state.Messages, command.ID)
-		e.state.ModelRequests = slices.DeleteFunc(e.state.ModelRequests, func(request contracts.ModelRequest) bool { return request.SessionID == command.ID })
-		e.state.Runs = slices.DeleteFunc(e.state.Runs, func(run contracts.Run) bool { return run.SessionID == command.ID })
-		e.state.Changes = slices.DeleteFunc(e.state.Changes, func(change contracts.Change) bool { return change.SessionID == command.ID })
-		delete(e.history, command.ID)
-		delete(e.context, command.ID)
-		delete(e.prompts, command.ID)
-		delete(e.taskModels, command.ID)
-		e.state.Queue = slices.DeleteFunc(e.state.Queue, func(q contracts.QueuedMessage) bool { return q.SessionID == command.ID })
-	case "queue.remove", "queue.steer", "queue.send":
+		return e.deleteSessionLocked(command.ID)
+	case "queue.remove", "queue.steer", "queue.edit":
 		index := e.queuedIndexLocked(command.ID, command.SessionID)
-		if index < 0 {
+		if index < 0 || e.state.Queue[index].Steering() {
 			return errors.New("queued message not found")
 		}
 		switch command.Kind {
 		case "queue.remove":
 			e.state.Queue = slices.Delete(e.state.Queue, index, index+1)
 		case "queue.steer":
+			if e.runs[e.state.Queue[index].SessionID] == nil {
+				return e.handoffQueuedLocked(index)
+			}
 			e.state.Queue[index].Delivery = "steer"
-		case "queue.send":
-			return e.sendQueuedNowLocked(index)
+		case "queue.edit":
+			if err := e.editQueuedLocked(index, command.Name); err != nil {
+				return err
+			}
 		}
 	case "queue.move":
 		return e.moveQueuedLocked(*command.Reorder, command.SessionID)
@@ -757,26 +686,23 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 			return err
 		}
 	}
-	if deleted.id != "" {
-		if e.pendingSessionCleanup == nil {
-			e.pendingSessionCleanup = make(map[string]sessionCleanupRecord)
-		}
-		e.pendingSessionCleanup[deleted.id] = deleted.sessionCleanupRecord
+	var persistErr error
+	if before.Settings.Revision != e.state.Settings.Revision || !reflect.DeepEqual(providers, e.providers) {
+		persistErr = e.persistProfileLocked(before.Settings, providers, requiredSessions...)
+	} else {
+		persistErr = e.persistLocked(requiredSessions...)
 	}
-	if err := e.persistLocked(requiredSessions...); err != nil {
-		if deleted.id != "" {
-			delete(e.pendingSessionCleanup, deleted.id)
-		}
-		return err
+	if persistErr != nil {
+
+		return persistErr
 	}
 	if command.Kind == "session.storage.retry" {
 		e.retryPendingSessionCleanupLocked()
 	}
 	if archivedGoal.id != "" {
-		delete(e.goalAdmissionRetry, archivedGoal.sessionID)
-		e.stopGoalWorkLocked(archivedGoal, e.goalCheckpointLocked(archivedGoal).Tasks)
+		e.stopGoalWorkLocked(archivedGoal)
 	}
-	if command.Kind == "settings.update" && e.localDesktop && before.Settings.General.AutoArchiveAfter != e.state.Settings.General.AutoArchiveAfter {
+	if command.Kind == "settings.update" && before.Settings.General.RetentionChanged(e.state.Settings.General) {
 		outsideLock = append(outsideLock, func() { e.scanAutoArchive(time.Now()) })
 	}
 	if command.Kind == "project.create" {
@@ -800,24 +726,6 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 				break
 			}
 		}
-	}
-	if command.Kind == "session.delete" {
-		delete(e.loadedSessions, command.ID)
-		if e.performance.encoding != nil {
-			delete(e.performance.encoding.sessions, command.ID)
-		}
-		e.performance.hookMu.Lock()
-		delete(e.performance.hookTranscripts, command.ID)
-		e.performance.hookMu.Unlock()
-		deleted.owner = e.sessionTools[command.ID]
-		delete(e.sessionTools, command.ID)
-		if deleted.id != "" || deleted.owner != nil {
-			e.enqueueSessionCleanupLocked(deleted)
-		}
-		delete(e.sessionHookOnce, command.ID)
-		delete(e.sessionStarted, command.ID)
-		delete(e.goalCheckpoints, command.ID)
-		delete(e.goalAdmissionRetry, command.ID)
 	}
 	if command.Kind == "provider.save" {
 		e.cancelProviderNamingLocked(command.Provider.Provider.ID)
@@ -857,9 +765,6 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		e.publishLocked(contracts.Event{Kind: "user.resources.changed"})
 	} else {
 		e.publishCommandChangedLocked(command.Kind, affectedSession, patchSettingsDeltaLocked(command.Kind, before.Settings, e.state.Settings))
-	}
-	for _, id := range wokenGoals {
-		e.publishLocked(contracts.Event{Kind: "goal.changed", SessionID: id})
 	}
 	return nil
 }

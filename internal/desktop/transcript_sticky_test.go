@@ -11,7 +11,7 @@ import (
 )
 
 func TestActivityStickyHeaderCollapsesByClickingTrailingSpace(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	blocks := make([]contracts.Block, 80)
 	for i := range blocks {
 		blocks[i] = contracts.Block{ID: string(rune('a' + i)), Kind: "reasoning", Text: "Activity step"}
@@ -82,7 +82,7 @@ func TestActivityStickyHeaderCollapsesByClickingTrailingSpace(t *testing.T) {
 // header lets the page show through a progressive blur instead of painting a
 // dark band over it: the band's colour stays the page's own.
 func TestActivityStickyHeaderBlursOverGlass(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	blocks := make([]contracts.Block, 80)
 	for i := range blocks {
 		blocks[i] = contracts.Block{ID: string(rune('a' + i)), Kind: "reasoning", Text: "Activity step"}

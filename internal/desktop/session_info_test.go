@@ -14,7 +14,7 @@ import (
 func TestSessionInfoWithoutBranchScopesChangesToSession(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprintf("dark=%v", dark), func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
 			a.palette = design.Palette("gcode-light", dark)
 			a.state.Sessions = []contracts.Session{{ID: "no-project"}, {ID: "other"}}
 			a.sessionID, a.route = "no-project", "chat"
@@ -51,19 +51,21 @@ func TestSessionInfoOnlyAggregatesAgents(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		for _, width := range []float32{900, 1600} {
 			t.Run(fmt.Sprintf("%s/%g", theme, width), func(t *testing.T) {
-				a := testApp(t, "default")
+				a := testApp(t)
+				firstID := a.state.Sessions[0].ID
+				secondID := a.state.Sessions[1].ID
 				a.palette = design.Palette("gcode-"+theme, theme == "dark")
-				a.selectSession("chat-0")
+				a.selectSession(firstID)
 				a.draft = "Keep parent draft"
 				a.expanded["session-info-user"], a.expanded["session-info"] = true, true
 				a.state.Sessions = append(a.state.Sessions,
 					contracts.Session{ID: "nested-agent", Title: "Nested finished agent", ParentSessionID: "finished-agent", SubagentType: "Explore", SideChat: true, Archived: true, LastOutcome: "completed"},
-					contracts.Session{ID: "active-agent", Title: "Active agent", ParentSessionID: "chat-0", SubagentType: "Explore", SideChat: true, Status: contracts.Working},
-					contracts.Session{ID: "finished-agent", Title: "Finished agent", ParentSessionID: "chat-0", SubagentType: "Explore", SideChat: true, LastOutcome: "completed"},
-					contracts.Session{ID: "ended-agent", Title: "Ended agent", ParentSessionID: "chat-0", SubagentType: "Explore", SideChat: true, Archived: true, LastOutcome: "cancelled"},
-					contracts.Session{ID: "ordinary-side", Title: "Ordinary side chat", ParentSessionID: "chat-0", SideChat: true},
-					contracts.Session{ID: "copied-chat", Title: "Copied conversation", ParentSessionID: "chat-0"},
-					contracts.Session{ID: "unrelated-agent", Title: "Unrelated agent", ParentSessionID: "chat-1", SubagentType: "Explore"},
+					contracts.Session{ID: "active-agent", Title: "Active agent", ParentSessionID: firstID, SubagentType: "Explore", SideChat: true, Status: contracts.Working},
+					contracts.Session{ID: "finished-agent", Title: "Finished agent", ParentSessionID: firstID, SubagentType: "Explore", SideChat: true, LastOutcome: "completed"},
+					contracts.Session{ID: "ended-agent", Title: "Ended agent", ParentSessionID: firstID, SubagentType: "Explore", SideChat: true, Archived: true, LastOutcome: "cancelled"},
+					contracts.Session{ID: "ordinary-side", Title: "Ordinary side chat", ParentSessionID: firstID, SideChat: true},
+					contracts.Session{ID: "copied-chat", Title: "Copied conversation", ParentSessionID: firstID},
+					contracts.Session{ID: "unrelated-agent", Title: "Unrelated agent", ParentSessionID: secondID, SubagentType: "Explore"},
 					contracts.Session{ID: "side-agent", Title: "Side chat agent", ParentSessionID: "ordinary-side", SubagentType: "Explore"},
 				)
 				start := a.now().Add(-12900 * time.Millisecond)
@@ -146,7 +148,7 @@ func TestSessionInfoOnlyAggregatesAgents(t *testing.T) {
 					t.Fatal(err)
 				}
 				directory.Advance(300 * time.Millisecond)
-				if a.workspace.ActiveKind() != "session" || a.sessionID != "chat-0" || a.draft != "Keep parent draft" {
+				if a.workspace.ActiveKind() != "session" || a.sessionID != firstID || a.draft != "Keep parent draft" {
 					t.Fatal("archived agent did not open independently")
 				}
 			})
@@ -157,7 +159,7 @@ func TestSessionInfoOnlyAggregatesAgents(t *testing.T) {
 func TestSessionAgentElapsedDigitsStayStable(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprintf("dark=%v", dark), func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
 			a.palette = design.Palette("gcode-dark", dark)
 			duration := ui.NewSignal("1m 11s")
 			tt := ui.NewTester(func() {
@@ -206,7 +208,7 @@ func TestSessionAgentStatus(t *testing.T) {
 }
 
 func TestSessionAgentDurationUsesOwnRuns(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	start := a.now().Add(-time.Minute)
 	firstEnd := start.Add(10 * time.Second)
 	a.state.Runs = []contracts.Run{
@@ -230,8 +232,8 @@ func TestSessionAgentDurationUsesOwnRuns(t *testing.T) {
 }
 
 func TestSessionInfoHidesEmptyAgentCard(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	a.expanded["session-info-user"], a.expanded["session-info"] = true, true
 	tt := ui.NewTester(func() {
 		c := ui.Current()
@@ -243,7 +245,7 @@ func TestSessionInfoHidesEmptyAgentCard(t *testing.T) {
 	if tt.HasText("Agents") {
 		t.Fatal("empty agent card is visible")
 	}
-	if _, ok := tt.Find("Branch changes"); !ok {
+	if _, ok := tt.Find("Changes"); !ok {
 		t.Fatal("session details disappeared with empty agent card")
 	}
 }
@@ -254,8 +256,8 @@ func TestSessionInfoBelowPageOverlays(t *testing.T) {
 		for _, width := range []int{900, 1700} {
 			for _, kind := range []string{"table", "popup", "tooltip"} {
 				t.Run(fmt.Sprintf("%s/%d/%s", mode, width, kind), func(t *testing.T) {
-					a := testApp(t, "default")
-					a.selectSession("chat-0")
+					a := testApp(t)
+					a.selectSession(a.state.Sessions[0].ID)
 					a.palette = design.Palette("gcode-"+mode, mode == "dark")
 					a.chatWidth = float32(width)
 					a.expanded["session-info-user"], a.expanded["session-info"] = true, true
@@ -294,7 +296,7 @@ func TestSessionInfoBelowPageOverlays(t *testing.T) {
 						a.sessionInfo()
 					}, float32(width), 600)
 					tt.Frame()
-					info, ok := tt.Find("Branch changes")
+					info, ok := tt.Find("Changes")
 					if !ok {
 						t.Fatal("session info missing")
 					}

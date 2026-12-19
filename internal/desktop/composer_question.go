@@ -213,6 +213,7 @@ func (a *App) questionComposer(sessionID, scope string) bool {
 	panel.Style(style.Padding(16), style.Gap(12)).Children(func() {
 		ui.DynamicOn(func() int { state.Revision.Get(); return state.Page }, func(pageIndex int) {
 			page := q.Pages[pageIndex]
+			custom := ui.NewSignal(state.Typed[pageIndex])
 			var cancel func()
 			ui.OnCleanup(func() {
 				if cancel != nil {
@@ -242,13 +243,17 @@ func (a *App) questionComposer(sessionID, scope string) bool {
 				}
 				stopAdvance()
 				state.Failure = ""
+				state.Typed[pageIndex] = ""
+				custom.Set("")
 				if page.MultiSelect {
 					state.Picked[pageIndex][index] = !state.Picked[pageIndex][index]
 				} else {
 					clear(state.Picked[pageIndex])
 					state.Picked[pageIndex][index] = true
-					state.AdvanceAt = c.Now().Add(questionAutoAdvance)
-					scheduleAdvance(state.AdvanceAt)
+					if pageIndex+1 < len(q.Pages) {
+						state.AdvanceAt = c.Now().Add(questionAutoAdvance)
+						scheduleAdvance(state.AdvanceAt)
+					}
 				}
 				state.refresh()
 			}
@@ -262,11 +267,13 @@ func (a *App) questionComposer(sessionID, scope string) bool {
 						}
 					})
 					ui.Text(page.Question).Style(style.FontWeight(600), style.FontSize(design.TextSize(design.TextBase)))
-					mode := "Single choice"
-					if page.MultiSelect {
-						mode = "Multiple choices"
+					if len(page.Options) > 0 {
+						mode := "Single choice"
+						if page.MultiSelect {
+							mode = "Multiple choices"
+						}
+						ui.Text(tr(mode)).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted))
 					}
-					ui.Text(tr(mode)).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted))
 					for i, option := range page.Options {
 						ui.DynamicOn(func() bool {
 							state.Revision.Get()
@@ -276,8 +283,13 @@ func (a *App) questionComposer(sessionID, scope string) bool {
 								Disabled(pending).OnClick(func() { choose(i) })
 						})
 					}
-					answer := designsystem.TextArea(&state.Typed[pageIndex]).
-						Placeholder(tr("Type your own answer…")).OnChange(func() { stopAdvance(); state.refresh() })
+					answer := designsystem.TextAreaSignal(custom).
+						Placeholder(tr("Type your own answer…")).OnChange(func() {
+						stopAdvance()
+						state.Typed[pageIndex] = custom.Peek()
+						state.Failure = ""
+						state.refresh()
+					})
 					input = answer.Key(fmt.Sprintf("question-answer-%s-%d", q.ID, pageIndex)).
 						Style(style.Width(style.Fill), style.Height(64)).Label(tr("Your answer")).Disabled(pending)
 					answer.OnTextKey(func(key ui.TextKey) bool {

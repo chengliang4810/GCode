@@ -12,7 +12,7 @@ import (
 )
 
 func TestModelSmartConfigurationUsesCachedMetadataAndSavesManualOverrides(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
+	app, core := settingsTestApp(t)
 	provider := model.Provider{ID: "smart", Name: "My gateway", BaseURL: "https://api.deepseek.com/v1", Protocol: model.Chat}
 	app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
 	app.openSavedModel(provider.ID, "")
@@ -51,7 +51,7 @@ func TestModelSmartConfigurationUsesCachedMetadataAndSavesManualOverrides(t *tes
 }
 
 func TestModelMetadataOptionsPersistWithoutLeakingCanceledDraft(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
+	app, core := settingsTestApp(t)
 	provider := model.Provider{ID: "options", Name: "Options", Protocol: model.Responses}
 	app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
 	app.openSavedModel(provider.ID, "")

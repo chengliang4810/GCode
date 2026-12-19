@@ -13,12 +13,13 @@ import (
 )
 
 func TestDeletedSelectedSessionReturnsToCanvasAndCanSend(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
 	a.draft = "Canvas draft before opening a session"
-	a.selectSession("chat-0")
+	a.selectSession(firstID)
 	a.draft = "Deleted session draft"
 	a.right, a.files, a.rightExpanded = true, true, true
-	a.dispatch(contracts.Command{Kind: "session.delete", ID: "chat-0"})
+	a.dispatch(contracts.Command{Kind: "session.delete", ID: firstID})
 	if a.sessionID != "" || a.draft != "Canvas draft before opening a session" {
 		t.Fatalf("deleted selection did not restore canvas: id=%q draft=%q", a.sessionID, a.draft)
 	}
@@ -29,7 +30,7 @@ func TestDeletedSelectedSessionReturnsToCanvasAndCanSend(t *testing.T) {
 	if _, ok := tt.Find("Context usage"); ok {
 		t.Fatal("deleted session context leaked onto the canvas")
 	}
-	if !a.send("A new conversation after deletion") || a.sessionID == "" || a.sessionID == "chat-0" || a.errorText != "" {
+	if !a.send("A new conversation after deletion") || a.sessionID == "" || a.sessionID == firstID || a.errorText != "" {
 		t.Fatalf("new canvas send targeted deleted session: id=%q error=%q", a.sessionID, a.errorText)
 	}
 }
@@ -51,25 +52,26 @@ func TestSnapshotSelectionReconciliationUsesAcceptedState(t *testing.T) {
 		{name: "archived but present remains selected", revisionDelta: 1, archiveIncoming: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := testApp(t, "default")
-			a.selectSession("chat-0")
+			a := testApp(t)
+			firstID := a.state.Sessions[0].ID
+			a.selectSession(firstID)
 			snapshot, err := a.service.Snapshot(context.Background())
 			if err != nil {
 				t.Fatal(err)
 			}
 			snapshot.Revision = uint64(int64(a.state.Revision) + int64(tc.revisionDelta))
 			if tc.removeIncoming {
-				snapshot.Sessions = slices.DeleteFunc(snapshot.Sessions, func(s contracts.Session) bool { return s.ID == "chat-0" })
+				snapshot.Sessions = slices.DeleteFunc(snapshot.Sessions, func(s contracts.Session) bool { return s.ID == firstID })
 			}
 			if tc.archiveIncoming {
 				for i := range snapshot.Sessions {
-					if snapshot.Sessions[i].ID == "chat-0" {
+					if snapshot.Sessions[i].ID == firstID {
 						snapshot.Sessions[i].Archived = true
 					}
 				}
 			}
 			if tc.missingInCurrent {
-				a.state.Sessions = slices.DeleteFunc(a.state.Sessions, func(s contracts.Session) bool { return s.ID == "chat-0" })
+				a.state.Sessions = slices.DeleteFunc(a.state.Sessions, func(s contracts.Session) bool { return s.ID == firstID })
 			}
 			a.apply(snapshot)
 			if (a.sessionID == "") != tc.wantCanvas {
@@ -80,12 +82,13 @@ func TestSnapshotSelectionReconciliationUsesAcceptedState(t *testing.T) {
 }
 
 func TestDeletedSelectionPreservesSettings(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	a.selectSession(firstID)
 	a.OpenRoute("settings/Appearance")
 	tt := ui.NewTester(a.View, 1320, 880)
 	beforeRoute := a.route
-	a.dispatch(contracts.Command{Kind: "session.delete", ID: "chat-0"})
+	a.dispatch(contracts.Command{Kind: "session.delete", ID: firstID})
 	tt.Frame()
 	if a.sessionID != "" || a.route != beforeRoute {
 		t.Fatalf("deletion changed page or retained missing selection: id=%q route=%q", a.sessionID, a.route)
@@ -96,14 +99,21 @@ func TestDeletedSelectionPreservesSettings(t *testing.T) {
 }
 
 func TestCanvasTargetSurvivesSessionBrowsingAndRemoval(t *testing.T) {
-	for _, projectID := range []string{"backend", ""} {
-		t.Run("project="+projectID, func(t *testing.T) {
-			a := testApp(t, "default")
-			a.projectID, a.deviceID = projectID, "remote"
-			a.selectSession("chat-0")
-			a.selectSession("chat-6")
-			a.dispatch(contracts.Command{Kind: "session.delete", ID: "chat-6"})
-			if a.sessionID != "" || a.projectID != projectID || a.deviceID != "remote" {
+	for _, caseName := range []string{"project", "no project"} {
+		t.Run(caseName, func(t *testing.T) {
+			a := testApp(t)
+			firstID := a.state.Sessions[0].ID
+			second := addDesktopProject(t, a)
+			otherID := addDesktopSession(t, a, second, "Other conversation")
+			projectID := second
+			if caseName == "no project" {
+				projectID = ""
+			}
+			a.projectID, a.deviceID = projectID, "local"
+			a.selectSession(firstID)
+			a.selectSession(otherID)
+			a.dispatch(contracts.Command{Kind: "session.delete", ID: otherID})
+			if a.sessionID != "" || a.projectID != projectID || a.deviceID != "local" {
 				t.Fatalf("canvas target overwritten by session browsing: id=%q project=%q device=%q", a.sessionID, a.projectID, a.deviceID)
 			}
 		})
@@ -121,16 +131,17 @@ func TestCanvasTargetProjectRemovalUsesSourceDisplayOrder(t *testing.T) {
 		{name: "all projects removed", pickedDevice: "remote", wantDevice: "remote"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
+			firstID := a.state.Sessions[0].ID
 			a.projectID, a.deviceID = "backend", tc.pickedDevice
-			a.selectSession("chat-0")
+			a.selectSession(firstID)
 			snapshot, err := a.service.Snapshot(context.Background())
 			if err != nil {
 				t.Fatal(err)
 			}
 			snapshot.Revision = a.state.Revision + 1
 			snapshot.Projects = tc.projects
-			snapshot.Sessions = slices.DeleteFunc(snapshot.Sessions, func(s contracts.Session) bool { return s.ID == "chat-0" })
+			snapshot.Sessions = slices.DeleteFunc(snapshot.Sessions, func(s contracts.Session) bool { return s.ID == firstID })
 			a.apply(snapshot)
 			if a.projectID != tc.wantProject || a.deviceID != tc.wantDevice || a.workspace.ProjectID != tc.wantProject {
 				t.Fatalf("wrong restored target: project=%q device=%q workspace=%q", a.projectID, a.deviceID, a.workspace.ProjectID)
@@ -140,14 +151,16 @@ func TestCanvasTargetProjectRemovalUsesSourceDisplayOrder(t *testing.T) {
 }
 
 func TestInvalidSessionHistoryReturnsToRememberedCanvas(t *testing.T) {
-	a := testApp(t, "default")
-	a.projectID, a.deviceID = "backend", "remote"
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	projectID := addDesktopProject(t, a)
+	a.projectID, a.deviceID = projectID, "local"
 	a.draft = "Remember the canvas"
-	a.navigate("chat/chat-0")
-	a.dispatch(contracts.Command{Kind: "session.delete", ID: "chat-0"})
+	a.navigate("chat/" + firstID)
+	a.dispatch(contracts.Command{Kind: "session.delete", ID: firstID})
 	a.navigate("settings/Appearance")
 	a.back(-1)
-	if a.sessionID != "" || a.route != "chat" || a.projectID != "backend" || a.deviceID != "remote" || a.draft != "Remember the canvas" {
+	if a.sessionID != "" || a.route != "chat" || a.projectID != projectID || a.deviceID != "local" || a.draft != "Remember the canvas" {
 		t.Fatalf("history reinstated deleted target: id=%q project=%q device=%q draft=%q route=%q", a.sessionID, a.projectID, a.deviceID, a.draft, a.route)
 	}
 	a.OpenRoute("chat/unknown")
@@ -159,23 +172,24 @@ func TestInvalidSessionHistoryReturnsToRememberedCanvas(t *testing.T) {
 func TestLateFailedSendCannotResurrectDeletedSession(t *testing.T) {
 	for _, failureFirst := range []bool{false, true} {
 		t.Run(map[bool]string{false: "delete then failure", true: "failure then delete"}[failureFirst], func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
+			firstID := a.state.Sessions[0].ID
 			a.draft = "Canvas is independent"
-			a.selectSession("chat-0")
-			a.pendingSends = map[string]primaryPendingSend{"chat-0": {RequestID: "r11-send"}}
-			command := contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: "chat-0", RequestID: "r11-send", Text: "Old failed message"}}
+			a.selectSession(firstID)
+			a.pendingSends = map[string]primaryPendingSend{firstID: {RequestID: "r11-send"}}
+			command := contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: firstID, RequestID: "r11-send", Text: "Old failed message"}}
 			if failureFirst {
 				a.commandFinished(command, errors.New("delivery failed"))
 				if a.draft != "Old failed message" {
 					t.Fatal("current failed send lost its recovery draft")
 				}
 			}
-			a.dispatch(contracts.Command{Kind: "session.delete", ID: "chat-0"})
+			a.dispatch(contracts.Command{Kind: "session.delete", ID: firstID})
 			a.commandFinished(command, errors.New("late delivery failure"))
-			if _, ok := a.sessionStates["chat-0"]; ok {
+			if _, ok := a.sessionStates[firstID]; ok {
 				t.Fatal("completion recreated deleted view state")
 			}
-			if _, ok := a.drafts["chat-0"]; ok {
+			if _, ok := a.drafts[firstID]; ok {
 				t.Fatal("completion recreated deleted draft")
 			}
 			if a.draft != "Canvas is independent" || a.sessionID != "" {
@@ -186,7 +200,7 @@ func TestLateFailedSendCannotResurrectDeletedSession(t *testing.T) {
 }
 
 func TestNewConversationRejectsOldCanvasSendFailure(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.pendingNew = true
 	a.pendingSends = map[string]primaryPendingSend{"": {RequestID: "old", DraftEpoch: a.draftEpoch}}
 	a.newConversation()
@@ -199,16 +213,21 @@ func TestNewConversationRejectsOldCanvasSendFailure(t *testing.T) {
 func TestPendingCreationDoesNotAdoptSideChatOrNavigate(t *testing.T) {
 	for _, route := range []string{"chat", "settings/Appearance", "chat/chat-0"} {
 		t.Run(route, func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
+			firstID := a.state.Sessions[0].ID
 			a.pendingNew = true
-			a.OpenRoute(route)
+			if route == "chat/chat-0" {
+				a.OpenRoute("chat/" + firstID)
+			} else {
+				a.OpenRoute(route)
+			}
 			beforeRoute, beforeID := a.route, a.sessionID
 			snapshot, err := a.service.Snapshot(context.Background())
 			if err != nil {
 				t.Fatal(err)
 			}
 			snapshot.Revision = a.state.Revision + 1
-			snapshot.Sessions = append([]contracts.Session{{ID: "new-side", SideChat: true}, {ID: "new-child", ParentSessionID: "chat-0"}}, snapshot.Sessions...)
+			snapshot.Sessions = append([]contracts.Session{{ID: "new-side", SideChat: true}, {ID: "new-child", ParentSessionID: firstID}}, snapshot.Sessions...)
 			a.apply(snapshot)
 			if a.route != beforeRoute || a.sessionID != beforeID {
 				t.Fatalf("unrelated creation changed selection: route=%q id=%q", a.route, a.sessionID)
@@ -238,23 +257,25 @@ func TestCreatedSessionAckSurvivesCoalescingAndNavigation(t *testing.T) {
 	for _, route := range []string{"chat", "settings/Appearance", "chat/chat-0"} {
 		for _, completionFirst := range []bool{true, false} {
 			t.Run(route+map[bool]string{true: "/completion first", false: "/event first"}[completionFirst], func(t *testing.T) {
-				a := testApp(t, "default")
+				a := testApp(t)
+				firstID := a.state.Sessions[0].ID
 				command := queueCanvasSend(t, a)
-				a.OpenRoute(route)
+				if route == "chat/chat-0" {
+					a.OpenRoute("chat/" + firstID)
+				} else {
+					a.OpenRoute(route)
+				}
 				beforeRoute, beforeID := a.route, a.sessionID
-				ctx, cancel := context.WithCancel(a.ctx)
-				defer cancel()
-				events, err := a.service.Subscribe(ctx)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := a.service.Execute(a.ctx, command); err != nil {
-					t.Fatal(err)
-				}
-				event := <-events
-				if event.RequestID == command.Send.RequestID {
-					t.Fatal("fixture did not coalesce away the transient creation ACK")
-				}
+				desktopExecute(t, a.service, command)
+				current := awaitDesktopSnapshot(t, a.service, "", func(s contracts.Snapshot) bool {
+					for _, run := range s.Runs {
+						if run.RequestID == command.Send.RequestID && run.Status == "completed" {
+							return true
+						}
+					}
+					return false
+				})
+				event := contracts.Event{Kind: "snapshot", Revision: current.Revision, Snapshot: &current}
 				if completionFirst {
 					a.commandFinished(command, nil)
 				}
@@ -266,7 +287,7 @@ func TestCreatedSessionAckSurvivesCoalescingAndNavigation(t *testing.T) {
 					t.Fatalf("creation did not settle without navigating: pending=%v route=%q", a.pendingNew, a.route)
 				}
 				if route == "chat" {
-					if a.sessionID == "" || a.sessionID == "chat-0" {
+					if a.sessionID == "" || a.sessionID == firstID {
 						t.Fatal("durable request/run relation did not select the created session")
 					}
 				} else if a.sessionID != beforeID {
@@ -282,14 +303,15 @@ func TestCreatedSessionAckSurvivesCoalescingAndNavigation(t *testing.T) {
 }
 
 func TestHistoricalRequestIdentityCannotAdoptOldRun(t *testing.T) {
-	a := testApp(t, "default")
-	a.state.Runs = append(a.state.Runs, contracts.Run{ID: "historical-run", SessionID: "chat-0", RequestID: "primary::1"})
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	a.state.Runs = append(a.state.Runs, contracts.Run{ID: "historical-run", SessionID: firstID, RequestID: "primary::1"})
 	command := queueCanvasSend(t, a)
 	if command.Send.RequestID == "primary::1" {
 		t.Fatal("a fresh request reused a historical desktop request ID")
 	}
 	a.apply(a.state)
-	a.applyEvent(contracts.Event{Kind: "run.started", RunID: "historical-run", SessionID: "chat-0", RequestID: "primary::1"})
+	a.applyEvent(contracts.Event{Kind: "run.started", RunID: "historical-run", SessionID: firstID, RequestID: "primary::1"})
 	if a.sessionID != "" || !a.pendingNew {
 		t.Fatal("a historical run/ACK was adopted by a new app's first send")
 	}
@@ -302,7 +324,7 @@ func TestHistoricalRequestIdentityCannotAdoptOldRun(t *testing.T) {
 	}
 	a.commandFinished(command, nil)
 	a.apply(snapshot)
-	if a.sessionID == "" || a.sessionID == "chat-0" || a.pendingNew {
+	if a.sessionID == "" || a.sessionID == firstID || a.pendingNew {
 		t.Fatal("the new run was not distinguished from the historical request")
 	}
 }
@@ -310,13 +332,15 @@ func TestHistoricalRequestIdentityCannotAdoptOldRun(t *testing.T) {
 func TestDeletionThenSurfaceRouteUsesCanvasProject(t *testing.T) {
 	for _, route := range []string{"files", "history"} {
 		t.Run(route, func(t *testing.T) {
-			a := testApp(t, "default")
-			a.projectID, a.deviceID = "backend", "remote"
-			a.selectSession("chat-0")
+			a := testApp(t)
+			firstID := a.state.Sessions[0].ID
+			projectID := addDesktopProject(t, a)
+			a.projectID, a.deviceID = projectID, "local"
+			a.selectSession(firstID)
 			a.OpenRoute("history")
-			a.dispatch(contracts.Command{Kind: "session.delete", ID: "chat-0"})
+			a.dispatch(contracts.Command{Kind: "session.delete", ID: firstID})
 			a.OpenRoute(route)
-			if a.chatWorkspacePending || a.workspace.ProjectID != "backend" || a.route != "chat" {
+			if a.chatWorkspacePending || a.workspace.ProjectID != projectID || a.route != "chat" {
 				t.Fatalf("surface route used removed scope: pending=%v project=%q route=%q", a.chatWorkspacePending, a.workspace.ProjectID, a.route)
 			}
 			kind := a.workspace.ActiveKind()
@@ -329,7 +353,7 @@ func TestDeletionThenSurfaceRouteUsesCanvasProject(t *testing.T) {
 }
 
 func TestOldCanvasCreationCannotOverrideNewGeneration(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	old := queueCanvasSend(t, a)
 	a.newConversation()
 	current := queueCanvasSend(t, a)
@@ -366,7 +390,7 @@ func TestOldCanvasCreationCannotOverrideNewGeneration(t *testing.T) {
 }
 
 func TestCreationDeletedBeforeCompletionSettlesWithoutResurrection(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	command := queueCanvasSend(t, a)
 	if err := a.service.Execute(a.ctx, command); err != nil {
 		t.Fatal(err)
@@ -384,6 +408,14 @@ func TestCreationDeletedBeforeCompletionSettlesWithoutResurrection(t *testing.T)
 	if run.ID == "" {
 		t.Fatal("backend did not publish durable request identity")
 	}
+	awaitDesktopSnapshot(t, a.service, run.SessionID, func(s contracts.Snapshot) bool {
+		for _, session := range s.Sessions {
+			if session.ID == run.SessionID {
+				return session.Status == contracts.Idle
+			}
+		}
+		return false
+	})
 	if err := a.service.Execute(a.ctx, contracts.Command{Kind: "session.delete", ID: run.SessionID}); err != nil {
 		t.Fatal(err)
 	}
@@ -400,34 +432,10 @@ func TestCreationDeletedBeforeCompletionSettlesWithoutResurrection(t *testing.T)
 	}
 }
 
-func TestSyntheticCloudWithoutRemainingProjectsKeepsPickedHost(t *testing.T) {
-	a := testApp(t, "default")
-	for i := range a.state.Projects {
-		if a.state.Projects[i].ID == "fieldnotes" {
-			a.state.Projects[i].DeviceID = "remote"
-		}
-	}
-	for i := range a.state.Sessions {
-		if a.state.Sessions[i].ID == "chat-0" {
-			a.state.Sessions[i].DeviceID = "remote"
-		}
-	}
-	a.deviceID = "cloud-1"
-	a.selectSession("chat-0")
-	snapshot := a.state
-	snapshot.Revision++
-	snapshot.Projects = nil
-	snapshot.Sessions = slices.DeleteFunc(slices.Clone(snapshot.Sessions), func(s contracts.Session) bool { return s.ID == "chat-0" })
-	a.apply(snapshot)
-	if a.sessionID != "" || a.projectID != "" || a.deviceID != "remote" {
-		t.Fatalf("synthetic Cloud reset the picked host when projects vanished: id=%q project=%q device=%q", a.sessionID, a.projectID, a.deviceID)
-	}
-}
-
 func TestSnapshotEventRestoresExplicitlyOmittedImmutableCollections(t *testing.T) {
 	for _, remote := range []bool{false, true} {
 		t.Run(map[bool]string{false: "native", true: "remote-wire"}[remote], func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
 			a.state.AutomationRuns = []contracts.AutomationRun{{ID: "automation-history"}}
 			files := a.state.Files
 			next := a.state

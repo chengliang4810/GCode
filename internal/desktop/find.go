@@ -146,5 +146,5 @@ func messageMatches(blocks []contracts.Block, query string) bool {
 }
 
 func blockMatches(block contracts.Block, query string) bool {
-	return strings.Contains(strings.ToLower(block.Text), query)
+	return block.Kind != "reasoning" && strings.Contains(strings.ToLower(block.Text), query)
 }

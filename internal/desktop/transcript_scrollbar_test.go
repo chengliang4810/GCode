@@ -21,8 +21,8 @@ func TestTranscriptScrollbarTracksConversationPaneEdge(t *testing.T) {
 			{"wide", 1800, true},
 		} {
 			t.Run(fmt.Sprintf("%s/dark=%v", scene.name, dark), func(t *testing.T) {
-				a := testApp(t, "transcript")
-				a.selectSession("chat-0")
+				a := testApp(t)
+				a.selectSession(a.state.Sessions[0].ID)
 				a.right, a.files = false, false
 				a.expanded["session-info-user"], a.expanded["session-info"] = true, scene.info
 				a.state.Settings.Appearance.ReduceMotion = true

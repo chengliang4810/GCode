@@ -11,7 +11,7 @@ import (
 )
 
 func TestUsageChartModelName(t *testing.T) {
-	app := testApp(t, "default")
+	app := testApp(t)
 	app.state.Settings.General.Language = "zh-CN"
 	app.state.Providers = []contracts.Provider{
 		{ID: "provider-one", Name: "自定义供应商"},
@@ -47,7 +47,7 @@ func TestUsageChartsDisplayProviderAndModel(t *testing.T) {
 		for _, dark := range []bool{false, true} {
 			for _, width := range []int{900, 1320} {
 				t.Run(fmt.Sprintf("%s-%d-dark=%v", language, width, dark), func(t *testing.T) {
-					app := testApp(t, "default")
+					app := testApp(t)
 					app.state.Settings.General.Language = language
 					tokens := app.t("Tokens")
 					app.state.Settings.Appearance.Mode = "Light"
@@ -103,7 +103,7 @@ func TestUsageChartsDisplayProviderAndModel(t *testing.T) {
 }
 
 func TestUsageChartSeriesUseOneAccentAndNeutralSteps(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	ui.NewTester(a.View, 1320, 880)
 	seen := map[[4]uint8]bool{}
 	for i := 0; i < 6; i++ {

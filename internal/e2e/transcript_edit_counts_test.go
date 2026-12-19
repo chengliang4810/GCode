@@ -36,8 +36,8 @@ func TestDesktopLocalTranscriptEditLineCounts(t *testing.T) {
 			var requests atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls := []model.Call{
-					{ID: "edit-lines", Name: "Edit", Arguments: fmt.Sprintf(`{"file_path":%q,"old_string":"original\n","new_string":%q}`, filename, content)},
-					{ID: "write-lines", Name: "Write", Arguments: `{"file_path":"new_file.go","content":"first\nsecond\n"}`},
+					{ID: "edit-lines", Name: "edit", Arguments: fmt.Sprintf(`{"path":%q,"edits":[{"oldText":"original\n","newText":%q}]}`, filename, content)},
+					{ID: "write-lines", Name: "write", Arguments: `{"path":"new_file.go","content":"first\nsecond\n"}`},
 				}
 				index := int(requests.Add(1)) - 1
 				delta, finish := map[string]any{"content": "Line count fixture complete."}, "stop"
@@ -56,13 +56,13 @@ func TestDesktopLocalTranscriptEditLineCounts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				_ = store.Close()
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = core.Close() })
-			settings := fixtureSettings(t, core)
+			settings := executionSettings(t, core)
 			settings.Appearance.ReduceMotion = true
 			settings.General.ThreadNamingModel = "first-message"
 			provider := model.Provider{ID: "fixture", Name: "Fixture", Protocol: model.Chat,

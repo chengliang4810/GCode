@@ -1,16 +1,13 @@
 package desktop
 
 import (
-	"maps"
 	"math"
-	"runtime"
 	"slices"
 	"strings"
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
-	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -54,16 +51,12 @@ func (a *composerController) effortPanelShortcuts(panel ui.Element) {
 type reasoningChoiceState struct {
 	levels      []string
 	selected    int
-	option      contracts.ModelOption
 	unavailable string
 }
 
 func (e reasoningChoiceState) label() string {
 	if e.unavailable != "" {
 		return e.unavailable
-	}
-	if e.option.ID != "" {
-		return modelOptionChoiceLabel(e.option, e.levels[e.selected])
 	}
 	return e.levels[e.selected]
 }
@@ -75,17 +68,8 @@ func (a *composerController) reasoningChoice() reasoningChoiceState {
 	model := a.selectedModel()
 	effort := reasoningChoiceState{levels: model.ReasoningLevels}
 	value := a.reasoning
-	if len(effort.levels) == 0 {
-		for _, option := range model.Options {
-			if (option.ID == "effort" || option.ID == "reasoning" || option.ID == "reasoning_effort") && len(option.Choices) > 1 {
-				effort.levels, effort.option = option.Choices, option
-				value = a.modelOptionValue(model, option)
-				break
-			}
-		}
-	}
 	effort.selected = max(0, slices.Index(effort.levels, value))
-	if a.state.Runtime != nil && value != "" && !slices.Contains(effort.levels, value) {
+	if value != "" && !slices.Contains(effort.levels, value) {
 		effort.unavailable = a.t("Unavailable") + ": " + value
 	}
 	return effort
@@ -96,77 +80,9 @@ func (a *composerController) pickReasoningChoice(effort reasoningChoiceState, in
 		return
 	}
 	a.effortValue = float64(index)
-	if effort.option.ID != "" {
-		a.pickModelOption(a.selectedModel(), effort.option, effort.levels[index])
-		return
-	}
 	a.reasoning = effort.levels[index]
 	a.refreshModelRows()
 	a.modelChanged()
-}
-
-func (a *composerController) modelOptionValue(model contracts.Model, option contracts.ModelOption) string {
-	if value := a.state.Settings.ModelPicker.Options[model.ID+"/"+option.ID]; value != "" {
-		return value
-	}
-	return option.DefaultChoice
-}
-
-func modelOptionChoiceLabel(option contracts.ModelOption, id string) string {
-	if label := option.ChoiceLabels[id]; label != "" {
-		return label
-	}
-	return id
-}
-
-func (a *composerController) pickModelOption(model contracts.Model, option contracts.ModelOption, choice string) {
-	key := model.ID + "/" + option.ID
-	values := maps.Clone(a.state.Settings.ModelPicker.Options)
-	if choice == option.DefaultChoice {
-		delete(values, key)
-	} else {
-		if values == nil {
-			values = make(map[string]string)
-		}
-		values[key] = choice
-	}
-	a.state.Settings.ModelPicker.Options = values
-	a.refreshModelRows()
-	a.saveSettings()
-}
-
-// Fast mode follows pickers.rs::fast_mode_values, including Cursor's
-// default-on boolean option and tier/speed options that offer "fast".
-func fastModeValues(option contracts.ModelOption) (on, off string) {
-	switch {
-	case (option.ID == "fastMode" || option.ID == "fast_mode") && slices.Contains(option.Choices, "on"):
-		on = "on"
-	case option.ID == "fast" && slices.Contains(option.Choices, "true"):
-		on = "true"
-	case slices.Contains(option.Choices, "fast"):
-		on = "fast"
-	default:
-		return "", ""
-	}
-	if option.DefaultChoice != on && slices.Contains(option.Choices, option.DefaultChoice) {
-		return on, option.DefaultChoice
-	}
-	for _, choice := range option.Choices {
-		if choice != on {
-			return on, choice
-		}
-	}
-	return "", ""
-}
-
-func (a *composerController) fastModelOption(model contracts.Model) (option contracts.ModelOption, on, off string, fast bool) {
-	for _, option := range model.Options {
-		on, off := fastModeValues(option)
-		if on != "" {
-			return option, on, off, a.modelOptionValue(model, option) == on
-		}
-	}
-	return contracts.ModelOption{}, "", "", false
 }
 
 // effortPalette is the device-local reasoning-slider preset resolved against
@@ -246,9 +162,6 @@ func (a *composerController) modelPopover(anchor ui.Element, observePanel ...fun
 			a.refreshModelRows()
 			a.modelSearch.requestFocus()
 		})
-		if a.picker == nil {
-			a.modelOptionsShortcuts(panel)
-		}
 		type geometry struct {
 			budget, providerWidth, modelWidth, width, translate float32
 			modelsOnLeft                                        bool
@@ -366,61 +279,6 @@ func (a *composerController) reasoningPopover(anchor ui.Element) {
 			})
 		})
 	}, ui.Placement{Side: side, Align: s.End, Offset: 6, EdgeMargin: composerSelectorInset})
-}
-
-func (a *composerController) modelOptionsPanel() {
-	model := a.selectedModel()
-	effort := a.reasoningChoice()
-	fastOption, fastOn, fastOff, fast := a.fastModelOption(model)
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if fastOption.ID != "" {
-		value := ui.NewSignal(fast)
-		revision, _ := a.modelListSignals()
-		ui.Watch(revision.Get, func(_, _ uint64) {
-			value.Set(a.modelOptionValue(model, fastOption) == fastOn)
-		})
-		ui.Row().Style(s.Height(32), s.Width(s.Fill), s.Padding(0, 8), s.Justify(s.End)).Children(func() {
-			const size float32 = 28
-			button := ui.ToggleBase(value).Style(s.Width(size), s.Height(size), s.Radius(size/2), s.Align(s.Center), s.Justify(s.Center),
-				s.Hover(s.Background(a.palette.Hover)), s.TextColor(func() s.Color {
-					if value.Get() {
-						return a.palette.Accent
-					}
-					return a.palette.Muted
-				})).Role(ui.RoleButton).Label(tr(a.controlLabel("Fast mode"))).Tooltip(func() string {
-				if value.Get() {
-					return tr("Fast mode on — turn it off")
-				}
-				return tr("Fast mode off — turn it on")
-			})
-			button.Children(func() {
-				ui.Show(value.Get, func() { icon("fast-tier-bold", 15) }, func() { icon("fast-tier", 15) })
-			}).OnChange(func() {
-				choice := fastOff
-				if value.Peek() {
-					choice = fastOn
-				}
-				a.pickModelOption(model, fastOption, choice)
-			})
-		})
-	}
-
-	a.modelOptionRows(model, fastOption.ID, effort.option.ID)
-}
-
-func (a *composerController) modelOptionsShortcuts(panel ui.Element) {
-	panel.OnShortcut(0, ui.KeyF, func() {
-		model := a.selectedModel()
-		fastOption, fastOn, fastOff, fast := a.fastModelOption(model)
-		if fastOption.ID == "" {
-			return
-		}
-		choice := fastOn
-		if fast {
-			choice = fastOff
-		}
-		a.pickModelOption(model, fastOption, choice)
-	})
 }
 
 func (a *composerController) effortPanel() {
@@ -629,86 +487,6 @@ func (a *composerController) reasoningSliderMaterial(paint effortSliderPaint) {
 	})
 }
 
-// modelOptionPixelSnap limits the measured Windows typography adaptation to
-// 1x displays. Unattached test views use the Tester's 1x layout coordinates.
-func (a *composerController) modelOptionPixelSnap() bool {
-	return runtime.GOOS == "windows" && (a.win == nil || mygo.Screen.DisplayMatching(a.win.Bounds()).ScaleFactor == 1)
-}
-
-func modelOptionText(text string, fontSize, rowHeight float32, pixelSnap bool) ui.Element {
-	element := ui.Text(tr(text)).Style(s.FontSize(fontSize), s.SingleLine(true))
-	if pixelSnap {
-		// GPUI's default phi line height is pixel-snapped before flex layout.
-		lineHeight := float32(math.Ceil(float64(fontSize*1.618034) - .5))
-		// At 1x, with integer row origins and nonnegative centered text,
-		// rounding the absolute boundary half toward zero equals this floor.
-		// Fractional origins/transforms and other DPI scales are not covered.
-		top := float32(math.Floor(float64((rowHeight - lineHeight) / 2)))
-		// TODO(mygo 1.0): .Top is an attribute now: put s.Top(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .AlignSelf is an attribute now: put s.AlignSelf(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .FixedLineHeight is an attribute now: put s.FixedLineHeight(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-		element.Style(s.Height(lineHeight), s.FixedLineHeight(lineHeight), s.AlignSelf(s.Start), s.Top(top))
-	}
-	return element
-}
-
-func (a *composerController) modelOptionRows(model contracts.Model, hidden ...string) {
-	c := ui.Current()
-	options := slices.DeleteFunc(slices.Clone(model.Options), func(option contracts.ModelOption) bool { return slices.Contains(hidden, option.ID) })
-	if len(options) == 0 {
-		return
-	}
-	height := float32(30)
-
-	pixelSnap := a.modelOptionPixelSnap()
-	fontSize := design.TextSize(design.TextBase)
-	ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(170), s.Gap(2), s.Padding(4, 0, 4, 0)).Children(func() {
-		for _, option := range options {
-			option := option
-			revision, _ := a.modelListSignals()
-			value := func() string { revision.Get(); return a.modelOptionValue(model, option) }
-			row := ui.ButtonBase().Key("model-option:"+model.ID+"/"+option.ID).
-				Style(s.Height(height), s.Width(s.Fill), s.Padding(0, 8), s.Radius(7), s.Align(s.Center), s.Justify(s.Start), s.Gap(10),
-					s.Hover(s.Background(modelSelectionColor(a.modelPopupPalette())))).Label(a.controlLabel(option.Label))
-			row.Menu(func(menu *ui.Menu) {
-				for _, choice := range option.Choices {
-					menu.Item(tr(modelOptionChoiceLabel(option, choice))).Checked(value() == choice).OnClick(func() {
-						a.pickModelOption(model, option, choice)
-					})
-				}
-			}).Children(func() {
-				// TODO(mygo 1.0): .TextColor(a.palette.Text.Alpha(.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				modelOptionText(option.Label, fontSize, height, pixelSnap).Style(s.TextColor(a.palette.Text.Alpha(.9)), s.Grow(1), s.MinWidth(0))
-				label := func() string {
-					a.transcriptUpdates().Get()
-					chosen := value()
-					current := a.selectedModel()
-					if current.ID == model.ID {
-						for _, updated := range current.Options {
-							if updated.ID == option.ID {
-								return modelOptionChoiceLabel(updated, chosen)
-							}
-						}
-					}
-					return modelOptionChoiceLabel(option, chosen)
-				}
-				ui.DynamicOn(label, func(label string) {
-					label = tr(label)
-					valueText := modelOptionText(label, fontSize, height, pixelSnap).Style(s.TextColor(a.palette.Muted), s.MaxWidth(100), s.MinWidth(0))
-					if pixelSnap {
-						valueText.Style(s.Width(func() float32 {
-							advance := c.ShapeText(label, s.Of(s.Font(c.Theme().Font), s.FontSize(fontSize), s.FontWeight(500), s.FontFeatures("kern=0")), 0).Width
-							return min(100, float32(math.Ceil(float64(advance))))
-						}))
-					}
-				})
-				ui.Box().Style(s.Width(12), s.Height(12), s.TextColor(a.palette.Muted)).Children(func() { icon("alt-arrow-right", 12) })
-			})
-		}
-	})
-}
-
 func (a *composerController) modelListSignals() (*ui.Signal[uint64], *ui.Signal[uint64]) {
 	if a.modelRowsRevision == nil {
 		a.modelRowsRevision = ui.NewSignal(uint64(0))
@@ -755,7 +533,7 @@ func (a *composerController) activateModelRow(rows []modelRow, index int) {
 		a.chooseSettingsModel(rows[index].model.ID)
 		return
 	}
-	if a.state.Runtime != nil && a.modelID != rows[index].model.ID {
+	if a.modelID != rows[index].model.ID {
 		a.reasoning = ""
 	}
 	a.modelID = rows[index].model.ID
@@ -817,9 +595,6 @@ func (a *composerController) modelListCards(budget, providerWidth, modelWidth fl
 		total := float32(max(1, min(7, len(rows))))*36 + 8
 		if a.modelSearchVisible() {
 			total += 40
-		}
-		if a.hasModelOptions() {
-			total += 120
 		}
 		if a.picker == nil && a.modelCatalogReplacesList() {
 			total = 180
@@ -921,13 +696,6 @@ func (a *composerController) modelListCards(budget, providerWidth, modelWidth fl
 		surface.Children(func() {
 			if a.picker == nil && a.modelCatalogState(max(float32(0), height()-10)) {
 				return
-			}
-			if a.hasModelOptions() {
-				defer func() {
-					// TODO(mygo 1.0): .MaxHeight(min(float32(120), height*.4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .BorderColor(palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.ScrollView().Style(s.NoShrink(true), s.Width(s.Fill), s.MaxHeight(func() float32 { return min(120, height()*.4) }), s.BorderColor(palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() { a.modelOptionsPanel() })
-				}()
 			}
 			searchVisible := func() bool { revision.Get(); return a.modelSearchVisible() }
 			ui.Show(searchVisible, a.modelSearchInput)
@@ -1032,19 +800,6 @@ func (a *composerController) modelSearchVisible() bool {
 		}
 	}
 	return a.modelSearchOpen || count > 7
-}
-
-func (a *composerController) hasModelOptions() bool {
-	if a.picker != nil {
-		return false
-	}
-	effort := a.reasoningChoice()
-	for _, option := range a.selectedModel().Options {
-		if option.ID != effort.option.ID {
-			return true
-		}
-	}
-	return false
 }
 
 func (a *composerController) modelSearchInput() {
@@ -1197,9 +952,5 @@ func (a *composerController) browseModelProvider(id string) {
 func (a *composerController) openModelSettings() {
 	a.setModelMenu(false)
 	a.setEffortMenu(false)
-	if a.state.Runtime == nil {
-		a.navigate("settings/Providers")
-		return
-	}
 	a.navigate("settings/Model settings")
 }

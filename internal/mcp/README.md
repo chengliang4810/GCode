@@ -1,93 +1,27 @@
-# MCP client integration
+# MCP
 
-`Config.Transport` accepts `stdio`, `http`, `streamable-http`, or `sse`.
-The empty transport selects stdio for a command and Streamable HTTP for a URL.
-`Config.Plugin` is the owning plugin name. Configuration is copied at connection
-creation; caller-owned maps and slices are never retained.
-Private `Config.ProcessEnv` contains nonsecret host defaults for stdio child
-processes, such as scratch directories. These values are not credential redaction
-inputs and are omitted from JSON. Explicit `Config.Env` overrides them. Env/header/query values are private when
-their names identify credentials (token, secret, password, API/access/private key,
-authorization, cookie, credential, or exact key/auth); value length is irrelevant.
-Other values remain usable data. Nonstandard secret fields use `SensitiveValues`.
-Only authentication headers have their scheme stripped to redact the token too.
+宿主从配置目录的 `mcp.json` 加载全局服务。仅当 `trustedProjects` 包含当前工作目录的绝对路径时，宿主才读取工作目录下的 `.gcode/mcp.json`。项目同名服务替换全局定义。仅含启停和可见性选项的同名条目沿用全局连接配置。
 
-`Connect` / `ConnectWithOptions` negotiate a handshake revision, offering
-`2025-11-25` and accepting `2025-06-18`, `2025-03-26`, and `2024-11-05` as well.
-`Options.ProtocolVersion="auto"` probes `server/discover` with `2026-07-28`
-metadata before choosing an era, using the connection handshake deadline so
-cold-start timeouts cannot be mistaken for unsupported discovery. An explicit `ModernProtocolVersion` requires
-that modern protocol and never silently sends `initialize`. A modern request
-has the per-request `_meta`, `Mcp-Method`, `Mcp-Name`, and supported schema
-`x-mcp-header` mirrors. New protocol revisions are not guessed from date strings.
+```json
+{
+  "mcpServers": {
+    "local": {
+      "command": "example-mcp",
+      "args": ["--stdio"],
+      "exposure": "deferred",
+      "toolExposure": { "list_*": "direct", "delete_*": "hidden" }
+    },
+    "remote": {
+      "url": "https://example.org/mcp",
+      "headers": { "Authorization": "Bearer ${EXAMPLE_TOKEN}" },
+      "enabled": false
+    }
+  }
+}
+```
 
-Tool names are `mcp__<server>__<tool>` or
-`mcp__plugin_<plugin>_<server>__<tool>`. Invalid characters become underscores;
-normalization collisions return an explicit error. Claude-qualified names use
-a 128-character namespace limit; discovery skips an overlong tool while keeping
-its server's other tools, records `ToolDiagnostics()`, and emits
-`gcode/tool_rejected`. The engine additionally excludes names over 64 for Chat
-Completions and tells the worker which tools were excluded. Messages and
-Responses retain names up to 128; the current Responses reference explicitly
-documents 128 for namespace functions but does not state a separate flat-function
-maximum. No truncated/hash names or `mcp_` aliases are installed.
-
-`RemoteTool.Execute` returns text and validated image blocks to the existing
-model adapter. `ToolOutput.Data` is a typed `CallResult` retaining all content
-blocks, structured content, annotations and result extensions. Audio and binary
-resources are retained and identified in text; they are not claimed to have
-been heard or decoded by a text/image-only model adapter. Configured credentials,
-injected bearer tokens, URI query secrets and credential CLI flags are scrubbed
-at the MCP boundary. Credential-bearing binary content is rejected rather than
-silently corrupting an image.
-
-Resources and prompts have explicit public APIs: `Resources`,
-`ResourceTemplates`, `ReadResource`, `Prompts`, `GetPrompt`. They send MCP RPCs,
-never dereference a server resource URI as a local file or arbitrary web URL.
-Pagination is bounded and cursor cycles are rejected.
-
-Observe `Notifications()`, `DroppedNotifications()`, and `Done()`; refresh the
-full cached projection after overflow or reconnect. Handshake stdio/HTTP+SSE
-already have an open reader. For an independent HTTP notification stream the
-owner runs `ListenNotifications(ctx, filter)` in a goroutine it owns. It uses a
-GET stream in handshake mode and `subscriptions/listen` in modern mode. Modern
-resource subscriptions use the listen filter. No notification replay or silent
-reconnect is claimed. `Close` cancels owned work, terminates its session/process,
-closes owned HTTP connections and the notification channel.
-
-`AuthRequiredError` is discoverable with `errors.As`; `AuthChallenge` exposes the
-resource metadata URL, scopes and HTTP status without an access token.
-`Options.TokenProvider` supplies a token on a 401 challenge and can use the
-owner's protected credential store. There is only one authorization retry per
-HTTP request. Redirects never forward configured credentials to another origin.
-
-The user-driven OAuth APIs are `DiscoverAuthorization`, `NewOAuthFlow`,
-`OAuthFlow.Complete`, `OAuthFlow.Refresh`, `RegisterOAuthClient`, and
-`NewRegisteredOAuthFlow`. They support protected-resource discovery,
-OAuth/OIDC issuer discovery, PKCE S256, state/issuer/resource binding, native
-public-client registration when explicitly requested, and preregistered/CIMD
-client IDs. Token diagnostic/JSON methods omit credentials; the owner persists
-token fields explicitly. The owner provides the browser and callback listener;
-connecting does not register a client or launch an authorization flow.
-
-Client capabilities are deliberately empty. Sampling, roots, elicitation, MRTR
-input completion, task extensions, output-schema validation and arbitrary JSON
-Schema dialect validation are not advertised or claimed. Server requests for
-unadvertised capabilities receive an explicit unsupported-capability response;
-modern input-required results return an error instead of fabricated success.
-
-Local tests exercise actual stdio subprocesses and loopback HTTP/SSE/OAuth
-fixtures. They do not install a marketplace plugin, contact its external server,
-use a real provider/account, or establish a marketplace-wide availability rate.
-
-Primary protocol references inspected on 2026-10-30:
-
-- https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning
-- https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http
-- https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization
-- https://modelcontextprotocol.io/specification/2026-07-28/server/discover
-- https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle
-
-Name behavior was checked against the read-only local Claude reference's MCP
-normalization and naming utilities. This package is independently implemented;
-reference code and external SDK source are not copied or added as dependencies.
+- 本机进程使用 `stdio`，远程服务使用 Streamable HTTP。设置页保存时将环境变量和请求头单独写入 `mcp-credentials.json`，只在界面展示键名。环境变量与请求头支持 `${NAME}` 和完整的 `!command` 值。后者会在宿主执行命令。
+- `enabled: false` 停止连接。工具默认由 `tool_search` 检索，检索命中的工具从下一次模型请求起可用。`direct` 直接提供工具，`hidden` 隐藏工具。来自 Pi 的 `codemode` 工具通过同一检索入口加载。单个工具的 `toolExposure` 优先。
+- 工具名采用 `mcp__服务名__工具名`，统一小写，特殊字符替换为下划线。同一服务的工具规范化后重名时，追加原始工具名的摘要。Chat Completions 长度上限为 64，其他协议为 128。跳过过长名称时保留同服务其余工具。
+- 宿主按会话复用连接。自动协商先发送 `initialize`，被拒绝后尝试 `server/discover`。指定 `protocol: "2026-07-28"` 可直接使用无状态协议。工具调用失败后由调用方决定后续操作。
+- 服务声明资源能力时，宿主提供 `list_mcp_resources`、`list_mcp_resource_templates` 和 `read_mcp_resource`。资源 URI 由原服务解析。文本和图片直接返回模型，其他二进制内容保存到宿主临时目录。

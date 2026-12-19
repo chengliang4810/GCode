@@ -45,7 +45,7 @@ func TestDesktopLocalSideChat(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -135,7 +135,7 @@ func TestDesktopLocalSideChat(t *testing.T) {
 			app.act("side-chat-launcher", "press", "")
 			var child string
 			readSnapshot := func() (contracts.Snapshot, error) {
-				return readFixtureSnapshot(data)
+				return readCommittedSnapshot(data)
 			}
 			app.await("independent side chat persisted with empty visible history", func() error {
 				current, err := readSnapshot()

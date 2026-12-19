@@ -13,12 +13,13 @@ import (
 // without a name still reads as a terminal, while a terminal the host no
 // longer holds reads as missing.
 func TestEmptyTerminalTitleIsNotMissing(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	projectID := a.projectID
 	a.sidebar, a.right, a.files = false, false, false
-	a.selectSession("chat-0")
+	a.selectSession(a.state.Sessions[0].ID)
 	next := contracts.CloneSnapshot(a.state)
 	next.Settings.General.Language = "en"
-	next.Terminals = []contracts.Terminal{{ID: "terminal-1", ProjectID: "fieldnotes", Title: "", Columns: 80, Rows: 24, Status: "idle"}}
+	next.Terminals = []contracts.Terminal{{ID: "terminal-1", ProjectID: projectID, Title: "", Columns: 80, Rows: 24, Status: "idle"}}
 	next.Revision++
 	a.apply(next)
 	tt := ui.NewTester(a.View, 1600, 900)
@@ -46,12 +47,13 @@ func TestEmptyTerminalTitleIsNotMissing(t *testing.T) {
 // Rebuilding leaf workspaces for a new window keeps every leaf's tabs and
 // active surface, attaching fresh workbench states to the window's service.
 func TestRebuildLeafWorkspacesReopensEveryLeaf(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	terminalID := addDesktopTerminal(t, a)
 	a.sidebar, a.right, a.files = false, false, false
-	a.selectSession("chat-0")
+	a.selectSession(a.state.Sessions[0].ID)
 	tt := ui.NewTester(a.View, 1900, 900)
 	tt.Frame()
-	terminalLeaf, ok := a.openTerminalPane(a.paneRegion().active, worklayout.SideRight, "terminal-1")
+	terminalLeaf, ok := a.openTerminalPane(a.paneRegion().active, worklayout.SideRight, terminalID)
 	if !ok {
 		t.Fatal("terminal leaf did not open")
 	}
@@ -87,9 +89,10 @@ func TestRebuildLeafWorkspacesReopensEveryLeaf(t *testing.T) {
 // Switching a workspace leaf's active tab persists the saved layout's active
 // tab index once the click is handled (sections 5 and 9).
 func TestWorkspaceLeafTabClickPersistsActiveTab(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	projectID := a.projectID
 	a.sidebar, a.right, a.files = false, false, false
-	a.selectSession("chat-0")
+	a.selectSession(a.state.Sessions[0].ID)
 	tt := ui.NewTester(a.View, 1900, 900)
 	tt.Frame()
 	leaf, ok := a.openWorkspacePane(a.paneRegion().active, worklayout.SideRight, workbench.TabRef{Kind: "files", ID: "files"})
@@ -108,7 +111,7 @@ func TestWorkspaceLeafTabClickPersistsActiveTab(t *testing.T) {
 	if _, active := a.leafWorkspaces[leaf].Tabs(); active != 1 {
 		t.Fatalf("clicking the Changes tab left active tab %d, want 1", active)
 	}
-	saved, ok := a.state.Settings.WorkspaceLayouts["fieldnotes"]
+	saved, ok := a.state.Settings.WorkspaceLayouts[projectID]
 	if !ok {
 		t.Fatal("saved layout missing")
 	}

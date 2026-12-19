@@ -6,7 +6,7 @@ import (
 	"gcode/internal/contracts"
 )
 
-// persistedSnapshot contains owned settings and identities, never refreshable
+// persistedSnapshot contains identities, never refreshable
 // file trees or conversation bodies. Conversation records commit separately.
 // Large statistics projections live in engine-statistics.json.
 type persistedSnapshot struct {
@@ -15,14 +15,13 @@ type persistedSnapshot struct {
 	SchemaVersion   int                       `json:"schemaVersion"`
 	Revision        uint64                    `json:"revision"`
 	LocalDeviceName string                    `json:"localDeviceName,omitempty"`
-	User            contracts.User            `json:"user"`
 	Projects        []contracts.Project       `json:"projects"`
 	Sessions        []contracts.Session       `json:"sessions"`
 	SessionGroups   []contracts.SessionGroup  `json:"sessionGroups,omitempty"`
-	Settings        contracts.Settings        `json:"settings"`
-	Runs            []contracts.Run           `json:"runs"`
-	Terminals       []contracts.Terminal      `json:"terminals"`
-	Attachments     []contracts.Attachment    `json:"attachments"`
+
+	Runs        []contracts.Run        `json:"runs"`
+	Terminals   []contracts.Terminal   `json:"terminals"`
+	Attachments []contracts.Attachment `json:"attachments"`
 }
 
 func persistenceIndex(snapshot contracts.Snapshot) persistedSnapshot {
@@ -30,7 +29,6 @@ func persistenceIndex(snapshot contracts.Snapshot) persistedSnapshot {
 	for i := range sessions {
 		sessions[i].StorageError = ""
 		sessions[i].ModelRetry = nil
-		sessions[i].Goal = nil
 	}
 	projects := slices.Clone(snapshot.Projects)
 	for i := range projects {
@@ -54,8 +52,8 @@ func persistenceIndex(snapshot contracts.Snapshot) persistedSnapshot {
 		LocalDeviceName: localDeviceName,
 		Automations:     snapshot.Automations, AutomationRuns: snapshot.AutomationRuns,
 		SchemaVersion: snapshot.SchemaVersion, Revision: snapshot.Revision,
-		User: snapshot.User, Projects: projects, Sessions: sessions,
-		SessionGroups: snapshot.SessionGroups, Settings: snapshot.Settings, Runs: runs,
+		Projects: projects, Sessions: sessions,
+		SessionGroups: snapshot.SessionGroups, Runs: runs,
 		Terminals: snapshot.Terminals, Attachments: snapshot.Attachments,
 	}
 }
@@ -71,8 +69,6 @@ func (disk persistedSnapshot) restore(defaults contracts.Snapshot) contracts.Sna
 	}
 	defaults.Automations, defaults.AutomationRuns = disk.Automations, disk.AutomationRuns
 	defaults.SchemaVersion, defaults.Revision = disk.SchemaVersion, disk.Revision
-	defaults.User, defaults.Settings = disk.User, disk.Settings
-	defaults.Settings.Normalize()
 	defaults.Projects, defaults.Sessions = disk.Projects, disk.Sessions
 	defaults.SessionGroups = disk.SessionGroups
 	defaults.Terminals = disk.Terminals

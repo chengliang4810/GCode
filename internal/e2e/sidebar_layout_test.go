@@ -35,7 +35,7 @@ func TestDesktopLocalProjectNewConversation(t *testing.T) {
 				if len(request.Messages) > 0 && request.Messages[len(request.Messages)-1].Role == "tool" {
 					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Project file read.\"},\"finish_reason\":\"stop\"}]}\n\n")
 				} else {
-					fmt.Fprint(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"project-read","function":{"name":"Read","arguments":"{\"file_path\":\"marker.txt\"}"}}]},"finish_reason":"tool_calls"}]}`+"\n\n")
+					fmt.Fprint(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"project-read","function":{"name":"read","arguments":"{\"path\":\"marker.txt\"}"}}]},"finish_reason":"tool_calls"}]}`+"\n\n")
 				}
 				fmt.Fprint(w, "data: [DONE]\n\n")
 			}))
@@ -45,12 +45,12 @@ func TestDesktopLocalProjectNewConversation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer core.Close()
-			settings := fixtureSettings(t, core)
+			settings := executionSettings(t, core)
 			settings.SidebarWidth = 350
 			if appearance == "dark" {
 				settings.SidebarWidth, settings.Appearance.FontSize = 264, 20
@@ -248,7 +248,7 @@ func TestDesktopLocalProjectNewConversation(t *testing.T) {
 			app.act("send", "press", "")
 			var createdID string
 			app.await("new conversation reads the target project's real file", func() error {
-				current, err := readFixtureSnapshot(data)
+				current, err := readCommittedSnapshot(data)
 				if err != nil {
 					return err
 				}
@@ -261,7 +261,7 @@ func TestDesktopLocalProjectNewConversation(t *testing.T) {
 					}
 					for _, message := range current.Messages[session.ID] {
 						for _, block := range message.Blocks {
-							if block.Tool != nil && block.Tool.Name == "Read" && !block.Tool.IsError && strings.Contains(block.Tool.Output, "target-project") {
+							if block.Tool != nil && block.Tool.Name == "read" && !block.Tool.IsError && strings.Contains(block.Tool.Output, "target-project") {
 								createdID = session.ID
 								return nil
 							}
@@ -292,13 +292,13 @@ func TestDesktopLocalSidebarLayout(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				_ = store.Close()
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = core.Close() })
-			settings := fixtureSettings(t, core)
+			settings := executionSettings(t, core)
 			settings.SidebarWidth = 350
 			settings.Appearance.FontSize = 14
 			if appearance == "dark" {

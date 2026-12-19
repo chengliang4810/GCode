@@ -55,7 +55,7 @@ func testDesktopSameNameProviderSwitch(t *testing.T, appearance string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := openExecutionFixture(t, engine.Options{Storage: store})
+	core, err := openExecutionCore(t, engine.Options{Storage: store})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func testDesktopSameNameProviderSwitch(t *testing.T, appearance string) {
 		if _, err := tree.findKey("model-list-menu"); err == nil {
 			return fmt.Errorf("model picker remains open after single click")
 		}
-		state, err := readFixtureSnapshot(data)
+		state, err := readCommittedSnapshot(data)
 		if err != nil {
 			return err
 		}

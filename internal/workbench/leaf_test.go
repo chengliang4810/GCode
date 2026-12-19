@@ -8,12 +8,11 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
-	"gcode/internal/mock"
 )
 
 // leafState is a second workbench on the same backend snapshot, the way a
 // workspace leaf gets its own State.
-func leafState(t *testing.T, backend *mock.Server, snapshot contracts.Snapshot, host string) *State {
+func leafState(t *testing.T, backend contracts.Service, snapshot contracts.Snapshot, host string) *State {
 	t.Helper()
 	state := New(nil, backend)
 	state.Host = host

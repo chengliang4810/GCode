@@ -46,7 +46,7 @@ func TestReadSessionRequiresReferenceAndPagesOlderMessages(t *testing.T) {
 		t.Fatalf("unexpected latest page: %+v", page)
 	}
 	olderArgs := fmt.Sprintf(`{"sessionId":"target","cursor":%q}`, page.NextCursor)
-	olderCall := toolPresentation(model.Call{Name: "ReadSession", Arguments: olderArgs}, "", time.Time{})
+	olderCall := toolPresentation(model.Call{Name: "read_session", Arguments: olderArgs}, "", time.Time{})
 	if olderCall.SessionReadPage != 2 {
 		t.Fatalf("older page activity number = %d, want 2", olderCall.SessionReadPage)
 	}
@@ -110,11 +110,11 @@ func TestReadSessionModelGetsMetadataBeforeItRequestsHistory(t *testing.T) {
 		directory, _ := json.Marshal("host working directory=" + strconv.Quote(target.CWD))
 		if !strings.Contains(string(body), target.ID) || !strings.Contains(string(body), target.Title) ||
 			!strings.Contains(string(body), string(directory[1:len(directory)-1])) ||
-			!strings.Contains(string(body), "ReadSession") {
+			!strings.Contains(string(body), "read_session") {
 			t.Error("initial request lacks session metadata or ReadSession")
 		}
 		goalResponse(w, model.Chat, "", &model.Call{
-			ID: "read-linked", Name: "ReadSession", Arguments: fmt.Sprintf(`{"sessionId":%q}`, target.ID),
+			ID: "read-linked", Name: "read_session", Arguments: fmt.Sprintf(`{"sessionId":%q}`, target.ID),
 		}, true)
 	}))
 	core.mu.Lock()
@@ -136,7 +136,7 @@ func TestReadSessionModelGetsMetadataBeforeItRequestsHistory(t *testing.T) {
 	foundTool, foundReply := false, false
 	for _, message := range snapshot.Messages[source.ID] {
 		for _, block := range message.Blocks {
-			if block.Tool != nil && block.Tool.Name == "ReadSession" {
+			if block.Tool != nil && block.Tool.Name == "read_session" {
 				foundTool = true
 				if block.Tool.SessionReadPage != 1 {
 					t.Errorf("initial activity page = %d, want 1", block.Tool.SessionReadPage)

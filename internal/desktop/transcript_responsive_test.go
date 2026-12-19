@@ -22,7 +22,7 @@ func TestDesktopThemeAppliesSystemTextScaleAfterAppFont(t *testing.T) {
 		{name: "large-app-font", scale: 1.5, base: 20, factor: 1.5},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
 			a.state.Settings.Appearance.FontSize = float64(test.base)
 			var got float32
 			ui.NewTesterWith(func() {
@@ -41,7 +41,7 @@ func TestDesktopThemeAppliesSystemTextScaleAfterAppFont(t *testing.T) {
 func TestTranscriptActivityRowsGrowForLargeInterfaceText(t *testing.T) {
 	for _, fontSize := range []float32{14, 20, 28} {
 		t.Run(fmt.Sprint(fontSize), func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
 			a.palette = design.Palette("gcode", false)
 			tool := contracts.ToolCall{Kind: contracts.ToolReadFile, Path: "a-long-file-name.md", Status: "completed", ReadLines: 12}
 			block := contracts.Block{ID: "scaled-read", Kind: "tool", Tool: &tool}

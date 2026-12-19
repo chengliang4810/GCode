@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"image"
 	"image/png"
@@ -13,40 +12,39 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-type mediaReadService struct {
-	contracts.Service
-	reads []string
-	data  []byte
-}
-
-func (s *mediaReadService) ReadResource(_ context.Context, ref string) ([]byte, error) {
-	s.reads = append(s.reads, ref)
-	return s.data, nil
+func importImages(t *testing.T, a *App, n int) []contracts.Attachment {
+	t.Helper()
+	var images []contracts.Attachment
+	importer := a.service.(contracts.AttachmentImporter)
+	for i := range n {
+		var encoded bytes.Buffer
+		if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 4+i, 4))); err != nil {
+			t.Fatal(err)
+		}
+		items, err := importer.ImportAttachments(t.Context(), contracts.AttachmentImportRequest{SessionID: a.state.Sessions[0].ID, Clipboard: &contracts.ClipboardAttachment{Name: fmt.Sprintf("image-%d.png", i), Data: encoded.Bytes()}})
+		if err != nil || len(items) != 1 {
+			t.Fatalf("image import %d: %v %+v", i, err, items)
+		}
+		images = append(images, items[0])
+	}
+	return images
 }
 
 func TestMediaPrefetchDoesNotDecodeUnopenedHistory(t *testing.T) {
-	var encoded bytes.Buffer
-	if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 4, 4))); err != nil {
-		t.Fatal(err)
-	}
-	a := testApp(t, "default")
-	service := &mediaReadService{Service: a.service, data: encoded.Bytes()}
-	a.service = service
-	prefix := "managed://" + t.TempDir()
-	hidden := contracts.Attachment{MIME: "image/png", AssetRef: prefix + "/unopened-history"}
-	shown := contracts.Attachment{MIME: "image/png", AssetRef: prefix + "/visible-history"}
-	queued := contracts.Attachment{MIME: "image/png", AssetRef: prefix + "/queued-image"}
+	a := testApp(t)
+	items := importImages(t, a, 3)
+	hidden, shown, queued := items[0], items[1], items[2]
 	snapshot := contracts.Snapshot{Attachments: []contracts.Attachment{hidden, shown, queued}}
 	a.prefetchMedia(a.visibleMediaRefs(snapshot))
-	if len(service.reads) != 0 {
-		t.Fatalf("global attachment index caused reads: %v", service.reads)
+	if len(a.mediaSeen) != 0 {
+		t.Fatalf("global attachment index caused reads: %v", a.mediaSeen)
 	}
 	snapshot.Messages = map[string][]contracts.Message{"selected": {{Blocks: []contracts.Block{{Attachment: &shown}}}}}
 	snapshot.Queue = []contracts.QueuedMessage{{Attachments: []contracts.Attachment{queued}}}
 	a.sessionID = "selected"
 	a.prefetchMedia(a.visibleMediaRefs(snapshot))
-	if len(service.reads) != 2 || service.reads[0] != shown.AssetRef || service.reads[1] != queued.AssetRef {
-		t.Fatalf("projected previews were not loaded: %v", service.reads)
+	if len(a.mediaSeen) != 2 || !a.mediaSeen[shown.AssetRef] || !a.mediaSeen[queued.AssetRef] || hasMedia(hidden.AssetRef) {
+		t.Fatalf("projected previews were not loaded: %v", a.mediaSeen)
 	}
 	if loadMedia(shown.AssetRef).bitmap == nil || loadMedia(queued.AssetRef).bitmap == nil {
 		t.Fatal("projected images have no preview")
@@ -68,11 +66,11 @@ func TestMediaPrefetchDoesNotDecodeUnopenedHistory(t *testing.T) {
 }
 
 func TestMediaPrefetchPromotesVisibleQueuedPreview(t *testing.T) {
-	a := testApp(t, "default")
-	a.service = &mediaReadService{Service: a.service}
+	a := testApp(t)
+
 	a.mediaActive = 4 // Keep all requests queued until a worker is free.
-	prefix := "managed://" + t.TempDir()
-	first, visible := prefix+"/first", prefix+"/visible"
+	items := importImages(t, a, 2)
+	first, visible := items[0].AssetRef, items[1].AssetRef
 	a.prefetchMedia([]string{first, visible})
 	a.requestMedia(visible, true)
 	a.requestMedia(visible, true)
@@ -82,33 +80,24 @@ func TestMediaPrefetchPromotesVisibleQueuedPreview(t *testing.T) {
 }
 
 func TestMediaPrefetchDoesNotRefillEvictedHistoryAndVisibleMissReloads(t *testing.T) {
-	var encoded bytes.Buffer
-	if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 4, 4))); err != nil {
-		t.Fatal(err)
-	}
-	a := testApp(t, "default")
-	service := &mediaReadService{Service: a.service, data: encoded.Bytes()}
-	a.service = service
-	refs := make([]string, 17)
-	for i := range refs {
-		refs[i] = fmt.Sprintf("managed://%s/%d", t.TempDir(), i)
+	a := testApp(t)
+	refs := attachmentMediaRefs(importImages(t, a, 17))
+	a.prefetchMedia(refs)
+	if len(a.mediaSeen) != 16 || a.mediaSeen[refs[0]] {
+		t.Fatalf("preloaded %d images, want bounded trailing window", len(a.mediaSeen))
 	}
 	a.prefetchMedia(refs)
-	if len(service.reads) != 16 {
-		t.Fatalf("preloaded %d images, want bounded trailing window", len(service.reads))
-	}
-	a.prefetchMedia(refs)
-	if len(service.reads) != 16 {
+	if len(a.mediaSeen) != 16 || a.mediaSeen[refs[0]] {
 		t.Fatal("unchanged snapshot reloaded historical images")
 	}
-	if a.attachmentMedia(refs[0]).bitmap == nil || len(service.reads) != 17 {
+	if a.attachmentMedia(refs[0]).bitmap == nil || !a.mediaSeen[refs[0]] {
 		t.Fatal("scrolling back did not load an older preview")
 	}
 	mediaCacheMu.Lock()
 	delete(mediaCache, refs[0])
 	mediaCacheMu.Unlock()
 	a.mediaAttempts[refs[0]] = time.Time{}
-	if a.attachmentMedia(refs[0]).bitmap == nil || len(service.reads) != 18 {
+	if a.attachmentMedia(refs[0]).bitmap == nil || a.mediaAttempts[refs[0]].IsZero() {
 		t.Fatal("visible cache eviction made old preview permanently unavailable")
 	}
 }

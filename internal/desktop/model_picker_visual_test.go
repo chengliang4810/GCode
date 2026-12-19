@@ -94,7 +94,7 @@ func TestModelRowsOnlyPaintBackgroundOnPointerHover(t *testing.T) {
 			a := modelSurfaceTestApp(t, appearance)
 			a.setModelMenu(true)
 			a.setEffortMenu(false)
-			a.modelProvider, a.modelID = "claude", "gpt-5.4"
+			a.modelProvider, a.modelID = "team", "local/assistant"
 			a.modelCursor = 0
 			tt := ui.NewTester(func() {
 				c := ui.Current()
@@ -172,21 +172,14 @@ func absChannel(a, b uint8) int { return int(math.Abs(float64(a) - float64(b))) 
 
 func modelSurfaceTestApp(t *testing.T, appearance string) *App {
 	t.Helper()
-	a := testApp(t, "default")
+	a := catalogApp(t)
 	a.state.Settings.Appearance.Surface = "opaque"
 	a.state.Settings.Appearance.Mode = appearance
 	a.state.Settings.Appearance.ThemeID = "gcode-" + appearance
-	a.state.Settings.ModelPicker.ProviderID = "openai"
-	a.state.Settings.ModelPicker.Selections = map[string]contracts.ModelSelection{"openai": {ModelID: "gpt-5.4", Reasoning: "High"}}
-	for i := range a.state.Models {
-		if a.state.Models[i].ID == "gpt-5.4" {
-			a.state.Models[i].Options = []contracts.ModelOption{
-				{ID: "serviceTier", Label: "Service tier", Choices: []string{"standard", "fast"}, DefaultChoice: "standard", ChoiceLabels: map[string]string{"standard": "Standard", "fast": "Fast"}},
-				{ID: "contextWindow", Label: "Context window", Choices: []string{"standard", "1m"}, DefaultChoice: "standard", ChoiceLabels: map[string]string{"standard": "Standard", "1m": "1M tokens"}},
-			}
-		}
-	}
-	a = modelSnapshotApp(t, a.state)
+	a.state.Settings.ModelPicker.ProviderID = "team"
+	a.state.Settings.ModelPicker.Selections = map[string]contracts.ModelSelection{"team": {ModelID: "team/Pro", Reasoning: "High"}}
+	a.modelID = ""
+	a.restoreModelSelection()
 	a.setModelMenu(false)
 	a.setEffortMenu(true)
 	return a

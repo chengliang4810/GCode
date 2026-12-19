@@ -125,11 +125,10 @@ func (a *App) settingsRemovalDialog() {
 
 				case "provider":
 					a.dispatch(contracts.Command{Kind: "provider.delete", ID: state.ID, Version: state.version})
-				case "mcp", "skill", "command":
-					if state.Kind == "skill" {
-						a.capabilityUI.skillDialogSelection().Set(skillDialogClosed)
-					}
-					a.dispatch(contracts.Command{Kind: "resource." + state.Kind + ".delete", ID: state.ID})
+				case "mcp":
+					a.dispatch(contracts.Command{Kind: "resource.mcp.delete", ID: state.ID})
+				case "resource.skill-root.toggle", "resource.hook-root.toggle", "resource.mcp-project.toggle":
+					a.dispatch(contracts.Command{Kind: state.Kind, Path: state.ID, ProjectID: a.projectID, SessionID: a.sessionID})
 				case "subagent":
 					a.state.Settings.Subagents = slices.DeleteFunc(contracts.CloneSubagentProfiles(a.state.Settings.Subagents),
 						func(profile contracts.SubagentProfile) bool { return profile.ID == state.ID })
@@ -178,16 +177,9 @@ func (a *App) selectSettingsSection(section string) {
 	a.modelsUI.resetKeyReveal()
 	a.modelsUI.refreshProviders()
 	state := &a.capabilityUI
-	state.plugins.closeConfig()
-	state.plugins.showDetails("")
-	state.plugins.showSources(false)
-	state.plugins.sourceOpen = false
-	state.plugins.source = contracts.PluginMarketplaceInput{}
-	state.plugins.sourcePending, state.plugins.sourceError = "", ""
 	resourceEditorVisibility(&state.mcpOpen).Set(false)
-	resourceEditorVisibility(&state.commandOpen).Set(false)
+	resourceEditorVisibility(&state.directoryOpen).Set(false)
 	resourceEditorVisibility(&state.hookOpen).Set(false)
-	state.skillDialogSelection().Set(skillDialogClosed)
 	state.mcpEnv, state.mcpHeaders, state.mcpJSON = "", "", ""
 	state.pendingHookSave = nil
 	a.settingsRemoval.visibility().Set(false)
@@ -195,7 +187,6 @@ func (a *App) selectSettingsSection(section string) {
 	a.dismissProviderImport()
 	a.dismissProviderExport()
 	a.section = section
-	a.syncCloudSettingsPage()
 	if section == "Personalization" {
 		a.loadGlobalAgentsDraft()
 	}

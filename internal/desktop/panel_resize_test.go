@@ -93,7 +93,7 @@ func (s *paneSaveRecordingService) Execute(ctx context.Context, command contract
 }
 
 func TestSidebarDragSavesOnceTheDragRests(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	recorder := &paneSaveRecordingService{Service: a.service}
 	a.service = recorder
 	tt := ui.NewTester(a.View, 1320, 880)
@@ -137,10 +137,10 @@ func TestPanelDragPastMinimumCloses(t *testing.T) {
 	} {
 		for _, reduced := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/reduced=%t", panel.name, reduced), func(t *testing.T) {
-				a := testApp(t, "default")
+				a := testApp(t)
 				recorder := &paneSaveRecordingService{Service: a.service}
 				a.service = recorder
-				a.selectSession("chat-0")
+				a.selectSession(a.state.Sessions[0].ID)
 				a.state.Settings.Appearance.ReduceMotion = reduced
 				a.workspace.OpenSurface("changes")
 				a.sidebar, a.right, a.files = true, true, true
@@ -211,7 +211,7 @@ func TestPanelDragPastMinimumCloses(t *testing.T) {
 // An arrow step on the focused divider lands after the frame that built the
 // split; the next frame adopts and keeps it.
 func TestSidebarArrowStepPersists(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	tt := ui.NewTester(a.View, 1320, 880)
 	divider, ok := tt.Find("Divider")
 	if !ok {
@@ -235,7 +235,7 @@ func TestSidebarArrowStepPersists(t *testing.T) {
 }
 
 func TestSidebarDragBouncesPastItsMaximum(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	tt := ui.NewTester(a.View, 1320, 880)
 	divider, ok := tt.Find("Divider")
 	if !ok {
@@ -287,7 +287,7 @@ func TestSplitResizeBouncesAgainAfterReset(t *testing.T) {
 // Dragging one pane must not write widths the user never dragged back over a
 // width another surface changed.
 func TestPaneSaveKeepsWidthsTheUserDidNotDrag(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	recorder := &paneSaveRecordingService{Service: a.service}
 	a.service = recorder
 	a.state.Settings.FilesWidth = 300
@@ -314,7 +314,7 @@ func TestPaneSaveKeepsWidthsTheUserDidNotDrag(t *testing.T) {
 }
 
 func TestEscapeRestoresTheWidthsADragStartedFrom(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.state.Settings.SidebarWidth = 240
 	a.sidebarWidth, a.sidebarContentWidth = 240, 240
 	tt := ui.NewTester(a.View, 1320, 880)
@@ -340,7 +340,7 @@ func TestEscapeRestoresTheWidthsADragStartedFrom(t *testing.T) {
 }
 
 func TestEscapeWithoutADragLeavesPanesAlone(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.state.Settings.SidebarWidth = 240
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.Frame()
@@ -354,7 +354,7 @@ func TestEscapeWithoutADragLeavesPanesAlone(t *testing.T) {
 }
 
 func TestPaneDragEndForgetsItsOrigin(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.beginPaneDrag()
 	if !a.dragOrigin.known {
 		t.Fatal("a moving divider did not record its origin")

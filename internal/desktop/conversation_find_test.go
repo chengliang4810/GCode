@@ -27,8 +27,8 @@ func TestConversationFindKeepsInputWidth(t *testing.T) {
 }
 
 func TestConversationFindKeyboard(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	a.state.Settings.Appearance.ReduceMotion = true
 	a.state.Settings.General.StopWithEscape = true
 	var history []contracts.Message
@@ -86,7 +86,7 @@ func TestConversationFindKeyboard(t *testing.T) {
 		}
 	}
 	tt.Key(ui.Cmd, ui.KeyF)
-	a.selectSession("chat-1")
+	a.selectSession(a.state.Sessions[1].ID)
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyF)
 	if query, ok := tt.AccessByRole(ui.RoleTextField, "Find in conversation"); !ok || query.Value != "" {

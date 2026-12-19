@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -12,12 +13,15 @@ import (
 )
 
 func TestCommandPaletteFourTabsAndSourceSections(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
-	a.workspace.OpenFile("file-layout")
+	a := fileProjectApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
+	for i := range 5 {
+		addDesktopSession(t, a, a.projectID, fmt.Sprintf("Project topic %d", i))
+	}
+	a.workspace.OpenFile(a.projectID + ":internal/layout.go")
 	a.toggleCommandPalette()
 	rows := a.paletteRows()
-	if len(rows) == 0 || rows[0].section != "Recent Files" || rows[0].file.ID != "file-layout" {
+	if len(rows) == 0 || rows[0].section != "Recent Files" || rows[0].file == nil || rows[0].file.ID != a.projectID+":internal/layout.go" {
 		t.Fatalf("recent opened file order: %+v", rows)
 	}
 	counts := map[string]int{}
@@ -70,8 +74,8 @@ func TestCommandPaletteFourTabsAndSourceSections(t *testing.T) {
 	}
 }
 func TestCommandPaletteContentSearchAndThemeAction(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := fileProjectApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	a.toggleCommandPalette()
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.Key(ui.Ctrl, ui.Key4)
@@ -105,23 +109,25 @@ func TestCommandPaletteContentSearchAndThemeAction(t *testing.T) {
 	}
 }
 func TestCommandPaletteSearchRanksMetadataAndIncludesArchived(t *testing.T) {
-	a := testApp(t, "default")
-	a.paletteQuery = "redirects fieldnotes"
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	thirdID := addDesktopSession(t, a, a.projectID, "Third conversation")
+	a.paletteQuery = "third project"
 	a.commands.tab = 1
 	rows := a.paletteRows()
-	if len(rows) != 1 || rows[0].session.ID != "chat-2" {
+	if len(rows) != 1 || rows[0].session.ID != thirdID {
 		t.Fatalf("cross-field word matching: %+v", rows)
 	}
-	session := contracts.Session{ID: "archived-search", Title: "needle", ProjectID: a.projectID, Archived: true}
-	a.state.Sessions = append(a.state.Sessions, session)
+	id := addDesktopSession(t, a, a.projectID, "needle")
+	a.dispatch(contracts.Command{Kind: "session.archive", ID: id, Enabled: true})
 	a.paletteQuery = "needle"
 	rows = a.paletteRows()
-	if len(rows) != 1 || rows[0].session.ID != session.ID {
+	if len(rows) != 1 || rows[0].session.ID != id {
 		t.Fatal("archived thread absent from global search")
 	}
 	a.paletteQuery = "a"
 	a.paletteVisibility().Set(true)
-	a.sessionID = "chat-0"
+	a.sessionID = firstID
 	a.refreshPaletteSearch()
 	if len(a.commands.result.Files) > 0 || len(a.commands.result.Content) > 0 {
 		t.Fatal("single-character palette searched workspace")
@@ -130,8 +136,8 @@ func TestCommandPaletteSearchRanksMetadataAndIncludesArchived(t *testing.T) {
 func TestCommandPaletteEvidence(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, tab := range []int{0, 1, 2, 3} {
-			a := testApp(t, "default")
-			a.selectSession("chat-0")
+			a := testApp(t)
+			a.selectSession(a.state.Sessions[0].ID)
 			a.state.Settings.Appearance.Mode = "light"
 			if dark {
 				a.state.Settings.Appearance.Mode = "dark"

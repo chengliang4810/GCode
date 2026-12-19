@@ -6,34 +6,111 @@ import (
 	"errors"
 	"image"
 	"io"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"gcode/internal/contracts"
-	"gcode/internal/mock"
+	"gcode/internal/engine"
+	"gcode/internal/storage"
 
 	"github.com/egoist/mygo/ui"
 )
 
-func testWorkspace(t *testing.T) (*State, *mock.Server, contracts.Snapshot) {
+func projectSnapshot(t *testing.T, backend *engine.Engine) contracts.Snapshot {
 	t.Helper()
-	backend, err := mock.New(mock.Options{Instant: true})
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	events, err := backend.Subscribe(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := backend.Bootstrap(context.Background())
+	for {
+		snapshot, err := backend.Snapshot(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		project := snapshot.Projects[0]
+		switch project.FilesState {
+		case contracts.LoadReady:
+			return snapshot
+		case contracts.LoadError:
+			t.Fatal(project.FilesError)
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case _, ok := <-events:
+			if !ok {
+				t.Fatal("project subscription closed before scan completed")
+			}
+		}
+	}
+}
+
+func testWorkspace(t *testing.T) (*State, *engine.Engine, contracts.Snapshot) {
+	t.Helper()
+	store, err := storage.Open(storage.Options{Directory: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = store.Close() })
+	core, err := engine.Open(engine.Options{Storage: store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = core.Close() })
+	project := t.TempDir()
+	for name, contents := range map[string]string{
+		"README.md":          "# Notes\n",
+		"internal/layout.go": "package layout\nconst SidebarWidth = 240\n",
+		"internal/theme.go":  "package theme\n",
+		"cmd/app/main.go":    "package main\nfunc main() {}\n",
+	} {
+		path := filepath.Join(project, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	execute := func(cmd contracts.Command) {
+		t.Helper()
+		if err := core.Execute(t.Context(), cmd); err != nil {
+			t.Fatal(err)
+		}
+	}
+	execute(contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: project}})
+	snapshot := projectSnapshot(t, core)
+	projectID := snapshot.Projects[0].ID
 	snapshot.Settings.General.Language = "en"
-	if err := backend.UpdateSettings(context.Background(), snapshot.Settings); err != nil {
-		t.Fatal(err)
+	snapshot.Settings.Appearance.Mode = "dark"
+	execute(contracts.Command{Kind: "settings.update", Settings: &snapshot.Settings})
+	execute(contracts.Command{Kind: "session.create", ProjectID: projectID, Name: "Open files"})
+	for _, f := range snapshot.Files {
+		if f.Kind == "file" {
+			execute(contracts.Command{Kind: "file.open", ID: f.ID})
+		}
 	}
-	state := New(nil, backend)
+	snapshot = projectSnapshot(t, core)
+	slices.SortStableFunc(snapshot.Files, func(a, b contracts.File) int {
+		return strings.Compare(strings.ToLower(a.Path), strings.ToLower(b.Path))
+	})
+	snapshot.Projects[0].GitDetected = true
+	snapshot.Changes = []contracts.Change{
+		{ID: "change-layout", ProjectID: projectID, Path: "internal/layout.go", OldContent: "width = 240", NewContent: "width = 260"},
+		{ID: "change-readme", ProjectID: projectID, Path: "README.md", OldContent: "# Notes", NewContent: "# Project"},
+		{ID: "change-theme", ProjectID: projectID, Path: "internal/theme.go", NewContent: "package theme"},
+	}
+	snapshot.Terminals = []contracts.Terminal{{ID: "terminal-1", ProjectID: projectID, CWD: project, Title: "Terminal", Status: "running"}}
+	state := New(nil, core)
 	state.Update(snapshot)
-	t.Cleanup(func() { _ = state.Close(); _ = backend.Close() })
-	return state, backend, snapshot
+	t.Cleanup(func() { _ = state.Close() })
+	return state, core, snapshot
 }
 
 func TestFileSaveAndUnsavedClose(t *testing.T) {
@@ -355,35 +432,50 @@ func TestFileActionsCreateRenameDelete(t *testing.T) {
 	if s.Error != "" {
 		t.Fatal(s.Error)
 	}
-	var created contracts.File
-	current, _ := backend.Snapshot(context.Background())
-	for _, f := range current.Files {
-		if f.Name == "notes.md" {
-			created = f
-			break
+	refresh := func(name string) contracts.File {
+		t.Helper()
+		if err := s.fileActionError.Peek(); err != "" {
+			t.Fatal(err)
 		}
+		latest := projectSnapshot(t, backend)
+		s.Update(latest)
+		for _, f := range latest.Files {
+			if f.Name == name {
+				return f
+			}
+		}
+		return contracts.File{}
 	}
+	created := refresh("notes.md")
 	if created.ID == "" {
 		t.Fatal("create did not publish a file")
 	}
 	s.OpenFile(created.ID)
-	s.documents[created.ID].editor.Buffer.Set("local draft")
+	draft := s.documents[created.ID]
+	draft.editor.Buffer.Set("local draft")
 	s.requestFileAction("rename", created.ID, "workspace")
 	s.fileActionName.Set("journal.md")
 	s.performFileAction()
-	d := s.documents[created.ID]
-	if d.file.Name != "journal.md" || d.conflict != nil || d.editor.Buffer.String() != "local draft" {
-		t.Fatal("rename lost local edit or introduced conflict")
+	renamed := refresh("journal.md")
+	if renamed.ID == "" || refresh("notes.md").ID != "" || draft.editor.Buffer.String() != "local draft" {
+		t.Fatal("rename lost the file or local edit")
 	}
-	s.requestFileAction("delete", created.ID, "workspace")
+	path := filepath.Join(snapshot.Projects[0].Path, renamed.Path)
+	if data, err := os.ReadFile(path); err != nil || len(data) != 0 {
+		t.Fatalf("rename changed saved content: %q, %v", data, err)
+	}
+	s.OpenFile(renamed.ID)
+	document := s.documents[renamed.ID]
+	document.editor.Buffer.Set("unsaved")
+	s.requestFileAction("delete", renamed.ID, "workspace")
 	s.performFileAction()
-	current, _ = backend.Snapshot(context.Background())
-	for _, f := range current.Files {
-		if f.ID == created.ID {
-			t.Fatal("file was not deleted")
-		}
+	if refresh("journal.md").ID != "" {
+		t.Fatal("file still listed after deletion")
 	}
-	if !d.deleted || d.editor.Buffer.String() != "local draft" {
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("file was not deleted: %v", err)
+	}
+	if !document.deleted || document.editor.Buffer.String() != "unsaved" {
 		t.Fatal("deleted document lost unsaved content")
 	}
 }

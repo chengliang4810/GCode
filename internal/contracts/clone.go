@@ -25,22 +25,9 @@ func CloneSnapshot(v Snapshot) Snapshot {
 		v.ApplicationUsage = &copied
 	}
 
-	v.Plugins = v.Plugins.Clone()
 	v.UserResources = v.UserResources.Clone()
-	v.SkillImportPreview = copyPointer(v.SkillImportPreview)
 	v.Runtime = copyPointer(v.Runtime)
 	v.CustomProviders = CloneProviderConfigurations(v.CustomProviders)
-	v.Integrations = cloneIntegrations(v.Integrations)
-	v.ThemeLibrary = slices.Clone(v.ThemeLibrary)
-	for i := range v.ThemeLibrary {
-		v.ThemeLibrary[i].VariantIDs = slices.Clone(v.ThemeLibrary[i].VariantIDs)
-	}
-	if v.ThemeImport != nil {
-		p := *v.ThemeImport
-		p.Variants = slices.Clone(p.Variants)
-		p.Warnings = slices.Clone(p.Warnings)
-		v.ThemeImport = &p
-	}
 	v.Projects = slices.Clone(v.Projects)
 	for i := range v.Projects {
 		v.Projects[i].Branches = slices.Clone(v.Projects[i].Branches)
@@ -75,11 +62,7 @@ func CloneSnapshot(v Snapshot) Snapshot {
 	v.Models = slices.Clone(v.Models)
 	for i := range v.Models {
 		v.Models[i].ReasoningLevels = slices.Clone(v.Models[i].ReasoningLevels)
-		v.Models[i].Options = slices.Clone(v.Models[i].Options)
-		for j := range v.Models[i].Options {
-			v.Models[i].Options[j].Choices = slices.Clone(v.Models[i].Options[j].Choices)
-			v.Models[i].Options[j].ChoiceLabels = maps.Clone(v.Models[i].Options[j].ChoiceLabels)
-		}
+
 	}
 	v.Providers = slices.Clone(v.Providers)
 	for i := range v.Providers {
@@ -88,7 +71,6 @@ func CloneSnapshot(v Snapshot) Snapshot {
 	v.Settings.Shortcuts = slices.Clone(v.Settings.Shortcuts)
 	v.Settings.Subagents = CloneSubagentProfiles(v.Settings.Subagents)
 	v.Settings.Hooks = CloneHookRules(v.Settings.Hooks)
-	v.Settings.ModelPicker.Options = maps.Clone(v.Settings.ModelPicker.Options)
 	v.Settings.ModelPicker.Selections = maps.Clone(v.Settings.ModelPicker.Selections)
 	v.Settings.WorkspaceLayouts = CloneWorkspaceLayouts(v.Settings.WorkspaceLayouts)
 	v.Files = slices.Clone(v.Files)
@@ -115,8 +97,6 @@ func CloneSnapshot(v Snapshot) Snapshot {
 	for i := range v.Runs {
 		v.Runs[i].FinishedAt = copyPointer(v.Runs[i].FinishedAt)
 	}
-	v.Account.Usage = slices.Clone(v.Account.Usage)
-	v.Account.Invoices = slices.Clone(v.Account.Invoices)
 	v.Attachments = slices.Clone(v.Attachments)
 	return v
 }
@@ -126,7 +106,7 @@ func RemoveBranchTodos(messages []Message) {
 	for i := range messages {
 		messages[i].Blocks = slices.DeleteFunc(messages[i].Blocks, func(block Block) bool {
 			return block.Kind == "todo" || block.Kind == "todos" ||
-				block.Tool != nil && (block.Tool.Kind == ToolTodo || block.Tool.Name == "TodoWrite")
+				block.Tool != nil && (block.Tool.Kind == ToolTodo || block.Tool.Name == "update_plan")
 		})
 	}
 }
@@ -186,25 +166,6 @@ func CloneBlocks(src []Block) []Block {
 		b.Artifact = copyPointer(b.Artifact)
 	}
 	return out
-}
-
-func cloneIntegrations(v IntegrationState) IntegrationState {
-	v.Providers = slices.Clone(v.Providers)
-	for i := range v.Providers {
-		v.Providers[i].LoginOptions = slices.Clone(v.Providers[i].LoginOptions)
-	}
-	v.Accounts = slices.Clone(v.Accounts)
-	for i := range v.Accounts {
-		v.Accounts[i].Usage = slices.Clone(v.Accounts[i].Usage)
-	}
-	v.Login = copyPointer(v.Login)
-	v.Cloud.Repositories = slices.Clone(v.Cloud.Repositories)
-	v.Cloud.Connections = slices.Clone(v.Cloud.Connections)
-	v.Cloud.Usage = slices.Clone(v.Cloud.Usage)
-	v.Billing.Plans = slices.Clone(v.Billing.Plans)
-	v.Billing.Subscription = copyPointer(v.Billing.Subscription)
-	v.Billing.Checkout = copyPointer(v.Billing.Checkout)
-	return v
 }
 
 func cloneComposerFooterGitSnapshots(v *Snapshot) {

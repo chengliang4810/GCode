@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,6 +9,17 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 )
+
+func (e *Engine) holdPersistenceLocked(sessionID string, readLive bool, started chan<- struct{}, release <-chan struct{}) error {
+	writer := e.preparePersistenceLocked([]string{sessionID}, readLive)
+	err := e.withStateUnlocked(readLive, func() error {
+		close(started)
+		<-release
+		return writer.commitPersistence(sessionID)
+	})
+	e.installPersistenceLocked(writer, err)
+	return err
+}
 
 func TestPersistenceIOAllowsSnapshotsAndSerializesMutations(t *testing.T) {
 	for _, fail := range []bool{false, true} {
@@ -31,22 +41,17 @@ func TestPersistenceIOAllowsSnapshotsAndSerializesMutations(t *testing.T) {
 					close(release)
 				}
 			}()
-			injected := errors.New("injected index failure")
 			go func() {
 				core.mu.Lock()
 				defer core.mu.Unlock()
-				prior := core.state.Sessions[0].Title
+				prior := core.state.Sessions[0]
 				core.state.Sessions[0].Title = "pending"
-				err := core.persistWithWriterLocked([]string{session.ID}, true, func(writer *Engine, required ...string) error {
-					close(started)
-					<-release
-					if fail {
-						return injected
-					}
-					return writer.commitPersistence(required...)
-				})
+				if fail {
+					core.state.Sessions[0].UpdatedAt = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
+				}
+				err := core.holdPersistenceLocked(session.ID, true, started, release)
 				if err != nil {
-					core.state.Sessions[0].Title = prior
+					core.state.Sessions[0] = prior
 				}
 				done <- err
 			}()
@@ -83,7 +88,7 @@ func TestPersistenceIOAllowsSnapshotsAndSerializesMutations(t *testing.T) {
 			}()
 			close(release)
 			closed = true
-			if err := <-done; (fail && !errors.Is(err, injected)) || (!fail && err != nil) {
+			if err := <-done; (err != nil) != fail {
 				t.Fatalf("first commit: %v", err)
 			}
 			if err := <-second; err != nil {
@@ -153,11 +158,7 @@ func TestPersistenceCloseWaitsForAcceptedCommit(t *testing.T) {
 	go func() {
 		core.mu.Lock()
 		defer core.mu.Unlock()
-		commitDone <- core.persistWithWriterLocked([]string{session.ID}, false, func(writer *Engine, required ...string) error {
-			close(started)
-			<-release
-			return writer.commitPersistence(required...)
-		})
+		commitDone <- core.holdPersistenceLocked(session.ID, false, started, release)
 	}()
 	<-started
 	closeDone := make(chan error, 1)
@@ -192,13 +193,13 @@ func TestPersistenceTransactionSnapshotWaitsForRollback(t *testing.T) {
 		core.mu.Lock()
 		defer core.mu.Unlock()
 		defer close(done)
+		prior := core.state.Sessions[0]
 		core.state.Sessions[0].Title = "must not escape"
-		_ = core.persistWithWriterLocked([]string{session.ID}, false, func(*Engine, ...string) error {
-			close(started)
-			<-release
-			return errors.New("injected failure")
-		})
-		core.state.Sessions[0].Title = "committed"
+		core.state.Sessions[0].UpdatedAt = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
+		if err := core.holdPersistenceLocked(session.ID, false, started, release); err == nil {
+			t.Error("invalid session timestamp was accepted")
+		}
+		core.state.Sessions[0] = prior
 	}()
 	<-started
 	observed := make(chan contracts.Snapshot, 1)

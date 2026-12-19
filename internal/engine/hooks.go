@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"strings"
 	"sync"
@@ -23,35 +22,6 @@ func (e *Engine) runHookRunner(session contracts.Session, run *activeRun, rules 
 	processEnv, processEnvErr := e.processEnvironment(session.StorageRootID, session.ID)
 	var redactionsMu sync.Mutex
 	redactions := map[string]func(string) string{}
-	redactAll := func(text string) string {
-		text = e.redactHookText(contracts.HookRule{}, text)
-		redactionsMu.Lock()
-		current := make([]func(string) string, 0, len(redactions))
-		for _, redact := range redactions {
-			current = append(current, redact)
-		}
-		redactionsMu.Unlock()
-		for _, redact := range current {
-			text = redact(text)
-		}
-		return text
-	}
-	// Approval memory is host memory, never session data: the request path needs
-	// this host's scope and the owning session to record and reuse a grant.
-	approvalScope := e.hookPermissionApprovalScope()
-	permissionOptions := options
-	permissionOptions.Approvals = &e.hookApprovals
-	permissionOptions.ApprovalScope = approvalScope
-	permissionOptions.SessionID = session.ID
-	permissionOptions.PermissionRedact = redactAll
-	if run.goal.id != "" && run.subagent == nil {
-		policy, _ := json.Marshal(rules)
-		policyID := contentDigest(string(policy))
-		permissionOptions.DeferPermission = func(ctx context.Context, input agent.HookInput, reason string, page contracts.QuestionPage) (bool, error) {
-			key := contentDigest(policyID + "\x00" + goalEffectSignature(input.CWD, input.ToolName, input.ToolInput) + "\x00" + reason)
-			return e.goalPermission(ctx, run, key, page)
-		}
-	}
 	runner := agent.NewHookRunner(rules, func(execution agent.HookExecution) error {
 		redact := e.hookTextRedactor(execution.Rule)
 		redactionsMu.Lock()
@@ -108,28 +78,12 @@ func (e *Engine) runHookRunner(session contracts.Session, run *activeRun, rules 
 		}
 		e.publishLocked(contracts.Event{
 			Kind: "hook.finished", SessionID: session.ID, RunID: run.id, Message: &message,
-			PluginID: execution.Rule.PluginID, ComponentID: execution.Rule.ID, ResourceID: execution.Rule.ID,
-			Text: redact(execution.Output), Error: failure, ExitCode: record.ExitCode,
+			ResourceID: execution.Rule.ID,
+			Text:       redact(execution.Output), Error: failure, ExitCode: record.ExitCode,
 		})
 		return nil
 	}, agent.WithHookEvaluator(hookRuntimeEvaluator(options, session)), agent.WithHookOnceState(options.OnceState),
-		agent.WithHookRuleFilter(func(rule contracts.HookRule) bool {
-			if rule.PluginID == "" || !strings.HasPrefix(rule.ID, rule.PluginID+"/hooks/") {
-				return true
-			}
-			return e.pluginComponentAvailable(rule.ID) && e.pluginComponentAvailable(rule.PluginOwnerID) &&
-				e.pluginComponentAvailable(rule.PluginMCPID)
-		}),
 		agent.WithHookBackgroundContext(e.background), agent.WithHookBackgroundTracker(e),
-		agent.WithHookPermissionRequest(func(ctx context.Context, input agent.HookInput, reason string) (bool, error) {
-			if !e.hookPermissionSessionUsable(session.ID) {
-				// A deleted or archived conversation keeps no approval memory and
-				// cannot answer a permission question, so it fails closed.
-				return false, nil
-			}
-			e.pruneHookPermissionApprovals(approvalScope)
-			return hookRuntimePermission(permissionOptions)(ctx, input, reason)
-		}),
 		agent.WithHookAsyncResult(func(_ context.Context, execution agent.HookExecution) error {
 			return e.queueHookResult(session.ID, execution, false)
 		}),
@@ -155,35 +109,30 @@ func (e *Engine) runHookRunner(session contracts.Session, run *activeRun, rules 
 		}
 		if run.subagent != nil {
 			input.ParentSessionID = run.subagent.parentSessionID
+			input.AgentID = session.ID
 			if input.Event == contracts.HookStop {
 				input.Event = contracts.HookSubagentStop
 			}
 		}
-		if run.subagent != nil {
-			input.AgentID = session.ID
-		}
-		hasEvent := runner.MatchesInput(input)
-		if !hasEvent && input.Event != contracts.HookPermissionRequest {
+		if !runner.MatchesInput(input) {
 			return agent.HookResult{}, nil
 		}
-		if hasEvent {
-			transcriptSession := session.ID
-			if run.subagent != nil && (input.Event == contracts.HookSubagentStart || input.Event == contracts.HookSubagentStop) {
-				transcriptSession = run.subagent.parentSessionID
-				input.SessionID = transcriptSession
-			}
-			path, err := e.writeHookTranscript(transcriptSession)
+		transcriptSession := session.ID
+		if run.subagent != nil && (input.Event == contracts.HookSubagentStart || input.Event == contracts.HookSubagentStop) {
+			transcriptSession = run.subagent.parentSessionID
+			input.SessionID = transcriptSession
+		}
+		path, err := e.writeHookTranscript(transcriptSession)
+		if err != nil {
+			return agent.HookResult{}, err
+		}
+		input.TranscriptPath = path
+		if input.Event == contracts.HookSubagentStop {
+			childPath, err := e.writeHookTranscript(session.ID)
 			if err != nil {
 				return agent.HookResult{}, err
 			}
-			input.TranscriptPath = path
-			if input.Event == contracts.HookSubagentStop {
-				childPath, err := e.writeHookTranscript(session.ID)
-				if err != nil {
-					return agent.HookResult{}, err
-				}
-				input.AgentTranscriptPath = childPath
-			}
+			input.AgentTranscriptPath = childPath
 		}
 		result, err := runner.Run(ctx, input)
 		result = e.redactHookResult(contracts.HookRule{}, result)
@@ -226,13 +175,13 @@ func (e *Engine) rejectHookInputLocked(sessionID, inputID string, run *activeRun
 	})
 	// Rebuild after rejection so compacted context cannot retain denied input.
 	e.context[sessionID] = model.CloneMessages(e.history[sessionID])
-	delete(run.pending, inputID)
-	if goal := e.goalLocked(run.goal); goal != nil {
-		if goal.InitialInputID == inputID {
-			e.state.Sessions[e.sessionIndex(sessionID)].Goal = nil
-			return true
-		}
-		run.rejectedGoalInput = true
+	if i := e.queuedIndexLocked(inputID, sessionID); i >= 0 {
+		e.state.Queue = slices.Delete(e.state.Queue, i, i+1)
+		return false
+	}
+	if goal := e.goalLocked(run.goal); goal != nil && goal.InitialInputID == inputID {
+		e.state.Sessions[e.sessionIndex(sessionID)].Goal = nil
+		return true
 	}
 	return false
 }
@@ -241,34 +190,3 @@ func (e *Engine) rejectHookInputLocked(sessionID, inputID string, run *activeRun
 // shutdown can join them.
 func (e *Engine) BackgroundStarted()  { e.hookBackground.Add(1) }
 func (e *Engine) BackgroundFinished() { e.hookBackground.Done() }
-
-// hookPermissionApprovalScope identifies this host's in-memory approval memory,
-// so two hosts in one process (tests, a second data directory) cannot inherit
-// each other's session grants.
-func (e *Engine) hookPermissionApprovalScope() string { return e.storage.Directory() }
-
-// hookPermissionSessionUsable reports whether a session may still answer for or
-// reuse an approval. Deletion drops per-session hook state directly in
-// commands.go, which this change does not touch, so the request path checks
-// liveness instead and fails closed.
-func (e *Engine) hookPermissionSessionUsable(sessionID string) bool {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	index := e.sessionIndex(sessionID)
-	return index >= 0 && !e.state.Sessions[index].Archived
-}
-
-// pruneHookPermissionApprovals drops the records of sessions that no longer
-// exist or are archived. It runs on the request path for the same reason as the
-// liveness check above: no in-memory grant may outlive its conversation.
-func (e *Engine) pruneHookPermissionApprovals(scope string) {
-	e.mu.Lock()
-	alive := make([]string, 0, len(e.state.Sessions))
-	for _, session := range e.state.Sessions {
-		if !session.Archived {
-			alive = append(alive, session.ID)
-		}
-	}
-	e.mu.Unlock()
-	e.hookApprovals.retain(scope, alive)
-}

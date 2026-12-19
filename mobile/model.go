@@ -235,27 +235,15 @@ func (m *mirror) appendText(event contracts.Event) bool {
 	next := make([]contracts.Message, len(messages))
 	copy(next, messages)
 	message := messages[index]
-	blocks := make([]contracts.Block, len(message.Blocks))
-	copy(blocks, message.Blocks)
-	blockIndex := -1
-	for i := range blocks {
-		if blocks[i].Kind == event.BlockKind {
-			blockIndex = i
-			break
-		}
-	}
-	if blockIndex < 0 {
-		blocks = append(blocks, contracts.Block{ID: event.MessageID + "-" + event.BlockKind, Kind: event.BlockKind})
-		blockIndex = len(blocks) - 1
-	}
+	message.Blocks = append([]contracts.Block(nil), message.Blocks...)
+	block := message.StreamBlock(event.BlockKind, event.DeltaAt)
 	key := event.SessionID + "\x00" + event.MessageID + "\x00" + event.BlockKind
 	buffer := m.text[key]
 	if buffer == nil {
 		buffer = &streamtext.Buffer{}
 		m.text[key] = buffer
 	}
-	blocks[blockIndex].Text = buffer.Append(blocks[blockIndex].Text, event.Text)
-	message.Blocks = blocks
+	block.Text = buffer.Append(block.Text, event.Text)
 	next[index] = message
 	m.state.Messages[event.SessionID] = next
 	if event.Revision > m.state.Revision {

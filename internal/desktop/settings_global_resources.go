@@ -10,16 +10,8 @@ import (
 )
 
 type globalResourceLabels struct {
-	itemKey, groupKey           string
-	heading, load, enable, none string
-}
-
-var globalSkillLabels = globalResourceLabels{
-	itemKey: "global-skill", groupKey: "global-skills",
-	heading: "Global skills",
-	load:    "Load global skills",
-	enable:  "Enable global skill %s",
-	none:    "No global skills found in ~/.agents/skills",
+	itemKey, groupKey string
+	load, enable      string
 }
 
 var globalAgentLabels = globalResourceLabels{
@@ -42,39 +34,19 @@ func (a *App) globalResourceSettings(query string, global contracts.GlobalResour
 	if query != "" && !slices.ContainsFunc(global.Items, matches) {
 		return 0
 	}
-	isAgent := labels.groupKey == globalAgentLabels.groupKey
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if !isAgent {
-		ui.Text(tr(labels.heading)).Key(labels.groupKey + "-heading").Style(s.FontWeight(500)).Role(ui.RoleHeading)
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		designsystem.ResourceListRow(a.palette.Border).Key(labels.groupKey + "-toggle").Children(func() {
-			ui.Text(tr(labels.load)).Style(s.Grow(1), s.MinWidth(0))
-			a.globalResourceLoadSwitch(global, labels)
-		})
-	}
 	var found int
 	for _, item := range global.Items {
 		if !matches(item) {
 			continue
 		}
 		found++
-		var fileAgent *contracts.SubagentProfile
-		if isAgent {
-			fileAgent = a.globalFileSubagent(item.Path)
-		}
+		fileAgent := a.globalFileSubagent(item.Path)
 		designsystem.ResourceListRow(a.palette.Border).Key(labels.itemKey + "-" + item.ID).Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if isAgent {
-					controlResourceNameWithTag(item.Name, tr("Global"))
-				} else {
-					ui.Text(item.Name).Style(s.FontWeight(500))
-				}
+				controlResourceNameWithTag(item.Name, tr("Global"))
 				if item.Description != "" {
-					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(item.Description).Style(s.TextColor(a.palette.Muted))
 				}
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				location := ui.Text(item.Path).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.TextColor(a.palette.Muted))
 				location.TooltipTruncated()
 				if fileAgent != nil {
@@ -90,11 +62,6 @@ func (a *App) globalResourceSettings(query string, global contracts.GlobalResour
 				a.dispatch(contracts.Command{Kind: "resource." + labels.itemKey + ".toggle", ID: item.ID, Enabled: enabled})
 			}).Key(labels.itemKey + "-enabled-" + item.ID)
 		})
-	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if found == 0 && !isAgent {
-		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(tr(labels.none)).Style(s.TextColor(a.palette.Muted))
 	}
 	return found
 }

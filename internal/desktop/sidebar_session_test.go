@@ -11,8 +11,9 @@ import (
 )
 
 func TestConversationPressMarksCurrentSessionRead(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	a.selectSession(firstID)
 	unread := true
 	a.dispatch(contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: a.sessionID, Unread: &unread}})
 	tt := ui.NewTester(func() {
@@ -28,7 +29,7 @@ func TestConversationPressMarksCurrentSessionRead(t *testing.T) {
 		t.Fatal("clicking outside the conversation should not clear unread")
 	}
 	tt.ClickAt(ui.Point{X: 150, Y: 100})
-	if a.currentSession().Unread || a.sessionID != "chat-0" {
+	if a.currentSession().Unread || a.sessionID != firstID {
 		t.Fatal("clicking the open conversation should mark it read without switching")
 	}
 }
@@ -37,9 +38,24 @@ func TestSidebarSessionMenuOrderAndCopy(t *testing.T) {
 	for _, language := range []string{"en", "zh-CN"} {
 		for _, unread := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s-unread%t", language, unread), func(t *testing.T) {
-				a := testApp(t, "default")
+				a := footerGitTestApp(t)
+				if !a.send("Conversation on main") {
+					t.Fatal("failed to start branch conversation")
+				}
+				id := a.sessionID
+				a.apply(awaitDesktopSnapshot(t, a.service, id, func(s contracts.Snapshot) bool {
+					for _, session := range s.Sessions {
+						if session.ID == id {
+							return session.LastOutcome == "completed"
+						}
+					}
+					return false
+				}))
+				createSidebarGroup(t, a, "Research")
+				pinSidebarSession(t, a, id, 1)
 				a.state.Settings.General.Language = language
-				a.selectSession("chat-0")
+				a.saveSettings()
+				a.selectSession(id)
 				for i := range a.state.Sessions {
 					if a.state.Sessions[i].ID == a.sessionID {
 						a.state.Sessions[i].Unread = unread
@@ -57,7 +73,7 @@ func TestSidebarSessionMenuOrderAndCopy(t *testing.T) {
 				menu := tt.Menu()
 				want := []string{
 					a.t("Rename"), a.t("Unpin"), a.t("Move to group"),
-					"-", a.t("Branch chat"), a.t("Copy"),
+					"-", a.t("Conversation tree"), a.t("Branch chat"), a.t("Copy"),
 					"-", a.t("Archive"), "-", a.t("Delete"),
 				}
 				if !slices.Equal(menu, want) {

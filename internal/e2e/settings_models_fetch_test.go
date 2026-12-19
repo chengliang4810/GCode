@@ -9,7 +9,6 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -55,7 +54,7 @@ func TestDesktopLocalModelFetchImport(t *testing.T) {
 			if err := storage.WriteJSON(filepath.Join(data, "cache", "gcode", "models-dev.json"), catalog); err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -189,20 +188,14 @@ func TestDesktopLocalModelFetchImport(t *testing.T) {
 			app.capture("model-fetch-manual-settings")
 			app.act("confirm-fetch", "press", "")
 			app.await("selected model and edited capabilities persisted", func() error {
-				payload, err := os.ReadFile(filepath.Join(data, "engine.json"))
+				providers, err := readSavedProviders(data)
 				if err != nil {
 					return err
 				}
-				var disk struct {
-					Providers []model.Provider `json:"providers"`
-				}
-				if err := json.Unmarshal(payload, &disk); err != nil {
-					return err
-				}
-				if len(disk.Providers) != 1 || len(disk.Providers[0].Models) != 2 {
+				if len(providers) != 1 || len(providers[0].Models) != 2 {
 					return fmt.Errorf("wrong persisted model count")
 				}
-				models := disk.Providers[0].Models
+				models := providers[0].Models
 				if models[0].ID != "existing" || models[0].ContextWindow != 33333 || !slices.Contains(models[0].InputTypes, "image") ||
 					models[1].ID != "known" || models[1].ContextWindow != 123456 ||
 					models[1].MaxOutput != 8192 || slices.Contains(models[1].InputTypes, "image") ||

@@ -81,54 +81,10 @@ func (tree *treeSnapshot) cut(format string, args ...any) {
 	tree.note(fmt.Sprintf(format, args...))
 }
 
-func toolKind(name string) contracts.ToolKind {
-	switch name {
-	case "Read":
-		return contracts.ToolReadFile
-	case "Write":
-		return contracts.ToolWriteFile
-	case "Edit":
-		return contracts.ToolEditFile
-	case "ApplyPatch", "apply_patch", "applyPatch", "patch":
-		return contracts.ToolApplyPatch
-	case "Grep":
-		return contracts.ToolSearch
-	case "Glob":
-		return contracts.ToolGlob
-	case "ListDirectory":
-		return contracts.ToolDirectory
-	case "Bash":
-		return contracts.ToolExec
-	case "TodoWrite":
-		return contracts.ToolTodo
-	case "TaskOutput":
-		return contracts.ToolTaskOutput
-	case "TaskStop":
-		return contracts.ToolTaskStop
-	case "Skill":
-		return contracts.ToolSkill
-	case "goal_read":
-		return contracts.ToolGoalRead
-	case "goal_create":
-		return contracts.ToolGoalCreate
-	case "Agent":
-		return contracts.ToolAgent
-	case "WebFetch":
-		return contracts.ToolWebFetch
-	case "WebSearch":
-		return contracts.ToolWebSearch
-	default:
-		if strings.HasPrefix(name, "mcp__") {
-			return contracts.ToolMCP
-		}
-		return contracts.ToolUnknown
-	}
-}
-
 // tracksWorkingTree reports whether a call's writes can only be found by
 // comparing the working tree around the execution.
 func tracksWorkingTree(kind contracts.ToolKind) bool {
-	return kind == contracts.ToolExec || kind == contracts.ToolApplyPatch
+	return kind == contracts.ToolExec
 }
 
 // carriesToolDiff reports whether a tool call shows its own change directly,
@@ -136,21 +92,17 @@ func tracksWorkingTree(kind contracts.ToolKind) bool {
 // place. An exec block keeps its changes in the snapshot's change list only,
 // because a command is not a file edit even when it redirects output.
 func carriesToolDiff(kind contracts.ToolKind) bool {
-	return kind == contracts.ToolWriteFile || kind == contracts.ToolEditFile || kind == contracts.ToolApplyPatch
+	return kind == contracts.ToolWriteFile || kind == contracts.ToolEditFile
 }
 
 // toolPathLocked computes presentation data only; filesystem capture belongs
 // to the tool worker before it enters the state transaction.
 func (e *Engine) toolPathLocked(sessionID string, call model.Call) string {
 	var args struct {
-		Path     string `json:"path"`
-		FilePath string `json:"file_path"`
+		Path string `json:"path"`
 	}
 	if json.Unmarshal([]byte(call.Arguments), &args) != nil {
 		return ""
-	}
-	if call.Name == "Read" || call.Name == "Write" || call.Name == "Edit" {
-		args.Path = args.FilePath
 	}
 	path := args.Path
 	if i := e.sessionIndex(sessionID); i >= 0 && path != "" && !filepath.IsAbs(path) {
@@ -187,7 +139,7 @@ func (e *Engine) prepareToolChange(sessionID, runID string, event agent.Event) p
 		}
 		return prepared
 	}
-	kind := toolKind(event.Call.Name)
+	kind := contracts.ToolKindFor(event.Call.Name)
 	if tracksWorkingTree(kind) {
 		if !exists {
 			tree := captureTree(session.CWD, nil)

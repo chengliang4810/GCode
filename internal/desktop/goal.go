@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"gcode/internal/applog"
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/i18n"
@@ -19,14 +18,12 @@ func goalStatusLabel(goal *contracts.SessionGoal) string {
 		return "Paused"
 	case contracts.GoalComplete:
 		return "Complete"
-	}
-	switch goal.Phase {
-	case contracts.GoalVerifying:
-		return "Verifying"
-	case contracts.GoalQueued:
-		return "Waiting to resume"
-	case contracts.GoalWaiting:
-		return i18n.GoalWaitLabel(goal.Wait)
+	case contracts.GoalBlocked:
+		return "Blocked"
+	case contracts.GoalUsageLimited:
+		return "Usage limit reached"
+	case contracts.GoalBudgetLimited:
+		return "Token budget reached"
 	default:
 		return "In progress"
 	}
@@ -34,20 +31,33 @@ func goalStatusLabel(goal *contracts.SessionGoal) string {
 
 func goalHeaderLabel(goal *contracts.SessionGoal) string {
 	switch goal.Status {
+	case contracts.GoalActive:
+		return "Active goal"
 	case contracts.GoalPaused:
 		return "Paused goal"
 	case contracts.GoalComplete:
 		return "Completed goal"
-	}
-	switch goal.Phase {
-	case contracts.GoalVerifying:
-		return "Verifying goal"
-	case contracts.GoalQueued:
-		return "Goal waiting to resume"
-	case contracts.GoalWaiting:
-		return i18n.GoalWaitLabel(goal.Wait)
+	case contracts.GoalBlocked:
+		return "Blocked goal"
 	default:
-		return "Active goal"
+		return goalStatusLabel(goal)
+	}
+}
+
+func goalGlyph(status contracts.GoalStatus) string {
+	switch status {
+	case contracts.GoalPaused:
+		return "action-pause"
+	case contracts.GoalComplete:
+		return "check"
+	case contracts.GoalBlocked:
+		return "danger-triangle"
+	case contracts.GoalUsageLimited:
+		return "clock-circle"
+	case contracts.GoalBudgetLimited:
+		return "wallet"
+	default:
+		return "goal"
 	}
 }
 
@@ -61,43 +71,55 @@ func goalElapsed(goal *contracts.SessionGoal, now time.Time) int64 {
 
 func (a *App) goalUsageText(goal *contracts.SessionGoal) string {
 	used := footerCount(uint64(max(int64(0), goal.TokensUsed)))
+	if goal.TokenBudget != nil {
+		used += " / " + footerCount(uint64(*goal.TokenBudget))
+	}
 	if goal.UnknownUsageCount > 0 {
 		return i18n.In(a.state.Settings.General.Language, "At least %s Token. Usage incomplete.", used)
 	}
 	return i18n.In(a.state.Settings.General.Language, "%s Token used", used)
 }
 
-func (a *App) updateGoal(command contracts.Command) {
-	if a.closed || a.goalActions[command.SessionID] {
+func (a *App) updateGoal(command contracts.Command, editor *goalEditorState) {
+	id := command.SessionID
+	if a.closed || a.goalActions[id] {
 		return
 	}
 	if a.goalActions == nil {
 		a.goalActions = make(map[string]bool)
 	}
-	a.goalActions[command.SessionID] = true
+	a.goalActions[id] = true
 	a.publishTranscriptUpdates()
 	scope, generation := a.captureSessionScope()
 	a.backgroundTask(func() func() {
-		started := time.Now()
-		applog.Printf(applog.Desktop, command.SessionID, "goal action started kind=%s session=%s goal=%s request=%s", command.Kind, command.SessionID, command.ID, command.RequestID)
 		err := a.service.Execute(a.ctx, command)
-		applog.Printf(applog.Desktop, command.SessionID, "goal action execute finished kind=%s session=%s goal=%s request=%s duration_ms=%d error=%v", command.Kind, command.SessionID, command.ID, command.RequestID, time.Since(started).Milliseconds(), err)
-		snapshotStarted := time.Now()
 		snapshot, snapshotErr := a.service.Snapshot(a.ctx, scope...)
-		applog.Printf(applog.Desktop, command.SessionID, "goal action snapshot finished kind=%s session=%s goal=%s request=%s duration_ms=%d error=%v", command.Kind, command.SessionID, command.ID, command.RequestID, time.Since(snapshotStarted).Milliseconds(), snapshotErr)
 		return func() {
-			delete(a.goalActions, command.SessionID)
+			delete(a.goalActions, id)
 			defer a.publishTranscriptUpdates()
-			if snapshotErr == nil && a.sessionGenerationCurrent(generation, scope) {
+			current := a.sessionGenerationCurrent(generation, scope)
+			if current && snapshotErr == nil {
 				a.apply(snapshot)
-			} else if snapshotErr != nil && err == nil {
+			}
+			if err == nil && editor != nil {
+				editor.open.Set(false)
+				editor.clearDraft()
+			}
+			if !current {
+				return
+			}
+			if err != nil && editor != nil && editor.open.Peek() {
+				editor.failure.Set(err.Error())
+				return
+			}
+			if err == nil {
 				err = snapshotErr
 			}
 			if err != nil {
-				if a.sessionID == command.SessionID {
-					a.setError(err.Error())
+				if a.sessionID == id {
+					a.notification(toastError, err.Error())
 				}
-				if side := a.sideComposers[command.SessionID]; side != nil {
+				if side := a.sideComposers[id]; side != nil {
 					side.setFailure(err.Error())
 				}
 			}
@@ -105,15 +127,38 @@ func (a *App) updateGoal(command contracts.Command) {
 	})
 }
 
+func (a *composerController) goalTrigger() {
+	if a.sessionID == "" {
+		return
+	}
+	ui.Show(func() bool {
+		a.transcriptUpdates().Get()
+		s := a.currentSession()
+		return s.ID != "" && !s.ManagedExecution() && !s.Archived && s.Goal == nil && !s.PlanMode
+	}, func() {
+		pending := a.goalPending(a.sessionID)
+		inlineIconButton("goal", a.controlLabel("Start a goal")).Key("goal-create:" + a.sessionID).
+			Disabled(func() bool {
+				a.transcriptUpdates().Get()
+				session := a.currentSession()
+				return pending() || session.Status == contracts.Working || session.Status == contracts.AwaitingInput || session.RunningSubagents > 0
+			}).OnClick(func() { a.openGoalEditor(a.sessionID) })
+	})
+}
+
+func (a *App) goalPending(sessionID string) func() bool {
+	return func() bool {
+		a.transcriptUpdates().Get()
+		return a.goalActions[sessionID]
+	}
+}
+
 func (a *App) liveGoalBanner(sessionID string) {
 	a.drawGoalBanner(sessionID, func() contracts.Session {
 		a.transcriptUpdates().Get()
 		return a.sideSessionSnapshot(sessionID)
 	})
-}
-
-func (a *App) goalBanner(session contracts.Session) {
-	a.drawGoalBanner(session.ID, func() contracts.Session { return session })
+	a.goalEditorView(sessionID)
 }
 
 func (a *App) drawGoalBanner(sessionID string, read func() contracts.Session) {
@@ -137,82 +182,54 @@ func (a *App) drawGoalBanner(sessionID string, read func() contracts.Session) {
 		s := design.AttachedPanels()
 		a.attachedComposerPanel("composer-goal:"+sessionID, tr("Goal"), s.Inset, false, func() {
 			row := ui.Row().Style(style.Width(style.Fill), style.MinHeight(s.Height-s.Overlap-2), style.Padding(0, s.HeaderPadding), style.Gap(s.Gap), style.Align(style.Center)).
+				Role(ui.RoleStatus).Label(func() string { return a.t(goalHeaderLabel(goal())) }).
 				Tooltip(func() string {
 					current := goal()
-					switch {
-					case current.Phase == contracts.GoalWaiting:
-						_, retry := i18n.GoalTiming(a.state.Settings.General.Language, current, a.now())
-						return strings.TrimSpace(strings.Join([]string{current.Reason, retry}, "\n"))
-					case current.Status == contracts.GoalPaused:
-						return current.Reason
-					case current.Phase == contracts.GoalQueued:
-						return a.t("Resume after current tasks finish")
-					default:
-						return ""
-					}
+					return strings.TrimSpace(strings.Join([]string{a.t(goalHeaderLabel(current)), a.goalUsageText(current), a.t(current.Reason)}, "\n"))
 				})
+			size := row.Size()
 			row.Children(func() {
-				ui.DynamicOn(func() string {
-					current := goal()
-					switch {
-					case current.Status == contracts.GoalPaused:
-						return "action-pause"
-					case current.Status == contracts.GoalComplete:
-						return "check"
-					case current.Phase == contracts.GoalQueued || current.Phase == contracts.GoalWaiting:
-						return "clock-circle"
-					default:
-						return "goal"
-					}
-				}, func(glyph string) { icon(glyph, 13) })
-				ui.Text(func() string { return a.t(goalHeaderLabel(goal())) }).
-					Style(style.MinWidth(0), style.SingleLine(true), style.FontSize(design.TextSize(design.TextSmall)), style.FontWeight(500)).
-					Tooltip(func() string { return fmt.Sprintf(a.t("Round %d"), goal().Iteration) })
+				ui.DynamicOn(func() contracts.GoalStatus { return goal().Status }, func(status contracts.GoalStatus) {
+					icon(goalGlyph(status), 13)
+				})
+				ui.Show(func() bool { return size.Get().Width >= 480 }, func() {
+					ui.Text(func() string { return a.t(goalHeaderLabel(goal())) }).
+						Style(style.MinWidth(0), style.SingleLine(true), style.FontSize(design.TextSize(design.TextSmall)), style.FontWeight(500))
+				})
 				ui.Text(func() string { return goal().Objective }).Key("goal-objective:"+sessionID).
 					Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.FontSize(design.TextSize(design.TextSmall))).TooltipTruncated()
 				ui.Dynamic(func() {
 					current := goal()
-					ui.Text(liveDuration(current.Running(), func() string {
-						return i18n.Duration(a.state.Settings.General.Language, goalElapsed(current, a.now()))
-					})).Key("goal-duration:"+sessionID).
+					key := "goal-duration:" + sessionID
+					value := func() string { return i18n.Duration(a.state.Settings.General.Language, goalElapsed(current, a.now())) }
+					if current.TokenBudget == nil {
+						value = liveDuration(current.Running(), value)
+					} else {
+						key = "goal-usage:" + sessionID
+						value = func() string {
+							return fmt.Sprintf("%s / %s", compactUsage(current.TokensUsed), compactUsage(*current.TokenBudget))
+						}
+					}
+					ui.Text(value).Key(key).Tooltip(func() string { return a.goalUsageText(current) }).
 						Style(style.NoShrink(true), style.SingleLine(true), style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted), style.FontFeatures("tnum"))
 				})
-				pending := func() bool {
-					a.transcriptUpdates().Get()
-					return a.goalActions[sessionID]
-				}
-				action := func(kind string) { a.updateGoal(contracts.Command{Kind: kind, SessionID: sessionID, ID: goalID}) }
-				inlineIconButton("trash-bin-minimalistic", tr("Clear goal")).Key("goal-clear:" + sessionID).Disabled(pending).OnClick(func() { action("goal.clear") })
-				type goalControl struct{ glyph, label, command string }
-				ui.DynamicOn(func() goalControl {
-					current := goal()
-					switch {
-					case current.Status == contracts.GoalActive && current.Phase == contracts.GoalQueued:
-						return goalControl{"close", "Cancel pending resume", "goal.pause"}
-					case current.Status == contracts.GoalActive:
-						return goalControl{"action-pause", "Pause goal", "goal.pause"}
-					case current.Status == contracts.GoalPaused:
-						return goalControl{"action-play", "Resume goal", "goal.resume"}
-					default:
-						return goalControl{}
-					}
-				}, func(control goalControl) {
-					if control.command == "" {
-						return
-					}
-					button := inlineIconButton(control.glyph, tr(control.label)).Key("goal-toggle:" + sessionID).Disabled(pending).
-						OnClick(func() { action(control.command) })
-					if control.command == "goal.resume" {
-						button.Tooltip(func() string {
-							session := read()
-							if session.Status == contracts.Working || session.Status == contracts.AwaitingInput || session.RunningSubagents > 0 {
-								return a.t("Resume after current tasks finish")
-							}
-							return a.t(control.label)
-						})
-					}
+				ui.Show(func() bool { return !read().Archived }, func() {
+					pending := a.goalPending(sessionID)
+					action := func(kind string) { a.updateGoal(contracts.Command{Kind: kind, SessionID: sessionID, ID: goalID}, nil) }
+					inlineIconButton("trash-bin-minimalistic", tr("Clear goal")).Key("goal-clear:" + sessionID).Disabled(pending).OnClick(func() { action("goal.clear") })
+					ui.DynamicOn(func() contracts.GoalStatus { return goal().Status }, func(status contracts.GoalStatus) {
+						switch status {
+						case contracts.GoalActive:
+							inlineIconButton("action-pause", tr("Pause goal")).Key("goal-toggle:" + sessionID).Disabled(pending).OnClick(func() { action("goal.pause") })
+						case contracts.GoalPaused, contracts.GoalBlocked, contracts.GoalUsageLimited:
+							inlineIconButton("action-play", tr("Resume goal")).Key("goal-toggle:" + sessionID).Disabled(func() bool {
+								s := read()
+								return pending() || s.PlanMode || s.Status == contracts.Working || s.Status == contracts.AwaitingInput
+							}).OnClick(func() { action("goal.resume") })
+						}
+					})
+					inlineIconButton("pen", tr("Edit goal")).Key("goal-edit:" + sessionID).Disabled(pending).OnClick(func() { a.openGoalEditor(sessionID) })
 				})
-				inlineIconButton("expand-arrows", tr("Edit goal")).Key("goal-edit:" + sessionID).OnClick(func() { a.openGoalEditor(sessionID) })
 			})
 		})
 	})

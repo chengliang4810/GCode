@@ -15,14 +15,15 @@ import (
 // turn landing below the fold. Scrolling away stops the follow, which the
 // "Back to latest" button (chat.go) then offers to resume.
 func TestTranscriptPushesHistoryUpOnNewTurn(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
-	msgs := a.state.Messages["chat-0"]
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	a.selectSession(firstID)
+	msgs := a.state.Messages[firstID]
 	for i := 0; i < 24; i++ {
-		msgs = append(msgs, contracts.Message{ID: fmt.Sprintf("fill-%d", i), SessionID: "chat-0", Role: "assistant", TurnID: "fill",
+		msgs = append(msgs, contracts.Message{ID: fmt.Sprintf("fill-%d", i), SessionID: firstID, Role: "assistant", TurnID: "fill",
 			Blocks: []contracts.Block{{ID: fmt.Sprintf("fill-block-%d", i), Kind: "text", Text: fmt.Sprintf("FILL LINE %02d", i)}}})
 	}
-	a.state.Messages["chat-0"] = msgs
+	a.state.Messages[firstID] = msgs
 	a.state.Revision++
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.Advance(time.Second)
@@ -34,8 +35,8 @@ func TestTranscriptPushesHistoryUpOnNewTurn(t *testing.T) {
 	if !a.activePaneScroll().viewport().atEnd {
 		t.Fatal("an untouched transcript must sit at its end")
 	}
-	a.state.Messages["chat-0"] = append(a.state.Messages["chat-0"], contracts.Message{
-		ID: "check-user", SessionID: "chat-0", Role: "user", TurnID: "check",
+	a.state.Messages[firstID] = append(a.state.Messages[firstID], contracts.Message{
+		ID: "check-user", SessionID: firstID, Role: "user", TurnID: "check",
 		Blocks: []contracts.Block{{ID: "check-block", Kind: "text", Text: "CHECK_PUSH_UP"}},
 	})
 	a.state.Revision++
@@ -63,8 +64,8 @@ func TestTranscriptStreamingKeepsHistoryAnchor(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, width := range []int{900, 1320} {
 			t.Run(fmt.Sprintf("dark=%t/width=%d", dark, width), func(t *testing.T) {
-				a := testApp(t, "transcript")
-				a.selectSession("chat-0")
+				a := testApp(t)
+				a.selectSession(a.state.Sessions[0].ID)
 				a.state.Settings.Appearance.ReduceMotion = true
 				a.state.Settings.Appearance.Mode = "light"
 				if dark {

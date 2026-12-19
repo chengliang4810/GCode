@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"gcode/internal/model"
+	"gcode/internal/session/progress"
 )
 
 // foldableEnd protects at least eight recent messages. The fold separately
@@ -64,10 +65,7 @@ type foldPlan struct {
 	header    string
 }
 
-// prepareFold builds the protected projection shared by manual /compact and
-// automatic compaction. goalInputID optionally keeps a separate goal checklist
-// alongside the latest task's checklist.
-func prepareFold(history []model.Message, span foldRange, goalInputID string) foldPlan {
+func prepareFold(history []model.Message, span foldRange) foldPlan {
 	start, end := span.start, span.end
 	fold := foldPlan{start: start, inputAt: -1, originals: history[start:end], header: "Earlier conversation summary:\n"}
 	// A budget-driven fold may cover work on both sides of the latest
@@ -84,36 +82,21 @@ func prepareFold(history []model.Message, span foldRange, goalInputID string) fo
 	}
 	retainUserInputs(&replacement, fold.originals)
 	retainWorkEvidence(&replacement, fold.originals)
-	todos := todoStateFromHistory(history[:end])
-	retainTodos := todos.Current != nil || todoStateFromHistory(history[:start]).Current != nil
-	var goalTodos *todoState
-	if goalInputID != "" && goalInputID != todos.goalInputID {
-		goal := todoStateForTask(history[:end], goalInputID)
-		if goal.Current != nil {
-			goalTodos = &goal
-		}
-	}
-	view := append([]model.Message(nil), history[:start]...)
-	// A new checkpoint replaces older checklist snapshots for this task.
-	if retainTodos && start > 1 {
-		prefix := slices.DeleteFunc(view[1:], func(m model.Message) bool {
-			return m.GoalInputID == todos.goalInputID && isTodoSnapshot(m)
-		})
-		view = view[:1+len(prefix)]
+	snapshot, retain := progress.Snapshot(fold.originals)
+	view := slices.Clone(history[:start])
+	if retain {
+		view = slices.DeleteFunc(view, progress.IsSnapshot)
 		fold.start = len(view)
 	}
 	view = append(view, replacement)
-	if goalTodos != nil {
-		view = append(view, todoMessage(*goalTodos, "retained"))
-	}
 	if keepInput {
 		if latest+1 < end {
 			fold.header += "This summary includes work after the user input preserved just below. Check progress before repeating actions.\n"
 		}
 		view = append(view, model.CloneMessages(history[latest:latest+1])...)
 	}
-	if retainTodos {
-		view = append(view, todoMessage(todos, "retained"))
+	if retain {
+		view = append(view, snapshot)
 	}
 	view = append(view, model.CloneMessages(history[end:])...)
 	fold.view = retainReferencedImages(history, view)
@@ -126,10 +109,6 @@ func (f foldPlan) withSummary(summary string) []model.Message {
 	return view
 }
 
-func isTodoSnapshot(m model.Message) bool {
-	return m.Role == "user" && !m.UserInput && !m.Summary && strings.HasPrefix(m.Text, "<system-reminder>") && parseTodoStateMessage(m.Text) != nil
-}
-
 // Excerpts carry visible conclusions, human answers and errors in full. Exact
 // successful outputs, images and private continuation data stay in the originals.
 func (fold foldPlan) transcript() string {
@@ -140,7 +119,7 @@ func (fold foldPlan) transcript() string {
 		if i == fold.inputAt {
 			out.WriteString("\n[Latest user input retained separately. Work after that input follows.]\n")
 		}
-		if isTodoSnapshot(m) {
+		if progress.IsSnapshot(m) {
 			continue
 		}
 		body := m.Text
@@ -164,7 +143,7 @@ func (fold foldPlan) transcript() string {
 			_ = json.Unmarshal([]byte(c.Arguments), &args)
 			label := cmp.Or(args.Description, args.FilePath, args.Path, args.Command)
 			fmt.Fprintf(&out, "%s %s\n", c.Name, previewBytes(label, 96))
-			if c.Name == "AskUserQuestion" {
+			if c.Name == "request_user_input" {
 				questions[c.ID] = true
 			}
 		}

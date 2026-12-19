@@ -47,6 +47,7 @@ func (a *App) editHook(hook *contracts.HookRule) {
 
 func (a *App) hookSettings() {
 	search := a.capabilityToolbar("Hooks", "Add hook", func() { a.editHook(nil) })
+	a.resourceDirectories(hookDirectory, search)
 	ui.Dynamic(func() {
 		a.transcriptUpdates().Get()
 		query := search()
@@ -73,7 +74,6 @@ func (a *App) hookSettings() {
 				a.confirmSettingsRemoval("hook", hook.ID, title)
 			}, nil)
 		}
-		found += a.pluginComponentSettings("hooks", query)
 		if found == 0 {
 			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(tr("No hooks")).Style(style.TextColor(a.palette.Muted))

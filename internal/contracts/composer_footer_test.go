@@ -15,8 +15,6 @@ func TestCheckoutPlanValidateVariants(t *testing.T) {
 		{name: "reuse with known identity", plan: CheckoutPlan{Kind: CheckoutReuse, Path: "/wt/topic", Branch: "topic", WorktreeID: "wt-topic"}},
 		{name: "new with base", plan: CheckoutPlan{Kind: CheckoutNew, Base: "main"}},
 		{name: "new with unloaded refs uses HEAD", plan: CheckoutPlan{Kind: CheckoutNew}},
-		{name: "cloud default branch", plan: CheckoutPlan{Kind: CheckoutCloud}},
-		{name: "cloud picked branch", plan: CheckoutPlan{Kind: CheckoutCloud, Branch: "topic"}},
 		{name: "missing kind", plan: CheckoutPlan{}, wantErr: true},
 		{name: "unknown kind", plan: CheckoutPlan{Kind: "other"}, wantErr: true},
 		{name: "current cannot specify new base", plan: CheckoutPlan{Kind: CheckoutCurrent, Base: "main"}, wantErr: true},
@@ -28,9 +26,6 @@ func TestCheckoutPlanValidateVariants(t *testing.T) {
 		{name: "new branch comes from host", plan: CheckoutPlan{Kind: CheckoutNew, Branch: "already-created"}, wantErr: true},
 		{name: "new cannot reuse path", plan: CheckoutPlan{Kind: CheckoutNew, Path: "/wt/topic"}, wantErr: true},
 		{name: "new cannot reuse identity", plan: CheckoutPlan{Kind: CheckoutNew, WorktreeID: "wt-topic"}, wantErr: true},
-		{name: "cloud cannot use local base", plan: CheckoutPlan{Kind: CheckoutCloud, Base: "main"}, wantErr: true},
-		{name: "cloud cannot reuse local path", plan: CheckoutPlan{Kind: CheckoutCloud, Path: "/wt/topic"}, wantErr: true},
-		{name: "cloud cannot reuse local identity", plan: CheckoutPlan{Kind: CheckoutCloud, WorktreeID: "wt-topic"}, wantErr: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
@@ -127,19 +122,10 @@ func TestComposerFooterCommandValidateTypedPayloads(t *testing.T) {
 			}
 		})
 	}
-	t.Run("switch cannot target cloud branches", func(t *testing.T) {
-		t.Parallel()
-		cloudScope := scope
-		cloudScope.CloudRepository = "acme/repo"
-		if err := (Command{Kind: "git.ref.switch", Git: &GitRequest{Scope: cloudScope, Ref: "topic"}}).Validate(); err == nil {
-			t.Fatal("accepted local switch command for Cloud repository")
-		}
-	})
 	for _, test := range []struct {
 		name string
 		add  func(*Command)
 	}{
-		{name: "integration", add: func(command *Command) { command.Integration = &IntegrationRequest{} }},
 		{name: "send", add: func(command *Command) { command.Send = &SendRequest{} }},
 		{name: "session", add: func(command *Command) { command.Session = &SessionUpdate{} }},
 		{name: "settings", add: func(command *Command) { command.Settings = &Settings{} }},

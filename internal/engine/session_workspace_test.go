@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -37,11 +38,15 @@ func TestRemovedWorktreeReturnsOnNextTask(t *testing.T) {
 			}
 			verify.Store(false)
 			verifyShell.Store(true)
-			subagentWireCall(w, model.Chat, "Write", `{"file_path":"returned.txt","content":"main workspace"}`)
+			subagentWireCall(w, model.Chat, "write", `{"path":"returned.txt","content":"main workspace"}`)
 			return
 		}
 		if verifyShell.Swap(false) {
-			subagentWireCall(w, model.Chat, "Bash", `{"command":"cat returned.txt > shell-workspace.txt","description":"Read the file created in this task"}`)
+			command := `{"command":"cp returned.txt shell-workspace.txt"}`
+			if runtime.GOOS == "windows" {
+				command = `{"command":"Copy-Item -LiteralPath returned.txt -Destination shell-workspace.txt"}`
+			}
+			subagentWireCall(w, model.Chat, "shell", command)
 			return
 		}
 		goalResponse(w, model.Chat, "Done", nil, true)
@@ -264,7 +269,7 @@ func TestRemovedWorktreeQueuedTaskWaitsForBoundary(t *testing.T) {
 		t.Fatal("queued task changed the running workspace")
 	}
 	close(release)
-	after := waitIdle(t, core, original.ID)
+	after := waitQueueDone(t, core, original.ID)
 	if after.Sessions[0].CWD != repository || after.Sessions[0].Branch != "main" || after.Sessions[0].WorktreeMissing || len(after.Queue) != 0 || len(after.Runs) != 2 {
 		t.Fatalf("queued task did not relocate at boundary: %+v", after.Sessions[0])
 	}

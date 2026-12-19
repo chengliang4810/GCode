@@ -26,7 +26,7 @@ func cacheKeyboardTestImage(t *testing.T, ref string) {
 }
 
 func TestImageAttachmentIsKeyboardAccessibleAndRestoresFocus(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	ref := "test://keyboard-image"
 	cacheKeyboardTestImage(t, ref)
 	item := contracts.Attachment{Name: "keyboard.png", AssetRef: ref, Width: 32, Height: 24}
@@ -81,7 +81,7 @@ func TestImageAttachmentFocusRingIsVisibleInBothThemes(t *testing.T) {
 		{name: "dark", dark: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
 			a.palette = design.Palette("gcode-"+tc.name, tc.dark)
 			ref := "test://focus-ring-" + tc.name
 			cacheKeyboardTestImage(t, ref)

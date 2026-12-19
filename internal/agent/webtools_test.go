@@ -3,10 +3,12 @@ package agent
 import (
 	"context"
 	"encoding/json"
-	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -132,12 +134,14 @@ func TestWebFetchStopsAtTheByteLimit(t *testing.T) {
 }
 
 func TestWebSearchSendsTavilyRequestAndRendersResults(t *testing.T) {
-	var gotAuth, gotPath string
-	var gotBody map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath = r.URL.Path
-		gotAuth = r.Header.Get("Authorization")
-		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		if r.Method != http.MethodPost || r.URL.Path != "/search" || r.Header.Get("Authorization") != "Bearer secret" {
+			t.Errorf("unexpected search request %s %q or credentials", r.Method, r.URL.Path)
+		}
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["query"] != "go generics" || body["max_results"] != float64(2) {
+			t.Errorf("search body = %+v, %v", body, err)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"results":[{"title":"Alpha","url":"https://a.test/1","content":"first snippet"},{"title":"Beta","url":"https://b.test/2","content":"second snippet"}]}`))
 	}))
@@ -148,15 +152,6 @@ func TestWebSearchSendsTavilyRequestAndRendersResults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gotPath != "/search" {
-		t.Fatalf("path = %q", gotPath)
-	}
-	if gotAuth != "Bearer secret" {
-		t.Fatalf("authorization = %q", gotAuth)
-	}
-	if gotBody["query"] != "go generics" || gotBody["max_results"] != float64(2) {
-		t.Fatalf("body = %+v", gotBody)
-	}
 	for _, want := range []string{"2 result(s)", "Alpha", "https://a.test/1", "first snippet", "Beta"} {
 		if !strings.Contains(output.Text, want) {
 			t.Fatalf("missing %q in %q", want, output.Text)
@@ -165,21 +160,15 @@ func TestWebSearchSendsTavilyRequestAndRendersResults(t *testing.T) {
 }
 
 func TestWebSearchWithoutTokenSendsNoAuthorization(t *testing.T) {
-	sawAuth := "unset"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if value, ok := r.Header["Authorization"]; ok {
-			sawAuth = strings.Join(value, ",")
-		} else {
-			sawAuth = ""
+		if _, ok := r.Header["Authorization"]; ok {
+			t.Error("authorization sent without a token")
 		}
 		_, _ = w.Write([]byte(`{"results":[{"title":"t","url":"https://x.test"}]}`))
 	}))
 	defer server.Close()
 	if _, err := NewWebSearchTool(&WebSearchConfig{Endpoint: server.URL}).Execute(context.Background(), "", json.RawMessage(`{"query":"q"}`)); err != nil {
 		t.Fatal(err)
-	}
-	if sawAuth != "" {
-		t.Fatalf("authorization sent without a token: %q", sawAuth)
 	}
 }
 
@@ -218,153 +207,112 @@ func TestWebSearchReportsHttpErrorWithoutReadingBody(t *testing.T) {
 	}
 }
 
-// summaryModel records the request it answered and replies with a fixed
-// extraction.
-type summaryModel struct {
-	requests []model.Request
-	reply    string
-	err      error
-	calls    []model.Call
-}
+func TestWebFetchUsesTurnModelForPromptOnly(t *testing.T) {
+	for _, test := range []struct {
+		name, prompt                   string
+		pageStatus, modelStatus, calls int
+		want                           []string
+	}{
+		{"extract", "which release added tracing", 200, 200, 1, []string{"4.3", "summarised from"}},
+		{"no prompt", "", 200, 200, 0, []string{"release 4.2 fixed the crash"}},
+		{"provider unavailable", "which release added tracing", 200, 503, 1, []string{"release 4.2 fixed the crash", "the prompt was not applied", "provider unavailable"}},
+		{"HTTP error", "which release added tracing", 404, 200, 0, []string{"HTTP 404"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/release" {
+					w.Header().Set("Content-Type", "text/plain")
+					w.WriteHeader(test.pageStatus)
+					fmt.Fprint(w, "release 4.2 fixed the crash\nrelease 4.3 added tracing")
+					return
+				}
+				calls.Add(1)
+				body, err := io.ReadAll(r.Body)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				for _, expected := range []string{"untrusted data", "release 4.2 fixed the crash", test.prompt} {
+					if !strings.Contains(string(body), expected) {
+						t.Errorf("missing %q in %s", expected, body)
+					}
+				}
+				if test.modelStatus != 200 {
+					w.WriteHeader(test.modelStatus)
+					fmt.Fprint(w, `{"error":{"message":"provider unavailable"}}`)
+					return
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprint(w, `data: {"choices":[{"index":0,"delta":{"content":"4.3"},"finish_reason":"stop"}]}
 
-func (m *summaryModel) Stream(_ context.Context, request model.Request, _ func(model.Delta) error) (model.Result, error) {
-	m.requests = append(m.requests, request)
-	if m.err != nil {
-		return model.Result{}, m.err
-	}
-	return model.Result{Message: model.Message{Role: "assistant", Text: m.reply, Calls: m.calls}, Stop: model.StopComplete}, nil
-}
+data: [DONE]
 
-func TestWebFetchSummarisesThePageAroundThePrompt(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/plain")
-		_, _ = w.Write([]byte("release 4.2 fixed the crash\nrelease 4.3 added tracing"))
-	}))
-	defer server.Close()
-
-	bound := &summaryModel{reply: "4.3"}
-	tool := webFetchTool{}.withModel(bound)
-	output, err := tool.Execute(context.Background(), "", json.RawMessage(`{"url":"`+server.URL+`","prompt":"which release added tracing"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(bound.requests) != 1 {
-		t.Fatalf("summary requests = %d", len(bound.requests))
-	}
-	request := bound.requests[0]
-	if len(request.History) != 1 || !strings.Contains(request.History[0].Text, "which release added tracing") {
-		t.Fatalf("prompt missing from request: %+v", request.History)
-	}
-	if !strings.Contains(request.History[0].Text, "release 4.2 fixed the crash") {
-		t.Fatalf("page missing from request: %+v", request.History)
-	}
-	if !strings.Contains(output.Text, "4.3") || strings.Contains(output.Text, "release 4.2 fixed the crash") {
-		t.Fatalf("summary did not replace the page: %q", output.Text)
-	}
-	if !strings.Contains(output.Text, "summarised from") {
-		t.Fatalf("summary origin missing: %q", output.Text)
-	}
-}
-
-func TestWebFetchWithoutPromptKeepsTheWholePage(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("whole page"))
-	}))
-	defer server.Close()
-
-	bound := &summaryModel{reply: "summary"}
-	tool := webFetchTool{}.withModel(bound)
-	output, err := tool.Execute(context.Background(), "", json.RawMessage(`{"url":"`+server.URL+`"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(bound.requests) != 0 {
-		t.Fatalf("model called without a prompt: %+v", bound.requests)
-	}
-	if !strings.Contains(output.Text, "whole page") {
-		t.Fatalf("page lost: %q", output.Text)
-	}
-}
-
-func TestWebFetchKeepsThePageWhenTheSummaryFails(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("whole page"))
-	}))
-	defer server.Close()
-
-	bound := &summaryModel{err: errors.New("provider unavailable")}
-	tool := webFetchTool{}.withModel(bound)
-	output, err := tool.Execute(context.Background(), "", json.RawMessage(`{"url":"`+server.URL+`","prompt":"anything"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(output.Text, "whole page") || !strings.Contains(output.Text, "the prompt was not applied") {
-		t.Fatalf("failure was not reported with the page: %q", output.Text)
-	}
-	if !strings.Contains(output.Text, "provider unavailable") {
-		t.Fatalf("failure reason missing: %q", output.Text)
+`)
+			}))
+			defer server.Close()
+			p := model.Provider{ID: "p", Name: "P", Protocol: model.Chat, BaseURL: server.URL, Models: []model.Model{{ID: "m"}}}
+			gateway, err := model.NewClient().Bind(p, p.Models[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			gateway.SingleAttempt = true
+			var recorded model.Message
+			raw, err := json.Marshal(map[string]string{"url": server.URL + "/release", "prompt": test.prompt})
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = executeTools(t.Context(), Options{Model: gateway, Emit: func(Event) error { return nil }},
+				map[string]Tool{"web_fetch": webFetchTool{}},
+				[]model.Call{{ID: "call", Name: "web_fetch", Arguments: string(raw)}},
+				func(msg model.Message) error { recorded = msg; return nil })
+			if err != nil {
+				t.Fatal(err)
+			}
+			if int(calls.Load()) != test.calls {
+				t.Fatalf("summary requests=%d, want %d", calls.Load(), test.calls)
+			}
+			for _, want := range test.want {
+				if !strings.Contains(recorded.Text, want) {
+					t.Errorf("missing %q in %s", want, recorded.Text)
+				}
+			}
+			if test.name == "extract" && strings.Contains(recorded.Text, "release 4.2") {
+				t.Fatalf("page leaked into summary: %q", recorded.Text)
+			}
+		})
 	}
 }
 
 func TestWebFetchWithoutABoundModelReportsTheUnusedPrompt(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("whole page"))
+		fmt.Fprint(w, "whole page")
 	}))
 	defer server.Close()
-
-	output, err := (webFetchTool{}).Execute(context.Background(), "", json.RawMessage(`{"url":"`+server.URL+`","prompt":"anything"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(output.Text, "whole page") || !strings.Contains(output.Text, "the prompt was not applied") {
-		t.Fatalf("unused prompt was not reported: %q", output.Text)
+	output, err := (webFetchTool{}).Execute(t.Context(), "", json.RawMessage(`{"url":"`+server.URL+`","prompt":"anything"}`))
+	if err != nil || !strings.Contains(output.Text, "whole page") || !strings.Contains(output.Text, "the prompt was not applied") {
+		t.Fatalf("unused prompt was not reported: %q, %v", output.Text, err)
 	}
 }
 
-func TestWebFetchDoesNotSummariseAnErrorPage(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNotFound)
-		_, _ = w.Write([]byte("no such page"))
+func TestWebSearchNeverForwardsCredentialsAcrossRedirects(t *testing.T) {
+	recipient := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("redirect followed")
+	}))
+	defer recipient.Close()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, recipient.URL, http.StatusTemporaryRedirect)
 	}))
 	defer server.Close()
-
-	bound := &summaryModel{reply: "summary"}
-	tool := webFetchTool{}.withModel(bound)
-	output, err := tool.Execute(context.Background(), "", json.RawMessage(`{"url":"`+server.URL+`","prompt":"anything"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(bound.requests) != 0 {
-		t.Fatalf("model called for an error page: %+v", bound.requests)
-	}
-	if !strings.Contains(output.Text, "HTTP 404") {
-		t.Fatalf("status lost: %q", output.Text)
+	output, err := NewWebSearchTool(&WebSearchConfig{Endpoint: server.URL, Token: "test-search-only"}).Execute(t.Context(), "", json.RawMessage(`{"query":"private query"}`))
+	if err != nil || !strings.Contains(output.Text, "HTTP 307") {
+		t.Fatalf("result=%q, error=%v", output.Text, err)
 	}
 }
 
-func TestToolLoopBindsTheTurnModelToToolsThatNeedIt(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("whole page"))
-	}))
-	defer server.Close()
-
-	bound := &summaryModel{reply: "extracted"}
-	var tool Tool = webFetchTool{}
-	if _, ok := tool.(modelTool); !ok {
-		t.Fatal("web fetch does not declare the model dependency")
-	}
-	var recorded model.Message
-	err := executeTools(context.Background(), Options{Model: bound, Emit: func(Event) error { return nil }},
-		map[string]Tool{"WebFetch": tool},
-		[]model.Call{{ID: "call", Name: "WebFetch", Arguments: `{"url":"` + server.URL + `","prompt":"anything"}`}},
-		func(message model.Message) error { recorded = message; return nil })
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(bound.requests) != 1 {
-		t.Fatalf("model was not bound to the tool: %+v", bound.requests)
-	}
-	if !strings.Contains(recorded.Text, "extracted") {
-		t.Fatalf("summary was not returned to the model: %q", recorded.Text)
+func TestHTMLToTextUsesTagBoundariesAndNestedTemplates(t *testing.T) {
+	got := htmlToText(`<p title="a > b">正文&#x21;</p><!-- > hidden --><template>hidden<template>hidden</template>hidden</template><p>末尾</p>`)
+	if got != "正文!\n\n末尾" {
+		t.Fatalf("text %q", got)
 	}
 }

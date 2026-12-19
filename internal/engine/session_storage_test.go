@@ -3,8 +3,6 @@ package engine
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -94,7 +92,7 @@ func TestConversationStorageSwitchKeepsHistoryAndWorkspaceAtOrigin(t *testing.T)
 		t.Fatal("history was not reconstructed across roots")
 	}
 	storeTestMessage(t, core, old.ID, "continued-in-original-root")
-	oldData, err := os.ReadFile(filepath.Join(firstRoot, "sessions", old.ID, core.sessionRecords[old.ID]+".json"))
+	oldData, err := os.ReadFile(filepath.Join(firstRoot, "sessions", old.ID, storage.SessionJournal))
 	if err != nil || !bytes.Contains(oldData, []byte("continued-in-original-root")) {
 		t.Fatal("continuation was not saved at origin", err)
 	}
@@ -272,7 +270,7 @@ func TestLateLoadFailedCommandDoesNotLoseHistory(t *testing.T) {
 		t.Fatal("failed validation erased lazily restored history")
 	}
 	storeTestMessage(t, core, session.ID, "continued")
-	data, err := os.ReadFile(filepath.Join(core.storage.Directory(), "sessions", session.ID, core.sessionRecords[session.ID]+".json"))
+	data, err := os.ReadFile(filepath.Join(core.storage.Directory(), "sessions", session.ID, storage.SessionJournal))
 	if err != nil || !bytes.Contains(data, []byte("late-loaded-body")) {
 		t.Fatal("continued record lost restored history", err)
 	}
@@ -287,7 +285,7 @@ func TestLargeConversationDataStaysOutsideConfigurationIndex(t *testing.T) {
 	session := core.state.Sessions[0]
 	core.mu.Lock()
 	body := "private-large-runtime-data-" + strings.Repeat("x", 128<<10)
-	core.state.Sessions[0].Goal = &contracts.SessionGoal{ID: "goal-test", Instructions: body}
+	core.state.Sessions[0].Goal = &contracts.SessionGoal{ID: "goal-test", Objective: "Track indexed progress", Status: contracts.GoalPaused}
 	core.state.Changes = append(core.state.Changes, contracts.Change{ID: "diff-test", SessionID: session.ID, NewContent: body})
 	core.state.Terminals = append(core.state.Terminals, contracts.Terminal{ID: "terminal-test", SessionID: session.ID, Output: body})
 	err := core.persistLocked(session.ID)
@@ -297,7 +295,10 @@ func TestLargeConversationDataStaysOutsideConfigurationIndex(t *testing.T) {
 	}
 	data, err := os.ReadFile(filepath.Join(core.storage.ConfigDirectory(), "engine.json"))
 	if err != nil || bytes.Contains(data, []byte("private-large-runtime-data-")) {
-		t.Fatal("large goal, diff, or terminal payload leaked into the configuration index", err)
+		t.Fatal("large diff or terminal payload leaked into the configuration index", err)
+	}
+	if !bytes.Contains(data, []byte("Track indexed progress")) {
+		t.Fatal("the goal is missing from the session index")
 	}
 	directory := filepath.Join(core.storage.Directory(), "sessions", session.ID)
 	for range 3 {
@@ -337,7 +338,7 @@ func TestDirtyPersistenceSkipsUnchangedConversationThatCannotEncode(t *testing.T
 	if err != nil {
 		t.Fatalf("targeted save was blocked by unchanged history: %v", err)
 	}
-	data, err := os.ReadFile(filepath.Join(core.storage.Directory(), "sessions", target.ID, core.sessionRecords[target.ID]+".json"))
+	data, err := os.ReadFile(filepath.Join(core.storage.Directory(), "sessions", target.ID, storage.SessionJournal))
 	if err != nil || !bytes.Contains(data, []byte(title)) {
 		t.Fatalf("target conversation was not saved: %v", err)
 	}
@@ -403,7 +404,7 @@ func TestConversationRollbackPreservesPreexistingRecord(t *testing.T) {
 	if err := core.persistLocked(session.ID); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(core.storage.Directory(), "sessions", session.ID, core.sessionRecords[session.ID]+".json")
+	path := filepath.Join(core.storage.Directory(), "sessions", session.ID, storage.SessionJournal)
 	original, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -413,9 +414,9 @@ func TestConversationRollbackPreservesPreexistingRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	current := core.sessionRecords[session.ID]
-	// Model an uncollected record from an earlier interrupted transaction.
-	if err := os.WriteFile(path, original, 0600); err != nil {
-		t.Fatal(err)
+	committed, err := os.ReadFile(path)
+	if err != nil || !bytes.HasPrefix(committed, original) || len(committed) == len(original) {
+		t.Fatal("new revision did not extend the journal", err)
 	}
 	index := filepath.Join(core.storage.ConfigDirectory(), "engine.json")
 	if err := os.Rename(index, index+".held"); err != nil {
@@ -428,8 +429,12 @@ func TestConversationRollbackPreservesPreexistingRecord(t *testing.T) {
 	if err := core.persistLocked(session.ID); err == nil {
 		t.Fatal("blocked index accepted a reused record")
 	}
-	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, original) {
+	if got, err := os.ReadFile(path); err != nil || !bytes.HasPrefix(got, committed) {
 		t.Fatalf("rollback removed a preexisting record: %v", err)
+	}
+	disk, readErr := core.readSessionDisk(session, current)
+	if readErr != nil || disk.Session.Title != "second" {
+		t.Fatal("unpublished revision became visible", readErr)
 	}
 	if core.sessionRecords[session.ID] != current {
 		t.Fatal("failed transaction changed committed record")
@@ -455,17 +460,13 @@ func TestConversationSaveRechecksCachedRecord(t *testing.T) {
 				t.Fatal(err)
 			}
 			record := core.sessionRecords[session.ID]
-			path := filepath.Join(core.storage.Directory(), "sessions", session.ID, record+".json")
+			path := filepath.Join(core.storage.Directory(), "sessions", session.ID, storage.SessionJournal)
 			if damage == "missing" {
 				if err := os.Remove(path); err != nil {
 					t.Fatal(err)
 				}
-				if err := core.persistLocked(session.ID); err != nil {
-					t.Fatal(err)
-				}
-				disk, err := core.readSessionDisk(session, record)
-				if err != nil || len(disk.History) != 1 || disk.History[0].Text != "saved body" {
-					t.Fatalf("successful save left a missing record: %v", err)
+				if err := core.persistLocked(session.ID); err == nil || core.sessionRecords[session.ID] != record {
+					t.Fatal("a missing journal was recreated without its historical branches")
 				}
 				return
 			}
@@ -490,66 +491,54 @@ func TestSessionRecordCleanupLeavesUnknownRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	session := core.state.Sessions[0]
-	oldRecord := core.sessionRecords[session.ID]
-	oldPath := filepath.Join(core.storage.Directory(), "sessions", session.ID, oldRecord+".json")
-	data, err := os.ReadFile(oldPath)
+	directory := filepath.Join(core.storage.Directory(), "sessions", session.ID)
+	body, err := os.ReadFile(filepath.Join(directory, storage.SessionJournal))
 	if err != nil {
 		t.Fatal(err)
 	}
-	unknownData := append(append([]byte(nil), data...), '\n')
-	unknownHash := sha256.Sum256(unknownData)
-	unknownRecord := hex.EncodeToString(unknownHash[:])
-	if err := os.WriteFile(filepath.Join(core.storage.Directory(), "sessions", session.ID, unknownRecord+".json"), unknownData, 0600); err != nil {
+	other := filepath.Join(directory, "unrelated.jsonl")
+	if err := os.WriteFile(other, body, 0600); err != nil {
 		t.Fatal(err)
 	}
-	var disk sessionDisk
-	if err := json.Unmarshal(unknownData, &disk); err != nil || disk.SessionID != session.ID {
-		t.Fatalf("unknown fixture is not a valid session record: %v", err)
-	}
-	title := "replacement record"
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: session.ID, Title: &title}}); err != nil {
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: session.ID}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(core.storage.Directory(), "sessions", session.ID, unknownRecord+".json")); err != nil {
-		t.Fatalf("unknown session record was removed: %v", err)
+	waitSessionCleanup(t, core)
+	if got, err := os.ReadFile(other); err != nil || !bytes.Equal(got, body) {
+		t.Fatal("removed unrelated session data", err)
 	}
 }
 
-func TestSessionRecordCleanupPreservesModifiedPredecessorAndCurrentContent(t *testing.T) {
-	for _, modified := range []bool{false, true} {
-		t.Run(map[bool]string{false: "owned", true: "modified"}[modified], func(t *testing.T) {
-			core := openStorageTestCore(t, t.TempDir())
-			defer core.Close()
-			core.mu.Lock()
-			defer core.mu.Unlock()
-			session := newTestSession(t, core, "", "cleanup")
-			if err := core.persistLocked(session.ID); err != nil {
-				t.Fatal(err)
-			}
-			previous := core.sessionRecords[session.ID]
-			path := filepath.Join(core.storage.Directory(), "sessions", session.ID, previous+".json")
-			if modified {
-				data, err := os.ReadFile(path)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, append(data, '\n'), 0600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			const body = "正文更新 <>& \"引号\"\n换行 😀 \u2028"
-			core.history[session.ID] = []model.Message{{Role: "user", Text: body}}
-			if err := core.persistLocked(session.ID); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := os.Stat(path); modified && err != nil || !modified && !os.IsNotExist(err) {
-				t.Fatalf("unexpected predecessor cleanup: modified=%v err=%v", modified, err)
-			}
-			disk, err := core.readSessionDisk(session, core.sessionRecords[session.ID])
-			if err != nil || len(disk.History) != 1 || disk.History[0].Text != body {
-				t.Fatalf("current record lost content after cleanup: %v", err)
-			}
-		})
+func TestSessionRestartDiscardsUncommittedSuffix(t *testing.T) {
+	home := t.TempDir()
+	core := openStorageTestCore(t, home)
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+		t.Fatal(err)
+	}
+	session := core.state.Sessions[0]
+	storeTestMessage(t, core, session.ID, "complete")
+	path := filepath.Join(core.storage.Directory(), "sessions", session.ID, storage.SessionJournal)
+	if err := core.Close(); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tail := []byte(`{"type":"message","id":"cut-off`)
+	if err := os.WriteFile(path, append(bytes.Clone(before), tail...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	core = openStorageTestCore(t, home)
+	defer core.Close()
+	snap, err := core.Snapshot(t.Context(), session.ID)
+	if err != nil || len(snap.Messages[session.ID]) != 1 || contracts.MessageText(snap.Messages[session.ID][0]) != "complete" {
+		t.Fatal("partial data replaced the committed exchange", err)
+	}
+	storeTestMessage(t, core, session.ID, "next")
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.HasPrefix(after, before) || bytes.Contains(after, tail) || !bytes.Contains(after, []byte("next")) {
+		t.Fatal("journal suffix was not safely replaced", err)
 	}
 }
 
@@ -611,7 +600,7 @@ func TestConversationDirectoryCannotAliasAnotherConversation(t *testing.T) {
 	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: first.ID, Title: &title}}); err == nil {
 		t.Fatal("a link to another conversation's directory was accepted")
 	}
-	body, err := os.ReadFile(filepath.Join(core.storage.Directory(), "sessions", second.ID, core.sessionRecords[second.ID]+".json"))
+	body, err := os.ReadFile(filepath.Join(core.storage.Directory(), "sessions", second.ID, storage.SessionJournal))
 	if err != nil || !bytes.Contains(body, []byte("second private history")) {
 		t.Fatal("another conversation's committed history was removed", err)
 	}

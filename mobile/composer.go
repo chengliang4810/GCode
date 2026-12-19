@@ -58,7 +58,7 @@ func (a *app) conversationComposer(k tokens, position *conversationNavigation, s
 	revision := position.composerChanges()
 	locked := func() bool {
 		revision.Get()
-		return a.queueEditPending(position) || a.drafting && a.deviceNavigation().newChat.submitting
+		return a.drafting && a.deviceNavigation().newChat.submitting
 	}
 	type changes struct{ host, draft uint64 }
 	composerState := func() changes { return changes{a.hostRevision.Get(), revision.Get()} }
@@ -135,8 +135,18 @@ func (a *app) conversationComposer(k tokens, position *conversationNavigation, s
 						composerAction(k, a.t("Send"), "arrow-up", composerActionOptions{circle: true, disabled: disabled, action: a.send})
 					})
 				}, func() {
-					ui.Show(func() bool { return !run.Get().running }, func() {
-						// TODO(mygo 1.0): .Width(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.DynamicOn(composerState, func(changes) {
+						if run.Peek().running {
+							return
+						}
+						if !a.drafting && a.link != nil {
+							if runID := a.link.retryableConversationRun(a.openSession); runID != "" {
+								state := a.chatActions()
+								disabled := locked() || !a.link.connected() || state.retrying || state.acceptedRetryRun == runID || position.pickingAttachments || position.sendingAttachments || a.currentComposerMetadata().missingModel
+								composerAction(k, a.t("Continue execution"), "action-play", composerActionOptions{circle: true, disabled: disabled, action: func() { a.retryConversation(state, runID) }})
+								return
+							}
+						}
 						ui.Box().Style(s.Width(k.GapSmall), s.NoShrink(true))
 					})
 				})
@@ -157,6 +167,8 @@ func (a *app) composerFooter(k tokens, metadata composerMetadata) {
 	ui.Row().Style(s.Width(s.Fill), s.Height(k.ComposerFooterHeight), s.Align(s.Center), s.Padding(0, k.GapSmall, 0, k.GapSmall), s.Gap(k.GapMid)).Children(func() {
 		model := ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0))
 		model.Children(func() { a.composerModelTrigger(k, metadata) })
+		a.goalTrigger(k)
+		a.planModeTrigger(k)
 		a.composerEffortTrigger(k, metadata)
 		a.composerUsage(k, metadata.usage)
 	})

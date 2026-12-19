@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"context"
 	"fmt"
 	"net/http/httptest"
 	"os"
@@ -9,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
 	"gcode/internal/remote"
@@ -17,31 +15,29 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-type instructionsReadCounter struct {
-	contracts.Service
-	contracts.GlobalInstructionsService
-	reads int
-}
-
-func (s *instructionsReadCounter) ReadGlobalInstructions(ctx context.Context) (string, error) {
-	s.reads++
-	return s.GlobalInstructionsService.ReadGlobalInstructions(ctx)
-}
-
 func TestSettingsGlobalInstructionsLoadBelongsToNavigation(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
-	service := &instructionsReadCounter{Service: core, GlobalInstructionsService: core}
-	app.service = service
+	app, core := settingsTestApp(t)
+	if err := core.WriteGlobalInstructions(t.Context(), "Original"); err != nil {
+		t.Fatal(err)
+	}
 	app.selectSettingsSection("Personalization")
-	if service.reads != 1 {
-		t.Fatal("navigation did not prepare instructions")
+	if app.agentsDraft != "Original" {
+		t.Fatal("navigation did not load instructions")
+	}
+	if err := core.WriteGlobalInstructions(t.Context(), "Changed on disk"); err != nil {
+		t.Fatal(err)
 	}
 	tester := ui.NewTester(func() { app.personalizationSettings() }, 900, 800)
 	for range 4 {
 		tester.Frame()
 	}
-	if service.reads != 1 {
+	if app.agentsDraft != "Original" {
 		t.Fatal("rendering restarted instruction I/O")
+	}
+	app.selectSettingsSection("General")
+	app.selectSettingsSection("Personalization")
+	if app.agentsDraft != "Changed on disk" {
+		t.Fatal("returning to settings did not refresh instructions")
 	}
 }
 
@@ -49,7 +45,7 @@ func TestSettingsGlobalInstructionsRemoteHostDoesNotTouchLocalPath(t *testing.T)
 	for _, dark := range []bool{false, true} {
 		for _, width := range []int{600, 1320} {
 			t.Run(fmt.Sprintf("dark=%v/width=%d", dark, width), func(t *testing.T) {
-				app, core := runtimeSettingsTestApp(t)
+				app, core := settingsTestApp(t)
 				t.Cleanup(func() { _ = core.Close() })
 				// The host is a paired-device listener: pair one client in a
 				// temporary configuration entrance instead of a shared token.
@@ -125,7 +121,7 @@ func TestSettingsGlobalInstructionsRemoteHostDoesNotTouchLocalPath(t *testing.T)
 }
 
 func TestSettingsGlobalInstructionsSaveOnBlurAndNavigation(t *testing.T) {
-	app, _ := runtimeSettingsTestApp(t)
+	app, _ := settingsTestApp(t)
 	path := filepath.Join(app.state.Runtime.ConfigDirectory, "AGENTS.md")
 	app.selectSettingsSection("Personalization")
 	tt := ui.NewTester(func() {
@@ -161,34 +157,25 @@ func TestSettingsGlobalInstructionsSaveOnBlurAndNavigation(t *testing.T) {
 	}
 }
 
-type instructionsDuringSave struct {
-	contracts.Service
-	contracts.GlobalInstructionsService
-	onWrite func()
-}
-
-func (s *instructionsDuringSave) WriteGlobalInstructions(ctx context.Context, text string) error {
-	if f := s.onWrite; f != nil {
-		s.onWrite = nil
-		f()
-	}
-	return s.GlobalInstructionsService.WriteGlobalInstructions(ctx, text)
-}
-
 func TestSettingsGlobalInstructionsRevertDuringSave(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
+	app, core := settingsTestApp(t)
 	if err := core.WriteGlobalInstructions(t.Context(), "original"); err != nil {
 		t.Fatal(err)
 	}
 	app.selectSettingsSection("Personalization")
-	app.service = &instructionsDuringSave{
-		Service: core, GlobalInstructionsService: core,
-		onWrite: func() {
-			app.agentsDraft = "original"
-			app.selectSettingsSection("General")
-		},
-	}
+	app.agentsSaving = true
 	app.agentsDraft = "temporary"
+	if err := core.WriteGlobalInstructions(t.Context(), app.agentsDraft); err != nil {
+		t.Fatal(err)
+	}
+	app.agentsDraft = "original"
+	app.selectSettingsSection("General")
+	if !app.agentsSavePending {
+		t.Fatal("revert was lost while the first save was pending")
+	}
+	app.agentsSaved = "temporary"
+	app.agentsSaving = false
+	app.agentsSavePending = false
 	app.saveGlobalAgentsDraft()
 	if text, err := core.ReadGlobalInstructions(t.Context()); err != nil || text != "original" || app.agentsSaved != text {
 		t.Fatalf("reverted draft lost: host=%q saved=%q err=%v", text, app.agentsSaved, err)
@@ -196,7 +183,7 @@ func TestSettingsGlobalInstructionsRevertDuringSave(t *testing.T) {
 }
 
 func TestSettingsGlobalInstructionsCloseFlushesDraft(t *testing.T) {
-	app, _ := runtimeSettingsTestApp(t)
+	app, _ := settingsTestApp(t)
 	path := filepath.Join(app.state.Runtime.ConfigDirectory, "AGENTS.md")
 	app.agentsDraft = "最后一次编辑"
 	app.Close()

@@ -66,7 +66,7 @@ func TestDesktopLocalFileSubagentModelOverride(t *testing.T) {
 			app.act("model-special:inherit", "press", "")
 			app.act("file-subagent-save", "press", "")
 			app.await("the Settings override explicitly inherits", func() error {
-				_, state, _, err := readFixtureIndex(data)
+				state, err := readCommittedSnapshot(data)
 				if err != nil {
 					return err
 				}
@@ -84,7 +84,7 @@ func TestDesktopLocalFileSubagentModelOverride(t *testing.T) {
 			app.act("model-choice:team/GPT-5.4", "press", "")
 			app.act("file-subagent-save", "press", "")
 			app.await("the configured provider model is saved for the file agent", func() error {
-				_, state, _, err := readFixtureIndex(data)
+				state, err := readCommittedSnapshot(data)
 				if err != nil {
 					return err
 				}
@@ -125,7 +125,7 @@ func fileSubagentModelFixture(t *testing.T, artifacts string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := openExecutionFixture(t, engine.Options{Storage: store})
+	core, err := openExecutionCore(t, engine.Options{Storage: store})
 	if err != nil {
 		t.Fatal(err)
 	}

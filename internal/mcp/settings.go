@@ -1,0 +1,464 @@
+package mcp
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"gcode/internal/storage"
+)
+
+const (
+	settingsFile   = "mcp.json"
+	credentialFile = "mcp-credentials.json"
+	configLimit    = 16 << 20
+)
+
+type Settings struct {
+	Servers         []Config
+	TrustedProjects []string
+	Warnings        []string
+	invalid         map[string]json.RawMessage
+	extra           map[string]json.RawMessage
+}
+
+type serverEntry struct {
+	ID           string            `json:"id,omitempty"`
+	Type         string            `json:"type,omitempty"`
+	Command      string            `json:"command,omitempty"`
+	Args         []string          `json:"args,omitempty"`
+	CWD          string            `json:"cwd,omitempty"`
+	URL          string            `json:"url,omitempty"`
+	Env          map[string]string `json:"env,omitempty"`
+	Headers      map[string]string `json:"headers,omitempty"`
+	Description  string            `json:"description,omitempty"`
+	Protocol     string            `json:"protocol,omitempty"`
+	Timeout      int               `json:"timeout,omitempty"`
+	Exposure     string            `json:"exposure,omitempty"`
+	ToolExposure ExposureRules     `json:"toolExposure,omitempty"`
+	Enabled      *bool             `json:"enabled,omitempty"`
+	Credentials  string            `json:"credentials,omitempty"`
+}
+
+type credentials struct {
+	Env     map[string]string `json:"env,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
+}
+
+func (c Config) Clone() Config {
+	c.SensitiveValues = slices.Clone(c.SensitiveValues)
+	c.Args = slices.Clone(c.Args)
+	c.Env = maps.Clone(c.Env)
+	c.ProcessEnv = maps.Clone(c.ProcessEnv)
+	c.Headers = maps.Clone(c.Headers)
+	c.ToolExposure = slices.Clone(c.ToolExposure)
+	return c
+}
+
+var serverName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
+
+func (c Config) Validate() error {
+	if !serverName.MatchString(c.Name) || !serverName.MatchString(c.ID) {
+		return errors.New("MCP name and ID must contain 1–64 letters, numbers, underscores or hyphens")
+	}
+	if (strings.TrimSpace(c.Command) == "") == (strings.TrimSpace(c.URL) == "") {
+		return errors.New("MCP server requires exactly one executable or HTTP URL")
+	}
+	if len(argumentSecrets(c.Args)) != 0 {
+		return errors.New("MCP credentials belong in environment variables or headers")
+	}
+	if len(c.Args) > 100 || len(c.Env) > 100 || len(c.Headers) > 100 {
+		return errors.New("MCP server configuration exceeds the item limit")
+	}
+	switch c.Transport {
+	case "", "stdio", "http", "streamable-http":
+	default:
+		return errors.New("MCP requires stdio or streamable HTTP")
+	}
+	if c.URL != "" {
+		u, err := url.Parse(c.URL)
+		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.Fragment != "" {
+			return errors.New("MCP URL must be HTTP(S) without user credentials or a fragment")
+		}
+		for key := range u.Query() {
+			if credentialName(key) {
+				return errors.New("MCP credentials belong in headers")
+			}
+		}
+		if c.Transport == "stdio" || len(c.Args) > 0 || len(c.Env) > 0 || c.CWD != "" {
+			return errors.New("HTTP MCP servers cannot use stdio settings")
+		}
+	} else if (c.Transport != "" && c.Transport != "stdio") || len(c.Headers) > 0 {
+		return errors.New("stdio MCP servers cannot use HTTP settings")
+	}
+	if c.Protocol != "" && c.Protocol != "auto" && c.Protocol != ModernProtocolVersion {
+		return errors.New("unsupported MCP protocol")
+	}
+	if c.TimeoutSeconds < 0 || c.TimeoutSeconds > 86400 {
+		return errors.New("MCP timeout must be 1 to 86400 seconds")
+	}
+	if !validExposure(c.Exposure) {
+		return errors.New("invalid MCP tool exposure")
+	}
+	for _, rule := range c.ToolExposure {
+		if rule.Pattern == "" || rule.Mode == "" || !validExposure(rule.Mode) {
+			return errors.New("invalid MCP tool exposure override")
+		}
+	}
+	for k, v := range c.Env {
+		if k == "" || strings.ContainsAny(k, "=\x00") || strings.ContainsRune(v, 0) {
+			return errors.New("invalid MCP environment variable")
+		}
+	}
+	for k, v := range c.Headers {
+		if !headerToken.MatchString(k) || strings.ContainsAny(v, "\r\n") {
+			return errors.New("invalid MCP HTTP header")
+		}
+	}
+	return nil
+}
+
+func validExposure(exposure string) bool {
+	switch exposure {
+	case "", "codemode", "deferred", "direct", "hidden":
+		return true
+	}
+	return false
+}
+
+type ExposureRule struct {
+	Pattern string
+	Mode    string
+}
+
+// Pi applies the first matching wildcard in file order. A Go map loses that order.
+type ExposureRules []ExposureRule
+
+func (rules *ExposureRules) UnmarshalJSON(data []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	start, err := decoder.Token()
+	if err != nil || start != json.Delim('{') {
+		return errors.New("toolExposure requires an object")
+	}
+	ordered := ExposureRules{}
+	seen := map[string]bool{}
+	for decoder.More() {
+		token, err := decoder.Token()
+		if err != nil {
+			return err
+		}
+		pattern, ok := token.(string)
+		if !ok || seen[pattern] {
+			return errors.New("invalid or duplicate toolExposure pattern")
+		}
+		seen[pattern] = true
+		var mode string
+		if err := decoder.Decode(&mode); err != nil {
+			return err
+		}
+		ordered = append(ordered, ExposureRule{pattern, mode})
+	}
+	if _, err := decoder.Token(); err != nil {
+		return err
+	}
+	*rules = ordered
+	return nil
+}
+
+func (rules ExposureRules) MarshalJSON() ([]byte, error) {
+	var out bytes.Buffer
+	out.WriteByte('{')
+	for i, rule := range rules {
+		if i > 0 {
+			out.WriteByte(',')
+		}
+		key, _ := json.Marshal(rule.Pattern)
+		value, _ := json.Marshal(rule.Mode)
+		out.Write(key)
+		out.WriteByte(':')
+		out.Write(value)
+	}
+	out.WriteByte('}')
+	return out.Bytes(), nil
+}
+
+func (c Config) toolExposure(tool string) string {
+	first := ""
+	for _, rule := range c.ToolExposure {
+		if rule.Pattern == tool {
+			return rule.Mode
+		}
+		if first != "" || !strings.Contains(rule.Pattern, "*") {
+			continue
+		}
+		parts := strings.Split(rule.Pattern, "*")
+		for i := range parts {
+			parts[i] = regexp.QuoteMeta(parts[i])
+		}
+		if match, _ := regexp.MatchString("^"+strings.Join(parts, ".*")+"$", tool); match {
+			first = rule.Mode
+		}
+	}
+	if first != "" {
+		return first
+	}
+	return c.Exposure
+}
+
+func readConfig(root, name string, dst any) error {
+	file := filepath.Join(root, name)
+	stat, err := os.Lstat(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !stat.Mode().IsRegular() || stat.Size() > configLimit {
+		return fmt.Errorf("%s requires a regular file under 16 MiB", name)
+	}
+	f, err := os.Open(file)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(stat, opened) {
+		return fmt.Errorf("%s changed while opening", name)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, configLimit+1))
+	if err != nil {
+		return err
+	}
+	if len(data) > configLimit || json.Unmarshal(data, dst) != nil {
+		return fmt.Errorf("invalid JSON in %s", name)
+	}
+	return nil
+}
+
+func ReadSettings(root, cwd string) (Settings, error) {
+	var settings Settings
+	if err := readConfig(root, settingsFile, &settings.extra); err != nil {
+		return settings, err
+	}
+	if data := settings.extra["trustedProjects"]; data != nil {
+		if err := json.Unmarshal(data, &settings.TrustedProjects); err != nil {
+			return settings, errors.New("invalid MCP trustedProjects")
+		}
+	}
+	var secrets map[string]credentials
+	if err := readConfig(root, credentialFile, &secrets); err != nil {
+		return settings, err
+	}
+	settings.invalid = map[string]json.RawMessage{}
+	if err := settings.merge(settings.extra["mcpServers"], secrets, false); err != nil {
+		return settings, err
+	}
+	if cwd == "" {
+		return settings, nil
+	}
+	dir := filepath.Join(cwd, ".gcode")
+	if _, err := os.Lstat(filepath.Join(dir, settingsFile)); errors.Is(err, os.ErrNotExist) {
+		return settings, nil
+	}
+	if !settings.Trusts(cwd) {
+		settings.Warnings = append(settings.Warnings, "Project MCP configuration is disabled for this untrusted directory.")
+		return settings, nil
+	}
+	var project struct {
+		Servers json.RawMessage `json:"mcpServers"`
+	}
+	if err := readConfig(dir, settingsFile, &project); err != nil {
+		settings.Warnings = append(settings.Warnings, err.Error())
+	} else if err := settings.merge(project.Servers, nil, true); err != nil {
+		settings.Warnings = append(settings.Warnings, err.Error())
+	}
+	return settings, nil
+}
+
+func (s Settings) Trusts(cwd string) bool {
+	path, err := os.Stat(cwd)
+	if err != nil || !path.IsDir() {
+		return false
+	}
+	for _, dir := range s.TrustedProjects {
+		info, err := os.Stat(dir)
+		if filepath.IsAbs(dir) && err == nil && os.SameFile(path, info) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Settings) merge(data json.RawMessage, secrets map[string]credentials, project bool) error {
+	if data == nil {
+		return nil
+	}
+	var servers map[string]json.RawMessage
+	if json.Unmarshal(data, &servers) != nil || servers == nil {
+		return errors.New("mcpServers must be an object keyed by server name")
+	}
+	if len(servers) > 500 {
+		return errors.New("MCP configuration exceeds 500 servers")
+	}
+	for _, name := range slices.Sorted(maps.Keys(servers)) {
+		raw := servers[name]
+		if err := s.mergeServer(name, raw, secrets, project); err != nil {
+			s.Warnings = append(s.Warnings, fmt.Sprintf("MCP %q skipped: %s", name, err))
+			if !project {
+				s.invalid[name] = raw
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Settings) mergeServer(name string, raw json.RawMessage, secrets map[string]credentials, project bool) error {
+	var entry serverEntry
+	if err := json.Unmarshal(raw, &entry); err != nil {
+		return errors.New("invalid MCP server entry")
+	}
+	index := slices.IndexFunc(s.Servers, func(c Config) bool { return c.Name == name })
+	c := Config{ID: entry.ID, Name: name, Transport: entry.Type, Command: entry.Command, Args: entry.Args, CWD: entry.CWD, URL: entry.URL, Env: entry.Env, Headers: entry.Headers, Description: entry.Description, Protocol: entry.Protocol, TimeoutSeconds: entry.Timeout}
+	if project && index >= 0 && entry.Command == "" && entry.Type == "" && entry.URL == "" {
+		c = s.Servers[index].Clone()
+	}
+	if c.ID == "" {
+		c.ID = c.Name
+	}
+	if c.Transport == "" {
+		c.Transport = "stdio"
+		if c.URL != "" {
+			c.Transport = "http"
+		}
+	}
+	if entry.Enabled != nil {
+		c.Disabled = !*entry.Enabled
+	}
+	if entry.Exposure != "" {
+		c.Exposure = entry.Exposure
+	}
+	if entry.ToolExposure != nil {
+		c.ToolExposure = entry.ToolExposure
+	}
+	if entry.Credentials != "" {
+		secret, found := secrets[entry.Credentials]
+		if project || !found || credentialID(c, secret) != entry.Credentials {
+			return errors.New("MCP credentials unavailable for this endpoint")
+		}
+		c.Env = secret.Env
+		c.Headers = secret.Headers
+	}
+	if err := c.Validate(); err != nil {
+		return err
+	}
+	for i, other := range s.Servers {
+		if i != index && (NormalizeName(other.Name) == NormalizeName(c.Name) || c.ID == other.ID) {
+			return errors.New("MCP server name or ID collision")
+		}
+	}
+	if index >= 0 {
+		s.Servers[index] = c
+	} else {
+		s.Servers = append(s.Servers, c)
+	}
+	return nil
+}
+
+func credentialID(c Config, secret credentials) string {
+	args := append([]string(nil), c.Args...)
+	data, _ := json.Marshal([]any{c.ID, c.Name, c.Command, args, c.CWD, c.URL, secret})
+	return fmt.Sprintf("%x", sha256.Sum256(data))
+}
+
+func (s Settings) Save(root string) error {
+	config := maps.Clone(s.extra)
+	if config == nil {
+		config = map[string]json.RawMessage{}
+	}
+	entries := map[string]json.RawMessage{}
+	maps.Copy(entries, s.invalid)
+	secrets := map[string]credentials{}
+	names := map[string]bool{}
+	ids := map[string]bool{}
+	for _, c := range s.Servers {
+		if err := c.Validate(); err != nil {
+			return err
+		}
+		if names[NormalizeName(c.Name)] || ids[c.ID] {
+			return errors.New("MCP server name collision")
+		}
+		names[NormalizeName(c.Name)] = true
+		ids[c.ID] = true
+		entry := serverEntry{ID: c.ID, Type: c.Transport, Command: c.Command, Args: c.Args, CWD: c.CWD, URL: c.URL, Description: c.Description, Protocol: c.Protocol, Timeout: c.TimeoutSeconds, Exposure: c.Exposure, ToolExposure: c.ToolExposure}
+		if c.ID == c.Name {
+			entry.ID = ""
+		}
+		if c.Disabled {
+			disabled := false
+			entry.Enabled = &disabled
+		}
+		if len(c.Env) > 0 || len(c.Headers) > 0 {
+			secret := credentials{Env: c.Env, Headers: c.Headers}
+			entry.Credentials = credentialID(c, secret)
+			secrets[entry.Credentials] = secret
+		}
+		entries[c.Name], _ = json.Marshal(entry)
+	}
+	config["mcpServers"], _ = json.Marshal(entries)
+	if len(s.TrustedProjects) > 0 {
+		config["trustedProjects"], _ = json.Marshal(s.TrustedProjects)
+	} else {
+		delete(config, "trustedProjects")
+	}
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	data, err := json.MarshalIndent(config, "", "  ")
+	if err != nil {
+		return err
+	}
+	if len(data) > configLimit {
+		return errors.New("MCP configuration exceeds 16 MiB")
+	}
+	var previous map[string]credentials
+	if err := readConfig(root, credentialFile, &previous); err != nil {
+		return err
+	}
+	merged := maps.Clone(secrets)
+	maps.Copy(merged, previous)
+	// Retain the old credentials until the new endpoint bindings are durable.
+	if len(merged) > 0 {
+		encoded, err := json.Marshal(merged)
+		if err != nil {
+			return err
+		}
+		if len(encoded) > configLimit {
+			return errors.New("MCP credentials exceed 16 MiB")
+		}
+		if err := storage.WriteJSONBytesRoot(dir, credentialFile, encoded); err != nil {
+			return err
+		}
+	}
+	if err := storage.WriteJSONBytesRoot(dir, settingsFile, data); err != nil {
+		return err
+	}
+	if len(previous) > 0 && len(merged) > len(secrets) {
+		if err := storage.WriteJSONRoot(dir, credentialFile, secrets); err != nil {
+			return err
+		}
+	}
+	return nil
+}

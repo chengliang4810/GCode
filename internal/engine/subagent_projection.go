@@ -1,12 +1,10 @@
 package engine
 
 import (
-	"path/filepath"
 	"slices"
 	"strings"
 
 	"gcode/internal/contracts"
-	"gcode/internal/plugins"
 )
 
 // fileSubagentProjectionLocked derives the settings-facing catalog from the
@@ -52,41 +50,7 @@ func (e *Engine) resourceProjectionCWDLocked(command contracts.Command) string {
 }
 
 func (e *Engine) discoverFileSubagentDefinitionsLocked(cwd string) []contracts.SubagentProfile {
-	var discovered []contracts.SubagentProfile
-	if e.plugins != nil {
-		if bundles, err := e.plugins.Bundles(); err == nil {
-			for _, bundle := range bundles {
-				bundle = bundle.Clone().FilterComponents()
-				for _, component := range bundle.Agents {
-					profile := markdownAgentProfile(component, contracts.SubagentProfileSourcePlugin)
-					if bundle.Installation != nil {
-						profile.PluginComponentID = bundle.MarkdownComponentID("agents", component)
-					}
-					discovered = append(discovered, profile)
-				}
-			}
-		}
-	}
-
-	if !e.resources.GlobalAgentsDisabled {
-		_, _ = walkGlobalMarkdownResources(globalAgentsDirectory(e.storage.ConfigDirectory()), "agents", e.resources.DisabledGlobalAgents,
-			func(_ string, component plugins.MarkdownComponent) {
-				discovered = append(discovered, markdownAgentProfile(component, contracts.SubagentProfileSourceGlobal))
-			})
-	}
-	if cwd != "" {
-		for _, source := range []struct{ root, kind string }{
-			{root: ".claude", kind: "agents"},
-			{root: ".agents", kind: "agents"},
-		} {
-			directory := filepath.Join(cwd, source.root, source.kind)
-			_ = walkMarkdownResources(directory, source.kind, true, nil,
-				func(_ string, component plugins.MarkdownComponent) {
-					discovered = append(discovered, markdownAgentProfile(component, contracts.SubagentProfileSourceProject))
-				}, new([]string))
-		}
-	}
-
+	discovered := fileAgentProfiles(e.storage.ConfigDirectory(), cwd, e.resources)
 	profiles := make([]contracts.SubagentProfile, 0, len(discovered))
 	for _, profile := range discovered {
 		profiles = contracts.MergeSubagentProfiles(profiles, []contracts.SubagentProfile{profile})

@@ -13,7 +13,7 @@ func composerHistoryMessage(role, text string) contracts.Message {
 }
 
 func TestComposerPromptHistoryNavigation(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.sessionID = "history"
 	ref := (contracts.PromptReference{Kind: "skill", ID: "docs", Label: "文档"}).Markdown()
 	const oldest = "最早的输入🙂"
@@ -69,10 +69,12 @@ func TestComposerPromptHistoryNavigation(t *testing.T) {
 }
 
 func TestComposerPromptHistoryEditingAndScope(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
-	a.state.Messages["chat-0"] = []contracts.Message{composerHistoryMessage("user", "first input")}
-	a.state.Messages["chat-1"] = []contracts.Message{composerHistoryMessage("user", "second input")}
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	secondID := a.state.Sessions[1].ID
+	a.selectSession(firstID)
+	a.state.Messages[firstID] = []contracts.Message{composerHistoryMessage("user", "first input")}
+	a.state.Messages[secondID] = []contracts.Message{composerHistoryMessage("user", "second input")}
 	tt := ui.NewTester(a.View, 1320, 880)
 	if err := tt.Click("Message"); err != nil {
 		t.Fatal(err)
@@ -81,7 +83,7 @@ func TestComposerPromptHistoryEditingAndScope(t *testing.T) {
 	tt.Type(" edited")
 	// An edit ends the browse; the next Up takes a fresh snapshot and
 	// saves the edited text as the new draft.
-	a.state.Messages["chat-0"] = append(a.state.Messages["chat-0"], composerHistoryMessage("user", "new input"))
+	a.state.Messages[firstID] = append(a.state.Messages[firstID], composerHistoryMessage("user", "new input"))
 	tt.Key(0, ui.KeyDown)
 	if a.draft != "first input edited" {
 		t.Fatalf("Down replaced edited draft: %q", a.draft)
@@ -95,7 +97,7 @@ func TestComposerPromptHistoryEditingAndScope(t *testing.T) {
 		t.Fatalf("edited draft was not restored: %q", a.draft)
 	}
 	tt.Key(0, ui.KeyUp)
-	a.selectSession("chat-1")
+	a.selectSession(secondID)
 	tt.Frame()
 	if err := tt.Click("Message"); err != nil {
 		t.Fatal(err)
@@ -140,7 +142,7 @@ func TestComposerPromptHistoryUsesSideConversation(t *testing.T) {
 }
 
 func TestComposerPromptHistoryKeepsNativeEditingAndPicker(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.sessionID = "history"
 	a.state.Messages[a.sessionID] = []contracts.Message{composerHistoryMessage("user", "saved input")}
 	sends, stops := 0, 0

@@ -11,12 +11,12 @@ import (
 	"gcode/internal/model"
 )
 
-func TestPluginMCPToolNameLimitsFollowModelProtocolWithoutRenaming(t *testing.T) {
+func TestMCPToolNameLimitsFollowModelProtocolWithoutRenaming(t *testing.T) {
 	for _, protocol := range []model.Protocol{model.Messages, model.Responses, model.Chat} {
 		t.Run(string(protocol), func(t *testing.T) {
 			longTool := strings.Repeat("l", 70)
 			overTool := strings.Repeat("z", 140)
-			prefix := "mcp__plugin_sample_remote__"
+			prefix := "mcp__remote__"
 			selected := longTool
 			if protocol == model.Chat {
 				selected = "short"
@@ -98,12 +98,8 @@ func TestPluginMCPToolNameLimitsFollowModelProtocolWithoutRenaming(t *testing.T)
 				}
 				subagentText(w, protocol, "Completed")
 			}))
-			market := t.TempDir()
-			writePluginFile(t, market, ".claude-plugin/marketplace.json", `{"name":"fixture","owner":{"name":"fixture"},"plugins":[{"name":"sample","source":"./sample"}]}`)
-			writePluginFile(t, market, "sample/.claude-plugin/plugin.json", `{"name":"sample"}`)
-			config, _ := json.Marshal(map[string]any{"remote": map[string]any{"type": "http", "url": mcpServer.URL}})
-			writePluginFile(t, market, "sample/.mcp.json", string(config))
-			installRuntimeFixture(t, core, market)
+			config, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"remote": map[string]any{"url": mcpServer.URL, "exposure": "direct", "protocol": "2026-07-28"}}})
+			writeResourceFile(t, core.storage.ConfigDirectory(), "mcp.json", string(config))
 			sendGoal(t, core, "Use a compatible MCP tool")
 			state := waitSubagentState(t, core, runsFinished)
 			if called.Load() != 1 || modelCalls.Load() != 2 {

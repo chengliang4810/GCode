@@ -16,15 +16,16 @@ import (
 func TestNewSideChatEntryOpensIndependentComposerAndSends(t *testing.T) {
 	for _, language := range []string{i18n.Chinese, i18n.English} {
 		t.Run(language, func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
+			firstID := a.state.Sessions[0].ID
 			a.state.Settings.General.Language = language
 			a.saveSettings()
-			a.selectSession("chat-0")
+			a.selectSession(firstID)
 			a.draft = "Keep the central draft"
 			a.expanded["session-info-user"], a.expanded["session-info"] = true, true
 			a.setPanel(1, true)
 			before := len(a.state.Sessions)
-			mainMessages := len(a.state.Messages["chat-0"])
+			mainMessages := len(a.state.Messages[firstID])
 			tt := ui.NewTester(a.View, 1600, 1000)
 			tt.SetLocale(language)
 			if _, ok := tt.Find("New side chat"); ok {
@@ -35,7 +36,7 @@ func TestNewSideChatEntryOpensIndependentComposerAndSends(t *testing.T) {
 			}
 			var child contracts.Session
 			for _, session := range a.state.Sessions {
-				if session.ParentSessionID == "chat-0" && session.SideChat {
+				if session.ParentSessionID == firstID && session.SideChat {
 					child = session
 					break
 				}
@@ -44,7 +45,7 @@ func TestNewSideChatEntryOpensIndependentComposerAndSends(t *testing.T) {
 				t.Fatal("side creation did not settle independently")
 			}
 			label := a.t("Message to ") + child.Title
-			if _, ok := tt.Find(label); !ok || a.workspace.ActiveKind() != "session" || a.sessionID != "chat-0" {
+			if _, ok := tt.Find(label); !ok || a.workspace.ActiveKind() != "session" || a.sessionID != firstID {
 				t.Fatal("new side chat did not open beside its parent")
 			}
 			if !tt.Focused(label) {
@@ -55,11 +56,19 @@ func TestNewSideChatEntryOpensIndependentComposerAndSends(t *testing.T) {
 			}
 			tt.Type("Check this independently")
 			tt.Key(0, ui.KeyEnter)
-			if a.draft != "Keep the central draft" || a.sessionID != "chat-0" || len(a.state.Messages["chat-0"]) != mainMessages {
+			if a.draft != "Keep the central draft" || a.sessionID != firstID || len(a.state.Messages[firstID]) != mainMessages {
 				t.Fatal("side send changed the parent conversation")
 			}
+			state := awaitDesktopSnapshot(t, a.service, child.ID, func(s contracts.Snapshot) bool {
+				for _, session := range s.Sessions {
+					if session.ID == child.ID {
+						return session.LastOutcome == "completed"
+					}
+				}
+				return false
+			})
 			user, assistant := false, false
-			for _, message := range a.state.Messages[child.ID] {
+			for _, message := range state.Messages[child.ID] {
 				if message.Role == "assistant" {
 					assistant = true
 				}
@@ -81,11 +90,12 @@ func TestSideChatLauncherLocationsAndIndependentTabs(t *testing.T) {
 		for _, appearance := range []string{"light", "dark"} {
 			for _, width := range []int{900, 1600} {
 				t.Run(fmt.Sprintf("%s/%s/%d", language, appearance, width), func(t *testing.T) {
-					a := testApp(t, "default")
+					a := testApp(t)
+					firstID := a.state.Sessions[0].ID
 					a.state.Settings.General.Language = language
 					a.state.Settings.Appearance.Mode = appearance
 					a.saveSettings()
-					a.selectSession("chat-0")
+					a.selectSession(firstID)
 					a.draft = "Parent draft"
 					a.setPanel(1, true)
 					tt := ui.NewTester(a.View, float32(width), 900)
@@ -95,7 +105,7 @@ func TestSideChatLauncherLocationsAndIndependentTabs(t *testing.T) {
 					}
 					var first contracts.Session
 					for _, session := range a.state.Sessions {
-						if session.SideChat && session.ParentSessionID == "chat-0" {
+						if session.SideChat && session.ParentSessionID == firstID {
 							first = session
 							break
 						}
@@ -114,7 +124,7 @@ func TestSideChatLauncherLocationsAndIndependentTabs(t *testing.T) {
 						t.Fatal(err)
 					}
 					tt.Frame()
-					if a.workspace.TabCount() != 2 || a.sessionID != "chat-0" || a.draft != "Parent draft" || a.sideComposer(first.ID).Draft != "First side draft" {
+					if a.workspace.TabCount() != 2 || a.sessionID != firstID || a.draft != "Parent draft" || a.sideComposer(first.ID).Draft != "First side draft" {
 						t.Fatalf("plus menu: tabs=%d session=%q parent draft=%q first draft=%q", a.workspace.TabCount(), a.sessionID, a.draft, a.sideComposer(first.ID).Draft)
 					}
 					a.expanded["session-info-user"], a.expanded["session-info"] = true, true
@@ -151,11 +161,12 @@ func TestSideCreationMatchesRequestAcrossEventAndAckOrder(t *testing.T) {
 			name = "ack-first"
 		}
 		t.Run(name, func(t *testing.T) {
-			a := testApp(t, "default")
-			a.selectSession("chat-0")
+			a := testApp(t)
+			firstID := a.state.Sessions[0].ID
+			a.selectSession(firstID)
 			a.draft = "Parent draft"
 			command := queueBranchCreation(t, a)
-			if err := a.service.Execute(a.ctx, contracts.Command{Kind: "session.sidechat", SessionID: "chat-0", RequestID: "another-client"}); err != nil {
+			if err := a.service.Execute(a.ctx, contracts.Command{Kind: "session.sidechat", SessionID: firstID, RequestID: "another-client"}); err != nil {
 				t.Fatal(err)
 			}
 			unrelated, _ := a.service.Snapshot(a.ctx)
@@ -177,7 +188,7 @@ func TestSideCreationMatchesRequestAcrossEventAndAckOrder(t *testing.T) {
 			a.creationCommandApplied(command, nil)
 			a.apply(snapshot)
 			tt := ui.NewTester(a.View, 1600, 1000)
-			if _, ok := tt.Find("Message to Side chat"); !ok || a.workspace.TabCount() != 1 || a.sessionID != "chat-0" || a.draft != "Parent draft" || a.branchCreation != nil {
+			if _, ok := tt.Find("Message to Side chat"); !ok || a.workspace.TabCount() != 1 || a.sessionID != firstID || a.draft != "Parent draft" || a.branchCreation != nil {
 				t.Fatal("correlated creation did not open exactly one side chat")
 			}
 		})
@@ -185,10 +196,11 @@ func TestSideCreationMatchesRequestAcrossEventAndAckOrder(t *testing.T) {
 }
 
 func TestLateSideCreationDoesNotTakeOverAnotherConversation(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	secondID := a.state.Sessions[1].ID
+	a.selectSession(a.state.Sessions[0].ID)
 	command := queueBranchCreation(t, a)
-	a.selectSession("chat-1")
+	a.selectSession(secondID)
 	a.draft = "Newer draft"
 	if err := a.service.Execute(a.ctx, command); err != nil {
 		t.Fatal(err)
@@ -197,7 +209,7 @@ func TestLateSideCreationDoesNotTakeOverAnotherConversation(t *testing.T) {
 	a.commandFinished(command, nil)
 	a.apply(snapshot)
 	a.creationCommandApplied(command, nil)
-	if a.sessionID != "chat-1" || a.draft != "Newer draft" || a.workspace.TabCount() != 0 || a.branchCreation != nil {
+	if a.sessionID != secondID || a.draft != "Newer draft" || a.workspace.TabCount() != 0 || a.branchCreation != nil {
 		t.Fatal("late creation took over the selected conversation")
 	}
 }
@@ -212,26 +224,28 @@ func (s failedBranchService) Execute(ctx context.Context, command contracts.Comm
 }
 
 func TestSideCreationFailureCanRetry(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	a.selectSession(firstID)
 	backend := a.service
 	a.service = failedBranchService{backend}
-	a.createSideChat("chat-0")
+	a.createSideChat(firstID)
 	if a.branchCreation != nil || a.pendingNew || a.errorText != "branch unavailable" {
 		t.Fatal("creation error did not release the pending state")
 	}
 	a.service = backend
-	a.createSideChat("chat-0")
+	a.createSideChat(firstID)
 	if a.branchCreation != nil || a.workspace.ActiveKind() != "session" {
 		t.Fatal("retry did not open the side chat")
 	}
 }
 
 func TestBranchCreationOpensCopiedTopLevelConversation(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	a.selectSession(firstID)
 	a.draft = "Parent draft"
-	parent := sidebarSession(t, a, "chat-0")
+	parent := sidebarSession(t, a, firstID)
 	count := len(a.state.Messages[parent.ID])
 	a.branchSession(parent, false)
 	opened := sidebarSession(t, a, a.sessionID)
@@ -254,10 +268,11 @@ func TestBranchCreationOpensCopiedTopLevelConversation(t *testing.T) {
 }
 
 func TestSidebarBranchMenuOffersBothBranchActions(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := footerGitTestApp(t)
+	firstID := a.state.Sessions[0].ID
+	a.selectSession(firstID)
 	tt := ui.NewTester(a.View, 1320, 880)
-	parent := sidebarSession(t, a, "chat-0")
+	parent := sidebarSession(t, a, firstID)
 	if err := rightClickAccessible(tt, ui.RoleButton, parent.Title); err != nil {
 		t.Fatal(err)
 	}
@@ -281,9 +296,10 @@ func TestSidebarBranchMenuOffersBothBranchActions(t *testing.T) {
 }
 
 func TestSidebarBranchWorktreeNeedsGitRepository(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
-	parent := sidebarSession(t, a, "chat-0")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	a.selectSession(firstID)
+	parent := sidebarSession(t, a, firstID)
 	for i := range a.state.Projects {
 		if a.state.Projects[i].ID == parent.ProjectID {
 			a.state.Projects[i].GitDetected = false
@@ -319,10 +335,11 @@ func (s failedBranchSnapshotService) Snapshot(context.Context, ...string) (contr
 }
 
 func TestSideCreationSnapshotFailureDoesNotStayPending(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	a.selectSession(firstID)
 	a.service = failedBranchSnapshotService{a.service}
-	a.createSideChat("chat-0")
+	a.createSideChat(firstID)
 	if a.branchCreation != nil || a.workspace.TabCount() != 0 || a.errorText != "snapshot unavailable" {
 		t.Fatal("snapshot failure left the entry pending or opened stale content")
 	}

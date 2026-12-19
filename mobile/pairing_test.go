@@ -13,9 +13,10 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"gcode/internal/mock"
+	"gcode/internal/engine"
 	"gcode/internal/relay"
 	"gcode/internal/remote"
+	"gcode/internal/storage"
 )
 
 func TestPairingThroughTheRelaySavesTheToken(t *testing.T) {
@@ -25,7 +26,11 @@ func TestPairingThroughTheRelaySavesTheToken(t *testing.T) {
 	testRoots = roots
 	t.Cleanup(func() { testRoots = previousRoots })
 
-	core, err := mock.New(mock.Options{})
+	hostStore, err := storage.Open(storage.Options{Home: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	core, err := engine.Open(engine.Options{Storage: hostStore})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -21,7 +21,7 @@ func TestTaskOutputDetailShowsTaskAndOutputInsteadOfJSON(t *testing.T) {
 			for _, width := range []int{420, 900} {
 				name := fmt.Sprintf("%s-dark-%t-%d", language, dark, width)
 				t.Run(name, func(t *testing.T) {
-					a := testApp(t, "default")
+					a := testApp(t)
 					a.palette = design.Palette("gcode", dark)
 					zero := 0
 					block := contracts.Block{ID: "task-output", Kind: "tool", Tool: &contracts.ToolCall{
@@ -103,8 +103,8 @@ func TestTranscriptErrorPreservesOriginalProviderText(t *testing.T) {
 }
 
 func TestTodoToolDetailRefreshesWhenMountedCallCompletes(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	a.state.Settings.General.CompactMode = false
 	a.state.Settings.Appearance.ReduceMotion = true
 	message := func(status, itemStatus string) contracts.Message {
@@ -169,8 +169,8 @@ func TestTodoToolDetailShowsCurrentStatusInsteadOfJSON(t *testing.T) {
 	}
 }
 
-func TestTranscriptReasoningPreviewUpdatesAndManualExpansionPersists(t *testing.T) {
-	a := testApp(t, "default")
+func TestTranscriptReasoningCollapsedUntilManualExpansion(t *testing.T) {
+	a := testApp(t)
 	m := contracts.Message{ID: "preview", Role: "assistant", Streaming: true, Blocks: []contracts.Block{
 		{ID: "thought", Kind: "reasoning", Text: "First line\n\nLatest"},
 	}}
@@ -178,19 +178,19 @@ func TestTranscriptReasoningPreviewUpdatesAndManualExpansionPersists(t *testing.
 	if err := tt.Click("Activity: " + contracts.SummarizeActivity(m.Blocks).Label()); err != nil {
 		t.Fatal(err)
 	}
-	if !tt.HasText("Latest") {
-		t.Fatal("latest unterminated line is not previewed")
+	if tt.HasText("Latest") || tt.HasText("First line") {
+		t.Fatal("collapsed reasoning exposed its text")
+	}
+	if err := clickAccessible(tt, ui.RoleDisclosure, "Thought process"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := tt.Find("Activity detail"); !ok || !tt.HasText("First line") || !tt.HasText("Latest") {
+		t.Fatal("manual expansion did not expose complete text")
 	}
 	m.Blocks[0].Text += " update"
 	update()
 	if !tt.HasText("Latest update") {
-		t.Fatal("preview waits for a newline")
-	}
-	if err := tt.Click("Thought process: First line"); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := tt.Find("Activity detail"); !ok || !tt.HasText("First line") {
-		t.Fatal("manual expansion did not expose complete text")
+		t.Fatal("expanded reasoning did not receive the latest text")
 	}
 	m.Streaming = false
 	update()
@@ -203,20 +203,19 @@ func TestTranscriptReasoningPreviewUpdatesAndManualExpansionPersists(t *testing.
 	if _, ok := tt.Find("Activity detail"); !ok {
 		t.Fatal("reopening discarded the nested detail expansion")
 	}
-	// Once the thought settles its row is named by its first line, and the
-	// name stays the same whether the row is open or shut.
-	if err := tt.Click("Thought process: First line"); err != nil {
+
+	if err := clickAccessible(tt, ui.RoleDisclosure, "Thought process"); err != nil {
 		t.Fatal(err)
 	}
-	if !tt.HasText("First line") || tt.HasText("Latest update") {
-		t.Fatal("settled folded preview is not the first source line")
+	if tt.HasText("First line") || tt.HasText("Latest update") {
+		t.Fatal("settled collapsed reasoning exposed content")
 	}
 }
 
 func TestTranscriptDetailsScrollCompleteContentWithinTwentyFourLines(t *testing.T) {
 	for _, kind := range []string{"reasoning", "text", "invocation", "output"} {
 		t.Run(kind, func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
 			a.palette = design.Palette("gcode", false)
 			var content strings.Builder
 			for i := 0; i < 100; i++ {
@@ -291,7 +290,7 @@ func TestTranscriptQuestionAppearsOnlyAsQuestionCard(t *testing.T) {
 	for _, compact := range []bool{false, true} {
 		for _, streaming := range []bool{false, true} {
 			m := contracts.Message{ID: "question", Role: "assistant", Streaming: streaming, Blocks: []contracts.Block{
-				{ID: "ask", Kind: "tool", Tool: &contracts.ToolCall{ID: "ask", Name: "AskUserQuestion"}},
+				{ID: "ask", Kind: "tool", Tool: &contracts.ToolCall{ID: "ask", Name: "request_user_input"}},
 				{ID: "input", Kind: "question", Question: &contracts.Question{ID: "input", Pages: []contracts.QuestionPage{{Question: "Choose", Header: "Choose"}}}},
 			}}
 			rows := transcriptRows(m, compact)
@@ -314,7 +313,7 @@ func TestTranscriptFailedQuestionWithoutCardKeepsItsError(t *testing.T) {
 			for _, compact := range []bool{false, true} {
 				m := contracts.Message{ID: "failed-question", Role: "assistant", Blocks: []contracts.Block{
 					{ID: "failed", Kind: "tool", Tool: &contracts.ToolCall{
-						ID: "failed", Name: "AskUserQuestion", Args: test.args, Status: "failed", IsError: true, Output: test.output,
+						ID: "failed", Name: "request_user_input", Args: test.args, Status: "failed", IsError: true, Output: test.output,
 					}},
 				}}
 				rows := transcriptRows(m, compact)
@@ -324,7 +323,7 @@ func TestTranscriptFailedQuestionWithoutCardKeepsItsError(t *testing.T) {
 				if summary := contracts.SummarizeActivity(m.Blocks); summary.ToolCalls != 0 {
 					t.Fatalf("question error counted as ordinary work: %+v", summary)
 				}
-				a := testApp(t, "default")
+				a := testApp(t)
 				a.state.Settings.General.CompactMode = compact
 				tt := transcriptTester(t, a, &m, 760, 700, false)
 				if !tt.HasText(test.output) {
@@ -340,7 +339,7 @@ func TestTranscriptDetailViewportAdaptsToThemeWidthAndFont(t *testing.T) {
 		for _, width := range []int{360, 760} {
 			for _, size := range []float32{12, 20} {
 				t.Run(fmt.Sprintf("dark=%t/width=%d/font=%g", dark, width, size), func(t *testing.T) {
-					a := testApp(t, "default")
+					a := testApp(t)
 					a.palette = design.Palette("gcode", dark)
 					a.state.Settings.Appearance.CodeFontSize = float64(size)
 					for _, count := range []int{1, 25} {
@@ -365,7 +364,7 @@ func TestTranscriptDetailViewportAdaptsToThemeWidthAndFont(t *testing.T) {
 }
 
 func TestTranscriptDiffUsesOneBoundedScrollingViewport(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.palette = design.Palette("gcode", false)
 	var old, current strings.Builder
 	for i := range 120 {
@@ -434,7 +433,7 @@ func TestActivityDiffFillsViewportWidth(t *testing.T) {
 	for _, width := range []int{420, 900, 1600} {
 		for _, dark := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%d-dark-%t", width, dark), func(t *testing.T) {
-				a := testApp(t, "default")
+				a := testApp(t)
 				a.palette = design.Palette("gcode", dark)
 				block := contracts.Block{ID: "edit", Tool: &contracts.ToolCall{Kind: contracts.ToolEditFile, Status: "completed", Path: "file.go", Diff: &contracts.Change{OldContent: "old\n", NewContent: "new\n"}}}
 				tt := ui.NewTester(func() {

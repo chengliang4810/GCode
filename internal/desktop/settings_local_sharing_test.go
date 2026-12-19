@@ -21,7 +21,7 @@ func (s *sharingFixture) Configure(input contracts.LocalSharingInput) error {
 
 func TestDesktopRemoteAccessSettingAppliesThroughLocalService(t *testing.T) {
 	for _, dark := range []bool{false, true} {
-		app := testApp(t, "default")
+		app := testApp(t)
 		if dark {
 			app.state.Settings.Appearance.Mode = "dark"
 			app.state.Settings.Appearance.ThemeID = "gcode-dark"
@@ -55,7 +55,7 @@ func TestDesktopRemoteAccessSettingAppliesThroughLocalService(t *testing.T) {
 }
 
 func TestDesktopRemoteAccessUsesTheSelectedNetworkAddress(t *testing.T) {
-	app := testApp(t, "default")
+	app := testApp(t)
 	fixture := &sharingFixture{}
 	app.localSharing = fixture
 	const lan = "https://192.0.2.10:27655"

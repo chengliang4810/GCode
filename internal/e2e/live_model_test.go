@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -18,7 +19,6 @@ import (
 	"gcode/internal/storage"
 )
 
-// Real native controls and local core; requests use an isolated HTTP fixture.
 func TestDesktopLocalLiveModelChanges(t *testing.T) {
 	for _, appearance := range []string{"light", "dark"} {
 		for _, steering := range []bool{false, true} {
@@ -49,7 +49,7 @@ func TestDesktopLocalLiveModelChanges(t *testing.T) {
 							t.Error("selection canceled the in-flight request")
 							return
 						}
-						fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"live-write\",\"function\":{\"name\":\"Write\",\"arguments\":\"{\\\"file_path\\\":\\\"live.txt\\\",\\\"content\\\":\\\"preserved\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n")
+						fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"live-write\",\"function\":{\"name\":\"write\",\"arguments\":\"{\\\"path\\\":\\\"live.txt\\\",\\\"content\\\":\\\"preserved\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n")
 						return
 					}
 					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"LIVE_CHANGE_COMPLETED\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
@@ -61,7 +61,7 @@ func TestDesktopLocalLiveModelChanges(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				core, err := openExecutionFixture(t, engine.Options{Storage: store})
+				core, err := openExecutionCore(t, engine.Options{Storage: store})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -123,7 +123,7 @@ func TestDesktopLocalLiveModelChanges(t *testing.T) {
 				}
 				waitSelection := func(modelID, effort string) {
 					app.await("running selection persists silently", func() error {
-						snapshot, err := readFixtureSnapshot(data)
+						snapshot, err := readCommittedSnapshot(data)
 						if err != nil {
 							return err
 						}
@@ -148,7 +148,7 @@ func TestDesktopLocalLiveModelChanges(t *testing.T) {
 				app.capture("running-selection-changed")
 				waitTasks := func(count int) {
 					app.await("user tasks complete independently", func() error {
-						snapshot, err := readFixtureSnapshot(data)
+						snapshot, err := readCommittedSnapshot(data)
 						if err != nil {
 							return err
 						}
@@ -174,42 +174,46 @@ func TestDesktopLocalLiveModelChanges(t *testing.T) {
 					oldTaskRequests := append([]map[string]any(nil), requests...)
 					mu.Unlock()
 					if len(oldTaskRequests) != 2 || oldTaskRequests[1]["reasoning_effort"] != "low" {
-						t.Fatalf("picker edit changed the current task: %+v", oldTaskRequests)
+						t.Fatalf("picker edit changed the current task: %d requests", len(oldTaskRequests))
 					}
 				}
-				app.act("model-trigger", "press", "")
-				app.act("model-provider:beta", "press", "")
-				app.act("model-choice:beta/test", "press", "")
-				app.act("input", "focus", "")
-				app.act("input", "setValue", "Next user task")
-				app.await("next draft is ready", func() error {
-					tree, err := app.client.tree()
-					if err != nil {
-						return err
-					}
-					input, err := tree.findKey("input")
-					if err != nil {
-						return err
-					}
-					if input.Value != "Next user task" {
-						return fmt.Errorf("draft=%q", input.Value)
-					}
-					send, err := tree.findKey("send")
-					if err != nil {
-						return err
-					}
-					if send.Label == "Stop response" || send.Label == "停止回复" {
-						return fmt.Errorf("send action still has the previous stop handler")
-					}
-					if _, err := tree.findKey("effort-slider"); err == nil {
-						return fmt.Errorf("reasoning popup has not closed")
-					}
-					return nil
-				})
-				app.act("send", "press", "")
+				sendDraft := func(text string) {
+					t.Helper()
+					app.act("model-trigger", "press", "")
+					app.act("model-provider:beta", "press", "")
+					app.act("model-choice:beta/test", "press", "")
+					app.act("input", "focus", "")
+					app.act("input", "setValue", text)
+					app.await("next draft is ready", func() error {
+						tree, err := app.client.tree()
+						if err != nil {
+							return err
+						}
+						input, err := tree.findKey("input")
+						if err != nil {
+							return err
+						}
+						if input.Value != text {
+							return fmt.Errorf("draft=%q", input.Value)
+						}
+						send, err := tree.findKey("send")
+						if err != nil {
+							return err
+						}
+						if send.Label == "Stop response" || send.Label == "停止回复" {
+							return fmt.Errorf("send action still has the previous stop handler")
+						}
+						if _, err := tree.findKey("effort-slider"); err == nil {
+							return fmt.Errorf("reasoning popup has not closed")
+						}
+						return nil
+					})
+					app.act("send", "press", "")
+				}
 				if steering {
+					sendDraft("Next user task")
 					app.await("steering input is queued before the current request finishes", func() error {
-						snapshot, err := readFixtureSnapshot(data)
+						snapshot, err := readCommittedSnapshot(data)
 						if err != nil {
 							return err
 						}
@@ -221,22 +225,29 @@ func TestDesktopLocalLiveModelChanges(t *testing.T) {
 						return fmt.Errorf("steering input was not queued: %+v", snapshot.Queue)
 					})
 					unblock()
+					waitTasks(1)
+					mu.Lock()
+					firstTurn := append([]map[string]any(nil), requests...)
+					mu.Unlock()
+					if len(firstTurn) != 2 || firstTurn[1]["reasoning_effort"] != "low" {
+						t.Fatalf("steering started a separate model run: %d requests", len(firstTurn))
+					}
+					messages, err := json.Marshal(firstTurn[1]["messages"])
+					if err != nil || !strings.Contains(string(messages), "Next user task") {
+						t.Fatal("steering did not reach the active model")
+					}
 				}
+				sendDraft("Separate user task")
 				waitTasks(2)
 				mu.Lock()
 				captured := append([]map[string]any(nil), requests...)
 				capturedCredentials := append([]string(nil), credentials...)
 				mu.Unlock()
-				boundary := 2
-				if steering {
-					boundary = 1
+				if len(captured) != 3 || captured[0]["reasoning_effort"] != "low" || captured[1]["reasoning_effort"] != "low" || captured[2]["reasoning_effort"] != "high" ||
+					capturedCredentials[0] != "Bearer alpha-fixture-key" || capturedCredentials[1] != "Bearer alpha-fixture-key" || capturedCredentials[2] != "Bearer beta-fixture-key" {
+					t.Fatalf("model settings did not change at the next task, got %d requests", len(captured))
 				}
-				if len(captured) != boundary+1 || captured[0]["reasoning_effort"] != "low" ||
-					captured[boundary]["reasoning_effort"] != "high" ||
-					capturedCredentials[0] != "Bearer alpha-fixture-key" || capturedCredentials[boundary] != "Bearer beta-fixture-key" {
-					t.Fatalf("request settings=%+v", captured)
-				}
-				snapshot, err := readFixtureSnapshot(data)
+				snapshot, err := readCommittedSnapshot(data)
 				if err != nil {
 					t.Fatal(err)
 				}

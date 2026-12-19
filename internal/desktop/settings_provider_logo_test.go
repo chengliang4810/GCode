@@ -17,7 +17,7 @@ import (
 )
 
 func TestProviderLogoSelectFetchAndFailurePreserveConfiguration(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
+	app, core := settingsTestApp(t)
 	app.route, app.section = "settings", "Model settings"
 	var broken atomic.Bool
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

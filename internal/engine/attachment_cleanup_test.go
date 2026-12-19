@@ -52,7 +52,7 @@ func TestAttachmentReleaseRetainsUnloadedHistoryUntilConversationDeletion(t *tes
 	}
 	core.state.Messages[session.ID] = []contracts.Message{{ID: "message", SessionID: session.ID, Role: "user", Blocks: []contracts.Block{{Kind: "attachment", Attachment: &item}}}}
 	err := core.persistLocked(session.ID)
-	core.evictSessionLocked(session.ID, core.sessionIndex(session.ID))
+	core.evictSessionLocked(session.ID)
 	core.mu.Unlock()
 	if err != nil {
 		t.Fatal(err)

@@ -1,14 +1,12 @@
 package main
 
 import (
-	"errors"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/contracts"
-	"gcode/internal/i18n"
 )
 
 func TestMobileQueueShowsHumanActionsAndKeepsDrafts(t *testing.T) {
@@ -24,6 +22,7 @@ func TestMobileQueueShowsHumanActionsAndKeepsDrafts(t *testing.T) {
 			a := conversationActionApp(t)
 			a.link.mirror.state.Queue = []contracts.QueuedMessage{
 				{ID: "q1", SessionID: "s1", Text: "First\nqueued message"},
+				{ID: "q5", SessionID: "s1", Text: "Second task"},
 				{ID: "q2", SessionID: "s1", Source: "hook", Text: "Hidden hook result"},
 				{ID: "q3", SessionID: "s1", Delivery: "steer", Text: "Already steering"},
 				{ID: "q4", SessionID: "other", Text: "Different conversation"},
@@ -36,12 +35,12 @@ func TestMobileQueueShowsHumanActionsAndKeepsDrafts(t *testing.T) {
 				a.conversationActionSheet(k)
 			}, float32(shape.width), 520, ui.TesterOptions{Dark: shape.dark})
 			tt.Frame()
-			for _, label := range []string{"1 queued", "First queued message"} {
+			for _, label := range []string{"2 queued", "First queued message"} {
 				if err := tt.Click(label); err != nil {
 					t.Fatal(err)
 				}
 			}
-			for _, label := range []string{"Send now (interrupt)", "Send as steering", "Edit queued message", "Remove queued message"} {
+			for _, label := range []string{"Send as steering", "Edit queued message", "Move down", "Remove queued message"} {
 				if _, found := tt.AccessByRole(ui.RoleButton, label); !found {
 					t.Errorf("missing usable queue action %q, visible: %v", label, tt.Texts())
 				}
@@ -50,37 +49,14 @@ func TestMobileQueueShowsHumanActionsAndKeepsDrafts(t *testing.T) {
 			if err := tt.Click("Edit queued message"); err != nil {
 				t.Fatal(err)
 			}
-			if button, found := tt.AccessByRole(ui.RoleButton, i18n.MoveToComposer); !found || !button.Disabled {
-				t.Fatalf("editor can overwrite another draft: %+v", button)
+			if button, found := tt.AccessByRole(ui.RoleButton, "Save"); !found || button.Disabled {
+				t.Fatalf("cannot edit a queued message: %+v", button)
 			}
-			a.conversationNavigation("s1").draftSignal().Set("")
-			tt.Frame()
-			if button, found := tt.AccessByRole(ui.RoleButton, i18n.MoveToComposer); !found || button.Disabled {
-				t.Fatalf("editor cannot move the message to an available composer: %+v", button)
+			if got := a.conversationNavigation("s1").draftSignal().Peek(); got != "Separate draft" {
+				t.Fatalf("draft changed: %q", got)
 			}
 			writeConversationActionShot(t, tt, "queued-editor-"+shape.name)
 		})
-	}
-}
-
-func TestMobileQueueEditTransferWaitsForAcceptance(t *testing.T) {
-	a := conversationActionApp(t)
-	row := contracts.QueuedMessage{ID: "q1", Attachments: []contracts.Attachment{{ID: "a1", Name: "details.txt"}}}
-	view := &conversationNavigation{}
-	panel := &chatActionSheet{open: ui.NewSignal(true), revision: ui.NewSignal(uint64(0)), busy: true, kind: chatQueueEdit, text: ui.NewSignal("Edited message")}
-	state := &chatActionState{movingDrafts: map[*conversationNavigation]bool{view: true}}
-	a.settleQueueAction(state, panel, row, view, errors.New("queue action rejected"))
-	if !panel.open.Get() || panel.busy || panel.notice == "" || panel.text.Peek() != "Edited message" || view.draftSignal().Peek() != "" {
-		t.Fatalf("rejected removal lost the editor or modified the draft: %+v, draft %q", panel, view.draftSignal().Peek())
-	}
-	panel.busy = true
-	a.settleQueueAction(state, panel, row, view, nil)
-	if panel.open.Get() || panel.busy || view.draftSignal().Peek() != "Edited message" || len(view.attachments) != 1 || view.attachments[0].ID != "a1" {
-		t.Fatalf("accepted removal did not move text and attachments: %+v, %+v", panel, view)
-	}
-	view.attachments[0].Name = "renamed"
-	if row.Attachments[0].Name != "details.txt" {
-		t.Fatal("draft mutates the remote row's attachments")
 	}
 }
 
@@ -107,7 +83,7 @@ func TestMobileRetryTargetsLatestEligibleRun(t *testing.T) {
 					{ID: "other", SessionID: "s2", Status: contracts.RunStatusFailed, StartedAt: time.Unix(4, 0)},
 				},
 			}
-			if got := retryableRunID(state, "s1"); got != tc.want {
+			if got := contracts.RetryableRunID(state, "s1"); got != tc.want {
 				t.Fatalf("retry run = %q, want %q", got, tc.want)
 			}
 		})

@@ -14,7 +14,8 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
-	"gcode/internal/mock"
+	"gcode/internal/engine"
+	"gcode/internal/storage"
 )
 
 // pairingFixture is a device table on a controllable clock, so TTL and rate
@@ -232,7 +233,11 @@ func TestPairingErrorsNeverEchoTheCode(t *testing.T) {
 // rejected code, a browser origin, a throttled origin and the global window each
 // answer their own status with a typed body and no echo of the code.
 func TestPairingEndpointStatusCodes(t *testing.T) {
-	core, err := mock.New(mock.Options{Instant: true})
+	hostStore, err := storage.Open(storage.Options{Home: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	core, err := engine.Open(engine.Options{Storage: hostStore})
 	if err != nil {
 		t.Fatal(err)
 	}

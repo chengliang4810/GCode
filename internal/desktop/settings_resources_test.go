@@ -50,17 +50,13 @@ func TestSettingsFormsUseModalAndPreserveBackgroundList(t *testing.T) {
 			app.capabilityUI.mcp.Name = "navigator"
 			app.capabilityUI.mcp.Command = "node"
 		}},
-		{"Commands", "Add command", "Command name", "Edit /navigator", "Edit command", (*App).commandSettings, func(app *App) {
-			app.capabilityUI.command.Name = "navigator"
-			app.capabilityUI.command.Content = "Inspect $ARGUMENTS."
-		}},
 		{"Hooks", "Add hook", "Hook name", "Edit Navigator", "Edit hook", (*App).hookSettings, func(app *App) {
 			app.capabilityUI.hook.Name = "Navigator"
 			app.capabilityUI.hook.Command = "echo inspected"
 		}},
 	} {
 		t.Run(test.section, func(t *testing.T) {
-			app, _ := runtimeSettingsTestApp(t)
+			app, _ := settingsTestApp(t)
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				c.SetTheme(app.palette.UI())
@@ -127,18 +123,14 @@ func TestSettingsFormsUseModalAndPreserveBackgroundList(t *testing.T) {
 }
 
 func TestUserSettingsResourceCRUDWithRealCore(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
-	page := ui.NewSignal("Commands")
+	app, core := settingsTestApp(t)
+	page := ui.NewSignal("MCP servers")
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(app.palette.UI())
 		ui.Column().Style(style.Width(style.Fill), style.Padding(16), style.Gap(12)).Children(func() {
 			ui.DynamicOn(page.Get, func(page string) {
 				switch page {
-				case "Commands":
-					app.commandSettings()
-				case "Skills":
-					app.skillSettings()
 				case "MCP servers":
 					app.mcpSettings()
 				case "Hooks":
@@ -166,81 +158,16 @@ func TestUserSettingsResourceCRUDWithRealCore(t *testing.T) {
 		}
 		return s
 	}
-	click("Add command")
-	app.capabilityUI.command.Name = "review-change"
-	app.capabilityUI.command.Description = "Review files"
-	app.capabilityUI.command.Content = "Review $ARGUMENTS"
-	app.capabilityUI.command.ArgumentHint = "<files>"
-	tt.Frame()
-	click("Save")
-	if got := snapshot().UserResources.Commands; len(got) != 1 || got[0].Name != "review-change" || got[0].ArgumentHint != "<files>" {
-		t.Fatalf("command not saved: %+v", got)
-	}
-	click("Enable /review-change")
-	if snapshot().UserResources.Commands[0].Enabled {
-		t.Fatal("command toggle not saved")
-	}
-	click("Edit /review-change")
-	app.capabilityUI.command.Content = "Inspect $ARGUMENTS carefully"
-	tt.Frame()
-	click("Save")
-	if snapshot().UserResources.Commands[0].Content != "Inspect $ARGUMENTS carefully" {
-		t.Fatal("command edit not saved")
-	}
-	click("Remove /review-change")
-	click("Confirm delete")
-	if len(snapshot().UserResources.Commands) != 0 {
-		t.Fatal("command delete not saved")
-	}
-
-	page.Set("Skills")
-	tt.Frame()
-	click("Add skill")
-	app.capabilityUI.skill.Name = "Review skill"
-	app.capabilityUI.skill.Description = "Review before release"
-	app.capabilityUI.skill.Content = "# Review\nInspect the working tree."
-	tt.Frame()
-	click("Save")
-	if got := snapshot().UserResources.Skills; len(got) != 1 || got[0].Name != "Review skill" {
-		t.Fatalf("skill not saved: %+v", got)
-	}
-	click("Enable Review skill")
-	if snapshot().UserResources.Skills[0].Enabled {
-		t.Fatal("skill toggle not saved")
-	}
-	click("Remove Review skill")
-	click("Confirm delete")
-	if len(snapshot().UserResources.Skills) != 0 {
-		t.Fatal("skill delete not saved")
-	}
-	importDirectory := t.TempDir()
-	if err := os.WriteFile(filepath.Join(importDirectory, "SKILL.md"), []byte("---\nname: imported-skill\ndescription: Imported instructions\n---\n\nRead examples before making changes.\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(importDirectory, "examples"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(importDirectory, "examples", "usage.md"), []byte("Example usage."), 0644); err != nil {
-		t.Fatal(err)
-	}
-	click("Import skill")
-	app.selectSkillImportDirectory(importDirectory)
-	tt.Frame()
-	click("Import")
-	if got := snapshot().UserResources.Skills; len(got) != 1 || got[0].Name != "imported-skill" || !slices.Contains(got[0].Files, "examples/usage.md") {
-		t.Fatalf("skill directory not imported: %+v", got)
-	}
-
-	page.Set("MCP servers")
-	tt.Frame()
 	click("Add MCP server")
+	click("Tool visibility")
+	click("Always available")
 	app.capabilityUI.mcp.Name = "localtools"
 	app.capabilityUI.mcp.Command = "node"
 	app.capabilityUI.mcpArgs = `["server.js","space value"]`
 	app.capabilityUI.mcpEnv = `{"TOKEN":"very-secret"}`
 	tt.Frame()
 	click("Save")
-	if got := snapshot().UserResources.MCPServers; len(got) != 1 || got[0].Name != "localtools" || !slices.Equal(got[0].Args, []string{"server.js", "space value"}) || !slices.Equal(got[0].EnvKeys, []string{"TOKEN"}) {
+	if got := snapshot().UserResources.MCPServers; len(got) != 1 || got[0].Name != "localtools" || got[0].Exposure != "direct" || !slices.Equal(got[0].Args, []string{"server.js", "space value"}) || !slices.Equal(got[0].EnvKeys, []string{"TOKEN"}) {
 		t.Fatalf("MCP not saved: %+v", got)
 	}
 	click("Edit localtools")
@@ -288,7 +215,7 @@ func TestUserSettingsResourceCRUDWithRealCore(t *testing.T) {
 }
 
 func TestResourceSaveFailureRetainsCurrentDraft(t *testing.T) {
-	app, _ := runtimeSettingsTestApp(t)
+	app, _ := settingsTestApp(t)
 	app.editMCP(nil)
 	app.capabilityUI.mcp.Name = "invalid name"
 	app.capabilityUI.mcp.Command = "node"
@@ -309,8 +236,30 @@ func TestResourceSaveFailureRetainsCurrentDraft(t *testing.T) {
 	}
 }
 
+func TestMCPModalClearsPrivateFieldsOnCancel(t *testing.T) {
+	app, _ := settingsTestApp(t)
+	app.editMCP(nil)
+	app.capabilityUI.mcp.Name = "test"
+	app.capabilityUI.mcp.Command = "node"
+	app.capabilityUI.mcpEnv = `{"TOKEN":"secret"}`
+	tt := ui.NewTester(func() {
+		ui.Current().SetTheme(app.palette.UI())
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(app.mcpSettings)
+	}, 960, 960)
+	for _, label := range []string{"Edit JSON", "Edit JSON", "Cancel"} {
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	draft := app.capabilityUI
+	if draft.mcpEnv != "" || draft.mcpJSON != "" || draft.mcp.Env != nil || draft.mcp.Headers != nil {
+		t.Fatal("private values retained after cancelling")
+	}
+}
+
 func TestMCPModalJSONValidationRetainsEditor(t *testing.T) {
-	app, _ := runtimeSettingsTestApp(t)
+	app, _ := settingsTestApp(t)
 	app.editMCP(nil)
 	app.capabilityUI.mcp.Name = "json-editor"
 	app.capabilityUI.mcp.Command = "node"
@@ -346,7 +295,7 @@ func TestMCPModalJSONValidationRetainsEditor(t *testing.T) {
 }
 
 func TestSubagentUserControlsPersist(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
+	app, core := settingsTestApp(t)
 	profile := app.state.Settings.Subagents[0]
 	app.editSubagent(&profile)
 	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.subagentSettings() }, 1000, 1200)
@@ -387,8 +336,14 @@ func TestSubagentUserControlsPersist(t *testing.T) {
 func TestSettingsEditorSaveFailureRetainsDraft(t *testing.T) {
 	for _, page := range []string{"Hooks", "Subagents"} {
 		t.Run(page, func(t *testing.T) {
-			app, _ := runtimeSettingsTestApp(t)
-			app.service = failingLanguageService{app.service}
+			app, _ := settingsTestApp(t)
+			path := filepath.Join(app.state.Runtime.ConfigDirectory, "settings.json")
+			if err := os.Rename(path, path+".saved"); err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(path, 0700); err != nil {
+				t.Fatal(err)
+			}
 			if page == "Hooks" {
 				app.editHook(nil)
 				app.capabilityUI.hook.Name = "Keep this hook"
@@ -438,6 +393,20 @@ func TestSettingsEditorSaveFailureRetainsDraft(t *testing.T) {
 					t.Fatal("failed profile projected as persisted")
 				}
 			}
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(path+".saved", path); err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			if err := tt.Click("Save"); err != nil {
+				t.Fatal(err)
+			}
+			state := desktopSnapshot(t, app.service)
+			if page == "Hooks" && !slices.ContainsFunc(state.Settings.Hooks, func(h contracts.HookRule) bool { return h.Name == "Keep this hook" }) ||
+				page == "Subagents" && !slices.ContainsFunc(state.Settings.Subagents, func(p contracts.SubagentProfile) bool { return p.Name == "Keep this agent" }) {
+				t.Fatalf("retry did not save the %s draft", page)
+			}
 		})
 	}
 }
@@ -445,11 +414,11 @@ func TestSettingsEditorSaveFailureRetainsDraft(t *testing.T) {
 func TestUserResourceSettingsRenderBothLanguages(t *testing.T) {
 	for _, language := range []string{"en", "zh-CN"} {
 		t.Run(language, func(t *testing.T) {
-			app, _ := runtimeSettingsTestApp(t)
+			app, _ := settingsTestApp(t)
 			app.state.Settings.General.Language = language
 			app.route = "settings"
 			app.section = "MCP servers"
-			app.state.UserResources.MCPServers = []contracts.MCPServer{{ID: "sample", Name: "localtools", Command: "node", Args: []string{"server.js"}, Transport: "stdio", Enabled: true, Test: contracts.MCPTestResult{State: "ready", Tools: []contracts.MCPToolSummary{{Name: "lookup"}}}}}
+			app.state.UserResources.MCPServers = []contracts.MCPServer{{ID: "sample", Name: "localtools", Command: "node", Args: []string{"server.js"}, Transport: "stdio", Exposure: "deferred", Enabled: true, Test: contracts.MCPTestResult{State: "ready", Tools: []contracts.MCPToolSummary{{Name: "lookup"}}}}}
 			app.editMCP(&app.state.UserResources.MCPServers[0])
 			tt := ui.NewTester(func() {
 				c := ui.Current()

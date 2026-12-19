@@ -1,0 +1,212 @@
+package resources
+
+import (
+	"fmt"
+	"html"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+type Paths struct {
+	Config     string
+	Home       string
+	CWD        string
+	SkillRoots []string
+}
+
+type Catalog struct {
+	Skills    []Markdown
+	Templates []Markdown
+	Warnings  []string
+}
+
+func (paths Paths) skillDirs() []string {
+	var dirs []string
+	if paths.CWD != "" {
+		dirs = append(dirs, filepath.Join(paths.CWD, ".gcode", "skills"))
+		ancestors := ancestors(paths.CWD)
+		for _, dir := range ancestors[:repoRoot(ancestors)+1] {
+			dirs = append(dirs, filepath.Join(dir, ".agents", "skills"))
+		}
+	}
+	if paths.Config != "" {
+		dirs = append(dirs, filepath.Join(paths.Config, "skills"))
+	}
+	if paths.Home != "" {
+		dirs = append(dirs, filepath.Join(paths.Home, ".agents", "skills"))
+	}
+	return append(dirs, paths.SkillRoots...)
+}
+
+func Load(paths Paths) Catalog {
+	var catalog Catalog
+	seen := map[string]bool{}
+	if paths.CWD != "" {
+		catalog.Templates, catalog.Warnings = MarkdownDir(filepath.Join(paths.CWD, ".gcode", "prompts"), true)
+		for _, m := range catalog.Templates {
+			seen[m.Name] = true
+		}
+	}
+	if paths.Config != "" {
+		templates, warnings := MarkdownDir(filepath.Join(paths.Config, "prompts"), true)
+		catalog.Warnings = append(catalog.Warnings, warnings...)
+		for _, m := range templates {
+			if !seen[m.Name] {
+				catalog.Templates = append(catalog.Templates, m)
+			}
+		}
+	}
+	scan := scanner{out: &catalog, names: map[string]string{}, visited: map[string]bool{}}
+	for _, dir := range paths.skillDirs() {
+		scan.scan(dir, 0, nil)
+	}
+	return catalog
+}
+
+type scanner struct {
+	out     *Catalog
+	visited map[string]bool
+	names   map[string]string
+}
+
+func (s *scanner) scan(dir string, depth int, rules []ignoreRule) {
+	if depth >= 64 {
+		return
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		warn(&s.out.Warnings, err)
+		return
+	}
+	id := key(dir)
+	if s.visited[id] {
+		return
+	}
+	s.visited[id] = true
+	rules = appendIgnores(rules, dir)
+	for _, entry := range entries {
+		if entry.Name() != "SKILL.md" || entry.IsDir() {
+			continue
+		}
+		p := filepath.Join(dir, entry.Name())
+		if ignored(rules, p, false) {
+			continue
+		}
+		s.skill(p)
+		return
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if strings.HasPrefix(name, ".") || name == "node_modules" {
+			continue
+		}
+		p := filepath.Join(dir, name)
+		isDir := entry.IsDir()
+		if entry.Type()&os.ModeSymlink != 0 {
+			info, err := os.Stat(p)
+			if err != nil {
+				continue
+			}
+			isDir = info.IsDir()
+		}
+		if ignored(rules, p, isDir) {
+			continue
+		}
+		if isDir {
+			s.scan(p, depth+1, rules)
+			continue
+		}
+		if depth == 0 && strings.HasSuffix(name, ".md") {
+			s.skill(p)
+		}
+	}
+}
+
+func (s *scanner) skill(p string) {
+	m, err := markdown(p)
+	if err != nil {
+		warn(&s.out.Warnings, err)
+		return
+	}
+	if m.Name == "" {
+		m.Name = filepath.Base(filepath.Dir(p))
+	}
+	if !m.valid() || m.Description == "" {
+		warn(&s.out.Warnings, fmt.Errorf("%s: skill needs a valid name and description", p))
+		return
+	}
+	file := key(p)
+	if s.visited[file] {
+		return
+	}
+	if winner, exists := s.names[m.Name]; exists {
+		warn(&s.out.Warnings, fmt.Errorf("%s: duplicate skill %q, using %s", p, m.Name, winner))
+		return
+	}
+	s.visited[file] = true
+	s.names[m.Name] = p
+	m.Body = ""
+	m.Fields = nil
+	s.out.Skills = append(s.out.Skills, m)
+}
+
+func (c Catalog) Instructions() string {
+	var b strings.Builder
+	for _, m := range c.Skills {
+		if m.Manual {
+			continue
+		}
+		if b.Len() == 0 {
+			b.WriteString("\n\nUse read to load a matching skill's SKILL.md when needed. Resolve relative paths from its directory.\n<available_skills>")
+		}
+		fmt.Fprintf(&b, "\n  <skill><name>%s</name><description>%s</description><location>%s</location></skill>", html.EscapeString(m.Name), html.EscapeString(m.Description), html.EscapeString(m.Path))
+	}
+	if b.Len() > 0 {
+		b.WriteString("\n</available_skills>")
+	}
+	return b.String()
+}
+
+func (c Catalog) Skill(name string) (Markdown, bool) {
+	for _, m := range c.Skills {
+		if m.Name == name {
+			return m, true
+		}
+	}
+	return Markdown{}, false
+}
+
+func (c Catalog) Expand(text string) (string, error) {
+	command, ok := strings.CutPrefix(text, "/")
+	if !ok {
+		return text, nil
+	}
+	token := command
+	args := ""
+	if at := strings.IndexAny(command, " \t\r\n"); at >= 0 {
+		token = command[:at]
+		args = strings.TrimSpace(command[at:])
+	}
+	if name, isSkill := strings.CutPrefix(token, "skill:"); isSkill {
+		skill, found := c.Skill(name)
+		if !found {
+			return text, nil
+		}
+		md, err := markdown(skill.Path)
+		if err != nil {
+			return "", err
+		}
+		block := fmt.Sprintf("<skill name=\"%s\" location=\"%s\">\nReferences are relative to %s.\n\n%s\n</skill>", html.EscapeString(skill.Name), html.EscapeString(skill.Path), filepath.Dir(skill.Path), strings.TrimSpace(md.Body))
+		if args != "" {
+			block += "\n\n" + args
+		}
+		return block, nil
+	}
+	for _, template := range c.Templates {
+		if token == template.Name {
+			return substitute(template.Body, parseArgs(args)), nil
+		}
+	}
+	return text, nil
+}

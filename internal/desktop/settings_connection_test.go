@@ -8,7 +8,7 @@ import (
 
 	"gcode/internal/assets"
 	"gcode/internal/contracts"
-	"gcode/internal/mock"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -63,11 +63,10 @@ func pairingTestApp(t *testing.T, connections contracts.ConnectionSettingsServic
 	if err := assets.RegisterFonts(); err != nil {
 		t.Fatal(err)
 	}
-	backend, err := mock.New(mock.Options{Instant: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	useEnglishSettings(t, backend)
+	backend := desktopCore(t)
+	settings := desktopSnapshot(t, backend).Settings
+	settings.General.Language = "en"
+	desktopExecute(t, backend, contracts.Command{Kind: "settings.update", Settings: &settings})
 	app, err := NewWithOptions(backend, Options{Connections: connections})
 	if err != nil {
 		t.Fatal(err)

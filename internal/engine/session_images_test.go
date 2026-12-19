@@ -18,6 +18,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/storage"
 )
 
 func imageFixture(data []byte) model.Image {
@@ -63,11 +64,11 @@ func TestSessionImagesShareWithinRootAndCopyAcrossRoots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, err := os.ReadFile(filepath.Join(oldRoot, "sessions", parent.ID, core.sessionRecords[parent.ID]+".json"))
+	before, err := os.ReadFile(filepath.Join(oldRoot, "sessions", parent.ID, storage.SessionJournal))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Contains(before, []byte(imageFixture(visible).Data)) || !bytes.Contains(before, []byte(`"contextFromHistory":true`)) {
+	if bytes.Contains(before, []byte(imageFixture(visible).Data)) || bytes.Count(before, []byte(filepath.Base(imageObjectPath(oldRoot, visible)))) != 1 {
 		t.Fatal("record contains embedded image bytes or duplicated context")
 	}
 	run(contracts.Command{Kind: "session.branch", ID: parent.ID})
@@ -192,11 +193,9 @@ func TestSessionImageCommitProtectsConcurrentLastRelease(t *testing.T) {
 		close(deleting)
 		deleted <- core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: parent.ID})
 	}()
-	err := core.persistWithWriterLocked([]string{child.ID}, true, func(writer *Engine, ids ...string) error {
-		close(writing)
-		<-deleting
-		return writer.commitPersistence(ids...)
-	})
+	close(writing)
+	<-deleting
+	err := core.persistProgressLocked(child.ID)
 	core.mu.Unlock()
 	deleteErr := <-deleted
 	if err != nil || deleteErr != nil {
@@ -342,7 +341,7 @@ func TestSessionImageCleanupResumesAfterRootReturns(t *testing.T) {
 	if !queued || job.Record == "" || len(job.Images) != 1 || committed.Records[session.ID] != "" {
 		t.Fatalf("offline cleanup was not committed with logical deletion: %+v", job)
 	}
-	body := filepath.Join(oldRoot, "sessions", session.ID, job.Record+".json")
+	body := filepath.Join(oldRoot, "sessions", session.ID, storage.SessionJournal)
 	if _, err := os.Stat(body); err != nil {
 		t.Fatalf("offline cleanup lost its source record: %v", err)
 	}
@@ -361,87 +360,4 @@ func TestSessionImageCleanupResumesAfterRootReturns(t *testing.T) {
 		t.Fatalf("committed cleanup did not remove the body: %v", err)
 	}
 	requireStoredBytes(t, oldRoot, other)
-}
-
-func TestInlineSessionOptimizesOnlyWhenSaved(t *testing.T) {
-	home := t.TempDir()
-	core := openStorageTestCore(t, home)
-	defer func() { _ = core.Close() }()
-	for range 2 {
-		if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	a, b := core.state.Sessions[0], core.state.Sessions[1]
-	root := core.storage.Directory()
-	if err := core.Close(); err != nil {
-		t.Fatal(err)
-	}
-	indexPath := filepath.Join(root, "engine.json")
-	raw, err := os.ReadFile(indexPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var index diskState
-	if err := json.Unmarshal(raw, &index); err != nil {
-		t.Fatal(err)
-	}
-	index.Format = inlineDiskFormat
-	pixels := []byte("original historical bytes")
-	var untouched []byte
-	for _, s := range []contracts.Session{a, b} {
-		d := sessionDisk{Format: inlineDiskFormat, RootID: s.StorageRootID, SessionID: s.ID, Session: s,
-			History: []model.Message{{Role: "user", Text: "historical input", Images: []model.Image{imageFixture(pixels)}}}}
-		d.Context = model.CloneMessages(d.History)
-		old, err := json.Marshal(d)
-		if err != nil {
-			t.Fatal(err)
-		}
-		sum := sha256.Sum256(old)
-		record := hex.EncodeToString(sum[:])
-		if err := os.WriteFile(filepath.Join(root, "sessions", s.ID, record+".json"), old, 0600); err != nil {
-			t.Fatal(err)
-		}
-		index.Records[s.ID] = record
-		if s.ID == b.ID {
-			untouched = old
-		}
-	}
-	raw, err = json.Marshal(index)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(indexPath, raw, 0600); err != nil {
-		t.Fatal(err)
-	}
-	core = openStorageTestCore(t, home)
-	if _, err := core.Snapshot(t.Context(), b.ID); err != nil {
-		t.Fatal(err)
-	}
-	title := "touch only one"
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: a.ID, Title: &title}}); err != nil {
-		t.Fatal(err)
-	}
-	requireStoredBytes(t, root, pixels)
-	if core.sessionRecords[a.ID] == index.Records[a.ID] || core.sessionRecords[b.ID] != index.Records[b.ID] {
-		t.Fatal("touched and untouched records did not advance independently")
-	}
-	retained, err := os.ReadFile(filepath.Join(root, "sessions", b.ID, index.Records[b.ID]+".json"))
-	if err != nil || !bytes.Equal(retained, untouched) {
-		t.Fatal("untouched historical record was rewritten", err)
-	}
-	if err := core.Close(); err != nil {
-		t.Fatal(err)
-	}
-	core = openStorageTestCore(t, home)
-	for _, s := range []contracts.Session{a, b} {
-		d, err := core.readSessionDisk(s, core.sessionRecords[s.ID])
-		if err != nil {
-			t.Fatal(err)
-		}
-		view, err := core.executionImages(s.StorageRootID, d.Context)
-		if err != nil || len(view) != 1 || !view[0].Images[0].Equal(imageFixture(pixels)) {
-			t.Fatal("replay failed in mixed storage", err)
-		}
-	}
 }

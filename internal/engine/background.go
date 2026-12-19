@@ -48,6 +48,7 @@ func (e *Engine) updateBackground(ctx context.Context, command contracts.Command
 	if err := e.checkLocked(ctx); err != nil {
 		return err
 	}
+	priorSettings := e.state.Settings
 	a := &e.state.Settings.Appearance
 	previous := *a
 	defaultAdjustment := contracts.BackgroundAdjustment{FocalX: .5, FocalY: .5, Zoom: 1}
@@ -94,7 +95,7 @@ func (e *Engine) updateBackground(ctx context.Context, command contracts.Command
 	revision := e.state.Settings.Revision
 	err := e.state.Settings.AdvanceRevision()
 	if err == nil {
-		err = e.persistLocked()
+		err = e.persistProfileLocked(priorSettings, e.providers)
 	}
 	if err != nil {
 		if command.Kind == "background.install" {

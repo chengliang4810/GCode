@@ -58,9 +58,9 @@ func TestHooksExecuteFromUserSettingsInRealEngineLifecycle(t *testing.T) {
 		_ = subagentRequest(t, r)
 		switch requests.Add(1) {
 		case 1:
-			goalResponse(w, model.Chat, "", &model.Call{ID: "write", Name: "Write", Arguments: `{"file_path":"proof.txt","content":"hooked"}`}, true)
+			goalResponse(w, model.Chat, "", &model.Call{ID: "write", Name: "write", Arguments: `{"path":"proof.txt","content":"hooked"}`}, true)
 		case 2:
-			goalResponse(w, model.Chat, "", &model.Call{ID: "read", Name: "Read", Arguments: `{"file_path":"missing.txt"}`}, true)
+			goalResponse(w, model.Chat, "", &model.Call{ID: "read", Name: "read", Arguments: `{"path":"missing.txt"}`}, true)
 		default:
 			goalResponse(w, model.Chat, "Finished.", nil, true)
 		}
@@ -278,19 +278,20 @@ func TestGoalHookRejectionClearsOnlyTheInitialGoalInput(t *testing.T) {
 				if strings.Contains(string(raw), "DENIED ADDITIONAL") {
 					t.Error("rejected supplement reached the model")
 				}
-				if isGoalVerification(body) {
-					goalVerdictResponse(w, model.Chat, `{"passed":true,"reason":"The original objective was verified."}`, true)
-					return
-				}
-				if requests.Add(1) == 1 {
+				switch requests.Add(1) {
+				case 1:
 					close(entered)
 					select {
 					case <-release:
 					case <-request.Context().Done():
 						return
 					}
+					goalResponse(w, model.Chat, "Work remains.", nil, true)
+				case 2:
+					goalResponse(w, model.Chat, "", &model.Call{ID: "finish", Name: "update_goal", Arguments: `{"status":"complete"}`}, true)
+				default:
+					goalResponse(w, model.Chat, "Completed.", nil, true)
 				}
-				goalResponse(w, model.Chat, "Work remains.", nil, true)
 			}))
 			program, err := os.Executable()
 			if err != nil {
@@ -298,10 +299,14 @@ func TestGoalHookRejectionClearsOnlyTheInitialGoalInput(t *testing.T) {
 			}
 			state, _ := core.Snapshot(context.Background())
 			settings := state.Settings
+			prefix := "DENIED"
+			if initial {
+				prefix = "/goal DENIED"
+			}
 			settings.Hooks = []contracts.HookRule{{
 				ID: "deny", Event: contracts.HookUserPromptSubmit, Type: "command", Command: program, Enabled: true,
 				Args: []string{"-test.run=^TestEngineHookProcessHelper$", "--", "engine-hook-helper",
-					filepath.Join(workspace, "denied.json"), `{"decision":"block","reason":"local policy"}`, "DENIED"},
+					filepath.Join(workspace, "denied.json"), `{"decision":"block","reason":"local policy"}`, prefix},
 			}}
 			if err := core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
 				t.Fatal(err)
@@ -355,7 +360,7 @@ func TestGoalHookRejectionClearsOnlyTheInitialGoalInput(t *testing.T) {
 				close(release)
 			}
 			state = waitSubagentState(t, core, func(s contracts.Snapshot) bool {
-				return runsFinished(s) && (initial || s.Sessions[0].Goal.Status == contracts.GoalComplete)
+				return runsFinished(s) && (initial || s.Sessions[0].Goal != nil && s.Sessions[0].Goal.Status == contracts.GoalComplete)
 			}, sessionID)
 			goal := state.Sessions[0].Goal
 			if initial {
@@ -367,7 +372,7 @@ func TestGoalHookRejectionClearsOnlyTheInitialGoalInput(t *testing.T) {
 				}); err == nil {
 					t.Fatal("resume bypassed rejected initial objective")
 				}
-			} else if goal == nil || goal.ID != goalID || goal.Status != contracts.GoalComplete || requests.Load() != 2 {
+			} else if goal == nil || goal.ID != goalID || goal.Status != contracts.GoalComplete || requests.Load() != 3 {
 				t.Fatalf("rejecting additional input cleared the admitted goal: goal=%+v requests=%d", goal, requests.Load())
 			}
 		})

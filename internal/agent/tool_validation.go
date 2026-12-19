@@ -22,14 +22,6 @@ var compiledToolSchemas = struct {
 	order   []string
 }{entries: make(map[string]*jsonschema.Schema, compiledToolSchemaCacheLimit)}
 
-// toolArgumentValidators hold the rules a tool explains in its own terms.
-// They run before the schema check, so the model reads the specific reason
-// instead of a generic schema violation; the schema still declares and
-// enforces every constraint it advertises in the tool definition.
-var toolArgumentValidators = map[string]func(json.RawMessage) error{
-	"TodoWrite": validateTodoArguments,
-}
-
 func compileToolSchema(name string, parameters map[string]any) (*jsonschema.Schema, error) {
 	// JSON encoding gives mutable definitions a content key, so a changed
 	// definition cannot reuse a stale compiled schema. The small FIFO bound
@@ -106,13 +98,6 @@ func PrepareToolArguments(def model.Tool, raw json.RawMessage) (json.RawMessage,
 					return nil, errors.New("Agent.run_in_background must be a boolean true/false (the string \"true\"/\"false\" is also accepted); correct the call and retry")
 				}
 			}
-		}
-	}
-	if validate, ok := toolArgumentValidators[def.Name]; ok {
-		// A tool's own rules speak for themselves: they explain the exact
-		// mistake before the schema reports a generic constraint violation.
-		if err := validate(raw); err != nil {
-			return nil, err
 		}
 	}
 	if len(def.Parameters) > 0 {

@@ -10,31 +10,34 @@ import (
 	"testing"
 
 	"gcode/internal/model"
+	"gcode/internal/session/progress"
 )
 
+func progressSnapshot(text string) model.Message {
+	item, _ := progress.Snapshot([]model.Message{
+		{Role: "assistant", Calls: []model.Call{{Name: "update_plan", ID: "step", Arguments: `{"plan":[{"step":"` + text + `","status":"pending"}]}`}}},
+		{Role: "tool", CallID: "step"},
+	})
+	return item
+}
+
 func TestAutomaticCompactSpansSteeringWithoutRewritingOlderSummaries(t *testing.T) {
-	checkpoint := func(goal, task string) model.Message {
-		state := todoState{goalInputID: goal, Current: &TodoUpdate{Todos: []TodoItem{
-			{Text: task, Status: TodoInProgress},
-		}}}
-		return todoMessage(state, "retained")
-	}
 	h := []model.Message{
 		{Role: "user", UserInput: true, Text: "first", InputIDs: []string{"first"}},
-		checkpoint("paused", "keep this separate"),
+
 		{Role: "user", Text: "earlier decision", Summary: true},
-		checkpoint("goal", "obsolete"),
+		progressSnapshot("obsolete"),
 		{Role: "user", Text: "verification record", Summary: true},
-		checkpoint("goal", "current"),
-		{Role: "assistant", GoalInputID: "goal", Calls: []model.Call{{ID: "a", Name: "Read"}}},
+		progressSnapshot("current"),
+		{Role: "assistant", Calls: []model.Call{{ID: "a", Name: "Read"}}},
 		{Role: "tool", CallID: "a", Text: strings.Repeat("before ", 3000)},
-		{Role: "user", UserInput: true, GoalInputID: "goal", InputIDs: []string{"steer"}, Text: "latest instruction",
+		{Role: "user", UserInput: true, InputIDs: []string{"steer"}, Text: "latest instruction",
 			Images: []model.Image{{MIME: "image/png", Data: "aW1n", Width: 4, Height: 4}}},
-		{Role: "assistant", GoalInputID: "goal", Calls: []model.Call{{ID: "b", Name: "Read"}}},
+		{Role: "assistant", Calls: []model.Call{{ID: "b", Name: "Read"}}},
 		{Role: "tool", CallID: "b", Text: strings.Repeat("after ", 3000)},
 	}
 	for range 8 {
-		h = append(h, model.Message{Role: "assistant", GoalInputID: "goal", Text: "recent"})
+		h = append(h, model.Message{Role: "assistant", Text: "recent"})
 	}
 	before := model.CloneMessages(h)
 	limits := ContextLimits{Window: 7000, MaxOutput: 1000}
@@ -54,15 +57,9 @@ func TestAutomaticCompactSpansSteeringWithoutRewritingOlderSummaries(t *testing.
 	if err != nil || calls != 1 || !reflect.DeepEqual(before, h) {
 		t.Fatalf("unexpected fold: err=%v calls=%d", err, calls)
 	}
-	if len(view) != 15 || !reflect.DeepEqual(view[:3], h[:3]) || !reflect.DeepEqual(view[3], h[4]) ||
-		!view[4].Summary || !strings.Contains(view[4].Text, "work after the user input") ||
-		!reflect.DeepEqual(view[5], h[8]) || !isTodoCheckpoint(view[6]) {
-		t.Fatal("lost earlier summaries, task ownership or steering input")
-	}
-	for _, goal := range []string{"goal", "paused"} {
-		if !reflect.DeepEqual(todoStateForTask(view, goal), todoStateForTask(h, goal)) {
-			t.Fatalf("changed checklist or reminder counters for %s", goal)
-		}
+	if len(view) != 14 || !reflect.DeepEqual(view[:2], h[:2]) || !reflect.DeepEqual(view[2], h[3]) || !view[3].Summary ||
+		!strings.Contains(view[3].Text, "work after the user input") || !reflect.DeepEqual(view[4], h[7]) || !progress.IsSnapshot(view[5]) || !strings.Contains(view[5].Text, "current") {
+		t.Fatalf("unexpected fold length=%d", len(view))
 	}
 }
 
@@ -164,7 +161,7 @@ func TestAutomaticCompactionCommitsUsableLocalResultOnly(t *testing.T) {
 					return nil
 				},
 				Record: func(model.Message) error { return nil }, Emit: func(Event) error { return nil },
-				Pending: func(bool) []model.Message { return nil },
+
 				Model: testModel{stream: func(request model.Request) (model.Result, error) {
 					if request.ContextChange != "summary" {
 						normal++
@@ -241,7 +238,7 @@ func TestAutomaticCompactionFitsLocalFallback(t *testing.T) {
 func TestAutomaticCompactionAvoidsResummarizingProtectedHistory(t *testing.T) {
 	h := []model.Message{{Role: "user", UserInput: true, Text: "first"},
 		{Role: "user", Summary: true, Text: strings.Repeat("saved context ", 3000)}}
-	h = append(h, todoMessage(todoState{Current: &TodoUpdate{Todos: []TodoItem{{Text: "pending", Status: "pending"}}}}, "retained"))
+	h = append(h, progressSnapshot("pending"))
 	h = append(h, model.Message{Role: "user", UserInput: true, Text: "current"})
 	for range 8 {
 		h = append(h, model.Message{Role: "assistant", Text: "recent"})
@@ -283,7 +280,7 @@ func TestRunStopsOnlyOnVerifiedExhaustedContext(t *testing.T) {
 				Request: req, ContextLimits: func() ContextLimits { return limits },
 				ReplaceContext: func([]model.Message) error { t.Fatal("changed protected history"); return nil },
 				Record:         func(model.Message) error { return nil }, Emit: func(Event) error { return nil },
-				Pending: func(bool) []model.Message { return nil },
+
 				Model: testModel{stream: func(model.Request) (model.Result, error) {
 					calls++
 					return model.Result{Message: model.Message{Role: "assistant", Text: "done"}}, nil

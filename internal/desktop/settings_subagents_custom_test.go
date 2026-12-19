@@ -16,7 +16,7 @@ import (
 )
 
 func TestSubagentSettingsShowsSourceTagsInOneList(t *testing.T) {
-	app := testApp(t, "default")
+	app := testApp(t)
 	app.state.Settings.Subagents = append(app.state.Settings.Subagents, contracts.SubagentProfile{ID: "my-reviewer", Name: "My reviewer"})
 	app.state.UserResources.GlobalAgents.Items = []contracts.GlobalResource{{ID: "shared-reviewer", Name: "Shared reviewer"}}
 	tt := ui.NewTester(func() {
@@ -38,7 +38,7 @@ func TestSubagentSettingsShowsSourceTagsInOneList(t *testing.T) {
 }
 
 func TestCustomSubagentToolsAreProgressiveAndValidateEmptySelection(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
+	app, core := settingsTestApp(t)
 	app.editSubagent(nil)
 	tt := ui.NewTester(func() {
 		c := ui.Current()
@@ -101,7 +101,7 @@ func TestCustomSubagentToolsAreProgressiveAndValidateEmptySelection(t *testing.T
 }
 
 func TestCustomSubagentPendingSaveAndFailureRetainDraft(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
+	app, core := settingsTestApp(t)
 	app.editSubagent(nil)
 	app.runtimeUI.subagent.Name, app.runtimeUI.subagent.Description, app.runtimeUI.subagent.Prompt = "Queued", "Retain draft", "Investigate without losing this draft."
 	app.service = failingLanguageService{core}
@@ -170,7 +170,7 @@ func TestCustomSubagentEditorLayoutAcrossWindowsAndThemes(t *testing.T) {
 		{name: "narrow-dark", language: "en", width: 900, dark: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			app, _ := runtimeSettingsTestApp(t)
+			app, _ := settingsTestApp(t)
 			app.route, app.section = "settings", "Subagents"
 			app.state.Settings.General.Language = test.language
 			app.state.Settings.Appearance.Mode = "Light"

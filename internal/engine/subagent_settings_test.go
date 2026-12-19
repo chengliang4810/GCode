@@ -197,13 +197,13 @@ func TestFileSubagentOmitClaudeMdControlsStartupInstructions(t *testing.T) {
 			defer provider.Close()
 			core, workspace := subagentCore(t, provider.URL, provider.URL, model.Chat)
 			configRoot := core.storage.ConfigDirectory()
-			writePluginFile(t, configRoot, "AGENTS.md", "GLOBAL_INSTRUCTION_MARKER")
-			writePluginFile(t, workspace, "AGENTS.md", "PROJECT_INSTRUCTION_MARKER")
+			writeAgentFile(t, configRoot, "AGENTS.md", "GLOBAL_INSTRUCTION_MARKER")
+			writeAgentFile(t, workspace, "AGENTS.md", "PROJECT_INSTRUCTION_MARKER")
 			root := workspace
 			if tc.directory == "agents" {
 				root = configRoot
 			}
-			writePluginFile(t, root, tc.directory+"/file-reviewer.md",
+			writeAgentFile(t, root, tc.directory+"/file-reviewer.md",
 				"---\nname: file-reviewer\ndescription: Review evidence\n"+tc.field+"---\n"+filePrompt)
 			startSubagentParent(t, core)
 			waitSubagentState(t, core, runsFinished)

@@ -20,7 +20,7 @@ import (
 func TestTitlebarSettingsClearsNativeButtonsDuringSidebarMotion(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprintf("dark-%t", dark), func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
 			a.route, a.section, a.sidebar = "settings", "General", true
 			a.state.Settings.Appearance.MotionPreference = "full"
 			bar := ui.TitleBar{Height: 52, Left: 80}
@@ -55,7 +55,7 @@ func TestTitlebarSettingsClearsNativeButtonsDuringSidebarMotion(t *testing.T) {
 }
 
 func TestTitlebarSettingsTitleTracksSection(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.OpenRoute("settings/General")
 	tt := ui.NewTester(a.titlebar, 900, 100)
 	if !tt.HasText("General") {
@@ -69,7 +69,7 @@ func TestTitlebarSettingsTitleTracksSection(t *testing.T) {
 }
 
 func TestTitlebarPrimaryToggleAndSecondaryMenu(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.selectSession(a.state.Sessions[0].ID)
 	a.right, a.files, a.rightExpanded = false, false, false
 	tt := ui.NewTester(a.View, 1320, 880)
@@ -114,7 +114,7 @@ func TestTitlebarPrimaryToggleAndSecondaryMenu(t *testing.T) {
 }
 
 func TestTitlebarPaneButtonsReportVisibleState(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.selectSession(a.state.Sessions[0].ID)
 	a.state.Settings.Appearance.ReduceMotion = true
 	a.sidebar, a.right, a.files, a.rightExpanded = true, false, false, false
@@ -146,7 +146,7 @@ func TestTitlebarPaneButtonsReportVisibleState(t *testing.T) {
 func TestTitlebarSidebarToggleKeepsFocusAcrossTitlebars(t *testing.T) {
 	for _, reduced := range []bool{false, true} {
 		t.Run(fmt.Sprintf("reduced-%t", reduced), func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
 			a.selectSession(a.state.Sessions[0].ID)
 			a.state.Settings.Appearance.ReduceMotion = reduced
 			tt := ui.NewTester(a.View, 1320, 880)
@@ -168,7 +168,7 @@ func TestTitlebarSidebarToggleKeepsFocusAcrossTitlebars(t *testing.T) {
 }
 
 func TestTitlebarSessionInfoToggleUpdatesCardAndPressedState(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.selectSession(a.state.Sessions[0].ID)
 	a.expanded["session-info-user"] = true
 	a.expanded["session-info"] = false
@@ -176,7 +176,7 @@ func TestTitlebarSessionInfoToggleUpdatesCardAndPressedState(t *testing.T) {
 	const label = "Session information"
 	for _, visible := range []bool{false, true, false} {
 		button, found := tt.AccessByRole(ui.RoleToggleButton, label)
-		if !found || button.Checked != visible || tt.HasText("Branch changes") != visible {
+		if !found || button.Checked != visible || infoCardShown(tt) != visible {
 			t.Fatalf("session card and toggle should both report visible=%t: %+v", visible, button)
 		}
 		if !visible && a.expanded["session-info"] {
@@ -196,7 +196,7 @@ func TestTitlebarSlotsKeepVisibleControlsReachable(t *testing.T) {
 					for _, captions := range []float32{0, 108} {
 						name := fmt.Sprintf("%d-sidebar%t-files%t-takeover%t-caption%g", width, sidebar, files, takeover, captions)
 						t.Run(name, func(t *testing.T) {
-							a := testApp(t, "default")
+							a := testApp(t)
 							a.selectSession(a.state.Sessions[0].ID)
 							// The source adds '+' only after an existing chip.
 							a.workspace.OpenSurface("changes")
@@ -234,7 +234,7 @@ func TestTitlebarSlotsKeepVisibleControlsReachable(t *testing.T) {
 							if err := tt.Click("New surface"); err != nil {
 								t.Fatal(err)
 							}
-							if !reflect.DeepEqual(tt.Menu(), []string{"Side chat", "Files", "Browser", "Terminal", "Changes", "History"}) {
+							if !reflect.DeepEqual(tt.Menu(), []string{"Side chat", "Files", "Browser", "Terminal"}) {
 								t.Fatalf("New surface center was not reachable: %v", tt.Menu())
 							}
 							tt.CloseMenu()
@@ -248,7 +248,7 @@ func TestTitlebarSlotsKeepVisibleControlsReachable(t *testing.T) {
 }
 
 func TestTitlebarTakeoverRemovesAndRestoresSessionChrome(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.selectSession(a.state.Sessions[0].ID)
 	a.sidebar, a.right, a.files = false, true, true
 	for i := range a.state.Sessions {
@@ -294,7 +294,7 @@ func TestTitlebarCaptionControlsMatchAdjacentIconSlots(t *testing.T) {
 	if !HideNativeWindowButtons {
 		t.Skip("the title bar draws caption controls only where the window hides its native ones")
 	}
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.selectSession(a.state.Sessions[0].ID)
 	a.sidebar, a.right, a.files, a.rightExpanded = true, true, true, false
 	a.captionButtons = true
@@ -414,7 +414,7 @@ func TestTitlebarCaptionControlsFollowWindowState(t *testing.T) {
 }
 
 func TestTitlebarLongTitleAndLargeFontStayWithinSlots(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.selectSession(a.state.Sessions[0].ID)
 	a.sidebar, a.right, a.files = false, true, true
 	a.state.Settings.Appearance.FontSize = 20
@@ -435,7 +435,7 @@ func TestTitlebarLongTitleAndLargeFontStayWithinSlots(t *testing.T) {
 }
 
 func TestTitlebarSettingsAfterTakeoverKeepsItsOwnChrome(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.selectSession(a.state.Sessions[0].ID)
 	a.sidebar, a.right, a.files, a.rightExpanded = false, true, true, true
 	tt := ui.NewTester(a.View, 1320, 880)
@@ -468,7 +468,7 @@ func TestTitlebarCanvasKeepsDraftVisibleWithoutSessionPanels(t *testing.T) {
 	for _, sessionID := range []string{"", "removed-session"} {
 		for _, sidebar := range []bool{false, true} {
 			t.Run(fmt.Sprintf("session%q-sidebar%t", sessionID, sidebar), func(t *testing.T) {
-				a := testApp(t, "default")
+				a := testApp(t)
 				// Exercise the render guard independently of public navigation,
 				// which now normalizes unknown IDs before accepting a selection.
 				a.sessionID = sessionID
@@ -513,7 +513,7 @@ func TestTitlebarCanvasKeepsDraftVisibleWithoutSessionPanels(t *testing.T) {
 }
 
 func TestCanvasTerminalShortcutOpensWorkspaceTerminal(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.Key(ui.Cmd, ui.KeyJ)
 	if !a.right {
@@ -537,10 +537,11 @@ func TestCanvasTerminalShortcutOpensWorkspaceTerminal(t *testing.T) {
 }
 
 func TestCanvasRoundTripRestoresWorkspaceAndUnsavedEditor(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := fileProjectApp(t)
+	firstID := a.state.Sessions[0].ID
+	a.selectSession(firstID)
 	a.draft = "Saved conversation draft"
-	a.workspace.OpenFile("file-layout")
+	a.workspace.OpenFile(a.projectID + ":internal/layout.go")
 	a.files, a.rightExpanded = true, true
 	tt := ui.NewTester(a.View, 1600, 1000)
 	tt.Key(ui.Cmd, ui.KeyA)
@@ -561,7 +562,7 @@ func TestCanvasRoundTripRestoresWorkspaceAndUnsavedEditor(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Type("Separate canvas draft")
-	a.selectSession("chat-0")
+	a.selectSession(firstID)
 	tt.Frame()
 	if !a.right || !a.files || !a.rightExpanded || !a.fit.Right || !a.fit.Files || a.draft != "Saved conversation draft" {
 		t.Fatalf("session panel/draft intent was lost: fit=%+v draft=%q", a.fit, a.draft)
@@ -570,7 +571,7 @@ func TestCanvasRoundTripRestoresWorkspaceAndUnsavedEditor(t *testing.T) {
 		t.Fatal("returning to the session lost its active dirty file")
 	}
 	titlebarRect(t, tt, "Close tab layout.go")
-	a.workspace.OpenFile("file-layout")
+	a.workspace.OpenFile(a.projectID + ":internal/layout.go")
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Key(ui.Cmd, ui.KeyC)
@@ -594,7 +595,7 @@ func TestCanvasRoundTripRestoresWorkspaceAndUnsavedEditor(t *testing.T) {
 func TestTitlebarFilesOnlyKeepsInfoAndGlobalActionsApart(t *testing.T) {
 	for _, captions := range []float32{0, 108} {
 		t.Run(fmt.Sprintf("caption%g", captions), func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
 			a.selectSession(a.state.Sessions[0].ID)
 			a.sidebar, a.right, a.files, a.rightExpanded = false, false, true, false
 			tt := ui.NewTester(a.View, 900, 600)

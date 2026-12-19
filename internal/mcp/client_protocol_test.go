@@ -131,85 +131,9 @@ func TestHTTPNegotiationPaginationResourcesPromptsAndNotifications(t *testing.T)
 	}
 }
 
-func TestLegacySSEActualConnectionAndCleanup(t *testing.T) {
-	events := make(chan string, 16)
-	streamClosed := make(chan struct{})
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet {
-			defer close(streamClosed)
-			w.Header().Set("Content-Type", "text/event-stream")
-			fmt.Fprint(w, "event: endpoint\ndata: /messages?session=fixture-session-id\n\n")
-			w.(http.Flusher).Flush()
-			for {
-				select {
-				case data := <-events:
-					fmt.Fprintf(w, "event: message\ndata: %s\n\n", data)
-					w.(http.Flusher).Flush()
-				case <-r.Context().Done():
-					return
-				}
-			}
-		}
-		if r.URL.Path != "/messages" || r.URL.Query().Get("session") != "fixture-session-id" {
-			t.Error("POST did not use SSE endpoint event")
-		}
-		request := fixtureRequest(t, r)
-		w.WriteHeader(http.StatusAccepted)
-		if request.ID == 0 {
-			return
-		}
-		var result any
-		switch request.Method {
-		case "initialize":
-			result = map[string]any{"protocolVersion": "2024-11-05"}
-		case "tools/list":
-			result = map[string]any{"tools": []any{fixtureTool()}}
-		case "tools/call":
-			result = map[string]any{"content": []any{map[string]any{"type": "text", "text": "SSE actual result"}}}
-		default:
-			t.Error(request.Method)
-		}
-		data, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": request.ID, "result": result})
-		events <- string(data)
-	}))
-	defer server.Close()
-	client, err := Connect(context.Background(), Config{Name: "sse", Transport: "sse", URL: server.URL + "/sse"}, t.TempDir())
-	if err != nil {
+func TestUnsupportedSSETransportRejected(t *testing.T) {
+	if _, err := Connect(t.Context(), Config{Name: "legacy", Transport: "sse", URL: "https://example.invalid/mcp"}, t.TempDir()); err == nil || !strings.Contains(err.Error(), "unsupported MCP transport") {
 		t.Fatal(err)
-	}
-	tools, err := client.Tools(context.Background())
-	if err != nil || len(tools) != 1 {
-		t.Fatalf("%v %v", tools, err)
-	}
-	result, err := tools[0].Execute(context.Background(), "", json.RawMessage(`{}`))
-	if err != nil || result.Text != "SSE actual result\n" {
-		t.Fatalf("%v %v", result, err)
-	}
-	if err = client.Close(); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-streamClosed:
-	case <-time.After(time.Second):
-		t.Fatal("legacy SSE stream leaked after Close")
-	}
-}
-
-func TestLegacySSERejectsCrossOriginEndpointWithoutSendingCredentials(t *testing.T) {
-	var forwarded atomic.Int64
-	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		forwarded.Add(1)
-		t.Error("cross-origin endpoint was contacted")
-	}))
-	defer other.Close()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprintf(w, "event: endpoint\ndata: %s/messages\n\n", other.URL)
-	}))
-	defer server.Close()
-	client, err := Connect(context.Background(), Config{Name: "bad-endpoint", Transport: "sse", URL: server.URL, Headers: map[string]string{"Authorization": "Bearer never-forward-this"}}, t.TempDir())
-	if client != nil || err == nil || forwarded.Load() != 0 {
-		t.Fatalf("client=%v error=%v forwarded=%d", client, err, forwarded.Load())
 	}
 }
 
@@ -325,7 +249,7 @@ func TestModernHTTPMetadataHeadersNamesAndMultimodalContent(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	client, err := ConnectWithOptions(context.Background(), Config{Name: "fixture", Plugin: "my.plugin", URL: server.URL, Headers: map[string]string{"Authorization": "Bearer " + secret}}, t.TempDir(), Options{ProtocolVersion: ModernProtocolVersion})
+	client, err := ConnectWithOptions(context.Background(), Config{Name: "fixture", URL: server.URL, Headers: map[string]string{"Authorization": "Bearer " + secret}}, t.TempDir(), Options{ProtocolVersion: ModernProtocolVersion})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -334,7 +258,7 @@ func TestModernHTTPMetadataHeadersNamesAndMultimodalContent(t *testing.T) {
 	if err != nil || len(tools) != 1 {
 		t.Fatalf("%v %v", tools, err)
 	}
-	if tools[0].Definition().Name != "mcp__plugin_my_plugin_fixture__look_at" {
+	if tools[0].Definition().Name != "mcp__fixture__look_at" {
 		t.Fatal(tools[0].Definition().Name)
 	}
 	out, err := tools[0].Execute(context.Background(), "", json.RawMessage(`{"count":42,"nested":{"project":"中文\nx"}}`))
@@ -358,8 +282,8 @@ func TestModernHTTPMetadataHeadersNamesAndMultimodalContent(t *testing.T) {
 }
 
 func TestToolNameLimitsAndNormalizationCollisions(t *testing.T) {
-	name, err := QualifiedToolName(Config{Name: "space.server", Plugin: "my-plugin"}, "lookup.item")
-	if err != nil || name != "mcp__plugin_my-plugin_space_server__lookup_item" {
+	name, err := QualifiedToolName(Config{Name: "space.server"}, "lookup.item")
+	if err != nil || name != "mcp__space_server__lookup_item" {
 		t.Fatalf("%s %v", name, err)
 	}
 	long, err := QualifiedToolName(Config{Name: strings.Repeat("s", 40)}, strings.Repeat("t", 30))
@@ -392,8 +316,14 @@ func TestToolNameLimitsAndNormalizationCollisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	if _, err = client.Tools(context.Background()); err == nil || !strings.Contains(err.Error(), "colliding") {
-		t.Fatalf("normalization collision silently aliased a tool: %v", err)
+	tools, err := client.Tools(t.Context())
+	if err != nil || len(tools) != 2 || tools[0].Definition().Name == tools[1].Definition().Name {
+		t.Fatalf("normalized tools %v: %v", tools, err)
+	}
+	for _, tool := range tools {
+		if !strings.HasPrefix(tool.Definition().Name, "mcp__collision__read_file_") {
+			t.Fatal(tool.Definition().Name)
+		}
 	}
 }
 
@@ -566,11 +496,11 @@ func TestModernProtocolProbeDoesNotTreatMalformedDiscoveryAsSuccessful(t *testin
 	}
 }
 
-func TestAutoDiscoveryTimeoutDoesNotSendLegacyInitialize(t *testing.T) {
+func TestAutoHandshakeTimeoutDoesNotStartDiscovery(t *testing.T) {
 	var initialized atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := fixtureRequest(t, r)
-		if q.Method == "initialize" {
+		if q.Method == "server/discover" {
 			initialized.Add(1)
 		}
 		<-r.Context().Done()
@@ -580,6 +510,6 @@ func TestAutoDiscoveryTimeoutDoesNotSendLegacyInitialize(t *testing.T) {
 	defer cancel()
 	client, err := ConnectWithOptions(ctx, Config{Name: "timeout", URL: srv.URL}, t.TempDir(), Options{ProtocolVersion: "auto"})
 	if err == nil || client != nil || initialized.Load() != 0 {
-		t.Fatalf("timeout triggered protocol fallback: client=%v err=%v initialize=%d", client, err, initialized.Load())
+		t.Fatalf("timeout triggered protocol fallback: client=%v err=%v discovery=%d", client, err, initialized.Load())
 	}
 }

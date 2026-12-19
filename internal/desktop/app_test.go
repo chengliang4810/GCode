@@ -2,50 +2,226 @@ package desktop
 
 import (
 	"context"
-	"gcode/internal/assets"
-	"gcode/internal/contracts"
-	"gcode/internal/mock"
-	"github.com/egoist/mygo/ui"
+	"fmt"
 	"math"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"gcode/internal/assets"
+	"gcode/internal/contracts"
+	"gcode/internal/engine"
+	"gcode/internal/model"
+	"gcode/internal/modelcatalog"
+	"gcode/internal/storage"
+	"github.com/egoist/mygo/ui"
 )
 
-func testApp(t *testing.T, scenario string) *App {
+func desktopCore(t testing.TB) *engine.Engine {
+	t.Helper()
+	return desktopCoreWithCatalog(t, nil)
+}
+
+func desktopCoreWithCatalog(t testing.TB, catalog *modelcatalog.Cache) *engine.Engine {
 	t.Helper()
 	if err := assets.RegisterFonts(); err != nil {
 		t.Fatal(err)
 	}
-	clock := func() time.Time { return time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC) }
-	backend, err := mock.New(mock.Options{Scenario: scenario, Instant: true, Now: clock})
+	store, err := storage.Open(storage.Options{Directory: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Reference geometry and existing interaction assertions intentionally use English.
-	snapshot, err := backend.Snapshot(context.Background())
+	t.Cleanup(func() { _ = store.Close() })
+	core, err := engine.Open(engine.Options{Storage: store, Catalog: catalog})
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot.Settings.General.Language = "en"
-	if err := backend.UpdateSettings(context.Background(), snapshot.Settings); err != nil {
+	t.Cleanup(func() { _ = core.Close() })
+	return core
+}
+
+func desktopSnapshot(t testing.TB, core contracts.Service, sessions ...string) contracts.Snapshot {
+	t.Helper()
+	snapshot, err := core.Snapshot(t.Context(), sessions...)
+	if err != nil {
 		t.Fatal(err)
 	}
-	app, err := NewWithOptions(backend, Options{Now: clock})
+	return snapshot
+}
+
+func desktopExecute(t testing.TB, core contracts.Service, command contracts.Command) {
+	t.Helper()
+	if err := core.Execute(t.Context(), command); err != nil {
+		t.Fatalf("%s: %v", command.Kind, err)
+	}
+}
+
+func awaitDesktopSnapshot(t testing.TB, core contracts.Service, sessionID string, ready func(contracts.Snapshot) bool) contracts.Snapshot {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	events, err := core.Subscribe(ctx, sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		snapshot := desktopSnapshot(t, core, sessionID)
+		if ready(snapshot) {
+			return snapshot
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("did not receive the expected state, sessions=%+v: %v", snapshot.Sessions, ctx.Err())
+		case _, ok := <-events:
+			if !ok {
+				t.Fatal("subscription closed before the expected state")
+			}
+		}
+	}
+}
+
+func completeChat(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Received.\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+}
+
+func testApp(t testing.TB) *App {
+	t.Helper()
+	return projectApp(t, t.TempDir(), completeChat)
+}
+
+func projectApp(t testing.TB, path string, respond http.HandlerFunc) *App {
+	t.Helper()
+	server := httptest.NewServer(respond)
+	t.Cleanup(server.Close)
+	core := desktopCore(t)
+	settings := desktopSnapshot(t, core).Settings
+	settings.General.Language = "en"
+	settings.General.ThreadNamingModel = "first-message"
+	settings.Appearance.Mode = "dark"
+	desktopExecute(t, core, contracts.Command{Kind: "settings.update", Settings: &settings})
+	config := model.Provider{ID: "local", Name: "Local", Protocol: model.Chat, BaseURL: server.URL, Models: []model.Model{{ID: "assistant", ReasoningLevels: []string{"low", "medium", "high", "max"}}}}
+	desktopExecute(t, core, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: config}})
+	desktopExecute(t, core, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: path, Name: "Project"}})
+	snapshot := awaitDesktopSnapshot(t, core, "", func(s contracts.Snapshot) bool { return s.Projects[0].FilesState == contracts.LoadReady })
+	for _, title := range []string{"Second conversation", "First conversation"} {
+		desktopExecute(t, core, contracts.Command{Kind: "session.create", ProjectID: snapshot.Projects[0].ID, Name: title})
+	}
+	app, err := NewWithOptions(core, Options{Now: func() time.Time { return time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC) }})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(app.Close)
-	// Establish the backend-owned initial refs before callers customize this
-	// fixture snapshot. A first-render resource load publishes a full snapshot.
 	app.ensureComposerFooterRefs(false)
-	ui.NewTester(func() {
-		app.trackFooterUsage(&app.footerUsage, contracts.Session{ID: "fixture-cache-prime", DeviceID: "local"}, app.selectedModel().ProviderID, false)
-	}, 1, 1)
 	return app
 }
+
+func openProjectFiles(t *testing.T, files map[string]string) *App {
+	t.Helper()
+	dir := t.TempDir()
+	for name, contents := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := projectApp(t, dir, completeChat)
+	for _, file := range a.state.Files {
+		if file.Kind == "file" {
+			desktopExecute(t, a.service, contracts.Command{Kind: "file.open", ID: file.ID})
+		}
+	}
+	a.apply(desktopSnapshot(t, a.service))
+	return a
+}
+
+func fileProjectApp(t *testing.T) *App {
+	t.Helper()
+	return openProjectFiles(t, map[string]string{
+		"go.mod":             "module project\\n",
+		"README.md":          "# Project\\n",
+		"internal/layout.go": "package layout\\nconst SidebarWidth = 240\\n",
+		"internal/theme.go":  "package theme\\n",
+		"resources/icon.txt": "content",
+		"cmd/app/main.go":    "package main\\nfunc main() {}\\n",
+	})
+}
+
+func addDesktopTerminal(t *testing.T, a *App) string {
+	t.Helper()
+	desktopExecute(t, a.service, contracts.Command{Kind: "terminal.create", ProjectID: a.projectID, SessionID: a.state.Sessions[0].ID})
+	next := desktopSnapshot(t, a.service, a.state.Sessions[0].ID)
+	if len(next.Terminals) != 1 {
+		t.Fatalf("terminals = %+v", next.Terminals)
+	}
+	a.apply(next)
+	return next.Terminals[0].ID
+}
+
+func sendDesktopMessage(t *testing.T, a *App, id, text string) contracts.Snapshot {
+	t.Helper()
+	desktopExecute(t, a.service, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: id, Text: text}})
+	snapshot := awaitDesktopSnapshot(t, a.service, id, func(s contracts.Snapshot) bool {
+		for _, session := range s.Sessions {
+			if session.ID == id {
+				return session.Status == contracts.Idle || session.Status == contracts.Errored
+			}
+		}
+		return false
+	})
+	for _, session := range snapshot.Sessions {
+		if session.ID == id && session.LastOutcome != "completed" {
+			t.Fatalf("message failed: %s", session.LastOutcome)
+		}
+	}
+	a.apply(snapshot)
+	return snapshot
+}
+
+func historyApp(t *testing.T) *App {
+	t.Helper()
+	a := testApp(t)
+	first, second := a.state.Sessions[0].ID, a.state.Sessions[1].ID
+	for _, id := range []string{second, first} {
+		for n := range 5 {
+			sendDesktopMessage(t, a, id, fmt.Sprintf("Message %d %s", n, strings.Repeat("A line in the conversation.\n", 6)))
+		}
+	}
+	a.apply(desktopSnapshot(t, a.service, first, second))
+	return a
+}
+
+func addDesktopProject(t *testing.T, a *App) string {
+	t.Helper()
+	desktopExecute(t, a.service, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir(), Name: "Second project"}})
+	snapshot := awaitDesktopSnapshot(t, a.service, a.sessionID, func(s contracts.Snapshot) bool {
+		return len(s.Projects) > 1 && s.Projects[len(s.Projects)-1].FilesState == contracts.LoadReady
+	})
+	a.apply(desktopSnapshot(t, a.service, a.sessionScopeIDs()...))
+	return snapshot.Projects[len(snapshot.Projects)-1].ID
+}
+
+func addDesktopSession(t *testing.T, a *App, projectID, name string) string {
+	t.Helper()
+	desktopExecute(t, a.service, contracts.Command{Kind: "session.create", ProjectID: projectID, Name: name})
+	snapshot := desktopSnapshot(t, a.service, a.sessionScopeIDs()...)
+	a.apply(snapshot)
+	return snapshot.Sessions[0].ID
+}
+
 func TestHomeAndNewSession(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	initialSessions := len(a.state.Sessions)
 	tt := ui.NewTester(a.View, 1320, 880)
 	if _, ok := tt.Find("Message"); !ok {
@@ -81,17 +257,19 @@ func TestHomeAndNewSession(t *testing.T) {
 	}
 }
 func TestNavigationPreservesDraftAndStaleSnapshots(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	a.selectSession(firstID)
 	a.draft = "first draft"
-	a.selectSession("chat-1")
+	a.selectSession(a.state.Sessions[1].ID)
 	a.draft = "second draft"
-	a.selectSession("chat-0")
+	a.selectSession(firstID)
 	if a.draft != "first draft" {
 		t.Fatal("draft lost")
 	}
 	old := a.state
-	a.dispatch(contracts.Command{Kind: "session.pin", ID: "chat-0", Enabled: false})
+	pin := true
+	a.dispatch(contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: firstID, Pinned: &pin}})
 	revision := a.state.Revision
 	a.apply(old)
 	if a.state.Revision != revision {
@@ -106,42 +284,10 @@ func TestNavigationPreservesDraftAndStaleSnapshots(t *testing.T) {
 		t.Fatal("back failed")
 	}
 }
-func TestQuestionAnswers(t *testing.T) {
-	a := testApp(t, "questions")
-	a.selectSession("chat-0")
-	tt := ui.NewTester(a.View, 1320, 880)
-	for _, m := range a.state.Messages[a.sessionID] {
-		for _, b := range m.Blocks {
-			if b.Question != nil && len(b.Question.Pages) > 0 {
-				option := b.Question.Pages[0].Options[0].Label
-				if err := tt.Click(option); err != nil {
-					t.Fatal(err)
-				}
-				tt.Advance(questionAutoAdvance)
-				state, _ := a.service.Snapshot(context.Background(), a.sessionID)
-				answer := ""
-				for _, message := range state.Messages[a.sessionID] {
-					for _, block := range message.Blocks {
-						if block.Question != nil {
-							if len(block.Question.Answers) > 0 {
-								answer = block.Question.Answers[0].Options[0]
-							}
-						}
-					}
-				}
-				if answer != option {
-					t.Fatalf("answer %q, want %q", answer, option)
-				}
-				return
-			}
-		}
-	}
-	t.Fatal("question scene missing")
-}
 func TestComposerAndPanelAtSizes(t *testing.T) {
 	for _, size := range [][2]int{{900, 600}, {1320, 880}, {1600, 1000}} {
-		a := testApp(t, "default")
-		a.selectSession("chat-0")
+		a := testApp(t)
+		a.selectSession(a.state.Sessions[0].ID)
 		a.right = true
 		a.workspace.OpenSurface("changes")
 		tt := ui.NewTester(a.View, float32(size[0]), float32(size[1]))
@@ -152,19 +298,6 @@ func TestComposerAndPanelAtSizes(t *testing.T) {
 		if box.X < 0 || box.Y < 0 || box.X+box.W > float32(size[0])+1 || box.Y+box.H > float32(size[1])+1 {
 			t.Fatalf("composer outside %v: %+v", size, box)
 		}
-	}
-}
-
-// Historical source/geometry assertions intentionally target the English option.
-func useEnglishSettings(t *testing.T, backend *mock.Server) {
-	t.Helper()
-	snapshot, err := backend.Snapshot(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	snapshot.Settings.General.Language = "en"
-	if err := backend.UpdateSettings(context.Background(), snapshot.Settings); err != nil {
-		t.Fatal(err)
 	}
 }
 

@@ -3,6 +3,7 @@ package contracts
 import (
 	"errors"
 	"math"
+	"runtime"
 )
 
 var ErrSettingsChanged = errors.New("settings changed elsewhere; review the current settings and try again")
@@ -43,6 +44,12 @@ const DefaultThreadNamingModel = "current-model"
 // 合法值一律不动："first-message" 和自定义命名模型都是用户做过的选择，即便
 // 那个值曾经也是默认值。
 func (s *Settings) Normalize() {
+	if s.General.Shell == "" {
+		s.General.Shell = DefaultShell(runtime.GOOS)
+	}
+	if s.Appearance.ThinkingDisplay == "" {
+		s.Appearance.ThinkingDisplay = "hidden"
+	}
 	if s.Revision == 0 {
 		s.Revision = 1
 	}
@@ -56,6 +63,13 @@ func (g GeneralSettings) SubagentConcurrencyLimit() int {
 		return DefaultAgentConcurrency
 	}
 	return g.SubagentConcurrency
+}
+
+func DefaultShell(goos string) string {
+	if goos == "windows" {
+		return "powershell"
+	}
+	return "bash"
 }
 
 func DefaultSettings() Settings {
@@ -87,5 +101,32 @@ func DefaultSettings() Settings {
 	settings.Files.Autosave = false
 	settings.Notifications.Sound = true
 	settings.Appearance.PauseInBackground = false
+	settings.Normalize()
 	return settings
+}
+
+func (s Settings) Validate() error {
+	switch s.General.Shell {
+	case "bash", "powershell":
+	default:
+		return errors.New("unsupported shell")
+	}
+	switch s.Appearance.ThinkingDisplay {
+	case "hidden", "collapsed", "auto":
+	default:
+		return errors.New("unsupported thinking display mode")
+	}
+	if err := ValidateHookRules(s.Hooks); err != nil {
+		return err
+	}
+	if s.General.SubagentConcurrency < 0 {
+		return errors.New("subagent concurrency cannot be negative")
+	}
+	if err := ValidateWorktreeBranchPrefix(s.General.WorktreeBranchPrefix); err != nil {
+		return err
+	}
+	if err := s.General.ValidateRetention(); err != nil {
+		return err
+	}
+	return ValidateSubagentProfiles(s.Subagents)
 }

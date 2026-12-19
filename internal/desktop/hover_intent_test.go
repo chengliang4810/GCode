@@ -9,26 +9,27 @@ import (
 // Hover intent: a pointer that crosses a row on its way elsewhere must not
 // open the row's hover card; only a pointer that rests there does.
 func TestHoverCardWaitsForIntent(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	a.state.Sessions[0].Branch = "feature/topic"
 	tt := ui.NewTester(a.View, 1320, 880)
-	row, ok := tt.Find("Fix authentication redirects")
+	row, ok := tt.Find(a.state.Sessions[0].Title)
 	if !ok {
 		t.Fatal("row not found")
 	}
 	tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	tt.Frame()
-	if _, shown := tt.Find("fieldnotes/fix-authentication-redirects"); shown {
+	if _, shown := tt.Find("feature/topic"); shown {
 		t.Fatal("hovering for one frame already opened the card")
 	}
 	tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	tt.Advance(200_000_000)
 	tt.Frame()
-	if _, shown := tt.Find("fieldnotes/fix-authentication-redirects"); shown {
+	if _, shown := tt.Find("feature/topic"); shown {
 		t.Fatal("a passing pointer opened the card")
 	}
 	tt.Advance(700_000_000)
 	tt.Frame()
-	if _, shown := tt.Find("fieldnotes/fix-authentication-redirects"); !shown {
+	if _, shown := tt.Find("feature/topic"); !shown {
 		t.Fatal("a resting pointer never opened the card")
 	}
 }

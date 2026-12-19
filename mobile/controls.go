@@ -1222,6 +1222,7 @@ func fileGlyph(name string) *ui.SVG {
 
 // stepOptions are what one step of work shows on the phone.
 type stepOptions struct {
+	Expanded bool
 	// Label is the action word, already translated; it is empty for a command
 	// whose own description is the line.
 	Label string
@@ -1274,7 +1275,7 @@ const (
 // standalone items such as a question or an error.
 func stepRow(k tokens, o stepOptions) ui.Element {
 	root := ui.Column().Style(s.Width(s.Fill))
-	open := ui.NewSignal(false)
+	open := ui.NewSignal(o.Expanded)
 	color := k.Text
 	if o.Failed {
 		color = k.Danger

@@ -2,7 +2,6 @@ package engine
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,11 +13,31 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/session/tree"
 )
 
 func (e *Engine) marshalSessionRecord(disk sessionDisk) ([]byte, error) {
-	parts, err := e.encodeSessionRecord(disk)
-	return bytes.Join(parts, nil), err
+	batch, _, err := e.encodeSessionJournal(disk, tree.Revision{}, journalFork{}, "")
+	if err != nil {
+		return nil, err
+	}
+	var data bytes.Buffer
+	err = batch.Write(&data)
+	return data.Bytes(), err
+}
+
+func decodeSessionRecord(data []byte, disk *sessionDisk) error {
+	header, _, _ := bytes.Cut(data, []byte{'\n'})
+	var root tree.Header
+	if err := json.Unmarshal(header, &root); err != nil {
+		return err
+	}
+	doc, err := tree.Parse(data, root.ID, root.RootID)
+	if err != nil {
+		return err
+	}
+	*disk, _, err = restoreJournal(doc, doc.Head())
+	return err
 }
 
 func TestSessionRecordStreamingPreservesUncachedTail(t *testing.T) {
@@ -26,7 +45,7 @@ func TestSessionRecordStreamingPreservesUncachedTail(t *testing.T) {
 	base := strings.Repeat("large\n<text>", 4096)
 	other := base[:len(base)-1] + "!"
 	disk := sessionDisk{
-		SessionID: "conversation",
+		SessionID: "conversation", Session: contracts.Session{ID: "conversation"},
 		Messages: []contracts.Message{
 			{Blocks: []contracts.Block{{Kind: "text", Text: base}}},
 			{Blocks: []contracts.Block{{Kind: "tool", Tool: &contracts.ToolCall{Args: other, Output: base}}}},
@@ -36,16 +55,13 @@ func TestSessionRecordStreamingPreservesUncachedTail(t *testing.T) {
 		Context: []model.Message{{Reasoning: base, Text: other}},
 	}
 	core.recordEncoding(disk.SessionID).entries = sessionEncodingEntries
-	parts, err := core.encodeSessionRecord(disk)
+	batch, _, err := core.encodeSessionJournal(disk, tree.Revision{}, journalFork{}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var body bytes.Buffer
-	if err := parts.write(&body); err != nil {
+	if err := batch.Write(&body); err != nil {
 		t.Fatal(err)
-	}
-	if sha256.Sum256(body.Bytes()) != parts.checksum() {
-		t.Fatal("record bytes differ from the committed checksum")
 	}
 	var restored sessionDisk
 	if err := decodeSessionRecord(body.Bytes(), &restored); err != nil {
@@ -63,11 +79,15 @@ func TestSessionRecordStreamingPreservesUncachedTail(t *testing.T) {
 func TestSessionRecordWritePropagatesErrors(t *testing.T) {
 	for _, size := range []int{1, 64 << 10} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
-			parts := sessionRecord{make([]byte, size)}
+			disk := sessionDisk{History: []model.Message{{Role: "user", Text: strings.Repeat("x", size)}}}
+			batch, _, err := (&Engine{}).encodeSessionJournal(disk, tree.Revision{}, journalFork{}, "")
+			if err != nil {
+				t.Fatal(err)
+			}
 			r, w := io.Pipe()
 			r.Close()
 			defer w.Close()
-			if err := parts.write(w); !errors.Is(err, io.ErrClosedPipe) {
+			if err := batch.Write(w); !errors.Is(err, io.ErrClosedPipe) {
 				t.Fatalf("write error = %v", err)
 			}
 		})
@@ -77,7 +97,7 @@ func TestSessionRecordWritePropagatesErrors(t *testing.T) {
 func TestSessionEncodingMatchesCurrentRecordAcrossMutations(t *testing.T) {
 	core := &Engine{}
 	now := time.Now()
-	disk := sessionDisk{Format: engineDiskFormat, SessionID: "session", RootID: "root", Session: contracts.Session{ID: "session"},
+	disk := sessionDisk{SessionID: "session", RootID: "root", Session: contracts.Session{ID: "session", StorageRootID: "root"},
 		Messages: []contracts.Message{{ID: "message", CreatedAt: now, Blocks: []contracts.Block{{Kind: "tool", Tool: &contracts.ToolCall{ID: "tool", Output: "original", FinishedAt: &now, Diff: &contracts.Change{NewContent: "first", Hunks: []contracts.DiffHunk{{Lines: []contracts.DiffLine{{Text: "line"}}}}}}}}}},
 		History:  []model.Message{{Role: "assistant", Text: "history", Calls: []model.Call{{ID: "call", Arguments: `{"n":1}`}}}},
 	}
@@ -122,7 +142,7 @@ func TestSessionEncodingSharesOnlyIdenticalExecutionViews(t *testing.T) {
 		t.Fatal(err)
 	}
 	history := []model.Message{
-		{Role: "assistant", Calls: []model.Call{{ID: "1", Name: "Read", Arguments: "a"}, {ID: "2", Name: "Read", Arguments: "b"}}, Continuation: &continuation},
+		{Role: "assistant", Calls: []model.Call{{ID: "1", Name: "read", Arguments: "a"}, {ID: "2", Name: "read", Arguments: "b"}}, Continuation: &continuation},
 		{Role: "tool", CallID: "1", Images: []model.Image{{MIME: "image/png", BlobSHA256: strings.Repeat("a", 64), BlobSize: 8}}},
 		{Role: "tool", CallID: "2", InputIDs: []string{"user"}},
 	}
@@ -148,11 +168,19 @@ func TestSessionEncodingSharesOnlyIdenticalExecutionViews(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var fields map[string]json.RawMessage
-			if err := json.Unmarshal(raw, &fields); err != nil {
+			doc, err := tree.Parse(raw, d.SessionID, d.RootID)
+			if err != nil {
 				t.Fatal(err)
 			}
-			if (fields["context"] == nil) != tt.shared || (string(fields["contextFromHistory"]) == "true") != tt.shared {
+			fields, _, err := doc.Project(doc.Head())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var tail int
+			if err := json.Unmarshal(fields["history_tail"][0], &tail); err != nil {
+				t.Fatal(err)
+			}
+			if (len(fields["context"]) == 0) != tt.shared || (tail == len(history)) != tt.shared || tail+len(fields["context"]) != len(d.Context) {
 				t.Fatal("wrong on-disk context representation")
 			}
 			var restored sessionDisk

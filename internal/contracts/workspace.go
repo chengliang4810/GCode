@@ -84,26 +84,6 @@ type Terminal struct {
 	Status           string `json:"status"`
 	Output           string `json:"output"`
 }
-type Account struct {
-	Plan         string        `json:"plan"`
-	CloudStatus  string        `json:"cloudStatus"`
-	StorageUsed  int64         `json:"storageUsed"`
-	StorageLimit int64         `json:"storageLimit"`
-	Credits      float64       `json:"credits"`
-	Usage        []UsageWindow `json:"usage"`
-	Invoices     []Invoice     `json:"invoices"`
-}
-type UsageWindow struct {
-	Label       string    `json:"label"`
-	UsedPercent float64   `json:"usedPercent"`
-	ResetsAt    time.Time `json:"resetsAt"`
-}
-type Invoice struct {
-	ID     string    `json:"id"`
-	Date   time.Time `json:"date"`
-	Amount float64   `json:"amount"`
-	Status string    `json:"status"`
-}
 type Update struct {
 	CurrentVersion   string  `json:"currentVersion"`
 	AvailableVersion string  `json:"availableVersion"`

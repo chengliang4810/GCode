@@ -19,7 +19,11 @@ type namingRun struct {
 // The initial title is always available immediately. A configured naming model
 // may replace it once; an explicit rename invalidates the pending result.
 func (e *Engine) startNamingLocked(session contracts.Session, text string) {
-	key := e.state.Settings.General.ThreadNamingModel
+	general, providers := e.state.Settings.General, e.providers
+	if active := e.runs[session.ID]; active != nil {
+		general, providers = active.general, active.providers
+	}
+	key := general.ThreadNamingModel
 	if key == "" || key == "first-message" || strings.TrimSpace(text) == "" {
 		return
 	}
@@ -27,7 +31,7 @@ func (e *Engine) startNamingLocked(session contracts.Session, text string) {
 		key = session.ModelID
 	}
 	selection := contracts.ModelSelection{ModelID: key}
-	providers := model.CloneProviders(e.providers)
+	providers = model.CloneProviders(providers)
 	target, err := concreteTarget(providers, key, "")
 	if err != nil {
 		e.publishLocked(contracts.Event{Kind: "session.naming.failed", SessionID: session.ID, Text: "The configured thread naming model is unavailable; the initial title was kept."})

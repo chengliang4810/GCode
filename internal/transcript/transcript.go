@@ -127,14 +127,6 @@ func Title(block contracts.Block) (label, detail, glyph string, ok bool) {
 		return "Write", t.Path, "document-add", true
 	case contracts.ToolEditFile:
 		return "Edit", t.Path, "pen", true
-	case contracts.ToolApplyPatch:
-		return "Patch", firstNonempty(t.Path, "workspace"), "document", true
-	case contracts.ToolSearch:
-		return "Search file contents", firstNonempty(t.Summary, t.Path), "magnifer", true
-	case contracts.ToolGlob:
-		return "Find files", firstNonempty(t.Summary, t.Path), "folder-with-files", true
-	case contracts.ToolDirectory:
-		return "List directory", firstNonempty(t.Summary, t.Path), "folder-with-files", true
 	case contracts.ToolWebFetch:
 		return "Read web page", firstNonempty(t.Summary, t.Path), "global", true
 	case contracts.ToolWebSearch:
@@ -146,8 +138,8 @@ func Title(block contracts.Block) (label, detail, glyph string, ok bool) {
 		return "Read task output", firstNonempty(t.Summary, t.Command), "terminal", true
 	case contracts.ToolTaskStop:
 		return "Stop task", t.Summary, "terminal", true
-	case contracts.ToolSkill:
-		return "Use skill", t.Summary, "widget", true
+	case contracts.ToolGoalUpdate:
+		return "Update goal", t.Summary, "checklist", true
 	case contracts.ToolGoalRead:
 		return "Read goal", t.Summary, "checklist", true
 	case contracts.ToolGoalCreate:
@@ -158,7 +150,7 @@ func Title(block contracts.Block) (label, detail, glyph string, ok bool) {
 		return "Call tool", t.Summary, "widget", true
 	default:
 		switch t.Name {
-		case "ReadSession":
+		case "read_session":
 			detail := ""
 			if t.SessionReadPage > 0 {
 				detail = fmt.Sprintf("#%d", t.SessionReadPage)
@@ -183,9 +175,12 @@ func RowOf(block contracts.Block, live bool) (Row, bool) {
 		row.Status = hookStatus(block.Hook.Status)
 	case block.Kind == "reasoning":
 		row.Kind, row.Glyph, row.Label = KindReasoning, "chat-round-line", "Thought process"
-		row.Detail = Preview(block.Text, live)
 		row.Body = strings.TrimSpace(block.Text)
-		if live {
+		row.Duration = -1
+		if !block.StartedAt.IsZero() && !block.FinishedAt.IsZero() {
+			row.Duration = max(0, block.FinishedAt.Sub(block.StartedAt))
+		}
+		if live && block.FinishedAt.IsZero() {
 			row.Status = StatusRunning
 		} else {
 			row.Status = StatusDone
@@ -315,7 +310,7 @@ func IsFile(block contracts.Block) bool {
 		return false
 	}
 	switch block.Tool.Category() {
-	case contracts.ToolReadFile, contracts.ToolWriteFile, contracts.ToolEditFile, contracts.ToolApplyPatch:
+	case contracts.ToolReadFile, contracts.ToolWriteFile, contracts.ToolEditFile:
 		return true
 	}
 	return false

@@ -28,13 +28,13 @@ func TestDesktopLocalPanelDragToClose(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				_ = store.Close()
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = core.Close() })
-			settings := fixtureSettings(t, core)
+			settings := executionSettings(t, core)
 			settings.Appearance.MotionPreference = "off"
 			settings.Appearance.ReduceMotion = false
 			settings.Appearance.PauseInBackground = false
@@ -63,7 +63,7 @@ func TestDesktopLocalPanelDragToClose(t *testing.T) {
 			pointer := func(kind string, x float64) {
 				t.Helper()
 				if err := app.client.call("input", map[string]any{"events": []map[string]any{{
-					"type": kind, "x": x, "y": 200,
+					"type": kind, "x": x, "y": 440,
 				}}}, nil); err != nil {
 					t.Fatal(err)
 				}

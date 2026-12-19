@@ -20,12 +20,12 @@ func TestDesktopLocalResourceEditorModals(t *testing.T) {
 			app := startApp(t, binary, artifacts, mode.name, filepath.Join(artifacts, mode.name, "data"), "--local", "--language", mode.language, "--appearance", mode.appearance, "--width", mode.width, "--height", mode.height)
 			tr := func(value string) string { return i18n.In(mode.language, value) }
 			for _, page := range []struct{ section, add, edit, title, nameField, name, bodyField, body string }{
-				{"MCP servers", "Add MCP server", "Edit MCP server", "modal-server", "mcp-name", "modal-server", "mcp-command", "gcode-modal-unused-fixture"},
-				{"Commands", "Add command", "Edit command", "/modal-review", "command-name", "modal-review", "command-content", "Review the supplied files."},
+				{"MCP servers", "Add MCP server", "Edit MCP server", "modal-server", "mcp-name", "modal-server", "mcp-command", "gcode-mcp-local"},
+
 				{"Hooks", "Add hook", "Edit hook", "Modal hook", "hook-name", "Modal hook", "hook-command", "echo modal"},
 			} {
 				app.act("settings-nav-"+page.section, "press", "")
-				pluginActLabel(app, tr(page.add))
+				app.pressLabel(tr(page.add))
 				app.await("native modal "+page.section, func() error {
 					tree, err := app.client.tree()
 					if err != nil {
@@ -61,11 +61,11 @@ func TestDesktopLocalResourceEditorModals(t *testing.T) {
 					return err
 				})
 				edit := tr("Edit") + " " + page.title
-				pluginActLabel(app, edit)
+				app.pressLabel(edit)
 				app.waitKey(page.nameField)
 				app.act(page.nameField, "setValue", "Unsaved modal draft")
 				app.act("editor-cancel", "press", "")
-				pluginActLabel(app, edit)
+				app.pressLabel(edit)
 				app.await("cancel preserved stored value", func() error {
 					tree, err := app.client.tree()
 					if err != nil {

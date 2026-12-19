@@ -8,103 +8,69 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
-	"gcode/internal/storage"
 )
 
-func TestGlobalSkillSettingsControlRuntimeDiscovery(t *testing.T) {
-	home, profile, project := t.TempDir(), t.TempDir(), t.TempDir()
+func TestResourceRefreshUsesFileMetadataAndRuntimeReadsSelectedSkill(t *testing.T) {
+	home, project := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	const globalPath = ".agents/skills/first/SKILL.md"
-	const content = "---\nname: shared-review\ndescription: Review an example\n---\nBODY_ONLY_IN_SKILL"
-	writePluginFile(t, home, globalPath, content)
-	writePluginFile(t, home, ".claude/skills/claude-home/SKILL.md", "Claude home skill")
-	writePluginFile(t, project, ".claude/skills/claude-project/SKILL.md", "Claude project skill")
-
-	open := func() (*Engine, *storage.Store) {
-		t.Helper()
-		store, err := storage.Open(storage.Options{Home: profile})
-		if err != nil {
-			t.Fatal(err)
-		}
-		core, err := openExecutionFixture(t, Options{Storage: store})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return core, store
-	}
-	core, store := open()
-	defer core.Close()
-	snapshot := func() contracts.GlobalSkillState {
-		t.Helper()
-		state, err := core.Snapshot(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		return state.UserResources.GlobalSkills
-	}
-	command := func(kind, id string, enabled bool) {
-		t.Helper()
-		if err := core.Execute(t.Context(), contracts.Command{Kind: kind, ID: id, Enabled: enabled}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	assertRuntime := func(cwd string, wantReview, wantSecond bool) {
-		t.Helper()
-		resources, err := buildRuntimeResources(store.ConfigDirectory(), store.Directory(), cwd, "test", nil, nil, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, review := resources.skills["shared-review"]
-		_, second := resources.skills["second"]
-		_, homeClaude := resources.skills["claude-home"]
-		_, projectClaude := resources.skills["claude-project"]
-		if review != wantReview || second != wantSecond || homeClaude || projectClaude != (cwd == project) {
-			t.Fatalf("wrong runtime skills: shared-review=%t second=%t home-Claude=%t project-Claude=%t", review, second, homeClaude, projectClaude)
-		}
-		if strings.Contains(resources.instructions(), "shared-review: Review an example") != wantReview {
-			t.Fatal("model instructions and skill registry disagree")
-		}
-	}
-
-	initial := snapshot()
-	if initial.Disabled || len(initial.Items) != 1 {
-		t.Fatalf("initial global skills = %+v", initial)
-	}
-	skill := initial.Items[0]
-	if skill.Disabled || skill.Name != "shared-review" || skill.Description != "Review an example" || skill.Path != filepath.Join(home, globalPath) {
-		t.Fatalf("discovered skill = %+v", skill)
-	}
-	encoded, err := json.Marshal(initial)
-	if err != nil || strings.Contains(string(encoded), "BODY_ONLY_IN_SKILL") {
-		t.Fatalf("snapshot includes skill body or failed to encode: %v", err)
-	}
-	assertRuntime(project, true, false)
-	writePluginFile(t, home, ".agents/skills/second/SKILL.md", "Second global skill")
-	command("resource.refresh", "", false)
-	if len(snapshot().Items) != 2 {
-		t.Fatal("refresh did not discover the new skill")
-	}
-	command("resource.global-skill.toggle", skill.ID, false)
-	assertRuntime(project, false, true)
-	assertRuntime(home, false, true)
-	command("resource.global-skills.toggle", "", false)
-	assertRuntime(project, false, false)
-	assertRuntime(home, false, false)
-
-	if err := core.Close(); err != nil {
+	writeResourceFile(t, project, ".git/HEAD", "ref: refs/heads/main\n")
+	writeResourceFile(t, home, ".agents/skills/shared/SKILL.md", "---\nname: shared\ndescription: Global review\n---\nHOME_SKILL_BODY")
+	writeResourceFile(t, project, ".gcode/skills/shared/SKILL.md", "---\nname: shared\ndescription: Project review\n---\nLOCAL_SKILL_BODY")
+	writeResourceFile(t, project, ".gcode/skills/manual/SKILL.md", "---\nname: manual\ndescription: Manual only\ndisable-model-invocation: true\n---\nMANUAL_BODY")
+	writeResourceFile(t, project, ".gcode/prompts/review.md", "---\ndescription: Review template\n---\nCompare $1 and $2")
+	writeResourceFile(t, project, ".claude/commands/ignored.md", "IGNORED")
+	core, root := resourceCore(t)
+	state, err := core.Snapshot(t.Context())
+	if err != nil {
 		t.Fatal(err)
 	}
-	core, store = open()
-	defer core.Close()
-	if state := snapshot(); !state.Disabled || len(state.Items) != 2 || !state.Items[0].Disabled || state.Items[1].Disabled {
-		t.Fatalf("global skill settings did not persist: %+v", state)
+	if len(state.UserResources.Skills) != 1 || state.UserResources.Skills[0].Name != "shared" {
+		t.Fatalf("global skill discovery %+v", state.UserResources.Skills)
 	}
-	command("resource.global-skills.toggle", "", true)
-	assertRuntime(project, false, true)
-	command("resource.global-skill.toggle", skill.ID, true)
-	assertRuntime(project, true, true)
-	if data, err := os.ReadFile(filepath.Join(home, globalPath)); err != nil || string(data) != content {
-		t.Fatalf("skill settings modified the original file: %v", err)
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: project}}); err != nil {
+		t.Fatal(err)
+	}
+	state, err = core.Snapshot(t.Context())
+	if err != nil || len(state.Projects) != 1 {
+		t.Fatalf("resource project not created: %v %+v", err, state.Projects)
+	}
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "resource.refresh", ProjectID: state.Projects[0].ID}); err != nil {
+		t.Fatal(err)
+	}
+	state, err = core.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	public := state.UserResources
+	if len(public.Skills) != 2 || len(public.Commands) != 1 || public.Commands[0].Name != "review" {
+		t.Fatalf("workspace metadata %+v", public)
+	}
+	data, _ := json.Marshal(public)
+	if strings.Contains(string(data), "_BODY") || strings.Contains(string(data), "Compare $1") || strings.Contains(string(data), "IGNORED") {
+		t.Fatalf("unexpected public content %s", data)
+	}
+	runtime, err := buildRuntimeResources(root, core.storage.Directory(), project, "s", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := runtime.instructions()
+	if !strings.Contains(text, "Project review") || strings.Contains(text, "Global review") || strings.Contains(text, "Manual only") || strings.Contains(text, "_BODY") {
+		t.Fatalf("invalid skill metadata %s", text)
+	}
+	expanded, err := runtime.catalog.Expand("/skill:manual source")
+	if err != nil || !strings.Contains(expanded, "MANUAL_BODY") || !strings.HasSuffix(expanded, "source") {
+		t.Fatalf("explicit skill: %v %s", err, expanded)
+	}
+	expanded, err = expandPrompt(root, project, `/review "two words" next`)
+	if err != nil || expanded != "Compare two words and next" {
+		t.Fatalf("template: %v %s", err, expanded)
+	}
+	if err := os.Remove(filepath.Join(project, ".gcode", "skills", "shared", "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	expanded, err = expandPrompt(root, project, "/skill:shared")
+	if err != nil || !strings.Contains(expanded, "HOME_SKILL_BODY") {
+		t.Fatalf("fresh discovery after deletion: %s %v", expanded, err)
 	}
 }

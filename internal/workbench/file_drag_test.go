@@ -12,7 +12,7 @@ import (
 // aside while a file or directory travels.
 func TestFileRowsReportDragActivity(t *testing.T) {
 	s, _, _ := testWorkspace(t)
-	s.ProjectID = "fieldnotes"
+	s.ProjectID = s.snapshot.Projects[0].ID
 	s.SwitchSession("first")
 	var heard []bool
 	s.OnFileDrag = func(held bool) { heard = append(heard, held) }
@@ -74,7 +74,7 @@ func TestFileDragEndsReported(t *testing.T) {
 	for _, mode := range []string{"escape", "outside window", "row rebuilt"} {
 		t.Run(mode, func(t *testing.T) {
 			s, _, _ := testWorkspace(t)
-			s.ProjectID = "fieldnotes"
+			s.ProjectID = s.snapshot.Projects[0].ID
 			s.SwitchSession("first")
 			var heard []bool
 			s.OnFileDrag = func(held bool) { heard = append(heard, held) }

@@ -1,11 +1,10 @@
 package desktop
 
 import (
-	"fmt"
+	"strconv"
 	"strings"
 
 	"gcode/internal/contracts"
-	"gcode/internal/design"
 	"gcode/internal/designsystem"
 	"gcode/internal/i18n"
 	s "github.com/egoist/mygo/style"
@@ -13,15 +12,35 @@ import (
 )
 
 type goalEditorState struct {
-	viewRevision                     *ui.Signal[uint64]
-	focusPending                     bool
-	goalID, original, draft, failure string
-	revision                         uint64
-	busy                             bool
+	open                    *ui.Signal[bool]
+	failure                 *ui.Signal[string]
+	goalID                  string
+	revision                uint64
+	original, initialBudget string
+	draft, budget           string
 }
 
-func (state *goalEditorState) refreshView() {
-	state.viewRevision.Update(func(revision uint64) uint64 { return revision + 1 })
+func (state *goalEditorState) changed() bool {
+	return strings.TrimSpace(state.draft) != state.original || strings.TrimSpace(state.budget) != state.initialBudget
+}
+
+func (state *goalEditorState) clearDraft() {
+	state.goalID, state.revision = "", 0
+	state.original, state.initialBudget = "", ""
+	state.draft, state.budget = "", ""
+	state.failure.Set("")
+}
+
+func (state *goalEditorState) load(goal *contracts.SessionGoal) {
+	state.clearDraft()
+	if goal == nil {
+		return
+	}
+	state.goalID, state.revision, state.original = goal.ID, goal.Revision, goal.Objective
+	if goal.TokenBudget != nil {
+		state.initialBudget = strconv.FormatInt(*goal.TokenBudget, 10)
+	}
+	state.draft, state.budget = state.original, state.initialBudget
 }
 
 func (a *App) sessionGoal(sessionID string) *contracts.SessionGoal {
@@ -37,172 +56,122 @@ func (a *App) goalEditor(sessionID string) *goalEditorState {
 	if a.goalEditors == nil {
 		a.goalEditors = make(map[string]*goalEditorState)
 	}
-	state := a.goalEditors[sessionID]
-	if state == nil {
-		state = &goalEditorState{viewRevision: ui.NewSignal(uint64(0))}
-		a.goalEditors[sessionID] = state
+	if a.goalEditors[sessionID] == nil {
+		a.goalEditors[sessionID] = &goalEditorState{open: ui.NewSignal(false), failure: ui.NewSignal("")}
 	}
-	if goal := a.sessionGoal(sessionID); goal != nil && !state.busy && state.draft == state.original {
-		state.goalID, state.original, state.draft = goal.ID, goal.Objective, goal.Objective
-		state.revision = goal.Revision
-	}
-	return state
+	return a.goalEditors[sessionID]
 }
 
 func (a *App) openGoalEditor(sessionID string) {
-	if a.sessionGoal(sessionID) == nil {
-		return
+	state := a.goalEditor(sessionID)
+	current := a.sessionGoal(sessionID)
+	if !state.changed() || current == nil && state.goalID != "" || current != nil && current.ID != state.goalID {
+		state.load(current)
 	}
-	a.goalEditor(sessionID).focusPending = true
-	for _, session := range a.state.Sessions {
-		if session.ID == sessionID {
-			a.workspace.OpenGoal(sessionID, session.Title)
-			return
-		}
-	}
+	state.failure.Set("")
+	state.open.Set(true)
 }
 
 func (a *App) saveGoalEditor(sessionID string, state *goalEditorState) {
-	if state.busy || state.draft == state.original {
+	if !state.changed() || a.goalActions[sessionID] {
 		return
 	}
-	edit := contracts.GoalEditInput{Objective: strings.TrimSpace(state.draft), ExpectedRevision: state.revision}
-	if err := edit.Validate(); err != nil {
-		state.failure = a.t("The goal must contain 1 to 4000 characters.")
-		state.refreshView()
-		return
-	}
-	command := contracts.Command{Kind: "goal.edit", SessionID: sessionID, ID: state.goalID, GoalEdit: &edit}
-	submitted := state.draft
-	state.busy, state.failure = true, ""
-	state.refreshView()
-	scope, generation := a.captureSessionScope()
-	a.backgroundTask(func() func() {
-		err := a.service.Execute(a.ctx, command)
-		snapshot, snapshotErr := a.service.Snapshot(a.ctx, scope...)
-		return func() {
-			defer state.refreshView()
-			state.busy = false
-			if err != nil {
-				state.failure = err.Error()
-				return
-			}
-			if snapshotErr != nil {
-				state.failure = snapshotErr.Error()
-				return
-			}
-			state.original = edit.Objective
-			state.revision = edit.ExpectedRevision + 1
-			if state.draft == submitted {
-				state.draft = edit.Objective
-			}
-			if a.sessionGenerationCurrent(generation, scope) {
-				a.apply(snapshot)
-			}
+	input := contracts.GoalInput{Objective: strings.TrimSpace(state.draft)}
+	if text := strings.TrimSpace(state.budget); text != "" {
+		n, err := strconv.ParseInt(text, 10, 64)
+		if err != nil || n < 1 {
+			state.failure.Set(a.t("Enter a positive token budget or leave it blank."))
+			return
 		}
-	})
+		input.TokenBudget = &n
+	}
+	if err := input.Validate(); err != nil {
+		state.failure.Set(a.t("The goal must contain 1 to 4000 characters."))
+		return
+	}
+	state.failure.Set("")
+	if state.goalID == "" {
+		a.updateGoal(contracts.Command{Kind: "goal.set", SessionID: sessionID, Goal: &input}, state)
+		return
+	}
+	edit := contracts.GoalEditInput{Objective: input.Objective, TokenBudget: input.TokenBudget, ExpectedRevision: state.revision}
+	a.updateGoal(contracts.Command{Kind: "goal.edit", SessionID: sessionID, ID: state.goalID, GoalEdit: &edit}, state)
 }
 
 func (a *App) goalEditorView(sessionID string) {
 	state := a.goalEditor(sessionID)
-	goal := a.sessionGoal(sessionID)
-	draft := ui.NewSignal(state.draft)
-	ui.Watch(state.viewRevision.Get, func(_, _ uint64) { draft.Set(state.draft) })
-	ui.Column().Key("goal-editor:"+sessionID).Style(s.Width(s.Fill), s.Height(s.Fill)).
-		OnShortcut(ui.Cmd, ui.KeyS, func() {
-			if a.sessionGoal(sessionID) != nil {
-				a.saveGoalEditor(sessionID, state)
-			}
-		}).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Padding(8, 12), s.Gap(8), s.Justify(s.End), s.Align(s.Center)).Children(func() {
-			textButton(tr("Reload goal")).Key("goal-editor-reload:" + sessionID).Disabled(func() bool {
-				state.viewRevision.Get()
-				return goal == nil || state.busy
-			}).OnClick(func() {
-				if current := a.sessionGoal(sessionID); current != nil {
-					state.goalID, state.original, state.draft, state.failure = current.ID, current.Objective, current.Objective, ""
-					state.revision = current.Revision
-					state.refreshView()
-				}
-			})
-			ui.DynamicOn(func() bool {
-				state.viewRevision.Get()
-				return state.busy
-			}, func(busy bool) {
-				saveLabel := "Save goal"
-				if busy {
-					saveLabel = "Saving…"
-				}
-				primaryButton(tr(saveLabel)).Key("goal-editor-save:" + sessionID).Label(tr("Save goal")).Disabled(func() bool {
-					state.viewRevision.Get()
-					return goal == nil || busy || draft.Get() == state.original
-				}).OnClick(func() { a.saveGoalEditor(sessionID, state) })
-			})
+	busy := a.goalPending(sessionID)
+	title := func() string {
+		if state.goalID == "" {
+			return a.t("Start a goal")
+		}
+		return a.t("Edit goal")
+	}
+	save := func() { a.saveGoalEditor(sessionID, state) }
+	var draft, budget *ui.Signal[string]
+	a.drawSettingsDialogContent("goal-editor:"+sessionID, title, state.open, 640, busy, state.failure.Get, func() {
+		draft, budget = ui.NewSignal(state.draft), ui.NewSignal(state.budget)
+		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).OnShortcut(ui.Cmd, ui.KeyS, save).Children(func() {
+			ui.Text(tr("Goal objective"))
+			designsystem.TextAreaSignal(draft).Key("goal-editor-input:"+sessionID).Label(tr("Goal objective")).
+				Style(s.Width(s.Fill), s.Height(180)).Disabled(busy).AutoFocus().OnChange(func() { state.draft = draft.Peek() })
+			ui.Text(tr("Token budget (optional)"))
+			designsystem.TextInputSignal(budget).Element.Key("goal-editor-budget:" + sessionID).Label(tr("Token budget (optional)")).
+				Style(s.Width(s.Fill)).Disabled(busy).OnChange(func() { state.budget = budget.Peek() })
 		})
-		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.Padding(16)).Children(func() {
-			input := designsystem.TextAreaSignal(draft).OnChange(func() { state.draft = draft.Peek() })
-			input.Key("goal-editor-input:"+sessionID).Style(s.Width(s.Fill), s.Height(280)).Label(tr("Goal objective"))
-			if state.focusPending {
-				input.AutoFocus()
-				state.focusPending = false
-			}
-			failure := func() string {
-				state.viewRevision.Get()
-				return state.failure
-			}
-			ui.Show(func() bool { return failure() != "" }, func() {
-				ui.Text(failure).Style(s.Width(s.Fill), s.Margin(10, 0), s.TextColor(a.palette.Readable(a.palette.Danger)))
-			})
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if goal == nil {
-				ui.Text(tr("This conversation no longer has a goal.")).Style(s.Margin(10, 0))
+		ui.Dynamic(func() {
+			a.transcriptUpdates().Get()
+			goal := a.sessionGoal(sessionID)
+			if goal == nil || goal.ID != state.goalID {
 				return
 			}
-			// Keep the existing usage and verification information available
-			// without adding it to the reference's compact attached header.
-			ui.Column().Style(s.Width(s.Fill), s.Margin(16, 0), s.Gap(8)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(tr(goalStatusLabel(goal))+", "+fmt.Sprintf(tr("Round %d"), goal.Iteration)).
-					Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(a.goalUsageText(goal)).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
-				progress, retry := i18n.GoalTiming(a.state.Settings.General.Language, goal, a.now())
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if retry != "" {
-					ui.Text(retry).Key("goal-next-retry:" + sessionID).Style(s.Width(s.Fill))
-				}
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if progress != "" {
-					ui.Text(progress).Key("goal-last-progress:" + sessionID).Style(s.Width(s.Fill))
-				}
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if goal.LastProgress != "" {
-					ui.Text(goal.LastProgress).Style(s.Width(s.Fill))
-				}
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if goal.Reason != "" {
-					ui.Text(goal.Reason).Style(s.Width(s.Fill))
-				}
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if goal.NextAction != "" {
-					ui.Text(a.t("Next: ") + goal.NextAction).Style(s.Width(s.Fill))
-				}
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if len(goal.Verifications) > 0 {
-					last := goal.Verifications[len(goal.Verifications)-1]
-					result := "Needs more work"
-					if last.Passed {
-						result = "Passed"
+			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Align(s.Center), s.Gap(10)).Children(func() {
+				icon(goalGlyph(goal.Status), 13)
+				ui.Text(a.t(goalStatusLabel(goal)))
+				ui.Text(a.goalUsageText(goal)).Key("goal-editor-usage:" + sessionID).Style(s.FontFeatures("tnum"))
+				ui.Text(liveDuration(goal.Running(), func() string {
+					return i18n.Duration(a.state.Settings.General.Language, goalElapsed(goal, a.now()))
+				})).Key("goal-editor-duration:" + sessionID).Style(s.FontFeatures("tnum"))
+			})
+			if goal.Reason != "" && goal.Reason != "Token budget reached." && goal.Reason != "Paused by the user." {
+				ui.Text(a.t(goal.Reason)).Key("goal-reason:" + sessionID).Style(s.Width(s.Fill)).Selectable()
+			}
+		})
+	}, func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			if state.goalID != "" {
+				textButton(tr("Reload goal")).Key("goal-editor-reload:" + sessionID).Disabled(busy).OnClick(func() {
+					current := a.sessionGoal(sessionID)
+					if current == nil {
+						state.failure.Set(a.t("This conversation no longer has a goal."))
+						return
 					}
-					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Textf(tr("Verification, round %d: %s"), last.Iteration, tr(result)).Style(s.TextColor(a.palette.Muted))
-					if last.Reason != "" && last.Reason != goal.Reason {
-						ui.Text(last.Reason).Style(s.Width(s.Fill))
-					}
-					if last.NextAction != "" && last.NextAction != goal.NextAction {
-						ui.Text(a.t("Next: ") + last.NextAction).Style(s.Width(s.Fill))
+					state.load(current)
+					draft.Set(state.draft)
+					budget.Set(state.budget)
+				})
+			}
+			ui.Spacer().Style(s.Grow(1))
+			textButton(tr("Cancel")).Key("goal-editor-cancel:" + sessionID).Disabled(busy).OnClick(func() { state.open.Set(false); state.clearDraft() })
+			ui.DynamicOn(func() string {
+				if state.goalID == "" {
+					return "Create goal"
+				}
+				a.transcriptUpdates().Get()
+				goal := a.sessionGoal(sessionID)
+				if goal != nil && (goal.Status == contracts.GoalComplete || goal.Status == contracts.GoalBudgetLimited) {
+					text := strings.TrimSpace(budget.Get())
+					limit, err := strconv.ParseInt(text, 10, 64)
+					if text == "" || err == nil && limit > goal.TokensUsed {
+						return "Save and resume"
 					}
 				}
+				return "Save goal"
+			}, func(label string) {
+				primaryButton(tr(label)).Key("goal-editor-save:" + sessionID).Disabled(func() bool {
+					objective := strings.TrimSpace(draft.Get())
+					return busy() || objective == "" || objective == state.original && strings.TrimSpace(budget.Get()) == state.initialBudget
+				}).OnClick(save)
 			})
 		})
 	})

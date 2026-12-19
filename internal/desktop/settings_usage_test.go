@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"gcode/internal/appusage"
 	"gcode/internal/contracts"
 	"github.com/egoist/mygo/ui"
 )
@@ -15,7 +16,7 @@ func TestSettingsUsageThemesAndNarrowWindows(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, width := range []int{900, 1320} {
 			t.Run(fmt.Sprintf("%d-dark=%v", width, dark), func(t *testing.T) {
-				app := testApp(t, "default")
+				app := testApp(t)
 				app.state.Settings.General.Language = "zh-CN"
 				app.state.Settings.Appearance.Mode = "Light"
 				app.state.Settings.Appearance.ThemeID = "gcode-light"
@@ -36,11 +37,14 @@ func TestSettingsUsageThemesAndNarrowWindows(t *testing.T) {
 						Usage:     contracts.Usage{InputTokens: (i%7 + 1) * 1200, OutputTokens: 300, CachedTokens: 200},
 					})
 				}
-				app.service = applicationUsageTestService{Service: app.service, usage: applicationUsageFixture(contracts.ApplicationUsage{Runs: []contracts.Run{
+				runs := []contracts.Run{
 					{ID: "long-session", SessionID: "history", Status: "completed", DurationMS: (51*60*60 + 4*60 + 5) * 1000},
-				}}, app.state.Messages, now)}
+				}
 				app.route = "settings"
 				app.selectSettingsSection("Usage statistics")
+				app.appUsage.report = appusage.BuildWithRecords(nil, app.state.Messages, runs, now)
+				app.appUsage.generated = now
+				app.appUsage.invalidateDerivedUsage()
 				tt := ui.NewTester(app.View, float32(width), 1400)
 				tt.SetLocale(app.state.Settings.General.Language)
 				for _, label := range []string{"Settings page viewport", "Settings page content", "Application usage", "Token activity", "Model usage", "2天 03小时 04分 05秒"} {

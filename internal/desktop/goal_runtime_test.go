@@ -1,186 +1,216 @@
 package desktop
 
 import (
-	"context"
-	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"gcode/internal/contracts"
-	"gcode/internal/model"
+	"gcode/internal/design"
 	"github.com/egoist/mygo/ui"
 )
 
-func TestGoalRealCoreComposerCreationPauseResumeAndStop(t *testing.T) {
-	// This exercises the actual core, storage and Chat Completions adapter.
-	// The HTTP provider is a local fixture; no external model is contacted.
-	verifying := make(chan struct{}, 4)
-	cancelled := make(chan struct{}, 4)
-	var workCalls, verificationCalls atomic.Int32
-	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/chat/completions" {
-			http.NotFound(w, r)
-			return
-		}
-		var request struct {
-			Messages []struct {
-				Role    string          `json:"role"`
-				Content json.RawMessage `json:"content"`
-			} `json:"messages"`
-			Tools []json.RawMessage `json:"tools"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		var system string
-		if len(request.Messages) > 0 && request.Messages[0].Role == "system" {
-			_ = json.Unmarshal(request.Messages[0].Content, &system)
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		if strings.HasPrefix(system, "Review whether the objective below is fully satisfied") {
-			if len(request.Tools) != 1 || !strings.Contains(string(request.Tools[0]), "submit_goal_verdict") {
-				http.Error(w, "the verifier must receive only the verdict tool", http.StatusBadRequest)
-				return
+func TestGoalRealCoreBudgetEditAndResume(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(fmt.Sprint(dark), func(t *testing.T) {
+			var calls atomic.Int32
+			app := projectApp(t, t.TempDir(), func(w http.ResponseWriter, r *http.Request) {
+				body, err := io.ReadAll(r.Body)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				if calls.Add(1) > 9 {
+					http.Error(w, "unexpected continuation", http.StatusBadRequest)
+					return
+				}
+				text := string(body)
+				switch {
+				case strings.Contains(text, "Recheck the final package") && !strings.Contains(text, "verified-again"):
+					fmt.Fprint(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"verified-again","function":{"name":"update_goal","arguments":"{\"status\":\"complete\"}"}}]},"finish_reason":"tool_calls"}]}`+"\n\n")
+				case strings.Contains(text, "approved-goal"):
+					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Finished the approved goal.\"},\"finish_reason\":\"stop\"}]}\n\n")
+				case strings.Contains(text, "Verify the edited goal"):
+					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"approved-goal\",\"function\":{\"name\":\"update_goal\",\"arguments\":\"{\\\"status\\\":\\\"complete\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n")
+				default:
+					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Review ready.\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":20,\"completion_tokens\":4,\"total_tokens\":24}}\n\n")
+				}
+				fmt.Fprint(w, "data: [DONE]\n\n")
+			})
+			id := app.state.Sessions[0].ID
+			theme, width := "light", float32(900)
+			if dark {
+				theme, width = "dark", 1320
 			}
-			verificationCalls.Add(1)
-			// Report both counters so the adapter can distinguish known zero
-			// output from missing usage, then hold verification until cancelled.
-			fmt.Fprint(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":0}}\n\n")
-			w.(http.Flusher).Flush()
-			verifying <- struct{}{}
-			<-r.Context().Done()
-			cancelled <- struct{}{}
-			return
-		}
-		workCalls.Add(1)
-		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"WORK_EVIDENCE_READY\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":3}}\n\ndata: [DONE]\n\n")
-	}))
-	// Close the core before the HTTP server so blocked verifier requests are
-	// cancelled even when an assertion aborts the test.
-	t.Cleanup(provider.Close)
-	app, core := runtimeSettingsTestApp(t)
-	ctx := context.Background()
-	config := model.Provider{
-		ID: "goal-ui-fixture", Name: "Goal UI fixture", Protocol: model.Chat,
-		BaseURL: provider.URL, Models: []model.Model{{ID: "goal-model"}},
-	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
-		t.Fatal(err)
-	}
-	snapshot, err := core.Snapshot(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	app.apply(snapshot)
-	app.modelID = "goal-ui-fixture/goal-model"
-	tt := ui.NewTester(app.View, 1320, 880)
-	if app.sessionID != "" || len(snapshot.Sessions) != 0 {
-		t.Fatal("the goal must start from the new-session composer")
-	}
-	if err := tt.Click("Message"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Type("/go")
-	tt.Key(0, ui.KeyEnter)
-	const objective = "Verify goal commands through the native composer"
-	tt.Type(objective)
-	tt.Key(0, ui.KeyEnter)
-	if app.errorText != "" || app.pendingNew || app.sessionID == "" {
-		t.Fatalf("new goal did not take over its accepted session: error=%q pending=%v session=%q", app.errorText, app.pendingNew, app.sessionID)
-	}
-	sessionID := app.sessionID
-
-	waitFor := func(description string, predicate func(contracts.Snapshot) bool) contracts.Snapshot {
-		t.Helper()
-		deadline := time.Now().Add(5 * time.Second)
-		var latest contracts.Snapshot
-		for time.Now().Before(deadline) {
-			current, snapshotErr := core.Snapshot(ctx, sessionID)
-			if snapshotErr != nil {
-				t.Fatal(snapshotErr)
+			settings := app.state.Settings
+			settings.Appearance.Mode = theme
+			if err := app.service.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+				t.Fatal(err)
 			}
-			if predicate(current) {
-				app.apply(current)
+			app.apply(desktopSnapshot(t, app.service, id))
+			app.selectSession(id)
+			app.palette = design.Palette("gcode-"+theme, dark)
+			tt := ui.NewTester(app.View, width, 740)
+			defer tt.Close()
+			click := func(name string) {
+				t.Helper()
+				if err := tt.Click(name); err != nil {
+					t.Fatalf("%v screen=%v, toast=%+v", err, tt.Texts(), app.toast)
+				}
 				tt.Frame()
-				return current
 			}
-			latest = current
-			time.Sleep(5 * time.Millisecond)
-		}
-		t.Fatalf("timed out waiting for %s: sessions=%+v runs=%+v error=%q", description, latest.Sessions, latest.Runs, app.errorText)
-		return contracts.Snapshot{}
-	}
-	waitVerifier := func() contracts.Snapshot {
-		t.Helper()
-		select {
-		case <-verifying:
-		case <-time.After(5 * time.Second):
-			current, snapshotErr := core.Snapshot(ctx, sessionID)
-			t.Fatalf("the core did not send a verifier request: work=%d verification=%d snapshot error=%v UI error=%q sessions=%+v runs=%+v",
-				workCalls.Load(), verificationCalls.Load(), snapshotErr, app.errorText, current.Sessions, current.Runs)
-		}
-		return waitFor("the verifying goal projection", func(current contracts.Snapshot) bool {
-			return len(current.Sessions) == 1 && current.Sessions[0].ID == sessionID &&
-				current.Sessions[0].Goal != nil && current.Sessions[0].Goal.Phase == contracts.GoalVerifying
+			typeIn := func(name, text string) {
+				t.Helper()
+				field, ok := tt.AccessByRole(ui.RoleTextField, name)
+				if !ok || field.Bounds.H <= 0 {
+					t.Fatalf("field %s not shown: %+v", name, field)
+				}
+				tt.ClickAt(ui.Point{X: field.Bounds.X + field.Bounds.W/2, Y: field.Bounds.Y + field.Bounds.H/2})
+				tt.Key(ui.Cmd, ui.KeyA)
+				tt.Type(text)
+				tt.Frame()
+			}
+			wait := func(status contracts.GoalStatus) *contracts.SessionGoal {
+				t.Helper()
+				state := awaitDesktopSnapshot(t, app.service, id, func(s contracts.Snapshot) bool {
+					for _, session := range s.Sessions {
+						if session.ID == id {
+							return session.Status == contracts.Idle && session.Goal != nil && session.Goal.Status == status
+						}
+					}
+					return false
+				})
+				app.apply(state)
+				tt.Frame()
+				return app.currentSession().Goal
+			}
+			click("Start a goal")
+			typeIn("Goal objective", "Verify the current build")
+			typeIn("Token budget (optional)", "-1")
+			click("Create goal")
+			if !tt.HasText("Enter a positive token budget") || calls.Load() != 0 {
+				t.Fatalf("invalid budget: %v", tt.Texts())
+			}
+			typeIn("Token budget (optional)", "10")
+			click("Create goal")
+			limited := wait(contracts.GoalBudgetLimited)
+			if limited.TokenBudget == nil || *limited.TokenBudget != 10 || limited.TokensUsed < 24 || !tt.HasText("Token budget reached") {
+				t.Fatalf("limited: %+v, %v", limited, tt.Texts())
+			}
+			previous := calls.Load()
+			click("Edit goal")
+			typeIn("Goal objective", "Review on hold")
+			click("Close dialog")
+			click("Edit goal")
+			if app.goalEditor(id).draft != "Review on hold" {
+				t.Fatal("lost form changes on close")
+			}
+			click("Reload goal")
+			if app.goalEditor(id).draft != limited.Objective {
+				t.Fatal("reload did not restore saved objective")
+			}
+			typeIn("Token budget (optional)", "12")
+			click("Save goal")
+			stillLimited := app.currentSession().Goal
+			if stillLimited == nil || stillLimited.Status != contracts.GoalBudgetLimited || stillLimited.TokenBudget == nil || *stillLimited.TokenBudget != 12 || calls.Load() != previous {
+				t.Fatalf("insufficient budget incorrectly resumed: %+v", stillLimited)
+			}
+			click("Edit goal")
+			typeIn("Goal objective", "Verify the edited goal")
+			typeIn("Token budget (optional)", "5000")
+			tt.Advance(300 * time.Millisecond)
+			captureFrostEvidence(t, tt, fmt.Sprintf("goal-desktop-editor-%t", dark))
+			click("Save and resume")
+			complete := wait(contracts.GoalComplete)
+			if complete.ID != limited.ID || !tt.HasText("Completed goal") || complete.TokenBudget == nil || *complete.TokenBudget != 5000 || complete.Objective != "Verify the edited goal" || calls.Load() <= previous {
+				t.Fatalf("completed: %+v", complete)
+			}
+			previous = calls.Load()
+			click("Edit goal")
+			typeIn("Goal objective", "Recheck the final package")
+			click("Save and resume")
+			again := wait(contracts.GoalComplete)
+			if again.ID != complete.ID || again.Objective != "Recheck the final package" || again.Revision <= complete.Revision || calls.Load() <= previous {
+				t.Fatalf("completed goal did not run again: %+v", again)
+			}
+			click("Clear goal")
+			if app.currentSession().Goal != nil || tt.HasText("Completed goal") {
+				t.Fatal("clear failed")
+			}
 		})
 	}
-	waitCancellation := func() {
-		t.Helper()
+}
+
+func TestGoalRealCoreComposerCreationPauseResumeAndStop(t *testing.T) {
+	entered := make(chan struct{}, 4)
+	shutdown := make(chan struct{})
+	defer close(shutdown)
+	app := projectApp(t, t.TempDir(), func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		entered <- struct{}{}
 		select {
-		case <-cancelled:
-		case <-time.After(5 * time.Second):
-			t.Fatal("the blocked verifier HTTP request was not cancelled")
+		case <-r.Context().Done():
+		case <-shutdown:
 		}
-	}
-	first := waitVerifier()
-	// The blocked verifier keeps the goal steady while the new-session
-	// composer finishes its transition into the conversation.
-	tt.Advance(composerDockDuration)
-	goalID := first.Sessions[0].Goal.ID
-	if len(first.Runs) != 1 || first.Runs[0].SessionID != sessionID || !strings.HasPrefix(first.Runs[0].RequestID, "primary:") ||
-		first.Sessions[0].Goal.Objective != objective || first.Sessions[0].Goal.TokensUsed < 14 ||
-		app.currentSession().Goal.ID != goalID || !tt.HasText("Verifying") || !tt.HasText("WORK_EVIDENCE_READY") {
-		t.Fatalf("typed creation lost RequestID, goal identity, known work usage or its transcript: %+v", first)
-	}
-	if err := tt.Click("Pause goal"); err != nil {
+	})
+	id := app.state.Sessions[0].ID
+	app.selectSession(id)
+	tt := ui.NewTester(app.View, 1320, 880)
+	defer tt.Close()
+	if err := tt.Focus("Message"); err != nil {
 		t.Fatal(err)
 	}
-	paused := waitFor("the paused idle session", func(current contracts.Snapshot) bool {
-		return current.Sessions[0].Goal.Status == contracts.GoalPaused && current.Sessions[0].Status == contracts.Idle && current.Runs[0].Status != "running"
-	})
-	waitCancellation()
-	if paused.Sessions[0].Goal.ID != goalID || app.sessionID != sessionID || !tt.HasText("Paused") {
-		t.Fatal("pause replaced the goal or navigated away from its session")
+	tt.Type("/goal Check the project")
+	tt.Key(0, ui.KeyEnter)
+	waitForRun := func() {
+		t.Helper()
+		select {
+		case <-entered:
+		case <-time.After(8 * time.Second):
+			t.Fatalf("goal not started: %v %s", tt.Texts(), app.errorText)
+		}
+		app.apply(desktopSnapshot(t, app.service, id))
+		tt.Frame()
 	}
+	pause := func() {
+		t.Helper()
+		if err := tt.Click("Pause goal"); err != nil {
+			t.Fatal(err)
+		}
+		state := awaitDesktopSnapshot(t, app.service, id, func(s contracts.Snapshot) bool {
+			for _, session := range s.Sessions {
+				if session.ID == id {
+					return session.Status == contracts.Idle && session.Goal != nil && session.Goal.Status == contracts.GoalPaused
+				}
+			}
+			return false
+		})
+		app.apply(state)
+		tt.Frame()
+	}
+	waitForRun()
+	start := app.currentSession().Goal
+	if start == nil || start.TokenBudget != nil || start.Objective != "Check the project" {
+		t.Fatalf("slash goal: %+v", start)
+	}
+	pause()
 	if err := tt.Click("Resume goal"); err != nil {
 		t.Fatal(err)
 	}
-	second := waitVerifier()
-	if len(second.Runs) != 2 || second.Runs[1].SessionID != sessionID || second.Sessions[0].Goal.ID != goalID ||
-		second.Runs[0].ID == second.Runs[1].ID ||
-		second.Sessions[0].Goal.Objective != objective ||
-		second.Sessions[0].Goal.TokensUsed < paused.Sessions[0].Goal.TokensUsed || workCalls.Load() != 1 || verificationCalls.Load() != 2 {
-		t.Fatal("resume lost goal ownership or accounting, or repeated its finished working phase")
+	waitForRun()
+	if current := app.currentSession().Goal; current == nil || current.ID != start.ID || current.Status != contracts.GoalActive {
+		t.Fatalf("resumed: %+v", current)
 	}
-	goalID = second.Sessions[0].Goal.ID
-	if err := tt.Click("Stop response"); err != nil {
+	pause()
+	if err := tt.Click("Clear goal"); err != nil {
 		t.Fatal(err)
 	}
-	stopped := waitFor("Stop pausing the goal", func(current contracts.Snapshot) bool {
-		return len(current.Runs) == 2 && current.Runs[1].Status != "running" &&
-			current.Sessions[0].Goal.Status == contracts.GoalPaused && current.Sessions[0].Status == contracts.Idle
-	})
-	waitCancellation()
-	if stopped.Sessions[0].Goal.ID != goalID || len(stopped.Sessions[0].Goal.Verifications) != 0 ||
-		app.currentSession().Goal.Status != contracts.GoalPaused || !tt.HasText("Paused") {
-		t.Fatal("ordinary Stop did not persist and display the same paused goal")
+	if current := app.currentSession().Goal; current != nil {
+		t.Fatalf("not cleared: %+v", current)
 	}
-	t.Logf("actual core and local HTTP adapter: session=%s creationRequest=%s goal=%s workCalls=%d verifierCalls=%d tokens=%d",
-		sessionID, first.Runs[0].RequestID, goalID, workCalls.Load(), verificationCalls.Load(), stopped.Sessions[0].Goal.TokensUsed)
 }

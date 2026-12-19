@@ -47,11 +47,11 @@ func sessionRows(rows []sidebarRow) []contracts.Session {
 }
 
 func TestSidebarGroupedViewKeepsManualGroups(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	group := createSidebarGroup(t, a, "Research")
 	sessions := a.visibleSessions()
-	a.assignSidebarSessionGroup(sessions[2].ID, group)
-	a.assignSidebarSessionGroup(sessions[3].ID, group)
+	a.assignSidebarSessionGroup(sessions[0].ID, group)
+	a.assignSidebarSessionGroup(sessions[1].ID, group)
 	// Dispatched commands reapply the authoritative snapshot, so the view
 	// switch must come after the group assignments.
 	a.state.Settings.SidebarGrouping = "grouped"
@@ -107,14 +107,14 @@ func TestSidebarGroupedViewKeepsManualGroups(t *testing.T) {
 		}
 	}
 	for _, session := range sessionRows(rows) {
-		if session.ID == sessions[2].ID && session.GroupID != "" {
+		if session.ID == sessions[0].ID && session.GroupID != "" {
 			t.Fatal("group delete retained membership")
 		}
 	}
 }
 
 func TestSidebarTimelineHeadingsFollowCalendarBuckets(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.state.Settings.SidebarGrouping = "timeline"
 	now := time.Date(2026, 10, 30, 9, 0, 0, 0, time.UTC)
 	a.now = func() time.Time { return now }
@@ -150,7 +150,7 @@ func TestSidebarTimelineHeadingsFollowCalendarBuckets(t *testing.T) {
 }
 
 func TestSidebarDeviceViewPutsCurrentDeviceFirst(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.state.Settings.SidebarGrouping = "device"
 	a.state.Devices = []contracts.Device{
 		{ID: "remote", Name: "Studio", Status: "online"},
@@ -182,11 +182,13 @@ func TestSidebarDeviceViewPutsCurrentDeviceFirst(t *testing.T) {
 }
 
 func TestSidebarGroupedDropResolvesDestinationGroup(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	addDesktopSession(t, a, a.projectID, "Third")
+	addDesktopSession(t, a, a.projectID, "Fourth")
 	group := createSidebarGroup(t, a, "Research")
 	sessions := a.visibleSessions()
-	a.assignSidebarSessionGroup(sessions[2].ID, group)
-	a.assignSidebarSessionGroup(sessions[3].ID, group)
+	a.assignSidebarSessionGroup(sessions[0].ID, group)
+	a.assignSidebarSessionGroup(sessions[1].ID, group)
 	a.state.Settings.SidebarGrouping = "grouped"
 	rows := a.sidebarRows()
 	indexOf := func(id string) int {
@@ -199,22 +201,22 @@ func TestSidebarGroupedDropResolvesDestinationGroup(t *testing.T) {
 		return -1
 	}
 	// Dropping on a group's first member joins that group before it.
-	if got, target, after, ok := a.sidebarGroupDrop(rows, indexOf(sessions[2].ID)); !ok || got != group || target != sessions[2].ID || after {
+	if got, target, after, ok := a.sidebarGroupDrop(rows, indexOf(sessions[0].ID)); !ok || got != group || target != sessions[0].ID || after {
 		t.Fatalf("group member drop resolved to %q %q after=%v ok=%v", got, target, after, ok)
 	}
 	// Dropping on the group header inserts at the top of that group.
-	header := indexOf(sessions[2].ID) - 1
-	if got, target, _, ok := a.sidebarGroupDrop(rows, header); !ok || got != group || target != sessions[2].ID {
+	header := indexOf(sessions[0].ID) - 1
+	if got, target, _, ok := a.sidebarGroupDrop(rows, header); !ok || got != group || target != sessions[0].ID {
 		t.Fatalf("group header drop resolved to %q %q ok=%v", got, target, ok)
 	}
 	// Dropping on the ungrouped section stays in the ungrouped root.
-	if got, target, _, ok := a.sidebarGroupDrop(rows, indexOf(sessions[5].ID)); !ok || got != "" || target != sessions[5].ID {
+	if got, target, _, ok := a.sidebarGroupDrop(rows, indexOf(sessions[3].ID)); !ok || got != "" || target != sessions[3].ID {
 		t.Fatalf("ungrouped drop resolved to %q %q ok=%v", got, target, ok)
 	}
 	// The resolved commands move the conversation between groups for real.
-	if got, target, after, ok := a.sidebarGroupDrop(rows, indexOf(sessions[2].ID)); ok {
+	if got, target, after, ok := a.sidebarGroupDrop(rows, indexOf(sessions[0].ID)); ok {
 		a.dispatch(contracts.Command{Kind: "session.reorder", Reorder: &contracts.ReorderInput{
-			GroupID: got, SourceID: sessions[4].ID, TargetID: target, After: after,
+			GroupID: got, SourceID: sessions[2].ID, TargetID: target, After: after,
 		}})
 	}
 	snapshot, err := a.service.Snapshot(context.Background())
@@ -222,7 +224,7 @@ func TestSidebarGroupedDropResolvesDestinationGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, session := range snapshot.Sessions {
-		if session.ID == sessions[4].ID && session.GroupID != group {
+		if session.ID == sessions[2].ID && session.GroupID != group {
 			t.Fatalf("drag into group did not persist: %q", session.GroupID)
 		}
 	}
@@ -243,27 +245,27 @@ func TestSidebarGroupedDropResolvesDestinationGroup(t *testing.T) {
 	}
 	if got, target, after, ok := a.sidebarGroupDrop(rows, ungrouped); ok {
 		a.dispatch(contracts.Command{Kind: "session.reorder", Reorder: &contracts.ReorderInput{
-			GroupID: got, SourceID: sessions[4].ID, TargetID: target, After: after,
+			GroupID: got, SourceID: sessions[2].ID, TargetID: target, After: after,
 		}})
 	}
 	snapshot, _ = a.service.Snapshot(context.Background())
 	for _, session := range snapshot.Sessions {
-		if session.ID == sessions[4].ID && session.GroupID != "" {
+		if session.ID == sessions[2].ID && session.GroupID != "" {
 			t.Fatalf("drag out of group kept membership %q", session.GroupID)
 		}
 	}
 }
 
 func TestSidebarGroupedDragReordersMembers(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	group := createSidebarGroup(t, a, "Research")
 	sessions := a.visibleSessions()
-	a.assignSidebarSessionGroup(sessions[2].ID, group)
-	a.assignSidebarSessionGroup(sessions[3].ID, group)
+	a.assignSidebarSessionGroup(sessions[0].ID, group)
+	a.assignSidebarSessionGroup(sessions[1].ID, group)
 	a.state.Settings.SidebarGrouping = "grouped"
 	tt := ui.NewTester(a.View, 1320, 880)
-	first, _ := tt.Find(sessions[2].Title)
-	second, _ := tt.Find(sessions[3].Title)
+	first, _ := tt.Find(sessions[0].Title)
+	second, _ := tt.Find(sessions[1].Title)
 	tt.Press(ui.Point{X: second.X + 80, Y: second.Y + second.H/2}, 0)
 	tt.MoveTo(ui.Point{X: second.X + 90, Y: second.Y + second.H/2})
 	tt.MoveTo(ui.Point{X: first.X + 80, Y: first.Y + 3})
@@ -278,7 +280,7 @@ func TestSidebarGroupedDragReordersMembers(t *testing.T) {
 			ranks[session.ID] = session.GroupOrder
 		}
 	}
-	if ranks[sessions[3].ID] >= ranks[sessions[2].ID] {
+	if ranks[sessions[1].ID] >= ranks[sessions[0].ID] {
 		t.Fatalf("in-group drag did not reorder members: %v", ranks)
 	}
 }
@@ -286,19 +288,19 @@ func TestSidebarGroupedDragReordersMembers(t *testing.T) {
 func TestSidebarProjectDragReordersConversations(t *testing.T) {
 	for _, appearance := range []string{"light", "dark"} {
 		t.Run(appearance, func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
 			settings := a.state.Settings
 			settings.SidebarGrouping = "project"
 			settings.Appearance.Mode = appearance
 			a.dispatch(contracts.Command{Kind: "settings.update", Settings: &settings})
 			var members []contracts.Session
 			for _, row := range a.sidebarRows() {
-				if row.Group == "project:fieldnotes" && row.Session.ID != "" {
+				if row.Group == "project:"+a.projectID && row.Session.ID != "" {
 					members = append(members, row.Session)
 				}
 			}
 			if len(members) < 2 {
-				t.Fatal("fixture needs two conversations in the same project")
+				t.Fatal("missing project conversations")
 			}
 			first, second := members[0], members[1]
 			tt := ui.NewTester(a.View, 900, 700)
@@ -316,7 +318,7 @@ func TestSidebarProjectDragReordersConversations(t *testing.T) {
 			tt.Release(ui.Point{X: top.X + 80, Y: top.Y + 3})
 			var order []string
 			for _, row := range a.sidebarRows() {
-				if row.Group == "project:fieldnotes" && row.Session.ID != "" {
+				if row.Group == "project:"+a.projectID && row.Session.ID != "" {
 					order = append(order, row.Session.ID)
 					if row.Session.Pinned {
 						t.Fatal("project reorder pinned a conversation")
@@ -331,7 +333,7 @@ func TestSidebarProjectDragReordersConversations(t *testing.T) {
 }
 
 func TestSidebarGroupHeaderDragReordersGroups(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	alpha := createSidebarGroup(t, a, "Alpha")
 	beta := createSidebarGroup(t, a, "Beta")
 	a.state.Settings.SidebarGrouping = "grouped"

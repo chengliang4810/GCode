@@ -10,9 +10,9 @@ import (
 	"gcode/internal/contracts"
 )
 
-func TestHookRuntimeCompactionConnectsModernPluginMCP(t *testing.T) {
+func TestHookRuntimeCompactionConnectsModernMCP(t *testing.T) {
 	var discovered, called atomic.Int32
-	server := modernMCPFixture(t, false, &discovered, &called)
+	server := modernMCPFixture(t, &discovered, &called)
 	defer server.Close()
 	core, _ := resourceCore(t)
 	if err := core.Execute(context.Background(), contracts.Command{Kind: "session.create"}); err != nil {
@@ -24,23 +24,16 @@ func TestHookRuntimeCompactionConnectsModernPluginMCP(t *testing.T) {
 	}
 	session := state.Sessions[0]
 	session.CWD = t.TempDir()
-	market := t.TempDir()
-	writePluginFile(t, market, ".claude-plugin/marketplace.json", `{"name":"fixture","owner":{"name":"fixture"},"plugins":[{"name":"sample","source":"./sample"}]}`)
-	writePluginFile(t, market, "sample/.claude-plugin/plugin.json", `{"name":"sample"}`)
-	config, err := json.Marshal(map[string]any{"remote": map[string]any{"type": "http", "url": server.URL}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	writePluginFile(t, market, "sample/.mcp.json", string(config))
-	installRuntimeFixture(t, core, market)
-	_, tools, cleanup, err := core.compactHookResources(context.Background(), session, core.storage.ConfigDirectory(), nil, nil)
+	config, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"remote": map[string]any{"url": server.URL, "exposure": "direct"}}})
+	writeResourceFile(t, core.storage.ConfigDirectory(), "mcp.json", string(config))
+	_, tools, cleanup, err := core.compactHookResources(context.Background(), session, core.storage.ConfigDirectory(), nil)
 	defer cleanup()
 	if err != nil {
 		t.Fatal(err)
 	}
 	found := false
 	for _, tool := range tools {
-		if tool.Definition().Name != "mcp__plugin_sample_remote__echo" {
+		if tool.Definition().Name != "mcp__remote__echo" {
 			continue
 		}
 		found = true

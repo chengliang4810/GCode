@@ -14,18 +14,20 @@ func TestSessionInfoBackgroundTasks(t *testing.T) {
 	for _, mode := range []string{"light", "dark"} {
 		for _, width := range []int{900, 1700} {
 			t.Run(fmt.Sprintf("%s-%d", mode, width), func(t *testing.T) {
-				a := testApp(t, "default")
-				a.selectSession("chat-0")
+				a := testApp(t)
+				firstID := a.state.Sessions[0].ID
+				secondID := a.state.Sessions[1].ID
+				a.selectSession(firstID)
 				a.state.Settings.Appearance.Mode = mode
 				a.state.Settings.Appearance.ThemeID = "gcode-" + mode
 				a.state.Settings.General.Language = "zh-CN"
 				a.right, a.files = false, false
 				a.expanded["session-info-user"], a.expanded["session-info"] = true, true
 				a.state.BackgroundTasks = []contracts.BackgroundTask{
-					{ID: "active", SessionID: "chat-0", Title: "Active check", Status: "running"},
-					{ID: "done", SessionID: "chat-0", Title: "Finished check", Status: "completed", Command: "echo result"},
-					{ID: "failed", SessionID: "chat-0", Title: "Failed check", Status: "failed"},
-					{ID: "other", SessionID: "chat-1", Title: "Unrelated check", Status: "running"},
+					{ID: "active", SessionID: firstID, Title: "Active check", Status: "running"},
+					{ID: "done", SessionID: firstID, Title: "Finished check", Status: "completed", Command: "echo result"},
+					{ID: "failed", SessionID: firstID, Title: "Failed check", Status: "failed"},
+					{ID: "other", SessionID: secondID, Title: "Unrelated check", Status: "running"},
 				}
 				tt := ui.NewTester(a.View, float32(width), 880)
 				tt.SetLocale("zh-CN")
@@ -78,13 +80,14 @@ func TestSessionInfoBackgroundTasks(t *testing.T) {
 }
 
 func TestSessionInfoKeepsBackgroundTaskHistoryWithoutRunningTasks(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	a.selectSession(firstID)
 	a.state.Settings.General.Language = "zh-CN"
 	a.right, a.files = false, false
 	a.expanded["session-info-user"], a.expanded["session-info"] = true, true
 	a.state.BackgroundTasks = []contracts.BackgroundTask{
-		{ID: "done", SessionID: "chat-0", Title: "Finished check", Status: "completed"},
+		{ID: "done", SessionID: firstID, Title: "Finished check", Status: "completed"},
 	}
 	tt := ui.NewTester(a.View, 1400, 880)
 	tt.SetLocale("zh-CN")
@@ -98,8 +101,9 @@ func TestSessionDeleteDialogDimsSessionInfo(t *testing.T) {
 	for _, mode := range []string{"light", "dark"} {
 		for _, width := range []int{900, 1700} {
 			t.Run(fmt.Sprintf("%s-%d", mode, width), func(t *testing.T) {
-				a := testApp(t, "default")
-				a.selectSession("chat-0")
+				a := testApp(t)
+				firstID := a.state.Sessions[0].ID
+				a.selectSession(firstID)
 				a.state.Settings.Appearance.Mode = mode
 				a.state.Settings.Appearance.ThemeID = "gcode-" + mode
 				a.state.Settings.General.Language = "zh-CN"
@@ -108,7 +112,7 @@ func TestSessionDeleteDialogDimsSessionInfo(t *testing.T) {
 				tt := ui.NewTester(a.View, float32(width), 880)
 				tt.SetLocale("zh-CN")
 				tt.Advance(300 * time.Millisecond)
-				info, ok := tt.Find(a.t("Branch changes"))
+				info, ok := tt.Find(a.t("Changes"))
 				if !ok {
 					t.Fatal("session information card missing")
 				}
@@ -143,7 +147,7 @@ func TestSessionDeleteDialogDimsSessionInfo(t *testing.T) {
 				if err := tt.Click(a.t("Cancel")); err != nil {
 					t.Fatal(err)
 				}
-				if a.sidebarUI.dialogs().deleteSession.Peek() || sidebarSession(t, a, "chat-0").ID != "chat-0" {
+				if a.sidebarUI.dialogs().deleteSession.Peek() || sidebarSession(t, a, firstID).ID != firstID {
 					t.Fatal("cancel did not preserve the conversation")
 				}
 				a.sidebarUI.dialogs().deleteSession.Set(true)
@@ -153,7 +157,7 @@ func TestSessionDeleteDialogDimsSessionInfo(t *testing.T) {
 					t.Fatal("Escape did not dismiss deletion")
 				}
 				tt.Frame()
-				if err := tt.Click(a.t("Branch changes")); err != nil {
+				if err := tt.Click(a.t("Changes")); err != nil {
 					t.Fatal(err)
 				}
 				if !a.right {

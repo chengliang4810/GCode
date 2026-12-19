@@ -1,0 +1,133 @@
+package engine
+
+import (
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"gcode/internal/contracts"
+	"gcode/internal/model"
+)
+
+func TestResourceDirectoriesAreExplicitAndSurviveReload(t *testing.T) {
+	home, repo, project := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	root := filepath.Join(repo, "skills")
+	writeResourceFile(t, root, "review/SKILL.md", "---\nname: review\ndescription: Check source\n---\nLAZY_INSTRUCTIONS")
+	program, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	trace := filepath.Join(home, "hook.input")
+	output := `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"RUN_CHECKS"}}`
+	raw, err := json.Marshal(map[string]any{"hooks": map[string]any{"SessionStart": []any{map[string]any{
+		"matcher": "startup|resume", "hooks": []any{map[string]any{"type": "command", "command": program, "args": []string{"-test.run=^TestEngineHookProcessHelper$", "--", "engine-hook-helper", trace, output}}},
+	}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeResourceFile(t, repo, "hooks/claude-codex-hooks.json", string(raw))
+	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := subagentRequest(t, r)
+		encoded, _ := json.Marshal(body)
+		prompt := string(encoded)
+		if !strings.Contains(prompt, "RUN_CHECKS") || !strings.Contains(prompt, "Check source") || strings.Contains(prompt, "LAZY_INSTRUCTIONS") {
+			t.Error("unexpected hook context or eager skill body")
+		}
+		subagentText(w, model.Chat, "Checked.")
+	}))
+	toggle := func(kind, path string, enabled bool) {
+		t.Helper()
+		if err := core.Execute(t.Context(), contracts.Command{Kind: kind, Path: path, Enabled: enabled}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snapshot := func() contracts.UserResourceState {
+		t.Helper()
+		state, err := core.Snapshot(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return state.UserResources
+	}
+	toggle("resource.skill-root.toggle", root, true)
+	state := snapshot()
+	if len(state.SkillRoots) != 1 || len(state.Skills) != 1 || len(state.HookRoots) != 0 {
+		t.Fatalf("skill root did not stay passive: %+v", state)
+	}
+	toggle("resource.skill-root.toggle", root, false)
+	if len(snapshot().Skills) != 0 {
+		t.Fatal("disabled skill root remained visible")
+	}
+	toggle("resource.hook-root.toggle", repo, true)
+	toggle("resource.mcp-project.toggle", project, true)
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "resource.refresh"}); err != nil {
+		t.Fatal(err)
+	}
+	state = snapshot()
+	if len(state.TrustedMCPProjects) != 1 || len(state.HookRoots) != 1 || len(state.Skills) != 1 {
+		t.Fatalf("directory settings lost after reload %+v", state)
+	}
+	if _, err := os.Stat(trace); !os.IsNotExist(err) {
+		t.Fatal("resource discovery ran a hook")
+	}
+	sendGoal(t, core, "Review this workspace")
+	waitSubagentState(t, core, runsFinished)
+	if _, err := os.Stat(trace); err != nil {
+		t.Fatal(err)
+	}
+	toggle("resource.hook-root.toggle", repo, false)
+	toggle("resource.mcp-project.toggle", project, false)
+	state = snapshot()
+	if len(state.HookRoots) != 0 || len(state.TrustedMCPProjects) != 0 || len(state.Skills) != 0 {
+		t.Fatal("directory removal did not update projection")
+	}
+	if _, err := os.Stat(filepath.Join(root, "review", "SKILL.md")); err != nil {
+		t.Fatal("removing a skill root deleted user data")
+	}
+}
+
+func TestMCPDeferredSearchLoadsToolOnNextModelCall(t *testing.T) {
+	var discovered, called, requests atomic.Int32
+	server := modernMCPFixture(t, &discovered, &called)
+	defer server.Close()
+	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := subagentRequest(t, r)
+		raw, _ := json.Marshal(body)
+		var names []string
+		for _, tool := range body["tools"].([]any) {
+			function := tool.(map[string]any)["function"].(map[string]any)
+			names = append(names, function["name"].(string))
+		}
+		switch requests.Add(1) {
+		case 1:
+			if !slices.Contains(names, "tool_search") || slices.Contains(names, "mcp__modern__echo") {
+				t.Errorf("deferred tool exposed before search: %v", names)
+			}
+			subagentWireCall(w, model.Chat, "tool_search", `{"query":"echo"}`)
+		case 2:
+			if !slices.Contains(names, "mcp__modern__echo") {
+				t.Errorf("tool not loaded: %v", names)
+			}
+			subagentWireCall(w, model.Chat, "mcp__modern__echo", `{}`)
+		default:
+			if !strings.Contains(string(raw), "MODERN MCP BUSINESS RESULT") {
+				t.Error("MCP tool result did not reach model")
+			}
+			subagentText(w, model.Chat, "Done.")
+		}
+	}))
+	input := contracts.MCPServerInput{Name: "modern", ID: "modern", Transport: "http", URL: server.URL, Enabled: true}
+	saveResource(t, core, "resource.mcp.save", &contracts.ResourceInput{MCP: &input})
+	sendGoal(t, core, "Find the echo tool and use it")
+	state := waitSubagentState(t, core, runsFinished)
+	if len(state.UserResources.MCPServers) != 1 || state.UserResources.MCPServers[0].Exposure != "deferred" || discovered.Load() != 1 || called.Load() != 1 || requests.Load() != 3 {
+		t.Fatalf("unexpected deferred calls discovered=%d called=%d requests=%d", discovered.Load(), called.Load(), requests.Load())
+	}
+}

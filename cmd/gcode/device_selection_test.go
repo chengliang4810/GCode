@@ -7,7 +7,7 @@ import (
 	"gcode/internal/appconfig"
 	"gcode/internal/contracts"
 	"gcode/internal/desktop"
-	"gcode/internal/mock"
+	"gcode/internal/engine"
 	"gcode/internal/remote"
 	"gcode/internal/storage"
 )
@@ -22,7 +22,7 @@ func TestDesktopDeviceSelectionPreparesIndependentViewsAndKeepsLocalCore(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	local, err := mock.New(mock.Options{})
+	local, err := engine.Open(engine.Options{Storage: store, LocalDesktop: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,12 @@ func TestDesktopDeviceSelectionPreparesIndependentViewsAndKeepsLocalCore(t *test
 	defer selection.Close()
 	host := func(id, title string) *httptest.Server {
 		t.Helper()
-		core, err := mock.New(mock.Options{})
+		remoteStore, err := storage.Open(storage.Options{Directory: t.TempDir()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = remoteStore.Close() })
+		core, err := engine.Open(engine.Options{Storage: remoteStore})
 		if err != nil {
 			t.Fatal(err)
 		}

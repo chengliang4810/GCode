@@ -94,8 +94,7 @@ func buildPatchDomainTable() map[string][]contracts.PatchDomain {
 		"session.updated": patchSessions,
 
 		// 目标挂在会话上。
-		"goal.changed":   patchSessions,
-		"goal.verifying": patchSessions,
+		"goal.changed": patchSessions,
 
 		// 重试状态挂在会话上。
 		"model.retry.updated": patchSessions,
@@ -133,8 +132,7 @@ func buildPatchDomainTable() map[string][]contracts.PatchDomain {
 		"background.adjust":  []contracts.PatchDomain{contracts.DomainSettings},
 		"background.remove":  []contracts.PatchDomain{contracts.DomainSettings},
 
-		// 记忆/凭据/插件的变更只落在插件树与目录上。
-		"plugins.changed": []contracts.PatchDomain{contracts.DomainPlugins},
+		"session.navigated": []contracts.PatchDomain{contracts.DomainSessions, contracts.DomainMessages, contracts.DomainContextUsage, contracts.DomainChanges, contracts.DomainRuns},
 
 		// 会话存储不可用：StorageError 挂在会话上。
 		"storage.unavailable": patchSessions,
@@ -208,7 +206,6 @@ var patchEntryOpKinds = map[string]patchEntryOpScope{
 	// 目标命令可以在没有会话时新建一条（goal.go 的 goal.set），newSessionLocked 同样
 	// 插在首位，所以新增行声明 head；对已有会话的 upsert 原地覆盖，head 不生效。
 	"goal.changed":        {sessions: "目标挂在事件会话那一行上（goal.set 新建会话时插在首位）", sessionsPosition: contracts.PatchPositionHead},
-	"goal.verifying":      {sessions: "目标校验状态挂在事件会话那一行上"},
 	"model.retry.updated": {sessions: "重试状态挂在事件会话那一行上"},
 	"storage.unavailable": {sessions: "存储错误只挂到事件会话那一行上"},
 	// 触发一次到期定义（automation.go 的 fireAutomationLocked）：非 continuous 的
@@ -284,7 +281,6 @@ var patchSnapshotOnly = map[string]string{
 	// Git 引用刷新仍使用整帧，同时更新项目作用域和会话来源分支。
 	"git.refs.changed": "Git refs can update multiple project scopes and session source rows",
 	// 供应商变更同时刷新 customProviders（模型检查与抓取进度），它没有域；
-	// Models/Providers/Integrations 有域，但一帧不能只写一半，所以整份发。
 	"providers.changed": "customProviders (model checks and fetch progress) has no patch domain",
 }
 
@@ -538,10 +534,6 @@ func patchDomainValue(snapshot contracts.Snapshot, domain contracts.PatchDomain)
 		return snapshot.Metrics, true
 	case contracts.DomainAttachments:
 		return snapshot.Attachments, true
-	case contracts.DomainPlugins:
-		return snapshot.Plugins, true
-	case contracts.DomainIntegrations:
-		return snapshot.Integrations, true
 	case contracts.DomainModelCatalog:
 		return snapshot.ModelCatalog, true
 	case contracts.DomainCapabilities:

@@ -9,7 +9,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/i18n"
-	"gcode/internal/mock"
+
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,10 +17,7 @@ func TestLanguageDefaultsAndSwitchesWithoutRestart(t *testing.T) {
 	if err := assets.RegisterFonts(); err != nil {
 		t.Fatal(err)
 	}
-	backend, err := mock.New(mock.Options{Instant: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	backend := desktopCore(t)
 	app, err := New(backend)
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +76,7 @@ func (s failingLanguageService) Execute(ctx context.Context, command contracts.C
 }
 
 func TestLanguageSaveFailureRestoresRenderAndWorkspace(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.service = failingLanguageService{a.service}
 	a.state.Settings.General.Language = i18n.Chinese
 	a.saveSettings()
@@ -96,8 +93,8 @@ func TestLanguageSaveFailureRestoresRenderAndWorkspace(t *testing.T) {
 }
 
 func TestLanguageIsolationAndBusinessText(t *testing.T) {
-	a := testApp(t, "default")
-	b := testApp(t, "default")
+	a := testApp(t)
+	b := testApp(t)
 	a.state.Settings.General.Language = i18n.Chinese
 	a.OpenRoute("settings/General")
 	b.OpenRoute("settings/General")

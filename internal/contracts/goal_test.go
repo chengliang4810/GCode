@@ -43,12 +43,12 @@ func TestGoalValidationAndCloneOwnership(t *testing.T) {
 	now := time.Now()
 	goal := &SessionGoal{
 		Objective: "task", ActiveSince: &now,
-		Verifications: []GoalVerification{{Reason: "original"}},
+		TokenBudget: new(int64(2100)),
 	}
 	snapshot := CloneSnapshot(Snapshot{Sessions: []Session{{Goal: goal}}})
 	clone := snapshot.Sessions[0].Goal
-	*clone.ActiveSince, clone.Verifications[0].Reason = now.Add(time.Hour), "changed"
-	if !goal.ActiveSince.Equal(now) || goal.Verifications[0].Reason != "original" {
+	*clone.ActiveSince, *clone.TokenBudget = now.Add(time.Hour), 1300
+	if !goal.ActiveSince.Equal(now) || *goal.TokenBudget != 2100 {
 		t.Fatal("snapshot shares mutable authoritative goal state")
 	}
 	input.References = []PromptReference{{ID: "original"}}

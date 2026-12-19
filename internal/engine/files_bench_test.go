@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"gcode/internal/contracts"
@@ -32,4 +33,53 @@ func BenchmarkCollectProjectFiles(b *testing.B) {
 		}
 		runtime.KeepAlive(files)
 	}
+}
+
+func BenchmarkWorkspaceSearch(b *testing.B) {
+	b.Run("Names", func(b *testing.B) {
+		core := newWorkspaceFileTestEngine(b)
+		files := make([]contracts.File, 50000)
+		for i := range files {
+			name := fmt.Sprintf("data-%05d.txt", i)
+			files[i] = contracts.File{ID: "p:" + name, ProjectID: "p", Name: name, Path: "nested/" + name, Kind: "file"}
+		}
+		core.state.Files = files
+		request := contracts.WorkspaceSearchRequest{ProjectID: "p", Query: "data-49999", NamesOnly: true}
+		b.ReportAllocs()
+		for b.Loop() {
+			got, err := core.SearchWorkspace(b.Context(), request)
+			if err != nil || len(got.Files) != 1 {
+				b.Fatalf("got %d names, err=%v", len(got.Files), err)
+			}
+		}
+	})
+	b.Run("Content", func(b *testing.B) {
+		core := newWorkspaceFileTestEngine(b)
+		project := contracts.Project{ID: "p", Path: b.TempDir()}
+		payload := strings.Repeat("package benchmark\n", 1800)
+		const count = 160
+		for i := range count {
+			content := payload
+			if i == count-1 {
+				content += "find the needle\n"
+			}
+			if err := os.WriteFile(filepath.Join(project.Path, fmt.Sprintf("data-%04d.txt", i)), []byte(content), 0600); err != nil {
+				b.Fatal(err)
+			}
+		}
+		files, err := collectProjectFiles(b.Context(), project)
+		if err != nil {
+			b.Fatal(err)
+		}
+		core.state = contracts.Snapshot{Projects: []contracts.Project{project}, Files: files}
+		request := contracts.WorkspaceSearchRequest{ProjectID: "p", Query: "needle"}
+		b.ReportAllocs()
+		b.SetBytes(int64(len(payload) * count))
+		for b.Loop() {
+			got, err := core.SearchWorkspace(b.Context(), request)
+			if err != nil || len(got.Content) != 1 || got.Truncated {
+				b.Fatalf("got %d matches, partial=%v err=%v", len(got.Content), got.Truncated, err)
+			}
+		}
+	})
 }

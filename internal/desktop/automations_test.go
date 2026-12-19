@@ -17,7 +17,7 @@ import (
 )
 
 func TestAutomationSettingsRealCoreCRUD(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
+	app, core := settingsTestApp(t)
 	if err := core.Execute(t.Context(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{ID: "schedule", Name: "Test", Protocol: model.Chat, BaseURL: "http://127.0.0.1:1", Models: []model.Model{{ID: "model"}}}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestAutomationSettingsInvalidDraftAndRender(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, width := range []int{900, 1320} {
 			t.Run(fmt.Sprintf("%t-%d", dark, width), func(t *testing.T) {
-				app, _ := runtimeSettingsTestApp(t)
+				app, _ := settingsTestApp(t)
 				theme := "gcode-light"
 				if dark {
 					theme = "gcode-dark"
@@ -113,13 +113,14 @@ func TestAutomationsSidebarEntryAndIndependentPage(t *testing.T) {
 		for _, dark := range []bool{false, true} {
 			for _, width := range []int{900, 1320} {
 				t.Run(fmt.Sprintf("%s-%t-%d", language, dark, width), func(t *testing.T) {
-					app := testApp(t, "default")
+					app := testApp(t)
+					firstID := app.state.Sessions[0].ID
 					app.state.Settings.General.Language = language
 					app.state.Settings.Appearance.Mode = "light"
 					if dark {
 						app.state.Settings.Appearance.Mode = "dark"
 					}
-					app.navigate("chat/chat-0")
+					app.navigate("chat/" + firstID)
 					app.draft = "保留原对话的草稿"
 					tt := ui.NewTester(app.View, float32(width), 880)
 					create, ok := tt.Find(app.t("New conversation"))
@@ -145,7 +146,7 @@ func TestAutomationsSidebarEntryAndIndependentPage(t *testing.T) {
 					if app.route != "automations" || !tt.HasText(app.t("New automation")) {
 						t.Fatalf("independent page missing: route=%s", app.route)
 					}
-					if app.sessionID != "chat-0" || app.draft != "保留原对话的草稿" {
+					if app.sessionID != firstID || app.draft != "保留原对话的草稿" {
 						t.Fatal("opening automations changed conversation or draft")
 					}
 					if tt.HasText(app.t("Toggle right pane")) {
@@ -153,7 +154,7 @@ func TestAutomationsSidebarEntryAndIndependentPage(t *testing.T) {
 					}
 					app.back(-1)
 					tt.Frame()
-					if app.route != "chat" || app.sessionID != "chat-0" || app.draft != "保留原对话的草稿" {
+					if app.route != "chat" || app.sessionID != firstID || app.draft != "保留原对话的草稿" {
 						t.Fatal("back lost conversation draft")
 					}
 					app.back(1)
@@ -268,7 +269,7 @@ func TestAutomationHistoryPagesKeepAllRunsAccessible(t *testing.T) {
 func TestAutomationDeleteConfirmationEscapeRestoresSafeState(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprintf("%s-900x600-20px", map[bool]string{false: "light", true: "dark"}[dark]), func(t *testing.T) {
-			app := testApp(t, "default")
+			app := testApp(t)
 			app.state.Settings.Appearance.Mode = "light"
 			if dark {
 				app.state.Settings.Appearance.Mode = "dark"

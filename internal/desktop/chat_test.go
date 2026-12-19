@@ -11,8 +11,8 @@ import (
 func TestChatFailureOnlyAppearsInTranscript(t *testing.T) {
 	for _, theme := range []string{"gcode-light", "gcode-dark"} {
 		t.Run(theme, func(t *testing.T) {
-			a := testApp(t, "transcript")
-			a.selectSession("chat-0")
+			a := testApp(t)
+			a.selectSession(a.state.Sessions[0].ID)
 			a.palette = design.Palette(theme, theme == "gcode-dark")
 			for i := range a.state.Sessions {
 				if a.state.Sessions[i].ID == a.sessionID {

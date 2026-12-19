@@ -33,8 +33,8 @@ func TestSessionStorageErrorVisibleInBothConversationPanes(t *testing.T) {
 	for _, pane := range []string{"main", "side"} {
 		for _, theme := range []string{"gcode-light", "gcode-dark"} {
 			t.Run(pane+"/"+theme, func(t *testing.T) {
-				app := testApp(t, "transcript")
-				app.selectSession("chat-0")
+				app := testApp(t)
+				app.selectSession(app.state.Sessions[0].ID)
 				session := app.currentSession()
 				session.StorageError = "original data root is offline"
 				for i := range app.state.Sessions {

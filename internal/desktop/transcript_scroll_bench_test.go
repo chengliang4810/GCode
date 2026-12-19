@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"gcode/internal/accounting"
-	"gcode/internal/assets"
+
 	"gcode/internal/contracts"
-	"gcode/internal/mock"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -26,19 +26,8 @@ func BenchmarkTranscriptWheel(b *testing.B) {
 	}{{20, false}, {200, false}, {200, true}} {
 		count := scene.count
 		b.Run(fmt.Sprintf("messages=%d/rich=%v", count, scene.rich), func(b *testing.B) {
-			if err := assets.RegisterFonts(); err != nil {
-				b.Fatal(err)
-			}
-			backend, err := mock.New(mock.Options{Scenario: "default", Instant: true})
-			if err != nil {
-				b.Fatal(err)
-			}
-			app, err := NewWithOptions(backend, Options{Now: time.Now})
-			if err != nil {
-				b.Fatal(err)
-			}
-			b.Cleanup(app.Close)
-			app.selectSession("chat-0")
+			app := testApp(b)
+			app.selectSession(app.state.Sessions[0].ID)
 			app.state.Settings.General.Language = "en"
 			app.state.Settings.Appearance.ReduceMotion = true
 			app.expanded["session-info-user"] = true
@@ -78,7 +67,7 @@ func BenchmarkTranscriptWheel(b *testing.B) {
 }
 
 // GCODE_SCROLL_SESSION_FILE is a read-only session record. Only display data is
-// decoded; the mock service never opens the user's runtime or provider config.
+// decoded. The core uses an isolated temporary data directory.
 func BenchmarkStoredTranscriptWheel(b *testing.B) {
 	path := os.Getenv("GCODE_SCROLL_SESSION_FILE")
 	if path == "" {
@@ -96,40 +85,29 @@ func BenchmarkStoredTranscriptWheel(b *testing.B) {
 	if err = json.Unmarshal(raw, &record); err != nil {
 		b.Fatal(err)
 	}
-	for i := range record.Messages {
-		record.Messages[i].SessionID = "chat-0"
-		record.Messages[i].Streaming = false
-	}
-	for i := range record.Runs {
-		record.Runs[i].SessionID = "chat-0"
-	}
-	for i := range record.ModelRequests {
-		record.ModelRequests[i].SessionID = "chat-0"
-	}
 	for _, scene := range []struct {
 		position string
 		scale    float32
 	}{{"start", 1}, {"middle", 1}, {"end", 1}, {"middle", 2}, {"sweep", 2}, {"sweep-open", 2}} {
 		position := scene.position
 		b.Run(fmt.Sprintf("%s/scale=%g", position, scene.scale), func(b *testing.B) {
-			if err := assets.RegisterFonts(); err != nil {
-				b.Fatal(err)
-			}
-			backend, err := mock.New(mock.Options{Scenario: "default", Instant: true})
-			if err != nil {
-				b.Fatal(err)
-			}
-			app, err := NewWithOptions(backend, Options{Now: time.Now})
-			if err != nil {
-				b.Fatal(err)
-			}
-			b.Cleanup(app.Close)
-			app.selectSession("chat-0")
+			app := testApp(b)
+			app.selectSession(app.state.Sessions[0].ID)
 			app.ensureComposerFooterRefs(false)
 			app.state.Settings.Appearance.ReduceMotion = true
 			app.expanded["session-info-user"] = true
 			app.expanded["session-info"] = false
-			app.state.Messages["chat-0"] = record.Messages
+			for i := range record.Messages {
+				record.Messages[i].SessionID = app.sessionID
+				record.Messages[i].Streaming = false
+			}
+			for i := range record.Runs {
+				record.Runs[i].SessionID = app.sessionID
+			}
+			for i := range record.ModelRequests {
+				record.ModelRequests[i].SessionID = app.sessionID
+			}
+			app.state.Messages[app.sessionID] = record.Messages
 			app.state.Runs = record.Runs
 			app.state.ModelRequests = record.ModelRequests
 			app.state.Revision++
@@ -252,7 +230,7 @@ func BenchmarkTranscriptLongSession(b *testing.B) {
 				b.ReportAllocs()
 				for b.Loop() {
 					app.applyEvent(contracts.Event{Kind: "message.delta", Revision: app.state.Revision + 1,
-						SessionID: "chat-0", MessageID: last.ID, BlockKind: "text", Text: " more"})
+						SessionID: app.sessionID, MessageID: last.ID, BlockKind: "text", Text: " more"})
 					tt.Frame()
 				}
 			})
@@ -262,19 +240,8 @@ func BenchmarkTranscriptLongSession(b *testing.B) {
 
 func longTranscriptTester(tb testing.TB, messages []contracts.Message) (*App, *ui.Tester) {
 	tb.Helper()
-	if err := assets.RegisterFonts(); err != nil {
-		tb.Fatal(err)
-	}
-	backend, err := mock.New(mock.Options{Scenario: "default", Instant: true})
-	if err != nil {
-		tb.Fatal(err)
-	}
-	app, err := NewWithOptions(backend, Options{Now: time.Now})
-	if err != nil {
-		tb.Fatal(err)
-	}
-	tb.Cleanup(app.Close)
-	app.selectSession("chat-0")
+	app := testApp(tb)
+	app.selectSession(app.state.Sessions[0].ID)
 	app.state.Settings.General.Language = "en"
 	app.state.Settings.Appearance.ReduceMotion = true
 	app.expanded["session-info-user"] = true

@@ -4,7 +4,6 @@ package contracts
 // tool calls. Details contain redacted diagnostics and permitted raw output.
 type HookRecord struct {
 	RuleID   string    `json:"ruleId"`
-	PluginID string    `json:"pluginId,omitempty"`
 	Name     string    `json:"name"`
 	Event    HookEvent `json:"event"`
 	Status   string    `json:"status"`

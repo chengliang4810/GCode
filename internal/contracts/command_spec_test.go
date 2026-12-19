@@ -4,9 +4,6 @@ import "testing"
 
 func TestCommandSpecCatalog(t *testing.T) {
 	specs := CommandSpecs()
-	if len(specs) < 100 {
-		t.Fatalf("command spec table has only %d rows", len(specs))
-	}
 	seen := map[string]bool{}
 	for _, spec := range specs {
 		if spec.Kind == "" || seen[spec.Kind] {
@@ -51,17 +48,16 @@ func TestCommandSpecCatalog(t *testing.T) {
 		}
 	}
 	for _, test := range []struct {
-		kind                      string
-		reorder, git, integration bool
+		kind         string
+		reorder, git bool
 	}{
-		{"session.reorder", true, false, false},
-		{"queue.move", true, false, false},
-		{"git.ref.switch", false, true, false},
-		{"provider.login.start", false, false, true},
-		{"device.rename", false, false, true},
-		{"settings.update", false, false, false},
+		{"session.reorder", true, false},
+		{"queue.move", true, false},
+		{"git.ref.switch", false, true},
+		{"device.rename", false, false},
+		{"settings.update", false, false},
 	} {
-		if IsReorderCommand(test.kind) != test.reorder || IsComposerGitCommand(test.kind) != test.git || IsIntegrationCommand(test.kind) != test.integration {
+		if IsReorderCommand(test.kind) != test.reorder || IsComposerGitCommand(test.kind) != test.git {
 			t.Fatalf("command classification mismatch for %q", test.kind)
 		}
 	}

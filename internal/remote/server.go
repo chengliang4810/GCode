@@ -56,6 +56,9 @@ func (s Server) Handler() (http.Handler, error) {
 		return nil, err
 	}
 	mux := http.NewServeMux()
+	s.planModeHandlers(mux)
+	s.sessionTreeHandlers(mux)
+	mux.HandleFunc("GET /v1/diagnostics", s.exportDiagnostics)
 	mux.HandleFunc(loopbackPreviewRoute, loopbackPreviewHandler(previewAllowlist))
 	streamID := rand.Text()
 	// All listeners on this host share claims. Live event streams are separate.

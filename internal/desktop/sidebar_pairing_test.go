@@ -11,7 +11,7 @@ import (
 
 func TestSidebarPairingCopiesTheDisplayedInvitation(t *testing.T) {
 	for _, dark := range []bool{false, true} {
-		a := testApp(t, "default")
+		a := testApp(t)
 		if dark {
 			a.state.Settings.Appearance.Mode = "dark"
 			a.state.Settings.Appearance.ThemeID = "gcode-dark"

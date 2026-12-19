@@ -10,8 +10,9 @@ import (
 func TestDeletedSessionReclaimsUIStateWithoutClearingOtherDrafts(t *testing.T) {
 	for _, selected := range []bool{false, true} {
 		t.Run(map[bool]string{false: "unselected", true: "selected"}[selected], func(t *testing.T) {
-			a := testApp(t, "default")
-			removed := "chat-0"
+			a := testApp(t)
+			firstID := a.state.Sessions[0].ID
+			removed := firstID
 			kept := a.state.Sessions[1].ID
 			if selected {
 				a.selectSession(removed)
@@ -50,25 +51,26 @@ func TestDeletedSessionReclaimsUIStateWithoutClearingOtherDrafts(t *testing.T) {
 }
 
 func TestSessionUICleanupUsesOnlyAcceptedSessionIdentities(t *testing.T) {
-	a := testApp(t, "default")
-	a.goalEditor("chat-0").draft = "keep"
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	a.goalEditor(firstID).draft = "keep"
 	older := contracts.CloneSnapshot(a.state)
 	older.Revision--
 	older.Sessions = nil
 	a.apply(older)
-	if a.goalEditors["chat-0"] == nil {
+	if a.goalEditors[firstID] == nil {
 		t.Fatal("ignored stale snapshot removed UI state")
 	}
 	archived := contracts.CloneSnapshot(a.state)
 	archived.Revision++
 	for i := range archived.Sessions {
-		if archived.Sessions[i].ID == "chat-0" {
+		if archived.Sessions[i].ID == firstID {
 			archived.Sessions[i].Archived = true
 		}
 	}
 	archived.Messages = nil // Unloading a body is not deleting the session.
 	a.apply(archived)
-	if a.goalEditors["chat-0"] == nil || a.goalEditors["chat-0"].draft != "keep" {
+	if a.goalEditors[firstID] == nil || a.goalEditors[firstID].draft != "keep" {
 		t.Fatal("archiving or unloading discarded the draft")
 	}
 }

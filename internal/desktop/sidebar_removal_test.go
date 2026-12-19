@@ -31,9 +31,10 @@ func TestSidebarRemovalFailureKeepsCurrentConversation(t *testing.T) {
 		{"Delete", "session.delete", true},
 	} {
 		t.Run(action.name, func(t *testing.T) {
-			app := testApp(t, "default")
-			app.selectSession("chat-0")
-			session := sidebarSession(t, app, "chat-0")
+			app := testApp(t)
+			firstID := app.state.Sessions[0].ID
+			app.selectSession(firstID)
+			session := sidebarSession(t, app, firstID)
 			app.service = failingSidebarRemoval{app.service, action.command}
 			tester := ui.NewTester(app.View, 900, 600)
 			if err := rightClickAccessible(tester, ui.RoleButton, session.Title); err != nil {

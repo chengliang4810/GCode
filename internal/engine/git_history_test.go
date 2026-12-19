@@ -4,44 +4,40 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"gcode/internal/contracts"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-)
 
-func historyGit(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-	data, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v %s", args, err, data)
-	}
-	return string(data)
-}
+	"gcode/internal/contracts"
+)
 
 func TestGitHistoryReadsCurrentCheckout(t *testing.T) {
 	dir := t.TempDir()
-	historyGit(t, dir, "init", "-b", "main")
-	historyGit(t, dir, "config", "user.name", "历史作者")
-	historyGit(t, dir, "config", "user.email", "history@example.test")
+	runGitTest(t, dir, "init", "-b", "main")
+	runGitTest(t, dir, "config", "user.name", "历史作者")
+	runGitTest(t, dir, "config", "user.email", "history@example.test")
+	runGitTest(t, dir, "config", "commit.gpgsign", "false")
 	result, err := readGitHistory(t.Context(), dir)
 	if err != nil || !result.Repository || len(result.Commits) != 0 {
 		t.Fatalf("empty repo: %+v %v", result, err)
 	}
-	historyGit(t, dir, "commit", "--allow-empty", "-m", "第一个提交")
-	historyGit(t, dir, "switch", "-c", "feature")
-	historyGit(t, dir, "commit", "--allow-empty", "-m", "feature work")
-	historyGit(t, dir, "switch", "main")
-	historyGit(t, dir, "merge", "--no-ff", "feature", "-m", "merge feature")
+	runGitTest(t, dir, "commit", "--allow-empty", "-m", "第一个提交")
+	runGitTest(t, dir, "switch", "-c", "feature")
+	runGitTest(t, dir, "commit", "--allow-empty", "-m", "feature work")
+	runGitTest(t, dir, "switch", "main")
+	runGitTest(t, dir, "merge", "--no-ff", "feature", "-m", "merge feature")
 	sub := filepath.Join(dir, "subdir")
 	if err := os.Mkdir(sub, 0700); err != nil {
 		t.Fatal(err)
 	}
-	core, _ := newChangeCore(t, sub)
-	result, err = core.ListGitHistory(t.Context(), contracts.GitHistoryRequest{SessionID: "session"})
+	core := openRetentionHost(t, t.TempDir(), false)
+	core.mu.Lock()
+	session := newTestSession(t, core, "", "History")
+	core.state.Sessions[core.sessionIndex(session.ID)].CWD = sub
+	core.mu.Unlock()
+	result, err = core.ListGitHistory(t.Context(), contracts.GitHistoryRequest{SessionID: session.ID})
 	if err != nil || len(result.Commits) != 3 || !sameCheckoutPath(result.Root, dir) || result.Commits[0].Subject != "merge feature" || len(result.Commits[0].Parents) != 2 || result.Commits[0].Author != "历史作者" || len(result.Commits[0].Refs) == 0 || result.Commits[0].AuthoredAt.IsZero() {
 		t.Fatalf("history: %+v %v", result, err)
 	}
@@ -59,7 +55,7 @@ func TestGitHistoryReadsCurrentCheckout(t *testing.T) {
 
 func TestGitHistoryBoundsAndCancellation(t *testing.T) {
 	dir := t.TempDir()
-	historyGit(t, dir, "init", "-b", "main")
+	runGitTest(t, dir, "init", "-b", "main")
 	var input strings.Builder
 	for i := 0; i < 501; i++ {
 		message := fmt.Sprintf("commit %d", i)

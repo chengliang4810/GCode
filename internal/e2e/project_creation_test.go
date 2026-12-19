@@ -23,6 +23,8 @@ func TestDesktopLocalProjectCreationWithIgnoredArtifacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	artifactPath, _ := filepath.Rel(checkout, artifacts)
+	artifactPath = filepath.ToSlash(artifactPath)
 	data := filepath.Join(artifacts, "profile")
 	app := startApp(t, binary, artifacts, "create", data, "--local")
 	app.act("back-to-conversations", "press", "")
@@ -89,7 +91,7 @@ func TestDesktopLocalProjectCreationWithIgnoredArtifacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := openExecutionFixture(t, engine.Options{Storage: store})
+	core, err := openExecutionCore(t, engine.Options{Storage: store})
 	if err != nil {
 		_ = store.Close()
 		t.Fatal(err)
@@ -141,10 +143,8 @@ func TestDesktopLocalProjectCreationWithIgnoredArtifacts(t *testing.T) {
 			if json.Unmarshal(node.Key, &key) != nil {
 				continue
 			}
-			for _, artifact := range []string{"output/plugin-acceptance", "output/project-create-async-native"} {
-				if strings.Contains(key, artifact) {
-					return fmt.Errorf("ignored output artifact entered the file tree: %s", key)
-				}
+			if strings.HasPrefix(key, projectID+":output/") && strings.HasPrefix(artifactPath+"/", strings.TrimPrefix(key, projectID+":")+"/") {
+				return fmt.Errorf("run evidence entered the file tree: %s", key)
 			}
 			if !strings.HasPrefix(key, projectID+":output/") {
 				continue

@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"runtime"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -243,8 +244,15 @@ func (a *App) promptChoices(trigger, query, sessionID string) []promptChoice {
 		return nil
 	}
 	query = strings.ToLower(query)
+	skillsOnly := trigger == "/" && strings.HasPrefix(query, "skill:")
+	if skillsOnly {
+		query = strings.TrimPrefix(query, "skill:")
+	}
 	var result []promptChoice
 	add := func(kind, id, label, description string) {
+		if skillsOnly && kind != "skill" {
+			return
+		}
 		if query == "" || strings.Contains(strings.ToLower(label), query) ||
 			strings.Contains(strings.ToLower(id), query) || strings.Contains(strings.ToLower(description), query) {
 			result = append(result, promptChoice{contracts.PromptReference{Kind: kind, ID: id, Label: label}, description})
@@ -258,29 +266,22 @@ func (a *App) promptChoices(trigger, query, sessionID string) []promptChoice {
 		builtin("goal", "Start a goal")
 		builtin("compact", "Compact conversation context")
 		for _, entry := range a.state.UserResources.Commands {
-			if entry.Enabled && !builtinCommandName(entry.Name) {
+			if !builtinCommandName(entry.Name) {
 				add("command", entry.Name, entry.Name, entry.Description)
 			}
 		}
 		for _, entry := range a.state.UserResources.Skills {
-			if entry.Enabled {
-				add("skill", entry.ID, entry.Name, entry.Description)
-			}
+			add("skill", entry.ID, entry.Name, entry.Description)
 		}
 	}
 	if trigger == "@" {
 		for _, entry := range a.state.UserResources.MCPServers {
-			if entry.Enabled {
+			if entry.Enabled && entry.Exposure != "hidden" {
 				add("mcp", entry.ID, entry.Name, "MCP")
 			}
 		}
 		projectID := a.promptProjectID(sessionID)
-		pluginLabel, sessionLabel := a.t("Plugin"), a.t("Conversation")
-		for _, plugin := range a.state.Plugins.Installed {
-			if plugin.Enabled {
-				add("plugin", plugin.ID, plugin.Name, pluginLabel)
-			}
-		}
+		sessionLabel := a.t("Conversation")
 		for _, session := range a.state.Sessions {
 			if session.ID != sessionID && session.TopLevel() {
 				add("session", session.ID, session.Title, sessionLabel)
@@ -315,12 +316,15 @@ func (a *App) completePrompt(s *promptEditor, choice promptChoice, draft *string
 	// A bare trigger before existing prose must never delete that prose.
 	if s.query != "" {
 		query := strings.ToLower(s.query)
+		if choice.ref.Kind == "skill" {
+			query = strings.TrimPrefix(query, "skill:")
+		}
 		for _, candidate := range []string{choice.ref.ID, choice.ref.Label} {
 			name := []rune(candidate)
 			if !strings.HasPrefix(strings.ToLower(candidate), query) {
 				continue
 			}
-			tail := name[len([]rune(s.query)):]
+			tail := name[len([]rune(query)):]
 			if len(tail) > 0 && end+len(tail) <= len(text) && strings.EqualFold(string(text[end:end+len(tail)]), string(tail)) {
 				end += len(tail)
 				break
@@ -339,9 +343,28 @@ func (a *App) completePrompt(s *promptEditor, choice promptChoice, draft *string
 	s.refreshMenu()
 }
 
+func (a *App) syncPromptResources() {
+	if a.service == nil || a.closed {
+		return
+	}
+	cwd := a.currentSession().CWD
+	if cwd == "" {
+		project, _ := a.footerGitProject()
+		cwd = project.Path
+	}
+	if a.capabilityUI.promptCWD == cwd {
+		return
+	}
+	a.capabilityUI.promptCWD = cwd
+	a.refreshResources()
+}
+
 func (a *App) preparePromptEditor(p composerSurfaceProps) *promptEditor {
 	s := &p.controls.prompt
 	scope := p.controls.sessionID
+	if scope == a.sessionID && a.win != nil {
+		a.syncPromptResources()
+	}
 	if s.scope != scope {
 		*s = promptEditor{scope: scope}
 	}
@@ -452,7 +475,7 @@ func (a *App) promptKey(p composerSurfaceProps, s *promptEditor, key ui.Key, mod
 	if key == ui.KeyEnter && ((!shift && !mod && mods == 0) || (shift && mods == ui.Shift) || (mod && modEnterAccepted(mods, runtime.GOOS))) {
 		s.raw = promptCanonical(s.doc.Text())
 		*p.draft = s.raw
-		if p.onSend(s.raw) {
+		if p.submit(s.raw) {
 			s.blockedReason.Set("")
 			a.syncPrompt(s, *p.draft)
 		} else {
@@ -478,6 +501,17 @@ func modEnterAccepted(mods ui.Modifiers, goos string) bool {
 
 func (a *App) promptPanel(anchor ui.Element, p composerSurfaceProps, s *promptEditor, focusInput func()) {
 	open := ui.NewSignal(s.open)
+	ui.Watch(a.transcriptUpdates().Get, func(_, _ uint64) {
+		if !s.open {
+			return
+		}
+		choices := a.promptChoices(s.trigger, s.query, p.controls.sessionID)
+		if !slices.Equal(choices, s.choices) {
+			s.choices = choices
+			s.selected = max(0, min(s.selected, len(choices)-1))
+			s.refreshMenu()
+		}
+	})
 	ui.Watch(s.menuRevision.Get, func(_, _ uint64) { open.Set(s.open) })
 	ui.Watch(open.Get, func(shown, _ bool) {
 		if !shown && s.open {
@@ -558,8 +592,6 @@ func promptGlyph(ref contracts.PromptReference) string {
 		return "document"
 	case "session":
 		return "chat-round-line"
-	case "plugin":
-		return "command"
 	}
 	if ref.ID == "goal" {
 		return "checklist"

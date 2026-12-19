@@ -5,56 +5,35 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"gcode/internal/contracts"
 )
 
-type blockingCloseService struct {
-	contracts.Service
-	started chan struct{}
-	release chan struct{}
-	once    sync.Once
-}
-
-func (s *blockingCloseService) Close() error {
-	s.once.Do(func() { close(s.started) })
-	<-s.release
-	return s.Service.Close()
-}
-
 func TestWindowCloseStartsCleanupAndExplicitCloseJoins(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	var starts atomic.Int32
 	a.onCloseStart = func() { starts.Add(1) }
-	service := &blockingCloseService{Service: a.service, started: make(chan struct{}), release: make(chan struct{})}
-	a.service = service
+	done := make(chan struct{})
+	a.performanceDone = done
+	finish := sync.OnceFunc(func() { close(done) })
+	defer finish()
 	a.startClose()
 	a.startClose()
-	// This is the callback attached to OnClosed; backend work cannot hold it.
-	if !a.closed {
-		t.Fatal("window close did not cancel UI work")
-	}
-	select {
-	case <-service.started:
-		if starts.Load() != 1 {
-			t.Fatal("shutdown deadline was not started exactly once before backend cleanup")
-		}
-	case <-time.After(time.Second):
-		close(service.release)
-		t.Fatal("backend cleanup did not start")
+	if !a.closed || a.ctx.Err() == nil || starts.Load() != 1 {
+		t.Fatal("shutdown did not cancel the window exactly once")
 	}
 	joined := make(chan struct{})
 	go func() { a.Close(); close(joined) }()
 	select {
 	case <-joined:
-		close(service.release)
-		t.Fatal("explicit Close returned before backend persistence")
+		t.Fatal("close returned before the performance worker finished")
 	default:
 	}
-	close(service.release)
+	finish()
 	select {
 	case <-joined:
-	case <-time.After(time.Second):
+	case <-time.After(5 * time.Second):
 		t.Fatal("Close did not join completed cleanup")
+	}
+	if _, err := a.service.Snapshot(t.Context()); err == nil {
+		t.Fatal("backend remained open after the window joined shutdown")
 	}
 }

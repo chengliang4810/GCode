@@ -13,10 +13,11 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/contracts"
+	"gcode/internal/engine"
 	"gcode/internal/i18n"
-	"gcode/internal/mock"
 	"gcode/internal/relay"
 	"gcode/internal/remote"
+	"gcode/internal/storage"
 )
 
 func TestPairingNoticeStaysInTheFormAndRestoresSettingsNotice(t *testing.T) {
@@ -155,7 +156,11 @@ func TestMobileDevicesKeepIndependentBindingsAndRestoreSelection(t *testing.T) {
 			t.Fatal(err)
 		}
 		fixture := &relayFixture{wsURL: relayURL, hostID: identity.ID, identity: identity, devices: devices, dialOptions: relayDialOptions(password)}
-		core, err := mock.New(mock.Options{})
+		hostStore, err := storage.Open(storage.Options{Home: t.TempDir()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		core, err := engine.Open(engine.Options{Storage: hostStore})
 		if err != nil {
 			t.Fatal(err)
 		}

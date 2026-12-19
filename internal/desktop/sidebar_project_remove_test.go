@@ -14,7 +14,7 @@ func TestSidebarRemoveProjectKeepsChatsAndDraft(t *testing.T) {
 		width, height int
 	}{{"light", 1320, 880}, {"dark", 900, 720}} {
 		t.Run(tc.theme, func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
 			a.state.Settings.Appearance.ThemeID = "gcode-" + tc.theme
 			project := a.state.Projects[0]
 			a.newProjectConversation(project.ID)
@@ -54,7 +54,7 @@ func TestSidebarRemoveProjectKeepsChatsAndDraft(t *testing.T) {
 }
 
 func TestSidebarProjectRename(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	savedPath := a.state.Projects[0].Path
 	a.state.Runtime = nil
 	a.state.Projects[0].DeviceID = "local"
@@ -94,7 +94,7 @@ func TestSidebarProjectRename(t *testing.T) {
 }
 
 func TestSidebarRemoteProjectHidesFolderAction(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.state.Runtime = &contracts.RuntimeInfo{Remote: true}
 	a.state.Projects[0].DeviceID = "local"
 	a.state.Projects[0].Path = t.TempDir()

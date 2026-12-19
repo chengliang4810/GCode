@@ -2,19 +2,98 @@ package desktop
 
 import (
 	"encoding/json"
+	"gcode/internal/model"
+	"gcode/internal/modelcatalog"
+	"net/http"
+	"net/http/httptest"
+
 	"fmt"
 	"gcode/internal/contracts"
-	"gcode/internal/mock"
+
 	"image/png"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 )
+
+func catalogApp(t *testing.T) *App {
+	t.Helper()
+	a := testApp(t)
+	addTeamCatalog(t, a)
+	return a
+}
+
+func addTeamCatalog(t *testing.T, a *App) {
+	t.Helper()
+	models := []model.Model{
+		{ID: "Pro", ReasoningLevels: []string{"low", "medium", "high", "xhigh"}},
+		{ID: "Code", ReasoningLevels: []string{"low", "high"}},
+	}
+	for i := range 6 {
+		models = append(models, model.Model{ID: fmt.Sprintf("Model-%d", i)})
+	}
+	savePickerProvider(t, a, "team", "Team", models)
+	a.apply(desktopSnapshot(t, a.service, a.sessionID))
+}
+
+func savePickerProvider(t *testing.T, a *App, id, name string, models []model.Model) {
+	t.Helper()
+	provider := model.Provider{ID: id, Name: name, Protocol: model.Chat, BaseURL: a.state.CustomProviders[0].Provider.BaseURL, Models: models}
+	var version uint64
+	for _, config := range a.state.CustomProviders {
+		if config.Provider.ID == id {
+			version = contracts.ProviderConfigurationVersion(config.Provider, config.HasAPIKey)
+		}
+	}
+	desktopExecute(t, a.service, contracts.Command{Kind: "provider.save", Version: version, Provider: &contracts.ProviderInput{Provider: provider}})
+}
+
+func startPickerTurn(t *testing.T, a *App, id string) {
+	t.Helper()
+	desktopExecute(t, a.service, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: id, Text: "Review these changes"}})
+	a.apply(awaitDesktopSnapshot(t, a.service, id, func(s contracts.Snapshot) bool {
+		for _, session := range s.Sessions {
+			if session.ID == id {
+				return session.Status == contracts.Working
+			}
+		}
+		return false
+	}))
+}
+
+func turnCatalogApp(t *testing.T) *App {
+	t.Helper()
+	release := make(chan struct{})
+	a := projectApp(t, t.TempDir(), func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-release:
+			completeChat(w, r)
+		}
+	})
+	t.Cleanup(func() { close(release) })
+	addTeamCatalog(t, a)
+	a.selectSession(a.state.Sessions[0].ID)
+	return a
+}
+
+func chooseTeamModel(t *testing.T, control *composerController) {
+	t.Helper()
+	control.browseModelProvider("team")
+	rows := control.modelRows()
+	for i, row := range rows {
+		if row.model.ID == "team/Pro" {
+			control.activateModelRow(rows, i)
+			return
+		}
+	}
+	t.Fatal("configured provider is unavailable")
+}
 
 func TestCaptureModelPickerAudit(t *testing.T) {
 	if os.Getenv("GCODE_MODEL_AUDIT_DIR") == "" {
@@ -63,7 +142,7 @@ func openTestModelList(tt *ui.Tester, label string) error {
 }
 
 func TestModelPickerUnifiedNavigation(t *testing.T) {
-	a := testApp(t, "default")
+	a := catalogApp(t)
 	tt := ui.NewTester(a.View, 900, 600)
 	if err := openTestModelList(tt, "Select model"); err != nil {
 		t.Fatal(err)
@@ -74,12 +153,12 @@ func TestModelPickerUnifiedNavigation(t *testing.T) {
 	if _, ok := tt.Find("Change model"); ok {
 		t.Fatal("removed intermediate page remains")
 	}
-	if err := tt.Click("Codex"); err != nil {
+	if err := tt.Click("Team"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Type("GPT-5.3")
+	tt.Type("Code")
 	tt.Key(0, ui.KeyEnter)
-	if a.modelID != "gpt-5.3-codex" || a.modelMenuOpen() {
+	if a.modelID != "team/Code" || a.modelMenuOpen() {
 		t.Fatal("selection did not commit and dismiss")
 	}
 	if err := tt.Click("Select model"); err != nil {
@@ -96,27 +175,27 @@ func TestModelPickerUnifiedNavigation(t *testing.T) {
 }
 
 func TestModelPickerProviderFiltersDoNotChangeSelection(t *testing.T) {
-	a := testApp(t, "default")
+	a := catalogApp(t)
 	tt := ui.NewTester(a.View, 1320, 880)
 	before := a.modelID
 	if err := openTestModelList(tt, "Select model"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.Click("Codex"); err != nil {
+	if err := tt.Click("Team"); err != nil {
 		t.Fatal(err)
 	}
 	if a.modelID != before {
 		t.Fatal("filter changed committed model")
 	}
 	for _, row := range a.modelRows() {
-		if row.provider.ID != "openai" {
+		if row.provider.ID != "team" {
 			t.Fatal("provider filter mixed scopes")
 		}
 	}
-	if err := tt.Click("Select model GPT-5.4"); err != nil {
+	if err := tt.Click("Select model Pro"); err != nil {
 		t.Fatal(err)
 	}
-	if a.modelID != "gpt-5.4" || a.modelMenuOpen() {
+	if a.modelID != "team/Pro" || a.modelMenuOpen() {
 		t.Fatal("model click failed to commit and dismiss")
 	}
 	if err := tt.Click("Select model"); err != nil {
@@ -125,7 +204,7 @@ func TestModelPickerProviderFiltersDoNotChangeSelection(t *testing.T) {
 	if err := tt.Click("Model management"); err != nil {
 		t.Fatal(err)
 	}
-	if a.route != "settings" || a.section != "Providers" || a.modelID != "gpt-5.4" {
+	if a.route != "settings" || a.section != "Model settings" || a.modelID != "team/Pro" {
 		t.Fatal("model settings entry changed the selected model or failed to navigate")
 	}
 
@@ -141,7 +220,7 @@ func TestCaptureModelCatalogAudit(t *testing.T) {
 	}
 	for _, mode := range []string{"light", "dark"} {
 		for _, status := range []contracts.ModelCatalogStatus{contracts.CatalogLoading, contracts.CatalogError, contracts.CatalogEmpty, contracts.CatalogNoAgents} {
-			a := testApp(t, "default")
+			a := catalogApp(t)
 			a.state.Settings.Appearance.Mode = mode
 			a.state.Settings.Appearance.ReduceMotion = true
 			a.state.Settings.Appearance.ThemeID = "gcode-" + mode
@@ -171,8 +250,8 @@ func TestCaptureModelCatalogAudit(t *testing.T) {
 
 func TestModelPickerBoundsAtWindowEdges(t *testing.T) {
 	for _, size := range [][2]int{{900, 600}, {1320, 880}, {1600, 1000}} {
-		a := testApp(t, "default")
-		a.selectSession("chat-0")
+		a := catalogApp(t)
+		a.selectSession(a.state.Sessions[0].ID)
 		a.files, a.right = true, true
 		tt := ui.NewTester(a.View, float32(size[0]), float32(size[1]))
 		if err := openTestModelList(tt, "Select model"); err != nil {
@@ -189,13 +268,15 @@ func TestModelPickerBoundsAtWindowEdges(t *testing.T) {
 }
 
 func TestModelPickerVirtualizesLargeCatalogAndNoResults(t *testing.T) {
-	a := testApp(t, "default")
-	a.state.Models = nil
-	for i := 0; i < 7000; i++ {
-		a.state.Models = append(a.state.Models, contracts.Model{ID: fmt.Sprintf("model-%d", i), ProviderID: "claude", Label: fmt.Sprintf("Model %04d with a long descriptive name that must stay on a single row", i)})
+	a := testApp(t)
+	models := make([]model.Model, 7000)
+	for i := range models {
+		models[i].ID = fmt.Sprintf("Model %04d with a long descriptive name that must stay on a single row", i)
 	}
-	a.modelID = "model-0"
-	a = modelSnapshotApp(t, a.state)
+	savePickerProvider(t, a, "local", "Local", models)
+	a.apply(desktopSnapshot(t, a.service))
+	a.modelID = ""
+	a.restoreModelSelection()
 	tt := ui.NewTester(a.View, 900, 600)
 	if err := openTestModelList(tt, "Select model"); err != nil {
 		t.Fatal(err)
@@ -209,88 +290,69 @@ func TestModelPickerVirtualizesLargeCatalogAndNoResults(t *testing.T) {
 		t.Fatalf("search empty state: query=%q cursor=%d message=%v", a.modelQuery, a.modelCursor, tt.HasText("No models found"))
 	}
 	tt.Key(0, ui.KeyEnter)
-	if a.modelID != "model-0" {
+	if a.modelID != "local/"+models[0].ID {
 		t.Fatal("empty search selected a model")
 	}
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("Model 6999")
 	tt.Key(0, ui.KeyEnter)
-	if a.modelID != "model-6999" {
+	if a.modelID != "local/"+models[6999].ID {
 		t.Fatalf("large catalog result did not activate: %s", a.modelID)
 	}
 }
 
-func modelSnapshotApp(t *testing.T, snapshot contracts.Snapshot) *App {
-	t.Helper()
-	data, err := json.Marshal(struct {
-		Snapshot contracts.Snapshot `json:"snapshot"`
-		Next     uint64             `json:"next"`
-	}{snapshot, 1000})
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "state.json")
-	if err := os.WriteFile(path, data, 0600); err != nil {
-		t.Fatal(err)
-	}
-	backend, err := mock.New(mock.Options{StatePath: path, Instant: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	a, err := New(backend)
-	if err != nil {
-		_ = backend.Close()
-		t.Fatal(err)
-	}
-	t.Cleanup(a.Close)
-	return a
-}
-
 func TestInitialModelResolutionStaysWithinPreferredProvider(t *testing.T) {
 	for _, memory := range []string{"", "removed-model"} {
-		a := testApp(t, "default")
-		a.state.Settings.ModelPicker.ProviderID = "openai"
-		a.state.Settings.ModelPicker.Selections = map[string]contracts.ModelSelection{"openai": {ModelID: memory}}
-		a = modelSnapshotApp(t, a.state)
-		if a.selectedModel().ProviderID != "openai" {
+		a := catalogApp(t)
+		a.state.Settings.ModelPicker.ProviderID = "team"
+		a.state.Settings.ModelPicker.Selections = map[string]contracts.ModelSelection{"team": {ModelID: memory}}
+		a.modelID = ""
+		a.restoreModelSelection()
+		if a.selectedModel().ProviderID != "team" {
 			t.Fatalf("preferred provider silently changed: %s", a.modelID)
 		}
 	}
 }
 
 func TestUnresolvedModelCannotSilentlySendDefaultAndRetryResolvesIt(t *testing.T) {
-	a := testApp(t, "default")
+	a := catalogApp(t)
 	a.state.Models = nil
 	a.state.ModelCatalog = contracts.ModelCatalogState{State: contracts.CatalogError, Error: "Model catalog unavailable"}
-	a.state.Settings.ModelPicker.ProviderID = "openai"
-	a = modelSnapshotApp(t, a.state)
+	a.state.Settings.ModelPicker.ProviderID = "team"
+	a.saveSettings()
+	a.state.Models = nil
+	a.state.ModelCatalog = contracts.ModelCatalogState{State: contracts.CatalogError, Error: "Unavailable"}
+	a.modelID = ""
+	a.restoreModelSelection()
 	tt := ui.NewTester(a.View, 1320, 880)
 	if err := tt.Click("Message"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Type("Keep this task for Codex")
+	tt.Type("Keep this task for Team")
 	count := len(a.state.Sessions)
 	tt.Key(0, ui.KeyEnter)
-	if len(a.state.Sessions) != count || a.draft != "Keep this task for Codex" || a.modelID != "" {
+	if len(a.state.Sessions) != count || a.draft != "Keep this task for Team" || a.modelID != "" {
 		t.Fatal("unresolved catalog sent a default model or discarded the draft")
 	}
 	a.dispatch(contracts.Command{Kind: "catalog.retry"})
-	if a.selectedModel().ProviderID != "openai" {
+	if a.selectedModel().ProviderID != "team" {
 		t.Fatalf("retry did not resolve the preferred provider: %s", a.modelID)
 	}
 }
 
 func TestStandardPickerReopensOnCurrentProviderAndAllowsLiveSwitch(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
-	a.modelProvider = "claude"
+	a := catalogApp(t)
+	secondID := a.state.Sessions[1].ID
+	a.selectSession(a.state.Sessions[0].ID)
+	a.modelProvider = "local"
+	sendDesktopMessage(t, a, secondID, "Review the changes.")
 	for i := range a.state.Sessions {
-		if a.state.Sessions[i].ID == "chat-1" {
-			a.state.Sessions[i].ModelID = "gpt-5.4"
+		if a.state.Sessions[i].ID == secondID {
+			a.state.Sessions[i].ModelID = "team/Pro"
 			a.state.Sessions[i].Status = contracts.Working
 		}
 	}
-	a.selectSession("chat-1")
+	a.selectSession(secondID)
 	tt := ui.NewTester(a.View, 1320, 880)
 	if err := openTestModelList(tt, "Select model"); err != nil {
 		t.Fatal(err)
@@ -300,44 +362,26 @@ func TestStandardPickerReopensOnCurrentProviderAndAllowsLiveSwitch(t *testing.T)
 		t.Fatal("old provider filter hid the active session's models")
 	}
 	for _, row := range rows {
-		if row.model.ProviderID != "openai" {
+		if row.model.ProviderID != "team" {
 			t.Fatal("reopened picker did not start on the selected provider")
 		}
 	}
-	if err := tt.Click("Claude Code"); err != nil {
+	if err := tt.Click("Local"); err != nil {
 		t.Fatal("running session hid another provider:", err)
 	}
-	if len(a.modelRows()) == 0 || a.modelRows()[0].model.ProviderID != "claude" {
+	if len(a.modelRows()) == 0 || a.modelRows()[0].model.ProviderID != "local" {
 		t.Fatal("running session cannot browse another provider")
 	}
-	if err := tt.Click("Select model Opus 4.6"); err != nil {
+	if err := tt.Click("Select model assistant"); err != nil {
 		t.Fatal(err)
 	}
-	if a.modelID != "claude-opus-4-6" || a.errorText != "" {
+	if a.modelID != "local/assistant" || a.errorText != "" {
 		t.Fatalf("live provider choice failed: model=%s, error=%s", a.modelID, a.errorText)
 	}
 }
 
-func TestAllDisabledProvidersHaveNoAgentsButKeepExistingChatModel(t *testing.T) {
-	a := testApp(t, "default")
-	for i := range a.state.Providers {
-		a.state.Providers[i].Enabled = false
-	}
-	for i := range a.state.Integrations.Providers {
-		a.state.Integrations.Providers[i].Enabled = false
-	}
-	a = modelSnapshotApp(t, a.state)
-	if !a.modelNoAgents() || a.modelLabel() != "Configure models" {
-		t.Fatal("all-disabled catalog remained a perpetual loading list")
-	}
-	a.selectSession("chat-0")
-	if a.modelLabel() != "Opus 4.6" || len(a.modelRows()) == 0 {
-		t.Fatal("existing chat lost its committed provider/model")
-	}
-}
-
 func TestIndependentReasoningPickerAndModelSelection(t *testing.T) {
-	a := testApp(t, "default")
+	a := catalogApp(t)
 	tt := ui.NewTester(a.View, 1320, 880)
 	if err := tt.Click("Select reasoning effort"); err != nil {
 		t.Fatal(err)
@@ -361,32 +405,32 @@ func TestIndependentReasoningPickerAndModelSelection(t *testing.T) {
 	if _, ok := tt.Find("Reasoning effort"); ok {
 		t.Fatal("model list still contains reasoning slider")
 	}
-	if err := tt.Click("Codex"); err != nil {
+	if err := tt.Click("Team"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.Click("Select model GPT-5.4"); err != nil {
+	if err := tt.Click("Select model Pro"); err != nil {
 		t.Fatal(err)
 	}
-	if a.modelID != "gpt-5.4" || a.reasoning == "Max" || a.modelMenuOpen() {
+	if a.modelID != "team/Pro" || a.reasoning == "Max" || a.modelMenuOpen() {
 		t.Fatal("model choice retained incompatible effort or open list")
 	}
 }
 
 func TestModelSearchMatchesProviderName(t *testing.T) {
-	a := testApp(t, "default")
-	a.modelProvider, a.modelQuery = "openai", "codex"
+	a := catalogApp(t)
+	a.modelProvider, a.modelQuery = "team", "team"
 	if len(a.modelRows()) == 0 {
 		t.Fatal("search did not match provider name")
 	}
 	for _, row := range a.modelRows() {
-		if row.provider.ID != "openai" {
+		if row.provider.ID != "team" {
 			t.Fatal("search mixed provider scopes")
 		}
 	}
 }
 
 func TestModelPickerRemovedFavoriteAndNumberShortcuts(t *testing.T) {
-	a := testApp(t, "default")
+	a := catalogApp(t)
 	tt := ui.NewTester(a.View, 1320, 880)
 	if err := openTestModelList(tt, "Select model"); err != nil {
 		t.Fatal(err)
@@ -409,12 +453,13 @@ func TestModelPickerRemovedFavoriteAndNumberShortcuts(t *testing.T) {
 
 func TestModelProviderChangesDuringActiveTurn(t *testing.T) {
 	for _, status := range []contracts.SessionStatus{contracts.Working, contracts.AwaitingInput} {
-		a := testApp(t, "default")
-		a.selectSession("chat-0")
-		for i := range a.state.Sessions {
-			if a.state.Sessions[i].ID == a.sessionID {
-				a.state.Sessions[i].Status = status
-			}
+		var a *App
+		if status == contracts.Working {
+			a = turnCatalogApp(t)
+			startPickerTurn(t, a, a.sessionID)
+		} else {
+			a = pagedQuestionApp(t)
+			addTeamCatalog(t, a)
 		}
 		provider := a.selectedModel().ProviderID
 		for _, row := range a.modelRows() {
@@ -422,15 +467,15 @@ func TestModelProviderChangesDuringActiveTurn(t *testing.T) {
 				t.Fatal("provider filter mixed models")
 			}
 		}
-		a.centralControls().activateModelRow([]modelRow{{model: contracts.Model{ID: "gpt-5.4", ProviderID: "openai"}, provider: contracts.Provider{ID: "openai"}}}, 0)
-		if a.selectedModel().ProviderID != "openai" || a.errorText != "" {
+		chooseTeamModel(t, a.centralControls())
+		if a.selectedModel().ProviderID != "team" || a.errorText != "" {
 			t.Fatal("active turn blocked provider selection")
 		}
 	}
 }
 
 func TestModelPickerPreservesShellFillAndProviderChoice(t *testing.T) {
-	a := testApp(t, "default")
+	a := catalogApp(t)
 	tt := ui.NewTester(a.View, 1320, 880)
 	before := tt.Image().RGBAAt(800, 200)
 	if err := openTestModelList(tt, "Select model"); err != nil {
@@ -439,10 +484,10 @@ func TestModelPickerPreservesShellFillAndProviderChoice(t *testing.T) {
 	if got := tt.Image().RGBAAt(800, 200); got != before {
 		t.Fatalf("model list changed the shell fill: %v -> %v", before, got)
 	}
-	if err := tt.Click("Codex"); err != nil {
+	if err := tt.Click("Team"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.Click("Select model GPT-5.4"); err != nil {
+	if err := tt.Click("Select model Pro"); err != nil {
 		t.Fatal(err)
 	}
 	fresh, err := New(a.service)
@@ -450,13 +495,24 @@ func TestModelPickerPreservesShellFillAndProviderChoice(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(fresh.Close)
-	if fresh.modelID != "gpt-5.4" || fresh.reasoning != a.reasoning {
+	if fresh.modelID != "team/Pro" || fresh.reasoning != a.reasoning {
 		t.Fatalf("new view lost provider memory: %s / %s", fresh.modelID, fresh.reasoning)
 	}
 }
 
 func TestModelCatalogLoadingErrorRetryAndNoAgents(t *testing.T) {
-	a := testApp(t, "default")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"local":{"api":"https://local.example/v1","models":{"assistant":{"id":"assistant","limit":{"context":64000,"output":4000}}}}}`)
+	}))
+	t.Cleanup(server.Close)
+	catalog, err := modelcatalog.Open(modelcatalog.Options{Directory: t.TempDir(), URL: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, core := settingsAppForCore(t, desktopCoreWithCatalog(t, catalog))
+	provider := model.Provider{ID: "local", Name: "Local", Protocol: model.Chat, BaseURL: server.URL, Models: []model.Model{{ID: "assistant"}}}
+	desktopExecute(t, core, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
+	a.apply(desktopSnapshot(t, core))
 	a.state.Settings.Appearance.ReduceMotion = true
 	a.saveSettings()
 	// The skeleton waits for the remote catalog only while no model is
@@ -494,19 +550,22 @@ func TestModelCatalogLoadingErrorRetryAndNoAgents(t *testing.T) {
 	if err := tt.Click("Retry"); err != nil {
 		t.Fatal(err)
 	}
-	if a.state.ModelCatalog.State != contracts.CatalogReady || !tt.HasText("Sonnet 4.6") {
-		t.Fatalf("retry did not restore the catalog: %v error %q open %v texts %v", a.state.ModelCatalog, a.errorText, a.modelMenuOpen(), tt.Texts())
-	}
-	snapshot := a.state
-	snapshot.Revision++
-	snapshot.ModelCatalog = contracts.ModelCatalogState{State: contracts.CatalogNoAgents}
-	snapshot.Integrations.Providers = slices.Clone(snapshot.Integrations.Providers)
-	for i := range snapshot.Integrations.Providers {
-		snapshot.Integrations.Providers[i].Enabled = false
-	}
+	snapshot := awaitDesktopSnapshot(t, a.service, "", func(s contracts.Snapshot) bool {
+		return s.ModelCatalog.State == contracts.CatalogReady
+	})
 	ctx.Post(func() { a.apply(snapshot) })
 	tt.Frame()
-	if !tt.HasText("No models configured") || !tt.HasText("Configure a provider") {
+	if a.state.ModelCatalog.State != contracts.CatalogReady || !tt.HasText("assistant") {
+		t.Fatalf("retry did not restore the catalog: %v error %q open %v texts %v", a.state.ModelCatalog, a.errorText, a.modelMenuOpen(), tt.Texts())
+	}
+	snapshot = a.state
+	snapshot.Revision++
+	snapshot.ModelCatalog = contracts.ModelCatalogState{State: contracts.CatalogNoAgents}
+	snapshot.Providers = nil
+	snapshot.Models = nil
+	ctx.Post(func() { a.apply(snapshot) })
+	tt.Frame()
+	if !tt.HasText("Add your provider to start a conversation.") || !tt.HasText("Add provider") {
 		t.Fatal("no agents state missing")
 	}
 	a.setModelMenu(false)

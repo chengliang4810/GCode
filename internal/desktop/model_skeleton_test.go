@@ -17,7 +17,7 @@ import (
 func TestModelCatalogSkeletonBreathesInLockstep(t *testing.T) {
 	for _, reduced := range []bool{false, true} {
 		for _, appearance := range []string{"light", "dark"} {
-			a := testApp(t, "default")
+			a := testApp(t)
 			// The picker only stands in for the list while no model is
 			// configured: the list itself comes from the local provider
 			// configuration and never waits for the remote catalog.
@@ -27,7 +27,8 @@ func TestModelCatalogSkeletonBreathesInLockstep(t *testing.T) {
 			a.state.Settings.Appearance.Mode = appearance
 			a.state.Settings.Appearance.ThemeID = "gcode-" + appearance
 			a.state.Settings.Appearance.ReduceMotion = reduced
-			a = modelSnapshotApp(t, a.state)
+			a.modelID = ""
+			a.restoreModelSelection()
 			a.setModelMenu(true)
 			a.setEffortMenu(false)
 			tt := ui.NewTester(a.View, 1320, 880)

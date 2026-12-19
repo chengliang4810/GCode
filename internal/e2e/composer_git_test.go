@@ -58,7 +58,7 @@ func TestDesktopLocalRepositoryRefsRefresh(t *testing.T) {
 				if len(request.Messages) > 0 && request.Messages[len(request.Messages)-1].Role == "tool" {
 					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Fresh checkout confirmed.\"},\"finish_reason\":\"stop\"}]}\n\n")
 				} else {
-					fmt.Fprint(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"read-marker","function":{"name":"Read","arguments":"{\"file_path\":\"marker.txt\"}"}}]},"finish_reason":"tool_calls"}]}`+"\n\n")
+					fmt.Fprint(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"read-marker","function":{"name":"read","arguments":"{\"path\":\"marker.txt\"}"}}]},"finish_reason":"tool_calls"}]}`+"\n\n")
 				}
 				fmt.Fprint(w, "data: [DONE]\n\n")
 			}))
@@ -68,7 +68,7 @@ func TestDesktopLocalRepositoryRefsRefresh(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -109,7 +109,7 @@ func TestDesktopLocalRepositoryRefsRefresh(t *testing.T) {
 			}
 			// The project remembers its last branch. Ref rows are loaded from
 			// the repository again when the new desktop process starts.
-			saved, err := readFixtureSnapshot(data)
+			saved, err := readCommittedSnapshot(data)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -220,7 +220,7 @@ func TestDesktopLocalRepositoryRefsRefresh(t *testing.T) {
 			app.act("input", "setValue", "Read the marker from the current checkout")
 			app.act("send", "press", "")
 			app.await("send follows actual checkout despite cached label", func() error {
-				snapshot, err := readFixtureSnapshot(data)
+				snapshot, err := readCommittedSnapshot(data)
 				if err != nil {
 					return err
 				}
@@ -234,7 +234,7 @@ func TestDesktopLocalRepositoryRefsRefresh(t *testing.T) {
 					}
 					for _, message := range snapshot.Messages[session.ID] {
 						for _, block := range message.Blocks {
-							if block.Tool != nil && block.Tool.Name == "Read" && !block.Tool.IsError &&
+							if block.Tool != nil && block.Tool.Name == "read" && !block.Tool.IsError &&
 								strings.Contains(block.Tool.Output, "actual-at-send marker") {
 								return nil
 							}

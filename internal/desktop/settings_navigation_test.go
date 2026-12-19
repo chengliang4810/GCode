@@ -13,14 +13,15 @@ func TestSettingsReturnPreservesConversation(t *testing.T) {
 		for _, selected := range []bool{false, true} {
 			for _, dark := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/selected=%v/dark=%v", entry, selected, dark), func(t *testing.T) {
-					a := testApp(t, "default")
+					a := testApp(t)
+					firstID := a.state.Sessions[0].ID
 					a.state.Settings.Appearance.Mode = "light"
 					if dark {
 						a.state.Settings.Appearance.Mode = "dark"
 					}
 					id := ""
 					if selected {
-						id = "chat-0"
+						id = firstID
 						a.navigate("chat/" + id)
 					}
 					a.draft = "未发送的草稿"
@@ -55,10 +56,11 @@ func TestSettingsReturnPreservesConversation(t *testing.T) {
 }
 
 func TestSettingsReturnAfterConversationDeleted(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	a.selectSession(firstID)
 	a.OpenRoute("settings")
-	a.dispatch(contracts.Command{Kind: "session.delete", ID: "chat-0"})
+	a.dispatch(contracts.Command{Kind: "session.delete", ID: firstID})
 	tt := ui.NewTester(a.View, 900, 700)
 	if err := tt.Click(a.t("Back to conversations")); err != nil {
 		t.Fatal(err)

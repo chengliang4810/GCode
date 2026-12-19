@@ -38,7 +38,7 @@ func TestDesktopLocalStorageSwitchAndContinuation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := openExecutionFixture(t, engine.Options{Storage: store})
+	core, err := openExecutionCore(t, engine.Options{Storage: store})
 	if err != nil {
 		_ = store.Close()
 		t.Fatal(err)
@@ -146,7 +146,7 @@ func TestDesktopLocalStorageSwitchAndContinuation(t *testing.T) {
 			if session.CWD != original.CWD || session.StorageRootID != original.StorageRootID || session.LastOutcome != "completed" {
 				return fmt.Errorf("original conversation changed identity or is not finished")
 			}
-			body, err := os.ReadFile(filepath.Join(configRoot, "sessions", original.ID, records[original.ID]+".json"))
+			body, err := readCommittedJournal(configRoot, original.ID, records[original.ID])
 			if err != nil || !strings.Contains(string(body), "STORAGE_CONTINUE_AT_ORIGIN") {
 				return fmt.Errorf("continuation has not committed at origin: %v", err)
 			}
@@ -181,7 +181,7 @@ func TestDesktopLocalStorageSwitchAndContinuation(t *testing.T) {
 			if session.StorageRootID == original.StorageRootID || session.CWD != filepath.Join(nextRoot, "workspaces", session.ID) {
 				return fmt.Errorf("new conversation did not bind the active root")
 			}
-			if _, err := os.Stat(filepath.Join(nextRoot, "sessions", session.ID, records[session.ID]+".json")); err != nil {
+			if _, err := readCommittedJournal(nextRoot, session.ID, records[session.ID]); err != nil {
 				return err
 			}
 			return nil

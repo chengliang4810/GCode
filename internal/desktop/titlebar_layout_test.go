@@ -13,8 +13,8 @@ import (
 // the same: the surface starts at y=0, the workspace strip lives inside the
 // titlebar band, and only the pane content keeps clear of that band.
 func TestRightPaneSurfaceReachesTheWindowTop(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	a.right = true
 	tt := ui.NewTester(a.View, 1600, 1000)
 	// The first frame binds the workspace to the selected conversation;
@@ -46,8 +46,8 @@ func TestRightPaneSurfaceReachesTheWindowTop(t *testing.T) {
 }
 
 func TestFilesDockSurfaceReachesTheWindowTop(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	a.right, a.files = true, true
 	tt := ui.NewTester(a.View, 1700, 1000)
 
@@ -70,8 +70,8 @@ func TestFilesDockSurfaceReachesTheWindowTop(t *testing.T) {
 // The overlay must stay above the surfaces for input: the titlebar's pane
 // toggle still works with the pane content under it.
 func TestTitlebarOverlayStaysClickable(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	a.right = true
 	tt := ui.NewTester(a.View, 1600, 1000)
 	if err := tt.Click("Toggle right pane"); err != nil {
@@ -86,7 +86,7 @@ func TestTitlebarKeepsConversationTitleVisibleWithLongDeviceName(t *testing.T) {
 	const title = "File recovery"
 	const device = "Windows Lab Workstation - EAST-07"
 	const deviceLabel = "~ @ " + device
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.selectSession(a.state.Sessions[0].ID)
 	a.state.Sessions[0].Title = title
 	for i := range a.state.Devices {

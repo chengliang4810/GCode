@@ -77,7 +77,7 @@ func TestSettingsAboutNavigationLinksAndUpdates(t *testing.T) {
 }
 
 func TestSettingsAboutWithoutUpdater(t *testing.T) {
-	app, _ := runtimeSettingsTestApp(t)
+	app, _ := settingsTestApp(t)
 	app.route, app.section = "settings", "About"
 	sections := app.sections()
 	if sections[len(sections)-1] != "About" {

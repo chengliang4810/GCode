@@ -38,7 +38,7 @@ func TestDesktopLocalConcurrencyInputSavesWhenChangingPages(t *testing.T) {
 	app.act(key, "scrollIntoView", "")
 	app.capture("reopened")
 	app.await("subagent limit direct edit survived page changes", func() error {
-		state, err := readFixtureSnapshot(data)
+		state, err := readCommittedSnapshot(data)
 		if err != nil {
 			return err
 		}

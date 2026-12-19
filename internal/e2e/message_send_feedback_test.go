@@ -49,7 +49,7 @@ func TestDesktopLocalMessageSendFeedback(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -145,7 +145,7 @@ func TestDesktopLocalMessageSendFeedback(t *testing.T) {
 			app.capture("user-message-before-model-response")
 			unblock()
 			app.await("accepted message is persisted once with its request identity", func() error {
-				snapshot, err := readFixtureSnapshot(data)
+				snapshot, err := readCommittedSnapshot(data)
 				if err != nil {
 					return err
 				}

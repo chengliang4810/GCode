@@ -24,12 +24,12 @@ func TestDesktopLocalComposerConversationWidth(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				core, err := openExecutionFixture(t, engine.Options{Storage: store})
+				core, err := openExecutionCore(t, engine.Options{Storage: store})
 				if err != nil {
 					t.Fatal(err)
 				}
 				defer core.Close()
-				settings := fixtureSettings(t, core)
+				settings := executionSettings(t, core)
 				settings.Appearance.TranscriptWidth = 1200
 				if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
 					t.Fatal(err)
@@ -42,17 +42,14 @@ func TestDesktopLocalComposerConversationWidth(t *testing.T) {
 					t.Fatal(err)
 				}
 				sessionID := snapshot.Sessions[0].ID
+
+				configureChat(t, core, chatEndpoint(t, func(string) string {
+					return "这是一条用于检查对话布局的本地展示消息。请比较内容区域与底部输入框在不同宽度下的位置。"
+				}))
+				sendTurn(t, core, sessionID, "local/assistant", "调整内容宽度后，输入框应同步调整。")
 				if err := core.Close(); err != nil {
 					t.Fatal(err)
 				}
-				editFixtureConversation(t, data, sessionID, func(_ *contracts.Session, messages *[]contracts.Message) {
-					*messages = []contracts.Message{
-						{ID: "width-user", SessionID: sessionID, Role: "user",
-							Blocks: []contracts.Block{{ID: "width-prompt", Kind: "text", Text: "调整内容宽度后，输入框应同步调整。"}}},
-						{ID: "width-assistant", SessionID: sessionID, Role: "assistant",
-							Blocks: []contracts.Block{{ID: "width-reply", Kind: "text", Text: "这是一条用于检查对话布局的本地展示消息。请比较内容区域与底部输入框在不同宽度下的位置。"}}},
-					}
-				})
 				app := startApp(t, binary, artifacts, "width", data, "--local", "--appearance", appearance,
 					"--width", fmt.Sprint(windowWidth), "--height", "880")
 				app.act("back-to-conversations", "press", "")
@@ -88,7 +85,7 @@ func TestDesktopLocalComposerConversationWidth(t *testing.T) {
 				waitWidth := func(width int) {
 					t.Helper()
 					app.await("conversation width is persisted", func() error {
-						saved, err := readFixtureSnapshot(data)
+						saved, err := readCommittedSnapshot(data)
 						if err != nil {
 							return err
 						}

@@ -4,7 +4,6 @@ package e2e
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"image"
 	"image/color"
@@ -85,7 +84,7 @@ func TestDesktopLocalProviderLogo(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -99,20 +98,17 @@ func TestDesktopLocalProviderLogo(t *testing.T) {
 				t.Fatal(err)
 			}
 			readLogo := func() (string, error) {
-				raw, err := os.ReadFile(filepath.Join(data, "engine.json"))
+				providers, err := readSavedProviders(data)
 				if err != nil {
 					return "", err
 				}
-				var disk struct {
-					Providers []model.Provider `json:"providers"`
+				if len(providers) != 1 {
+					return "", fmt.Errorf("unexpected provider count")
 				}
-				if err := json.Unmarshal(raw, &disk); err != nil || len(disk.Providers) != 1 {
-					return "", fmt.Errorf("provider configuration unavailable: %v", err)
+				if err := checkSavedKey(data, providers[0], "private-logo-test-key"); err != nil {
+					return "", err
 				}
-				if disk.Providers[0].APIKey != "private-logo-test-key" {
-					return "", fmt.Errorf("logo editing changed the API key")
-				}
-				return disk.Providers[0].Logo, nil
+				return providers[0].Logo, nil
 			}
 			app := startApp(t, binary, artifacts, "choose", data, "--local", "--appearance", appearance,
 				"--width", "900", "--height", "800")

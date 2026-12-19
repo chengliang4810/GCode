@@ -26,7 +26,7 @@ func TestDesktopLocalProjectConversationReorder(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				_ = store.Close()
 				t.Fatal(err)
@@ -76,7 +76,7 @@ func TestDesktopLocalProjectConversationReorder(t *testing.T) {
 						}
 						last = node.Bounds.Y
 					}
-					state, err := readFixtureSnapshot(data)
+					state, err := readCommittedSnapshot(data)
 					if err != nil {
 						return err
 					}

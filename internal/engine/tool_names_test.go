@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"encoding/json"
 	"testing"
 
 	"gcode/internal/agent"
@@ -8,14 +9,6 @@ import (
 	"gcode/internal/model"
 )
 
-// stubTasks 是会话后台任务的只读视图，和运行中的 runTasks 暴露同样的名单。
-type stubTasks []contracts.BackgroundTask
-
-func (s stubTasks) List() []contracts.BackgroundTask { return s }
-
-func (s stubTasks) Stop(id string) error { return nil }
-
-// toolRow 走一次 message.start + tool.start，返回工具行的展示投影。
 func toolRow(t *testing.T, core *Engine, name, arguments string) *contracts.ToolCall {
 	t.Helper()
 	current := ""
@@ -38,7 +31,7 @@ func TestToolRowNamesTheSubagentTaskInsteadOfItsID(t *testing.T) {
 		Messages: map[string][]contracts.Message{},
 		Sessions: []contracts.Session{{ID: "task-check", ParentSessionID: "session", Title: "Verify controls"}},
 	}}
-	tool := toolRow(t, core, "TaskOutput", `{"task_id":"task-check","block":true}`)
+	tool := toolRow(t, core, "task_output", `{"task_id":"task-check","block":true}`)
 	if tool.TaskID != "task-check" || tool.Summary != "Verify controls" {
 		t.Fatalf("the row must name the task, not its id: %+v", tool)
 	}
@@ -46,10 +39,21 @@ func TestToolRowNamesTheSubagentTaskInsteadOfItsID(t *testing.T) {
 
 func TestToolRowNamesTheBackgroundCommandInsteadOfItsID(t *testing.T) {
 	core := &Engine{state: contracts.Snapshot{Messages: map[string][]contracts.Message{}}}
-	core.sessionTools = map[string]*sessionToolSet{
-		"session": {tasks: stubTasks{{ID: "task-bg", SessionID: "session", Title: "Background check"}}},
+	tools, cleanup, tasks := agent.RunToolSetWithTasks(t.Context())
+	defer cleanup()
+	core.sessionTools = map[string]*sessionToolSet{"session": {tasks: tasks}}
+	for _, cmd := range tools {
+		if cmd.Definition().Name == "shell" {
+			if _, err := cmd.Execute(t.Context(), t.TempDir(), json.RawMessage(`{"command":"echo ready","description":"Background check","run_in_background":true}`)); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
-	tool := toolRow(t, core, "TaskOutput", `{"task_id":"task-bg","block":true}`)
+	rows := tasks.List()
+	if len(rows) != 1 {
+		t.Fatalf("background tasks: %+v", rows)
+	}
+	tool := toolRow(t, core, "task_output", `{"task_id":"`+rows[0].ID+`","block":false}`)
 	if tool.Summary != "Background check" {
 		t.Fatalf("the row must name the background command: %+v", tool)
 	}
@@ -57,7 +61,7 @@ func TestToolRowNamesTheBackgroundCommandInsteadOfItsID(t *testing.T) {
 
 func TestToolRowKeepsTheActionWhenTheTaskHasNoName(t *testing.T) {
 	core := &Engine{state: contracts.Snapshot{Messages: map[string][]contracts.Message{}}}
-	tool := toolRow(t, core, "TaskStop", `{"task_id":"task-missing"}`)
+	tool := toolRow(t, core, "task_stop", `{"task_id":"task-missing"}`)
 	if tool.TaskID != "task-missing" || tool.Summary != "" {
 		t.Fatalf("an unknown task must not lend its id to the row: %+v", tool)
 	}

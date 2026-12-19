@@ -11,7 +11,8 @@ import (
 // called. A screen reader hears the same project or branch a sighted reader
 // sees in the row's subtitle, so relevance can be judged without opening it.
 func TestPaletteResultCarriesWhereTheMatchLives(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	addDesktopSession(t, a, a.projectID, "Fix authentication redirects")
 	a.toggleCommandPalette()
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.Frame()
@@ -27,7 +28,7 @@ func TestPaletteResultCarriesWhereTheMatchLives(t *testing.T) {
 	if found == "" {
 		t.Fatalf("no result row in the tree: %v", tt.AccessAll())
 	}
-	if !strings.Contains(found, "Fieldnotes") {
+	if !strings.Contains(found, "Project") {
 		t.Fatalf("the result does not say where it lives: %q", found)
 	}
 }
@@ -44,7 +45,7 @@ func TestPaletteFindsSettingsByEverydayWords(t *testing.T) {
 		{"快捷键", "Shortcuts"},
 		{"language", "General"},
 	} {
-		a := testApp(t, "default")
+		a := testApp(t)
 		a.toggleCommandPalette()
 		a.paletteQuery = tc.query
 		a.refreshPaletteSearch()
@@ -62,7 +63,7 @@ func TestPaletteFindsSettingsByEverydayWords(t *testing.T) {
 }
 
 func TestPaletteSettingsRowOpensItsPage(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.toggleCommandPalette()
 	a.paletteQuery = "font size"
 	a.refreshPaletteSearch()
@@ -85,19 +86,20 @@ func TestPaletteSettingsRowOpensItsPage(t *testing.T) {
 // The same scent a sighted reader needs: two conversations called "New
 // conversation" are told apart by the project shown beside the title.
 func TestPaletteThreadRowShowsItsProject(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	addDesktopSession(t, a, a.projectID, "Fix authentication redirects")
 	a.toggleCommandPalette()
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.Frame()
 	tt.Type("authentication")
 	tt.Frame()
-	row, ok := tt.AccessNamed("Command: Fix authentication redirects, Fieldnotes")
+	row, ok := tt.AccessNamed("Command: Fix authentication redirects, Project")
 	if !ok {
 		t.Fatalf("thread row missing: %v", tt.Texts())
 	}
 	found := false
 	for _, text := range tt.Texts() {
-		if text == "Fieldnotes" {
+		if text == "Project" {
 			found = true
 		}
 	}

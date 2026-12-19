@@ -54,8 +54,8 @@ func shellTreeSeams(tree worklayout.Tree, width, height float32) func() []shellS
 // column chain, with one labelled leaf per pane ID.
 func shellTreeApp(t *testing.T, width, height float32, tree worklayout.Tree) (*App, *ui.Tester) {
 	t.Helper()
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	a.shellWidth, a.shellHeight = width, height
 	panes := make([]shellPane, 0, 4)
 	for _, leaf := range worklayout.Leaves(tree) {
@@ -233,7 +233,7 @@ func handleAlong(boxes []ui.Rect, vertical bool) float32 {
 // The seam's drag previews the column widths without rebuilding the view, so a
 // held pointer keeps its capture for the whole travel.
 func TestSeamDragPreviewsEveryStep(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	tt := ui.NewTester(a.View, 1320, 880)
 	divider, ok := tt.Find("Divider")
 	if !ok {
@@ -256,7 +256,7 @@ func TestSeamDragPreviewsEveryStep(t *testing.T) {
 
 // A double click puts the seam back at half and half.
 func TestSeamDoubleClickResetsToHalf(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	tt := ui.NewTester(a.View, 1320, 880)
 	divider, ok := tt.Find("Divider")
 	if !ok {
@@ -274,7 +274,7 @@ func TestSeamDoubleClickResetsToHalf(t *testing.T) {
 
 // A seam has a splitter role and a range assistive technology can read.
 func TestSeamExposesSplitterRole(t *testing.T) {
-	tt := ui.NewTester(testApp(t, "default").View, 1320, 880)
+	tt := ui.NewTester(testApp(t).View, 1320, 880)
 	tt.Frame()
 	if _, ok := tt.AccessByRole(ui.RoleSplitter, "Divider"); !ok {
 		t.Fatal("the sidebar seam is not exposed as a splitter")
@@ -284,8 +284,8 @@ func TestSeamExposesSplitterRole(t *testing.T) {
 // The shell's geometry keeps the columns' minimums: a narrow window hides what
 // it cannot fit rather than squeezing a column below its floor.
 func TestNarrowWindowDegradesToFittingColumns(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	a.sidebar, a.right, a.files = true, true, true
 	a.panelOpened = [3]uint64{1, 2, 3}
 	a.workspace.OpenSurface("changes")
@@ -308,8 +308,8 @@ func TestNarrowWindowDegradesToFittingColumns(t *testing.T) {
 func TestShellRendersBothThemes(t *testing.T) {
 	for _, mode := range []string{"light", "dark"} {
 		t.Run(mode, func(t *testing.T) {
-			a := testApp(t, "default")
-			a.selectSession("chat-0")
+			a := testApp(t)
+			a.selectSession(a.state.Sessions[0].ID)
 			a.state.Settings.Appearance.Mode = mode
 			a.state.Settings.Appearance.ThemeID = "gcode-" + mode
 			a.sidebar, a.right, a.files = true, true, true
@@ -329,7 +329,7 @@ func TestShellRendersBothThemes(t *testing.T) {
 // A seam's pointer target is the handle alone: the seam's edge segments never
 // respond, so a press far from the handle leaves the columns alone.
 func TestSeamEdgeSegmentsIgnoreThePointer(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	tt := ui.NewTester(a.View, 1320, 880)
 	divider, ok := tt.Find("Divider")
 	if !ok {
@@ -347,8 +347,8 @@ func TestSeamEdgeSegmentsIgnoreThePointer(t *testing.T) {
 // The regression baseline in the real window: a lone conversation leaf fills
 // the window exactly as the single-pane shell always has.
 func TestLoneConversationLeafFillsTheWindow(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	a.sidebar, a.right, a.files = false, false, false
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.Frame()

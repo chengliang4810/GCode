@@ -8,15 +8,6 @@ import (
 	"github.com/egoist/mygo"
 )
 
-func validScenario(scenario string) bool {
-	switch scenario {
-	case "", "default", "empty", "loading", "live", "transcript", "error", "offline", "questions", "stress", "showcase":
-		return true
-	default:
-		return false
-	}
-}
-
 type nativeDirectories struct {
 	userData  string
 	cache     string
@@ -26,11 +17,7 @@ type nativeDirectories struct {
 	downloads string
 }
 
-func nativeDirectoryPaths(configRoot, runtimeRoot, scenario string) nativeDirectories {
-	if scenario != "" {
-		configRoot = filepath.Join(configRoot, "acceptance", scenario)
-		runtimeRoot = filepath.Join(runtimeRoot, "acceptance", scenario)
-	}
+func nativeDirectoryPaths(configRoot, runtimeRoot string) nativeDirectories {
 	return nativeDirectories{
 		userData:  filepath.Join(configRoot, "native"),
 		cache:     filepath.Join(runtimeRoot, "cache", "gcode"),
@@ -43,8 +30,8 @@ func nativeDirectoryPaths(configRoot, runtimeRoot, scenario string) nativeDirect
 
 // Native preferences stay with configuration; disposable and browser data follow
 // the active runtime root selected before this process starts.
-func configureNativeDirectories(configRoot, runtimeRoot, scenario string) error {
-	paths := nativeDirectoryPaths(configRoot, runtimeRoot, scenario)
+func configureNativeDirectories(configRoot, runtimeRoot string) error {
+	paths := nativeDirectoryPaths(configRoot, runtimeRoot)
 	for name, path := range map[mygo.PathName]string{
 		mygo.PathUserData:  paths.userData,
 		mygo.PathCache:     paths.cache,

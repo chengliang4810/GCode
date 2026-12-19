@@ -59,18 +59,22 @@ func TestClosingLeafRestoresSingleLeafComposerFileDrop(t *testing.T) {
 // own canvas (the switch really happens), and coming back restores the whole
 // tree.
 func TestActiveLeafSurvivesProjectSwitch(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	projectID := a.projectID
+	firstID := a.state.Sessions[0].ID
+	secondID := a.state.Sessions[1].ID
+	secondProjectID := addDesktopProject(t, a)
 	tt := ui.NewTester(a.View, 1600, 880)
 	a.sidebar = false
 	tt.Frame()
-	a.selectSession("chat-0")
-	a.openSessionBeside("chat-1")
+	a.selectSession(firstID)
+	a.openSessionBeside(secondID)
 	tt.Frame()
 	leaves := worklayout.Leaves(a.paneRegion().tree)
 	if len(leaves) != 2 {
 		t.Fatalf("leaves=%d", len(leaves))
 	}
-	if a.projectID != "fieldnotes" {
+	if a.projectID != projectID {
 		t.Fatalf("fixture did not start in fieldnotes: %q", a.projectID)
 	}
 	title0 := a.paneTitle(a.sessionOfLeaf(leaves[0].ID), true)
@@ -81,16 +85,16 @@ func TestActiveLeafSurvivesProjectSwitch(t *testing.T) {
 	if a.paneRegion().active != leaves[0].ID {
 		t.Fatalf("focus did not move to leaves[0]: %v", a.paneRegion().active)
 	}
-	goProj := projectBy(t, a, "gcode")
-	backProj := projectBy(t, a, "fieldnotes")
+	goProj := projectBy(t, a, secondProjectID)
+	backProj := projectBy(t, a, projectID)
 	a.selectComposerProject(goProj)
 	tt.Frame()
-	if a.projectID != "gcode" {
+	if a.projectID != secondProjectID {
 		t.Fatalf("the switch to gcode fell back to %q", a.projectID)
 	}
 	// Leaving the project wrote its layout: the active leaf and every leaf's
 	// conversation are what coming back will read.
-	saved := a.state.Settings.WorkspaceLayouts["fieldnotes"]
+	saved := a.state.Settings.WorkspaceLayouts[projectID]
 	if saved.Active != string(leaves[0].ID) {
 		t.Fatalf("saved Active=%q, live active was %q", saved.Active, leaves[0].ID)
 	}
@@ -98,7 +102,7 @@ func TestActiveLeafSurvivesProjectSwitch(t *testing.T) {
 	if !ok || savedTree == nil {
 		t.Fatalf("saved layout did not decode: %+v", saved)
 	}
-	if savedLayout.sessions[leaves[0].ID] != "chat-0" || savedLayout.sessions[leaves[1].ID] != "chat-1" {
+	if savedLayout.sessions[leaves[0].ID] != firstID || savedLayout.sessions[leaves[1].ID] != secondID {
 		t.Fatalf("saved leaves = %v, want %q->chat-0 %q->chat-1", savedLayout.sessions, leaves[0].ID, leaves[1].ID)
 	}
 	if a.sessionID != "" {
@@ -110,23 +114,23 @@ func TestActiveLeafSurvivesProjectSwitch(t *testing.T) {
 	}
 	a.selectComposerProject(backProj)
 	tt.Frame()
-	if a.projectID != "fieldnotes" {
+	if a.projectID != projectID {
 		t.Fatalf("the switch back landed in %q", a.projectID)
 	}
 	restored := worklayout.Leaves(a.paneRegion().tree)
 	if len(restored) != 2 || restored[0].ID != leaves[0].ID || restored[1].ID != leaves[1].ID {
 		t.Fatalf("returned leaves=%v, want %v", restored, leaves)
 	}
-	if a.paneSession(leaves[0].ID) != "chat-0" || a.paneSession(leaves[1].ID) != "chat-1" {
+	if a.paneSession(leaves[0].ID) != firstID || a.paneSession(leaves[1].ID) != secondID {
 		t.Fatalf("returned sessions: %q=%q %q=%q", leaves[0].ID, a.paneSession(leaves[0].ID), leaves[1].ID, a.paneSession(leaves[1].ID))
 	}
 	if a.paneRegion().active != leaves[0].ID {
 		t.Fatalf("project switch lost the active leaf: got %q want %q", a.paneRegion().active, leaves[0].ID)
 	}
-	if a.sessionID != "chat-0" {
+	if a.sessionID != firstID {
 		t.Fatalf("the restored active leaf did not select its conversation: %q", a.sessionID)
 	}
-	if again := a.state.Settings.WorkspaceLayouts["fieldnotes"].Active; again != string(leaves[0].ID) {
+	if again := a.state.Settings.WorkspaceLayouts[projectID].Active; again != string(leaves[0].ID) {
 		t.Fatalf("saved Active after returning = %q, live %q", again, a.paneRegion().active)
 	}
 }
@@ -212,12 +216,13 @@ func horizontalSeamAt(img *image.RGBA, x, y int, seam s.Color, tol int) bool {
 // preview must all sit on the window pixels the leaf boxes and hit targets
 // occupy (sections 2, 4 and 6), not at the box-local coordinates.
 func TestSeamAndDropPreviewPixelsWithSidebar(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	secondID := a.state.Sessions[1].ID
 	a.sidebar = true
 	tt := ui.NewTester(a.View, 1600, 880)
 	tt.Frame()
-	a.selectSession("chat-0")
-	a.openSessionBeside("chat-1")
+	a.selectSession(a.state.Sessions[0].ID)
+	a.openSessionBeside(secondID)
 	tt.Frame()
 	leaves := worklayout.Leaves(a.paneRegion().tree)
 	if len(leaves) != 2 {
@@ -351,12 +356,13 @@ func TestSeamAndDropPreviewPixelsWithSidebar(t *testing.T) {
 // window-origin shift as the straight seams, and every divider's hit target
 // lands where its seam is painted (section 4).
 func TestSidebarPaneSeamAnchorPixelsOnTee(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.sidebar = true
 	tt := ui.NewTester(a.View, 1600, 880)
 	tt.Frame()
-	a.selectSession("chat-0")
-	tree, sessions := conversationTee()
+	a.selectSession(a.state.Sessions[0].ID)
+	tree := conversationTee()
+	sessions := leafSessions(t, a, tree)
 	installConversationTree(t, a, tt, tree, sessions, "conversation-1")
 	chat := a.liveFrame().Rects[columnChat]
 	if chat.X < 200 {
@@ -483,8 +489,8 @@ func TestSidebarPaneSeamAnchorPixelsOnTee(t *testing.T) {
 // handle steps aside while the file travels and the leaf resolves its greyed
 // right band.
 func TestFileDragOverShellSeamHandleYieldsToLeaf(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := fileProjectApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	projectFiles(t, a)
 	a.sidebar = false
 	a.right = false

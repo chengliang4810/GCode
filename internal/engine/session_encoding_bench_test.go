@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"encoding/json"
 	"fmt"
 	"runtime"
 	"strings"
@@ -9,6 +8,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/session/tree"
 )
 
 func BenchmarkSessionRecordProgressEncoding(b *testing.B) {
@@ -20,12 +20,15 @@ func BenchmarkSessionRecordProgressEncoding(b *testing.B) {
 		disk.History[i] = model.Message{Role: "assistant", Text: text}
 	}
 	disk.Context = model.CloneMessages(disk.History)
+	var rev tree.Revision
+	var err error
 	b.ReportAllocs()
 	for b.Loop() {
 		// Progress mutates the current display message without changing the
 		// previous completed exchanges, as with streaming model output.
 		disk.Messages[len(disk.Messages)-1].Usage.InputTokens++
-		if _, err := core.encodeSessionRecord(disk); err != nil {
+		_, rev, err = core.encodeSessionJournal(disk, rev, journalFork{}, "")
+		if err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -52,10 +55,10 @@ func BenchmarkSessionRecordLargeCommit(b *testing.B) {
 
 func BenchmarkSessionRecordLoadedHeap(b *testing.B) {
 	text := strings.Repeat("a", 8<<20)
-	data, err := json.Marshal(sessionDisk{
-		Messages:           []contracts.Message{{Role: "assistant", Blocks: []contracts.Block{{Kind: "text", Text: text}}}},
-		History:            []model.Message{{Role: "assistant", Text: text}},
-		ContextFromHistory: true,
+	data, err := (&Engine{}).marshalSessionRecord(sessionDisk{
+		Messages: []contracts.Message{{Role: "assistant", Blocks: []contracts.Block{{Kind: "text", Text: text}}}},
+		History:  []model.Message{{Role: "assistant", Text: text}},
+		Context:  []model.Message{{Role: "assistant", Text: text}},
 	})
 	if err != nil {
 		b.Fatal(err)

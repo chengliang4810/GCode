@@ -30,7 +30,6 @@ type chatActionState struct {
 	retrying            bool
 	acceptedRetryRun    string
 	acceptedEditMessage *ui.Signal[string]
-	movingDrafts        map[*conversationNavigation]bool
 }
 
 type chatActionSheet struct {
@@ -52,7 +51,7 @@ func (a *app) chatActions() *chatActionState {
 	}
 	if state.owner != a.link || state.sessionID != a.openSession {
 		state.sheet.Set(nil)
-		*state = chatActionState{owner: a.link, sessionID: a.openSession, sheet: state.sheet, acceptedEditMessage: ui.NewSignal(""), movingDrafts: state.movingDrafts}
+		*state = chatActionState{owner: a.link, sessionID: a.openSession, sheet: state.sheet, acceptedEditMessage: ui.NewSignal("")}
 	}
 	return state
 }
@@ -79,15 +78,7 @@ func actionableQueue(queue []contracts.QueuedMessage, sessionID string) []contra
 }
 
 func actionableQueueRow(row contracts.QueuedMessage) bool {
-	if row.ID == "" || row.Delivery == "steer" {
-		return false
-	}
-	switch row.Source {
-	case "subagent", "hook":
-		return false
-	default:
-		return true
-	}
+	return row.ID != "" && !row.Steering()
 }
 
 func (l *link) conversationQueueRows(sessionID string) []contracts.QueuedMessage {
@@ -158,7 +149,7 @@ func (a *app) showConversationActionSheet(k tokens, state *chatActionState, pane
 					a.queueList(k, panel, queue)
 				case chatQueueItem, chatQueueEdit:
 					if i := slices.IndexFunc(queue, func(row contracts.QueuedMessage) bool { return row.ID == panel.queuedID }); i >= 0 {
-						a.queueMessageActions(k, state, panel, queue[i])
+						a.queueMessageActions(k, state, panel, queue, i)
 					} else if !panel.busy && panel.notice == "" {
 						cardNote(k, a.t(i18n.MessageNoLongerQueued), k.Muted)
 					}
@@ -188,7 +179,8 @@ func (a *app) queueList(k tokens, panel *chatActionSheet, queue []contracts.Queu
 	}
 }
 
-func (a *app) queueMessageActions(k tokens, state *chatActionState, panel *chatActionSheet, row contracts.QueuedMessage) {
+func (a *app) queueMessageActions(k tokens, state *chatActionState, panel *chatActionSheet, queue []contracts.QueuedMessage, index int) {
+	row := queue[index]
 	unavailable := panel.busy || !a.link.connected() || a.isChildConversation()
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if panel.kind == chatQueueEdit {
@@ -196,17 +188,15 @@ func (a *app) queueMessageActions(k tokens, state *chatActionState, panel *chatA
 		if len(row.Attachments) != 0 {
 			cardNote(k, queueAttachmentNames(row), k.Muted)
 		}
-		view := a.conversationNavigation(row.SessionID)
-		ui.Show(func() bool { return !queueDraftAvailable(view) }, func() {
-			cardNote(k, a.t(i18n.ClearCurrentDraft), k.Muted)
-		})
 		ui.DynamicOn(func() bool {
 			empty := strings.TrimSpace(panel.text.Get()) == "" && len(row.Attachments) == 0
-			return unavailable || empty || !queueDraftAvailable(view)
+			return unavailable || empty && len(row.Annotations) == 0
 		}, func(disabled bool) {
 			actionButton(k, actionOptions{
-				Label: a.t(i18n.MoveToComposer), Primary: true, Disabled: disabled,
-				OnClick: func() { a.performQueueAction(state, panel, row, "queue.remove", view) },
+				Label: a.t("Save"), Primary: true, Disabled: disabled,
+				OnClick: func() {
+					a.performQueueAction(state, panel, contracts.Command{Kind: "queue.edit", ID: row.ID, SessionID: row.SessionID, Name: panel.text.Peek()})
+				},
 			})
 		})
 		return
@@ -221,27 +211,36 @@ func (a *app) queueMessageActions(k tokens, state *chatActionState, panel *chatA
 		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 		cardRow(k, cardRowOptions{
 			Glyph: icon(glyph), Label: a.t(label), Disabled: unavailable || disabled, OnClick: onClick,
-		})
+		}).Key(key)
 	}
 	running, stopping := a.link.runState(state.sessionID)
-	add("queue-send", "arrow-up", "Send now (interrupt)", stopping, func() {
-		a.performQueueAction(state, panel, row, "queue.send", nil)
-	})
+	label := "Send"
 	if running {
-		add("queue-steer", "arrow-up", "Send as steering", stopping, func() {
-			a.performQueueAction(state, panel, row, "queue.steer", nil)
-		})
+		label = "Send as steering"
 	}
-	annotated := len(row.Annotations) != 0
-	add("queue-edit", "pen", "Edit queued message", annotated, func() {
-		panel.kind, panel.text, panel.notice = chatQueueEdit, ui.NewSignal(row.Text), ""
+	add("queue-steer", "arrow-up", label, stopping, func() {
+		a.performQueueAction(state, panel, contracts.Command{Kind: "queue.steer", ID: row.ID, SessionID: row.SessionID})
+	})
+	add("queue-edit", "pen", "Edit queued message", false, func() {
+		text := row.Text
+		for i := len(row.Annotations) - 1; i >= 0; i-- {
+			text = strings.TrimSuffix(text, "\n\n"+row.Annotations[i].Link())
+		}
+		panel.kind, panel.text, panel.notice = chatQueueEdit, ui.NewSignal(text), ""
 		panel.changed()
 	})
-	if annotated {
-		cardNote(k, a.t(i18n.EditAnnotationsOnDesktop), k.Muted)
+	move := func(to int) {
+		if to < 0 || to >= len(queue) {
+			return
+		}
+		a.performQueueAction(state, panel, contracts.Command{Kind: "queue.move", SessionID: row.SessionID, Reorder: &contracts.ReorderInput{SourceID: row.ID, TargetID: queue[to].ID, After: to > index}})
+	}
+	if len(queue) > 1 {
+		add("queue-up", "arrow-up", "Move up", index == 0, func() { move(index - 1) })
+		add("queue-down", "arrow-down", "Move down", index == len(queue)-1, func() { move(index + 1) })
 	}
 	add("queue-remove", "trash-bin-minimalistic", "Remove queued message", false, func() {
-		a.performQueueAction(state, panel, row, "queue.remove", nil)
+		a.performQueueAction(state, panel, contracts.Command{Kind: "queue.remove", ID: row.ID, SessionID: row.SessionID})
 	})
 }
 
@@ -253,81 +252,30 @@ func queueAttachmentNames(row contracts.QueuedMessage) string {
 	return strings.Join(names, ", ")
 }
 
-func queueDraftAvailable(view *conversationNavigation) bool {
-	view.composerChanges().Get()
-	return strings.TrimSpace(view.draftSignal().Get()) == "" && len(view.attachments) == 0 &&
-		!view.pickingAttachments && !view.sendingAttachments
-}
-
-func (a *app) performQueueAction(state *chatActionState, panel *chatActionSheet, row contracts.QueuedMessage, kind string, destination *conversationNavigation) {
-	if panel.busy || state.sheet.Peek() != panel || a.isChildConversation() {
+func (a *app) performQueueAction(state *chatActionState, panel *chatActionSheet, command contracts.Command) {
+	if panel.busy || state.sheet.Peek() != panel || a.isChildConversation() || command.SessionID != a.openSession {
 		return
 	}
 	owner := a.link
-	sessionID := a.openSession
-	queue := owner.conversationQueueRows(sessionID)
-	index := slices.IndexFunc(queue, func(item contracts.QueuedMessage) bool { return item.ID == row.ID })
-	if index < 0 || destination != nil && !queueDraftAvailable(destination) {
-		return
-	}
-	row = queue[index]
 	panel.busy, panel.notice = true, ""
-	if destination != nil {
-		if state.movingDrafts == nil {
-			state.movingDrafts = make(map[*conversationNavigation]bool)
-		}
-		state.movingDrafts[destination] = true
-		destination.composerChanged()
-	}
 	panel.changed()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		err := owner.executeConversationAction(ctx, contracts.Command{Kind: kind, ID: row.ID, SessionID: sessionID})
+		err := owner.executeConversationAction(ctx, command)
 		a.update(func() {
-			a.settleQueueAction(state, panel, row, destination, err)
+			panel.busy = false
+			if err != nil {
+				panel.notice = a.describe(err)
+			} else {
+				panel.kind = chatQueue
+			}
+			panel.changed()
 		})
 	}()
 }
 
-func (a *app) settleQueueAction(state *chatActionState, panel *chatActionSheet, row contracts.QueuedMessage, destination *conversationNavigation, err error) {
-	defer panel.changed()
-	panel.busy = false
-	delete(state.movingDrafts, destination)
-	if destination != nil {
-		defer destination.composerChanged()
-	}
-	if err != nil {
-		panel.notice = a.describe(err)
-		return
-	}
-	if destination == nil {
-		panel.kind = chatQueue
-		return
-	}
-	// The host accepted the removal. Keep the edited text and its attachments
-	// in the conversation's own draft, even after navigation.
-	destination.draftSignal().Set(panel.text.Peek())
-	destination.attachments = slices.Clone(row.Attachments)
-	panel.open.Set(false)
-}
-
-// queueEditPending locks the composer only while an edit is being moved out
-// of the host queue. This also covers dismissing the sheet via system Back.
-func (a *app) queueEditPending(position *conversationNavigation) bool {
-	return a.chatActions().movingDrafts[position]
-}
-
 func (a *app) conversationRecovery(k tokens) {
-	if runID := a.link.retryableConversationRun(a.openSession); runID != "" {
-		state := a.chatActions()
-		disabled := !a.link.connected() || state.retrying || state.acceptedRetryRun == runID
-		// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
-		actionButton(k, actionOptions{
-			Label: a.t("Retry response"), Disabled: disabled,
-			OnClick: func() { a.retryConversation(state, runID) },
-		})
-	}
 	if len(a.link.childConversations(a.openSession)) != 0 {
 		state := a.chatActions()
 		// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
@@ -340,38 +288,7 @@ func (a *app) conversationRecovery(k tokens) {
 func (l *link) retryableConversationRun(sessionID string) string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return retryableRunID(l.mirror.state, sessionID)
-}
-
-func retryableRunID(state contracts.Snapshot, sessionID string) string {
-	if sessionID == "" {
-		return ""
-	}
-	i := slices.IndexFunc(state.Sessions, func(session contracts.Session) bool { return session.ID == sessionID })
-	if i < 0 {
-		return ""
-	}
-	session := state.Sessions[i]
-	if session.ManagedExecution() || session.Archived || session.Status == contracts.Working || session.Status == contracts.AwaitingInput {
-		return ""
-	}
-	var latest contracts.Run
-	for _, run := range state.Runs {
-		if run.SessionID != sessionID {
-			continue
-		}
-		switch run.Status {
-		case contracts.RunStatusRunning, contracts.RunStatusStopping:
-			return ""
-		}
-		if latest.ID == "" || !run.StartedAt.Before(latest.StartedAt) {
-			latest = run
-		}
-	}
-	if latest.Status == contracts.RunStatusFailed || latest.Status == contracts.RunStatusInterrupted {
-		return latest.ID
-	}
-	return ""
+	return contracts.RetryableRunID(l.mirror.state, sessionID)
 }
 
 func (a *app) retryConversation(state *chatActionState, runID string) {

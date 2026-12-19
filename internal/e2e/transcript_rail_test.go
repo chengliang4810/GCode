@@ -15,8 +15,6 @@ import (
 	"gcode/internal/storage"
 )
 
-// These are saved-history fixtures reopened through the real local core and a
-// visible native window. They do not execute a model request.
 func TestDesktopLocalMessageRail(t *testing.T) {
 	for _, scene := range []struct {
 		name, appearance, language string
@@ -33,7 +31,7 @@ func TestDesktopLocalMessageRail(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -52,9 +50,16 @@ func TestDesktopLocalMessageRail(t *testing.T) {
 			if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
 				t.Fatal(err)
 			}
-			if err := core.Close(); err != nil {
-				t.Fatal(err)
-			}
+
+			configureChat(t, core, chatEndpoint(t, func(prompt string) string {
+				var n int
+				fmt.Sscanf(prompt, "Native prompt %d", &n)
+				var text strings.Builder
+				for paragraph := range 24 {
+					fmt.Fprintf(&text, "Native reply %02d paragraph %02d\n\n", n, paragraph)
+				}
+				return text.String()
+			}))
 			var sessionID, singleID string
 			for _, session := range snapshot.Sessions {
 				id, turns := session.ID, 3
@@ -63,22 +68,12 @@ func TestDesktopLocalMessageRail(t *testing.T) {
 				} else {
 					sessionID = id
 				}
-				editFixtureConversation(t, data, id, func(_ *contracts.Session, messages *[]contracts.Message) {
-					*messages = nil
-					for turn := range turns {
-						userID := fmt.Sprintf("%s-user-%02d", id, turn)
-						*messages = append(*messages, contracts.Message{ID: userID, SessionID: id, Role: "user",
-							Blocks: []contracts.Block{{ID: userID + "-text", Kind: "text", Text: fmt.Sprintf("Native prompt %02d 中文🙂", turn)}}})
-						reply := contracts.Message{ID: fmt.Sprintf("%s-reply-%02d", id, turn), SessionID: id, Role: "assistant"}
-						for paragraph := range 24 {
-							reply.Blocks = append(reply.Blocks, contracts.Block{
-								ID: fmt.Sprintf("%s-%02d", reply.ID, paragraph), Kind: "text",
-								Text: fmt.Sprintf("Native reply %02d paragraph %02d", turn, paragraph),
-							})
-						}
-						*messages = append(*messages, reply)
-					}
-				})
+				for turn := range turns {
+					sendTurn(t, core, id, "local/assistant", fmt.Sprintf("Native prompt %02d 中文🙂", turn))
+				}
+			}
+			if err := core.Close(); err != nil {
+				t.Fatal(err)
 			}
 			app := startApp(t, binary, artifacts, "rail", data, "--local", "--appearance", scene.appearance,
 				"--language", scene.language, "--width", fmt.Sprint(scene.width), "--height", "880")

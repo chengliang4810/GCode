@@ -20,7 +20,7 @@ type NotificationFilter struct {
 // ListenNotifications runs until the caller cancels, the client closes, or the
 // server ends its notification stream. The owner runs it in its own goroutine
 // and must refetch state after an unexpected disconnect; no events are replayed.
-// stdio/HTTP+SSE already deliver handshake-era notices on their open reader.
+// stdio already delivers handshake-era notices on their open reader.
 func (c *Client) ListenNotifications(ctx context.Context, filter NotificationFilter) (resultErr error) {
 	defer func() { resultErr = c.sanitizeError(resultErr) }()
 	linked, stop := context.WithCancel(ctx)
@@ -31,7 +31,7 @@ func (c *Client) ListenNotifications(ctx context.Context, filter NotificationFil
 	if c.ProtocolVersion() == ModernProtocolVersion {
 		return c.call(context.WithValue(ctx, longLivedRequestKey{}, true), "subscriptions/listen", map[string]any{"notifications": filter}, &struct{}{})
 	}
-	if c.config.URL == "" || c.config.Transport == "sse" {
+	if c.config.URL == "" {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()

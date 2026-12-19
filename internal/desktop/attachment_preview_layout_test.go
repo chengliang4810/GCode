@@ -28,7 +28,7 @@ func forgetTestMedia(t *testing.T, ref string) {
 // A tall image keeps a small preview in the user's bubble, and the name and
 // the words come under it: the attachment reads above what the user typed.
 func TestMessageImagePreviewIsSmallAndAboveText(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	ref := "test://tall-preview"
 	storeMedia(ref, media{bitmap: ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 393, 1144)))})
 	forgetTestMedia(t, ref)
@@ -65,7 +65,7 @@ func TestMessageImagePreviewIsSmallAndAboveText(t *testing.T) {
 // The composer chip draws the picture once its media lands, without the
 // message list being rebuilt: reading mediaUpdates makes it update in place.
 func TestComposerImageChipShowsPictureWhenMediaArrives(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	ref := "test://pending-preview"
 	forgetTestMedia(t, ref)
 	item := contracts.Attachment{ID: "pending", Name: "later.png", MIME: "image/png", AssetRef: ref}

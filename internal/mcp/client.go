@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -24,24 +23,27 @@ import (
 const LatestHandshakeVersion = "2025-11-25"
 const ModernProtocolVersion = "2026-07-28"
 
-// Config describes an external server. Plugin is its owning plugin namespace.
-// Transport is stdio, http (Streamable HTTP), or sse (HTTP+SSE).
 type Config struct {
 	// SensitiveValues is host-owned runtime metadata, never persisted or sent to a server.
 	SensitiveValues []string `json:"-"`
 	// ProcessEnv holds nonsecret host defaults for the stdio child process.
 	// Explicit Env values take priority; credential-named values are private.
-	ProcessEnv map[string]string `json:"-"`
-	ID         string            `json:"id"`
-	Name       string            `json:"name"`
-	Transport  string            `json:"transport,omitempty"`
-	Plugin     string            `json:"plugin,omitempty"`
-	Command    string            `json:"command,omitempty"`
-	Args       []string          `json:"args,omitempty"`
-	Env        map[string]string `json:"env,omitempty"`
-	URL        string            `json:"url,omitempty"`
-	Headers    map[string]string `json:"headers,omitempty"`
-	Disabled   bool              `json:"disabled"`
+	ProcessEnv     map[string]string `json:"-"`
+	ID             string            `json:"id"`
+	Name           string            `json:"name"`
+	Transport      string            `json:"transport,omitempty"`
+	Description    string            `json:"description,omitempty"`
+	CWD            string            `json:"cwd,omitempty"`
+	TimeoutSeconds int               `json:"timeout,omitempty"`
+	Protocol       string            `json:"protocol,omitempty"`
+	Exposure       string            `json:"exposure,omitempty"`
+	ToolExposure   ExposureRules     `json:"toolExposure,omitempty"`
+	Command        string            `json:"command,omitempty"`
+	Args           []string          `json:"args,omitempty"`
+	Env            map[string]string `json:"env,omitempty"`
+	URL            string            `json:"url,omitempty"`
+	Headers        map[string]string `json:"headers,omitempty"`
+	Disabled       bool              `json:"disabled"`
 }
 
 type RPCError struct {
@@ -61,10 +63,6 @@ type envelope struct {
 	Error   *RPCError       `json:"error,omitempty"`
 }
 
-// Options holds runtime services, never persisted credentials or UI objects.
-// ProtocolVersion defaults to the latest handshake revision. "auto" probes
-// modern discovery and uses a handshake only when the server is an older era.
-// An explicit modern revision never silently falls back to another lifecycle.
 type Options struct {
 	HTTPClient      *http.Client
 	TokenProvider   func(context.Context, AuthChallenge) (string, error)
@@ -92,6 +90,7 @@ type Client struct {
 	session             string
 	endpoint            string
 	protocol            string
+	instructions        string
 	capabilities        map[string]any
 	token               string
 	secrets             []string
@@ -113,9 +112,13 @@ func Connect(ctx context.Context, config Config, cwd string) (*Client, error) {
 	return ConnectWithOptions(ctx, config, cwd, Options{})
 }
 
-func ConnectWithOptions(ctx context.Context, config Config, cwd string, options Options) (connectedClient *Client, resultErr error) {
+func ConnectWithOptions(ctx context.Context, config Config, cwd string, options Options) (*Client, error) {
+	return connect(ctx, ctx, config, cwd, options)
+}
+
+func connect(ctx, lifetime context.Context, config Config, cwd string, options Options) (connectedClient *Client, resultErr error) {
 	defer func() { resultErr = sanitizeError(resultErr, config) }()
-	if SanitizeText(config.Name, config) != config.Name || SanitizeText(config.Plugin, config) != config.Plugin {
+	if SanitizeText(config.Name, config) != config.Name {
 		return nil, errors.New("MCP namespace contains configured credentials")
 	}
 	if config.Disabled {
@@ -139,7 +142,7 @@ func ConnectWithOptions(ctx context.Context, config Config, cwd string, options 
 		if config.Command == "" {
 			return nil, errors.New("MCP stdio transport requires command")
 		}
-	case "http", "streamable-http", "sse":
+	case "http", "streamable-http":
 		if config.URL == "" {
 			return nil, errors.New("MCP HTTP transport requires URL")
 		}
@@ -150,13 +153,9 @@ func ConnectWithOptions(ctx context.Context, config Config, cwd string, options 
 	default:
 		return nil, fmt.Errorf("unsupported MCP transport %q", config.Transport)
 	}
-	config.Env = maps.Clone(config.Env)
-	config.ProcessEnv = maps.Clone(config.ProcessEnv)
-	config.Headers = maps.Clone(config.Headers)
-	config.Args = append([]string(nil), config.Args...)
-	config.SensitiveValues = append([]string(nil), config.SensitiveValues...)
+	config = config.Clone()
 	if options.RequestTimeout <= 0 {
-		options.RequestTimeout = 2 * time.Minute
+		options.RequestTimeout = time.Minute
 	}
 	if options.ProtocolVersion == "" {
 		options.ProtocolVersion = LatestHandshakeVersion
@@ -185,7 +184,7 @@ func ConnectWithOptions(ctx context.Context, config Config, cwd string, options 
 		ownedHTTP = false
 	}
 	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	life, cancel := context.WithCancel(ctx)
+	life, cancel := context.WithCancel(lifetime)
 	c := &Client{ownedHTTP: ownedHTTP, config: config, options: options, pending: map[uint64]chan envelope{}, http: hc, endpoint: config.URL, protocol: LatestHandshakeVersion, done: make(chan struct{}), cancel: cancel, lifetime: life, notifications: make(chan Notification, 64)}
 	connected := false
 	defer func() {
@@ -212,6 +211,7 @@ func ConnectWithOptions(ctx context.Context, config Config, cwd string, options 
 		c.stderr = &stderrCapture{}
 		command.Stderr = c.stderr
 		processutil.CancelProcessTree(command)
+		processutil.HideConsole(command)
 		if err = command.Start(); err != nil {
 			return nil, err
 		}
@@ -222,82 +222,87 @@ func ConnectWithOptions(ctx context.Context, config Config, cwd string, options 
 	}
 	handshakeCtx, stop := context.WithTimeout(ctx, 20*time.Second)
 	defer stop()
-	if config.Transport == "sse" {
-		if err := c.openLegacySSE(handshakeCtx); err != nil {
-			return nil, err
-		}
-	}
-	modern := config.Transport != "sse" && (options.ProtocolVersion == ModernProtocolVersion || options.ProtocolVersion == "auto")
-	if modern {
-		c.setProtocol(ModernProtocolVersion)
-		var discovery struct {
-			ProtocolVersions []string       `json:"supportedVersions"`
-			Capabilities     map[string]any `json:"capabilities"`
-		}
-		err := c.call(handshakeCtx, "server/discover", map[string]any{}, &discovery)
-		if err == nil {
-			if !contains(discovery.ProtocolVersions, ModernProtocolVersion) {
-				err = errors.New("MCP discovery does not offer the requested modern revision")
-			} else {
-				c.setCapabilities(discovery.Capabilities)
-			}
-		}
+	if options.ProtocolVersion != ModernProtocolVersion {
+		err := c.initialize(handshakeCtx, options.ProtocolVersion)
 		if err == nil {
 			connected = true
 			return c, nil
 		}
-		var rpc *RPCError
-		modernError := errors.As(err, &rpc) && rpc.Code <= -32020 && rpc.Code >= -32022
-		if modernError && rpc.Code == -32022 && options.ProtocolVersion == "auto" {
-			var offered struct {
-				Supported []string `json:"supported"`
-			}
-			if json.Unmarshal(rpc.Data, &offered) == nil && !contains(offered.Supported, ModernProtocolVersion) {
-				for _, version := range offered.Supported {
-					if handshakeVersion(version) {
-						modernError = false
-						break
-					}
-				}
-			}
-		}
-		if options.ProtocolVersion == ModernProtocolVersion || modernError {
+		if options.ProtocolVersion != "auto" || !canDiscover(err, c) {
 			return nil, err
 		}
-		var auth *AuthRequiredError
-		if errors.As(err, &auth) {
-			return nil, err
-		}
-		// Only a completed protocol response can identify a handshake-era server.
-		// A startup/network timeout does not establish protocol support.
-		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-			return nil, err
-		}
-		c.setProtocol(LatestHandshakeVersion)
 	}
-	if handshakeVersion(options.ProtocolVersion) {
-		c.setProtocol(options.ProtocolVersion)
+	err := c.discover(handshakeCtx)
+	if err != nil && options.ProtocolVersion == "auto" && config.Command != "" && handshakeCtx.Err() == nil {
+		_ = c.Close()
+		options.ProtocolVersion = ModernProtocolVersion
+		return connect(ctx, lifetime, config, cwd, options)
 	}
-	if config.Transport == "sse" && options.ProtocolVersion == ModernProtocolVersion {
-		return nil, errors.New("modern MCP does not use legacy HTTP+SSE transport")
-	}
-	var initialized struct {
-		Protocol     string         `json:"protocolVersion"`
-		Capabilities map[string]any `json:"capabilities"`
-	}
-	if err := c.call(handshakeCtx, "initialize", map[string]any{"protocolVersion": c.ProtocolVersion(), "capabilities": map[string]any{}, "clientInfo": map[string]string{"name": "gcode", "version": "0.1.0"}}, &initialized); err != nil {
-		return nil, err
-	}
-	if !handshakeVersion(initialized.Protocol) {
-		return nil, errors.New("MCP server negotiated an unsupported handshake protocol version")
-	}
-	c.setProtocol(initialized.Protocol)
-	c.setCapabilities(initialized.Capabilities)
-	if err := c.notify(handshakeCtx, "notifications/initialized", map[string]any{}); err != nil {
+	if err != nil {
 		return nil, err
 	}
 	connected = true
 	return c, nil
+}
+
+func canDiscover(err error, c *Client) bool {
+	var auth *AuthRequiredError
+	if errors.As(err, &auth) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	var status *HTTPStatusError
+	if errors.As(err, &status) {
+		return status.StatusCode >= 400 && status.StatusCode < 500 && status.StatusCode != 401 && status.StatusCode != 403 && status.StatusCode != 408 && status.StatusCode != 429
+	}
+	var rpc *RPCError
+	if errors.As(err, &rpc) {
+		return true
+	}
+	select {
+	case <-c.done:
+		return c.config.Command != ""
+	default:
+		return false
+	}
+}
+
+func (c *Client) discover(ctx context.Context) error {
+	c.setProtocol(ModernProtocolVersion)
+	var discovery struct {
+		ProtocolVersions []string       `json:"supportedVersions"`
+		Capabilities     map[string]any `json:"capabilities"`
+		Instructions     string         `json:"instructions"`
+	}
+	if err := c.call(ctx, "server/discover", map[string]any{}, &discovery); err != nil {
+		return err
+	}
+	if !contains(discovery.ProtocolVersions, ModernProtocolVersion) {
+		return errors.New("MCP discovery does not offer the requested modern revision")
+	}
+	c.setCapabilities(discovery.Capabilities)
+	c.instructions = c.scrub(discovery.Instructions)
+	return nil
+}
+
+func (c *Client) initialize(ctx context.Context, protocol string) error {
+	if handshakeVersion(protocol) {
+		c.setProtocol(protocol)
+	}
+	var initialized struct {
+		Protocol     string         `json:"protocolVersion"`
+		Capabilities map[string]any `json:"capabilities"`
+		Instructions string         `json:"instructions"`
+	}
+	if err := c.call(ctx, "initialize", map[string]any{"protocolVersion": c.ProtocolVersion(), "capabilities": map[string]any{}, "clientInfo": map[string]string{"name": "gcode", "version": "0.1.0"}}, &initialized); err != nil {
+		return err
+	}
+	if !handshakeVersion(initialized.Protocol) {
+		return errors.New("MCP server negotiated an unsupported handshake protocol version")
+	}
+	c.setProtocol(initialized.Protocol)
+	c.setCapabilities(initialized.Capabilities)
+	c.instructions = c.scrub(initialized.Instructions)
+	return c.notify(ctx, "notifications/initialized", map[string]any{})
 }
 
 func handshakeVersion(version string) bool {
@@ -382,7 +387,7 @@ func (c *Client) call(ctx context.Context, method string, params any, result any
 	}
 	request := envelope{JSONRPC: "2.0", ID: c.next.Add(1), Method: method, Params: params}
 	var response envelope
-	if c.config.URL != "" && c.config.Transport != "sse" {
+	if c.config.URL != "" {
 		var err error
 		response, err = c.post(ctx, request)
 		if err != nil {
@@ -401,12 +406,7 @@ func (c *Client) call(ctx context.Context, method string, params any, result any
 		c.pending[request.ID] = reply
 		c.mu.Unlock()
 		defer func() { c.mu.Lock(); delete(c.pending, request.ID); c.mu.Unlock() }()
-		var err error
-		if c.config.Transport == "sse" {
-			_, err = c.post(ctx, request)
-		} else {
-			err = c.write(ctx, request)
-		}
+		err := c.write(ctx, request)
 		if err != nil {
 			return err
 		}
@@ -501,6 +501,15 @@ func (c *Client) read(reader io.Reader) {
 			return
 		}
 	}
+	if scanner.Err() == nil {
+		select {
+		case <-c.processDone:
+			return
+		case <-c.done:
+			return
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
 	c.fail()
 }
 func (c *Client) dispatch(data []byte) error {
@@ -553,11 +562,19 @@ func (c *Client) dispatch(data []byte) error {
 func (c *Client) fail() { c.closeOnce.Do(func() { close(c.done); c.cancel() }) }
 func (c *Client) Close() error {
 	c.shutdownOnce.Do(func() {
-		if c.config.URL != "" && c.config.Transport != "sse" && c.ProtocolVersion() != ModernProtocolVersion {
+		if c.config.URL != "" && c.ProtocolVersion() != ModernProtocolVersion {
 			c.deleteSession()
 		}
 		if c.input != nil {
 			_ = c.input.Close()
+			if c.processDone != nil {
+				// Give a stdio server time to process EOF before terminating its process tree.
+				select {
+				case <-c.processDone:
+				case <-c.done:
+				case <-time.After(500 * time.Millisecond):
+				}
+			}
 		}
 		c.fail()
 		if c.processDone != nil {

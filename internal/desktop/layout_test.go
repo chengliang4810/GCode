@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"github.com/egoist/mygo/ui"
 )
@@ -31,8 +30,8 @@ func TestFitPanels(t *testing.T) {
 }
 
 func TestFilesWorkspaceAndDockCanRenderTogether(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	a.workspace.OpenSurface("files")
 	a.files, a.right = true, true
 	a.panelOpened = [3]uint64{1, 2, 3}
@@ -81,7 +80,7 @@ func TestWorkspaceRenderedColumnOrderAndResizeRestoration(t *testing.T) {
 	for _, size := range []struct{ width, height int }{{1320, 880}, {900, 600}, {1600, 1000}} {
 		for _, mode := range []string{"light", "dark"} {
 			t.Run(fmt.Sprintf("%dx%d-%s", size.width, size.height, mode), func(t *testing.T) {
-				a := testApp(t, "default")
+				a := testApp(t)
 				a.selectSession(a.state.Sessions[0].ID)
 				a.state.Settings.Appearance.Mode = mode
 				a.state.Settings.Appearance.ThemeID = "gcode-" + mode
@@ -157,7 +156,7 @@ func captureWorkbenchAudit(t *testing.T, tt *ui.Tester, name string) {
 }
 
 func TestWorkspacePaneDragAndTakeoverLifecycle(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.selectSession(a.state.Sessions[0].ID)
 	a.workspace.OpenSurface("changes")
 	a.files = true
@@ -209,17 +208,20 @@ func TestWorkspacePaneDragAndTakeoverLifecycle(t *testing.T) {
 func TestWorkspaceOverflowEvidence(t *testing.T) {
 	for _, mode := range []string{"light", "dark"} {
 		t.Run(mode, func(t *testing.T) {
-			a := testApp(t, "default")
+			files := map[string]string{}
+			for i := range 18 {
+				files[fmt.Sprintf("src/workspace-file-%02d.go", i)] = "package workspace\n"
+			}
+			a := openProjectFiles(t, files)
 			a.selectSession(a.state.Sessions[0].ID)
 			a.state.Settings.Appearance.Mode = mode
 			a.state.Settings.Appearance.ThemeID = "gcode-" + mode
-			for i := 0; i < 18; i++ {
-				a.state.Files = append(a.state.Files, contracts.File{ID: fmt.Sprintf("audit-file-%d", i), ProjectID: a.projectID, Name: fmt.Sprintf("workspace-file-%02d.go", i), Path: fmt.Sprintf("src/workspace-file-%02d.go", i), Kind: "file", Content: "package workspace\n", Version: 1})
+			for _, file := range a.state.Files {
+				if file.Kind == "file" {
+					a.workspace.OpenFile(file.ID)
+				}
 			}
-			a.workspace.Update(a.state)
-			for i := 0; i < 18; i++ {
-				a.workspace.OpenFile(fmt.Sprintf("audit-file-%d", i))
-			}
+			a.right = true
 			a.files = true
 			tt := ui.NewTester(a.View, 1320, 880)
 			// The tools surface spans the full window height and the tab
@@ -240,7 +242,7 @@ func TestWorkspacePanelCombinationMatrix(t *testing.T) {
 	for _, viewport := range []int{900, 1320, 1600} {
 		for mask := 0; mask < 8; mask++ {
 			t.Run(fmt.Sprintf("width-%d-panels-%03b", viewport, mask), func(t *testing.T) {
-				a := testApp(t, "default")
+				a := testApp(t)
 				a.selectSession(a.state.Sessions[0].ID)
 				a.workspace.OpenSurface("changes")
 				a.sidebar, a.right, a.files = mask&1 != 0, mask&2 != 0, mask&4 != 0
@@ -266,7 +268,7 @@ func TestWorkspacePanelCombinationMatrix(t *testing.T) {
 }
 
 func TestFitHiddenPanelTogglePromotesRatherThanCloses(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.selectSession(a.state.Sessions[0].ID)
 	a.workspace.OpenSurface("changes")
 	a.files = true
@@ -296,28 +298,30 @@ func TestFitHiddenPanelTogglePromotesRatherThanCloses(t *testing.T) {
 }
 
 func TestConversationSwitchRestoresOwnedWorkspaceAndTakeover(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	otherID := addDesktopSession(t, a, addDesktopProject(t, a), "Other conversation")
+	a.selectSession(firstID)
 	a.workspace.OpenSurface("history")
 	a.rightExpanded = true
 	firstOrder := a.panelOpened
-	a.selectSession("chat-6")
+	a.selectSession(otherID)
 	if a.workspace.TabCount() != 0 || a.rightExpanded {
 		t.Fatal("first conversation's workspace/takeover leaked into second")
 	}
 	a.workspace.OpenSurface("changes")
-	a.selectSession("chat-0")
+	a.selectSession(firstID)
 	if a.workspace.TabCount() != 1 || a.workspace.ActiveKind() != "history" || !a.rightExpanded || a.panelOpened != firstOrder {
 		t.Fatal("first conversation's workspace/takeover did not restore")
 	}
-	a.selectSession("chat-6")
+	a.selectSession(otherID)
 	if a.workspace.ActiveKind() != "changes" || a.rightExpanded {
 		t.Fatal("second conversation's workspace did not restore independently")
 	}
 }
 
 func TestSidebarDragPersistsLogicalWidth(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	tt := ui.NewTester(a.View, 1320, 880)
 	divider, ok := tt.Find("Divider")
 	if !ok {

@@ -13,6 +13,7 @@ import (
 )
 
 type newConversationDraft struct {
+	planMode           bool
 	position           conversationNavigation
 	projectID          string
 	swipeReturnSession string
@@ -96,7 +97,7 @@ func (a *app) sendDraft() {
 	}
 	request := contracts.SendRequest{
 		RequestID: "mobile:" + rand.Text(), ProjectID: draft.projectID, Checkout: checkout,
-		Text: text, ModelID: modelID, ReasoningLevel: draft.reasoningLevel,
+		PlanMode: draft.planMode, Text: text, ModelID: modelID, ReasoningLevel: draft.reasoningLevel,
 		Attachments: append([]contracts.Attachment(nil), position.attachments...),
 	}
 	if previous := draft.pending; previous != nil && sameDraftSend(*previous, request) {
@@ -153,7 +154,7 @@ func (a *app) sendDraft() {
 }
 
 func sameDraftSend(a, b contracts.SendRequest) bool {
-	if a.Text != b.Text || a.ModelID != b.ModelID || a.ReasoningLevel != b.ReasoningLevel || a.ProjectID != b.ProjectID || len(a.Attachments) != len(b.Attachments) {
+	if a.PlanMode != b.PlanMode || a.Text != b.Text || a.ModelID != b.ModelID || a.ReasoningLevel != b.ReasoningLevel || a.ProjectID != b.ProjectID || len(a.Attachments) != len(b.Attachments) {
 		return false
 	}
 	if (a.Checkout == nil) != (b.Checkout == nil) || a.Checkout != nil && *a.Checkout != *b.Checkout {

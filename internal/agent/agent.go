@@ -59,27 +59,11 @@ type Options struct {
 	Tools         []Tool
 	ToolAllowed   func(string) bool
 	// Record commits complete execution messages before the next effect.
-	Record func(model.Message) error
-	// ResumeCalls contains only saved calls without a recorded result.
-	ResumeCalls    []model.Call
-	ResumeFinal    bool
-	ResumeTurn     bool
-	BeforeTool     func(context.Context, model.Call) (context.Context, func(), error)
-	ValidateTool   func(context.Context, model.Call, json.RawMessage) error
-	Checkpointing  func() bool
+	Record         func(model.Message) error
 	ReplaceContext func([]model.Message) error
 	Emit           func(Event) error
-	// Pending drains steering at step boundaries, and follow-ups only at idle.
-	Pending func(idle bool) []model.Message
-	// BeforeStep (idle after a final answer) and Idle control execution without
-	// introducing application state or goal semantics into the Agent loop.
-	BeforeStep func(context.Context, bool) (bool, error)
-	Idle       func(context.Context, model.Request) ([]model.Message, error)
-	// IdleAfterTools lets the owner reconsider work at a completed tool batch.
-	IdleAfterTools func() bool
-	// GoalInputID scopes a goal worker's checklist to its original input.
-	// The goal runtime owns that worker's idle continuation decisions.
-	GoalInputID string
+	Pending        func() ([]model.Message, error)
+	Idle           func(context.Context, model.Request) ([]model.Message, error)
 	// Hook runs user-configured lifecycle policies outside the model protocol.
 	Hook             func(context.Context, HookInput) (HookResult, error)
 	HookSource       string
@@ -138,11 +122,11 @@ func Run(ctx context.Context, options Options) (runErr error) {
 		return options.Hook(ctx, input)
 	}
 	initialHooks := []HookInput{}
-	if !options.SkipSessionStart && !options.ResumeTurn {
+	if !options.SkipSessionStart {
 		initialHooks = append(initialHooks, HookInput{Event: contracts.HookSessionStart, Source: options.HookSource})
 	}
 	initialUserIndex := -1
-	if len(request.History) > 0 && !options.ResumeTurn {
+	if len(request.History) > 0 {
 		last := request.History[len(request.History)-1]
 		if last.UserInput {
 			initialUserIndex = len(request.History) - 1
@@ -188,6 +172,12 @@ func Run(ctx context.Context, options Options) (runErr error) {
 			}
 		}
 	}
+	pendingInputs := func() ([]model.Message, error) {
+		if options.Pending == nil {
+			return nil, nil
+		}
+		return options.Pending()
+	}
 	recordPending := func(messages []model.Message) error {
 		var admissionErr error
 		for _, message := range messages {
@@ -200,7 +190,6 @@ func Run(ctx context.Context, options Options) (runErr error) {
 					continue
 				}
 				if result.Deny {
-					admissionErr = errors.Join(admissionErr, fmt.Errorf("UserPromptSubmit hook blocked execution: %s", result.Reason))
 					continue
 				}
 				if result.Continue != nil && !*result.Continue {
@@ -234,28 +223,15 @@ func Run(ctx context.Context, options Options) (runErr error) {
 	stopContinuations := 0
 	var overflowErr error
 	triedOverflow := false
-	todoClosures := 0
-	if len(options.ResumeCalls) > 0 {
-		if err := executeTools(ctx, options, tools, options.ResumeCalls, record); err != nil {
-			return err
-		}
-	} else if options.ResumeFinal {
-		return nil
-	}
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if options.BeforeStep != nil {
-			proceed, err := options.BeforeStep(ctx, false)
-			if err != nil {
-				return err
-			}
-			if !proceed {
-				return nil
-			}
+		pending, err := pendingInputs()
+		if err != nil {
+			return err
 		}
-		if err := recordPending(options.Pending(false)); err != nil {
+		if err := recordPending(pending); err != nil {
 			return err
 		}
 		refreshTools()
@@ -321,15 +297,6 @@ func Run(ctx context.Context, options Options) (runErr error) {
 		if request.ContextChange == "" && needsCompactionBaseline(request.History) {
 			request.ContextChange = "compacted"
 		}
-		// The checklist lives in the history, not in a separate store: rebuild
-		// it each round so reminders and the stop check track real progress.
-		if _, hasTodos := tools["TodoWrite"]; hasTodos {
-			if state := todoStateForTask(request.History, options.GoalInputID); state.reminderDue() {
-				if err := record(todoMessage(state, "reminder")); err != nil {
-					return err
-				}
-			}
-		}
 		startEvent := "message.start"
 		if overflowErr != nil {
 			startEvent = "message.retry"
@@ -353,7 +320,6 @@ func Run(ctx context.Context, options Options) (runErr error) {
 		if result.ContextModelKey != "" {
 			limits.ModelKey = result.ContextModelKey
 		}
-		result.Message.GoalInputID = options.GoalInputID
 		result.Message.ContextUsage = &model.ContextUsage{
 			Known: result.Usage.Known, InputTokens: result.Usage.Input, OutputTokens: result.Usage.Output,
 			HistoryLength: len(request.History), ModelKey: limits.ModelKey, PromptHash: promptHash(request),
@@ -380,16 +346,10 @@ func Run(ctx context.Context, options Options) (runErr error) {
 			}
 		}
 		if len(result.Message.Calls) == 0 {
-			if options.BeforeStep != nil {
-				proceed, err := options.BeforeStep(ctx, true)
-				if err != nil {
-					return err
-				}
-				if !proceed {
-					return nil
-				}
+			pending, err := pendingInputs()
+			if err != nil {
+				return err
 			}
-			pending := options.Pending(true)
 			if len(pending) > 0 {
 				if err := recordPending(pending); err != nil {
 					return err
@@ -437,18 +397,7 @@ func Run(ctx context.Context, options Options) (runErr error) {
 				}
 			}
 			if len(pending) == 0 {
-				// A stop with unfinished todos and no resolution continues the
-				// run once more: finish the work or record a resolution. After
-				// the bound, a model that keeps ignoring the reminder stops.
-				if _, hasTodos := tools["TodoWrite"]; options.GoalInputID == "" && hasTodos && todoClosures < TodoClosureLimit {
-					if state := todoStateForTask(request.History, ""); state.unfinished() && state.Current.Resolution == nil {
-						if err := record(todoMessage(state, "closure")); err != nil {
-							return err
-						}
-						todoClosures++
-						continue
-					}
-				}
+
 				return nil
 			}
 			if err := recordPending(pending); err != nil {
@@ -459,16 +408,7 @@ func Run(ctx context.Context, options Options) (runErr error) {
 		if err := executeTools(ctx, options, tools, result.Message.Calls, record); err != nil {
 			return err
 		}
-		if options.IdleAfterTools != nil && options.IdleAfterTools() && options.Idle != nil {
-			pending, err := options.Idle(ctx, request)
-			if err != nil || len(pending) == 0 {
-				return err
-			}
-			if err := recordPending(pending); err != nil {
-				return err
-			}
-		}
-		todoClosures = 0
+
 	}
 }
 

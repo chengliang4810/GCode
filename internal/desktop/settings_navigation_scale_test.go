@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"testing"
 
@@ -15,7 +16,7 @@ func TestSettingsNavigationLabelsStayInRowsWhenScaled(t *testing.T) {
 	for _, fontSize := range []float32{14, 28} {
 		for _, height := range []int{600, 1100} {
 			t.Run(fmt.Sprintf("%g/%d", fontSize, height), func(t *testing.T) {
-				a := testApp(t, "default")
+				a := testApp(t)
 				var sections []string
 				var width float32
 				var lineHeight float32
@@ -91,27 +92,19 @@ func TestSettingsNavigationLabelsStayInRowsWhenScaled(t *testing.T) {
 	}
 }
 
-func TestSettingsNavigationMovesAutoMemoryToMemory(t *testing.T) {
+func TestSettingsNavigationUsesGlobalInstructions(t *testing.T) {
 	for _, dark := range []bool{false, true} {
-		a := testApp(t, "default")
+		a := testApp(t)
 		a.palette = design.Palette("gcode", dark)
-		sections := a.sections()
-		for i, section := range sections {
-			if section == "Personalization" && (i == 0 || sections[i-1] != "Memory") {
-				t.Fatal("Memory must appear directly above Personalization")
-			}
+		if sections := a.sections(); slices.Contains(sections, "Memory") || !slices.Contains(sections, "Personalization") {
+			t.Fatalf("unexpected settings sections: %v", sections)
 		}
-		a.section = "Memory"
+		a.selectSettingsSection("Personalization")
 		tt := ui.NewTester(func() {
 			c := ui.Current()
 			c.SetTheme(a.palette.UI())
 			a.settingsView()
 		}, 480, 640)
-		if !tt.HasText("Auto memory") || tt.HasText("Global instructions") {
-			t.Fatal("Memory page did not show only the memory setting")
-		}
-		a.selectSettingsSection("Personalization")
-		tt.Frame()
 		if tt.HasText("Auto memory") || !tt.HasText("Global instructions") {
 			t.Fatal("Personalization should show global instructions without the memory setting")
 		}

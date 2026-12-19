@@ -32,9 +32,12 @@ func activeAndInactive(region *workspaceRegion, leaves []worklayout.Leaf) (workl
 // the composer and the header stay clear of the seam, and the leaf that does not
 // hold the focus shows its conversation's newest words instead of a lone glyph.
 func TestSplitLeavesRenderTheirOwnContent(t *testing.T) {
-	a, tt, leaves := splitTestApp(t)
-	a.state.Messages["chat-1"] = append(a.state.Messages["chat-1"], contracts.Message{
-		ID: "active-leaf-row", SessionID: "chat-1", Role: "assistant", TurnID: "active-leaf",
+	a := testApp(t)
+	sendDesktopMessage(t, a, a.state.Sessions[0].ID, "Inactive conversation")
+	a, tt, leaves := splitApp(t, a)
+	secondID := a.state.Sessions[1].ID
+	a.state.Messages[secondID] = append(a.state.Messages[secondID], contracts.Message{
+		ID: "active-leaf-row", SessionID: secondID, Role: "assistant", TurnID: "active-leaf",
 		Blocks: []contracts.Block{{ID: "active-leaf-text", Kind: "text", Text: "ACTIVE LEAF ROW TEXT"}},
 	})
 	a.state.Revision++
@@ -229,14 +232,15 @@ func TestEachLeafLaysOutAtItsOwnWidth(t *testing.T) {
 // A wide table stays inside the leaf that holds it: the leaf's own width, not the
 // conversation column's, decides how far a block may expand.
 func TestSplitLeafTableStaysInsideItsLeaf(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	secondID := a.state.Sessions[1].ID
 	a.sidebar, a.right, a.files = false, false, false
 	tt := ui.NewTester(a.View, 1200, 880)
 	tt.Frame()
-	a.selectSession("chat-0")
-	a.openSessionBeside("chat-1")
-	a.state.Messages["chat-1"] = append(a.state.Messages["chat-1"], contracts.Message{
-		ID: "wide-table", SessionID: "chat-1", Role: "assistant", TurnID: "wide-table",
+	a.selectSession(a.state.Sessions[0].ID)
+	a.openSessionBeside(secondID)
+	a.state.Messages[secondID] = append(a.state.Messages[secondID], contracts.Message{
+		ID: "wide-table", SessionID: secondID, Role: "assistant", TurnID: "wide-table",
 		Blocks: []contracts.Block{{ID: "wide-table-block", Kind: "text", Text: "| A | B | C | D | E |\n|---|---|---|---|---|\n| wide-cell-abcdefghijklmnopqrstuvwxyz | second | third | fourth | fifth |\n"}},
 	})
 	a.state.Revision++

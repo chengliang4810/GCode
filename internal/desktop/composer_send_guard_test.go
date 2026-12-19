@@ -12,8 +12,8 @@ import (
 func TestSendGuardBlockReasons(t *testing.T) {
 	blocked := func(t *testing.T, mutate func(a *App)) string {
 		t.Helper()
-		a := testApp(t, "default")
-		a.selectSession("chat-0")
+		a := testApp(t)
+		a.selectSession(a.state.Sessions[0].ID)
 		a.draft = "Fix the failing test"
 		mutate(a)
 		return a.sendBlockReason()
@@ -86,8 +86,8 @@ func TestSendGuardBlockReasons(t *testing.T) {
 // Enter on a refused send keeps the draft, says why under the pill, and sends
 // once the reason is gone.
 func TestSendGuardEnterKeepsDraftAndShowsHint(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	model := a.modelID
 	if model == "" {
 		t.Fatal("the fixture has no model to restore")
@@ -130,8 +130,8 @@ func TestSendGuardEnterKeepsDraftAndShowsHint(t *testing.T) {
 
 // Escape stops a running response and does nothing while the session is idle.
 func TestSendGuardEscapeOnlyStopsWhileRunning(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	a.state.Settings.General.StopWithEscape = true
 	recorder := &recordingService{Service: a.service}
 	a.service = recorder
@@ -189,8 +189,8 @@ func TestSendGuardModEnterAcceptedPerPlatform(t *testing.T) {
 
 // The send key follows the same rule on the platform it runs on.
 func TestSendGuardModEnterSendsOnThisPlatform(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	a.state.Settings.General.SendBehavior = "modEnter"
 	recorder := &sendRecordingService{Service: a.service}
 	a.service = recorder

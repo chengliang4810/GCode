@@ -54,7 +54,7 @@ func (a *app) projectHistory(sessionID string) historyProjection {
 		footer.working = status
 	}
 	if footer.notice != "" || footer.working.Phase != "" || footer.editTarget.messageID != "" ||
-		a.link.retryableConversationRun(sessionID) != "" || len(a.link.childConversations(sessionID)) != 0 {
+		len(a.link.childConversations(sessionID)) != 0 {
 		items = append(items, footer)
 	}
 	return historyProjection{history: history, items: items}

@@ -13,7 +13,7 @@ import (
 func TestProjectSelectSearchKeyboardAndFixedActions(t *testing.T) {
 	for _, appearance := range []string{"light", "dark"} {
 		t.Run(appearance, func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
 			a.newConversation()
 			a.state.Projects = nil
 			for i := range 18 {
@@ -117,7 +117,7 @@ func TestProjectSelectSearchKeyboardAndFixedActions(t *testing.T) {
 }
 
 func TestProjectSelectEmptyState(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.newConversation()
 	a.state.Projects = nil
 	a.projectID = ""
@@ -152,7 +152,7 @@ func TestProjectSelectPlacementAndHoverStates(t *testing.T) {
 		{name: "flip only when near top", x: 100, y: 30, below: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
 			a.newConversation()
 			a.projectID = a.state.Projects[0].ID
 			tt := ui.NewTester(func() {

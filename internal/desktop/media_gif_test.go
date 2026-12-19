@@ -36,7 +36,7 @@ func TestImagePreviewGIFPlayback(t *testing.T) {
 			name = "dark"
 		}
 		t.Run(name, func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
 			a.palette = design.Palette("gcode-"+name, dark)
 			a.state.Settings.Appearance.ReduceMotion = false
 			a.state.Settings.Appearance.MotionPreference = "off"

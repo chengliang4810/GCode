@@ -34,14 +34,18 @@ func chatPaneFrame(a *App, width float32) paneFrame {
 // the leaf IDs in window order.
 func splitTestApp(t *testing.T) (*App, *ui.Tester, []worklayout.Leaf) {
 	t.Helper()
-	a := testApp(t, "default")
+	return splitApp(t, testApp(t))
+}
+func splitApp(t *testing.T, a *App) (*App, *ui.Tester, []worklayout.Leaf) {
+	t.Helper()
+	secondID := a.state.Sessions[1].ID
 	a.sidebar = false
 	// The region resolves a split against the window it has drawn, so the frame
 	// comes first.
 	tt := ui.NewTester(a.View, 1600, 880)
 	tt.Frame()
-	a.selectSession("chat-0")
-	a.openSessionBeside("chat-1")
+	a.selectSession(a.state.Sessions[0].ID)
+	a.openSessionBeside(secondID)
 	tt.Frame()
 	leaves := worklayout.Leaves(a.paneRegion().tree)
 	if len(leaves) != 2 {
@@ -55,6 +59,9 @@ func splitTestApp(t *testing.T) (*App, *ui.Tester, []worklayout.Leaf) {
 // not take.
 func TestPaneDropMatrix(t *testing.T) {
 	a, _, leaves := splitTestApp(t)
+	firstID := a.state.Sessions[0].ID
+	secondID := a.state.Sessions[1].ID
+	thirdID := addDesktopSession(t, a, a.projectID, "Third conversation")
 	first, second := leaves[0].ID, leaves[1].ID
 	for _, tc := range []struct {
 		name string
@@ -66,11 +73,11 @@ func TestPaneDropMatrix(t *testing.T) {
 		want     worklayout.IntentKind
 		disabled bool
 	}{
-		{"sidebar conversation in the middle", paneDrag{kind: worklayout.PayloadSession, session: "chat-2", label: "Third"}, worklayout.ZoneCenter, "", worklayout.IntentReference, false},
-		{"sidebar conversation on an edge", paneDrag{kind: worklayout.PayloadSession, session: "chat-2", label: "Third"}, worklayout.ZoneLeft, "", worklayout.IntentSplit, false},
-		{"open conversation on an edge", paneDrag{kind: worklayout.PayloadSession, pane: first, session: "chat-0", label: "First"}, worklayout.ZoneRight, "", worklayout.IntentMove, false},
-		{"open conversation in the middle", paneDrag{kind: worklayout.PayloadSession, pane: first, session: "chat-0", label: "First"}, worklayout.ZoneCenter, "", worklayout.IntentNone, true},
-		{"a conversation on its own leaf", paneDrag{kind: worklayout.PayloadSession, pane: first, session: "chat-0", label: "First"}, worklayout.ZoneTop, first, worklayout.IntentNone, true},
+		{"sidebar conversation in the middle", paneDrag{kind: worklayout.PayloadSession, session: thirdID, label: "Third"}, worklayout.ZoneCenter, "", worklayout.IntentReference, false},
+		{"sidebar conversation on an edge", paneDrag{kind: worklayout.PayloadSession, session: thirdID, label: "Third"}, worklayout.ZoneLeft, "", worklayout.IntentSplit, false},
+		{"open conversation on an edge", paneDrag{kind: worklayout.PayloadSession, pane: first, session: firstID, label: "First"}, worklayout.ZoneRight, "", worklayout.IntentMove, false},
+		{"open conversation in the middle", paneDrag{kind: worklayout.PayloadSession, pane: first, session: firstID, label: "First"}, worklayout.ZoneCenter, "", worklayout.IntentNone, true},
+		{"a conversation on its own leaf", paneDrag{kind: worklayout.PayloadSession, pane: first, session: firstID, label: "First"}, worklayout.ZoneTop, first, worklayout.IntentNone, true},
 		{"file in the middle", paneDrag{kind: worklayout.PayloadFile, path: "internal/app.go", label: "internal/app.go"}, worklayout.ZoneCenter, "", worklayout.IntentReference, false},
 		{"file on an edge", paneDrag{kind: worklayout.PayloadFile, path: "internal/app.go", label: "internal/app.go"}, worklayout.ZoneBottom, "", worklayout.IntentNone, true},
 		// The target is one half of a 1600 point column: 400 points cannot hold
@@ -80,9 +87,9 @@ func TestPaneDropMatrix(t *testing.T) {
 		{"terminal in the middle", terminalPaneDrag("terminal-1", "Terminal"), worklayout.ZoneCenter, "", worklayout.IntentNone, true},
 		{"workspace tab on an edge", workspacePaneDrag(workbench.TabRef{Kind: "files", ID: "files"}, "Files"), worklayout.ZoneLeft, "", worklayout.IntentSplit, false},
 		{"workspace tab in the middle", workspacePaneDrag(workbench.TabRef{Kind: "files", ID: "files"}, "Files"), worklayout.ZoneCenter, "", worklayout.IntentNone, true},
-		{"message in the middle", paneDrag{kind: worklayout.PayloadMessage, session: "chat-1"}, worklayout.ZoneCenter, "", worklayout.IntentReference, true},
-		{"pane header in the middle", paneDrag{kind: worklayout.PayloadPaneHeader, pane: first, session: "chat-0"}, worklayout.ZoneCenter, "", worklayout.IntentNone, true},
-		{"pane header on an edge", paneDrag{kind: worklayout.PayloadPaneHeader, pane: first, session: "chat-0"}, worklayout.ZoneLeft, "", worklayout.IntentMove, false},
+		{"message in the middle", paneDrag{kind: worklayout.PayloadMessage, session: secondID}, worklayout.ZoneCenter, "", worklayout.IntentReference, true},
+		{"pane header in the middle", paneDrag{kind: worklayout.PayloadPaneHeader, pane: first, session: firstID}, worklayout.ZoneCenter, "", worklayout.IntentNone, true},
+		{"pane header on an edge", paneDrag{kind: worklayout.PayloadPaneHeader, pane: first, session: firstID}, worklayout.ZoneLeft, "", worklayout.IntentMove, false},
 		{"file from another app", paneDrag{kind: worklayout.PayloadForeignFile, path: "/tmp/report.pdf", label: "report.pdf"}, worklayout.ZoneCenter, "", worklayout.IntentReference, true},
 		{"prompt item", paneDrag{kind: worklayout.PayloadPromptItem, label: "Compact"}, worklayout.ZoneCenter, "", worklayout.IntentReference, true},
 	} {
@@ -149,11 +156,12 @@ func TestSplitLeafHeaderAndGrip(t *testing.T) {
 // window still fits two leaves, so this is the header's priority, not the
 // region's degradation.
 func TestNarrowLeafKeepsNameAndGrip(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	secondID := a.state.Sessions[1].ID
 	tt := ui.NewTester(a.View, 1320, 700)
 	tt.Frame()
-	a.selectSession("chat-0")
-	a.openSessionBeside("chat-1")
+	a.selectSession(a.state.Sessions[0].ID)
+	a.openSessionBeside(secondID)
 	a.sidebar = false
 	tt.Frame()
 	leaves := worklayout.Leaves(a.paneRegion().tree)
@@ -230,11 +238,12 @@ func TestCloseLeafPromotesItsSibling(t *testing.T) {
 // A sidebar row whose conversation sits in a split leaf carries the split mark,
 // stays a normal row, and pressing it focuses that leaf (section 5).
 func TestSidebarRowMarksSplitLeaves(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	secondID := a.state.Sessions[1].ID
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.Frame()
-	a.selectSession("chat-0")
-	a.openSessionBeside("chat-1")
+	a.selectSession(a.state.Sessions[0].ID)
+	a.openSessionBeside(secondID)
 	tt.Frame()
 	leaves := worklayout.Leaves(a.paneRegion().tree)
 	inactive := leaves[0]
@@ -262,6 +271,8 @@ func TestSidebarRowMarksSplitLeaves(t *testing.T) {
 // moving this conversation to the next pane.
 func TestPaletteOffersPaneCommands(t *testing.T) {
 	a, tt, leaves := splitTestApp(t)
+	firstID, secondID := a.state.Sessions[0].ID, a.state.Sessions[1].ID
+	addDesktopSession(t, a, a.projectID, "Additional conversation")
 	commands := func(query string) []paletteRow {
 		a.commands.tab, a.paletteQuery = 2, query
 		rows := a.paletteRows()
@@ -314,12 +325,12 @@ func TestPaletteOffersPaneCommands(t *testing.T) {
 		t.Fatalf("move left %+v, want the active leaf beside the next one", after)
 	}
 	// The reference command inserts the same chip a center drop does.
-	a.selectSession("chat-0")
+	a.selectSession(firstID)
 	before := a.draft
-	if ok := a.runPaneCommand(nil, "pane:reference:chat-1"); !ok {
+	if ok := a.runPaneCommand(nil, "pane:reference:"+secondID); !ok {
 		t.Fatal("the reference command ran nothing")
 	}
-	ref := contracts.PromptReference{Kind: "session", ID: "chat-1", Label: ""}
+	ref := contracts.PromptReference{Kind: "session", ID: secondID, Label: ""}
 	if !promptHasReference(a.draft, ref) || a.draft == before {
 		t.Fatalf("reference command left the draft %q", a.draft)
 	}
@@ -329,10 +340,10 @@ func TestPaletteOffersPaneCommands(t *testing.T) {
 // conversation column, no header is drawn in place of the window's title bar, and
 // the composer sits where it always has (section 3's regression baseline).
 func TestLoneLeafKeepsTheSinglePaneFrame(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.Frame()
-	a.selectSession("chat-0")
+	a.selectSession(a.state.Sessions[0].ID)
 	tt.Frame()
 	leaves := worklayout.Leaves(a.paneRegion().tree)
 	if len(leaves) != 1 {

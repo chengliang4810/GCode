@@ -2,6 +2,8 @@ package desktop
 
 import (
 	"gcode/internal/contracts"
+	"gcode/internal/designsystem"
+	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -16,14 +18,9 @@ type queueRowDrag struct {
 
 // Runtime results are model inputs, not user-authored queue rows.
 func isUserQueuedMessage(queued contracts.QueuedMessage) bool {
-	return queued.Source != "subagent" && queued.Source != "hook"
+	return !queued.Internal()
 }
 
-// queueRows draws the queued messages above the composer. A row can be
-// dragged before or after another row of the same session; Send now stops the
-// live run and sends the row at once. Editing takes the row back into the
-// composer. A steering row is absent here on purpose: it is already the user's
-// message and the conversation shows it, waiting for its step boundary.
 func (a *App) composerQueueRows(sessionID string) []contracts.QueuedMessage {
 	a.transcriptUpdates().Get()
 	var rows []contracts.QueuedMessage
@@ -36,64 +33,108 @@ func (a *App) composerQueueRows(sessionID string) []contracts.QueuedMessage {
 }
 
 func (a *App) queueRows(sessionID string) {
-	real := a.state.Runtime != nil
 	ui.For(func() []contracts.QueuedMessage { return a.composerQueueRows(sessionID) },
 		func(q contracts.QueuedMessage) string { return q.ID }, func(q contracts.QueuedMessage) {
-			row := ui.Row().Style(s.Padding(6, 24), s.Gap(10), s.Align(s.Center)).Children(func() {
+			row := ui.Row().Key("queue-row:"+q.ID).Style(s.Width(s.Fill), s.Padding(6, 16), s.Gap(8), s.Align(s.Center)).Children(func() {
 				icon("queue-drag-handle", 14)
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(q.Text).Style(s.Grow(1), s.SingleLine(true), s.TextColor(a.palette.Muted))
-				if real {
-					iconButton("queue-send", tr("Send now (interrupt)")).OnClick(func() {
-						a.dispatch(contracts.Command{Kind: "queue.send", ID: q.ID})
-					})
-					iconButton("arrow-up", tr("Send as steering")).OnClick(func() {
-						a.dispatch(contracts.Command{Kind: "queue.steer", ID: q.ID})
-					})
-				}
-				iconButton("pen", tr("Edit queued message")).OnClick(func() {
-					a.draft = q.Text
-					a.syncPrompt(&a.composerControls.prompt, q.Text)
-					a.attachments = append([]contracts.Attachment(nil), q.Attachments...)
-					a.annotations = append([]contracts.Annotation(nil), q.Annotations...)
-					a.refreshStagedComposer()
-					if q.ModelID != "" {
-						a.modelID = q.ModelID
+				ui.Text(func() string {
+					for _, item := range a.composerQueueRows(sessionID) {
+						if item.ID == q.ID {
+							return queuedLabel(item)
+						}
 					}
-					if q.ReasoningLevel != "" {
-						a.reasoning = q.ReasoningLevel
-					}
-					if q.DeviceID != "" {
-						a.deviceID = q.DeviceID
-					}
-					if q.Branch != "" {
-						a.branch = q.Branch
-					}
-					if q.WorktreeID != "" {
-						a.checkout = "New worktree"
-					} else {
-						a.checkout = "Current checkout"
-					}
-					a.normalizeReasoning()
-					a.dispatch(contracts.Command{Kind: "queue.remove", ID: q.ID})
+					return ""
+				}).Style(s.Grow(1), s.SingleLine(true), s.TextColor(a.palette.Muted))
+				iconButton("arrow-up", tr("Send as steering")).Key("queue-steer:" + q.ID).OnClick(func() {
+					a.dispatch(contracts.Command{Kind: "queue.steer", ID: q.ID, SessionID: sessionID})
 				})
-				iconButton("close", tr("Remove queued message")).OnClick(func() {
-					a.dispatch(contracts.Command{Kind: "queue.remove", ID: q.ID})
+				iconButton("pen", tr("Edit queued message")).Key("queue-edit:" + q.ID).OnClick(func() {
+					for _, item := range a.composerQueueRows(sessionID) {
+						if item.ID == q.ID {
+							a.editQueueRow(item)
+							return
+						}
+					}
+				})
+				iconButton("close", tr("Remove queued message")).Key("queue-remove:" + q.ID).OnClick(func() {
+					a.dispatch(contracts.Command{Kind: "queue.remove", ID: q.ID, SessionID: sessionID})
 				})
 			})
 			a.queueDragTarget(row, q.SessionID, q.ID)
 		})
 }
 
+func queuedLabel(row contracts.QueuedMessage) string {
+	if text := strings.TrimSpace(contracts.DisplayPrompt(row.Text)); text != "" {
+		return text
+	}
+	if len(row.Attachments) > 0 {
+		return row.Attachments[0].Name
+	}
+	return ""
+}
+
+type queuedMessageEditor struct {
+	row            contracts.QueuedMessage
+	open, busy     *ui.Signal[bool]
+	draft, failure *ui.Signal[string]
+}
+
+func (a *App) editQueueRow(row contracts.QueuedMessage) {
+	state := &a.queueEditor
+	if state.busy == nil || state.busy.Peek() {
+		return
+	}
+	text := row.Text
+	for i := len(row.Annotations) - 1; i >= 0; i-- {
+		text = strings.TrimSuffix(text, "\n\n"+row.Annotations[i].Link())
+	}
+	state.row = row
+	state.draft.Set(text)
+	state.failure.Set("")
+	state.open.Set(true)
+}
+
+func (a *App) queueEditorDialog() {
+	state := &a.queueEditor
+	if state.open == nil {
+		state.open, state.busy = ui.NewSignal(false), ui.NewSignal(false)
+		state.draft, state.failure = ui.NewSignal(""), ui.NewSignal("")
+	}
+	blocked := func() bool {
+		return state.busy.Get() || strings.TrimSpace(state.draft.Get()) == "" && len(state.row.Attachments) == 0 && len(state.row.Annotations) == 0
+	}
+	save := func() {
+		if blocked() {
+			return
+		}
+		state.busy.Set(true)
+		a.dispatch(contracts.Command{Kind: "queue.edit", SessionID: state.row.SessionID, ID: state.row.ID, Name: state.draft.Peek()})
+	}
+	a.drawSettingsDialogContent("queue-editor", func() string { return a.t("Edit queued message") }, state.open, 600, state.busy.Get, state.failure.Get, func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).OnShortcut(ui.Cmd, ui.KeyS, save).Children(func() {
+			designsystem.TextAreaSignal(state.draft).Key("queue-editor-text").Label(tr("Message")).Style(s.Width(s.Fill), s.Height(160)).Disabled(state.busy.Get).AutoFocus()
+			for _, attachment := range state.row.Attachments {
+				ui.Text(attachment.Name).Style(s.MaxLines(1))
+			}
+		})
+	}, func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Spacer().Style(s.Grow(1))
+			textButton(tr("Cancel")).Key("queue-editor-cancel").Disabled(state.busy.Get).OnClick(func() { state.open.Set(false) })
+			primaryButton(tr("Save")).Key("queue-editor-save").Disabled(blocked).OnClick(save)
+		})
+	})
+}
+
 // queueDragTarget makes the whole row a drag source. Dropping it over another
 // row of the same session moves it before or after that row.
 func (a *App) queueDragTarget(row ui.Element, sessionID, id string) ui.Element {
-	real := a.state.Runtime != nil
-	row = controlReorderRow(row, queueRowDrag{SessionID: sessionID, ID: id}, !real)
+	row = controlReorderRow(row, queueRowDrag{SessionID: sessionID, ID: id}, false)
 	controlReorderTarget(row, func(value queueRowDrag) bool {
-		return real && value.SessionID == sessionID && value.ID != id
+		return value.SessionID == sessionID && value.ID != id
 	}, func(dragged queueRowDrag, after bool) {
-		a.dispatch(contracts.Command{Kind: "queue.move", Reorder: &contracts.ReorderInput{
+		a.dispatch(contracts.Command{Kind: "queue.move", SessionID: sessionID, Reorder: &contracts.ReorderInput{
 			SourceID: dragged.ID, TargetID: id, After: after,
 		}})
 	})

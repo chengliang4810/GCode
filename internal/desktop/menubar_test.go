@@ -38,7 +38,7 @@ func TestMenuBarViewsAndActions(t *testing.T) {
 	for _, language := range []string{"en", "zh-CN"} {
 		for _, dark := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s-%t", language, dark), func(t *testing.T) {
-				app, _ := settingsTestApp(t)
+				app := testApp(t)
 				app.state.Settings.General.Language = language
 				theme := "gcode-light"
 				if dark {
@@ -104,7 +104,7 @@ func TestMenuBarViewsAndActions(t *testing.T) {
 }
 
 func TestMenuBarSettingsAndIcon(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
+	app, core := settingsTestApp(t)
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(app.palette.UI())
@@ -132,7 +132,7 @@ func TestMenuBarSettingsAndIcon(t *testing.T) {
 }
 
 func TestMenuBarPreviewTracksTrayAvailability(t *testing.T) {
-	app, _ := settingsTestApp(t)
+	app := testApp(t)
 	app.state.Settings.MenuBar = true
 	tt := ui.NewTester(app.menuBarSettings, 760, 320)
 	preview := app.menuBar.previewState()
@@ -147,7 +147,7 @@ func TestMenuBarPreviewTracksTrayAvailability(t *testing.T) {
 }
 
 func TestMenuBarOpenUsageTabFollowsRefresh(t *testing.T) {
-	app, _ := settingsTestApp(t)
+	app := testApp(t)
 	app.menuBar.selection().Set("today")
 	tt := ui.NewTester(app.menuPanelView, 360, 520)
 	app.appUsage.errorText = "Usage unavailable"
@@ -169,7 +169,7 @@ func TestMenuBarOpenUsageTabFollowsRefresh(t *testing.T) {
 }
 
 func TestMenuBarStatusShowsTodayTokens(t *testing.T) {
-	app, _ := settingsTestApp(t)
+	app := testApp(t)
 	app.state.Settings.General.Language = "en"
 	now := time.Date(2026, 11, 18, 14, 0, 0, 0, time.Local)
 	if title := app.menuBarUsageTitle(now); title != "—" {
@@ -192,7 +192,7 @@ func TestMenuBarStatusShowsTodayTokens(t *testing.T) {
 func TestMenuBarUsageOmitsZeroModelGroups(t *testing.T) {
 	for _, language := range []string{"en", "zh-CN"} {
 		t.Run(language, func(t *testing.T) {
-			app, _ := settingsTestApp(t)
+			app := testApp(t)
 			app.state.Settings.General.Language = language
 			now := time.Now()
 			app.appUsage.generated = now

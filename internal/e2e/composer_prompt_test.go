@@ -11,7 +11,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/engine"
@@ -19,7 +21,22 @@ import (
 	"gcode/internal/storage"
 )
 
-// Real native UI and in-process core, with a local provider fixture only.
+func installProjectPrompts(t *testing.T, root string) {
+	t.Helper()
+	for file, body := range map[string]string{
+		"prompts/review.md":    "REVIEW $ARGUMENTS\n",
+		"skills/docs/SKILL.md": "---\nname: docs\ndescription: Inspect the project documentation\n---\nSKILL INSTRUCTIONS E2E\n",
+	} {
+		target := filepath.Join(root, file)
+		if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(target, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestDesktopLocalPromptReferences(t *testing.T) {
 	for _, appearance := range []string{"light", "dark"} {
 		t.Run(appearance, func(t *testing.T) {
@@ -43,16 +60,15 @@ func TestDesktopLocalPromptReferences(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			installProjectPrompts(t, data)
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				t.Fatal(err)
 			}
-			provider := model.Provider{ID: "prompt", Name: "Prompt fixture", Protocol: model.Chat, BaseURL: server.URL, Models: []model.Model{{ID: "test"}}}
+			provider := model.Provider{ID: "prompt", Name: "Project prompts", Protocol: model.Chat, BaseURL: server.URL, Models: []model.Model{{ID: "test"}}}
 			for _, command := range []contracts.Command{
 				{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}},
-				{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Prompt fixture"}},
-				{Kind: "resource.skill.save", Resource: &contracts.ResourceInput{Skill: &contracts.UserSkill{ID: "docs", Name: "文档", Content: "SKILL INSTRUCTIONS E2E", Enabled: true}}},
-				{Kind: "resource.command.save", Resource: &contracts.ResourceInput{Command: &contracts.UserCommand{ID: "review", Name: "review", Content: "REVIEW $ARGUMENTS", Enabled: true}}},
+				{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Project prompts"}},
 			} {
 				if err := core.Execute(context.Background(), command); err != nil {
 					_ = core.Close()
@@ -123,9 +139,6 @@ func TestDesktopLocalPromptReferences(t *testing.T) {
 			})
 			app.capture("selected-tokens")
 			app.act("send", "press", "")
-			// The same provider fixture also serves the session-naming request,
-			// so keep every body this run receives. A single unconsumed read of
-			// the first body used to hide the real prompt for the rest of the run.
 			var bodies []string
 			app.await("provider receives expanded command and selected skill", func() error {
 				for drained := false; !drained; {
@@ -140,7 +153,7 @@ func TestDesktopLocalPromptReferences(t *testing.T) {
 					return fmt.Errorf("provider has not received the message")
 				}
 				for _, body := range bodies {
-					if strings.Contains(body, "REVIEW") && strings.Contains(body, "SKILL INSTRUCTIONS E2E") && !strings.Contains(body, "gcode://") {
+					if strings.Contains(body, "REVIEW") && strings.Contains(body, "SKILL.md") && !strings.Contains(body, "SKILL INSTRUCTIONS E2E") && !strings.Contains(body, "gcode://") {
 						return nil
 					}
 				}
@@ -148,7 +161,7 @@ func TestDesktopLocalPromptReferences(t *testing.T) {
 			})
 			var acceptedID string
 			app.await("canonical reference persisted in completed conversation", func() error {
-				snapshot, err := readFixtureSnapshot(data)
+				snapshot, err := readCommittedSnapshot(data)
 				if err != nil {
 					return err
 				}
@@ -176,7 +189,7 @@ func TestDesktopLocalPromptReferences(t *testing.T) {
 					return err
 				}
 				for _, node := range tree.Nodes {
-					if strings.Contains(node.Label, "请检查") && strings.Contains(node.Label, "文档") {
+					if strings.Contains(node.Label, "请检查") && strings.Contains(node.Label, "docs") {
 						return nil
 					}
 				}
@@ -247,8 +260,6 @@ func (app *nativeApp) assertPromptAbove() {
 	})
 }
 
-// The goal and todo display state is a persisted fixture. This verifies native
-// overlay geometry and input routing, not goal execution or a provider.
 func TestDesktopPromptPickerOverGoalTodos(t *testing.T) {
 	for _, appearance := range []string{"light", "dark"} {
 		t.Run(appearance, func(t *testing.T) {
@@ -261,55 +272,58 @@ func TestDesktopPromptPickerOverGoalTodos(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
-			if err != nil {
+			dir := filepath.Join(data, "prompts")
+			if err := os.MkdirAll(dir, 0700); err != nil {
 				t.Fatal(err)
 			}
-			ctx := context.Background()
-			if err := core.Execute(ctx, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Overlay fixture"}}); err != nil {
-				t.Fatal(err)
-			}
-			snapshot, _ := core.Snapshot(ctx)
-			if err := core.Execute(ctx, contracts.Command{Kind: "session.create", ProjectID: snapshot.Projects[0].ID, Name: "Goal and todos"}); err != nil {
-				t.Fatal(err)
-			}
-			snapshot, err = core.Snapshot(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := core.Close(); err != nil {
-				t.Fatal(err)
-			}
-			// This case tests overlay geometry, not command editing. Seed its
-			// display catalog once while the private host is stopped, avoiding
-			// concurrent catalog reads during repeated Windows file replacement.
-			catalog := struct {
-				Commands []contracts.UserCommand `json:"commands"`
-			}{}
 			for i := range 20 {
-				id := fmt.Sprintf("command-%02d", i)
-				catalog.Commands = append(catalog.Commands, contracts.UserCommand{ID: id, Name: id, Content: "Unused overlay fixture", Enabled: true})
+				path := filepath.Join(dir, fmt.Sprintf("command-%02d.md", i))
+				if err := os.WriteFile(path, []byte("Inspect $ARGUMENTS\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
 			}
-			if err := storage.WriteJSON(filepath.Join(data, "user-resources.json"), catalog); err != nil {
+			var sent atomic.Bool
+			progressed := make(chan struct{}, 1)
+			release := make(chan struct{})
+			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				w.Header().Set("Content-Type", "text/event-stream")
+				if !sent.Swap(true) {
+					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"overlay-plan\",\"function\":{\"name\":\"update_plan\",\"arguments\":\"{\\\"plan\\\":[{\\\"step\\\":\\\"Inspect controls\\\",\\\"status\\\":\\\"in_progress\\\"},{\\\"step\\\":\\\"Inspect overlap\\\",\\\"status\\\":\\\"pending\\\"}]}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n")
+					return
+				}
+				select {
+				case progressed <- struct{}{}:
+				default:
+				}
+				select {
+				case <-release:
+				case <-r.Context().Done():
+				}
+			}))
+			t.Cleanup(func() { close(release); provider.Close() })
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
+			if err != nil {
 				t.Fatal(err)
 			}
-			// Goal.set starts a model run. This geometry fixture instead edits
-			// only its stopped host's display record and commits its checksum.
-			session := snapshot.Sessions[0]
-			editFixtureConversation(t, data, session.ID, func(saved *contracts.Session, messages *[]contracts.Message) {
-				saved.Goal = &contracts.SessionGoal{
-					ID: "overlay-goal", Status: contracts.GoalPaused, Iteration: 1,
-					Objective: "Keep the command picker above the composer.\nCover the existing goal details.\nCover the existing todo list.",
-					Reason:    "Goal details behind the picker.\nThis content must be occluded.\nThe picker must not move it.",
-				}
-				session.Goal = saved.Goal
-				*messages = []contracts.Message{{
-					ID: "overlay-todos", SessionID: session.ID, Role: "assistant",
-					Blocks: []contracts.Block{{ID: "todo-block", Kind: "todos", Todos: []contracts.Todo{
-						{Text: "Todo behind popup 1", Status: "pending"}, {Text: "Todo behind popup 2", Status: "pending"},
-					}}},
-				}}
-			})
+			t.Cleanup(func() { _ = core.Close() })
+			configureChat(t, core, provider.URL)
+			execute(t, core, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Overlay"}})
+			project := snapshot(t, core).Projects[0]
+			execute(t, core, contracts.Command{Kind: "session.create", ProjectID: project.ID, Name: "Goal and progress"})
+			session := snapshot(t, core).Sessions[0]
+			execute(t, core, contracts.Command{Kind: "goal.set", SessionID: session.ID, Goal: &contracts.GoalInput{Objective: "Keep the command picker above the composer.\nCover the existing goal details.\nCover the existing task list."}})
+			select {
+			case <-progressed:
+			case <-time.After(stateTimeout):
+				t.Fatal("progress update did not reach the model")
+			}
+			goal := snapshot(t, core, session.ID).Sessions[0].Goal
+			if goal == nil {
+				t.Fatal("no active goal")
+			}
+			execute(t, core, contracts.Command{Kind: "goal.pause", SessionID: session.ID, ID: goal.ID})
+			closeProfile(t, core)
 			app := startApp(t, binary, artifacts, "overlay", data, "--local", "--appearance", appearance, "--width", "900", "--height", "600")
 			app.act("back-to-conversations", "press", "")
 			app.act("sidebar-session:"+session.ID, "press", "")

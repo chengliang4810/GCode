@@ -94,43 +94,17 @@ func (a *composerController) modelNoAgents() bool {
 	return true
 }
 
-func (a *composerController) modelTarget() string {
-	if a.side != nil {
-		if target := a.currentSession().DeviceID; target != "" {
-			return target
-		}
-	} else if a.deviceID != "" {
-		return a.deviceID
-	}
-	for _, device := range a.state.Devices {
-		if device.Current {
-			return device.ID
-		}
-	}
-	return "local"
-}
-
-func (a *composerController) modelProviderDetails(id string) contracts.ProviderDetails {
-	target := a.modelTarget()
-	for _, provider := range a.state.Integrations.Providers {
-		if provider.TargetID == target && provider.ProviderID == id {
-			return provider
-		}
-	}
-	return contracts.ProviderDetails{}
-}
-
 func (a *composerController) modelProviderAvailable(id string) bool {
-	provider := a.modelProviderDetails(id)
-	return provider.Installed && provider.Enabled
+	for _, p := range a.state.Providers {
+		if p.ID == id {
+			return p.Enabled
+		}
+	}
+	return false
 }
 
 func (a *composerController) modelProviderOffered(provider contracts.Provider) bool {
-	if a.picker != nil {
-		return true
-	}
-	details := a.modelProviderDetails(provider.ID)
-	return details.Installed && (details.Enabled || a.sessionID != "" && provider.ID == a.selectedModel().ProviderID)
+	return a.picker != nil || provider.Enabled || (a.sessionID != "" && provider.ID == a.selectedModel().ProviderID)
 }
 
 func (a *composerController) restoreModelSelection() {

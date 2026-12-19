@@ -67,3 +67,34 @@ func MessageText(message Message) string {
 	}
 	return strings.Join(parts, "\n\n")
 }
+
+func RetryableRunID(state Snapshot, sessionID string) string {
+	if sessionID == "" {
+		return ""
+	}
+	i := slices.IndexFunc(state.Sessions, func(session Session) bool { return session.ID == sessionID })
+	if i < 0 {
+		return ""
+	}
+	session := state.Sessions[i]
+	if session.ManagedExecution() || session.Archived || session.Status == Working || session.Status == AwaitingInput {
+		return ""
+	}
+	var latest Run
+	for _, run := range state.Runs {
+		if run.SessionID != sessionID {
+			continue
+		}
+		switch run.Status {
+		case RunStatusRunning, RunStatusStopping:
+			return ""
+		}
+		if latest.ID == "" || !run.StartedAt.Before(latest.StartedAt) {
+			latest = run
+		}
+	}
+	if latest.Status == RunStatusFailed || latest.Status == RunStatusInterrupted {
+		return latest.ID
+	}
+	return ""
+}

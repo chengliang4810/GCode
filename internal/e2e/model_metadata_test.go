@@ -36,7 +36,7 @@ func TestDesktopLocalSmartModelConfiguration(t *testing.T) {
 			if err := storage.WriteJSON(catalogPath, catalog); err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -120,20 +120,14 @@ func TestDesktopLocalSmartModelConfiguration(t *testing.T) {
 			app.act("model-input:image", "press", "")
 			app.act("save-model", "press", "")
 			app.await("smart form preserves manual selections in the host", func() error {
-				payload, err := os.ReadFile(filepath.Join(data, "engine.json"))
+				providers, err := readSavedProviders(data)
 				if err != nil {
 					return err
 				}
-				var disk struct {
-					Providers []model.Provider `json:"providers"`
-				}
-				if err := json.Unmarshal(payload, &disk); err != nil {
-					return err
-				}
-				if len(disk.Providers) != 1 || len(disk.Providers[0].Models) != 1 {
+				if len(providers) != 1 || len(providers[0].Models) != 1 {
 					return fmt.Errorf("model not saved")
 				}
-				saved := disk.Providers[0].Models[0]
+				saved := providers[0].Models[0]
 				if saved.ID != "deepseek-v4.1-flash" || saved.ContextWindow != 234567 || saved.MaxOutput != 12800 ||
 					!slices.Contains(saved.InputTypes, "image") || !slices.Equal(saved.ReasoningLevels, expected.ReasoningLevels) {
 					return fmt.Errorf("wrong saved metadata: %+v", saved)

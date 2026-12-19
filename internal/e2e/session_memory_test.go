@@ -22,7 +22,7 @@ func TestDesktopLocalLongSessionSwitch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := openExecutionFixture(t, engine.Options{Storage: store})
+	core, err := openExecutionCore(t, engine.Options{Storage: store})
 	if err != nil {
 		store.Close()
 		t.Fatal(err)
@@ -45,25 +45,25 @@ func TestDesktopLocalLongSessionSwitch(t *testing.T) {
 	if err != nil || len(state.Sessions) != 4 {
 		t.Fatalf("session setup: %v", err)
 	}
-	if err := core.Close(); err != nil {
-		t.Fatal(err)
-	}
+
 	soak := os.Getenv("GCODE_SESSION_SOAK")
 	rich := soak == "markdown" || soak == "extended"
+	lastUser := make(map[string]string)
+	configureChat(t, core, chatEndpoint(t, func(string) string { return "Stored." }))
 	for _, session := range state.Sessions {
-		editFixtureConversation(t, data, session.ID, func(_ *contracts.Session, messages *[]contracts.Message) {
-			for i := range 129 {
-				body := fmt.Sprintf("%s-%d", session.ID, i)
-				if i < 128 && rich {
-					body += strings.Repeat("\n\n## Results\n\n- **timing** and `values`\n- [reference](https://example.com)\n", 6)
-					body += "\n\n```go\n" + strings.Repeat("fmt.Println(123, \"sample code\")\n", 256) + "```\n"
-				} else if i < 128 {
-					body += strings.Repeat(" historical content", 640)
-				}
-				*messages = append(*messages, contracts.Message{ID: fmt.Sprintf("%s-%d", session.ID, i), SessionID: session.ID,
-					Role: "user", CreatedAt: time.Now(), Blocks: []contracts.Block{{Kind: "text", Text: body}}})
+		for i := range 129 {
+			body := fmt.Sprintf("%s-%d", session.ID, i)
+			if i < 128 && rich {
+				body += strings.Repeat("\n\n## Results\n\n- **timing** and `values`\n- [reference](https://example.com)\n", 6)
+				body += "\n\n```go\n" + strings.Repeat("fmt.Println(123, \"sample code\")\n", 256) + "```\n"
+			} else if i < 128 {
+				body += strings.Repeat(" historical content", 640)
 			}
-		})
+			lastUser[session.ID] = sendTurn(t, core, session.ID, "local/assistant", body)
+		}
+	}
+	if err := core.Close(); err != nil {
+		t.Fatal(err)
 	}
 	app := startApp(t, binary, artifacts, "switch", data, "--local")
 	defer app.stop()
@@ -80,7 +80,7 @@ func TestDesktopLocalLongSessionSwitch(t *testing.T) {
 	for round := range rounds {
 		for _, session := range state.Sessions {
 			app.act("sidebar-session:"+session.ID, "press", "")
-			app.waitKey("user-message-date:" + session.ID + "-128")
+			app.waitKey("user-message-date:" + lastUser[session.ID])
 		}
 		t.Logf("pid %d completed round %d", app.cmd.Process.Pid, round+1)
 	}

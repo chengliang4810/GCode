@@ -30,12 +30,13 @@ func TestDesktopLocalModelPickerLayout(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				core, err := openExecutionFixture(t, engine.Options{Storage: store})
+				core, err := openExecutionCore(t, engine.Options{Storage: store})
 				if err != nil {
 					t.Fatal(err)
 				}
+				endpoint := chatEndpoint(t, func(string) string { return "Ready." })
 				for _, id := range []string{"alpha", "beta", "gamma"} {
-					provider := model.Provider{ID: id, Name: "我的模型服务 " + id, Protocol: model.Chat, BaseURL: "http://127.0.0.1:1/v1"}
+					provider := model.Provider{ID: id, Name: "我的模型服务 " + id, Protocol: model.Chat, BaseURL: endpoint}
 					count := modelCount
 					if id == "beta" {
 						count = 1
@@ -74,17 +75,11 @@ func TestDesktopLocalModelPickerLayout(t *testing.T) {
 					t.Fatalf("seed conversation: sessions=%d err=%v", len(snapshot.Sessions), err)
 				}
 				sessionID := snapshot.Sessions[0].ID
+
+				sendTurn(t, core, sessionID, "alpha/m0", "Saved conversation for menu positioning.")
 				if err := core.Close(); err != nil {
 					t.Fatal(err)
 				}
-				// Seed display-only transcript data while this private host is stopped.
-				// An empty saved session still renders the home composer.
-				editFixtureConversation(t, data, sessionID, func(_ *contracts.Session, messages *[]contracts.Message) {
-					*messages = []contracts.Message{{
-						ID: "picker-message", SessionID: sessionID, Role: "user",
-						Blocks: []contracts.Block{{ID: "picker-block", Kind: "text", Text: "Saved conversation for menu positioning."}},
-					}}
-				})
 				language := "en"
 				if appearance == "dark" {
 					language = "zh-CN"
@@ -207,21 +202,18 @@ func TestDesktopLocalModelPickerLayout(t *testing.T) {
 				app.act("context", "setValue", "234567")
 				app.act("save-model", "press", "")
 				app.await("picker model settings saves only the requested model", func() error {
-					payload, err := os.ReadFile(filepath.Join(data, "engine.json"))
+					providers, err := readSavedProviders(data)
 					if err != nil {
 						return err
 					}
-					var disk struct {
-						Providers []model.Provider   `json:"providers"`
-						Snapshot  contracts.Snapshot `json:"snapshot"`
-					}
-					if err := json.Unmarshal(payload, &disk); err != nil {
+					settings, err := readSavedSettings(data)
+					if err != nil {
 						return err
 					}
-					if disk.Snapshot.Settings.ModelPicker.Selections["alpha"].ModelID != "alpha/m0" {
+					if settings.ModelPicker.Selections["alpha"].ModelID != "alpha/m0" {
 						return fmt.Errorf("settings click changed selected chat model")
 					}
-					for _, provider := range disk.Providers {
+					for _, provider := range providers {
 						if provider.ID == "alpha" {
 							for _, candidate := range provider.Models {
 								if candidate.ID == "m1" && candidate.ContextWindow == 234567 {
@@ -253,17 +245,11 @@ func TestDesktopLocalModelPickerLayout(t *testing.T) {
 				app.act("effort-slider", "decrement", "")
 
 				app.await("independent reasoning choice persisted", func() error {
-					payload, err := os.ReadFile(filepath.Join(data, "engine.json"))
+					settings, err := readSavedSettings(data)
 					if err != nil {
 						return err
 					}
-					var disk struct {
-						Snapshot contracts.Snapshot `json:"snapshot"`
-					}
-					if err := json.Unmarshal(payload, &disk); err != nil {
-						return err
-					}
-					if got := disk.Snapshot.Settings.ModelPicker.Selections["alpha"]; got.ModelID != "alpha/m0" || got.Reasoning != "High" {
+					if got := settings.ModelPicker.Selections["alpha"]; got.ModelID != "alpha/m0" || got.Reasoning != "High" {
 						return fmt.Errorf("persisted selection: %+v", got)
 					}
 					return nil
@@ -281,7 +267,7 @@ func TestDesktopLocalModelPickerLayout(t *testing.T) {
 				if _, err := tree.findKey("Compact model picker"); err == nil {
 					t.Fatal("removed compact picker setting remains")
 				}
-				payload, err := os.ReadFile(filepath.Join(data, "engine.json"))
+				payload, err := os.ReadFile(filepath.Join(data, "settings.json"))
 				if err != nil {
 					t.Fatal(err)
 				}

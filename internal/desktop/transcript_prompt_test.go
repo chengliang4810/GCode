@@ -19,7 +19,7 @@ import (
 )
 
 func TestTranscriptSessionLinkNavigatesToReferencedSession(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	source, target := a.state.Sessions[0].ID, a.state.Sessions[1].ID
 	a.selectSession(source)
 	ref := contracts.PromptReference{Kind: "session", ID: target, Label: "Linked chat"}
@@ -78,7 +78,7 @@ func TestPromptReferenceIconAlignsWithLabelInk(t *testing.T) {
 				{Kind: "skill", ID: "docs", Label: "文档"},
 			} {
 				t.Run(fmt.Sprintf("dark=%t/size=%.0f/%s", dark, size, ref.Kind), func(t *testing.T) {
-					a := testApp(t, "default")
+					a := testApp(t)
 					a.palette = design.Palette("gcode", dark)
 					tt := ui.NewTester(func() {
 						c := ui.Current()
@@ -140,7 +140,7 @@ func TestPromptReferenceIconAlignsWithLabelInk(t *testing.T) {
 }
 
 func TestPromptMarkdownPreservesEscapedNamesAndSurroundingText(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	name := "[文档]\\ *name* & <正文>"
 	raw := (contracts.PromptReference{Kind: "skill", ID: "docs", Label: name}).Markdown()
 	source := "**重点** " + raw + " [外链](https://example.invalid)\n\n```text\n" + raw + "\n```"
@@ -164,7 +164,7 @@ func TestPromptMarkdownPreservesEscapedNamesAndSurroundingText(t *testing.T) {
 }
 
 func TestPromptMarkdownDrawObjectsPaintNonInteractiveReferenceIcons(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.palette = design.Palette("gcode", false)
 	for _, reference := range []contracts.PromptReference{
 		{Kind: "skill", ID: "docs", Label: "文档"},

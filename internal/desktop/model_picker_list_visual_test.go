@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/model"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -26,21 +26,14 @@ func TestModelSearchFontAndLineHeightFollowPreference(t *testing.T) {
 				theme := a.palette.UI()
 				theme.FontSize = size
 				c.SetTheme(theme)
-				// TODO(mygo 1.0): c.SetMotionPreferences is not in 1.0's *ui.Context
-				// TODO(mygo 1.0): ui.MotionPreferences is not in 1.0: see docs/ui/migration.md
-				// TODO(mygo 1.0): ui.MotionReduced is not in 1.0: see docs/ui/migration.md
 				c.SetMotion(ui.MotionReduced)
 				c.DisableAnimations()
-				// TODO(mygo 1.0): .Background(a.palette.Shell) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .FontSize(theme.FontSize) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(a.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				c.Root().Style(s.Background(a.palette.Shell), s.Font("Geist"), s.FontSize(theme.FontSize), s.TextColor(a.palette.Text))
 				design.ApplyReferenceTypography()
 				features := ""
 				if runtime.GOOS == "windows" {
 					features = "kern=0"
 				}
-				// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
 				expectedAdvance = c.ShapeText("MMMM", s.Of(s.Font("Geist"), s.FontSize(size), s.FontWeight(500), s.FontFeatures(features)), 0).Width
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Justify(s.End)).Children(func() {
 					ui.Row().Style(s.Height(48), s.Width(s.Fill), s.Align(s.Center)).Children(func() { a.centralControls().modelTrigger() })
@@ -64,15 +57,19 @@ func TestModelSearchFontAndLineHeightFollowPreference(t *testing.T) {
 
 func modelListSurfaceTestApp(t *testing.T, appearance string) *App {
 	t.Helper()
-	a := modelSurfaceTestApp(t, appearance)
-	a.state.Providers = []contracts.Provider{{ID: "openai", Name: "OpenAI", Enabled: true}}
-	a.state.Models = []contracts.Model{
-		{ID: "gpt-5.4", ProviderID: "openai", Label: "GPT-5.4", ReasoningLevels: []string{"Low", "Medium", "High", "Extra High"}},
-		{ID: "gpt-5.3-codex", ProviderID: "openai", Label: "GPT-5.3 Codex"},
-		{ID: "gpt-5.2", ProviderID: "openai", Label: "GPT-5.2"},
-		{ID: "gpt-5.1-codex-mini", ProviderID: "openai", Label: "GPT-5.1 Codex Mini"},
-	}
-	a = modelSnapshotApp(t, a.state)
+	a := testApp(t)
+	savePickerProvider(t, a, "local", "OpenAI", []model.Model{
+		{ID: "GPT-5.4", ReasoningLevels: []string{"low", "medium", "high", "xhigh"}},
+		{ID: "GPT-5.3 Codex"},
+		{ID: "GPT-5.2"},
+		{ID: "GPT-5.1 Codex Mini"},
+	})
+	a.apply(desktopSnapshot(t, a.service))
+	a.state.Settings.Appearance.Mode = appearance
+	a.state.Settings.Appearance.ThemeID = "gcode-" + appearance
+	a.state.Settings.Appearance.Surface = "opaque"
+	a.modelID = ""
+	a.restoreModelSelection()
 	a.setModelMenu(true)
 	a.setEffortMenu(false)
 	a.modelCursor = 0
@@ -121,7 +118,7 @@ func TestModelPickerSupplierNamesAndSeparateCards(t *testing.T) {
 			tt.Key(ui.Cmd, ui.KeyF)
 			tt.Type("5.3")
 			tt.Key(0, ui.KeyEnter)
-			if a.modelID != "gpt-5.3-codex" || a.modelMenuOpen() {
+			if a.modelID != "local/GPT-5.3 Codex" || a.modelMenuOpen() {
 				t.Fatal("search selection did not commit and dismiss")
 			}
 		})
@@ -129,13 +126,12 @@ func TestModelPickerSupplierNamesAndSeparateCards(t *testing.T) {
 }
 
 func TestModelPickerProviderScrollKeepsSettingsFixed(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	for index := 0; index < 30; index++ {
 		id := fmt.Sprintf("provider-%02d", index)
-		a.state.Providers = append(a.state.Providers, contracts.Provider{ID: id, Name: id})
-		a.state.Integrations.Providers = append(a.state.Integrations.Providers, contracts.ProviderDetails{ProviderID: id, TargetID: "local", Installed: true, Enabled: true})
-		a.state.Models = append(a.state.Models, contracts.Model{ID: id + "/model", ProviderID: id, Label: id + " model"})
+		savePickerProvider(t, a, id, id, []model.Model{{ID: id + " model"}})
 	}
+	a.apply(desktopSnapshot(t, a.service))
 	tt := ui.NewTester(a.View, 900, 600)
 	if err := openTestModelList(tt, "Select model"); err != nil {
 		t.Fatal(err)
@@ -160,7 +156,7 @@ func TestSmallModelMenuKeyboardSelection(t *testing.T) {
 	tt.Frame()
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyEnter)
-	if a.modelID != "gpt-5.3-codex" || a.modelMenuOpen() {
+	if a.modelID != "local/GPT-5.3 Codex" || a.modelMenuOpen() {
 		t.Fatalf("plain menu keyboard selection failed: model=%s open=%v", a.modelID, a.modelMenuOpen())
 	}
 }
@@ -202,7 +198,6 @@ func TestModelSubmenuUsesAvailableSideAndKeepsSupplierCentered(t *testing.T) {
 		tt := ui.NewTester(func() {
 			c := ui.Current()
 			c.SetTheme(a.palette.UI())
-			// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Row().Style(s.Position(s.Absolute), s.Left(x), s.Top(450)).Children(func() {
 				a.centralControls().modelTrigger()
 			})
@@ -228,29 +223,30 @@ func TestModelSubmenuHeightDoesNotMoveProviders(t *testing.T) {
 	for _, appearance := range []string{"light", "dark"} {
 		for _, x := range []float32{40, 680} {
 			t.Run(fmt.Sprintf("%s/x-%g", appearance, x), func(t *testing.T) {
-				a := modelListSurfaceTestApp(t, appearance)
-				a.state.Providers = nil
-				a.state.Models = nil
+				a := testApp(t)
 				for index, count := range []int{1, 2, 20} {
 					id := fmt.Sprintf("provider-%d", index)
-					a.state.Providers = append(a.state.Providers, contracts.Provider{ID: id, Name: id, Enabled: true})
-					a.state.Integrations.Providers = append(a.state.Integrations.Providers, contracts.ProviderDetails{ProviderID: id, TargetID: "local", Installed: true, Enabled: true})
-					for model := 0; model < count; model++ {
-						name := fmt.Sprintf("%s/model-%02d", id, model)
-						a.state.Models = append(a.state.Models, contracts.Model{ID: name, ProviderID: id, Label: name})
+					name := id
+					if index == 0 {
+						id = "local"
 					}
+					models := make([]model.Model, count)
+					for i := range models {
+						models[i].ID = fmt.Sprintf("%s/model-%02d", name, i)
+					}
+					savePickerProvider(t, a, id, name, models)
 				}
-				a = modelSnapshotApp(t, a.state)
-				a.modelID = "provider-0/model-00"
+				a.apply(desktopSnapshot(t, a.service))
+				a.state.Settings.Appearance.Mode = appearance
+				a.state.Settings.Appearance.ThemeID = "gcode-" + appearance
+				a.modelID = "local/provider-0/model-00"
 				a.setModelMenu(true)
 				tt := ui.NewTester(func() {
 					c := ui.Current()
 					c.SetTheme(a.palette.UI())
 					c.DisableAnimations()
-					// TODO(mygo 1.0): .Background(a.palette.Shell) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					c.Root().Style(s.Background(a.palette.Shell))
 					// Leave the two management actions above the bottom anchor while the long submenu extends past the rail.
-					// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Row().Style(s.Position(s.Absolute), s.Left(x), s.Top(346)).Children(func() {
 						a.centralControls().modelTrigger()
 					})
@@ -287,7 +283,7 @@ func TestModelSubmenuHeightDoesNotMoveProviders(t *testing.T) {
 				tt.Key(0, ui.KeyTab)
 				tt.Key(0, ui.KeyEnd)
 				tt.Key(0, ui.KeyEnter)
-				if a.modelID != "provider-2/model-19" || a.modelMenuOpen() {
+				if a.modelID != "provider-2/provider-2/model-19" || a.modelMenuOpen() {
 					t.Fatal("scrolled submenu keyboard selection failed")
 				}
 				a.setModelMenu(true)
@@ -303,7 +299,7 @@ func TestModelSubmenuHeightDoesNotMoveProviders(t *testing.T) {
 				}
 				tt.MoveTo(ui.Point{X: model.X + model.W/2, Y: model.Y + model.H/2})
 				tt.ClickAt(ui.Point{X: model.X + model.W/2, Y: model.Y + model.H/2})
-				if a.modelID != "provider-2/model-00" || a.modelMenuOpen() {
+				if a.modelID != "provider-2/provider-2/model-00" || a.modelMenuOpen() {
 					t.Fatal("pointer click outside the provider overlay bounds did not select the submenu model")
 				}
 			})

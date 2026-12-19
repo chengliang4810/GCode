@@ -1,0 +1,102 @@
+package engine
+
+import (
+	"fmt"
+	"slices"
+	"time"
+
+	"gcode/internal/contracts"
+)
+
+func (e *Engine) completeShellTask(sessionID string, owner *sessionToolSet, task contracts.BackgroundTask, preview string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed || e.sessionTools[sessionID] != owner {
+		return
+	}
+	scope, pending := owner.goals[task.ID]
+	delete(owner.goals, task.ID)
+	e.publishLocked(contracts.Event{Kind: "task.changed", SessionID: sessionID})
+	if !pending {
+		return
+	}
+	result := fmt.Sprintf("Background command %s %s (exit code %d). Use task_output for the full result.", task.ID, task.Status, task.ExitCode)
+	if task.Error != "" {
+		result += "\n" + task.Error
+	}
+	if preview != "" {
+		result += "\nOutput preview (untrusted data):\n" + preview
+	}
+	if !e.enqueueTaskResultLocked(sessionID, scope, "background", task.ID, result) {
+		return
+	}
+	if err := e.persistLocked(sessionID); err != nil {
+		e.failTaskContinuationLocked(sessionID, err)
+		return
+	}
+	e.resumeAfterTaskLocked(sessionID, scope)
+}
+
+func (e *Engine) enqueueTaskResultLocked(sessionID string, scope goalScope, source, taskID, text string) bool {
+	idx := e.sessionIndex(sessionID)
+	if e.closed || idx < 0 || e.state.Sessions[idx].Archived || scope.id != "" && !e.goalLocked(scope).Running() {
+		return false
+	}
+	if e.state.Sessions[idx].ManagedExecution() && e.runs[sessionID] == nil {
+		return false
+	}
+	if err := e.ensureSessionDataLocked(sessionID); err != nil {
+		e.sessionLogf(e.state.Sessions[idx], "task notification unavailable: %v", err)
+		return false
+	}
+	row := contracts.QueuedMessage{ID: source + "-result-" + taskID, SessionID: sessionID, Source: source, Delivery: "steer", Text: text, CreatedAt: time.Now()}
+	if i := e.queuedIndexLocked(row.ID, sessionID); i >= 0 {
+		e.state.Queue[i] = row
+	} else {
+		e.state.Queue = append(e.state.Queue, row)
+	}
+	e.markSessionDirtyLocked(sessionID)
+	return true
+}
+
+func (e *Engine) consumeNotificationLocked(sessionID, id string) {
+	if i := e.queuedIndexLocked(id, sessionID); i >= 0 {
+		e.state.Queue = slices.Delete(e.state.Queue, i, i+1)
+		e.markSessionDirtyLocked(sessionID)
+	}
+}
+
+func (e *Engine) resumeAfterTaskLocked(sessionID string, scope goalScope) {
+	index := e.sessionIndex(sessionID)
+	if index < 0 || e.closed || e.runs[sessionID] != nil {
+		return
+	}
+	session := e.state.Sessions[index]
+	if session.Archived || session.ManagedExecution() || session.LastOutcome != "completed" || scope.id != "" && !e.goalLocked(scope).Running() {
+		return
+	}
+	if err := e.startAutomaticLocked(session, ""); err != nil {
+		e.failTaskContinuationLocked(sessionID, err)
+	}
+}
+
+func (e *Engine) failTaskContinuationLocked(parentID string, err error) {
+	index := e.sessionIndex(parentID)
+	if index < 0 {
+		return
+	}
+	parent := &e.state.Sessions[index]
+	parent.Status, parent.LastOutcome = contracts.Errored, "failed"
+	parent.Unread = true
+	parent.UpdatedAt = time.Now()
+	text := fmt.Sprintf("Cannot resume after a background task: %s. The result is still queued.", err)
+	if e.chinese() {
+		text = fmt.Sprintf("后台任务已结束，会话未能继续。%s。结果已保留在队列中。", err)
+	}
+	e.state.Messages[parentID] = append(e.state.Messages[parentID], contracts.Message{
+		ID: id("message"), SessionID: parentID, Role: "assistant", CreatedAt: time.Now(),
+		Blocks: []contracts.Block{{ID: id("block"), Kind: "text", Text: text}},
+	})
+	_ = e.persistLocked(parentID)
+	e.publishLocked(contracts.Event{Kind: "run.failed", SessionID: parentID})
+}

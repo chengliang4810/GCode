@@ -26,51 +26,19 @@ func statisticsPath(root string) string {
 	return filepath.Join(root, statisticsFile)
 }
 
-// readStatistics loads the dedicated statistics file. When it does not exist
-// yet (data written before the split), the projections embedded in engine.json
-// are used once and the next eligible full commit writes the dedicated file.
-// The boolean reports whether the statistics came from the older layout.
-func readStatistics(root string, indexData []byte) (persistedStatistics, bool, error) {
+func readStatistics(root string) (persistedStatistics, error) {
 	data, err := os.ReadFile(statisticsPath(root))
-	if err == nil {
-		var stats persistedStatistics
-		if err := json.Unmarshal(data, &stats); err != nil {
-			return stats, false, fmt.Errorf("read engine statistics: %w", err)
-		}
-		if stats.Format != engineDiskFormat {
-			return stats, false, errors.New("unsupported engine statistics format; existing data was not changed")
-		}
-		return stats, false, nil
+	if err != nil {
+		return persistedStatistics{}, err
 	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return persistedStatistics{}, false, err
-	}
-	stats, err := legacyStatistics(indexData)
-	return stats, true, err
-}
-
-func legacyStatistics(indexData []byte) (persistedStatistics, error) {
-	var legacy struct {
-		Snapshot struct {
-			Metrics          map[string]contracts.ConversationMetrics `json:"metrics"`
-			ApplicationUsage *contracts.ApplicationUsage              `json:"applicationUsage"`
-		} `json:"snapshot"`
-	}
-	if err := json.Unmarshal(indexData, &legacy); err != nil {
+	var stats persistedStatistics
+	if err := json.Unmarshal(data, &stats); err != nil {
 		return persistedStatistics{}, fmt.Errorf("read engine statistics: %w", err)
 	}
-	return persistedStatistics{
-		Format:           engineDiskFormat,
-		Metrics:          legacy.Snapshot.Metrics,
-		ApplicationUsage: legacy.Snapshot.ApplicationUsage,
-	}, nil
-}
-
-// readCommittedStatistics reads the statistics belonging to the committed
-// engine.json plus its bytes. Callers must pass the index bytes they read.
-func readCommittedStatistics(root string, indexData []byte) (persistedStatistics, error) {
-	stats, _, err := readStatistics(root, indexData)
-	return stats, err
+	if stats.Format != engineDiskFormat {
+		return persistedStatistics{}, errors.New("unsupported engine statistics format")
+	}
+	return stats, nil
 }
 
 func writeStatistics(root string, stats persistedStatistics) error {

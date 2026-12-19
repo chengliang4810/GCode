@@ -12,9 +12,10 @@ import (
 	"github.com/egoist/mygo"
 
 	"gcode/internal/contracts"
+	"gcode/internal/engine"
 	"gcode/internal/i18n"
-	"gcode/internal/mock"
 	"gcode/internal/remote"
+	"gcode/internal/storage"
 )
 
 // phoneOnRelay is a phone already connected to a host behind a relay, built the
@@ -42,7 +43,11 @@ func preparePhoneRelay(t *testing.T, wrap func(http.Handler) http.Handler) (*rel
 	testRoots = roots
 	t.Cleanup(func() { testRoots = previousRoots })
 
-	core, err := mock.New(mock.Options{})
+	hostStore, err := storage.Open(storage.Options{Home: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	core, err := engine.Open(engine.Options{Storage: hostStore})
 	if err != nil {
 		t.Fatal(err)
 	}

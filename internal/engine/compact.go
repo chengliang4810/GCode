@@ -26,7 +26,11 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 		return errors.New("stop the current run before compacting")
 	}
 	session := e.state.Sessions[index]
-	providers := model.CloneProviders(e.providers)
+	config, err := e.projectProfileLocked(session.CWD)
+	if err != nil {
+		return err
+	}
+	providers := model.CloneProviders(config.Providers)
 	target, err := concreteTarget(providers, session.ModelID, session.ReasoningLevel)
 	if err != nil {
 		return err
@@ -35,19 +39,14 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 		return err
 	}
 	history := model.CloneMessages(e.context[sessionID])
-	var goalInputID string
-	if session.Goal != nil {
-		goalInputID = session.Goal.InitialInputID
-	}
 	prompt := model.ClonePrompt(e.prompts[sessionID])
 	if len(history) < 6 {
 		return errors.New("not enough history to compact")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	run := &activeRun{id: id("run"), cancel: cancel, answers: map[string]chan []contracts.QuestionAnswer{}, compacting: true, pending: map[string]contracts.QueuedMessage{}, wake: make(chan struct{}, 1), model: target.model, providers: providers,
+	run := &activeRun{general: config.Settings.General, id: id("run"), cancel: cancel, answers: map[string]chan []contracts.QuestionAnswer{}, compacting: true, model: target.model, providers: providers,
 		selection: contracts.ModelSelection{ModelID: session.ModelID, Reasoning: session.ReasoningLevel}}
 	hookRules := contracts.CloneHookRules(e.state.Settings.Hooks)
-	configSnapshot := clonePluginConfig(e.pluginConfig)
 	profileSnapshot := contracts.CloneSubagentProfiles(e.state.Settings.Subagents)
 	root := e.storage.ConfigDirectory()
 	priorSession := e.state.Sessions[index]
@@ -77,10 +76,10 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 		defer e.wg.Done()
 		defer cancel()
 		bound := sessionModel{core: e, sessionID: session.ID, run: run}
-		resources, tools, cleanup, err := e.compactHookResources(ctx, session, root, configSnapshot, profileSnapshot)
+		resources, tools, cleanup, err := e.compactHookResources(ctx, session, root, profileSnapshot)
 		defer cleanup()
 		hookRules = append(hookRules, resources.hooks...)
-		_, invoke := e.runHookRunner(session, run, hookRules, hookRuntimeOptions{Model: bound, Tools: tools, Warnings: resources.warnings, EnvFile: resources.envFile, OnceState: onceState})
+		_, invoke := e.runHookRunner(session, run, hookRules, hookRuntimeOptions{Model: bound, Protocol: target.provider.Protocol, Tools: tools, Warnings: resources.warnings, EnvFile: resources.envFile, OnceState: onceState})
 		var compacted []model.Message
 		var startupContext []model.Message
 		if err == nil {
@@ -95,7 +94,7 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 		}
 		if err == nil {
 			request := model.Request{System: prompt.System, Tools: prompt.Tools, Effort: prompt.Effort, History: history}
-			compacted, err = agent.Compact(ctx, bound, request, goalInputID)
+			compacted, err = agent.Compact(ctx, bound, request)
 		}
 		if err == nil {
 			summary := ""
@@ -179,7 +178,6 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 				handoffErr = e.startAutomaticLocked(e.state.Sessions[index], "")
 			}
 		}
-		e.settlePendingGoalResumeLocked(sessionID, handoffErr)
 	}()
 	return nil
 }

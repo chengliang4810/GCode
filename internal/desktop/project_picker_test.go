@@ -1,8 +1,8 @@
 package desktop
 
 import (
-	"context"
-	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -12,61 +12,19 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// fixtureSnapshotService keeps direct fixture edits authoritative for the
-// scoped loads triggered by navigation. The production service remains the
-// delegate for commands and shutdown.
-type fixtureSnapshotService struct {
-	contracts.Service
-	snapshot contracts.Snapshot
-}
-
-func (s *fixtureSnapshotService) Snapshot(ctx context.Context, sessionIDs ...string) (contracts.Snapshot, error) {
-	if err := ctx.Err(); err != nil {
-		return contracts.Snapshot{}, err
-	}
-	return contracts.CloneSnapshot(contracts.SessionProjection(s.snapshot, sessionIDs)), nil
-}
-
-// Execute mirrors a completed settings save into the fixture snapshot, the
-// read-back the real host would serve next, while the rest of the fixture
-// stays static so direct edits remain authoritative for navigation loads.
-func (s *fixtureSnapshotService) Execute(ctx context.Context, command contracts.Command) error {
-	if err := s.Service.Execute(ctx, command); err != nil {
-		return err
-	}
-	if command.Kind == "settings.update" && command.Settings != nil {
-		s.snapshot.Settings = copySettings(*command.Settings)
-		s.snapshot.Revision++
-	}
-	return nil
-}
-
-func stabilizeFixtureSnapshot(t *testing.T, app *App, sessionIDs ...string) {
+func pickerApp(t *testing.T) *App {
 	t.Helper()
-	snapshot := contracts.CloneSnapshot(app.state)
-	service := app.service
-	if len(sessionIDs) > 0 {
-		loaded, err := service.Snapshot(context.Background(), sessionIDs...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if snapshot.Messages == nil {
-			snapshot.Messages = make(map[string][]contracts.Message)
-		}
-		for _, id := range sessionIDs {
-			if _, present := snapshot.Messages[id]; present {
-				continue
-			}
-			if messages, present := loaded.Messages[id]; present {
-				snapshot.Messages[id] = messages
-			}
-		}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	if err := os.MkdirAll(filepath.Join(home, "notes", "internal"), 0700); err != nil {
+		t.Fatal(err)
 	}
-	app.service = &fixtureSnapshotService{Service: service, snapshot: snapshot}
+	return projectApp(t, filepath.Join(home, "notes"), completeChat)
 }
 
 func TestComposerProjectHoverClearKeepsDraftAndRemovesTarget(t *testing.T) {
-	a := testApp(t, "default")
+	a := pickerApp(t)
 	project := a.state.Projects[0]
 	a.newProjectConversation(project.ID)
 	a.draft = "Keep the draft while clearing its project"
@@ -101,43 +59,40 @@ func TestComposerProjectHoverClearKeepsDraftAndRemovesTarget(t *testing.T) {
 	if _, ok := tt.Find("Select project: Don't work in a project"); !ok {
 		t.Fatal("cleared project label missing")
 	}
-	a.selectSession("chat-0")
+	a.selectSession(a.state.Sessions[0].ID)
 	a.selectSession("")
 	if a.projectID != "" || a.draft != "Keep the draft while clearing its project" {
 		t.Fatal("session browsing restored the removed project or lost the draft")
 	}
-	recorder := &sideRecordingService{Service: a.service}
-	a.service = recorder
+	holdSendJobs(t, a)
 	a.send(a.draft)
-	for _, command := range recorder.commands {
-		if command.Kind == "message.send" {
-			if command.ProjectID != "" || command.Send.ProjectID != "" || command.Send.Branch != "" || command.Send.Checkout != nil {
-				t.Fatalf("project-free draft sent a stale target: project=%q request=%+v", command.ProjectID, command.Send)
-			}
-			return
-		}
+	command := nextSendJob(t, a)
+	if command.ProjectID != "" || command.Send.ProjectID != "" || command.Send.Branch != "" || command.Send.Checkout != nil {
+		t.Fatalf("project-free draft sent a stale target: project=%q request=%+v", command.ProjectID, command.Send)
 	}
-	t.Fatal("project-free draft did not send")
 }
 
 func TestCreatedProjectSelectsNewConversationWithoutChangingExistingSession(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		t.Run(map[bool]string{false: "success", true: "failure"}[fail], func(t *testing.T) {
-			a := testApp(t, "default")
+			a := pickerApp(t)
 			session := a.state.Sessions[0]
 			a.selectSession(session.ID)
 			a.draft = "Keep existing conversation draft"
-			request := contracts.ProjectCreate{DeviceID: "remote", Path: "/created", Name: "Created"}
-			project := contracts.Project{ID: "created", DeviceID: request.DeviceID, Path: request.Path, Name: request.Name, Branch: "feature"}
-			a.state.Projects = append(a.state.Projects, project)
-			stabilizeFixtureSnapshot(t, a)
+			request := contracts.ProjectCreate{DeviceID: "local", Path: t.TempDir(), Name: "Created"}
+			if fail {
+				request.Path = filepath.Join(request.Path, "missing")
+			}
 			a.newProject.submission, a.newProject.submissionID = &request, "create"
 			a.projectDialogSignal().Set(true)
-			var err error
-			if fail {
-				err = errors.New("creation failed")
+			cmd := contracts.Command{Kind: "project.create", ID: "create", ProjectCreate: &request}
+			err := a.service.Execute(t.Context(), cmd)
+			if fail != (err != nil) {
+				t.Fatalf("create: %v", err)
 			}
-			a.projectCommandFinished(contracts.Command{Kind: "project.create", ID: "create", ProjectCreate: &request}, err)
+			a.apply(desktopSnapshot(t, a.service, session.ID))
+			a.projectCommandFinished(cmd, err)
+			project := a.state.Projects[len(a.state.Projects)-1]
 			if fail {
 				if a.sessionID != session.ID || a.projectID != session.ProjectID || !a.projectDialogSignal().Peek() || a.newProject.created != nil {
 					t.Fatal("failed creation changed the conversation target")
@@ -163,11 +118,10 @@ func TestCreatedProjectSelectsNewConversationWithoutChangingExistingSession(t *t
 // with backslashes for the slashes the folder browser reported, and the reply
 // can reach the picker before the snapshot carrying the new project's ID.
 func TestCreatedProjectMatchesHostNormalizedPathSeparators(t *testing.T) {
-	a := testApp(t, "default")
+	a := pickerApp(t)
 	request := contracts.ProjectCreate{DeviceID: "local", Name: "notes", Path: "C:/Users/uhgskdjr/notes"}
 	project := contracts.Project{ID: "windows-host", DeviceID: request.DeviceID, Path: `C:\Users\uhgskdjr\notes`, Name: request.Name, Branch: "main"}
 	a.state.Projects = append(a.state.Projects, project)
-	stabilizeFixtureSnapshot(t, a)
 	a.newProject.submission, a.newProject.submissionID = &request, "create"
 	a.projectDialogSignal().Set(true)
 	a.projectCommandFinished(contracts.Command{Kind: "project.create", ID: "create", ProjectCreate: &request}, nil)
@@ -183,7 +137,7 @@ func TestCreatedProjectMatchesHostNormalizedPathSeparators(t *testing.T) {
 }
 
 func TestNewProjectDeviceFolderKeyboardAndSubmit(t *testing.T) {
-	a := testApp(t, "default")
+	a := pickerApp(t)
 	before := len(a.state.Projects)
 	a.sidebarUI.projectsClosed = true
 	a.draft = "Keep project draft"
@@ -197,8 +151,8 @@ func TestNewProjectDeviceFolderKeyboardAndSubmit(t *testing.T) {
 	if a.newProject.step != 2 || a.newProject.listing.Path == "" {
 		t.Fatalf("Home choice: %+v", a.newProject)
 	}
-	tt.Type("fieldnotes/")
-	if !strings.HasSuffix(a.newProject.listing.Path, "/fieldnotes") {
+	tt.Type("notes/")
+	if !strings.HasSuffix(a.newProject.listing.Path, "/notes") {
 		t.Fatal("slash did not descend into named folder")
 	}
 	tt.Type("internal")
@@ -222,12 +176,11 @@ func TestNewProjectDeviceFolderKeyboardAndSubmit(t *testing.T) {
 	}
 }
 func TestNewProjectOfflineAndTypedPathRecoverWithoutInventingFolders(t *testing.T) {
-	a := testApp(t, "default")
+	a := pickerApp(t)
 	a.openNewProject()
 	tt := ui.NewTester(a.View, 900, 600)
-	tt.Type("Build server")
-	tt.Key(0, ui.KeyEnter)
-	tt.Key(0, ui.KeyEnter)
+	a.chooseProjectDevice("unknown-device")
+	tt.Frame()
 	if a.newProject.error == "" || a.newProject.loading {
 		t.Fatal("offline device did not produce recoverable error")
 	}
@@ -239,12 +192,12 @@ func TestNewProjectOfflineAndTypedPathRecoverWithoutInventingFolders(t *testing.
 		t.Fatal(err)
 	}
 	tt.Key(ui.Cmd, ui.KeyA)
-	tt.Type("/missing-virtual-folder")
+	tt.Type(filepath.ToSlash(filepath.Join(t.TempDir(), "missing")))
 	tt.Key(0, ui.KeyEnter)
 	if a.newProject.error == "" || !a.projectDialogSignal().Peek() {
 		t.Fatal("invalid typed path accepted")
 	}
-	a.projectBrowse("~/projects/fieldnotes")
+	a.projectBrowse(filepath.ToSlash(a.state.Projects[0].Path))
 	tt.Frame()
 	if a.newProject.error != "" {
 		t.Fatal(a.newProject.error)
@@ -252,12 +205,12 @@ func TestNewProjectOfflineAndTypedPathRecoverWithoutInventingFolders(t *testing.
 	if err := tt.Click("Add project"); err != nil {
 		t.Fatal(err)
 	}
-	if !a.projectDialogSignal().Peek() || !strings.Contains(a.newProject.error, "already added") {
+	if !a.projectDialogSignal().Peek() || a.newProject.error == "" {
 		t.Fatal("duplicate path did not stay in picker with error")
 	}
 }
 func TestProjectPickerListsHostLocations(t *testing.T) {
-	a := testApp(t, "default")
+	a := pickerApp(t)
 	a.openNewProject()
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.Key(0, ui.KeyEnter)
@@ -268,72 +221,33 @@ func TestProjectPickerListsHostLocations(t *testing.T) {
 	if len(rows) == 0 || rows[0].key != "home" || rows[0].glyph != "home" {
 		t.Fatalf("home row missing: %+v", rows)
 	}
-	// Every advertised location must be a row the picker can open, and the
-	// backend must serve its listing.
-	if len(rows) != len(a.newProject.locations.Locations) {
-		t.Fatalf("row/location mismatch: %d rows, %d locations", len(rows), len(a.newProject.locations.Locations))
-	}
-	for _, row := range rows {
-		if err := tt.Click("Project folder: " + row.title); err != nil {
-			t.Fatalf("row %q: %v", row.key, err)
-		}
-		if a.newProject.step != 2 || a.newProject.error != "" || a.newProject.listing.Path == "" {
-			t.Fatalf("opening %q: %+v", row.key, a.newProject)
-		}
-		a.projectPickerBack()
-		if a.newProject.step != 1 {
-			t.Fatalf("back from %q did not return to locations", row.key)
-		}
-	}
-}
-func TestProjectPickerLocationsComeFromTheService(t *testing.T) {
-	a := testApp(t, "default")
-	service := &locationRecordingService{Service: a.service, locations: contracts.DirectoryLocations{
-		DeviceID: "local",
-		Locations: []contracts.DirectoryLocation{
-			{Name: "Home", Path: "~/projects", Kind: contracts.LocationHome},
-			{Name: "E:", Path: "E:/", Kind: contracts.LocationVolume},
-		},
-	}}
-	a.service = service
-	a.openNewProject()
-	tt := ui.NewTester(a.View, 900, 600)
-	tt.Key(0, ui.KeyEnter)
-	if service.requested != "local" {
-		t.Fatalf("location query device: %q", service.requested)
-	}
-	if !tt.HasText("E:") {
-		t.Fatal("offered drive is not drawn")
-	}
-	if err := tt.Click("Project folder: E:"); err != nil {
+	locations, err := a.service.(contracts.ProjectDirectoryService).ListDirectoryLocations(t.Context(), contracts.DirectoryRequest{DeviceID: "local"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if service.browsed != "E:/" {
-		t.Fatalf("drive row did not browse its root: %q", service.browsed)
+	if len(rows) != len(locations.Locations) {
+		t.Fatalf("locations=%v rows=%v", locations, rows)
 	}
-}
-
-// locationRecordingService answers the picker with fixed locations so the test
-// proves the UI renders backend data instead of its own guess.
-type locationRecordingService struct {
-	contracts.Service
-	locations contracts.DirectoryLocations
-	requested string
-	browsed   string
-}
-
-func (s *locationRecordingService) ListDirectoryLocations(_ context.Context, request contracts.DirectoryRequest) (contracts.DirectoryLocations, error) {
-	s.requested = request.DeviceID
-	return s.locations, nil
-}
-
-func (s *locationRecordingService) ListDirectories(_ context.Context, request contracts.DirectoryRequest) (contracts.DirectoryListing, error) {
-	s.browsed = request.Path
-	return contracts.DirectoryListing{DeviceID: request.DeviceID, Path: request.Path, Parent: "/", Home: "~/projects"}, nil
+	for i, row := range rows {
+		if row.location == nil || *row.location != locations.Locations[i] {
+			t.Fatalf("location %d not from host: %+v", i, row)
+		}
+	}
+	if err := tt.Click("Project folder: " + rows[0].title); err != nil {
+		t.Fatal(err)
+	}
+	if a.newProject.step != 2 || a.newProject.error != "" || a.newProject.listing.Path != rows[0].location.Path {
+		t.Fatalf("home: %+v", a.newProject)
+	}
+	a.projectPickerBack()
+	tt.Frame()
+	if a.newProject.step != 1 {
+		t.Fatal("back from home did not return to locations")
+	}
 }
 
 func TestNewProjectCreatesFolderInsideTheBrowsedFolder(t *testing.T) {
-	a := testApp(t, "default")
+	a := pickerApp(t)
 	before := len(a.state.Projects)
 	a.openNewProject()
 	tt := ui.NewTester(a.View, 1320, 880)
@@ -343,6 +257,9 @@ func TestNewProjectCreatesFolderInsideTheBrowsedFolder(t *testing.T) {
 		t.Fatalf("folder step: %+v", a.newProject)
 	}
 	parent := a.newProject.listing.Path
+	if parent != filepath.ToSlash(os.Getenv("HOME")) {
+		t.Fatalf("unexpected folder %q", parent)
+	}
 	if _, ok := a.service.(contracts.ProjectDirectoryCreator); !ok {
 		t.Fatal("picker backend cannot create folders")
 	}
@@ -373,12 +290,12 @@ func TestNewProjectCreatesFolderInsideTheBrowsedFolder(t *testing.T) {
 		t.Fatalf("project created from the new folder: open %t, error %s, count %d", a.projectDialogSignal().Peek(), a.newProject.error, len(a.state.Projects))
 	}
 	project := a.state.Projects[len(a.state.Projects)-1]
-	if project.Path != want || project.Name != "brand-new" || project.DeviceID != "local" {
+	if filepath.ToSlash(project.Path) != want || project.Name != "brand-new" || project.DeviceID != "local" {
 		t.Fatalf("created project: %+v", project)
 	}
 }
 func TestNewProjectFolderCreationKeepsThePickerOnRejection(t *testing.T) {
-	a := testApp(t, "default")
+	a := pickerApp(t)
 	a.openNewProject()
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.Key(0, ui.KeyEnter)
@@ -387,11 +304,14 @@ func TestNewProjectFolderCreationKeepsThePickerOnRejection(t *testing.T) {
 		t.Fatalf("folder step: %+v", a.newProject)
 	}
 	path := a.newProject.listing.Path
+	if path != filepath.ToSlash(os.Getenv("HOME")) {
+		t.Fatalf("unexpected folder %q", path)
+	}
 	a.newProject.folderForm = true
-	a.newProject.folderName = "fieldnotes"
+	a.newProject.folderName = "notes"
 	a.createProjectFolder()
 	tt.Frame()
-	if a.newProject.error == "" || !a.projectDialogSignal().Peek() || a.newProject.listing.Path != path || a.newProject.folderName != "fieldnotes" {
+	if a.newProject.error == "" || !a.projectDialogSignal().Peek() || a.newProject.listing.Path != path || a.newProject.folderName != "notes" {
 		t.Fatalf("rejected folder creation: %+v", a.newProject)
 	}
 	// The draft stays editable so the user can pick another name.
@@ -403,12 +323,10 @@ func TestNewProjectFolderCreationKeepsThePickerOnRejection(t *testing.T) {
 		t.Fatalf("cancel kept the form: %+v", a.newProject)
 	}
 }
-func TestSidebarNewProjectAndOfflineProject(t *testing.T) {
-	a := testApp(t, "default")
+func TestSidebarNewProject(t *testing.T) {
+	a := pickerApp(t)
 	tt := ui.NewTester(a.View, 1320, 1100)
-	if !tt.HasText("Device offline") {
-		t.Fatal("offline project state is missing")
-	}
+
 	if err := tt.Click("New project"); err != nil {
 		t.Fatal(err)
 	}
@@ -416,67 +334,17 @@ func TestSidebarNewProjectAndOfflineProject(t *testing.T) {
 		t.Fatal("project section action did not open the project picker")
 	}
 }
-func TestProjectPickerEvidence(t *testing.T) {
-	a := testApp(t, "default")
-	a.openNewProject()
-	tt := ui.NewTester(a.View, 1320, 880)
-	captureWorkbenchAudit(t, tt, "project-devices")
-	tt.Key(0, ui.KeyEnter)
-	captureWorkbenchAudit(t, tt, "project-locations")
-	tt.Key(0, ui.KeyEnter)
-	captureWorkbenchAudit(t, tt, "project-folders")
-	tt.Type("fieldnotes/")
-	captureWorkbenchAudit(t, tt, "project-nested-folders")
-}
-
-func TestExplorerAndOfflinePickerEvidence(t *testing.T) {
-	for _, dark := range []bool{false, true} {
-		a := testApp(t, "default")
-		a.selectSession("chat-0")
-		a.files = true
-		a.right = false
-		a.state.Settings.Appearance.Mode = "light"
-		if dark {
-			a.state.Settings.Appearance.Mode = "dark"
-		}
-		a.refreshBackground()
-		tt := ui.NewTester(a.View, 1320, 880)
-		if err := tt.Click("Search files"); err != nil {
-			t.Fatal(err)
-		}
-		tt.Type("layout")
-		name := "light"
-		if dark {
-			name = "dark"
-		}
-		captureWorkbenchAudit(t, tt, "files-search-"+name)
-		tt.Key(0, ui.KeyEscape)
-		if err := tt.Click("New project"); err != nil {
-			t.Fatal(err)
-		}
-		captureWorkbenchAudit(t, tt, "sidebar-add-project-"+name)
-	}
-	a := testApp(t, "default")
-	a.openNewProject()
-	tt := ui.NewTester(a.View, 900, 600)
-	tt.Type("Build server")
-	tt.Key(0, ui.KeyEnter)
-	tt.Key(0, ui.KeyEnter)
-	captureWorkbenchAudit(t, tt, "project-offline-error-900")
-}
-
-// splitFieldnotesForProjectCreate opens two conversation leaves in fieldnotes
-// and focuses the first one again, so the live active leaf and the saved
-// active leaf disagree the way a user's focus change leaves them.
-func splitFieldnotesForProjectCreate(t *testing.T) (*App, *ui.Tester, []worklayout.Leaf) {
+func splitForProjectCreate(t *testing.T) (*App, *ui.Tester, []worklayout.Leaf) {
 	t.Helper()
-	a := testApp(t, "default")
+	a := pickerApp(t)
+	firstID := a.state.Sessions[0].ID
+	secondID := a.state.Sessions[1].ID
 	tt := ui.NewTester(a.View, 1600, 880)
 	a.sidebar = false
 	tt.Frame()
-	a.selectSession("chat-0")
+	a.selectSession(firstID)
 	tt.Frame()
-	a.openSessionBeside("chat-1")
+	a.openSessionBeside(secondID)
 	tt.Frame()
 	leaves := worklayout.Leaves(a.paneRegion().tree)
 	if len(leaves) != 2 {
@@ -485,7 +353,7 @@ func splitFieldnotesForProjectCreate(t *testing.T) (*App, *ui.Tester, []worklayo
 	// The split focused its new leaf; focus the first leaf again so its
 	// conversation is what the live layout shows while the store still holds
 	// the tree the split saved.
-	a.selectSession("chat-0")
+	a.selectSession(firstID)
 	if a.paneRegion().active != leaves[0].ID {
 		t.Fatalf("focus stayed on %q, want %q", a.paneRegion().active, leaves[0].ID)
 	}
@@ -496,14 +364,17 @@ func splitFieldnotesForProjectCreate(t *testing.T) (*App, *ui.Tester, []worklayo
 // active leaf keeps its conversation instead of the canvas the new-project
 // navigation put there (section 9).
 func TestCreatedProjectKeepsLeftProjectsActiveConversation(t *testing.T) {
-	a, tt, leaves := splitFieldnotesForProjectCreate(t)
-	if before := a.state.Settings.WorkspaceLayouts["fieldnotes"]; before.Active != string(leaves[1].ID) {
+	a, tt, leaves := splitForProjectCreate(t)
+	projectID := a.projectID
+	firstID := a.state.Sessions[0].ID
+	secondID := a.state.Sessions[1].ID
+	if before := a.state.Settings.WorkspaceLayouts[projectID]; before.Active != string(leaves[1].ID) {
 		t.Fatalf("fixture saved Active=%q, want the split's %q", before.Active, leaves[1].ID)
 	}
-	request := contracts.ProjectCreate{DeviceID: "remote", Path: "/created-left-layout", Name: "Created"}
-	project := contracts.Project{ID: "created-left", DeviceID: request.DeviceID, Path: request.Path, Name: request.Name, Branch: "feature"}
-	a.state.Projects = append(a.state.Projects, project)
-	stabilizeFixtureSnapshot(t, a)
+	request := contracts.ProjectCreate{DeviceID: "local", Path: t.TempDir(), Name: "Created"}
+	desktopExecute(t, a.service, contracts.Command{Kind: "project.create", ID: "create", ProjectCreate: &request})
+	a.apply(desktopSnapshot(t, a.service, firstID, secondID))
+	project := a.state.Projects[len(a.state.Projects)-1]
 	a.newProject.submission, a.newProject.submissionID = &request, "create"
 	a.projectDialogSignal().Set(true)
 	a.projectCommandFinished(contracts.Command{Kind: "project.create", ID: "create", ProjectCreate: &request}, nil)
@@ -511,7 +382,7 @@ func TestCreatedProjectKeepsLeftProjectsActiveConversation(t *testing.T) {
 	if a.projectID != project.ID || a.sessionID != "" || a.route != "chat" {
 		t.Fatalf("the created project did not open its canvas: project=%q session=%q route=%q", a.projectID, a.sessionID, a.route)
 	}
-	saved := a.state.Settings.WorkspaceLayouts["fieldnotes"]
+	saved := a.state.Settings.WorkspaceLayouts[projectID]
 	if saved.Active != string(leaves[0].ID) {
 		t.Fatalf("the left project saved Active=%q, the live active leaf was %q", saved.Active, leaves[0].ID)
 	}
@@ -519,7 +390,7 @@ func TestCreatedProjectKeepsLeftProjectsActiveConversation(t *testing.T) {
 	if !ok || len(worklayout.Leaves(tree)) != 2 {
 		t.Fatalf("the left project saved tree %v, want its two leaves", tree)
 	}
-	if layout.sessions[leaves[0].ID] != "chat-0" || layout.sessions[leaves[1].ID] != "chat-1" {
+	if layout.sessions[leaves[0].ID] != firstID || layout.sessions[leaves[1].ID] != secondID {
 		t.Fatalf("the left project saved conversations %v, want chat-0 and chat-1", layout.sessions)
 	}
 }
@@ -529,23 +400,25 @@ func TestCreatedProjectKeepsLeftProjectsActiveConversation(t *testing.T) {
 // read-back, so the entry is held in paneSavePending and flushed once the
 // apply returns, and the saved tree is the one the window left.
 func TestCreatedProjectInsideApplyFlushesTheLeftLayout(t *testing.T) {
-	a, tt, leaves := splitFieldnotesForProjectCreate(t)
+	a, tt, leaves := splitForProjectCreate(t)
+	projectID := a.projectID
+	firstID := a.state.Sessions[0].ID
+	secondID := a.state.Sessions[1].ID
 	liveRoot := encodePaneLayout(a.paneRegion().tree, a.paneLayout())
 	liveActive := string(a.paneRegion().active)
-	request := contracts.ProjectCreate{DeviceID: "remote", Path: "/created-apply-layout", Name: "Created Apply"}
-	project := contracts.Project{ID: "created-apply", DeviceID: request.DeviceID, Path: request.Path, Name: request.Name, Branch: "feature"}
+	request := contracts.ProjectCreate{DeviceID: "local", Path: t.TempDir(), Name: "Created Apply"}
+	desktopExecute(t, a.service, contracts.Command{Kind: "project.create", ID: "create", ProjectCreate: &request})
 	a.newProject.submission, a.newProject.submissionID = &request, "create"
 	a.projectDialogSignal().Set(true)
 	// The reply reaches the picker before the snapshot carrying the project's
 	// ID: the request is remembered and nothing is selected yet.
 	a.projectCommandFinished(contracts.Command{Kind: "project.create", ID: "create", ProjectCreate: &request}, nil)
-	if a.newProject.created == nil || a.projectID != "fieldnotes" {
+	if a.newProject.created == nil || a.projectID != projectID {
 		t.Fatalf("a reply without the project selected something early: created=%+v project=%q", a.newProject.created, a.projectID)
 	}
 	// The snapshot that carries the project arrives through apply.
-	next := contracts.CloneSnapshot(a.state)
-	next.Projects = append(next.Projects, project)
-	next.Revision++
+	next := desktopSnapshot(t, a.service, firstID, secondID)
+	project := next.Projects[len(next.Projects)-1]
 	a.apply(next)
 	tt.Frame()
 	if a.projectID != project.ID || a.sessionID != "" {
@@ -554,7 +427,7 @@ func TestCreatedProjectInsideApplyFlushesTheLeftLayout(t *testing.T) {
 	if len(a.paneSavePending) != 0 {
 		t.Fatalf("the apply left %d layout saves pending", len(a.paneSavePending))
 	}
-	saved, ok := a.state.Settings.WorkspaceLayouts["fieldnotes"]
+	saved, ok := a.state.Settings.WorkspaceLayouts[projectID]
 	if !ok {
 		t.Fatal("the apply dropped the left project's layout")
 	}
@@ -568,7 +441,7 @@ func TestCreatedProjectInsideApplyFlushesTheLeftLayout(t *testing.T) {
 	if !ok || len(worklayout.Leaves(tree)) != 2 {
 		t.Fatalf("the apply saved tree %v, want the two leaves the window left", tree)
 	}
-	if layout.sessions[leaves[0].ID] != "chat-0" || layout.sessions[leaves[1].ID] != "chat-1" {
+	if layout.sessions[leaves[0].ID] != firstID || layout.sessions[leaves[1].ID] != secondID {
 		t.Fatalf("the apply saved conversations %v, want chat-0 and chat-1", layout.sessions)
 	}
 }

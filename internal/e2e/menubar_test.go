@@ -27,7 +27,7 @@ func TestDesktopLocalMenuBarPanel(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -42,7 +42,7 @@ func TestDesktopLocalMenuBarPanel(t *testing.T) {
 			app.act("sidebar-usage", "press", "")
 			app.act("menubar-enabled", "press", "")
 			app.await("menu bar setting persisted", func() error {
-				snapshot, err := readFixtureSnapshot(data)
+				snapshot, err := readCommittedSnapshot(data)
 				if err != nil {
 					return err
 				}
@@ -164,7 +164,7 @@ func TestDesktopLocalMenuBarPanel(t *testing.T) {
 				return app.client.call("act", map[string]any{"window": main.Window, "key": "menubar-enabled", "action": "press"}, nil)
 			})
 			app.await("menu bar disabled and persisted", func() error {
-				state, err := readFixtureSnapshot(data)
+				state, err := readCommittedSnapshot(data)
 				if err != nil {
 					return err
 				}

@@ -52,14 +52,14 @@ func TestDesktopLocalWorkbenchFileToolbar(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				_ = store.Close()
 				t.Fatal(err)
 			}
 			defer core.Close()
 			ctx := t.Context()
-			settings := fixtureSettings(t, core)
+			settings := executionSettings(t, core)
 			settings.Appearance.ReduceMotion = true
 			if err := core.Execute(ctx, contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
 				t.Fatal(err)

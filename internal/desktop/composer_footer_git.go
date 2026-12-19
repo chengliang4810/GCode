@@ -43,63 +43,12 @@ func (f *composerFooterGitState) refreshRefView() {
 	}
 }
 
-func footerCloudDevice(id string) bool { return id == "cloud" || strings.HasPrefix(id, "cloud-") }
-
-func footerCloudAvailable(state contracts.Snapshot, project contracts.Project) bool {
-	if footerCloudDevice(project.DeviceID) {
-		return true
-	}
-	return footerCloudRepositoryAvailable(state, project)
-}
-
-func footerCloudRepositoryAvailable(state contracts.Snapshot, project contracts.Project) bool {
-	if state.Integrations.Cloud.State != "ready" || project.CloudRepository == "" {
-		return false
-	}
-	for _, repo := range state.Integrations.Cloud.Repositories {
-		if repo.Authorized && strings.EqualFold(repo.Name, project.CloudRepository) {
-			return true
-		}
-	}
-	return false
-}
-
-func (a *App) composerCloudDeviceID() string {
-	if id := a.state.Integrations.Cloud.DeviceID; id != "" {
-		return id
-	}
-	return "cloud-1"
-}
-
-// Cloud is a draft destination, not one of its per-session machines. Match the
-// source's cloud_repo_for guard both when presenting and accepting the row.
 func (a *App) pickComposerDevice(id string) {
-	if footerCloudDevice(id) {
-		project, found := a.footerGitProject()
-		if !found || !footerCloudRepositoryAvailable(a.state, project) || id != a.composerCloudDeviceID() {
-			return
-		}
-	}
 	a.deviceID = id
 	a.restoreModelSelection()
 	a.deviceMenuSignal().Set(false)
 	a.footerGit.refreshRefView()
 	a.publishTranscriptUpdates()
-}
-
-func (a *App) reconcileComposerCloudDevice() {
-	if a.sessionID != "" || !footerCloudDevice(a.deviceID) {
-		return
-	}
-	project, found := a.footerGitProject()
-	if found && footerCloudAvailable(a.state, project) {
-		return
-	}
-	a.deviceID = project.DeviceID
-	if a.deviceID == "" {
-		a.deviceID = "local"
-	}
-	a.restoreModelSelection()
 }
 
 func (a *App) footerGitProject() (contracts.Project, bool) {
@@ -123,18 +72,7 @@ func (a *App) syncComposerFooterGit() (contracts.Project, contracts.RepoRefs, bo
 		target = "local"
 	}
 	scope := contracts.RepoRefScope{ProjectID: project.ID, TargetID: target, RepoPath: project.Path}
-	cloud := (footerCloudDevice(a.deviceID) || footerCloudDevice(project.DeviceID)) && footerCloudAvailable(a.state, project)
-	if cloud {
-		scope.TargetID, scope.CloudRepository, scope.DefaultBranch = a.deviceID, project.CloudRepository, project.DefaultBranch
-		if project.CloudRepository == "" {
-			scope.TargetID = project.DeviceID
-		}
-		if !footerCloudDevice(scope.TargetID) {
-			scope.TargetID = "cloud"
-		}
-	}
 	if f.Scope != scope {
-		wasCloud := f.Kind == contracts.CheckoutCloud
 		if previous := f.selectedRef(a.state.RepoRefs[f.Scope.Key()]); previous != nil {
 			copy := *previous
 			f.HeldRef = &copy
@@ -154,15 +92,9 @@ func (a *App) syncComposerFooterGit() (contracts.Project, contracts.RepoRefs, bo
 		f.Requested, f.Cursor = false, 0
 		f.Sequence++
 		f.Kind = f.Kinds[scope.Key()]
-		if f.Kind == "" || f.Kind == contracts.CheckoutCloud {
+		if f.Kind == "" {
 			f.Kind = contracts.CheckoutCurrent
 		}
-		if wasCloud && !cloud {
-			f.Kind = contracts.CheckoutCurrent
-		}
-	}
-	if cloud {
-		f.Kind = contracts.CheckoutCloud
 	}
 	resource := a.state.RepoRefs[scope.Key()]
 	if f.RefLoading && resource.Generation > f.RefLoadBaseline {
@@ -284,13 +216,10 @@ func (a *App) composerFooterCheckoutPlan() *contracts.CheckoutPlan {
 		return nil
 	}
 	f := &a.footerGit
-	name := f.effectiveRef(resource)
 	switch f.Kind {
 	case contracts.CheckoutNew:
 		// With no explicit base, resolve HEAD in the core at send time.
 		return &contracts.CheckoutPlan{Kind: contracts.CheckoutNew, Base: f.Branch}
-	case contracts.CheckoutCloud:
-		return &contracts.CheckoutPlan{Kind: contracts.CheckoutCloud, Branch: name}
 	default:
 		// Cached rows retain the destination while refreshing. The core still
 		// validates its path and branch against the actual repository.
@@ -324,7 +253,7 @@ func (a *App) pickComposerFooterRef(row contracts.RepoRef) {
 		f.PendingRef, f.SwitchError = row.Name, ""
 		return
 	}
-	if f.Kind == contracts.CheckoutCloud || f.Kind == contracts.CheckoutNew || row.Current || row.WorktreePath != "" {
+	if f.Kind == contracts.CheckoutNew || row.Current || row.WorktreePath != "" {
 		f.Branch, f.SwitchError = row.Name, ""
 		f.setRefOpen(false)
 		return
@@ -345,7 +274,7 @@ func (a *App) pickComposerFooterCheckout(kind contracts.CheckoutKind) {
 	}
 	_, resource, git := a.syncComposerFooterGit()
 	f := &a.footerGit
-	if !git || f.Kind == contracts.CheckoutCloud {
+	if !git {
 		return
 	}
 	defer f.refreshRefView()
@@ -396,7 +325,7 @@ func (a *App) composerFooterGit() {
 	}
 	type footerTarget struct {
 		project, path, device, projectDevice, session, sessionDevice, checkout, branch string
-		git, cloud, worktreeMissing                                                    bool
+		git, worktreeMissing                                                           bool
 		epoch                                                                          uint64
 	}
 	ui.DynamicOn(func() footerTarget {
@@ -408,7 +337,6 @@ func (a *App) composerFooterGit() {
 			project: project.ID, path: project.Path, device: a.deviceID, projectDevice: project.DeviceID,
 			session: session.ID, sessionDevice: session.DeviceID,
 			checkout: session.CWD, branch: session.Branch, git: found && project.GitDetected,
-			cloud:           (footerCloudDevice(a.deviceID) || footerCloudDevice(project.DeviceID)) && footerCloudAvailable(a.state, project),
 			worktreeMissing: session.WorktreeMissing, epoch: a.draftEpoch,
 		}
 	}, func(footerTarget) { a.composerFooterGitView() })
@@ -423,9 +351,7 @@ func (a *App) composerFooterGitView() {
 	f := &a.footerGit
 	if session := a.currentSession(); session.ID != "" {
 		label, glyph := "Local checkout", "folder"
-		if footerCloudDevice(session.DeviceID) {
-			label, glyph = "Cloud", "cloud"
-		} else if session.CWD != "" && session.CWD != project.Path {
+		if session.CWD != "" && session.CWD != project.Path {
 			label, glyph = "Worktree", "worktree"
 		}
 		if session.WorktreeMissing {
@@ -457,9 +383,6 @@ func (a *App) composerFooterGitView() {
 		if label == "" {
 			return tr("Select ref")
 		}
-		if f.Kind == contracts.CheckoutCloud {
-			return tr("From ") + label
-		}
 		return label
 	}
 	ref := controlComposerFooterTrigger("git-branch", refLabel, tr("Select ref"), f.refVisible.Get).Key("Select ref")
@@ -484,21 +407,19 @@ func (a *App) composerFooterGitView() {
 	})
 	a.footerRefPopover(ref)
 
-	if f.Kind != contracts.CheckoutCloud {
-		newWorktree := ui.NewSignal(f.Kind == contracts.CheckoutNew)
-		ui.Watch(func() bool { f.refRevision.Get(); return f.Kind == contracts.CheckoutNew }, func(checked, _ bool) {
-			newWorktree.Set(checked)
-		})
-		controlComposerFooterCheckbox(newWorktree, tr("New worktree")).Key("composer-new-worktree").
-			Style(s.NoShrink(true)).Disabled(func() bool { f.refRevision.Get(); return a.composerFooterGitBusy() }).OnChange(func() {
-			kind := contracts.CheckoutCurrent
-			if newWorktree.Peek() {
-				kind = contracts.CheckoutNew
-			}
-			a.pickComposerFooterCheckout(kind)
-			newWorktree.Set(f.Kind == contracts.CheckoutNew)
-		})
-	}
+	newWorktree := ui.NewSignal(f.Kind == contracts.CheckoutNew)
+	ui.Watch(func() bool { f.refRevision.Get(); return f.Kind == contracts.CheckoutNew }, func(checked, _ bool) {
+		newWorktree.Set(checked)
+	})
+	controlComposerFooterCheckbox(newWorktree, tr("New worktree")).Key("composer-new-worktree").
+		Style(s.NoShrink(true)).Disabled(func() bool { f.refRevision.Get(); return a.composerFooterGitBusy() }).OnChange(func() {
+		kind := contracts.CheckoutCurrent
+		if newWorktree.Peek() {
+			kind = contracts.CheckoutNew
+		}
+		a.pickComposerFooterCheckout(kind)
+		newWorktree.Set(f.Kind == contracts.CheckoutNew)
+	})
 }
 
 func footerGitLabel(p design.Tokens, glyph, text, label string, maxWidth float32) {

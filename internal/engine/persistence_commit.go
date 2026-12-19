@@ -15,33 +15,37 @@ import (
 // preserving commit order and the caller's rollback boundary. Transactional
 // snapshots wait for the caller to finish, including post-save settlement.
 func (e *Engine) persistLocked(required ...string) error {
-	return e.persistWithWriterLocked(required, false, (*Engine).commitPersistence)
+	return e.persistStateLocked(required, false)
 }
 
 // persistProgressLocked saves nonterminal execution progress. Unlike a command
 // or final settlement, this state is already safe to display before durability.
 func (e *Engine) persistProgressLocked(required ...string) error {
-	return e.persistWithWriterLocked(required, true, (*Engine).commitPersistence)
+	return e.persistStateLocked(required, true)
 }
 
-// The writer argument is the persistence I/O boundary, allowing tests to hold
-// or fail a commit without sleeping or modifying the user's filesystem.
-func (e *Engine) persistWithWriterLocked(required []string, readLive bool, commit func(*Engine, ...string) error) error {
+func (e *Engine) persistStateLocked(required []string, readLive bool) error {
+	writer := e.preparePersistenceLocked(required, readLive)
+	err := e.withStateUnlocked(readLive, func() error { return writer.commitPersistence(required...) })
+	e.installPersistenceLocked(writer, err)
+	return err
+}
+
+func (e *Engine) preparePersistenceLocked(required []string, readLive bool) *Engine {
 	e.markSessionDirtyLocked(required...)
 	e.refreshStatisticsLocked()
 
-	// Record bodies, settings and providers stay immutable behind transaction.
+	// Record bodies stay immutable behind transaction.
 	// The writer owns the only slices/maps it changes, so encoding does not
 	// need a second deep copy of messages, images or execution history.
 	state := e.state
 	state.Sessions = slices.Clone(state.Sessions)
 	state.Terminals = slices.Clone(state.Terminals)
 	writer := &Engine{
-		storage: e.storage, state: state, providers: e.providers,
+		storage: e.storage, state: state,
 		history: e.history, context: e.context,
 		prompts: e.prompts, loadedSessions: e.loadedSessions,
 		sessionRecords: e.sessionRecords, sessionImages: e.sessionImages, imageGarbage: e.imageGarbage,
-		goalSchedules: e.goalSchedules, goalCheckpoints: e.goalCheckpoints,
 		toolOutputRefs: e.toolOutputRefs, pendingSessionCleanup: e.pendingSessionCleanup,
 		sessionDirty: maps.Clone(e.sessionDirty),
 		indexHash:    e.indexHash, indexHashKnown: e.indexHashKnown,
@@ -50,10 +54,15 @@ func (e *Engine) persistWithWriterLocked(required []string, readLive bool, commi
 	}
 	writer.performance.terminalOutputs = e.performance.terminalOutputs
 	writer.performance.encoding = e.performance.encoding
+	return writer
+}
 
-	err := e.withStateUnlocked(readLive, func() error { return commit(writer, required...) })
+func (e *Engine) installPersistenceLocked(writer *Engine, err error) {
 	e.performance.terminalOutputs = writer.performance.terminalOutputs
 	e.performance.encoding = writer.performance.encoding
+	if e.performance.encoding != nil {
+		clear(e.performance.encoding.forks)
+	}
 	for id := range e.performance.terminalOutputs {
 		found := false
 		for _, item := range e.state.Terminals {
@@ -75,7 +84,6 @@ func (e *Engine) persistWithWriterLocked(required []string, readLive bool, commi
 	e.state.Terminals = writer.state.Terminals
 	if err == nil {
 		e.sessionRecords = writer.sessionRecords
-		e.goalSchedules = writer.goalSchedules
 		e.toolOutputRefs = writer.toolOutputRefs
 		e.sessionImages = writer.sessionImages
 		e.imageGarbage = writer.imageGarbage
@@ -85,7 +93,6 @@ func (e *Engine) persistWithWriterLocked(required []string, readLive bool, commi
 	} else if errors.Is(err, storage.ErrReplacementNotSynced) {
 		e.indexHashKnown = false
 	}
-	return err
 }
 
 // withStateUnlocked keeps the transaction gate while running I/O. Live reads

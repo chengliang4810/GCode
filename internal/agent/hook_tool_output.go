@@ -36,29 +36,27 @@ func ValidateHookToolOutput(name string, raw json.RawMessage, original any) erro
 	}
 	var err error
 	switch name {
-	case "Bash":
+	case "shell":
 		err = require(map[string]string{"stdout": "string", "stderr": "string", "interrupted": "bool"})
-		if item, exists := value["isImage"]; exists && !hookOutputKind(item, "bool") {
-			return errors.New("isImage must be bool")
-		}
-	case "Write":
+	case "write", "edit":
 		err = require(map[string]string{"type": "string", "filePath": "string", "content": "string", "originalFile": "nullableString", "structuredPatch": "array"})
 		if value["type"] != "create" && value["type"] != "update" {
-			return errors.New("Write.type must be create or update")
+			return fmt.Errorf("%s.type must be create or update", name)
 		}
-	case "Edit":
-		err = require(map[string]string{"filePath": "string", "oldString": "string", "newString": "string", "originalFile": "string", "replaceAll": "bool", "structuredPatch": "array"})
-	case "Read":
+		if name == "edit" && (value["type"] != "update" || value["originalFile"] == nil) {
+			return errors.New("edit must update an existing text file")
+		}
+	case "read":
 		if value["type"] != "text" {
-			return errors.New("this host supports Read text result rewrites only")
+			return errors.New("only text results of read can be rewritten")
 		}
 		file, ok := value["file"].(map[string]any)
 		if !ok {
-			return errors.New("Read.file must be an object")
+			return errors.New("read.file must be an object")
 		}
 		for key, kind := range map[string]string{"filePath": "string", "content": "string", "numLines": "number", "startLine": "number", "totalLines": "number"} {
 			if !hookOutputKind(file[key], kind) {
-				return fmt.Errorf("Read.file.%s must be %s", key, kind)
+				return fmt.Errorf("read.file.%s must be %s", key, kind)
 			}
 		}
 	default:
@@ -188,19 +186,13 @@ func applyHookToolOutput(name string, output model.ToolOutput, raw json.RawMessa
 		return output
 	}
 	if object, ok := value.(map[string]any); ok {
-		if name == "Bash" {
+		if name == "shell" {
 			output.Text = object["stdout"].(string) + object["stderr"].(string)
 			return output
 		}
-		if name == "Read" {
+		if name == "read" {
 			file := object["file"].(map[string]any)
-			var text strings.Builder
-			start := int(file["startLine"].(float64))
-			lines := strings.Split(strings.TrimSuffix(file["content"].(string), "\n"), "\n")
-			for index, line := range lines {
-				fmt.Fprintf(&text, "%d: %s\n", start+index, line)
-			}
-			output.Text = text.String()
+			output.Text = readPage(file["content"].(string), int(file["startLine"].(float64)), int(file["numLines"].(float64)), int(file["totalLines"].(float64)))
 			return output
 		}
 	}

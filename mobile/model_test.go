@@ -219,7 +219,7 @@ func TestTranscriptRowsCapAndSummarizeBlocks(t *testing.T) {
 		Blocks: []contracts.Block{
 			textBlock("t", "done"),
 			{ID: "c", Kind: "tool", Tool: &contracts.ToolCall{}},
-			{ID: "q", Kind: "tool", Tool: &contracts.ToolCall{Name: "AskUserQuestion"}, Question: &contracts.Question{
+			{ID: "q", Kind: "tool", Tool: &contracts.ToolCall{Name: "request_user_input"}, Question: &contracts.Question{
 				Pages: []contracts.QuestionPage{{Header: "Language", Question: "Which language?"}},
 			}},
 		},

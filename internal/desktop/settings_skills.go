@@ -1,358 +1,250 @@
 package desktop
 
 import (
-	"crypto/rand"
-	"slices"
+	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"gcode/internal/contracts"
-	"gcode/internal/design"
 	"gcode/internal/designsystem"
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/style"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-type skillPreviewState struct {
-	requestID, path, name, description, err string
-	reviewed                                bool
-}
-
-type skillDialogKind uint8
-
-const (
-	skillDialogClosed skillDialogKind = iota
-	skillDialogEdit
-	skillDialogDetails
-	skillDialogImport
-)
-
-func (state *capabilitySettingsState) skillDialogSelection() *ui.Signal[skillDialogKind] {
-	if state.skillDialog == nil {
-		state.skillDialog = ui.NewSignal(skillDialogClosed)
-	}
-	return state.skillDialog
-}
-
-func (state *capabilitySettingsState) refreshSkillImport() {
-	if revision := state.skillImportUpdates; revision != nil {
-		revision.Set(revision.Peek() + 1)
-	}
-}
-
-func (a *App) editSkill(skill *contracts.UserSkill) {
-	s := &a.capabilityUI
-	s.skillImport = ""
-	s.skill = contracts.UserSkill{ID: "skill-" + rand.Text(), Enabled: true, Content: "---\nname: my-skill\ndescription: Describe when to use this skill.\n---\n\n# Instructions\n"}
-	if skill != nil {
-		s.skill = *skill
-		s.skill.Files = slices.Clone(skill.Files)
-	}
-	s.skillDialogSelection().Set(skillDialogEdit)
-}
-
-func (a *App) showSkillDetails(skill contracts.UserSkill) {
-	s := &a.capabilityUI
-	s.skill = skill
-	s.skill.Files = slices.Clone(skill.Files)
-	s.skillDialogSelection().Set(skillDialogDetails)
-}
-
-func (a *App) importSkill() {
-	s := &a.capabilityUI
-	s.skill = contracts.UserSkill{ID: "skill-" + rand.Text(), Enabled: true}
-	s.skillImport = ""
-	s.skillPreview = skillPreviewState{}
-	s.skillDialogSelection().Set(skillDialogImport)
+type markdownResource struct {
+	key, shortcut, description, path string
 }
 
 func (a *App) skillSettings() {
-	s := &a.capabilityUI
-	savedQuery := a.capabilityQuery("Skills")
-	search := ui.NewSignal(*savedQuery)
-	if s.skillListUpdates == nil {
-		s.skillListUpdates = ui.NewSignal(uint64(0))
-	}
-	ui.Row().Key("skill-toolbar").Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
-		input := designsystem.TextInputSignal(search).Placeholder(tr("Search"))
-		input.OnChange(func() { *savedQuery = search.Peek() })
-		input.Element.Key("resource-search-Skills").Style(style.Grow(1)).Label(tr("Search Skills"))
-		textButton(tr("Refresh")).OnClick(func() { a.dispatch(contracts.Command{Kind: "resource.refresh"}) })
-		textButton(tr("Import skill")).OnClick(a.importSkill)
-		primaryButton(tr("Add skill")).OnClick(func() { a.editSkill(nil) })
+	search := a.capabilityToolbar("Skills", "", nil)
+	a.resourceDirectories(skillDirectory, search)
+	a.markdownResources(search, "No skills", func(show func(markdownResource)) {
+		for _, item := range a.state.UserResources.Skills {
+			show(markdownResource{"skill-" + item.ID, "/skill:" + item.Name, item.Description, item.Path})
+		}
 	})
+}
+
+func (a *App) commandSettings() {
+	search := a.capabilityToolbar("Commands", "", nil)
+	a.markdownResources(search, "No prompt templates", func(show func(markdownResource)) {
+		for _, item := range a.state.UserResources.Commands {
+			show(markdownResource{"template-" + item.ID, "/" + item.Name, item.Description, item.Path})
+		}
+	})
+}
+
+func (a *App) markdownResources(search func() string, empty string, items func(func(markdownResource))) {
+	visible := ui.NewSignal(false)
+	var selected markdownResource
 	ui.Dynamic(func() {
-		s.skillListUpdates.Get()
-		query := strings.ToLower(strings.TrimSpace(search.Get()))
-		if query == "" || slices.ContainsFunc(a.state.UserResources.Skills, func(skill contracts.UserSkill) bool {
-			return matchesResource(query, skill.Name, skill.Description)
-		}) {
-			ui.Text(tr("GCode skills")).Key("managed-skills-heading").Style(style.FontWeight(500)).Role(ui.RoleHeading)
-		}
-		found := 0
-		for _, skill := range a.state.UserResources.Skills {
-			if !matchesResource(query, skill.Name, skill.Description) {
-				continue
+		a.transcriptUpdates().Get()
+		query := search()
+		found := false
+		items(func(item markdownResource) {
+			if !matchesResource(query, item.shortcut, item.description, item.path) {
+				return
 			}
-			found++
-			designsystem.ResourceListRow(a.palette.Border).Key("skill-" + skill.ID).Children(func() {
-				designsystem.RowButton().Key("details").Style(style.Grow(1), style.MinWidth(0)).Label(tr("Skill details") + " " + skill.Name).Children(func() {
-					ui.Column().Style(style.Grow(1), style.Gap(3)).Children(func() {
-						ui.Text(skill.Name).Style(style.FontWeight(500))
-						if skill.Description != "" {
-							ui.Text(skill.Description).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted))
+			found = true
+			designsystem.ResourceListRow(a.palette.Border).Key(item.key).Children(func() {
+				designsystem.RowButton().Key("details").Label(tr("View")+" "+item.shortcut).
+					Style(s.Grow(1), s.MinWidth(0)).OnClick(func() {
+					selected = item
+					visible.Set(true)
+				}).Children(func() {
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+						ui.Text(item.shortcut).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.FontWeight(500)).TooltipTruncated()
+						detail := item.description
+						if detail == "" {
+							detail = item.path
 						}
+						ui.Text(detail).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.TextColor(a.palette.Muted)).TooltipTruncated()
 					})
-				}).OnClick(func() { a.showSkillDetails(skill) })
-				enabled := skill.Enabled
-				a.controlSwitch(&enabled, tr("Enable")+" "+skill.Name, false, func(enabled bool) {
-					a.dispatch(contracts.Command{Kind: "resource.skill.toggle", ID: skill.ID, Enabled: enabled})
-				})
-				textButton(tr("Remove")).Label(tr("Remove") + " " + skill.Name).OnClick(func() {
-					a.confirmSettingsRemoval("skill", skill.ID, skill.Name)
 				})
 			})
-		}
-		if found == 0 && query == "" {
-			ui.Text(tr("No GCode skills")).Style(style.TextColor(a.palette.Muted))
-		}
-		found += a.pluginComponentSettings("skills", query)
-		found += a.globalResourceSettings(query, a.state.UserResources.GlobalSkills, globalSkillLabels)
-		if found == 0 && query != "" {
-			ui.Text(tr("No skills")).Style(style.TextColor(a.palette.Muted))
+		})
+		if !found {
+			ui.Text(tr(empty)).Style(s.TextColor(a.palette.Muted))
 		}
 	})
-	dialog := s.skillDialogSelection()
-	ui.DynamicOn(dialog.Get, func(kind skillDialogKind) {
-		if kind == skillDialogClosed {
-			return
-		}
-		visible := ui.NewSignal(true)
-		ui.Watch(visible.Get, func(open, _ bool) {
-			if !open && dialog.Peek() == kind {
-				dialog.Set(skillDialogClosed)
+	a.drawSettingsDialogContent("resource-file-dialog", func() string { return selected.shortcut }, visible, 600,
+		func() bool { return false }, func() string { return "" }, func() {
+			if selected.description != "" {
+				ui.Text(selected.description).Style(s.Width(s.Fill)).Selectable()
 			}
-		})
-		switch kind {
-		case skillDialogDetails:
-			a.skillDetailsDialog(visible)
-		case skillDialogImport:
-			a.skillImportDialog(visible)
-		case skillDialogEdit:
-			a.skillEditDialog(visible)
-		}
-	})
-}
-
-func (a *App) skillImportDialog(visible *ui.Signal[bool]) {
-	s := &a.capabilityUI
-	if s.skillImportUpdates == nil {
-		s.skillImportUpdates = ui.NewSignal(uint64(0))
-	}
-	path, name, description := ui.NewSignal(s.skillImport), ui.NewSignal(s.skill.Name), ui.NewSignal(s.skill.Description)
-	ui.Watch(s.skillImportUpdates.Get, func(_, _ uint64) {
-		path.Set(s.skillImport)
-		name.Set(s.skill.Name)
-		description.Set(s.skill.Description)
-	})
-	a.drawSettingsDialogSignal("skill-import", "Import skill", visible, 600, false, "", func() {
-		ui.Column().Key("skill-import-field").Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
-			label := tr("Import directory")
-			ui.Text(label).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(style.Palette.TextMuted))
-			input := designsystem.TextInputSignal(path).OnChange(func() {
-				s.skillImport = path.Peek()
-				a.skillImportPathChanged()
-			}).OnSubmit(a.previewSkillDirectory)
-			input.Element.Key("skill-import").Style(style.Width(style.Fill)).Label(label)
-		})
-		remote := a.state.Runtime != nil && a.state.Runtime.Remote
-		ui.Row().Key("skill-import-actions").Style(style.Width(style.Fill), style.Justify(style.Center), style.Gap(8)).Children(func() {
-			if !remote {
-				textButton(tr("Browse…")).OnClick(a.browseSkillDirectory)
-			}
-			textButton(tr("Preview")).Disabled(func() bool {
-				s.skillImportUpdates.Get()
-				return strings.TrimSpace(path.Get()) == "" || s.skillPreview.requestID != ""
-			}).OnClick(a.previewSkillDirectory)
-		})
-		if remote {
-			ui.Text(tr("The import directory is on the remote host.")).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted))
-		}
-		ui.Column().Key("skill-import-name-field").Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
-			label := tr("Skill name")
-			ui.Text(label).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(style.Palette.TextMuted))
-			input := designsystem.TextInputSignal(name).OnChange(func() { s.skill.Name = name.Peek() })
-			input.Element.Key("skill-import-name").Style(style.Width(style.Fill)).Label(label)
-		})
-		ui.Column().Key("skill-import-description-field").Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
-			label := tr("Description")
-			ui.Text(label).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(style.Palette.TextMuted))
-			input := designsystem.TextAreaSignal(description).OnChange(func() { s.skill.Description = description.Peek() })
-			input.Element.Key("skill-import-description").Style(style.Width(style.Fill), style.Height(100)).Label(label)
-		})
-		ui.Dynamic(func() {
-			s.skillImportUpdates.Get()
-			if s.skillPreview.requestID != "" {
-				ui.Text(tr("Reading %s", "SKILL.md")).Style(style.TextColor(a.palette.Muted))
-			} else if s.skillPreview.err != "" {
-				ui.Text(s.skillPreview.err).Style(style.Width(style.Fill))
-			}
-		})
-		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
-			textButton(tr("Cancel")).OnClick(func() { visible.Set(false) })
-			primaryButton(tr("Import")).Disabled(func() bool {
-				s.skillImportUpdates.Get()
-				return strings.TrimSpace(path.Get()) == "" || s.skillPreview.requestID != "" || s.skillPreview.err != ""
-			}).OnClick(func() {
-				value := s.skill
-				s.skillDialogSelection().Set(skillDialogClosed)
-				a.dispatch(contracts.Command{Kind: "resource.skill.import", Resource: &contracts.ResourceInput{
-					Skill: &value, ImportPath: strings.TrimSpace(s.skillImport), MetadataReviewed: s.skillPreview.reviewed,
-				}})
+			ui.Text(selected.path).Key("resource-file-path").Style(s.Width(s.Fill), s.TextColor(a.palette.Muted)).Selectable()
+		}, func() {
+			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Justify(s.End), s.Gap(8)).Children(func() {
+				services := ui.Current()
+				textButton(tr("Copy path")).Key("resource-copy").OnClick(func() { services.WriteClipboard(selected.path) })
+				if a.localResourceHost() {
+					primaryButton(tr("Open file")).Key("resource-open").OnClick(func() { a.openResourceFile(selected.path) })
+				}
 			})
 		})
-	}, nil)
 }
 
-func (a *App) skillEditDialog(visible *ui.Signal[bool]) {
-	s := &a.capabilityUI
-	title := "Add skill"
-	for _, saved := range a.state.UserResources.Skills {
-		if saved.ID == s.skill.ID {
-			title = "Edit skill"
-			break
-		}
-	}
-	a.drawSettingsDialogSignal("skill-editor", title, visible, 680, false, "", func() {
-		resourceText("skill-name", "Skill name", &s.skill.Name)
-		resourceText("skill-description", "Description", &s.skill.Description)
-		input := designsystem.TextArea(&s.skill.Content).Placeholder("SKILL.md")
-		input.Element.Key("skill-content").Style(style.Width(style.Fill), style.Height(260)).Label("SKILL.md")
-		for _, file := range s.skill.Files {
-			ui.Text(file).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted))
-		}
-		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
-			textButton(tr("Cancel")).OnClick(func() { visible.Set(false) })
-			primaryButton(tr("Save")).OnClick(func() {
-				value := s.skill
-				s.skillDialogSelection().Set(skillDialogClosed)
-				a.dispatch(contracts.Command{Kind: "resource.skill.save", Resource: &contracts.ResourceInput{Skill: &value}})
-			})
-		})
-	}, nil)
+func (a *App) localResourceHost() bool {
+	return a.state.Runtime == nil || !a.state.Runtime.Remote
 }
 
-func (a *App) skillDetailsDialog(visible *ui.Signal[bool]) {
-	s := &a.capabilityUI
-	for _, current := range a.state.UserResources.Skills {
-		if current.ID == s.skill.ID {
-			s.skill = current
-			s.skill.Files = slices.Clone(current.Files)
-			break
-		}
-	}
-	a.drawSettingsDialogContent("skill-details", func() string { return s.skill.Name }, visible, 600, func() bool { return false }, func() string { return "" }, func() {
-		if s.skill.Description != "" {
-			ui.Text(s.skill.Description)
-		}
-		status := "Disabled"
-		if s.skill.Enabled {
-			status = "Enabled"
-		}
-		ui.Row().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
-			ui.Text(tr("Status")).Style(style.TextColor(a.palette.Muted))
-			ui.Text(tr(status))
-		})
-		if s.skill.Path != "" {
-			ui.Text(s.skill.Path).Style(style.Width(style.Fill), style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted))
-		} else {
-			ui.Text("SKILL.md").Style(style.FontWeight(500))
-		}
-		for _, file := range s.skill.Files {
-			ui.Text(file).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted))
-		}
-		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
-			textButton(tr("Close")).OnClick(func() { visible.Set(false) })
-			textButton(tr("Edit skill")).OnClick(func() {
-				value := s.skill
-				a.editSkill(&value)
-			})
-		})
-	}, nil)
-}
-
-func (a *App) browseSkillDirectory() {
-	window := a.win
-	if window == nil {
+func (a *App) openResourceFile(path string) {
+	if !a.localResourceHost() {
 		return
 	}
-	skillID := a.capabilityUI.skill.ID
+	invalid := tr("Select a Markdown file")
+	a.backgroundTask(func() func() {
+		resolved, err := filepath.EvalSymlinks(path)
+		if err == nil {
+			info, statErr := os.Stat(resolved)
+			switch {
+			case statErr != nil:
+				err = statErr
+			case !filepath.IsAbs(resolved) || !strings.EqualFold(filepath.Ext(resolved), ".md") || !info.Mode().IsRegular():
+				err = errors.New(invalid)
+			default:
+				err = mygo.Shell.OpenPath(resolved)
+			}
+		}
+		return func() {
+			if err != nil {
+				a.setError(err.Error())
+			}
+		}
+	})
+}
+
+const (
+	skillDirectory      = "resource.skill-root.toggle"
+	hookDirectory       = "resource.hook-root.toggle"
+	mcpProjectDirectory = "resource.mcp-project.toggle"
+)
+
+func (a *App) resourceDirectories(kind string, search func() string) {
+	var heading, add, consent string
+	var paths func() []string
+	switch kind {
+	case skillDirectory:
+		heading, add = "Skill directories", "Add skill directory"
+		paths = func() []string { return a.state.UserResources.SkillRoots }
+	case hookDirectory:
+		heading, add = "Trusted hook directories", "Trust hook directory"
+		consent = "Allow this directory’s hooks to run commands on the host."
+		paths = func() []string { return a.state.UserResources.HookRoots }
+	case mcpProjectDirectory:
+		heading, add = "Trusted MCP projects", "Trust MCP project"
+		consent = "Allow .gcode/mcp.json in this project to start programs and connect to servers."
+		paths = func() []string { return a.state.UserResources.TrustedMCPProjects }
+	}
+	state := &a.capabilityUI
+	open := resourceEditorVisibility(&state.directoryOpen)
+	path := ui.NewSignal("")
+	trusted := ui.NewSignal(false)
+	var generation uint64
+	busy := func() bool {
+		state.editorChanges().Get()
+		return state.editorPending != nil
+	}
+	ui.Row().Key(kind+"-heading").Style(s.Width(s.Fill), s.Wrap(true), s.Align(s.Center), s.Gap(8)).Children(func() {
+		ui.Text(tr(heading)).Style(s.Grow(1), s.FontWeight(500)).Role(ui.RoleHeading)
+		textButton(tr(add)).Key(kind + "-add").Disabled(busy).OnClick(func() {
+			generation++
+			path.Set("")
+			if kind == mcpProjectDirectory {
+				for _, project := range a.state.Projects {
+					if project.ID == a.projectID {
+						path.Set(project.Path)
+						break
+					}
+				}
+			}
+			trusted.Set(false)
+			state.setEditorError("")
+			open.Set(true)
+		})
+	})
+	ui.Dynamic(func() {
+		a.transcriptUpdates().Get()
+		query := search()
+		for _, directory := range paths() {
+			if !matchesResource(query, directory) {
+				continue
+			}
+			designsystem.ResourceListRow(a.palette.Border).Key(kind + "-" + directory).Children(func() {
+				ui.Text(directory).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…")).TooltipTruncated()
+				iconButton("trash-bin-minimalistic", tr("Remove")+" "+directory).Key("remove-directory").
+					OnClick(func() { a.confirmSettingsRemoval(kind, directory, directory) })
+			})
+		}
+	})
+	ui.Watch(open.Get, func(visible, _ bool) {
+		if !visible && state.editorPending != nil && state.editorPending.Kind == kind {
+			open.Set(true)
+		}
+	})
+	errorText := func() string {
+		state.editorChanges().Get()
+		return state.editorError
+	}
+	disabled := func() bool {
+		return busy() || strings.TrimSpace(path.Get()) == "" || (consent != "" && !trusted.Get())
+	}
+	a.drawSettingsDialogContent("resource-directory-dialog", func() string { return tr(add) }, open, 600, busy, errorText, func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Disabled(busy).Children(func() {
+			input := designsystem.TextInputSignal(path).Placeholder(tr("Absolute directory path"))
+			input.OnChange(func() { trusted.Set(false) })
+			input.Element.Key("resource-directory-path").Style(s.Grow(1), s.MinWidth(0)).Label(tr("Directory path"))
+			if a.localResourceHost() {
+				iconButton("folder", tr("Browse")).Key("resource-directory-browse").OnClick(func() {
+					at := generation
+					a.browseResourceDirectory(func(value string, err error) {
+						if at != generation || !open.Peek() || state.editorPending != nil {
+							return
+						}
+						if err != nil {
+							state.setEditorError(err.Error())
+							return
+						}
+						trusted.Set(false)
+						path.Set(value)
+						state.setEditorError("")
+					})
+				})
+			}
+		})
+		if consent != "" {
+			designsystem.CheckboxSignal(trusted, tr(consent)).Key("resource-directory-consent").Disabled(busy)
+		}
+	}, func() {
+		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Justify(s.End), s.Gap(8)).Children(func() {
+			textButton(tr("Cancel")).Key("directory-cancel").Disabled(busy).OnClick(func() { open.Set(false) })
+			primaryButton(tr("Save")).Key("directory-save").Disabled(disabled).OnClick(func() {
+				if !disabled() {
+					a.saveResourceEditor(contracts.Command{Kind: kind, Path: strings.TrimSpace(path.Peek()), Enabled: true, ProjectID: a.projectID, SessionID: a.sessionID})
+				}
+			})
+		})
+	})
+}
+
+func (a *App) browseResourceDirectory(done func(string, error)) {
+	window := a.win
+	if window == nil || !a.localResourceHost() {
+		return
+	}
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: window, Directory: true})
 		window.Update(func() {
-			if a.closed || a.capabilityUI.skillDialogSelection().Peek() != skillDialogImport || a.capabilityUI.skill.ID != skillID {
+			if a.closed || !a.localResourceHost() {
 				return
 			}
 			if err != nil {
-				a.setError(err.Error())
+				done("", err)
 			} else if len(paths) > 0 {
-				a.selectSkillImportDirectory(paths[0])
+				done(paths[0], nil)
 			}
 		})
 	}()
-}
-
-func (a *App) selectSkillImportDirectory(path string) {
-	a.capabilityUI.skillImport = path
-	a.skillImportPathChanged()
-	a.previewSkillDirectory()
-}
-
-func (a *App) skillImportPathChanged() {
-	s := &a.capabilityUI
-	p := s.skillPreview
-	if p.path == strings.TrimSpace(s.skillImport) {
-		return
-	}
-	if p.reviewed && s.skill.Name == p.name {
-		s.skill.Name = ""
-	}
-	if p.reviewed && s.skill.Description == p.description {
-		s.skill.Description = ""
-	}
-	s.skillPreview = skillPreviewState{}
-	s.refreshSkillImport()
-}
-
-func (a *App) previewSkillDirectory() {
-	a.skillImportPathChanged()
-	s := &a.capabilityUI
-	path := strings.TrimSpace(s.skillImport)
-	if s.skillDialogSelection().Peek() != skillDialogImport || path == "" || s.skillPreview.requestID != "" {
-		return
-	}
-	p := &s.skillPreview
-	p.requestID, p.path, p.err = rand.Text(), path, ""
-	s.refreshSkillImport()
-	a.dispatch(contracts.Command{
-		Kind: "resource.skill.preview", ID: p.requestID, Resource: &contracts.ResourceInput{ImportPath: path},
-	})
-}
-
-func (a *App) applySkillImportPreview(preview *contracts.SkillImportPreview) {
-	s := &a.capabilityUI
-	p := &s.skillPreview
-	if s.skillDialogSelection().Peek() != skillDialogImport || preview == nil || p.requestID != preview.RequestID ||
-		p.path != strings.TrimSpace(s.skillImport) {
-		return
-	}
-	if s.skill.Name == "" || p.reviewed && s.skill.Name == p.name {
-		s.skill.Name = preview.Name
-	}
-	if s.skill.Description == "" && !p.reviewed || p.reviewed && s.skill.Description == p.description {
-		s.skill.Description = preview.Description
-	}
-	p.requestID, p.reviewed = "", true
-	p.name, p.description = preview.Name, preview.Description
-	s.refreshSkillImport()
 }

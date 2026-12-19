@@ -41,7 +41,7 @@ func mathMessageTester(t *testing.T, a *App, width int, dark bool) *ui.Tester {
 func TestMathFontChangesActualMessageGlyphsAndSize(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(map[bool]string{false: "light", true: "dark"}[dark], func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
 			a.state.Settings.Appearance.RenderMath = true
 			a.state.Settings.Appearance.MathScale = 100
 			seen := make(map[[32]byte]string)
@@ -91,7 +91,7 @@ func TestMathFontChangesActualMessageGlyphsAndSize(t *testing.T) {
 }
 
 func TestMathMarkdownPreservesNativeFallbackAndLinkedObjects(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.state.Settings.Appearance.RenderMath = true
 	a.state.Settings.Appearance.MathFont = "STIX Two"
 	for _, source := range []string{`Formula \(x^2\) and ![picture](file:///fixture.png)`, `Formula \(x^2\) and <br>`, `Formula \(x^2\) and [^note]` + "\n\n[^note]: note"} {
@@ -207,7 +207,7 @@ func TestMathViewCacheWorkerCompletesAndCancels(t *testing.T) {
 }
 
 func TestMathOversizedNativeImageShowsSource(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.state.Settings.Appearance.RenderMath = true
 	a.state.Settings.Appearance.MathFont = "Fira Math"
 	source := strings.Repeat("x", 1000)

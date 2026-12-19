@@ -3,6 +3,8 @@ package engine
 import (
 	"context"
 	"errors"
+	goals "gcode/internal/session/goal"
+	"time"
 
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
@@ -67,6 +69,17 @@ func (m meteredModel) recordAttempt(result model.Result) error {
 	})
 	// Accounting survives an error or cancellation even when no assistant
 	// execution message can safely be committed.
+	if run := m.core.runs[m.sessionID]; run != nil && run.id == m.turnID {
+		if g := m.core.goalLocked(run.goal); g.Running() {
+			goals.Account(g, result.Usage, time.Now())
+			if run.goal.sessionID != m.sessionID {
+				if err := m.core.persistProgressLocked(run.goal.sessionID); err != nil {
+					return err
+				}
+			}
+			m.core.publishLocked(contracts.Event{Kind: "goal.changed", SessionID: run.goal.sessionID})
+		}
+	}
 	err := m.core.persistProgressLocked(m.sessionID)
 	m.core.publishLocked(contracts.Event{Kind: "model.request.recorded", SessionID: m.sessionID, RunID: m.turnID})
 	return err

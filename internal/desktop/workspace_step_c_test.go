@@ -55,12 +55,13 @@ func shellHasDivider(tt *ui.Tester) bool {
 // distance from the leaf box is the rendered content width's fingerprint.
 func TestTerminalLeafContentStaysSettledDuringSeamDrags(t *testing.T) {
 	t.Run("conversation seam", func(t *testing.T) {
-		a := testApp(t, "default")
+		a := testApp(t)
+		terminalID := addDesktopTerminal(t, a)
 		a.sidebar, a.right, a.files = false, false, false
-		a.selectSession("chat-0")
+		a.selectSession(a.state.Sessions[0].ID)
 		tt := ui.NewTester(a.View, 2000, 900)
 		tt.Frame()
-		terminalLeaf, ok := a.openTerminalPane(a.paneRegion().active, worklayout.SideRight, "terminal-1")
+		terminalLeaf, ok := a.openTerminalPane(a.paneRegion().active, worklayout.SideRight, terminalID)
 		if !ok {
 			t.Fatal("the terminal leaf did not open")
 		}
@@ -94,13 +95,14 @@ func TestTerminalLeafContentStaysSettledDuringSeamDrags(t *testing.T) {
 	})
 
 	t.Run("shell seam", func(t *testing.T) {
-		a := testApp(t, "default")
+		a := testApp(t)
+		terminalID := addDesktopTerminal(t, a)
 		a.sidebar, a.right, a.files = true, false, false
 		a.sidebarWidth = 250
-		a.selectSession("chat-0")
+		a.selectSession(a.state.Sessions[0].ID)
 		tt := ui.NewTester(a.View, 2000, 900)
 		tt.Frame()
-		terminalLeaf, ok := a.openTerminalPane(a.paneRegion().active, worklayout.SideRight, "terminal-1")
+		terminalLeaf, ok := a.openTerminalPane(a.paneRegion().active, worklayout.SideRight, terminalID)
 		if !ok {
 			t.Fatal("the terminal leaf did not open")
 		}
@@ -138,9 +140,13 @@ func TestTerminalLeafContentStaysSettledDuringSeamDrags(t *testing.T) {
 // active never keeps the previous project's conversation selected: the layout's
 // own conversation leaf (or its canvas) is selected instead (section 9).
 func TestProjectSwitchFromNonConversationLeafSelectsItsOwnConversation(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	projectID := a.projectID
+	firstID := a.state.Sessions[0].ID
+	secondProjectID := addDesktopProject(t, a)
+	otherID := addDesktopSession(t, a, secondProjectID, "Other conversation")
 	a.sidebar, a.right, a.files = false, false, false
-	a.selectSession("chat-0")
+	a.selectSession(firstID)
 	tt := ui.NewTester(a.View, 1600, 900)
 	tt.Frame()
 	workspaceLeaf, ok := a.openWorkspacePane(a.paneRegion().active, worklayout.SideRight, workbench.TabRef{Kind: "files", ID: "files"})
@@ -151,22 +157,22 @@ func TestProjectSwitchFromNonConversationLeafSelectsItsOwnConversation(t *testin
 	if a.paneRegion().active != workspaceLeaf {
 		t.Fatalf("fixture active leaf = %q, want the workspace leaf", a.paneRegion().active)
 	}
-	a.selectComposerProject(projectBy(t, a, "gcode"))
+	a.selectComposerProject(projectBy(t, a, secondProjectID))
 	tt.Frame()
-	a.selectSession("chat-6")
+	a.selectSession(otherID)
 	tt.Frame()
-	if a.projectID != "gcode" || a.sessionID != "chat-6" {
+	if a.projectID != secondProjectID || a.sessionID != otherID {
 		t.Fatalf("fixture landed on %q/%q, want gcode/chat-6", a.projectID, a.sessionID)
 	}
-	a.selectComposerProject(projectBy(t, a, "fieldnotes"))
+	a.selectComposerProject(projectBy(t, a, projectID))
 	tt.Frame()
-	if a.projectID != "fieldnotes" {
+	if a.projectID != projectID {
 		t.Fatalf("returning landed on project %q", a.projectID)
 	}
 	if a.paneRegion().active != workspaceLeaf {
 		t.Fatalf("returning active leaf = %q, want the saved workspace leaf %q", a.paneRegion().active, workspaceLeaf)
 	}
-	if a.sessionID != "chat-0" {
+	if a.sessionID != firstID {
 		t.Fatalf("selecting the project left session %q selected, want fieldnotes' chat-0", a.sessionID)
 	}
 }
@@ -175,9 +181,13 @@ func TestProjectSwitchFromNonConversationLeafSelectsItsOwnConversation(t *testin
 // project rebuilds them from that project's saved tabs instead of keeping a
 // same-ID leaf's old state, and the two projects' saved layouts stay apart.
 func TestLeafWorkspacesDoNotCrossProjectsByPaneID(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	projectID := a.projectID
+	firstID := a.state.Sessions[0].ID
+	secondProjectID := addDesktopProject(t, a)
+	otherID := addDesktopSession(t, a, secondProjectID, "Other conversation")
 	a.sidebar, a.right, a.files = false, false, false
-	a.selectSession("chat-0")
+	a.selectSession(firstID)
 	tt := ui.NewTester(a.View, 1600, 900)
 	tt.Frame()
 	workspaceLeaf, ok := a.openWorkspacePane(a.paneRegion().active, worklayout.SideRight, workbench.TabRef{Kind: "files", ID: "files"})
@@ -188,9 +198,9 @@ func TestLeafWorkspacesDoNotCrossProjectsByPaneID(t *testing.T) {
 	if tabs, _ := a.leafWorkspaces[workspaceLeaf].Tabs(); len(tabs) != 1 || tabs[0].Kind != "files" {
 		t.Fatalf("fieldnotes workspace tabs = %+v, want files", tabs)
 	}
-	a.selectComposerProject(projectBy(t, a, "gcode"))
+	a.selectComposerProject(projectBy(t, a, secondProjectID))
 	tt.Frame()
-	a.selectSession("chat-6")
+	a.selectSession(otherID)
 	tt.Frame()
 	gcodeLeaf, ok := a.openWorkspacePane(a.paneRegion().active, worklayout.SideRight, workbench.TabRef{Kind: "history", ID: "history"})
 	if !ok {
@@ -203,7 +213,7 @@ func TestLeafWorkspacesDoNotCrossProjectsByPaneID(t *testing.T) {
 	if tabs, _ := a.leafWorkspaces[gcodeLeaf].Tabs(); len(tabs) != 1 || tabs[0].Kind != "history" {
 		t.Fatalf("gcode workspace tabs = %+v, want history", tabs)
 	}
-	a.selectComposerProject(projectBy(t, a, "fieldnotes"))
+	a.selectComposerProject(projectBy(t, a, projectID))
 	tt.Frame()
 	if tabs, _ := a.leafWorkspaces[workspaceLeaf].Tabs(); len(tabs) != 1 || tabs[0].Kind != "files" {
 		t.Fatalf("fieldnotes restored tabs = %+v, want its own files tab", tabs)
@@ -214,7 +224,7 @@ func TestLeafWorkspacesDoNotCrossProjectsByPaneID(t *testing.T) {
 	if tabs, _ := state.Tabs(); len(tabs) != 2 || tabs[0].Kind != "files" || tabs[1].Kind != "changes" {
 		t.Fatalf("fieldnotes tabs after opening changes = %+v", tabs)
 	}
-	gcodeSaved, ok := a.state.Settings.WorkspaceLayouts["gcode"]
+	gcodeSaved, ok := a.state.Settings.WorkspaceLayouts[secondProjectID]
 	if !ok {
 		t.Fatal("gcode saved layout missing")
 	}
@@ -225,7 +235,7 @@ func TestLeafWorkspacesDoNotCrossProjectsByPaneID(t *testing.T) {
 	if tabs := layout.workspaces[gcodeLeaf].tabs; len(tabs) != 1 || tabs[0].Kind != "history" {
 		t.Fatalf("gcode saved workspace tabs = %+v, want its history tab untouched", tabs)
 	}
-	a.selectComposerProject(projectBy(t, a, "gcode"))
+	a.selectComposerProject(projectBy(t, a, secondProjectID))
 	tt.Frame()
 	if tabs, _ := a.leafWorkspaces[gcodeLeaf].Tabs(); len(tabs) != 1 || tabs[0].Kind != "history" {
 		t.Fatalf("gcode restored tabs = %+v, want history", tabs)
@@ -236,10 +246,10 @@ func TestLeafWorkspacesDoNotCrossProjectsByPaneID(t *testing.T) {
 // do, so the shell seam handles step aside while one of its tabs travels
 // (sections 4 and 7).
 func TestRightWorkspaceTabDragYieldsSeamHandles(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.sidebar, a.right, a.files = true, true, false
 	a.panelOpened = [3]uint64{1, 2, 3}
-	a.selectSession("chat-0")
+	a.selectSession(a.state.Sessions[0].ID)
 	a.workspace.OpenSurface("files")
 	tt := ui.NewTester(a.View, 1600, 900)
 	tt.Frame()
@@ -271,12 +281,14 @@ func TestRightWorkspaceTabDragYieldsSeamHandles(t *testing.T) {
 // again: pressing its sidebar row (or selecting it again) puts it back into a
 // leaf instead of silently doing nothing (section 9).
 func TestSelectingASessionWhoseLeafWasClosedReopensIt(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	terminalID := addDesktopTerminal(t, a)
+	firstID := a.state.Sessions[0].ID
 	a.sidebar, a.right, a.files = true, false, false
-	a.selectSession("chat-0")
+	a.selectSession(firstID)
 	tt := ui.NewTester(a.View, 1600, 900)
 	tt.Frame()
-	if _, ok := a.openTerminalPane(a.paneRegion().active, worklayout.SideRight, "terminal-1"); !ok {
+	if _, ok := a.openTerminalPane(a.paneRegion().active, worklayout.SideRight, terminalID); !ok {
 		t.Fatal("terminal leaf did not open")
 	}
 	tt.Frame()
@@ -287,16 +299,16 @@ func TestSelectingASessionWhoseLeafWasClosedReopensIt(t *testing.T) {
 	if leaves := worklayout.Leaves(a.paneRegion().tree); len(leaves) != 1 || leaves[0].Kind != worklayout.PaneKindTerminal {
 		t.Fatalf("closing the conversation leaf left %+v", leaves)
 	}
-	if a.paneRegion().active != "terminal-1" || a.sessionID != "chat-0" {
+	if a.paneRegion().active != "terminal-1" || a.sessionID != firstID {
 		t.Fatalf("after close active=%q session=%q", a.paneRegion().active, a.sessionID)
 	}
-	reread, _ := a.sessionByID("chat-0")
+	reread, _ := a.sessionByID(firstID)
 	if err := tt.Click(reread.Title); err != nil {
 		t.Fatalf("clicking the selected row: %v", err)
 	}
 	tt.Frame()
 	active := a.paneRegion().active
-	if active == "terminal-1" || a.paneSession(active) != "chat-0" {
+	if active == "terminal-1" || a.paneSession(active) != firstID {
 		t.Fatalf("clicking the selected session left active leaf %q showing %q, want a leaf showing chat-0", active, a.paneSession(active))
 	}
 	if leaves := worklayout.Leaves(a.paneRegion().tree); len(leaves) != 2 {
@@ -309,12 +321,15 @@ func TestSelectingASessionWhoseLeafWasClosedReopensIt(t *testing.T) {
 // terminal and workspace leaves it displaced come back with undo instead of
 // silently disappearing (sections 9 and 11).
 func TestNoRoomConversationFallbackIsUndoableAndSaved(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	terminalID := addDesktopTerminal(t, a)
+	projectID := a.projectID
+	firstID := a.state.Sessions[0].ID
 	a.sidebar, a.right, a.files = false, false, false
-	a.selectSession("chat-0")
+	a.selectSession(firstID)
 	tt := ui.NewTester(a.View, 1600, 900)
 	tt.Frame()
-	terminalLeaf, ok := a.openTerminalPane(a.paneRegion().active, worklayout.SideRight, "terminal-1")
+	terminalLeaf, ok := a.openTerminalPane(a.paneRegion().active, worklayout.SideRight, terminalID)
 	if !ok {
 		t.Fatal("terminal leaf did not open")
 	}
@@ -325,16 +340,16 @@ func TestNoRoomConversationFallbackIsUndoableAndSaved(t *testing.T) {
 	tt.Resize(820, 900)
 	tt.Frame()
 	before := len(a.paneUndo)
-	a.selectSession("chat-0")
+	a.selectSession(firstID)
 	tt.Frame()
 	leaves := worklayout.Leaves(a.paneRegion().tree)
-	if len(leaves) != 1 || leaves[0].Kind != worklayout.PaneKindSession || a.paneSession(leaves[0].ID) != "chat-0" {
+	if len(leaves) != 1 || leaves[0].Kind != worklayout.PaneKindSession || a.paneSession(leaves[0].ID) != firstID {
 		t.Fatalf("the fallback region = %+v, want the single chat-0 conversation leaf", leaves)
 	}
 	if len(a.paneUndo) != before+1 {
 		t.Fatalf("the fallback left %d undo steps, want one more than %d", len(a.paneUndo), before)
 	}
-	saved, ok := a.state.Settings.WorkspaceLayouts["fieldnotes"]
+	saved, ok := a.state.Settings.WorkspaceLayouts[projectID]
 	if !ok {
 		t.Fatal("the fallback layout was not saved")
 	}
@@ -349,7 +364,7 @@ func TestNoRoomConversationFallbackIsUndoableAndSaved(t *testing.T) {
 	if len(restored) != 1 || restored[0].ID != terminalLeaf {
 		t.Fatalf("undo restored %+v, want the terminal leaf %q", restored, terminalLeaf)
 	}
-	if a.paneRegion().terminals[terminalLeaf] != "terminal-1" || a.leafWorkspaces[terminalLeaf] == nil {
+	if a.paneRegion().terminals[terminalLeaf] != terminalID || a.leafWorkspaces[terminalLeaf] == nil {
 		t.Fatal("undo lost the terminal leaf's payload or workbench state")
 	}
 }
@@ -357,7 +372,7 @@ func TestNoRoomConversationFallbackIsUndoableAndSaved(t *testing.T) {
 // Pulling a workspace tab to a leaf edge moves it out of the workspace that
 // held it: the source tab list no longer carries it and the new leaf shows it.
 func TestWorkspaceTabDragMovesTheTabOutOfItsSource(t *testing.T) {
-	a, tt, _ := terminalWorkspaceApp(t)
+	a, tt, terminalID := terminalWorkspaceApp(t)
 	a.workspace.OpenSurface("files")
 	tt.Frame()
 	if !a.workspace.HoldsTab("files", "files") || a.workspace.TabCount() != 2 {
@@ -382,7 +397,7 @@ func TestWorkspaceTabDragMovesTheTabOutOfItsSource(t *testing.T) {
 	if a.workspace.HoldsTab("files", "files") {
 		t.Fatal("the source workspace kept the dragged tab: the drop copied it instead of moving it")
 	}
-	if !a.workspace.HoldsTab("terminal", "terminal-1") {
+	if !a.workspace.HoldsTab("terminal", terminalID) {
 		t.Fatal("moving the files tab took the source's terminal tab with it")
 	}
 	if tabs, _ := a.leafWorkspaces[leaves[0].ID].Tabs(); len(tabs) != 1 || tabs[0].Kind != "files" {
@@ -394,14 +409,16 @@ func TestWorkspaceTabDragMovesTheTabOutOfItsSource(t *testing.T) {
 // already in another leaf is refused and the leaf that holds it takes the
 // focus instead (section 9).
 func TestOneTerminalShowsInOneWorkspace(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	terminalID := addDesktopTerminal(t, a)
+	firstID := a.state.Sessions[0].ID
 	a.sidebar, a.right, a.files = false, true, false
 	a.panelOpened = [3]uint64{1, 2, 3}
-	a.selectSession("chat-0")
+	a.selectSession(firstID)
 	a.workspace.OpenSurface("terminal")
 	tt := ui.NewTester(a.View, 1600, 900)
 	tt.Frame()
-	if !a.workspace.ShowsTerminal("terminal-1") {
+	if !a.workspace.ShowsTerminal(terminalID) {
 		t.Fatal("fixture right workspace did not open the terminal")
 	}
 	leaf, ok := a.openWorkspacePane(a.paneRegion().active, worklayout.SideRight, workbench.TabRef{})
@@ -412,18 +429,19 @@ func TestOneTerminalShowsInOneWorkspace(t *testing.T) {
 	state := a.leafWorkspaces[leaf]
 	state.OpenSurface("terminal")
 	tt.Frame()
-	if state.ShowsTerminal("terminal-1") {
+	if state.ShowsTerminal(terminalID) {
 		t.Fatal("a second workspace opened a view of a terminal already shown")
 	}
 	if state.TabCount() != 0 {
 		t.Fatalf("the refused workspace leaf gained %d tabs", state.TabCount())
 	}
-	if !a.workspace.ShowsTerminal("terminal-1") {
+	if !a.workspace.ShowsTerminal(terminalID) {
 		t.Fatal("the right workspace lost its terminal view")
 	}
-	b := testApp(t, "default")
+	b := testApp(t)
+	secondTerminalID := addDesktopTerminal(t, b)
 	b.sidebar, b.right, b.files = false, false, false
-	b.selectSession("chat-0")
+	b.selectSession(b.state.Sessions[0].ID)
 	bt := ui.NewTester(b.View, 1900, 900)
 	bt.Frame()
 	first, ok := b.openWorkspacePane(b.paneRegion().active, worklayout.SideRight, workbench.TabRef{})
@@ -439,8 +457,8 @@ func TestOneTerminalShowsInOneWorkspace(t *testing.T) {
 	bt.Frame()
 	b.leafWorkspaces[second].OpenSurface("terminal")
 	bt.Frame()
-	if !b.leafWorkspaces[first].ShowsTerminal("terminal-1") || b.leafWorkspaces[second].ShowsTerminal("terminal-1") {
-		t.Fatalf("terminal views: first=%v second=%v, want only the first", b.leafWorkspaces[first].ShowsTerminal("terminal-1"), b.leafWorkspaces[second].ShowsTerminal("terminal-1"))
+	if !b.leafWorkspaces[first].ShowsTerminal(secondTerminalID) || b.leafWorkspaces[second].ShowsTerminal(secondTerminalID) {
+		t.Fatalf("terminal views: first=%v second=%v, want only the first", b.leafWorkspaces[first].ShowsTerminal(secondTerminalID), b.leafWorkspaces[second].ShowsTerminal(secondTerminalID))
 	}
 	if b.paneRegion().active != first {
 		t.Fatalf("refusing the duplicate did not focus the holding leaf %q: active=%q", first, b.paneRegion().active)
@@ -452,9 +470,9 @@ func TestOneTerminalShowsInOneWorkspace(t *testing.T) {
 // leaf's top band splits a new workspace leaf holding the dragged tab
 // (sections 6 and 7).
 func TestForeignTabDroppedOnAChipReachesTheLeaf(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.sidebar, a.right, a.files = false, false, false
-	a.selectSession("chat-0")
+	a.selectSession(a.state.Sessions[0].ID)
 	tt := ui.NewTester(a.View, 2200, 900)
 	tt.Frame()
 	source, ok := a.openWorkspacePane(a.paneRegion().active, worklayout.SideRight, workbench.TabRef{Kind: "files", ID: "files"})

@@ -130,7 +130,6 @@ type State struct {
 	tabsRevision       *ui.Signal[uint64]
 	gitAvailable       *ui.Signal[bool]
 	explorerRevision   *ui.Signal[uint64]
-	tabObserver        tabStripObserver
 	tabTooltip         tabTooltipState
 	revealTab          bool
 	systemDark         bool
@@ -165,7 +164,6 @@ type State struct {
 	OnSessionHidden       func(string)
 	OnCloseSession        func(string)
 	RenderSession         func(string)
-	RenderGoal            func(string)
 	RenderSessionAgents   func(string)
 	RenderBackgroundTasks func(string)
 	RenderBackgroundTask  func(string)
@@ -269,22 +267,6 @@ func (s *State) Update(snapshot contracts.Snapshot) {
 		s.refreshExplorer()
 	}
 	s.refreshGitHistory(false)
-	for i := len(s.tabs) - 1; i >= 0; i-- {
-		if s.tabs[i].kind != "goal" {
-			continue
-		}
-		found := false
-		for _, session := range snapshot.Sessions {
-			if session.ID == s.tabs[i].id {
-				s.renameTab(i, session.Title)
-				found = true
-				break
-			}
-		}
-		if !found {
-			s.removeTab(i)
-		}
-	}
 	for id, d := range s.documents {
 		found := false
 		for _, f := range snapshot.Files {
@@ -484,7 +466,7 @@ func (s *State) choose(kind, id, title string) {
 	for i, t := range s.tabs {
 		if t.kind == kind && t.id == id {
 			s.selectTab(i)
-			if (kind == "session" || kind == "goal") && s.OnSessionVisible != nil {
+			if kind == "session" && s.OnSessionVisible != nil {
 				s.OnSessionVisible(id)
 			}
 			return
@@ -493,7 +475,7 @@ func (s *State) choose(kind, id, title string) {
 	s.tabs = append(s.tabs, surface{kind, id, title})
 	s.quietTabs(func() { s.selectTab(len(s.tabs) - 1) })
 	s.refreshTabs()
-	if (kind == "session" || kind == "goal") && s.OnSessionVisible != nil {
+	if kind == "session" && s.OnSessionVisible != nil {
 		s.OnSessionVisible(id)
 	}
 }
@@ -697,7 +679,7 @@ func (s *State) NewTerminal() {
 
 // VisibleSessionIDs returns the conversation IDs whose details may be rendered
 // by this workspace. The current workspace scope is included even when no
-// session tab is open, followed by session and goal tabs.
+// session tab is open, followed by the open conversation tabs.
 func (s *State) VisibleSessionIDs() []string {
 	if s.closed.Load() {
 		return nil
@@ -707,11 +689,8 @@ func (s *State) VisibleSessionIDs() []string {
 		ids = append(ids, s.scopeID)
 	}
 	for _, tab := range s.tabs {
-		switch tab.kind {
-		case "session", "goal":
-			if tab.id != "" {
-				ids = append(ids, tab.id)
-			}
+		if tab.kind == "session" && tab.id != "" {
+			ids = append(ids, tab.id)
 		}
 	}
 	return ids
@@ -806,7 +785,7 @@ func (s *State) closeTab(index int) {
 		s.command(contracts.Command{Kind: "terminal.close", ID: t.id})
 	}
 	s.removeTab(index)
-	if (t.kind == "session" || t.kind == "goal") && s.OnSessionHidden != nil {
+	if t.kind == "session" && s.OnSessionHidden != nil {
 		s.OnSessionHidden(t.id)
 	}
 }
@@ -903,10 +882,6 @@ func (s *State) activeSurfaceView(t surface) {
 	case "session":
 		if s.RenderSession != nil {
 			s.RenderSession(t.id)
-		}
-	case "goal":
-		if s.RenderGoal != nil {
-			s.RenderGoal(t.id)
 		}
 	case "session-agents":
 		if s.RenderSessionAgents != nil {

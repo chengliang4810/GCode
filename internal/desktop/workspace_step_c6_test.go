@@ -16,8 +16,8 @@ import (
 // 11). Dragging out and undoing again works the same way and leaves no leaf
 // workbench behind.
 func TestUndoTerminalTabDragReturnsTheTerminalToTheRightWorkspace(t *testing.T) {
-	a, tt, _ := terminalWorkspaceApp(t)
-	if !a.workspace.HoldsTab("terminal", "terminal-1") || !a.workspace.ShowsTerminal("terminal-1") || a.workspace.TabCount() != 1 {
+	a, tt, terminalID := terminalWorkspaceApp(t)
+	if !a.workspace.HoldsTab("terminal", terminalID) || !a.workspace.ShowsTerminal(terminalID) || a.workspace.TabCount() != 1 {
 		t.Fatalf("fixture right workspace tabs = %+v, want terminal-1 alone", workspaceTabs(a.workspace))
 	}
 	// settleRight waits for the right column's width tween to finish: every
@@ -59,14 +59,14 @@ func TestUndoTerminalTabDragReturnsTheTerminalToTheRightWorkspace(t *testing.T) 
 		if len(leaves) != 2 || terminalLeaf == "" {
 			t.Fatalf("round %d: the drop left %+v, want a terminal leaf beside the conversation", round, leaves)
 		}
-		if got := a.paneRegion().terminals[terminalLeaf]; got != "terminal-1" {
+		if got := a.paneRegion().terminals[terminalLeaf]; got != terminalID {
 			t.Fatalf("round %d: the terminal leaf shows %q, want terminal-1", round, got)
 		}
 		terminalState := a.leafWorkspaces[terminalLeaf]
-		if terminalState == nil || !terminalState.ShowsTerminal("terminal-1") {
+		if terminalState == nil || !terminalState.ShowsTerminal(terminalID) {
 			t.Fatalf("round %d: the terminal leaf has no view of its own: %+v", round, terminalState)
 		}
-		if a.workspace.HoldsTab("terminal", "terminal-1") || a.workspace.TabCount() != 0 {
+		if a.workspace.HoldsTab("terminal", terminalID) || a.workspace.TabCount() != 0 {
 			t.Fatalf("round %d: the right workspace kept the dragged terminal: tabs=%+v", round, workspaceTabs(a.workspace))
 		}
 		if !a.undoPaneLayout(nil) {
@@ -79,7 +79,7 @@ func TestUndoTerminalTabDragReturnsTheTerminalToTheRightWorkspace(t *testing.T) 
 		if len(a.leafWorkspaces) != 0 {
 			t.Fatalf("round %d: undo kept a released leaf workbench: %+v", round, a.leafWorkspaces)
 		}
-		if !a.workspace.HoldsTab("terminal", "terminal-1") || !a.workspace.ShowsTerminal("terminal-1") || a.workspace.TabCount() != 1 {
+		if !a.workspace.HoldsTab("terminal", terminalID) || !a.workspace.ShowsTerminal(terminalID) || a.workspace.TabCount() != 1 {
 			t.Fatalf("round %d: undo did not return terminal-1 to the right workspace: tabs=%+v", round, workspaceTabs(a.workspace))
 		}
 		if a.workspace.ActiveKind() != "terminal" {
@@ -90,7 +90,7 @@ func TestUndoTerminalTabDragReturnsTheTerminalToTheRightWorkspace(t *testing.T) 
 		}
 		// The released terminal leaf state no longer holds the terminal: it was
 		// detached from the source once the right workspace took it.
-		if terminalState.HoldsTab("terminal", "terminal-1") {
+		if terminalState.HoldsTab("terminal", terminalID) {
 			t.Fatalf("round %d: the released terminal leaf still holds terminal-1", round)
 		}
 	}
@@ -99,9 +99,9 @@ func TestUndoTerminalTabDragReturnsTheTerminalToTheRightWorkspace(t *testing.T) 
 // A pull-out the source cannot hand over leaves the layout as it was and says
 // so once through the shared toast instead of doing nothing in silence.
 func TestRefusedTabMoveTellsTheUser(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.sidebar, a.right, a.files = false, false, false
-	a.selectSession("chat-0")
+	a.selectSession(a.state.Sessions[0].ID)
 	tt := ui.NewTester(a.View, 1600, 900)
 	tt.Frame()
 	beforeActive := a.paneRegion().active
@@ -128,28 +128,29 @@ func TestRefusedTabMoveTellsTheUser(t *testing.T) {
 // view back, replaces no state, and releases the terminal leaf (sections 9 and
 // 11).
 func TestUndoTerminalLeafDragReturnsTheTerminalToItsWorkspaceLeaf(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	terminalID := addDesktopTerminal(t, a)
 	a.sidebar, a.right, a.files = false, false, false
-	a.selectSession("chat-0")
+	a.selectSession(a.state.Sessions[0].ID)
 	tt := ui.NewTester(a.View, 2400, 900)
 	tt.Frame()
-	holder, ok := a.openWorkspacePane(a.paneRegion().active, worklayout.SideRight, workbench.TabRef{Kind: "terminal", ID: "terminal-1"})
+	holder, ok := a.openWorkspacePane(a.paneRegion().active, worklayout.SideRight, workbench.TabRef{Kind: "terminal", ID: terminalID})
 	if !ok {
 		t.Fatal("the workspace leaf holding the terminal did not open")
 	}
 	tt.Frame()
-	if state := a.leafWorkspaces[holder]; state == nil || !state.ShowsTerminal("terminal-1") {
+	if state := a.leafWorkspaces[holder]; state == nil || !state.ShowsTerminal(terminalID) {
 		t.Fatalf("fixture workspace leaf does not hold terminal-1: %+v", state)
 	}
-	terminalLeaf, ok := a.openTerminalPane(a.paneRegion().active, worklayout.SideRight, "terminal-1")
+	terminalLeaf, ok := a.openTerminalPane(a.paneRegion().active, worklayout.SideRight, terminalID)
 	if !ok {
 		t.Fatal("dragging the terminal out did not open a terminal leaf")
 	}
 	tt.Frame()
-	if state := a.leafWorkspaces[holder]; state.HoldsTab("terminal", "terminal-1") {
+	if state := a.leafWorkspaces[holder]; state.HoldsTab("terminal", terminalID) {
 		t.Fatalf("the source workspace leaf kept the dragged terminal: tabs=%+v", workspaceTabs(state))
 	}
-	if state := a.leafWorkspaces[terminalLeaf]; state == nil || !state.ShowsTerminal("terminal-1") {
+	if state := a.leafWorkspaces[terminalLeaf]; state == nil || !state.ShowsTerminal(terminalID) {
 		t.Fatalf("the terminal leaf has no view of its own: %+v", state)
 	}
 	if !a.undoPaneLayout(nil) {
@@ -167,7 +168,7 @@ func TestUndoTerminalLeafDragReturnsTheTerminalToItsWorkspaceLeaf(t *testing.T) 
 		t.Fatalf("undo left %d leaf workbenches, want only the workspace leaf", len(a.leafWorkspaces))
 	}
 	state := a.leafWorkspaces[holder]
-	if state == nil || !state.HoldsTab("terminal", "terminal-1") || !state.ShowsTerminal("terminal-1") || state.TabCount() != 1 {
+	if state == nil || !state.HoldsTab("terminal", terminalID) || !state.ShowsTerminal(terminalID) || state.TabCount() != 1 {
 		t.Fatalf("undo did not return terminal-1 to its workspace leaf: tabs=%+v", workspaceTabs(state))
 	}
 	if state.ActiveKind() != "terminal" {

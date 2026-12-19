@@ -155,7 +155,6 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 							// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
 							// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 							chip := parts.Tab().Key(tab.kind+":"+tab.id).Label(title).Description(detail).Style(style.Width(width), style.Height(24), style.Padding(0, tabPadding), style.Gap(tabGap), style.Radius(6)).Drag(TabDrag{Kind: tab.kind, ID: tab.id, Title: title, Host: s.Host, source: s}).OnDragging(s.tabDragHeld)
-							s.tabObserver.bind("chip", tab.id, chip)
 							tooltipDetail := func() string {
 								text := detail()
 								if text == title && textWidth <= width-chromeWidth {
@@ -251,7 +250,6 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 				// including it in the same scrolling content as the chips.
 				if len(s.tabs) > 0 {
 					plus := tabStripButton("add-surface", "New surface", "New tab", "plus", 24, 13, p, reduceMotion)
-					s.tabObserver.bind("plus", "", plus)
 					plus.Menu(func(menu *ui.Menu) {
 						if s.OnNewSideChat != nil && s.scopeID != "" {
 							menu.Item(tr("Side chat")).Disabled(!s.canNewSideChat()).OnClick(func() {
@@ -281,8 +279,7 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 				if open {
 					icon, label = "collapse-arrows", "Collapse workspace"
 				}
-				expand := tabStripButton("expand-workspace", label, label, icon, 28, 16, p, reduceMotion).OnClick(s.OnToggleExpand)
-				s.tabObserver.bind("expand", "", expand)
+				tabStripButton("expand-workspace", label, label, icon, 28, 16, p, reduceMotion).OnClick(s.OnToggleExpand)
 			})
 		}
 	})
@@ -339,8 +336,6 @@ func tabIcon(kind string) string {
 		return "list"
 	case "session":
 		return "chat-round-line"
-	case "goal":
-		return "checklist"
 	case "history":
 		return "git-branch"
 	case "diff", "reply-diff", "changes":

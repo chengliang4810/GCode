@@ -21,7 +21,7 @@ func TestSemanticToolsRenderReadableActivity(t *testing.T) {
 			for _, width := range []int{420, 900} {
 				name := fmt.Sprintf("%s-dark-%t-%d", language, dark, width)
 				t.Run(name, func(t *testing.T) {
-					a := testApp(t, "default")
+					a := testApp(t)
 					a.palette = design.Palette("gcode", dark)
 					a.state.Settings.General.Language = language
 					cases := []struct {
@@ -36,24 +36,16 @@ func TestSemanticToolsRenderReadableActivity(t *testing.T) {
 							Kind: contracts.ToolTaskStop, Name: "TaskStop", Summary: "子任务",
 							TaskID: "child-check", TaskStatus: "stopping", Args: `{"task_id":"child-check"}`,
 						}},
-						{"Use skill", "使用技能", "Review src", contracts.ToolCall{
-							Kind: contracts.ToolSkill, Name: "Skill", Summary: "review-code", Command: "Review src",
-							Args: `{"skill":"review-code","args":"Review src"}`, Output: "Skill instructions",
-						}},
 						{"Read goal", "读取目标", "核对工具展示", contracts.ToolCall{
 							Kind: contracts.ToolGoalRead, Name: "goal_read", Summary: "核对工具展示", Args: `{}`,
 							GoalSnapshot: &contracts.SessionGoal{
 								Objective: "核对工具展示", Status: contracts.GoalActive, TokensUsed: 25,
-								NextAction: "核对窄窗",
+								Reason: "核对窄窗",
 							},
 						}},
 						{"Create goal", "创建目标", "验证登录修复", contracts.ToolCall{
 							Kind: contracts.ToolGoalCreate, Name: "goal_create", Summary: "验证登录修复",
 							Args: `{"objective":"验证登录修复"}`,
-						}},
-						{"List directory", "列出目录", "README.md", contracts.ToolCall{
-							Kind: contracts.ToolDirectory, Name: "ListDirectory", Summary: "src", Path: "/workspace/src",
-							Args: `{"path":"src"}`, Output: "README.md\nmain.go",
 						}},
 						{"Read web page", "读取网页", "Documentation contents", contracts.ToolCall{
 							Kind: contracts.ToolWebFetch, Name: "WebFetch", Summary: "https://example.test/docs",
@@ -159,7 +151,7 @@ func TestInterruptedToolRowLabelsItsState(t *testing.T) {
 	for _, language := range []string{"en", "zh-CN"} {
 		for _, status := range []string{"interrupted", "completed"} {
 			t.Run(language+"/"+status, func(t *testing.T) {
-				a := testApp(t, "default")
+				a := testApp(t)
 				a.state.Settings.General.Language = language
 				a.palette = design.Palette("gcode", true)
 				tool := contracts.ToolCall{Kind: contracts.ToolEditFile, Status: status, Path: "/workspace/file.go"}
@@ -194,7 +186,7 @@ func TestInterruptedToolRowLabelsItsState(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, width := range []int{360, 900} {
 			t.Run(fmt.Sprintf("dark-%t-%d", dark, width), func(t *testing.T) {
-				a := testApp(t, "default")
+				a := testApp(t)
 				a.palette = design.Palette("gcode", dark)
 				tool := contracts.ToolCall{Kind: contracts.ToolEditFile, Status: "interrupted", Path: "/workspace/internal/a_very_long_file_name.go"}
 				block := contracts.Block{ID: "interrupted-narrow", Kind: "tool", Tool: &tool}
@@ -218,9 +210,9 @@ func TestInterruptedToolRowLabelsItsState(t *testing.T) {
 func TestEditActivityShowsPerCallLineCountsBesidePath(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, width := range []int{300, 900} {
-			for _, kind := range []contracts.ToolKind{contracts.ToolEditFile, contracts.ToolWriteFile, contracts.ToolApplyPatch} {
+			for _, kind := range []contracts.ToolKind{contracts.ToolEditFile, contracts.ToolWriteFile} {
 				t.Run(fmt.Sprintf("%s-dark-%t-%d", kind, dark, width), func(t *testing.T) {
-					a := testApp(t, "default")
+					a := testApp(t)
 					a.palette = design.Palette("gcode", dark)
 					path := "/workspace/internal/a_very_long_conversation_metrics_filename.go"
 					tool := contracts.ToolCall{Kind: kind, Status: "completed", Path: path,
@@ -291,8 +283,9 @@ func TestEditActivityShowsPerCallLineCountsBesidePath(t *testing.T) {
 }
 
 func TestEditActivityFileBadgeStillOpensEditorWithoutExpandingDiff(t *testing.T) {
-	a := testApp(t, "default")
-	m := contracts.Message{ID: "edit-message", Role: "assistant", Blocks: []contracts.Block{
+	a := fileProjectApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
+	m := contracts.Message{ID: "edit-message", SessionID: a.sessionID, Role: "assistant", Blocks: []contracts.Block{
 		{ID: "edit", Kind: "tool", Tool: &contracts.ToolCall{Kind: contracts.ToolEditFile, Path: "internal/layout.go", Status: "completed",
 			Diff: &contracts.Change{Additions: 12, Deletions: 1, OldContent: "before\n", NewContent: "after\n"}}},
 	}}

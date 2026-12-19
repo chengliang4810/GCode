@@ -11,7 +11,7 @@ import (
 )
 
 func TestModEnterSettingControlsSubmission(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	initialSessions := len(a.state.Sessions)
 	a.state.Settings.General.SendBehavior = "modEnter"
 	tt := ui.NewTester(a.View, 1320, 880)
@@ -30,25 +30,29 @@ func TestModEnterSettingControlsSubmission(t *testing.T) {
 }
 
 func TestSessionPanelsAttachmentsAndWorkspaceStayScoped(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	projectID := a.projectID
+	firstID := a.state.Sessions[0].ID
+	secondProjectID := addDesktopProject(t, a)
+	otherID := addDesktopSession(t, a, secondProjectID, "Other conversation")
+	a.selectSession(firstID)
 	a.draft = "first"
 	a.attachments = []contracts.Attachment{{ID: "first-attachment", Name: "README.md"}}
 	a.files = true
 	a.right = true
-	a.selectSession("chat-6")
+	a.selectSession(otherID)
 	if a.draft != "" || len(a.attachments) != 0 || a.files || a.right {
 		t.Fatal("previous session view leaked into a new session")
 	}
-	if a.workspace.ProjectID != "gcode" {
+	if a.workspace.ProjectID != secondProjectID {
 		t.Fatal("workspace did not follow session project")
 	}
 	a.draft = "second"
-	a.selectSession("chat-0")
+	a.selectSession(firstID)
 	if a.draft != "first" || len(a.attachments) != 1 || !a.files || !a.right {
 		t.Fatal("session view did not restore")
 	}
-	if a.branch != a.currentSession().Branch || a.workspace.ProjectID != "fieldnotes" {
+	if a.branch != a.currentSession().Branch || a.workspace.ProjectID != projectID {
 		t.Fatal("session branch/project was not restored")
 	}
 	a.newConversation()
@@ -67,7 +71,7 @@ func (s failingSendService) Execute(ctx context.Context, cmd contracts.Command) 
 }
 
 func TestFailedNewSendRestoresComposer(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.service = failingSendService{a.service}
 	a.draft = "keep this prompt"
 	a.attachments = []contracts.Attachment{{ID: "draft-file", Name: "draft.md"}}
@@ -78,7 +82,7 @@ func TestFailedNewSendRestoresComposer(t *testing.T) {
 }
 
 func TestDispatchFreezesQueuedCommand(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.win = &mygo.Window{}
 	defer func() { a.win = nil }()
 	s := a.state.Settings
@@ -92,7 +96,7 @@ func TestDispatchFreezesQueuedCommand(t *testing.T) {
 }
 
 func TestFinalSettingsResponseReconcilesConcurrentResourceMutation(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.settingsPending = 1
 	desired := copySettings(a.state.Settings)
 	desired.Appearance.Accent = "orange"

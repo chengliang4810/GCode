@@ -12,8 +12,8 @@ func TestActivitySummaryUsesInvocationIdentityAndUniqueEditedPaths(t *testing.T)
 		{Kind: "tool", Tool: &ToolCall{ID: "read2", Kind: ToolReadFile, Path: "a.go"}},
 		{Kind: "tool", Tool: &ToolCall{ID: "write", Kind: ToolWriteFile, Path: "a.go"}},
 		{Kind: "tool", Tool: &ToolCall{ID: "edit", Kind: ToolEditFile, Path: "a.go"}},
-		{Kind: "tool", Tool: &ToolCall{ID: "patch", Kind: ToolApplyPatch, Diff: &Change{Path: "b.go"}}},
-		{Kind: "tool", Tool: &ToolCall{ID: "glob", Kind: ToolGlob}},
+		{Kind: "tool", Tool: &ToolCall{ID: "edit-next", Kind: ToolEditFile, Diff: &Change{Path: "b.go"}}},
+		{Kind: "tool", Tool: &ToolCall{ID: "web", Kind: ToolWebSearch}},
 		{Kind: "subagent", Subagent: &Subagent{ID: "child"}},
 	}
 	summary := SummarizeActivity(blocks)

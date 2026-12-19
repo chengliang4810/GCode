@@ -14,7 +14,7 @@ import (
 )
 
 func TestModelSettingsAutomaticSaveRetainsNewerKeyAndFailedDraft(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
+	app, core := settingsTestApp(t)
 	provider := model.Provider{ID: "auto-key", Name: "Auto key", Protocol: model.Chat}
 	app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
 	app.win = &mygo.Window{}
@@ -73,7 +73,7 @@ func TestModelSettingsAutomaticSaveRetainsNewerKeyAndFailedDraft(t *testing.T) {
 }
 
 func TestModelSettingsQueuedSaveKeepsNewerInputAndWaitsBeforeNavigation(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
+	app, core := settingsTestApp(t)
 	app.route, app.section = "settings", "Model settings"
 	// Exercise the native command queue without attaching a graphics window.
 	app.win = &mygo.Window{}

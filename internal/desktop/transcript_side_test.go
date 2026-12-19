@@ -3,16 +3,16 @@ package desktop
 import (
 	"context"
 	"errors"
-	"gcode/internal/assets"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"gcode/internal/contracts"
-	"gcode/internal/mock"
+
 	"github.com/egoist/mygo/ui"
 )
 
@@ -49,12 +49,28 @@ func sideSession(t *testing.T, a *App, id string) contracts.Session {
 	return contracts.Session{}
 }
 
+func createSideSession(t *testing.T, a *App) contracts.Session {
+	t.Helper()
+	if a.sessionID == "" {
+		a.selectSession(a.state.Sessions[0].ID)
+	}
+	desktopExecute(t, a.service, contracts.Command{Kind: "session.sidechat", SessionID: a.sessionID})
+	a.apply(desktopSnapshot(t, a.service, a.sessionID))
+	for _, session := range a.state.Sessions {
+		if session.ParentSessionID == a.sessionID && session.SideChat {
+			return session
+		}
+	}
+	t.Fatal("side conversation was not created")
+	return contracts.Session{}
+}
+
 func sideViewTester(t *testing.T) (*App, *ui.Tester, contracts.Session) {
 	t.Helper()
-	a := testApp(t, "transcript")
-	a.selectSession("chat-0")
+	a := catalogApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	a.draft = "Preserve the central draft"
-	child := sideSession(t, a, "showcase-agent")
+	child := createSideSession(t, a)
 	a.workspace.OpenSession(child.ID)
 	tt := ui.NewTester(a.View, 1600, 1000)
 	return a, tt, child
@@ -168,15 +184,16 @@ func TestSideComposerFailureKeepsDraftAndRetry(t *testing.T) {
 }
 
 func TestSideCompletionDoesNotEraseNewerDraftOrAttachment(t *testing.T) {
-	a := testApp(t, "transcript")
-	state := a.sideComposer("showcase-agent")
+	a := testApp(t)
+	child := createSideSession(t, a)
+	state := a.sideComposer(child.ID)
 	state.Draft = "Newer draft"
 	state.Attachments = []contracts.Attachment{{ID: "submitted"}, {ID: "new"}}
 	state.Pending = &sidePendingSend{RequestID: "request-1", Draft: "Submitted draft", Attachments: []contracts.Attachment{{ID: "submitted"}}}
-	if a.sideCommandFinished(contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: "showcase-agent", RequestID: "older-request"}}, nil) {
+	if a.sideCommandFinished(contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: child.ID, RequestID: "older-request"}}, nil) {
 		t.Fatal("stale request took current draft")
 	}
-	a.commandFinished(contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: "showcase-agent", RequestID: "request-1"}}, nil)
+	a.commandFinished(contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: child.ID, RequestID: "request-1"}}, nil)
 	if state.Draft != "Newer draft" || len(state.Attachments) != 2 || state.Attachments[0].ID != "submitted" || state.Attachments[1].ID != "new" || state.Pending != nil {
 		t.Fatal("async send completion erased a later edit")
 	}
@@ -216,11 +233,12 @@ func TestSideComposerStopAndEscapeOnlyTargetChild(t *testing.T) {
 
 func TestSideTabsKeepDraftAndReleaseHiddenFocus(t *testing.T) {
 	a, tt, child := sideViewTester(t)
+	secondID := a.state.Sessions[1].ID
 	if err := tt.Click("Message to " + child.Title); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("First tab draft")
-	other := sideSession(t, a, "chat-1")
+	other := sideSession(t, a, secondID)
 	a.workspace.OpenSession(other.ID)
 	tt.Frame()
 	if tt.Focused("Message to " + child.Title) {
@@ -276,22 +294,19 @@ func TestSideNativePickerStagesOnlyChildAttachments(t *testing.T) {
 }
 
 func TestSideRunningSessionQueuesAndEditsItsOwnMessage(t *testing.T) {
-	if err := assets.RegisterFonts(); err != nil {
-		t.Fatal(err)
-	}
-	backend, err := mock.New(mock.Options{Scenario: "live", TokenInterval: time.Hour, Now: func() time.Time { return time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC) }})
-	if err != nil {
-		t.Fatal(err)
-	}
-	useEnglishSettings(t, backend)
-	a, err := New(backend)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(a.Close)
-	a.selectSession("chat-1")
+	a := projectApp(t, t.TempDir(), func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	})
+	a.selectSession(a.state.Sessions[1].ID)
 	a.draft = "Preserve central draft"
-	child := sideSession(t, a, "chat-0")
+	a.state.Settings.General.ActiveTurnSendBehavior = "queue"
+	child := createSideSession(t, a)
+	desktopExecute(t, a.service, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: child.ID, Text: "Start review"}})
+	a.apply(desktopSnapshot(t, a.service, a.sessionID, child.ID))
+	a.state.Settings.General.ActiveTurnSendBehavior = "queue"
 	a.workspace.OpenSession(child.ID)
 	tt := ui.NewTester(a.View, 1600, 1000)
 	if err := tt.Click("Message to " + child.Title); err != nil {

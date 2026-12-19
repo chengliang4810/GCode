@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -149,64 +148,48 @@ func TestClipboardFilesReachModelThroughRealCore(t *testing.T) {
 	}
 }
 
-type completingAttachmentService struct {
-	contracts.Service
-	importer    contracts.AttachmentImporter
-	afterImport func()
-}
-
-type sessionAttachmentService struct {
-	contracts.Service
-	sessions *[]string
-}
-
-func (s sessionAttachmentService) ImportAttachments(_ context.Context, request contracts.AttachmentImportRequest) ([]contracts.Attachment, error) {
-	*s.sessions = append(*s.sessions, request.SessionID)
-	return nil, nil
-}
-
 func TestAttachmentImportUsesItsComposerSession(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
-	var sessions []string
-	a.service = sessionAttachmentService{Service: a.service, sessions: &sessions}
-	request := contracts.AttachmentImportRequest{Clipboard: &contracts.ClipboardAttachment{Name: "notes.txt", Data: []byte("notes")}}
-	a.importAttachments(request)
-	a.sideAttachmentWork("chat-1", a.sideComposer("chat-1"), request, false)
-	if len(sessions) != 2 || sessions[0] != "chat-0" || sessions[1] != "chat-1" {
-		t.Fatalf("composer imports lost their source session: %v", sessions)
+	a := testApp(t)
+	first, second := a.state.Sessions[0], a.state.Sessions[1]
+	a.selectSession(first.ID)
+	side := a.sideComposer(second.ID)
+	a.importAttachments(contracts.AttachmentImportRequest{Clipboard: &contracts.ClipboardAttachment{Name: "main.txt", Data: []byte("main")}})
+	a.sideAttachmentWork(second.ID, side, contracts.AttachmentImportRequest{Clipboard: &contracts.ClipboardAttachment{Name: "side.txt", Data: []byte("side")}}, false)
+	if len(a.attachments) != 1 || len(side.Attachments) != 1 || a.attachments[0].Name != "main.txt" || side.Attachments[0].Name != "side.txt" || a.attachments[0].StorageRootID != first.StorageRootID || side.Attachments[0].StorageRootID != second.StorageRootID {
+		t.Fatalf("attachments lost their owners: main=%+v side=%+v", a.attachments, side.Attachments)
+	}
+	for _, attachment := range []contracts.Attachment{a.attachments[0], side.Attachments[0]} {
+		data, err := a.service.(contracts.ResourceService).ReadResource(t.Context(), attachment.AssetRef)
+		if err != nil || string(data)+".txt" != attachment.Name {
+			t.Fatalf("imported attachment=%q: %v", data, err)
+		}
 	}
 }
 
-func (s completingAttachmentService) ImportAttachments(ctx context.Context, request contracts.AttachmentImportRequest) ([]contracts.Attachment, error) {
-	items, err := s.importer.ImportAttachments(ctx, request)
-	s.afterImport()
-	return items, err
-}
-
 func TestAttachmentCompletionCannotRecreateDeletedSession(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	a.selectSession(firstID)
 	path := filepath.Join(t.TempDir(), "r11-owned.txt")
 	if err := os.WriteFile(path, []byte("R11 attachment"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	service := a.service
-	a.service = completingAttachmentService{Service: service, importer: service.(contracts.AttachmentImporter), afterImport: func() {
-		a.dispatch(contracts.Command{Kind: "session.delete", ID: "chat-0"})
-	}}
-	a.importAttachments(contracts.AttachmentImportRequest{Paths: []string{path}})
+	a.pickAttachmentFiles = func() ([]string, error) {
+		a.dispatch(contracts.Command{Kind: "session.delete", ID: firstID})
+		return []string{path}, nil
+	}
+	a.attachmentWork(contracts.AttachmentImportRequest{}, true)
 	if a.sessionID != "" || len(a.attachments) != 0 || len(a.attachmentImports) != 0 {
 		t.Fatal("late attachment changed the restored canvas or retained busy state")
 	}
-	if _, exists := a.sessionStates["chat-0"]; exists {
+	if _, exists := a.sessionStates[firstID]; exists {
 		t.Fatal("late attachment recreated deleted view")
 	}
 }
 
 func TestNativeClipboardImageStagesAnAttachment(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	tt := ui.NewTester(a.View, 1320, 880)
 	data, err := assets.Read("app-icon.png")
 	if err != nil {
@@ -234,8 +217,8 @@ func TestNativeClipboardImageStagesAnAttachment(t *testing.T) {
 // The paste key, not only an Edit-menu command, must stage an image: a
 // native window sends Ctrl/Cmd+V as a key to the composer's editor.
 func TestComposerPastesClipboardImageFromItsShortcut(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	tt := ui.NewTester(a.View, 1320, 880)
 	data, err := assets.Read("app-icon.png")
 	if err != nil {
@@ -258,7 +241,7 @@ func TestComposerPastesClipboardImageFromItsShortcut(t *testing.T) {
 }
 
 func TestFilePickerAdapterUsesSameImportPath(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	path := filepath.Join(t.TempDir(), "design.md")
 	if err := os.WriteFile(path, []byte("# Design\n"), 0600); err != nil {
 		t.Fatal(err)
@@ -280,7 +263,7 @@ func TestFilePickerAdapterUsesSameImportPath(t *testing.T) {
 }
 
 func TestNativeFileDropTargetsTheComposer(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	path := filepath.Join(t.TempDir(), "drop.txt")
 	if err := os.WriteFile(path, []byte("Dropped content"), 0600); err != nil {
 		t.Fatal(err)
@@ -302,7 +285,7 @@ func TestNativeFileDropTargetsTheComposer(t *testing.T) {
 }
 
 func TestClippedAttachmentNameCanBeReadInFull(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	name := "2026 quarterly delivery - production handoff and verification notes - configuration screenshots from engineering and operations.md"
 	path := filepath.Join(t.TempDir(), name)
 	if err := os.WriteFile(path, []byte("# Review\n"), 0600); err != nil {

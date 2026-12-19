@@ -20,6 +20,7 @@ const (
 	composerSteer
 	composerQueue
 	composerStop
+	composerResume
 )
 
 type composerInputState struct {
@@ -67,14 +68,14 @@ type composerSurfaceProps struct {
 	editing         bool
 	// handoff carries the blank-canvas route the composer is leaving while
 	// its dock clock runs; zero Amount means the pill is at rest.
-	handoff                func() composerHandoff
-	widthHint              float32
-	renderStaged           func()
-	onSend                 func(string) bool
-	onStop, onChooseAttach func()
-	onPaste                func(ui.Clipboard) bool
-	onFilesDrop            func([]string)
-	fileDrop               *composerFileDrop
+	handoff                          func() composerHandoff
+	widthHint                        float32
+	renderStaged                     func()
+	onSend                           func(string) bool
+	onStop, onChooseAttach, onResume func()
+	onPaste                          func(ui.Clipboard) bool
+	onFilesDrop                      func([]string)
+	fileDrop                         *composerFileDrop
 	// sending is a message the app already accepted and is still delivering:
 	// the button spins instead of only turning grey.
 	sending      bool
@@ -362,6 +363,8 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			ui.Watch(controls.Size().Get, func(sz, _ ui.Size) { controlSize.Set(sz) })
 			controls.Children(func() {
 				if !p.editing {
+					p.controls.goalTrigger()
+					p.controls.planModeTrigger()
 					p.controls.modelTrigger()
 					p.controls.reasoningTrigger()
 				}
@@ -388,8 +391,10 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 					a.controlStopButton(tr(label)).Key(p.keyPrefix+"send").Style(s.Position(s.Absolute), s.Right(func() float32 { return metrics.Get().inset }), s.Bottom(func() float32 { return metrics.Get().actionBottom + 2 })).Disabled(state.stopping).OnClick(p.onStop)
 					return
 				}
-				label := p.sendLabel
+				label, glyph := p.sendLabel, "arrow-up"
 				switch mode {
+				case composerResume:
+					label, glyph = "Continue execution", "action-play"
 				case composerSteer:
 					label = p.steerLabel
 				case composerQueue:
@@ -406,12 +411,12 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 						// TODO(mygo 1.0): .TextColor(colors.ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Spinner().Style(s.Width(12), s.Height(12), s.TextColor(colors.ink))
 					} else {
-						icon("arrow-up", 14)
+						icon(glyph, 14)
 					}
 				})
 				button.Disabled(!canSend).OnClick(func() {
 					*p.draft = promptCanonical(prompt.doc.Text())
-					if p.onSend(*p.draft) {
+					if p.submit(*p.draft) {
 						a.syncPrompt(prompt, *p.draft)
 					}
 				})
@@ -493,4 +498,16 @@ func composerActionInk(a *App, mode composerSendMode) composerActionStyle {
 		return composerActionStyle{tint: a.palette.Text, ink: a.palette.Background}
 	}
 	return composerActionStyle{tint: a.palette.Accent, ink: a.palette.AccentOn}
+}
+
+func (p composerSurfaceProps) submit(text string) bool {
+	if p.onResume != nil && p.action != nil && !composerHasContent(text, 0) {
+		if mode, enabled := p.action(false); mode == composerResume {
+			if enabled {
+				p.onResume()
+			}
+			return enabled
+		}
+	}
+	return p.onSend(text)
 }

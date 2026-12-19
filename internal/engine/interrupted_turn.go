@@ -57,26 +57,5 @@ func executionInputForEdit(history []model.Message, messages []contracts.Message
 			return i
 		}
 	}
-
-	// Existing records have independent display and execution IDs. Match the
-	// complete user-input sequence so repeated text cannot select another turn.
-	display := slices.DeleteFunc(slices.Clone(messages), func(m contracts.Message) bool { return m.Role != "user" })
-	displayAt, match := 0, -1
-	for i, input := range history {
-		if !input.UserInput {
-			continue
-		}
-		if displayAt >= len(display) || len(input.InputIDs) != 1 ||
-			input.SourceText != contracts.MessageText(display[displayAt]) {
-			return -1
-		}
-		if display[displayAt].ID == target.ID {
-			match = i
-		}
-		displayAt++
-	}
-	if displayAt != len(display) {
-		return -1
-	}
-	return match
+	return -1
 }

@@ -5,8 +5,9 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
-	"gcode/internal/i18n"
 	"gcode/internal/transcript"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 func composerTodo(messages []contracts.Message) transcript.Row {
@@ -20,24 +21,22 @@ func composerTodo(messages []contracts.Message) transcript.Row {
 			if block.Kind != "todo" && block.Kind != "todos" {
 				continue
 			}
-			next, active := -1, -1
+			next := -1
 			for k, item := range block.Todos {
 				if item.Status == "completed" {
 					continue
 				}
-				if next < 0 || block.Todos[next].Status == "waiting" && item.Status != "waiting" {
+				if next < 0 {
 					next = k
 				}
-				if active < 0 && item.Status == "in_progress" {
-					active = k
+				if item.Status == "in_progress" {
+					next = k
+					break
 				}
 			}
 			// An empty or completed write also replaces the previous list.
 			if next < 0 {
 				return transcript.Row{}
-			}
-			if active >= 0 {
-				next = active
 			}
 			row, _ := transcript.RowOf(block, false)
 			row.ID = message.ID + ":" + block.ID
@@ -49,43 +48,71 @@ func composerTodo(messages []contracts.Message) transcript.Row {
 }
 
 func (a *app) composerProgress(k tokens, status conversationStatus) {
-	if status.Todo.Label != "" {
-		// TODO(mygo 1.0): stepRow no longer takes a context: give the key to the element it makes with .Key
-		a.stepRow(k, status.Todo, stepStandalone, status.Since)
+	ui.DynamicOn(func() transcript.Row {
+		a.hostRevision.Get()
+		if a.drafting || a.openSession == "" {
+			return status.Todo
+		}
+		l := a.link
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return composerTodo(l.historyMessagesLocked(a.openSession))
+	}, func(todo transcript.Row) {
+		if todo.Label != "" {
+			a.stepRow(k, todo, stepStandalone, status.Since)
+		}
+	})
+	type goalView struct {
+		goal                *contracts.SessionGoal
+		editable, connected bool
 	}
-	if goal := status.Goal; goal != nil {
-		label := a.t(composerGoalLabel(goal))
-		glyph := "checklist"
+	ui.DynamicOn(func() goalView {
+		a.hostRevision.Get()
+		if a.drafting || a.openSession == "" {
+			return goalView{goal: status.Goal}
+		}
+		session, ok := a.link.session(a.openSession)
+		if !ok || session.ManagedExecution() {
+			return goalView{}
+		}
+		return goalView{goal: session.Goal, editable: !session.Archived, connected: a.link.connected()}
+	}, func(view goalView) {
+		goal := view.goal
+		if goal == nil {
+			return
+		}
+		glyph := "tag"
 		var motion stepMotion
-		switch {
-		case goal.Running():
+		var start time.Time
+		switch goal.Status {
+		case contracts.GoalActive:
 			motion = stepMotionPending
-		case goal.Status == contracts.GoalPaused:
-			glyph = "stop"
-		case goal.Phase == contracts.GoalQueued || goal.Phase == contracts.GoalWaiting:
-			glyph = "clock-circle"
-		case goal.Status == contracts.GoalComplete:
-			glyph = "check"
-		}
-		progress, retry := i18n.GoalTiming(a.language, goal, time.Now())
-		body := []string{goal.Objective, label}
-		for _, line := range []string{retry, goal.Reason, progress, goal.LastProgress} {
-			if line != "" {
-				body = append(body, line)
+			if goal.ActiveSince != nil {
+				start = *goal.ActiveSince
 			}
+		case contracts.GoalPaused:
+			glyph = "stop"
+		case contracts.GoalComplete:
+			glyph = "check"
+		case contracts.GoalUsageLimited:
+			glyph = "clock-circle"
+		case contracts.GoalBlocked, contracts.GoalBudgetLimited:
+			glyph = "danger-triangle"
 		}
-		if goal.NextAction != "" {
-			body = append(body, a.t("Next: ")+goal.NextAction)
-		}
-		start := status.Since
-		if motion == stepMotionPending && goal.ActiveSince != nil {
-			start = *goal.ActiveSince
-		}
-		stepRow(k, stepOptions{
-			Glyph: icon(glyph), Motion: motion, Detail: goal.Objective, Body: strings.Join(body, "\n"),
-			Accessible: label + ": " + goal.Objective, Start: start,
-		}).Key("composer-goal:" + goal.ID)
-	}
+		label := a.t(composerGoalLabel(goal))
+		body := strings.TrimSpace(strings.Join([]string{goal.Objective, label, a.goalUsage(goal), a.t(goal.Reason)}, "\n"))
+		ui.Row().Key("composer-goal:"+goal.ID).Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(k.GapSmall)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
+				stepRow(k, stepOptions{
+					Glyph: icon(glyph), Motion: motion, Detail: goal.Objective, Body: body, Accessible: label + ": " + goal.Objective, Start: start,
+				})
+			})
+			ui.Text(a.goalReading(goal)).Key("goal-usage:"+goal.ID).Style(s.FontSize(k.Caption), s.TextColor(k.Muted), s.FontFeatures("tnum"), s.SingleLine(true))
+			if view.editable {
+				barIconBase(k, "pen", a.t("Edit goal"), !view.connected).Key("goal-edit").OnClick(a.openMobileGoal)
+			}
+		})
+	})
 }
 
 func composerGoalLabel(goal *contracts.SessionGoal) string {
@@ -94,14 +121,12 @@ func composerGoalLabel(goal *contracts.SessionGoal) string {
 		return "Paused goal"
 	case contracts.GoalComplete:
 		return "Completed goal"
-	}
-	switch goal.Phase {
-	case contracts.GoalVerifying:
-		return "Verifying goal"
-	case contracts.GoalQueued:
-		return "Goal waiting to resume"
-	case contracts.GoalWaiting:
-		return i18n.GoalWaitLabel(goal.Wait)
+	case contracts.GoalBlocked:
+		return "Blocked goal"
+	case contracts.GoalUsageLimited:
+		return "Usage limit reached"
+	case contracts.GoalBudgetLimited:
+		return "Token budget reached"
 	default:
 		return "Active goal"
 	}

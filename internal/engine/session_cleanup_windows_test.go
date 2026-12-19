@@ -59,3 +59,57 @@ func TestSessionCleanupRetriesLockedHookTranscript(t *testing.T) {
 		t.Fatal("cleanup remained pending after transcript was removed")
 	}
 }
+
+func TestSessionCleanupRetriesLockedAttachment(t *testing.T) {
+	core := openStorageTestCore(t, t.TempDir())
+	defer core.Close()
+	item := importCleanupAttachment(t, core)
+	path := filepath.Join(core.storage.Directory(), "uploads", item.ID)
+	reader, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	ctx := t.Context()
+	if err := core.Execute(ctx, contracts.Command{Kind: "attachment.release", ID: item.ID}); err == nil {
+		t.Fatal("release of a locked upload succeeded")
+	}
+	if len(core.state.Attachments) != 1 {
+		t.Fatal("failed release lost its catalog entry")
+	}
+	for range 2 {
+		if err := core.Execute(ctx, contracts.Command{Kind: "session.create"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	target, other := core.state.Sessions[0].ID, core.state.Sessions[1].ID
+	core.mu.Lock()
+	if err = core.ensureSessionDataLocked(target); err == nil {
+		core.state.Messages[target] = []contracts.Message{{ID: "with-upload", SessionID: target, Role: "user", Blocks: []contracts.Block{{Kind: "attachment", Attachment: &item}}}}
+		err = core.persistLocked(target)
+	}
+	core.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := core.Execute(ctx, contracts.Command{Kind: "session.delete", ID: target}); err != nil {
+		t.Fatal(err)
+	}
+	waitSessionCleanup(t, core)
+	core.mu.Lock()
+	root := core.pendingSessionCleanup[target].Attachments[item.ID]
+	core.mu.Unlock()
+	if root != item.StorageRootID {
+		t.Fatal("cleanup forgot the locked upload")
+	}
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.Execute(ctx, contracts.Command{Kind: "session.storage.retry", SessionID: other}); err != nil {
+		t.Fatal(err)
+	}
+	waitSessionCleanup(t, core)
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("locked upload not removed after retry", err)
+	}
+}

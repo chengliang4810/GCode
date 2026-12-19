@@ -35,6 +35,13 @@ func TestHookTranscriptCacheIsReleasedAfterConversationDeletion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	env, err := hookEnvironmentFile(core.storage.Directory(), sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(env, []byte("export FEATURE=on\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: sid}); err != nil {
 		t.Fatal(err)
 	}
@@ -51,6 +58,9 @@ func TestHookTranscriptCacheIsReleasedAfterConversationDeletion(t *testing.T) {
 		t.Fatal("deleted conversation remains pinned by encoding cache")
 	}
 	waitSessionCleanup(t, core)
+	if _, err := os.Stat(env); !os.IsNotExist(err) {
+		t.Fatalf("deleted conversation retained hook environment: %v", err)
+	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("deleted conversation retained hook transcript: %v", err)
 	}

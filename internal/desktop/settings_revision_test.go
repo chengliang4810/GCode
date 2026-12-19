@@ -16,7 +16,7 @@ func TestSettingsQueuedEditsOnlyFollowOwnSuccess(t *testing.T) {
 			name = "intervening write"
 		}
 		t.Run(name, func(t *testing.T) {
-			app, core := runtimeSettingsTestApp(t)
+			app, core := settingsTestApp(t)
 			app.win = &mygo.Window{}
 			defer func() { app.win = nil }()
 			// Exercise the dispatch queue without starting a native event loop.
@@ -62,7 +62,7 @@ func TestSettingsQueuedEditsOnlyFollowOwnSuccess(t *testing.T) {
 }
 
 func TestSettingsConflictDropsOnlyThePendingDraft(t *testing.T) {
-	app, _ := runtimeSettingsTestApp(t)
+	app, _ := settingsTestApp(t)
 	original := app.state.Settings.SidebarWidth
 	app.state.Settings.SidebarWidth = original + 10
 	draft := copySettings(app.state.Settings)

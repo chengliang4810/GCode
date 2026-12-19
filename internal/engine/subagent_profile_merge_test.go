@@ -5,7 +5,9 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
-	"gcode/internal/plugins"
+	"gcode/internal/resources"
+	"os"
+	"path/filepath"
 )
 
 func TestFileAgentSettingsEntryRequiresTheMarkdownProfile(t *testing.T) {
@@ -13,15 +15,15 @@ func TestFileAgentSettingsEntryRequiresTheMarkdownProfile(t *testing.T) {
 	profile := contracts.SubagentProfile{ID: "reviewer", Name: "Reviewer", Description: "Settings override",
 		Source: contracts.SubagentProfileSourceProject, ModelSource: contracts.SubagentModelSourceSettings,
 		ModelSet: true, Model: &contracts.ModelSelection{ModelID: "fixture/mini"}}
-	resources, err := buildRuntimeResources(configRoot, runtimeRoot, cwd, "missing", nil, nil, []contracts.SubagentProfile{profile})
+	resources, err := buildRuntimeResources(configRoot, runtimeRoot, cwd, "missing", []contracts.SubagentProfile{profile})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if slices.ContainsFunc(resources.profiles, func(candidate contracts.SubagentProfile) bool { return candidate.ID == profile.ID }) {
 		t.Fatal("a saved model override registered as an agent without a Markdown profile")
 	}
-	writePluginFile(t, cwd, ".agents/agents/reviewer.md", "---\nname: reviewer\ndescription: File reviewer\n---\nFILE REVIEW PROMPT")
-	resources, err = buildRuntimeResources(configRoot, runtimeRoot, cwd, "restored", nil, nil, []contracts.SubagentProfile{profile})
+	writeAgentFile(t, cwd, ".gcode/agents/reviewer.md", "---\nname: reviewer\ndescription: File reviewer\n---\nFILE REVIEW PROMPT")
+	resources, err = buildRuntimeResources(configRoot, runtimeRoot, cwd, "restored", []contracts.SubagentProfile{profile})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,20 +34,32 @@ func TestFileAgentSettingsEntryRequiresTheMarkdownProfile(t *testing.T) {
 	}
 }
 
-func markdownAgentProfileFixture(header string) plugins.MarkdownComponent {
-	component, err := plugins.ParseMarkdownText("---\n"+header+"---\nBODY", "fixture.md")
-	if err != nil {
-		panic(err)
+func writeAgentFile(t *testing.T, root, rel, body string) {
+	t.Helper()
+	path := filepath.Join(root, rel)
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
 	}
-	component.Name = "fixture"
-	component.Metadata.Description = "fixture"
-	return component
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readMarkdownAgent(t *testing.T, header string) resources.Markdown {
+	t.Helper()
+	dir := t.TempDir()
+	writeAgentFile(t, dir, "reviewer.md", "---\nname: reviewer\ndescription: Review code\n"+header+"---\nBODY")
+	files, warnings := resources.MarkdownDir(dir, false)
+	if len(files) != 1 || len(warnings) > 0 {
+		t.Fatalf("files %v warnings %v", files, warnings)
+	}
+	return files[0]
 }
 
 func TestFileAgentModelDeclarationAndSettingsOverlayKeepFileBody(t *testing.T) {
 	configRoot, runtimeRoot, cwd := t.TempDir(), t.TempDir(), t.TempDir()
-	writePluginFile(t, cwd, ".agents/agents/reviewer.md", "---\nname: reviewer\ndescription: File reviewer\nmodel: fixture/mini\neffort: high\ntools: [Read]\n---\nFILE REVIEW PROMPT")
-	resources, err := buildRuntimeResources(configRoot, runtimeRoot, cwd, "merge", nil, nil, []contracts.SubagentProfile{{
+	writeAgentFile(t, cwd, ".gcode/agents/reviewer.md", "---\nname: reviewer\ndescription: File reviewer\nmodel: fixture/mini\neffort: high\ntools: [Read]\n---\nFILE REVIEW PROMPT")
+	resources, err := buildRuntimeResources(configRoot, runtimeRoot, cwd, "merge", []contracts.SubagentProfile{{
 		ID: "reviewer", Name: "Reviewer", Description: "Settings overlay",
 		Model: &contracts.ModelSelection{ModelID: "fixture/fast", Reasoning: "max"},
 	}})
@@ -70,8 +84,8 @@ func TestFileAgentModelDeclarationAndSettingsOverlayKeepFileBody(t *testing.T) {
 
 func TestFileAgentDirectProviderModelSettingsOverrideFileDeclaration(t *testing.T) {
 	configRoot, runtimeRoot, cwd := t.TempDir(), t.TempDir(), t.TempDir()
-	writePluginFile(t, cwd, ".agents/agents/reviewer.md", "---\nname: reviewer\ndescription: File reviewer\nmodel: fixture/daily\neffort: high\n---\nFILE REVIEW PROMPT")
-	resources, err := buildRuntimeResources(configRoot, runtimeRoot, cwd, "direct-model", nil, nil, []contracts.SubagentProfile{{
+	writeAgentFile(t, cwd, ".gcode/agents/reviewer.md", "---\nname: reviewer\ndescription: File reviewer\nmodel: fixture/daily\neffort: high\n---\nFILE REVIEW PROMPT")
+	resources, err := buildRuntimeResources(configRoot, runtimeRoot, cwd, "direct-model", []contracts.SubagentProfile{{
 		ID: "reviewer", Name: "Reviewer", Description: "Settings overlay",
 		Model: &contracts.ModelSelection{ModelID: "provider/model", Reasoning: "max"},
 	}})
@@ -90,26 +104,26 @@ func TestFileAgentDirectProviderModelSettingsOverrideFileDeclaration(t *testing.
 }
 
 func TestFileAgentModelDeclarationReportsIndependentFieldErrors(t *testing.T) {
-	component := markdownAgentProfileFixture("model: unqualified-model\neffort: unsupported\n")
-	profile := markdownAgentProfile(component)
+	component := readMarkdownAgent(t, "model: unqualified-model\neffort: unsupported\n")
+	profile := markdownAgentProfile(component, contracts.SubagentProfileSourceProject)
 	if profile.ModelError == "" || profile.Model != nil {
 		t.Fatalf("invalid declarations were not projected precisely: %+v", profile)
 	}
-	component = markdownAgentProfileFixture("model: fixture/mini\neffort: unsupported\n")
-	profile = markdownAgentProfile(component)
+	component = readMarkdownAgent(t, "model: fixture/mini\neffort: unsupported\n")
+	profile = markdownAgentProfile(component, contracts.SubagentProfileSourceProject)
 	if profile.ModelError == "" || profile.Model == nil || profile.Model.ModelID != "fixture/mini" || profile.Model.Reasoning != "" {
 		t.Fatalf("valid model was lost with invalid effort: %+v", profile)
 	}
-	component = markdownAgentProfileFixture("effort: high\n")
-	profile = markdownAgentProfile(component)
+	component = readMarkdownAgent(t, "effort: high\n")
+	profile = markdownAgentProfile(component, contracts.SubagentProfileSourceProject)
 	if profile.Model == nil || profile.Model.ModelID != "" || profile.Model.Reasoning != "high" || profile.ModelSet {
 		t.Fatalf("effort-only file declaration was not projected as a file-owned overlay: %+v", profile)
 	}
 	if err := contracts.ValidateSubagentProfiles([]contracts.SubagentProfile{profile}); err != nil {
 		t.Fatalf("effort-only file declaration failed validation: %v", err)
 	}
-	component = markdownAgentProfileFixture("model: 12\neffort: false\n")
-	profile = markdownAgentProfile(component)
+	component = readMarkdownAgent(t, "model: 12\neffort: false\n")
+	profile = markdownAgentProfile(component, contracts.SubagentProfileSourceProject)
 	if profile.Model != nil || profile.ModelError != "model: model declaration must be text; effort: effort declaration must be text" {
 		t.Fatalf("non-text declarations were not reported independently: %+v", profile)
 	}

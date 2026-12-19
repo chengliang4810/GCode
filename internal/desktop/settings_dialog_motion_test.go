@@ -11,7 +11,7 @@ import (
 func TestSettingsDialogEnterMotion(t *testing.T) {
 	for _, preference := range []string{"off", "on"} {
 		t.Run(preference, func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
 			a.state.Settings.Appearance.MotionPreference = preference
 			open := ui.NewSignal(false)
 			tt := ui.NewTester(func() {

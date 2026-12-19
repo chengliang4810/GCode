@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"fmt"
+	"gcode/internal/contracts"
 	"path/filepath"
 	"testing"
 )
@@ -17,10 +18,15 @@ func TestDesktopWorkspaceToggleSemantics(t *testing.T) {
 	} {
 		t.Run(scene.name, func(t *testing.T) {
 			binary, artifacts := testPaths(t)
-			app := startApp(t, binary, artifacts, "workspace-toggle", filepath.Join(artifacts, "data"), "--scenario", "default",
+			data := filepath.Join(artifacts, "data")
+			core := openProfile(t, data)
+			execute(t, core, contracts.Command{Kind: "session.create", Name: "Workspace"})
+			id := snapshot(t, core).Sessions[0].ID
+			closeProfile(t, core)
+			app := startApp(t, binary, artifacts, "workspace-toggle", data, "--local",
 				"--language", scene.language, "--appearance", scene.appearance)
 			app.act("back-to-conversations", "press", "")
-			app.act("sidebar-session:chat-0", "press", "")
+			app.act("sidebar-session:"+id, "press", "")
 			app.act("titlebar-right-pane", "press", "")
 			const key = "expand-workspace"
 			check := func(expected string) error {

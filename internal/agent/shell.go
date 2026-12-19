@@ -14,7 +14,22 @@ import (
 
 	"gcode/internal/model"
 	"gcode/internal/processutil"
+	"gcode/internal/ripgrep"
 )
+
+func DefaultShell() string {
+	if runtime.GOOS == "windows" {
+		return "powershell"
+	}
+	return "bash"
+}
+
+func EnvironmentInstructions(cwd, shell string) string {
+	if shell == "" {
+		shell = DefaultShell()
+	}
+	return fmt.Sprintf("Host: %s. Working directory: %q. Shell: %s (fresh process, no profile). Use rg for search and rg --files to list files.", runtime.GOOS, cwd, shell)
+}
 
 // RunShell runs command in the requested shell without loading user profiles.
 // Environment overrides belong only to this child process.
@@ -40,8 +55,16 @@ func RunShell(ctx context.Context, cwd, shell, command string, env map[string]st
 }
 
 func newShellCommand(ctx context.Context, cwd, shell, command string, env map[string]string) (*exec.Cmd, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if strings.TrimSpace(command) == "" {
 		return nil, errors.New("shell command is required")
+	}
+	for key, value := range env {
+		if key == "" || strings.ContainsAny(key, "=\x00") || strings.ContainsRune(value, '\x00') {
+			return nil, errors.New("invalid shell environment variable")
+		}
 	}
 	var program string
 	var argv []string
@@ -67,46 +90,34 @@ func newShellCommand(ctx context.Context, cwd, shell, command string, env map[st
 				return nil, errors.New("PowerShell shell requires pwsh or powershell on PATH")
 			}
 		}
-		argv = []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop'; $LASTEXITCODE=0;\n" + command + "\nif ($LASTEXITCODE) { exit $LASTEXITCODE }"}
+		argv = []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop'; $OutputEncoding=[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); $LASTEXITCODE=0;\n" + command + "\nif ($LASTEXITCODE) { exit $LASTEXITCODE }"}
 	default:
 		return nil, fmt.Errorf("unsupported shell %q; expected bash or powershell", shell)
 	}
 	cmd := exec.CommandContext(ctx, program, argv...)
 	cmd.Dir = cwd
-	merged := map[string]string{}
-	keys := map[string]string{}
-	normalize := func(key string) string {
-		if runtime.GOOS == "windows" {
-			return strings.ToUpper(key)
-		}
-		return key
+	rg, err := ripgrep.Path()
+	if err != nil {
+		return nil, fmt.Errorf("prepare bundled rg: %w", err)
 	}
-	for _, entry := range processutil.ToolEnvironment(os.Environ()) {
-		name, value, ok := strings.Cut(entry, "=")
-		if ok {
-			key := normalize(name)
-			merged[key] = value
-			keys[key] = name
-		}
-	}
-	for name, value := range env {
-		if name == "" || strings.ContainsAny(name, "=\x00") || strings.ContainsRune(value, '\x00') {
-			return nil, fmt.Errorf("invalid shell environment variable %q", name)
-		}
-		key := normalize(name)
-		if name == "GCODE_SESSION_ENV_FILE" {
-			value = filepath.ToSlash(value)
-		}
-		merged[key] = value
-		keys[key] = name
-	}
-	for key, value := range merged {
-		name := keys[key]
-		if strings.EqualFold(name, "BASH_ENV") || strings.EqualFold(name, "ENV") {
+	variables := processutil.Environment(processutil.ToolEnvironment(os.Environ()), env)
+	path := filepath.Dir(rg)
+	for _, entry := range variables {
+		name, value, _ := strings.Cut(entry, "=")
+		switch {
+		case strings.EqualFold(name, "BASH_ENV"), strings.EqualFold(name, "ENV"):
 			continue
+		case name == "PATH" || runtime.GOOS == "windows" && strings.EqualFold(name, "PATH"):
+			if value != "" {
+				path += string(os.PathListSeparator) + value
+			}
+			continue
+		case name == "GCODE_SESSION_ENV_FILE":
+			entry = name + "=" + filepath.ToSlash(value)
 		}
-		cmd.Env = append(cmd.Env, name+"="+value)
+		cmd.Env = append(cmd.Env, entry)
 	}
+	cmd.Env = append(cmd.Env, "PATH="+path)
 	cmd.WaitDelay = 2 * time.Second
 	processutil.CancelProcessTree(cmd)
 	return cmd, nil

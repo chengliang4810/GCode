@@ -44,8 +44,8 @@ func TestActiveTurnSendFollowsTheSetting(t *testing.T) {
 		{name: "idle sends directly", behavior: "steer", working: false, delivery: ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := testApp(t, "default")
-			a.selectSession("chat-0")
+			a := testApp(t)
+			a.selectSession(a.state.Sessions[0].ID)
 			a.state.Settings.General.ActiveTurnSendBehavior = tc.behavior
 			if tc.working {
 				setSessionStatus(a, contracts.Working)
@@ -66,12 +66,13 @@ func TestActiveTurnSendFollowsTheSetting(t *testing.T) {
 }
 
 func TestPendingFollowupKeepsExistingWorkingStatus(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	a.selectSession(firstID)
 	setSessionStatus(a, contracts.Working)
-	want, _, _ := a.workingState("chat-0")
-	a.pendingSends = map[string]primaryPendingSend{"chat-0": {Queued: true}}
-	if word, _, visible := a.workingState("chat-0"); !visible || word != want {
+	want, _, _ := a.workingState(firstID)
+	a.pendingSends = map[string]primaryPendingSend{firstID: {Queued: true}}
+	if word, _, visible := a.workingState(firstID); !visible || word != want {
 		t.Fatalf("pending followup replaced working status: %q visible=%v", word, visible)
 	}
 }
@@ -79,8 +80,8 @@ func TestPendingFollowupKeepsExistingWorkingStatus(t *testing.T) {
 // The action button names what the key will do: Stop only with an empty
 // composer, and the busy send reads as the selected behavior.
 func TestComposerButtonReflectsTheActiveTurnSetting(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	setSessionStatus(a, contracts.Working)
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.Frame()

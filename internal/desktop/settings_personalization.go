@@ -1,9 +1,6 @@
 package desktop
 
 import (
-	"slices"
-	"strings"
-
 	"gcode/internal/contracts"
 	"gcode/internal/designsystem"
 	s "github.com/egoist/mygo/style"
@@ -84,15 +81,6 @@ func (a *App) saveGlobalAgentsDraft() {
 	})
 }
 
-func (a *App) memorySettings() {
-	p := &a.state.Settings.Personalization
-	a.settingsCard(func() {
-		a.settingsRow("Auto memory", "Remember facts about you and your projects across sessions.", func() {
-			a.settingsToggle("Auto memory", &p.MemoryEnabled)
-		})
-	})
-}
-
 func (a *App) personalizationSettings() {
 	ui.Row().Key("agents-actions").Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 		sectionTitle(tr("Global instructions"))
@@ -100,30 +88,5 @@ func (a *App) personalizationSettings() {
 	ui.DynamicOn(a.instructionsLoading().Get, func(loading bool) {
 		input := designsystem.TextArea(&a.agentsDraft).Element.Key("agents-draft").Style(s.Width(s.Fill), s.Height(360)).Label("AGENTS.md").Disabled(loading)
 		a.settingsInputCommit(input, a.saveGlobalAgentsDraft)
-	})
-	a.pluginInstructionsSettings()
-}
-
-func (a *App) pluginInstructionsSettings() {
-	const kind = "instructions"
-	hasInstructions := func() bool {
-		a.transcriptUpdates().Get()
-		return slices.ContainsFunc(a.state.Plugins.Installed, func(plugin contracts.InstalledPlugin) bool {
-			return plugin.Enabled && slices.ContainsFunc(plugin.ManagedComponents, func(component contracts.PluginComponent) bool {
-				return component.Kind == kind
-			})
-		})
-	}
-	ui.Show(hasInstructions, func() {
-		sectionTitle(tr("Plugin instructions"))
-		query := a.capabilityQuery("Global instructions")
-		search := ui.NewSignal(*query)
-		input := designsystem.TextInputSignal(search).Placeholder(tr("Search")).OnChange(func() { *query = search.Peek() })
-		input.Element.Key("resource-search-Global instructions").Style(s.Width(s.Fill)).Label(tr("Search plugin instructions"))
-		ui.Dynamic(func() {
-			if a.pluginComponentSettings(kind, strings.ToLower(strings.TrimSpace(search.Get()))) == 0 {
-				ui.Text(tr("No matching plugin instructions")).Style(s.TextColor(a.palette.Muted))
-			}
-		})
 	})
 }

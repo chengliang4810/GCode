@@ -15,7 +15,7 @@ import (
 func TestLongActivityGroupDoesNotReplayHistoryOnOpen(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprintf("dark=%t", dark), func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
 			a.palette = design.Palette("gcode", dark)
 			a.state.Settings.Appearance.MotionPreference = "full"
 			a.state.Settings.General.AutoExpandToolGroups = false
@@ -82,11 +82,12 @@ func TestActivityManualFoldsKeepTailStableAndRestoreStreamFollowing(t *testing.T
 		{name: "reduced", width: 760, reduced: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
 			a.palette = design.Palette("gcode", test.dark)
 			a.state.Settings.Appearance.MotionPreference = "off"
 			a.state.Settings.Appearance.ReduceMotion = test.reduced
-			message := activityFixture()
+			a.state.Settings.Appearance.ThinkingDisplay = "collapsed"
+			message := activityMessage(a)
 			reply := message.Blocks[len(message.Blocks)-1].Text
 			appendText := ui.NewSignal(false)
 			scroll := newTranscriptScroll()
@@ -117,9 +118,15 @@ func TestActivityManualFoldsKeepTailStableAndRestoreStreamFollowing(t *testing.T
 				t.Fatal("tail is missing")
 			}
 			summary := "Activity: " + contracts.SummarizeActivity(message.Blocks[:len(message.Blocks)-1]).Label()
-			// A settled thought names its first line, so the row is found by what it says.
-			for _, control := range []string{summary, "Thought process: I’ll read the layout contract, then run the regression check.", "Thought process: I’ll read the layout contract, then run the regression check.", summary} {
-				if err := tt.Click(control); err != nil {
+
+			for _, control := range []string{summary, "Thought process", "Thought process", summary} {
+				var err error
+				if control == "Thought process" {
+					err = clickAccessible(tt, ui.RoleDisclosure, control)
+				} else {
+					err = tt.Click(control)
+				}
+				if err != nil {
 					t.Fatal(err)
 				}
 				tt.MoveTo(ui.Point{X: float32(test.width - 5), Y: 595})
@@ -151,7 +158,7 @@ func TestActivityManualFoldsKeepTailStableAndRestoreStreamFollowing(t *testing.T
 }
 
 func TestActivityFoldMotionBelongsToOwningPaneAndHandlesReverseClicks(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.state.Settings.Appearance.MotionPreference = "off"
 	a.state.Settings.Appearance.ReduceMotion = false
 	mainList, sideList := newTranscriptScroll(), newTranscriptScroll()

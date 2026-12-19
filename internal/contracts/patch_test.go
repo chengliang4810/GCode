@@ -307,7 +307,7 @@ func TestApplyPatchOpsFollowTheWholeSectionsOfTheSameFrame(t *testing.T) {
 
 // 条目级 ops 只接受列表域：整域字段（settings/metrics）不可条目化。
 func TestApplyPatchOpsRejectNonEntryDomains(t *testing.T) {
-	for _, domain := range []PatchDomain{DomainSettings, DomainSessionGroups, DomainContextUsage, DomainPlugins} {
+	for _, domain := range []PatchDomain{DomainSettings, DomainSessionGroups, DomainContextUsage, DomainProviders} {
 		snapshot := Snapshot{Revision: 1}
 		_, _, err := ApplyPatchReport(&snapshot, opsFixture(2,
 			PatchOp{Domain: domain, Op: PatchOpUpsert, ID: "x", Value: json.RawMessage(`{"id":"x"}`)}))

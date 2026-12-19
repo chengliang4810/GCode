@@ -12,30 +12,30 @@ func TestSidebarProjectNewConversationHoverAndTarget(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, width := range []float32{264, 350} {
 			t.Run(fmt.Sprintf("dark-%v-width-%g", dark, width), func(t *testing.T) {
-				a := sidebarLayoutApp(t)
+				a := footerGitTestApp(t)
+				a.state.Settings.General.Language = "zh-CN"
 				a.sidebarWidth = width
 				a.state.Settings.Appearance.Mode = "light"
 				if dark {
 					a.state.Settings.Appearance.Mode = "dark"
 					a.state.Settings.Appearance.FontSize = 20
 				}
-				target := &a.state.Projects[1]
-				target.DeviceID, target.Branch = "macbook", "project-branch"
-				stabilizeFixtureSnapshot(t, a)
-				// Opening the old conversation bookmarks another canvas target.
-				a.projectID = "2"
-				a.selectSession("layout-0")
+				a.saveSettings()
+				target := a.state.Projects[0]
+				oldProject := addDesktopProject(t, a)
+				previous := addDesktopSession(t, a, oldProject, "Previous conversation")
+				a.selectSession(previous)
 				a.draft = "Keep the existing conversation draft"
 				a.attachments = []contracts.Attachment{{Name: "existing.txt"}}
-				a.expanded["project:1"] = true
+				a.expanded["project:"+target.ID] = true
 				count := len(a.state.Sessions)
 				tt := ui.NewTester(a.View, 1320, 1000)
 				tt.SetLocale(a.state.Settings.General.Language)
-				label := "在 bzaqsc-new 中新建对话"
+				label := "在 Project 中新建对话"
 				if _, ok := tt.Find(label); ok {
 					t.Fatal("project action is visible without hover or focus")
 				}
-				project, ok := tt.Find("bzaqsc-new")
+				project, ok := tt.Find("Project")
 				if !ok {
 					t.Fatal("target project missing")
 				}
@@ -59,17 +59,17 @@ func TestSidebarProjectNewConversationHoverAndTarget(t *testing.T) {
 				if err := tt.Click(label); err != nil {
 					t.Fatal(err)
 				}
-				if a.sessionID != "" || a.route != "chat" || a.projectID != "1" || a.deviceID != "macbook" || a.branch != "project-branch" {
+				if a.sessionID != "" || a.route != "chat" || a.projectID != target.ID || a.deviceID != target.DeviceID || a.branch != target.Branch {
 					t.Fatalf("new canvas used the old destination: session=%q project=%q device=%q branch=%q",
 						a.sessionID, a.projectID, a.deviceID, a.branch)
 				}
-				if a.draft != "" || len(a.attachments) != 0 || a.workspace.ProjectID != "1" {
+				if a.draft != "" || len(a.attachments) != 0 || a.workspace.ProjectID != target.ID {
 					t.Fatal("new canvas did not clear or retarget its workspace")
 				}
-				if !a.expanded["project:1"] || len(a.state.Sessions) != count {
+				if !a.expanded["project:"+target.ID] || len(a.state.Sessions) != count {
 					t.Fatal("new button toggled the project or prematurely created a session")
 				}
-				old := a.sessionStates["layout-0"]
+				old := a.sessionStates[previous]
 				if old.Draft != "Keep the existing conversation draft" || len(old.Attachments) != 1 {
 					t.Fatal("new project conversation discarded the old conversation's draft")
 				}

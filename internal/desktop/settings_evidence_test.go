@@ -18,22 +18,22 @@ func TestUserSettingsSixPageRenderEvidence(t *testing.T) {
 		for _, page := range []struct{ name, section string }{
 			{"models", "Model settings"}, {"models-editor", "Model settings"}, {"subagents", "Subagents"},
 			{"skills", "Skills"}, {"commands", "Commands"}, {"hooks", "Hooks"}, {"mcp", "MCP servers"},
-			{"model-metadata", "Model settings"}, {"skill-details", "Skills"}, {"skill-import", "Skills"},
-			{"mcp-import", "MCP servers"}, {"command-import", "Commands"}, {"removal-confirm", "Model settings"},
+			{"model-metadata", "Model settings"}, {"skill-details", "Skills"}, {"skill-directory", "Skills"},
+			{"mcp-import", "MCP servers"}, {"hook-directory", "Hooks"}, {"mcp-project", "MCP servers"}, {"removal-confirm", "Model settings"},
 		} {
 			t.Run(page.name+"-"+language, func(t *testing.T) {
-				app, _ := runtimeSettingsTestApp(t)
+				app, _ := settingsTestApp(t)
 				app.state.Settings.General.Language = language
 				app.route, app.section = "settings", page.section
 				fixture := model.Provider{ID: "fixture-provider", Name: "Development gateway", Protocol: model.Responses, BaseURL: "https://example.com/v1",
 					Models: []model.Model{{ID: "deep-model", ContextWindow: 200000, MaxOutput: 16000, ReasoningLevels: []string{"low", "high", "max"}}, {ID: "quick-model", ContextWindow: 32000, MaxOutput: 4000}}}
 				app.state.CustomProviders = []contracts.ProviderConfiguration{{Provider: fixture}}
 				app.state.UserResources = contracts.UserResourceState{
-					Skills:     []contracts.UserSkill{{ID: "release-review", Name: "Release review", Description: "Review tests and the working tree before release.", Content: "# Release review\n\nInspect the changed files, run relevant checks and report unresolved risks.", Enabled: true, Files: []string{"SKILL.md", "examples/release-checklist.md"}}},
-					Commands:   []contracts.UserCommand{{ID: "review", Name: "review", Description: "Review a focused change.", ArgumentHint: "<files>", Content: "Review $ARGUMENTS. Read the changed files and return actionable findings with file references.", Enabled: true}},
-					MCPServers: []contracts.MCPServer{{ID: "sample", Name: "localtools", Command: "node", Args: []string{"server.js"}, Transport: "stdio", Enabled: true, Test: contracts.MCPTestResult{State: "ready", Tools: []contracts.MCPToolSummary{{Name: "lookup", Description: "Look up an item by its identifier."}}}}},
+					Skills:     []contracts.UserSkill{{ID: "release-review", Name: "release-review", Description: "Review tests and the working tree before release.", Path: filepath.Join(app.state.Runtime.ConfigDirectory, "skills", "release-review", "SKILL.md")}},
+					Commands:   []contracts.UserCommand{{ID: "review", Name: "review", Description: "Review a focused change.", Path: filepath.Join(app.state.Runtime.ConfigDirectory, "prompts", "review.md")}},
+					MCPServers: []contracts.MCPServer{{ID: "sample", Name: "localtools", Command: "node", Args: []string{"server.js"}, Transport: "stdio", Exposure: "deferred", Enabled: true, Test: contracts.MCPTestResult{State: "ready", Tools: []contracts.MCPToolSummary{{Name: "lookup", Description: "Look up an item by its identifier."}}}}},
 				}
-				app.state.Settings.Hooks = []contracts.HookRule{{ID: "audit", Name: "Tool audit", Event: contracts.HookPostToolUse, Matcher: "Write|Edit", Type: "command", Command: "audit-helper", Args: []string{"--record"}, TimeoutSeconds: 0.25, Enabled: true}}
+				app.state.Settings.Hooks = []contracts.HookRule{{ID: "audit", Name: "Tool audit", Event: contracts.HookPostToolUse, Matcher: "write|edit", Type: "command", Command: "audit-helper", Args: []string{"--record"}, TimeoutSeconds: 0.25, Enabled: true}}
 				switch page.name {
 				case "models-editor":
 					app.modelsUI.selected = fixture.ID
@@ -44,25 +44,14 @@ func TestUserSettingsSixPageRenderEvidence(t *testing.T) {
 					app.markInlineProviderDirty()
 				case "subagents":
 					app.editSubagent(&app.state.Settings.Subagents[0])
-				case "skills":
-					app.editSkill(&app.state.UserResources.Skills[0])
-				case "commands":
-					app.editCommand(&app.state.UserResources.Commands[0])
 				case "hooks":
 					app.editHook(&app.state.Settings.Hooks[0])
 				case "mcp":
 					app.editMCP(&app.state.UserResources.MCPServers[0])
 				case "model-metadata":
 					app.openSavedModel(fixture.ID, "deep-model")
-				case "skill-details":
-					app.showSkillDetails(app.state.UserResources.Skills[0])
-				case "skill-import":
-					app.importSkill()
-					app.capabilityUI.skillImport = `D:\skills\release-review`
 				case "mcp-import":
-					app.openSettingsImport("mcp")
-				case "command-import":
-					app.openSettingsImport("command")
+					app.openSettingsImport()
 				case "removal-confirm":
 					app.confirmSettingsRemoval("provider", fixture.ID, fixture.Name)
 				}
@@ -78,6 +67,18 @@ func TestUserSettingsSixPageRenderEvidence(t *testing.T) {
 					})
 				}, 1100, 1100)
 				tt.SetLocale(language)
+				open := map[string]string{
+					"skill-details":   app.t("View") + " /skill:release-review",
+					"skill-directory": app.t("Add skill directory"),
+					"hook-directory":  app.t("Trust hook directory"),
+					"mcp-project":     app.t("Trust MCP project"),
+				}
+				if label, ok := open[page.name]; ok {
+					if err := tt.Click(label); err != nil {
+						t.Fatal(err)
+					}
+					tt.Advance(2 * dialogEnterAnimation.Duration)
+				}
 				if page.name == "models" || page.name == "models-editor" {
 					for _, label := range []string{"Model settings", "Subagents", "MCP servers", "Skills", "Commands", "Hooks"} {
 						button, ok := tt.AccessByRole(ui.RoleButton, app.t(label))
@@ -95,8 +96,10 @@ func TestUserSettingsSixPageRenderEvidence(t *testing.T) {
 					case "model-metadata":
 						action = "Save model"
 					case "skill-details":
-						action = "Edit skill"
-					case "skill-import", "mcp-import", "command-import":
+						action = "Open file"
+					case "skills", "commands":
+						action = "Refresh"
+					case "mcp-import":
 						action = "Import"
 					case "removal-confirm":
 						action = "Confirm delete"

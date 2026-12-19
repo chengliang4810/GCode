@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -39,7 +37,7 @@ func TestRunContinuesAfterPredictiveCompactionCannotFit(t *testing.T) {
 				Request:        model.Request{History: history},
 				ContextLimits:  func() ContextLimits { return ContextLimits{Window: 20_000, MaxOutput: 1000} },
 				ReplaceContext: func([]model.Message) error { writes++; return nil },
-				Record:         func(model.Message) error { return nil }, Pending: func(bool) []model.Message { return nil },
+				Record:         func(model.Message) error { return nil },
 				Emit: func(event Event) error {
 					if event.Kind == "message.retry" {
 						retries++
@@ -116,7 +114,6 @@ func TestInterruptedStepRecoveryIsBoundedAndCancelable(t *testing.T) {
 					}
 					return nil
 				},
-				Pending: func(bool) []model.Message { return nil },
 			})
 			if recorded != 0 {
 				t.Fatal("incomplete response was recorded")
@@ -138,44 +135,4 @@ type testModel struct {
 
 func (m testModel) Stream(_ context.Context, request model.Request, _ func(model.Delta) error) (model.Result, error) {
 	return m.stream(request)
-}
-
-func TestRunUsesModelInterfaceForToolRoundTrip(t *testing.T) {
-	cwd := t.TempDir()
-	steps := 0
-	backend := testModel{stream: func(request model.Request) (model.Result, error) {
-		steps++
-		if len(request.Tools) != 9 || request.System != "task rules" {
-			t.Fatal("unified request lost tools or instructions")
-		}
-		if steps == 1 {
-			return model.Result{
-				Message: model.Message{Role: "assistant", Calls: []model.Call{{
-					ID: "call-1", Name: "Write", Arguments: `{"file_path":"proof.txt","content":"done"}`,
-				}}},
-				Stop: model.StopTools,
-			}, nil
-		}
-		last := request.History[len(request.History)-1]
-		if last.Role != "tool" || last.CallID != "call-1" || !strings.Contains(last.Text, "Wrote") {
-			t.Fatalf("model did not receive the tool result: %+v", last)
-		}
-		return model.Result{Message: model.Message{Role: "assistant", Text: "finished"}, Stop: model.StopComplete}, nil
-	}}
-	recorded := []model.Message{}
-	err := Run(context.Background(), Options{
-		Model: backend, CWD: cwd, Tools: CoreTools(),
-		Request: model.Request{System: "task rules"},
-		Record: func(message model.Message) error {
-			recorded = append(recorded, message)
-			return nil
-		},
-		Emit:    func(Event) error { return nil },
-		Pending: func(bool) []model.Message { return nil },
-	})
-	data, readErr := os.ReadFile(filepath.Join(cwd, "proof.txt"))
-	if err != nil || readErr != nil || string(data) != "done" || steps != 2 || len(recorded) != 3 {
-		t.Fatalf("interface tool loop failed: err=%v file=%s/%v steps=%d messages=%d",
-			err, data, readErr, steps, len(recorded))
-	}
 }

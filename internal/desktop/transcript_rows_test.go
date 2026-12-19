@@ -60,8 +60,9 @@ func TestConversationRowsSplitAMessageIntoBlockRows(t *testing.T) {
 // A virtualized transcript builds the rows in view, not every block of every
 // reply: that is what keeps a long conversation's frames cheap.
 func TestTranscriptListBuildsOnlyTheRowsInView(t *testing.T) {
-	a := testApp(t, "transcript")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	a.selectSession(firstID)
 	blocks := make([]contracts.Block, 0, 60)
 	for i := range 60 {
 		blocks = append(blocks, contracts.Block{ID: fmt.Sprintf("b%02d", i), Kind: "text", Text: fmt.Sprintf("Paragraph %02d of the reply", i)})
@@ -95,8 +96,9 @@ func TestTranscriptListBuildsOnlyTheRowsInView(t *testing.T) {
 // list scrolls those rows out of its build: the selection holds the text it
 // resolved, so a virtualized transcript cannot lose what the user selected.
 func TestTranscriptSelectionCopiesAfterItsRowsScrollOut(t *testing.T) {
-	a := testApp(t, "transcript")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	a.selectSession(firstID)
 	blocks := make([]contracts.Block, 0, 60)
 	for i := range 60 {
 		blocks = append(blocks, contracts.Block{ID: fmt.Sprintf("b%02d", i), Kind: "text", Text: fmt.Sprintf("Paragraph %02d of the reply", i)})
@@ -149,8 +151,9 @@ func TestTranscriptSelectionCopiesAfterItsRowsScrollOut(t *testing.T) {
 // the message's rows is what reveals it: rows are separate list items, so one
 // row answering for the message would hide it while the pointer is above.
 func TestTranscriptFooterFollowsTheMessageRows(t *testing.T) {
-	a := testApp(t, "transcript")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	a.selectSession(firstID)
 	a.state.Messages[a.sessionID] = []contracts.Message{{ID: "reply", SessionID: a.sessionID, Role: "assistant", Blocks: []contracts.Block{
 		{ID: "b1", Kind: "text", Text: "First block of the reply"},
 		{ID: "b2", Kind: "text", Text: "Second block of the reply"},
@@ -181,7 +184,7 @@ func TestTranscriptFooterFollowsTheMessageRows(t *testing.T) {
 
 // Find moves to the row holding the match, not to the message around it.
 func TestConversationMatchesNameTheRowOfTheMatch(t *testing.T) {
-	a := testApp(t, "transcript")
+	a := testApp(t)
 	entries, rowsOf := rowsFixture()
 	entries[1].Blocks[2].Text = "needle here"
 	rows := conversationRows(entries, false, rowsOf)

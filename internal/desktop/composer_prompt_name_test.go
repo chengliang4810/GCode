@@ -15,10 +15,10 @@ func TestComposerPromptChoiceKeepsNameVisible(t *testing.T) {
 		other = "Check every project and keep each step of the review readable in a narrow window."
 	)
 	for _, width := range []float32{600, 480} {
-		a := testApp(t, "default")
+		a := testApp(t)
 		a.state.UserResources.Skills = []contracts.UserSkill{
-			{ID: "browser", Name: "ego-browser", Description: long, Enabled: true},
-			{ID: "short", Name: "Run", Description: other, Enabled: true},
+			{ID: "browser", Name: "ego-browser", Description: long},
+			{ID: "short", Name: "Run", Description: other},
 		}
 		sends, stops := 0, 0
 		tt := promptTester(t, a, width, &sends, &stops)

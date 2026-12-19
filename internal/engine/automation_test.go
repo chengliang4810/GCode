@@ -8,6 +8,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	goals "gcode/internal/session/goal"
 	"gcode/internal/storage"
 )
 
@@ -130,8 +131,8 @@ func TestAutomationSettlesSynchronousGoalCommand(t *testing.T) {
 			}))
 			core.mu.Lock()
 			session := newTestSession(t, core, "", "Existing goal")
-			goal := newSessionGoal(contracts.GoalInput{Objective: "Review changes"})
-			pauseGoal(goal, "Paused")
+			goal := goals.New(id("goal"), contracts.GoalInput{Objective: "Review changes"}, time.Now())
+			goals.SetStatus(goal, contracts.GoalPaused, "Paused", time.Now())
 			core.state.Sessions[core.sessionIndex(session.ID)].Goal = goal
 			err := core.persistLocked(session.ID)
 			core.mu.Unlock()

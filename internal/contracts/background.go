@@ -17,7 +17,6 @@ type ResourceService interface {
 
 type ModelPickerSettings struct {
 	ProviderID string                    `json:"providerId"`
-	Options    map[string]string         `json:"options"`
 	Selections map[string]ModelSelection `json:"selections"`
 }
 

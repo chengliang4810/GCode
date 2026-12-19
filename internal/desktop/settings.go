@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"fmt"
-	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -11,7 +10,6 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
 	"gcode/internal/i18n"
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -19,17 +17,7 @@ import (
 type settingOption struct{ value, label string }
 
 func (a *App) sections() []string {
-	s := []string{"General", "Appearance", "Notifications", "Devices", "Shortcuts"}
-	if a.state.Runtime != nil {
-		s = append(s, "Model settings", "Marketplace", "Memory", "Personalization", "Plugins", "Subagents", "Skills", "Commands", "Hooks", "MCP servers")
-	} else {
-		s = append(s, "Providers", "Memory", "Personalization")
-	}
-	if a.state.Capabilities.Cloud && a.state.User.SignedIn {
-		s = append(s, "Cloud", "Billing")
-	}
-	s = append(s, "Files")
-	return append(s, "Usage statistics", "Archived sessions", "About")
+	return []string{"General", "Appearance", "Notifications", "Devices", "Shortcuts", "Model settings", "Personalization", "Subagents", "Skills", "Commands", "Hooks", "MCP servers", "Worktrees", "Files", "Usage statistics", "Archived sessions", "About"}
 }
 
 func settingsIcon(section string) string {
@@ -38,15 +26,14 @@ func settingsIcon(section string) string {
 		return "settings"
 	case "Appearance":
 		return "tuning"
-	case "Memory":
-		return "floppy-disk"
+
 	case "Personalization":
 		return "magic-stick-3"
 	case "Notifications":
 		return "bell"
 	case "Shortcuts":
 		return "keyboard"
-	case "Providers", "Model settings":
+	case "Model settings":
 		return "widget"
 	case "Subagents":
 		return "git-branch"
@@ -54,20 +41,16 @@ func settingsIcon(section string) string {
 		return "server"
 	case "Skills":
 		return "star"
-	case "Plugins":
-		return "plug"
-	case "Marketplace":
-		return "global"
+
 	case "Commands":
 		return "command"
 	case "Hooks":
 		return "action-play"
+	case "Worktrees":
+		return "worktree"
 	case "Devices":
 		return "monitor"
-	case "Cloud":
-		return "cloud"
-	case "Billing":
-		return "wallet"
+
 	case "Usage statistics":
 		return "metrics-gauge"
 	case "Files":
@@ -98,7 +81,7 @@ func (a *App) settingsNavigation() {
 			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, name := range a.sections() {
 				section := name
-				if name == "Providers" || name == "Memory" || name == "Files" {
+				if name == "Model settings" || name == "Files" {
 					ui.Spacer().Style(style.Height(12))
 				}
 				selected := func() bool { return a.settingsSectionSignal().Get() == section }
@@ -147,39 +130,22 @@ func (a *App) settingsView() {
 	settingsPageViewport().Children(func() {
 		settingsPageContent().Children(func() {
 			ui.DynamicOn(a.settingsSectionSignal().Get, func(section string) {
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if section == "Marketplace" {
-					ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-						settingsPageHeading(section)
-						ui.Spacer().Style(style.Grow(1))
-						a.pluginMarketplaceActions()
-					})
-				} else {
-					settingsPageHeading(section)
-				}
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if (section == "Providers" || section == "Devices" || section == "Cloud" || section == "Billing") && a.integrationUI.Error != "" {
-					designsystem.RowButton().Style(style.Width(style.Fill)).Label(tr("Dismiss settings error")).OnClick(func() { a.integrationUI.Error = "" }).Children(func() {
-						// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(a.integrationUI.Error).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Readable(a.palette.Danger)))
-					})
-				}
+				settingsPageHeading(section)
 				switch section {
 				case "General":
 					a.generalSettings()
 					a.dataDirectorySettings()
 				case "Appearance":
 					a.appearanceSettings()
-				case "Memory":
-					a.memorySettings()
+
 				case "Personalization":
 					a.personalizationSettings()
 				case "Notifications":
 					a.notificationSettings()
 				case "Shortcuts":
 					a.shortcutSettings()
-				case "Providers", "Model settings":
-					a.providerSettings()
+				case "Model settings":
+					a.customProviderSettings()
 				case "Subagents":
 					a.subagentSettings()
 				case "MCP servers":
@@ -190,16 +156,12 @@ func (a *App) settingsView() {
 					a.commandSettings()
 				case "Hooks":
 					a.hookSettings()
-				case "Plugins":
-					a.pluginSettings()
-				case "Marketplace":
-					a.pluginMarketplaceSettings()
+
+				case "Worktrees":
+					a.worktreeSettings()
 				case "Devices":
 					a.deviceSettings()
-				case "Cloud":
-					a.cloudSettings()
-				case "Billing":
-					a.billingSettings()
+
 				case "Usage statistics":
 					a.appUsageSettings()
 				case "Files":
@@ -212,8 +174,6 @@ func (a *App) settingsView() {
 			})
 		})
 	})
-	a.pluginCatalogDialog()
-	a.pluginSourcesDialog()
 	a.integrationDialogs()
 	a.settingsImportDialog()
 	a.settingsRemovalDialog()
@@ -558,22 +518,8 @@ func (a *App) generalSettings() {
 		a.settingsRow("Language", "", func() {
 			a.languageChoice()
 		})
-		ui.Show(func() bool {
-			a.connectionUpdates().Get()
-			return a.runtimeUI.connection.ActiveURL == ""
-		}, func() {
-			line()
-			a.settingsRow("Auto-archive inactive chats", "", func() {
-				a.settingsChoice("Auto-archive inactive chats", &g.AutoArchiveAfter, []settingOption{
-					{"", "Never"}, {"3d", "3 days"}, {"7d", "7 days"}, {"14d", "14 days"}, {"30d", "30 days"},
-				}, nil)
-			})
-		})
-	})
-	a.settingsCard(func() {
-		a.settingsRow("Worktree branch prefix", "", func() {
-			a.worktreeBranchPrefixSetting()
-		})
+		line()
+		a.retentionSettings()
 	})
 	a.settingsCard(func() {
 		a.settingsRow("Subagent concurrency limit", "", func() {
@@ -584,6 +530,14 @@ func (a *App) generalSettings() {
 		})
 	})
 	a.settingsCard(func() {
+		a.settingsRow("Command shell", "", func() {
+			a.settingsChoice("Command shell", &g.Shell, []settingOption{{"powershell", "PowerShell"}, {"bash", "Bash"}}, nil)
+		})
+		line()
+		a.settingsRow("Thinking display", "", func() {
+			a.settingsChoice("Thinking display", &a.state.Settings.Appearance.ThinkingDisplay, []settingOption{{"hidden", "Hide content"}, {"collapsed", "Start collapsed"}, {"auto", "Expand while running"}}, nil)
+		})
+		line()
 		a.settingsRow("Send messages with", "", func() {
 			modifier := "Ctrl + Enter"
 			if runtime.GOOS == "darwin" {
@@ -605,9 +559,11 @@ func (a *App) generalSettings() {
 		line()
 		a.settingsRow("Stop agent with Escape", "", func() { a.settingsToggle("Stop agent with Escape", &g.StopWithEscape) })
 		line()
-		a.settingsRow("Record raw model requests and responses", "Contains sensitive content, saved in the model-wire directory.", func() {
-			a.settingsToggle("Record raw model requests and responses", &g.RecordModelWire)
+		a.settingsRow("Detailed diagnostics", "Redacts credentials. Request and response content may include private code.", func() {
+			a.settingsToggle("Detailed diagnostics", &g.RecordModelWire)
 		})
+		line()
+		a.settingsRow("Diagnostics", "System summary and up to 20 recent model requests.", a.diagnosticsExportButton)
 	})
 	a.settingsCard(func() {
 		ui.DynamicOn(func() string {
@@ -770,7 +726,6 @@ func (a *App) appearanceSettings() {
 		line()
 		a.settingsRow("Loading indicator", "", func() { a.settingsActivityIndicator() })
 	})
-	a.themeLibrary()
 	sectionTitle(tr("Fonts and layout"))
 	a.settingsCard(func() {
 		a.settingsRow("Interface font", "", func() {
@@ -877,142 +832,6 @@ func (a *App) settingsSizeChoice(label string, value *float64, values []float64)
 	})
 }
 
-func (a *App) themeLibrary() {
-	if a.themeLibraryEntries == nil {
-		a.themeLibraryEntries = ui.NewSignalFunc(a.state.ThemeLibrary, func(before, after []contracts.ThemeLibraryEntry) bool {
-			return reflect.DeepEqual(before, after)
-		})
-	}
-	if a.themeImportPreview == nil {
-		a.themeImportPreview = ui.NewSignalFunc(a.state.ThemeImport, func(before, after *contracts.ThemeImportPreview) bool {
-			return reflect.DeepEqual(before, after)
-		})
-	}
-	open := ui.NewSignal(false)
-	path := ui.NewSignal("")
-	mode := ui.NewSignal("imported")
-	owner := ui.Column().Key("theme-library").Style(style.Width(style.Fill), style.Radius(10), style.Background(a.palette.Card))
-	owner.Children(func() {
-		a.settingsRow("Theme library", "", func() {
-			textButton(tr("Add theme")).OnClick(func() {
-				path.Set("")
-				mode.Set("imported")
-				open.Set(true)
-			})
-		})
-		ui.Dynamic(func() {
-			for _, kind := range []string{"imported", "linked", "editable"} {
-				var entries []contracts.ThemeLibraryEntry
-				for _, entry := range a.themeLibraryEntries.Get() {
-					if entry.SourceKind == kind {
-						entries = append(entries, entry)
-					}
-				}
-				if len(entries) == 0 {
-					continue
-				}
-				line()
-				label := "Imported"
-				if kind != "imported" {
-					label = "Linked"
-				}
-				ui.Text(tr(label)).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted), style.Margin(12, 16, 4, 16))
-				for _, entry := range entries {
-					entry := entry
-					ui.Row().Key("theme-entry-"+entry.ID).Style(style.Padding(10, 16), style.Gap(8), style.Align(style.Center)).Children(func() {
-						ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
-							ui.Text(entry.Name).Style(style.FontSize(design.TextSize(design.TextBase)), style.FontWeight(600), style.SingleLine(true))
-							ui.Text(entry.Path).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted), style.SingleLine(true))
-							if entry.Warning != "" {
-								ui.Text(entry.Warning).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Readable(a.palette.Warning)))
-							}
-						})
-						if kind != "imported" {
-							textButton(tr("Reload")).Label(tr("Reload theme ") + entry.ID).OnClick(func() { a.dispatch(contracts.Command{Kind: "theme.reload", ID: entry.ID}) })
-						}
-						textButton(tr("Duplicate as editable")).Label(tr("Duplicate theme ") + entry.ID).OnClick(func() { a.dispatch(contracts.Command{Kind: "theme.duplicate", ID: entry.ID}) })
-						textButton(tr("Remove")).Label(tr("Remove theme ") + entry.ID).OnClick(func() { a.dispatch(contracts.Command{Kind: "theme.remove", ID: entry.ID}) })
-					})
-				}
-			}
-		})
-	})
-	previewForSource := func() *contracts.ThemeImportPreview {
-		preview := a.themeImportPreview.Get()
-		if preview != nil && preview.Path == path.Get() && preview.Mode == mode.Get() {
-			return preview
-		}
-		return nil
-	}
-	a.drawSettingsDialogSignal("add-theme-dialog", "Add a theme", open, 640, false, "", func() {
-		ui.Row().Style(style.Gap(10)).Children(func() {
-			for _, option := range []struct{ id, title, description string }{{"imported", "Import a copy", "Keep a self-contained snapshot."}, {"linked", "Link to file", "Reload changes from the file on disk."}} {
-				selected := func() bool { return mode.Get() == option.id }
-				b := controlTileButton(false).Role(ui.RoleRadio).Checked(selected).Style(
-					style.Grow(1),
-					style.When(selected, style.BorderColor(style.Palette.Accent), style.Background(style.Palette.SurfacePressed),
-						style.Hover(style.Background(style.Palette.SurfacePressed))),
-				).Label(tr(option.title))
-				b.Children(func() {
-					ui.Column().Style(style.Gap(4)).Children(func() {
-						ui.Text(tr(option.title)).Style(style.FontWeight(600))
-						ui.Text(tr(option.description)).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted))
-					})
-				})
-				b.OnClick(func() { mode.Set(option.id) })
-			}
-		})
-		ui.Row().Style(style.Gap(8)).Children(func() {
-			input := designsystem.TextInputSignal(path).Placeholder(tr("Theme file, package.json, or extension folder"))
-			input.Element.Key("theme-source-path").Label(tr("Theme source path")).Style(style.Grow(1)).AutoFocus()
-			textButton(tr("Browse")).OnClick(func() {
-				if a.win == nil {
-					return
-				}
-				paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: a.win, Title: a.t("Choose Theme Source")})
-				if err != nil {
-					a.notification(toastError, err.Error())
-				} else if len(paths) > 0 {
-					path.Set(paths[0])
-				}
-			})
-		})
-		ui.Dynamic(func() {
-			preview := previewForSource()
-			if preview == nil {
-				return
-			}
-			for _, variant := range preview.Variants {
-				variant := variant
-				selected := variant.Selected
-				designsystem.Checkbox(&selected, variant.Name).Key("theme-import-" + variant.ID).OnChange(func() { a.dispatch(contracts.Command{Kind: "theme.select", ID: variant.ID, Enabled: selected}) })
-			}
-			for _, warning := range preview.Warnings {
-				ui.Text(warning).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Readable(a.palette.Warning)))
-			}
-			if preview.Error != "" {
-				ui.Text(preview.Error).Style(style.TextColor(a.palette.Readable(a.palette.Danger)), style.FontSize(design.TextSize(design.TextBase)))
-			}
-		})
-	}, func() {
-		ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
-			textButton(tr("Cancel")).Label(tr("Cancel theme import")).OnClick(func() { open.Set(false) })
-			ui.Dynamic(func() {
-				preview := previewForSource()
-				if preview == nil || len(preview.Variants) == 0 {
-					primaryButton(tr("Analyze theme")).OnClick(func() {
-						a.dispatch(contracts.Command{Kind: "theme.analyze", Path: path.Peek(), Name: mode.Peek()})
-					})
-					return
-				}
-				primaryButton(tr("Import selected")).Disabled(!preview.Ready).OnClick(func() {
-					a.dispatch(contracts.Command{Kind: "theme.import", Name: mode.Peek()})
-					open.Set(false)
-				})
-			})
-		})
-	})
-}
 func (a *App) notificationSettings() {
 	n := &a.state.Settings.Notifications
 	notifications := ui.NewSignal(n.Enabled)

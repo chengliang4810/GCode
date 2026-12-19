@@ -9,11 +9,16 @@ import (
 	"testing"
 	"time"
 
-	"gcode/internal/mock"
+	"gcode/internal/engine"
+	"gcode/internal/storage"
 )
 
 func TestScopedSnapshotSubscriptionAndUsageRoundTrip(t *testing.T) {
-	backend, err := mock.New(mock.Options{Instant: true})
+	hostStore, err := storage.Open(storage.Options{Home: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend, err := engine.Open(engine.Options{Storage: hostStore})
 	if err != nil {
 		t.Fatal(err)
 	}

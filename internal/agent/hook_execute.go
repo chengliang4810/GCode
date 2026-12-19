@@ -200,10 +200,7 @@ func hookCommand(rule contracts.HookRule, input HookInput) (string, []string, er
 		}
 		return program, args, nil
 	}
-	if strings.Contains(rule.Command, "${user_config.") {
-		return "", nil, errors.New("user_config placeholders require exec form; use CLAUDE_PLUGIN_OPTION_* in shell hooks")
-	}
-	command := expandHookPaths(rule.Command, rule, input, false)
+	command := rule.Command
 	if runtime.GOOS != "windows" {
 		if rule.Shell == "powershell" {
 			return "", nil, errors.New("PowerShell hook shell is supported on Windows")
@@ -229,6 +226,14 @@ func hookCommand(rule contracts.HookRule, input HookInput) (string, []string, er
 	if err != nil {
 		return "", nil, errors.New("command hook requires Git Bash or PowerShell")
 	}
+	command = strings.NewReplacer(
+		"${CLAUDE_PROJECT_DIR}", "${env:CLAUDE_PROJECT_DIR}",
+		"${PLUGIN_ROOT}", "${env:PLUGIN_ROOT}",
+		"${PLUGIN_DATA}", "${env:PLUGIN_DATA}",
+		"${CLAUDE_PLUGIN_ROOT}", "${env:CLAUDE_PLUGIN_ROOT}",
+		"${CLAUDE_PLUGIN_DATA}", "${env:CLAUDE_PLUGIN_DATA}",
+		"${CLAUDE_CONFIG_DIR}", "${env:CLAUDE_CONFIG_DIR}",
+	).Replace(command)
 	return program, []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
 		"$ErrorActionPreference='Stop'; $LASTEXITCODE=0; " + command + "; if ($LASTEXITCODE) { exit $LASTEXITCODE }"}, nil
 }
@@ -243,13 +248,11 @@ func hookGitBash() (string, error) {
 	return bashExecutable()
 }
 
-func expandHookPaths(text string, rule contracts.HookRule, input HookInput, userConfig bool) string {
-	replacements := []string{"${CLAUDE_PROJECT_DIR}", input.CWD, "${CLAUDE_PLUGIN_ROOT}", rule.PluginRoot,
-		"${CLAUDE_PLUGIN_DATA}", rule.PluginData}
-	if userConfig {
-		for key, value := range rule.UserConfig {
-			replacements = append(replacements, "${user_config."+key+"}", value)
-		}
+func expandHookPaths(text string, rule contracts.HookRule, input HookInput, execForm bool) string {
+	replacements := []string{"${CLAUDE_PROJECT_DIR}", input.CWD, "${CLAUDE_PLUGIN_ROOT}", rule.SkillRoot,
+		"${CLAUDE_PLUGIN_DATA}", rule.SkillData, "${PLUGIN_ROOT}", rule.SkillRoot, "${PLUGIN_DATA}", rule.SkillData}
+	if execForm && rule.Source == "skill" {
+		replacements = append(replacements, "${CLAUDE_CONFIG_DIR}", rule.SkillData)
 	}
 	return strings.NewReplacer(replacements...).Replace(text)
 }
@@ -262,17 +265,19 @@ func hookEnvironment(rule contracts.HookRule, input HookInput) []string {
 	if envFileAvailable {
 		owned["CLAUDE_ENV_FILE"] = input.EnvFile
 	}
-	if rule.PluginRoot != "" {
-		owned["CLAUDE_PLUGIN_ROOT"] = rule.PluginRoot
+	if rule.SkillRoot != "" {
+		owned["PLUGIN_ROOT"] = rule.SkillRoot
+		owned["CLAUDE_PLUGIN_ROOT"] = rule.SkillRoot
 	}
-	if rule.PluginData != "" {
-		owned["CLAUDE_PLUGIN_DATA"] = rule.PluginData
+	if rule.SkillData != "" {
+		owned["PLUGIN_DATA"] = rule.SkillData
+		owned["CLAUDE_PLUGIN_DATA"] = rule.SkillData
+		if rule.Source == "skill" {
+			owned["CLAUDE_CONFIG_DIR"] = rule.SkillData
+		}
 	}
 	if input.Effort != nil {
 		owned["CLAUDE_EFFORT"] = input.Effort.Level
-	}
-	for key, value := range rule.UserConfig {
-		owned["CLAUDE_PLUGIN_OPTION_"+strings.ToUpper(key)] = value
 	}
 	for _, pair := range processutil.ToolEnvironment(os.Environ()) {
 		key, _, _ := strings.Cut(pair, "=")

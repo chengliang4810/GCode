@@ -76,16 +76,26 @@ func (s *State) refreshGitHistory(force bool) {
 		}
 	}
 	request := contracts.GitHistoryRequest{SessionID: s.scopeID, ProjectID: s.ProjectID}
-	if s.win == nil {
+	s.gitTask(ctx, func() func() {
 		result, err := service.ListGitHistory(ctx, request)
-		finish(result, err)
+		return func() { finish(result, err) }
+	})
+}
+
+func (s *State) gitTask(ctx context.Context, work func() func()) {
+	if s.win == nil {
+		work()()
 		return
 	}
 	win := s.win
 	go func() {
-		result, err := service.ListGitHistory(ctx, request)
+		apply := work()
 		if ctx.Err() == nil {
-			win.Update(func() { finish(result, err) })
+			win.Update(func() {
+				if !s.closed.Load() && ctx.Err() == nil {
+					apply()
+				}
+			})
 		}
 	}()
 }

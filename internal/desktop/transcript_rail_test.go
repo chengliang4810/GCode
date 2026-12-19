@@ -109,8 +109,9 @@ func railFixtureMessages(turns int) []contracts.Message {
 
 func messageRailTester(t *testing.T, width int, dark bool, turns int) (*App, *ui.Tester) {
 	t.Helper()
-	a := testApp(t, "transcript")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	a.selectSession(firstID)
 	a.state.Messages[a.sessionID] = railFixtureMessages(turns)
 	a.palette = design.Palette("gcode", dark)
 	a.draft = "KEEP RAIL DRAFT"
@@ -309,8 +310,8 @@ func TestMessageRailCacheRebuildsWithTranscriptRows(t *testing.T) {
 }
 
 func TestMessageRailPointerInFullShell(t *testing.T) {
-	a := testApp(t, "transcript")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	a.state.Messages[a.sessionID] = railFixtureMessages(3)
 	a.state.Settings.Appearance.ReduceMotion = true
 	a.draft = "KEEP SHELL DRAFT"

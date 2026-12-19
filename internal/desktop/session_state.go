@@ -11,29 +11,11 @@ import (
 
 // An empty ProjectID is an explicit project opt-out, distinct from no bookmark.
 type canvasTarget struct {
-	ProjectID, DeviceID, ProjectDeviceID string
+	ProjectID, DeviceID string
 }
 
 func (a *App) rememberCanvasTarget() {
 	a.canvasTarget = &canvasTarget{ProjectID: a.projectID, DeviceID: a.deviceID}
-	for _, project := range a.state.Projects {
-		if project.ID == a.projectID {
-			a.canvasTarget.ProjectDeviceID = project.DeviceID
-			return
-		}
-	}
-}
-
-func (a *App) invalidateCanvasCloudTarget(session contracts.Session) {
-	target := a.canvasTarget
-	if target == nil || !footerCloudDevice(target.DeviceID) {
-		return
-	}
-	if !footerCloudDevice(target.ProjectDeviceID) && (session.ProjectID != target.ProjectID || session.DeviceID != target.ProjectDeviceID) {
-		// The source forgets its synthetic Cloud checkout on a project
-		// or effective-host change; it cannot silently return afterward.
-		target.DeviceID = target.ProjectDeviceID
-	}
 }
 
 func (a *App) restoreCanvasTarget() {
@@ -43,10 +25,6 @@ func (a *App) restoreCanvasTarget() {
 	target := *a.canvasTarget
 	a.canvasTarget = nil
 	pickedDevice := target.DeviceID
-	syntheticCloud := footerCloudDevice(target.DeviceID) && target.ProjectDeviceID != "" && !footerCloudDevice(target.ProjectDeviceID)
-	if syntheticCloud {
-		pickedDevice = target.ProjectDeviceID
-	}
 	project, device, branch := "", pickedDevice, ""
 	if target.ProjectID != "" {
 		projects := slices.Clone(a.state.Projects)
@@ -76,12 +54,7 @@ func (a *App) restoreCanvasTarget() {
 		}
 		if picked != nil {
 			project, branch = picked.ID, picked.Branch
-			// Effective device follows the chosen project's host. Only the same
-			// project/host may retain its synthetic Cloud checkout display.
 			device = picked.DeviceID
-			if syntheticCloud && picked.ID == target.ProjectID && picked.DeviceID == target.ProjectDeviceID {
-				device = target.DeviceID
-			}
 		}
 	}
 	// Returning to the canvas clears the conversation before the layout
@@ -165,18 +138,9 @@ func (a *App) clearComposerProject() {
 	if a.sessionID != "" || a.pendingNew {
 		return
 	}
-	project, _ := a.footerGitProject()
 	a.projectID, a.branch = "", ""
 	a.projectMenuSignal().Set(false)
 	a.branchMenu = false
-	// A synthetic Cloud destination requires a project repository. Keep its
-	// underlying host when removing that repository from the blank canvas.
-	if footerCloudDevice(a.deviceID) {
-		a.deviceID = project.DeviceID
-		if a.deviceID == "" {
-			a.deviceID = "local"
-		}
-	}
 	a.syncChatWorkspace()
 	a.syncComposerFooterGit()
 	a.footerGit.refreshRefView()
@@ -233,10 +197,13 @@ func (a *App) restoreSessionView(id string) {
 	}
 }
 func (a *App) commandFinished(cmd contracts.Command, err error) {
-	if cmd.Kind == "resource.skill.preview" {
-		if p := &a.capabilityUI.skillPreview; err != nil && p.requestID == cmd.ID {
-			p.requestID, p.err = "", err.Error()
-			a.capabilityUI.refreshSkillImport()
+	if cmd.Kind == "queue.edit" && a.queueEditor.row.ID == cmd.ID && a.queueEditor.busy != nil {
+		d := &a.queueEditor
+		d.busy.Set(false)
+		if err != nil {
+			d.failure.Set(err.Error())
+		} else {
+			d.open.Set(false)
 		}
 		return
 	}
@@ -267,6 +234,9 @@ func (a *App) commandFinished(cmd contracts.Command, err error) {
 	if cmd.Kind == "message.send" && cmd.Send != nil {
 		if pending, ok := a.pendingSends[cmd.Send.SessionID]; ok && pending.RequestID == cmd.Send.RequestID {
 			primaryCurrent = cmd.Send.SessionID != "" || pending.DraftEpoch == a.draftEpoch
+			if err == nil && primaryCurrent && cmd.Send.SessionID == "" {
+				a.composerControls.planDraft = false
+			}
 			delete(a.pendingSends, cmd.Send.SessionID)
 		}
 	}
@@ -276,7 +246,7 @@ func (a *App) commandFinished(cmd contracts.Command, err error) {
 	if err != nil && cmd.Kind == "session.update" && cmd.Session != nil && a.sidebarUI.revealID == cmd.Session.ID {
 		a.sidebarUI.revealID, a.sidebarUI.revealGroup = "", ""
 	}
-	if a.composerFooterGitCommandFinished(cmd, err) || a.footerUsageCommandFinished(cmd, err) {
+	if a.composerFooterGitCommandFinished(cmd, err) {
 		return
 	}
 	if a.integrationCommandFinished(cmd, err) {

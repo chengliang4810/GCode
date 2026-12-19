@@ -11,19 +11,18 @@ import (
 
 // terminalWorkspaceApp is the fixture with the right-column workspace open on
 // the project's terminal, which is where a terminal tab drag starts.
-func terminalWorkspaceApp(t *testing.T) (*App, *ui.Tester, *recordingService) {
+func terminalWorkspaceApp(t *testing.T) (*App, *ui.Tester, string) {
 	t.Helper()
-	a := testApp(t, "default")
-	recorder := &recordingService{Service: a.service}
-	a.service = recorder
+	a := testApp(t)
+	terminalID := addDesktopTerminal(t, a)
 	a.sidebar = false
 	a.right = true
 	a.panelOpened = [3]uint64{1, 2, 3}
-	a.selectSession("chat-0")
+	a.selectSession(a.state.Sessions[0].ID)
 	a.workspace.OpenSurface("terminal")
 	tt := ui.NewTester(a.View, 1600, 880)
 	tt.Frame()
-	return a, tt, recorder
+	return a, tt, terminalID
 }
 
 // tcTabDrag presses a workspace tab chip, moves past the drag threshold and
@@ -45,7 +44,7 @@ func tcTabDrag(t *testing.T, tt *ui.Tester, label string, to ui.Point) {
 // workspace, the leaf owns its own terminal surface, and closing the leaf only
 // detaches the view - the host terminal keeps running (section 9).
 func TestTerminalTabDragSplitsIntoATerminalLeaf(t *testing.T) {
-	a, tt, recorder := terminalWorkspaceApp(t)
+	a, tt, terminalID := terminalWorkspaceApp(t)
 	if a.workspace.TabCount() != 1 {
 		t.Fatalf("fixture workspace has %d tabs, want the terminal tab", a.workspace.TabCount())
 	}
@@ -66,7 +65,7 @@ func TestTerminalTabDragSplitsIntoATerminalLeaf(t *testing.T) {
 	if terminalLeaf.Kind != worklayout.PaneKindTerminal || sessionLeaf.Kind != worklayout.PaneKindSession {
 		t.Fatalf("leaves = %+v, want a terminal leaf left of the conversation", leaves)
 	}
-	if got := a.paneRegion().terminals[terminalLeaf.ID]; got != "terminal-1" {
+	if got := a.paneRegion().terminals[terminalLeaf.ID]; got != terminalID {
 		t.Fatalf("the terminal leaf shows %q, want terminal-1", got)
 	}
 	if a.workspace.TabCount() != 0 {
@@ -107,13 +106,12 @@ func TestTerminalTabDragSplitsIntoATerminalLeaf(t *testing.T) {
 	if a.leafWorkspaces[terminalLeaf.ID] != nil {
 		t.Fatal("the closed terminal leaf kept its workbench state")
 	}
-	if _, ok := a.terminalByID("terminal-1"); !ok {
+	if _, ok := a.terminalByID(terminalID); !ok {
 		t.Fatal("closing the terminal leaf removed the host terminal")
 	}
-	for _, command := range recorder.executed {
-		if command.Kind == "terminal.close" {
-			t.Fatal("closing the terminal leaf ended the terminal process")
-		}
+	snapshot := desktopSnapshot(t, a.service, a.sessionID)
+	if len(snapshot.Terminals) != 1 || snapshot.Terminals[0].ID != terminalID || snapshot.Terminals[0].Status != "running" {
+		t.Fatalf("host terminal after close: %+v", snapshot.Terminals)
 	}
 }
 
@@ -121,8 +119,13 @@ func TestTerminalTabDragSplitsIntoATerminalLeaf(t *testing.T) {
 // the close control that takes the leaf out (section 9): the layout is not
 // reflowed behind the user's back.
 func TestTerminalLeafShowsPlaceholderWhenTerminalEnded(t *testing.T) {
-	a, tt, _ := terminalWorkspaceApp(t)
-	if _, ok := a.openTerminalPane(a.paneRegion().active, worklayout.SideRight, "terminal-1"); !ok {
+	a := testApp(t)
+	terminalID := addDesktopTerminal(t, a)
+	a.sidebar, a.right = false, false
+	a.selectSession(a.state.Sessions[0].ID)
+	tt := ui.NewTester(a.View, 1600, 880)
+	tt.Frame()
+	if _, ok := a.openTerminalPane(a.paneRegion().active, worklayout.SideRight, terminalID); !ok {
 		t.Fatal("the terminal leaf did not open")
 	}
 	tt.Frame()
@@ -131,10 +134,8 @@ func TestTerminalLeafShowsPlaceholderWhenTerminalEnded(t *testing.T) {
 	if terminalLeaf.Kind != worklayout.PaneKindTerminal {
 		t.Fatalf("leaves = %+v, want a terminal leaf", leaves)
 	}
-	next := contracts.CloneSnapshot(a.state)
-	next.Terminals = nil
-	next.Revision++
-	a.apply(next)
+	desktopExecute(t, a.service, contracts.Command{Kind: "terminal.close", ID: terminalID})
+	a.apply(desktopSnapshot(t, a.service, a.sessionID))
 	tt.Frame()
 	if !tt.HasText("This terminal is closed") {
 		t.Fatalf("the ended terminal drew no placeholder: %v", tt.Texts())
@@ -144,7 +145,7 @@ func TestTerminalLeafShowsPlaceholderWhenTerminalEnded(t *testing.T) {
 	}
 	// The leaf's own workbench followed the snapshot too: the ended terminal
 	// left its tab instead of keeping a dead view behind the placeholder.
-	if state := a.leafWorkspaces[terminalLeaf.ID]; state != nil && (state.ShowsTerminal("terminal-1") || state.TabCount() != 0) {
+	if state := a.leafWorkspaces[terminalLeaf.ID]; state != nil && (state.ShowsTerminal(terminalID) || state.TabCount() != 0) {
 		t.Fatalf("the ended terminal kept its tab: %d tabs", state.TabCount())
 	}
 	if err := tt.Click("Close terminal Missing terminal"); err != nil {
@@ -160,11 +161,12 @@ func TestTerminalLeafShowsPlaceholderWhenTerminalEnded(t *testing.T) {
 // 450 point half cannot hold them, so the band is greyed; without a measured
 // cell width the terminal's own 360 point floor applies and the same band fits.
 func TestTerminalLeafKeepsSixtyColumns(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	terminalID := addDesktopTerminal(t, a)
 	a.sidebar = false
 	tt := ui.NewTester(a.View, 900, 880)
 	tt.Frame()
-	a.selectSession("chat-0")
+	a.selectSession(a.state.Sessions[0].ID)
 	tt.Frame()
 	leaf := worklayout.Leaves(a.paneRegion().tree)[0]
 	if a.terminalCellWidth <= 0 {
@@ -173,12 +175,12 @@ func TestTerminalLeafKeepsSixtyColumns(t *testing.T) {
 	if got, want := a.paneConstraints().MinSize(worklayout.PaneKindTerminal).W, float64(worklayout.TerminalMinColumns)*a.terminalCellWidth; got < want {
 		t.Fatalf("terminal floor = %g, want at least %g (60 columns)", got, want)
 	}
-	intent, disabled := a.paneDropIntent(terminalPaneDrag("terminal-1", "Terminal"), leaf, worklayout.ZoneLeft)
+	intent, disabled := a.paneDropIntent(terminalPaneDrag(terminalID, "Terminal"), leaf, worklayout.ZoneLeft)
 	if intent.Kind != worklayout.IntentSplit || !disabled {
 		t.Fatalf("terminal band = %+v disabled %v, want a greyed split: a 450 point half is under 60 columns", intent, disabled)
 	}
 	a.terminalCellWidth = 0
-	if _, disabled := a.paneDropIntent(terminalPaneDrag("terminal-1", "Terminal"), leaf, worklayout.ZoneLeft); disabled {
+	if _, disabled := a.paneDropIntent(terminalPaneDrag(terminalID, "Terminal"), leaf, worklayout.ZoneLeft); disabled {
 		t.Fatal("the terminal fallback minimum greyed a band that holds two 360 point leaves")
 	}
 }
@@ -186,9 +188,10 @@ func TestTerminalLeafKeepsSixtyColumns(t *testing.T) {
 // The command palette is the keyboard path to the same splits a tab drop makes
 // (section 11): a terminal leaf and a workspace leaf open beside the active one.
 func TestPaletteOpensTerminalAndWorkspaceLeaves(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	terminalID := addDesktopTerminal(t, a)
 	a.sidebar = false
-	a.selectSession("chat-0")
+	a.selectSession(a.state.Sessions[0].ID)
 	tt := ui.NewTester(a.View, 1900, 880)
 	tt.Frame()
 	var rows []paletteRow
@@ -197,17 +200,17 @@ func TestPaletteOpensTerminalAndWorkspaceLeaves(t *testing.T) {
 	for _, row := range rows {
 		keys[row.key] = true
 	}
-	for _, key := range []string{"pane-terminal:terminal-1", "pane-workspace"} {
+	for _, key := range []string{"pane-terminal:" + terminalID, "pane-workspace"} {
 		if !keys[key] {
 			t.Fatalf("the palette lost the %q row: %+v", key, keys)
 		}
 	}
-	if !a.runPaneCommand(nil, "pane:terminal:terminal-1") {
+	if !a.runPaneCommand(nil, "pane:terminal:"+terminalID) {
 		t.Fatal("the terminal command was not handled")
 	}
 	tt.Frame()
 	leaves := worklayout.Leaves(a.paneRegion().tree)
-	if len(leaves) != 2 || leaves[1].Kind != worklayout.PaneKindTerminal || a.paneRegion().terminals[leaves[1].ID] != "terminal-1" {
+	if len(leaves) != 2 || leaves[1].Kind != worklayout.PaneKindTerminal || a.paneRegion().terminals[leaves[1].ID] != terminalID {
 		t.Fatalf("the terminal command left %+v", leaves)
 	}
 	if !a.runPaneCommand(nil, "pane:workspace") {
@@ -243,11 +246,11 @@ func TestPaletteOpensTerminalAndWorkspaceLeaves(t *testing.T) {
 // workspace leaves never share tabs or the active surface, and closing one
 // leaves the other untouched (section 9).
 func TestWorkspaceTabDragMakesIndependentWorkspaceLeaves(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.sidebar = false
 	a.right = true
 	a.panelOpened = [3]uint64{1, 2, 3}
-	a.selectSession("chat-0")
+	a.selectSession(a.state.Sessions[0].ID)
 	a.workspace.OpenSurface("files")
 	tt := ui.NewTester(a.View, 1600, 880)
 	tt.Frame()
@@ -327,12 +330,13 @@ func TestWorkspaceTabDragMakesIndependentWorkspaceLeaves(t *testing.T) {
 // A terminal leaf's header grip moves the whole leaf (section 7): the terminal
 // stays in the same leaf identity, its surface and host terminal included.
 func TestTerminalLeafHeaderDragMovesTheLeaf(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	terminalID := addDesktopTerminal(t, a)
 	a.sidebar = false
-	a.selectSession("chat-0")
+	a.selectSession(a.state.Sessions[0].ID)
 	tt := ui.NewTester(a.View, 1900, 880)
 	tt.Frame()
-	terminalLeaf, ok := a.openTerminalPane(a.paneRegion().active, worklayout.SideLeft, "terminal-1")
+	terminalLeaf, ok := a.openTerminalPane(a.paneRegion().active, worklayout.SideLeft, terminalID)
 	if !ok {
 		t.Fatal("the terminal leaf did not open")
 	}
@@ -368,7 +372,7 @@ func TestTerminalLeafHeaderDragMovesTheLeaf(t *testing.T) {
 	if len(after) != 2 || after[0].ID != sessionLeaf || after[1].ID != terminalLeaf {
 		t.Fatalf("the moved terminal leaf sits at %+v, want it right of the conversation", after)
 	}
-	if a.paneRegion().terminals[terminalLeaf] != "terminal-1" {
+	if a.paneRegion().terminals[terminalLeaf] != terminalID {
 		t.Fatalf("the moved leaf shows terminal %q, want terminal-1", a.paneRegion().terminals[terminalLeaf])
 	}
 	if a.leafWorkspaces[terminalLeaf] == nil || a.leafWorkspaces[terminalLeaf].TabCount() != 1 {
@@ -381,12 +385,16 @@ func TestTerminalLeafHeaderDragMovesTheLeaf(t *testing.T) {
 // Switching projects and coming back restores them, a fresh window reads the
 // same layout, and deleting the project drops it (section 9).
 func TestTerminalAndWorkspaceLeavesPersistPerProject(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	terminalID := addDesktopTerminal(t, a)
+	projectID := a.projectID
+	firstID := a.state.Sessions[0].ID
+	secondProjectID := addDesktopProject(t, a)
 	a.sidebar = false
-	a.selectSession("chat-0")
+	a.selectSession(firstID)
 	tt := ui.NewTester(a.View, 1900, 880)
 	tt.Frame()
-	terminalLeaf, ok := a.openTerminalPane(a.paneRegion().active, worklayout.SideRight, "terminal-1")
+	terminalLeaf, ok := a.openTerminalPane(a.paneRegion().active, worklayout.SideRight, terminalID)
 	if !ok {
 		t.Fatal("the terminal leaf did not open")
 	}
@@ -405,7 +413,7 @@ func TestTerminalAndWorkspaceLeavesPersistPerProject(t *testing.T) {
 	if a.paneRegion().active != workspaceLeaf {
 		t.Fatalf("active leaf = %q, want the workspace leaf", a.paneRegion().active)
 	}
-	saved, ok := a.state.Settings.WorkspaceLayouts["fieldnotes"]
+	saved, ok := a.state.Settings.WorkspaceLayouts[projectID]
 	if !ok {
 		t.Fatal("the layout of three leaf kinds was not saved")
 	}
@@ -413,7 +421,7 @@ func TestTerminalAndWorkspaceLeavesPersistPerProject(t *testing.T) {
 	if !ok {
 		t.Fatalf("the saved layout does not decode: %+v", saved)
 	}
-	if layout.sessions[leaves[0].ID] != "chat-0" || layout.terminals[terminalLeaf] != "terminal-1" {
+	if layout.sessions[leaves[0].ID] != firstID || layout.terminals[terminalLeaf] != terminalID {
 		t.Fatalf("the saved layout lost a leaf's payload: %+v", layout)
 	}
 	workspace := layout.workspaces[workspaceLeaf]
@@ -422,15 +430,15 @@ func TestTerminalAndWorkspaceLeavesPersistPerProject(t *testing.T) {
 		t.Fatalf("the saved workspace leaf = %+v, want its files and history tabs", workspace)
 	}
 	// Switching projects saves this layout and coming back restores it.
-	a.selectComposerProject(projectBy(t, a, "gcode"))
+	a.selectComposerProject(projectBy(t, a, secondProjectID))
 	tt.Frame()
-	a.selectComposerProject(projectBy(t, a, "fieldnotes"))
+	a.selectComposerProject(projectBy(t, a, projectID))
 	tt.Frame()
 	back := worklayout.Leaves(a.paneRegion().tree)
 	if len(back) != 3 || back[0].ID != leaves[0].ID || back[1].ID != terminalLeaf || back[2].ID != workspaceLeaf {
 		t.Fatalf("coming back restored %+v, want the three leaves", back)
 	}
-	if back[1].Kind != worklayout.PaneKindTerminal || a.paneRegion().terminals[terminalLeaf] != "terminal-1" {
+	if back[1].Kind != worklayout.PaneKindTerminal || a.paneRegion().terminals[terminalLeaf] != terminalID {
 		t.Fatalf("the restored terminal leaf = %+v, terminal %q", back[1], a.paneRegion().terminals[terminalLeaf])
 	}
 	state := a.leafWorkspaces[workspaceLeaf]
@@ -442,16 +450,21 @@ func TestTerminalAndWorkspaceLeavesPersistPerProject(t *testing.T) {
 	}
 	// A fresh window reads the same saved layout: a restart restores all three
 	// kinds, the terminal view and the workspace tabs included.
-	fresh := testApp(t, "default")
-	fresh.state.Settings.WorkspaceLayouts = map[string]contracts.WorkspaceLayout{"fieldnotes": saved}
-	fresh.loadPaneLayout("fieldnotes", true)
+	fresh, err := NewWithOptions(a.service, Options{KeepServiceOpen: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(fresh.Close)
+	fresh.selectSession(firstID)
+	fresh.apply(desktopSnapshot(t, a.service, firstID))
+	fresh.loadPaneLayout(projectID, true)
 	ftt := ui.NewTester(fresh.View, 1900, 880)
 	ftt.Frame()
 	restored := worklayout.Leaves(fresh.paneRegion().tree)
 	if len(restored) != 3 || restored[1].Kind != worklayout.PaneKindTerminal || restored[2].Kind != worklayout.PaneKindWorkspace {
 		t.Fatalf("the restarted window restored %+v", restored)
 	}
-	if fresh.paneRegion().terminals[restored[1].ID] != "terminal-1" {
+	if fresh.paneRegion().terminals[restored[1].ID] != terminalID {
 		t.Fatalf("the restarted window's terminal leaf shows %q", fresh.paneRegion().terminals[restored[1].ID])
 	}
 	terminalState := fresh.leafWorkspaces[restored[1].ID]
@@ -467,7 +480,7 @@ func TestTerminalAndWorkspaceLeavesPersistPerProject(t *testing.T) {
 	}
 	// Deleting the project takes the layout with it.
 	fresh.prunePaneLayouts(nil)
-	if _, ok := fresh.state.Settings.WorkspaceLayouts["fieldnotes"]; ok {
+	if _, ok := fresh.state.Settings.WorkspaceLayouts[projectID]; ok {
 		t.Fatal("deleting the project kept its layout")
 	}
 }

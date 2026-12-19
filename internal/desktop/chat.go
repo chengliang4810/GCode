@@ -420,7 +420,12 @@ func (a *App) composerView(view paneFrame, hero func() bool, frame func() compos
 					return a.sendBlockReason()
 				}
 				action := func(hasText bool) (composerSendMode, bool) {
-					canSend := reason() == "" && (hasText || len(a.attachments)+len(a.annotations) > 0)
+					content := hasText || len(a.attachments)+len(a.annotations) > 0
+					ready := reason() == ""
+					if !content && contracts.RetryableRunID(a.state, sessionID) != "" {
+						return composerResume, ready && !a.pendingSendInFlight()
+					}
+					canSend := ready && content
 					return composerMode(running(), canSend, a.activeTurnSendPreference().Get()), canSend
 				}
 				a.composerAttachedPanels(a.currentSession(), "main")
@@ -462,7 +467,7 @@ func (a *App) composerView(view paneFrame, hero func() bool, frame func() compos
 							})
 						})
 					},
-					onSend: a.send, onStop: func() { a.dispatch(contracts.Command{Kind: "message.stop", SessionID: sessionID}) },
+					onResume: func() { a.resumeTurn(sessionID) }, onSend: a.send, onStop: func() { a.dispatch(contracts.Command{Kind: "message.stop", SessionID: sessionID}) },
 					onChooseAttach: a.chooseAttachments, onPaste: a.pasteAttachments,
 					onFilesDrop: func(paths []string) { a.importAttachments(contracts.AttachmentImportRequest{Paths: paths}) },
 					fileDrop:    a.composerFileDrop(),
@@ -548,7 +553,6 @@ func (a *App) projectPicker() {
 	a.projectPopover(group)
 }
 func (a *App) devicePicker() {
-	a.reconcileComposerCloudDevice()
 	b := ui.ButtonBase().Key("composer-device-picker").Style(s.Padding(3, 4), s.Radius(5), s.Gap(5)).Label(tr("Select device")).Children(func() {
 		icon("monitor", 12)
 		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -560,16 +564,8 @@ func (a *App) devicePicker() {
 	})
 	b.PopoverMenuButton(func(menu *ui.Menu) {
 		for _, device := range a.state.Devices {
-			if footerCloudDevice(device.ID) {
-				continue
-			}
 			menu.Item(device.Name).ID("device:" + device.ID).Checked(a.deviceID == device.ID).OnClick(func() {
 				a.pickComposerDevice(device.ID)
-			})
-		}
-		if project, found := a.footerGitProject(); found && footerCloudRepositoryAvailable(a.state, project) {
-			menu.Item(tr("Cloud")).ID("device:cloud").Checked(footerCloudDevice(a.deviceID)).OnClick(func() {
-				a.pickComposerDevice(a.composerCloudDeviceID())
 			})
 		}
 	}, ui.PopoverMenuButtonOptions{Open: a.deviceMenuSignal()})
@@ -622,4 +618,10 @@ func (a *App) attachmentChipWithRemove(item contracts.Attachment, remove func())
 			chipDismissButton(tr("Remove ") + item.Name).OnClick(remove)
 		}
 	})
+}
+
+func (a *App) resumeTurn(sessionID string) {
+	if contracts.RetryableRunID(a.state, sessionID) != "" {
+		a.dispatch(contracts.Command{Kind: "message.retry", SessionID: sessionID})
+	}
 }

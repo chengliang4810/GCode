@@ -156,6 +156,7 @@ func (s *State) historyView() {
 		ui.Row().Style(style.Height(36), style.Padding(0, 12), style.Align(style.Center), style.Gap(8)).Children(func() {
 			ui.Show(func() bool { return !compact() }, func() { ui.Text(tr("History")).Style(style.FontWeight(500)) })
 			ui.Spacer()
+			s.gitCommitButton()
 			designsystem.TextButton(tr("Refresh"), designsystem.ButtonPlain).Key("history-refresh").Disabled(func() bool { s.historyRevision.Get(); return s.gitHistory.loading }).OnClick(func() { s.refreshGitHistory(true) })
 			ui.TextInputBase(s.historySearch).Placeholder(tr("Search commits")).Label(tr("Search commits")).
 				Style(style.Width(196), style.MinWidth(0), style.Shrink(1), style.Padding(5, 8), style.Radius(6), style.Background(p.Input))

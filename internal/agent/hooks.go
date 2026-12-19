@@ -140,10 +140,6 @@ type HookEvaluation struct {
 type HookEvaluator func(context.Context, contracts.HookRule, HookInput) (HookEvaluation, error)
 type HookRunnerOption func(*HookRunner)
 
-func WithHookRuleFilter(allowed func(contracts.HookRule) bool) HookRunnerOption {
-	return func(h *HookRunner) { h.ruleAllowed = allowed }
-}
-
 func WithHookEvaluator(evaluate HookEvaluator) HookRunnerOption {
 	return func(h *HookRunner) { h.evaluate = evaluate }
 }
@@ -170,7 +166,6 @@ func WithHookPermissionRequest(ask func(context.Context, HookInput, string) (boo
 }
 
 // HookOnceState can be retained by a session across separate run-owned runners.
-// It contains rule IDs only; plugin configuration and credentials are absent.
 type HookOnceState struct {
 	mu        sync.Mutex
 	completed map[string]bool
@@ -193,7 +188,6 @@ type HookRunner struct {
 	conditions  map[string]hookCondition
 	report      func(HookExecution) error
 	evaluate    HookEvaluator
-	ruleAllowed func(contracts.HookRule) bool
 	http        *http.Client
 	asyncResult func(context.Context, HookExecution) error
 	rewake      func(context.Context, HookExecution) error
@@ -227,39 +221,6 @@ func NewHookRunner(rules []contracts.HookRule, report func(HookExecution) error,
 	return h
 }
 
-// AddRules registers session-owned rules. PushRules is preferable for a skill
-// whose activation scope has a definite end.
-func (h *HookRunner) AddRules(rules []contracts.HookRule) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	combined := append(contracts.CloneHookRules(h.rules), contracts.CloneHookRules(rules)...)
-	if err := contracts.ValidateHookRules(combined); err != nil {
-		return err
-	}
-	h.rules = combined
-	h.conditions = compileHookConditions(combined)
-	return nil
-}
-
-func (h *HookRunner) PushRules(rules []contracts.HookRule) (func(), error) {
-	if err := h.AddRules(rules); err != nil {
-		return nil, err
-	}
-	ids := make(map[string]bool, len(rules))
-	for _, rule := range rules {
-		ids[rule.ID] = true
-	}
-	var once sync.Once
-	return func() {
-		once.Do(func() {
-			h.mu.Lock()
-			defer h.mu.Unlock()
-			h.rules = slices.DeleteFunc(h.rules, func(rule contracts.HookRule) bool { return ids[rule.ID] })
-			h.conditions = compileHookConditions(h.rules)
-		})
-	}, nil
-}
-
 // WithHookBackgroundContext sets the parent context of asynchronous hooks. They
 // must outlive the turn that started them; without this option they inherit the
 // turn context and stop when it ends.
@@ -280,22 +241,13 @@ func WithHookBackgroundTracker(tracker BackgroundTracker) HookRunnerOption {
 	}
 }
 
-func (h *HookRunner) enabled(rule contracts.HookRule) bool {
-	return rule.Enabled && (h.ruleAllowed == nil || h.ruleAllowed(rule))
+func (h *HookRunner) matches(rule contracts.HookRule, input HookInput) bool {
+	return rule.Enabled && rule.Event == input.Event && contracts.HookTypeSupported(rule.Event, rule.Type) &&
+		contracts.HookMatches(input.Event, rule.Matcher, hookMatchValue(input)) && h.conditions[rule.If].matches(input)
 }
 
-// MatchesInput checks the same pure matcher/condition gates as Run, before an
-// owner prepares expensive transcript files for handlers that will be skipped.
 func (h *HookRunner) MatchesInput(input HookInput) bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for _, rule := range h.rules {
-		if h.enabled(rule) && rule.Event == input.Event && contracts.HookTypeSupported(rule.Event, rule.Type) &&
-			contracts.HookMatches(input.Event, rule.Matcher, hookMatchValue(input)) && h.conditions[rule.If].matches(input) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(h.rules, func(rule contracts.HookRule) bool { return h.matches(rule, input) })
 }
 
 func (h *HookRunner) Run(ctx context.Context, input HookInput) (HookResult, error) {
@@ -303,16 +255,11 @@ func (h *HookRunner) Run(ctx context.Context, input HookInput) (HookResult, erro
 		result HookResult
 		err    error
 	}
-	h.mu.Lock()
-	rules := contracts.CloneHookRules(h.rules)
-	conditions := h.conditions
-	h.mu.Unlock()
-	outcomes := make([]outcome, len(rules))
+	outcomes := make([]outcome, len(h.rules))
 	var foreground sync.WaitGroup
 	seenHandlers := make(map[string]bool)
-	for index, rule := range rules {
-		if !h.enabled(rule) || rule.Event != input.Event || !contracts.HookTypeSupported(rule.Event, rule.Type) ||
-			!contracts.HookMatches(input.Event, rule.Matcher, hookMatchValue(input)) || !conditions[rule.If].matches(input) {
+	for index, rule := range h.rules {
+		if !h.matches(rule, input) {
 			continue
 		}
 		key := hookHandlerIdentity(rule, input)
@@ -401,12 +348,9 @@ func (h *HookRunner) Run(ctx context.Context, input HookInput) (HookResult, erro
 }
 
 func hookHandlerIdentity(rule contracts.HookRule, input HookInput) string {
-	// Display identity and matcher groups do not change handler execution.
-	// Preserve resolved plugin/config context: identical relative scripts from
-	// different plugins are different executable handlers.
 	rule.ID, rule.Name, rule.Matcher, rule.Source, rule.If = "", "", "", "", ""
 	rule.Command = expandHookPaths(rule.Command, rule, input, rule.Args != nil)
-	data, _ := json.Marshal(rule)
+	data, _ := json.Marshal([]any{rule, rule.SkillRoot, rule.SkillData})
 	return string(data)
 }
 
@@ -529,10 +473,9 @@ func userPromptHook(message model.Message) HookInput {
 
 type hookedTool struct {
 	Tool
-	hook          func(context.Context, HookInput) (HookResult, error)
-	callID        string
-	inputUpdated  func(json.RawMessage)
-	beforeExecute func(context.Context, json.RawMessage) error
+	hook         func(context.Context, HookInput) (HookResult, error)
+	callID       string
+	inputUpdated func(json.RawMessage)
 }
 
 // ExecuteHookedTool applies the same tool permission and hook boundary to
@@ -598,11 +541,6 @@ func (t hookedTool) Execute(ctx context.Context, cwd string, raw json.RawMessage
 	}
 	raw = prepared
 	input.ToolInput = slices.Clone(raw)
-	if t.beforeExecute != nil {
-		if err := t.beforeExecute(ctx, raw); err != nil {
-			return model.ToolOutput{}, err
-		}
-	}
 	output, toolErr := t.Tool.Execute(ctx, cwd, raw)
 	input.Event, input.ToolOutput = contracts.HookPostToolUse, output.Text
 	if output.Data != nil {

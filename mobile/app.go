@@ -51,6 +51,8 @@ type mobileRoute struct {
 }
 
 type app struct {
+	planReview          *mobilePlanReview
+	goalReview          *mobileGoalReview
 	hostRevision        *ui.Signal[uint64]
 	route               *ui.Signal[mobileRoute]
 	scanPairingCode     func(context.Context, mobileqrscan.Labels) (string, error)

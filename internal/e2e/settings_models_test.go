@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -43,7 +42,7 @@ func TestDesktopLocalModelIconActions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := openExecutionFixture(t, engine.Options{Storage: store})
+	core, err := openExecutionCore(t, engine.Options{Storage: store})
 	if err != nil {
 		_ = store.Close()
 		t.Fatal(err)
@@ -92,20 +91,14 @@ func TestDesktopLocalModelIconActions(t *testing.T) {
 	app.act("context", "setValue", "234567")
 	app.act("save-model", "press", "")
 	readModels := func() ([]model.Model, error) {
-		payload, err := os.ReadFile(filepath.Join(data, "engine.json"))
+		providers, err := readSavedProviders(data)
 		if err != nil {
 			return nil, err
 		}
-		var disk struct {
-			Providers []model.Provider `json:"providers"`
-		}
-		if err := json.Unmarshal(payload, &disk); err != nil {
-			return nil, err
-		}
-		if len(disk.Providers) != 1 {
+		if len(providers) != 1 {
 			return nil, fmt.Errorf("unexpected provider count")
 		}
-		return disk.Providers[0].Models, nil
+		return providers[0].Models, nil
 	}
 	app.await("edited model saved", func() error {
 		models, err := readModels()

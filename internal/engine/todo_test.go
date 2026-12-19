@@ -27,14 +27,14 @@ func TestTodoSnapshotProjectsOnlySuccessfulValidatedCalls(t *testing.T) {
 		name, tool, status, args string
 		isError, wantList        bool
 	}{
-		{"success", "TodoWrite", "completed", `{"todos":[{"text":"Verify native UI","status":"in_progress"}]}`, false, true},
-		{"running", "TodoWrite", "running", `{"todos":[{"text":"Not committed","status":"pending"}]}`, false, false},
-		{"failed", "TodoWrite", "failed", `{"todos":[{"text":"Rejected","status":"pending"}]}`, true, false},
-		{"error result", "TodoWrite", "completed", `{"todos":[{"text":"Rejected","status":"pending"}]}`, true, false},
-		{"invalid input", "TodoWrite", "completed", `{"todos":[{"text":"Invalid","status":"done"}]}`, false, false},
-		{"malformed", "TodoWrite", "completed", `{`, false, false},
-		{"unrelated", "mcp__todo__TodoWrite", "completed", `{"todos":[{"text":"External tool","status":"pending"}]}`, false, false},
-		{"clear", "TodoWrite", "completed", `{"todos":[]}`, false, true},
+		{"success", "update_plan", "completed", `{"plan":[{"step":"Verify native UI","status":"in_progress"}]}`, false, true},
+		{"running", "update_plan", "running", `{"plan":[{"step":"Not committed","status":"pending"}]}`, false, false},
+		{"failed", "update_plan", "failed", `{"plan":[{"step":"Rejected","status":"pending"}]}`, true, false},
+		{"error result", "update_plan", "completed", `{"plan":[{"step":"Rejected","status":"pending"}]}`, true, false},
+		{"invalid input", "update_plan", "completed", `{"plan":[{"step":"Invalid","status":"done"}]}`, false, false},
+		{"malformed", "update_plan", "completed", `{`, false, false},
+		{"unrelated", "mcp__todo__update_plan", "completed", `{"plan":[{"step":"External tool","status":"pending"}]}`, false, false},
+		{"clear", "update_plan", "completed", `{"plan":[]}`, false, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			tool := contracts.ToolCall{ID: "call", Name: test.tool, Status: test.status, Args: test.args, IsError: test.isError}
@@ -68,7 +68,7 @@ func TestTodoSnapshotProjectsOnlySuccessfulValidatedCalls(t *testing.T) {
 }
 
 func TestSnapshotTodoProjectionKeepsMessagesIndependent(t *testing.T) {
-	tool := &contracts.ToolCall{Name: "TodoWrite", Status: "completed", Args: `{"todos":[]}`}
+	tool := &contracts.ToolCall{Name: "update_plan", Status: "completed", Args: `{"plan":[]}`}
 	source := map[string][]contracts.Message{
 		"text": {{ID: "a", Blocks: []contracts.Block{{Kind: "text", Text: "original"}}}},
 		"todo": {{ID: "b", Blocks: []contracts.Block{{Kind: "tool", Tool: tool}}}},
@@ -102,9 +102,9 @@ func TestTodoEventsAndResynchronizationCarryLists(t *testing.T) {
 	var current string
 	for _, event := range []agent.Event{
 		{Kind: "message.start"},
-		{Kind: "tool.start", Call: model.Call{ID: "one", Name: "TodoWrite", Arguments: `{"todos":[{"text":"First","status":"in_progress"},{"text":"Second","status":"pending"}]}`}},
+		{Kind: "tool.start", Call: model.Call{ID: "one", Name: "update_plan", Arguments: `{"plan":[{"step":"First","status":"in_progress"},{"step":"Second","status":"pending"}]}`}},
 		{Kind: "tool.end", Call: model.Call{ID: "one"}, Output: "success"},
-		{Kind: "tool.start", Call: model.Call{ID: "two", Name: "TodoWrite", Arguments: `{"todos":[{"text":"First","status":"completed"},{"text":"Second","status":"completed"}]}`}},
+		{Kind: "tool.start", Call: model.Call{ID: "two", Name: "update_plan", Arguments: `{"plan":[{"step":"First","status":"completed"},{"step":"Second","status":"completed"}]}`}},
 		{Kind: "tool.end", Call: model.Call{ID: "two"}, Output: "success"},
 	} {
 		if err := core.applyAgentEventLocked("session", "run", &current, event, nil, nil); err != nil {

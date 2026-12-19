@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -45,8 +46,15 @@ func TestSidebarProjectSectionCollapsesChildrenAndPreservesComposer(t *testing.T
 }
 
 func TestSidebarVirtualizesStressRowsAndPreservesGroups(t *testing.T) {
-	a := testApp(t, "stress")
-	a.sidebarUI.limits = map[string]int{"project:gcode": 2000, "project:fieldnotes": 2000, "conversations": 2000}
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	secondID := a.state.Sessions[1].ID
+	pin := true
+	pinSidebarSession(t, a, firstID, 1)
+	for i := range 1000 {
+		a.state.Sessions = append(a.state.Sessions, contracts.Session{ID: fmt.Sprintf("review-%d", i), Title: fmt.Sprintf("Workspace review %d", i), ProjectID: a.projectID, DeviceID: a.deviceID, Status: contracts.Idle})
+	}
+	a.sidebarUI.limits = map[string]int{"project:" + a.projectID: 2000, "conversations": 2000}
 	tt := ui.NewTester(a.View, 1320, 880)
 	rows := a.sidebarRows()
 	if len(rows) < 990 {
@@ -61,16 +69,15 @@ func TestSidebarVirtualizesStressRowsAndPreservesGroups(t *testing.T) {
 	if visible >= 100 {
 		t.Fatalf("sidebar eagerly rendered %d stress rows", visible)
 	}
-	a.expanded["project:fieldnotes"] = true
+	a.expanded["project:"+a.projectID] = true
 	collapsed := a.sidebarRows()
 	for _, row := range collapsed {
-		if row.Header == "" && !row.Session.Pinned && !row.Session.Archived && row.Session.ProjectID == "fieldnotes" {
+		if row.Header == "" && !row.Session.Pinned && !row.Session.Archived && row.Session.ProjectID == a.projectID {
 			t.Fatal("collapsed group retained visible child rows")
 		}
 	}
 	zero := 0
-	pin := true
-	a.dispatch(contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: "chat-1", Pinned: &pin, PinOrder: &zero}})
+	a.dispatch(contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: secondID, Pinned: &pin, PinOrder: &zero}})
 	tt.Frame()
 	pinned := []string{}
 	for _, row := range a.sidebarRows() {
@@ -78,7 +85,7 @@ func TestSidebarVirtualizesStressRowsAndPreservesGroups(t *testing.T) {
 			pinned = append(pinned, row.Session.ID)
 		}
 	}
-	if len(pinned) < 2 || pinned[0] != "chat-1" || pinned[1] != "chat-0" {
+	if len(pinned) < 2 || pinned[0] != secondID || pinned[1] != firstID {
 		t.Fatalf("pin reorder lost after flattening: %v", pinned)
 	}
 }

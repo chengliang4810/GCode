@@ -193,16 +193,11 @@ func TestActivityTypedLabelsAndPaths(t *testing.T) {
 		{"read", contracts.ToolReadFile, "Read", "document", true},
 		{"write", contracts.ToolWriteFile, "Write", "document-add", true},
 		{"edit", contracts.ToolEditFile, "Edit", "pen", true},
-		{"patch", contracts.ToolApplyPatch, "Patch", "document", true},
-		{"search", contracts.ToolSearch, "Search file contents", "magnifer", false},
-		{"glob", contracts.ToolGlob, "Find files", "folder-with-files", false},
-		{"directory", contracts.ToolDirectory, "List directory", "folder-with-files", false},
 		{"fetch", contracts.ToolWebFetch, "Read web page", "global", false},
 		{"web", contracts.ToolWebSearch, "Search web", "global", false},
 		{"todo", contracts.ToolTodo, "Update todos", "checklist", false},
 		{"task output", contracts.ToolTaskOutput, "Read task output", "terminal", false},
 		{"stop", contracts.ToolTaskStop, "Stop task", "terminal", false},
-		{"skill", contracts.ToolSkill, "Use skill", "widget", false},
 		{"goal", contracts.ToolGoalRead, "Read goal", "checklist", false},
 		{"agent", contracts.ToolAgent, "Start agent", "bot", false},
 		{"mcp", contracts.ToolMCP, "Call tool", "widget", false},
@@ -263,7 +258,7 @@ func TestTaskRowsNeverNameThemselvesWithTheTaskID(t *testing.T) {
 func TestTranscriptToolDetailsRefreshForEqualLengthInputChanges(t *testing.T) {
 	for _, field := range []string{"summary", "command", "path"} {
 		t.Run(field, func(t *testing.T) {
-			first := contracts.ToolCall{ID: "call", Kind: contracts.ToolSkill, Status: "running",
+			first := contracts.ToolCall{ID: "call", Kind: contracts.ToolAgent, Status: "running",
 				Summary: "first", Command: "src/a", Path: "src/a", Args: `{"args":"src/a"}`}
 			message := contracts.Message{ID: "message", Role: "assistant",
 				Blocks: []contracts.Block{{ID: "block", Kind: "tool", Tool: &first}}}
@@ -289,7 +284,7 @@ func TestTranscriptToolDetailsRefreshForEqualLengthInputChanges(t *testing.T) {
 }
 
 func TestWorkedDurationUsesSharedFormat(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.state.Settings.General.Language = "en"
 	for _, test := range []struct {
 		name string
@@ -588,11 +583,6 @@ func TestActivityRowsAreTheSharedProjection(t *testing.T) {
 			t.Fatalf("%s: the phone draws no row for a block this shell names", block.ID)
 		}
 		label, detail, glyph := activityTitle(block)
-		if block.Kind == "reasoning" {
-			// 收起时的思考行用第一行预览当对象，与手机的行同一条规则
-			// （transcript.go activityItem）。
-			detail = transcript.Preview(block.Text, false)
-		}
 		if row.Label != label || row.Detail != detail || row.Glyph != glyph {
 			t.Fatalf("%s: the phone says %q %q %q, this shell says %q %q %q",
 				block.ID, row.Label, row.Detail, row.Glyph, label, detail, glyph)

@@ -23,7 +23,7 @@ const compactInstruction = "Summarize this coding conversation for continuation.
 
 // Compact replaces the eligible history with one summary and keeps the
 // recent messages and the requested goal's checklist in the working context.
-func Compact(ctx context.Context, client Model, request model.Request, goalInputID string) ([]model.Message, error) {
+func Compact(ctx context.Context, client Model, request model.Request) ([]model.Message, error) {
 	if len(request.History) < minimumCompactMessages {
 		return nil, errors.New("not enough history to compact")
 	}
@@ -35,7 +35,7 @@ func Compact(ctx context.Context, client Model, request model.Request, goalInput
 	if err != nil {
 		return nil, err
 	}
-	fold := prepareFold(request.History, foldRange{start: 0, end: cut}, goalInputID)
+	fold := prepareFold(request.History, foldRange{start: 0, end: cut})
 	return fold.withSummary(prose), nil
 }
 

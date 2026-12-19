@@ -4,9 +4,7 @@ package e2e
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -23,7 +21,7 @@ func TestDesktopLocalProviderInputsSaveOnBlur(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := openExecutionFixture(t, engine.Options{Storage: store})
+	core, err := openExecutionCore(t, engine.Options{Storage: store})
 	if err != nil {
 		_ = store.Close()
 		t.Fatal(err)
@@ -41,17 +39,11 @@ func TestDesktopLocalProviderInputsSaveOnBlur(t *testing.T) {
 	app := startApp(t, binary, artifacts, "provider-blur", data, "--local")
 	app.act("settings-nav-Model settings", "press", "")
 	read := func() (model.Provider, error) {
-		contents, err := os.ReadFile(filepath.Join(data, "engine.json"))
+		providers, err := readSavedProviders(data)
 		if err != nil {
 			return model.Provider{}, err
 		}
-		var disk struct {
-			Providers []model.Provider `json:"providers"`
-		}
-		if err := json.Unmarshal(contents, &disk); err != nil {
-			return model.Provider{}, err
-		}
-		for _, saved := range disk.Providers {
+		for _, saved := range providers {
 			if saved.ID == provider.ID {
 				return saved, nil
 			}
@@ -81,10 +73,10 @@ func TestDesktopLocalProviderInputsSaveOnBlur(t *testing.T) {
 	app.act("custom-provider-name", "focus", "")
 	app.await("key persisted on blur", func() error {
 		saved, err := read()
-		if err == nil && saved.APIKey != "native-fixture-secret" {
-			err = fmt.Errorf("key not saved")
+		if err != nil {
+			return err
 		}
-		return err
+		return checkSavedKey(data, saved, "native-fixture-secret")
 	})
 	app.act("provider-enabled", "press", "")
 	app.await("provider switch persisted immediately", func() error {

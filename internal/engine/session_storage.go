@@ -3,7 +3,6 @@ package engine
 import (
 	"crypto/rand"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +10,7 @@ import (
 	"gcode/internal/applog"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/session/tree"
 	"gcode/internal/storage"
 	"io"
 	"maps"
@@ -21,20 +21,13 @@ import (
 	"time"
 )
 
-// The same decoder reads inline records and compact records. The new write
-// version prevents older executables from dropping references they cannot read.
-const (
-	inlineDiskFormat = 2
-	engineDiskFormat = 3
-)
+const engineDiskFormat = 4
 
-// 配置与小型索引固定在入口；完整对话必须留在创建时绑定的运行根。
 type diskState struct {
-	Format         int                             `json:"format"`
-	Snapshot       persistedSnapshot               `json:"snapshot"`
-	Providers      []model.Provider                `json:"providers"`
+	Format   int               `json:"format"`
+	Snapshot persistedSnapshot `json:"snapshot"`
+
 	Records        map[string]string               `json:"records"`
-	GoalSchedules  map[string]goalScheduleEntry    `json:"goalSchedules,omitempty"`
 	Images         map[string]sessionImageRefs     `json:"images,omitempty"`
 	ImageGarbage   []rootImage                     `json:"imageGarbage,omitempty"`
 	ToolOutputRefs map[string][]string             `json:"toolOutputRefs,omitempty"`
@@ -42,23 +35,23 @@ type diskState struct {
 }
 
 type sessionDisk struct {
-	GoalCheckpoint     *goalCheckpoint           `json:"goalCheckpoint,omitempty"`
-	Format             int                       `json:"format"`
-	SessionID          string                    `json:"sessionId"`
-	RootID             string                    `json:"rootId"`
-	Session            contracts.Session         `json:"session"`
-	Messages           []contracts.Message       `json:"messages"`
-	History            []model.Message           `json:"history"`
-	Context            []model.Message           `json:"context"`
-	ContextFromHistory bool                      `json:"contextFromHistory,omitempty"`
-	ChangeTexts        []storedChangeText        `json:"changeTexts,omitempty"`
-	Prompt             model.Prompt              `json:"prompt"`
-	Runs               []contracts.Run           `json:"runs"`
-	ModelRequests      []contracts.ModelRequest  `json:"modelRequests"`
-	Queue              []contracts.QueuedMessage `json:"queue"`
-	ContextUsage       contracts.ContextUsage    `json:"contextUsage"`
-	Changes            []contracts.Change        `json:"changes"`
-	Terminals          []contracts.Terminal      `json:"terminals"`
+	journal journalRevision
+
+	SessionID string              `json:"sessionId"`
+	RootID    string              `json:"rootId"`
+	Session   contracts.Session   `json:"session"`
+	Messages  []contracts.Message `json:"messages"`
+	History   []model.Message     `json:"history"`
+	Context   []model.Message     `json:"context"`
+
+	ChangeTexts   []storedChangeText        `json:"changeTexts,omitempty"`
+	Prompt        model.Prompt              `json:"prompt"`
+	Runs          []contracts.Run           `json:"runs"`
+	ModelRequests []contracts.ModelRequest  `json:"modelRequests"`
+	Queue         []contracts.QueuedMessage `json:"queue"`
+	ContextUsage  contracts.ContextUsage    `json:"contextUsage"`
+	Changes       []contracts.Change        `json:"changes"`
+	Terminals     []contracts.Terminal      `json:"terminals"`
 }
 
 func (e *Engine) loadPersistence() error {
@@ -77,21 +70,21 @@ func (e *Engine) loadPersistence() error {
 	if err := json.Unmarshal(data, &disk); err != nil {
 		return fmt.Errorf("read engine index: %w", err)
 	}
-	if (disk.Format != inlineDiskFormat && disk.Format != engineDiskFormat) || disk.Snapshot.SchemaVersion != contracts.SchemaVersion {
+	if disk.Format != engineDiskFormat || disk.Snapshot.SchemaVersion != contracts.SchemaVersion {
 		return errors.New("unsupported engine storage format; existing data was not changed")
 	}
 	e.indexHash, e.indexHashKnown = sha256.Sum256(data), true
-	e.state, e.providers = disk.Snapshot.restore(e.state), disk.Providers
-	stats, migrated, err := readStatistics(e.storage.ConfigDirectory(), data)
-	if err != nil {
+	e.state = disk.Snapshot.restore(e.state)
+	stats, err := readStatistics(e.storage.ConfigDirectory())
+	missing := errors.Is(err, os.ErrNotExist)
+	if err != nil && !missing {
 		return err
 	}
 	e.state.Metrics, e.state.ApplicationUsage = stats.Metrics, stats.ApplicationUsage
-	if freezeRecoveredMetrics(&e.state) || migrated {
+	if freezeRecoveredMetrics(&e.state) || missing {
 		e.statisticsDirty = true
 	}
 	e.sessionRecords = disk.Records
-	e.goalSchedules = disk.GoalSchedules
 	e.sessionImages = disk.Images
 	e.toolOutputRefs = disk.ToolOutputRefs
 	e.pendingSessionCleanup = disk.SessionGarbage
@@ -105,7 +98,7 @@ func (e *Engine) loadPersistence() error {
 	seen := make(map[string]bool, len(e.state.Sessions))
 	for i := range e.state.Sessions {
 		session := &e.state.Sessions[i]
-		if session.StorageRootID == "" || !validSessionDirectoryID(session.ID) || !validRecordHash(e.sessionRecords[session.ID]) || seen[session.ID] {
+		if session.StorageRootID == "" || !validSessionDirectoryID(session.ID) || !storage.ValidJournalCursor(e.sessionRecords[session.ID]) || seen[session.ID] {
 			return errors.New("session index has invalid storage identity")
 		}
 		seen[session.ID] = true
@@ -114,6 +107,7 @@ func (e *Engine) loadPersistence() error {
 		}
 		session.ModelRetry = nil
 		session.RunningSubagents = 0
+		pauseRecoveredGoal(session.Goal)
 		if session.Status == contracts.Working || session.Status == contracts.AwaitingInput {
 			session.Status, session.LastOutcome = contracts.Idle, "interrupted"
 		}
@@ -127,12 +121,17 @@ func (e *Engine) loadPersistence() error {
 		}
 	}
 	for id, job := range disk.SessionGarbage {
-		if _, ok := e.storage.Root(job.RootID); !ok || seen[id] || !validSessionDirectoryID(id) || !validRecordHash(job.Record) {
+		if _, ok := e.storage.Root(job.RootID); !ok || seen[id] || !validSessionDirectoryID(id) || !storage.ValidJournalCursor(job.Record) {
 			return errors.New("invalid pending conversation cleanup")
 		}
 		for _, hash := range job.Images {
 			if !validRecordHash(hash) {
 				return errors.New("invalid pending conversation cleanup image")
+			}
+		}
+		for item, root := range job.Attachments {
+			if _, ok := e.storage.Root(root); !ok || !strings.HasPrefix(item, "attachment-") || !managedResourceComponent(item) {
+				return errors.New("invalid pending conversation cleanup attachment")
 			}
 		}
 	}
@@ -157,36 +156,34 @@ func (e *Engine) loadSessionLocked(session contracts.Session) error {
 	return nil
 }
 
-func (e *Engine) readSessionDisk(session contracts.Session, record string) (sessionDisk, error) {
-	var disk sessionDisk
-	if !validRecordHash(record) {
-		return disk, errors.New("conversation record is missing from the index")
-	}
+func (e *Engine) readSessionJournal(session contracts.Session, record string) (*tree.Journal, storage.JournalPosition, error) {
 	folder, err := e.openStoredSessionDirectory(session.StorageRootID, session.ID)
 	if err != nil {
-		return disk, err
+		return nil, storage.JournalPosition{}, err
 	}
 	defer folder.Close()
-	data, err := folder.ReadFile(record + ".json")
+	decoder := tree.NewDecoder(session.ID, session.StorageRootID)
+	position, err := storage.ReadSessionJournal(folder, record, decoder)
 	if err != nil {
-		return disk, fmt.Errorf("read conversation %s: %w", session.ID, err)
+		return nil, storage.JournalPosition{}, fmt.Errorf("read conversation %s: %w", session.ID, err)
 	}
-	hash := sha256.Sum256(data)
-	if hex.EncodeToString(hash[:]) != record {
-		return disk, errors.New("conversation record checksum does not match its index")
+	doc, err := decoder.Finish()
+	return doc, position, err
+}
+
+func (e *Engine) readSessionDisk(session contracts.Session, record string) (sessionDisk, error) {
+	doc, position, err := e.readSessionJournal(session, record)
+	if err != nil {
+		return sessionDisk{}, err
 	}
-	if err := decodeSessionRecord(data, &disk); err != nil {
-		return disk, fmt.Errorf("read conversation %s: %w", session.ID, err)
-	}
-	if (disk.Format != inlineDiskFormat && disk.Format != engineDiskFormat) || disk.SessionID != session.ID || disk.RootID != session.StorageRootID ||
-		disk.Session.ID != session.ID || disk.Session.StorageRootID != session.StorageRootID {
-		return disk, errors.New("conversation storage identity does not match its index")
-	}
-	return disk, nil
+	disk, rev, err := restoreJournal(doc, doc.Head())
+	disk.journal = journalRevision{position, rev}
+	return disk, err
 }
 
 func (e *Engine) installSessionDiskLocked(disk sessionDisk) {
 	session := disk.Session
+	e.recordEncoding(session.ID).journal = disk.journal
 	e.state.Messages[session.ID] = disk.Messages
 	e.history[session.ID], e.context[session.ID] = disk.History, disk.Context
 	e.prompts[session.ID] = model.ClonePrompt(disk.Prompt)
@@ -199,9 +196,6 @@ func (e *Engine) installSessionDiskLocked(disk sessionDisk) {
 	e.state.Terminals = append(e.state.Terminals, disk.Terminals...)
 	e.state.Sessions[e.sessionIndex(session.ID)] = disk.Session
 	e.loadedSessions[session.ID] = true
-	if disk.GoalCheckpoint != nil && session.Goal != nil && disk.GoalCheckpoint.ID == session.Goal.ID {
-		e.setGoalCheckpointLocked(session.ID, *disk.GoalCheckpoint)
-	}
 	e.reconcileSessionLocked(session.ID)
 }
 
@@ -245,11 +239,19 @@ func (e *Engine) markSessionDirtyLocked(sessionIDs ...string) {
 // mutate the live Engine; the owning transaction keeps its source bodies stable.
 func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 	e.persistErrors = nil
-	records := maps.Clone(e.sessionRecords)
-	schedules := maps.Clone(e.goalSchedules)
-	if schedules == nil {
-		schedules = make(map[string]goalScheduleEntry)
+	root := e.storage.ConfigDirectory()
+	indexPath := filepath.Join(root, "engine.json")
+	// An uncertain replacement can already reference bytes beyond our old cursor.
+	if !e.indexHashKnown && e.indexHash != ([sha256.Size]byte{}) {
+		data, err := os.ReadFile(indexPath)
+		if err != nil {
+			return err
+		}
+		if sha256.Sum256(data) != e.indexHash {
+			return errors.New("reopen the storage directory after an incomplete index sync")
+		}
 	}
+	records := maps.Clone(e.sessionRecords)
 	outputRefs := maps.Clone(e.toolOutputRefs)
 	if outputRefs == nil {
 		outputRefs = make(map[string][]string)
@@ -264,8 +266,7 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		records = map[string]string{}
 	}
 	type pendingRecord struct {
-		rootID, sessionID, previous, name string
-		created                           bool
+		rootID, sessionID, name string
 	}
 	var written []pendingRecord
 	var unavailable []string
@@ -275,9 +276,7 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 			return
 		}
 		for _, record := range written {
-			if record.created {
-				e.removeSessionRecord(record.rootID, record.sessionID, record.name)
-			}
+			_ = e.removeSessionRecord(record.rootID, record.sessionID, record.name)
 		}
 		e.collectSessionImages(unreferencedImages(e.sessionImages, imageCandidates))
 	}()
@@ -289,7 +288,7 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 			continue
 		}
 		disk := sessionDisk{
-			Format: engineDiskFormat, SessionID: session.ID, RootID: session.StorageRootID,
+			SessionID: session.ID, RootID: session.StorageRootID,
 			Session:  session,
 			Messages: e.state.Messages[session.ID], History: e.history[session.ID], Context: e.context[session.ID],
 			Prompt:       model.ClonePrompt(e.prompts[session.ID]),
@@ -297,9 +296,6 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		}
 		disk.Session.StorageError = ""
 		disk.Session.ModelRetry = nil
-		if checkpoint, exists := e.goalCheckpoints[session.ID]; exists && session.Goal != nil && checkpoint.ID == session.Goal.ID {
-			disk.GoalCheckpoint = &checkpoint
-		}
 		for _, request := range e.state.ModelRequests {
 			if request.SessionID == session.ID {
 				disk.ModelRequests = append(disk.ModelRequests, request)
@@ -325,20 +321,13 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 				disk.Queue = append(disk.Queue, queued)
 			}
 		}
-		// Records are machine-owned JSON. Avoid a second full-body formatting
-		// pass and its allocations on every progress save.
 		previous := records[session.ID]
 		var record string
-		var data sessionRecord
-		var created bool
+		refs := images[session.ID]
+		refs.RootID = session.StorageRootID
 		imageHashes, err := e.storeSessionImages(&disk, imageCandidates)
 		if err == nil {
-			data, err = e.encodeSessionRecord(disk)
-		}
-		if err == nil {
-			hash := data.checksum()
-			record = hex.EncodeToString(hash[:])
-			created, err = e.writeSessionRecord(session, record, data)
+			record, err = e.writeSessionJournal(disk, previous, &refs)
 		}
 		if err != nil {
 			e.state.Sessions[i].StorageError = err.Error()
@@ -351,19 +340,16 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 			unavailable = append(unavailable, session.ID)
 			continue
 		}
-		if record != previous {
-			written = append(written, pendingRecord{session.StorageRootID, session.ID, previous, record, created})
+		if previous == "" {
+			written = append(written, pendingRecord{session.StorageRootID, session.ID, record})
 		}
-		updateSessionImageRefs(images, session.ID, session.StorageRootID, imageHashes, imageCandidates)
-		outputRefs[session.ID] = toolOutputFiles(disk)
+		if len(disk.Messages) > 0 || e.performance.encoding.navigation[session.ID].nodeID != "" {
+			imageHashes = mergeJournalReferences(images[session.ID].Hashes, imageHashes)
+		}
+		refs.Hashes = imageHashes
+		updateSessionImageRefs(images, session.ID, refs, imageCandidates)
+		outputRefs[session.ID] = mergeJournalReferences(outputRefs[session.ID], toolOutputFiles(disk))
 		records[session.ID] = record
-		if goal := session.Goal; goal != nil && goal.Status == contracts.GoalActive && !session.Archived {
-			entry := scheduleForGoal(goal)
-			entry.HasTasks = disk.GoalCheckpoint != nil && len(disk.GoalCheckpoint.Tasks) > 0
-			schedules[session.ID] = entry
-		} else {
-			delete(schedules, session.ID)
-		}
 		saved = append(saved, i)
 	}
 	snapshot := contracts.Snapshot{
@@ -372,12 +358,11 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 	for sessionID := range records {
 		if e.sessionIndex(sessionID) < 0 {
 			delete(records, sessionID)
-			delete(schedules, sessionID)
 			delete(outputRefs, sessionID)
 			if _, queued := e.pendingSessionCleanup[sessionID]; queued {
 				delete(images, sessionID)
 			} else {
-				updateSessionImageRefs(images, sessionID, "", nil, imageCandidates)
+				updateSessionImageRefs(images, sessionID, sessionImageRefs{}, imageCandidates)
 			}
 		}
 	}
@@ -387,8 +372,6 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 	durable := persistenceIndex(e.state)
 	durable.Terminals = snapshot.Terminals
 	stats := persistedStatistics{Format: engineDiskFormat, Metrics: e.state.Metrics, ApplicationUsage: e.state.ApplicationUsage}
-	root := e.storage.ConfigDirectory()
-	indexPath := filepath.Join(root, "engine.json")
 	if len(unavailable) > 0 {
 		// A record and its index summary commit together. An unrelated online
 		// save must not publish metadata for a historical record we could not
@@ -401,12 +384,15 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		if err := json.Unmarshal(data, &committed); err != nil {
 			return err
 		}
-		committedStats, err := readCommittedStatistics(root, data)
-		if err != nil {
+		committedStats, err := readStatistics(root)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 		stats.ApplicationUsage = RestoreUnavailableUsage(stats.ApplicationUsage, committedStats.ApplicationUsage, unavailable)
 		stats.Metrics = maps.Clone(stats.Metrics)
+		if stats.Metrics == nil {
+			stats.Metrics = make(map[string]contracts.ConversationMetrics)
+		}
 		for _, id := range unavailable {
 			if summary, exists := committedStats.Metrics[id]; exists {
 				stats.Metrics[id] = summary
@@ -449,7 +435,7 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		}
 		e.statisticsDirty = false
 	}
-	index, err := json.Marshal(diskState{Format: engineDiskFormat, Snapshot: durable, Providers: e.providers, Records: records, GoalSchedules: schedules, Images: images, ImageGarbage: imageGarbage, ToolOutputRefs: outputRefs, SessionGarbage: e.pendingSessionCleanup})
+	index, err := json.Marshal(diskState{Format: engineDiskFormat, Snapshot: durable, Records: records, Images: images, ImageGarbage: imageGarbage, ToolOutputRefs: outputRefs, SessionGarbage: e.pendingSessionCleanup})
 	if err != nil {
 		return err
 	}
@@ -472,7 +458,6 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		e.indexHash, e.indexHashKnown = indexHash, true
 	}
 	e.sessionRecords = records
-	e.goalSchedules = schedules
 	e.toolOutputRefs = outputRefs
 	e.sessionImages = images
 	e.imageGarbage = e.collectSessionImages(imageGarbage)
@@ -485,9 +470,6 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		if e.sessionIndex(sessionID) < 0 {
 			delete(e.sessionDirty, sessionID)
 		}
-	}
-	for _, record := range written {
-		e.cleanSessionRecords(record.rootID, record.sessionID, record.previous, record.name)
 	}
 	return nil
 }
@@ -504,19 +486,71 @@ func validRecordHash(value string) bool {
 	return true
 }
 
-// Only newly created records belong to this transaction's rollback. A prior
-// commit may already reference the same content, even after a failed sync.
-func (e *Engine) writeSessionRecord(session contracts.Session, record string, data sessionRecord) (created bool, err error) {
-	folder, err := e.openStoredSessionDirectory(session.StorageRootID, session.ID)
+func mergeJournalReferences(previous, current []string) []string {
+	if len(current) == 0 {
+		return previous
+	}
+	if len(previous) == 0 || slices.Equal(previous, current) {
+		return current
+	}
+	refs := slices.Concat(previous, current)
+	slices.Sort(refs)
+	return slices.Compact(refs)
+}
+
+func (e *Engine) writeSessionJournal(disk sessionDisk, previous string, refs *sessionImageRefs) (string, error) {
+	cache := e.recordEncoding(disk.SessionID)
+	prior := cache.journal
+	if previous == "" {
+		prior = journalRevision{}
+	} else if prior.position.Cursor != previous {
+		doc, position, err := e.readSessionJournal(disk.Session, previous)
+		if err != nil {
+			return "", err
+		}
+		_, revision, err := doc.Project(doc.Head())
+		if err != nil {
+			return "", err
+		}
+		prior = journalRevision{position, revision}
+	}
+	selection := e.performance.encoding.navigation[disk.SessionID]
+	if selection.nodeID != "" {
+		prior.revision = selection.revision
+	}
+	fork := e.performance.encoding.forks[disk.SessionID]
+	batch, rev, err := e.encodeSessionJournal(disk, prior.revision, fork, selection.nodeID)
 	if err != nil {
-		return false, err
+		return "", err
+	}
+	folder, err := e.openStoredSessionDirectory(disk.RootID, disk.SessionID)
+	if err != nil {
+		return "", err
 	}
 	defer folder.Close()
-	if err := verifySessionRecord(folder, record); !errors.Is(err, os.ErrNotExist) {
-		return false, err
+	var write func(io.Writer) error
+	if batch.Changed() {
+		write = batch.Write
 	}
-	err = storage.WriteStreamRoot(folder, record+".json", data.write)
-	return err == nil, err
+	pos, err := storage.AppendSessionJournal(folder, prior.position, write)
+	if err != nil {
+		return "", err
+	}
+	var additions []string
+	for _, item := range e.state.Attachments {
+		if _, ok := slices.BinarySearch(refs.Attachments, item.ID); !ok && batch.References(item.ID, tree.Message, "history", "context") {
+			additions = append(additions, item.ID)
+		}
+	}
+	slices.Sort(additions)
+	refs.Attachments = mergeJournalReferences(refs.Attachments, additions)
+	refs.Queued = nil
+	if len(disk.Queue) > 0 {
+		refs.Queued = attachmentIDsInRecord(disk.Queue, attachmentIDs(e.state.Attachments))
+		slices.Sort(refs.Queued)
+	}
+	cache.journal = journalRevision{pos, rev}
+	return pos.Cursor, nil
 }
 
 func (e *Engine) removeSessionRecord(rootID, sessionID, record string) error {
@@ -525,50 +559,7 @@ func (e *Engine) removeSessionRecord(rootID, sessionID, record string) error {
 		return err
 	}
 	defer folder.Close()
-	return storage.RemoveRoot(folder, record+".json")
-}
-
-func (e *Engine) cleanSessionRecords(rootID, sessionID, previous, current string) {
-	if previous == "" || previous == current || !validRecordHash(previous) {
-		return
-	}
-	folder, err := e.openStoredSessionDirectory(rootID, sessionID)
-	if err != nil {
-		return
-	}
-	defer folder.Close()
-	// Only the indexed predecessor may be collected; a hash-shaped filename
-	// found during a directory scan does not grant the application ownership.
-	if verifySessionRecord(folder, previous) == nil {
-		// The new record and index are already durable. This is best-effort
-		// garbage collection: a crash may retain an unreferenced predecessor,
-		// but cannot lose committed data. It needs no additional directory sync.
-		_ = folder.Remove(previous + ".json")
-	}
-}
-
-func verifySessionRecord(folder *os.Root, record string) error {
-	name := record + ".json"
-	info, err := folder.Lstat(name)
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() {
-		return errors.New("conversation record is not a regular file")
-	}
-	file, err := folder.Open(name)
-	if err != nil {
-		return err
-	}
-	digest := sha256.New()
-	_, err = io.Copy(digest, file)
-	if err := errors.Join(err, file.Close()); err != nil {
-		return err
-	}
-	if hex.EncodeToString(digest.Sum(nil)) != record {
-		return errors.New("conversation record checksum does not match its name")
-	}
-	return nil
+	return storage.RemoveSessionJournal(folder, record)
 }
 
 // Only empty reservations created by a failed command may be removed. Never

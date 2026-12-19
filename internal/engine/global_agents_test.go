@@ -20,7 +20,7 @@ func TestGlobalAgentSettingsControlRuntimeDiscovery(t *testing.T) {
 	const agentFile = "agents/review.md"
 	const agentBody = "GLOBAL_REVIEW_BODY"
 	const agentText = "---\nname: shared-review\ndescription: Global reviewer\ntools: [Read]\ndisallowedTools: [Bash]\n---\n" + agentBody
-	writePluginFile(t, project, ".agents/agents/project-review.md", "---\nname: shared-review\n---\nPROJECT_REVIEW_BODY")
+	writeAgentFile(t, project, ".gcode/agents/project-review.md", "---\nname: shared-review\n---\nPROJECT_REVIEW_BODY")
 
 	open := func(seed bool) (*Engine, *storage.Store) {
 		t.Helper()
@@ -29,8 +29,8 @@ func TestGlobalAgentSettingsControlRuntimeDiscovery(t *testing.T) {
 			t.Fatal(err)
 		}
 		if seed {
-			writePluginFile(t, configRoot, agentFile, agentText)
-			writePluginFile(t, configRoot, "agents/ignored.txt", "Ignored file")
+			writeAgentFile(t, configRoot, agentFile, agentText)
+			writeAgentFile(t, configRoot, "agents/ignored.txt", "Ignored file")
 		}
 		core, err := openExecutionFixture(t, Options{Storage: store})
 		if err != nil {
@@ -60,7 +60,7 @@ func TestGlobalAgentSettingsControlRuntimeDiscovery(t *testing.T) {
 	}
 	assertRuntime := func(cwd, review, second string) map[string]contracts.SubagentProfile {
 		t.Helper()
-		resources, err := buildRuntimeResources(store.ConfigDirectory(), store.Directory(), cwd, "test", nil, nil, nil)
+		resources, err := buildRuntimeResources(store.ConfigDirectory(), store.Directory(), cwd, "test", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -112,7 +112,7 @@ func TestGlobalAgentSettingsControlRuntimeDiscovery(t *testing.T) {
 
 	const secondFile = "agents/second.md"
 	const secondBody = "SECOND_GLOBAL_BODY"
-	writePluginFile(t, configRoot, secondFile, secondBody)
+	writeAgentFile(t, configRoot, secondFile, secondBody)
 	command("resource.refresh", "", false)
 	assertPreferences := func() {
 		t.Helper()
@@ -143,7 +143,7 @@ func TestGlobalAgentSettingsControlRuntimeDiscovery(t *testing.T) {
 	if err := os.Remove(filepath.Join(configRoot, secondFile)); err != nil {
 		t.Fatal(err)
 	}
-	writePluginFile(t, configRoot, agentFile, strings.Replace(agentText, "Global reviewer", "Updated reviewer", 1))
+	writeAgentFile(t, configRoot, agentFile, strings.Replace(agentText, "Global reviewer", "Updated reviewer", 1))
 	command("resource.refresh", "", false)
 	if state := snapshot(); state.Disabled || len(state.Items) != 1 || state.Items[0].ID != item.ID || state.Items[0].Description != "Updated reviewer" || state.Items[0].Disabled {
 		t.Fatalf("refreshed global agents = %+v", state)
@@ -155,12 +155,12 @@ func TestGlobalAgentDiscoveryUsesFixedConfigDirectory(t *testing.T) {
 	home, configRoot, project := t.TempDir(), t.TempDir(), t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	writePluginFile(t, home, ".gcode/agents/default.md", "DEFAULT_BODY")
+	writeAgentFile(t, home, ".gcode/agents/default.md", "DEFAULT_BODY")
 	store, err := storage.Open(storage.Options{Home: home, Directory: configRoot})
 	if err != nil {
 		t.Fatal(err)
 	}
-	writePluginFile(t, configRoot, "agents/custom.md", "CUSTOM_BODY")
+	writeAgentFile(t, configRoot, "agents/custom.md", "CUSTOM_BODY")
 	core, err := openExecutionFixture(t, Options{Storage: store})
 	if err != nil {
 		t.Fatal(err)
@@ -173,7 +173,7 @@ func TestGlobalAgentDiscoveryUsesFixedConfigDirectory(t *testing.T) {
 	if items := state.UserResources.GlobalAgents.Items; len(items) != 1 || items[0].Name != "custom" {
 		t.Fatalf("custom host global agents = %+v", items)
 	}
-	resources, err := buildRuntimeResources(store.ConfigDirectory(), store.Directory(), project, "test", nil, nil, nil)
+	resources, err := buildRuntimeResources(store.ConfigDirectory(), store.Directory(), project, "test", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

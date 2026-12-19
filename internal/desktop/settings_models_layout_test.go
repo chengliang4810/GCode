@@ -35,7 +35,7 @@ func TestModelSettingsReferenceLayout(t *testing.T) {
 		{name: "wide-desktop", configured: true, width: 2048, height: 1230},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			app, _ := runtimeSettingsTestApp(t)
+			app, _ := settingsTestApp(t)
 			app.state.Settings.General.Language = "zh-CN"
 			app.route, app.section = "settings", "Model settings"
 			app.palette = design.Palette("gcode-light", false)

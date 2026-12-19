@@ -27,11 +27,11 @@ func TestDesktopLocalSemanticToolLabels(t *testing.T) {
 		t.Run(appearance, func(t *testing.T) {
 			binary, artifacts := testPaths(t)
 			data, workspace := filepath.Join(artifacts, "data"), filepath.Join(artifacts, "workspace")
-			skillPath := filepath.Join(workspace, ".claude", "skills", "fixture-review", "SKILL.md")
+			skillPath := filepath.Join(workspace, ".agents", "skills", "review", "SKILL.md")
 			if err := os.MkdirAll(filepath.Dir(skillPath), 0700); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(skillPath, []byte("---\nname: fixture-review\ndescription: Local review fixture\n---\nReview the local controls."), 0600); err != nil {
+			if err := os.WriteFile(skillPath, []byte("---\nname: review\ndescription: Local review fixture\n---\nReview the local controls."), 0600); err != nil {
 				t.Fatal(err)
 			}
 			var requests atomic.Int32
@@ -90,20 +90,20 @@ func TestDesktopLocalSemanticToolLabels(t *testing.T) {
 				_ = json.NewDecoder(r.Body).Decode(&body)
 				taskID := ""
 				for _, message := range body.Messages {
-					if text, ok := message.Content.(string); ok && strings.HasPrefix(text, "Background task started: ") {
-						taskID = strings.TrimSpace(strings.TrimPrefix(text, "Background task started: "))
+					if text, ok := message.Content.(string); ok && strings.HasPrefix(text, "Running in background: ") {
+						taskID = strings.TrimSpace(strings.TrimPrefix(text, "Running in background: "))
 					}
 				}
 				base := "http://" + r.Host
 				calls := []model.Call{
-					{ID: "background", Name: "Bash", Arguments: `{"command":"sleep 30","description":"后台校验","run_in_background":true}`},
-					{ID: "output", Name: "TaskOutput", Arguments: fmt.Sprintf(`{"task_id":%q,"block":false}`, taskID)},
-					{ID: "stop", Name: "TaskStop", Arguments: fmt.Sprintf(`{"task_id":%q}`, taskID)},
-					{ID: "goal", Name: "goal_read", Arguments: `{}`},
-					{ID: "directory", Name: "ListDirectory", Arguments: `{"path":"."}`},
-					{ID: "page", Name: "WebFetch", Arguments: fmt.Sprintf(`{"url":%q}`, base+"/page")},
-					{ID: "skill", Name: "Skill", Arguments: `{"skill":"fixture-review","args":"src"}`},
-					{ID: "search", Name: "WebSearch", Arguments: `{"query":"local documentation"}`},
+					{ID: "background", Name: "shell", Arguments: `{"command":"sleep 30","description":"后台校验","run_in_background":true}`},
+					{ID: "output", Name: "task_output", Arguments: fmt.Sprintf(`{"task_id":%q,"block":false}`, taskID)},
+					{ID: "stop", Name: "task_stop", Arguments: fmt.Sprintf(`{"task_id":%q}`, taskID)},
+					{ID: "goal", Name: "get_goal", Arguments: `{}`},
+
+					{ID: "page", Name: "web_fetch", Arguments: fmt.Sprintf(`{"url":%q}`, base+"/page")},
+					{ID: "skill", Name: "read", Arguments: fmt.Sprintf(`{"path":%q}`, skillPath)},
+					{ID: "search", Name: "web_search", Arguments: `{"query":"local documentation"}`},
 					{ID: "mcp", Name: "mcp__files__read_text", Arguments: `{}`},
 					{ID: "agent", Name: "Agent", Arguments: `{"description":"调查界面","prompt":"Inspect controls","subagent_type":"missing-fixture-agent"}`},
 				}
@@ -126,7 +126,7 @@ func TestDesktopLocalSemanticToolLabels(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -186,7 +186,7 @@ func TestDesktopLocalSemanticToolLabels(t *testing.T) {
 					}
 				}
 			}
-			if requests.Load() != 11 || len(tools) != 10 || tools["mcp__files__read_text"].Summary != "files: 读取文本" {
+			if requests.Load() != 10 || len(tools) != 9 || tools["mcp__files__read_text"] == nil || tools["mcp__files__read_text"].Summary != "files: 读取文本" {
 				t.Fatalf("real tool projections were not retained: requests=%d tools=%v", requests.Load(), tools)
 			}
 			for name, tool := range tools {
@@ -194,7 +194,7 @@ func TestDesktopLocalSemanticToolLabels(t *testing.T) {
 					t.Fatalf("real tool %s did not complete: %+v", name, tool)
 				}
 			}
-			if !tools["Agent"].IsError || tools["Agent"].Kind != contracts.ToolAgent {
+			if tools["Agent"] == nil || !tools["Agent"].IsError || tools["Agent"].Kind != contracts.ToolAgent {
 				t.Fatal("invalid subagent did not retain the semantic failure record")
 			}
 			if err := core.Close(); err != nil {
@@ -211,8 +211,8 @@ func TestDesktopLocalSemanticToolLabels(t *testing.T) {
 					return err
 				}
 				// 读取目标在无目标时只报动作词：编号和空摘要都不进这一行。
-				for _, text := range []string{"读取任务输出: 后台校验", "停止任务: 后台校验", "读取目标", "列出目录: .",
-					"读取网页:", "使用技能: fixture-review", "搜索网页: local documentation", "调用工具: files: 读取文本", "启动智能体: 调查界面"} {
+				for _, text := range []string{"读取任务输出: 后台校验", "停止任务: 后台校验", "读取目标",
+					"读取网页:", "SKILL.md", "搜索网页: local documentation", "调用工具: files: 读取文本", "启动智能体: 调查界面"} {
 					if !activityTreeContains(tree, text) {
 						return fmt.Errorf("missing native semantic label %q", text)
 					}
@@ -220,7 +220,7 @@ func TestDesktopLocalSemanticToolLabels(t *testing.T) {
 				return nil
 			})
 			app.capture("semantic-tool-labels")
-			for _, name := range []string{"TaskStop", "goal_read", "Skill", "mcp__files__read_text"} {
+			for _, name := range []string{"task_stop", "get_goal", "read", "mcp__files__read_text"} {
 				tool := tools[name]
 				toggle := "activity-item-toggle:" + groupID + ":" + tool.ID
 				app.act(toggle, "press", "")

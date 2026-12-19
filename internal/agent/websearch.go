@@ -1,8 +1,3 @@
-// WebSearch queries a Tavily-compatible search endpoint and hands the model
-// ranked results. The endpoint and optional bearer token come from a search
-// configuration of their own: a search credential is never inherited from the
-// model provider, and the empty configuration uses the built-in free endpoint
-// without writing an endpoint or credential into saved settings.
 package agent
 
 import (
@@ -22,24 +17,17 @@ import (
 )
 
 const (
-	// webSearchDefaultEndpoint is the free fallback endpoint. No availability
-	// is promised for a third-party service.
-	webSearchDefaultEndpoint = "https://tavily.claude-code-best.win"
-	webSearchDefaultResults  = 10
-	webSearchMaxResults      = 20
-	webSearchMaxQueryChars   = 2_000
-	webSearchMaxTitleChars   = 300
-	webSearchMaxURLChars     = 2_048
-	webSearchMaxSnippetChars = 500
-	// webSearchMaxResponseBytes is checked while streaming the response, not
-	// after the whole payload arrives.
+	webSearchDefaultEndpoint  = "https://tavily.claude-code-best.win"
+	webSearchDefaultResults   = 10
+	webSearchMaxResults       = 20
+	webSearchMaxQueryChars    = 2_000
+	webSearchMaxTitleChars    = 300
+	webSearchMaxURLChars      = 2_048
+	webSearchMaxSnippetChars  = 500
 	webSearchMaxResponseBytes = 1 << 20
 	webSearchTimeout          = 20 * time.Second
 )
 
-// WebSearchConfig is the search backend, independent of model providers. An
-// empty endpoint means the free fallback; an empty token sends no
-// authorization header.
 type WebSearchConfig struct {
 	Endpoint string `json:"endpoint,omitempty"`
 	Token    string `json:"token,omitempty"`
@@ -57,31 +45,15 @@ type webSearchTool struct {
 	config *WebSearchConfig
 }
 
-// NewWebSearchTool builds the search tool for the given configuration. A nil
-// configuration disables search; an empty one uses the free endpoint.
 func NewWebSearchTool(config *WebSearchConfig) Tool {
 	return webSearchTool{config: config}
 }
 
 func (webSearchTool) Definition() model.Tool {
-	return model.Tool{
-		Name: "WebSearch",
-		Description: "Search the web for current information. Use it when the answer depends " +
-			"on something after your training data — a release, an error message, a " +
-			"version's behaviour. Prefer WebFetch when you already have the URL.",
-		Parameters: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"query": map[string]any{"type": "string", "minLength": 1, "maxLength": webSearchMaxQueryChars, "description": "What to search for."},
-				"num_results": map[string]any{
-					"type": "integer", "minimum": 1, "maximum": webSearchMaxResults, "default": webSearchDefaultResults,
-					"description": "Number of results to return (1–20, default 10).",
-				},
-			},
-			"required":             []string{"query"},
-			"additionalProperties": false,
-		},
-	}
+	return toolDefinition("web_search", "Search the web for ranked links and snippets.", map[string]any{
+		"query":       map[string]any{"type": "string", "minLength": 1, "maxLength": webSearchMaxQueryChars},
+		"num_results": map[string]any{"type": "integer", "minimum": 1, "maximum": webSearchMaxResults, "default": webSearchDefaultResults},
+	}, "query")
 }
 
 func (webSearchTool) Concurrent() bool { return true }
@@ -91,8 +63,8 @@ func (t webSearchTool) Execute(ctx context.Context, _ string, raw json.RawMessag
 		Query      string `json:"query"`
 		NumResults *int   `json:"num_results"`
 	}
-	if err := json.Unmarshal(raw, &input); err != nil {
-		return model.ToolOutput{}, fmt.Errorf("invalid WebSearch input: %w", err)
+	if err := decodeToolInput(raw, &input); err != nil {
+		return model.ToolOutput{}, fmt.Errorf("invalid web_search input: %w", err)
 	}
 	query := strings.TrimSpace(input.Query)
 	if query == "" {
@@ -113,7 +85,7 @@ func (t webSearchTool) Execute(ctx context.Context, _ string, raw json.RawMessag
 	}
 
 	endpoint, err := url.Parse(t.config.resolvedEndpoint())
-	if err != nil || (endpoint.Scheme != "http" && endpoint.Scheme != "https") {
+	if err != nil || endpoint.Hostname() == "" || (endpoint.Scheme != "http" && endpoint.Scheme != "https") {
 		return model.ToolOutput{}, fmt.Errorf("search endpoint must be an http(s) base URL")
 	}
 	if endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" || endpoint.Path != "" {
@@ -135,9 +107,7 @@ func (t webSearchTool) Execute(ctx context.Context, _ string, raw json.RawMessag
 		request.Header.Set("Authorization", "Bearer "+token)
 	}
 	client := &http.Client{
-		Timeout: webSearchTimeout,
-		// Do not follow redirects: a query or search credential must not be
-		// sent to another host.
+		// Do not forward credentials or private queries to another endpoint.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	response, err := client.Do(request)
@@ -146,8 +116,6 @@ func (t webSearchTool) Execute(ctx context.Context, _ string, raw json.RawMessag
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		// The error body is not read: it may wait indefinitely or echo
-		// credentials.
 		return model.ToolOutput{Text: fmt.Sprintf("The search endpoint returned HTTP %d.", response.StatusCode)}, nil
 	}
 	payload, err := io.ReadAll(io.LimitReader(response.Body, webSearchMaxResponseBytes+1))
@@ -164,9 +132,6 @@ func (t webSearchTool) Execute(ctx context.Context, _ string, raw json.RawMessag
 	return renderSearchResults(value, query, numResults)
 }
 
-// searchResultItems finds the result array in a Tavily-compatible response.
-// The field tolerance covers the shapes the endpoint has used; it does not
-// make the request side compatible with other search services.
 func searchResultItems(value any) []any {
 	switch typed := value.(type) {
 	case []any:
@@ -183,9 +148,8 @@ func searchResultItems(value any) []any {
 
 type searchResult struct{ title, url, snippet string }
 
-func extractSearchResults(value any, numResults int) []searchResult {
-	items := searchResultItems(value)
-	results := make([]searchResult, 0, len(items))
+func extractSearchResults(items []any, numResults int) []searchResult {
+	results := make([]searchResult, 0, numResults)
 	for _, item := range items {
 		entry, ok := item.(map[string]any)
 		if !ok {
@@ -223,7 +187,7 @@ func renderSearchResults(value any, query string, numResults int) (model.ToolOut
 	if items == nil {
 		return model.ToolOutput{}, fmt.Errorf("the search endpoint returned no results array; expected Tavily-compatible JSON")
 	}
-	results := extractSearchResults(value, numResults)
+	results := extractSearchResults(items, numResults)
 	if len(results) == 0 {
 		if len(items) > 0 {
 			return model.ToolOutput{}, fmt.Errorf("the search endpoint returned no readable result URLs")

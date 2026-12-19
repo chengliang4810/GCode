@@ -35,11 +35,11 @@ func TestBranchCopiesTranscriptAsTopLevelConversation(t *testing.T) {
 	parent.Goal = &contracts.SessionGoal{ID: "parent-goal", Status: contracts.GoalPaused}
 	parent.SubagentType, parent.RunningSubagents, parent.LastOutcome = "Explore", 2, "completed"
 	core.state.Sessions[0] = parent
-	const todoArgs = `{"todos":[{"text":"Parent task","status":"in_progress"}]}`
+	const todoArgs = `{"plan":[{"step":"Parent task","status":"in_progress"}]}`
 	core.history[parent.ID] = []model.Message{
 		{Role: "user", Text: "parent request", UserInput: true, InputIDs: []string{"parent-input"}},
 		{Role: "assistant", Calls: []model.Call{
-			{ID: "Parent_Todo", Name: "TodoWrite", Arguments: todoArgs},
+			{ID: "Parent_Todo", Name: "update_plan", Arguments: todoArgs},
 			{ID: "Stable_Call", Name: "Read", Arguments: `{"file_path":"proof.txt"}`},
 		}},
 		{Role: "tool", CallID: "Parent_Todo", Text: "Parent task"},
@@ -49,7 +49,7 @@ func TestBranchCopiesTranscriptAsTopLevelConversation(t *testing.T) {
 	core.context[parent.ID] = model.CloneMessages(core.history[parent.ID])
 	core.state.Messages[parent.ID] = []contracts.Message{{ID: "parent-display", SessionID: parent.ID, Role: "assistant",
 		Blocks: []contracts.Block{
-			{ID: "Parent_Todo", Kind: "tool", Tool: &contracts.ToolCall{ID: "Parent_Todo", Name: "TodoWrite", Status: "completed", Args: todoArgs}},
+			{ID: "Parent_Todo", Kind: "tool", Tool: &contracts.ToolCall{ID: "Parent_Todo", Name: "update_plan", Status: "completed", Args: todoArgs}},
 			{ID: "answer", Kind: "text", Text: "parent answer"},
 		}}}
 	if err = core.Execute(ctx, contracts.Command{Kind: "session.branch", SessionID: parent.ID, RequestID: "branch-once", Name: "Parent branch"}); err != nil {

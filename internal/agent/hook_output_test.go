@@ -120,8 +120,8 @@ func TestHookExitTwoDecisionMatrix(t *testing.T) {
 }
 
 func TestUserPromptHookRetainsOriginalSlashInput(t *testing.T) {
-	input := userPromptHook(model.Message{SourceText: "/plugin:skill original arguments", Text: "expanded skill body", InputIDs: []string{"input"}})
-	if input.Prompt != "/plugin:skill original arguments" || input.PromptID != "input" || input.UserInputID != "input" {
+	input := userPromptHook(model.Message{SourceText: "/skill:sample original arguments", Text: "expanded skill body", InputIDs: []string{"input"}})
+	if input.Prompt != "/skill:sample original arguments" || input.PromptID != "input" || input.UserInputID != "input" {
 		t.Fatalf("%+v", input)
 	}
 }

@@ -52,8 +52,8 @@ func TestTodoScrollFadesActualPixelsAtOverflowEdges(t *testing.T) {
 }
 
 func TestTodoScrollSurvivesCollapseAndConversationNavigation(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	session := a.currentSession()
 	a.state.Messages[session.ID] = []contracts.Message{{ID: "write", Role: "assistant", Blocks: []contracts.Block{
 		{ID: "todos", Kind: "todos", Todos: testTodos(60, 30)},

@@ -41,7 +41,7 @@ func TestDesktopLocalTranscriptActivity(t *testing.T) {
 			}
 			const filename = "activity-fixture.txt"
 			filePath := filepath.Join(workspace, filename)
-			if err := os.WriteFile(filePath, []byte(output.String()), 0600); err != nil {
+			if err := os.WriteFile(filePath, []byte(strings.TrimSuffix(output.String(), "\n")), 0600); err != nil {
 				t.Fatal(err)
 			}
 			var requests atomic.Int32
@@ -75,14 +75,14 @@ func TestDesktopLocalTranscriptActivity(t *testing.T) {
 				switch requestNumber {
 				case 1:
 					send(map[string]any{"reasoning_content": thought.String()}, "")
-					call("activity-read", "Read", `{"file_path":"activity-fixture.txt"}`)
+					call("activity-read", "read", `{"path":"activity-fixture.txt"}`)
 				case 2:
 					if !strings.Contains(string(body), "READ OUTPUT 079") {
 						t.Error("provider continuation did not receive the real file's final line")
 					}
 					send(map[string]any{"content": "Activity fixture finished."}, "stop")
 				case 3:
-					call("activity-ask", "AskUserQuestion", `{"questions":[{"question":"Choose transcript activity option","header":"Activity","options":[{"label":"Activity answer A","description":"Choose the first activity answer"},{"label":"Activity answer B","description":"Choose the second activity answer"}],"multiSelect":false}]}`)
+					call("activity-ask", "request_user_input", `{"questions":[{"question":"Choose transcript activity option","header":"Activity","options":[{"label":"Activity answer A","description":"Choose the first activity answer"},{"label":"Activity answer B","description":"Choose the second activity answer"}],"multiSelect":false}]}`)
 				case 4:
 					if !strings.Contains(string(body), "Activity answer A") {
 						t.Error("question answer did not reach the provider continuation")
@@ -100,7 +100,7 @@ func TestDesktopLocalTranscriptActivity(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				_ = store.Close()
 				t.Fatal(err)
@@ -114,6 +114,7 @@ func TestDesktopLocalTranscriptActivity(t *testing.T) {
 			settings := snapshot.Settings
 			settings.General.CompactMode = false
 			settings.Appearance.ReduceMotion = true
+			settings.Appearance.ThinkingDisplay = "collapsed"
 			settings.Appearance.FontSize, settings.Appearance.CodeFontSize = 14, 12
 			provider := model.Provider{ID: "activity", Name: "Activity fixture", Protocol: model.Chat,
 				BaseURL: server.URL, Models: []model.Model{{ID: "test"}}}
@@ -161,7 +162,7 @@ func TestDesktopLocalTranscriptActivity(t *testing.T) {
 						thoughtID = block.ID
 						groupID = message.ID + ":activity:" + block.ID
 					}
-					if block.Tool != nil && block.Tool.Name == "Read" {
+					if block.Tool != nil && block.Tool.Name == "read" {
 						readID = block.ID
 						if block.Tool.Status != "completed" || block.Tool.IsError ||
 							block.Tool.Path != filePath || block.Tool.Command != "" ||
@@ -201,13 +202,13 @@ func TestDesktopLocalTranscriptActivity(t *testing.T) {
 				}
 				return nil
 			})
-			app.await("completed thought shows its first line while details stay closed", func() error {
+			app.await("collapsed thought does not reveal its content", func() error {
 				tree, err := app.client.tree()
 				if err != nil {
 					return err
 				}
-				if !activityTreeContains(tree, "THOUGHT 000") || activityTreeContains(tree, "THOUGHT 079") {
-					return fmt.Errorf("completed thought preview is missing or exposes its tail")
+				if activityTreeContains(tree, "THOUGHT 000") || activityTreeContains(tree, "THOUGHT 079") {
+					return fmt.Errorf("collapsed thought exposed content")
 				}
 				for _, node := range tree.Nodes {
 					if node.Label == "Activity detail" {
@@ -250,7 +251,7 @@ func TestDesktopLocalTranscriptActivity(t *testing.T) {
 
 			app.act("input", "setValue", "Ask for an activity choice.")
 			app.act("send", "press", "")
-			app.await("AskUserQuestion creates one question card without an activity row", func() error {
+			app.await("request_user_input creates one question card without an activity row", func() error {
 				if requests.Load() != 3 {
 					return fmt.Errorf("question fixture has received %d requests, want 3", requests.Load())
 				}
@@ -266,8 +267,8 @@ func TestDesktopLocalTranscriptActivity(t *testing.T) {
 					if node.Label == "Choose transcript activity option" {
 						cards++
 					}
-					if strings.Contains(node.Label, "AskUserQuestion") {
-						return fmt.Errorf("AskUserQuestion leaked into activity: %q", node.Label)
+					if strings.Contains(node.Label, "request_user_input") {
+						return fmt.Errorf("request_user_input leaked into activity: %q", node.Label)
 					}
 				}
 				if cards != 1 {
@@ -276,24 +277,10 @@ func TestDesktopLocalTranscriptActivity(t *testing.T) {
 				return nil
 			})
 			app.capture("single-question-card")
-			// Resolve the current native button immediately before activation.
-			// Question options currently expose typed labels rather than keys.
-			tree, err := app.client.tree()
-			if err != nil {
-				t.Fatal(err)
-			}
-			var answer accessNode
-			for _, node := range tree.Nodes {
-				if node.Label == "Activity answer A" && node.Role == "button" {
-					answer = node
-				}
-			}
-			if answer.ID == "" {
-				t.Fatal("native question answer button is missing")
-			}
-			if err := app.client.call("act", map[string]any{"id": answer.ID, "action": "press"}, nil); err != nil {
-				t.Fatal(err)
-			}
+			submit := app.awaitKeyPrefix("question-submit-")
+			id := strings.TrimPrefix(submit, "question-submit-")
+			app.act("question-option-"+id+"-0-0", "press", "")
+			app.act(submit, "press", "")
 			app.await("question answer reaches real core and model continuation", func() error {
 				current, err := activityDiskSnapshot(data)
 				if err != nil {
@@ -304,7 +291,7 @@ func TestDesktopLocalTranscriptActivity(t *testing.T) {
 						var ask, answered bool
 						for _, message := range current.Messages[sessionID] {
 							for _, block := range message.Blocks {
-								ask = ask || block.Tool != nil && block.Tool.Name == "AskUserQuestion" && block.Tool.Status == "completed"
+								ask = ask || block.Tool != nil && block.Tool.Name == "request_user_input" && block.Tool.Status == "completed"
 								answered = answered || block.Question != nil && block.Question.Resolved && len(block.Question.Answers) == 1 && len(block.Question.Answers[0].Options) == 1 && block.Question.Answers[0].Options[0] == "Activity answer A"
 							}
 						}
@@ -330,7 +317,7 @@ func activityTreeContains(tree accessTree, text string) bool {
 }
 
 func activityDiskSnapshot(directory string) (contracts.Snapshot, error) {
-	return readFixtureSnapshot(directory)
+	return readCommittedSnapshot(directory)
 }
 
 func (app *nativeApp) assertActivityScroll(viewportKey, triggerKey, tail string, height float64) {

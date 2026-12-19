@@ -6,9 +6,10 @@ import (
 	"errors"
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
+	"gcode/internal/mcp"
 	"gcode/internal/model"
 	"gcode/internal/modelcatalog"
-	"gcode/internal/plugins"
+	"gcode/internal/profile"
 	"gcode/internal/storage"
 	"gcode/internal/streamtext"
 	"gcode/internal/terminalhost"
@@ -34,138 +35,109 @@ type Options struct {
 }
 
 type activeRun struct {
+	general          contracts.GeneralSettings
 	modelIntents     []subagentModelIntent
 	usedModelIntents map[subagentModelIntent]bool
 	modelDecision    contracts.SubagentModelDecision
 
-	messageID    string
-	messageIndex int
-	// carryMessageID is the user message whose reply file changes this run
-	// carries forward after a steering handoff. The summary moves to the new
-	// reply, so the input row must not keep a second copy.
-	carryMessageID string
-	textBlocks     [2]streamtext.Buffer
-	goalRevision   uint64 // revision delivered to the latest admitted model request; guarded by Engine.mu
-	toolAllowed    func(string) bool
-	plugins        []plugins.Bundle
-	hook           func(context.Context, agent.HookInput) (agent.HookResult, error)
-	cancel         context.CancelFunc
-	id             string
-	answers        map[string]chan []contracts.QuestionAnswer
-	edits          map[string]editBefore
-	replyChanges   map[string]replyFileChange
-	compacting     bool
-	done           chan struct{}
-	err            error
-	output         string
-	outputFile     string
-	subagent       *subagentExecution
-	selection      contracts.ModelSelection
-	profiles       []contracts.SubagentProfile
-	providers      []model.Provider
-	model          model.Model
-	goal           goalScope
-	pending        map[string]contracts.QueuedMessage
-	wake           chan struct{}
-	// nextInput opens a new task after this run settles. Steering waits for
-	// a step boundary; only the explicit Send now action cancels this run.
-	nextInput      *contracts.QueuedMessage
-	inputInterrupt bool
-	// Side chats inherit through the latest accepted human input, before the
-	// active reply and its tools. These snapshots also survive live compaction.
+	messageID       string
+	messageIndex    int
+	textBlocks      [2]streamtext.Buffer
+	goalBudgetSeen  bool
+	goalRevision    uint64 // revision delivered to the latest admitted model request; guarded by Engine.mu
+	hook            func(context.Context, agent.HookInput) (agent.HookResult, error)
+	cancel          context.CancelFunc
+	id              string
+	answers         map[string]chan []contracts.QuestionAnswer
+	edits           map[string]editBefore
+	replyChanges    map[string]replyFileChange
+	compacting      bool
+	done            chan struct{}
+	err             error
+	output          string
+	outputFile      string
+	subagent        *subagentExecution
+	selection       contracts.ModelSelection
+	profiles        []contracts.SubagentProfile
+	providers       []model.Provider
+	model           model.Model
+	goal            goalScope
 	sideChatHistory []model.Message
 	sideChatContext []model.Message
 	// lastPersist bounds how often a running turn rewrites the conversation.
 	// It is guarded by Engine.mu.
 	lastPersist time.Time
-
-	rejectedGoalInput  bool   // a rejected supplement cannot cancel the accepted objective
-	goalCanceled       bool   // pause or clear revoked this run, guarded by Engine.mu
-	goalTodoID         string // model's current admitted goal item, guarded by Engine.mu
-	goalQuietTools     int    // consecutive tool results without new evidence, guarded by Engine.mu
-	goalTaskVersion    uint64 // background outcomes shown to the last worker request
-	goalOverflowTokens int    // estimated size of a request rejected for context
-	goalRebuilding     int    // prior rejected size until this recovered context succeeds
-	verifierAutoChoice bool   // worker-owned; this run's bound model rejected forced tool choice
 }
 
 type Engine struct {
+	mcpSessions           mcp.Manager
 	toolOutputRefs        map[string][]string
 	pendingSessionCleanup map[string]sessionCleanupRecord
 	sessionCleanup        []sessionCleanup
 	cleanupDone           chan struct{}
 
-	localDesktop       bool
-	performance        enginePerformance
-	toolGuard          ToolGuard
-	instructionsMu     sync.Mutex
-	mu                 stateMutex
-	storage            *storage.Store
-	credentialPaths    []string
-	sessionDirty       map[string]struct{}
-	indexHash          [32]byte
-	indexHashKnown     bool
-	sessionRecords     map[string]string
-	goalSchedules      map[string]goalScheduleEntry
-	goalAdmissionRetry map[string]time.Time
-	goalCheckpoints    map[string]goalCheckpoint
-	sessionImages      map[string]sessionImageRefs
-	imageGarbage       []rootImage
-	persistErrors      []error
-	persistLiveRead    bool
-	loadedSessions     map[string]bool
-	client             *model.Client
-	state              contracts.Snapshot
-	providers          []model.Provider
-	history            map[string][]model.Message
-	context            map[string][]model.Message
-	prompts            map[string]model.Prompt
-	runs               map[string]*activeRun
-	taskModels         map[string]taskModel
-	naming             map[string]*namingRun
-	gitOperations      map[string]context.CancelFunc
-	checkoutProjects   map[string]int
-	checkoutRequests   map[string]bool
-	subs               map[uint64]chan contracts.Event
-	subSessions        map[uint64][]string
-	sessionRefs        map[string]int
-	sessionReads       map[string]*sessionRead
-	subNext            uint64
-	sequence           uint64
-	recentEvents       []contracts.Event
-	recentEventHead    int
-	eventFloor         uint64
-	closeOnce          sync.Once
-	closeErr           error
-	closed             bool
-	done               chan struct{}
-	wg                 sync.WaitGroup
-	terminals          map[string]*terminalhost.Session
-	terminalOps        map[string]*sync.Mutex
-	resources          userResourceCatalog
-	fileAgentsCWD      string
-	modelChecks        map[string]*modelCheckRun
-	modelCheckResults  map[string]contracts.ModelCheck
-	modelFetchRuns     map[string]*modelFetchRun
-	modelFetchResults  map[string]contracts.ModelFetch
-	catalog            *modelcatalog.Cache
-	catalogCancel      context.CancelFunc
-	catalogDone        chan struct{}
-	catalogWatchDone   chan struct{}
-	catalogRefresh     sync.WaitGroup
-	automationDone     chan struct{}
-	goalSchedulerDone  chan struct{}
-	maintenanceDone    chan struct{}
-	flushDone          chan struct{}
-	plugins            *plugins.Manager
-	pluginProjectionMu sync.Mutex
-	pluginOperations   map[string]context.CancelFunc
-	pluginConfig       map[string]map[string]string
-	sessionHookOnce    map[string]*agent.HookOnceState
+	localDesktop      bool
+	performance       enginePerformance
+	toolGuard         ToolGuard
+	instructionsMu    sync.Mutex
+	mu                stateMutex
+	storage           *storage.Store
+	credentialPaths   []string
+	sessionDirty      map[string]struct{}
+	indexHash         [32]byte
+	indexHashKnown    bool
+	sessionRecords    map[string]string
+	sessionImages     map[string]sessionImageRefs
+	imageGarbage      []rootImage
+	persistErrors     []error
+	persistLiveRead   bool
+	loadedSessions    map[string]bool
+	client            *model.Client
+	state             contracts.Snapshot
+	providers         []model.Provider
+	history           map[string][]model.Message
+	context           map[string][]model.Message
+	prompts           map[string]model.Prompt
+	runs              map[string]*activeRun
+	taskModels        map[string]taskModel
+	naming            map[string]*namingRun
+	gitOperations     map[string]context.CancelFunc
+	checkoutProjects  map[string]int
+	checkoutRequests  map[string]bool
+	subs              map[uint64]chan contracts.Event
+	subSessions       map[uint64][]string
+	sessionRefs       map[string]int
+	sessionReads      map[string]*sessionRead
+	subNext           uint64
+	sequence          uint64
+	recentEvents      []contracts.Event
+	recentEventHead   int
+	eventFloor        uint64
+	closeOnce         sync.Once
+	closeErr          error
+	closed            bool
+	done              chan struct{}
+	wg                sync.WaitGroup
+	terminals         map[string]*terminalhost.Session
+	terminalOps       map[string]*sync.Mutex
+	resources         userResourceCatalog
+	fileAgentsCWD     string
+	modelChecks       map[string]*modelCheckRun
+	modelCheckResults map[string]contracts.ModelCheck
+	modelFetchRuns    map[string]*modelFetchRun
+	modelFetchResults map[string]contracts.ModelFetch
+	catalog           *modelcatalog.Cache
+	catalogCancel     context.CancelFunc
+	catalogDone       chan struct{}
+	catalogWatchDone  chan struct{}
+	catalogRefresh    sync.WaitGroup
+	automationDone    chan struct{}
+	maintenanceDone   chan struct{}
+	flushDone         chan struct{}
+	sessionHookOnce   map[string]*agent.HookOnceState
 	// hookApprovals is this engine's memory of "always allow in this session"
 	// grants: host memory, never session data, and never shared with another
 	// engine in the same process.
-	hookApprovals  hookPermissionApprovals
 	sessionStarted map[string]bool
 	sessionTools   map[string]*sessionToolSet
 	projectScans   map[string]*projectScan
@@ -217,7 +189,6 @@ func Open(options Options) (*Engine, error) {
 	e.projectScans = map[string]*projectScan{}
 	e.projectScanner = collectProjectFiles
 	e.naming = map[string]*namingRun{}
-	e.goalAdmissionRetry = make(map[string]time.Time)
 	if err := os.MkdirAll(filepath.Join(options.Storage.ConfigDirectory(), "skills"), 0700); err != nil {
 		return nil, err
 	}
@@ -237,9 +208,14 @@ func Open(options Options) (*Engine, error) {
 	if err := runtimeRoot.Close(); err != nil {
 		return nil, err
 	}
-	e.state = contracts.Snapshot{SchemaVersion: contracts.SchemaVersion, Revision: 1, Settings: contracts.DefaultSettings(), Messages: map[string][]contracts.Message{}, ContextUsage: map[string]contracts.ContextUsage{}, Capabilities: contracts.Capabilities{Browser: true}, User: contracts.User{ID: "local", Name: "Local", Initials: "G"}, ModelCatalog: contracts.ModelCatalogState{State: contracts.CatalogEmpty}, Integrations: contracts.IntegrationState{ProvidersState: contracts.LoadReady}}
+	e.state = contracts.Snapshot{SchemaVersion: contracts.SchemaVersion, Revision: 1, Settings: contracts.DefaultSettings(), Messages: map[string][]contracts.Message{}, ContextUsage: map[string]contracts.ContextUsage{}, Capabilities: contracts.Capabilities{Browser: true}, ModelCatalog: contracts.ModelCatalogState{State: contracts.CatalogEmpty}}
 	hostname, _ := os.Hostname()
 	e.state.Devices = []contracts.Device{{ID: "local", Name: hostname, Platform: runtime.GOOS, Architecture: runtime.GOARCH, Current: true, Status: "connected", LastSeen: time.Now()}}
+	config, err := profile.Load(e.storage)
+	if err != nil {
+		return nil, err
+	}
+	e.state.Settings, e.providers = config.Settings, config.Providers
 	if err := e.loadPersistence(); err != nil {
 		return nil, err
 	}
@@ -267,36 +243,15 @@ func Open(options Options) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	globalSkills, err := discoverGlobalSkills()
-	if err != nil {
-		log.Printf("discover global skills: %v", err)
-	}
-	e.state.UserResources.GlobalSkills.Items = globalSkills
 	globalAgents, err := discoverGlobalAgents(e.storage.ConfigDirectory())
 	if err != nil {
 		log.Printf("discover global agents: %v", err)
 	}
 	e.state.UserResources.GlobalAgents.Items = globalAgents
 	e.refreshUserResourcesLocked()
-	e.plugins, err = plugins.NewManager(filepath.Join(e.storage.ConfigDirectory(), "plugins"))
-	if err != nil {
-		return nil, err
-	}
-	// Storage owns the exclusive configuration lock and no workers exist yet.
-	// Old immutable versions cannot be in use by a previous host at this point.
-	if err := e.plugins.PruneUnused(context.Background(), true); err != nil {
-		log.Printf("plugin tree cleanup: %v", err)
-	}
-	e.pluginOperations = map[string]context.CancelFunc{}
 	e.sessionHookOnce = map[string]*agent.HookOnceState{}
 	e.sessionStarted = map[string]bool{}
 	e.sessionTools = map[string]*sessionToolSet{}
-	e.pluginConfig, err = readPluginConfiguration(e.storage.ConfigDirectory())
-	if err != nil {
-		return nil, err
-	}
-	e.state.Plugins = e.pluginProjection()
-	e.applyPluginConfiguredLocked()
 	e.mu.Lock()
 	err = e.persistLocked()
 	e.mu.Unlock()
@@ -362,15 +317,11 @@ func Open(options Options) (*Engine, error) {
 	go e.flushRunningConversations(ctx)
 	e.automationDone = make(chan struct{})
 	go e.runAutomationScheduler()
-	e.goalSchedulerDone = make(chan struct{})
-	go e.runGoalScheduler()
 	e.mu.Lock()
 	e.retryPendingSessionCleanupLocked()
 	e.mu.Unlock()
-	if e.localDesktop {
-		e.wg.Add(1)
-		go e.runAutoArchive()
-	}
+	e.wg.Add(1)
+	go e.runAutoArchive()
 	return e, nil
 }
 
@@ -507,9 +458,6 @@ func (e *Engine) shutdown() error {
 	for _, cancel := range e.gitOperations {
 		cancel()
 	}
-	for _, cancel := range e.pluginOperations {
-		cancel()
-	}
 	hosts := make([]*terminalhost.Session, 0, len(e.terminals))
 	for _, host := range e.terminals {
 		hosts = append(hosts, host)
@@ -525,6 +473,7 @@ func (e *Engine) shutdown() error {
 	for _, host := range hosts {
 		_ = host.Close()
 	}
+	e.mcpSessions.Close()
 	e.wg.Wait()
 	// The background context is already canceled, so background hooks stop and
 	// their final report still reaches the state before storage closes.
@@ -535,7 +484,6 @@ func (e *Engine) shutdown() error {
 	<-e.maintenanceDone
 	<-e.flushDone
 	<-e.automationDone
-	<-e.goalSchedulerDone
 	e.mu.Lock()
 	// Flush available roots even when an unrelated historical disk vanished.
 	// Report any unsaved records after committing the roots that remain online.
@@ -564,7 +512,6 @@ func (e *Engine) refreshProvidersLocked() {
 	e.state.CustomProviders = nil
 	e.state.Providers = nil
 	e.state.Models = nil
-	e.state.Integrations.Providers = nil
 	for _, config := range e.providers {
 		public := model.CloneProvider(config)
 		public.APIKey = ""
@@ -589,7 +536,6 @@ func (e *Engine) refreshProvidersLocked() {
 			provider.Models = append(provider.Models, key)
 		}
 		e.state.Providers = append(e.state.Providers, provider)
-		e.state.Integrations.Providers = append(e.state.Integrations.Providers, contracts.ProviderDetails{ProviderID: config.ID, TargetID: "local", Installed: true, Enabled: !config.Disabled, InstallState: "idle", AccountsState: contracts.LoadReady})
 	}
 	e.settleModelCatalogLocked()
 }
@@ -622,7 +568,7 @@ func (e *Engine) publishWithEntryOpsLocked(event contracts.Event, delta patchEnt
 		code := *event.ExitCode
 		journal.ExitCode = &code
 	}
-	payloadBytes := len(journal.ResourceID) + len(journal.PluginID) + len(journal.ComponentID) +
+	payloadBytes := len(journal.ResourceID) +
 		len(journal.Error) + len(journal.MessageID) + len(journal.BlockKind) +
 		len(journal.EventID) + len(journal.Kind) + len(journal.SessionID) +
 		len(journal.RunID) + len(journal.RequestID) + len(journal.Text)

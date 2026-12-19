@@ -19,7 +19,7 @@ func TestContextCapacityReferenceLayout(t *testing.T) {
 		t.Fatal(got)
 	}
 	for _, dark := range []bool{false, true} {
-		a := testApp(t, "default")
+		a := testApp(t)
 		a.state.Settings.General.Language = "zh-CN"
 		tt := ui.NewTester(func() {
 			c := ui.Current()

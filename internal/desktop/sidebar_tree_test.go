@@ -69,42 +69,50 @@ func TestSidebarProjectTreeMembershipAndIndependentPagination(t *testing.T) {
 }
 
 func TestSidebarExplicitNavigationRevealsSameConversationAndDeepProject(t *testing.T) {
-	a := sidebarLayoutApp(t)
+	a := testApp(t)
+	for i := range 5 {
+		addDesktopSession(t, a, a.projectID, fmt.Sprintf("Additional %d", i))
+	}
 	tt := ui.NewTester(a.View, 900, 600)
 	target := a.state.Sessions[6]
 	a.selectSession(target.ID)
 	tt.Frame()
-	a.expanded["project:0"] = true
+	a.expanded["project:"+target.ProjectID] = true
 	a.sidebarUI.projectsClosed = true
 	a.refreshSidebarRows()
 	tt.Frame()
 	a.selectSession(target.ID)
 	tt.Frame()
-	if a.expanded["project:0"] || a.sidebarUI.projectsClosed {
+	if a.expanded["project:"+target.ProjectID] || a.sidebarUI.projectsClosed {
 		t.Fatal("explicit navigation to the same conversation did not open its ancestors")
 	}
 	r, ok := tt.Find(target.Title)
 	if !ok || r.X >= a.sidebarWidth || r.Y < 0 || r.Y+r.H > 600-54 {
 		t.Fatalf("selected conversation did not scroll into the list viewport: %+v", r)
 	}
-	// Move the target far beyond the visible viewport using real project IDs.
 	for i := range 30 {
-		a.state.Projects = append(a.state.Projects, contracts.Project{ID: fmt.Sprintf("deep-%d", i), Name: fmt.Sprintf("Deep project %d", i)})
+		desktopExecute(t, a.service, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir(), Name: fmt.Sprintf("Deep project %d", i)}})
 	}
-	a.state.Sessions[6].ProjectID = "deep-29"
-	a.expanded["project:deep-29"] = true
+	state := desktopSnapshot(t, a.service)
+	deepID := state.Projects[len(state.Projects)-1].ID
+	deepSession := addDesktopSession(t, a, deepID, "Final conversation")
+	target = sidebarSession(t, a, deepSession)
+	a.expanded["project:"+deepID] = true
+	a.refreshSidebarRows()
+	tt.Frame()
 	a.selectSession(target.ID)
+	tt.Advance(time.Second)
 	tt.Frame()
 	targetRow, ok := tt.AccessByRole(ui.RoleButton, target.Title)
 	r = targetRow.Bounds
 	if !ok || r.X >= a.sidebarWidth || r.Y < 0 || r.Y+r.H > 600-54 {
-		t.Fatalf("deep project selection stayed outside viewport: %+v", r)
+		t.Fatalf("deep project selection stayed outside viewport: %+v found=%v session=%q target=%q reveal=%q group=%q rows=%d text=%v", r, ok, a.sessionID, target.ID, a.sidebarUI.revealID, a.sidebarUI.revealGroup, len(a.sidebarRows()), tt.Texts())
 	}
-	a.expanded["project:deep-29"] = true
+	a.expanded["project:"+deepID] = true
 	a.refreshSidebarRows()
 	tt.Frame()
-	if r, ok := tt.Find(target.Title); !a.expanded["project:deep-29"] || (ok && r.X < a.sidebarWidth) {
-		t.Fatalf("ordinary frames reopened a manually collapsed selected project: closed=%v bounds=%+v", a.expanded["project:deep-29"], r)
+	if r, ok := tt.Find(target.Title); !a.expanded["project:"+deepID] || (ok && r.X < a.sidebarWidth) {
+		t.Fatalf("ordinary frames reopened a manually collapsed selected project: closed=%v bounds=%+v", a.expanded["project:"+deepID], r)
 	}
 }
 
@@ -129,16 +137,12 @@ func TestSidebarRenameOnlyRevealsTargetProject(t *testing.T) {
 }
 
 func TestSidebarExcludesArchivedConversations(t *testing.T) {
-	a := sidebarLayoutApp(t)
-	a.state.Sessions = nil
-	for i := range 25 {
-		a.state.Sessions = append(a.state.Sessions, contracts.Session{
-			ID: fmt.Sprintf("archive-%02d", i), Title: fmt.Sprintf("Archived %02d", i), Archived: true,
-			UpdatedAt: time.Date(2026, 10, 30, 0, i, 0, 0, time.UTC),
-		})
+	a := testApp(t)
+	first, second := a.state.Sessions[0].ID, a.state.Sessions[1].ID
+	for _, id := range []string{first, second} {
+		a.dispatch(contracts.Command{Kind: "session.archive", ID: id, Enabled: true})
 	}
-	stabilizeFixtureSnapshot(t, a)
-	a.selectSession("archive-00")
+	a.selectSession(first)
 	for _, row := range a.sidebarRows() {
 		if row.Key == "group:archived" || row.Session.Archived {
 			t.Fatalf("archived conversation leaked into the sidebar: %+v", row)
@@ -150,9 +154,11 @@ func TestSidebarExcludesArchivedConversations(t *testing.T) {
 }
 
 func TestSidebarPinUnpinAndRestoreRevealDestination(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	pinSidebarSession(t, a, firstID, 1)
 	tt := ui.NewTester(a.View, 1320, 1100)
-	session := sidebarSession(t, a, "chat-0")
+	session := sidebarSession(t, a, firstID)
 	target := a.projectID
 	a.draft = "Keep this draft"
 	a.sidebarUI.projectsClosed = true
@@ -245,11 +251,14 @@ func TestSidebarNewProjectRevealWaitsForAuthoritativeSnapshot(t *testing.T) {
 
 func TestSidebarOrganizationRevealWaitsForDestinationAndKeepsOlderPage(t *testing.T) {
 	t.Run("unpin", func(t *testing.T) {
-		a := sidebarLayoutApp(t)
+		a := testApp(t)
+		for i := range 5 {
+			addDesktopSession(t, a, a.projectID, fmt.Sprintf("Additional %d", i))
+		}
 		target := a.state.Sessions[6]
-		a.state.Sessions[6].Pinned = true
-		stabilizeFixtureSnapshot(t, a)
-		a.selectSession("extra-0")
+		current := addDesktopSession(t, a, addDesktopProject(t, a), "Current draft")
+		pinSidebarSession(t, a, target.ID, 1)
+		a.selectSession(current)
 		tt := ui.NewTester(a.View, 900, 600)
 		a.draft = "Keep the other conversation draft"
 		a.revealSidebarSession(target)
@@ -260,7 +269,8 @@ func TestSidebarOrganizationRevealWaitsForDestinationAndKeepsOlderPage(t *testin
 		if a.sidebarUI.revealID != target.ID {
 			t.Fatal("old snapshot consumed the destination reveal")
 		}
-		a.state.Sessions[6] = target
+		pin := false
+		a.dispatch(contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: target.ID, Pinned: &pin}})
 		a.refreshSidebarRows()
 		for range 3 {
 			tt.Frame()
@@ -269,7 +279,7 @@ func TestSidebarOrganizationRevealWaitsForDestinationAndKeepsOlderPage(t *testin
 				t.Fatalf("older non-current conversation disappeared after unpin: %+v", r)
 			}
 		}
-		if a.sessionID != "extra-0" || a.draft != "Keep the other conversation draft" {
+		if a.sessionID != current || a.draft != "Keep the other conversation draft" {
 			t.Fatal("organization reveal navigated away from the current draft")
 		}
 		if a.sidebarUI.revealID != "" {

@@ -442,3 +442,24 @@ func (app *nativeApp) stop() {
 		app.t.Errorf("remove owned automation socket directory: %v", err)
 	}
 }
+
+func (app *nativeApp) pressLabel(label string) {
+	app.t.Helper()
+	var node accessNode
+	app.await("actionable label "+label, func() error {
+		tree, err := app.client.tree()
+		if err != nil {
+			return err
+		}
+		for _, candidate := range tree.Nodes {
+			if candidate.Label == label && slices.Contains(candidate.Actions, "press") {
+				node = candidate
+				return nil
+			}
+		}
+		return fmt.Errorf("missing actionable label %q", label)
+	})
+	if err := app.client.call("act", map[string]any{"id": node.ID, "action": "press"}, nil); err != nil {
+		app.t.Fatal(err)
+	}
+}

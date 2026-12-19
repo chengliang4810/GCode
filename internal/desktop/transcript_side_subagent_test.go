@@ -1,8 +1,11 @@
 package desktop
 
 import (
+	"fmt"
+	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -11,9 +14,9 @@ import (
 )
 
 func TestSubagentFooterStopFollowsSessionStatus(t *testing.T) {
-	a := testApp(t, "transcript")
-	a.selectSession("chat-0")
-	child := sideSession(t, a, "showcase-agent")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
+	child := createSideSession(t, a)
 	index := slices.IndexFunc(a.state.Sessions, func(session contracts.Session) bool { return session.ID == child.ID })
 	a.state.Sessions[index].SubagentType = "Explore"
 	a.state.Sessions[index].Status = contracts.Idle
@@ -34,39 +37,38 @@ func TestSubagentFooterStopFollowsSessionStatus(t *testing.T) {
 }
 
 func TestSubagentSideTranscriptIsReadOnlyAndPreservesMainDraft(t *testing.T) {
-	app := testApp(t, "transcript")
-	app.selectSession("chat-0")
+	var calls atomic.Int32
+	app := projectApp(t, t.TempDir(), func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		switch calls.Add(1) {
+		case 1:
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"inspect\",\"function\":{\"name\":\"Agent\",\"arguments\":\"{\\\"description\\\":\\\"Schema reviewer\\\",\\\"prompt\\\":\\\"Check the schema revision\\\",\\\"subagent_type\\\":\\\"Explore\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n")
+		case 2:
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"The schema revision is 1.\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":41,\"completion_tokens\":6,\"total_tokens\":47}}\n\ndata: [DONE]\n\n")
+		default:
+			completeChat(w, r)
+		}
+	})
+	firstID := app.state.Sessions[0].ID
+	app.selectSession(firstID)
+	sendDesktopMessage(t, app, firstID, "Delegate a schema review to Explore")
 	app.draft = "Keep the central draft"
 	var child contracts.Session
-	for i := range app.state.Sessions {
-		if app.state.Sessions[i].ID == "showcase-agent" {
-			app.state.Sessions[i].SubagentType = "Explore"
-			app.state.Sessions[i].ModelID = "user/model"
-			app.state.Sessions[i].ReasoningLevel = "Max"
-			child = app.state.Sessions[i]
+	for _, session := range app.state.Sessions {
+		if session.ParentSessionID == firstID && session.SubagentType == "Explore" {
+			child = session
 		}
 	}
 	if child.ID == "" {
-		t.Fatal("missing child fixture")
+		t.Fatalf("no child after %d requests", calls.Load())
 	}
-	app.state.Messages["chat-0"] = []contracts.Message{{ID: "parent", SessionID: "chat-0", Role: "assistant", Blocks: []contracts.Block{
-		{ID: "child", Kind: "subagent", Subagent: &contracts.Subagent{ID: "child", SessionID: child.ID, Name: "Schema reviewer", Status: "completed"}},
-	}}}
-	if app.state.Metrics == nil {
-		app.state.Metrics = make(map[string]contracts.ConversationMetrics)
-	}
-	app.state.Metrics[child.ID] = contracts.ConversationMetrics{
-		Own:   contracts.ExecutionMetrics{Totals: contracts.ModelRequestTotals{Requests: 1, Input: 47}},
-		Total: contracts.ExecutionMetrics{Totals: contracts.ModelRequestTotals{Requests: 2, Input: 99}},
-	}
-	stabilizeFixtureSnapshot(t, app, child.ID)
-	app.workspace.Update(app.state)
+	app.apply(desktopSnapshot(t, app.service, firstID, child.ID))
 	tt := ui.NewTester(app.View, 1320, 880)
-	if err := tt.Click("Open agent: Schema reviewer"); err != nil {
+	if err := tt.Click("Open agent: Explore"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(300 * time.Millisecond)
-	if !tt.HasText("47 Token") || tt.HasText("99 Token") {
+	if !tt.HasText("47 Token") {
 		t.Fatalf("child footer did not show its own usage: %v", tt.Texts())
 	}
 	for _, label := range []string{"Message to " + child.Title, "Send message to " + child.Title, "Attach files to " + child.Title} {
@@ -74,7 +76,7 @@ func TestSubagentSideTranscriptIsReadOnlyAndPreservesMainDraft(t *testing.T) {
 			t.Fatalf("read-only child exposed %q", label)
 		}
 	}
-	if !tt.HasText("The fixture uses schemaVersion 1") || !tt.HasText("user/model") || !tt.HasText("Max") || app.sessionID != "chat-0" || app.draft != "Keep the central draft" {
+	if !tt.HasText("The schema revision is 1.") || !tt.HasText("assistant") || app.sessionID != firstID || app.draft != "Keep the central draft" {
 		t.Fatal("child transcript did not preserve the actual transcript and main draft")
 	}
 	state := app.sideComposer(child.ID)
@@ -92,9 +94,9 @@ func TestSubagentSideTranscriptIsReadOnlyAndPreservesMainDraft(t *testing.T) {
 }
 
 func TestSubagentPromptWidensWithWorkspace(t *testing.T) {
-	app := testApp(t, "transcript")
-	app.selectSession("chat-0")
-	child := sideSession(t, app, "showcase-agent")
+	app := testApp(t)
+	app.selectSession(app.state.Sessions[0].ID)
+	child := createSideSession(t, app)
 	for i := range app.state.Sessions {
 		if app.state.Sessions[i].ID == child.ID {
 			app.state.Sessions[i].SubagentType = "Explore"
@@ -104,7 +106,7 @@ func TestSubagentPromptWidensWithWorkspace(t *testing.T) {
 	app.state.Messages[child.ID] = []contracts.Message{{ID: "agent-prompt", SessionID: child.ID, Role: "user", Blocks: []contracts.Block{
 		{ID: "prompt", Kind: "text", Text: prompt},
 	}}}
-	stabilizeFixtureSnapshot(t, app, child.ID)
+
 	app.workspace.Update(app.state)
 	app.workspace.OpenSession(child.ID)
 	app.right = true

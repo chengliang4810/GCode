@@ -8,6 +8,7 @@ import (
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	goals "gcode/internal/session/goal"
 )
 
 type taskModel struct {
@@ -36,7 +37,15 @@ func (e *Engine) setSessionModelLocked(session *contracts.Session, modelID, reas
 	if reasoning != nil {
 		session.ReasoningLevel = *reasoning
 	}
-	_, selected, err := e.resolveModel(session.ModelID)
+	providers := e.providers
+	if session.CWD != "" {
+		cfg, err := e.projectProfileLocked(session.CWD)
+		if err != nil {
+			return err
+		}
+		providers = cfg.Providers
+	}
+	_, selected, err := resolveConfiguredModel(providers, session.ModelID)
 	if err != nil {
 		return err
 	}
@@ -111,6 +120,15 @@ func (m sessionModel) streamTarget(ctx context.Context, request model.Request, e
 		return model.Result{}, err
 	}
 	if m.trackReply && emit != nil {
+		if m.run.subagent == nil {
+			if g := e.goalLocked(m.run.goal); g != nil {
+				m.run.goalRevision = g.Revision
+				m.run.goalBudgetSeen = g.Status == contracts.GoalBudgetLimited
+				if text := goals.Instructions(g); text != "" {
+					request.System += "\n\n" + text
+				}
+			}
+		}
 		messages := e.state.Messages[session.ID]
 		if index := m.run.messageIndex; index < len(messages) && messages[index].ID == m.run.messageID && messages[index].ModelID != session.ModelID {
 			messages[index].ModelID = session.ModelID

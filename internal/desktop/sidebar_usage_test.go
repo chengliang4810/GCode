@@ -12,7 +12,7 @@ import (
 )
 
 func TestSidebarUsageOpensApplicationStatisticsSettings(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	now := a.now()
 	messages := map[string][]contracts.Message{
 		"one": {{ID: "one", ModelID: "provider/model-a", CreatedAt: now, Usage: contracts.Usage{InputTokens: 100, OutputTokens: 30, CachedTokens: 60}}},
@@ -24,11 +24,15 @@ func TestSidebarUsageOpensApplicationStatisticsSettings(t *testing.T) {
 	for sessionID, sessionMessages := range messages {
 		usage.Records[sessionID] = contracts.UsageRecordsFromMessages(sessionMessages)
 	}
-	a.service = applicationUsageTestService{Service: a.service, usage: applicationUsageFixture(usage, a.state.Messages, now)}
+
 	tt := ui.NewTester(a.View, 1320, 1200)
 	if err := tt.Click(a.t("Usage statistics")); err != nil {
 		t.Fatal(err)
 	}
+	a.appUsage.report = appusage.BuildWithRecords(usage.Records, messages, nil, now)
+	a.appUsage.generated = now
+	a.appUsage.invalidateDerivedUsage()
+	a.appUsage.publish()
 	tt.Frame()
 	if a.route != "settings" || a.section != "Usage statistics" {
 		t.Fatalf("usage entry did not open settings: %s/%s", a.route, a.section)
@@ -77,10 +81,13 @@ func TestSidebarUsageOpensApplicationStatisticsSettings(t *testing.T) {
 	if _, ok := tt.Find(hint(cumulative)); ok {
 		t.Fatal("daily heatmap retained the cumulative value")
 	}
-	a.now = func() time.Time { return now.AddDate(0, 0, 1) }
-	a.service = applicationUsageTestService{Service: a.service, usage: applicationUsageFixture(usage, messages, a.now())}
-	a.refreshAppUsage()
-	if !a.appUsage.generated.Equal(a.now()) {
+	a.now = func() time.Time { return now.AddDate(0, 0, 7) }
+	a.appUsage.report = appusage.BuildWithRecords(usage.Records, messages, nil, a.now())
+	a.appUsage.generated = a.now()
+	a.appUsage.invalidateDerivedUsage()
+	a.appUsage.publish()
+	heatmap = a.appUsage.usageHeatmap()
+	if !heatmap[len(heatmap)-1].Date.Equal(last.Date.AddDate(0, 0, 7)) {
 		t.Fatal("refresh did not rebuild calendar bounds")
 	}
 	if err := tt.Click(a.t("Back to conversations")); err != nil {

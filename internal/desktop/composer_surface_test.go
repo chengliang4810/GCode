@@ -7,8 +7,8 @@ import (
 )
 
 func TestSendButtonCarriesTheAccentAndStopsWithoutIt(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	a.state.Settings.General.Language = "en"
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.Frame()
@@ -26,8 +26,8 @@ func TestSendButtonCarriesTheAccentAndStopsWithoutIt(t *testing.T) {
 }
 
 func TestPendingSendSpinsTheActionControl(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	if a.pendingSendInFlight() {
 		t.Fatal("an idle composer reported a send in flight")
 	}

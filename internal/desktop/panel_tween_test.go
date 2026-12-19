@@ -15,12 +15,14 @@ func TestCaptionStaysInsideWindowDuringWorkspaceTakeover(t *testing.T) {
 	if !HideNativeWindowButtons {
 		t.Skip("the platform draws its own window caption buttons")
 	}
-	app := testApp(t, "default")
-	app.selectSession("chat-0")
+	app := testApp(t)
+	firstID := app.state.Sessions[0].ID
+	secondID := app.state.Sessions[1].ID
+	app.selectSession(firstID)
 	app.captionButtons = true
 	app.sidebar, app.files, app.right = true, false, false
-	first := contracts.BackgroundTask{ID: "task", SessionID: "chat-0", Title: "Background task", Status: "running"}
-	second := contracts.BackgroundTask{ID: "other-task", SessionID: "chat-1", Title: "Another task", Status: "running"}
+	first := contracts.BackgroundTask{ID: "task", SessionID: firstID, Title: "Background task", Status: "running"}
+	second := contracts.BackgroundTask{ID: "other-task", SessionID: secondID, Title: "Another task", Status: "running"}
 	app.state.BackgroundTasks = []contracts.BackgroundTask{first, second}
 	const width, height = 900, 960
 	view := ui.NewTester(app.View, width, height)
@@ -67,8 +69,8 @@ func TestCaptionStaysInsideWindowDuringWorkspaceTakeover(t *testing.T) {
 }
 
 func TestBrowserViewportMenuStaysUsableWhileWorkspaceExpands(t *testing.T) {
-	app := testApp(t, "default")
-	app.selectSession("chat-0")
+	app := testApp(t)
+	app.selectSession(app.state.Sessions[0].ID)
 	app.sidebar, app.right, app.files = true, true, false
 	app.workspace.OpenBrowser("")
 	view := ui.NewTester(app.View, 900, 600)
@@ -113,8 +115,8 @@ func TestPanelToggleKeepsContentHeight(t *testing.T) {
 		for _, mode := range []string{"light", "dark"} {
 			for _, size := range []struct{ width, height int }{{900, 600}, {1600, 1000}} {
 				t.Run(fmt.Sprintf("%s/%s/%dx%d", panel.name, mode, size.width, size.height), func(t *testing.T) {
-					a := testApp(t, "default")
-					a.selectSession("chat-0")
+					a := testApp(t)
+					a.selectSession(a.state.Sessions[0].ID)
 					a.state.Settings.Appearance.Mode = mode
 					a.state.Settings.Appearance.ThemeID = "gcode-" + mode
 					a.workspace.OpenSurface("changes")
@@ -162,8 +164,8 @@ func TestPanelToggleKeepsContentHeight(t *testing.T) {
 // instead of flashing in or out; the content keeps the width it had so the
 // moving edge reveals it rather than reflowing it every frame.
 func TestPanelColumnsEaseOpenAndClose(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.Frame()
 	openWidth := a.panelPainted[0]
@@ -203,8 +205,8 @@ func TestPanelColumnsEaseOpenAndClose(t *testing.T) {
 
 // Reduced motion snaps the toggle in one frame, as the reference does.
 func TestPanelToggleSnapsUnderReducedMotion(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	a.state.Settings.Appearance.ReduceMotion = true
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.Frame()
@@ -223,7 +225,7 @@ func TestPanelToggleSnapsUnderReducedMotion(t *testing.T) {
 // The columns beside the sidebar move with the seam in the same frame: a drag
 // never leaves the conversation and workspace a frame behind the divider.
 func TestSidebarDragMovesColumnsInTheSameFrame(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	a.selectSession(a.state.Sessions[0].ID)
 	tt := ui.NewTester(a.View, 1600, 1000)
 	tt.Frame()

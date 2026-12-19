@@ -16,117 +16,76 @@ import (
 	"gcode/internal/model"
 )
 
-type hookFixtureModel func(context.Context, model.Request, func(model.Delta) error) (model.Result, error)
-
-func (f hookFixtureModel) Stream(ctx context.Context, request model.Request, emit func(model.Delta) error) (model.Result, error) {
-	return f(ctx, request, emit)
-}
-
-type hookFixtureTool struct {
-	name    string
-	execute func(context.Context, string, json.RawMessage) (model.ToolOutput, error)
-}
-
-func (t hookFixtureTool) Definition() model.Tool { return model.Tool{Name: t.name} }
-func (t hookFixtureTool) Concurrent() bool       { return false }
-func (t hookFixtureTool) Execute(ctx context.Context, cwd string, raw json.RawMessage) (model.ToolOutput, error) {
-	return t.execute(ctx, cwd, raw)
+func boundHookModel(t *testing.T, core *Engine) agent.Model {
+	t.Helper()
+	provider, configured, err := core.resolveModel("goal/model")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gateway, err := core.client.Bind(provider, configured)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return gateway
 }
 
 func TestHookRuntimeAgentUsesActualToolsAndInheritedModel(t *testing.T) {
-	directory := t.TempDir()
-	if err := os.WriteFile(filepath.Join(directory, "proof.txt"), []byte("real evidence"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	calls := 0
-	modelFixture := hookFixtureModel(func(_ context.Context, request model.Request, _ func(model.Delta) error) (model.Result, error) {
-		calls++
-		names := []string{}
-		for _, tool := range request.Tools {
-			names = append(names, tool.Name)
-		}
-		if slices.Contains(names, "Agent") || slices.Contains(names, "AskUserQuestion") || !slices.Contains(names, "Read") || !slices.Contains(names, "Bash") {
-			t.Errorf("invalid verifier tool boundary: %v", names)
-		}
-		if request.Effort != "high" {
-			t.Errorf("lost inherited effort: %q", request.Effort)
-		}
-		if calls == 1 {
-			return model.Result{Message: model.Message{Role: "assistant", Calls: []model.Call{{ID: "read", Name: "Read", Arguments: `{"file_path":"proof.txt"}`}}}}, nil
-		}
-		if last := request.History[len(request.History)-1]; last.Role != "tool" || !strings.Contains(last.Text, "real evidence") {
-			t.Errorf("did not read real file: %+v", last)
-		}
-		return model.Result{Message: model.Message{Role: "assistant", Text: `{"ok":true}`}}, nil
-	})
-	tools := append(agent.CoreTools(), hookFixtureTool{name: "Agent"}, hookFixtureTool{name: "AskUserQuestion"})
-	evaluate := hookRuntimeEvaluator(hookRuntimeOptions{Model: modelFixture, Tools: tools}, contracts.Session{ReasoningLevel: "high"})
-	result, err := evaluate(context.Background(), contracts.HookRule{Type: "agent", Model: "haiku", Prompt: "Read the proof and verify."}, agent.HookInput{CWD: directory})
-	if err != nil || result.Output != `{"ok":true}` || calls != 2 {
-		t.Fatalf("calls=%d result=%+v err=%v", calls, result, err)
-	}
-}
-
-func TestHookRuntimeAgentStopsAfterFiftyModelCalls(t *testing.T) {
-	directory := t.TempDir()
-	if err := os.WriteFile(filepath.Join(directory, "proof.txt"), []byte("evidence"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	calls := 0
-	backend := hookFixtureModel(func(context.Context, model.Request, func(model.Delta) error) (model.Result, error) {
-		calls++
-		return model.Result{Message: model.Message{Role: "assistant", Calls: []model.Call{{ID: "read", Name: "Read", Arguments: `{"file_path":"proof.txt"}`}}}}, nil
-	})
-	_, err := hookRuntimeEvaluator(hookRuntimeOptions{Model: backend, Tools: agent.CoreTools()}, contracts.Session{})(context.Background(),
-		contracts.HookRule{Type: "agent", Prompt: "Never finish"}, agent.HookInput{CWD: directory})
-	if err == nil || !strings.Contains(err.Error(), "50") || calls != 50 {
-		t.Fatalf("calls=%d err=%v", calls, err)
+	for _, repeat := range []bool{false, true} {
+		t.Run(map[bool]string{true: "limit", false: "complete"}[repeat], func(t *testing.T) {
+			var calls atomic.Int32
+			core, cwd := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body := subagentRequest(t, r)
+				var names []string
+				for _, raw := range body["tools"].([]any) {
+					fn := raw.(map[string]any)["function"].(map[string]any)
+					names = append(names, fn["name"].(string))
+				}
+				if slices.Contains(names, "subagent") || slices.Contains(names, "ask_user_question") || !slices.Contains(names, "read") || !slices.Contains(names, "shell") {
+					t.Errorf("wrong tools %v", names)
+				}
+				if calls.Add(1) == 1 || repeat {
+					subagentWireCall(w, model.Chat, "read", `{"path":"proof.txt"}`)
+					return
+				}
+				payload, _ := json.Marshal(body)
+				if !strings.Contains(string(payload), "REAL FILE EVIDENCE") {
+					t.Error("tool result absent")
+				}
+				subagentText(w, model.Chat, `{"ok":true}`)
+			}))
+			writeResourceFile(t, cwd, "proof.txt", "REAL FILE EVIDENCE")
+			evaluate := hookRuntimeEvaluator(hookRuntimeOptions{Model: boundHookModel(t, core), Tools: agent.CoreTools(), Protocol: model.Chat}, contracts.Session{})
+			result, err := evaluate(t.Context(), contracts.HookRule{Type: "agent", Prompt: "Read proof.txt and verify."}, agent.HookInput{CWD: cwd})
+			if repeat {
+				if err == nil || !strings.Contains(err.Error(), "50") || calls.Load() != 50 {
+					t.Fatalf("calls=%d err=%v", calls.Load(), err)
+				}
+			} else if err != nil || result.Output != `{"ok":true}` || calls.Load() != 2 {
+				t.Fatalf("evaluation=%+v calls=%d err=%v", result, calls.Load(), err)
+			}
+		})
 	}
 }
 
 func TestHookRuntimeMCPUsesExactConnectedNamespace(t *testing.T) {
-	var executed atomic.Int32
-	tool := hookFixtureTool{name: "mcp__plugin_example_service__check", execute: func(_ context.Context, _ string, raw json.RawMessage) (model.ToolOutput, error) {
-		executed.Add(1)
-		if string(raw) != `{"path":"proof.txt"}` {
-			t.Errorf("MCP input changed: %s", raw)
-		}
-		return model.ToolOutput{Text: `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny"}}`}, nil
-	}}
-	evaluate := hookRuntimeEvaluator(hookRuntimeOptions{Tools: []agent.Tool{tool}}, contracts.Session{})
-	result, err := evaluate(context.Background(), contracts.HookRule{Type: "mcp_tool", MCPServer: "plugin_example_service", ToolName: "check", ToolInput: json.RawMessage(`{"path":"proof.txt"}`)}, agent.HookInput{})
-	if err != nil || executed.Load() != 1 || !strings.Contains(result.Output, "deny") {
+	var discovered, called atomic.Int32
+	server := modernMCPFixture(t, &discovered, &called)
+	defer server.Close()
+	core, root := resourceCore(t)
+	input := contracts.MCPServerInput{ID: "service", Name: "example_service", Transport: "http", URL: server.URL, Enabled: true}
+	saveResource(t, core, "resource.mcp.save", &contracts.ResourceInput{MCP: &input})
+	tools, _, err := core.loadMCPTools(t.Context(), root, contracts.Session{ID: "hooks", CWD: t.TempDir()}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evaluate := hookRuntimeEvaluator(hookRuntimeOptions{Tools: tools}, contracts.Session{})
+	result, err := evaluate(t.Context(), contracts.HookRule{Type: "mcp_tool", MCPServer: "example_service", ToolName: "echo", ToolInput: json.RawMessage(`{"path":"proof.txt"}`)}, agent.HookInput{})
+	if err != nil || called.Load() != 1 || !strings.Contains(result.Output, "MODERN MCP BUSINESS RESULT") {
 		t.Fatalf("%+v %v", result, err)
 	}
-	_, err = evaluate(context.Background(), contracts.HookRule{Type: "mcp_tool", MCPServer: "service", ToolName: "check"}, agent.HookInput{})
-	if err == nil || executed.Load() != 1 {
-		t.Fatal("missing server matched another plugin's tool")
-	}
-}
-
-func TestHookRuntimePermissionUsesRealQuestionTool(t *testing.T) {
-	for _, test := range []struct {
-		name, answer string
-		allowed      bool
-	}{{"approved", "Allow", true}, {"denied", "Deny", false}, {"custom answer fails closed", "maybe", false}} {
-		t.Run(test.name, func(t *testing.T) {
-			asked := false
-			question := agent.QuestionTool{Ask: func(_ context.Context, questions []contracts.QuestionPage) ([]contracts.QuestionAnswer, error) {
-				asked = true
-				q := questions[0]
-				if !strings.Contains(q.Question, `"command":"pwd"`) {
-					t.Errorf("permission omitted arguments: %+v", q)
-				}
-				return []contracts.QuestionAnswer{{Text: test.answer}}, nil
-			}}
-			allowed, err := hookRuntimePermission(hookRuntimeOptions{Tools: []agent.Tool{question}})(context.Background(), agent.HookInput{ToolName: "Bash", ToolInput: json.RawMessage(`{"command":"pwd"}`)}, "guard")
-			if err != nil || allowed != test.allowed || !asked {
-				t.Fatalf("allowed=%v asked=%v err=%v", allowed, asked, err)
-			}
-		})
-	}
-	if allowed, err := hookRuntimePermission(hookRuntimeOptions{})(context.Background(), agent.HookInput{}, ""); err == nil || allowed {
-		t.Fatal("unavailable question silently allowed operation")
+	_, err = evaluate(t.Context(), contracts.HookRule{Type: "mcp_tool", MCPServer: "service", ToolName: "echo"}, agent.HookInput{})
+	if err == nil || called.Load() != 1 {
+		t.Fatal("missing server matched a different tool")
 	}
 }
 
@@ -182,9 +141,12 @@ func TestHookRuntimeQueueIsInternalAndSurvivesObserverDisconnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	core.mu.Lock()
-	pending := core.drainPendingLocked(sessionID, true)
+	pending, err := core.pendingInputsLocked(sessionID)
 	core.mu.Unlock()
-	if len(pending) != 1 || pending[0].UserInput || len(pending[0].InputIDs) != 0 || !strings.Contains(pending[0].Text, "async facts") {
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 1 || pending[0].UserInput || !strings.Contains(pending[0].Text, "async facts") {
 		t.Fatalf("hook result became human input: %+v", pending)
 	}
 	if err := core.queueHookResult(sessionID, agent.HookExecution{Rule: contracts.HookRule{ID: "rewake"}, ExitCode: 2, Stderr: "verify the background result"}, true); err != nil {
@@ -198,17 +160,22 @@ func TestHookRuntimeQueueIsInternalAndSurvivesObserverDisconnect(t *testing.T) {
 	defer releaseView()
 	core.mu.Lock()
 	defer core.mu.Unlock()
-	found := false
-	for _, message := range core.history[sessionID] {
-		if strings.Contains(message.Text, "verify the background result") {
-			found = true
-			if message.UserInput {
-				t.Error("rewake message was marked human")
+	for _, text := range []string{"async facts", "verify the background result"} {
+		found := 0
+		for _, message := range core.history[sessionID] {
+			if strings.Contains(message.Text, text) {
+				found++
+				if message.UserInput {
+					t.Error("hook notification was marked human")
+				}
 			}
 		}
+		if found != 1 {
+			t.Fatalf("hook notification %q recorded %d times", text, found)
+		}
 	}
-	if !found {
-		t.Fatal("rewake result did not reach actual model history")
+	if pending, err := core.pendingInputsLocked(sessionID); err != nil || len(pending) != 0 {
+		t.Fatalf("accepted hook notifications remained pending: %+v %v", pending, err)
 	}
 }
 
@@ -223,14 +190,15 @@ func TestHookRuntimeRedactsSensitiveOutputAndExportsBoundTranscript(t *testing.T
 	releaseView := pinSessionView(t, core, session.ID)
 	defer releaseView()
 	secret := "private-hook-credential"
+	t.Setenv("GCODE_TEST_HOOK_API_TOKEN", secret)
 	program, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	rule := contracts.HookRule{ID: "sensitive", Event: contracts.HookSessionStart, Type: "command", Command: program, Enabled: true,
-		UserConfig: map[string]string{"api_token": secret}, Args: []string{"-test.run=^TestEngineHookProcessHelper$", "--", "engine-hook-helper", filepath.Join(workspace, "hook.json"),
+		AllowedEnvVars: []string{"GCODE_TEST_HOOK_API_TOKEN"}, Args: []string{"-test.run=^TestEngineHookProcessHelper$", "--", "engine-hook-helper", filepath.Join(workspace, "hook.json"),
 			`{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"` + secret + `"}}`}}
-	run := &activeRun{id: "fixture-hook-run", pending: map[string]contracts.QueuedMessage{}}
+	run := &activeRun{id: "fixture-hook-run"}
 	runner, invoke := core.runHookRunner(session, run, []contracts.HookRule{rule})
 	result, err := invoke(context.Background(), agent.HookInput{Event: contracts.HookSessionStart, Source: "startup"})
 	if err != nil {
@@ -296,7 +264,7 @@ func TestHookRuntimeSubagentStartPrecedesActualChildModel(t *testing.T) {
 			return
 		}
 		if parentCalls.Add(1) == 1 {
-			goalResponse(w, model.Chat, "", &model.Call{ID: "delegate", Name: "Agent", Arguments: `{"description":"Inspect fixture","prompt":"Inspect the code","subagent_type":"Explore"}`}, true)
+			goalResponse(w, model.Chat, "", &model.Call{ID: "delegate", Name: "subagent", Arguments: `{"agent":"worker","task":"Inspect the code","background":false}`}, true)
 			return
 		}
 		goalResponse(w, model.Chat, "Parent completed.", nil, true)
@@ -312,7 +280,7 @@ func TestHookRuntimeSubagentStartPrecedesActualChildModel(t *testing.T) {
 		if event == contracts.HookSubagentStart {
 			output = `{"decision":"block","reason":"Start cannot block creation","hookSpecificOutput":{"hookEventName":"SubagentStart","additionalContext":"startup facts"}}`
 		}
-		settings.Hooks = append(settings.Hooks, contracts.HookRule{ID: string(event), Event: event, Matcher: "Explore", Type: "command", Command: program, Enabled: true,
+		settings.Hooks = append(settings.Hooks, contracts.HookRule{ID: string(event), Event: event, Matcher: "worker", Type: "command", Command: program, Enabled: true,
 			Args: []string{"-test.run=^TestEngineHookProcessHelper$", "--", "engine-hook-helper", filepath.Join(workspace, string(event)+".json"), output}})
 	}
 	if err := core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
@@ -325,7 +293,7 @@ func TestHookRuntimeSubagentStartPrecedesActualChildModel(t *testing.T) {
 	}
 	var parent, child contracts.Session
 	for _, session := range state.Sessions {
-		if session.SubagentType == "Explore" {
+		if session.SubagentType == "worker" {
 			child = session
 		} else {
 			parent = session
@@ -340,7 +308,7 @@ func TestHookRuntimeSubagentStartPrecedesActualChildModel(t *testing.T) {
 		if err := json.Unmarshal(data, &input); err != nil {
 			t.Fatal(err)
 		}
-		if input.SessionID != parent.ID || input.AgentID != child.ID || input.SubagentType != "Explore" {
+		if input.SessionID != parent.ID || input.AgentID != child.ID || input.SubagentType != "worker" {
 			t.Fatalf("%s lost public parent/child identity: %+v", event, input)
 		}
 		if event == contracts.HookSubagentStop && input.AgentTranscriptPath == input.TranscriptPath {
@@ -431,9 +399,9 @@ func TestHookRuntimeEventsExposeActualProcessResultAndIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rule := contracts.HookRule{ID: "plugin@market/Stop/0/0", PluginID: "plugin@market", Name: "nonunique-name", Event: contracts.HookStop, Type: "command", Command: program, Enabled: true,
+	rule := contracts.HookRule{ID: "local/Stop/0/0", Name: "nonunique-name", Event: contracts.HookStop, Type: "command", Command: program, Enabled: true,
 		Args: []string{"-test.run=^TestEngineHookProcessHelper$", "--", "engine-hook-helper", filepath.Join(workspace, "event-input.json"), `{}`}}
-	runner, invoke := core.runHookRunner(session, &activeRun{id: "hook-event", pending: map[string]contracts.QueuedMessage{}}, []contracts.HookRule{rule})
+	runner, invoke := core.runHookRunner(session, &activeRun{id: "hook-event"}, []contracts.HookRule{rule})
 	if _, err := invoke(context.Background(), agent.HookInput{Event: contracts.HookStop}); err != nil {
 		t.Fatal(err)
 	}
@@ -446,7 +414,7 @@ func TestHookRuntimeEventsExposeActualProcessResultAndIdentity(t *testing.T) {
 			if event.Kind != "hook.finished" {
 				continue
 			}
-			if event.ResourceID != rule.ID || event.ComponentID != rule.ID || event.PluginID != rule.PluginID || event.ExitCode == nil || *event.ExitCode != 0 || event.Error != "" || event.Text != `{}` {
+			if event.ResourceID != rule.ID || event.ExitCode == nil || *event.ExitCode != 0 || event.Error != "" || event.Text != `{}` {
 				t.Fatalf("lost actual process evidence: %+v", event)
 			}
 			if event.Message == nil || len(event.Message.Blocks) != 1 {

@@ -15,7 +15,7 @@ import (
 func TestDesktopWindowCaptionControls(t *testing.T) {
 	requireNativeDesktop(t)
 	binary, artifacts := testPaths(t)
-	app := startApp(t, binary, artifacts, "titlebar-caption", filepath.Join(artifacts, "data"), "--scenario", "default")
+	app := startApp(t, binary, artifacts, "titlebar-caption", filepath.Join(artifacts, "data"), "--local")
 
 	app.waitKey("window-minimize")
 	app.waitKey("window-maximize")

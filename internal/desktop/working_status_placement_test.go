@@ -14,8 +14,8 @@ import (
 func TestWorkingStatusKeepsItsPlaceWhenThinkingStarts(t *testing.T) {
 	for _, mode := range []string{"light", "dark"} {
 		t.Run(mode, func(t *testing.T) {
-			a := testApp(t, "transcript")
-			a.selectSession("chat-0")
+			a := testApp(t)
+			a.selectSession(a.state.Sessions[0].ID)
 			a.state.Settings.Appearance.Mode = mode
 			a.state.Settings.Appearance.ReduceMotion = true
 			session := a.sessionID

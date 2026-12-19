@@ -18,7 +18,7 @@ import (
 func TestModelSettingsDragReordersProvidersAndModels(t *testing.T) {
 	for _, theme := range []string{"gcode-light", "gcode-dark"} {
 		t.Run(theme, func(t *testing.T) {
-			app, core := runtimeSettingsTestApp(t)
+			app, core := settingsTestApp(t)
 			app.palette = design.Palette(theme, theme == "gcode-dark")
 			for _, id := range []string{"a", "b", "c"} {
 				app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{
@@ -106,7 +106,7 @@ func TestModelSettingsDragReordersProvidersAndModels(t *testing.T) {
 }
 
 func TestModelSettingsReorderQueuePreservesDraftAndReportsFailure(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
+	app, core := settingsTestApp(t)
 	app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{
 		Provider: model.Provider{ID: "a", Name: "Provider", Protocol: model.Chat,
 			Models: []model.Model{{ID: "first"}, {ID: "second"}}},

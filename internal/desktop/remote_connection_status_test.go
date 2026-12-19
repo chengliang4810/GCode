@@ -8,8 +8,8 @@ import (
 )
 
 func TestRemoteConnectionStatusFollowsConnectionEvents(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	a.state.Settings.Notifications = contracts.NotificationSettings{}
 	tt := ui.NewTester(a.View, 900, 700)
 	const lost = "Remote connection lost"

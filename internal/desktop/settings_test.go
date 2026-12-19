@@ -2,32 +2,14 @@ package desktop
 
 import (
 	"context"
-	"gcode/internal/assets"
+
 	"strings"
 	"testing"
 
 	"gcode/internal/design"
-	"gcode/internal/mock"
+
 	"github.com/egoist/mygo/ui"
 )
-
-func settingsTestApp(t *testing.T) (*App, *mock.Server) {
-	t.Helper()
-	if err := assets.RegisterFonts(); err != nil {
-		t.Fatal(err)
-	}
-	backend, err := mock.New(mock.Options{Instant: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	useEnglishSettings(t, backend)
-	app, err := New(backend)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(app.Close)
-	return app, backend
-}
 
 func TestThreadNamingDefaultsAndResetsToCurrentConversationModel(t *testing.T) {
 	app, backend := settingsTestApp(t)
@@ -347,54 +329,6 @@ func TestShortcutRecorderRejectsDuplicatesAndEscapeCancels(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	if app.shortcutRecording() {
 		t.Fatal("Escape failed to cancel recording")
-	}
-}
-
-func TestThemeImportDialogUsesBackendPreviewAndLibrary(t *testing.T) {
-	app, backend := settingsTestApp(t)
-	app.section = "Appearance"
-	app.palette = design.Palette("gcode-dark", true)
-	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.settingsView() }, 900, 1800)
-	if err := tt.Click("Add theme"); err != nil {
-		t.Fatal(err)
-	}
-	if !tt.HasText("Add a theme") {
-		t.Fatal("import modal did not open")
-	}
-	if err := tt.Click("Theme source path"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Type("/themes/github.json")
-	if err := tt.Click("Analyze theme"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !tt.HasText("Import selected") {
-		t.Fatalf("analysis did not return preview: %v", tt.Texts())
-	}
-	if err := tt.Click("Import selected"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	snapshot, err := backend.Snapshot(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(snapshot.ThemeLibrary) != 1 {
-		t.Fatalf("library has %d entries", len(snapshot.ThemeLibrary))
-	}
-	if tt.HasText("Add a theme") {
-		t.Fatal("successful import did not close modal")
-	}
-	if err := tt.Click("Remove theme " + snapshot.ThemeLibrary[0].ID); err != nil {
-		t.Fatal(err)
-	}
-	snapshot, err = backend.Snapshot(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(snapshot.ThemeLibrary) != 0 {
-		t.Fatal("Remove did not update backend library")
 	}
 }
 

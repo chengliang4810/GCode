@@ -142,15 +142,19 @@ func (e *Engine) evictIdleSessionsLocked() {
 			continue
 		}
 		goal := e.state.Sessions[index].Goal
-		if goal != nil && goal.Status == contracts.GoalActive &&
-			(goal.Running() || goal.Phase == contracts.GoalQueued || len(e.goalCheckpoints[id].Tasks) > 0) {
+		if goal.Running() {
 			continue
 		}
-		e.evictSessionLocked(id, index)
+		e.evictSessionLocked(id)
 	}
 }
 
-func (e *Engine) evictSessionLocked(id string, index int) {
+func (e *Engine) evictSessionLocked(id string) {
+	if !e.closed {
+		if release := e.mcpSessions.Detach(id); release != nil {
+			e.wg.Go(release)
+		}
+	}
 	if e.performance.encoding != nil {
 		delete(e.performance.encoding.sessions, id)
 	}
@@ -158,12 +162,10 @@ func (e *Engine) evictSessionLocked(id string, index int) {
 	delete(e.performance.hookTranscripts, id)
 	e.performance.hookMu.Unlock()
 	delete(e.loadedSessions, id)
-	delete(e.goalCheckpoints, id)
 	delete(e.history, id)
 	delete(e.context, id)
 	delete(e.prompts, id)
 	delete(e.state.Messages, id)
-	e.state.Sessions[index].Goal = nil
 	for i := range e.state.Runs {
 		if e.state.Runs[i].SessionID == id {
 			e.state.Runs[i].Error = ""

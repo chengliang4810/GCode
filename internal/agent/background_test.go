@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"gcode/internal/contracts"
 )
 
 func ownedTool(t *testing.T, tools []Tool, name string) Tool {
@@ -41,54 +43,140 @@ type modelOutput struct {
 	Data any
 }
 
-func TestRunBashDefinitionLeavesBaseSchemaImmutable(t *testing.T) {
-	var base Tool
-	for _, tool := range CoreTools() {
-		if tool.Definition().Name == "Bash" {
-			base = tool
-			break
+func TestRunShellPublishesBackgroundOnlyWithAnOwner(t *testing.T) {
+	base := ownedTool(t, CoreTools(), "shell")
+	tools, cleanup, _ := RunToolSetWithTasks(t.Context(), RunToolOptions{Shell: "bash"})
+	defer cleanup()
+	for index, tool := range []Tool{base, ownedTool(t, tools, "shell")} {
+		schema := tool.Definition().Parameters
+		properties := schema["properties"].(map[string]any)
+		_, ok := properties["run_in_background"]
+		if ok != (index == 1) {
+			t.Fatalf("invalid background schema: %+v", schema)
+		}
+		if fields := schema["required"].([]string); len(fields) != 1 || fields[0] != "command" {
+			t.Fatalf("required fields=%v", fields)
 		}
 	}
-	before := base.Definition().Parameters["properties"].(map[string]any)["run_in_background"].(map[string]any)["description"]
-	tool := runBashTool{base: base}
-	if tool.Definition().Parameters["properties"].(map[string]any)["run_in_background"].(map[string]any)["description"] == before {
-		t.Fatal("owned Bash did not advertise background execution")
-	}
-	if base.Definition().Parameters["properties"].(map[string]any)["run_in_background"].(map[string]any)["description"] != before {
-		t.Fatal("owned Bash mutated shared base schema")
+	if _, err := base.Execute(t.Context(), t.TempDir(), json.RawMessage(`{"command":"echo hello","run_in_background":true}`)); err == nil {
+		t.Fatal("standalone tool accepted a detached command")
 	}
 }
 
-func TestBashRejectsMissingOrBlankDescription(t *testing.T) {
+func TestBackgroundShellSelectionIsPerTurn(t *testing.T) {
 	root := t.TempDir()
-	tools, cleanup, _ := RunToolSetWithTasks(t.Context())
-	defer cleanup()
-
-	for _, raw := range []string{
-		`{"command":"exit 0"}`,
-		`{"command":"exit 0","description":"  "}`,
-	} {
-		for _, tool := range []Tool{fileTool{name: "Bash"}, ownedTool(t, tools, "Bash")} {
-			_, err := tool.Execute(t.Context(), root, json.RawMessage(raw))
-			if err == nil || err.Error() != "description is required" {
-				t.Fatalf("Bash input %s with %T: got %v, want description is required", raw, tool, err)
-			}
+	firstFile := filepath.Join(root, "first.sh")
+	secondFile := filepath.Join(root, "second.sh")
+	for file, value := range map[string]string{firstFile: "old", secondFile: "new"} {
+		if err := os.WriteFile(file, []byte("export GCODE_TEST_TURN="+value+"\n"), 0600); err != nil {
+			t.Fatal(err)
 		}
+	}
+	environment := map[string]string{"GCODE_TEST_SESSION": "session"}
+	first, cleanup, owner := RunToolSetWithTasks(t.Context(), RunToolOptions{Shell: "bash", Env: environment, EnvFile: firstFile})
+	defer cleanup()
+	environment["GCODE_TEST_SESSION"] = "mutated"
+	original := ownedTool(t, first, "shell")
+	raw, _ := json.Marshal(map[string]any{"command": `while [[ ! -f complete ]]; do sleep 0.02; done; printf '%s:%s' "$GCODE_TEST_SESSION" "$GCODE_TEST_TURN"`, "run_in_background": true})
+	started, err := original.Execute(t.Context(), root, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := started.Data.(map[string]any)["backgroundTaskId"].(string)
+	second := owner.ToolsForShell("bash", secondFile)
+	third := owner.ToolsForShell("powershell", firstFile)
+	if _, pwsh := exec.LookPath("pwsh"); pwsh == nil || DefaultShell() == "powershell" {
+		out := executeOwned(t, ownedTool(t, third, "shell"), map[string]any{"command": `[Console]::Write("$env:GCODE_TEST_SESSION|$env:GCODE_SESSION_ENV_FILE|$env:GCODE_TEST_TURN")`})
+		if out.Text != "session||" {
+			t.Fatalf("PowerShell inherited Bash state: %q", out.Text)
+		}
+	}
+	for _, tc := range []struct {
+		tools []Tool
+		want  string
+	}{{first, "old"}, {second, "new"}, {owner.ToolsForShell("bash", ""), ""}} {
+		out := executeOwned(t, ownedTool(t, tc.tools, "shell"), map[string]any{"command": `printf '%s:%s' "$GCODE_TEST_SESSION" "$GCODE_TEST_TURN"`})
+		if out.Text != "session:"+tc.want {
+			t.Fatalf("turn expected %q, got %q", tc.want, out.Text)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "complete"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	result := executeOwned(t, ownedTool(t, third, "task_output"), map[string]any{"task_id": id, "timeout": 10})
+	task := result.Data.(map[string]any)["task"].(map[string]any)
+	if task["output"] != "session:old" || task["status"] != "completed" || len(owner.List()) != 1 {
+		t.Fatalf("previous task: %s", result.Text)
+	}
+}
+
+func TestShellRejectsLongForegroundSleep(t *testing.T) {
+	t.Setenv("GCODE_DISABLE_AUTO_BACKGROUND_TASKS", "")
+	for _, c := range []struct{ shell, command string }{
+		{"bash", "sleep 25"},
+		{"bash", " sleep 25.5 && echo ready"},
+		{"powershell", "Start-Sleep -Seconds 25; echo ready"},
+		{"powershell", "sleep -ms 25000"},
+	} {
+		tools, cleanup, _ := RunToolSetWithTasks(t.Context(), RunToolOptions{Shell: c.shell})
+		raw, _ := json.Marshal(map[string]string{"command": c.command})
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		_, err := ownedTool(t, tools, "shell").Execute(ctx, t.TempDir(), raw)
+		cancel()
+		cleanup()
+		if err == nil || !strings.Contains(err.Error(), "run_in_background") {
+			t.Fatalf("command %q: %v", c.command, err)
+		}
+	}
+	for _, command := range []string{"sleep 24.999", "printf 'sleep 25'", "echo started; sleep 30", "sleep $SECONDS"} {
+		if longForegroundSleep("bash", command) {
+			t.Fatalf("blocked %q", command)
+		}
+	}
+}
+
+func TestBackgroundCompletionPublishedOnce(t *testing.T) {
+	completed := make(chan contracts.BackgroundTask, 4)
+	tools, cleanup, owner := RunToolSetWithTasks(t.Context(), RunToolOptions{Shell: "bash", TaskCompleted: func(task contracts.BackgroundTask, _ string) { completed <- task }})
+	defer cleanup()
+	shell := ownedTool(t, tools, "shell")
+	executeOwned(t, shell, map[string]any{"command": "printf foreground"})
+	for _, c := range []struct {
+		command, status string
+		exit            int
+	}{
+		{"printf ready", "completed", 0},
+		{"exit 7", "failed", 7},
+	} {
+		out := executeOwned(t, shell, map[string]any{"command": c.command, "run_in_background": true})
+		id := out.Data.(map[string]any)["backgroundTaskId"].(string)
+		select {
+		case task := <-completed:
+			if task.ID != id || task.Status != c.status || task.ExitCode != c.exit || task.Title != c.command || task.FinishedAt.Before(task.StartedAt) {
+				t.Fatalf("unexpected completion: %+v; list=%+v", task, owner.List())
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("completion not delivered: %s", id)
+		}
+	}
+	cleanup()
+	if len(completed) != 0 {
+		t.Fatalf("duplicate notifications: %d", len(completed))
 	}
 }
 
 func TestBackgroundTaskRunsAndCanBeRetrieved(t *testing.T) {
-	tools, cleanup, _ := RunToolSetWithTasks(t.Context())
+	tools, cleanup, _ := RunToolSetWithTasks(t.Context(), RunToolOptions{Shell: "bash"})
 	defer cleanup()
-	out := executeOwned(t, ownedTool(t, tools, "Bash"), map[string]any{"description": "Run test command", "command": "sleep 0.1; printf 'background result'; printf 'warning' >&2", "run_in_background": true})
+	out := executeOwned(t, ownedTool(t, tools, "shell"), map[string]any{"description": "Run test command", "command": "sleep 0.1; printf 'background result'; printf 'warning' >&2", "run_in_background": true})
 	id := out.Data.(map[string]any)["backgroundTaskId"].(string)
-	result := executeOwned(t, ownedTool(t, tools, "TaskOutput"), map[string]any{"task_id": id, "block": true, "timeout": 10000})
+	result := executeOwned(t, ownedTool(t, tools, "task_output"), map[string]any{"task_id": id, "block": true, "timeout": 10})
 	data := result.Data.(map[string]any)
 	task := data["task"].(map[string]any)
 	if data["retrieval_status"] != "success" || task["status"] != "completed" || task["exit_code"] != 0 || !strings.Contains(task["output"].(string), "background result") {
 		t.Fatalf("bad task result: %s", result.Text)
 	}
-	output := ownedTool(t, tools, "TaskOutput")
+	output := ownedTool(t, tools, "task_output")
 	for range 64 {
 		polled := executeOwned(t, output, map[string]any{"task_id": id, "timeout": 0})
 		if polled.Data.(map[string]any)["retrieval_status"] != "success" {
@@ -97,14 +185,15 @@ func TestBackgroundTaskRunsAndCanBeRetrieved(t *testing.T) {
 	}
 }
 
-func TestBashAutomaticallyContinuesAfterForegroundTimeout(t *testing.T) {
+func TestShellAutomaticallyContinuesAfterForegroundTimeout(t *testing.T) {
 	t.Setenv("GCODE_DISABLE_AUTO_BACKGROUND_TASKS", "")
 	root := t.TempDir()
-	tools, cleanup, tasks := RunToolSetWithTasks(t.Context())
+	completed := make(chan contracts.BackgroundTask, 1)
+	tools, cleanup, tasks := RunToolSetWithTasks(t.Context(), RunToolOptions{Shell: "bash", TaskCompleted: func(task contracts.BackgroundTask, _ string) { completed <- task }})
 	defer cleanup()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	out, err := ownedTool(t, tools, "Bash").Execute(ctx, root, json.RawMessage(`{"description":"Wait for a file","command":"printf 'before '; while [[ ! -f release ]]; do sleep 0.05; done; printf after","timeout":50}`))
+	out, err := ownedTool(t, tools, "shell").Execute(ctx, root, json.RawMessage(`{"description":"Wait for a file","command":"printf 'before '; while [[ ! -f release ]]; do sleep 0.05; done; printf after","timeout":0.05}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,18 +205,27 @@ func TestBashAutomaticallyContinuesAfterForegroundTimeout(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "release"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	result := executeOwned(t, ownedTool(t, tools, "TaskOutput"), map[string]any{"task_id": id, "timeout": 10000})
+	result := executeOwned(t, ownedTool(t, tools, "task_output"), map[string]any{"task_id": id, "timeout": 10})
 	task := result.Data.(map[string]any)["task"].(map[string]any)
 	if task["status"] != "completed" || task["output"] != "before after" {
 		t.Fatalf("unexpected task result: %s", result.Text)
 	}
+	cleanup()
+	select {
+	case event := <-completed:
+		if event.ID != id || event.Status != "completed" || event.Title != "Wait for a file" {
+			t.Fatalf("event=%+v", event)
+		}
+	default:
+		t.Fatal("promoted command did not notify on completion")
+	}
 }
 
-func TestBashForegroundTimeoutWithAutomaticBackgroundDisabled(t *testing.T) {
+func TestShellForegroundTimeoutWithAutomaticBackgroundDisabled(t *testing.T) {
 	t.Setenv("GCODE_DISABLE_AUTO_BACKGROUND_TASKS", "1")
-	tools, cleanup, tasks := RunToolSetWithTasks(t.Context())
+	tools, cleanup, tasks := RunToolSetWithTasks(t.Context(), RunToolOptions{Shell: "bash"})
 	defer cleanup()
-	_, err := ownedTool(t, tools, "Bash").Execute(t.Context(), t.TempDir(), json.RawMessage(`{"description":"Wait","command":"sleep 30","timeout":50}`))
+	_, err := ownedTool(t, tools, "shell").Execute(t.Context(), t.TempDir(), json.RawMessage(`{"description":"Wait","command":"sleep 30","timeout":0.05}`))
 	if !errors.Is(err, context.DeadlineExceeded) || len(tasks.List()) != 0 {
 		t.Fatalf("expected a foreground timeout with no background task, got %v", err)
 	}
@@ -136,19 +234,19 @@ func TestBashForegroundTimeoutWithAutomaticBackgroundDisabled(t *testing.T) {
 func TestBackgroundTaskPreservesCompleteOutputBeyondMemoryLimit(t *testing.T) {
 	directory := t.TempDir()
 	path := filepath.Join(directory, "background-output.txt")
-	tools, cleanup, _ := RunToolSetWithTasks(t.Context(), RunToolOptions{
+	tools, cleanup, _ := RunToolSetWithTasks(t.Context(), RunToolOptions{Shell: "bash",
 		OpenOutput: func() (io.WriteCloser, string, error) {
 			file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 			return file, path, err
 		},
 	})
 	defer cleanup()
-	started := executeOwned(t, ownedTool(t, tools, "Bash"), map[string]any{
+	started := executeOwned(t, ownedTool(t, tools, "shell"), map[string]any{
 		"description": "Run test command", "command": `for ((i=0;i<12000;i++)); do printf '0123456789\n'; done; printf 'TAIL-END'`, "run_in_background": true,
 	})
 	id := started.Data.(map[string]any)["backgroundTaskId"].(string)
-	raw, _ := json.Marshal(map[string]any{"task_id": id, "block": true, "timeout": 30000})
-	result, err := ownedTool(t, tools, "TaskOutput").Execute(t.Context(), directory, raw)
+	raw, _ := json.Marshal(map[string]any{"task_id": id, "block": true, "timeout": 30})
+	result, err := ownedTool(t, tools, "task_output").Execute(t.Context(), directory, raw)
 	if err != nil || result.OutputFile != path {
 		t.Fatalf("background output did not retain its durable file: %v %+v", err, result)
 	}
@@ -159,9 +257,9 @@ func TestBackgroundTaskPreservesCompleteOutputBeyondMemoryLimit(t *testing.T) {
 }
 
 func TestBackgroundOwnerAdmitsNewWorkAfterCompletedHistoryFills(t *testing.T) {
-	tools, cleanup, _ := RunToolSetWithTasks(t.Context())
+	tools, cleanup, _ := RunToolSetWithTasks(t.Context(), RunToolOptions{Shell: "bash"})
 	defer cleanup()
-	bash, output := ownedTool(t, tools, "Bash"), ownedTool(t, tools, "TaskOutput")
+	bash, output := ownedTool(t, tools, "shell"), ownedTool(t, tools, "task_output")
 	running := executeOwned(t, bash, map[string]any{"description": "Run test command", "command": "sleep 120", "run_in_background": true})
 	runningID := running.Data.(map[string]any)["backgroundTaskId"].(string)
 	first, last := "", ""
@@ -171,7 +269,7 @@ func TestBackgroundOwnerAdmitsNewWorkAfterCompletedHistoryFills(t *testing.T) {
 		if first == "" {
 			first = last
 		}
-		result := executeOwned(t, output, map[string]any{"task_id": last, "timeout": 10000})
+		result := executeOwned(t, output, map[string]any{"task_id": last, "timeout": 10})
 		if result.Data.(map[string]any)["task"].(map[string]any)["status"] != "completed" {
 			t.Fatalf("task did not complete: %s", result.Text)
 		}
@@ -188,7 +286,7 @@ func TestBackgroundOwnerAdmitsNewWorkAfterCompletedHistoryFills(t *testing.T) {
 	if _, err := output.Execute(context.Background(), "", raw); err == nil || !strings.Contains(err.Error(), "expired") {
 		t.Fatalf("old result did not expire explicitly: %v", err)
 	}
-	owner := bash.(runBashTool).owner
+	owner := bash.(shellTool).owner
 	owner.mu.Lock()
 	defer owner.mu.Unlock()
 	if len(owner.tasks) != maxCompletedBackgroundTasks+1 || owner.active != 1 {
@@ -197,14 +295,14 @@ func TestBackgroundOwnerAdmitsNewWorkAfterCompletedHistoryFills(t *testing.T) {
 }
 
 func TestBackgroundTasksAreScopedAndCleanupStopsOnlyOwnedProcess(t *testing.T) {
-	tools, cleanup, _ := RunToolSetWithTasks(t.Context())
+	tools, cleanup, _ := RunToolSetWithTasks(t.Context(), RunToolOptions{Shell: "bash"})
 	defer cleanup()
-	other, otherCleanup, _ := RunToolSetWithTasks(t.Context())
+	other, otherCleanup, _ := RunToolSetWithTasks(t.Context(), RunToolOptions{Shell: "bash"})
 	defer otherCleanup()
-	started := executeOwned(t, ownedTool(t, tools, "Bash"), map[string]any{"description": "Run test command", "command": "printf started; sleep 30", "run_in_background": true})
+	started := executeOwned(t, ownedTool(t, tools, "shell"), map[string]any{"description": "Run test command", "command": "printf started; sleep 30", "run_in_background": true})
 	id := started.Data.(map[string]any)["backgroundTaskId"].(string)
 	raw, _ := json.Marshal(map[string]any{"task_id": id})
-	if _, err := ownedTool(t, other, "TaskStop").Execute(context.Background(), "", raw); err == nil {
+	if _, err := ownedTool(t, other, "task_stop").Execute(context.Background(), "", raw); err == nil {
 		t.Fatal("another run could stop this task")
 	}
 	begin := time.Now()
@@ -213,31 +311,31 @@ func TestBackgroundTasksAreScopedAndCleanupStopsOnlyOwnedProcess(t *testing.T) {
 	if time.Since(begin) > 5*time.Second {
 		t.Fatal("cleanup failed to join owned process")
 	}
-	result := executeOwned(t, ownedTool(t, tools, "TaskOutput"), map[string]any{"task_id": id, "block": false})
+	result := executeOwned(t, ownedTool(t, tools, "task_output"), map[string]any{"task_id": id, "block": false})
 	if result.Data.(map[string]any)["task"].(map[string]any)["status"] != "killed" {
 		t.Fatalf("cleanup task status: %s", result.Text)
 	}
 	raw, _ = json.Marshal(map[string]any{"description": "Run test command", "command": "printf invalid", "run_in_background": true})
-	if _, err := ownedTool(t, tools, "Bash").Execute(context.Background(), "", raw); err == nil {
+	if _, err := ownedTool(t, tools, "shell").Execute(context.Background(), "", raw); err == nil {
 		t.Fatal("closed owner accepted task")
 	}
 }
 
 func TestBackgroundTaskStopAndNonblockingOutput(t *testing.T) {
-	tools, cleanup, _ := RunToolSetWithTasks(t.Context())
+	tools, cleanup, _ := RunToolSetWithTasks(t.Context(), RunToolOptions{Shell: "bash"})
 	defer cleanup()
-	started := executeOwned(t, ownedTool(t, tools, "Bash"), map[string]any{"description": "Run test command", "command": "sleep 30", "run_in_background": true})
+	started := executeOwned(t, ownedTool(t, tools, "shell"), map[string]any{"description": "Run test command", "command": "sleep 30", "run_in_background": true})
 	id := started.Data.(map[string]any)["backgroundTaskId"].(string)
-	out := executeOwned(t, ownedTool(t, tools, "TaskOutput"), map[string]any{"task_id": id, "block": false})
+	out := executeOwned(t, ownedTool(t, tools, "task_output"), map[string]any{"task_id": id, "block": false})
 	if out.Data.(map[string]any)["retrieval_status"] != "not_ready" {
 		t.Fatalf("nonblocking output: %s", out.Text)
 	}
-	waited := executeOwned(t, ownedTool(t, tools, "TaskOutput"), map[string]any{"task_id": id, "block": true, "timeout": 10})
+	waited := executeOwned(t, ownedTool(t, tools, "task_output"), map[string]any{"task_id": id, "block": true, "timeout": 1})
 	if waited.Data.(map[string]any)["retrieval_status"] != "timeout" {
 		t.Fatalf("bounded wait: %s", waited.Text)
 	}
-	executeOwned(t, ownedTool(t, tools, "TaskStop"), map[string]any{"task_id": id})
-	out = executeOwned(t, ownedTool(t, tools, "TaskOutput"), map[string]any{"task_id": id})
+	executeOwned(t, ownedTool(t, tools, "task_stop"), map[string]any{"task_id": id})
+	out = executeOwned(t, ownedTool(t, tools, "task_output"), map[string]any{"task_id": id})
 	if out.Data.(map[string]any)["task"].(map[string]any)["status"] != "killed" {
 		t.Fatalf("stop did not finish: %s", out.Text)
 	}
@@ -246,20 +344,20 @@ func TestBackgroundTaskStopAndNonblockingOutput(t *testing.T) {
 func TestBackgroundTaskOwnerCancellationDoesNotAffectAnotherOwner(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	tools, cleanup, _ := RunToolSetWithTasks(ctx)
+	tools, cleanup, _ := RunToolSetWithTasks(ctx, RunToolOptions{Shell: "bash"})
 	defer cleanup()
-	other, otherCleanup, _ := RunToolSetWithTasks(t.Context())
+	other, otherCleanup, _ := RunToolSetWithTasks(t.Context(), RunToolOptions{Shell: "bash"})
 	defer otherCleanup()
-	first := executeOwned(t, ownedTool(t, tools, "Bash"), map[string]any{"description": "Run test command", "command": "sleep 30", "run_in_background": true})
-	second := executeOwned(t, ownedTool(t, other, "Bash"), map[string]any{"description": "Run test command", "command": "sleep 0.2; printf alive", "run_in_background": true})
+	first := executeOwned(t, ownedTool(t, tools, "shell"), map[string]any{"description": "Run test command", "command": "sleep 30", "run_in_background": true})
+	second := executeOwned(t, ownedTool(t, other, "shell"), map[string]any{"description": "Run test command", "command": "sleep 0.2; printf alive", "run_in_background": true})
 	cancel()
 	id := first.Data.(map[string]any)["backgroundTaskId"].(string)
-	out := executeOwned(t, ownedTool(t, tools, "TaskOutput"), map[string]any{"task_id": id, "timeout": 10000})
+	out := executeOwned(t, ownedTool(t, tools, "task_output"), map[string]any{"task_id": id, "timeout": 10})
 	if out.Data.(map[string]any)["task"].(map[string]any)["status"] != "killed" {
 		t.Fatalf("owner cancellation: %s", out.Text)
 	}
 	id = second.Data.(map[string]any)["backgroundTaskId"].(string)
-	out = executeOwned(t, ownedTool(t, other, "TaskOutput"), map[string]any{"task_id": id, "timeout": 10000})
+	out = executeOwned(t, ownedTool(t, other, "task_output"), map[string]any{"task_id": id, "timeout": 10})
 	if out.Data.(map[string]any)["task"].(map[string]any)["status"] != "completed" {
 		t.Fatalf("other owner stopped: %s", out.Text)
 	}
@@ -290,12 +388,12 @@ func TestRunShellKeepsEnvironmentLocalAndUsesExplicitShell(t *testing.T) {
 func TestRunToolsSourceOnlyManagedSessionEnvFile(t *testing.T) {
 	root := t.TempDir()
 	envFile := filepath.Join(root, "session env.sh")
-	if err := os.WriteFile(envFile, []byte("export GCODE_PLUGIN_SESSION_VALUE='session value'\n"), 0600); err != nil {
+	if err := os.WriteFile(envFile, []byte("export GCODE_TEST_SESSION_VALUE='session value'\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	tools, cleanup, _ := RunToolSetWithTasks(t.Context(), RunToolOptions{EnvFile: envFile, Env: map[string]string{"GCODE_PLUGIN_ARGUMENT": "argument"}})
+	tools, cleanup, _ := RunToolSetWithTasks(t.Context(), RunToolOptions{Shell: "bash", EnvFile: envFile, Env: map[string]string{"GCODE_TEST_ARGUMENT": "argument"}})
 	defer cleanup()
-	out := executeOwned(t, ownedTool(t, tools, "Bash"), map[string]any{"description": "Run test command", "command": `printf '%s|%s' "$GCODE_PLUGIN_SESSION_VALUE" "$GCODE_PLUGIN_ARGUMENT"`})
+	out := executeOwned(t, ownedTool(t, tools, "shell"), map[string]any{"description": "Run test command", "command": `printf '%s|%s' "$GCODE_TEST_SESSION_VALUE" "$GCODE_TEST_ARGUMENT"`})
 	if out.Text != "session value|argument" {
 		t.Fatalf("session environment: %s", out.Text)
 	}

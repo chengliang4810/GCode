@@ -17,7 +17,6 @@ type SubagentProfileSource string
 const (
 	SubagentProfileSourceBuiltin  SubagentProfileSource = "builtin"
 	SubagentProfileSourceSettings SubagentProfileSource = "settings"
-	SubagentProfileSourcePlugin   SubagentProfileSource = "plugin"
 	SubagentProfileSourceGlobal   SubagentProfileSource = "global"
 	SubagentProfileSourceProject  SubagentProfileSource = "project"
 )
@@ -73,7 +72,6 @@ type SubagentProfile struct {
 	DisallowedTools         []string              `json:"disallowedTools,omitempty"`
 	Skills                  []string              `json:"skills,omitempty"`
 	SkipProjectInstructions bool                  `json:"skipProjectInstructions"`
-	PluginComponentID       string                `json:"pluginComponentId,omitempty"`
 }
 
 func CloneSubagentProfiles(profiles []SubagentProfile) []SubagentProfile {
@@ -178,7 +176,7 @@ func SubagentModelDeclaration(modelName, effort string) (*ModelSelection, error)
 
 // MergeSubagentProfiles applies later catalog entries while preserving the
 // ownership boundary between a file body and a Settings model override.
-// Built-ins, plugins and file sources replace one another in discovery order;
+// Built-ins and file sources replace one another in discovery order;
 // Settings overlays a file profile's execution selection only.
 func MergeSubagentProfiles(base, overlays []SubagentProfile) []SubagentProfile {
 	result := CloneSubagentProfiles(base)
@@ -199,7 +197,7 @@ func MergeSubagentProfiles(base, overlays []SubagentProfile) []SubagentProfile {
 
 // IsFileSubagentProfile reports whether the profile body belongs to Markdown.
 func IsFileSubagentProfile(profile SubagentProfile) bool {
-	return profile.Source == SubagentProfileSourcePlugin || profile.Source == SubagentProfileSourceGlobal ||
+	return profile.Source == SubagentProfileSourceGlobal ||
 		profile.Source == SubagentProfileSourceProject || profile.ModelSource == SubagentModelSourceFile ||
 		profile.SourcePath != ""
 }

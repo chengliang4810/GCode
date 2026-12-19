@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -10,7 +11,8 @@ import (
 // row's height: the tooltip content lives inside the tip and attaches to
 // the row's end, never floating elsewhere in the window.
 func TestSidebarHoverCardBesideItsRow(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	a.state.Sessions[0].Branch = "feature/topic"
 	tt := ui.NewTester(a.View, 1320, 880)
 	hover := func(rowLabel, cardLine string) {
 		t.Helper()
@@ -33,19 +35,21 @@ func TestSidebarHoverCardBesideItsRow(t *testing.T) {
 			t.Errorf("%s card line at y=%g is not at the row's height y=%g", rowLabel, line.Y, row.Y)
 		}
 	}
-	hover("Add deployment status", "fieldnotes/add-deployment-status")
+	hover(a.state.Sessions[0].Title, "feature/topic")
 	// Project rows share the card; hover one away from the first hover.
 	tt.MoveTo(ui.Point{X: 660, Y: 60})
 	tt.Advance(500_000_000)
-	hover("Fieldnotes", "~/projects/fieldnotes")
+	hover(a.state.Projects[0].Name, a.state.Projects[0].Path)
 }
 
 // The row's own content reads on the row's vertical center line, not low
 // under the top padding.
 func TestSidebarRowContentVerticallyCentered(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	a.state.Sessions[0].Branch = "feature/topic"
+	a.state.Sessions[0].UpdatedAt = a.now().Add(-35 * time.Minute)
 	tt := ui.NewTester(a.View, 1320, 880)
-	row, ok := tt.Find("Fix authentication redirects")
+	row, ok := tt.Find(a.state.Sessions[0].Title)
 	if !ok {
 		t.Fatal("row not found")
 	}

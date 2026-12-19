@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"gcode/internal/contracts"
+	"gcode/internal/resources"
 	"gcode/internal/storage"
 )
 
@@ -76,3 +77,5 @@ func (e *Engine) WriteGlobalInstructions(ctx context.Context, text string) error
 	defer root.Close()
 	return storage.WriteBytesRoot(root, "AGENTS.md", []byte(text))
 }
+
+func loadInstructions(root, cwd string) string { return resources.Instructions(root, cwd) }

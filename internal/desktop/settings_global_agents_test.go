@@ -10,7 +10,7 @@ import (
 )
 
 func TestGlobalAgentSettingsWithRealCore(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
+	app, core := settingsTestApp(t)
 	app.section = "Subagents"
 	dir := filepath.Join(app.state.Runtime.ConfigDirectory, "agents")
 	if err := os.MkdirAll(dir, 0700); err != nil {

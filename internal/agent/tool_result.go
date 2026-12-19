@@ -12,8 +12,6 @@ import (
 	"gcode/internal/model"
 )
 
-const toolResultInlineChars = 32_000
-
 func resultHash(text string) string {
 	sum := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(sum[:])
@@ -26,11 +24,11 @@ func imageHash(image model.Image) string {
 // Decisions are made only for the new result. Searching the current context,
 // rather than an ever-growing read cache, makes dedup safe after compact/resume.
 func prepareToolResult(ctx context.Context, store func(context.Context, string) (string, error), history []model.Message, call model.Call, message model.Message) (model.Message, error) {
-	if !message.IsError && call.Name == "Read" && len(message.Images) == 0 {
+	if !message.IsError && call.Name == "read" && message.OutputFile == "" && len(message.Images) == 0 {
 		key := resultHash(message.Text)
 		for _, prior := range history {
 			if prior.Role == "tool" && !prior.IsError && prior.ContentHash == key {
-				message.Text = "Identical Read content is still available in tool result " + prior.CallID + "."
+				message.Text = "Identical read content is still available in tool result " + prior.CallID + "."
 				if prior.OutputFile != "" {
 					message.Text += "\nFull output: " + prior.OutputFile
 				}
@@ -40,7 +38,14 @@ func prepareToolResult(ctx context.Context, store func(context.Context, string) 
 		message.ContentHash = key
 	}
 	message = deduplicateImages(history, message)
+	if message.OutputFile != "" && (call.Name == "read" || call.Name == "shell") {
+		return labelToolOutput(message)
+	}
 	return PrepareOutput(ctx, store, message)
+}
+
+func toolTextTooLarge(text string) bool {
+	return len(text) > maxToolBytes || strings.Count(strings.TrimSuffix(text, "\n"), "\n") >= maxToolLines
 }
 
 // PrepareOutput preserves large text before replacing it with a bounded preview.
@@ -50,31 +55,76 @@ func PrepareOutput(
 	store func(context.Context, string) (string, error),
 	message model.Message,
 ) (model.Message, error) {
-	if message.OutputFile == "" && (store == nil || utf8.RuneCountInString(message.Text) <= toolResultInlineChars) {
+	large := toolTextTooLarge(message.Text)
+	if !large && message.OutputFile == "" {
 		return message, nil
 	}
-	path := message.OutputFile
-	if path == "" {
-		var err error
-		path, err = store(ctx, message.Text)
+	if message.OutputFile == "" && store != nil {
+		path, err := store(ctx, message.Text)
 		if err != nil {
 			return message, fmt.Errorf("preserve full output: %w", err)
 		}
+		if strings.TrimSpace(path) == "" {
+			return message, errors.New("output storage returned an empty path")
+		}
+		message.OutputFile = path
 	}
-	if strings.TrimSpace(path) == "" {
+	if large {
+		message.Text = toolOutputPreview(message.Text)
+	}
+	if message.OutputFile == "" {
+		return message, nil
+	}
+	return labelToolOutput(message)
+}
+
+func labelToolOutput(message model.Message) (model.Message, error) {
+	if strings.TrimSpace(message.OutputFile) == "" {
 		return message, errors.New("output storage returned an empty path")
 	}
-	runes := []rune(message.Text)
-	message.OutputFile = path
-	head := string(runes[:min(1536, len(runes))])
-	tail := ""
-	if len(runes) > 2048 {
-		tail = "\n\n…\n\n" + string(runes[len(runes)-512:])
+	prefix := "Complete output saved to: " + message.OutputFile + "\n"
+	if !strings.HasPrefix(message.Text, prefix) {
+		message.Text = prefix + "This is an incomplete preview. Read with offset/limit via the read tool.\n\n" + message.Text
 	}
-	message.Text = fmt.Sprintf(
-		"Complete output saved to: %s\nThis is an incomplete preview; the file contains the full output. "+
-			"Use Read with offset/limit, or a bounded file-processing command for very large files, "+
-			"to inspect the complete result before relying on omitted details.\n\nPreview:\n%s%s",
-		path, head, tail)
 	return message, nil
+}
+
+func toolOutputPreview(text string) string {
+	const marker = "\n…\n"
+	const halfBytes = (maxToolBytes - len(marker)) / 2
+	const halfLines = (maxToolLines - 1) / 2
+	head, tail := 0, len(text)
+	for range halfLines {
+		end := lineEnd(text, head)
+		if end > halfBytes {
+			break
+		}
+		head = end
+		if head == len(text) {
+			break
+		}
+	}
+	for range halfLines {
+		start := strings.LastIndexByte(text[:tail-1], '\n') + 1
+		if len(text)-start > halfBytes {
+			break
+		}
+		tail = start
+		if tail == 0 {
+			break
+		}
+	}
+	if head == 0 {
+		head = min(halfBytes, len(text))
+		for head > 0 && head < len(text) && !utf8.RuneStart(text[head]) {
+			head--
+		}
+	}
+	if tail == len(text) {
+		tail = max(0, len(text)-halfBytes)
+		for tail < len(text) && !utf8.RuneStart(text[tail]) {
+			tail++
+		}
+	}
+	return strings.TrimSuffix(text[:head], "\n") + marker + text[tail:]
 }

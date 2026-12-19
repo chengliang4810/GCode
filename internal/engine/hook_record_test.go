@@ -18,15 +18,15 @@ func TestHookExecutionRecordPreservesDiagnosticsForEveryEventAndHandler(t *testi
 				}
 				t.Run(kind, func(t *testing.T) {
 					execution := agent.HookExecution{
-						Rule:  contracts.HookRule{ID: "rule", Name: "Plugin hook", PluginID: "plugin@market", Type: kind},
+						Rule:  contracts.HookRule{ID: "rule", Name: "Skill hook", Type: kind},
 						Input: agent.HookInput{Event: event}, Output: `{"raw":"secret"}`, Stderr: "diagnostic secret",
 						Result: agent.HookResult{SystemMessage: "visible notice"}, ExitCodeKnown: kind == "command",
 					}
 					record := hookExecutionRecord(execution, func(text string) string {
 						return strings.ReplaceAll(text, "secret", "[REDACTED]")
 					})
-					if record.Event != event || record.Name != "Plugin hook" || record.RuleID != "rule" ||
-						record.PluginID != "plugin@market" || record.Status != "completed" ||
+					if record.Event != event || record.Name != "Skill hook" || record.RuleID != "rule" ||
+						record.Status != "completed" ||
 						!strings.Contains(record.Details, "visible notice") || !strings.Contains(record.Details, `{"raw":"[REDACTED]"}`) ||
 						!strings.Contains(record.Details, "diagnostic [REDACTED]") || strings.Contains(record.Details, "secret") {
 						t.Fatalf("lost hook identity or diagnostics: %+v", record)

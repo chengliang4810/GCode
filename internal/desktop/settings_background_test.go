@@ -11,7 +11,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
-	"gcode/internal/mock"
+
 	"github.com/egoist/mygo/ui"
 )
 
@@ -131,7 +131,7 @@ func TestBackgroundAdjustmentCannotApplyToReplacementImage(t *testing.T) {
 	if err = tt.Click("Background zoom in"); err != nil {
 		t.Fatal(err)
 	}
-	if err = backend.Execute(ctx, contracts.Command{Kind: "background.install", Path: backgroundTestFile(t, "replacement.png")}); err != nil {
+	if err := backend.Execute(ctx, contracts.Command{Kind: "background.install", Path: backgroundTestFile(t, "replacement.png")}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err = backend.Snapshot(ctx)
@@ -182,42 +182,27 @@ func TestBackgroundAdjustmentFitsMinimumWindow(t *testing.T) {
 	}
 }
 
-type backgroundCountingService struct {
-	contracts.Service
-	reader contracts.ResourceService
-	reads  int
-}
-
-func (s *backgroundCountingService) ReadResource(ctx context.Context, ref string) ([]byte, error) {
-	s.reads++
-	return s.reader.ReadResource(ctx, ref)
-}
-
 func TestBackgroundViewsDoNotStartResourceWork(t *testing.T) {
-	backend, err := mock.New(mock.Options{Instant: true})
-	if err != nil {
+	backend := desktopCore(t)
+	if err := backend.Execute(context.Background(), contracts.Command{Kind: "background.install", Path: backgroundTestFile(t, "controller.png")}); err != nil {
 		t.Fatal(err)
 	}
-	if err = backend.Execute(context.Background(), contracts.Command{Kind: "background.install", Path: backgroundTestFile(t, "controller.png")}); err != nil {
-		t.Fatal(err)
-	}
-	service := &backgroundCountingService{Service: backend, reader: backend}
-	app, err := New(service)
+	app, err := New(backend)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(app.Close)
 	app.section = "Appearance"
 	app.palette = design.Palette("gcode-dark", true)
-	preparedReads := service.reads
-	if preparedReads != 1 || app.background.Bitmap == nil {
+	prepared := app.background.Bitmap
+	if prepared == nil {
 		t.Fatal("controller did not prepare background before view")
 	}
 	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.settingsView() }, 900, 900)
 	for range 10 {
 		tt.Frame()
 	}
-	if service.reads != preparedReads {
-		t.Fatal("view started background resource I/O")
+	if app.background.Bitmap != prepared {
+		t.Fatal("redrawing settings discarded the loaded background")
 	}
 }

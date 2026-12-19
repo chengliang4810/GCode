@@ -31,11 +31,10 @@ import (
 // TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 // TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type App struct {
+	queueEditor                                        queuedMessageEditor
 	transcriptStreamUpdates                            *ui.Signal[uint64]
 	usageRevision                                      *ui.Signal[uint64]
 	captionState                                       *ui.Signal[captionWindowState]
-	themeLibraryEntries                                *ui.Signal[[]contracts.ThemeLibraryEntry]
-	themeImportPreview                                 *ui.Signal[*contracts.ThemeImportPreview]
 	automationUI                                       automationPageState
 	sessionInfoProjection                              sessionInfoProjection
 	sessionInfoChanged                                 *ui.Signal[uint64]
@@ -67,8 +66,6 @@ type App struct {
 	providerImport                                     providerImportState
 	providerExport                                     providerExportState
 	chooseProviderImportPath, chooseProviderExportPath func() (string, error)
-	cloudPage                                          cloudSettingsPageState
-	cloudPageRevision                                  *ui.Signal[uint64]
 	agentsDraft                                        string
 	agentsSaved                                        string
 	agentsLoading                                      *ui.Signal[bool]
@@ -89,6 +86,7 @@ type App struct {
 	sideComposers       map[string]*sideComposerState
 	questionForms       map[string]*questionFormState
 	todoPanels          map[string]*todoPanelState
+	sessionTree         sessionTreeDialogState
 	goalEditors         map[string]*goalEditorState
 	messageEditor       messageEditorState
 	goalActions         map[string]bool
@@ -439,7 +437,6 @@ func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 	a.workspace.OnSessionVisible = func(string) { a.refreshSessionSubscription() }
 	a.workspace.OnSessionHidden = func(string) { a.refreshSessionSubscription() }
 	a.workspace.RenderSession = a.sideTranscript
-	a.workspace.RenderGoal = a.goalEditorView
 	a.workspace.RenderBackgroundTasks = a.backgroundTaskDirectoryView
 	a.workspace.RenderSessionAgents = a.sessionAgentDirectoryView
 	a.workspace.RenderBackgroundTask = a.backgroundTaskDetailView
@@ -514,7 +511,6 @@ func (a *App) AttachDeviceView(win *mygo.Window) {
 	a.workspace.OnSessionVisible = func(string) { a.refreshSessionSubscription() }
 	a.workspace.OnSessionHidden = func(string) { a.refreshSessionSubscription() }
 	a.workspace.RenderSession = a.sideTranscript
-	a.workspace.RenderGoal = a.goalEditorView
 	a.workspace.RenderBackgroundTasks = a.backgroundTaskDirectoryView
 	a.workspace.RenderSessionAgents = a.sessionAgentDirectoryView
 	a.workspace.RenderBackgroundTask = a.backgroundTaskDetailView
@@ -729,7 +725,6 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		}
 		languageChanged := a.state.Settings.General.Language != s.Settings.General.Language
 		appearanceChanged := a.state.Settings.Appearance != s.Settings.Appearance
-		a.projectFooterAccountSwitches(&s)
 		a.notifications.Observe(s, a.notificationWindowFocused())
 		filesChanged := !slices.Equal(a.state.Files, s.Files)
 		automationsChanged := a.automationUI.pageRevision != nil &&
@@ -737,32 +732,13 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		if metricsAuthoritative {
 			a.adoptSnapshotConversationMetrics(&s)
 		}
-		skillList := a.capabilityUI.skillListUpdates
-		skillsChanged := skillList != nil && (!reflect.DeepEqual(a.state.UserResources.Skills, s.UserResources.Skills) ||
-			!reflect.DeepEqual(a.state.UserResources.GlobalSkills, s.UserResources.GlobalSkills) ||
-			!reflect.DeepEqual(a.state.Plugins, s.Plugins))
+
 		catalogChanged := a.state.ModelCatalog.State != s.ModelCatalog.State
-		pluginsChanged := a.capabilityUI.plugins.catalogRevision != nil && !reflect.DeepEqual(a.state.Plugins, s.Plugins)
 		providersChanged := a.modelsUI.providerRevision != nil && !reflect.DeepEqual(a.state.CustomProviders, s.CustomProviders)
-		loginUpdates := a.integrationUI.loginRevision
-		loginChanged := loginUpdates != nil && !reflect.DeepEqual(a.state.Integrations.Login, s.Integrations.Login)
-		integrationChanged := a.integrationUI.pageRevision != nil &&
-			(!reflect.DeepEqual(a.state.Integrations, s.Integrations) || !reflect.DeepEqual(a.state.Devices, s.Devices) ||
-				!reflect.DeepEqual(a.state.Providers, s.Providers) || a.state.User.SignedIn != s.User.SignedIn)
-		cloudChanged := a.cloudPageRevision != nil && (a.state.User.SignedIn != s.User.SignedIn ||
-			!reflect.DeepEqual(a.state.Integrations.Cloud, s.Integrations.Cloud))
+		integrationChanged := !reflect.DeepEqual(a.state.Devices, s.Devices)
 		a.state = s
 		// A deleted project takes its layout with it (section 9).
 		a.prunePaneLayouts(s.Projects)
-		if pluginsChanged {
-			plugins := &a.capabilityUI.plugins
-			if plugins.detailsID != "" && !slices.ContainsFunc(s.Plugins.Catalog, func(item contracts.PluginCatalogItem) bool {
-				return item.ID == plugins.detailsID
-			}) {
-				plugins.showDetails("")
-			}
-			plugins.refreshCatalog()
-		}
 		if integrationChanged {
 			a.integrationUI.refreshPage()
 		}
@@ -770,30 +746,14 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 			a.reconcileProviderSelection()
 			a.modelsUI.refreshProviders()
 		}
-		if cloudChanged {
-			a.refreshCloudPage()
-		}
 		a.syncComposerSendPreference()
 		if automationsChanged {
 			a.automationUI.refreshPage()
 		}
-		if loginChanged {
-			loginUpdates.Set(loginUpdates.Peek() + 1)
-		}
 		if catalogChanged && a.modelsUI.metadataRevision != nil {
 			a.modelsUI.refreshMetadata()
 		}
-		if skillsChanged {
-			skillList.Set(skillList.Peek() + 1)
-		}
 		a.refreshUsageView()
-		if a.themeLibraryEntries != nil {
-			a.themeLibraryEntries.Set(s.ThemeLibrary)
-		}
-		if a.themeImportPreview != nil {
-			a.themeImportPreview.Set(s.ThemeImport)
-		}
-		a.applySkillImportPreview(s.SkillImportPreview)
 		a.syncMenuBar()
 		a.sessionInfoProjection = sessionInfoProjection{}
 		if filesChanged {
@@ -803,7 +763,6 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		a.refreshVisibleAppUsage()
 		a.restoreModelSelection()
 		a.syncModelFetchDialog()
-		a.syncPluginSourceOperation()
 		mediaRefs := append(a.visibleMediaRefs(s), attachmentMediaRefs(a.attachments)...)
 		a.reconcileMediaRefs(mediaRefs)
 		a.prefetchMedia(mediaRefs)
@@ -865,9 +824,7 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		a.pruneSessionUIState()
 		// A failure the user can already see has nothing left to announce.
 		a.acknowledgeVisibleFailures()
-		if a.cloudPage.active {
-			a.syncCloudSettingsPage()
-		}
+
 	}
 }
 
@@ -968,11 +925,7 @@ func (a *App) applyEvent(event contracts.Event) {
 				}
 				// Text is the only changed field; nested payloads stay immutable.
 				messages[i].Blocks = slices.Clone(messages[i].Blocks)
-				index := slices.IndexFunc(messages[i].Blocks, func(b contracts.Block) bool { return b.Kind == event.BlockKind })
-				if index < 0 {
-					messages[i].Blocks = append(messages[i].Blocks, contracts.Block{ID: event.MessageID + "-" + event.BlockKind, Kind: event.BlockKind})
-					index = len(messages[i].Blocks) - 1
-				}
+				block := messages[i].StreamBlock(event.BlockKind, event.DeltaAt)
 				if a.streamText == nil {
 					a.streamText = make(map[string]*transcriptStreamText)
 				}
@@ -985,7 +938,7 @@ func (a *App) applyEvent(event contracts.Event) {
 				if event.BlockKind == "reasoning" {
 					part = 1
 				}
-				messages[i].Blocks[index].Text = stream.blocks[part].Append(messages[i].Blocks[index].Text, event.Text)
+				block.Text = stream.blocks[part].Append(block.Text, event.Text)
 				if i == len(messages)-1 {
 					// One conversation may be shown by one leaf: the
 					// delta patches the cache of the leaf that holds it,
@@ -1212,14 +1165,7 @@ func (a *App) OpenRoute(route string) {
 			}
 			return
 		}
-		a.capabilityUI.plugins.closeConfig()
 	}
-	// A session pick or annotation may leave settings before the next View.
-	// Retire that visit before replacing the old route with Cloud again.
-	if a.cloudPage.active && !a.cloudSettingsVisible() {
-		a.syncCloudSettingsPage()
-	}
-	defer a.syncCloudSettingsPage()
 	a.refreshBackground()
 	if route != "settings" && !strings.HasPrefix(route, "settings/") {
 		if a.route == "settings" {
@@ -1331,7 +1277,6 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 	for _, s := range a.state.Sessions {
 		if s.ID == id {
 			a.revealSidebarSession(s)
-			a.invalidateCanvasCloudTarget(s)
 			if project := s.ProjectID; project != a.projectID {
 				// The conversation belongs to another project, which is a
 				// project switch as much as the picker is: the layout being
@@ -1364,7 +1309,6 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 		}
 	}
 	if id == "" {
-		a.reconcileComposerCloudDevice()
 	}
 	a.restoreModelSelection()
 	a.normalizeReasoning()
@@ -1391,6 +1335,7 @@ func (a *App) syncChatWorkspace() {
 	a.syncLeafWorkspaces()
 	a.chatWorkspacePending = false
 	a.refreshSessionSubscription()
+	a.syncPromptResources()
 }
 
 func (a *App) hasSession(id string) bool {
@@ -1465,7 +1410,6 @@ func (a *App) View() {
 		a.settleWorkbenchDrag(event)
 	})
 	defer func() { a.saveMessageDraft(a.sessionID, a.draft) }()
-	a.syncCloudSettingsPage()
 	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	a.openURL = c.OpenURL
 	if a.focusComposer {
@@ -1515,12 +1459,6 @@ func (a *App) appearanceView(c *ui.Context) {
 		c.DisableAnimations()
 	}
 	a.configureMotion()
-	session := a.currentSession()
-	provider := ""
-	if session.ID != "" {
-		provider = a.selectedModel().ProviderID
-	}
-	a.trackFooterUsage(&a.footerUsage, session, provider, false)
 	size, titleBar, route := c.Size(), c.TitleBar(), a.routeSignal()
 	type shellLayoutKey struct {
 		size          ui.Size
@@ -1544,6 +1482,8 @@ func (a *App) appearanceView(c *ui.Context) {
 	})
 	a.overlays()
 	a.sessionDeleteDialog()
+	a.sessionTreeDialog()
+	a.queueEditorDialog()
 	a.projectRemoveDialog()
 	a.projectRenameDialog()
 	a.sidebarMobileDialog()
@@ -1558,6 +1498,7 @@ func (a *App) appearanceView(c *ui.Context) {
 // step, and the motion preferences apply through configureMotion, so
 // remaking the view under either would drop a gesture for nothing.
 type appearanceKey struct {
+	thinkingDisplay                           string
 	mode, themeID, lightThemeID, darkThemeID  string
 	accent, surface, font, codeFont           string
 	terminalFont, mathFont, activityIndicator string
@@ -1569,7 +1510,8 @@ type appearanceKey struct {
 
 func appearanceKeyOf(p contracts.AppearanceSettings) appearanceKey {
 	return appearanceKey{
-		mode: p.Mode, themeID: p.ThemeID, lightThemeID: p.LightThemeID, darkThemeID: p.DarkThemeID,
+		thinkingDisplay: p.ThinkingDisplay,
+		mode:            p.Mode, themeID: p.ThemeID, lightThemeID: p.LightThemeID, darkThemeID: p.DarkThemeID,
 		accent: p.Accent, surface: p.Surface, font: p.Font, codeFont: p.CodeFont,
 		terminalFont: p.TerminalFont, mathFont: p.MathFont, activityIndicator: p.ActivityIndicator,
 		fontSize: p.FontSize, codeFontSize: p.CodeFontSize,
@@ -1945,6 +1887,7 @@ func (a *App) send(text string) bool {
 		return false
 	}
 	cmd := contracts.Command{Kind: "message.send", ProjectID: a.projectID, Send: &contracts.SendRequest{SessionID: a.sessionID, Text: text, ModelID: a.modelID, ReasoningLevel: a.reasoning, DeviceID: a.deviceID, Branch: a.branch, Attachments: append([]contracts.Attachment(nil), a.attachments...)}}
+	cmd.Send.PlanMode = a.sessionID == "" && a.composerControls.planDraft
 	cmd.Send.Annotations = append([]contracts.Annotation(nil), a.annotations...)
 	cmd.Send.RequestID = "primary:" + rand.Text()
 	busy := a.currentSession().Status == contracts.Working || a.currentSession().Status == contracts.AwaitingInput

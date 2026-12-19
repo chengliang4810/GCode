@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"gcode/internal/attachmentio"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/storage"
 	"image"
 	_ "image/gif"
 	_ "image/jpeg"
@@ -364,39 +364,30 @@ func (e *Engine) releaseAttachment(ctx context.Context, attachmentID string) err
 		e.state.Attachments = before
 		return err
 	}
-	e.removeAttachmentFile(item)
+	if item.AssetRef == managedResourceRef(item.StorageRootID, item.ID) {
+		if err := e.removeAttachmentFile(item.StorageRootID, item.ID); err != nil {
+			e.state.Attachments = before
+			return errors.Join(err, e.persistLocked())
+		}
+	}
 	e.publishLocked(contracts.Event{Kind: "attachments.released", ResourceID: item.ID})
 	return nil
 }
 
 func (e *Engine) attachmentReferencedLocked(ctx context.Context, attachmentID string) (bool, error) {
-	// IDs also occur in managed paths sent to tools. Inspecting saved text keeps
-	// fork/context/tool-result references, not just visible attachment blocks.
-	contains := func(value any) (bool, error) {
-		data, err := json.Marshal(value)
-		return bytes.Contains(data, []byte(attachmentID)), err
-	}
 	for _, session := range e.state.Sessions {
 		if err := ctx.Err(); err != nil {
 			return false, err
 		}
-		var disk sessionDisk
-		if e.loadedSessions[session.ID] {
-			disk = sessionDisk{Messages: e.state.Messages[session.ID], History: e.history[session.ID], Context: e.context[session.ID]}
-			for _, queued := range e.state.Queue {
-				if queued.SessionID == session.ID {
-					disk.Queue = append(disk.Queue, queued)
-				}
-			}
-		} else {
-			var err error
-			err = e.withStateUnlocked(true, func() error { disk, err = e.readSessionDisk(session, e.sessionRecords[session.ID]); return err })
-			if err != nil {
-				return false, err
-			}
+		refs := e.sessionImages[session.ID]
+		if slices.Contains(refs.Attachments, attachmentID) || slices.Contains(refs.Queued, attachmentID) {
+			return true, nil
 		}
-		if used, err := contains(disk); used || err != nil {
-			return used, err
+		if _, dirty := e.sessionDirty[session.ID]; !dirty || !e.loadedSessions[session.ID] {
+			continue
+		}
+		if len(attachmentIDsInRecord(e.liveCleanupRecordLocked(session.ID), []string{attachmentID})) > 0 {
+			return true, nil
 		}
 	}
 	return false, nil
@@ -417,21 +408,33 @@ func (e *Engine) liveCleanupRecordLocked(sessionID string) sessionDisk {
 	return disk
 }
 
-func (e *Engine) removeAttachmentFile(item contracts.Attachment) {
-	if !strings.HasPrefix(item.ID, "attachment-") || !managedResourceComponent(item.ID) || item.AssetRef != managedResourceRef(item.StorageRootID, item.ID) {
-		return
+func (e *Engine) removeAttachmentFile(rootID, id string) error {
+	if !strings.HasPrefix(id, "attachment-") || !managedResourceComponent(id) {
+		return errors.New("invalid managed upload name")
 	}
-	directory, err := e.storage.Resolve(item.StorageRootID)
+	directory, err := e.storage.Resolve(rootID)
 	if err != nil {
-		return
+		return err
 	}
-	root, err := managedUploadsRoot(directory)
+	root, err := os.OpenRoot(directory)
 	if err != nil {
-		return
+		return err
 	}
 	defer root.Close()
-	info, err := root.Lstat(item.ID)
-	if err == nil && info.Mode().IsRegular() {
-		_ = root.Remove(item.ID)
+	uploads, err := openManagedUploads(root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
+	if err != nil {
+		return err
+	}
+	defer uploads.Close()
+	info, err := uploads.Lstat(id)
+	if errors.Is(err, os.ErrNotExist) || err == nil && !info.Mode().IsRegular() {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return storage.RemoveRoot(uploads, id)
 }

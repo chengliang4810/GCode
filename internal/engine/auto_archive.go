@@ -1,11 +1,10 @@
 package engine
 
 import (
+	"context"
 	"log"
 	"maps"
 	"slices"
-	"strconv"
-	"strings"
 	"time"
 
 	"gcode/internal/contracts"
@@ -14,77 +13,128 @@ import (
 const autoArchiveInterval = 5 * time.Minute
 
 func (e *Engine) runAutoArchive() {
-	defer e.wg.Done()
+	e.scanAutoArchive(time.Now())
+	e.wg.Done()
 	ticker := time.NewTicker(autoArchiveInterval)
 	defer ticker.Stop()
 	for {
-		e.scanAutoArchive(time.Now())
 		select {
 		case <-e.done:
 			return
-		case <-ticker.C:
+		case now := <-ticker.C:
+			e.scanAutoArchive(now)
 		}
 	}
 }
 
+type expiredWorktree struct {
+	request  contracts.WorktreeRemoveRequest
+	released time.Time
+}
+
 func (e *Engine) scanAutoArchive(now time.Time) {
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	if e.closed {
+		e.mu.Unlock()
 		return
 	}
-	days, _ := strconv.Atoi(strings.TrimSuffix(e.state.Settings.General.AutoArchiveAfter, "d"))
-	switch days {
-	case 3, 7, 14, 30:
-	default:
-		return
+	settings := e.state.Settings.General
+	if settings.AutoArchiveAfter != "" || settings.AutoDeleteAfter != "" {
+		e.retireSessionsLocked(now, settings)
+		e.evictIdleSessionsLocked()
 	}
-	defer e.evictIdleSessionsLocked()
-	cutoff := now.Add(-time.Duration(days) * 24 * time.Hour)
-	eligible := func(session contracts.Session) bool {
-		return session.DeviceID == "local" && session.TopLevel() && !session.Archived && !session.Pinned && !session.Unread &&
-			!session.UpdatedAt.IsZero() && !session.UpdatedAt.After(cutoff)
+	var expired []expiredWorktree
+	if settings.WorktreeCleanupAfter != "" {
+		for _, project := range e.state.Projects {
+			for _, tree := range project.Worktrees {
+				if tree.StorageRootID == "" || !retentionDue(now, tree.ReleasedAt, settings.WorktreeCleanupAfter) || e.treeInUseLocked(tree) {
+					continue
+				}
+				expired = append(expired, expiredWorktree{
+					request: contracts.WorktreeRemoveRequest{ProjectID: project.ID, WorktreeID: tree.ID}, released: tree.ReleasedAt,
+				})
+			}
+		}
+	}
+	e.mu.Unlock()
+	for _, candidate := range expired {
+		select {
+		case <-e.done:
+			return
+		default:
+		}
+		if err := e.removeWorktree(context.Background(), candidate.request, candidate.released, now); err != nil {
+			log.Printf("retained worktree %s: %v", candidate.request.WorktreeID, err)
+		}
+	}
+}
+
+func (e *Engine) retireSessionsLocked(now time.Time, settings contracts.GeneralSettings) {
+	eligible := func(s contracts.Session) bool {
+		if s.DeviceID != "local" || !s.TopLevel() || s.Pinned || s.Unread {
+			return false
+		}
+		if s.Archived {
+			return retentionDue(now, s.ArchivedAt, settings.AutoDeleteAfter)
+		}
+		return retentionDue(now, s.UpdatedAt, settings.AutoArchiveAfter)
 	}
 	protected := e.autoArchiveProtectedLocked()
-	var candidates []int
-	for i, session := range e.state.Sessions {
-		if !eligible(session) || protected[session.ID] {
-			continue
+	var candidates []string
+	for _, s := range e.state.Sessions {
+		if eligible(s) && !protected[s.ID] {
+			candidates = append(candidates, s.ID)
 		}
-		if err := e.ensureSessionDataLocked(session.ID); err != nil {
-			log.Printf("auto-archive conversation %s: %v", session.ID, err)
-			continue
-		}
-		candidates = append(candidates, i)
 	}
 	if len(candidates) == 0 {
 		return
 	}
-	// Loading a cold record can recover a queued message or an active goal.
+	owners := conversationOwners(e.state.Sessions, candidates)
+	for key, owner := range owners {
+		if err := e.ensureSessionDataLocked(key); err != nil {
+			log.Printf("retained unavailable conversation %s: %v", key, err)
+			delete(owners, owner)
+		}
+	}
 	protected = e.autoArchiveProtectedLocked()
+	recentChildren := make(map[string]bool)
+	for _, child := range e.state.Sessions {
+		owner := owners[child.ID]
+		if owner != "" && owner != child.ID && !retentionDue(now, child.UpdatedAt, settings.AutoArchiveAfter) {
+			recentChildren[owner] = true
+		}
+	}
 	dirty := maps.Clone(e.sessionDirty)
-	var changed []string
-	for _, index := range candidates {
-		session := &e.state.Sessions[index]
-		if eligible(*session) && !protected[session.ID] {
-			session.Archived = true
-			changed = append(changed, session.ID)
+	previous := slices.Clone(e.state.Sessions)
+	var archived, purge []string
+	for index := range e.state.Sessions {
+		s := &e.state.Sessions[index]
+		if owners[s.ID] != s.ID || !eligible(*s) || protected[s.ID] {
+			continue
+		}
+		if s.Archived {
+			purge = append(purge, s.ID)
+			continue
+		}
+		if recentChildren[s.ID] {
+			continue
+		}
+		s.SetArchived(true, now)
+		archived = append(archived, s.ID)
+	}
+	if len(archived) > 0 {
+		if err := e.persistLocked(archived...); err != nil {
+			e.state.Sessions, e.sessionDirty = previous, dirty
+			log.Printf("auto-archive inactive conversations: %v", err)
+			return
+		}
+		e.publishLocked(contracts.Event{Kind: "sessions.auto-archived"})
+	}
+	if len(purge) > 0 {
+		if err := e.deleteConversationsLocked(purge, now); err != nil {
+			log.Printf("purge archived conversations: %v", err)
 		}
 	}
-	if len(changed) == 0 {
-		return
-	}
-	if err := e.persistLocked(changed...); err != nil {
-		for _, index := range candidates {
-			if slices.Contains(changed, e.state.Sessions[index].ID) {
-				e.state.Sessions[index].Archived = false
-			}
-		}
-		e.sessionDirty = dirty
-		log.Printf("auto-archive inactive conversations: %v", err)
-		return
-	}
-	e.publishLocked(contracts.Event{Kind: "sessions.auto-archived"})
 }
 
 func (e *Engine) autoArchiveProtectedLocked() map[string]bool {
@@ -101,14 +151,11 @@ func (e *Engine) autoArchiveProtectedLocked() map[string]bool {
 	}
 	for _, session := range e.state.Sessions {
 		goal := session.Goal
-		if e.sessionRefs[session.ID] > 0 || e.runs[session.ID] != nil || e.naming[session.ID] != nil ||
+		if session.Pinned || session.Unread || e.sessionRefs[session.ID] > 0 || e.runs[session.ID] != nil || e.naming[session.ID] != nil ||
 			session.Status == contracts.Working || session.Status == contracts.AwaitingInput || session.RunningSubagents > 0 ||
 			goal != nil && goal.Status == contracts.GoalActive {
 			protect(session.ID)
 		}
-	}
-	for sessionID := range e.goalSchedules {
-		protect(sessionID)
 	}
 	for _, queued := range e.state.Queue {
 		protect(queued.SessionID)
@@ -119,6 +166,9 @@ func (e *Engine) autoArchiveProtectedLocked() map[string]bool {
 		}
 	}
 	for id, owner := range e.sessionTools {
+		if owner == nil || owner.tasks == nil {
+			continue
+		}
 		for _, task := range owner.tasks.List() {
 			if task.FinishedAt.IsZero() {
 				protect(id)

@@ -59,7 +59,7 @@ func TestDesktopNotificationActivation(t *testing.T) {
 		{"closed window ignores click", "source", true, "current", "settings"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			app, _ := settingsTestApp(t)
+			app := testApp(t)
 			if len(app.state.Sessions) < 2 {
 				t.Fatal("fixture needs two conversations")
 			}
@@ -279,7 +279,7 @@ func (sink recordingNotificationSink) Deliver(_ context.Context, notice desktopN
 }
 
 func TestDesktopNotificationsAppliedBusinessSnapshotReachesDelivery(t *testing.T) {
-	app, _ := runtimeSettingsTestApp(t)
+	app := testApp(t)
 	app.state.Settings.Notifications = contracts.NotificationSettings{Enabled: true, Sound: true, Completion: true}
 	active := app.state
 	active.Sessions = []contracts.Session{{ID: "notification-session", Title: "Actual applied session", Status: contracts.Working}}

@@ -15,9 +15,6 @@ import (
 	"gcode/internal/storage"
 )
 
-// This saved-reply fixture checks native link recognition for an unindexed
-// generated file in a conversation without a project. File menu actions are
-// covered by ui.Tester; the automation plugin cannot operate OS context menus.
 func TestDesktopLocalGeneratedFileLink(t *testing.T) {
 	for _, appearance := range []string{"light", "dark"} {
 		for _, width := range []int{900, 1320} {
@@ -28,7 +25,7 @@ func TestDesktopLocalGeneratedFileLink(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				core, err := openExecutionFixture(t, engine.Options{Storage: store})
+				core, err := openExecutionCore(t, engine.Options{Storage: store})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -44,18 +41,19 @@ func TestDesktopLocalGeneratedFileLink(t *testing.T) {
 				if session.ProjectID != "" {
 					t.Fatal("fixture must not depend on a project index")
 				}
-				if err := core.Close(); err != nil {
-					t.Fatal(err)
-				}
+
 				const name = "巴中市城乡供水一体化管理平台_平台与设备清单.xlsx"
 				report := filepath.Join(session.CWD, name)
 				if err := os.WriteFile(report, []byte("link recognition fixture"), 0600); err != nil {
 					t.Fatal(err)
 				}
-				editFixtureConversation(t, data, session.ID, func(_ *contracts.Session, messages *[]contracts.Message) {
-					*messages = []contracts.Message{{ID: "generated", SessionID: session.ID, Role: "assistant",
-						Blocks: []contracts.Block{{ID: "generated-path", Kind: "text", Text: "Excel 已生成：\n\n**`" + filepath.ToSlash(report) + "`**\n\n普通代码：`plain()`"}}}}
-				})
+				configureChat(t, core, chatEndpoint(t, func(string) string {
+					return "Excel 已生成：\n\n**`" + filepath.ToSlash(report) + "`**\n\n普通代码：`plain()`"
+				}))
+				sendTurn(t, core, session.ID, "local/assistant", "列出生成的文件。")
+				if err := core.Close(); err != nil {
+					t.Fatal(err)
+				}
 				app := startApp(t, binary, artifacts, "generated-link", data, "--local", "--appearance", appearance,
 					"--width", fmt.Sprint(width), "--height", "700")
 				app.act("back-to-conversations", "press", "")

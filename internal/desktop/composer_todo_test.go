@@ -74,18 +74,20 @@ func TestLatestTodoWriteKeepsClearBoundaryAndChatOwnership(t *testing.T) {
 	if got := latestTodoWrite(messages); got.ID != "three:clear" || len(got.Items) != 0 {
 		t.Fatalf("empty latest write rediscovered historical work: %+v", got)
 	}
-	a := testApp(t, "default")
-	a.state.Messages["chat-0"] = messages[:1]
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	a.state.Messages[firstID] = messages[:1]
 	a.state.Messages["child"] = messages[2:]
 	a.state.Revision++
-	if !a.todoPanel("main", "chat-0").visible() || a.todoPanel("side", "child").visible() {
+	if !a.todoPanel("main", firstID).visible() || a.todoPanel("side", "child").visible() {
 		t.Fatal("side conversation todos crossed ownership")
 	}
 }
 
 func TestTodoPanelKeepsStateWhileSwitchingBackToLoadingSession(t *testing.T) {
-	a := testApp(t, "default")
-	const parent, branch = "chat-0", "branch"
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	parent, branch := firstID, "branch"
 	messages := []contracts.Message{{ID: "write", Role: "assistant", Blocks: []contracts.Block{
 		{ID: "todo", Kind: "todos", Todos: testTodos(2, 0)},
 	}}}
@@ -117,11 +119,12 @@ func TestComposerAttachedGoalTodoGeometryAndInteraction(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, width := range []int{360, 740} {
 			t.Run(fmt.Sprintf("dark=%t/width=%d", dark, width), func(t *testing.T) {
-				a := testApp(t, "default")
-				a.selectSession("chat-0")
+				a := testApp(t)
+				firstID := a.state.Sessions[0].ID
+				a.selectSession(firstID)
 				session := a.currentSession()
 				session.Goal = &contracts.SessionGoal{ID: "goal", Objective: "Keep the current goal above the input", Status: contracts.GoalPaused}
-				setGoalFixture(a, session.ID, session.Goal)
+				a.state.Sessions[0].Goal = session.Goal
 				a.state.Messages[session.ID] = []contracts.Message{{ID: "write", Role: "assistant", Blocks: []contracts.Block{
 					{ID: "todo", Kind: "todos", Todos: testTodos(10, 4)},
 				}}}
@@ -215,8 +218,8 @@ func TestTranscriptTodosRemainOnlyInToolHistory(t *testing.T) {
 }
 
 func TestTodoProgressDoesNotStealComposerFocus(t *testing.T) {
-	a := testApp(t, "default")
-	a.selectSession("chat-0")
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
 	tt := ui.NewTester(a.View, 1320, 880)
 	if err := tt.Click("Message"); err != nil {
 		t.Fatal(err)
@@ -237,10 +240,10 @@ func TestAttachedPanelsStayInsideRealComposer(t *testing.T) {
 	for _, width := range []int{900, 1320} {
 		for _, dark := range []bool{false, true} {
 			t.Run(fmt.Sprintf("width=%d/dark=%t", width, dark), func(t *testing.T) {
-				a := testApp(t, "default")
-				a.selectSession("chat-0")
+				a := testApp(t)
+				a.selectSession(a.state.Sessions[0].ID)
 				session := a.currentSession()
-				setGoalFixture(a, session.ID, &contracts.SessionGoal{ID: "goal", Objective: "Keep the command picker above the composer.", Status: contracts.GoalPaused})
+				a.state.Sessions[0].Goal = &contracts.SessionGoal{ID: "goal", Objective: "Keep the command picker above the composer.", Status: contracts.GoalPaused}
 				a.state.Messages[session.ID] = []contracts.Message{{ID: "todos", Role: "assistant", Blocks: []contracts.Block{
 					{ID: "todo", Kind: "todos", Todos: testTodos(2, 0)},
 				}}}

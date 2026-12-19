@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"gcode/internal/agent"
 	"gcode/internal/contracts"
+	"gcode/internal/session/progress"
 )
 
 // Todo lists are a typed display projection of successful builtin calls.
@@ -28,10 +28,10 @@ func projectedTodoBlocks(source []contracts.Block) []contracts.Block {
 			blocks = append(blocks, source[i])
 		}
 		tool := source[i].Tool
-		if tool == nil || tool.Name != "TodoWrite" || tool.Status != "completed" || tool.IsError {
+		if tool == nil || tool.Name != "update_plan" || tool.Status != "completed" || tool.IsError {
 			continue
 		}
-		update, err := agent.ParseTodoUpdate(json.RawMessage(tool.Args))
+		update, err := progress.Parse(json.RawMessage(tool.Args))
 		if err != nil {
 			continue
 		}
@@ -43,15 +43,12 @@ func projectedTodoBlocks(source []contracts.Block) []contracts.Block {
 		copyTool := *tool
 		copyTool.Kind = contracts.ToolTodo
 		copyTool.Summary = todoProgress(update)
-		list := contracts.Block{ID: block.ID + ":todos", Kind: "todos", Todos: make([]contracts.Todo, len(update.Todos))}
-		for j, item := range update.Todos {
+		list := contracts.Block{ID: block.ID + ":todos", Kind: "todos", Todos: make([]contracts.Todo, len(update.Plan))}
+		for j, item := range update.Plan {
 			list.Todos[j] = contracts.Todo{
 				ID: fmt.Sprintf("%s:%d", list.ID, j), Text: strings.TrimSpace(item.Text), Status: string(item.Status),
 			}
-			if item.Wait != nil {
-				list.Todos[j].Status = "waiting"
-				list.Todos[j].WaitReason = item.Wait.Reason
-			}
+
 		}
 		block.Tool, block.Todos = &copyTool, list.Todos
 		blocks = append(blocks, list)
@@ -59,14 +56,14 @@ func projectedTodoBlocks(source []contracts.Block) []contracts.Block {
 	return blocks
 }
 
-func todoProgress(update agent.TodoUpdate) string {
+func todoProgress(update progress.Update) string {
 	done := 0
-	for _, item := range update.Todos {
-		if item.Status == agent.TodoCompleted {
+	for _, item := range update.Plan {
+		if item.Status == "completed" {
 			done++
 		}
 	}
-	return fmt.Sprintf("%d/%d", done, len(update.Todos))
+	return fmt.Sprintf("%d/%d", done, len(update.Plan))
 }
 
 // All snapshot paths (initial, reconnect and slow-subscriber recovery) share
@@ -79,12 +76,6 @@ func (e *Engine) snapshotLocked(sessionIDs ...string) contracts.Snapshot {
 // Project once per scope, then deep-copy for every subscriber.
 func (e *Engine) snapshotProjectionLocked(sessionIDs ...string) contracts.Snapshot {
 	snapshot := contracts.SessionProjection(e.state, sessionIDs)
-	// A Send now row has already left the editable queue. Its durable copy
-	// still belongs to the session until the replacement run accepts it.
-	snapshot.Queue = slices.DeleteFunc(snapshot.Queue, func(q contracts.QueuedMessage) bool {
-		run := e.runs[q.SessionID]
-		return run != nil && run.inputInterrupt && run.nextInput != nil && run.nextInput.ID == q.ID
-	})
 	snapshot.UserResources.FileAgents = e.fileSubagentProjectionLocked()
 	for _, sessionID := range sessionIDs {
 		if owner := e.sessionTools[sessionID]; owner != nil {
@@ -95,7 +86,7 @@ func (e *Engine) snapshotProjectionLocked(sessionIDs ...string) contracts.Snapsh
 		}
 	}
 	// SessionProjection owns the map, but borrows its lists. Copy a list only
-	// when a completed TodoWrite actually adds display blocks.
+	// when a completed update_plan actually adds display blocks.
 	for sessionID, messages := range snapshot.Messages {
 		owned := false
 		for i := range messages {

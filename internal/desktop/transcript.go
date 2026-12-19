@@ -209,6 +209,7 @@ func (a *App) activityGroup(row transcriptRow, message contracts.Message, status
 	manualOpen, manual := a.expanded[openKey]
 	// Keep this marker outside the virtual row so an offscreen group also
 	// closes when it is next rendered after the reply finishes.
+	liveThinking := transcript.LiveThinking(message, row.Activity, a.state.Settings.Appearance.ThinkingDisplay)
 	autoExpand := a.state.Settings.General.AutoExpandToolGroups
 	if autoExpand {
 		delete(a.expanded, liveKey)
@@ -221,7 +222,7 @@ func (a *App) activityGroup(row transcriptRow, message contracts.Message, status
 		delete(a.expanded, openKey)
 		manualOpen = false
 	}
-	open := ui.NewSignal(manualOpen || !manual && autoExpand && !row.Compact && row.LiveTail)
+	open := ui.NewSignal(manualOpen || !manual && (liveThinking || autoExpand && !row.Compact && row.LiveTail))
 	summary := a.activitySummary(row.Summary)
 	readStatus := a.workingDisplayReader(statusSession)
 	title := summary
@@ -591,10 +592,15 @@ func (a *App) activityItem(id string, block contracts.Block, continues, live boo
 		return
 	}
 	root := ui.Column().Key(id).Style(style.Width(style.Fill))
-	open := ui.NewSignal(a.expanded["activity-open:"+id])
+	expanded, manual := a.expanded["activity-open:"+id]
+	thinking := block.Kind == "reasoning"
+	mode := a.state.Settings.Appearance.ThinkingDisplay
+	hidden := thinking && mode != "auto" && mode != "collapsed"
+	open := ui.NewSignal(expanded || !manual && thinking && mode == "auto" && live && block.FinishedAt.IsZero())
 	label, detail, glyph := activityTitle(block)
-	if block.Kind == "reasoning" {
-		detail = reasoningPreview(block.Text, live)
+	var duration func() string
+	if thinking {
+		duration = a.sessionActivityDuration(block.StartedAt, block.FinishedAt)
 	}
 	color := a.palette.Muted
 	var change *contracts.Change
@@ -610,22 +616,18 @@ func (a *App) activityItem(id string, block contracts.Block, continues, live boo
 	root.Draw(func(p *ui.Painter, r ui.Rect) { a.activityRail(p, r, continues, motion(), rowHeight) })
 	ui.Effect(func() { motion(); root.Repaint() })
 	root.Children(func() {
-		parts := ui.CollapsibleBase(open)
-		// 行名由动作词和可读描述拼成，描述缺省时只留动作词：块编号是数据
-		// 标识，读屏念出来对用户没有意义。
-		accessibleDetail := detail
-		if block.Kind == "reasoning" {
-			// A reasoning row that is still streaming is named by its first
-			// settled paragraph: the preview line changes with every token, and
-			// a label that churns is worse than one that names only the action.
-			// Once it settles, the name is its first line, whether the row is
-			// open or shut: a row's name must not change as it expands.
-			if live {
-				accessibleDetail = reasoningLead(block.Text)
-			} else {
-				accessibleDetail = reasoningPreview(block.Text, false)
-			}
+		if hidden {
+			ui.Row().Style(style.Width(style.Fill), activityRowStyle(motion, rowHeight)).Children(func() {
+				a.activityRowIcon(glyph, color, rowHeight)
+				ui.Row().Style(style.Margin(0, 0, 0, activityTextGap), style.Align(style.Center), style.Gap(8)).Children(func() {
+					ui.Text(tr(label)).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(color))
+					ui.Text(duration).Style(style.FontFeatures("tnum"), style.FontSize(design.TextSize(design.TextBase)), style.TextColor(color))
+				})
+			})
+			return
 		}
+		parts := ui.CollapsibleBase(open)
+		accessibleDetail := detail
 		accessibleLabel := tr(label)
 		if accessibleDetail != "" {
 			if accessibleLabel != "" {
@@ -645,9 +647,7 @@ func (a *App) activityItem(id string, block contracts.Block, continues, live boo
 		hovered := ui.NewSignal(false)
 		trigger.OnHover(func(over bool) { hovered.Set(over) })
 		trigger.Children(func() {
-			ui.Box().Style(style.Width(activityGutter), style.Height(rowHeight), style.NoShrink(true)).Children(func() {
-				ui.Row().Style(style.Position(style.Absolute), style.Left(activityIconLeft), style.Top(max(0, (rowHeight-activityIconSize)/2)), style.Width(activityIconSize), style.Height(activityIconSize), style.TextColor(color)).Children(func() { icon(glyph, activityIconSize) })
-			})
+			a.activityRowIcon(glyph, color, rowHeight)
 			ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Height(rowHeight), style.Margin(0, 0, 0, activityTextGap), style.Align(style.Center), style.Gap(8), style.TextColor(color)).Children(func() {
 				text := func() style.Color {
 					if hovered.Get() && (block.Tool == nil || !block.Tool.Failed()) &&
@@ -659,15 +659,12 @@ func (a *App) activityItem(id string, block contracts.Block, continues, live boo
 				if label != "" {
 					ui.Text(tr(label)).Style(style.FontSize(design.TextSize(design.TextBase)), style.LineHeight(1.5), style.TextColor(text), style.SingleLine(true), style.NoShrink(true))
 				}
-				if activityFile(block) {
+				if thinking {
+					ui.Text(duration).Style(style.FontFeatures("tnum"), style.FontSize(design.TextSize(design.TextBase)), style.TextColor(text))
+				} else if activityFile(block) {
 					a.activityFileBadge("activity-file:"+id, block.Tool.Path, color)
 				} else if detail != "" {
-					ui.Text(func() string {
-						if block.Kind == "reasoning" && open.Get() {
-							return ""
-						}
-						return detail
-					}).Style(style.MinWidth(0), style.Shrink(1), style.FontSize(design.TextSize(design.TextBase)), style.LineHeight(1.5), style.TextColor(text), style.SingleLine(true))
+					ui.Text(detail).Style(style.MinWidth(0), style.Shrink(1), style.FontSize(design.TextSize(design.TextBase)), style.LineHeight(1.5), style.TextColor(text), style.SingleLine(true))
 				}
 				if change != nil {
 					controlDiffStats(change.Additions, change.Deletions)

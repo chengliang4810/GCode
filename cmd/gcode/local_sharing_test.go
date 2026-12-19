@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
-	"gcode/internal/mock"
+	"gcode/internal/engine"
 	"gcode/internal/relaydial"
 	"gcode/internal/remote"
 	"gcode/internal/storage"
@@ -21,7 +21,7 @@ func TestDesktopSharingStartsDirectTLSAndPreservesLocalIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	core, err := mock.New(mock.Options{})
+	core, err := engine.Open(engine.Options{Storage: store, LocalDesktop: true})
 	if err != nil {
 		t.Fatal(err)
 	}

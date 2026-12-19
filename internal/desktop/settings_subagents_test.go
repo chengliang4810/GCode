@@ -11,7 +11,7 @@ import (
 )
 
 func TestSubagentBuiltinsRemainVisibleWithoutSavedProfiles(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
+	app, core := settingsTestApp(t)
 	app.state.Settings.Subagents = nil
 	app.saveSettings()
 	tt := ui.NewTester(func() {
@@ -65,7 +65,7 @@ func TestSubagentBuiltinsRemainVisibleWithoutSavedProfiles(t *testing.T) {
 }
 
 func TestSubagentProfileModelSwitchAndInheritance(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
+	app, core := settingsTestApp(t)
 	provider := model.Provider{ID: "user", Name: "My provider", Protocol: model.Responses, BaseURL: "https://example.com/v1", Models: []model.Model{
 		{ID: "first", ReasoningLevels: []string{"low", "high", "max"}},
 		{ID: "second", ReasoningLevels: []string{"medium", "high", "xhigh"}},
@@ -206,7 +206,7 @@ func TestSubagentUnavailableModelOrReasoningIsNotReplaced(t *testing.T) {
 		{"removed capabilities", contracts.ModelSelection{ModelID: "user/model", Reasoning: "Max"}, []contracts.Model{{ID: "user/model", ProviderID: "user", Label: "Model"}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			app, _ := runtimeSettingsTestApp(t)
+			app, _ := settingsTestApp(t)
 			app.state.Models = test.models
 			profile := contracts.SubagentProfile{ID: "test", Name: "Test", Description: "Test profile", Model: &test.selection}
 			app.editSubagent(&profile)

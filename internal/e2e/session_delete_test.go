@@ -23,7 +23,7 @@ func TestDesktopLocalSessionDeleteConfirmation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, engine.Options{Storage: store})
 			if err != nil {
 				_ = store.Close()
 				t.Fatal(err)
@@ -76,7 +76,7 @@ func TestDesktopLocalSessionDeleteConfirmation(t *testing.T) {
 			app.act("session-delete-cancel", "press", "")
 			app.waitKey("archived-delete-" + id)
 			app.await("cancel preserves persisted session", func() error {
-				current, err := readFixtureSnapshot(data)
+				current, err := readCommittedSnapshot(data)
 				if err != nil {
 					return err
 				}
@@ -88,7 +88,7 @@ func TestDesktopLocalSessionDeleteConfirmation(t *testing.T) {
 			open()
 			app.act("session-delete-confirm", "press", "")
 			app.await("confirmed deletion persisted", func() error {
-				current, err := readFixtureSnapshot(data)
+				current, err := readCommittedSnapshot(data)
 				if err != nil {
 					return err
 				}

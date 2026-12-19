@@ -6,16 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"gcode/internal/contracts"
+	"gcode/internal/gitworkspace"
 	"gcode/internal/model"
-	"gcode/internal/processutil"
 	"gcode/internal/repohost"
 )
 
@@ -41,28 +41,14 @@ type checkoutResult struct {
 }
 
 func gitOutput(ctx context.Context, directory string, args ...string) (string, error) {
-	// A project's own .git can carry hooks, a filesystem monitor or a pager
-	// program; none of them may run with application privileges.
-	command := exec.CommandContext(ctx, "git",
-		append([]string{"-c", "core.quotePath=false", "-c", "core.hooksPath=", "-c", "core.fsmonitor=false", "-c", "core.pager=cat", "-C", directory}, args...)...)
-	processutil.HideConsole(command)
-	command.WaitDelay = 2 * time.Second
-	output, err := command.CombinedOutput()
-	if ctx.Err() != nil {
-		return "", ctx.Err()
-	}
-	if err != nil {
-		// Git diagnostics concern only the explicit checkout command, never
-		// provider credentials or environment contents.
-		return "", fmt.Errorf("git %s: %s: %w", args[0], strings.TrimSpace(string(output)), err)
-	}
-	return strings.TrimSpace(string(output)), nil
+	return gitworkspace.Output(ctx, directory, args...)
 }
 
 func worktreeIdentity(path string) string {
 	canonical := canonicalCheckoutPath(path)
-	if volume := filepath.VolumeName(canonical); volume != "" {
-		canonical = strings.ToLower(canonical)
+	// Reusing a directory for a different checkout must not transfer cleanup ownership.
+	if gitfile, err := os.Lstat(filepath.Join(path, ".git")); err == nil && gitfile.Mode().IsRegular() {
+		canonical = fmt.Sprintf("%s\x00%d", canonical, gitfile.ModTime().UnixNano())
 	}
 	return fmt.Sprintf("worktree-%x", sha256.Sum256([]byte(canonical)))[:29]
 }
@@ -151,7 +137,15 @@ func (e *Engine) applyGitProjectLocked(projectID string, repo *gitRepository) {
 		if project.ID != projectID {
 			continue
 		}
-		project.GitDetected, project.Worktrees = true, repo.trees
+		trees := slices.Clone(repo.trees)
+		restoreManagedTrees(trees, project.Worktrees)
+		project.GitDetected, project.Worktrees = true, trees
+		for i := range project.Worktrees {
+			tree := &project.Worktrees[i]
+			if !tree.ReleasedAt.IsZero() && e.treeHasSessionLocked(*tree) {
+				tree.ReleasedAt = time.Time{}
+			}
+		}
 		project.PullRequestsURL = repo.pullRequestsURL
 		// A newly created worktree does not switch the project's main checkout.
 		if sameRecordedPath(project.Path, repo.projectPath) {
@@ -175,8 +169,11 @@ func (e *Engine) applyGitProjectLocked(projectID string, repo *gitRepository) {
 }
 
 func (e *Engine) gitOperationLocked(parent context.Context) (context.Context, func()) {
+	return e.beginGitLocked(parent, id("git-operation"))
+}
+
+func (e *Engine) beginGitLocked(parent context.Context, key string) (context.Context, func()) {
 	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
-	key := id("git-operation")
 	if e.gitOperations == nil {
 		e.gitOperations = map[string]context.CancelFunc{}
 	}
@@ -191,8 +188,25 @@ func (e *Engine) gitOperationLocked(parent context.Context) (context.Context, fu
 	}
 }
 
+func (e *Engine) gitBusyLocked(projectID string) bool {
+	return e.gitOperations["git-workspace:"+projectID] != nil
+}
+
+func (e *Engine) gitMutationLocked(ctx context.Context, projectID string) (context.Context, func(), error) {
+	if e.gitBusyLocked(projectID) || e.checkoutProjects[projectID] != 0 {
+		return nil, nil, errors.New("repository operation is already running")
+	}
+	for _, refs := range e.state.RepoRefs {
+		if refs.Scope.ProjectID == projectID && (refs.State == contracts.LoadLoading || refs.Switching != "") {
+			return nil, nil, errors.New("repository operation is already running")
+		}
+	}
+	job, finish := e.beginGitLocked(ctx, "git-workspace:"+projectID)
+	return job, finish, nil
+}
+
 func (e *Engine) projectForGitLocked(scope contracts.RepoRefScope) (contracts.Project, error) {
-	if scope.TargetID != "local" || scope.CloudRepository != "" {
+	if scope.TargetID != "local" {
 		return contracts.Project{}, errors.New("choose a project on this host")
 	}
 	for _, project := range e.state.Projects {
@@ -213,6 +227,9 @@ func (e *Engine) gitCommand(ctx context.Context, command contracts.Command) erro
 	project, err := e.projectForGitLocked(request.Scope)
 	if err != nil {
 		return err
+	}
+	if e.gitBusyLocked(project.ID) {
+		return errors.New("repository operation is already running")
 	}
 	key := request.Scope.Key()
 	if e.state.RepoRefs == nil {
@@ -329,6 +346,10 @@ func (e *Engine) branchCheckout(ctx context.Context, command contracts.Command) 
 		e.mu.Unlock()
 		return errors.New("choose a project before branching into a new worktree")
 	}
+	if e.gitBusyLocked(project.ID) {
+		e.mu.Unlock()
+		return errors.New("repository operation is already running")
+	}
 	for _, refs := range e.state.RepoRefs {
 		if refs.Scope.ProjectID == project.ID && refs.Switching != "" {
 			e.mu.Unlock()
@@ -378,7 +399,7 @@ func (e *Engine) branchCheckout(ctx context.Context, command contracts.Command) 
 		return errors.Join(err, cleanupUnacceptedCheckout(checkout))
 	}
 	checkout.projectID, checkout.projectPath = project.ID, project.Path
-	checkout.storageRootID = storageRootID
+	checkout.setStorageRoot(storageRootID)
 	if err := e.executeCommand(jobCtx, command, checkout); err != nil {
 		return errors.Join(err, cleanupUnacceptedCheckout(checkout))
 	}
@@ -418,6 +439,10 @@ func (e *Engine) checkoutSend(ctx context.Context, command contracts.Command) er
 		e.mu.Unlock()
 		return errors.New("message is empty")
 	}
+	if e.gitBusyLocked(project.ID) {
+		e.mu.Unlock()
+		return errors.New("repository operation is already running")
+	}
 	if command.Send.RequestID != "" {
 		for _, run := range e.state.Runs {
 			if run.RequestID == command.Send.RequestID {
@@ -455,7 +480,7 @@ func (e *Engine) checkoutSend(ctx context.Context, command contracts.Command) er
 	fields := strings.Fields(contracts.PlainPrompt(prompt))
 	goal := len(fields) > 0 && fields[0] == "/goal" && len(command.Send.Attachments) == 0
 	if goal {
-		if _, _, err := e.promptResourcesLocked(prompt); err != nil {
+		if _, _, err := e.promptResourcesLocked(project.Path, prompt); err != nil {
 			e.mu.Unlock()
 			return err
 		}
@@ -520,7 +545,7 @@ func (e *Engine) checkoutSend(ctx context.Context, command contracts.Command) er
 		return errors.Join(err, cleanupUnacceptedCheckout(checkout))
 	}
 	checkout.projectID, checkout.projectPath = project.ID, project.Path
-	checkout.storageRootID = storageRootID
+	checkout.setStorageRoot(storageRootID)
 	checkout.prompt, checkout.input = prompt, &input
 	if err := e.executeCommand(jobCtx, command, checkout); err != nil {
 		return errors.Join(err, cleanupUnacceptedCheckout(checkout))
@@ -533,9 +558,6 @@ func (e *Engine) checkoutSend(ctx context.Context, command contracts.Command) er
 }
 
 func prepareCheckout(ctx context.Context, general contracts.GeneralSettings, project contracts.Project, plan contracts.CheckoutPlan, dataDirectory string) (*checkoutResult, error) {
-	if plan.Kind == contracts.CheckoutCloud {
-		return nil, errors.New("cloud checkouts are not available on this host")
-	}
 	repo, err := inspectGit(ctx, project.Path)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -617,6 +639,18 @@ func prepareCheckout(ctx context.Context, general contracts.GeneralSettings, pro
 	}
 	if plan.Kind == contracts.CheckoutNew {
 		checkout.worktreeID = worktreeIdentity(checkout.cwd)
+		baseRef := strings.TrimPrefix(plan.Base, "refs/heads/")
+		if baseRef == "" || baseRef == "HEAD" {
+			baseRef = repo.branch
+		}
+		if !slices.ContainsFunc(repo.refs, func(ref contracts.RepoRef) bool { return ref.Name == baseRef }) {
+			baseRef = repo.branch
+		}
+		for i := range selected.trees {
+			if selected.trees[i].ID == checkout.worktreeID {
+				selected.trees[i].BaseRef = baseRef
+			}
+		}
 	}
 	selected.projectPath, selected.projectBranch = project.Path, repo.branch
 	checkout.repo, checkout.source = selected, sourceContext(selected, checkout.cwd, checkout.worktreeID)
@@ -737,19 +771,7 @@ func cleanupUnacceptedCheckout(checkout *checkoutResult) error {
 		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 			return retained(errors.New("checkout directory identity changed"))
 		}
-		branch, err := gitOutput(ctx, checkout.cwd, "symbolic-ref", "--short", "HEAD")
-		if err != nil || branch != checkout.branch {
-			return retained(errors.New("checkout identity changed"))
-		}
-		head, err := gitOutput(ctx, checkout.cwd, "rev-parse", "--verify", "HEAD")
-		if err != nil || head != checkout.baseSHA {
-			return retained(errors.New("checkout has new commits"))
-		}
-		status, err := gitOutput(ctx, checkout.cwd, "status", "--porcelain", "--untracked-files=all", "--ignored=matching")
-		if err != nil || status != "" {
-			return retained(errors.New("checkout contains changes or untracked/ignored files"))
-		}
-		if _, err := gitOutput(ctx, checkout.projectPath, "worktree", "remove", "--", checkout.cwd); err != nil {
+		if err := gitworkspace.RemoveClean(ctx, checkout.projectPath, checkout.cwd, checkout.branch, checkout.baseSHA); err != nil {
 			return retained(err)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {

@@ -16,7 +16,7 @@ var sidebarSessionMenuIcons = func() map[string]*mygo.MenuIcon {
 	icons := make(map[string]*mygo.MenuIcon)
 	for _, name := range []string{
 		"pen", "pin", "folder", "minus", "git-branch", "laptop", "worktree", "copy",
-		"document", "tag", "list", "archive-minimalistic", "trash-bin-minimalistic",
+		"document", "tag", "list", "archive-minimalistic", "trash-bin-minimalistic", "clock-circle",
 	} {
 		menuIcon, err := mygo.NewMenuIconSVG(assets.Icon(name), true)
 		if err == nil {
@@ -121,6 +121,7 @@ func (a *App) renderSessionRow(session contracts.Session, renameActive, selected
 			}).Icon(sidebarSessionMenuIcons["folder"])
 		}
 		menu.Separator()
+		a.sessionTreeMenuItem(menu, session)
 		if a.canBranchSession(session) {
 			if a.canBranchSessionWorktree(session) {
 				menu.Submenu(tr("Branch chat"), func(menu *ui.Menu) {

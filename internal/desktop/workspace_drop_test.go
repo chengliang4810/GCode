@@ -92,22 +92,24 @@ func conversationAreaBox(t *testing.T, tt *ui.Tester) ui.Rect {
 // sidebar's payload and the composer's draft meet in the shared layer, and the
 // conversation is not opened a second time.
 func TestSidebarGripDropInsertsAReference(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	secondID := a.state.Sessions[1].ID
 	tt := ui.NewTester(a.View, 1600, 880)
 	tt.Frame()
-	a.selectSession("chat-0")
+	a.selectSession(firstID)
 	tt.Frame()
-	row, _ := a.sessionByID("chat-1")
+	row, _ := a.sessionByID(secondID)
 	area := conversationAreaBox(t, tt)
 	tcPaneDrag(tt, sidebarGrip(t, tt, row.Title), area.Center())
-	ref := contracts.PromptReference{Kind: "session", ID: "chat-1", Label: row.Title}
+	ref := contracts.PromptReference{Kind: "session", ID: secondID, Label: row.Title}
 	if !promptHasReference(a.draft, ref) {
 		t.Fatalf("draft %q carries no session reference", a.draft)
 	}
 	if leaves := worklayout.Leaves(a.paneRegion().tree); len(leaves) != 1 {
 		t.Fatalf("a center drop split the leaf into %d", len(leaves))
 	}
-	if a.sessionID != "chat-0" {
+	if a.sessionID != firstID {
 		t.Fatalf("the drop moved the focus to %q", a.sessionID)
 	}
 }
@@ -115,12 +117,14 @@ func TestSidebarGripDropInsertsAReference(t *testing.T) {
 // A second drop of the same reference lights the chip it already has instead of
 // adding a second one (section 8).
 func TestRepeatedReferenceFlashesInsteadOfDuplicating(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	secondID := a.state.Sessions[1].ID
 	tt := ui.NewTester(a.View, 1600, 880)
 	tt.Frame()
-	a.selectSession("chat-0")
+	a.selectSession(firstID)
 	tt.Frame()
-	row, _ := a.sessionByID("chat-1")
+	row, _ := a.sessionByID(secondID)
 	area := conversationAreaBox(t, tt)
 	tcPaneDrag(tt, sidebarGrip(t, tt, row.Title), area.Center())
 	first := a.draft
@@ -128,8 +132,8 @@ func TestRepeatedReferenceFlashesInsteadOfDuplicating(t *testing.T) {
 	if a.draft != first {
 		t.Fatalf("the second drop changed the draft: %q", a.draft)
 	}
-	ref := contracts.PromptReference{Kind: "session", ID: "chat-1", Label: row.Title}
-	if a.promptFlash.markdown != ref.Markdown() || a.promptFlash.session != "chat-0" {
+	ref := contracts.PromptReference{Kind: "session", ID: secondID, Label: row.Title}
+	if a.promptFlash.markdown != ref.Markdown() || a.promptFlash.session != firstID {
 		t.Fatalf("the repeated reference did not light the active leaf's chip: %+v", a.promptFlash)
 	}
 	tt.Advance(promptFlashFor + 50*time.Millisecond)
@@ -140,12 +144,14 @@ func TestRepeatedReferenceFlashesInsteadOfDuplicating(t *testing.T) {
 
 // A session dropped on a leaf's edge opens beside it (section 6).
 func TestEdgeDropSplitsTheConversationLeaf(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	secondID := a.state.Sessions[1].ID
 	tt := ui.NewTester(a.View, 1600, 880)
 	tt.Frame()
-	a.selectSession("chat-0")
+	a.selectSession(firstID)
 	tt.Frame()
-	row, _ := a.sessionByID("chat-1")
+	row, _ := a.sessionByID(secondID)
 	area := conversationAreaBox(t, tt)
 	// The left band: a fifth of the leaf's width from its edge.
 	to := ui.Point{X: area.X + area.W/5, Y: area.Center().Y}
@@ -154,13 +160,13 @@ func TestEdgeDropSplitsTheConversationLeaf(t *testing.T) {
 	if len(leaves) != 2 {
 		t.Fatalf("edge drop left %d leaves, want 2", len(leaves))
 	}
-	if a.paneSession(leaves[0].ID) != "chat-1" {
+	if a.paneSession(leaves[0].ID) != secondID {
 		t.Fatalf("the new leaf shows %q, want chat-1 on the left", a.paneSession(leaves[0].ID))
 	}
-	if a.paneSession(leaves[1].ID) != "chat-0" {
+	if a.paneSession(leaves[1].ID) != firstID {
 		t.Fatalf("the original leaf shows %q, want chat-0", a.paneSession(leaves[1].ID))
 	}
-	if a.sessionID != "chat-1" {
+	if a.sessionID != secondID {
 		t.Fatalf("the focus stayed on %q, want the opened conversation", a.sessionID)
 	}
 }
@@ -199,12 +205,13 @@ func TestHeaderDropMovesTheOpenConversation(t *testing.T) {
 // The preview waits for the pointer to settle: a leaf crossed on the way
 // elsewhere never flashes one (section 6).
 func TestPreviewWaitsBeforeShowing(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	secondID := a.state.Sessions[1].ID
 	tt := ui.NewTester(a.View, 1600, 880)
 	tt.Frame()
-	a.selectSession("chat-0")
+	a.selectSession(a.state.Sessions[0].ID)
 	tt.Frame()
-	row, _ := a.sessionByID("chat-1")
+	row, _ := a.sessionByID(secondID)
 	area := conversationAreaBox(t, tt)
 	from := sidebarGrip(t, tt, row.Title)
 	tt.Press(from, 0)
@@ -229,12 +236,13 @@ func TestPreviewWaitsBeforeShowing(t *testing.T) {
 
 // Escape gives the drag up: no reference arrives and the layout is untouched.
 func TestEscCancelThePaneDrag(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	secondID := a.state.Sessions[1].ID
 	tt := ui.NewTester(a.View, 1600, 880)
 	tt.Frame()
-	a.selectSession("chat-0")
+	a.selectSession(a.state.Sessions[0].ID)
 	tt.Frame()
-	row, _ := a.sessionByID("chat-1")
+	row, _ := a.sessionByID(secondID)
 	area := conversationAreaBox(t, tt)
 	before := a.draft
 	from := sidebarGrip(t, tt, row.Title)
@@ -259,11 +267,14 @@ func TestEscCancelThePaneDrag(t *testing.T) {
 // the chip waits in that conversation's draft and the keyboard stays where the
 // user left it (section 8).
 func TestCenterDropFillsTheTargetLeavesDraft(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	secondID := a.state.Sessions[1].ID
+	thirdID := addDesktopSession(t, a, a.projectID, "Third conversation")
 	tt := ui.NewTester(a.View, 1600, 880)
 	tt.Frame()
-	a.selectSession("chat-0")
-	a.openSessionBeside("chat-1")
+	a.selectSession(firstID)
+	a.openSessionBeside(secondID)
 	tt.Frame()
 	leaves := worklayout.Leaves(a.paneRegion().tree)
 	if len(leaves) != 2 {
@@ -277,11 +288,11 @@ func TestCenterDropFillsTheTargetLeavesDraft(t *testing.T) {
 	a.sessionStates[quietSession] = sessionViewState{Draft: "quiet draft"}
 	a.draft = "focused draft"
 	tt.Frame()
-	row, _ := a.sessionByID("chat-2")
+	row, _ := a.sessionByID(thirdID)
 	box := paneLeafBox(a, quiet)
 	target := ui.Point{X: float32(box.X) + float32(box.W)/2, Y: float32(box.Y) + float32(box.H)/2}
 	tcPaneDrag(tt, sidebarGrip(t, tt, row.Title), target)
-	ref := contracts.PromptReference{Kind: "session", ID: "chat-2", Label: row.Title}
+	ref := contracts.PromptReference{Kind: "session", ID: thirdID, Label: row.Title}
 	if kept := a.sessionStates[quietSession].Draft; !promptHasReference(kept, ref) {
 		t.Fatalf("the drop left the target's draft %q", kept)
 	}
@@ -313,11 +324,14 @@ func TestCenterDropFillsTheTargetLeavesDraft(t *testing.T) {
 // has, as it does in the focused leaf, adds no second chip and leaves the
 // focus where it was.
 func TestRepeatedReferenceOnAnInactiveLeafFlashes(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	secondID := a.state.Sessions[1].ID
+	thirdID := addDesktopSession(t, a, a.projectID, "Third conversation")
 	tt := ui.NewTester(a.View, 1600, 880)
 	tt.Frame()
-	a.selectSession("chat-0")
-	a.openSessionBeside("chat-1")
+	a.selectSession(firstID)
+	a.openSessionBeside(secondID)
 	tt.Frame()
 	leaves := worklayout.Leaves(a.paneRegion().tree)
 	if len(leaves) != 2 {
@@ -325,8 +339,8 @@ func TestRepeatedReferenceOnAnInactiveLeafFlashes(t *testing.T) {
 	}
 	_, quiet := activeAndInactive(a.paneRegion(), leaves)
 	quietSession := a.paneSession(quiet)
-	row, _ := a.sessionByID("chat-2")
-	ref := contracts.PromptReference{Kind: "session", ID: "chat-2", Label: row.Title}
+	row, _ := a.sessionByID(thirdID)
+	ref := contracts.PromptReference{Kind: "session", ID: thirdID, Label: row.Title}
 	a.storeSessionDraft(quietSession, ref.Markdown())
 	focused, focusDraft := a.paneRegion().active, a.draft
 	box := paneLeafBox(a, quiet)
@@ -380,12 +394,13 @@ func TestRepeatedReferenceOnAnInactiveLeafFlashes(t *testing.T) {
 // A payload let go where nothing takes it bounces: the layout and the draft stay
 // as they were.
 func TestDropOverNothingBounces(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	secondID := a.state.Sessions[1].ID
 	tt := ui.NewTester(a.View, 1600, 880)
 	tt.Frame()
-	a.selectSession("chat-0")
+	a.selectSession(a.state.Sessions[0].ID)
 	tt.Frame()
-	row, _ := a.sessionByID("chat-1")
+	row, _ := a.sessionByID(secondID)
 	before := a.draft
 	from := sidebarGrip(t, tt, row.Title)
 	tcPaneDrag(tt, from, ui.Point{X: from.X + 4, Y: from.Y + 200})
@@ -403,14 +418,17 @@ func TestDropOverNothingBounces(t *testing.T) {
 // A leaf that cannot take half a split still shows the band, greyed, and honours
 // nothing when it is dropped (sections 3 and 6).
 func TestDisabledBandKeepsTheShape(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	secondID := a.state.Sessions[1].ID
+	thirdID := addDesktopSession(t, a, a.projectID, "Third conversation")
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.Frame()
-	a.selectSession("chat-0")
-	a.openSessionBeside("chat-1")
+	a.selectSession(firstID)
+	a.openSessionBeside(secondID)
 	tt.Frame()
 	leaves := worklayout.Leaves(a.paneRegion().tree)
-	row, _ := a.sessionByID("chat-2")
+	row, _ := a.sessionByID(thirdID)
 	second := paneLeafBox(a, leaves[1].ID)
 	// Two minimum conversations do not fit beside one another in this column, so
 	// the side band has its shape and no meaning.
@@ -431,14 +449,17 @@ func TestDisabledBandKeepsTheShape(t *testing.T) {
 // A bottom band stacks the leaf instead of putting it beside it: the region lays
 // out both axes (section 3).
 func TestBottomBandStacksTheLeaf(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	firstID := a.state.Sessions[0].ID
+	secondID := a.state.Sessions[1].ID
+	thirdID := addDesktopSession(t, a, a.projectID, "Third conversation")
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.Frame()
-	a.selectSession("chat-0")
-	a.openSessionBeside("chat-1")
+	a.selectSession(firstID)
+	a.openSessionBeside(secondID)
 	tt.Frame()
 	leaves := worklayout.Leaves(a.paneRegion().tree)
-	row, _ := a.sessionByID("chat-2")
+	row, _ := a.sessionByID(thirdID)
 	second := paneLeafBox(a, leaves[1].ID)
 	to := ui.Point{X: float32(second.X) + float32(second.W)/2, Y: float32(second.Bottom()) - 2}
 	tcPaneDrag(tt, sidebarGrip(t, tt, row.Title), to)
@@ -450,7 +471,7 @@ func TestBottomBandStacksTheLeaf(t *testing.T) {
 	if sizes[after[2].ID].Y <= sizes[after[1].ID].Y {
 		t.Fatalf("the stacked leaf is not below its sibling: %+v", sizes)
 	}
-	if a.paneSession(after[2].ID) != "chat-2" {
+	if a.paneSession(after[2].ID) != thirdID {
 		t.Fatalf("the stacked leaf shows %q, want chat-2", a.paneSession(after[2].ID))
 	}
 }
@@ -458,13 +479,14 @@ func TestBottomBandStacksTheLeaf(t *testing.T) {
 // A file dropped in a leaf's middle arrives as the file reference the picker's
 // "@" items use, from the workbench's own drag type (section 7).
 func TestFileDropInsertsAFileReference(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	projectID := a.projectID
 	tt := ui.NewTester(a.View, 1600, 880)
 	tt.Frame()
-	a.selectSession("chat-0")
+	a.selectSession(a.state.Sessions[0].ID)
 	tt.Frame()
 	leaf := worklayout.Leaves(a.paneRegion().tree)[0]
-	a.applyPaneDrop(nil, filePaneDrag(workbench.FileDrag{ID: "file-1", ProjectID: "fieldnotes", Path: "internal/desktop/app.go"}), leaf, worklayout.ZoneCenter)
+	a.applyPaneDrop(nil, filePaneDrag(workbench.FileDrag{ID: "file-1", ProjectID: projectID, Path: "internal/desktop/app.go"}), leaf, worklayout.ZoneCenter)
 	ref := contracts.PromptReference{Kind: "file", ID: "internal/desktop/app.go", Label: "internal/desktop/app.go"}
 	if !promptHasReference(a.draft, ref) {
 		t.Fatalf("draft %q carries no file reference", a.draft)
@@ -474,12 +496,13 @@ func TestFileDropInsertsAFileReference(t *testing.T) {
 // Leaving a leaf takes its preview with the pointer: a band or box left behind
 // would say a drop still means something there.
 func TestLeavingALeafClearsItsPreview(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
+	secondID := a.state.Sessions[1].ID
 	tt := ui.NewTester(a.View, 1600, 880)
 	tt.Frame()
-	a.selectSession("chat-0")
+	a.selectSession(a.state.Sessions[0].ID)
 	tt.Frame()
-	row, _ := a.sessionByID("chat-1")
+	row, _ := a.sessionByID(secondID)
 	area := conversationAreaBox(t, tt)
 	from := sidebarGrip(t, tt, row.Title)
 	tt.Press(from, 0)
@@ -551,7 +574,7 @@ func TestStaleFileDragSettlesOnInput(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := testApp(t, "default")
+			a := testApp(t)
 			tt := ui.NewTester(a.View, 1320, 880)
 			tt.Frame()
 			// The frame stopped reporting the drag without its closing false.
@@ -571,7 +594,7 @@ func TestStaleFileDragSettlesOnInput(t *testing.T) {
 // the release; the blur hook settles the drag so the shell's seam handles come
 // back instead of staying hidden for good (section 4).
 func TestWindowBlurClearsAFileDrag(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.Frame()
 	a.setFileDragActive(true)
@@ -610,7 +633,7 @@ func (w *blurHookWindow) Update(fn func()) {
 // workbenchDragFocusLost inside win.Update, so focus loss settles a held file drag
 // and brings the shell's seam handles back (section 4).
 func TestWindowBlurHookRegistrationClearsAFileDrag(t *testing.T) {
-	a := testApp(t, "default")
+	a := testApp(t)
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.Frame()
 	a.setFileDragActive(true)

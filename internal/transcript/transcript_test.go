@@ -22,7 +22,7 @@ func TestTitleNamesEveryToolKind(t *testing.T) {
 		{
 			name: "read conversation page",
 			block: tool(contracts.ToolUnknown, func(t *contracts.ToolCall) {
-				t.Name = "ReadSession"
+				t.Name = "read_session"
 				t.SessionReadPage = 2
 			}),
 			label: "Read conversation", detail: "#2", glyph: "chat-round-line",
@@ -54,26 +54,6 @@ func TestTitleNamesEveryToolKind(t *testing.T) {
 			label: "Edit", detail: "a.go", glyph: "pen",
 		},
 		{
-			name:  "patch without a path names the workspace",
-			block: tool(contracts.ToolApplyPatch, nil),
-			label: "Patch", detail: "workspace", glyph: "document",
-		},
-		{
-			name:  "search",
-			block: tool(contracts.ToolSearch, func(t *contracts.ToolCall) { t.Summary = "TODO" }),
-			label: "Search file contents", detail: "TODO", glyph: "magnifer", zhLabel: "搜索内容",
-		},
-		{
-			name:  "glob",
-			block: tool(contracts.ToolGlob, func(t *contracts.ToolCall) { t.Summary = "**/*.go" }),
-			label: "Find files", detail: "**/*.go", glyph: "folder-with-files", zhLabel: "查找文件",
-		},
-		{
-			name:  "directory",
-			block: tool(contracts.ToolDirectory, func(t *contracts.ToolCall) { t.Path = "internal" }),
-			label: "List directory", detail: "internal", glyph: "folder-with-files",
-		},
-		{
 			name:  "web fetch",
 			block: tool(contracts.ToolWebFetch, func(t *contracts.ToolCall) { t.Summary = "example.com" }),
 			label: "Read web page", detail: "example.com", glyph: "global",
@@ -97,11 +77,6 @@ func TestTitleNamesEveryToolKind(t *testing.T) {
 			name:  "task stop",
 			block: tool(contracts.ToolTaskStop, func(t *contracts.ToolCall) { t.Summary = "build" }),
 			label: "Stop task", detail: "build", glyph: "terminal",
-		},
-		{
-			name:  "skill",
-			block: tool(contracts.ToolSkill, func(t *contracts.ToolCall) { t.Summary = "golang-testing" }),
-			label: "Use skill", detail: "golang-testing", glyph: "widget",
 		},
 		{
 			name:  "goal",
@@ -303,7 +278,7 @@ func TestRowOfATodoListReadsBackAsAChecklist(t *testing.T) {
 }
 
 func TestRowOfAQuestionNamesWhatWasAsked(t *testing.T) {
-	block := contracts.Block{ID: "q", Kind: "tool", Tool: &contracts.ToolCall{Name: "AskUserQuestion"}, Question: &contracts.Question{
+	block := contracts.Block{ID: "q", Kind: "tool", Tool: &contracts.ToolCall{Name: "request_user_input"}, Question: &contracts.Question{
 		Pages:    []contracts.QuestionPage{{Header: "Language", Question: "Which language?"}},
 		Answers:  []contracts.QuestionAnswer{{Options: []string{"English"}}},
 		Resolved: true,
@@ -323,7 +298,7 @@ func TestRowOfAQuestionNamesWhatWasAsked(t *testing.T) {
 func TestQuestionRecordAndSettledToolReportCompletion(t *testing.T) {
 	blocks := []contracts.Block{
 		{Kind: "question", Question: &contracts.Question{Resolved: true}},
-		{Kind: "tool", Tool: &contracts.ToolCall{Name: "AskUserQuestion", Status: "completed"}},
+		{Kind: "tool", Tool: &contracts.ToolCall{Name: "request_user_input", Status: "completed"}},
 	}
 	for _, block := range blocks {
 		row, ok := RowOf(block, false)

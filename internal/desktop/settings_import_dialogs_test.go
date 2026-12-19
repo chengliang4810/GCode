@@ -14,21 +14,20 @@ import (
 func TestSettingsImportRejectsInvalidObjects(t *testing.T) {
 	tests := []struct {
 		name string
-		kind string
 		json string
 	}{
-		{name: "null", kind: "command", json: "null"},
-		{name: "array", kind: "command", json: "[]"},
-		{name: "multiple", kind: "command", json: `{"name":"review","content":"Review"} {}`},
-		{name: "unknown fields", kind: "command", json: `{"name":"review","content":"Review","project":"elsewhere"}`},
-		{name: "empty command", kind: "command", json: `{"name":"review"}`},
-		{name: "missing server command", kind: "mcp", json: `{"name":"tools","transport":"stdio"}`},
-		{name: "unknown transport", kind: "mcp", json: `{"name":"tools","transport":"websocket","url":"https://example.test"}`},
-		{name: "ambiguous server", kind: "mcp", json: `{"name":"tools","transport":"http","url":"https://example.test","command":"node"}`},
+		{name: "null", json: "null"},
+		{name: "array", json: "[]"},
+		{name: "multiple", json: `{"name":"tools","transport":"stdio","command":"node"} {}`},
+		{name: "unknown fields", json: `{"name":"tools","transport":"stdio","command":"node","project":"elsewhere"}`},
+		{name: "missing transport", json: `{"name":"review"}`},
+		{name: "missing server command", json: `{"name":"tools","transport":"stdio"}`},
+		{name: "unknown transport", json: `{"name":"tools","transport":"websocket","url":"https://example.test"}`},
+		{name: "ambiguous server", json: `{"name":"tools","transport":"http","url":"https://example.test","command":"node"}`},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			s := settingsImportState{kind: test.kind, id: "fresh-id", json: test.json}
+			s := settingsImportState{id: "fresh-id", json: test.json}
 			if _, err := s.command(); err == nil {
 				t.Fatal("invalid import accepted")
 			}
@@ -37,11 +36,11 @@ func TestSettingsImportRejectsInvalidObjects(t *testing.T) {
 }
 
 func TestSettingsImportAlwaysCreatesNewResource(t *testing.T) {
-	app, core := runtimeSettingsTestApp(t)
-	existing := contracts.UserCommand{ID: "existing-id", Name: "existing", Content: "Keep this template", Enabled: true}
-	app.dispatch(contracts.Command{Kind: "resource.command.save", Resource: &contracts.ResourceInput{Command: &existing}})
-	app.openSettingsImport("command")
-	app.settingsImport.json = `{"id":"existing-id","name":"review","content":"Review $ARGUMENTS","enabled":true}`
+	app, core := settingsTestApp(t)
+	existing := contracts.MCPServerInput{ID: "existing-mcp", Name: "existing", Command: "old", Transport: "stdio", Enabled: true}
+	app.dispatch(contracts.Command{Kind: "resource.mcp.save", Resource: &contracts.ResourceInput{MCP: &existing}})
+	app.openSettingsImport()
+	app.settingsImport.json = `{"id":"existing-mcp","name":"tools","transport":"stdio","command":"node","args":["server.js"],"env":{"TOKEN":"import-secret"},"enabled":true}`
 	importedID := app.settingsImport.id
 	tt := ui.NewTester(func() {
 		c := ui.Current()
@@ -53,51 +52,35 @@ func TestSettingsImportAlwaysCreatesNewResource(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if app.settingsImport.open {
-		t.Fatalf("successful command import did not close: %+v", app.settingsImport)
+	if app.settingsImport.open || app.settingsImport.json != "" {
+		t.Fatalf("successful MCP import retained credentials: %+v", app.settingsImport)
 	}
 	snapshot, err := core.Snapshot(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := snapshot.UserResources.Commands; len(got) != 2 {
-		t.Fatalf("import overwrote an existing command: %+v", got)
+	if len(snapshot.UserResources.MCPServers) != 2 {
+		t.Fatalf("MCP import overwrote an existing server: %+v", snapshot.UserResources.MCPServers)
 	}
-	found := false
-	for _, command := range snapshot.UserResources.Commands {
-		if command.ID == importedID && command.Name == "review" {
-			found = true
+	for _, server := range snapshot.UserResources.MCPServers {
+		switch server.ID {
+		case importedID:
+			if server.Name != "tools" || server.Exposure != "deferred" || len(server.EnvKeys) != 1 || server.EnvKeys[0] != "TOKEN" {
+				t.Fatalf("MCP import not persisted: %+v", server)
+			}
+		case existing.ID:
+			if server.Command != existing.Command || server.Name != existing.Name {
+				t.Fatalf("import modified an existing server: %+v", server)
+			}
+		default:
+			t.Fatalf("unexpected server ID: %s", server.ID)
 		}
-		if command.ID == "existing-id" && command.Content != existing.Content {
-			t.Fatal("import modified the existing template")
-		}
-	}
-	if !found {
-		t.Fatalf("import did not assign a fresh ID: %+v", snapshot.UserResources.Commands)
-	}
-
-	app.openSettingsImport("mcp")
-	app.settingsImport.json = `{"id":"existing-mcp","name":"tools","transport":"stdio","command":"node","args":["server.js"],"env":{"TOKEN":"import-secret"},"enabled":true}`
-	tt.Frame()
-	if err := tt.Click("Import"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if app.settingsImport.open || app.settingsImport.json != "" {
-		t.Fatalf("successful MCP import retained credentials: %+v", app.settingsImport)
-	}
-	snapshot, err = core.Snapshot(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := snapshot.UserResources.MCPServers; len(got) != 1 || got[0].ID == "existing-mcp" || len(got[0].EnvKeys) != 1 || got[0].EnvKeys[0] != "TOKEN" {
-		t.Fatalf("MCP import not persisted: %+v", got)
 	}
 }
 
 func TestSettingsImportFailureRetainsDraftAndIgnoresStaleCompletion(t *testing.T) {
-	app, _ := runtimeSettingsTestApp(t)
-	app.openSettingsImport("mcp")
+	app, _ := settingsTestApp(t)
+	app.openSettingsImport()
 	text := `{"name":"invalid name","transport":"stdio","command":"node","env":{"TOKEN":"retry-secret"}}`
 	app.settingsImport.json = text
 	app.saveSettingsImport()
@@ -105,7 +88,7 @@ func TestSettingsImportFailureRetainsDraftAndIgnoresStaleCompletion(t *testing.T
 		t.Fatalf("failed import lost its draft: %+v", app.settingsImport)
 	}
 	oldID := app.settingsImport.id
-	app.openSettingsImport("mcp")
+	app.openSettingsImport()
 	newID := app.settingsImport.id
 	app.settingsImportCommandFinished(contracts.Command{
 		Kind:     "resource.mcp.save",
@@ -117,8 +100,8 @@ func TestSettingsImportFailureRetainsDraftAndIgnoresStaleCompletion(t *testing.T
 }
 
 func TestSettingsImportDialogValidatesBeforeDispatchAndCancels(t *testing.T) {
-	app, _ := runtimeSettingsTestApp(t)
-	app.openSettingsImport("command")
+	app, _ := settingsTestApp(t)
+	app.openSettingsImport()
 	app.settingsImport.json = "null"
 	tt := ui.NewTester(func() {
 		c := ui.Current()
@@ -147,39 +130,34 @@ func TestSettingsImportDialogValidatesBeforeDispatchAndCancels(t *testing.T) {
 
 func TestSettingsImportToolbarOpensModalInBothLanguages(t *testing.T) {
 	for _, language := range []string{"en", "zh-CN"} {
-		for _, page := range []struct{ section, kind, title string }{
-			{section: "MCP servers", kind: "mcp", title: "Import MCP server"},
-			{section: "Commands", kind: "command", title: "Import command"},
-		} {
-			t.Run(page.kind+"-"+language, func(t *testing.T) {
-				app, _ := runtimeSettingsTestApp(t)
-				app.state.Settings.General.Language = language
-				app.route, app.section = "settings", page.section
-				tt := ui.NewTester(func() {
-					c := ui.Current()
-					c.SetTheme(app.palette.UI())
-					ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { app.settingsView() })
-				}, 1100, 850)
-				tt.SetLocale(language)
-				if err := tt.Click(app.t("Import")); err != nil {
-					t.Fatal(err)
+		t.Run(language, func(t *testing.T) {
+			app, _ := settingsTestApp(t)
+			app.state.Settings.General.Language = language
+			app.route, app.section = "settings", "MCP servers"
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				c.SetTheme(app.palette.UI())
+				ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { app.settingsView() })
+			}, 1100, 850)
+			tt.SetLocale(language)
+			if err := tt.Click(app.t("Import")); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if !app.settingsImport.open || !tt.HasText(app.t("Import MCP server")) {
+				t.Fatalf("toolbar did not open the matching modal: %+v", app.settingsImport)
+			}
+			for _, label := range []string{"Configuration JSON", "Cancel", "Close dialog"} {
+				bounds, ok := tt.Find(app.t(label))
+				if !ok || bounds.X < 0 || bounds.Y < 0 || bounds.X+bounds.W > 1100 || bounds.Y+bounds.H > 850 {
+					t.Fatalf("modal control is absent or clipped: %s %+v", label, bounds)
 				}
-				tt.Frame()
-				if !app.settingsImport.open || app.settingsImport.kind != page.kind || !tt.HasText(app.t(page.title)) {
-					t.Fatalf("toolbar did not open the matching modal: %+v", app.settingsImport)
-				}
-				for _, label := range []string{"Configuration JSON", "Cancel", "Close dialog"} {
-					bounds, ok := tt.Find(app.t(label))
-					if !ok || bounds.X < 0 || bounds.Y < 0 || bounds.X+bounds.W > 1100 || bounds.Y+bounds.H > 850 {
-						t.Fatalf("modal control is absent or clipped: %s %+v", label, bounds)
-					}
-				}
-				tt.Key(0, ui.KeyEscape)
-				tt.Frame()
-				if app.settingsImport.open || app.settingsImport.json != "" {
-					t.Fatal("Escape did not dismiss and clear the import draft")
-				}
-			})
-		}
+			}
+			tt.Key(0, ui.KeyEscape)
+			tt.Frame()
+			if app.settingsImport.open || app.settingsImport.json != "" {
+				t.Fatal("Escape did not dismiss and clear the import draft")
+			}
+		})
 	}
 }

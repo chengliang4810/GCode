@@ -1,10 +1,11 @@
 package desktop
 
 import (
-	"context"
-	"errors"
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"slices"
+	"sync/atomic"
 	"testing"
 
 	"gcode/internal/contracts"
@@ -13,56 +14,75 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-type questionUIService struct {
-	contracts.Service
-	state    contracts.Snapshot
-	commands []contracts.Command
-	failNext bool
-}
-
-func (s *questionUIService) Snapshot(context.Context, ...string) (contracts.Snapshot, error) {
-	return contracts.CloneSnapshot(s.state), nil
-}
-
-func (s *questionUIService) Execute(_ context.Context, cmd contracts.Command) error {
-	if cmd.Kind != "request.answer" {
-		return nil
+func questionApp(t *testing.T, pages []contracts.QuestionPage) *App {
+	t.Helper()
+	arguments, err := json.Marshal(map[string]any{"questions": pages})
+	if err != nil {
+		t.Fatal(err)
 	}
-	s.commands = append(s.commands, cmd.Clone())
-	if s.failNext {
-		s.failNext = false
-		return errors.New("answer delivery failed")
-	}
-	for sessionID, messages := range s.state.Messages {
-		for _, message := range messages {
-			for _, block := range message.Blocks {
-				if block.Question != nil && block.Question.ID == cmd.ID {
-					if err := contracts.ValidateQuestionAnswers(block.Question.Pages, cmd.QuestionAnswers); err != nil {
-						return err
-					}
-					block.Question.Resolved = true
-					block.Question.Answers = contracts.CloneQuestionAnswers(cmd.QuestionAnswers)
-					for i := range s.state.Sessions {
-						if s.state.Sessions[i].ID == sessionID {
-							s.state.Sessions[i].Status = contracts.Working
-						}
-					}
-				}
+	var calls atomic.Int32
+	app := projectApp(t, t.TempDir(), func(w http.ResponseWriter, r *http.Request) {
+		switch calls.Add(1) {
+		case 1:
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprintf(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"question-ui","function":{"name":"request_user_input","arguments":%q}}]},"finish_reason":"tool_calls"}]}
+
+data: [DONE]
+
+`, string(arguments))
+		case 2:
+			completeChat(w, r)
+		default:
+			t.Error("unexpected extra question request")
+			http.Error(w, "extra request", http.StatusBadRequest)
+		}
+	})
+	id := app.state.Sessions[0].ID
+	app.selectSession(id)
+	desktopExecute(t, app.service, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: id, Text: "Choose an approach"}})
+	app.apply(awaitDesktopSnapshot(t, app.service, id, func(s contracts.Snapshot) bool {
+		for _, session := range s.Sessions {
+			if session.ID == id {
+				return session.Status == contracts.AwaitingInput
 			}
 		}
+		return false
+	}))
+	if app.pendingQuestionRequest(id) == nil {
+		t.Fatal("missing pending question")
 	}
-	s.state.Revision++
-	return nil
-}
-
-func questionComposerFixture(t *testing.T) (*App, *questionUIService, *contracts.Question) {
-	t.Helper()
-	app := testApp(t, "questions")
-	app.selectSession("chat-0")
 	app.draft = "Keep the ordinary message draft"
 	app.attachments = []contracts.Attachment{{ID: "ordinary-attachment", Name: "draft.txt", Status: "ready"}}
 	app.state.Settings.Appearance.ReduceMotion = true
-	question := &contracts.Question{ID: "wizard", Pages: []contracts.QuestionPage{
+	return app
+}
+
+func questionResult(t *testing.T, a *App) contracts.Question {
+	t.Helper()
+	snapshot := desktopSnapshot(t, a.service, a.sessionID)
+	for _, message := range snapshot.Messages[a.sessionID] {
+		for _, block := range message.Blocks {
+			if block.Question != nil {
+				return *block.Question
+			}
+		}
+	}
+	t.Fatal("missing persisted question")
+	return contracts.Question{}
+}
+
+func submittedAnswers(t *testing.T, a *App, count int) []contracts.QuestionAnswer {
+	t.Helper()
+	question := questionResult(t, a)
+	if !question.Resolved || len(question.Answers) != count {
+		t.Fatalf("expected %d answers, got %+v", count, question)
+	}
+	return question.Answers
+}
+
+func pagedQuestionApp(t *testing.T) *App {
+	t.Helper()
+	return questionApp(t, []contracts.QuestionPage{
 		{Question: "Which approach?", Header: "Approach", Options: []contracts.QuestionOption{
 			{Label: "Approach A", Description: "Use the first approach"},
 			{Label: "Approach B", Description: "Use the second approach"},
@@ -71,20 +91,36 @@ func questionComposerFixture(t *testing.T) (*App, *questionUIService, *contracts
 			{Label: "Skills", Description: "Reusable instructions"},
 			{Label: "Hooks", Description: "Lifecycle callbacks"},
 		}},
-	}}
-	app.state.Messages[app.sessionID] = []contracts.Message{{ID: "question-message", SessionID: app.sessionID, Role: "assistant",
-		Blocks: []contracts.Block{{ID: question.ID, Kind: "question", Question: question}}}}
-	app.state.Revision++
-	service := &questionUIService{Service: app.service, state: contracts.CloneSnapshot(app.state)}
-	app.service = service
-	return app, service, question
+	})
+}
+
+func TestQuestionAnswers(t *testing.T) {
+	app := questionApp(t, []contracts.QuestionPage{{Header: "Approach", Question: "Which approach?", Options: []contracts.QuestionOption{{Label: "First", Description: "Use first approach"}, {Label: "Second", Description: "Use second approach"}}}})
+	tt := ui.NewTester(app.View, 1320, 880)
+	if err := tt.Click("First"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(questionAutoAdvance)
+	if questionResult(t, app).Resolved {
+		t.Fatal("last choice submitted without confirmation")
+	}
+	if err := tt.Click("Second"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Submit"); err != nil {
+		t.Fatal(err)
+	}
+	answers := submittedAnswers(t, app, 1)
+	if !slices.Equal(answers[0].Options, []string{"Second"}) {
+		t.Fatalf("answers=%v", answers)
+	}
 }
 
 func TestQuestionComposerReplacesMessageAndRestoresDraft(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, size := range []struct{ width, height int }{{900, 600}, {1320, 880}} {
 			t.Run(fmt.Sprintf("dark=%t/%dx%d", dark, size.width, size.height), func(t *testing.T) {
-				app, service, _ := questionComposerFixture(t)
+				app := pagedQuestionApp(t)
 				app.state.Settings.Appearance.Mode = "light"
 				if dark {
 					app.state.Settings.Appearance.Mode = "dark"
@@ -113,7 +149,7 @@ func TestQuestionComposerReplacesMessageAndRestoresDraft(t *testing.T) {
 					t.Fatal(err)
 				}
 				tt.Advance(questionAutoAdvance)
-				if !tt.HasText("2/2") || !tt.HasText("Which features?") || len(service.commands) != 0 {
+				if !tt.HasText("2/2") || !tt.HasText("Which features?") || questionResult(t, app).Resolved {
 					t.Fatal("first page submitted before the whole request was answered")
 				}
 				if !tt.HasText("Multiple choices") || tt.HasText("Single choice") {
@@ -135,10 +171,10 @@ func TestQuestionComposerReplacesMessageAndRestoresDraft(t *testing.T) {
 				if err := tt.Click("Submit"); err != nil {
 					t.Fatal(err)
 				}
-				if len(service.commands) != 1 || len(service.commands[0].QuestionAnswers) != 2 ||
-					!slices.Equal(service.commands[0].QuestionAnswers[0].Options, []string{"Approach B"}) ||
-					!slices.Equal(service.commands[0].QuestionAnswers[1].Options, []string{"Skills", "Hooks"}) {
-					t.Fatalf("paged answers were lost: %+v", service.commands)
+				answers := submittedAnswers(t, app, 2)
+				if !slices.Equal(answers[0].Options, []string{"Approach B"}) ||
+					!slices.Equal(answers[1].Options, []string{"Skills", "Hooks"}) {
+					t.Fatalf("paged answers were lost: %+v", answers)
 				}
 				if _, ok := tt.Find("Message"); !ok || app.draft != "Keep the ordinary message draft" {
 					t.Fatal("ordinary composer or its draft was not restored")
@@ -150,7 +186,7 @@ func TestQuestionComposerReplacesMessageAndRestoresDraft(t *testing.T) {
 					t.Fatal("resolved question kept its interactive content in the transcript")
 				}
 				if !tt.HasText("Approach") {
-					t.Fatalf("resolved question lost its passive history record: %v resolved=%v revision=%d", tt.Texts(), app.state.Messages[app.sessionID][0].Blocks[0].Question.Resolved, app.state.Revision)
+					t.Fatalf("resolved question lost its passive history record: %v resolved=%v revision=%d", tt.Texts(), questionResult(t, app).Resolved, app.state.Revision)
 				}
 			})
 		}
@@ -158,8 +194,8 @@ func TestQuestionComposerReplacesMessageAndRestoresDraft(t *testing.T) {
 }
 
 func TestQuestionComposerTextOverrideFailureAndSessionIsolation(t *testing.T) {
-	app, service, _ := questionComposerFixture(t)
-	service.failNext = true
+	app := pagedQuestionApp(t)
+
 	tt := ui.NewTester(app.View, 900, 700)
 	if err := tt.Click("Approach A"); err != nil {
 		t.Fatal(err)
@@ -180,7 +216,7 @@ func TestQuestionComposerTextOverrideFailureAndSessionIsolation(t *testing.T) {
 		t.Fatal("typing a number changed a question option")
 	}
 	originalSession := app.sessionID
-	app.selectSession("chat-1")
+	app.selectSession(app.state.Sessions[1].ID)
 	tt.Frame()
 	if _, ok := tt.Find("Your answer"); ok {
 		t.Fatal("question from another session took over the composer")
@@ -190,19 +226,25 @@ func TestQuestionComposerTextOverrideFailureAndSessionIsolation(t *testing.T) {
 	if !tt.HasText("2/2") || state.Typed[1] != "42 custom features1" {
 		t.Fatal("navigation discarded the current question page")
 	}
-	if err := tt.Click("Submit"); err != nil {
-		t.Fatal(err)
+	question := app.pendingQuestionRequest(app.sessionID)
+	cmd := contracts.Command{Kind: "request.answer", ID: question.ID, SessionID: app.state.Sessions[1].ID, QuestionAnswers: state.answers(question)}
+	err := app.service.Execute(t.Context(), cmd)
+	if err == nil {
+		t.Fatal("answer was accepted from another session")
 	}
+	app.questionCommandFinished(cmd, err)
+	tt.Frame()
 	state = app.questionForms[scope]
-	if state == nil || state.Pending || state.Typed[1] != "42 custom features1" || !tt.HasText("answer delivery failed") {
+	if state == nil || state.Pending || state.Typed[1] != "42 custom features1" || !tt.HasText(err.Error()) {
 		t.Fatal("failed answer lost its form or left it unanswerable")
 	}
 	if err := tt.Click("Submit"); err != nil {
 		t.Fatal(err)
 	}
-	if len(service.commands) != 2 || service.commands[1].QuestionAnswers[1].Text != "42 custom features1" ||
-		len(service.commands[1].QuestionAnswers[1].Options) != 0 {
-		t.Fatalf("text did not override selected options: %+v", service.commands)
+	answers := submittedAnswers(t, app, 2)
+	if answers[1].Text != "42 custom features1" ||
+		len(answers[1].Options) != 0 {
+		t.Fatalf("text did not override selected options: %+v", answers)
 	}
 	if app.draft != "Keep the ordinary message draft" {
 		t.Fatal("question text overwrote the ordinary draft")
@@ -210,9 +252,16 @@ func TestQuestionComposerTextOverrideFailureAndSessionIsolation(t *testing.T) {
 }
 
 func TestQuestionComposerPassiveHistoryAndStoppedRun(t *testing.T) {
-	app, _, question := questionComposerFixture(t)
-	app.state.Sessions[0].Status = contracts.Idle
-	question.Resolved = true
+	app := pagedQuestionApp(t)
+	desktopExecute(t, app.service, contracts.Command{Kind: "message.stop", SessionID: app.sessionID})
+	app.apply(awaitDesktopSnapshot(t, app.service, app.sessionID, func(s contracts.Snapshot) bool {
+		for _, session := range s.Sessions {
+			if session.ID == app.sessionID {
+				return session.Status == contracts.Idle
+			}
+		}
+		return false
+	}))
 	app.state.Settings.General.Language = i18n.Chinese
 	app.palette = design.Palette("gcode", true)
 	tt := ui.NewTester(app.View, 900, 600)
@@ -228,31 +277,32 @@ func TestQuestionComposerPassiveHistoryAndStoppedRun(t *testing.T) {
 }
 
 func TestQuestionComposerNumberShortcutSelectsOnlyVisiblePage(t *testing.T) {
-	app, service, _ := questionComposerFixture(t)
+	app := pagedQuestionApp(t)
 	tt := ui.NewTester(app.View, 900, 700)
 	tt.Key(0, ui.Key2)
 	tt.Advance(questionAutoAdvance)
-	if !tt.HasText("2/2") || len(service.commands) != 0 {
+	if !tt.HasText("2/2") || questionResult(t, app).Resolved {
 		t.Fatal("number shortcut did not advance the first question")
 	}
 	tt.Key(0, ui.Key1)
 	tt.Key(0, ui.Key2)
 	tt.Key(ui.Cmd, ui.KeyEnter)
-	if len(service.commands) != 1 || !slices.Equal(service.commands[0].QuestionAnswers[0].Options, []string{"Approach B"}) ||
-		!slices.Equal(service.commands[0].QuestionAnswers[1].Options, []string{"Skills", "Hooks"}) {
-		t.Fatalf("question keyboard submission lost choices: %+v", service.commands)
+	answers := submittedAnswers(t, app, 2)
+	if !slices.Equal(answers[0].Options, []string{"Approach B"}) ||
+		!slices.Equal(answers[1].Options, []string{"Skills", "Hooks"}) {
+		t.Fatalf("question keyboard submission lost choices: %+v", answers)
 	}
 }
 
 func TestQuestionComposerEnterWaitsForIMEAndShiftEnterMakesNewline(t *testing.T) {
-	app, service, _ := questionComposerFixture(t)
+	app := pagedQuestionApp(t)
 	tt := ui.NewTester(app.View, 900, 700)
 	if err := tt.Click("Your answer"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Compose("自定义", 3)
 	tt.Key(0, ui.KeyEnter)
-	if !tt.HasText("1/2") || len(service.commands) != 0 {
+	if !tt.HasText("1/2") || questionResult(t, app).Resolved {
 		t.Fatal("IME composition submitted the question")
 	}
 	tt.Compose("", 0)
@@ -268,14 +318,15 @@ func TestQuestionComposerEnterWaitsForIMEAndShiftEnterMakesNewline(t *testing.T)
 	}
 	tt.Type("custom second answer")
 	tt.Key(0, ui.KeyEnter)
-	if len(service.commands) != 1 || service.commands[0].QuestionAnswers[0].Text != "custom first answer\ncontinued" ||
-		service.commands[0].QuestionAnswers[1].Text != "custom second answer" {
-		t.Fatalf("Enter submission lost custom answers: %+v", service.commands)
+	answers := submittedAnswers(t, app, 2)
+	if answers[0].Text != "custom first answer\ncontinued" ||
+		answers[1].Text != "custom second answer" {
+		t.Fatalf("Enter submission lost custom answers: %+v", answers)
 	}
 }
 
 func TestQuestionComposerSidePaneKeepsBothMessageDrafts(t *testing.T) {
-	app, service, _ := questionComposerFixture(t)
+	app := pagedQuestionApp(t)
 	app.fit.Right, app.rightExpanded = true, true
 	session := app.currentSession()
 	side := app.sideComposer(session.ID)
@@ -299,8 +350,8 @@ func TestQuestionComposerSidePaneKeepsBothMessageDrafts(t *testing.T) {
 	if err := tt.Click("Submit"); err != nil {
 		t.Fatal(err)
 	}
-	if len(service.commands) != 1 || service.commands[0].SessionID != session.ID ||
-		side.Draft != "Keep the side message draft" || app.draft != "Keep the ordinary message draft" {
+	submittedAnswers(t, app, 2)
+	if side.Draft != "Keep the side message draft" || app.draft != "Keep the ordinary message draft" {
 		t.Fatal("side question used the wrong owner or changed a message draft")
 	}
 	if _, ok := tt.Find("Message to " + session.Title); !ok {
@@ -312,7 +363,7 @@ func TestQuestionComposerSidePaneKeepsBothMessageDrafts(t *testing.T) {
 // keys and Enter reach it: it hides the native ring and must show its own,
 // around the frosted surface, or the keyboard focus is invisible.
 func TestQuestionPanelDrawsItsOwnFocusRing(t *testing.T) {
-	app, _, _ := questionComposerFixture(t)
+	app := pagedQuestionApp(t)
 	tt := ui.NewTester(app.View, 1320, 880)
 	panel, ok := tt.Find("Question panel")
 	if !ok {

@@ -96,6 +96,8 @@ func (a *app) tabView() {
 	a.sessionWorkspaceSheet(k)
 	a.conversationSheet(k)
 	a.conversationActionSheet(k)
+	a.mobilePlanSheet(k)
+	a.mobileGoalSheet(k)
 	a.notificationQuestionSheet(k)
 	a.replySourceSheet(k)
 	a.loopbackPreviewSheet(k)
@@ -703,6 +705,15 @@ func (a *app) stepRow(k tokens, step transcript.Row, rail stepRail, start time.T
 	if step.Label != "" {
 		label = a.t(step.Label)
 	}
+	expanded := false
+	if step.Kind == transcript.KindReasoning {
+		mode := a.thinkingDisplay()
+		step.Detail = ""
+		if mode != "collapsed" && mode != "auto" {
+			step.Body = ""
+		}
+		expanded = mode == "auto" && step.Status == transcript.StatusRunning
+	}
 	detail, spoken := step.Detail, step.Detail
 	if step.File {
 		detail = transcript.Basename(step.Detail)
@@ -747,8 +758,8 @@ func (a *app) stepRow(k tokens, step transcript.Row, rail stepRail, start time.T
 	}
 	stepRow(k, stepOptions{
 		Label: label, Detail: detail, DetailSuffix: diff, Meta: meta,
-		Failed: step.Status == transcript.StatusFailed,
-		Body:   step.Body, Accessible: accessible,
+		Failed:   step.Status == transcript.StatusFailed,
+		Expanded: expanded, Body: step.Body, Accessible: accessible,
 		Rail: rail, Glyph: icon(step.Glyph), ResultGlyph: resultGlyph, Motion: motion, Start: start,
 	}).Key("step:" + step.ID)
 }
@@ -756,6 +767,9 @@ func (a *app) stepRow(k tokens, step transcript.Row, rail stepRail, start time.T
 // stepMeta keeps status and result details below the tool's title.
 func (a *app) stepMeta(step transcript.Row) string {
 	parts := make([]string, 0, 4)
+	if step.Kind == transcript.KindReasoning && step.Duration >= 0 {
+		parts = append(parts, i18n.Duration(a.language, step.Duration.Milliseconds()))
+	}
 	if step.ExitCode != nil {
 		parts = append(parts, a.t("Exit code: %d", *step.ExitCode))
 	}
