@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"gcode/internal/attachmentio"
@@ -55,22 +56,43 @@ func (u Uploads) open(ref string) (*os.File, int64, error) {
 	return file, size, nil
 }
 
-func (u Uploads) Input(text string, attachments, catalog []contracts.Attachment) (model.Message, error) {
-	message := model.Message{Role: "user", Text: text, UserInput: true, InputIDs: []string{contracts.NewID("input")}}
-	if len(attachments) > contracts.MaxAttachmentCount {
-		return message, errors.New("too many attachments")
+func ResolveAttachments(inputs, catalog []contracts.Attachment) ([]contracts.Attachment, error) {
+	if len(inputs) == 0 {
+		return nil, nil
 	}
-	for _, input := range attachments {
-		var stored *contracts.Attachment
-		for i := range catalog {
-			if catalog[i].ID == input.ID {
-				stored = &catalog[i]
-				break
-			}
+	if len(inputs) > contracts.MaxAttachmentCount {
+		return nil, errors.New("too many attachments")
+	}
+	files := make([]contracts.Attachment, len(inputs))
+	for i, input := range inputs {
+		j := slices.IndexFunc(catalog, func(stored contracts.Attachment) bool { return stored.ID == input.ID })
+		if j < 0 {
+			return nil, errors.New("attachment not found")
 		}
-		if stored == nil {
-			return message, errors.New("attachment not found")
+		files[i] = catalog[j]
+	}
+	return files, nil
+}
+
+func (u Uploads) Check(attachments []contracts.Attachment) error {
+	for _, stored := range attachments {
+		if stored.LocalPath != "" {
+			continue
 		}
+		file, _, err := u.open(stored.AssetRef)
+		if err != nil {
+			return err
+		}
+		if err := file.Close(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (u Uploads) Input(text string, attachments []contracts.Attachment) (model.Message, error) {
+	message := model.Message{Role: "user", Text: text, UserInput: true}
+	for _, stored := range attachments {
 		if stored.LocalPath != "" {
 			message.Text += fmt.Sprintf("\n\n<attachment name=%q path=%q />", stored.Name, stored.LocalPath)
 			continue

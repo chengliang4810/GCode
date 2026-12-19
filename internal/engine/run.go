@@ -8,9 +8,9 @@ import (
 	"gcode/internal/gitworkspace"
 	"gcode/internal/model"
 	"gcode/internal/session/queue"
+	"gcode/internal/workspace"
 	"maps"
 	"os"
-	"slices"
 	"strings"
 	"time"
 )
@@ -70,6 +70,11 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendMessage, checkout *gi
 	if strings.TrimSpace(send.Text) == "" && len(send.Attachments) == 0 {
 		return errors.New("message is empty")
 	}
+	files, err := workspace.ResolveAttachments(send.Attachments, e.state.Attachments)
+	if err != nil {
+		return err
+	}
+	send.Attachments = files
 	sessionID := send.SessionID
 	index := e.state.SessionIndex(sessionID)
 	created := index < 0
@@ -152,10 +157,15 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendMessage, checkout *gi
 		if queue.Size(e.state.Queue, sessionID) >= 100 {
 			return errors.New("session message queue is full")
 		}
+		if len(files) > 0 {
+			if err := e.withStateUnlocked(false, func() error { return e.uploads().Check(files) }); err != nil {
+				return err
+			}
+		}
 		if send.Delivery == "" {
 			send.Delivery = contracts.DeliveryFollowUp
 		}
-		e.state.Queue = append(e.state.Queue, contracts.QueuedMessage{ID: contracts.NewID("queue"), RequestID: send.RequestID, SessionID: sessionID, Text: send.Text, Prompt: prompt, Delivery: send.Delivery, Attachments: slices.Clone(send.Attachments), Annotations: slices.Clone(send.Annotations), ModelID: session.ModelID, ReasoningLevel: session.ReasoningLevel, CreatedAt: time.Now()})
+		e.state.Queue = append(e.state.Queue, contracts.QueuedMessage{ID: contracts.NewID("queue"), RequestID: send.RequestID, SessionID: sessionID, Text: send.Text, Prompt: prompt, Delivery: send.Delivery, Attachments: send.Attachments, Annotations: send.Annotations, ModelID: session.ModelID, ReasoningLevel: session.ReasoningLevel, CreatedAt: time.Now()})
 		if err := e.persistLocked(session.ID); err != nil {
 			return err
 		}

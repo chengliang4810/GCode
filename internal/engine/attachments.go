@@ -76,10 +76,13 @@ func (e *Engine) ReadResource(ctx context.Context, ref string) ([]byte, error) {
 	return e.uploads().Read(ref)
 }
 func (e *Engine) inputMessageLocked(text string, attachments []contracts.Attachment) (model.Message, error) {
+	if len(attachments) == 0 {
+		return e.uploads().Input(text, nil)
+	}
 	var message model.Message
 	err := e.withStateUnlocked(false, func() error {
 		var err error
-		message, err = e.uploads().Input(text, attachments, e.state.Attachments)
+		message, err = e.uploads().Input(text, attachments)
 		return err
 	})
 	return message, err

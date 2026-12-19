@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	sessions "gcode/internal/session"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -321,5 +323,88 @@ func TestDeniedTurnPreservesCompaction(t *testing.T) {
 	core.rejectHookInputLocked(sid, "denied", run)
 	if len(core.journal.Transcripts[sid].History) != 1 || core.journal.Transcripts[sid].History[0].Text != before.Text || len(core.journal.Transcripts[sid].Context) != 1 || core.journal.Transcripts[sid].Context[0].Text != compact.Text || len(run.sideChat.History) != 1 || len(run.sideChat.Context) != 1 {
 		t.Fatal("rejection replaced a compacted context or kept the blocked input")
+	}
+}
+
+func TestQueueValidatesAttachmentsBeforeAcceptance(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	var ready sync.Once
+	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ready.Do(func() { close(started) })
+		select {
+		case <-r.Context().Done():
+			return
+		case <-release:
+			goalResponse(w, model.Chat, "Accepted.", nil, true)
+		}
+	}))
+	var done sync.Once
+	finish := func() { done.Do(func() { close(release) }) }
+	defer finish()
+	ctx := t.Context()
+	uploaded, err := core.ImportAttachments(ctx, contracts.AttachmentImportRequest{Clipboard: &contracts.ClipboardAttachment{Name: "original.txt", Data: []byte("real content")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	actual := uploaded[0]
+	forged := contracts.Attachment{ID: actual.ID, Name: "forged", AssetRef: "file:///forged", LocalPath: "forged", StorageRootID: "unknown"}
+	first := contracts.SendMessage{RequestID: "first", ModelID: "goal/model", Text: "Inspect", Attachments: []contracts.Attachment{forged}}
+	if err = core.SendMessage(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first input not processed")
+	}
+	state, err := core.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := state.Sessions[0].ID
+	removed, err := core.ImportAttachments(ctx, contracts.AttachmentImportRequest{SessionID: id, Clipboard: &contracts.ClipboardAttachment{Name: "removed.txt", Data: []byte("gone")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Remove(filepath.Join(core.storage.Directory(), "uploads", removed[0].ID)); err != nil {
+		t.Fatal(err)
+	}
+	if err = core.SendMessage(ctx, contracts.SendMessage{SessionID: id, Text: "unavailable", Attachments: removed}); err == nil {
+		t.Fatal("unreadable upload accepted")
+	}
+
+	for _, delivery := range []string{contracts.DeliverySteer, contracts.DeliveryFollowUp} {
+		send := contracts.SendMessage{SessionID: id, Text: "queued " + delivery, Delivery: delivery, RequestID: delivery, Attachments: []contracts.Attachment{{ID: "missing"}}}
+		if err = core.SendMessage(ctx, send); err == nil || !strings.Contains(err.Error(), "attachment not found") {
+			t.Errorf("unknown attachment accepted for %s: %v", delivery, err)
+		}
+		send.Attachments[0] = forged
+		if err = core.SendMessage(ctx, send); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state, err = core.Snapshot(ctx, id)
+	if err != nil || len(state.Queue) != 2 {
+		t.Fatalf("queue size = %d, err %v", len(state.Queue), err)
+	}
+	for _, row := range state.Queue {
+		if len(row.Attachments) != 1 || row.Attachments[0] != actual {
+			t.Errorf("queued %s: %+v", row.Delivery, row.Attachments)
+		}
+	}
+	finish()
+	state = waitQueueDone(t, core, id)
+	var got []string
+	for _, msg := range state.Messages[id] {
+		if msg.Role != "user" {
+			continue
+		}
+		got = append(got, msg.RequestID)
+		if len(msg.Blocks) != 2 || msg.Blocks[1].Attachment == nil || *msg.Blocks[1].Attachment != actual {
+			t.Errorf("message %s: %+v", msg.RequestID, msg.Blocks)
+		}
+	}
+	if strings.Join(got, ",") != "first,steer,follow-up" {
+		t.Fatalf("accepted inputs = %q", got)
 	}
 }

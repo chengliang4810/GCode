@@ -5,6 +5,7 @@ import (
 	"errors"
 	registry "gcode/internal/providers"
 	goals "gcode/internal/session/goal"
+	"gcode/internal/workspace"
 	"strings"
 
 	"gcode/internal/contracts"
@@ -277,7 +278,12 @@ func (e *Engine) checkoutSend(ctx context.Context, command contracts.SendMessage
 			return err
 		}
 	}
-	input, err := e.inputMessageLocked(prompt, command.Attachments)
+	files, err := workspace.ResolveAttachments(command.Attachments, e.state.Attachments)
+	if err != nil {
+		e.mu.Unlock()
+		return err
+	}
+	input, err := e.inputMessageLocked(prompt, files)
 	if err != nil {
 		e.mu.Unlock()
 		return err

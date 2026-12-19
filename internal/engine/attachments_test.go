@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"gcode/internal/attachmentio"
+	"gcode/internal/workspace"
 	"image"
 	"image/png"
 	"os"
@@ -47,8 +48,12 @@ func TestFileAttachmentsPassManagedPathsInsteadOfContents(t *testing.T) {
 				t.Fatalf("file name or extension lost: %+v, %q", item, path)
 			}
 			core.mu.Lock()
-			// Only the catalog ID is trusted, not a caller-supplied name or ref.
-			message, err := core.inputMessageLocked("Inspect this file", []contracts.Attachment{{ID: item.ID, Name: "forged", AssetRef: "file:///forged"}})
+			files, err := workspace.ResolveAttachments([]contracts.Attachment{{ID: item.ID, Name: "forged", AssetRef: "file:///forged"}}, core.state.Attachments)
+			if err != nil {
+				core.mu.Unlock()
+				t.Fatal(err)
+			}
+			message, err := core.inputMessageLocked("Inspect this file", files)
 			core.mu.Unlock()
 			if err != nil {
 				t.Fatal(err)
