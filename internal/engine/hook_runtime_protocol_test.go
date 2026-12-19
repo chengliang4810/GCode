@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	registry "gcode/internal/providers"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -54,7 +55,7 @@ func TestHookRuntimeAgentFiltersMCPNamesForBoundProtocol(t *testing.T) {
 				}
 				subagentText(w, protocol, `{"ok":true}`)
 			}))
-			provider, configured, err := core.resolveModel("goal/model")
+			provider, configured, err := registry.Resolve(core.providers, "goal/model")
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -12,6 +12,7 @@ import (
 	"gcode/internal/model"
 	"gcode/internal/modelcatalog"
 	"gcode/internal/profile"
+	registry "gcode/internal/providers"
 	sessions "gcode/internal/session"
 	sessionstore "gcode/internal/session/store"
 	"gcode/internal/storage"
@@ -72,40 +73,37 @@ type Engine struct {
 	mu             stateMutex
 	storage        *storage.Store
 	*workspace.Files
-	persistLiveRead   bool
-	client            *model.Client
-	state             contracts.Snapshot
-	providers         []model.Provider
-	runs              map[string]*activeRun
-	taskModels        map[string]taskModel
-	naming            map[string]*namingRun
-	git               gitworkspace.Operations
-	events            subscription.Feed
-	sessionRefs       map[string]int
-	sessionReads      map[string]*sessionRead
-	closeOnce         sync.Once
-	closeErr          error
-	closed            bool
-	done              chan struct{}
-	wg                sync.WaitGroup
-	terminals         terminalhost.Processes
-	resources         userResourceCatalog
-	fileAgentsCWD     string
-	modelChecks       map[string]*modelCheckRun
-	modelCheckResults map[string]contracts.ModelCheck
-	modelFetchRuns    map[string]*modelFetchRun
-	modelFetchResults map[string]contracts.ModelFetch
-	catalog           *modelcatalog.Cache
-	catalogCancel     context.CancelFunc
-	catalogDone       chan struct{}
-	catalogWatchDone  chan struct{}
-	catalogRefresh    sync.WaitGroup
-	automationDone    chan struct{}
-	maintenanceDone   chan struct{}
-	flushDone         chan struct{}
-	runtimes          map[string]*sessions.Runtime
-	sessionTools      map[string]*sessionToolSet
-	projectScans      workspace.Scans
+	persistLiveRead  bool
+	client           *model.Client
+	state            contracts.Snapshot
+	providers        []model.Provider
+	runs             map[string]*activeRun
+	taskModels       map[string]taskModel
+	naming           map[string]*namingRun
+	git              gitworkspace.Operations
+	events           subscription.Feed
+	sessionRefs      map[string]int
+	sessionReads     map[string]*sessionRead
+	closeOnce        sync.Once
+	closeErr         error
+	closed           bool
+	done             chan struct{}
+	wg               sync.WaitGroup
+	terminals        terminalhost.Processes
+	resources        userResourceCatalog
+	fileAgentsCWD    string
+	probes           *registry.Probes
+	catalog          *modelcatalog.Cache
+	catalogCancel    context.CancelFunc
+	catalogDone      chan struct{}
+	catalogWatchDone chan struct{}
+	catalogRefresh   sync.WaitGroup
+	automationDone   chan struct{}
+	maintenanceDone  chan struct{}
+	flushDone        chan struct{}
+	runtimes         map[string]*sessions.Runtime
+	sessionTools     map[string]*sessionToolSet
+	projectScans     workspace.Scans
 	// background is canceled when the host closes; asynchronous hooks use it
 	// because they outlive the turn that started them.
 	background     context.Context
@@ -133,8 +131,7 @@ func Open(options Options) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	e.modelChecks, e.modelCheckResults = map[string]*modelCheckRun{}, map[string]contracts.ModelCheck{}
-	e.modelFetchRuns, e.modelFetchResults = map[string]*modelFetchRun{}, map[string]contracts.ModelFetch{}
+	e.probes = registry.NewProbes(client, e.probesChanged)
 	e.projectScans = workspace.Scans{}
 	e.naming = map[string]*namingRun{}
 	if err := os.MkdirAll(filepath.Join(options.Storage.ConfigDirectory(), "skills"), 0700); err != nil {
@@ -352,9 +349,6 @@ func (e *Engine) shutdown() error {
 	e.projectScans.Close()
 	e.catalogCancel()
 	close(e.done)
-	for _, check := range e.modelChecks {
-		check.cancel()
-	}
 	for _, run := range e.runs {
 		run.Stop()
 	}
@@ -379,6 +373,7 @@ func (e *Engine) shutdown() error {
 	e.git.Close()
 	e.mcpSessions.Close()
 	e.wg.Wait()
+	e.probes.Wait()
 	// The background context is already canceled, so background hooks stop and
 	// their final report still reaches the state before storage closes.
 	e.hookBackground.Wait()
@@ -412,34 +407,7 @@ func (e *Engine) refreshStorageLocked() {
 	e.state.Runtime = &contracts.RuntimeInfo{ConfigDirectory: e.storage.ConfigDirectory(), DataDirectory: e.storage.Directory(), PendingDirectory: e.storage.Pending(), StorageError: e.storage.ChangeError()}
 }
 func (e *Engine) refreshProvidersLocked() {
-	e.state.CustomProviders = nil
-	e.state.Providers = nil
-	e.state.Models = nil
-	for _, config := range e.providers {
-		public := model.CloneProvider(config)
-		public.APIKey = ""
-		e.state.CustomProviders = append(e.state.CustomProviders, contracts.ProviderConfiguration{Provider: public, HasAPIKey: config.APIKey != "", ModelChecks: e.providerModelChecksLocked(config.ID), ModelFetch: e.providerModelFetchLocked(config.ID)})
-		provider := contracts.Provider{ID: config.ID, Name: config.Name, Logo: config.Logo, Enabled: !config.Disabled, Status: "ready"}
-		ready := config.Ready()
-		if config.Disabled {
-			provider.Status = "disabled"
-		} else if !ready {
-			provider.Status = "incomplete"
-		}
-		for _, m := range config.Models {
-			if !ready || m.Disabled {
-				continue
-			}
-			key := config.ID + "/" + m.ID
-			levels := make([]string, 0, len(m.ReasoningLevels))
-			for _, level := range m.ReasoningLevels {
-				levels = append(levels, model.ReasoningLabel(level))
-			}
-			e.state.Models = append(e.state.Models, contracts.Model{ID: key, ProviderID: config.ID, Label: m.ID, ContextLimit: m.ContextWindow, ReasoningLevels: levels})
-			provider.Models = append(provider.Models, key)
-		}
-		e.state.Providers = append(e.state.Providers, provider)
-	}
+	e.probes.Project(&e.state, e.providers)
 	e.settleModelCatalogLocked()
 }
 

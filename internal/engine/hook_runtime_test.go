@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	registry "gcode/internal/providers"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -18,7 +19,7 @@ import (
 
 func boundHookModel(t *testing.T, core *Engine) agent.Model {
 	t.Helper()
-	provider, configured, err := core.resolveModel("goal/model")
+	provider, configured, err := registry.Resolve(core.providers, "goal/model")
 	if err != nil {
 		t.Fatal(err)
 	}

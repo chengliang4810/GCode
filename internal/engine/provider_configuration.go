@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"gcode/internal/contracts"
-	"gcode/internal/model"
 	"gcode/internal/providerlogo"
-	"gcode/internal/reorder"
 )
 
 func (e *Engine) ProviderConfigurations(ctx context.Context) ([]contracts.ProviderConfiguration, error) {
@@ -46,36 +44,4 @@ func (e *Engine) FetchProviderLogo(ctx context.Context, baseURL string) (string,
 		return "", err
 	}
 	return providerlogo.Fetch(ctx, baseURL)
-}
-
-func (e *Engine) reorderProvidersLocked(command contracts.ReorderProvider) error {
-	input := command.Reorder
-	if command.Action == contracts.MoveProvider {
-		providers, err := reorder.Move(e.providers, input.SourceID, input.TargetID, input.After,
-			func(provider model.Provider) string { return provider.ID })
-		if err != nil {
-			return err
-		}
-		e.providers = providers
-	} else {
-		index := -1
-		for i, provider := range e.providers {
-			if provider.ID == input.ProviderID {
-				index = i
-				break
-			}
-		}
-		if index < 0 {
-			return errors.New("provider no longer exists")
-		}
-		models, err := reorder.Move(e.providers[index].Models, input.SourceID, input.TargetID, input.After,
-			func(config model.Model) string { return config.ID })
-		if err != nil {
-			return err
-		}
-		// The transaction's backup retains the original model slice on save failure.
-		e.providers[index].Models = models
-	}
-	e.refreshProvidersLocked()
-	return nil
 }

@@ -6,6 +6,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 	"gcode/internal/modelcatalog"
+	registry "gcode/internal/providers"
 	"path/filepath"
 )
 
@@ -18,7 +19,7 @@ type modelTarget struct {
 func (t modelTarget) key() string { return t.provider.ID + "/" + t.model.ID }
 
 func concreteTarget(providers []model.Provider, key, reasoning string) (modelTarget, error) {
-	p, selected, err := resolveConfiguredModel(providers, key)
+	p, selected, err := registry.Resolve(providers, key)
 	if err != nil {
 		return modelTarget{}, err
 	}

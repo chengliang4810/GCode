@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	registry "gcode/internal/providers"
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
@@ -45,7 +46,7 @@ func (e *Engine) setSessionModelLocked(session *contracts.Session, modelID, reas
 		}
 		providers = cfg.Providers
 	}
-	_, selected, err := resolveConfiguredModel(providers, session.ModelID)
+	_, selected, err := registry.Resolve(providers, session.ModelID)
 	if err != nil {
 		return err
 	}

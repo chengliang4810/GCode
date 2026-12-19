@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	registry "gcode/internal/providers"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -119,7 +120,7 @@ func assertProviderDraft(t *testing.T, core *Engine, incomplete bool) {
 		t.Fatalf("incorrect draft catalog: providers=%+v models=%+v", state.Providers, state.Models)
 	}
 	if incomplete {
-		if _, _, err := core.resolveModel("draft/selected"); err == nil {
+		if _, _, err := registry.Resolve(core.providers, "draft/selected"); err == nil {
 			t.Fatal("unfinished provider resolved to a runnable model")
 		}
 	}
@@ -130,10 +131,10 @@ func TestIncompleteProviderSelectionDoesNotFallBackToReadyProvider(t *testing.T)
 		{ID: "ready", Name: "Ready", Protocol: model.Chat, BaseURL: "https://example.test/v1", Models: []model.Model{{ID: "selected"}}},
 		{ID: "draft", Name: "Draft", Protocol: model.Chat, Models: []model.Model{{ID: "selected"}}},
 	}
-	if _, _, err := resolveConfiguredModel(providers, "draft/selected"); err == nil {
+	if _, _, err := registry.Resolve(providers, "draft/selected"); err == nil {
 		t.Fatal("unfinished selection fell back to another provider")
 	}
-	provider, selected, err := resolveConfiguredModel(providers, "ready/selected")
+	provider, selected, err := registry.Resolve(providers, "ready/selected")
 	if err != nil || provider.ID != "ready" || selected.ID != "selected" {
 		t.Fatalf("ready selection unavailable: %+v %+v %v", provider, selected, err)
 	}

@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	registry "gcode/internal/providers"
 	"strings"
 
 	"gcode/internal/contracts"
@@ -231,7 +232,7 @@ func (e *Engine) checkoutSend(ctx context.Context, command contracts.SendMessage
 	if modelID == "" && len(e.state.Models) > 0 {
 		modelID = e.state.Models[0].ID
 	}
-	provider, selected, err := e.resolveModel(modelID)
+	provider, selected, err := registry.Resolve(e.providers, modelID)
 	if err != nil {
 		e.mu.Unlock()
 		return err

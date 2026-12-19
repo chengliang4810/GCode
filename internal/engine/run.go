@@ -208,27 +208,6 @@ func (e *Engine) appendUserLocked(sessionID, text string) {
 	e.state.Messages[sessionID] = append(e.state.Messages[sessionID], message)
 }
 
-func (e *Engine) resolveModel(key string) (model.Provider, model.Model, error) {
-	return resolveConfiguredModel(e.providers, key)
-}
-
-func resolveConfiguredModel(providers []model.Provider, key string) (model.Provider, model.Model, error) {
-	for _, provider := range providers {
-		if !provider.Ready() {
-			continue
-		}
-		for _, m := range provider.Models {
-			if m.Disabled {
-				continue
-			}
-			if provider.ID+"/"+m.ID == key {
-				return provider, m, nil
-			}
-		}
-	}
-	return model.Provider{}, model.Model{}, errors.New("configure a provider and select a model in Settings")
-}
-
 func (e *Engine) resumeTurnLocked(session contracts.Session, requestID string) error {
 	e.journal.Transcripts[session.ID].Interrupt()
 	e.appendTaskInputLocked(session, model.Message{Role: "user", Text: "Continue from the saved state. Inspect any uncertain effects before retrying. Do not repeat completed actions."})

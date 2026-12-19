@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"gcode/internal/applog"
 	"gcode/internal/contracts"
+	registry "gcode/internal/providers"
 	"slices"
 	"strings"
 	"time"
@@ -114,7 +115,7 @@ func (e *Engine) editAutomationLocked(command contracts.EditAutomation) error {
 		if a.Name == "" || a.Prompt == "" {
 			return errors.New("name and prompt are required")
 		}
-		if _, _, err := e.resolveModel(a.ModelID); err != nil {
+		if _, _, err := registry.Resolve(e.providers, a.ModelID); err != nil {
 			return err
 		}
 		if a.TargetSessionID != "" {
