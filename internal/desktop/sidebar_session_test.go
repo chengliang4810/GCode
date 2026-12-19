@@ -15,7 +15,7 @@ func TestConversationPressMarksCurrentSessionRead(t *testing.T) {
 	firstID := a.state.Sessions[0].ID
 	a.selectSession(firstID)
 	unread := true
-	a.dispatch(contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: a.sessionID, Unread: &unread}})
+	a.dispatch(contracts.UpdateSession{ID: a.sessionID, Unread: &unread})
 	tt := ui.NewTester(func() {
 		root := ui.Column().Style(s.Width(300), s.Height(200))
 		a.acknowledgeConversationPress(root)

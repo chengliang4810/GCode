@@ -256,7 +256,7 @@ func (a *App) commandFinished(cmd contracts.Operation, err error) {
 	if a.projectCommandFinished(cmd, err) {
 		return
 	}
-	if cmd, ok := cmd.(contracts.UpdateSession); ok && err != nil && cmd.Session != nil && a.sidebarUI.revealID == cmd.Session.ID {
+	if cmd, ok := cmd.(contracts.UpdateSession); ok && err != nil && a.sidebarUI.revealID == cmd.ID {
 		a.sidebarUI.revealID, a.sidebarUI.revealGroup = "", ""
 	}
 	if a.composerFooterGitCommandFinished(cmd, err) {
@@ -352,7 +352,7 @@ func (a *App) modelChanged() {
 	}
 	if a.sessionID != "" {
 		model, reasoning := a.modelID, a.reasoning
-		a.dispatch(contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: a.sessionID, ModelID: &model, ReasoningLevel: &reasoning}})
+		a.dispatch(contracts.UpdateSession{ID: a.sessionID, ModelID: &model, ReasoningLevel: &reasoning})
 	}
 }
 

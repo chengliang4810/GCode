@@ -68,7 +68,7 @@ func TestMobileGoalControlsUseHostProjection(t *testing.T) {
 				t.Fatal(err)
 			}
 			modelID := "phone/goal"
-			if err := core.UpdateSession(ctx, contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: source.ID, ModelID: &modelID}}); err != nil {
+			if err := core.UpdateSession(ctx, contracts.UpdateSession{ID: source.ID, ModelID: &modelID}); err != nil {
 				t.Fatal(err)
 			}
 			eventually(t, 5*time.Second, "phone model selection", func() bool {

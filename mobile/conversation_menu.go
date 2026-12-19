@@ -232,7 +232,7 @@ func (a *app) conversationSheetContent(k tokens) {
 		name := strings.TrimSpace(p.title)
 		// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
 		actionButton(k, actionOptions{Label: a.t("Save"), Primary: true, Disabled: name == "" || !online || p.busy, OnClick: func() {
-			a.sendConversationAction(contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: session.ID, Title: &name}})
+			a.sendConversationAction(contracts.UpdateSession{ID: session.ID, Title: &name})
 		}})
 		if p.notice != "" {
 			cardNote(k, p.notice, k.Danger)
@@ -286,7 +286,7 @@ func (a *app) conversationSheetContent(k tokens) {
 			label = "Unpin"
 		}
 		row("pin", "pin", label, func() {
-			a.sendConversationAction(contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: session.ID, Pinned: &pin}})
+			a.sendConversationAction(contracts.UpdateSession{ID: session.ID, Pinned: &pin})
 		})
 		row("rename", "pen", "Rename", func() { a.openConversationPanel(conversationRename) })
 		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
@@ -337,7 +337,7 @@ func conversationActionKeepsPanel(operation contracts.Operation) bool {
 	case contracts.ArchiveSession, contracts.DeleteSession:
 		return true
 	case contracts.UpdateSession:
-		return command.Session != nil && command.Session.Title != nil
+		return command.Title != nil
 	}
 	return false
 }
@@ -357,7 +357,7 @@ func (a *app) settleConversationAction(owner *link, sessionID string, panelID ui
 			p.notice = a.describe(err)
 			return
 		}
-		if command, ok := command.(contracts.UpdateSession); ok && command.Session != nil && command.Session.Title != nil && strings.TrimSpace(p.title) != *command.Session.Title {
+		if command, ok := command.(contracts.UpdateSession); ok && command.Title != nil && strings.TrimSpace(p.title) != *command.Title {
 			return
 		}
 		a.chatPanelOpen.Set(false)
@@ -407,8 +407,8 @@ func (a *app) sendConversationAction(command contracts.Operation) {
 		defer cancel()
 		err := p.owner.executeConversationAction(ctx, command)
 		a.update(func() {
-			if command, ok := command.(contracts.UpdateSession); err == nil && ok && command.Session != nil && command.Session.ModelID != nil {
-				a.rememberComposerModel(host, *command.Session.ModelID)
+			if command, ok := command.(contracts.UpdateSession); err == nil && ok && command.ModelID != nil {
+				a.rememberComposerModel(host, *command.ModelID)
 			}
 			a.settleConversationAction(p.owner, p.sessionID, p.panelID, command, err)
 		})

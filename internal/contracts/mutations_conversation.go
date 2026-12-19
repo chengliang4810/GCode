@@ -100,9 +100,15 @@ func (c ForkSession) Validate() error {
 }
 
 type UpdateSession struct {
-	Session *SessionUpdate `json:"session,omitempty"`
-	Version uint64         `json:"version,omitempty"`
-	ID      string         `json:"id,omitempty"`
+	ReasoningLevel *string `json:"reasoningLevel,omitempty"`
+	ID             string  `json:"id"`
+	Title          *string `json:"title,omitempty"`
+	Pinned         *bool   `json:"pinned,omitempty"`
+	Unread         *bool   `json:"unread,omitempty"`
+	PinOrder       *int    `json:"pinOrder,omitempty"`
+	GroupID        *string `json:"groupId,omitempty"`
+	GroupOrder     *int    `json:"groupOrder,omitempty"`
+	ModelID        *string `json:"modelId,omitempty"`
 }
 
 func (c UpdateSession) Apply(ctx context.Context, to Mutations) error {
@@ -110,37 +116,21 @@ func (c UpdateSession) Apply(ctx context.Context, to Mutations) error {
 }
 
 func (c UpdateSession) Clone() UpdateSession {
-	if c.Session != nil {
-		v := *c.Session
-		v.Title = copyPointer(v.Title)
-		v.Pinned = copyPointer(v.Pinned)
-		v.Archived = copyPointer(v.Archived)
-		v.Unread = copyPointer(v.Unread)
-		v.PinOrder = copyPointer(v.PinOrder)
-		v.GroupID = copyPointer(v.GroupID)
-		v.GroupOrder = copyPointer(v.GroupOrder)
-		v.ModelID = copyPointer(v.ModelID)
-		v.ReasoningLevel = copyPointer(v.ReasoningLevel)
-		v.Branch = copyPointer(v.Branch)
-		v.DeviceID = copyPointer(v.DeviceID)
-		v.WorktreeID = copyPointer(v.WorktreeID)
-		c.Session = &v
-	}
+	c.Title = copyPointer(c.Title)
+	c.Pinned = copyPointer(c.Pinned)
+	c.Unread = copyPointer(c.Unread)
+	c.PinOrder = copyPointer(c.PinOrder)
+	c.GroupID = copyPointer(c.GroupID)
+	c.GroupOrder = copyPointer(c.GroupOrder)
+	c.ModelID = copyPointer(c.ModelID)
+	c.ReasoningLevel = copyPointer(c.ReasoningLevel)
 	return c
 }
-
-func (c UpdateSession) Freeze() Operation { return c.Clone() }
-
-func (c UpdateSession) TargetSessionID() string {
-	if c.Session == nil {
-		return ""
-	}
-	return c.Session.ID
-}
-
+func (c UpdateSession) Freeze() Operation       { return c.Clone() }
+func (c UpdateSession) TargetSessionID() string { return c.ID }
 func (c UpdateSession) Validate() error {
-	if c.Session == nil || c.Session.ID == "" {
-		return errors.New("session payload with ID is required")
+	if c.ID == "" {
+		return errors.New("session ID is required")
 	}
 	return nil
 }

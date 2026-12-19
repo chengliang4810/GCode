@@ -142,20 +142,30 @@ func (a *composerController) modelChanged() {
 		a.saveSettings()
 	}
 	model, reasoning := a.modelID, a.reasoning
-	a.saveComposerConfig(&contracts.SessionUpdate{ID: a.sessionID, ModelID: &model, ReasoningLevel: &reasoning})
+	a.saveComposerConfig(contracts.UpdateSession{ID: a.sessionID, ModelID: &model, ReasoningLevel: &reasoning})
 }
 
-func (a *composerController) saveComposerConfig(update *contracts.SessionUpdate) {
-	command := contracts.UpdateSession{Session: update}
-	if a.side != nil {
-		a.side.configSequence++
-		command.Version = a.side.configSequence
-		if a.side.configPending == nil {
-			a.side.configPending = make(map[uint64]bool)
-		}
-		a.side.configPending[command.Version] = true
+func (a *composerController) saveComposerConfig(command contracts.UpdateSession) {
+	state := a.side
+	if state == nil {
+		a.dispatch(command)
+		return
 	}
-	a.dispatch(command)
+	state.configPending++
+	a.dispatchWithResult(command, func(err error) bool {
+		state.configPending--
+		if state != a.sideComposers[command.ID] || err == nil {
+			return true
+		}
+		if state.configPending == 0 {
+			if i := a.state.SessionIndex(command.ID); i >= 0 {
+				session := a.state.Sessions[i]
+				state.modelID, state.reasoning = session.ModelID, session.ReasoningLevel
+			}
+		}
+		state.setFailure(err.Error())
+		return true
+	})
 }
 
 func (s *composerControls) modelMenuSignal() *ui.Signal[bool] {

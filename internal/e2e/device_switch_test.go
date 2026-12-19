@@ -85,7 +85,7 @@ func TestDesktopNativePairedDeviceSwitch(t *testing.T) {
 		}
 		sessionID := snapshot.Sessions[0].ID
 		modelID := config.ID + "/" + config.Models[0].ID
-		if err := core.UpdateSession(t.Context(), contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: sessionID, ModelID: &modelID}}); err != nil {
+		if err := core.UpdateSession(t.Context(), contracts.UpdateSession{ID: sessionID, ModelID: &modelID}); err != nil {
 			t.Fatal(err)
 		}
 		id, err := remote.EnsureHostIdentity(dir)

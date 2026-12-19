@@ -62,7 +62,7 @@ func TestRunningComposersAllowSilentProviderAndReasoningChanges(t *testing.T) {
 					}
 					updated := 0
 					for _, command := range queuedOperations[contracts.Operation](a) {
-						if command, ok := command.(contracts.UpdateSession); ok && command.Session != nil && command.Session.ID == sid {
+						if command, ok := command.(contracts.UpdateSession); ok && command.ID == sid {
 							updated++
 						}
 						if _, ok := command.(contracts.StopMessage); ok {
@@ -151,7 +151,7 @@ func TestSharedComposerSideConfigFailureRestoresItsSnapshot(t *testing.T) {
 	tt.Key(0, ui.KeyEnter)
 	finishQueued[contracts.UpdateSession](t, a, errors.New("Unable to update this conversation"))
 	state := a.sideComposer(child.ID)
-	if len(state.configPending) != 0 || state.modelID != child.ModelID ||
+	if state.configPending != 0 || state.modelID != child.ModelID ||
 		state.reasoning != child.ReasoningLevel || state.Failure == "" || a.errorText != "" {
 		t.Fatalf("failed side update leaked or failed to restore %+v, %q", state.composerControls, a.errorText)
 	}

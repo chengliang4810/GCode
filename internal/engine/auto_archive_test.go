@@ -34,13 +34,13 @@ func TestAutoArchiveSettingsAndRestore(t *testing.T) {
 	}
 	core.mu.Unlock()
 
-	assertArchived := func(core *Engine, wantOld bool) contracts.Snapshot {
+	assertArchived := func(core *Engine, wantOld, wantRecent bool) contracts.Snapshot {
 		t.Helper()
 		snapshot, err := core.Snapshot(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := map[string]bool{old.ID: wantOld, pinned.ID: false, recent.ID: false, active.ID: false, unread.ID: false}
+		want := map[string]bool{old.ID: wantOld, pinned.ID: false, recent.ID: wantRecent, active.ID: false, unread.ID: false}
 		for _, session := range snapshot.Sessions {
 			if session.Archived != want[session.ID] {
 				t.Errorf("%s archived = %t, want %t", session.Title, session.Archived, want[session.ID])
@@ -54,24 +54,31 @@ func TestAutoArchiveSettingsAndRestore(t *testing.T) {
 	}
 
 	core.scanAutoArchive(time.Now())
-	settings := assertArchived(core, false).Settings
+	settings := assertArchived(core, false, false).Settings
 	settings.General.AutoArchiveAfter = "3d"
 	if err := core.UpdateSettings(ctx, contracts.UpdateSettings{Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}
-	assertArchived(core, true)
+	assertArchived(core, true, false)
 	if err := core.Close(); err != nil {
 		t.Fatal(err)
 	}
 	reopened := openRetentionHost(t, home)
-	if got := assertArchived(reopened, true).Settings.General.AutoArchiveAfter; got != "3d" {
+	if got := assertArchived(reopened, true, false).Settings.General.AutoArchiveAfter; got != "3d" {
 		t.Fatalf("reopened auto-archive interval = %q", got)
 	}
+	restoredAt := time.Now()
 	if err := reopened.ArchiveSession(ctx, contracts.ArchiveSession{ID: old.ID}); err != nil {
 		t.Fatal(err)
 	}
-	reopened.scanAutoArchive(time.Now())
-	assertArchived(reopened, false)
+	reopened.scanAutoArchive(restoredAt.Add(2 * 24 * time.Hour))
+	restored := assertArchived(reopened, false, false)
+	session := restored.Sessions[restored.SessionIndex(old.ID)]
+	if session.UpdatedAt.Before(restoredAt) || !session.ArchivedAt.IsZero() {
+		t.Fatalf("restored: %+v", session)
+	}
+	reopened.scanAutoArchive(restoredAt.Add(4 * 24 * time.Hour))
+	assertArchived(reopened, true, true)
 }
 
 func TestAutoArchiveRunsOnHostStartup(t *testing.T) {

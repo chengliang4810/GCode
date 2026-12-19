@@ -80,9 +80,9 @@ func TestDesktopLocalLiveModelChanges(t *testing.T) {
 				}
 				state, _ := core.Snapshot(t.Context())
 				sid, initialModel, initialEffort := state.Sessions[0].ID, "alpha/test", "Low"
-				err = core.UpdateSession(t.Context(), contracts.UpdateSession{Session: &contracts.SessionUpdate{
+				err = core.UpdateSession(t.Context(), contracts.UpdateSession{
 					ID: sid, ModelID: &initialModel, ReasoningLevel: &initialEffort,
-				}})
+				})
 				if err != nil {
 					t.Fatal(err)
 				}

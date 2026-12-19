@@ -136,8 +136,8 @@ func TestExistingComposerSendsReasoningUpdateAndFollowsHostProjection(t *testing
 		}
 		clickComposerChoice(t, tt, ui.RoleRadio, "High", false)
 		command := <-submissions
-		change := command.Session
-		if change == nil || change.ID != a.openSession ||
+		change := command
+		if change.ID != a.openSession ||
 			change.ModelID != nil || change.ReasoningLevel == nil || *change.ReasoningLevel != "High" {
 			t.Fatalf("unexpected reasoning update: %+v", change)
 		}

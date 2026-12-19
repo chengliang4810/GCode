@@ -219,7 +219,7 @@ func TestConversationCommitFailureKeepsPreviousRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	title := "uncommitted title"
-	err := core.UpdateSession(t.Context(), contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: session.ID, Title: &title}})
+	err := core.UpdateSession(t.Context(), contracts.UpdateSession{ID: session.ID, Title: &title})
 	if err == nil {
 		t.Fatal("blocked index accepted a conversation change")
 	}
@@ -596,7 +596,7 @@ func TestConversationDirectoryCannotAliasAnotherConversation(t *testing.T) {
 		_ = os.Rename(original, folder)
 	}()
 	title := "must not write into another conversation"
-	if err := core.UpdateSession(t.Context(), contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: first.ID, Title: &title}}); err == nil {
+	if err := core.UpdateSession(t.Context(), contracts.UpdateSession{ID: first.ID, Title: &title}); err == nil {
 		t.Fatal("a link to another conversation's directory was accepted")
 	}
 	body, err := os.ReadFile(filepath.Join(core.storage.Directory(), "sessions", second.ID, storage.SessionJournal))

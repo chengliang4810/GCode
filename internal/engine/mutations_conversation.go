@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
-	"gcode/internal/reorder"
 	"gcode/internal/storage"
 )
 
@@ -73,58 +72,27 @@ func (e *Engine) UpdateSession(ctx context.Context, command contracts.UpdateSess
 	if err := command.Validate(); err != nil {
 		return err
 	}
-	return e.mutate(ctx, mutationScope{sessionID: command.Session.ID}, func(tx *mutation) error {
-		var archivedGoal goalScope
-		index := e.state.SessionIndex(command.Session.ID)
+	return e.mutate(ctx, mutationScope{sessionID: command.ID}, func(tx *mutation) error {
+		index := e.state.SessionIndex(command.ID)
 		if index < 0 {
 			return errors.New("session not found")
 		}
 		session := &e.state.Sessions[index]
-		change := command.Session
-		if session.ManagedExecution() && (change.ModelID != nil || change.ReasoningLevel != nil) {
-			return errors.New("managed execution settings are read-only")
+		if err := e.library.Edit(session, command); err != nil {
+			return err
 		}
-		if change.Title != nil {
-			e.cancelNamingLocked(session.ID)
-			session.Title = *change.Title
-			session.TitlePlaceholder = false
-		}
-		if change.Pinned != nil {
-			session.Pinned = *change.Pinned
-		}
-		if change.Archived != nil {
-			session.SetArchived(*change.Archived, time.Now())
-			if *change.Archived {
-				e.state.Queue = slices.DeleteFunc(e.state.Queue, func(q contracts.QueuedMessage) bool { return q.SessionID == session.ID })
-				archivedGoal = e.pauseArchivedGoalLocked(session)
+		if command.ModelID != nil || command.ReasoningLevel != nil {
+			if session.ManagedExecution() {
+				return errors.New("managed execution settings are read-only")
 			}
-		}
-		if change.Unread != nil {
-			session.Unread = *change.Unread
-		}
-		if change.PinOrder != nil {
-			session.PinOrder = *change.PinOrder
-		}
-		if change.GroupID != nil {
-			if *change.GroupID != "" && e.sessionGroupIndex(*change.GroupID) < 0 {
-				return errors.New("session group not found")
-			}
-			session.GroupID = *change.GroupID
-		}
-		if change.GroupOrder != nil {
-			session.GroupOrder = *change.GroupOrder
-		}
-		if change.ModelID != nil || change.ReasoningLevel != nil {
-			if err := e.setSessionModelLocked(session, change.ModelID, change.ReasoningLevel); err != nil {
+			if err := e.setSessionModelLocked(session, command.ModelID, command.ReasoningLevel); err != nil {
 				return err
 			}
 		}
-		tx.afterCommit = func() {
-			if archivedGoal.id != "" {
-				e.stopGoalWorkLocked(archivedGoal)
-			}
+		if command.Title != nil {
+			tx.afterCommit = func() { e.cancelNamingLocked(command.ID) }
 		}
-		return tx.commit(contracts.Event{Kind: contracts.EventSessionEdited, SessionID: command.Session.ID})
+		return tx.commit(contracts.Event{Kind: contracts.EventSessionEdited, SessionID: command.ID})
 	})
 }
 
@@ -156,9 +124,6 @@ func (e *Engine) ArchiveSession(ctx context.Context, command contracts.ArchiveSe
 		index := e.state.SessionIndex(command.ID)
 		if index < 0 {
 			return errors.New("session not found")
-		}
-		if e.state.Sessions[index].Archived && !command.Enabled {
-			e.state.Sessions[index].UpdatedAt = time.Now()
 		}
 		e.state.Sessions[index].SetArchived(command.Enabled, time.Now())
 		if command.Enabled {
@@ -208,12 +173,11 @@ func (e *Engine) ReorderSession(ctx context.Context, command contracts.ReorderSe
 		return err
 	}
 	return e.mutate(ctx, mutationScope{}, func(tx *mutation) error {
-		if err := e.reorderSessionLocked(command); err != nil {
+		ids, err := e.library.ReorderSession(command)
+		if err != nil {
 			return err
 		}
-		for _, session := range e.groupMembersLocked(command.Reorder.GroupID) {
-			tx.required = append(tx.required, session.ID)
-		}
+		tx.required = ids
 		return tx.commit(contracts.Event{Kind: contracts.EventSessionEdited})
 	})
 }
@@ -224,11 +188,11 @@ func (e *Engine) ReorderProjectSession(ctx context.Context, command contracts.Re
 		return err
 	}
 	return e.mutate(ctx, mutationScope{}, func(tx *mutation) error {
-		ids, err := e.reorderProjectSessionLocked(command.Reorder)
+		ids, err := e.library.ReorderProjectSession(command.Reorder)
 		if err != nil {
 			return err
 		}
-		tx.required = append(tx.required, ids...)
+		tx.required = ids
 		return tx.commit(contracts.Event{Kind: contracts.EventStateChanged})
 	})
 }
@@ -238,15 +202,9 @@ func (e *Engine) CreateGroup(ctx context.Context, command contracts.CreateGroup)
 		return err
 	}
 	return e.mutate(ctx, mutationScope{}, func(tx *mutation) error {
-		title := strings.TrimSpace(command.Text)
-		if title == "" {
-			return errors.New("group title is required")
+		if err := e.library.CreateGroup(command); err != nil {
+			return err
 		}
-		order := 0
-		for _, group := range e.state.SessionGroups {
-			order = max(order, group.Order+1)
-		}
-		e.state.SessionGroups = append(e.state.SessionGroups, contracts.SessionGroup{ID: contracts.NewID("group"), Title: title, Order: order})
 		return tx.commit(contracts.Event{Kind: contracts.EventSessionGroupsChanged})
 	})
 }
@@ -256,15 +214,9 @@ func (e *Engine) RenameGroup(ctx context.Context, command contracts.RenameGroup)
 		return err
 	}
 	return e.mutate(ctx, mutationScope{}, func(tx *mutation) error {
-		index := e.sessionGroupIndex(command.ID)
-		if index < 0 {
-			return errors.New("session group not found")
+		if err := e.library.RenameGroup(command); err != nil {
+			return err
 		}
-		title := strings.TrimSpace(command.Text)
-		if title == "" {
-			return errors.New("group title is required")
-		}
-		e.state.SessionGroups[index].Title = title
 		return tx.commit(contracts.Event{Kind: contracts.EventSessionGroupsChanged})
 	})
 }
@@ -274,33 +226,11 @@ func (e *Engine) DeleteGroup(ctx context.Context, command contracts.DeleteGroup)
 		return err
 	}
 	return e.mutate(ctx, mutationScope{}, func(tx *mutation) error {
-		index := e.sessionGroupIndex(command.ID)
-		if index < 0 {
-			return errors.New("session group not found")
+		ids, err := e.library.DeleteGroup(command)
+		if err != nil {
+			return err
 		}
-		removed := e.state.SessionGroups[index].ID
-		memberIDs := make([]string, 0)
-		for _, session := range e.state.Sessions {
-			if session.GroupID == removed {
-				memberIDs = append(memberIDs, session.ID)
-			}
-		}
-		memberSet := make(map[string]struct{}, len(memberIDs))
-		for _, sessionID := range memberIDs {
-			memberSet[sessionID] = struct{}{}
-			if err := e.journal.EnsureLoaded(sessionID); err != nil {
-				return err
-			}
-		}
-		tx.required = append(tx.required, memberIDs...)
-		e.state.SessionGroups = slices.Delete(e.state.SessionGroups, index, index+1)
-		for i := range e.state.Sessions {
-			if _, ok := memberSet[e.state.Sessions[i].ID]; ok {
-				e.state.Sessions[i].GroupID = ""
-				e.state.Sessions[i].GroupOrder = 0
-				e.journal.MarkDirty(e.state.Sessions[i].ID)
-			}
-		}
+		tx.required = ids
 		return tx.commit(contracts.Event{Kind: contracts.EventSessionGroupsChanged})
 	})
 }
@@ -311,15 +241,9 @@ func (e *Engine) ReorderGroup(ctx context.Context, command contracts.ReorderGrou
 		return err
 	}
 	return e.mutate(ctx, mutationScope{}, func(tx *mutation) error {
-		groups, err := reorder.Move(e.state.SessionGroups, command.Reorder.SourceID, command.Reorder.TargetID, command.Reorder.After,
-			func(group contracts.SessionGroup) string { return group.ID })
-		if err != nil {
+		if err := e.library.ReorderGroup(command); err != nil {
 			return err
 		}
-		for i := range groups {
-			groups[i].Order = i
-		}
-		e.state.SessionGroups = groups
 		return tx.commit(contracts.Event{Kind: contracts.EventSessionGroupsChanged})
 	})
 }

@@ -34,7 +34,7 @@ func TestInternalFeedbackKeepsAcceptedTaskModelUntilUserInput(t *testing.T) {
 	sendGoal(t, core, "Initial task")
 	state = waitIdle(t, core)
 	sid, target := state.Sessions[0].ID, "goal/next"
-	if err := core.UpdateSession(t.Context(), contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: sid, ModelID: &target}}); err != nil {
+	if err := core.UpdateSession(t.Context(), contracts.UpdateSession{ID: sid, ModelID: &target}); err != nil {
 		t.Fatal(err)
 	}
 	if err := core.queueHookResult(sid, agent.HookExecution{
@@ -100,7 +100,7 @@ func TestEachQueuedUserInputRetainsItsSubmittedSelection(t *testing.T) {
 				}
 			}
 			latest := "goal/model"
-			if err := core.UpdateSession(t.Context(), contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: sid, ModelID: &latest}}); err != nil {
+			if err := core.UpdateSession(t.Context(), contracts.UpdateSession{ID: sid, ModelID: &latest}); err != nil {
 				t.Fatal(err)
 			}
 			unblock()
@@ -178,7 +178,7 @@ func TestLiveModelChangeSuppliesNewProviderToInheritedSubagent(t *testing.T) {
 	provider.ID, provider.Models = "new-provider", []model.Model{{ID: "new-model", ReasoningLevels: []string{"high"}}}
 	for _, command := range []contracts.Operation{
 		contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}},
-		contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: sid, ModelID: &target, ReasoningLevel: &effort}},
+		contracts.UpdateSession{ID: sid, ModelID: &target, ReasoningLevel: &effort},
 		contracts.SendMessage{Send: &contracts.SendRequest{SessionID: sid, Text: "Delegate with the new model", Delivery: "follow-up"}},
 	} {
 		if err := command.Apply(t.Context(), core); err != nil {
@@ -251,9 +251,9 @@ func TestLiveModelChangeKeepsRetriesOnAdmittedRequest(t *testing.T) {
 	}
 	state, _ = core.Snapshot(t.Context())
 	sid, target, effort := state.Sessions[0].ID, "goal/other", "High"
-	if err := core.UpdateSession(t.Context(), contracts.UpdateSession{Session: &contracts.SessionUpdate{
+	if err := core.UpdateSession(t.Context(), contracts.UpdateSession{
 		ID: sid, ModelID: &target, ReasoningLevel: &effort,
-	}}); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 	unblock()
@@ -377,9 +377,9 @@ func TestLiveModelChangesApplyAtUserInputBoundaries(t *testing.T) {
 					}}); err != nil {
 						t.Fatalf("live send was rejected: %v", err)
 					}
-				} else if err := core.UpdateSession(t.Context(), contracts.UpdateSession{Session: &contracts.SessionUpdate{
+				} else if err := core.UpdateSession(t.Context(), contracts.UpdateSession{
 					ID: sid, ModelID: &wantModel, ReasoningLevel: &wantReason,
-				}}); err != nil {
+				}); err != nil {
 					t.Fatalf("live update was rejected: %v", err)
 				}
 				state, _ = core.Snapshot(t.Context(), sid)

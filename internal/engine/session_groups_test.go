@@ -34,11 +34,11 @@ func TestSessionGroupCommandsCreateMoveAndPersist(t *testing.T) {
 	}
 	group := snapshot.SessionGroups[0].ID
 	session := snapshot.Sessions[0].ID
-	if err = core.UpdateSession(ctx, contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: session, GroupID: &group}}); err != nil {
+	if err = core.UpdateSession(ctx, contracts.UpdateSession{ID: session, GroupID: &group}); err != nil {
 		t.Fatal(err)
 	}
 	missing := "group-missing"
-	if err = core.UpdateSession(ctx, contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: session, GroupID: &missing}}); err == nil {
+	if err = core.UpdateSession(ctx, contracts.UpdateSession{ID: session, GroupID: &missing}); err == nil {
 		t.Fatal("unknown group membership must be rejected")
 	}
 	if err = core.RenameGroup(ctx, contracts.RenameGroup{ID: group, Text: "Renamed"}); err != nil {
@@ -117,7 +117,7 @@ func TestGroupAndSessionReorderPersistDenseOrder(t *testing.T) {
 	}
 	// Move a conversation into that group beside another, then reorder it.
 	first, second := snapshot.Sessions[0].ID, snapshot.Sessions[1].ID
-	if err = core.UpdateSession(ctx, contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: first, GroupID: &ids[2]}}); err != nil {
+	if err = core.UpdateSession(ctx, contracts.UpdateSession{ID: first, GroupID: &ids[2]}); err != nil {
 		t.Fatal(err)
 	}
 	if err = core.ReorderSession(ctx, contracts.ReorderSession{Reorder: &contracts.ReorderInput{
@@ -181,7 +181,7 @@ func TestLazySessionReorderPersistsAllAffectedRecords(t *testing.T) {
 	}
 	for _, name := range []string{"A", "B"} {
 		group := groupID
-		if err = core.UpdateSession(ctx, contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: byTitle[name].ID, GroupID: &group}}); err != nil {
+		if err = core.UpdateSession(ctx, contracts.UpdateSession{ID: byTitle[name].ID, GroupID: &group}); err != nil {
 			t.Fatal(err)
 		}
 	}

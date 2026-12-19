@@ -297,7 +297,7 @@ func TestPatchEntryOpsFollowTheRealSessionEdits(t *testing.T) {
 	}{
 		{
 			name:       "session.update",
-			command:    contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: base.Sessions[0].ID, Pinned: &pinned}},
+			command:    contracts.UpdateSession{ID: base.Sessions[0].ID, Pinned: &pinned},
 			entryLevel: true,
 		},
 		{
@@ -403,7 +403,7 @@ func TestPatchEntryOpsFollowRealSites(t *testing.T) {
 	}
 
 	renamed := "Renamed conversation"
-	if err := core.UpdateSession(ctx, contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: base.Sessions[0].ID, Title: &renamed}}); err != nil {
+	if err := core.UpdateSession(ctx, contracts.UpdateSession{ID: base.Sessions[0].ID, Title: &renamed}); err != nil {
 		t.Fatal(err)
 	}
 	after, err := core.Snapshot(ctx)
@@ -951,8 +951,7 @@ func TestPatchEntryOpsKeepTheFourRequestedKindsUnderR1(t *testing.T) {
 	measure("session.updated", updatedBytes)
 
 	pinned := true
-	if err := core.UpdateSession(ctx, contracts.UpdateSession{
-		Session: &contracts.SessionUpdate{ID: base.Sessions[0].ID, Pinned: &pinned}}); err != nil {
+	if err := core.UpdateSession(ctx, contracts.UpdateSession{ID: base.Sessions[0].ID, Pinned: &pinned}); err != nil {
 		t.Fatal(err)
 	}
 	editedFrame := next()

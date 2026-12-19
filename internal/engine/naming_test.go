@@ -189,7 +189,7 @@ func TestNamingManualRenameCancelsEvenWhenTitleUnchanged(t *testing.T) {
 	}
 	state, _ = core.Snapshot(context.Background())
 	title := state.Sessions[0].Title
-	if err := core.UpdateSession(context.Background(), contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: state.Sessions[0].ID, Title: &title}}); err != nil {
+	if err := core.UpdateSession(context.Background(), contracts.UpdateSession{ID: state.Sessions[0].ID, Title: &title}); err != nil {
 		t.Fatal(err)
 	}
 	select {

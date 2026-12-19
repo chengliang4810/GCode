@@ -282,7 +282,7 @@ func TestSidebarOrganizationRevealWaitsForDestinationAndKeepsOlderPage(t *testin
 			t.Fatal("old snapshot consumed the destination reveal")
 		}
 		pin := false
-		a.dispatch(contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: target.ID, Pinned: &pin}})
+		a.dispatch(contracts.UpdateSession{ID: target.ID, Pinned: &pin})
 		a.refreshSidebarRows()
 		for range 3 {
 			tt.Frame()

@@ -140,7 +140,7 @@ func TestPatchSiteSequenceRebuildsTheSectionsItNames(t *testing.T) {
 	pinned := true
 	steps := []contracts.Operation{
 		contracts.CreateSession{ProjectID: base.Projects[0].ID},
-		contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: base.Sessions[0].ID, Pinned: &pinned}},
+		contracts.UpdateSession{ID: base.Sessions[0].ID, Pinned: &pinned},
 		contracts.CreateGroup{Text: "Review"},
 		contracts.UpdateSettings{Settings: &base.Settings},
 		contracts.EditAutomation{Action: contracts.SaveAutomation, Automation: &contracts.Automation{
@@ -348,8 +348,7 @@ func TestPatchSiteFramesNameOnlyTheirDomains(t *testing.T) {
 		state, _ := core.Snapshot(t.Context())
 		pinned := true
 		event, bytes, whole := patchSiteFrame(t, core, "session.edited", func() {
-			if err := core.UpdateSession(t.Context(), contracts.UpdateSession{
-				Session: &contracts.SessionUpdate{ID: state.Sessions[0].ID, Pinned: &pinned}}); err != nil {
+			if err := core.UpdateSession(t.Context(), contracts.UpdateSession{ID: state.Sessions[0].ID, Pinned: &pinned}); err != nil {
 				t.Fatal(err)
 			}
 		})

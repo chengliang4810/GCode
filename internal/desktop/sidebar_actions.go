@@ -109,8 +109,7 @@ func (a *App) commitSidebarRename() {
 	}
 	requestID := "sidebar-rename-" + rand.Text()
 	state.renameRequestID, state.renameError = requestID, ""
-	a.dispatchWithResult(contracts.UpdateSession{ID: requestID,
-		Session: &contracts.SessionUpdate{ID: id, Title: &title}}, func(err error) bool {
+	a.dispatchWithResult(contracts.UpdateSession{ID: id, Title: &title}, func(err error) bool {
 		return a.sidebarRenameCommandFinished(requestID, id, title, err)
 	})
 }
@@ -191,7 +190,7 @@ func (a *App) removeSidebarSession(id string, command contracts.Operation) {
 // assignSidebarSessionGroup moves one conversation into a session group, or
 // back to the ungrouped root with an empty ID.
 func (a *App) assignSidebarSessionGroup(sessionID, groupID string) {
-	a.dispatch(contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: sessionID, GroupID: &groupID}})
+	a.dispatch(contracts.UpdateSession{ID: sessionID, GroupID: &groupID})
 }
 
 func (a *App) nextSidebarSession(skip string) {
@@ -546,5 +545,5 @@ func (a *App) reorderPinnedSession(rows []sidebarRow, moved contracts.Session, t
 		return
 	}
 	pinned := true
-	a.dispatch(contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: moved.ID, Pinned: &pinned, PinOrder: &rank}})
+	a.dispatch(contracts.UpdateSession{ID: moved.ID, Pinned: &pinned, PinOrder: &rank})
 }

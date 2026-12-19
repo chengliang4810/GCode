@@ -303,7 +303,7 @@ func TestHiddenSessionCommandReleasesItsCommittedBody(t *testing.T) {
 	core := openStorageTestCore(t, home)
 	defer core.Close()
 	title := "Renamed while hidden"
-	if err := core.UpdateSession(t.Context(), contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: first, Title: &title}}); err != nil {
+	if err := core.UpdateSession(t.Context(), contracts.UpdateSession{ID: first, Title: &title}); err != nil {
 		t.Fatal(err)
 	}
 	core.mu.Lock()

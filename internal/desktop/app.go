@@ -1292,7 +1292,7 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 			a.acknowledgeSessionFailure(s)
 			if s.Unread {
 				unread := false
-				a.dispatch(contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: id, Unread: &unread}})
+				a.dispatch(contracts.UpdateSession{ID: id, Unread: &unread})
 			}
 			break
 		}

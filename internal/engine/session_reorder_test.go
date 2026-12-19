@@ -38,11 +38,11 @@ func TestProjectSessionReorderPersistsLazyRecordsAndKeepsOtherOrders(t *testing.
 	}
 	group := state.SessionGroups[0].ID
 	pinned := true
-	for _, update := range []contracts.SessionUpdate{
+	for _, update := range []contracts.UpdateSession{
 		{ID: byTitle["Pinned"].ID, Pinned: &pinned},
 		{ID: byTitle["A"].ID, GroupID: &group},
 	} {
-		if err := core.UpdateSession(t.Context(), contracts.UpdateSession{Session: &update}); err != nil {
+		if err := core.UpdateSession(t.Context(), update); err != nil {
 			t.Fatal(err)
 		}
 	}

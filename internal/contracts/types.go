@@ -582,22 +582,6 @@ type SendRequest struct {
 	Attachments      []Attachment  `json:"attachments"`
 	RequestID        string        `json:"requestId"`
 }
-type SessionUpdate struct {
-	ReasoningLevel *string `json:"reasoningLevel,omitempty"`
-	Branch         *string `json:"branch,omitempty"`
-	DeviceID       *string `json:"deviceId,omitempty"`
-	WorktreeID     *string `json:"worktreeId,omitempty"`
-	ID             string  `json:"id"`
-	Title          *string `json:"title,omitempty"`
-	Pinned         *bool   `json:"pinned,omitempty"`
-	Archived       *bool   `json:"archived,omitempty"`
-	Unread         *bool   `json:"unread,omitempty"`
-	PinOrder       *int    `json:"pinOrder,omitempty"`
-	GroupID        *string `json:"groupId,omitempty"`
-	GroupOrder     *int    `json:"groupOrder,omitempty"`
-	ModelID        *string `json:"modelId,omitempty"`
-}
-
 type TerminalSize struct {
 	Columns int `json:"columns"`
 	Rows    int `json:"rows"`

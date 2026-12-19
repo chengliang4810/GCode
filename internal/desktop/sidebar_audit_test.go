@@ -148,7 +148,7 @@ func TestSidebarKeyboardSelectionAndInlineRename(t *testing.T) {
 func pinSidebarSession(t *testing.T, a *App, id string, order int) {
 	t.Helper()
 	pin := true
-	a.dispatch(contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: id, Pinned: &pin, PinOrder: &order}})
+	a.dispatch(contracts.UpdateSession{ID: id, Pinned: &pin, PinOrder: &order})
 	if session := sidebarSession(t, a, id); !session.Pinned || session.PinOrder != order {
 		t.Fatal("pin order did not persist")
 	}

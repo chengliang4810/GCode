@@ -80,8 +80,7 @@ func TestDesktopLocalWorkingToolGroup(t *testing.T) {
 			}
 			snapshot, _ = core.Snapshot(t.Context())
 			sessionID, modelID := snapshot.Sessions[0].ID, "merged/test"
-			if err := core.UpdateSession(t.Context(), contracts.UpdateSession{
-				Session: &contracts.SessionUpdate{ID: sessionID, ModelID: &modelID}}); err != nil {
+			if err := core.UpdateSession(t.Context(), contracts.UpdateSession{ID: sessionID, ModelID: &modelID}); err != nil {
 				t.Fatal(err)
 			}
 			if err := core.Close(); err != nil {

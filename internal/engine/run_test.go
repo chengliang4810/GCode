@@ -119,7 +119,7 @@ func TestFirstSendKeepsActualTitlesAndTitlesAnInitialGoal(t *testing.T) {
 			}
 			id := state.Sessions[0].ID
 			if tc.rename != "" {
-				if err := core.UpdateSession(t.Context(), contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: id, Title: &tc.rename}}); err != nil {
+				if err := core.UpdateSession(t.Context(), contracts.UpdateSession{ID: id, Title: &tc.rename}); err != nil {
 					t.Fatal(err)
 				}
 			}

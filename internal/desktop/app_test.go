@@ -269,7 +269,7 @@ func TestNavigationPreservesDraftAndStaleSnapshots(t *testing.T) {
 	}
 	old := a.state
 	pin := true
-	a.dispatch(contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: firstID, Pinned: &pin}})
+	a.dispatch(contracts.UpdateSession{ID: firstID, Pinned: &pin})
 	revision := a.state.Revision
 	a.apply(old)
 	if a.state.Revision != revision {

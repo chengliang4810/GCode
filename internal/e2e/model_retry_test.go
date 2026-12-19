@@ -69,8 +69,7 @@ func TestDesktopLocalModelRetry(t *testing.T) {
 			snapshot, _ := core.Snapshot(t.Context())
 			sessionID := snapshot.Sessions[0].ID
 			modelID := "retry/test"
-			if err := core.UpdateSession(t.Context(), contracts.UpdateSession{
-				Session: &contracts.SessionUpdate{ID: sessionID, ModelID: &modelID}}); err != nil {
+			if err := core.UpdateSession(t.Context(), contracts.UpdateSession{ID: sessionID, ModelID: &modelID}); err != nil {
 				t.Fatal(err)
 			}
 			if err := core.Close(); err != nil {

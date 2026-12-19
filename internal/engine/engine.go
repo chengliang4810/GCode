@@ -66,6 +66,7 @@ type activeRun struct {
 }
 
 type Engine struct {
+	library        sessions.Library
 	scheduler      *automation.Scheduler
 	usage          appusage.Ledger
 	journal        sessionstore.Repository
@@ -122,6 +123,7 @@ func Open(options Options) (*Engine, error) {
 	}
 	e := &Engine{storage: options.Storage, client: client, runs: map[string]*activeRun{}, terminals: terminalhost.Processes{}}
 	e.journal = sessionstore.New(e.storage, &e.state)
+	e.library = sessions.NewLibrary(&e.state, &e.journal)
 	e.Files, err = workspace.New(options.Storage.ConfigDirectory(), options.CredentialPaths, e.workspaceRoot)
 	if err != nil {
 		return nil, err
@@ -388,14 +390,6 @@ func (e *Engine) publishLocked(event contracts.Event) {
 	e.events.Publish(event, &e.state, changedDomains(event.Kind), e.snapshotProjectionLocked, e.projectSectionsLocked)
 }
 
-func (e *Engine) sessionGroupIndex(id string) int {
-	for i := range e.state.SessionGroups {
-		if e.state.SessionGroups[i].ID == id {
-			return i
-		}
-	}
-	return -1
-}
 func (e *Engine) projectPath(projectID string) string {
 	for _, project := range e.state.Projects {
 		if project.ID == projectID {

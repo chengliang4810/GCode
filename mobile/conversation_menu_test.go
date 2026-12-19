@@ -129,10 +129,7 @@ func TestConversationRenameFailureKeepsPanelAndDraft(t *testing.T) {
 	writeConversationActionShot(t, tt, "rename-failure-before")
 
 	title := "Draft title"
-	command := contracts.UpdateSession{
-
-		Session: &contracts.SessionUpdate{ID: "s1", Title: &title},
-	}
+	command := contracts.UpdateSession{ID: "s1", Title: &title}
 	settleConversationFailure(a, command)
 	tt.Frame()
 	writeConversationActionShot(t, tt, "rename-failure-after")
@@ -172,10 +169,7 @@ func TestConversationActionFailureDoesNotReopenAfterBack(t *testing.T) {
 	panelID := a.chatPanel.panelID
 	a.chatPanelOpen.Set(false)
 	a.chatPanel.busy = true
-	a.settleConversationAction(a.link, a.openSession, panelID, contracts.UpdateSession{
-
-		Session: &contracts.SessionUpdate{ID: "s1", Title: ptr("Draft title")},
-	}, errors.New("the fixture rejected the conversation action"))
+	a.settleConversationAction(a.link, a.openSession, panelID, contracts.UpdateSession{ID: "s1", Title: ptr("Draft title")}, errors.New("the fixture rejected the conversation action"))
 	if a.chatPanelOpen.Get() || a.notice != "" {
 		t.Fatalf("a failed action restored a dismissed panel: open=%v notice=%q", a.chatPanelOpen.Get(), a.notice)
 	}
@@ -186,10 +180,7 @@ func TestConversationActionIgnoresDuplicateSubmit(t *testing.T) {
 	a.openConversationPanel(conversationRename)
 	a.chatPanel.busy = true
 	panelID := a.chatPanel.panelID
-	a.sendConversationAction(contracts.UpdateSession{
-
-		Session: &contracts.SessionUpdate{ID: "s1", Title: ptr("Draft title")},
-	})
+	a.sendConversationAction(contracts.UpdateSession{ID: "s1", Title: ptr("Draft title")})
 	if !a.chatPanelOpen.Get() || !a.chatPanel.busy || a.chatPanel.panelID != panelID {
 		t.Fatalf("duplicate submit changed the active request: %+v", a.chatPanel)
 	}
@@ -203,10 +194,7 @@ func TestConversationActionFailureCannotOverwriteANewPanel(t *testing.T) {
 	a.openConversationPanel(conversationRename)
 	a.chatPanel.title = "New draft"
 	a.chatPanel.busy = true
-	a.settleConversationAction(a.link, a.openSession, oldPanelID, contracts.UpdateSession{
-
-		Session: &contracts.SessionUpdate{ID: "s1", Title: ptr("Old draft")},
-	}, errors.New("the fixture rejected the conversation action"))
+	a.settleConversationAction(a.link, a.openSession, oldPanelID, contracts.UpdateSession{ID: "s1", Title: ptr("Old draft")}, errors.New("the fixture rejected the conversation action"))
 	if a.chatPanel.title != "New draft" || a.chatPanel.notice != "" || !a.chatPanel.busy {
 		t.Fatalf("stale action overwrote the new panel: title=%q notice=%q", a.chatPanel.title, a.chatPanel.notice)
 	}
@@ -214,15 +202,15 @@ func TestConversationActionFailureCannotOverwriteANewPanel(t *testing.T) {
 
 func TestConversationPinAndModelKeepTheirCloseOnSubmitBehavior(t *testing.T) {
 	for _, command := range []contracts.Operation{
-		contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: "s1", Pinned: ptr(true)}},
-		contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: "s1", ModelID: ptr("model")}},
+		contracts.UpdateSession{ID: "s1", Pinned: ptr(true)},
+		contracts.UpdateSession{ID: "s1", ModelID: ptr("model")},
 	} {
 		if conversationActionKeepsPanel(command) {
 			t.Fatalf("existing action unexpectedly became an in-panel action: %+v", command)
 		}
 	}
 	for _, command := range []contracts.Operation{
-		contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: "s1", Title: ptr("title")}},
+		contracts.UpdateSession{ID: "s1", Title: ptr("title")},
 		contracts.ArchiveSession{ID: "s1", Enabled: true},
 	} {
 		if !conversationActionKeepsPanel(command) {
@@ -235,10 +223,7 @@ func TestConversationRenameSuccessClosesPanel(t *testing.T) {
 	a := conversationActionApp(t)
 	a.openConversationPanel(conversationRename)
 	a.chatPanel.title = "New title"
-	command := contracts.UpdateSession{
-
-		Session: &contracts.SessionUpdate{ID: "s1", Title: ptr("New title")},
-	}
+	command := contracts.UpdateSession{ID: "s1", Title: ptr("New title")}
 	settleConversationSuccess(a, command)
 	if a.chatPanelOpen.Get() || a.screen != screenTranscript {
 		t.Fatalf("successful rename left panel=%v screen=%d", a.chatPanelOpen.Get(), a.screen)
@@ -249,10 +234,7 @@ func TestConversationRenameSuccessKeepsEditsMadeDuringRequest(t *testing.T) {
 	a := conversationActionApp(t)
 	a.openConversationPanel(conversationRename)
 	a.chatPanel.title = "Newer draft"
-	settleConversationSuccess(a, contracts.UpdateSession{
-
-		Session: &contracts.SessionUpdate{ID: "s1", Title: ptr("Submitted title")},
-	})
+	settleConversationSuccess(a, contracts.UpdateSession{ID: "s1", Title: ptr("Submitted title")})
 	if !a.chatPanelOpen.Get() || a.chatPanel.busy || a.chatPanel.title != "Newer draft" {
 		t.Fatalf("successful rename discarded the newer draft: %+v", a.chatPanel)
 	}

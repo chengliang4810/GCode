@@ -246,7 +246,7 @@ func (a *App) markSessionRead(sessionID string) {
 	for _, session := range a.state.Sessions {
 		if session.ID == sessionID && session.Unread {
 			unread := false
-			a.dispatch(contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: sessionID, Unread: &unread}})
+			a.dispatch(contracts.UpdateSession{ID: sessionID, Unread: &unread})
 			return
 		}
 	}

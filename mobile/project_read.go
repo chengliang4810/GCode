@@ -70,7 +70,5 @@ func (l *link) markSessionRead(ctx context.Context, sessionID string) error {
 		return nil
 	}
 	unread := false
-	return l.executeConversationAction(ctx, contracts.UpdateSession{
-		Session: &contracts.SessionUpdate{ID: sessionID, Unread: &unread},
-	})
+	return l.executeConversationAction(ctx, contracts.UpdateSession{ID: sessionID, Unread: &unread})
 }

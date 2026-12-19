@@ -22,7 +22,7 @@ func TestDesktopLocalSidebarAlignment(t *testing.T) {
 			execute(t, core, contracts.CreateSession{Name: "Pinned conversation"})
 			pinnedID := snapshot(t, core).Sessions[0].ID
 			pin := true
-			execute(t, core, contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: pinnedID, Pinned: &pin}})
+			execute(t, core, contracts.UpdateSession{ID: pinnedID, Pinned: &pin})
 			execute(t, core, contracts.CreateSession{Name: "Conversation"})
 			independentID := snapshot(t, core).Sessions[0].ID
 			closeProfile(t, core)

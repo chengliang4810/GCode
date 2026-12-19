@@ -59,10 +59,10 @@ func TestMarkProjectReadSendsOnlyUnreadConversationsInThatProject(t *testing.T) 
 	var ids []string
 	for len(commands) > 0 {
 		command := <-commands
-		if command.Session == nil || command.Session.Unread == nil || *command.Session.Unread {
+		if command.Unread == nil || *command.Unread {
 			t.Fatalf("expected an update clearing unread, got %+v", command)
 		}
-		ids = append(ids, command.Session.ID)
+		ids = append(ids, command.ID)
 	}
 	slices.Sort(ids)
 	if !slices.Equal(ids, []string{"hidden", "visible"}) {

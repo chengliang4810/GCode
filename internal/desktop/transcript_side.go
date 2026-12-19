@@ -14,8 +14,7 @@ import (
 // TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type sideComposerState struct {
 	composerControls
-	configSequence uint64
-	configPending  map[uint64]bool
+	configPending  int
 	Draft          string
 	Attachments    []contracts.Attachment
 	stagedRevision *ui.Signal[uint64]
@@ -73,24 +72,6 @@ func (a *App) dismissSideComposer(id string) {
 }
 
 func (a *App) sideCommandFinished(operation contracts.Operation, err error) bool {
-	if command, ok := operation.(contracts.UpdateSession); ok && command.Session != nil {
-		state := a.sideComposers[command.Session.ID]
-		if state != nil && state.configPending[command.Version] {
-			delete(state.configPending, command.Version)
-			if err != nil {
-				if len(state.configPending) == 0 {
-					for _, session := range a.state.Sessions {
-						if session.ID == command.Session.ID {
-							state.modelID, state.reasoning = session.ModelID, session.ReasoningLevel
-							break
-						}
-					}
-				}
-				state.setFailure(err.Error())
-			}
-			return true
-		}
-	}
 	command, ok := operation.(contracts.SendMessage)
 	if !ok || command.Send == nil {
 		return false
@@ -179,7 +160,7 @@ func (a *App) sideTranscript(sessionID string) {
 		return
 	}
 	state := a.sideComposer(sessionID)
-	if len(state.configPending) == 0 {
+	if state.configPending == 0 {
 		state.modelID, state.reasoning = session.ModelID, session.ReasoningLevel
 	}
 	// The pane's rows are its own: joined and projected like the central

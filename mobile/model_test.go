@@ -50,15 +50,15 @@ func TestMirrorSnapshotReplacesState(t *testing.T) {
 func TestMirrorPartialSnapshotKeepsDeclaredUnchangedCollections(t *testing.T) {
 	m := newMirror()
 	m.state = contracts.Snapshot{
-		Files:          []contracts.File{{Path: "kept.go"}},
-		AutomationRuns: []contracts.AutomationRun{{ID: "run-kept"}},
+		Files:    []contracts.File{{Path: "kept.go"}},
+		Sessions: []contracts.Session{{ID: "s1"}}, Messages: map[string][]contracts.Message{"s1": {reply("m1", "s1", "hello")}},
 	}
 	partial := contracts.Snapshot{Sessions: []contracts.Session{{ID: "s1"}}}
 	_, err := m.apply(contracts.Event{
-		Kind:                    "snapshot",
-		Snapshot:                &partial,
-		FilesUnchanged:          true,
-		AutomationRunsUnchanged: true,
+		Kind:              "snapshot",
+		Snapshot:          &partial,
+		FilesUnchanged:    true,
+		MessagesUnchanged: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -67,8 +67,8 @@ func TestMirrorPartialSnapshotKeepsDeclaredUnchangedCollections(t *testing.T) {
 	if len(m.state.Files) != 1 || m.state.Files[0].Path != "kept.go" {
 		t.Fatalf("files were cleared by a partial snapshot: %+v", m.state.Files)
 	}
-	if len(m.state.AutomationRuns) != 1 || m.state.AutomationRuns[0].ID != "run-kept" {
-		t.Fatalf("automation runs were cleared by a partial snapshot: %+v", m.state.AutomationRuns)
+	if messages := m.state.Messages["s1"]; len(messages) != 1 || messages[0].ID != "m1" {
+		t.Fatalf("messages were cleared by a partial snapshot: %+v", m.state.Messages)
 	}
 }
 
