@@ -23,6 +23,7 @@ const (
 	idempotencyTTL     = 24 * time.Hour
 	staleRevisionCode  = "stale-revision"
 	staleProviderCode  = "stale-provider"
+	questionClosedCode = "question-closed"
 	unknownOutcomeCode = "command-outcome-unknown"
 )
 
@@ -267,7 +268,7 @@ func (s Server) writeCommandReply(w http.ResponseWriter, r *http.Request, id str
 				reply.Patch = &wire.DomainPatch{Domain: contracts.DomainSettings, Value: value}
 			}
 		}
-	} else if outcome.status == claimStaleProvider {
+	} else if outcome.status == claimStaleProvider || outcome.status == claimQuestionClosed {
 		status = http.StatusConflict
 	} else if outcome.status == claimPending && !replay {
 		writeJSONStatus(w, http.StatusServiceUnavailable, commandRejection{Error: unknownOutcomeCode})
@@ -288,6 +289,9 @@ func (s Server) runCommand(ctx context.Context, command contracts.Operation) ide
 		return idempotencyOutcome{status: claimRejected, err: "background installation from a local path is desktop-only"}
 	}
 	if err := command.Apply(ctx, s.Core); err != nil {
+		if errors.Is(err, contracts.ErrQuestionClosed) {
+			return idempotencyOutcome{status: claimQuestionClosed, err: questionClosedCode}
+		}
 		if errors.Is(err, contracts.ErrSettingsChanged) {
 			return idempotencyOutcome{status: claimStaleSettings, err: staleRevisionCode}
 		}

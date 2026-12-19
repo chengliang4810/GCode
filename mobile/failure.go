@@ -7,6 +7,8 @@ import (
 	"net"
 	"net/url"
 	"strings"
+
+	"gcode/internal/contracts"
 )
 
 // failure is a problem the screens can phrase in the reader's language.
@@ -52,6 +54,9 @@ func wrap(cause error, message string, args ...any) error {
 func (a *app) describe(err error) string {
 	if err == nil {
 		return ""
+	}
+	if errors.Is(err, contracts.ErrQuestionClosed) {
+		return a.t("This question is closed.")
 	}
 	var f *failure
 	if errors.As(err, &f) {

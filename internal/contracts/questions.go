@@ -6,6 +6,8 @@ import (
 	"strings"
 )
 
+var ErrQuestionClosed = errors.New("question is no longer waiting for an answer")
+
 func CloneQuestionAnswers(answers []QuestionAnswer) []QuestionAnswer {
 	answers = slices.Clone(answers)
 	for i := range answers {

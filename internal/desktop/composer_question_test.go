@@ -235,7 +235,7 @@ func TestQuestionComposerTextOverrideFailureAndSessionIsolation(t *testing.T) {
 	app.questionCommandFinished(cmd, err)
 	tt.Frame()
 	state = app.questionForms[scope]
-	if state == nil || state.Pending || state.Typed[1] != "42 custom features1" || !tt.HasText(err.Error()) {
+	if state == nil || state.Pending || state.Typed[1] != "42 custom features1" || !tt.HasText(app.t("This question is closed.")) {
 		t.Fatal("failed answer lost its form or left it unanswerable")
 	}
 	if err := tt.Click("Submit"); err != nil {

@@ -301,7 +301,7 @@ func (e *Engine) startRunWithModelLocked(
 	runCtx, cancel := context.WithCancel(ctx)
 	run := &activeRun{
 		general: config.Settings.General,
-		cancel:  cancel, id: id("run"), answers: map[string]chan []contracts.QuestionAnswer{},
+		cancel:  cancel, id: id("run"),
 		done: make(chan struct{}), subagent: child,
 		selection: contracts.ModelSelection{ModelID: session.ModelID, Reasoning: session.ReasoningLevel},
 		model:     target.model, providers: providers,
@@ -430,34 +430,8 @@ func (e *Engine) startRunWithModelLocked(
 				tools = append(tools, e.delegationTool(session.ID, run, prompt.Delegates))
 			}
 		}
-		questionTool := agent.QuestionTool{Ask: func(ctx context.Context, questions []contracts.QuestionPage) ([]contracts.QuestionAnswer, error) {
-			e.mu.Lock()
-			questionID := id("question")
-			request := &contracts.Question{ID: questionID, Pages: questions}
-			answer := make(chan []contracts.QuestionAnswer, 1)
-			run.answers[questionID] = answer
-			messages := e.state.Messages[session.ID]
-			foundMessage := false
-			for i := range messages {
-				if messages[i].ID == currentMessage {
-					foundMessage = true
-					messages[i].Blocks = append(messages[i].Blocks, contracts.Block{ID: questionID, Kind: "question", Question: request})
-				}
-			}
-			if !foundMessage {
-				e.state.Messages[session.ID] = append(messages, contracts.Message{ID: id("message"), SessionID: session.ID, TurnID: run.id, Role: "assistant", CreatedAt: time.Now(), Blocks: []contracts.Block{{ID: questionID, Kind: "question", Question: request}}})
-			}
-			if index := e.sessionIndex(session.ID); index >= 0 {
-				e.state.Sessions[index].Status = contracts.AwaitingInput
-			}
-			if err := e.persistLocked(session.ID); err != nil {
-				delete(run.answers, questionID)
-				e.mu.Unlock()
-				return nil, err
-			}
-			e.publishLocked(contracts.Event{Kind: contracts.EventInputRequested, SessionID: session.ID})
-			e.mu.Unlock()
-			return e.questionWait(ctx, session.ID, run, answer, questionID)
+		questionTool := agent.QuestionTool{Ask: func(ctx context.Context, pages []contracts.QuestionPage) ([]contracts.QuestionAnswer, error) {
+			return e.askQuestion(ctx, session.ID, run, pages)
 		}}
 		tools = append(tools, questionTool)
 		if child == nil {

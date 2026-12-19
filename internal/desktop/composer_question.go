@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -134,6 +135,9 @@ func (a *App) questionCommandFinished(operation contracts.Operation, err error) 
 	for _, form := range a.questionForms {
 		if form.RequestID == cmd.ID && err != nil {
 			form.Pending, form.Failure = false, err.Error()
+			if errors.Is(err, contracts.ErrQuestionClosed) {
+				form.Failure = a.t("This question is closed.")
+			}
 			form.refresh()
 		}
 	}

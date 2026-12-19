@@ -333,6 +333,11 @@ func TestRemoteQuestionAnswerReachesCoreOnce(t *testing.T) {
 			t.Fatalf("submit answer: %d %+v", got, body)
 		}
 	}
+	for range 2 {
+		if err := host.client.SubmitWithID(ctx, "c_duplicate_answer", submission.Operation); !errors.Is(err, contracts.ErrQuestionClosed) {
+			t.Fatalf("resubmitting a closed question: %v", err)
+		}
+	}
 	state, err := host.core.Snapshot(ctx, sessionID)
 	if err != nil {
 		t.Fatal(err)

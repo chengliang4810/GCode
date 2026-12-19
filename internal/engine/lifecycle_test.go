@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -450,19 +451,62 @@ func TestQuestionAnswerIsRecordedOnceBeforeContinuing(t *testing.T) {
 	if questionID == "" {
 		t.Fatal("no native question was published")
 	}
-	partial := contracts.AnswerQuestion{ID: questionID, QuestionAnswers: []contracts.QuestionAnswer{{Options: []string{"A"}}}}
+	partial := contracts.AnswerQuestion{SessionID: sessionID, ID: questionID, QuestionAnswers: []contracts.QuestionAnswer{{Options: []string{"A"}}}}
 	if err = partial.Apply(ctx, core); err == nil {
 		t.Fatal("a partial answer resolved the whole question request")
 	}
 	if calls.Load() != 1 {
 		t.Fatal("invalid partial answer resumed model execution")
 	}
-	answer := contracts.AnswerQuestion{ID: questionID, QuestionAnswers: []contracts.QuestionAnswer{{Options: []string{"A"}}, {Options: []string{"X", "Y"}}}}
-	if err = answer.Apply(ctx, core); err != nil {
+	answer := contracts.AnswerQuestion{SessionID: sessionID, ID: questionID, QuestionAnswers: []contracts.QuestionAnswer{{Options: []string{"A"}}, {Options: []string{"X", "Y"}}}}
+
+	wrong := answer
+	wrong.SessionID = "other-session"
+	if err = wrong.Apply(ctx, core); !errors.Is(err, contracts.ErrQuestionClosed) {
+		t.Fatalf("cross-session submit returned %v", err)
+	}
+	indexPath := filepath.Join(store.ConfigDirectory(), "engine.json")
+	core.mu.Lock()
+	err = os.Remove(indexPath)
+	if err == nil {
+		err = os.Mkdir(indexPath, 0700)
+	}
+	core.mu.Unlock()
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err = answer.Apply(ctx, core); err == nil {
-		t.Fatal("question accepted two answers")
+	failure := answer.Apply(ctx, core)
+	if err = os.Remove(indexPath); err != nil {
+		t.Fatal(err)
+	}
+	if failure == nil || errors.Is(failure, contracts.ErrQuestionClosed) || calls.Load() != 1 {
+		t.Fatalf("save failure: %v, calls %d", failure, calls.Load())
+	}
+	pending, err := core.Snapshot(ctx, sessionID)
+	if err != nil || len(pending.Sessions) != 1 || pending.Sessions[0].Status != contracts.AwaitingInput {
+		t.Fatalf("waiting after failed save: %v", err)
+	}
+
+	const attempts = 8
+	results := make(chan error, attempts)
+	ready := make(chan struct{})
+	for range attempts {
+		go func() { <-ready; results <- answer.Apply(ctx, core) }()
+	}
+	close(ready)
+	accepted := 0
+	for range attempts {
+		err = <-results
+		if err == nil {
+			accepted++
+			continue
+		}
+		if !errors.Is(err, contracts.ErrQuestionClosed) {
+			t.Errorf("concurrent submission: %v", err)
+		}
+	}
+	if accepted != 1 {
+		t.Fatalf("accepted %d answers", accepted)
 	}
 	state := waitIdle(t, core, sessionID)
 	if state.Runs[0].Status != "completed" || calls.Load() != 2 {

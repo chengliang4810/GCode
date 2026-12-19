@@ -435,8 +435,8 @@ func (c AnswerQuestion) Freeze() Operation { return c.Clone() }
 func (c AnswerQuestion) TargetSessionID() string { return c.SessionID }
 
 func (c AnswerQuestion) Validate() error {
-	if c.ID == "" {
-		return errors.New("object ID is required")
+	if c.SessionID == "" || c.ID == "" {
+		return errors.New("session and question IDs are required")
 	}
 	return nil
 }

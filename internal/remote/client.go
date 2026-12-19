@@ -603,7 +603,7 @@ func (c *Client) SubmitWithID(ctx context.Context, commandID string, operation c
 	submission := commandSubmission{CommandID: commandID, Operation: operation}
 	var extraStatus int
 	switch request := operation.(type) {
-	case contracts.SaveProvider, contracts.DeleteProvider:
+	case contracts.SaveProvider, contracts.DeleteProvider, contracts.AnswerQuestion:
 		extraStatus = http.StatusConflict
 	case contracts.UpdateSettings:
 		if request.Settings == nil {
@@ -640,6 +640,9 @@ func (c *Client) SubmitWithID(ctx context.Context, commandID string, operation c
 	if !reply.OK || response.StatusCode == http.StatusConflict {
 		if reply.Error == unknownOutcomeCode {
 			return ErrCommandOutcomeUnknown
+		}
+		if reply.Error == questionClosedCode {
+			return contracts.ErrQuestionClosed
 		}
 		if reply.Error == staleProviderCode {
 			return contracts.ErrProviderConfigurationChanged

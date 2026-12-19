@@ -104,59 +104,6 @@ func (e *Engine) RetryMessage(ctx context.Context, command contracts.RetryMessag
 	})
 }
 
-func (e *Engine) AnswerQuestion(ctx context.Context, command contracts.AnswerQuestion) error {
-	command = command.Clone()
-	if err := command.Validate(); err != nil {
-		return err
-	}
-	return e.mutate(ctx, mutationScope{sessionID: command.SessionID}, func(tx *mutation) error {
-		var answerChannel chan []contracts.QuestionAnswer
-		var answerOwner *activeRun
-		for _, run := range e.runs {
-			if answer := run.answers[command.ID]; answer != nil {
-				answerChannel = answer
-				answerOwner = run
-				break
-			}
-		}
-		if answerChannel == nil || len(answerChannel) != 0 {
-			return errors.New("question is no longer waiting for an answer")
-		}
-		foundQuestion := false
-		for id, messages := range e.state.Messages {
-			for i := range messages {
-				for j := range messages[i].Blocks {
-					question := messages[i].Blocks[j].Question
-					if question != nil && question.ID == command.ID {
-						if command.SessionID != "" && command.SessionID != id {
-							return errors.New("question belongs to another session")
-						}
-						if question.Resolved {
-							return errors.New("question is no longer waiting for an answer")
-						}
-						if err := contracts.ValidateQuestionAnswers(question.Pages, command.QuestionAnswers); err != nil {
-							return err
-						}
-						question.Answers = contracts.CloneQuestionAnswers(command.QuestionAnswers)
-						question.Resolved = true
-						tx.required = []string{id}
-						foundQuestion = true
-					}
-				}
-			}
-			e.state.Messages[id] = messages
-		}
-		if !foundQuestion {
-			return errors.New("question request not found")
-		}
-		tx.afterCommit = func() {
-			delete(answerOwner.answers, command.ID)
-			answerChannel <- contracts.CloneQuestionAnswers(command.QuestionAnswers)
-		}
-		return tx.commit(contracts.Event{Kind: contracts.EventStateChanged})
-	})
-}
-
 func (e *Engine) RemoveQueuedMessage(ctx context.Context, command contracts.RemoveQueuedMessage) error {
 	if err := command.Validate(); err != nil {
 		return err

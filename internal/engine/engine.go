@@ -11,6 +11,7 @@ import (
 	"gcode/internal/model"
 	"gcode/internal/modelcatalog"
 	"gcode/internal/profile"
+	"gcode/internal/session"
 	"gcode/internal/storage"
 	"gcode/internal/streamtext"
 	"gcode/internal/terminalhost"
@@ -43,7 +44,7 @@ type activeRun struct {
 	hook            func(context.Context, agent.HookInput) (agent.HookResult, error)
 	cancel          context.CancelFunc
 	id              string
-	answers         map[string]chan []contracts.QuestionAnswer
+	question        *session.Question
 	edits           map[string]editBefore
 	replyChanges    map[string]replyFileChange
 	compacting      bool
