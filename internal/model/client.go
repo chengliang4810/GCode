@@ -253,9 +253,6 @@ func (g *Gateway) StreamWithAttempts(ctx context.Context, input Request, emit fu
 		return Result{}, err
 	}
 	requestID := rand.Text()
-	// Network unavailability has separate backoff and does not spend the
-	// ordinary retry budget. The Agent only receives a complete response.
-	retries, networkRetries := 0, 0
 	for attempt := 0; ; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return result, err
@@ -283,27 +280,15 @@ func (g *Gateway) StreamWithAttempts(ctx context.Context, input Request, emit fu
 			return result, err
 		}
 		failure := ClassifyFailure(err)
-		waiting := failure.Reason == RetryWaitingForNetwork && !input.BoundedRetry
-		maxRetries := g.retry.MaxRetries
+		maxRetries, maxDelay := g.retry.MaxRetries, g.retry.MaxDelay
 		if input.BoundedRetry {
-			const maxInlineDelay = 10 * time.Second
 			maxRetries = min(maxRetries, 2)
-			if failure.RetryAfter != nil && *failure.RetryAfter > maxInlineDelay {
-				return result, err
-			}
+			maxDelay = min(maxDelay, 10*time.Second)
 		}
-		if err == nil || !failure.Retryable || (!waiting && retries >= maxRetries) {
+		if err == nil || !failure.Retryable || attempt >= maxRetries || (failure.RetryAfter != nil && *failure.RetryAfter > maxDelay) {
 			return result, err
 		}
-		var retry int
-		if waiting {
-			networkRetries = min(networkRetries+1, 32)
-			retry = networkRetries
-		} else {
-			networkRetries = 0
-			retries++
-			retry = retries
-		}
+		retry := attempt + 1
 		if emit != nil {
 			state := &RetryStatus{Attempt: retry, MaxRetries: maxRetries, Reason: failure.Reason, HTTPStatus: failure.HTTPStatus}
 			if emitErr := emit(Delta{Retry: state}); emitErr != nil {

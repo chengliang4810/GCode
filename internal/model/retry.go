@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const DefaultMaxRetries = 10
+const DefaultMaxRetries = 3
 
 // RetryStatus is request-scoped progress, not a new assistant message.
 // Attempt counts retries: the initial request is attempt zero.
@@ -21,8 +21,8 @@ type RetryStatus struct {
 	HTTPStatus int    `json:"httpStatus,omitempty"`
 }
 
-// RetryPolicy controls backoff and the ordinary failure budget. Network
-// unavailability uses the same backoff without spending that budget.
+// RetryPolicy controls backoff and the ordinary failure budget. Network and
+// HTTP errors share one bounded retry budget.
 // Wait is injectable for deterministic tests; nil uses a cancelable timer.
 type RetryPolicy struct {
 	MaxRetries int
@@ -39,12 +39,12 @@ func DefaultRetryPolicy() RetryPolicy {
 func (p RetryPolicy) delay(retry int, after *time.Duration) time.Duration {
 	uncapped := float64(p.BaseDelay) * math.Pow(2, float64(max(0, retry-1)))
 	capped := time.Duration(min(uncapped, float64(p.MaxDelay)))
-	if after != nil && *after >= 0 && (*after <= 5*time.Minute || float64(*after) < uncapped) {
+	if after != nil && *after >= 0 {
 		delay := *after
 		if p.Jitter {
 			delay += time.Duration(rand.Float64() * float64(min(delay/5, 5*time.Second)))
 		}
-		return delay
+		return min(delay, p.MaxDelay)
 	}
 	if p.Jitter {
 		return time.Duration(float64(capped) * (.5 + rand.Float64()*.5))

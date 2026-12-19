@@ -37,58 +37,37 @@ func retryResponse(status int, body string) *http.Response {
 	return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}
 }
 
-func TestRetryWaitsForNetworkBeyondOrdinaryBudget(t *testing.T) {
-	attempts := 0
-	gateway := retryGateway(t, retryTransport(func(*http.Request) (*http.Response, error) {
-		attempts++
-		switch {
-		case attempts <= 12:
-			return nil, &net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{
-				Err: "no such host", Name: "fixture.invalid", IsNotFound: true,
-			}}
-		case attempts == 13:
-			return retryResponse(503, `{"error":{"message":"busy"}}`), nil
-		default:
-			return retryResponse(200, "data: {\"choices\":[{\"delta\":{\"content\":\"recovered\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"), nil
-		}
-	}))
-	gateway.retry.MaxRetries = 1
-	var states []RetryStatus
-	result, err := gateway.Stream(t.Context(), Request{}, func(delta Delta) error {
-		if delta.Retry != nil {
-			states = append(states, *delta.Retry)
-		}
-		return nil
-	})
-	if err != nil || result.Message.Text != "recovered" || attempts != 14 || len(states) != 13 {
-		t.Fatalf("recovery failed: attempts=%d states=%+v result=%+v err=%v", attempts, states, result, err)
+func TestRetryUnreachableEndpointIsBoundedAndCancelable(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, state := range states[:12] {
-		if state.Reason != RetryWaitingForNetwork {
-			t.Fatalf("expected network wait: %+v", state)
-		}
+	address := listener.Addr().String()
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
 	}
-	if state := states[12]; state.Reason != "server" || state.Attempt != 1 {
-		t.Fatalf("network wait spent ordinary retry budget: %+v", state)
-	}
-}
-
-func TestRetryNetworkWaitCanBeCancelled(t *testing.T) {
-	attempts := 0
-	gateway := retryGateway(t, retryTransport(func(*http.Request) (*http.Response, error) {
-		attempts++
-		return nil, syscall.ENETDOWN
-	}))
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	_, err := gateway.Stream(ctx, Request{}, func(delta Delta) error {
-		if delta.Retry != nil && delta.Retry.Reason == RetryWaitingForNetwork {
+	for _, stop := range []bool{false, true} {
+		ctx, cancel := context.WithCancel(t.Context())
+		provider := Provider{ID: "local", Name: "Local", Protocol: Chat, BaseURL: "http://" + address, Models: []Model{{ID: "test"}}}
+		gateway, err := newTestClient().Bind(provider, provider.Models[0])
+		if err != nil {
 			cancel()
+			t.Fatal(err)
 		}
-		return nil
-	})
-	if !errors.Is(err, context.Canceled) || attempts != 1 {
-		t.Fatalf("cancel during network wait: attempts=%d err=%v", attempts, err)
+		retries := 0
+		_, err = gateway.Stream(ctx, Request{}, func(delta Delta) error {
+			if delta.Retry != nil {
+				retries++
+				if stop {
+					cancel()
+				}
+			}
+			return nil
+		})
+		cancel()
+		if err == nil || (stop && (!errors.Is(err, context.Canceled) || retries != 1)) || (!stop && retries != 3) {
+			t.Fatalf("stop %v: retries=%d err=%v", stop, retries, err)
+		}
 	}
 }
 
@@ -125,7 +104,7 @@ func TestRetryMixedFailuresShareOneRequestAndBudget(t *testing.T) {
 		t.Fatalf("mixed recovery failed: result=%+v err=%v attempts=%d states=%+v", result, err, len(attempts), states)
 	}
 	for i, state := range states {
-		if state.Attempt != i+1 || state.MaxRetries != 10 {
+		if state.Attempt != i+1 || state.MaxRetries != DefaultMaxRetries {
 			t.Fatalf("unexpected retry budget: states=%+v", states)
 		}
 	}
@@ -260,7 +239,7 @@ func TestRetryDoesNotRepeatOversizedStream(t *testing.T) {
 	}
 }
 
-func TestRetryBudgetIsTenAdditionalAttemptsAndResetsPerRequest(t *testing.T) {
+func TestRetryBudgetResetsPerRequest(t *testing.T) {
 	calls := 0
 	gateway := retryGateway(t, retryTransport(func(*http.Request) (*http.Response, error) {
 		calls++
@@ -277,7 +256,7 @@ func TestRetryBudgetIsTenAdditionalAttemptsAndResetsPerRequest(t *testing.T) {
 			}
 			return nil
 		})
-		if err == nil || calls != request*11 || states != 10 {
+		if err == nil || calls != request*(DefaultMaxRetries+1) || states != DefaultMaxRetries {
 			t.Fatalf("request %d: calls=%d retries=%d err=%v", request, calls, states, err)
 		}
 	}
@@ -329,9 +308,9 @@ func TestRetryDelayMatchesReferenceAndHonorsRetryAfter(t *testing.T) {
 	if !reflect.DeepEqual(delays, []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 32 * time.Second, time.Minute, time.Minute}) {
 		t.Fatal(delays)
 	}
-	after := 2 * time.Minute
+	after := 15 * time.Second
 	if policy.delay(1, &after) != after {
-		t.Fatal("Retry-After was capped to the local 60-second limit")
+		t.Fatal("Retry-After not honoured")
 	}
 	policy.Jitter = true
 	for i := 0; i < 100; i++ {
