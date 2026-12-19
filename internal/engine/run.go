@@ -172,13 +172,7 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *gi
 			return inputErr
 		}
 	}
-	message.SourceText = send.Text
-	e.appendUserLocked(sessionID, send.Text)
-	messages := e.state.Messages[sessionID]
-	messages[len(messages)-1].RequestID = send.RequestID
-	message.InputIDs = []string{messages[len(messages)-1].ID}
-	e.appendTaskInputLocked(session, message)
-	user := &messages[len(messages)-1]
+	user := e.appendInputLocked(session, send.RequestID, send.Text, message)
 	for _, attachment := range send.Attachments {
 		user.Blocks = append(user.Blocks, contracts.Block{ID: contracts.NewID("block"), Kind: "attachment", Attachment: &attachment})
 	}
@@ -197,6 +191,17 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *gi
 		e.startNamingLocked(session, send.Text)
 	}
 	return nil
+}
+
+func (e *Engine) appendInputLocked(session contracts.Session, requestID, text string, input model.Message) *contracts.Message {
+	e.appendUserLocked(session.ID, text)
+	messages := e.state.Messages[session.ID]
+	user := &messages[len(messages)-1]
+	user.RequestID = requestID
+	input.SourceText = text
+	input.InputIDs = []string{user.ID}
+	e.appendTaskInputLocked(session, input)
+	return user
 }
 
 func (e *Engine) appendTaskInputLocked(session contracts.Session, message model.Message) {

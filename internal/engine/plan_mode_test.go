@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	sessionstore "gcode/internal/session/store"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -177,6 +178,23 @@ func TestPlanModeQuestionRevisionApprovalAndCleanup(t *testing.T) {
 	if err != nil || filepath.Clean(export) != filepath.Join(project, "approved.md") {
 		t.Fatalf("export %q: %v", export, err)
 	}
+	config := filepath.Join(project, ".gcode", "settings.json")
+	if err := os.Mkdir(filepath.Dir(config), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.ConfirmPlan(ctx, id, second.ID); err == nil {
+		t.Fatal("accepted approval with a broken project configuration")
+	}
+	failed, err := core.Snapshot(ctx, id)
+	if err != nil || !failed.Sessions[0].PlanMode || failed.Sessions[0].PlanID != second.ID || len(failed.Messages[id]) != len(state.Messages[id]) || len(failed.Runs) != 1 || requests.Load() != 2 {
+		t.Fatal("failed approval changed the conversation", err)
+	}
+	if err := os.Remove(config); err != nil {
+		t.Fatal(err)
+	}
 	if err := core.ConfirmPlan(ctx, id, second.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -245,4 +263,49 @@ func waitPlanQuestion(t *testing.T, core *Engine, id string) *contracts.Question
 			}
 		}
 	}
+}
+
+func TestRejectedPlanRequestPreservesSessionOnDisk(t *testing.T) {
+	core := openRetentionHost(t, t.TempDir())
+	ctx := t.Context()
+	if err := core.CreateSession(ctx, contracts.CreateSession{Name: "planning"}); err != nil {
+		t.Fatal(err)
+	}
+	state, err := core.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := state.Sessions[0].ID
+	send := func(text string) error {
+		return core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{RequestID: contracts.NewID("request"), SessionID: id, Text: text, ModelID: "unavailable/model"}})
+	}
+	assertMode := func(expected bool) {
+		t.Helper()
+		var disk sessionstore.Index
+		if err := core.storage.Load("engine.json", &disk); err != nil {
+			t.Fatal(err)
+		}
+		live, err := core.Snapshot(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(live.Sessions) != 1 || len(disk.Snapshot.Sessions) != 1 {
+			t.Fatal("missing session")
+		}
+		if live.Sessions[0].PlanMode != expected || disk.Snapshot.Sessions[0].PlanMode != expected || len(live.Messages[id]) != 0 || len(live.Runs) != 0 {
+			t.Fatalf("mode=%t: disk=%t, live=%t, messages=%d, runs=%d", expected, disk.Snapshot.Sessions[0].PlanMode, live.Sessions[0].PlanMode, len(live.Messages[id]), len(live.Runs))
+		}
+	}
+	if err := send("/plan 检查目录"); err == nil {
+		t.Fatal("accepted unavailable model")
+	}
+	assertMode(false)
+	if err := send("/plan"); err != nil {
+		t.Fatal(err)
+	}
+	assertMode(true)
+	if err := send("/plan"); err != nil {
+		t.Fatal(err)
+	}
+	assertMode(false)
 }

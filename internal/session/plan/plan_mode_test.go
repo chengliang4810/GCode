@@ -12,18 +12,21 @@ import (
 
 func TestPlanParserKeepsReplyAndOnlyAcceptsCompleteMarkdown(t *testing.T) {
 	const block = "<proposed_plan>\r\n# 方案\r\n\r\n1. 编译\r\n</proposed_plan>\r\n"
-	plan, visible, err := Parse("开头\n" + block + "结尾")
+	reply := "开头\n" + block + "结尾"
+	parsed, err := parse(reply)
+	plan, visible := parsed.markdown, parsed.visible(reply, 0)
 	if err != nil || plan != "# 方案\r\n\r\n1. 编译\n" || visible != "开头\n# 方案\r\n\r\n1. 编译\r\n结尾" {
 		t.Fatalf("plan=%q display=%q err=%v", plan, visible, err)
 	}
 	for _, reply := range []string{"普通探索", " 使用 <proposed_plan> 展示", "~~~md\n" + block + "~~~\n", "\x60\x60\x60\n" + block + "\x60\x60\x60"} {
-		plan, visible, err := Parse(reply)
+		parsed, err := parse(reply)
+		plan, visible := parsed.markdown, parsed.visible(reply, 0)
 		if err != nil || plan != "" || visible != reply {
 			t.Fatalf("unexpected proposal in %q", reply)
 		}
 	}
 	for _, bad := range []string{block + block, "<proposed_plan>\n\n</proposed_plan>", "<proposed_plan>\n# missing end", "</proposed_plan>", "<proposed_plan>\n" + strings.Repeat("x", contracts.MaxPlanBytes) + "\n</proposed_plan>"} {
-		if _, _, err := Parse(bad); err == nil {
+		if _, err := parse(bad); err == nil {
 			t.Fatal("accepted an incomplete or oversized plan")
 		}
 	}
@@ -108,5 +111,28 @@ func TestPlanExportConfinesParentLinks(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(external, "plan.md")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("external file: %v", err)
+	}
+}
+
+func TestPlanSpanningTextBlocksPreservesToolOrder(t *testing.T) {
+	messages := []contracts.Message{{TurnID: "revision", Role: "assistant", Blocks: []contracts.Block{
+		{Kind: "text", Text: "before\n"},
+		{Kind: "tool", ID: "read"},
+		{Kind: "text", Text: "<propos"},
+		{Kind: "text", Text: "ed_plan>\n# Steps\n</proposed_"},
+		{Kind: "text", Text: "plan>\n"},
+		{Kind: "text", Text: "after"},
+	}}}
+	proposal, err := FromTurn(messages, "revision")
+	if err != nil || proposal.Markdown != "# Steps\n" {
+		t.Fatal(proposal.Markdown, err)
+	}
+	if messages[0].Blocks[2].Text != "<propos" {
+		t.Fatal("prematurely updated the reply")
+	}
+	proposal.Present()
+	b := messages[0].Blocks
+	if b[0].Text != "before\n" || b[1].ID != "read" || b[2].Text != "" || b[3].Text != "# Steps\n" || b[4].Text != "" || b[5].Text != "after" {
+		t.Fatal(b)
 	}
 }

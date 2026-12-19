@@ -26,51 +26,6 @@ Summary, implementation steps, verification and assumptions.
 The host saves the proposal and waits for explicit approval. Return a complete replacement when revising it.
 </collaboration_mode>`
 
-func Parse(reply string) (markdown, display string, err error) {
-	const open, close = "<proposed_plan>", "</proposed_plan>"
-	startTag, start, end, after := -1, -1, -1, -1
-	offset := 0
-	fence := ""
-	for line := range strings.SplitAfterSeq(reply, "\n") {
-		value := strings.TrimSpace(line)
-		pos := offset
-		offset += len(line)
-		if fence != "" {
-			if strings.HasPrefix(value, fence) && strings.Trim(value, fence[:1]) == "" {
-				fence = ""
-			}
-			continue
-		}
-		if strings.HasPrefix(value, "```") || strings.HasPrefix(value, "~~~") {
-			fence = value[:len(value)-len(strings.TrimLeft(value, value[:1]))]
-			continue
-		}
-		switch value {
-		case open:
-			if start != -1 || end != -1 {
-				return "", reply, errors.New("expected one plan proposal")
-			}
-			startTag, start = pos, offset
-		case close:
-			if start == -1 || end != -1 {
-				return "", reply, errors.New("unexpected end of plan proposal")
-			}
-			end, after = pos, offset
-		}
-	}
-	if start == -1 {
-		return "", reply, nil
-	}
-	if end < start {
-		return "", reply, errors.New("incomplete plan proposal")
-	}
-	markdown = strings.TrimSpace(reply[start:end]) + "\n"
-	if err := validate(markdown); err != nil {
-		return "", reply, err
-	}
-	return markdown, reply[:startTag] + reply[start:end] + reply[after:], nil
-}
-
 func validate(markdown string) error {
 	if strings.TrimSpace(markdown) == "" || strings.IndexByte(markdown, 0) >= 0 || len(markdown) > contracts.MaxPlanBytes || !utf8.ValidString(markdown) {
 		return errors.New("provide a non-empty UTF-8 Markdown plan up to 256 KiB")

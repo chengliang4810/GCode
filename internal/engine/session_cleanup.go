@@ -129,7 +129,7 @@ func (e *Engine) cleanDeletedSession(job sessionCleanup) bool {
 		applog.Printf(applog.Storage, "", "remove hook transcript %q: %v", job.id, err)
 		return false
 	}
-	if err := e.removeSessionPlans(session); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := e.journal.RemovePlans(session); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return false
 	}
 	if err := e.journal.Remove(job.RootID, job.id, job.Record); err != nil && !errors.Is(err, os.ErrNotExist) {
