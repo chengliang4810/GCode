@@ -270,14 +270,32 @@ func drawMedia(image media, width, height float32) ui.Element {
 	return ui.Text(tr("Preview unavailable")).Style(s.TextColor(s.Palette.TextMuted))
 }
 
-func imageThumbnail(image media, w, h float32, label string, open func()) {
+// A picture in a message stays a small preview: it keeps its aspect ratio
+// inside these bounds and opens full size in the viewer. Both sides are set
+// as the element's size: an image's natural size fills whichever side the
+// style leaves out, which made a tall screenshot take over the bubble.
+const (
+	imagePreviewMaxWidth  = 240
+	imagePreviewMaxHeight = 180
+)
+
+func imagePreviewSize(w, h float32) (float32, float32) {
 	if w <= 0 || h <= 0 {
-		w, h = 240, 180
+		// An attachment that recorded no size still gets the bounds, not its
+		// picture's pixels: the media itself can be larger than any bubble.
+		return imagePreviewMaxWidth, imagePreviewMaxHeight
 	}
-	scale := min(float32(1), min(360/w, 260/h))
+	scale := min(float32(1), min(imagePreviewMaxWidth/w, imagePreviewMaxHeight/h))
+	return max(1, w*scale), max(1, h*scale)
+}
+
+func imageThumbnail(image media, w, h float32, label string, open func()) {
+	pw, ph := imagePreviewSize(w, h)
 	if source := image.source(); source != nil {
-		// TODO(mygo 1.0): .Width(w * scale) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Image(func() ui.ImageSource { return source }).Fit(ui.Contain).Style(s.Width(w*scale), s.MaxWidth(s.Percent(100)), s.AspectRatio(w/h), s.Radius(10), s.Cursor(s.CursorPointer)).Focusable().FocusRing(true).Role(ui.RoleButton).Label(label).OnClick(open)
+		ui.Image(func() ui.ImageSource { return source }).Fit(ui.Contain).Style(
+			s.Width(pw), s.Height(ph), s.MaxWidth(s.Percent(100)),
+			s.Radius(10), s.Cursor(s.CursorPointer),
+		).Focusable().FocusRing(true).Role(ui.RoleButton).Label(label).OnClick(open)
 	} else {
 		textButton(tr("Preview unavailable")).Label(label).OnClick(open)
 	}
@@ -297,11 +315,66 @@ func (a *App) closeImage() {
 	a.imageVisibility().Set(false)
 }
 
+// mediaUpdates tells the previews on screen that a picture they asked for has
+// landed: the composer chip and the message bubble read it, so an image
+// attachment turns from a placeholder into its thumbnail in place.
+func (a *App) mediaUpdates() *ui.Signal[uint64] {
+	if a.mediaRev == nil {
+		a.mediaRev = ui.NewSignal(uint64(0))
+	}
+	return a.mediaRev
+}
+
+func (a *App) publishMediaUpdate() {
+	if a.mediaRev != nil {
+		a.mediaRev.Update(func(n uint64) uint64 { return n + 1 })
+	}
+}
+
+// attachmentMediaFor is the picture of ref as it is known now, and whether a
+// first load still runs. It starts the load when none is cached, and the view
+// reading it through mediaUpdates draws the preview once it lands.
+func (a *App) attachmentMediaFor(ref string) (image media, loading bool) {
+	if ref == "" {
+		return media{}, false
+	}
+	if image = a.attachmentMedia(ref); image.source() != nil {
+		return image, false
+	}
+	return media{}, a.mediaLoading[ref]
+}
+
+// imagePreviewPlaceholder holds the room of the preview while it loads, so
+// the words under it do not move when the picture appears.
+func (a *App) imagePreviewPlaceholder(w, h float32, label string, open func()) {
+	pw, ph := imagePreviewSize(w, h)
+	ui.ButtonBase().Label(label).Style(
+		s.Width(pw), s.Height(ph), s.MaxWidth(s.Percent(100)),
+		s.Radius(10), s.Background(a.activityInk(.05)), s.Cursor(s.CursorPointer),
+	).OnClick(open).Children(func() {
+		ui.Spinner().Style(s.Width(14), s.Height(14))
+	})
+}
+
 func (a *App) imageAttachment(item contracts.Attachment) {
-	image := a.attachmentMedia(item.AssetRef)
 	ui.Column().Style(s.Gap(6)).Children(func() {
-		imageThumbnail(image, float32(item.Width), float32(item.Height), tr("Open ")+item.Name, func() {
-			a.openImage(item.AssetRef)
+		ui.Dynamic(func() {
+			a.mediaUpdates().Get()
+			image, loading := a.attachmentMediaFor(item.AssetRef)
+			w, h := image.size()
+			if w <= 0 || h <= 0 {
+				w, h = float32(item.Width), float32(item.Height)
+			}
+			label := tr("Open ") + item.Name
+			open := func() { a.openImage(item.AssetRef) }
+			switch {
+			case image.source() != nil:
+				imageThumbnail(image, w, h, label, open)
+			case loading:
+				a.imagePreviewPlaceholder(w, h, label, open)
+			default:
+				textButton(tr("Preview unavailable")).Label(label).OnClick(open)
+			}
 		})
 		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(item.Name).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))

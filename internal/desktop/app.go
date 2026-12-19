@@ -101,6 +101,7 @@ type App struct {
 	mediaAttempts       map[string]time.Time
 	mediaQueue          []string
 	mediaActive         int
+	mediaRev            *ui.Signal[uint64]
 	sidebarUI           sidebarState
 	commands            commandPaletteState
 	newProject          newProjectState

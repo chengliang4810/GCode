@@ -109,9 +109,20 @@ func (a *app) conversationAttachments(k tokens) {
 			for _, item := range view.attachments {
 				// TODO(mygo 1.0): .Gap(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Row().Key("composer-attachment:"+item.ID).Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(k.GapSmall)).Children(func() {
-					// TODO(mygo 1.0): .Size(k.NavIcon) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Icon(icon("document")).Style(s.Width(k.NavIcon), s.Height(k.NavIcon), s.TextColor(k.Muted)).AccessHidden(true)
+					if attachmentIsImage(item.MIME) {
+						// A picture is shown as its small preview, which opens
+						// the full picture; the glyph holds its room until the
+						// host's resource arrives.
+						if preview := a.attachmentPicture(item.AssetRef); preview.picture != nil {
+							open := ui.Row().Role(ui.RoleButton).Label(a.t("Open ") + item.Name).OnClick(func() { a.openTranscriptAttachment(item) })
+							open.Children(func() { attachmentThumbnail(k, preview.picture) })
+						} else {
+							ui.Icon(icon("image")).Style(s.Width(k.NavIcon), s.Height(k.NavIcon), s.TextColor(k.Muted)).AccessHidden(true)
+						}
+					} else {
+						// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Icon(icon("document")).Style(s.Width(k.NavIcon), s.Height(k.NavIcon), s.TextColor(k.Muted)).AccessHidden(true)
+					}
 					// TODO(mygo 1.0): .FontSize(k.Caption) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					// TODO(mygo 1.0): .TextColor(k.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(item.Name).Style(s.FontSize(k.Caption), s.TextColor(k.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1))

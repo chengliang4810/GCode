@@ -1,7 +1,6 @@
 package main
 
 import (
-	"strings"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -105,12 +104,24 @@ func (a *app) drawTranscriptRow(k tokens, row transcriptRow, pos transcriptPosit
 				func() { copied.write(row.Text) })
 		}
 		if pos.block < 0 {
-			if row.Text != "" {
-				body(row.Text, false)
-			}
-			for _, item := range row.Layout {
-				if item.Block != nil && item.Block.Kind != "text" {
-					a.standaloneTranscriptBlock(k, *item.Block, working.since)
+			if mine {
+				// Files and pictures read above what the user typed.
+				for _, item := range row.Layout {
+					if item.Block != nil && item.Block.Kind != "text" {
+						a.standaloneTranscriptBlock(k, *item.Block, working.since)
+					}
+				}
+				if row.Text != "" {
+					body(row.Text, false)
+				}
+			} else {
+				if row.Text != "" {
+					body(row.Text, false)
+				}
+				for _, item := range row.Layout {
+					if item.Block != nil && item.Block.Kind != "text" {
+						a.standaloneTranscriptBlock(k, *item.Block, working.since)
+					}
 				}
 			}
 		} else {
@@ -137,12 +148,8 @@ func (a *app) drawTranscriptRow(k tokens, row transcriptRow, pos transcriptPosit
 }
 
 func (a *app) standaloneTranscriptBlock(k tokens, block contracts.Block, start time.Time) {
-	if item := block.Attachment; item != nil && item.AssetRef != "" && strings.HasPrefix(item.MIME, "image/") {
-		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
-		cardRow(k, cardRowOptions{
-			Label: item.Name, Glyph: icon("image"), Chevron: true,
-			OnClick: func() { a.openTranscriptAttachment(*item) },
-		})
+	if item := block.Attachment; item != nil && item.AssetRef != "" && attachmentIsImage(item.MIME) {
+		a.transcriptImageAttachment(k, *item)
 		return
 	}
 	if step, ok := transcript.RowOf(block, false); ok {

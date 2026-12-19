@@ -75,25 +75,26 @@ type app struct {
 	newProject   *ui.Signal[*projectPicker]
 	compactMode  bool
 
-	fileViewState     *ui.Signal[fileScreenState]
-	fileProjectID     string
-	fileDir           string
-	files             filesState
-	filePreview       filePreviewState
-	fileTerminal      *fileTerminal
-	fileRequestID     uint64
-	cancelFile        context.CancelFunc
-	workspace         sessionWorkspace
-	chatPanel         conversationPanelState
-	chatPanelOpen     *ui.Signal[bool]
-	chatPanelRevision *ui.Signal[uint64]
-	find              conversationFindState
-	search            conversationSearchState
-	actionState       chatActionState
-	replySource       replySourcePanel
-	replySourceOpen   *ui.Signal[bool]
-	loopback          *ui.Signal[*loopbackPreviewPanel]
-	hostFile          *ui.Signal[*hostFilePanel]
+	fileViewState      *ui.Signal[fileScreenState]
+	fileProjectID      string
+	fileDir            string
+	files              filesState
+	filePreview        filePreviewState
+	fileTerminal       *fileTerminal
+	fileRequestID      uint64
+	cancelFile         context.CancelFunc
+	workspace          sessionWorkspace
+	chatPanel          conversationPanelState
+	chatPanelOpen      *ui.Signal[bool]
+	chatPanelRevision  *ui.Signal[uint64]
+	find               conversationFindState
+	search             conversationSearchState
+	actionState        chatActionState
+	replySource        replySourcePanel
+	replySourceOpen    *ui.Signal[bool]
+	loopback           *ui.Signal[*loopbackPreviewPanel]
+	hostFile           *ui.Signal[*hostFilePanel]
+	attachmentPreviews map[string]attachmentPreview
 
 	host                      string
 	code                      string

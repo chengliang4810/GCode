@@ -312,7 +312,22 @@ func (a *App) userMessageBubble(m contracts.Message) func() bool {
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		root.OnHover(func(over bool) { hovered.Set(over) })
 		root.Children(func() {
+			// Files and pictures come first: what the user attached reads
+			// above what they typed, whatever order the stored blocks have.
 			for _, b := range m.Blocks {
+				if b.Attachment == nil {
+					continue
+				}
+				if strings.HasPrefix(b.Attachment.MIME, "image/") {
+					a.imageAttachment(*b.Attachment)
+				} else {
+					a.attachmentChip(*b.Attachment, false)
+				}
+			}
+			for _, b := range m.Blocks {
+				if b.Attachment != nil {
+					continue
+				}
 				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 				if b.Text != "" {
 					preview := foldedUserPreview(b.Text)
@@ -342,13 +357,6 @@ func (a *App) userMessageBubble(m contracts.Message) func() bool {
 								a.expanded[expandedKey] = !open
 							})
 						})
-					}
-				}
-				if b.Attachment != nil {
-					if strings.HasPrefix(b.Attachment.MIME, "image/") {
-						a.imageAttachment(*b.Attachment)
-					} else {
-						a.attachmentChip(*b.Attachment, false)
 					}
 				}
 				if b.Annotation != nil {
@@ -587,14 +595,22 @@ func (a *App) attachmentChip(item contracts.Attachment, removable bool) {
 func (a *App) attachmentChipWithRemove(item contracts.Attachment, remove func()) {
 	// TODO(mygo 1.0): .Border(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Key(item.ID).Style(s.Padding(6, 8), s.Radius(8), s.BorderWidth(1), s.BorderColor(a.palette.Border), s.Gap(6), s.Align(s.Center)).Children(func() {
-		image := media{}
 		if strings.HasPrefix(item.MIME, "image/") {
-			image = a.attachmentMedia(item.AssetRef)
-		}
-		if strings.HasPrefix(item.MIME, "image/") && (image.bitmap != nil || image.svg != nil) {
-			ui.ButtonBase().Key("attachment-preview").Label(tr("Open ") + item.Name).OnClick(func() {
-				a.openImage(item.AssetRef)
-			}).Children(func() { drawMedia(image, 24, 24).Style(s.Radius(4)) })
+			// The same chip in the composer and in a sent message shows the
+			// picture itself, small and openable, once its media has loaded.
+			ui.Dynamic(func() {
+				a.mediaUpdates().Get()
+				image, _ := a.attachmentMediaFor(item.AssetRef)
+				ui.ButtonBase().Key("attachment-preview:" + item.ID).Label(tr("Open ") + item.Name).OnClick(func() {
+					a.openImage(item.AssetRef)
+				}).Children(func() {
+					if image.source() != nil {
+						drawMedia(image, 24, 24).Style(s.Radius(4))
+					} else {
+						ui.Box().Style(s.Width(24), s.Height(24), s.Radius(4), s.Background(a.activityInk(.05)))
+					}
+				})
+			})
 		} else {
 			icon("document", 14)
 		}
