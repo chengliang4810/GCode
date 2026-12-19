@@ -188,39 +188,6 @@ func TestHookLifecycleStopFailureUsesPublicErrorType(t *testing.T) {
 	}
 }
 
-func TestHookLifecycleCompactionEventsSurroundActualSummary(t *testing.T) {
-	history := make([]model.Message, 20)
-	for i := range history {
-		history[i] = model.Message{Role: "user", Text: strings.Repeat("history", 200)}
-	}
-	calls := 0
-	var events []HookInput
-	err := Run(context.Background(), Options{ContextLimits: func() ContextLimits { return ContextLimits{Window: 10000} }, Request: model.Request{History: history},
-		Model: testModel{stream: func(request model.Request) (model.Result, error) {
-			calls++
-			if request.ContextChange == "summary" {
-				return model.Result{Message: model.Message{Role: "assistant", Text: "actual compacted summary"}}, nil
-			}
-			return model.Result{Message: model.Message{Role: "assistant", Text: "done"}}, nil
-		}},
-		Record: func(model.Message) error { return nil }, ReplaceContext: func(messages []model.Message) error {
-			if !strings.Contains(messages[0].Text, "actual compacted summary") {
-				t.Errorf("wrong summary: %+v", messages)
-			}
-			return nil
-		},
-		Emit: func(Event) error { return nil },
-		Hook: func(_ context.Context, input HookInput) (HookResult, error) {
-			if input.Event == contracts.HookPreCompact || input.Event == contracts.HookPostCompact {
-				events = append(events, input)
-			}
-			return HookResult{}, nil
-		}})
-	if err != nil || calls != 2 || len(events) != 2 || events[0].Event != contracts.HookPreCompact || events[1].Event != contracts.HookPostCompact || !strings.Contains(events[1].CompactSummary, "actual compacted summary") {
-		t.Fatalf("calls=%d events=%+v err=%v", calls, events, err)
-	}
-}
-
 func TestHookLifecycleSkillDenialAppliesWithinSameToolBatch(t *testing.T) {
 	directory := t.TempDir()
 	var denied atomic.Bool

@@ -259,23 +259,21 @@ type Message struct {
 	// never encoded by an adapter or reconstructed from display text.
 	ContextUsage *ContextUsage `json:"contextUsage,omitempty"`
 	// ContentHash identifies an original Read result, not a deduplication stub.
-	ContentHash      string   `json:"contentHash,omitempty"`
-	OutputFile       string   `json:"outputFile,omitempty"`
-	Summary          bool     `json:"summary,omitempty"`
-	RetainedInputs   []string `json:"retainedInputs,omitempty"`
-	RetainedEvidence []string `json:"retainedEvidence,omitempty"`
+	ContentHash   string   `json:"contentHash,omitempty"`
+	OutputFile    string   `json:"outputFile,omitempty"`
+	Summary       bool     `json:"summary,omitempty"`
+	ReadFiles     []string `json:"readFiles,omitempty"`
+	ModifiedFiles []string `json:"modifiedFiles,omitempty"`
 }
 
 type ContextUsage struct {
 	HistoryHash   string `json:"historyHash,omitempty"`
 	PromptTokens  int    `json:"promptTokens,omitempty"`
-	Estimated     bool   `json:"estimated,omitempty"`
 	Known         bool   `json:"known"`
 	InputTokens   int    `json:"inputTokens"`
 	OutputTokens  int    `json:"outputTokens"`
 	HistoryLength int    `json:"historyLength"`
 	ModelKey      string `json:"modelKey"`
-	PromptHash    string `json:"promptHash"`
 }
 
 type Tool struct {
@@ -332,11 +330,9 @@ type Delta struct {
 }
 
 type Result struct {
-	// ContextModelKey identifies the concrete target that actually produced the measured usage.
-	ContextModelKey string `json:"-"`
-	Message         Message
-	Usage           Usage
-	Stop            StopReason
+	Message Message
+	Usage   Usage
+	Stop    StopReason
 	// DecodeDuration spans the first output delta through protocol completion.
 	// Zero means no observed streaming output, never request wall time.
 	DecodeDuration time.Duration

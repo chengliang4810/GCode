@@ -26,8 +26,7 @@ func TestHookRuntimeCompactionConnectsModernMCP(t *testing.T) {
 	session.CWD = t.TempDir()
 	config, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"remote": map[string]any{"url": server.URL, "exposure": "direct"}}})
 	writeResourceFile(t, core.storage.ConfigDirectory(), "mcp.json", string(config))
-	_, tools, cleanup, err := core.compactHookResources(context.Background(), session, core.storage.ConfigDirectory(), nil)
-	defer cleanup()
+	_, tools, err := core.compactHookResources(context.Background(), session, core.storage.ConfigDirectory(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

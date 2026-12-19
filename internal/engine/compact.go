@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/session/compaction"
 )
 
 func (e *Engine) compactLocked(sessionID, requestID string) error {
@@ -40,7 +42,7 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 	}
 	history := model.CloneMessages(e.context[sessionID])
 	prompt := model.ClonePrompt(e.prompts[sessionID])
-	if len(history) < 6 {
+	if len(history) < 2 {
 		return errors.New("not enough history to compact")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -75,9 +77,8 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 	go func() {
 		defer e.wg.Done()
 		defer cancel()
-		bound := sessionModel{core: e, sessionID: session.ID, run: run}
-		resources, tools, cleanup, err := e.compactHookResources(ctx, session, root, profileSnapshot)
-		defer cleanup()
+		bound := sessionModel{core: e, target: target, sessionID: session.ID, run: run}
+		resources, tools, err := e.compactHookResources(ctx, session, root, profileSnapshot)
 		hookRules = append(hookRules, resources.hooks...)
 		_, invoke := e.runHookRunner(session, run, hookRules, hookRuntimeOptions{Model: bound, Protocol: target.provider.Protocol, Tools: tools, Warnings: resources.warnings, EnvFile: resources.envFile, OnceState: onceState})
 		var compacted []model.Message
@@ -94,27 +95,18 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 		}
 		if err == nil {
 			request := model.Request{System: prompt.System, Tools: prompt.Tools, Effort: prompt.Effort, History: history}
-			compacted, err = agent.Compact(ctx, bound, request)
+			compacted, err = compaction.Compact(ctx, bound, request, bound.contextLimits(), false)
 		}
 		if err == nil {
-			summary := ""
-			if len(compacted) > 0 {
-				summary = compacted[0].Text
-			}
-			_, err = invoke(ctx, agent.HookInput{Event: contracts.HookPostCompact, Trigger: "manual", CompactSummary: summary})
-		}
-		if err == nil {
-			started, hookErr := invoke(ctx, agent.HookInput{Event: contracts.HookSessionStart, Source: "compact"})
-			err = hookErr
-			if err == nil && started.Context != "" {
-				startupContext = []model.Message{{Role: "user", Text: "<system-reminder>\n" + started.Context + "\n</system-reminder>"}}
-			}
+			startupContext, err = afterCompact(ctx, invoke, "manual", compacted[0].Text)
 		}
 		e.mu.Lock()
 		defer e.mu.Unlock()
 		defer e.evictIdleSessionsLocked()
 		previousContext, previousHistory := e.context[sessionID], e.history[sessionID]
+		previousUsage := e.state.ContextUsage[sessionID]
 		if err == nil {
+			e.state.ContextUsage[sessionID] = contracts.ContextUsage{Window: previousUsage.Window}
 			e.context[sessionID] = append(model.CloneMessages(compacted), model.CloneMessages(startupContext)...)
 			e.history[sessionID] = append(e.history[sessionID], model.CloneMessages(startupContext)...)
 		}
@@ -156,6 +148,7 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 		persistErr := e.persistLocked(sessionID)
 		if persistErr != nil {
 			e.context[sessionID], e.history[sessionID] = previousContext, previousHistory
+			e.state.ContextUsage[sessionID] = previousUsage
 			e.state.Messages[sessionID][len(e.state.Messages[sessionID])-1].Blocks[0].Text = "Context compaction could not be saved: " + persistErr.Error()
 			if e.chinese() {
 				e.state.Messages[sessionID][len(e.state.Messages[sessionID])-1].Blocks[0].Text = "上下文压缩未保存：" + persistErr.Error()
@@ -180,4 +173,84 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 		}
 	}()
 	return nil
+}
+
+func (m sessionModel) prepareRequest(ctx context.Context, req model.Request, overflow error, current *string) (model.Request, error) {
+	if compaction.NeedsBaseline(req.History) {
+		req.ContextChange = "compacted"
+	}
+	limits := m.contextLimits()
+	if (limits.Window <= 0 && overflow == nil) || len(req.History) < 2 {
+		return req, overflow
+	}
+	used, source, reported := compaction.Measure(req, limits)
+	if overflow == nil && used <= limits.Threshold() {
+		return req, nil
+	}
+	invoke := m.run.hook
+	before, err := invoke(ctx, agent.HookInput{Event: contracts.HookPreCompact, Trigger: "auto"})
+	if err != nil {
+		return req, err
+	}
+	if before.Deny {
+		return req, overflow
+	}
+	e := m.core
+	diagnostic := fmt.Sprintf("usage=%d threshold=%d source=%s provider_overflow=%t", used, limits.Threshold(), source, overflow != nil)
+	if err := e.applyAgentEvent(m.sessionID, m.run.id, current, agent.Event{Kind: "context.compacting", Text: diagnostic}); err != nil {
+		return req, err
+	}
+	compacted, err := compaction.Compact(ctx, m, req, limits, true)
+	if ctx.Err() != nil {
+		return req, ctx.Err()
+	}
+	if err != nil {
+		if overflow != nil {
+			return req, errors.Join(overflow, err)
+		}
+		if limits.Window > 0 && reported >= limits.Window && used >= limits.Window {
+			return req, fmt.Errorf("%w (%d/%d): %w", compaction.ErrContextBudget, reported, limits.Window, err)
+		}
+		slog.Warn("automatic context compaction failed", "error", err)
+		return req, nil
+	}
+	startup, err := afterCompact(ctx, invoke, "auto", compacted[0].Text)
+	if err != nil {
+		return req, err
+	}
+	req.History = append(compacted, startup...)
+	req.ContextChange = "compacted"
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return req, err
+	}
+	previous, history := e.context[m.sessionID], e.history[m.sessionID]
+	usage := e.state.ContextUsage[m.sessionID]
+	e.state.ContextUsage[m.sessionID] = contracts.ContextUsage{Window: usage.Window}
+	e.context[m.sessionID] = model.CloneMessages(req.History)
+	e.history[m.sessionID] = append(history, startup...)
+	if err := e.persistLocked(m.sessionID); err != nil {
+		e.context[m.sessionID], e.history[m.sessionID] = previous, history
+		e.state.ContextUsage[m.sessionID] = usage
+		return req, err
+	}
+	return req, nil
+}
+
+func afterCompact(ctx context.Context, invoke func(context.Context, agent.HookInput) (agent.HookResult, error), trigger, summary string) ([]model.Message, error) {
+	if _, err := invoke(ctx, agent.HookInput{Event: contracts.HookPostCompact, Trigger: trigger, CompactSummary: summary}); err != nil {
+		return nil, err
+	}
+	started, err := invoke(ctx, agent.HookInput{Event: contracts.HookSessionStart, Source: "compact"})
+	if err != nil {
+		return nil, err
+	}
+	if started.Continue != nil && !*started.Continue {
+		return nil, agent.HookStopError{Reason: started.StopReason}
+	}
+	if started.Context == "" {
+		return nil, nil
+	}
+	return []model.Message{{Role: "user", Text: "<system-reminder>\n" + started.Context + "\n</system-reminder>"}}, nil
 }

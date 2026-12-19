@@ -203,20 +203,20 @@ func (e *Engine) subagentStartHook(ctx context.Context, session contracts.Sessio
 	return result, err
 }
 
-func (e *Engine) compactHookResources(ctx context.Context, session contracts.Session, root string, profiles []contracts.SubagentProfile) (runtimeResources, []agent.Tool, func(), error) {
+func (e *Engine) compactHookResources(ctx context.Context, session contracts.Session, root string, profiles []contracts.SubagentProfile) (runtimeResources, []agent.Tool, error) {
 	resources, err := e.prepareRuntimeResources(root, session, profiles)
 	if err != nil {
-		return resources, nil, func() {}, err
+		return resources, nil, err
 	}
 	tools, err := e.sessionRuntimeTools(session, resources.envFile)
 	if err != nil {
-		return resources, nil, func() {}, err
+		return resources, nil, err
 	}
 	processEnv, err := e.processEnvironment(session.StorageRootID, session.ID)
 	if err != nil {
-		return resources, nil, func() {}, err
+		return resources, nil, err
 	}
 	remote, warnings, err := e.loadMCPTools(ctx, root, session, processEnv)
 	resources.warnings = append(resources.warnings, warnings...)
-	return resources, append(tools, remote...), func() {}, err
+	return resources, append(tools, remote...), err
 }

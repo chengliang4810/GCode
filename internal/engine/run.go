@@ -395,9 +395,9 @@ func (e *Engine) startRunWithModelLocked(
 		if err := e.refreshRunSource(runCtx, session, run, inspectRunSource); err != nil {
 			log.Printf("save conversation source context: %v", err)
 		}
-		liveModel := sessionModel{core: e, sessionID: session.ID, run: run, trackReply: true}
+		liveModel := sessionModel{core: e, target: target, sessionID: session.ID, run: run, trackReply: true}
 		var bound agent.Model = liveModel
-		var auxiliary agent.Model = sessionModel{core: e, sessionID: session.ID, run: run}
+		var auxiliary agent.Model = sessionModel{core: e, target: target, sessionID: session.ID, run: run}
 		resources, resourcesErr := e.prepareRuntimeResources(root, session, profileSnapshot)
 		hookRules = append(hookRules, resources.hooks...)
 		system := basePrompt
@@ -527,7 +527,10 @@ func (e *Engine) startRunWithModelLocked(
 					}
 					return e.persistLocked(session.ID)
 				},
-				Model: bound, ContextLimits: liveModel.contextLimits,
+				Model: bound,
+				PrepareRequest: func(ctx context.Context, req model.Request, overflow error) (model.Request, error) {
+					return liveModel.prepareRequest(ctx, req, overflow, &currentMessage)
+				},
 				Request: model.Request{System: system, History: history, Effort: session.ReasoningLevel},
 				CWD:     session.CWD, Tools: tools,
 				StoreToolOutput: func(ctx context.Context, text string) (string, error) {
@@ -565,17 +568,6 @@ func (e *Engine) startRunWithModelLocked(
 					}
 					run.lastPersist = time.Now()
 					return e.persistProgressLocked(session.ID)
-				},
-				ReplaceContext: func(messages []model.Message) error {
-					e.mu.Lock()
-					defer e.mu.Unlock()
-					previous := e.context[session.ID]
-					e.context[session.ID] = model.CloneMessages(messages)
-					if err := e.persistLocked(session.ID); err != nil {
-						e.context[session.ID] = previous
-						return err
-					}
-					return nil
 				},
 				Pending: func() ([]model.Message, error) {
 					e.mu.Lock()

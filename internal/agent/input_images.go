@@ -46,7 +46,7 @@ func deduplicateImages(history []model.Message, message model.Message) model.Mes
 			continue
 		}
 		for _, picture := range prior.Images {
-			key := imageHash(picture)
+			key := picture.ContentHash()
 			if _, exists := seen[key]; exists {
 				continue
 			}
@@ -61,7 +61,7 @@ func deduplicateImages(history []model.Message, message model.Message) model.Mes
 	message.ImageRefs = slices.Clone(message.ImageRefs)
 	for _, picture := range message.Images {
 		picture = picture.WithCachedHashes()
-		key := imageHash(picture)
+		key := picture.ContentHash()
 		label := "Image " + key[:16]
 		if location, exists := seen[key]; exists {
 			message.Text += "\n" + label + ": identical image is still available in " + location + "."
@@ -84,36 +84,3 @@ func deduplicateImages(history []model.Message, message model.Message) model.Mes
 // the current user input). Move the needed pixels into that retained window
 // before committing the new context, so the next request cannot contain a
 // dangling reference. This runs only at an explicit context replacement.
-func retainReferencedImages(before, after []model.Message) []model.Message {
-	originals := make(map[string]model.Image)
-	for _, message := range before {
-		if !message.IsError {
-			for _, picture := range message.Images {
-				originals[imageHash(picture)] = picture
-			}
-		}
-	}
-	available := make(map[string]bool)
-	for _, message := range after {
-		if !message.IsError {
-			for _, picture := range message.Images {
-				available[imageHash(picture)] = true
-			}
-		}
-	}
-	after = slices.Clone(after)
-	for i, message := range after {
-		for _, key := range message.ImageRefs {
-			if available[key] {
-				continue
-			}
-			if picture, exists := originals[key]; exists {
-				message.Images = append(slices.Clone(message.Images), picture)
-				message.Text += "\nImage " + key[:16] + " restored here after context compaction."
-				available[key] = true
-			}
-		}
-		after[i] = message
-	}
-	return after
-}

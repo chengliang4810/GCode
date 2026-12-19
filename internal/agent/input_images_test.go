@@ -138,56 +138,6 @@ func TestRunCommitsBoundedInputBeforeFirstRequest(t *testing.T) {
 	}
 }
 
-func TestInputImagesReappearAfterActualCompaction(t *testing.T) {
-	picture := attachmentImage(t, 3, 2)
-	history := []model.Message{
-		{Role: "user", Text: "inspect"},
-		{Role: "assistant", Calls: []model.Call{{ID: "read", Name: "read"}}},
-		{Role: "tool", CallID: "read", Images: []model.Image{picture}},
-	}
-	for range 8 {
-		history = append(history, model.Message{Role: "user", Text: "continue"})
-	}
-	compacted, err := Compact(t.Context(), testModel{stream: func(model.Request) (model.Result, error) {
-		return model.Result{Message: model.Message{Role: "assistant", Text: "Image inspected; original remains available by path."}}, nil
-	}}, model.Request{History: history})
-	if err != nil {
-		t.Fatal(err)
-	}
-	again, err := prepareInputImages(t.Context(), compacted, model.Message{Role: "user", Images: []model.Image{picture}})
-	if err != nil || len(again.Images) != 1 {
-		t.Fatal("actual compaction left an invalid image reference", err)
-	}
-}
-
-func TestCompactionRetainsPixelsNeededBySurvivingReferences(t *testing.T) {
-	picture := attachmentImage(t, 3, 2)
-	history := compactionFixtureHistory()
-	history[2].Images = []model.Image{picture}
-	last := len(history) - 1
-	latest := history[last]
-	latest.Images = []model.Image{picture}
-	duplicate, err := prepareInputImages(t.Context(), history[:last], latest)
-	if err != nil || len(duplicate.Images) != 0 || len(duplicate.ImageRefs) != 1 {
-		t.Fatal("test input was not deduplicated", err)
-	}
-	history[last] = duplicate
-	original := model.CloneMessages(history)
-	compacted, err := Compact(t.Context(), testModel{stream: func(model.Request) (model.Result, error) {
-		return model.Result{Message: model.Message{Role: "assistant", Text: "Image inspected."}}, nil
-	}}, model.Request{History: history})
-	if err != nil {
-		t.Fatal(err)
-	}
-	retained := compacted[len(compacted)-1]
-	if len(retained.Images) != 1 || retained.Images[0] != picture || !strings.Contains(retained.Text, "restored here") {
-		t.Fatal("compaction removed the image needed by the latest question")
-	}
-	if !reflect.DeepEqual(history, original) {
-		t.Fatal("compaction changed the source history")
-	}
-}
-
 func TestRunDoesNotSendImagesWhenInputCommitFails(t *testing.T) {
 	failure := errors.New("disk full")
 	err := Run(t.Context(), Options{

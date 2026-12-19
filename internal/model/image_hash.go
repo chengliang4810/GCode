@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 )
 
 // Image hash caches are derived values, never serialized. Values are immutable
@@ -68,4 +69,8 @@ func diagnosticHash(data []byte) string {
 func diagnosticValueHash(value any) string {
 	data, _ := json.Marshal(value)
 	return diagnosticHash(data)
+}
+
+func (image Image) ContentHash() string {
+	return diagnosticHash([]byte(fmt.Sprintf("%s:%d:%d:%s", image.MIME, image.Width, image.Height, image.DataSHA256())))
 }

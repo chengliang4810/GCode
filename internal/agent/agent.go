@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 
 	"gcode/internal/contracts"
@@ -50,20 +49,17 @@ type Event struct {
 }
 
 type Options struct {
-	Model Model
-	// ContextLimits reads the current model before each step. Unknown capacity
-	// disables automatic compaction without inventing a token limit.
-	ContextLimits func() ContextLimits
-	Request       model.Request
-	CWD           string
-	Tools         []Tool
-	ToolAllowed   func(string) bool
+	Model          Model
+	PrepareRequest func(context.Context, model.Request, error) (model.Request, error)
+	Request        model.Request
+	CWD            string
+	Tools          []Tool
+	ToolAllowed    func(string) bool
 	// Record commits complete execution messages before the next effect.
-	Record         func(model.Message) error
-	ReplaceContext func([]model.Message) error
-	Emit           func(Event) error
-	Pending        func() ([]model.Message, error)
-	Idle           func(context.Context, model.Request) ([]model.Message, error)
+	Record  func(model.Message) error
+	Emit    func(Event) error
+	Pending func() ([]model.Message, error)
+	Idle    func(context.Context, model.Request) ([]model.Message, error)
 	// Hook runs user-configured lifecycle policies outside the model protocol.
 	Hook             func(context.Context, HookInput) (HookResult, error)
 	HookSource       string
@@ -235,67 +231,11 @@ func Run(ctx context.Context, options Options) (runErr error) {
 			return err
 		}
 		refreshTools()
-		limits := ContextLimits{}
-		if options.ContextLimits != nil {
-			limits = options.ContextLimits()
-		}
-		pressure, source, reportedInput := measureContext(request, limits)
-		canCompact := limits.Window > 0 && len(request.History) >= minimumCompactMessages && options.ReplaceContext != nil
-		if canCompact && (overflowErr != nil || pressure >= compactThreshold(limits)) {
-			before, err := applyHook(HookInput{Event: contracts.HookPreCompact, Trigger: "auto"})
+		if options.PrepareRequest != nil {
+			request, err = options.PrepareRequest(ctx, request, overflowErr)
 			if err != nil {
 				return err
 			}
-			if !before.Deny {
-				if err := options.Emit(Event{Kind: "context.compacting", Text: fmt.Sprintf("usage=%d threshold=%d source=%s provider_overflow=%t", pressure, compactThreshold(limits), source, overflowErr != nil)}); err != nil {
-					return err
-				}
-				compacted, summary, err := automaticCompact(ctx, options.Model, request, limits, pressure, overflowErr != nil)
-				if ctx.Err() != nil {
-					return ctx.Err()
-				}
-				if err != nil {
-					slog.Warn("automatic context compaction failed", "error", err, "provider_overflow", overflowErr != nil)
-					if overflowErr != nil {
-						return errors.Join(overflowErr, fmt.Errorf("automatic context compaction: %w", err))
-					}
-					// A local estimate can be pessimistic. Once a matching
-					// provider measurement confirms the overrun, stop sending
-					// the same oversized prefix on every subsequent step.
-					if reportedInput >= limits.Window && pressure >= limits.Window {
-						return fmt.Errorf("%w (%d/%d): %w", ErrContextBudget, reportedInput, limits.Window, err)
-					}
-				} else {
-					if err := options.ReplaceContext(compacted); err != nil {
-						return err
-					}
-					request.History = compacted
-					request.ContextChange = "compacted"
-					_, err = applyHook(HookInput{Event: contracts.HookPostCompact, Trigger: "auto", CompactSummary: summary})
-					if err != nil {
-						return err
-					}
-					started, err := applyHook(HookInput{Event: contracts.HookSessionStart, Source: "compact"})
-					if err != nil {
-						return err
-					}
-					if started.Continue != nil && !*started.Continue {
-						return nil
-					}
-					for _, message := range hookMessages(started) {
-						if err := record(message); err != nil {
-							return err
-						}
-					}
-				}
-			} else if overflowErr != nil {
-				return overflowErr
-			}
-		} else if overflowErr != nil {
-			return overflowErr
-		}
-		if request.ContextChange == "" && needsCompactionBaseline(request.History) {
-			request.ContextChange = "compacted"
 		}
 		startEvent := "message.start"
 		if overflowErr != nil {
@@ -306,7 +246,7 @@ func Run(ctx context.Context, options Options) (runErr error) {
 		}
 		result, err := streamResponse(ctx, options, request)
 		if err != nil {
-			if !triedOverflow && canCompact && model.IsContextOverflow(err) {
+			if !triedOverflow && options.PrepareRequest != nil && model.IsContextOverflow(err) {
 				overflowErr, triedOverflow = err, true
 				continue
 			}
@@ -316,15 +256,6 @@ func Run(ctx context.Context, options Options) (runErr error) {
 				err = errors.Join(err, hookErr)
 			}
 			return err
-		}
-		if result.ContextModelKey != "" {
-			limits.ModelKey = result.ContextModelKey
-		}
-		result.Message.ContextUsage = &model.ContextUsage{
-			Known: result.Usage.Known, InputTokens: result.Usage.Input, OutputTokens: result.Usage.Output,
-			HistoryLength: len(request.History), ModelKey: limits.ModelKey, PromptHash: promptHash(request),
-			HistoryHash:  historyHash(append(request.History[:len(request.History):len(request.History)], result.Message)),
-			PromptTokens: contextTokens(model.Request{System: request.System, Tools: request.Tools}),
 		}
 		overflowErr, triedOverflow = nil, false
 		if err := record(result.Message); err != nil {

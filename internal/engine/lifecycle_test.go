@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/session/compaction"
 	"gcode/internal/storage"
 )
 
@@ -359,7 +359,7 @@ func TestCompactionDoesNotMutateInputHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	compacted, err := agent.Compact(context.Background(), gateway, model.Request{History: history})
+	compacted, err := compaction.Compact(context.Background(), gateway, model.Request{History: history}, compaction.Limits{}, false)
 	if err != nil || len(compacted) >= len(history) || history[0].Text != "original-0" {
 		t.Fatalf("compaction: %+v %v", compacted, err)
 	}

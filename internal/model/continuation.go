@@ -56,8 +56,8 @@ func CloneMessages(history []Message) []Message {
 	out := slices.Clone(history)
 	for i := range out {
 		out[i].InputIDs = slices.Clone(out[i].InputIDs)
-		out[i].RetainedInputs = slices.Clone(out[i].RetainedInputs)
-		out[i].RetainedEvidence = slices.Clone(out[i].RetainedEvidence)
+		out[i].ReadFiles = slices.Clone(out[i].ReadFiles)
+		out[i].ModifiedFiles = slices.Clone(out[i].ModifiedFiles)
 		out[i].Calls = slices.Clone(out[i].Calls)
 		out[i].Images = slices.Clone(out[i].Images)
 		out[i].ImageRefs = slices.Clone(out[i].ImageRefs)

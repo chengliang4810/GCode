@@ -71,7 +71,10 @@ func TestCacheStableToolOutputAndManualSummaryAcrossProtocols(t *testing.T) {
 			if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{SessionID: session.ID, Text: "/compact"}}); err != nil {
 				t.Fatal(err)
 			}
-			waitSubagentState(t, core, runsFinished)
+			after := waitSubagentState(t, core, runsFinished, session.ID)
+			if after.ContextUsage[session.ID].Tokens != nil {
+				t.Fatal("context still reports the pre-compaction input count")
+			}
 			mu.Lock()
 			defer mu.Unlock()
 			if len(bodies) != 4 {

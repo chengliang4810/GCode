@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 
-	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/session/compaction"
 	goals "gcode/internal/session/goal"
 )
 
@@ -62,45 +62,22 @@ func (e *Engine) setSessionModelLocked(session *contracts.Session, modelID, reas
 // retries, hooks or completion checks.
 type sessionModel struct {
 	core       *Engine
+	target     modelTarget
 	sessionID  string
 	run        *activeRun
 	trackReply bool
 }
 
-func (m sessionModel) selectionLocked() (contracts.Session, model.Provider, model.Model, error) {
-	e := m.core
-	index := e.sessionIndex(m.sessionID)
-	if index < 0 {
-		return contracts.Session{}, model.Provider{}, model.Model{}, errors.New("session not found")
-	}
-	session := e.state.Sessions[index]
-	session.ModelID, session.ReasoningLevel = m.run.selection.ModelID, m.run.selection.Reasoning
-	provider, selected, err := resolveConfiguredModel(m.run.providers, session.ModelID)
-	return session, provider, selected, err
-}
-
-func (m sessionModel) contextLimits() agent.ContextLimits {
-	m.core.mu.Lock()
-	defer m.core.mu.Unlock()
-	session, provider, selected, _ := m.selectionLocked()
-	// Invalid configuration is reported at the request boundary.
-	effort, _ := selected.ResolveEffort(session.ReasoningLevel)
-	limits := agent.ContextLimits{Window: selected.ContextWindow, MaxOutput: selected.RequestOutputLimit(provider.Protocol, false), ModelKey: model.ContextKey(provider, selected, effort)}
-	return limits
+func (m sessionModel) contextLimits() compaction.Limits {
+	t := m.target
+	return compaction.Limits{Window: t.model.ContextWindow, MaxOutput: t.model.RequestOutputLimit(t.provider.Protocol, false), ModelKey: model.ContextKey(t.provider, t.model, t.effort)}
 }
 
 func (m sessionModel) Stream(ctx context.Context, request model.Request, emit func(model.Delta) error) (model.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return model.Result{}, err
 	}
-	target, err := concreteTarget(m.run.providers, m.run.selection.ModelID, m.run.selection.Reasoning)
-	if err != nil {
-		return model.Result{}, err
-	}
-	return m.streamTarget(ctx, request, emit, target)
-}
-
-func (m sessionModel) streamTarget(ctx context.Context, request model.Request, emit func(model.Delta) error, t modelTarget) (model.Result, error) {
+	t := m.target
 	e := m.core
 	e.mu.Lock()
 	var session contracts.Session
@@ -162,6 +139,8 @@ func (m sessionModel) streamTarget(ctx context.Context, request model.Request, e
 	}
 	bound := meteredModel{inner: gateway, core: e, sessionID: session.ID, turnID: m.run.id, provider: provider, modelID: selected.ID}
 	result, err := bound.Stream(ctx, request, emit)
-	result.ContextModelKey = model.ContextKey(provider, selected, effort)
+	if err == nil && m.trackReply && emit != nil {
+		compaction.RecordUsage(request, &result, model.ContextKey(provider, selected, effort))
+	}
 	return result, err
 }

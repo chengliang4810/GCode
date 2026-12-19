@@ -1,4 +1,4 @@
-package agent
+package compaction
 
 import (
 	"encoding/json"
@@ -10,27 +10,6 @@ import (
 )
 
 const summaryHistoryBytes = 256 << 10
-
-// Small summaries reuse the original request prefix. For a very large
-// history, build one bounded source across the full interval before the
-// transport can retry the request. Opaque provider state stays in history.
-func compactionSummaryMaterial(history []model.Message, limit int) ([]model.Message, error) {
-	size := 0
-	for _, msg := range history {
-		encoded, err := json.Marshal(model.Message{
-			Role: msg.Role, Text: msg.Text, Reasoning: msg.Reasoning, Calls: msg.Calls,
-			CallID: msg.CallID, Images: msg.Images, Continuation: msg.Continuation, IsError: msg.IsError,
-		})
-		if err != nil {
-			return nil, err
-		}
-		size += len(encoded) + 1
-		if size > limit {
-			return []model.Message{{Role: "user", Text: compactionSummaryTranscript(history, limit)}}, nil
-		}
-	}
-	return model.CloneMessages(history), nil
-}
 
 type summaryEntry struct {
 	index int
@@ -61,7 +40,7 @@ func compactionSummaryTranscript(history []model.Message, limit int) string {
 			if call, ok := calls[msg.CallID]; ok {
 				delete(calls, msg.CallID)
 				entry.label += " " + summaryExcerpt(call.Name, 64)
-				entry.text = "Arguments: " + summaryExcerpt(call.Arguments, 160) + "\nResult: " + entry.text
+				entry.text = "Arguments: " + summaryExcerpt(call.Arguments, 1000) + "\nResult: " + summaryExcerpt(entry.text, 2000)
 			}
 			if msg.IsError {
 				entry.label += " (failed)"

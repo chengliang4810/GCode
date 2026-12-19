@@ -13,6 +13,7 @@ import (
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/session/compaction"
 )
 
 func TestHookRuntimeAgentFiltersMCPNamesForBoundProtocol(t *testing.T) {
@@ -131,7 +132,7 @@ func TestHookRuntimeCompactionRetainsMCPDiagnosticsAtModelBoundary(t *testing.T)
 	for range 6 {
 		history = append(history, model.Message{Role: "user", Text: "Earlier work"})
 	}
-	_, err := agent.Compact(context.Background(), hookRuntimeDiagnosticModel{inner: backend, warnings: []string{"MCP skipped fixture"}}, model.Request{History: history})
+	_, err := compaction.Compact(context.Background(), hookRuntimeDiagnosticModel{inner: backend, warnings: []string{"MCP skipped fixture"}}, model.Request{History: history}, compaction.Limits{}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -17,10 +17,6 @@ func resultHash(text string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func imageHash(image model.Image) string {
-	return resultHash(fmt.Sprintf("%s:%d:%d:%s", image.MIME, image.Width, image.Height, image.DataSHA256()))
-}
-
 // Decisions are made only for the new result. Searching the current context,
 // rather than an ever-growing read cache, makes dedup safe after compact/resume.
 func prepareToolResult(ctx context.Context, store func(context.Context, string) (string, error), history []model.Message, call model.Call, message model.Message) (model.Message, error) {
