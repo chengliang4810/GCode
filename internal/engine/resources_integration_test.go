@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
@@ -129,5 +130,66 @@ func TestMCPDeferredSearchLoadsToolOnNextModelCall(t *testing.T) {
 	state := waitSubagentState(t, core, runsFinished)
 	if len(state.UserResources.MCPServers) != 1 || state.UserResources.MCPServers[0].Exposure != "deferred" || discovered.Load() != 1 || called.Load() != 1 || requests.Load() != 3 {
 		t.Fatalf("unexpected deferred calls discovered=%d called=%d requests=%d", discovered.Load(), called.Load(), requests.Load())
+	}
+}
+
+func TestMCPResourceChangeAppliesOnNextRunInSameSession(t *testing.T) {
+	var discovered, called, requests atomic.Int32
+	server := modernMCPFixture(t, &discovered, &called)
+	defer server.Close()
+	entered, proceed := make(chan struct{}), make(chan struct{})
+	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := subagentRequest(t, r)
+		tools, _ := json.Marshal(body["tools"])
+		exposed := strings.Contains(string(tools), `"mcp__modern__echo"`)
+		switch requests.Add(1) {
+		case 1:
+			if !exposed {
+				t.Error("MCP tool missing from first request")
+			}
+			close(entered)
+			select {
+			case <-proceed:
+			case <-r.Context().Done():
+				return
+			}
+			subagentWireCall(w, model.Chat, "mcp__modern__echo", `{}`)
+			return
+		case 2:
+			messages, _ := json.Marshal(body["messages"])
+			if !exposed || !strings.Contains(string(messages), "MODERN MCP BUSINESS RESULT") {
+				t.Error("configuration change interrupted the active tool call")
+			}
+		case 3:
+			if exposed {
+				t.Error("disabled server remained visible in the next run")
+			}
+		}
+		subagentText(w, model.Chat, "Done.")
+	}))
+	input := contracts.MCPServerInput{Name: "modern", ID: "modern", Transport: "http", URL: server.URL, Exposure: "direct", Enabled: true}
+	saveResource(t, core, contracts.SaveMCP, &contracts.ResourceInput{MCP: &input})
+	sendGoal(t, core, "Call the echo tool")
+	select {
+	case <-entered:
+	case <-time.After(15 * time.Second):
+		close(proceed)
+		t.Fatal("initial model request did not start")
+	}
+	err := core.EditResource(t.Context(), contracts.EditResource{Action: contracts.ToggleMCP, ID: input.ID, Enabled: false})
+	close(proceed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := waitSubagentState(t, core, runsFinished)
+	if len(state.Sessions) != 1 || requests.Load() != 2 || called.Load() != 1 {
+		t.Fatalf("active request lost its MCP connection: requests=%d calls=%d", requests.Load(), called.Load())
+	}
+	if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{SessionID: state.Sessions[0].ID, Text: "Report available tools"}}); err != nil {
+		t.Fatal(err)
+	}
+	state = waitSubagentState(t, core, runsFinished)
+	if len(state.Sessions) != 1 || discovered.Load() != 1 || called.Load() != 1 || requests.Load() != 3 {
+		t.Fatalf("unexpected requests after disable: discovered=%d calls=%d requests=%d", discovered.Load(), called.Load(), requests.Load())
 	}
 }

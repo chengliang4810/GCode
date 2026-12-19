@@ -595,12 +595,17 @@ func (c *Client) Close() error {
 	})
 	return c.shutdownErr
 }
-func (c *Client) scrub(text string) string {
+func (c *Client) sensitiveValues() []string {
+	values := configuredSecrets(c.config)
 	c.mu.Lock()
-	extra := append([]string(nil), c.secrets...)
-	c.mu.Unlock()
-	return sanitizeSecrets(text, append(configuredSecrets(c.config), extra...))
+	defer c.mu.Unlock()
+	return append(values, c.secrets...)
 }
+
+func (c *Client) scrub(text string) string {
+	return sanitizeSecrets(text, c.sensitiveValues())
+}
+
 func (c *Client) sanitizeError(err error) error {
 	if err == nil {
 		return nil

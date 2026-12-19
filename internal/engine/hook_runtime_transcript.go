@@ -38,7 +38,7 @@ func (e *Engine) writeHookTranscriptOnce(sessionID string) (string, error) {
 	e.performance.hookMu.Unlock()
 	cached.mu.Lock()
 	defer cached.mu.Unlock()
-	redact, redactionKey := e.hookTextRedactorState(contracts.HookRule{})
+	redact, redactionKey := e.hookTextRedactorState(sessionID, nil)
 	e.mu.Lock()
 	index := e.sessionIndex(sessionID)
 	if index < 0 {

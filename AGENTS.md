@@ -96,7 +96,8 @@
 
 - 以 `D:/code/pi` 为基础，按对应模块核对源码和测试。Goal、Steering、Plan、`update_plan` 以 Codex 的交互和执行语义为准。对未调查的细节先查证，再实现。
 - 核心功能开箱即用。删除 GCode 插件市场、安装、更新、依赖管理、配置及运行时插件系统。保留独立的 Skill、MCP 和提示词模板。无需兼容 Pi 的 TypeScript 插件运行时。
-- **Hook 兼容性待专项调查**。先核对 Pi、Codex、Claude Code 对 Superpowers、Ponytail 等技能的加载与 Hook 处理，再确认保留范围。不能从删除插件系统推导出删除全部 Hook 或完整兼容某种 Hook 协议。
+- 普通技能目录仅发现技能。只有用户授权的技能目录可以从 `hooks/hooks.json` 或 `hooks/claude-codex-hooks.json` 加载 `SessionStart`、`UserPromptSubmit`、`SubagentStart` 三类命令 Hook。兼容 Superpowers、Ponytail 所需的工作目录、环境变量和附加上下文。用户单独配置的 Hook 由宿主独立处理。
+- MCP 按会话复用连接。全局和项目配置分开管理，项目 MCP 需由用户授信，项目独立定义使用独立凭据。支持直接暴露、按需发现和隐藏。默认通过 `tool_search` 按需发现。变更在下次执行时生效。
 
 ### 工具与提示词
 

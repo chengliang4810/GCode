@@ -103,10 +103,28 @@ func (s *session) close() {
 	s.deferred = nil
 }
 
-func (m *Manager) Active(owner, name string) bool {
+func (m *Manager) lookup(owner string) *session {
 	m.mu.RLock()
-	s := m.sessions[owner]
-	m.mu.RUnlock()
+	defer m.mu.RUnlock()
+	return m.sessions[owner]
+}
+
+func (m *Manager) RedactionValues(owner string) []string {
+	s := m.lookup(owner)
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var values []string
+	for _, c := range s.servers {
+		values = append(values, c.client.sensitiveValues()...)
+	}
+	return values
+}
+
+func (m *Manager) Active(owner, name string) bool {
+	s := m.lookup(owner)
 	if s == nil {
 		return true
 	}
@@ -117,9 +135,7 @@ func (m *Manager) Active(owner, name string) bool {
 }
 
 func (m *Manager) Instructions(owner string) string {
-	m.mu.RLock()
-	s := m.sessions[owner]
-	m.mu.RUnlock()
+	s := m.lookup(owner)
 	if s == nil {
 		return ""
 	}

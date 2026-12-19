@@ -65,12 +65,20 @@ func MarkdownDir(dir string, templates bool) ([]Markdown, []string) {
 		warn(&warnings, err)
 		return nil, warnings
 	}
+	var ignores []ignoreRule
+	if templates {
+		ignores = appendIgnores(nil, dir)
+	}
 	for _, file := range files {
 		name := file.Name()
 		if file.IsDir() || !strings.HasSuffix(name, ".md") || strings.HasPrefix(name, ".") {
 			continue
 		}
-		m, err := markdown(filepath.Join(dir, name))
+		path := filepath.Join(dir, name)
+		if ignored(ignores, path, false) {
+			continue
+		}
+		m, err := markdown(path)
 		if err != nil {
 			warn(&warnings, err)
 			continue
@@ -84,8 +92,8 @@ func MarkdownDir(dir string, templates bool) ([]Markdown, []string) {
 		}
 		if templates && m.Description == "" {
 			m.Description, _, _ = strings.Cut(strings.TrimSpace(m.Body), "\n")
-			if s := []rune(m.Description); len(s) > 80 {
-				m.Description = string(s[:80]) + "…"
+			if s := []rune(m.Description); len(s) > 60 {
+				m.Description = string(s[:60]) + "..."
 			}
 		}
 		entries = append(entries, m)

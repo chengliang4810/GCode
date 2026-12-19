@@ -17,7 +17,7 @@ func TestHookRedactsSearchTokenFromAllDiagnosticForms(t *testing.T) {
 	}}}
 	encoded, _ := json.Marshal(token)
 	text := strings.Join([]string{token, url.QueryEscape(token), url.PathEscape(token), string(encoded[1 : len(encoded)-1])}, " | ")
-	redact := core.hookTextRedactor(contracts.HookRule{})
+	redact, _ := core.hookTextRedactorState("", nil)
 	result := redactHookResultWith(agent.HookResult{
 		Context: text, Reason: text, SystemMessage: text, StopReason: text,
 		InitialUserMessage: text, SessionTitle: text, DisplayContent: &text,

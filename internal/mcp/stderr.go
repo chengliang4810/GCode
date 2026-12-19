@@ -51,11 +51,7 @@ func (c *Client) withStderr(err error) error {
 	text = c.scrub(text)
 	// A capture boundary or a concurrent child write may split a credential.
 	// Remove any remaining credential prefix at the end as well as full values.
-	secrets := configuredSecrets(c.config)
-	c.mu.Lock()
-	secrets = append(secrets, c.secrets...)
-	c.mu.Unlock()
-	for _, secret := range secrets {
+	for _, secret := range c.sensitiveValues() {
 		for _, encoded := range []string{secret, url.QueryEscape(secret), url.PathEscape(secret)} {
 			for size := min(len(encoded)-1, len(text)); size > 0; size-- {
 				if strings.HasSuffix(text, encoded[:size]) {

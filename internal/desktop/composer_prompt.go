@@ -275,7 +275,11 @@ func (a *App) promptChoices(trigger, query, sessionID string) []promptChoice {
 		}
 	}
 	if trigger == "@" {
-		for _, entry := range a.state.UserResources.MCPServers {
+		servers := a.state.UserResources.MCPServers
+		if len(a.state.UserResources.ProjectMCPServers) > 0 {
+			servers = a.projectMCPServers()
+		}
+		for _, entry := range servers {
 			if entry.Enabled && entry.Exposure != "hidden" {
 				add("mcp", entry.ID, entry.Name, "MCP")
 			}
@@ -343,15 +347,19 @@ func (a *App) completePrompt(s *promptEditor, choice promptChoice, draft *string
 	s.refreshMenu()
 }
 
+func (a *App) promptDirectory() string {
+	if cwd := a.currentSession().CWD; cwd != "" {
+		return cwd
+	}
+	project, _ := a.footerGitProject()
+	return project.Path
+}
+
 func (a *App) syncPromptResources() {
 	if a.service == nil || a.closed {
 		return
 	}
-	cwd := a.currentSession().CWD
-	if cwd == "" {
-		project, _ := a.footerGitProject()
-		cwd = project.Path
-	}
+	cwd := a.promptDirectory()
 	if a.capabilityUI.promptCWD == cwd {
 		return
 	}

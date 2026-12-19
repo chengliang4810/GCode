@@ -12,24 +12,20 @@ import (
 	"gcode/internal/contracts"
 )
 
-// redactHookText is the shared boundary for persisted hook diagnostics,
-// notification queues, verifier errors and model-facing hook context.
-func (e *Engine) redactHookText(rule contracts.HookRule, text string) string {
-	return e.hookTextRedactor(rule)(text)
-}
-
-func (e *Engine) hookTextRedactor(rule contracts.HookRule) func(string) string {
-	redact, _ := e.hookTextRedactorState(rule)
-	return redact
-}
-
-func (e *Engine) hookTextRedactorState(rule contracts.HookRule) (func(string) string, [32]byte) {
+func (e *Engine) hookTextRedactorState(sessionID string, rules []contracts.HookRule) (func(string) string, [32]byte) {
+	secrets := e.mcpSessions.RedactionValues(sessionID)
 	e.mu.Lock()
-	secrets := make([]string, 0)
 	if token := e.state.Settings.General.WebSearch.Token; token != "" {
 		secrets = append(secrets, token)
 	}
-	for _, provider := range e.providers {
+	providers := e.taskModels[sessionID].providers
+	if run := e.runs[sessionID]; run != nil {
+		providers = run.providers
+		if token := run.general.WebSearch.Token; token != "" {
+			secrets = append(secrets, token)
+		}
+	}
+	for _, provider := range slices.Concat(e.providers, providers) {
 		if provider.APIKey != "" {
 			secrets = append(secrets, provider.APIKey)
 		}
@@ -37,15 +33,23 @@ func (e *Engine) hookTextRedactorState(rule contracts.HookRule) (func(string) st
 	for _, config := range e.resources.MCP.Servers {
 		secrets = append(secrets, config.Secrets()...)
 	}
-	e.mu.Unlock()
-	for _, name := range rule.AllowedEnvVars {
-		if value := os.Getenv(name); value != "" {
-			secrets = append(secrets, value)
-		}
+	for _, config := range e.resources.projectMCP.Servers {
+		secrets = append(secrets, config.Secrets()...)
 	}
-	for key, value := range rule.Headers {
-		if hookSensitiveKey(key) && !strings.Contains(value, "$") && value != "" {
-			secrets = append(secrets, value)
+	e.mu.Unlock()
+	for _, rule := range rules {
+		if !rule.Enabled {
+			continue
+		}
+		for _, name := range rule.AllowedEnvVars {
+			if value := os.Getenv(name); value != "" {
+				secrets = append(secrets, value)
+			}
+		}
+		for key, value := range rule.Headers {
+			if hookSensitiveKey(key) && !strings.Contains(value, "$") && value != "" {
+				secrets = append(secrets, value)
+			}
 		}
 	}
 	variants := make([]string, 0, len(secrets)*3)
@@ -74,10 +78,6 @@ func hookSensitiveKey(key string) bool {
 		}
 	}
 	return false
-}
-
-func (e *Engine) redactHookResult(rule contracts.HookRule, result agent.HookResult) agent.HookResult {
-	return redactHookResultWith(result, e.hookTextRedactor(rule))
 }
 
 func redactHookResultWith(result agent.HookResult, redact func(string) string) agent.HookResult {

@@ -16,9 +16,11 @@ type UserResourceState struct {
 	// It is deliberately separate from Settings.Subagents: editing a file agent
 	// writes only a model override to Settings and never serializes the file
 	// prompt or tool policy back into the settings catalog.
-	FileAgents []SubagentProfile `json:"fileAgents"`
-	Commands   []UserCommand     `json:"commands"`
-	MCPServers []MCPServer       `json:"mcpServers"`
+	FileAgents        []SubagentProfile `json:"fileAgents"`
+	Commands          []UserCommand     `json:"commands"`
+	MCPServers        []MCPServer       `json:"mcpServers"`
+	MCPProjectPath    string            `json:"mcpProjectPath,omitempty"`
+	ProjectMCPServers []MCPServer       `json:"projectMcpServers,omitempty"`
 }
 
 type GlobalResourceState struct {
@@ -52,6 +54,7 @@ type UserCommand struct {
 
 // MCPServer is a public projection. Credential values never enter snapshots.
 type MCPServer struct {
+	Override   bool          `json:"override,omitempty"`
 	Exposure   string        `json:"exposure,omitempty"`
 	ID         string        `json:"id"`
 	Name       string        `json:"name"`
@@ -105,13 +108,19 @@ func (r UserResourceState) Clone() UserResourceState {
 	r.GlobalAgents.Items = slices.Clone(r.GlobalAgents.Items)
 	r.FileAgents = CloneSubagentProfiles(r.FileAgents)
 	r.Commands = slices.Clone(r.Commands)
-	r.MCPServers = slices.Clone(r.MCPServers)
-	for i := range r.MCPServers {
-		s := &r.MCPServers[i]
+	r.MCPServers = cloneMCPServers(r.MCPServers)
+	r.ProjectMCPServers = cloneMCPServers(r.ProjectMCPServers)
+	return r
+}
+
+func cloneMCPServers(servers []MCPServer) []MCPServer {
+	result := slices.Clone(servers)
+	for i := range result {
+		s := &result[i]
 		s.Args, s.EnvKeys, s.HeaderKeys = slices.Clone(s.Args), slices.Clone(s.EnvKeys), slices.Clone(s.HeaderKeys)
 		s.Test.Tools = slices.Clone(s.Test.Tools)
 	}
-	return r
+	return result
 }
 
 func (r *ResourceInput) Clone() *ResourceInput {

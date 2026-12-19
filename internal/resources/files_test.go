@@ -178,3 +178,30 @@ func TestTrustedRootsAreExplicitAndReversible(t *testing.T) {
 		t.Fatal("stale trust", err)
 	}
 }
+
+func TestPiSkillLayoutsAndTemplateIgnores(t *testing.T) {
+	root, home := t.TempDir(), t.TempDir()
+	for _, dir := range []string{"skills", ".agents/skills"} {
+		base, prefix := root, "pi-"
+		if strings.HasPrefix(dir, ".agents") {
+			base, prefix = home, "agent-"
+		}
+		for _, path := range []string{"top.md", "nested/part.md", "package/SKILL.md", "package/helper.md"} {
+			put(t, base, dir+"/"+path, "---\nname: "+prefix+filepath.Base(path)+"\ndescription: sample\n---\nBody")
+		}
+		put(t, base, dir+"/nested/README.md", "Ordinary docs")
+	}
+	put(t, root, "prompts/.ignore", "*.md\n!visible.md\n")
+	put(t, root, "prompts/invisible.md", "Do not show")
+	put(t, root, "prompts/visible.md", strings.Repeat("文", 61))
+	catalog := Load(Paths{Config: root, Home: home})
+	if len(catalog.Templates) != 1 || catalog.Templates[0].Name != "visible" || catalog.Templates[0].Description != strings.Repeat("文", 60)+"..." {
+		t.Fatalf("unexpected prompt templates: %+v", catalog.Templates)
+	}
+	top, ok := catalog.Skill("pi-top.md")
+	nested, nestedOK := catalog.Skill("agent-part.md")
+	if !ok || !nestedOK || len(catalog.Skills) != 4 || len(catalog.Warnings) > 0 || top.Path != filepath.Join(root, "skills", "top.md") ||
+		nested.Path != filepath.Join(home, ".agents", "skills", "nested", "part.md") {
+		t.Fatalf("unexpected skill layout: %+v", catalog.Skills)
+	}
+}

@@ -21,7 +21,8 @@ type capabilitySettingsState struct {
 	editorError                            string
 	queries                                map[string]*string
 	mcpOpen, directoryOpen, hookOpen       *ui.Signal[bool]
-	mcpJSONMode                            bool
+	mcpJSONMode, mcpOverride, mcpEditing   bool
+	mcpScope, mcpProject                   string
 	editorRevision                         *ui.Signal[uint64]
 	mcp                                    contracts.MCPServerInput
 	mcpArgs, mcpEnv, mcpHeaders, mcpJSON   string
@@ -48,7 +49,7 @@ func (a *App) capabilityQuery(page string) *string {
 }
 
 func (a *App) capabilityToolbar(page, add string, action func(), importAction ...func()) func() string {
-	if a.win != nil && (page == "Skills" || page == "Commands") {
+	if a.win != nil && (page == "Skills" || page == "Commands" || page == "MCP servers") {
 		a.refreshResources()
 	}
 	query := a.capabilityQuery(page)
@@ -92,7 +93,9 @@ func (a *App) resourceRow(id, title, detail string, enabled bool, edit, toggle, 
 		a.controlSwitch(&enabled, tr("Enable")+" "+title, false, func(bool) {
 			toggle()
 		})
-		iconButton("trash-bin-minimalistic", tr("Remove")+" "+title).Key("remove").OnClick(remove)
+		if remove != nil {
+			iconButton("trash-bin-minimalistic", tr("Remove")+" "+title).Key("remove").OnClick(remove)
+		}
 	})
 }
 
@@ -187,6 +190,8 @@ func (a *App) editMCP(server *contracts.MCPServer) {
 	s := &a.capabilityUI
 	s.setEditorError("")
 	s.mcpJSONMode = false
+	s.mcpProject = s.mcpScope
+	s.mcpOverride, s.mcpEditing = server != nil && server.Override, server != nil
 	s.mcp = contracts.MCPServerInput{ID: "mcp-" + rand.Text(), Transport: "stdio", Enabled: true, Exposure: "deferred"}
 	s.mcpArgs, s.mcpEnv, s.mcpHeaders, s.mcpJSON = "[]", "", "", ""
 	s.mcpEnvKeys, s.mcpHeaderKeys, s.mcpRemoveEnv, s.mcpRemoveHeaders = nil, nil, nil, nil
@@ -237,71 +242,129 @@ func (a *App) mcpDraft() (contracts.MCPServerInput, error) {
 	return value, nil
 }
 
+func (a *App) projectMCPServers() []contracts.MCPServer {
+	r := a.state.UserResources
+	servers := slices.Clone(r.ProjectMCPServers)
+	defined := make(map[string]bool, len(servers))
+	for _, server := range servers {
+		defined[server.Name] = true
+	}
+	for _, server := range r.MCPServers {
+		if defined[server.Name] {
+			continue
+		}
+		server.Override = true
+		server.Test = contracts.MCPTestResult{}
+		servers = append(servers, server)
+	}
+	return servers
+}
+
+func (a *App) mcpAction(action contracts.EditResourceAction, id, path string) contracts.EditResource {
+	return contracts.EditResource{Action: action, ID: id, Path: path, ProjectID: a.projectID, SessionID: a.sessionID}
+}
+
 func (a *App) mcpSettings() {
 	search := a.capabilityToolbar("MCP servers", "Add MCP server", func() { a.editMCP(nil) }, a.openSettingsImport)
 	a.resourceDirectories(contracts.ToggleMCPProject, search)
-	ui.Dynamic(func() {
+	state := &a.capabilityUI
+	ui.DynamicOn(func() string {
 		a.transcriptUpdates().Get()
-		query := search()
-		found := 0
-		for _, server := range a.state.UserResources.MCPServers {
-			if !matchesResource(query, server.Name, server.URL, server.Command) {
-				continue
-			}
-			found++
-			detail := server.Command
-			if server.Transport == "http" {
-				detail = server.URL
-			}
-			if server.Test.State != "" && server.Test.State != "idle" {
-				detail += ", " + a.t(server.Test.State)
-			}
-			a.resourceRow("mcp-"+server.ID, server.Name, detail, server.Enabled,
-				func() { a.editMCP(&server) },
-				func() {
-					a.dispatch(contracts.EditResource{Action: contracts.ToggleMCP, ID: server.ID, Enabled: !server.Enabled})
-				},
-				func() { a.confirmMCPRemoval(server.ID, server.Name) },
-				func() {
-					textButton(tr("Test")).Label(tr("Test") + " " + server.Name).Disabled(server.Test.State == "testing").OnClick(func() { a.dispatch(contracts.EditResource{Action: contracts.TestMCP, ID: server.ID}) })
-				})
-			if server.Test.Error != "" {
-				ui.Text(server.Test.Error).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Readable(a.palette.Danger)))
-			}
-			if len(server.Test.Tools) > 0 {
-				key := "mcp-tools-" + server.ID
-				expanded := ui.NewSignal(a.expanded[key])
-				toolCount := tr("%d tools", len(server.Test.Tools))
-				if len(server.Test.Tools) == 1 {
-					toolCount = tr("1 tool")
-				}
-				textButton(toolCount).Label(tr("Show tools") + " " + server.Name).OnClick(func() { expanded.Set(!expanded.Peek()); a.expanded[key] = expanded.Peek() })
-				ui.Show(expanded.Get, func() {
-					ui.Column().Key(key).Style(style.Width(style.Fill), style.Padding(0, 12, 8, 12), style.Gap(8)).Children(func() {
-						for _, tool := range server.Test.Tools {
-							ui.Column().Key(tool.Name).Style(style.Width(style.Fill), style.Gap(3)).Children(func() {
-								ui.Text(tool.Name).Style(style.FontSize(design.TextSize(design.TextBase)), style.FontWeight(500))
-								if tool.Description != "" {
-									ui.Text(tool.Description).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted))
-								}
-							})
-						}
-					})
-				})
-			}
+		return a.state.UserResources.MCPProjectPath
+	}, func(cwd string) {
+		if cwd != state.mcpScope {
+			state.mcpScope = ""
 		}
-		if found == 0 {
-			ui.Text(tr("No MCP servers")).Style(style.TextColor(a.palette.Muted))
+		var scope *ui.Signal[string]
+		if cwd != "" {
+			scope = a.mcpSelect("mcp-scope", "Scope", &state.mcpScope, []settingOption{{"", "Global"}, {cwd, "Project"}})
 		}
+		ui.Dynamic(func() {
+			a.transcriptUpdates().Get()
+			path := ""
+			if scope != nil {
+				path = scope.Get()
+			}
+			a.mcpRows(path, search())
+		})
 	})
 	a.mcpSettingsForm()
+}
+
+func (a *App) mcpRows(path, query string) {
+	servers := a.state.UserResources.MCPServers
+	if path != "" {
+		servers = a.projectMCPServers()
+		ui.Text(path).Style(style.Width(style.Fill), style.SingleLine(true), style.Ellipsis("…"), style.TextColor(a.palette.Muted)).TooltipTruncated()
+	}
+	found := 0
+	for _, server := range servers {
+		if !matchesResource(query, server.Name, server.URL, server.Command) {
+			continue
+		}
+		found++
+		detail := server.Command
+		if server.Transport == "http" {
+			detail = server.URL
+		}
+		if server.Test.State != "" && server.Test.State != "idle" {
+			detail += ", " + a.t(server.Test.State)
+		}
+		hasEntry := !server.Override || slices.ContainsFunc(a.state.UserResources.ProjectMCPServers, func(local contracts.MCPServer) bool { return local.ID == server.ID })
+		if server.Override {
+			detail = tr("Global") + " — " + detail
+		}
+		var remove func()
+		if hasEntry {
+			remove = func() { a.confirmMCPRemoval(server.ID, server.Name) }
+		}
+		a.resourceRow("mcp-"+server.ID, server.Name, detail, server.Enabled,
+			func() { a.editMCP(&server) },
+			func() {
+				command := a.mcpAction(contracts.ToggleMCP, server.ID, path)
+				command.Enabled = !server.Enabled
+				a.dispatch(command)
+			}, remove,
+			func() {
+				if hasEntry {
+					textButton(tr("Test")).Label(tr("Test") + " " + server.Name).Disabled(server.Test.State == "testing").OnClick(func() { a.dispatch(a.mcpAction(contracts.TestMCP, server.ID, path)) })
+				}
+			})
+		if server.Test.Error != "" {
+			ui.Text(server.Test.Error).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Readable(a.palette.Danger)))
+		}
+		if len(server.Test.Tools) > 0 {
+			key := "mcp-tools-" + path + "-" + server.ID
+			expanded := ui.NewSignal(a.expanded[key])
+			toolCount := tr("%d tools", len(server.Test.Tools))
+			if len(server.Test.Tools) == 1 {
+				toolCount = tr("1 tool")
+			}
+			textButton(toolCount).Label(tr("Show tools") + " " + server.Name).OnClick(func() { expanded.Set(!expanded.Peek()); a.expanded[key] = expanded.Peek() })
+			ui.Show(expanded.Get, func() {
+				ui.Column().Key(key).Style(style.Width(style.Fill), style.Padding(0, 12, 8, 12), style.Gap(8)).Children(func() {
+					for _, tool := range server.Test.Tools {
+						ui.Column().Key(tool.Name).Style(style.Width(style.Fill), style.Gap(3)).Children(func() {
+							ui.Text(tool.Name).Style(style.FontSize(design.TextSize(design.TextBase)), style.FontWeight(500))
+							if tool.Description != "" {
+								ui.Text(tool.Description).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted))
+							}
+						})
+					}
+				})
+			})
+		}
+	}
+	if found == 0 {
+		ui.Text(tr("No MCP servers")).Style(style.TextColor(a.palette.Muted))
+	}
 }
 
 func (a *App) mcpSettingsForm() {
 	s := &a.capabilityUI
 	title := func() string {
 		title := "Add MCP server"
-		if slices.ContainsFunc(a.state.UserResources.MCPServers, func(server contracts.MCPServer) bool { return server.ID == s.mcp.ID }) {
+		if s.mcpEditing {
 			title = "Edit MCP server"
 		}
 		return tr(title)
@@ -314,6 +377,14 @@ func (a *App) mcpSettingsForm() {
 		}
 	})
 	a.resourceEditor("mcp-editor", title, open, func() bool { return s.editorPending != nil }, func() {
+		if s.mcpProject != "" {
+			ui.Text(s.mcpProject).Style(style.Width(style.Fill), style.SingleLine(true), style.Ellipsis("…"), style.TextColor(a.palette.Muted)).TooltipTruncated()
+		}
+		if s.mcpOverride {
+			ui.Text(s.mcp.Name).Style(style.Width(style.Fill), style.FontWeight(500))
+			a.mcpVisibility()
+			return
+		}
 		mode := ui.NewSignal(s.mcpJSONMode)
 		textButton(tr("Edit JSON")).OnClick(func() {
 			if !s.mcpJSONMode {
@@ -360,9 +431,7 @@ func (a *App) mcpSettingsForm() {
 				return
 			}
 			resourceText("mcp-name", "Server name", &s.mcp.Name)
-			a.mcpSelect("mcp-exposure", "Tool visibility", &s.mcp.Exposure, []settingOption{
-				{"deferred", "On demand"}, {"direct", "Always available"}, {"hidden", "Hidden"},
-			})
+			a.mcpVisibility()
 			transport := a.mcpSelect("mcp-transport", "Transport", &s.mcp.Transport, []settingOption{{"stdio", "stdio"}, {"http", "HTTP"}})
 			ui.Dynamic(func() {
 				if transport.Get() == "stdio" {
@@ -386,7 +455,15 @@ func (a *App) mcpSettingsForm() {
 			s.setEditorError(err.Error())
 			return
 		}
-		a.saveResourceEditor(contracts.EditResource{Action: contracts.SaveMCP, Resource: &contracts.ResourceInput{MCP: &value}})
+		command := a.mcpAction(contracts.SaveMCP, "", s.mcpProject)
+		command.Resource = &contracts.ResourceInput{MCP: &value}
+		a.saveResourceEditor(command)
+	})
+}
+
+func (a *App) mcpVisibility() {
+	a.mcpSelect("mcp-exposure", "Tool visibility", &a.capabilityUI.mcp.Exposure, []settingOption{
+		{"deferred", "On demand"}, {"direct", "Always available"}, {"hidden", "Hidden"},
 	})
 }
 

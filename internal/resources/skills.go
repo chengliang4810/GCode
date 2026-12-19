@@ -21,24 +21,6 @@ type Catalog struct {
 	Warnings  []string
 }
 
-func (paths Paths) skillDirs() []string {
-	var dirs []string
-	if paths.CWD != "" {
-		dirs = append(dirs, filepath.Join(paths.CWD, ".gcode", "skills"))
-		ancestors := ancestors(paths.CWD)
-		for _, dir := range ancestors[:repoRoot(ancestors)+1] {
-			dirs = append(dirs, filepath.Join(dir, ".agents", "skills"))
-		}
-	}
-	if paths.Config != "" {
-		dirs = append(dirs, filepath.Join(paths.Config, "skills"))
-	}
-	if paths.Home != "" {
-		dirs = append(dirs, filepath.Join(paths.Home, ".agents", "skills"))
-	}
-	return append(dirs, paths.SkillRoots...)
-}
-
 func Load(paths Paths) Catalog {
 	var catalog Catalog
 	seen := map[string]bool{}
@@ -57,9 +39,22 @@ func Load(paths Paths) Catalog {
 			}
 		}
 	}
-	scan := scanner{out: &catalog, names: map[string]string{}, visited: map[string]bool{}}
-	for _, dir := range paths.skillDirs() {
-		scan.scan(dir, 0, nil)
+	s := scanner{out: &catalog, names: map[string]string{}, visited: map[string]bool{}}
+	if paths.CWD != "" {
+		s.scan(filepath.Join(paths.CWD, ".gcode", "skills"), false, 0, nil)
+		dirs := ancestors(paths.CWD)
+		for _, dir := range dirs[:repoRoot(dirs)+1] {
+			s.scan(filepath.Join(dir, ".agents", "skills"), true, 0, nil)
+		}
+	}
+	if paths.Config != "" {
+		s.scan(filepath.Join(paths.Config, "skills"), false, 0, nil)
+	}
+	if paths.Home != "" {
+		s.scan(filepath.Join(paths.Home, ".agents", "skills"), true, 0, nil)
+	}
+	for _, dir := range paths.SkillRoots {
+		s.scan(dir, false, 0, nil)
 	}
 	return catalog
 }
@@ -70,7 +65,7 @@ type scanner struct {
 	names   map[string]string
 }
 
-func (s *scanner) scan(dir string, depth int, rules []ignoreRule) {
+func (s *scanner) scan(dir string, agentsLayout bool, depth int, rules []ignoreRule) {
 	if depth >= 64 {
 		return
 	}
@@ -96,6 +91,10 @@ func (s *scanner) scan(dir string, depth int, rules []ignoreRule) {
 		s.skill(p)
 		return
 	}
+	includeMarkdown := depth == 0
+	if agentsLayout {
+		includeMarkdown = depth > 0
+	}
 	for _, entry := range entries {
 		name := entry.Name()
 		if strings.HasPrefix(name, ".") || name == "node_modules" {
@@ -114,10 +113,10 @@ func (s *scanner) scan(dir string, depth int, rules []ignoreRule) {
 			continue
 		}
 		if isDir {
-			s.scan(p, depth+1, rules)
+			s.scan(p, agentsLayout, depth+1, rules)
 			continue
 		}
-		if depth == 0 && strings.HasSuffix(name, ".md") {
+		if includeMarkdown && strings.HasSuffix(name, ".md") {
 			s.skill(p)
 		}
 	}
@@ -125,6 +124,9 @@ func (s *scanner) scan(dir string, depth int, rules []ignoreRule) {
 
 func (s *scanner) skill(p string) {
 	m, err := markdown(p)
+	if filepath.Base(p) != "SKILL.md" && (err != nil || m.Description == "") {
+		return
+	}
 	if err != nil {
 		warn(&s.out.Warnings, err)
 		return

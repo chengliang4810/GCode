@@ -30,6 +30,8 @@ type Settings struct {
 	Warnings        []string
 	invalid         map[string]json.RawMessage
 	extra           map[string]json.RawMessage
+	project         *projectLayer
+	effective       bool
 }
 
 type serverEntry struct {
@@ -248,42 +250,48 @@ func readConfig(root, name string, dst any) error {
 
 func ReadSettings(root, cwd string) (Settings, error) {
 	var settings Settings
-	if err := readConfig(root, settingsFile, &settings.extra); err != nil {
-		return settings, err
-	}
-	if data := settings.extra["trustedProjects"]; data != nil {
-		if err := json.Unmarshal(data, &settings.TrustedProjects); err != nil {
-			return settings, errors.New("invalid MCP trustedProjects")
-		}
-	}
-	var secrets map[string]credentials
-	if err := readConfig(root, credentialFile, &secrets); err != nil {
-		return settings, err
-	}
-	settings.invalid = map[string]json.RawMessage{}
-	if err := settings.merge(settings.extra["mcpServers"], secrets, false); err != nil {
+	if err := settings.read(root, root); err != nil {
 		return settings, err
 	}
 	if cwd == "" {
 		return settings, nil
 	}
-	dir := filepath.Join(cwd, ".gcode")
-	if _, err := os.Lstat(filepath.Join(dir, settingsFile)); errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(filepath.Join(cwd, ".gcode", settingsFile)); errors.Is(err, os.ErrNotExist) {
 		return settings, nil
 	}
-	if !settings.Trusts(cwd) {
-		settings.Warnings = append(settings.Warnings, "Project MCP configuration is disabled for this untrusted directory.")
+	project, err := settings.Project(root, cwd)
+	if err != nil {
+		settings.Warnings = append(settings.Warnings, err.Error())
 		return settings, nil
 	}
-	var project struct {
-		Servers json.RawMessage `json:"mcpServers"`
-	}
-	if err := readConfig(dir, settingsFile, &project); err != nil {
-		settings.Warnings = append(settings.Warnings, err.Error())
-	} else if err := settings.merge(project.Servers, nil, true); err != nil {
-		settings.Warnings = append(settings.Warnings, err.Error())
+	settings.effective = true
+	settings.Warnings = append(settings.Warnings, project.Warnings...)
+	for _, server := range project.Servers {
+		i := slices.IndexFunc(settings.Servers, func(c Config) bool { return c.Name == server.Name })
+		if i < 0 {
+			settings.Servers = append(settings.Servers, server)
+		} else {
+			settings.Servers[i] = server
+		}
 	}
 	return settings, nil
+}
+
+func (s *Settings) read(configRoot, credentialsRoot string) error {
+	if err := readConfig(configRoot, settingsFile, &s.extra); err != nil {
+		return err
+	}
+	if data := s.extra["trustedProjects"]; s.project == nil && data != nil {
+		if err := json.Unmarshal(data, &s.TrustedProjects); err != nil {
+			return errors.New("invalid MCP trustedProjects")
+		}
+	}
+	var secrets map[string]credentials
+	if err := readConfig(credentialsRoot, credentialFile, &secrets); err != nil {
+		return err
+	}
+	s.invalid = map[string]json.RawMessage{}
+	return s.merge(s.extra["mcpServers"], secrets)
 }
 
 func (s Settings) Trusts(cwd string) bool {
@@ -300,7 +308,7 @@ func (s Settings) Trusts(cwd string) bool {
 	return false
 }
 
-func (s *Settings) merge(data json.RawMessage, secrets map[string]credentials, project bool) error {
+func (s *Settings) merge(data json.RawMessage, secrets map[string]credentials) error {
 	if data == nil {
 		return nil
 	}
@@ -313,25 +321,27 @@ func (s *Settings) merge(data json.RawMessage, secrets map[string]credentials, p
 	}
 	for _, name := range slices.Sorted(maps.Keys(servers)) {
 		raw := servers[name]
-		if err := s.mergeServer(name, raw, secrets, project); err != nil {
+		if err := s.mergeServer(name, raw, secrets); err != nil {
 			s.Warnings = append(s.Warnings, fmt.Sprintf("MCP %q skipped: %s", name, err))
-			if !project {
-				s.invalid[name] = raw
-			}
+			s.invalid[name] = raw
 		}
 	}
 	return nil
 }
 
-func (s *Settings) mergeServer(name string, raw json.RawMessage, secrets map[string]credentials, project bool) error {
+func (s *Settings) mergeServer(name string, raw json.RawMessage, secrets map[string]credentials) error {
 	var entry serverEntry
 	if err := json.Unmarshal(raw, &entry); err != nil {
 		return errors.New("invalid MCP server entry")
 	}
-	index := slices.IndexFunc(s.Servers, func(c Config) bool { return c.Name == name })
 	c := Config{ID: entry.ID, Name: name, Transport: entry.Type, Command: entry.Command, Args: entry.Args, CWD: entry.CWD, URL: entry.URL, Env: entry.Env, Headers: entry.Headers, Description: entry.Description, Protocol: entry.Protocol, TimeoutSeconds: entry.Timeout}
-	if project && index >= 0 && entry.Command == "" && entry.Type == "" && entry.URL == "" {
-		c = s.Servers[index].Clone()
+	inherits := s.project != nil && entry.Command == "" && entry.Type == "" && entry.URL == ""
+	if inherits {
+		base, ok := s.inherit(name)
+		if !ok {
+			return errors.New("MCP project override has no matching global server")
+		}
+		c = base
 	}
 	if c.ID == "" {
 		c.ID = c.Name
@@ -352,8 +362,8 @@ func (s *Settings) mergeServer(name string, raw json.RawMessage, secrets map[str
 		c.ToolExposure = entry.ToolExposure
 	}
 	if entry.Credentials != "" {
-		secret, found := secrets[entry.Credentials]
-		if project || !found || credentialID(c, secret) != entry.Credentials {
+		secret, found := secrets[s.credentialScope()+entry.Credentials]
+		if inherits || !found || credentialID(c, secret) != entry.Credentials {
 			return errors.New("MCP credentials unavailable for this endpoint")
 		}
 		c.Env = secret.Env
@@ -362,16 +372,13 @@ func (s *Settings) mergeServer(name string, raw json.RawMessage, secrets map[str
 	if err := c.Validate(); err != nil {
 		return err
 	}
-	for i, other := range s.Servers {
-		if i != index && (NormalizeName(other.Name) == NormalizeName(c.Name) || c.ID == other.ID) {
-			return errors.New("MCP server name or ID collision")
-		}
+	if s.projectCollision(c) || slices.ContainsFunc(s.Servers, func(other Config) bool { return NormalizeName(other.Name) == NormalizeName(c.Name) || c.ID == other.ID }) {
+		return errors.New("MCP server name or ID collision")
 	}
-	if index >= 0 {
-		s.Servers[index] = c
-	} else {
-		s.Servers = append(s.Servers, c)
+	if inherits {
+		s.project.overrides[c.ID] = entry
 	}
+	s.Servers = append(s.Servers, c)
 	return nil
 }
 
@@ -382,6 +389,9 @@ func credentialID(c Config, secret credentials) string {
 }
 
 func (s Settings) Save(root string) error {
+	if s.effective {
+		return errors.New("choose the global or project MCP settings before saving")
+	}
 	config := maps.Clone(s.extra)
 	if config == nil {
 		config = map[string]json.RawMessage{}
@@ -395,11 +405,19 @@ func (s Settings) Save(root string) error {
 		if err := c.Validate(); err != nil {
 			return err
 		}
-		if names[NormalizeName(c.Name)] || ids[c.ID] {
+		if names[NormalizeName(c.Name)] || ids[c.ID] || s.projectCollision(c) {
 			return errors.New("MCP server name collision")
 		}
 		names[NormalizeName(c.Name)] = true
 		ids[c.ID] = true
+		if s.Inherits(c.ID) {
+			entry, err := s.overrideEntry(c)
+			if err != nil {
+				return err
+			}
+			entries[c.Name], _ = json.Marshal(entry)
+			continue
+		}
 		entry := serverEntry{ID: c.ID, Type: c.Transport, Command: c.Command, Args: c.Args, CWD: c.CWD, URL: c.URL, Description: c.Description, Protocol: c.Protocol, Timeout: c.TimeoutSeconds, Exposure: c.Exposure, ToolExposure: c.ToolExposure}
 		if c.ID == c.Name {
 			entry.ID = ""
@@ -411,7 +429,7 @@ func (s Settings) Save(root string) error {
 		if len(c.Env) > 0 || len(c.Headers) > 0 {
 			secret := credentials{Env: c.Env, Headers: c.Headers}
 			entry.Credentials = credentialID(c, secret)
-			secrets[entry.Credentials] = secret
+			secrets[s.credentialScope()+entry.Credentials] = secret
 		}
 		entries[c.Name], _ = json.Marshal(entry)
 	}
@@ -421,11 +439,26 @@ func (s Settings) Save(root string) error {
 	} else {
 		delete(config, "trustedProjects")
 	}
-	dir, err := os.OpenRoot(root)
+	secretDir, err := os.OpenRoot(root)
 	if err != nil {
 		return err
 	}
-	defer dir.Close()
+	defer secretDir.Close()
+	dir := secretDir
+	if s.project != nil {
+		global, readErr := ReadSettings(root, "")
+		if readErr != nil {
+			return readErr
+		}
+		if !global.Trusts(s.project.cwd) {
+			return errors.New("MCP project trust was revoked")
+		}
+		dir, err = openProjectConfig(s.project.cwd)
+		if err != nil {
+			return err
+		}
+		defer dir.Close()
+	}
 	data, err := json.MarshalIndent(config, "", "  ")
 	if err != nil {
 		return err
@@ -437,10 +470,16 @@ func (s Settings) Save(root string) error {
 	if err := readConfig(root, credentialFile, &previous); err != nil {
 		return err
 	}
+	scope := s.credentialScope()
+	for id, secret := range previous {
+		if !strings.HasPrefix(id, scope) {
+			secrets[id] = secret
+		}
+	}
 	merged := maps.Clone(secrets)
 	maps.Copy(merged, previous)
 	// Retain the old credentials until the new endpoint bindings are durable.
-	if len(merged) > 0 {
+	if len(merged) > len(previous) {
 		encoded, err := json.Marshal(merged)
 		if err != nil {
 			return err
@@ -448,7 +487,7 @@ func (s Settings) Save(root string) error {
 		if len(encoded) > configLimit {
 			return errors.New("MCP credentials exceed 16 MiB")
 		}
-		if err := storage.WriteJSONBytesRoot(dir, credentialFile, encoded); err != nil {
+		if err := storage.WriteJSONBytesRoot(secretDir, credentialFile, encoded); err != nil {
 			return err
 		}
 	}
@@ -456,7 +495,7 @@ func (s Settings) Save(root string) error {
 		return err
 	}
 	if len(previous) > 0 && len(merged) > len(secrets) {
-		if err := storage.WriteJSONRoot(dir, credentialFile, secrets); err != nil {
+		if err := storage.WriteJSONRoot(secretDir, credentialFile, secrets); err != nil {
 			return err
 		}
 	}

@@ -129,7 +129,8 @@ func (e *Engine) queueHookResult(sessionID string, execution agent.HookExecution
 	if text == "" {
 		return nil
 	}
-	text = e.redactHookText(execution.Rule, text)
+	redact, _ := e.hookTextRedactorState(sessionID, []contracts.HookRule{execution.Rule})
+	text = redact(text)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	index := e.sessionIndex(sessionID)

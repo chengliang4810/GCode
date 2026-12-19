@@ -14,6 +14,7 @@ import (
 )
 
 type settingsImportState struct {
+	project   string
 	open      bool
 	json      string
 	id        string
@@ -38,6 +39,7 @@ func (a *App) openSettingsImport() {
 	sample := contracts.MCPServerInput{Transport: "stdio", Exposure: "deferred", Enabled: true}
 	data, _ := json.MarshalIndent(sample, "", "  ")
 	a.settingsImport = settingsImportState{
+		project:  a.capabilityUI.mcpScope,
 		open:     true,
 		id:       "mcp-" + rand.Text(),
 		json:     string(data),
@@ -101,6 +103,7 @@ func (a *App) saveSettingsImport() {
 		return
 	}
 	s.errorText = ""
+	command.Path, command.ProjectID, command.SessionID = s.project, a.projectID, a.sessionID
 	s.pendingID = s.id
 	s.revision.Update(func(n uint64) uint64 { return n + 1 })
 	a.dispatch(command)
@@ -148,6 +151,9 @@ func (a *App) settingsImportDialog() {
 	busy := func() bool { status(); return s.pendingID != "" }
 	errorText := func() string { status(); return s.errorText }
 	a.drawSettingsDialogContent("settings-resource-import", title, visible, 680, busy, errorText, func() {
+		if s.project != "" {
+			ui.Text(s.project).Style(style.Width(style.Fill), style.SingleLine(true), style.Ellipsis("…"), style.TextColor(a.palette.Muted)).TooltipTruncated()
+		}
 		ui.Column().Key("settings-import-fields").Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
 			designsystem.TextArea(&s.json).Element.Key("settings-import-json").Style(style.Width(style.Fill), style.Height(320)).Label(tr("Configuration JSON")).
 				Disabled(busy)

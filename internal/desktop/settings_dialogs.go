@@ -114,7 +114,8 @@ func (a *App) confirmProviderRemoval(id, name string) {
 }
 
 func (a *App) confirmMCPRemoval(id, name string) {
-	a.confirmSettingsRemoval(name, func() { a.dispatch(contracts.EditResource{Action: contracts.DeleteMCP, ID: id}) })
+	command := a.mcpAction(contracts.DeleteMCP, id, a.capabilityUI.mcpScope)
+	a.confirmSettingsRemoval(name, func() { a.dispatch(command) })
 }
 
 func (a *App) confirmSubagentRemoval(id, name string) {

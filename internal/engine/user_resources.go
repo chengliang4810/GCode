@@ -18,8 +18,9 @@ const resourceCatalogFile = resources.File
 
 type userResourceCatalog struct {
 	resources.Settings
-	files resources.Catalog
-	MCP   mcp.Settings
+	files      resources.Catalog
+	MCP        mcp.Settings
+	projectMCP mcp.Settings
 }
 
 func readResourceCatalog(root string) (userResourceCatalog, error) {
@@ -35,11 +36,26 @@ func resourceCatalogAt(root, cwd string) (userResourceCatalog, error) {
 	if err != nil {
 		return userResourceCatalog{}, err
 	}
-	return userResourceCatalog{Settings: settings, files: settings.Catalog(root, cwd), MCP: servers}, nil
+	catalog := userResourceCatalog{Settings: settings, files: settings.Catalog(root, cwd), MCP: servers}
+	catalog.loadProject(root, cwd)
+	return catalog, nil
+}
+
+func (r *userResourceCatalog) loadProject(root, cwd string) {
+	r.projectMCP = mcp.Settings{}
+	if cwd == "" || !r.MCP.Trusts(cwd) {
+		return
+	}
+	project, err := r.MCP.Project(root, cwd)
+	if err != nil {
+		r.MCP.Warnings = append(r.MCP.Warnings, err.Error())
+		return
+	}
+	r.projectMCP = project
 }
 
 func (e *Engine) refreshUserResourcesLocked() {
-	previous := e.state.UserResources.MCPServers
+	previous := e.state.UserResources
 	public := contracts.UserResourceState{
 		SkillRoots:         slices.Clone(e.resources.SkillRoots),
 		HookRoots:          slices.Clone(e.resources.HookRoots),
@@ -62,14 +78,25 @@ func (e *Engine) refreshUserResourcesLocked() {
 			ID: template.Name, Name: template.Name, Description: template.Description, Path: template.Path,
 		})
 	}
-	for _, config := range e.resources.MCP.Servers {
+	public.MCPServers = publicMCPServers(e.resources.MCP, previous.MCPServers)
+	public.MCPProjectPath = e.resources.projectMCP.ProjectPath()
+	if public.MCPProjectPath != previous.MCPProjectPath {
+		previous.ProjectMCPServers = nil
+	}
+	public.ProjectMCPServers = publicMCPServers(e.resources.projectMCP, previous.ProjectMCPServers)
+	e.state.UserResources = public
+}
+
+func publicMCPServers(settings mcp.Settings, previous []contracts.MCPServer) []contracts.MCPServer {
+	var servers []contracts.MCPServer
+	for _, config := range settings.Servers {
 		exposure := config.Exposure
 		if exposure == "" || exposure == "codemode" {
 			exposure = "deferred"
 		}
 		server := contracts.MCPServer{
-			Exposure: exposure,
-			ID:       config.ID, Name: config.Name, Transport: "stdio", Command: config.Command,
+			Exposure: exposure, Override: settings.Inherits(config.ID),
+			ID: config.ID, Name: config.Name, Transport: "stdio", Command: config.Command,
 			Args: slices.Clone(config.Args), URL: config.URL, Enabled: !config.Disabled,
 			EnvKeys: slices.Sorted(maps.Keys(config.Env)), HeaderKeys: slices.Sorted(maps.Keys(config.Headers)),
 			Test: contracts.MCPTestResult{State: "idle"},
@@ -83,9 +110,9 @@ func (e *Engine) refreshUserResourcesLocked() {
 				break
 			}
 		}
-		public.MCPServers = append(public.MCPServers, server)
+		servers = append(servers, server)
 	}
-	e.state.UserResources = public
+	return servers
 }
 
 func (e *Engine) refreshResourcesLocked(command contracts.RefreshResources) error {
@@ -98,10 +125,16 @@ func (e *Engine) refreshResourcesLocked(command contracts.RefreshResources) erro
 }
 
 func (e *Engine) editResourceLocked(command contracts.EditResource) error {
-	if command.Action == contracts.TestMCP {
-		return e.startMCPTestLocked(command.ID)
-	}
 	cwd := e.resourceProjectionCWDLocked(command.SessionID, command.ProjectID, e.fileAgentsCWD)
+	if command.Path != "" && (command.Action == contracts.SaveMCP || command.Action == contracts.DeleteMCP || command.Action == contracts.TestMCP || command.Action == contracts.ToggleMCP) {
+		cwd = e.resourceProjectionCWDLocked(command.SessionID, command.ProjectID, "")
+		if cwd == "" || command.Path != e.resources.projectMCP.ProjectPath() || cwd != e.fileAgentsCWD {
+			return errors.New("select the trusted MCP project again")
+		}
+	}
+	if command.Action == contracts.TestMCP {
+		return e.startMCPTestLocked(command.ID, command.Path)
+	}
 	return e.updateResourcesLocked(cwd, false, &command)
 }
 
@@ -155,7 +188,11 @@ func (e *Engine) updateResourcesLocked(cwd string, reset bool, command *contract
 			if err != nil {
 				return err
 			}
-			return catalog.MCP.Save(root)
+			if err := catalog.MCP.Save(root); err != nil {
+				return err
+			}
+			catalog.loadProject(root, cwd)
+			return nil
 		case contracts.ToggleGlobalAgents:
 			catalog.GlobalAgentsDisabled = !command.Enabled
 			return catalog.Settings.Save(root)
@@ -172,29 +209,28 @@ func (e *Engine) updateResourcesLocked(cwd string, reset bool, command *contract
 				catalog.DisabledGlobalAgents[command.ID] = true
 			}
 			return catalog.Settings.Save(root)
-		case contracts.SaveMCP:
-			if command.Resource == nil || command.Resource.MCP == nil {
-				return errors.New("missing MCP settings")
+		case contracts.SaveMCP, contracts.DeleteMCP, contracts.ToggleMCP:
+			if command.Action == contracts.SaveMCP {
+				updated = command.Resource.MCP.ID
 			}
-			updated = command.Resource.MCP.ID
-			if err := saveMCPServer(&catalog.MCP, *command.Resource.MCP); err != nil {
+			settings := &catalog.MCP
+			if command.Path != "" {
+				if command.Path != catalog.projectMCP.ProjectPath() {
+					return errors.New("select the trusted MCP project again")
+				}
+				settings = &catalog.projectMCP
+			}
+			if err := editMCPServer(settings, catalog.MCP.Servers, *command); err != nil {
 				return err
 			}
-		case contracts.DeleteMCP, contracts.ToggleMCP:
-			servers := catalog.MCP.Servers
-			i := slices.IndexFunc(servers, func(c mcp.Config) bool { return c.ID == command.ID })
-			if i < 0 {
-				return errors.New("MCP server not found")
+			if err := settings.Save(root); err != nil {
+				return err
 			}
-			if command.Action == contracts.ToggleMCP {
-				servers[i].Disabled = !command.Enabled
-			} else {
-				catalog.MCP.Servers = slices.Delete(servers, i, i+1)
-			}
+			catalog.loadProject(root, cwd)
+			return nil
 		default:
 			return errors.New("unsupported resource operation")
 		}
-		return catalog.MCP.Save(root)
 	})
 	if err != nil {
 		return err
@@ -203,12 +239,40 @@ func (e *Engine) updateResourcesLocked(cwd string, reset bool, command *contract
 	e.state.UserResources.GlobalAgents.Items = global
 	e.refreshUserResourcesLocked()
 	e.refreshFileSubagentsLocked(cwd)
-	for i, server := range e.state.UserResources.MCPServers {
-		if server.ID == updated || reset {
-			e.state.UserResources.MCPServers[i].Test = contracts.MCPTestResult{State: "idle"}
+	for _, servers := range [][]contracts.MCPServer{e.state.UserResources.MCPServers, e.state.UserResources.ProjectMCPServers} {
+		for i, server := range servers {
+			if server.ID == updated || reset {
+				servers[i].Test = contracts.MCPTestResult{State: "idle"}
+			}
 		}
 	}
 	e.publishLocked(contracts.Event{Kind: "user.resources.changed"})
+	return nil
+}
+
+func editMCPServer(settings *mcp.Settings, global []mcp.Config, command contracts.EditResource) error {
+	if command.Action == contracts.SaveMCP {
+		value := *command.Resource.MCP
+		matches := func(c mcp.Config) bool { return c.ID == value.ID }
+		if command.Path != "" && !slices.ContainsFunc(settings.Servers, matches) && slices.ContainsFunc(global, matches) {
+			if err := settings.Override(value.ID, value.Enabled); err != nil {
+				return err
+			}
+		}
+		return saveMCPServer(settings, value)
+	}
+	i := slices.IndexFunc(settings.Servers, func(c mcp.Config) bool { return c.ID == command.ID })
+	if i < 0 {
+		if command.Path != "" && command.Action == contracts.ToggleMCP {
+			return settings.Override(command.ID, command.Enabled)
+		}
+		return errors.New("MCP server not found")
+	}
+	if command.Action == contracts.ToggleMCP {
+		settings.Servers[i].Disabled = !command.Enabled
+	} else {
+		settings.Servers = slices.Delete(settings.Servers, i, i+1)
+	}
 	return nil
 }
 
@@ -217,6 +281,15 @@ func saveMCPServer(settings *mcp.Settings, value contracts.MCPServerInput) error
 	var config mcp.Config
 	if index >= 0 {
 		config = settings.Servers[index].Clone()
+	}
+	if settings.Inherits(value.ID) {
+		if value.Name != config.Name || value.URL != config.URL || value.Command != config.Command || !slices.Equal(value.Args, config.Args) ||
+			len(value.Env)+len(value.Headers)+len(value.RemoveEnvKeys)+len(value.RemoveHeaderKeys) != 0 {
+			return errors.New("edit the inherited server in global settings")
+		}
+		config.Disabled, config.Exposure = !value.Enabled, value.Exposure
+		settings.Servers[index] = config
+		return config.Validate()
 	}
 	command, url := strings.TrimSpace(value.Command), strings.TrimSpace(value.URL)
 	if command != config.Command || url != config.URL || !slices.Equal(value.Args, config.Args) {
@@ -261,19 +334,30 @@ func updateSecrets(current, values map[string]string, remove []string) map[strin
 	return current
 }
 
-func (e *Engine) startMCPTestLocked(serverID string) error {
-	index := slices.IndexFunc(e.resources.MCP.Servers, func(c mcp.Config) bool { return c.ID == serverID })
+func (e *Engine) startMCPTestLocked(serverID, project string) error {
+	servers := func() ([]mcp.Config, []contracts.MCPServer) {
+		if project != "" {
+			if project != e.resources.projectMCP.ProjectPath() {
+				return nil, nil
+			}
+			return e.resources.projectMCP.Servers, e.state.UserResources.ProjectMCPServers
+		}
+		return e.resources.MCP.Servers, e.state.UserResources.MCPServers
+	}
+	configs, public := servers()
+
+	index := slices.IndexFunc(configs, func(c mcp.Config) bool { return c.ID == serverID })
 	if index < 0 {
 		return errors.New("MCP server not found")
 	}
-	publicIndex := slices.IndexFunc(e.state.UserResources.MCPServers, func(c contracts.MCPServer) bool { return c.ID == serverID })
+	publicIndex := slices.IndexFunc(public, func(c contracts.MCPServer) bool { return c.ID == serverID })
 	if publicIndex < 0 {
 		return errors.New("MCP server not found")
 	}
-	if e.state.UserResources.MCPServers[publicIndex].Test.State == "testing" {
+	if public[publicIndex].Test.State == "testing" {
 		return errors.New("MCP server test is already running")
 	}
-	config := e.resources.MCP.Servers[index].Clone()
+	config := configs[index].Clone()
 	environment, err := e.processEnvironment(e.storage.ActiveRootID(), "mcp-test-"+newShortID())
 	if err != nil {
 		return err
@@ -281,10 +365,13 @@ func (e *Engine) startMCPTestLocked(serverID string) error {
 	processConfig := mcpProcessEnvironment(config, environment)
 	processConfig.Disabled = false
 	started := time.Now()
-	e.state.UserResources.MCPServers[publicIndex].Test = contracts.MCPTestResult{State: "testing", TestedAt: started}
+	public[publicIndex].Test = contracts.MCPTestResult{State: "testing", TestedAt: started}
 
 	e.publishLocked(contracts.Event{Kind: "user.resources.changed"})
 	root := e.storage.ConfigDirectory()
+	if project != "" {
+		root = project
+	}
 	e.wg.Add(1)
 	go func() {
 		defer e.wg.Done()
@@ -327,18 +414,19 @@ func (e *Engine) startMCPTestLocked(serverID string) error {
 		if e.closed {
 			return
 		}
-		current := slices.IndexFunc(e.resources.MCP.Servers, func(c mcp.Config) bool { return c.ID == serverID })
+		configs, public := servers()
+		current := slices.IndexFunc(configs, func(c mcp.Config) bool { return c.ID == serverID })
 		if current < 0 {
 			return
 		}
-		if !reflect.DeepEqual(e.resources.MCP.Servers[current], config) {
+		if !reflect.DeepEqual(configs[current], config) {
 			return
 		}
-		for i := range e.state.UserResources.MCPServers {
-			if e.state.UserResources.MCPServers[i].ID == serverID {
-				current := e.state.UserResources.MCPServers[i].Test
+		for i := range public {
+			if public[i].ID == serverID {
+				current := public[i].Test
 				if current.State == "testing" && current.TestedAt.Equal(started) {
-					e.state.UserResources.MCPServers[i].Test = result
+					public[i].Test = result
 				}
 			}
 		}

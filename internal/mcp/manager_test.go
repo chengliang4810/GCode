@@ -109,12 +109,21 @@ func TestMCPManagerDiscoveryExposureAndConnectionLifecycle(t *testing.T) {
 	if starts.Load() != 2 || manager.Active("second", name) {
 		t.Fatal("cross-session activation")
 	}
+	closeFirst := manager.Detach("first")
+	if closeFirst == nil || manager.Detach("first") != nil || stops.Load() != 0 || manager.Instructions("first") != "" {
+		t.Fatal("detach must only remove the session from the manager")
+	}
+	load("first", config)
+	closeFirst()
+	if stops.Load() != 1 || starts.Load() != 3 || manager.Instructions("first") == "" {
+		t.Fatalf("detached cleanup affected the replacement session: stops=%d starts=%d", stops.Load(), starts.Load())
+	}
 	manager.Release("first")
-	if stops.Load() != 1 {
+	if stops.Load() != 2 {
 		t.Fatalf("release count %d", stops.Load())
 	}
 	config.Disabled = true
-	if len(load("second", config)) != 0 || stops.Load() != 2 {
+	if len(load("second", config)) != 0 || stops.Load() != 3 {
 		t.Fatalf("disabled server remained active, stopped=%d", stops.Load())
 	}
 	manager.Close()

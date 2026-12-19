@@ -4,7 +4,6 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"gcode/internal/agent"
@@ -20,13 +19,17 @@ func (e *Engine) runHookRunner(session contracts.Session, run *activeRun, rules 
 	options.Tools = slices.Clone(options.Tools)
 	options.Warnings = slices.Clone(options.Warnings)
 	processEnv, processEnvErr := e.processEnvironment(session.StorageRootID, session.ID)
-	var redactionsMu sync.Mutex
-	redactions := map[string]func(string) string{}
+	// Background handlers may outlive this session's model and MCP connections.
+	redact := func(s string) string { return s }
+	if len(rules) != 0 {
+		redact, _ = e.hookTextRedactorState(session.ID, rules)
+	}
+	queue := func(execution agent.HookExecution, wakeIdle bool) error {
+		execution.Result = redactHookResultWith(execution.Result, redact)
+		execution.Stderr = redact(execution.Stderr)
+		return e.queueHookResult(session.ID, execution, wakeIdle)
+	}
 	runner := agent.NewHookRunner(rules, func(execution agent.HookExecution) error {
-		redact := e.hookTextRedactor(execution.Rule)
-		redactionsMu.Lock()
-		redactions[execution.Rule.ID] = redact
-		redactionsMu.Unlock()
 		record := hookExecutionRecord(execution, redact)
 		title := redact(execution.Result.SessionTitle)
 		if execution.Input.Event == contracts.HookSessionStart && !slices.Contains([]string{"startup", "resume", "fork"}, execution.Input.Source) {
@@ -85,10 +88,10 @@ func (e *Engine) runHookRunner(session contracts.Session, run *activeRun, rules 
 	}, agent.WithHookEvaluator(hookRuntimeEvaluator(options, session)), agent.WithHookOnceState(options.OnceState),
 		agent.WithHookBackgroundContext(e.background), agent.WithHookBackgroundTracker(e),
 		agent.WithHookAsyncResult(func(_ context.Context, execution agent.HookExecution) error {
-			return e.queueHookResult(session.ID, execution, false)
+			return queue(execution, false)
 		}),
 		agent.WithHookRewake(func(_ context.Context, execution agent.HookExecution) error {
-			return e.queueHookResult(session.ID, execution, true)
+			return queue(execution, true)
 		}))
 	invoke := func(ctx context.Context, input agent.HookInput) (agent.HookResult, error) {
 		if processEnvErr != nil {
@@ -135,17 +138,7 @@ func (e *Engine) runHookRunner(session contracts.Session, run *activeRun, rules 
 			input.AgentTranscriptPath = childPath
 		}
 		result, err := runner.Run(ctx, input)
-		result = e.redactHookResult(contracts.HookRule{}, result)
-		redactionsMu.Lock()
-		currentRedactions := make([]func(string) string, 0, len(redactions))
-		for _, redact := range redactions {
-			currentRedactions = append(currentRedactions, redact)
-		}
-		redactionsMu.Unlock()
-		for _, redact := range currentRedactions {
-			result = redactHookResultWith(result, redact)
-		}
-		return result, err
+		return redactHookResultWith(result, redact), err
 	}
 	return runner, invoke
 }

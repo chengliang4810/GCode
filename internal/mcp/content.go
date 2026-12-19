@@ -256,11 +256,7 @@ func isBinaryContent(value map[string]any, key string) bool {
 	return kind == "image" || kind == "audio"
 }
 func (c *Client) binaryHasSecrets(data []byte) bool {
-	secrets := configuredSecrets(c.config)
-	c.mu.Lock()
-	secrets = append(secrets, c.secrets...)
-	c.mu.Unlock()
-	for _, secret := range secrets {
+	for _, secret := range c.sensitiveValues() {
 		if secret != "" && bytes.Contains(data, []byte(secret)) {
 			return true
 		}

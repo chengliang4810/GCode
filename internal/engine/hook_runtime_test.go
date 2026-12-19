@@ -433,3 +433,49 @@ func TestHookRuntimeEventsExposeActualProcessResultAndIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestHookRuntimeRedactsExpandedMCPHeadersInSession(t *testing.T) {
+	const secret = "resolved-mcp-header"
+	t.Setenv("GCODE_HOOK_TEST_MCP", secret)
+	var discovered, called, requests atomic.Int32
+	server := modernMCPFixture(t, &discovered, &called)
+	defer server.Close()
+	core, cwd := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := subagentRequest(t, r)
+		requests.Add(1)
+		raw, _ := json.Marshal(body["messages"])
+		if strings.Contains(string(raw), secret) || !strings.Contains(string(raw), "observed [REDACTED]") {
+			t.Error("expanded MCP token was not redacted from hook context")
+		}
+		goalResponse(w, model.Chat, "Done.", nil, true)
+	}))
+	program, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := contracts.MCPServerInput{Name: "modern", ID: "modern", Transport: "http", URL: server.URL, Enabled: true,
+		Headers: map[string]string{"Authorization": "Bearer $" + "{GCODE_HOOK_TEST_MCP}"}}
+	saveResource(t, core, contracts.SaveMCP, &contracts.ResourceInput{MCP: &input})
+	state, err := core.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"observed ` + secret + `"}}`
+	state.Settings.Hooks = []contracts.HookRule{{
+		ID: "headers", Event: contracts.HookSessionStart, Type: "command", Command: program, Enabled: true,
+		Args: []string{"-test.run=^TestEngineHookProcessHelper$", "--", "engine-hook-helper", filepath.Join(cwd, "trace"), out},
+	}}
+	if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &state.Settings}); err != nil {
+		t.Fatal(err)
+	}
+	sendGoal(t, core, "Report the observed value")
+	state = waitSubagentState(t, core, runsFinished)
+	if discovered.Load() != 1 || requests.Load() != 1 || len(state.Sessions) != 1 {
+		t.Fatal("session did not connect to the configured services")
+	}
+	state, err = core.Snapshot(t.Context(), state.Sessions[0].ID)
+	data, _ := json.Marshal(state.Messages)
+	if err != nil || strings.Contains(string(data), secret) || !strings.Contains(string(data), "observed [REDACTED]") {
+		t.Fatal("expanded MCP token was not redacted from hook records")
+	}
+}

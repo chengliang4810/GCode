@@ -150,12 +150,7 @@ func (a *App) resourceDirectories(action contracts.EditResourceAction, search fu
 			generation++
 			path.Set("")
 			if action == contracts.ToggleMCPProject {
-				for _, project := range a.state.Projects {
-					if project.ID == a.projectID {
-						path.Set(project.Path)
-						break
-					}
-				}
+				path.Set(a.promptDirectory())
 			}
 			trusted.Set(false)
 			state.setEditorError("")
