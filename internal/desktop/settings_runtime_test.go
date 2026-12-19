@@ -237,8 +237,8 @@ func TestRuntimeComposerDefaultsAndUnavailableReasoning(t *testing.T) {
 	}
 	app.modelID, app.reasoning = "user/first", ""
 	app.normalizeReasoning()
-	if app.reasoning != "Low" || app.modelLabel() != "First" {
-		t.Fatalf("runtime default or label is wrong: %q / %q", app.reasoning, app.modelLabel())
+	if app.reasoning != "Low" || app.centralControls().modelLabel() != "First" {
+		t.Fatalf("runtime default or label is wrong: %q / %q", app.reasoning, app.centralControls().modelLabel())
 	}
 	app.reasoning = "removed-level"
 	app.normalizeReasoning()

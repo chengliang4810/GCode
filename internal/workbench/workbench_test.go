@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"image"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -106,7 +105,6 @@ func testWorkspace(t *testing.T) (*State, *engine.Engine, contracts.Snapshot) {
 		{ID: "change-readme", ProjectID: projectID, Path: "README.md", OldContent: "# Notes", NewContent: "# Project"},
 		{ID: "change-theme", ProjectID: projectID, Path: "internal/theme.go", NewContent: "package theme"},
 	}
-	snapshot.Terminals = []contracts.Terminal{{ID: "terminal-1", ProjectID: projectID, CWD: project, Title: "Terminal", Status: "running"}}
 	state := New(nil, core)
 	state.Update(snapshot)
 	t.Cleanup(func() { _ = state.Close() })
@@ -378,52 +376,6 @@ func TestNormalizeURL(t *testing.T) {
 	}
 }
 
-func TestTerminalTransportIsInMemoryAndCloses(t *testing.T) {
-	var lines []string
-	conn := newStreamConn(func(line string) { lines = append(lines, line) }, nil)
-	if _, err := conn.Write([]byte("echo hello\r")); err != nil {
-		t.Fatal(err)
-	}
-	if len(lines) != 1 || lines[0] != "echo hello" {
-		t.Fatalf("input callbacks: %#v", lines)
-	}
-	buffer := make([]byte, 64)
-	n, err := conn.Read(buffer)
-	if err != nil || string(buffer[:n]) != "echo hello\r\n" {
-		t.Fatalf("echo: %q, %v", buffer[:n], err)
-	}
-	if got := conn.stripEcho("echo hello\r\nhello\r\n"); got != "hello\r\n" {
-		t.Fatalf("duplicate echo: %q", got)
-	}
-	finished := make(chan error, 1)
-	go func() { _, err := conn.Read(buffer); finished <- err }()
-	_ = conn.Close()
-	select {
-	case err := <-finished:
-		if !errors.Is(err, io.EOF) {
-			t.Fatal(err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("closed connection leaked blocked reader")
-	}
-	if _, err := conn.Write([]byte("x")); !errors.Is(err, io.ErrClosedPipe) {
-		t.Fatal("write after close succeeded")
-	}
-}
-
-func TestTerminalUnicodeBackspace(t *testing.T) {
-	line := ""
-	conn := newStreamConn(func(s string) { line = s }, nil)
-	defer conn.Close()
-	_, _ = conn.Write([]byte("echo 你好\x7f呀\r"))
-	if line != "echo 你呀" {
-		t.Fatalf("UTF-8 input damaged: %q", line)
-	}
-	if err := conn.push([]byte(strings.Repeat("x", 8*1024*1024))); err == nil {
-		t.Fatal("unbounded output queue accepted")
-	}
-}
-
 func TestFileActionsCreateRenameDelete(t *testing.T) {
 	s, backend, snapshot := testWorkspace(t)
 	s.ProjectID = snapshot.Projects[0].ID
@@ -500,19 +452,6 @@ func TestHistoryTopologyMerge(t *testing.T) {
 	}
 	if mergeOut != 2 || baseIn != 2 {
 		t.Fatalf("split/rejoin lost parents: outgoing=%d,incoming=%d", mergeOut, baseIn)
-	}
-}
-
-func TestTerminalCRLFAndEscapeFiltering(t *testing.T) {
-	var lines []string
-	c := newStreamConn(func(line string) { lines = append(lines, line) }, nil)
-	defer c.Close()
-	_, err := c.Write([]byte("echo \x1b[Ahello\r\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(lines) != 1 || lines[0] != "echo hello" {
-		t.Fatalf("terminal control sequences leaked into command: %#v", lines)
 	}
 }
 

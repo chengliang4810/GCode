@@ -272,28 +272,33 @@ func (a *App) toggleProviderKey() {
 		state.inlineError = a.t("Provider API key unavailable")
 		return
 	}
-	id, revision := state.inlineID, state.inlineRevision
-	state.keyRequest++
-	request := state.keyRequest
-	state.keyLoading, state.inlineError = true, ""
+	id, finish := state.beginKeyReveal()
 	a.backgroundTask(func() func() {
 		key, err := service.RevealProviderKey(a.ctx, id)
-		return func() {
-			if state.keyRequest != request || state.inlineID != id || state.selected != id {
-				return
-			}
-			defer state.refreshProviders()
-			state.keyLoading = false
-			if state.inlineRevision != revision {
-				return
-			}
-			if err != nil {
-				state.inlineError = err.Error()
-				return
-			}
-			state.revealedKey, state.showKey = key, true
-		}
+		return func() { finish(key, err) }
 	})
+}
+
+func (s *modelSettingsState) beginKeyReveal() (string, func(string, error)) {
+	id, revision := s.inlineID, s.inlineRevision
+	s.keyRequest++
+	request := s.keyRequest
+	s.keyLoading, s.inlineError = true, ""
+	return id, func(key string, err error) {
+		if s.keyRequest != request || s.inlineID != id || s.selected != id {
+			return
+		}
+		defer s.refreshProviders()
+		s.keyLoading = false
+		if s.inlineRevision != revision {
+			return
+		}
+		if err != nil {
+			s.inlineError = err.Error()
+			return
+		}
+		s.revealedKey, s.showKey = key, true
+	}
 }
 
 func (a *App) customProviderDetail(config contracts.ProviderConfiguration, busy func() bool) {

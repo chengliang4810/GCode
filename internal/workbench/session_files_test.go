@@ -1,82 +1,87 @@
 package workbench
 
 import (
-	"context"
-	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/engine"
 	"github.com/egoist/mygo/ui"
 )
 
-type sessionFilesBackend struct {
-	contracts.Service
-	requests []string
-	opened   contracts.LinkedFileRequest
-	failure  error
+func standaloneSession(t *testing.T, core *engine.Engine, name string) contracts.Session {
+	t.Helper()
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{Name: name}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := core.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, session := range snapshot.Sessions {
+		if session.Title == name && session.ProjectID == "" && session.CWD != "" {
+			return session
+		}
+	}
+	t.Fatalf("missing workspace for %q", name)
+	return contracts.Session{}
 }
 
-func (b *sessionFilesBackend) ReadLinkedFile(_ context.Context, request contracts.LinkedFileRequest) (contracts.LinkedFileResult, error) {
-	b.opened = request
-	return contracts.LinkedFileResult{
-		File:         contracts.File{ID: "opened:" + request.SessionID, Name: request.SessionID + ".txt", Path: request.Path, Kind: "file", Loaded: true, ReadOnly: true},
-		AbsolutePath: "/sessions/" + request.SessionID + "/" + request.Path,
-	}, nil
-}
-
-func (b *sessionFilesBackend) ListSessionFiles(_ context.Context, request contracts.SessionFilesRequest) (contracts.SessionFilesResult, error) {
-	b.requests = append(b.requests, request.SessionID)
-	id := request.SessionID
-	return contracts.SessionFilesResult{Root: "/sessions/" + id, Files: []contracts.File{
-		{ID: id + ":docs", Name: "docs", Path: "docs", Kind: "directory"},
-		{ID: id + ":file", ParentID: id + ":docs", Name: id + ".txt", Path: "docs/" + id + ".txt", Kind: "file"},
-	}}, b.failure
+func writeWorkspaceFile(t *testing.T, root, name string, body []byte) string {
+	t.Helper()
+	path := filepath.Join(root, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, body, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 func TestSessionExplorerCanRetryWithoutClosingTheFilesPane(t *testing.T) {
-	s, _, snapshot := testWorkspace(t)
-	backend := &sessionFilesBackend{Service: s.backend, failure: errors.New("temporary directory access failure")}
-	s.backend = backend
-	snapshot.Sessions = []contracts.Session{{ID: "focused", CWD: "/sessions/focused"}}
-	s.Update(snapshot)
-	s.SwitchSession("focused")
+	s, core, _ := testWorkspace(t)
+	current := standaloneSession(t, core, "focused")
+	if err := os.Remove(current.CWD); err != nil {
+		t.Fatal(err)
+	}
+	s.Update(projectSnapshot(t, core))
+	s.SwitchSession(current.ID)
 	tt := ui.NewTester(s.FilesView, 220, 600)
-	if _, ok := tt.AccessByRole(ui.RoleAlert, "File loading incomplete: temporary directory access failure"); !ok {
-		t.Fatal("scan error must stay visible above partial files")
+	detail := s.sessionFiles.error
+	if _, ok := tt.AccessByRole(ui.RoleAlert, "File loading incomplete: "+detail); !ok || detail == "" {
+		t.Fatalf("missing directory error %q in %v", detail, tt.Texts())
 	}
-	if !tt.HasText("docs") {
-		t.Fatal("scan error removed partial files from the current directory")
-	}
-	backend.failure = nil
+	writeWorkspaceFile(t, current.CWD, "docs/current.txt", []byte("recovered"))
 	if err := tt.Click("Retry"); err != nil {
 		t.Fatal(err)
 	}
-	if len(backend.requests) != 2 || backend.requests[1] != "focused" || tt.HasText("temporary directory access failure") {
-		t.Fatalf("retry did not recover the same session directory: %v", backend.requests)
+	tt.Frame()
+	if s.scopeID != current.ID || s.sessionFiles.error != "" || !tt.HasText("docs") || tt.HasText("File loading incomplete: "+detail) {
+		t.Fatalf("retry did not recover the same directory: %v", tt.Texts())
 	}
 }
 
 func TestSessionExplorerSeparatesRootsAndPreservesFolderState(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprint(dark), func(t *testing.T) {
-			s, _, snapshot := testWorkspace(t)
-			backend := &sessionFilesBackend{Service: s.backend}
-			s.backend = backend
-			snapshot.Sessions = []contracts.Session{{ID: "one", CWD: "/sessions/one"}, {ID: "two", CWD: "/sessions/two"}}
-			snapshot.Files = []contracts.File{
-				{ID: "other:docs", Name: "docs", Path: "docs", Kind: "directory", ProjectID: "other"},
-				{ID: "another:docs", Name: "docs", Path: "docs", Kind: "directory", ProjectID: "another"},
-			}
+			s, core, _ := testWorkspace(t)
+			one := standaloneSession(t, core, "one")
+			two := standaloneSession(t, core, "two")
+			writeWorkspaceFile(t, one.CWD, "docs/one.txt", []byte("document one"))
+			writeWorkspaceFile(t, two.CWD, "docs/two.txt", []byte("document two"))
+			snapshot := projectSnapshot(t, core)
 			snapshot.Settings.Appearance.Mode = "light"
 			if dark {
 				snapshot.Settings.Appearance.Mode = "dark"
 			}
 			s.Update(snapshot)
-			s.SwitchSession("one")
+			s.SwitchSession(one.ID)
 			tt := ui.NewTester(s.FilesView, 320, 700)
-			if roots := s.filesIn(""); len(roots) != 1 || roots[0].ID != "one:docs" {
+			if roots := s.filesIn(""); len(roots) != 1 || roots[0].Path != "docs" {
 				t.Fatalf("mixed project roots: %+v", roots)
 			}
 			if tt.HasText("one.txt") {
@@ -91,32 +96,43 @@ func TestSessionExplorerSeparatesRootsAndPreservesFolderState(t *testing.T) {
 			if err := tt.Click("one.txt"); err != nil {
 				t.Fatal(err)
 			}
-			if backend.opened.SessionID != "one" || backend.opened.Path != "docs/one.txt" {
-				t.Fatalf("file opened against wrong session: %+v", backend.opened)
+			if s.active < 0 || s.active >= len(s.tabs) {
+				t.Fatal("opening a file did not create a tab")
 			}
-			requests := len(backend.requests)
-			snapshot.Sessions[0].Status = contracts.Working
-			snapshot.Sessions[0].UpdatedAt = time.Unix(10, 0)
-			s.Update(snapshot)
-			if len(backend.requests) != requests {
-				t.Fatal("streaming update rescanned the directory")
+			doc := s.documents[s.tabs[s.active].id]
+			if doc == nil || doc.sourceSession != one.ID || doc.editor.Buffer.String() != "document one" {
+				t.Fatal("opened the wrong session file")
 			}
-			snapshot.Sessions[0].Status = contracts.Idle
-			s.Update(snapshot)
-			if len(backend.requests) != requests+1 {
-				t.Fatal("completed task did not refresh generated files")
+			writeWorkspaceFile(t, one.CWD, "docs/generated.txt", []byte("generated"))
+			generation := s.sessionFiles.generation
+			for i := range snapshot.Sessions {
+				if snapshot.Sessions[i].ID != one.ID {
+					continue
+				}
+				snapshot.Sessions[i].Status = contracts.Working
+				snapshot.Sessions[i].UpdatedAt = time.Unix(10, 0)
+				s.Update(snapshot)
+				if s.sessionFiles.generation != generation {
+					t.Fatal("streaming update rescanned the directory")
+				}
+				snapshot.Sessions[i].Status = contracts.Idle
+				s.Update(snapshot)
 			}
-			s.SwitchSession("two")
+			tt.Frame()
+			if s.sessionFiles.generation != generation+1 || !tt.HasText("generated.txt") {
+				t.Fatalf("completed task did not refresh generated files: %v", tt.Texts())
+			}
+			s.SwitchSession(two.ID)
 			tt.Frame()
 			if tt.HasText("one.txt") || tt.HasText("two.txt") || len(s.filesIn("")) != 1 {
 				t.Fatal("switch leaked files or expansion state")
 			}
 			s.fileSearch = "two.txt"
 			s.refreshFileSearch()
-			if len(s.search.result.Files) != 1 || s.search.result.Files[0].FileID != "two:file" {
+			if len(s.search.result.Files) != 1 || s.search.result.Files[0].FileID != s.filesIn(s.filesIn("")[0].ID)[0].ID {
 				t.Fatal("search did not use current session")
 			}
-			s.SwitchSession("one")
+			s.SwitchSession(one.ID)
 			tt.Frame()
 			if !tt.HasText("one.txt") || tt.HasText("two.txt") {
 				t.Fatal("return did not restore only the first session's folder state")

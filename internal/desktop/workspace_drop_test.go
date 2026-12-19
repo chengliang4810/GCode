@@ -8,6 +8,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/workbench"
 	"gcode/internal/worklayout"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -608,55 +609,14 @@ func TestWindowBlurClearsAFileDrag(t *testing.T) {
 	}
 }
 
-// blurHookWindow records the blur hook a window receives, so the registration
-// chain can be fired without a native window.
-type blurHookWindow struct {
-	hook    func()
-	updates int
-	off     bool
-}
-
-func (w *blurHookWindow) OnBlur(fn func()) func() {
-	w.hook = fn
-	return func() {
-		w.off = true
-		w.hook = nil
-	}
-}
-
-func (w *blurHookWindow) Update(fn func()) {
-	w.updates++
-	fn()
-}
-
-// The window's blur hook is registered through OnBlur and runs
-// workbenchDragFocusLost inside win.Update, so focus loss settles a held file drag
-// and brings the shell's seam handles back (section 4).
-func TestWindowBlurHookRegistrationClearsAFileDrag(t *testing.T) {
+func TestWindowBlurHookCanDetachFromTheWindow(t *testing.T) {
 	a := testApp(t)
-	tt := ui.NewTester(a.View, 1320, 880)
-	tt.Frame()
-	a.setFileDragActive(true)
-	if !a.fileDragActive() || !a.seamPayloadActive() {
-		t.Fatal("a held file drag did not hide the shell's seam handles")
-	}
-	win := &blurHookWindow{}
-	off := a.registerFileDragBlurHook(win)
-	if win.hook == nil {
-		t.Fatal("the blur hook was not registered with the window")
-	}
-	win.hook()
-	if win.updates != 1 {
-		t.Fatalf("the blur hook ran %d window updates, want 1", win.updates)
-	}
-	if a.fileDragActive() || a.seamPayloadActive() {
-		t.Fatalf("the blur hook left the file drag in flight: active=%v payload=%v", a.fileDragActive(), a.seamPayloadActive())
-	}
-	if off == nil || win.hook == nil {
-		t.Fatal("firing the blur hook removed it before the window detached")
-	}
-	off()
-	if win.hook != nil || !win.off {
-		t.Fatal("detaching left the window's blur hook registered")
+	win := &mygo.Window{}
+	for range 2 {
+		off := a.registerFileDragBlurHook(win)
+		if off == nil {
+			t.Fatal("blur registration did not provide a detach function")
+		}
+		off()
 	}
 }

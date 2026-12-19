@@ -330,12 +330,16 @@ func (s *State) Update(snapshot contracts.Snapshot) {
 	for _, t := range snapshot.Terminals {
 		liveTerminals[t.ID] = true
 		if v := s.terminals[t.ID]; v != nil {
-			v.update(t)
+			v.meta = t
 			s.configureTerminal(v)
 		}
 	}
 	for id, v := range s.terminals {
 		if liveTerminals[id] {
+			continue
+		}
+		// A summary omits terminals belonging to sessions outside the subscription.
+		if _, loaded := snapshot.Messages[v.meta.SessionID]; v.meta.SessionID != "" && !loaded {
 			continue
 		}
 		v.close()
@@ -348,7 +352,7 @@ func (s *State) Update(snapshot contracts.Snapshot) {
 	}
 	if s.pendingTerminal {
 		for _, t := range snapshot.Terminals {
-			if s.terminals[t.ID] == nil && (s.ProjectID == "" || t.ProjectID == s.ProjectID) && (snapshot.Runtime == nil || t.Status == "running" && t.SessionID == s.scopeID) {
+			if s.terminals[t.ID] == nil && s.terminalInScope(t) {
 				s.pendingTerminal = false
 				s.openTerminal(t)
 				break
@@ -395,7 +399,7 @@ func (s *State) commandWithResult(command contracts.Operation, finished func(err
 		}
 		return
 	}
-	if snap, err := s.backend.Snapshot(s.ctx); err == nil {
+	if snap, err := s.backend.Snapshot(s.ctx, s.VisibleSessionIDs()...); err == nil {
 		s.Update(snap)
 	} else {
 		s.Error = err.Error()
@@ -532,7 +536,7 @@ func (s *State) OpenFile(id string) {
 				s.openUnrenderedFile(f, s.openExternalFile)
 				return
 			}
-			if s.snapshot.Runtime != nil && !f.Loaded {
+			if !f.Loaded {
 				s.pendingFile = id
 				s.command(contracts.ChangeFile{Action: contracts.FileOpen, ID: id})
 				return
@@ -624,7 +628,7 @@ func (s *State) OpenSurface(kind string) {
 		s.openBrowser("", "")
 	case "terminal":
 		for _, t := range s.snapshot.Terminals {
-			if (s.ProjectID == "" || t.ProjectID == s.ProjectID) && (s.snapshot.Runtime == nil || t.Status == "running" && t.SessionID == s.scopeID) {
+			if s.terminalInScope(t) {
 				s.openTerminal(t)
 				return
 			}
@@ -667,6 +671,10 @@ func (s *State) viewKey(prefix string) string {
 		return prefix + s.scopeID
 	}
 	return prefix + s.Host + ":" + s.scopeID
+}
+
+func (s *State) terminalInScope(t contracts.Terminal) bool {
+	return t.Status == "running" && t.SessionID == s.scopeID && t.ProjectID == s.ProjectID
 }
 
 func (s *State) NewTerminal() {

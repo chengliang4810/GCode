@@ -1,7 +1,12 @@
 package desktop
 
 import (
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -48,19 +53,58 @@ func TestLoadingPlaceholderWaitsForTheRevealDelay(t *testing.T) {
 	}
 }
 
-func retryFixture(t *testing.T, status string) (*App, contracts.Message) {
+func settledReply(t *testing.T, status string) (*App, contracts.Message) {
 	t.Helper()
-	a := testApp(t)
-	firstID := a.state.Sessions[0].ID
-	a.selectSession(firstID)
-	holdDesktopJobs(t, a)
-	for i := range a.state.Sessions {
-		if a.state.Sessions[i].ID == firstID {
-			a.state.Sessions[i].LastOutcome = status
+	path := t.TempDir()
+	if err := os.WriteFile(filepath.Join(path, "note.md"), []byte("Review complete."), 0600); err != nil {
+		t.Fatal(err)
+	}
+	paused := make(chan struct{})
+	release := make(chan struct{})
+	var calls atomic.Int32
+	a := projectApp(t, path, func(w http.ResponseWriter, r *http.Request) {
+		switch calls.Add(1) {
+		case 1:
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"note\",\"function\":{\"name\":\"read\",\"arguments\":\"{\\\"path\\\":\\\"note.md\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n")
+			return
+		case 2:
+			if status == runStatusFailed {
+				http.Error(w, "cannot continue", http.StatusBadRequest)
+				return
+			}
+			if status == runStatusInterrupted {
+				close(paused)
+				select {
+				case <-r.Context().Done():
+				case <-release:
+				}
+				return
+			}
+		}
+		completeChat(w, r)
+	})
+	t.Cleanup(func() { close(release) })
+	id := a.state.Sessions[0].ID
+	a.selectSession(id)
+	desktopExecute(t, a.service, contracts.SendMessage{Send: &contracts.SendRequest{SessionID: id, Text: "Read note.md"}})
+	if status == runStatusInterrupted {
+		select {
+		case <-paused:
+		case <-time.After(10 * time.Second):
+			t.Fatal("follow-up model request did not start")
+		}
+		desktopExecute(t, a.service, contracts.StopMessage{SessionID: id})
+	}
+	snapshot := awaitDesktopSnapshot(t, a.service, id, func(state contracts.Snapshot) bool { return state.Sessions[0].LastOutcome == status })
+	a.apply(snapshot)
+	for _, message := range snapshot.Messages[id] {
+		if message.Role == "assistant" && message.TurnID != "" {
+			return a, message
 		}
 	}
-	a.state.Runs = append(a.state.Runs, contracts.Run{ID: "audit-run", SessionID: firstID, Status: status, StartedAt: time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC)})
-	return a, activityMessage(a)
+	t.Fatal("no assistant reply after the model read note.md")
+	return nil, contracts.Message{}
 }
 
 // The footer offers a retry only for the reply whose own turn failed or was
@@ -68,7 +112,7 @@ func retryFixture(t *testing.T, status string) (*App, contracts.Message) {
 func TestRetryFooterDispatchesRetryForFailedReply(t *testing.T) {
 	for _, status := range []string{runStatusFailed, runStatusInterrupted} {
 		t.Run(status, func(t *testing.T) {
-			a, message := retryFixture(t, status)
+			a, message := settledReply(t, status)
 			firstID := a.state.Sessions[0].ID
 			a.palette = design.Palette("gcode-light", false)
 			tt := transcriptTester(t, a, &message, 760, 900, false)
@@ -78,19 +122,18 @@ func TestRetryFooterDispatchesRetryForFailedReply(t *testing.T) {
 			if err := tt.Click("Retry response"); err != nil {
 				t.Fatal(err)
 			}
-			if len(queuedOperations[contracts.RetryMessage](a)) != 1 {
-				t.Fatalf("retry dispatched %d commands", len(queuedOperations[contracts.RetryMessage](a)))
+			finished := awaitDesktopSnapshot(t, a.service, firstID, func(state contracts.Snapshot) bool { return state.Sessions[0].LastOutcome == "completed" })
+			if len(finished.Runs) != 2 || finished.Runs[0].SessionID != firstID || finished.Runs[1].SessionID != firstID {
+				t.Fatal("retry must run exactly once in the same session")
 			}
-			if got := queuedOperations[contracts.RetryMessage](a)[0]; got.SessionID != firstID {
-				t.Fatalf("retry dispatched %+v", got)
-			}
+
 		})
 	}
 }
 
 // A completed reply keeps the footer it always had: copy and the date.
 func TestRetryFooterAbsentForCompletedReply(t *testing.T) {
-	a, message := retryFixture(t, "completed")
+	a, message := settledReply(t, "completed")
 	a.palette = design.Palette("gcode-light", false)
 	tt := transcriptTester(t, a, &message, 760, 900, false)
 	if tt.HasText("Retry response") {
@@ -99,8 +142,8 @@ func TestRetryFooterAbsentForCompletedReply(t *testing.T) {
 	if err := tt.Click("Copy message"); err != nil {
 		t.Fatal(err)
 	}
-	if len(queuedOperations[contracts.RetryMessage](a)) != 0 {
-		t.Fatalf("the completed footer dispatched %+v", queuedOperations[contracts.RetryMessage](a))
+	if len(desktopSnapshot(t, a.service, a.sessionID).Runs) != 1 {
+		t.Fatal("copying a completed reply started a retry")
 	}
 }
 

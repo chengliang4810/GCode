@@ -119,28 +119,11 @@ func composerControlHeight() float32 {
 }
 
 func (a *composerController) normalizeReasoning() {
-	model := a.selectedModel()
-	if a.state.Runtime != nil {
-		if a.reasoning == "" && len(model.ReasoningLevels) > 0 {
-			a.reasoning = model.ReasoningLevels[0]
-		}
+	if a.reasoning != "" {
 		return
 	}
-	if len(model.ReasoningLevels) == 0 {
-		a.reasoning = ""
-		return
-	}
-	for _, level := range model.ReasoningLevels {
-		if level == a.reasoning {
-			return
-		}
-	}
-	a.reasoning = model.ReasoningLevels[0]
-	for _, level := range model.ReasoningLevels {
-		if level == "High" {
-			a.reasoning = level
-			break
-		}
+	if levels := a.selectedModel().ReasoningLevels; len(levels) > 0 {
+		a.reasoning = levels[0]
 	}
 }
 

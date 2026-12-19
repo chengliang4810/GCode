@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"gcode/internal/accounting"
 	"gcode/internal/contracts"
 	"github.com/egoist/mygo/ui"
 )
@@ -51,7 +52,7 @@ func TestStoppedConversationMetricsDoNotRecalculateOnScroll(t *testing.T) {
 		Runs:          []contracts.Run{{ID: "turn", SessionID: "session", StartedAt: start, FinishedAt: &finish, Status: "completed"}},
 		ModelRequests: []contracts.ModelRequest{metricRequest("session", "turn", "provider", "request", 100, 20, time.Second)},
 	}}
-	publishMetricsFixture(a)
+	accounting.Refresh(&a.state, []string{"session"})
 	a.metricsFor("session", "")
 	a.metricsFor("session", "turn")
 	if allocs := testing.AllocsPerRun(30, func() { a.metricsFor("session", ""); a.metricsFor("session", "turn") }); allocs != 0 {
@@ -59,7 +60,7 @@ func TestStoppedConversationMetricsDoNotRecalculateOnScroll(t *testing.T) {
 	}
 	a.state.ModelRequests = append(a.state.ModelRequests, metricRequest("session", "turn", "provider", "request2", 50, 10, time.Second))
 	a.state.Revision++
-	publishMetricsFixture(a)
+	accounting.Refresh(&a.state, []string{"session"})
 	if stats := a.metricsFor("session", ""); stats.totals.Requests != 2 {
 		t.Fatal("new accounting did not invalidate metrics")
 	}
@@ -70,11 +71,12 @@ func TestRunningMetricsOnlyAdvanceTheClock(t *testing.T) {
 	now := start.Add(2 * time.Second)
 	a := &App{now: func() time.Time { return now }, state: contracts.Snapshot{
 		Revision:      1,
+		Messages:      map[string][]contracts.Message{"session": nil},
 		Sessions:      []contracts.Session{{ID: "session", Status: contracts.Working}},
 		Runs:          []contracts.Run{{ID: "turn", SessionID: "session", StartedAt: start, Status: "running"}},
 		ModelRequests: []contracts.ModelRequest{metricRequest("session", "turn", "provider", "request", 100, 20, time.Second)},
 	}}
-	publishMetricsFixture(a)
+	accounting.Refresh(&a.state, []string{"session"})
 	first := a.metricsFor("session", "")
 	now = now.Add(3 * time.Second)
 	later := a.metricsFor("session", "")
@@ -85,7 +87,7 @@ func TestRunningMetricsOnlyAdvanceTheClock(t *testing.T) {
 	finish := now
 	a.state.Runs[0].FinishedAt = &finish
 	a.state.Revision++
-	publishMetricsFixture(a)
+	accounting.Refresh(&a.state, []string{"session"})
 	stopped := a.metricsFor("session", "")
 	now = now.Add(time.Hour)
 	if a.metricsFor("session", "").wallDuration != stopped.wallDuration {
@@ -101,9 +103,7 @@ func TestSavedMetricsFollowSameRevisionDetails(t *testing.T) {
 	next := contracts.CloneSnapshot(a.state)
 	next.Messages[firstID] = []contracts.Message{{ID: "loaded", SessionID: firstID, TurnID: "loaded-turn"}}
 	next.ModelRequests = append(next.ModelRequests, metricRequest(firstID, "loaded-turn", "provider", "loaded-request", 100, 20, time.Second))
-	prepared := &App{state: next}
-	publishMetricsFixture(prepared)
-	next = prepared.state
+	accounting.Refresh(&next, []string{firstID})
 	delete(a.state.Messages, firstID)
 
 	before := a.metricsFor(firstID, "").totals.Requests

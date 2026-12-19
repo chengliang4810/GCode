@@ -18,6 +18,7 @@ type WorkspaceLinkedFileService interface {
 type LinkedFileRequest struct {
 	SessionID string `json:"sessionId"`
 	Path      string `json:"path"`
+	Source    bool   `json:"source,omitempty"`
 }
 
 type LinkedFileResult struct {

@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func rowsFixture() ([]contracts.Message, func(contracts.Message) []transcriptRow) {
+func TestConversationRowsSplitAMessageIntoBlockRows(t *testing.T) {
 	entries := []contracts.Message{
 		{ID: "u1", Role: "user", Blocks: []contracts.Block{{ID: "u1b", Kind: "text", Text: "hello"}}},
 		{ID: "a1", Role: "assistant", Blocks: []contracts.Block{
@@ -20,16 +20,7 @@ func rowsFixture() ([]contracts.Message, func(contracts.Message) []transcriptRow
 		}},
 		{ID: "a2", Role: "assistant"},
 	}
-	return entries, func(entry contracts.Message) []transcriptRow {
-		return transcriptRows(entry, false)
-	}
-}
-
-// The list is a row per block, not a row per message: the reference tiles the
-// transcript from block rows, and a message's footer rides its last row.
-func TestConversationRowsSplitAMessageIntoBlockRows(t *testing.T) {
-	entries, rowsOf := rowsFixture()
-	rows := conversationRows(entries, false, rowsOf)
+	rows := conversationRows(entries, false, func(entry contracts.Message) []transcriptRow { return transcriptRows(entry, false) })
 	if len(rows) != 5 {
 		t.Fatalf("rows = %d, want 5", len(rows))
 	}
@@ -185,9 +176,9 @@ func TestTranscriptFooterFollowsTheMessageRows(t *testing.T) {
 // Find moves to the row holding the match, not to the message around it.
 func TestConversationMatchesNameTheRowOfTheMatch(t *testing.T) {
 	a := testApp(t)
-	entries, rowsOf := rowsFixture()
+	entries := transcriptTurns(a.state.Sessions[0].ID, 1)
 	entries[1].Blocks[2].Text = "needle here"
-	rows := conversationRows(entries, false, rowsOf)
+	rows := conversationRows(entries, false, func(entry contracts.Message) []transcriptRow { return transcriptRows(entry, false) })
 	var cache transcriptCache
 	matches := a.conversationMatches(&cache, entries, rows, "needle")
 	if len(matches) != 1 || matches[0] != 3 {

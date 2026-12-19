@@ -381,9 +381,6 @@ func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 		sessionInfoChanged: ui.NewSignal(uint64(0)),
 		sidebar:            true, route: "chat", section: "General", checkout: "Current checkout",
 		drafts: make(map[string]string), expanded: make(map[string]bool), history: []string{"chat"}}
-	if snapshot.Runtime == nil {
-		a.reasoning = "High"
-	}
 	a.connections = options.Connections
 	a.notifications = newDesktopNotifications(snapshot)
 	a.checkForUpdates = options.CheckForUpdates
@@ -1287,14 +1284,8 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 			}
 			a.deviceID = s.DeviceID
 			a.modelID = s.ModelID
-			a.reasoning = "High"
-			if a.state.Runtime != nil {
-				a.reasoning = ""
-			}
+			a.reasoning = s.ReasoningLevel
 			a.branch = s.Branch
-			if s.ReasoningLevel != "" {
-				a.reasoning = s.ReasoningLevel
-			}
 			if s.WorktreeID != "" {
 				a.checkout = "New worktree"
 			} else {
@@ -1309,8 +1300,6 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 			}
 			break
 		}
-	}
-	if id == "" {
 	}
 	a.restoreModelSelection()
 	a.normalizeReasoning()
@@ -1374,29 +1363,6 @@ func (a *App) deviceLabel() string {
 		}
 	}
 	return a.t("This device")
-}
-func (a *App) modelLabel() string {
-	if a.centralControls().invalidModelSelection() {
-		return a.t("Please select a model")
-	}
-	if a.state.Runtime != nil {
-		return a.centralControls().modelLabel()
-	}
-	if a.sessionID == "" && a.modelNoAgents() {
-		return a.t("Configure models")
-	}
-	for _, m := range a.state.Models {
-		if m.ID == a.modelID {
-			return m.Label
-		}
-	}
-	if a.state.ModelCatalog.State == contracts.CatalogLoading {
-		return a.t("Loading models…")
-	}
-	if a.modelID != "" {
-		return a.modelID
-	}
-	return "Select model"
 }
 
 func (a *App) View() {

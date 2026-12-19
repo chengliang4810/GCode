@@ -1,0 +1,74 @@
+//go:build e2e
+
+package e2e
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"gcode/internal/contracts"
+)
+
+func TestDesktopLocalTerminalSessionSwitch(t *testing.T) {
+	for _, appearance := range []string{"light", "dark"} {
+		t.Run(appearance, func(t *testing.T) {
+			binary, artifacts := testPaths(t)
+			data := filepath.Join(artifacts, "data")
+			core := openProfile(t, data)
+			execute(t, core, contracts.CreateSession{Name: "First terminal"})
+			execute(t, core, contracts.CreateSession{Name: "Second terminal"})
+			sessions := snapshot(t, core).Sessions
+			if len(sessions) != 2 || sessions[0].CWD == sessions[1].CWD {
+				t.Fatal("expected separate session directories")
+			}
+			closeProfile(t, core)
+			app := startApp(t, binary, artifacts, "terminals", data, "--local", "--appearance", appearance, "--width", "1480", "--height", "880")
+			app.act("back-to-conversations", "press", "")
+			openSession := func(id string) {
+				t.Helper()
+				app.act("sidebar-session:"+id, "press", "")
+				app.waitKey("transcript-scope:" + id)
+				if !app.waitKey("titlebar-right-pane").checked() {
+					app.act("titlebar-right-pane", "press", "")
+				}
+			}
+			ids := make(map[string]string)
+			check := func() {
+				t.Helper()
+				app.await("terminal ownership in session journals", func() error {
+					state, err := readCommittedSnapshot(data)
+					if err != nil {
+						return err
+					}
+					if len(state.Terminals) != len(ids) {
+						return fmt.Errorf("persisted terminals %d, want %d", len(state.Terminals), len(ids))
+					}
+					for _, terminal := range state.Terminals {
+						if ids[terminal.SessionID] != terminal.ID || terminal.Status != "running" {
+							return fmt.Errorf("terminal %q has unexpected owner %q or status %q", terminal.ID, terminal.SessionID, terminal.Status)
+						}
+					}
+					return nil
+				})
+			}
+			for _, session := range sessions {
+				openSession(session.ID)
+				app.act("terminal", "press", "")
+				id := strings.TrimPrefix(app.awaitKeyPrefix("terminal-body:"), "terminal-body:")
+				app.waitKey("terminal:" + id)
+				ids[session.ID] = id
+				check()
+			}
+			for _, session := range sessions {
+				openSession(session.ID)
+				id := ids[session.ID]
+				app.waitKey("terminal-body:" + id)
+				app.act("workspace-close:terminal:"+id, "press", "")
+				delete(ids, session.ID)
+				check()
+			}
+		})
+	}
+}

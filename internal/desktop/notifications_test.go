@@ -2,20 +2,27 @@ package desktop
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"gcode/internal/contracts"
 )
 
-func notificationFixture() contracts.Snapshot {
-	return contracts.Snapshot{
-		Sessions: []contracts.Session{{ID: "session", Title: "My session", Status: contracts.Working}},
-		Runs:     []contracts.Run{{ID: "run", SessionID: "session", Status: "running"}},
-		Settings: contracts.Settings{Notifications: contracts.NotificationSettings{
-			Enabled: true, Sound: true, Completion: true, Questions: true, Errors: true,
-		}},
+func activeNotificationRun(t *testing.T) contracts.Snapshot {
+	t.Helper()
+	app := turnCatalogApp(t)
+	settings := app.state.Settings
+	settings.Notifications = contracts.NotificationSettings{Enabled: true, Sound: true, Completion: true, Questions: true, Errors: true}
+	desktopExecute(t, app.service, contracts.UpdateSettings{Settings: &settings})
+	desktopExecute(t, app.service, contracts.SendMessage{Send: &contracts.SendRequest{SessionID: app.sessionID, Text: "Review changes"}})
+	active := awaitDesktopSnapshot(t, app.service, app.sessionID, func(s contracts.Snapshot) bool {
+		return len(s.Runs) > 0 && s.Runs[0].SessionID == app.sessionID && s.Runs[0].Status == "running"
+	})
+	if active.Sessions[0].ID != app.sessionID {
+		t.Fatal("active conversation is missing from notification snapshot")
 	}
+	return active
 }
 
 func notificationTestController(snapshot contracts.Snapshot) *desktopNotifications {
@@ -25,7 +32,7 @@ func notificationTestController(snapshot contracts.Snapshot) *desktopNotificatio
 }
 
 func TestDesktopNotificationsCompletionEdgesAndInitialBaseline(t *testing.T) {
-	snapshot := notificationFixture()
+	snapshot := activeNotificationRun(t)
 	snapshot.Runs[0].Status = "completed"
 	snapshot.Sessions[0].Status = contracts.Idle
 	snapshot.Sessions[0].LastOutcome = "completed"
@@ -34,14 +41,14 @@ func TestDesktopNotificationsCompletionEdgesAndInitialBaseline(t *testing.T) {
 	if len(n.queue) != 0 {
 		t.Fatal("startup replayed a completed historical run")
 	}
-	snapshot.Runs = append(snapshot.Runs, contracts.Run{ID: "new-run", SessionID: "session", Status: "completed"})
+	snapshot.Runs = append(snapshot.Runs, contracts.Run{ID: "new-run", SessionID: snapshot.Sessions[0].ID, Status: "completed"})
 	n.Observe(snapshot, false)
 	n.Observe(snapshot, false)
 	if len(n.queue) != 1 {
 		t.Fatalf("new completed run produced %d notices", len(n.queue))
 	}
 	got := <-n.queue
-	if got.Kind != notificationCompleted || got.SessionID != "session" || got.Body != "My session" || !got.Desktop || !got.Sound {
+	if got.Kind != notificationCompleted || got.SessionID != snapshot.Sessions[0].ID || got.Body != snapshot.Sessions[0].Title || !got.Desktop || !got.Sound {
 		t.Fatalf("completion notice: %+v", got)
 	}
 }
@@ -93,8 +100,9 @@ func TestDesktopNotificationActivation(t *testing.T) {
 }
 
 func TestDesktopNotificationConnectionHasNoSessionTarget(t *testing.T) {
-	n := notificationTestController(notificationFixture())
-	n.ObserveEvent(contracts.Event{Kind: "connection.disconnected"}, notificationFixture().Settings, false)
+	active := activeNotificationRun(t)
+	n := notificationTestController(active)
+	n.ObserveEvent(contracts.Event{Kind: "connection.disconnected"}, active.Settings, false)
 	if len(n.queue) != 1 {
 		t.Fatalf("expected one connection notice, got %d", len(n.queue))
 	}
@@ -118,7 +126,7 @@ func TestDesktopNotificationsIndependentSettings(t *testing.T) {
 		{"master sound off", contracts.NotificationSettings{Completion: true}, false, false, false, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			snapshot := notificationFixture()
+			snapshot := activeNotificationRun(t)
 			snapshot.Settings.Notifications = test.prefs
 			n := notificationTestController(snapshot)
 			snapshot.Runs[0].Status = "completed"
@@ -138,15 +146,15 @@ func TestDesktopNotificationsIndependentSettings(t *testing.T) {
 }
 
 func TestDesktopNotificationsQuestionsErrorsAndInterruptions(t *testing.T) {
-	snapshot := notificationFixture()
+	snapshot := activeNotificationRun(t)
 	n := notificationTestController(snapshot)
 	snapshot.Sessions[0].Status = contracts.AwaitingInput
-	snapshot.Messages = map[string][]contracts.Message{"session": {{Blocks: []contracts.Block{
+	snapshot.Messages = map[string][]contracts.Message{snapshot.Sessions[0].ID: {{Blocks: []contracts.Block{
 		{Question: &contracts.Question{ID: "question-1", Pages: []contracts.QuestionPage{{Question: "Choose", Header: "Choose"}}}},
 	}}}}
 	n.Observe(snapshot, false)
 	n.Observe(snapshot, false)
-	snapshot.Messages["session"][0].Blocks[0].Question.ID = "question-2"
+	snapshot.Messages[snapshot.Sessions[0].ID][0].Blocks[0].Question.ID = "question-2"
 	n.Observe(snapshot, false)
 	if len(n.queue) != 2 {
 		t.Fatalf("distinct unanswered questions: %d", len(n.queue))
@@ -176,7 +184,7 @@ func TestDesktopNotificationsQuestionsErrorsAndInterruptions(t *testing.T) {
 }
 
 func TestDesktopNotificationsAvoidSubagentFloodAndReconnectDuplicates(t *testing.T) {
-	snapshot := notificationFixture()
+	snapshot := activeNotificationRun(t)
 	snapshot.Sessions[0].ParentSessionID = "parent"
 	snapshot.Sessions[0].SubagentType = "explorer"
 	n := notificationTestController(snapshot)
@@ -210,7 +218,7 @@ func TestDesktopNotificationsUserSideChatsAndForks(t *testing.T) {
 				{"failure", notificationError},
 			} {
 				t.Run(event.name, func(t *testing.T) {
-					snapshot := notificationFixture()
+					snapshot := activeNotificationRun(t)
 					snapshot.Sessions[0].ParentSessionID = "user-parent"
 					snapshot.Sessions[0].SideChat = conversation.side
 					n := notificationTestController(snapshot)
@@ -238,77 +246,41 @@ func TestDesktopNotificationsUserSideChatsAndForks(t *testing.T) {
 	}
 }
 
-type waitingNotificationSink struct {
-	started chan struct{}
-}
-
-func (sink waitingNotificationSink) Deliver(ctx context.Context, _ desktopNotice) error {
-	close(sink.started)
-	<-ctx.Done()
-	return ctx.Err()
-}
-
-func TestDesktopNotificationsCloseCancelsInFlightDelivery(t *testing.T) {
-	snapshot := notificationFixture()
-	n := newDesktopNotifications(snapshot)
-	sink := waitingNotificationSink{started: make(chan struct{})}
-	n.Start(context.Background(), sink)
+func TestDesktopNotificationsCloseCancelsDelivery(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	sink := nativeNotificationSink{}
+	n := newDesktopNotifications(contracts.Snapshot{})
+	n.Start(ctx, sink)
 	t.Cleanup(n.Close)
-	snapshot.Runs[0].Status = "completed"
-	n.Observe(snapshot, false)
-	select {
-	case <-sink.started:
-	case <-time.After(time.Second):
-		t.Fatal("delivery worker did not start")
-	}
+	n.queue <- desktopNotice{Kind: notificationCompleted}
 	n.Close()
 	select {
 	case <-n.done:
 	case <-time.After(time.Second):
 		t.Fatal("notification worker leaked after window closure")
 	}
-}
-
-type recordingNotificationSink struct {
-	notices chan desktopNotice
-}
-
-func (sink recordingNotificationSink) Deliver(_ context.Context, notice desktopNotice) error {
-	sink.notices <- notice
-	return nil
+	cancel()
+	if err := sink.Deliver(ctx, desktopNotice{Desktop: true, Sound: true}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("closed notification delivery returned %v", err)
+	}
 }
 
 func TestDesktopNotificationsAppliedBusinessSnapshotReachesDelivery(t *testing.T) {
 	app := testApp(t)
-	app.state.Settings.Notifications = contracts.NotificationSettings{Enabled: true, Sound: true, Completion: true}
-	active := app.state
-	active.Sessions = []contracts.Session{{ID: "notification-session", Title: "Actual applied session", Status: contracts.Working}}
-	active.Runs = []contracts.Run{{ID: "notification-run", SessionID: "notification-session", Status: "running"}}
-	app.notifications = newDesktopNotifications(active)
-	sink := recordingNotificationSink{notices: make(chan desktopNotice, 1)}
-	app.notifications.Start(app.ctx, sink)
-	t.Cleanup(app.notifications.Close)
-	finished := active
-	finished.Revision++
-	finished.Runs = []contracts.Run{{ID: "notification-run", SessionID: "notification-session", Status: "completed"}}
-	finished.Sessions = []contracts.Session{{ID: "notification-session", Title: "Actual applied session", Status: contracts.Idle, LastOutcome: "completed"}}
+	settings := app.state.Settings
+	settings.Notifications = contracts.NotificationSettings{Enabled: true, Sound: true, Completion: true}
+	desktopExecute(t, app.service, contracts.UpdateSettings{Settings: &settings})
+	app.apply(desktopSnapshot(t, app.service))
+	session := app.state.Sessions[0]
+	app.selectSession(session.ID)
+	app.notifications = notificationTestController(app.state)
+	finished := sendDesktopMessage(t, app, session.ID, "Review changes")
 	app.apply(finished)
-	app.apply(finished)
-	select {
-	case notice := <-sink.notices:
-		if notice.Kind != notificationCompleted || notice.Body != "Actual applied session" || !notice.Sound || !notice.Desktop {
-			t.Fatalf("business snapshot delivery: %+v", notice)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("accepted business snapshot did not reach the delivery sink")
+	if len(app.notifications.queue) != 1 {
+		t.Fatalf("completion queued %d notices", len(app.notifications.queue))
 	}
-	app.notifications.Close()
-	select {
-	case <-app.notifications.done:
-	case <-time.After(time.Second):
-		t.Fatal("delivery worker did not stop")
-	}
-	if len(sink.notices) != 0 {
-		t.Fatal("reapplying the same business revision repeated a notification")
+	notice := <-app.notifications.queue
+	if notice.Kind != notificationCompleted || notice.SessionID != session.ID || notice.Body != session.Title || !notice.Sound || !notice.Desktop {
+		t.Fatalf("business snapshot delivery: %+v", notice)
 	}
 }

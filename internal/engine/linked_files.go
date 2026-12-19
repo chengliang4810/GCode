@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"gcode/internal/contracts"
 	"gcode/internal/filepreview"
@@ -102,8 +103,10 @@ func (e *Engine) readLinkedFile(ctx context.Context, request contracts.LinkedFil
 	defer handle.Close()
 	extension := strings.ToLower(filepath.Ext(absolute))
 	imageFormat := linkedImageFormat(extension)
+	source := request.Source && (extension == ".html" || extension == ".htm" || extension == ".xhtml")
+	preview := filepreview.Builtin(absolute) && !source
 	limit := int64(linkedTextLimit)
-	if imageFormat != "" || filepreview.Builtin(absolute) || filepreview.External(absolute, nil) {
+	if imageFormat != "" || preview || filepreview.External(absolute, nil) {
 		limit = contracts.MaxAttachmentBytes
 	}
 	data, err := readBoundedWorkspaceFile(ctx, handle, size, limit)
@@ -140,9 +143,12 @@ func (e *Engine) readLinkedFile(ctx context.Context, request contracts.LinkedFil
 		}
 	}
 	if imageFormat == "" {
-		if filepreview.Builtin(absolute) || filepreview.External(absolute, data) {
+		if source && (!utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0) {
+			return result, errors.New("linked source is not UTF-8 text")
+		}
+		if preview || filepreview.External(absolute, data) {
 			file.Kind = contracts.FileExternal
-			if filepreview.Builtin(absolute) {
+			if preview {
 				file.Kind = contracts.FilePreview
 			}
 			key, err := cacheLinkedFile(ctx, dataRoot, extension, data)
@@ -471,7 +477,11 @@ var credentialFiles = []string{
 	statisticsFile,
 	"connection.json",
 	"server.json",
-	"plugin-configuration.json",
+	"settings.json",
+	"models.json",
+	"credentials.json",
+	"mcp.json",
+	"mcp-credentials.json",
 	"host-signing-key.json",
 	"devices.json",
 	"tls/tls-key.pem",
@@ -483,6 +493,10 @@ var credentialFiles = []string{
 
 // isCredentialFile compares a resolved path with the host's credential paths.
 func (e *Engine) isCredentialFile(path string) bool {
+	dir := filepath.Dir(path)
+	if strings.EqualFold(filepath.Base(dir), ".gcode") && strings.EqualFold(filepath.Base(path), "credentials.json") {
+		return true
+	}
 	return e.anyCredentialPath(func(candidate string) bool {
 		return sameLinkedPath(candidate, path)
 	})

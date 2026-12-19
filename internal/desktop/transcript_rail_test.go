@@ -91,13 +91,13 @@ func TestMessageRailBucketsCoverLongConversation(t *testing.T) {
 	}
 }
 
-func railFixtureMessages(turns int) []contracts.Message {
-	var messages []contracts.Message
+func transcriptTurns(sessionID string, turns int) []contracts.Message {
+	messages := make([]contracts.Message, 0, 2*turns)
 	for turn := range turns {
 		userID := fmt.Sprintf("rail-user-%02d", turn)
-		messages = append(messages, contracts.Message{ID: userID, SessionID: "chat-0", Role: "user",
+		messages = append(messages, contracts.Message{ID: userID, SessionID: sessionID, Role: "user",
 			Blocks: []contracts.Block{{ID: userID + ":text", Kind: "text", Text: fmt.Sprintf("Prompt %02d", turn)}}})
-		reply := contracts.Message{ID: fmt.Sprintf("rail-reply-%02d", turn), SessionID: "chat-0", Role: "assistant"}
+		reply := contracts.Message{ID: fmt.Sprintf("rail-reply-%02d", turn), SessionID: sessionID, Role: "assistant"}
 		for block := range 12 {
 			reply.Blocks = append(reply.Blocks, contracts.Block{ID: fmt.Sprintf("%s:%02d", reply.ID, block), Kind: "text",
 				Text: fmt.Sprintf("Reply %02d paragraph %02d", turn, block)})
@@ -112,7 +112,7 @@ func messageRailTester(t *testing.T, width int, dark bool, turns int) (*App, *ui
 	a := testApp(t)
 	firstID := a.state.Sessions[0].ID
 	a.selectSession(firstID)
-	a.state.Messages[a.sessionID] = railFixtureMessages(turns)
+	a.state.Messages[a.sessionID] = transcriptTurns(a.sessionID, turns)
 	a.palette = design.Palette("gcode", dark)
 	a.draft = "KEEP RAIL DRAFT"
 	tt := ui.NewTester(func() {
@@ -292,7 +292,7 @@ func TestMessageRailVisibilityAndLongConversation(t *testing.T) {
 
 func TestMessageRailCacheRebuildsWithTranscriptRows(t *testing.T) {
 	cache := transcriptCache{}
-	messages := railFixtureMessages(3)
+	messages := transcriptTurns("chat-0", 3)
 	entries := cache.entriesFor(1, "chat-0", messages, false)
 	cache.conversationFor(entries, false)
 	old := cache.rail
@@ -312,7 +312,7 @@ func TestMessageRailCacheRebuildsWithTranscriptRows(t *testing.T) {
 func TestMessageRailPointerInFullShell(t *testing.T) {
 	a := testApp(t)
 	a.selectSession(a.state.Sessions[0].ID)
-	a.state.Messages[a.sessionID] = railFixtureMessages(3)
+	a.state.Messages[a.sessionID] = transcriptTurns(a.sessionID, 3)
 	a.state.Settings.Appearance.ReduceMotion = true
 	a.draft = "KEEP SHELL DRAFT"
 	tt := ui.NewTester(a.View, 1320, 600)

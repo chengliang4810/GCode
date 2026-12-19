@@ -72,7 +72,7 @@ func TestTranscriptStreamingKeepsHistoryAnchor(t *testing.T) {
 					a.state.Settings.Appearance.Mode = "dark"
 				}
 				a.expanded["session-info-user"], a.expanded["session-info"] = true, false
-				history := railFixtureMessages(32)
+				history := transcriptTurns(a.sessionID, 32)
 				reply := &history[len(history)-1]
 				reply.Blocks = []contracts.Block{{ID: "active-text", Kind: "text", Text: "FINAL REPLY"}}
 				reply.Streaming = true

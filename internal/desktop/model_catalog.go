@@ -66,14 +66,8 @@ func (a *composerController) modelCatalogState(budget float32) bool {
 	case contracts.CatalogNoAgents:
 		ui.Column().Style(s.Width(s.Fill), s.Padding(16), s.Gap(8), s.Align(s.Center)).Children(func() {
 			icon("terminal", 20)
-			if a.state.Runtime != nil {
-				ui.Text(tr("Add your provider to start a conversation.")).Style(s.FontSize(design.TextSize(design.TextBase)))
-				textButton(tr("Add provider")).OnClick(func() { a.navigate("settings/Providers") })
-			} else {
-				ui.Text(tr("No models configured")).Style(s.FontSize(design.TextSize(design.TextBase)))
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(tr("Configure a provider and enable a model in Settings.")).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted), s.TextAlign(s.Center))
-			}
+			ui.Text(tr("Add your provider to start a conversation.")).Style(s.FontSize(design.TextSize(design.TextBase)))
+			textButton(tr("Add provider")).OnClick(func() { a.navigate("settings/Providers") })
 		})
 	default:
 		return false

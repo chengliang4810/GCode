@@ -55,10 +55,6 @@ func TestSidebarRemoveProjectKeepsChatsAndDraft(t *testing.T) {
 
 func TestSidebarProjectRename(t *testing.T) {
 	a := testApp(t)
-	savedPath := a.state.Projects[0].Path
-	a.state.Runtime = nil
-	a.state.Projects[0].DeviceID = "local"
-	a.state.Projects[0].Path = t.TempDir()
 	project := a.state.Projects[0]
 	tt := ui.NewTester(a.View, 900, 720)
 	row, ok := tt.Find(project.Name)
@@ -87,7 +83,7 @@ func TestSidebarProjectRename(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !slices.ContainsFunc(a.state.Projects, func(p contracts.Project) bool {
-		return p.ID == project.ID && p.Name == "Renamed project" && p.Path == savedPath
+		return p.ID == project.ID && p.Name == "Renamed project" && p.Path == project.Path
 	}) {
 		t.Fatal("rename did not preserve the project ID and path")
 	}

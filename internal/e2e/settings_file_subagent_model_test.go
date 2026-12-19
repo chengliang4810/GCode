@@ -19,7 +19,7 @@ func TestDesktopLocalFileSubagentModelOverride(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
 			binary, artifacts := testPaths(t)
-			data := fileSubagentModelFixture(t, artifacts)
+			data := configureSubagentModels(t, artifacts)
 			file := filepath.Join(data, "agents", "reviewer.md")
 			source := "---\nname: reviewer\ndescription: Review the requested changes.\nmodel: local/Qwen3.5\n---\nReview the fixture.\n"
 			if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
@@ -118,7 +118,7 @@ func TestDesktopLocalFileSubagentModelOverride(t *testing.T) {
 	}
 }
 
-func fileSubagentModelFixture(t *testing.T, artifacts string) string {
+func configureSubagentModels(t *testing.T, artifacts string) string {
 	t.Helper()
 	data := filepath.Join(artifacts, "profile")
 	store, err := storage.Open(storage.Options{Directory: data})

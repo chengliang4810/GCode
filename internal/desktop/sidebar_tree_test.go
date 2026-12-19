@@ -73,7 +73,8 @@ func TestSidebarExplicitNavigationRevealsSameConversationAndDeepProject(t *testi
 	for i := range 5 {
 		addDesktopSession(t, a, a.projectID, fmt.Sprintf("Additional %d", i))
 	}
-	tt := ui.NewTester(a.View, 900, 600)
+	var ctx *ui.Context
+	tt := ui.NewTester(func() { ctx = ui.Current(); a.View() }, 900, 600)
 	target := a.state.Sessions[6]
 	a.selectSession(target.ID)
 	tt.Frame()
@@ -100,13 +101,14 @@ func TestSidebarExplicitNavigationRevealsSameConversationAndDeepProject(t *testi
 	a.expanded["project:"+deepID] = true
 	a.refreshSidebarRows()
 	tt.Frame()
-	a.selectSession(target.ID)
+	ctx.Post(func() { a.selectSession(target.ID) })
+	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
 	targetRow, ok := tt.AccessByRole(ui.RoleButton, target.Title)
 	r = targetRow.Bounds
 	if !ok || r.X >= a.sidebarWidth || r.Y < 0 || r.Y+r.H > 600-54 {
-		t.Fatalf("deep project selection stayed outside viewport: %+v found=%v session=%q target=%q reveal=%q group=%q rows=%d text=%v", r, ok, a.sessionID, target.ID, a.sidebarUI.revealID, a.sidebarUI.revealGroup, len(a.sidebarRows()), tt.Texts())
+		t.Fatalf("deep project selection stayed outside viewport: %+v found=%v session=%q target=%q", r, ok, a.sessionID, target.ID)
 	}
 	a.expanded["project:"+deepID] = true
 	a.refreshSidebarRows()
@@ -224,27 +226,37 @@ func TestSidebarRelativeAgeUsesCurrentClock(t *testing.T) {
 }
 
 func TestSidebarNewProjectRevealWaitsForAuthoritativeSnapshot(t *testing.T) {
-	a := sidebarLayoutApp(t)
+	a := testApp(t)
 	a.sidebarUI.projectsClosed = true
 	a.draft = "Keep pending project draft"
-	request := contracts.ProjectCreate{DeviceID: "local", Name: "Created after reply", Path: "/pending-project"}
+	request := contracts.ProjectCreate{DeviceID: "local", Name: "Created after reply", Path: t.TempDir()}
 	a.newProject.submission, a.newProject.submissionID = &request, "pending-project"
 	a.projectDialogSignal().Set(true)
-	a.projectCommandFinished(contracts.CreateProject{ID: "pending-project", ProjectCreate: &request}, nil)
+	operation := contracts.CreateProject{ID: "pending-project", ProjectCreate: &request}
+	desktopExecute(t, a.service, operation)
+	a.projectCommandFinished(operation, nil)
 	tt := ui.NewTester(a.View, 900, 600)
 	if a.sidebarUI.revealProject == nil || a.sidebarUI.projectsClosed || a.projectDialogSignal().Peek() {
 		t.Fatal("command reply discarded the pending project reveal before its snapshot")
 	}
-	a.state.Projects = append(a.state.Projects, contracts.Project{
-		ID: "created", Name: request.Name, Path: request.Path, DeviceID: request.DeviceID,
-	})
-	a.apply(a.state)
+	snapshot := desktopSnapshot(t, a.service)
+	var created string
+	for _, p := range snapshot.Projects {
+		if p.Name == request.Name {
+			created = p.ID
+		}
+	}
+	if created == "" {
+		t.Fatal("host did not create the requested project")
+	}
+	a.apply(snapshot)
 	tt.Frame()
+	tt.Advance(time.Second)
 	r, ok := tt.Find(request.Name)
 	if !ok || r.X >= a.sidebarWidth || r.Y < 0 || r.Y+r.H > 600-54 || a.sidebarUI.revealProject != nil {
 		t.Fatalf("authoritative project did not become visible: %+v", r)
 	}
-	if a.projectID != "created" || a.draft != "Keep pending project draft" {
+	if a.projectID != created || a.draft != "Keep pending project draft" {
 		t.Fatal("asynchronous project creation did not select the project and preserve the draft")
 	}
 }

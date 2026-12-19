@@ -1,8 +1,6 @@
 package workbench
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"image/png"
 	"os"
@@ -11,45 +9,49 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/gitworkspace"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-type historyTestService struct {
-	contracts.Service
-	requests []contracts.GitHistoryRequest
-	result   contracts.GitHistoryResult
-	err      error
-}
-
-func (s *historyTestService) ListGitHistory(_ context.Context, r contracts.GitHistoryRequest) (contracts.GitHistoryResult, error) {
-	s.requests = append(s.requests, r)
-	return s.result, s.err
-}
-
 func TestGitHistorySurfaceLoadsRefreshesAndScopes(t *testing.T) {
-	s, backend, snapshot := testWorkspace(t)
-	service := &historyTestService{Service: backend, result: contracts.GitHistoryResult{Repository: true, Commits: []contracts.Commit{{SHA: "1234567890", Subject: "real host commit", Author: "host author", AuthoredAt: time.Now(), Refs: []string{"HEAD -> main"}}}}}
-	s.backend = service
-	snapshot.Sessions = []contracts.Session{{ID: "one", CWD: "/host/one"}, {ID: "two", CWD: "/host/two"}}
-	s.Update(snapshot)
-	s.SwitchSession("one")
-	s.OpenSurface("history")
-	if len(service.requests) != 1 || service.requests[0].SessionID != "one" {
-		t.Fatalf("wrong scope: %+v", service.requests)
+	s, core, _ := testWorkspace(t)
+	one := standaloneSession(t, core, "one")
+	two := standaloneSession(t, core, "two")
+	empty := standaloneSession(t, core, "empty")
+	git := func(dir string, args ...string) {
+		t.Helper()
+		if _, err := gitworkspace.Output(t.Context(), dir, args...); err != nil {
+			t.Fatal(err)
+		}
 	}
+	for _, dir := range []string{one.CWD, two.CWD} {
+		git(dir, "init", "-b", "main")
+		git(dir, "config", "user.name", "host author")
+		git(dir, "config", "user.email", "author@example.invalid")
+		git(dir, "config", "commit.gpgSign", "false")
+	}
+	git(one.CWD, "commit", "--allow-empty", "-m", "real host commit")
+	git(two.CWD, "commit", "--allow-empty", "-m", "second repository")
+	snapshot := projectSnapshot(t, core)
+	s.Update(snapshot)
+	s.SwitchSession(one.ID)
+	s.OpenSurface("history")
 	tt := ui.NewTester(s.historyView, 900, 600)
 	if !tt.HasText("real host commit") || !tt.HasText("host author") {
 		t.Fatalf("missing real data: %v", tt.Texts())
 	}
+	git(one.CWD, "commit", "--allow-empty", "-m", "after refresh")
 	if err := tt.Click("Refresh"); err != nil {
 		t.Fatal(err)
 	}
-	if len(service.requests) != 2 {
+	tt.Frame()
+	if !tt.HasText("after refresh") {
 		t.Fatal("refresh did not query host")
 	}
+	generation := s.gitHistory.generation
 	s.Update(snapshot)
-	if len(service.requests) != 2 {
+	if s.gitHistory.generation != generation {
 		t.Fatal("unrelated snapshot reloaded git")
 	}
 	s.historySearch.Set("not present")
@@ -57,27 +59,30 @@ func TestGitHistorySurfaceLoadsRefreshesAndScopes(t *testing.T) {
 	if !tt.HasText("No matching commits.") {
 		t.Fatal("missing search empty state")
 	}
-	s.SwitchSession("two")
-	service.result.Commits[0].Subject = "second repository"
+	s.SwitchSession(two.ID)
 	s.OpenSurface("history")
 	tt.Frame()
-	if len(service.requests) != 3 || service.requests[2].SessionID != "two" || !tt.HasText("second repository") {
-		t.Fatal("switch retained previous repository")
+	if !tt.HasText("second repository") || tt.HasText("real host commit") {
+		t.Fatalf("switch retained previous repository: %v", tt.Texts())
 	}
-	service.err = errors.New("git error sentinel")
-	s.refreshGitHistory(true)
+	if err := os.Remove(empty.CWD); err != nil {
+		t.Fatal(err)
+	}
+	s.SwitchSession(empty.ID)
+	s.OpenSurface("history")
 	tt.Frame()
-	if !tt.HasText("Could not load Git history") || !tt.HasText("git error sentinel") {
-		t.Fatal("load error hidden")
+	if !tt.HasText("Could not load Git history") || s.gitHistory.error == "" || !tt.HasText(s.gitHistory.error) {
+		t.Fatalf("load error hidden: %v", tt.Texts())
 	}
-	service.err = nil
-	service.result = contracts.GitHistoryResult{}
+	if err := os.Mkdir(empty.CWD, 0700); err != nil {
+		t.Fatal(err)
+	}
 	s.refreshGitHistory(true)
 	tt.Frame()
 	if !tt.HasText("The current directory is not a Git repository.") {
 		t.Fatal("non-repo state missing")
 	}
-	service.result.Repository = true
+	git(empty.CWD, "init", "-b", "main")
 	s.refreshGitHistory(true)
 	tt.Frame()
 	if !tt.HasText("This repository has no commits yet.") {

@@ -105,6 +105,7 @@ func TestDesktopLocalTranscriptFoldMotion(t *testing.T) {
 				t.Fatal(err)
 			}
 			settings := snapshot.Settings
+			settings.Appearance.ThinkingDisplay = "collapsed"
 			settings.General.CompactMode = false
 			settings.Appearance.MotionPreference = "off" // Full motion.
 			settings.Appearance.ReduceMotion = false

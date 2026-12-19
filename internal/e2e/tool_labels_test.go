@@ -91,7 +91,7 @@ func TestDesktopLocalSemanticToolLabels(t *testing.T) {
 				taskID := ""
 				for _, message := range body.Messages {
 					if text, ok := message.Content.(string); ok && strings.HasPrefix(text, "Running in background: ") {
-						taskID = strings.TrimSpace(strings.TrimPrefix(text, "Running in background: "))
+						taskID, _, _ = strings.Cut(strings.TrimSpace(strings.TrimPrefix(text, "Running in background: ")), ".")
 					}
 				}
 				base := "http://" + r.Host
@@ -105,7 +105,7 @@ func TestDesktopLocalSemanticToolLabels(t *testing.T) {
 					{ID: "skill", Name: "read", Arguments: fmt.Sprintf(`{"path":%q}`, skillPath)},
 					{ID: "search", Name: "web_search", Arguments: `{"query":"local documentation"}`},
 					{ID: "mcp", Name: "mcp__files__read_text", Arguments: `{}`},
-					{ID: "agent", Name: "Agent", Arguments: `{"description":"调查界面","prompt":"Inspect controls","subagent_type":"missing-fixture-agent"}`},
+					{ID: "agent", Name: "subagent", Arguments: `{"agent":"missing-agent","task":"调查界面"}`},
 				}
 				index := int(requests.Add(1)) - 1
 				delta := map[string]any{"content": "工具展示校验完成"}
@@ -145,7 +145,7 @@ func TestDesktopLocalSemanticToolLabels(t *testing.T) {
 				contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}},
 				contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Tool labels"}},
 				contracts.EditResource{Action: contracts.SaveMCP, Resource: &contracts.ResourceInput{MCP: &contracts.MCPServerInput{
-					ID: "files", Name: "files", Transport: "http", URL: server.URL + "/mcp", Enabled: true,
+					ID: "files", Name: "files", Exposure: "direct", Transport: "http", URL: server.URL + "/mcp", Enabled: true,
 				}}},
 			} {
 				if err := command.Apply(t.Context(), core); err != nil {
@@ -190,11 +190,11 @@ func TestDesktopLocalSemanticToolLabels(t *testing.T) {
 				t.Fatalf("real tool projections were not retained: requests=%d tools=%v", requests.Load(), tools)
 			}
 			for name, tool := range tools {
-				if name != "Agent" && (tool.IsError || tool.Status != "completed") {
+				if name != "subagent" && (tool.IsError || tool.Status != "completed") {
 					t.Fatalf("real tool %s did not complete: %+v", name, tool)
 				}
 			}
-			if tools["Agent"] == nil || !tools["Agent"].IsError || tools["Agent"].Kind != contracts.ToolAgent {
+			if agent := tools["subagent"]; agent == nil || !agent.IsError || agent.Kind != contracts.ToolAgent || agent.Summary != "missing-agent" || agent.Command != "调查界面" {
 				t.Fatal("invalid subagent did not retain the semantic failure record")
 			}
 			if err := core.Close(); err != nil {
@@ -212,7 +212,7 @@ func TestDesktopLocalSemanticToolLabels(t *testing.T) {
 				}
 				// 读取目标在无目标时只报动作词：编号和空摘要都不进这一行。
 				for _, text := range []string{"读取任务输出: 后台校验", "停止任务: 后台校验", "读取目标",
-					"读取网页:", "SKILL.md", "搜索网页: local documentation", "调用工具: files: 读取文本", "启动智能体: 调查界面"} {
+					"读取网页:", "SKILL.md", "搜索网页: local documentation", "调用工具: files: 读取文本", "启动智能体: missing-agent"} {
 					if !activityTreeContains(tree, text) {
 						return fmt.Errorf("missing native semantic label %q", text)
 					}
@@ -220,11 +220,23 @@ func TestDesktopLocalSemanticToolLabels(t *testing.T) {
 				return nil
 			})
 			app.capture("semantic-tool-labels")
-			for _, name := range []string{"task_stop", "get_goal", "read", "mcp__files__read_text"} {
+			for _, name := range []string{"task_stop", "get_goal", "web_search", "mcp__files__read_text", "subagent"} {
 				tool := tools[name]
 				toggle := "activity-item-toggle:" + groupID + ":" + tool.ID
 				app.act(toggle, "press", "")
 				app.waitKey("activity-detail-viewport:" + groupID + ":" + tool.ID)
+				if name == "subagent" {
+					app.await("subagent details show the requested task", func() error {
+						tree, err := app.client.tree()
+						if err != nil {
+							return err
+						}
+						if !activityTreeContains(tree, tool.Command) {
+							return fmt.Errorf("missing subagent task %q", tool.Command)
+						}
+						return nil
+					})
+				}
 				app.capture("detail-" + name)
 				app.act(toggle, "press", "")
 			}

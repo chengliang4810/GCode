@@ -2,67 +2,21 @@ package desktop
 
 import (
 	"context"
-	"errors"
+	"net/http/httptest"
 	"reflect"
 	"testing"
 
-	"gcode/internal/assets"
+	"gcode/internal/appconfig"
 	"gcode/internal/contracts"
+	"gcode/internal/remote"
+	"gcode/internal/storage"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// pairingConnections is the typed command channel the settings page needs:
-// saved connection state, the disconnect command, and the pairing exchange.
-type pairingConnections struct {
-	info       contracts.ConnectionInfo
-	configured []contracts.ConnectionInput
-	paired     []pairingCall
-	pairInfo   contracts.ConnectionInfo
-	pairErr    error
-}
-
-type pairingCall struct {
-	address, code, name string
-}
-
-func (f *pairingConnections) ConnectionInfo(context.Context) (contracts.ConnectionInfo, error) {
-	return f.info, nil
-}
-
-func (f *pairingConnections) ConfigureConnection(_ context.Context, input contracts.ConnectionInput) error {
-	f.configured = append(f.configured, input)
-	f.info.Enabled, f.info.Pending = input.Enabled, true
-	return nil
-}
-
-func (f *pairingConnections) PairDevice(_ context.Context, input contracts.PairDeviceInput) (contracts.ConnectionInfo, error) {
-	f.paired = append(f.paired, pairingCall{input.Address, input.PairingCode, input.DeviceName})
-	if f.pairErr != nil {
-		return contracts.ConnectionInfo{}, f.pairErr
-	}
-	f.info = f.pairInfo
-	return f.pairInfo, nil
-}
-
-// staticTokenConnections deliberately lacks the pairing command: the entry must
-// stay closed instead of the page inventing its own HTTP exchange.
-type staticTokenConnections struct{ info contracts.ConnectionInfo }
-
-func (f *staticTokenConnections) ConnectionInfo(context.Context) (contracts.ConnectionInfo, error) {
-	return f.info, nil
-}
-
-func (f *staticTokenConnections) ConfigureConnection(context.Context, contracts.ConnectionInput) error {
-	return nil
-}
-
 func pairingTestApp(t *testing.T, connections contracts.ConnectionSettingsService) *App {
 	t.Helper()
-	if err := assets.RegisterFonts(); err != nil {
-		t.Fatal(err)
-	}
 	backend := desktopCore(t)
 	settings := desktopSnapshot(t, backend).Settings
 	settings.General.Language = "en"
@@ -89,25 +43,42 @@ func localizedRemoteConnectionTester(app *App, language string, width, height in
 	return tester
 }
 
-func connectedFixture() *pairingConnections {
-	return &pairingConnections{
-		info: contracts.ConnectionInfo{
-			URL:       "https://host.example:27655",
-			ActiveURL: "https://host.example:27655",
-			Enabled:   true,
-			HasToken:  true,
-		},
-		pairInfo: contracts.ConnectionInfo{
-			URL:      "https://next.example:27655",
-			Enabled:  true,
-			HasToken: true,
-			Pending:  true,
-		},
+func pairedConnections(t *testing.T) (*appconfig.Connections, *storage.Store, *remote.Devices) {
+	t.Helper()
+	devices, err := remote.OpenDevices(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
 	}
+	code, _, err := devices.BootstrapCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := remote.Server{Core: desktopCore(t), Devices: devices, Meta: remote.HostMeta{ID: "desktop-test"}}
+	handler, err := server.Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := httptest.NewServer(handler)
+	t.Cleanup(host.Close)
+	store, err := storage.Open(storage.Options{Directory: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	manager, err := appconfig.OpenConnections(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := manager.PairDevice(context.Background(), contracts.PairDeviceInput{Address: host.URL, PairingCode: code, DeviceName: "current"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager.Activate(info.URL)
+	return manager, store, devices
 }
 
 func TestRemoteConnectionSettingsShowsStatusAndPairingActions(t *testing.T) {
-	connections := connectedFixture()
+	connections, _, _ := pairedConnections(t)
 	app := pairingTestApp(t, connections)
 	// The two actions stay inside the card at narrow and wide window widths;
 	// colours and pixel alignment still need a real window.
@@ -145,7 +116,7 @@ func TestRemoteConnectionSettingsShowsStatusAndPairingActions(t *testing.T) {
 }
 
 func TestRemoteConnectionSettingsShowsChinesePairingCopy(t *testing.T) {
-	connections := connectedFixture()
+	connections, _, _ := pairedConnections(t)
 	app := pairingTestApp(t, connections)
 	tt := localizedRemoteConnectionTester(app, "zh-CN", 900, 720)
 	for _, text := range []string{"连接其他设备", "已连接", "连接设备", "断开连接"} {
@@ -165,7 +136,7 @@ func TestRemoteConnectionSettingsShowsChinesePairingCopy(t *testing.T) {
 }
 
 func TestPairingOpensModalWithFocusedAddressAndRejectsEmptyCode(t *testing.T) {
-	connections := connectedFixture()
+	connections, _, _ := pairedConnections(t)
 	app := pairingTestApp(t, connections)
 	tt := remoteConnectionTester(app, 900, 720)
 	if err := tt.Click("Connect device"); err != nil {
@@ -183,12 +154,13 @@ func TestPairingOpensModalWithFocusedAddressAndRejectsEmptyCode(t *testing.T) {
 			t.Fatalf("pairing dialog is missing %q", text)
 		}
 	}
-	if app.runtimeUI.remoteURL != connections.info.URL {
+	if app.runtimeUI.remoteURL != connections.Credentials().URL {
 		t.Fatalf("pairing draft did not start from the saved address: %q", app.runtimeUI.remoteURL)
 	}
+	before := connections.Credentials()
 	clickDialogButton(t, tt, "Connect")
-	if len(connections.paired) != 0 {
-		t.Fatalf("empty pairing code reached the host: %+v", connections.paired)
+	if connections.Credentials() != before {
+		t.Fatal("empty pairing code changed the saved credential")
 	}
 	if !tt.HasText("Enter the 8-character pairing code.") {
 		t.Fatalf("rejected pairing code is not visible: %v", tt.Texts())
@@ -199,7 +171,13 @@ func TestPairingOpensModalWithFocusedAddressAndRejectsEmptyCode(t *testing.T) {
 }
 
 func TestPairingSubmitSendsCodeAndSavesDevice(t *testing.T) {
-	connections := connectedFixture()
+	connections, store, devices := pairedConnections(t)
+	before := connections.Credentials()
+	connections.Activate("")
+	code, _, err := devices.IssueCode()
+	if err != nil {
+		t.Fatal(err)
+	}
 	app := pairingTestApp(t, connections)
 	tt := remoteConnectionTester(app, 900, 720)
 	if err := tt.Click("Connect device"); err != nil {
@@ -209,20 +187,29 @@ func TestPairingSubmitSendsCodeAndSavesDevice(t *testing.T) {
 	if err := tt.Click("Pairing code"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Type("abcd2345")
+	tt.Type(code)
 	tt.Frame()
 	clickDialogButton(t, tt, "Connect")
-	if len(connections.paired) != 1 {
-		t.Fatalf("pairing command: %+v", connections.paired)
+	reopened, err := appconfig.OpenConnections(store)
+	if err != nil {
+		t.Fatal(err)
 	}
-	call := connections.paired[0]
-	if call.address != "https://host.example:27655" || call.code != "abcd2345" || call.name != localDeviceName() {
-		t.Fatalf("pairing command lost the form: %+v", call)
+	saved := reopened.Credentials()
+	if saved.URL != before.URL || !saved.Enabled || saved.Token == before.Token {
+		t.Fatal("pairing did not persist a new credential for the same host")
+	}
+	device, err := devices.Authorize(saved.Token)
+	if err != nil || device.Name != localDeviceName() {
+		t.Fatalf("paired device name: %q, error: %v", device.Name, err)
+	}
+	info, err := reopened.ConnectionInfo(context.Background())
+	if err != nil {
+		t.Fatal(err)
 	}
 	if _, ok := tt.AccessByRole(ui.RoleDialog, "Connect to another device"); ok {
 		t.Fatal("a successful pairing left the dialog open")
 	}
-	if !reflect.DeepEqual(app.runtimeUI.connection, connections.pairInfo) {
+	if !reflect.DeepEqual(app.runtimeUI.connection, info) {
 		t.Fatalf("saved connection: %+v", app.runtimeUI.connection)
 	}
 	if !tt.HasText("Restart the desktop app to apply the connection change. Host tasks continue running.") {
@@ -234,8 +221,11 @@ func TestPairingSubmitSendsCodeAndSavesDevice(t *testing.T) {
 }
 
 func TestPairingShowsHostRejectionMessage(t *testing.T) {
-	connections := connectedFixture()
-	connections.pairErr = errors.New("remote host returned HTTP 401: pairing-code-invalid")
+	connections, _, _ := pairedConnections(t)
+	before, err := connections.ConnectionInfo(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
 	app := pairingTestApp(t, connections)
 	tt := remoteConnectionTester(app, 900, 720)
 	if err := tt.Click("Connect device"); err != nil {
@@ -254,25 +244,27 @@ func TestPairingShowsHostRejectionMessage(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleDialog, "Connect to another device"); !ok {
 		t.Fatal("a failed pairing closed the dialog before retrying")
 	}
-	if !reflect.DeepEqual(app.runtimeUI.connection, connections.info) {
+	if !reflect.DeepEqual(app.runtimeUI.connection, before) {
 		t.Fatalf("a failed pairing changed the saved connection: %+v", app.runtimeUI.connection)
 	}
 }
 
 func TestDisconnectDisablesSavedConnectionAfterRestart(t *testing.T) {
-	connections := connectedFixture()
+	connections, store, _ := pairedConnections(t)
+	before := connections.Credentials()
 	app := pairingTestApp(t, connections)
 	tt := remoteConnectionTester(app, 900, 720)
 	if err := tt.Click("Disconnect"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if len(connections.configured) != 1 {
-		t.Fatalf("disconnect command: %+v", connections.configured)
+	reopened, err := appconfig.OpenConnections(store)
+	if err != nil {
+		t.Fatal(err)
 	}
-	input := connections.configured[0]
-	if input.Enabled || !input.PreserveToken || input.URL != "https://host.example:27655" {
-		t.Fatalf("disconnect must keep the paired device token: %+v", input)
+	saved := reopened.Credentials()
+	if saved.Enabled || saved.URL != before.URL || saved.Token != before.Token {
+		t.Fatal("disconnect did not disable the connection while retaining its pairing")
 	}
 	if !tt.HasText("Restart the desktop app to apply the connection change. Host tasks continue running.") {
 		t.Fatalf("disconnect does not explain the restart boundary: %v", tt.Texts())
@@ -280,7 +272,10 @@ func TestDisconnectDisablesSavedConnectionAfterRestart(t *testing.T) {
 }
 
 func TestPairingEntryNeedsThePairingCommand(t *testing.T) {
-	connections := &staticTokenConnections{info: contracts.ConnectionInfo{URL: "https://host.example:27655", Enabled: true}}
+	manager, _, _ := pairedConnections(t)
+	connections := struct {
+		contracts.ConnectionSettingsService
+	}{manager}
 	app := pairingTestApp(t, connections)
 	tt := remoteConnectionTester(app, 900, 720)
 	pair, ok := tt.AccessByRole(ui.RoleButton, "Connect device")

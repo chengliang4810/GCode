@@ -236,8 +236,6 @@ func (a *App) footerHeading(label string) {
 	ui.Text(trackedHeading(tr(label))).Style(style.Padding(6, 8, 4, 8), style.FontSize(size), style.FixedLineHeight(a.footerTextHeight(size)), style.TextColor(a.palette.Muted), style.FontWeight(500))
 }
 
-// GPUI's inherited phi leading is snapped to physical pixels before the
-// column is sized. Unattached fixtures use their explicitly validated 1x grid.
 func (a *App) footerTextHeight(size float32) float32 {
 	scale := float32(1)
 	if a.win != nil {

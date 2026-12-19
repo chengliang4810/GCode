@@ -26,7 +26,7 @@ func TestTranscriptScrollbarTracksConversationPaneEdge(t *testing.T) {
 				a.right, a.files = false, false
 				a.expanded["session-info-user"], a.expanded["session-info"] = true, scene.info
 				a.state.Settings.Appearance.ReduceMotion = true
-				a.state.Messages[a.sessionID] = railFixtureMessages(3)
+				a.state.Messages[a.sessionID] = transcriptTurns(a.sessionID, 3)
 				a.state.Revision++
 				a.state.Settings.Appearance.Mode = "light"
 				if dark {

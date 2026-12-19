@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"gcode/internal/accounting"
-
 	"gcode/internal/contracts"
 
 	s "github.com/egoist/mygo/style"
@@ -33,7 +32,7 @@ func BenchmarkTranscriptWheel(b *testing.B) {
 			app.expanded["session-info-user"] = true
 			app.expanded["session-info"] = false
 			app.ensureComposerFooterRefs(false)
-			messages := railFixtureMessages(count)
+			messages := transcriptTurns(app.sessionID, count)
 			if scene.rich {
 				for i := range messages {
 					if messages[i].Role != "assistant" {
@@ -46,7 +45,7 @@ func BenchmarkTranscriptWheel(b *testing.B) {
 			}
 			app.state.Messages[app.sessionID] = messages
 			app.state.Revision++
-			publishMetricsFixture(app)
+			accounting.Refresh(&app.state, []string{app.sessionID})
 			var bounds ui.Rect
 			tt := ui.NewTester(func() { app.View(); bounds = app.activePaneScroll().viewport().bounds }, 1320, 880)
 			tt.Frame()
@@ -111,7 +110,7 @@ func BenchmarkStoredTranscriptWheel(b *testing.B) {
 			app.state.Runs = record.Runs
 			app.state.ModelRequests = record.ModelRequests
 			app.state.Revision++
-			publishMetricsFixture(app)
+			accounting.Refresh(&app.state, []string{app.sessionID})
 			if position == "sweep-open" {
 				for _, message := range transcriptEntries(record.Messages) {
 					for _, row := range transcriptRows(message, false) {
@@ -189,7 +188,7 @@ func BenchmarkStoredConversationMetrics(b *testing.B) {
 		b.Fatal(err)
 	}
 	a := &App{state: contracts.Snapshot{Revision: 1, Sessions: []contracts.Session{record.Session}, Messages: map[string][]contracts.Message{record.Session.ID: record.Messages}, Runs: record.Runs, ModelRequests: record.ModelRequests}}
-	publishMetricsFixture(a)
+	accounting.Refresh(&a.state, []string{record.Session.ID})
 	b.Run("recalculate", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
@@ -208,7 +207,7 @@ func BenchmarkStoredConversationMetrics(b *testing.B) {
 func BenchmarkTranscriptLongSession(b *testing.B) {
 	for _, count := range []int{100, 1000} {
 		b.Run(fmt.Sprintf("turns=%d", count), func(b *testing.B) {
-			messages := railFixtureMessages(count)
+			messages := transcriptTurns("", count)
 			last := &messages[len(messages)-1]
 			last.Streaming = true
 			last.Blocks[len(last.Blocks)-1].Text = strings.Repeat("A paragraph with **bold**, `code`, and words.\n\n", 64)
@@ -247,9 +246,13 @@ func longTranscriptTester(tb testing.TB, messages []contracts.Message) (*App, *u
 	app.expanded["session-info-user"] = true
 	app.expanded["session-info"] = false
 	app.ensureComposerFooterRefs(false)
+	messages = slices.Clone(messages)
+	for i := range messages {
+		messages[i].SessionID = app.sessionID
+	}
 	app.state.Messages[app.sessionID] = messages
 	app.state.Revision++
-	publishMetricsFixture(app)
+	accounting.Refresh(&app.state, []string{app.sessionID})
 	tt := ui.NewTester(app.View, 1320, 880)
 	tt.Frame()
 	return app, tt

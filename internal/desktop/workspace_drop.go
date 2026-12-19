@@ -9,6 +9,7 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/workbench"
 	"gcode/internal/worklayout"
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -238,18 +239,7 @@ func (a *App) workbenchDragFocusLost() {
 	a.setTabDragActive(false)
 }
 
-// windowBlurHook is the slice of a window the file-drag fallback registers
-// with: *mygo.Window satisfies it, and a test double records the hook so the
-// registration chain can be exercised without a native window.
-type windowBlurHook interface {
-	OnBlur(func()) func()
-	Update(func())
-}
-
-// registerFileDragBlurHook registers the window's focus-loss hook: the
-// callback runs workbenchDragFocusLost on the UI thread through win.Update, and
-// the returned detach function is kept with the window's other hooks.
-func (a *App) registerFileDragBlurHook(win windowBlurHook) func() {
+func (a *App) registerFileDragBlurHook(win *mygo.Window) func() {
 	return win.OnBlur(func() { win.Update(func() { a.workbenchDragFocusLost() }) })
 }
 

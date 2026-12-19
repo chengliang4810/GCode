@@ -68,90 +68,49 @@ func TestDesktopLocalPanelDragToClose(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			waitWidth := func(label string, want float64) accessNode {
-				t.Helper()
-				var node accessNode
-				app.await(label+" width", func() error {
-					pointer("pointerMove", 600)
-					tree, err := app.client.tree()
-					if err != nil {
-						return err
-					}
-					var found bool
-					node, found = panelMotionNode(tree, label)
-					if !found || math.Abs(node.Bounds.Width-want) > 1 {
-						return fmt.Errorf("%s bounds=%+v, want width=%g", label, node.Bounds, want)
-					}
-					edge := float64(1800)
-					switch label {
-					case "Session sidebar":
-						neighbor, ok := panelMotionNode(tree, "Conversation pane")
-						if !ok {
-							return fmt.Errorf("conversation seam missing")
-						}
-						edge = neighbor.Bounds.X - 1
-					case "Tools workspace":
-						neighbor, ok := panelMotionNode(tree, "Files explorer")
-						if !ok {
-							return fmt.Errorf("files seam missing")
-						}
-						edge = neighbor.Bounds.X
-					}
-					// Accessibility exposes the unclipped content during
-					// a tween; wait for its reveal to reach the seam too.
-					if visible := min(node.Bounds.Width, edge-node.Bounds.X); math.Abs(visible-want) > 1 {
-						return fmt.Errorf("%s visible width=%g, want %g", label, visible, want)
-					}
-					return nil
-				})
-				return node
-			}
-			waitWidth("Files explorer", settings.FilesWidth)
-			waitWidth("Tools workspace", settings.RightPaneWidth-1)
+			const width = 1800
+			files := width - settings.FilesWidth
 			for _, panel := range []struct {
-				name, label, openKey string
-				minimum              float64
-				sidebar              bool
+				name, label, openKey, seamKey string
+				initial, target, direction    float64
 			}{
-				{"sidebar", "Session sidebar", "titlebar-sidebar", float64(design.SidebarMin), true},
-				{"workspace", "Tools workspace", "titlebar-right-pane", float64(design.RightMin), false},
-				{"files", "Files explorer", "titlebar-files", float64(design.FilesMin), false},
+				{"sidebar", "Session sidebar", "titlebar-sidebar", "seam:chat", settings.SidebarWidth, float64(design.SidebarMin), -1},
+				{"workspace", "Tools workspace", "titlebar-right-pane", "seam:right", files - settings.RightPaneWidth, files - float64(design.RightMin), 1},
+				{"files", "Files explorer", "titlebar-files", "seam:files", files, width - float64(design.FilesMin), 1},
 			} {
-				tree, err := app.client.tree()
-				if err != nil {
+				// During a drag the content keeps its previous size while the divider moves.
+				waitSeam := func(description string, expected float64) {
+					t.Helper()
+					app.await(panel.name+" "+description, func() error {
+						tree, err := app.client.tree()
+						if err != nil {
+							return err
+						}
+						grip, err := tree.findKey(panel.seamKey)
+						if err != nil {
+							return err
+						}
+						if _, present := panelMotionNode(tree, panel.label); !present {
+							return fmt.Errorf("%s missing", panel.label)
+						}
+						center := grip.Bounds.X + grip.Bounds.Width/2
+						if math.Abs(center-expected) > 0.5 || grip.Bounds.Width == 0 {
+							return fmt.Errorf("%s center %g, want %g", panel.seamKey, center, expected)
+						}
+						return nil
+					})
+				}
+				app.waitKey("seam:files")
+				waitSeam("before drag", panel.initial)
+				target, direction := panel.target, panel.direction
+				if err := app.client.call("input", map[string]any{"events": []map[string]any{
+					{"type": "pointerMove", "x": panel.initial, "y": 440},
+					{"type": "pointerDown", "x": panel.initial, "y": 440},
+					{"type": "pointerMove", "x": target, "y": 440},
+				}}, nil); err != nil {
 					t.Fatal(err)
 				}
-				pane, found := panelMotionNode(tree, panel.label)
-				if !found {
-					t.Fatalf("%s missing before drag", panel.name)
-				}
-				// Native content excludes the one-DIP divider from the
-				// sidebar and workspace widths; the files dock has no
-				// trailing divider.
-				contentMin := panel.minimum
-				if panel.name != "files" {
-					contentMin--
-				}
-				seam, direction := pane.Bounds.X-1, float64(1)
-				if panel.sidebar {
-					seam, direction = pane.Bounds.X+pane.Bounds.Width, -1
-				}
-				target := seam + direction*(pane.Bounds.Width-contentMin)
-				pointer("pointerMove", seam)
-				pointer("pointerDown", seam)
-				pointer("pointerMove", target)
-				app.await(panel.name+" stays open at minimum", func() error {
-					pointer("pointerMove", target)
-					tree, err := app.client.tree()
-					if err != nil {
-						return err
-					}
-					atMin, present := panelMotionNode(tree, panel.label)
-					if !present || math.Abs(atMin.Bounds.Width-contentMin) > 1 {
-						return fmt.Errorf("%s minimum bounds=%+v, present=%t", panel.name, atMin.Bounds, present)
-					}
-					return nil
-				})
+				waitSeam("stays open at minimum", target)
 				pointer("pointerMove", target+direction*12)
 				// Complete the collapse before releasing: the close must
 				// be triggered by the continued drag, not pointerUp.
@@ -176,7 +135,7 @@ func TestDesktopLocalPanelDragToClose(t *testing.T) {
 				pointer("pointerUp", target+direction*13)
 				app.capture(panel.name + "-drag-closed")
 				app.act(panel.openKey, "press", "")
-				waitWidth(panel.label, contentMin)
+				waitSeam("reopens at minimum", target)
 				app.capture(panel.name + "-reopened-at-minimum")
 			}
 		})

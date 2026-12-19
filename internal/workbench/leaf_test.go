@@ -67,9 +67,7 @@ func TestLeafWorkspacesKeepTheirOwnSurfaces(t *testing.T) {
 // Pulling a terminal tab out of a workspace detaches the view and never the
 // host process: ending a terminal is an explicit terminal.close, not a drag.
 func TestDetachTerminalTabDoesNotCloseTheProcess(t *testing.T) {
-	s, _, snapshot := testWorkspace(t)
-	var sent []contracts.Operation
-	s.Dispatch = func(command contracts.Operation, _ func(error) bool) { sent = append(sent, command) }
+	s, core, snapshot := workspaceWithTerminal(t)
 	terminal := snapshot.Terminals[0]
 	s.openTerminal(terminal)
 	if s.ActiveKind() != "terminal" {
@@ -81,17 +79,17 @@ func TestDetachTerminalTabDoesNotCloseTheProcess(t *testing.T) {
 	if s.TabCount() != 0 {
 		t.Fatalf("the detached terminal left %d tabs", s.TabCount())
 	}
-	for _, command := range sent {
-		if _, ok := command.(contracts.CloseTerminal); ok {
-			t.Fatal("dragging a terminal out of the workspace ended its process")
-		}
+	stream, err := core.OpenTerminal(t.Context(), terminal.ID)
+	if err != nil {
+		t.Fatalf("detaching a tab ended the process: %v", err)
 	}
+	_ = stream.Close()
 }
 
 // A saved leaf reopens its tabs in order and skips surfaces whose backing data
 // is gone, so a restored layout never draws a tab for a deleted terminal.
 func TestReopenRestoresTabsAndSkipsGoneSurfaces(t *testing.T) {
-	_, backend, snapshot := testWorkspace(t)
+	_, backend, snapshot := workspaceWithTerminal(t)
 	file := openableFile(snapshot)
 	terminal := snapshot.Terminals[0]
 	restored := leafState(t, backend, snapshot, "leaf-restored")
@@ -117,7 +115,7 @@ func TestReopenRestoresTabsAndSkipsGoneSurfaces(t *testing.T) {
 // A saved active index of 0 selects the first tab, not the last: restoring a
 // leaf on its first surface never jumps to the end of the tab list.
 func TestReopenActiveZeroSelectsTheFirstTab(t *testing.T) {
-	_, backend, snapshot := testWorkspace(t)
+	_, backend, snapshot := workspaceWithTerminal(t)
 	file := openableFile(snapshot)
 	terminal := snapshot.Terminals[0]
 	restored := leafState(t, backend, snapshot, "leaf-first")
@@ -478,13 +476,12 @@ func TestTransferTabReportsThePreviewTheDestinationAlreadyHolds(t *testing.T) {
 // it) stays in its source with its view: the source is detached only once the
 // destination actually holds the tab (sections 7 and 9).
 func TestTransferTabKeepsTheSourceWhenTheDestinationRefusesTheTerminal(t *testing.T) {
-	s, backend, snapshot := testWorkspace(t)
+	s, backend, snapshot := workspaceWithTerminal(t)
 	dst := leafState(t, backend, snapshot, "leaf-dst")
 	terminal := snapshot.Terminals[0]
-	s.Dispatch = func(contracts.Operation, func(error) bool) {}
 	s.OpenSurface("terminal")
 	if !s.HoldsTab("terminal", terminal.ID) || s.terminals[terminal.ID] == nil {
-		t.Fatalf("fixture tabs = %+v, want the terminal tab and its view", s.tabs)
+		t.Fatalf("tabs = %+v, want the terminal tab and its view", s.tabs)
 	}
 	dst.OnTerminalOpen = func(string) bool { return false }
 	if moved, ok := s.TransferTab(dst, "terminal", terminal.ID); ok {

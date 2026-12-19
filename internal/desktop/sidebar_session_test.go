@@ -63,6 +63,7 @@ func TestSidebarSessionMenuOrderAndCopy(t *testing.T) {
 				}
 				session := a.currentSession()
 				tt := ui.NewTester(a.View, 1320, 880)
+				tt.SetLocale(language)
 				open := func() {
 					t.Helper()
 					if err := rightClickAccessible(tt, ui.RoleButton, session.Title); err != nil {

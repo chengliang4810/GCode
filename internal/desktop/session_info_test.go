@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"gcode/internal/accounting"
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	s "github.com/egoist/mygo/style"
@@ -74,7 +75,8 @@ func TestSessionInfoOnlyAggregatesAgents(t *testing.T) {
 					contracts.Run{ID: "active-run", SessionID: "active-agent", Status: "running", StartedAt: start},
 					contracts.Run{ID: "finished-run", SessionID: "finished-agent", Status: "completed", StartedAt: start, FinishedAt: &finish},
 				)
-				publishMetricsFixture(a)
+				a.state.Messages["active-agent"], a.state.Messages["finished-agent"] = nil, nil
+				accounting.Refresh(&a.state, []string{"active-agent", "finished-agent"})
 				a.workspace.Update(a.state)
 				tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(a.palette.UI()); a.chatWidth = width; a.sessionInfo() }, float32(int(width)), 900)
 				tt.Frame()
@@ -216,16 +218,18 @@ func TestSessionAgentDurationUsesOwnRuns(t *testing.T) {
 		{ID: "second", SessionID: "agent", StartedAt: start.Add(50 * time.Second), Status: "running"},
 		{ID: "nested", SessionID: "nested-agent", StartedAt: start, Status: "running"},
 	}
-	publishMetricsFixture(a)
+	a.state.Sessions = []contracts.Session{{ID: "agent"}, {ID: "nested-agent", ParentSessionID: "agent", SubagentType: "worker"}, {ID: "instant-agent"}}
+	a.state.Messages = map[string][]contracts.Message{"agent": nil, "nested-agent": nil, "instant-agent": nil}
+	accounting.Refresh(&a.state, []string{"agent", "nested-agent"})
 	if elapsed, known := a.sessionAgentDuration("agent"); !known || elapsed != 20*time.Second {
 		t.Fatalf("duration includes idle gaps or another agent: %v, %v", elapsed, known)
 	}
-	publishMetricsFixture(a)
+
 	if elapsed, known := a.sessionAgentDuration("missing"); known || elapsed != 0 {
 		t.Fatalf("missing records reported a duration: %v, %v", elapsed, known)
 	}
 	a.state.Runs = append(a.state.Runs, contracts.Run{ID: "instant", SessionID: "instant-agent", StartedAt: start, FinishedAt: &start, Status: "completed"})
-	publishMetricsFixture(a)
+	accounting.Refresh(&a.state, []string{"instant-agent"})
 	if elapsed, known := a.sessionAgentDuration("instant-agent"); !known || elapsed != 0 {
 		t.Fatalf("zero-duration execution treated as unknown: %v, %v", elapsed, known)
 	}

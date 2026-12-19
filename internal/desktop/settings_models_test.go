@@ -383,15 +383,6 @@ func checkProviderKeyConflict(t *testing.T, dark bool, width int) {
 	}
 }
 
-type providerKeyReadHook struct {
-	contracts.Service
-	read func(context.Context, string) (string, error)
-}
-
-func (s providerKeyReadHook) RevealProviderKey(ctx context.Context, id string) (string, error) {
-	return s.read(ctx, id)
-}
-
 func TestModelSettingsDiscardsObsoleteKeyReveal(t *testing.T) {
 	for _, action := range []string{"edit", "leave", "switch"} {
 		t.Run(action, func(t *testing.T) {
@@ -401,21 +392,22 @@ func TestModelSettingsDiscardsObsoleteKeyReveal(t *testing.T) {
 			app.dispatch(contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}})
 			app.modelsUI.selected = provider.ID
 			app.syncInlineProvider(app.state.CustomProviders[0])
-			app.service = providerKeyReadHook{Service: core, read: func(ctx context.Context, id string) (string, error) {
-				// Simulate an intervening UI action before the read commits.
-				switch action {
-				case "edit":
-					app.runtimeUI.key = "new-draft"
-					app.markInlineProviderDirty()
-				case "leave":
-					app.selectSettingsSection("General")
-				case "switch":
-					app.modelsUI.selected = "other"
-					app.syncInlineProvider(contracts.ProviderConfiguration{Provider: model.Provider{ID: "other"}})
-				}
-				return core.RevealProviderKey(ctx, id)
-			}}
-			app.toggleProviderKey()
+			id, finish := app.modelsUI.beginKeyReveal()
+			key, err := core.RevealProviderKey(t.Context(), id)
+			if err != nil || key != "original-secret" || !app.modelsUI.keyLoading {
+				t.Fatal("saved key was unavailable to the editor")
+			}
+			switch action {
+			case "edit":
+				app.runtimeUI.key = "new-draft"
+				app.markInlineProviderDirty()
+			case "leave":
+				app.selectSettingsSection("General")
+			case "switch":
+				app.modelsUI.selected = "other"
+				app.syncInlineProvider(contracts.ProviderConfiguration{Provider: model.Provider{ID: "other"}})
+			}
+			finish(key, err)
 			if app.modelsUI.showKey || app.modelsUI.revealedKey != "" || app.modelsUI.keyLoading {
 				t.Fatal("obsolete reveal populated the current editor")
 			}

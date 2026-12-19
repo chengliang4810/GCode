@@ -740,7 +740,7 @@ func regionHasColor(img *image.RGBA, r ui.Rect, want [3]uint8, tol int) bool {
 
 // previewFixture draws a lone conversation in the given theme, ready for a
 // preview state to be set directly (no drag ghost mixes into the pixels).
-func previewFixture(t *testing.T, mode string) (*App, *ui.Tester, worklayout.PaneID) {
+func dropPreviewTester(t *testing.T, mode string) (*App, *ui.Tester, worklayout.PaneID) {
 	t.Helper()
 	a := testApp(t)
 	a.selectSession(a.state.Sessions[0].ID)
@@ -752,12 +752,11 @@ func previewFixture(t *testing.T, mode string) (*App, *ui.Tester, worklayout.Pan
 	tt.Frame()
 	leaves := worklayout.Leaves(a.paneRegion().tree)
 	if len(leaves) != 1 {
-		t.Fatalf("preview fixture opened %d leaves, want 1", len(leaves))
+		t.Fatalf("drop preview opened %d leaves, want 1", len(leaves))
 	}
 	return a, tt, leaves[0].ID
 }
 
-// dropPreviewLeafBox is the leaf box a preview paints in for the fixture.
 func dropPreviewLeafBox(a *App, id worklayout.PaneID) ui.Rect {
 	box := a.paneDropRects(a.paneRegion().tree)[id]
 	return ui.Rect{X: float32(box.X), Y: float32(box.Y), W: float32(box.W), H: float32(box.H)}
@@ -769,7 +768,7 @@ func dropPreviewLeafBox(a *App, id worklayout.PaneID) ui.Rect {
 func TestDropPreviewBandDrawsInBothThemes(t *testing.T) {
 	for _, mode := range []string{"light", "dark"} {
 		t.Run(mode, func(t *testing.T) {
-			a, tt, id := previewFixture(t, mode)
+			a, tt, id := dropPreviewTester(t, mode)
 			leaf := dropPreviewLeafBox(a, id)
 			a.setPaneDrop(paneDrop{})
 			tt.Frame()
@@ -826,7 +825,7 @@ func TestDropPreviewBandDrawsInBothThemes(t *testing.T) {
 func TestDropPreviewCenterDrawsInBothThemes(t *testing.T) {
 	for _, mode := range []string{"light", "dark"} {
 		t.Run(mode, func(t *testing.T) {
-			a, tt, id := previewFixture(t, mode)
+			a, tt, id := dropPreviewTester(t, mode)
 			leaf := dropPreviewLeafBox(a, id)
 			a.setPaneDrop(paneDrop{})
 			tt.Frame()

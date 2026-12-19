@@ -1,63 +1,66 @@
 package workbench
 
 import (
-	"context"
 	"fmt"
+	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/engine"
 	"gcode/internal/linktarget"
 	"gcode/internal/linkui"
+	"gcode/internal/remote"
 
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
 
-type linkedTestService struct {
-	contracts.Service
-	request   contracts.LinkedFileRequest
-	result    contracts.LinkedFileResult
-	err       error
-	resources map[string][]byte
+func projectLinks(t *testing.T) (*State, *engine.Engine, contracts.Session) {
+	t.Helper()
+	s, core, snapshot := testWorkspace(t)
+	session := snapshot.Sessions[0]
+	s.SwitchSession(session.ID)
+	return s, core, session
 }
 
-func (service *linkedTestService) ReadLinkedFile(_ context.Context, request contracts.LinkedFileRequest) (contracts.LinkedFileResult, error) {
-	service.request = request
-	return service.result, service.err
-}
-
-func (service *linkedTestService) ReadResource(_ context.Context, ref string) ([]byte, error) {
-	if data, ok := service.resources[ref]; ok {
-		return data, nil
+func requireSameFile(t *testing.T, actual, expected string) {
+	t.Helper()
+	got, err := os.Stat(actual)
+	if err != nil {
+		t.Fatal(err)
 	}
-	return nil, fmt.Errorf("resource unavailable")
+	want, err := os.Stat(expected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(got, want) {
+		t.Fatalf("opened %q, want %q", actual, expected)
+	}
 }
 
 func TestUnsupportedFilesUseDefaultAppWithoutReplacingPreview(t *testing.T) {
 	for _, name := range []string{"report.xlsx", "slides.pptx", "video.mp4", "custom.unknown"} {
 		t.Run(name, func(t *testing.T) {
-			s := linkWorkspace(t)
-			service := &linkedTestService{result: contracts.LinkedFileResult{
-				File:         contracts.File{ID: "external", Name: name, Kind: contracts.FileExternal, AssetRef: "resource"},
-				AbsolutePath: "/workspace/" + name,
-			}}
-			s.backend = service
+
+			s, _, session := projectLinks(t)
+			path := writeWorkspaceFile(t, session.CWD, name, []byte{0, 1, 2, 3})
 			s.choose("file", "existing", "Existing text")
 			s.Error = "previous read error"
 			var opened string
 			s.OnOpenExternalFile = func(source string, result contracts.LinkedFileResult) {
-				if source != "root" {
+				if source != session.ID {
 					t.Fatalf("source changed: %s", source)
 				}
 				opened = result.AbsolutePath
 			}
-			if err := s.OpenLink("root", name); err != nil {
+			if err := s.OpenLink(session.ID, name); err != nil {
 				t.Fatal(err)
 			}
-			if opened != "/workspace/"+name || s.Error != "" || len(s.tabs) != 1 || s.tabs[0].id != "existing" || len(s.documents) != 0 {
+			requireSameFile(t, opened, path)
+			if s.Error != "" || len(s.tabs) != 1 || s.tabs[0].id != "existing" || len(s.documents) != 0 {
 				t.Fatalf("external open damaged preview or retained error: opened=%q error=%q tabs=%+v", opened, s.Error, s.tabs)
 			}
 		})
@@ -66,8 +69,6 @@ func TestUnsupportedFilesUseDefaultAppWithoutReplacingPreview(t *testing.T) {
 
 func TestLocalUnsupportedFileBypassesTextRead(t *testing.T) {
 	s := linkWorkspace(t)
-	service := &linkedTestService{err: fmt.Errorf("must not read as text")}
-	s.backend = service
 	s.OnLinkConfig = func(string, string) linkui.Config {
 		return linkui.Config{Resolve: func(raw string) (linkui.Destination, bool) {
 			return linkui.Destination{Kind: linktarget.File, Local: true}, true
@@ -78,7 +79,7 @@ func TestLocalUnsupportedFileBypassesTextRead(t *testing.T) {
 	if err := s.OpenLink("root", "report.xlsx"); err != nil {
 		t.Fatal(err)
 	}
-	if opened != "/workspace/report.xlsx" || service.request.Path != "" || len(s.tabs) != 0 {
+	if opened != "/workspace/report.xlsx" || len(s.tabs) != 0 {
 		t.Fatal("local unsupported file was read or opened in an editor tab")
 	}
 }
@@ -107,8 +108,6 @@ func TestRenderableFilesOpenEmbeddedPreview(t *testing.T) {
 	for _, name := range []string{"index.html", "PAGE.HTM", "manual.pdf"} {
 		t.Run(name, func(t *testing.T) {
 			s := linkWorkspace(t)
-			service := &linkedTestService{err: fmt.Errorf("preview must not read as text")}
-			s.backend = service
 			s.OnLinkConfig = func(string, string) linkui.Config {
 				return linkui.Config{Resolve: func(string) (linkui.Destination, bool) {
 					return linkui.Destination{Kind: linktarget.File, Local: true}, true
@@ -125,27 +124,76 @@ func TestRenderableFilesOpenEmbeddedPreview(t *testing.T) {
 				t.Fatal(err)
 			}
 			if opened.AbsolutePath != "/workspace/"+name || opened.File.Kind != contracts.FilePreview ||
-				service.request.Path != "" || s.Error != "" || len(s.tabs) != 0 {
+				s.Error != "" || len(s.tabs) != 0 {
 				t.Fatalf("renderable file did not reach the preview: %+v error=%q tabs=%+v", opened, s.Error, s.tabs)
 			}
 		})
 	}
 }
 
-// A line target still addresses source text rather than the rendered document.
 func TestRenderableFileLineTargetOpensSource(t *testing.T) {
-	s := linkWorkspace(t)
-	s.backend = &linkedTestService{result: contracts.LinkedFileResult{
-		File:         contracts.File{ID: "source", Name: "index.html", Path: "/workspace/index.html", Content: "<html>\n<body>\n</body>\n</html>", Loaded: true, ReadOnly: true},
-		AbsolutePath: "/workspace/index.html",
-	}}
-	s.OnOpenFilePreview = func(string, contracts.LinkedFileResult) { t.Fatal("a line target opened a rendered preview") }
-	if err := s.OpenLink("root", "index.html:2"); err != nil {
-		t.Fatal(err)
-	}
-	d := s.documents["source"]
-	if d == nil || d.preview || d.editor.Cursor() != len("<html>\n") || s.ActiveKind() != "file" {
-		t.Fatalf("line target did not reveal the source: %#v", d)
+	for _, mode := range []string{"local", "remote"} {
+		t.Run(mode, func(t *testing.T) {
+			s, core, session := projectLinks(t)
+			if mode == "remote" {
+				devices, err := remote.OpenDevices(t.TempDir())
+				if err != nil {
+					t.Fatal(err)
+				}
+				code, _, err := devices.BootstrapCode()
+				if err != nil {
+					t.Fatal(err)
+				}
+				server := remote.Server{Core: core, Devices: devices, Meta: remote.HostMeta{ID: "links"}}
+				handler, err := server.Handler()
+				if err != nil {
+					t.Fatal(err)
+				}
+				host := httptest.NewServer(handler)
+				defer host.Close()
+				client, err := remote.NewPairingClient(host.URL)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer client.Close()
+				if _, err := client.Pair(t.Context(), code, "editor"); err != nil {
+					t.Fatal(err)
+				}
+				s.backend = client
+			}
+			previews := 0
+			s.OnOpenFilePreview = func(source string, result contracts.LinkedFileResult) {
+				if source != session.ID || result.File.Kind != contracts.FilePreview || result.File.AssetRef == "" {
+					t.Fatal("preview lost its managed source")
+				}
+				previews++
+			}
+			const html = "<html>\n<body>\n</body>\n</html>"
+			for i, path := range []string{"index.html", "PAGE.HTM", "page.xhtml"} {
+				writeWorkspaceFile(t, session.CWD, path, []byte(html))
+				if err := s.OpenLink(session.ID, path); err != nil {
+					t.Fatal(err)
+				}
+				if previews != i+1 {
+					t.Fatalf("missing preview for %q", path)
+				}
+				if err := s.OpenLink(session.ID, path+":2"); err != nil {
+					t.Fatal(err)
+				}
+				d := s.documents[s.activeFile()]
+				if previews != i+1 || d == nil || d.preview || d.file.Name != path || d.editor.Buffer.String() != html || d.editor.Cursor() != len("<html>\n") || s.ActiveKind() != "file" {
+					t.Fatalf("line target did not reveal source for %q", path)
+				}
+			}
+			writeWorkspaceFile(t, session.CWD, "binary.html", []byte{0xff, 0x00})
+			if err := s.OpenLink(session.ID, "binary.html:1"); err == nil {
+				t.Fatal("invalid UTF-8 opened as source")
+			}
+			writeWorkspaceFile(t, session.CWD, "manual.pdf", []byte("%PDF-1.7\n"))
+			if err := s.OpenLink(session.ID, "manual.pdf:1"); err != nil || previews != 4 {
+				t.Fatalf("a PDF line suffix must not create a text editor: %v", err)
+			}
+		})
 	}
 }
 
@@ -270,30 +318,41 @@ func TestBrowserLauncherStartsNativeBlankTab(t *testing.T) {
 }
 
 func TestLinkFromChildRetainsSourceWithoutChangingRoot(t *testing.T) {
-	s := linkWorkspace(t)
-	service := &linkedTestService{result: contracts.LinkedFileResult{
-		File:         contracts.File{ID: "linked", Path: "/workspace/child/说明.MARKDOWN", Name: "说明.MARKDOWN", Content: "第一行\n你好 world", Loaded: true, ReadOnly: true},
-		AbsolutePath: "/workspace/child/说明.MARKDOWN",
-	}}
-	s.backend = service
-	if err := s.OpenLink("child", "说明.MARKDOWN:2:3"); err != nil {
+	s, core, root := projectLinks(t)
+	if err := core.ForkSession(t.Context(), contracts.ForkSession{Action: contracts.ForkSideChat, SessionID: root.ID}); err != nil {
 		t.Fatal(err)
 	}
-	if service.request.SessionID != "child" || service.request.Path != "说明.MARKDOWN" || s.scopeID != "root" {
-		t.Fatalf("source ownership changed: %#v scope=%q", service.request, s.scopeID)
+	s.Update(projectSnapshot(t, core))
+	var child contracts.Session
+	for _, session := range s.snapshot.Sessions {
+		if session.ParentSessionID == root.ID && session.SideChat {
+			child = session
+			break
+		}
 	}
-	d := s.documents["linked"]
-	if d == nil || d.preview || d.editor.Cursor() != len("第一行\n你好") || s.ActiveKind() != "file" {
+	if child.ID == "" {
+		t.Fatal("side session not found")
+	}
+	path := writeWorkspaceFile(t, child.CWD, "说明.MARKDOWN", []byte("第一行\n你好 world"))
+	if err := s.OpenLink(child.ID, "说明.MARKDOWN:2:3"); err != nil {
+		t.Fatal(err)
+	}
+	d := s.documents[s.activeFile()]
+	if d == nil || d.sourceSession != child.ID || s.scopeID != root.ID {
+		t.Fatal("child link lost the source or changed the root")
+	}
+	requireSameFile(t, d.absolutePath, path)
+	if d.preview || d.editor.Cursor() != len("第一行\n你好") || s.ActiveKind() != "file" {
 		t.Fatalf("Unicode line/column did not reveal code: %#v", d)
 	}
-	if err := s.OpenLink("child", "说明.MARKDOWN"); err != nil || !d.preview {
+	if err := s.OpenLink(child.ID, "说明.MARKDOWN"); err != nil || !d.preview {
 		t.Fatalf("Markdown did not default to preview: %v", err)
 	}
 	s.Update(s.snapshot)
 	if d.deleted {
 		t.Fatal("non-snapshot linked document marked deleted")
 	}
-	if err := s.OpenLink("child", "https://example.com/path"); err != nil || s.ActiveKind() != "browser" || s.scopeID != "root" {
+	if err := s.OpenLink(child.ID, "https://example.com/path"); err != nil || s.ActiveKind() != "browser" || s.scopeID != root.ID {
 		t.Fatalf("URL did not route to root workspace: %v", err)
 	}
 }
@@ -316,37 +375,27 @@ func TestLinksRejectUnrelatedOrMissingSources(t *testing.T) {
 }
 
 func TestFailedLinkedFileReadDoesNotLeaveWorkspaceError(t *testing.T) {
-	for _, retrySameFile := range []bool{false, true} {
-		t.Run(fmt.Sprintf("retrySameFile=%t", retrySameFile), func(t *testing.T) {
-			s := linkWorkspace(t)
-			const message = "linked file is not UTF-8 text"
-			const content = "安全感知能力缺口说明\n有效 UTF-8 正文"
-			service := &linkedTestService{err: fmt.Errorf("%s", message)}
-			s.backend = service
-			failedPath := "设备清单.xlsx"
-			if retrySameFile {
-				failedPath = "缺口说明.txt"
-			}
-			if err := s.OpenLink("root", failedPath); err == nil || err.Error() != message {
-				t.Fatalf("failed read returned %v, want %q", err, message)
-			}
-			if tt := ui.NewTester(s.View, 700, 500); s.Error != "" || tt.HasText(message) {
-				t.Fatalf("failed read left a workspace banner: %q", s.Error)
-			}
-			service.err = nil
-			service.result = contracts.LinkedFileResult{
-				File: contracts.File{ID: "text", Path: "/workspace/缺口说明.txt", Name: "缺口说明.txt",
-					Content: content, Loaded: true, ReadOnly: true},
-				AbsolutePath: "/workspace/缺口说明.txt",
-			}
-			if err := s.OpenLink("root", "缺口说明.txt"); err != nil {
-				t.Fatal(err)
+	for _, failedPath := range []string{"设备清单.xlsx", "缺口说明.txt"} {
+		t.Run(failedPath, func(t *testing.T) {
+			s, _, session := projectLinks(t)
+			err := s.OpenLink(session.ID, failedPath)
+			if err == nil {
+				t.Fatal("a missing file opened successfully")
 			}
 			tt := ui.NewTester(s.View, 700, 500)
-			if s.activeFile() != "text" || s.documents["text"].editor.Buffer.String() != content {
+			if s.Error != "" || tt.HasText(err.Error()) {
+				t.Fatalf("failed read left a workspace banner: %q", s.Error)
+			}
+			const content = "安全感知能力缺口说明\n有效 UTF-8 正文"
+			writeWorkspaceFile(t, session.CWD, "缺口说明.txt", []byte(content))
+			if err := s.OpenLink(session.ID, "缺口说明.txt"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if d := s.documents[s.activeFile()]; d == nil || d.editor.Buffer.String() != content {
 				t.Fatal("successful read did not open its UTF-8 contents")
 			}
-			if s.Error != "" || tt.HasText(message) {
+			if s.Error != "" || tt.HasText(err.Error()) {
 				t.Fatalf("valid UTF-8 document still displays the previous read error: %q", s.Error)
 			}
 		})
@@ -402,62 +451,65 @@ func TestMarkdownPreviewNativeCodePreservesTabs(t *testing.T) {
 }
 
 func TestLinkedImageReadsManagedResource(t *testing.T) {
-	s := linkWorkspace(t)
-	ref := "resource://managed/linked-image.svg"
-	service := &linkedTestService{
-		result:    contracts.LinkedFileResult{File: contracts.File{ID: "image", Path: "/tmp/image.svg", Name: "image.svg", Kind: "image", Loaded: true, ReadOnly: true, AssetRef: ref}, AbsolutePath: "/tmp/image.svg"},
-		resources: map[string][]byte{ref: []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="red"/></svg>`)},
-	}
-	s.backend = service
-	if err := s.OpenLink("root", "/tmp/image.svg"); err != nil {
+	s, _, session := projectLinks(t)
+	writeWorkspaceFile(t, session.CWD, "image.svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="red"/></svg>`))
+	if err := s.OpenLink(session.ID, "image.svg"); err != nil {
 		t.Fatal(err)
 	}
-	d := s.documents["image"]
-	if d == nil || d.image == nil || d.imageError != "" {
+	d := s.documents[s.activeFile()]
+	if d == nil || d.file.AssetRef == "" || d.image == nil || d.imageError != "" {
 		t.Fatalf("managed linked image did not decode: %#v", d)
 	}
 }
 
 func TestReopeningLinkedFilePreservesDraftAndRefreshesReadOnlyContent(t *testing.T) {
-	s := linkWorkspace(t)
-	service := &linkedTestService{result: contracts.LinkedFileResult{
-		File:         contracts.File{ID: "document", Path: "notes.md", Name: "notes.md", Content: "original", Loaded: true},
-		AbsolutePath: "/workspace/notes.md",
-	}}
-	s.backend = service
-	if err := s.OpenLink("root", "notes.md"); err != nil {
+	s, core, session := projectLinks(t)
+	writeWorkspaceFile(t, session.CWD, "notes.md", []byte("original"))
+	if err := s.OpenLink(session.ID, "notes.md"); err != nil {
 		t.Fatal(err)
 	}
-	d := s.documents["document"]
+	d := s.documents[s.activeFile()]
+	if d == nil || d.file.ReadOnly {
+		t.Fatal("did not open an editable project file")
+	}
 	d.editor.Buffer.Set("draft")
-	if err := s.OpenLink("root", "notes.md"); err != nil || d.editor.Buffer.String() != "draft" || d.conflict != nil {
+	if err := s.OpenLink(session.ID, "notes.md"); err != nil || d.editor.Buffer.String() != "draft" || d.conflict != nil {
 		t.Fatal("reopening unchanged file replaced an unsaved draft")
 	}
-	service.result.File.Content = "external change"
-	if err := s.OpenLink("root", "notes.md"); err != nil || d.editor.Buffer.String() != "draft" || d.conflict == nil {
+	writeWorkspaceFile(t, session.CWD, "notes.md", []byte("external change"))
+	if err := s.OpenLink(session.ID, "notes.md"); err != nil || d.editor.Buffer.String() != "draft" || d.conflict == nil {
 		t.Fatal("reopening changed file did not preserve draft and conflict")
 	}
-	d.editor.Buffer.Reset("original")
-	service.result.File.ReadOnly = true
-	if err := s.OpenLink("root", "notes.md"); err != nil || d.editor.Buffer.String() != "external change" {
-		t.Fatal("read-only file did not refresh")
+	outside := standaloneSession(t, core, "separate")
+	s.Update(projectSnapshot(t, core))
+	s.SwitchSession(outside.ID)
+	writeWorkspaceFile(t, outside.CWD, "notes.md", []byte("read only"))
+	if err := s.OpenLink(outside.ID, "notes.md"); err != nil {
+		t.Fatal(err)
+	}
+	readonly := s.documents[s.activeFile()]
+	if readonly == nil || !readonly.file.ReadOnly {
+		t.Fatal("standalone link should be read-only")
+	}
+	writeWorkspaceFile(t, outside.CWD, "notes.md", []byte("external change"))
+	if err := s.OpenLink(outside.ID, "notes.md"); err != nil || readonly.editor.Buffer.String() != "external change" {
+		t.Fatalf("read-only file did not refresh: %v", err)
 	}
 }
 
 func TestConflictReloadWorksForLinkedFileOutsideSnapshot(t *testing.T) {
-	s := linkWorkspace(t)
-	service := &linkedTestService{result: contracts.LinkedFileResult{
-		File:         contracts.File{ID: "external", Path: "notes.go", Name: "notes.go", Content: "original", Loaded: true},
-		AbsolutePath: "/workspace/notes.go",
-	}}
-	s.backend = service
-	if err := s.OpenLink("root", "notes.go"); err != nil {
+	s, _, session := projectLinks(t)
+	writeWorkspaceFile(t, session.CWD, "notes.go", []byte("original"))
+	if err := s.OpenLink(session.ID, "notes.go"); err != nil {
 		t.Fatal(err)
 	}
-	d := s.documents["external"]
+	d := s.documents[s.activeFile()]
+	if d == nil || !d.linked || d.file.ReadOnly {
+		t.Fatal("missing editable linked document outside snapshot")
+	}
 	d.editor.Buffer.Set("my edit")
-	service.result.File.Content = "external edit"
-	if err := s.OpenLink("root", "notes.go"); err != nil {
+	writeWorkspaceFile(t, session.CWD, "notes.go", []byte("external edit"))
+	if err := s.OpenLink(session.ID, "notes.go"); err != nil {
 		t.Fatal(err)
 	}
 	tt := ui.NewTester(s.View, 360, 600)
@@ -559,85 +611,43 @@ func TestPreviewSelectionCopiesOriginalFilePathAcrossParagraphs(t *testing.T) {
 	}
 }
 
-type controlledImageRead struct {
-	ref      string
-	response chan []byte
-}
-
-type controlledImageService struct {
-	contracts.Service
-	requests chan controlledImageRead
-}
-
-func (service *controlledImageService) ReadResource(ctx context.Context, ref string) ([]byte, error) {
-	request := controlledImageRead{ref: ref, response: make(chan []byte, 1)}
-	select {
-	case service.requests <- request:
-	case <-ctx.Done():
-		return nil, ctx.Err()
+func linkedSVG(t *testing.T, core *engine.Engine, session contracts.Session, width int) contracts.LinkedFileResult {
+	t.Helper()
+	source := fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d"/>`, width, width)
+	writeWorkspaceFile(t, session.CWD, "image.svg", []byte(source))
+	result, err := core.ReadLinkedFile(t.Context(), contracts.LinkedFileRequest{SessionID: session.ID, Path: "image.svg"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	select {
-	case data := <-request.response:
-		return data, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	if result.File.Kind != "image" || result.File.AssetRef == "" {
+		t.Fatal("missing managed SVG resource")
 	}
+	return result
 }
 
 func TestDocumentImageIgnoresOlderReadCompletingLast(t *testing.T) {
-	s := linkWorkspace(t)
-	service := &controlledImageService{requests: make(chan controlledImageRead, 2)}
-	s.backend = service
-	s.openDocument(contracts.File{ID: "image", Path: "image.svg", Name: "image.svg"}, "root", "/workspace/image.svg", true)
-	d := s.documents["image"]
-	d.file.Kind, d.file.AssetRef, d.file.Version = "image", "resource://managed/old.svg", 1
+	s, core, session := projectLinks(t)
+	old := linkedSVG(t, core, session, 10)
+	s.openDocument(old.File, session.ID, old.AbsolutePath, true)
+	d := s.documents[old.File.ID]
 	readOld, finishOld := s.documentImageRequest(d)
-	type result struct {
-		data []byte
-		err  error
-	}
-	start := func(read func(context.Context) ([]byte, error)) <-chan result {
-		done := make(chan result, 1)
-		go func() { data, err := read(s.ctx); done <- result{data, err} }()
-		return done
-	}
-	receiveRequest := func() controlledImageRead {
-		select {
-		case request := <-service.requests:
-			return request
-		case <-time.After(time.Second):
-			t.Fatal("controlled image read did not start")
-			return controlledImageRead{}
-		}
-	}
-	oldDone := start(readOld)
-	oldRequest := receiveRequest()
-	d.file.AssetRef, d.file.Version = "resource://managed/new.svg", 2
+	current := linkedSVG(t, core, session, 40)
+	d.file = current.File
 	readNew, finishNew := s.documentImageRequest(d)
-	newDone := start(readNew)
-	newRequest := receiveRequest()
-	if oldRequest.ref != "resource://managed/old.svg" || newRequest.ref != d.file.AssetRef {
-		t.Fatal("reader did not snapshot its resource")
-	}
-	receive := func(done <-chan result) result {
-		select {
-		case value := <-done:
-			return value
-		case <-time.After(time.Second):
-			t.Fatal("controlled image read did not complete")
-			return result{}
-		}
-	}
-	newRequest.response <- []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"/>`)
-	newResult := receive(newDone)
-	finishNew(newResult.data, newResult.err)
+	finishNew(readNew(t.Context()))
 	newImage := d.image
-	if newImage == nil {
-		t.Fatal("new image did not decode")
+	svg, ok := newImage.(*ui.SVG)
+	if !ok {
+		t.Fatalf("new image did not decode: %q", d.imageError)
 	}
-	oldRequest.response <- []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>`)
-	oldResult := receive(oldDone)
-	finishOld(oldResult.data, oldResult.err)
+	if width, _ := svg.Size(); width != 40 {
+		t.Fatalf("new image width %v", width)
+	}
+	data, err := readOld(t.Context())
+	if err != nil || !strings.Contains(string(data), "width=\"10\"") {
+		t.Fatalf("old read lost its original resource: %v", err)
+	}
+	finishOld(data, err)
 	finishOld(nil, fmt.Errorf("obsolete read failed"))
 	if d.image != newImage || d.imageError != "" {
 		t.Fatal("old image read replaced newer image or error")
@@ -648,22 +658,15 @@ func TestImageRefreshWithSnapshotAndLinkedReadInEitherOrder(t *testing.T) {
 	for _, snapshotFirst := range []bool{true, false} {
 		for _, versionChanged := range []bool{true, false} {
 			t.Run(fmt.Sprintf("snapshot-first=%t/version-changed=%t", snapshotFirst, versionChanged), func(t *testing.T) {
-				s := linkWorkspace(t)
-				oldFile := contracts.File{ID: "image", ProjectID: "project", Path: "image.svg", Name: "image.svg",
-					Kind: "image", AssetRef: "resource://managed/old.svg", Version: 1, Loaded: true}
-				newFile := oldFile
-				newFile.AssetRef = "resource://managed/new.svg"
-				if versionChanged {
-					newFile.Version++
+				s, core, session := projectLinks(t)
+				oldFile := linkedSVG(t, core, session, 10).File
+				newFile := linkedSVG(t, core, session, 40).File
+				if oldFile.ID != newFile.ID || oldFile.AssetRef == newFile.AssetRef || oldFile.Version == newFile.Version {
+					t.Fatal("expected new image bytes at the same path")
 				}
-				service := &linkedTestService{
-					result: contracts.LinkedFileResult{File: newFile, AbsolutePath: "/workspace/image.svg"},
-					resources: map[string][]byte{
-						oldFile.AssetRef: []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>`),
-						newFile.AssetRef: []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"/>`),
-					},
+				if !versionChanged {
+					oldFile.Version = newFile.Version
 				}
-				s.backend = service
 				s.snapshot.Files = []contracts.File{oldFile}
 				s.OpenFile(oldFile.ID)
 				d := s.documents[oldFile.ID]
@@ -683,7 +686,7 @@ func TestImageRefreshWithSnapshotAndLinkedReadInEitherOrder(t *testing.T) {
 				snapshot := s.snapshot
 				snapshot.Files = []contracts.File{newFile}
 				reopen := func() {
-					if err := s.OpenLink("root", "image.svg"); err != nil {
+					if err := s.OpenLink(session.ID, "image.svg"); err != nil {
 						t.Fatal(err)
 					}
 				}

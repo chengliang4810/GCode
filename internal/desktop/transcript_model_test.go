@@ -403,7 +403,7 @@ func TestTranscriptTailUpdateMatchesFullProjection(t *testing.T) {
 	for _, prefix := range []string{"", "side:chat:"} {
 		for _, compact := range []bool{false, true} {
 			t.Run(fmt.Sprintf("prefix=%q/compact=%t", prefix, compact), func(t *testing.T) {
-				messages := railFixtureMessages(600)
+				messages := transcriptTurns("chat", 600)
 				last := &messages[len(messages)-1]
 				last.TurnID = "active"
 				messages = append(messages, contracts.Message{

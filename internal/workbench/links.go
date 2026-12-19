@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"gcode/internal/assets"
 	"gcode/internal/contracts"
 	"gcode/internal/filepreview"
 	"gcode/internal/linktarget"
@@ -179,7 +178,7 @@ func (s *State) openLinkTarget(sessionID string, target linktarget.Target) error
 			s.choose("file", result.File.ID, result.File.Name)
 			return nil
 		}
-		request := contracts.LinkedFileRequest{SessionID: sessionID, Path: target.Path}
+		request := contracts.LinkedFileRequest{SessionID: sessionID, Path: target.Path, Source: target.Line > 0}
 		if s.win == nil {
 			result, readErr := service.ReadLinkedFile(ctx, request)
 			return finish(result, readErr)
@@ -357,14 +356,10 @@ func (s *State) documentImageRequest(d *document) (func(context.Context) ([]byte
 	ref, scope, id, version := d.file.AssetRef, s.scopeID, d.file.ID, d.file.Version
 	service, hasResources := s.backend.(contracts.ResourceService)
 	read := func(ctx context.Context) ([]byte, error) {
-		if strings.HasPrefix(ref, "resource://") {
-			if hasResources {
-				return service.ReadResource(ctx, ref)
-			}
+		if !hasResources || !strings.HasPrefix(ref, "resource://") {
 			return nil, fmt.Errorf("image resource is unavailable")
 		}
-		// Only bundled fixtures use application assets.
-		return assets.Read(ref)
+		return service.ReadResource(ctx, ref)
 	}
 	finish := func(data []byte, err error) {
 		current := s.documents[id]

@@ -28,11 +28,17 @@ import (
 	"gcode/internal/storage"
 )
 
-// The transcript is produced and persisted by the real local core talking to a
-// loopback model fixture. Native link actions then read real host files and load
-// a loopback web page; no transcript or snapshot is fabricated.
 func TestDesktopLocalTranscriptLinks(t *testing.T) {
 	requireNativeDesktop(t)
+	testTranscriptLinks(t, true)
+}
+
+func TestDesktopLocalTranscriptFiles(t *testing.T) {
+	testTranscriptLinks(t, false)
+}
+
+func testTranscriptLinks(t *testing.T, webViews bool) {
+	t.Helper()
 	for _, appearance := range []string{"light", "dark"} {
 		t.Run(appearance, func(t *testing.T) {
 			binary, artifacts := testPaths(t)
@@ -114,7 +120,8 @@ reportViewport();
 			}))
 			defer page.Close()
 			pageURL := page.URL + "/links-proof"
-			const pageHTML = `<!doctype html><html><head><title>NATIVE PREVIEW DOCUMENT</title><link rel="stylesheet" href="preview.css"><link rel="icon" href="data:,"></head><body><h1>Embedded HTML preview</h1><img src="preview.png"><p class="relative">Relative stylesheet and image load beside the document.</p></body></html>`
+			const pageHTML = `<!doctype html>
+<html><head><title>NATIVE PREVIEW DOCUMENT</title><link rel="stylesheet" href="preview.css"><link rel="icon" href="data:,"></head><body><h1>Embedded HTML preview</h1><img src="preview.png"><p class="relative">Relative stylesheet and image load beside the document.</p></body></html>`
 			for name, contents := range map[string][]byte{
 				"preview.html": []byte(pageHTML),
 				"preview.css":  []byte("h1 { color: #c23668; } p.relative { font-size: 14px; }"),
@@ -129,7 +136,7 @@ reportViewport();
 			if filepath.VolumeName(workspace) != "" {
 				imagePath = "/" + imagePath
 			}
-			reply := fmt.Sprintf("[Open README](README.MARKDOWN)\n\n![Inline fixture image](<%s>)\n\n![GIF fixture](animated.gif)\n\n[Missing file](missing-file.txt) · [UTF-8 text](缺口说明.txt)\n\n[Source line](<%s:3:8>)\n\n[PNG image](image.png)\n\n[SVG image](icon.svg)\n\n[Rendered page](preview.html)\n\n[PDF report](manual.pdf)\n\n[Local web page](%s)",
+			reply := fmt.Sprintf("[Open README](README.MARKDOWN)\n\n![Inline fixture image](<%s>)\n\n![GIF fixture](animated.gif)\n\n[Missing file](missing-file.txt) · [UTF-8 text](缺口说明.txt)\n\n[Source line](<%s:3:8>)\n\n[PNG image](image.png)\n\n[SVG image](icon.svg)\n\n[HTML source](preview.html:2) · [Rendered page](preview.html)\n\n[PDF report](manual.pdf)\n\n[Local web page](%s)",
 				imagePath, filepath.ToSlash(sourcePath), pageURL)
 			var modelRequests atomic.Int32
 			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -172,14 +179,15 @@ reportViewport();
 			settings.Appearance.MotionPreference = "off"
 			settings.Appearance.PauseInBackground = false
 			settings.General.CompactMode = false
+			settings.General.ThreadNamingModel = "first-message"
 			settings.General.OpenLinksExternally = false
 			settings.Appearance.FontSize, settings.Appearance.CodeFontSize = 14, 12
-			config := model.Provider{ID: "links", Name: "Local link fixture", Protocol: model.Chat,
+			config := model.Provider{ID: "links", Name: "Local links", Protocol: model.Chat,
 				BaseURL: provider.URL, Models: []model.Model{{ID: "test"}}}
 			for _, command := range []contracts.Operation{
 				contracts.UpdateSettings{Settings: &settings},
 				contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}},
-				contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Native link fixture"}},
+				contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Links"}},
 			} {
 				if err := command.Apply(t.Context(), core); err != nil {
 					t.Fatal(err)
@@ -190,7 +198,7 @@ reportViewport();
 				t.Fatal(err)
 			}
 			if err := core.SendMessage(t.Context(), contracts.SendMessage{Send: &contracts.SendRequest{
-				RequestID: "links-seed", ProjectID: snapshot.Projects[0].ID, ModelID: "links/test", Text: "Show the local fixture links.",
+				RequestID: "links-seed", ProjectID: snapshot.Projects[0].ID, ModelID: "links/test", Text: "Show the local files.",
 			}}); err != nil {
 				t.Fatal(err)
 			}
@@ -204,7 +212,7 @@ reportViewport();
 					break
 				}
 				if time.Now().After(deadline) {
-					t.Fatal("real core link fixture did not complete")
+					t.Fatal("link request did not complete")
 				}
 				time.Sleep(20 * time.Millisecond)
 			}
@@ -215,7 +223,7 @@ reportViewport();
 			}
 			messageCount := len(snapshot.Messages[sessionID])
 			if modelRequests.Load() != 1 {
-				t.Fatalf("model fixture received %d requests, want 1", modelRequests.Load())
+				t.Fatalf("model endpoint received %d requests, want 1", modelRequests.Load())
 			}
 			var persistedReply bool
 			for _, message := range snapshot.Messages[sessionID] {
@@ -387,11 +395,14 @@ reportViewport();
 			// both navigate to line 3, character column 8 after Chinese/emoji.
 			selection := utf8.RuneCountInString("package main\n\n") + 7
 			app.pressLinkLabel("link", "Preview source")
-			app.assertLinkSource(source, selection)
+			app.assertLinkSource("source.go", source, selection)
 			app.capture("preview-relative-source-location")
 			app.pressLinkLabel("link", "Source line")
-			app.assertLinkSource(source, selection)
+			app.assertLinkSource("source.go", source, selection)
 			app.capture("transcript-absolute-source-location")
+			app.pressLinkLabel("link", "HTML source")
+			app.assertLinkSource("preview.html", pageHTML, utf8.RuneCountInString("<!doctype html>\n"))
+			app.capture("html-source-location")
 			app.assertLinkDraft(draft)
 
 			for _, name := range []string{"PNG image", "SVG image"} {
@@ -416,92 +427,98 @@ reportViewport();
 				app.capture(strings.ToLower(strings.Fields(name)[0]) + "-native-image")
 				app.assertLinkDraft(draft)
 			}
-			for _, test := range []struct {
-				label, file, capture, title string
-			}{
-				{"Rendered page", "preview.html", "html-file-preview", "NATIVE PREVIEW DOCUMENT"},
-				{"PDF report", "manual.pdf", "pdf-file-preview", ""},
-			} {
-				app.pressLinkLabel("link", test.label)
-				app.await(test.label+" renders in the embedded browser", func() error {
+			var rendered []string
+			if webViews {
+				rendered = []string{"preview.html", "manual.pdf"}
+				for _, test := range []struct {
+					label, file, capture, title string
+				}{
+					{"Rendered page", "preview.html", "html-file-preview", "NATIVE PREVIEW DOCUMENT"},
+					{"PDF report", "manual.pdf", "pdf-file-preview", ""},
+				} {
+					app.pressLinkLabel("link", test.label)
+					app.await(test.label+" renders in the embedded browser", func() error {
+						tree, err := app.linkTree()
+						if err != nil {
+							return err
+						}
+						var webview, tab, address, title bool
+						for _, node := range tree.Nodes {
+							if node.Label == "This page could not be loaded." {
+								return fmt.Errorf("preview reported a load error")
+							}
+							// A preview has no editable address: the header shows the
+							// host path and keeps the file name as the tab title.
+							if node.Label == "Website address" || node.Label == "Enter URL" || node.Label == "Open in default browser" {
+								return fmt.Errorf("preview kept the web browser controls")
+							}
+							address = address || strings.Contains(node.Label, test.file)
+							if test.title != "" && strings.Contains(node.Label, test.title) {
+								title = true
+							}
+							webview = webview || node.WebView
+							tab = tab || node.Role == "tab" && node.Label == test.file
+						}
+						if !webview || !tab || !address || !title && test.title != "" {
+							return fmt.Errorf("%s preview WebView=%t tab=%t hostPath=%t title=%t", test.file, webview, tab, address, title)
+						}
+						return nil
+					})
+					app.capture(test.capture)
+					app.assertLinkDraft(draft)
+				}
+				app.pressLinkLabel("link", "Local web page")
+				app.await("URL opens the loopback page in the native browser pane", func() error {
 					tree, err := app.linkTree()
 					if err != nil {
 						return err
 					}
-					var webview, tab, address, title bool
+					var address, webview, title bool
 					for _, node := range tree.Nodes {
-						if node.Label == "This page could not be loaded." {
-							return fmt.Errorf("preview reported a load error")
-						}
-						// A preview has no editable address: the header shows the
-						// host path and keeps the file name as the tab title.
-						if node.Label == "Website address" || node.Label == "Enter URL" || node.Label == "Open in default browser" {
-							return fmt.Errorf("preview kept the web browser controls")
-						}
-						address = address || strings.Contains(node.Label, test.file)
-						if test.title != "" && strings.Contains(node.Label, test.title) {
-							title = true
+						// The fixture can report the default viewport before the first tree is read.
+						if node.Label == "Website address" {
+							address = address || node.Value == pageURL || node.Value == pageURL+"#desktop"
 						}
 						webview = webview || node.WebView
-						tab = tab || node.Role == "tab" && node.Label == test.file
+						title = title || node.Role == "tab" && node.Label == "NATIVE LOCAL LINK PAGE"
 					}
-					if !webview || !tab || !address || !title && test.title != "" {
-						return fmt.Errorf("%s preview WebView=%t tab=%t hostPath=%t title=%t", test.file, webview, tab, address, title)
+					if !address || !webview || !title || pageRequests.Load() < 1 {
+						return fmt.Errorf("browser address=%t WebView=%t title=%t loopback requests=%d", address, webview, title, pageRequests.Load())
 					}
 					return nil
 				})
-				app.capture(test.capture)
-				app.assertLinkDraft(draft)
-			}
-			app.pressLinkLabel("link", "Local web page")
-			app.await("URL opens the loopback page in the native browser pane", func() error {
-				tree, err := app.linkTree()
-				if err != nil {
-					return err
-				}
-				var address, webview, title bool
-				for _, node := range tree.Nodes {
-					// The fixture can report the default viewport before the first tree is read.
-					if node.Label == "Website address" {
-						address = address || node.Value == pageURL || node.Value == pageURL+"#desktop"
-					}
-					webview = webview || node.WebView
-					title = title || node.Role == "tab" && node.Label == "NATIVE LOCAL LINK PAGE"
-				}
-				if !address || !webview || !title || pageRequests.Load() < 1 {
-					return fmt.Errorf("browser address=%t WebView=%t title=%t loopback requests=%d", address, webview, title, pageRequests.Load())
-				}
-				return nil
-			})
-			app.capture("loopback-browser")
-			app.act("expand-workspace", "press", "")
-			mobileKey := app.awaitKeyPrefix("browser-mobile:")
-			for _, device := range []struct{ label, hash string }{
-				{"iPhone 13 / 14 (390 × 844)", "#phone"},
-				{"iPad Air 11″ (820 × 1180)", "#tablet"},
-				{"Desktop viewport", "#desktop"},
-			} {
-				app.act(mobileKey, "press", "")
-				app.pressLinkLabel("menuItemRadio", device.label)
-				app.await("webpage viewport and address bar reflect "+device.hash, func() error {
-					tree, err := app.linkTree()
-					if err != nil {
-						return err
-					}
-					for _, node := range tree.Nodes {
-						if node.Label == "Website address" && node.Value == pageURL+device.hash {
-							return nil
+				app.capture("loopback-browser")
+				app.act("expand-workspace", "press", "")
+				mobileKey := app.awaitKeyPrefix("browser-mobile:")
+				for _, device := range []struct{ label, hash string }{
+					{"iPhone 13 / 14 (390 × 844)", "#phone"},
+					{"iPad Air 11″ (820 × 1180)", "#tablet"},
+					{"Desktop viewport", "#desktop"},
+				} {
+					app.act(mobileKey, "press", "")
+					app.pressLinkLabel("menuItemRadio", device.label)
+					app.await("webpage viewport and address bar reflect "+device.hash, func() error {
+						tree, err := app.linkTree()
+						if err != nil {
+							return err
 						}
-					}
-					return fmt.Errorf("address bar did not show %s (page reported viewport %v)", pageURL+device.hash, viewport.Load())
-				})
-				app.capture("loopback-" + device.hash[1:])
+						for _, node := range tree.Nodes {
+							if node.Label == "Website address" && node.Value == pageURL+device.hash {
+								return nil
+							}
+						}
+						return fmt.Errorf("address bar did not show %s (page reported viewport %v)", pageURL+device.hash, viewport.Load())
+					})
+					app.capture("loopback-" + device.hash[1:])
+				}
+				if got := pageRequests.Load(); got != 1 {
+					t.Fatalf("switching viewport reloaded the page: %d requests", got)
+				}
+				app.act("expand-workspace", "press", "")
+				app.assertLinkDraft(draft)
+			} else if pageRequests.Load() != 0 {
+				t.Fatal("opening source links launched a web page")
 			}
-			if got := pageRequests.Load(); got != 1 {
-				t.Fatalf("switching viewport reloaded the page: %d requests", got)
-			}
-			app.act("expand-workspace", "press", "")
-			app.assertLinkDraft(draft)
 			app.await("link actions preserve the central session and its history", func() error {
 				current, err := activityDiskSnapshot(data)
 				if err != nil {
@@ -516,7 +533,7 @@ reportViewport();
 			if err := storage.WriteJSON(filepath.Join(artifacts, "link-result.json"), map[string]any{
 				"sessionId": sessionID, "appearance": appearance, "providerRequests": modelRequests.Load(),
 				"loopbackPageRequests": pageRequests.Load(), "sourceSelectionRunes": selection,
-				"previewFiles": []string{"preview.html", "manual.pdf"}, "previewWebViews": 2,
+				"previewFiles": rendered, "previewWebViews": len(rendered),
 				"realLocalCore": true, "externalProvider": false, "blankBrowserURL": "",
 			}); err != nil {
 				t.Fatal(err)
@@ -603,7 +620,7 @@ func (app *nativeApp) assertLinkDraft(want string) {
 	})
 }
 
-func (app *nativeApp) assertLinkSource(content string, selection int) {
+func (app *nativeApp) assertLinkSource(name, content string, selection int) {
 	app.t.Helper()
 	app.await("Unicode source opens in code mode at the linked character column", func() error {
 		tree, err := app.linkTree()
@@ -611,7 +628,7 @@ func (app *nativeApp) assertLinkSource(content string, selection int) {
 			return err
 		}
 		for _, node := range tree.Nodes {
-			if node.Role == "textField" && node.Label == "source.go" {
+			if node.Role == "textField" && node.Label == name {
 				if node.Value != content || node.Selection == nil ||
 					node.Selection[0] != selection || node.Selection[1] != selection {
 					return fmt.Errorf("source editor content=%t selection=%v, want [%d,%d]",

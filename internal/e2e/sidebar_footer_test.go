@@ -40,13 +40,14 @@ func TestDesktopLocalSidebarFooter(t *testing.T) {
 				return nil
 			})
 			app.capture("footer")
-			footer := app.waitKey("sidebar-footer")
-			seam := footer.Bounds.X + footer.Bounds.Width
+			divider := app.waitKey("seam:chat")
+			seam := divider.Bounds.X + divider.Bounds.Width/2
+			middle := divider.Bounds.Y + divider.Bounds.Height/2
 			target := float64(design.SidebarMax) - 1
 			for _, event := range []map[string]any{
-				{"type": "pointerMove", "x": seam, "y": 200},
-				{"type": "pointerDown", "x": seam, "y": 200},
-				{"type": "pointerMove", "x": target, "y": 200},
+				{"type": "pointerMove", "x": seam, "y": middle},
+				{"type": "pointerDown", "x": seam, "y": middle},
+				{"type": "pointerMove", "x": target, "y": middle},
 			} {
 				if err := app.client.call("input", map[string]any{"events": []map[string]any{event}}, nil); err != nil {
 					t.Fatal(err)
@@ -67,7 +68,7 @@ func TestDesktopLocalSidebarFooter(t *testing.T) {
 				return nil
 			})
 			if err := app.client.call("input", map[string]any{"events": []map[string]any{{
-				"type": "pointerUp", "x": target, "y": 200,
+				"type": "pointerUp", "x": target, "y": middle,
 			}}}, nil); err != nil {
 				t.Fatal(err)
 			}

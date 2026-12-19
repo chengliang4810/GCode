@@ -17,7 +17,7 @@ func TestBackToLatestStaysPutWhenTodosToggle(t *testing.T) {
 	a := testApp(t)
 	a.selectSession(a.state.Sessions[0].ID)
 	a.state.Settings.Appearance.ReduceMotion = true
-	a.state.Messages[a.sessionID] = railFixtureMessages(3)
+	a.state.Messages[a.sessionID] = transcriptTurns(a.sessionID, 3)
 	messages := a.state.Messages[a.sessionID]
 	last := &messages[len(messages)-1]
 	last.Blocks = append(last.Blocks, contracts.Block{ID: "todo", Kind: "todos", Todos: testTodos(10, 4)})

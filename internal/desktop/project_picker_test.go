@@ -119,9 +119,23 @@ func TestCreatedProjectSelectsNewConversationWithoutChangingExistingSession(t *t
 // can reach the picker before the snapshot carrying the new project's ID.
 func TestCreatedProjectMatchesHostNormalizedPathSeparators(t *testing.T) {
 	a := pickerApp(t)
-	request := contracts.ProjectCreate{DeviceID: "local", Name: "notes", Path: "C:/Users/uhgskdjr/notes"}
-	project := contracts.Project{ID: "windows-host", DeviceID: request.DeviceID, Path: `C:\Users\uhgskdjr\notes`, Name: request.Name, Branch: "main"}
-	a.state.Projects = append(a.state.Projects, project)
+	path := t.TempDir()
+	request := contracts.ProjectCreate{DeviceID: "local", Name: "notes", Path: filepath.ToSlash(path)}
+	desktopExecute(t, a.service, contracts.CreateProject{ID: "create", ProjectCreate: &request})
+	a.apply(desktopSnapshot(t, a.service))
+	var project contracts.Project
+	for _, candidate := range a.state.Projects {
+		if contracts.SameProjectPath(candidate.Path, path) {
+			project = candidate
+			break
+		}
+	}
+	if project.ID == "" {
+		t.Fatal("created project is absent from the host snapshot")
+	}
+	if request.Path == project.Path {
+		request.Path = strings.ReplaceAll(request.Path, "/", "\\")
+	}
 	a.newProject.submission, a.newProject.submissionID = &request, "create"
 	a.projectDialogSignal().Set(true)
 	a.projectCommandFinished(contracts.CreateProject{ID: "create", ProjectCreate: &request}, nil)

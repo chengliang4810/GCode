@@ -38,7 +38,12 @@ func TestDesktopLocalGlobalSkillSettings(t *testing.T) {
 		t.Helper()
 		app.pressLabel("View /skill:" + name)
 		detail := app.waitKey("resource-file-path")
-		if filepath.Clean(detail.Label) != filepath.Clean(path) {
+		want, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.Stat(detail.Label)
+		if err != nil || !os.SameFile(got, want) {
 			t.Fatalf("skill %q opened %q; want %q", name, detail.Label, path)
 		}
 		if err := app.client.call("input", map[string]any{"events": []map[string]any{{"type": "key", "key": "Escape"}}}, nil); err != nil {
@@ -47,7 +52,7 @@ func TestDesktopLocalGlobalSkillSettings(t *testing.T) {
 	}
 	app := start("first", "dark")
 	inspect(app, "review-diff", global)
-	app.act("resource.skill-root.toggle-add", "press", "")
+	app.act("skill-roots-add", "press", "")
 	app.act("resource-directory-path", "setValue", extra)
 	app.act("directory-save", "press", "")
 	app.await("skill directory saved on the host", func() error {
@@ -55,7 +60,15 @@ func TestDesktopLocalGlobalSkillSettings(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if len(config.SkillRoots) != 1 || filepath.Clean(config.SkillRoots[0]) != filepath.Clean(extra) {
+		if len(config.SkillRoots) != 1 {
+			return fmt.Errorf("configured directories: %v", config.SkillRoots)
+		}
+		want, err := os.Stat(extra)
+		if err != nil {
+			return err
+		}
+		got, err := os.Stat(config.SkillRoots[0])
+		if err != nil || !os.SameFile(got, want) {
 			return fmt.Errorf("configured directories: %v", config.SkillRoots)
 		}
 		return nil

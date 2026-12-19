@@ -153,7 +153,8 @@ func TestReadLinkedFileRejectsCredentialStores(t *testing.T) {
 	core, workspace, session := linkedFileTestCore(t)
 	configuration := core.storage.ConfigDirectory()
 	for _, name := range []string{
-		"engine.json", statisticsFile, "connection.json", "server.json", "plugin-configuration.json",
+		"engine.json", statisticsFile, "connection.json", "server.json",
+		"settings.json", "models.json", "credentials.json", "mcp.json", "mcp-credentials.json",
 		"host-signing-key.json", "tls/tls-key.pem", "pairing-code",
 		"remote-access.json", "local-sharing.json", "devices.json", resourceCatalogFile,
 	} {
@@ -181,6 +182,16 @@ func TestReadLinkedFileRejectsCredentialStores(t *testing.T) {
 				t.Fatal("opened file identity was not recognized as a credential store")
 			}
 		})
+	}
+	projectCredentials := filepath.Join(workspace, ".gcode", "credentials.json")
+	if err := os.MkdirAll(filepath.Dir(projectCredentials), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(projectCredentials, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := core.ReadLinkedFile(t.Context(), contracts.LinkedFileRequest{SessionID: session.ID, Path: projectCredentials}); !errors.Is(err, errLinkedFileCredential) {
+		t.Fatalf("project credentials exposed: %v", err)
 	}
 	if runtime.GOOS != "windows" {
 		link := filepath.Join(workspace, "alias.json")
