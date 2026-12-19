@@ -157,7 +157,7 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 		if err := e.persistLocked(session.ID); err != nil {
 			return err
 		}
-		e.publishLocked(contracts.Event{Kind: "queue.changed", SessionID: sessionID, RequestID: send.RequestID, RunID: run.id})
+		e.publishLocked(contracts.Event{Kind: contracts.EventQueueChanged, SessionID: sessionID, RequestID: send.RequestID, RunID: run.id})
 		return nil
 	}
 	var message model.Message
@@ -360,7 +360,7 @@ func (e *Engine) startRunWithModelLocked(
 		e.taskModels[session.ID] = taskModel{selection: run.selection, providers: run.providers}
 	}
 	e.sessionLogf(session, "run.started run=%q request=%q", run.id, requestID)
-	e.publishLocked(contracts.Event{Kind: "run.started", SessionID: session.ID, RunID: run.id, RequestID: requestID})
+	e.publishLocked(contracts.Event{Kind: contracts.EventRunStarted, SessionID: session.ID, RunID: run.id, RequestID: requestID})
 	root := e.storage.ConfigDirectory()
 	hookRules := contracts.CloneHookRules(e.state.Settings.Hooks)
 	profileSnapshot := contracts.CloneSubagentProfiles(e.state.Settings.Subagents)
@@ -455,7 +455,7 @@ func (e *Engine) startRunWithModelLocked(
 				e.mu.Unlock()
 				return nil, err
 			}
-			e.publishLocked(contracts.Event{Kind: "input.requested", SessionID: session.ID})
+			e.publishLocked(contracts.Event{Kind: contracts.EventInputRequested, SessionID: session.ID})
 			e.mu.Unlock()
 			return e.questionWait(ctx, session.ID, run, answer, questionID)
 		}}
@@ -736,18 +736,18 @@ func (e *Engine) startRunWithModelLocked(
 		e.publishAutomationSettlementLocked(attempt, persistErr)
 		run.err = runErr
 		if child != nil {
-			e.publishLocked(contracts.Event{Kind: "subagent.finished", SessionID: child.parentSessionID})
+			e.publishLocked(contracts.Event{Kind: contracts.EventSubagentFinished, SessionID: child.parentSessionID})
 			if persistErr == nil && child.background {
 				e.resumeAfterTaskLocked(child.parentSessionID, run.goal)
 			}
 		}
 		e.sessionLogf(session, "run.finished run=%q request=%q failed=%t canceled=%t persistence_failed=%t", run.id, requestID, runErr != nil && !errors.Is(runErr, context.Canceled), errors.Is(runErr, context.Canceled), persistErr != nil)
-		e.publishLocked(contracts.Event{Kind: "run.finished", SessionID: session.ID, RunID: run.id, RequestID: requestID})
+		e.publishLocked(contracts.Event{Kind: contracts.EventRunFinished, SessionID: session.ID, RunID: run.id, RequestID: requestID})
 		close(run.done)
 		if runErr == nil && persistErr == nil && !e.closed && child == nil {
 			if _, err := e.handoffNextQueuedLocked(session.ID); err != nil {
 				e.sessionLogf(session, "queue handoff failed: %v", err)
-				e.publishLocked(contracts.Event{Kind: "queue.changed", SessionID: session.ID, Text: err.Error()})
+				e.publishLocked(contracts.Event{Kind: contracts.EventQueueChanged, SessionID: session.ID, Text: err.Error()})
 			}
 		}
 	}()

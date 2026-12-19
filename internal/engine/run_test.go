@@ -138,7 +138,7 @@ func TestFirstSendKeepsActualTitlesAndTitlesAnInitialGoal(t *testing.T) {
 	}
 }
 
-func waitTitleEvent(t *testing.T, ctx context.Context, events <-chan contracts.Event, kind, sessionID string, view *contracts.Snapshot) contracts.Event {
+func waitTitleEvent(t *testing.T, ctx context.Context, events <-chan contracts.Event, kind contracts.EventKind, sessionID string, view *contracts.Snapshot) contracts.Event {
 	t.Helper()
 	for {
 		select {

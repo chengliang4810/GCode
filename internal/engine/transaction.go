@@ -66,7 +66,7 @@ func (e *Engine) mutate(ctx context.Context, scope mutationScope, apply func(*mu
 	// leave a loaded flag paired with rolled-back, empty execution history.
 	if affectedSession != "" {
 		if err := e.ensureSessionDataLocked(affectedSession); err != nil {
-			e.publishLocked(contracts.Event{Kind: "storage.unavailable", SessionID: affectedSession})
+			e.publishLocked(contracts.Event{Kind: contracts.EventStorageUnavailable, SessionID: affectedSession})
 			return err
 		}
 	}
@@ -103,7 +103,7 @@ func (e *Engine) mutate(ctx context.Context, scope mutationScope, apply func(*mu
 				}
 			}
 			if len(storageErrors) > 0 {
-				e.publishLocked(contracts.Event{Kind: "storage.unavailable", SessionID: affectedSession})
+				e.publishLocked(contracts.Event{Kind: contracts.EventStorageUnavailable, SessionID: affectedSession})
 			}
 		}
 	}()

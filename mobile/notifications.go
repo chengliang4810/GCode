@@ -47,7 +47,7 @@ func changedRunNotices(before, after contracts.Snapshot, event contracts.Event) 
 	if after.Revision < before.Revision {
 		return nil
 	}
-	if event.Snapshot == nil && event.Kind != "run.finished" && event.Kind != "run.failed" && event.Kind != "input.requested" {
+	if event.Snapshot == nil && event.Kind != contracts.EventRunFinished && event.Kind != contracts.EventRunFailed && event.Kind != contracts.EventInputRequested {
 		return nil
 	}
 	var notices []runNotice
@@ -62,11 +62,11 @@ func changedRunNotices(before, after contracts.Snapshot, event contracts.Event) 
 		}
 		var kind runNoticeKind
 		switch {
-		case event.Kind == "run.finished" && event.RunID != "":
+		case event.Kind == contracts.EventRunFinished && event.RunID != "":
 			kind = settledRunNotice(before.Runs, after.Runs, event.RunID)
 		case session.Status == contracts.AwaitingInput && previous != contracts.AwaitingInput:
 			kind = noticeQuestion
-		case session.Status == contracts.Errored && previous != contracts.Errored && (oldIndex >= 0 || event.Kind == "run.failed"):
+		case session.Status == contracts.Errored && previous != contracts.Errored && (oldIndex >= 0 || event.Kind == contracts.EventRunFailed):
 			kind = noticeFailed
 		case session.Status == contracts.Idle && (previous == contracts.Working || previous == contracts.AwaitingInput) && session.LastOutcome == "completed":
 			kind = noticeCompleted

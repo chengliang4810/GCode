@@ -158,7 +158,7 @@ func (e *Engine) ImportAttachments(ctx context.Context, request contracts.Attach
 		cleanup()
 		return nil, err
 	}
-	e.publishLocked(contracts.Event{Kind: "attachments.imported"})
+	e.publishLocked(contracts.Event{Kind: contracts.EventAttachmentsImported})
 	return attachments, nil
 }
 
@@ -370,7 +370,7 @@ func (e *Engine) releaseAttachment(ctx context.Context, attachmentID string) err
 			return errors.Join(err, e.persistLocked())
 		}
 	}
-	e.publishLocked(contracts.Event{Kind: "attachments.released", ResourceID: item.ID})
+	e.publishLocked(contracts.Event{Kind: contracts.EventAttachmentsReleased, ResourceID: item.ID})
 	return nil
 }
 

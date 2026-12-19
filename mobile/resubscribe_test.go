@@ -102,7 +102,7 @@ func TestSendAfterTheConnectionWasRebuiltKeepsTheTranscript(t *testing.T) {
 
 	// 连接被重建：流断开，随后自动重连。两条帧都不带状态。
 	for _, kind := range []string{"connection.disconnected", "connection.connected"} {
-		if changed, err := m.apply(contracts.Event{Kind: kind}); err != nil || changed {
+		if changed, err := m.apply(contracts.Event{Kind: contracts.EventKind(kind)}); err != nil || changed {
 			t.Fatalf("%s: changed=%v err=%v, want a frame that changes nothing", kind, changed, err)
 		}
 	}

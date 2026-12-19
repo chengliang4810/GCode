@@ -16,7 +16,7 @@ func (e *Engine) completeShellTask(sessionID string, owner *sessionToolSet, task
 	}
 	scope, pending := owner.goals[task.ID]
 	delete(owner.goals, task.ID)
-	e.publishLocked(contracts.Event{Kind: "task.changed", SessionID: sessionID})
+	e.publishLocked(contracts.Event{Kind: contracts.EventTaskChanged, SessionID: sessionID})
 	if !pending {
 		return
 	}
@@ -98,5 +98,5 @@ func (e *Engine) failTaskContinuationLocked(parentID string, err error) {
 		Blocks: []contracts.Block{{ID: id("block"), Kind: "text", Text: text}},
 	})
 	_ = e.persistLocked(parentID)
-	e.publishLocked(contracts.Event{Kind: "run.failed", SessionID: parentID})
+	e.publishLocked(contracts.Event{Kind: contracts.EventRunFailed, SessionID: parentID})
 }

@@ -696,7 +696,7 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 	go func() {
 		defer close(events)
 		defer cancel()
-		publishConnection := func(kind string) bool {
+		publishConnection := func(kind contracts.EventKind) bool {
 			select {
 			case <-streamCtx.Done():
 				return false
@@ -732,17 +732,17 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 					// 一个不能应用的帧说明两侧的域已经分叉：继续投影会展示错误的状态，
 					// 丢掉它又是静默的。协议用 error 帧表达这件事，调用方必须看到。
 					event = contracts.Event{
-						Kind:     "error",
+						Kind:     contracts.EventError,
 						Error:    err.Error(),
 						Text:     err.Error(),
 						Revision: event.Revision,
 						Sequence: event.Sequence,
 					}
 				}
-				if event.Kind != "" && event.Kind != "error" {
+				if event.Kind != "" && event.Kind != contracts.EventError {
 					// Headers can arrive even when the body is cut off. Only a
 					// usable event proves the subscription has recovered.
-					if disconnected && !publishConnection("connection.connected") {
+					if disconnected && !publishConnection(contracts.EventConnectionConnected) {
 						_ = body.Close()
 						return
 					}
@@ -765,7 +765,7 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 				return
 			}
 			if !disconnected {
-				if !publishConnection("connection.disconnected") {
+				if !publishConnection(contracts.EventConnectionDisconnected) {
 					return
 				}
 				disconnected = true

@@ -869,24 +869,24 @@ func (a *App) applyEventState(event contracts.Event) bool {
 }
 
 func (a *App) applyEvent(event contracts.Event) {
-	restored := event.Kind == "connection.connected" && a.remoteConnectionStatusVisible()
+	restored := event.Kind == contracts.EventConnectionConnected && a.remoteConnectionStatusVisible()
 	a.notifications.ObserveEvent(event, a.state.Settings, a.notificationWindowFocused())
-	if event.Kind == "connection.disconnected" || event.Kind == "connection.connected" {
+	if event.Kind == contracts.EventConnectionDisconnected || event.Kind == contracts.EventConnectionConnected {
 		a.refreshConnectionView()
 	}
 	if restored {
 		a.notification(toastSuccess, "Remote connection restored")
 	}
-	if event.Kind == "message.delta" && !a.sessionScopeContains(event.SessionID) {
+	if event.Kind == contracts.EventMessageDelta && !a.sessionScopeContains(event.SessionID) {
 		return
 	}
 	if event.Message != nil && !a.sessionScopeContains(event.SessionID) {
 		event.Message = nil
 	}
-	if event.Kind == "session.naming.failed" {
+	if event.Kind == contracts.EventSessionNamingFailed {
 		a.notification(toastError, event.Text)
 	}
-	if event.Kind == "model.request.recorded" || event.Kind == "run.finished" {
+	if event.Kind == contracts.EventModelRequestRecorded || event.Kind == contracts.EventRunFinished {
 		if a.menuBar.Tray != nil {
 			a.refreshMenuBarUsage()
 		}
@@ -894,7 +894,7 @@ func (a *App) applyEvent(event contracts.Event) {
 	// applyEventState owns every authoritative frame. Only a frame it did not
 	// consume reaches the streaming tail below, which appends the text of one
 	// block of one message instead of re-applying a domain.
-	if !a.applyEventState(event) && event.Revision > a.state.Revision && (event.Message != nil || event.Kind == "message.delta") {
+	if !a.applyEventState(event) && event.Revision > a.state.Revision && (event.Message != nil || event.Kind == contracts.EventMessageDelta) {
 		a.sessionDetailsLoaded(event.SessionID)
 		// Streaming updates copy only the affected message, never serialize or
 		// clone the entire conversation history between the Go core and UI.
@@ -953,11 +953,11 @@ func (a *App) applyEvent(event contracts.Event) {
 		a.state = s
 		a.publishTranscriptUpdates()
 		a.sessionInfoProjection = sessionInfoProjection{}
-		if event.Kind != "message.delta" {
+		if event.Kind != contracts.EventMessageDelta {
 			a.refreshVisibleAppUsage()
 			a.refreshSessionInfo()
 		}
-		if event.Kind == "message.delta" {
+		if event.Kind == contracts.EventMessageDelta {
 			a.workspace.UpdateTranscript(s)
 			a.updateLeafTranscripts(s)
 		} else {
@@ -965,11 +965,11 @@ func (a *App) applyEvent(event contracts.Event) {
 			a.updateLeafWorkspaces(s)
 		}
 	}
-	if event.Kind == "run.finished" {
+	if event.Kind == contracts.EventRunFinished {
 		a.refreshSettledConversationMetrics(event)
 	}
 	a.reconcileLocalSends()
-	if !a.pendingNew || event.RequestID == "" || event.RequestID != a.pendingNewRequestID || a.pendingNewEpoch != a.draftEpoch || a.pendingNewRuns[event.RunID] || event.Kind != "run.started" && event.Kind != "request.created" && event.Kind != "queue.changed" {
+	if !a.pendingNew || event.RequestID == "" || event.RequestID != a.pendingNewRequestID || a.pendingNewEpoch != a.draftEpoch || a.pendingNewRuns[event.RunID] || event.Kind != contracts.EventRunStarted && event.Kind != "request.created" && event.Kind != contracts.EventQueueChanged {
 		return
 	}
 	if event.Snapshot != nil || a.hasSession(event.SessionID) {

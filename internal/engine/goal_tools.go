@@ -111,6 +111,6 @@ func (e *Engine) goalTool(ctx context.Context, sessionID string, run *activeRun,
 		return empty, err
 	}
 	run.goal, run.goalRevision = goalScope{sessionID, next.ID}, next.Revision
-	e.publishLocked(contracts.Event{Kind: "goal.changed", SessionID: sessionID, RunID: run.id})
+	e.publishLocked(contracts.Event{Kind: contracts.EventGoalChanged, SessionID: sessionID, RunID: run.id})
 	return goals.Result(sessionID, next, name == "update_goal", now)
 }

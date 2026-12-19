@@ -149,7 +149,7 @@ func (e *Engine) queueHookResult(sessionID string, execution agent.HookExecution
 	if err := e.persistLocked(sessionID); err != nil {
 		return err
 	}
-	e.publishLocked(contracts.Event{Kind: "queue.changed", SessionID: sessionID})
+	e.publishLocked(contracts.Event{Kind: contracts.EventQueueChanged, SessionID: sessionID})
 	if wakeIdle && e.runs[sessionID] == nil {
 		if err := e.startAutomaticLocked(e.state.Sessions[index], ""); err != nil {
 			return fmt.Errorf("background hook result is queued but session cannot resume: %w", err)

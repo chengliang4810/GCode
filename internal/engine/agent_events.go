@@ -65,7 +65,7 @@ func (e *Engine) applyAgentEventLocked(sessionID, runID string, current *string,
 			run.textBlocks = [2]streamtext.Buffer{}
 		}
 		e.state.Messages[sessionID] = append(messages, message)
-		e.publishLocked(contracts.Event{Kind: "message.changed", SessionID: sessionID, RunID: runID, Message: &message})
+		e.publishLocked(contracts.Event{Kind: contracts.EventMessageChanged, SessionID: sessionID, RunID: runID, Message: &message})
 		return nil
 	}
 	index := -1
@@ -115,7 +115,7 @@ func (e *Engine) applyAgentEventLocked(sessionID, runID string, current *string,
 			} else {
 				block.Text += part.text
 			}
-			e.publishLocked(contracts.Event{Kind: "message.delta", SessionID: sessionID, RunID: runID, MessageID: message.ID, DeltaAt: at, BlockKind: part.kind, Text: part.text})
+			e.publishLocked(contracts.Event{Kind: contracts.EventMessageDelta, SessionID: sessionID, RunID: runID, MessageID: message.ID, DeltaAt: at, BlockKind: part.kind, Text: part.text})
 		}
 		return nil
 	case agent.MessageEnded:
@@ -220,6 +220,6 @@ func (e *Engine) applyAgentEventLocked(sessionID, runID string, current *string,
 	changed := *message
 	// publishLocked synchronously projects and gives each subscriber its own
 	// block payload before releasing the engine lock.
-	e.publishLocked(contracts.Event{Kind: "message.changed", SessionID: sessionID, RunID: runID, Message: &changed})
+	e.publishLocked(contracts.Event{Kind: contracts.EventMessageChanged, SessionID: sessionID, RunID: runID, Message: &changed})
 	return nil
 }

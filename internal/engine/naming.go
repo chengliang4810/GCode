@@ -34,12 +34,12 @@ func (e *Engine) startNamingLocked(session contracts.Session, text string) {
 	providers = model.CloneProviders(providers)
 	target, err := concreteTarget(providers, key, "")
 	if err != nil {
-		e.publishLocked(contracts.Event{Kind: "session.naming.failed", SessionID: session.ID, Text: "The configured thread naming model is unavailable; the initial title was kept."})
+		e.publishLocked(contracts.Event{Kind: contracts.EventSessionNamingFailed, SessionID: session.ID, Text: "The configured thread naming model is unavailable; the initial title was kept."})
 		return
 	}
 	_, err = e.bindModelLocked(target.provider, target.model)
 	if err != nil {
-		e.publishLocked(contracts.Event{Kind: "session.naming.failed", SessionID: session.ID, Text: "The configured thread naming model is invalid; the initial title was kept."})
+		e.publishLocked(contracts.Event{Kind: contracts.EventSessionNamingFailed, SessionID: session.ID, Text: "The configured thread naming model is invalid; the initial title was kept."})
 		return
 	}
 	active := &activeRun{selection: selection, model: target.model, providers: providers}
@@ -85,16 +85,16 @@ func (e *Engine) startNamingLocked(session contracts.Session, text string) {
 			return
 		}
 		if callErr != nil {
-			e.publishLocked(contracts.Event{Kind: "session.naming.failed", SessionID: session.ID, Text: "Thread naming failed; the initial title was kept."})
+			e.publishLocked(contracts.Event{Kind: contracts.EventSessionNamingFailed, SessionID: session.ID, Text: "Thread naming failed; the initial title was kept."})
 			return
 		}
 		e.state.Sessions[index].Title = title
 		if err := e.persistLocked(session.ID); err != nil {
 			e.state.Sessions[index].Title = session.Title
-			e.publishLocked(contracts.Event{Kind: "session.naming.failed", SessionID: session.ID, Text: "The generated thread title could not be saved."})
+			e.publishLocked(contracts.Event{Kind: contracts.EventSessionNamingFailed, SessionID: session.ID, Text: "The generated thread title could not be saved."})
 			return
 		}
-		e.publishLocked(contracts.Event{Kind: "session.updated", SessionID: session.ID})
+		e.publishLocked(contracts.Event{Kind: contracts.EventSessionUpdated, SessionID: session.ID})
 	}()
 }
 

@@ -258,7 +258,7 @@ func (h *commandHost) openStream(t *testing.T, sessionIDs ...string) <-chan sseF
 
 				data := []byte(strings.TrimPrefix(line, "data: "))
 				var frame struct{ Kind string }
-				if initial || json.Unmarshal(data, &frame) != nil || frame.Kind == contracts.CommandAppliedKind {
+				if initial || json.Unmarshal(data, &frame) != nil || frame.Kind == string(contracts.EventCommandApplied) {
 					frames <- sseFrame{id: id, data: data, header: response.Header}
 					initial = false
 				}
@@ -698,7 +698,7 @@ func TestCommandReceiptFrameCarriesNoState(t *testing.T) {
 		t.Fatalf("the receipt frame carries state: %s", frame.data)
 	}
 	receipt := frame.event(t)
-	if receipt.Kind != contracts.CommandAppliedKind || receipt.CommandID != "c_receipt" {
+	if receipt.Kind != contracts.EventCommandApplied || receipt.CommandID != "c_receipt" {
 		t.Fatalf("receipt = %+v", receipt)
 	}
 	if receipt.OK == nil || !*receipt.OK || receipt.Error != "" {
@@ -721,7 +721,7 @@ func TestCommandReceiptReportsFailure(t *testing.T) {
 		t.Fatalf("a failing submission = %d %+v", status, body)
 	}
 	receipt := nextFrame(t, frames).event(t)
-	if receipt.Kind != contracts.CommandAppliedKind || receipt.CommandID != "c_failed" {
+	if receipt.Kind != contracts.EventCommandApplied || receipt.CommandID != "c_failed" {
 		t.Fatalf("receipt = %+v", receipt)
 	}
 	if receipt.OK == nil || *receipt.OK || receipt.Error != "group title is required" {

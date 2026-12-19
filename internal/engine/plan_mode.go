@@ -93,7 +93,7 @@ func (e *Engine) applyPlanLocked(session contracts.Session) error {
 		e.state.Sessions[index] = previous
 		return err
 	}
-	e.publishLocked(contracts.Event{Kind: "session.updated", SessionID: session.ID})
+	e.publishLocked(contracts.Event{Kind: contracts.EventSessionUpdated, SessionID: session.ID})
 	return nil
 }
 

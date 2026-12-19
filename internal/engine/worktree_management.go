@@ -260,7 +260,7 @@ func (e *Engine) CreateWorktree(ctx context.Context, request contracts.WorktreeC
 		} else {
 			checkout.accepted = true
 			e.startProjectFilesLocked(current)
-			e.publishLocked(contracts.Event{Kind: "git.refs.changed"})
+			e.publishLocked(contracts.Event{Kind: contracts.EventGitRefsChanged})
 		}
 	}
 	e.mu.Unlock()
@@ -353,7 +353,7 @@ func (e *Engine) removeWorktree(ctx context.Context, request contracts.WorktreeR
 	e.applyGitProjectLocked(project.ID, repo)
 	err = e.persistLocked()
 	e.startProjectFilesLocked(current)
-	e.publishLocked(contracts.Event{Kind: "git.refs.changed"})
+	e.publishLocked(contracts.Event{Kind: contracts.EventGitRefsChanged})
 	return err
 }
 

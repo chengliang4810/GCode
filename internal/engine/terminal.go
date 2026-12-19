@@ -115,9 +115,9 @@ func (e *Engine) createTerminalLocked(command contracts.CreateTerminal) error {
 				}
 			}
 		}
-		e.publishLocked(contracts.Event{Kind: "terminal.exited"})
+		e.publishLocked(contracts.Event{Kind: contracts.EventTerminalExited})
 	}()
-	e.publishLocked(contracts.Event{Kind: "terminal.created"})
+	e.publishLocked(contracts.Event{Kind: contracts.EventTerminalCreated})
 	return nil
 }
 
@@ -228,12 +228,12 @@ func (e *Engine) terminalCommand(ctx context.Context, command contracts.UpdateTe
 			// no snapshot section moved, so the frame names none (see
 			// patchEmptyDomains). A resize rewrites the terminal row instead.
 			if command.Action == contracts.TerminalResize {
-				e.publishLocked(contracts.Event{Kind: "terminal.resized"})
+				e.publishLocked(contracts.Event{Kind: contracts.EventTerminalResized})
 			} else {
-				e.publishLocked(contracts.Event{Kind: "terminal.changed"})
+				e.publishLocked(contracts.Event{Kind: contracts.EventTerminalChanged})
 			}
 		} else if meta.Columns != before.Columns || meta.Rows != before.Rows {
-			e.publishLocked(contracts.Event{Kind: "terminal.resized"})
+			e.publishLocked(contracts.Event{Kind: contracts.EventTerminalResized})
 		}
 		break
 	}
@@ -257,7 +257,7 @@ func (e *Engine) closeTerminalLocked(id string) (func(), error) {
 	host := e.terminals[id]
 	delete(e.terminals, id)
 	delete(e.terminalOps, id)
-	e.publishLocked(contracts.Event{Kind: "terminal.closed"})
+	e.publishLocked(contracts.Event{Kind: contracts.EventTerminalClosed})
 	if host != nil {
 		return func() { _ = host.Close() }, nil
 	}

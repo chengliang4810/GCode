@@ -236,6 +236,6 @@ func (e *Engine) SwitchSessionNode(ctx context.Context, sessionID, nodeID string
 		delete(e.sessionDirty, sessionID)
 		return err
 	}
-	e.publishLocked(contracts.Event{Kind: "session.navigated", SessionID: sessionID})
+	e.publishLocked(contracts.Event{Kind: contracts.EventSessionNavigated, SessionID: sessionID})
 	return nil
 }

@@ -202,7 +202,7 @@ func (e *Engine) editAutomationLocked(command contracts.EditAutomation) error {
 	}
 	// A saved, paused or deleted definition only rewrites the definition list and
 	// its run history; the fire path returns above with its own wider kind.
-	e.publishLocked(contracts.Event{Kind: "automation.definitions.changed"})
+	e.publishLocked(contracts.Event{Kind: contracts.EventAutomationDefinitionsChanged})
 	return nil
 }
 
@@ -276,7 +276,7 @@ func (e *Engine) fireAutomationLocked(i int, now time.Time) error {
 	// is the only frame the fire path sends: the kind names all of them. The
 	// session is the event session, so the frame can address that one row (and
 	// that one body) instead of shipping every conversation's row.
-	e.publishLocked(contracts.Event{Kind: "automation.due", SessionID: r.SessionID})
+	e.publishLocked(contracts.Event{Kind: contracts.EventAutomationDue, SessionID: r.SessionID})
 	// Execution failures are stored in history rather than erasing the attempt.
 	return nil
 }
@@ -368,7 +368,7 @@ func (e *Engine) publishAutomationSettlementLocked(attempt *contracts.Automation
 	if persistErr != nil {
 		attempt.Status, attempt.Error = contracts.RunStatusFailed, persistErr.Error()
 	}
-	e.publishLocked(contracts.Event{Kind: "automation.runs.changed"})
+	e.publishLocked(contracts.Event{Kind: contracts.EventAutomationRunsChanged})
 }
 
 func (e *Engine) fireDueAutomations(now time.Time) {
@@ -599,7 +599,7 @@ func (e *Engine) runAutomation(ctx context.Context, id string, scheduled bool) e
 				if err := e.persistLocked(); err != nil {
 					return err
 				}
-				e.publishLocked(contracts.Event{Kind: "automation.definitions.changed"})
+				e.publishLocked(contracts.Event{Kind: contracts.EventAutomationDefinitionsChanged})
 				return nil
 			}
 		}

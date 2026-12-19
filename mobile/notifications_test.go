@@ -42,7 +42,7 @@ func TestMobileNotificationFromUnscopedStream(t *testing.T) {
 		if runStatus != "" {
 			snapshot.Runs = []contracts.Run{{ID: id, SessionID: id, Status: runStatus}}
 		}
-		return contracts.Event{Kind: kind, SessionID: id, RunID: id, Snapshot: &snapshot}
+		return contracts.Event{Kind: contracts.EventKind(kind), SessionID: id, RunID: id, Snapshot: &snapshot}
 	}
 	finished := makeFrame("completed", "run.finished", contracts.Idle, contracts.RunStatusCompleted)
 	frames <- finished

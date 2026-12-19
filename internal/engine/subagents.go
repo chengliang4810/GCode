@@ -264,7 +264,7 @@ func (e *Engine) spawnSubagentLocked(
 	block.Subagent.ModelID = startedRun.selection.ModelID
 	block.Subagent.ReasoningLevel = startedRun.selection.Reasoning
 	e.updateRunningSubagentsLocked(parentID)
-	e.publishLocked(contracts.Event{Kind: "subagent.started", SessionID: parentID})
+	e.publishLocked(contracts.Event{Kind: contracts.EventSubagentStarted, SessionID: parentID})
 	return child, startedRun, nil
 }
 

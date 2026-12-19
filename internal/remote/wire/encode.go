@@ -10,29 +10,29 @@ import (
 	"gcode/internal/contracts"
 )
 
-var EntryKinds = map[string]EntryScope{
-	"session.created": {Sessions: true, Position: PatchPositionHead},
-	"session.edited":  {Sessions: true},
-	"session.updated": {Sessions: true},
-	"run.started": {
+var EntryKinds = map[contracts.EventKind]EntryScope{
+	contracts.EventSessionCreated: {Sessions: true, Position: PatchPositionHead},
+	contracts.EventSessionEdited:  {Sessions: true},
+	contracts.EventSessionUpdated: {Sessions: true},
+	contracts.EventRunStarted: {
 		Sessions: true,
 		Position: PatchPositionHead,
 	},
-	"run.finished": {
+	contracts.EventRunFinished: {
 		Sessions: true,
 		Messages: true,
 	},
-	"run.failed":          {Sessions: true},
-	"run.stopping":        {Sessions: true},
-	"goal.changed":        {Sessions: true, Position: PatchPositionHead},
-	"model.retry.updated": {Sessions: true},
-	"storage.unavailable": {Sessions: true},
-	"automation.due": {
+	contracts.EventRunFailed:          {Sessions: true},
+	contracts.EventRunStopping:        {Sessions: true},
+	contracts.EventGoalChanged:        {Sessions: true, Position: PatchPositionHead},
+	contracts.EventModelRetryUpdated:  {Sessions: true},
+	contracts.EventStorageUnavailable: {Sessions: true},
+	contracts.EventAutomationDue: {
 		Sessions: true,
 		Position: PatchPositionHead,
 		Messages: true,
 	},
-	"queue.changed": {Sessions: true},
+	contracts.EventQueueChanged: {Sessions: true},
 }
 
 type EntryScope struct {
@@ -45,7 +45,7 @@ const patchEntryOpBudget = 512
 
 const MessageLimit = 16
 
-func EncodePatch(kind, sessionID string, domains []contracts.Domain, projection contracts.Snapshot, sequence uint64, delta EntryDelta) (PatchSet, bool) {
+func EncodePatch(kind contracts.EventKind, sessionID string, domains []contracts.Domain, projection contracts.Snapshot, sequence uint64, delta EntryDelta) (PatchSet, bool) {
 	patch := PatchSet{
 		Revision: projection.Revision,
 		Sequence: sequence,
@@ -96,7 +96,7 @@ func patchVerifiedEntryOps(domain contracts.Domain, provided patchDomainDelta, e
 	return provided.Ops, true
 }
 
-func patchDomainOps(kind, sessionID string, projection contracts.Snapshot, domain contracts.Domain) ([]PatchOp, bool) {
+func patchDomainOps(kind contracts.EventKind, sessionID string, projection contracts.Snapshot, domain contracts.Domain) ([]PatchOp, bool) {
 	entry, registered := EntryKinds[kind]
 	if !registered {
 		return nil, false

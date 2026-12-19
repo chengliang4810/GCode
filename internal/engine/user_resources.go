@@ -246,7 +246,7 @@ func (e *Engine) updateResourcesLocked(cwd string, reset bool, command *contract
 			}
 		}
 	}
-	e.publishLocked(contracts.Event{Kind: "user.resources.changed"})
+	e.publishLocked(contracts.Event{Kind: contracts.EventUserResourcesChanged})
 	return nil
 }
 
@@ -367,7 +367,7 @@ func (e *Engine) startMCPTestLocked(serverID, project string) error {
 	started := time.Now()
 	public[publicIndex].Test = contracts.MCPTestResult{State: "testing", TestedAt: started}
 
-	e.publishLocked(contracts.Event{Kind: "user.resources.changed"})
+	e.publishLocked(contracts.Event{Kind: contracts.EventUserResourcesChanged})
 	root := e.storage.ConfigDirectory()
 	if project != "" {
 		root = project
@@ -431,7 +431,7 @@ func (e *Engine) startMCPTestLocked(serverID, project string) error {
 			}
 		}
 
-		e.publishLocked(contracts.Event{Kind: "user.resources.changed"})
+		e.publishLocked(contracts.Event{Kind: contracts.EventUserResourcesChanged})
 	}()
 	return nil
 }

@@ -117,9 +117,9 @@ func (e *Engine) deleteConversationsLocked(ids []string, now time.Time) error {
 			e.mcpSessions.Release(id)
 		}
 	})
-	e.publishLocked(contracts.Event{Kind: "session.deleted"})
+	e.publishLocked(contracts.Event{Kind: contracts.EventSessionDeleted})
 	if treesChanged {
-		e.publishLocked(contracts.Event{Kind: "git.refs.changed"})
+		e.publishLocked(contracts.Event{Kind: contracts.EventGitRefsChanged})
 	}
 	return nil
 }

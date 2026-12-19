@@ -258,7 +258,7 @@ func (e *Engine) gitCommand(ctx context.Context, command contracts.ChangeGitRef)
 	current.Scope, current.Generation = request.Scope, current.Generation+1
 	e.state.RepoRefs[key] = current
 	jobCtx, finish := e.gitOperationLocked(context.Background())
-	e.publishLocked(contracts.Event{Kind: "git.refs.changed"})
+	e.publishLocked(contracts.Event{Kind: contracts.EventGitRefsChanged})
 	go func() {
 		defer finish()
 		var repo *gitRepository
@@ -303,7 +303,7 @@ func (e *Engine) gitCommand(ctx context.Context, command contracts.ChangeGitRef)
 			row.State, row.Error = contracts.LoadError, "Repository state could not be saved."
 			e.state.RepoRefs[key] = row
 		}
-		e.publishLocked(contracts.Event{Kind: "git.refs.changed"})
+		e.publishLocked(contracts.Event{Kind: contracts.EventGitRefsChanged})
 	}()
 	return nil
 }

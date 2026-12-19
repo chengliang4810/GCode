@@ -108,7 +108,7 @@ func (f *Feed) Remove(ch <-chan contracts.Event) {
 }
 
 func snapshotEvent(snapshot contracts.Snapshot, ids []string, sequence uint64) contracts.Event {
-	return contracts.Event{Kind: "snapshot", Revision: snapshot.Revision, Sequence: sequence,
+	return contracts.Event{Kind: contracts.EventSnapshot, Revision: snapshot.Revision, Sequence: sequence,
 		Snapshot: &snapshot, MessagesUnchanged: len(ids) == 0}
 }
 
@@ -134,7 +134,7 @@ func (f *Feed) Publish(event contracts.Event, state *contracts.Snapshot, domains
 	if len(f.listeners) == 0 {
 		return
 	}
-	metadata := event.Message == nil && event.Kind != "message.delta"
+	metadata := event.Message == nil && event.Kind != contracts.EventMessageDelta
 	full := metadata && domains == nil
 	files := full || slices.Contains(domains, contracts.DomainFiles)
 	automations := full || slices.Contains(domains, contracts.DomainAutomationRuns)
@@ -161,7 +161,7 @@ func (f *Feed) Publish(event contracts.Event, state *contracts.Snapshot, domains
 			owned.Update = update(domains, l.ids)
 		case !slices.Contains(l.ids, event.SessionID):
 			owned.Message = nil
-			if event.Kind == "message.delta" {
+			if event.Kind == contracts.EventMessageDelta {
 				owned.Text = ""
 			}
 		case event.Message != nil:

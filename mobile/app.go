@@ -666,10 +666,10 @@ func (g *gateRun) step() {
 	started := time.Now()
 	// One streamed delta per frame and one whole-message replacement now and
 	// then: the two shapes a host sends while a reply is being written.
-	g.apply(contracts.Event{Kind: "message.delta", SessionID: "gate", MessageID: "gate-1", BlockKind: "text", Text: " x"})
+	g.apply(contracts.Event{Kind: contracts.EventMessageDelta, SessionID: "gate", MessageID: "gate-1", BlockKind: "text", Text: " x"})
 	if g.frames%30 == 0 {
 		replace := g.mirror.state.Messages["gate"][0]
-		g.apply(contracts.Event{Kind: "message.changed", SessionID: "gate", Message: &replace})
+		g.apply(contracts.Event{Kind: contracts.EventMessageChanged, SessionID: "gate", Message: &replace})
 	}
 	sessionRows(g.mirror.state)
 	transcriptRows(g.mirror.state.Messages["gate"], false)

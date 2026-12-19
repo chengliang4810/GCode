@@ -72,7 +72,7 @@ func (e *Engine) sessionRuntimeTools(session contracts.Session, envFile string) 
 			if run := e.runs[session.ID]; run != nil {
 				owner.goals[taskID] = run.goal
 			}
-			e.publishLocked(contracts.Event{Kind: "task.changed", SessionID: session.ID})
+			e.publishLocked(contracts.Event{Kind: contracts.EventTaskChanged, SessionID: session.ID})
 		},
 		TaskCompleted: func(task contracts.BackgroundTask, preview string) {
 			e.completeShellTask(session.ID, owner, task, preview)

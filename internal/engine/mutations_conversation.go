@@ -28,7 +28,7 @@ func (e *Engine) CreateSession(ctx context.Context, command contracts.CreateSess
 		}
 
 		e.state.Sessions[e.sessionIndex(session.ID)].CreationRequestID = command.RequestID
-		return tx.commit(contracts.Event{Kind: "session.created", SessionID: session.ID})
+		return tx.commit(contracts.Event{Kind: contracts.EventSessionCreated, SessionID: session.ID})
 	})
 }
 
@@ -114,9 +114,9 @@ func (e *Engine) forkSession(ctx context.Context, command contracts.ForkSession,
 		}
 		e.markSessionDirtyLocked(session.ID)
 		if side {
-			return tx.commit(contracts.Event{Kind: "session.forked"})
+			return tx.commit(contracts.Event{Kind: contracts.EventSessionForked})
 		}
-		return tx.commit(contracts.Event{Kind: "state.changed"})
+		return tx.commit(contracts.Event{Kind: contracts.EventStateChanged})
 	})
 }
 
@@ -176,7 +176,7 @@ func (e *Engine) UpdateSession(ctx context.Context, command contracts.UpdateSess
 				e.stopGoalWorkLocked(archivedGoal)
 			}
 		}
-		return tx.commit(contracts.Event{Kind: "session.edited", SessionID: command.Session.ID})
+		return tx.commit(contracts.Event{Kind: contracts.EventSessionEdited, SessionID: command.Session.ID})
 	})
 }
 
@@ -195,7 +195,7 @@ func (e *Engine) AcknowledgeSession(ctx context.Context, command contracts.Ackno
 		if e.state.Sessions[index].Status == contracts.Errored {
 			e.state.Sessions[index].Status = contracts.Idle
 		}
-		return tx.commit(contracts.Event{Kind: "session.edited", SessionID: command.SessionID})
+		return tx.commit(contracts.Event{Kind: contracts.EventSessionEdited, SessionID: command.SessionID})
 	})
 }
 
@@ -222,7 +222,7 @@ func (e *Engine) ArchiveSession(ctx context.Context, command contracts.ArchiveSe
 				e.stopGoalWorkLocked(archivedGoal)
 			}
 		}
-		return tx.commit(contracts.Event{Kind: "session.edited", SessionID: command.ID})
+		return tx.commit(contracts.Event{Kind: contracts.EventSessionEdited, SessionID: command.ID})
 	})
 }
 
@@ -246,7 +246,7 @@ func (e *Engine) RetrySessionStorage(ctx context.Context, command contracts.Retr
 		tx.afterCommit = func() {
 			e.retryPendingSessionCleanupLocked()
 		}
-		return tx.commit(contracts.Event{Kind: "state.changed"})
+		return tx.commit(contracts.Event{Kind: contracts.EventStateChanged})
 	})
 }
 
@@ -262,7 +262,7 @@ func (e *Engine) ReorderSession(ctx context.Context, command contracts.ReorderSe
 		for _, session := range e.groupMembersLocked(command.Reorder.GroupID) {
 			tx.required = append(tx.required, session.ID)
 		}
-		return tx.commit(contracts.Event{Kind: "session.edited"})
+		return tx.commit(contracts.Event{Kind: contracts.EventSessionEdited})
 	})
 }
 
@@ -277,7 +277,7 @@ func (e *Engine) ReorderProjectSession(ctx context.Context, command contracts.Re
 			return err
 		}
 		tx.required = append(tx.required, ids...)
-		return tx.commit(contracts.Event{Kind: "state.changed"})
+		return tx.commit(contracts.Event{Kind: contracts.EventStateChanged})
 	})
 }
 
@@ -295,7 +295,7 @@ func (e *Engine) CreateGroup(ctx context.Context, command contracts.CreateGroup)
 			order = max(order, group.Order+1)
 		}
 		e.state.SessionGroups = append(e.state.SessionGroups, contracts.SessionGroup{ID: id("group"), Title: title, Order: order})
-		return tx.commit(contracts.Event{Kind: "session.groups.changed"})
+		return tx.commit(contracts.Event{Kind: contracts.EventSessionGroupsChanged})
 	})
 }
 
@@ -313,7 +313,7 @@ func (e *Engine) RenameGroup(ctx context.Context, command contracts.RenameGroup)
 			return errors.New("group title is required")
 		}
 		e.state.SessionGroups[index].Title = title
-		return tx.commit(contracts.Event{Kind: "session.groups.changed"})
+		return tx.commit(contracts.Event{Kind: contracts.EventSessionGroupsChanged})
 	})
 }
 
@@ -349,7 +349,7 @@ func (e *Engine) DeleteGroup(ctx context.Context, command contracts.DeleteGroup)
 				e.markSessionDirtyLocked(e.state.Sessions[i].ID)
 			}
 		}
-		return tx.commit(contracts.Event{Kind: "session.groups.changed"})
+		return tx.commit(contracts.Event{Kind: contracts.EventSessionGroupsChanged})
 	})
 }
 
@@ -368,7 +368,7 @@ func (e *Engine) ReorderGroup(ctx context.Context, command contracts.ReorderGrou
 			groups[i].Order = i
 		}
 		e.state.SessionGroups = groups
-		return tx.commit(contracts.Event{Kind: "session.groups.changed"})
+		return tx.commit(contracts.Event{Kind: contracts.EventSessionGroupsChanged})
 	})
 }
 func (e *Engine) newSessionLocked(projectID, title, rootID string) (contracts.Session, error) {

@@ -44,7 +44,7 @@ func (e *Engine) CreateProject(ctx context.Context, command contracts.CreateProj
 		tx.afterCommit = func() {
 			e.startProjectFilesLocked(e.state.Projects[len(e.state.Projects)-1])
 		}
-		return tx.commit(contracts.Event{Kind: "state.changed"})
+		return tx.commit(contracts.Event{Kind: contracts.EventStateChanged})
 	})
 }
 
@@ -58,7 +58,7 @@ func (e *Engine) RenameProject(ctx context.Context, command contracts.RenameProj
 			return errors.New("project not found")
 		}
 		e.state.Projects[i].Name = strings.TrimSpace(command.Name)
-		return tx.commit(contracts.Event{Kind: "state.changed"})
+		return tx.commit(contracts.Event{Kind: contracts.EventStateChanged})
 	})
 }
 
@@ -82,7 +82,7 @@ func (e *Engine) DeleteProject(ctx context.Context, command contracts.DeleteProj
 				delete(e.projectScans, command.ID)
 			}
 		}
-		return tx.commit(contracts.Event{Kind: "state.changed"})
+		return tx.commit(contracts.Event{Kind: contracts.EventStateChanged})
 	})
 }
 
@@ -102,7 +102,7 @@ func (e *Engine) RefreshProjectFiles(ctx context.Context, command contracts.Refr
 				}
 			}
 		}
-		return tx.commit(contracts.Event{Kind: "state.changed"})
+		return tx.commit(contracts.Event{Kind: contracts.EventStateChanged})
 	})
 }
 
@@ -114,7 +114,7 @@ func (e *Engine) ChangeFile(ctx context.Context, command contracts.ChangeFile) e
 		if err := e.fileCommandLocked(command); err != nil {
 			return err
 		}
-		return tx.commit(contracts.Event{Kind: "state.changed"})
+		return tx.commit(contracts.Event{Kind: contracts.EventStateChanged})
 	})
 }
 

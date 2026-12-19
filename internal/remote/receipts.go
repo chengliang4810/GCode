@@ -107,7 +107,7 @@ func (s *receiptSubscriber) accepts(event contracts.Event) bool {
 func (s Server) publishReceipt(receipts *receiptHub, commandID string, command contracts.Operation, outcome idempotencyOutcome) {
 	ok := outcome.status == claimAccepted
 	receipts.publish(contracts.Event{
-		Kind:      contracts.CommandAppliedKind,
+		Kind:      contracts.EventCommandApplied,
 		CommandID: commandID,
 		SessionID: commandSessionID(command),
 		OK:        &ok,

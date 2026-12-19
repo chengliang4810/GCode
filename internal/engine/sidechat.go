@@ -88,7 +88,7 @@ func (e *Engine) ForkSessionNode(ctx context.Context, request tree.Fork) (string
 		e.refreshStatisticsLocked()
 		return "", err
 	}
-	e.publishLocked(contracts.Event{Kind: "session.forked", SessionID: child.ID, RequestID: request.RequestID})
+	e.publishLocked(contracts.Event{Kind: contracts.EventSessionForked, SessionID: child.ID, RequestID: request.RequestID})
 	return child.ID, nil
 }
 

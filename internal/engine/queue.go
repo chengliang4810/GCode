@@ -80,9 +80,9 @@ func (e *Engine) commitSteeringLocked(sessionID string, run *activeRun, message 
 	if user != nil {
 		run.sideChatHistory = model.CloneMessages(e.history[sessionID])
 		run.sideChatContext = model.CloneMessages(e.context[sessionID])
-		e.publishLocked(contracts.Event{Kind: "message.changed", SessionID: sessionID, RunID: run.id, RequestID: row.RequestID, Message: user})
+		e.publishLocked(contracts.Event{Kind: contracts.EventMessageChanged, SessionID: sessionID, RunID: run.id, RequestID: row.RequestID, Message: user})
 	}
-	e.publishLocked(contracts.Event{Kind: "queue.changed", SessionID: sessionID, RunID: run.id, RequestID: row.RequestID})
+	e.publishLocked(contracts.Event{Kind: contracts.EventQueueChanged, SessionID: sessionID, RunID: run.id, RequestID: row.RequestID})
 	return nil
 }
 
@@ -141,7 +141,7 @@ func (e *Engine) handoffQueuedLocked(index int) error {
 		e.sessionDirty = dirty
 		return err
 	}
-	e.publishLocked(contracts.Event{Kind: "queue.changed", SessionID: sessionID})
+	e.publishLocked(contracts.Event{Kind: contracts.EventQueueChanged, SessionID: sessionID})
 	return nil
 }
 
@@ -178,6 +178,6 @@ func (e *Engine) moveQueuedLocked(in contracts.ReorderInput, sessionID string) e
 	if err := e.persistLocked(sessionID); err != nil {
 		return err
 	}
-	e.publishLocked(contracts.Event{Kind: "queue.changed", SessionID: sessionID})
+	e.publishLocked(contracts.Event{Kind: contracts.EventQueueChanged, SessionID: sessionID})
 	return nil
 }

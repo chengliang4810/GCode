@@ -247,7 +247,7 @@ func (e *Engine) collectDeletedAttachmentsLocked(candidates map[string]string, k
 		return false
 	}
 	for _, item := range unused {
-		e.publishLocked(contracts.Event{Kind: "attachments.released", ResourceID: item.ID})
+		e.publishLocked(contracts.Event{Kind: contracts.EventAttachmentsReleased, ResourceID: item.ID})
 	}
 	return true
 }

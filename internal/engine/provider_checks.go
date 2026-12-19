@@ -80,7 +80,7 @@ func (e *Engine) startModelCheckLocked(modelID string) error {
 		ProviderID: provider.ID, ModelID: modelID, State: "testing", StartedAt: time.Now(),
 	}
 	e.refreshProvidersLocked()
-	e.publishLocked(contracts.Event{Kind: "providers.changed"})
+	e.publishLocked(contracts.Event{Kind: contracts.EventProvidersChanged})
 	e.wg.Add(1)
 	go func() {
 		defer e.wg.Done()
@@ -113,7 +113,7 @@ func (e *Engine) startModelCheckLocked(modelID string) error {
 		}
 		e.modelCheckResults[modelID] = check
 		e.refreshProvidersLocked()
-		e.publishLocked(contracts.Event{Kind: "providers.changed"})
+		e.publishLocked(contracts.Event{Kind: contracts.EventProvidersChanged})
 	}()
 	return nil
 }
@@ -199,7 +199,7 @@ func (e *Engine) startModelFetchLocked(providerID string) error {
 		ProviderID: providerID, State: "fetching", StartedAt: time.Now(),
 	}
 	e.refreshProvidersLocked()
-	e.publishLocked(contracts.Event{Kind: "providers.changed"})
+	e.publishLocked(contracts.Event{Kind: contracts.EventProvidersChanged})
 	e.wg.Add(1)
 	go func() {
 		defer e.wg.Done()
@@ -231,7 +231,7 @@ func (e *Engine) startModelFetchLocked(providerID string) error {
 		}
 		e.modelFetchResults[providerID] = fetch
 		e.refreshProvidersLocked()
-		e.publishLocked(contracts.Event{Kind: "providers.changed"})
+		e.publishLocked(contracts.Event{Kind: contracts.EventProvidersChanged})
 	}()
 	return nil
 }

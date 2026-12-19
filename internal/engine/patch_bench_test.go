@@ -1,11 +1,5 @@
 package engine
 
-// 本文件是 §4.5 的两条本机性能门禁（G1/G2）的可执行形式：
-//   G1 BenchmarkPublishPatch：每事件 0 次 contracts.CloneSnapshot，分配 ≤ 8 KiB。
-//   G2 BenchmarkApplyDelta：应用 1,000 个 message.delta 不高于现状快路径 1.1×。
-// 计数与分配是确定性量，因此同时有测试断言；耗时只作为 benchstat 的相对读数，
-// 绝对值只记录在这台机器上，不进阈值。
-
 import (
 	"context"
 	"fmt"
@@ -26,8 +20,6 @@ func BenchmarkPublishSections(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	// One consumer keeps the channel drained, so the measured path is the normal
-	// publish path and never the slow-consumer resynchronization.
 	go func() {
 		for range events {
 		}
@@ -52,14 +44,9 @@ func BenchmarkApplyDelta(b *testing.B) {
 		sink = applyDeltasToView(view, deltas)
 	}
 	b.StopTimer()
-	// The applied text is observable, so the measured path cannot be optimized
-	// away as a dead store.
 	deltaBenchSink = sink
 }
 
-// BenchmarkApplyDeltaBaseline 是 G2 的分母：RM3 之前桌面尾部更新的等价实现
-// （internal/desktop/app.go:591-625 的粘贴-克隆-替换顺序）。delta 帧在引擎侧
-// 没有改过路径，两条基准的相对值就是“本里程碑没有拖慢桌面流式更新”的证据。
 func BenchmarkApplyDeltaBaseline(b *testing.B) {
 	view, deltas := deltaBenchFixture()
 	b.ReportAllocs()
@@ -74,7 +61,6 @@ func BenchmarkApplyDeltaBaseline(b *testing.B) {
 
 var deltaBenchSink string
 
-// patchBenchCore 造一个只活在内存里的引擎：基准只发布事件，不读盘、不跑模型，
 func patchBenchCore(tb testing.TB) *Engine {
 	tb.Helper()
 	messages := []contracts.Message{}
@@ -105,7 +91,6 @@ func patchBenchCore(tb testing.TB) *Engine {
 	return core
 }
 
-// deltaBenchFixture 造一个带 12 条历史正文的会话，以及 1,000 个 message.delta 帧。
 func deltaBenchFixture() (*contracts.Snapshot, []contracts.Event) {
 	var deltas []contracts.Event
 	for i := 0; i < 1000; i++ {
@@ -131,8 +116,6 @@ func deltaBenchFixture() (*contracts.Snapshot, []contracts.Event) {
 	return view, deltas
 }
 
-// applyDeltasToView 是桌面/远程共用的 delta 快路径形状：只复制受影响的那条
-// 会话正文与它最后一块，不序列化、不重建列表。
 func applyDeltasToView(view *contracts.Snapshot, deltas []contracts.Event) string {
 	messages := slices.Clone(view.Messages["session"])
 	last := len(messages) - 1
@@ -145,9 +128,6 @@ func applyDeltasToView(view *contracts.Snapshot, deltas []contracts.Event) strin
 	return messages[last].Blocks[0].Text
 }
 
-// applyDeltasToViewBaseline 是 RM3 之前桌面尾部更新的逐行等价实现
-// （internal/desktop/app.go:591-625）：每次 delta 都克隆 messages map、
-// 会话切片与块切片，再替换尾部。G2 用它作为 1.1× 的分母。
 func applyDeltasToViewBaseline(view *contracts.Snapshot, deltas []contracts.Event) string {
 	var stream streamtext.Buffer
 	s := *view
@@ -174,8 +154,6 @@ func applyDeltasToViewBaseline(view *contracts.Snapshot, deltas []contracts.Even
 	return s.Messages["session"][len(s.Messages["session"])-1].Blocks[0].Text
 }
 
-// TestPublishPatchAllocationIsWithinTheGate 是 G1 分配量那一半：每个元数据
-// 事件 ≤ 8 KiB。计数由 BenchmarkPublishPatch 断言，这里量字节。
 func TestPublishPatchAllocationIsWithinTheGate(t *testing.T) {
 	core := patchBenchCore(t)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -209,8 +187,6 @@ func TestPublishPatchAllocationIsWithinTheGate(t *testing.T) {
 	}
 }
 
-// TestApplyDeltaKeepsTheBaselineCost 是 G2 的确定性一半：delta 快路径的分配
-// 与 RM3 之前的基线相同（耗时比值只记录在 -bench 输出里，不作阈值）。
 func TestApplyDeltaKeepsTheBaselineCost(t *testing.T) {
 	view, deltas := deltaBenchFixture()
 	fast := testing.AllocsPerRun(20, func() { deltaBenchSink = applyDeltasToView(view, deltas) })

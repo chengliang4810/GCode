@@ -40,9 +40,9 @@ func (e *Engine) UpdateSettings(ctx context.Context, command contracts.UpdateSet
 			}
 		}
 		if fileSubagentsMayChange && !reflect.DeepEqual(fileSubagentsBefore, e.fileSubagentProjectionLocked()) {
-			return tx.commit(contracts.Event{Kind: "user.resources.changed"})
+			return tx.commit(contracts.Event{Kind: contracts.EventUserResourcesChanged})
 		}
-		return tx.commit(contracts.Event{Kind: "settings.changed"})
+		return tx.commit(contracts.Event{Kind: contracts.EventSettingsChanged})
 	})
 }
 
@@ -88,11 +88,11 @@ func (e *Engine) SaveProvider(ctx context.Context, command contracts.SaveProvide
 		tx.afterCommit = func() {
 			e.providerChangedLocked(command.Provider.Provider.ID)
 		}
-		if err := tx.commit(contracts.Event{Kind: "state.changed"}); err != nil {
+		if err := tx.commit(contracts.Event{Kind: contracts.EventStateChanged}); err != nil {
 			return err
 		}
 		for _, id := range wokenGoals {
-			e.publishLocked(contracts.Event{Kind: "goal.changed", SessionID: id})
+			e.publishLocked(contracts.Event{Kind: contracts.EventGoalChanged, SessionID: id})
 		}
 		return nil
 	})
@@ -127,7 +127,7 @@ func (e *Engine) DeleteProvider(ctx context.Context, command contracts.DeletePro
 		tx.afterCommit = func() {
 			e.providerChangedLocked(command.ID)
 		}
-		return tx.commit(contracts.Event{Kind: "state.changed"})
+		return tx.commit(contracts.Event{Kind: contracts.EventStateChanged})
 	})
 }
 
@@ -158,7 +158,7 @@ func (e *Engine) ReorderProvider(ctx context.Context, command contracts.ReorderP
 		if err := e.reorderProvidersLocked(command); err != nil {
 			return err
 		}
-		return tx.commit(contracts.Event{Kind: "state.changed"})
+		return tx.commit(contracts.Event{Kind: contracts.EventStateChanged})
 	})
 }
 
@@ -171,7 +171,7 @@ func (e *Engine) ChangeStorage(ctx context.Context, command contracts.ChangeStor
 			return err
 		}
 		e.refreshStorageLocked()
-		e.publishLocked(contracts.Event{Kind: "storage.changed"})
+		e.publishLocked(contracts.Event{Kind: contracts.EventStorageChanged})
 		return nil
 	})
 }
@@ -182,7 +182,7 @@ func (e *Engine) RefreshModelCatalog(ctx context.Context, command contracts.Refr
 		// The remote catalog is what the retry is about: report loading at
 		// once and settle when the refresh finishes.
 		e.startModelCatalogRefreshLocked()
-		return tx.commit(contracts.Event{Kind: "state.changed"})
+		return tx.commit(contracts.Event{Kind: contracts.EventStateChanged})
 	})
 }
 
@@ -196,7 +196,7 @@ func (e *Engine) RenameDevice(ctx context.Context, command contracts.RenameDevic
 				e.state.Devices[i].Name = command.Name
 			}
 		}
-		return tx.commit(contracts.Event{Kind: "device.changed"})
+		return tx.commit(contracts.Event{Kind: contracts.EventDeviceChanged})
 	})
 }
 

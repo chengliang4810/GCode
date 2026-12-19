@@ -193,7 +193,7 @@ func (e *Engine) goalCommandLocked(command contracts.UpdateGoal) error {
 	if stop {
 		e.stopGoalWorkLocked(scope)
 	}
-	e.publishLocked(contracts.Event{Kind: "goal.changed", SessionID: session.ID})
+	e.publishLocked(contracts.Event{Kind: contracts.EventGoalChanged, SessionID: session.ID})
 	return nil
 }
 

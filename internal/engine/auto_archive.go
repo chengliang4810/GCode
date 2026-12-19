@@ -128,7 +128,7 @@ func (e *Engine) retireSessionsLocked(now time.Time, settings contracts.GeneralS
 			log.Printf("auto-archive inactive conversations: %v", err)
 			return
 		}
-		e.publishLocked(contracts.Event{Kind: "sessions.auto-archived"})
+		e.publishLocked(contracts.Event{Kind: contracts.EventSessionsAutoArchived})
 	}
 	if len(purge) > 0 {
 		if err := e.deleteConversationsLocked(purge, now); err != nil {

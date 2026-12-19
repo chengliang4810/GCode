@@ -46,9 +46,9 @@ func (e *Encoder) Encode(event contracts.Event) (Frame, error) {
 	var delta EntryDelta
 	if e.ready {
 		switch event.Kind {
-		case "settings.changed":
+		case contracts.EventSettingsChanged:
 			delta = settingsDelta(e.settings, next.Settings)
-		case "project.files.changed":
+		case contracts.EventProjectFilesChanged:
 			delta = fileTreeEntryDelta(e.files, next.Files)
 			if delta != nil {
 				maps.Copy(delta, projectMetadataEntryDelta(event.ResourceID, e.projects, e.refs, next.Projects, next.RepoRefs))

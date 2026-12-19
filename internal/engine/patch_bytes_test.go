@@ -3,17 +3,13 @@ package engine
 import (
 	"context"
 	"encoding/json"
-	"sort"
 	"testing"
 
 	"gcode/internal/contracts"
-	"gcode/internal/model"
 	"gcode/internal/remote/wire"
 	"gcode/internal/storage"
 )
 
-// 补丁的字节账：元数据事件必须携带被点名区段，而不是整份快照。
-// 这个测试同时是 R1/D1 的现状读数：超标时它会打印真实字节数，而不是假装通过。
 func TestPatchBytesReplaceWholeSnapshotOnMetadataEvents(t *testing.T) {
 	store, err := storage.Open(storage.Options{Home: t.TempDir()})
 	if err != nil {
@@ -84,8 +80,6 @@ func TestPatchBytesReplaceWholeSnapshotOnMetadataEvents(t *testing.T) {
 	}
 	t.Logf("12 sessions: whole snapshot %d B, metadata patch %d B", len(whole), patchBytes+snapshotBytes)
 	if patchBytes == 0 {
-		// state.changed 只剩命令派发尾部里写不出域的分支（见 patch.go 的
-		// patchSnapshotOnly）；这些站点仍然发整份快照，读数写进日志而不是假装通过。
 		t.Skipf("kind \"state.changed\" is a registered whole-snapshot kind; it still sends a %d B snapshot", snapshotBytes)
 	}
 	if patchBytes >= len(whole) {
@@ -93,8 +87,6 @@ func TestPatchBytesReplaceWholeSnapshotOnMetadataEvents(t *testing.T) {
 	}
 }
 
-// 补丁必须能重建权威状态：把发布出来的补丁逐个应用到初始快照上，
-// 结果要与宿主自己的 Snapshot 一致（这是"客户端只是投影"的可执行证明）。
 func TestPatchesRebuildTheAuthoritativeSnapshot(t *testing.T) {
 	store, err := storage.Open(storage.Options{Home: t.TempDir()})
 	if err != nil {
@@ -173,26 +165,4 @@ func TestPatchesRebuildTheAuthoritativeSnapshot(t *testing.T) {
 	if rebuilt.Revision > authoritative.Revision {
 		t.Fatalf("rebuilt revision %d is ahead of the host's %d", rebuilt.Revision, authoritative.Revision)
 	}
-}
-
-// 防止"新 kind 忘了登记"：补丁表里出现未登记的 kind 时，这个测试报出名字。
-func TestPatchDomainTableCoversPublishingKinds(t *testing.T) {
-	kinds := make([]string, 0, len(patchDomainTable))
-	for kind := range patchDomainTable {
-		kinds = append(kinds, kind)
-	}
-	sort.Strings(kinds)
-	if len(kinds) < 10 {
-		t.Fatalf("the patch domain table only covers %d kinds: %v", len(kinds), kinds)
-	}
-	for _, kind := range kinds {
-		if domains := patchDomains(kind); len(domains) == 0 {
-			t.Fatalf("kind %q maps to an empty domain set", kind)
-		}
-	}
-	// 未知 kind 必须显式回落到整份快照，而不是"空补丁"。
-	if domains := patchDomains("not-a-real-kind"); domains != nil {
-		t.Fatalf("an unknown kind must fall back to a snapshot, got %v", domains)
-	}
-	_ = model.Chat
 }

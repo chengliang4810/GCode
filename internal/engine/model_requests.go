@@ -77,11 +77,11 @@ func (m meteredModel) recordAttempt(result model.Result) error {
 					return err
 				}
 			}
-			m.core.publishLocked(contracts.Event{Kind: "goal.changed", SessionID: run.goal.sessionID})
+			m.core.publishLocked(contracts.Event{Kind: contracts.EventGoalChanged, SessionID: run.goal.sessionID})
 		}
 	}
 	err := m.core.persistProgressLocked(m.sessionID)
-	m.core.publishLocked(contracts.Event{Kind: "model.request.recorded", SessionID: m.sessionID, RunID: m.turnID})
+	m.core.publishLocked(contracts.Event{Kind: contracts.EventModelRequestRecorded, SessionID: m.sessionID, RunID: m.turnID})
 	return err
 }
 
@@ -106,5 +106,5 @@ func (m meteredModel) updateRetry(status *model.RetryStatus) {
 		copy := *status
 		session.ModelRetry = &copy
 	}
-	m.core.publishLocked(contracts.Event{Kind: "model.retry.updated", SessionID: m.sessionID, RunID: m.turnID})
+	m.core.publishLocked(contracts.Event{Kind: contracts.EventModelRetryUpdated, SessionID: m.sessionID, RunID: m.turnID})
 }

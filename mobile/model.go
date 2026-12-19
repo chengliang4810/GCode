@@ -128,7 +128,7 @@ func (m *mirror) apply(event contracts.Event) (bool, error) {
 		m.upsertMessage(event)
 		return true, nil
 	}
-	if event.Kind == "message.delta" {
+	if event.Kind == contracts.EventMessageDelta {
 		return m.appendText(event), nil
 	}
 	next, changed, err := contracts.FoldEvent(m.state, event)

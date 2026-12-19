@@ -1,30 +1,5 @@
 package engine
 
-// 本文件是条目级 ops（wire.PatchOp）的三组门禁：
-//   - 等价性：对每个登记在 wire.EntryKinds 的 kind，把发出去的 ops 应用到
-//     **事件前的投影**，结果必须与**事件后的投影**逐字段相等。这是“只发一条
-//     会话/几条正文”能被允许的唯一理由；证不出来就退回整域。
-//   - 站点自证的增量：project.files.changed 的文件树 diff 与 settings.changed 的
-//     字段级增量都由站点在改动那一刻算出来，编码器用 wire.VerifyEntryOps 现场
-//     重放（事件前的区段 + ops == 事件后的区段），不相等就退回整段。
-//     TestPatchEntryOpsFollowTheProjectFileTree 覆盖首扫、无变化再扫、增删改三种形态；
-//     settings 的三个形态（词表内 / 词表外 / 与其它帧混发）见
-//     patch_settings_ops_test.go。
-//   - 字节：12 会话夹具下，session.created / session.updated / session.edited
-//     （update 分支）/ run.started / run.finished / automation.due / settings.changed
-//     的单帧必须 ≤ 2 KiB（R1）。仍然整域的两处把真实字节写进日志与注释：
-//     metrics（没有 kind 点名它，所以没有发布点）与 session.reorder 的多行组序重写
-//     （`reorder` op 只能换顺序，表达不了行字段，已现场证伪）。
-//
-// 顺序语义：新建会话由宿主插在列表首位（newSessionLocked），所以
-// 这些帧的 upsert 带 position:"head"（wire.PatchPositionHead）。等价性用例
-// 因此也覆盖“新行插首位”这一形态——逐字段比较里包含列表顺序。
-//
-// 为什么等价性用投影而不是“真实站点唯一可能”：站点的写入范围由 patch.go 的
-// 登记表声明，端到端用例（TestPatchEntryOpsFollowRealSites 与
-// TestPatchEntryOpsFollowTheRealSessionEdits）覆盖 R1 要求的那些 kind；本文件的分量表
-// 用受控状态变化把登记表的每个条目都过一遍，保证没有哪个 kind 靠“登记了但没人验”活着。
-
 import (
 	"context"
 	"encoding/json"
@@ -39,9 +14,6 @@ import (
 	"gcode/internal/remote/wire"
 )
 
-// patchEntryOpsFixture 造一个 12 会话、两个会话带正文的引擎：Sessions 整段因此
-// 超过 patchEntryOpBudget（单行 ~600 B × 12），messages 也超过“只有一个会话可见”
-// 的退让条件，两个域都会走条目化。
 func patchEntryOpsFixture(t *testing.T) (*Engine, string, string) {
 	t.Helper()
 	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -69,18 +41,15 @@ func patchEntryOpsFixture(t *testing.T) (*Engine, string, string) {
 	return core, first, second
 }
 
-// patchEntryOpsPatch 在锁内对受控事件编码一个补丁，并返回事件前后的投影。
-func patchEntryOpsPatch(t *testing.T, core *Engine, kind, sessionID string, change func(), scope ...string) (wire.PatchSet, contracts.Snapshot, contracts.Snapshot) {
+func patchEntryOpsPatch(t *testing.T, core *Engine, kind contracts.EventKind, sessionID string, change func(), scope ...string) (wire.PatchSet, contracts.Snapshot, contracts.Snapshot) {
 	t.Helper()
 	core.mu.Lock()
 	defer core.mu.Unlock()
 	before := core.snapshotProjectionLocked(scope...)
 	change()
-	// 与 publishLocked 同一步骤：先推进 revision/sequence，再编码该事件的补丁。
-	// 这里跳过“投递到订阅者通道”，投递路径由端到端用例覆盖。
 	core.state.Revision++
 
-	patch, ok := wire.EncodePatch(kind, sessionID, patchDomains(kind), core.snapshotProjectionLocked(scope...), core.events.Sequence()+1, nil)
+	patch, ok := wire.EncodePatch(kind, sessionID, changedDomains(kind), core.snapshotProjectionLocked(scope...), core.events.Sequence()+1, nil)
 	if !ok {
 		t.Fatalf("%s has no typed delta", kind)
 	}
@@ -88,8 +57,6 @@ func patchEntryOpsPatch(t *testing.T, core *Engine, kind, sessionID string, chan
 	return patch, before, after
 }
 
-// patchNamedSections 只序列化补丁词汇表覆盖的区段：词汇表外的区段本来就随下一个
-// 整份帧刷新，不属这张对照表的范围。
 type patchNamedSections contracts.Snapshot
 
 func (sections patchNamedSections) MarshalJSON() ([]byte, error) {
@@ -112,7 +79,6 @@ func (sections patchNamedSections) MarshalJSON() ([]byte, error) {
 		sections.Changes, sections.ContextUsage})
 }
 
-// applyPatchEntryOps 是“客户端会做的事”：把整域与 ops 一起应用到一个视图上。
 func applyPatchEntryOps(t *testing.T, view *contracts.Snapshot, patch wire.PatchSet) wire.PatchReport {
 	t.Helper()
 	applied, report, err := wire.ApplyPatchReport(view, patch)
@@ -122,9 +88,7 @@ func applyPatchEntryOps(t *testing.T, view *contracts.Snapshot, patch wire.Patch
 	return report
 }
 
-// assertPatchEntryOpsRebuild 断言“事件前投影 + 补丁 == 事件后投影”，用于每个登记的
-// kind。它同时要求该帧真的用了 ops（否则这个用例什么都没证明）。
-func assertPatchEntryOpsRebuild(t *testing.T, kind string, patch wire.PatchSet, before, after contracts.Snapshot) {
+func assertPatchEntryOpsRebuild(t *testing.T, kind contracts.EventKind, patch wire.PatchSet, before, after contracts.Snapshot) {
 	t.Helper()
 	if len(patch.Ops) == 0 {
 		t.Fatalf("%s did not use entry-level ops; the equivalence case proved nothing", kind)
@@ -148,30 +112,23 @@ func assertPatchEntryOpsRebuild(t *testing.T, kind string, patch wire.PatchSet, 
 	}
 }
 
-// TestPatchEntryOpsMatchThePostEventProjection 是登记表的等价性门禁：每个登记的
-// kind 都要在受控的“只改事件会话那一行 / 那几条正文”下重建出事件后的投影。
-//
-// session.created 是唯一“新增一行”的登记：受控变化与 newSessionLocked 同形，把新
-// 会话插到列表首位，帧里的 upsert 必须带 position:"head"。ops 应用到事件前投影后
-// 与事件后投影逐字段相等（含列表顺序），这就是位置语义被证出来的地方。
 func TestPatchEntryOpsMatchThePostEventProjection(t *testing.T) {
 	if len(wire.EntryKinds) == 0 {
 		t.Fatal("no kind is registered for entry-level ops")
 	}
-	kinds := make([]string, 0, len(wire.EntryKinds))
+	kinds := make([]contracts.EventKind, 0, len(wire.EntryKinds))
 	for kind := range wire.EntryKinds {
 		kinds = append(kinds, kind)
 	}
 	slices.Sort(kinds)
 	for _, kind := range kinds {
-		t.Run(kind, func(t *testing.T) {
+		t.Run(string(kind), func(t *testing.T) {
 			core, first, second := patchEntryOpsFixture(t)
 			scope := []string{first, second}
 			entry := wire.EntryKinds[kind]
 			if !entry.Sessions && !entry.Messages {
 				t.Fatalf("%s is registered without a domain or a reason", kind)
 			}
-			// 受控变化：事件会话多一行状态变化；登记了 messages 的 kind 再改一条正文。
 			eventSession := first
 			change := func() {
 				index := core.sessionIndex(first)
@@ -184,10 +141,6 @@ func TestPatchEntryOpsMatchThePostEventProjection(t *testing.T) {
 			}
 			switch {
 			case kind == "automation.due":
-				// 触发一次定义有两种形态：非 continuous 新建会话（head，由
-				// session.created/goal.changed 与下面的真实站点用例覆盖），
-				// continuous 复用已有会话。这里取后者：事件会话就是列表里已有的那
-				// 一行，正文尾部多一条用户消息——两条 op 都必须发得出来。
 				change = func() {
 					index := core.sessionIndex(first)
 					core.state.Sessions[index].Status = contracts.Working
@@ -198,9 +151,6 @@ func TestPatchEntryOpsMatchThePostEventProjection(t *testing.T) {
 					})
 				}
 			case kind == "session.created" || kind == "goal.changed":
-				// 这两个站点会在受控用例里新建一条会话并插在列表首位
-				// （newSessionLocked），事件会话就是它，帧里的 upsert 必须带
-				// position:"head"（goal.set 也是在没有会话时新建）。
 				eventSession = "created-by-the-event"
 				change = func() {
 					now := time.Now()
@@ -212,7 +162,6 @@ func TestPatchEntryOpsMatchThePostEventProjection(t *testing.T) {
 			}
 			patch, before, after := patchEntryOpsPatch(t, core, kind, eventSession, change, scope...)
 			assertPatchEntryOpsRebuild(t, kind, patch, before, after)
-			// 顺序声明必须与登记表一致：新增行靠 position 落到宿主放它的位置。
 			if entry.Position != "" {
 				if !slices.ContainsFunc(patch.Ops, func(op wire.PatchOp) bool {
 					return op.Domain == contracts.DomainSessions && op.Position == entry.Position
@@ -220,7 +169,6 @@ func TestPatchEntryOpsMatchThePostEventProjection(t *testing.T) {
 					t.Fatalf("%s registered position %q but the frame carries %+v", kind, entry.Position, patch.Ops)
 				}
 			}
-			// 每个登记的域都必须真的变成 ops，而不是悄悄退回整域。
 			domains := patchFrameDomains(&patch)
 			for _, want := range []struct {
 				name    string
@@ -244,12 +192,9 @@ func TestPatchEntryOpsMatchThePostEventProjection(t *testing.T) {
 	}
 }
 
-// TestPatchEntryOpRegistrationsAreConsistent 是登记表的静态门禁：每个 kind 都必须是
-// 已登记的发布种类、登记的域必须真的在这个 kind 的域集合里（否则 ops 永远不会被
-// 发出，登记只是安慰），而且每条都要写清楚依据。
 func TestPatchEntryOpRegistrationsAreConsistent(t *testing.T) {
 	for kind, entry := range wire.EntryKinds {
-		domains := patchDomains(kind)
+		domains := changedDomains(kind)
 		if domains == nil {
 			t.Fatalf("%s is registered for entry-level ops but names no domain", kind)
 		}
@@ -268,14 +213,9 @@ func TestPatchEntryOpRegistrationsAreConsistent(t *testing.T) {
 	}
 }
 
-// TestPatchEntryOpsFallBackToWholeSections 是“证不出来就退回整域”的另一半：没有
-// 事件会话、会话已被删除、子代理会话（结算会连带改父会话的那一行）、正文条数超过
-// 上限、只有一个会话可见时，都必须发整段。
 func TestPatchEntryOpsFallBackToWholeSections(t *testing.T) {
 	core, first, second := patchEntryOpsFixture(t)
 	t.Run("no session id", func(t *testing.T) {
-		// session.edited 的 reorder 分支就是这种事件：重排会重写整组每一行的
-		// GroupOrder，多行改不动，只能整段发。
 		patch, _, _ := patchEntryOpsPatch(t, core, "session.edited", "", func() {}, first, second)
 		if len(patch.Ops) != 0 {
 			t.Fatalf("a frame without an event session used ops: %+v", patch.Ops)
@@ -309,8 +249,6 @@ func TestPatchEntryOpsFallBackToWholeSections(t *testing.T) {
 		}
 	})
 	t.Run("single visible conversation", func(t *testing.T) {
-		// Sessions 区段对每个订阅者都是全量（只有 Goal 按 scope 清空），所以会话
-		// upsert 仍然划算；messages 只有一个会话可见时整段就是它，退回整段。
 		patch, _, _ := patchEntryOpsPatch(t, core, "run.finished", first, func() {}, first)
 		if slices.ContainsFunc(patch.Ops, func(op wire.PatchOp) bool { return op.Domain == contracts.DomainMessages }) {
 			t.Fatalf("one visible conversation must not split its message list into ops: %+v", patch.Ops)
@@ -332,10 +270,6 @@ func TestPatchEntryOpsFallBackToWholeSections(t *testing.T) {
 	})
 }
 
-// TestPatchEntryOpsFollowTheRealSessionEdits 覆盖 session.edited 的分支口径：它由
-// session.update / archive / acknowledge / reorder 共用，前三者只写一条会话行，
-// 因此以条目 upsert（保位）到达；reorder 会重写整组每一行的 GroupOrder，只能整段发
-// Sessions。每一步之后订阅者视图都要与宿主逐字段相等（含顺序）。
 func TestPatchEntryOpsFollowTheRealSessionEdits(t *testing.T) {
 	core, _, _ := patchEntryOpsFixture(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
@@ -376,7 +310,6 @@ func TestPatchEntryOpsFollowTheRealSessionEdits(t *testing.T) {
 			entryLevel: true,
 		},
 		{
-			// 重排：整组每一行的 GroupID/GroupOrder 都变，单条 upsert 表达不了多行。
 			name:       "session.reorder",
 			command:    contracts.ReorderSession{Reorder: &contracts.ReorderInput{SourceID: base.Sessions[4].ID, TargetID: base.Sessions[3].ID, After: true}},
 			entryLevel: false,
@@ -407,7 +340,6 @@ func TestPatchEntryOpsFollowTheRealSessionEdits(t *testing.T) {
 					t.Fatalf("%s rewrites many rows and must ship the whole sessions section, got ops=%v wholeSessions=%v",
 						step.name, opSessions, wholeSessions)
 				}
-				// 保位：update/archive/acknowledge 都不是“新增行”，不带位置声明。
 				if step.entryLevel && slices.ContainsFunc(frame.Patch.Ops, func(op wire.PatchOp) bool {
 					return op.Domain == contracts.DomainSessions && op.Position != ""
 				}) {
@@ -426,9 +358,6 @@ func TestPatchEntryOpsFollowTheRealSessionEdits(t *testing.T) {
 	}
 }
 
-// TestPatchEntryOpsFollowRealSites 用真实命令覆盖 R1 要求的那四个 kind：新建会话、
-// 重命名会话、一轮对话的开始与结算。订阅者只应用收到的帧，最终必须与宿主的投影
-// 逐字段相等（含会话列表顺序），并且这几帧的 `sessions` 区段必须以 ops 到达。
 func TestPatchEntryOpsFollowRealSites(t *testing.T) {
 	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		goalResponse(w, model.Chat, "Done: kept the change small.", nil, true)
@@ -459,8 +388,6 @@ func TestPatchEntryOpsFollowRealSites(t *testing.T) {
 	view := *initial.Snapshot
 	seen := map[string]int{}
 
-	// 1) 新建会话：帧带一条 sessions upsert（position:"head"，宿主就是插在首位），
-	//    订阅者应用之后必须与宿主逐字段一致——包括列表顺序。
 	if err := core.CreateSession(ctx, contracts.CreateSession{ProjectID: state.Projects[0].ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -474,7 +401,6 @@ func TestPatchEntryOpsFollowRealSites(t *testing.T) {
 		t.Fatal("no session.created frame reached the subscriber")
 	}
 
-	// 2) 重命名：sessions 域走 ops，视图仍然逐字段一致。
 	renamed := "Renamed conversation"
 	if err := core.UpdateSession(ctx, contracts.UpdateSession{Session: &contracts.SessionUpdate{ID: base.Sessions[0].ID, Title: &renamed}}); err != nil {
 		t.Fatal(err)
@@ -486,7 +412,6 @@ func TestPatchEntryOpsFollowRealSites(t *testing.T) {
 	drainPatchFrames(t, events, &view, seen)
 	assertPatchSections(t, "session.update", view, after)
 
-	// 3) 一轮对话：run.started / run.finished 同样以条目级增量到达。
 	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
 		SessionID: base.Sessions[0].ID, Text: "Summarize the workspace.", ModelID: "goal/model", ProjectID: state.Projects[0].ID,
 	}}); err != nil {
@@ -504,9 +429,9 @@ func TestPatchEntryOpsFollowRealSites(t *testing.T) {
 				if err != nil || !applied {
 					t.Fatalf("apply %s: %v", event.Kind, err)
 				}
-				seen[event.Kind]++
+				seen[string(event.Kind)]++
 				assertSessionSectionIsEntryLevel(t, event)
-				seen[event.Kind+" upserts"] += report.Upserts
+				seen[string(event.Kind)+" upserts"] += report.Upserts
 			}
 			if event.Kind == "run.finished" {
 				done = true
@@ -530,8 +455,6 @@ func TestPatchEntryOpsFollowRealSites(t *testing.T) {
 	}
 }
 
-// drainPatchFrames 排空当前已经排队的帧，把它们应用到 view（整份快照帧直接替换），
-// 并把应用过的补丁帧返回给需要逐个断言帧形状的用例。
 func drainPatchFrames(t *testing.T, events *frameStream, view *contracts.Snapshot, seen map[string]int) []wire.Frame {
 	t.Helper()
 	var frames []wire.Frame
@@ -546,7 +469,7 @@ func drainPatchFrames(t *testing.T, events *frameStream, view *contracts.Snapsho
 				if _, _, err := wire.ApplyPatchReport(view, *event.Patch); err != nil {
 					t.Fatalf("apply %s: %v", event.Kind, err)
 				}
-				seen[event.Kind]++
+				seen[string(event.Kind)]++
 				frames = append(frames, event)
 			}
 			continue
@@ -556,10 +479,6 @@ func drainPatchFrames(t *testing.T, events *frameStream, view *contracts.Snapsho
 	}
 }
 
-// assertPatchSections 把订阅者视图与宿主投影逐区段比对（含会话顺序）。区段集合沿用
-// patch_sites_test.go 的门禁口径（Sessions/SessionGroups/Messages/Runs/Queue/…）：
-// contextUsage 不在任何命令站点的域集合里，它随下一个整份帧刷新，是本轮之外的
-// 既有缺口。
 func assertPatchSections(t *testing.T, step string, view, host contracts.Snapshot) {
 	t.Helper()
 	rebuilt, err := json.Marshal(patchSiteNamedSections(view))
@@ -576,11 +495,9 @@ func assertPatchSections(t *testing.T, step string, view, host contracts.Snapsho
 	}
 }
 
-// assertSessionSectionIsEntryLevel 断言一帧里的 sessions 区段以 ops 到达：整段已经
-// 超过 R1，退回整段会让这一帧立刻超预算。
 func assertSessionSectionIsEntryLevel(t *testing.T, event wire.Frame) {
 	t.Helper()
-	if !slices.Contains(patchDomains(event.Kind), contracts.DomainSessions) {
+	if !slices.Contains(changedDomains(event.Kind), contracts.DomainSessions) {
 		return
 	}
 	if slices.ContainsFunc(event.Patch.Domains, func(domain wire.DomainPatch) bool {
@@ -595,9 +512,6 @@ func assertSessionSectionIsEntryLevel(t *testing.T, event wire.Frame) {
 	}
 }
 
-// TestPatchEntryOpsSplitMessagesOnARealTurn 覆盖 messages 域的真实路径：订阅者能看见
-// 两个会话的正文时，一轮对话的 run.finished 帧只带事件会话那几条 upsertMessage，
-// 而不是把两份正文一起发；应用后与宿主投影逐字段相等。
 func TestPatchEntryOpsSplitMessagesOnARealTurn(t *testing.T) {
 	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		goalResponse(w, model.Chat, "Done: kept the change small.", nil, true)
@@ -654,8 +568,6 @@ func TestPatchEntryOpsSplitMessagesOnARealTurn(t *testing.T) {
 				}) {
 					sawMessageOps++
 				}
-				// 只有登记了 messages 条目化的 kind 才做这个断言：run.started 仍然整段发
-				// 正文（编辑重发会先截断消息，见 patch.go 的登记表）。
 				if wire.EntryKinds[event.Kind].Messages &&
 					slices.ContainsFunc(event.Patch.Domains, func(domain wire.DomainPatch) bool {
 						return domain.Domain == contracts.DomainMessages
@@ -681,10 +593,6 @@ func TestPatchEntryOpsSplitMessagesOnARealTurn(t *testing.T) {
 	t.Logf("messages stayed entry-level in %d frame(s), %d upserts total", sawMessageOps, messageOps)
 }
 
-// TestPatchEntryOpsFollowTheAutomationTrigger 覆盖 automation.due 的真实站点：
-// continuous 定义第一次触发会新建会话（宿主插首位），之后每次触发都复用同一条会话
-// 并往正文尾部追加一条用户消息。两帧都必须以条目到达，订阅者只应用收到的帧，最后
-// 与宿主逐区段相等（含会话顺序与正文）。
 func TestPatchEntryOpsFollowTheAutomationTrigger(t *testing.T) {
 	core := patchSitesFixture(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
@@ -693,7 +601,6 @@ func TestPatchEntryOpsFollowTheAutomationTrigger(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 别的会话也带上正文：正文整段因此超过“小段原样整发”的门槛，ops 才有意义。
 	storeTestMessage(t, core, state.Sessions[0].ID, "first conversation history")
 	storeTestMessage(t, core, state.Sessions[1].ID, "second conversation history")
 	job := state.Automations[0]
@@ -702,7 +609,6 @@ func TestPatchEntryOpsFollowTheAutomationTrigger(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 第一次触发：新建会话，帧里必须是一条 sessions upsert 带 position:"head"。
 	events, err := subscribeFrames(t, core, ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -731,7 +637,7 @@ func TestPatchEntryOpsFollowTheAutomationTrigger(t *testing.T) {
 			if _, _, err := wire.ApplyPatchReport(&view, *event.Patch); err != nil {
 				t.Fatalf("apply %s: %v", event.Kind, err)
 			}
-			seen[event.Kind]++
+			seen[string(event.Kind)]++
 			if event.Kind == "automation.due" {
 				triggered = assertAutomationDueFrame(t, event, wire.PatchPositionHead, false)
 			}
@@ -747,8 +653,6 @@ func TestPatchEntryOpsFollowTheAutomationTrigger(t *testing.T) {
 	}
 	assertPatchSections(t, "automation trigger", view, host)
 
-	// 第二次触发（continuous）：复用刚才那条会话，事件会话在 scope 里，所以会话行
-	// 与正文都必须以 ops 到达——整段正文里还有别的会话的正文。
 	scope := make([]string, 0, len(host.Sessions)+1)
 	for _, session := range host.Sessions {
 		scope = append(scope, session.ID)
@@ -781,7 +685,7 @@ func TestPatchEntryOpsFollowTheAutomationTrigger(t *testing.T) {
 			if _, _, err := wire.ApplyPatchReport(&view, *event.Patch); err != nil {
 				t.Fatalf("apply %s: %v", event.Kind, err)
 			}
-			seen[event.Kind]++
+			seen[string(event.Kind)]++
 			if event.Kind == "automation.due" {
 				reused = assertAutomationDueFrame(t, event, wire.PatchPositionHead, true)
 			}
@@ -801,8 +705,6 @@ func TestPatchEntryOpsFollowTheAutomationTrigger(t *testing.T) {
 	assertPatchSections(t, "continuous automation trigger", view, host)
 }
 
-// assertAutomationDueFrame 断言 automation.due 的帧形状：sessions 以一条 upsert 到达
-// （带登记的位置声明），正文也以条目到达（事件会话在 scope 里时），并且返回事件会话 id。
 func assertAutomationDueFrame(t *testing.T, event wire.Frame, position string, wantMessageOps bool) string {
 	t.Helper()
 	if slices.ContainsFunc(event.Patch.Domains, func(domain wire.DomainPatch) bool {
@@ -820,7 +722,6 @@ func assertAutomationDueFrame(t *testing.T, event wire.Frame, position string, w
 		t.Fatalf("automation.due session op carries position %q, want %q", event.Patch.Ops[index].Position, position)
 	}
 	if !wantMessageOps {
-		// 宿主级订阅（没有 scope）的正文段是空的：这一帧没有正文可省，整段就该是 `{}`。
 		return event.Patch.Ops[index].ID
 	}
 	if slices.ContainsFunc(event.Patch.Domains, func(domain wire.DomainPatch) bool {
@@ -836,11 +737,6 @@ func assertAutomationDueFrame(t *testing.T, event wire.Frame, position string, w
 	return event.Patch.Ops[index].ID
 }
 
-// TestPatchEntryOpsFollowTheProjectFileTree 覆盖 project.files.changed 的真实站点：文件树
-// 的增量由站点自己算（事件前的树 + ops），编码器现场重放验证。三种形态都必须成立：
-//   - 首扫：整棵树都是新的，upsert 列表不比整段小 → 整段 Files；
-//   - 无变化的再扫：条目增量为空，整段 Files 连域都不出现（帧只剩 revision/sequence）；
-//   - 增删改：只发那几条 upsert/remove，订阅者应用后与宿主的树逐字段相等。
 func TestPatchEntryOpsFollowTheProjectFileTree(t *testing.T) {
 	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		goalResponse(w, model.Chat, "Done: kept the change small.", nil, true)
@@ -865,13 +761,9 @@ func TestPatchEntryOpsFollowTheProjectFileTree(t *testing.T) {
 		if !changed {
 			return files
 		}
-		// 改一条（版本变了）、删一条（file-19）、再加一条（file-20）。
 		files[0] = projectFileFixture(projectID, 0, 99)
 		return append(files[:19], projectFileFixture(projectID, 20, 20))
 	}
-	// 项目创建会立刻排一次真实扫描（空树）。先让它落地：它的“没有变化”帧若在
-	// 订阅之后才补发，会混进首扫的断言窗口。refreshProjectFilesForTest 用同一把锁
-	// 等待扫描释放锁，因此返回时这一帧已经发布完毕。
 	refreshProjectFilesForTest(t, core)
 	next := tree(false)
 	core.mu.Lock()
@@ -891,7 +783,6 @@ func TestPatchEntryOpsFollowTheProjectFileTree(t *testing.T) {
 	view := *initial.Snapshot
 	seen := map[string]int{}
 
-	// 首扫：整棵树都是新的。
 	refreshProjectFilesForTest(t, core)
 	frames := drainPatchFrames(t, events, &view, seen)
 	if len(frames) != 1 || frames[0].Kind != "project.files.changed" {
@@ -904,8 +795,6 @@ func TestPatchEntryOpsFollowTheProjectFileTree(t *testing.T) {
 	}
 	assertPatchFileTree(t, "first scan", &view, core, ctx)
 
-	// 再扫一次：文件树没有变化，但扫描仍需把 FilesState 从 loading 收敛到 ready，
-	// 所以只命名 Projects，不重复发送 Files。
 	refreshProjectFilesForTest(t, core)
 	frames = drainPatchFrames(t, events, &view, seen)
 	if len(frames) != 1 {
@@ -916,7 +805,6 @@ func TestPatchEntryOpsFollowTheProjectFileTree(t *testing.T) {
 	}
 	assertPatchFileTree(t, "unchanged rescan", &view, core, ctx)
 
-	// 增删改：只有变化的条目出现在帧里。
 	core.mu.Lock()
 	next = tree(true)
 	core.mu.Unlock()
@@ -953,7 +841,6 @@ func TestPatchEntryOpsFollowTheProjectFileTree(t *testing.T) {
 	}
 }
 
-// projectFileFixture 造一条文件树条目：version 不同表示内容/元数据变了。
 func projectFileFixture(projectID string, index, version int) contracts.File {
 	name := fmt.Sprintf("file-%02d.go", index)
 	return contracts.File{
@@ -962,7 +849,6 @@ func projectFileFixture(projectID string, index, version int) contracts.File {
 	}
 }
 
-// assertPatchFileTree 比对订阅者与宿主的文件树（订阅者的树只能由帧更新出来）。
 func assertPatchFileTree(t *testing.T, step string, view *contracts.Snapshot, core *Engine, ctx context.Context) {
 	t.Helper()
 	host, err := core.Snapshot(ctx)
@@ -983,11 +869,6 @@ func assertPatchFileTree(t *testing.T, step string, view *contracts.Snapshot, co
 	}
 }
 
-// TestPatchEntryOpsKeepTheFourRequestedKindsUnderR1 是字节验收：12 会话夹具下，
-// session.created / session.updated / run.started / run.finished 的单帧 ≤ 2 KiB。
-//
-// settings 与 metrics 的真实字节写在函数末尾的日志里（现状见那里的注释：
-// settings 已按字段级发；metrics 没有 kind 点名它）。
 func TestPatchEntryOpsKeepTheFourRequestedKindsUnderR1(t *testing.T) {
 	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		goalResponse(w, model.Chat, "Done: kept the change small.", nil, true)
@@ -1018,19 +899,17 @@ func TestPatchEntryOpsKeepTheFourRequestedKindsUnderR1(t *testing.T) {
 		t.Fatal(err)
 	}
 	events.next(t)
-	frames := map[string]int{}
+	frames := map[contracts.EventKind]int{}
 
-	measure := func(kind string, bytes int) {
+	measure := func(kind contracts.EventKind, bytes int) {
 		if bytes > 2048 {
 			t.Fatalf("R1: %s frame is %d B, over the 2 KiB gate", kind, bytes)
 		}
 		frames[kind] = bytes
 	}
-	// preOps 是“同一帧换成整域发送”的字节账（改动前的口径），用于在日志里留下
-	// 改前/改后的对照，而不是只在报告里说一句“原来更大”。
-	preOps := func(kind string) int {
+	preOps := func(kind contracts.EventKind) int {
 		patch := wire.PatchSet{Revision: base.Revision + 1, Sequence: 1, Base: base.Revision}
-		for _, domain := range patchDomains(kind) {
+		for _, domain := range changedDomains(kind) {
 			value, known := wire.DomainValue(base, domain)
 			if !known {
 				t.Fatalf("%s names %s, which is not readable", kind, domain)
@@ -1044,7 +923,6 @@ func TestPatchEntryOpsKeepTheFourRequestedKindsUnderR1(t *testing.T) {
 		return encoded
 	}
 
-	// session.created
 	next := func() wire.Frame {
 		select {
 		case raw := <-events.stream:
@@ -1066,8 +944,6 @@ func TestPatchEntryOpsKeepTheFourRequestedKindsUnderR1(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// session.created 现在是一条 sessions upsert 带 position:"head"：宿主把新会话插在
-	// 列表首位（newSessionLocked），位置语义让这条 ops 与宿主顺序逐字段相等。
 	if slices.ContainsFunc(created.Patch.Domains, func(domain wire.DomainPatch) bool {
 		return domain.Domain == contracts.DomainSessions
 	}) {
@@ -1080,13 +956,9 @@ func TestPatchEntryOpsKeepTheFourRequestedKindsUnderR1(t *testing.T) {
 	}
 	measure("session.created", createdBytes)
 
-	// session.updated：标题/分支/来源上下文的真实站点是自动命名（naming.go）与钩子
-	// 改标题（hooks.go），两者都需要外部模型或插件才能跑起来。这里直接编码发布路径
-	// 的帧来量字节；语义（ops 与事件后投影逐字段相等）由
-	// TestPatchEntryOpsMatchThePostEventProjection 的 session.updated 用例保证。
 	core.mu.Lock()
 	core.state.Sessions[core.sessionIndex(base.Sessions[0].ID)].Title = "Renamed conversation"
-	updated, ok := wire.EncodePatch("session.updated", base.Sessions[0].ID, patchDomains("session.updated"), core.snapshotProjectionLocked(), core.events.Sequence()+1, nil)
+	updated, ok := wire.EncodePatch("session.updated", base.Sessions[0].ID, changedDomains("session.updated"), core.snapshotProjectionLocked(), core.events.Sequence()+1, nil)
 	core.mu.Unlock()
 	if !ok {
 		t.Fatal("session.updated has no typed delta")
@@ -1100,9 +972,6 @@ func TestPatchEntryOpsKeepTheFourRequestedKindsUnderR1(t *testing.T) {
 	}
 	measure("session.updated", updatedBytes)
 
-	// session.edited 的 update 分支：置顶一条会话只写事件会话那一行，帧里没有整段
-	// Sessions。reorder 分支仍然整段（见函数末尾的缺口说明），archive/acknowledge 与
-	// update 同形。
 	pinned := true
 	if err := core.UpdateSession(ctx, contracts.UpdateSession{
 		Session: &contracts.SessionUpdate{ID: base.Sessions[0].ID, Pinned: &pinned}}); err != nil {
@@ -1128,7 +997,6 @@ func TestPatchEntryOpsKeepTheFourRequestedKindsUnderR1(t *testing.T) {
 	}
 	measure("session.edited", editedBytes)
 
-	// run.started / run.finished
 	if err := core.SendMessage(ctx, contracts.SendMessage{Send: &contracts.SendRequest{
 		SessionID: base.Sessions[0].ID, Text: "Summarize the workspace.", ModelID: "goal/model", ProjectID: state.Projects[0].ID,
 	}}); err != nil {
@@ -1157,7 +1025,7 @@ func TestPatchEntryOpsKeepTheFourRequestedKindsUnderR1(t *testing.T) {
 		}
 	}
 
-	kinds := make([]string, 0, len(frames))
+	kinds := make([]contracts.EventKind, 0, len(frames))
 	for kind := range frames {
 		kinds = append(kinds, kind)
 	}
@@ -1167,18 +1035,8 @@ func TestPatchEntryOpsKeepTheFourRequestedKindsUnderR1(t *testing.T) {
 			kind, frames[kind], preOps(kind))
 	}
 
-	// 余下两处的真实读数（不改断言，也不假装达标）：
-	//   - session.edited 的 reorder 分支：一次重排重写整组每一行的 GroupID/GroupOrder
-	//     （session_reorder.go），列表下标一个都不动，所以 `reorder` op（一次排列）
-	//     表达不了它——已由 TestPatchReorderCannotExpressTheSessionReorderBranch 证伪。
-	//     仍然整段发 Sessions（12 会话 ~7.6 KB），三个单行分支已进 R1。
-	//   - metrics：没有 kind 在域集合里点名它，所以没有发布点（不是漏接，见
-	//     TestNoPatchKindNamesMetrics）；它随下一个整份帧刷新。
-	// settings 已经按字段级发（词表内 → patchSettings，词表外 → 整段），见
-	// TestPatchSettingsFrameCarriesOnlyTheChangedFields 与
-	// TestPatchSettingsFallsBackOutsideTheFieldVocabulary。
 	core.mu.Lock()
-	reordered, reorderedOK := wire.EncodePatch("session.edited", "", patchDomains("session.edited"), core.snapshotProjectionLocked(), core.events.Sequence()+1, nil)
+	reordered, reorderedOK := wire.EncodePatch("session.edited", "", changedDomains("session.edited"), core.snapshotProjectionLocked(), core.events.Sequence()+1, nil)
 	core.mu.Unlock()
 	if !reorderedOK {
 		t.Fatal("session.edited has no typed delta")
@@ -1202,17 +1060,6 @@ func TestPatchEntryOpsKeepTheFourRequestedKindsUnderR1(t *testing.T) {
 		}(), len(metrics))
 }
 
-// TestPatchEntryOpsKeepTheRemainingFramesUnderR1 是本轮剩余大帧的字节账：把
-// automation.due 与 project.files.changed 从整域收进 R1，把 settings.changed 从整段
-// 收进 R1（字段级），并把仍然整域的 metrics 与 session.reorder 的真实读数留在日志里
-// （改前/改后对照）。
-//
-// 仍然整域的两处，原因各不相同，都不是懒：
-//   - metrics：没有任何 kind 点名它，所以没有发布点可接；加进去要改动最高频种类的
-//     域契约（run.started/run.finished），属另一轮字节账；
-//   - session.reorder：`reorder` op 只能换列表顺序，宿主这条路径改的是每行的
-//     groupId/groupOrder，两者互斥不能混发——已现场证伪（
-//     TestPatchReorderCannotExpressTheSessionReorderBranch）。
 func TestPatchEntryOpsKeepTheRemainingFramesUnderR1(t *testing.T) {
 	core := patchSitesFixture(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
@@ -1221,10 +1068,9 @@ func TestPatchEntryOpsKeepTheRemainingFramesUnderR1(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// wholeFrame 是“这一帧换成整域发送”的字节账（改动前口径），用于改前/改后对照。
-	wholeFrame := func(snapshot contracts.Snapshot, kind string) int {
+	wholeFrame := func(snapshot contracts.Snapshot, kind contracts.EventKind) int {
 		patch := wire.PatchSet{Revision: snapshot.Revision + 1, Sequence: 1, Base: snapshot.Revision}
-		for _, domain := range patchDomains(kind) {
+		for _, domain := range changedDomains(kind) {
 			value, known := wire.DomainValue(snapshot, domain)
 			if !known {
 				t.Fatalf("%s names %s, which is not readable", kind, domain)
@@ -1248,7 +1094,6 @@ func TestPatchEntryOpsKeepTheRemainingFramesUnderR1(t *testing.T) {
 		t.Logf("section %-12s = %d B (12 sessions fixture)", domain, section(base, domain))
 	}
 
-	// automation.due：一次触发新建会话（插首位）+ 正文 + run + 定义表 + 运行历史。
 	job := base.Automations[0]
 	event, bytes, whole := patchSiteFrame(t, core, "automation.due", func() {
 		if err := core.RunAutomation(t.Context(), contracts.RunAutomation{ID: job.ID}); err != nil {
@@ -1269,13 +1114,9 @@ func TestPatchEntryOpsKeepTheRemainingFramesUnderR1(t *testing.T) {
 		t.Fatalf("automation.due patch (%d B) is not smaller than the whole projection (%d B)", bytes, whole)
 	}
 
-	// Automation settlement schedules its own scan. Finish it before measuring
-	// the frames from the three explicit scans below.
 	waitRunSettled(t, core, event.SessionID)
 	waitForProjectFiles(t, core)
 
-	// project.files.changed：一棵 20 个文件的树，先首扫（整段，等于树本身），再改一条
-	// （只发那一条 upsert），最后无变化再扫（整段 Files 连域都不出现）。
 	projectID := base.Projects[0].ID
 	core.mu.Lock()
 	core.projectScanner = func(context.Context, contracts.Project) ([]contracts.File, error) {
@@ -1337,8 +1178,6 @@ func TestPatchEntryOpsKeepTheRemainingFramesUnderR1(t *testing.T) {
 	t.Logf("project.files.changed (unchanged rescan): %d B project state frame (whole tree would be %d B)",
 		unchangedBytes, section(scanned, contracts.DomainFiles))
 
-	// settings：词表内的变化按字段级发（patchSettings），词表外的变化才退回整段。
-	// 改前口径（这一帧换成整段发送）的字节先记下来，改后再读真实帧。
 	settingsBytes := section(base, contracts.DomainSettings)
 	settingsFrame := wire.PatchSet{Revision: 1, Domains: []wire.DomainPatch{
 		{Domain: contracts.DomainSettings, Value: mustDomainValue(t, base, contracts.DomainSettings)},
@@ -1371,13 +1210,9 @@ func TestPatchEntryOpsKeepTheRemainingFramesUnderR1(t *testing.T) {
 	t.Logf("settings.changed: %d B field-level frame (whole section was %d B, i.e. the %d B frame above)",
 		settingsFrameBytes, settingsBytes, encoded)
 
-	// metrics：没有任何 kind 点名它，所以没有发布点可接（见 TestNoPatchKindNamesMetrics）。
 	t.Logf("gap: metrics section = %d B; no patch kind names it, so there is no publish site to wire (it rides the next full frame)",
 		section(base, contracts.DomainMetrics))
 
-	// session.reorder：整段。`reorder` op 只换顺序，宿主这条路径改的是每行的
-	// groupId/groupOrder，两者互斥不能混发（已证伪，见
-	// TestPatchReorderCannotExpressTheSessionReorderBranch）。
 	reordered, reorderedOK := func() (wire.PatchSet, bool) {
 		if err := core.ReorderSession(ctx, contracts.ReorderSession{Reorder: &contracts.ReorderInput{
 			SourceID: base.Sessions[4].ID, TargetID: base.Sessions[3].ID, After: true,
@@ -1386,7 +1221,7 @@ func TestPatchEntryOpsKeepTheRemainingFramesUnderR1(t *testing.T) {
 		}
 		core.mu.Lock()
 		defer core.mu.Unlock()
-		return wire.EncodePatch("session.edited", "", patchDomains("session.edited"), core.snapshotProjectionLocked(), core.events.Sequence()+1, nil)
+		return wire.EncodePatch("session.edited", "", changedDomains("session.edited"), core.snapshotProjectionLocked(), core.events.Sequence()+1, nil)
 	}()
 	if !reorderedOK {
 		t.Fatal("session.edited has no typed delta")
@@ -1402,7 +1237,6 @@ func TestPatchEntryOpsKeepTheRemainingFramesUnderR1(t *testing.T) {
 	}
 }
 
-// mustDomainValue 取一个域的原始编码值，取不到就失败。
 func mustDomainValue(t *testing.T, snapshot contracts.Snapshot, domain contracts.Domain) json.RawMessage {
 	t.Helper()
 	value, known := wire.DomainValue(snapshot, domain)

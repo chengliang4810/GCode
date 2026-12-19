@@ -1,19 +1,5 @@
 package engine
 
-// 本文件是三种“整段就地写”的 op 形状在引擎侧的上线证据（形状本身与移动端的
-// `_applyOp` 逐字一致，契约侧的对账见 internal/contracts/patch_shapes_test.go）：
-//
-//   - settings.changed 走 patchSettings：只带变了的字段，12 会话夹具下 ≤ 2 KiB（R1），
-//     应用后与宿主逐区段相等；词表之外的字段变化退回整段（约 4 KB），这条回退是
-//     **记录**，不是把断言放宽；
-//   - session.reorder 的 reorder 分支：`reorder` op 只换列表顺序，而宿主这条路径改的是
-//     每一行的 GroupID/GroupOrder（session_reorder.go），列表下标一个都不动。这里把
-//     “证不出等价”本身断言下来（PlanB 的证伪），并记录它仍然整段的实测字节；
-//   - metrics：**没有任何 kind 在域集合里点名它**，所以没有发布点可接；这里把
-//     “确实没有发布点”写成门禁，免得后来被当成漏接。
-//
-// 三处都不是口味问题：ops 表达不了的东西就整段发（字节代价），猜错是客户端状态错。
-
 import (
 	"bytes"
 	"context"
@@ -26,12 +12,10 @@ import (
 	"gcode/internal/remote/wire"
 )
 
-// wholeDomainFrameBytes 是“同一帧换成整域发送”的字节账（改动前口径）：把该 kind
-// 的域集合按整段编码进一个帧，用于改前/改后对照。
-func wholeDomainFrameBytes(t *testing.T, snapshot contracts.Snapshot, kind string) int {
+func wholeDomainFrameBytes(t *testing.T, snapshot contracts.Snapshot, kind contracts.EventKind) int {
 	t.Helper()
 	patch := wire.PatchSet{Revision: snapshot.Revision + 1, Sequence: 1, Base: snapshot.Revision}
-	for _, domain := range patchDomains(kind) {
+	for _, domain := range changedDomains(kind) {
 		value, known := wire.DomainValue(snapshot, domain)
 		if !known {
 			t.Fatalf("%s names %s, which is not readable", kind, domain)
@@ -45,9 +29,6 @@ func wholeDomainFrameBytes(t *testing.T, snapshot contracts.Snapshot, kind strin
 	return encoded
 }
 
-// TestPatchSettingsFrameCarriesOnlyTheChangedFields 覆盖 settings.changed 的真实站点：
-// 只改一个词表内的字段时，帧里没有整段 Settings，只有一条 patchSettings op，字节进
-// R1，而且订阅者只应用这一帧之后与宿主逐区段相等。
 func TestPatchSettingsFrameCarriesOnlyTheChangedFields(t *testing.T) {
 	core := patchSitesFixture(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
@@ -89,7 +70,6 @@ func TestPatchSettingsFrameCarriesOnlyTheChangedFields(t *testing.T) {
 	if err := json.Unmarshal(frame.Ops[0].Value, &fields); err != nil {
 		t.Fatal(err)
 	}
-	// 只带变了的字段：多一个字段就是白发的字节，少一个字段客户端就停在旧值上。
 	want := []string{"appearance.fontSize", "appearance.reduceMotion", "revision"}
 	got := make([]string, 0, len(fields))
 	for path := range fields {
@@ -117,10 +97,6 @@ func TestPatchSettingsFrameCarriesOnlyTheChangedFields(t *testing.T) {
 	assertPatchSections(t, "settings.update", view, after)
 }
 
-// TestPatchSettingsFallsBackOutsideTheFieldVocabulary 是回退的那一半：ShowIcons 不在
-// `wire.SettingsFieldPaths()` 里，字段级增量根本表达不了它，所以整段 Settings 是
-// 唯一诚实的帧。这里记录真实字节，**不**放宽 settings.changed 的 2 KiB 断言——那条
-// 断言管的是词表内的变化（上一个用例），这里管的是“回退仍然发生且仍然正确”。
 func TestPatchSettingsFallsBackOutsideTheFieldVocabulary(t *testing.T) {
 	core := patchSitesFixture(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
@@ -181,12 +157,6 @@ func TestPatchSettingsFallsBackOutsideTheFieldVocabulary(t *testing.T) {
 	assertPatchSections(t, "settings.update (outside the vocabulary)", view, after)
 }
 
-// TestPatchReorderCannotExpressTheSessionReorderBranch 是 PlanB 的证伪：拿宿主的
-// 真实行为去打 `reorder` op——把事件前 Sessions 的 id 按事件后的顺序写成一条 reorder，
-// 重放结果与事件后的区段**不相等**，因为真正变的是每一行的 GroupID/GroupOrder。
-//
-// 结论因此是确定的：这条分支退回整域，不是漏接；把 reorder op 和整段 Sessions 混进
-// 同一帧更糟——那是“顺序变了”和“顺序没变”两个相反的声明。实测字节记在这里。
 func TestPatchReorderCannotExpressTheSessionReorderBranch(t *testing.T) {
 	core := patchSitesFixture(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
@@ -265,7 +235,6 @@ func TestPatchReorderCannotExpressTheSessionReorderBranch(t *testing.T) {
 	for _, session := range afters {
 		ids = append(ids, session.ID)
 	}
-	// 证伪：宿主希望的新顺序装进一条 reorder op，重放结果与事件后的区段不同。
 	replayed, replayErr := wire.VerifyEntryOps(contracts.DomainSessions, beforeSessions,
 		[]wire.PatchOp{{Domain: contracts.DomainSessions, Op: wire.PatchOpReorder, IDs: ids}})
 	if replayErr != nil {
@@ -277,9 +246,6 @@ func TestPatchReorderCannotExpressTheSessionReorderBranch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 这条分支就是整域帧（它没有 ops），所以改动前后字节相同：2 KiB（R1）在这里
-	// **不**成立，原因不是没做，而是排列表达不了行字段（上面已证伪）。会计上界
-	// （12 KiB）沿用既有口径，不因为这一轮而上调。
 	t.Logf("session.edited (reorder branch): %d B frame; the whole sessions section is %d B; R1 (2048 B) is unmet because a permutation cannot carry groupId/groupOrder",
 		encoded, len(afterSessions))
 	if encoded > 12<<10 {
@@ -288,17 +254,8 @@ func TestPatchReorderCannotExpressTheSessionReorderBranch(t *testing.T) {
 	assertPatchSections(t, "session.reorder", view, after)
 }
 
-// TestNoPatchKindNamesMetrics 记录 metrics 的现状：它**没有被任何 kind 点名**，因此
-// 没有可接的发布点——不是漏了一块代码。
-//
-// 为什么不是“顺手加上”：Metrics 在 run 结算时被重算（metrics.go 的
-// refreshMetricsLocked），要发它就得把 DomainMetrics 加进 run.started/run.finished
-// 的域集合；那是改动最高频种类的域契约（每帧都会带 metrics），12 会话夹具下整段
-// 14 KB。真要接，得先给这些种类做一次逐域字节账，那是另一件事。
-//
-// 现状的后果是明确的：客户端上的 metrics 只随整份帧刷新（重连或慢消费者重同步）。
 func TestNoPatchKindNamesMetrics(t *testing.T) {
-	for kind, domains := range patchDomainTable {
+	for kind, domains := range eventDomains {
 		if slices.Contains(domains, contracts.DomainMetrics) {
 			t.Fatalf("kind %q now names metrics; wire the map ops and record its byte account", kind)
 		}

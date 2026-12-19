@@ -68,7 +68,7 @@ func (e *Engine) StopMessage(ctx context.Context, command contracts.StopMessage)
 			if stopped {
 				// Subscribers must see the request before the run can settle;
 				// the lock keeps settlement from interleaving with the mark.
-				e.publishLocked(contracts.Event{Kind: "run.stopping", SessionID: command.SessionID})
+				e.publishLocked(contracts.Event{Kind: contracts.EventRunStopping, SessionID: command.SessionID})
 			}
 			run.cancel()
 		}
@@ -153,7 +153,7 @@ func (e *Engine) AnswerQuestion(ctx context.Context, command contracts.AnswerQue
 			delete(answerOwner.answers, command.ID)
 			answerChannel <- contracts.CloneQuestionAnswers(command.QuestionAnswers)
 		}
-		return tx.commit(contracts.Event{Kind: "state.changed"})
+		return tx.commit(contracts.Event{Kind: contracts.EventStateChanged})
 	})
 }
 
@@ -168,7 +168,7 @@ func (e *Engine) RemoveQueuedMessage(ctx context.Context, command contracts.Remo
 		}
 
 		e.state.Queue = slices.Delete(e.state.Queue, index, index+1)
-		return tx.commit(contracts.Event{Kind: "queue.changed"})
+		return tx.commit(contracts.Event{Kind: contracts.EventQueueChanged})
 	})
 }
 
@@ -186,7 +186,7 @@ func (e *Engine) SteerQueuedMessage(ctx context.Context, command contracts.Steer
 			return e.handoffQueuedLocked(index)
 		}
 		e.state.Queue[index].Delivery = "steer"
-		return tx.commit(contracts.Event{Kind: "queue.changed"})
+		return tx.commit(contracts.Event{Kind: contracts.EventQueueChanged})
 	})
 }
 
@@ -203,7 +203,7 @@ func (e *Engine) EditQueuedMessage(ctx context.Context, command contracts.EditQu
 		if err := e.editQueuedLocked(index, command.Text); err != nil {
 			return err
 		}
-		return tx.commit(contracts.Event{Kind: "queue.changed"})
+		return tx.commit(contracts.Event{Kind: contracts.EventQueueChanged})
 	})
 }
 

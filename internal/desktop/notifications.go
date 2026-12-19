@@ -159,12 +159,12 @@ func (n *desktopNotifications) ObserveEvent(event contracts.Event, settings cont
 		return
 	}
 	switch event.Kind {
-	case "connection.disconnected":
+	case contracts.EventConnectionDisconnected:
 		if !n.disconnected {
 			n.disconnected = true
 			n.emit(settings, focused, "remote-connection", "", notificationError)
 		}
-	case "connection.connected":
+	case contracts.EventConnectionConnected:
 		n.disconnected = false
 	}
 }

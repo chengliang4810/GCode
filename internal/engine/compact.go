@@ -72,7 +72,7 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 		cancel()
 		return err
 	}
-	e.publishLocked(contracts.Event{Kind: "run.started", SessionID: sessionID, RunID: run.id, RequestID: requestID})
+	e.publishLocked(contracts.Event{Kind: contracts.EventRunStarted, SessionID: sessionID, RunID: run.id, RequestID: requestID})
 	e.wg.Add(1)
 	go func() {
 		defer e.wg.Done()
@@ -162,7 +162,7 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 			e.refreshStatisticsLocked()
 		}
 		e.publishAutomationSettlementLocked(attempt, persistErr)
-		e.publishLocked(contracts.Event{Kind: "run.finished", SessionID: sessionID, RunID: run.id, RequestID: requestID})
+		e.publishLocked(contracts.Event{Kind: contracts.EventRunFinished, SessionID: sessionID, RunID: run.id, RequestID: requestID})
 		handoffErr := persistErr
 		if handoffErr == nil && !e.closed && slices.ContainsFunc(e.state.Queue, func(message contracts.QueuedMessage) bool {
 			return message.SessionID == sessionID && message.Source == "hook" && strings.HasPrefix(message.ID, "hook-rewake-")
@@ -271,9 +271,9 @@ func (e *Engine) setCompactingLocked(sessionID, runID string, active bool, diagn
 		r.Compacting = active
 		if active {
 			r.CompactionDiagnostic = diagnostic
-			e.publishLocked(contracts.Event{Kind: "context.compacting", SessionID: sessionID, RunID: runID, Text: diagnostic})
+			e.publishLocked(contracts.Event{Kind: contracts.EventContextCompacting, SessionID: sessionID, RunID: runID, Text: diagnostic})
 		} else {
-			e.publishLocked(contracts.Event{Kind: "context.compaction.finished", SessionID: sessionID, RunID: runID})
+			e.publishLocked(contracts.Event{Kind: contracts.EventContextCompactionFinished, SessionID: sessionID, RunID: runID})
 		}
 		return
 	}

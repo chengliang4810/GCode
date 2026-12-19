@@ -190,7 +190,7 @@ func TestSubscriptionStaysOfflineUntilRetryDeliversAnEvent(t *testing.T) {
 		for _, kind := range []string{"snapshot", "connection.disconnected", "connection.connected", "snapshot"} {
 			select {
 			case event := <-events:
-				if event.Kind != kind {
+				if string(event.Kind) != kind {
 					t.Fatalf("event kind = %q, want %q", event.Kind, kind)
 				}
 			case <-time.After(10 * time.Second):
@@ -229,7 +229,7 @@ func TestSubscriptionBackoffRecoversAndClientCloseCancels(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, kind := range []string{"snapshot", "connection.disconnected", "connection.connected", "snapshot"} {
-			if event := <-events; event.Kind != kind {
+			if event := <-events; string(event.Kind) != kind {
 				t.Fatalf("event kind = %q, want %q", event.Kind, kind)
 			}
 		}

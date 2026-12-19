@@ -116,6 +116,6 @@ func (e *Engine) startProjectFilesLocked(project contracts.Project) {
 		if scan.rescan {
 			e.scheduleProjectFilesLocked(project)
 		}
-		e.publishLocked(contracts.Event{Kind: "project.files.changed", ResourceID: project.ID})
+		e.publishLocked(contracts.Event{Kind: contracts.EventProjectFilesChanged, ResourceID: project.ID})
 	}()
 }

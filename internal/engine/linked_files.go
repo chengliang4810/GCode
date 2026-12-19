@@ -192,7 +192,7 @@ func (e *Engine) readLinkedFile(ctx context.Context, request contracts.LinkedFil
 			// Publish the authoritative loaded buffer before returning it.
 			// Later message deltas use this snapshot's Files projection, so
 			// they cannot restore an older unloaded/empty file in the client.
-			e.publishLocked(contracts.Event{Kind: "file.read", SessionID: request.SessionID})
+			e.publishLocked(contracts.Event{Kind: contracts.EventFileRead, SessionID: request.SessionID})
 		}
 	}
 	e.mu.Unlock()

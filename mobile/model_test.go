@@ -158,7 +158,7 @@ func TestMirrorIgnoresFramesThatDescribeNoState(t *testing.T) {
 	m := newMirror()
 	m.state = contracts.Snapshot{Revision: 5}
 	for _, kind := range []string{"command.applied", "notification", "error", "connection.open"} {
-		changed, err := m.apply(contracts.Event{Kind: kind, Text: "x"})
+		changed, err := m.apply(contracts.Event{Kind: contracts.EventKind(kind), Text: "x"})
 		if err != nil || changed {
 			t.Fatalf("%s: changed=%v err=%v", kind, changed, err)
 		}

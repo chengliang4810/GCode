@@ -760,9 +760,9 @@ func (l *link) read(ctx context.Context, events <-chan contracts.Event, version 
 			switch event.Kind {
 			case "error":
 				l.problem = wrap(errors.New(event.Error), "The host reported a problem.")
-			case "connection.disconnected":
+			case contracts.EventConnectionDisconnected:
 				l.phase = phaseLost
-			case "connection.connected":
+			case contracts.EventConnectionConnected:
 				l.phase, l.problem = phaseLive, nil
 			default:
 				before := l.mirror.state
@@ -784,7 +784,7 @@ func (l *link) read(ctx context.Context, events <-chan contracts.Event, version 
 						l.rememberHistoryLocked(sessionID)
 					}
 				}
-				refreshMetrics := err == nil && event.Kind == "run.finished" && len(l.scope) == 1 && event.SessionID == l.scope[0]
+				refreshMetrics := err == nil && event.Kind == contracts.EventRunFinished && len(l.scope) == 1 && event.SessionID == l.scope[0]
 				if changed {
 					l.frames++
 				}
@@ -810,7 +810,7 @@ func (l *link) read(ctx context.Context, events <-chan contracts.Event, version 
 			l.notify()
 			// Reopening a conversation reloads bodies previously released by
 			// the host when the old subscription went away.
-			if event.Kind == "connection.connected" {
+			if event.Kind == contracts.EventConnectionConnected {
 				l.reopen(version)
 			}
 		}

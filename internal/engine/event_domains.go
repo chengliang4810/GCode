@@ -3,105 +3,79 @@ package engine
 import "gcode/internal/contracts"
 
 var (
-	patchSessions = []contracts.Domain{contracts.DomainSessions}
-	patchRuns     = []contracts.Domain{contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns, contracts.DomainContextUsage}
-	patchMessage  = []contracts.Domain{contracts.DomainMessages, contracts.DomainSessions}
+	sessionState = []contracts.Domain{contracts.DomainSessions}
+	runState     = []contracts.Domain{contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns, contracts.DomainContextUsage}
+	messageState = []contracts.Domain{contracts.DomainMessages, contracts.DomainSessions}
 )
 
-var patchDomainTable = buildPatchDomainTable()
+var eventDomains = map[contracts.EventKind][]contracts.Domain{
+	contracts.EventSessionCreated:       sessionState,
+	contracts.EventSessionForked:        {contracts.DomainSessions, contracts.DomainMessages},
+	contracts.EventSessionEdited:        {contracts.DomainSessions, contracts.DomainQueue},
+	contracts.EventSessionDeleted:       {contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns, contracts.DomainChanges, contracts.DomainQueue},
+	contracts.EventSessionGroupsChanged: {contracts.DomainSessionGroups, contracts.DomainSessions},
+	contracts.EventQueueChanged:         {contracts.DomainQueue, contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns},
+	contracts.EventSettingsChanged:      {contracts.DomainSettings},
+	contracts.EventDeviceChanged:        {contracts.DomainDevices},
 
-func buildPatchDomainTable() map[string][]contracts.Domain {
-	table := map[string][]contracts.Domain{
-		"session.created":        patchSessions,
-		"session.forked":         {contracts.DomainSessions, contracts.DomainMessages},
-		"session.edited":         {contracts.DomainSessions, contracts.DomainQueue},
-		"session.deleted":        {contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns, contracts.DomainChanges, contracts.DomainQueue},
-		"session.groups.changed": {contracts.DomainSessionGroups, contracts.DomainSessions},
-		"queue.changed":          {contracts.DomainQueue, contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns},
-		"settings.changed":       {contracts.DomainSettings},
-		"device.changed":         {contracts.DomainDevices},
+	contracts.EventRunStarted:       runState,
+	contracts.EventRunFinished:      runState,
+	contracts.EventRunFailed:        {contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns},
+	contracts.EventRunStopping:      runState,
+	contracts.EventSubagentStarted:  runState,
+	contracts.EventSubagentFinished: {contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns},
 
-		"run.started":       patchRuns,
-		"run.finished":      patchRuns,
-		"run.failed":        []contracts.Domain{contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns},
-		"run.stopping":      patchRuns,
-		"subagent.started":  patchRuns,
-		"subagent.finished": []contracts.Domain{contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns},
+	contracts.EventAutomationDefinitionsChanged: {contracts.DomainAutomations, contracts.DomainAutomationRuns},
+	contracts.EventAutomationDue: {
+		contracts.DomainAutomations, contracts.DomainAutomationRuns,
+		contracts.DomainSessions, contracts.DomainRuns, contracts.DomainQueue, contracts.DomainMessages,
+	},
+	contracts.EventAutomationRunsChanged: {contracts.DomainAutomationRuns, contracts.DomainAutomations},
 
-		"automation.definitions.changed": []contracts.Domain{contracts.DomainAutomations, contracts.DomainAutomationRuns},
-		"automation.due": []contracts.Domain{
-			contracts.DomainAutomations, contracts.DomainAutomationRuns,
-			contracts.DomainSessions, contracts.DomainRuns, contracts.DomainQueue, contracts.DomainMessages,
-		},
-		"automation.runs.changed": []contracts.Domain{contracts.DomainAutomationRuns, contracts.DomainAutomations},
+	contracts.EventCatalogChanged: {contracts.DomainModelCatalog},
 
-		"catalog.changed": []contracts.Domain{contracts.DomainModelCatalog},
+	contracts.EventSessionUpdated: sessionState,
 
-		"session.updated": patchSessions,
+	contracts.EventGoalChanged: sessionState,
 
-		"goal.changed": patchSessions,
+	contracts.EventModelRetryUpdated: sessionState,
 
-		"model.retry.updated": patchSessions,
+	contracts.EventMessageChanged: messageState,
+	contracts.EventMessageDelta:   messageState,
 
-		"message.changed": patchMessage,
-		"message.delta":   patchMessage,
+	contracts.EventContextCompacting:         {contracts.DomainRuns, contracts.DomainMessages},
+	contracts.EventContextCompactionFinished: {contracts.DomainRuns, contracts.DomainMessages, contracts.DomainContextUsage},
 
-		"context.compacting":          []contracts.Domain{contracts.DomainRuns, contracts.DomainMessages},
-		"context.compaction.finished": []contracts.Domain{contracts.DomainRuns, contracts.DomainMessages, contracts.DomainContextUsage},
+	contracts.EventTaskChanged: {contracts.DomainBackgroundTasks},
 
-		"task.changed": []contracts.Domain{contracts.DomainBackgroundTasks},
+	contracts.EventHookFinished: messageState,
+	contracts.EventFileRead:     {contracts.DomainFiles},
 
-		"hook.finished": patchMessage,
-		"file.read":     []contracts.Domain{contracts.DomainFiles},
+	contracts.EventAttachmentsImported: {contracts.DomainAttachments},
+	contracts.EventAttachmentsReleased: {contracts.DomainAttachments},
 
-		"attachments.imported": []contracts.Domain{contracts.DomainAttachments},
-		"attachments.released": []contracts.Domain{contracts.DomainAttachments},
+	contracts.EventTerminalCreated: {contracts.DomainTerminals},
+	contracts.EventTerminalClosed:  {contracts.DomainTerminals},
+	contracts.EventTerminalExited:  {contracts.DomainTerminals},
+	contracts.EventTerminalResized: {contracts.DomainTerminals},
 
-		"terminal.created": []contracts.Domain{contracts.DomainTerminals},
-		"terminal.closed":  []contracts.Domain{contracts.DomainTerminals},
-		"terminal.exited":  []contracts.Domain{contracts.DomainTerminals},
-		"terminal.resized": []contracts.Domain{contracts.DomainTerminals},
+	contracts.EventBackgroundInstall: {contracts.DomainSettings},
+	contracts.EventBackgroundAdjust:  {contracts.DomainSettings},
+	contracts.EventBackgroundRemove:  {contracts.DomainSettings},
 
-		"background.install": []contracts.Domain{contracts.DomainSettings},
-		"background.adjust":  []contracts.Domain{contracts.DomainSettings},
-		"background.remove":  []contracts.Domain{contracts.DomainSettings},
+	contracts.EventSessionNavigated: {contracts.DomainSessions, contracts.DomainMessages, contracts.DomainContextUsage, contracts.DomainChanges, contracts.DomainRuns},
 
-		"session.navigated": []contracts.Domain{contracts.DomainSessions, contracts.DomainMessages, contracts.DomainContextUsage, contracts.DomainChanges, contracts.DomainRuns},
+	contracts.EventStorageUnavailable: sessionState,
 
-		"storage.unavailable": patchSessions,
+	contracts.EventInputRequested: messageState,
+	contracts.EventInputAnswered:  messageState,
 
-		"input.requested": patchMessage,
-		"input.answered":  patchMessage,
+	contracts.EventSessionsAutoArchived: sessionState,
 
-		"sessions.auto-archived": patchSessions,
-
-		"project.files.changed": []contracts.Domain{contracts.DomainProjects, contracts.DomainFiles, contracts.DomainRepoRefs},
-	}
-	return table
+	contracts.EventProjectFilesChanged:  {contracts.DomainProjects, contracts.DomainFiles, contracts.DomainRepoRefs},
+	contracts.EventSessionNamingFailed:  {},
+	contracts.EventModelRequestRecorded: {},
+	contracts.EventTerminalChanged:      {},
 }
 
-var emptyPatchDomains = []contracts.Domain{}
-
-var patchEmptyDomains = map[string]string{
-	"session.naming.failed":  "标题保持原样，只带失败文案",
-	"model.request.recorded": "只追加请求记账行（modelRequests 与 statistics 未进补丁词汇表）",
-	"terminal.changed":       "终端输入与清屏只写 PTY，快照区段未变",
-}
-
-var patchSnapshotOnly = map[string]string{
-	"state.changed":          "provider changes, project files and reloaded session bodies span several snapshot sections",
-	"user.resources.changed": "userResources has no patch domain",
-	"storage.changed":        "Runtime has no patch domain",
-	"git.refs.changed":       "Git refs can update multiple project scopes and session source rows",
-	"providers.changed":      "customProviders (model checks and fetch progress) has no patch domain",
-}
-
-func patchDomains(kind string) []contracts.Domain {
-	if domains, ok := patchDomainTable[kind]; ok {
-		return domains
-	}
-	if _, ok := patchEmptyDomains[kind]; ok {
-		return emptyPatchDomains
-	}
-	return nil
-}
+func changedDomains(kind contracts.EventKind) []contracts.Domain { return eventDomains[kind] }

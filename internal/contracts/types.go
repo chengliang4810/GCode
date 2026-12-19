@@ -544,7 +544,7 @@ type Event struct {
 	EventID    string      `json:"eventId"`
 	Sequence   uint64      `json:"sequence"`
 	Revision   uint64      `json:"revision"`
-	Kind       string      `json:"kind"`
+	Kind       EventKind   `json:"kind"`
 	SessionID  string      `json:"sessionId,omitempty"`
 	RunID      string      `json:"runId,omitempty"`
 	RequestID  string      `json:"requestId,omitempty"`

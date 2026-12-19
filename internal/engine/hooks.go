@@ -70,17 +70,17 @@ func (e *Engine) runHookRunner(session contracts.Session, run *activeRun, rules 
 			return err
 		}
 		if title != "" {
-			e.publishLocked(contracts.Event{Kind: "session.updated", SessionID: session.ID})
+			e.publishLocked(contracts.Event{Kind: contracts.EventSessionUpdated, SessionID: session.ID})
 		}
 		if goalCleared {
-			e.publishLocked(contracts.Event{Kind: "goal.changed", SessionID: session.ID, RunID: run.id})
+			e.publishLocked(contracts.Event{Kind: contracts.EventGoalChanged, SessionID: session.ID, RunID: run.id})
 		}
 		failure := ""
 		if execution.Err != nil {
 			failure = redact(execution.Err.Error())
 		}
 		e.publishLocked(contracts.Event{
-			Kind: "hook.finished", SessionID: session.ID, RunID: run.id, Message: &message,
+			Kind: contracts.EventHookFinished, SessionID: session.ID, RunID: run.id, Message: &message,
 			ResourceID: execution.Rule.ID,
 			Text:       redact(execution.Output), Error: failure, ExitCode: record.ExitCode,
 		})

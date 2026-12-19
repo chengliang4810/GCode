@@ -52,10 +52,10 @@ func (e *Engine) updateBackground(ctx context.Context, command contracts.ChangeB
 	a := &e.state.Settings.Appearance
 	previous := *a
 	defaultAdjustment := contracts.BackgroundAdjustment{FocalX: .5, FocalY: .5, Zoom: 1}
-	var event string
+	var event contracts.EventKind
 	switch command.Action {
 	case contracts.InstallBackground:
-		event = "background.install"
+		event = contracts.EventBackgroundInstall
 		rootID := e.storage.ActiveRootID()
 		key := id("background") + "." + format
 		directory, err := e.storage.Resolve(rootID)
@@ -81,7 +81,7 @@ func (e *Engine) updateBackground(ctx context.Context, command contracts.ChangeB
 		a.BackgroundName = filepath.Base(command.Path)
 		a.BackgroundAdjustment = defaultAdjustment
 	case contracts.AdjustBackground:
-		event = "background.adjust"
+		event = contracts.EventBackgroundAdjust
 		if a.Background == "" || command.Path != a.Background {
 			return errors.New("background changed while adjustment was open")
 		}
@@ -92,7 +92,7 @@ func (e *Engine) updateBackground(ctx context.Context, command contracts.ChangeB
 			Zoom:   backgroundValue(adjust.Zoom, 1, 1, 4),
 		}
 	case contracts.RemoveBackground:
-		event = "background.remove"
+		event = contracts.EventBackgroundRemove
 		a.Background, a.BackgroundAssetRef, a.BackgroundName = "", "", ""
 		a.BackgroundAdjustment = defaultAdjustment
 	}

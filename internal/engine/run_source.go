@@ -83,6 +83,6 @@ func (e *Engine) refreshRunSource(ctx context.Context, session contracts.Session
 		e.state.Sessions[index].Branch, e.state.Sessions[index].SourceContext = priorBranch, priorSource
 		return err
 	}
-	e.publishLocked(contracts.Event{Kind: "session.updated", SessionID: session.ID, RunID: run.id})
+	e.publishLocked(contracts.Event{Kind: contracts.EventSessionUpdated, SessionID: session.ID, RunID: run.id})
 	return nil
 }

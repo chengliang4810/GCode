@@ -493,7 +493,7 @@ func (e *Engine) publishLocked(event contracts.Event) {
 		message := projectMessageTodos(*event.Message)
 		event.Message = &message
 	}
-	e.events.Publish(event, &e.state, patchDomains(event.Kind), e.snapshotProjectionLocked, e.projectSectionsLocked)
+	e.events.Publish(event, &e.state, changedDomains(event.Kind), e.snapshotProjectionLocked, e.projectSectionsLocked)
 }
 
 func (e *Engine) sessionIndex(id string) int {
