@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"gcode/internal/resources"
 	"gcode/internal/workspace"
 	"image"
 	"image/color"
@@ -157,7 +158,7 @@ func TestReadLinkedFileRejectsCredentialStores(t *testing.T) {
 		"engine.json", storage.StatisticsFile, "connection.json", "server.json",
 		"settings.json", "models.json", "credentials.json", "mcp.json", "mcp-credentials.json",
 		"host-signing-key.json", "tls/tls-key.pem", "pairing-code",
-		"remote-access.json", "local-sharing.json", "devices.json", resourceCatalogFile,
+		"remote-access.json", "local-sharing.json", "devices.json", resources.File,
 	} {
 		t.Run("protected/"+name, func(t *testing.T) {
 			path := filepath.Join(configuration, name)
@@ -206,7 +207,7 @@ func TestReadLinkedFileRejectsCredentialStores(t *testing.T) {
 	for _, path := range []string{
 		filepath.Join(configuration, "notes.txt"),
 		filepath.Join(configuration, "host.json"),
-		filepath.Join(folder, resourceCatalogFile),
+		filepath.Join(folder, resources.File),
 	} {
 		t.Run("ordinary/"+filepath.Base(path), func(t *testing.T) {
 			const content = "ordinary notes"

@@ -18,7 +18,7 @@ func (e *Engine) loadMCPTools(ctx context.Context, root string, session contract
 		return nil, []string{err.Error()}, nil
 	}
 	for i, config := range settings.Servers {
-		settings.Servers[i] = mcpProcessEnvironment(config, environment)
+		settings.Servers[i] = config.WithEnvironment(environment)
 	}
 	discovered, warnings, err := e.mcpSessions.Tools(ctx, session.ID, session.CWD, settings.Servers)
 	tools := make([]agent.Tool, len(discovered))

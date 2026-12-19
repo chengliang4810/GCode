@@ -55,7 +55,7 @@ func (e *Engine) sessionRuntimeTools(session contracts.Session, envFile string) 
 	if owner := e.sessionTools[session.ID]; owner != nil {
 		return e.wrapSessionTools(session.ID, owner.tasks.ToolsForShell(shell, envFile)), nil
 	}
-	environment, err := e.processEnvironment(session.StorageRootID, session.ID)
+	environment, err := e.storage.ProcessEnvironment(session.StorageRootID, session.ID)
 	if err != nil {
 		return nil, err
 	}

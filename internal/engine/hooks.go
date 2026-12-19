@@ -17,7 +17,7 @@ func (e *Engine) runHookRunner(session contracts.Session, run *activeRun, rules 
 	}
 	options.Tools = slices.Clone(options.Tools)
 	options.Warnings = slices.Clone(options.Warnings)
-	processEnv, processEnvErr := e.processEnvironment(session.StorageRootID, session.ID)
+	processEnv, processEnvErr := e.storage.ProcessEnvironment(session.StorageRootID, session.ID)
 	// Background handlers may outlive this session's model and MCP connections.
 	redact := func(s string) string { return s }
 	if len(rules) != 0 {

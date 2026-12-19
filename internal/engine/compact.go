@@ -75,9 +75,9 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 	go func() {
 		defer e.wg.Done()
 		bound := sessionModel{core: e, target: target, sessionID: session.ID, run: run}
-		resources, tools, err := e.compactHookResources(ctx, session, root, profileSnapshot)
-		hookRules = append(hookRules, resources.hooks...)
-		_, invoke := e.runHookRunner(session, run, hookRules, hookRuntimeOptions{Model: bound, Protocol: target.provider.Protocol, Tools: tools, Warnings: resources.warnings, EnvFile: resources.envFile, OnceState: onceState})
+		loaded, tools, err := e.compactHookResources(ctx, session, root, profileSnapshot)
+		hookRules = append(hookRules, loaded.Hooks...)
+		_, invoke := e.runHookRunner(session, run, hookRules, hookRuntimeOptions{Model: bound, Protocol: target.provider.Protocol, Tools: tools, Warnings: loaded.Warnings, EnvFile: loaded.EnvFile, OnceState: onceState})
 		var compacted []model.Message
 		var startupContext []model.Message
 		if err == nil {

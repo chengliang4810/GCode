@@ -273,7 +273,7 @@ func (e *Engine) startRunWithModelLocked(
 	} else if !info.IsDir() {
 		return errors.New("workspace path is not a directory")
 	}
-	processEnv, err := e.processEnvironment(session.StorageRootID, session.ID)
+	processEnv, err := e.storage.ProcessEnvironment(session.StorageRootID, session.ID)
 	if err != nil {
 		return err
 	}

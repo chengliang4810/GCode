@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"gcode/internal/processutil"
 	"io"
 	"maps"
 	"net/url"
@@ -64,6 +65,12 @@ func (c Config) Clone() Config {
 	c.ProcessEnv = maps.Clone(c.ProcessEnv)
 	c.Headers = maps.Clone(c.Headers)
 	c.ToolExposure = slices.Clone(c.ToolExposure)
+	return c
+}
+
+func (c Config) WithEnvironment(defaults map[string]string) Config {
+	c.ProcessEnv = processutil.EnvironmentMap(defaults, c.ProcessEnv)
+	c.Env = maps.Clone(c.Env)
 	return c
 }
 

@@ -15,19 +15,19 @@ func TestFileAgentSettingsEntryRequiresTheMarkdownProfile(t *testing.T) {
 	profile := contracts.SubagentProfile{ID: "reviewer", Name: "Reviewer", Description: "Settings override",
 		Source: contracts.SubagentProfileSourceProject, ModelSource: contracts.SubagentModelSourceSettings,
 		ModelSet: true, Model: &contracts.ModelSelection{ModelID: "fixture/mini"}}
-	resources, err := buildRuntimeResources(configRoot, runtimeRoot, cwd, "missing", []contracts.SubagentProfile{profile})
+	loaded, err := resources.Prepare(configRoot, runtimeRoot, cwd, "missing", []contracts.SubagentProfile{profile})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if slices.ContainsFunc(resources.profiles, func(candidate contracts.SubagentProfile) bool { return candidate.ID == profile.ID }) {
+	if slices.ContainsFunc(loaded.Profiles, func(candidate contracts.SubagentProfile) bool { return candidate.ID == profile.ID }) {
 		t.Fatal("a saved model override registered as an agent without a Markdown profile")
 	}
 	writeAgentFile(t, cwd, ".gcode/agents/reviewer.md", "---\nname: reviewer\ndescription: File reviewer\n---\nFILE REVIEW PROMPT")
-	resources, err = buildRuntimeResources(configRoot, runtimeRoot, cwd, "restored", []contracts.SubagentProfile{profile})
+	loaded, err = resources.Prepare(configRoot, runtimeRoot, cwd, "restored", []contracts.SubagentProfile{profile})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.ContainsFunc(resources.profiles, func(candidate contracts.SubagentProfile) bool {
+	if !slices.ContainsFunc(loaded.Profiles, func(candidate contracts.SubagentProfile) bool {
 		return candidate.ID == profile.ID && candidate.Prompt == "FILE REVIEW PROMPT" && candidate.Model != nil && *candidate.Model == *profile.Model
 	}) {
 		t.Fatal("restoring the Markdown profile did not restore its saved model override")
@@ -59,7 +59,7 @@ func readMarkdownAgent(t *testing.T, header string) resources.Markdown {
 func TestFileAgentModelDeclarationAndSettingsOverlayKeepFileBody(t *testing.T) {
 	configRoot, runtimeRoot, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	writeAgentFile(t, cwd, ".gcode/agents/reviewer.md", "---\nname: reviewer\ndescription: File reviewer\nmodel: fixture/mini\neffort: high\ntools: [Read]\n---\nFILE REVIEW PROMPT")
-	resources, err := buildRuntimeResources(configRoot, runtimeRoot, cwd, "merge", []contracts.SubagentProfile{{
+	loaded, err := resources.Prepare(configRoot, runtimeRoot, cwd, "merge", []contracts.SubagentProfile{{
 		ID: "reviewer", Name: "Reviewer", Description: "Settings overlay",
 		Model: &contracts.ModelSelection{ModelID: "fixture/fast", Reasoning: "max"},
 	}})
@@ -67,7 +67,7 @@ func TestFileAgentModelDeclarationAndSettingsOverlayKeepFileBody(t *testing.T) {
 		t.Fatal(err)
 	}
 	var profile contracts.SubagentProfile
-	for _, candidate := range resources.profiles {
+	for _, candidate := range loaded.Profiles {
 		if candidate.ID == "reviewer" {
 			profile = candidate
 			break
@@ -85,14 +85,14 @@ func TestFileAgentModelDeclarationAndSettingsOverlayKeepFileBody(t *testing.T) {
 func TestFileAgentDirectProviderModelSettingsOverrideFileDeclaration(t *testing.T) {
 	configRoot, runtimeRoot, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	writeAgentFile(t, cwd, ".gcode/agents/reviewer.md", "---\nname: reviewer\ndescription: File reviewer\nmodel: fixture/daily\neffort: high\n---\nFILE REVIEW PROMPT")
-	resources, err := buildRuntimeResources(configRoot, runtimeRoot, cwd, "direct-model", []contracts.SubagentProfile{{
+	loaded, err := resources.Prepare(configRoot, runtimeRoot, cwd, "direct-model", []contracts.SubagentProfile{{
 		ID: "reviewer", Name: "Reviewer", Description: "Settings overlay",
 		Model: &contracts.ModelSelection{ModelID: "provider/model", Reasoning: "max"},
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, profile := range resources.profiles {
+	for _, profile := range loaded.Profiles {
 		if profile.ID == "reviewer" {
 			if profile.Model == nil || profile.Model.ModelID != "provider/model" || profile.Model.Reasoning != "max" || profile.ModelSource != contracts.SubagentModelSourceSettings {
 				t.Fatalf("direct provider/model override was not applied: %+v", profile)
@@ -105,17 +105,17 @@ func TestFileAgentDirectProviderModelSettingsOverrideFileDeclaration(t *testing.
 
 func TestFileAgentModelDeclarationReportsIndependentFieldErrors(t *testing.T) {
 	component := readMarkdownAgent(t, "model: unqualified-model\neffort: unsupported\n")
-	profile := markdownAgentProfile(component, contracts.SubagentProfileSourceProject)
+	profile := resources.AgentProfile(component, contracts.SubagentProfileSourceProject)
 	if profile.ModelError == "" || profile.Model != nil {
 		t.Fatalf("invalid declarations were not projected precisely: %+v", profile)
 	}
 	component = readMarkdownAgent(t, "model: fixture/mini\neffort: unsupported\n")
-	profile = markdownAgentProfile(component, contracts.SubagentProfileSourceProject)
+	profile = resources.AgentProfile(component, contracts.SubagentProfileSourceProject)
 	if profile.ModelError == "" || profile.Model == nil || profile.Model.ModelID != "fixture/mini" || profile.Model.Reasoning != "" {
 		t.Fatalf("valid model was lost with invalid effort: %+v", profile)
 	}
 	component = readMarkdownAgent(t, "effort: high\n")
-	profile = markdownAgentProfile(component, contracts.SubagentProfileSourceProject)
+	profile = resources.AgentProfile(component, contracts.SubagentProfileSourceProject)
 	if profile.Model == nil || profile.Model.ModelID != "" || profile.Model.Reasoning != "high" || profile.ModelSet {
 		t.Fatalf("effort-only file declaration was not projected as a file-owned overlay: %+v", profile)
 	}
@@ -123,7 +123,7 @@ func TestFileAgentModelDeclarationReportsIndependentFieldErrors(t *testing.T) {
 		t.Fatalf("effort-only file declaration failed validation: %v", err)
 	}
 	component = readMarkdownAgent(t, "model: 12\neffort: false\n")
-	profile = markdownAgentProfile(component, contracts.SubagentProfileSourceProject)
+	profile = resources.AgentProfile(component, contracts.SubagentProfileSourceProject)
 	if profile.Model != nil || profile.ModelError != "model: declaration must be text; effort: declaration must be text" {
 		t.Fatalf("non-text declarations were not reported independently: %+v", profile)
 	}

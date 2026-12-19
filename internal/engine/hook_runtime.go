@@ -9,6 +9,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/mcp"
 	"gcode/internal/model"
+	"gcode/internal/resources"
 	"slices"
 	"strings"
 	"time"
@@ -203,20 +204,20 @@ func (e *Engine) subagentStartHook(ctx context.Context, session contracts.Sessio
 	return result, err
 }
 
-func (e *Engine) compactHookResources(ctx context.Context, session contracts.Session, root string, profiles []contracts.SubagentProfile) (runtimeResources, []agent.Tool, error) {
-	resources, err := e.prepareRuntimeResources(root, session, profiles)
+func (e *Engine) compactHookResources(ctx context.Context, session contracts.Session, root string, profiles []contracts.SubagentProfile) (resources.Runtime, []agent.Tool, error) {
+	loaded, err := e.prepareRuntimeResources(root, session, profiles)
 	if err != nil {
-		return resources, nil, err
+		return loaded, nil, err
 	}
-	tools, err := e.sessionRuntimeTools(session, resources.envFile)
+	tools, err := e.sessionRuntimeTools(session, loaded.EnvFile)
 	if err != nil {
-		return resources, nil, err
+		return loaded, nil, err
 	}
-	processEnv, err := e.processEnvironment(session.StorageRootID, session.ID)
+	processEnv, err := e.storage.ProcessEnvironment(session.StorageRootID, session.ID)
 	if err != nil {
-		return resources, nil, err
+		return loaded, nil, err
 	}
 	remote, warnings, err := e.loadMCPTools(ctx, root, session, processEnv)
-	resources.warnings = append(resources.warnings, warnings...)
-	return resources, append(tools, remote...), err
+	loaded.Warnings = append(loaded.Warnings, warnings...)
+	return loaded, append(tools, remote...), err
 }

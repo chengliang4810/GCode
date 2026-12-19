@@ -14,6 +14,7 @@ import (
 	"gcode/internal/modelcatalog"
 	"gcode/internal/profile"
 	registry "gcode/internal/providers"
+	"gcode/internal/resources"
 	sessions "gcode/internal/session"
 	sessionstore "gcode/internal/session/store"
 	"gcode/internal/storage"
@@ -92,7 +93,7 @@ type Engine struct {
 	closed          bool
 	wg              sync.WaitGroup
 	terminals       terminalhost.Processes
-	resources       userResourceCatalog
+	servers         resources.Servers
 	fileAgentsCWD   string
 	probes          *registry.Probes
 	catalog         *registry.Catalog
@@ -177,16 +178,11 @@ func Open(options Options) (*Engine, error) {
 		}
 	}
 	e.refreshStorageLocked()
-	e.resources, err = readResourceCatalog(e.storage.ConfigDirectory())
+	e.servers, e.state.UserResources, err = resources.Refresh(e.storage.ConfigDirectory(), "", nil, contracts.UserResourceState{}, true)
 	if err != nil {
 		return nil, err
 	}
-	globalAgents, err := discoverGlobalAgents(e.storage.ConfigDirectory())
-	if err != nil {
-		log.Printf("discover global agents: %v", err)
-	}
-	e.state.UserResources.GlobalAgents.Items = globalAgents
-	e.refreshUserResourcesLocked()
+	e.state.UserResources.FileAgents = e.fileSubagentProjectionLocked()
 	e.runtimes = make(map[string]*sessions.Runtime)
 	e.sessionTools = map[string]*sessionToolSet{}
 	e.mu.Lock()

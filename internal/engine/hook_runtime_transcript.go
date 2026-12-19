@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"gcode/internal/resources"
 	sessionstore "gcode/internal/session/store"
 	"gcode/internal/workspace"
 	"io"
@@ -237,7 +238,7 @@ func (e *Engine) removeHookEnvironment(session contracts.Session) error {
 		return err
 	}
 	defer files.Close()
-	name := hookEnvironmentName(session.ID)
+	name := resources.HookEnvironmentName(session.ID)
 	info, err := files.Lstat(name)
 	if err != nil || !info.Mode().IsRegular() {
 		return err

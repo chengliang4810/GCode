@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"context"
+	"gcode/internal/resources"
 	"os"
 	"path/filepath"
 	"strings"
@@ -35,7 +36,7 @@ func TestHookTranscriptCacheIsReleasedAfterConversationDeletion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env, err := hookEnvironmentFile(core.storage.Directory(), sid)
+	env, err := resources.HookEnvironmentFile(core.storage.Directory(), sid)
 	if err != nil {
 		t.Fatal(err)
 	}

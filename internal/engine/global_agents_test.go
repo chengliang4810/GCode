@@ -2,6 +2,7 @@ package engine
 
 import (
 	"encoding/json"
+	"gcode/internal/resources"
 	"os"
 	"path/filepath"
 	"slices"
@@ -61,12 +62,12 @@ func TestGlobalAgentSettingsControlRuntimeDiscovery(t *testing.T) {
 	}
 	assertRuntime := func(cwd, review, second string) map[string]contracts.SubagentProfile {
 		t.Helper()
-		resources, err := buildRuntimeResources(store.ConfigDirectory(), store.Directory(), cwd, "test", nil)
+		loaded, err := resources.Prepare(store.ConfigDirectory(), store.Directory(), cwd, "test", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		profiles := make(map[string]contracts.SubagentProfile, len(resources.profiles))
-		for _, profile := range resources.profiles {
+		profiles := make(map[string]contracts.SubagentProfile, len(loaded.Profiles))
+		for _, profile := range loaded.Profiles {
 			if _, exists := profiles[profile.ID]; exists {
 				t.Fatalf("duplicate runtime agent %q", profile.ID)
 			}
@@ -174,12 +175,12 @@ func TestGlobalAgentDiscoveryUsesFixedConfigDirectory(t *testing.T) {
 	if items := state.UserResources.GlobalAgents.Items; len(items) != 1 || items[0].Name != "custom" {
 		t.Fatalf("custom host global agents = %+v", items)
 	}
-	resources, err := buildRuntimeResources(store.ConfigDirectory(), store.Directory(), project, "test", nil)
+	loaded, err := resources.Prepare(store.ConfigDirectory(), store.Directory(), project, "test", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.ContainsFunc(resources.profiles, func(p contracts.SubagentProfile) bool { return p.ID == "custom" }) ||
-		slices.ContainsFunc(resources.profiles, func(p contracts.SubagentProfile) bool { return p.ID == "default" }) {
-		t.Fatalf("custom host runtime agents = %+v", resources.profiles)
+	if !slices.ContainsFunc(loaded.Profiles, func(p contracts.SubagentProfile) bool { return p.ID == "custom" }) ||
+		slices.ContainsFunc(loaded.Profiles, func(p contracts.SubagentProfile) bool { return p.ID == "default" }) {
+		t.Fatalf("custom host runtime agents = %+v", loaded.Profiles)
 	}
 }

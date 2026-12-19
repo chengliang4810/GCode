@@ -55,7 +55,7 @@ func (e *Engine) createTerminalLocked(command contracts.CreateTerminal) error {
 			}
 			meta.CWD = folder
 		}
-		env, err := e.processEnvironment(rootID, ownerID)
+		env, err := e.storage.ProcessEnvironment(rootID, ownerID)
 		if err != nil {
 			return err
 		}

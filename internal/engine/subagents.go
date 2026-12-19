@@ -11,7 +11,6 @@ import (
 	sessions "gcode/internal/session"
 	"gcode/internal/session/delegation"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -276,15 +275,4 @@ func (e *Engine) finishSubagentLocked(session contracts.Session, run *activeRun,
 	if child.background {
 		e.enqueueTaskResultLocked(child.parentSessionID, run.goal, "subagent", session.ID, "Background subagent result:\n"+subagentResult(session.ID, summary, runErr))
 	}
-}
-
-func globalAgentsDirectory(configRoot string) string {
-	if configRoot == "" {
-		return ""
-	}
-	return filepath.Join(configRoot, "agents")
-}
-
-func discoverGlobalAgents(configRoot string) ([]contracts.GlobalResource, error) {
-	return discoverGlobalMarkdownResources(globalAgentsDirectory(configRoot))
 }

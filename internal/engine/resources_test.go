@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"gcode/internal/resources"
 	"net/http"
 	"path/filepath"
 	"strconv"
@@ -22,23 +23,23 @@ func TestPromptReferencesResolveHostResources(t *testing.T) {
 	saveResource(t, core, contracts.SaveMCP, &contracts.ResourceInput{MCP: &contracts.MCPServerInput{ID: "tools", Name: "tools", Transport: "stdio", Command: "unstarted-test-command", Enabled: true}})
 	ref := contracts.PromptReference{Kind: "skill", ID: "docs", Label: "文档"}
 	mcp := contracts.PromptReference{Kind: "mcp", ID: "tools", Label: "工具"}
-	leading, err := expandPrompt(root, "", ref.Markdown()+" task")
+	leading, err := resources.ExpandPrompt(root, "", ref.Markdown()+" task")
 	if err != nil || !strings.Contains(leading, "PRIVATE SKILL INSTRUCTIONS") || !strings.HasSuffix(leading, "\n\ntask") {
 		t.Fatalf("leading skill command expansion: %q %v", leading, err)
 	}
-	prompt, err := expandPrompt(root, "", "/review task "+ref.Markdown()+" "+ref.Markdown()+" "+mcp.Markdown())
+	prompt, err := resources.ExpandPrompt(root, "", "/review task "+ref.Markdown()+" "+ref.Markdown()+" "+mcp.Markdown())
 	if err != nil || !strings.HasPrefix(prompt, "Review task ") || strings.Contains(prompt, "PRIVATE SKILL INSTRUCTIONS") || strings.Count(prompt, filepath.Join(root, "skills", "docs", "SKILL.md")) != 1 || !strings.Contains(prompt, "MCP server when relevant: tools") || strings.Contains(prompt, "gcode://") {
 		t.Fatalf("resource expansion: %q %v", prompt, err)
 	}
 	ref.ID = "missing"
-	if _, err := expandPrompt(root, "", ref.Markdown()); err == nil {
+	if _, err := resources.ExpandPrompt(root, "", ref.Markdown()); err == nil {
 		t.Fatal("missing skill remained invocable")
 	}
 	err = core.SendMessage(context.Background(), contracts.SendMessage{Send: &contracts.SendRequest{Text: "/goal build " + ref.Markdown()}})
 	if err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("goal path bypassed resource validation: %v", err)
 	}
-	if _, err := expandPrompt(root, "", (contracts.PromptReference{Kind: "mcp", ID: "missing", Label: "fake"}).Markdown()); err == nil {
+	if _, err := resources.ExpandPrompt(root, "", (contracts.PromptReference{Kind: "mcp", ID: "missing", Label: "fake"}).Markdown()); err == nil {
 		t.Fatal("client label bypassed host validation")
 	}
 }
@@ -56,7 +57,7 @@ func TestPromptWithLeadingAbsolutePathIsNotACommand(t *testing.T) {
 		"/review",
 		"/skill:review",
 	} {
-		prompt, err := expandPrompt(root, cwd, text)
+		prompt, err := resources.ExpandPrompt(root, cwd, text)
 		if err != nil || prompt != text {
 			t.Fatalf("path-like prompt %q = %q, %v", text, prompt, err)
 		}
@@ -67,7 +68,7 @@ func TestPromptWithLeadingAbsolutePathIsNotACommand(t *testing.T) {
 func TestPromptRegisteredCommandStillExpands(t *testing.T) {
 	root := t.TempDir()
 	writeResourceFile(t, root, "prompts/review.md", "Review $ARGUMENTS")
-	if prompt, err := expandPrompt(root, "", "/review these changes"); err != nil || prompt != "Review these changes" {
+	if prompt, err := resources.ExpandPrompt(root, "", "/review these changes"); err != nil || prompt != "Review these changes" {
 		t.Fatalf("registered command = %q, %v", prompt, err)
 	}
 }
@@ -113,16 +114,16 @@ func TestPromptMentionAddsFileAndSessionMetadata(t *testing.T) {
 func TestPromptBuiltinAndInlineCommandSemantics(t *testing.T) {
 	ref := contracts.PromptReference{Kind: "command", ID: "init", Label: "Init"}
 	root := t.TempDir()
-	prompt, err := expandPrompt(root, "", ref.Markdown()+" task")
+	prompt, err := resources.ExpandPrompt(root, "", ref.Markdown()+" task")
 	if err != nil || !strings.Contains(prompt, "AGENTS.md") || !strings.HasSuffix(prompt, "task") {
 		t.Fatalf("init did not execute: %q %v", prompt, err)
 	}
-	inline, err := expandPrompt(root, "", "你好 "+ref.Markdown())
+	inline, err := resources.ExpandPrompt(root, "", "你好 "+ref.Markdown())
 	if err != nil || inline != "你好 /init" {
 		t.Fatalf("inline token executed a command: %q %v", inline, err)
 	}
 	writeResourceFile(t, root, "prompts/init.md", "SHADOW")
-	expanded, err := expandPrompt(root, "", "/init")
+	expanded, err := resources.ExpandPrompt(root, "", "/init")
 	if err != nil || strings.Contains(expanded, "SHADOW") {
 		t.Fatal("template shadowed built-in")
 	}

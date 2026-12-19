@@ -2,6 +2,7 @@ package engine
 
 import (
 	"encoding/json"
+	"gcode/internal/resources"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,26 +51,26 @@ func TestResourceRefreshUsesFileMetadataAndRuntimeReadsSelectedSkill(t *testing.
 	if strings.Contains(string(data), "_BODY") || strings.Contains(string(data), "Compare $1") || strings.Contains(string(data), "IGNORED") {
 		t.Fatalf("unexpected public content %s", data)
 	}
-	runtime, err := buildRuntimeResources(root, core.storage.Directory(), project, "s", nil)
+	runtime, err := resources.Prepare(root, core.storage.Directory(), project, "s", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := runtime.instructions()
+	text := runtime.Instructions()
 	if !strings.Contains(text, "Project review") || strings.Contains(text, "Global review") || strings.Contains(text, "Manual only") || strings.Contains(text, "_BODY") {
 		t.Fatalf("invalid skill metadata %s", text)
 	}
-	expanded, err := runtime.catalog.Expand("/skill:manual source")
+	expanded, err := runtime.Catalog.Expand("/skill:manual source")
 	if err != nil || !strings.Contains(expanded, "MANUAL_BODY") || !strings.HasSuffix(expanded, "source") {
 		t.Fatalf("explicit skill: %v %s", err, expanded)
 	}
-	expanded, err = expandPrompt(root, project, `/review "two words" next`)
+	expanded, err = resources.ExpandPrompt(root, project, `/review "two words" next`)
 	if err != nil || expanded != "Compare two words and next" {
 		t.Fatalf("template: %v %s", err, expanded)
 	}
 	if err := os.Remove(filepath.Join(project, ".gcode", "skills", "shared", "SKILL.md")); err != nil {
 		t.Fatal(err)
 	}
-	expanded, err = expandPrompt(root, project, "/skill:shared")
+	expanded, err = resources.ExpandPrompt(root, project, "/skill:shared")
 	if err != nil || !strings.Contains(expanded, "HOME_SKILL_BODY") {
 		t.Fatalf("fresh discovery after deletion: %s %v", expanded, err)
 	}

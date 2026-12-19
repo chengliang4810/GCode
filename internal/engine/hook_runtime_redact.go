@@ -30,10 +30,10 @@ func (e *Engine) hookTextRedactorState(sessionID string, rules []contracts.HookR
 			secrets = append(secrets, provider.APIKey)
 		}
 	}
-	for _, config := range e.resources.MCP.Servers {
+	for _, config := range e.servers.MCP.Servers {
 		secrets = append(secrets, config.Secrets()...)
 	}
-	for _, config := range e.resources.projectMCP.Servers {
+	for _, config := range e.servers.Project.Servers {
 		secrets = append(secrets, config.Secrets()...)
 	}
 	e.mu.Unlock()

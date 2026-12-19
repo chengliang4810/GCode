@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"gcode/internal/gitworkspace"
+	"gcode/internal/resources"
 	"log"
 	"time"
 
@@ -28,23 +29,23 @@ type turn struct {
 	source      string
 }
 
-func (t *turn) tools(ctx context.Context, resources runtimeResources) (sessions.Prompt, []agent.Tool, error) {
+func (t *turn) tools(ctx context.Context, loaded resources.Runtime) (sessions.Prompt, []agent.Tool, error) {
 	e, run, session := t.live.core, t.live.run, t.session
 	child := run.subagent
 	root := e.storage.ConfigDirectory()
 	searchSettings := run.general.WebSearch
 	target := t.live.target
-	prompt := sessions.Prompt{Directory: session.CWD, Shell: run.general.Shell, PlanMode: session.PlanMode, SideChat: session.SideChat, Skills: resources.instructions()}
+	prompt := sessions.Prompt{Directory: session.CWD, Shell: run.general.Shell, PlanMode: session.PlanMode, SideChat: session.SideChat, Skills: loaded.Instructions()}
 	if child != nil {
 		prompt.Child = &child.profile
 	}
 	if child == nil || !child.profile.SkipProjectInstructions {
-		prompt.Instructions = loadInstructions(root, session.CWD)
+		prompt.Instructions = resources.Instructions(root, session.CWD)
 	}
-	tools, toolErr := e.sessionRuntimeTools(session, resources.envFile)
+	tools, toolErr := e.sessionRuntimeTools(session, loaded.EnvFile)
 	remote, mcpWarnings, mcpErr := e.loadMCPTools(ctx, root, session, t.environment)
 	remote, skipped := filterMCPToolsForProtocol(remote, target.provider.Protocol)
-	mcpWarnings = append(append(resources.warnings, mcpWarnings...), skipped...)
+	mcpWarnings = append(append(loaded.Warnings, mcpWarnings...), skipped...)
 	tools = append(tools, remote...)
 	toolErr = errors.Join(toolErr, mcpErr)
 	prompt.Warnings = mcpWarnings
@@ -59,7 +60,7 @@ func (t *turn) tools(ctx context.Context, resources runtimeResources) (sessions.
 		if !session.PlanMode {
 			tools = append(tools, e.goalTools(session.ID, run)...)
 		}
-		prompt.Delegates = contracts.EnabledSubagentProfiles(resources.profiles)
+		prompt.Delegates = contracts.EnabledSubagentProfiles(loaded.Profiles)
 		if len(prompt.Delegates) > 0 {
 			tools = append(tools, e.delegationTool(session.ID, run, prompt.Delegates))
 		}
@@ -79,12 +80,12 @@ func (t *turn) execute(ctx context.Context, history []model.Message) error {
 	if err := e.refreshRunSource(ctx, session, run, gitworkspace.InspectSource); err != nil {
 		log.Printf("save conversation source context: %v", err)
 	}
-	resources, resourcesErr := e.prepareRuntimeResources(e.storage.ConfigDirectory(), session, t.profiles)
-	prompt, tools, toolErr := t.tools(ctx, resources)
+	loaded, resourcesErr := e.prepareRuntimeResources(e.storage.ConfigDirectory(), session, t.profiles)
+	prompt, tools, toolErr := t.tools(ctx, loaded)
 	auxiliary := t.live
 	auxiliary.trackReply = false
-	_, invokeHook := e.runHookRunner(session, run, append(t.hooks, resources.hooks...), hookRuntimeOptions{
-		Protocol: t.live.target.provider.Protocol, Model: auxiliary, Tools: tools, Warnings: prompt.Warnings, EnvFile: resources.envFile, OnceState: t.once,
+	_, invokeHook := e.runHookRunner(session, run, append(t.hooks, loaded.Hooks...), hookRuntimeOptions{
+		Protocol: t.live.target.provider.Protocol, Model: auxiliary, Tools: tools, Warnings: prompt.Warnings, EnvFile: loaded.EnvFile, OnceState: t.once,
 	})
 	e.mu.Lock()
 	run.hook = invokeHook

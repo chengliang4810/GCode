@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"gcode/internal/mcp"
+	"gcode/internal/resources"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -196,9 +198,9 @@ func TestMCPUserSettingsStdioAndCredentialRemoval(t *testing.T) {
 	input.Env = nil
 	input.RemoveEnvKeys = []string{"REMOVE_ME"}
 	saveResource(t, core, contracts.SaveMCP, &contracts.ResourceInput{MCP: &input})
-	catalog, err := readResourceCatalog(root)
-	if err != nil || catalog.MCP.Servers[0].Env["GCODE_TEST_USER_MCP"] != "yes" || catalog.MCP.Servers[0].Env["REMOVE_ME"] != "" {
-		t.Fatalf("credential merge/removal failed: %+v %v", catalog.MCP, err)
+	catalog, err := mcp.ReadSettings(root, "")
+	if err != nil || catalog.Servers[0].Env["GCODE_TEST_USER_MCP"] != "yes" || catalog.Servers[0].Env["REMOVE_ME"] != "" {
+		t.Fatalf("credential merge/removal failed: %+v %v", catalog, err)
 	}
 	if err := core.EditResource(context.Background(), contracts.EditResource{Action: contracts.TestMCP, ID: input.ID}); err != nil {
 		t.Fatal(err)
@@ -333,12 +335,12 @@ func TestUserResourcesSurviveRestartWithSecretsKeptPrivate(t *testing.T) {
 	if !slices.ContainsFunc(snapshot.UserResources.Skills, func(skill contracts.UserSkill) bool { return skill.Name == "reloaded" }) || len(snapshot.UserResources.Commands) != 1 || len(snapshot.UserResources.MCPServers) != 1 {
 		t.Fatalf("user resources not rebuilt from catalog: %+v", snapshot.UserResources)
 	}
-	expanded, err := expandPrompt(root, "", "/reload after restart")
+	expanded, err := resources.ExpandPrompt(root, "", "/reload after restart")
 	if err != nil || expanded != "RESTART after restart" {
 		t.Fatalf("reloaded command: %q %v", expanded, err)
 	}
-	catalog, err := readResourceCatalog(root)
-	if err != nil || catalog.MCP.Servers[0].Env["API_TOKEN"] != "private-restart-secret" || !catalog.MCP.Servers[0].Disabled {
+	catalog, err := mcp.ReadSettings(root, "")
+	if err != nil || catalog.Servers[0].Env["API_TOKEN"] != "private-restart-secret" || !catalog.Servers[0].Disabled {
 		t.Fatalf("runtime configuration did not preserve private values/state: %v", err)
 	}
 }
