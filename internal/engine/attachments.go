@@ -23,8 +23,6 @@ import (
 	"strings"
 )
 
-const resourcePrefix = "resource://managed/"
-
 func (e *Engine) ImportAttachments(ctx context.Context, request contracts.AttachmentImportRequest) ([]contracts.Attachment, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -106,7 +104,7 @@ func (e *Engine) ImportAttachments(ctx context.Context, request contracts.Attach
 		if err != nil {
 			return err
 		}
-		uploads, err = managedUploadsRoot(directory)
+		uploads, err = attachmentio.EnsureUploads(directory)
 		if err != nil {
 			return err
 		}
@@ -117,7 +115,7 @@ func (e *Engine) ImportAttachments(ctx context.Context, request contracts.Attach
 				key += ext
 			}
 			mime := http.DetectContentType(file.data)
-			item := contracts.Attachment{ID: key, StorageRootID: rootID, Name: file.name, MIME: mime, Size: int64(len(file.data)), Status: "ready", AssetRef: managedResourceRef(rootID, key)}
+			item := contracts.Attachment{ID: key, StorageRootID: rootID, Name: file.name, MIME: mime, Size: int64(len(file.data)), Status: "ready", AssetRef: attachmentio.ManagedRef(rootID, key)}
 			if strings.HasPrefix(mime, "image/") {
 				config, _, err := image.DecodeConfig(bytes.NewReader(file.data))
 				if err != nil {
@@ -197,10 +195,10 @@ func readManagedResource(file io.Reader) ([]byte, error) {
 // Open through os.Root before exposing a host path, preserving the same
 // registered-root and symlink boundary used by resource reads.
 func (e *Engine) openResourceLocked(ref string) (*os.File, error) {
-	if !strings.HasPrefix(ref, resourcePrefix) {
+	if !strings.HasPrefix(ref, attachmentio.ManagedPrefix) {
 		return nil, errors.New("unknown resource")
 	}
-	parts := strings.Split(strings.TrimPrefix(ref, resourcePrefix), "/")
+	parts := strings.Split(strings.TrimPrefix(ref, attachmentio.ManagedPrefix), "/")
 	if len(parts) != 2 || !sessionstore.ManagedResourceComponent(parts[0]) || !sessionstore.ManagedResourceComponent(parts[1]) {
 		return nil, errors.New("invalid managed resource")
 	}
@@ -213,12 +211,12 @@ func (e *Engine) openResourceLocked(ref string) (*os.File, error) {
 		return nil, err
 	}
 	defer root.Close()
-	uploads, err := openManagedUploads(root)
+	uploads, err := attachmentio.OpenUploads(root)
 	if err != nil {
 		return nil, err
 	}
 	defer uploads.Close()
-	file, size, err := e.openWorkspaceFile(uploads, parts[1])
+	file, size, err := e.OpenFile(uploads, parts[1])
 	if err != nil {
 		return nil, err
 	}
@@ -227,43 +225,6 @@ func (e *Engine) openResourceLocked(ref string) (*os.File, error) {
 		return nil, errors.New("managed resource exceeds size limit")
 	}
 	return file, nil
-}
-
-func managedResourceRef(rootID, key string) string { return resourcePrefix + rootID + "/" + key }
-
-func managedUploadsRoot(directory string) (*os.Root, error) {
-	root, err := os.OpenRoot(directory)
-	if err != nil {
-		return nil, err
-	}
-	defer root.Close()
-	if err := root.MkdirAll("uploads", 0700); err != nil {
-		return nil, err
-	}
-	return openManagedUploads(root)
-}
-
-func openManagedUploads(root *os.Root) (*os.Root, error) {
-	info, err := root.Lstat("uploads")
-	if err != nil {
-		return nil, err
-	}
-	if !info.IsDir() {
-		return nil, errors.New("managed uploads must be a directory")
-	}
-	uploads, err := root.OpenRoot("uploads")
-	if err != nil {
-		return nil, err
-	}
-	opened, err := uploads.Stat(".")
-	if err == nil && os.SameFile(info, opened) {
-		return uploads, nil
-	}
-	uploads.Close()
-	if err != nil {
-		return nil, err
-	}
-	return nil, errors.New("managed uploads directory changed while opening it")
 }
 
 func (e *Engine) inputMessageLocked(text string, attachments []contracts.Attachment) (model.Message, error) {
@@ -352,7 +313,7 @@ func (e *Engine) releaseAttachment(ctx context.Context, attachmentID string) err
 		e.state.Attachments = before
 		return err
 	}
-	if item.AssetRef == managedResourceRef(item.StorageRootID, item.ID) {
+	if item.AssetRef == attachmentio.ManagedRef(item.StorageRootID, item.ID) {
 		if err := e.removeAttachmentFile(item.StorageRootID, item.ID); err != nil {
 			e.state.Attachments = before
 			return errors.Join(err, e.persistLocked())
@@ -409,7 +370,7 @@ func (e *Engine) removeAttachmentFile(rootID, id string) error {
 		return err
 	}
 	defer root.Close()
-	uploads, err := openManagedUploads(root)
+	uploads, err := attachmentio.OpenUploads(root)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	sessionstore "gcode/internal/session/store"
+	"gcode/internal/workspace"
 	"io"
 	"os"
 	"path/filepath"
@@ -263,7 +264,7 @@ func (e *Engine) removeHookTranscript(session contracts.Session) error {
 	if !info.Mode().IsRegular() {
 		return nil
 	}
-	file, err := openWorkspaceReadFile(folder, name)
+	file, err := workspace.OpenReadOnly(folder, name)
 	if err != nil {
 		return err
 	}

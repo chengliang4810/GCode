@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	sessionstore "gcode/internal/session/store"
+	"gcode/internal/workspace"
 	"image"
 	"image/color"
 	"image/png"
@@ -21,10 +22,10 @@ import (
 )
 
 func TestReadLinkedFileSourceOwnershipAndRealSave(t *testing.T) {
-	core, workspace, session := linkedFileTestCore(t)
+	core, folder, session := linkedFileTestCore(t)
 	releaseView := pinSessionView(t, core, session.ID)
 	defer releaseView()
-	path := filepath.Join(workspace, "子目录", "文件 空格.md")
+	path := filepath.Join(folder, "子目录", "文件 空格.md")
 	content := "# 真实内容\n\n源会话文件。"
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
@@ -90,7 +91,7 @@ func TestReadLinkedFileSourceOwnershipAndRealSave(t *testing.T) {
 	core.mu.Lock()
 	core.state.Sessions[core.state.SessionIndex(session.ID)].CWD = filepath.Dir(path)
 	core.mu.Unlock()
-	outsideCWD := filepath.Join(workspace, "root.txt")
+	outsideCWD := filepath.Join(folder, "root.txt")
 	if err := os.WriteFile(outsideCWD, []byte("outside cwd"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +103,7 @@ func TestReadLinkedFileSourceOwnershipAndRealSave(t *testing.T) {
 }
 
 func TestReadLinkedFileValidatesFilesAndCancellation(t *testing.T) {
-	core, workspace, session := linkedFileTestCore(t)
+	core, folder, session := linkedFileTestCore(t)
 	for _, entry := range []struct {
 		name string
 		data []byte
@@ -114,15 +115,15 @@ func TestReadLinkedFileValidatesFilesAndCancellation(t *testing.T) {
 		{name: "multiple.svg", data: []byte("<svg/><svg/>")},
 		{name: "doctype.svg", data: []byte("<!DOCTYPE svg><svg/>")},
 	} {
-		if err := os.WriteFile(filepath.Join(workspace, entry.name), entry.data, 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(folder, entry.name), entry.data, 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	large, err := os.Create(filepath.Join(workspace, "large.txt"))
+	large, err := os.Create(filepath.Join(folder, "large.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := large.Truncate(linkedTextLimit + 1); err != nil {
+	if err := large.Truncate(workspace.LinkedTextLimit + 1); err != nil {
 		t.Fatal(err)
 	}
 	_ = large.Close()
@@ -135,7 +136,7 @@ func TestReadLinkedFileValidatesFilesAndCancellation(t *testing.T) {
 	}
 	for _, request := range []contracts.LinkedFileRequest{
 		{Path: "relative.txt"},
-		{SessionID: "missing", Path: workspace},
+		{SessionID: "missing", Path: folder},
 		{SessionID: session.ID, Path: ""},
 		{SessionID: session.ID, Path: "bad\x00path"},
 	} {
@@ -151,7 +152,7 @@ func TestReadLinkedFileValidatesFilesAndCancellation(t *testing.T) {
 }
 
 func TestReadLinkedFileRejectsCredentialStores(t *testing.T) {
-	core, workspace, session := linkedFileTestCore(t)
+	core, folder, session := linkedFileTestCore(t)
 	configuration := core.storage.ConfigDirectory()
 	for _, name := range []string{
 		"engine.json", sessionstore.StatisticsFile, "connection.json", "server.json",
@@ -167,8 +168,8 @@ func TestReadLinkedFileRejectsCredentialStores(t *testing.T) {
 			if err := os.WriteFile(path, nil, 0600); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := core.ReadLinkedFile(t.Context(), contracts.LinkedFileRequest{SessionID: session.ID, Path: path}); !errors.Is(err, errLinkedFileCredential) {
-				t.Fatalf("credential store read error = %v, want %v", err, errLinkedFileCredential)
+			if _, err := core.ReadLinkedFile(t.Context(), contracts.LinkedFileRequest{SessionID: session.ID, Path: path}); !errors.Is(err, workspace.ErrLinkedFileCredential) {
+				t.Fatalf("credential store read error = %v, want %v", err, workspace.ErrLinkedFileCredential)
 			}
 			file, err := os.Open(path)
 			if err != nil {
@@ -179,34 +180,34 @@ func TestReadLinkedFileRejectsCredentialStores(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !core.workspaceFileCredential(info) {
+			if !core.IsCredential(info) {
 				t.Fatal("opened file identity was not recognized as a credential store")
 			}
 		})
 	}
-	projectCredentials := filepath.Join(workspace, ".gcode", "credentials.json")
+	projectCredentials := filepath.Join(folder, ".gcode", "credentials.json")
 	if err := os.MkdirAll(filepath.Dir(projectCredentials), 0700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(projectCredentials, []byte("{}"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := core.ReadLinkedFile(t.Context(), contracts.LinkedFileRequest{SessionID: session.ID, Path: projectCredentials}); !errors.Is(err, errLinkedFileCredential) {
+	if _, err := core.ReadLinkedFile(t.Context(), contracts.LinkedFileRequest{SessionID: session.ID, Path: projectCredentials}); !errors.Is(err, workspace.ErrLinkedFileCredential) {
 		t.Fatalf("project credentials exposed: %v", err)
 	}
 	if runtime.GOOS != "windows" {
-		link := filepath.Join(workspace, "alias.json")
+		link := filepath.Join(folder, "alias.json")
 		if err := os.Symlink(filepath.Join(configuration, "engine.json"), link); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := core.ReadLinkedFile(t.Context(), contracts.LinkedFileRequest{SessionID: session.ID, Path: link}); !errors.Is(err, errLinkedFileCredential) {
-			t.Fatalf("symlinked credential store read error = %v, want %v", err, errLinkedFileCredential)
+		if _, err := core.ReadLinkedFile(t.Context(), contracts.LinkedFileRequest{SessionID: session.ID, Path: link}); !errors.Is(err, workspace.ErrLinkedFileCredential) {
+			t.Fatalf("symlinked credential store read error = %v, want %v", err, workspace.ErrLinkedFileCredential)
 		}
 	}
 	for _, path := range []string{
 		filepath.Join(configuration, "notes.txt"),
 		filepath.Join(configuration, "host.json"),
-		filepath.Join(workspace, resourceCatalogFile),
+		filepath.Join(folder, resourceCatalogFile),
 	} {
 		t.Run("ordinary/"+filepath.Base(path), func(t *testing.T) {
 			const content = "ordinary notes"
@@ -227,15 +228,15 @@ func TestConfiguredCredentialFilesAreExcludedFromWorkspaceReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	workspace := t.TempDir()
-	protected := filepath.Join(workspace, "deployment.txt")
+	folder := t.TempDir()
+	protected := filepath.Join(folder, "deployment.txt")
 	core, err := Open(Options{Storage: store, CredentialPaths: []string{"", protected}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
 	for _, name := range []string{"deployment.txt", "notes.txt"} {
-		if err := os.WriteFile(filepath.Join(workspace, name), []byte("test fixture"), 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(folder, name), []byte("test fixture"), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -244,34 +245,34 @@ func TestConfiguredCredentialFilesAreExcludedFromWorkspaceReads(t *testing.T) {
 		protected bool
 	}{
 		{path: protected, protected: true},
-		{path: filepath.Join(workspace, "notes.txt")},
+		{path: filepath.Join(folder, "notes.txt")},
 	} {
 		info, err := os.Stat(test.path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := core.workspaceFileCredential(info); got != test.protected {
+		if got := core.IsCredential(info); got != test.protected {
 			t.Fatalf("file identity for %s classified as protected=%v, want %v", filepath.Base(test.path), got, test.protected)
 		}
 		_, err = core.ReadLinkedFile(t.Context(), contracts.LinkedFileRequest{Path: test.path})
-		if test.protected && !errors.Is(err, errLinkedFileCredential) || !test.protected && err != nil {
+		if test.protected && !errors.Is(err, workspace.ErrLinkedFileCredential) || !test.protected && err != nil {
 			t.Fatalf("linked file read for %s returned %v", filepath.Base(test.path), err)
 		}
 	}
-	root, err := os.OpenRoot(workspace)
+	root, err := os.OpenRoot(folder)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	if file, _, err := core.openWorkspaceFile(root, "deployment.txt"); err == nil {
+	if file, _, err := core.OpenFile(root, "deployment.txt"); err == nil {
 		file.Close()
-		t.Fatal("workspace opener accepted a protected deployment file")
+		t.Fatal("folder opener accepted a protected deployment file")
 	}
 }
 
 func TestReadLinkedFilePublishesLoadedFileBeforeLaterDeltas(t *testing.T) {
-	core, workspace, session := linkedFileTestCore(t)
-	if err := os.WriteFile(filepath.Join(workspace, "loaded.txt"), []byte("complete linked contents"), 0600); err != nil {
+	core, folder, session := linkedFileTestCore(t)
+	if err := os.WriteFile(filepath.Join(folder, "loaded.txt"), []byte("complete linked contents"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	refreshProjectFilesForTest(t, core)
@@ -322,7 +323,7 @@ func TestReadLinkedFilePublishesLoadedFileBeforeLaterDeltas(t *testing.T) {
 }
 
 func TestReadLinkedFileImagesUseManagedResources(t *testing.T) {
-	core, workspace, session := linkedFileTestCore(t)
+	core, folder, session := linkedFileTestCore(t)
 	var pngBytes bytes.Buffer
 	bitmap := image.NewNRGBA(image.Rect(0, 0, 2, 2))
 	bitmap.SetNRGBA(0, 0, color.NRGBA{R: 255, A: 255})
@@ -338,7 +339,7 @@ func TestReadLinkedFileImagesUseManagedResources(t *testing.T) {
 		{name: "图标.svg", data: svg},
 	} {
 		t.Run(entry.name, func(t *testing.T) {
-			path := filepath.Join(workspace, entry.name)
+			path := filepath.Join(folder, entry.name)
 			if err := os.WriteFile(path, entry.data, 0600); err != nil {
 				t.Fatal(err)
 			}
@@ -403,7 +404,7 @@ func TestReadLinkedFileImagesUseManagedResources(t *testing.T) {
 		{name: "wrong.jpg", data: pngBytes.Bytes()},
 		{name: "truncated.png", data: pngBytes.Bytes()[:33]},
 	} {
-		if err := os.WriteFile(filepath.Join(workspace, entry.name), entry.data, 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(folder, entry.name), entry.data, 0600); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := core.ReadLinkedFile(t.Context(), contracts.LinkedFileRequest{SessionID: session.ID, Path: entry.name}); err == nil {
@@ -413,64 +414,20 @@ func TestReadLinkedFileImagesUseManagedResources(t *testing.T) {
 }
 
 func TestReadLinkedFileRejectsRelativeSymlinkEscape(t *testing.T) {
-	core, workspace, session := linkedFileTestCore(t)
+	core, folder, session := linkedFileTestCore(t)
 	path := filepath.Join(t.TempDir(), "outside.txt")
 	if err := os.WriteFile(path, []byte("outside"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(path, filepath.Join(workspace, "escape.txt")); err != nil {
+	if err := os.Symlink(path, filepath.Join(folder, "escape.txt")); err != nil {
 		t.Skipf("symlink creation unavailable: %v", err)
 	}
 	if _, err := core.ReadLinkedFile(t.Context(), contracts.LinkedFileRequest{SessionID: session.ID, Path: "escape.txt"}); err == nil {
 		t.Fatal("relative symlink escaped source directory")
 	}
-	result, err := core.ReadLinkedFile(t.Context(), contracts.LinkedFileRequest{SessionID: session.ID, Path: filepath.Join(workspace, "escape.txt")})
+	result, err := core.ReadLinkedFile(t.Context(), contracts.LinkedFileRequest{SessionID: session.ID, Path: filepath.Join(folder, "escape.txt")})
 	if err != nil || !result.File.ReadOnly || result.File.Content != "outside" {
 		t.Fatalf("absolute external symlink should be read-only: %+v %v", result, err)
-	}
-}
-
-func TestCacheLinkedImagePublishesCompleteResourceOnce(t *testing.T) {
-	directory := t.TempDir()
-	data := bytes.Repeat([]byte("immutable image payload"), 4000)
-	var workers sync.WaitGroup
-	release := make(chan struct{})
-	failures := make(chan error, 12)
-	keys := make(chan string, 12)
-	for range 12 {
-		workers.Go(func() {
-			<-release
-			key, err := cacheLinkedFile(t.Context(), directory, ".png", data)
-			if err != nil {
-				failures <- err
-				return
-			}
-			keys <- key
-			published, err := os.ReadFile(filepath.Join(directory, "uploads", key))
-			if err != nil || !bytes.Equal(published, data) {
-				failures <- fmt.Errorf("concurrent publication exposed partial bytes: %v", err)
-			}
-		})
-	}
-	close(release)
-	workers.Wait()
-	close(failures)
-	close(keys)
-	for err := range failures {
-		t.Error(err)
-	}
-	first := ""
-	for key := range keys {
-		if first == "" {
-			first = key
-		}
-		if key != first {
-			t.Errorf("concurrent publication used distinct resource keys: %q and %q", first, key)
-		}
-	}
-	entries, err := os.ReadDir(filepath.Join(directory, "uploads"))
-	if err != nil || len(entries) != 1 {
-		t.Fatalf("concurrent publication left %d files, want 1: %v", len(entries), err)
 	}
 }
 

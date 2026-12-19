@@ -1,6 +1,6 @@
 //go:build unix
 
-package engine
+package workspace
 
 import (
 	"os"
@@ -12,13 +12,13 @@ import (
 
 func TestFileSaveRejectsFIFO(t *testing.T) {
 	t.Parallel()
-	root, dir := fileSaveFixture(t)
+	root, dir := openSaveDirectory(t)
 	if err := syscall.Mkfifo(filepath.Join(dir, "pipe"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
 	go func() {
-		done <- saveEditorFile(root, "pipe", []byte("new"), 0, fileSaveIO{})
+		done <- (&Files{}).saveEditorFile(root, "pipe", []byte("new"), 0)
 	}()
 	select {
 	case err := <-done:
@@ -33,16 +33,14 @@ func TestFileSaveRejectsFIFO(t *testing.T) {
 
 func TestFileSaveRejectsFIFOReplacement(t *testing.T) {
 	t.Parallel()
-	root, dir := fileSaveFixture(t)
+	root, dir := openSaveDirectory(t)
 	done := make(chan error, 1)
 	go func() {
-		done <- saveEditorFile(root, "document.txt", []byte("new"), fileVersion([]byte("original")), fileSaveIO{
-			beforeCommit: func() error {
-				if err := root.Rename("document.txt", "old.txt"); err != nil {
-					return err
-				}
-				return syscall.Mkfifo(filepath.Join(dir, "document.txt"), 0600)
-			},
+		done <- saveWhileChanging(root, "document.txt", []byte("new"), Version([]byte("original")), func() error {
+			if err := root.Rename("document.txt", "old.txt"); err != nil {
+				return err
+			}
+			return syscall.Mkfifo(filepath.Join(dir, "document.txt"), 0600)
 		})
 	}()
 	select {
@@ -66,11 +64,11 @@ func TestFileSaveRejectsReadOnlySource(t *testing.T) {
 		t.Skip("root bypasses file write permissions")
 	}
 	t.Parallel()
-	root, dir := fileSaveFixture(t)
+	root, dir := openSaveDirectory(t)
 	if err := root.Chmod("document.txt", 0400); err != nil {
 		t.Fatal(err)
 	}
-	err := saveEditorFile(root, "document.txt", []byte("new"), fileVersion([]byte("original")), fileSaveIO{})
+	err := (&Files{}).saveEditorFile(root, "document.txt", []byte("new"), Version([]byte("original")))
 	if err == nil {
 		t.Fatal("atomic replacement bypassed source write permissions")
 	}

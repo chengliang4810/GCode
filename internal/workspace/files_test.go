@@ -1,8 +1,7 @@
-package engine
+package workspace
 
 import (
 	"context"
-	sessionstore "gcode/internal/session/store"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,25 +11,20 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
-	"gcode/internal/storage"
 )
 
-func newWorkspaceFileTestEngine(t testing.TB) *Engine {
-	t.Helper()
-	store, err := storage.Open(storage.Options{Directory: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	core := &Engine{storage: store}
-	core.journal = sessionstore.New(store, &core.state)
-	return core
+func searchFiles(ctx context.Context, f *Files, state *contracts.Snapshot, req contracts.WorkspaceSearchRequest) (contracts.WorkspaceSearchResult, error) {
+	return f.Search(ctx, IndexFiles(state, req), req)
+}
+func searchBudget(ctx context.Context, f *Files, state *contracts.Snapshot, req contracts.WorkspaceSearchRequest, budget int64, timeout time.Duration) (contracts.WorkspaceSearchResult, error) {
+	return f.search(ctx, IndexFiles(state, req), req, budget, timeout)
 }
 
 func TestWorkspaceReadsRespectCredentialPolicy(t *testing.T) {
 	t.Parallel()
-	core := newWorkspaceFileTestEngine(t)
-	project := contracts.Project{ID: "p", Path: core.storage.ConfigDirectory()}
+	core := &Files{config: t.TempDir()}
+	var state contracts.Snapshot
+	project := contracts.Project{ID: "p", Path: core.config}
 	if err := os.Mkdir(filepath.Join(project.Path, "notes"), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -43,15 +37,15 @@ func TestWorkspaceReadsRespectCredentialPolicy(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	core.state = contracts.Snapshot{Projects: []contracts.Project{project}, Files: files}
+	state = contracts.Snapshot{Projects: []contracts.Project{project}, Files: files}
 	command := contracts.ChangeFile{Action: contracts.FileOpen}
-	if result, err := core.executeFileCommand(command, project, protected, true); err == nil || result.updated {
+	if result, err := core.Change(command, project, protected, true); err == nil || result.Updated {
 		t.Fatal("editor did not reject the protected file")
 	}
-	if result, err := core.executeFileCommand(command, project, ordinary, true); err != nil || !result.updated || result.file.Content != text {
+	if result, err := core.Change(command, project, ordinary, true); err != nil || !result.Updated || result.File.Content != text {
 		t.Fatalf("editor did not read the ordinary file: %v", err)
 	}
-	result, err := core.SearchWorkspace(t.Context(), contracts.WorkspaceSearchRequest{Query: "ordinary"})
+	result, err := searchFiles(t.Context(), core, &state, contracts.WorkspaceSearchRequest{Query: "ordinary"})
 	if err != nil || len(result.Content) != 1 || result.Content[0].FileID != ordinary.ID {
 		t.Fatalf("expected only the ordinary text match, got %d matches: %v", len(result.Content), err)
 	}
@@ -59,7 +53,8 @@ func TestWorkspaceReadsRespectCredentialPolicy(t *testing.T) {
 
 func TestWorkspaceReadsSkipFinalSymlinks(t *testing.T) {
 	t.Parallel()
-	core := newWorkspaceFileTestEngine(t)
+	core := &Files{config: t.TempDir()}
+	var state contracts.Snapshot
 	project := contracts.Project{ID: "p", Path: t.TempDir()}
 	if err := os.WriteFile(filepath.Join(project.Path, "document.txt"), []byte("ordinary document"), 0600); err != nil {
 		t.Fatal(err)
@@ -68,11 +63,11 @@ func TestWorkspaceReadsSkipFinalSymlinks(t *testing.T) {
 	if err := os.Symlink("document.txt", filepath.Join(project.Path, entry.Path)); err != nil {
 		t.Skipf("symlink creation unavailable: %v", err)
 	}
-	core.state = contracts.Snapshot{Projects: []contracts.Project{project}, Files: []contracts.File{entry}}
-	if result, err := core.executeFileCommand(contracts.ChangeFile{Action: contracts.FileOpen}, project, entry, true); err == nil || result.updated {
+	state = contracts.Snapshot{Projects: []contracts.Project{project}, Files: []contracts.File{entry}}
+	if result, err := core.Change(contracts.ChangeFile{Action: contracts.FileOpen}, project, entry, true); err == nil || result.Updated {
 		t.Fatal("editor followed a final symlink in the index")
 	}
-	result, err := core.SearchWorkspace(t.Context(), contracts.WorkspaceSearchRequest{Query: "document"})
+	result, err := searchFiles(t.Context(), core, &state, contracts.WorkspaceSearchRequest{Query: "document"})
 	if err != nil || len(result.Content) != 0 {
 		t.Fatalf("search followed a final symlink or failed: %d matches, %v", len(result.Content), err)
 	}
@@ -83,18 +78,19 @@ func TestWorkspaceSearchReadsHostFilenamesFromProjectIndex(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("a literal backslash requires a non-Windows filename")
 	}
-	core := newWorkspaceFileTestEngine(t)
+	core := &Files{config: t.TempDir()}
+	var state contracts.Snapshot
 	project := contracts.Project{ID: "p", Path: t.TempDir()}
 	const name = `host\filename.txt`
 	if err := os.WriteFile(filepath.Join(project.Path, name), []byte("indexed text"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	files, err := collectProjectFiles(t.Context(), project)
+	files, err := Scan(t.Context(), project)
 	if err != nil {
 		t.Fatal(err)
 	}
-	core.state = contracts.Snapshot{Projects: []contracts.Project{project}, Files: files}
-	result, err := core.SearchWorkspace(t.Context(), contracts.WorkspaceSearchRequest{Query: "indexed"})
+	state = contracts.Snapshot{Projects: []contracts.Project{project}, Files: files}
+	result, err := searchFiles(t.Context(), core, &state, contracts.WorkspaceSearchRequest{Query: "indexed"})
 	if err != nil || len(result.Content) != 1 || result.Content[0].Path != name {
 		t.Fatalf("expected a text match for the native filename, got %+v: %v", result.Content, err)
 	}
@@ -107,36 +103,38 @@ func TestWorkspaceSearchBudgetsContentWithoutLosingNameMatches(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	core := newWorkspaceFileTestEngine(t)
-	core.state = contracts.Snapshot{
+	core := &Files{config: t.TempDir()}
+	var state contracts.Snapshot
+	state = contracts.Snapshot{
 		Projects: []contracts.Project{{ID: "p", Path: dir}},
 		Files: []contracts.File{
 			{ID: "one", ProjectID: "p", Name: "first.txt", Path: "first.txt"},
 			{ID: "two", ProjectID: "p", Name: "last-needle.txt", Path: "last-needle.txt"},
 		},
 	}
-	got, err := core.searchWorkspace(t.Context(), contracts.WorkspaceSearchRequest{Query: "needle"}, 4, time.Second)
+	got, err := searchBudget(t.Context(), core, &state, contracts.WorkspaceSearchRequest{Query: "needle"}, 4, time.Second)
 	if err != nil || !got.Truncated || len(got.Files) != 1 || got.Files[0].FileID != "two" {
 		t.Fatalf("budget hid names or failed to expose partial results: %+v %v", got, err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := core.SearchWorkspace(ctx, contracts.WorkspaceSearchRequest{Query: "needle"}); err != context.Canceled {
+	if _, err := searchFiles(ctx, core, &state, contracts.WorkspaceSearchRequest{Query: "needle"}); err != context.Canceled {
 		t.Fatalf("caller cancellation lost: %v", err)
 	}
 }
 
 func TestWorkspaceSearchFiltersHiddenPathSegments(t *testing.T) {
-	core := &Engine{state: contracts.Snapshot{Files: []contracts.File{
+	core := &Files{config: t.TempDir()}
+	state := contracts.Snapshot{Files: []contracts.File{
 		{ID: "visible", Path: "notes/report.txt", Name: "report.txt"},
 		{ID: "hidden-parent", Path: ".private/report.txt", Name: "report.txt"},
 		{ID: "nested-hidden", Path: "notes/.private/report.txt", Name: "report.txt"},
 		{ID: "windows-hidden", Path: `notes\.private\report.txt`, Name: "report.txt"},
 		{ID: "hidden-name", Path: "notes/.report", Name: ".report"},
 		{ID: "dotted-name", Path: "notes.v2/report.txt", Name: "report.txt"},
-	}}}
+	}}
 	for _, include := range []bool{false, true} {
-		result, err := core.SearchWorkspace(t.Context(), contracts.WorkspaceSearchRequest{
+		result, err := searchFiles(t.Context(), core, &state, contracts.WorkspaceSearchRequest{
 			Query: "report", NamesOnly: true, IncludeHidden: include,
 		})
 		want := 2
@@ -150,7 +148,8 @@ func TestWorkspaceSearchFiltersHiddenPathSegments(t *testing.T) {
 }
 
 func TestWorkspaceSearchStreamsOnlyIndexedAuthorizedFiles(t *testing.T) {
-	core := newWorkspaceFileTestEngine(t)
+	core := &Files{config: t.TempDir()}
+	var state contracts.Snapshot
 	dir := t.TempDir()
 	project := contracts.Project{ID: "p", Path: filepath.Join(dir, "workspace")}
 	if err := os.Mkdir(project.Path, 0700); err != nil {
@@ -172,14 +171,14 @@ func TestWorkspaceSearchStreamsOnlyIndexedAuthorizedFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	protected := filepath.Join(core.storage.ConfigDirectory(), "connection.json")
+	protected := filepath.Join(core.config, "connection.json")
 	if err := os.WriteFile(protected, []byte("needle protected"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Link(protected, filepath.Join(project.Path, "alias.txt")); err != nil {
 		t.Fatal(err)
 	}
-	files, err := collectProjectFiles(t.Context(), project)
+	files, err := Scan(t.Context(), project)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,29 +193,30 @@ func TestWorkspaceSearchStreamsOnlyIndexedAuthorizedFiles(t *testing.T) {
 		contracts.File{ProjectID: project.ID, ID: "escape", Path: "../outside.txt", Kind: "file"},
 		contracts.File{ProjectID: other.ID, ID: "other", Path: "outside.txt", Kind: "file"},
 	)
-	core.state = contracts.Snapshot{Revision: 17, Projects: []contracts.Project{project, other}, Files: files}
+	state = contracts.Snapshot{Revision: 17, Projects: []contracts.Project{project, other}, Files: files}
 	t.Setenv("PATH", "")
 	t.Setenv("RIPGREP_CONFIG_PATH", filepath.Join(dir, "outside.txt"))
 	request := contracts.WorkspaceSearchRequest{ProjectID: "p", Query: "needle", MatchesPerFile: 1}
-	got, err := core.SearchWorkspace(t.Context(), request)
+	got, err := searchFiles(t.Context(), core, &state, request)
 	if err != nil || got.Revision != 17 || len(got.Content) != 2 || got.Content[0].Path != "one.txt" || got.Content[1].Path != "two.txt" || got.Content[1].Line != 2 || got.Content[1].Text != "NEEDLE:second" {
 		t.Fatalf("authorized results=%+v error=%v", got, err)
 	}
 	request.IncludeHidden = true
 	request.MatchesPerFile = 0
-	got, err = core.SearchWorkspace(t.Context(), request)
+	got, err = searchFiles(t.Context(), core, &state, request)
 	if err != nil || len(got.Content) != 4 || got.Content[0].Path != ".private/hide" || got.Content[3].Line != 3 {
 		t.Fatalf("hidden results=%+v error=%v", got, err)
 	}
 	request.ProjectID = "other"
-	got, err = core.SearchWorkspace(t.Context(), request)
+	got, err = searchFiles(t.Context(), core, &state, request)
 	if err != nil || len(got.Content) != 1 || got.Content[0].FileID != "other" {
 		t.Fatalf("cross-project results=%+v error=%v", got, err)
 	}
 }
 
 func TestWorkspaceSearchReportsOriginalUTF8OffsetsAndMatchesLiteralText(t *testing.T) {
-	core := newWorkspaceFileTestEngine(t)
+	core := &Files{config: t.TempDir()}
+	var state contracts.Snapshot
 	p := contracts.Project{ID: "p", Path: t.TempDir()}
 	files := []contracts.File{{ID: "a", ProjectID: "p", Path: "a.txt"}, {ID: "b", ProjectID: "p", Path: "b.txt"}}
 	for name, text := range map[string]string{"a.txt": "no match\r\n前言K尾", "b.txt": "first\n\n中.* -e:literal\nKk"} {
@@ -224,7 +224,7 @@ func TestWorkspaceSearchReportsOriginalUTF8OffsetsAndMatchesLiteralText(t *testi
 			t.Fatal(err)
 		}
 	}
-	core.state = contracts.Snapshot{Projects: []contracts.Project{p}, Files: files}
+	state = contracts.Snapshot{Projects: []contracts.Project{p}, Files: files}
 	for _, tc := range []struct {
 		query, path             string
 		line, start, end, count int
@@ -236,7 +236,7 @@ func TestWorkspaceSearchReportsOriginalUTF8OffsetsAndMatchesLiteralText(t *testi
 		{"-e:literal", "b.txt", 3, 6, 16, 1},
 		{"中.*", "b.txt", 3, 0, 5, 1},
 	} {
-		got, err := core.SearchWorkspace(t.Context(), contracts.WorkspaceSearchRequest{ProjectID: "p", Query: tc.query})
+		got, err := searchFiles(t.Context(), core, &state, contracts.WorkspaceSearchRequest{ProjectID: "p", Query: tc.query})
 		if err != nil || len(got.Content) != tc.count {
 			t.Fatalf("%q: %+v %v", tc.query, got, err)
 		}
@@ -246,7 +246,7 @@ func TestWorkspaceSearchReportsOriginalUTF8OffsetsAndMatchesLiteralText(t *testi
 		}
 	}
 	for _, q := range []string{"尾\nfirst", "no\x00match", "missing"} {
-		got, err := core.SearchWorkspace(t.Context(), contracts.WorkspaceSearchRequest{ProjectID: "p", Query: q})
+		got, err := searchFiles(t.Context(), core, &state, contracts.WorkspaceSearchRequest{ProjectID: "p", Query: q})
 		if err != nil || len(got.Content) != 0 {
 			t.Fatalf("%q: %+v %v", q, got, err)
 		}
@@ -254,49 +254,51 @@ func TestWorkspaceSearchReportsOriginalUTF8OffsetsAndMatchesLiteralText(t *testi
 }
 
 func TestWorkspaceSearchPreservesFileBoundariesAndReadLimits(t *testing.T) {
-	core := newWorkspaceFileTestEngine(t)
+	core := &Files{config: t.TempDir()}
+	var state contracts.Snapshot
 	p := contracts.Project{ID: "p", Path: t.TempDir()}
-	core.state.Projects = []contracts.Project{p}
+	state.Projects = []contracts.Project{p}
 	const name = "big.txt"
 	line := "hit" + strings.Repeat("a", workspaceSearchFileBytes-3)
 	if err := os.WriteFile(filepath.Join(p.Path, name), []byte(line+"invisible"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	core.state.Files = []contracts.File{{ID: "large", ProjectID: p.ID, Path: name}}
+	state.Files = []contracts.File{{ID: "large", ProjectID: p.ID, Path: name}}
 	req := contracts.WorkspaceSearchRequest{Query: "hit"}
-	got, err := core.SearchWorkspace(t.Context(), req)
+	got, err := searchFiles(t.Context(), core, &state, req)
 	if err != nil || !got.Truncated || len(got.Content) != 1 || got.Content[0].Text != line {
 		t.Fatalf("large line: %v, matches=%d, truncated=%v", err, len(got.Content), got.Truncated)
 	}
 	req.Query = "invisible"
-	if got, err := core.SearchWorkspace(t.Context(), req); err != nil || len(got.Content) != 0 || !got.Truncated {
+	if got, err := searchFiles(t.Context(), core, &state, req); err != nil || len(got.Content) != 0 || !got.Truncated {
 		t.Fatalf("per-file byte limit: %v, matches=%d, truncated=%v", err, len(got.Content), got.Truncated)
 	}
 	req.Query = "hit"
-	if got, err := core.searchWorkspace(t.Context(), req, 3, workspaceSearchTimeout); err != nil || len(got.Content) != 1 || got.Content[0].Text != "hit" || !got.Truncated {
+	if got, err := searchBudget(t.Context(), core, &state, req, 3, workspaceSearchTimeout); err != nil || len(got.Content) != 1 || got.Content[0].Text != "hit" || !got.Truncated {
 		t.Fatalf("total byte limit: %v, matches=%d, truncated=%v", err, len(got.Content), got.Truncated)
 	}
 	req.Query = "invisible"
 	ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond)
 	defer cancel()
-	if _, err := core.SearchWorkspace(ctx, req); err != context.DeadlineExceeded {
+	if _, err := searchFiles(ctx, core, &state, req); err != context.DeadlineExceeded {
 		t.Fatalf("caller deadline lost: %v", err)
 	}
 }
 
 func TestWorkspaceSearchKeepsNamesWhenContentBudgetOrDeadlineIsReached(t *testing.T) {
-	core := newWorkspaceFileTestEngine(t)
+	core := &Files{config: t.TempDir()}
+	var state contracts.Snapshot
 	p := contracts.Project{ID: "p", Path: t.TempDir()}
 	for _, name := range []string{"hit-1", "hit-2"} {
 		if err := os.WriteFile(filepath.Join(p.Path, name), []byte(strings.Repeat("hit\n", 2000)), 0600); err != nil {
 			t.Fatal(err)
 		}
-		core.state.Files = append(core.state.Files, contracts.File{ID: name, ProjectID: p.ID, Name: name, Path: name, Kind: "file"})
+		state.Files = append(state.Files, contracts.File{ID: name, ProjectID: p.ID, Name: name, Path: name, Kind: "file"})
 	}
-	core.state.Projects = []contracts.Project{p}
+	state.Projects = []contracts.Project{p}
 	req := contracts.WorkspaceSearchRequest{Query: "hit", ContentLimit: 1}
 	for _, duration := range []time.Duration{0, workspaceSearchTimeout} {
-		got, err := core.searchWorkspace(t.Context(), req, workspaceSearchBytes, duration)
+		got, err := searchBudget(t.Context(), core, &state, req, workspaceSearchBytes, duration)
 		want := 0
 		if duration > 0 {
 			want = 1
@@ -307,7 +309,7 @@ func TestWorkspaceSearchKeepsNamesWhenContentBudgetOrDeadlineIsReached(t *testin
 	}
 	req.FileLimit = 1
 	req.NamesOnly = true
-	got, err := core.searchWorkspace(t.Context(), req, 0, 0)
+	got, err := searchBudget(t.Context(), core, &state, req, 0, 0)
 	if err != nil || len(got.Files) != 1 || len(got.Content) != 0 || !got.Truncated {
 		t.Fatalf("names=%+v %v", got, err)
 	}

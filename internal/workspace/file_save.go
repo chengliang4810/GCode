@@ -1,4 +1,4 @@
-package engine
+package workspace
 
 import (
 	"bytes"
@@ -27,116 +27,106 @@ func readEditorFile(file io.Reader, size int64) ([]byte, error) {
 	return data, err
 }
 
-// fileSaveIO carries the path guard and per-operation test seams.
-type fileSaveIO struct {
-	checkPath    func(*os.Root, string) error
-	createStage  func(*os.Root) (string, fileSaveStage, error)
-	beforeCommit func() error
+// Pin the parent while staging. A rename of a parent directory must not
+// redirect either the replacement or cleanup to another directory.
+type pendingSave struct {
+	files                  *Files
+	root, parent           *os.Root
+	parentPath, name, temp string
+	directory, original    os.FileInfo
+	current                []byte
 }
 
-type fileSaveStage interface {
-	io.Writer
-	Chmod(os.FileMode) error
-	Sync() error
-	Close() error
+func (e *Files) saveEditorFile(root *os.Root, path string, data []byte, version uint64) (err error) {
+	save, err := e.stageSave(root, path, data, version)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, save.close()) }()
+	return save.commit()
 }
 
-// saveEditorFile never opens the destination with truncation. Parent symlinks
-// are allowed only within root; the opened parent pins staging and replacement
-// to the same directory even if an ancestor is renamed. Final symlinks and
-// multiple hard links are rejected, rather than silently breaking link semantics.
-// The final check and Rename are separate operations, NOT cross-process CAS.
-// Permission bits are preserved, not owner, ACLs or extended attributes.
-// File data is synced before commit; directory crash durability is not promised.
-// Rename atomicity is guaranteed by Unix, not by Go on non-Unix platforms.
-func saveEditorFile(root *os.Root, path string, data []byte, version uint64, operations fileSaveIO) (err error) {
+func (e *Files) stageSave(root *os.Root, path string, data []byte, version uint64) (*pendingSave, error) {
 	if len(data) > editorFileLimit {
-		return errEditorFileTooLarge
+		return nil, errEditorFileTooLarge
 	}
 	if !filepath.IsLocal(path) || (runtime.GOOS == "windows" && strings.Contains(path, ":")) {
-		return errors.New("file path must stay within the project")
+		return nil, errors.New("file path must stay within the project")
 	}
 	for _, component := range strings.Split(path, string(filepath.Separator)) {
 		if component == ".." {
-			return errors.New("file path must not contain parent traversal")
+			return nil, errors.New("file path must not contain parent traversal")
 		}
 	}
 	parentPath, name := filepath.Dir(path), filepath.Base(path)
 	if name == "." || name == ".." || strings.HasSuffix(path, string(filepath.Separator)) {
-		return errors.New("file path must name a regular file")
+		return nil, errors.New("file path must name a regular file")
 	}
 	parent, err := root.OpenRoot(parentPath)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer parent.Close()
-	parentInfo, err := parent.Stat(".")
+
+	save := &pendingSave{files: e, root: root, parent: parent, parentPath: parentPath, name: name}
+	if err := save.write(data, version); err != nil {
+		return nil, errors.Join(err, save.close())
+	}
+	return save, nil
+}
+
+func (s *pendingSave) write(data []byte, version uint64) error {
+	var err error
+	s.directory, err = s.parent.Stat(".")
 	if err != nil {
 		return err
 	}
-	if operations.checkPath != nil {
-		if err := operations.checkPath(parent, name); err != nil {
-			return err
-		}
-	}
-	original, current, err := readFileSaveSource(parent, name)
+	s.original, s.current, err = s.files.readFileSaveSource(s.parent, s.name)
 	if err != nil {
 		return err
 	}
-	if fileVersion(current) != version {
+	if Version(s.current) != version {
 		return errFileSaveConflict
 	}
-	create := operations.createStage
-	if create == nil {
-		create = createFileSaveStage
-	}
-	temp, stage, err := create(parent)
+	name, stage, err := createFileSaveStage(s.parent)
 	if err != nil {
 		return err
 	}
-	defer func() {
-		if temp != "" {
-			err = errors.Join(err, parent.Remove(temp))
-		}
-	}()
-	mode := original.Mode() & (os.ModePerm | os.ModeSetuid | os.ModeSetgid | os.ModeSticky)
-	if err := writeFileSaveStage(stage, data, mode); err != nil {
-		return err
-	}
-	if operations.beforeCommit != nil {
-		if err := operations.beforeCommit(); err != nil {
-			return err
-		}
-	}
-	// Detect ancestor replacement/retargeting as well as leaf changes. All
-	// subsequent leaf operations still use the pinned parent, never its name.
-	visibleParent, err := root.Stat(parentPath)
+	s.temp = name
+	mode := s.original.Mode() & (os.ModePerm | os.ModeSetuid | os.ModeSetgid | os.ModeSticky)
+	return writeFileSaveStage(stage, data, mode)
+}
+
+func (s *pendingSave) commit() error {
+	dir, err := s.root.Stat(s.parentPath)
 	if err != nil {
 		return err
 	}
-	if !os.SameFile(parentInfo, visibleParent) {
+	if !os.SameFile(s.directory, dir) {
 		return errFileSaveConflict
 	}
-	if operations.checkPath != nil {
-		if err := operations.checkPath(parent, name); err != nil {
-			return err
-		}
-	}
-	latest, latestData, err := readFileSaveSource(parent, name)
+	latest, data, err := s.files.readFileSaveSource(s.parent, s.name)
 	if err != nil {
 		return err
 	}
-	if !sameFileSaveState(original, latest) || !bytes.Equal(current, latestData) {
+	if !sameFileSaveState(s.original, latest) || !bytes.Equal(s.current, data) {
 		return errFileSaveConflict
 	}
-	if err := parent.Rename(temp, name); err != nil {
+	if err := s.parent.Rename(s.temp, s.name); err != nil {
 		return err
 	}
-	temp = ""
+	s.temp = ""
 	return nil
 }
 
-func createFileSaveStage(parent *os.Root) (string, fileSaveStage, error) {
+func (s *pendingSave) close() error {
+	var err error
+	if s.temp != "" {
+		err = s.parent.Remove(s.temp)
+	}
+	return errors.Join(err, s.parent.Close())
+}
+
+func createFileSaveStage(parent *os.Root) (string, *os.File, error) {
 	for {
 		name := ".file-save-" + rand.Text() + ".tmp"
 		file, err := parent.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
@@ -150,7 +140,7 @@ func createFileSaveStage(parent *os.Root) (string, fileSaveStage, error) {
 	}
 }
 
-func writeFileSaveStage(stage fileSaveStage, data []byte, mode os.FileMode) error {
+func writeFileSaveStage(stage *os.File, data []byte, mode os.FileMode) error {
 	n, err := stage.Write(data)
 	if err == nil && n != len(data) {
 		err = io.ErrShortWrite
@@ -169,7 +159,10 @@ func sameFileSaveState(a, b os.FileInfo) bool {
 	return os.SameFile(a, b) && a.Mode() == b.Mode() && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
 }
 
-func readFileSaveSource(parent *os.Root, name string) (os.FileInfo, []byte, error) {
+func (e *Files) readFileSaveSource(parent *os.Root, name string) (os.FileInfo, []byte, error) {
+	if err := e.checkWorkspaceMutation(parent, name); err != nil {
+		return nil, nil, err
+	}
 	before, err := parent.Lstat(name)
 	if err != nil {
 		return nil, nil, err

@@ -1,4 +1,4 @@
-package engine
+package workspace
 
 import (
 	"errors"
@@ -12,8 +12,8 @@ import (
 
 func TestWorkspaceCommandsProtectCredentialPaths(t *testing.T) {
 	t.Parallel()
-	core := newWorkspaceFileTestEngine(t)
-	project := contracts.Project{ID: "p", Path: core.storage.ConfigDirectory()}
+	core := &Files{config: t.TempDir()}
+	project := contracts.Project{ID: "p", Path: core.config}
 	root, err := os.OpenRoot(project.Path)
 	if err != nil {
 		t.Fatal(err)
@@ -33,7 +33,7 @@ func TestWorkspaceCommandsProtectCredentialPaths(t *testing.T) {
 		name, source string
 		command      contracts.ChangeFile
 	}{
-		{"save", "connection.json", contracts.ChangeFile{Action: contracts.FileSave, Text: "changed", Version: fileVersion([]byte(fixture))}},
+		{"save", "connection.json", contracts.ChangeFile{Action: contracts.FileSave, Text: "changed", Version: Version([]byte(fixture))}},
 		{"rename", "connection.json", contracts.ChangeFile{Action: contracts.FileRename, Name: "renamed.txt"}},
 		{"delete", "connection.json", contracts.ChangeFile{Action: contracts.FileDelete}},
 		{"reserved destination", "notes.txt", contracts.ChangeFile{Action: contracts.FileRename, Name: "pairing-code"}},
@@ -42,8 +42,8 @@ func TestWorkspaceCommandsProtectCredentialPaths(t *testing.T) {
 		{"protected parent", "deployment", contracts.ChangeFile{Action: contracts.FileRename, Name: "renamed"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := core.executeFileCommand(tc.command, project, contracts.File{Path: tc.source}, tc.source != "")
-			if !errors.Is(err, errWorkspaceCredentialMutation) {
+			_, err := core.Change(tc.command, project, contracts.File{Path: tc.source}, tc.source != "")
+			if !errors.Is(err, ErrCredentialMutation) {
 				t.Fatalf("workspace mutation = %v, want credential policy rejection", err)
 			}
 		})
@@ -52,7 +52,7 @@ func TestWorkspaceCommandsProtectCredentialPaths(t *testing.T) {
 		if err := root.Link("connection.json", "credential-alias.txt"); err != nil {
 			t.Skipf("hard links unavailable: %v", err)
 		}
-		if err := core.checkWorkspaceMutation(root, "credential-alias.txt"); !errors.Is(err, errWorkspaceCredentialMutation) {
+		if err := core.checkWorkspaceMutation(root, "credential-alias.txt"); !errors.Is(err, ErrCredentialMutation) {
 			t.Fatalf("credential alias mutation = %v", err)
 		}
 	})
@@ -68,7 +68,7 @@ func TestWorkspaceCommandsProtectCredentialPaths(t *testing.T) {
 		if command.Action == contracts.FileDelete {
 			file.Path = "final.txt"
 		}
-		if _, err := core.executeFileCommand(command, project, file, command.Action != contracts.FileCreate); err != nil {
+		if _, err := core.Change(command, project, file, command.Action != contracts.FileCreate); err != nil {
 			t.Fatalf("ordinary %d: %v", command.Action, err)
 		}
 	}

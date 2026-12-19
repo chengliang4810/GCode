@@ -2,6 +2,9 @@ package engine
 
 import (
 	"errors"
+	"gcode/internal/workspace"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -13,9 +16,15 @@ func TestFileIOAllowsPriorSnapshotsAndSerializesMutations(t *testing.T) {
 		t.Run(map[bool]string{false: "success", true: "failure"}[fail], func(t *testing.T) {
 			core := openStorageTestCore(t, t.TempDir())
 			defer core.Close()
+			dir := t.TempDir()
+			if !fail {
+				if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("after"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
 			core.mu.Lock()
-			core.state.Projects = []contracts.Project{{ID: "project"}}
-			core.state.Files = []contracts.File{{ID: "file", ProjectID: "project", Content: "before"}}
+			core.state.Projects = []contracts.Project{{ID: "project", Path: dir}}
+			core.state.Files = []contracts.File{{ID: "file", ProjectID: "project", Content: "before", Path: "notes.txt", Name: "notes.txt"}}
 			core.mu.Unlock()
 			started, release := make(chan struct{}), make(chan struct{})
 			defer func() {
@@ -26,19 +35,21 @@ func TestFileIOAllowsPriorSnapshotsAndSerializesMutations(t *testing.T) {
 				}
 			}()
 			done := make(chan error, 1)
-			injected := errors.New("read failed")
 			go func() {
 				core.mu.Lock()
 				defer core.mu.Unlock()
-				done <- core.fileCommandWithIOLocked(contracts.ChangeFile{Action: contracts.FileOpen, ID: "file"}, func(_ contracts.ChangeFile, _ contracts.Project, file contracts.File, exists bool) (fileCommandResult, error) {
+				var result workspace.ChangeResult
+				err := core.withStateUnlocked(true, func() error {
 					close(started)
 					<-release
-					if fail {
-						return fileCommandResult{}, injected
-					}
-					file.Content = "after"
-					return fileCommandResult{file: file, updated: exists}, nil
+					var err error
+					result, err = core.Files.Change(contracts.ChangeFile{Action: contracts.FileOpen, ID: "file"}, core.state.Projects[0], core.state.Files[0], true)
+					return err
 				})
+				if err == nil && result.Updated {
+					core.state.Files[0] = result.File
+				}
+				done <- err
 			}()
 			select {
 			case <-started:
@@ -61,7 +72,7 @@ func TestFileIOAllowsPriorSnapshotsAndSerializesMutations(t *testing.T) {
 			}
 			close(release)
 			err := <-done
-			if (fail && !errors.Is(err, injected)) || (!fail && err != nil) {
+			if (fail && !errors.Is(err, os.ErrNotExist)) || (!fail && err != nil) {
 				t.Fatalf("operation: %v", err)
 			}
 			core.mu.Lock()

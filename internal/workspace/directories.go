@@ -1,9 +1,10 @@
-package engine
+package workspace
 
 import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,18 +12,14 @@ import (
 	"gcode/internal/contracts"
 )
 
-func (e *Engine) ListDirectories(ctx context.Context, request contracts.DirectoryRequest) (contracts.DirectoryListing, error) {
-	return hostDirectoryBrowser.listDirectories(ctx, request)
-}
-
-func (b *directoryBrowser) listDirectories(ctx context.Context, request contracts.DirectoryRequest) (contracts.DirectoryListing, error) {
-	return runDirectoryQuery(ctx, b, request.DeviceID, func(ctx context.Context) (contracts.DirectoryListing, error) {
-		return b.readDirectories(ctx, request.Path)
+func (e *Files) ListDirectories(ctx context.Context, request contracts.DirectoryRequest) (contracts.DirectoryListing, error) {
+	return runDirectoryQuery(ctx, &hostDirectoryBrowser, request.DeviceID, func(ctx context.Context) (contracts.DirectoryListing, error) {
+		return readDirectories(ctx, request.Path, contracts.DirectoryScanLimit)
 	})
 }
 
-func (b *directoryBrowser) readDirectories(ctx context.Context, path string) (contracts.DirectoryListing, error) {
-	home, err := b.home()
+func readDirectories(ctx context.Context, path string, limit int) (contracts.DirectoryListing, error) {
+	home, err := os.UserHomeDir()
 	if err != nil {
 		return contracts.DirectoryListing{}, err
 	}
@@ -32,24 +29,24 @@ func (b *directoryBrowser) readDirectories(ctx context.Context, path string) (co
 	if path == "" || path == "~" {
 		path = home
 	}
-	path, err = b.abs(path)
+	path, err = filepath.Abs(path)
 	if err != nil {
 		return contracts.DirectoryListing{}, err
 	}
 	if err := ctx.Err(); err != nil {
 		return contracts.DirectoryListing{}, err
 	}
-	dir, err := b.open(path)
+	dir, err := os.Open(path)
 	if err != nil {
 		return contracts.DirectoryListing{}, err
 	}
 	defer dir.Close()
 	result := contracts.DirectoryListing{DeviceID: "local", Path: filepath.ToSlash(path), Parent: filepath.ToSlash(filepath.Dir(path)), Home: filepath.ToSlash(home)}
-	for scanned := 0; scanned < contracts.DirectoryScanLimit; {
+	for scanned := 0; scanned < limit; {
 		if err := ctx.Err(); err != nil {
 			return contracts.DirectoryListing{}, err
 		}
-		entries, readErr := dir.ReadDir(min(directoryReadBatch, contracts.DirectoryScanLimit-scanned))
+		entries, readErr := dir.ReadDir(min(directoryReadBatch, limit-scanned))
 		for _, entry := range entries {
 			if err := ctx.Err(); err != nil {
 				return contracts.DirectoryListing{}, err
@@ -72,7 +69,7 @@ func (b *directoryBrowser) readDirectories(ctx context.Context, path string) (co
 		}
 		// Do not read another batch just to prove EOF at the scan boundary.
 		// Truncated conservatively means completeness is not guaranteed.
-		if scanned == contracts.DirectoryScanLimit {
+		if scanned == limit {
 			result.Truncated = true
 		}
 	}

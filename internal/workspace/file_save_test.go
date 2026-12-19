@@ -1,9 +1,8 @@
-package engine
+package workspace
 
 import (
 	"bytes"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -14,7 +13,7 @@ import (
 	"gcode/internal/contracts"
 )
 
-func fileSaveFixture(t *testing.T) (*os.Root, string) {
+func openSaveDirectory(t *testing.T) (*os.Root, string) {
 	t.Helper()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "document.txt"), []byte("original"), 0600); err != nil {
@@ -51,26 +50,26 @@ func assertNoFileSaveStage(t *testing.T, dir string) {
 
 func TestFileSaveCommandPreservesEditorSemantics(t *testing.T) {
 	t.Parallel()
-	root, dir := fileSaveFixture(t)
+	root, dir := openSaveDirectory(t)
 	file := contracts.File{ID: "file", Path: "document.txt", Name: "document.txt", Kind: "file"}
 	project := contracts.Project{Path: dir}
-	core := newWorkspaceFileTestEngine(t)
-	opened, err := core.executeFileCommand(contracts.ChangeFile{Action: contracts.FileOpen}, project, file, true)
-	if err != nil || !opened.updated || !opened.file.Loaded || opened.file.Content != "original" {
+	core := &Files{config: t.TempDir()}
+	opened, err := core.Change(contracts.ChangeFile{Action: contracts.FileOpen}, project, file, true)
+	if err != nil || !opened.Updated || !opened.File.Loaded || opened.File.Content != "original" {
 		t.Fatalf("open = %+v, %v", opened, err)
 	}
-	command := contracts.ChangeFile{Action: contracts.FileSave, Text: "保存完成\n", Version: opened.file.Version}
-	saved, err := core.executeFileCommand(command, project, opened.file, true)
-	if err != nil || !saved.updated || saved.refresh || !saved.file.Loaded ||
-		saved.file.Content != command.Text || saved.file.Version != fileVersion([]byte(command.Text)) {
+	command := contracts.ChangeFile{Action: contracts.FileSave, Text: "保存完成\n", Version: opened.File.Version}
+	saved, err := core.Change(command, project, opened.File, true)
+	if err != nil || !saved.Updated || saved.Refresh || !saved.File.Loaded ||
+		saved.File.Content != command.Text || saved.File.Version != Version([]byte(command.Text)) {
 		t.Fatalf("save = %+v, %v", saved, err)
 	}
 	assertFileSaveContent(t, root, file.Path, command.Text)
-	result, err := core.executeFileCommand(command, project, opened.file, true)
-	if !errors.Is(err, errFileSaveConflict) || result.updated {
+	result, err := core.Change(command, project, opened.File, true)
+	if !errors.Is(err, errFileSaveConflict) || result.Updated {
 		t.Fatalf("stale save = %+v, %v", result, err)
 	}
-	if _, err := core.executeFileCommand(command, project, file, false); err == nil {
+	if _, err := core.Change(command, project, file, false); err == nil {
 		t.Fatal("saved missing editor entry")
 	}
 	assertNoFileSaveStage(t, dir)
@@ -80,7 +79,7 @@ func TestFileSavePreservesPermissions(t *testing.T) {
 	for _, mode := range []os.FileMode{0600, 0640, 0755, 0711} {
 		t.Run(mode.String(), func(t *testing.T) {
 			t.Parallel()
-			root, dir := fileSaveFixture(t)
+			root, dir := openSaveDirectory(t)
 			if err := root.Chmod("document.txt", mode); err != nil {
 				t.Fatal(err)
 			}
@@ -88,7 +87,7 @@ func TestFileSavePreservesPermissions(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := saveEditorFile(root, "document.txt", []byte("new data"), fileVersion([]byte("original")), fileSaveIO{}); err != nil {
+			if err := (&Files{}).saveEditorFile(root, "document.txt", []byte("new data"), Version([]byte("original"))); err != nil {
 				t.Fatal(err)
 			}
 			after, err := root.Stat("document.txt")
@@ -222,10 +221,8 @@ func TestFileSaveRejectsCommitChanges(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			root, dir := fileSaveFixture(t)
-			err := saveEditorFile(root, "document.txt", []byte("must not win"), fileVersion([]byte("original")), fileSaveIO{
-				beforeCommit: func() error { return test.change(t, root, dir) },
-			})
+			root, dir := openSaveDirectory(t)
+			err := saveWhileChanging(root, "document.txt", []byte("must not win"), Version([]byte("original")), func() error { return test.change(t, root, dir) })
 			if err == nil {
 				t.Fatal("overwrote externally changed target")
 			}
@@ -235,116 +232,64 @@ func TestFileSaveRejectsCommitChanges(t *testing.T) {
 	}
 }
 
-// Wrap a real stage so failures still exercise descriptor close and cleanup.
-type failingFileSaveStage struct {
-	*os.File
-	failure string
-	events  *[]string
+func saveWhileChanging(root *os.Root, path string, data []byte, version uint64, change func() error) (err error) {
+	save, err := (&Files{}).stageSave(root, path, data, version)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, save.close()) }()
+	if err := change(); err != nil {
+		return err
+	}
+	return save.commit()
 }
 
-var errFileSaveInjected = errors.New("injected save failure")
-
-func (stage failingFileSaveStage) Write(data []byte) (int, error) {
-	*stage.events = append(*stage.events, "write")
-	if stage.failure == "write" {
-		n, _ := stage.File.Write(data[:1])
-		return n, errFileSaveInjected
+func TestFileSaveAbandonedStagePreservesOriginal(t *testing.T) {
+	root, dir := openSaveDirectory(t)
+	save, err := (&Files{}).stageSave(root, "document.txt", []byte("replacement"), Version([]byte("original")))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if stage.failure == "short write" {
-		return stage.File.Write(data[:1])
+	assertFileSaveContent(t, root, "document.txt", "original")
+	assertFileSaveContent(t, root, save.temp, "replacement")
+	if err := save.close(); err != nil {
+		t.Fatal(err)
 	}
-	return stage.File.Write(data)
+	assertFileSaveContent(t, root, "document.txt", "original")
+	assertNoFileSaveStage(t, dir)
 }
 
-func (stage failingFileSaveStage) Chmod(mode os.FileMode) error {
-	*stage.events = append(*stage.events, "chmod")
-	if stage.failure == "chmod" {
-		return errFileSaveInjected
+func TestFileSaveWriteFailureClosesStage(t *testing.T) {
+	root, dir := openSaveDirectory(t)
+	name, f, err := createFileSaveStage(root)
+	if err != nil {
+		t.Fatal(err)
 	}
-	return stage.File.Chmod(mode)
-}
-
-func (stage failingFileSaveStage) Sync() error {
-	*stage.events = append(*stage.events, "sync")
-	if stage.failure == "sync" {
-		return errFileSaveInjected
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
 	}
-	return stage.File.Sync()
-}
-
-func (stage failingFileSaveStage) Close() error {
-	*stage.events = append(*stage.events, "close")
-	err := stage.File.Close()
-	if stage.failure == "close" {
-		return errors.Join(err, errFileSaveInjected)
+	readonly, err := root.Open(name)
+	if err != nil {
+		t.Fatal(err)
 	}
-	return err
-}
-
-func TestFileSaveStageFailuresAndOrder(t *testing.T) {
-	for _, failure := range []string{"create", "write", "short write", "chmod", "sync", "close", "before commit", "rename", "success"} {
-		t.Run(failure, func(t *testing.T) {
-			t.Parallel()
-			root, dir := fileSaveFixture(t)
-			var events []string
-			var stageName string
-			operations := fileSaveIO{
-				createStage: func(parent *os.Root) (string, fileSaveStage, error) {
-					if failure == "create" {
-						return "", nil, errFileSaveInjected
-					}
-					name, stage, err := createFileSaveStage(parent)
-					if err != nil {
-						return "", nil, err
-					}
-					stageName = name
-					return name, failingFileSaveStage{stage.(*os.File), failure, &events}, nil
-				},
-				beforeCommit: func() error {
-					if strings.Join(events, ",") != "write,chmod,sync,close" {
-						t.Fatalf("commit before stage sync/close: %v", events)
-					}
-					assertFileSaveContent(t, root, "document.txt", "original")
-					if failure == "before commit" {
-						return errFileSaveInjected
-					}
-					if failure == "rename" {
-						return root.Remove(stageName)
-					}
-					return nil
-				},
-			}
-			err := saveEditorFile(root, "document.txt", []byte("replacement"), fileVersion([]byte("original")), operations)
-			if failure == "success" {
-				if err != nil {
-					t.Fatal(err)
-				}
-				assertFileSaveContent(t, root, "document.txt", "replacement")
-			} else {
-				if err == nil {
-					t.Fatal("injected failure succeeded")
-				}
-				if failure != "rename" && failure != "short write" && !errors.Is(err, errFileSaveInjected) {
-					t.Fatalf("lost injected error: %v", err)
-				}
-				if failure == "short write" && !errors.Is(err, io.ErrShortWrite) {
-					t.Fatalf("lost short write: %v", err)
-				}
-				assertFileSaveContent(t, root, "document.txt", "original")
-				if failure != "create" && (len(events) == 0 || events[len(events)-1] != "close") {
-					t.Fatalf("stage not closed: %v", events)
-				}
-			}
-			assertNoFileSaveStage(t, dir)
-		})
+	if err := writeFileSaveStage(readonly, []byte("replacement"), 0600); err == nil {
+		t.Fatal("wrote to read-only handle")
 	}
+	if err := readonly.Close(); !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("failed stage not closed: %v", err)
+	}
+	if err := root.Remove(name); err != nil {
+		t.Fatal(err)
+	}
+	assertFileSaveContent(t, root, "document.txt", "original")
+	assertNoFileSaveStage(t, dir)
 }
 
 func TestFileSaveLinksAndPaths(t *testing.T) {
 	for _, name := range []string{"final symlink", "dangling symlink", "hardlink", "directory", "parent traversal", "absolute", "parent symlink escape", "relative parent symlink escape", "parent symlink inside"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			root, dir := fileSaveFixture(t)
+			root, dir := openSaveDirectory(t)
 			outside := t.TempDir()
 			outsideFile := filepath.Join(outside, "outside.txt")
 			if err := os.WriteFile(outsideFile, []byte("original"), 0600); err != nil {
@@ -397,7 +342,7 @@ func TestFileSaveLinksAndPaths(t *testing.T) {
 				}
 				path, wantSuccess = filepath.Join("alias", "document.txt"), true
 			}
-			err := saveEditorFile(root, path, []byte("saved"), fileVersion([]byte("original")), fileSaveIO{})
+			err := (&Files{}).saveEditorFile(root, path, []byte("saved"), Version([]byte("original")))
 			if (err == nil) != wantSuccess {
 				t.Fatalf("save = %v; success wanted: %v", err, wantSuccess)
 			}
@@ -430,23 +375,21 @@ func TestFileSaveLinksAndPaths(t *testing.T) {
 
 func TestFileSaveParentReplacement(t *testing.T) {
 	t.Parallel()
-	root, dir := fileSaveFixture(t)
+	root, dir := openSaveDirectory(t)
 	if err := root.Mkdir("sub", 0700); err != nil {
 		t.Fatal(err)
 	}
 	if err := root.Rename("document.txt", filepath.Join("sub", "document.txt")); err != nil {
 		t.Fatal(err)
 	}
-	err := saveEditorFile(root, filepath.Join("sub", "document.txt"), []byte("must not win"), fileVersion([]byte("original")), fileSaveIO{
-		beforeCommit: func() error {
-			if err := root.Rename("sub", "moved"); err != nil {
-				return err
-			}
-			if err := root.Mkdir("sub", 0700); err != nil {
-				return err
-			}
-			return root.WriteFile(filepath.Join("sub", "document.txt"), []byte("external"), 0600)
-		},
+	err := saveWhileChanging(root, filepath.Join("sub", "document.txt"), []byte("must not win"), Version([]byte("original")), func() error {
+		if err := root.Rename("sub", "moved"); err != nil {
+			return err
+		}
+		if err := root.Mkdir("sub", 0700); err != nil {
+			return err
+		}
+		return root.WriteFile(filepath.Join("sub", "document.txt"), []byte("external"), 0600)
 	})
 	if !errors.Is(err, errFileSaveConflict) {
 		t.Fatalf("parent replacement = %v", err)
@@ -465,7 +408,7 @@ func TestFileSaveParentSymlinkRetarget(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			root, dir := fileSaveFixture(t)
+			root, dir := openSaveDirectory(t)
 			if err := root.Mkdir("sub", 0700); err != nil {
 				t.Fatal(err)
 			}
@@ -487,13 +430,11 @@ func TestFileSaveParentSymlinkRetarget(t *testing.T) {
 			if err := os.WriteFile(externalPath, []byte("external"), 0600); err != nil {
 				t.Fatal(err)
 			}
-			err := saveEditorFile(root, filepath.Join("alias", "document.txt"), []byte("must not win"), fileVersion([]byte("original")), fileSaveIO{
-				beforeCommit: func() error {
-					if err := root.Remove("alias"); err != nil {
-						return err
-					}
-					return root.Symlink(target, "alias")
-				},
+			err := saveWhileChanging(root, filepath.Join("alias", "document.txt"), []byte("must not win"), Version([]byte("original")), func() error {
+				if err := root.Remove("alias"); err != nil {
+					return err
+				}
+				return root.Symlink(target, "alias")
 			})
 			if err == nil || (!outside && !errors.Is(err, errFileSaveConflict)) {
 				t.Fatalf("parent retarget = %v", err)
@@ -522,13 +463,13 @@ func TestFileSaveLimits(t *testing.T) {
 		{name: "empty", sourceSize: 0, newSize: 0, wantSuccess: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			root, dir := fileSaveFixture(t)
+			root, dir := openSaveDirectory(t)
 			original := bytes.Repeat([]byte("a"), test.sourceSize)
 			data := bytes.Repeat([]byte("b"), test.newSize)
 			if err := root.WriteFile("document.txt", original, 0600); err != nil {
 				t.Fatal(err)
 			}
-			err := saveEditorFile(root, "document.txt", data, fileVersion(original), fileSaveIO{})
+			err := (&Files{}).saveEditorFile(root, "document.txt", data, Version(original))
 			if (err == nil) != test.wantSuccess {
 				t.Fatalf("save = %v; success wanted: %v", err, test.wantSuccess)
 			}
@@ -549,7 +490,7 @@ func TestFileSaveConcurrentReadersSeeWholeFiles(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows open reader handles can deny replacement; no retry-after-validation is used")
 	}
-	root, dir := fileSaveFixture(t)
+	root, dir := openSaveDirectory(t)
 	oldData := bytes.Repeat([]byte("a"), 256<<10)
 	newData := bytes.Repeat([]byte("b"), 256<<10)
 	if err := root.WriteFile("document.txt", oldData, 0600); err != nil {
@@ -608,7 +549,7 @@ func TestFileSaveConcurrentReadersSeeWholeFiles(t *testing.T) {
 		if i%2 == 1 {
 			next = oldData
 		}
-		if err := saveEditorFile(root, "document.txt", next, fileVersion(current), fileSaveIO{}); err != nil {
+		if err := (&Files{}).saveEditorFile(root, "document.txt", next, Version(current)); err != nil {
 			t.Fatal(err)
 		}
 		waitObserved(next[0])

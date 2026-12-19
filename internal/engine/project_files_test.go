@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	workspacefs "gcode/internal/workspace"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -290,7 +291,7 @@ func TestProjectFileCollectionHonorsGitIgnoredArtifacts(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "output", "nested", "artifact"), []byte("large generated tree"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	files, err := collectProjectFiles(t.Context(), contracts.Project{ID: "fixture", Path: root})
+	files, err := workspacefs.Scan(t.Context(), contracts.Project{ID: "fixture", Path: root})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,7 +311,7 @@ func TestProjectFileCollectionHonorsGitIgnoredArtifacts(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := collectProjectFiles(ctx, contracts.Project{Path: root}); !errors.Is(err, context.Canceled) {
+	if _, err := workspacefs.Scan(ctx, contracts.Project{Path: root}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled enumeration returned %v", err)
 	}
 }

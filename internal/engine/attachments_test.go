@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"fmt"
+	"gcode/internal/attachmentio"
 	"image"
 	"image/png"
 	"os"
@@ -219,7 +220,7 @@ func TestAttachmentsAndLinkedImagesKeepHistoricalRootAfterSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	linked, err := core.ReadLinkedFile(t.Context(), contracts.LinkedFileRequest{SessionID: session.ID, Path: imagePath})
-	if err != nil || !strings.HasPrefix(linked.File.AssetRef, resourcePrefix+oldID+"/") {
+	if err != nil || !strings.HasPrefix(linked.File.AssetRef, attachmentio.ManagedPrefix+oldID+"/") {
 		t.Fatalf("historical linked image cache changed roots: %+v, %v", linked, err)
 	}
 	// Unavailability must not cause fallback writes, and retrying after the
@@ -258,7 +259,7 @@ func TestImportAttachmentsBindsSourceSessionAndRejectsUnavailableSession(t *test
 		t.Fatal(err)
 	}
 	if len(items) != 1 || items[0].StorageRootID != session.StorageRootID ||
-		items[0].AssetRef != managedResourceRef(session.StorageRootID, items[0].ID) {
+		items[0].AssetRef != attachmentio.ManagedRef(session.StorageRootID, items[0].ID) {
 		t.Fatalf("attachment lost its source storage: %+v", items)
 	}
 	read, err := core.ReadResource(t.Context(), items[0].AssetRef)
@@ -287,13 +288,13 @@ func TestReadResourceRejectsInvalidRootAndPathReferences(t *testing.T) {
 	for _, ref := range []string{
 		"resource://managed/attachment-old-format",
 		"resource://managed/missing-root/secret",
-		managedResourceRef(rootID, "../secret"),
-		managedResourceRef(rootID, `..\secret`),
-		managedResourceRef(rootID, "file:stream"),
-		managedResourceRef(rootID, "file\x00name"),
-		managedResourceRef(rootID, "."),
-		managedResourceRef("..", "secret"),
-		managedResourceRef("", "secret"),
+		attachmentio.ManagedRef(rootID, "../secret"),
+		attachmentio.ManagedRef(rootID, `..\secret`),
+		attachmentio.ManagedRef(rootID, "file:stream"),
+		attachmentio.ManagedRef(rootID, "file\x00name"),
+		attachmentio.ManagedRef(rootID, "."),
+		attachmentio.ManagedRef("..", "secret"),
+		attachmentio.ManagedRef("", "secret"),
 	} {
 		t.Run(strings.ReplaceAll(ref, "/", "_"), func(t *testing.T) {
 			if _, err := core.ReadResource(t.Context(), ref); err == nil {
@@ -312,7 +313,7 @@ func TestReadResourceRejectsSymlinkOutsideDataRoot(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(core.storage.Directory(), "uploads", "escape")); err != nil {
 		t.Skipf("symlink creation unavailable: %v", err)
 	}
-	if _, err := core.ReadResource(t.Context(), managedResourceRef(core.storage.ActiveRootID(), "escape")); err == nil {
+	if _, err := core.ReadResource(t.Context(), attachmentio.ManagedRef(core.storage.ActiveRootID(), "escape")); err == nil {
 		t.Fatal("managed resource escaped its data root through a symlink")
 	}
 }
@@ -328,7 +329,7 @@ func TestReadResourceUsesWorkspaceCredentialPolicy(t *testing.T) {
 	if err := os.Link(fixture, filepath.Join(uploads, "fixture-alias")); err != nil {
 		t.Skipf("hard links unavailable: %v", err)
 	}
-	if _, err := core.ReadResource(t.Context(), managedResourceRef(rootID, "fixture-alias")); err == nil {
+	if _, err := core.ReadResource(t.Context(), attachmentio.ManagedRef(rootID, "fixture-alias")); err == nil {
 		t.Fatal("managed resource did not enforce the shared file identity guard")
 	}
 }

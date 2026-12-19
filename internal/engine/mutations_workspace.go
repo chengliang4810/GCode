@@ -42,6 +42,7 @@ func (e *Engine) CreateProject(ctx context.Context, command contracts.CreateProj
 		}
 		e.state.Projects = append(e.state.Projects, contracts.Project{ID: contracts.NewID("project"), Name: name, Path: path, DeviceID: "local", Icon: "folder", FilesState: contracts.LoadLoading})
 		tx.afterCommit = func() {
+			e.Files.SetProjects(e.state.Projects)
 			e.startProjectFilesLocked(e.state.Projects[len(e.state.Projects)-1])
 		}
 		return tx.commit(contracts.Event{Kind: contracts.EventStateChanged})
@@ -70,6 +71,7 @@ func (e *Engine) DeleteProject(ctx context.Context, command contracts.DeleteProj
 		e.state.Projects = slices.DeleteFunc(e.state.Projects, func(p contracts.Project) bool { return p.ID == command.ID })
 		e.state.Files = slices.DeleteFunc(e.state.Files, func(f contracts.File) bool { return f.ProjectID == command.ID })
 		tx.afterCommit = func() {
+			e.Files.SetProjects(e.state.Projects)
 			for _, session := range tx.before.Sessions {
 				if command.ID != "" && session.ProjectID == command.ID {
 					if err := storage.RemoveSessionLogs(e.storage, session.ID); err != nil {

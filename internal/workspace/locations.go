@@ -1,7 +1,8 @@
-package engine
+package workspace
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -10,22 +11,20 @@ import (
 	"gcode/internal/contracts"
 )
 
-// ListDirectoryLocations returns the picker's starting points for a device:
-// the home directory first, then the mounted roots/volumes. Roots come from the
-// host filesystem at call time; nothing is cached in the snapshot.
-func (e *Engine) ListDirectoryLocations(ctx context.Context, request contracts.DirectoryRequest) (contracts.DirectoryLocations, error) {
-	return hostDirectoryBrowser.listDirectoryLocations(ctx, request)
+func (e *Files) ListDirectoryLocations(ctx context.Context, request contracts.DirectoryRequest) (contracts.DirectoryLocations, error) {
+	return runDirectoryQuery(ctx, &hostDirectoryBrowser, request.DeviceID, func(ctx context.Context) (contracts.DirectoryLocations, error) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return contracts.DirectoryLocations{}, err
+		}
+		if err := ctx.Err(); err != nil {
+			return contracts.DirectoryLocations{}, err
+		}
+		return directoryLocations(ctx, home, volumeRoots())
+	})
 }
 
-func (b *directoryBrowser) listDirectoryLocations(ctx context.Context, request contracts.DirectoryRequest) (contracts.DirectoryLocations, error) {
-	return runDirectoryQuery(ctx, b, request.DeviceID, b.readDirectoryLocations)
-}
-
-func (b *directoryBrowser) readDirectoryLocations(ctx context.Context) (contracts.DirectoryLocations, error) {
-	home, err := b.home()
-	if err != nil {
-		return contracts.DirectoryLocations{}, err
-	}
+func directoryLocations(ctx context.Context, home string, roots []string) (contracts.DirectoryLocations, error) {
 	result := contracts.DirectoryLocations{DeviceID: "local"}
 	if home != "" {
 		result.Locations = append(result.Locations, contracts.DirectoryLocation{Name: "Home", Path: filepath.ToSlash(home), Kind: contracts.LocationHome})
@@ -33,7 +32,7 @@ func (b *directoryBrowser) readDirectoryLocations(ctx context.Context) (contract
 	if err := ctx.Err(); err != nil {
 		return contracts.DirectoryLocations{}, err
 	}
-	for _, root := range b.roots() {
+	for _, root := range roots {
 		if err := ctx.Err(); err != nil {
 			return contracts.DirectoryLocations{}, err
 		}
@@ -49,8 +48,6 @@ func (b *directoryBrowser) readDirectoryLocations(ctx context.Context) (contract
 	return result, nil
 }
 
-// volumeName is the label the picker shows for a root. A Windows drive reads as
-// "C:"; other systems show the mount point.
 func volumeName(root string) string {
 	if len(root) == 3 && root[1] == ':' && (root[2] == '/' || root[2] == '\\') {
 		return root[:2]
@@ -62,8 +59,6 @@ func volumeName(root string) string {
 	return trimmed
 }
 
-// volumeRoots never returns duplicates and stays in a stable order so repeated
-// picker opens list the same volumes.
 func volumeRoots() []string {
 	roots := platformVolumeRoots()
 	seen := make(map[string]bool, len(roots))
@@ -83,7 +78,5 @@ func platformVolumeRoots() []string {
 	if runtime.GOOS == "windows" {
 		return windowsVolumeRoots()
 	}
-	// POSIX has a single filesystem root; removable media mounts appear as
-	// ordinary folders under it and are reached by browsing.
 	return []string{"/"}
 }

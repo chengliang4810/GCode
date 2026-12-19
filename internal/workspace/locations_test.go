@@ -1,4 +1,4 @@
-package engine
+package workspace
 
 import (
 	"context"
@@ -8,19 +8,10 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
-	"gcode/internal/storage"
 )
 
 func TestDirectoryLocationsLeadWithHomeThenHostRoots(t *testing.T) {
-	store, err := storage.Open(storage.Options{Home: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	core, err := openExecutionFixture(t, Options{Storage: store})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer core.Close()
+	core := &Files{}
 	locations, err := core.ListDirectoryLocations(context.Background(), contracts.DirectoryRequest{DeviceID: "local"})
 	if err != nil {
 		t.Fatal(err)

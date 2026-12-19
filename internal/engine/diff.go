@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"gcode/internal/workspace"
 	"io"
 	"io/fs"
 	"log"
@@ -461,7 +462,7 @@ func (e *Engine) syncChangeContentLocked(session contracts.Session, change contr
 		file := &e.state.Files[i]
 		if file.ProjectID == session.ProjectID && file.Path == change.Path && file.Loaded {
 			file.Content = change.NewContent
-			file.Version = fileVersion([]byte(change.NewContent))
+			file.Version = workspace.Version([]byte(change.NewContent))
 		}
 	}
 }

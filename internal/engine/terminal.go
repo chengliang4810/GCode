@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"gcode/internal/workspace"
 	"os"
 	"path/filepath"
 	"slices"
@@ -122,7 +123,7 @@ func (e *Engine) createTerminalLocked(command contracts.CreateTerminal) error {
 }
 
 func terminalDirectory(project, relative string) (string, error) {
-	name, err := workspaceRelativePath(relative)
+	name, err := workspace.RelativePath(relative)
 	if err != nil {
 		return "", err
 	}

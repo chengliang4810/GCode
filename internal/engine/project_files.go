@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"gcode/internal/workspace"
 	"log"
 	"slices"
 	"time"
@@ -100,7 +101,7 @@ func (e *Engine) startProjectFilesLocked(project contracts.Project) {
 		}
 		e.applyGitProjectLocked(project.ID, repository)
 		if files != nil || scanErr == nil {
-			e.applyProjectFilesLocked(project, files)
+			e.state.Files = workspace.MergeFiles(e.state.Files, project, files)
 		}
 		e.state.Projects[index].FilesState = contracts.LoadReady
 		if scanErr != nil {

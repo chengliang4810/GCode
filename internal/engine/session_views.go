@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"gcode/internal/contracts"
+	"gcode/internal/workspace"
 	"slices"
 	"time"
 )
@@ -178,7 +179,7 @@ func (e *Engine) ListSessionFiles(ctx context.Context, request contracts.Session
 	if err != nil {
 		return contracts.SessionFilesResult{}, err
 	}
-	files, err := collectProjectFiles(ctx, contracts.Project{ID: "session:" + session.ID, Path: session.CWD})
+	files, err := workspace.Scan(ctx, contracts.Project{ID: "session:" + session.ID, Path: session.CWD})
 	for i := range files {
 		files[i].ProjectID = session.ProjectID
 		files[i].ReadOnly = true

@@ -63,7 +63,7 @@ func (e *Engine) updateBackground(ctx context.Context, command contracts.ChangeB
 		if err != nil {
 			return err
 		}
-		uploads, err := managedUploadsRoot(directory)
+		uploads, err := attachmentio.EnsureUploads(directory)
 		if err != nil {
 			return err
 		}
@@ -77,7 +77,7 @@ func (e *Engine) updateBackground(ctx context.Context, command contracts.ChangeB
 			_ = uploads.Remove(key)
 			return err
 		}
-		a.BackgroundAssetRef = managedResourceRef(rootID, key)
+		a.BackgroundAssetRef = attachmentio.ManagedRef(rootID, key)
 		a.Background = a.BackgroundAssetRef
 		a.BackgroundName = filepath.Base(command.Path)
 		a.BackgroundAdjustment = defaultAdjustment
@@ -125,10 +125,10 @@ func backgroundValue(value, fallback, lo, hi float32) float32 {
 }
 
 func (e *Engine) removeBackgroundAssetLocked(ref string) {
-	if !strings.HasPrefix(ref, resourcePrefix) {
+	if !strings.HasPrefix(ref, attachmentio.ManagedPrefix) {
 		return
 	}
-	rootID, key, ok := strings.Cut(strings.TrimPrefix(ref, resourcePrefix), "/")
+	rootID, key, ok := strings.Cut(strings.TrimPrefix(ref, attachmentio.ManagedPrefix), "/")
 	if !ok || !sessionstore.ManagedResourceComponent(rootID) || !sessionstore.ManagedResourceComponent(key) || !strings.HasPrefix(key, "background-") {
 		return
 	}
@@ -136,7 +136,7 @@ func (e *Engine) removeBackgroundAssetLocked(ref string) {
 	if err != nil {
 		return
 	}
-	uploads, err := managedUploadsRoot(directory)
+	uploads, err := attachmentio.EnsureUploads(directory)
 	if err == nil {
 		defer uploads.Close()
 		_ = uploads.Remove(key)

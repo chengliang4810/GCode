@@ -3,6 +3,7 @@ package engine
 import (
 	"errors"
 	"gcode/internal/applog"
+	"gcode/internal/attachmentio"
 	sessionstore "gcode/internal/session/store"
 	"io"
 	"maps"
@@ -36,7 +37,7 @@ func (e *Engine) newSessionCleanupLocked(session contracts.Session) sessionClean
 	}
 	// Forks may refer to an upload on a different root long after its catalog row is released.
 	for _, item := range e.state.Attachments {
-		if slices.Contains(candidates, item.ID) && item.AssetRef == managedResourceRef(item.StorageRootID, item.ID) {
+		if slices.Contains(candidates, item.ID) && item.AssetRef == attachmentio.ManagedRef(item.StorageRootID, item.ID) {
 			job.Attachments[item.ID] = item.StorageRootID
 		}
 	}

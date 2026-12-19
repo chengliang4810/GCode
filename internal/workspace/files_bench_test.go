@@ -1,4 +1,4 @@
-package engine
+package workspace
 
 import (
 	"fmt"
@@ -27,7 +27,7 @@ func BenchmarkCollectProjectFiles(b *testing.B) {
 	project := contracts.Project{ID: "project-benchmark-file-index", Path: root}
 	b.ReportAllocs()
 	for b.Loop() {
-		files, err := collectProjectFiles(b.Context(), project)
+		files, err := Scan(b.Context(), project)
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -37,24 +37,26 @@ func BenchmarkCollectProjectFiles(b *testing.B) {
 
 func BenchmarkWorkspaceSearch(b *testing.B) {
 	b.Run("Names", func(b *testing.B) {
-		core := newWorkspaceFileTestEngine(b)
+		core := &Files{config: b.TempDir()}
+		var state contracts.Snapshot
 		files := make([]contracts.File, 50000)
 		for i := range files {
 			name := fmt.Sprintf("data-%05d.txt", i)
 			files[i] = contracts.File{ID: "p:" + name, ProjectID: "p", Name: name, Path: "nested/" + name, Kind: "file"}
 		}
-		core.state.Files = files
+		state.Files = files
 		request := contracts.WorkspaceSearchRequest{ProjectID: "p", Query: "data-49999", NamesOnly: true}
 		b.ReportAllocs()
 		for b.Loop() {
-			got, err := core.SearchWorkspace(b.Context(), request)
+			got, err := searchFiles(b.Context(), core, &state, request)
 			if err != nil || len(got.Files) != 1 {
 				b.Fatalf("got %d names, err=%v", len(got.Files), err)
 			}
 		}
 	})
 	b.Run("Content", func(b *testing.B) {
-		core := newWorkspaceFileTestEngine(b)
+		core := &Files{config: b.TempDir()}
+		var state contracts.Snapshot
 		project := contracts.Project{ID: "p", Path: b.TempDir()}
 		payload := strings.Repeat("package benchmark\n", 1800)
 		const count = 160
@@ -67,16 +69,16 @@ func BenchmarkWorkspaceSearch(b *testing.B) {
 				b.Fatal(err)
 			}
 		}
-		files, err := collectProjectFiles(b.Context(), project)
+		files, err := Scan(b.Context(), project)
 		if err != nil {
 			b.Fatal(err)
 		}
-		core.state = contracts.Snapshot{Projects: []contracts.Project{project}, Files: files}
+		state = contracts.Snapshot{Projects: []contracts.Project{project}, Files: files}
 		request := contracts.WorkspaceSearchRequest{ProjectID: "p", Query: "needle"}
 		b.ReportAllocs()
 		b.SetBytes(int64(len(payload) * count))
 		for b.Loop() {
-			got, err := core.SearchWorkspace(b.Context(), request)
+			got, err := searchFiles(b.Context(), core, &state, request)
 			if err != nil || len(got.Content) != 1 || got.Truncated {
 				b.Fatalf("got %d matches, partial=%v err=%v", len(got.Content), got.Truncated, err)
 			}

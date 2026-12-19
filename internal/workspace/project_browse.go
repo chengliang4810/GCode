@@ -1,4 +1,4 @@
-package engine
+package workspace
 
 import (
 	"bytes"
@@ -19,8 +19,8 @@ import (
 
 const workspacePreviewLimit = 1 << 20
 
-var _ contracts.ProjectFilesService = (*Engine)(nil)
-var _ contracts.SessionDirectoryService = (*Engine)(nil)
+var _ contracts.ProjectFilesService = (*Files)(nil)
+var _ contracts.SessionDirectoryService = (*Files)(nil)
 
 type workspaceBrowseRequest struct {
 	projectID string
@@ -28,7 +28,7 @@ type workspaceBrowseRequest struct {
 	path      string
 }
 
-func workspaceRelativePath(relative string) (string, error) {
+func RelativePath(relative string) (string, error) {
 	if relative == "" {
 		return ".", nil
 	}
@@ -43,54 +43,26 @@ func workspaceRelativePath(relative string) (string, error) {
 	return filepath.Localize(relative)
 }
 
-func (e *Engine) projectFileWorkspace(ctx context.Context, projectID string) (string, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if err := e.checkLocked(ctx); err != nil {
-		return "", err
-	}
-	for _, project := range e.state.Projects {
-		if project.ID == projectID && project.Path != "" {
-			return project.Path, nil
-		}
-	}
-	return "", errors.New("project folder is unavailable")
-}
-
-func (e *Engine) browseWorkspaceRoot(ctx context.Context, request workspaceBrowseRequest) (*os.Root, string, error) {
-	if request.sessionID != "" {
-		session, err := e.sessionFileWorkspace(ctx, request.sessionID)
-		if err != nil {
-			return nil, "", err
-		}
-		if !filepath.IsAbs(session.CWD) {
-			return nil, "", errors.New("session working directory is not absolute")
-		}
-		root, err := os.OpenRoot(session.CWD)
-		return root, session.ProjectID, err
-	}
-	if request.projectID == "" {
-		return nil, "", errors.New("a workspace scope is required")
-	}
-	directory, err := e.projectFileWorkspace(ctx, request.projectID)
+func (e *Files) browseWorkspaceRoot(ctx context.Context, request workspaceBrowseRequest) (*os.Root, string, error) {
+	dir, projectID, err := e.resolve(ctx, request.projectID, request.sessionID)
 	if err != nil {
 		return nil, "", err
 	}
-	root, err := os.OpenRoot(directory)
-	return root, request.projectID, err
+	root, err := os.OpenRoot(dir)
+	return root, projectID, err
 }
 
-func (e *Engine) ListProjectFiles(ctx context.Context, request contracts.ProjectPathRequest) (contracts.ProjectFilesResult, error) {
+func (e *Files) ListProjectFiles(ctx context.Context, request contracts.ProjectPathRequest) (contracts.ProjectFilesResult, error) {
 	return e.listWorkspaceDirectory(ctx, workspaceBrowseRequest{projectID: request.ProjectID, path: request.Path})
 }
 
-func (e *Engine) ListSessionDirectory(ctx context.Context, request contracts.SessionPathRequest) (contracts.ProjectFilesResult, error) {
+func (e *Files) ListSessionDirectory(ctx context.Context, request contracts.SessionPathRequest) (contracts.ProjectFilesResult, error) {
 	return e.listWorkspaceDirectory(ctx, workspaceBrowseRequest{sessionID: request.SessionID, path: request.Path})
 }
 
-func (e *Engine) listWorkspaceDirectory(ctx context.Context, request workspaceBrowseRequest) (contracts.ProjectFilesResult, error) {
+func (e *Files) listWorkspaceDirectory(ctx context.Context, request workspaceBrowseRequest) (contracts.ProjectFilesResult, error) {
 	return runDirectoryQuery(ctx, &hostDirectoryBrowser, "", func(ctx context.Context) (contracts.ProjectFilesResult, error) {
-		name, err := workspaceRelativePath(request.path)
+		name, err := RelativePath(request.path)
 		if err != nil {
 			return contracts.ProjectFilesResult{}, err
 		}
@@ -159,17 +131,17 @@ func workspaceEntryVisible(item fs.DirEntry) bool {
 		utf8.ValidString(name) && !strings.ContainsRune(name, '\\') && !strings.EqualFold(name, ".git")
 }
 
-func (e *Engine) PreviewProjectFile(ctx context.Context, request contracts.ProjectPathRequest) (contracts.ProjectFilePreview, error) {
+func (e *Files) PreviewProjectFile(ctx context.Context, request contracts.ProjectPathRequest) (contracts.ProjectFilePreview, error) {
 	return e.previewWorkspaceFile(ctx, workspaceBrowseRequest{projectID: request.ProjectID, path: request.Path})
 }
 
-func (e *Engine) PreviewSessionFile(ctx context.Context, request contracts.SessionPathRequest) (contracts.ProjectFilePreview, error) {
+func (e *Files) PreviewSessionFile(ctx context.Context, request contracts.SessionPathRequest) (contracts.ProjectFilePreview, error) {
 	return e.previewWorkspaceFile(ctx, workspaceBrowseRequest{sessionID: request.SessionID, path: request.Path})
 }
 
-func (e *Engine) previewWorkspaceFile(ctx context.Context, request workspaceBrowseRequest) (contracts.ProjectFilePreview, error) {
+func (e *Files) previewWorkspaceFile(ctx context.Context, request workspaceBrowseRequest) (contracts.ProjectFilePreview, error) {
 	return runDirectoryQuery(ctx, &hostDirectoryBrowser, "", func(ctx context.Context) (contracts.ProjectFilePreview, error) {
-		name, err := workspaceRelativePath(request.path)
+		name, err := RelativePath(request.path)
 		if err != nil {
 			return contracts.ProjectFilePreview{}, err
 		}
@@ -182,9 +154,9 @@ func (e *Engine) previewWorkspaceFile(ctx context.Context, request workspaceBrow
 	})
 }
 
-var _ contracts.ProjectFileDownloadService = (*Engine)(nil)
+var _ contracts.ProjectFileDownloadService = (*Files)(nil)
 
-func (e *Engine) ReadProjectFileDownload(ctx context.Context, request contracts.ProjectPathRequest) ([]byte, error) {
+func (e *Files) ReadProjectFileDownload(ctx context.Context, request contracts.ProjectPathRequest) ([]byte, error) {
 	return runDirectoryQuery(ctx, &hostDirectoryBrowser, "", func(ctx context.Context) ([]byte, error) {
 		file, size, err := e.openWorkspaceDownload(ctx, workspaceBrowseRequest{projectID: request.ProjectID, path: request.Path})
 		if err != nil {
@@ -195,17 +167,17 @@ func (e *Engine) ReadProjectFileDownload(ctx context.Context, request contracts.
 	})
 }
 
-var _ contracts.WorkspaceFileStreamService = (*Engine)(nil)
+var _ contracts.WorkspaceFileStreamService = (*Files)(nil)
 
-func (e *Engine) OpenProjectFile(ctx context.Context, request contracts.ProjectPathRequest) (io.ReadCloser, int64, error) {
+func (e *Files) OpenProjectFile(ctx context.Context, request contracts.ProjectPathRequest) (io.ReadCloser, int64, error) {
 	return e.openWorkspaceStream(ctx, workspaceBrowseRequest{projectID: request.ProjectID, path: request.Path})
 }
 
-func (e *Engine) OpenSessionFile(ctx context.Context, request contracts.SessionPathRequest) (io.ReadCloser, int64, error) {
+func (e *Files) OpenSessionFile(ctx context.Context, request contracts.SessionPathRequest) (io.ReadCloser, int64, error) {
 	return e.openWorkspaceStream(ctx, workspaceBrowseRequest{sessionID: request.SessionID, path: request.Path})
 }
 
-func (e *Engine) openWorkspaceStream(ctx context.Context, request workspaceBrowseRequest) (io.ReadCloser, int64, error) {
+func (e *Files) openWorkspaceStream(ctx context.Context, request workspaceBrowseRequest) (io.ReadCloser, int64, error) {
 	type openedFile struct {
 		file *os.File
 		size int64
@@ -224,7 +196,7 @@ func (e *Engine) openWorkspaceStream(ctx context.Context, request workspaceBrows
 	return result.file, result.size, nil
 }
 
-func (e *Engine) openWorkspaceDownload(ctx context.Context, request workspaceBrowseRequest) (*os.File, int64, error) {
+func (e *Files) openWorkspaceDownload(ctx context.Context, request workspaceBrowseRequest) (*os.File, int64, error) {
 	root, _, err := e.browseWorkspaceRoot(ctx, request)
 	if err != nil {
 		return nil, 0, err
@@ -238,7 +210,7 @@ func (e *Engine) openWorkspaceDownload(ctx context.Context, request workspaceBro
 		}
 		name = filepath.ToSlash(name)
 	}
-	name, err = workspaceRelativePath(name)
+	name, err = RelativePath(name)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -249,7 +221,7 @@ func (e *Engine) openWorkspaceDownload(ctx context.Context, request workspaceBro
 	if parent != root {
 		defer parent.Close()
 	}
-	return e.openWorkspaceFile(parent, base)
+	return e.OpenFile(parent, base)
 }
 
 // Walk real directories so an alias cannot expose excluded Git metadata.
@@ -289,8 +261,8 @@ func openWorkspaceDownloadDirectory(parent *os.Root, name string) (*os.Root, err
 	return child, nil
 }
 
-func (e *Engine) readWorkspacePreview(ctx context.Context, root *os.Root, name string) (contracts.ProjectFilePreview, error) {
-	file, size, err := e.openWorkspaceFile(root, name)
+func (e *Files) readWorkspacePreview(ctx context.Context, root *os.Root, name string) (contracts.ProjectFilePreview, error) {
+	file, size, err := e.OpenFile(root, name)
 	if err != nil {
 		return contracts.ProjectFilePreview{}, err
 	}
@@ -308,7 +280,11 @@ func (e *Engine) readWorkspacePreview(ctx context.Context, root *os.Root, name s
 	return contracts.ProjectFilePreview{Content: string(data)}, nil
 }
 
-func (e *Engine) openWorkspaceFile(root *os.Root, name string) (*os.File, int64, error) {
+func (e *Files) OpenFile(root *os.Root, name string) (*os.File, int64, error) {
+	return e.openFile(root, name, nil)
+}
+
+func (e *Files) openFile(root *os.Root, name string, credentials []os.FileInfo) (*os.File, int64, error) {
 	info, err := root.Lstat(name)
 	if err != nil {
 		return nil, 0, err
@@ -323,7 +299,7 @@ func (e *Engine) openWorkspaceFile(root *os.Root, name string) (*os.File, int64,
 	if e.isCredentialFile(absolute) {
 		return nil, 0, errors.New("application credential files cannot be read")
 	}
-	file, err := openWorkspaceReadFile(root, name)
+	file, err := OpenReadOnly(root, name)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -332,7 +308,7 @@ func (e *Engine) openWorkspaceFile(root *os.Root, name string) (*os.File, int64,
 	case err != nil:
 	case !openedInfo.Mode().IsRegular() || !os.SameFile(info, openedInfo):
 		err = errors.New("file changed while opening it")
-	case e.workspaceFileCredential(openedInfo):
+	case e.protectedHandle(file, openedInfo, credentials):
 		err = errors.New("application credential files cannot be read")
 	default:
 		return file, openedInfo.Size(), nil
@@ -355,13 +331,4 @@ func readBoundedWorkspaceFile(ctx context.Context, file io.Reader, size, limit i
 		return nil, errWorkspaceFileTooLarge
 	}
 	return data, nil
-}
-
-// Compare the opened handle as well as its name, which can be an alias or
-// can change between the path check and the actual read.
-func (e *Engine) workspaceFileCredential(opened fs.FileInfo) bool {
-	return e.anyCredentialPath(func(path string) bool {
-		credential, err := os.Stat(path)
-		return err == nil && os.SameFile(opened, credential)
-	})
 }

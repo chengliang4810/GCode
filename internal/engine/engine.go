@@ -14,6 +14,7 @@ import (
 	sessionstore "gcode/internal/session/store"
 	"gcode/internal/storage"
 	"gcode/internal/terminalhost"
+	"gcode/internal/workspace"
 	"log"
 	"os"
 	"path/filepath"
@@ -63,11 +64,11 @@ type Engine struct {
 	sessionCleanup []sessionCleanup
 	cleanupDone    chan struct{}
 
-	performance       enginePerformance
-	instructionsMu    sync.Mutex
-	mu                stateMutex
-	storage           *storage.Store
-	credentialPaths   []string
+	performance    enginePerformance
+	instructionsMu sync.Mutex
+	mu             stateMutex
+	storage        *storage.Store
+	*workspace.Files
 	persistLiveRead   bool
 	client            *model.Client
 	state             contracts.Snapshot
@@ -129,20 +130,14 @@ func Open(options Options) (*Engine, error) {
 	}
 	e := &Engine{storage: options.Storage, client: client, runs: map[string]*activeRun{}, done: make(chan struct{}), terminals: map[string]*terminalhost.Session{}}
 	e.journal = sessionstore.New(e.storage, &e.state)
-	for _, path := range options.CredentialPaths {
-		if path == "" {
-			continue
-		}
-		absolute, err := filepath.Abs(path)
-		if err != nil {
-			return nil, errors.New("cannot resolve configured credential path")
-		}
-		e.credentialPaths = append(e.credentialPaths, absolute)
+	e.Files, err = workspace.New(options.Storage.ConfigDirectory(), options.CredentialPaths, e.workspaceRoot)
+	if err != nil {
+		return nil, err
 	}
 	e.modelChecks, e.modelCheckResults = map[string]*modelCheckRun{}, map[string]contracts.ModelCheck{}
 	e.modelFetchRuns, e.modelFetchResults = map[string]*modelFetchRun{}, map[string]contracts.ModelFetch{}
 	e.projectScans = map[string]*projectScan{}
-	e.projectScanner = collectProjectFiles
+	e.projectScanner = workspace.Scan
 	e.naming = map[string]*namingRun{}
 	if err := os.MkdirAll(filepath.Join(options.Storage.ConfigDirectory(), "skills"), 0700); err != nil {
 		return nil, err
@@ -174,6 +169,7 @@ func Open(options Options) (*Engine, error) {
 	if err := e.journal.Load(); err != nil {
 		return nil, err
 	}
+	e.Files.SetProjects(e.state.Projects)
 	for i := range e.state.Sessions {
 		e.state.Sessions[i].ModelRetry = nil
 	}
