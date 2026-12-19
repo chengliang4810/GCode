@@ -63,11 +63,3 @@ func TestInterruptedStepRecoveryIsBoundedAndCancelable(t *testing.T) {
 		})
 	}
 }
-
-type testModel struct {
-	stream func(model.Request) (model.Result, error)
-}
-
-func (m testModel) Stream(_ context.Context, request model.Request, _ func(model.Delta) error) (model.Result, error) {
-	return m.stream(request)
-}

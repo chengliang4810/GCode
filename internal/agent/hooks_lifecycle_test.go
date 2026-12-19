@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -18,17 +19,7 @@ func TestHookLifecyclePreparesOriginalInputAfterStartupContext(t *testing.T) {
 	var prompt, display string
 	var displayedInput HookInput
 	err := Run(context.Background(), Options{
-		Model: testModel{stream: func(request model.Request) (model.Result, error) {
-			foundPrepared, foundStartup := false, false
-			for _, message := range request.History {
-				foundPrepared = foundPrepared || message.Text == "expanded skill"
-				foundStartup = foundStartup || strings.Contains(message.Text, "startup facts")
-			}
-			if !foundPrepared || !foundStartup {
-				t.Errorf("prepared=%v startup=%v history=%+v", foundPrepared, foundStartup, request.History)
-			}
-			return model.Result{Message: model.Message{Role: "assistant", Text: "original display"}}, nil
-		}},
+		Model:   chatService(t, chatStep{reply: "original display", contains: []string{"expanded skill", "startup facts"}}),
 		Request: model.Request{History: []model.Message{{Role: "user", Text: "/example:skill", SourceText: "/example:skill", UserInput: true}}},
 		Record:  func(model.Message) error { return nil }, Emit: func(event Event) error {
 			if event.Kind == "message.display" {
@@ -79,18 +70,10 @@ func TestHookLifecyclePostBatchUsesModelFacingToolResults(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	calls := 0
 	var batches atomic.Int32
 	var postTools atomic.Int32
 	err := Run(context.Background(), Options{CWD: directory, Tools: CoreTools(),
-		Model: testModel{stream: func(model.Request) (model.Result, error) {
-			calls++
-			if calls == 1 {
-				return model.Result{Message: model.Message{Role: "assistant", Calls: []model.Call{
-					{ID: "a", Name: "read", Arguments: `{"path":"a.txt"}`}, {ID: "b", Name: "read", Arguments: `{"path":"b.txt"}`}}}}, nil
-			}
-			return model.Result{Message: model.Message{Role: "assistant", Text: "done"}}, nil
-		}},
+		Model:  chatService(t, chatStep{calls: []model.Call{{ID: "a", Name: "read", Arguments: `{"path":"a.txt"}`}, {ID: "b", Name: "read", Arguments: `{"path":"b.txt"}`}}}, chatStep{reply: "done", contains: []string{"a.txt", "b.txt"}}),
 		Record: func(model.Message) error { return nil }, Emit: func(Event) error { return nil },
 		Hook: func(_ context.Context, input HookInput) (HookResult, error) {
 			if input.Event == contracts.HookPostToolUse {
@@ -112,20 +95,16 @@ func TestHookLifecyclePostBatchUsesModelFacingToolResults(t *testing.T) {
 			}
 			return HookResult{}, nil
 		}})
-	if err != nil || batches.Load() != 1 || postTools.Load() != 2 || calls != 2 {
-		t.Fatalf("batches=%d post=%d calls=%d err=%v", batches.Load(), postTools.Load(), calls, err)
+	if err != nil || batches.Load() != 1 || postTools.Load() != 2 {
+		t.Fatalf("batches=%d post=%d err=%v", batches.Load(), postTools.Load(), err)
 	}
 }
 
 func TestHookLifecycleContinueFalseStopsToolAndModel(t *testing.T) {
 	directory := t.TempDir()
-	calls := 0
 	stop := false
 	err := Run(context.Background(), Options{CWD: directory, Tools: CoreTools(),
-		Model: testModel{stream: func(model.Request) (model.Result, error) {
-			calls++
-			return model.Result{Message: model.Message{Role: "assistant", Calls: []model.Call{{ID: "write", Name: "write", Arguments: `{"path":"never.txt","content":"no"}`}}}}, nil
-		}},
+		Model:  chatService(t, chatStep{calls: []model.Call{{ID: "write", Name: "write", Arguments: `{"path":"never.txt","content":"no"}`}}}),
 		Record: func(model.Message) error { return nil }, Emit: func(Event) error { return nil },
 		Hook: func(_ context.Context, input HookInput) (HookResult, error) {
 			if input.Event == contracts.HookPreToolUse {
@@ -133,8 +112,8 @@ func TestHookLifecycleContinueFalseStopsToolAndModel(t *testing.T) {
 			}
 			return HookResult{}, nil
 		}})
-	if err != nil || calls != 1 {
-		t.Fatalf("calls=%d err=%v", calls, err)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(directory, "never.txt")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("stopped hook still wrote file: %v", err)
@@ -146,13 +125,9 @@ func TestHookLifecyclePostBatchCanStopBeforeNextModelRequest(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(directory, "a.txt"), []byte("evidence"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	calls := 0
 	var recorded []model.Message
 	err := Run(context.Background(), Options{CWD: directory, Tools: CoreTools(),
-		Model: testModel{stream: func(model.Request) (model.Result, error) {
-			calls++
-			return model.Result{Message: model.Message{Role: "assistant", Calls: []model.Call{{ID: "read", Name: "read", Arguments: `{"path":"a.txt"}`}}}}, nil
-		}},
+		Model:  chatService(t, chatStep{calls: []model.Call{{ID: "read", Name: "read", Arguments: `{"path":"a.txt"}`}}}),
 		Record: func(message model.Message) error { recorded = append(recorded, message); return nil }, Emit: func(Event) error { return nil },
 		Hook: func(_ context.Context, input HookInput) (HookResult, error) {
 			if input.Event == contracts.HookPostToolBatch {
@@ -160,8 +135,8 @@ func TestHookLifecyclePostBatchCanStopBeforeNextModelRequest(t *testing.T) {
 			}
 			return HookResult{}, nil
 		}})
-	if err != nil || calls != 1 {
-		t.Fatalf("calls=%d err=%v", calls, err)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if len(recorded) == 0 || !strings.Contains(recorded[len(recorded)-1].Text, "batch gate") {
 		t.Fatalf("blocking feedback not retained: %+v", recorded)
@@ -169,10 +144,13 @@ func TestHookLifecyclePostBatchCanStopBeforeNextModelRequest(t *testing.T) {
 }
 
 func TestHookLifecycleStopFailureUsesPublicErrorType(t *testing.T) {
-	expected := errors.New("model request failed (HTTP 429)")
+	attempts := make([]chatStep, model.DefaultMaxRetries+1)
+	for i := range attempts {
+		attempts[i].status = 429
+	}
 	var failure HookInput
 	stopped := false
-	err := Run(context.Background(), Options{Model: testModel{stream: func(model.Request) (model.Result, error) { return model.Result{}, expected }},
+	err := Run(context.Background(), Options{Model: chatService(t, attempts...),
 		Record: func(model.Message) error { return nil }, Emit: func(Event) error { return nil },
 		Hook: func(_ context.Context, input HookInput) (HookResult, error) {
 			if input.Event == contracts.HookStopFailure {
@@ -183,15 +161,14 @@ func TestHookLifecycleStopFailureUsesPublicErrorType(t *testing.T) {
 			}
 			return HookResult{}, nil
 		}})
-	if !errors.Is(err, expected) || failure.ToolError != "rate_limit" || failure.ErrorDetails != expected.Error() || stopped {
+	if err == nil || failure.ToolError != "rate_limit" || !strings.Contains(failure.ErrorDetails, "429") || stopped {
 		t.Fatalf("failure=%+v stop=%v err=%v", failure, stopped, err)
 	}
 }
 
-func TestHookLifecycleSkillDenialAppliesWithinSameToolBatch(t *testing.T) {
+func TestChangedToolVisibilityAppliesWithinSameBatch(t *testing.T) {
 	directory := t.TempDir()
 	var denied atomic.Bool
-	calls := 0
 	if err := os.WriteFile(filepath.Join(directory, "SKILL.md"), []byte("Read only."), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -202,26 +179,25 @@ func TestHookLifecycleSkillDenialAppliesWithinSameToolBatch(t *testing.T) {
 			}
 			return HookResult{}, nil
 		},
-		Model: testModel{stream: func(request model.Request) (model.Result, error) {
-			calls++
-			if calls == 1 {
-				return model.Result{Message: model.Message{Role: "assistant", Calls: []model.Call{
-					{ID: "activate", Name: "read", Arguments: `{"path":"SKILL.md"}`}, {ID: "write", Name: "write", Arguments: `{"path":"blocked.txt","content":"must not execute"}`}}}}, nil
+		Model: chatService(t, chatStep{calls: []model.Call{
+			{ID: "activate", Name: "read", Arguments: `{"path":"SKILL.md"}`},
+			{ID: "write", Name: "write", Arguments: `{"path":"blocked.txt","content":"must not execute"}`},
+		}}, chatStep{reply: "done", contains: []string{"disabled for the current request"}, inspect: func(raw string) {
+			var body struct {
+				Tools []struct{ Function struct{ Name string } }
 			}
-			for _, tool := range request.Tools {
-				if tool.Name == "write" {
-					t.Error("disabled write remained in next model request")
+			if err := json.Unmarshal([]byte(raw), &body); err != nil {
+				t.Error(err)
+			}
+			for _, tool := range body.Tools {
+				if tool.Function.Name == "write" {
+					t.Error("inactive tool advertised")
 				}
 			}
-			last := request.History[len(request.History)-1]
-			if !last.IsError || !strings.Contains(last.Text, "disabled") {
-				t.Errorf("missing hard denial: %+v", last)
-			}
-			return model.Result{Message: model.Message{Role: "assistant", Text: "done"}}, nil
-		}},
+		}}),
 		Record: func(model.Message) error { return nil }, Emit: func(Event) error { return nil }})
-	if err != nil || calls != 2 {
-		t.Fatalf("calls=%d err=%v", calls, err)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(directory, "blocked.txt")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("same-turn write bypassed skill restriction: %v", err)

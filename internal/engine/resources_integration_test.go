@@ -128,6 +128,25 @@ func TestMCPDeferredSearchLoadsToolOnNextModelCall(t *testing.T) {
 	saveResource(t, core, contracts.SaveMCP, &contracts.ResourceInput{MCP: &input})
 	sendGoal(t, core, "Find the echo tool and use it")
 	state := waitSubagentState(t, core, runsFinished)
+	id := state.Sessions[0].ID
+	snapshot, err := core.Snapshot(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, message := range snapshot.Messages[id] {
+		for _, block := range message.Blocks {
+			if call := block.Tool; call != nil && call.Name == "mcp__modern__echo" {
+				if call.Summary != "modern: 回显结果" || call.ID != "call-1" {
+					t.Fatalf("MCP identity changed: %+v", call)
+				}
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatal("missing MCP tool record")
+	}
 	if len(state.UserResources.MCPServers) != 1 || state.UserResources.MCPServers[0].Exposure != "deferred" || discovered.Load() != 1 || called.Load() != 1 || requests.Load() != 3 {
 		t.Fatalf("unexpected deferred calls discovered=%d called=%d requests=%d", discovered.Load(), called.Load(), requests.Load())
 	}

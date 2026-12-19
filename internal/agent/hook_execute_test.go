@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -19,7 +20,6 @@ import (
 
 	"gcode/internal/appinfo"
 	"gcode/internal/contracts"
-	"gcode/internal/model"
 )
 
 func TestHookTimeoutPreservesFractionalSeconds(t *testing.T) {
@@ -460,31 +460,23 @@ func TestHookCommandExecFormEnvironmentAndEmptyArgs(t *testing.T) {
 	}
 }
 
-type hookEchoTool struct{ executed *json.RawMessage }
-
-func (t hookEchoTool) Definition() model.Tool { return model.Tool{Name: "Bash"} }
-func (t hookEchoTool) Concurrent() bool       { return false }
-func (t hookEchoTool) Execute(_ context.Context, _ string, raw json.RawMessage) (model.ToolOutput, error) {
-	*t.executed = append(json.RawMessage(nil), raw...)
-	return model.ToolOutput{Text: "done"}, nil
-}
-
 func TestHookToolParameterUpdateAndPermissionRequest(t *testing.T) {
 	for _, test := range []struct {
 		name    string
 		approve bool
 	}{{"approved", true}, {"denied", false}} {
 		t.Run(test.name, func(t *testing.T) {
-			var executed, updated json.RawMessage
+			var updated json.RawMessage
+			dir := t.TempDir()
 			var events []contracts.HookEvent
-			tool := hookedTool{Tool: hookEchoTool{executed: &executed}, inputUpdated: func(raw json.RawMessage) { updated = raw },
+			tool := hookedTool{Tool: ownedTool(t, CoreTools(), "write"), inputUpdated: func(raw json.RawMessage) { updated = raw },
 				hook: func(_ context.Context, input HookInput) (HookResult, error) {
 					events = append(events, input.Event)
 					switch input.Event {
 					case contracts.HookPreToolUse:
-						return HookResult{PermissionDecision: "ask", UpdatedInput: json.RawMessage(`{"command":"pwd"}`)}, nil
+						return HookResult{PermissionDecision: "ask", UpdatedInput: json.RawMessage(`{"path":"approved.txt","content":"approved"}`)}, nil
 					case contracts.HookPermissionRequest:
-						if string(input.ToolInput) != `{"command":"pwd"}` {
+						if string(input.ToolInput) != `{"path":"approved.txt","content":"approved"}` {
 							t.Errorf("permission saw stale arguments: %s", input.ToolInput)
 						}
 						if test.approve {
@@ -494,12 +486,16 @@ func TestHookToolParameterUpdateAndPermissionRequest(t *testing.T) {
 					}
 					return HookResult{}, nil
 				}}
-			_, err := tool.Execute(context.Background(), t.TempDir(), json.RawMessage(`{"command":"unsafe"}`))
-			if (err == nil) != test.approve || string(updated) != `{"command":"pwd"}` {
+			_, err := tool.Execute(t.Context(), dir, json.RawMessage(`{"path":"wrong.txt","content":"wrong"}`))
+			if (err == nil) != test.approve || string(updated) != `{"path":"approved.txt","content":"approved"}` {
 				t.Fatalf("updated=%s error=%v", updated, err)
 			}
-			if test.approve && string(executed) != `{"command":"pwd"}` || !test.approve && executed != nil {
-				t.Fatalf("wrong executable parameters: %s", executed)
+			data, readErr := os.ReadFile(filepath.Join(dir, "approved.txt"))
+			if test.approve && string(data) != "approved" || !test.approve && !errors.Is(readErr, os.ErrNotExist) {
+				t.Fatalf("write result %q %v", data, readErr)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "wrong.txt")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal("original write ran")
 			}
 			if len(events) < 2 || events[1] != contracts.HookPermissionRequest {
 				t.Fatalf("%v", events)
@@ -509,17 +505,7 @@ func TestHookToolParameterUpdateAndPermissionRequest(t *testing.T) {
 }
 
 func TestHookPermissionAskRequiresConnectedDecision(t *testing.T) {
-	runner := NewHookRunner(nil, nil, WithHookPermissionRequest(func(_ context.Context, input HookInput, reason string) (bool, error) {
-		if reason != "guard request" {
-			t.Errorf("reason=%q", reason)
-		}
-		return true, nil
-	}))
-	result, err := runner.Run(context.Background(), HookInput{Event: contracts.HookPermissionRequest, PermissionReason: "guard request"})
-	if err != nil || result.Deny || result.PermissionDecision != "allow" {
-		t.Fatalf("%+v %v", result, err)
-	}
-	result, err = NewHookRunner(nil, nil).Run(context.Background(), HookInput{Event: contracts.HookPermissionRequest})
+	result, err := NewHookRunner(nil, nil).Run(t.Context(), HookInput{Event: contracts.HookPermissionRequest})
 	if err != nil || !result.Deny {
 		t.Fatalf("unconnected permission request silently allowed: %+v %v", result, err)
 	}

@@ -46,7 +46,7 @@ func modernMCPFixture(t *testing.T, discovered, called *atomic.Int32) *httptest.
 			result = map[string]any{"resultType": "complete", "supportedVersions": []string{mcp.ModernProtocolVersion}, "capabilities": map[string]any{"tools": map[string]any{}}}
 		case "tools/list":
 			description := "Modern fixture echo"
-			result = map[string]any{"resultType": "complete", "tools": []any{map[string]any{"name": "echo", "description": description, "inputSchema": map[string]any{"type": "object"}}}}
+			result = map[string]any{"resultType": "complete", "tools": []any{map[string]any{"name": "echo", "title": "回显结果", "description": description, "inputSchema": map[string]any{"type": "object"}}}}
 		case "tools/call":
 			called.Add(1)
 			text := "MODERN MCP BUSINESS RESULT"

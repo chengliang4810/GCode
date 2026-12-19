@@ -2,106 +2,102 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"gcode/internal/contracts"
 	"gcode/internal/model"
 )
 
-type probeTool struct {
-	name        string
-	displayName string
-	concurrent  bool
-	execute     func(context.Context) error
-}
-
-type failingImageTool struct{}
-
-func TestToolStartCarriesDisplayMetadataWithoutChangingCallIdentity(t *testing.T) {
-	tool := probeTool{name: "mcp__files__read", displayName: "文件服务: 读取文件", execute: func(context.Context) error { return nil }}
-	var started Event
-	err := executeTools(t.Context(), Options{Emit: func(event Event) error {
-		if event.Kind == "tool.start" {
-			started = event
-		}
-		return nil
-	}}, map[string]Tool{tool.name: tool}, []model.Call{{ID: "call", Name: tool.name, Arguments: `{}`}}, func(model.Message) error { return nil })
-	if err != nil || started.DisplayName != tool.displayName || started.Call.Name != tool.name || started.Call.ID != "call" {
-		t.Fatalf("lost display metadata or protocol identity: %+v error=%v", started, err)
-	}
-}
-
-func (failingImageTool) Definition() model.Tool { return model.Tool{Name: "broken-image"} }
-func (failingImageTool) Concurrent() bool       { return true }
-func (failingImageTool) Execute(context.Context, string, json.RawMessage) (model.ToolOutput, error) {
-	return model.ToolOutput{
-		Text: "read failed", Images: []model.Image{{MIME: "image/png", Data: "private-image-payload"}},
-	}, errors.New("decode failure")
-}
-
 func TestToolErrorsDropImagesAndKeepDisplayText(t *testing.T) {
+	dir := t.TempDir()
+	img := attachmentImage(t, 3, 2)
+	writePNG(t, filepath.Join(dir, "source.png"), decodeReadImage(t, img))
 	var recorded model.Message
 	var ended Event
-	err := executeTools(
-		context.Background(),
-		Options{Emit: func(event Event) error {
+	err := Run(t.Context(), Options{CWD: dir, Tools: CoreTools(),
+		Model: chatService(t, chatStep{calls: []model.Call{{ID: "image", Name: "read", Arguments: `{"path":"source.png"}`}}},
+			chatStep{reply: "done", contains: []string{"image withheld"}, inspect: func(raw string) {
+				if strings.Contains(raw, "data:image/") {
+					t.Error("withheld image sent to model")
+				}
+			}}),
+		Emit: func(event Event) error {
 			if event.Kind == "tool.end" {
 				ended = event
 			}
 			return nil
-		}},
-		map[string]Tool{"broken-image": failingImageTool{}},
-		[]model.Call{{ID: "failed-call", Name: "broken-image", Arguments: "{}"}},
-		func(message model.Message) error { recorded = message; return nil },
-	)
-	if err != nil || !recorded.IsError || len(recorded.Images) != 0 ||
-		!strings.Contains(recorded.Text, "decode failure") || !ended.Error ||
-		strings.Contains(ended.Output, "private-image-payload") {
-		t.Fatalf("error output published image bytes: message=%+v event=%+v err=%v", recorded, ended, err)
+		},
+		Hook: func(_ context.Context, input HookInput) (HookResult, error) {
+			if input.Event == contracts.HookPostToolUse {
+				return HookResult{Deny: true, Reason: "image withheld"}, nil
+			}
+			return HookResult{}, nil
+		},
+		Record: func(m model.Message) error {
+			if m.Role == "tool" {
+				recorded = m
+			}
+			return nil
+		},
+	})
+	if err != nil || !recorded.IsError || len(recorded.Images) != 0 || !strings.Contains(recorded.Text, "image withheld") || !ended.Error || strings.Contains(ended.Output, img.Data) {
+		t.Fatalf("invalid error: %+v %+v %v", recorded, ended, err)
 	}
 }
 
-func (t probeTool) Definition() model.Tool {
-	return model.Tool{Name: t.name, DisplayName: t.displayName}
-}
-func (t probeTool) Concurrent() bool { return t.concurrent }
-func (t probeTool) Execute(ctx context.Context, _ string, _ json.RawMessage) (model.ToolOutput, error) {
-	return model.ToolOutput{Text: t.name}, t.execute(ctx)
-}
-
 func TestReadToolsOverlapAndMutationIsBarrier(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	var running, started atomic.Int32
+	dir := t.TempDir()
+	for _, name := range []string{"a", "b"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("before-"+name), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var started, completed atomic.Int32
 	both := make(chan struct{})
-	read := probeTool{name: "Read", concurrent: true, execute: func(ctx context.Context) error {
-		running.Add(1)
-		defer running.Add(-1)
-		if started.Add(1) == 2 {
-			close(both)
-		}
-		select {
-		case <-both:
+	var ids []string
+	err := Run(ctx, Options{CWD: dir, Tools: CoreTools(),
+		Model: chatService(t, chatStep{calls: []model.Call{
+			{ID: "a", Name: "read", Arguments: `{"path":"a"}`},
+			{ID: "b", Name: "read", Arguments: `{"path":"b"}`},
+			{ID: "c", Name: "write", Arguments: `{"path":"a","content":"after"}`},
+		}}, chatStep{reply: "done", contains: []string{"before-a", "before-b"}}),
+		Emit: func(Event) error { return nil },
+		Hook: func(ctx context.Context, input HookInput) (HookResult, error) {
+			switch {
+			case input.Event == contracts.HookPreToolUse && input.ToolName == "read":
+				if started.Add(1) == 2 {
+					close(both)
+				}
+				select {
+				case <-both:
+				case <-ctx.Done():
+					return HookResult{}, ctx.Err()
+				}
+			case input.Event == contracts.HookPostToolUse && input.ToolName == "read":
+				completed.Add(1)
+			case input.Event == contracts.HookPreToolUse && input.ToolName == "write":
+				if completed.Load() != 2 {
+					t.Error("write started before reads completed")
+				}
+			}
+			return HookResult{}, nil
+		},
+		Record: func(m model.Message) error {
+			if m.Role == "tool" {
+				ids = append(ids, m.CallID)
+			}
 			return nil
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}}
-	write := probeTool{name: "Write", execute: func(context.Context) error {
-		if running.Load() != 0 || started.Load() != 2 {
-			t.Error("mutation crossed the read barrier")
-		}
-		return nil
-	}}
-	var recorded []string
-	err := executeTools(ctx, Options{Emit: func(Event) error { return nil }}, map[string]Tool{"Read": read, "Write": write},
-		[]model.Call{{ID: "a", Name: "Read"}, {ID: "b", Name: "Read"}, {ID: "c", Name: "Write"}},
-		func(m model.Message) error { recorded = append(recorded, m.CallID); return nil })
-	if err != nil || len(recorded) != 3 || recorded[0] != "a" || recorded[1] != "b" || recorded[2] != "c" {
-		t.Fatalf("%v %v", recorded, err)
+		},
+	})
+	data, readErr := os.ReadFile(filepath.Join(dir, "a"))
+	if err != nil || strings.Join(ids, "") != "abc" || readErr != nil || string(data) != "after" {
+		t.Fatalf("%v %v %q %v", ids, err, data, readErr)
 	}
 }

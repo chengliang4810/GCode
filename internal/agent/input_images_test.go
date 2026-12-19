@@ -10,7 +10,6 @@ import (
 	"image/color"
 	"image/png"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -118,34 +117,32 @@ func TestRunCommitsBoundedInputBeforeFirstRequest(t *testing.T) {
 	original := attachmentImage(t, 4096, 64)
 	old := model.Message{Role: "user", Text: "stable prefix"}
 	input := model.Message{Role: "user", UserInput: true, Text: "inspect", Images: []model.Image{original}}
-	var committed model.Message
-	calls := 0
+	committed := make(chan model.Message, 1)
 	err := Run(t.Context(), Options{
 		Request: model.Request{History: []model.Message{old, input}},
-		Model: testModel{stream: func(request model.Request) (model.Result, error) {
-			calls++
-			if !reflect.DeepEqual(request.History[0], old) || len(committed.Images) != 1 ||
-				committed.Images[0].Width != 2000 || !reflect.DeepEqual(request.History[1], committed) {
-				t.Fatal("request escaped before bounded input was committed")
+		Model: chatService(t, chatStep{reply: "done", contains: []string{old.Text, input.Text}, inspect: func(raw string) {
+			select {
+			case message := <-committed:
+				if len(message.Images) != 1 || message.Images[0].Width != 2000 || !strings.Contains(raw, message.Images[0].Data) {
+					t.Error("unbounded input crossed the model boundary")
+				}
+			default:
+				t.Error("request preceded input commit")
 			}
-			return model.Result{Message: model.Message{Role: "assistant", Text: "done"}}, nil
-		}},
-		CommitPreparedInput: func(message model.Message) error { committed = message; return nil },
+		}}),
+		CommitPreparedInput: func(m model.Message) error { committed <- m; return nil },
 		Record:              func(model.Message) error { return nil }, Emit: func(Event) error { return nil },
 	})
-	if err != nil || calls != 1 || input.Images[0] != original {
-		t.Fatal("input preparation round trip failed", err, calls)
+	if err != nil || input.Images[0] != original {
+		t.Fatal("input preparation round trip failed", err)
 	}
 }
 
 func TestRunDoesNotSendImagesWhenInputCommitFails(t *testing.T) {
 	failure := errors.New("disk full")
 	err := Run(t.Context(), Options{
-		Request: model.Request{History: []model.Message{{Role: "user", UserInput: true, Images: []model.Image{attachmentImage(t, 3, 2)}}}},
-		Model: testModel{stream: func(model.Request) (model.Result, error) {
-			t.Fatal("model received an uncommitted image")
-			return model.Result{}, nil
-		}},
+		Request:             model.Request{History: []model.Message{{Role: "user", UserInput: true, Images: []model.Image{attachmentImage(t, 3, 2)}}}},
+		Model:               chatService(t),
 		CommitPreparedInput: func(model.Message) error { return failure },
 		Record:              func(model.Message) error { return nil }, Emit: func(Event) error { return nil },
 	})

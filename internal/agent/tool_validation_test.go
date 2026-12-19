@@ -3,7 +3,10 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -11,82 +14,54 @@ import (
 	"gcode/internal/model"
 )
 
-type schemaProbe struct {
-	def model.Tool
-	run func(json.RawMessage)
-}
-
-func (t schemaProbe) Definition() model.Tool { return t.def }
-func (t schemaProbe) Concurrent() bool       { return false }
-func (t schemaProbe) Execute(_ context.Context, _ string, raw json.RawMessage) (model.ToolOutput, error) {
-	t.run(raw)
-	return model.ToolOutput{Text: "done"}, nil
-}
-
 func TestToolSchemaRequiresBooleanBackground(t *testing.T) {
-	def := model.Tool{Name: "subagent", Parameters: map[string]any{
-		"type": "object", "additionalProperties": false,
-		"required": []string{"prompt"},
-		"properties": map[string]any{
-			"prompt":            map[string]any{"type": "string"},
-			"run_in_background": map[string]any{"type": "boolean"},
-		},
-	}}
+	tools, closeTasks, _ := RunToolSetWithTasks(t.Context())
+	defer closeTasks()
+	def := ownedTool(t, tools, "shell").Definition()
 	for _, test := range []struct {
 		name, args, wantError string
 		background            bool
 	}{
-		{"boolean", `{"prompt":"task","run_in_background":true}`, "", true},
-		{"string true", `{"prompt":"task","run_in_background":"true"}`, "expected boolean", false},
-		{"string false", `{"prompt":"task","run_in_background":"false"}`, "expected boolean", false},
-		{"omitted", `{"prompt":"task"}`, "", false},
-		{"bad string", `{"prompt":"task","run_in_background":"yes"}`, "expected boolean", false},
-		{"null", `{"prompt":"task","run_in_background":null}`, "expected boolean", false},
-		{"number", `{"prompt":"task","run_in_background":1}`, "expected boolean", false},
-		{"wrong prompt", `{"prompt":5}`, "prompt argument type is wrong", false},
+		{"boolean", `{"command":"task","run_in_background":true}`, "", true},
+		{"string true", `{"command":"task","run_in_background":"true"}`, "expected boolean", false},
+		{"string false", `{"command":"task","run_in_background":"false"}`, "expected boolean", false},
+		{"omitted", `{"command":"task"}`, "", false},
+		{"bad string", `{"command":"task","run_in_background":"yes"}`, "expected boolean", false},
+		{"null", `{"command":"task","run_in_background":null}`, "expected boolean", false},
+		{"number", `{"command":"task","run_in_background":1}`, "expected boolean", false},
+		{"wrong command", `{"command":5}`, "command argument type is wrong", false},
 		{"missing", `{}`, "required", false},
-		{"unknown", `{"prompt":"task","extra":true}`, "additionalProperties", false},
+		{"unknown", `{"command":"task","extra":true}`, "additionalProperties", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			called := false
-			tool := schemaProbe{def: def, run: func(raw json.RawMessage) {
-				called = true
-				var args struct {
-					Background bool `json:"run_in_background"`
-				}
-				if err := json.Unmarshal(raw, &args); err != nil || args.Background != test.background {
-					t.Fatalf("unexpected background flag: %s (%v)", raw, err)
-				}
-			}}
-			var result model.Message
-			err := executeTools(t.Context(), Options{Emit: func(Event) error { return nil }},
-				map[string]Tool{"subagent": tool}, []model.Call{{ID: "call", Name: "subagent", Arguments: test.args}},
-				func(m model.Message) error { result = m; return nil })
-			if err != nil {
-				t.Fatal(err)
-			}
+			raw, err := PrepareToolArguments(def, json.RawMessage(test.args))
 			if test.wantError != "" {
-				if called || !result.IsError || !strings.Contains(result.Text, test.wantError) {
-					t.Fatalf("invalid input executed or feedback missing: called=%v result=%+v", called, result)
+				if err == nil || !strings.Contains(err.Error(), test.wantError) {
+					t.Fatalf("validation error=%v want %q", err, test.wantError)
 				}
-			} else if !called || result.IsError {
-				t.Fatalf("valid input rejected: %+v", result)
+				return
+			}
+			var args struct {
+				Background bool `json:"run_in_background"`
+			}
+			if err != nil || json.Unmarshal(raw, &args) != nil || args.Background != test.background {
+				t.Fatalf("background flag: %s (%v)", raw, err)
 			}
 		})
 	}
 }
 
 func TestToolSchemaRejectsHookRewrittenType(t *testing.T) {
-	called := false
-	tool := schemaProbe{def: model.Tool{Name: "Write", Parameters: map[string]any{
-		"type": "object", "properties": map[string]any{"content": map[string]any{"type": "string"}},
-	}}, run: func(json.RawMessage) { called = true }}
-	_, err := ExecuteHookedTool(t.Context(), tool, "", json.RawMessage(`{"content":"ok"}`),
+	dir := t.TempDir()
+	_, err := ExecuteHookedTool(t.Context(), writeTool{}, dir, json.RawMessage(`{"path":"result","content":"ok"}`),
 		func(context.Context, HookInput) (HookResult, error) {
-			return HookResult{UpdatedInput: json.RawMessage(`{"content":false}`)}, nil
+			return HookResult{UpdatedInput: json.RawMessage(`{"path":"result","content":false}`)}, nil
 		}, "call")
-	if called || err == nil || !strings.Contains(err.Error(), "content argument type is wrong") {
-		t.Fatalf("hook bypassed validation: called=%v err=%v", called, err)
+	if err == nil || !strings.Contains(err.Error(), "content argument type is wrong") {
+		t.Fatalf("validation error=%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "result")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("invalid input wrote to disk")
 	}
 }
 
@@ -183,34 +158,20 @@ func TestCoreToolSchemasCompileForExecutionValidation(t *testing.T) {
 }
 
 func TestRunReturnsSchemaErrorToModelForCorrection(t *testing.T) {
-	steps, effects := 0, 0
-	def := model.Tool{Name: "subagent", Parameters: map[string]any{
-		"type": "object", "properties": map[string]any{"run_in_background": map[string]any{"type": "boolean"}},
-	}}
-	tool := schemaProbe{def: def, run: func(json.RawMessage) { effects++ }}
-	backend := testModel{stream: func(request model.Request) (model.Result, error) {
-		steps++
-		switch steps {
-		case 1:
-			return model.Result{Message: model.Message{Role: "assistant", Calls: []model.Call{{
-				ID: "bad", Name: "subagent", Arguments: `{"run_in_background":"yes"}`,
-			}}}, Stop: model.StopTools}, nil
-		case 2:
-			last := request.History[len(request.History)-1]
-			if !last.IsError || !strings.Contains(last.Text, "expected boolean") || effects != 0 {
-				t.Fatalf("model did not receive actionable error before effects: %+v, effects=%d", last, effects)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "result")
+	backend := chatService(t,
+		chatStep{calls: []model.Call{{ID: "bad", Name: "write", Arguments: `{"path":"result","content":false}`}}},
+		chatStep{contains: []string{"content argument type is wrong"}, inspect: func(string) {
+			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Error("bad arguments already wrote the file")
 			}
-			return model.Result{Message: model.Message{Role: "assistant", Calls: []model.Call{{
-				ID: "fixed", Name: "subagent", Arguments: `{"run_in_background":true}`,
-			}}}, Stop: model.StopTools}, nil
-		default:
-			return model.Result{Message: model.Message{Role: "assistant", Text: "finished"}, Stop: model.StopComplete}, nil
-		}
-	}}
-	err := Run(t.Context(), Options{Model: backend, Tools: []Tool{tool},
-		Record: func(model.Message) error { return nil }, Emit: func(Event) error { return nil },
-	})
-	if err != nil || effects != 1 || steps != 3 {
-		t.Fatalf("correction failed: err=%v effects=%d steps=%d", err, effects, steps)
+		}, calls: []model.Call{{ID: "fixed", Name: "write", Arguments: `{"path":"result","content":"verified"}`}}},
+		chatStep{reply: "finished"})
+	err := Run(t.Context(), Options{Model: backend, Tools: CoreTools(), CWD: dir,
+		Record: func(model.Message) error { return nil }, Emit: func(Event) error { return nil }})
+	data, readErr := os.ReadFile(path)
+	if err != nil || readErr != nil || string(data) != "verified" {
+		t.Fatalf("correction failed: %v %v %s", err, readErr, data)
 	}
 }

@@ -161,10 +161,6 @@ func WithHookRewake(wake func(context.Context, HookExecution) error) HookRunnerO
 	return func(h *HookRunner) { h.rewake = wake }
 }
 
-func WithHookPermissionRequest(ask func(context.Context, HookInput, string) (bool, error)) HookRunnerOption {
-	return func(h *HookRunner) { h.ask = ask }
-}
-
 // HookOnceState can be retained by a session across separate run-owned runners.
 type HookOnceState struct {
 	mu        sync.Mutex
@@ -191,7 +187,6 @@ type HookRunner struct {
 	http        *http.Client
 	asyncResult func(context.Context, HookExecution) error
 	rewake      func(context.Context, HookExecution) error
-	ask         func(context.Context, HookInput, string) (bool, error)
 	// background is the parent of asynchronous hooks. They outlive the turn
 	// that started them, so the host owns this context.
 	background context.Context
@@ -331,18 +326,8 @@ func (h *HookRunner) Run(ctx context.Context, input HookInput) (HookResult, erro
 		resultErr = errors.Join(resultErr, item.err)
 	}
 	if input.Event == contracts.HookPermissionRequest && result.PermissionDecision != "allow" && !result.Deny {
-		result.Reason = firstHookText(result.Reason, input.PermissionReason)
-		if h.ask == nil {
-			result.Deny = true
-			result.Reason = firstHookText(result.Reason, "Hook requires a permission decision, but no permission handler is configured.")
-		} else {
-			allowed, err := h.ask(ctx, input, result.Reason)
-			resultErr = errors.Join(resultErr, err)
-			result.Deny = !allowed || err != nil
-			if allowed && err == nil {
-				result.PermissionDecision = "allow"
-			}
-		}
+		result.Deny = true
+		result.Reason = firstHookText(result.Reason, input.PermissionReason, "Hook did not allow this operation.")
 	}
 	return result, resultErr
 }

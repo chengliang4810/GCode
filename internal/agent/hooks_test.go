@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -228,20 +227,10 @@ func TestRunTriggersImplementedHookEvents(t *testing.T) {
 	directory := t.TempDir()
 	var mu sync.Mutex
 	var seen []contracts.HookEvent
-	steps := 0
-	backend := testModel{stream: func(request model.Request) (model.Result, error) {
-		steps++
-		if steps == 1 {
-			if !strings.Contains(request.History[len(request.History)-1].Text, "policy context") {
-				t.Fatal("hook context did not reach model")
-			}
-			return model.Result{Message: model.Message{Role: "assistant", Calls: []model.Call{
-				{ID: "write", Name: "write", Arguments: `{"path":"proof.txt","content":"done"}`},
-				{ID: "read", Name: "read", Arguments: `{"path":"missing.txt"}`},
-			}}}, nil
-		}
-		return model.Result{Message: model.Message{Role: "assistant", Text: "complete"}}, nil
-	}}
+	backend := chatService(t, chatStep{contains: []string{"policy context"}, calls: []model.Call{
+		{ID: "write", Name: "write", Arguments: `{"path":"proof.txt","content":"done"}`},
+		{ID: "read", Name: "read", Arguments: `{"path":"missing.txt"}`},
+	}}, chatStep{reply: "complete"})
 	err := Run(context.Background(), Options{
 		Model: backend, CWD: directory, Tools: CoreTools(), HookSource: "startup",
 		Request: model.Request{History: []model.Message{{Role: "user", Text: "task", UserInput: true}}},
@@ -276,27 +265,11 @@ func TestRunTriggersImplementedHookEvents(t *testing.T) {
 
 func TestHookDeniesToolAndStopCanContinue(t *testing.T) {
 	directory := t.TempDir()
-	steps, stops := 0, 0
-	backend := testModel{stream: func(request model.Request) (model.Result, error) {
-		steps++
-		switch steps {
-		case 1:
-			return model.Result{Message: model.Message{Role: "assistant", Calls: []model.Call{
-				{ID: "write", Name: "write", Arguments: `{"path":"denied.txt","content":"no"}`},
-			}}}, nil
-		case 2:
-			if last := request.History[len(request.History)-1]; !last.IsError || !strings.Contains(last.Text, "blocked") {
-				t.Fatalf("denial was not returned to model: %+v", last)
-			}
-		case 3:
-			if !strings.Contains(request.History[len(request.History)-1].Text, "verify first") {
-				t.Fatal("stop feedback missing")
-			}
-		default:
-			t.Fatal("stop hook continued unexpectedly")
-		}
-		return model.Result{Message: model.Message{Role: "assistant", Text: "finished"}}, nil
-	}}
+	stops := 0
+	backend := chatService(t,
+		chatStep{calls: []model.Call{{ID: "write", Name: "write", Arguments: `{"path":"denied.txt","content":"no"}`}}},
+		chatStep{contains: []string{"blocked"}, reply: "finished"},
+		chatStep{contains: []string{"verify first"}, reply: "finished"})
 	err := Run(context.Background(), Options{
 		Model: backend, CWD: directory, Tools: CoreTools(),
 		Record: func(model.Message) error { return nil }, Emit: func(Event) error { return nil },
@@ -314,8 +287,8 @@ func TestHookDeniesToolAndStopCanContinue(t *testing.T) {
 			return HookResult{}, nil
 		},
 	})
-	if err != nil || steps != 3 {
-		t.Fatalf("steps=%d error=%v", steps, err)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(directory, "denied.txt")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("denied tool executed")
@@ -324,11 +297,8 @@ func TestHookDeniesToolAndStopCanContinue(t *testing.T) {
 
 func TestUserPromptHooksOnlyRunForExplicitHumanInputs(t *testing.T) {
 	var prompts []string
-	step, idle, drained := 0, false, false
-	backend := testModel{stream: func(model.Request) (model.Result, error) {
-		step++
-		return model.Result{Message: model.Message{Role: "assistant", Text: "done"}}, nil
-	}}
+	idle, drained := false, false
+	backend := chatService(t, chatStep{reply: "done"}, chatStep{reply: "done", contains: []string{"automatic goal continuation"}})
 	err := Run(context.Background(), Options{
 		Model: backend,
 		Request: model.Request{History: []model.Message{
@@ -360,29 +330,26 @@ func TestUserPromptHooksOnlyRunForExplicitHumanInputs(t *testing.T) {
 			return HookResult{}, nil
 		},
 	})
-	if err != nil || step != 2 || !slices.Equal(prompts, []string{"queued human input"}) {
-		t.Fatalf("internal continuation was treated as human input: step=%d prompts=%v err=%v", step, prompts, err)
+	if err != nil || !slices.Equal(prompts, []string{"queued human input"}) {
+		t.Fatalf("internal continuation was treated as human input: prompts=%v err=%v", prompts, err)
 	}
 }
 
 func TestStopHookContextContinuesWithFeedback(t *testing.T) {
-	calls := 0
-	err := Run(context.Background(), Options{
-		Model: testModel{stream: func(model.Request) (model.Result, error) {
-			calls++
-			return model.Result{Message: model.Message{Role: "assistant", Text: "done"}}, nil
-		}},
+	feedback := false
+	err := Run(t.Context(), Options{Model: chatService(t, chatStep{reply: "done"}, chatStep{reply: "done", contains: []string{"Notification recorded."}}),
 		Record: func(model.Message) error { return nil }, Emit: func(Event) error { return nil },
 
 		Hook: func(_ context.Context, input HookInput) (HookResult, error) {
-			if input.Event == contracts.HookStop && calls == 1 {
+			if input.Event == contracts.HookStop && !feedback {
+				feedback = true
 				return HookResult{Context: "Notification recorded."}, nil
 			}
 			return HookResult{}, nil
 		},
 	})
-	if err != nil || calls != 2 {
-		t.Fatalf("Stop feedback did not continue execution once: calls=%d err=%v", calls, err)
+	if err != nil || !feedback {
+		t.Fatal("stop feedback failed", err)
 	}
 }
 
