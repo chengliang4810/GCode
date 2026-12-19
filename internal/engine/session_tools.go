@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"gcode/internal/resources"
 	sessions "gcode/internal/session"
 	"io"
 	"time"
@@ -36,7 +37,7 @@ func (e *Engine) hasBackgroundTasksLocked(sessionID string) bool {
 	return false
 }
 
-func (e *Engine) sessionRuntimeTools(session contracts.Session, envFile string) ([]agent.Tool, error) {
+func (e *Engine) sessionRuntimeTools(session contracts.Session, loaded resources.Runtime) ([]agent.Tool, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.closed {
@@ -53,16 +54,12 @@ func (e *Engine) sessionRuntimeTools(session contracts.Session, envFile string) 
 		shell = run.general.Shell
 	}
 	if owner := e.sessionTools[session.ID]; owner != nil {
-		return e.wrapSessionTools(session.ID, owner.tasks.ToolsForShell(shell, envFile)), nil
-	}
-	environment, err := e.storage.ProcessEnvironment(session.StorageRootID, session.ID)
-	if err != nil {
-		return nil, err
+		return e.wrapSessionTools(session.ID, owner.tasks.ToolsForShell(shell, loaded.EnvFile)), nil
 	}
 	owner := &sessionToolSet{goals: make(map[string]goalScope)}
 	var tools []agent.Tool
 	tools, owner.cleanup, owner.tasks = agent.RunToolSetWithTasks(context.Background(), agent.RunToolOptions{
-		Shell: shell, Env: environment, EnvFile: envFile,
+		Shell: shell, Env: loaded.Environment, EnvFile: loaded.EnvFile,
 		OpenOutput: func() (io.WriteCloser, string, error) { return e.journal.OpenOutput(session) },
 		TaskStarted: func(taskID string) {
 			e.mu.Lock()

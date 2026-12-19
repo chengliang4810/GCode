@@ -32,7 +32,7 @@ func TestHookTranscriptCacheIsReleasedAfterConversationDeletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	core.mu.Unlock()
-	path, err := core.writeHookTranscript(sid)
+	path, err := core.writeHookTranscript(sid, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,9 +46,9 @@ func TestHookTranscriptCacheIsReleasedAfterConversationDeletion(t *testing.T) {
 	if err := core.DeleteSession(t.Context(), contracts.DeleteSession{ID: sid}); err != nil {
 		t.Fatal(err)
 	}
-	core.performance.hookMu.Lock()
-	_, cached := core.performance.hookTranscripts[sid]
-	core.performance.hookMu.Unlock()
+	core.mu.Lock()
+	_, cached := core.hookFiles[sid]
+	core.mu.Unlock()
 	if cached {
 		t.Fatal("deleted conversation remains pinned by hook transcript cache")
 	}
@@ -107,7 +107,7 @@ func TestHookTranscriptRebuildsAfterExternalChange(t *testing.T) {
 			sid := core.state.Sessions[0].ID
 			defer pinSessionView(t, core, sid)()
 			core.journal.Transcripts[sid].History = []model.Message{{Role: "user", Text: "first"}}
-			path, err := core.writeHookTranscript(sid)
+			path, err := core.writeHookTranscript(sid, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -129,7 +129,7 @@ func TestHookTranscriptRebuildsAfterExternalChange(t *testing.T) {
 				t.Fatal(err)
 			}
 			core.journal.Transcripts[sid].History = append(core.journal.Transcripts[sid].History, model.Message{Role: "assistant", Text: "second"})
-			if _, err = core.writeHookTranscript(sid); err != nil {
+			if _, err = core.writeHookTranscript(sid, nil); err != nil {
 				t.Fatal(err)
 			}
 			data, err := os.ReadFile(path)
@@ -149,7 +149,7 @@ func TestHookTranscriptReusesUnchangedAndAppendsOnlyNewRecords(t *testing.T) {
 	sid := core.state.Sessions[0].ID
 	defer pinSessionView(t, core, sid)()
 	core.journal.Transcripts[sid].History = []model.Message{{Role: "user", Text: "first"}}
-	path, err := core.writeHookTranscript(sid)
+	path, err := core.writeHookTranscript(sid, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,11 +158,11 @@ func TestHookTranscriptReusesUnchangedAndAppendsOnlyNewRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The externally changed stamp requires one safe full replacement.
-	if _, err := core.writeHookTranscript(sid); err != nil {
+	if _, err := core.writeHookTranscript(sid, nil); err != nil {
 		t.Fatal(err)
 	}
 	first, _ := os.Stat(path)
-	if _, err := core.writeHookTranscript(sid); err != nil {
+	if _, err := core.writeHookTranscript(sid, nil); err != nil {
 		t.Fatal(err)
 	}
 	unchanged, _ := os.Stat(path)
@@ -170,7 +170,7 @@ func TestHookTranscriptReusesUnchangedAndAppendsOnlyNewRecords(t *testing.T) {
 		t.Fatal("unchanged export rewrote the transcript")
 	}
 	core.journal.Transcripts[sid].History = append(core.journal.Transcripts[sid].History, model.Message{Role: "assistant", Text: "second"})
-	if _, err := core.writeHookTranscript(sid); err != nil {
+	if _, err := core.writeHookTranscript(sid, nil); err != nil {
 		t.Fatal(err)
 	}
 	appended, _ := os.Stat(path)
@@ -179,7 +179,7 @@ func TestHookTranscriptReusesUnchangedAndAppendsOnlyNewRecords(t *testing.T) {
 		t.Fatalf("append replaced or duplicated records: %s %v", data, err)
 	}
 	core.journal.Transcripts[sid].History[0].Text = "revised"
-	if _, err := core.writeHookTranscript(sid); err != nil {
+	if _, err := core.writeHookTranscript(sid, nil); err != nil {
 		t.Fatal(err)
 	}
 	data, _ = os.ReadFile(path)
@@ -187,7 +187,7 @@ func TestHookTranscriptReusesUnchangedAndAppendsOnlyNewRecords(t *testing.T) {
 		t.Fatalf("changed prefix was not replaced: %s", data)
 	}
 	core.journal.Transcripts[sid].History = core.journal.Transcripts[sid].History[:1]
-	if _, err := core.writeHookTranscript(sid); err != nil {
+	if _, err := core.writeHookTranscript(sid, nil); err != nil {
 		t.Fatal(err)
 	}
 	data, _ = os.ReadFile(path)
@@ -195,7 +195,7 @@ func TestHookTranscriptReusesUnchangedAndAppendsOnlyNewRecords(t *testing.T) {
 		t.Fatalf("shortened history was appended: %s", data)
 	}
 	core.providers = []model.Provider{{APIKey: "revised"}}
-	if _, err := core.writeHookTranscript(sid); err != nil {
+	if _, err := core.writeHookTranscript(sid, nil); err != nil {
 		t.Fatal(err)
 	}
 	data, _ = os.ReadFile(path)
@@ -228,7 +228,7 @@ func TestHookTranscriptUsesExistingBoundDirectory(t *testing.T) {
 		core.mu.Lock()
 		core.journal.Transcripts[session.ID].History = []model.Message{{Role: "user", Text: text}}
 		core.mu.Unlock()
-		path, err := core.writeHookTranscript(session.ID)
+		path, err := core.writeHookTranscript(session.ID, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -254,7 +254,7 @@ func TestHookTranscriptUsesExistingBoundDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.Rename(retained, directory)
-	if _, err := core.writeHookTranscript(session.ID); err == nil {
+	if _, err := core.writeHookTranscript(session.ID, nil); err == nil {
 		t.Fatal("missing historical conversation directory was accepted")
 	}
 	if _, err := os.Stat(directory); !os.IsNotExist(err) {
@@ -296,7 +296,7 @@ func TestHookTranscriptRejectsDirectorySymlinks(t *testing.T) {
 				t.Skipf("directory symlink creation unavailable: %v", err)
 			}
 			defer os.Remove(directory)
-			if _, err := core.writeHookTranscript(session.ID); err == nil {
+			if _, err := core.writeHookTranscript(session.ID, nil); err == nil {
 				t.Fatal("transcript export followed a directory symlink")
 			}
 			content, err := os.ReadFile(protected)
@@ -304,5 +304,38 @@ func TestHookTranscriptRejectsDirectorySymlinks(t *testing.T) {
 				t.Fatalf("transcript export changed external data: %q, %v", content, err)
 			}
 		})
+	}
+}
+
+func TestHookTranscriptRedactsHookSecretsAcrossTextAndArguments(t *testing.T) {
+	core := openStorageTestCore(t, t.TempDir())
+	defer core.Close()
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{}); err != nil {
+		t.Fatal(err)
+	}
+	sid := core.state.Sessions[0].ID
+	defer pinSessionView(t, core, sid)()
+	const env = "GCODE_HOOK_TEST_AUTH"
+	t.Setenv(env, "hook-runtime-test")
+	core.mu.Lock()
+	core.state.Settings.Hooks = []contracts.HookRule{{
+		ID: "check-hook", Type: "http", Enabled: true, Event: contracts.HookUserPromptSubmit,
+		AllowedEnvVars: []string{env}, Headers: map[string]string{"Authorization": "Bearer hook-header-test"},
+	}}
+	core.journal.Transcripts[sid].History = []model.Message{
+		{Role: "user", Text: "keep visible hook-runtime-test hook-header-test"},
+		{Role: "assistant", Calls: []model.Call{{ID: "id", Name: "read", Arguments: `{"path":["hook-runtime-test"],"hook-header-test":"secret"}`}}},
+	}
+	core.mu.Unlock()
+	path, err := core.writeHookTranscript(sid, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(body, []byte("keep visible")) || bytes.Contains(body, []byte("hook-runtime-test")) || bytes.Contains(body, []byte("hook-header-test")) {
+		t.Fatal("hook credential retained in the exported conversation or surrounding content lost")
 	}
 }

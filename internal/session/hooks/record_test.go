@@ -1,4 +1,4 @@
-package engine
+package hooks
 
 import (
 	"errors"
@@ -22,7 +22,7 @@ func TestHookExecutionRecordPreservesDiagnosticsForEveryEventAndHandler(t *testi
 						Input: agent.HookInput{Event: event}, Output: `{"raw":"secret"}`, Stderr: "diagnostic secret",
 						Result: agent.HookResult{SystemMessage: "visible notice"}, ExitCodeKnown: kind == "command",
 					}
-					record := hookExecutionRecord(execution, func(text string) string {
+					record := Record(execution, func(text string) string {
 						return strings.ReplaceAll(text, "secret", "[REDACTED]")
 					})
 					if record.Event != event || record.Name != "Skill hook" || record.RuleID != "rule" ||
@@ -58,7 +58,7 @@ func TestHookExecutionRecordStatusesAndSuppression(t *testing.T) {
 				Rule: contracts.HookRule{ID: "fallback-name"}, Input: agent.HookInput{Event: contracts.HookPreToolUse},
 				Result: test.result, Err: test.err, Output: "raw-output",
 			}
-			record := hookExecutionRecord(execution, func(text string) string { return text })
+			record := Record(execution, func(text string) string { return text })
 			if record.Status != test.status || record.Name != "fallback-name" || !strings.Contains(record.Details, test.detail) {
 				t.Fatalf("wrong status or diagnostic: %+v", record)
 			}

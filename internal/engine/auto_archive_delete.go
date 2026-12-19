@@ -102,9 +102,7 @@ func (e *Engine) deleteConversationsLocked(ids []string, now time.Time) error {
 		delete(e.journal.Transcripts, key)
 		delete(e.journal.Dirty, key)
 		e.journal.Evict(key)
-		e.performance.hookMu.Lock()
-		delete(e.performance.hookTranscripts, key)
-		e.performance.hookMu.Unlock()
+		delete(e.hookFiles, key)
 		job.owner = e.sessionTools[key]
 		delete(e.sessionTools, key)
 		e.enqueueSessionCleanupLocked(job)

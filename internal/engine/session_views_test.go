@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"gcode/internal/session/hooks"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -403,7 +404,7 @@ func TestTaskOutputReloadsCompletedSubagentWithoutRetainingItsBody(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tools, err := core.sessionRuntimeTools(parentSession, "")
+	tools, err := openSessionTools(core, parentSession)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -469,7 +470,7 @@ func TestAsyncHookCompletionCommitsRecordAfterConversationBodyWasReleased(t *tes
 		Args: []string{"-test.run=^TestEngineHookProcessHelper$", "--", "engine-hook-helper",
 			filepath.Join(home, "hook-input.json"), `{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"saved async hook"}}`},
 		Enabled: true, Async: true,
-	}})
+	}}, hooks.Options{})
 	if _, err := invoke(t.Context(), agent.HookInput{Event: contracts.HookStop}); err != nil {
 		t.Fatal(err)
 	}
@@ -522,7 +523,7 @@ func TestLateAsyncHookAfterSessionDeleteDoesNotRecreateState(t *testing.T) {
 		Args: []string{"-test.run=^TestEngineHookProcessHelper$", "--", "engine-hook-helper",
 			filepath.Join(home, "hook-input.json"), `{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"late hook"}}`, "", startedPath, releasePath},
 		Enabled: true, Async: true,
-	}})
+	}}, hooks.Options{})
 	if _, err := invoke(t.Context(), agent.HookInput{Event: contracts.HookStop}); err != nil {
 		t.Fatal(err)
 	}

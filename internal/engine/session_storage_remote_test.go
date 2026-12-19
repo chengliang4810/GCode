@@ -126,7 +126,7 @@ func TestSessionTreeRemotePagesAfterNavigation(t *testing.T) {
 	if err := other.SwitchSessionNode(ctx, session.ID, ids[3]); err == nil {
 		t.Fatal("unauthorized navigation succeeded")
 	}
-	tools, err := core.sessionRuntimeTools(session, "")
+	tools, err := openSessionTools(core, session)
 	if err != nil {
 		t.Fatal(err)
 	}

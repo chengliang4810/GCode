@@ -125,7 +125,7 @@ func TestSubagentLargeResultDeliveryAndRestart(t *testing.T) {
 			}
 			check := func(core *Engine) {
 				t.Helper()
-				tools, err := core.sessionRuntimeTools(parentSession, "")
+				tools, err := openSessionTools(core, parentSession)
 				if err != nil {
 					t.Fatal(err)
 				}

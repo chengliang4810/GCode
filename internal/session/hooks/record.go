@@ -1,4 +1,4 @@
-package engine
+package hooks
 
 import (
 	"strings"
@@ -7,7 +7,7 @@ import (
 	"gcode/internal/contracts"
 )
 
-func hookExecutionRecord(execution agent.HookExecution, redact func(string) string) contracts.HookRecord {
+func Record(execution agent.HookExecution, redact func(string) string) contracts.HookRecord {
 	name := execution.Rule.Name
 	if name == "" {
 		name = execution.Rule.ID
@@ -54,4 +54,21 @@ func hookExecutionRecord(execution agent.HookExecution, redact func(string) stri
 		record.ExitCode = &code
 	}
 	return record
+}
+
+func unsupportedHookOutputs(result agent.HookResult) []string {
+	var fields []string
+	if result.UpdatedPermissions != nil {
+		fields = append(fields, "updatedPermissions")
+	}
+	if result.InitialUserMessage != "" {
+		fields = append(fields, "initialUserMessage")
+	}
+	if result.ReloadSkills {
+		fields = append(fields, "reloadSkills")
+	}
+	if result.TerminalSequence != "" {
+		fields = append(fields, "terminalSequence")
+	}
+	return fields
 }

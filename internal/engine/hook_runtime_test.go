@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	registry "gcode/internal/providers"
+	"gcode/internal/session/hooks"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -55,7 +56,7 @@ func TestHookRuntimeAgentUsesActualToolsAndInheritedModel(t *testing.T) {
 				subagentText(w, model.Chat, `{"ok":true}`)
 			}))
 			writeResourceFile(t, cwd, "proof.txt", "REAL FILE EVIDENCE")
-			evaluate := hookRuntimeEvaluator(hookRuntimeOptions{Model: boundHookModel(t, core), Tools: agent.CoreTools(), Protocol: model.Chat}, contracts.Session{})
+			evaluate := hooks.Evaluator(hooks.Options{Model: boundHookModel(t, core), Tools: agent.CoreTools(), Protocol: model.Chat}, contracts.Session{})
 			result, err := evaluate(t.Context(), contracts.HookRule{Type: "agent", Prompt: "Read proof.txt and verify."}, agent.HookInput{CWD: cwd})
 			if repeat {
 				if err == nil || !strings.Contains(err.Error(), "50") || calls.Load() != 50 {
@@ -79,7 +80,7 @@ func TestHookRuntimeMCPUsesExactConnectedNamespace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	evaluate := hookRuntimeEvaluator(hookRuntimeOptions{Tools: tools}, contracts.Session{})
+	evaluate := hooks.Evaluator(hooks.Options{Tools: tools}, contracts.Session{})
 	result, err := evaluate(t.Context(), contracts.HookRule{Type: "mcp_tool", MCPServer: "example_service", ToolName: "echo", ToolInput: json.RawMessage(`{"path":"proof.txt"}`)}, agent.HookInput{})
 	if err != nil || called.Load() != 1 || !strings.Contains(result.Output, "MODERN MCP BUSINESS RESULT") {
 		t.Fatalf("%+v %v", result, err)
@@ -200,7 +201,7 @@ func TestHookRuntimeRedactsSensitiveOutputAndExportsBoundTranscript(t *testing.T
 		AllowedEnvVars: []string{"GCODE_TEST_HOOK_API_TOKEN"}, Args: []string{"-test.run=^TestEngineHookProcessHelper$", "--", "engine-hook-helper", filepath.Join(workspace, "hook.json"),
 			`{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"` + secret + `"}}`}}
 	run := &activeRun{id: "fixture-hook-run"}
-	runner, invoke := core.runHookRunner(session, run, []contracts.HookRule{rule})
+	runner, invoke := core.runHookRunner(session, run, []contracts.HookRule{rule}, hooks.Options{})
 	result, err := invoke(context.Background(), agent.HookInput{Event: contracts.HookSessionStart, Source: "startup"})
 	if err != nil {
 		t.Fatal(err)
@@ -403,7 +404,7 @@ func TestHookRuntimeEventsExposeActualProcessResultAndIdentity(t *testing.T) {
 	}
 	rule := contracts.HookRule{ID: "local/Stop/0/0", Name: "nonunique-name", Event: contracts.HookStop, Type: "command", Command: program, Enabled: true,
 		Args: []string{"-test.run=^TestEngineHookProcessHelper$", "--", "engine-hook-helper", filepath.Join(workspace, "event-input.json"), `{}`}}
-	runner, invoke := core.runHookRunner(session, &activeRun{id: "hook-event"}, []contracts.HookRule{rule})
+	runner, invoke := core.runHookRunner(session, &activeRun{id: "hook-event"}, []contracts.HookRule{rule}, hooks.Options{})
 	if _, err := invoke(context.Background(), agent.HookInput{Event: contracts.HookStop}); err != nil {
 		t.Fatal(err)
 	}

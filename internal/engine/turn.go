@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"gcode/internal/gitworkspace"
 	"gcode/internal/resources"
+	"gcode/internal/session/hooks"
 	"log"
 	"time"
 
@@ -18,15 +19,14 @@ import (
 )
 
 type turn struct {
-	live        sessionModel
-	session     contracts.Session
-	requestID   string
-	environment map[string]string
-	profiles    []contracts.SubagentProfile
-	hooks       []contracts.HookRule
-	once        *agent.HookOnceState
-	skipStart   bool
-	source      string
+	live      sessionModel
+	session   contracts.Session
+	requestID string
+	profiles  []contracts.SubagentProfile
+	hooks     []contracts.HookRule
+	once      *agent.HookOnceState
+	skipStart bool
+	source    string
 }
 
 func (t *turn) tools(ctx context.Context, loaded resources.Runtime) (sessions.Prompt, []agent.Tool, error) {
@@ -42,9 +42,9 @@ func (t *turn) tools(ctx context.Context, loaded resources.Runtime) (sessions.Pr
 	if child == nil || !child.profile.SkipProjectInstructions {
 		prompt.Instructions = resources.Instructions(root, session.CWD)
 	}
-	tools, toolErr := e.sessionRuntimeTools(session, loaded.EnvFile)
-	remote, mcpWarnings, mcpErr := e.loadMCPTools(ctx, root, session, t.environment)
-	remote, skipped := filterMCPToolsForProtocol(remote, target.provider.Protocol)
+	tools, toolErr := e.sessionRuntimeTools(session, loaded)
+	remote, mcpWarnings, mcpErr := e.loadMCPTools(ctx, root, session, loaded.Environment)
+	remote, skipped := sessions.FilterMCPTools(remote, target.provider.Protocol)
 	mcpWarnings = append(append(loaded.Warnings, mcpWarnings...), skipped...)
 	tools = append(tools, remote...)
 	toolErr = errors.Join(toolErr, mcpErr)
@@ -81,18 +81,21 @@ func (t *turn) execute(ctx context.Context, history []model.Message) error {
 		log.Printf("save conversation source context: %v", err)
 	}
 	loaded, resourcesErr := e.prepareRuntimeResources(e.storage.ConfigDirectory(), session, t.profiles)
+	if resourcesErr != nil {
+		return resourcesErr
+	}
 	prompt, tools, toolErr := t.tools(ctx, loaded)
+	if toolErr != nil {
+		return toolErr
+	}
 	auxiliary := t.live
 	auxiliary.trackReply = false
-	_, invokeHook := e.runHookRunner(session, run, append(t.hooks, loaded.Hooks...), hookRuntimeOptions{
-		Protocol: t.live.target.provider.Protocol, Model: auxiliary, Tools: tools, Warnings: prompt.Warnings, EnvFile: loaded.EnvFile, OnceState: t.once,
+	_, invokeHook := e.runHookRunner(session, run, append(t.hooks, loaded.Hooks...), hooks.Options{
+		Protocol: t.live.target.provider.Protocol, Model: auxiliary, Tools: tools, Warnings: prompt.Warnings, EnvFile: loaded.EnvFile, Environment: loaded.Environment, OnceState: t.once,
 	})
 	e.mu.Lock()
 	run.hook = invokeHook
 	e.mu.Unlock()
-	if err := errors.Join(resourcesErr, toolErr); err != nil {
-		return err
-	}
 	if child := run.subagent; child != nil {
 		started, err := e.subagentStartHook(ctx, session, child)
 		if err != nil {

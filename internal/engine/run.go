@@ -273,10 +273,6 @@ func (e *Engine) startRunWithModelLocked(
 	} else if !info.IsDir() {
 		return errors.New("workspace path is not a directory")
 	}
-	processEnv, err := e.storage.ProcessEnvironment(session.StorageRootID, session.ID)
-	if err != nil {
-		return err
-	}
 	runtime := e.runtimeLocked(session.ID)
 	runCtx, execution, err := runtime.Begin(ctx)
 	if err != nil {
@@ -352,7 +348,7 @@ func (e *Engine) startRunWithModelLocked(
 	session.Goal = session.Goal.Clone()
 	t := turn{
 		live:    sessionModel{core: e, target: target, sessionID: session.ID, run: run, trackReply: true},
-		session: session, requestID: requestID, environment: processEnv,
+		session: session, requestID: requestID,
 		profiles: contracts.CloneSubagentProfiles(config.Settings.Subagents),
 		hooks:    contracts.CloneHookRules(config.Settings.Hooks), once: &runtime.HookOnce,
 		skipStart: child != nil || !runtime.FirstTurn(), source: hookSource,

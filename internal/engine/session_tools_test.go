@@ -50,7 +50,7 @@ func TestSessionBackgroundTaskPanelLifecycle(t *testing.T) {
 		}
 	}
 	session, other := core.state.Sessions[0], core.state.Sessions[1]
-	tools, err := core.sessionRuntimeTools(session, "")
+	tools, err := openSessionTools(core, session)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,11 +122,11 @@ func TestSessionDeleteCleanupStopsOnlyOwnedBackgroundTasks(t *testing.T) {
 		}
 	}
 	deleted, other := core.state.Sessions[0], core.state.Sessions[1]
-	tools, err := core.sessionRuntimeTools(deleted, "")
+	tools, err := openSessionTools(core, deleted)
 	if err != nil {
 		t.Fatal(err)
 	}
-	otherTools, err := core.sessionRuntimeTools(other, "")
+	otherTools, err := openSessionTools(core, other)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestSessionDeleteCleanupStopsOnlyOwnedBackgroundTasks(t *testing.T) {
 	if strings.TrimSpace(out.Data.(map[string]any)["stdout"].(string)) != "still-open" {
 		t.Fatalf("unrelated owner cannot accept further work: %s", out.Text)
 	}
-	if _, err := core.sessionRuntimeTools(deleted, ""); err == nil {
+	if _, err := openSessionTools(core, deleted); err == nil {
 		t.Fatal("deleted session could recreate an owner")
 	}
 }
@@ -176,7 +176,7 @@ func TestSessionDeletePersistenceFailureKeepsBackgroundOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	session := core.state.Sessions[0]
-	tools, err := core.sessionRuntimeTools(session, "")
+	tools, err := openSessionTools(core, session)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ func TestHostCloseWaitsForDetachedSessionOwnerCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	session := core.state.Sessions[0]
-	if _, err := core.sessionRuntimeTools(session, ""); err != nil {
+	if _, err := openSessionTools(core, session); err != nil {
 		t.Fatal(err)
 	}
 	entered, release := make(chan struct{}), make(chan struct{})

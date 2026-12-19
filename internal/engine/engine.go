@@ -16,6 +16,7 @@ import (
 	registry "gcode/internal/providers"
 	"gcode/internal/resources"
 	sessions "gcode/internal/session"
+	"gcode/internal/session/hooks"
 	sessionstore "gcode/internal/session/store"
 	"gcode/internal/storage"
 	"gcode/internal/terminalhost"
@@ -72,7 +73,7 @@ type Engine struct {
 	sessionCleanup []sessionCleanup
 	cleanupDone    chan struct{}
 
-	performance    enginePerformance
+	hookFiles      map[string]*hooks.Transcript
 	instructionsMu sync.Mutex
 	mu             stateMutex
 	storage        *storage.Store

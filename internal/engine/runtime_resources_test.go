@@ -3,6 +3,9 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"gcode/internal/agent"
+	"gcode/internal/contracts"
+	"gcode/internal/resources"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,7 +33,7 @@ func TestSessionBackgroundTaskSurvivesModelTurn(t *testing.T) {
 	session.CWD = t.TempDir()
 	core.state.Sessions[core.state.SessionIndex(session.ID)] = session
 	core.mu.Unlock()
-	tools, err := core.sessionRuntimeTools(session, "")
+	tools, err := openSessionTools(core, session)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +57,7 @@ func TestSessionBackgroundTaskSurvivesModelTurn(t *testing.T) {
 	if taskID == "" {
 		t.Fatalf("missing background task ID: %s", result.Text)
 	}
-	next, _ := core.sessionRuntimeTools(session, "")
+	next, _ := openSessionTools(core, session)
 	if len(next) != len(tools) {
 		t.Fatal("session changed its task owner")
 	}
@@ -65,4 +68,12 @@ func TestSessionBackgroundTaskSurvivesModelTurn(t *testing.T) {
 	if err != nil || !strings.Contains(value.Text, "SESSION_TASK") {
 		t.Fatalf("background session task lost: %q %v", value.Text, err)
 	}
+}
+
+func openSessionTools(core *Engine, session contracts.Session) ([]agent.Tool, error) {
+	env, err := core.storage.ProcessEnvironment(session.StorageRootID, session.ID)
+	if err != nil {
+		return nil, err
+	}
+	return core.sessionRuntimeTools(session, resources.Runtime{Environment: env})
 }

@@ -11,11 +11,12 @@ import (
 )
 
 type Runtime struct {
-	Profiles []contracts.SubagentProfile
-	Hooks    []contracts.HookRule
-	EnvFile  string
-	Warnings []string
-	Catalog  Catalog
+	Profiles    []contracts.SubagentProfile
+	Hooks       []contracts.HookRule
+	Environment map[string]string
+	EnvFile     string
+	Warnings    []string
+	Catalog     Catalog
 }
 
 func (r Runtime) Instructions() string { return r.Catalog.Instructions() }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"gcode/internal/session/hooks"
 	"log/slog"
 	"maps"
 	"slices"
@@ -77,7 +78,7 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 		bound := sessionModel{core: e, target: target, sessionID: session.ID, run: run}
 		loaded, tools, err := e.compactHookResources(ctx, session, root, profileSnapshot)
 		hookRules = append(hookRules, loaded.Hooks...)
-		_, invoke := e.runHookRunner(session, run, hookRules, hookRuntimeOptions{Model: bound, Protocol: target.provider.Protocol, Tools: tools, Warnings: loaded.Warnings, EnvFile: loaded.EnvFile, OnceState: onceState})
+		_, invoke := e.runHookRunner(session, run, hookRules, hooks.Options{Model: bound, Protocol: target.provider.Protocol, Tools: tools, Warnings: loaded.Warnings, EnvFile: loaded.EnvFile, Environment: loaded.Environment, OnceState: onceState})
 		var compacted []model.Message
 		var startupContext []model.Message
 		if err == nil {
@@ -91,7 +92,7 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 			history, err = e.journal.ExecutionImages(session.StorageRootID, history)
 		}
 		if err == nil {
-			request := model.Request{System: prompt.System, Tools: prompt.Tools, Effort: prompt.Effort, History: history}
+			request := model.Request{System: hooks.Diagnostics(prompt.System, loaded.Warnings), Tools: prompt.Tools, Effort: prompt.Effort, History: history}
 			compacted, err = compaction.Compact(ctx, bound, request, bound.contextLimits(), false)
 		}
 		if err == nil {

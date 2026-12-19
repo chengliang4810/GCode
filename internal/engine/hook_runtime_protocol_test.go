@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	registry "gcode/internal/providers"
+	"gcode/internal/session/hooks"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -110,7 +111,7 @@ func TestHookRuntimeAgentFiltersMCPNamesForBoundProtocol(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			evaluate := hookRuntimeEvaluator(hookRuntimeOptions{Model: gateway, Protocol: provider.Protocol, Tools: tools, Warnings: []string{"discovery diagnostic fixture"}}, contracts.Session{})
+			evaluate := hooks.Evaluator(hooks.Options{Model: gateway, Protocol: provider.Protocol, Tools: tools, Warnings: []string{"discovery diagnostic fixture"}}, contracts.Session{})
 			result, err := evaluate(context.Background(), contracts.HookRule{Type: "agent", Model: "haiku", Prompt: "Verify using MCP."}, agent.HookInput{CWD: cwd})
 			if err != nil || result.Output != `{"ok":true}` || modelCalls.Load() != 2 || toolCalls.Load() != 1 {
 				t.Fatalf("hook verifier result=%+v error=%v models=%d tools=%d", result, err, modelCalls.Load(), toolCalls.Load())
@@ -133,7 +134,7 @@ func TestHookRuntimeCompactionRetainsMCPDiagnosticsAtModelBoundary(t *testing.T)
 	for range 6 {
 		history = append(history, model.Message{Role: "user", Text: "Earlier work"})
 	}
-	_, err := compaction.Compact(context.Background(), hookRuntimeDiagnosticModel{inner: backend, warnings: []string{"MCP skipped fixture"}}, model.Request{History: history}, compaction.Limits{}, false)
+	_, err := compaction.Compact(context.Background(), backend, model.Request{System: hooks.Diagnostics("", []string{"MCP skipped fixture"}), History: history}, compaction.Limits{}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

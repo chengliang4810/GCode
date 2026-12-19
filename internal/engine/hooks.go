@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"gcode/internal/session/hooks"
 	"slices"
 	"strings"
 	"time"
@@ -10,26 +11,21 @@ import (
 	"gcode/internal/contracts"
 )
 
-func (e *Engine) runHookRunner(session contracts.Session, run *activeRun, rules []contracts.HookRule, runtimeOptions ...hookRuntimeOptions) (*agent.HookRunner, func(context.Context, agent.HookInput) (agent.HookResult, error)) {
-	options := hookRuntimeOptions{}
-	if len(runtimeOptions) > 0 {
-		options = runtimeOptions[len(runtimeOptions)-1]
+func (e *Engine) runHookRunner(session contracts.Session, run *activeRun, rules []contracts.HookRule, options hooks.Options) (*agent.HookRunner, func(context.Context, agent.HookInput) (agent.HookResult, error)) {
+	if len(rules) == 0 {
+		return nil, func(context.Context, agent.HookInput) (agent.HookResult, error) { return agent.HookResult{}, nil }
 	}
 	options.Tools = slices.Clone(options.Tools)
 	options.Warnings = slices.Clone(options.Warnings)
-	processEnv, processEnvErr := e.storage.ProcessEnvironment(session.StorageRootID, session.ID)
-	// Background handlers may outlive this session's model and MCP connections.
-	redact := func(s string) string { return s }
-	if len(rules) != 0 {
-		redact, _ = e.hookTextRedactorState(session.ID, rules)
-	}
+	// Background handlers may outlive the session's model and MCP connections.
+	redact, _ := e.hookTextRedactorState(session.ID, rules)
 	queue := func(execution agent.HookExecution, wakeIdle bool) error {
-		execution.Result = redactHookResultWith(execution.Result, redact)
+		execution.Result = hooks.RedactResult(execution.Result, redact)
 		execution.Stderr = redact(execution.Stderr)
 		return e.queueHookResult(session.ID, execution, wakeIdle)
 	}
 	runner := agent.NewHookRunner(rules, func(execution agent.HookExecution) error {
-		record := hookExecutionRecord(execution, redact)
+		record := hooks.Record(execution, redact)
 		title := redact(execution.Result.SessionTitle)
 		if execution.Input.Event == contracts.HookSessionStart && !slices.Contains([]string{"startup", "resume", "fork"}, execution.Input.Source) {
 			title = ""
@@ -87,7 +83,7 @@ func (e *Engine) runHookRunner(session contracts.Session, run *activeRun, rules 
 			Text:       redact(execution.Output), Error: failure, ExitCode: record.ExitCode,
 		})
 		return nil
-	}, agent.WithHookEvaluator(hookRuntimeEvaluator(options, session)), agent.WithHookOnceState(options.OnceState),
+	}, agent.WithHookEvaluator(hooks.Evaluator(options, session)), agent.WithHookOnceState(options.OnceState),
 		agent.WithHookBackgroundContext(e.background), agent.WithHookBackgroundTracker(e),
 		agent.WithHookAsyncResult(func(_ context.Context, execution agent.HookExecution) error {
 			return queue(execution, false)
@@ -96,12 +92,9 @@ func (e *Engine) runHookRunner(session contracts.Session, run *activeRun, rules 
 			return queue(execution, true)
 		}))
 	invoke := func(ctx context.Context, input agent.HookInput) (agent.HookResult, error) {
-		if processEnvErr != nil {
-			return agent.HookResult{}, processEnvErr
-		}
 		input.SessionID, input.RunID, input.CWD = session.ID, run.id, session.CWD
 		input.EnvFile = options.EnvFile
-		input.Environment = processEnv
+		input.Environment = options.Environment
 		if input.SubagentType == "" {
 			input.SubagentType = session.SubagentType
 		}
@@ -127,39 +120,22 @@ func (e *Engine) runHookRunner(session contracts.Session, run *activeRun, rules 
 			transcriptSession = run.subagent.parentSessionID
 			input.SessionID = transcriptSession
 		}
-		path, err := e.writeHookTranscript(transcriptSession)
+		path, err := e.writeHookTranscript(transcriptSession, rules)
 		if err != nil {
 			return agent.HookResult{}, err
 		}
 		input.TranscriptPath = path
 		if input.Event == contracts.HookSubagentStop {
-			childPath, err := e.writeHookTranscript(session.ID)
+			childPath, err := e.writeHookTranscript(session.ID, rules)
 			if err != nil {
 				return agent.HookResult{}, err
 			}
 			input.AgentTranscriptPath = childPath
 		}
 		result, err := runner.Run(ctx, input)
-		return redactHookResultWith(result, redact), err
+		return hooks.RedactResult(result, redact), err
 	}
 	return runner, invoke
-}
-
-func unsupportedHookOutputs(result agent.HookResult) []string {
-	var fields []string
-	if result.UpdatedPermissions != nil {
-		fields = append(fields, "updatedPermissions")
-	}
-	if result.InitialUserMessage != "" {
-		fields = append(fields, "initialUserMessage")
-	}
-	if result.ReloadSkills {
-		fields = append(fields, "reloadSkills")
-	}
-	if result.TerminalSequence != "" {
-		fields = append(fields, "terminalSequence")
-	}
-	return fields
 }
 
 func (e *Engine) rejectHookInputLocked(sessionID, inputID string, run *activeRun) (goalCleared, queueChanged bool) {

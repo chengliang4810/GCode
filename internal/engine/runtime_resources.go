@@ -12,5 +12,10 @@ func (e *Engine) prepareRuntimeResources(root string, session contracts.Session,
 	if err != nil {
 		return resources.Runtime{}, fmt.Errorf("session resources: %w", err)
 	}
-	return resources.Prepare(root, runtimeRoot, session.CWD, session.ID, profiles)
+	loaded, err := resources.Prepare(root, runtimeRoot, session.CWD, session.ID, profiles)
+	if err != nil {
+		return resources.Runtime{}, err
+	}
+	loaded.Environment, err = e.storage.ProcessEnvironment(session.StorageRootID, session.ID)
+	return loaded, err
 }

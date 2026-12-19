@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	registry "gcode/internal/providers"
+	sessions "gcode/internal/session"
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
@@ -119,7 +120,7 @@ func (m sessionModel) Stream(ctx context.Context, request model.Request, emit fu
 	// definitions it can encode, including after a cross-protocol switch.
 	tools := make([]model.Tool, 0, len(request.Tools))
 	for _, tool := range request.Tools {
-		if warning := mcpToolProtocolWarning(tool.Name, provider.Protocol); warning != "" {
+		if warning := sessions.MCPWarning(tool.Name, provider.Protocol); warning != "" {
 			if tool.Name == request.RequiredTool {
 				return model.Result{}, fmt.Errorf("%s cannot encode the required tool %s", provider.Protocol, tool.Name)
 			}

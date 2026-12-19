@@ -157,9 +157,7 @@ func (e *Engine) evictSessionLocked(id string) {
 		}
 	}
 	e.journal.Evict(id)
-	e.performance.hookMu.Lock()
-	delete(e.performance.hookTranscripts, id)
-	e.performance.hookMu.Unlock()
+	delete(e.hookFiles, id)
 	delete(e.journal.Transcripts, id)
 	delete(e.state.Messages, id)
 	for i := range e.state.Runs {
