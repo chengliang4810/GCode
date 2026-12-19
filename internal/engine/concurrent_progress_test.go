@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -13,6 +14,11 @@ import (
 )
 
 func TestOneSessionStreamsDuringAnotherSessionSave(t *testing.T) {
+	t.Run("commit", func(t *testing.T) { streamDuringSave(t, false) })
+	t.Run("rollback", func(t *testing.T) { streamDuringSave(t, true) })
+}
+
+func streamDuringSave(t *testing.T, fail bool) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	send := make(chan struct{})
@@ -82,12 +88,36 @@ func TestOneSessionStreamsDuringAnotherSessionSave(t *testing.T) {
 		}
 	}
 	waitText("first")
+	if fail {
+		core.mu.Lock()
+		err := core.persistLocked(active.ID)
+		core.mu.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	started, release := make(chan struct{}), make(chan struct{})
 	resume := sync.OnceFunc(func() { close(release) })
 	defer resume()
 	saved := make(chan error, 1)
+	blockedPath := t.TempDir()
 	go func() {
+		if fail {
+			err := core.mutate(ctx, mutationScope{sessionID: saving.ID}, func(tx *mutation) error {
+				return core.withStateUnlocked(true, func() error {
+					close(started)
+					<-release
+					return os.WriteFile(blockedPath, []byte("write"), 0600)
+				})
+			})
+			if err == nil {
+				saved <- fmt.Errorf("write to a directory succeeded")
+				return
+			}
+			saved <- nil
+			return
+		}
 		core.mu.Lock()
 		defer core.mu.Unlock()
 		err := core.holdPersistenceLocked(saving.ID, true, started, release)
@@ -118,6 +148,16 @@ func TestOneSessionStreamsDuringAnotherSessionSave(t *testing.T) {
 	resume()
 	if err := <-saved; err != nil {
 		t.Fatal(err)
+	}
+	if fail {
+		core.mu.Lock()
+		revision := core.state.Revision
+		err := core.persistLocked()
+		disk, readErr := core.journal.Read(active, core.journal.Records[active.ID])
+		core.mu.Unlock()
+		if revision < live.Revision || err != nil || readErr != nil || lastReplyText(disk.Messages) != "first second" {
+			t.Fatalf("rollback lost streamed progress: revision=%v want >=%v disk=%q save=%v read=%v", revision, live.Revision, lastReplyText(disk.Messages), err, readErr)
+		}
 	}
 	close(finish)
 	settled := waitIdle(t, core, active.ID)

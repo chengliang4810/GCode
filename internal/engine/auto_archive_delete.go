@@ -3,7 +3,6 @@ package engine
 import (
 	"errors"
 	sessionstore "gcode/internal/session/store"
-	"maps"
 	"slices"
 	"time"
 
@@ -53,8 +52,7 @@ func (e *Engine) deleteConversationsLocked(ids []string, now time.Time) error {
 			return errors.New("stop active subagents before deleting their parent session")
 		}
 	}
-	before := contracts.CloneSnapshot(e.state)
-	dirty := maps.Clone(e.journal.Dirty)
+	before := e.journal.Checkpoint()
 	if e.journal.PendingCleanup == nil {
 		e.journal.PendingCleanup = make(map[string]sessionstore.Cleanup)
 	}
@@ -73,9 +71,9 @@ func (e *Engine) deleteConversationsLocked(ids []string, now time.Time) error {
 		delete(e.state.ContextUsage, session.ID)
 	}
 	e.state.Sessions = slices.DeleteFunc(e.state.Sessions, func(s contracts.Session) bool { return deleted[s.ID] != "" })
-	e.state.ModelRequests = slices.DeleteFunc(e.state.ModelRequests, func(r contracts.ModelRequest) bool { return deleted[r.SessionID] != "" })
+	e.state.ModelRequests = slices.DeleteFunc(slices.Clone(e.state.ModelRequests), func(r contracts.ModelRequest) bool { return deleted[r.SessionID] != "" })
 	e.state.Runs = slices.DeleteFunc(e.state.Runs, func(r contracts.Run) bool { return deleted[r.SessionID] != "" })
-	e.state.Changes = slices.DeleteFunc(e.state.Changes, func(c contracts.Change) bool { return deleted[c.SessionID] != "" })
+	e.state.Changes = slices.DeleteFunc(slices.Clone(e.state.Changes), func(c contracts.Change) bool { return deleted[c.SessionID] != "" })
 	e.state.Queue = slices.DeleteFunc(e.state.Queue, func(q contracts.QueuedMessage) bool { return deleted[q.SessionID] != "" })
 	var treesChanged bool
 	for _, session := range before.Sessions {
@@ -84,7 +82,9 @@ func (e *Engine) deleteConversationsLocked(ids []string, now time.Time) error {
 		}
 	}
 	if err := e.persistLocked(); err != nil {
-		e.state, e.journal.Dirty = before, dirty
+		if e.journal.Rollback(before) {
+			e.publishLocked(contracts.Event{Kind: contracts.EventStorageUnavailable})
+		}
 		for key := range deleted {
 			delete(e.journal.PendingCleanup, key)
 		}

@@ -34,6 +34,9 @@ func (e *Engine) fileCommandLocked(command contracts.ChangeFile) error {
 	if err != nil {
 		return err
 	}
+	if result.Updated || result.Removed {
+		e.state.Files = slices.Clone(e.state.Files)
+	}
 	if result.Updated {
 		e.state.Files[index] = result.File
 	}

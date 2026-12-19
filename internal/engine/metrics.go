@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"slices"
 
 	"gcode/internal/accounting"
 	"gcode/internal/contracts"
@@ -83,11 +84,18 @@ func (e *Engine) refreshMetricsLocked() {
 				times[run.ID] = run.DurationMS
 			}
 		}
+		copied := false
 		for i := range messages {
-			if milliseconds, exists := times[messages[i].TurnID]; exists {
-				messages[i].DurationMS = milliseconds
+			ms, exists := times[messages[i].TurnID]
+			if !exists || messages[i].DurationMS == ms {
+				continue
 			}
+			if !copied {
+				messages = slices.Clone(messages)
+				e.state.Messages[id] = messages
+				copied = true
+			}
+			messages[i].DurationMS = ms
 		}
-		e.state.Messages[id] = messages
 	}
 }

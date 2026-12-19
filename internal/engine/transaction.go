@@ -3,11 +3,12 @@ package engine
 import (
 	"context"
 	"errors"
-	"gcode/internal/gitworkspace"
+	sessionstore "gcode/internal/session/store"
 	"maps"
 	"slices"
 
 	"gcode/internal/contracts"
+	"gcode/internal/gitworkspace"
 	"gcode/internal/model"
 )
 
@@ -20,7 +21,7 @@ type mutationScope struct {
 
 type mutation struct {
 	engine           *Engine
-	before           contracts.Snapshot
+	before           sessionstore.Checkpoint
 	providers        []model.Provider
 	providersChanged bool
 	required         []string
@@ -71,41 +72,21 @@ func (e *Engine) mutate(ctx context.Context, scope mutationScope, apply func(*mu
 			return err
 		}
 	}
-	tx.before = contracts.CloneSnapshot(e.state)
+	tx.before = e.journal.Checkpoint()
 	providers := e.providers
 	if scope.providers {
 		providers = slices.Clone(e.providers)
 	}
 	tx.providers = providers
 	taskModels := maps.Clone(e.taskModels)
-	transcripts := e.journal.Transcripts.Checkpoint()
-	records := maps.Clone(e.journal.Records)
-	dirty := maps.Clone(e.journal.Dirty)
+
 	defer func() {
-		if resultErr != nil {
-			for _, session := range e.state.Sessions {
-				if !transcripts.Loaded(session.ID) && e.journal.Transcripts.Loaded(session.ID) && !slices.ContainsFunc(tx.before.Sessions, func(previous contracts.Session) bool { return previous.ID == session.ID }) {
-					e.journal.ReleaseEmpty(session)
-				}
-			}
-			storageErrors := map[string]string{}
-			for _, session := range e.state.Sessions {
-				if session.StorageError != "" {
-					storageErrors[session.ID] = session.StorageError
-				}
-			}
-			e.state, e.providers, e.journal.Transcripts = tx.before, providers, transcripts
-			e.taskModels = taskModels
-			e.journal.Records = records
-			e.journal.Dirty = dirty
-			for i := range e.state.Sessions {
-				if message := storageErrors[e.state.Sessions[i].ID]; message != "" {
-					e.state.Sessions[i].StorageError = message
-				}
-			}
-			if len(storageErrors) > 0 {
-				e.publishLocked(contracts.Event{Kind: contracts.EventStorageUnavailable, SessionID: affectedSession})
-			}
+		if resultErr == nil {
+			return
+		}
+		e.providers, e.taskModels = providers, taskModels
+		if e.journal.Rollback(tx.before) {
+			e.publishLocked(contracts.Event{Kind: contracts.EventStorageUnavailable, SessionID: affectedSession})
 		}
 	}()
 

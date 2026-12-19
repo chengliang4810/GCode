@@ -178,9 +178,13 @@ func (e *Engine) DeleteSession(ctx context.Context, command contracts.DeleteSess
 	if err := command.Validate(); err != nil {
 		return err
 	}
-	return e.mutate(ctx, mutationScope{}, func(tx *mutation) error {
-		return e.deleteSessionLocked(command.ID)
-	})
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.checkLocked(ctx); err != nil {
+		return err
+	}
+	defer e.evictIdleSessionsLocked()
+	return e.deleteSessionLocked(command.ID)
 }
 
 func (e *Engine) RetrySessionStorage(ctx context.Context, command contracts.RetrySessionStorage) error {
