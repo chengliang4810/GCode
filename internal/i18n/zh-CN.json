@@ -1,4 +1,5 @@
 {
+  "Delete this automation? Conversations are kept.": "删除此自动化任务？已生成的会话会保留。",
   "The model connection closed before the reply finished, and retries did not recover it. Completed tool results are saved; send a message to continue.": "模型连接在回复完成前断开，重试后仍未恢复。已完成的工具结果已保留，可继续发送消息。",
   "Run failed: %s": "运行失败：%s",
   "This question is closed.": "此问题已结束。",

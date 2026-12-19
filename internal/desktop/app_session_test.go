@@ -435,13 +435,11 @@ func TestSnapshotEventRestoresExplicitlyOmittedImmutableCollections(t *testing.T
 	for _, remote := range []bool{false, true} {
 		t.Run(map[bool]string{false: "native", true: "remote-wire"}[remote], func(t *testing.T) {
 			a := testApp(t)
-			a.state.AutomationRuns = []contracts.AutomationRun{{ID: "automation-history"}}
 			files := a.state.Files
 			next := a.state
 			next.Revision++
 			next.Files = nil
-			next.AutomationRuns = nil
-			event := contracts.Event{Kind: "state.changed", Snapshot: &next, FilesUnchanged: true, AutomationRunsUnchanged: true}
+			event := contracts.Event{Kind: "state.changed", Snapshot: &next, FilesUnchanged: true}
 			if remote {
 				data, err := json.Marshal(event)
 				if err != nil {
@@ -452,7 +450,7 @@ func TestSnapshotEventRestoresExplicitlyOmittedImmutableCollections(t *testing.T
 				}
 			}
 			a.applyEvent(event)
-			if !slices.Equal(a.state.Files, files) || len(a.state.AutomationRuns) != 1 {
+			if !slices.Equal(a.state.Files, files) {
 				t.Fatal("omitted collections erased resident history")
 			}
 			if event.Snapshot.Files != nil {
@@ -461,9 +459,8 @@ func TestSnapshotEventRestoresExplicitlyOmittedImmutableCollections(t *testing.T
 			next = a.state
 			next.Revision++
 			next.Files = nil
-			next.AutomationRuns = nil
 			a.applyEvent(contracts.Event{Kind: "state.changed", Snapshot: &next})
-			if len(a.state.Files) != 0 || len(a.state.AutomationRuns) != 0 {
+			if len(a.state.Files) != 0 {
 				t.Fatal("explicit empty replacement was ignored")
 			}
 		})

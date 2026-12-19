@@ -63,20 +63,19 @@ type patchNamedSections contracts.Snapshot
 
 func (sections patchNamedSections) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
-		Sessions       []contracts.Session
-		SessionGroups  []contracts.SessionGroup
-		Messages       map[string][]contracts.Message
-		Runs           []contracts.Run
-		Queue          []contracts.QueuedMessage
-		Automations    []contracts.Automation
-		AutomationRuns []contracts.AutomationRun
-		Terminals      []contracts.Terminal
-		Devices        []contracts.Device
-		Files          []contracts.File
-		Changes        []contracts.Change
-		ContextUsage   map[string]contracts.ContextUsage
+		Sessions      []contracts.Session
+		SessionGroups []contracts.SessionGroup
+		Messages      map[string][]contracts.Message
+		Runs          []contracts.Run
+		Queue         []contracts.QueuedMessage
+		Automations   []contracts.Automation
+		Terminals     []contracts.Terminal
+		Devices       []contracts.Device
+		Files         []contracts.File
+		Changes       []contracts.Change
+		ContextUsage  map[string]contracts.ContextUsage
 	}{sections.Sessions, sections.SessionGroups, sections.Messages,
-		sections.Runs, sections.Queue, sections.Automations, sections.AutomationRuns,
+		sections.Runs, sections.Queue, sections.Automations,
 		sections.Terminals, sections.Devices, sections.Files,
 		sections.Changes, sections.ContextUsage})
 }
@@ -606,11 +605,6 @@ func TestPatchEntryOpsFollowTheAutomationTrigger(t *testing.T) {
 	storeTestMessage(t, core, state.Sessions[0].ID, "first conversation history")
 	storeTestMessage(t, core, state.Sessions[1].ID, "second conversation history")
 	job := state.Automations[0]
-	job.Continuous = true
-	if err := core.EditAutomation(ctx, contracts.EditAutomation{Action: contracts.SaveAutomation, Automation: &job}); err != nil {
-		t.Fatal(err)
-	}
-
 	events, err := subscribeFrames(t, core, ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -621,7 +615,7 @@ func TestPatchEntryOpsFollowTheAutomationTrigger(t *testing.T) {
 	}
 	view := *initial.Snapshot
 	seen := map[string]int{}
-	if err := core.RunAutomation(ctx, contracts.RunAutomation{ID: job.ID}); err != nil {
+	if err := core.fireAutomation(ctx, job, job.NextAt); err != nil {
 		t.Fatal(err)
 	}
 	triggered := ""
@@ -641,7 +635,7 @@ func TestPatchEntryOpsFollowTheAutomationTrigger(t *testing.T) {
 			}
 			seen[string(event.Kind)]++
 			if event.Kind == "automation.due" {
-				triggered = assertAutomationDueFrame(t, event, wire.PatchPositionHead, false)
+				triggered = assertAutomationDueFrame(t, event, wire.PatchPositionHead)
 			}
 		case <-ctx.Done():
 			t.Fatalf("automation.due never arrived: %v", ctx.Err())
@@ -669,7 +663,8 @@ func TestPatchEntryOpsFollowTheAutomationTrigger(t *testing.T) {
 	}
 	view = *opened.Snapshot
 	seen = map[string]int{}
-	if err := core.RunAutomation(ctx, contracts.RunAutomation{ID: job.ID}); err != nil {
+	job = host.Automations[0]
+	if err := core.fireAutomation(ctx, job, job.NextAt); err != nil {
 		t.Fatal(err)
 	}
 	reused := ""
@@ -689,14 +684,14 @@ func TestPatchEntryOpsFollowTheAutomationTrigger(t *testing.T) {
 			}
 			seen[string(event.Kind)]++
 			if event.Kind == "automation.due" {
-				reused = assertAutomationDueFrame(t, event, wire.PatchPositionHead, true)
+				reused = assertAutomationDueFrame(t, event, wire.PatchPositionHead)
 			}
 		case <-ctx.Done():
 			t.Fatalf("the second automation.due never arrived: %v", ctx.Err())
 		}
 	}
-	if reused != triggered {
-		t.Fatalf("a continuous automation changed conversations: first=%q second=%q", triggered, reused)
+	if reused == triggered {
+		t.Fatalf("a new automation reused a conversation: first=%q second=%q", triggered, reused)
 	}
 	waitIdle(t, core)
 	drainPatchFrames(t, scoped, &view, seen)
@@ -704,10 +699,10 @@ func TestPatchEntryOpsFollowTheAutomationTrigger(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertPatchSections(t, "continuous automation trigger", view, host)
+	assertPatchSections(t, "next automation trigger", view, host)
 }
 
-func assertAutomationDueFrame(t *testing.T, event wire.Frame, position string, wantMessageOps bool) string {
+func assertAutomationDueFrame(t *testing.T, event wire.Frame, position string) string {
 	t.Helper()
 	if slices.ContainsFunc(event.Patch.Domains, func(domain wire.DomainPatch) bool {
 		return domain.Domain == contracts.DomainSessions
@@ -723,19 +718,7 @@ func assertAutomationDueFrame(t *testing.T, event wire.Frame, position string, w
 	if event.Patch.Ops[index].Position != position {
 		t.Fatalf("automation.due session op carries position %q, want %q", event.Patch.Ops[index].Position, position)
 	}
-	if !wantMessageOps {
-		return event.Patch.Ops[index].ID
-	}
-	if slices.ContainsFunc(event.Patch.Domains, func(domain wire.DomainPatch) bool {
-		return domain.Domain == contracts.DomainMessages
-	}) {
-		t.Fatalf("automation.due shipped the whole messages section instead of that one body: %+v", event.Patch.Domains)
-	}
-	if !slices.ContainsFunc(event.Patch.Ops, func(op wire.PatchOp) bool {
-		return op.Domain == contracts.DomainMessages && op.SessionID == event.Patch.Ops[index].ID
-	}) {
-		t.Fatalf("automation.due issued no message op for the event conversation: %+v", event.Patch.Ops)
-	}
+
 	return event.Patch.Ops[index].ID
 }
 
@@ -1091,7 +1074,7 @@ func TestPatchEntryOpsKeepTheRemainingFramesUnderR1(t *testing.T) {
 
 	job := base.Automations[0]
 	event, bytes, whole := patchSiteFrame(t, core, "automation.due", func() {
-		if err := core.RunAutomation(t.Context(), contracts.RunAutomation{ID: job.ID}); err != nil {
+		if err := core.fireAutomation(t.Context(), job, job.NextAt); err != nil {
 			t.Fatal(err)
 		}
 	})

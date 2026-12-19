@@ -2,14 +2,12 @@ package desktop
 
 import (
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
-	"gcode/internal/i18n"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -17,14 +15,11 @@ import (
 type automationPageState struct {
 	Draft                        contracts.Automation
 	schedule                     automationSchedule
-	Interval                     string
 	Open, Busy                   bool
 	Error                        string
 	DeleteID                     string
 	SelectedID                   string
 	Filter                       string
-	HistoryID                    string
-	HistoryPage                  int
 	visible                      *ui.Signal[bool]
 	pageRevision, actionRevision *ui.Signal[uint64]
 	listScroll, detailScroll     *ui.ScrollState
@@ -56,41 +51,13 @@ func (s *automationPageState) refreshAction() {
 	s.actionRevision.Update(func(n uint64) uint64 { return n + 1 })
 }
 
-const automationHistoryPageSize = 50
-
-func automationRunPage(runs []contracts.AutomationRun, id string, page int) ([]contracts.AutomationRun, bool) {
-	result := make([]contracts.AutomationRun, 0, automationHistoryPageSize)
-	skip := max(0, page) * automationHistoryPageSize
-	for i := len(runs) - 1; i >= 0; i-- {
-		if runs[i].AutomationID != id {
-			continue
-		}
-		if skip > 0 {
-			skip--
-			continue
-		}
-		if len(result) == automationHistoryPageSize {
-			return result, true
-		}
-		result = append(result, runs[i])
-	}
-	return result, false
-}
-
 func (a *App) editAutomation(value *contracts.Automation) {
 	s := &a.automationUI
-	s.Draft = contracts.Automation{Name: "", Mode: "cron", Cron: "0 9 * * 1-5", Timezone: "Asia/Shanghai", Enabled: true, IntervalSeconds: 3600}
-	if len(a.state.Models) > 0 {
-		s.Draft.ModelID = a.state.Models[0].ID
-	}
+	s.Draft = contracts.Automation{Cron: "0 9 * * 1-5", Timezone: "Asia/Shanghai", Enabled: true}
 	if value != nil {
 		s.Draft = *value
 	}
 	s.schedule = readAutomationSchedule(s.Draft, time.Now())
-	s.Interval = strconv.FormatInt(s.Draft.IntervalSeconds, 10)
-	if s.Draft.IntervalSeconds == 0 {
-		s.Interval = "3600"
-	}
 	s.Error = ""
 	s.refreshAction()
 	s.showEditor(true)
@@ -273,22 +240,21 @@ func (a *App) automationWorkspace() {
 				ui.Column().Key("automation-"+job.ID).Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
 					ui.Text(job.Name).Style(style.FontWeight(style.Bold))
 					ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8)).Children(func() {
-						automationSummaryTexts(slices.Concat(a.automationSummary(job), []string{job.ModelID})...)
+						automationSummaryTexts(a.automationSummary(job)...)
 					})
 					ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8)).Children(func() {
-						buttonWithIcon(tr("Run now"), "action-play", designsystem.ButtonPlain).Key("automation-run-" + job.ID).Disabled(s.busy).OnClick(func() { a.automationAction(contracts.RunAutomation{ID: job.ID}, nil) })
-						textButton(tr("Edit")).Disabled(s.busy).OnClick(func() { a.editAutomation(&job) })
+						textButton(tr("Edit")).Key("automation-edit-" + job.ID).Disabled(s.busy).OnClick(func() { a.editAutomation(&job) })
 						label := "Resume"
 						if job.Enabled {
 							label = "Pause"
 						}
-						textButton(tr(label)).Disabled(s.busy).OnClick(func() {
+						textButton(tr(label)).Key("automation-toggle-" + job.ID).Disabled(s.busy).OnClick(func() {
 							a.automationAction(contracts.EditAutomation{Action: contracts.ToggleAutomation, ID: job.ID, Enabled: !job.Enabled}, nil)
 						})
 						textButton(tr("Delete")).Disabled(s.busy).OnClick(func() { s.DeleteID = job.ID; s.refreshPage() })
 					})
 					if s.DeleteID == job.ID {
-						ui.Text(tr("Delete this automation and its run history? Conversations are kept."))
+						ui.Text(tr("Delete this automation? Conversations are kept."))
 						ui.Row().Key("automation-delete-confirm-"+job.ID).Style(style.Gap(8)).
 							OnShortcut(0, ui.KeyEscape, func() { s.DeleteID = ""; s.refreshPage() }).Children(func() {
 							textButton(tr("Cancel")).AutoFocus().OnClick(func() { s.DeleteID = ""; s.refreshPage() })
@@ -301,41 +267,29 @@ func (a *App) automationWorkspace() {
 				ui.Text(tr("Prompt")).Style(style.TextColor(style.Palette.TextMuted))
 				ui.Text(job.Prompt)
 				ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(style.Palette.Border))
-				ui.Text(tr("Recent runs")).Style(style.FontWeight(style.Bold))
-				if s.HistoryID != job.ID {
-					s.HistoryID, s.HistoryPage = job.ID, 0
+				directory := tr("No project")
+				for _, p := range a.state.Projects {
+					if p.ID == job.ProjectID {
+						directory = p.Path
+						break
+					}
 				}
-				runs, older := automationRunPage(a.state.AutomationRuns, job.ID, s.HistoryPage)
-				if len(runs) == 0 && s.HistoryPage > 0 {
-					s.HistoryPage = 0
-					runs, older = automationRunPage(a.state.AutomationRuns, job.ID, 0)
+				ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+					ui.Text(tr("Working directory")).Style(style.TextColor(style.Palette.TextMuted))
+					ui.Text(directory).Selectable()
+				})
+				ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8)).Children(func() {
+					ui.Text(tr("Schedule")).Style(style.TextColor(style.Palette.TextMuted))
+					ui.Text(job.Cron + "   " + job.Timezone).Style(style.FontFeatures("tnum")).Selectable()
+					if job.Once {
+						ui.Text(tr("Run once"))
+					}
+				})
+				if job.Error != "" {
+					ui.Text(job.Error).Style(style.TextColor(a.palette.Readable(a.palette.Danger))).Selectable()
 				}
-				if s.HistoryPage > 0 || older {
-					ui.Row().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
-						textButton(tr("Newer runs")).Disabled(s.HistoryPage == 0).OnClick(func() { s.HistoryPage--; s.refreshPage() })
-						textButton(tr("Older runs")).Disabled(!older).OnClick(func() { s.HistoryPage++; s.refreshPage() })
-					})
-				}
-				for _, run := range runs {
-					ui.Column().Key("automation-history-"+run.ID).Style(style.Width(style.Fill), style.Padding(16), style.Gap(12), style.Radius(10), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Background(style.Palette.Surface)).Children(func() {
-						ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(12)).Children(func() {
-							ui.Text(run.StartedAt.Local().Format("2006-01-02 15:04:05")).Style(style.FontWeight(style.Bold))
-							ui.Spacer().Style(style.Grow(1))
-							ui.Text(tr(run.Status)).Style(style.TextColor(style.Palette.TextMuted))
-						})
-						if !run.FinishedAt.IsZero() {
-							ui.Text(i18n.Duration(a.state.Settings.General.Language, run.FinishedAt.Sub(run.StartedAt).Milliseconds())).Style(style.FontFeatures("tnum"), style.TextColor(style.Palette.TextMuted))
-						}
-						if run.Error != "" {
-							ui.Text(run.Error).Style(style.TextColor(a.palette.Readable(a.palette.Danger)))
-						}
-						if run.SessionID != "" {
-							textButton(tr("Open session")).OnClick(func() { a.selectSession(run.SessionID); a.navigate("chat/" + run.SessionID) })
-						}
-					})
-				}
-				if len(runs) == 0 {
-					ui.Text(tr("No runs yet")).Style(style.TextColor(style.Palette.TextMuted))
+				if job.LastSessionID != "" && a.state.SessionIndex(job.LastSessionID) >= 0 {
+					textButton(tr("Open session")).Key("automation-session-" + job.ID).OnClick(func() { a.selectSession(job.LastSessionID); a.navigate("chat/" + job.LastSessionID) })
 				}
 			})
 		})
@@ -363,14 +317,7 @@ func (a *App) automationSummary(job contracts.Automation) []string {
 		}
 		return []string{tr("Next run"), job.NextAt.In(loc).Format("01-02 15:04")}
 	}
-	switch job.Mode {
-	case "cron":
-		return []string{job.Cron, job.Timezone}
-	case "interval":
-		return []string{tr("After completion"), i18n.Duration(a.state.Settings.General.Language, job.IntervalSeconds*1000)}
-	default:
-		return []string{tr("Manual")}
-	}
+	return []string{job.Cron, job.Timezone}
 }
 
 func automationSummaryTexts(parts ...string) {
@@ -391,48 +338,7 @@ func (a *App) automationForm() {
 	for _, p := range a.state.Projects {
 		projects = append(projects, settingOption{p.ID, p.Path})
 	}
-	models := []settingOption{}
-	for _, m := range a.state.Models {
-		models = append(models, settingOption{m.ID, m.Label})
-	}
-	ui.Row().Key("automation-context-fields").Style(style.Width(style.Fill), style.Wrap(true), style.Gap(12)).Children(func() {
-		var providerModel *ui.Signal[string]
-		automationField(220, func() { providerModel = a.automationSelect("automation-model", "Model", &d.ModelID, models) })
-		ui.DynamicOn(providerModel.Get, func(id string) {
-			levels := []settingOption{{"", "Default"}}
-			for _, m := range a.state.Models {
-				if m.ID == id {
-					for _, level := range m.ReasoningLevels {
-						levels = append(levels, settingOption{level, level})
-					}
-					break
-				}
-			}
-			automationField(150, func() { a.automationSelect("automation-reasoning", "Reasoning effort", &d.ReasoningLevel, levels) })
-		})
-	})
-	targets := []settingOption{{"", "Create a session"}}
-	for _, session := range a.state.Sessions {
-		if !session.Archived && !session.ManagedExecution() {
-			targets = append(targets, settingOption{session.ID, session.Title})
-		}
-	}
-	automationSection("Session behavior", func() {
-		target := a.automationSelect("automation-target", "Bind existing session", &d.TargetSessionID, targets)
-		ui.DynamicOn(target.Get, func(id string) {
-			if id == "" {
-				a.automationSelect("automation-project", "Working directory", &d.ProjectID, projects)
-				designsystem.Checkbox(&d.Continuous, tr("Continue the same session")).Key("automation-continuous")
-				return
-			}
-			for _, session := range a.state.Sessions {
-				if session.ID == id {
-					ui.Text(session.CWD).Key("automation-bound-directory").Label(tr("Working directory")).Style(style.Width(style.Fill), style.TextColor(style.Palette.TextMuted)).Selectable()
-					return
-				}
-			}
-		})
-	})
+	a.automationSelect("automation-project", "Working directory", &d.ProjectID, projects)
 	automationSection("Trigger settings", a.automationScheduleEditor)
 }
 
@@ -488,7 +394,7 @@ func (a *App) automationFormActions() {
 	ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
 		textButton(tr("Cancel")).Disabled(s.busy).OnClick(func() { s.showEditor(false) })
 		primaryButton(tr("Save")).Key("automation-save").Disabled(s.busy).OnClick(func() {
-			if message := s.schedule.apply(d, s.Interval); message != "" {
+			if message := s.schedule.apply(d); message != "" {
 				s.Error = tr(message)
 				s.refreshAction()
 				return

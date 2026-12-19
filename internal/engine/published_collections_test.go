@@ -7,7 +7,7 @@ import (
 )
 
 func TestBackpressureSnapshotRemembersDeliveredCollectionGeneration(t *testing.T) {
-	core := &Engine{state: contracts.Snapshot{Files: []contracts.File{{ID: "file", Content: "old"}}}}
+	core := &Engine{background: t.Context(), state: contracts.Snapshot{Files: []contracts.File{{ID: "file", Content: "old"}}}}
 	ch := observeState(t, core)
 	<-ch
 	core.state.Files[0].Content = "new"
@@ -28,38 +28,35 @@ func TestBackpressureSnapshotRemembersDeliveredCollectionGeneration(t *testing.T
 }
 
 func TestPublishedCollectionsAreOmittedOnlyAfterOwnedDelivery(t *testing.T) {
-	core := &Engine{state: contracts.Snapshot{
-		Files:          []contracts.File{{ID: "file", Path: "first.txt"}},
-		AutomationRuns: []contracts.AutomationRun{{ID: "auto", Status: "running"}},
+	core := &Engine{background: t.Context(), state: contracts.Snapshot{
+		Files: []contracts.File{{ID: "file", Path: "first.txt"}},
 	}}
 	ch := observeState(t, core)
 	publish := func() contracts.Event { core.publishLocked(contracts.Event{Kind: "state.changed"}); return <-ch }
 	first := <-ch
-	if first.FilesUnchanged || first.AutomationRunsUnchanged || len(first.Snapshot.Files) != 1 {
+	if first.FilesUnchanged || len(first.Snapshot.Files) != 1 {
 		t.Fatal("first delivery was incomplete")
 	}
 	first.Snapshot.Files[0].Path = "subscriber mutation"
 	second := publish()
-	if !second.FilesUnchanged || !second.AutomationRunsUnchanged || second.Snapshot.Files != nil || second.Snapshot.AutomationRuns != nil {
+	if !second.FilesUnchanged || second.Snapshot.Files != nil {
 		t.Fatal("unchanged collections were copied again")
 	}
 	core.state.Files[0].Path = "renamed.txt"
-	core.state.AutomationRuns[0].Status = "completed"
 	changed := publish()
-	if changed.FilesUnchanged || changed.AutomationRunsUnchanged || changed.Snapshot.Files[0].Path != "renamed.txt" {
+	if changed.FilesUnchanged || changed.Snapshot.Files[0].Path != "renamed.txt" {
 		t.Fatal("same-length or nested changes were omitted")
 	}
 	core.state.Files = nil
-	core.state.AutomationRuns = nil
 	removed := publish()
-	if removed.FilesUnchanged || removed.AutomationRunsUnchanged {
+	if removed.FilesUnchanged {
 		t.Fatal("collection removal was mistaken for no change")
 	}
 	for range cap(ch) + 1 {
 		core.publishLocked(contracts.Event{Kind: "state.changed"})
 	}
 	recovery := <-ch
-	if recovery.Kind != "snapshot" || recovery.FilesUnchanged || recovery.AutomationRunsUnchanged {
+	if recovery.Kind != "snapshot" || recovery.FilesUnchanged {
 		t.Fatal("backpressure recovery retained partial fields")
 	}
 }

@@ -144,23 +144,6 @@ func (e *Engine) ChangeBackground(ctx context.Context, command contracts.ChangeB
 	return e.updateBackground(ctx, command)
 }
 
-func (e *Engine) RunAutomation(ctx context.Context, command contracts.RunAutomation) error {
-	if err := command.Validate(); err != nil {
-		return err
-	}
-	return e.runAutomation(ctx, command.ID, false)
-}
-
-func (e *Engine) EditAutomation(ctx context.Context, command contracts.EditAutomation) error {
-	command = command.Clone()
-	if err := command.Validate(); err != nil {
-		return err
-	}
-	return e.mutate(ctx, mutationScope{}, func(tx *mutation) error {
-		return e.editAutomationLocked(command)
-	})
-}
-
 func (e *Engine) RefreshResources(ctx context.Context, command contracts.RefreshResources) error {
 	if err := command.Validate(); err != nil {
 		return err

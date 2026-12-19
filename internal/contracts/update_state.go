@@ -56,8 +56,6 @@ func copySections(to, from *Snapshot, domains []Domain) {
 			to.Queue = from.Queue
 		case DomainAutomations:
 			to.Automations = from.Automations
-		case DomainAutomationRuns:
-			to.AutomationRuns = from.AutomationRuns
 		case DomainContextUsage:
 			to.ContextUsage = from.ContextUsage
 		case DomainBackgroundTasks:

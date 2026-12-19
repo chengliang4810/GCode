@@ -33,8 +33,8 @@ func patchSitesFixture(t *testing.T) *Engine {
 		}
 	}
 	job := contracts.Automation{
-		Name: "Scheduled review", Prompt: "Reply with Done", ModelID: "goal/model",
-		ProjectID: state.Projects[0].ID, Mode: "manual", Enabled: true,
+		Name: "Scheduled review", Prompt: "Reply with Done",
+		ProjectID: state.Projects[0].ID, Timezone: "UTC", Cron: "0 9 29 2 *", Enabled: true,
 	}
 	if err := core.EditAutomation(t.Context(), contracts.EditAutomation{Action: contracts.SaveAutomation, Automation: &job}); err != nil {
 		t.Fatal(err)
@@ -144,8 +144,8 @@ func TestPatchSiteSequenceRebuildsTheSectionsItNames(t *testing.T) {
 		contracts.CreateGroup{Text: "Review"},
 		contracts.UpdateSettings{Settings: &base.Settings},
 		contracts.EditAutomation{Action: contracts.SaveAutomation, Automation: &contracts.Automation{
-			Name: "Second review", Prompt: "Reply with Done", ModelID: "goal/model",
-			ProjectID: base.Projects[0].ID, Mode: "manual", Enabled: true,
+			Name: "Second review", Prompt: "Reply with Done",
+			ProjectID: base.Projects[0].ID, Timezone: "UTC", Cron: "0 9 29 2 *", Enabled: true,
 		}},
 	}
 	for _, command := range steps {
@@ -229,17 +229,16 @@ type patchSiteNamedSections contracts.Snapshot
 
 func (sections patchSiteNamedSections) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
-		Sessions       []contracts.Session
-		SessionGroups  []contracts.SessionGroup
-		Messages       map[string][]contracts.Message
-		Runs           []contracts.Run
-		Queue          []contracts.QueuedMessage
-		Automations    []contracts.Automation
-		AutomationRuns []contracts.AutomationRun
-		Settings       contracts.Settings
-		ModelCatalog   contracts.ModelCatalogState
+		Sessions      []contracts.Session
+		SessionGroups []contracts.SessionGroup
+		Messages      map[string][]contracts.Message
+		Runs          []contracts.Run
+		Queue         []contracts.QueuedMessage
+		Automations   []contracts.Automation
+		Settings      contracts.Settings
+		ModelCatalog  contracts.ModelCatalogState
 	}{sections.Sessions, sections.SessionGroups, sections.Messages, sections.Runs,
-		sections.Queue, sections.Automations, sections.AutomationRuns, sections.Settings, sections.ModelCatalog})
+		sections.Queue, sections.Automations, sections.Settings, sections.ModelCatalog})
 }
 
 var patchSiteBudget = map[string]int{
@@ -273,7 +272,7 @@ func TestPatchSiteFramesNameOnlyTheirDomains(t *testing.T) {
 		core := patchSitesFixture(t)
 		state, _ := core.Snapshot(t.Context())
 		event, bytes, whole := patchSiteFrame(t, core, "automation.due", func() {
-			if err := core.RunAutomation(t.Context(), contracts.RunAutomation{ID: state.Automations[0].ID}); err != nil {
+			if err := core.fireAutomation(t.Context(), state.Automations[0], state.Automations[0].NextAt); err != nil {
 				t.Fatal(err)
 			}
 		})

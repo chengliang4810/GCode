@@ -71,7 +71,7 @@ func patchBenchCore(tb testing.TB) *Engine {
 			Blocks: []contracts.Block{{ID: fmt.Sprint("block-", i), Kind: "text", Text: fmt.Sprint("turn body ", i)}},
 		})
 	}
-	core := &Engine{
+	core := &Engine{background: tb.Context(),
 		journal: sessionstore.Repository{Transcripts: sessions.Transcripts{"session": {}}},
 		state: contracts.Snapshot{
 			SchemaVersion: contracts.SchemaVersion,

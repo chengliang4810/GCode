@@ -10,10 +10,9 @@ import (
 
 func foldFixture() contracts.Snapshot {
 	return contracts.Snapshot{
-		Revision:       10,
-		Files:          []contracts.File{{ID: "f1", Path: "a.go"}},
-		AutomationRuns: []contracts.AutomationRun{{ID: "ar1", AutomationID: "a1"}},
-		Sessions:       []contracts.Session{{ID: "s1", Title: "Held"}},
+		Revision: 10,
+		Files:    []contracts.File{{ID: "f1", Path: "a.go"}},
+		Sessions: []contracts.Session{{ID: "s1", Title: "Held"}},
 	}
 }
 

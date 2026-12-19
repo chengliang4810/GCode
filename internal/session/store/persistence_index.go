@@ -10,14 +10,13 @@ import (
 // file trees or conversation bodies. Conversation records commit separately.
 // Large statistics projections live in engine-statistics.json.
 type PersistedSnapshot struct {
-	Automations     []contracts.Automation    `json:"automations"`
-	AutomationRuns  []contracts.AutomationRun `json:"automationRuns"`
-	SchemaVersion   int                       `json:"schemaVersion"`
-	Revision        uint64                    `json:"revision"`
-	LocalDeviceName string                    `json:"localDeviceName,omitempty"`
-	Projects        []contracts.Project       `json:"projects"`
-	Sessions        []contracts.Session       `json:"sessions"`
-	SessionGroups   []contracts.SessionGroup  `json:"sessionGroups,omitempty"`
+	Automations     []contracts.Automation   `json:"automations"`
+	SchemaVersion   int                      `json:"schemaVersion"`
+	Revision        uint64                   `json:"revision"`
+	LocalDeviceName string                   `json:"localDeviceName,omitempty"`
+	Projects        []contracts.Project      `json:"projects"`
+	Sessions        []contracts.Session      `json:"sessions"`
+	SessionGroups   []contracts.SessionGroup `json:"sessionGroups,omitempty"`
 
 	Runs        []contracts.Run        `json:"runs"`
 	Terminals   []contracts.Terminal   `json:"terminals"`
@@ -50,8 +49,8 @@ func ProjectIndex(snapshot contracts.Snapshot) PersistedSnapshot {
 	}
 	return PersistedSnapshot{
 		LocalDeviceName: localDeviceName,
-		Automations:     snapshot.Automations, AutomationRuns: snapshot.AutomationRuns,
-		SchemaVersion: snapshot.SchemaVersion, Revision: snapshot.Revision,
+		Automations:     snapshot.Automations,
+		SchemaVersion:   snapshot.SchemaVersion, Revision: snapshot.Revision,
 		Projects: projects, Sessions: sessions,
 		SessionGroups: snapshot.SessionGroups, Runs: runs,
 		Terminals: snapshot.Terminals, Attachments: snapshot.Attachments,
@@ -67,7 +66,7 @@ func (disk PersistedSnapshot) Restore(defaults contracts.Snapshot) contracts.Sna
 			}
 		}
 	}
-	defaults.Automations, defaults.AutomationRuns = disk.Automations, disk.AutomationRuns
+	defaults.Automations = disk.Automations
 	defaults.SchemaVersion, defaults.Revision = disk.SchemaVersion, disk.Revision
 	defaults.Projects, defaults.Sessions = disk.Projects, disk.Sessions
 	defaults.SessionGroups = disk.SessionGroups

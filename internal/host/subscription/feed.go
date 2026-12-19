@@ -60,22 +60,19 @@ func ownedEvent(event contracts.Event) contracts.Event {
 	return event
 }
 
-type generation struct{ files, automations uint64 }
-
 type listener struct {
 	events chan contracts.Event
 	ids    []string
-	seen   generation
+	seen   uint64
 }
 
 // Feed follows the host's commit order. Registration, publication and removal
 // run in that order under the same state lock.
 type Feed struct {
 	journal
-	listeners   map[<-chan contracts.Event]*listener
-	current     generation
-	files       []contracts.File
-	automations []contracts.AutomationRun
+	listeners map[<-chan contracts.Event]*listener
+	current   uint64
+	files     []contracts.File
 }
 
 func (f *Feed) Sequence() uint64 { return f.sequence }
@@ -103,7 +100,6 @@ func (f *Feed) Remove(ch <-chan contracts.Event) {
 	close(l.events)
 	if len(f.listeners) == 0 {
 		f.files = nil
-		f.automations = nil
 	}
 }
 
@@ -115,11 +111,7 @@ func snapshotEvent(snapshot contracts.Snapshot, ids []string, sequence uint64) c
 func (f *Feed) refresh(state *contracts.Snapshot) {
 	if !slices.Equal(f.files, state.Files) {
 		f.files = slices.Clone(state.Files)
-		f.current.files++
-	}
-	if !slices.Equal(f.automations, state.AutomationRuns) {
-		f.automations = slices.Clone(state.AutomationRuns)
-		f.current.automations++
+		f.current++
 	}
 }
 
@@ -137,8 +129,7 @@ func (f *Feed) Publish(event contracts.Event, state *contracts.Snapshot, domains
 	metadata := event.Message == nil && event.Kind != contracts.EventMessageDelta
 	full := metadata && domains == nil
 	files := full || slices.Contains(domains, contracts.DomainFiles)
-	automations := full || slices.Contains(domains, contracts.DomainAutomationRuns)
-	if files || automations {
+	if files {
 		f.refresh(state)
 	}
 	for _, l := range f.listeners {
@@ -146,14 +137,10 @@ func (f *Feed) Publish(event contracts.Event, state *contracts.Snapshot, domains
 		switch {
 		case full:
 			value := snapshot(l.ids...)
-			owned.FilesUnchanged = l.seen.files == f.current.files
-			owned.AutomationRunsUnchanged = l.seen.automations == f.current.automations
+			owned.FilesUnchanged = l.seen == f.current
 			owned.MessagesUnchanged = len(l.ids) == 0
 			if owned.FilesUnchanged {
 				value.Files = nil
-			}
-			if owned.AutomationRunsUnchanged {
-				value.AutomationRuns = nil
 			}
 			copied := contracts.CloneSnapshot(value)
 			owned.Snapshot = &copied
@@ -171,10 +158,7 @@ func (f *Feed) Publish(event contracts.Event, state *contracts.Snapshot, domains
 		select {
 		case l.events <- owned:
 			if files {
-				l.seen.files = f.current.files
-			}
-			if automations {
-				l.seen.automations = f.current.automations
+				l.seen = f.current
 			}
 		default:
 			f.refresh(state)

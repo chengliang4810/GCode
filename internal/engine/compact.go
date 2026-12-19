@@ -111,7 +111,6 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 			e.state.Sessions[index].Status = contracts.Idle
 			e.state.Sessions[index].ModelRetry = nil
 		}
-		var attempt *contracts.AutomationRun
 		for i := range e.state.Runs {
 			r := &e.state.Runs[i]
 			if r.ID == run.id {
@@ -127,7 +126,6 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 						r.Status = "interrupted"
 					}
 				}
-				attempt = e.settleRunAutomationLocked(r)
 			}
 		}
 		label := "Context compacted. Full execution history is retained."
@@ -142,6 +140,9 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 		}
 		e.state.Messages[sessionID] = append(e.state.Messages[sessionID], contracts.Message{ID: contracts.NewID("message"), SessionID: sessionID, TurnID: run.id, Role: "assistant", CreatedAt: time.Now(), Blocks: []contracts.Block{{ID: contracts.NewID("block"), Kind: "text", Text: label}}})
 		delete(e.runs, sessionID)
+		if run.automationID != "" {
+			e.scheduler.Wake()
+		}
 		persistErr := e.persistLocked(sessionID)
 		if persistErr != nil {
 			e.journal.Transcripts[sessionID].Context, e.journal.Transcripts[sessionID].History = previousContext, previousHistory
@@ -158,7 +159,6 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 			}
 			e.refreshStatisticsLocked()
 		}
-		e.publishAutomationSettlementLocked(attempt, persistErr)
 		e.publishLocked(contracts.Event{Kind: contracts.EventRunFinished, SessionID: sessionID, RunID: run.id, RequestID: requestID})
 		run.Finish(errors.Join(err, persistErr))
 		handoffErr := persistErr

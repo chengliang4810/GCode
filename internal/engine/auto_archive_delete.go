@@ -75,6 +75,11 @@ func (e *Engine) deleteConversationsLocked(ids []string, now time.Time) error {
 	e.state.Runs = slices.DeleteFunc(e.state.Runs, func(r contracts.Run) bool { return deleted[r.SessionID] != "" })
 	e.state.Changes = slices.DeleteFunc(slices.Clone(e.state.Changes), func(c contracts.Change) bool { return deleted[c.SessionID] != "" })
 	e.state.Queue = slices.DeleteFunc(e.state.Queue, func(q contracts.QueuedMessage) bool { return deleted[q.SessionID] != "" })
+	for i, job := range e.state.Automations {
+		if deleted[job.LastSessionID] != "" {
+			e.state.Automations[i].LastSessionID = ""
+		}
+	}
 	var treesChanged bool
 	for _, session := range before.Sessions {
 		if deleted[session.ID] != "" && e.releaseWorktreeLocked(session, now) {

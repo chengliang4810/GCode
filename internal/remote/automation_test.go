@@ -59,7 +59,7 @@ func TestAutomationBelongsToHostAfterClientDisconnect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	job := contracts.Automation{Name: "Remote automation", Prompt: "Reply with host proof", ModelID: "schedule/model", Mode: "manual", Enabled: true, Timezone: "UTC"}
+	job := contracts.Automation{Name: "Remote automation", Prompt: "Reply with host proof", Cron: "* * * * *", Once: true, Enabled: true, Timezone: "UTC"}
 	if err = client.EditAutomation(t.Context(), contracts.EditAutomation{Action: contracts.SaveAutomation, Automation: &job}); err != nil {
 		t.Fatal(err)
 	}
@@ -67,12 +67,9 @@ func TestAutomationBelongsToHostAfterClientDisconnect(t *testing.T) {
 	if err != nil || len(state.Automations) != 1 {
 		t.Fatalf("remote projection: %v %+v", err, state.Automations)
 	}
-	if err = client.RunAutomation(t.Context(), contracts.RunAutomation{ID: state.Automations[0].ID}); err != nil {
-		t.Fatal(err)
-	}
 	select {
 	case <-started:
-	case <-time.After(10 * time.Second):
+	case <-time.After(75 * time.Second):
 		t.Fatal("host did not start automation")
 	}
 	_ = client.Close()
@@ -84,11 +81,11 @@ func TestAutomationBelongsToHostAfterClientDisconnect(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(state.AutomationRuns) == 1 && state.AutomationRuns[0].Status == "completed" {
+		if len(state.Sessions) == 1 && state.Sessions[0].LastOutcome == contracts.RunStatusCompleted && !state.Automations[0].Enabled {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("host did not settle: %+v", state.AutomationRuns)
+			t.Fatalf("host did not settle: %+v", state.Automations)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -98,7 +95,7 @@ func TestAutomationBelongsToHostAfterClientDisconnect(t *testing.T) {
 	}
 	defer reconnected.Close()
 	recovered, err := reconnected.Snapshot(t.Context())
-	if err != nil || recovered.AutomationRuns[0].Status != "completed" {
-		t.Fatalf("reconnect lost history: %v %+v", err, recovered.AutomationRuns)
+	if err != nil || len(recovered.Sessions) != 1 || recovered.Sessions[0].LastOutcome != contracts.RunStatusCompleted || len(recovered.Automations) != 1 || recovered.Automations[0].LastSessionID != recovered.Sessions[0].ID {
+		t.Fatalf("reconnect lost the scheduled conversation: %v %+v", err, recovered.Automations)
 	}
 }

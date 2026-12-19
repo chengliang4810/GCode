@@ -8,9 +8,11 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/engine"
+	"gcode/internal/i18n"
 	"gcode/internal/model"
 	"gcode/internal/storage"
 )
@@ -19,7 +21,12 @@ func TestDesktopLocalAutomations(t *testing.T) {
 	binary, artifacts := testPaths(t)
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
+			served := make(chan struct{}, 1)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				select {
+				case served <- struct{}{}:
+				default:
+				}
 				w.Header().Set("Content-Type", "text/event-stream")
 				fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Automation native proof\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
 			}))
@@ -40,10 +47,10 @@ func TestDesktopLocalAutomations(t *testing.T) {
 				t.Fatal(err)
 			}
 			language := "en"
-			scheduleLabel := "Manual"
+			scheduleLabel := "Fixed interval"
 			if theme == "dark" {
 				language = "zh-CN"
-				scheduleLabel = "手动执行"
+				scheduleLabel = "固定间隔"
 			}
 			app := startApp(t, binary, artifacts, theme+"-native", data, "--local", "--appearance", theme, "--language", language)
 			app.act("back-to-conversations", "press", "")
@@ -59,21 +66,44 @@ func TestDesktopLocalAutomations(t *testing.T) {
 			app.act("automation-prompt", "setValue", "Reply with Automation native proof")
 			app.act("automation-mode", "press", "")
 			app.pressLabel(scheduleLabel)
+			app.act("automation-step", "press", "")
+			app.pressLabel(i18n.Duration(language, 60_000))
 			app.capture("automation-form")
 			app.act("automation-save", "press", "")
-			runKey := app.awaitKeyPrefix("automation-run-")
-			app.act(runKey, "press", "")
-			app.await("completed automation persisted by real core", func() error {
+			runKey := app.awaitKeyPrefix("automation-toggle-")
+			app.await("saved minute schedule", func() error {
 				state, err := readCommittedSnapshot(data)
 				if err != nil {
 					return err
 				}
-				if len(state.AutomationRuns) != 1 || state.AutomationRuns[0].Status != "completed" {
-					return fmt.Errorf("runs=%+v", state.AutomationRuns)
+				if len(state.Automations) != 1 || state.Automations[0].Cron != "*/1 * * * *" || !state.Automations[0].Enabled {
+					return fmt.Errorf("saved automation=%+v", state.Automations)
 				}
 				return nil
 			})
-			app.capture("automation-history")
+			select {
+			case <-served:
+			case <-app.done:
+				t.Fatal("desktop exited while waiting for the scheduled conversation")
+			case <-time.After(75 * time.Second):
+				t.Fatal("the first scheduled minute did not start a conversation")
+			}
+			app.await("scheduled conversation and reply committed", func() error {
+				state, err := readCommittedSnapshot(data)
+				if err != nil {
+					return err
+				}
+				if len(state.Automations) != 1 || len(state.Sessions) != 1 || state.Sessions[0].LastOutcome != contracts.RunStatusCompleted || state.Sessions[0].ID != state.Automations[0].LastSessionID {
+					return fmt.Errorf("jobs=%+v sessions=%+v", state.Automations, state.Sessions)
+				}
+				messages := state.Messages[state.Sessions[0].ID]
+				if len(messages) < 2 || contracts.MessageText(messages[len(messages)-1]) != "Automation native proof" {
+					return fmt.Errorf("scheduled reply missing from %d messages", len(messages))
+				}
+				return nil
+			})
+			app.awaitKeyPrefix("automation-session-")
+			app.capture("automation-completed")
 			app.act("automation-filter-paused", "press", "")
 			app.await("the paused filter hides the enabled automation", func() error {
 				tree, err := app.client.tree()

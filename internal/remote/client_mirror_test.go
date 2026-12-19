@@ -131,19 +131,17 @@ func TestClientMirrorHandlesInFlightSnapshot(t *testing.T) {
 func TestClientMirrorRetainsCollectionsMarkedUnchanged(t *testing.T) {
 	var client Client
 	full := contracts.Snapshot{
-		Revision:       1,
-		Files:          []contracts.File{{ID: "f1", Path: "a.go"}},
-		AutomationRuns: []contracts.AutomationRun{{ID: "ar1", AutomationID: "a1"}},
-		Sessions:       []contracts.Session{{ID: "s1"}},
+		Revision: 1,
+		Files:    []contracts.File{{ID: "f1", Path: "a.go"}},
+		Sessions: []contracts.Session{{ID: "s1"}},
 	}
 	if err := client.adoptFrame(&clientEventStream{}, contracts.Event{Snapshot: &full}); err != nil {
 		t.Fatal(err)
 	}
 	partial := contracts.Snapshot{Revision: 2, Sessions: []contracts.Session{{ID: "s1", Title: "Renamed"}}}
 	err := client.adoptFrame(&clientEventStream{}, contracts.Event{
-		FilesUnchanged:          true,
-		AutomationRunsUnchanged: true,
-		Snapshot:                &partial,
+		FilesUnchanged: true,
+		Snapshot:       &partial,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -155,9 +153,7 @@ func TestClientMirrorRetainsCollectionsMarkedUnchanged(t *testing.T) {
 	if len(state.Files) != 1 || state.Files[0].ID != "f1" {
 		t.Fatalf("files were read as cleared: %+v", state.Files)
 	}
-	if len(state.AutomationRuns) != 1 || state.AutomationRuns[0].ID != "ar1" {
-		t.Fatalf("automation runs were read as cleared: %+v", state.AutomationRuns)
-	}
+
 }
 
 // 完整快照仍然整份替换：保留只发生在宿主显式声明的那一刻。

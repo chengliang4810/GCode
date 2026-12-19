@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"gcode/internal/automation"
 	"strconv"
 	"strings"
 	"time"
@@ -35,12 +36,9 @@ func readAutomationSchedule(d contracts.Automation, now time.Time) automationSch
 		now = now.In(loc)
 	}
 	tomorrow := now.AddDate(0, 0, 1)
-	s := automationSchedule{kind: d.Mode, month: strconv.Itoa(int(tomorrow.Month())), day: strconv.Itoa(tomorrow.Day()), hour: "9", minute: "0", step: "0 */1 * * *"}
+	s := automationSchedule{kind: "cron", month: strconv.Itoa(int(tomorrow.Month())), day: strconv.Itoa(tomorrow.Day()), hour: "9", minute: "0", step: "0 */1 * * *"}
 	for i := 1; i <= 5; i++ {
 		s.weekdays[i] = true
-	}
-	if d.Mode != "cron" {
-		return s
 	}
 	f := strings.Fields(d.Cron)
 	if len(f) != 5 {
@@ -113,35 +111,13 @@ func (s automationSchedule) expression() string {
 }
 
 func (s automationSchedule) nextDate(now time.Time, zone string) (time.Time, bool) {
-	loc, err := time.LoadLocation(zone)
-	if err != nil {
-		return time.Time{}, false
-	}
-	month, _ := strconv.Atoi(s.month)
-	day, _ := strconv.Atoi(s.day)
-	hour, _ := strconv.Atoi(s.hour)
-	minute, _ := strconv.Atoi(s.minute)
-	for year := now.In(loc).Year(); year <= now.In(loc).Year()+5; year++ {
-		candidate := time.Date(year, time.Month(month), day, hour, minute, 0, 0, loc)
-		if candidate.After(now) && int(candidate.Month()) == month && candidate.Day() == day && candidate.Hour() == hour && candidate.Minute() == minute {
-			return candidate, true
-		}
-	}
-	return time.Time{}, false
+	at, err := automation.Next(contracts.Automation{Timezone: zone, Cron: s.expression()}, now)
+	return at, err == nil
 }
 
-func (s automationSchedule) apply(d *contracts.Automation, interval string) string {
+func (s automationSchedule) apply(d *contracts.Automation) string {
 	switch s.kind {
-	case "manual":
-		d.Mode, d.Cron, d.Once, d.IntervalSeconds = "manual", "", false, 0
-	case "interval":
-		n, err := strconv.ParseInt(strings.TrimSpace(interval), 10, 64)
-		if err != nil || n < 60 || n > 366*24*3600 {
-			return "Choose an interval between one minute and 366 days."
-		}
-		d.Mode, d.Cron, d.IntervalSeconds = "interval", "", n
 	case "cron":
-		d.Mode, d.IntervalSeconds = "cron", 0
 		d.Cron = strings.TrimSpace(d.Cron)
 	default:
 		expr := s.expression()
@@ -154,7 +130,7 @@ func (s automationSchedule) apply(d *contracts.Automation, interval string) stri
 			}
 			d.Once = true
 		}
-		d.Mode, d.Cron, d.IntervalSeconds = "cron", expr, 0
+		d.Cron = expr
 	}
 	return ""
 }
@@ -183,7 +159,7 @@ func (a *App) automationScheduleEditor() {
 		automationField(155, func() {
 			kind = a.automationSelect("automation-mode", "Schedule", &s.kind, []settingOption{
 				{"daily", "Daily"}, {"weekly", "Weekly"}, {"monthly", "Monthly"}, {"date", "Specific date"}, {"fixed", "Fixed interval"},
-				{"cron", "Custom Cron"}, {"interval", "After completion"}, {"manual", "Manual"},
+				{"cron", "Custom Cron"},
 			})
 			ui.Watch(kind.Get, func(current, previous string) {
 				if current == "cron" {
@@ -214,17 +190,13 @@ func (a *App) automationScheduleEditor() {
 				field("step", "Every", &s.step, fixedSchedules(a.state.Settings.General.Language))
 			case "cron":
 				automationField(210, func() { resourceText("automation-cron", "Cron expression (five fields)", &d.Cron) })
-			case "interval":
-				automationField(230, func() { resourceText("automation-interval", "Interval in seconds (minimum 60)", &state.Interval) })
 			}
-			if mode != "interval" && mode != "manual" {
-				automationField(150, func() {
-					ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
-						ui.Text(tr("Timezone")).Style(style.TextColor(style.Palette.TextMuted))
-						designsystem.TextInput(&d.Timezone).Element.Key("automation-timezone").Label(tr("Timezone")).Style(style.Width(style.Fill)).OnChange(changed)
-					})
+			automationField(150, func() {
+				ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
+					ui.Text(tr("Timezone")).Style(style.TextColor(style.Palette.TextMuted))
+					designsystem.TextInput(&d.Timezone).Element.Key("automation-timezone").Label(tr("Timezone")).Style(style.Width(style.Fill)).OnChange(changed)
 				})
-			}
+			})
 		})
 	})
 	ui.Show(func() bool { return kind.Get() == "weekly" }, func() {
@@ -235,7 +207,7 @@ func (a *App) automationScheduleEditor() {
 			}
 		})
 	})
-	ui.Show(func() bool { mode := kind.Get(); return mode != "cron" && mode != "interval" && mode != "manual" }, func() {
+	ui.Show(func() bool { return kind.Get() != "cron" }, func() {
 		ui.Text(func() string {
 			revision.Get()
 			expr := s.expression()
@@ -254,7 +226,7 @@ func (a *App) automationScheduleEditor() {
 	})
 	ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(12)).Children(func() {
 		designsystem.Checkbox(&d.Enabled, tr("Enabled")).Key("automation-enabled")
-		ui.Show(func() bool { return kind.Get() != "manual" && kind.Get() != "date" }, func() {
+		ui.Show(func() bool { return kind.Get() != "date" }, func() {
 			designsystem.Checkbox(&d.Once, tr("Run once")).Key("automation-once")
 		})
 	})

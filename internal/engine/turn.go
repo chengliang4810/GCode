@@ -235,9 +235,9 @@ func (t *turn) finish(runCtx context.Context, runErr error) {
 	}
 	result := sessions.Outcome{SessionID: session.ID, RunID: run.id, ReplyID: run.reply.ID, OutputFile: run.outputFile,
 		Changes: fileChanges, At: time.Now(), Err: runErr}
-	var attempt *contracts.AutomationRun
-	if record := result.Finish(&e.state); record != nil {
-		attempt = e.settleRunAutomationLocked(record)
+	result.Finish(&e.state)
+	if run.automationID != "" {
+		defer e.scheduler.Wake()
 	}
 	delete(e.runs, session.ID)
 	if child != nil {
@@ -270,7 +270,6 @@ func (t *turn) finish(runCtx context.Context, runErr error) {
 	if queueChanged || persistErr != nil && queue.RestoreFollowUps(e.state.Queue, session.ID) {
 		e.publishLocked(contracts.Event{Kind: contracts.EventQueueChanged, SessionID: session.ID, RunID: run.id})
 	}
-	e.publishAutomationSettlementLocked(attempt, persistErr)
 	if child != nil {
 		e.publishLocked(contracts.Event{Kind: contracts.EventSubagentFinished, SessionID: child.parentSessionID})
 		if persistErr == nil && child.background {

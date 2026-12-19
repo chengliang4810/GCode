@@ -1,21 +1,16 @@
 package engine
 
 import (
+	"gcode/internal/model"
 	"os"
 	"sync"
-
-	"gcode/internal/contracts"
-	"gcode/internal/model"
 )
 
 // Derived caches belong to the host and never participate in persistence or
 // rollback. Entries must validate their source before use.
 type enginePerformance struct {
-	hookMu           sync.Mutex
-	hookTranscripts  map[string]*hookTranscriptCache
-	automationSource *contracts.AutomationRun
-	automationCount  int
-	automationActive []int
+	hookMu          sync.Mutex
+	hookTranscripts map[string]*hookTranscriptCache
 }
 
 type hookTranscriptCache struct {

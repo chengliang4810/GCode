@@ -72,17 +72,16 @@ type PatchReport struct {
 }
 
 var itemDomainIDField = map[contracts.Domain]string{
-	contracts.DomainSessions:       "id",
-	contracts.DomainRuns:           "id",
-	contracts.DomainQueue:          "id",
-	contracts.DomainAutomations:    "id",
-	contracts.DomainAutomationRuns: "id",
-	contracts.DomainTerminals:      "id",
-	contracts.DomainProjects:       "id",
-	contracts.DomainDevices:        "id",
-	contracts.DomainFiles:          "id",
-	contracts.DomainChanges:        "id",
-	contracts.DomainCommits:        "sha",
+	contracts.DomainSessions:    "id",
+	contracts.DomainRuns:        "id",
+	contracts.DomainQueue:       "id",
+	contracts.DomainAutomations: "id",
+	contracts.DomainTerminals:   "id",
+	contracts.DomainProjects:    "id",
+	contracts.DomainDevices:     "id",
+	contracts.DomainFiles:       "id",
+	contracts.DomainChanges:     "id",
+	contracts.DomainCommits:     "sha",
 }
 
 var mapOpDomains = map[contracts.Domain]bool{

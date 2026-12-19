@@ -16,9 +16,7 @@ func FoldEvent(held Snapshot, event Event) (Snapshot, bool, error) {
 		if event.FilesUnchanged {
 			next.Files = held.Files
 		}
-		if event.AutomationRunsUnchanged {
-			next.AutomationRuns = held.AutomationRuns
-		}
+
 		if event.MessagesUnchanged {
 			next.Messages = PruneMessages(held.Messages, held.Sessions, next.Sessions)
 		}

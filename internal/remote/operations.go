@@ -134,7 +134,6 @@ var operationRoutes = map[string]routeBinding{
 	"background.install":            bind(ScopeAdmin, contracts.ChangeBackground{Action: contracts.InstallBackground}),
 	"background.adjust":             bind(ScopeAdmin, contracts.ChangeBackground{Action: contracts.AdjustBackground}),
 	"background.remove":             bind(ScopeAdmin, contracts.ChangeBackground{Action: contracts.RemoveBackground}),
-	"automation.run":                bind(ScopeControl, contracts.RunAutomation{}),
 	"automation.save":               bind(ScopeAdmin, contracts.EditAutomation{Action: contracts.SaveAutomation}),
 	"automation.toggle":             bind(ScopeAdmin, contracts.EditAutomation{Action: contracts.ToggleAutomation}),
 	"automation.delete":             bind(ScopeAdmin, contracts.EditAutomation{Action: contracts.DeleteAutomation}),
@@ -292,8 +291,6 @@ func operationName(op contracts.Operation) string {
 		case contracts.RemoveBackground:
 			return "background.remove"
 		}
-	case contracts.RunAutomation:
-		return "automation.run"
 	case contracts.EditAutomation:
 		switch input.Action {
 		case contracts.SaveAutomation:

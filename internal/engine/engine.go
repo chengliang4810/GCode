@@ -5,6 +5,7 @@ import (
 	"errors"
 	"gcode/internal/agent"
 	"gcode/internal/appusage"
+	"gcode/internal/automation"
 	"gcode/internal/contracts"
 	"gcode/internal/gitworkspace"
 	"gcode/internal/host/subscription"
@@ -36,6 +37,7 @@ type Options struct {
 }
 
 type activeRun struct {
+	automationID string
 	*sessions.Execution
 	general contracts.GeneralSettings
 
@@ -62,6 +64,7 @@ type activeRun struct {
 }
 
 type Engine struct {
+	scheduler      *automation.Scheduler
 	usage          appusage.Ledger
 	journal        sessionstore.Repository
 	mcpSessions    mcp.Manager
@@ -158,9 +161,8 @@ func Open(options Options) (*Engine, error) {
 	for i := range e.state.Sessions {
 		e.state.Sessions[i].ModelRetry = nil
 	}
-	if err := e.recoverAutomationsLocked(time.Now()); err != nil {
-		return nil, err
-	}
+	e.scheduler = automation.New()
+	automation.Recover(e.state.Automations, time.Now())
 	e.journal.LoadStandaloneTerminals()
 	e.refreshProvidersLocked()
 	for i := range e.state.Terminals {
@@ -231,7 +233,7 @@ func Open(options Options) (*Engine, error) {
 	}
 	e.mu.Unlock()
 	e.workers.Go(func() { e.flushRunningConversations(ctx) })
-	e.workers.Go(e.runAutomationScheduler)
+	e.workers.Go(func() { e.scheduler.Run(ctx, e.nextAutomation, e.fireAutomation) })
 	e.mu.Lock()
 	e.retryPendingSessionCleanupLocked()
 	e.mu.Unlock()

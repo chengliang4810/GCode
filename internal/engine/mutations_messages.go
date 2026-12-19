@@ -56,14 +56,8 @@ func (e *Engine) StopMessage(ctx context.Context, command contracts.StopMessage)
 						continue
 					}
 					record.FinishReason = contracts.FinishReasonUserStop
-					// Automation settlement copies the run status into its own
-					// record. A transient phase would settle that record with a
-					// status that never ends, so automation runs keep their own
-					// status until they finish.
-					if !e.automationOwnsRunLocked(*record) {
-						record.Status = contracts.RunStatusStopping
-						stopped = true
-					}
+					record.Status = contracts.RunStatusStopping
+					stopped = true
 				}
 			}
 			if stopped {
@@ -206,14 +200,3 @@ func (e *Engine) UpdateGoal(ctx context.Context, command contracts.UpdateGoal) e
 // automationOwnsRunLocked reports whether a live automation attempt owns the
 // run record. Automation settlement copies the run status into its own record,
 // so it must not observe a transient phase that never ends.
-func (e *Engine) automationOwnsRunLocked(record contracts.Run) bool {
-	if record.RequestID == "" {
-		return false
-	}
-	for _, attempt := range e.state.AutomationRuns {
-		if attempt.ID == record.RequestID && attempt.Status == "running" {
-			return true
-		}
-	}
-	return false
-}

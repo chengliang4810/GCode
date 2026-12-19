@@ -20,7 +20,6 @@ var domainField = map[contracts.Domain]func(*contracts.Snapshot) any{
 	contracts.DomainRuns:            func(snapshot *contracts.Snapshot) any { return &snapshot.Runs },
 	contracts.DomainQueue:           func(snapshot *contracts.Snapshot) any { return &snapshot.Queue },
 	contracts.DomainAutomations:     func(snapshot *contracts.Snapshot) any { return &snapshot.Automations },
-	contracts.DomainAutomationRuns:  func(snapshot *contracts.Snapshot) any { return &snapshot.AutomationRuns },
 	contracts.DomainContextUsage:    func(snapshot *contracts.Snapshot) any { return &snapshot.ContextUsage },
 	contracts.DomainBackgroundTasks: func(snapshot *contracts.Snapshot) any { return &snapshot.BackgroundTasks },
 	contracts.DomainTerminals:       func(snapshot *contracts.Snapshot) any { return &snapshot.Terminals },

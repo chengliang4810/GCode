@@ -726,7 +726,7 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		a.notifications.Observe(s, a.notificationWindowFocused())
 		filesChanged := !slices.Equal(a.state.Files, s.Files)
 		automationsChanged := a.automationUI.pageRevision != nil &&
-			(!slices.Equal(a.state.Automations, s.Automations) || !slices.Equal(a.state.AutomationRuns, s.AutomationRuns))
+			!slices.Equal(a.state.Automations, s.Automations)
 		if metricsAuthoritative {
 			a.adoptSnapshotConversationMetrics(&s)
 		}

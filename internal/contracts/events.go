@@ -13,7 +13,6 @@ const (
 	EventAttachmentsReleased          EventKind = "attachments.released"
 	EventAutomationDefinitionsChanged EventKind = "automation.definitions.changed"
 	EventAutomationDue                EventKind = "automation.due"
-	EventAutomationRunsChanged        EventKind = "automation.runs.changed"
 	EventBackgroundAdjust             EventKind = "background.adjust"
 	EventBackgroundInstall            EventKind = "background.install"
 	EventBackgroundRemove             EventKind = "background.remove"

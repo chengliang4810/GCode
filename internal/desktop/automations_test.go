@@ -41,8 +41,6 @@ func TestAutomationSettingsRealCoreCRUD(t *testing.T) {
 	click("New automation")
 	app.automationUI.Draft.Name = "Daily review"
 	app.automationUI.Draft.Prompt = "Review changes"
-	app.automationUI.Draft.Mode = "manual"
-	app.automationUI.Draft.ModelID = "schedule/model"
 	tt.Frame()
 	click("Save")
 	state, _ := core.Snapshot(context.Background())
@@ -187,12 +185,11 @@ func TestAutomationMasterDetailLayout(t *testing.T) {
 				app.palette = design.Palette(theme, dark)
 				now := time.Now()
 				app.state.Automations = []contracts.Automation{
-					{ID: "daily", Name: "Daily review", Prompt: "Review the project changes and identify follow-up work.", Mode: "cron", Cron: "0 9 * * 1-5", Timezone: "Asia/Shanghai", Enabled: true, ModelID: "configured/model", NextAt: now.Add(time.Hour)},
-					{ID: "weekly", Name: "Weekly summary", Prompt: "Summarize the week's work.", Mode: "manual", Enabled: false, ModelID: "configured/model"},
+					{ID: "daily", Name: "Daily review", Prompt: "Review the project changes and identify follow-up work.", Cron: "0 9 * * 1-5", Timezone: "Asia/Shanghai", Enabled: true, NextAt: now.Add(time.Hour)},
+					{ID: "weekly", Name: "Weekly summary", Prompt: "Summarize the week's work.", Cron: "0 10 * * 1", Timezone: "UTC", Enabled: false},
 				}
-				app.state.AutomationRuns = []contracts.AutomationRun{{ID: "latest", AutomationID: "daily", Status: "completed", StartedAt: now.Add(-time.Hour), FinishedAt: now.Add(-time.Hour + 65*time.Second)}}
 				tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.automationPage() }, float32(width), 780)
-				if !tt.HasText("Recent runs") || !tt.HasText("1m 05s") {
+				if !tt.HasText("Working directory") || !tt.HasText("0 9 * * 1-5") {
 					t.Fatalf("missing detail: %v", tt.Texts())
 				}
 				if width < 800 {
@@ -207,7 +204,7 @@ func TestAutomationMasterDetailLayout(t *testing.T) {
 					t.Fatal(err)
 				}
 				tt.Frame()
-				if !tt.HasText("No runs yet") || app.automationUI.SelectedID != "weekly" {
+				if !tt.HasText("0 10 * * 1") || app.automationUI.SelectedID != "weekly" {
 					t.Fatal("selection did not change detail")
 				}
 				if err := tt.Click("Edit"); err != nil {
@@ -240,32 +237,6 @@ func TestAutomationMasterDetailLayout(t *testing.T) {
 	}
 }
 
-func TestAutomationHistoryPagesKeepAllRunsAccessible(t *testing.T) {
-	runs := make([]contracts.AutomationRun, 1001)
-	for i := range runs {
-		runs[i] = contracts.AutomationRun{ID: fmt.Sprint(i), AutomationID: "job"}
-	}
-	seen := map[string]bool{}
-	for page := 0; ; page++ {
-		rows, more := automationRunPage(runs, "job", page)
-		if len(rows) > automationHistoryPageSize {
-			t.Fatal("history page built too many run cards")
-		}
-		for _, run := range rows {
-			if seen[run.ID] {
-				t.Fatal("history page duplicated a run")
-			}
-			seen[run.ID] = true
-		}
-		if !more {
-			break
-		}
-	}
-	if len(seen) != len(runs) {
-		t.Fatalf("only %d/%d runs reachable", len(seen), len(runs))
-	}
-}
-
 func TestAutomationDeleteConfirmationEscapeRestoresSafeState(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprintf("%s-900x600-20px", map[bool]string{false: "light", true: "dark"}[dark]), func(t *testing.T) {
@@ -276,7 +247,7 @@ func TestAutomationDeleteConfirmationEscapeRestoresSafeState(t *testing.T) {
 			}
 			app.state.Settings.Appearance.FontSize = 20
 			app.state.Automations = []contracts.Automation{{
-				ID: "delete-escape-fixture", Name: "Delete escape fixture", Prompt: "echo safe", Mode: "manual", Enabled: true,
+				ID: "delete-escape-fixture", Name: "Delete escape fixture", Prompt: "echo safe", Cron: "0 10 * * 1", Timezone: "UTC", Enabled: true,
 			}}
 			app.automationUI.SelectedID = "delete-escape-fixture"
 			app.navigate("automations")

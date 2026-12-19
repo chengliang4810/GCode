@@ -29,7 +29,6 @@ const (
 type Snapshot struct {
 	BackgroundTasks  []BackgroundTask               `json:"backgroundTasks,omitempty"`
 	Automations      []Automation                   `json:"automations"`
-	AutomationRuns   []AutomationRun                `json:"automationRuns"`
 	Metrics          map[string]ConversationMetrics `json:"metrics"`
 	ApplicationUsage *ApplicationUsage              `json:"applicationUsage,omitempty"`
 	UserResources    UserResourceState              `json:"userResources"`
@@ -549,8 +548,7 @@ type Event struct {
 	Snapshot   *Snapshot   `json:"snapshot,omitempty"`
 	// FilesUnchanged makes this event's snapshot a partial projection: retain
 	// the subscriber's existing Files. Initial/recovery snapshots are complete.
-	FilesUnchanged          bool `json:"filesUnchanged,omitempty"`
-	AutomationRunsUnchanged bool `json:"automationRunsUnchanged,omitempty"`
+	FilesUnchanged bool `json:"filesUnchanged,omitempty"`
 	// MessagesUnchanged 声明这一帧不携带任何会话正文：订阅没有会话 scope 时，
 	// 快照里的 Messages 必然为空，而"空"在折叠语义里等于"所有会话都没有消息"。
 	// 有 scope 的订阅者收到的正文只覆盖 scope 内的会话，两个订阅者的同一个空 map

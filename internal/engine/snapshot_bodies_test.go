@@ -25,7 +25,7 @@ func bodyState() contracts.Snapshot {
 // 没有会话 scope 的订阅者收不到正文：帧必须说“没带”，不能给出一个会被读成
 // “所有会话都空了”的空 map。
 func TestUnscopedSnapshotFrameDeclaresMissingBodies(t *testing.T) {
-	core := &Engine{state: bodyState(), journal: sessionstore.Repository{Transcripts: sessions.Transcripts{"s_1": {}}}}
+	core := &Engine{background: t.Context(), state: bodyState(), journal: sessionstore.Repository{Transcripts: sessions.Transcripts{"s_1": {}}}}
 	unscoped := observeState(t, core)
 	scoped := observeState(t, core, "s_1")
 	<-unscoped
@@ -51,7 +51,7 @@ func TestUnscopedSnapshotFrameDeclaresMissingBodies(t *testing.T) {
 // 慢消费者收到的是整份恢复快照：它重建每个集合，但仍然不带 scope 外的正文，
 // 所以同样要声明“没带”。
 func TestBackpressureRecoveryKeepsTheScopeRule(t *testing.T) {
-	core := &Engine{state: bodyState()}
+	core := &Engine{background: t.Context(), state: bodyState()}
 	channel := observeState(t, core)
 	for range cap(channel) {
 		core.publishLocked(contracts.Event{Kind: "state.changed"})

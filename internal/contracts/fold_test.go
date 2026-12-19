@@ -7,10 +7,9 @@ import (
 
 func foldFixture() Snapshot {
 	return Snapshot{
-		Revision:       10,
-		Files:          []File{{ID: "f1", Path: "a.go"}},
-		AutomationRuns: []AutomationRun{{ID: "ar1", AutomationID: "a1"}},
-		Sessions:       []Session{{ID: "s1", Title: "Held"}},
+		Revision: 10,
+		Files:    []File{{ID: "f1", Path: "a.go"}},
+		Sessions: []Session{{ID: "s1", Title: "Held"}},
 	}
 }
 
@@ -27,7 +26,7 @@ func TestFoldEventFullSnapshotReplacesEverything(t *testing.T) {
 	if next.Revision != 11 || len(next.Sessions) != 1 || next.Sessions[0].ID != "s2" {
 		t.Fatalf("snapshot did not replace the state: %+v", next)
 	}
-	if next.Files != nil || next.AutomationRuns != nil {
+	if next.Files != nil {
 		t.Fatalf("a complete snapshot kept held collections: %+v", next)
 	}
 }
@@ -36,9 +35,8 @@ func TestFoldEventFullSnapshotReplacesEverything(t *testing.T) {
 func TestFoldEventPartialSnapshotRetainsDeclaredCollections(t *testing.T) {
 	held := foldFixture()
 	next, changed, err := FoldEvent(held, Event{
-		FilesUnchanged:          true,
-		AutomationRunsUnchanged: true,
-		Snapshot:                &Snapshot{Revision: 11, Sessions: []Session{{ID: "s2"}}},
+		FilesUnchanged: true,
+		Snapshot:       &Snapshot{Revision: 11, Sessions: []Session{{ID: "s2"}}},
 	})
 	if err != nil || !changed {
 		t.Fatalf("fold = %v, %v", changed, err)
@@ -46,9 +44,7 @@ func TestFoldEventPartialSnapshotRetainsDeclaredCollections(t *testing.T) {
 	if len(next.Files) != 1 || next.Files[0].ID != "f1" {
 		t.Fatalf("files were cleared: %+v", next.Files)
 	}
-	if len(next.AutomationRuns) != 1 || next.AutomationRuns[0].ID != "ar1" {
-		t.Fatalf("automation runs were cleared: %+v", next.AutomationRuns)
-	}
+
 	if len(next.Sessions) != 1 || next.Sessions[0].ID != "s2" {
 		t.Fatalf("the named section was not replaced: %+v", next.Sessions)
 	}
@@ -60,8 +56,8 @@ func TestFoldEventPartialSnapshotIsPerCollection(t *testing.T) {
 	next, _, err := FoldEvent(held, Event{
 		FilesUnchanged: true,
 		Snapshot: &Snapshot{
-			Revision:       11,
-			AutomationRuns: []AutomationRun{{ID: "ar2"}},
+			Revision:    11,
+			Automations: []Automation{{ID: "ar2"}},
 		},
 	})
 	if err != nil {
@@ -70,8 +66,8 @@ func TestFoldEventPartialSnapshotIsPerCollection(t *testing.T) {
 	if len(next.Files) != 1 || next.Files[0].ID != "f1" {
 		t.Fatalf("files were cleared: %+v", next.Files)
 	}
-	if len(next.AutomationRuns) != 1 || next.AutomationRuns[0].ID != "ar2" {
-		t.Fatalf("automation runs were not replaced: %+v", next.AutomationRuns)
+	if len(next.Automations) != 1 || next.Automations[0].ID != "ar2" {
+		t.Fatalf("automation definitions were not replaced: %+v", next.Automations)
 	}
 	if next.Sessions != nil {
 		t.Fatalf("an undeclared collection survived: %+v", next.Sessions)

@@ -13,7 +13,6 @@ func TestLocalAndRemoteSectionUpdatesMatch(t *testing.T) {
 		Revision:        12,
 		BackgroundTasks: []contracts.BackgroundTask{{ID: "b", SessionID: "a"}},
 		Automations:     []contracts.Automation{{ID: "au"}},
-		AutomationRuns:  []contracts.AutomationRun{{ID: "ar"}},
 		Metrics:         map[string]contracts.ConversationMetrics{"a": {}},
 		ModelCatalog:    contracts.ModelCatalogState{State: contracts.CatalogLoading},
 		Capabilities:    contracts.Capabilities{Browser: true},

@@ -9,7 +9,6 @@ const (
 	DomainRuns            Domain = "runs"
 	DomainQueue           Domain = "queue"
 	DomainAutomations     Domain = "automations"
-	DomainAutomationRuns  Domain = "automationRuns"
 	DomainContextUsage    Domain = "contextUsage"
 	DomainBackgroundTasks Domain = "backgroundTasks"
 	DomainTerminals       Domain = "terminals"
@@ -30,7 +29,7 @@ const (
 
 var AllDomains = []Domain{
 	DomainSessions, DomainSessionGroups, DomainMessages, DomainRuns, DomainQueue,
-	DomainAutomations, DomainAutomationRuns, DomainContextUsage, DomainBackgroundTasks,
+	DomainAutomations, DomainContextUsage, DomainBackgroundTasks,
 	DomainTerminals, DomainProjects, DomainFiles, DomainChanges, DomainCommits, DomainRepoRefs,
 	DomainModels, DomainProviders, DomainSettings, DomainMetrics, DomainAttachments,
 	DomainModelCatalog, DomainCapabilities, DomainDevices,

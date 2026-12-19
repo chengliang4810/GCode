@@ -12,7 +12,7 @@ var eventDomains = map[contracts.EventKind][]contracts.Domain{
 	contracts.EventSessionCreated:       sessionState,
 	contracts.EventSessionForked:        {contracts.DomainSessions, contracts.DomainMessages},
 	contracts.EventSessionEdited:        {contracts.DomainSessions, contracts.DomainQueue},
-	contracts.EventSessionDeleted:       {contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns, contracts.DomainChanges, contracts.DomainQueue},
+	contracts.EventSessionDeleted:       {contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns, contracts.DomainChanges, contracts.DomainQueue, contracts.DomainAutomations},
 	contracts.EventSessionGroupsChanged: {contracts.DomainSessionGroups, contracts.DomainSessions},
 	contracts.EventQueueChanged:         {contracts.DomainQueue, contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns},
 	contracts.EventSettingsChanged:      {contracts.DomainSettings},
@@ -25,12 +25,11 @@ var eventDomains = map[contracts.EventKind][]contracts.Domain{
 	contracts.EventSubagentStarted:  runState,
 	contracts.EventSubagentFinished: {contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns},
 
-	contracts.EventAutomationDefinitionsChanged: {contracts.DomainAutomations, contracts.DomainAutomationRuns},
+	contracts.EventAutomationDefinitionsChanged: {contracts.DomainAutomations},
 	contracts.EventAutomationDue: {
-		contracts.DomainAutomations, contracts.DomainAutomationRuns,
+		contracts.DomainAutomations,
 		contracts.DomainSessions, contracts.DomainRuns, contracts.DomainQueue, contracts.DomainMessages,
 	},
-	contracts.EventAutomationRunsChanged: {contracts.DomainAutomationRuns, contracts.DomainAutomations},
 
 	contracts.EventCatalogChanged: {contracts.DomainModelCatalog},
 

@@ -120,3 +120,38 @@ func Resolve(providers []model.Provider, key string) (model.Provider, model.Mode
 	}
 	return model.Provider{}, model.Model{}, errors.New("configure a provider and select a model in Settings")
 }
+
+func Preferred(configs []model.Provider, picker contracts.ModelPickerSettings) (contracts.ModelSelection, error) {
+	remembered := picker.Selections[picker.ProviderID]
+	if remembered.ModelID != "" {
+		if _, m, err := Resolve(configs, remembered.ModelID); err == nil {
+			if _, err = m.ResolveEffort(remembered.Reasoning); err != nil {
+				remembered.Reasoning = ""
+			}
+			return remembered, nil
+		}
+	}
+	var first string
+	for _, p := range configs {
+		if !p.Ready() {
+			continue
+		}
+		for _, m := range p.Models {
+			if m.Disabled {
+				continue
+			}
+			id := p.ID + "/" + m.ID
+			if p.ID == picker.ProviderID {
+				return contracts.ModelSelection{ModelID: id}, nil
+			}
+			if first == "" {
+				first = id
+			}
+			break
+		}
+	}
+	if first == "" {
+		return contracts.ModelSelection{}, errors.New("configure a provider and select a model in Settings")
+	}
+	return contracts.ModelSelection{ModelID: first}, nil
+}

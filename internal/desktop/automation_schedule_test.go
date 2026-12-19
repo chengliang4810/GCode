@@ -27,12 +27,12 @@ func TestAutomationVisualScheduleRoundTrip(t *testing.T) {
 		{"cron", "*/17 0-12 * * 1,4", "*/17 0-12 * * 1,4", false},
 		{"cron", "0 10 1 3 *", "0 10 1 3 *", false},
 	} {
-		d := contracts.Automation{Mode: "cron", Cron: tc.source, Timezone: "UTC", Once: tc.once}
+		d := contracts.Automation{Cron: tc.source, Timezone: "UTC", Once: tc.once}
 		s := readAutomationSchedule(d, now)
 		if s.kind != tc.kind {
 			t.Fatalf("parsed %q as %s", tc.source, s.kind)
 		}
-		if msg := s.apply(&d, ""); msg != "" || d.Cron != tc.generated || d.Mode != "cron" || d.Once != tc.once {
+		if msg := s.apply(&d); msg != "" || d.Cron != tc.generated || d.Once != tc.once {
 			t.Fatalf("%s generated %q, %s", tc.source, d.Cron, msg)
 		}
 		if tc.kind == "date" {
@@ -41,21 +41,16 @@ func TestAutomationVisualScheduleRoundTrip(t *testing.T) {
 				t.Fatalf("leap: %v", at)
 			}
 			s.day = "30"
-			if msg := s.apply(&d, ""); msg == "" {
+			if msg := s.apply(&d); msg == "" {
 				t.Fatal("accepted a nonexistent date")
 			}
 		}
 	}
 	var d contracts.Automation
-	if (automationSchedule{kind: "weekly"}).apply(&d, "") == "" {
+	if (automationSchedule{kind: "weekly"}).apply(&d) == "" {
 		t.Fatal("saved an empty weekly schedule")
 	}
-	if (automationSchedule{kind: "interval"}).apply(&d, "59") == "" {
-		t.Fatal("saved invalid completion interval")
-	}
-	if (automationSchedule{kind: "interval"}).apply(&d, "7200") != "" || d.IntervalSeconds != 7200 {
-		t.Fatal("discarded completion interval")
-	}
+
 }
 
 func TestAutomationVisualScheduleEditor(t *testing.T) {

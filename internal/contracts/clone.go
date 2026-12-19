@@ -10,7 +10,6 @@ import (
 func CloneSnapshot(v Snapshot) Snapshot {
 	v.BackgroundTasks = slices.Clone(v.BackgroundTasks)
 	v.Automations = slices.Clone(v.Automations)
-	v.AutomationRuns = slices.Clone(v.AutomationRuns)
 	if v.Metrics != nil {
 		source := v.Metrics
 		v.Metrics = make(map[string]ConversationMetrics, len(source))

@@ -22,7 +22,6 @@ type ConfigurationMutations interface {
 	RefreshModelCatalog(context.Context, RefreshModelCatalog) error
 	RenameDevice(context.Context, RenameDevice) error
 	ChangeBackground(context.Context, ChangeBackground) error
-	RunAutomation(context.Context, RunAutomation) error
 	EditAutomation(context.Context, EditAutomation) error
 	RefreshResources(context.Context, RefreshResources) error
 	EditResource(context.Context, EditResource) error
@@ -257,23 +256,6 @@ func (c ChangeBackground) Validate() error {
 		return nil
 	}
 	return errors.New("unknown background action")
-}
-
-type RunAutomation struct {
-	ID string `json:"id,omitempty"`
-}
-
-func (c RunAutomation) Apply(ctx context.Context, to Mutations) error {
-	return to.RunAutomation(ctx, c)
-}
-
-func (c RunAutomation) Freeze() Operation { return c }
-
-func (c RunAutomation) Validate() error {
-	if c.ID == "" {
-		return errors.New("automation ID is required")
-	}
-	return nil
 }
 
 type EditAutomationAction uint8

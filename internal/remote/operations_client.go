@@ -178,10 +178,6 @@ func (c *Client) ChangeBackground(ctx context.Context, input contracts.ChangeBac
 	return c.submit(ctx, input)
 }
 
-func (c *Client) RunAutomation(ctx context.Context, input contracts.RunAutomation) error {
-	return c.submit(ctx, input)
-}
-
 func (c *Client) EditAutomation(ctx context.Context, input contracts.EditAutomation) error {
 	return c.submit(ctx, input)
 }

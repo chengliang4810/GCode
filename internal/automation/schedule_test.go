@@ -1,12 +1,10 @@
-package engine
+package automation
 
 import (
-	"net/http"
 	"testing"
 	"time"
 
 	"gcode/internal/contracts"
-	"gcode/internal/model"
 )
 
 // automationOccurrences walks a schedule the way the scheduler does: each step
@@ -20,7 +18,7 @@ func automationOccurrences(t *testing.T, a contracts.Automation, from, until tim
 		if step > 4000 {
 			t.Fatalf("%s from %v to %v: walk did not terminate", a.Cron, from, until)
 		}
-		next, err := nextAutomation(a, cursor)
+		next, err := Next(a, cursor)
 		if err != nil {
 			t.Fatalf("%s: %v", a.Cron, err)
 		}
@@ -143,7 +141,7 @@ func TestAutomationWallClockDST(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			job := contracts.Automation{Mode: "cron", Cron: tc.cron, Timezone: tc.timezone, Enabled: true}
+			job := contracts.Automation{Cron: tc.cron, Timezone: tc.timezone, Enabled: true}
 			got := automationOccurrences(t, job, tc.from, tc.until)
 			if len(got) != len(tc.want) {
 				t.Fatalf("%s: fires %v, want %v", tc.cron, got, tc.want)
@@ -163,8 +161,8 @@ func TestAutomationWallClockDST(t *testing.T) {
 		})
 	}
 	t.Run("spring fire happens at the jump, not before it", func(t *testing.T) {
-		job := contracts.Automation{Mode: "cron", Cron: "30 2 * * *", Timezone: "America/New_York", Enabled: true}
-		next, err := nextAutomation(job, time.Date(2026, 3, 8, 0, 0, 0, 0, ny))
+		job := contracts.Automation{Cron: "30 2 * * *", Timezone: "America/New_York", Enabled: true}
+		next, err := Next(job, time.Date(2026, 3, 8, 0, 0, 0, 0, ny))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -176,8 +174,8 @@ func TestAutomationWallClockDST(t *testing.T) {
 		}
 	})
 	t.Run("fall fire happens before the repeated hour", func(t *testing.T) {
-		job := contracts.Automation{Mode: "cron", Cron: "30 1 * * *", Timezone: "America/New_York", Enabled: true}
-		next, err := nextAutomation(job, time.Date(2026, 11, 1, 0, 0, 0, 0, ny))
+		job := contracts.Automation{Cron: "30 1 * * *", Timezone: "America/New_York", Enabled: true}
+		next, err := Next(job, time.Date(2026, 11, 1, 0, 0, 0, 0, ny))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -190,49 +188,10 @@ func TestAutomationWallClockDST(t *testing.T) {
 func TestAutomationCronUsesDefinitionTimezone(t *testing.T) {
 	for _, prefix := range []string{"TZ=UTC", "CRON_TZ=UTC"} {
 		t.Run(prefix, func(t *testing.T) {
-			job := contracts.Automation{Mode: "cron", Cron: prefix + " 0 9 * * *", Timezone: "Asia/Shanghai", Enabled: true}
-			if _, err := nextAutomation(job, time.Now()); err == nil {
+			job := contracts.Automation{Cron: prefix + " 0 9 * * *", Timezone: "Asia/Shanghai", Enabled: true}
+			if _, err := Next(job, time.Now()); err == nil {
 				t.Fatal("accepted a second timezone in a five-field expression")
 			}
 		})
-	}
-}
-
-// TestAutomationFallBackSlotRunsOnce covers the trigger-path guard: a due slot
-// whose wall clock minute already has a run is skipped, while a different slot
-// still runs.
-func TestAutomationFallBackSlotRunsOnce(t *testing.T) {
-	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = subagentRequest(t, r)
-		goalResponse(w, model.Chat, "Done", nil, true)
-	}))
-	job := createTestAutomation(t, core, "cron")
-	// 2026-11-01 01:30 is repeated by the fall-back transition; this is its first
-	// occurrence, well in the past of the running test.
-	slot := time.Date(2026, 11, 1, 5, 30, 0, 0, time.UTC)
-	core.mu.Lock()
-	core.state.Automations[0].Cron, core.state.Automations[0].Timezone = "30 1 * * *", "America/New_York"
-	core.state.Automations[0].NextAt = slot
-	core.state.AutomationRuns = []contracts.AutomationRun{{ID: "automation-run-first", AutomationID: job.ID, Status: "completed", StartedAt: slot}}
-	core.mu.Unlock()
-	// The scheduler reaches the fire path through its own command transaction;
-	// "automation.fire" is not a public command.
-	core.fireDueAutomations(time.Now())
-	state, _ := core.Snapshot(t.Context())
-	if len(state.AutomationRuns) != 1 {
-		t.Fatalf("repeated wall clock ran again: %+v", state.AutomationRuns)
-	}
-	if want := time.Date(2026, 11, 2, 6, 30, 0, 0, time.UTC); !state.Automations[0].NextAt.Equal(want) {
-		t.Fatalf("skipped slot left next at %v, want %v", state.Automations[0].NextAt, want)
-	}
-	// A run from a different wall clock minute must not block the slot.
-	core.mu.Lock()
-	core.state.AutomationRuns[0].StartedAt = time.Date(2026, 11, 1, 4, 30, 0, 0, time.UTC)
-	core.mu.Unlock()
-	core.fireDueAutomations(time.Now())
-	waitIdle(t, core)
-	state, _ = core.Snapshot(t.Context())
-	if len(state.AutomationRuns) != 2 {
-		t.Fatalf("unrelated run suppressed the slot: %+v", state.AutomationRuns)
 	}
 }

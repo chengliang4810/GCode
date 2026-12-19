@@ -15,7 +15,7 @@ import (
 )
 
 func TestStreamTextRetainsSnapshotsAndResetsAfterRetry(t *testing.T) {
-	core := &Engine{
+	core := &Engine{background: t.Context(),
 		state: contracts.Snapshot{Messages: map[string][]contracts.Message{}},
 		runs:  map[string]*activeRun{"session": {id: "run"}},
 	}
@@ -40,7 +40,7 @@ func TestStreamTextRetainsSnapshotsAndResetsAfterRetry(t *testing.T) {
 }
 
 func TestPublishedSnapshotsRetainIndependentSubscriberOwnership(t *testing.T) {
-	core := &Engine{
+	core := &Engine{background: t.Context(),
 		journal: sessionstore.Repository{Transcripts: sessions.Transcripts{"session": {}}},
 		state: contracts.Snapshot{
 			Sessions: []contracts.Session{{ID: "session", Title: "original"}},
