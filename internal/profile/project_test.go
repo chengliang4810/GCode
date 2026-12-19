@@ -51,8 +51,8 @@ func TestProjectSettingsAndCredentialsStayScoped(t *testing.T) {
 	keys.Providers["source"] = providerSecret{model.Messages, provider.BaseURL, "wrong-protocol"}
 	save("credentials.json", keys)
 	same, err := base.Project(project)
-	if err != nil || same.Providers[0].APIKey != "original" {
-		t.Fatal("credential crossed protocols")
+	if err != nil || same.Providers[0].APIKey != "" {
+		t.Fatal("project provider inherited a global key or a key for another protocol")
 	}
 	provider.BaseURL = "https://other.test"
 	save("models.json", []model.Provider{provider})

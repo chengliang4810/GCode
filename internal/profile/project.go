@@ -105,7 +105,6 @@ func (base Config) Project(cwd string) (Config, error) {
 		if old.BaseURL != p.BaseURL || old.Protocol != p.Protocol {
 			return Config{}, fmt.Errorf("project provider %q needs a distinct ID for a different endpoint", p.ID)
 		}
-		p.APIKey = old.APIKey
 		base.Providers[i] = p
 	}
 	for i, p := range base.Providers {
