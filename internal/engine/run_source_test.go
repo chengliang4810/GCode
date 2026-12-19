@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"gcode/internal/gitworkspace"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -68,7 +69,7 @@ func TestRunSourceRefreshesFollowUpAndQueuedTaskFromActualCWD(t *testing.T) {
 		case session := <-observations:
 			source := session.SourceContext
 			if source == nil || source.Branch != branch || session.Branch != branch || source.HeadSHA != head ||
-				!sameCheckoutPath(source.RepoRoot, repository) || !sameCheckoutPath(source.CWD, subdirectory) {
+				!gitworkspace.SamePath(source.RepoRoot, repository) || !gitworkspace.SamePath(source.CWD, subdirectory) {
 				t.Fatalf("model request observed stale or incorrect source: session=%+v source=%+v", session, source)
 			}
 			return session
@@ -117,7 +118,7 @@ func TestRunSourcePersistsOnlyTheObservedSession(t *testing.T) {
 	run := &activeRun{id: "observed-run", Execution: testExecution(t)}
 	core.runs[session.ID] = run
 	core.mu.Unlock()
-	if err := core.refreshRunSource(t.Context(), session, run, inspectRunSource); err != nil {
+	if err := core.refreshRunSource(t.Context(), session, run, gitworkspace.InspectSource); err != nil {
 		t.Fatal(err)
 	}
 	core.mu.Lock()
@@ -183,7 +184,7 @@ func TestRunSourceDiscardsLateCanceledAndFailedObservations(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			var expected []contracts.Session
-			inspect := func(context.Context, string) (*gitRepository, error) {
+			inspect := func(context.Context, string) (*gitworkspace.Repository, error) {
 				if !core.mu.TryLock() {
 					t.Fatal("Git inspection held the state lock")
 				}
@@ -195,7 +196,7 @@ func TestRunSourceDiscardsLateCanceledAndFailedObservations(t *testing.T) {
 				if test.fail {
 					return nil, errors.New("Git unavailable")
 				}
-				return &gitRepository{root: "/checkout", branch: "late", head: "late-sha"}, nil
+				return &gitworkspace.Repository{Root: "/checkout", Branch: "late", Head: "late-sha"}, nil
 			}
 			if err := core.refreshRunSource(ctx, session, run, inspect); err != nil {
 				t.Fatal(err)
@@ -216,8 +217,8 @@ func TestRunSourceSupportsDetachedAndUnbornHEAD(t *testing.T) {
 	for _, test := range []struct{ path, branch, head string }{
 		{path: detached, head: head}, {path: unborn, branch: "unborn"},
 	} {
-		repo, err := inspectRunSource(t.Context(), test.path)
-		if err != nil || repo.branch != test.branch || repo.head != test.head {
+		repo, err := gitworkspace.InspectSource(t.Context(), test.path)
+		if err != nil || repo.Branch != test.branch || repo.Head != test.head {
 			t.Fatalf("source inspection = %+v, %v; want branch %q, head %q", repo, err, test.branch, test.head)
 		}
 	}
@@ -245,7 +246,7 @@ func TestRunSourcePartialGitFailureKeepsObservation(t *testing.T) {
 			}}
 			run := &activeRun{id: "run"}
 			core := &Engine{runs: map[string]*activeRun{session.ID: run}, state: contracts.Snapshot{Sessions: []contracts.Session{session}}}
-			if err := core.refreshRunSource(t.Context(), session, run, inspectRunSource); err != nil {
+			if err := core.refreshRunSource(t.Context(), session, run, gitworkspace.InspectSource); err != nil {
 				t.Fatal(err)
 			}
 			if !reflect.DeepEqual(core.state.Sessions[0], session) {
@@ -259,15 +260,15 @@ func TestRunSourceProbeHasDeadline(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		core := &Engine{}
 		start := time.Now()
-		probe := func(ctx context.Context, _ string) (*gitRepository, error) {
+		probe := func(ctx context.Context, _ string) (*gitworkspace.Repository, error) {
 			<-ctx.Done()
 			return nil, ctx.Err()
 		}
 		if err := core.refreshRunSource(t.Context(), contracts.Session{}, &activeRun{}, probe); err != nil {
 			t.Fatal(err)
 		}
-		if elapsed := time.Since(start); elapsed != runSourceTimeout {
-			t.Fatalf("probe deadline = %s, want %s", elapsed, runSourceTimeout)
+		if elapsed := time.Since(start); elapsed != gitworkspace.SourceTimeout {
+			t.Fatalf("probe deadline = %s, want %s", elapsed, gitworkspace.SourceTimeout)
 		}
 	})
 }

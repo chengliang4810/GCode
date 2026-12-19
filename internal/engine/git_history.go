@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
 
 	"gcode/internal/contracts"
@@ -47,7 +46,7 @@ func (e *Engine) ListGitHistory(ctx context.Context, request contracts.GitHistor
 	if err != nil {
 		return contracts.GitHistoryResult{}, err
 	}
-	return readGitHistory(ctx, directory)
+	return gitworkspace.History(ctx, directory)
 }
 
 func (e *Engine) GitStatus(ctx context.Context, request contracts.GitHistoryRequest) (contracts.GitStatus, error) {
@@ -70,7 +69,7 @@ func (e *Engine) CommitGit(ctx context.Context, request contracts.GitCommitReque
 		return contracts.GitCommitResult{}, err
 	}
 	for id := range e.runs {
-		if index := e.state.SessionIndex(id); index >= 0 && sameRecordedPath(e.state.Sessions[index].CWD, directory) {
+		if index := e.state.SessionIndex(id); index >= 0 && gitworkspace.SameRecordedPath(e.state.Sessions[index].CWD, directory) {
 			e.mu.Unlock()
 			return contracts.GitCommitResult{}, errors.New("wait for the active agent to finish before committing")
 		}
@@ -92,45 +91,6 @@ func (e *Engine) CommitGit(ctx context.Context, request contracts.GitCommitReque
 			e.scheduleProjectFilesLocked(project)
 			break
 		}
-	}
-	return result, nil
-}
-
-func readGitHistory(ctx context.Context, directory string) (contracts.GitHistoryResult, error) {
-	result := contracts.GitHistoryResult{}
-	root, err := gitOutput(ctx, directory, "rev-parse", "--show-toplevel")
-	if err != nil {
-		if strings.Contains(err.Error(), "not a git repository") {
-			return result, nil
-		}
-		return result, err
-	}
-	result.Root, result.Repository = root, true
-	output, err := gitOutput(ctx, directory, "log", "--no-color", "--no-show-signature", "--decorate=short", "--all", "--topo-order", "--max-count=501", "--format=%H%x00%P%x00%s%x00%an%x00%aI%x00%D%x00")
-	if err != nil {
-		return result, err
-	}
-	if output == "" {
-		return result, nil
-	}
-	fields := strings.Split(output, "\x00")
-	for len(fields) >= 6 {
-		date, err := time.Parse(time.RFC3339, fields[4])
-		if err != nil {
-			return result, err
-		}
-		commit := contracts.Commit{SHA: strings.TrimSpace(fields[0]), Parents: strings.Fields(fields[1]), Subject: fields[2], Author: fields[3], AuthoredAt: date}
-		for _, ref := range strings.Split(fields[5], ",") {
-			if ref = strings.TrimSpace(ref); ref != "" {
-				commit.Refs = append(commit.Refs, ref)
-			}
-		}
-		result.Commits = append(result.Commits, commit)
-		fields = fields[6:]
-	}
-	if len(result.Commits) > 500 {
-		result.Truncated = true
-		result.Commits = result.Commits[:500]
 	}
 	return result, nil
 }

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"errors"
+	"gcode/internal/gitworkspace"
 	"strings"
 	"time"
 
@@ -193,7 +194,7 @@ func (e *Engine) goalCommandLocked(command contracts.UpdateGoal) error {
 	return nil
 }
 
-func (e *Engine) goalTextLocked(send contracts.SendRequest, checkout *checkoutResult) (bool, error) {
+func (e *Engine) goalTextLocked(send contracts.SendRequest, checkout *gitworkspace.Checkout) (bool, error) {
 	// Selected commands are explicit intent wherever the composer inserts them.
 	// Keep ordinary /goal text subject to the leading slash-command syntax.
 	prompt := send.Text
@@ -262,7 +263,7 @@ func (e *Engine) goalTextLocked(send contracts.SendRequest, checkout *checkoutRe
 	if index < 0 {
 		rootID := ""
 		if checkout != nil {
-			rootID = checkout.storageRootID
+			rootID = checkout.StorageRootID
 		}
 		session, err := e.newSessionLocked(send.ProjectID, "", rootID)
 		if err != nil {
@@ -270,9 +271,9 @@ func (e *Engine) goalTextLocked(send contracts.SendRequest, checkout *checkoutRe
 		}
 		index, send.SessionID = e.state.SessionIndex(session.ID), session.ID
 		if checkout != nil {
-			e.state.Sessions[index].CWD, e.state.Sessions[index].Branch, e.state.Sessions[index].WorktreeID = checkout.cwd, checkout.branch, checkout.worktreeID
-			e.state.Sessions[index].SourceContext = checkout.source
-			e.applyGitProjectLocked(session.ProjectID, checkout.repo)
+			e.state.Sessions[index].CWD, e.state.Sessions[index].Branch, e.state.Sessions[index].WorktreeID = checkout.CWD, checkout.Branch, checkout.WorktreeID
+			e.state.Sessions[index].SourceContext = checkout.Source
+			checkout.Repo.Apply(&e.state, session.ProjectID)
 		}
 	}
 	if send.ModelID != "" {

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
@@ -267,7 +268,7 @@ func TestChangeCaptureDoesNotGuessBeyondATruncatedBaseline(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	tree := captureTree(dir, nil)
+	tree := captureTree(dir)
 	if !tree.cutOff || len(tree.files) != changeScanFiles {
 		t.Fatalf("the file limit did not cap the snapshot: %d files, cut off %v", len(tree.files), tree.cutOff)
 	}
@@ -341,5 +342,30 @@ func TestChangeCaptureReplySummaryMergesToolsAndDropsRestoredFiles(t *testing.T)
 	}
 	if len(core.state.Messages["session"][0].FileChanges) != 0 {
 		t.Fatal("an active reply should not publish a final file summary")
+	}
+}
+
+func TestChangeCaptureUsesContentsWhenTimestampsArePreserved(t *testing.T) {
+	dir := t.TempDir()
+	core := newChangeCore(t, dir)
+	stamp := time.Unix(1700000000, 0)
+	write := func(path, text string) {
+		t.Helper()
+		name := filepath.Join(dir, path)
+		if err := os.WriteFile(name, []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(name, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("changed.txt", "old")
+	runExecTool(t, core, "preserve-time", func() {
+		write("changed.txt", "new")
+		write("copy.txt", "created with preserved mtime")
+	})
+	got := summarizeReplyFiles(core.runs["session"].replyChanges)
+	if len(got) != 2 || got[0].Status != "modified" || got[0].Before != "old" || got[0].After != "new" || got[1].Status != "added" || got[1].Path != "copy.txt" {
+		t.Fatalf("lost changes: %+v", got)
 	}
 }

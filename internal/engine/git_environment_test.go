@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"gcode/internal/gitworkspace"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,7 +28,7 @@ func TestGitOutputDoesNotRunProjectFilesystemMonitor(t *testing.T) {
 		t.Fatal(err)
 	}
 	run("config", "core.fsmonitor", monitor)
-	if _, err := gitOutput(t.Context(), directory, "status", "--porcelain"); err != nil {
+	if _, err := gitworkspace.Output(t.Context(), directory, "status", "--porcelain"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {

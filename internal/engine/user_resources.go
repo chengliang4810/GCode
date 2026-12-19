@@ -3,7 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
-	sessionstore "gcode/internal/session/store"
+	"gcode/internal/storage"
 	"maps"
 	"reflect"
 	"slices"
@@ -359,7 +359,7 @@ func (e *Engine) startMCPTestLocked(serverID, project string) error {
 		return errors.New("MCP server test is already running")
 	}
 	config := configs[index].Clone()
-	environment, err := e.processEnvironment(e.storage.ActiveRootID(), "mcp-test-"+sessionstore.NewShortID())
+	environment, err := e.processEnvironment(e.storage.ActiveRootID(), "mcp-test-"+storage.NewShortID())
 	if err != nil {
 		return err
 	}

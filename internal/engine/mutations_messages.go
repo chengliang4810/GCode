@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"gcode/internal/gitworkspace"
 	"slices"
 
 	"gcode/internal/contracts"
@@ -17,16 +18,16 @@ func (e *Engine) SendMessage(ctx context.Context, command contracts.SendMessage)
 	if command.Send.SessionID == "" && command.Send.Checkout != nil {
 		return e.checkoutSend(ctx, command)
 	}
-	return e.sendMessage(ctx, command, nil)
+	return e.sendMessage(ctx, command, nil, nil)
 }
 
-func (e *Engine) sendMessage(ctx context.Context, command contracts.SendMessage, checkout *checkoutResult) error {
+func (e *Engine) sendMessage(ctx context.Context, command contracts.SendMessage, checkout *gitworkspace.Checkout, prepared *preparedInput) error {
 	return e.mutate(ctx, mutationScope{sessionID: command.Send.SessionID, checkout: checkout}, func(tx *mutation) error {
 		send := *command.Send
 		if send.ProjectID == "" {
 			send.ProjectID = command.ProjectID
 		}
-		return e.sendWithCheckoutLocked(send, checkout)
+		return e.sendWithCheckoutLocked(send, checkout, prepared)
 	})
 }
 

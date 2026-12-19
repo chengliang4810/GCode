@@ -3,8 +3,8 @@ package engine
 import (
 	"context"
 	"errors"
+	"gcode/internal/gitworkspace"
 	sessions "gcode/internal/session"
-	sessionstore "gcode/internal/session/store"
 	"os"
 	"path/filepath"
 	"slices"
@@ -44,7 +44,7 @@ func (e *Engine) ForkSession(ctx context.Context, command contracts.ForkSession)
 	return e.forkSession(ctx, command, nil)
 }
 
-func (e *Engine) forkSession(ctx context.Context, command contracts.ForkSession, checkout *checkoutResult) error {
+func (e *Engine) forkSession(ctx context.Context, command contracts.ForkSession, checkout *gitworkspace.Checkout) error {
 	return e.mutate(ctx, mutationScope{sessionID: command.SessionID, checkout: checkout}, func(tx *mutation) error {
 		parentID := command.SessionID
 		index := e.state.SessionIndex(parentID)
@@ -358,7 +358,7 @@ func (e *Engine) newSessionLocked(projectID, title, rootID string) (contracts.Se
 		if err := storage.MkdirRoot(handle, "workspaces", 0700); err != nil && !errors.Is(err, os.ErrExist) {
 			return contracts.Session{}, err
 		}
-		workspace, err := sessionstore.OpenRealDirectory(handle, "workspaces")
+		workspace, err := storage.OpenRealDirectory(handle, "workspaces")
 		if err != nil {
 			return contracts.Session{}, err
 		}

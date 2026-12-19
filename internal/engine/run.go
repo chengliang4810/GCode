@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"gcode/internal/contracts"
+	"gcode/internal/gitworkspace"
 	"gcode/internal/model"
 	"gcode/internal/session/queue"
 	"maps"
@@ -20,10 +21,15 @@ import (
 const messagePersistInterval = 5 * time.Second
 
 func (e *Engine) sendLocked(send contracts.SendRequest) error {
-	return e.sendWithCheckoutLocked(send, nil)
+	return e.sendWithCheckoutLocked(send, nil, nil)
 }
 
-func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *checkoutResult) error {
+type preparedInput struct {
+	prompt  string
+	message model.Message
+}
+
+func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *gitworkspace.Checkout, prepared *preparedInput) error {
 	replacing := send.ReplaceMessageID != ""
 	for _, refs := range e.state.RepoRefs {
 		if refs.Scope.ProjectID == send.ProjectID && refs.Switching != "" {
@@ -51,7 +57,7 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 		}
 		if handled, err := e.goalTextLocked(send, checkout); handled {
 			if err == nil && checkout != nil {
-				checkout.accepted = true
+				checkout.Accepted = true
 			}
 			return err
 		}
@@ -87,7 +93,7 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 	} else {
 		rootID := ""
 		if checkout != nil {
-			rootID = checkout.storageRootID
+			rootID = checkout.StorageRootID
 		}
 		for _, attachment := range send.Attachments {
 			if attachment.StorageRootID != "" {
@@ -107,9 +113,9 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 		index = 0
 	}
 	if checkout != nil && created {
-		session.CWD, session.Branch, session.WorktreeID = checkout.cwd, checkout.branch, checkout.worktreeID
-		session.SourceContext = checkout.source
-		e.applyGitProjectLocked(session.ProjectID, checkout.repo)
+		session.CWD, session.Branch, session.WorktreeID = checkout.CWD, checkout.Branch, checkout.WorktreeID
+		session.SourceContext = checkout.Source
+		checkout.Repo.Apply(&e.state, session.ProjectID)
 	}
 	var selectedModel, selectedReasoning *string
 	if send.ModelID != "" {
@@ -130,8 +136,8 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 	e.state.Sessions[index] = session
 	prompt := ""
 	switch {
-	case checkout != nil && checkout.input != nil && !session.PlanMode:
-		prompt = checkout.prompt
+	case prepared != nil && !session.PlanMode:
+		prompt = prepared.prompt
 	default:
 		var err error
 		prompt, err = e.expandPromptLocked(promptCWD, send.Text)
@@ -157,8 +163,8 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 		return nil
 	}
 	var message model.Message
-	if checkout != nil && checkout.input != nil && !session.PlanMode {
-		message = *checkout.input
+	if prepared != nil && !session.PlanMode {
+		message = prepared.message
 	} else {
 		var inputErr error
 		message, inputErr = e.inputMessageLocked(prompt, send.Attachments)
@@ -185,7 +191,7 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 		return err
 	}
 	if checkout != nil {
-		checkout.accepted = true
+		checkout.Accepted = true
 	}
 	if initialTitle {
 		e.startNamingLocked(session, send.Text)

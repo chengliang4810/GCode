@@ -2,6 +2,7 @@ package engine
 
 import (
 	"errors"
+	"gcode/internal/gitworkspace"
 	"os"
 	"path/filepath"
 	"slices"
@@ -43,7 +44,7 @@ func TestWorktreeManagementAndCleanup(t *testing.T) {
 	if tree.BaseRef != "main" || tree.StorageRootID == "" || !tree.ReleasedAt.IsZero() {
 		t.Fatalf("managed tree: %+v", tree)
 	}
-	if err := core.managedWorktreeLocation(tree, root); err != nil {
+	if err := gitworkspace.ValidateManaged(core.storage, tree, root); err != nil {
 		t.Fatal(err)
 	}
 	var target contracts.WorktreeRemoveRequest

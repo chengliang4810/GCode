@@ -53,7 +53,7 @@ func (e *Repository) toolOutputDirectory(session contracts.Session) (*os.Root, s
 	if err := folder.Mkdir("tool-results", 0700); err != nil && !errors.Is(err, os.ErrExist) {
 		return nil, "", err
 	}
-	results, err := OpenRealDirectory(folder, "tool-results")
+	results, err := storage.OpenRealDirectory(folder, "tool-results")
 	if err != nil {
 		return nil, "", err
 	}
@@ -110,7 +110,7 @@ func (e *Repository) OwnedOutputs(session contracts.Session) ([]string, error) {
 		return nil, err
 	}
 	defer folder.Close()
-	results, err := OpenRealDirectory(folder, "tool-results")
+	results, err := storage.OpenRealDirectory(folder, "tool-results")
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +148,7 @@ func (e *Repository) RemoveOutput(path string, activeSessions map[string]string)
 		if err != nil {
 			return err
 		}
-		results, err := OpenRealDirectory(folder, "tool-results")
+		results, err := storage.OpenRealDirectory(folder, "tool-results")
 		if err != nil {
 			_ = folder.Close()
 			return err

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"gcode/internal/gitworkspace"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,7 +20,7 @@ func TestGitHistoryReadsCurrentCheckout(t *testing.T) {
 	runGitTest(t, dir, "config", "user.name", "历史作者")
 	runGitTest(t, dir, "config", "user.email", "history@example.test")
 	runGitTest(t, dir, "config", "commit.gpgsign", "false")
-	result, err := readGitHistory(t.Context(), dir)
+	result, err := gitworkspace.History(t.Context(), dir)
 	if err != nil || !result.Repository || len(result.Commits) != 0 {
 		t.Fatalf("empty repo: %+v %v", result, err)
 	}
@@ -38,17 +39,17 @@ func TestGitHistoryReadsCurrentCheckout(t *testing.T) {
 	core.state.Sessions[core.state.SessionIndex(session.ID)].CWD = sub
 	core.mu.Unlock()
 	result, err = core.ListGitHistory(t.Context(), contracts.GitHistoryRequest{SessionID: session.ID})
-	if err != nil || len(result.Commits) != 3 || !sameCheckoutPath(result.Root, dir) || result.Commits[0].Subject != "merge feature" || len(result.Commits[0].Parents) != 2 || result.Commits[0].Author != "历史作者" || len(result.Commits[0].Refs) == 0 || result.Commits[0].AuthoredAt.IsZero() {
+	if err != nil || len(result.Commits) != 3 || !gitworkspace.SamePath(result.Root, dir) || result.Commits[0].Subject != "merge feature" || len(result.Commits[0].Parents) != 2 || result.Commits[0].Author != "历史作者" || len(result.Commits[0].Refs) == 0 || result.Commits[0].AuthoredAt.IsZero() {
 		t.Fatalf("history: %+v %v", result, err)
 	}
 	if _, err := core.ListGitHistory(t.Context(), contracts.GitHistoryRequest{SessionID: "missing"}); err == nil {
 		t.Fatal("unknown session accepted")
 	}
-	result, err = readGitHistory(t.Context(), t.TempDir())
+	result, err = gitworkspace.History(t.Context(), t.TempDir())
 	if err != nil || result.Repository {
 		t.Fatalf("non-repo: %+v %v", result, err)
 	}
-	if _, err := readGitHistory(t.Context(), filepath.Join(dir, "missing")); err == nil {
+	if _, err := gitworkspace.History(t.Context(), filepath.Join(dir, "missing")); err == nil {
 		t.Fatal("missing directory ignored")
 	}
 }
@@ -66,13 +67,13 @@ func TestGitHistoryBoundsAndCancellation(t *testing.T) {
 	if data, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("fast import: %v %s", err, data)
 	}
-	result, err := readGitHistory(t.Context(), dir)
+	result, err := gitworkspace.History(t.Context(), dir)
 	if err != nil || !result.Truncated || len(result.Commits) != 500 || result.Commits[0].Subject != "commit 500" {
 		t.Fatalf("bounded history: count=%d truncated=%t error=%v", len(result.Commits), result.Truncated, err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := readGitHistory(ctx, dir); !errors.Is(err, context.Canceled) {
+	if _, err := gitworkspace.History(ctx, dir); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancellation lost: %v", err)
 	}
 }

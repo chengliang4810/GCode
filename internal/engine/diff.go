@@ -158,7 +158,7 @@ func (e *Engine) prepareToolChange(sessionID, runID string, event agent.Event) p
 	}
 	if tracksWorkingTree(kind) {
 		if !exists {
-			tree := captureTree(session.CWD, nil)
+			tree := captureTree(session.CWD)
 			prepared.before = &editBefore{tree: &tree}
 		}
 	} else if carriesToolDiff(kind) && path != "" {
@@ -173,7 +173,7 @@ func (e *Engine) prepareToolChange(sessionID, runID string, event agent.Event) p
 // captureTree walks the working directory with hard caps. A baseline supplies
 // earlier entries so unchanged files reuse their bytes instead of being read
 // twice.
-func captureTree(root string, baseline map[string]treeFile) treeSnapshot {
+func captureTree(root string) treeSnapshot {
 	tree := treeSnapshot{start: time.Now(), files: map[string]treeFile{}}
 	if root == "" {
 		tree.cut("the session has no working directory")
@@ -227,10 +227,7 @@ func captureTree(root string, baseline map[string]treeFile) treeSnapshot {
 			return nil
 		}
 		file := treeFile{size: info.Size(), modTime: info.ModTime()}
-		previous, ok := baseline[key]
-		if ok && previous.size == file.size && previous.modTime.Equal(file.modTime) {
-			file.content, file.known = previous.content, previous.known
-		} else if file.size <= changeScanFile && tree.bytes+int(file.size) <= changeScanBytes {
+		if file.size <= changeScanFile && tree.bytes+int(file.size) <= changeScanBytes {
 			content, err := readDiffText(path)
 			if err != nil {
 				tree.cut("%q cannot be read: %v", key, err)
@@ -271,7 +268,7 @@ func finishCapturedToolChanges(session contracts.Session, call model.Call, befor
 		return treeChanges(session, call, *before.tree)
 	}
 	content, err := readDiffText(before.path)
-	if err != nil || content == before.content {
+	if err != nil || (before.existed && content == before.content) {
 		return nil
 	}
 	change := contracts.Change{ID: call.ID, SessionID: session.ID, ProjectID: session.ProjectID, Path: changePath(session.CWD, before.path), Status: "modified", OldContent: before.content, NewContent: content}
@@ -286,7 +283,7 @@ func finishCapturedToolChanges(session contracts.Session, call model.Call, befor
 // whose bytes a cap kept out of the snapshot are still reported by status, the
 // missing diff is explained in the engine log instead of being dropped silently.
 func treeChanges(session contracts.Session, call model.Call, before treeSnapshot) []contracts.Change {
-	after := captureTree(session.CWD, before.files)
+	after := captureTree(session.CWD)
 	for _, note := range append(slices.Clone(before.notes), after.notes...) {
 		log.Printf("change tracking for %s in %q is incomplete: %s", call.Name, session.CWD, note)
 	}
@@ -308,13 +305,17 @@ func treeChanges(session contracts.Session, call model.Call, before treeSnapshot
 		status := "modified"
 		switch {
 		case existedBefore && existsAfter:
-			if previous.size == next.size && previous.modTime.Equal(next.modTime) {
+			if previous.known && next.known {
+				if previous.content == next.content {
+					continue
+				}
+			} else if previous.size == next.size && previous.modTime.Equal(next.modTime) {
 				continue
 			}
 		case existsAfter:
 			// A truncated baseline cannot prove the file was absent, but a file
 			// written after the call started still names itself as its write.
-			if next.modTime.Before(before.start) {
+			if before.cutOff && next.modTime.Before(before.start) {
 				continue
 			}
 			if !before.cutOff {

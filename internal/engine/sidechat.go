@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"gcode/internal/gitworkspace"
 	sessions "gcode/internal/session"
 	sessionstore "gcode/internal/session/store"
 	"slices"
@@ -74,7 +75,7 @@ func (e *Engine) ForkSessionNode(ctx context.Context, request tree.Fork) (string
 	return child.ID, nil
 }
 
-func (e *Engine) newForkLocked(parent contracts.Session, requestID, title string, side bool, checkout *checkoutResult, nodeID string) (contracts.Session, error) {
+func (e *Engine) newForkLocked(parent contracts.Session, requestID, title string, side bool, checkout *gitworkspace.Checkout, nodeID string) (contracts.Session, error) {
 	rootID := e.storage.ActiveRootID()
 	sessionID, _, err := e.journal.Reserve(rootID)
 	if err != nil {
@@ -99,9 +100,9 @@ func (e *Engine) newForkLocked(parent contracts.Session, requestID, title string
 		}
 	}
 	if checkout != nil {
-		session.ProjectID = checkout.projectID
-		session.CWD, session.Branch, session.WorktreeID = checkout.cwd, checkout.branch, checkout.worktreeID
-		session.SourceContext, session.WorktreeMissing = checkout.source, false
+		session.ProjectID = checkout.ProjectID
+		session.CWD, session.Branch, session.WorktreeID = checkout.CWD, checkout.Branch, checkout.WorktreeID
+		session.SourceContext, session.WorktreeMissing = checkout.Source, false
 	}
 	e.state.Sessions = append([]contracts.Session{session}, e.state.Sessions...)
 	e.journal.Transcripts[session.ID] = &sessions.Transcript{}
@@ -110,8 +111,8 @@ func (e *Engine) newForkLocked(parent contracts.Session, requestID, title string
 		return contracts.Session{}, err
 	}
 	if checkout != nil {
-		checkout.accepted = true
-		e.applyGitProjectLocked(session.ProjectID, checkout.repo)
+		checkout.Accepted = true
+		checkout.Repo.Apply(&e.state, session.ProjectID)
 	}
 	e.journal.MarkDirty(session.ID)
 	return session, nil

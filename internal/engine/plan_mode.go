@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	sessionstore "gcode/internal/session/store"
+	"gcode/internal/storage"
 	"os"
 	"slices"
 	"strings"
@@ -265,7 +265,7 @@ func (e *Engine) openPlanFolder(session contracts.Session, create bool) (*os.Roo
 			return nil, err
 		}
 	}
-	return sessionstore.OpenRealDirectory(dir, "plans")
+	return storage.OpenRealDirectory(dir, "plans")
 }
 
 func (e *Engine) savePlanLocked(session contracts.Session, markdown string) (contracts.PlanDocument, error) {
@@ -305,7 +305,7 @@ func (e *Engine) removeSessionPlans(session contracts.Session) error {
 		return err
 	}
 	defer root.Close()
-	plans, err := sessionstore.OpenRealDirectory(root, "plans")
+	plans, err := storage.OpenRealDirectory(root, "plans")
 	if err != nil {
 		return err
 	}

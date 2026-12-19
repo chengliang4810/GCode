@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"gcode/internal/gitworkspace"
 	"maps"
 	"slices"
 
@@ -13,7 +14,7 @@ import (
 type mutationScope struct {
 	sessionID string
 	queueID   string
-	checkout  *checkoutResult
+	checkout  *gitworkspace.Checkout
 	providers bool
 }
 
@@ -46,7 +47,7 @@ func (e *Engine) mutate(ctx context.Context, scope mutationScope, apply func(*mu
 	if checkout != nil {
 		found := false
 		for _, project := range e.state.Projects {
-			if project.ID == checkout.projectID && project.Path == checkout.projectPath {
+			if project.ID == checkout.ProjectID && project.Path == checkout.ProjectPath {
 				found = true
 			}
 		}

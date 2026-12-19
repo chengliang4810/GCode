@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"gcode/internal/gitworkspace"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -177,7 +178,7 @@ func TestPrepareRunWorkspaceRejectsUnavailableAndReplacedDirectories(t *testing.
 			project := contracts.Project{ID: "project", Path: repository}
 			core.state.Projects = append(core.state.Projects, project)
 			session := newTestSession(t, core, project.ID, "Original")
-			session.CWD, session.Branch, session.WorktreeID = tree, "topic", worktreeIdentity(tree)
+			session.CWD, session.Branch, session.WorktreeID = tree, "topic", gitworkspace.WorktreeID(tree)
 			core.state.Sessions[core.state.SessionIndex(session.ID)] = session
 			run := &activeRun{id: "test", Execution: testExecution(t)}
 			core.runs[session.ID] = run
@@ -206,7 +207,7 @@ func TestPrepareRunWorkspaceRejectsUnavailableAndReplacedDirectories(t *testing.
 				}
 			}
 			if name != "missing model" {
-				_, err := prepareSessionWorkspace(t.Context(), session, project, name != "automatic continuation")
+				_, err := gitworkspace.PrepareWorkspace(t.Context(), session, project, name != "automatic continuation")
 				if err == nil {
 					t.Fatal("unavailable/replaced workspace accepted")
 				}

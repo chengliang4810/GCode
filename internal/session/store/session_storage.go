@@ -1,7 +1,6 @@
 package store
 
 import (
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -564,12 +563,12 @@ func (e *Repository) ReleaseEmpty(session contracts.Session) {
 		return
 	}
 	defer root.Close()
-	if parent, err := OpenRealDirectory(root, "sessions"); err == nil {
+	if parent, err := storage.OpenRealDirectory(root, "sessions"); err == nil {
 		_ = storage.RemoveRoot(parent, session.ID)
 		_ = parent.Close()
 	}
 	if session.CWD == filepath.Join(directory, "workspaces", session.ID) {
-		if parent, err := OpenRealDirectory(root, "workspaces"); err == nil {
+		if parent, err := storage.OpenRealDirectory(root, "workspaces"); err == nil {
 			_ = storage.RemoveRoot(parent, session.ID)
 			_ = parent.Close()
 		}
@@ -593,68 +592,22 @@ func OpenSessionDirectory(root *os.Root, sessionID string) (*os.Root, error) {
 	if !ValidSessionDirectoryID(sessionID) {
 		return nil, errors.New("invalid conversation directory identity")
 	}
-	parent, err := OpenRealDirectory(root, "sessions")
+	parent, err := storage.OpenRealDirectory(root, "sessions")
 	if err != nil {
 		return nil, err
 	}
 	defer parent.Close()
-	return OpenRealDirectory(parent, sessionID)
+	return storage.OpenRealDirectory(parent, sessionID)
 }
 
 // Root confines traversal, but permits links to other locations inside itself.
 // An owned directory must also be a real, stable directory so that two
 // conversations cannot alias each other's records or garbage collection.
-func OpenRealDirectory(parent *os.Root, name string) (*os.Root, error) {
-	before, err := parent.Lstat(name)
-	if err != nil {
-		return nil, err
-	}
-	if !before.IsDir() || before.Mode()&os.ModeSymlink != 0 {
-		return nil, fmt.Errorf("owned data directory must not be a link: %s", name)
-	}
-	folder, err := parent.OpenRoot(name)
-	if err != nil {
-		return nil, err
-	}
-	file, err := folder.Open(".")
-	if err == nil {
-		var opened os.FileInfo
-		opened, err = file.Stat()
-		_ = file.Close()
-		if err == nil && !os.SameFile(before, opened) {
-			err = errors.New("owned data directory changed while opening")
-		}
-	}
-	if err == nil {
-		var after os.FileInfo
-		after, err = parent.Lstat(name)
-		if err == nil && (!after.IsDir() || after.Mode()&os.ModeSymlink != 0 || !os.SameFile(before, after)) {
-			err = errors.New("owned data directory changed while opening")
-		}
-	}
-	if err != nil {
-		_ = folder.Close()
-		return nil, err
-	}
-	return folder, nil
-}
 
 const sessionIDPrefix = "session-"
 
-func NewShortID() string { return strings.ToLower(rand.Text())[:12] }
-
 func ValidSessionDirectoryID(value string) bool {
-	// Persisted directory identities are used verbatim when opening a conversation.
-	value = strings.TrimPrefix(value, sessionIDPrefix)
-	if len(value) != 12 {
-		return false
-	}
-	for _, r := range value {
-		if (r < 'a' || r > 'z') && (r < '0' || r > '9') {
-			return false
-		}
-	}
-	return true
+	return storage.ValidShortID(strings.TrimPrefix(value, sessionIDPrefix))
 }
 
 func (e *Repository) Reserve(rootID string) (string, string, error) {
@@ -670,13 +623,13 @@ func (e *Repository) Reserve(rootID string) (string, string, error) {
 	if err := storage.MkdirRoot(handle, "sessions", 0700); err != nil && !errors.Is(err, os.ErrExist) {
 		return "", "", err
 	}
-	parent, err := OpenRealDirectory(handle, "sessions")
+	parent, err := storage.OpenRealDirectory(handle, "sessions")
 	if err != nil {
 		return "", "", err
 	}
 	defer parent.Close()
 	for {
-		sessionID := sessionIDPrefix + NewShortID()
+		sessionID := sessionIDPrefix + storage.NewShortID()
 		if e.state.SessionIndex(sessionID) >= 0 {
 			continue
 		}

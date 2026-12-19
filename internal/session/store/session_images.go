@@ -82,7 +82,7 @@ func (s *sessionImageStore) open(create bool) error {
 			return err
 		}
 	}
-	s.folder, err = OpenRealDirectory(root, "session-images")
+	s.folder, err = storage.OpenRealDirectory(root, "session-images")
 	if errors.Is(err, os.ErrNotExist) {
 		return errors.Join(errImageDirectoryMissing, err)
 	}

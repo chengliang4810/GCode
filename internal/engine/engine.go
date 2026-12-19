@@ -5,6 +5,7 @@ import (
 	"errors"
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
+	"gcode/internal/gitworkspace"
 	"gcode/internal/host/subscription"
 	"gcode/internal/mcp"
 	"gcode/internal/model"
@@ -76,9 +77,7 @@ type Engine struct {
 	runs              map[string]*activeRun
 	taskModels        map[string]taskModel
 	naming            map[string]*namingRun
-	gitOperations     map[string]context.CancelFunc
-	checkoutProjects  map[string]int
-	checkoutRequests  map[string]bool
+	git               gitworkspace.Operations
 	events            subscription.Feed
 	sessionRefs       map[string]int
 	sessionReads      map[string]*sessionRead
@@ -361,9 +360,6 @@ func (e *Engine) shutdown() error {
 	for _, run := range e.naming {
 		run.cancel()
 	}
-	for _, cancel := range e.gitOperations {
-		cancel()
-	}
 	hosts := make([]*terminalhost.Session, 0, len(e.terminals))
 	for _, host := range e.terminals {
 		hosts = append(hosts, host)
@@ -379,6 +375,7 @@ func (e *Engine) shutdown() error {
 	for _, host := range hosts {
 		_ = host.Close()
 	}
+	e.git.Close()
 	e.mcpSessions.Close()
 	e.wg.Wait()
 	// The background context is already canceled, so background hooks stop and

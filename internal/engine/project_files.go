@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"gcode/internal/gitworkspace"
 	"gcode/internal/workspace"
 	"log"
 	"slices"
@@ -37,7 +38,7 @@ func (e *Engine) scanProjectLocked(project contracts.Project, delay time.Duratio
 		if ctx.Err() != nil {
 			return
 		}
-		repository, _ := inspectGit(ctx, project.Path)
+		repository, _ := gitworkspace.Inspect(ctx, project.Path)
 		files, scanErr := workspace.Scan(ctx, project)
 		e.mu.Lock()
 		defer e.mu.Unlock()
@@ -51,7 +52,7 @@ func (e *Engine) scanProjectLocked(project contracts.Project, delay time.Duratio
 		if index < 0 {
 			return
 		}
-		e.applyGitProjectLocked(project.ID, repository)
+		repository.Apply(&e.state, project.ID)
 		if files != nil || scanErr == nil {
 			e.state.Files = workspace.MergeFiles(e.state.Files, project, files)
 		}

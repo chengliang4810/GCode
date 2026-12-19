@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"gcode/internal/gitworkspace"
 	"log"
 	"time"
 
@@ -75,7 +76,7 @@ func (t *turn) tools(ctx context.Context, resources runtimeResources) (sessions.
 
 func (t *turn) execute(ctx context.Context, history []model.Message) error {
 	e, run, session := t.live.core, t.live.run, t.session
-	if err := e.refreshRunSource(ctx, session, run, inspectRunSource); err != nil {
+	if err := e.refreshRunSource(ctx, session, run, gitworkspace.InspectSource); err != nil {
 		log.Printf("save conversation source context: %v", err)
 	}
 	resources, resourcesErr := e.prepareRuntimeResources(e.storage.ConfigDirectory(), session, t.profiles)

@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"gcode/internal/gitworkspace"
 	workspacefs "gcode/internal/workspace"
 	"os"
 	"path/filepath"
@@ -217,7 +218,7 @@ func TestProjectFileCollectionHonorsGitIgnoredArtifacts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := gitOutput(t.Context(), root, "add", "tracked.tmp"); err != nil {
+	if _, err := gitworkspace.Output(t.Context(), root, "add", "tracked.tmp"); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("/output/\n*.tmp\n!keep.tmp\n"), 0600); err != nil {

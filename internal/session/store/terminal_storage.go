@@ -289,7 +289,7 @@ func (e *Repository) openTerminalOutputRoot(rootID string, create bool) (*os.Roo
 			return nil, err
 		}
 	}
-	return OpenRealDirectory(root, "terminals")
+	return storage.OpenRealDirectory(root, "terminals")
 }
 
 func readTerminalRecordBytes(folder *os.Root, ref string) ([]byte, error) {

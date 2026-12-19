@@ -155,7 +155,7 @@ func (e *Engine) writeHookTranscriptOnce(sessionID string) (string, error) {
 	var file *os.File
 	var temporary string
 	for {
-		temporary = ".transcript-" + sessionstore.NewShortID()
+		temporary = ".transcript-" + storage.NewShortID()
 		file, err = folder.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		if errors.Is(err, os.ErrExist) {
 			continue
@@ -227,12 +227,12 @@ func (e *Engine) removeHookEnvironment(session contracts.Session) error {
 		return err
 	}
 	defer root.Close()
-	hooks, err := sessionstore.OpenRealDirectory(root, "hooks")
+	hooks, err := storage.OpenRealDirectory(root, "hooks")
 	if err != nil {
 		return err
 	}
 	defer hooks.Close()
-	files, err := sessionstore.OpenRealDirectory(hooks, "sessions")
+	files, err := storage.OpenRealDirectory(hooks, "sessions")
 	if err != nil {
 		return err
 	}

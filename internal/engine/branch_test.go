@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"gcode/internal/gitworkspace"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -155,7 +156,7 @@ func TestBranchIntoNewWorktreeTakesOwnCheckout(t *testing.T) {
 	if branch.SourceContext == nil || branch.SourceContext.CWD != branch.CWD || branch.SourceContext.CheckoutID != branch.WorktreeID {
 		t.Fatalf("branch did not capture its own source context: %+v", branch.SourceContext)
 	}
-	actual, err := gitOutput(ctx, branch.CWD, "symbolic-ref", "--short", "HEAD")
+	actual, err := gitworkspace.Output(ctx, branch.CWD, "symbolic-ref", "--short", "HEAD")
 	if err != nil || actual != branch.Branch {
 		t.Fatalf("branch checkout does not carry its branch: %q, %v", actual, err)
 	}
