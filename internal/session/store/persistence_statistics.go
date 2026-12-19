@@ -11,11 +11,6 @@ import (
 	"gcode/internal/storage"
 )
 
-// statisticsFile holds the large usage projections split out of engine.json.
-// Progress saves and commits made while a turn is still running do not rewrite
-// it, so a 20 MiB statistics block is not serialized every couple of seconds.
-const StatisticsFile = "engine-statistics.json"
-
 type Statistics struct {
 	Format           int                                      `json:"format"`
 	Metrics          map[string]contracts.ConversationMetrics `json:"metrics"`
@@ -23,7 +18,7 @@ type Statistics struct {
 }
 
 func statisticsPath(root string) string {
-	return filepath.Join(root, StatisticsFile)
+	return filepath.Join(root, storage.StatisticsFile)
 }
 
 func readStatistics(root string) (Statistics, error) {

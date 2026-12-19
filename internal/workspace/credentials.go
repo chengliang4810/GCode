@@ -2,7 +2,7 @@ package workspace
 
 import (
 	"gcode/internal/resources"
-	sessionstore "gcode/internal/session/store"
+	"gcode/internal/storage"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,7 +11,7 @@ import (
 
 var credentialFiles = []string{
 	"engine.json",
-	sessionstore.StatisticsFile,
+	storage.StatisticsFile,
 	"connection.json",
 	"server.json",
 	"settings.json",

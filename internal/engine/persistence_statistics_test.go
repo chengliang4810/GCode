@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	sessions "gcode/internal/session"
 	sessionstore "gcode/internal/session/store"
+	"gcode/internal/storage"
 	"os"
 	"path/filepath"
 	"testing"
@@ -33,7 +34,7 @@ func TestProgressPersistenceLeavesStatisticsFileUntouched(t *testing.T) {
 	core.mu.Unlock()
 
 	root := core.storage.ConfigDirectory()
-	statsPath := filepath.Join(root, sessionstore.StatisticsFile)
+	statsPath := filepath.Join(root, storage.StatisticsFile)
 	before, err := os.ReadFile(statsPath)
 	if err != nil {
 		t.Fatalf("initial statistics file missing: %v", err)

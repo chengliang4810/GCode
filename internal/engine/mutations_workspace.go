@@ -145,7 +145,7 @@ func (e *Engine) UpdateTerminal(ctx context.Context, command contracts.UpdateTer
 	if err := command.Validate(); err != nil {
 		return err
 	}
-	return e.terminalCommand(ctx, command, true)
+	return e.terminalCommand(ctx, command, nil)
 }
 
 func (e *Engine) ChangeGitRef(ctx context.Context, command contracts.ChangeGitRef) error {

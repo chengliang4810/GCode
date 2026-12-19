@@ -2,17 +2,16 @@ package engine
 
 import (
 	"context"
+	"errors"
 	sessions "gcode/internal/session"
 	sessionstore "gcode/internal/session/store"
 	"os"
 	"path/filepath"
-	"sync"
 	"testing"
 	"time"
 
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
-	"gcode/internal/terminalhost"
 )
 
 func TestStreamTextRetainsSnapshotsAndResetsAfterRetry(t *testing.T) {
@@ -96,22 +95,50 @@ func TestUnchangedIndexAvoidsReplacementButRepairsMissingFile(t *testing.T) {
 }
 
 func TestWaitingTerminalCommandDoesNotBlockSnapshots(t *testing.T) {
-	op := &sync.Mutex{}
-	op.Lock()
-	core := &Engine{
-		terminals:   map[string]*terminalhost.Session{"terminal": {}},
-		terminalOps: map[string]*sync.Mutex{"terminal": op},
+	core := openStorageTestCore(t, t.TempDir())
+	defer core.Close()
+	if err := core.CreateTerminal(t.Context(), contracts.CreateTerminal{}); err != nil {
+		t.Fatal(err)
+	}
+	core.mu.Lock()
+	id := core.state.Terminals[0].ID
+	host := core.terminals[id]
+	core.mu.Unlock()
+	started, release := make(chan struct{}), make(chan struct{})
+	owner := make(chan error, 1)
+	go func() {
+		owner <- host.Execute(t.Context(), contracts.UpdateTerminal{Action: contracts.TerminalResize, ID: id, TerminalSize: &contracts.TerminalSize{Columns: 95, Rows: 24}}, func() error {
+			close(started)
+			<-release
+			return nil
+		})
+	}()
+	select {
+	case <-started:
+	case err := <-owner:
+		t.Fatalf("terminal exited early: %v", err)
+	case <-time.After(5 * time.Second):
+		close(release)
+		t.Fatal("resize never started")
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
-		done <- core.UpdateTerminal(ctx, contracts.UpdateTerminal{Action: contracts.TerminalWrite, ID: "terminal", Text: "input"})
+		done <- core.UpdateTerminal(ctx, contracts.UpdateTerminal{Action: contracts.TerminalWrite, ID: id, Text: "input"})
 	}()
 	defer func() {
 		cancel()
-		op.Unlock()
-		if err := <-done; err == nil {
-			t.Error("canceled terminal operation was executed")
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("waiting terminal command: %v", err)
+			}
+		case <-time.After(3 * time.Second):
+			t.Error("cancelled operation blocked behind resize")
+		}
+		close(release)
+		if err := <-owner; err != nil {
+			t.Error(err)
 		}
 	}()
 	for range 20 {

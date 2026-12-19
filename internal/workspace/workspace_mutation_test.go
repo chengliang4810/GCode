@@ -2,7 +2,7 @@ package workspace
 
 import (
 	"errors"
-	sessionstore "gcode/internal/session/store"
+	"gcode/internal/storage"
 	"os"
 	"path/filepath"
 	"testing"
@@ -38,7 +38,7 @@ func TestWorkspaceCommandsProtectCredentialPaths(t *testing.T) {
 		{"delete", "connection.json", contracts.ChangeFile{Action: contracts.FileDelete}},
 		{"reserved destination", "notes.txt", contracts.ChangeFile{Action: contracts.FileRename, Name: "pairing-code"}},
 		{"reserved create", "", contracts.ChangeFile{Action: contracts.FileCreate, Path: "pairing-code"}},
-		{"reserved statistics path", "", contracts.ChangeFile{Action: contracts.FileCreate, Path: sessionstore.StatisticsFile}},
+		{"reserved statistics path", "", contracts.ChangeFile{Action: contracts.FileCreate, Path: storage.StatisticsFile}},
 		{"protected parent", "deployment", contracts.ChangeFile{Action: contracts.FileRename, Name: "renamed"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

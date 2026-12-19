@@ -20,6 +20,7 @@ import (
 const HistoryLimit = 8 << 20
 
 type Session struct {
+	commands      chan struct{}
 	mu            sync.Mutex
 	process       *pty.PTY
 	history       []byte
@@ -55,7 +56,7 @@ func StartWithEnvironment(directory string, overrides map[string]string) (*Sessi
 	if err != nil {
 		return nil, err
 	}
-	s := &Session{process: p, streams: map[*Stream]struct{}{}, done: make(chan struct{}), readDone: make(chan struct{}), columns: 80, rows: 24}
+	s := &Session{commands: make(chan struct{}, 1), process: p, streams: map[*Stream]struct{}{}, done: make(chan struct{}), readDone: make(chan struct{}), columns: 80, rows: 24}
 	go s.read()
 	go s.wait()
 	return s, nil

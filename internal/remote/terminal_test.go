@@ -18,89 +18,119 @@ import (
 	"gcode/internal/testenv"
 )
 
-type terminalStreamFixture struct {
-	io.Reader
-}
-
-func (terminalStreamFixture) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
-func (terminalStreamFixture) Close() error              { return nil }
-func (terminalStreamFixture) Resize(int, int) error     { return nil }
-
-type terminalServiceFixture struct {
-	contracts.Service
-	reader func(context.Context) io.Reader
-}
-
-func (f terminalServiceFixture) OpenTerminal(ctx context.Context, _ string) (contracts.TerminalStream, error) {
-	return terminalStreamFixture{Reader: f.reader(ctx)}, nil
-}
-
-func terminalStreamRequest(t *testing.T, ctx context.Context, reader func(context.Context) io.Reader) (http.Handler, *http.Request, *Devices, string) {
+func terminalStreamRequest(t *testing.T, ctx context.Context, finished bool) (http.Handler, *http.Request, *Devices, string) {
 	t.Helper()
-	devices, token := testPairedDevices(t, ScopeControl)
-	id := devices.List()[0].ID
-	handler, err := (Server{Core: terminalServiceFixture{reader: reader}, Devices: devices, TerminalDevices: map[string]bool{id: true}}).Handler()
+	store, err := storage.Open(storage.Options{Home: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/v1/terminals/fixture/stream", nil)
+	core, err := engine.Open(engine.Options{Storage: store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = core.Close() })
+	if err := core.CreateTerminal(ctx, contracts.CreateTerminal{}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := core.Snapshot(ctx)
+	if err != nil || len(snapshot.Terminals) != 1 {
+		t.Fatalf("no terminal: %v", err)
+	}
+	tid := snapshot.Terminals[0].ID
+	stream, err := core.OpenTerminal(ctx, tid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = stream.Close() })
+	if err := testenv.AwaitShell(ctx, stream); err != nil {
+		t.Fatal(err)
+	}
+	if finished {
+		events, err := core.Subscribe(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := stream.Write([]byte("exit 0\r")); err != nil {
+			t.Fatal(err)
+		}
+		for {
+			select {
+			case event, ok := <-events:
+				if !ok {
+					t.Fatal("terminal subscription closed")
+				}
+				if event.Kind != contracts.EventTerminalExited {
+					continue
+				}
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			break
+		}
+	}
+	devices, token := testPairedDevices(t, ScopeControl)
+	id := devices.List()[0].ID
+	handler, err := (Server{Core: core, Devices: devices, TerminalDevices: map[string]bool{id: true}}).Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/v1/terminals/"+tid+"/stream", nil)
 	request.Header.Set(ProtocolHeader, "2")
 	request.Header.Set("Authorization", "Bearer "+token)
 	return handler, request, devices, id
 }
 
 func TestTerminalStreamClearsWriteDeadlineAfterFlush(t *testing.T) {
-	handler, request, _, _ := terminalStreamRequest(t, t.Context(), func(context.Context) io.Reader {
-		return bytes.NewBufferString("line\n")
-	})
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+	defer cancel()
+	handler, request, _, _ := terminalStreamRequest(t, ctx, true)
 	writer := &eventDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
 	handler.ServeHTTP(writer, request)
-	if writer.Code != http.StatusOK || writer.Body.String() != "line\n" {
-		t.Fatalf("terminal response status=%d body=%q", writer.Code, writer.Body.String())
+	if writer.Code != http.StatusOK || !bytes.Contains(writer.Body.Bytes(), []byte(testenv.ShellPrompt())) {
+		t.Fatalf("terminal history status=%d size=%d", writer.Code, writer.Body.Len())
 	}
-	if got := writer.deadlines; len(got) != 2 || got[0].IsZero() || !got[1].IsZero() {
-		t.Fatalf("want a write deadline followed by a clear, got %v", got)
+	deadlines := writer.deadlines
+	if len(deadlines) == 0 || len(deadlines)%2 != 0 {
+		t.Fatalf("unexpected deadlines: %v", deadlines)
 	}
-}
-
-type idleTerminalReader struct {
-	ctx   context.Context
-	ready chan struct{}
-}
-
-func (r idleTerminalReader) Read([]byte) (int, error) {
-	close(r.ready)
-	<-r.ctx.Done()
-	return 0, r.ctx.Err()
+	for i := 0; i < len(deadlines); i += 2 {
+		if deadlines[i].IsZero() || !deadlines[i+1].IsZero() {
+			t.Fatalf("write deadline was not reset: %v", deadlines)
+		}
+	}
 }
 
 func TestTerminalStreamDetachesOnDeviceRevocation(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
-	ready := make(chan struct{})
-	handler, request, devices, id := terminalStreamRequest(t, ctx, func(ctx context.Context) io.Reader {
-		return idleTerminalReader{ctx: ctx, ready: ready}
-	})
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		handler.ServeHTTP(httptest.NewRecorder(), request)
-	}()
-	select {
-	case <-ready:
-	case <-ctx.Done():
-		t.Fatal("the terminal reader did not start")
+	handler, request, devices, id := terminalStreamRequest(t, ctx, false)
+	server := httptest.NewServer(handler)
+	defer server.Close()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+request.URL.Path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header = request.Header
+	response, err := server.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("open stream: %v", response.Status)
 	}
 	if err := devices.Revoke(id); err != nil {
 		t.Fatal(err)
 	}
+	read := make(chan error, 1)
+	go func() { _, err := io.Copy(io.Discard, response.Body); read <- err }()
 	select {
-	case <-done:
-		if ctx.Err() != nil {
-			t.Fatal("the stream waited for the request deadline")
+	case err := <-read:
+		if err != nil || ctx.Err() != nil {
+			t.Fatalf("revocation: %v, %v", err, ctx.Err())
 		}
-	case <-ctx.Done():
-		t.Fatal("the idle stream did not detach after revocation")
+	case <-time.After(3 * time.Second):
+		t.Fatal("the stream stayed open after revocation")
 	}
 }
 
@@ -184,37 +214,8 @@ func TestRealRemoteTerminalSurvivesDisconnect(t *testing.T) {
 			t.Fatal(attachErr)
 		}
 		t.Cleanup(func() { _ = stream.Close() })
-		ready := make(chan struct{})
-		go func() {
-			announced := false
-			buf := make([]byte, 4096)
-			var tail []byte
-			for {
-				n, readErr := stream.Read(buf)
-				tail = append(tail, buf[:n]...)
-				if !announced && bytes.Contains(tail, []byte(testenv.ShellPrompt())) {
-					close(ready)
-					announced = true
-				}
-				if bytes.Contains(tail, []byte("\x1b[6n")) {
-					_, _ = stream.Write([]byte("\x1b[1;1R"))
-					tail = nil
-				}
-				if len(tail) > 32 {
-					tail = tail[len(tail)-32:]
-				}
-				if readErr != nil {
-					return
-				}
-			}
-		}()
-		if err := testenv.InitializeShell(stream.Write); err != nil {
-			t.Fatal(err)
-		}
-		select {
-		case <-ready:
-		case <-ctx.Done():
-			t.Fatalf("remote shell did not become ready: %v", ctx.Err())
+		if err := testenv.AwaitShell(ctx, stream); err != nil {
+			t.Fatalf("remote shell did not become ready: %v", err)
 		}
 		return stream
 	}

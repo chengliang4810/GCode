@@ -332,3 +332,27 @@ func readBoundedWorkspaceFile(ctx context.Context, file io.Reader, size, limit i
 	}
 	return data, nil
 }
+
+func Directory(project, relative string) (string, error) {
+	name, err := RelativePath(relative)
+	if err != nil {
+		return "", err
+	}
+	root, err := filepath.EvalSymlinks(project)
+	if err != nil {
+		return "", err
+	}
+	target, err := filepath.EvalSymlinks(filepath.Join(root, name))
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(root, target)
+	if err != nil || !filepath.IsLocal(rel) {
+		return "", errors.New("terminal directory is outside the project")
+	}
+	info, err := os.Stat(target)
+	if err != nil || !info.IsDir() {
+		return "", errors.New("terminal directory is unavailable")
+	}
+	return target, nil
+}

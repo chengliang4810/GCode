@@ -86,8 +86,7 @@ type Engine struct {
 	closed            bool
 	done              chan struct{}
 	wg                sync.WaitGroup
-	terminals         map[string]*terminalhost.Session
-	terminalOps       map[string]*sync.Mutex
+	terminals         terminalhost.Processes
 	resources         userResourceCatalog
 	fileAgentsCWD     string
 	modelChecks       map[string]*modelCheckRun
@@ -126,7 +125,7 @@ func Open(options Options) (*Engine, error) {
 	if client == nil {
 		client = model.NewClient()
 	}
-	e := &Engine{storage: options.Storage, client: client, runs: map[string]*activeRun{}, done: make(chan struct{}), terminals: map[string]*terminalhost.Session{}}
+	e := &Engine{storage: options.Storage, client: client, runs: map[string]*activeRun{}, done: make(chan struct{}), terminals: terminalhost.Processes{}}
 	e.journal = sessionstore.New(e.storage, &e.state)
 	e.Files, err = workspace.New(options.Storage.ConfigDirectory(), options.CredentialPaths, e.workspaceRoot)
 	if err != nil {

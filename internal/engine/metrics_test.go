@@ -35,7 +35,7 @@ func TestExecutionMetricsPersistWithoutReopeningHistory(t *testing.T) {
 	stats := core.state.Metrics[session.ID]
 	summary := core.state.Runs[len(core.state.Runs)-1].Summary
 	milliseconds := core.state.Messages[session.ID][0].DurationMS
-	indexPath := filepath.Join(core.storage.ConfigDirectory(), sessionstore.StatisticsFile)
+	indexPath := filepath.Join(core.storage.ConfigDirectory(), storage.StatisticsFile)
 	recordPath := filepath.Join(core.storage.Directory(), "sessions", session.ID, storage.SessionJournal)
 	core.mu.Unlock()
 	if err != nil {
@@ -161,7 +161,7 @@ func TestStatisticsCommitOnlyWithTheirSessionRecords(t *testing.T) {
 	)
 	err := core.persistLocked(bad.ID, good.ID)
 	path := filepath.Join(core.storage.Directory(), "sessions", bad.ID)
-	statsPath := filepath.Join(core.storage.ConfigDirectory(), sessionstore.StatisticsFile)
+	statsPath := filepath.Join(core.storage.ConfigDirectory(), storage.StatisticsFile)
 	core.mu.Unlock()
 	if err != nil {
 		t.Fatal(err)
