@@ -29,23 +29,8 @@ type subagentExecution struct {
 	goal            goalScope
 }
 
-type delegationTool struct {
-	definition model.Tool
-	execute    func(context.Context, json.RawMessage) (model.ToolOutput, error)
-}
-
-func (t delegationTool) Definition() model.Tool { return t.definition }
-func (t delegationTool) Concurrent() bool       { return false }
-func (t delegationTool) Execute(
-	ctx context.Context,
-	_ string,
-	args json.RawMessage,
-) (model.ToolOutput, error) {
-	return t.execute(ctx, args)
-}
-
 func (e *Engine) delegationTool(parentID string, run *activeRun, profiles []contracts.SubagentProfile) agent.Tool {
-	return delegationTool{definition: delegation.Definition(profiles), execute: func(ctx context.Context, raw json.RawMessage) (model.ToolOutput, error) {
+	return sessionTool{definition: delegation.Definition(profiles), execute: func(ctx context.Context, raw json.RawMessage) (model.ToolOutput, error) {
 		batch, err := delegation.Parse(raw, profiles)
 		if err != nil {
 			return model.ToolOutput{}, err

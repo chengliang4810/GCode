@@ -90,7 +90,7 @@ func (e *Engine) wrapSessionTools(sessionID string, tools []agent.Tool) []agent.
 }
 
 func (e *Engine) sessionTaskTool(parentID string, inner agent.Tool) agent.Tool {
-	return delegationTool{definition: inner.Definition(), execute: func(ctx context.Context, raw json.RawMessage) (model.ToolOutput, error) {
+	return sessionTool{definition: inner.Definition(), execute: func(ctx context.Context, raw json.RawMessage) (model.ToolOutput, error) {
 		var input struct {
 			TaskID  string `json:"task_id"`
 			Block   *bool  `json:"block"`

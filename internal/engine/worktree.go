@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	registry "gcode/internal/providers"
+	goals "gcode/internal/session/goal"
 	"strings"
 
 	"gcode/internal/contracts"
@@ -260,19 +261,17 @@ func (e *Engine) checkoutSend(ctx context.Context, command contracts.SendMessage
 		return err
 	}
 	prompt := command.Send.Text
-	fields := strings.Fields(contracts.PlainPrompt(prompt))
-	goal := len(fields) > 0 && fields[0] == "/goal" && len(command.Send.Attachments) == 0
-	if goal {
-		if _, _, err := e.promptResourcesLocked(project.Path, prompt); err != nil {
-			e.mu.Unlock()
-			return err
-		}
-		objective := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(contracts.PlainPrompt(prompt)), "/goal"))
-		if objective == "pause" || objective == "resume" || objective == "clear" {
+	goal, err := goals.Parse(*command.Send)
+	if err != nil {
+		e.mu.Unlock()
+		return err
+	}
+	if goal != nil {
+		if goal.Goal == nil {
 			e.mu.Unlock()
 			return errors.New("no goal is set in this conversation")
 		}
-		if err := (&contracts.GoalInput{Objective: objective}).Validate(); err != nil {
+		if _, _, err := e.promptResourcesLocked(project.Path, prompt); err != nil {
 			e.mu.Unlock()
 			return err
 		}

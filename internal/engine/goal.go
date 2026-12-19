@@ -2,11 +2,10 @@ package engine
 
 import (
 	"errors"
-	"gcode/internal/gitworkspace"
-	"strings"
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/gitworkspace"
 	"gcode/internal/model"
 	goals "gcode/internal/session/goal"
 )
@@ -52,63 +51,36 @@ func (e *Engine) stopGoalWorkLocked(scope goalScope) {
 }
 
 func (e *Engine) goalCommandLocked(command contracts.UpdateGoal) error {
-	if err := e.journal.EnsureLoaded(command.SessionID); err != nil {
-		return err
-	}
 	index := e.state.SessionIndex(command.SessionID)
 	if index < 0 {
 		return errors.New("select a conversation before managing its goal")
 	}
 	session := &e.state.Sessions[index]
-	if session.ManagedExecution() {
-		return errors.New("subagent sessions cannot own goals")
+	run := e.runs[session.ID]
+	var runningGoalID string
+	if run != nil {
+		runningGoalID = run.goal.id
 	}
-	if (session.Archived || session.PlanMode) && (command.Action == contracts.GoalSet || command.Action == contracts.GoalReplace || command.Action == contracts.GoalResume) {
-		return errors.New("restore the conversation and exit plan mode before running a goal")
+	action, err := goals.Apply(session, command, run != nil, runningGoalID, time.Now())
+	if err != nil || action == goals.None {
+		return err
 	}
-	if command.Action == contracts.GoalSet || command.Action == contracts.GoalReplace {
-		if command.Action == contracts.GoalSet && session.Goal != nil && session.Goal.Status != contracts.GoalComplete {
-			return errors.New("a goal already exists; use /goal replace <objective> to replace it")
-		}
-		if e.runs[session.ID] != nil || session.RunningSubagents > 0 {
-			return errors.New("pause the current goal and wait for its tasks to stop before replacing it")
-		}
-		if err := command.Goal.Validate(); err != nil {
-			return err
-		}
-		var selected strings.Builder
-		for _, ref := range command.Goal.References {
-			markup := ref.Markdown()
-			parts := contracts.ParsePrompt(markup)
-			if ref.Kind == "command" || len(parts) != 1 || parts[0].Reference == nil || *parts[0].Reference != ref {
-				return errors.New("invalid goal resource reference ID")
-			}
-			selected.WriteString(markup + " ")
-		}
-		_, instructions, err := e.promptResourcesLocked(session.CWD, "/goal "+selected.String())
+	switch action {
+	case goals.Start:
+		display, refs, err := goals.Prepare(*command.Goal)
 		if err != nil {
 			return err
 		}
-		initialInputID := contracts.NewID("input")
-		session.Goal = goals.New(contracts.NewID("goal"), *command.Goal, time.Now())
-		session.Goal.InitialInputID = initialInputID
-		display := (contracts.PromptReference{Kind: "command", ID: "goal", Label: "Goal"}).Markdown() + " " + session.Goal.Objective
-		if selected.Len() > 0 {
-			display += " " + strings.TrimSpace(selected.String())
+		_, instructions, err := e.promptResourcesLocked(session.CWD, refs)
+		if err != nil {
+			return err
 		}
-		if command.Goal.InputText != "" {
-			display = command.Goal.InputText
-		}
-		e.appendUserLocked(session.ID, display)
-		messages := e.state.Messages[session.ID]
-		messages[len(messages)-1].ID = initialInputID
-		messages[len(messages)-1].RequestID = command.RequestID
 		prompt := session.Goal.Objective
 		if instructions != "" {
 			prompt += "\n\n" + instructions
 		}
-		message := model.Message{Role: "user", Text: prompt, SourceText: display, UserInput: true, InputIDs: []string{initialInputID}}
-		e.appendTaskInputLocked(*session, message)
+		message := e.appendInputLocked(*session, command.RequestID, display, model.Message{Role: "user", UserInput: true, Text: prompt})
+		session.Goal.InitialInputID = message.ID
 		start := *session
 		initial := start.SetInitialTitle(start.Goal.Objective)
 		if err := e.startLocked(start, command.RequestID); err != nil {
@@ -118,147 +90,38 @@ func (e *Engine) goalCommandLocked(command contracts.UpdateGoal) error {
 			e.startNamingLocked(start, start.Goal.Objective)
 		}
 		return nil
-	}
-	goal := session.Goal
-	if goal == nil || goal.ID != command.ID {
-		return errors.New("the goal changed; refresh before applying this action")
-	}
-	scope := goalScope{session.ID, goal.ID}
-	now := time.Now()
-	stop := false
-	switch command.Action {
-	case contracts.GoalEdit:
-		if err := command.GoalEdit.Validate(); err != nil {
-			return err
-		}
-		if goal.Revision != command.GoalEdit.ExpectedRevision {
-			return errors.New("the goal changed; reload before saving")
-		}
-		goal = goal.Clone()
-		goal.Objective = strings.TrimSpace(command.GoalEdit.Objective)
-		if n := command.GoalEdit.TokenBudget; n != nil {
-			goal.TokenBudget = new(*n)
-		} else {
-			goal.TokenBudget = nil
-		}
-		goal.Revision++
-		goal.UpdatedAt = now
-		switch goal.Status {
-		case contracts.GoalActive, contracts.GoalComplete, contracts.GoalBudgetLimited:
-			if goals.Spent(goal) {
-				goals.SetStatus(goal, contracts.GoalBudgetLimited, "Token budget reached.", now)
-			} else if !goal.Running() {
-				if session.Archived || session.PlanMode || e.runs[session.ID] != nil {
-					return errors.New("restore the conversation and finish the current turn before restarting the goal")
-				}
-				goals.SetStatus(goal, contracts.GoalActive, "", now)
-				session.Goal = goal
-				return e.resumeTurnLocked(*session, command.RequestID)
-			}
-		}
-		session.Goal = goal
-	case contracts.GoalPause:
-		if goal.Status == contracts.GoalComplete || goal.Status == contracts.GoalBudgetLimited {
-			return nil
-		}
-		goals.SetStatus(goal, contracts.GoalPaused, "Paused by the user.", now)
-		stop = true
-	case contracts.GoalClear:
-		session.Goal = nil
-		stop = true
-	case contracts.GoalResume:
-		if goal.Status == contracts.GoalComplete {
-			return errors.New("the goal is already complete")
-		}
-		if goals.Spent(goal) {
-			return errors.New("increase or remove the token budget before resuming")
-		}
-		if run := e.runs[session.ID]; run != nil {
-			if goal.Running() && run.goal == scope {
-				return nil
-			}
-			return errors.New("wait for the current run to finish before resuming the goal")
-		}
-		goals.SetStatus(goal, contracts.GoalActive, "", now)
+
+	case goals.Resume:
 		return e.resumeTurnLocked(*session, command.RequestID)
-	default:
-		return errors.New("unknown goal action")
 	}
 	if err := e.persistLocked(session.ID); err != nil {
 		return err
 	}
-	if stop {
-		e.stopGoalWorkLocked(scope)
+	if action == goals.Stop {
+		e.stopGoalWorkLocked(goalScope{session.ID, command.ID})
 	}
 	e.publishLocked(contracts.Event{Kind: contracts.EventGoalChanged, SessionID: session.ID})
 	return nil
 }
 
 func (e *Engine) goalTextLocked(send contracts.SendRequest, checkout *gitworkspace.Checkout) (bool, error) {
-	// Selected commands are explicit intent wherever the composer inserts them.
-	// Keep ordinary /goal text subject to the leading slash-command syntax.
-	prompt := send.Text
-	if body, selected := stripSelectedCommand(send.Text, "goal"); selected {
-		prompt = "/goal " + strings.TrimSpace(body)
+	command, err := goals.Parse(send)
+	if err != nil || command == nil {
+		return err != nil, err
 	}
-	text := strings.TrimSpace(contracts.PlainPrompt(prompt))
-	fields := strings.Fields(text)
-	if len(fields) == 0 || fields[0] != "/goal" {
-		return false, nil
-	}
-	if send.PlanMode {
-		return true, errors.New("exit plan mode before running a goal")
-	}
-	if len(send.Attachments) > 0 {
-		return true, errors.New("goal commands do not support attachments")
-	}
-	remainder := strings.TrimSpace(strings.TrimPrefix(text, "/goal"))
 	index := e.state.SessionIndex(send.SessionID)
 	if send.SessionID != "" && index < 0 {
 		return true, errors.New("session not found")
 	}
-	switch remainder {
-	case "":
+	if command.Goal == nil {
 		if index < 0 || e.state.Sessions[index].Goal == nil {
 			return true, errors.New("no goal is set; use /goal <objective> to start one")
 		}
-		return true, nil
-	case "pause", "resume", "clear":
-		if index < 0 || e.state.Sessions[index].Goal == nil {
-			return true, errors.New("no goal is set in this conversation")
+		if command.Action == 0 {
+			return true, nil
 		}
-		action := map[string]contracts.GoalAction{"pause": contracts.GoalPause, "resume": contracts.GoalResume, "clear": contracts.GoalClear}[remainder]
-		return true, e.goalCommandLocked(contracts.UpdateGoal{Action: action, SessionID: send.SessionID,
-			ID: e.state.Sessions[index].Goal.ID, RequestID: send.RequestID,
-		})
-	}
-	input := &contracts.GoalInput{Objective: remainder, InputText: send.Text}
-	var objective strings.Builder
-	for _, part := range contracts.ParsePrompt(prompt) {
-		if part.Reference != nil && part.Reference.Kind != "command" {
-			input.References = append(input.References, *part.Reference)
-			objective.WriteString(part.Reference.Label)
-		} else if part.Reference != nil {
-			objective.WriteString(part.Reference.Value())
-		} else {
-			objective.WriteString(part.Text)
-		}
-	}
-	input.Objective = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(objective.String()), "/goal"))
-	kind := contracts.GoalSet
-	if fields := strings.Fields(input.Objective); len(fields) > 0 && fields[0] == "replace" {
-		kind = contracts.GoalReplace
-		input.Objective = strings.TrimSpace(strings.TrimPrefix(input.Objective, "replace"))
-	}
-	if err := input.Validate(); err != nil {
-		return true, err
-	}
-	if _, _, err := e.promptResourcesLocked(e.resourceProjectionCWDLocked(send.SessionID, send.ProjectID, ""), send.Text); err != nil {
-		return true, err
-	}
-	if kind == contracts.GoalSet && index >= 0 && e.state.Sessions[index].Goal != nil &&
-		e.state.Sessions[index].Goal.Status != contracts.GoalComplete {
-		return true, errors.New("a goal already exists; use /goal replace <objective> to replace it")
+		command.ID = e.state.Sessions[index].Goal.ID
+		return true, e.goalCommandLocked(*command)
 	}
 	if index < 0 {
 		rootID := ""
@@ -285,23 +148,8 @@ func (e *Engine) goalTextLocked(send contracts.SendRequest, checkout *gitworkspa
 	if send.ReasoningLevel != "" {
 		e.state.Sessions[index].ReasoningLevel = send.ReasoningLevel
 	}
-	return true, e.goalCommandLocked(contracts.UpdateGoal{
-		Action: kind, SessionID: send.SessionID, Goal: input, RequestID: send.RequestID,
-	})
-}
-
-// stripSelectedCommand removes the selected command while keeping other references encoded.
-func stripSelectedCommand(text, name string) (string, bool) {
-	var body strings.Builder
-	selected := false
-	for _, part := range contracts.ParsePrompt(text) {
-		if ref := part.Reference; ref != nil && ref.Kind == "command" && ref.ID == name {
-			selected = true
-			continue
-		}
-		body.WriteString(text[part.Start:part.End])
-	}
-	return body.String(), selected
+	command.SessionID = send.SessionID
+	return true, e.goalCommandLocked(*command)
 }
 
 func (e *Engine) continueGoalLocked(run *activeRun) []model.Message {
