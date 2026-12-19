@@ -18,13 +18,6 @@ import (
 
 var _ contracts.PlanService = (*Engine)(nil)
 
-func planModeInstructions(session contracts.Session) string {
-	if session.PlanMode {
-		return plan.Instructions
-	}
-	return ""
-}
-
 func (e *Engine) planCommandLocked(send *contracts.SendRequest) (bool, error) {
 	body, command := strings.CutPrefix(strings.TrimSpace(send.Text), "/plan")
 	if send.ReplaceMessageID != "" || !command {

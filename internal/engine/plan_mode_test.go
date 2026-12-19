@@ -26,6 +26,7 @@ func TestPlanModeQuestionRevisionApprovalAndCleanup(t *testing.T) {
 	var requests atomic.Int32
 	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
+			Tools    []struct{ Function struct{ Name string } }
 			Messages []struct {
 				Role    string
 				Content json.RawMessage
@@ -37,6 +38,13 @@ func TestPlanModeQuestionRevisionApprovalAndCleanup(t *testing.T) {
 			return
 		}
 		call := requests.Add(1)
+		active := map[string]bool{}
+		for _, tool := range request.Tools {
+			active[tool.Function.Name] = true
+		}
+		if active["edit"] != (call > 2) || active["write"] != (call > 2) || active["update_plan"] != (call > 2) || !active["shell"] || !active["request_user_input"] || !active["read"] {
+			t.Errorf("wrong plan tool access round %d: %v", call, active)
+		}
 		var system strings.Builder
 		for _, message := range request.Messages {
 			if message.Role == "system" || message.Role == "developer" {

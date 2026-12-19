@@ -7,7 +7,7 @@ import (
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
-	"gcode/internal/session/delegation"
+	sessions "gcode/internal/session"
 	"gcode/internal/session/progress"
 	"gcode/internal/session/queue"
 	"gcode/internal/streamtext"
@@ -400,18 +400,12 @@ func (e *Engine) startRunWithModelLocked(
 		var auxiliary agent.Model = sessionModel{core: e, target: target, sessionID: session.ID, run: run}
 		resources, resourcesErr := e.prepareRuntimeResources(root, session, profileSnapshot)
 		hookRules = append(hookRules, resources.hooks...)
-		system := basePrompt
-		system += "\n" + agent.EnvironmentInstructions(session.CWD, shell)
+		prompt := sessions.Prompt{Directory: session.CWD, Shell: shell, PlanMode: session.PlanMode, SideChat: session.SideChat, Skills: resources.instructions()}
+		if child != nil {
+			prompt.Child = &child.profile
+		}
 		if child == nil || !child.profile.SkipProjectInstructions {
-			system += loadInstructions(root, session.CWD)
-		}
-		system += resources.instructions()
-		system += "\n\n" + model.SystemPromptDynamicBoundary + "\n\n"
-		if session.PlanMode {
-			system += "\n\n" + planModeInstructions(session)
-		}
-		if session.SideChat && child == nil {
-			system += "\n\n" + sideChatInstructions
+			prompt.Instructions = loadInstructions(root, session.CWD)
 		}
 		currentMessage := ""
 		tools, toolErr := e.sessionRuntimeTools(session, resources.envFile)
@@ -420,31 +414,21 @@ func (e *Engine) startRunWithModelLocked(
 		mcpWarnings = append(append(resources.warnings, mcpWarnings...), skipped...)
 		tools = append(tools, remote...)
 		toolErr = errors.Join(resourcesErr, toolErr, mcpErr)
-		if len(mcpWarnings) > 0 {
-			system += "\nResource warnings:\n" + strings.Join(mcpWarnings, "\n")
-		}
+		prompt.Warnings = mcpWarnings
+		prompt.MCP = e.mcpSessions.Instructions(session.ID)
 		if searchSettings.Enabled {
 			tools = append(tools, agent.NewWebSearchTool(&agent.WebSearchConfig{Endpoint: searchSettings.Endpoint, Token: searchSettings.Token}))
-		}
-		if instructions := e.mcpSessions.Instructions(session.ID); instructions != "" {
-			system += "\n\n" + instructions
 		}
 		if !session.PlanMode {
 			tools = append(tools, progress.Tool{})
 		}
-		if child != nil {
-			system += "\n\nSubagent task instructions:\n" + child.profile.Prompt
-			system += "\nReturn findings, evidence, and any unfinished work directly to your parent. Do not delegate further."
-			if contracts.IsReadOnlySubagent(child.profile.ID) {
-				system += "\nRead only. Inspect and report without modifying files, configuration, or external state."
-			}
-		} else {
+		if child == nil {
 			if !session.PlanMode {
 				tools = append(tools, e.goalTools(session.ID, run)...)
 			}
-			if profiles := enabledSubagentProfiles(resources.profiles); len(profiles) > 0 {
-				system += "\n\n" + delegation.Instructions(profiles)
-				tools = append(tools, e.delegationTool(session.ID, run, profiles))
+			prompt.Delegates = enabledSubagentProfiles(resources.profiles)
+			if len(prompt.Delegates) > 0 {
+				tools = append(tools, e.delegationTool(session.ID, run, prompt.Delegates))
 			}
 		}
 		questionTool := agent.QuestionTool{Ask: func(ctx context.Context, questions []contracts.QuestionPage) ([]contracts.QuestionAnswer, error) {
@@ -482,6 +466,12 @@ func (e *Engine) startRunWithModelLocked(
 		}
 		if child != nil {
 			tools = filterSubagentTools(tools, child.profile)
+		}
+		if prompt.ReadOnly() {
+			tools = slices.DeleteFunc(tools, func(t agent.Tool) bool {
+				name := t.Definition().Name
+				return name == "write" || name == "edit"
+			})
 		}
 		runErr := toolErr
 		_, invokeHook := e.runHookRunner(session, run, hookRules, hookRuntimeOptions{Protocol: target.provider.Protocol, Model: auxiliary, Tools: tools, Warnings: mcpWarnings, EnvFile: resources.envFile, OnceState: onceState})
@@ -529,9 +519,10 @@ func (e *Engine) startRunWithModelLocked(
 				},
 				Model: bound,
 				PrepareRequest: func(ctx context.Context, req model.Request, overflow error) (model.Request, error) {
+					req.System = prompt.System(req.Tools)
 					return liveModel.prepareRequest(ctx, req, overflow, &currentMessage)
 				},
-				Request: model.Request{System: system, History: history, Effort: session.ReasoningLevel},
+				Request: model.Request{History: history, Effort: session.ReasoningLevel},
 				CWD:     session.CWD, Tools: tools,
 				StoreToolOutput: func(ctx context.Context, text string) (string, error) {
 					return e.storeToolOutput(ctx, session, text)

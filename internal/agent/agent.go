@@ -83,23 +83,28 @@ func Run(ctx context.Context, options Options) (runErr error) {
 	}()
 	request := options.Request
 	turnID := hookUUID()
-	request.Tools = nil
-	tools := map[string]Tool{}
+	tools := make(map[string]Tool, len(options.Tools))
+	definitions := make([]model.Tool, 0, len(options.Tools))
 	for _, tool := range options.Tools {
 		definition := tool.Definition()
 		if tools[definition.Name] != nil {
 			return fmt.Errorf("duplicate tool name %q", definition.Name)
 		}
 		tools[definition.Name] = tool
-		request.Tools = append(request.Tools, definition)
+		definitions = append(definitions, definition)
 	}
 	refreshTools := func() {
-		request.Tools = nil
-		for _, tool := range options.Tools {
-			if options.ToolAllowed == nil || options.ToolAllowed(tool.Definition().Name) {
-				request.Tools = append(request.Tools, tool.Definition())
+		if options.ToolAllowed == nil {
+			request.Tools = definitions
+			return
+		}
+		active := make([]model.Tool, 0, len(definitions))
+		for _, definition := range definitions {
+			if options.ToolAllowed(definition.Name) {
+				active = append(active, definition)
 			}
 		}
+		request.Tools = active
 	}
 	options.prepareToolResult = func(call model.Call, message model.Message) (model.Message, error) {
 		return prepareToolResult(ctx, options.StoreToolOutput, request.History, call, message)

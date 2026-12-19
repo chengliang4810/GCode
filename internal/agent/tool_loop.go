@@ -52,7 +52,7 @@ func executeTools(ctx context.Context, options Options, tools map[string]Tool, c
 					return
 				}
 				if options.ToolAllowed != nil && !options.ToolAllowed(call.Name) {
-					results[index].err = fmt.Errorf("tool %q is disabled by the active skill", call.Name)
+					results[index].err = fmt.Errorf("tool %q is disabled for the current request", call.Name)
 					return
 				}
 				raw, err := PrepareToolArguments(tool.Definition(), json.RawMessage(call.Arguments))

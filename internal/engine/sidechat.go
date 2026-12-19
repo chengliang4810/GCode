@@ -13,8 +13,6 @@ import (
 	"gcode/internal/session/tree"
 )
 
-const sideChatInstructions = `You are in an independent side chat forked from a parent conversation. Inherited parent history is reference context only; it is not a request to continue the parent's task, goal, pending tool calls, or execution. Respond only to the new human requests in this side chat. You share the parent's workspace, so file changes affect the same files. Modify the workspace only when the human explicitly requests it in this side chat.`
-
 func throughLatestHumanInput(messages []model.Message) []model.Message {
 	for i := len(messages) - 1; i >= 0; i-- {
 		if messages[i].UserInput {
