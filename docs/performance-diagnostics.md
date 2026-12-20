@@ -1,11 +1,8 @@
 # 性能诊断日志与采集
 
-桌面和无界面宿主启动后，自动在当前数据目录的 `logs/gcode.log` 中写入资源记录。
-每 10 秒一条，以 `performance ` 开头，后面为 JSON；启动和正常退出各增加一条。
+桌面和无界面宿主向当前数据目录的 `logs/performance/gcode.log` 写入带时间戳的资源记录。每 10 秒写入一条，启动和正常退出时各增加一条。`performance ` 后面为 JSON。单个文件上限为 8 MiB，下一条将超出上限时先清空文件。
 不会因为采样而强制垃圾回收，不启动 HTTP 调试服务，不记录对话正文、工具参数或凭据。
-确定性场景没有持久化日志。
 
-记录沿用运行日志的轮转：单文件 8 MiB，最多 8 个文件/64 MiB，归档最长 14 天。
 在 **设置 → 关于 → 性能诊断 → 打开日志目录** 查看。连接远程宿主时，这个入口
 仍然记录当前电脑的桌面进程；宿主自身的记录在宿主数据目录中。
 
@@ -62,7 +59,7 @@ WebView 子进程或 GPU 显存。Windows/Linux 之外暂只提供 Go 指标，
 在 PowerShell 中筛选资源日志：
 
 ```powershell
-Get-Content "$env:USERPROFILE\.gcode\logs\gcode.log" -Wait |
+Get-Content "$env:USERPROFILE\.gcode\host\logs\performance\gcode.log" -Wait |
     Select-String 'performance '
 ```
 
@@ -85,12 +82,3 @@ go tool pprof -top -base 'C:\第一次采集\heap-after-gc.pprof' 'C:\第二次�
 方法依据：[Go 诊断指南](https://go.dev/doc/diagnostics)、
 [runtime/metrics](https://pkg.go.dev/runtime/metrics) 与
 [runtime/pprof](https://pkg.go.dev/runtime/pprof)。
-
-## 本轮验证（2026-12-03）
-
-- Windows：采样字段、取消采集、重新获取 profiler、文件预算和保留数量的单元测试通过；存储、桌面/宿主启动包及 i18n 测试通过。
-- 桌面包全量测试与共享控件门禁通过；组件测试覆盖中文、深浅主题、900/1320 宽度和 13/26 字号。
-- 原生 `TestDesktopLocalPerformanceDiagnostics` 在深浅主题的 900×700 窗口完成真实采集；另验证采集中关闭窗口会取消 profiler、移除半成品，且不会在存储关闭后写日志。证据：`output/performance-e2e/20261203-165527-3360527803/`。
-- 实际生成的堆文件已由 `go tool pprof -top` 解析；不是只检查文件存在。
-- Windows 资源读取基准约 22 ms/次、1.6 KiB/次；这是本机调用耗时，不是完整业务性能结论。默认间隔为 10 秒，采集工作不占用 UI 渲染线程。
-- Go vet、MyGo vet、Linux 无桌面宿主/中继构建与依赖边界检查通过。Linux 运行读数、macOS 和真实供应商未实测；本机缺少 C 编译器，race 检查未能构建。

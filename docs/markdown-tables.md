@@ -3,15 +3,6 @@
 会话消息里的标准 GFM 表格由现有 MyGo 解析器识别，自动替换为 Go/MyGo 增强表格。
 无需额外工具协议、专用 JSON 或 WebView；用户消息和助手回复共用该逻辑。
 
-## 参考与实现
-
-只读检查本地 ZCode `3c5b227649371507ddc4eb46ac5133afe6db1cab`：
-`packages/ui/src/components/ai-elements/message.tsx` 使用 Streamdown，
-通过 table/thead/tbody/tr/th/td 组件映射接入 `markdown-table.tsx`。
-该组件在原生 HTML table 外加工具栏、滚动视口和预览窗口，而不是改变模型输出格式。
-复制和下载都从显示的单元格文本构建，列宽采用内容测量与最小/最大约束。
-宽表格可借用会话空白；长表格的虚拟横向滚动条避开 composer，子智能体等嵌套容器禁用此固定行为。
-
 GCode 的独立原生实现位于 `internal/desktop/transcript_table*.go`：
 
 - `Options.Block` 截获解析后的 Table，按行和单元格生成不可变显示数据。
@@ -43,19 +34,4 @@ CSV 文件写入使用测试选择的临时路径；操作系统保存对话框�
 千行表回归另覆盖自然总高度、大幅滚动与回滚、离屏选区复制、缩放/窄窗、
 外层 List 首尾跳转及 FollowEnd，以及图片/数学单元格的保守构建。
 
-原生 `TestDesktopLocalMarkdownTables` 使用私有真实核心和预置展示消息，无供应商请求：
-深浅主题、中英文、900×600/1320×880、两个独立表格、可见区域滚动、预览、宽表拖动入口、
-展开会话宽度与输入框避让。预置回复不是实模型流式供应商证据。
-截图和树是实现验收证据，不宣称与参考逐像素一致。
-
-## 2026-10-30 验证记录
-
-`go test ./...`、表格与共享控件专项回归（含 `uifixture` 构建）、
-`go vet ./internal/desktop ./internal/design`、`go tool mygo vet .` 均通过。
-原生双主题证据位于
-`output/markdown-tables-verified/20261030-160912-951449189/evidence.json`。
-
-发布构建已更新本机 `output/model-picker-layout/GCode.exe`，可见窗口正常响应，
-5 个会话及模型目录缓存保持不变。更新记录与旧程序备份位于
-`output/local-update-20261030-161552/`；发布程序 SHA-256 为
-`EA3A2FDAAAF08E3F7E4CF9209C07AC173FBBB925E5C130E7A6F707EF1F6EDF34`。
+`TestDesktopLocalMarkdownTables` 覆盖深浅主题、中英文、窄窗、多个独立表格、滚动、预览和输入框避让。`TestDesktopLocalCollapsedUserTableScrollbar` 验证折叠用户消息时滚动条的可见性。

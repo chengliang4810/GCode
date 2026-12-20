@@ -40,9 +40,4 @@ MyGo 的对象槽位仍可能复制为对象替代字符，而不是原始 TeX�
 | Euler | Euler-Math.otf | `d6faf2b5f507aab84990b5fb144675a57dbd6b2b3c216947b99fb1dc9b140529` |
 
 `TestMathFontChangesActualMessageGlyphsAndSize` 对真实 Markdown 输入验证
-六字体的渲染差异、缩放、深浅主题和窄宽度。实现渲染图在
-`output/residual-features/math/`。这些是当前原生控件渲染证据，
-不代表参考 UI 的像素验收，也不代表真实模型服务的输出验收。
-
-许可证文档此前称数学字体仅用于离线 SVG、运行时不带 OTF，
-现已按实际实现同步；MyGo 修订号也已与当前 lock 对齐。
+六种字体的渲染差异、缩放、深浅主题和窄宽度。
