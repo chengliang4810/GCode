@@ -201,8 +201,7 @@ func (a *App) ensureComposerFooterRefs(force bool) {
 	f.Requested = true
 	f.RefLoading, f.RefLoadBaseline = true, resource.Generation
 	f.RefError = ""
-	f.Sequence++
-	a.dispatch(contracts.ChangeGitRef{Action: contracts.GitListRefs, Version: f.Sequence, Git: &contracts.GitRequest{Scope: f.Scope, Force: force || resource.State != ""}})
+	a.dispatchRefChange(contracts.ChangeGitRef{Action: contracts.GitListRefs, Scope: f.Scope})
 	a.syncComposerFooterGit()
 }
 
@@ -260,8 +259,7 @@ func (a *App) pickComposerFooterRef(row contracts.RepoRef) {
 	}
 	f.Switching, f.SwitchError = row.Name, ""
 	f.SwitchBaseline = resource.Generation
-	f.Sequence++
-	a.dispatch(contracts.ChangeGitRef{Action: contracts.GitSwitchRef, Version: f.Sequence, Git: &contracts.GitRequest{Scope: f.Scope, Ref: row.Name}})
+	a.dispatchRefChange(contracts.ChangeGitRef{Action: contracts.GitSwitchRef, Scope: f.Scope, Ref: row.Name})
 }
 
 func (a *App) composerFooterGitBusy() bool {
@@ -291,31 +289,24 @@ func (a *App) pickComposerFooterCheckout(kind contracts.CheckoutKind) {
 	}
 }
 
-func (a *App) composerFooterGitCommandFinished(operation contracts.Operation, err error) bool {
-	command, ok := operation.(contracts.ChangeGitRef)
-	if !ok {
-		return false
-	}
-	if command.Git == nil {
-		return true
-	}
+func (a *App) dispatchRefChange(command contracts.ChangeGitRef) {
 	f := &a.footerGit
-	if command.Git.Scope != f.Scope || command.Version != f.Sequence {
-		return true
-	}
-	if err != nil {
+	f.Sequence++
+	sequence := f.Sequence
+	a.dispatchWithResult(command, func(err error) bool {
+		if err == nil || command.Scope != f.Scope || sequence != f.Sequence {
+			return true
+		}
 		if command.Action == contracts.GitSwitchRef {
 			f.Switching, f.SwitchError = "", err.Error()
 			f.setRefOpen(true)
 		} else {
-			// An RPC rejection may precede a resource snapshot. Keep the error
-			// until an explicit retry rather than retrying on every render.
 			f.RefError = err.Error()
 			f.RefLoading = false
 		}
 		f.refreshRefView()
-	}
-	return true
+		return true
+	})
 }
 
 func (a *App) composerFooterGit() {

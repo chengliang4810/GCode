@@ -468,7 +468,7 @@ func TestComposerFooterRefreshWaitsForQueuedRequestSnapshot(t *testing.T) {
 	if len(a.jobs) != 0 {
 		t.Fatal("menu open duplicated a refresh still waiting in the service queue")
 	}
-	a.composerFooterGitCommandFinished(command.Operation, nil)
+	a.finishDispatchedCommand(command, nil)
 	a.ensureComposerFooterRefs(true)
 	if len(a.jobs) != 0 {
 		t.Fatal("command receipt was mistaken for an updated repository snapshot")
@@ -650,7 +650,7 @@ func TestComposerFooterCachedSelectionWaitsForRefreshBeforeSwitching(t *testing.
 				t.Fatal("completed refresh did not release the chosen branch switch")
 			}
 			switchCommand := <-a.jobs
-			if cmd, ok := switchCommand.Operation.(contracts.ChangeGitRef); !ok || cmd.Action != contracts.GitSwitchRef || cmd.Git.Ref != "feature/search" {
+			if cmd, ok := switchCommand.Operation.(contracts.ChangeGitRef); !ok || cmd.Action != contracts.GitSwitchRef || cmd.Ref != "feature/search" {
 				t.Fatalf("wrong deferred operation: %+v", switchCommand)
 			}
 		})
@@ -673,14 +673,18 @@ func TestComposerFooterFailedCheckoutRestoresDraftAndRefreshes(t *testing.T) {
 	if len(a.jobs) != 1 {
 		t.Fatalf("jobs=%d", len(a.jobs))
 	}
-	if cmd, ok := (<-a.jobs).Operation.(contracts.ChangeGitRef); !ok || cmd.Action != contracts.GitListRefs || !cmd.Git.Force {
+	if cmd, ok := (<-a.jobs).Operation.(contracts.ChangeGitRef); !ok || cmd.Action != contracts.GitListRefs || cmd.Scope != a.footerGit.Scope {
 		t.Fatal("failed checkout did not refresh repository refs")
 	}
 }
 
 func TestComposerFooterScopeAndGenerationRejectLateSwitch(t *testing.T) {
 	a := footerGitTestApp(t)
-	oldScope, oldSequence := a.footerGit.Scope, a.footerGit.Sequence
+	oldScope := a.footerGit.Scope
+	a.jobs = make(chan appJob, 2)
+	defer func() { a.jobs = nil }()
+	a.dispatchRefChange(contracts.ChangeGitRef{Action: contracts.GitSwitchRef, Scope: oldScope, Ref: "topic"})
+	late := <-a.jobs
 	a.footerGit.Kind = contracts.CheckoutNew
 	a.state.Projects = append(a.state.Projects, contracts.Project{ID: "other", Path: t.TempDir(), DeviceID: "local", GitDetected: true})
 	a.projectID = "other"
@@ -691,7 +695,7 @@ func TestComposerFooterScopeAndGenerationRejectLateSwitch(t *testing.T) {
 	if plan := a.composerFooterCheckoutPlan(); plan.Branch != "" || plan.Kind != contracts.CheckoutCurrent {
 		t.Fatalf("display-only held ref escaped into new project plan: %+v", plan)
 	}
-	a.composerFooterGitCommandFinished(contracts.ChangeGitRef{Action: contracts.GitSwitchRef, Version: oldSequence, Git: &contracts.GitRequest{Scope: oldScope}}, errors.New("late old project failure"))
+	a.finishDispatchedCommand(late, errors.New("late old project failure"))
 	if a.footerGit.SwitchError != "" {
 		t.Fatal("old project command overwrote the current menu")
 	}

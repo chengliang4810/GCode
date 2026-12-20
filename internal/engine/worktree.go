@@ -33,13 +33,12 @@ func (e *Engine) projectForGitLocked(scope contracts.RepoRefScope) (contracts.Pr
 	return contracts.Project{}, errors.New("repository does not match the selected project")
 }
 
-func (e *Engine) gitCommand(ctx context.Context, command contracts.ChangeGitRef) error {
+func (e *Engine) gitCommand(ctx context.Context, request contracts.ChangeGitRef) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if err := e.checkLocked(ctx); err != nil {
 		return err
 	}
-	request := *command.Git
 	project, err := e.projectForGitLocked(request.Scope)
 	if err != nil {
 		return err
@@ -55,7 +54,7 @@ func (e *Engine) gitCommand(ctx context.Context, command contracts.ChangeGitRef)
 		}
 	}
 	access := gitworkspace.Read
-	switching := command.Action == contracts.GitSwitchRef
+	switching := request.Action == contracts.GitSwitchRef
 	if switching {
 		for sid := range e.runs {
 			if index := e.state.SessionIndex(sid); index >= 0 && e.state.Sessions[index].ProjectID == project.ID {

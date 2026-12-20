@@ -41,19 +41,15 @@ func TestComposerFooterCommandCloneOwnsNestedPayloads(t *testing.T) {
 	t.Run("git request", func(t *testing.T) {
 		t.Parallel()
 		scope := RepoRefScope{ProjectID: "project", TargetID: "host", RepoPath: "/repo"}
-		original := ChangeGitRef{Action: GitListRefs, Git: &GitRequest{Scope: scope, Force: true}}
-		frozen := original.Clone()
-		if frozen.Git == original.Git {
-			t.Fatal("cloned git command shares mutable request")
+		original := ChangeGitRef{Action: GitListRefs, Scope: scope}
+		frozen := original.Freeze().(ChangeGitRef)
+		original.Scope.TargetID = "edited"
+		if frozen.Scope != scope {
+			t.Fatal("caller mutation reached queued scope")
 		}
-		original.Git.Force = false
-		original.Git.Scope.TargetID = "changed-by-caller"
-		if !frozen.Git.Force || frozen.Git.Scope != scope {
-			t.Fatalf("caller mutation reached frozen command: %+v", frozen.Git)
-		}
-		frozen.Git.Ref = "worker-ref"
-		if original.Git.Ref != "" {
-			t.Fatal("worker mutation reached caller command")
+		frozen.Ref = "worker-ref"
+		if original.Ref != "" {
+			t.Fatal("queued edit reached original command")
 		}
 	})
 	t.Run("send request and checkout plan", func(t *testing.T) {
@@ -98,15 +94,13 @@ func TestComposerFooterCommandValidateTypedPayloads(t *testing.T) {
 		command interface{ Validate() error }
 		wantErr bool
 	}{
-		{name: "list refs", command: ChangeGitRef{Action: GitListRefs, Git: &GitRequest{Scope: scope, Force: true}}},
-		{name: "switch local ref", command: ChangeGitRef{Action: GitSwitchRef, Git: &GitRequest{Scope: scope, Ref: "topic"}}},
+		{name: "list refs", command: ChangeGitRef{Action: GitListRefs, Scope: scope}},
+		{name: "switch local ref", command: ChangeGitRef{Action: GitSwitchRef, Scope: scope, Ref: "topic"}},
 		{name: "send unresolved new worktree base", command: SendMessage{Checkout: &CheckoutPlan{Kind: CheckoutNew}}},
-		{name: "list missing payload", command: ChangeGitRef{Action: GitListRefs}, wantErr: true},
-		{name: "switch missing payload", command: ChangeGitRef{Action: GitSwitchRef}, wantErr: true},
-		{name: "list missing scope", command: ChangeGitRef{Action: GitListRefs, Git: &GitRequest{}}, wantErr: true},
-		{name: "list cannot carry ref", command: ChangeGitRef{Action: GitListRefs, Git: &GitRequest{Scope: scope, Ref: "topic"}}, wantErr: true},
-		{name: "switch requires ref", command: ChangeGitRef{Action: GitSwitchRef, Git: &GitRequest{Scope: scope}}, wantErr: true},
-		{name: "switch rejects blank ref", command: ChangeGitRef{Action: GitSwitchRef, Git: &GitRequest{Scope: scope, Ref: " \t"}}, wantErr: true},
+		{name: "list missing scope", command: ChangeGitRef{Action: GitListRefs}, wantErr: true},
+		{name: "list cannot carry ref", command: ChangeGitRef{Action: GitListRefs, Scope: scope, Ref: "topic"}, wantErr: true},
+		{name: "switch requires ref", command: ChangeGitRef{Action: GitSwitchRef, Scope: scope}, wantErr: true},
+		{name: "switch rejects blank ref", command: ChangeGitRef{Action: GitSwitchRef, Scope: scope, Ref: " \t"}, wantErr: true},
 		{name: "send rejects invalid checkout variant", command: SendMessage{Checkout: &CheckoutPlan{Kind: CheckoutNew, Path: "/wt/old"}}, wantErr: true},
 		{name: "branch in a new worktree", command: ForkSession{Action: ForkBranch, SessionID: "parent", Checkout: &CheckoutPlan{Kind: CheckoutNew, Base: "main"}}},
 		{name: "branch in an existing checkout", command: ForkSession{Action: ForkBranch, SessionID: "parent", Checkout: &CheckoutPlan{Kind: CheckoutCurrent}}, wantErr: true},

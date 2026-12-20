@@ -216,27 +216,27 @@ const (
 )
 
 type ChangeGitRef struct {
-	Action  GitRefAction `json:"-"`
-	Git     *GitRequest  `json:"git,omitempty"`
-	Version uint64       `json:"version,omitempty"`
+	Action GitRefAction `json:"-"`
+	Scope  RepoRefScope `json:"scope"`
+	Ref    string       `json:"ref,omitempty"`
 }
 
 func (c ChangeGitRef) Apply(ctx context.Context, to Mutations) error { return to.ChangeGitRef(ctx, c) }
 
-func (c ChangeGitRef) Clone() ChangeGitRef {
-	c.Git = copyPointer(c.Git)
-	return c
-}
+func (c ChangeGitRef) Freeze() Operation { return c }
 
-func (c ChangeGitRef) Freeze() Operation { return c.Clone() }
-
-func (c ChangeGitRef) Validate() error {
-	switch c.Action {
-	case GitListRefs, GitSwitchRef:
-		if c.Git == nil {
-			return errors.New("git command requires only its typed git payload")
-		}
-		return c.Git.Validate(c.Action)
+func (r ChangeGitRef) Validate() error {
+	if r.Action != GitListRefs && r.Action != GitSwitchRef {
+		return errors.New("unknown git ref action")
 	}
-	return errors.New("unknown git ref action")
+	if !r.Scope.Valid() {
+		return errors.New("repository scope is required")
+	}
+	if r.Action == GitSwitchRef && strings.TrimSpace(r.Ref) == "" {
+		return errors.New("a local repository ref is required")
+	}
+	if r.Action == GitListRefs && r.Ref != "" {
+		return errors.New("unexpected ref for list request")
+	}
+	return nil
 }

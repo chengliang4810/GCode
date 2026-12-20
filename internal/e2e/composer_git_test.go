@@ -87,7 +87,7 @@ func TestDesktopLocalRepositoryRefsRefresh(t *testing.T) {
 			}
 			project := snapshot.Projects[0]
 			scope := contracts.RepoRefScope{ProjectID: project.ID, TargetID: "local", RepoPath: repository}
-			if err := core.ChangeGitRef(t.Context(), contracts.ChangeGitRef{Action: contracts.GitListRefs, Git: &contracts.GitRequest{Scope: scope}}); err != nil {
+			if err := core.ChangeGitRef(t.Context(), contracts.ChangeGitRef{Action: contracts.GitListRefs, Scope: scope}); err != nil {
 				t.Fatal(err)
 			}
 			deadline := time.Now().Add(stateTimeout)

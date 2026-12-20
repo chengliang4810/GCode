@@ -258,9 +258,6 @@ func (a *App) commandFinished(cmd contracts.Operation, err error) {
 	if cmd, ok := cmd.(contracts.UpdateSession); ok && err != nil && a.sidebarUI.revealID == cmd.ID {
 		a.sidebarUI.revealID, a.sidebarUI.revealGroup = "", ""
 	}
-	if a.composerFooterGitCommandFinished(cmd, err) {
-		return
-	}
 	if a.integrationCommandFinished(cmd, err) {
 		return
 	}

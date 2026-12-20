@@ -192,7 +192,7 @@ func TestGitRefsOnlyLocalBranches(t *testing.T) {
 	}
 	project := state.Projects[0]
 	scope := contracts.RepoRefScope{ProjectID: project.ID, TargetID: "local", RepoPath: repository}
-	if err := core.ChangeGitRef(t.Context(), contracts.ChangeGitRef{Action: contracts.GitListRefs, Git: &contracts.GitRequest{Scope: scope}}); err != nil {
+	if err := core.ChangeGitRef(t.Context(), contracts.ChangeGitRef{Action: contracts.GitListRefs, Scope: scope}); err != nil {
 		t.Fatal(err)
 	}
 	state = waitGitRefs(t, core, scope)
@@ -228,14 +228,14 @@ func TestGitRefsSwitchRealCheckoutAndDirtyFailure(t *testing.T) {
 	state, _ := core.Snapshot(context.Background())
 	project := state.Projects[0]
 	scope := contracts.RepoRefScope{ProjectID: project.ID, TargetID: "local", RepoPath: repository}
-	if err := core.ChangeGitRef(context.Background(), contracts.ChangeGitRef{Action: contracts.GitListRefs, Git: &contracts.GitRequest{Scope: scope}}); err != nil {
+	if err := core.ChangeGitRef(context.Background(), contracts.ChangeGitRef{Action: contracts.GitListRefs, Scope: scope}); err != nil {
 		t.Fatal(err)
 	}
 	waitGitRefs(t, core, scope)
 	if err := os.WriteFile(filepath.Join(repository, "tracked.txt"), []byte("user uncommitted change"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.ChangeGitRef(context.Background(), contracts.ChangeGitRef{Action: contracts.GitSwitchRef, Git: &contracts.GitRequest{Scope: scope, Ref: "topic"}}); err != nil {
+	if err := core.ChangeGitRef(context.Background(), contracts.ChangeGitRef{Action: contracts.GitSwitchRef, Scope: scope, Ref: "topic"}); err != nil {
 		t.Fatal(err)
 	}
 	failed := waitGitRefs(t, core, scope)
@@ -248,7 +248,7 @@ func TestGitRefsSwitchRealCheckoutAndDirtyFailure(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repository, "tracked.txt"), []byte("baseline"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.ChangeGitRef(context.Background(), contracts.ChangeGitRef{Action: contracts.GitSwitchRef, Git: &contracts.GitRequest{Scope: scope, Ref: "topic"}}); err != nil {
+	if err := core.ChangeGitRef(context.Background(), contracts.ChangeGitRef{Action: contracts.GitSwitchRef, Scope: scope, Ref: "topic"}); err != nil {
 		t.Fatal(err)
 	}
 	switched := waitGitRefs(t, core, scope)
@@ -274,7 +274,7 @@ func TestWorktreeDefaultCurrentFollowsActualBranchAfterExternalSwitch(t *testing
 	}
 	project := waitForProjectFiles(t, core).Projects[0]
 	scope := contracts.RepoRefScope{ProjectID: project.ID, TargetID: "local", RepoPath: repository}
-	if err := core.ChangeGitRef(t.Context(), contracts.ChangeGitRef{Action: contracts.GitListRefs, Git: &contracts.GitRequest{Scope: scope}}); err != nil {
+	if err := core.ChangeGitRef(t.Context(), contracts.ChangeGitRef{Action: contracts.GitListRefs, Scope: scope}); err != nil {
 		t.Fatal(err)
 	}
 	waitGitRefs(t, core, scope)

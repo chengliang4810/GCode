@@ -149,7 +149,6 @@ func (e *Engine) UpdateTerminal(ctx context.Context, command contracts.UpdateTer
 }
 
 func (e *Engine) ChangeGitRef(ctx context.Context, command contracts.ChangeGitRef) error {
-	command = command.Clone()
 	if err := command.Validate(); err != nil {
 		return err
 	}

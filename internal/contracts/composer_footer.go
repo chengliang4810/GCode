@@ -3,7 +3,6 @@ package contracts
 import (
 	"errors"
 	"net/url"
-	"strings"
 	"time"
 )
 
@@ -86,23 +85,4 @@ type ConversationSourceContext struct {
 	Branch     string    `json:"branch"`
 	HeadSHA    string    `json:"headSha,omitempty"`
 	ObservedAt time.Time `json:"observedAt"`
-}
-
-type GitRequest struct {
-	Scope RepoRefScope `json:"scope"`
-	Ref   string       `json:"ref,omitempty"`
-	Force bool         `json:"force"`
-}
-
-func (r GitRequest) Validate(action GitRefAction) error {
-	if !r.Scope.Valid() {
-		return errors.New("repository scope is required")
-	}
-	if action == GitSwitchRef && strings.TrimSpace(r.Ref) == "" {
-		return errors.New("a local repository ref is required")
-	}
-	if action == GitListRefs && r.Ref != "" {
-		return errors.New("unexpected ref for list request")
-	}
-	return nil
 }

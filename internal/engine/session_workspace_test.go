@@ -95,7 +95,7 @@ func TestRemovedWorktreeReturnsOnNextTask(t *testing.T) {
 		t.Fatalf("view rewrote history: %+v", before)
 	}
 	scope := contracts.RepoRefScope{ProjectID: project.ID, TargetID: "local", RepoPath: repository}
-	if err := core.ChangeGitRef(t.Context(), contracts.ChangeGitRef{Action: contracts.GitListRefs, Git: &contracts.GitRequest{Scope: scope}}); err != nil {
+	if err := core.ChangeGitRef(t.Context(), contracts.ChangeGitRef{Action: contracts.GitListRefs, Scope: scope}); err != nil {
 		t.Fatal(err)
 	}
 	refreshed := waitGitRefs(t, core, scope)
