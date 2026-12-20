@@ -6,6 +6,7 @@
 /.cache/
 /.claude/worktrees/
 /.mygo/
+/cmd/gcode/mygo_windows_*.syso
 /.tmp/
 /gcode
 /gcode.exe
