@@ -12,20 +12,15 @@ import (
 	"gcode/internal/session/compaction"
 )
 
-type taskModel struct {
-	selection contracts.ModelSelection
-	providers []model.Provider
-}
-
 // Automatic results resume the task's accepted model, even if the picker now
 // displays a different selection for the next user input.
 func (e *Engine) startAutomaticLocked(session contracts.Session, requestID string) error {
-	accepted, ok := e.taskModels[session.ID]
-	if !ok {
+	accepted := e.runtimes[session.ID].LastModel()
+	if accepted == nil {
 		return e.startLocked(session, requestID)
 	}
-	session.ModelID, session.ReasoningLevel = accepted.selection.ModelID, accepted.selection.Reasoning
-	return e.startRunWithModelLocked(context.Background(), session, requestID, nil, &accepted)
+	session.ModelID, session.ReasoningLevel = accepted.Selection.ModelID, accepted.Selection.Reasoning
+	return e.startRunWithModelLocked(e.background, session, requestID, nil, accepted)
 }
 
 // setSessionModelLocked validates the next selection without changing an

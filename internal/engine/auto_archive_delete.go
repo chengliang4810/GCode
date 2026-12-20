@@ -41,7 +41,6 @@ func (e *Engine) deleteConversationsLocked(ids []string, now time.Time) error {
 	for _, key := range removed {
 		job := sessionCleanup{id: key, Cleanup: e.journal.PendingCleanup[key], terminals: terminals[key]}
 		e.cancelNamingLocked(key)
-		delete(e.taskModels, key)
 		delete(e.journal.Transcripts, key)
 		delete(e.journal.Dirty, key)
 		e.journal.Evict(key)

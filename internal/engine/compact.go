@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"gcode/internal/session/hooks"
 	"log/slog"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -57,22 +56,10 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 	hookRules := contracts.CloneHookRules(e.state.Settings.Hooks)
 	profileSnapshot := contracts.CloneSubagentProfiles(e.state.Settings.Subagents)
 	root := e.storage.ConfigDirectory()
-	priorSession := e.state.Sessions[index]
-	priorRunCount := len(e.state.Runs)
-	priorDirty := maps.Clone(e.journal.Dirty)
 	onceState := &runtime.HookOnce
-	e.runs[sessionID] = run
-	e.state.Sessions[index].Status = contracts.Working
-	e.state.Runs = append(e.state.Runs, contracts.Run{ID: run.ID, SessionID: sessionID, RequestID: requestID, Status: "running", Compacting: true, StartedAt: time.Now()})
-	if err = e.persistLocked(sessionID); err != nil {
-		delete(e.runs, sessionID)
-		e.state.Sessions[index] = priorSession
-		e.state.Runs = e.state.Runs[:priorRunCount]
-		e.journal.Dirty = priorDirty
-		run.Finish(err)
+	if err := e.acceptExecutionLocked(&session, run, requestID, false); err != nil {
 		return err
 	}
-	e.publishLocked(contracts.Event{Kind: contracts.EventRunStarted, SessionID: sessionID, RunID: run.ID, RequestID: requestID})
 	e.wg.Add(1)
 	go func() {
 		defer e.wg.Done()

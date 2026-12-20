@@ -7,12 +7,12 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/gitworkspace"
 	"gcode/internal/model"
+	sessions "gcode/internal/session"
 	"gcode/internal/session/delegation"
-	goals "gcode/internal/session/goal"
 	"gcode/internal/session/queue"
 	"gcode/internal/workspace"
-	"maps"
 	"os"
+	"slices"
 	"strings"
 	"time"
 )
@@ -192,7 +192,7 @@ func (e *Engine) resumeTurnLocked(session contracts.Session, requestID string) e
 }
 
 func (e *Engine) startLocked(session contracts.Session, requestID string) error {
-	return e.startRunLocked(context.Background(), session, requestID, nil)
+	return e.startRunLocked(e.background, session, requestID, nil)
 }
 
 func (e *Engine) startRunLocked(
@@ -209,7 +209,7 @@ func (e *Engine) startRunWithModelLocked(
 	session contracts.Session,
 	requestID string,
 	child *delegation.Child,
-	accepted *taskModel,
+	accepted *sessions.AcceptedModel,
 ) error {
 
 	if err := e.journal.EnsureLoaded(session.ID); err != nil {
@@ -224,7 +224,7 @@ func (e *Engine) startRunWithModelLocked(
 	}
 	providers := config.Providers
 	if accepted != nil {
-		providers = accepted.providers
+		providers = accepted.Providers
 	}
 	if child != nil {
 		providers = child.Providers
@@ -256,69 +256,14 @@ func (e *Engine) startRunWithModelLocked(
 	run.General, run.Subagent = config.Settings.General, child
 	run.Selection = contracts.ModelSelection{ModelID: session.ModelID, Reasoning: session.ReasoningLevel}
 	run.Model, run.Providers = target.model, providers
-	if child != nil {
-		run.Goal = child.Goal
-	} else if session.Goal.Running() {
-		run.Goal = goals.Scope{SessionID: session.ID, ID: session.Goal.ID}
-		run.Continuation.Accept(session.Goal)
-	}
-	e.runs[session.ID] = run
-	index := e.state.SessionIndex(session.ID)
-	priorSession := e.state.Sessions[index]
-	priorSession.Goal = priorSession.Goal.Clone()
-	if child == nil && accepted == nil && priorSession.Archived {
-		session.SetArchived(false, time.Now())
-		e.state.Sessions[index].SetArchived(false, session.UpdatedAt)
-	}
-	// Commit the initial title in the same transaction as the accepted turn.
-	e.state.Sessions[index].Title = session.Title
-	e.state.Sessions[index].TitlePlaceholder = session.TitlePlaceholder
-	e.state.Sessions[index].CWD = session.CWD
-	e.state.Sessions[index].Branch = session.Branch
-	e.state.Sessions[index].WorktreeID = session.WorktreeID
-	e.state.Sessions[index].WorktreeMissing = session.WorktreeMissing
-	e.state.Sessions[index].SourceContext = session.SourceContext
-	if child != nil {
-		e.state.Sessions[index].ModelID = session.ModelID
-		e.state.Sessions[index].ReasoningLevel = session.ReasoningLevel
-	}
-	priorHistory, priorContext := e.journal.Transcripts[session.ID].History, e.journal.Transcripts[session.ID].Context
-	priorDirty := maps.Clone(e.journal.Dirty)
-	priorRunCount := len(e.state.Runs)
-	e.state.Sessions[index].Status = contracts.Working
-	e.state.Sessions[index].UpdatedAt = time.Now()
-	if run.Goal.ID != "" && child == nil {
-		goal := e.state.Sessions[index].Goal
-		now := time.Now()
-		goal.ActiveSince, goal.LastSeenAt, goal.UpdatedAt = &now, now, now
-	}
-	e.state.Runs = append(e.state.Runs, contracts.Run{ID: run.ID, SessionID: session.ID, RequestID: requestID, Status: contracts.RunStatusRunning, StartedAt: time.Now()})
-	e.journal.Transcripts[session.ID].Interrupt()
-	run.SideChat = e.journal.Transcripts[session.ID].SideChatBoundary()
-	history := model.CloneMessages(e.journal.Transcripts[session.ID].Context)
-	if err := e.persistLocked(session.ID); err != nil {
-		delete(e.runs, session.ID)
-		e.state.Sessions[index] = priorSession
-		e.state.Runs = e.state.Runs[:priorRunCount]
-		e.journal.Transcripts[session.ID].History, e.journal.Transcripts[session.ID].Context = priorHistory, priorContext
-		e.journal.Dirty = priorDirty
-		run.Finish(err)
+	if err := e.acceptExecutionLocked(&session, run, requestID, child == nil && accepted == nil); err != nil {
 		return err
 	}
-	if child == nil {
-		if e.taskModels == nil {
-			e.taskModels = make(map[string]taskModel)
-		}
-		e.taskModels[session.ID] = taskModel{selection: run.Selection, providers: run.Providers}
-	}
-	e.journal.Logf(session, "run.started run=%q request=%q", run.ID, requestID)
-	e.publishLocked(contracts.Event{Kind: contracts.EventRunStarted, SessionID: session.ID, RunID: run.ID, RequestID: requestID})
+	history := model.CloneMessages(e.journal.Transcripts[session.ID].Context)
+	skipStart := child != nil || !runtime.FirstTurn()
 	hookSource := "startup"
-	for _, previous := range e.state.Runs[:priorRunCount] {
-		if previous.SessionID == session.ID {
-			hookSource = "resume"
-			break
-		}
+	if !skipStart && slices.ContainsFunc(e.state.Runs, func(r contracts.Run) bool { return r.SessionID == session.ID && r.ID != run.ID }) {
+		hookSource = "resume"
 	}
 	session.Goal = session.Goal.Clone()
 	t := turn{
@@ -326,11 +271,26 @@ func (e *Engine) startRunWithModelLocked(
 		session: session, requestID: requestID,
 		profiles: contracts.CloneSubagentProfiles(config.Settings.Subagents),
 		hooks:    contracts.CloneHookRules(config.Settings.Hooks), once: &runtime.HookOnce,
-		skipStart: child != nil || !runtime.FirstTurn(), source: hookSource,
+		skipStart: skipStart, source: hookSource,
 	}
 	e.wg.Go(func() {
 		defer child.SignalStarted()
 		t.finish(runCtx, t.execute(runCtx, history))
 	})
+	return nil
+}
+
+func (e *Engine) acceptExecutionLocked(input *contracts.Session, run *sessions.Execution, requestID string, restore bool) error {
+	rollback := e.journal.StageExecution(input, run, requestID, restore, time.Now())
+	e.runs[input.ID] = run
+	if err := e.persistLocked(input.ID); err != nil {
+		delete(e.runs, input.ID)
+		rollback()
+		run.Finish(err)
+		return err
+	}
+	run.AcceptModel()
+	e.journal.Logf(*input, "run.started run=%q request=%q", run.ID, requestID)
+	e.publishLocked(contracts.Event{Kind: contracts.EventRunStarted, SessionID: input.ID, RunID: run.ID, RequestID: requestID})
 	return nil
 }

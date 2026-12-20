@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	sessionstore "gcode/internal/session/store"
-	"maps"
 
 	"gcode/internal/contracts"
 	"gcode/internal/gitworkspace"
@@ -74,13 +73,12 @@ func (e *Engine) mutate(ctx context.Context, scope mutationScope, apply func(*mu
 	tx.before = e.journal.Checkpoint()
 	providers := e.providers
 	tx.providers = providers
-	taskModels := maps.Clone(e.taskModels)
 
 	defer func() {
 		if resultErr == nil {
 			return
 		}
-		e.providers, e.taskModels = providers, taskModels
+		e.providers = providers
 		if e.journal.Rollback(tx.before) {
 			e.publishLocked(contracts.Event{Kind: contracts.EventStorageUnavailable, SessionID: affectedSession})
 		}

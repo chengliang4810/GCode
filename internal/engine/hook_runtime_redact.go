@@ -2,6 +2,7 @@ package engine
 
 import (
 	"gcode/internal/contracts"
+	"gcode/internal/model"
 	"gcode/internal/session/hooks"
 	"slices"
 )
@@ -12,7 +13,10 @@ func (e *Engine) hookTextRedactorState(sessionID string, rules []contracts.HookR
 	if token := e.state.Settings.General.WebSearch.Token; token != "" {
 		secrets = append(secrets, token)
 	}
-	providers := e.taskModels[sessionID].providers
+	var providers []model.Provider
+	if accepted := e.runtimes[sessionID].LastModel(); accepted != nil {
+		providers = accepted.Providers
+	}
 	if run := e.runs[sessionID]; run != nil {
 		providers = run.Providers
 		if token := run.General.WebSearch.Token; token != "" {

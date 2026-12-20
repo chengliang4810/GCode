@@ -3,21 +3,27 @@ package session
 import (
 	"context"
 	"errors"
+	"sync/atomic"
+	"time"
+
+	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 	"gcode/internal/session/delegation"
 	goals "gcode/internal/session/goal"
 	"gcode/internal/workspace"
-	"sync/atomic"
-	"time"
-
-	"gcode/internal/agent"
 )
+
+type AcceptedModel struct {
+	Selection contracts.ModelSelection
+	Providers []model.Provider
+}
 
 type Runtime struct {
 	current  atomic.Pointer[Execution]
 	started  atomic.Bool
 	HookOnce agent.HookOnceState
+	accepted *AcceptedModel
 }
 
 type Execution struct {
@@ -59,6 +65,19 @@ func (r *Runtime) Begin(parent context.Context) (context.Context, *Execution, er
 		return nil, nil, errors.New("session is already running")
 	}
 	return ctx, exec, nil
+}
+
+func (r *Runtime) LastModel() *AcceptedModel {
+	if r == nil {
+		return nil
+	}
+	return r.accepted
+}
+
+func (x *Execution) AcceptModel() {
+	if x.Subagent == nil && !x.Compacting {
+		x.owner.accepted = &AcceptedModel{Selection: x.Selection, Providers: x.Providers}
+	}
 }
 
 func (r *Runtime) FirstTurn() bool { return !r.started.Swap(true) }

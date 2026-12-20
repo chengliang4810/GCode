@@ -56,7 +56,6 @@ type Engine struct {
 	state           contracts.Snapshot
 	providers       []model.Provider
 	runs            map[string]*sessions.Execution
-	taskModels      map[string]taskModel
 	naming          map[string]*namingRun
 	git             gitworkspace.Operations
 	events          subscription.Feed

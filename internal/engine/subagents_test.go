@@ -134,7 +134,7 @@ func TestSubagentUsesConfiguredProviderAndReasoningAcrossProtocols(t *testing.T)
 }
 
 func TestBackgroundSubagentNotifiesParentAfterItsTurnEnds(t *testing.T) {
-	var parentCalls atomic.Int32
+	var parentCalls, childCalls atomic.Int32
 	childStarted, releaseChild := make(chan struct{}), make(chan struct{})
 	parent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body := subagentRequest(t, r)
@@ -152,8 +152,13 @@ func TestBackgroundSubagentNotifiesParentAfterItsTurnEnds(t *testing.T) {
 			subagentText(w, model.Chat, "NOTIFICATION RECEIVED")
 		}
 	}))
-	defer parent.Close()
+	t.Cleanup(parent.Close)
 	child := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if childCalls.Add(1) != 1 {
+			t.Error("automatic continuation used the newly selected model")
+			subagentText(w, model.Responses, "wrong model")
+			return
+		}
 		close(childStarted)
 		select {
 		case <-releaseChild:
@@ -161,7 +166,7 @@ func TestBackgroundSubagentNotifiesParentAfterItsTurnEnds(t *testing.T) {
 		case <-r.Context().Done():
 		}
 	}))
-	defer child.Close()
+	t.Cleanup(child.Close)
 	core, _ := subagentCore(t, parent.URL, child.URL, model.Responses)
 	state, _ := core.Snapshot(context.Background())
 	state.Settings.Subagents = []contracts.SubagentProfile{{
@@ -187,6 +192,16 @@ func TestBackgroundSubagentNotifiesParentAfterItsTurnEnds(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("background child never started")
 	}
+	selected := "child/child-model"
+	if err := core.UpdateSession(t.Context(), contracts.UpdateSession{ID: parentID, ModelID: &selected}); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("rejected turn", func(t *testing.T) {
+		blockProjectIndex(t, core)
+		if err := core.SendMessage(t.Context(), contracts.SendMessage{SessionID: parentID, ModelID: selected, Text: "uncommitted input"}); err == nil {
+			t.Fatal("accepted the next turn with an unavailable index")
+		}
+	})
 	close(releaseChild)
 	state = waitSubagentState(t, core, func(s contracts.Snapshot) bool {
 		return len(s.Runs) == 3 && runsFinished(s)
@@ -203,6 +218,9 @@ func TestBackgroundSubagentNotifiesParentAfterItsTurnEnds(t *testing.T) {
 			if message.Role == "user" {
 				users++
 			}
+		}
+		if session.ModelID != selected || childCalls.Load() != 1 {
+			t.Fatalf("model selection %q, child requests %d", session.ModelID, childCalls.Load())
 		}
 		if users != 1 || session.RunningSubagents != 0 {
 			t.Fatalf("completion was displayed as user input or activity leaked: users=%d %+v", users, session)
