@@ -81,22 +81,6 @@ func openConversation(t *testing.T, id string) *mirror {
 	return m
 }
 
-// 回归：连接被重建后（中继或宿主重启，手机自动重连、界面没有任何提示），在
-// 对话页发送一条消息，2 秒内整页变成「这个对话还没有消息。」，历史全部看不见
-// （docs/investigations/relay-only-2026-12-01/polish.md §2.2）。
-//
-// 这里的帧序列就是真机上发生的那几条：
-//
-//  1. 会话页的 scope 订阅先给一份带正文的快照；
-//  2. 连接被重建：流结束与自动重连只发两个 connection.* 帧，它们不改变投影，
-//     也不重新进入会话；
-//  3. 发送后宿主最先发的 queue.changed / run.started 带 messages 域，而该域是
-//     「按订阅 scope 过滤后的投影」。这条会话的正文此刻不在宿主的内存投影里
-//     （引用归零被卸载，internal/host/session_views.go 的 evictSessionLocked），
-//     于是域里**没有**这条会话——不是「空」，是「没带」。
-//
-// 客户端把「没带」读成「没有」，整段替换把已持历史盖掉。修复的判据就是这一条：
-// 一个没点名该会话的 messages 域，不得清空客户端已持的正文。
 func TestSendAfterTheConnectionWasRebuiltKeepsTheTranscript(t *testing.T) {
 	m := openConversation(t, "s1")
 

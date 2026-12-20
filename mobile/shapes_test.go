@@ -15,18 +15,7 @@ import (
 	"gcode/internal/i18n"
 )
 
-// TestRenderShapes writes what the four screens look like at the three shapes an
-// acceptance run has to cover: portrait, landscape and a tablet, in DIPs, at the
-// density of the phone the run uses.
-//
-// What this proves is geometry: the screens build, the controls a thumb needs are
-// there, and the composer row reaches across the window in every shape. What it
-// does not prove is how the pixels land on a real display: the tester draws with
-// its own text system and no device font metrics, and a golden image made here is
-// not visual evidence (AGENTS.md §5).
-//
-//	GCODE_SHAPES_DIR=docs/investigations/<topic>/evidence/shapes \
-//	  go test ./mobile -run TestRenderShapes -count=1
+// GCODE_SHAPES_DIR=output/shapes go test ./mobile -run TestRenderShapes -count=1
 func TestRenderShapes(t *testing.T) {
 	dir := os.Getenv("GCODE_SHAPES_DIR")
 	if dir == "" {

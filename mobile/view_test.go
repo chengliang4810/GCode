@@ -236,12 +236,6 @@ func TestScreensBuildAtPortraitLandscapeAndTabletSizes(t *testing.T) {
 			}
 			copyMessageEntry(t, tt, a, "GCode")
 
-			// The composer row has to reach across its pane at every shape. It
-			// used to keep the width of its own content, so on a landscape phone
-			// the field sat in the left corner with half the screen empty, and a
-			// tap in the middle of the row missed it
-			// (docs/investigations/mobile-shapes-2026-12-01/report.md). On a
-			// wide window the row is the conversation pane, not the glass.
 			input, ok := tt.Find(a.t("Message the host"))
 			if !ok {
 				t.Fatalf("the transcript lost its field at %s", size.name)

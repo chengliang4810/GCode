@@ -2,8 +2,7 @@
 #
 # 安装、权限、备份与排障见 docs/host-deployment.md。本单元假定目录布局已按文档建好：
 #   /opt/gcode/bin/gcode-server   静态 amd64 二进制（CGO_ENABLED=0 GOOS=linux 交叉编译）
-#   /opt/gcode/config             配置入口（--data-dir）：devices.json（每设备令牌哈希）、index.json
-#                                 （含供应商 API key）、skills/、plugins/；同时是服务进程的 HOME
+#   /opt/gcode/config             配置入口、设备令牌哈希与服务进程 HOME
 #   /opt/gcode/data               运行数据根：会话正文、workspace、uploads、tmp/processes、logs/
 #   系统用户 gcode（不可登录、无 shell）；以上两个目录属主 gcode、权限 0700
 #
@@ -11,7 +10,7 @@
 # --tls-cert/--tls-key、--tls-self-signed、--allow-insecure-listen。
 # 以服务账户运行 gcode-server configure 修改配置，重启后用 gcode-server pair 生成邀请。
 # 没有共享 token：客户端靠设备令牌认证，首台设备由 --pair 或配置入口的 pairing-code 文件引导。
-# 尚无 --data-root（见 docs/host-deployment.md §5：首个数据根是配置入口，之后用 storage.change 切到
+# 尚无 --data-root（见 docs/host-deployment.md §5：首个数据根是配置入口，之后用 设置中的存储目录切换 切到
 # /opt/gcode/data）；不要把不存在的旗标写进 ExecStart：flag 解析失败会让进程直接起不来。
 
 [Unit]
@@ -36,8 +35,7 @@ Group=gcode
 Environment=HOME=/opt/gcode/config
 # 工具子进程只需要系统路径上的 git/bash；不继承宿主 root 的 PATH。
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
-# TZ 只影响 time.Local、日志时间戳与工具子进程；定时任务用任务自带的 IANA 时区，
-# 见 docs/investigations/linux-headless-2026-11-24/host-operations-design.md §7。按宿主实际时区填。
+# 使用宿主时区。自动化按任务配置的 IANA 时区调度。
 Environment=TZ=Asia/Shanghai
 # 配置入口是密钥边界：新建文件默认 0600（写文件的代码另有显式 0600 + fsync + rename）。
 UMask=0077
@@ -81,8 +79,7 @@ ExecStart=/opt/gcode/bin/gcode-server --data-dir /opt/gcode/config
 #   ExecStart=/opt/gcode/bin/gcode-server --data-dir /opt/gcode/config --listen 127.0.0.1:27655 --tls-cert /opt/gcode/config/tls/fullchain.pem --tls-key /opt/gcode/config/tls/privkey.pem --relay wss://relay.example:27656 --relay-password-file /opt/gcode/config/relay-password
 #
 #   切到这个形态后，公网侧只剩中继的 27656：`ss -lntp | grep 27655` 只应出现
-#   127.0.0.1，外来连接必须**连不上**（不是 401）。关停步骤与实测见
-#   docs/investigations/relay-only-2026-12-01/cutover.md。
+#   127.0.0.1。部署与验证见 docs/host-deployment.md。
 #
 #   断线由宿主自己按 1/2/4/8/16/30 秒退避重连，不要写 Restart=always 去“帮它重连”：
 #   重连不触碰已接受的会话与任务，重启进程才会把它们标成 interrupted。

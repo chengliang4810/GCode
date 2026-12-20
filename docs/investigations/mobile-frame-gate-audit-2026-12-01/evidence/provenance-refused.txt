@@ -1,1 +1,0 @@
-frame-provenance: no attached device has serial "emulator-5554"

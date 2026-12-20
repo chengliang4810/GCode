@@ -262,10 +262,6 @@ func TestMirrorDropsPendingDeltaAfterAuthoritativeBody(t *testing.T) {
 	}
 }
 
-// 发送之后宿主会发整份快照（命令派发尾部的 catch-all 帧）。没有会话 scope 的
-// 订阅者在这类帧里拿不到正文，所以帧声明 messagesUnchanged：折叠必须保留手机
-// 手里的历史，否则对话页会在发送那一刻变成“这个对话还没有消息”
-// （docs/investigations/relay-only-2026-12-01/device.md §6.1）。
 func TestMirrorKeepsTranscriptWhenTheFrameCarriesNoBodies(t *testing.T) {
 	m := newMirror()
 	m.adoptShell(wire.ShellSnapshot{

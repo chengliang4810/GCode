@@ -9,16 +9,6 @@ import (
 	"gcode/internal/i18n"
 )
 
-// The wide shape puts the list beside the open conversation, and the bar still
-// belongs to the window: it sits on the bottom edge, full width, and the
-// composer stands above it. This is the geometry the layout promises in the
-// three widths a landscape phone arrives at — the shape evidence's 800 DIP, the
-// 762 DIP window the OPPO hands the app while it letterboxes it, and the
-// narrowest width that still counts as wide (phoneTokens.WideAt).
-//
-// Headless frames pass here and the device still pushed the bar off screen
-// (docs/investigations/mobile-baocode-2026-12-01/after.md §5): this holds the
-// layout to its promise, not the device to it.
 func TestTheWideScreenKeepsTheBarOnTheWindow(t *testing.T) {
 	for _, size := range []struct {
 		name string

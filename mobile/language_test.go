@@ -29,15 +29,6 @@ func TestStartupLanguageIsAlwaysOneCatalog(t *testing.T) {
 	}
 }
 
-// A phone whose reader never picked a language still shows one, and the Settings
-// tab has to mark it. Before this the app kept the empty choice MyGo reports for
-// "follow the phone", which equals neither catalog, so both names were drawn
-// unmarked on a device whose text was Chinese — the report is
-// docs/investigations/mobile-baocode-2026-12-01/after.md.
-//
-// The mark is a green check at the row's right, not a second button face: the
-// reference's settings page chooses in rows and says what is chosen with a mark,
-// never by filling the row.
 func TestSettingsMarksTheLanguageTheScreenIsIn(t *testing.T) {
 	a := newApp()
 	a.language = startupLanguage("", "zh-Hans")

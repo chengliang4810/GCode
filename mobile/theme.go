@@ -7,17 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// tokens are the phone's own scale: the sizes and the faces a screen draws
-// with, in one place. A screen says what it shows and where it goes; how big
-// a corner is, and which gray a bubble is, come from here (AGENTS.md §4).
-//
-// The faces are the reference's palette, measured rather than eyeballed: three
-// device pixels are one DIP at 1080×2400
-// (docs/investigations/baocode-reference-2026-12-01/reference.md §7, and the
-// per-widget readings in .../mobile-baocode-2026-12-01/resume.md §4). The
-// reference only has a light screen, so the dark appearance is the same ladder
-// one step down: the page under the card, the text over it. Every pair a reader
-// has to read keeps its contrast (theme_test.go).
+// Mobile dimensions use device-independent pixels.
 type tokens struct {
 	// The window's width ruler, in DIPs. Below WideAt one pane fills the
 	// window at a time; from it the list and the open conversation stand side

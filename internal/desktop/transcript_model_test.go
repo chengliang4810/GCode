@@ -564,9 +564,6 @@ func TestConversationWorkingGroupStaysAboveSteering(t *testing.T) {
 	}
 }
 
-// 两端画的是同一份行投影：手机的行来自 internal/transcript，桌面的行标题也
-// 来自那里。谁再各写一份 kind 分支，这个测试与 phone 的用例就会先各自炸
-// （docs/investigations/mobile-baocode-2026-12-01/survey.md §7 第 4 条）。
 func TestActivityRowsAreTheSharedProjection(t *testing.T) {
 	blocks := []contracts.Block{
 		{ID: "hook", Kind: "hook", Hook: &contracts.HookRecord{Name: "format", Event: contracts.HookEvent("Stop"), Status: "passed"}},

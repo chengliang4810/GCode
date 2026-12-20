@@ -688,19 +688,7 @@ type rowOptions struct {
 	OnClick  func()
 }
 
-// conversationRow is one conversation in the list: a colored tile with the
-// conversation's first character, its name at Display over its model and the
-// time it last moved, and a hairline under it that starts where the name does.
-//
-// The tile is one face per conversation, not the reference's mosaic of a
-// project's conversations: the host lists conversations, and a mosaic would
-// claim a grouping it never sent. Its tone comes from the name (theme.go), so a
-// row keeps its color across refreshes without the host sending one.
-//
-// The name stops at two lines. Without that cap a long name wraps the subtitle
-// onto a second line too, so two rows that say the same kind of thing stand at
-// different heights and the list reads as ragged
-// (docs/investigations/mobile-visual-2026-12-01/before.md).
+// Limit names to two lines to keep rows aligned when subtitles wrap.
 func conversationRow(k tokens, o rowOptions) ui.Element {
 	if o.Project {
 		k.PagePadding = k.ListPadding

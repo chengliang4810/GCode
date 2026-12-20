@@ -15,15 +15,6 @@ import (
 	"gcode/internal/i18n"
 )
 
-// The three destinations are judged beside the reference's screenshots: the
-// settings page's white cards on the page's gray, the two lists' 48 DIP leading
-// visual and Display name, the empty page's mark and its one action, and the
-// bottom navigation's 22 DIP icons over 11 pt labels. These tests read the built
-// screen — the boxes it laid out and the pixels it painted — so a token that
-// changes without reaching the glass fails here. What they do not prove is a
-// device: the tester has its own text metrics and no display's color management
-// (docs/investigations/mobile-baocode-2026-12-01/pages.md).
-
 // pixel is the color at a DIP point, exactly as at, for comparisons.
 func pixel(tt *ui.Tester, x, y float32) s.Color { return at(tt, 360, x, y) }
 
@@ -600,17 +591,7 @@ func TestTheFrameGateStandsOnThePage(t *testing.T) {
 	}
 }
 
-// TestRenderPages writes what the three destinations look like in the reference's
-// language, in both appearances, plus the two empty pages, the narrowest phone and
-// the wide shape: the pictures the next side-by-side is judged from.
-//
-// What this proves is geometry and color, not visual acceptance: the tester draws
-// with its own text system and no display's color management, and a golden image
-// made here is not a device screenshot (AGENTS.md §5). The manifest says which
-// state each file is, so a later run lines up file for file.
-//
-//	GCODE_PAGES_DIR=docs/investigations/mobile-baocode-2026-12-01/evidence/pages \
-//	  go test ./mobile -run TestRenderPages -count=1
+// GCODE_PAGES_DIR=output/pages go test ./mobile -run TestRenderPages -count=1
 func TestRenderPages(t *testing.T) {
 	dir := os.Getenv("GCODE_PAGES_DIR")
 	if dir == "" {

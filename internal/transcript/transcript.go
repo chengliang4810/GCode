@@ -1,13 +1,4 @@
-// Package transcript projects conversation blocks into the rows both
-// interfaces draw: one step of work per row, with the action word, the object
-// it touched, the state it ended in, and the body it unfolds into.
-//
-// The projection is a pure function over contracts.Block. It imports neither
-// mygo nor the desktop package, so the desktop shell and the phone can build the
-// same row from the same block and neither owns the wording
-// (docs/investigations/mobile-baocode-2026-12-01/survey.md §7). Labels are
-// English keys: each caller translates them with its own i18n catalog, and the
-// Chinese catalog already holds every key.
+// Package transcript builds the shared desktop and mobile activity rows.
 package transcript
 
 import (

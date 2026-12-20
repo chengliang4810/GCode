@@ -9,7 +9,7 @@
 // evidence for either half (docs/requirements-host-mobile.md §7).
 //
 //	go run ./scripts/mobile-frame-gate -apk build/mobile/android/gcode-0.0.8-arm64.apk
-//	go run ./scripts/mobile-frame-gate -evidence docs/investigations/<topic>/evidence/frame-gate.json
+//	go run ./scripts/mobile-frame-gate -evidence output/frame-gate.json
 package main
 
 import (

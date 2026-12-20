@@ -142,12 +142,7 @@ func (a *app) windowView() {
 	a.view()
 }
 
-// startupLanguage is the language the first frame is drawn in. ChosenLocale is
-// empty while the app follows the phone's own language, and Locale is what that
-// resolves to; both are BCP-47 tags rather than catalog names, so they go
-// through Normalize. Without this a phone whose reader never picked a language
-// drew Chinese text with neither Settings choice marked, because "" equals
-// neither zh-CN nor en (docs/investigations/mobile-baocode-2026-12-01/after.md).
+// An empty preference follows the system language, including its settings check mark.
 func startupLanguage(chosen, shown string) string {
 	if chosen == "" {
 		chosen = shown

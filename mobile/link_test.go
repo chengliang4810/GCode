@@ -45,10 +45,6 @@ func (h *recordingHost) scopes() []string {
 	return append([]string(nil), h.streams...)
 }
 
-// 打开会话就是把订阅切到这台会话上：宿主只把正文发给 scope 里点名了它的订阅者，
-// 所以在列表页（无 scope）收不到正文帧、也看不到回复——这是手机经中继跑真实任务
-// 时“发送后对话变空、要返回列表再点开才看得到回复”的另一半成因
-// （docs/investigations/relay-only-2026-12-01/device.md §6.1）。
 func TestOpeningAConversationPointsTheSubscriptionAtIt(t *testing.T) {
 	fixture := relaytest.New(t)
 	certificate, _ := relaytest.Certificate(t, "127.0.0.1")
