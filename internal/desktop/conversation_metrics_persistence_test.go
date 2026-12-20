@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestSettledChildRefreshesVisibleParentMetrics(t *testing.T) {
+func TestSettledConversationRefreshesOnlyVisibleMetrics(t *testing.T) {
 	a := usageApp(t)
 	parent, other := a.state.Sessions[0].ID, a.state.Sessions[1].ID
 	a.selectSession(parent)
@@ -32,6 +32,9 @@ func TestSettledChildRefreshesVisibleParentMetrics(t *testing.T) {
 		t.Fatal("unrelated conversation refreshed the active metrics")
 	}
 	a.refreshSettledConversationMetrics(contracts.Event{SessionID: "child", Revision: done.Revision})
+	if a.conversationMetricsRead.revision >= done.Revision {
+		t.Fatal("a closed child caused a read of the parent transcript metrics")
+	}
 	a.refreshSettledConversationMetrics(contracts.Event{SessionID: parent, Revision: done.Revision})
 	if a.state.Revision != revision || a.metricsFor(parent, "").Totals.Input != 20 {
 		t.Fatalf("scoped read disturbed event stream or left stale metrics: revision=%d metrics=%+v", a.state.Revision, a.state.Metrics[parent])
@@ -137,8 +140,8 @@ func TestSavedMetricsFollowSameRevisionDetails(t *testing.T) {
 // Reading them must not need a client-side reconstruction or depend on revision.
 func TestMetricsReadSavedSummaryWithoutExecutionRecords(t *testing.T) {
 	a := &App{state: contracts.Snapshot{Metrics: map[string]contracts.ConversationMetrics{
-		"session": {Summary: contracts.ExecutionMetrics{Totals: contracts.ModelRequestTotals{Requests: 2, Input: 100}, WallKnown: true, WallDuration: 5 * time.Second}, Turns: map[string]contracts.ExecutionMetrics{
-			"turn": {Totals: contracts.ModelRequestTotals{Requests: 1, Input: 50}, WallKnown: true, WallDuration: 2 * time.Second},
+		"session": {Summary: contracts.ExecutionMetrics{Totals: contracts.ModelRequestTotals{Requests: 2, Input: 100}, ExecutionTime: contracts.ExecutionTime{WallKnown: true, WallDuration: 5 * time.Second}}, Turns: map[string]contracts.ExecutionMetrics{
+			"turn": {Totals: contracts.ModelRequestTotals{Requests: 1, Input: 50}, ExecutionTime: contracts.ExecutionTime{WallKnown: true, WallDuration: 2 * time.Second}},
 		}},
 	}}}
 	for range 20 {
@@ -157,7 +160,7 @@ func TestActiveSavedMetricsRefreshClockWithoutOtherUIWork(t *testing.T) {
 	now := time.Now()
 
 	a.state.Metrics = map[string]contracts.ConversationMetrics{"clock": {Summary: contracts.ExecutionMetrics{
-		Totals: contracts.ModelRequestTotals{Requests: 1}, WallKnown: true, RunningSince: now.Add(-2 * time.Second),
+		Totals: contracts.ModelRequestTotals{Requests: 1}, ExecutionTime: contracts.ExecutionTime{WallKnown: true, RunningSince: now.Add(-2 * time.Second)},
 	}}}
 	tt := ui.NewTesterWith(func() { c := ui.Current(); c.SetTheme(a.palette.UI()); a.conversationMetricsView("clock") }, 700, 100, ui.TesterOptions{Now: now})
 	if tt.HasText("0 rounds 1 steps") || !tt.HasText("Time taken 2s") {

@@ -46,8 +46,8 @@ func Measure(sessionID string, messages []contracts.Message, requests []Attempt,
 		}
 		t := turn(r.ID)
 		t.ran = true
-		t.addRun(r)
-		total.addRun(r)
+		t.AddRun(r)
+		total.AddRun(r)
 	}
 	for i := range messages {
 		m := &messages[i]
@@ -133,21 +133,6 @@ func (a *accumulator) finish() contracts.ExecutionMetrics {
 		}
 	}
 	return a.ExecutionMetrics
-}
-
-func (a *accumulator) addRun(run contracts.Run) {
-	if run.StartedAt.IsZero() {
-		return
-	}
-	a.WallKnown = true
-	switch {
-	case run.FinishedAt != nil:
-		a.WallDuration += max(0, run.FinishedAt.Sub(run.StartedAt))
-	case run.Status == contracts.RunStatusRunning:
-		a.RunningSince = run.StartedAt
-	default:
-		a.WallDuration += time.Duration(max(0, run.DurationMS)) * time.Millisecond
-	}
 }
 
 func addActivity(dst *contracts.ActivitySummary, src contracts.ActivitySummary) {

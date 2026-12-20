@@ -22,7 +22,7 @@ func (a *App) sessionActivitySection(label string, body func()) {
 
 func (a *App) sessionActivityRow(key, id, title, status string, duration func() string, open, stop func()) {
 	row := func() {
-		a.controlSessionActivity(title, status, duration).OnClick(open)
+		a.controlSessionActivity(title, status, duration).Key(key).OnClick(open)
 	}
 	if stop == nil {
 		row()

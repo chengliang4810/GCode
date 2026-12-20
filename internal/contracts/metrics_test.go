@@ -8,10 +8,10 @@ import (
 func TestExecutionMetricsCloneAndElapsed(t *testing.T) {
 	start := time.Date(2026, 11, 12, 23, 59, 59, 0, time.UTC)
 	original := ExecutionMetrics{
-		Models:       []ModelMetrics{{ProviderID: "p", Provider: "Provider", ModelID: "m", Totals: ModelRequestTotals{Requests: 1}}},
-		WallKnown:    true,
-		WallDuration: time.Second,
-		RunningSince: start.Add(2 * time.Second),
+		Models: []ModelMetrics{{ProviderID: "p", Provider: "Provider", ModelID: "m", Totals: ModelRequestTotals{Requests: 1}}},
+		ExecutionTime: ExecutionTime{WallKnown: true,
+			WallDuration: time.Second,
+			RunningSince: start.Add(2 * time.Second)},
 	}
 	clone := original.Clone()
 	clone.Models[0].Totals.Requests = 9

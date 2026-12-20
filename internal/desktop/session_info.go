@@ -6,15 +6,21 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/worklayout"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+type sessionAgent struct {
+	contracts.Session
+	timing contracts.ExecutionTime
+}
 
 type sessionInfoProjection struct {
 	revision             uint64
 	session              string
 	ready                bool
-	agents               []contracts.Session
+	agents               []sessionAgent
 	additions, deletions int
 }
 
@@ -106,7 +112,7 @@ func (a *App) sessionInfoCard() {
 	}
 	s := a.currentSession()
 	// This persistent card belongs to the page, below every popup and modal.
-	ui.Column().Key("session-info-card").Style(style.Position(style.Absolute), style.Left(max(12, left)), style.Top(50), style.Width(sessionCardWidth), style.Radius(10), style.Background(a.palette.Overlay.Alpha(.85)), style.BorderWidth(1), style.BorderColor(a.palette.Border)).Children(func() {
+	ui.Column().Key("session-info-card").Style(style.Position(style.Absolute), style.Left(max(12, left)), style.Top(50), style.Width(sessionCardWidth), style.Radius(10), style.Background(a.palette.Overlay), style.BorderWidth(1), style.BorderColor(a.palette.Border)).Children(func() {
 		a.infoRow("monitor", a.deviceNameFor(s.DeviceID))
 		a.infoRow("project-default", a.projectNameFor(s.ProjectID))
 		if s.WorktreeMissing {
@@ -131,7 +137,7 @@ func (a *App) sessionInfoCard() {
 		a.sessionActivitySection("Agents", func() {
 			ended := 0
 			for _, child := range agents {
-				if sessionAgentActive(child) {
+				if sessionAgentActive(child.Session) {
 					a.sessionAgentRow(child)
 				} else {
 					ended++
@@ -161,13 +167,13 @@ func (a *App) infoRow(glyph, label string) {
 	})
 }
 
-func (a *App) sessionAgentRow(child contracts.Session) {
-	status := sessionAgentStatus(child)
+func (a *App) sessionAgentRow(child sessionAgent) {
+	status := sessionAgentStatus(child.Session)
 	var stop func()
-	if sessionAgentActive(child) {
+	if sessionAgentActive(child.Session) {
 		stop = func() { a.stopSideMessage(child.ID) }
 	}
-	a.sessionActivityRow("session-agent:"+child.ID, child.ID, child.Title, status, a.sessionAgentElapsed(child),
+	a.sessionActivityRow("session-agent:"+child.ID, child.ID, child.Title, status, child.elapsedLabel(),
 		func() { a.workspace.OpenSession(child.ID) }, stop)
 }
 
@@ -175,9 +181,9 @@ func (a *App) sessionAgentDirectoryView(sessionID string) {
 	ui.ScrollView().Key("session-agent-directory:"+sessionID).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16), style.Gap(8)).Children(func() {
 		ui.Text(tr("Agents")).Style(style.FontSize(design.TextSize(design.TextLarge)), style.FontWeight(600))
 		ui.DynamicOn(a.paneSessionUpdates().Get, func(uint64) {
-			var running, ended []contracts.Session
+			var running, ended []sessionAgent
 			for _, child := range a.sessionAgents(sessionID) {
-				if sessionAgentActive(child) {
+				if sessionAgentActive(child.Session) {
 					running = append(running, child)
 				} else {
 					ended = append(ended, child)
@@ -189,14 +195,14 @@ func (a *App) sessionAgentDirectoryView(sessionID string) {
 	})
 }
 
-func (a *App) sessionAgentDirectoryGroup(heading string, agents []contracts.Session) {
+func (a *App) sessionAgentDirectoryGroup(heading string, agents []sessionAgent) {
 	if len(agents) == 0 {
 		return
 	}
 	ui.Text(tr(heading)).Style(style.FontWeight(600))
 	for _, child := range agents {
 		a.controlSessionActivity(child.Title,
-			sessionAgentStatus(child), a.sessionAgentElapsed(child)).
+			sessionAgentStatus(child.Session), child.elapsedLabel()).Key("directory-agent:" + child.ID).
 			OnClick(func() { a.workspace.OpenSession(child.ID) })
 	}
 }
@@ -226,7 +232,7 @@ func sessionAgentStatus(session contracts.Session) string {
 
 // sessionAgents aggregates the delegation tree, including finished and archived
 // agents.
-func (a *App) sessionAgents(parentID string) []contracts.Session {
+func (a *App) sessionAgents(parentID string) []sessionAgent {
 	cached := &a.sessionInfoProjection
 	if cached.ready && cached.revision == a.state.Revision && cached.session == parentID {
 		return cached.agents
@@ -242,10 +248,19 @@ func (a *App) sessionAgents(parentID string) []contracts.Session {
 			}
 		}
 	}
-	var agents []contracts.Session
+	indexes := make(map[string]int, len(scope)-1)
+	agents := make([]sessionAgent, 0, len(scope)-1)
 	for _, session := range a.state.Sessions {
 		if session.ID != parentID && scope[session.ID] {
-			agents = append(agents, session)
+			indexes[session.ID] = len(agents)
+			agents = append(agents, sessionAgent{Session: session})
+		}
+	}
+	if len(agents) > 0 {
+		for _, run := range a.state.Runs {
+			if i, ok := indexes[run.SessionID]; ok {
+				agents[i].timing.AddRun(run)
+			}
 		}
 	}
 	*cached = sessionInfoProjection{revision: a.state.Revision, session: parentID, ready: true, agents: agents}
@@ -265,9 +280,9 @@ func (a *App) sessionAgents(parentID string) []contracts.Session {
 	return agents
 }
 
-func (a *App) sessionAgentElapsed(child contracts.Session) func() string {
-	return liveDuration(sessionAgentActive(child), func(now time.Time) string {
-		duration, known := a.metricsFor(child.ID, "").Elapsed(now)
+func (child sessionAgent) elapsedLabel() func() string {
+	return liveDuration(sessionAgentActive(child.Session), func(now time.Time) string {
+		duration, known := child.timing.Elapsed(now)
 		return metricDuration(duration, known)
 	})
 }

@@ -250,7 +250,7 @@ func TestConversationMetricsElapsedSecondsAndStableDigits(t *testing.T) {
 					a := testApp(t)
 					a.state.Settings.General.Language = language
 					a.palette = design.Palette("gcode-dark", dark)
-					stats := contracts.ExecutionMetrics{Turns: 2, WallKnown: true, Totals: contracts.ModelRequestTotals{Requests: 47, Input: 100}}
+					stats := contracts.ExecutionMetrics{Turns: 2, ExecutionTime: contracts.ExecutionTime{WallKnown: true}, Totals: contracts.ModelRequestTotals{Requests: 47, Input: 100}}
 					reading := ui.NewSignalFunc(stats, func(a, b contracts.ExecutionMetrics) bool { return a.WallDuration == b.WallDuration })
 					tt := ui.NewTester(func() {
 						c := ui.Current()

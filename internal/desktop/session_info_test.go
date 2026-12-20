@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"image/color"
 	"testing"
 	"time"
 
@@ -77,8 +78,6 @@ func TestSessionInfoOnlyAggregatesAgents(t *testing.T) {
 					contracts.Run{ID: "active-run", SessionID: "active-agent", Status: "running", StartedAt: start},
 					contracts.Run{ID: "finished-run", SessionID: "finished-agent", Status: "completed", StartedAt: start, FinishedAt: &finish},
 				)
-				a.state.Messages["active-agent"], a.state.Messages["finished-agent"] = nil, nil
-				accounting.Refresh(&a.state, nil, []string{"active-agent", "finished-agent"})
 				a.workspace.Update(a.state)
 				tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(a.palette.UI()); a.chatWidth = width; a.sessionInfo() }, float32(int(width)), 900)
 				tt.Frame()
@@ -133,6 +132,14 @@ func TestSessionInfoOnlyAggregatesAgents(t *testing.T) {
 						snapshot.Sessions[i].LastOutcome = "completed"
 					}
 				}
+				snapshot.Runs = append([]contracts.Run(nil), snapshot.Runs...)
+				completed := start.Add(16800 * time.Millisecond)
+				for i := range snapshot.Runs {
+					if snapshot.Runs[i].SessionID == "active-agent" {
+						snapshot.Runs[i].Status = contracts.RunStatusCompleted
+						snapshot.Runs[i].FinishedAt = &completed
+					}
+				}
 				snapshot.Revision++
 				a.apply(snapshot)
 				tt.Frame()
@@ -146,6 +153,10 @@ func TestSessionInfoOnlyAggregatesAgents(t *testing.T) {
 					t.Fatal(err)
 				}
 				directory.Frame()
+				directory.Advance(4 * time.Second)
+				if !directory.HasText("16s") || directory.HasText("19s") {
+					t.Fatalf("finished duration not fixed at 16s: %v", directory.Texts())
+				}
 				if err := directory.Click("Ended agent"); err != nil {
 					t.Fatal(err)
 				}
@@ -335,5 +346,38 @@ func TestSessionInfoBelowPageOverlays(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+func TestSessionInfoCoversConversationInNarrowWindow(t *testing.T) {
+	for _, mode := range []string{"light", "dark"} {
+		t.Run(mode, func(t *testing.T) {
+			a := testApp(t)
+			a.selectSession(a.state.Sessions[0].ID)
+			a.chatWidth = 560
+			a.palette = design.Palette("gcode-"+mode, mode == "dark")
+			a.expanded["session-info-user"], a.expanded["session-info"] = true, true
+			sample := func(bg s.Color) (color.RGBA, color.RGBA) {
+				tt := ui.NewTester(func() {
+					c := ui.Current()
+					c.SetTheme(a.palette.UI())
+					c.Root().Style(s.Background(bg))
+					ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
+					a.sessionInfo()
+				}, a.chatWidth, 600)
+				tt.Frame()
+				anchor, ok := tt.Find("Changes")
+				if !ok {
+					t.Fatal("missing floating information card")
+				}
+				img := tt.Image()
+				return img.RGBAAt(10, 80), img.RGBAAt(int(anchor.X+4), int(anchor.Y+6))
+			}
+			dark, first := sample(s.RGB(0, 0, 0))
+			light, second := sample(s.RGB(255, 255, 255))
+			if dark == light || first != second {
+				t.Fatalf("changed backdrop %v -> %v, card surface %v -> %v", dark, light, first, second)
+			}
+		})
 	}
 }

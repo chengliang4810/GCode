@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/i18n"
 )
 
 func openDeliveryApp(t *testing.T, endpoint, behavior string, compact bool) (*nativeApp, string, string) {
@@ -325,6 +326,7 @@ func checkBackgroundNotifications(t *testing.T, compact bool) {
 	defer finishShell()
 	app, data, id := openDeliveryApp(t, provider.URL, contracts.DeliverySteer, compact)
 	submitInput(t, app, request, "Send message")
+	var childID string
 	awaitTurn := func(text string, turns int) {
 		t.Helper()
 		opened := false
@@ -345,7 +347,6 @@ func checkBackgroundNotifications(t *testing.T, compact bool) {
 			if turns == 3 {
 				want, label = "completed", "Completed"
 			}
-			var childID string
 			users, agents := 0, 0
 			for _, msg := range state.Messages[id] {
 				for _, b := range msg.Blocks {
@@ -387,11 +388,50 @@ func checkBackgroundNotifications(t *testing.T, compact bool) {
 		})
 	}
 	awaitTurn("Two checks started.", 1)
+	tree, err := app.client.tree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tree.findKey("session-info-branch-changes"); err != nil {
+		app.act("titlebar-session-info", "press", "")
+	}
+	active := "session-agent:" + childID
+	first := app.waitKey(active)
+	app.await("running child elapsed", func() error {
+		tree, err := app.client.tree()
+		if err != nil {
+			return err
+		}
+		now, err := tree.findKey(active)
+		if err != nil {
+			return err
+		}
+		if now.Value == first.Value || !strings.HasSuffix(now.Value, "s") {
+			return fmt.Errorf("elapsed %q, initially %q", now.Value, first.Value)
+		}
+		return nil
+	})
 	app.capture("waiting-for-tasks")
 	finishShell()
 	awaitTurn("Service check finished.", 2)
 	finishChild()
 	awaitTurn("Both checks finished.", 3)
 	app.capture("both-tasks-completed")
+	app.act("session-agents-ended:"+id, "press", "")
+	ended := app.waitKey("directory-agent:" + childID)
+	state, err := readCommittedSnapshot(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx := slices.IndexFunc(state.Runs, func(run contracts.Run) bool { return run.SessionID == childID && run.FinishedAt != nil })
+	if idx < 0 {
+		t.Fatal("child run missing")
+	}
+	run := state.Runs[idx]
+	want := i18n.Duration(i18n.English, run.FinishedAt.Sub(run.StartedAt).Milliseconds())
+	if ended.Value != want {
+		t.Fatalf("agent elapsed %q; want %q", ended.Value, want)
+	}
+	app.capture("ended-agent-duration")
 	app.stop()
 }

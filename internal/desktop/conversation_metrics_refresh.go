@@ -16,19 +16,11 @@ type conversationMetricsRead struct {
 // Statistics can contain a long turn history. Refresh the visible conversations
 // after settlement instead of adding that history to every subscriber's patch.
 func (a *App) refreshSettledConversationMetrics(event contracts.Event) {
-	scope := a.sessionSubscriptionScope
-	for id, remaining := event.SessionID, len(a.state.Sessions)+1; id != "" && remaining > 0; remaining-- {
-		if slices.Contains(scope, id) {
-			a.conversationMetricsRead.required = max(a.conversationMetricsRead.required, event.Revision)
-			a.readConversationMetrics()
-			return
-		}
-		index := slices.IndexFunc(a.state.Sessions, func(session contracts.Session) bool { return session.ID == id })
-		if index < 0 || a.state.Sessions[index].SubagentType == "" {
-			return
-		}
-		id = a.state.Sessions[index].ParentSessionID
+	if !slices.Contains(a.sessionSubscriptionScope, event.SessionID) {
+		return
 	}
+	a.conversationMetricsRead.required = max(a.conversationMetricsRead.required, event.Revision)
+	a.readConversationMetrics()
 }
 
 func (a *App) readConversationMetrics() {
@@ -52,7 +44,6 @@ func (a *App) readConversationMetrics() {
 				state.revision = snapshot.Revision
 				a.state.Metrics = replaceScopedConversationMetrics(a.state.Metrics, snapshot.Metrics, scope)
 				a.publishConversationMetrics()
-				a.sessionInfoProjection = sessionInfoProjection{}
 			}
 			if state.required > required {
 				a.readConversationMetrics()

@@ -16,19 +16,35 @@ type ModelMetrics struct {
 	Totals     ModelRequestTotals `json:"totals"`
 }
 
-// ExecutionMetrics is the durable, framework-independent accounting result
-// for one conversation or one turn. WallDuration excludes an open tail;
-// RunningSince identifies that tail so Elapsed can include it at read time.
+type ExecutionTime struct {
+	WallKnown    bool          `json:"wallKnown"`
+	WallDuration time.Duration `json:"wallDuration"`
+	RunningSince time.Time     `json:"runningSince"`
+}
+
+func (a *ExecutionTime) AddRun(run Run) {
+	if run.StartedAt.IsZero() {
+		return
+	}
+	a.WallKnown = true
+	switch {
+	case run.FinishedAt != nil:
+		a.WallDuration += max(0, run.FinishedAt.Sub(run.StartedAt))
+	case run.Status == RunStatusRunning:
+		a.RunningSince = run.StartedAt
+	default:
+		a.WallDuration += time.Duration(max(0, run.DurationMS)) * time.Millisecond
+	}
+}
+
 type ExecutionMetrics struct {
 	Totals             ModelRequestTotals `json:"totals"`
 	Models             []ModelMetrics     `json:"models,omitempty"`
 	Turns              int                `json:"turns"`
 	GenerationDuration time.Duration      `json:"generationDuration"`
 	ToolDuration       time.Duration      `json:"toolDuration"`
-	WallKnown          bool               `json:"wallKnown"`
-	WallDuration       time.Duration      `json:"wallDuration"`
-	RunningSince       time.Time          `json:"runningSince"`
-	Activity           ActivitySummary    `json:"activity"`
+	ExecutionTime
+	Activity ActivitySummary `json:"activity"`
 }
 
 type ConversationMetrics struct {
@@ -56,7 +72,7 @@ func (m ExecutionMetrics) Clone() ExecutionMetrics {
 
 // Elapsed returns the known closed wall time plus the currently running tail.
 // A time before RunningSince contributes zero rather than a negative duration.
-func (m ExecutionMetrics) Elapsed(now time.Time) (time.Duration, bool) {
+func (m ExecutionTime) Elapsed(now time.Time) (time.Duration, bool) {
 	if !m.WallKnown {
 		return 0, false
 	}

@@ -9,6 +9,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
+
 	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -442,7 +443,7 @@ func (a *App) controlSessionActivity(title, status string, duration func() strin
 	case "Failed":
 		color = a.palette.Danger
 	}
-	return designsystem.RowButton().Style(mygostyle.Width(mygostyle.Fill)).Label(title).
+	return designsystem.RowButton().Style(mygostyle.Width(mygostyle.Fill)).Label(title).Description(tr(status)).Value(duration).
 		Style(mygostyle.Gap(design.Controls().ButtonGap)).Children(func() {
 		size := design.Controls().IconSize
 		ui.Box().Style(mygostyle.Width(size), mygostyle.Height(size), mygostyle.NoShrink(true), mygostyle.TextColor(color)).Label(tr(status)).Tooltip(tr(status)).Children(func() {
