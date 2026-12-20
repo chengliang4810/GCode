@@ -111,7 +111,6 @@ func (e *Engine) newForkLocked(parent contracts.Session, requestID, title string
 		return contracts.Session{}, err
 	}
 	if checkout != nil {
-		checkout.Accepted = true
 		checkout.Repo.Apply(&e.state, session.ProjectID)
 	}
 	e.journal.MarkDirty(session.ID)

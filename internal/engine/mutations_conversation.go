@@ -60,6 +60,9 @@ func (e *Engine) forkSession(ctx context.Context, command contracts.ForkSession,
 		if _, err := e.newForkLocked(parent, command.RequestID, command.Name, side, checkout, ""); err != nil {
 			return err
 		}
+		if checkout != nil {
+			tx.afterCommit = func() { checkout.Accepted = true }
+		}
 		if side {
 			return tx.commit(contracts.Event{Kind: contracts.EventSessionForked})
 		}

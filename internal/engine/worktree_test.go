@@ -789,13 +789,8 @@ func TestWorktreeRejectedMessagesDoNotCreateCheckouts(t *testing.T) {
 	}
 }
 
-func TestWorktreePersistFailureRollsBackOnlyOwnedCheckout(t *testing.T) {
-	repository := temporaryGitRepository(t)
-	core := modelCheckCore(t, model.Chat, "http://unused.invalid")
-	if err := core.CreateProject(context.Background(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
-		t.Fatal(err)
-	}
-	state, _ := core.Snapshot(context.Background())
+func blockProjectIndex(t *testing.T, core *Engine) {
+	t.Helper()
 	path := filepath.Join(core.storage.ConfigDirectory(), "engine.json")
 	backup := path + ".fixture-backup"
 	if err := os.Rename(path, backup); err != nil {
@@ -804,10 +799,62 @@ func TestWorktreePersistFailureRollsBackOnlyOwnedCheckout(t *testing.T) {
 	if err := os.Mkdir(path, 0700); err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
+	t.Cleanup(func() {
 		_ = os.Remove(path)
 		_ = os.Rename(backup, path)
-	}()
+	})
+}
+
+func TestWorktreeForkDoesNotAcceptCheckoutBeforeCommit(t *testing.T) {
+	core := openRetentionHost(t, t.TempDir())
+	repository := temporaryGitRepository(t)
+	ctx := t.Context()
+	if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
+		t.Fatal(err)
+	}
+	project := waitForProjectFiles(t, core).Projects[0]
+	if err := core.CreateSession(ctx, contracts.CreateSession{ProjectID: project.ID, Name: "Parent"}); err != nil {
+		t.Fatal(err)
+	}
+	before, err := core.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := before.Sessions[0]
+	blockProjectIndex(t, core)
+	err = core.ForkSession(ctx, contracts.ForkSession{Action: contracts.ForkBranch, SessionID: parent.ID, Name: "Copy", Checkout: &contracts.CheckoutPlan{Kind: contracts.CheckoutNew, Base: "main"}})
+	if err == nil {
+		t.Fatal("fork was accepted despite the unavailable index")
+	}
+	repo, err := gitworkspace.Inspect(ctx, repository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(repo.Trees) != 1 || len(repo.Refs) != 1 {
+		t.Fatalf("refused fork left trees %+v and branches %+v", repo.Trees, repo.Refs)
+	}
+	dirs, err := os.ReadDir(filepath.Join(core.storage.Directory(), "sessions"))
+	if err != nil || len(dirs) != 1 || dirs[0].Name() != parent.ID {
+		t.Fatalf("sessions on disk after rollback: %v (%v)", dirs, err)
+	}
+	entries, err := os.ReadDir(filepath.Join(core.storage.Directory(), "worktrees", filepath.Base(repository)))
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("unaccepted checkout on disk: %v, %v", entries, err)
+	}
+	after, err := core.Snapshot(ctx)
+	if err != nil || len(after.Sessions) != 1 || after.Sessions[0].ID != parent.ID || len(after.Projects[0].Worktrees) != len(before.Projects[0].Worktrees) {
+		t.Fatalf("fork survived rollback: %+v, %v", after.Sessions, err)
+	}
+}
+
+func TestWorktreePersistFailureRollsBackOnlyOwnedCheckout(t *testing.T) {
+	repository := temporaryGitRepository(t)
+	core := modelCheckCore(t, model.Chat, "http://unused.invalid")
+	if err := core.CreateProject(context.Background(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
+		t.Fatal(err)
+	}
+	state, _ := core.Snapshot(context.Background())
+	blockProjectIndex(t, core)
 	for retry := 0; retry < 2; retry++ {
 		err := core.SendMessage(context.Background(), contracts.SendMessage{
 			ProjectID: state.Projects[0].ID, ModelID: "checks/unselected", Text: "Inspect",
