@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"gcode/internal/model"
 	"reflect"
 	"slices"
 	"strings"
@@ -39,11 +40,11 @@ func TestTranscriptContinuationJoinsOnlyAdjacentTurn(t *testing.T) {
 
 func TestTranscriptContinuationSumsRoundUsage(t *testing.T) {
 	first := contracts.Message{ID: "one", Role: "assistant", TurnID: "turn",
-		Usage: contracts.Usage{InputTokens: 100, OutputTokens: 20, CachedTokens: 40, Cost: .25, ContextTokens: 100, ContextLimit: 1000}}
+		Usage: contracts.Usage{InputTokens: 100, OutputTokens: 20, CachedTokens: 40, Cost: model.Cost{Amount: .25}, ContextTokens: 100, ContextLimit: 1000}}
 	second := contracts.Message{ID: "two", Role: "assistant", TurnID: "turn",
-		Usage: contracts.Usage{InputTokens: 30, OutputTokens: 10, CachedTokens: 5, Cost: .5, ContextTokens: 30, ContextLimit: 2000}}
+		Usage: contracts.Usage{InputTokens: 30, OutputTokens: 10, CachedTokens: 5, Cost: model.Cost{Amount: .5}, ContextTokens: 30, ContextLimit: 2000}}
 	joined := transcriptEntries([]contracts.Message{first, second})
-	want := contracts.Usage{InputTokens: 130, OutputTokens: 30, CachedTokens: 45, Cost: .75, ContextTokens: 30, ContextLimit: 2000}
+	want := contracts.Usage{InputTokens: 130, OutputTokens: 30, CachedTokens: 45, Cost: model.Cost{Amount: .75}, ContextTokens: 30, ContextLimit: 2000}
 	if len(joined) != 1 || joined[0].Usage != want {
 		t.Fatalf("multi-round usage lost earlier requests or summed context occupancy: %+v", joined)
 	}

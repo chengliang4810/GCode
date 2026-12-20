@@ -59,7 +59,7 @@ func Entries(messages []contracts.Message) []contracts.Message {
 				last.Usage.InputTokens += message.Usage.InputTokens
 				last.Usage.OutputTokens += message.Usage.OutputTokens
 				last.Usage.CachedTokens += message.Usage.CachedTokens
-				last.Usage.Cost += message.Usage.Cost
+				last.Usage.Cost.Add(message.Usage.Cost)
 				last.Usage.ContextTokens = message.Usage.ContextTokens
 				last.Usage.ContextLimit = message.Usage.ContextLimit
 				previousID = message.ID

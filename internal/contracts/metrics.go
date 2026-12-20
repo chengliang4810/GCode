@@ -65,6 +65,7 @@ type ConversationMetricsService interface {
 // unrecorded.
 func (s *ModelRequestTotals) Merge(other ModelRequestTotals) {
 	s.Requests += other.Requests
+	s.Cost.Add(other.Cost)
 	s.UnknownUsage += other.UnknownUsage
 	s.DecodeRequests += other.DecodeRequests
 	s.Input += other.Input

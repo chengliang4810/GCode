@@ -4,7 +4,6 @@ package model
 import (
 	"errors"
 	"fmt"
-	"math"
 	"net/url"
 	"slices"
 	"strings"
@@ -158,9 +157,8 @@ func (p Provider) validateConfiguration() error {
 		if strings.TrimSpace(m.ID) == "" || seen[m.ID] || m.MaxOutput < 0 || m.ContextWindow < 0 {
 			return errors.New("model IDs must be nonempty and unique; token limits cannot be negative")
 		}
-		if m.InputPrice < 0 || m.OutputPrice < 0 || math.IsNaN(m.InputPrice) || math.IsNaN(m.OutputPrice) ||
-			math.IsInf(m.InputPrice, 0) || math.IsInf(m.OutputPrice, 0) {
-			return errors.New("model token prices must be finite and nonnegative")
+		if !validPrice(m.InputPrice) || !validPrice(m.OutputPrice) {
+			return ErrModelPrice
 		}
 		seen[m.ID] = true
 		inputs := map[string]bool{}

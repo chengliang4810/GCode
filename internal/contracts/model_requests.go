@@ -10,6 +10,9 @@ import (
 // transcript folding, compaction and the currently selected provider.
 // TurnID is empty for conversation maintenance such as automatic naming.
 type ModelRequest struct {
+	CreatedAt          time.Time     `json:"createdAt"`
+	ToolCount          int           `json:"toolCount,omitempty"`
+	Cost               model.Cost    `json:"cost"`
 	SessionID          string        `json:"sessionId"`
 	TurnID             string        `json:"turnId,omitempty"`
 	ProviderID         string        `json:"providerId"`
@@ -25,6 +28,7 @@ type ModelRequest struct {
 // ModelRequestTotals only pairs output tokens with their own measured decode
 // duration. Averaging individual TPS values would overweight short requests.
 type ModelRequestTotals struct {
+	Cost               model.Cost    `json:"cost"`
 	Requests           int           `json:"requests"`
 	UnknownUsage       int           `json:"unknownUsage"`
 	DecodeRequests     int           `json:"decodeRequests"`
@@ -45,6 +49,7 @@ type ModelRequestTotals struct {
 
 func (s *ModelRequestTotals) Add(request ModelRequest) {
 	s.Requests++
+	s.Cost.Add(request.Cost)
 	if !request.Usage.Known {
 		s.UnknownUsage++
 	}

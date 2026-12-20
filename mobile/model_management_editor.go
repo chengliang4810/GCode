@@ -319,15 +319,8 @@ func (e *modelSettingsEditor) modelConfiguration() (model.Model, error) {
 		}
 		*field.dest = value
 	}
-	for _, field := range []struct {
-		value string
-		dest  *float64
-	}{{e.inputPrice, &candidate.InputPrice}, {e.outputPrice, &candidate.OutputPrice}} {
-		value, err := strconv.ParseFloat(modelNumericInput(field.value), 64)
-		if err != nil || value < 0 {
-			return model.Model{}, fail("Model prices must be nonnegative numbers.")
-		}
-		*field.dest = value
+	if err := candidate.SetPrices(e.inputPrice, e.outputPrice); err != nil {
+		return model.Model{}, fail("Model prices must be nonnegative numbers.")
 	}
 	return candidate, nil
 }

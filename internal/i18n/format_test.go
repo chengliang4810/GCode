@@ -38,3 +38,17 @@ func TestDurationUsesWholeSecondsThroughDays(t *testing.T) {
 		})
 	}
 }
+
+func TestEstimatedCostDistinguishesPartialAndZero(t *testing.T) {
+	for _, tc := range []struct {
+		amount     float64
+		incomplete bool
+		want       string
+	}{
+		{0, false, "0"}, {0, true, "—"}, {0.5, false, "0.5"}, {123.4, true, "≥123.4"}, {0.00000001, false, "<0.000001"}, {0.00000001, true, ">0"},
+	} {
+		if got := EstimatedCost(tc.amount, tc.incomplete); got != tc.want {
+			t.Fatalf("cost %v: got %q, want %q", tc, got, tc.want)
+		}
+	}
+}

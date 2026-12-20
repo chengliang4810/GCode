@@ -82,3 +82,20 @@ func MessageTime(language string, sent, now time.Time) string {
 	}
 	return Date(language, sent, layout)
 }
+
+func EstimatedCost(amount float64, incomplete bool) string {
+	if incomplete && amount <= 0 {
+		return "—"
+	}
+	if amount > 0 && amount < 0.000001 {
+		if incomplete {
+			return ">0"
+		}
+		return "<0.000001"
+	}
+	value := strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.6f", amount), "0"), ".")
+	if incomplete {
+		return "≥" + value
+	}
+	return value
+}

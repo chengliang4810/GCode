@@ -39,6 +39,7 @@ func (m sessionModel) recordAttempt(result model.Result) error {
 	}
 	m.core.state.ModelRequests = append(m.core.state.ModelRequests, contracts.ModelRequest{
 		SessionID: m.sessionID, TurnID: m.run.ID,
+		CreatedAt: time.Now(), ToolCount: len(result.Message.Calls), Cost: m.target.model.Estimate(result.Usage),
 		ProviderID: m.target.provider.ID, ProviderName: m.target.provider.Name, ModelID: m.target.model.ID,
 		Usage: result.Usage, DecodeDuration: result.DecodeDuration,
 		RequestDuration:   result.RequestDuration,

@@ -273,12 +273,12 @@ type Attachment struct {
 	Status        string `json:"status"`
 }
 type Usage struct {
-	InputTokens   int     `json:"inputTokens"`
-	OutputTokens  int     `json:"outputTokens"`
-	CachedTokens  int     `json:"cachedTokens"`
-	ContextTokens int     `json:"contextTokens"`
-	ContextLimit  int     `json:"contextLimit"`
-	Cost          float64 `json:"cost"`
+	InputTokens   int        `json:"inputTokens"`
+	OutputTokens  int        `json:"outputTokens"`
+	CachedTokens  int        `json:"cachedTokens"`
+	ContextTokens int        `json:"contextTokens"`
+	ContextLimit  int        `json:"contextLimit"`
+	Cost          model.Cost `json:"cost"`
 }
 
 // Run status values. Stopping is transient: it only exists between an accepted

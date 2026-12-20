@@ -66,6 +66,8 @@ func (a *App) modelMetadataFields() {
 		inputField("id", "Model ID", &draft.model.ID, a.lookupModelMetadata)
 		inputField("context", "Context window", &draft.context, a.cancelModelMetadataLookup)
 		inputField("output", "Maximum output Token", &draft.output, a.cancelModelMetadataLookup)
+		inputField("input-price", "Input price per million tokens", &draft.inputPrice, a.cancelModelMetadataLookup)
+		inputField("output-price", "Output price per million tokens", &draft.outputPrice, a.cancelModelMetadataLookup)
 		a.modelMetadataField("Input types", func() {
 			ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8)).Children(func() {
 				for _, item := range []struct{ id, label string }{

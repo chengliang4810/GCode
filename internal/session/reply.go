@@ -54,7 +54,7 @@ func (r *Reply) Append(message *contracts.Message, delta agent.MessageDelta, pub
 
 func FinishReply(message *contracts.Message, usage model.Usage, m model.Model, current contracts.ContextUsage) contracts.ContextUsage {
 	message.FinishThinking(time.Now())
-	message.Usage = contracts.Usage{InputTokens: usage.Input, OutputTokens: usage.Output, CachedTokens: usage.Cached, ContextTokens: usage.Input, ContextLimit: m.ContextWindow, Cost: (float64(usage.Input)*m.InputPrice + float64(usage.Output)*m.OutputPrice) / 1_000_000}
+	message.Usage = contracts.Usage{InputTokens: usage.Input, OutputTokens: usage.Output, CachedTokens: usage.Cached, ContextTokens: usage.Input, ContextLimit: m.ContextWindow, Cost: m.Estimate(usage)}
 	reported := usage.Known || usage.Input > 0
 	if !reported && current.Tokens != nil {
 		return current

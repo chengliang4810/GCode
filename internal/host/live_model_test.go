@@ -439,7 +439,7 @@ func TestLiveModelChangesApplyAtUserInputBoundaries(t *testing.T) {
 				case "provider-config":
 					wantWindow, wantCost = 300000, float64(15)/1_000_000
 				}
-				if replies[0].Usage.ContextLimit != 1000000 || replies[boundary].Usage.ContextLimit != wantWindow || replies[boundary].Usage.Cost != wantCost {
+				if replies[0].Usage.ContextLimit != 1000000 || replies[boundary].Usage.ContextLimit != wantWindow || replies[boundary].Usage.Cost.Amount != wantCost {
 					t.Fatalf("reply retained stale limits/prices: %+v", replies)
 				}
 			})

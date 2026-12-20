@@ -231,6 +231,7 @@ func (a *App) metricsUsageFields(scope string, t contracts.ModelRequestTotals) {
 	tokens("cached", "Cache read", t.CacheReadTokens, t.CacheRequests == 0)
 	tokens("output", "Output Token", t.Output, t.UnknownUsage > 0 || t.Unrecorded)
 	field("cache-hit", "Cache hit rate", metricCache(t))
+	field("cost", "Estimated cost", i18n.EstimatedCost(t.Cost.Amount, t.Cost.Incomplete || t.Unrecorded || t.UnknownUsage > 0))
 }
 
 func (a *App) metricsTimePanel(scope string, stats contracts.ExecutionMetrics) {

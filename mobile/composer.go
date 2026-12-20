@@ -18,13 +18,14 @@ type composerMetadata struct {
 	canPickModel  bool
 	missingModel  bool
 	usage         contracts.ContextUsage
+	totals        contracts.ModelRequestTotals
 }
 
 func (l *link) composerMetadata(sessionID string) composerMetadata {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	state := l.mirror.state
-	info := composerMetadata{usage: state.ContextUsage[sessionID]}
+	info := composerMetadata{usage: state.ContextUsage[sessionID], totals: state.Metrics[sessionID].Total.Totals}
 	for _, session := range state.Sessions {
 		if session.ID == sessionID {
 			models := state.ChoicesFor(session.ProjectID).Models

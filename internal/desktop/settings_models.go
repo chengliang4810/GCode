@@ -766,6 +766,10 @@ func (a *App) saveModelMetadata() {
 		state.errorText = a.t("Token limits must be nonnegative integers")
 		return
 	}
+	if err := draft.model.SetPrices(draft.inputPrice, draft.outputPrice); err != nil {
+		state.errorText = a.t("Model prices must be nonnegative numbers.")
+		return
+	}
 	draft.model.ID = strings.TrimSpace(draft.model.ID)
 	draft.model.ContextWindow, draft.model.MaxOutput = context, output
 	for _, config := range a.state.CustomProviders {

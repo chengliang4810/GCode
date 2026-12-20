@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"gcode/internal/i18n"
 	"strconv"
 	"strings"
 	"time"
@@ -203,12 +204,26 @@ func (a *app) conversationSheetContent(k tokens) {
 	case conversationTree:
 		a.conversationTreeRows(k, session, online)
 	case conversationUsage:
-		usage := a.link.composerMetadata(session.ID).usage
+		meta := a.link.composerMetadata(session.ID)
+		usage := meta.usage
 		if usage.Tokens != nil {
 			cardRow(k, cardRowOptions{Label: a.t("Used tokens"), Value: strconv.FormatUint(*usage.Tokens, 10)})
 		}
 		if usage.HasWindow() {
 			cardRow(k, cardRowOptions{Label: a.t("Context window"), Value: strconv.FormatUint(*usage.Window, 10)})
+		}
+
+		if t := meta.totals; t.Requests > 0 {
+			text := strconv.FormatInt(t.Input+t.Output, 10)
+			if t.UnknownUsage > 0 || t.Unrecorded {
+				if text == "0" {
+					text = "—"
+				} else {
+					text = "≥" + text
+				}
+			}
+			cardRow(k, cardRowOptions{Label: a.t("Total Token"), Value: text})
+			cardRow(k, cardRowOptions{Label: a.t("Estimated cost"), Value: i18n.EstimatedCost(t.Cost.Amount, t.Cost.Incomplete || t.UnknownUsage > 0 || t.Unrecorded)})
 		}
 	case conversationAdd:
 		row("phone-files", "smartphone", "Files on this phone", func() { a.chatPanelOpen.Set(false); a.pickConversationFiles() })

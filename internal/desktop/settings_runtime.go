@@ -35,12 +35,13 @@ type runtimeSettingsState struct {
 }
 
 type runtimeModelDraft struct {
-	lookupCancel    context.CancelFunc
-	key             string
-	model           model.Model
-	context, output string
-	lookup          uint64
-	loading         bool
+	lookupCancel            context.CancelFunc
+	key                     string
+	model                   model.Model
+	context, output         string
+	inputPrice, outputPrice string
+	lookup                  uint64
+	loading                 bool
 }
 
 var configurableReasoningLevels = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}
@@ -51,7 +52,7 @@ func draftRuntimeModel(m model.Model) runtimeModelDraft {
 		m.InputTypes = append([]string{"text"}, m.InputTypes...)
 	}
 	m.ReasoningLevels = append([]string(nil), m.ReasoningLevels...)
-	return runtimeModelDraft{key: rand.Text(), model: m, context: strconv.Itoa(m.ContextWindow), output: strconv.Itoa(m.MaxOutput)}
+	return runtimeModelDraft{key: rand.Text(), model: m, context: strconv.Itoa(m.ContextWindow), output: strconv.Itoa(m.MaxOutput), inputPrice: strconv.FormatFloat(m.InputPrice, 'f', -1, 64), outputPrice: strconv.FormatFloat(m.OutputPrice, 'f', -1, 64)}
 }
 
 func (a *App) dataDirectorySettings() {
