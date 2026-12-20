@@ -165,7 +165,11 @@ func TestDesktopNativePairedDeviceSwitch(t *testing.T) {
 		prompt := "Reply with exactly " + device.reply + " as plain text. Do not use any tools."
 		app.act("input", "setValue", prompt)
 		app.act("send", "press", "")
-		app.await("task and reply on "+device.title, func() error {
+		timeout := stateTimeout
+		if liveProvider.ID != "" {
+			timeout = inferenceTimeout
+		}
+		app.awaitWithin(timeout, "task and reply on "+device.title, func() error {
 			snapshot, err := device.core.Snapshot(t.Context(), device.sessionID)
 			if err != nil {
 				return err

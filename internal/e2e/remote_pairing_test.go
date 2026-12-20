@@ -1,5 +1,3 @@
-//go:build e2e
-
 package e2e
 
 import (
@@ -14,27 +12,16 @@ import (
 	"gcode/internal/relaydial"
 )
 
-// 真实宿主 + 真实桌面 UI + 真实供应商。需要：
-//
-//	GCODE_E2E_REMOTE_URL   桌面要连的宿主地址（例如带证书指纹的 HTTPS 地址）
-//	GCODE_E2E_REMOTE_CODE  宿主为本次测试生成的一次性配对码
-//
-// 断言分两层：界面（真人看得见的）与宿主快照（独立客户端直查，证明这次操作到达宿主）。
-// 只有这样才算"桌面真的连上了真实宿主"，而不是界面自己演了一遍。
 func TestDesktopRemotePairingAndConversation(t *testing.T) {
 	url := strings.TrimSpace(os.Getenv("GCODE_E2E_REMOTE_URL"))
 	code := strings.TrimSpace(os.Getenv("GCODE_E2E_REMOTE_CODE"))
 	if url == "" || code == "" {
 		t.Skip("GCODE_E2E_REMOTE_URL and GCODE_E2E_REMOTE_CODE are required for the live desktop run")
 	}
-	// 断言分三层：宿主出现**新的会话 id**（id 集合差，不受别处新增干扰）→ 该会话的
-	// assistant 正文非空（真实供应商回复真的落盘）→ 界面上出现回复气泡。
-	// 三层都满足才算"桌面真的连上了真实宿主并完成了一轮对话"。缺环境变量时上面的
-	// t.Skip 会让它在没有真实宿主的地方自动跳过。
+
 	binary, artifacts := testPaths(t)
 	data := filepath.Join(artifacts, "profile")
 
-	// 一、真人配对：设置 → 设备 → 配对这台设备 → 填地址/配对码/设备名 → 提交。
 	app := startAppReady(t, binary, artifacts, "pair", data, "connection-pair",
 		"--route", "settings/Devices", "--language", "en", "--appearance", "light", "--width", "1180", "--height", "860")
 	app.act("connection-pair", "press", "")
@@ -89,37 +76,23 @@ func TestDesktopRemotePairingAndConversation(t *testing.T) {
 		beforeSet[session.ID] = true
 	}
 
-	// 二、重启后连接生效，真人新建一次对话、选模型、说一句话。
 	app = startAppReady(t, binary, artifacts, "conversation", data, "sidebar-new-conversation",
 		"--route", "chat", "--language", "en", "--appearance", "light", "--width", "1180", "--height", "860")
 	app.act("sidebar-new-conversation", "press", "")
 	app.waitKey("input")
-	// 远程宿主上桌面不会自动挑模型，真人必须自己选一次。
+
 	app.act("model-trigger", "press", "")
-	providerKey := ""
-	app.await("模型选择器列出宿主上的 provider", func() error {
-		tree, err := app.client.tree()
-		if err != nil {
-			return err
-		}
-		for _, node := range tree.Nodes {
-			if strings.HasPrefix(string(node.Key), `"model-provider:`) {
-				providerKey = strings.Trim(string(node.Key), `"`)
-				return nil
-			}
-		}
-		return fmt.Errorf("选择器里没有宿主 provider")
-	})
-	app.act(providerKey, "press", "")
+	if len(before.Models) == 0 {
+		t.Fatal("the paired host has no configured models")
+	}
+	choice := before.Models[0]
+	app.act("model-provider:"+choice.ProviderID, "press", "")
+	app.act("model-choice:"+choice.ID, "press", "")
 	const prompt = "只回复两个字：收到"
 	app.act("input", "setValue", prompt)
 	app.act("send", "press", "")
 	app.capture("sent")
 
-	// 三层证据，缺一个都不算通过：
-	//   1) 宿主出现**新的会话 id**（用 id 集合差，不用条数——条数会被别处新增干扰）；
-	//   2) 这个新会话的 assistant 正文变长（真实供应商回复真的落盘）；
-	//   3) 界面上能看到回复。
 	var newSessionID string
 	app.await("宿主出现这次新建的会话", func() error {
 		now, err := host.Snapshot(t.Context())
@@ -134,7 +107,7 @@ func TestDesktopRemotePairingAndConversation(t *testing.T) {
 		}
 		return fmt.Errorf("宿主没有出现新会话（之前 %d 条）", len(before.Sessions))
 	})
-	app.await("新会话拿到真实 assistant 正文", func() error {
+	app.awaitWithin(inferenceTimeout, "宿主保存模型回复", func() error {
 		if newSessionID == "" {
 			return fmt.Errorf("还没有确定新会话")
 		}

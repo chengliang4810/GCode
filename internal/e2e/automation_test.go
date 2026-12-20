@@ -21,6 +21,7 @@ import (
 )
 
 const stateTimeout = 20 * time.Second
+const inferenceTimeout = 2 * time.Minute
 
 type automationClient struct {
 	socket string
@@ -274,7 +275,11 @@ func withoutEnv(env []string, name string) []string {
 
 func (app *nativeApp) await(description string, condition func() error) {
 	app.t.Helper()
-	deadline := time.Now().Add(stateTimeout)
+	app.awaitWithin(stateTimeout, description, condition)
+}
+func (app *nativeApp) awaitWithin(timeout time.Duration, description string, condition func() error) {
+	app.t.Helper()
+	deadline := time.Now().Add(timeout)
 	var last error
 	for {
 		select {
