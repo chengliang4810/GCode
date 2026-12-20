@@ -729,7 +729,7 @@ func (l *link) read(ctx context.Context, events <-chan contracts.Event, version 
 						l.rememberHistoryLocked(sessionID)
 					}
 				}
-				refreshMetrics := err == nil && event.Kind == contracts.EventRunFinished && len(l.scope) == 1 && event.SessionID == l.scope[0]
+				refreshMetrics := err == nil && event.SettlesConversationUsage() && len(l.scope) == 1 && event.SessionID == l.scope[0]
 				l.settleCreateLocked()
 				deliver := l.runNotices
 				var notices []runNotice

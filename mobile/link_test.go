@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"gcode/internal/testenv/relaytest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,8 +14,8 @@ import (
 	"gcode/internal/contracts"
 	gcodehost "gcode/internal/host"
 	"gcode/internal/model"
-	"gcode/internal/remote"
 	"gcode/internal/storage"
+	"gcode/internal/testenv"
 )
 
 // recordingHost wraps the host's handler and records the event-stream scope the
@@ -43,38 +42,18 @@ func (h *recordingHost) scopes() []string {
 	return append([]string(nil), h.streams...)
 }
 
+func recordPhoneStreams(t *testing.T) (*link, *recordingHost) {
+	t.Helper()
+	recorded := &recordingHost{}
+	address, store := preparePhoneRelay(t, func(next http.Handler) http.Handler {
+		recorded.next = next
+		return recorded
+	})
+	return connectTestPhone(t, address, store), recorded
+}
+
 func TestOpeningAConversationPointsTheSubscriptionAtIt(t *testing.T) {
-	fixture := relaytest.New(t)
-	certificate, _ := relaytest.Certificate(t, "127.0.0.1")
-
-	core := openMobileHost(t)
-	prepareMobileHost(t, core, "Relay first", "Relay second")
-	handler, err := remote.Server{
-		Core:    core,
-		Devices: fixture.Devices,
-		Meta:    remote.HostMeta{ID: fixture.Identity.ID, Name: "Mobile test host"},
-		BootID:  "test-boot",
-	}.Handler()
-	if err != nil {
-		t.Fatal(err)
-	}
-	recorded := &recordingHost{next: handler}
-	fixture.Serve(t, recorded, certificate, nil)
-
-	store := &phoneStore{dir: t.TempDir()}
-
-	address := fixture.Address(t, certificate)
-	if err := store.saveBinding(credentials{Host: address, Token: fixture.Token, Name: "phone"}, "", ""); err != nil {
-		t.Fatal(err)
-	}
-
-	link := newLink()
-	defer link.stop()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if err := link.connect(ctx, store, address, "", "GCode test phone", ""); err != nil {
-		t.Fatalf("connect through the relay: %v", err)
-	}
+	link, recorded := recordPhoneStreams(t)
 	rows := link.sessions()
 	if len(rows) == 0 {
 		t.Fatal("the host sent no conversations")
@@ -125,35 +104,10 @@ func TestOpeningAConversationPointsTheSubscriptionAtIt(t *testing.T) {
 
 // 正文帧也只发给 scope 里点了名的订阅者：这是“回复能流到手机上”的机制本身。
 func TestConversationSubscriptionCarriesItsBodies(t *testing.T) {
-	fixture := relaytest.New(t)
-	certificate, _ := relaytest.Certificate(t, "127.0.0.1")
-
 	core := openMobileHost(t)
 	prepareMobileHost(t, core, "Relay first", "Relay second")
-	handler, err := remote.Server{
-		Core:    core,
-		Devices: fixture.Devices,
-		Meta:    remote.HostMeta{ID: fixture.Identity.ID, Name: "Mobile test host"},
-		BootID:  "test-boot",
-	}.Handler()
-	if err != nil {
-		t.Fatal(err)
-	}
-	fixture.Serve(t, handler, certificate, nil)
-
-	store := &phoneStore{dir: t.TempDir()}
-
-	address := fixture.Address(t, certificate)
-	if err := store.saveBinding(credentials{Host: address, Token: fixture.Token, Name: "phone"}, "", ""); err != nil {
-		t.Fatal(err)
-	}
-	link := newLink()
-	defer link.stop()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if err := link.connect(ctx, store, address, "", "GCode test phone", ""); err != nil {
-		t.Fatalf("connect through the relay: %v", err)
-	}
+	address, store := servePhoneRelay(t, core, nil)
+	link := connectTestPhone(t, address, store)
 	rows := link.sessions()
 	if len(rows) == 0 {
 		t.Fatal("the host sent no conversations")
@@ -195,37 +149,7 @@ func TestConversationSubscriptionCarriesItsBodies(t *testing.T) {
 // （internal/host/session_views.go 的 evictSessionLocked）。重新 open 才让宿主
 // 重新加载并带上正文。
 func TestReopeningAfterAReconnectResubscribesToTheOpenConversation(t *testing.T) {
-	fixture := relaytest.New(t)
-	certificate, _ := relaytest.Certificate(t, "127.0.0.1")
-
-	core := openMobileHost(t)
-	prepareMobileHost(t, core, "Relay first", "Relay second")
-	handler, err := remote.Server{
-		Core:    core,
-		Devices: fixture.Devices,
-		Meta:    remote.HostMeta{ID: fixture.Identity.ID, Name: "Mobile test host"},
-		BootID:  "test-boot",
-	}.Handler()
-	if err != nil {
-		t.Fatal(err)
-	}
-	recorded := &recordingHost{next: handler}
-	fixture.Serve(t, recorded, certificate, nil)
-
-	store := &phoneStore{dir: t.TempDir()}
-
-	address := fixture.Address(t, certificate)
-	if err := store.saveBinding(credentials{Host: address, Token: fixture.Token, Name: "phone"}, "", ""); err != nil {
-		t.Fatal(err)
-	}
-
-	link := newLink()
-	defer link.stop()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if err := link.connect(ctx, store, address, "", "GCode test phone", ""); err != nil {
-		t.Fatalf("connect through the relay: %v", err)
-	}
+	link, recorded := recordPhoneStreams(t)
 	rows := link.sessions()
 	if len(rows) == 0 {
 		t.Fatal("the host sent no conversations")
@@ -361,4 +285,45 @@ func openMobileHost(t *testing.T) *gcodehost.Host {
 		}
 	})
 	return core
+}
+
+func TestOpenConversationAddsDelayedTitleUsage(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	core := openMobileHost(t)
+	endpoint, release := testenv.DelayedTitle(t)
+	provider := model.Provider{ID: "phone", Name: "Phone", Protocol: model.Chat, BaseURL: endpoint, Models: []model.Model{{ID: "assistant"}}}
+	if err := core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
+		t.Fatal(err)
+	}
+	address, store := servePhoneRelay(t, core, nil)
+	phone := connectTestPhone(t, address, store)
+	if err := core.SendMessage(ctx, contracts.SendMessage{Text: "Check title accounting", ModelID: "phone/assistant"}); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := core.Snapshot(ctx)
+	if err != nil || len(snap.Sessions) != 1 {
+		t.Fatalf("sessions: %d (%v)", len(snap.Sessions), err)
+	}
+	id := snap.Sessions[0].ID
+	if err := phone.watch(id); err != nil {
+		t.Fatal(err)
+	}
+	check := func(input, output int64) {
+		t.Helper()
+		for {
+			totals := phone.composerMetadata(id).totals
+			if totals.Input == input && totals.Output == output {
+				return
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatalf("conversation totals %d/%d, want %d/%d", totals.Input, totals.Output, input, output)
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+	}
+	check(100, 20)
+	release()
+	check(110, 22)
 }

@@ -73,3 +73,8 @@ func (event Event) Replaces(domain Domain) bool {
 	}
 	return event.Snapshot != nil
 }
+
+func (event Event) SettlesConversationUsage() bool {
+	// 后台命名独立于对话轮次，不会触发 run.finished。
+	return event.Kind == EventRunFinished || event.Kind == EventModelRequestRecorded && event.RunID == ""
+}

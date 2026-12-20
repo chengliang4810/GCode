@@ -20,6 +20,7 @@ import (
 	"gcode/internal/i18n"
 	"gcode/internal/model"
 	"gcode/internal/storage"
+	"gcode/internal/testenv"
 )
 
 // Seven real model rounds and six real local file reads; only the provider
@@ -551,4 +552,49 @@ func TestDesktopLocalConversationMetricsVisibility(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDesktopLocalDelayedTitleMetrics(t *testing.T) {
+	binary, artifacts := testPaths(t)
+	data := filepath.Join(artifacts, "data")
+	core := openProfile(t, data)
+	endpoint, release := testenv.DelayedTitle(t)
+	configureChat(t, core, endpoint)
+	settings := executionSettings(t, core)
+	settings.General.ThreadNamingModel = "current-model"
+	execute(t, core, contracts.UpdateSettings{Settings: &settings})
+	closeProfile(t, core)
+	app := startAppReady(t, binary, artifacts, "late-title", data, "back-to-conversations", "--local", "--language", "en")
+	app.act("back-to-conversations", "press", "")
+	submitInput(t, app, "Check title accounting", "Send message")
+	check := func(total string) {
+		app.await("active conversation shows "+total, func() error {
+			tree, err := app.client.tree()
+			if err != nil {
+				return err
+			}
+			var summary, reply string
+			for _, node := range tree.Nodes {
+				var key string
+				if json.Unmarshal(node.Key, &key) != nil || !strings.HasSuffix(key, ":usage") {
+					continue
+				}
+				if strings.HasPrefix(key, "conversation-metrics:") {
+					summary = node.Label
+				}
+				if strings.HasPrefix(key, "reply-metrics:") {
+					reply = node.Label
+				}
+			}
+			if !strings.Contains(summary, total) || !strings.Contains(reply, "120 Token") {
+				return fmt.Errorf("conversation %q, reply %q", summary, reply)
+			}
+			return nil
+		})
+	}
+	check("120 Token")
+	release()
+	check("132 Token")
+	app.captureAfterIdle("title-usage")
+	app.stop()
 }

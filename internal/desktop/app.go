@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
-	"gcode/internal/applog"
 	"maps"
 	"reflect"
 	"runtime"
@@ -14,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"gcode/internal/applog"
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/i18n"
@@ -22,6 +22,7 @@ import (
 	"gcode/internal/streamtext"
 	"gcode/internal/workbench"
 	"gcode/internal/worklayout"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -910,7 +911,7 @@ func (a *App) applyEvent(event contracts.Event) {
 			a.updateLeafWorkspaces(s)
 		}
 	}
-	if event.Kind == contracts.EventRunFinished {
+	if event.SettlesConversationUsage() {
 		a.refreshSettledConversationMetrics(event)
 	}
 	a.reconcileLocalSends()

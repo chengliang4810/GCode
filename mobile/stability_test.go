@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"gcode/internal/testenv/relaytest"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -11,8 +10,10 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	gcodehost "gcode/internal/host"
 	"gcode/internal/i18n"
 	"gcode/internal/remote"
+	"gcode/internal/testenv/relaytest"
 )
 
 // phoneOnRelay is a phone already connected to a host behind a relay, built the
@@ -21,6 +22,11 @@ import (
 func phoneOnRelay(t *testing.T) *link {
 	t.Helper()
 	address, store := preparePhoneRelay(t, nil)
+	return connectTestPhone(t, address, store)
+}
+
+func connectTestPhone(t *testing.T, address string, store *phoneStore) *link {
+	t.Helper()
 	phone := newLink()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
@@ -34,11 +40,16 @@ func phoneOnRelay(t *testing.T) *link {
 
 func preparePhoneRelay(t *testing.T, wrap func(http.Handler) http.Handler) (string, *phoneStore) {
 	t.Helper()
+	core := openMobileHost(t)
+	prepareMobileHost(t, core, "Relay first", "Relay second")
+	return servePhoneRelay(t, core, wrap)
+}
+
+func servePhoneRelay(t *testing.T, core *gcodehost.Host, wrap func(http.Handler) http.Handler) (string, *phoneStore) {
+	t.Helper()
 	fixture := relaytest.New(t)
 	certificate, _ := relaytest.Certificate(t, "127.0.0.1")
 
-	core := openMobileHost(t)
-	prepareMobileHost(t, core, "Relay first", "Relay second")
 	handler, err := remote.Server{
 		Core:    core,
 		Devices: fixture.Devices,
