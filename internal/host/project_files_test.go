@@ -36,6 +36,13 @@ func waitForProjectFiles(t *testing.T, core *Host, sessionIDs ...string) contrac
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
+		core.mu.Lock()
+		pending := len(core.projectScans) > 0
+		core.mu.Unlock()
+		if pending {
+			time.Sleep(time.Millisecond)
+			continue
+		}
 		state, err := core.Snapshot(t.Context(), sessionIDs...)
 		if err != nil {
 			t.Fatal(err)

@@ -102,6 +102,7 @@ func TestRealProtocolToolLoopAndPersistentHistory(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			defer core.Close()
 			ctx := context.Background()
 			config := model.Provider{ID: "custom", Name: "My provider", Protocol: protocol, BaseURL: fixture.URL, APIKey: "fixture-only-secret", Models: []model.Model{{ID: "model"}}}
 			if err := core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
