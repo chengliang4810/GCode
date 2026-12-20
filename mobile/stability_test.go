@@ -104,7 +104,7 @@ func TestPhoneWaitsForTheFirstSnapshotThroughRelay(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	if phase, _, _ := phone.state(); phase != phaseConnecting {
+	if phase, _ := phone.state(); phase != phaseConnecting {
 		t.Fatalf("phase before a complete snapshot = %v, want connecting", phase)
 	}
 	close(release)
@@ -165,7 +165,7 @@ func TestSwitchingBetweenConversationsRepeatedlyKeepsBothTranscripts(t *testing.
 	if len(phone.transcript(first)) == 0 || len(phone.transcript(second)) == 0 {
 		t.Fatal("going back to the list cleared a conversation")
 	}
-	if phase, problem, _ := phone.state(); phase != phaseLive || problem != nil {
+	if phase, problem := phone.state(); phase != phaseLive || problem != nil {
 		t.Fatalf("after switching: phase %v, problem %v", phase, problem)
 	}
 }
@@ -203,7 +203,7 @@ func TestDisconnectEndsTheStreamAndKeepsTheList(t *testing.T) {
 
 	phone.stop()
 
-	phase, problem, _ := phone.state()
+	phase, problem := phone.state()
 	if phase != phaseIdle {
 		t.Fatalf("phase after stop = %v, want idle", phase)
 	}
@@ -215,7 +215,7 @@ func TestDisconnectEndsTheStreamAndKeepsTheList(t *testing.T) {
 	}
 	// 断开之后不再有帧进入：再一次 stop 也只应是无操作，不 panic、不重复关闭。
 	phone.stop()
-	if phase, _, _ := phone.state(); phase != phaseIdle {
+	if phase, _ := phone.state(); phase != phaseIdle {
 		t.Fatalf("a second stop changed the phase to %v", phase)
 	}
 }

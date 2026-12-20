@@ -5,12 +5,15 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"testing"
+
+	"gcode/internal/testenv"
 )
 
 // The gate protects the boundary between settings page layout and shared
@@ -83,7 +86,8 @@ type settingsControlOrigin struct {
 type settingsControlInspector struct {
 	uiPackages        map[string]bool
 	designPackages    map[string]bool
-	bindings          map[*ast.Object]settingsControlOrigin
+	vars              testenv.Variables
+	bindings          map[*types.Var]settingsControlOrigin
 	sharedButtonsOnly bool
 }
 
@@ -106,14 +110,15 @@ func inspectSettingsControls(filename string, source []byte) ([]settingsControlV
 
 func inspectSettingsControlsScope(filename string, source []byte, sharedButtonsOnly bool) ([]settingsControlViolation, error) {
 	files := token.NewFileSet()
-	file, err := parser.ParseFile(files, filename, source, 0)
+	file, err := parser.ParseFile(files, filename, source, parser.SkipObjectResolution)
 	if err != nil {
 		return nil, err
 	}
 	inspector := settingsControlInspector{
 		uiPackages:        map[string]bool{},
 		designPackages:    map[string]bool{},
-		bindings:          map[*ast.Object]settingsControlOrigin{},
+		vars:              testenv.LocalVariables(files, file),
+		bindings:          map[*types.Var]settingsControlOrigin{},
 		sharedButtonsOnly: sharedButtonsOnly,
 	}
 	violations := []settingsControlViolation{}
@@ -258,7 +263,7 @@ func (inspector *settingsControlInspector) isDesignSystemSelectItem(expression a
 		return false
 	}
 	name, ok := selector.X.(*ast.Ident)
-	return ok && name.Obj == nil && inspector.designPackages[name.Name]
+	return ok && inspector.vars[name] == nil && inspector.designPackages[name.Name]
 }
 
 func (inspector *settingsControlInspector) bind(left, right ast.Expr) bool {
@@ -266,11 +271,12 @@ func (inspector *settingsControlInspector) bind(left, right ast.Expr) bool {
 }
 
 func (inspector *settingsControlInspector) bindOrigin(left ast.Expr, after settingsControlOrigin) bool {
-	name, ok := left.(*ast.Ident)
-	if !ok || name.Obj == nil {
+	ident, _ := left.(*ast.Ident)
+	v := inspector.vars[ident]
+	if v == nil {
 		return false
 	}
-	before := inspector.bindings[name.Obj]
+	before := inspector.bindings[v]
 	if before.control && after.control {
 		after.textArea = after.textArea && before.textArea
 		after.popup = after.popup && before.popup
@@ -287,7 +293,7 @@ func (inspector *settingsControlInspector) bindOrigin(left ast.Expr, after setti
 	if after == before {
 		return false
 	}
-	inspector.bindings[name.Obj] = after
+	inspector.bindings[v] = after
 	return true
 }
 
@@ -300,18 +306,18 @@ func (inspector *settingsControlInspector) origin(expression ast.Expr) settingsC
 	case *ast.IndexListExpr:
 		return inspector.origin(expression.X)
 	case *ast.Ident:
-		if expression.Obj != nil {
-			return inspector.bindings[expression.Obj]
+		if v := inspector.vars[expression]; v != nil {
+			return inspector.bindings[v]
 		}
 		return inspector.sharedOrigin(expression.Name)
 	case *ast.SelectorExpr:
-		if namespace, ok := expression.X.(*ast.Ident); ok && namespace.Obj == nil && inspector.designPackages[namespace.Name] {
+		if namespace, ok := expression.X.(*ast.Ident); ok && inspector.vars[namespace] == nil && inspector.designPackages[namespace.Name] {
 			if designSystemControls[expression.Sel.Name] {
 				return settingsControlOrigin{control: true, textArea: expression.Sel.Name == "TextArea" || expression.Sel.Name == "ComposerTextArea" || expression.Sel.Name == "TextAreaSignal" || expression.Sel.Name == "ComposerTextAreaSignal", popup: expression.Sel.Name == "SelectPopup", selection: expression.Sel.Name == "Select" || expression.Sel.Name == "SelectSignal"}
 			}
 		}
 		if namespace, ok := expression.X.(*ast.Ident); ok &&
-			namespace.Obj == nil && inspector.uiPackages[namespace.Name] {
+			inspector.vars[namespace] == nil && inspector.uiPackages[namespace.Name] {
 			if inspector.sharedButtonsOnly && expression.Sel.Name != "Button" && expression.Sel.Name != "PrimaryButton" && expression.Sel.Name != "TextInput" && expression.Sel.Name != "TextArea" && expression.Sel.Name != "Checkbox" && expression.Sel.Name != "Switch" && expression.Sel.Name != "Radio" && expression.Sel.Name != "MenuButton" && expression.Sel.Name != "SelectBase" && expression.Sel.Name != "Slider" && expression.Sel.Name != "StepSlider" && expression.Sel.Name != "Toggle" {
 				return settingsControlOrigin{}
 			}
@@ -363,7 +369,7 @@ func sharedButtonConstructor(name string) bool {
 	case "textButton", "compactTextButton", "iconButton", "inlineIconButton",
 		"chipDismissButton", "attachmentDismissButton", "disclosureIconButton",
 		"windowCloseButton", "updateIconButton", "usageIconButton",
-		"primaryButton", "secondaryButton", "dangerButton", "buttonWithIcon", "controlScopeChoice", "controlSwitch":
+		"primaryButton", "secondaryButton", "dangerButton", "buttonWithIcon", "controlSwitch":
 		return true
 	}
 	return false
@@ -700,7 +706,7 @@ func TestSettingsControlsDesignSystemConstructorsAreRegistered(t *testing.T) {
 		if strings.HasSuffix(filename, "_test.go") {
 			continue
 		}
-		file, err := parser.ParseFile(token.NewFileSet(), filename, nil, 0)
+		file, err := parser.ParseFile(token.NewFileSet(), filename, nil, parser.SkipObjectResolution)
 		if err != nil {
 			t.Fatal(err)
 		}

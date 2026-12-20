@@ -317,13 +317,11 @@ func TestLiveModelChangesApplyAtUserInputBoundaries(t *testing.T) {
 						goalResponse(w, protocol, "", &model.Call{ID: "live-write", Name: "write", Arguments: `{"path":"live.txt","content":"preserved"}`}, true)
 						return
 					}
-					responseProtocol := protocol
+					responseProtocol := model.Chat
 					if r.URL.Path == "/v1/responses" {
 						responseProtocol = model.Responses
 					} else if r.URL.Path == "/v1/messages" {
 						responseProtocol = model.Messages
-					} else {
-						responseProtocol = model.Chat
 					}
 					goalResponse(w, responseProtocol, "Done.", nil, true)
 				}))

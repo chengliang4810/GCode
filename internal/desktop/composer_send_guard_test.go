@@ -198,11 +198,9 @@ func TestSendGuardModEnterSendsOnThisPlatform(t *testing.T) {
 	}
 	tt.Type("Ship the guard")
 	// The modifier of the other platform must not send here.
-	foreign := ui.Ctrl
+	foreign := ui.Super
 	if runtime.GOOS == "darwin" {
 		foreign = ui.Ctrl
-	} else {
-		foreign = ui.Super
 	}
 	tt.Key(foreign, ui.KeyEnter)
 	tt.Frame()

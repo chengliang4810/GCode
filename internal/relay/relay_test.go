@@ -21,8 +21,6 @@ import (
 	"gcode/internal/remote"
 )
 
-const testHostID = "relaytest"
-
 // fixture is one relay process wired to a real device table: the bootstrap
 // device is the host (admin), a second code issues the client (control).
 type fixture struct {
@@ -453,21 +451,6 @@ type discardAddr string
 
 func (a discardAddr) Network() string { return "discard" }
 func (a discardAddr) String() string  { return string(a) }
-
-// closeCode reads the code out of the close frame the peer wrote. No write loop
-// runs in these tests, so the buffer holds exactly one frame.
-func (c *captureConn) closeCode(t *testing.T) int {
-	t.Helper()
-	data := c.snapshot()
-	if len(data) < 4 || data[0] != 0x88 {
-		t.Fatalf("expected a close frame, got %d bytes: % x", len(data), data)
-	}
-	size := int(data[1] & 0x7f)
-	if size < 2 || size >= 126 {
-		t.Fatalf("unexpected close payload length %d", size)
-	}
-	return int(binary.BigEndian.Uint16(data[2:4]))
-}
 
 func TestPeerQueueAbsorbsBurstOfSmallTunnelFrames(t *testing.T) {
 	hub := NewHub(Limits{})

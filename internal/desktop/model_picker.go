@@ -854,14 +854,6 @@ func (a *composerController) modelSearchInput() {
 	})
 }
 
-func modelSelectionColor(palette design.Tokens) s.Color {
-	alpha := float32(.06)
-	if palette.Dark {
-		alpha = .11
-	}
-	return design.Wash(palette.Dark, alpha).Over(palette.Dialog)
-}
-
 type modelRow struct {
 	model    contracts.Model
 	provider contracts.Provider

@@ -15,26 +15,6 @@ type settingsRemovalState struct {
 	remove func()
 }
 
-func (a *App) settingsDialog(key, title string, open *bool, width float32, draw func()) {
-	a.settingsDialogWithFooter(key, title, open, width, draw, nil)
-}
-
-func (a *App) settingsDialogWithFooter(key, title string, open *bool, width float32, draw, footer func()) {
-	a.drawSettingsDialog(key, title, open, width, false, "", draw, footer)
-}
-
-func (a *App) drawSettingsDialog(key, title string, open *bool, width float32, busy bool, errorText string, draw, footer func()) {
-	visible := ui.NewSignal(*open)
-	ui.Watch(visible.Get, func(shown, _ bool) {
-		if !shown && busy {
-			visible.Set(true)
-			return
-		}
-		*open = shown
-	})
-	a.drawSettingsDialogSignal(key, title, visible, width, busy, errorText, draw, footer)
-}
-
 func (a *App) drawSettingsDialogSignal(key, title string, visible *ui.Signal[bool], width float32, busy bool, errorText string, draw, footer func()) {
 	a.drawSettingsDialogContent(key, func() string { return tr(title) }, visible, width,
 		func() bool { return busy }, func() string { return errorText }, draw, footer)
@@ -209,11 +189,4 @@ func (a *App) selectSettingsSection(section string) {
 	if a.settingsSection != nil {
 		a.settingsSection.Set(section)
 	}
-}
-
-func (a *App) settingsEditorDialog(key, title string, open *bool, busy bool, width float32, errorText string, draw, footer func()) {
-	actions := func() { ui.Column().Style(s.Width(s.Fill)).Disabled(busy).Children(footer) }
-	a.drawSettingsDialog(key, title, open, width, busy, errorText, func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Disabled(busy).Children(draw)
-	}, actions)
 }

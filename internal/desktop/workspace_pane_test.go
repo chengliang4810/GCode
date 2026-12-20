@@ -275,12 +275,7 @@ func TestPaletteOffersPaneCommands(t *testing.T) {
 	addDesktopSession(t, a, a.projectID, "Additional conversation")
 	commands := func(query string) []paletteRow {
 		a.commands.tab, a.paletteQuery = 2, query
-		rows := a.paletteRows()
-		var keys []string
-		for _, row := range rows {
-			keys = append(keys, row.key)
-		}
-		return rows
+		return a.paletteRows()
 	}
 	has := func(rows []paletteRow, key string) bool {
 		for _, row := range rows {

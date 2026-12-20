@@ -123,8 +123,8 @@ func TestRealProtocolToolLoopAndPersistentHistory(t *testing.T) {
 				t.Fatalf("conversation was not created: %+v, %v", summary.Sessions, err)
 			}
 			sid := summary.Sessions[0].ID
-			state := waitIdle(t, core, sid)
-			state = waitForProjectFiles(t, core, sid)
+			waitIdle(t, core, sid)
+			state := waitForProjectFiles(t, core, sid)
 			if calls.Load() != 2 || len(state.Sessions) != 1 || state.Sessions[0].LastOutcome != "completed" {
 				t.Fatalf("unfinished run: %+v", state.Runs)
 			}

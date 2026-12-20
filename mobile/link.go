@@ -77,7 +77,6 @@ type link struct {
 	problem error
 	host    string
 	mirror  *mirror
-	frames  int
 	// createWait correlates a draft's first send with the host run it starts.
 	createWait *createWait
 	// changed is called after every frame that changed the projection, from the
@@ -109,11 +108,10 @@ func (l *link) onChanged(fn func()) {
 	l.mu.Unlock()
 }
 
-// phaseOf reports the connection state and the last problem, for the screen.
-func (l *link) state() (linkPhase, error, int) {
+func (l *link) state() (linkPhase, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.phase, l.problem, l.frames
+	return l.phase, l.problem
 }
 
 // connected reports whether this phone currently has a live subscription.
@@ -462,14 +460,10 @@ func (l *link) subscribe(sessionID string, version uint64, initial context.Conte
 		return fail("The connection ended while the conversation was opening.")
 	}
 	if initial != nil {
-		changed, err := l.mirror.applyScoped(snapshot, scope)
-		if err != nil {
+		if _, err := l.mirror.applyScoped(snapshot, scope); err != nil {
 			l.mu.Unlock()
 			cancel()
 			return err
-		}
-		if changed {
-			l.frames++
 		}
 		l.phase = phaseLive
 	}
@@ -764,9 +758,6 @@ func (l *link) read(ctx context.Context, events <-chan contracts.Event, version 
 					}
 				}
 				refreshMetrics := err == nil && event.Kind == contracts.EventRunFinished && len(l.scope) == 1 && event.SessionID == l.scope[0]
-				if changed {
-					l.frames++
-				}
 				l.settleCreateLocked()
 				deliver := l.runNotices
 				var notices []runNotice

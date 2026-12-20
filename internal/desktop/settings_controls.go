@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"gcode/internal/assets"
 	"gcode/internal/contracts"
@@ -30,14 +28,6 @@ func primaryButton(label string) ui.Element {
 
 func secondaryButton(label string) ui.Element {
 	return designsystem.TextButton(label, designsystem.ButtonSecondary)
-}
-
-func controlScopeChoice(label string, selected bool, active mygostyle.Color) ui.Element {
-	button := designsystem.Button(label, designsystem.ButtonSecondary)
-	if selected {
-		button.Style(mygostyle.Background(active))
-	}
-	return button
 }
 
 func dangerButton(label string) ui.Element {
@@ -405,12 +395,6 @@ func controlMenuButton(label string, build func(*ui.Menu)) ui.Element {
 		ui.Text(label).Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true))
 		icon("alt-arrow-down", 13)
 	})
-}
-
-// Menu search shares the form typography and spacing without an inner border.
-func controlMenuSearch(value *string, label string) ui.Element {
-	text := ui.NewSignal(*value)
-	return controlMenuSearchSignal(text, label).OnChange(func() { *value = text.Peek() }).Element
 }
 
 func controlMenuSearchSignal(text *ui.Signal[string], label string) *ui.TextInputElement {
@@ -796,57 +780,6 @@ func controlResourceAvatar(glyph string) ui.Element {
 	})
 }
 
-func controlResourceCard(title string) ui.Element {
-	s := design.Controls()
-	// TODO(mygo 1.0): .Padding(s.ResourceCardPadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Gap(s.ResourceCardGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Radius(s.ResourceCardRadius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(s.BorderWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	return ui.Column().Role(ui.RoleGroup).Label(title).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Padding(s.ResourceCardPadding), mygostyle.Gap(s.ResourceCardGap), mygostyle.Radius(s.ResourceCardRadius), mygostyle.BorderWidth(s.BorderWidth), mygostyle.BorderColor(mygostyle.Palette.
-		Border), mygostyle.Background(mygostyle.Palette.
-		Surface))
-}
-
-func controlResourceMember(name, role, avatar string) ui.Element {
-	s := design.Controls()
-	// TODO(mygo 1.0): .Padding(s.TilePadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Gap(s.ResourceCardGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Radius(s.TileRadius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	return ui.Row().Role(ui.RoleGroup).Label(name).Style(mygostyle.MinWidth(0), mygostyle.Align(mygostyle.Center), mygostyle.Padding(s.TilePadding), mygostyle.Gap(s.ResourceCardGap), mygostyle.Radius(s.TileRadius), mygostyle.Background(mygostyle.Palette.
-		SurfaceHover)).Children(func() {
-		controlInitialAvatar(name, avatar)
-		ui.Column().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Gap(2)).Children(func() {
-			ui.Text(name).Style(mygostyle.Width(mygostyle.Fill), mygostyle.FontWeight(600))
-			ui.Text(role).Style(mygostyle.Width(mygostyle.Fill), mygostyle.FontSize(design.TextSize(design.TextCaption)), mygostyle.TextColor(mygostyle.Palette.
-				TextMuted))
-		})
-	})
-}
-
-func controlInitialAvatar(name, avatar string) {
-	c := ui.Current()
-	s := design.Controls()
-	size := s.ResourceIconSize
-	// TODO(mygo 1.0): .Size(size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Radius(size / 2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Background(mygostyle.Palette.Accent.Alpha(.18).Over(t.SurfaceHover)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Box().Style(mygostyle.Width(size), mygostyle.Height(size), mygostyle.NoShrink(true), mygostyle.Radius(size/2),
-		mygostyle.Background(func() mygostyle.Color { return mygostyle.Palette.Accent.Alpha(.18).Over(c.Theme().SurfaceHover) }),
-		mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).AccessHidden(true).Children(func() {
-		if avatar != "" {
-			ui.Text(avatar).Style(mygostyle.SingleLine(true), mygostyle.FontSize(design.TextSize(design.TextLarge)))
-			return
-		}
-		initial, _ := utf8.DecodeRuneInString(strings.TrimSpace(name))
-		if initial == utf8.RuneError {
-			icon("bot", s.IconSize)
-			return
-		}
-		ui.Text(string(unicode.ToUpper(initial))).Style(mygostyle.FontSize(design.TextSize(design.TextLarge)), mygostyle.FontWeight(600), mygostyle.TextColor(mygostyle.Palette.
-			Text))
-	})
-}
-
 func controlResourceNameWithTag(name, tag string) {
 	ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Wrap(true), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center)).Children(func() {
 		ui.Text(name).Style(mygostyle.MinWidth(0), mygostyle.FontWeight(500))
@@ -977,11 +910,6 @@ func controlAccentSwatch(label string, palette design.Tokens, selected func() bo
 		})
 	}
 	return b
-}
-
-func controlCodeButton(label, font string) ui.Element {
-	return designsystem.Button(label, designsystem.ButtonPlain).Style(mygostyle.Font(font), mygostyle.FontSize(design.TextSize(design.TextXL))).
-		Children(func() { ui.Text(label).Style(mygostyle.SingleLine(true)) })
 }
 
 // controlSwitch resolves desktop appearance; the shared component owns drawing.

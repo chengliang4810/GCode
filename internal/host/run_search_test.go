@@ -98,8 +98,8 @@ func TestEmbeddedRipgrepThroughThreeProtocols(t *testing.T) {
 			sid := summary.Sessions[0].ID
 			releaseView := pinSessionView(t, core, sid)
 			defer releaseView()
-			after := waitIdle(t, core, sid)
-			after, err = core.Snapshot(ctx, sid)
+			waitIdle(t, core, sid)
+			after, err := core.Snapshot(ctx, sid)
 			if err != nil {
 				t.Fatal(err)
 			}

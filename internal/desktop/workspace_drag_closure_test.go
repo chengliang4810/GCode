@@ -725,19 +725,6 @@ func newColorPixels(before, after *image.RGBA, r ui.Rect, want [3]uint8, tol int
 	return count
 }
 
-// regionHasColor reports whether some pixel inside r carries want within tol.
-func regionHasColor(img *image.RGBA, r ui.Rect, want [3]uint8, tol int) bool {
-	b := img.Bounds()
-	for y := max(b.Min.Y, int(r.Y)-1); y <= min(b.Max.Y-1, int(r.Y+r.H)+1); y++ {
-		for x := max(b.Min.X, int(r.X)-1); x <= min(b.Max.X-1, int(r.X+r.W)+1); x++ {
-			if inUIRect(x, y, r, 1) && nearColor(rgbAt(img, x, y), want, tol) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // previewFixture draws a lone conversation in the given theme, ready for a
 // preview state to be set directly (no drag ghost mixes into the pixels).
 func dropPreviewTester(t *testing.T, mode string) (*App, *ui.Tester, worklayout.PaneID) {

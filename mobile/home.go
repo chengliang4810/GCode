@@ -272,7 +272,7 @@ func (a *app) homeContents(k tokens, markOpen bool) {
 }
 
 func (a *app) homeLinkPhase() linkPhase {
-	phase, _, _ := a.link.state()
+	phase, _ := a.link.state()
 	return phase
 }
 

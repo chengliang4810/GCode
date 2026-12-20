@@ -59,23 +59,6 @@ func providerLogo(logo string, size float32) {
 	modelProviderIcon(size)
 }
 
-func menuChoice(label string, selected bool, action func()) {
-	// A menu row is a popup's inner row, so it keeps the popup's concentric
-	// option radius rather than a page-local corner.
-	// TODO(mygo 1.0): .Radius(design.Controls().OptionRadius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	b := ui.ButtonBase().Style(style.Width(style.Fill), style.Padding(7, 10), style.Radius(design.Controls().OptionRadius), style.Justify(style.Start)).Label(label)
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if selected {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Style(style.Background(style.Palette.SurfacePressed))
-	} else {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Style(style.Hover(style.Background(style.Palette.SurfaceHover)))
-	}
-	b.Children(func() { ui.Text(label).Style(style.SingleLine(true)) })
-	b.OnClick(action)
-}
-
 func sectionTitle(label string) {
 	ui.Text(tr(label)).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(style.Palette.TextMuted), style.Margin(8, 0, 4, 0))
 }

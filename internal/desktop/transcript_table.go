@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"image"
 	"image/png"
-	"math"
 	"os"
 	"sort"
 	"strconv"
@@ -611,12 +610,4 @@ func (a *App) exportTranscriptTable(table transcriptTableData, exportImage *tran
 		return
 	}
 	a.backgroundTask(work)
-}
-
-// Keep floating point scroll positions finite when content shrinks mid-stream.
-func clampTableScroll(value, maximum float32) float32 {
-	if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
-		return 0
-	}
-	return min(max(float32(0), value), max(float32(0), maximum))
 }

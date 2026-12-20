@@ -501,13 +501,6 @@ func activityTitle(block contracts.Block) (label, detail, glyph string) {
 	return "Tool", "", "widget"
 }
 
-// reasoningLead 是流式思考行可以稳定引用的名字：第一段已经写完（以换行
-// 收尾）的文字。首段还没写完时返回空串，行只报动作词，不念块编号，也不
-// 拿还在追加的半个句子当名字。
-func reasoningLead(text string) string {
-	return transcript.Lead(text)
-}
-
 func reasoningPreview(text string, live bool) string {
 	return transcript.Preview(text, live)
 }

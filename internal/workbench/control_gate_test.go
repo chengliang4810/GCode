@@ -5,11 +5,14 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+
+	"gcode/internal/testenv"
 )
 
 // Workbench surfaces may use ButtonBase for controls whose geometry is owned
@@ -55,19 +58,21 @@ type workbenchButtonOrigin struct {
 type workbenchButtonInspector struct {
 	uiPackages     map[string]bool
 	designPackages map[string]bool
-	bindings       map[*ast.Object]workbenchButtonOrigin
+	vars           testenv.Variables
+	bindings       map[*types.Var]workbenchButtonOrigin
 }
 
 func inspectWorkbenchTextButtons(filename string, source []byte) ([]workbenchButtonViolation, error) {
 	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, filename, source, 0)
+	file, err := parser.ParseFile(fset, filename, source, parser.SkipObjectResolution)
 	if err != nil {
 		return nil, err
 	}
 	inspector := workbenchButtonInspector{
 		uiPackages:     map[string]bool{},
 		designPackages: map[string]bool{},
-		bindings:       map[*ast.Object]workbenchButtonOrigin{},
+		vars:           testenv.LocalVariables(fset, file),
+		bindings:       map[*types.Var]workbenchButtonOrigin{},
 	}
 	for _, imported := range file.Imports {
 		path, err := strconv.Unquote(imported.Path.Value)
@@ -151,11 +156,12 @@ func inspectWorkbenchTextButtons(filename string, source []byte) ([]workbenchBut
 }
 
 func (inspector *workbenchButtonInspector) bind(left, right ast.Expr) bool {
-	identifier, ok := left.(*ast.Ident)
-	if !ok || identifier.Obj == nil {
+	ident, _ := left.(*ast.Ident)
+	v := inspector.vars[ident]
+	if v == nil {
 		return false
 	}
-	before := inspector.bindings[identifier.Obj]
+	before := inspector.bindings[v]
 	after := inspector.origin(right)
 	// Preserve provenance across conditional or repeated assignments; otherwise
 	// a reassignment can both hide an override and make the fixed point oscillate.
@@ -164,14 +170,14 @@ func (inspector *workbenchButtonInspector) bind(left, right ast.Expr) bool {
 	if before == after {
 		return false
 	}
-	inspector.bindings[identifier.Obj] = after
+	inspector.bindings[v] = after
 	return true
 }
 
 func (inspector *workbenchButtonInspector) nativeButtonCall(expression ast.Expr) bool {
 	expression = unparenWorkbenchExpr(expression)
 	if selector, ok := expression.(*ast.SelectorExpr); ok {
-		if namespace, ok := selector.X.(*ast.Ident); ok && namespace.Obj == nil && inspector.uiPackages[namespace.Name] {
+		if namespace, ok := selector.X.(*ast.Ident); ok && inspector.vars[namespace] == nil && inspector.uiPackages[namespace.Name] {
 			return selector.Sel.Name == "Button" || selector.Sel.Name == "PrimaryButton"
 		}
 		return false
@@ -184,11 +190,11 @@ func (inspector *workbenchButtonInspector) origin(expression ast.Expr) workbench
 	expression = unparenWorkbenchExpr(expression)
 	switch expression := expression.(type) {
 	case *ast.Ident:
-		if expression.Obj != nil {
-			return inspector.bindings[expression.Obj]
+		if v := inspector.vars[expression]; v != nil {
+			return inspector.bindings[v]
 		}
 	case *ast.SelectorExpr:
-		if namespace, ok := expression.X.(*ast.Ident); ok && namespace.Obj == nil {
+		if namespace, ok := expression.X.(*ast.Ident); ok && inspector.vars[namespace] == nil {
 			if inspector.uiPackages[namespace.Name] && (expression.Sel.Name == "Button" || expression.Sel.Name == "PrimaryButton") {
 				return workbenchButtonOrigin{nativeStandard: true}
 			}

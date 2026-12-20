@@ -46,7 +46,7 @@ func TestFrostedSurfacesFollowTheFrozenRecipes(t *testing.T) {
 	if got := FloatingSurface(dark, "opaque", true); got != dark.Input.Over(dark.Background) {
 		t.Fatalf("opaque floating card must flatten the input tint: %+v", got)
 	}
-	if got := GlassOverlay(dark, "theme", true); got.A < 128 || got.A >= 255 {
+	if got := GlassOverlay(dark, "theme", true); got.A < 128 || got.A == 255 {
 		t.Fatalf("dark glass overlay must keep the scene visible, got %+v", got)
 	}
 	if got := SidebarTone(dark); got != s.Hex("#ebebeb").Alpha(.05) {

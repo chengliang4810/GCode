@@ -42,34 +42,6 @@ var panelFloors = panelMinimums{
 	Files:   design.FilesMin,
 }
 
-// of reports the floor of one column.
-func (m panelMinimums) of(id worklayout.PaneID) float32 {
-	switch id {
-	case columnSidebar:
-		return m.Sidebar
-	case columnChat:
-		return m.Chat
-	case columnRight:
-		return m.Right
-	case columnFiles:
-		return m.Files
-	}
-	return 0
-}
-
-// constraints folds the same floors into the tree's own minimum table, so a
-// split decision (SplitAt, DropZone) reads the window's minimums rather than a
-// second copy of them. The sidebar and the files dock are workspace leaves to
-// the geometry layer, which only feeds minimum sizes; their own floors are
-// spelled out here.
-func (m panelMinimums) constraints(area worklayout.Rect) worklayout.Constraints {
-	c := worklayout.DefaultConstraints()
-	c.Area = area
-	c.SessionMin.W = float64(m.Chat)
-	c.WorkspaceMin.W = float64(min(m.Right, m.Files))
-	return c
-}
-
 // panelColumn is one visible leaf and the width it takes this frame.
 type panelColumn struct {
 	ID    worklayout.PaneID

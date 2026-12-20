@@ -176,10 +176,6 @@ func (a *App) sessionDetailsLoaded(id string) {
 	}
 }
 
-func (a *App) sessionDetailsAreLoading(id string) bool {
-	return id != "" && a.sessionDetailsLoading[id] && !a.sessionDetailsLoadingPending(id)
-}
-
 // sessionDetailsLoadingPending reports a detail load that is still younger
 // than the reveal delay: the panes keep their resting layout and ask for the
 // frame that shows the spinner once the delay is over.

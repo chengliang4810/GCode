@@ -53,7 +53,7 @@ func TestStoppingARunFromThePhoneSettlesItOnTheHost(t *testing.T) {
 	if got := phone.transcript(session.ID); len(got) < before {
 		t.Fatalf("stopping dropped the transcript: %d rows, was %d", len(got), before)
 	}
-	if _, problem, _ := phone.state(); problem != nil {
+	if _, problem := phone.state(); problem != nil {
 		t.Fatalf("stopping reported a problem: %v", problem)
 	}
 	// 宿主侧记录确实结算成用户停止，而不是仍在跑或者自然跑完。

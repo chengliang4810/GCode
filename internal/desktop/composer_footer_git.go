@@ -158,16 +158,6 @@ func (f *composerFooterGitState) selectedRef(resource contracts.RepoRefs) *contr
 	return nil
 }
 
-func (f *composerFooterGitState) effectiveRef(resource contracts.RepoRefs) string {
-	if f.Branch != "" {
-		return f.Branch
-	}
-	if row := f.selectedRef(resource); row != nil {
-		return row.Name
-	}
-	return ""
-}
-
 func (f *composerFooterGitState) displayRef(resource contracts.RepoRefs) *contracts.RepoRef {
 	if row := f.selectedRef(resource); row != nil {
 		return row

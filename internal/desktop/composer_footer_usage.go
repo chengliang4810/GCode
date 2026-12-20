@@ -10,7 +10,6 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/i18n"
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -227,25 +226,4 @@ func (a *App) footerPopover(anchor ui.Element, open *ui.Signal[bool], label stri
 		}
 		panel.Children(body)
 	}, ui.Placement{Side: ui.SideTop, Align: align, Offset: 6, EdgeMargin: 8})
-}
-
-func (a *App) footerHeading(label string) {
-	size := design.TextSize(design.TextSmall)
-	// TODO(mygo 1.0): .FixedLineHeight(a.footerTextHeight(size)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FixedLineHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Text(trackedHeading(tr(label))).Style(style.Padding(6, 8, 4, 8), style.FontSize(size), style.FixedLineHeight(a.footerTextHeight(size)), style.TextColor(a.palette.Muted), style.FontWeight(500))
-}
-
-func (a *App) footerTextHeight(size float32) float32 {
-	scale := float32(1)
-	if a.win != nil {
-		scale = max(1, float32(mygo.Screen.DisplayMatching(a.win.Bounds()).ScaleFactor))
-	}
-	return float32(math.Ceil(float64(size*1.618034*scale)-.5)) / scale
-}
-
-// A tracked heading is gone: the interface tells hierarchy through weight and
-// gray, and an all-caps micro label with widened letters only imitates it.
-func trackedHeading(label string) string {
-	return strings.TrimSpace(label)
 }

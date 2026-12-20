@@ -1388,11 +1388,8 @@ func (a *App) View() {
 	// again when the appearance changes and its parts read the new one.
 	// The root paints behind every surface: its colors and type follow the
 	// revision as bindings rather than as values read at mounting.
-	systemDark := ui.Untrack(c.Theme).Dark
-	if a.win != nil {
-		systemDark = a.systemDark
-	} else {
-		a.systemDark = systemDark
+	if a.win == nil {
+		a.systemDark = ui.Untrack(c.Theme).Dark
 	}
 	a.textScale = ui.Untrack(c.Preferences).TextScale
 	a.rebuildAppearanceTheme()

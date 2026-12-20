@@ -77,8 +77,8 @@ func (d *document) setPreview(preview bool) {
 }
 
 type documentStatus struct {
-	errorText                                                  string
-	checking, conflict, canReload, deleted, readOnly, modified bool
+	errorText                                        string
+	checking, conflict, canReload, deleted, readOnly bool
 }
 
 func (d *document) statusValue() documentStatus {

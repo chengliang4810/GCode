@@ -185,10 +185,6 @@ func modelSurfaceTestApp(t *testing.T, appearance string) *App {
 	return a
 }
 
-func imagePoint(x, y float32) [2]int {
-	return [2]int{int(math.Round(float64(x))), int(math.Round(float64(y)))}
-}
-
 func writeModelSurfaceEvidence(t *testing.T, name string, tt *ui.Tester, evidence map[string]any) {
 	t.Helper()
 	dir := os.Getenv("GCODE_MODEL_SURFACE_EVIDENCE")

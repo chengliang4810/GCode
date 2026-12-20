@@ -24,7 +24,7 @@ func (a *app) t(message string, args ...any) string {
 
 // linkText is what the screen says about the connection right now.
 func (a *app) linkText() string {
-	phase, problem, _ := a.link.state()
+	phase, problem := a.link.state()
 	if phase == phaseLost && a.link.attached() {
 		// The subscriber is retrying. Saying so is enough; naming the failure
 		// would put a sentence on screen for every blip the retry closes.
