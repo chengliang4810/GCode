@@ -7,7 +7,6 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
-	"gcode/internal/modelcatalog"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -22,7 +21,7 @@ func TestModelSmartConfigurationUsesCachedMetadataAndSavesManualOverrides(t *tes
 	}
 	draft.model.ID = "deepseek-v4-pro"
 	app.lookupModelMetadata()
-	expected, err := core.LookupModelMetadata(context.Background(), modelcatalog.Query{ID: draft.model.ID, BaseURL: provider.BaseURL})
+	expected, err := core.LookupModelMetadata(context.Background(), contracts.ModelQuery{ID: draft.model.ID, BaseURL: provider.BaseURL})
 	if err != nil || !expected.Found || draft.context != "1048576" || draft.loading ||
 		!slices.Equal(draft.model.ReasoningLevels, expected.ReasoningLevels) {
 		t.Fatalf("smart config did not use cached metadata: %+v err=%v", draft, err)

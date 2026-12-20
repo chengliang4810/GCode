@@ -9,7 +9,6 @@ import (
 
 	"gcode/internal/contracts"
 	gcodehost "gcode/internal/host"
-	"gcode/internal/modelcatalog"
 	"gcode/internal/storage"
 )
 
@@ -48,13 +47,13 @@ func TestRemoteModelMetadataReadsHostCacheAndRequiresAuthentication(t *testing.T
 		t.Fatal(err)
 	}
 	defer client.Close()
-	result, err := client.LookupModelMetadata(context.Background(), modelcatalog.Query{ID: "deepseek-v4-pro", BaseURL: "https://api.deepseek.com/v1"})
+	result, err := client.LookupModelMetadata(context.Background(), contracts.ModelQuery{ID: "deepseek-v4-pro", BaseURL: "https://api.deepseek.com/v1"})
 	if err != nil || !result.Found || result.ContextWindow != 1048576 {
 		t.Fatalf("remote host cache lookup=%+v error=%v", result, err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := client.LookupModelMetadata(ctx, modelcatalog.Query{ID: "anything"}); err == nil {
+	if _, err := client.LookupModelMetadata(ctx, contracts.ModelQuery{ID: "anything"}); err == nil {
 		t.Fatal("canceled query succeeded")
 	}
 }

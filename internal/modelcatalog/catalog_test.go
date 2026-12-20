@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"gcode/internal/appinfo"
+	"gcode/internal/contracts"
 )
 
 const fixture = `{"alpha":{"api":"https://alpha.example/v1","models":{"shared":{"id":"shared","limit":{"context":32000,"output":4000},"modalities":{"input":["text","image"]},"reasoning_options":[{"type":"effort","values":["high","low"]}]}}},"beta":{"api":"https://beta.example/v1","models":{"shared":{"id":"shared","limit":{"context":64000,"output":8000},"modalities":{"input":["text"]}}}}}`
@@ -69,7 +70,7 @@ func TestOpenRecoversDamagedCacheAndRefreshState(t *testing.T) {
 			if !strings.Contains(diagnostics.String(), "level=WARN") || !strings.Contains(diagnostics.String(), dir) {
 				t.Fatalf("cache recovery was not diagnosed: %s", &diagnostics)
 			}
-			query := Query{ID: "shared"}
+			query := contracts.ModelQuery{ID: "shared"}
 			if test.seed {
 				query.ID = "deepseek-v4-pro"
 			}
@@ -145,14 +146,14 @@ func TestLookupUsesLocalFileAndSelectsStableFirstMatch(t *testing.T) {
 		{"unknown", "not-a-model", "", false, 0},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			result, err := cache.Lookup(context.Background(), Query{ID: test.id, BaseURL: test.base})
+			result, err := cache.Lookup(context.Background(), contracts.ModelQuery{ID: test.id, BaseURL: test.base})
 			if err != nil || result.Found != test.found || result.ContextWindow != test.context {
 				t.Fatalf("lookup=%+v error=%v", result, err)
 			}
 		})
 	}
 	for range 20 {
-		result, err := cache.Lookup(context.Background(), Query{ID: "shared"})
+		result, err := cache.Lookup(context.Background(), contracts.ModelQuery{ID: "shared"})
 		if err != nil || result.Provider != "alpha" || result.ContextWindow != 32000 {
 			t.Fatalf("first candidate changed across lookups: %+v %v", result, err)
 		}
@@ -254,7 +255,7 @@ func TestLookupDoesNotWaitForNetworkAndRefreshCancels(t *testing.T) {
 	}
 	lookupDone := make(chan error, 1)
 	go func() {
-		_, err := cache.Lookup(context.Background(), Query{ID: "alpha/shared"})
+		_, err := cache.Lookup(context.Background(), contracts.ModelQuery{ID: "alpha/shared"})
 		lookupDone <- err
 	}()
 	select {
@@ -282,7 +283,7 @@ func TestBundledCatalogWorksOffline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := cache.Lookup(context.Background(), Query{ID: "deepseek-v4-pro", BaseURL: "https://api.deepseek.com/v1"})
+	result, err := cache.Lookup(context.Background(), contracts.ModelQuery{ID: "deepseek-v4-pro", BaseURL: "https://api.deepseek.com/v1"})
 	if err != nil || !result.Found || result.ContextWindow <= 0 {
 		t.Fatalf("offline seed lookup=%+v error=%v", result, err)
 	}
@@ -324,7 +325,7 @@ func TestBundledCatalogSeparatesHostRefreshAndMissingDownload(t *testing.T) {
 	}
 	check := func(cache *Cache, id string, want bool) {
 		t.Helper()
-		result, err := cache.Lookup(t.Context(), Query{ID: id})
+		result, err := cache.Lookup(t.Context(), contracts.ModelQuery{ID: id})
 		if err != nil || result.Found != want {
 			t.Fatalf("lookup %q found=%t want=%t err=%v", id, result.Found, want, err)
 		}
@@ -400,7 +401,7 @@ func TestRefreshLoopAnnouncesApplicationOnceAndResetsDeadline(t *testing.T) {
 			}
 		}
 		for range 10 {
-			if _, err := cache.Lookup(ctx, Query{ID: "alpha/shared"}); err != nil {
+			if _, err := cache.Lookup(ctx, contracts.ModelQuery{ID: "alpha/shared"}); err != nil {
 				cancel()
 				t.Fatal(err)
 			}
@@ -416,12 +417,12 @@ func TestRefreshLoopAnnouncesApplicationOnceAndResetsDeadline(t *testing.T) {
 func TestLookupPreservesAliasTieBreaksAndRefreshReplacement(t *testing.T) {
 	cache := fixtureCache(t, "")
 	for _, id := range []string{"shared", "alpha/shared"} {
-		got, err := cache.Lookup(t.Context(), Query{ID: id})
+		got, err := cache.Lookup(t.Context(), contracts.ModelQuery{ID: id})
 		if err != nil || got.Provider != "alpha" {
 			t.Fatalf("unstable candidate for %s: %+v %v", id, got, err)
 		}
 	}
-	got, err := cache.Lookup(t.Context(), Query{ID: "shared", BaseURL: "https://beta.example/v1"})
+	got, err := cache.Lookup(t.Context(), contracts.ModelQuery{ID: "shared", BaseURL: "https://beta.example/v1"})
 	if err != nil || got.Provider != "beta" {
 		t.Fatalf("host rank lost: %+v %v", got, err)
 	}
@@ -433,8 +434,8 @@ func TestLookupPreservesAliasTieBreaksAndRefreshReplacement(t *testing.T) {
 	if err := cache.Refresh(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	old, _ := cache.Lookup(t.Context(), Query{ID: "shared"})
-	fresh, _ := cache.Lookup(t.Context(), Query{ID: "new"})
+	old, _ := cache.Lookup(t.Context(), contracts.ModelQuery{ID: "shared"})
+	fresh, _ := cache.Lookup(t.Context(), contracts.ModelQuery{ID: "new"})
 	if old.Found || !fresh.Found || fresh.Provider != "gamma" {
 		t.Fatalf("catalog index retained stale aliases: old=%+v new=%+v", old, fresh)
 	}

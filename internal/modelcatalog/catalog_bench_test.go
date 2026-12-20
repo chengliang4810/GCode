@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
+
+	"gcode/internal/contracts"
 )
 
 func BenchmarkOpenFreshCatalog(b *testing.B) {
@@ -29,7 +31,7 @@ func BenchmarkLookup(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	query := Query{ID: "gpt-4o", BaseURL: "https://api.openai.com/v1"}
+	query := contracts.ModelQuery{ID: "gpt-4o", BaseURL: "https://api.openai.com/v1"}
 	ctx := context.Background()
 	b.ReportAllocs()
 	for b.Loop() {

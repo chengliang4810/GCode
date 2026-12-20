@@ -12,7 +12,6 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
 	"gcode/internal/model"
-	"gcode/internal/modelcatalog"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -140,7 +139,7 @@ func (a *App) lookupModelMetadata() {
 	if !ok {
 		return
 	}
-	query := modelcatalog.Query{ID: strings.TrimSpace(draft.model.ID)}
+	query := contracts.ModelQuery{ID: strings.TrimSpace(draft.model.ID)}
 	var protocol model.Protocol
 	for _, config := range a.state.CustomProviders {
 		if config.Provider.ID == a.modelsUI.providerID {

@@ -15,7 +15,6 @@ import (
 	"gcode/internal/contracts"
 	gcodehost "gcode/internal/host"
 	"gcode/internal/model"
-	"gcode/internal/modelcatalog"
 	"gcode/internal/storage"
 )
 
@@ -44,7 +43,7 @@ func TestDesktopLocalSmartModelConfiguration(t *testing.T) {
 			if err := core.SaveProvider(context.Background(), contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
 				t.Fatal(err)
 			}
-			expected, err := core.LookupModelMetadata(context.Background(), modelcatalog.Query{ID: "deepseek-v4.1-flash", BaseURL: provider.BaseURL})
+			expected, err := core.LookupModelMetadata(context.Background(), contracts.ModelQuery{ID: "deepseek-v4.1-flash", BaseURL: provider.BaseURL})
 			if err != nil || !expected.Found {
 				t.Fatalf("cached metadata: %+v %v", expected, err)
 			}

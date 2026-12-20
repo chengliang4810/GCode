@@ -2,8 +2,8 @@ package contracts
 
 import (
 	"context"
+
 	"gcode/internal/model"
-	"gcode/internal/modelcatalog"
 )
 
 type RuntimeInfo struct {
@@ -40,9 +40,23 @@ type ProviderLogoService interface {
 	FetchProviderLogo(context.Context, string) (string, error)
 }
 
+type ModelQuery struct {
+	ID      string `json:"id"`
+	BaseURL string `json:"baseUrl"`
+}
+
+type ModelMetadata struct {
+	Found           bool     `json:"found"`
+	Provider        string   `json:"provider,omitempty"`
+	ContextWindow   int      `json:"contextWindow"`
+	MaxOutput       int      `json:"maxOutput"`
+	InputTypes      []string `json:"inputTypes"`
+	ReasoningLevels []string `json:"reasoningLevels"`
+}
+
 // ModelMetadataService looks up metadata in the business host's local catalog.
 type ModelMetadataService interface {
-	LookupModelMetadata(context.Context, modelcatalog.Query) (modelcatalog.Metadata, error)
+	LookupModelMetadata(context.Context, ModelQuery) (ModelMetadata, error)
 }
 
 type PairedConnection struct {

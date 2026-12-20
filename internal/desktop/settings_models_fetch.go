@@ -12,7 +12,6 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
 	"gcode/internal/model"
-	"gcode/internal/modelcatalog"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -135,7 +134,7 @@ func (a *App) lookupFetchedModelMetadata(provider model.Provider) {
 	baseURL, protocol := provider.BaseURL, provider.Protocol
 	a.backgroundTask(func() func() {
 		defer cancel()
-		results := make([]modelcatalog.Metadata, len(ids))
+		results := make([]contracts.ModelMetadata, len(ids))
 		errors := make([]error, len(ids))
 		var workers sync.WaitGroup
 		jobs := make(chan int)
@@ -143,7 +142,7 @@ func (a *App) lookupFetchedModelMetadata(provider model.Provider) {
 			workers.Go(func() {
 				for i := range jobs {
 					if ctx.Err() == nil && ids[i] != "" {
-						results[i], errors[i] = service.LookupModelMetadata(ctx, modelcatalog.Query{ID: ids[i], BaseURL: baseURL})
+						results[i], errors[i] = service.LookupModelMetadata(ctx, contracts.ModelQuery{ID: ids[i], BaseURL: baseURL})
 					}
 				}
 			})

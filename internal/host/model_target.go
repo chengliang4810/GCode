@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
-	"gcode/internal/modelcatalog"
 	registry "gcode/internal/providers"
 	"path/filepath"
 )
@@ -47,12 +46,12 @@ func (e *Host) bindModelLocked(provider model.Provider, selected model.Model) (*
 
 var _ contracts.ModelMetadataService = (*Host)(nil)
 
-func (e *Host) LookupModelMetadata(ctx context.Context, query modelcatalog.Query) (modelcatalog.Metadata, error) {
+func (e *Host) LookupModelMetadata(ctx context.Context, query contracts.ModelQuery) (contracts.ModelMetadata, error) {
 	e.mu.Lock()
 	err := e.checkLocked(ctx)
 	e.mu.Unlock()
 	if err != nil {
-		return modelcatalog.Metadata{}, err
+		return contracts.ModelMetadata{}, err
 	}
 	return e.catalog.Lookup(ctx, query)
 }

@@ -22,6 +22,7 @@ import (
 
 	"gcode/internal/appinfo"
 	"gcode/internal/applog"
+	"gcode/internal/contracts"
 	"gcode/internal/storage"
 )
 
@@ -41,20 +42,6 @@ var bundledLookup = sync.OnceValues(func() (map[string][]*catalogCandidate, erro
 	}
 	return buildLookup(data), nil
 })
-
-type Query struct {
-	ID      string `json:"id"`
-	BaseURL string `json:"baseUrl"`
-}
-
-type Metadata struct {
-	Found           bool     `json:"found"`
-	Provider        string   `json:"provider,omitempty"`
-	ContextWindow   int      `json:"contextWindow"`
-	MaxOutput       int      `json:"maxOutput"`
-	InputTypes      []string `json:"inputTypes"`
-	ReasoningLevels []string `json:"reasoningLevels"`
-}
 
 type provider struct {
 	API    string           `json:"api"`
@@ -365,9 +352,9 @@ func (c *Cache) Refresh(ctx context.Context) (resultErr error) {
 
 // Lookup uses the in-memory index of the local JSON, never the network.
 // Equal-ranked candidates use provider ID and model key order deterministically.
-func (c *Cache) Lookup(ctx context.Context, q Query) (Metadata, error) {
+func (c *Cache) Lookup(ctx context.Context, q contracts.ModelQuery) (contracts.ModelMetadata, error) {
 	if err := ctx.Err(); err != nil {
-		return Metadata{}, err
+		return contracts.ModelMetadata{}, err
 	}
 	c.mu.RLock()
 	lookup := c.lookup
@@ -376,10 +363,10 @@ func (c *Cache) Lookup(ctx context.Context, q Query) (Metadata, error) {
 		var err error
 		lookup, err = bundledLookup()
 		if err != nil {
-			return Metadata{}, err
+			return contracts.ModelMetadata{}, err
 		}
 		if err := ctx.Err(); err != nil {
-			return Metadata{}, err
+			return contracts.ModelMetadata{}, err
 		}
 	}
 	modelID := q.ID
@@ -392,7 +379,7 @@ func (c *Cache) Lookup(ctx context.Context, q Query) (Metadata, error) {
 		}
 	}
 	bestRank := 0
-	var result Metadata
+	var result contracts.ModelMetadata
 	queryURL, _ := url.Parse(q.BaseURL)
 	queryHost := ""
 	if queryURL != nil {
@@ -447,8 +434,8 @@ func buildLookup(data map[string]provider) map[string][]*catalogCandidate {
 	return index
 }
 
-func metadata(provider string, m entry) Metadata {
-	result := Metadata{Found: true, Provider: provider, ContextWindow: m.Limit.Context, MaxOutput: m.Limit.Output}
+func metadata(provider string, m entry) contracts.ModelMetadata {
+	result := contracts.ModelMetadata{Found: true, Provider: provider, ContextWindow: m.Limit.Context, MaxOutput: m.Limit.Output}
 	for _, input := range []string{"text", "image", "audio", "video", "pdf"} {
 		if input == "text" || slices.Contains(m.Modalities.Input, input) {
 			result.InputTypes = append(result.InputTypes, input)
