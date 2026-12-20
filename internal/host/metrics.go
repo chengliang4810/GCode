@@ -2,7 +2,6 @@ package host
 
 import (
 	"context"
-	"time"
 
 	"gcode/internal/accounting"
 	"gcode/internal/contracts"
@@ -34,7 +33,7 @@ func (e *Host) refreshStatisticsLocked() {
 		dirty = append(dirty, id)
 	}
 	accounting.Prepare(&e.state, dirty)
-	changed := e.usage.Refresh(&e.state, e.journal.Transcripts.Loaded, dirty, time.Now())
+	changed := e.journal.Usage.Refresh(&e.state, e.journal.Transcripts.Loaded, dirty)
 	if changed || len(dirty) > 0 {
 		// The statistics file is written only by full commits outside an
 		// active turn; mark the projection dirty so the next eligible

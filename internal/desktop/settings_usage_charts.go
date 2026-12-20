@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"gcode/internal/contracts"
 	"math"
 	"strings"
 
@@ -58,7 +59,7 @@ func (a *App) usageChartColor(index int) s.Color {
 	return colors[index%len(colors)]
 }
 
-func (a *App) appUsageHeatmap(days []appusage.Day) {
+func (a *App) appUsageHeatmap(days []contracts.ApplicationUsageDay) {
 	state := &a.appUsage
 	if state.heatMode == nil {
 		state.heatMode = ui.NewSignal("daily")
@@ -196,7 +197,7 @@ func (a *App) usageChartModelName(id string) string {
 	return a.usageModelName(id)
 }
 
-func (a *App) appUsageTrend(days []appusage.Day, models []appusage.Model) {
+func (a *App) appUsageTrend(days []contracts.ApplicationUsageDay, models []appusage.Model) {
 	chartModels := usageChartModels(models)
 	a.usageChartCard("Daily model usage", func() {
 		if len(models) == 0 {
@@ -208,11 +209,11 @@ func (a *App) appUsageTrend(days []appusage.Day, models []appusage.Model) {
 		for modelIndex, model := range chartModels {
 			series[modelIndex] = make([]int64, len(days))
 			for i, day := range days {
-				value := day.Models[model.ID]
+				value := day.Models[model.ID].Tokens
 				if model.ID == "\x00other" {
 					value = day.Tokens
 					for _, top := range chartModels[:usageChartModelLimit-1] {
-						value -= day.Models[top.ID]
+						value -= day.Models[top.ID].Tokens
 					}
 				}
 				series[modelIndex][i] = value
@@ -251,11 +252,11 @@ func (a *App) appUsageTrend(days []appusage.Day, models []appusage.Model) {
 				for _, day := range days {
 					hint := fmt.Sprintf("%s, %d %s", appusage.Date(day.Date), day.Tokens, tr("Tokens"))
 					for _, model := range chartModels {
-						value := day.Models[model.ID]
+						value := day.Models[model.ID].Tokens
 						if model.ID == "\x00other" {
 							value = day.Tokens
 							for _, top := range chartModels[:usageChartModelLimit-1] {
-								value -= day.Models[top.ID]
+								value -= day.Models[top.ID].Tokens
 							}
 						}
 						hint += fmt.Sprintf("\n%s, %d", a.usageChartModelName(model.ID), value)

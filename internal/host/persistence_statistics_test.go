@@ -58,6 +58,7 @@ func TestProgressPersistenceLeavesStatisticsFileUntouched(t *testing.T) {
 	core.mu.Lock()
 	core.runs[session.ID] = testExecution(t)
 	addProgressMessage(core, session.ID, "partial")
+	core.state.ModelRequests = append(core.state.ModelRequests, contracts.ModelRequest{SessionID: session.ID, TurnID: "active-turn", Usage: model.Usage{Known: true, Input: 17, Output: 4}})
 	if err := core.persistProgressLocked(session.ID); err != nil {
 		delete(core.runs, session.ID)
 		core.mu.Unlock()
@@ -110,7 +111,7 @@ func TestProgressPersistenceLeavesStatisticsFileUntouched(t *testing.T) {
 	if _, exists := stats.Metrics[session.ID]; !exists {
 		t.Fatalf("settlement statistics omitted conversation %s", session.ID)
 	}
-	if stats.ApplicationUsage == nil || len(stats.ApplicationUsage.Records[session.ID]) == 0 {
+	if stats.ApplicationUsage == nil || len(stats.ApplicationUsage[session.ID].Requests) != 1 || stats.ApplicationUsage[session.ID].Requests[0].Usage.Input != 17 {
 		t.Fatalf("settlement usage ledger omitted conversation %s", session.ID)
 	}
 }

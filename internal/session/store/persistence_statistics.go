@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"gcode/internal/appusage"
 	"os"
 	"path/filepath"
 
@@ -14,7 +15,7 @@ import (
 type Statistics struct {
 	Format           int                                      `json:"format"`
 	Metrics          map[string]contracts.ConversationMetrics `json:"metrics"`
-	ApplicationUsage *contracts.ApplicationUsage              `json:"applicationUsage,omitempty"`
+	ApplicationUsage appusage.Ledger                          `json:"applicationUsage"`
 }
 
 func statisticsPath(root string) string {
@@ -28,10 +29,10 @@ func readStatistics(root string) (Statistics, error) {
 	}
 	var stats Statistics
 	if err := json.Unmarshal(data, &stats); err != nil {
-		return Statistics{}, fmt.Errorf("read engine statistics: %w", err)
+		return Statistics{}, fmt.Errorf("read usage statistics: %w", err)
 	}
 	if stats.Format != FormatVersion {
-		return Statistics{}, errors.New("unsupported engine statistics format")
+		return Statistics{}, errors.New("unsupported statistics format")
 	}
 	return stats, nil
 }

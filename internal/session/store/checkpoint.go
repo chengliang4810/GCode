@@ -1,6 +1,7 @@
 package store
 
 import (
+	"gcode/internal/appusage"
 	"maps"
 
 	"gcode/internal/contracts"
@@ -8,31 +9,27 @@ import (
 )
 
 type Checkpoint struct {
+	usage appusage.Ledger
 	contracts.Snapshot
 	transcripts session.Transcripts
 	dirty       map[string]struct{}
 }
 
 func (r *Repository) Checkpoint() Checkpoint {
-	return Checkpoint{Snapshot: checkpoint(*r.state), transcripts: r.Transcripts.Checkpoint(), dirty: maps.Clone(r.Dirty)}
+	return Checkpoint{usage: maps.Clone(r.Usage), Snapshot: checkpoint(*r.state), transcripts: r.Transcripts.Checkpoint(), dirty: maps.Clone(r.Dirty)}
 }
 
 // Historical rows are appended or replaced. Keep their slice headers so deltas
 // published while staging I/O remain visible even when that operation fails.
 func checkpoint(state contracts.Snapshot) contracts.Snapshot {
 	metadata := state
-	metadata.Messages, metadata.Metrics, metadata.ApplicationUsage = nil, nil, nil
+	metadata.Messages, metadata.Metrics = nil, nil
 	metadata.Files, metadata.Commits, metadata.Changes, metadata.ModelRequests = nil, nil, nil, nil
 	metadata = contracts.CloneSnapshot(metadata)
 	metadata.Messages = maps.Clone(state.Messages)
 	metadata.Files, metadata.Commits = state.Files, state.Commits
 	metadata.Changes, metadata.ModelRequests = state.Changes, state.ModelRequests
 	metadata.Metrics = maps.Clone(state.Metrics)
-	if state.ApplicationUsage != nil {
-		usage := *state.ApplicationUsage
-		usage.Records = maps.Clone(usage.Records)
-		metadata.ApplicationUsage = &usage
-	}
 	return metadata
 }
 
@@ -48,7 +45,7 @@ func (r *Repository) Rollback(before Checkpoint) bool {
 		}
 	}
 	pending := r.Dirty
-	r.Transcripts, r.Dirty = before.transcripts, before.dirty
+	r.Transcripts, r.Dirty, r.Usage = before.transcripts, before.dirty, before.usage
 	if r.state.Revision != before.Revision {
 		before.Revision = r.state.Revision
 		for id := range pending {

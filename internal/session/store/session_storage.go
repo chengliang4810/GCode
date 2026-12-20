@@ -79,7 +79,7 @@ func (e *Repository) Load() error {
 	if err != nil && !missing {
 		return err
 	}
-	e.state.Metrics, e.state.ApplicationUsage = stats.Metrics, stats.ApplicationUsage
+	e.state.Metrics, e.Usage = stats.Metrics, stats.ApplicationUsage
 	if FreezeRecoveredMetrics(e.state) || missing {
 		e.StatisticsDirty = true
 	}
@@ -361,7 +361,7 @@ func (e *Repository) Commit(required ...string) (resultErr error) {
 	}
 	durable := ProjectIndex(*e.state)
 	durable.Terminals = snapshot.Terminals
-	stats := Statistics{Format: FormatVersion, Metrics: e.state.Metrics, ApplicationUsage: e.state.ApplicationUsage}
+	stats := Statistics{Format: FormatVersion, Metrics: e.state.Metrics, ApplicationUsage: e.Usage}
 	if len(unavailable) > 0 {
 		// A record and its index summary commit together. An unrelated online
 		// save must not publish metadata for a historical record we could not
@@ -378,7 +378,7 @@ func (e *Repository) Commit(required ...string) (resultErr error) {
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		stats.ApplicationUsage = RestoreUnavailableUsage(stats.ApplicationUsage, committedStats.ApplicationUsage, unavailable)
+		stats.ApplicationUsage = stats.ApplicationUsage.Restore(committedStats.ApplicationUsage, unavailable)
 		stats.Metrics = maps.Clone(stats.Metrics)
 		if stats.Metrics == nil {
 			stats.Metrics = make(map[string]contracts.ConversationMetrics)

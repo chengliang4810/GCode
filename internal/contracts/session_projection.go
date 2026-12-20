@@ -7,7 +7,6 @@ import "slices"
 // The returned projection shares source data until CloneSnapshot is called.
 func SessionProjection(source Snapshot, sessionIDs []string) Snapshot {
 	out := source
-	out.ApplicationUsage = nil
 	out.BackgroundTasks = nil
 	for _, task := range source.BackgroundTasks {
 		if slices.Contains(sessionIDs, task.SessionID) {

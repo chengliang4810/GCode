@@ -233,7 +233,7 @@ func (a *App) menuPanelContent() {
 					ui.Text(compactUsage(today.Tokens)).Style(style.FontSize(design.TextSize(spec.Metric)), style.FontWeight(style.Bold), style.FontFeatures("tnum"))
 					ui.Text(tr("Token today")).Style(style.TextColor(style.Palette.TextMuted))
 					ui.Textf(tr("%d turns, %d tools"), today.Turns, today.Tools).Style(style.TextColor(style.Palette.TextMuted), style.FontFeatures("tnum"))
-					for _, model := range appusage.Models([]appusage.Day{today}) {
+					for _, model := range appusage.Models([]contracts.ApplicationUsageDay{today}) {
 						ui.Row().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
 							ui.Text(a.usageModelName(model.ID)).Style(style.Grow(1), style.SingleLine(true))
 							ui.Text(compactUsage(model.Tokens)).Style(style.FontFeatures("tnum"))

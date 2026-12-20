@@ -1,132 +1,91 @@
 package appusage
 
 import (
+	"encoding/json"
 	"fmt"
-	"gcode/internal/contracts"
 	"math/rand/v2"
 	"reflect"
 	"testing"
 	"time"
+
+	"gcode/internal/model"
 )
 
-func assertAggregatorMatches(t *testing.T, a *Aggregator, records map[string][]contracts.UsageRecord, runs []contracts.Run, now time.Time) {
-	t.Helper()
-	want := BuildRecords(records, runs, now)
-	got := a.Report(now)
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("incremental mismatch at %s:\n got=%+v\nwant=%+v\ngot days=%+v\nwant days=%+v", now, got.Summary, want.Summary, got.Days, want.Days)
-	}
-}
-func TestAggregatorDifferentialSessionUpdatesForksAndCalendar(t *testing.T) {
+func TestCachedReportMatchesFreshCalendar(t *testing.T) {
+	now := time.Date(2026, 11, 2, 0, 30, 0, 0, time.UTC)
 	zone, err := time.LoadLocation("America/New_York")
 	if err != nil {
 		t.Fatal(err)
 	}
-	anchor := time.Date(2026, 11, 1, 0, 30, 0, 0, zone)
-	now := anchor
-	records := make(map[string][]contracts.UsageRecord)
-	var runs []contracts.Run
-	a := NewAggregator(records, runs, now)
-	random := rand.New(rand.NewPCG(7, 19))
-	for operation := range 250 {
-		session := fmt.Sprint(random.IntN(8))
-		var list []contracts.UsageRecord
-		if operation%13 != 0 {
-			for step := range random.IntN(12) {
-				role := []string{"user", "assistant", "tool"}[random.IntN(3)]
-				stamp := anchor.Add(time.Duration(random.IntN(120)-60) * time.Hour)
-				if step%7 == 0 {
-					stamp = time.Time{}
-				}
-				turn := fmt.Sprint(step / 3)
-				if step%5 == 0 {
-					turn = ""
-				}
-				list = append(list, contracts.UsageRecord{ID: fmt.Sprintf("%s-%d", session, step), TurnID: turn, Role: role, CreatedAt: stamp, Usage: contracts.Usage{InputTokens: random.IntN(20) - 3, OutputTokens: random.IntN(10) - 2, CachedTokens: random.IntN(5) - 1}, ModelID: []string{"", "a", "b"}[random.IntN(3)], ToolCount: random.IntN(4) - 1, BlockCount: random.IntN(3)})
-			}
-		}
-		if list == nil {
-			delete(records, session)
+	random := rand.New(rand.NewPCG(179, 309))
+	ledger := Ledger{}
+	for i := range 150 {
+		id := fmt.Sprint(random.IntN(15))
+		if i%7 == 0 {
+			delete(ledger, id)
 		} else {
-			records[session] = list
+			entry := Session{DurationMS: int64(i * 50)}
+			for j := range 20 {
+				entry.Requests = append(entry.Requests, Record{At: now.Add(time.Duration(random.IntN(120)-60) * time.Hour), ModelID: fmt.Sprintf("p%d/m", i%3), Usage: model.Usage{Known: true, Input: i + 1, Output: j}, Cost: model.Cost{Amount: 0.02, Incomplete: j%5 == 0}, Turn: j%2 == 0, Tools: j % 3})
+			}
+			ledger[id] = entry
 		}
-		a.ReplaceSession(session, list)
-		if operation%11 == 0 {
-			runs = append(runs, contracts.Run{ID: fmt.Sprint(operation % 4), SessionID: session, Status: []string{"completed", "failed"}[random.IntN(2)], DurationMS: int64(random.IntN(1000))})
-			a.SetRuns(runs)
+		at := now.Add(time.Duration(random.IntN(42)-18) * time.Hour)
+		if i%5 == 0 {
+			at = at.In(zone)
 		}
-		if operation%17 == 0 {
-			now = now.Add(5 * time.Hour)
+		got := ledger.Report(at)
+		data, err := json.Marshal(ledger)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if operation%23 == 0 {
-			now = now.Add(-9 * time.Hour)
+		var fresh Ledger
+		if err := json.Unmarshal(data, &fresh); err != nil {
+			t.Fatal(err)
 		}
-		if operation%31 == 0 {
-			now = now.In(time.UTC)
+		if want := fresh.Report(at); !reflect.DeepEqual(got, want) {
+			t.Fatalf("cached report changed after reload on iteration %d", i)
 		}
-		if operation%37 == 0 {
-			now = now.In(zone)
+		for key, day := range got.Report.Days {
+			clear(day.Models)
+			delete(got.Report.Days, key)
 		}
-		assertAggregatorMatches(t, a, records, runs, now)
+		if !reflect.DeepEqual(ledger.Report(at), fresh.Report(at)) {
+			t.Fatal("report shared a mutable map with the ledger")
+		}
 	}
-}
-func TestAggregatorForkWinnerFallbackAndFutureActivation(t *testing.T) {
-	now := time.Date(2026, 11, 30, 23, 30, 0, 0, time.FixedZone("east", 8*3600))
-	future := now.Add(time.Hour)
-	first := contracts.UsageRecord{ID: "original", TurnID: "shared", Role: "assistant", CreatedAt: now, Usage: contracts.Usage{InputTokens: 10}, ModelID: "a", BlockCount: 1}
-	winner := first
-	winner.ID = "fork"
-	winner.CreatedAt = future
-	winner.Usage.InputTokens = 20
-	records := map[string][]contracts.UsageRecord{"parent": {first}, "fork": {winner}}
-	a := NewAggregator(records, nil, now)
-	assertAggregatorMatches(t, a, records, nil, now)
-	if a.Report(now).Summary.Total != 0 {
-		t.Fatal("future winning step must suppress lower-ranked copy until due")
-	}
-	if !a.NeedsTimeRefresh(future) {
-		t.Fatal("future deadline not scheduled")
-	}
-	assertAggregatorMatches(t, a, records, nil, future)
-	delete(records, "fork")
-	a.ReplaceSession("fork", nil)
-	assertAggregatorMatches(t, a, records, nil, future)
-	modified := a.Report(future)
-	for key, day := range modified.Days {
-		day.Models["a"] = 999
-		modified.Days[key] = day
-	}
-	assertAggregatorMatches(t, a, records, nil, future)
-	assertAggregatorMatches(t, a, records, nil, now.Add(-time.Hour))
 }
 
-func TestAggregatorReleasesRemovedCandidatesAndReschedulesOneFuture(t *testing.T) {
-	now := time.Now()
-	a := NewAggregator(nil, nil, now)
-	for i := range 100 {
-		record := contracts.UsageRecord{ID: "same", Role: "assistant", TurnID: "turn", CreatedAt: now.Add(time.Duration(i+1) * time.Hour), Usage: contracts.Usage{InputTokens: i + 1}}
-		a.ReplaceSession("session", []contracts.UsageRecord{record})
-	}
-	if len(a.future) != 1 || len(a.pending) != 1 {
-		t.Fatalf("superseded future entries retained: heap=%d pending=%d", len(a.future), len(a.pending))
-	}
-	a.ReplaceSession("session", nil)
-	if len(a.sessions)+len(a.candidates)+len(a.winners)+len(a.turns)+len(a.turnFirst)+len(a.days)+len(a.dayRefs)+len(a.future)+len(a.pending) != 0 {
-		t.Fatal("removed usage retained derived candidates or calendar state")
+func TestReportRechecksFutureRecordsAndLocalMidnight(t *testing.T) {
+	now := time.Date(2026, 11, 30, 23, 30, 0, 0, time.FixedZone("east", 8*3600))
+	ledger := Ledger{"s": {Requests: []Record{
+		{At: now, Usage: model.Usage{Input: 10}, Cost: model.Cost{Amount: 0.5}},
+		{At: now.Add(time.Hour), Usage: model.Usage{Input: 7}, Cost: model.Cost{Amount: 0.2}},
+	}}}
+	for _, tc := range []struct {
+		delta  time.Duration
+		total  int64
+		streak int
+	}{
+		{0, 10, 1}, {30 * time.Minute, 10, 0}, {time.Hour, 17, 2}, {-time.Hour, 0, 0}, {time.Hour, 17, 2},
+	} {
+		at := now.Add(tc.delta)
+		got := ledger.Report(at).Report.Summary
+		if got.Total != tc.total || got.CurrentStreak != tc.streak {
+			t.Fatalf("at %s, report=%+v", at, got)
+		}
 	}
 }
-func TestAggregatorTieBreakIsIndependentOfUpdateOrder(t *testing.T) {
-	now := time.Now()
-	left := contracts.UsageRecord{ID: "left", TurnID: "shared", Role: "assistant", CreatedAt: now, Usage: contracts.Usage{InputTokens: 10}, BlockCount: 1}
-	right := left
-	right.ID = "right"
-	right.Usage = contracts.Usage{OutputTokens: 10}
-	records := map[string][]contracts.UsageRecord{"a": {left}, "b": {right}}
-	a := NewAggregator(nil, nil, now)
-	a.ReplaceSession("b", records["b"])
-	a.ReplaceSession("a", records["a"])
-	assertAggregatorMatches(t, a, records, nil, now)
-	if a.Report(now).Summary.Input != 10 {
-		t.Fatal("equal-ranked fork candidates lost deterministic session order")
+
+func TestRestoreUnavailableUsageKeepsOnlyLastCommittedData(t *testing.T) {
+	current := Ledger{"offline": {DurationMS: 5}, "online": {DurationMS: 20}, "pending": {DurationMS: 11}}
+	committed := Ledger{"offline": {DurationMS: 3}, "online": {DurationMS: 7}}
+	restored := current.Restore(committed, []string{"offline", "pending"})
+	if len(restored) != 2 || restored["offline"].DurationMS != 3 || restored["online"].DurationMS != 20 {
+		t.Fatal(restored)
+	}
+	delete(restored, "online")
+	if current["online"].DurationMS != 20 || current["offline"].DurationMS != 5 || len(current) != 3 {
+		t.Fatal("restore mutated current usage")
 	}
 }

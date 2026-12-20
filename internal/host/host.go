@@ -3,7 +3,6 @@ package host
 import (
 	"context"
 	"errors"
-	"gcode/internal/appusage"
 	"gcode/internal/automation"
 	"gcode/internal/contracts"
 	"gcode/internal/gitworkspace"
@@ -40,7 +39,6 @@ type Options struct {
 type Host struct {
 	library        sessions.Library
 	scheduler      *automation.Scheduler
-	usage          appusage.Ledger
 	journal        sessionstore.Repository
 	mcpSessions    mcp.Manager
 	sessionCleanup []sessionCleanup

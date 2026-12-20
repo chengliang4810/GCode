@@ -3,58 +3,46 @@ package appusage
 import (
 	"bytes"
 	"encoding/json"
-	"slices"
+	"gcode/internal/contracts"
+	"gcode/internal/model"
 	"testing"
 	"time"
-
-	"gcode/internal/contracts"
 )
 
-func TestUsageRunsDropsNonUsagePayloads(t *testing.T) {
-	runs, changed := updateRuns(nil, []contracts.Run{{
-		RequestID:    "request",
-		ID:           "run",
-		SessionID:    "session",
-		Status:       "completed",
-		FinishReason: "stop",
-		Error:        "sensitive run error",
-		DurationMS:   1250,
-		Summary:      contracts.ActivitySummary{ToolCalls: 9, Commands: 3},
-		StartedAt:    time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC),
-	}}, map[string]bool{"session": true}, map[string]bool{"session": true})
-	if !changed || len(runs) != 1 {
-		t.Fatalf("runs = %d, want 1", len(runs))
+func TestLedgerFollowsRequestOwnerAcrossForkAndDeletion(t *testing.T) {
+	now := time.Now()
+	state := contracts.Snapshot{
+		Sessions: []contracts.Session{{ID: "a"}, {ID: "fork"}},
+		ModelRequests: []contracts.ModelRequest{
+			{SessionID: "a", TurnID: "first", CreatedAt: now, ProviderID: "p", ModelID: "m", Usage: model.Usage{Known: true, Input: 20, Output: 5}, Cost: model.Cost{Amount: .25}, ToolCount: 2},
+			{SessionID: "a", TurnID: "first", CreatedAt: now, ProviderID: "p", ModelID: "m", Usage: model.Usage{Known: true, Input: 50, Output: 10}, Cost: model.Cost{Amount: .50}},
+			{SessionID: "a", CreatedAt: now, ProviderID: "p", ModelID: "title", Usage: model.Usage{Known: true, Input: 5}, Cost: model.Cost{Amount: .125}},
+			{SessionID: "fork", TurnID: "next", CreatedAt: now, ProviderID: "q", ModelID: "m", Usage: model.Usage{Known: true, Input: 10}, Cost: model.Cost{Amount: .125}},
+		},
+		Runs: []contracts.Run{{ID: "first", SessionID: "a", Status: "completed", DurationMS: 1250, Error: "sensitive-error"}, {ID: "next", SessionID: "fork", Status: "running", DurationMS: 3000}},
+		Messages: map[string][]contracts.Message{
+			"fork": {{TurnID: "first", Role: "assistant", Usage: contracts.Usage{InputTokens: 20, OutputTokens: 5}, Blocks: []contracts.Block{{Text: "sensitive-content"}}}},
+		},
 	}
-	projected := runs[0]
-	if projected.ID != "run" || projected.SessionID != "session" || projected.Status != "completed" || projected.DurationMS != 1250 {
-		t.Fatalf("projected run = %+v", projected)
+	var l Ledger
+	loaded := func(string) bool { return true }
+	if !l.Refresh(&state, loaded, []string{"a", "fork"}) || l.Refresh(&state, loaded, []string{"fork", "a"}) {
+		t.Fatal("ledger missed an edit or invalidated unchanged records")
 	}
-	if projected.RequestID != "" || projected.Error != "" || projected.FinishReason != "" ||
-		projected.Summary != (contracts.ActivitySummary{}) || !projected.StartedAt.IsZero() || projected.FinishedAt != nil {
-		t.Fatalf("non-usage run payload survived: %+v", projected)
+	r := l.Report(now).Report
+	if r.Summary.Total != 100 || r.Summary.Cost.Amount != 1 || r.Summary.LongestSessionMS != 1250 || r.Days[Date(now)].Turns != 2 || r.Days[Date(now)].Tools != 2 {
+		t.Fatal(r)
 	}
-	encoded, err := json.Marshal(runs)
-	if err != nil {
-		t.Fatal(err)
+	data, err := json.Marshal(l)
+	if err != nil || bytes.Contains(data, []byte("sensitive")) || bytes.Contains(data, []byte("first")) {
+		t.Fatalf("ledger stored payload: %v %s", err, data)
 	}
-	if bytes.Contains(encoded, []byte("sensitive run error")) {
-		t.Fatalf("run JSON retained an error payload: %s", encoded)
+	state.ModelRequests = state.ModelRequests[3:]
+	if l.Refresh(&state, func(id string) bool { return id == "fork" }, []string{"a", "fork"}) {
+		t.Fatal("unloaded history changed")
 	}
-}
-
-func TestLedgerRetainsUnloadedRunsAndRemovesDeletedAndReplacedRuns(t *testing.T) {
-	saved := []contracts.Run{{SessionID: "a", ID: "first"}, {SessionID: "b", ID: "offline"}, {SessionID: "a", ID: "older"}, {SessionID: "c", ID: "deleted"}}
-	original := slices.Clone(saved)
-	a := contracts.Run{SessionID: "a", ID: "first", DurationMS: 175}
-	d := contracts.Run{SessionID: "d", ID: "new"}
-	valid := map[string]bool{"a": true, "b": true, "d": true}
-	dirty := map[string]bool{"a": true, "d": true}
-	current := []contracts.Run{d, a}
-	projected, changed := updateRuns(saved, current, valid, dirty)
-	if !changed || !slices.Equal(projected, []contracts.Run{a, saved[1], d}) || !slices.Equal(saved, original) {
-		t.Fatalf("previous=%+v, next=%+v changed=%v", saved, projected, changed)
-	}
-	if _, changed = updateRuns(projected, current, valid, dirty); changed {
-		t.Fatal("a second refresh rebuilt the ledger")
+	state.Sessions = state.Sessions[1:]
+	if !l.Refresh(&state, loaded, nil) || len(l) != 1 || l.Report(now).Report.Summary.Total != 10 {
+		t.Fatal("deleted session retained its usage")
 	}
 }

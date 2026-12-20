@@ -66,10 +66,10 @@ func TestUsageChartsDisplayProviderAndModel(t *testing.T) {
 						{ID: "provider-two/family/model", ProviderID: "provider-two", Label: "family/model"},
 					}
 					now := time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC)
-					app.appUsage.report = appusage.Report{Days: map[string]appusage.Day{
+					app.appUsage.report = contracts.ApplicationUsageReport{Days: map[string]contracts.ApplicationUsageDay{
 						appusage.Date(now): {
 							Date: now, Tokens: 300,
-							Models: map[string]int64{"provider-one/family/model": 200, "provider-two/family/model": 100},
+							Models: map[string]contracts.ModelUsage{"provider-one/family/model": {Tokens: 200}, "provider-two/family/model": {Tokens: 100}},
 						},
 					}}
 					app.appUsage.generated = now

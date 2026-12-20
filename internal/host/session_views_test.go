@@ -27,6 +27,9 @@ func seedViewedConversations(t *testing.T, home string) (string, string) {
 	core.mu.Lock()
 	first := newTestSession(t, core, "", "first")
 	second := newTestSession(t, core, "", "second")
+	for _, id := range []string{first.ID, second.ID} {
+		core.state.ModelRequests = append(core.state.ModelRequests, contracts.ModelRequest{SessionID: id, CreatedAt: time.Now(), Usage: model.Usage{Known: true, Input: 5}})
+	}
 	core.mu.Unlock()
 	storeTestMessage(t, core, first.ID, "first-body")
 	storeTestMessage(t, core, second.ID, "second-body")
@@ -177,11 +180,8 @@ func TestApplicationUsageReadsUnloadedHistoryWithoutRetainingBodies(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if core.state.ApplicationUsage == nil || len(core.state.ApplicationUsage.Records[first]) != 1 || len(core.state.ApplicationUsage.Records[second]) != 1 {
-		t.Fatal("saved usage omitted unloaded conversations")
-	}
-	if len(usage.Records) != 0 || len(usage.Runs) != 0 {
-		t.Fatal("usage response exposed the ledger instead of the report")
+	if usage.Report.Summary.Total != 10 || len(core.journal.Usage[first].Requests) != 1 || len(core.journal.Usage[second].Requests) != 1 {
+		t.Fatalf("saved usage omitted unloaded conversations: %+v", usage)
 	}
 	if len(core.journal.Transcripts) != 0 || len(core.state.Messages) != 0 {
 		t.Fatal("reading usage installed historical bodies")

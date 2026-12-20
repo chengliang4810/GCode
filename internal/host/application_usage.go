@@ -18,23 +18,8 @@ func (e *Host) ReadApplicationUsage(ctx context.Context) (contracts.ApplicationU
 	if err := e.checkLocked(ctx); err != nil {
 		return contracts.ApplicationUsage{}, err
 	}
-	if e.state.ApplicationUsage == nil {
-		if len(e.state.Sessions) > 0 {
-			return contracts.ApplicationUsage{}, errors.New("saved usage statistics unavailable for the existing conversations")
-		}
-		return contracts.ApplicationUsage{GeneratedAt: time.Now()}, nil
+	if e.journal.Usage == nil && len(e.state.Sessions) > 0 {
+		return contracts.ApplicationUsage{}, errors.New("saved usage statistics unavailable for the existing conversations")
 	}
-	if now := time.Now(); e.usage.Due(e.state.ApplicationUsage, now) {
-		if e.usage.Refresh(&e.state, e.journal.Transcripts.Loaded, nil, now) {
-			e.journal.StatisticsDirty = true
-		}
-		if err := e.persistLocked(); err != nil {
-			return contracts.ApplicationUsage{}, err
-		}
-	}
-	usage := e.state.ApplicationUsage
-	return contracts.ApplicationUsage{
-		Report:      usage.Report.Clone(),
-		GeneratedAt: usage.GeneratedAt,
-	}, nil
+	return e.journal.Usage.Report(time.Now()), nil
 }

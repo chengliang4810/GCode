@@ -17,10 +17,6 @@ func CloneSnapshot(v Snapshot) Snapshot {
 			v.Metrics[id] = metrics.Clone()
 		}
 	}
-	if v.ApplicationUsage != nil {
-		copied := v.ApplicationUsage.Clone()
-		v.ApplicationUsage = &copied
-	}
 
 	v.UserResources = v.UserResources.Clone()
 	v.Runtime = copyPointer(v.Runtime)

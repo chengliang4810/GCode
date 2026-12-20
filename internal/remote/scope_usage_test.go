@@ -124,7 +124,7 @@ func TestScopedSnapshotSubscriptionAndUsageRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(usage.Records) != 0 || len(usage.Runs) != 0 || !bytes.Equal(got, want) {
+	if !bytes.Equal(got, want) {
 		t.Fatal("remote usage did not preserve the core-owned report")
 	}
 

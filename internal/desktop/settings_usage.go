@@ -13,16 +13,16 @@ import (
 )
 
 type appUsageState struct {
-	report       appusage.Report
+	report       contracts.ApplicationUsageReport
 	generated    time.Time
 	errorText    string
 	loading      bool
 	revision     *ui.Signal[uint64]
 	rangeDays    *ui.Signal[int]
 	heatMode     *ui.Signal[string]
-	heatmap      []appusage.Day
+	heatmap      []contracts.ApplicationUsageDay
 	heatmapAt    time.Time
-	window       []appusage.Day
+	window       []contracts.ApplicationUsageDay
 	windowModels []appusage.Model
 	windowAt     time.Time
 	windowDays   int
@@ -67,7 +67,7 @@ func (a *App) refreshAppUsage() {
 				a.syncMenuBarTitle()
 				return
 			}
-			state.report, state.generated, state.errorText = appusage.FromContractReport(usage.Report), usage.GeneratedAt, ""
+			state.report, state.generated, state.errorText = usage.Report, usage.GeneratedAt, ""
 			state.invalidateDerivedUsage()
 			a.syncMenuBarTitle()
 		}
@@ -164,17 +164,17 @@ func (s *appUsageState) invalidateDerivedUsage() {
 	s.windowDays = 0
 }
 
-func (s *appUsageState) usageHeatmap() []appusage.Day {
+func (s *appUsageState) usageHeatmap() []contracts.ApplicationUsageDay {
 	if s.heatmap == nil || !s.heatmapAt.Equal(s.generated) {
-		s.heatmap = s.report.Heatmap(s.generated)
+		s.heatmap = appusage.Heatmap(s.report, s.generated)
 		s.heatmapAt = s.generated
 	}
 	return s.heatmap
 }
 
-func (s *appUsageState) usageWindow(count int) ([]appusage.Day, []appusage.Model) {
+func (s *appUsageState) usageWindow(count int) ([]contracts.ApplicationUsageDay, []appusage.Model) {
 	if s.window == nil || s.windowDays != count || !s.windowAt.Equal(s.generated) {
-		s.window = s.report.Window(s.generated, count)
+		s.window = appusage.Window(s.report, s.generated, count)
 		s.windowModels = appusage.Models(s.window)
 		s.windowDays = count
 		s.windowAt = s.generated

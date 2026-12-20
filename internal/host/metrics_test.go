@@ -196,7 +196,7 @@ func TestStatisticsCommitOnlyWithTheirSessionRecords(t *testing.T) {
 	if stats.Metrics[bad.ID].Total.Totals.Input != 10 || stats.Metrics[good.ID].Total.Totals.Input != 60 {
 		t.Fatalf("statistics committed data without its failed session record: bad=%d good=%d", stats.Metrics[bad.ID].Total.Totals.Input, stats.Metrics[good.ID].Total.Totals.Input)
 	}
-	if stats.ApplicationUsage == nil || stats.ApplicationUsage.Report.Summary.Total != 70 {
+	if stats.ApplicationUsage == nil || stats.ApplicationUsage.Report(time.Now()).Report.Summary.Total != 70 {
 		t.Fatalf("application usage disagrees with committed session records: %+v", stats.ApplicationUsage)
 	}
 }
@@ -212,7 +212,7 @@ func TestRestartFreezesSavedRunningMetricsWithoutHistory(t *testing.T) {
 	index := sessionstore.ProjectIndex(snapshot)
 	restored := index.Restore(contracts.Snapshot{})
 	restored.Metrics = snapshot.Metrics
-	restored.ApplicationUsage = snapshot.ApplicationUsage
+
 	sessionstore.FreezeRecoveredMetrics(&restored)
 	for _, stats := range []contracts.ExecutionMetrics{restored.Metrics["session"].Own, restored.Metrics["session"].Total, restored.Metrics["session"].Turns["run"]} {
 		duration, known := stats.Elapsed(start.Add(24 * time.Hour))

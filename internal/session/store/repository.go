@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"gcode/internal/appusage"
 	"maps"
 	"slices"
 
@@ -11,6 +12,7 @@ import (
 )
 
 type Repository struct {
+	Usage           appusage.Ledger
 	storage         *storage.Store
 	state           *contracts.Snapshot
 	Transcripts     session.Transcripts

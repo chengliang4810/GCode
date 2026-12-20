@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"gcode/internal/appusage"
 	sessions "gcode/internal/session"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -52,9 +54,9 @@ func TestModelRequestsAccountRetriesToolsModelsAndRestart(t *testing.T) {
 	}
 	core := open()
 	ctx := t.Context()
-	for _, provider := range []string{"A", "B"} {
+	for i, provider := range []string{"A", "B"} {
 		if err := core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: model.Provider{
-			ID: provider, Name: "Frozen " + provider, Protocol: model.Chat, BaseURL: server.URL, Models: []model.Model{{ID: "family/model"}},
+			ID: provider, Name: "Frozen " + provider, Protocol: model.Chat, BaseURL: server.URL, Models: []model.Model{{ID: "family/model", InputPrice: .5 + float64(i), OutputPrice: 1 + float64(i)}},
 		}}}); err != nil {
 			t.Fatal(err)
 		}
@@ -129,6 +131,18 @@ func TestModelRequestsAccountRetriesToolsModelsAndRestart(t *testing.T) {
 	reloaded, err := restored.Snapshot(ctx, sessionID)
 	if err != nil || !reflect.DeepEqual(reloaded.ModelRequests, state.ModelRequests) {
 		t.Fatalf("accounting changed on fork or restart: %v %+v", err, reloaded.ModelRequests)
+	}
+	report, err := restored.ReadApplicationUsage(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := report.Report.Summary
+	if sum.Total != 66 || sum.Cost.Incomplete || math.Abs(sum.Cost.Amount-.0000655) > 1e-12 || sum.Cost != total.Cost || reloaded.Metrics[sessionID].Total.Totals.Cost != total.Cost {
+		t.Fatalf("application and conversation differ after price change, fork or restart: %+v %+v", sum, total)
+	}
+	rows := appusage.Providers(appusage.Window(report.Report, report.GeneratedAt, 2))
+	if len(rows) != 2 || rows[0].ID != "A" || rows[1].ID != "B" || rows[0].Tokens != 41 || rows[1].Tokens != 25 || math.Abs(rows[0].Cost.Amount-.0000255) > 1e-12 || math.Abs(rows[1].Cost.Amount-.00004) > 1e-12 {
+		t.Fatalf("provider totals = %+v", rows)
 	}
 	reloaded.ModelRequests[0].Usage.Input = 99999
 	fresh, _ := restored.Snapshot(ctx, sessionID)

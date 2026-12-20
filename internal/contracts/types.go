@@ -19,32 +19,31 @@ const (
 )
 
 type Snapshot struct {
-	BackgroundTasks  []BackgroundTask               `json:"backgroundTasks,omitempty"`
-	Automations      []Automation                   `json:"automations"`
-	Metrics          map[string]ConversationMetrics `json:"metrics"`
-	ApplicationUsage *ApplicationUsage              `json:"applicationUsage,omitempty"`
-	UserResources    UserResourceState              `json:"userResources"`
-	Runtime          *RuntimeInfo                   `json:"runtime,omitempty"`
-	CustomProviders  []ProviderConfiguration        `json:"customProviders,omitempty"`
-	ModelCatalog     ModelCatalogState              `json:"modelCatalog"`
-	Revision         uint64                         `json:"revision"`
-	Projects         []Project                      `json:"projects"`
-	Devices          []Device                       `json:"devices"`
-	Sessions         []Session                      `json:"sessions"`
-	SessionGroups    []SessionGroup                 `json:"sessionGroups,omitempty"`
-	Messages         map[string][]Message           `json:"messages"`
-	Models           []Model                        `json:"models"`
-	Providers        []Provider                     `json:"providers"`
-	Settings         Settings                       `json:"settings"`
-	Files            []File                         `json:"files"`
-	Changes          []Change                       `json:"changes"`
-	Commits          []Commit                       `json:"commits"`
-	RepoRefs         map[string]RepoRefs            `json:"repoRefs,omitempty"`
-	Terminals        []Terminal                     `json:"terminals"`
-	Queue            []QueuedMessage                `json:"queue"`
-	Runs             []Run                          `json:"runs"`
-	ModelRequests    []ModelRequest                 `json:"modelRequests"`
-	Attachments      []Attachment                   `json:"attachments"`
+	BackgroundTasks []BackgroundTask               `json:"backgroundTasks,omitempty"`
+	Automations     []Automation                   `json:"automations"`
+	Metrics         map[string]ConversationMetrics `json:"metrics"`
+	UserResources   UserResourceState              `json:"userResources"`
+	Runtime         *RuntimeInfo                   `json:"runtime,omitempty"`
+	CustomProviders []ProviderConfiguration        `json:"customProviders,omitempty"`
+	ModelCatalog    ModelCatalogState              `json:"modelCatalog"`
+	Revision        uint64                         `json:"revision"`
+	Projects        []Project                      `json:"projects"`
+	Devices         []Device                       `json:"devices"`
+	Sessions        []Session                      `json:"sessions"`
+	SessionGroups   []SessionGroup                 `json:"sessionGroups,omitempty"`
+	Messages        map[string][]Message           `json:"messages"`
+	Models          []Model                        `json:"models"`
+	Providers       []Provider                     `json:"providers"`
+	Settings        Settings                       `json:"settings"`
+	Files           []File                         `json:"files"`
+	Changes         []Change                       `json:"changes"`
+	Commits         []Commit                       `json:"commits"`
+	RepoRefs        map[string]RepoRefs            `json:"repoRefs,omitempty"`
+	Terminals       []Terminal                     `json:"terminals"`
+	Queue           []QueuedMessage                `json:"queue"`
+	Runs            []Run                          `json:"runs"`
+	ModelRequests   []ModelRequest                 `json:"modelRequests"`
+	Attachments     []Attachment                   `json:"attachments"`
 
 	ContextUsage map[string]ContextUsage `json:"contextUsage"`
 }

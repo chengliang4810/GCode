@@ -2,9 +2,7 @@ package store
 
 import (
 	"gcode/internal/accounting"
-	"gcode/internal/appusage"
 	"gcode/internal/contracts"
-	"slices"
 	"time"
 )
 
@@ -54,65 +52,4 @@ func FreezeRecoveredMetrics(state *contracts.Snapshot) bool {
 	}
 	accounting.Refresh(state, ids)
 	return true
-}
-
-// RestoreUnavailableUsage restores compact records for sessions whose storage
-// write could not commit. The durable index must continue to describe the
-// previous record for those sessions while retaining newly committed data from
-// other sessions.
-func RestoreUnavailableUsage(
-	current, committed *contracts.ApplicationUsage,
-	unavailable []string,
-) *contracts.ApplicationUsage {
-	if current == nil && committed == nil {
-		return nil
-	}
-	base := committed
-	if current != nil {
-		copy := current.Clone()
-		base = &copy
-	} else {
-		copy := committed.Clone()
-		base = &copy
-	}
-	if base.Records == nil {
-		base.Records = make(map[string][]contracts.UsageRecord)
-	}
-	ids := make(map[string]struct{}, len(unavailable))
-	for _, sessionID := range unavailable {
-		if sessionID != "" {
-			ids[sessionID] = struct{}{}
-		}
-	}
-	if len(ids) == 0 {
-		return base
-	}
-	for sessionID := range ids {
-		delete(base.Records, sessionID)
-		if committed == nil {
-			continue
-		}
-		if records, ok := committed.Records[sessionID]; ok {
-			base.Records[sessionID] = slices.Clone(records)
-		}
-	}
-	keptRuns := make([]contracts.Run, 0, len(base.Runs))
-	for _, run := range base.Runs {
-		if _, unavailable := ids[run.SessionID]; !unavailable {
-			keptRuns = append(keptRuns, run)
-		}
-	}
-	if committed != nil {
-		for _, run := range committed.Runs {
-			if _, unavailable := ids[run.SessionID]; unavailable {
-				keptRuns = append(keptRuns, run)
-			}
-		}
-	}
-	base.Runs = keptRuns
-	if base.GeneratedAt.IsZero() {
-		base.GeneratedAt = time.Now()
-	}
-	base.Report = appusage.ToContractReport(appusage.BuildRecords(base.Records, base.Runs, base.GeneratedAt))
-	return base
 }

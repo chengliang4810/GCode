@@ -1,138 +1,102 @@
 package appusage
 
 import (
+	"maps"
 	"slices"
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/model"
 )
 
-type Ledger struct {
-	source *contracts.ApplicationUsage
-	totals *Aggregator
+// Only the session that issued a request owns it. Branches copy messages, never requests.
+type Ledger map[string]Session
+
+type Session struct {
+	DurationMS int64    `json:"durationMs,omitempty"`
+	Requests   []Record `json:"requests,omitempty"`
+	cached     *rollup
 }
 
-func (l *Ledger) Due(usage *contracts.ApplicationUsage, now time.Time) bool {
-	return usage != nil && (Date(usage.GeneratedAt) != Date(now) || usage.GeneratedAt.Location() != now.Location() ||
-		usage == l.source && l.totals.NeedsTimeRefresh(now))
+type Record struct {
+	At      time.Time   `json:"at"`
+	ModelID string      `json:"modelId"`
+	Usage   model.Usage `json:"usage"`
+	Cost    model.Cost  `json:"cost"`
+	Turn    bool        `json:"turn,omitempty"`
+	Tools   int         `json:"tools,omitempty"`
 }
 
-func (l *Ledger) Refresh(state *contracts.Snapshot, loaded func(string) bool, dirty []string, now time.Time) bool {
+func (l Ledger) Restore(committed Ledger, unavailable []string) Ledger {
+	result := maps.Clone(l)
+	if result == nil {
+		result = make(Ledger)
+	}
+	for _, id := range unavailable {
+		if saved, ok := committed[id]; ok {
+			result[id] = saved
+		} else {
+			delete(result, id)
+		}
+	}
+	return result
+}
+
+func (l *Ledger) Refresh(state *contracts.Snapshot, loaded func(string) bool, dirty []string) bool {
 	valid := make(map[string]bool, len(state.Sessions))
 	for _, s := range state.Sessions {
 		valid[s.ID] = true
 	}
-	active := make(map[string]bool, len(dirty))
+	changed := false
+	for id := range *l {
+		if !valid[id] {
+			delete(*l, id)
+			changed = true
+		}
+	}
+	pending := make(Ledger, len(dirty))
 	for _, id := range dirty {
 		if valid[id] && loaded(id) {
-			active[id] = true
+			pending[id] = Session{}
 		}
 	}
-	usage := state.ApplicationUsage
-	if usage == nil {
-		if len(active) == 0 {
-			return false
-		}
-		usage = &contracts.ApplicationUsage{}
-		state.ApplicationUsage = usage
+	if len(pending) == 0 {
+		return changed
 	}
-	if usage.Records == nil {
-		usage.Records = make(map[string][]contracts.UsageRecord)
+	if *l == nil {
+		*l = make(Ledger)
 	}
-
-	// A failed save restores an earlier source, invalidating incremental totals.
-	changed := l.source != usage
-	if changed {
-		l.source = usage
-		l.totals = NewAggregator(usage.Records, usage.Runs, now)
-	}
-	for id := range usage.Records {
-		if valid[id] {
+	turns := make(map[string]bool)
+	for _, q := range state.ModelRequests {
+		next, ok := pending[q.SessionID]
+		if !ok {
 			continue
 		}
-		delete(usage.Records, id)
-		l.totals.ReplaceSession(id, nil)
+		first := q.TurnID != "" && !turns[q.TurnID]
+		if first {
+			turns[q.TurnID] = true
+		}
+		id := q.ModelID
+		if id != "" && q.ProviderID != "" {
+			id = q.ProviderID + "/" + id
+		}
+		next.Requests = append(next.Requests, Record{At: q.CreatedAt, ModelID: id, Usage: q.Usage, Cost: q.Cost, Turn: first, Tools: q.ToolCount})
+		pending[q.SessionID] = next
+	}
+	for _, run := range state.Runs {
+		next, ok := pending[run.SessionID]
+		if !ok || run.Status != contracts.RunStatusCompleted {
+			continue
+		}
+		next.DurationMS += max(0, run.DurationMS)
+		pending[run.SessionID] = next
+	}
+	for id, next := range pending {
+		if old, ok := (*l)[id]; ok && old.DurationMS == next.DurationMS && slices.Equal(old.Requests, next.Requests) {
+			continue
+		}
+		(*l)[id] = next
 		changed = true
 	}
-	for id := range active {
-		records := contracts.UsageRecordsFromMessages(state.Messages[id])
-		if old, found := usage.Records[id]; found && slices.Equal(old, records) {
-			continue
-		}
-		usage.Records[id] = records
-		l.totals.ReplaceSession(id, records)
-		changed = true
-	}
-	if runs, updated := updateRuns(usage.Runs, state.Runs, valid, active); updated {
-		usage.Runs = runs
-		l.totals.SetRuns(runs)
-		changed = true
-	}
-	if !changed && !usage.GeneratedAt.IsZero() && !l.Due(usage, now) {
-		return false
-	}
-	usage.Report = ToContractReport(l.totals.Report(now))
-	usage.GeneratedAt = now
-	return true
-}
-
-func usageRun(run contracts.Run) contracts.Run {
-	return contracts.Run{ID: run.ID, SessionID: run.SessionID, Status: run.Status, DurationMS: run.DurationMS}
-}
-
-func updateRuns(saved, current []contracts.Run, valid, active map[string]bool) ([]contracts.Run, bool) {
-	next := make(map[string][]contracts.Run, len(active))
-	for _, r := range current {
-		if active[r.SessionID] {
-			next[r.SessionID] = append(next[r.SessionID], usageRun(r))
-		}
-	}
-	at := make(map[string]int, len(next))
-	changed := false
-	for _, r := range saved {
-		id := r.SessionID
-		if !valid[id] {
-			changed = true
-			break
-		}
-		if !active[id] {
-			continue
-		}
-		if at[id] >= len(next[id]) || next[id][at[id]] != r {
-			changed = true
-			break
-		}
-		at[id]++
-	}
-	if !changed {
-		for id, runs := range next {
-			if at[id] != len(runs) {
-				changed = true
-				break
-			}
-		}
-	}
-	if !changed {
-		return saved, false
-	}
-	out := make([]contracts.Run, 0, len(saved))
-	for _, r := range saved {
-		id := r.SessionID
-		if !valid[id] {
-			continue
-		}
-		if !active[id] {
-			out = append(out, r)
-			continue
-		}
-		out = append(out, next[id]...)
-		delete(next, id)
-	}
-	for _, r := range current {
-		if rows, ok := next[r.SessionID]; ok {
-			out = append(out, rows...)
-			delete(next, r.SessionID)
-		}
-	}
-	return out, true
+	return changed
 }

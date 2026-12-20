@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"gcode/internal/model"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -9,7 +10,6 @@ import (
 	"time"
 
 	"gcode/internal/appusage"
-	"gcode/internal/contracts"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,25 +25,18 @@ func TestSettingsUsageThemesAndNarrowWindows(t *testing.T) {
 					app.state.Settings.Appearance.Mode = "Dark"
 					app.state.Settings.Appearance.ThemeID = "gcode-dark"
 				}
-				app.state.Messages = make(map[string][]contracts.Message)
 				now := time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC)
+				history := appusage.Session{DurationMS: (51*60*60 + 4*60 + 5) * 1000}
 				for i := range 40 {
-					model := "custom/model-a"
+					id := "custom/model-a"
 					if i%3 == 0 {
-						model = "custom/model-b"
+						id = "custom/model-b"
 					}
-					app.state.Messages["history"] = append(app.state.Messages["history"], contracts.Message{
-						ID: fmt.Sprint(i), TurnID: fmt.Sprint(i), Role: "assistant", ModelID: model,
-						CreatedAt: now.AddDate(0, 0, -i),
-						Usage:     contracts.Usage{InputTokens: (i%7 + 1) * 1200, OutputTokens: 300, CachedTokens: 200},
-					})
-				}
-				runs := []contracts.Run{
-					{ID: "long-session", SessionID: "history", Status: "completed", DurationMS: (51*60*60 + 4*60 + 5) * 1000},
+					history.Requests = append(history.Requests, appusage.Record{At: now.AddDate(0, 0, -i), ModelID: id, Turn: true, Usage: model.Usage{Known: true, Input: (i%7 + 1) * 1200, Output: 300, Cached: 200}})
 				}
 				app.route = "settings"
 				app.selectSettingsSection("Usage statistics")
-				app.appUsage.report = appusage.BuildWithRecords(nil, app.state.Messages, runs, now)
+				app.appUsage.report = appusage.Ledger{"history": history}.Report(now).Report
 				app.appUsage.generated = now
 				app.appUsage.invalidateDerivedUsage()
 				tt := ui.NewTester(app.View, float32(width), 1400)

@@ -2,34 +2,26 @@ package desktop
 
 import (
 	"fmt"
+	"gcode/internal/model"
 	"testing"
 	"time"
 
 	"gcode/internal/appusage"
-
-	"gcode/internal/contracts"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestSidebarUsageOpensApplicationStatisticsSettings(t *testing.T) {
 	a := testApp(t)
 	now := time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC)
-	messages := map[string][]contracts.Message{
-		"one": {{ID: "one", ModelID: "provider/model-a", CreatedAt: now, Usage: contracts.Usage{InputTokens: 100, OutputTokens: 30, CachedTokens: 60}}},
-		"two": {{ID: "two", ModelID: "provider/model-b", CreatedAt: now.AddDate(0, 0, -8), Usage: contracts.Usage{InputTokens: 50, OutputTokens: 20, CachedTokens: 10}}},
+	ledger := appusage.Ledger{
+		"one": {Requests: []appusage.Record{{At: now, ModelID: "provider/model-a", Usage: model.Usage{Known: true, Input: 100, Output: 30, Cached: 60}}}},
+		"two": {Requests: []appusage.Record{{At: now.AddDate(0, 0, -8), ModelID: "provider/model-b", Usage: model.Usage{Known: true, Input: 50, Output: 20, Cached: 10}}}},
 	}
-	a.state.Messages = messages
-	a.state.Runs = nil
-	usage := contracts.ApplicationUsage{Records: make(map[string][]contracts.UsageRecord, len(messages))}
-	for sessionID, sessionMessages := range messages {
-		usage.Records[sessionID] = contracts.UsageRecordsFromMessages(sessionMessages)
-	}
-
 	tt := ui.NewTester(a.View, 1320, 1200)
 	if err := tt.Click(a.t("Usage statistics")); err != nil {
 		t.Fatal(err)
 	}
-	a.appUsage.report = appusage.BuildWithRecords(usage.Records, messages, nil, now)
+	a.appUsage.report = ledger.Report(now).Report
 	a.appUsage.generated = now
 	a.appUsage.invalidateDerivedUsage()
 	a.appUsage.publish()
@@ -82,7 +74,7 @@ func TestSidebarUsageOpensApplicationStatisticsSettings(t *testing.T) {
 		t.Fatal("daily heatmap retained the cumulative value")
 	}
 	now = now.AddDate(0, 0, 7)
-	a.appUsage.report = appusage.BuildWithRecords(usage.Records, messages, nil, now)
+	a.appUsage.report = ledger.Report(now).Report
 	a.appUsage.generated = now
 	a.appUsage.invalidateDerivedUsage()
 	a.appUsage.publish()
