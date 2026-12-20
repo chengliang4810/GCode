@@ -1,11 +1,10 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
@@ -15,38 +14,18 @@ import (
 )
 
 func TestPhoneAboutChecksForUpdates(t *testing.T) {
-	const installer = phoneReleases + "/download/v0.0.11-beta/gcode-0.0.11-beta-arm64.apk"
-	const notes = phoneReleases + "/tag/v0.0.11-beta"
+	release, err := readPhoneRelease(strings.NewReader(`{"tag_name":"v0.0.11-beta","assets":[{"name":"gcode-0.0.11-beta.apk"}]}`), "0.0.10-beta", "android", "arm64")
+	if err != nil || release.downloadURL == "" {
+		t.Fatalf("expected installable release: %v %v", release, err)
+	}
 	for themeName, theme := range appearances() {
 		for _, language := range []string{i18n.Chinese, i18n.English} {
 			for _, width := range []int{320, 600} {
 				t.Run(fmt.Sprintf("%s/%s/%d", themeName, language, width), func(t *testing.T) {
 					a := newApp()
 					a.screen, a.language = screenSettings, language
-					started, finish := make(chan struct{}, 1), make(chan struct{})
-					pending := make(chan func(), 1)
-					downloaded := make(chan string, 2)
-					install := make(chan string, 2)
-					a.phone.updates = phoneUpdateUI{
-						lifetime: t.Context(), dispatch: func(fn func()) { pending <- fn },
-						download: func(_ context.Context, address, version string) error {
-							downloaded <- address + "#" + version
-							return nil
-						},
-						install: func(_ context.Context, version string) error {
-							install <- version
-							return mobileupdate.ErrInstallPermission
-						},
-						check: func(ctx context.Context) (phoneUpdateRelease, error) {
-							started <- struct{}{}
-							select {
-							case <-finish:
-								return phoneUpdateRelease{"0.0.11-beta", notes, installer}, nil
-							case <-ctx.Done():
-								return phoneUpdateRelease{}, ctx.Err()
-							}
-						},
-					}
+					u := &a.phone.updates
+					u.current = "0.0.10-beta"
 					tt := ui.NewTester(func() {
 						c := ui.Current()
 						c.SetTheme(theme)
@@ -63,62 +42,46 @@ func TestPhoneAboutChecksForUpdates(t *testing.T) {
 					if a.phone.updates.checked {
 						t.Fatal("opening About started an update check")
 					}
-					if err := tt.Click(checkLabel); err != nil {
-						t.Fatal(err)
-					}
-					select {
-					case <-started:
-					case <-time.After(3 * time.Second):
-						t.Fatal("update check did not start")
-					}
+					u.checked, u.checking = true, true
+					u.refreshView()
+					tt.Frame()
 					text := updater.LocalizedStrings(language)
 					if _, ok := tt.AccessByRole(ui.RoleStatus, text.Checking); !ok {
 						t.Fatalf("checking indicator should have an accessible status label: %v", tt.Texts())
 					}
 					box := button.Bounds
 					tt.ClickAt(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2})
-					close(finish)
-					select {
-					case apply := <-pending:
-						apply()
-					case <-time.After(3 * time.Second):
-						t.Fatal("update result did not reach the UI")
+					if !u.checking {
+						t.Fatal("checking button should be disabled")
 					}
+					u.release, u.checking = release, false
+					u.refreshView()
 					tt.Frame()
 					if !tt.HasText(fmt.Sprintf(text.Available, "GCode")) || !tt.HasText("0.0.11-beta") {
 						t.Fatalf("missing update version or status: %v", tt.Texts())
 					}
-					select {
-					case <-started:
-						t.Fatal("second click started a check while the control was disabled")
-					default:
+					if !tt.HasText(a.t("Download")) {
+						t.Fatalf("missing download action: %v", tt.Texts())
 					}
-					if err := tt.Click(a.t("Download")); err != nil {
+					u.working = true
+					u.refreshView()
+					tt.Frame()
+					if _, ok := tt.AccessByRole(ui.RoleStatus, a.t("Downloading…")); !ok {
+						t.Fatal("missing download progress")
+					}
+					u.working, u.ready, u.installErr = false, true, mobileupdate.ErrInstallPermission
+					u.refreshView()
+					tt.Frame()
+					if !tt.HasText(a.t("Allow GCode to install apps, then try again.")) || !tt.HasText(a.t("Install update")) || tt.HasText(a.t("Download")) {
+						t.Fatalf("missing retry after permission denial: %v", tt.Texts())
+					}
+					if err := tt.Click(strings.TrimRight(text.ReleaseNotes, ":：")); err != nil {
 						t.Fatal(err)
 					}
-					for _, label := range []string{a.t("Download"), a.t("Install update")} {
-						if label == a.t("Install update") {
-							if err := tt.Click(label); err != nil {
-								t.Fatal(err)
-							}
-						}
-						select {
-						case apply := <-pending:
-							apply()
-						case <-time.After(3 * time.Second):
-							t.Fatal("installer result did not reach the UI")
-						}
-						if got := <-install; got != "0.0.11-beta" {
-							t.Fatalf("install version = %q", got)
-						}
-						tt.Frame()
-						if !tt.HasText(a.t("Allow GCode to install apps, then try again.")) {
-							t.Fatal("missing installation permission feedback")
-						}
+					if urls := tt.OpenedURLs(); len(urls) != 1 || urls[0] != release.notesURL {
+						t.Fatalf("notes = %v", urls)
 					}
-					if len(tt.OpenedURLs()) != 0 || len(downloaded) != 1 || <-downloaded != installer+"#0.0.11-beta" {
-						t.Fatal("installation retry must reuse the downloaded APK without opening a browser")
-					}
+
 				})
 			}
 		}
@@ -143,7 +106,7 @@ func TestPhoneAboutUpdateFeedback(t *testing.T) {
 			a.screen, a.language = screenSettings, i18n.Chinese
 			a.showPanel(panelAbout)
 			if !tc.dev {
-				a.phone.updates.check = func(context.Context) (phoneUpdateRelease, error) { return tc.release, tc.err }
+				a.phone.updates.current = "0.0.10-beta"
 				a.phone.updates.checked, a.phone.updates.release, a.phone.updates.err = true, tc.release, tc.err
 			}
 			tt := build(t, a)

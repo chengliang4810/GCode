@@ -91,7 +91,7 @@ func main() {
 			})
 			a.refreshKeepalive()
 		}
-		a.initPhoneUpdateCheck(runtime.GOOS, runtime.GOARCH)
+		a.initPhoneUpdateCheck()
 		mygo.App.OnLocaleChanged(func(locale string) {
 			a.update(func() { a.language = i18n.Normalize(locale) })
 		})

@@ -11,18 +11,15 @@ import (
 	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
 
-	"gcode/internal/githubaccess"
 	"gcode/internal/mobileupdate"
 )
 
 type phoneUpdateUI struct {
-	download    func(context.Context, string, string) error
-	install     func(context.Context, string) error
+	current     string
 	downloadErr error
 	installErr  error
 	working     bool
 	ready       bool
-	check       func(context.Context) (phoneUpdateRelease, error)
 	dispatch    func(func())
 	lifetime    context.Context
 	checking    bool
@@ -32,23 +29,14 @@ type phoneUpdateUI struct {
 	revision    *ui.Signal[uint64]
 }
 
-func (a *app) initPhoneUpdateCheck(platform, arch string) {
+func (a *app) initPhoneUpdateCheck() {
 	current := mygo.App.Version()
 	if mygo.IsDev() || current == "" {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a.win.OnClosed(cancel)
-	a.phone.updates = phoneUpdateUI{
-		lifetime: ctx, dispatch: a.win.Update,
-		check: func(ctx context.Context) (phoneUpdateRelease, error) {
-			return checkPhoneRelease(ctx, githubaccess.Download, current, platform, arch)
-		},
-	}
-	if platform == "android" {
-		a.phone.updates.download = mobileupdate.Download
-		a.phone.updates.install = mobileupdate.Install
-	}
+	a.phone.updates = phoneUpdateUI{current: current, lifetime: ctx, dispatch: a.win.Update}
 }
 
 func (u *phoneUpdateUI) viewUpdates() *ui.Signal[uint64] {
@@ -65,37 +53,39 @@ func (u *phoneUpdateUI) refreshView() {
 }
 
 func (u *phoneUpdateUI) startDownload() {
-	if u.working || u.checking || u.release.downloadURL == "" || u.download == nil || u.install == nil {
+	if u.working || u.checking || u.release.downloadURL == "" {
 		return
 	}
 	u.working = true
 	u.downloadErr, u.installErr = nil, nil
 	u.refreshView()
 	release, ready := u.release, u.ready
-	download, install, lifetime, dispatch := u.download, u.install, u.lifetime, u.dispatch
+	lifetime, dispatch := u.lifetime, u.dispatch
 	go func() {
 		var downloadErr, installErr error
 		if !ready {
 			ctx, cancel := context.WithTimeout(lifetime, 8*time.Minute)
-			downloadErr = download(ctx, release.downloadURL, release.version)
+			downloadErr = mobileupdate.Download(ctx, release.downloadURL, release.version)
 			cancel()
 			ready = downloadErr == nil
 		}
 		if ready && lifetime.Err() == nil {
-			installErr = install(lifetime, release.version)
+			installErr = mobileupdate.Install(lifetime, release.version)
 			if errors.Is(installErr, mobileupdate.ErrInvalidAPK) {
 				ready = false
 			}
 		}
-		if lifetime.Err() == nil {
-			dispatch(func() {
-				if lifetime.Err() == nil {
-					u.working, u.ready = false, ready
-					u.downloadErr, u.installErr = downloadErr, installErr
-					u.refreshView()
-				}
-			})
+		if lifetime.Err() != nil {
+			return
 		}
+		dispatch(func() {
+			if lifetime.Err() != nil {
+				return
+			}
+			u.working, u.ready = false, ready
+			u.downloadErr, u.installErr = downloadErr, installErr
+			u.refreshView()
+		})
 	}()
 }
 
@@ -107,15 +97,15 @@ func (u *phoneUpdateUI) start() {
 	u.ready, u.downloadErr, u.installErr = false, nil, nil
 	u.checked = true
 	defer u.refreshView()
-	if u.check == nil {
+	if u.current == "" {
 		return
 	}
 	u.checking = true
-	check, dispatch, lifetime := u.check, u.dispatch, u.lifetime
+	current, dispatch, lifetime := u.current, u.dispatch, u.lifetime
 	go func() {
 		ctx, cancel := context.WithTimeout(lifetime, 40*time.Second)
 		defer cancel()
-		release, err := check(ctx)
+		release, err := checkPhoneRelease(ctx, current)
 		if lifetime.Err() != nil {
 			return
 		}
@@ -135,7 +125,6 @@ func (a *app) phoneUpdateRows(k tokens) {
 func (a *app) phoneUpdateStatus(k tokens) {
 	c := ui.Current()
 	u := &a.phone.updates
-	// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 	cardRow(k, cardRowOptions{
 		Glyph: icon("tag"), Label: a.t("Check for updates…"), Disabled: u.checking || u.working, OnClick: u.start,
 	})
@@ -162,7 +151,7 @@ func (a *app) phoneUpdateStatus(k tokens) {
 		message, role = a.t("Could not open the installer. Try again."), ui.RoleAlert
 	case u.ready:
 		message = a.t("Update downloaded.")
-	case u.check == nil:
+	case u.current == "":
 		message = text.DevelopmentBuild
 	case u.err != nil:
 		message, role = text.CheckError, ui.RoleAlert
@@ -175,31 +164,26 @@ func (a *app) phoneUpdateStatus(k tokens) {
 	}
 	switch {
 	case progress.label != "":
-		// TODO(mygo 1.0): cardStatus no longer takes a context: give the key to the element it makes with .Key
 		cardStatus(k, progress)
 	case role == ui.RoleAlert:
-		// TODO(mygo 1.0): cardError no longer takes a context: give the key to the element it makes with .Key
 		cardError(k, message)
 	default:
-		// TODO(mygo 1.0): cardNote no longer takes a context: give the key to the element it makes with .Key
 		cardNote(k, message, k.Muted).Role(role).Label(message)
 	}
 
 	release := u.release
-	if release.downloadURL != "" && u.download != nil {
+	if release.downloadURL != "" {
 		label := a.t("Download")
 		if u.ready {
 			label = a.t("Install update")
 		}
 		cardDivider(k)
-		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 		cardRow(k, cardRowOptions{
 			Label: label, Chevron: true, Disabled: u.working, OnClick: u.startDownload,
 		})
 	}
 	if release.notesURL != "" {
 		cardDivider(k)
-		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 		cardRow(k, cardRowOptions{
 			Label: strings.TrimRight(text.ReleaseNotes, ":："), Value: release.version, Chevron: true,
 			OnClick: func() { c.OpenURL(release.notesURL) },

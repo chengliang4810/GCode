@@ -7,10 +7,12 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"runtime"
 
 	"github.com/egoist/mygo"
 
 	"gcode/internal/appinfo"
+	"gcode/internal/githubaccess"
 )
 
 const phoneReleases = "https://github.com/" + appinfo.ReleaseRepository + "/releases"
@@ -24,24 +26,25 @@ type phoneUpdateRelease struct {
 	downloadURL string
 }
 
-func checkPhoneRelease(ctx context.Context, fetch func(context.Context, string, func(*http.Response) error) error, current, platform, arch string) (phoneUpdateRelease, error) {
+func checkPhoneRelease(ctx context.Context, current string) (phoneUpdateRelease, error) {
 	var release phoneUpdateRelease
-	err := fetch(ctx, phoneLatestRelease, func(resp *http.Response) error {
-		const maxMetadata = 4 << 20
-		data, err := io.ReadAll(io.LimitReader(resp.Body, maxMetadata+1))
-		if err != nil {
-			return err
-		}
-		if len(data) > maxMetadata {
-			return fmt.Errorf("GitHub release metadata exceeds its size limit")
-		}
-		release, err = parsePhoneRelease(data, current, platform, arch)
+	err := githubaccess.Download(ctx, phoneLatestRelease, func(resp *http.Response) error {
+		var err error
+		release, err = readPhoneRelease(resp.Body, current, runtime.GOOS, runtime.GOARCH)
 		return err
 	})
 	return release, err
 }
 
-func parsePhoneRelease(data []byte, current, platform, arch string) (phoneUpdateRelease, error) {
+func readPhoneRelease(body io.Reader, current, platform, arch string) (phoneUpdateRelease, error) {
+	const maxMetadata = 4 << 20
+	data, err := io.ReadAll(io.LimitReader(body, maxMetadata+1))
+	if err != nil {
+		return phoneUpdateRelease{}, err
+	}
+	if len(data) > maxMetadata {
+		return phoneUpdateRelease{}, fmt.Errorf("GitHub release metadata exceeds its size limit")
+	}
 	var result struct {
 		Tag    string `json:"tag_name"`
 		Assets []struct {
@@ -60,20 +63,12 @@ func parsePhoneRelease(data []byte, current, platform, arch string) (phoneUpdate
 		return phoneUpdateRelease{}, nil
 	}
 	release := phoneUpdateRelease{version: version, notesURL: phoneReleases + "/tag/" + result.Tag}
-	if platform != "android" {
-		return release, nil
-	}
-	switch arch {
-	case "arm64", "amd64", "arm":
-	default:
-		return release, nil
-	}
-	base := "gcode-" + version
-	for _, name := range []string{base + "-" + arch + ".apk", base + ".apk"} {
+	if platform == "android" && arch == "arm64" {
+		name := "gcode-" + version + ".apk"
 		for _, asset := range result.Assets {
 			if asset.Name == name {
 				release.downloadURL = phoneReleases + "/download/" + result.Tag + "/" + name
-				return release, nil
+				break
 			}
 		}
 	}
