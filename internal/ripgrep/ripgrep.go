@@ -101,7 +101,10 @@ func publish(root *os.Root, name string, source io.Reader, perm os.FileMode, wan
 	if fmt.Sprintf("%x", sum.Sum(nil)) != want {
 		return fmt.Errorf("invalid embedded ripgrep %s checksum", name)
 	}
-	// Other host processes can publish the same verified binary concurrently.
+	// A concurrent host may already be executing the winner.
+	if err := root.Link(temp, name); err == nil || valid(root, name, perm, want) {
+		return nil
+	}
 	if err := root.Rename(temp, name); err != nil && !valid(root, name, perm, want) {
 		return err
 	}
