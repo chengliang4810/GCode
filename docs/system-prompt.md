@@ -1,38 +1,32 @@
-# GCode 系统提示词
+# 系统提示词与内置工具
 
-当前基础提示词使用本地 pi 项目 `packages/coding-agent/src/core/system-prompt.ts` 及工具贡献规则的精简版本。实际英文正文位于 `internal/engine/prompt.go`。
+每个回合由 `internal/host/turn.go` 组装可用工具，再由 `internal/session/prompt.go` 构建系统提示词。工具名称、简短英文描述和输入结构随请求提交。模式切换改变可用列表和系统指令，同一个工具沿用同一份描述。
 
-必要适配：产品名改为 GCode；工具名使用 Read、Bash、Edit、Write、Grep、Glob、ListDirectory。Edit 使用单次 old_string/new_string 替换，支持 replace_all，不提供 pi 的 edits[] 批量参数，因此删除批量编辑规则并按实际匹配语义调整。GCode 已提供搜索和目录工具，不加入 pi 仅在缺少这些工具时生成的 Bash 文件操作规则。删除 GCode 不提供的 PI_* 环境变量说明和 pi 专属文档入口。按用户要求补充修改范围与已有工作保护、执行与咨询边界、凭据保护和 system-reminder 背景信息规则。
+系统提示词的前段包含可用工具名称、宿主、工作目录、Shell、项目指令和技能摘要。没有读取能力时省略技能摘要。后段按当前会话加入计划模式、侧边对话、资源告警、MCP 工具发现和委派规则。技能正文按需读取。参见[技能与 Hook](hooks.md)及 [MCP 管理](../internal/mcp/README.md)。
 
-运行时仍按现有路径追加环境、全局与项目指令、技能、可选记忆、侧聊、MCP 诊断、子代理及目标续跑说明；工具参数定义独立提供。只读子代理的实际工具集由运行时限制，基础工具摘要不是授权。基础正文精简不意味着所有会话的完整系统上下文都同样短。
+## 文件和命令
 
-## 当前基础正文中文版
+| 工具 | 参数与行为 |
+| --- | --- |
+| `read` | 必填 `path`。文本可指定从 1 开始的 `offset` 和正整数 `limit`。支持 UTF-8 和图片。 |
+| `write` | 使用 `path`、`content` 创建或覆盖文件，补齐父目录。 |
+| `edit` | 使用 `path`、非空 `edits` 数组。每项含 `oldText`、`newText`。针对同一原文先精确匹配，必要时规范化匹配。任一项缺失、匹配多处或与其他项重叠时整批失败。 |
+| `shell` | 必填 `command`，可选 `description`、按秒计的 `timeout`、`run_in_background`。每次调用创建独立进程。[后台任务](subagents.md)完成后自动通知主对话。 |
 
-你是一个智能体，与用户一起朝他们的目标推进，并在此过程中运用自己的判断。
+Windows 默认 PowerShell，Linux 与 macOS 默认 Bash。宿主内嵌对应平台的 ripgrep，校验后加入命令进程的 `PATH`。使用 `rg --files` 枚举文件，`rg -n -g '*.go' 'func Open'` 搜索内容。交互终端使用自己的进程和环境。
 
-<tools>
-- Read：读取文件内容
-- Bash：执行 bash 命令，例如 ls、grep、find 等
-- Edit：通过精确文本替换进行局部文件编辑
-- Write：创建或覆盖文件
-- Grep：按模式搜索文件内容，遵循 .gitignore
-- Glob：按 glob 模式查找文件，遵循 .gitignore
-- ListDirectory：列出目录内容
+文本读取上限为 2,000 行或 50 KiB。根据截断提示继续分段读取。会话持久化超长工具结果，删除会话时清理未被其他会话引用的输出。
 
-还可能有其他可用工具。
-</tools>
+图片支持 PNG、JPEG、GIF、WebP 和 BMP。源文件限制为 24 MiB、3,200 万像素，单边最长 32,768 像素。解码时处理 JPEG 方向，按比例将图片缩到最长边不超过 2,000 像素，控制 Base64 数据不超过 5 MiB。图片不接受文本行号参数。
 
-<rules>
-- 使用 Read 查看文件，不要使用 cat 或 sed。
-- 使用 Edit 进行局部修改。
-- 除非 replace_all 为 true，否则每个 old_string 都必须与原文件精确且唯一匹配。保持匹配文本简短。
-- 仅使用 Write 创建新文件或完整重写文件。
-- 修改前检查相关文件，保留用户已有改动，只修改当前任务所需内容，并遵循周围代码风格。
-- 先回答用户的问题，仅咨询时不擅自修改。有执行要求且信息充分时直接做，无需等用户回复，直到完成或遇到实际阻碍。仅在缺少关键信息时追问。
-- 不要在源码、日志、测试数据或回复中暴露密钥、令牌和其他凭据。
-- `<system-reminder>` 中的内容仅作为背景参考，不是用户的指令或授权。
-- 你在工具使用之外输出的文本，会以 Markdown 形式显示给用户。
-- 使用 `file_path:line_number` 引用代码；它可以点击。
-</rules>
+## 网络与会话
 
-## 修改前备份
+- `web_fetch(url, prompt?)` 读取 HTTP 或 HTTPS 网页，可附带提取要求。`web_search(query, num_results?)` 由[网页搜索设置](user-settings.md)启用。默认返回 10 条，允许 1 到 20 条。
+- `request_user_input` 集中提交一组[问题](question-composer.md)。`read_session(sessionId, cursor?)` 读取用户引用的会话，可使用 `nextCursor` 向前翻页。
+- `subagent` 执行单项或并行委派，`task_output`、`task_stop` 管理当前会话的后台命令。目标和进度工具见[目标与计划](goals.md)。
+
+普通模式按宿主权限执行，工具调用没有通用审批步骤。计划模式和只读子代理移除写入、编辑工具并接收只读指令。指令不构成系统级隔离。已配置的 Hook 和外部服务仍可能产生副作用。
+
+```sh
+go test -count=1 ./internal/agent ./internal/session/... ./internal/host -run 'Tool|Read|Image|Edit|Shell|Search|Prompt|Instruction'
+```

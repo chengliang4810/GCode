@@ -1,18 +1,19 @@
-# 日志排查
+# 日志和诊断
 
-路径相对于实际运行的数据目录。默认数据目录是 `~/.gcode`，远程会话从宿主机取日志。
+以下路径位于宿主数据目录。默认位置是 `~/.gcode/host`。配置与各会话实际使用的数据目录见[会话存储](session-storage.md)。
 
-| 排查对象 | 文件 |
+| 路径 | 用途 |
 | --- | --- |
-| 会话执行、取消、目标操作 | `logs/session/{sessionid}.log` |
-| 桌面目标执行与界面刷新 | `logs/desktop/{sessionid}.log` |
-| 桌面草稿、退出保存、图标 | `logs/desktop/gcode.log` |
-| 自动化任务 | `logs/automation/{id}.log`，调度器诊断见同目录 `gcode.log` |
-| 服务监听、中继及配对 | `logs/connection/gcode.log` |
-| 性能采样和手动抓取记录 | `logs/performance/gcode.log` |
-| 持久化与清理 | `logs/storage/gcode.log` |
-| 模型目录 | `logs/model/gcode.log` |
-| 供应商凭据读取审计 | `logs/audit/{providerid}.log` |
-| 其他应用诊断 | `logs/gcode.log` |
+| `logs/gcode.log` | 应用启动、运行和异常记录 |
+| `logs/session/<会话 ID>.log` | 单个会话的运行记录 |
+| `logs/performance/` | [性能诊断](performance-diagnostics.md)采样 |
+| `model-wire/` | 启用详细诊断后记录的模型请求、响应和元数据 |
+| `sessions/<会话 ID>/session.jsonl` | 持久化业务记录，排查时按已提交位置读取 |
 
-先按问题类型和已知 ID 打开对应文件。用 `tail -n 80` 查看末尾，按 UTC 时间、请求 ID 或运行 ID 关联其他文件。分类文件在首次写入时创建，每个文件最多 8 MiB，到上限从头写入。永久删除会话后，宿主清理该会话日志。删除项目或会话时，宿主在所有已登记的数据根按会话 ID 清理日志，包括默认目录与切换后的目录。目录离线时会记录清理错误，其他可访问目录照常清理。切换数据目录后，新会话的日志写入新的数据根，已有会话继续使用原数据根。
+在「设置 → 通用」中开启详细诊断，复现问题后关闭。默认关闭。记录时会处理已知凭据和敏感字段，内容可能包含项目代码、文件名或用户输入。
+
+同页的导出操作将系统摘要和当前数据目录最近最多 20 组模型请求写入 ZIP，归档上限 24 MiB。摘要包含版本、平台、会话数量和运行状态。导出时再次处理敏感信息。导出范围限于摘要和选中的模型记录，分享前请检查文件内容。
+
+```sh
+go test -count=1 ./internal/diagnostics ./internal/model ./internal/host ./internal/storage -run 'Diagnos|Wire|Redact|RuntimeLog|SessionLog'
+```
