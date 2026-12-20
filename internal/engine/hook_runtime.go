@@ -6,6 +6,7 @@ import (
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/resources"
+	sessions "gcode/internal/session"
 	"strings"
 	"time"
 )
@@ -29,18 +30,14 @@ func (e *Engine) queueHookResult(sessionID string, execution agent.HookExecution
 	if err := e.journal.EnsureLoaded(sessionID); err != nil {
 		return err
 	}
-	idPrefix := "hook"
-	if wakeIdle {
-		idPrefix = "hook-rewake"
-	}
-	e.state.Queue = append(e.state.Queue, contracts.QueuedMessage{ID: contracts.NewID(idPrefix), SessionID: sessionID, Source: "hook", Delivery: contracts.DeliverySteer,
+	e.state.Queue = append(e.state.Queue, contracts.QueuedMessage{ID: contracts.NewID("hook"), SessionID: sessionID, Source: "hook", Delivery: contracts.DeliverySteer,
 		Text: "<system-reminder>\n" + text + "\n</system-reminder>", Prompt: "<system-reminder>\n" + text + "\n</system-reminder>", CreatedAt: time.Now()})
 	if err := e.persistLocked(sessionID); err != nil {
 		return err
 	}
 	e.publishLocked(contracts.Event{Kind: contracts.EventQueueChanged, SessionID: sessionID})
-	if wakeIdle && e.runs[sessionID] == nil {
-		if err := e.startAutomaticLocked(e.state.Sessions[index], ""); err != nil {
+	if wakeIdle {
+		if err := e.wakeLocked(sessionID, sessions.Wake{Hook: true}); err != nil {
 			return fmt.Errorf("background hook result is queued but session cannot resume: %w", err)
 		}
 	}

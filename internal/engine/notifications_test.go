@@ -17,17 +17,20 @@ import (
 
 func TestBackgroundShellReturnsToOriginalConversation(t *testing.T) {
 	for _, tc := range []struct {
-		name       string
-		protocol   model.Protocol
-		goal, stop bool
+		name                             string
+		protocol                         model.Protocol
+		goal, stop, compact, stopCompact bool
 	}{
-		{"success", model.Chat, false, false},
-		{"goal", model.Responses, true, false},
-		{"interrupted", model.Messages, false, true},
+		{name: "success", protocol: model.Chat},
+		{name: "while compacting", protocol: model.Chat, compact: true},
+		{name: "stop compaction", protocol: model.Chat, compact: true, stopCompact: true},
+		{name: "goal", protocol: model.Responses, goal: true},
+		{name: "interrupted", protocol: model.Messages, stop: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var calls atomic.Int32
 			waiting := make(chan struct{})
+			summarizing, release := make(chan struct{}), make(chan struct{})
 			cmd := "until [ -f ready ]; do sleep 0.05; done; cat ready"
 			if agent.DefaultShell() == "powershell" {
 				cmd = "while (!(Test-Path -LiteralPath ready)) { Start-Sleep -Milliseconds 50 }; Get-Content -Raw ready"
@@ -38,6 +41,16 @@ func TestBackgroundShellReturnsToOriginalConversation(t *testing.T) {
 			}
 			core, workspace := goalTestCore(t, tc.protocol, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				body := stringMustRequest(t, r)
+				if tc.compact && strings.Contains(body, "Summarize this coding conversation") {
+					close(summarizing)
+					select {
+					case <-release:
+					case <-r.Context().Done():
+						return
+					}
+					goalResponse(w, tc.protocol, "The existing command is running.", nil, true)
+					return
+				}
 				switch calls.Add(1) {
 				case 1:
 					goalResponse(w, tc.protocol, "", &model.Call{ID: "exec", Name: "shell", Arguments: string(args)}, true)
@@ -97,8 +110,43 @@ func TestBackgroundShellReturnsToOriginalConversation(t *testing.T) {
 			if tc.goal && !state.Sessions[0].Goal.Running() {
 				t.Fatal("goal paused while waiting")
 			}
+			expected := 2
+			if tc.compact {
+				expected++
+				if err := core.SendMessage(t.Context(), contracts.SendMessage{SessionID: sid, Text: "/compact"}); err != nil {
+					t.Fatal(err)
+				}
+				select {
+				case <-summarizing:
+				case <-time.After(8 * time.Second):
+					t.Fatal("compaction did not start")
+				}
+			}
 			if err := os.WriteFile(filepath.Join(workspace, "ready"), []byte("task-finished-492"), 0600); err != nil {
 				t.Fatal(err)
+			}
+			if tc.compact {
+				waitSubagentState(t, core, func(s contracts.Snapshot) bool {
+					core.mu.Lock()
+					defer core.mu.Unlock()
+					return len(core.state.Queue) == 1 && core.state.Queue[0].Source == "background"
+				}, sid)
+				if tc.stopCompact {
+					if err := core.StopMessage(t.Context(), contracts.StopMessage{SessionID: sid}); err != nil {
+						t.Fatal(err)
+					}
+					state = waitSubagentState(t, core, runsFinished, sid)
+					if calls.Load() != 2 || len(state.Runs) != 2 || state.Runs[1].Status != contracts.RunStatusInterrupted {
+						t.Fatalf("canceled compaction resumed the conversation: calls=%d runs=%+v", calls.Load(), state.Runs)
+					}
+					core.mu.Lock()
+					defer core.mu.Unlock()
+					if len(core.state.Queue) != 1 || core.state.Queue[0].Source != "background" {
+						t.Fatal("canceled compaction lost queued task result")
+					}
+					return
+				}
+				close(release)
 			}
 			if tc.stop {
 				waitSubagentState(t, core, func(state contracts.Snapshot) bool {
@@ -121,7 +169,7 @@ func TestBackgroundShellReturnsToOriginalConversation(t *testing.T) {
 					t.Fatal("incomplete goal")
 				}
 			}
-			if calls.Load() != want || len(state.Runs) != 2 || len(state.Queue) > 0 || state.Sessions[0].LastOutcome != "completed" {
+			if calls.Load() != want || len(state.Runs) != expected || len(state.Queue) > 0 || state.Sessions[0].LastOutcome != "completed" {
 				t.Fatalf("calls=%d runs=%+v", calls.Load(), state.Runs)
 			}
 			for _, msg := range state.Messages[sid] {

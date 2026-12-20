@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"gcode/internal/session/hooks"
 	"log/slog"
-	"slices"
-	"strings"
 	"time"
 
 	"gcode/internal/agent"
@@ -89,6 +87,9 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 		e.mu.Lock()
 		defer e.mu.Unlock()
 		defer e.evictIdleSessionsLocked()
+		if err == nil {
+			err = ctx.Err()
+		}
 		previousContext, previousHistory := e.journal.Transcripts[sessionID].Context, e.journal.Transcripts[sessionID].History
 		previousUsage := e.state.ContextUsage[sessionID]
 		if err == nil {
@@ -150,12 +151,9 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 		}
 		e.publishLocked(contracts.Event{Kind: contracts.EventRunFinished, SessionID: sessionID, RunID: run.ID, RequestID: requestID})
 		run.Finish(errors.Join(err, persistErr))
-		handoffErr := persistErr
-		if handoffErr == nil && !e.closed && slices.ContainsFunc(e.state.Queue, func(message contracts.QueuedMessage) bool {
-			return message.SessionID == sessionID && message.Source == "hook" && strings.HasPrefix(message.ID, "hook-rewake-")
-		}) {
-			if index := e.state.SessionIndex(sessionID); index >= 0 && !e.state.Sessions[index].Archived {
-				handoffErr = e.startAutomaticLocked(e.state.Sessions[index], "")
+		if persistErr == nil && run.PendingWake != nil && !errors.Is(err, context.Canceled) {
+			if err := e.wakeLocked(sessionID, *run.PendingWake); err != nil {
+				e.failTaskContinuationLocked(sessionID, err)
 			}
 		}
 	}()

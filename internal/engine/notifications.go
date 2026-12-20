@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	sessions "gcode/internal/session"
 	goals "gcode/internal/session/goal"
 	"slices"
 	"time"
@@ -68,17 +69,30 @@ func (e *Engine) consumeNotificationLocked(sessionID, id string) {
 }
 
 func (e *Engine) resumeAfterTaskLocked(sessionID string, scope goals.Scope) {
-	index := e.state.SessionIndex(sessionID)
-	if index < 0 || e.closed || e.runs[sessionID] != nil {
-		return
-	}
-	session := e.state.Sessions[index]
-	if session.Archived || session.ManagedExecution() || session.LastOutcome != "completed" || scope.ID != "" && !e.goalLocked(scope).Running() {
-		return
-	}
-	if err := e.startAutomaticLocked(session, ""); err != nil {
+	if err := e.wakeLocked(sessionID, sessions.Wake{Goal: scope}); err != nil {
 		e.failTaskContinuationLocked(sessionID, err)
 	}
+}
+
+func (e *Engine) wakeLocked(sessionID string, source sessions.Wake) error {
+	index := e.state.SessionIndex(sessionID)
+	if index < 0 || e.closed {
+		return nil
+	}
+	session := e.state.Sessions[index]
+	if session.Archived {
+		return nil
+	}
+	if !source.Hook && (session.ManagedExecution() || session.LastOutcome != contracts.RunStatusCompleted || source.Goal.ID != "" && !e.goalLocked(source.Goal).Running()) {
+		return nil
+	}
+	if run := e.runs[sessionID]; run != nil {
+		if run.Compacting && (run.PendingWake == nil || source.Hook || !run.PendingWake.Hook && source.Goal.ID == "") {
+			run.PendingWake = &source
+		}
+		return nil
+	}
+	return e.startAutomaticLocked(session, "")
 }
 
 func (e *Engine) failTaskContinuationLocked(parentID string, err error) {

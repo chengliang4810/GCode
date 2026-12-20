@@ -26,7 +26,13 @@ type Runtime struct {
 	accepted *AcceptedModel
 }
 
+type Wake struct {
+	Goal goals.Scope
+	Hook bool
+}
+
 type Execution struct {
+	PendingWake  *Wake
 	AutomationID string
 	General      contracts.GeneralSettings
 
