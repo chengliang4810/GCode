@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"math"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -230,12 +229,4 @@ func testDesktopSameNameProviderSwitch(t *testing.T, appearance string) {
 	})
 	capture("second-provider-reply")
 	app.stop()
-}
-
-func sameAccessBounds(a, b accessNode) bool {
-	const tolerance = 0.5
-	return math.Abs(a.Bounds.X-b.Bounds.X) <= tolerance &&
-		math.Abs(a.Bounds.Y-b.Bounds.Y) <= tolerance &&
-		math.Abs(a.Bounds.Width-b.Bounds.Width) <= tolerance &&
-		math.Abs(a.Bounds.Height-b.Bounds.Height) <= tolerance
 }

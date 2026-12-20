@@ -252,7 +252,7 @@ func checkBackgroundNotifications(t *testing.T, compact bool) {
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, err := io.ReadAll(io.LimitReader(r.Body, 2<<20))
 		if err != nil {
-			http.Error(w, err.Error(), 400)
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 		var body struct {
@@ -262,7 +262,7 @@ func checkBackgroundNotifications(t *testing.T, compact bool) {
 			}
 		}
 		if err := json.Unmarshal(raw, &body); err != nil || len(body.Messages) == 0 {
-			http.Error(w, "missing messages", 400)
+			http.Error(w, "missing messages", http.StatusBadRequest)
 			return
 		}
 		send := func(delta map[string]any, reason string) {
@@ -317,7 +317,7 @@ func checkBackgroundNotifications(t *testing.T, compact bool) {
 			reply("Both checks finished.")
 		default:
 			t.Error("extra parent request")
-			http.Error(w, "unexpected request", 400)
+			http.Error(w, "unexpected request", http.StatusBadRequest)
 		}
 	}))
 	defer provider.Close()

@@ -204,7 +204,7 @@ func verify(root, target string, lock frameworkpin.Lock, config distribution.Con
 		setup := filepath.Join(dir, "gcode-setup-"+config.Version+"-x86.exe")
 		installer, err := pe.Open(setup)
 		if err != nil {
-			return r, fmt.Errorf("Windows installer: %w", err)
+			return r, fmt.Errorf("verify Windows installer: %w", err)
 		}
 		if err := installer.Close(); err != nil {
 			return r, err

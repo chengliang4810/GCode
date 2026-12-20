@@ -113,7 +113,7 @@ func TestRetryMixedFailuresShareOneRequestAndBudget(t *testing.T) {
 			panic(http.ErrAbortHandler)
 		case 2:
 			w.Header().Set("Retry-After", "0")
-			http.Error(w, "busy", 503)
+			http.Error(w, "busy", http.StatusServiceUnavailable)
 		case 3:
 			_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"discard this\",\"tool_calls\":[{\"index\":0,\"id\":\"incomplete\",\"function\":{\"name\":\"Write\",\"arguments\":\"{}\"}}]}}],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":2}}\n\n"+
 				`data: {"choices":[{"delta":{"tool_calls":[{"`)
