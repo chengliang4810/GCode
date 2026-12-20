@@ -149,8 +149,20 @@ func (a *App) workspaceTakeover() bool {
 	return a.fit.Right && a.rightExpanded && !a.panelAnimating(1)
 }
 
-// panelAnimating reports whether the column is easing this frame; a drag's
-// own width bookkeeping stands aside while it does.
+func (a *App) advancePanelFrame() {
+	// Rebuilding the pressed splitter drops pointer capture before release.
+	if a.seamDrag.active || a.paneSeam.active {
+		return
+	}
+	a.refreshPanelLayout()
+}
+
+func (a *App) resumePanelAnimation() {
+	if a.panelAnimating(0) || a.panelAnimating(1) || a.panelAnimating(2) || !a.sidebarResize.started.IsZero() {
+		a.refreshPanelLayout()
+	}
+}
+
 func (a *App) panelAnimating(which int) bool { return a.panelTween[which].running }
 
 // panelContentBox lays a moving pane's content out at the width it held when

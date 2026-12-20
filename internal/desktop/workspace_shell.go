@@ -303,6 +303,12 @@ func (a *App) shellSeamHandle(revision *ui.Signal[uint64], seam shellSeam, hover
 // seamKeyStep is how far an arrow key moves a focused seam, in points.
 const seamKeyStep = float32(10)
 
+func (a *App) finishShellDrag() {
+	a.seamDrag = shellSeamDrag{}
+	a.clearSettledRects()
+	a.endPaneDrag()
+}
+
 // bindSeamPointer turns a held pointer on the handle into a preview drag, and
 // commits it on release; a double click resets the seam's ratio.
 func (a *App) bindSeamPointer(grip ui.Element, seam shellSeam, vertical bool) {
@@ -349,12 +355,12 @@ func (a *App) bindSeamPointer(grip ui.Element, seam shellSeam, vertical bool) {
 				return
 			}
 			moved := a.seamDrag.moved
-			a.seamDrag = shellSeamDrag{}
+			a.finishShellDrag()
 			if moved && seam.Commit != nil {
 				seam.Commit()
+			} else {
+				a.resumePanelAnimation()
 			}
-			a.clearSettledRects()
-			a.endPaneDrag()
 			a.markShellLayout()
 		}
 	})
@@ -401,7 +407,7 @@ func (a *App) liveSeams() []shellSeam {
 	if a.shellOverride != nil {
 		return a.shellOverride.seams()
 	}
-	return a.workspaceSeams(a.liveFrame(), a.liveWidths(), a.shellWidth, a.shellViewport(), a.shellReduced)
+	return a.workspaceSeams(a.liveFrame(), a.shellViewport())
 }
 
 // liveSegment is the live handle of the seam named key.

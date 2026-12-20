@@ -1512,7 +1512,7 @@ func (a *App) panelLayoutView(viewport float32, reduced bool) {
 	a.fit = fitPanels(viewport, a.sidebarWidth, open, a.panelOpened, a.rightExpanded)
 	a.layoutPanels(viewport, open, reduced)
 	if a.panelAnimating(0) || a.panelAnimating(1) || a.panelAnimating(2) {
-		ui.OnCleanup(ui.Current().After(panelTweenFrame, a.refreshPanelLayout))
+		ui.OnCleanup(ui.Current().After(panelTweenFrame, a.advancePanelFrame))
 	}
 	// A seam drag tracks the pointer directly; the edge bounce is a picture,
 	// so the width the app keeps stays where the pointer asked and the
@@ -1527,7 +1527,7 @@ func (a *App) panelLayoutView(viewport float32, reduced bool) {
 		a.sidebarContentWidth = max(0, sidebar-1)
 		a.frameColumns = paintPanels(viewport, a.panelPainted, a.fit)
 		if !a.sidebarResize.started.IsZero() && !reduced {
-			ui.OnCleanup(ui.Current().After(resizeBounceFrame, a.refreshPanelLayout))
+			ui.OnCleanup(ui.Current().After(resizeBounceFrame, a.advancePanelFrame))
 		}
 	}
 	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(a.mainView)
@@ -1651,7 +1651,7 @@ func (a *App) workspacePanes(columns panelWidths, band float32) []shellPane {
 // workspaceSeams is the divider between each two adjacent leaves. The four
 // regions share one line each, so the sidebar's boundary and the first leaf's
 // split are one seam: two handles never compete for the same place.
-func (a *App) workspaceSeams(frame panelFrame, columns panelWidths, width float32, area worklayout.Rect, reduced bool) []shellSeam {
+func (a *App) workspaceSeams(frame panelFrame, area worklayout.Rect) []shellSeam {
 	seams := make([]shellSeam, 0, len(frame.Columns))
 	for _, divider := range worklayout.Seams(frame.Tree, area) {
 		line := divider.Line
@@ -1665,19 +1665,17 @@ func (a *App) workspaceSeams(frame panelFrame, columns panelWidths, width float3
 			continue
 		}
 		seam := shellSeam{Line: line, Crossings: divider.Crossings, Key: string(right)}
+		seam.Begin = func() { a.seamOrigin = float32(a.liveFrame().Rects[right].X) }
 		switch right {
 		case columnChat:
-			seam.Begin = func() { a.seamOrigin = a.liveWidths().Sidebar }
 			seam.Drag = func(delta float32) { a.dragSidebarSeam(delta, a.shellReduced) }
 			seam.Commit = func() { a.commitSeam(paneSidebar) }
 			seam.Reset = func() { a.resetPaneRatio(0) }
 		case columnRight:
-			seam.Begin = func() { a.seamOrigin = a.liveWidths().Chat }
 			seam.Drag = func(delta float32) { a.dragRightSeam(delta, a.shellReduced) }
 			seam.Commit = func() { a.commitSeam(paneRight) }
 			seam.Reset = func() { a.resetPaneRatio(1) }
 		case columnFiles:
-			seam.Begin = func() { a.seamOrigin = a.liveWidths().Chat + a.liveWidths().Right }
 			seam.Drag = func(delta float32) { a.dragFilesSeam(delta, a.shellReduced) }
 			seam.Commit = func() { a.commitSeam(paneFiles) }
 			seam.Reset = func() { a.resetPaneRatio(2) }
@@ -1710,8 +1708,7 @@ func (a *App) dragSidebarSeam(delta float32, reduced bool) {
 	a.markShellLayout()
 	if requested < panelFloors.Sidebar {
 		a.sidebarResize.reset()
-		a.setPanel(0, false)
-		a.schedulePaneSave(paneSidebar)
+		a.closeResizedPanel(0, a.sidebarWidth, paneSidebar)
 	}
 }
 
@@ -1720,15 +1717,14 @@ func (a *App) dragSidebarSeam(delta float32, reduced bool) {
 func (a *App) dragRightSeam(delta float32, reduced bool) {
 	columns := a.liveWidths()
 	maxChat := columns.Chat + columns.Right - panelFloors.Right
-	requested := a.seamOrigin + delta - a.rightResize.painted
+	requested := a.seamOrigin + delta - columns.Sidebar - a.rightResize.painted
 	chatWidth := a.rightResize.observe(requested, panelFloors.Chat, maxChat, reduced)
 	a.rightWidth = max(panelFloors.Right, min(columns.Chat+columns.Right-panelFloors.Chat, columns.Chat+columns.Right-chatWidth))
 	a.state.Settings.RightPaneWidth = float64(a.rightWidth)
 	a.markShellLayout()
 	if requested > maxChat {
 		a.rightResize.reset()
-		a.setPanel(1, false)
-		a.schedulePaneSave(paneRight)
+		a.closeResizedPanel(1, a.rightWidth, paneRight)
 	}
 }
 
@@ -1738,22 +1734,25 @@ func (a *App) dragFilesSeam(delta float32, reduced bool) {
 	columns := a.liveWidths()
 	available := a.shellWidth - columns.Sidebar
 	minFirst, maxFirst := max(0, available-design.FilesMax), available-panelFloors.Files
-	requested := a.seamOrigin + delta - a.filesResize.painted
+	requested := a.seamOrigin + delta - columns.Sidebar - a.filesResize.painted
 	firstWidth := a.filesResize.observe(requested, minFirst, maxFirst, reduced)
 	a.filesWidth = max(panelFloors.Files, min(design.FilesMax, available-firstWidth))
 	a.state.Settings.FilesWidth = float64(a.filesWidth)
 	a.markShellLayout()
 	if requested > maxFirst {
 		a.filesResize.reset()
-		a.setPanel(2, false)
-		a.schedulePaneSave(paneFiles)
+		a.closeResizedPanel(2, a.filesWidth, paneFiles)
 	}
 }
 
-// commitSeam settles a released drag: the columns take the widths the preview
-// showed, and the store hears of them once, after the drag rests.
+func (a *App) closeResizedPanel(index int, width float32, pane paneDirty) {
+	a.finishShellDrag()
+	a.panelPainted[index] = width
+	a.setPanel(index, false)
+	a.schedulePaneSave(pane)
+}
+
 func (a *App) commitSeam(which paneDirty) {
-	a.seamDrag = shellSeamDrag{}
 	a.schedulePaneSave(which)
 	// The settled layout reaches every reader (title bar, transcript widths)
 	// through one more view, now that the drag is over.

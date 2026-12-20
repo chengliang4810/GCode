@@ -242,6 +242,8 @@ func (a *App) bindPaneSeamPointer(grip ui.Element, path worklayout.Path, area fu
 			a.restorePaneSplit = nil
 			if gesture.moved {
 				a.commitPaneLayout()
+			} else {
+				a.resumePanelAnimation()
 			}
 			a.clearSettledRects()
 			// The gesture is over: like the keyboard step, a release commits

@@ -195,6 +195,89 @@ func TestPanelDragPastMinimumCloses(t *testing.T) {
 
 // An arrow step on the focused divider lands after the frame that built the
 // split; the next frame adopts and keeps it.
+func TestPanelDragWhileNeighborIsOpening(t *testing.T) {
+	for _, test := range []struct {
+		name           string
+		index, opening int
+		label          string
+		min            float32
+	}{
+		{"sidebar", 0, 2, "Session sidebar", design.SidebarMin},
+		{"workspace", 1, 0, "Tools workspace", design.RightMin},
+		{"files", 2, 0, "Files explorer", design.FilesMin},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			a := testApp(t)
+			holdDesktopJobs(t, a)
+			a.selectSession(a.state.Sessions[0].ID)
+			a.state.Settings.Appearance.MotionPreference = "full"
+			a.workspace.OpenSurface("changes")
+			a.sidebar, a.right, a.files = test.opening != 0, true, test.opening != 2
+			tt := ui.NewTester(a.View, 1800, 880)
+			defer tt.Close()
+			tt.Frame()
+			a.setPanel(test.opening, true)
+			tt.Frame()
+			tt.Advance(90 * time.Millisecond)
+			pane, ok := tt.Find(test.label)
+			if !ok || !a.panelAnimating(test.opening) {
+				t.Fatalf("missing animated neighbor for %s", test.name)
+			}
+			x, direction := pane.X, float32(1)
+			if test.index == 0 {
+				x, direction = pane.X+pane.W, -1
+			}
+			width := func() float32 { return [3]float32{a.sidebarWidth, a.rightWidth, a.filesWidth}[test.index] }
+			open := func() bool { return [3]bool{a.sidebar, a.right, a.files}[test.index] }
+			target := x + direction*(width()-test.min)
+			tt.Press(ui.Point{X: x, Y: 440}, 0)
+			tt.MoveTo(ui.Point{X: target, Y: 440})
+			if !open() || width() != test.min {
+				t.Fatalf("resizing at the minimum with another pane moving: open=%v width=%v", open(), width())
+			}
+			tt.Advance(2 * panelTweenFrame)
+			beyond := ui.Point{X: target + direction*12, Y: 440}
+			tt.MoveTo(beyond)
+			if open() {
+				t.Fatal("animation dropped the active drag before crossing the minimum")
+			}
+			tt.Release(beyond)
+			tt.Advance(300 * time.Millisecond)
+			if a.seamDrag.active || a.dragOrigin.known || a.panePreviewing() || a.panelAnimating(test.opening) {
+				t.Fatalf("unfinished resize after collapse: drag=%+v origin=%+v", a.seamDrag, a.dragOrigin)
+			}
+		})
+	}
+}
+
+func TestPanelAnimationResumesAfterPressWithoutMoving(t *testing.T) {
+	a := testApp(t)
+	holdDesktopJobs(t, a)
+	a.selectSession(a.state.Sessions[0].ID)
+	a.state.Settings.Appearance.MotionPreference = "full"
+	a.sidebar, a.files = true, false
+	tt := ui.NewTester(a.View, 1800, 880)
+	defer tt.Close()
+	tt.Frame()
+	a.setPanel(2, true)
+	tt.Frame()
+	tt.Advance(90 * time.Millisecond)
+	if !a.panelAnimating(2) {
+		t.Fatal("file panel did not start opening")
+	}
+	position := ui.Point{X: a.sidebarWidth, Y: 440}
+	tt.Press(position, 0)
+	tt.Advance(120 * time.Millisecond)
+	if !a.seamDrag.active || a.seamDrag.moved {
+		t.Fatalf("press was lost during opening: %+v", a.seamDrag)
+	}
+	tt.Release(position)
+	tt.Advance(300 * time.Millisecond)
+	if a.seamDrag.active || a.panelAnimating(2) || a.panelPainted[2] != a.filesWidth {
+		t.Fatalf("incomplete opening: drag=%+v files=%v", a.seamDrag, a.panelPainted[2])
+	}
+}
+
 func TestSidebarArrowStepPersists(t *testing.T) {
 	a := testApp(t)
 	tt := ui.NewTester(a.View, 1320, 880)
