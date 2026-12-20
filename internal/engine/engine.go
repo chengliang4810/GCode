@@ -403,9 +403,6 @@ func (e *Engine) HostStatus(context.Context) (contracts.HostStatus, error) {
 	return contracts.HostStatus{Revision: e.state.Revision, Sequence: e.events.Sequence()}, nil
 }
 
-// chinese reports whether host-authored conversation diagnostics use Chinese.
-func (e *Engine) chinese() bool { return e.state.Settings.General.Language == "zh-CN" }
-
 func (e *Engine) runtimeLocked(id string) *sessions.Runtime {
 	r := e.runtimes[id]
 	if r == nil {

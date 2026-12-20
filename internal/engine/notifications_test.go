@@ -136,7 +136,7 @@ func TestBackgroundShellReturnsToOriginalConversation(t *testing.T) {
 						t.Fatal(err)
 					}
 					state = waitSubagentState(t, core, runsFinished, sid)
-					if calls.Load() != 2 || len(state.Runs) != 2 || state.Runs[1].Status != contracts.RunStatusInterrupted {
+					if calls.Load() != 2 || len(state.Runs) != 2 || state.Runs[1].Status != contracts.RunStatusInterrupted || state.Runs[1].FinishReason != contracts.FinishReasonUserStop {
 						t.Fatalf("canceled compaction resumed the conversation: calls=%d runs=%+v", calls.Load(), state.Runs)
 					}
 					core.mu.Lock()

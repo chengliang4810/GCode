@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	sessions "gcode/internal/session"
 	"gcode/internal/session/hooks"
 	"log/slog"
 	"time"
@@ -58,9 +59,7 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 	if err := e.acceptExecutionLocked(&session, run, requestID, false); err != nil {
 		return err
 	}
-	e.wg.Add(1)
-	go func() {
-		defer e.wg.Done()
+	e.wg.Go(func() {
 		bound := sessionModel{core: e, target: target, sessionID: session.ID, run: run}
 		loaded, tools, err := e.compactHookResources(ctx, session, root, profileSnapshot)
 		hookRules = append(hookRules, loaded.Hooks...)
@@ -90,63 +89,22 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 		if err == nil {
 			err = ctx.Err()
 		}
-		previousContext, previousHistory := e.journal.Transcripts[sessionID].Context, e.journal.Transcripts[sessionID].History
-		previousUsage := e.state.ContextUsage[sessionID]
+		var rollback func()
 		if err == nil {
-			e.state.ContextUsage[sessionID] = contracts.ContextUsage{Window: previousUsage.Window}
-			e.journal.Transcripts[sessionID].Context = append(model.CloneMessages(compacted), model.CloneMessages(startupContext)...)
-			e.journal.Transcripts[sessionID].History = append(e.journal.Transcripts[sessionID].History, model.CloneMessages(startupContext)...)
+			rollback = e.journal.StageCompaction(sessionID, append(compacted, startupContext...), startupContext)
 		}
-		if index := e.state.SessionIndex(sessionID); index >= 0 {
-			e.state.Sessions[index].Status = contracts.Idle
-			e.state.Sessions[index].ModelRetry = nil
-		}
-		for i := range e.state.Runs {
-			r := &e.state.Runs[i]
-			if r.ID == run.ID {
-				now := time.Now()
-				r.FinishedAt = &now
-				r.DurationMS = now.Sub(r.StartedAt).Milliseconds()
-				r.Status = "completed"
-				r.Compacting = false
-				if err != nil {
-					r.Status = "failed"
-					r.Error = err.Error()
-					if errors.Is(err, context.Canceled) {
-						r.Status = "interrupted"
-					}
-				}
-			}
-		}
-		label := "Context compacted. Full execution history is retained."
-		if e.chinese() {
-			label = "上下文已压缩，完整执行历史仍保留。"
-		}
-		if err != nil {
-			label = "Context compaction failed: " + err.Error()
-			if e.chinese() {
-				label = "上下文压缩未完成：" + err.Error()
-			}
-		}
-		e.state.Messages[sessionID] = append(e.state.Messages[sessionID], contracts.Message{ID: contracts.NewID("message"), SessionID: sessionID, TurnID: run.ID, Role: "assistant", CreatedAt: time.Now(), Blocks: []contracts.Block{{ID: contracts.NewID("block"), Kind: "text", Text: label}}})
+		result := sessions.Outcome{SessionID: sessionID, RunID: run.ID, At: time.Now(), Err: err}
+		saveFailed := result.FinishCompaction(&e.state)
 		delete(e.runs, sessionID)
 		if run.AutomationID != "" {
 			e.scheduler.Wake()
 		}
 		persistErr := e.persistLocked(sessionID)
 		if persistErr != nil {
-			e.journal.Transcripts[sessionID].Context, e.journal.Transcripts[sessionID].History = previousContext, previousHistory
-			e.state.ContextUsage[sessionID] = previousUsage
-			e.state.Messages[sessionID][len(e.state.Messages[sessionID])-1].Blocks[0].Text = "Context compaction could not be saved: " + persistErr.Error()
-			if e.chinese() {
-				e.state.Messages[sessionID][len(e.state.Messages[sessionID])-1].Blocks[0].Text = "上下文压缩未保存：" + persistErr.Error()
+			if rollback != nil {
+				rollback()
 			}
-			for i := range e.state.Runs {
-				if e.state.Runs[i].ID == run.ID {
-					e.state.Runs[i].Status = "failed"
-					e.state.Runs[i].Error = persistErr.Error()
-				}
-			}
+			saveFailed(persistErr)
 			e.refreshStatisticsLocked()
 		}
 		e.publishLocked(contracts.Event{Kind: contracts.EventRunFinished, SessionID: sessionID, RunID: run.ID, RequestID: requestID})
@@ -156,7 +114,7 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 				e.failTaskContinuationLocked(sessionID, err)
 			}
 		}
-	}()
+	})
 	return nil
 }
 
@@ -214,14 +172,9 @@ func (m sessionModel) prepareRequest(ctx context.Context, req model.Request, ove
 	if err := ctx.Err(); err != nil {
 		return req, err
 	}
-	previous, history := e.journal.Transcripts[m.sessionID].Context, e.journal.Transcripts[m.sessionID].History
-	usage := e.state.ContextUsage[m.sessionID]
-	e.state.ContextUsage[m.sessionID] = contracts.ContextUsage{Window: usage.Window}
-	e.journal.Transcripts[m.sessionID].Context = model.CloneMessages(req.History)
-	e.journal.Transcripts[m.sessionID].History = append(history, startup...)
+	rollback := e.journal.StageCompaction(m.sessionID, req.History, startup)
 	if err := e.persistLocked(m.sessionID); err != nil {
-		e.journal.Transcripts[m.sessionID].Context, e.journal.Transcripts[m.sessionID].History = previous, history
-		e.state.ContextUsage[m.sessionID] = usage
+		rollback()
 		return req, err
 	}
 	return req, nil

@@ -1,4 +1,10 @@
 {
+  "Context compacted. Full execution history is retained.": "上下文已压缩，完整执行历史仍保留。",
+  "Context compaction canceled.": "已停止压缩上下文。",
+  "Context compaction failed: %s": "上下文压缩未完成：%s",
+  "Context compaction could not be saved: %s": "上下文压缩未保存：%s",
+  "Cannot resume after a background task: %s. The result is still queued.": "后台任务已结束，会话未能继续。%s。结果已保留在队列中。",
+  "Implement the approved plan.": "请执行已确认的计划。",
   "HTTPS direct addresses only support a #sha256= certificate fingerprint.": "HTTPS 直连地址只支持 #sha256= 格式的证书指纹。",
   "The host fingerprint after @sha256= must contain 64 hexadecimal characters.": "@sha256= 后的宿主指纹应为 64 位十六进制字符。",
   "Remote host must be an HTTP(S) URL.": "请填写 HTTP 或 HTTPS 宿主地址。",

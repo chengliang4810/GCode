@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"gcode/internal/i18n"
 	"time"
 
 	"gcode/internal/contracts"
@@ -190,10 +191,7 @@ func (e *Engine) ConfirmPlan(ctx context.Context, sessionID, planID string) erro
 	return e.editPlan(ctx, sessionID, planID, func(session contracts.Session, doc contracts.PlanDocument) error {
 		session.PlanMode = false
 		e.state.Sessions[e.state.SessionIndex(sessionID)] = session
-		instruction := "Implement the approved plan."
-		if e.chinese() {
-			instruction = "请执行已确认的计划。"
-		}
+		instruction := i18n.In(e.state.Settings.General.Language, "Implement the approved plan.")
 		text := instruction + "\n\n" + doc.Markdown
 		requestID := contracts.NewID("plan")
 		e.journal.RecordInput(contracts.SendMessage{SessionID: session.ID, RequestID: requestID, Text: text}, model.Message{Role: "user", UserInput: true, Text: text})

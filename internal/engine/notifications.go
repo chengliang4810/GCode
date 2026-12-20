@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"gcode/internal/i18n"
 	sessions "gcode/internal/session"
 	goals "gcode/internal/session/goal"
 	"slices"
@@ -104,10 +105,7 @@ func (e *Engine) failTaskContinuationLocked(parentID string, err error) {
 	parent.Status, parent.LastOutcome = contracts.Errored, "failed"
 	parent.Unread = true
 	parent.UpdatedAt = time.Now()
-	text := fmt.Sprintf("Cannot resume after a background task: %s. The result is still queued.", err)
-	if e.chinese() {
-		text = fmt.Sprintf("后台任务已结束，会话未能继续。%s。结果已保留在队列中。", err)
-	}
+	text := i18n.In(e.state.Settings.General.Language, "Cannot resume after a background task: %s. The result is still queued.", err)
 	e.state.Messages[parentID] = append(e.state.Messages[parentID], contracts.Message{
 		ID: contracts.NewID("message"), SessionID: parentID, Role: "assistant", CreatedAt: time.Now(),
 		Blocks: []contracts.Block{{ID: contracts.NewID("block"), Kind: "text", Text: text}},

@@ -73,6 +73,11 @@ func (o Outcome) Finish(state *contracts.Snapshot) *contracts.Run {
 			Blocks: []contracts.Block{{ID: contracts.NewID("block"), Kind: "error", Text: i18n.In(lang, "Run failed: %s", detail)}}})
 	}
 	state.Messages[o.SessionID] = messages
+	return o.finishRecord(state)
+}
+
+func (o Outcome) finishRecord(state *contracts.Snapshot) *contracts.Run {
+	cancelled := errors.Is(o.Err, context.Canceled)
 	for i := len(state.Runs) - 1; i >= 0; i-- {
 		r := &state.Runs[i]
 		if r.ID != o.RunID || r.SessionID != o.SessionID {
@@ -96,4 +101,26 @@ func (o Outcome) Finish(state *contracts.Snapshot) *contracts.Run {
 		return r
 	}
 	return nil
+}
+
+func (o Outcome) FinishCompaction(state *contracts.Snapshot) func(error) {
+	if index := state.SessionIndex(o.SessionID); index >= 0 {
+		state.Sessions[index].Status = contracts.Idle
+		state.Sessions[index].ModelRetry = nil
+	}
+	o.finishRecord(state)
+	language := state.Settings.General.Language
+	label := i18n.In(language, "Context compacted. Full execution history is retained.")
+	if errors.Is(o.Err, context.Canceled) {
+		label = i18n.In(language, "Context compaction canceled.")
+	} else if o.Err != nil {
+		label = i18n.In(language, "Context compaction failed: %s", o.Err)
+	}
+	message := contracts.Message{ID: contracts.NewID("message"), SessionID: o.SessionID, TurnID: o.RunID, Role: "assistant", CreatedAt: o.At, Blocks: []contracts.Block{{ID: contracts.NewID("block"), Kind: "text", Text: label}}}
+	state.Messages[o.SessionID] = append(state.Messages[o.SessionID], message)
+	return func(err error) {
+		message.Blocks[0].Text = i18n.In(language, "Context compaction could not be saved: %s", err)
+		o.Err = err
+		o.finishRecord(state)
+	}
 }

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"gcode/internal/model"
 	"maps"
 	"time"
 
@@ -43,5 +44,17 @@ func (r *Repository) StageExecution(input *contracts.Session, run *session.Execu
 		r.state.Runs = r.state.Runs[:count]
 		*transcript = history
 		r.Dirty = dirty
+	}
+}
+
+func (r *Repository) StageCompaction(sessionID string, summary, startup []model.Message) func() {
+	transcript := r.Transcripts[sessionID]
+	previous, usage := *transcript, r.state.ContextUsage[sessionID]
+	r.state.ContextUsage[sessionID] = contracts.ContextUsage{Window: usage.Window}
+	transcript.Context = model.CloneMessages(summary)
+	transcript.History = append(transcript.History, model.CloneMessages(startup)...)
+	return func() {
+		*transcript = previous
+		r.state.ContextUsage[sessionID] = usage
 	}
 }

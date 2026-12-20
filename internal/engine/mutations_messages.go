@@ -44,28 +44,15 @@ func (e *Engine) StopMessage(ctx context.Context, command contracts.StopMessage)
 					Action: contracts.GoalPause, SessionID: command.SessionID, ID: goal.ID,
 				})
 			}
-			// A stop is only visible while the run settles. Publish the request
-			// on the run record first: the status names the phase and the finish
-			// reason survives settlement, so a user stop stays distinguishable
-			// from any other cancellation.
-			// Context compaction owns its own record settlement and writes no
-			// finish reason, so it keeps plain cancellation.
-			stopped := false
-			if !run.Compacting {
-				for i := range e.state.Runs {
-					record := &e.state.Runs[i]
-					if record.ID != run.ID {
-						continue
-					}
-					record.FinishReason = contracts.FinishReasonUserStop
-					record.Status = contracts.RunStatusStopping
-					stopped = true
+			for i := len(e.state.Runs) - 1; i >= 0; i-- {
+				record := &e.state.Runs[i]
+				if record.ID != run.ID {
+					continue
 				}
-			}
-			if stopped {
-				// Subscribers must see the request before the run can settle;
-				// the lock keeps settlement from interleaving with the mark.
-				e.publishLocked(contracts.Event{Kind: contracts.EventRunStopping, SessionID: command.SessionID})
+				record.FinishReason = contracts.FinishReasonUserStop
+				record.Status = contracts.RunStatusStopping
+				e.publishLocked(contracts.Event{Kind: contracts.EventRunStopping, SessionID: command.SessionID, RunID: run.ID})
+				break
 			}
 			run.Stop()
 		}
