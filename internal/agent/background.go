@@ -94,7 +94,8 @@ func (r *BackgroundTasks) ToolsForShell(shell, envFile string) []Tool {
 	}
 	return []Tool{
 		readTool{openOutput: r.openOutput}, writeTool{}, editTool{},
-		shellTool{owner: r, shell: shell, env: env}, webFetchTool{},
+		shellTool{owner: r, shell: shell, env: env},
+		webSearchTool{endpoint: webSearchEndpoint}, webFetchTool{},
 		taskOutputTool{r}, taskStopTool{r},
 	}
 }

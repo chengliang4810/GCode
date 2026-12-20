@@ -21,7 +21,7 @@ Windows 默认 PowerShell，Linux 与 macOS 默认 Bash。宿主内嵌对应平�
 
 ## 网络与会话
 
-- `web_fetch(url, prompt?)` 读取 HTTP 或 HTTPS 网页，可附带提取要求。`web_search(query, num_results?)` 由[网页搜索设置](user-settings.md)启用。默认返回 10 条，允许 1 到 20 条。
+- `web_fetch(url, prompt?)` 读取 HTTP 或 HTTPS 网页，可附带提取要求。`web_search(query, num_results?)` 内置可用，默认返回 10 条，允许 1 到 20 条。
 - `request_user_input` 集中提交一组[问题](question-composer.md)。`read_session(sessionId, cursor?)` 读取用户引用的会话，可使用 `nextCursor` 向前翻页。
 - `subagent` 执行单项或并行委派，`task_output`、`task_stop` 管理当前会话的后台命令。目标和进度工具见[目标与计划](goals.md)。
 

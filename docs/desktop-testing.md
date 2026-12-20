@@ -29,7 +29,7 @@ go run ./scripts/desktop-e2e -native -timeout 30m -out-dir output/native-e2e
 | 范围 | 操作与结果 |
 | --- | --- |
 | 配置与资源 | 通过设置页保存通用设置、供应商、模型与凭据，检查设置、模型和凭据分开存放。重启后检查选择、目录和项目指令。 |
-| 网页搜索与 Hook | `TestDesktopLocalSearchCredentials` 校验搜索地址，切换搜索开关，重启后检查令牌和 HTTP 请求头只在凭据文件中保留，修改并清除。 |
+| Hook 凭据 | `TestDesktopLocalHookCredentials` 校验重启后只在凭据文件中保留 HTTP 请求头，重命名 Hook 后继续生效，清空后不再保留。 |
 | 会话与任务 | 发送消息，检查流式输出、插话、提问和显式提交，检查 Goal、计划、任务进度、子代理与工具调用的状态。 |
 | 队列与插话 | `TestDesktopLocalQueueAndSteering` 在首次回复期间排队四条消息，编辑、删除、拖动排序，将其中一条转为插话。核对模型接收的顺序、三次执行记录和空队列。 |
 | 后台通知 | `TestDesktopLocalBackgroundNotifications` 在普通和紧凑模式下并行启动本机命令与子代理，分两次返回结果。核对自动续答、用户消息数量、子代理卡片和已展开的活动组。检查信息卡的运行时间持续增加，结束后与会话日志中该次运行的起止时间一致。Windows 使用 PowerShell，其他系统需要 `curl`。 |

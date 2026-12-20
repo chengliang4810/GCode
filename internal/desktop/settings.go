@@ -10,6 +10,7 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
 	"gcode/internal/i18n"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -529,8 +530,6 @@ func (a *App) generalSettings() {
 		a.settingsRow("Command shell", "", func() {
 			a.settingsChoice("Command shell", &g.Shell, []settingOption{{"powershell", "PowerShell"}, {"bash", "Bash"}}, nil)
 		})
-		line()
-		a.webSearchSettings()
 		line()
 		a.settingsRow("Thinking display", "", func() {
 			a.settingsChoice("Thinking display", &a.state.Settings.Appearance.ThinkingDisplay, []settingOption{{"hidden", "Hide content"}, {"collapsed", "Start collapsed"}, {"auto", "Expand while running"}}, nil)

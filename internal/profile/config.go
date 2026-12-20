@@ -19,7 +19,6 @@ type Config struct {
 
 type credentials struct {
 	Providers map[string]providerSecret `json:"providers,omitempty"`
-	WebSearch searchSecret              `json:"webSearch,omitzero"`
 	Hooks     map[string]hookSecret     `json:"hooks,omitempty"`
 }
 
@@ -27,11 +26,6 @@ type providerSecret struct {
 	Protocol model.Protocol `json:"protocol"`
 	BaseURL  string         `json:"baseUrl"`
 	Key      string         `json:"key"`
-}
-
-type searchSecret struct {
-	Endpoint string `json:"endpoint"`
-	Token    string `json:"token"`
 }
 
 type hookSecret struct {
@@ -70,14 +64,6 @@ func Load(store *storage.Store) (Config, error) {
 			p.APIKey = key.Key
 		}
 	}
-	search := &cfg.Settings.General.WebSearch
-	search.HasToken = false
-	if search.Token != "" {
-		return Config{}, errors.New("store web search credentials in credentials.json")
-	}
-	if search.Endpoint == secrets.WebSearch.Endpoint {
-		search.Token = secrets.WebSearch.Token
-	}
 	for i := range cfg.Settings.Hooks {
 		h := &cfg.Settings.Hooks[i]
 		h.HasHeaders = false
@@ -106,11 +92,6 @@ func (c Config) split() (contracts.Settings, []model.Provider, credentials) {
 			secrets.Providers[v.ID] = providerSecret{v.Protocol, v.BaseURL, v.APIKey}
 			p[i].APIKey = ""
 		}
-	}
-	search := &s.General.WebSearch
-	if search.Token != "" {
-		secrets.WebSearch = searchSecret{search.Endpoint, search.Token}
-		search.Token = ""
 	}
 	return s, p, secrets
 }

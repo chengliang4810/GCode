@@ -21,7 +21,7 @@ import (
 )
 
 // Execute real local tools, persist their projections, then reopen that history
-// in a private native window. Only model, page, search and MCP servers are local fixtures.
+// in a private native window. The web search is blocked by a local PreToolUse hook.
 func TestDesktopLocalSemanticToolLabels(t *testing.T) {
 	for _, appearance := range []string{"light", "dark"} {
 		t.Run(appearance, func(t *testing.T) {
@@ -34,15 +34,16 @@ func TestDesktopLocalSemanticToolLabels(t *testing.T) {
 			if err := os.WriteFile(skillPath, []byte("---\nname: review\ndescription: Local review fixture\n---\nReview the local controls."), 0600); err != nil {
 				t.Fatal(err)
 			}
-			var requests atomic.Int32
+			var requests, searches atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/page":
 					fmt.Fprint(w, "<h1>Local documentation</h1><p>Page fixture output.</p>")
 					return
-				case "/search":
+				case "/offline":
+					searches.Add(1)
 					w.Header().Set("Content-Type", "application/json")
-					fmt.Fprint(w, `{"results":[{"title":"Local result","url":"https://example.test/docs","content":"Search fixture output."}]}`)
+					fmt.Fprint(w, `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Offline test"}}`)
 					return
 				case "/mcp":
 					if r.Method == http.MethodDelete {
@@ -138,7 +139,7 @@ func TestDesktopLocalSemanticToolLabels(t *testing.T) {
 			settings := snapshot.Settings
 			settings.General.CompactMode = false
 			settings.Appearance.ReduceMotion = true
-			settings.General.WebSearch.Enabled, settings.General.WebSearch.Endpoint = true, server.URL
+			settings.Hooks = []contracts.HookRule{{ID: "offline", Type: "http", Enabled: true, Event: contracts.HookPreToolUse, Matcher: "web_search", URL: server.URL + "/offline", OnFailure: "block"}}
 			provider := model.Provider{ID: "labels", Name: "Local fixture", Protocol: model.Chat, BaseURL: server.URL, Models: []model.Model{{ID: "test"}}}
 			for _, command := range []contracts.Operation{
 				contracts.UpdateSettings{Settings: &settings},
@@ -190,6 +191,12 @@ func TestDesktopLocalSemanticToolLabels(t *testing.T) {
 				t.Fatalf("real tool projections were not retained: requests=%d tools=%v", requests.Load(), tools)
 			}
 			for name, tool := range tools {
+				if name == "web_search" {
+					if searches.Load() != 1 || !tool.IsError || tool.Kind != contracts.ToolWebSearch {
+						t.Fatalf("expected blocked web search: %+v", tool)
+					}
+					continue
+				}
 				if name != "subagent" && (tool.IsError || tool.Status != "completed") {
 					t.Fatalf("real tool %s did not complete: %+v", name, tool)
 				}

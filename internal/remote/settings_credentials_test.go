@@ -11,13 +11,12 @@ import (
 	"gcode/internal/contracts"
 )
 
-func TestSettingsViewsOmitSearchTokenAndHookHeaders(t *testing.T) {
+func TestSettingsViewsOmitHookHeaders(t *testing.T) {
 	home := t.TempDir()
 	core := revisionEngine(t, home)
 	client := revisionHost(t, core).client
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	const token = "search-value-6940"
 	const header = "hook-value-4856"
 	check := func(label string, s contracts.Settings) {
 		t.Helper()
@@ -25,7 +24,7 @@ func TestSettingsViewsOmitSearchTokenAndHookHeaders(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(data), token) || strings.Contains(string(data), header) {
+		if strings.Contains(string(data), header) {
 			t.Errorf("%s contains credentials", label)
 		}
 	}
@@ -62,7 +61,6 @@ func TestSettingsViewsOmitSearchTokenAndHookHeaders(t *testing.T) {
 	s1 := receive("local snapshot", local, contracts.Snapshot{}, 1)
 	s2 := receive("remote snapshot", remote, contracts.Snapshot{}, 1)
 	s := s1.Settings
-	s.General.WebSearch = contracts.WebSearchSettings{Enabled: true, Endpoint: "https://search.example", Token: token}
 	s.Hooks = []contracts.HookRule{{ID: "notify", Type: "http", Event: contracts.HookStop, URL: "https://example.test/notify", Headers: map[string]string{"Authorization": "Bearer " + header}}}
 	if err := client.UpdateSettings(ctx, contracts.UpdateSettings{Settings: &s}); err != nil {
 		t.Fatal(err)

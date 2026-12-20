@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"gcode/internal/contracts"
-	"gcode/internal/providers"
 	"io"
 	"os"
 	"path/filepath"
@@ -14,7 +12,9 @@ import (
 	"slices"
 	"strings"
 
+	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/providers"
 )
 
 type projectSettings struct {
@@ -22,9 +22,6 @@ type projectSettings struct {
 		Shell               *string `json:"shell"`
 		ThreadNamingModel   *string `json:"threadNamingModel"`
 		SubagentConcurrency *int    `json:"subagentConcurrency"`
-		WebSearch           struct {
-			Enabled *bool `json:"enabled"`
-		} `json:"webSearch"`
 	} `json:"general"`
 }
 
@@ -76,9 +73,6 @@ func (base Config) Project(cwd string) (Config, error) {
 			return Config{}, errors.New("project subagentConcurrency must be positive")
 		}
 		g.SubagentConcurrency = *override.SubagentConcurrency
-	}
-	if override.WebSearch.Enabled != nil {
-		g.WebSearch.Enabled = *override.WebSearch.Enabled
 	}
 	if err := base.Settings.Validate(); err != nil {
 		return Config{}, err

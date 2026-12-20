@@ -4,16 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"gcode/internal/gitworkspace"
-	"gcode/internal/resources"
-	"gcode/internal/session/hooks"
 	"log"
 	"time"
 
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
+	"gcode/internal/gitworkspace"
 	"gcode/internal/model"
+	"gcode/internal/resources"
 	sessions "gcode/internal/session"
+	"gcode/internal/session/hooks"
 	"gcode/internal/session/progress"
 	"gcode/internal/session/queue"
 )
@@ -33,7 +33,6 @@ func (t *turn) tools(ctx context.Context, loaded resources.Runtime) (sessions.Pr
 	e, run, session := t.live.core, t.live.run, t.session
 	child := run.Subagent
 	root := e.storage.ConfigDirectory()
-	searchSettings := run.General.WebSearch
 	target := t.live.target
 	prompt := sessions.Prompt{Directory: session.CWD, Shell: run.General.Shell, PlanMode: session.PlanMode, SideChat: session.SideChat, Skills: loaded.Instructions()}
 	if child != nil {
@@ -50,9 +49,6 @@ func (t *turn) tools(ctx context.Context, loaded resources.Runtime) (sessions.Pr
 	toolErr = errors.Join(toolErr, mcpErr)
 	prompt.Warnings = mcpWarnings
 	prompt.MCP = e.mcpSessions.Instructions(session.ID)
-	if searchSettings.Enabled {
-		tools = append(tools, agent.NewWebSearchTool(searchSettings))
-	}
 	if !session.PlanMode {
 		tools = append(tools, progress.Tool{})
 	}

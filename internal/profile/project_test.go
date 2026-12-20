@@ -29,7 +29,7 @@ func TestProjectSettingsAndCredentialsStayScoped(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	save("settings.json", map[string]any{"general": map[string]any{"shell": "bash", "threadNamingModel": "first-message", "webSearch": map[string]bool{"enabled": false}, "subagentConcurrency": 2}})
+	save("settings.json", map[string]any{"general": map[string]any{"shell": "bash", "threadNamingModel": "first-message", "subagentConcurrency": 2}})
 	provider := base.Providers[0]
 	provider.APIKey = ""
 	provider.Name = "Project"
@@ -41,7 +41,7 @@ func TestProjectSettingsAndCredentialsStayScoped(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := cfg.Settings.General
-	if g.Shell != "bash" || g.ThreadNamingModel != "first-message" || g.SubagentConcurrency != 2 || g.WebSearch.Enabled || cfg.Providers[0].APIKey != "project" || cfg.Providers[0].Name != "Project" {
+	if g.Shell != "bash" || g.ThreadNamingModel != "first-message" || g.SubagentConcurrency != 2 || cfg.Providers[0].APIKey != "project" || cfg.Providers[0].Name != "Project" {
 		t.Fatal("project configuration not applied")
 	}
 	other, err := base.Project(t.TempDir())
@@ -77,7 +77,6 @@ func TestProjectRejectsInvalidOverrides(t *testing.T) {
 	for _, raw := range []string{
 		"{\"general\":{\"shell\":\"unknown\"}}",
 		"{\"general\":{\"subagentConcurrency\":-1}}",
-		"{\"general\":{\"webSearch\":{\"token\":\"incorrect\"}}}",
 		"{\"general\":{\"threadNamingModel\":\" \"}}",
 		"{}{}",
 	} {

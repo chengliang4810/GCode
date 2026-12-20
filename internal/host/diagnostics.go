@@ -8,7 +8,7 @@ import (
 )
 
 func (e *Host) diagnosticSecretsLocked() []string {
-	values := []string{e.state.Settings.General.WebSearch.Token}
+	var values []string
 	for _, p := range e.providers {
 		values = append(values, p.APIKey)
 	}

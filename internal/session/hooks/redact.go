@@ -14,14 +14,6 @@ import (
 
 func Redactor(secrets []string, rules []contracts.HookRule) (func(string) string, [32]byte) {
 	for _, rule := range rules {
-		if !rule.Enabled {
-			continue
-		}
-		for _, name := range rule.AllowedEnvVars {
-			if value := os.Getenv(name); value != "" {
-				secrets = append(secrets, value)
-			}
-		}
 		for key, value := range rule.Headers {
 			if !hookSensitiveKey(key) || value == "" {
 				continue
@@ -29,6 +21,14 @@ func Redactor(secrets []string, rules []contracts.HookRule) (func(string) string
 			secrets = append(secrets, value)
 			if kind, secret, ok := strings.Cut(value, " "); ok && (strings.EqualFold(kind, "Bearer") || strings.EqualFold(kind, "Basic")) {
 				secrets = append(secrets, strings.TrimSpace(secret))
+			}
+		}
+		if !rule.Enabled {
+			continue
+		}
+		for _, name := range rule.AllowedEnvVars {
+			if value := os.Getenv(name); value != "" {
+				secrets = append(secrets, value)
 			}
 		}
 	}
@@ -51,8 +51,11 @@ func Redactor(secrets []string, rules []contracts.HookRule) (func(string) string
 }
 
 func hookSensitiveKey(key string) bool {
-	key = strings.ToLower(key)
-	for _, part := range []string{"token", "secret", "password", "credential", "api_key", "apikey", "authorization", "private_key"} {
+	key = strings.ReplaceAll(strings.ToLower(key), "-", "_")
+	if key == "key" || strings.HasSuffix(key, "_key") {
+		return true
+	}
+	for _, part := range []string{"token", "secret", "password", "credential", "api_key", "apikey", "authorization", "private_key", "cookie"} {
 		if strings.Contains(key, part) {
 			return true
 		}

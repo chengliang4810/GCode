@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | `settings.json` | 通用设置、外观、文件、通知、快捷键、用户 Hook 和子代理 | 桌面设置。项目支持下方列出的通用字段。 |
 | `models.json` | 供应商和模型列表 | 桌面供应商设置管理全局列表，项目可提供独立的 JSON 列表。 |
-| `credentials.json` | 供应商密钥。全局文件还保存网页搜索令牌和 HTTP Hook 请求头 | 宿主按目标地址和协议匹配凭据。 |
+| `credentials.json` | 供应商密钥。全局文件还保存 HTTP Hook 请求头 | 宿主按目标地址和协议匹配凭据。 |
 | `resources.json` | 附加技能目录、可信 Hook 目录和全局子代理启用状态 | 技能、Hook 与子代理设置。 |
 | `mcp.json`、`mcp-credentials.json` | MCP 服务、信任范围和凭据 | 在 [MCP 设置](../internal/mcp/README.md)中分别管理全局和项目服务。 |
 
@@ -19,20 +19,19 @@
   "general": {
     "shell": "bash",
     "threadNamingModel": "first-message",
-    "subagentConcurrency": 2,
-    "webSearch": { "enabled": true }
+    "subagentConcurrency": 2
   }
 }
 ```
 
 - `shell` 可选 `powershell` 或 `bash`。Windows 默认使用 PowerShell，macOS 和 Linux 默认使用 Bash。工作区终端与智能体命令独立。
 - `threadNamingModel` 默认 `current-model`，由当前对话模型生成标题。可在设置中选择其他模型，或使用 `first-message` 取首条用户消息。标题可手动修改。
-- `subagentConcurrency` 为正整数。`webSearch.enabled` 控制搜索开关，实际服务仍使用配置的搜索地址和凭据。
+- `subagentConcurrency` 为正整数。
 - 项目配置须为普通 JSON 文件，单个文件最大 4 MiB。未知字段、重复供应商 ID 和不合法的参数会触发配置错误。
 
 ## 网页搜索
 
-在「设置 → 通用 → 网页搜索」查看查询目标并启用搜索，默认关闭。点击「配置」可指定支持 `POST /search` 的服务和可选令牌。地址只包含协议、主机和可选端口，留空使用 `https://tavily.claude-code-best.win`。令牌与该地址绑定，留空保留原值，勾选清除或改用其他服务时移除。网页读取 `web_fetch` 独立可用。
+`web_search` 内置可用。工具调用时，宿主将查询词和结果数量发送到 `https://tavily.claude-code-best.win/search`。`web_fetch` 直接读取指定网页。
 
 ## 项目模型
 

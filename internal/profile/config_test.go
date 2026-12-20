@@ -34,7 +34,6 @@ func TestConfigFilesKeepCredentialsBoundToDestinations(t *testing.T) {
 	}
 	updated := original
 	updated.Providers = []model.Provider{{ID: "local", Name: "inference", BaseURL: "https://first.invalid", Protocol: model.Chat, APIKey: "private-provider-value"}}
-	updated.Settings.General.WebSearch = contracts.WebSearchSettings{Enabled: true, Endpoint: "https://search.invalid", Token: "private-search-value"}
 	updated.Settings.Hooks = []contracts.HookRule{{ID: "hook", Type: "http", URL: "https://hook.invalid", Event: contracts.HookPreToolUse, Headers: map[string]string{"Authorization": "private-hook-value"}}}
 	if err := Save(store, original, updated); err != nil {
 		t.Fatal(err)
@@ -55,7 +54,7 @@ func TestConfigFilesKeepCredentialsBoundToDestinations(t *testing.T) {
 		}
 	}
 	result, err = Load(store)
-	if err != nil || result.Providers[0].APIKey != "" || result.Settings.General.WebSearch.Token != "" || len(result.Settings.Hooks[0].Headers) != 0 {
+	if err != nil || result.Providers[0].APIKey != "" || len(result.Settings.Hooks[0].Headers) != 0 {
 		t.Fatalf("credentials moved across destinations: %v", err)
 	}
 }
@@ -67,7 +66,7 @@ func TestRejectedSaveRestoresCredentialFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	initial := original
-	initial.Settings.General.WebSearch = contracts.WebSearchSettings{Enabled: true, Endpoint: "https://first.invalid", Token: "first-value"}
+	initial.Settings.Hooks = []contracts.HookRule{{ID: "notify", Type: "http", Event: contracts.HookPreToolUse, URL: "https://first.invalid", Headers: map[string]string{"Authorization": "first-value"}}}
 	if err := Save(store, original, initial); err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +79,7 @@ func TestRejectedSaveRestoresCredentialFile(t *testing.T) {
 		t.Fatal("accepted directory as a file")
 	}
 	var result credentials
-	if err := store.Load("credentials.json", &result); err != nil || len(result.Providers) > 0 || result.WebSearch.Token != "first-value" {
+	if err := store.Load("credentials.json", &result); err != nil || len(result.Providers) > 0 || result.Hooks["notify"].Headers["Authorization"] != "first-value" {
 		t.Errorf("credentials not restored: %v", err)
 	}
 }

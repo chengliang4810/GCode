@@ -12,11 +12,11 @@ import (
 	"unicode/utf8"
 
 	"gcode/internal/appinfo"
-	"gcode/internal/contracts"
 	"gcode/internal/model"
 )
 
 const (
+	webSearchEndpoint         = "https://tavily.claude-code-best.win/search"
 	webSearchDefaultResults   = 10
 	webSearchMaxResults       = 20
 	webSearchMaxQueryChars    = 2_000
@@ -28,11 +28,7 @@ const (
 )
 
 type webSearchTool struct {
-	config contracts.WebSearchSettings
-}
-
-func NewWebSearchTool(config contracts.WebSearchSettings) Tool {
-	return webSearchTool{config: config}
+	endpoint string
 }
 
 func (webSearchTool) Definition() model.Tool {
@@ -66,30 +62,20 @@ func (t webSearchTool) Execute(ctx context.Context, _ string, raw json.RawMessag
 		}
 		numResults = *input.NumResults
 	}
-	if !t.config.Enabled {
-		return model.ToolOutput{Text: "Web search is turned off on this device. Answer without searching, or ask the user to enable it."}, nil
-	}
-
-	if err := t.config.Validate(); err != nil {
-		return model.ToolOutput{}, err
-	}
 	body, err := json.Marshal(map[string]any{"query": query, "max_results": numResults})
 	if err != nil {
 		return model.ToolOutput{}, err
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, webSearchTimeout)
 	defer cancel()
-	request, err := http.NewRequestWithContext(requestCtx, http.MethodPost, t.config.Address()+"/search", bytes.NewReader(body))
+	request, err := http.NewRequestWithContext(requestCtx, http.MethodPost, t.endpoint, bytes.NewReader(body))
 	if err != nil {
 		return model.ToolOutput{}, fmt.Errorf("search failed: %w", err)
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("User-Agent", appinfo.UserAgent)
-	if token := strings.TrimSpace(t.config.Token); token != "" {
-		request.Header.Set("Authorization", "Bearer "+token)
-	}
 	client := &http.Client{
-		// Do not forward credentials or private queries to another endpoint.
+		// Do not forward private queries to another endpoint.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	response, err := client.Do(request)

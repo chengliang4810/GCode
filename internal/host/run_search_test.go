@@ -28,7 +28,7 @@ func TestEmbeddedRipgrepThroughThreeProtocols(t *testing.T) {
 					return
 				}
 				text := string(body)
-				if !strings.Contains(text, `"name":"shell"`) || strings.Contains(text, `"name":"Glob"`) || strings.Contains(text, `"name":"Grep"`) || strings.Contains(text, `"name":"ListDirectory"`) {
+				if strings.Count(text, `"name":"web_search"`) != 1 || strings.Count(text, `"name":"web_fetch"`) != 1 || !strings.Contains(text, `"name":"shell"`) || strings.Contains(text, `"name":"Glob"`) || strings.Contains(text, `"name":"Grep"`) || strings.Contains(text, `"name":"ListDirectory"`) {
 					t.Errorf("model received the wrong search tool registry: %s", text)
 				}
 				w.Header().Set("Content-Type", "text/event-stream")
@@ -128,68 +128,60 @@ func TestEmbeddedRipgrepThroughThreeProtocols(t *testing.T) {
 	}
 }
 
-func TestWebSearchSurvivesSessionRuntimeToolSelection(t *testing.T) {
-	for _, enabled := range []bool{false, true} {
-		t.Run(fmt.Sprintf("enabled-%t", enabled), func(t *testing.T) {
-			var calls atomic.Int32
-			var searches atomic.Int32
-			search := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				searches.Add(1)
-				var request map[string]any
-				_ = json.NewDecoder(r.Body).Decode(&request)
-				if request["query"] != "tool catalog" {
-					t.Error("search did not receive the model query")
-				}
-				w.Header().Set("Content-Type", "application/json")
-				_, _ = w.Write([]byte(`{"results":[{"title":"Catalog evidence","url":"https://example.test/catalog","content":"tool catalog verified"}]}`))
-			}))
-			defer search.Close()
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				body := subagentRequest(t, r)
-				found := 0
-				for _, raw := range body["tools"].([]any) {
-					if raw.(map[string]any)["function"].(map[string]any)["name"] == "web_search" {
-						found++
-					}
-				}
-				if (found == 1) != enabled || found > 1 {
-					t.Errorf("enabled=%t but actual request contains %d WebSearch tools", enabled, found)
-				}
-				if calls.Add(1) == 1 && enabled {
-					w.Header().Set("Content-Type", "text/event-stream")
-					emitSearchCall(w, model.Chat, "web-search", "web_search", `{"query":"tool catalog"}`)
-					return
-				}
-				if enabled {
-					wire, _ := json.Marshal(body)
-					if !strings.Contains(string(wire), "Catalog evidence") {
-						t.Error("search result did not return to the model")
-					}
-				}
-				subagentText(w, model.Chat, "Tool catalog checked.")
-			}))
-			defer server.Close()
-			core, _ := subagentCore(t, server.URL, server.URL, model.Chat)
-			state, err := core.Snapshot(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
-			settings := state.Settings
-			settings.General.WebSearch.Enabled = enabled
-			settings.General.WebSearch.Endpoint = search.URL
-			if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &settings}); err != nil {
-				t.Fatal(err)
-			}
-			startSubagentParent(t, core)
-			state = waitSubagentState(t, core, func(s contracts.Snapshot) bool { return len(s.Runs) == 1 && runsFinished(s) })
-			wantCalls, wantSearches := int32(1), int32(0)
-			if enabled {
-				wantCalls, wantSearches = 2, 1
-			}
-			if calls.Load() != wantCalls || searches.Load() != wantSearches || state.Sessions[0].LastOutcome != "completed" {
-				t.Fatal("runtime tool catalog request did not complete")
-			}
-		})
+func TestPlanIncludesBuiltInWebTools(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := subagentRequest(t, r)
+		tools := map[string]int{}
+		for _, raw := range body["tools"].([]any) {
+			tools[raw.(map[string]any)["function"].(map[string]any)["name"].(string)]++
+		}
+		if tools["web_search"] != 1 || tools["web_fetch"] != 1 || tools["write"] != 0 || tools["edit"] != 0 {
+			t.Errorf("unexpected plan tools: %v", tools)
+		}
+		calls.Add(1)
+		subagentText(w, model.Chat, "Plan checked.")
+	}))
+	defer server.Close()
+	core, _ := subagentCore(t, server.URL, server.URL, model.Chat)
+	state, err := core.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = core.SendMessage(t.Context(), contracts.SendMessage{ProjectID: state.Projects[0].ID, ModelID: "parent/parent-model", Text: "Explore", PlanMode: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitSubagentState(t, core, func(s contracts.Snapshot) bool { return len(s.Runs) == 1 && runsFinished(s) })
+	if calls.Load() != 1 {
+		t.Fatalf("provider calls: %d", calls.Load())
+	}
+}
+
+func TestLiveWebSearchReturnsLinksToModel(t *testing.T) {
+	if os.Getenv("GCODE_LIVE_WEB") != "1" {
+		t.Skip("set GCODE_LIVE_WEB=1 to reach the network")
+	}
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := subagentRequest(t, r)
+		if calls.Add(1) == 1 {
+			w.Header().Set("Content-Type", "text/event-stream")
+			emitSearchCall(w, model.Chat, "search", "web_search", `{"query":"Go programming language documentation","num_results":2}`)
+			return
+		}
+		wire, _ := json.Marshal(body["messages"])
+		if !strings.Contains(string(wire), "https://") || !strings.Contains(string(wire), "result(s) for") {
+			t.Error("no web search links in conversation")
+		}
+		subagentText(w, model.Chat, "Search complete.")
+	}))
+	defer server.Close()
+	core, _ := subagentCore(t, server.URL, server.URL, model.Chat)
+	startSubagentParent(t, core)
+	waitSubagentState(t, core, func(s contracts.Snapshot) bool { return len(s.Runs) == 1 && runsFinished(s) })
+	if calls.Load() != 2 {
+		t.Fatalf("provider calls: %d", calls.Load())
 	}
 }
 

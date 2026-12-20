@@ -117,9 +117,6 @@ func (s Settings) Validate() error {
 	default:
 		return errors.New("unsupported thinking display mode")
 	}
-	if err := s.General.WebSearch.Validate(); err != nil {
-		return err
-	}
 	if err := ValidateHookRules(s.Hooks); err != nil {
 		return err
 	}

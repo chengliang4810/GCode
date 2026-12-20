@@ -5,6 +5,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -172,9 +173,6 @@ func (a *App) selectSettingsSection(section string) {
 	state.mcpEnv, state.mcpHeaders, state.mcpJSON = "", "", ""
 	state.pendingHookSave = nil
 	state.hookHeaders = ""
-	resourceEditorVisibility(&state.search.open).Set(false)
-	state.search.draft = contracts.WebSearchSettings{}
-	state.search.requestID = ""
 	a.settingsRemoval.remove = nil
 	a.settingsRemoval.visibility().Set(false)
 	a.closeSettingsImport()
