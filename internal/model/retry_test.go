@@ -8,33 +8,68 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
 )
 
-type retryTransport func(*http.Request) (*http.Response, error)
+type retryEndpoint struct {
+	mu     sync.Mutex
+	bodies []string
+}
 
-func (f retryTransport) RoundTrip(request *http.Request) (*http.Response, error) { return f(request) }
+func (e *retryEndpoint) requests() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return slices.Clone(e.bodies)
+}
 
-func retryGateway(t *testing.T, transport http.RoundTripper) *Gateway {
+func retryGateway(t *testing.T, protocol Protocol, reply func(http.ResponseWriter, int)) (*Gateway, *retryEndpoint) {
 	t.Helper()
-	client := newTestClient()
-	client.HTTP = &http.Client{Transport: transport}
-	provider := Provider{ID: "p", Name: "P", Protocol: Chat, BaseURL: "https://fixture.invalid",
-		APIKey: "private-secret", Models: []Model{{ID: "m"}}}
-	gateway, err := client.Bind(provider, provider.Models[0])
+	endpoint := &retryEndpoint{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		endpoint.mu.Lock()
+		endpoint.bodies = append(endpoint.bodies, string(data))
+		attempt := len(endpoint.bodies)
+		endpoint.mu.Unlock()
+		w.Header().Set("Content-Type", "text/event-stream")
+		reply(w, attempt)
+	}))
+	t.Cleanup(server.Close)
+	provider := Provider{ID: "p", Name: "P", Protocol: protocol, BaseURL: server.URL, APIKey: "private-secret", Models: []Model{{ID: "m"}}}
+	gateway, err := newTestClient().Bind(provider, provider.Models[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	return gateway
+	return gateway, endpoint
 }
 
-func retryResponse(status int, body string) *http.Response {
-	return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}
+func TestRetryUsesOneDeadlineAcrossAttempts(t *testing.T) {
+	gateway, endpoint := retryGateway(t, Chat, func(w http.ResponseWriter, n int) {
+		w.Header().Set("Retry-After", "5")
+		http.Error(w, "temporary", http.StatusServiceUnavailable)
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+	var observed bool
+	_, err := gateway.Stream(ctx, Request{}, func(d Delta) error {
+		observed = observed || d.Retry != nil
+		return nil
+	})
+	if !observed || !errors.Is(err, context.DeadlineExceeded) || len(endpoint.requests()) != 1 {
+		t.Fatalf("retried=%t attempts=%d err=%v", observed, len(endpoint.requests()), err)
+	}
 }
 
 func TestRetryUnreachableEndpointIsBoundedAndCancelable(t *testing.T) {
@@ -72,24 +107,21 @@ func TestRetryUnreachableEndpointIsBoundedAndCancelable(t *testing.T) {
 }
 
 func TestRetryMixedFailuresShareOneRequestAndBudget(t *testing.T) {
-	var payloads []string
-	gateway := retryGateway(t, retryTransport(func(request *http.Request) (*http.Response, error) {
-		body, _ := io.ReadAll(request.Body)
-		payloads = append(payloads, string(body))
-		switch len(payloads) {
+	gateway, endpoint := retryGateway(t, Chat, func(w http.ResponseWriter, attempt int) {
+		switch attempt {
 		case 1:
-			return nil, errors.New("stream error: stream ID 21; INTERNAL_ERROR; received from peer")
+			panic(http.ErrAbortHandler)
 		case 2:
-			response := retryResponse(503, `{"error":{"message":"busy"}}`)
-			response.Header.Set("Retry-After", "0")
-			return response, nil
+			w.Header().Set("Retry-After", "0")
+			http.Error(w, "busy", 503)
 		case 3:
-			return retryResponse(200, "data: {\"choices\":[{\"delta\":{\"content\":\"discard this\",\"tool_calls\":[{\"index\":0,\"id\":\"incomplete\",\"function\":{\"name\":\"Write\",\"arguments\":\"{}\"}}]}}],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":2}}\n\n"+
-				`data: {"choices":[{"delta":{"tool_calls":[{"`), nil
+			_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"discard this\",\"tool_calls\":[{\"index\":0,\"id\":\"incomplete\",\"function\":{\"name\":\"Write\",\"arguments\":\"{}\"}}]}}],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":2}}\n\n"+
+				`data: {"choices":[{"delta":{"tool_calls":[{"`)
 		default:
-			return retryResponse(200, "data: {\"choices\":[{\"delta\":{\"content\":\"complete\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"), nil
+			_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"complete\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+			return
 		}
-	}))
+	})
 	var states []RetryStatus
 	var attempts []Result
 	result, err := gateway.StreamWithAttempts(t.Context(), Request{History: []Message{{Role: "user", Text: "original"}}},
@@ -99,6 +131,7 @@ func TestRetryMixedFailuresShareOneRequestAndBudget(t *testing.T) {
 			}
 			return nil
 		}, func(result Result) error { attempts = append(attempts, result); return nil })
+	payloads := endpoint.requests()
 	if err != nil || result.Message.Text != "complete" || len(result.Message.Calls) != 0 ||
 		len(payloads) != 4 || len(attempts) != 4 || len(states) != 3 {
 		t.Fatalf("mixed recovery failed: result=%+v err=%v attempts=%d states=%+v", result, err, len(attempts), states)
@@ -123,15 +156,13 @@ func TestRetryMixedFailuresShareOneRequestAndBudget(t *testing.T) {
 }
 
 func TestRetryInvalidToolCallWithoutPublishingAnyCalls(t *testing.T) {
-	var payloads []string
-	gateway := retryGateway(t, retryTransport(func(request *http.Request) (*http.Response, error) {
-		body, _ := io.ReadAll(request.Body)
-		payloads = append(payloads, string(body))
-		if len(payloads) == 1 {
-			return retryResponse(200, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"valid","function":{"name":"Write","arguments":"{}"}},{"index":1,"id":"invalid","function":{"name":"Write","arguments":"{"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":12,"completion_tokens":7}}`+"\n\ndata: [DONE]\n\n"), nil
+	gateway, endpoint := retryGateway(t, Chat, func(w http.ResponseWriter, attempt int) {
+		if attempt == 1 {
+			_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"valid","function":{"name":"Write","arguments":"{}"}},{"index":1,"id":"invalid","function":{"name":"Write","arguments":"{"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":12,"completion_tokens":7}}`+"\n\ndata: [DONE]\n\n")
+			return
 		}
-		return retryResponse(200, "data: {\"choices\":[{\"delta\":{\"content\":\"recovered\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"), nil
-	}))
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"recovered\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	})
 	var retries []RetryStatus
 	var attempts []Result
 	result, err := gateway.StreamWithAttempts(t.Context(), Request{History: []Message{{Role: "user", Text: "original"}}},
@@ -141,6 +172,7 @@ func TestRetryInvalidToolCallWithoutPublishingAnyCalls(t *testing.T) {
 			}
 			return nil
 		}, func(result Result) error { attempts = append(attempts, result); return nil })
+	payloads := endpoint.requests()
 	if err != nil || result.Message.Text != "recovered" || len(payloads) != 2 || len(attempts) != 2 {
 		t.Fatalf("invalid call was not recovered: result=%+v err=%v requests=%d", result, err, len(payloads))
 	}
@@ -167,15 +199,14 @@ func TestRetryChatToolCallIndexConflict(t *testing.T) {
 			t.Parallel()
 			bad := `data: {"choices":[{"delta":{"tool_calls":[{` + test.indexField + `"id":"call-a","function":{"name":"Read","arguments":"{\"path\":\"a\"}"}},{` + test.indexField + `"id":"call-b","function":{"name":"Read","arguments":"{\"path\":\"b\"}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":12,"completion_tokens":7}}` + "\n\ndata: [DONE]\n\n"
 			good := `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call-a","function":{"name":"Read","arguments":"{\"path\":\"a\"}"}},{"index":1,"id":"call-b","function":{"name":"Read","arguments":"{\"path\":\"b\"}"}}]},"finish_reason":"tool_calls"}]}` + "\n\ndata: [DONE]\n\n"
-			var payloads []string
-			gateway := retryGateway(t, retryTransport(func(request *http.Request) (*http.Response, error) {
-				body, _ := io.ReadAll(request.Body)
-				payloads = append(payloads, string(body))
-				if len(payloads) == 1 || test.exhaust {
-					return retryResponse(http.StatusOK, bad), nil
+
+			gateway, endpoint := retryGateway(t, Chat, func(w http.ResponseWriter, attempt int) {
+				if attempt == 1 || test.exhaust {
+					_, _ = io.WriteString(w, bad)
+					return
 				}
-				return retryResponse(http.StatusOK, good), nil
-			}))
+				_, _ = io.WriteString(w, good)
+			})
 			gateway.retry.MaxRetries = 2
 			var attempts []Result
 			var retries []RetryStatus
@@ -198,6 +229,7 @@ func TestRetryChatToolCallIndexConflict(t *testing.T) {
 			}) {
 				t.Fatalf("conflict did not recover independent calls: calls=%v err=%v", result.Message.Calls, err)
 			}
+			payloads := endpoint.requests()
 			if len(payloads) != wantAttempts || len(attempts) != wantAttempts || len(retries) != wantAttempts-1 {
 				t.Fatalf("unexpected retry counts: requests=%d attempts=%d retries=%d", len(payloads), len(attempts), len(retries))
 			}
@@ -222,29 +254,28 @@ func TestRetryChatToolCallIndexConflict(t *testing.T) {
 }
 
 func TestRetryDoesNotRepeatOversizedStream(t *testing.T) {
-	calls, retries := 0, 0
+	retries := 0
 	body := "data: " + strings.Repeat("x", maxStreamEventBytes) + "\n\n"
-	gateway := retryGateway(t, retryTransport(func(*http.Request) (*http.Response, error) {
-		calls++
-		return retryResponse(http.StatusOK, body), nil
-	}))
+	gateway, endpoint := retryGateway(t, Chat, func(w http.ResponseWriter, attempt int) {
+		_, _ = io.WriteString(w, body)
+	})
 	_, err := gateway.Stream(t.Context(), Request{}, func(delta Delta) error {
 		if delta.Retry != nil {
 			retries++
 		}
 		return nil
 	})
+	calls := len(endpoint.requests())
 	if !errors.Is(err, ErrStreamLimit) || calls != 1 || retries != 0 {
 		t.Fatalf("oversized stream retried: calls=%d retries=%d error=%v", calls, retries, err)
 	}
 }
 
 func TestRetryBudgetResetsPerRequest(t *testing.T) {
-	calls := 0
-	gateway := retryGateway(t, retryTransport(func(*http.Request) (*http.Response, error) {
-		calls++
-		return retryResponse(503, fmt.Sprintf(`{"attempt":%d}`, calls)), nil
-	}))
+	gateway, endpoint := retryGateway(t, Chat, func(w http.ResponseWriter, attempt int) {
+		w.WriteHeader(503)
+		_, _ = io.WriteString(w, fmt.Sprintf(`{"attempt":%d}`, attempt))
+	})
 	for request := 1; request <= 2; request++ {
 		states := 0
 		_, err := gateway.Stream(t.Context(), Request{}, func(delta Delta) error {
@@ -256,6 +287,7 @@ func TestRetryBudgetResetsPerRequest(t *testing.T) {
 			}
 			return nil
 		})
+		calls := len(endpoint.requests())
 		if err == nil || calls != request*(DefaultMaxRetries+1) || states != DefaultMaxRetries {
 			t.Fatalf("request %d: calls=%d retries=%d err=%v", request, calls, states, err)
 		}
@@ -334,22 +366,28 @@ func TestRetryCancellationAndConsumerFailureStopImmediately(t *testing.T) {
 		t.Run(fmt.Sprint(consumer), func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			calls := 0
-			gateway := retryGateway(t, retryTransport(func(*http.Request) (*http.Response, error) { calls++; return retryResponse(503, "busy"), nil }))
-			if !consumer {
-				gateway.retry.Wait = func(ctx context.Context, _ time.Duration) error { cancel(); <-ctx.Done(); return ctx.Err() }
-			}
+
+			gateway, endpoint := retryGateway(t, Chat, func(w http.ResponseWriter, attempt int) {
+				w.WriteHeader(503)
+				_, _ = io.WriteString(w, "busy")
+			})
+
 			sentinel := errors.New("cannot publish")
 			_, err := gateway.Stream(ctx, Request{}, func(delta Delta) error {
-				if consumer && delta.Retry != nil {
+				if delta.Retry == nil {
+					return nil
+				}
+				if consumer {
 					return sentinel
 				}
+				cancel()
 				return nil
 			})
 			want := error(context.Canceled)
 			if consumer {
 				want = sentinel
 			}
+			calls := len(endpoint.requests())
 			if calls != 1 || !errors.Is(err, want) {
 				t.Fatalf("calls=%d err=%v", calls, err)
 			}
@@ -358,12 +396,11 @@ func TestRetryCancellationAndConsumerFailureStopImmediately(t *testing.T) {
 }
 
 func TestRetryDoesNotRetryConsumerTimeout(t *testing.T) {
-	calls := 0
-	gateway := retryGateway(t, retryTransport(func(*http.Request) (*http.Response, error) {
-		calls++
-		return retryResponse(200, "data: {\"choices\":[{\"delta\":{\"content\":\"output\"}}]}\n\n"), nil
-	}))
+	gateway, endpoint := retryGateway(t, Chat, func(w http.ResponseWriter, attempt int) {
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"output\"}}]}\n\n")
+	})
 	_, err := gateway.Stream(t.Context(), Request{}, func(Delta) error { return context.DeadlineExceeded })
+	calls := len(endpoint.requests())
 	if !errors.Is(err, context.DeadlineExceeded) || calls != 1 {
 		t.Fatalf("consumer timeout was treated as network failure: calls=%d err=%v", calls, err)
 	}
@@ -379,29 +416,26 @@ func TestRetrySharedAcrossAllProtocols(t *testing.T) {
 		{Messages, "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"complete\"}}\n\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n"},
 	} {
 		t.Run(string(test.protocol), func(t *testing.T) {
-			calls, retries := 0, 0
-			client := newTestClient()
-			client.HTTP = &http.Client{Transport: retryTransport(func(*http.Request) (*http.Response, error) {
-				calls++
-				switch calls {
+			retries := 0
+			gateway, endpoint := retryGateway(t, test.protocol, func(w http.ResponseWriter, attempt int) {
+				switch attempt {
 				case 1:
-					return retryResponse(503, "busy"), nil
+					w.WriteHeader(503)
+					_, _ = io.WriteString(w, "busy")
 				case 2:
-					return retryResponse(200, ""), nil // Missing completion marker.
+					_, _ = io.WriteString(w, "")
+					return // Missing completion marker.
 				case 3:
 					if test.protocol == Responses {
-						return retryResponse(200, "event: error\ndata: "+`{"type":"error","sequence_number":0,"code":"upstream_http2_stream_error","message":"Upstream HTTP/2 stream failed","param":null}`+"\n\n"), nil
+						_, _ = io.WriteString(w, "event: error\ndata: "+`{"type":"error","sequence_number":0,"code":"upstream_http2_stream_error","message":"Upstream HTTP/2 stream failed","param":null}`+"\n\n")
+						return
 					}
-					return retryResponse(200, test.complete), nil
+					_, _ = io.WriteString(w, test.complete)
 				default:
-					return retryResponse(200, test.complete), nil
+					_, _ = io.WriteString(w, test.complete)
+					return
 				}
-			})}
-			provider := Provider{ID: "p", Name: "P", Protocol: test.protocol, BaseURL: "https://fixture.invalid", Models: []Model{{ID: "m"}}}
-			gateway, err := client.Bind(provider, provider.Models[0])
-			if err != nil {
-				t.Fatal(err)
-			}
+			})
 			result, err := gateway.Stream(t.Context(), Request{}, func(delta Delta) error {
 				if delta.Retry != nil {
 					retries++
@@ -415,6 +449,7 @@ func TestRetrySharedAcrossAllProtocols(t *testing.T) {
 			if test.protocol == Responses {
 				wantRetries++
 			}
+			calls := len(endpoint.requests())
 			if err != nil || calls != wantRetries+1 || retries != wantRetries || result.Message.Text != "complete" {
 				t.Fatalf("calls=%d retries=%d result=%+v error=%v", calls, retries, result, err)
 			}

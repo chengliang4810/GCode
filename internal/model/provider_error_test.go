@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -153,17 +154,11 @@ func TestProviderErrorBoundsAndRedaction(t *testing.T) {
 	}
 }
 
-type providerErrorTransport struct{ failure error }
-
-func (t providerErrorTransport) RoundTrip(*http.Request) (*http.Response, error) {
-	return nil, t.failure
-}
-
 func TestProviderConnectionErrorsPreserveRedactedCause(t *testing.T) {
-	cause := errors.New("TLS fixture failure reflecting secret-key")
+	server := httptest.NewTLSServer(http.NotFoundHandler())
+	defer server.Close()
 	client := newTestClient()
-	client.HTTP = &http.Client{Transport: providerErrorTransport{failure: cause}}
-	provider := Provider{ID: "errors", Name: "Errors", Protocol: Chat, BaseURL: "https://fixture.invalid",
+	provider := Provider{ID: "errors", Name: "Errors", Protocol: Chat, BaseURL: server.URL + "/secret-key",
 		APIKey: "secret-key", Models: []Model{{ID: "model"}}}
 	gateway, err := client.Bind(provider, provider.Models[0])
 	if err != nil {
@@ -173,9 +168,9 @@ func TestProviderConnectionErrorsPreserveRedactedCause(t *testing.T) {
 	_, listErr := client.ListModels(t.Context(), provider)
 	for _, err := range []error{streamErr, listErr} {
 		var providerErr *ProviderError
-		if !errors.As(err, &providerErr) || !errors.Is(err, cause) ||
+		if !errors.As(err, &providerErr) || !errors.As(err, new(x509.UnknownAuthorityError)) ||
 			strings.Contains(err.Error(), "secret-key") ||
-			!strings.Contains(err.Error(), "TLS fixture failure reflecting [redacted]") {
+			!strings.Contains(err.Error(), "[redacted]") {
 			t.Fatalf("connection diagnostic lost or exposed credentials: %v", err)
 		}
 	}

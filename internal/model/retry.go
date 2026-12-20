@@ -23,13 +23,11 @@ type RetryStatus struct {
 
 // RetryPolicy controls backoff and the ordinary failure budget. Network and
 // HTTP errors share one bounded retry budget.
-// Wait is injectable for deterministic tests; nil uses a cancelable timer.
 type RetryPolicy struct {
 	MaxRetries int
 	BaseDelay  time.Duration
 	MaxDelay   time.Duration
 	Jitter     bool
-	Wait       func(context.Context, time.Duration) error
 }
 
 func DefaultRetryPolicy() RetryPolicy {
@@ -52,12 +50,9 @@ func (p RetryPolicy) delay(retry int, after *time.Duration) time.Duration {
 	return capped
 }
 
-func (p RetryPolicy) wait(ctx context.Context, delay time.Duration) error {
-	if err := ctx.Err(); err != nil {
+func waitRetry(ctx context.Context, delay time.Duration) error {
+	if err := ctx.Err(); err != nil || delay <= 0 {
 		return err
-	}
-	if p.Wait != nil {
-		return p.Wait(ctx, delay)
 	}
 	timer := time.NewTimer(delay)
 	defer timer.Stop()

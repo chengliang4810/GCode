@@ -16,6 +16,12 @@ import (
 	"time"
 )
 
+func newTestClient() *Client {
+	client := NewClient()
+	client.RetryPolicy.BaseDelay = 0
+	return client
+}
+
 func TestGatewayWireCapturePreservesInvalidStreamingEvent(t *testing.T) {
 	const raw = "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\ndata: not-json\n\n"
 	sent := make(chan []byte, 1)
@@ -389,21 +395,18 @@ func TestAutomaticSummaryUsesSameRetryAndLeavesNormalModelSettingsIntact(t *test
 	client := newTestClient()
 	ctx, cancel := context.WithTimeout(t.Context(), RequestTimeout)
 	defer cancel()
-	deadline, _ := ctx.Deadline()
 	retries := 0
-	client.RetryPolicy.Wait = func(retryCtx context.Context, _ time.Duration) error {
-		retries++
-		if got, ok := retryCtx.Deadline(); !ok || !got.Equal(deadline) {
-			t.Fatal("retry acquired a new time budget")
-		}
-		return nil
-	}
 	gateway, err := client.Bind(p, selected)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, req := range []Request{{Effort: "max", ContextChange: "summary", AutomaticSummary: true}, {Effort: "max"}} {
-		if _, err = gateway.Stream(ctx, req, nil); err != nil {
+		if _, err = gateway.Stream(ctx, req, func(d Delta) error {
+			if d.Retry != nil {
+				retries++
+			}
+			return nil
+		}); err != nil {
 			t.Fatal(err)
 		}
 	}

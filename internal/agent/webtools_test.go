@@ -253,7 +253,7 @@ data: [DONE]
 			defer server.Close()
 			p := model.Provider{ID: "p", Name: "P", Protocol: model.Chat, BaseURL: server.URL, Models: []model.Model{{ID: "m"}}}
 			client := model.NewClient()
-			client.RetryPolicy = &model.RetryPolicy{}
+			client.RetryPolicy.MaxRetries = 0
 			gateway, err := client.Bind(p, p.Models[0])
 			if err != nil {
 				t.Fatal(err)

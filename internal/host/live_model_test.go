@@ -1,7 +1,6 @@
 package host
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -198,9 +197,6 @@ func TestLiveModelChangeSuppliesNewProviderToInheritedSubagent(t *testing.T) {
 }
 
 func TestLiveModelChangeKeepsRetriesOnAdmittedRequest(t *testing.T) {
-	waiting, release := make(chan struct{}), make(chan struct{})
-	var releaseOnce sync.Once
-	unblock := func() { releaseOnce.Do(func() { close(release) }) }
 	var mu sync.Mutex
 	var requests []map[string]any
 	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -215,6 +211,7 @@ func TestLiveModelChangeKeepsRetriesOnAdmittedRequest(t *testing.T) {
 		mu.Unlock()
 		switch attempt {
 		case 1:
+			w.Header().Set("Retry-After", "2")
 			w.WriteHeader(http.StatusServiceUnavailable)
 		case 2:
 			goalResponse(w, model.Chat, "", &model.Call{ID: "retry-write", Name: "write", Arguments: `{"path":"retry.txt","content":"once"}`}, true)
@@ -222,16 +219,6 @@ func TestLiveModelChangeKeepsRetriesOnAdmittedRequest(t *testing.T) {
 			goalResponse(w, model.Chat, "Done.", nil, true)
 		}
 	}))
-	t.Cleanup(unblock)
-	core.client.RetryPolicy.Wait = func(ctx context.Context, _ time.Duration) error {
-		close(waiting)
-		select {
-		case <-release:
-			return nil
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
 	state, _ := core.Snapshot(t.Context())
 	provider := state.CustomProviders[0].Provider
 	provider.Models = []model.Model{
@@ -244,19 +231,13 @@ func TestLiveModelChangeKeepsRetriesOnAdmittedRequest(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-waiting:
-	case <-time.After(5 * time.Second):
-		t.Fatal("retry did not wait")
-	}
-	state, _ = core.Snapshot(t.Context())
+	state = waitForRetry(t, core, 1)
 	sid, target, effort := state.Sessions[0].ID, "goal/other", "High"
 	if err := core.UpdateSession(t.Context(), contracts.UpdateSession{
 		ID: sid, ModelID: &target, ReasoningLevel: &effort,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	unblock()
 	state = waitIdle(t, core, sid)
 	if err := core.SendMessage(t.Context(), contracts.SendMessage{SessionID: sid, Text: "Next task"}); err != nil {
 		t.Fatal(err)

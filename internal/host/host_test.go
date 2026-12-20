@@ -24,9 +24,8 @@ func openTestHost(t *testing.T, options Options) (*Host, error) {
 	t.Helper()
 	if options.Client == nil {
 		options.Client = model.NewClient()
-		retry := model.DefaultRetryPolicy()
-		retry.Wait = func(ctx context.Context, _ time.Duration) error { return ctx.Err() }
-		options.Client.RetryPolicy = &retry
+		options.Client.RetryPolicy.BaseDelay = 0
+
 	}
 	core, err := Open(options)
 	if err == nil {

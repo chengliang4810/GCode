@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,16 +9,13 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"gcode/internal/model"
 )
 
 func newAgentTestClient() *model.Client {
 	client := model.NewClient()
-	retry := model.DefaultRetryPolicy()
-	retry.Wait = func(ctx context.Context, _ time.Duration) error { return ctx.Err() }
-	client.RetryPolicy = &retry
+	client.RetryPolicy.BaseDelay = 0
 	return client
 }
 

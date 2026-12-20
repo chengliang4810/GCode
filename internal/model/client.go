@@ -22,7 +22,7 @@ import (
 // Client owns the shared outbound HTTP transport, not Agent execution state.
 type Client struct {
 	HTTP        *http.Client
-	RetryPolicy *RetryPolicy
+	RetryPolicy RetryPolicy
 }
 
 // RequestTimeout is the time budget shared by HTTP response headers and context summaries.
@@ -31,7 +31,7 @@ const RequestTimeout = 5 * time.Minute
 func NewClient() *Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.ResponseHeaderTimeout = RequestTimeout
-	return &Client{HTTP: &http.Client{
+	return &Client{RetryPolicy: DefaultRetryPolicy(), HTTP: &http.Client{
 		Transport: transport,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
@@ -94,10 +94,7 @@ func (c *Client) Bind(provider Provider, selected Model) (*Gateway, error) {
 	if err != nil {
 		return nil, err
 	}
-	retry := DefaultRetryPolicy()
-	if c.RetryPolicy != nil {
-		retry = *c.RetryPolicy
-	}
+	retry := c.RetryPolicy
 	if retry.MaxRetries < 0 || retry.BaseDelay < 0 || retry.MaxDelay < 0 {
 		return nil, errors.New("retry limits and delays must be nonnegative")
 	}
@@ -289,7 +286,7 @@ func (g *Gateway) StreamWithAttempts(ctx context.Context, input Request, emit fu
 				return result, emitErr
 			}
 		}
-		if waitErr := g.retry.wait(ctx, g.retry.delay(retry, failure.RetryAfter)); waitErr != nil {
+		if waitErr := waitRetry(ctx, g.retry.delay(retry, failure.RetryAfter)); waitErr != nil {
 			return result, waitErr
 		}
 	}

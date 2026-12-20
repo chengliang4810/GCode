@@ -17,32 +17,43 @@ import (
 	"gcode/internal/storage"
 )
 
+func waitForRetry(t *testing.T, core *Host, attempt int) contracts.Snapshot {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	events, err := core.Subscribe(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range events {
+		state, err := core.Snapshot(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(state.Sessions) > 0 {
+			if retry := state.Sessions[0].ModelRetry; retry != nil && retry.Attempt == attempt {
+				return state
+			}
+		}
+	}
+	t.Fatalf("did not observe retry %d", attempt)
+	return contracts.Snapshot{}
+}
+
 func TestModelRetryProjectionPreservesCompletedToolAndClearsOnSettlement(t *testing.T) {
 	for _, cancelRun := range []bool{false, true} {
 		t.Run(fmt.Sprintf("cancel=%v", cancelRun), func(t *testing.T) {
-			var calls, waits atomic.Int32
-			retrying, release := make(chan struct{}), make(chan struct{})
-			client := model.NewClient()
-			policy := model.DefaultRetryPolicy()
-			policy.Wait = func(ctx context.Context, _ time.Duration) error {
-				if waits.Add(1) == 3 {
-					close(retrying)
-					select {
-					case <-release:
-					case <-ctx.Done():
-						return ctx.Err()
-					}
-				}
-				return ctx.Err()
-			}
-			client.RetryPolicy = &policy
+			var calls atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				switch calls.Add(1) {
+				switch n := calls.Add(1); n {
 				case 1:
 					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"write-once\",\"function\":{\"name\":\"write\",\"arguments\":\"{\\\"path\\\":\\\"once.txt\\\",\\\"content\\\":\\\"written once\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n")
 				case 2:
 					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"discarded partial\"}}],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":2}}\n\n")
 				case 3, 4:
+					if n == 4 {
+						w.Header().Set("Retry-After", "2")
+					}
 					w.WriteHeader(http.StatusServiceUnavailable)
 					fmt.Fprint(w, `{"error":{"type":"server_error"}}`)
 				default:
@@ -55,7 +66,7 @@ func TestModelRetryProjectionPreservesCompletedToolAndClearsOnSettlement(t *test
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openTestHost(t, Options{Storage: store, Client: client})
+			core, err := openTestHost(t, Options{Storage: store})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -77,12 +88,7 @@ func TestModelRetryProjectionPreservesCompletedToolAndClearsOnSettlement(t *test
 			}); err != nil {
 				t.Fatal(err)
 			}
-			select {
-			case <-retrying:
-			case <-time.After(15 * time.Second):
-				t.Fatal("did not reach third retry")
-			}
-			state, _ = core.Snapshot(ctx)
+			state = waitForRetry(t, core, 3)
 			session := state.Sessions[0]
 			state, _ = core.Snapshot(ctx, session.ID)
 			if session.Status != contracts.Working || session.ModelRetry == nil || session.ModelRetry.Attempt != 3 ||
@@ -103,8 +109,6 @@ func TestModelRetryProjectionPreservesCompletedToolAndClearsOnSettlement(t *test
 				if err := core.StopMessage(ctx, contracts.StopMessage{SessionID: session.ID}); err != nil {
 					t.Fatal(err)
 				}
-			} else {
-				close(release)
 			}
 			state = waitIdle(t, core, session.ID)
 			wantCalls, wantOutcome := int32(5), "completed"
