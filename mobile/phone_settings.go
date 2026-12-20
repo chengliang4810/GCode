@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -129,11 +128,11 @@ func (p phonePreferences) orientations() mygo.Orientation {
 }
 
 func (a *app) restorePhonePreferences() bool {
-	dir, err := appPath(userDataPath)
+	path, err := a.store.file("appearance.json")
 	if err != nil {
 		return false
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "appearance.json"))
+	data, err := os.ReadFile(path)
 	var prefs phonePreferences
 	if err != nil || json.Unmarshal(data, &prefs) != nil {
 		return false
@@ -168,9 +167,9 @@ func (a *app) savePhonePreferences() {
 		if rev != a.phone.prefsRev.Load() {
 			return
 		}
-		dir, err := appPath(userDataPath)
+		path, err := a.store.file("appearance.json")
 		if err == nil {
-			err = storage.WriteJSON(filepath.Join(dir, "appearance.json"), prefs)
+			err = storage.WriteJSON(path, prefs)
 		}
 		if err != nil {
 			win.Update(func() {

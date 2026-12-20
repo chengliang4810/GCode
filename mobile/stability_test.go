@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo"
-
 	"gcode/internal/contracts"
 	"gcode/internal/i18n"
 	"gcode/internal/remote"
@@ -22,11 +20,11 @@ import (
 // device token. Stability tests start from here instead of from a live host.
 func phoneOnRelay(t *testing.T) *link {
 	t.Helper()
-	address := preparePhoneRelay(t, nil)
+	address, store := preparePhoneRelay(t, nil)
 	phone := newLink()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	if err := phone.connect(ctx, address, "", "GCode test phone", ""); err != nil {
+	if err := phone.connect(ctx, store, address, "", "GCode test phone", ""); err != nil {
 		phone.stop()
 		t.Fatalf("connect through the relay: %v", err)
 	}
@@ -34,7 +32,7 @@ func phoneOnRelay(t *testing.T) *link {
 	return phone
 }
 
-func preparePhoneRelay(t *testing.T, wrap func(http.Handler) http.Handler) string {
+func preparePhoneRelay(t *testing.T, wrap func(http.Handler) http.Handler) (string, *phoneStore) {
 	t.Helper()
 	fixture := relaytest.New(t)
 	certificate, _ := relaytest.Certificate(t, "127.0.0.1")
@@ -55,23 +53,20 @@ func preparePhoneRelay(t *testing.T, wrap func(http.Handler) http.Handler) strin
 	}
 	fixture.Serve(t, handler, certificate, nil)
 
-	directory := t.TempDir()
-	previousPath := appPath
-	appPath = func(mygo.PathName) (string, error) { return directory, nil }
-	t.Cleanup(func() { appPath = previousPath })
+	store := &phoneStore{dir: t.TempDir()}
 
 	address := fixture.Address(t, certificate)
-	if err := saveCredentials(credentials{Host: address, Token: fixture.Token, Name: "phone"}); err != nil {
+	if err := store.saveBinding(credentials{Host: address, Token: fixture.Token, Name: "phone"}, "", ""); err != nil {
 		t.Fatal(err)
 	}
-	return address
+	return address, store
 }
 
 func TestPhoneWaitsForTheFirstSnapshotThroughRelay(t *testing.T) {
 	var attempts atomic.Int32
 	retrying := make(chan struct{})
 	release := make(chan struct{})
-	address := preparePhoneRelay(t, func(next http.Handler) http.Handler {
+	address, store := preparePhoneRelay(t, func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/v1/events" {
 				switch attempts.Add(1) {
@@ -96,7 +91,7 @@ func TestPhoneWaitsForTheFirstSnapshotThroughRelay(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	result := make(chan error, 1)
-	go func() { result <- phone.connect(ctx, address, "", "GCode test phone", "") }()
+	go func() { result <- phone.connect(ctx, store, address, "", "GCode test phone", "") }()
 	select {
 	case <-retrying:
 	case err := <-result:
@@ -248,7 +243,7 @@ func TestOpeningWithoutAConnectionExplainsItself(t *testing.T) {
 func TestConnectRefusesASecondAttempt(t *testing.T) {
 	phone := newLink()
 	phone.phase = phaseConnecting
-	err := phone.connect(context.Background(), "wss://relay.example:27656#abc123", "", "GCode test phone", "")
+	err := phone.connect(t.Context(), &phoneStore{dir: t.TempDir()}, "wss://relay.example:27656#abc123", "", "GCode test phone", "")
 	if err == nil {
 		t.Fatal("a second connection attempt was accepted")
 	}

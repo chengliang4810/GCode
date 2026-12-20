@@ -12,8 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo"
-
 	"gcode/internal/contracts"
 	gcodehost "gcode/internal/host"
 	"gcode/internal/model"
@@ -63,12 +61,10 @@ func TestOpeningAConversationPointsTheSubscriptionAtIt(t *testing.T) {
 	recorded := &recordingHost{next: handler}
 	fixture.Serve(t, recorded, certificate, nil)
 
-	directory := t.TempDir()
-	previousPath := appPath
-	appPath = func(mygo.PathName) (string, error) { return directory, nil }
-	t.Cleanup(func() { appPath = previousPath })
+	store := &phoneStore{dir: t.TempDir()}
+
 	address := fixture.Address(t, certificate)
-	if err := saveCredentials(credentials{Host: address, Token: fixture.Token, Name: "phone"}); err != nil {
+	if err := store.saveBinding(credentials{Host: address, Token: fixture.Token, Name: "phone"}, "", ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -76,7 +72,7 @@ func TestOpeningAConversationPointsTheSubscriptionAtIt(t *testing.T) {
 	defer link.stop()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := link.connect(ctx, address, "", "GCode test phone", ""); err != nil {
+	if err := link.connect(ctx, store, address, "", "GCode test phone", ""); err != nil {
 		t.Fatalf("connect through the relay: %v", err)
 	}
 	rows := link.sessions()
@@ -145,19 +141,17 @@ func TestConversationSubscriptionCarriesItsBodies(t *testing.T) {
 	}
 	fixture.Serve(t, handler, certificate, nil)
 
-	directory := t.TempDir()
-	previousPath := appPath
-	appPath = func(mygo.PathName) (string, error) { return directory, nil }
-	t.Cleanup(func() { appPath = previousPath })
+	store := &phoneStore{dir: t.TempDir()}
+
 	address := fixture.Address(t, certificate)
-	if err := saveCredentials(credentials{Host: address, Token: fixture.Token, Name: "phone"}); err != nil {
+	if err := store.saveBinding(credentials{Host: address, Token: fixture.Token, Name: "phone"}, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	link := newLink()
 	defer link.stop()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := link.connect(ctx, address, "", "GCode test phone", ""); err != nil {
+	if err := link.connect(ctx, store, address, "", "GCode test phone", ""); err != nil {
 		t.Fatalf("connect through the relay: %v", err)
 	}
 	rows := link.sessions()
@@ -218,12 +212,10 @@ func TestReopeningAfterAReconnectResubscribesToTheOpenConversation(t *testing.T)
 	recorded := &recordingHost{next: handler}
 	fixture.Serve(t, recorded, certificate, nil)
 
-	directory := t.TempDir()
-	previousPath := appPath
-	appPath = func(mygo.PathName) (string, error) { return directory, nil }
-	t.Cleanup(func() { appPath = previousPath })
+	store := &phoneStore{dir: t.TempDir()}
+
 	address := fixture.Address(t, certificate)
-	if err := saveCredentials(credentials{Host: address, Token: fixture.Token, Name: "phone"}); err != nil {
+	if err := store.saveBinding(credentials{Host: address, Token: fixture.Token, Name: "phone"}, "", ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -231,7 +223,7 @@ func TestReopeningAfterAReconnectResubscribesToTheOpenConversation(t *testing.T)
 	defer link.stop()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := link.connect(ctx, address, "", "GCode test phone", ""); err != nil {
+	if err := link.connect(ctx, store, address, "", "GCode test phone", ""); err != nil {
 		t.Fatalf("connect through the relay: %v", err)
 	}
 	rows := link.sessions()

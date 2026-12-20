@@ -14,11 +14,9 @@ import (
 
 func TestPhoneAutoLandscapeSwitch(t *testing.T) {
 	dir := t.TempDir()
-	previousPath := appPath
-	appPath = func(mygo.PathName) (string, error) { return dir, nil }
-	t.Cleanup(func() { appPath = previousPath })
 
 	a := newApp()
+	a.store.dir = dir
 	a.language, a.screen = i18n.Chinese, screenSettings
 	tt := ui.NewTester(a.view, 360, 800)
 	for _, want := range []mygo.Orientation{mygo.OrientationPortrait, mygo.OrientationAny} {
@@ -36,6 +34,7 @@ func TestPhoneAutoLandscapeSwitch(t *testing.T) {
 			t.Fatal(err)
 		}
 		restored := newApp()
+		restored.store.dir = dir
 		if !restored.restorePhonePreferences() || restored.phone.prefs.orientations() != want {
 			t.Fatalf("restored preferences = %+v, want orientation %v", restored.phone.prefs, want)
 		}
@@ -44,11 +43,9 @@ func TestPhoneAutoLandscapeSwitch(t *testing.T) {
 
 func TestPhoneCompactModeDefaultsOffAndRestoresAppearance(t *testing.T) {
 	dir := t.TempDir()
-	previousPath := appPath
-	appPath = func(mygo.PathName) (string, error) { return dir, nil }
-	t.Cleanup(func() { appPath = previousPath })
 
 	a := newApp()
+	a.store.dir = dir
 	if a.restorePhonePreferences() || a.compactMode {
 		t.Fatal("a fresh app has compact mode enabled")
 	}
@@ -73,6 +70,7 @@ func TestPhoneCompactModeDefaultsOffAndRestoresAppearance(t *testing.T) {
 		t.Fatal(err)
 	}
 	restored := newApp()
+	restored.store.dir = dir
 	if !restored.restorePhonePreferences() || !restored.compactMode ||
 		restored.fontPercent() != 110 || !restored.phone.prefs.NoHaptics {
 		t.Fatalf("restored preferences = %+v", restored.phone.prefs)
@@ -81,6 +79,7 @@ func TestPhoneCompactModeDefaultsOffAndRestoresAppearance(t *testing.T) {
 		t.Fatal(err)
 	}
 	restored = newApp()
+	restored.store.dir = dir
 	if !restored.restorePhonePreferences() || restored.compactMode {
 		t.Fatal("missing compactMode preference did not default to off")
 	}

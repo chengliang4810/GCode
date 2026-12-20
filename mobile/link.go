@@ -541,16 +541,16 @@ func (l *link) reopen(version uint64) {
 // connect pairs when a code is given and otherwise uses the token the phone
 // already holds. It returns once the first screen is available; the
 // subscription then runs in the background until stop.
-func (l *link) connect(ctx context.Context, address, code, deviceName, password string) error {
+func (l *link) connect(ctx context.Context, store *phoneStore, address, code, deviceName, password string) error {
 	var persist func() error
 	if password != "" && code == "" {
 		persist = func() error {
 			target, _ := contracts.ParseTarget(address) // open already validated the address.
-			return saveRelayPassword(target.RelayURL, password)
+			return store.saveRelayPassword(target.RelayURL, password)
 		}
 	}
 	return l.connectVia(ctx, context.Background(), address, func() (*remote.Client, error) {
-		return l.open(ctx, address, code, deviceName, password)
+		return store.open(ctx, address, code, deviceName, password)
 	}, persist)
 }
 
@@ -648,12 +648,12 @@ func (l *link) firstScreen(ctx context.Context, client *remote.Client) (wire.She
 
 // open builds the client using the token that belongs to the named endpoint.
 // Pairing is the only exchange that may replace that endpoint's token.
-func (l *link) open(ctx context.Context, address, code, deviceName, password string) (*remote.Client, error) {
+func (store *phoneStore) open(ctx context.Context, address, code, deviceName, password string) (*remote.Client, error) {
 	target, err := contracts.ParseTarget(address)
 	if err != nil {
 		return nil, err
 	}
-	saved, err := readBindings()
+	saved, err := store.readBindings()
 	if err != nil {
 		return nil, err
 	}
@@ -701,7 +701,7 @@ func (l *link) open(ctx context.Context, address, code, deviceName, password str
 		}
 		return nil, fail("Could not verify the device identity.")
 	}
-	if err := saveBinding(credentials{Host: target.Raw, Token: token, Name: identity.Name, ID: identity.ID}, target.RelayURL, target.RelayPassword); err != nil {
+	if err := store.saveBinding(credentials{Host: target.Raw, Token: token, Name: identity.Name, ID: identity.ID}, target.RelayURL, target.RelayPassword); err != nil {
 		_ = paired.Close()
 		return nil, wrap(err, "Could not save the paired device.")
 	}

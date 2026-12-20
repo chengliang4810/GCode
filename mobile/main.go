@@ -67,6 +67,7 @@ func main() {
 			a.phone.locale = i18n.Normalize(chosen)
 		}
 		a.language = startupLanguage(chosen, phoneLanguage())
+		a.store.dir, a.store.err = mygo.App.Path(mygo.PathUserData)
 		a.loadPhonePreferences()
 		a.win = mygo.NewWindow(mygo.WindowOptions{
 			Title:   "GCode",

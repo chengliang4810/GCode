@@ -10,7 +10,7 @@ import (
 	"context"
 	"gcode/internal/remote"
 	"gcode/internal/testenv/relaytest"
-	"github.com/egoist/mygo"
+
 	"net/http"
 	"testing"
 	"time"
@@ -44,16 +44,13 @@ func TestPairingThroughTheRelaySavesTheToken(t *testing.T) {
 		t.Fatalf("issue a pairing code: %v", err)
 	}
 
-	directory := t.TempDir()
-	previousPath := appPath
-	appPath = func(mygo.PathName) (string, error) { return directory, nil }
-	t.Cleanup(func() { appPath = previousPath })
+	store := &phoneStore{dir: t.TempDir()}
 
 	address := fixture.Address(t, certificate)
-	phone := newLink()
+
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	client, err := phone.open(ctx, address, code, "Relay pairing phone", "")
+	client, err := store.open(ctx, address, code, "Relay pairing phone", "")
 	if err != nil {
 		t.Fatalf("pair through the relay: %v", err)
 	}
@@ -80,7 +77,7 @@ func TestPairingThroughTheRelaySavesTheToken(t *testing.T) {
 		t.Fatal("the host never saw the pairing stream")
 	}
 
-	bindings, err := readBindings()
+	bindings, err := store.readBindings()
 	if err != nil {
 		t.Fatalf("load saved credentials: %v", err)
 	}

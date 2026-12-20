@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"path"
-	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -74,8 +73,8 @@ func (a *app) openTranscriptHostFile(file string) {
 	read := func() {
 		defer panel.cancel()
 		var cachePath string
-		if dir, err := appPath(userDataPath); err == nil && host != "" {
-			cachePath = hostFileCachePath(filepath.Join(dir, "host-files"), host, session.ID, file)
+		if dir, err := a.store.file("host-files"); err == nil && host != "" {
+			cachePath = hostFileCachePath(dir, host, session.ID, file)
 		}
 		version, err := panel.owner.cachedProjectFile(ctx, cachePath, contracts.ProjectPathRequest{ProjectID: session.ProjectID, Path: requestPath})
 		var picture ui.ImageSource

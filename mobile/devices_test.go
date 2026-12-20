@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/contracts"
@@ -136,9 +135,7 @@ func TestMobileDevicesKeepIndependentBindingsAndRestoreSelection(t *testing.T) {
 	}
 
 	directory := t.TempDir()
-	previousPath := appPath
-	appPath = func(mygo.PathName) (string, error) { return directory, nil }
-	t.Cleanup(func() { appPath = previousPath })
+
 	certificate, _ := relaytest.Certificate(t, "127.0.0.1")
 	relayCertificate, roots := relaytest.Certificate(t, "127.0.0.1")
 	x509.SetFallbackRoots(roots)
@@ -183,6 +180,7 @@ func TestMobileDevicesKeepIndependentBindingsAndRestoreSelection(t *testing.T) {
 	first, firstCode := startHost("Desktop host")
 	second, secondCode := startHost("Linux host")
 	phone := newApp()
+	phone.store.dir = directory
 	t.Cleanup(func() { phone.link.stop() })
 	pair := func(address, code, name string, first bool) {
 		t.Helper()
@@ -228,7 +226,7 @@ func TestMobileDevicesKeepIndependentBindingsAndRestoreSelection(t *testing.T) {
 	phone.open(firstOnly)
 	phone.conversationNavigation(firstOnly).draftSignal().Set("desktop draft")
 	pair(strings.Replace(second, "#", "/#", 1), secondCode, "Linux host", false)
-	saved, err := readBindings()
+	saved, err := phone.store.readBindings()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,6 +281,7 @@ func TestMobileDevicesKeepIndependentBindingsAndRestoreSelection(t *testing.T) {
 	phone.link.stop()
 
 	reopened := newApp()
+	reopened.store.dir = directory
 	t.Cleanup(func() { reopened.link.stop() })
 	target, ok := parseNotificationID(notificationID(first, runNotice{sessionID: firstOnly, kind: noticeCompleted}))
 	if !ok {
@@ -300,7 +299,7 @@ func TestMobileDevicesKeepIndependentBindingsAndRestoreSelection(t *testing.T) {
 	if len(reopened.devices()) != 1 || reopened.deviceLabel() != "Linux host" || !reopened.link.connected() {
 		t.Fatalf("remove active host: selected %q, notice %q", reopened.deviceLabel(), reopened.notice)
 	}
-	if client, err := newLink().open(ctx, first, "", "", ""); err == nil {
+	if client, err := reopened.store.open(ctx, first, "", "", ""); err == nil {
 		_ = client.Close()
 		t.Fatal("the removed host's credentials were still available")
 	}

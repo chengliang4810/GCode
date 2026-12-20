@@ -14,12 +14,6 @@ import (
 	"gcode/internal/mobileqrscan"
 )
 
-// appPath and userDataPath let a test point the credential file at a temporary
-// directory; the app itself always uses MyGo's per-user data directory.
-var appPath = func(name mygo.PathName) (string, error) { return mygo.App.Path(name) }
-
-const userDataPath = mygo.PathUserData
-
 const (
 	screenSessions = iota
 	screenTranscript
@@ -44,6 +38,7 @@ type mobileRoute struct {
 }
 
 type app struct {
+	store               phoneStore
 	planReview          *mobilePlanReview
 	goalReview          *mobileGoalReview
 	hostRevision        *ui.Signal[uint64]

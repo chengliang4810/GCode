@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/contracts"
@@ -45,19 +44,19 @@ func TestMobileNewProjectUsesHostFolders(t *testing.T) {
 				t.Cleanup(host.Close)
 				address = host.URL
 			}
-			directory := t.TempDir()
-			previousPath := appPath
-			appPath = func(mygo.PathName) (string, error) { return directory, nil }
-			t.Cleanup(func() { appPath = previousPath })
-			if err := saveCredentials(credentials{Host: address, Token: fixture.Token}); err != nil {
+			a := newApp()
+			a.store.dir = t.TempDir()
+			store := &a.store
+
+			if err := store.saveBinding(credentials{Host: address, Token: fixture.Token}, "", ""); err != nil {
 				t.Fatal(err)
 			}
-			a := newApp()
+
 			a.language = "en"
 			t.Cleanup(a.link.stop)
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			if err := a.link.connect(ctx, address, "", "GCode test phone", ""); err != nil {
+			if err := a.link.connect(ctx, store, address, "", "GCode test phone", ""); err != nil {
 				t.Fatal(err)
 			}
 			a.projectQuery.Set("nothing matches")
