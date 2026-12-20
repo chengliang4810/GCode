@@ -10,8 +10,8 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/host"
+	"gcode/internal/hostauth"
 	"gcode/internal/relaydial"
-	"gcode/internal/remote"
 	"gcode/internal/storage"
 )
 
@@ -61,7 +61,7 @@ func TestDesktopSharingStartsDirectTLSAndPreservesLocalIdentity(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	pair, err := relaydial.Pair(ctx, target, link.Code, "Other desktop")
-	if err != nil || pair.Device.Scope != remote.ScopeAdmin {
+	if err != nil || pair.Device.Scope != hostauth.Admin {
 		t.Fatalf("pair direct on port %d: %v", port, err)
 	}
 	client, err := relaydial.NewClient(target, pair.Token)

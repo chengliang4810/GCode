@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/hostauth"
 )
 
 func TestWorkspaceStreamsCloseOnDeviceRevocation(t *testing.T) {
@@ -37,7 +38,7 @@ func TestWorkspaceStreamsCloseOnDeviceRevocation(t *testing.T) {
 				t.Fatal(err)
 			}
 			target := strings.NewReplacer("p1", id, "s1", state.Sessions[0].ID).Replace(test.target)
-			devices, token := testPairedDevices(t, ScopeRead)
+			devices, token := testPairedDevices(t, hostauth.Read)
 			handler, err := (Server{Core: core, Devices: devices}).Handler()
 			if err != nil {
 				t.Fatal(err)
@@ -108,7 +109,7 @@ func TestRevocationClosesBlockedWorkspaceReader(t *testing.T) {
 	defer cancel()
 	file, source := io.Pipe()
 	defer source.Close()
-	devices, token := testPairedDevices(t, ScopeRead)
+	devices, token := testPairedDevices(t, hostauth.Read)
 	device, err := devices.Authorize(token)
 	if err != nil {
 		t.Fatal(err)

@@ -3,6 +3,7 @@ package remote
 import (
 	"encoding/json"
 	"gcode/internal/contracts"
+	"gcode/internal/hostauth"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,7 +12,7 @@ import (
 
 func TestPairedProjectResourcesLifecycle(t *testing.T) {
 	host := newCommandHost(t)
-	devices, token := testPairedDevices(t, ScopeAdmin)
+	devices, token := testPairedDevices(t, hostauth.Admin)
 	admin := startCommandHost(t, Server{Core: host.core, Devices: devices}, host.core, host.clock, token).client
 	ctx := t.Context()
 	dir := t.TempDir()

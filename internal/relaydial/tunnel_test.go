@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	gcodehost "gcode/internal/host"
+	"gcode/internal/hostauth"
 	"gcode/internal/relay"
 	"gcode/internal/storage"
 	"gcode/internal/testenv/relaytest"
@@ -155,7 +156,7 @@ func TestTunnelVerifiesExplicitHostSPKIPin(t *testing.T) {
 	fixture := relaytest.New(t)
 	certificate, _ := relaytest.Certificate(t, "desktop-host.example")
 	fixture.Serve(t, http.NotFoundHandler(), certificate, nil)
-	pin, err := remote.SelfSignedFingerprint(*certificate.Leaf)
+	pin, err := hostauth.SelfSignedFingerprint(*certificate.Leaf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +172,7 @@ func TestTunnelVerifiesExplicitHostSPKIPin(t *testing.T) {
 	_ = conn.Close()
 
 	otherCertificate, _ := relaytest.Certificate(t, "desktop-host.example")
-	target.HostSPKI, _ = remote.SelfSignedFingerprint(*otherCertificate.Leaf)
+	target.HostSPKI, _ = hostauth.SelfSignedFingerprint(*otherCertificate.Leaf)
 	if _, err := tunnel(target, fixture.Token)(context.Background(), "tcp", target.Origin); err == nil ||
 		!strings.Contains(err.Error(), "does not match the configured fingerprint") {
 		t.Fatalf("unexpected result for a mismatched pin: %v", err)
@@ -252,7 +253,7 @@ func TestPairTunnelRedeemsACodeThroughTheRelay(t *testing.T) {
 		t.Fatal("pairing returned the wrong host")
 	}
 	device := paired.Device
-	if device.ID == "" || device.Scope != remote.ScopeControl {
+	if device.ID == "" || device.Scope != hostauth.Control {
 		t.Fatalf("paired device = %+v, want a control device", device)
 	}
 	token := paired.Token

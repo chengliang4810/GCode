@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
+	"gcode/internal/hostauth"
 	"gcode/internal/remote/wire"
 )
 
@@ -16,7 +17,7 @@ func TestClientMirrorOwnsFetchedSnapshot(t *testing.T) {
 	fixture := serveTestHost(t, openSnapshotHost(t, domainData()))
 	host := httptest.NewServer(fixture.handler)
 	defer host.Close()
-	client, err := NewClient(host.URL, fixture.tokens[ScopeRead])
+	client, err := NewClient(host.URL, fixture.tokens[hostauth.Read])
 	if err != nil {
 		t.Fatal(err)
 	}

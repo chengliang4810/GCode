@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"gcode/internal/contracts"
+	"gcode/internal/hostauth"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -38,7 +39,7 @@ func TestPairingBindsOnlyTheAuthenticatedClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if paired.Device.ID == "" || paired.Device.Scope != ScopeAdmin || paired.HostID != "test-host" || paired.HostName != "Desktop" {
+	if paired.Device.ID == "" || paired.Device.Scope != hostauth.Admin || paired.HostID != "test-host" || paired.HostName != "Desktop" {
 		t.Fatal("pairing did not return the established identity")
 	}
 	c, err := NewClient(server.URL, paired.Token)
@@ -114,7 +115,7 @@ func TestReconnectWaitStopsOnCancellation(t *testing.T) {
 
 func protocolTestClient(t *testing.T, handle http.HandlerFunc) *Client {
 	t.Helper()
-	devices, token := testPairedDevices(t, ScopeAdmin)
+	devices, token := testPairedDevices(t, hostauth.Admin)
 	server := Server{Devices: devices}
 	mux := http.NewServeMux()
 	mux.Handle("GET /v1/snapshot", handle)

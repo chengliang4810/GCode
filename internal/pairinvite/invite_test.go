@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/hostauth"
 	"gcode/internal/remote"
 )
 
@@ -36,7 +37,7 @@ func TestLocalInviteRefreshAndScope(t *testing.T) {
 		t.Fatal("refresh kept old invitation alive")
 	}
 	admin, _, err := devices.Pair(first.Code, "Phone")
-	if err != nil || admin.Scope != remote.ScopeAdmin {
+	if err != nil || admin.Scope != hostauth.Admin {
 		t.Fatalf("first binding: scope=%q, err=%v", admin.Scope, err)
 	}
 	if _, _, err := devices.Pair(first.Code, "Duplicate"); err == nil {
@@ -44,7 +45,7 @@ func TestLocalInviteRefreshAndScope(t *testing.T) {
 	}
 	next := issue()
 	control, _, err := devices.Pair(next.Code, "Desktop")
-	if err != nil || control.Scope != remote.ScopeControl {
+	if err != nil || control.Scope != hostauth.Control {
 		t.Fatalf("second binding: scope=%q, err=%v", control.Scope, err)
 	}
 }

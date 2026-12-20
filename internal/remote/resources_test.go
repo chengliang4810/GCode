@@ -14,6 +14,7 @@ import (
 
 	"gcode/internal/contracts"
 	gcodehost "gcode/internal/host"
+	"gcode/internal/hostauth"
 	"gcode/internal/storage"
 )
 
@@ -123,7 +124,7 @@ func (generatedUpload) Read(data []byte) (int, error) {
 
 func TestAttachmentChunkedUploadRejectsActualOversize(t *testing.T) {
 	core, store := openStoredHost(t, t.TempDir())
-	devices, token := testPairedDevices(t, ScopeAdmin)
+	devices, token := testPairedDevices(t, hostauth.Admin)
 	handler, err := (Server{Core: core, Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)
@@ -157,7 +158,7 @@ func TestAttachmentUploadEnforcesBinaryBoundaryBeforeImport(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			core, store := openStoredHost(t, t.TempDir())
-			devices, token := testPairedDevices(t, ScopeAdmin)
+			devices, token := testPairedDevices(t, hostauth.Admin)
 			handler, err := (Server{Core: core, Devices: devices}).Handler()
 			if err != nil {
 				t.Fatal(err)

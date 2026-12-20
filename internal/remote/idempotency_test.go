@@ -20,6 +20,7 @@ import (
 
 	"gcode/internal/contracts"
 	gcodehost "gcode/internal/host"
+	"gcode/internal/hostauth"
 	"gcode/internal/model"
 	"sync/atomic"
 )
@@ -55,7 +56,7 @@ func newCommandHost(t *testing.T) *commandHost {
 	t.Helper()
 	core := revisionEngine(t, t.TempDir())
 	clock := &testClock{now: time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)}
-	devices, token := testPairedDevices(t, ScopeControl)
+	devices, token := testPairedDevices(t, hostauth.Control)
 	return startCommandHost(t, Server{Core: core, Devices: devices, Now: clock.Now}, core, clock, token)
 }
 
@@ -383,7 +384,7 @@ func TestCommandMessageRetriesUseTheSendRequestID(t *testing.T) {
 func TestCommandIdempotencySurvivesHostRestart(t *testing.T) {
 	core := revisionEngine(t, t.TempDir())
 	clock := &testClock{now: time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)}
-	devices, token := testPairedDevices(t, ScopeControl)
+	devices, token := testPairedDevices(t, hostauth.Control)
 	config := Server{Core: core, Devices: devices, Now: clock.Now}
 	submission := commandSubmission{CommandID: "c_restart", Operation: textCommand("rename")}
 	host := startCommandHost(t, config, core, clock, token)

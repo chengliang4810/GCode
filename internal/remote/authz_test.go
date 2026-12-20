@@ -11,6 +11,7 @@ import (
 
 	"gcode/internal/contracts"
 	gcodehost "gcode/internal/host"
+	"gcode/internal/hostauth"
 	"gcode/internal/storage"
 )
 
@@ -18,7 +19,7 @@ type authzHost struct {
 	core    *gcodehost.Host
 	handler http.Handler
 	devices *Devices
-	tokens  map[Scope]string
+	tokens  map[hostauth.Scope]string
 }
 
 func openTestHost(t *testing.T) *gcodehost.Host {
@@ -48,7 +49,7 @@ func openStoredHost(t testing.TB, home string) (*gcodehost.Host, *storage.Store)
 
 func openTestClient(t *testing.T, core contracts.Service) *Client {
 	t.Helper()
-	devices, token := testPairedDevices(t, ScopeAdmin)
+	devices, token := testPairedDevices(t, hostauth.Admin)
 	handler, err := (Server{Core: core, Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)
@@ -71,10 +72,10 @@ func newAuthzHost(t *testing.T) *authzHost {
 func serveTestHost(t *testing.T, core *gcodehost.Host) *authzHost {
 	t.Helper()
 	devices := testDevices(t)
-	host := &authzHost{core: core, devices: devices, tokens: map[Scope]string{}}
+	host := &authzHost{core: core, devices: devices, tokens: map[hostauth.Scope]string{}}
 	// The admin device comes first: only the bootstrap path grants admin, and
 	// it is available while the table is still empty.
-	for _, scope := range []Scope{ScopeAdmin, ScopeRead, ScopeControl} {
+	for _, scope := range []hostauth.Scope{hostauth.Admin, hostauth.Read, hostauth.Control} {
 		host.tokens[scope] = testDeviceToken(t, devices, scope)
 	}
 	handler, err := (Server{Core: core, Devices: devices}).Handler()
@@ -87,11 +88,11 @@ func serveTestHost(t *testing.T, core *gcodehost.Host) *authzHost {
 
 // call sends one request with the device token and the protocol header, both of
 // which a real client always sets.
-func (h *authzHost) call(scope Scope, method, path, body string) *httptest.ResponseRecorder {
+func (h *authzHost) call(scope hostauth.Scope, method, path, body string) *httptest.ResponseRecorder {
 	return h.callWith(scope, method, path, body, true)
 }
 
-func (h *authzHost) callWith(scope Scope, method, path, body string, withProtocol bool) *httptest.ResponseRecorder {
+func (h *authzHost) callWith(scope hostauth.Scope, method, path, body string, withProtocol bool) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(method, path, strings.NewReader(body))
 	if body != "" {
 		request.Header.Set("Content-Type", "application/json")
@@ -128,11 +129,11 @@ func routePath(pattern string) string {
 // device scope. A route the device may not hold answers 403; a route it may
 // hold is left to the handler, so only 401/403/426 count as a denial.
 func TestAuthzRouteScopeMatrix(t *testing.T) {
-	if len(RouteScopes) == 0 {
+	if len(routeScopes) == 0 {
 		t.Fatal("the route table is empty")
 	}
 	host := newAuthzHost(t)
-	for pattern, need := range RouteScopes {
+	for pattern, need := range routeScopes {
 		method, path, _ := strings.Cut(pattern, " ")
 		path = routePath(path)
 		if method == http.MethodGet && path == "/v1/handshake" || method == http.MethodPost && path == "/v1/pair" {
@@ -140,9 +141,10 @@ func TestAuthzRouteScopeMatrix(t *testing.T) {
 			// handshake is a probe and the pairing exchange is code-gated.
 			continue
 		}
-		for _, scope := range []Scope{ScopeRead, ScopeControl, ScopeAdmin} {
+		for _, scope := range []hostauth.Scope{hostauth.Read, hostauth.Control, hostauth.Admin} {
 			recorder := host.call(scope, method, path, "")
-			allowed := Allows(scope, need) && !strings.HasPrefix(path, "/v1/terminals/")
+			allowed := need == hostauth.Pair || need == hostauth.Read || scope == hostauth.Admin || (scope == hostauth.Control && need == hostauth.Control)
+			allowed = allowed && !strings.HasPrefix(path, "/v1/terminals/")
 			switch {
 			case allowed && (recorder.Code == http.StatusUnauthorized || recorder.Code == http.StatusForbidden || recorder.Code == http.StatusUpgradeRequired):
 				t.Fatalf("%s %s answered %d for a %s device that holds %s", method, path, recorder.Code, scope, need)
@@ -158,14 +160,14 @@ func TestAuthzRouteScopeMatrix(t *testing.T) {
 }
 
 // TestAuthzEveryRouteIsRegistered is the drift guard behind the matrix: a
-// RouteScopes key that no handler answers is unreachable, so every scope test
+// routeScopes key that no handler answers is unreachable, so every scope test
 // would pass for it and the missing handler would ship. A registered route can
 // only be refused by scope, never by authentication, for an admin device.
 func TestAuthzEveryRouteIsRegistered(t *testing.T) {
 	host := newAuthzHost(t)
-	for key := range RouteScopes {
+	for key := range routeScopes {
 		method, path, _ := strings.Cut(key, " ")
-		if response := host.call(ScopeAdmin, method, routePath(path), ""); response.Code == http.StatusUnauthorized {
+		if response := host.call(hostauth.Admin, method, routePath(path), ""); response.Code == http.StatusUnauthorized {
 			t.Fatalf("%q is in the route table but no handler answers it", key)
 		}
 	}
@@ -193,15 +195,15 @@ func TestAuthzUnknownDeviceAndRouteAreIndistinguishable(t *testing.T) {
 func TestAuthzRevocationTakesEffectOnTheNextRequest(t *testing.T) {
 	core := openTestHost(t)
 	devices := testDevices(t)
-	adminToken := testDeviceToken(t, devices, ScopeAdmin)
-	phoneToken := testDeviceToken(t, devices, ScopeControl)
+	adminToken := testDeviceToken(t, devices, hostauth.Admin)
+	phoneToken := testDeviceToken(t, devices, hostauth.Control)
 	devicesList := devices.List()
 	if len(devicesList) != 2 {
 		t.Fatalf("device table = %+v", devicesList)
 	}
 	var phoneID string
 	for _, device := range devicesList {
-		if device.Scope == ScopeControl {
+		if device.Scope == hostauth.Control {
 			phoneID = device.ID
 		}
 	}
@@ -255,7 +257,7 @@ func TestAuthzRevocationTakesEffectOnTheNextRequest(t *testing.T) {
 func TestProtocolHeaderRequiredExceptHandshakeAndPair(t *testing.T) {
 	host := newAuthzHost(t)
 	for _, path := range []string{"/v1/health", "/v1/devices", "/v1/snapshot"} {
-		recorder := host.callWith(ScopeAdmin, http.MethodGet, path, "", false)
+		recorder := host.callWith(hostauth.Admin, http.MethodGet, path, "", false)
 		if recorder.Code != http.StatusUpgradeRequired {
 			t.Fatalf("%s without a protocol header answered %d, want 426", path, recorder.Code)
 		}
@@ -267,7 +269,7 @@ func TestProtocolHeaderRequiredExceptHandshakeAndPair(t *testing.T) {
 			t.Fatalf("%s denial body = %+v", path, body)
 		}
 	}
-	recorder := host.callWith(ScopeAdmin, http.MethodGet, "/v1/health", "", true)
+	recorder := host.callWith(hostauth.Admin, http.MethodGet, "/v1/health", "", true)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("health with the protocol header answered %d", recorder.Code)
 	}
@@ -276,7 +278,7 @@ func TestProtocolHeaderRequiredExceptHandshakeAndPair(t *testing.T) {
 	// client claimed.
 	request := httptest.NewRequest(http.MethodGet, "/v1/health", nil)
 	request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion+1))
-	request.Header.Set("Authorization", "Bearer "+host.tokens[ScopeAdmin])
+	request.Header.Set("Authorization", "Bearer "+host.tokens[hostauth.Admin])
 	response := httptest.NewRecorder()
 	host.handler.ServeHTTP(response, request)
 	if response.Code != http.StatusUpgradeRequired {
@@ -321,7 +323,7 @@ func TestProtocolHeaderRequiredExceptHandshakeAndPair(t *testing.T) {
 	if err := json.Unmarshal(pairResponse.Body.Bytes(), &paired); err != nil {
 		t.Fatal(err)
 	}
-	if paired.Token == "" || paired.Device.ID == "" || paired.Device.Scope != ScopeControl {
+	if paired.Token == "" || paired.Device.ID == "" || paired.Device.Scope != hostauth.Control {
 		t.Fatal("the pairing exchange returned an incomplete answer")
 	}
 

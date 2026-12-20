@@ -8,10 +8,12 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"gcode/internal/hostauth"
 )
 
 func TestEventStreamClosesWhenDeviceIsRevoked(t *testing.T) {
-	devices, token := testPairedDevices(t, ScopeAdmin)
+	devices, token := testPairedDevices(t, hostauth.Admin)
 	server, err := (Server{Core: openTestHost(t), Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)

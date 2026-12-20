@@ -5,7 +5,9 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"gcode/internal/appinfo"
 	"gcode/internal/applog"
+	"gcode/internal/hostauth"
 	"net"
 	"net/http"
 	"net/url"
@@ -59,7 +61,7 @@ func (options desktopHostRelayOptions) validate() error {
 }
 
 func startDesktopSharing(ctx context.Context, directory string, core contracts.Service, options desktopHostRelayOptions) (func(), func() (pairinvite.Invitation, error), error) {
-	identity, err := remote.EnsureHostIdentity(directory)
+	identity, err := hostauth.EnsureIdentity(directory)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -94,7 +96,7 @@ func startDesktopSharing(ctx context.Context, directory string, core contracts.S
 	if err != nil {
 		return nil, nil, err
 	}
-	version, commit := remote.MetaFromBuildInfo()
+	version, commit := appinfo.MetaFromBuildInfo()
 	now := time.Now()
 	var bridge *hostrelay.Bridge
 	host := remote.Server{

@@ -9,15 +9,15 @@ import (
 	"strings"
 	"time"
 
-	"gcode/internal/remote"
+	"gcode/internal/hostauth"
 )
 
 const registrationTimeout = 5 * time.Second
 
 type hostProof struct {
-	PublicKey ed25519.PublicKey   `json:"publicKey"`
-	Signature []byte              `json:"signature"`
-	Grants    []remote.RelayGrant `json:"grants"`
+	PublicKey ed25519.PublicKey     `json:"publicKey"`
+	Signature []byte                `json:"signature"`
+	Grants    []hostauth.RelayGrant `json:"grants"`
 }
 
 func registrationMessage(challenge []byte) []byte {
@@ -43,7 +43,7 @@ func writeRegistration(conn *wsConn, value any) error {
 	return conn.WriteMessage(opText, payload)
 }
 
-func verifyHost(conn *wsConn, hostID string) ([]remote.RelayGrant, error) {
+func verifyHost(conn *wsConn, hostID string) ([]hostauth.RelayGrant, error) {
 	_ = conn.conn.SetReadDeadline(time.Now().Add(registrationTimeout))
 	defer conn.conn.SetReadDeadline(time.Time{})
 	challenge := make([]byte, 32)
@@ -58,7 +58,7 @@ func verifyHost(conn *wsConn, hostID string) ([]remote.RelayGrant, error) {
 		return nil, err
 	}
 	if len(proof.PublicKey) != ed25519.PublicKeySize ||
-		remote.HostIDForKey(proof.PublicKey) != hostID ||
+		hostauth.HostIDForKey(proof.PublicKey) != hostID ||
 		!ed25519.Verify(proof.PublicKey, registrationMessage(challenge), proof.Signature) {
 		return nil, errors.New("invalid relay host proof")
 	}
@@ -68,13 +68,13 @@ func verifyHost(conn *wsConn, hostID string) ([]remote.RelayGrant, error) {
 	return proof.Grants, nil
 }
 
-func validGrants(grants []remote.RelayGrant) bool {
+func validGrants(grants []hostauth.RelayGrant) bool {
 	if len(grants) > maxPairedDevices {
 		return false
 	}
 	for _, grant := range grants {
 		digest, ok := strings.CutPrefix(grant.TokenHash, "sha256:")
-		if !ok || !validDigest(digest) || !remote.Allows(grant.Scope, remote.ScopeRead) {
+		if !ok || !validDigest(digest) || !hostauth.Allows(grant.Scope, hostauth.Read) {
 			return false
 		}
 	}

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/hostauth"
 )
 
 const streamEpochHeader = "X-GCode-Stream-Epoch"
@@ -120,7 +121,7 @@ func (s Server) Handler() (http.Handler, error) {
 
 // authorize is the single gate every request passes. Order matters and is part
 // of the protocol: state the version, prove you are a device, then hold the
-// scope the route needs. A route that is missing from RouteScopes is refused
+// scope the route needs. A route that is missing from routeScopes is refused
 // rather than guessed, and every failure is the same unauthorized body so a
 // caller cannot probe for valid tokens, revoked devices or existing routes.
 func (s Server) authorize(mux *http.ServeMux) http.Handler {
@@ -133,7 +134,7 @@ func (s Server) authorize(mux *http.ServeMux) http.Handler {
 			Unauthorized(w)
 			return
 		}
-		if need == ScopePair {
+		if need == hostauth.Pair {
 			// The handshake and the pairing exchange are the two routes a
 			// client reaches before it can state a version. They still limit
 			// themselves: the handshake answers from memory and the pairing
@@ -151,7 +152,7 @@ func (s Server) authorize(mux *http.ServeMux) http.Handler {
 			Unauthorized(w)
 			return
 		}
-		if !Allows(device.Scope, need) {
+		if !hostauth.Allows(device.Scope, need) {
 			ScopeDenied(w)
 			return
 		}
@@ -161,8 +162,8 @@ func (s Server) authorize(mux *http.ServeMux) http.Handler {
 
 // routeScope resolves the canonical scope of the matched pattern. ServeMux
 // returns either a method-qualified pattern or a bare path, so both shapes map
-// to the "METHOD /path" keys of RouteScopes.
-func routeScope(method, pattern string) (Scope, bool) {
+// to the "METHOD /path" keys of routeScopes.
+func routeScope(method, pattern string) (hostauth.Scope, bool) {
 	if pattern == "" {
 		return "", false
 	}
@@ -170,7 +171,7 @@ func routeScope(method, pattern string) (Scope, bool) {
 	if !strings.Contains(key, " ") {
 		key = method + " " + key
 	}
-	scope, known := RouteScopes[key]
+	scope, known := routeScopes[key]
 	return scope, known
 }
 

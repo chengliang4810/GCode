@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"gcode/internal/hostauth"
 	"gcode/internal/remote"
 )
 
@@ -28,7 +29,7 @@ func TestDialHostCancellationInterruptsRegistration(t *testing.T) {
 	go func() { _ = server.Serve(listener) }()
 	defer server.Close()
 
-	identity, err := remote.EnsureHostIdentity(t.TempDir())
+	identity, err := hostauth.EnsureIdentity(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +87,7 @@ func TestDialHostCancellationDoesNotCloseRegisteredConnection(t *testing.T) {
 	go func() { _ = server.Serve(listener) }()
 	defer server.Close()
 
-	identity, err := remote.EnsureHostIdentity(t.TempDir())
+	identity, err := hostauth.EnsureIdentity(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +126,7 @@ func TestRelayRegistersMultipleIdentitiesAndIsolatesTheirGrants(t *testing.T) {
 	defer cancel()
 
 	directory := t.TempDir()
-	identity, err := remote.EnsureHostIdentity(directory)
+	identity, err := hostauth.EnsureIdentity(directory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +173,7 @@ func TestRelayRegistersMultipleIdentitiesAndIsolatesTheirGrants(t *testing.T) {
 
 	// An authenticated replacement publishes the current snapshot before it
 	// accepts any clients, including clients that were already bound.
-	reopened, err := remote.EnsureHostIdentity(directory)
+	reopened, err := hostauth.EnsureIdentity(directory)
 	if err != nil || reopened.ID != identity.ID {
 		t.Fatalf("restoring the identity: %s %v", reopened.ID, err)
 	}

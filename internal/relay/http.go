@@ -10,7 +10,7 @@ import (
 	"os"
 	"strings"
 
-	"gcode/internal/remote"
+	"gcode/internal/hostauth"
 )
 
 // Server is the relay's HTTP surface: two authenticated upgrade routes, one
@@ -148,7 +148,7 @@ func (s *Server) handleClient(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, CodeUnauthorized, "a device token is required")
 		return
 	}
-	hash := remote.TokenHash(token)
+	hash := hostauth.TokenHash(token)
 	if !host.grants.allows(r.Context(), hash) {
 		writeError(w, http.StatusUnauthorized, CodeUnauthorized, "the device token is unknown or revoked")
 		return

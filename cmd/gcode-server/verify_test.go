@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/hostauth"
 	"gcode/internal/remote"
 	"gcode/internal/storage"
 )
@@ -102,7 +103,7 @@ func TestSelfSignedCertificateServesTheHandshake(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	material, err := remote.EnsureSelfSigned(filepath.Join(directory, "tls"), remote.ListenerSelfSignedHosts(listener.Addr()))
+	material, err := hostauth.EnsureSelfSigned(filepath.Join(directory, "tls"), hostauth.ListenerSelfSignedHosts(listener.Addr()))
 	if err != nil {
 		t.Fatal(err)
 	}

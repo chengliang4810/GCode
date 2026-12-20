@@ -9,13 +9,14 @@ import (
 
 	"gcode/internal/contracts"
 	gcodehost "gcode/internal/host"
+	"gcode/internal/hostauth"
 	"gcode/internal/remote/wire"
 	"gcode/internal/storage"
 )
 
 func revisionHost(t *testing.T, core *gcodehost.Host) *commandHost {
 	t.Helper()
-	devices, token := testPairedDevices(t, ScopeAdmin)
+	devices, token := testPairedDevices(t, hostauth.Admin)
 	return startCommandHost(t, Server{Core: core, Devices: devices}, core, nil, token)
 }
 

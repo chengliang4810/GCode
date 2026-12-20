@@ -8,6 +8,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/gitworkspace"
+	"gcode/internal/hostauth"
 )
 
 func TestRemoteWorktreesAndCommit(t *testing.T) {
@@ -21,7 +22,7 @@ func TestRemoteWorktreesAndCommit(t *testing.T) {
 	}
 	server := httptest.NewServer(handler)
 	defer server.Close()
-	client := func(scope Scope) *Client {
+	client := func(scope hostauth.Scope) *Client {
 		c, err := NewClient(server.URL, testDeviceToken(t, devices, scope))
 		if err != nil {
 			t.Fatal(err)
@@ -29,7 +30,7 @@ func TestRemoteWorktreesAndCommit(t *testing.T) {
 		t.Cleanup(func() { _ = c.Close() })
 		return c
 	}
-	admin, control, read := client(ScopeAdmin), client(ScopeControl), client(ScopeRead)
+	admin, control, read := client(hostauth.Admin), client(hostauth.Control), client(hostauth.Read)
 	create := contracts.WorktreeCreateRequest{ProjectID: project, Base: "main"}
 	if _, err := read.CreateWorktree(ctx, create); err == nil {
 		t.Fatal("read-only client created worktree")

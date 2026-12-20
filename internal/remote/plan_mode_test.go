@@ -14,6 +14,7 @@ import (
 
 	"gcode/internal/contracts"
 	gcodehost "gcode/internal/host"
+	"gcode/internal/hostauth"
 	"gcode/internal/model"
 	"gcode/internal/storage"
 )
@@ -66,7 +67,7 @@ func TestRemotePlanApprovalScopesAndConcurrentEdits(t *testing.T) {
 		t.Fatalf("session: %v", err)
 	}
 	id := index.Sessions[0].ID
-	devices, token := testPairedDevices(t, ScopeControl)
+	devices, token := testPairedDevices(t, hostauth.Control)
 	handler, err := (Server{Core: core, Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)
@@ -78,7 +79,7 @@ func TestRemotePlanApprovalScopesAndConcurrentEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer control.Close()
-	reader, err := NewClient(host.URL, testDeviceToken(t, devices, ScopeRead))
+	reader, err := NewClient(host.URL, testDeviceToken(t, devices, hostauth.Read))
 	if err != nil {
 		t.Fatal(err)
 	}

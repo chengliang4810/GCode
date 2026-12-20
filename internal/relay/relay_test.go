@@ -18,6 +18,7 @@ import (
 
 	"golang.org/x/net/websocket"
 
+	"gcode/internal/hostauth"
 	"gcode/internal/remote"
 )
 
@@ -26,7 +27,7 @@ import (
 type fixture struct {
 	directory    string
 	hostID       string
-	identity     remote.HostIdentity
+	identity     hostauth.Identity
 	devices      *remote.Devices
 	controlToken string
 	baseURL      string
@@ -43,7 +44,7 @@ func newFixture(t *testing.T, limits Limits) *fixture {
 func newFixtureWithPairLimits(t *testing.T, limits Limits, pairLimits PairLimits) *fixture {
 	t.Helper()
 	directory := t.TempDir()
-	identity, err := remote.EnsureHostIdentity(directory)
+	identity, err := hostauth.EnsureIdentity(directory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +217,7 @@ func TestRelayRefusesClientWhenHostOffline(t *testing.T) {
 
 func TestRelayRefusesHostWithMismatchedKey(t *testing.T) {
 	f := newFixture(t, Limits{})
-	other, err := remote.EnsureHostIdentity(t.TempDir())
+	other, err := hostauth.EnsureIdentity(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

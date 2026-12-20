@@ -75,6 +75,10 @@ func forbidden(entry, dep string) bool {
 		return uses("gcode/internal/agent", "gcode/internal/host", "gcode/internal/modelcatalog",
 			"gcode/internal/session", "gcode/internal/terminalhost", "gcode/internal/desktop",
 			"gcode/internal/workbench", "gcode/internal/gitworkspace", "gcode/internal/workspace")
+	case "cmd/gcode-relay":
+		if uses("gcode/internal/agent", "gcode/internal/host", "gcode/internal/session", "gcode/internal/remote", "gcode/internal/contracts", "gcode/internal/model") {
+			return true
+		}
 	case "internal/agent":
 		if uses("gcode/internal/storage", "gcode/internal/applog", "gcode/internal/modelcatalog",
 			"gcode/internal/host", "gcode/internal/session", "gcode/internal/remote") {

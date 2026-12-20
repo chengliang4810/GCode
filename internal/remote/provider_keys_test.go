@@ -10,6 +10,7 @@ import (
 
 	"gcode/internal/contracts"
 	gcodehost "gcode/internal/host"
+	"gcode/internal/hostauth"
 	"gcode/internal/model"
 	"gcode/internal/storage"
 )
@@ -30,7 +31,7 @@ func TestProviderKeyRevealRequiresAuthenticationAndDoesNotPublishSecrets(t *test
 	if err := core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
 		t.Fatal(err)
 	}
-	devices, token := testPairedDevices(t, ScopeAdmin)
+	devices, token := testPairedDevices(t, hostauth.Admin)
 	handler, err := (Server{Core: core, Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)

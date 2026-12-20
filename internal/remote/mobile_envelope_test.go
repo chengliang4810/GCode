@@ -12,12 +12,13 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
+	"gcode/internal/hostauth"
 )
 
 // 这条测试锁定移动端的请求形状：客户端发的是 {commandId, command}，不传 expectedRevision。
 // 宿主必须接受这个信封，否则移动端第一步发消息就会 400。
 func TestCommandEnvelopeAcceptsTheMobileClientShape(t *testing.T) {
-	devices, token := testPairedDevices(t, ScopeControl)
+	devices, token := testPairedDevices(t, hostauth.Control)
 	core := revisionEngine(t, t.TempDir())
 	setupCommandProvider(t, core, false)
 	handler, err := (Server{Core: core, Devices: devices}).Handler()

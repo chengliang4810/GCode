@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"gcode/internal/hostauth"
 	"gcode/internal/storage"
 )
 
@@ -62,7 +63,7 @@ func (e *pairingLimitError) Error() string { return e.reason }
 // by the first successful exchange; failures leave it live.
 type pairingCode struct {
 	code     string
-	scope    Scope
+	scope    hostauth.Scope
 	expires  time.Time
 	fromFile bool
 	local    bool
@@ -92,7 +93,7 @@ func (d *Devices) BootstrapCode() (string, time.Time, error) {
 			return code.code, code.expires, nil
 		}
 	}
-	return d.issueLocked(now, ScopeAdmin, false)
+	return d.issueLocked(now, hostauth.Admin, false)
 }
 
 // IssueCode hands an admin device a code for the next client. A device paired
@@ -101,7 +102,7 @@ func (d *Devices) BootstrapCode() (string, time.Time, error) {
 func (d *Devices) IssueCode() (string, time.Time, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.issueLocked(d.now(), ScopeControl, false)
+	return d.issueLocked(d.now(), hostauth.Control, false)
 }
 
 // RefreshLocalPairingCode replaces the invitation shown on the local console
@@ -111,9 +112,9 @@ func (d *Devices) RefreshLocalPairingCode() (string, time.Time, error) {
 	defer d.mu.Unlock()
 	now := d.now()
 	d.pruneCodesLocked(now)
-	scope := ScopeControl
+	scope := hostauth.Control
 	if d.emptyLocked() {
-		scope = ScopeAdmin
+		scope = hostauth.Admin
 	}
 	code, expiry, err := d.issueLocked(now, scope, false)
 	if err != nil {
@@ -121,14 +122,14 @@ func (d *Devices) RefreshLocalPairingCode() (string, time.Time, error) {
 	}
 	d.codes[len(d.codes)-1].local = true
 	for i := len(d.codes) - 2; i >= 0; i-- {
-		if d.codes[i].local || d.codes[i].scope == ScopeAdmin {
+		if d.codes[i].local || d.codes[i].scope == hostauth.Admin {
 			d.dropCodeLocked(i)
 		}
 	}
 	return code, expiry, nil
 }
 
-func (d *Devices) issueLocked(now time.Time, scope Scope, fromFile bool) (string, time.Time, error) {
+func (d *Devices) issueLocked(now time.Time, scope hostauth.Scope, fromFile bool) (string, time.Time, error) {
 	code, err := newPairingCode()
 	if err != nil {
 		return "", time.Time{}, err
@@ -178,7 +179,7 @@ func (d *Devices) pairFrom(source, code, name string) (Device, string, error) {
 		return Device{}, "", &pairingLimitError{reason: "device limit reached"}
 	}
 	pending := d.codes[matched]
-	if pending.scope == ScopeAdmin && !d.emptyLocked() {
+	if pending.scope == hostauth.Admin && !d.emptyLocked() {
 		d.dropCodeLocked(matched)
 		return Device{}, "", ErrPairingCode
 	}
@@ -195,7 +196,7 @@ func (d *Devices) pairFrom(source, code, name string) (Device, string, error) {
 			CreatedAt: now.UTC(),
 			LastSeen:  now.UTC(),
 		},
-		TokenHash: tokenHash(token),
+		TokenHash: hostauth.TokenHash(token),
 	}
 	d.records = append(d.records, record)
 	d.dirty = true
@@ -367,7 +368,7 @@ func (d *Devices) loadPairingSeedLocked(now time.Time) {
 			return
 		}
 	}
-	d.codes = append(d.codes, pairingCode{code: code, scope: ScopeAdmin, expires: expires, fromFile: true})
+	d.codes = append(d.codes, pairingCode{code: code, scope: hostauth.Admin, expires: expires, fromFile: true})
 }
 
 func (d *Devices) seedPath() string { return filepath.Join(filepath.Dir(d.path), pairingCodeFile) }

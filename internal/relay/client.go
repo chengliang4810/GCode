@@ -17,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	"gcode/internal/remote"
+	"gcode/internal/hostauth"
 )
 
 // handshakeBodyLimit bounds how much of a refused handshake's body the client
@@ -82,7 +82,7 @@ type Conn struct {
 // DialHost connects to the relay as the host. The URL is the relay's base
 // address, for example wss://relay.example:27656; the route and query are added
 // here so both roles share one URL convention.
-func DialHost(ctx context.Context, baseURL string, identity remote.HostIdentity, grants []remote.RelayGrant, options DialOptions) (*Conn, error) {
+func DialHost(ctx context.Context, baseURL string, identity hostauth.Identity, grants []hostauth.RelayGrant, options DialOptions) (*Conn, error) {
 	options.HostID = identity.ID
 	conn, err := dial(ctx, baseURL, "host", "", options)
 	if err != nil {
@@ -95,7 +95,7 @@ func DialHost(ctx context.Context, baseURL string, identity remote.HostIdentity,
 	return conn, nil
 }
 
-func (c *Conn) proveHost(ctx context.Context, identity remote.HostIdentity, grants []remote.RelayGrant) error {
+func (c *Conn) proveHost(ctx context.Context, identity hostauth.Identity, grants []hostauth.RelayGrant) error {
 	// Registration reads a challenge and a ready frame from the relay. The
 	// socket deadline bounds a stuck relay, while this hook makes caller
 	// cancellation immediate instead of waiting for the five-second deadline.
@@ -359,7 +359,7 @@ func (c *Conn) SendControl(frame controlFrame) error {
 }
 
 // SyncGrants sends the current device authorization snapshot.
-func (c *Conn) SyncGrants(grants []remote.RelayGrant) error {
+func (c *Conn) SyncGrants(grants []hostauth.RelayGrant) error {
 	return c.SendControl(controlFrame{Type: controlGrants, Grants: grants})
 }
 

@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"gcode/internal/hostauth"
 	"gcode/internal/relay"
 	"gcode/internal/remote"
 )
@@ -53,7 +54,7 @@ func nextRelayBackoff(current time.Duration) time.Duration {
 // configured no certificate at all: a plaintext local listener is still allowed
 // on loopback, but a tunnel is then refused by the caller because the relay
 // would otherwise carry cleartext credentials.
-func TLSConfig(certificate, privateKey string, selfSigned bool, configDirectory string, address net.Addr) (*tls.Config, *remote.SelfSignedCertificate, error) {
+func TLSConfig(certificate, privateKey string, selfSigned bool, configDirectory string, address net.Addr) (*tls.Config, *hostauth.SelfSignedCertificate, error) {
 	switch {
 	case certificate != "":
 		pair, err := tls.LoadX509KeyPair(certificate, privateKey)
@@ -62,7 +63,7 @@ func TLSConfig(certificate, privateKey string, selfSigned bool, configDirectory 
 		}
 		return &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}}, nil, nil
 	case selfSigned:
-		material, err := remote.EnsureSelfSigned(filepath.Join(configDirectory, "tls"), remote.ListenerSelfSignedHosts(address))
+		material, err := hostauth.EnsureSelfSigned(filepath.Join(configDirectory, "tls"), hostauth.ListenerSelfSignedHosts(address))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -120,7 +121,7 @@ type Bridge struct {
 }
 
 // NewBridge connects the supplied server to a relay without adding a TCP listener.
-func NewBridge(server *http.Server, tlsConfig *tls.Config, pairHandler http.Handler, relayURL string, identity remote.HostIdentity, devices *remote.Devices, password string) *Bridge {
+func NewBridge(server *http.Server, tlsConfig *tls.Config, pairHandler http.Handler, relayURL string, identity hostauth.Identity, devices *remote.Devices, password string) *Bridge {
 	return &Bridge{
 		server:      server,
 		tlsConfig:   tlsConfig,

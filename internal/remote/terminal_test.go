@@ -14,6 +14,7 @@ import (
 
 	"gcode/internal/contracts"
 	gcodehost "gcode/internal/host"
+	"gcode/internal/hostauth"
 	"gcode/internal/storage"
 	"gcode/internal/testenv"
 )
@@ -68,7 +69,7 @@ func terminalStreamRequest(t *testing.T, ctx context.Context, finished bool) (ht
 			break
 		}
 	}
-	devices, token := testPairedDevices(t, ScopeControl)
+	devices, token := testPairedDevices(t, hostauth.Control)
 	id := devices.List()[0].ID
 	handler, err := (Server{Core: core, Devices: devices, TerminalDevices: map[string]bool{id: true}}).Handler()
 	if err != nil {
@@ -157,7 +158,7 @@ func TestRealRemoteTerminalSurvivesDisconnect(t *testing.T) {
 	}
 	state, _ = core.Snapshot(ctx)
 	session := state.Sessions[0].ID
-	devices, token := testPairedDevices(t, ScopeControl)
+	devices, token := testPairedDevices(t, hostauth.Control)
 	handler, err := (Server{Core: core, Devices: devices, TerminalDevices: map[string]bool{devices.List()[0].ID: true}}).Handler()
 	if err != nil {
 		t.Fatal(err)

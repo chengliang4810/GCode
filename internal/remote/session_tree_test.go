@@ -8,6 +8,7 @@ import (
 
 	"gcode/internal/contracts"
 	gcodehost "gcode/internal/host"
+	"gcode/internal/hostauth"
 	"gcode/internal/storage"
 )
 
@@ -41,7 +42,7 @@ func TestSessionTreeRequiresReadAndControlScopes(t *testing.T) {
 	}
 	host := httptest.NewServer(handler)
 	t.Cleanup(host.Close)
-	pair := func(scope Scope) *Client {
+	pair := func(scope hostauth.Scope) *Client {
 		t.Helper()
 		devices.mu.Lock()
 		code, _, err := devices.issueLocked(devices.now(), scope, false)
@@ -60,7 +61,7 @@ func TestSessionTreeRequiresReadAndControlScopes(t *testing.T) {
 		t.Cleanup(func() { _ = client.Close() })
 		return client
 	}
-	read, control := pair(ScopeRead), pair(ScopeControl)
+	read, control := pair(hostauth.Read), pair(hostauth.Control)
 	view, err := read.SessionTree(ctx, id)
 	if err != nil || view.SessionID != id || len(view.Nodes) > 0 {
 		t.Fatal("read-only tree", err)

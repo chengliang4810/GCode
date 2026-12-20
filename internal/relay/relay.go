@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"gcode/internal/remote"
+	"gcode/internal/hostauth"
 )
 
 // pingInterval is how often the relay pings a quiet peer. A NAT in front of the
@@ -347,7 +347,7 @@ func (h *Hub) Stats() Stats {
 // serveHost registers a host connection and forwards frames from it to the
 // client stream named by each frame's prefix. It blocks until the connection
 // ends.
-func (h *Hub) serveHost(conn *wsConn, hostID string, grants []remote.RelayGrant) {
+func (h *Hub) serveHost(conn *wsConn, hostID string, grants []hostauth.RelayGrant) {
 	p := newPeer(h, hostID, "host", hostID, conn, h.limits)
 	p.grants.replace(grants)
 	p.sendControl(controlFrame{Type: controlReady})
@@ -561,7 +561,7 @@ func (h *Hub) streamCountLocked(host *peer, pair bool, tokenHash string) int {
 
 // updateGrants replaces the host's authorization snapshot and closes revoked
 // streams. Holding the hub lock also serializes stream admission with revocation.
-func (h *Hub) updateGrants(host *peer, grants []remote.RelayGrant) {
+func (h *Hub) updateGrants(host *peer, grants []hostauth.RelayGrant) {
 	h.mu.Lock()
 	host.grants.replace(grants)
 	var revoked []*peer

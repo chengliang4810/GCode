@@ -1,7 +1,3 @@
-// This file is the single source of truth for the remote protocol vocabulary:
-// version, header names, scopes, error bodies and route scopes. Handlers and
-// clients read these values instead of repeating literals, and the protocol
-// document tables mirror this file (drift is a test failure, not a review note).
 package remote
 
 import (
@@ -11,6 +7,7 @@ import (
 	"strings"
 
 	"gcode/internal/contracts"
+	"gcode/internal/hostauth"
 )
 
 // ProtocolHeader carries the client's protocol version on every protected
@@ -22,43 +19,6 @@ const ProtocolHeader = "X-GCode-Protocol"
 // is refused with 429 and nothing is written, so the device table cannot grow
 // into an unbounded fan-out cost (§7.4).
 const maxDevices = 16
-
-// Scope is the authority one paired device was granted. It is ordered: admin
-// implies control, control implies read.
-type Scope string
-
-const (
-	// ScopeRead may read state and subscribe to events.
-	ScopeRead Scope = "read"
-	// ScopeControl may send input, interrupt, answer questions and run automations.
-	ScopeControl Scope = "control"
-	// ScopeAdmin may manage devices, pairing, providers and storage.
-	ScopeAdmin Scope = "admin"
-	// ScopePair is the unauthenticated pairing exchange; it never reaches a
-	// device record and only exists while a code is live.
-	ScopePair Scope = "pair"
-)
-
-// ScopeRank orders scopes so one comparison answers "is this device allowed".
-func ScopeRank(scope Scope) int {
-	switch scope {
-	case ScopeAdmin:
-		return 3
-	case ScopeControl:
-		return 2
-	case ScopeRead:
-		return 1
-	}
-	return 0
-}
-
-// Allows reports whether a device holding have may perform need.
-func Allows(have, need Scope) bool {
-	if need == ScopePair {
-		return true
-	}
-	return ScopeRank(have) >= ScopeRank(need)
-}
 
 // ProtocolError is the typed body clients act on. The message is user-facing
 // and must stay actionable; it never carries a secret.
@@ -142,69 +102,60 @@ func ParseProtocolHeader(r *http.Request) (version int, present bool) {
 	return version, true
 }
 
-// RouteScopes is the canonical scope of every protected route pattern. The
+// routeScopes is the canonical scope of every protected route pattern. The
 // registration helpers and the protocol document table both read it; a route
 // that is missing here is an internal error, not an implicit allow.
-var RouteScopes = map[string]Scope{
-	"POST /v1/worktrees/list":            ScopeRead,
-	"POST /v1/worktrees/create":          ScopeControl,
-	"POST /v1/worktrees/remove":          ScopeAdmin,
-	"POST /v1/git/status":                ScopeRead,
-	"POST /v1/git/commit":                ScopeControl,
-	"GET /v1/diagnostics":                ScopeAdmin,
-	"GET /v1/sessions/tree":              ScopeRead,
-	"PUT /v1/sessions/tree":              ScopeControl,
-	"POST /v1/sessions/tree/fork":        ScopeControl,
-	"GET /v1/plan":                       ScopeRead,
-	"PUT /v1/plan":                       ScopeControl,
-	"POST /v1/plan/export":               ScopeControl,
-	"PUT /v1/plan-mode":                  ScopeControl,
-	"POST /v1/plan/confirm":              ScopeControl,
-	"GET /v1/handshake":                  ScopePair,
-	"POST /v1/pair":                      ScopePair,
-	"POST /v1/pair/code":                 ScopeAdmin,
-	"GET /v1/devices":                    ScopeRead,
-	"POST /v1/devices/revoke":            ScopeAdmin,
-	"GET /v1/health":                     ScopeRead,
-	"GET /v1/instructions":               ScopeRead,
-	"GET /v1/snapshot":                   ScopeRead,
-	"GET /v1/state/{domain}":             ScopeRead,
-	"GET /v1/events":                     ScopeRead,
-	"POST /v1/commands":                  ScopeControl,
-	"POST /v1/directories":               ScopeRead,
-	"POST /v1/directory-locations":       ScopeRead,
-	"POST /v1/directory-create":          ScopeControl,
-	"POST /v1/search":                    ScopeRead,
-	"POST /v1/session-files":             ScopeRead,
-	"POST /v1/session-directory":         ScopeRead,
-	"POST /v1/session-directory/preview": ScopeRead,
-	"POST /v1/project-files":             ScopeRead,
-	"POST /v1/project-files/preview":     ScopeRead,
-	loopbackPreviewRoute:                 ScopeRead,
-	"GET /v1/project-files/download":     ScopeRead,
-	"GET " + projectFileStreamPath:       ScopeRead,
-	"GET " + sessionFileStreamPath:       ScopeRead,
-	"POST /v1/attachments":               ScopeControl,
-	"GET /v1/resources":                  ScopeRead,
-	"GET /v1/terminals/{id}/stream":      ScopeControl,
-	"POST /v1/terminals/{id}/input":      ScopeControl,
-	"POST /v1/provider-key/reveal":       ScopeAdmin,
-	"GET /v1/provider-configurations":    ScopeRead,
-	"POST /v1/linked-files/read":         ScopeRead,
-	"GET /v1/model-metadata":             ScopeRead,
-	"POST /v1/provider-logo":             ScopeRead,
-	"GET /v1/application-usage":          ScopeRead,
-	"PUT /v1/instructions":               ScopeControl,
-	"POST /v1/git-history":               ScopeRead,
-}
-
-// ScopeFor returns the canonical scope of a request. Handlers registered outside
-// the table get ScopeAdmin so a new route cannot be silently weak.
-func ScopeFor(method, pattern string) Scope {
-	if scope, ok := RouteScopes[method+" "+pattern]; ok {
-		return scope
-	}
-	return ScopeAdmin
+var routeScopes = map[string]hostauth.Scope{
+	"POST /v1/worktrees/list":            hostauth.Read,
+	"POST /v1/worktrees/create":          hostauth.Control,
+	"POST /v1/worktrees/remove":          hostauth.Admin,
+	"POST /v1/git/status":                hostauth.Read,
+	"POST /v1/git/commit":                hostauth.Control,
+	"GET /v1/diagnostics":                hostauth.Admin,
+	"GET /v1/sessions/tree":              hostauth.Read,
+	"PUT /v1/sessions/tree":              hostauth.Control,
+	"POST /v1/sessions/tree/fork":        hostauth.Control,
+	"GET /v1/plan":                       hostauth.Read,
+	"PUT /v1/plan":                       hostauth.Control,
+	"POST /v1/plan/export":               hostauth.Control,
+	"PUT /v1/plan-mode":                  hostauth.Control,
+	"POST /v1/plan/confirm":              hostauth.Control,
+	"GET /v1/handshake":                  hostauth.Pair,
+	"POST /v1/pair":                      hostauth.Pair,
+	"POST /v1/pair/code":                 hostauth.Admin,
+	"GET /v1/devices":                    hostauth.Read,
+	"POST /v1/devices/revoke":            hostauth.Admin,
+	"GET /v1/health":                     hostauth.Read,
+	"GET /v1/instructions":               hostauth.Read,
+	"GET /v1/snapshot":                   hostauth.Read,
+	"GET /v1/state/{domain}":             hostauth.Read,
+	"GET /v1/events":                     hostauth.Read,
+	"POST /v1/commands":                  hostauth.Control,
+	"POST /v1/directories":               hostauth.Read,
+	"POST /v1/directory-locations":       hostauth.Read,
+	"POST /v1/directory-create":          hostauth.Control,
+	"POST /v1/search":                    hostauth.Read,
+	"POST /v1/session-files":             hostauth.Read,
+	"POST /v1/session-directory":         hostauth.Read,
+	"POST /v1/session-directory/preview": hostauth.Read,
+	"POST /v1/project-files":             hostauth.Read,
+	"POST /v1/project-files/preview":     hostauth.Read,
+	loopbackPreviewRoute:                 hostauth.Read,
+	"GET /v1/project-files/download":     hostauth.Read,
+	"GET " + projectFileStreamPath:       hostauth.Read,
+	"GET " + sessionFileStreamPath:       hostauth.Read,
+	"POST /v1/attachments":               hostauth.Control,
+	"GET /v1/resources":                  hostauth.Read,
+	"GET /v1/terminals/{id}/stream":      hostauth.Control,
+	"POST /v1/terminals/{id}/input":      hostauth.Control,
+	"POST /v1/provider-key/reveal":       hostauth.Admin,
+	"GET /v1/provider-configurations":    hostauth.Read,
+	"POST /v1/linked-files/read":         hostauth.Read,
+	"GET /v1/model-metadata":             hostauth.Read,
+	"POST /v1/provider-logo":             hostauth.Read,
+	"GET /v1/application-usage":          hostauth.Read,
+	"PUT /v1/instructions":               hostauth.Control,
+	"POST /v1/git-history":               hostauth.Read,
 }
 
 func writeProtocolError(w http.ResponseWriter, status int, body ProtocolError) {

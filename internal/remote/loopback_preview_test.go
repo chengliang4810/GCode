@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"gcode/internal/host"
+	"gcode/internal/hostauth"
 	"gcode/internal/storage"
 )
 
@@ -66,7 +67,7 @@ func TestLoopbackPreviewPairedRoute(t *testing.T) {
 	}
 	defer core.Close()
 	devices := testDevices(t)
-	token := testDeviceToken(t, devices, ScopeAdmin)
+	token := testDeviceToken(t, devices, hostauth.Admin)
 	backend := Server{Core: core, Devices: devices}
 	call := func(allowlist, bearer, raw string, status int) string {
 		t.Helper()

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/hostauth"
 	"gcode/internal/remote/wire"
 )
 
@@ -79,7 +80,7 @@ func TestProtocolV2ShellSequenceCannotSkipConcurrentChanges(t *testing.T) {
 				go func() {
 					done <- core.CreateGroup(t.Context(), contracts.CreateGroup{Text: fmt.Sprintf("group %d", i)})
 				}()
-				recorder := host.call(ScopeRead, http.MethodGet, "/v1/snapshot?shell=1"+tc.query, "")
+				recorder := host.call(hostauth.Read, http.MethodGet, "/v1/snapshot?shell=1"+tc.query, "")
 				if err := <-done; err != nil {
 					t.Fatal(err)
 				}
@@ -168,7 +169,7 @@ func TestProtocolV2MismatchAnswers426WithAcceptTwo(t *testing.T) {
 			if route.body != "" {
 				request.Header.Set("Content-Type", "application/json")
 			}
-			request.Header.Set("Authorization", "Bearer "+host.tokens[ScopeAdmin])
+			request.Header.Set("Authorization", "Bearer "+host.tokens[hostauth.Admin])
 			if test.present {
 				request.Header.Set(ProtocolHeader, test.version)
 			}
@@ -192,7 +193,7 @@ func TestProtocolV2MismatchAnswers426WithAcceptTwo(t *testing.T) {
 			}
 		}
 		if route.reachable {
-			if recorder := host.call(ScopeAdmin, route.method, route.path, route.body); recorder.Code == http.StatusUpgradeRequired {
+			if recorder := host.call(hostauth.Admin, route.method, route.path, route.body); recorder.Code == http.StatusUpgradeRequired {
 				t.Fatalf("%s %s refused a client that states 2", route.method, route.path)
 			}
 		}
@@ -200,7 +201,7 @@ func TestProtocolV2MismatchAnswers426WithAcceptTwo(t *testing.T) {
 	if recorder := host.callWith("", http.MethodGet, "/v1/handshake", "", false); recorder.Code != http.StatusOK {
 		t.Fatalf("handshake without a version answered %d", recorder.Code)
 	}
-	if got := host.call(ScopeAdmin, http.MethodGet, "/v1/health", "").Header().Get(ProtocolHeader); got != "2" {
+	if got := host.call(hostauth.Admin, http.MethodGet, "/v1/health", "").Header().Get(ProtocolHeader); got != "2" {
 		t.Fatalf("response protocol header = %q, want 2", got)
 	}
 }
@@ -208,7 +209,7 @@ func TestProtocolV2MismatchAnswers426WithAcceptTwo(t *testing.T) {
 func TestProtocolV2ShellStaysWithinBudgetAndReportsTruncatedTail(t *testing.T) {
 	t.Parallel()
 	host := serveProtocolData(t, protocolData(12, 40, 400))
-	recorder := host.call(ScopeRead, http.MethodGet, "/v1/snapshot?shell=1", "")
+	recorder := host.call(hostauth.Read, http.MethodGet, "/v1/snapshot?shell=1", "")
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("shell answered %d: %s", recorder.Code, recorder.Body.String())
 	}
@@ -248,7 +249,7 @@ func TestProtocolV2ShellStaysWithinBudgetAndReportsTruncatedTail(t *testing.T) {
 		t.Fatalf("lazy lists %d domains, want %d", len(shell.Lazy), len(contracts.AllDomains)-3)
 	}
 	for _, domain := range shell.Lazy {
-		if recorder := host.call(ScopeRead, http.MethodGet, domainStatePath(contracts.Domain(domain)), ""); recorder.Code != http.StatusOK {
+		if recorder := host.call(hostauth.Read, http.MethodGet, domainStatePath(contracts.Domain(domain)), ""); recorder.Code != http.StatusOK {
 			t.Fatalf("lazy names %q but reading it answered %d", domain, recorder.Code)
 		}
 	}
@@ -266,7 +267,7 @@ func TestProtocolV2ShellStaysWithinBudgetAndReportsTruncatedTail(t *testing.T) {
 func TestProtocolV2ShellKeepsShortTranscriptsWhole(t *testing.T) {
 	t.Parallel()
 	host := serveProtocolData(t, protocolData(12, 2, 16))
-	recorder := host.call(ScopeRead, http.MethodGet, "/v1/snapshot?shell=1", "")
+	recorder := host.call(hostauth.Read, http.MethodGet, "/v1/snapshot?shell=1", "")
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("shell answered %d: %s", recorder.Code, recorder.Body.String())
 	}
@@ -297,7 +298,7 @@ func TestProtocolV2ShellOverBudgetIsRefused(t *testing.T) {
 		}
 	}
 	host := serveProtocolData(t, data)
-	recorder := host.call(ScopeRead, http.MethodGet, "/v1/snapshot?shell=1", "")
+	recorder := host.call(hostauth.Read, http.MethodGet, "/v1/snapshot?shell=1", "")
 	if recorder.Code != http.StatusInternalServerError {
 		t.Fatalf("an over-budget shell answered %d, want 500: %s", recorder.Code, recorder.Body.String())
 	}
@@ -305,7 +306,7 @@ func TestProtocolV2ShellOverBudgetIsRefused(t *testing.T) {
 	if body.Error != "shell-over-budget" || body.Message == "" {
 		t.Fatalf("over-budget refusal = %+v", body)
 	}
-	if recorder := host.call(ScopeRead, http.MethodGet, "/v1/snapshot", ""); recorder.Code != http.StatusOK {
+	if recorder := host.call(hostauth.Read, http.MethodGet, "/v1/snapshot", ""); recorder.Code != http.StatusOK {
 		t.Fatalf("the full snapshot answered %d after the shell refusal", recorder.Code)
 	}
 }
@@ -313,7 +314,7 @@ func TestProtocolV2ShellOverBudgetIsRefused(t *testing.T) {
 func TestProtocolV2ShellSelectorRejectsOtherValues(t *testing.T) {
 	t.Parallel()
 	host := serveProtocolData(t, protocolData(2, 2, 16))
-	recorder := host.call(ScopeRead, http.MethodGet, "/v1/snapshot?shell=0", "")
+	recorder := host.call(hostauth.Read, http.MethodGet, "/v1/snapshot?shell=0", "")
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("shell=0 answered %d, want 400", recorder.Code)
 	}
@@ -334,7 +335,7 @@ func TestProtocolV2MessagePagesContinueFromAnchor(t *testing.T) {
 		if after != "" {
 			path += "&after=" + after
 		}
-		recorder := host.call(ScopeRead, http.MethodGet, path, "")
+		recorder := host.call(hostauth.Read, http.MethodGet, path, "")
 		if recorder.Code != http.StatusOK {
 			t.Fatalf("page %d answered %d: %s", pages, recorder.Code, recorder.Body.String())
 		}
@@ -402,7 +403,7 @@ func TestProtocolV2MessagePageRefusesBadRequests(t *testing.T) {
 		{"limit not a number", "/v1/state/messages?sessionId=session00000&limit=abc", "invalid-request"},
 		{"anchor without limit", "/v1/state/messages?sessionId=session00000&after=m_00_001", "invalid-request"},
 	} {
-		recorder := host.call(ScopeRead, http.MethodGet, test.path, "")
+		recorder := host.call(hostauth.Read, http.MethodGet, test.path, "")
 		if recorder.Code != http.StatusBadRequest {
 			t.Fatalf("%s answered %d, want 400: %s", test.name, recorder.Code, recorder.Body.String())
 		}
@@ -412,7 +413,7 @@ func TestProtocolV2MessagePageRefusesBadRequests(t *testing.T) {
 			t.Fatalf("%s refusal carries no message", test.name)
 		}
 	}
-	recorder := host.call(ScopeRead, http.MethodGet, "/v1/state/messages?sessionId=session00000", "")
+	recorder := host.call(hostauth.Read, http.MethodGet, "/v1/state/messages?sessionId=session00000", "")
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("whole-domain read answered %d", recorder.Code)
 	}
@@ -439,7 +440,7 @@ func TestProtocolV2ClientReadsOversizedSingleMessageAndAdvancesAnchor(t *testing
 		t.Fatalf("oversized page body = %d bytes, want more than old client limit %d", len(encoded), wire.MessagePageBytes+4096)
 	}
 
-	devices, token := testPairedDevices(t, ScopeRead)
+	devices, token := testPairedDevices(t, hostauth.Read)
 	handler, err := (Server{Core: openSnapshotHost(t, data), Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)
@@ -473,7 +474,7 @@ func TestProtocolV2ClientReadsOversizedSingleMessageAndAdvancesAnchor(t *testing
 func TestProtocolV2ClientRoundTrip(t *testing.T) {
 	t.Parallel()
 	data := protocolData(12, 40, 400)
-	devices, token := testPairedDevices(t, ScopeRead)
+	devices, token := testPairedDevices(t, hostauth.Read)
 	handler, err := (Server{Core: openSnapshotHost(t, data), Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)

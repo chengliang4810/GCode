@@ -15,6 +15,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/host"
+	"gcode/internal/hostauth"
 	"gcode/internal/storage"
 )
 
@@ -81,7 +82,7 @@ func TestPairingCodeRules(t *testing.T) {
 		if err != nil {
 			t.Fatal("a code used inside its TTL was rejected")
 		}
-		if device.Scope != ScopeAdmin {
+		if device.Scope != hostauth.Admin {
 			t.Fatalf("the bootstrap code granted %q, want admin", device.Scope)
 		}
 	})
@@ -96,7 +97,7 @@ func TestPairingCodeRules(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if device.Name != "Pixel 9" || device.Scope != ScopeControl {
+		if device.Name != "Pixel 9" || device.Scope != hostauth.Control {
 			t.Fatalf("a code issued by an admin device granted %+v", device)
 		}
 		if _, err := fixture.devices.Authorize(token); err != nil {
@@ -336,7 +337,7 @@ func TestPairingEndpointStatusCodes(t *testing.T) {
 	if err := json.Unmarshal(paired.Body.Bytes(), &accepted); err != nil {
 		t.Fatal(err)
 	}
-	if accepted.Device.Name != "Pixel 9" || accepted.Device.Scope != ScopeAdmin || accepted.Token == "" {
+	if accepted.Device.Name != "Pixel 9" || accepted.Device.Scope != hostauth.Admin || accepted.Token == "" {
 		t.Fatalf("the exchange returned %+v", accepted.Device)
 	}
 	if _, err := devices.Authorize(accepted.Token); err != nil {

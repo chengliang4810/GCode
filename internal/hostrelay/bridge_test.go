@@ -16,6 +16,7 @@ import (
 	"time"
 
 	gcodehost "gcode/internal/host"
+	"gcode/internal/hostauth"
 	"gcode/internal/relay"
 	"gcode/internal/remote"
 	"gcode/internal/storage"
@@ -26,7 +27,7 @@ import (
 type relayHarness struct {
 	hostID      string
 	baseURL     string
-	identity    remote.HostIdentity
+	identity    hostauth.Identity
 	devices     *remote.Devices
 	clientToken string
 	server      *relay.Server
@@ -35,7 +36,7 @@ type relayHarness struct {
 func newRelayHarness(t *testing.T) *relayHarness {
 	t.Helper()
 	directory := t.TempDir()
-	identity, err := remote.EnsureHostIdentity(directory)
+	identity, err := hostauth.EnsureIdentity(directory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +94,7 @@ func newRelayHarness(t *testing.T) *relayHarness {
 // tunnelCertificate 生成一张测试用自签证书，并给出宿主侧要用的 TLS 配置。
 func tunnelCertificate(t *testing.T) *tls.Config {
 	t.Helper()
-	material, err := remote.EnsureSelfSigned(filepath.Join(t.TempDir(), "tls"), []string{"127.0.0.1"})
+	material, err := hostauth.EnsureSelfSigned(filepath.Join(t.TempDir(), "tls"), []string{"127.0.0.1"})
 	if err != nil {
 		t.Fatalf("self-signed certificate: %v", err)
 	}

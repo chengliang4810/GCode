@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/hostauth"
 	"gcode/internal/remote/wire"
 )
 
@@ -30,7 +31,7 @@ type streamInput struct {
 func patchStreamServer(t *testing.T) (<-chan streamInput, *httptest.Server, string) {
 	t.Helper()
 	inputs := make(chan streamInput, 8)
-	devices, token := testPairedDevices(t, ScopeAdmin)
+	devices, token := testPairedDevices(t, hostauth.Admin)
 	server := Server{Devices: devices}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/events", func(w http.ResponseWriter, r *http.Request) {

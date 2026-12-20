@@ -10,11 +10,12 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/hostauth"
 )
 
 func handshakeServer(t *testing.T, core contracts.Service) (http.Handler, string) {
 	t.Helper()
-	devices, token := testPairedDevices(t, ScopeAdmin)
+	devices, token := testPairedDevices(t, hostauth.Admin)
 	server := Server{
 		Core:    core,
 		Devices: devices,

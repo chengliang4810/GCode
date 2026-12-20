@@ -12,6 +12,7 @@ import (
 
 	"gcode/internal/contracts"
 	gcodehost "gcode/internal/host"
+	"gcode/internal/hostauth"
 	"gcode/internal/model"
 	"gcode/internal/storage"
 )
@@ -29,7 +30,7 @@ func TestProviderLogoRemoteFetchPersistenceAndAuthentication(t *testing.T) {
 	}))
 	defer website.Close()
 	home := t.TempDir()
-	devices, token := testPairedDevices(t, ScopeAdmin)
+	devices, token := testPairedDevices(t, hostauth.Admin)
 	var saved string
 	for attempt := range 2 {
 		func() {

@@ -12,6 +12,7 @@ import (
 
 	"gcode/internal/contracts"
 	gcodehost "gcode/internal/host"
+	"gcode/internal/hostauth"
 	"gcode/internal/storage"
 )
 
@@ -43,7 +44,7 @@ func TestProjectDownloadResponsePolicy(t *testing.T) {
 		{name: "revoked during read", status: http.StatusUnauthorized, revoke: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			devices, token := testPairedDevices(t, ScopeRead)
+			devices, token := testPairedDevices(t, hostauth.Read)
 			core, id := hostProjectFile(t, "notes.txt", []byte("text fixture"))
 			handler, err := (Server{Core: core, Devices: devices}).Handler()
 			if err != nil {
@@ -135,7 +136,7 @@ func TestRemoteProjectFileBrowserUsesRegisteredHostRootWithoutSession(t *testing
 	if err != nil || len(state.Projects) != 1 || len(state.Sessions) != 0 {
 		t.Fatalf("initial host state projects=%v sessions=%v err=%v", state.Projects, state.Sessions, err)
 	}
-	devices, token := testPairedDevices(t, ScopeRead)
+	devices, token := testPairedDevices(t, hostauth.Read)
 	handler, err := (Server{Core: core, Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/hostauth"
 	"gcode/internal/pairinvite"
 	"gcode/internal/remote"
 	"gcode/internal/storage"
@@ -80,11 +81,11 @@ func TestRunningServiceIssuesFreshInvitationsOverPrivateSocket(t *testing.T) {
 	if _, _, err := devices.Pair(first.Code, "Expired invitation"); err == nil {
 		t.Fatal("the previously displayed invitation was not invalidated")
 	}
-	if device, _, err := devices.Pair(second.Code, "Phone"); err != nil || device.Scope != remote.ScopeAdmin {
+	if device, _, err := devices.Pair(second.Code, "Phone"); err != nil || device.Scope != hostauth.Admin {
 		t.Fatalf("first pairing: %v, scope=%s", err, device.Scope)
 	}
 	next := read()
-	if device, _, err := devices.Pair(next.Code, "Desktop"); err != nil || device.Scope != remote.ScopeControl {
+	if device, _, err := devices.Pair(next.Code, "Desktop"); err != nil || device.Scope != hostauth.Control {
 		t.Fatalf("second pairing: %v, scope=%s", err, device.Scope)
 	}
 }

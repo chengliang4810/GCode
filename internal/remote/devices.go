@@ -2,10 +2,8 @@ package remote
 
 import (
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -14,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"gcode/internal/hostauth"
 	"gcode/internal/storage"
 )
 
@@ -21,12 +20,12 @@ import (
 // never carries a credential: a token exists in plaintext only in the response
 // that issues it, and the host keeps its SHA-256 in devices.json.
 type Device struct {
-	ID        string     `json:"id"`
-	Name      string     `json:"name"`
-	Scope     Scope      `json:"scope"`
-	CreatedAt time.Time  `json:"createdAt"`
-	LastSeen  time.Time  `json:"lastSeen"`
-	RevokedAt *time.Time `json:"revokedAt,omitempty"`
+	ID        string         `json:"id"`
+	Name      string         `json:"name"`
+	Scope     hostauth.Scope `json:"scope"`
+	CreatedAt time.Time      `json:"createdAt"`
+	LastSeen  time.Time      `json:"lastSeen"`
+	RevokedAt *time.Time     `json:"revokedAt,omitempty"`
 }
 
 const (
@@ -136,20 +135,13 @@ func (d *Devices) emptyLocked() bool {
 	return true
 }
 
-// RelayGrant contains only the credential digest and scope needed to admit a
-// device to an encrypted stream. The host still authorizes each inner request.
-type RelayGrant struct {
-	TokenHash string `json:"tokenHash"`
-	Scope     Scope  `json:"scope"`
-}
-
-func (d *Devices) RelayGrants() []RelayGrant {
+func (d *Devices) RelayGrants() []hostauth.RelayGrant {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	grants := make([]RelayGrant, 0, maxDevices)
+	grants := make([]hostauth.RelayGrant, 0, maxDevices)
 	for _, record := range d.records {
 		if record.RevokedAt == nil {
-			grants = append(grants, RelayGrant{TokenHash: record.TokenHash, Scope: record.Scope})
+			grants = append(grants, hostauth.RelayGrant{TokenHash: record.TokenHash, Scope: record.Scope})
 		}
 	}
 	return grants
@@ -179,7 +171,7 @@ func (d *Devices) Authorize(token string) (Device, error) {
 	if len(token) < minDeviceTokenLength {
 		return Device{}, ErrUnauthorized
 	}
-	sum := tokenHash(token)
+	sum := hostauth.TokenHash(token)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	now := d.now()
@@ -294,16 +286,6 @@ func newDeviceToken(deviceID string) (string, error) {
 		return "", err
 	}
 	return "gcode1." + deviceID + "." + base64.RawURLEncoding.EncodeToString(secret), nil
-}
-
-// tokenHash is the only form in which a token reaches the disk.
-// TokenHash is the stored form of a device token: the host keeps only this, so
-// synchronization to a relay never carries a plaintext credential.
-func TokenHash(token string) string { return tokenHash(token) }
-
-func tokenHash(token string) string {
-	sum := sha256.Sum256([]byte(token))
-	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
 func newDeviceID() string { return "dev_" + strings.ToLower(rand.Text()[:8]) }

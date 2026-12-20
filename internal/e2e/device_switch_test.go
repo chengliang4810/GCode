@@ -16,6 +16,7 @@ import (
 
 	"gcode/internal/contracts"
 	gcodehost "gcode/internal/host"
+	"gcode/internal/hostauth"
 	"gcode/internal/model"
 	"gcode/internal/remote"
 	"gcode/internal/storage"
@@ -88,7 +89,7 @@ func TestDesktopNativePairedDeviceSwitch(t *testing.T) {
 		if err := core.UpdateSession(t.Context(), contracts.UpdateSession{ID: sessionID, ModelID: &modelID}); err != nil {
 			t.Fatal(err)
 		}
-		id, err := remote.EnsureHostIdentity(dir)
+		id, err := hostauth.EnsureIdentity(dir)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/hostauth"
 	"gcode/internal/relay"
 	"gcode/internal/remote"
 )
@@ -122,7 +123,7 @@ func hostTLSConfig(target contracts.Target) *tls.Config {
 			return errors.New("the host did not present a TLS certificate")
 		}
 		leaf := state.PeerCertificates[0]
-		actual, err := remote.SelfSignedFingerprint(*leaf)
+		actual, err := hostauth.SelfSignedFingerprint(*leaf)
 		if err != nil || actual != target.HostSPKI {
 			return errors.New("the host TLS key does not match the configured fingerprint")
 		}

@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"gcode/internal/hostauth"
 )
 
 func TestCommandInterruptedAfterEffect(t *testing.T) {
@@ -57,7 +59,7 @@ func TestCommandInterruptedAfterEffect(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	host := startCommandHost(t, Server{Devices: devices, Core: core}, core, nil, testDeviceToken(t, devices, ScopeControl))
+	host := startCommandHost(t, Server{Devices: devices, Core: core}, core, nil, testDeviceToken(t, devices, hostauth.Control))
 	if err := host.client.SubmitWithID(t.Context(), id, command); !errors.Is(err, ErrCommandOutcomeUnknown) {
 		t.Fatalf("unconfirmed effect = %v", err)
 	}
@@ -67,7 +69,7 @@ func TestCommandInterruptedAfterEffect(t *testing.T) {
 }
 
 func TestCommandLedgerWriteFailure(t *testing.T) {
-	devices, token := testPairedDevices(t, ScopeControl)
+	devices, token := testPairedDevices(t, hostauth.Control)
 	core := revisionEngine(t, t.TempDir())
 	host := startCommandHost(t, Server{Devices: devices, Core: core}, core, nil, token)
 	l := devices.ledger

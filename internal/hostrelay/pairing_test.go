@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"gcode/internal/hostauth"
 	"gcode/internal/relay"
 	"gcode/internal/remote"
 )
@@ -113,7 +114,7 @@ func TestPairingThroughTheRelayIssuesADeviceToken(t *testing.T) {
 	if paired.Token == "" || paired.Device.ID == "" {
 		t.Fatalf("the pairing answer is incomplete: %s", answer)
 	}
-	if paired.Device.Scope != remote.ScopeAdmin {
+	if paired.Device.Scope != hostauth.Admin {
 		t.Fatalf("the bootstrap code paired a %q device, want admin", paired.Device.Scope)
 	}
 	if _, err := devices.Authorize(paired.Token); err != nil {

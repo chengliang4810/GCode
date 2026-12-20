@@ -9,7 +9,7 @@
 // opaque here and never interpreted.
 package relay
 
-import "gcode/internal/remote"
+import "gcode/internal/hostauth"
 
 // Frame limits. They are the relay's own ceilings, chosen to match the protocol
 // budgets so the relay never refuses a frame the host would accept:
@@ -109,7 +109,7 @@ type controlFrame struct {
 	Pair    bool   `json:"pair,omitempty"`
 	Origin  string `json:"origin,omitempty"`
 
-	Grants []remote.RelayGrant `json:"grants,omitempty"`
+	Grants []hostauth.RelayGrant `json:"grants,omitempty"`
 }
 
 const (

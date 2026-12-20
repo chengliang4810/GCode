@@ -7,6 +7,7 @@ import (
 
 	"gcode/internal/contracts"
 	gcodehost "gcode/internal/host"
+	"gcode/internal/hostauth"
 	"gcode/internal/model"
 	"gcode/internal/storage"
 )
@@ -21,7 +22,7 @@ func TestProviderReorderUsesTypedRemoteCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer core.Close()
-	devices, token := testPairedDevices(t, ScopeAdmin)
+	devices, token := testPairedDevices(t, hostauth.Admin)
 	handler, err := (Server{Core: core, Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)

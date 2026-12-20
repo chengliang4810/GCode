@@ -17,6 +17,7 @@ import (
 
 	"gcode/internal/contracts"
 	gcodehost "gcode/internal/host"
+	"gcode/internal/hostauth"
 	"gcode/internal/model"
 	"gcode/internal/storage"
 )
@@ -48,8 +49,8 @@ func TestRemoteProviderConfigurationLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer core.Close()
-	devices, adminToken := testPairedDevices(t, ScopeAdmin)
-	controlToken := testDeviceToken(t, devices, ScopeControl)
+	devices, adminToken := testPairedDevices(t, hostauth.Admin)
+	controlToken := testDeviceToken(t, devices, hostauth.Control)
 	handler, err := (Server{Core: core, Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)

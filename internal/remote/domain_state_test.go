@@ -15,6 +15,7 @@ import (
 
 	"gcode/internal/contracts"
 	gcodehost "gcode/internal/host"
+	"gcode/internal/hostauth"
 	"gcode/internal/model"
 	"gcode/internal/remote/wire"
 	sessions "gcode/internal/session"
@@ -104,7 +105,7 @@ func TestReadConversationMetricsUsesExistingScopedDomain(t *testing.T) {
 	fixture := serveTestHost(t, core)
 	host := httptest.NewServer(fixture.handler)
 	t.Cleanup(host.Close)
-	client, err := NewClient(host.URL, fixture.tokens[ScopeRead])
+	client, err := NewClient(host.URL, fixture.tokens[hostauth.Read])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +143,7 @@ func decodeValue(t *testing.T, raw json.RawMessage, empty any) any {
 func TestDomainStateScopeMatrix(t *testing.T) {
 	t.Parallel()
 	host := serveTestHost(t, openSnapshotHost(t, domainData()))
-	for _, scope := range []Scope{ScopeRead, ScopeControl, ScopeAdmin} {
+	for _, scope := range []hostauth.Scope{hostauth.Read, hostauth.Control, hostauth.Admin} {
 		if recorder := host.call(scope, http.MethodGet, domainStatePath(contracts.DomainSessions), ""); recorder.Code != http.StatusOK {
 			t.Fatalf("a %s device answered %d reading sessions, want 200", scope, recorder.Code)
 		}
@@ -150,10 +151,10 @@ func TestDomainStateScopeMatrix(t *testing.T) {
 	if recorder := host.callWith("", http.MethodGet, domainStatePath(contracts.DomainSessions), "", true); recorder.Code != http.StatusUnauthorized {
 		t.Fatalf("a request without a device token answered %d, want 401", recorder.Code)
 	}
-	if recorder := host.callWith(ScopeAdmin, http.MethodGet, domainStatePath(contracts.DomainSessions), "", false); recorder.Code != http.StatusUpgradeRequired {
+	if recorder := host.callWith(hostauth.Admin, http.MethodGet, domainStatePath(contracts.DomainSessions), "", false); recorder.Code != http.StatusUpgradeRequired {
 		t.Fatalf("a request without the protocol header answered %d, want 426", recorder.Code)
 	}
-	if recorder := host.call(ScopeRead, http.MethodGet, domainStatePath("not-a-domain"), ""); recorder.Code != http.StatusBadRequest {
+	if recorder := host.call(hostauth.Read, http.MethodGet, domainStatePath("not-a-domain"), ""); recorder.Code != http.StatusBadRequest {
 		t.Fatalf("an unknown domain answered %d, want 400 (never 404)", recorder.Code)
 	}
 }
@@ -161,7 +162,7 @@ func TestDomainStateScopeMatrix(t *testing.T) {
 func TestDomainStateUnknownDomainAnswersAcceptList(t *testing.T) {
 	t.Parallel()
 	host := serveTestHost(t, openSnapshotHost(t, domainData()))
-	recorder := host.call(ScopeRead, http.MethodGet, domainStatePath("not-a-domain"), "")
+	recorder := host.call(hostauth.Read, http.MethodGet, domainStatePath("not-a-domain"), "")
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("unknown domain answered %d, want 400", recorder.Code)
 	}
@@ -182,7 +183,7 @@ func TestDomainStateUnknownDomainAnswersAcceptList(t *testing.T) {
 		t.Fatal("an unknown-domain refusal carries no message")
 	}
 	for _, name := range body.Accept {
-		if recorder := host.call(ScopeRead, http.MethodGet, domainStatePath(contracts.Domain(name)), ""); recorder.Code != http.StatusOK {
+		if recorder := host.call(hostauth.Read, http.MethodGet, domainStatePath(contracts.Domain(name)), ""); recorder.Code != http.StatusOK {
 			t.Fatalf("accept names %q but reading it answered %d: %s", name, recorder.Code, recorder.Body.String())
 		}
 	}
@@ -212,7 +213,7 @@ func TestDomainStateValueMatchesSnapshot(t *testing.T) {
 			func(snapshot contracts.Snapshot) any { return snapshot.Models }},
 	}
 	for _, test := range cases {
-		reply := decodeDomainReply(t, host.call(ScopeRead, http.MethodGet, domainStatePath(test.domain, test.sessions...), ""))
+		reply := decodeDomainReply(t, host.call(hostauth.Read, http.MethodGet, domainStatePath(test.domain, test.sessions...), ""))
 		if reply.Domain != string(test.domain) {
 			t.Fatalf("%s reply states domain %q", test.domain, reply.Domain)
 		}
@@ -240,7 +241,7 @@ func TestDomainStateSessionScopeFiltersViews(t *testing.T) {
 	core := openSnapshotHost(t, domainData())
 	host := serveTestHost(t, core)
 
-	messages := decodeDomainReply(t, host.call(ScopeRead, http.MethodGet, domainStatePath(contracts.DomainMessages, "session00007"), ""))
+	messages := decodeDomainReply(t, host.call(hostauth.Read, http.MethodGet, domainStatePath(contracts.DomainMessages, "session00007"), ""))
 	var mentioned map[string][]contracts.Message
 	if err := json.Unmarshal(messages.Value, &mentioned); err != nil {
 		t.Fatal(err)
@@ -252,7 +253,7 @@ func TestDomainStateSessionScopeFiltersViews(t *testing.T) {
 		t.Fatal("a scoped read returned another session's messages")
 	}
 
-	sessions := decodeDomainReply(t, host.call(ScopeRead, http.MethodGet, domainStatePath(contracts.DomainSessions, "session00007"), ""))
+	sessions := decodeDomainReply(t, host.call(hostauth.Read, http.MethodGet, domainStatePath(contracts.DomainSessions, "session00007"), ""))
 	var listed []contracts.Session
 	if err := json.Unmarshal(sessions.Value, &listed); err != nil {
 		t.Fatal(err)
@@ -278,7 +279,7 @@ func TestDomainStateSessionScopeFiltersViews(t *testing.T) {
 		tooMany.Add("sessionId", "s_"+strconv.Itoa(i))
 	}
 	before := testStatus(t, core)
-	if recorder := host.call(ScopeRead, http.MethodGet, "/v1/state/messages?"+tooMany.Encode(), ""); recorder.Code != http.StatusBadRequest {
+	if recorder := host.call(hostauth.Read, http.MethodGet, "/v1/state/messages?"+tooMany.Encode(), ""); recorder.Code != http.StatusBadRequest {
 		t.Fatalf("%d session IDs answered %d, want 400", maxSessionScopeIDs+1, recorder.Code)
 	}
 	if after := testStatus(t, core); after != before {
@@ -290,7 +291,7 @@ func TestDomainStateRevisionAndSequenceDoNotLeadSnapshot(t *testing.T) {
 	t.Parallel()
 	core := openSnapshotHost(t, domainData())
 	host := serveTestHost(t, core)
-	reply := decodeDomainReply(t, host.call(ScopeRead, http.MethodGet, domainStatePath(contracts.DomainSettings), ""))
+	reply := decodeDomainReply(t, host.call(hostauth.Read, http.MethodGet, domainStatePath(contracts.DomainSettings), ""))
 	snapshot, err := core.Snapshot(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -314,7 +315,7 @@ func TestDomainStateRevisionAndSequenceDoNotLeadSnapshot(t *testing.T) {
 func TestDomainStateClientReadsOneDomain(t *testing.T) {
 	t.Parallel()
 	core := openSnapshotHost(t, domainData())
-	devices, token := testPairedDevices(t, ScopeRead)
+	devices, token := testPairedDevices(t, hostauth.Read)
 	handler, err := (Server{Core: core, Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)

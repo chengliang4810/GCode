@@ -17,6 +17,7 @@ import (
 
 	"gcode/internal/contracts"
 	gcodehost "gcode/internal/host"
+	"gcode/internal/hostauth"
 	"gcode/internal/storage"
 )
 
@@ -43,7 +44,7 @@ func TestRemoteLinkedFilesReadOwningHostAndAuthenticate(t *testing.T) {
 		t.Fatal(err)
 	}
 	snapshot, _ = core.Snapshot(t.Context())
-	devices, token := testPairedDevices(t, ScopeRead)
+	devices, token := testPairedDevices(t, hostauth.Read)
 	handler, err := (Server{Core: core, Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)

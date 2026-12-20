@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"gcode/internal/hostauth"
 )
 
 // testDevices opens an empty device table in a fresh configuration directory.
@@ -24,10 +26,10 @@ func testDevices(t testing.TB) *Devices {
 // Admin is granted only by the bootstrap path, so an admin device must be the
 // first one on a table. Failure messages name the scope only: a pairing code
 // never reaches test output, which keeps it out of CI logs and evidence.
-func testDeviceToken(t testing.TB, devices *Devices, scope Scope) string {
+func testDeviceToken(t testing.TB, devices *Devices, scope hostauth.Scope) string {
 	t.Helper()
 	var code string
-	if scope == ScopeAdmin {
+	if scope == hostauth.Admin {
 		issued, _, err := devices.BootstrapCode()
 		if err != nil {
 			t.Fatalf("a %s device could not request a pairing code: %v", scope, err)
@@ -46,7 +48,7 @@ func testDeviceToken(t testing.TB, devices *Devices, scope Scope) string {
 // testIssueScopedCode issues a code for an explicit scope. It exists because
 // IssueCode deliberately grants control only; the authorization matrix still
 // needs a genuinely read-only device to test against.
-func testIssueScopedCode(t testing.TB, devices *Devices, scope Scope) string {
+func testIssueScopedCode(t testing.TB, devices *Devices, scope hostauth.Scope) string {
 	t.Helper()
 	devices.mu.Lock()
 	defer devices.mu.Unlock()
@@ -59,7 +61,7 @@ func testIssueScopedCode(t testing.TB, devices *Devices, scope Scope) string {
 
 // testPairedDevices returns a device table holding one device at scope, plus the
 // token that device authenticates with.
-func testPairedDevices(t testing.TB, scope Scope) (*Devices, string) {
+func testPairedDevices(t testing.TB, scope hostauth.Scope) (*Devices, string) {
 	t.Helper()
 	devices := testDevices(t)
 	return devices, testDeviceToken(t, devices, scope)
@@ -92,7 +94,7 @@ func TestDeviceLifecyclePersistsHashedTokens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if device.Name != "First phone" || device.Scope != ScopeAdmin || device.ID == "" {
+	if device.Name != "First phone" || device.Scope != hostauth.Admin || device.ID == "" {
 		t.Fatalf("paired device = %+v", device)
 	}
 	if len(token) < minDeviceTokenLength || !strings.HasPrefix(token, "gcode1."+device.ID+".") {
@@ -119,7 +121,7 @@ func TestDeviceLifecyclePersistsHashedTokens(t *testing.T) {
 	if err != nil {
 		t.Fatal("a stored device token stopped working after reopening the table")
 	}
-	if authorized.ID != device.ID || authorized.Scope != ScopeAdmin {
+	if authorized.ID != device.ID || authorized.Scope != hostauth.Admin {
 		t.Fatalf("reopened device = %+v", authorized)
 	}
 	for _, rejected := range []string{"", "short", token + "x", strings.Repeat("f", len(token))} {
@@ -150,7 +152,7 @@ func TestDeviceLifecyclePersistsHashedTokens(t *testing.T) {
 }
 
 func TestDeviceRevokeRetriesFailedPersistence(t *testing.T) {
-	devices, token := testPairedDevices(t, ScopeAdmin)
+	devices, token := testPairedDevices(t, hostauth.Admin)
 	device := devices.List()[0]
 	path := devices.path
 	// An ordinary file cannot be a parent directory. Only this test table's
@@ -216,7 +218,7 @@ func TestDeviceFileIsPrivateAndHashOnly(t *testing.T) {
 	if strings.Contains(string(data), token) {
 		t.Fatal("devices.json contains the plaintext device token")
 	}
-	if !strings.Contains(string(data), tokenHash(token)) || !strings.Contains(string(data), device.ID) {
+	if !strings.Contains(string(data), hostauth.TokenHash(token)) || !strings.Contains(string(data), device.ID) {
 		t.Fatal("devices.json does not store the token hash for its device")
 	}
 }
@@ -228,7 +230,7 @@ func TestDeviceAuthorizeDebouncesLastSeenWrites(t *testing.T) {
 	devices := testDevices(t)
 	now := time.Unix(1_700_000_000, 0).UTC()
 	devices.now = func() time.Time { return now }
-	token := testDeviceToken(t, devices, ScopeAdmin)
+	token := testDeviceToken(t, devices, hostauth.Admin)
 	writes := devices.writes
 
 	for range 1_000 {

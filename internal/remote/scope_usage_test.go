@@ -11,6 +11,7 @@ import (
 
 	"gcode/internal/contracts"
 	gcodehost "gcode/internal/host"
+	"gcode/internal/hostauth"
 	"gcode/internal/storage"
 )
 
@@ -25,7 +26,7 @@ func TestScopedSnapshotSubscriptionAndUsageRoundTrip(t *testing.T) {
 	}
 	defer backend.Close()
 
-	devices, token := testPairedDevices(t, ScopeAdmin)
+	devices, token := testPairedDevices(t, hostauth.Admin)
 	handler, err := (Server{Core: backend, Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)

@@ -17,8 +17,9 @@ import (
 	"syscall"
 	"time"
 
+	"gcode/internal/appinfo"
+	"gcode/internal/hostauth"
 	"gcode/internal/relay"
-	"gcode/internal/remote"
 )
 
 // exitUnhealthy is the only failure code: the relay has no "busy" state to
@@ -45,7 +46,7 @@ func run() error {
 	flag.Parse()
 
 	if *showVersion {
-		version, commit := remote.MetaFromBuildInfo()
+		version, commit := appinfo.MetaFromBuildInfo()
 		if version == "" {
 			version = "(devel)"
 		}
@@ -114,14 +115,14 @@ func run() error {
 	var serveErr error
 	switch {
 	case *selfSigned:
-		material, err := remote.EnsureSelfSigned(filepath.Join(directory, "relay-tls"), remote.ListenerSelfSignedHosts(listener.Addr()))
+		material, err := hostauth.EnsureSelfSigned(filepath.Join(directory, "relay-tls"), hostauth.ListenerSelfSignedHosts(listener.Addr()))
 		if err != nil {
 			return err
 		}
 		// The fingerprint is how a client pins the relay; print it once so the
 		// operator can record it, and never log a token.
 		log.Printf("self-signed certificate: fingerprint sha256=%s short=%s notAfter=%s cert=%s",
-			material.Fingerprint, remote.ShortFingerprint(material.Fingerprint),
+			material.Fingerprint, hostauth.ShortFingerprint(material.Fingerprint),
 			material.NotAfter.UTC().Format(time.RFC3339), material.CertificatePath)
 		fmt.Printf("sha256=%s\n", material.Fingerprint)
 		serveErr = httpServer.ServeTLS(listener, material.CertificatePath, material.PrivateKeyPath)

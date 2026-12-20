@@ -6,12 +6,13 @@ import (
 	"strings"
 
 	"gcode/internal/contracts"
+	"gcode/internal/hostauth"
 	"gcode/internal/remote/wire"
 )
 
 func (s Server) terminalAllowed(r *http.Request) bool {
 	device := requestDevice(r)
-	if device.ID == "" || !Allows(device.Scope, ScopeControl) || !s.TerminalDevices[device.ID] {
+	if device.ID == "" || !hostauth.Allows(device.Scope, hostauth.Control) || !s.TerminalDevices[device.ID] {
 		return false
 	}
 	// Streams may outlive the request that originally authenticated them.

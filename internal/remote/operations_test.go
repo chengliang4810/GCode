@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
+	"gcode/internal/hostauth"
 )
 
 func TestOperationRouteRoundTrip(t *testing.T) {
@@ -18,7 +19,7 @@ func TestOperationRouteRoundTrip(t *testing.T) {
 			if got := operationName(value); got != name {
 				t.Fatalf("route %s decoded as %s", name, got)
 			}
-			if route.scope != ScopeControl && route.scope != ScopeAdmin {
+			if route.scope != hostauth.Control && route.scope != hostauth.Admin {
 				t.Fatalf("missing mutation scope: %s", route.scope)
 			}
 			if _, err = route.decode(map[string]json.RawMessage{"action": json.RawMessage("9")}); err == nil {

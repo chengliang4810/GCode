@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"gcode/internal/remote"
+	"gcode/internal/hostauth"
 )
 
 // Each live host connection owns its authorization snapshot. A relay restart
@@ -17,7 +17,7 @@ type grantRegistry struct {
 	pairingUntil time.Time
 }
 
-func (r *grantRegistry) replace(grants []remote.RelayGrant) {
+func (r *grantRegistry) replace(grants []hostauth.RelayGrant) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.grants = make(map[string]struct{}, len(grants))

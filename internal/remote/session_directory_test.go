@@ -14,6 +14,7 @@ import (
 
 	"gcode/internal/contracts"
 	gcodehost "gcode/internal/host"
+	"gcode/internal/hostauth"
 	"gcode/internal/storage"
 )
 
@@ -51,7 +52,7 @@ func TestRemoteSessionDirectoryChecksDeviceScopeAndUsesSessionCWD(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	devices, token := testPairedDevices(t, ScopeRead)
+	devices, token := testPairedDevices(t, hostauth.Read)
 	handler, err := (Server{Core: core, Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)

@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"gcode/internal/remote"
+	"gcode/internal/hostauth"
 )
 
 // pairFixture 是一个只注册了宿主的中继：配对流不查设备表，所以它不需要
@@ -283,7 +283,7 @@ func TestAnnouncedDeviceIsAcceptedWithoutTheCopiedTable(t *testing.T) {
 	token := "announced-" + "device-" + "token-for-the-relay"
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := host.SyncGrants([]remote.RelayGrant{{TokenHash: remote.TokenHash(token), Scope: remote.ScopeControl}}); err != nil {
+	if err := host.SyncGrants([]hostauth.RelayGrant{{TokenHash: hostauth.TokenHash(token), Scope: hostauth.Control}}); err != nil {
 		t.Fatalf("announce the device: %v", err)
 	}
 

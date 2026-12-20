@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"gcode/internal/hostauth"
 	"gcode/internal/hostrelay"
 	"gcode/internal/relay"
 	"gcode/internal/remote"
@@ -25,7 +26,7 @@ import (
 
 type Host struct {
 	URL      string
-	Identity remote.HostIdentity
+	Identity hostauth.Identity
 	Devices  *remote.Devices
 	Token    string
 	Relay    *relay.Server
@@ -69,7 +70,7 @@ func New(t *testing.T) *Host {
 func Register(t *testing.T, url, password string) *Host {
 	t.Helper()
 	dir := t.TempDir()
-	identity, err := remote.EnsureHostIdentity(dir)
+	identity, err := hostauth.EnsureIdentity(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +83,7 @@ func Register(t *testing.T, url, password string) *Host {
 
 func (h *Host) Address(t *testing.T, certificate tls.Certificate) string {
 	t.Helper()
-	pin, err := remote.SelfSignedFingerprint(*certificate.Leaf)
+	pin, err := hostauth.SelfSignedFingerprint(*certificate.Leaf)
 	if err != nil {
 		t.Fatal(err)
 	}

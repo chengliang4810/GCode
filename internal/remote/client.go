@@ -20,6 +20,7 @@ import (
 
 	"gcode/internal/appinfo"
 	"gcode/internal/contracts"
+	"gcode/internal/hostauth"
 	"gcode/internal/remote/wire"
 )
 
@@ -146,12 +147,12 @@ func clientOn(host, token string, dial DialFunc) *Client {
 }
 
 // Identity reads the stable, public name of the host this client reaches.
-func (c *Client) Identity(ctx context.Context) (HostIdentity, error) {
+func (c *Client) Identity(ctx context.Context) (hostauth.Identity, error) {
 	handshake, err := requestJSON[handshakeBody](ctx, c, http.MethodGet, "/v1/handshake", nil, HandshakeBudget)
 	if err != nil {
-		return HostIdentity{}, err
+		return hostauth.Identity{}, err
 	}
-	return HostIdentity{ID: handshake.HostID, Name: handshake.HostName}, nil
+	return hostauth.Identity{ID: handshake.HostID, Name: handshake.HostName}, nil
 }
 
 // CheckHealth verifies that an authenticated host can serve requests without

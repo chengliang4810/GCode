@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/hostauth"
 )
 
 // ProviderConfigurations is a read-only projection of the host's model settings.
@@ -30,7 +31,7 @@ func (s Server) providerConfigurationHandlers(mux *http.ServeMux) {
 			providers[i].Provider.APIKey = ""
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, ProviderConfigurations{Providers: providers, CanManage: Allows(requestDevice(r).Scope, ScopeAdmin)})
+		writeJSON(w, ProviderConfigurations{Providers: providers, CanManage: hostauth.Allows(requestDevice(r).Scope, hostauth.Admin)})
 	})
 }
 

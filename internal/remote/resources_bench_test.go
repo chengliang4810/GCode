@@ -8,11 +8,12 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
+	"gcode/internal/hostauth"
 )
 
 func BenchmarkAttachmentBinaryUploadBoundary(b *testing.B) {
 	core, _ := openStoredHost(b, b.TempDir())
-	devices, token := testPairedDevices(b, ScopeAdmin)
+	devices, token := testPairedDevices(b, hostauth.Admin)
 	handler, err := (Server{Core: core, Devices: devices}).Handler()
 	if err != nil {
 		b.Fatal(err)

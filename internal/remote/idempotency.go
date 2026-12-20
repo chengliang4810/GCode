@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/hostauth"
 	"gcode/internal/remote/wire"
 )
 
@@ -191,7 +192,7 @@ func (s Server) commandHandler(ledger *idempotencyLedger, receipts *receiptHub) 
 			return
 		}
 		route, known := operationRoutes[kind]
-		if !known || !Allows(requestDevice(r).Scope, route.scope) || isTerminalCommand(kind) && !s.terminalAllowed(r) {
+		if !known || !hostauth.Allows(requestDevice(r).Scope, route.scope) || isTerminalCommand(kind) && !s.terminalAllowed(r) {
 			ScopeDenied(w)
 			return
 		}

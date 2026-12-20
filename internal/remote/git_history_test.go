@@ -11,6 +11,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/gitworkspace"
 	gcodehost "gcode/internal/host"
+	"gcode/internal/hostauth"
 	"gcode/internal/storage"
 )
 
@@ -59,7 +60,7 @@ func TestRemoteGitHistoryUsesHostAndAuthentication(t *testing.T) {
 		t.Fatal(err)
 	}
 	scope := contracts.GitHistoryRequest{SessionID: state.Sessions[0].ID, ProjectID: project.ID}
-	devices, token := testPairedDevices(t, ScopeAdmin)
+	devices, token := testPairedDevices(t, hostauth.Admin)
 	handler, err := (Server{Core: host, Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)

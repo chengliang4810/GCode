@@ -22,9 +22,11 @@ import (
 
 	"golang.org/x/term"
 
+	"gcode/internal/appinfo"
 	"gcode/internal/applog"
 	"gcode/internal/contracts"
 	gcodehost "gcode/internal/host"
+	"gcode/internal/hostauth"
 	"gcode/internal/hostrelay"
 	"gcode/internal/pairinvite"
 	"gcode/internal/relay"
@@ -183,11 +185,11 @@ func run() (result error) {
 	if err != nil {
 		return err
 	}
-	identity, err := remote.EnsureHostIdentity(configDirectory)
+	identity, err := hostauth.EnsureIdentity(configDirectory)
 	if err != nil {
 		return err
 	}
-	version, commit := remote.MetaFromBuildInfo()
+	version, commit := appinfo.MetaFromBuildInfo()
 	meta := remote.HostMeta{
 		ID: identity.ID, Name: identity.Name, Version: version, Commit: commit,
 		StartedAt: time.Now(), TLS: *selfSigned || *certificate != "" || autoTLS,
@@ -326,7 +328,7 @@ func run() (result error) {
 	case selfSignedMaterial != nil:
 		// 指纹是客户端钉扎的唯一依据：必须打印出来，且不进任何自动化日志之外的地方。
 		applog.Printf(applog.Connection, "", "self-signed certificate: fingerprint sha256=%s short=%s notAfter=%s cert=%s",
-			selfSignedMaterial.Fingerprint, remote.ShortFingerprint(selfSignedMaterial.Fingerprint),
+			selfSignedMaterial.Fingerprint, hostauth.ShortFingerprint(selfSignedMaterial.Fingerprint),
 			selfSignedMaterial.NotAfter.UTC().Format(time.RFC3339), selfSignedMaterial.CertificatePath)
 		fmt.Printf("sha256=%s\n", selfSignedMaterial.Fingerprint)
 		err = server.ServeTLS(listener, selfSignedMaterial.CertificatePath, selfSignedMaterial.PrivateKeyPath)
@@ -482,7 +484,7 @@ func pairingState(open bool) string {
 // printVersion reports build facts only. A `go run` build has no VCS stamp and
 // prints (devel) instead of inventing a release number.
 func printVersion() {
-	version, commit := remote.MetaFromBuildInfo()
+	version, commit := appinfo.MetaFromBuildInfo()
 	if version == "" {
 		version = "(devel)"
 	}
