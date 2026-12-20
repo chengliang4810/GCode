@@ -113,6 +113,13 @@ func TestDesktopRemoteAccessUsesTheSelectedNetworkAddress(t *testing.T) {
 			}
 		}
 		selected = addresses[len(addresses)-1]
+		dialog, _ := tt.AccessByRole(ui.RoleDialog, "Remote access on this device")
+		button, ok := tt.Find(selected)
+		if !ok {
+			t.Fatalf("missing address button %q", selected)
+		}
+		tt.Scroll(dialog.Bounds.Center(), 0, max(0, button.Center().Y-dialog.Bounds.Center().Y))
+		tt.Frame()
 		if err := tt.Click(selected); err != nil {
 			t.Fatal(err)
 		}
