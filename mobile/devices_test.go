@@ -3,8 +3,11 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -117,11 +120,27 @@ func TestPairedDeviceQualifierDistinguishesRepeatedNames(t *testing.T) {
 }
 
 func TestMobileDevicesKeepIndependentBindingsAndRestoreSelection(t *testing.T) {
+	// x509.SetFallbackRoots affects the whole process and can be called only once.
+	if os.Getenv("GCODE_TEST_MOBILE_RELAY") != "1" {
+		executable, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		probe := exec.CommandContext(t.Context(), executable, "-test.run", "^"+t.Name()+"$", "-test.timeout=2m")
+		probe.Env = append(os.Environ(), "GCODE_TEST_MOBILE_RELAY=1", "GODEBUG="+os.Getenv("GODEBUG")+",x509usefallbackroots=1")
+		if output, err := probe.CombinedOutput(); err != nil {
+			t.Fatalf("paired devices: %v\n%s", err, output)
+		}
+		return
+	}
+
 	directory := t.TempDir()
 	previousPath := appPath
 	appPath = func(mygo.PathName) (string, error) { return directory, nil }
 	t.Cleanup(func() { appPath = previousPath })
 	certificate, _ := selfSigned(t, "127.0.0.1")
+	relayCertificate, roots := selfSigned(t, "127.0.0.1")
+	x509.SetFallbackRoots(roots)
 
 	const password = "fixture-password"
 	relayServer, err := relay.NewServer(relay.Options{Password: password})
@@ -133,7 +152,7 @@ func TestMobileDevicesKeepIndependentBindingsAndRestoreSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	endpoint := httptest.NewUnstartedServer(handler)
-	endpoint.TLS = &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12}
+	endpoint.TLS = &tls.Config{Certificates: []tls.Certificate{relayCertificate}, MinVersion: tls.VersionTLS12}
 	endpoint.StartTLS()
 	t.Cleanup(endpoint.Close)
 	t.Cleanup(relayServer.Hub().Close)
@@ -150,7 +169,7 @@ func TestMobileDevicesKeepIndependentBindingsAndRestoreSelection(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		fixture := &relayFixture{wsURL: relayURL, hostID: identity.ID, identity: identity, devices: devices, dialOptions: relayDialOptions(password)}
+		fixture := &relayFixture{wsURL: relayURL, hostID: identity.ID, identity: identity, devices: devices, dialOptions: relay.DialOptions{Timeout: 15 * time.Second, Password: password}}
 		core := openMobileHost(t)
 		prepareMobileHost(t, core)
 		var connection *relay.Conn
