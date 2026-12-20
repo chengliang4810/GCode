@@ -36,7 +36,7 @@ func TestActiveTurnSendFollowsTheSetting(t *testing.T) {
 				setSessionStatus(a, contracts.Working)
 			}
 			holdDesktopJobs(t, a)
-			if !a.send("A correction for the run") {
+			if !a.send("A correction for the run", "") {
 				t.Fatal("the send was refused")
 			}
 			if len(queuedOperations[contracts.SendMessage](a)) != 1 {
@@ -85,5 +85,49 @@ func TestComposerButtonReflectsTheActiveTurnSetting(t *testing.T) {
 	tt.Frame()
 	if _, ok := tt.Find("Queue for the next turn"); !ok {
 		t.Fatal("the queue setting must offer Queue")
+	}
+}
+
+func TestComposerSendMenuOverridesOnlyThisMessage(t *testing.T) {
+	for _, tc := range []struct {
+		preference, button, item, delivery string
+	}{
+		{contracts.DeliverySteer, "Steer the running response", "Queue for the next turn", contracts.DeliveryFollowUp},
+		{contracts.DeliveryFollowUp, "Queue for the next turn", "Steer the running response", contracts.DeliverySteer},
+	} {
+		t.Run(tc.delivery, func(t *testing.T) {
+			a := testApp(t)
+			a.selectSession(a.state.Sessions[0].ID)
+			setSessionStatus(a, contracts.Working)
+			a.state.Settings.General.ActiveTurnSendBehavior = tc.preference
+			a.syncComposerSendPreference()
+			holdDesktopJobs(t, a)
+			tt := ui.NewTester(a.View, 1320, 880)
+			tt.Frame()
+			if err := tt.Click("Message"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Type("Only this message")
+			tt.Frame()
+			if err := tt.RightClick(tc.button); err != nil {
+				t.Fatal(err)
+			}
+			tt.CloseMenu()
+			tt.Frame()
+			if len(queuedOperations[contracts.SendMessage](a)) != 0 || a.draft != "Only this message" {
+				t.Fatalf("cancel changed the draft: %q", a.draft)
+			}
+			if err := tt.RightClick(tc.button); err != nil {
+				t.Fatal(err)
+			}
+			if err := tt.ChooseMenuItem(tc.item); err != nil {
+				t.Fatalf("menu %v: %v", tt.Menu(), err)
+			}
+			tt.Frame()
+			sends := queuedOperations[contracts.SendMessage](a)
+			if len(sends) != 1 || sends[0].Text != "Only this message" || sends[0].Delivery != tc.delivery || a.state.Settings.General.ActiveTurnSendBehavior != tc.preference {
+				t.Fatalf("sent=%+v preference=%q", sends, a.state.Settings.General.ActiveTurnSendBehavior)
+			}
+		})
 	}
 }

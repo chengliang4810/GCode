@@ -65,7 +65,7 @@ func TestFailedNewSendRestoresComposer(t *testing.T) {
 	}
 	a.draft = "keep this prompt"
 	a.attachments = []contracts.Attachment{{ID: "draft-file", Name: "draft.md"}}
-	a.send(a.draft)
+	a.send(a.draft, "")
 	if a.pendingNew || a.draft != "keep this prompt" || len(a.attachments) != 1 {
 		t.Fatal("failed send lost draft or kept pending selection")
 	}

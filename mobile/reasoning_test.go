@@ -184,7 +184,7 @@ func TestComposerMissingModelPromptsBeforeSend(t *testing.T) {
 			if !ok || !send.Disabled {
 				t.Fatalf("missing model left send enabled: %+v", send)
 			}
-			a.send()
+			a.send("")
 			if got := a.composerPosition().draftSignal().Peek(); got != "保留已经输入的草稿" {
 				t.Fatalf("invalid send discarded the draft: %q", got)
 			}

@@ -421,7 +421,7 @@ func (a *App) composerView(view paneFrame, hero func() bool, frame func() compos
 				a.nativeComposerSurface(composerSurfaceProps{
 					draft: &a.draft, input: &a.composer, surface: &a.composerSurface, controls: a.centralControls(),
 					inputLabel: "Message", attachLabel: "Attach files", sendLabel: "Send message", stopLabel: "Stop response",
-					steerLabel: "Steer the running response", queueLabel: "Queue for the next turn", action: action,
+					action:  action,
 					running: running,
 					stopping: func() bool {
 						a.transcriptUpdates().Get()

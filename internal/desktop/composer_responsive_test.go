@@ -26,7 +26,7 @@ func TestComposerCompactReservesScaledLineHeight(t *testing.T) {
 						draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
 						controls: a.centralControls(), widthHint: 736,
 						inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
-						onSend: func(string) bool { return false }, onChooseAttach: func() {},
+						onSend: func(string, string) bool { return false }, onChooseAttach: func() {},
 					})
 				})
 			}, 900, 700)

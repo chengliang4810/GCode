@@ -56,7 +56,6 @@ type composerSurfaceProps struct {
 	surface                                       *ui.Rect
 	controls                                      *composerController
 	inputLabel, attachLabel, sendLabel, stopLabel string
-	steerLabel, queueLabel                        string
 	action                                        func(bool) (composerSendMode, bool)
 	running                                       func() bool
 	stopping                                      func() bool
@@ -71,7 +70,7 @@ type composerSurfaceProps struct {
 	handoff                          func() composerHandoff
 	widthHint                        float32
 	renderStaged                     func()
-	onSend                           func(string) bool
+	onSend                           func(text, delivery string) bool
 	onStop, onChooseAttach, onResume func()
 	onPaste                          func(ui.Clipboard) bool
 	onFilesDrop                      func([]string)
@@ -393,9 +392,9 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 				case composerResume:
 					label, glyph = "Continue execution", "action-play"
 				case composerSteer:
-					label = p.steerLabel
+					label = "Steer the running response"
 				case composerQueue:
-					label = p.queueLabel
+					label = "Queue for the next turn"
 				}
 				colors := composerActionInk(a, mode)
 				button := ui.ButtonBase().Key(p.keyPrefix+"send").Style(s.Position(s.Absolute), s.Right(func() float32 { return metrics.Get().inset }), s.Bottom(func() float32 { return metrics.Get().actionBottom + 2 }), s.Width(28), s.Height(28), s.Radius(14), s.Align(s.Center), s.Justify(s.Center), s.Background(colors.tint), s.TextColor(colors.ink)).Label(tr(label)).Tooltip(tr(label))
@@ -408,12 +407,19 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 						icon(glyph, 14)
 					}
 				})
-				button.Disabled(!canSend).OnClick(func() {
+				send := func(delivery string) {
 					*p.draft = promptCanonical(prompt.doc.Text())
-					if p.submit(*p.draft) {
+					if p.submit(*p.draft, delivery) {
 						a.syncPrompt(prompt, *p.draft)
 					}
-				})
+				}
+				button.Disabled(!canSend).OnClick(func() { send("") })
+				if canSend && (mode == composerSteer || mode == composerQueue) {
+					button.ContextMenu(func(menu *ui.Menu) {
+						menu.Item(tr("Steer the running response")).ID(contracts.DeliverySteer).OnClick(func() { send(contracts.DeliverySteer) })
+						menu.Item(tr("Queue for the next turn")).ID(contracts.DeliveryFollowUp).OnClick(func() { send(contracts.DeliveryFollowUp) })
+					})
+				}
 			})
 		})
 	})
@@ -494,7 +500,7 @@ func composerActionInk(a *App, mode composerSendMode) composerActionStyle {
 	return composerActionStyle{tint: a.palette.Accent, ink: a.palette.AccentOn}
 }
 
-func (p composerSurfaceProps) submit(text string) bool {
+func (p composerSurfaceProps) submit(text, delivery string) bool {
 	if p.onResume != nil && p.action != nil && !composerHasContent(text, 0) {
 		if mode, enabled := p.action(false); mode == composerResume {
 			if enabled {
@@ -503,5 +509,5 @@ func (p composerSurfaceProps) submit(text string) bool {
 			return enabled
 		}
 	}
-	return p.onSend(text)
+	return p.onSend(text, delivery)
 }

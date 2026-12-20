@@ -65,7 +65,7 @@ func TestComposerProjectHoverClearKeepsDraftAndRemovesTarget(t *testing.T) {
 		t.Fatal("session browsing restored the removed project or lost the draft")
 	}
 	holdDesktopJobs(t, a)
-	a.send(a.draft)
+	a.send(a.draft, "")
 	command := nextSendJob(t, a)
 	if command.ProjectID != "" || command.Checkout != nil {
 		t.Fatalf("project-free draft sent a stale target: project=%q request=%+v", command.ProjectID, command)

@@ -39,7 +39,7 @@ func TestSidebarSessionMenuOrderAndCopy(t *testing.T) {
 		for _, unread := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s-unread%t", language, unread), func(t *testing.T) {
 				a := footerGitTestApp(t)
-				if !a.send("Conversation on main") {
+				if !a.send("Conversation on main", "") {
 					t.Fatal("failed to start branch conversation")
 				}
 				id := a.sessionID

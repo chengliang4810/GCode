@@ -28,7 +28,7 @@ func TestComposerLongDraftPaintClipped(t *testing.T) {
 								draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
 								controls: a.centralControls(), hero: func() bool { return hero }, widthHint: width,
 								inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send",
-								onSend: func(string) bool { return false }, onChooseAttach: func() {},
+								onSend: func(string, string) bool { return false }, onChooseAttach: func() {},
 							})
 						})
 					}, float32(int(width)+60), 500)

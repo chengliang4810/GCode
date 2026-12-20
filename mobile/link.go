@@ -877,14 +877,12 @@ func (l *link) notify() {
 	}
 }
 
-// send hands one message to the host. The host runs it: the phone submits a
-// command and returns, so closing the app does not cancel the turn.
-func (l *link) activeDelivery(sessionID string) string {
+func (l *link) activeDelivery(sessionID, choice string) string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	switch activeRunStatus(l.mirror.state, sessionID) {
 	case contracts.RunStatusRunning, contracts.RunStatusStopping:
-		return l.mirror.state.Settings.General.ActiveDelivery()
+		return l.mirror.state.Settings.General.ActiveDelivery(choice)
 	}
 	return ""
 }

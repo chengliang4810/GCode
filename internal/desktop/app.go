@@ -1784,7 +1784,7 @@ func (a *App) resetPaneRatio(which int) {
 	a.refreshPanelLayout()
 }
 
-func (a *App) send(text string) bool {
+func (a *App) send(text, delivery string) bool {
 	if a.pendingNew || a.composerFooterGitBusy() || a.attachmentImports[a.attachmentScope()] > 0 || a.modelID == "" || a.sessionID == "" && a.modelNoAgents() {
 		return false
 	}
@@ -1798,7 +1798,7 @@ func (a *App) send(text string) bool {
 	cmd.RequestID = "primary:" + rand.Text()
 	busy := a.currentSession().Status == contracts.Working || a.currentSession().Status == contracts.AwaitingInput
 	if busy {
-		cmd.Delivery = a.state.Settings.General.ActiveDelivery()
+		cmd.Delivery = a.state.Settings.General.ActiveDelivery(delivery)
 	}
 	if a.pendingSends == nil {
 		a.pendingSends = make(map[string]primaryPendingSend)
@@ -1831,14 +1831,14 @@ func (a *App) send(text string) bool {
 
 func (a *App) activeTurnSendPreference() *ui.Signal[string] {
 	if a.composerSendPreference == nil {
-		a.composerSendPreference = ui.NewSignal(a.state.Settings.General.ActiveDelivery())
+		a.composerSendPreference = ui.NewSignal(a.state.Settings.General.ActiveDelivery(""))
 	}
 	return a.composerSendPreference
 }
 
 func (a *App) syncComposerSendPreference() {
 	if a.composerSendPreference != nil {
-		a.composerSendPreference.Set(a.state.Settings.General.ActiveDelivery())
+		a.composerSendPreference.Set(a.state.Settings.General.ActiveDelivery(""))
 	}
 }
 

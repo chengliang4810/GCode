@@ -14,7 +14,7 @@ func TestAnnotationSendKeepsStructuredContent(t *testing.T) {
 	a.selectSession(firstID)
 	a.attachAnnotation(contracts.Annotation{Index: 1, Title: "Example", URL: "https://example.com", Element: "button", Text: "Save"})
 	a.draft = "Change this button"
-	a.send(a.draft)
+	a.send(a.draft, "")
 	var user contracts.Message
 	for _, message := range a.state.Messages[firstID] {
 		if message.Role == "user" {
@@ -36,7 +36,7 @@ func TestFailedAnnotatedSendRetainsEditableDraft(t *testing.T) {
 	}
 	a.draft = "Change this button"
 	a.attachAnnotation(contracts.Annotation{Index: 2, URL: "https://example.com", Element: "button"})
-	a.send(a.draft)
+	a.send(a.draft, "")
 	if a.draft != "Change this button" || len(a.annotations) != 1 || strings.Contains(a.draft, "gcode-annotation:") {
 		t.Fatal("failed send lost structured annotation or exposed the protocol token")
 	}

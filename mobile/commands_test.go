@@ -106,7 +106,7 @@ func TestDraftDoesNotCreateAConversationUntilFirstSend(t *testing.T) {
 
 	const text = "Summarize the workspace"
 	a.composerPosition().draftSignal().Set(text)
-	a.send()
+	a.send("")
 	id := a.openSession
 	if a.drafting || id == "" || a.notice != "" {
 		t.Fatalf("first send left draft=%t, session=%q, notice=%q", a.drafting, id, a.notice)
@@ -193,7 +193,7 @@ func TestTranscriptOffersStopOnlyWhileTheHostRunsATurn(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleButton, a.t("Queue for the next turn")); !ok {
 		t.Fatalf("no queue action: %v", tt.Texts())
 	}
-	a.send()
+	a.send("")
 	if len(a.deviceNavigation().outbox) != 1 || a.deviceNavigation().outbox[0].send.Delivery != contracts.DeliveryFollowUp {
 		t.Fatalf("wrong pending delivery: %+v", a.deviceNavigation().outbox)
 	}
@@ -249,6 +249,52 @@ func TestSessionsScreenOffersANewConversationAtEveryShape(t *testing.T) {
 			}
 			if !a.drafting {
 				t.Fatal("choosing New conversation did not open a draft")
+			}
+		})
+	}
+}
+
+func TestMobileLongPressChoosesDeliveryOnce(t *testing.T) {
+	for _, tc := range []struct {
+		preference, button, item, delivery string
+	}{
+		{contracts.DeliverySteer, "Steer the running response", "Queue for the next turn", contracts.DeliveryFollowUp},
+		{contracts.DeliveryFollowUp, "Queue for the next turn", "Steer the running response", contracts.DeliverySteer},
+	} {
+		t.Run(tc.delivery, func(t *testing.T) {
+			a := newApp()
+			a.screen, a.openSession = screenTranscript, "one"
+			a.link.mirror.state = contracts.Snapshot{Sessions: []contracts.Session{{ID: "one", Title: "Test"}}, Runs: []contracts.Run{{ID: "run", SessionID: "one", Status: contracts.RunStatusRunning, StartedAt: time.Now()}}}
+			a.link.mirror.state.Settings.General.ActiveTurnSendBehavior = tc.preference
+			draft := a.conversationNavigation("one").draftSignal()
+			draft.Set("Only this message")
+			tt := build(t, a)
+			open := func() {
+				t.Helper()
+				button, ok := tt.AccessByRole(ui.RoleButton, a.t(tc.button))
+				if !ok {
+					t.Fatalf("send missing: %v", tt.Texts())
+				}
+				point := ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2}
+				tt.FingerDown(point)
+				tt.Advance(700 * time.Millisecond)
+				tt.FingerUp(point)
+				tt.Frame()
+				if len(a.deviceNavigation().outbox) != 0 || draft.Peek() != "Only this message" {
+					t.Fatal("long press triggered a send")
+				}
+			}
+			open()
+			tt.ClickAt(ui.Point{X: 30, Y: 210})
+			tt.Frame()
+			open()
+			if err := tt.Click(a.t(tc.item)); err != nil {
+				t.Fatalf("%v: %v", err, tt.Texts())
+			}
+			tt.Frame()
+			out := a.deviceNavigation().outbox
+			if len(out) != 1 || out[0].send.Delivery != tc.delivery || out[0].send.Text != "Only this message" || a.link.mirror.state.Settings.General.ActiveTurnSendBehavior != tc.preference {
+				t.Fatalf("pending=%+v", out)
 			}
 		})
 	}

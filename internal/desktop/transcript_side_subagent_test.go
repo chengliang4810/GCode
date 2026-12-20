@@ -81,7 +81,7 @@ func TestSubagentSideTranscriptIsReadOnlyAndPreservesMainDraft(t *testing.T) {
 	}
 	state := app.sideComposer(child.ID)
 	state.Draft = "Do not send this"
-	if app.sendSideMessage(child, state, state.Draft) || state.Pending != nil || state.Draft != "Do not send this" {
+	if app.sendSideMessage(child, state, state.Draft, "") || state.Pending != nil || state.Draft != "Do not send this" {
 		t.Fatal("direct side send bypassed read-only child protection")
 	}
 	app.dismissSideComposer(child.ID)

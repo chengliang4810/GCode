@@ -481,7 +481,7 @@ func (a *App) promptKey(p composerSurfaceProps, s *promptEditor, key ui.Key, mod
 	if key == ui.KeyEnter && ((!shift && !mod && mods == 0) || (shift && mods == ui.Shift) || (mod && modEnterAccepted(mods, runtime.GOOS))) {
 		s.raw = promptCanonical(s.doc.Text())
 		*p.draft = s.raw
-		if p.submit(s.raw) {
+		if p.submit(s.raw, "") {
 			s.blockedReason.Set("")
 			a.syncPrompt(s, *p.draft)
 		} else {

@@ -53,7 +53,7 @@ func TestMessageDraftsRestoreAndClearAfterSend(t *testing.T) {
 		t.Fatalf("restored draft = %q, with %d attachments", reopened.draft, len(reopened.attachments))
 	}
 	holdDesktopJobs(t, reopened)
-	if !reopened.send(reopened.draft) {
+	if !reopened.send(reopened.draft, "") {
 		t.Fatal("send refused")
 	}
 	command := nextSendJob(t, reopened)
@@ -73,7 +73,7 @@ func TestMessageDraftsRestoreFailedSend(t *testing.T) {
 	a.selectSession(firstID)
 	holdDesktopJobs(t, a)
 	a.draft = "待重试正文"
-	if !a.send(a.draft) {
+	if !a.send(a.draft, "") {
 		t.Fatal("send refused")
 	}
 	command := nextSendJob(t, a)

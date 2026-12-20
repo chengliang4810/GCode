@@ -35,7 +35,7 @@ func TestSendDuringAGapIsHeldAndLeavesWhenTheLinkIsBack(t *testing.T) {
 	// 在这个会话里打字再按发送。
 	position := a.composerPosition()
 	position.draftSignal().Set("Held during a gap")
-	a.send()
+	a.send("")
 	if len(a.deviceNavigation().outbox) == 0 {
 		t.Fatal("send returned before holding the message")
 	}

@@ -180,10 +180,10 @@ func TestChatSendSurvivesDesktopAndEngineRestart(t *testing.T) {
 					}
 					state := app.sideComposer(sessionID)
 					state.modelID = "restart/model"
-					if !app.sendSideMessage(session, state, text) || state.Failure != "" {
+					if !app.sendSideMessage(session, state, text, "") || state.Failure != "" {
 						t.Fatalf("side send rejected: %s", state.Failure)
 					}
-				} else if !app.send(text) || app.errorText != "" {
+				} else if !app.send(text, "") || app.errorText != "" {
 					t.Fatalf("primary send rejected: %s", app.errorText)
 				}
 			}

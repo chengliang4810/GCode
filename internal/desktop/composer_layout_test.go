@@ -88,7 +88,7 @@ func TestComposerExpandedHeightMatchesNativeUnicodeWrap(t *testing.T) {
 							draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
 							controls: a.centralControls(), widthHint: tc.width + 34,
 							inputLabel: "Composer draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
-							onSend: func(string) bool { return false }, onChooseAttach: func() {},
+							onSend: func(string, string) bool { return false }, onChooseAttach: func() {},
 						})
 					})
 				})
@@ -131,7 +131,7 @@ func TestComposerSettledNativeGeometry(t *testing.T) {
 						draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
 						controls: a.centralControls(), hero: func() bool { return tc.hero }, widthHint: tc.width,
 						inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
-						onSend: func(string) bool { return false }, onChooseAttach: func() {},
+						onSend: func(string, string) bool { return false }, onChooseAttach: func() {},
 					})
 				})
 			}, 900, 700)
@@ -177,7 +177,7 @@ func TestComposerCompactHasNoVerticalOverflow(t *testing.T) {
 							draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
 							controls: a.centralControls(), widthHint: 1200,
 							inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
-							onSend: func(string) bool { return false }, onChooseAttach: func() {},
+							onSend: func(string, string) bool { return false }, onChooseAttach: func() {},
 						})
 					})
 				}, 1320, 700)
@@ -243,7 +243,7 @@ func TestComposerPixelHeightCapSurvivesInterfaceFontSizes(t *testing.T) {
 							draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
 							controls: a.centralControls(), hero: func() bool { return hero }, widthHint: 736,
 							inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
-							onSend: func(string) bool { return false }, onChooseAttach: func() {},
+							onSend: func(string, string) bool { return false }, onChooseAttach: func() {},
 						})
 					})
 				}, 900, 700)
@@ -280,7 +280,7 @@ func TestComposerLineHeightFollowsInterfaceFontSize(t *testing.T) {
 							draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
 							controls: a.centralControls(), hero: func() bool { return hero }, widthHint: 736,
 							inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
-							onSend: func(string) bool { return false }, onChooseAttach: func() {},
+							onSend: func(string, string) bool { return false }, onChooseAttach: func() {},
 						})
 					})
 				}, 900, 700)
@@ -306,7 +306,7 @@ func TestComposerNativeCapacityUsesCompactViewport(t *testing.T) {
 				draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
 				controls: a.centralControls(), widthHint: 736,
 				inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
-				onSend: func(string) bool { return false }, onChooseAttach: func() {},
+				onSend: func(string, string) bool { return false }, onChooseAttach: func() {},
 			})
 		})
 	}, 900, 700)
@@ -358,7 +358,7 @@ func TestComposerModesKeepNativeIMEUndoAndFocus(t *testing.T) {
 				draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
 				controls: a.centralControls(), hero: hero.Get, widthHint: width.Peek(),
 				inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
-				onSend: func(string) bool { sends++; return false }, onChooseAttach: func() {},
+				onSend: func(string, string) bool { sends++; return false }, onChooseAttach: func() {},
 			})
 		})
 	}, 900, 700)
@@ -415,7 +415,7 @@ func TestComposerPreeditControlsModeWithoutCommitting(t *testing.T) {
 				draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
 				controls: a.centralControls(), widthHint: 736,
 				inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
-				onSend: func(string) bool { sends++; return false }, onChooseAttach: func() {},
+				onSend: func(string, string) bool { sends++; return false }, onChooseAttach: func() {},
 			})
 		})
 	}, 900, 700)

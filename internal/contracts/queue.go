@@ -5,7 +5,10 @@ const (
 	DeliverySteer    = "steer"
 )
 
-func (g GeneralSettings) ActiveDelivery() string {
+func (g GeneralSettings) ActiveDelivery(choice string) string {
+	if choice == DeliverySteer || choice == DeliveryFollowUp {
+		return choice
+	}
 	if g.ActiveTurnSendBehavior == DeliveryFollowUp {
 		return DeliveryFollowUp
 	}

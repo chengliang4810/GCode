@@ -25,7 +25,7 @@ func promptTester(t *testing.T, a *App, width float32, sends, stops *int) *ui.Te
 				draft: &a.draft, input: &a.composer, surface: &a.composerSurface, controls: a.centralControls(),
 				inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
 				hero: func() bool { return true }, widthHint: width, action: func(bool) (composerSendMode, bool) { return composerSend, true },
-				onSend: func(string) bool { *sends++; return false }, onStop: func() { *stops++ }, onChooseAttach: func() {},
+				onSend: func(string, string) bool { *sends++; return false }, onStop: func() { *stops++ }, onChooseAttach: func() {},
 			})
 		})
 	}, float32(int(width)+40), 700)
@@ -359,7 +359,7 @@ func TestComposerPromptPickerAboveAndCoversGoalTodos(t *testing.T) {
 							draft: draft, input: input, surface: surface, controls: controller,
 							inputLabel: "Overlay draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
 							hero: func() bool { return test.hero }, widthHint: test.width,
-							onSend: func(string) bool { return false }, onChooseAttach: func() {},
+							onSend: func(string, string) bool { return false }, onChooseAttach: func() {},
 						})
 					})
 					ui.Column().Style(style.Position(style.Absolute), style.Top(max(20, test.top-220)), style.Left(20), style.Width(test.width)).Children(func() {

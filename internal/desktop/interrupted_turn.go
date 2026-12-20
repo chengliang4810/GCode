@@ -108,7 +108,7 @@ func (a *App) userMessageEditor(m contracts.Message) {
 					a.attachmentChipWithRemove(item, remove)
 				})
 			},
-			onSend: func(text string) bool {
+			onSend: func(text, _ string) bool {
 				if s.requestID != "" || staged.Importing > 0 || !a.canEditUserMessage(m) || !composerHasContent(text, len(staged.Attachments)+s.annotations) {
 					return false
 				}

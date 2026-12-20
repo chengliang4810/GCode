@@ -95,7 +95,7 @@ func (a *App) sideCommandFinished(operation contracts.Operation, err error) bool
 	return true
 }
 
-func (a *App) sendSideMessage(session contracts.Session, state *sideComposerState, text string) bool {
+func (a *App) sendSideMessage(session contracts.Session, state *sideComposerState, text, choice string) bool {
 	if session.ManagedExecution() {
 		state.setFailure(a.t("This conversation is read-only."))
 		return false
@@ -107,7 +107,7 @@ func (a *App) sendSideMessage(session contracts.Session, state *sideComposerStat
 	busy := sideSessionBusy(session)
 	delivery := ""
 	if busy {
-		delivery = a.state.Settings.General.ActiveDelivery()
+		delivery = a.state.Settings.General.ActiveDelivery(choice)
 	}
 	state.Pending = &sidePendingSend{RequestID: id, Draft: text, Attachments: append([]contracts.Attachment(nil), state.Attachments...), Queued: busy}
 	state.Failure = ""
@@ -267,7 +267,7 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 					draft:     &state.Draft, input: &state.Input, surface: &state.Surface, controls: controls,
 					inputLabel: tr("Message to ") + session.Title, attachLabel: tr("Attach files to ") + session.Title,
 					sendLabel: tr("Send message to ") + session.Title, stopLabel: tr("Stop response in ") + session.Title,
-					steerLabel: "Steer the running response", queueLabel: "Queue for the next turn", action: action,
+					action:    action,
 					running:   running,
 					widthHint: max(0, ui.Untrack(outerWidth)-32),
 					autofocus: true, focusPending: &state.FocusPending,
@@ -295,9 +295,9 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 							})
 						})
 					},
-					onResume: func() { a.resumeTurn(session.ID) }, onSend: func(text string) bool {
+					onResume: func() { a.resumeTurn(session.ID) }, onSend: func(text, delivery string) bool {
 						current := currentSession()
-						return current.ID != "" && a.sendSideMessage(current, state, text)
+						return current.ID != "" && a.sendSideMessage(current, state, text, delivery)
 					}, onStop: func() { a.stopSideMessage(session.ID) },
 					onChooseAttach: func() { a.sideAttachmentWork(session.ID, state, contracts.AttachmentImportRequest{}, true) },
 					onPaste:        func(services ui.Clipboard) bool { return a.pasteSideAttachments(session.ID, state, services) },

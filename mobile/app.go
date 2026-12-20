@@ -483,7 +483,7 @@ func (a *app) stopRun() {
 
 // send submits the composer's text to the host. The phone stays usable while the
 // host runs the turn; the reply arrives as frames.
-func (a *app) send() {
+func (a *app) send(delivery string) {
 	if a.currentComposerMetadata().missingModel {
 		return
 	}
@@ -508,7 +508,7 @@ func (a *app) send() {
 	}
 	request := contracts.SendMessage{
 		SessionID: session.ID, RequestID: "mobile:" + rand.Text(), ProjectID: session.ProjectID,
-		Text: text, Delivery: l.activeDelivery(session.ID), Attachments: attachments,
+		Text: text, Delivery: l.activeDelivery(session.ID, delivery), Attachments: attachments,
 	}
 	view.draftSignal().Set("")
 	view.attachments = nil

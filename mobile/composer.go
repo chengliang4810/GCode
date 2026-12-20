@@ -125,7 +125,7 @@ func (a *app) conversationComposer(k tokens, position *conversationNavigation, s
 						a.hostRevision.Get()
 						state := action{disabled: locked() || position.pickingAttachments || position.sendingAttachments || a.currentComposerMetadata().missingModel}
 						if !a.drafting {
-							state.delivery = a.link.activeDelivery(a.openSession)
+							state.delivery = a.link.activeDelivery(a.openSession, "")
 						}
 						return state
 					}, func(state action) {
@@ -136,7 +136,14 @@ func (a *app) conversationComposer(k tokens, position *conversationNavigation, s
 						case contracts.DeliveryFollowUp:
 							label = "Queue for the next turn"
 						}
-						composerAction(k, a.t(label), "arrow-up", composerActionOptions{circle: true, disabled: state.disabled, action: a.send})
+						button := composerAction(k, a.t(label), "arrow-up", composerActionOptions{circle: true, disabled: state.disabled, action: func() { a.send("") }})
+						if state.delivery != "" && !state.disabled {
+							button.PopoverMenu(func(menu *ui.Menu) {
+								menu.ItemStyle(s.MinHeight(k.TapTarget))
+								menu.Item(a.t("Steer the running response")).ID(contracts.DeliverySteer).OnClick(func() { a.send(contracts.DeliverySteer) })
+								menu.Item(a.t("Queue for the next turn")).ID(contracts.DeliveryFollowUp).OnClick(func() { a.send(contracts.DeliveryFollowUp) })
+							})
+						}
 					})
 				}, func() {
 					ui.DynamicOn(composerState, func(changes) {

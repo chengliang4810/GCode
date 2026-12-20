@@ -30,7 +30,7 @@ func TestDeletedSelectedSessionReturnsToCanvasAndCanSend(t *testing.T) {
 	if _, ok := tt.Find("Context usage"); ok {
 		t.Fatal("deleted session context leaked onto the canvas")
 	}
-	if !a.send("A new conversation after deletion") || a.sessionID == "" || a.sessionID == firstID || a.errorText != "" {
+	if !a.send("A new conversation after deletion", "") || a.sessionID == "" || a.sessionID == firstID || a.errorText != "" {
 		t.Fatalf("new canvas send targeted deleted session: id=%q error=%q", a.sessionID, a.errorText)
 	}
 }
@@ -239,7 +239,7 @@ func TestPendingCreationDoesNotAdoptSideChatOrNavigate(t *testing.T) {
 func queueCanvasSend(t *testing.T, a *App) contracts.SendMessage {
 	t.Helper()
 	a.jobs = make(chan appJob, 128)
-	ok := a.send("R11 queued new conversation")
+	ok := a.send("R11 queued new conversation", "")
 	defer func() { a.jobs = nil }()
 	if !ok {
 		t.Fatal("canvas send was rejected")
@@ -294,7 +294,7 @@ func TestCreatedSessionAckSurvivesCoalescingAndNavigation(t *testing.T) {
 					t.Fatal("creation stole the current selection")
 				}
 				a.OpenRoute("chat")
-				if !a.send("R11 can send after navigation during creation") {
+				if !a.send("R11 can send after navigation during creation", "") {
 					t.Fatal("completed creation kept the canvas blocked")
 				}
 			})

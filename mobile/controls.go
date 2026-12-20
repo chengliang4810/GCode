@@ -119,7 +119,7 @@ type composerActionOptions struct {
 	action           func()
 }
 
-func composerAction(k tokens, label, glyph string, options composerActionOptions) {
+func composerAction(k tokens, label, glyph string, options composerActionOptions) ui.Element {
 	button := ui.ButtonBase().Style(s.Width(k.TapTarget), s.Height(k.TapTarget), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).KeepFocus().Group().
 		Label(label).Disabled(options.disabled)
 	button.Children(func() {
@@ -140,7 +140,7 @@ func composerAction(k tokens, label, glyph string, options composerActionOptions
 			ui.Icon(icon(glyph)).Style(s.Width(size), s.Height(size), s.TextColor(k.AccentOn))
 		})
 	})
-	button.OnClick(options.action)
+	return button.OnClick(options.action)
 }
 
 // composerFooterAction shares the touch feedback and geometry of composer

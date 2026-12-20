@@ -621,7 +621,7 @@ func TestComposerFooterCachedSelectionWaitsForRefreshBeforeSwitching(t *testing.
 				t.Fatal("cached selection raced the queued refresh")
 			}
 			a.draft = "Keep pending branch draft"
-			if a.send(a.draft) || a.draft != "Keep pending branch draft" {
+			if a.send(a.draft, "") || a.draft != "Keep pending branch draft" {
 				t.Fatal("send ran on the old branch before pending selection completed")
 			}
 			scope := a.footerGit.Scope
