@@ -2,12 +2,10 @@ package desktop
 
 import (
 	"context"
-
 	"strings"
 	"testing"
 
 	"gcode/internal/design"
-
 	"github.com/egoist/mygo/ui"
 )
 
@@ -85,15 +83,29 @@ func TestSettingsAppearanceSupportsAllOriginalPalettes(t *testing.T) {
 	}
 }
 
+func revealSetting(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	viewport, ok := tt.Find("Settings page viewport")
+	if !ok {
+		t.Fatal("settings page is missing")
+	}
+	for range 5 {
+		if row, ok := tt.Find(label); ok && row.H > 0 && row.Y+row.H < viewport.Y+viewport.H-.5 {
+			return
+		}
+		tt.Scroll(ui.Point{X: viewport.X + viewport.W/2, Y: viewport.Y + viewport.H/2}, 0, viewport.H/2)
+		tt.Frame()
+	}
+	t.Fatalf("cannot scroll %q into view", label)
+}
+
 func TestSettingsTogglePersistsThroughBackend(t *testing.T) {
 	app, backend := settingsTestApp(t)
 	app.section = "General"
 	app.palette = design.Palette("gcode-dark", true)
 	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.settingsView() }, 900, 600)
 	before := app.state.Settings.General.CompactMode
-	tt.Frame()
-	tt.Scroll(ui.Point{X: 700, Y: 400}, 0, 240)
-	tt.Frame()
+	revealSetting(t, tt, "Toggle Compact mode")
 	if err := tt.Click("Toggle Compact mode"); err != nil {
 		t.Fatal(err)
 	}
@@ -120,6 +132,7 @@ func TestSettingsAutoExpandToolGroupsPersists(t *testing.T) {
 		t.Fatal("tool groups should default to collapsed")
 	}
 	for _, want := range []bool{true, false} {
+		revealSetting(t, tt, "Toggle Auto-expand tool groups")
 		if err := tt.Click("Toggle Auto-expand tool groups"); err != nil {
 			t.Fatal(err)
 		}
