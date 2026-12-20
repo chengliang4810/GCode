@@ -24,9 +24,7 @@ type Encoder struct {
 func (e *Encoder) Encode(event contracts.Event) (Frame, error) {
 	frame := Frame{Event: event}
 	if snapshot := event.Snapshot; snapshot != nil {
-		if !event.FilesUnchanged {
-			e.files = snapshot.Files
-		}
+		e.files = snapshot.Files
 		e.projects, e.refs, e.settings = snapshot.Projects, snapshot.RepoRefs, snapshot.Settings
 		e.metrics = snapshot.Metrics
 		e.ready = true

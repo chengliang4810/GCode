@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
+	"gcode/internal/remote/wire"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -431,7 +432,7 @@ func TestCreationDeletedBeforeCompletionSettlesWithoutResurrection(t *testing.T)
 	}
 }
 
-func TestSnapshotEventRestoresExplicitlyOmittedImmutableCollections(t *testing.T) {
+func TestAppRetainsFilesUntilExplicitReplacement(t *testing.T) {
 	for _, remote := range []bool{false, true} {
 		t.Run(map[bool]string{false: "native", true: "remote-wire"}[remote], func(t *testing.T) {
 			a := testApp(t)
@@ -439,22 +440,26 @@ func TestSnapshotEventRestoresExplicitlyOmittedImmutableCollections(t *testing.T
 			next := a.state
 			next.Revision++
 			next.Files = nil
-			event := contracts.Event{Kind: contracts.EventSnapshot, Snapshot: &next, FilesUnchanged: true}
+			event := contracts.Event{Kind: contracts.EventSessionUpdated, Revision: next.Revision, Update: contracts.SelectSections(next, []contracts.Domain{contracts.DomainSessions}, nil)}
 			if remote {
-				data, err := json.Marshal(event)
+				var encoder wire.Encoder
+				frame, err := encoder.Encode(event)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err = json.Unmarshal(data, &event); err != nil {
+				data, err := json.Marshal(frame)
+				if err != nil {
 					t.Fatal(err)
 				}
+				var decoded wire.Frame
+				if err = json.Unmarshal(data, &decoded); err != nil {
+					t.Fatal(err)
+				}
+				event = decoded.Native()
 			}
 			a.applyEvent(event)
 			if !slices.Equal(a.state.Files, files) {
 				t.Fatal("omitted collections erased resident history")
-			}
-			if event.Snapshot.Files != nil {
-				t.Fatal("consumer mutated shared event snapshot")
 			}
 			next = a.state
 			next.Revision++

@@ -47,28 +47,25 @@ func TestMirrorSnapshotReplacesState(t *testing.T) {
 	}
 }
 
-func TestMirrorPartialSnapshotKeepsDeclaredUnchangedCollections(t *testing.T) {
+func TestMirrorSessionUpdateKeepsFilesAndMessages(t *testing.T) {
 	m := newMirror()
 	m.state = contracts.Snapshot{
 		Files:    []contracts.File{{Path: "kept.go"}},
 		Sessions: []contracts.Session{{ID: "s1"}}, Messages: map[string][]contracts.Message{"s1": {reply("m1", "s1", "hello")}},
 	}
-	partial := contracts.Snapshot{Sessions: []contracts.Session{{ID: "s1"}}}
+	partial := contracts.Snapshot{Revision: 1, Sessions: []contracts.Session{{ID: "s1"}}}
 	_, err := m.apply(contracts.Event{
-		Kind:              "snapshot",
-		Snapshot:          &partial,
-		FilesUnchanged:    true,
-		MessagesUnchanged: true,
+		Kind: contracts.EventSessionUpdated, Revision: 1, Update: contracts.SelectSections(partial, []contracts.Domain{contracts.DomainSessions}, nil),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// The host said these did not change. Folding must keep them, not clear them.
 	if len(m.state.Files) != 1 || m.state.Files[0].Path != "kept.go" {
-		t.Fatalf("files were cleared by a partial snapshot: %+v", m.state.Files)
+		t.Fatalf("files were cleared by a session update: %+v", m.state.Files)
 	}
 	if messages := m.state.Messages["s1"]; len(messages) != 1 || messages[0].ID != "m1" {
-		t.Fatalf("messages were cleared by a partial snapshot: %+v", m.state.Messages)
+		t.Fatalf("messages were cleared by a session update: %+v", m.state.Messages)
 	}
 }
 

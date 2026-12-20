@@ -346,7 +346,8 @@ func (e *Host) publishLocked(event contracts.Event) {
 	e.state.Revision++
 
 	event.EventID = contracts.NewID("event")
-	e.events.Publish(event, &e.state, changedDomains(event.Kind), e.snapshotProjectionLocked, e.projectSectionsLocked)
+	event.Revision = e.state.Revision
+	e.events.Publish(event, changedDomains(event.Kind), e.snapshotLocked, e.projectSectionsLocked)
 }
 
 func (e *Host) projectPath(projectID string) string {

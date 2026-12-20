@@ -12,7 +12,7 @@ func TestReplayIsBoundedAndRespectsScope(t *testing.T) {
 	state := contracts.Snapshot{}
 	for range historyLimit + 2 {
 		state.Revision++
-		f.Publish(contracts.Event{Kind: "message.delta", SessionID: "one", Text: "one only"}, &state, nil, nil, nil)
+		f.Publish(contracts.Event{Kind: contracts.EventMessageDelta, Revision: state.Revision, SessionID: "one", Text: "one only"}, nil, nil, nil)
 	}
 	after := uint64(2)
 	hidden := f.Subscribe(state, []string{"two"}, &after)
@@ -33,7 +33,7 @@ func TestReplayIsBoundedAndRespectsScope(t *testing.T) {
 		t.Fatal("replayed expired history")
 	}
 	f.Remove(hidden)
-	f.Publish(contracts.Event{Kind: "message.delta", SessionID: "one", Text: strings.Repeat("x", eventLimit+1)}, &state, nil, nil, nil)
+	f.Publish(contracts.Event{Kind: contracts.EventMessageDelta, Revision: state.Revision, SessionID: "one", Text: strings.Repeat("x", eventLimit+1)}, nil, nil, nil)
 	if len(f.records) != 0 || f.floor != f.Sequence() {
 		t.Fatal("oversized payload retained")
 	}

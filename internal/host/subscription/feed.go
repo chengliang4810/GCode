@@ -63,7 +63,6 @@ func ownedEvent(event contracts.Event) contracts.Event {
 type listener struct {
 	events chan contracts.Event
 	ids    []string
-	seen   uint64
 }
 
 // Feed follows the host's commit order. Registration, publication and removal
@@ -71,8 +70,6 @@ type listener struct {
 type Feed struct {
 	journal
 	listeners map[<-chan contracts.Event]*listener
-	current   uint64
-	files     []contracts.File
 }
 
 func (f *Feed) Sequence() uint64 { return f.sequence }
@@ -81,8 +78,7 @@ func (f *Feed) Subscribe(initial contracts.Snapshot, ids []string, after *uint64
 	if f.listeners == nil {
 		f.listeners = make(map[<-chan contracts.Event]*listener)
 	}
-	f.refresh(&initial)
-	l := &listener{events: make(chan contracts.Event, 2*historyLimit), ids: slices.Clone(ids), seen: f.current}
+	l := &listener{events: make(chan contracts.Event, 2*historyLimit), ids: slices.Clone(ids)}
 	f.listeners[l.events] = l
 	if after != nil {
 		f.replay(*after, l)
@@ -98,9 +94,6 @@ func (f *Feed) Remove(ch <-chan contracts.Event) {
 	}
 	delete(f.listeners, ch)
 	close(l.events)
-	if len(f.listeners) == 0 {
-		f.files = nil
-	}
 }
 
 func snapshotEvent(snapshot contracts.Snapshot, ids []string, sequence uint64) contracts.Event {
@@ -108,42 +101,20 @@ func snapshotEvent(snapshot contracts.Snapshot, ids []string, sequence uint64) c
 		Snapshot: &snapshot, MessagesUnchanged: len(ids) == 0}
 }
 
-func (f *Feed) refresh(state *contracts.Snapshot) {
-	if !slices.Equal(f.files, state.Files) {
-		f.files = slices.Clone(state.Files)
-		f.current++
-	}
-}
-
 type Snapshot func(...string) contracts.Snapshot
 type Update func([]contracts.Domain, []string) *contracts.Sections
 
-func (f *Feed) Publish(event contracts.Event, state *contracts.Snapshot, domains []contracts.Domain, snapshot Snapshot, update Update) {
+func (f *Feed) Publish(event contracts.Event, domains []contracts.Domain, snapshot Snapshot, update Update) {
 	f.sequence++
 	event.Sequence = f.sequence
-	event.Revision = state.Revision
 	f.add(event)
 	if len(f.listeners) == 0 {
 		return
 	}
 	metadata := event.Message == nil && event.Kind != contracts.EventMessageDelta
-	full := metadata && domains == nil
-	files := full || slices.Contains(domains, contracts.DomainFiles)
-	if files {
-		f.refresh(state)
-	}
 	for _, l := range f.listeners {
 		owned := ownedEvent(event)
 		switch {
-		case full:
-			value := snapshot(l.ids...)
-			owned.FilesUnchanged = l.seen == f.current
-			owned.MessagesUnchanged = len(l.ids) == 0
-			if owned.FilesUnchanged {
-				value.Files = nil
-			}
-			copied := contracts.CloneSnapshot(value)
-			owned.Snapshot = &copied
 		case metadata:
 			owned.Update = update(domains, l.ids)
 		case !slices.Contains(l.ids, event.SessionID):
@@ -157,20 +128,14 @@ func (f *Feed) Publish(event contracts.Event, state *contracts.Snapshot, domains
 		}
 		select {
 		case l.events <- owned:
-			if files {
-				l.seen = f.current
-			}
 		default:
-			f.refresh(state)
 			for len(l.events) > 0 {
 				select {
 				case <-l.events:
 				default:
 				}
 			}
-			value := contracts.CloneSnapshot(snapshot(l.ids...))
-			l.events <- snapshotEvent(value, l.ids, f.sequence)
-			l.seen = f.current
+			l.events <- snapshotEvent(snapshot(l.ids...), l.ids, f.sequence)
 		}
 	}
 }

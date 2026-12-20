@@ -488,14 +488,7 @@ type Event struct {
 	RequestID  string      `json:"requestId,omitempty"`
 	Text       string      `json:"text,omitempty"`
 	Snapshot   *Snapshot   `json:"snapshot,omitempty"`
-	// FilesUnchanged makes this event's snapshot a partial projection: retain
-	// the subscriber's existing Files. Initial/recovery snapshots are complete.
-	FilesUnchanged bool `json:"filesUnchanged,omitempty"`
-	// MessagesUnchanged 声明这一帧不携带任何会话正文：订阅没有会话 scope 时，
-	// 快照里的 Messages 必然为空，而"空"在折叠语义里等于"所有会话都没有消息"。
-	// 有 scope 的订阅者收到的正文只覆盖 scope 内的会话，两个订阅者的同一个空 map
-	// 含义不同，所以由宿主说清楚哪一种是"没带"，客户端据此保留已持有的正文
-	// （docs/contracts.md，帧折叠）。
+	// 未订阅会话正文时，客户端按保留的会话清理正文缓存。
 	MessagesUnchanged bool `json:"messagesUnchanged,omitempty"`
 	// CommandID 与 OK 只服务于 command.applied 送达回执帧（协议 §4.3）：回执回答
 	// "客户端提交的那条命令有结果了"，它不描述任何状态，所以这类帧既没有 Patch

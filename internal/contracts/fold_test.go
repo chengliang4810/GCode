@@ -32,49 +32,21 @@ func TestFoldEventFullSnapshotReplacesEverything(t *testing.T) {
 }
 
 // 部分投影：宿主声明没变的集合沿用订阅者手里的值，不能读成“清空”。
-func TestFoldEventPartialSnapshotRetainsDeclaredCollections(t *testing.T) {
+func TestFoldEventSectionsReplaceOnlyNamedCollections(t *testing.T) {
 	held := foldFixture()
-	next, changed, err := FoldEvent(held, Event{
-		FilesUnchanged: true,
-		Snapshot:       &Snapshot{Revision: 11, Sessions: []Session{{ID: "s2"}}},
-	})
+	update := SelectSections(Snapshot{Revision: 11, Automations: []Automation{{ID: "new"}}}, []Domain{DomainSessions, DomainAutomations}, nil)
+	next, changed, err := FoldEvent(held, Event{Update: update})
 	if err != nil || !changed {
-		t.Fatalf("fold = %v, %v", changed, err)
+		t.Fatalf("fold=%v err=%v", changed, err)
 	}
 	if len(next.Files) != 1 || next.Files[0].ID != "f1" {
 		t.Fatalf("files were cleared: %+v", next.Files)
 	}
-
-	if len(next.Sessions) != 1 || next.Sessions[0].ID != "s2" {
-		t.Fatalf("the named section was not replaced: %+v", next.Sessions)
+	if len(next.Automations) != 1 || next.Automations[0].ID != "new" || len(next.Sessions) > 0 {
+		t.Fatalf("named collections were not replaced: %+v", next)
 	}
 }
 
-// 逐集合独立：只声明文件的帧只能保留文件，其余集合仍按帧里的值走。
-func TestFoldEventPartialSnapshotIsPerCollection(t *testing.T) {
-	held := foldFixture()
-	next, _, err := FoldEvent(held, Event{
-		FilesUnchanged: true,
-		Snapshot: &Snapshot{
-			Revision:    11,
-			Automations: []Automation{{ID: "ar2"}},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(next.Files) != 1 || next.Files[0].ID != "f1" {
-		t.Fatalf("files were cleared: %+v", next.Files)
-	}
-	if len(next.Automations) != 1 || next.Automations[0].ID != "ar2" {
-		t.Fatalf("automation definitions were not replaced: %+v", next.Automations)
-	}
-	if next.Sessions != nil {
-		t.Fatalf("an undeclared collection survived: %+v", next.Sessions)
-	}
-}
-
-// 补丁在副本上合并，成功才前进 revision。
 func TestFoldEventIgnoresFramesWithoutState(t *testing.T) {
 	held := foldFixture()
 	next, changed, err := FoldEvent(held, Event{Kind: "message.delta", Text: "hi"})

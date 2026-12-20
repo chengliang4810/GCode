@@ -97,7 +97,7 @@ func TestClientMirrorRejectsOldListenerAfterSameRevisionRestart(t *testing.T) {
 	_, err := fetch(func() {
 		stream := &clientEventStream{start: "old", epoch: "new"}
 		next := contracts.Snapshot{Revision: 4, Sessions: []contracts.Session{{ID: "new-session"}}}
-		if err := client.adoptFrame(stream, contracts.Event{Snapshot: &next, FilesUnchanged: true}); err != nil {
+		if err := client.adoptFrame(stream, contracts.Event{Snapshot: &next}); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -150,7 +150,7 @@ func TestClientMirrorHandlesInFlightSnapshot(t *testing.T) {
 
 // 宿主会按订阅者省略没变的集合；镜像必须与桌面应用器同一条折叠规则，
 // 否则远程客户端会把“没变”读成“清空”。
-func TestClientMirrorRetainsCollectionsMarkedUnchanged(t *testing.T) {
+func TestClientMirrorSessionUpdateRetainsFiles(t *testing.T) {
 	var client Client
 	full := contracts.Snapshot{
 		Revision: 1,
@@ -162,15 +162,14 @@ func TestClientMirrorRetainsCollectionsMarkedUnchanged(t *testing.T) {
 	}
 	partial := contracts.Snapshot{Revision: 2, Sessions: []contracts.Session{{ID: "s1", Title: "Renamed"}}}
 	err := client.adoptFrame(&clientEventStream{}, contracts.Event{
-		FilesUnchanged: true,
-		Snapshot:       &partial,
+		Update: contracts.SelectSections(partial, []contracts.Domain{contracts.DomainSessions}, nil),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	state := client.LocalSnapshot()
 	if state.Revision != 2 || len(state.Sessions) != 1 || state.Sessions[0].Title != "Renamed" {
-		t.Fatalf("partial snapshot did not land: %+v", state)
+		t.Fatalf("session update did not land: %+v", state)
 	}
 	if len(state.Files) != 1 || state.Files[0].ID != "f1" {
 		t.Fatalf("files were read as cleared: %+v", state.Files)
