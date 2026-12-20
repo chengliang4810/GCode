@@ -34,32 +34,36 @@ func (a *App) sessionActivityRow(key, id, title, status string, duration func() 
 	})
 }
 
-func liveDuration(active bool, format func() string) func() string {
-	if !active {
-		value := format()
-		return func() string { return value }
-	}
-	c := ui.Current()
-	display := ui.NewSignal(format())
+func everySecond(c *ui.Context, update func(time.Time)) {
 	var cancel func()
 	var tick func()
 	tick = func() {
-		display.Set(format())
+		update(c.Now())
 		cancel = c.After(time.Second, tick)
 	}
 	cancel = c.After(time.Second, tick)
 	ui.OnCleanup(func() { cancel() })
+}
+
+func liveDuration(active bool, format func(time.Time) string) func() string {
+	c := ui.Current()
+	value := format(c.Now())
+	if !active {
+		return func() string { return value }
+	}
+	display := ui.NewSignal(value)
+	everySecond(c, func(now time.Time) { display.Set(format(now)) })
 	return display.Get
 }
 
 func (a *App) sessionActivityDuration(start, finish time.Time) func() string {
-	return liveDuration(!start.IsZero() && finish.IsZero(), func() string {
+	return liveDuration(!start.IsZero() && finish.IsZero(), func(now time.Time) string {
 		if start.IsZero() {
 			return metricDuration(0, false)
 		}
 		end := finish
 		if end.IsZero() {
-			end = a.metricsNow()
+			end = now
 		}
 		return i18n.Duration(a.state.Settings.General.Language, max(end.Sub(start), 0).Milliseconds())
 	})

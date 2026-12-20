@@ -69,7 +69,8 @@ func TestSessionInfoOnlyAggregatesAgents(t *testing.T) {
 					contracts.Session{ID: "unrelated-agent", Title: "Unrelated agent", ParentSessionID: secondID, SubagentType: "Explore"},
 					contracts.Session{ID: "side-agent", Title: "Side chat agent", ParentSessionID: "ordinary-side", SubagentType: "Explore"},
 				)
-				start := a.now().Add(-12900 * time.Millisecond)
+				now := time.Now()
+				start := now.Add(-12500 * time.Millisecond)
 				finish := start.Add(8900 * time.Millisecond)
 				a.state.Runs = append(a.state.Runs,
 					contracts.Run{ID: "active-run", SessionID: "active-agent", Status: "running", StartedAt: start},
@@ -101,7 +102,7 @@ func TestSessionInfoOnlyAggregatesAgents(t *testing.T) {
 				if a.workspace.ActiveKind() != "session-agents" || tt.HasText("Finished agent") {
 					t.Fatal("expected a separate agent directory tab without an inline list")
 				}
-				directory := ui.NewTester(a.workspace.View, float32(int(width)), 900)
+				directory := ui.NewTesterWith(a.workspace.View, float32(int(width)), 900, ui.TesterOptions{Now: now})
 				directory.Frame()
 				for _, label := range []string{"Active agent", "Finished agent", "Ended agent", "Nested finished agent"} {
 					if _, ok := directory.Find(label); !ok {
@@ -118,9 +119,7 @@ func TestSessionInfoOnlyAggregatesAgents(t *testing.T) {
 						t.Fatalf("missing agent metadata %q", text)
 					}
 				}
-				now := a.now()
-				a.now = func() time.Time { return now.Add(3 * time.Second) }
-				directory.Advance(time.Second)
+				directory.Advance(3 * time.Second)
 				if !directory.HasText("15s") || !directory.HasText("8s") {
 					t.Fatal("running time did not update or completed time changed")
 				}
@@ -211,7 +210,8 @@ func TestSessionAgentStatus(t *testing.T) {
 
 func TestSessionAgentDurationUsesOwnRuns(t *testing.T) {
 	a := testApp(t)
-	start := a.now().Add(-time.Minute)
+	now := time.Now()
+	start := now.Add(-time.Minute)
 	firstEnd := start.Add(10 * time.Second)
 	a.state.Runs = []contracts.Run{
 		{ID: "first", SessionID: "agent", StartedAt: start, FinishedAt: &firstEnd, Status: "completed"},
@@ -221,16 +221,16 @@ func TestSessionAgentDurationUsesOwnRuns(t *testing.T) {
 	a.state.Sessions = []contracts.Session{{ID: "agent"}, {ID: "nested-agent", ParentSessionID: "agent", SubagentType: "worker"}, {ID: "instant-agent"}}
 	a.state.Messages = map[string][]contracts.Message{"agent": nil, "nested-agent": nil, "instant-agent": nil}
 	accounting.Refresh(&a.state, []string{"agent", "nested-agent"})
-	if elapsed, known := a.sessionAgentDuration("agent"); !known || elapsed != 20*time.Second {
+	if elapsed, known := a.metricsFor("agent", "").Elapsed(now); !known || elapsed != 20*time.Second {
 		t.Fatalf("duration includes idle gaps or another agent: %v, %v", elapsed, known)
 	}
 
-	if elapsed, known := a.sessionAgentDuration("missing"); known || elapsed != 0 {
+	if elapsed, known := a.metricsFor("missing", "").Elapsed(now); known || elapsed != 0 {
 		t.Fatalf("missing records reported a duration: %v, %v", elapsed, known)
 	}
 	a.state.Runs = append(a.state.Runs, contracts.Run{ID: "instant", SessionID: "instant-agent", StartedAt: start, FinishedAt: &start, Status: "completed"})
 	accounting.Refresh(&a.state, []string{"instant-agent"})
-	if elapsed, known := a.sessionAgentDuration("instant-agent"); !known || elapsed != 0 {
+	if elapsed, known := a.metricsFor("instant-agent", "").Elapsed(now); !known || elapsed != 0 {
 		t.Fatalf("zero-duration execution treated as unknown: %v, %v", elapsed, known)
 	}
 }

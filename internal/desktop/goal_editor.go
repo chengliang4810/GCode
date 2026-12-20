@@ -3,6 +3,7 @@ package desktop
 import (
 	"strconv"
 	"strings"
+	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/designsystem"
@@ -129,8 +130,8 @@ func (a *App) goalEditorView(sessionID string) {
 				icon(goalGlyph(goal.Status), 13)
 				ui.Text(a.t(goalStatusLabel(goal)))
 				ui.Text(a.goalUsageText(goal)).Key("goal-editor-usage:" + sessionID).Style(s.FontFeatures("tnum"))
-				ui.Text(liveDuration(goal.Running(), func() string {
-					return i18n.Duration(a.state.Settings.General.Language, goalElapsed(goal, a.now()))
+				ui.Text(liveDuration(goal.Running(), func(now time.Time) string {
+					return i18n.Duration(a.state.Settings.General.Language, goalElapsed(goal, now))
 				})).Key("goal-editor-duration:" + sessionID).Style(s.FontFeatures("tnum"))
 			})
 			if goal.Reason != "" && goal.Reason != "Token budget reached." && goal.Reason != "Paused by the user." {

@@ -58,22 +58,22 @@ func TestConversationMetricsIncludeOnlyOwnedWork(t *testing.T) {
 	}}
 	accounting.Refresh(&a.state, []string{"main", "child"})
 	reply := a.metricsFor("main", "first")
-	if reply.totals.Requests != 2 || reply.totals.Input+reply.totals.Output != 230 ||
-		len(reply.models) != 1 || reply.generationDuration != 2*time.Second {
+	if reply.Totals.Requests != 2 || reply.Totals.Input+reply.Totals.Output != 230 ||
+		len(reply.Models) != 1 || reply.GenerationDuration != 2*time.Second {
 		t.Fatalf("reply scope or multi-model totals: %+v", reply)
 	}
-	if reply.wallDuration != 10*time.Second {
-		t.Fatalf("reply wall time counted overlapping subagent runs: %v", reply.wallDuration)
+	if reply.WallDuration != 10*time.Second {
+		t.Fatalf("reply wall time counted overlapping subagent runs: %v", reply.WallDuration)
 	}
 	total := a.metricsFor("main", "")
-	if total.totals.Requests != 4 || total.totals.Input+total.totals.Output != 522 || total.generationDuration != 12*time.Second {
+	if total.Totals.Requests != 4 || total.Totals.Input+total.Totals.Output != 522 || total.GenerationDuration != 12*time.Second {
 		t.Fatalf("conversation counted another session or omitted maintenance: %+v", total)
 	}
-	if total.wallDuration != 25*time.Second {
-		t.Fatalf("conversation wall time counted a side chat/fork or double counted parallel runs: %v", total.wallDuration)
+	if total.WallDuration != 25*time.Second {
+		t.Fatalf("conversation wall time counted a side chat/fork or double counted parallel runs: %v", total.WallDuration)
 	}
 	child := a.metricsFor("child", "")
-	if child.totals.Requests != 1 || child.totals.Input+child.totals.Output != 20 || child.wallDuration != 3*time.Second {
+	if child.Totals.Requests != 1 || child.Totals.Input+child.Totals.Output != 20 || child.WallDuration != 3*time.Second {
 		t.Fatalf("child footer should show its own work, excluding nested agents: %+v", child)
 	}
 }
@@ -114,11 +114,11 @@ func TestConversationMetricsMarkUnrecordedRunsWithoutChargingForks(t *testing.T)
 		ModelRequests: []contracts.ModelRequest{metricRequest("main", "new", "P", 100, 20, time.Second)},
 	}}
 	accounting.Refresh(&a.state, []string{"main", "fork"})
-	if stats := a.metricsFor("main", ""); !stats.totals.Unrecorded || stats.totals.Input+stats.totals.Output != 120 {
+	if stats := a.metricsFor("main", ""); !stats.Totals.Unrecorded || stats.Totals.Input+stats.Totals.Output != 120 {
 		t.Fatal("missing earlier accounting was presented as a complete total")
 	}
 
-	if stats := a.metricsFor("fork", ""); stats.totals.Unrecorded || stats.totals.Requests != 0 {
+	if stats := a.metricsFor("fork", ""); stats.Totals.Unrecorded || stats.Totals.Requests != 0 {
 		t.Fatal("inherited text was charged to its fork")
 	}
 }
@@ -235,8 +235,8 @@ func TestConversationMetricsElapsedSecondsAndStableDigits(t *testing.T) {
 					a := testApp(t)
 					a.state.Settings.General.Language = language
 					a.palette = design.Palette("gcode-dark", dark)
-					stats := conversationMetrics{turns: 2, wallKnown: true, totals: contracts.ModelRequestTotals{Requests: 47, Input: 100}}
-					reading := ui.NewSignalFunc(stats, func(a, b conversationMetrics) bool { return a.wallDuration == b.wallDuration })
+					stats := contracts.ExecutionMetrics{Turns: 2, WallKnown: true, Totals: contracts.ModelRequestTotals{Requests: 47, Input: 100}}
+					reading := ui.NewSignalFunc(stats, func(a, b contracts.ExecutionMetrics) bool { return a.WallDuration == b.WallDuration })
 					tt := ui.NewTester(func() {
 						c := ui.Current()
 						c.SetTheme(a.palette.UI())
@@ -257,7 +257,7 @@ func TestConversationMetricsElapsedSecondsAndStableDigits(t *testing.T) {
 						var initial ui.Rect
 						for i, seconds := range []int{11, 12, 18, 19, 20, 22, 28, 38, 48, 58, 59} {
 							for _, fractional := range []time.Duration{100 * time.Millisecond, 900 * time.Millisecond} {
-								stats.wallDuration = format.base + time.Duration(seconds)*time.Second + fractional
+								stats.WallDuration = format.base + time.Duration(seconds)*time.Second + fractional
 								reading.Set(stats)
 								tt.Frame()
 								duration := fmt.Sprintf("%ds", seconds)
@@ -273,7 +273,7 @@ func TestConversationMetricsElapsedSecondsAndStableDigits(t *testing.T) {
 									initial = bounds
 								}
 								if bounds != initial {
-									t.Fatalf("elapsed digits moved the footer: initial=%+v actual=%+v at %v", initial, bounds, stats.wallDuration)
+									t.Fatalf("elapsed digits moved the footer: initial=%+v actual=%+v at %v", initial, bounds, stats.WallDuration)
 								}
 							}
 						}

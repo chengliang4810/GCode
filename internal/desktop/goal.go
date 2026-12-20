@@ -201,9 +201,11 @@ func (a *App) drawGoalBanner(sessionID string, read func() contracts.Session) {
 				ui.Dynamic(func() {
 					current := goal()
 					key := "goal-duration:" + sessionID
-					value := func() string { return i18n.Duration(a.state.Settings.General.Language, goalElapsed(current, a.now())) }
+					var value func() string
 					if current.TokenBudget == nil {
-						value = liveDuration(current.Running(), value)
+						value = liveDuration(current.Running(), func(now time.Time) string {
+							return i18n.Duration(a.state.Settings.General.Language, goalElapsed(current, now))
+						})
 					} else {
 						key = "goal-usage:" + sessionID
 						value = func() string {

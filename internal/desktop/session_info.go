@@ -224,17 +224,6 @@ func sessionAgentStatus(session contracts.Session) string {
 	return "Pending"
 }
 
-// Use this agent's run intervals, excluding idle gaps and delegated agents.
-// A missing run is unknown, rather than elapsed time since session creation.
-func (a *App) sessionAgentDuration(sessionID string) (time.Duration, bool) {
-	metrics := a.state.Metrics[sessionID].Own
-	now := time.Time{}
-	if !metrics.RunningSince.IsZero() {
-		now = a.metricsNow()
-	}
-	return metrics.Elapsed(now)
-}
-
 // sessionAgents aggregates the delegation tree, including finished and archived
 // agents.
 func (a *App) sessionAgents(parentID string) []contracts.Session {
@@ -277,8 +266,8 @@ func (a *App) sessionAgents(parentID string) []contracts.Session {
 }
 
 func (a *App) sessionAgentElapsed(child contracts.Session) func() string {
-	return liveDuration(sessionAgentActive(child), func() string {
-		duration, known := a.sessionAgentDuration(child.ID)
+	return liveDuration(sessionAgentActive(child), func(now time.Time) string {
+		duration, known := a.metricsFor(child.ID, "").Elapsed(now)
 		return metricDuration(duration, known)
 	})
 }

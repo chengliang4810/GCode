@@ -178,9 +178,8 @@ func (a *App) workingDisplayContent(sessionID string, status workingDisplay, gro
 	text.Children(func() {
 		ui.Text(status.caption).Key("activity-caption:"+sessionID).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 		if !status.started.IsZero() {
-			c := ui.Current()
-			ui.Text(liveDuration(true, func() string {
-				ms := max(c.Now().Sub(status.started).Milliseconds(), status.durationMS, 0)
+			ui.Text(liveDuration(true, func(now time.Time) string {
+				ms := max(now.Sub(status.started).Milliseconds(), status.durationMS, 0)
 				return i18n.Duration(a.state.Settings.General.Language, ms)
 			})).Key("activity-elapsed:"+sessionID).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.Margin(1, 0, 0, 0), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
 		}

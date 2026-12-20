@@ -32,7 +32,7 @@ func TestSettledChildRefreshesVisibleParentMetrics(t *testing.T) {
 	}
 	a.refreshSettledConversationMetrics(contracts.Event{SessionID: "child", Revision: done.Revision})
 	a.refreshSettledConversationMetrics(contracts.Event{SessionID: parent, Revision: done.Revision})
-	if a.state.Revision != revision || a.metricsFor(parent, "").totals.Input != 20 {
+	if a.state.Revision != revision || a.metricsFor(parent, "").Totals.Input != 20 {
 		t.Fatalf("scoped read disturbed event stream or left stale metrics: revision=%d metrics=%+v", a.state.Revision, a.state.Metrics[parent])
 	}
 	late := contracts.Snapshot{Revision: revision}
@@ -61,7 +61,7 @@ func TestStoppedConversationMetricsDoNotRecalculateOnScroll(t *testing.T) {
 	a.state.ModelRequests = append(a.state.ModelRequests, metricRequest("session", "turn", "provider", 50, 10, time.Second))
 	a.state.Revision++
 	accounting.Refresh(&a.state, []string{"session"})
-	if stats := a.metricsFor("session", ""); stats.totals.Requests != 2 {
+	if stats := a.metricsFor("session", ""); stats.Totals.Requests != 2 {
 		t.Fatal("new accounting did not invalidate metrics")
 	}
 }
@@ -69,7 +69,7 @@ func TestStoppedConversationMetricsDoNotRecalculateOnScroll(t *testing.T) {
 func TestRunningMetricsOnlyAdvanceTheClock(t *testing.T) {
 	start := time.Date(2026, 11, 13, 0, 0, 0, 0, time.UTC)
 	now := start.Add(2 * time.Second)
-	a := &App{now: func() time.Time { return now }, state: contracts.Snapshot{
+	a := &App{state: contracts.Snapshot{
 		Revision:      1,
 		Messages:      map[string][]contracts.Message{"session": nil},
 		Sessions:      []contracts.Session{{ID: "session", Status: contracts.Working}},
@@ -78,9 +78,11 @@ func TestRunningMetricsOnlyAdvanceTheClock(t *testing.T) {
 	}}
 	accounting.Refresh(&a.state, []string{"session"})
 	first := a.metricsFor("session", "")
+	firstElapsed, _ := first.Elapsed(now)
 	now = now.Add(3 * time.Second)
 	later := a.metricsFor("session", "")
-	if later.wallDuration-first.wallDuration != 3*time.Second || later.totals != first.totals {
+	laterElapsed, _ := later.Elapsed(now)
+	if laterElapsed-firstElapsed != 3*time.Second || later.Totals != first.Totals {
 		t.Fatal("clock or accounting changed incorrectly")
 	}
 	a.state.Runs[0].Status = "completed"
@@ -90,7 +92,7 @@ func TestRunningMetricsOnlyAdvanceTheClock(t *testing.T) {
 	accounting.Refresh(&a.state, []string{"session"})
 	stopped := a.metricsFor("session", "")
 	now = now.Add(time.Hour)
-	if a.metricsFor("session", "").wallDuration != stopped.wallDuration {
+	if got, _ := a.metricsFor("session", "").Elapsed(now); got != stopped.WallDuration {
 		t.Fatal("stopped clock kept advancing")
 	}
 }
@@ -106,9 +108,9 @@ func TestSavedMetricsFollowSameRevisionDetails(t *testing.T) {
 	accounting.Refresh(&next, []string{firstID})
 	delete(a.state.Messages, firstID)
 
-	before := a.metricsFor(firstID, "").totals.Requests
+	before := a.metricsFor(firstID, "").Totals.Requests
 	a.apply(next)
-	if after := a.metricsFor(firstID, "").totals.Requests; after != before+1 {
+	if after := a.metricsFor(firstID, "").Totals.Requests; after != before+1 {
 		t.Fatalf("same revision details retained old metrics: %d -> %d", before, after)
 	}
 	stale := contracts.CloneSnapshot(a.state)
@@ -118,7 +120,7 @@ func TestSavedMetricsFollowSameRevisionDetails(t *testing.T) {
 	stale.ModelRequests = nil
 	stale.Metrics = nil
 	a.apply(stale)
-	if a.metricsFor(firstID, "").totals.Requests != before+1 {
+	if a.metricsFor(firstID, "").Totals.Requests != before+1 {
 		t.Fatal("stale snapshot changed saved projection")
 	}
 }
@@ -133,10 +135,10 @@ func TestMetricsReadSavedSummaryWithoutExecutionRecords(t *testing.T) {
 	}}}
 	for range 20 {
 		a.state.Revision++
-		if stats := a.metricsFor("session", ""); stats.totals.Input != 100 || stats.wallDuration != 5*time.Second {
+		if stats := a.metricsFor("session", ""); stats.Totals.Input != 100 || stats.WallDuration != 5*time.Second {
 			t.Fatal("saved conversation summary needs execution records")
 		}
-		if stats := a.metricsFor("session", "turn"); stats.totals.Input != 50 || stats.wallDuration != 2*time.Second {
+		if stats := a.metricsFor("session", "turn"); stats.Totals.Input != 50 || stats.WallDuration != 2*time.Second {
 			t.Fatal("saved reply summary needs execution records")
 		}
 	}
@@ -145,16 +147,15 @@ func TestMetricsReadSavedSummaryWithoutExecutionRecords(t *testing.T) {
 func TestActiveSavedMetricsRefreshClockWithoutOtherUIWork(t *testing.T) {
 	a := testApp(t)
 	now := a.now()
-	a.now = func() time.Time { return now }
+
 	a.state.Metrics = map[string]contracts.ConversationMetrics{"clock": {Own: contracts.ExecutionMetrics{
 		Totals: contracts.ModelRequestTotals{Requests: 1}, WallKnown: true, RunningSince: now.Add(-2 * time.Second),
 	}}}
-	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(a.palette.UI()); a.conversationMetricsView("clock") }, 700, 100)
+	tt := ui.NewTesterWith(func() { c := ui.Current(); c.SetTheme(a.palette.UI()); a.conversationMetricsView("clock") }, 700, 100, ui.TesterOptions{Now: now})
 	if tt.HasText("0 rounds 1 steps") || !tt.HasText("Time taken 2s") {
 		t.Fatalf("missing initial saved clock: %v", tt.Texts())
 	}
-	now = now.Add(3 * time.Second)
-	tt.Advance(time.Second)
+	tt.Advance(3 * time.Second)
 	if !tt.HasText("Time taken 5s") {
 		t.Fatal("active saved clock depended on another UI event")
 	}

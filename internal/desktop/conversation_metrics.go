@@ -13,66 +13,18 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-type modelMetrics = contracts.ModelMetrics
-
-type conversationMetrics struct {
-	totals             contracts.ModelRequestTotals
-	models             []modelMetrics
-	turns              int
-	generationDuration time.Duration
-	wallDuration       time.Duration
-	wallKnown          bool
-	toolDuration       time.Duration
-	clock              func() time.Duration
-}
-
-// The core owns and persists all aggregates. Rendering reads a typed projection;
-// only an active wall clock depends on the current time.
-func (a *App) metricsFor(sessionID, turnID string) conversationMetrics {
+func (a *App) metricsFor(sessionID, turnID string) contracts.ExecutionMetrics {
 	metrics := a.state.Metrics[sessionID]
-	saved := metrics.Own
 	if turnID != "" {
-		saved = metrics.OwnTurns[turnID]
+		return metrics.OwnTurns[turnID]
 	}
-	return a.projectExecutionMetrics(saved)
+	return metrics.Own
 }
 
-func (a *App) projectExecutionMetrics(saved contracts.ExecutionMetrics) conversationMetrics {
-	now := time.Time{}
-	if !saved.RunningSince.IsZero() {
-		now = a.metricsNow()
-	}
-	elapsed, known := saved.Elapsed(now)
-	var clock func() time.Duration
-	if known && !saved.RunningSince.IsZero() {
-		wall := contracts.ExecutionMetrics{
-			WallKnown:    true,
-			WallDuration: saved.WallDuration,
-			RunningSince: saved.RunningSince,
-		}
-		clock = func() time.Duration {
-			elapsed, _ := wall.Elapsed(a.metricsNow())
-			return elapsed
-		}
-	}
-	return conversationMetrics{
-		totals: saved.Totals, models: saved.Models, turns: saved.Turns,
-		generationDuration: saved.GenerationDuration, wallDuration: elapsed,
-		wallKnown: known, toolDuration: saved.ToolDuration, clock: clock,
-	}
-}
-
-func (a *App) metricsNow() time.Time {
-	if a.now != nil {
-		return a.now()
-	}
-	return time.Now()
-}
-
-func metricsAvailable(stats conversationMetrics) bool {
-	t := stats.totals
+func metricsAvailable(stats contracts.ExecutionMetrics) bool {
+	t := stats.Totals
 	_, cache := t.CacheHitFraction()
-	return t.Requests > t.UnknownUsage || t.Input+t.Output > 0 || stats.generationDuration > 0 || cache
+	return t.Requests > t.UnknownUsage || t.Input+t.Output > 0 || stats.GenerationDuration > 0 || cache
 }
 
 func (a *App) metricNumber(n int64) string {
@@ -128,19 +80,15 @@ func (a *App) conversationMetricsView(sessionID string) {
 	})
 }
 
-func (a *App) metricsReader(sessionID, turnID string) func() conversationMetrics {
+func (a *App) metricsReader(sessionID, turnID string) func() contracts.ExecutionMetrics {
 	if a.conversationMetricsRevision == nil {
 		a.conversationMetricsRevision = ui.NewSignal(uint64(0))
 	}
 	saved := ui.NewMemoFunc(func() contracts.ExecutionMetrics {
 		a.conversationMetricsRevision.Get()
-		metrics := a.state.Metrics[sessionID]
-		if turnID != "" {
-			return metrics.OwnTurns[turnID]
-		}
-		return metrics.Own
+		return a.metricsFor(sessionID, turnID)
 	}, func(left, right contracts.ExecutionMetrics) bool { return reflect.DeepEqual(left, right) })
-	return func() conversationMetrics { return a.projectExecutionMetrics(saved.Get()) }
+	return saved.Get
 }
 
 func (a *App) publishConversationMetrics() {
@@ -155,7 +103,7 @@ func (a *App) replyMetricsView(message contracts.Message) func() bool {
 	}
 	read := a.metricsReader(message.SessionID, message.TurnID)
 	open := ui.NewSignal(false)
-	ui.Show(func() bool { return read().totals.Requests != 0 }, func() {
+	ui.Show(func() bool { return read().Totals.Requests != 0 }, func() {
 		visible := a.metricsGroup("reply-metrics:"+message.ID, read, true)
 		ui.Watch(visible, func(shown, _ bool) { open.Set(shown) })
 		ui.OnCleanup(func() { open.Set(false) })
@@ -163,23 +111,19 @@ func (a *App) replyMetricsView(message contracts.Message) func() bool {
 	return open.Get
 }
 
-func (a *App) metricsGroup(scope string, read func() conversationMetrics, reply bool) func() bool {
+func (a *App) metricsGroup(scope string, read func() contracts.ExecutionMetrics, reply bool) func() bool {
 	c := ui.Current()
 	viewport := c.Size()
 	elapsed := ui.NewSignal(time.Duration(0))
-	ui.WatchFunc(read, func(stats, _ conversationMetrics) {
-		elapsed.Set(stats.wallDuration)
-		if stats.clock == nil {
-			return
+	ui.WatchFunc(read, func(stats, _ contracts.ExecutionMetrics) {
+		update := func(now time.Time) {
+			duration, _ := stats.Elapsed(now)
+			elapsed.Set(duration)
 		}
-		var cancel func()
-		var tick func()
-		tick = func() {
-			elapsed.Set(stats.clock())
-			cancel = c.After(time.Second, tick)
+		update(c.Now())
+		if stats.WallKnown && !stats.RunningSince.IsZero() {
+			everySecond(c, update)
 		}
-		cancel = c.After(time.Second, tick)
-		ui.OnCleanup(func() { cancel() })
 	}, nil)
 	group := ui.Row().Key(scope).Style(s.MinWidth(0), s.Gap(design.Metrics().Gap), s.Align(s.Center)).
 		Label(tr("Conversation statistics"))
@@ -187,11 +131,11 @@ func (a *App) metricsGroup(scope string, read func() conversationMetrics, reply 
 	usageOpen := ui.NewSignal(false)
 	cacheLabel, usageLabel := tr("Cache hit %s"), tr("Usage")
 	tokens := func() string {
-		t := read().totals
+		t := read().Totals
 		return a.metricTokens(t.Input+t.Output, t.UnknownUsage > 0 || t.Unrecorded)
 	}
 	cache := func() string {
-		t := read().totals
+		t := read().Totals
 		if _, known := t.CacheHitFraction(); known {
 			return fmt.Sprintf(cacheLabel, metricCache(t))
 		}
@@ -209,7 +153,7 @@ func (a *App) metricsGroup(scope string, read func() conversationMetrics, reply 
 			if timing {
 				visible, other = timingOpen, usageOpen
 				label, glyph, kind = tr("Time taken"), "clock-circle", "time"
-				reading = []func() string{func() string { return label + " " + metricDuration(elapsed.Get(), read().wallKnown) }}
+				reading = []func() string{func() string { return label + " " + metricDuration(elapsed.Get(), read().WallKnown) }}
 			}
 			spoken := func() string {
 				if timing {
@@ -234,7 +178,7 @@ func (a *App) metricsGroup(scope string, read func() conversationMetrics, reply 
 						if timing {
 							ui.Dynamic(func() {
 								current := read()
-								current.wallDuration = elapsed.Get()
+								current.WallDuration = elapsed.Get()
 								a.metricsTimePanel(scope, current)
 							})
 						} else {
@@ -250,19 +194,19 @@ func (a *App) metricsGroup(scope string, read func() conversationMetrics, reply 
 	return func() bool { return timingOpen.Get() || usageOpen.Get() }
 }
 
-func (a *App) metricsUsagePanel(scope string, stats conversationMetrics, reply bool) {
-	t := stats.totals
+func (a *App) metricsUsagePanel(scope string, stats contracts.ExecutionMetrics, reply bool) {
+	t := stats.Totals
 	title := tr("Conversation usage")
 	if reply {
 		title = tr("Turn usage")
 	}
 	controlMetricHeading("metrics-database", title, a.metricTokens(t.Input+t.Output, t.UnknownUsage > 0 || t.Unrecorded))
-	if reply && len(stats.models) == 1 {
-		controlMetricField(tr("Provider / model"), stats.models[0].Provider, stats.models[0].ModelID).Key(scope + ":model")
+	if reply && len(stats.Models) == 1 {
+		controlMetricField(tr("Provider / model"), stats.Models[0].Provider, stats.Models[0].ModelID).Key(scope + ":model")
 	}
 	a.metricsUsageFields(scope, t)
-	if reply && len(stats.models) > 1 {
-		for i, entry := range stats.models {
+	if reply && len(stats.Models) > 1 {
+		for i, entry := range stats.Models {
 			ui.Box().Style(s.Width(s.Fill), s.Height(design.Controls().BorderWidth), s.Background(s.Palette.Border))
 			modelScope := fmt.Sprintf("%s:model-%d", scope, i)
 			controlMetricField(tr("Provider / model"), entry.Provider, entry.ModelID).Key(modelScope)
@@ -289,21 +233,21 @@ func (a *App) metricsUsageFields(scope string, t contracts.ModelRequestTotals) {
 	field("cache-hit", "Cache hit rate", metricCache(t))
 }
 
-func (a *App) metricsTimePanel(scope string, stats conversationMetrics) {
-	t := stats.totals
-	duration := metricDuration(stats.wallDuration, stats.wallKnown)
+func (a *App) metricsTimePanel(scope string, stats contracts.ExecutionMetrics) {
+	t := stats.Totals
+	duration := metricDuration(stats.WallDuration, stats.WallKnown)
 	controlMetricHeading("clock-circle", tr("Time taken"), duration)
 	field := func(key, label, value string) {
 		controlMetricField(tr(label), value).Key(scope + ":" + key)
 	}
-	field("rounds", "Rounds / steps", fmt.Sprintf(tr("%d rounds %d steps"), stats.turns, t.Requests))
+	field("rounds", "Rounds / steps", fmt.Sprintf(tr("%d rounds %d steps"), stats.Turns, t.Requests))
 	field("model-time", "Model request time", metricDuration(t.RequestDuration, t.TimedRequests > 0))
-	field("tool-time", "Tool time", metricDuration(stats.toolDuration, true))
+	field("tool-time", "Tool time", metricDuration(stats.ToolDuration, true))
 	latency := time.Duration(0)
 	if t.FirstTokenRequests > 0 {
 		latency = t.FirstTokenLatency / time.Duration(t.FirstTokenRequests)
 	}
 	field("first-token", "Average first-token wait", metricDuration(latency, t.FirstTokenRequests > 0))
-	field("decode-time", "Decode time", metricDuration(stats.generationDuration, stats.generationDuration > 0))
+	field("decode-time", "Decode time", metricDuration(stats.GenerationDuration, stats.GenerationDuration > 0))
 	field("output-speed", "Output speed", metricSpeed(t))
 }
