@@ -33,7 +33,6 @@ func TestExecutionMetricsPersistWithoutReopeningHistory(t *testing.T) {
 	core.journal.Attempts.Record(session.ID, accounting.Attempt{TurnID: "run", ProviderID: "p", ProviderName: "Provider", ModelID: "m", Usage: model.Usage{Known: true, OutputKnown: true, Input: 100, Output: 20}})
 	err := core.persistLocked(session.ID)
 	stats := core.state.Metrics[session.ID]
-	summary := core.state.Runs[len(core.state.Runs)-1].Summary
 	milliseconds := core.state.Messages[session.ID][0].DurationMS
 	indexPath := filepath.Join(core.storage.ConfigDirectory(), storage.StatisticsFile)
 	recordPath := filepath.Join(core.storage.Directory(), "sessions", session.ID, storage.SessionJournal)
@@ -41,11 +40,11 @@ func TestExecutionMetricsPersistWithoutReopeningHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stats.Summary.Totals.Input != 100 || stats.Summary.ToolDuration != 2500*time.Millisecond || stats.Summary.WallDuration != 2500*time.Millisecond {
+	if stats.Summary.Totals.Input != 100 || stats.Summary.WallDuration != 2500*time.Millisecond {
 		t.Fatalf("wrong saved metrics: %+v", stats.Summary)
 	}
-	if summary.Commands != 1 || milliseconds != 2500 {
-		t.Fatal("run summary or message duration was not finalized")
+	if milliseconds != 2500 {
+		t.Fatal("message duration was not finalized")
 	}
 	data, err := os.ReadFile(indexPath)
 	if err != nil {

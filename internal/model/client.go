@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"gcode/internal/diagnostics"
 	"io"
 	"log/slog"
 	"net/http"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"gcode/internal/appinfo"
+	"gcode/internal/diagnostics"
 )
 
 // Client owns the shared outbound HTTP transport, not Agent execution state.
@@ -211,8 +211,6 @@ func (g *Gateway) Stream(ctx context.Context, input Request, emit func(Delta) er
 // StreamWithAttempts observes each physical request for accounting. The retry
 // loop and request identity are the same as Stream; observers cannot add retries.
 func (g *Gateway) StreamWithAttempts(ctx context.Context, input Request, emit func(Delta) error, record func(Result) error) (result Result, callErr error) {
-	started := time.Now()
-	defer func() { result.RequestDuration = time.Since(started) }()
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
@@ -294,9 +292,7 @@ func (g *Gateway) StreamWithAttempts(ctx context.Context, input Request, emit fu
 
 func (g *Gateway) streamAttempt(ctx context.Context, input Request, emit func(Delta) error, endpoint string, body []byte,
 	requestID string, attempt int) (result Result, status int, callErr error) {
-	started := time.Now()
 	var providerRequestID string
-	defer func() { result.RequestDuration = time.Since(started) }()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return result, 0, err
@@ -338,11 +334,7 @@ func (g *Gateway) streamAttempt(ctx context.Context, input Request, emit func(De
 	if status < 200 || status >= 300 {
 		return result, status, providerHTTPError(response, "model request failed", g.provider.APIKey)
 	}
-	streamStarted := time.Now()
 	result, callErr = decodeStream(response.Body, g.adapter.decoder(), emit)
-	if result.FirstTokenObserved {
-		result.FirstTokenLatency += streamStarted.Sub(started)
-	}
 	if ctx.Err() != nil {
 		return result, status, ctx.Err()
 	}

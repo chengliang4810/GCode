@@ -726,22 +726,25 @@ func controlResourceBadge(label string) ui.Element {
 		TextMuted))
 }
 
-// controlMetricButton takes the reading in parts: each part is its own text
-// element, so the shared gap divides them instead of an inline separator.
-func controlMetricButton(glyph string, label func() string, reading []func() string, open func() bool) ui.Element {
+func controlMetricReading(item ui.Element, glyph string, label, reading func() string) ui.Element {
 	s := design.Metrics()
-	b := ui.ButtonBase().Style(mygostyle.MinHeight(s.Height), mygostyle.Padding(s.PaddingY, s.PaddingX), mygostyle.Radius(s.Radius), mygostyle.Gap(s.Gap), mygostyle.Align(mygostyle.Center), mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.TextColor(mygostyle.Palette.
-		TextMuted), mygostyle.FontSize(design.TextSize(design.TextSmall))).Label(label)
-	b.Style(mygostyle.Hover(mygostyle.Background(mygostyle.Palette.SurfaceHover)), mygostyle.Pressed(mygostyle.Background(mygostyle.Palette.SurfacePressed)))
-	b.Style(mygostyle.When(open, mygostyle.Background(mygostyle.Palette.SurfaceHover)))
-	return b.Children(func() {
+	return item.Style(mygostyle.MinHeight(s.Height), mygostyle.Padding(s.PaddingY, s.PaddingX), mygostyle.Radius(s.Radius), mygostyle.Gap(s.Gap), mygostyle.Align(mygostyle.Center), mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.FontSize(design.TextSize(design.TextSmall))).Label(label).Children(func() {
 		icon(glyph, s.IconSize)
-		for _, part := range reading {
-			ui.Show(func() bool { return part() != "" }, func() {
-				ui.Text(part).Style(mygostyle.SingleLine(true), mygostyle.MinWidth(0), mygostyle.FontFeatures("tnum"))
-			})
-		}
+		ui.Text(reading).Style(mygostyle.SingleLine(true), mygostyle.MinWidth(0), mygostyle.FontFeatures("tnum"))
 	})
+}
+
+func controlMetricButton(label, reading func() string, open func() bool) ui.Element {
+	button := ui.ButtonBase().Style(
+		mygostyle.Hover(mygostyle.Background(mygostyle.Palette.SurfaceHover)),
+		mygostyle.Pressed(mygostyle.Background(mygostyle.Palette.SurfacePressed)),
+		mygostyle.When(open, mygostyle.Background(mygostyle.Palette.SurfaceHover)),
+	)
+	return controlMetricReading(button, "metrics-database", label, reading)
+}
+
+func controlMetricElapsed(reading func() string) ui.Element {
+	return controlMetricReading(ui.Row().Role(ui.RoleGroup), "clock-circle", reading, reading)
 }
 
 func controlMetricPanel(label string) ui.Element {

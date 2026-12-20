@@ -43,7 +43,6 @@ func TestDesktopLocalApplicationUsage(t *testing.T) {
 				w.Header().Set("Content-Type", "text/event-stream")
 				fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Usage fixture answer\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":20%s}}\n\n", cache)
 				w.(http.Flusher).Flush()
-				time.Sleep(25 * time.Millisecond) // simulated decode, independently of native UI timing
 				fmt.Fprint(w, "data: [DONE]\n\n")
 			}))
 			defer provider.Close()
@@ -144,10 +143,7 @@ func TestDesktopLocalApplicationUsage(t *testing.T) {
 			scope := "conversation-metrics:" + sessionID
 			total := app.waitKey(scope + ":usage")
 			if !strings.Contains(total.Label, "240 Token") {
-				t.Fatalf("conversation totals/speed lost on restart: %s", total.Label)
-			}
-			if !strings.Contains(total.Label, "40.0%") {
-				t.Fatalf("unreported cache diluted the hit rate after restart: %s", total.Label)
+				t.Fatalf("conversation totals lost on restart: %s", total.Label)
 			}
 			closeMetrics := func(panel string) {
 				if err := app.client.call("input", map[string]any{"events": []map[string]any{{"type": "key", "key": "Escape"}}}, nil); err != nil {
@@ -201,7 +197,7 @@ func TestDesktopLocalApplicationUsage(t *testing.T) {
 				t.Fatalf("conversation cost=%s", value)
 			}
 
-			if label := app.waitKey(scope + ":cache-hit").Label; !strings.Contains(label, "40.0%") {
+			if label := app.waitKey(scope + ":cached").Label; !strings.Contains(label, "40 Token") {
 				t.Fatal(label)
 			}
 			app.assertNoMetricCoverage()
@@ -211,13 +207,6 @@ func TestDesktopLocalApplicationUsage(t *testing.T) {
 			if matched, err := regexp.MatchString(` (\d+d )?(\d+h )?(\d+m )?\d+s$`, timeLabel); err != nil || !matched {
 				t.Fatalf("footer must show elapsed whole seconds: %s (%v)", timeLabel, err)
 			}
-			hoverPanel(scope+":time", scope+":time-panel")
-			if strings.Contains(app.waitKey(scope+":first-token").Label, "—") || strings.Contains(app.waitKey(scope+":model-time").Label, "—") {
-				t.Fatal("actual model timing was not persisted")
-			}
-			app.assertNoMetricCoverage()
-			app.capture("conversation-time-panel")
-			closeMetrics(scope + ":time-panel")
 			var lastReply string
 			for _, message := range snapshot.Messages[sessionID] {
 				if message.Role != "assistant" {
@@ -229,7 +218,7 @@ func TestDesktopLocalApplicationUsage(t *testing.T) {
 				if !strings.Contains(node.Label, "120 Token") {
 					t.Fatalf("reply model identity or usage is wrong: %s", node.Label)
 				}
-				expectedCache := "40.0%"
+				expectedCache := "40 Token"
 				if wantModel == "beta" {
 					expectedCache = "—"
 				}
@@ -241,7 +230,7 @@ func TestDesktopLocalApplicationUsage(t *testing.T) {
 				if label := app.waitKey(replyScope + ":model").Label; !strings.Contains(label, "Local fixture, "+wantModel) {
 					t.Fatalf("saved provider/model missing: %s", label)
 				}
-				if label := app.waitKey(replyScope + ":cache-hit").Label; !strings.Contains(label, expectedCache) {
+				if label := app.waitKey(replyScope + ":cached").Label; !strings.Contains(label, expectedCache) {
 					t.Fatalf("reply treated unreported cache as zero: %s", label)
 				}
 				app.captureAfterIdle("reply-" + wantModel + "-panel")

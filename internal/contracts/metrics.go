@@ -38,13 +38,9 @@ func (a *ExecutionTime) AddRun(run Run) {
 }
 
 type ExecutionMetrics struct {
-	Totals             ModelRequestTotals `json:"totals"`
-	Models             []ModelMetrics     `json:"models,omitempty"`
-	Turns              int                `json:"turns"`
-	GenerationDuration time.Duration      `json:"generationDuration"`
-	ToolDuration       time.Duration      `json:"toolDuration"`
+	Totals ModelRequestTotals `json:"totals"`
+	Models []ModelMetrics     `json:"models,omitempty"`
 	ExecutionTime
-	Activity ActivitySummary `json:"activity"`
 }
 
 type ConversationMetrics struct {

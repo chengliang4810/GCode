@@ -15,17 +15,9 @@ func Prepare(state *contracts.Snapshot, attempts Attempts, dirty []string) {
 	for _, id := range dirty {
 		times[id] = make(map[string]int64)
 	}
-	for i := range state.Runs {
-		run := &state.Runs[i]
+	for _, run := range state.Runs {
 		if done := times[run.SessionID]; done != nil && run.Status != contracts.RunStatusRunning {
 			done[run.ID] = run.DurationMS
-		}
-		metrics, exists := state.Metrics[run.SessionID]
-		if !exists {
-			continue
-		}
-		if turn, exists := metrics.Turns[run.ID]; exists {
-			run.Summary = turn.Activity
 		}
 	}
 	for _, id := range dirty {

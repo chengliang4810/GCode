@@ -21,12 +21,7 @@ import (
 func TestModelRequestsAccountRetriesToolsModelsAndRestart(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// The assertions below require a measurable physical attempt even on
-		// hosts where an immediate loopback response fits in one clock tick.
-		time.Sleep(20 * time.Millisecond)
 		w.Header().Set("Content-Type", "text/event-stream")
-		// Keep each response measurable even on hosts with a coarse clock.
-		time.Sleep(20 * time.Millisecond)
 		switch calls.Add(1) {
 		case 1:
 			// Reported usage remains billable when this attempt is interrupted.
@@ -103,18 +98,13 @@ func TestModelRequestsAccountRetriesToolsModelsAndRestart(t *testing.T) {
 			want = "B"
 		}
 		if request.TurnID == "" || request.ProviderID != want || request.ProviderName != "Frozen "+want ||
-			request.ModelID != "family/model" || !request.Usage.Known || request.DecodeDuration < 0 {
+			request.ModelID != "family/model" || !request.Usage.Known {
 			t.Fatalf("wrong request ownership or identity: %+v", request)
 		}
-		if request.RequestDuration <= 0 || !request.FirstTokenObserved || request.FirstTokenLatency < 0 {
-			t.Fatalf("actual model timing was not recorded: %+v", request)
-		}
+
 	}
-	if total.Input+total.Output != 66 || total.Cached != 16 || total.UnknownUsage != 0 {
+	if total.Input+total.Output != 66 || !total.CacheKnown || total.Cached != 16 || total.UnknownUsage != 0 {
 		t.Fatalf("actual attempts total=%+v", total)
-	}
-	if fraction, known := total.CacheHitFraction(); !known || fraction != .4 || total.CacheRequests != 2 {
-		t.Fatalf("requests without cache fields diluted the persisted cache hit rate: %+v", total)
 	}
 	firstTurn := attempts[0].TurnID
 	if attempts[1].TurnID != firstTurn || attempts[2].TurnID != firstTurn || attempts[3].TurnID == firstTurn {
@@ -218,7 +208,7 @@ func TestModelRequestsRetainPartialUsageOnCancellation(t *testing.T) {
 		t.Fatalf("cancellation lost partial usage: runs=%+v totals=%+v", state.Runs, total)
 	}
 	attempts := committedAttempts(t, core, id)
-	if len(attempts) != 1 || attempts[0].Usage.Known || attempts[0].Usage.Output != 7 || attempts[0].ProviderName != "Original" || !attempts[0].FirstTokenObserved || !attempts[0].Usage.OutputKnown || attempts[0].TurnID != state.Runs[0].ID {
+	if len(attempts) != 1 || attempts[0].Usage.Known || attempts[0].Usage.Output != 7 || attempts[0].ProviderName != "Original" || !attempts[0].Usage.OutputKnown || attempts[0].TurnID != state.Runs[0].ID {
 		t.Fatalf("cancellation lost partial request accounting: %+v", attempts)
 	}
 }

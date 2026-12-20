@@ -13,7 +13,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 )
 
 func newTestClient() *Client {
@@ -109,37 +108,34 @@ func TestGatewayWireCaptureDirectoryRecovery(t *testing.T) {
 	stream()
 }
 
-func TestGatewayRecordsRequestAndFirstTokenTiming(t *testing.T) {
+func TestGatewaySurfacesOnlyPublishedOutput(t *testing.T) {
 	for _, output := range []bool{false, true} {
 		t.Run(fmt.Sprint(output), func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				time.Sleep(30 * time.Millisecond) // prefill before response headers
 				w.Header().Set("Content-Type", "text/event-stream")
 				content := "{}"
 				if output {
-					content = `{"content":"timed answer"}`
+					content = `{"content":"streamed answer"}`
 				}
 				fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":%s,\"finish_reason\":\"stop\"}]}\n\n", content)
 				w.(http.Flusher).Flush()
-				time.Sleep(20 * time.Millisecond)
 				fmt.Fprint(w, "data: [DONE]\n\n")
 			}))
 			defer server.Close()
-			provider := Provider{ID: "timing", Name: "Timing", Protocol: Chat, BaseURL: server.URL, Models: []Model{{ID: "model"}}}
+			provider := Provider{ID: "stream", Name: "Stream", Protocol: Chat, BaseURL: server.URL, Models: []Model{{ID: "model"}}}
 			gateway, err := newTestClient().Bind(provider, provider.Models[0])
 			if err != nil {
 				t.Fatal(err)
 			}
-			result, err := gateway.Stream(t.Context(), Request{}, nil)
-			if err != nil || result.RequestDuration < 40*time.Millisecond || result.FirstTokenObserved != output {
-				t.Fatalf("request timing not observed: %+v %v", result, err)
-			}
-			if output && (result.FirstTokenLatency < 20*time.Millisecond || result.DecodeDuration < 15*time.Millisecond ||
-				result.FirstTokenLatency+result.DecodeDuration > result.RequestDuration) {
-				t.Fatalf("TTFT includes decode or loses header wait: %+v", result)
-			}
-			if !output && (result.FirstTokenLatency != 0 || result.DecodeDuration != 0) {
-				t.Fatal("empty stream invented first-token timing")
+			fragments := 0
+			result, err := gateway.Stream(t.Context(), Request{}, func(delta Delta) error {
+				if delta.Text != "" {
+					fragments++
+				}
+				return nil
+			})
+			if err != nil || output != (fragments == 1) || output != (result.Message.Text == "streamed answer") {
+				t.Fatalf("output=%t fragments=%d result=%v error=%v", output, fragments, result, err)
 			}
 		})
 	}

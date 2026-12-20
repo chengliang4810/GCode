@@ -3,150 +3,54 @@
 package accounting
 
 import (
-	"fmt"
-	"time"
-
 	"gcode/internal/contracts"
 )
 
-type accumulator struct {
-	contracts.ExecutionMetrics
-	tools map[string]toolTiming
-}
-
-type turnMetrics struct {
-	accumulator
-	messages     []*contracts.Message
-	ran, replied bool
-}
-
-// Inherited messages have a different owner. Only execution records establish
-// which turns are billable here, including requests without a run.
+// A copied assistant reply without an execution in this session has no local charge.
 func Measure(sessionID string, messages []contracts.Message, requests []Attempt, runs []contracts.Run) (contracts.ExecutionMetrics, map[string]contracts.ExecutionMetrics) {
-	var total accumulator
-	turns := make(map[string]*turnMetrics, len(runs))
-	turn := func(id string) *turnMetrics {
-		if turns[id] == nil {
-			turns[id] = &turnMetrics{}
-		}
-		return turns[id]
-	}
-	for _, req := range requests {
-		t := turn(req.TurnID)
-		if req.TurnID != "" && t.Turns == 0 {
-			t.Turns = 1
-			total.Turns++
-		}
-		t.addRequest(req)
-		total.addRequest(req)
-	}
-	for _, r := range runs {
-		if r.SessionID != sessionID {
+	var summary contracts.ExecutionMetrics
+	turns := make(map[string]contracts.ExecutionMetrics, len(runs))
+	for _, request := range requests {
+		request.AddTo(&summary.Totals)
+		if request.TurnID == "" {
 			continue
 		}
-		t := turn(r.ID)
-		t.ran = true
-		t.AddRun(r)
-		total.AddRun(r)
+		item := turns[request.TurnID]
+		request.AddTo(&item.Totals)
+		item.Models = addModel(item.Models, request)
+		turns[request.TurnID] = item
+	}
+	for _, run := range runs {
+		if run.SessionID != sessionID {
+			continue
+		}
+		summary.AddRun(run)
+		item := turns[run.ID]
+		item.AddRun(run)
+		turns[run.ID] = item
 	}
 	for i := range messages {
 		m := &messages[i]
-		t := turns[m.TurnID]
-		if t == nil || m.SessionID != "" && m.SessionID != sessionID {
+		if m.Role != "assistant" || m.ModelID == "" || m.SessionID != "" && m.SessionID != sessionID {
 			continue
 		}
-		if m.Role == "assistant" {
-			t.replied = t.replied || m.ModelID != ""
-			if len(m.Blocks) > 0 {
-				t.messages = append(t.messages, m)
-			}
-		}
-		for j, b := range m.Blocks {
-			if b.Tool == nil {
-				continue
-			}
-			key := b.Tool.ID
-			if key == "" {
-				key = fmt.Sprintf("message:%s:%d:%d", m.ID, i, j)
-			}
-			total.addTool(key, b.Tool)
-			t.addTool(key, b.Tool)
+		if item, ok := turns[m.TurnID]; ok && item.Totals.Requests == 0 {
+			item.Totals.Unrecorded = true
+			turns[m.TurnID] = item
+			summary.Totals.Unrecorded = true
 		}
 	}
-	details := make(map[string]contracts.ExecutionMetrics, len(turns))
-	for id, t := range turns {
-		if t.ran && t.replied && t.Totals.Requests == 0 {
-			t.Totals.Unrecorded = true
-			total.Totals.Unrecorded = true
-		}
-		t.Activity = contracts.SummarizeActivity(contracts.TurnActivity(t.messages, id))
-		addActivity(&total.Activity, t.Activity)
-		if id != "" {
-			details[id] = t.finish()
-		}
-	}
-	own := total.finish()
-	if t := turns[""]; t != nil && t.ran {
-		details[""] = own
-	}
-	return own, details
+	return summary, turns
 }
 
-func (a *accumulator) addRequest(req Attempt) {
-	req.AddTo(&a.Totals)
-	if req.DecodeDuration > 0 {
-		a.GenerationDuration += req.DecodeDuration
-	}
-	for i, m := range a.Models {
+func addModel(models []contracts.ModelMetrics, req Attempt) []contracts.ModelMetrics {
+	for i, m := range models {
 		if m.ProviderID == req.ProviderID && m.Provider == req.ProviderName && m.ModelID == req.ModelID {
-			req.AddTo(&a.Models[i].Totals)
-			return
+			req.AddTo(&models[i].Totals)
+			return models
 		}
 	}
 	m := contracts.ModelMetrics{ProviderID: req.ProviderID, Provider: req.ProviderName, ModelID: req.ModelID}
 	req.AddTo(&m.Totals)
-	a.Models = append(a.Models, m)
-}
-
-type toolTiming struct {
-	start, finished time.Time
-}
-
-func (a *accumulator) addTool(id string, tool *contracts.ToolCall) {
-	if a.tools == nil {
-		a.tools = make(map[string]toolTiming)
-	}
-	t := a.tools[id]
-	if !tool.StartedAt.IsZero() && (t.start.IsZero() || tool.StartedAt.Before(t.start)) {
-		t.start = tool.StartedAt
-	}
-	if tool.FinishedAt != nil {
-		t.finished = *tool.FinishedAt
-	}
-	a.tools[id] = t
-}
-
-func (a *accumulator) finish() contracts.ExecutionMetrics {
-	for _, t := range a.tools {
-		if !t.start.IsZero() && t.finished.After(t.start) {
-			a.ToolDuration += t.finished.Sub(t.start)
-		}
-	}
-	return a.ExecutionMetrics
-}
-
-func addActivity(dst *contracts.ActivitySummary, src contracts.ActivitySummary) {
-	dst.ToolCalls += src.ToolCalls
-	dst.Commands += src.Commands
-	dst.EditedFiles += src.EditedFiles
-	dst.Reads += src.Reads
-	dst.Searches += src.Searches
-	dst.Fetches += src.Fetches
-	dst.Todos += src.Todos
-	dst.Other += src.Other
-	dst.Failed += src.Failed
-	dst.Thoughts += src.Thoughts
-	dst.Notes += src.Notes
-	dst.Subagents += src.Subagents
-	dst.Hooks += src.Hooks
+	return append(models, m)
 }

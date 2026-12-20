@@ -343,17 +343,17 @@ func TestMirrorMetricsRejectsAnOlderRead(t *testing.T) {
 	}}}
 	m.adoptMetrics("s1", contracts.ConversationMetricsSnapshot{Revision: 12, Metrics: map[string]contracts.ConversationMetrics{
 		"s1": {Turns: map[string]contracts.ExecutionMetrics{
-			"t1": {Totals: contracts.ModelRequestTotals{DecodeTokens: 20, DecodeDuration: time.Second}},
+			"t1": {Totals: contracts.ModelRequestTotals{Output: 20}},
 		}},
 	}})
 	m.adoptMetrics("s1", contracts.ConversationMetricsSnapshot{Revision: 11, Metrics: map[string]contracts.ConversationMetrics{
 		"s1": {Turns: map[string]contracts.ExecutionMetrics{
-			"t1": {Totals: contracts.ModelRequestTotals{DecodeTokens: 2, DecodeDuration: time.Second}},
+			"t1": {Totals: contracts.ModelRequestTotals{Output: 2}},
 		}},
 	}})
 	rows, _, _ := (&link{mirror: m}).transcriptViewState("s1", false, "en")
-	if speed, known := rows[0].Totals.TokensPerSecond(); !known || speed != 20 {
-		t.Fatalf("older metrics read replaced newer speed: %+v", rows[0].Totals)
+	if rows[0].Totals.Output != 20 {
+		t.Fatalf("older metrics read replaced newer usage: %+v", rows[0].Totals)
 	}
 }
 
@@ -364,7 +364,7 @@ func TestMirrorSnapshotKeepsOmittedMetrics(t *testing.T) {
 	}}}
 	m.adoptMetrics("s1", contracts.ConversationMetricsSnapshot{Revision: 12, Metrics: map[string]contracts.ConversationMetrics{
 		"s1": {Turns: map[string]contracts.ExecutionMetrics{
-			"t1": {Totals: contracts.ModelRequestTotals{DecodeTokens: 20, DecodeDuration: time.Second}},
+			"t1": {Totals: contracts.ModelRequestTotals{Output: 20}},
 		}},
 	}})
 	snapshot := contracts.Snapshot{Revision: 13, Messages: m.state.Messages}
@@ -372,7 +372,7 @@ func TestMirrorSnapshotKeepsOmittedMetrics(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows, _, _ := (&link{mirror: m}).transcriptViewState("s1", false, "en")
-	if speed, known := rows[0].Totals.TokensPerSecond(); !known || speed != 20 {
+	if rows[0].Totals.Output != 20 {
 		t.Fatalf("snapshot erased metrics read separately: %+v", rows[0].Totals)
 	}
 }

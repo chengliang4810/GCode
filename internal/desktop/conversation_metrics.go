@@ -24,8 +24,7 @@ func (a *App) metricsFor(sessionID, turnID string) contracts.ExecutionMetrics {
 
 func metricsAvailable(stats contracts.ExecutionMetrics) bool {
 	t := stats.Totals
-	_, cache := t.CacheHitFraction()
-	return t.Requests > t.UnknownUsage || t.Input+t.Output > 0 || stats.GenerationDuration > 0 || cache
+	return t.Requests > t.UnknownUsage || t.Input+t.Output > 0
 }
 
 func (a *App) metricNumber(n int64) string {
@@ -48,20 +47,6 @@ func (a *App) metricTokens(n int64, unknown bool) string {
 	}
 	number := a.metricNumber(n)
 	return fmt.Sprintf(a.t("%s Token"), number)
-}
-
-func metricCache(t contracts.ModelRequestTotals) string {
-	if value, known := t.CacheHitFraction(); known {
-		return fmt.Sprintf("%.1f%%", value*100)
-	}
-	return "—"
-}
-
-func metricSpeed(t contracts.ModelRequestTotals) string {
-	if value, known := t.TokensPerSecond(); known {
-		return fmt.Sprintf(tr("%s Token/s"), strings.TrimSuffix(fmt.Sprintf("%.1f", value), ".0"))
-	}
-	return "—"
 }
 
 func metricDuration(duration time.Duration, known bool) string {
@@ -128,71 +113,40 @@ func (a *App) metricsGroup(scope string, read func() contracts.ExecutionMetrics,
 	}, nil)
 	group := ui.Row().Key(scope).Style(s.MinWidth(0), s.Gap(design.Metrics().Gap), s.Align(s.Center)).
 		Label(tr("Conversation statistics"))
-	timingOpen := ui.NewSignal(false)
-	usageOpen := ui.NewSignal(false)
-	cacheLabel, usageLabel := tr("Cache hit %s"), tr("Usage")
+	open := ui.NewSignal(false)
+	label, prefix := tr("Conversation usage"), ""
+	if reply {
+		label, prefix = tr("Turn usage"), tr("Usage")+" "
+	}
+	timeLabel := tr("Time taken")
+	showTime := func() {
+		controlMetricElapsed(func() string {
+			return timeLabel + " " + metricDuration(elapsed.Get(), read().WallKnown)
+		}).Key(scope + ":time")
+	}
 	tokens := func() string {
 		t := read().Totals
-		return a.metricTokens(t.Input+t.Output, t.UnknownUsage > 0 || t.Unrecorded)
+		return prefix + a.metricTokens(t.Input+t.Output, t.UnknownUsage > 0 || t.Unrecorded)
 	}
-	cache := func() string {
-		t := read().Totals
-		if _, known := t.CacheHitFraction(); known {
-			return fmt.Sprintf(cacheLabel, metricCache(t))
-		}
-		return ""
-	}
-	usageReading := []func() string{tokens, cache}
 	group.Children(func() {
-		button := func(timing bool) {
-			reading, label, glyph, kind := usageReading, tr("Conversation usage"), "metrics-database", "usage"
-			visible, other := usageOpen, timingOpen
-			if reply {
-				label = tr("Turn usage")
-				reading = []func() string{func() string { return usageLabel + " " + tokens() }}
-			}
-			if timing {
-				visible, other = timingOpen, usageOpen
-				label, glyph, kind = tr("Time taken"), "clock-circle", "time"
-				reading = []func() string{func() string { return label + " " + metricDuration(elapsed.Get(), read().WallKnown) }}
-			}
-			spoken := func() string {
-				if timing {
-					return reading[0]()
-				}
-				parts := make([]string, 0, len(reading))
-				for _, part := range reading {
-					if value := part(); value != "" {
-						parts = append(parts, value)
-					}
-				}
-				return label + ": " + strings.Join(parts, ", ")
-			}
-			trigger := controlMetricButton(glyph, spoken, reading, visible.Get).Key(scope + ":" + kind)
-			var hover hoverPanelState
-			decorate := bindHoverPanel(trigger, visible, &hover, func() { other.Set(false) })
-			a.footerPopover(trigger, visible, label, design.Metrics().PanelWidth, reply, decorate, func() {
-				ui.ScrollView().Key(scope+":"+kind+"-panel").Style(s.Width(s.Fill), s.MaxHeight(func() float32 {
-					return min(design.Metrics().PanelMaxHeight, max(1, viewport.Get().Height-32))
-				})).Label(label).Children(func() {
-					controlMetricPanel(label).Children(func() {
-						if timing {
-							ui.Dynamic(func() {
-								current := read()
-								current.WallDuration = elapsed.Get()
-								a.metricsTimePanel(scope, current)
-							})
-						} else {
-							ui.Dynamic(func() { a.metricsUsagePanel(scope, read(), reply) })
-						}
-					})
+		if !reply {
+			showTime()
+		}
+		trigger := controlMetricButton(func() string { return label + ": " + tokens() }, tokens, open.Get).Key(scope + ":usage")
+		a.footerPopover(trigger, open, label, design.Metrics().PanelWidth, reply, func() {
+			ui.ScrollView().Key(scope+":usage-panel").Style(s.Width(s.Fill), s.MaxHeight(func() float32 {
+				return min(design.Metrics().PanelMaxHeight, max(1, viewport.Get().Height-32))
+			})).Label(label).Children(func() {
+				controlMetricPanel(label).Children(func() {
+					ui.Dynamic(func() { a.metricsUsagePanel(scope, read(), reply) })
 				})
 			})
+		})
+		if reply {
+			showTime()
 		}
-		button(!reply)
-		button(reply)
 	})
-	return func() bool { return timingOpen.Get() || usageOpen.Get() }
+	return open.Get
 }
 
 func (a *App) metricsUsagePanel(scope string, stats contracts.ExecutionMetrics, reply bool) {
@@ -229,27 +183,7 @@ func (a *App) metricsUsageFields(scope string, t contracts.ModelRequestTotals) {
 		}
 	}
 	tokens("input", "Input tokens", t.Input, t.UnknownUsage > 0 || t.Unrecorded)
-	tokens("cached", "Cache read", t.CacheReadTokens, t.CacheRequests == 0)
+	tokens("cached", "Cache read", t.Cached, !t.CacheKnown)
 	tokens("output", "Output tokens", t.Output, t.UnknownUsage > 0 || t.Unrecorded)
-	field("cache-hit", "Cache hit rate", metricCache(t))
 	field("cost", "Estimated cost", i18n.EstimatedCost(t.Cost.Amount, t.Cost.Incomplete || t.Unrecorded || t.UnknownUsage > 0))
-}
-
-func (a *App) metricsTimePanel(scope string, stats contracts.ExecutionMetrics) {
-	t := stats.Totals
-	duration := metricDuration(stats.WallDuration, stats.WallKnown)
-	controlMetricHeading("clock-circle", tr("Time taken"), duration)
-	field := func(key, label, value string) {
-		controlMetricField(tr(label), value).Key(scope + ":" + key)
-	}
-	field("rounds", "Rounds / steps", fmt.Sprintf(tr("%d rounds %d steps"), stats.Turns, t.Requests))
-	field("model-time", "Model request time", metricDuration(t.RequestDuration, t.TimedRequests > 0))
-	field("tool-time", "Tool time", metricDuration(stats.ToolDuration, true))
-	latency := time.Duration(0)
-	if t.FirstTokenRequests > 0 {
-		latency = t.FirstTokenLatency / time.Duration(t.FirstTokenRequests)
-	}
-	field("first-token", "Average first-token wait", metricDuration(latency, t.FirstTokenRequests > 0))
-	field("decode-time", "Decode time", metricDuration(stats.GenerationDuration, stats.GenerationDuration > 0))
-	field("output-speed", "Output speed", metricSpeed(t))
 }

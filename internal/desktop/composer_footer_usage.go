@@ -10,13 +10,13 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/i18n"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 type composerUsageState struct {
 	session        string
-	context        hoverPanelState
 	contextVisible *ui.Signal[bool]
 }
 
@@ -28,11 +28,7 @@ func footerCount(n uint64) string {
 	return s
 }
 
-func footerContextDetails(usage contracts.ContextUsage, language ...string) string {
-	lang := "en"
-	if len(language) > 0 {
-		lang = language[0]
-	}
+func footerContextDetails(usage contracts.ContextUsage, lang string) string {
 	if usage.HasWindow() {
 		if usage.Tokens != nil {
 			remaining := uint64(0)
@@ -46,7 +42,7 @@ func footerContextDetails(usage contracts.ContextUsage, language ...string) stri
 	if usage.Tokens != nil {
 		return i18n.In(lang, "%s Token used\nContext limit not reported", footerCount(*usage.Tokens))
 	}
-	return i18n.In(lang, "Context usage not reported by this harness yet")
+	return i18n.In(lang, "Context usage unavailable")
 }
 
 func footerUsageColor(p design.Tokens, fraction float64) style.Color {
@@ -86,7 +82,6 @@ func (a *App) composerUsage(session contracts.Session, state *composerUsageState
 		ui.Watch(available, func(hasReading, _ bool) {
 			if !hasReading {
 				state.contextVisible.Set(false)
-				state.context.open, state.context.keyboard = false, false
 			}
 		})
 		ui.Show(available, func() {
@@ -105,8 +100,7 @@ func (a *App) composerUsage(session contracts.Session, state *composerUsageState
 				return a.palette.Faint
 			}
 			trigger := a.footerRing(contextLabel, "", fraction, color, a.palette.Faint, state.contextVisible.Get).Key("context-usage:" + session.ID)
-			hover := bindHoverPanel(trigger, state.contextVisible, &state.context, func() {})
-			a.footerPopover(trigger, state.contextVisible, "Context window menu", 360, false, hover, func() {
+			a.footerPopover(trigger, state.contextVisible, "Context window menu", 360, false, func() {
 				ui.Dynamic(func() { a.footerContextCard(usage.Get()) })
 			})
 		})
@@ -204,22 +198,18 @@ func paintFooterArc(p *ui.Painter, bounds ui.Rect, fraction float64, color style
 	p.StrokePath(&path, 1.8, color)
 }
 
-func (a *App) footerPopover(anchor ui.Element, open *ui.Signal[bool], label string, width float32, alignStart bool, decorate func(ui.Element), body func()) {
+func (a *App) footerPopover(anchor ui.Element, open *ui.Signal[bool], label string, width float32, alignStart bool, body func()) {
 	align := style.End
 	if alignStart {
 		align = style.Start
 	}
 	viewport := ui.Current().Size()
+	decorate := bindHoverPanel(anchor, open)
 	ui.PopoverBase(anchor, open, func(panel ui.Element) {
 		panel.Label(tr(label)).Style(style.Padding(4), style.Gap(2), style.Radius(12), style.Overflow(style.Scroll),
 			style.Width(func() float32 { return max(1, min(width, viewport.Get().Width-16)) }))
-		if !a.frosted() {
-			design.OverlayShadow(panel)
-		}
-		a.floatingSurface(panel, 12)
-		if decorate != nil {
-			decorate(panel)
-		}
+		design.OverlayShadow(panel).Style(style.Background(a.palette.Overlay), style.BorderWidth(1), style.BorderColor(a.palette.Border))
+		decorate(panel)
 		panel.Children(body)
 	}, ui.Placement{Side: ui.SideTop, Align: align, Offset: 6, EdgeMargin: 8})
 }

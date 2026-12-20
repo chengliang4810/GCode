@@ -51,7 +51,7 @@ func TestStoppedConversationMetricsDoNotRecalculateOnScroll(t *testing.T) {
 	finish := start.Add(time.Second)
 	attempts := accounting.Attempts{
 		"session": {
-			metricRequest("turn", "provider", 100, 20, time.Second),
+			metricRequest("turn", "provider", 100, 20),
 		},
 	}
 	a := &App{state: contracts.Snapshot{
@@ -66,7 +66,7 @@ func TestStoppedConversationMetricsDoNotRecalculateOnScroll(t *testing.T) {
 	if allocs := testing.AllocsPerRun(30, func() { a.metricsFor("session", ""); a.metricsFor("session", "turn") }); allocs != 0 {
 		t.Fatalf("scroll rebuilt stopped metrics: %.0f allocations", allocs)
 	}
-	attempts.Record("session", metricRequest("turn", "provider", 50, 10, time.Second))
+	attempts.Record("session", metricRequest("turn", "provider", 50, 10))
 	a.state.Revision++
 	accounting.Refresh(&a.state, attempts, []string{"session"})
 	if stats := a.metricsFor("session", ""); stats.Totals.Requests != 2 {
@@ -79,7 +79,7 @@ func TestRunningMetricsOnlyAdvanceTheClock(t *testing.T) {
 	now := start.Add(2 * time.Second)
 	attempts := accounting.Attempts{
 		"session": {
-			metricRequest("turn", "provider", 100, 20, time.Second),
+			metricRequest("turn", "provider", 100, 20),
 		},
 	}
 	a := &App{state: contracts.Snapshot{
@@ -116,7 +116,7 @@ func TestSavedMetricsFollowSameRevisionDetails(t *testing.T) {
 	a.sessionSubscriptionScope = []string{firstID}
 	next := contracts.CloneSnapshot(a.state)
 	next.Messages[firstID] = []contracts.Message{{ID: "loaded", SessionID: firstID, TurnID: "loaded-turn"}}
-	attempts := accounting.Attempts{firstID: {metricRequest("loaded-turn", "provider", 100, 20, time.Second)}}
+	attempts := accounting.Attempts{firstID: {metricRequest("loaded-turn", "provider", 100, 20)}}
 	accounting.Refresh(&next, attempts, []string{firstID})
 	delete(a.state.Messages, firstID)
 

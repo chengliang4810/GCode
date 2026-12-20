@@ -13,12 +13,12 @@ func TestRefreshTurnBucketsMatchIndependentOwnMetrics(t *testing.T) {
 	start := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
 	attempts := Attempts{
 		"main": {
-			metricsRequest("one", "p", "P", "m", model.Usage{Known: true, Input: 10}, time.Second),
-			metricsRequest("", "p", "P", "naming", model.Usage{Known: true, Input: 2}, time.Second),
-			metricsRequest("request-only", "q", "Q", "m", model.Usage{Known: true, Input: 3}, time.Second),
+			metricsRequest("one", "p", "P", "m", model.Usage{Known: true, Input: 10}),
+			metricsRequest("", "p", "P", "naming", model.Usage{Known: true, Input: 2}),
+			metricsRequest("request-only", "q", "Q", "m", model.Usage{Known: true, Input: 3}),
 		},
 		"other": {
-			metricsRequest("one", "p", "P", "m", model.Usage{Known: true, Input: 999}, time.Second),
+			metricsRequest("one", "p", "P", "m", model.Usage{Known: true, Input: 999}),
 		},
 	}
 	state := contracts.Snapshot{

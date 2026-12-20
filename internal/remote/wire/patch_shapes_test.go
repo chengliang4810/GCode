@@ -197,9 +197,9 @@ func TestPatchSettingsIsOnlyForSettings(t *testing.T) {
 	}
 }
 
-func metricsEntry(t *testing.T, turns int) json.RawMessage {
+func metricsEntry(t *testing.T, requests int) json.RawMessage {
 	t.Helper()
-	encoded, err := json.Marshal(contracts.ConversationMetrics{Summary: contracts.ExecutionMetrics{Turns: turns}})
+	encoded, err := json.Marshal(contracts.ConversationMetrics{Summary: contracts.ExecutionMetrics{Totals: contracts.ModelRequestTotals{Requests: requests}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,10 +234,10 @@ func TestPatchMetricsMapOps(t *testing.T) {
 	if report.Upserts != 2 || report.Removes != 1 || report.NoopRemovals != 1 {
 		t.Fatalf("report = %+v, want 2 upserts / 1 remove / 1 no-op", report)
 	}
-	if got := snapshot.Metrics["s_1"].Summary.Turns; got != 9 {
-		t.Fatalf("s_1 turns = %d, want the rewritten 9", got)
+	if got := snapshot.Metrics["s_1"].Summary.Totals.Requests; got != 9 {
+		t.Fatalf("s_1 requests = %d, want the rewritten 9", got)
 	}
-	if snapshot.Metrics["s_3"].Summary.Turns != 4 {
+	if snapshot.Metrics["s_3"].Summary.Totals.Requests != 4 {
 		t.Fatalf("s_3 was not written: %+v", snapshot.Metrics)
 	}
 	if _, exists := snapshot.Metrics["s_2"]; exists {
@@ -421,8 +421,8 @@ func TestExtendedPatchOpWireShapes(t *testing.T) {
 		},
 		{
 			name: "metrics upsert",
-			op:   PatchOp{Domain: contracts.DomainMetrics, Op: PatchOpUpsert, ID: "s_1", Value: json.RawMessage(`{"summary":{"turns":2}}`)},
-			want: `{"domain":"metrics","op":"upsert","id":"s_1","value":{"summary":{"turns":2}}}`,
+			op:   PatchOp{Domain: contracts.DomainMetrics, Op: PatchOpUpsert, ID: "s_1", Value: json.RawMessage(`{"summary":{"totals":{"requests":2}}}`)},
+			want: `{"domain":"metrics","op":"upsert","id":"s_1","value":{"summary":{"totals":{"requests":2}}}}`,
 		},
 		{
 			name: "metrics remove",
@@ -450,7 +450,7 @@ func TestExtendedPatchOpWireShapes(t *testing.T) {
 func TestPatchFrameDecodesTheClientShapes(t *testing.T) {
 	frame := `{"revision":2,"sequence":1,"baseRevision":1,"domains":[],"ops":[
 		{"domain":"settings","op":"patchSettings","value":{"appearance.mode":"night"}},
-		{"domain":"metrics","op":"upsert","id":"s_1","value":{"summary":{"turns":2}}},
+		{"domain":"metrics","op":"upsert","id":"s_1","value":{"summary":{"totals":{"requests":2}}}},
 		{"domain":"sessions","op":"reorder","ids":["s_2","s_1"]}
 	]}`
 	var patch PatchSet
@@ -482,7 +482,7 @@ func TestPatchFrameDecodesTheClientShapes(t *testing.T) {
 	if snapshot.Settings.Appearance.Mode != "night" {
 		t.Fatalf("the settings field was not written: %+v", snapshot.Settings.Appearance)
 	}
-	if snapshot.Metrics["s_1"].Summary.Turns != 2 {
+	if snapshot.Metrics["s_1"].Summary.Totals.Requests != 2 {
 		t.Fatalf("the metrics entry was not written: %+v", snapshot.Metrics["s_1"])
 	}
 }

@@ -43,9 +43,7 @@ func (m sessionModel) recordAttempt(result model.Result) error {
 		TurnID:    m.run.ID,
 		CreatedAt: time.Now().UTC(), ToolCount: len(result.Message.Calls), Cost: m.target.model.Estimate(result.Usage),
 		ProviderID: m.target.provider.ID, ProviderName: m.target.provider.Name, ModelID: m.target.model.ID,
-		Usage: result.Usage, DecodeDuration: result.DecodeDuration,
-		RequestDuration:   result.RequestDuration,
-		FirstTokenLatency: result.FirstTokenLatency, FirstTokenObserved: result.FirstTokenObserved,
+		Usage: result.Usage,
 	})
 	// Accounting survives an error or cancellation even when no assistant
 	// execution message can safely be committed.

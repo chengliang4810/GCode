@@ -8,14 +8,13 @@ import (
 	"gcode/internal/model"
 )
 
-func metricsRequest(turn, providerID, provider, modelID string, usage model.Usage, decode time.Duration) Attempt {
+func metricsRequest(turn, providerID, provider, modelID string, usage model.Usage) Attempt {
 	return Attempt{
-		TurnID:         turn,
-		ProviderID:     providerID,
-		ProviderName:   provider,
-		ModelID:        modelID,
-		Usage:          usage,
-		DecodeDuration: decode,
+		TurnID:       turn,
+		ProviderID:   providerID,
+		ProviderName: provider,
+		ModelID:      modelID,
+		Usage:        usage,
 	}
 }
 
@@ -40,10 +39,10 @@ func TestOwnScopesTurnsMaintenanceAndModels(t *testing.T) {
 		{SessionID: "child", TurnID: "turn-1", Role: "assistant", ModelID: "p/m", Blocks: []contracts.Block{{Tool: &contracts.ToolCall{ID: "copied", StartedAt: start, FinishedAt: finishedAt(start, time.Hour)}}}},
 	}
 	requests := []Attempt{
-		metricsRequest("turn-1", "p", "Provider", "m", model.Usage{Known: true, OutputKnown: true, Input: 10, Output: 4}, time.Second),
-		metricsRequest("turn-1", "p", "Provider", "m", model.Usage{OutputKnown: true, Output: 2}, 2*time.Second),
-		metricsRequest("", "naming", "Naming", "m", model.Usage{Known: true}, time.Second),
-		metricsRequest("turn-2", "q", "Other", "m2", model.Usage{Known: true, OutputKnown: true, Input: 3, Output: 1}, time.Second),
+		metricsRequest("turn-1", "p", "Provider", "m", model.Usage{Known: true, OutputKnown: true, Input: 10, Output: 4}),
+		metricsRequest("turn-1", "p", "Provider", "m", model.Usage{OutputKnown: true, Output: 2}),
+		metricsRequest("", "naming", "Naming", "m", model.Usage{Known: true}),
+		metricsRequest("turn-2", "q", "Other", "m2", model.Usage{Known: true, OutputKnown: true, Input: 3, Output: 1}),
 	}
 	runs := []contracts.Run{
 		{ID: "turn-1", SessionID: "main", Status: "completed", StartedAt: start, FinishedAt: finishedAt(start, 5*time.Second)},
@@ -55,23 +54,25 @@ func TestOwnScopesTurnsMaintenanceAndModels(t *testing.T) {
 	if turn.Totals.Requests != 2 || turn.Totals.UnknownUsage != 1 || turn.Totals.Input != 10 || turn.Totals.Output != 6 {
 		t.Fatalf("turn totals = %+v", turn.Totals)
 	}
-	if turn.Turns != 1 || turn.GenerationDuration != 3*time.Second || turn.ToolDuration != 2*time.Second {
-		t.Fatalf("turn detail = %+v", turn)
-	}
 	if len(turn.Models) != 1 || turn.Models[0].Totals.Requests != 2 || turn.WallDuration != 5*time.Second {
 		t.Fatalf("turn models/wall = %+v", turn)
 	}
 
 	total := measureScope("main", "", messages, requests, runs)
-	if total.Totals.Requests != 4 || total.Turns != 2 || total.GenerationDuration != 5*time.Second {
+	if total.Totals.Requests != 4 || total.Totals.UnknownUsage != 1 {
 		t.Fatalf("session totals = %+v", total)
 	}
-	if total.ToolDuration != 2*time.Second || total.WallDuration != 7*time.Second || !total.WallKnown {
-		t.Fatalf("session tool/wall = %+v", total)
+	if total.WallDuration != 7*time.Second || !total.WallKnown {
+		t.Fatalf("session elapsed = %+v", total)
 	}
-	if len(total.Models) != 3 || total.Models[0].ProviderID != "p" || total.Models[1].ProviderID != "naming" || total.Models[2].ProviderID != "q" {
-		t.Fatalf("session model order = %+v", total.Models)
+	if len(total.Models) > 0 {
+		t.Fatal("session repeated per-turn models")
 	}
+	second := measureScope("main", "turn-2", messages, requests, runs)
+	if turn.Models[0].ProviderID != "p" || len(second.Models) != 1 || second.Models[0].ProviderID != "q" {
+		t.Fatal("per-turn models did not follow selection")
+	}
+
 }
 
 func TestOwnUnrecordedRequiresOwnedRunAndAssistantModel(t *testing.T) {
@@ -87,7 +88,7 @@ func TestOwnUnrecordedRequiresOwnedRunAndAssistantModel(t *testing.T) {
 	if got := measureScope("fork", "", messages, nil, runs); got.Totals.Unrecorded || got.Totals.Requests != 0 {
 		t.Fatalf("copied text without owned run affected accounting: %+v", got)
 	}
-	if got := measureScope("fork", "missing", messages, nil, runs); got.ToolDuration != 0 || got.Activity != (contracts.ActivitySummary{}) {
+	if got := measureScope("fork", "missing", messages, nil, runs); got.Totals.Requests != 0 || got.WallKnown || len(got.Models) != 0 {
 		t.Fatalf("turn-scoped copied text affected accounting: %+v", got)
 	}
 	withoutModel := []contracts.Message{{SessionID: "main", TurnID: "missing", Role: "assistant"}}
@@ -100,8 +101,8 @@ func TestOwnKnownZeroUnknownAndActiveElapsed(t *testing.T) {
 	start := time.Date(2026, 11, 12, 23, 59, 59, 0, time.UTC)
 	run := contracts.Run{ID: "turn", SessionID: "main", Status: "running", StartedAt: start}
 	requests := []Attempt{
-		metricsRequest("turn", "p", "Provider", "m", model.Usage{Known: true}, 0),
-		metricsRequest("turn", "p", "Provider", "m", model.Usage{}, 0),
+		metricsRequest("turn", "p", "Provider", "m", model.Usage{Known: true}),
+		metricsRequest("turn", "p", "Provider", "m", model.Usage{}),
 	}
 	got := measureScope("main", "turn", nil, requests, []contracts.Run{run})
 	if !got.WallKnown || got.WallDuration != 0 {
@@ -151,17 +152,6 @@ func measureScope(sessionID, turnID string, messages []contracts.Message, reques
 			executions = append(executions, r)
 		}
 	}
-	own, _ := Measure(sessionID, messages, selected, executions)
-	return own
-}
-
-func TestHookActivityIncludedWithoutCountingFinalText(t *testing.T) {
-	messages := []contracts.Message{
-		{Role: "assistant", TurnID: "one", Blocks: []contracts.Block{{Kind: "hook", Hook: &contracts.HookRecord{}}, {Kind: "text", Text: "reply"}}},
-		{Role: "assistant", TurnID: "two", Blocks: []contracts.Block{{Kind: "hook", Hook: &contracts.HookRecord{}}}},
-	}
-	all, turns := Measure("s", messages, nil, []contracts.Run{{SessionID: "s", ID: "one"}, {SessionID: "s", ID: "two"}})
-	if all.Activity.Hooks != 2 || all.Activity.Notes != 0 || turns["one"].Activity.Hooks != 1 || turns["two"].Activity.Hooks != 1 {
-		t.Fatalf("hook activity: %+v, %+v", all.Activity, turns)
-	}
+	_, turns := Measure(sessionID, messages, selected, executions)
+	return turns[turnID]
 }

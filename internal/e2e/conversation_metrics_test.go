@@ -50,10 +50,8 @@ func TestDesktopLocalConversationMetricsPanels(t *testing.T) {
 				}
 				payload, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": delta, "finish_reason": finish}}, "usage": usage})
 				w.Header().Set("Content-Type", "text/event-stream")
-				time.Sleep(20 * time.Millisecond)
 				fmt.Fprintf(w, "data: %s\n\n", payload)
 				w.(http.Flusher).Flush()
-				time.Sleep(15 * time.Millisecond)
 				fmt.Fprint(w, "data: [DONE]\n\n")
 			}))
 			defer provider.Close()
@@ -122,7 +120,6 @@ func TestDesktopLocalConversationMetricsPanels(t *testing.T) {
 				if time.Now().After(deadline) {
 					t.Fatal("metrics run did not settle")
 				}
-				time.Sleep(15 * time.Millisecond)
 			}
 			if calls.Load() != 7 || session.LastOutcome != "completed" {
 				t.Fatalf("tool loop failed: outcome=%s calls=%d runs=%+v", session.LastOutcome, calls.Load(), snapshot.Runs)
@@ -147,13 +144,12 @@ func TestDesktopLocalConversationMetricsPanels(t *testing.T) {
 			scope := "reply-metrics:" + replyID
 			timing := app.waitKey(scope + ":time")
 			usageTrigger := app.waitKey(scope + ":usage")
-			var wallDuration, generationDuration time.Duration
+			var wallDuration time.Duration
 			for _, run := range snapshot.Runs {
 				if run.SessionID == sessionID && run.RequestID == requestID && run.FinishedAt != nil {
 					wallDuration = run.FinishedAt.Sub(run.StartedAt)
 				}
 			}
-			generationDuration = snapshot.Metrics[sessionID].Summary.GenerationDuration
 			if want := "用时 " + i18n.Duration(i18n.English, wallDuration.Milliseconds()); wallDuration <= 0 || !strings.Contains(timing.Label, want) {
 				t.Fatalf("reply does not show the turn's wall time: %s; want %s", timing.Label, want)
 			}
@@ -187,7 +183,7 @@ func TestDesktopLocalConversationMetricsPanels(t *testing.T) {
 			}
 			panel := app.hoverMetricPanel(scope + ":usage")
 			trigger := app.waitKey(scope + ":usage")
-			for key, want := range map[string]string{"input": "9.2万 Token", "cached": "2万 Token", "output": "1.6千 Token", "cache-hit": "34.0%", "model": "Metrics fixture, model"} {
+			for key, want := range map[string]string{"input": "9.2万 Token", "cached": "2万 Token", "output": "1.6千 Token", "cost": "—", "model": "Metrics fixture, model"} {
 				if got := app.waitKey(scope + ":" + key).Label; !strings.Contains(got, want) {
 					t.Fatalf("%s: %s; want %s", key, got, want)
 				}
@@ -213,15 +209,6 @@ func TestDesktopLocalConversationMetricsPanels(t *testing.T) {
 				t.Fatal(err)
 			}
 			app.waitKey(scope + ":usage-panel")
-			app.hoverMetricPanel(scope + ":time")
-			app.waitKey(scope + ":output-speed")
-			if label := app.waitKey(scope + ":decode-time").Label; !strings.Contains(label, i18n.Duration(i18n.English, generationDuration.Milliseconds())) {
-				t.Fatalf("reply time panel does not show the observed generation time: %s", label)
-			}
-			if err := app.client.call("idle", map[string]int{"timeout": 2000}, nil); err != nil {
-				t.Fatal(err)
-			}
-			app.capture("reply-time-panel")
 			if err := app.client.call("input", map[string]any{"events": []map[string]any{{"type": "key", "key": "Escape"}}}, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -235,20 +222,14 @@ func TestDesktopLocalConversationMetricsPanels(t *testing.T) {
 			if got := app.waitKey(scope + ":time").Label; strings.Contains(got, "1 轮 7 步") || !strings.Contains(got, "用时") {
 				t.Fatal(got)
 			}
-			app.hoverMetricPanel(scope + ":time")
-			if got := app.waitKey(scope + ":rounds").Label; !strings.Contains(got, "1 轮 7 步") {
-				t.Fatal(got)
-			}
-			for _, key := range []string{"model-time", "tool-time", "first-token", "decode-time", "output-speed"} {
-				if label := app.waitKey(scope + ":" + key).Label; strings.Contains(label, "—") {
-					t.Fatalf("missing observed timing: %s", label)
+			app.hoverMetricPanel(scope + ":usage")
+			for key, want := range map[string]string{"input": "9.2万 Token", "cached": "2万 Token", "output": "1.6千 Token", "cost": "—"} {
+				if got := app.waitKey(scope + ":" + key).Label; !strings.Contains(got, want) {
+					t.Fatalf("conversation %s: %s; want %s", key, got, want)
 				}
 			}
 			app.assertNoMetricCoverage()
-			if err := app.client.call("idle", map[string]int{"timeout": 2000}, nil); err != nil {
-				t.Fatal(err)
-			}
-			app.capture("conversation-time-panel")
+			app.captureAfterIdle("conversation-usage-panel")
 			if err := app.client.call("input", map[string]any{"events": []map[string]any{{
 				"type": "pointerMove", "x": 20, "y": 80,
 			}}}, nil); err != nil {
@@ -259,8 +240,8 @@ func TestDesktopLocalConversationMetricsPanels(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				if _, err := tree.findKey(scope + ":time-panel"); err == nil {
-					return fmt.Errorf("time panel remains open without hover")
+				if _, err := tree.findKey(scope + ":usage-panel"); err == nil {
+					return fmt.Errorf("usage panel remains open without hover")
 				}
 				return nil
 			})
@@ -314,9 +295,8 @@ func (app *nativeApp) assertNoMetricCoverage() {
 	}
 	for _, node := range tree.Nodes {
 		for _, removed := range []string{
-			"缓存计数覆盖", "速度计数覆盖", "首字计数覆盖", "速度不包含首字等待和工具执行时间。",
-			"Cache count coverage", "Speed count coverage", "First-token count coverage",
-			"Speed excludes first-token wait and tool execution.",
+			"缓存命中率", "首字等待", "生成耗时", "输出速度",
+			"Cache hit rate", "Average first-token wait", "Decode time", "Output speed",
 			"Only reported usage is counted; totals may be incomplete.", "仅统计已上报用量，总计可能不完整。",
 		} {
 			if strings.Contains(node.Label, removed) {
@@ -568,10 +548,6 @@ func TestDesktopLocalConversationMetricsVisibility(t *testing.T) {
 			app.await("Escape dismisses the hovered context card", func() error { return contextPanelVisible(false) })
 			if label := app.waitKey(scope + ":time").Label; strings.Count(label, "Time taken") != 1 || strings.Contains(label, "steps") {
 				t.Fatalf("unexpected time trigger: %s", label)
-			}
-			app.hoverMetricPanel(scope + ":time")
-			if label := app.waitKey(scope + ":rounds").Label; !strings.Contains(label, "rounds") || !strings.Contains(label, "steps") {
-				t.Fatalf("time panel is missing round and step counts: %s", label)
 			}
 		})
 	}

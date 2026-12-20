@@ -100,7 +100,7 @@ func TestRenderShapes(t *testing.T) {
 					},
 					Metrics: map[string]contracts.ConversationMetrics{
 						"s1": {Turns: map[string]contracts.ExecutionMetrics{
-							"turn1": {Totals: contracts.ModelRequestTotals{Requests: 1, DecodeTokens: 380, DecodeDuration: 4 * time.Second}},
+							"turn1": {Totals: contracts.ModelRequestTotals{Requests: 1, Output: 380}},
 						}},
 					},
 					Queue: []contracts.QueuedMessage{{ID: "q1", SessionID: "s1", Text: "and then borrow one"}},

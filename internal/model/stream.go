@@ -8,7 +8,6 @@ import (
 	"io"
 	"sort"
 	"strings"
-	"time"
 )
 
 // ErrStreamInterrupted means the response ended before its protocol completion event.
@@ -190,22 +189,10 @@ func (s *streamState) finish() (Result, error) {
 }
 
 // decodeStream owns SSE framing only. Adapters own all provider event decoding.
-func decodeStream(reader io.Reader, decoder streamDecoder, emit func(Delta) error) (result Result, err error) {
-	started := time.Now()
-	var firstOutput time.Time
-	defer func() {
-		if !firstOutput.IsZero() {
-			result.DecodeDuration = time.Since(firstOutput)
-			result.FirstTokenObserved = true
-			result.FirstTokenLatency = firstOutput.Sub(started)
-		}
-	}()
+func decodeStream(reader io.Reader, decoder streamDecoder, emit func(Delta) error) (Result, error) {
 	publish := func(delta Delta) error {
 		if !delta.Output && delta.Text == "" && delta.Reasoning == "" {
 			return nil
-		}
-		if firstOutput.IsZero() {
-			firstOutput = time.Now()
 		}
 		if emit != nil {
 			return emit(delta)

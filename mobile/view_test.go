@@ -474,7 +474,7 @@ func TestTranscriptEndsWithWhatTheTurnCost(t *testing.T) {
 		}}},
 		Metrics: map[string]contracts.ConversationMetrics{
 			"s1": {Turns: map[string]contracts.ExecutionMetrics{
-				"t1": {Totals: contracts.ModelRequestTotals{DecodeTokens: 400, DecodeDuration: 4 * time.Second}},
+				"t1": {Totals: contracts.ModelRequestTotals{Input: 1200, Output: 400}},
 			}},
 		},
 	}
@@ -487,8 +487,8 @@ func TestTranscriptEndsWithWhatTheTurnCost(t *testing.T) {
 	}
 	for _, want := range []string{
 		a.t("Time taken") + " " + i18n.Duration(a.language, 65000),
-		a.t("%s Token/s", "100"),
-		a.t("%s Token", "1.5K"),
+
+		a.t("%s Token", "1.6K"),
 	} {
 		reading, found := tt.Find(want)
 		if !found || reading.Y < copyButton.Bounds.Y || reading.Y+reading.H > copyButton.Bounds.Y+copyButton.Bounds.H {
@@ -509,8 +509,8 @@ func TestTranscriptWithoutMetricsShowsNoReadings(t *testing.T) {
 	a.screen = screenTranscript
 	a.openSession = "s1"
 	tt := build(t, a)
-	if tt.HasText(a.t("%s Token/s", "0")) {
-		t.Fatalf("a turn nobody measured reports zero speed: %v", tt.Texts())
+	if tt.HasText(a.t("%s Token", "0")) {
+		t.Fatalf("a turn nobody measured reports zero tokens: %v", tt.Texts())
 	}
 	if tt.HasText(a.t("Time taken") + " " + i18n.Duration(a.language, 0)) {
 		t.Fatalf("a turn nobody timed reports zero duration: %v", tt.Texts())

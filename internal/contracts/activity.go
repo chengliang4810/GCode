@@ -189,26 +189,6 @@ func SummarizeActivity(blocks []Block) ActivitySummary {
 	return summary
 }
 
-// TurnActivity returns the working prefix of an assistant turn; trailing reply
-// text remains outside the compact activity group, as in the source transcript.
-func TurnActivity(messages []*Message, turnID string) []Block {
-	blocks := []Block{}
-	last := -1
-	for _, message := range messages {
-		if message.Role != "assistant" || message.TurnID != turnID {
-			continue
-		}
-		for _, block := range message.Blocks {
-			blocks = append(blocks, block)
-			switch block.Kind {
-			case "reasoning", "tool", "toolCall", "toolResult", "subagent", "question", "hook":
-				last = len(blocks) - 1
-			}
-		}
-	}
-	return blocks[:last+1]
-}
-
 func (s ActivitySummary) Label() string {
 	segments := []string{}
 	plural := func(n int, one, many string) string {

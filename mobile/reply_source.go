@@ -1,13 +1,10 @@
 package main
 
 import (
-	"fmt"
-	"strings"
+	"gcode/internal/i18n"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-
-	"gcode/internal/i18n"
 )
 
 type replySourcePanel struct {
@@ -34,9 +31,6 @@ func (a *app) replyFooter(k tokens, row transcriptRow, copyState *replyCopyState
 		if row.DurationMS > 0 {
 			reading := i18n.Duration(a.language, row.DurationMS)
 			replyDuration(k, a.t("Time taken")+" "+reading, reading)
-		}
-		if speed, known := row.Totals.TokensPerSecond(); known {
-			replyReading(k, a.t("%s Token/s", strings.TrimSuffix(fmt.Sprintf("%.1f", speed), ".0")))
 		}
 		count, known := row.tokenUsage()
 		if known {

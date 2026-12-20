@@ -15,11 +15,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func metricRequest(turn, provider string, input, output int, duration time.Duration) accounting.Attempt {
+func metricRequest(turn, provider string, input, output int) accounting.Attempt {
 	return accounting.Attempt{TurnID: turn,
 		ProviderID: provider, ProviderName: provider, ModelID: "family/model",
-		Usage:          model.Usage{Known: true, OutputKnown: true, CacheKnown: true, Input: input, Output: output, Cached: input / 2},
-		DecodeDuration: duration}
+		Usage: model.Usage{Known: true, OutputKnown: true, CacheKnown: true, Input: input, Output: output, Cached: input / 2}}
 }
 
 func TestConversationMetricsIncludeOnlyOwnedWork(t *testing.T) {
@@ -30,25 +29,25 @@ func TestConversationMetricsIncludeOnlyOwnedWork(t *testing.T) {
 	}
 	attempts := accounting.Attempts{
 		"main": {
-			metricRequest("first", "A", 100, 100, time.Second),
-			metricRequest("first", "A", 20, 10, time.Second),
-			metricRequest("second", "B", 200, 90, 9*time.Second),
-			metricRequest("", "Naming", 1, 1, time.Second),
+			metricRequest("first", "A", 100, 100),
+			metricRequest("first", "A", 20, 10),
+			metricRequest("second", "B", 200, 90),
+			metricRequest("", "Naming", 1, 1),
 		},
 		"child": {
-			metricRequest("child-turn", "C", 10, 10, time.Second),
+			metricRequest("child-turn", "C", 10, 10),
 		},
 		"nested": {
-			metricRequest("nested-turn", "D", 10, 10, time.Second),
+			metricRequest("nested-turn", "D", 10, 10),
 		},
 		"other-child": {
-			metricRequest("other-turn", "C", 5, 5, time.Second),
+			metricRequest("other-turn", "C", 5, 5),
 		},
 		"side": {
-			metricRequest("side-turn", "S", 999, 999, time.Second),
+			metricRequest("side-turn", "S", 999, 999),
 		},
 		"fork": {
-			metricRequest("fork-turn", "F", 999, 999, time.Second),
+			metricRequest("fork-turn", "F", 999, 999),
 		},
 	}
 	a := &App{state: contracts.Snapshot{
@@ -72,14 +71,14 @@ func TestConversationMetricsIncludeOnlyOwnedWork(t *testing.T) {
 	accounting.Refresh(&a.state, attempts, []string{"main", "child"})
 	reply := a.metricsFor("main", "first")
 	if reply.Totals.Requests != 2 || reply.Totals.Input+reply.Totals.Output != 230 ||
-		len(reply.Models) != 1 || reply.GenerationDuration != 2*time.Second {
+		len(reply.Models) != 1 {
 		t.Fatalf("reply scope or multi-model totals: %+v", reply)
 	}
 	if reply.WallDuration != 10*time.Second {
 		t.Fatalf("reply wall time counted overlapping subagent runs: %v", reply.WallDuration)
 	}
 	total := a.metricsFor("main", "")
-	if total.Totals.Requests != 4 || total.Totals.Input+total.Totals.Output != 522 || total.GenerationDuration != 12*time.Second {
+	if total.Totals.Requests != 4 || total.Totals.Input+total.Totals.Output != 522 {
 		t.Fatalf("conversation counted another session or omitted maintenance: %+v", total)
 	}
 	if total.WallDuration != 25*time.Second {
@@ -119,7 +118,7 @@ func TestConversationMetricsUnknownAndZero(t *testing.T) {
 func TestConversationMetricsMarkUnrecordedRunsWithoutChargingForks(t *testing.T) {
 	attempts := accounting.Attempts{
 		"main": {
-			metricRequest("new", "P", 100, 20, time.Second),
+			metricRequest("new", "P", 100, 20),
 		},
 	}
 	a := &App{state: contracts.Snapshot{
@@ -151,12 +150,10 @@ func TestConversationMetricsVisibilityFollowsUsefulData(t *testing.T) {
 		{name: "unknown failed request"},
 		{name: "reported zero", request: accounting.Attempt{Usage: model.Usage{Known: true}}, want: []string{"0 Token"}},
 		{name: "partial usage", request: accounting.Attempt{Usage: model.Usage{Input: 12}}, want: []string{"12 Token"}},
-		{name: "generation time only", request: accounting.Attempt{DecodeDuration: time.Second}, want: []string{"Time taken —"}},
 		{name: "wall time", request: accounting.Attempt{Usage: model.Usage{Known: true}}, run: 2500 * time.Millisecond, want: []string{"Time taken 2s"}},
 		{name: "known zero wall time", request: accounting.Attempt{Usage: model.Usage{Known: true}}, zeroRun: true, want: []string{"Time taken 0s"}},
-		{name: "negative generation time", request: accounting.Attempt{DecodeDuration: -time.Second}},
-		{name: "cache without usable denominator", request: accounting.Attempt{Usage: model.Usage{CacheKnown: true}}},
-		{name: "cache", request: accounting.Attempt{Usage: model.Usage{CacheKnown: true, Input: 20, Cached: 10}}, want: []string{"20 Token", "Cache hit 50.0%"}},
+		{name: "cache flag without usage", request: accounting.Attempt{Usage: model.Usage{CacheKnown: true}}},
+		{name: "cache", request: accounting.Attempt{Usage: model.Usage{CacheKnown: true, Input: 20, Cached: 10}}, want: []string{"20 Token"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := testApp(t)
@@ -250,7 +247,7 @@ func TestConversationMetricsElapsedSecondsAndStableDigits(t *testing.T) {
 					a := testApp(t)
 					a.state.Settings.General.Language = language
 					a.palette = design.Palette("gcode-dark", dark)
-					stats := contracts.ExecutionMetrics{Turns: 2, ExecutionTime: contracts.ExecutionTime{WallKnown: true}, Totals: contracts.ModelRequestTotals{Requests: 47, Input: 100}}
+					stats := contracts.ExecutionMetrics{ExecutionTime: contracts.ExecutionTime{WallKnown: true}, Totals: contracts.ModelRequestTotals{Requests: 47, Input: 100}}
 					reading := ui.NewSignalFunc(stats, func(a, b contracts.ExecutionMetrics) bool { return a.WallDuration == b.WallDuration })
 					tt := ui.NewTester(func() {
 						c := ui.Current()
@@ -304,7 +301,7 @@ func TestConversationMetricsFooterThemesAndNarrowWidth(t *testing.T) {
 		a := testApp(t)
 		sessionID := a.state.Sessions[0].ID
 		a.palette = design.Palette("gcode-dark", dark)
-		attempts := accounting.Attempts{sessionID: {metricRequest("turn", "Custom provider", 100, 20, time.Second)}}
+		attempts := accounting.Attempts{sessionID: {metricRequest("turn", "Custom provider", 100, 20)}}
 		turnStarted, turnFinished := time.Now().Add(-time.Second), time.Now()
 		a.state.Runs = []contracts.Run{{ID: "turn", SessionID: sessionID, StartedAt: turnStarted, FinishedAt: &turnFinished, DurationMS: 1000}}
 		message := contracts.Message{ID: "reply", SessionID: sessionID, TurnID: "turn", CreatedAt: time.Now(),
@@ -340,7 +337,7 @@ func TestConversationMetricsFooterThemesAndNarrowWidth(t *testing.T) {
 			}
 			tt.MoveTo(ui.Point{X: usage.X + usage.W/2, Y: usage.Y + usage.H/2})
 			tt.Advance(time.Second)
-			if !tt.HasText("Custom provider") || !tt.HasText("family/model") || !tt.HasText("50.0%") {
+			if !tt.HasText("Custom provider") || !tt.HasText("family/model") || !tt.HasText("50 Token") {
 				t.Fatalf("full reply panel missing fields: %v", tt.Texts())
 			}
 			if tt.HasText("Cache count coverage") || tt.HasText("1/1 requests") {
@@ -364,34 +361,24 @@ func TestConversationMetricsFooterThemesAndNarrowWidth(t *testing.T) {
 			showReply.Set(false)
 			tt.Frame()
 			conversationTime, timeOK := tt.Find("Time taken 1s")
-			conversationUsage, usageOK := tt.Find("Conversation usage: 120 Token, Cache hit 50.0%")
+			conversationUsage, usageOK := tt.Find("Conversation usage: 120 Token")
 			if !timeOK || !usageOK || conversationTime.X+conversationTime.W > conversationUsage.X {
 				t.Fatalf("composer footer must show time before usage: time=%+v usage=%+v", conversationTime, conversationUsage)
 			}
 			tt.MoveTo(ui.Point{X: conversationTime.X + conversationTime.W/2, Y: conversationTime.Y + conversationTime.H/2})
 			tt.Advance(time.Second)
-			if !tt.HasText("Time taken") || !tt.HasText("Output speed") || !tt.HasText("1s") || !tt.HasText("1 rounds 1 steps") {
-				t.Fatalf("time panel did not open at %+v (width %d): %v", conversationTime, width, tt.Texts())
-			}
-			for _, removed := range []string{"Speed count coverage", "First-token count coverage", "Speed excludes first-token wait and tool execution."} {
-				if tt.HasText(removed) {
-					t.Fatalf("time panel still shows %q", removed)
-				}
-			}
-			tt.MoveTo(ui.Point{X: float32(width - 1), Y: 699})
-			tt.Advance(time.Second)
-			if tt.HasText("Output speed") {
-				t.Fatal("leaving the trigger and panel did not close the time panel")
+			if tt.HasText("Output speed") || tt.HasText("Rounds / steps") {
+				t.Fatal("elapsed time opened a request timing panel")
 			}
 		}
 	}
 }
 
-func TestConversationMetricsMultiModelPanelUpdatesAndMissingTiming(t *testing.T) {
+func TestConversationMetricsMultiModelPanelUpdatesAndMissingCache(t *testing.T) {
 	a := testApp(t)
 	sessionID := a.state.Sessions[0].ID
-	first := metricRequest("turn", "Provider A", 100, 20, time.Second)
-	second := metricRequest("turn", "Provider B", 200, 40, 2*time.Second)
+	first := metricRequest("turn", "Provider A", 100, 20)
+	second := metricRequest("turn", "Provider B", 200, 40)
 	second.Usage.CacheKnown = false
 	attempts := accounting.Attempts{sessionID: {first, second}}
 	turnStarted, turnFinished := time.Now().Add(-4*time.Second), time.Now()
@@ -407,12 +394,12 @@ func TestConversationMetricsMultiModelPanelUpdatesAndMissingTiming(t *testing.T)
 	if err := tt.Click("Turn usage: Usage 360 Token"); err != nil {
 		t.Fatal(err)
 	}
-	for _, text := range []string{"Provider A", "Provider B", "family/model", "50.0%", "—"} {
+	for _, text := range []string{"Provider A", "Provider B", "family/model", "50 Token", "—"} {
 		if !tt.HasText(text) {
 			t.Fatalf("multi-model or missing-cache detail omitted %q: %v", text, tt.Texts())
 		}
 	}
-	attempts.Record(sessionID, metricRequest("turn", "Provider A", 100, 20, time.Second))
+	attempts.Record(sessionID, metricRequest("turn", "Provider A", 100, 20))
 	a.state.Revision++
 	accounting.Refresh(&a.state, attempts, []string{sessionID})
 	a.publishConversationMetrics()
@@ -421,11 +408,8 @@ func TestConversationMetricsMultiModelPanelUpdatesAndMissingTiming(t *testing.T)
 		t.Fatalf("open panel did not update with new accounting: %v", tt.Texts())
 	}
 	tt.Key(0, ui.KeyEscape)
-	if err := tt.Click("Time taken 4s"); err != nil {
-		t.Fatal(err)
-	}
-	if tt.HasText("0/3 requests") || !tt.HasText("—") || !tt.HasText("20 Token/s") || !tt.HasText("4s") {
-		t.Fatalf("historical missing timing was inferred: %v", tt.Texts())
+	if !tt.HasText("Time taken 4s") || tt.HasText("Provider B") {
+		t.Fatalf("closing usage affected the run duration or kept the panel: %v", tt.Texts())
 	}
 }
 
@@ -443,7 +427,7 @@ func TestSubagentFooterWrapAndStop(t *testing.T) {
 				a.state.Sessions[i] = child
 			}
 		}
-		attempts := accounting.Attempts{child.ID: {metricRequest("turn", "Magipe", 100, 20, time.Second)}}
+		attempts := accounting.Attempts{child.ID: {metricRequest("turn", "Magipe", 100, 20)}}
 		finished := time.Now()
 		a.state.Runs = []contracts.Run{{ID: "turn", SessionID: child.ID, StartedAt: finished.Add(-time.Second), FinishedAt: &finished, Status: "completed"}}
 		a.state.Messages[child.ID] = nil
@@ -458,7 +442,7 @@ func TestSubagentFooterWrapAndStop(t *testing.T) {
 			modelLabel := child.ModelID + " " + a.t(child.ReasoningLevel)
 			model, modelOK := tt.Find(modelLabel)
 			timing, timingOK := tt.Find("Time taken 1s")
-			usage, usageOK := tt.Find("Conversation usage: 120 Token, Cache hit 50.0%")
+			usage, usageOK := tt.Find("Conversation usage: 120 Token")
 			stopLabel := "Stop response in " + child.Title
 			stop, stopOK := tt.Find(stopLabel)
 			if !modelOK || !timingOK || !usageOK || !stopOK {

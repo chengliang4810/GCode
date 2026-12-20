@@ -26,13 +26,13 @@ func TestFooterContextDetailsKeepUnknownZeroAndOverCapacity(t *testing.T) {
 		usage contracts.ContextUsage
 		want  string
 	}{
-		{contracts.ContextUsage{}, "Context usage not reported by this harness yet"},
+		{contracts.ContextUsage{}, "Context usage unavailable"},
 		{contracts.ContextUsage{Tokens: footerNumber(0)}, "0 Token used\nContext limit not reported"},
 		{contracts.ContextUsage{Window: footerNumber(200000)}, "200,000 Token capacity\nWaiting for context usage"},
 		{contracts.ContextUsage{Tokens: footerNumber(0), Window: footerNumber(200000)}, "0 / 200,000 Token\n200,000 Token remaining"},
 		{contracts.ContextUsage{Tokens: footerNumber(240000), Window: footerNumber(200000)}, "240,000 / 200,000 Token\n0 Token remaining"},
 	} {
-		if got := footerContextDetails(tc.usage); got != tc.want {
+		if got := footerContextDetails(tc.usage, "en"); got != tc.want {
 			t.Errorf("details = %q, want %q", got, tc.want)
 		}
 	}
@@ -93,7 +93,7 @@ func TestFooterUsageIsIndependentAcrossMainAndSide(t *testing.T) {
 	if !tt.HasText("18,000/200,000 (9.0%)") || tt.HasText("150,000/200,000 (75.0%)") {
 		t.Fatal("side card borrowed the main conversation's context")
 	}
-	if a.footerUsage.context.open || !a.sideComposer(child.ID).FooterUsage.context.open {
+	if a.footerUsage.contextVisible.Peek() || !a.sideComposer(child.ID).FooterUsage.contextVisible.Peek() {
 		t.Fatal("side popup changed main popup state")
 	}
 	applyFooterContext(a, child.ID, contracts.ContextUsage{})
@@ -116,7 +116,7 @@ func TestFooterContextAppearsWithFirstReportedUsageAndKeepsItsWidth(t *testing.T
 	// reply reports a count or a capacity, the ring and its card stay hidden.
 	a.state.Messages[a.sessionID] = []contracts.Message{{ID: "first-user-message", Role: "user", SessionID: a.sessionID}}
 	tt.Frame()
-	if _, ok := tt.Find("Context usage"); ok || a.footerUsage.context.open {
+	if _, ok := tt.Find("Context usage"); ok || a.footerUsage.contextVisible.Peek() {
 		t.Fatal("the first user message revealed a ring without any context data")
 	}
 	applyFooterContext(a, a.sessionID, contracts.ContextUsage{Window: footerNumber(200000)})
@@ -156,7 +156,7 @@ func TestFooterContextHoverShowsDetailsAndDismisses(t *testing.T) {
 	}
 	tt.MoveTo(ui.Point{X: panel.X + 4, Y: panel.Y + 4})
 	tt.Advance(time.Second)
-	if !a.footerUsage.context.open {
+	if !a.footerUsage.contextVisible.Peek() {
 		t.Fatal("entering the details panel closed it")
 	}
 	enter()

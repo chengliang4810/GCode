@@ -26,15 +26,10 @@ func TestActivitySummaryUsesInvocationIdentityAndUniqueEditedPaths(t *testing.T)
 	}
 }
 
-func TestTurnActivityExcludesFinalReplyAndOtherTurns(t *testing.T) {
-	messages := []*Message{{TurnID: "a", Role: "user", Blocks: []Block{{Kind: "text", Text: "request"}}}, {TurnID: "a", Role: "assistant", Blocks: []Block{{ID: "r", Kind: "reasoning", Text: "thought"}, {ID: "n", Kind: "text", Text: "intermediate note"}, {ID: "t", Kind: "tool", Tool: &ToolCall{ID: "read", Kind: ToolReadFile}}, {ID: "reply", Kind: "text", Text: "Final answer"}}}, {TurnID: "b", Role: "assistant", Blocks: []Block{{Kind: "tool", Tool: &ToolCall{ID: "other", Kind: ToolExec}}}}}
-	activity := TurnActivity(messages, "a")
-	if len(activity) != 3 {
-		t.Fatalf("working prefix includes final/foreign blocks: %+v", activity)
-	}
-	summary := SummarizeActivity(activity)
-	if summary.Notes != 1 || summary.Commands != 0 || summary.Reads != 1 {
-		t.Fatal("summary incorporated final reply or another turn")
+func TestActivitySummaryCountsHooksAndNotes(t *testing.T) {
+	summary := SummarizeActivity([]Block{{Kind: "text", Text: "intermediate note"}, {Kind: "hook", Hook: &HookRecord{}}, {Kind: "tool", Tool: &ToolCall{ID: "read", Kind: ToolReadFile}}})
+	if summary.Notes != 1 || summary.Reads != 1 || summary.Hooks != 1 {
+		t.Fatalf("activity counts = %+v", summary)
 	}
 	if (ActivitySummary{Thoughts: 1}).Label() != "Thought process" || (ActivitySummary{Notes: 2}).Label() != "2 progress updates" || (ActivitySummary{}).Label() != "" {
 		t.Fatal("thought/note-only labels diverged from source")

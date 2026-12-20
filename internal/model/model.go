@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"time"
 
 	"gcode/internal/providerlogo"
 )
@@ -282,8 +281,7 @@ type Tool struct {
 type Usage struct {
 	// Known requires provider-reported input and output counters; explicit zero
 	// counts. Otherwise Input and Output retain only the reported lower bounds.
-	Known bool `json:"known"`
-	// OutputKnown permits decode-speed accounting even if input was omitted.
+	Known       bool `json:"known"`
 	OutputKnown bool `json:"outputKnown"`
 	// CacheKnown requires explicitly reported cached input and total input.
 	// Missing cache fields are never an observed zero-hit request.
@@ -325,15 +323,6 @@ type Result struct {
 	Message Message
 	Usage   Usage
 	Stop    StopReason
-	// DecodeDuration spans the first output delta through protocol completion.
-	// Zero means no observed streaming output, never request wall time.
-	DecodeDuration time.Duration
-	// RequestDuration includes transport setup, HTTP retries and stream delivery.
-	RequestDuration time.Duration
-	// FirstTokenLatency includes setup and ends at the first observed output.
-	// FirstTokenObserved distinguishes a real zero latency from missing output.
-	FirstTokenLatency  time.Duration
-	FirstTokenObserved bool
 }
 
 // StopReason describes execution semantics, independent of provider finish strings.

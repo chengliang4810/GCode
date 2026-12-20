@@ -6,15 +6,11 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-type hoverPanelState struct {
-	open, keyboard bool
-}
-
 // bindHoverPanel keeps the popup open as the pointer crosses the gap. A
 // keyboard opening stays open until the native popup dismisses it.
-func bindHoverPanel(trigger ui.Element, visible *ui.Signal[bool], state *hoverPanelState, onOpen func()) func(ui.Element) {
+func bindHoverPanel(trigger ui.Element, visible *ui.Signal[bool]) func(ui.Element) {
 	c := ui.Current()
-	var triggerHovered, panelHovered, suppressed bool
+	var triggerHovered, panelHovered, suppressed, keyboardOpen bool
 	var cancel func()
 	stop := func() {
 		if cancel != nil {
@@ -25,23 +21,21 @@ func bindHoverPanel(trigger ui.Element, visible *ui.Signal[bool], state *hoverPa
 	ui.OnCleanup(stop)
 	reconcile := func() {
 		stop()
-		if !triggerHovered && !panelHovered && visible.Peek() && !state.keyboard {
+		if !triggerHovered && !panelHovered && visible.Peek() && !keyboardOpen {
 			cancel = c.After(180*time.Millisecond, func() { visible.Set(false) })
 		}
 	}
 	open := func(keyboard bool) {
-		onOpen()
-		state.keyboard = keyboard
+		keyboardOpen = keyboard
 		visible.Set(true)
 		reconcile()
 	}
 	ui.Watch(visible.Get, func(show, _ bool) {
-		state.open = show
 		if !show {
 			stop()
 			panelHovered = false
 			suppressed = triggerHovered
-			state.keyboard = false
+			keyboardOpen = false
 		}
 	})
 	trigger.OnHover(func(hovered bool) {

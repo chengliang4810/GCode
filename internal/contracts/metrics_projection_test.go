@@ -6,8 +6,8 @@ func TestSnapshotOwnsDurableStatisticsAndScopesTurnDetails(t *testing.T) {
 	source := Snapshot{
 		Sessions: []Session{{ID: "main"}, {ID: "child"}},
 		Metrics: map[string]ConversationMetrics{
-			"main":  {Summary: ExecutionMetrics{Models: []ModelMetrics{{Provider: "saved"}}}, Turns: map[string]ExecutionMetrics{"run": {Turns: 1}}},
-			"child": {Summary: ExecutionMetrics{ExecutionTime: ExecutionTime{WallKnown: true}}, Turns: map[string]ExecutionMetrics{"child-run": {Turns: 1}}},
+			"main":  {Summary: ExecutionMetrics{Models: []ModelMetrics{{Provider: "saved"}}}, Turns: map[string]ExecutionMetrics{"run": {Totals: ModelRequestTotals{Requests: 1}}}},
+			"child": {Summary: ExecutionMetrics{ExecutionTime: ExecutionTime{WallKnown: true}}, Turns: map[string]ExecutionMetrics{"child-run": {Totals: ModelRequestTotals{Requests: 1}}}},
 		},
 	}
 	copied := CloneSnapshot(source)

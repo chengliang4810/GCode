@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestOversizedStreamEventsAreTerminalFailures(t *testing.T) {
@@ -163,7 +162,7 @@ func (r *afterEmissionReader) Read(data []byte) (int, error) {
 	return r.reader.Read(data)
 }
 
-func TestDecodeTimingUsesFirstActualOutput(t *testing.T) {
+func TestStreamDistinguishesOutputFromProtocolEvents(t *testing.T) {
 	for _, tc := range []struct {
 		name                string
 		adapter             adapter
@@ -175,32 +174,16 @@ func TestDecodeTimingUsesFirstActualOutput(t *testing.T) {
 		{"messages tool", messagesAdapter{}, `{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t","name":"Read"}}`, `{"type":"content_block_delta","index":0,"delta":{"partial_json":"{}"}}`, "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"}}\n\ndata: {\"type\":\"message_stop\"}"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			reader, writer := io.Pipe()
-			defer reader.Close()
-			go func() {
-				defer writer.Close()
-				_, _ = io.WriteString(writer, "data: "+tc.before+"\n\n")
-				// Simulate provider prefill separately from decode.
-				time.Sleep(60 * time.Millisecond)
-				_, _ = io.WriteString(writer, "data: "+tc.output+"\n\n")
-				time.Sleep(20 * time.Millisecond)
-				_, _ = io.WriteString(writer, "data: "+tc.end+"\n\n")
-			}()
-			started := time.Now()
-			result, err := decodeStream(reader, tc.adapter.decoder(), nil)
-			if err != nil || result.DecodeDuration <= 0 || time.Since(started)-result.DecodeDuration < 50*time.Millisecond {
-				t.Fatalf("timing included first-token wait or missed tool output: %v, %+v", err, result)
+			stream := "data: " + tc.before + "\n\ndata: " + tc.output + "\n\ndata: " + tc.end + "\n\n"
+			var outputs []Delta
+			_, err := decodeStream(strings.NewReader(stream), tc.adapter.decoder(), func(d Delta) error {
+				outputs = append(outputs, d)
+				return nil
+			})
+			if err != nil || len(outputs) != 1 || (!outputs[0].Output && outputs[0].Reasoning == "") {
+				t.Fatalf("output events=%+v, err=%v", outputs, err)
 			}
 		})
-	}
-	for _, fixture := range []string{
-		"data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
-		`{"choices":[{"message":{"content":"buffered"}}],"usage":{"prompt_tokens":10,"completion_tokens":3}}`,
-	} {
-		result, _ := decodeStream(strings.NewReader(fixture), chatAdapter{}.decoder(), nil)
-		if result.DecodeDuration != 0 {
-			t.Fatal("non-streaming output or empty deltas invented speed")
-		}
 	}
 }
 

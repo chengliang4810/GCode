@@ -367,7 +367,7 @@ func TestCompleteContentBlocksAndResponsesWithoutDeltas(t *testing.T) {
 		strings.NewReader(responses), responsesAdapter{}.decoder(),
 		func(d Delta) error { displayed += d.Text; return nil },
 	)
-	if err != nil || displayed != "final text" || result.Message.Text != "final text" || !result.FirstTokenObserved {
+	if err != nil || displayed != "final text" || result.Message.Text != "final text" {
 		t.Fatalf("%+v %v", result, err)
 	}
 }
