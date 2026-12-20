@@ -289,7 +289,7 @@ func phoneTokens(t *ui.Theme) tokens {
 		Leading:       48,
 		PrimaryHeight: 44, PrimaryRadius: 8, PrimaryInset: 42, PrimaryIcon: 18,
 		EmptyMark: 64, EmptyRadius: 14, EmptyGlyph: 46, PairingGap: 18,
-		ComposerInset: 12, ComposerHeight: 46, ComposerAction: 34, ComposerIcon: 24, ComposerFooterHeight: 36,
+		ComposerInset: 12, ComposerHeight: 46, ComposerAction: 34, ComposerIcon: 24, ComposerFooterHeight: 44,
 		BubbleRadius: 16, BubblePad: 12, BubbleMax: 560, BubbleWidth: 84,
 		TranscriptInset: 20, TranscriptLineHeight: 1.65, TranscriptMeasure: 560, MessageActionIcon: 16,
 		ActivityTrunk: 5.5, ActivityBend: 6, ActivityIconInset: 24, ActivityIcon: 16,

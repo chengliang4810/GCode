@@ -20,7 +20,6 @@ import (
 
 type projectSettings struct {
 	General struct {
-		Shell               *string `json:"shell"`
 		ThreadNamingModel   *string `json:"threadNamingModel"`
 		SubagentConcurrency *int    `json:"subagentConcurrency"`
 	} `json:"general"`
@@ -60,9 +59,6 @@ func (base Config) Project(global, cwd string) (Config, error) {
 		}
 	}
 	g, override := &base.Settings.General, settings.General
-	if override.Shell != nil {
-		g.Shell = *override.Shell
-	}
 	if override.ThreadNamingModel != nil {
 		g.ThreadNamingModel = strings.TrimSpace(*override.ThreadNamingModel)
 		if g.ThreadNamingModel == "" {

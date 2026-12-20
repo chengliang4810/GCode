@@ -433,7 +433,6 @@ type AppearanceSettings struct {
 type GeneralSettings struct {
 	AutoDeleteAfter        string `json:"autoDeleteAfter,omitempty"`
 	WorktreeCleanupAfter   string `json:"worktreeCleanupAfter,omitempty"`
-	Shell                  string `json:"shell"`
 	WorktreeBranchPrefix   string `json:"worktreeBranchPrefix,omitempty"`
 	AutoArchiveAfter       string `json:"autoArchiveAfter,omitempty"`
 	RecordModelWire        bool   `json:"recordModelWire"`

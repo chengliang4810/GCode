@@ -9,7 +9,7 @@ import (
 
 func TestSettingsModelPickerNaming(t *testing.T) {
 	app, backend := settingsTestApp(t)
-	app.state.Providers = []contracts.Provider{{ID: "a", Name: "Provider A"}, {ID: "b", Name: "Provider B"}}
+	app.state.Providers = []contracts.Provider{{ID: "a", Name: "Provider A", Enabled: true}, {ID: "b", Name: "Provider B", Enabled: true}}
 	app.state.Models = []contracts.Model{{ID: "a/one", ProviderID: "a", Label: "One"}, {ID: "b/two", ProviderID: "b", Label: "Two"}}
 	tt := ui.NewTester(func() {
 		c := ui.Current()

@@ -131,6 +131,16 @@ func TestInterruptedMessageEditor(t *testing.T) {
 			}
 			tt.Key(ui.Cmd, ui.KeyA)
 			tt.Type("Revised input")
+			models := a.state.Models
+			a.state.Models = nil
+			a.publishTranscriptUpdates()
+			tt.Frame()
+			if resend, ok := tt.AccessByRole(ui.RoleButton, "Replace and resend"); !ok || !resend.Disabled || a.messageEditor.text != "Revised input" {
+				t.Fatal("missing model allowed replacement or lost the edit")
+			}
+			a.state.Models = models
+			a.publishTranscriptUpdates()
+			tt.Frame()
 			if err := tt.Click("Replace and resend"); err != nil {
 				t.Fatal(err)
 			}

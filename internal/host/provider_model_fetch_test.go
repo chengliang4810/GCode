@@ -136,7 +136,7 @@ func TestModelFetchSurfacesSanitizedErrors(t *testing.T) {
 
 }
 
-func TestModelFetchRejectsUnknownAndDisabledProviders(t *testing.T) {
+func TestModelFetchRejectsMissingDisabledAndUnconfiguredProviders(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
@@ -152,8 +152,20 @@ func TestModelFetchRejectsUnknownAndDisabledProviders(t *testing.T) {
 	if err := core.FetchProviderModels(context.Background(), contracts.FetchProviderModels{ID: "checks"}); err == nil {
 		t.Fatal("disabled provider fetch was accepted")
 	}
-	if err := core.FetchProviderModels(context.Background(), contracts.FetchProviderModels{ID: "checks"}); err == nil {
+	if err := core.FetchProviderModels(t.Context(), contracts.FetchProviderModels{}); err == nil {
 		t.Fatal("fetch without provider ID was accepted")
+	}
+	config.Disabled, config.BaseURL = false, ""
+	for _, models := range [][]model.Model{config.Models, nil} {
+		config.Models = models
+		saveModelCheckConfig(t, core, config)
+		if err := core.FetchProviderModels(t.Context(), contracts.FetchProviderModels{ID: config.ID}); err == nil {
+			t.Error("fetch without a base URL was accepted")
+		}
+		snapshot, err := core.Snapshot(t.Context())
+		if err != nil || snapshot.CustomProviders[0].ModelFetch != nil {
+			t.Fatalf("invalid request created a listing: %v, %v", snapshot.CustomProviders[0].ModelFetch, err)
+		}
 	}
 	if requests.Load() != 0 {
 		t.Fatal("rejected fetch still called the provider")

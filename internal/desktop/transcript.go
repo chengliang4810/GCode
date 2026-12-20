@@ -876,11 +876,10 @@ func (a *App) transcriptFooter(message contracts.Message, hovered func() bool) {
 			copyVisible = transcriptCopyButton(message)
 			metricsOpen = a.replyMetricsView(message)
 			if a.replyRetryable(message) {
-				// A reply whose own turn failed or was interrupted can be asked
-				// for again; the engine reuses the tool results it already has.
-				iconButton("refresh", tr("Retry response")).Disabled(a.sessionRunInFlight(message.SessionID)).OnClick(func() {
-					a.dispatch(contracts.RetryMessage{SessionID: message.SessionID})
-				})
+				iconButton("refresh", tr("Retry response")).Disabled(func() bool {
+					a.transcriptUpdates().Get()
+					return a.sessionRunInFlight(message.SessionID) || !a.state.HasSessionModel(message.SessionID)
+				}).OnClick(func() { a.resumeTurn(message.SessionID) })
 			}
 			ui.Text(date(message.CreatedAt.Local(), "Jan 2, 3:04 PM")).Key("message-date:"+message.ID).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted))
 		})

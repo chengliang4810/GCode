@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"gcode/internal/contracts"
@@ -38,6 +39,29 @@ func TestDesktopLocalProviderInputsSaveOnBlur(t *testing.T) {
 	}
 	app := startApp(t, binary, artifacts, "provider-blur", data, "--local")
 	app.act("settings-nav-Model settings", "press", "")
+	waitFetch := func(enabled bool) {
+		t.Helper()
+		app.await("provider actions reflect the saved endpoint", func() error {
+			tree, err := app.client.tree()
+			if err != nil {
+				return err
+			}
+			fetch, err := tree.findKey("fetch-models")
+			if err != nil {
+				return err
+			}
+			add, err := tree.findKey("add-model")
+			if err != nil {
+				return err
+			}
+			if slices.Contains(fetch.States, "disabled") == enabled || slices.Contains(add.States, "disabled") {
+				return fmt.Errorf("expected fetch enabled=%v and manual add enabled, got %v, %v", enabled, fetch.States, add.States)
+			}
+			return nil
+		})
+	}
+	waitFetch(false)
+	app.captureAfterIdle("provider-no-endpoint")
 	read := func() (model.Provider, error) {
 		providers, err := readSavedProviders(data)
 		if err != nil {
@@ -69,6 +93,7 @@ func TestDesktopLocalProviderInputsSaveOnBlur(t *testing.T) {
 		}
 		return err
 	})
+	waitFetch(true)
 	app.act("value", "setValue", "native-fixture-secret")
 	app.act("custom-provider-name", "focus", "")
 	app.await("key persisted on blur", func() error {
@@ -86,6 +111,7 @@ func TestDesktopLocalProviderInputsSaveOnBlur(t *testing.T) {
 		}
 		return err
 	})
+	waitFetch(false)
 	tree, err := app.client.tree()
 	if err != nil {
 		t.Fatal(err)

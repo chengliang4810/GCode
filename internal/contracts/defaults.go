@@ -45,9 +45,6 @@ const DefaultThreadNamingModel = "current-model"
 // 合法值一律不动："first-message" 和自定义命名模型都是用户做过的选择，即便
 // 那个值曾经也是默认值。
 func (s *Settings) Normalize() {
-	if s.General.Shell == "" {
-		s.General.Shell = DefaultShell()
-	}
 	if s.Appearance.ThinkingDisplay == "" {
 		s.Appearance.ThinkingDisplay = "hidden"
 	}
@@ -107,11 +104,6 @@ func DefaultSettings() Settings {
 }
 
 func (s Settings) Validate() error {
-	switch s.General.Shell {
-	case "bash", "powershell":
-	default:
-		return errors.New("unsupported shell")
-	}
 	switch s.Appearance.ThinkingDisplay {
 	case "hidden", "collapsed", "auto":
 	default:

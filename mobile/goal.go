@@ -39,7 +39,7 @@ func (a *app) goalTrigger(k tokens) {
 	if !ok || session.Goal != nil || session.ManagedExecution() || session.Archived || session.PlanMode {
 		return
 	}
-	blocked := !a.link.connected() || session.Status == contracts.Working || session.Status == contracts.AwaitingInput || session.RunningSubagents > 0
+	blocked := !a.link.connected() || !a.link.hasSessionModel(session.ID) || session.Status == contracts.Working || session.Status == contracts.AwaitingInput || session.RunningSubagents > 0
 	composerFooterAction(k, a.t("Start a goal")).Key("goal-create").Style(s.NoShrink(true)).Disabled(blocked).
 		Children(func() {
 			ui.Icon(icon("tag")).Style(s.Width(k.ComposerIcon), s.Height(k.ComposerIcon), s.TextColor(k.Muted)).AccessHidden(true)
@@ -102,15 +102,12 @@ func (a *app) goalAction(command contracts.UpdateGoal) {
 
 func (a *app) saveMobileGoal() {
 	r := a.mobileGoal()
-	input := contracts.GoalInput{Objective: strings.TrimSpace(r.draft.Peek())}
-	if text := strings.TrimSpace(r.budget.Peek()); text != "" {
-		n, err := strconv.ParseInt(text, 10, 64)
-		if err != nil || n < 1 {
-			r.failure.Set(a.t("Enter a positive token budget or leave it blank."))
-			return
-		}
-		input.TokenBudget = &n
+	limit, valid := contracts.ParseGoalBudget(r.budget.Peek())
+	if !valid {
+		r.failure.Set(a.t("Enter a positive token budget or leave it blank."))
+		return
 	}
+	input := contracts.GoalInput{Objective: strings.TrimSpace(r.draft.Peek()), TokenBudget: limit}
 	if err := input.Validate(); err != nil {
 		r.failure.Set(a.t("The goal must contain 1 to 4000 characters."))
 		return
@@ -193,26 +190,26 @@ func (a *app) mobileGoalSheet(k tokens) {
 					actionButton(k, actionOptions{Label: a.t("Resume goal"), OnClick: func() { action(contracts.GoalResume) }}).Key("goal-toggle").Disabled(func() bool {
 						a.hostRevision.Get()
 						session, ok := a.link.session(r.sessionID)
-						return r.busy.Get() || changed() || !ok || session.PlanMode || session.Status == contracts.Working || session.Status == contracts.AwaitingInput
+						return r.busy.Get() || changed() || !ok || !a.link.hasSessionModel(r.sessionID) || session.PlanMode || session.Status == contracts.Working || session.Status == contracts.AwaitingInput
 					})
 				}
 			})
 			ui.Spacer().Style(s.Grow(1))
-			ui.DynamicOn(func() string {
-				if r.goalID == "" {
-					return "Create goal"
+			ui.DynamicOn(func() bool {
+				a.hostRevision.Get()
+				limit, valid := contracts.ParseGoalBudget(r.budget.Get())
+				return valid && current().ResumesOnEdit(limit)
+			}, func(resumes bool) {
+				create := r.goalID == ""
+				label := "Save goal"
+				if create {
+					label = "Create goal"
+				} else if resumes {
+					label = "Save and resume"
 				}
-				if goal := current(); goal != nil && (goal.Status == contracts.GoalComplete || goal.Status == contracts.GoalBudgetLimited) {
-					text := strings.TrimSpace(r.budget.Get())
-					limit, err := strconv.ParseInt(text, 10, 64)
-					if text == "" || err == nil && limit > goal.TokensUsed {
-						return "Save and resume"
-					}
-				}
-				return "Save goal"
-			}, func(label string) {
 				actionButton(k, actionOptions{Label: a.t(label), Primary: true, OnClick: a.saveMobileGoal}).Key("goal-editor-save").Disabled(func() bool {
-					return r.busy.Get() || !changed() || strings.TrimSpace(r.draft.Get()) == ""
+					a.hostRevision.Get()
+					return r.busy.Get() || !changed() || strings.TrimSpace(r.draft.Get()) == "" || (create || resumes) && !a.link.hasSessionModel(r.sessionID)
 				})
 			})
 		})

@@ -184,7 +184,7 @@ func (a *app) scheduleModelSettingsRefresh(m *modelManagement) {
 
 func modelSettingsPending(providers []contracts.ProviderConfiguration) bool {
 	for _, provider := range providers {
-		if provider.ModelFetch != nil && provider.ModelFetch.State == "fetching" || slices.ContainsFunc(provider.ModelChecks, func(check contracts.ModelCheck) bool {
+		if provider.FetchingModels() || slices.ContainsFunc(provider.ModelChecks, func(check contracts.ModelCheck) bool {
 			return check.State == "testing"
 		}) {
 			return true

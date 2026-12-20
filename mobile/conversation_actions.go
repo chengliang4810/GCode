@@ -312,9 +312,15 @@ func (l *link) retryableConversationRun(sessionID string) string {
 	return contracts.RetryableRunID(l.mirror.state, sessionID)
 }
 
+func (l *link) hasSessionModel(id string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.mirror.state.HasSessionModel(id)
+}
+
 func (a *app) retryConversation(state *chatActionState, runID string) {
 	owner, sessionID := a.link, a.openSession
-	if state.retrying || state.acceptedRetryRun == runID || owner.retryableConversationRun(sessionID) != runID {
+	if state.retrying || state.acceptedRetryRun == runID || !owner.hasSessionModel(sessionID) || owner.retryableConversationRun(sessionID) != runID {
 		return
 	}
 	state.retrying = true

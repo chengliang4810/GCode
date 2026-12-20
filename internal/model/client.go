@@ -10,13 +10,13 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
 
 	"gcode/internal/appinfo"
 	"gcode/internal/diagnostics"
+	"gcode/internal/providerurl"
 )
 
 // Client owns the shared outbound HTTP transport, not Agent execution state.
@@ -67,14 +67,8 @@ type Gateway struct {
 
 func (c *Client) Bind(provider Provider, selected Model) (*Gateway, error) {
 	provider = CloneProvider(provider)
-	if err := provider.Validate(); err != nil {
+	if err := provider.ValidateForRequest(); err != nil {
 		return nil, err
-	}
-	if provider.Disabled {
-		return nil, errors.New("provider is disabled")
-	}
-	if provider.BaseURL == "" {
-		return nil, errors.New("configure the provider base URL before using its models")
 	}
 	found := false
 	for _, configured := range provider.Models {
@@ -129,14 +123,14 @@ func adapterFor(protocol Protocol) (adapter, error) {
 // The configured URL is a service root, optionally with a gateway prefix.
 // An explicit trailing /v1 already supplies the protocol's version segment.
 func providerEndpoint(baseURL, resource string) (string, error) {
-	base, err := url.Parse(baseURL)
+	base, err := providerurl.Parse(baseURL)
 	if err != nil {
 		return "", err
 	}
 	if !strings.HasSuffix(strings.TrimRight(base.Path, "/"), "/v1") {
 		resource = "/v1" + resource
 	}
-	return url.JoinPath(baseURL, resource)
+	return base.JoinPath(resource).String(), nil
 }
 
 // maxModelListBytes bounds a provider models response independently of streams.
@@ -147,14 +141,8 @@ const maxModelListBytes = 8 << 20
 // answer {"data":[{"id":...}]}.
 func (c *Client) ListModels(ctx context.Context, provider Provider) ([]string, error) {
 	provider = CloneProvider(provider)
-	if err := provider.Validate(); err != nil {
+	if err := provider.ValidateForRequest(); err != nil {
 		return nil, err
-	}
-	if provider.Disabled {
-		return nil, errors.New("provider is disabled")
-	}
-	if provider.BaseURL == "" {
-		return nil, errors.New("configure the provider base URL before listing its models")
 	}
 	wire, err := adapterFor(provider.Protocol)
 	if err != nil {

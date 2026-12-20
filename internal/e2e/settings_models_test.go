@@ -25,6 +25,12 @@ func TestDesktopLocalModelIconActions(t *testing.T) {
 	binary, artifacts := testPaths(t)
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/models" {
+			requests.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"data":[{"id":"first"}]}`)
+			return
+		}
 		var body struct {
 			Model string `json:"model"`
 		}
@@ -123,4 +129,26 @@ func TestDesktopLocalModelIconActions(t *testing.T) {
 	})
 	app.waitKey("edit-model-icons/second")
 	app.capture("after-delete")
+	app.act("delete-model-icons/second", "press", "")
+	app.waitKey("model-empty-state")
+	app.act("back-to-conversations", "press", "")
+	app.await("empty provider routes to model settings", func() error {
+		tree, err := app.client.tree()
+		if err != nil {
+			return err
+		}
+		trigger, err := tree.findKey("model-trigger")
+		if err != nil || trigger.Label != "Configure models" {
+			return fmt.Errorf("model trigger: %q, %v", trigger.Label, err)
+		}
+		return nil
+	})
+	app.act("model-trigger", "press", "")
+	app.waitKey("model-empty-state")
+	app.act("fetch-models", "press", "")
+	app.waitKey("fetched-model-first")
+	if requests.Load() != 2 {
+		t.Fatalf("expected one diagnostic and one initial import, got %d requests", requests.Load())
+	}
+	app.captureAfterIdle("first-import")
 }

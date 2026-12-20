@@ -125,10 +125,10 @@ func (p *Probes) Fetch(ctx context.Context, configs []model.Provider, id string)
 	if i < 0 {
 		return errors.New("configured provider not found")
 	}
-	provider := model.CloneProvider(configs[i])
-	if provider.Disabled {
-		return errors.New("enable the provider before listing its models")
+	if err := configs[i].ValidateForRequest(); err != nil {
+		return err
 	}
+	provider := model.CloneProvider(configs[i])
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if prev := p.lists[id]; prev != nil && prev.result.FinishedAt == nil {

@@ -74,6 +74,9 @@ func (a *App) userMessageEditor(m contracts.Message) {
 		staged.stagedUpdates().Get()
 		return s.requestID != "" || staged.Importing > 0
 	}
+	canResend := func() bool {
+		return !busy() && a.canEditUserMessage(m) && a.state.HasSessionModel(m.SessionID)
+	}
 	importFiles := func(request contracts.AttachmentImportRequest, pick bool) {
 		if s.requestID == "" {
 			a.sideAttachmentWork(m.SessionID, staged, request, pick)
@@ -85,7 +88,7 @@ func (a *App) userMessageEditor(m contracts.Message) {
 			inputLabel: "Message", attachLabel: "Attach files", sendLabel: "Replace and resend",
 			controls: a.sideControls(m.SessionID, staged), editing: true,
 			action: func(hasText bool) (composerSendMode, bool) {
-				return composerSend, !busy() && a.canEditUserMessage(m) &&
+				return composerSend, canResend() &&
 					(hasText || len(staged.Attachments)+s.annotations > 0)
 			}, sending: s.requestID != "", focusPending: &s.focus,
 			onChooseAttach: func() { importFiles(contracts.AttachmentImportRequest{}, true) },
@@ -109,7 +112,7 @@ func (a *App) userMessageEditor(m contracts.Message) {
 				})
 			},
 			onSend: func(text, _ string) bool {
-				if s.requestID != "" || staged.Importing > 0 || !a.canEditUserMessage(m) || !composerHasContent(text, len(staged.Attachments)+s.annotations) {
+				if !canResend() || !composerHasContent(text, len(staged.Attachments)+s.annotations) {
 					return false
 				}
 				s.requestID, s.err = rand.Text(), ""

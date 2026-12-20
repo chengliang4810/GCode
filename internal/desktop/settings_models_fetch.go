@@ -40,18 +40,34 @@ func (s *modelSettingsState) refreshFetchSelection() {
 	s.fetchSelection.Set(s.fetchSelection.Peek() + 1)
 }
 
-// Open before dispatch so network latency and failures are visible in the dialog.
+func (a *App) modelFetchSource(id string) *contracts.ProviderConfiguration {
+	if a.providerRequestBlocked(id) || a.modelsUI.fetchLoading {
+		return nil
+	}
+	for i := range a.state.CustomProviders {
+		config := &a.state.CustomProviders[i]
+		if config.Provider.ID != id {
+			continue
+		}
+		if !config.CanFetchModels() {
+			return nil
+		}
+		return config
+	}
+	return nil
+}
+
 func (a *App) fetchProviderModels(providerID string) {
-	if a.modelSettingsBusy() {
+	config := a.modelFetchSource(providerID)
+	if config == nil {
 		return
 	}
 	a.dismissModelFetch()
 	state := &a.modelsUI
-	for _, config := range a.state.CustomProviders {
-		if config.Provider.ID == providerID && config.ModelFetch != nil {
-			state.fetchSeen = config.ModelFetch.ProviderID + config.ModelFetch.StartedAt.String()
-		}
+	if fetch := config.ModelFetch; fetch != nil {
+		state.fetchSeen = fetch.ProviderID + fetch.StartedAt.String()
 	}
+	state.fetchVersion = contracts.ProviderConfigurationVersion(config.Provider, config.HasAPIKey)
 	state.fetchLoading = true
 	state.fetchVisibility().Set(true)
 	state.refreshFetch()
@@ -66,8 +82,15 @@ func (a *App) syncModelFetchDialog() {
 	}
 	for _, config := range a.state.CustomProviders {
 		fetch := config.ModelFetch
-		if config.Provider.ID != state.inlineID || fetch == nil || fetch.State == "fetching" {
+		if config.Provider.ID != state.inlineID {
 			continue
+		}
+		if state.fetchVersion != contracts.ProviderConfigurationVersion(config.Provider, config.HasAPIKey) {
+			a.dismissModelFetch()
+			return
+		}
+		if fetch == nil || fetch.State == "fetching" {
+			return
 		}
 		signature := fetch.ProviderID + fetch.StartedAt.String()
 		if state.fetchSeen == signature {
@@ -81,7 +104,6 @@ func (a *App) syncModelFetchDialog() {
 			state.fetchError = fetch.Error
 			return
 		}
-		state.fetchVersion = contracts.ProviderConfigurationVersion(config.Provider, config.HasAPIKey)
 		state.fetchRows = make([]fetchedModelRow, 0, len(fetch.Models))
 		for _, id := range fetch.Models {
 			index := slices.IndexFunc(config.Provider.Models, func(m model.Model) bool { return m.ID == id })
@@ -96,6 +118,7 @@ func (a *App) syncModelFetchDialog() {
 		a.lookupFetchedModelMetadata(config.Provider)
 		return
 	}
+	a.dismissModelFetch()
 }
 
 func (a *App) dismissModelFetch() {
@@ -224,7 +247,9 @@ func (a *App) modelFetchDialog() {
 			selectedFormat := tr("%d selected")
 			ui.Text(func() string { return fmt.Sprintf(selectedFormat, selected()) }).Style(style.Grow(1), style.TextColor(a.palette.Muted))
 			ui.Show(func() bool { state.fetchRevision.Get(); return state.fetchError != "" }, func() {
-				secondaryButton(tr("Retry")).Key("retry-fetch").OnClick(func() { a.fetchProviderModels(state.inlineID) })
+				secondaryButton(tr("Retry")).Key("retry-fetch").
+					Disabled(func() bool { return a.modelFetchSource(state.inlineID) == nil }).
+					OnClick(func() { a.fetchProviderModels(state.inlineID) })
 			})
 			textButton(tr("Cancel")).Key("cancel-fetch").OnClick(a.dismissModelFetch)
 			primaryButton(tr("Save")).Key("confirm-fetch").Label(tr("Save models")).

@@ -47,6 +47,24 @@ func (v ModelChoices) Clone() ModelChoices {
 	return v
 }
 
+func (s *Snapshot) HasSessionModel(sessionID string) bool {
+	i := s.SessionIndex(sessionID)
+	if i < 0 {
+		return false
+	}
+	session := s.Sessions[i]
+	return ModelByID(s.ChoicesFor(session.ProjectID).Models, session.ModelID).ID != ""
+}
+
+func ModelByID(models []Model, id string) Model {
+	for _, m := range models {
+		if m.ID == id {
+			return m
+		}
+	}
+	return Model{}
+}
+
 func (v ModelChoices) Preferred(picker ModelPickerSettings) ModelSelection {
 	previous := picker.Selections[picker.ProviderID]
 	var first, preferred ModelSelection

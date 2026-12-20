@@ -1,7 +1,6 @@
 package main
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -134,7 +133,7 @@ func (a *app) modelManagementProvider(k tokens, m *modelManagement, config contr
 			if index > 0 {
 				cardDivider(k)
 			}
-			check := modelConnectionCheck(config, candidate.ID)
+			check := config.ModelCheck(candidate.ID)
 			cardRow(k, cardRowOptions{Label: candidate.ID, Chevron: true,
 				Status: a.modelEnabledStatus(!candidate.Disabled), Result: a.modelCheckStatus(check),
 				OnClick: func() { m.modelID = candidate.ID; m.refresh() }})
@@ -149,13 +148,12 @@ func (a *app) modelManagementProvider(k tokens, m *modelManagement, config contr
 				Disabled: m.busy, OnClick: func() { m.edit(newModelEditor(config, model.Model{})) }})
 			cardDivider(k)
 			fetch := config.ModelFetch
-			fetching := fetch != nil && fetch.State == "fetching"
 			var status statusIndicator
-			if fetching {
+			if config.FetchingModels() {
 				status = statusIndicator{a.t("Fetching models…"), statusPending}
 			}
 			cardRow(k, cardRowOptions{Label: a.t("Fetch models"), Status: status,
-				Disabled: m.busy || p.Disabled || p.BaseURL == "" || fetching,
+				Disabled: m.busy || !config.CanFetchModels(),
 				OnClick:  func() { a.runModelSettings(m, contracts.FetchProviderModels{ID: p.ID}, nil) }})
 			if fetch != nil && fetch.Error != "" {
 				cardError(k, a.t(fetch.Error))
@@ -171,18 +169,9 @@ func (a *app) modelManagementProvider(k tokens, m *modelManagement, config contr
 	})
 }
 
-func modelConnectionCheck(config contracts.ProviderConfiguration, id string) contracts.ModelCheck {
-	fullID := config.Provider.ID + "/" + id
-	index := slices.IndexFunc(config.ModelChecks, func(check contracts.ModelCheck) bool { return check.ModelID == fullID })
-	if index < 0 {
-		return contracts.ModelCheck{}
-	}
-	return config.ModelChecks[index]
-}
-
 func (a *app) modelManagementDetail(k tokens, m *modelManagement, config contracts.ProviderConfiguration, candidate model.Model) {
 	p := config.Provider
-	check := modelConnectionCheck(config, candidate.ID)
+	check := config.ModelCheck(candidate.ID)
 	card(k, func() {
 		cardRow(k, cardRowOptions{Label: a.t("Model ID"), Subtitle: candidate.ID,
 			Status: a.modelEnabledStatus(!candidate.Disabled)})
@@ -205,7 +194,7 @@ func (a *app) modelManagementDetail(k tokens, m *modelManagement, config contrac
 				Disabled: m.busy, OnClick: func() { m.edit(newModelEditor(config, candidate)) }})
 			cardDivider(k)
 			cardRow(k, cardRowOptions{Label: a.t("Test model"), Result: a.modelCheckStatus(check),
-				Disabled: m.busy || p.Disabled || candidate.Disabled || p.BaseURL == "" || check.State == "testing",
+				Disabled: m.busy || p.ValidateForRequest() != nil || candidate.Disabled || check.State == "testing",
 				OnClick: func() {
 					a.runModelSettings(m, contracts.TestProvider{ID: p.ID + "/" + candidate.ID}, nil)
 				}})

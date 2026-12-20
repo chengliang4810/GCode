@@ -11,14 +11,12 @@ type settingsModelPicker struct {
 	label       string
 	optionLabel string
 	choices     []settingOption
-	providers   []contracts.Provider
-	models      []contracts.Model
 	selectID    func(string)
 }
 
 func (a *composerController) modelChoices() contracts.ModelChoices {
 	if a.picker != nil {
-		return contracts.ModelChoices{Providers: a.picker.providers, Models: a.picker.models}
+		return a.state.ChoicesFor("")
 	}
 	return a.state.ChoicesFor(a.promptProjectID(a.sessionID))
 }
@@ -58,6 +56,7 @@ func (a *App) renderSettingsModelPicker(id string, width float32, picker setting
 		provider, missing bool
 	}
 	current := ui.NewMemo(func() presentation {
+		a.transcriptUpdates().Get()
 		id := selection.Get()
 		for _, choice := range picker.choices {
 			if choice.value == id {

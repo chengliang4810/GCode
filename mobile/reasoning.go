@@ -52,13 +52,6 @@ func (a *app) composerEffortLabel(level string) string {
 	return a.t(level)
 }
 
-func findComposerModel(models []contracts.Model, id string) contracts.Model {
-	if n := slices.IndexFunc(models, func(entry contracts.Model) bool { return entry.ID == id }); n >= 0 {
-		return models[n]
-	}
-	return contracts.Model{}
-}
-
 func (a *app) isDraftComposer() bool {
 	return a.openSession == "" && a.drafting
 }
@@ -73,9 +66,9 @@ func (a *app) currentComposerMetadata() composerMetadata {
 
 func draftComposerModelID(models []contracts.Model, explicit, remembered string) string {
 	if explicit != "" {
-		return explicit
+		return contracts.ModelByID(models, explicit).ID
 	}
-	if entry := findComposerModel(models, remembered); entry.ID != "" {
+	if entry := contracts.ModelByID(models, remembered); entry.ID != "" {
 		return entry.ID
 	}
 	if len(models) != 0 {
@@ -101,8 +94,8 @@ func (l *link) draftComposerMetadata(draft *newConversationDraft, remembered str
 	defer l.mu.Unlock()
 	models := l.mirror.state.ChoicesFor(draft.projectID).Models
 	id := draftComposerModelID(models, draft.modelID, remembered)
-	entry := findComposerModel(models, id)
-	missingModel := id != "" && entry.ID == "" && len(models) != 0
+	entry := contracts.ModelByID(models, id)
+	missingModel := l.phase == phaseLive && entry.ID == ""
 	label := composerModelLabel(id, entry)
 	if missingModel {
 		label = ""
@@ -174,7 +167,7 @@ func (a *app) pickComposerModel(id string) {
 	if !metadata.canPickModel {
 		return
 	}
-	entry := findComposerModel(a.composerModels(), id)
+	entry := contracts.ModelByID(a.composerModels(), id)
 	if entry.ID == "" {
 		return
 	}

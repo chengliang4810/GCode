@@ -483,9 +483,6 @@ func (a *App) composerView(view paneFrame, hero func() bool, frame func() compos
 	})
 }
 
-// sendBlockReason names why the send path would refuse this draft, in the same
-// order send() checks them. An empty draft is not a refusal worth explaining:
-// there is nothing to send.
 func (a *App) sendBlockReason() string {
 	switch {
 	case a.pendingNew:
@@ -494,12 +491,8 @@ func (a *App) sendBlockReason() string {
 		return "Finish importing the attachment before sending."
 	case a.composerFooterGitBusy():
 		return "Wait for the running save to finish."
-	case a.modelID == "":
+	case a.selectedModel().ID == "" || a.modelNoAgents():
 		return "Choose a model before sending."
-	case a.sessionID == "" && a.modelNoAgents():
-		return "Open a conversation before sending."
-	case !composerHasContent(a.draft, len(a.attachments)+len(a.annotations)):
-		return ""
 	}
 	return ""
 }
@@ -600,7 +593,7 @@ func (a *App) attachmentChipWithRemove(item contracts.Attachment, remove func())
 }
 
 func (a *App) resumeTurn(sessionID string) {
-	if contracts.RetryableRunID(a.state, sessionID) != "" {
+	if a.state.HasSessionModel(sessionID) && contracts.RetryableRunID(a.state, sessionID) != "" {
 		a.dispatch(contracts.RetryMessage{SessionID: sessionID})
 	}
 }

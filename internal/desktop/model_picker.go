@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -61,7 +62,7 @@ func (e reasoningChoiceState) label() string {
 }
 
 func (a *composerController) reasoningChoice() reasoningChoiceState {
-	if a.sessionID == "" && a.modelNoAgents() {
+	if a.modelNoAgents() {
 		return reasoningChoiceState{}
 	}
 	model := a.selectedModel()
@@ -111,7 +112,7 @@ func (a *composerController) modelPickerColumns() (providerWidth, modelWidth flo
 	providerWidth = providerPanelMinWidth
 	for _, provider := range a.pickerProviders() {
 		if a.modelProviderOffered(provider) {
-			providerWidth = max(providerWidth, measure(a.pickerProviderName(provider), 400)+providerRowChrome)
+			providerWidth = max(providerWidth, measure(provider.Name, 400)+providerRowChrome)
 		}
 	}
 	if a.picker == nil {
@@ -123,10 +124,7 @@ func (a *composerController) modelPickerColumns() (providerWidth, modelWidth flo
 	}
 	providerWidth = min(providerWidth, providerPanelMaxWidth)
 
-	providerID := a.modelProvider
-	if providerID == "" {
-		providerID = a.selectedProvider().ID
-	}
+	providerID := a.browsedProviderID()
 	modelWidth = modelPanelMinWidth
 	measured := 0
 	for _, option := range a.pickerModels() {
@@ -491,10 +489,23 @@ func (a *composerController) revealModelCursor() {
 	request.Update(func(n uint64) uint64 { return n + 1 })
 }
 
-func (a *composerController) openModelList() {
-	if a.modelProvider == "" {
-		a.modelProvider = a.selectedProvider().ID
+func (a *composerController) browsedProviderID() string {
+	if a.modelProvider != "" && a.modelProviderAvailable(a.modelProvider) {
+		return a.modelProvider
 	}
+	if id := a.selectedProvider().ID; id != "" || a.picker != nil {
+		return id
+	}
+	for _, provider := range a.pickerProviders() {
+		if a.modelProviderOffered(provider) {
+			return provider.ID
+		}
+	}
+	return ""
+}
+
+func (a *composerController) openModelList() {
+	a.modelProvider = a.browsedProviderID()
 	a.modelCursor = 0
 	for i, row := range a.modelRows() {
 		if row.model.ID == a.modelID {
@@ -527,28 +538,20 @@ func (a *composerController) activateModelRow(rows []modelRow, index int) {
 // The provider rail owns the overlay's height. The attached model card remains
 // in the same overlay for focus/dismissal, but cannot move the provider rail.
 func (a *composerController) modelListPanel(budget, providerWidth, modelWidth float32, modelsOnLeft bool) {
-	if a.picker != nil {
-		a.modelListCards(budget, providerWidth, modelWidth, modelsOnLeft)
-		return
-	}
 	type catalogPanel struct {
-		status  contracts.ModelCatalogStatus
-		message string
+		choices contracts.ModelChoices
+		catalog contracts.ModelCatalogState
 	}
-	ui.DynamicOn(func() catalogPanel {
+	panel := ui.NewMemoFunc(func() catalogPanel {
 		a.transcriptUpdates().Get()
-		switch status := a.modelCatalogStatus(); status {
-		case contracts.CatalogLoading:
-			if a.modelCatalogSkeleton() {
-				return catalogPanel{status: status}
-			}
-		case contracts.CatalogError:
-			return catalogPanel{status: status, message: a.pickerCatalog().Error}
-		case contracts.CatalogNoAgents:
-			return catalogPanel{status: status}
+		return catalogPanel{a.modelChoices(), a.pickerCatalog()}
+	}, func(a, b catalogPanel) bool { return reflect.DeepEqual(a, b) })
+	ui.Dynamic(func() {
+		panel.Get()
+		if a.modelProvider != "" && !a.modelProviderAvailable(a.modelProvider) {
+			a.modelProvider, a.modelQuery, a.modelSearchOpen = "", "", false
+			a.modelCursor = 0
 		}
-		return catalogPanel{}
-	}, func(catalogPanel) {
 		a.modelListCards(budget, providerWidth, modelWidth, modelsOnLeft)
 	})
 }
@@ -561,18 +564,25 @@ func (a *composerController) modelListCards(budget, providerWidth, modelWidth fl
 		a.transcriptUpdates().Get()
 		return a.modelRows()
 	}
-	providerCount := 0
+	var offered []contracts.Provider
 	for _, provider := range a.pickerProviders() {
 		if a.modelProviderOffered(provider) {
-			providerCount++
+			offered = append(offered, provider)
 		}
 	}
-	rowHeight := float32(32)
-	supplierHeight := design.Controls().ButtonHeight
-	leftHeight := min(float32(providerCount)*(supplierHeight+2)+2*supplierHeight+20, budget)
+	const padding, spacing, dividerMargin = 4, 2, 3
+	rowHeight := design.Controls().ButtonHeight
+	count := len(offered)
+	fixedHeight := float32(2 * padding)
 	if a.picker != nil {
-		leftHeight = min(float32(providerCount+len(a.picker.choices))*(supplierHeight+2)+20, budget)
+		count += len(a.picker.choices)
+	} else {
+		fixedHeight += rowHeight
+		if count > 0 {
+			fixedHeight += 1 + 2*dividerMargin
+		}
 	}
+	leftHeight := min(fixedHeight+float32(count)*rowHeight+float32(max(0, count-1))*spacing, budget)
 	height := func() float32 {
 		rows := readRows()
 		total := float32(max(1, min(7, len(rows))))*36 + 8
@@ -593,14 +603,11 @@ func (a *composerController) modelListCards(budget, providerWidth, modelWidth fl
 			wrapper = design.OverlayShadow(wrapper)
 		}
 		wrapper.Children(func() {
-			surface = a.floatingSurface(ui.Column().Key(key).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(4), s.Radius(12), s.Overflow(s.Clip)), 12)
+			surface = a.floatingSurface(ui.Column().Key(key).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(padding), s.Radius(12), s.Overflow(s.Clip)), 12)
 		})
 		return wrapper, surface
 	}
-	providerID := a.modelProvider
-	if providerID == "" {
-		providerID = a.selectedProvider().ID
-	}
+	providerID := a.browsedProviderID()
 	var providerCard ui.Element
 	providerRows := make(map[string]ui.Element)
 	providerScroll := ui.NewScrollState()
@@ -609,7 +616,7 @@ func (a *composerController) modelListCards(budget, providerWidth, modelWidth fl
 		providerCard, surface = card("model-provider-menu")
 		providerCard.Style(s.Width(providerWidth), s.Height(leftHeight), s.Shrink(0))
 		surface.Children(func() {
-			ui.ScrollView().TrackScroll(providerScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(2)).Children(func() {
+			ui.ScrollView().TrackScroll(providerScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(spacing)).Children(func() {
 				if a.picker != nil {
 					for _, option := range a.picker.choices {
 						label := tr(option.label)
@@ -621,27 +628,20 @@ func (a *composerController) modelListCards(budget, providerWidth, modelWidth fl
 						}).OnClick(func() { a.chooseSettingsModel(option.value) })
 					}
 				}
-				for _, provider := range a.pickerProviders() {
-					if a.modelProviderOffered(provider) {
-						providerRows[provider.ID] = a.modelGroupButton(provider.ID, a.pickerProviderName(provider))
-					}
+				for _, provider := range offered {
+					providerRows[provider.ID] = a.modelGroupButton(provider)
 				}
 			})
 			if a.picker != nil {
 				return
 			}
-			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(3, 0), s.Background(palette.Border))
-			for _, action := range []struct {
-				key, label, glyph string
-				open              func()
-			}{
-				{"model-settings", "Model management", "settings", a.openModelSettings},
-			} {
-				designsystem.PromptChoice(false).Key(action.key).Style(s.Width(s.Fill)).Label(tr(action.label)).Children(func() {
-					icon(action.glyph, 14)
-					ui.Text(tr(action.label)).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
-				}).OnClick(action.open)
+			if len(offered) > 0 {
+				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(dividerMargin, 0), s.Background(palette.Border))
 			}
+			designsystem.PromptChoice(false).Key("model-settings").Style(s.Width(s.Fill)).Label(tr("Model management")).Children(func() {
+				icon("settings", 14)
+				ui.Text(tr("Model management")).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+			}).OnClick(a.openModelSettings)
 		})
 	}
 	models := func() {
@@ -766,10 +766,7 @@ func (a *composerController) modelListCards(budget, providerWidth, modelWidth fl
 }
 
 func (a *composerController) modelSearchVisible() bool {
-	providerID := a.modelProvider
-	if providerID == "" {
-		providerID = a.selectedProvider().ID
-	}
+	providerID := a.browsedProviderID()
 	count := 0
 	for _, model := range a.pickerModels() {
 		if model.ProviderID == providerID {
@@ -831,31 +828,21 @@ type modelRow struct {
 	provider contracts.Provider
 }
 
-func (a *composerController) pickerProviderName(p contracts.Provider) string {
-	return p.Name
-}
-
 func (a *composerController) modelRows() []modelRow {
 	var rows []modelRow
-	query := strings.ToLower(strings.TrimSpace(a.modelQuery))
-	providerID := a.modelProvider
-	if providerID == "" {
-		providerID = a.selectedProvider().ID
-	}
+	words := strings.Fields(strings.ToLower(a.modelQuery))
+	providerID := a.browsedProviderID()
 	for _, provider := range a.pickerProviders() {
-		if !a.modelProviderOffered(provider) {
+		if provider.ID != providerID || !a.modelProviderOffered(provider) {
 			continue
 		}
 		for _, model := range a.pickerModels() {
 			if model.ProviderID != provider.ID {
 				continue
 			}
-			if provider.ID != providerID {
-				continue
-			}
 			matches := true
-			for _, word := range strings.Fields(query) {
-				if !strings.Contains(strings.ToLower(model.Label+" "+model.Description+" "+a.pickerProviderName(provider)), word) {
+			for _, word := range words {
+				if !strings.Contains(strings.ToLower(model.Label+" "+model.Description+" "+provider.Name), word) {
 					matches = false
 					break
 				}
@@ -868,18 +855,11 @@ func (a *composerController) modelRows() []modelRow {
 	return rows
 }
 
-func (a *composerController) modelGroupButton(id, label string) ui.Element {
-	current := a.modelProvider
-	if current == "" {
-		current = a.selectedProvider().ID
-	}
+func (a *composerController) modelGroupButton(provider contracts.Provider) ui.Element {
+	id, label := provider.ID, provider.Name
+	current := a.browsedProviderID()
 	b := designsystem.PromptChoice(current == id).Key("model-provider:" + id).Style(s.Width(s.Fill)).Label(label).Children(func() {
-		for _, provider := range a.pickerProviders() {
-			if provider.ID == id {
-				providerLogo(provider.Logo, 16)
-				break
-			}
-		}
+		providerLogo(provider.Logo, 16)
 		ui.Text(label).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 		if a.selectedModel().ProviderID == id {
 			icon("check", 12)

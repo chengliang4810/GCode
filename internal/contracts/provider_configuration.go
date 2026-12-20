@@ -50,3 +50,21 @@ func ProviderConfigurationVersion(provider model.Provider, hasAPIKey bool) uint6
 	digest := sha256.Sum256(data)
 	return max(1, binary.LittleEndian.Uint64(digest[:8]))
 }
+
+func (c ProviderConfiguration) FetchingModels() bool {
+	return c.ModelFetch != nil && c.ModelFetch.State == "fetching"
+}
+
+func (c ProviderConfiguration) CanFetchModels() bool {
+	return !c.FetchingModels() && c.Provider.ValidateForRequest() == nil
+}
+
+func (c ProviderConfiguration) ModelCheck(id string) ModelCheck {
+	key := c.Provider.ID + "/" + id
+	for _, check := range c.ModelChecks {
+		if check.ModelID == key {
+			return check
+		}
+	}
+	return ModelCheck{}
+}

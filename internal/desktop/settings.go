@@ -527,10 +527,6 @@ func (a *App) generalSettings() {
 		})
 	})
 	a.settingsCard(func() {
-		a.settingsRow("Command shell", "", func() {
-			a.settingsChoice("Command shell", &g.Shell, []settingOption{{"powershell", "PowerShell"}, {"bash", "Bash"}}, nil)
-		})
-		line()
 		a.settingsRow("Thinking display", "", func() {
 			a.settingsChoice("Thinking display", &a.state.Settings.Appearance.ThinkingDisplay, []settingOption{{"hidden", "Hide content"}, {"collapsed", "Start collapsed"}, {"auto", "Expand while running"}}, nil)
 		})
@@ -572,7 +568,7 @@ func (a *App) generalSettings() {
 					textButton(tr("Reset")).Label(tr("Reset thread naming")).OnClick(func() { g.ThreadNamingModel = "current-model"; a.saveSettings() })
 				}
 				a.renderSettingsModelPicker(id, 200, settingsModelPicker{
-					label: tr("Thread naming model"), providers: a.state.Providers, models: a.state.Models,
+					label:    tr("Thread naming model"),
 					choices:  []settingOption{{"current-model", "Current conversation model"}, {"first-message", "First message"}},
 					selectID: func(id string) { g.ThreadNamingModel = id; a.saveSettings() },
 				})

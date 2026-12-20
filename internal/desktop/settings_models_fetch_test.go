@@ -146,6 +146,7 @@ func TestProviderModelFetchMetadataSelectionAndManualOverrides(t *testing.T) {
 	app.modelsUI.inlineID, app.modelsUI.selected = provider.ID, provider.ID
 	app.state.CustomProviders[0].ModelFetch = &contracts.ModelFetch{ProviderID: provider.ID, State: "ready",
 		Models: []string{"known", "unknown", "existing"}, StartedAt: time.Now()}
+	app.modelsUI.fetchVersion = contracts.ProviderConfigurationVersion(app.state.CustomProviders[0].Provider, false)
 	app.modelsUI.fetchVisibility().Set(true)
 	app.syncModelFetchDialog()
 	rows := app.modelsUI.fetchRows
@@ -219,7 +220,7 @@ func TestProviderModelFetchMetadataSelectionAndManualOverrides(t *testing.T) {
 
 func TestProviderModelFetchEditsExistingModelsWithoutReplacingHiddenFields(t *testing.T) {
 	app, core := settingsTestApp(t)
-	provider := model.Provider{ID: "existing-only", Name: "Models", Protocol: model.Chat, Models: []model.Model{
+	provider := model.Provider{ID: "existing-only", Name: "Models", Protocol: model.Chat, BaseURL: "https://example.test/v1", Models: []model.Model{
 		{ID: "editable", ContextWindow: 10000, MaxOutput: 4096, InputPrice: .3, InputTypes: []string{"text", "audio"}, ReasoningLevels: []string{"high"}},
 		{ID: "unchecked", ContextWindow: 20000, InputTypes: []string{"text"}},
 	}}
@@ -228,6 +229,7 @@ func TestProviderModelFetchEditsExistingModelsWithoutReplacingHiddenFields(t *te
 	app.modelsUI.inlineID = provider.ID
 	app.state.CustomProviders[0].ModelFetch = &contracts.ModelFetch{ProviderID: provider.ID, State: "ready",
 		Models: []string{"editable", "unchecked"}, StartedAt: time.Now()}
+	app.modelsUI.fetchVersion = contracts.ProviderConfigurationVersion(app.state.CustomProviders[0].Provider, false)
 	app.modelsUI.fetchVisibility().Set(true)
 	app.syncModelFetchDialog()
 	tt := ui.NewTester(func() {
@@ -264,7 +266,10 @@ func TestProviderModelFetchEditsExistingModelsWithoutReplacingHiddenFields(t *te
 func TestProviderModelFetchDismissAndError(t *testing.T) {
 	app, _ := settingsTestApp(t)
 	app.route, app.section = "settings", "Model settings"
-	app.modelsUI.inlineID = "fetcher"
+	app.dispatch(contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: model.Provider{
+		ID: "fetcher", Name: "List models", Protocol: model.Chat, BaseURL: "https://example.test/v1",
+	}}})
+	app.syncInlineProvider(app.state.CustomProviders[0])
 	app.modelsUI.fetchVisibility().Set(true)
 	app.modelsUI.fetchLoading = true
 	app.modelSettingsCommandFinished(contracts.FetchProviderModels{ID: "fetcher"}, fmt.Errorf("model request failed"))
@@ -301,9 +306,10 @@ func TestProviderModelFetchEmptyAndCanceledMetadata(t *testing.T) {
 	app, _ := settingsTestApp(t)
 	app.route, app.section = "settings", "Model settings"
 	app.modelsUI.inlineID = "fetcher"
-	config := contracts.ProviderConfiguration{Provider: model.Provider{ID: "fetcher"},
+	config := contracts.ProviderConfiguration{Provider: model.Provider{ID: "fetcher", Name: "List models", Protocol: model.Chat, BaseURL: "https://example.test/v1"},
 		ModelFetch: &contracts.ModelFetch{ProviderID: "fetcher", State: "ready", Error: "The provider returned no models.", StartedAt: time.Now()}}
 	app.state.CustomProviders = []contracts.ProviderConfiguration{config}
+	app.modelsUI.fetchVersion = contracts.ProviderConfigurationVersion(app.state.CustomProviders[0].Provider, false)
 	app.modelsUI.fetchVisibility().Set(true)
 	app.syncModelFetchDialog()
 	tt := ui.NewTester(func() {
@@ -325,5 +331,86 @@ func TestProviderModelFetchEmptyAndCanceledMetadata(t *testing.T) {
 	app.syncModelFetchDialog()
 	if app.modelsUI.fetchVisibility().Peek() || app.modelsUI.fetchMetadataLoading || len(app.modelsUI.fetchRows) != 0 {
 		t.Fatal("a canceled metadata result restored closed dialog state")
+	}
+}
+
+func TestProviderModelRequestsRequireSavedEndpoint(t *testing.T) {
+	for _, tc := range []struct {
+		name                          string
+		baseURL                       string
+		disabled, withModel, canFetch bool
+	}{
+		{name: "empty"},
+		{name: "missing address", withModel: true},
+		{name: "disabled", baseURL: "http://localhost:11434", disabled: true, withModel: true},
+		{name: "first import", baseURL: "http://localhost:11434", canFetch: true},
+		{name: "existing model", baseURL: "http://localhost:11434", withModel: true, canFetch: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, core := settingsTestApp(t)
+			provider := model.Provider{ID: "local", Name: "Local", Protocol: model.Chat, BaseURL: tc.baseURL, Disabled: tc.disabled}
+			if tc.withModel {
+				provider.Models = []model.Model{{ID: "sample"}}
+			}
+			desktopExecute(t, core, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}})
+			app.apply(desktopSnapshot(t, core))
+			app.route, app.section = "settings", "Model settings"
+			app.jobs = make(chan appJob, 8)
+			t.Cleanup(func() { app.jobs = nil })
+			tt := ui.NewTester(func() {
+				ui.Current().SetTheme(app.palette.UI())
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(app.customProviderSettings)
+			}, 1000, 800)
+			check := func(label string, enabled bool) {
+				t.Helper()
+				if button, ok := tt.AccessByRole(ui.RoleButton, label); !ok || button.Disabled == enabled {
+					t.Errorf("%s: found=%v, disabled=%v, want enabled=%v", label, ok, button.Disabled, enabled)
+				}
+			}
+			check("Add model", true)
+			check("Fetch models", tc.canFetch)
+			if tc.withModel {
+				check("Test model sample", tc.canFetch)
+			}
+			if tc.canFetch && !tc.withModel {
+				if err := tt.Click("Fetch models"); err != nil || len(app.jobs) != 1 || !app.modelsUI.fetchVisibility().Peek() {
+					t.Fatalf("initial fetch did not start: %v", err)
+				}
+				return
+			}
+			if tc.canFetch {
+				if err := tt.Click("Provider Base URL"); err != nil {
+					t.Fatal(err)
+				}
+				tt.Key(ui.Cmd, ui.KeyA)
+				tt.Key(0, ui.KeyBackspace)
+				check("Fetch models", false)
+				check("Test model sample", false)
+			}
+			app.fetchProviderModels(provider.ID)
+			if app.modelsUI.fetchVisibility().Peek() || len(app.jobs) != 0 {
+				t.Fatal("invalid request opened the dialog or queued a command")
+			}
+		})
+	}
+}
+
+func TestProviderModelFetchClosesWhenEndpointChanges(t *testing.T) {
+	app, core := settingsTestApp(t)
+	provider := model.Provider{ID: "fetcher", Name: "List models", Protocol: model.Chat, BaseURL: "https://example.test/v1"}
+	app.dispatch(contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}})
+	app.route, app.section = "settings", "Model settings"
+	app.syncInlineProvider(app.state.CustomProviders[0])
+	holdDesktopJobs(t, app)
+	app.fetchProviderModels(provider.ID)
+	if !app.modelsUI.fetchLoading {
+		t.Fatal("initial fetch did not start")
+	}
+	provider.BaseURL = ""
+	desktopExecute(t, core, contracts.SaveProvider{Version: app.modelsUI.inlineVersion, Provider: &contracts.ProviderInput{Provider: provider}})
+	app.apply(desktopSnapshot(t, core))
+	app.modelSettingsCommandFinished(contracts.FetchProviderModels{ID: provider.ID}, fmt.Errorf("late error"))
+	if app.modelsUI.fetchVisibility().Peek() || app.modelsUI.fetchLoading || app.modelsUI.fetchError != "" {
+		t.Fatal("stale listing survived the endpoint change")
 	}
 }

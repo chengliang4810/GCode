@@ -13,7 +13,6 @@ import (
 
 func TestProjectSettingsAndCredentialsStayScoped(t *testing.T) {
 	base := Config{Settings: contracts.DefaultSettings(), Providers: []model.Provider{{ID: "source", Name: "Direct", Protocol: model.Chat, BaseURL: "https://source.test", APIKey: "original", Models: []model.Model{{ID: "coding"}}}}}
-	base.Settings.General.Shell = "powershell"
 	global, project := t.TempDir(), t.TempDir()
 	dir := filepath.Join(project, ".gcode")
 	if err := os.Mkdir(dir, 0700); err != nil {
@@ -29,7 +28,7 @@ func TestProjectSettingsAndCredentialsStayScoped(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	save("settings.json", map[string]any{"general": map[string]any{"shell": "bash", "threadNamingModel": "first-message", "subagentConcurrency": 2}})
+	save("settings.json", map[string]any{"general": map[string]any{"threadNamingModel": "first-message", "subagentConcurrency": 2}})
 	provider := base.Providers[0]
 	provider.APIKey = ""
 	provider.Name = "Project"
@@ -41,11 +40,11 @@ func TestProjectSettingsAndCredentialsStayScoped(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := cfg.Settings.General
-	if g.Shell != "bash" || g.ThreadNamingModel != "first-message" || g.SubagentConcurrency != 2 || cfg.Providers[0].APIKey != "project" || cfg.Providers[0].Name != "Project" {
+	if g.ThreadNamingModel != "first-message" || g.SubagentConcurrency != 2 || cfg.Providers[0].APIKey != "project" || cfg.Providers[0].Name != "Project" {
 		t.Fatal("project configuration not applied")
 	}
 	other, err := base.Project(global, t.TempDir())
-	if err != nil || !reflect.DeepEqual(base, other) || base.Providers[0].APIKey != "original" || base.Settings.General.Shell != "powershell" {
+	if err != nil || !reflect.DeepEqual(base, other) || base.Providers[0].APIKey != "original" {
 		t.Fatal("overrides escaped the project")
 	}
 	keys.Providers["source"] = providerSecret{model.Messages, provider.BaseURL, "wrong-protocol"}
@@ -75,7 +74,7 @@ func TestProjectRejectsInvalidOverrides(t *testing.T) {
 	}
 	base := Config{Settings: contracts.DefaultSettings()}
 	for _, raw := range []string{
-		"{\"general\":{\"shell\":\"unknown\"}}",
+		"{\"general\":{\"shell\":\"bash\"}}",
 		"{\"general\":{\"subagentConcurrency\":-1}}",
 		"{\"general\":{\"threadNamingModel\":\" \"}}",
 		"{}{}",

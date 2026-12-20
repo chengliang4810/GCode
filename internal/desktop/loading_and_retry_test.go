@@ -115,6 +115,16 @@ func TestRetryFooterDispatchesRetryForFailedReply(t *testing.T) {
 			if _, ok := tt.Find("Retry response"); !ok {
 				t.Fatalf("a %s reply has no retry action: %v", status, tt.Texts())
 			}
+			models := a.state.Models
+			a.state.Models = nil
+			a.publishTranscriptUpdates()
+			tt.Frame()
+			if retry, ok := tt.AccessByRole(ui.RoleButton, "Retry response"); !ok || !retry.Disabled {
+				t.Fatal("retry enabled without a model")
+			}
+			a.state.Models = models
+			a.publishTranscriptUpdates()
+			tt.Frame()
 			if err := tt.Click("Retry response"); err != nil {
 				t.Fatal(err)
 			}

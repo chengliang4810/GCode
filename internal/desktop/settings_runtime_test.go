@@ -70,13 +70,16 @@ func TestDataDirectorySettingsPendingRestartKeepsOriginalConversations(t *testin
 	}
 }
 
-func TestGeneralSettingsDoNotOfferCustomWorktreeStorage(t *testing.T) {
+func TestGeneralSettingsOmitShellAndCustomWorktreeStorage(t *testing.T) {
 	app, _ := settingsTestApp(t)
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(app.palette.UI())
 		app.generalSettings()
 	}, 900, 1200)
+	if tt.HasText("Command shell") || tt.HasText("PowerShell") || tt.HasText("Bash") {
+		t.Fatal("general settings exposed a shell selector")
+	}
 	if tt.HasText("Custom worktree location") || tt.HasText("Worktree location") {
 		t.Fatal("general settings still expose the removed worktree root")
 	}
@@ -225,19 +228,27 @@ func TestCustomProviderModelsHaveIndependentCapabilities(t *testing.T) {
 	}
 }
 
-func TestRuntimeComposerDefaultsAndUnavailableReasoning(t *testing.T) {
-	app, _ := settingsTestApp(t)
-	app.state.Runtime = &contracts.RuntimeInfo{}
-	app.sessionID = "runtime-session"
-	app.state.Providers = []contracts.Provider{{ID: "user", Name: "My provider"}}
-	app.state.Models = []contracts.Model{
-		{ID: "user/first", ProviderID: "user", Label: "First", ReasoningLevels: []string{"Low", "High", "Max"}},
-		{ID: "user/second", ProviderID: "user", Label: "Second", ReasoningLevels: []string{"High", "XHigh"}},
-		{ID: "user/plain", ProviderID: "user", Label: "Plain"},
+func runtimeComposerApp(t *testing.T) *App {
+	t.Helper()
+	app, core := settingsTestApp(t)
+	provider := model.Provider{ID: "user", Name: "My provider", Protocol: model.Responses, BaseURL: "https://example.com/v1", Models: []model.Model{
+		{ID: "first", ReasoningLevels: []string{"low", "high", "max"}},
+		{ID: "second", ReasoningLevels: []string{"high", "xhigh"}},
+		{ID: "plain"},
+	}}
+	if err := core.SaveProvider(context.Background(), contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
+		t.Fatal(err)
 	}
+	app.apply(desktopSnapshot(t, core))
+	return app
+}
+
+func TestRuntimeComposerDefaultsAndUnavailableReasoning(t *testing.T) {
+	app := runtimeComposerApp(t)
+	app.sessionID = "runtime-session"
 	app.modelID, app.reasoning = "user/first", ""
 	app.normalizeReasoning()
-	if app.reasoning != "Low" || app.centralControls().modelLabel() != "First" {
+	if app.reasoning != "Low" || app.centralControls().modelLabel() != "first" {
 		t.Fatalf("runtime default or label is wrong: %q / %q", app.reasoning, app.centralControls().modelLabel())
 	}
 	app.reasoning = "removed-level"
@@ -280,17 +291,7 @@ func TestRuntimeComposerDefaultsAndUnavailableReasoning(t *testing.T) {
 }
 
 func TestRuntimeComposerSwitchSelectsFirstConfiguredLevel(t *testing.T) {
-	app, core := settingsTestApp(t)
-	provider := model.Provider{ID: "user", Name: "My provider", Protocol: model.Responses, BaseURL: "https://example.com/v1", Models: []model.Model{
-		{ID: "first", ReasoningLevels: []string{"low", "high", "max"}},
-		{ID: "second", ReasoningLevels: []string{"high", "xhigh"}},
-		{ID: "plain"},
-	}}
-	if err := core.SaveProvider(context.Background(), contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
-		t.Fatal(err)
-	}
-	snapshot, _ := core.Snapshot(context.Background())
-	app.apply(snapshot)
+	app := runtimeComposerApp(t)
 	app.modelID, app.reasoning = "user/first", "Max"
 	app.setModelMenu(false)
 	tt := ui.NewTester(func() {

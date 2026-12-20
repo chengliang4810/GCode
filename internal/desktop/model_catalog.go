@@ -60,7 +60,10 @@ func (a *composerController) modelCatalogSkeleton() bool {
 // modelCatalogReplacesList reports whether the catalog panel stands in for the
 // model list. A loading catalog keeps an existing list.
 func (a *composerController) modelCatalogReplacesList() bool {
-	switch a.pickerCatalog().State {
+	if a.picker != nil {
+		return false
+	}
+	switch a.modelCatalogStatus() {
 	case contracts.CatalogReady, "":
 		return false
 	case contracts.CatalogLoading:
@@ -85,7 +88,7 @@ func (a *composerController) modelCatalogState(budget float32) bool {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(16), s.Gap(8), s.Align(s.Center)).Children(func() {
 			icon("terminal", 20)
 			ui.Text(tr("Add your provider to start a conversation.")).Style(s.FontSize(design.TextSize(design.TextBase)))
-			textButton(tr("Add provider")).OnClick(func() { a.navigate("settings/Providers") })
+			textButton(tr("Add provider")).OnClick(a.openModelSettings)
 		})
 	default:
 		return false
@@ -99,7 +102,7 @@ func (a *composerController) modelNoAgents() bool {
 		return false
 	}
 	for _, provider := range a.pickerProviders() {
-		if provider.Enabled {
+		if a.modelProviderOffered(provider) {
 			return false
 		}
 	}
@@ -109,14 +112,16 @@ func (a *composerController) modelNoAgents() bool {
 func (a *composerController) modelProviderAvailable(id string) bool {
 	for _, p := range a.pickerProviders() {
 		if p.ID == id {
-			return p.Enabled
+			return a.modelProviderOffered(p)
 		}
 	}
 	return false
 }
 
 func (a *composerController) modelProviderOffered(provider contracts.Provider) bool {
-	return a.picker != nil || provider.Enabled || (a.sessionID != "" && provider.ID == a.selectedModel().ProviderID)
+	return provider.Enabled && slices.ContainsFunc(a.pickerModels(), func(m contracts.Model) bool {
+		return m.ProviderID == provider.ID && m.ID != ""
+	})
 }
 
 func (a *composerController) restoreModelSelection() {

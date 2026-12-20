@@ -18,7 +18,6 @@ const sideChatInstructions = `You are in an independent side chat forked from a 
 
 type Prompt struct {
 	Directory    string
-	Shell        string
 	Instructions string
 	Skills       string
 	MCP          string
@@ -48,7 +47,7 @@ func (p Prompt) System(tools []model.Tool) string {
 		b.WriteString("\nAvailable tools: " + strings.Join(names, ", ") + ".")
 	}
 	if active["shell"] {
-		b.WriteString("\n" + agent.EnvironmentInstructions(p.Directory, p.Shell))
+		b.WriteString("\n" + agent.EnvironmentInstructions(p.Directory, contracts.DefaultShell()))
 	} else {
 		fmt.Fprintf(&b, "\nHost: %s. Working directory: %q.", runtime.GOOS, p.Directory)
 	}

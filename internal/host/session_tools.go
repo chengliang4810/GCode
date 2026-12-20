@@ -49,17 +49,13 @@ func (e *Host) sessionRuntimeTools(session contracts.Session, loaded resources.R
 	if e.sessionTools == nil {
 		e.sessionTools = map[string]*sessionToolSet{}
 	}
-	shell := e.state.Settings.General.Shell
-	if run := e.runs[session.ID]; run != nil {
-		shell = run.General.Shell
-	}
 	if owner := e.sessionTools[session.ID]; owner != nil {
-		return e.wrapSessionTools(session.ID, owner.tasks.ToolsForShell(shell, loaded.EnvFile)), nil
+		return e.wrapSessionTools(session.ID, owner.tasks.ToolsForShell(contracts.DefaultShell(), loaded.EnvFile)), nil
 	}
 	owner := &sessionToolSet{goals: make(map[string]goals.Scope)}
 	var tools []agent.Tool
 	tools, owner.tasks = agent.NewToolSet(context.Background(), agent.RunToolOptions{
-		Shell: shell, Env: loaded.Environment, EnvFile: loaded.EnvFile,
+		Env: loaded.Environment, EnvFile: loaded.EnvFile,
 		OpenOutput: func() (io.WriteCloser, string, error) { return e.journal.OpenOutput(session) },
 		TaskStarted: func(taskID string) {
 			e.mu.Lock()

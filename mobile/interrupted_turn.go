@@ -109,6 +109,7 @@ func (a *app) messageEditSheet(k tokens, state *chatActionState, panel *chatActi
 }
 
 func (a *app) messageEditCanSend(state *chatActionState, panel *chatActionSheet) bool {
+	a.hostRevision.Get()
 	if panel.busy || state.retrying || state.acceptedEditMessage.Get() == panel.edit.messageID {
 		return false
 	}
@@ -116,7 +117,7 @@ func (a *app) messageEditCanSend(state *chatActionState, panel *chatActionSheet)
 		return false
 	}
 	owner := state.owner
-	return owner.connected() && owner.editableTurnTarget(state.sessionID).messageID == panel.edit.messageID
+	return owner.connected() && owner.hasSessionModel(state.sessionID) && owner.editableTurnTarget(state.sessionID).messageID == panel.edit.messageID
 }
 
 func (a *app) resendEditedMessage(state *chatActionState, panel *chatActionSheet) {

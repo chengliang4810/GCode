@@ -69,7 +69,7 @@ func TestRemoteProviderConfigurationLifecycle(t *testing.T) {
 	}
 	admin, control := clientFor(adminToken), clientFor(controlToken)
 	ctx := t.Context()
-	config := model.Provider{ID: "parity", Name: "Fixture", Protocol: model.Chat, BaseURL: upstream.URL + "/v1", APIKey: key}
+	config := model.Provider{ID: "parity", Name: "Fixture", Protocol: model.Chat, APIKey: key}
 	var version uint64
 	save := func(p model.Provider, preserve bool, client *Client) error {
 		return client.SaveProvider(ctx, contracts.SaveProvider{Version: version, Provider: &contracts.ProviderInput{
@@ -91,7 +91,22 @@ func TestRemoteProviderConfigurationLifecycle(t *testing.T) {
 		}
 		return result.Providers[0]
 	}
+	if err := admin.FetchProviderModels(ctx, contracts.FetchProviderModels{ID: config.ID}); err == nil {
+		t.Fatal("remote fetch without a base URL was accepted")
+	}
+	draft := read(admin, true)
+	if draft.ModelFetch != nil || draft.CanFetchModels() {
+		t.Fatal("fetch without a base URL created remote state")
+	}
+	version = contracts.ProviderConfigurationVersion(draft.Provider, draft.HasAPIKey)
+	config.BaseURL = upstream.URL + "/v1"
+	if err := save(config, false, admin); err != nil {
+		t.Fatal(err)
+	}
 	before := read(control, false)
+	if !before.CanFetchModels() || len(before.Provider.Models) != 0 {
+		t.Fatal("empty model list prevented initial import")
+	}
 	read(admin, true)
 	config = before.Provider
 	version = contracts.ProviderConfigurationVersion(config, before.HasAPIKey)

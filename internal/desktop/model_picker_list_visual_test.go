@@ -254,6 +254,10 @@ func TestModelSubmenuHeightDoesNotMoveProviders(t *testing.T) {
 				tt.Advance(time.Second)
 				first, _ := tt.Find("provider-0")
 				settings, _ := tt.Find("Model management")
+				last, _ := tt.Find("provider-2")
+				if gap := settings.Y - last.Y - last.H; gap < 0 || gap > 12 {
+					t.Fatalf("unexpected blank space before model management: %g", gap)
+				}
 				for _, index := range []int{2, 1, 0, 2} {
 					label := fmt.Sprintf("provider-%d", index)
 					row, ok := tt.Find(label)

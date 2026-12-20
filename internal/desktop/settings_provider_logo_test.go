@@ -87,3 +87,31 @@ func TestProviderLogoSelectFetchAndFailurePreserveConfiguration(t *testing.T) {
 		t.Fatal("default icon did not clear the saved logo")
 	}
 }
+
+func TestProviderLogoNeedsValidSite(t *testing.T) {
+	app, _ := settingsTestApp(t)
+	app.dispatch(contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: model.Provider{
+		ID: "draft", Name: "Site", Protocol: model.Chat,
+	}}})
+	tt := ui.NewTester(func() {
+		ui.Current().SetTheme(app.palette.UI())
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(app.customProviderSettings)
+	}, 1000, 800)
+	for _, value := range []string{"", "https://:443/v1"} {
+		if err := tt.Click("Provider Base URL"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Type(value)
+		if err := tt.Click("Choose provider logo"); err != nil {
+			t.Fatal(err)
+		}
+		if b, ok := tt.AccessByRole(ui.RoleButton, "Fetch from website"); !ok || !b.Disabled {
+			t.Fatal("missing or invalid address allowed website logo download")
+		}
+		app.fetchProviderLogo()
+		if app.modelsUI.logoLoading || app.modelsUI.logoError != "" {
+			t.Fatal("invalid address initiated a website request")
+		}
+		tt.Key(0, ui.KeyEscape)
+	}
+}

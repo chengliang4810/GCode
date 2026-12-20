@@ -59,12 +59,7 @@ func (a *App) subagentSelectedModel() contracts.Model {
 }
 
 func (a *App) subagentModelByID(id string) contracts.Model {
-	for _, candidate := range a.state.Models {
-		if candidate.ID == id {
-			return candidate
-		}
-	}
-	return contracts.Model{}
+	return contracts.ModelByID(a.state.Models, id)
 }
 
 func (a *App) subagentModelChanged() {
@@ -303,7 +298,6 @@ func (a *App) subagentModelPicker() {
 func (a *App) renderSubagentModelPicker(modelID *string, name string, width float32, changed func()) {
 	a.renderSettingsModelPicker(*modelID, width, settingsModelPicker{
 		label: strings.TrimSpace(tr("Subagent model") + " " + name), optionLabel: tr("Subagent model"),
-		providers: a.state.Providers, models: a.state.Models,
 		choices:  []settingOption{{"", "Inherit conversation model"}},
 		selectID: func(id string) { *modelID = id; changed() },
 	})

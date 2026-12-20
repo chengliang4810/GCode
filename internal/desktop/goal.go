@@ -141,7 +141,7 @@ func (a *composerController) goalTrigger() {
 			Disabled(func() bool {
 				a.transcriptUpdates().Get()
 				session := a.currentSession()
-				return pending() || session.Status == contracts.Working || session.Status == contracts.AwaitingInput || session.RunningSubagents > 0
+				return pending() || !a.state.HasSessionModel(session.ID) || session.Status == contracts.Working || session.Status == contracts.AwaitingInput || session.RunningSubagents > 0
 			}).OnClick(func() { a.openGoalEditor(a.sessionID) })
 	})
 }
@@ -228,7 +228,7 @@ func (a *App) drawGoalBanner(sessionID string, read func() contracts.Session) {
 						case contracts.GoalPaused, contracts.GoalBlocked, contracts.GoalUsageLimited:
 							inlineIconButton("action-play", tr("Resume goal")).Key("goal-toggle:" + sessionID).Disabled(func() bool {
 								s := read()
-								return pending() || s.PlanMode || s.Status == contracts.Working || s.Status == contracts.AwaitingInput
+								return pending() || !a.state.HasSessionModel(s.ID) || s.PlanMode || s.Status == contracts.Working || s.Status == contracts.AwaitingInput
 							}).OnClick(func() { action(contracts.GoalResume) })
 						}
 					})

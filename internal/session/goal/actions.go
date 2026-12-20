@@ -92,7 +92,7 @@ func edit(session *contracts.Session, change contracts.GoalEditInput, running bo
 	case contracts.GoalActive, contracts.GoalComplete, contracts.GoalBudgetLimited:
 		if Spent(goal) {
 			SetStatus(goal, contracts.GoalBudgetLimited, "Token budget reached.", now)
-		} else if !goal.Running() {
+		} else if goal.ResumesOnEdit(goal.TokenBudget) {
 			if session.Archived || session.PlanMode || running {
 				return None, errors.New("restore the conversation and finish the current turn before restarting the goal")
 			}

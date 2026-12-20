@@ -52,6 +52,16 @@ func TestDesktopLocalModelPickerLayout(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
+				for _, p := range []model.Provider{
+					{ID: "draft", Name: "Missing URL", Protocol: model.Chat, Models: []model.Model{{ID: "draft"}}},
+					{ID: "empty", Name: "Empty", Protocol: model.Chat, BaseURL: endpoint},
+					{ID: "inactive", Name: "All disabled", Protocol: model.Chat, BaseURL: endpoint, Models: []model.Model{{ID: "off", Disabled: true}}},
+				} {
+					if err := core.SaveProvider(t.Context(), contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: p}}); err != nil {
+						_ = core.Close()
+						t.Fatal(err)
+					}
+				}
 				snapshot, err := core.Snapshot(context.Background())
 				if err != nil {
 					t.Fatal(err)
@@ -94,6 +104,11 @@ func TestDesktopLocalModelPickerLayout(t *testing.T) {
 					tree, err := app.client.tree()
 					if err != nil {
 						return err
+					}
+					for _, id := range []string{"draft", "empty", "inactive"} {
+						if _, err := tree.findKey("model-provider:" + id); err == nil {
+							return fmt.Errorf("provider without selectable models: %s", id)
+						}
 					}
 					homeGap, err = modelMenuButtonGap(tree)
 					return err
@@ -270,6 +285,9 @@ func TestDesktopLocalModelPickerLayout(t *testing.T) {
 				payload, err := os.ReadFile(filepath.Join(data, "settings.json"))
 				if err != nil {
 					t.Fatal(err)
+				}
+				if strings.Contains(string(payload), "\"shell\":") {
+					t.Fatal("general settings wrote an interpreter preference")
 				}
 				if strings.Contains(string(payload), "compactModelPicker") {
 					t.Fatal("obsolete compact picker configuration remains")

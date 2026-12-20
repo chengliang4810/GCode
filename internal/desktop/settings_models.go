@@ -98,7 +98,7 @@ func (a *App) customProviderSettings() {
 	revision := a.modelsUI.providerUpdates()
 	busy := func() bool { revision.Get(); return a.modelSettingsBusy() }
 	ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center), s.Justify(s.End), s.Margin(8, 0, 0, 0)).Children(func() {
-		iconButton("refresh", tr("Refresh providers")).Key("refresh-providers").Style(s.NoShrink(true)).
+		iconButton("refresh", tr("Refresh model metadata")).Key("refresh-providers").Style(s.NoShrink(true)).
 			OnClick(func() { a.dispatch(contracts.RefreshModelCatalog{}) })
 		buttonWithIcon(tr("Import provider"), "document", designsystem.ButtonSecondary).Key("import-provider").Style(s.NoShrink(true)).
 			Disabled(busy).OnClick(a.openProviderImport)
@@ -228,7 +228,10 @@ func (s *modelSettingsState) resetKeyReveal() {
 }
 
 func (a *App) markInlineProviderDirty() {
-	a.modelsUI.inlineDirty = true
+	if !a.modelsUI.inlineDirty {
+		a.modelsUI.inlineDirty = true
+		a.modelsUI.refreshProviders()
+	}
 	a.modelsUI.inlineRevision++
 	a.modelsUI.inlineError = ""
 }
@@ -381,9 +384,8 @@ func (a *App) customProviderDetail(config contracts.ProviderConfiguration, busy 
 	ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
 			ui.Text(tr("Model list")).Style(s.Grow(1), s.TextColor(a.palette.Muted), s.FontSize(design.TextSize(design.TextBase)))
-			fetching := config.ModelFetch != nil && config.ModelFetch.State == "fetching"
 			buttonWithIcon(tr("Fetch models"), "list", designsystem.ButtonSecondary).Key("fetch-models").
-				Disabled(func() bool { return busy() || fetching }).
+				Disabled(func() bool { return a.modelFetchSource(provider.ID) == nil }).
 				OnClick(func() { a.fetchProviderModels(provider.ID) })
 			buttonWithIcon(tr("Add model"), "plus", designsystem.ButtonPrimary).Key("add-model").
 				Disabled(busy).OnClick(func() { a.openSavedModel(provider.ID, "") })
@@ -394,15 +396,17 @@ func (a *App) customProviderDetail(config contracts.ProviderConfiguration, busy 
 				ui.Text(tr("No models configured. Add a model to use this provider in chat.")).Style(s.Grow(1), s.MinWidth(0), s.FontSize(design.TextSize(design.TextBase)))
 			})
 		}
+		requestReady := provider.ValidateForRequest() == nil
 		for i, candidate := range provider.Models {
-			a.configuredModelRow(config, i, candidate, busy)
+			a.configuredModelRow(config, i, candidate, busy, requestReady)
 		}
 	})
 
 }
 
-func (a *App) configuredModelRow(config contracts.ProviderConfiguration, index int, candidate model.Model, busy func() bool) {
+func (a *App) configuredModelRow(config contracts.ProviderConfiguration, index int, candidate model.Model, busy func() bool, requestReady bool) {
 	provider := config.Provider
+	check := config.ModelCheck(candidate.ID)
 	row := ui.Column().Key("configured-model-"+candidate.ID).Style(s.Width(s.Fill), s.Padding(10, 0), s.Gap(5), s.BorderColor(a.palette.Border), s.BorderWidth(0, 0, 1, 0)).Label(tr("Model row") + " " + candidate.ID)
 	row.Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(5), s.Align(s.Center)).Children(func() {
@@ -415,11 +419,16 @@ func (a *App) configuredModelRow(config contracts.ProviderConfiguration, index i
 					controlResourceBadge(tr("Vision")).Style(s.NoShrink(true))
 				}
 			})
-			iconButton("action-test", tr("Test model")+" "+candidate.ID).Key("test-model-" + provider.ID + "/" + candidate.ID).
-				Disabled(func() bool {
-					return busy() || !provider.Ready() || candidate.Disabled || modelCheckRunning(config, provider.ID+"/"+candidate.ID)
-				}).
-				OnClick(func() { a.dispatch(contracts.TestProvider{ID: provider.ID + "/" + candidate.ID}) })
+			id := provider.ID + "/" + candidate.ID
+			testDisabled := func() bool {
+				return !requestReady || candidate.Disabled || check.State == "testing" || a.providerRequestBlocked(provider.ID)
+			}
+			iconButton("action-test", tr("Test model")+" "+candidate.ID).Key("test-model-" + id).
+				Disabled(testDisabled).OnClick(func() {
+				if !testDisabled() {
+					a.dispatch(contracts.TestProvider{ID: id})
+				}
+			})
 			iconButton("pen", tr("Edit model")+" "+candidate.ID).Key("edit-model-" + provider.ID + "/" + candidate.ID).
 				Disabled(busy).OnClick(func() { a.openSavedModel(provider.ID, candidate.ID) })
 			iconButton("trash-bin-minimalistic", tr("Remove model")+" "+candidate.ID).Key("delete-model-" + provider.ID + "/" + candidate.ID).
@@ -429,10 +438,7 @@ func (a *App) configuredModelRow(config contracts.ProviderConfiguration, index i
 				a.saveProviderSettings(updated)
 			})
 		})
-		for _, check := range config.ModelChecks {
-			if check.ModelID != provider.ID+"/"+candidate.ID {
-				continue
-			}
+		if check.State != "" {
 			text, color := tr("Testing model…"), a.palette.Muted
 			switch check.State {
 			case "ready":
@@ -459,6 +465,12 @@ func modelContextBadge(tokens int) string {
 
 type settingsReorderDrag struct{ ProviderID, SourceID string }
 
+func (a *App) providerRequestBlocked(id string) bool {
+	state := &a.modelsUI
+	state.providerUpdates().Get()
+	return a.modelSettingsBusy() || state.inlineID != id || state.inlineDirty || state.inlineConflict
+}
+
 func (a *App) modelSettingsBusy() bool {
 	return a.modelsUI.inlineSaving || a.modelsUI.reorderPendingKey != ""
 }
@@ -479,15 +491,6 @@ func (a *App) providerReorderTarget(row ui.Element, providerID, targetID string)
 			ProviderID: providerID, SourceID: dragged.SourceID, TargetID: targetID, After: after,
 		}})
 	})
-}
-
-func modelCheckRunning(provider contracts.ProviderConfiguration, id string) bool {
-	for _, check := range provider.ModelChecks {
-		if check.ModelID == id {
-			return check.State == "testing"
-		}
-	}
-	return false
 }
 
 func (a *App) addCustomProvider() {
@@ -605,8 +608,8 @@ func (a *App) modelSettingsCommandFinished(operation contracts.Operation, err er
 		}
 		return
 	}
-	if _, ok := operation.(contracts.FetchProviderModels); ok {
-		if err != nil {
+	if fetch, ok := operation.(contracts.FetchProviderModels); ok {
+		if err != nil && a.modelsUI.inlineID == fetch.ID && a.modelsUI.fetchLoading {
 			a.modelsUI.fetchLoading = false
 			a.modelsUI.fetchError = err.Error()
 			a.modelsUI.refreshFetch()

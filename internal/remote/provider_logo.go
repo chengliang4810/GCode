@@ -8,6 +8,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/providerlogo"
+	"gcode/internal/providerurl"
 )
 
 var _ contracts.ProviderLogoService = (*Client)(nil)
@@ -38,6 +39,9 @@ func (s Server) providerLogoHandlers(mux *http.ServeMux) {
 }
 
 func (c *Client) FetchProviderLogo(ctx context.Context, baseURL string) (string, error) {
+	if _, err := providerurl.Parse(baseURL); err != nil {
+		return "", err
+	}
 	response, err := c.request(ctx, http.MethodPost, "/v1/provider-logo", struct {
 		BaseURL string `json:"baseUrl"`
 	}{baseURL})

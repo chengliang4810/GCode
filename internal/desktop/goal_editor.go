@@ -77,17 +77,17 @@ func (a *App) saveGoalEditor(sessionID string, state *goalEditorState) {
 	if !state.changed() || a.goalActions[sessionID] {
 		return
 	}
-	input := contracts.GoalInput{Objective: strings.TrimSpace(state.draft)}
-	if text := strings.TrimSpace(state.budget); text != "" {
-		n, err := strconv.ParseInt(text, 10, 64)
-		if err != nil || n < 1 {
-			state.failure.Set(a.t("Enter a positive token budget or leave it blank."))
-			return
-		}
-		input.TokenBudget = &n
+	limit, valid := contracts.ParseGoalBudget(state.budget)
+	if !valid {
+		state.failure.Set(a.t("Enter a positive token budget or leave it blank."))
+		return
 	}
+	input := contracts.GoalInput{Objective: strings.TrimSpace(state.draft), TokenBudget: limit}
 	if err := input.Validate(); err != nil {
 		state.failure.Set(a.t("The goal must contain 1 to 4000 characters."))
+		return
+	}
+	if (state.goalID == "" || a.sessionGoal(sessionID).ResumesOnEdit(limit)) && !a.state.HasSessionModel(sessionID) {
 		return
 	}
 	state.failure.Set("")
@@ -154,24 +154,22 @@ func (a *App) goalEditorView(sessionID string) {
 			}
 			ui.Spacer().Style(s.Grow(1))
 			textButton(tr("Cancel")).Key("goal-editor-cancel:" + sessionID).Disabled(busy).OnClick(func() { state.open.Set(false); state.clearDraft() })
-			ui.DynamicOn(func() string {
-				if state.goalID == "" {
-					return "Create goal"
-				}
+			ui.DynamicOn(func() bool {
 				a.transcriptUpdates().Get()
-				goal := a.sessionGoal(sessionID)
-				if goal != nil && (goal.Status == contracts.GoalComplete || goal.Status == contracts.GoalBudgetLimited) {
-					text := strings.TrimSpace(budget.Get())
-					limit, err := strconv.ParseInt(text, 10, 64)
-					if text == "" || err == nil && limit > goal.TokensUsed {
-						return "Save and resume"
-					}
+				limit, valid := contracts.ParseGoalBudget(budget.Get())
+				return valid && a.sessionGoal(sessionID).ResumesOnEdit(limit)
+			}, func(resumes bool) {
+				create := state.goalID == ""
+				label := "Save goal"
+				if create {
+					label = "Create goal"
+				} else if resumes {
+					label = "Save and resume"
 				}
-				return "Save goal"
-			}, func(label string) {
 				primaryButton(tr(label)).Key("goal-editor-save:" + sessionID).Disabled(func() bool {
 					objective := strings.TrimSpace(draft.Get())
-					return busy() || objective == "" || objective == state.original && strings.TrimSpace(budget.Get()) == state.initialBudget
+					unchanged := objective == state.original && strings.TrimSpace(budget.Get()) == state.initialBudget
+					return busy() || objective == "" || unchanged || (create || resumes) && !a.state.HasSessionModel(sessionID)
 				}).OnClick(save)
 			})
 		})

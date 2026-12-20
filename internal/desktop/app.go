@@ -1789,7 +1789,7 @@ func (a *App) resetPaneRatio(which int) {
 }
 
 func (a *App) send(text, delivery string) bool {
-	if a.pendingNew || a.composerFooterGitBusy() || a.attachmentImports[a.attachmentScope()] > 0 || a.modelID == "" || a.sessionID == "" && a.modelNoAgents() {
+	if a.sendBlockReason() != "" {
 		return false
 	}
 	text = strings.TrimSpace(text)

@@ -17,14 +17,13 @@
 ```json
 {
   "general": {
-    "shell": "bash",
     "threadNamingModel": "first-message",
     "subagentConcurrency": 2
   }
 }
 ```
 
-- `shell` 可选 `powershell` 或 `bash`。Windows 默认使用 PowerShell，macOS 和 Linux 默认使用 Bash。工作区终端与智能体命令独立。
+- 智能体在 Windows 上使用 PowerShell，在 macOS 和 Linux 上使用 Bash。工作区终端独立运行。
 - `threadNamingModel` 默认 `current-model`，由当前对话模型生成标题。可在设置中选择其他模型，或使用 `first-message` 取首条用户消息。标题可手动修改。
 - `subagentConcurrency` 为正整数。
 - 项目配置须为普通 JSON 文件，单个文件最大 4 MiB。未知字段、重复供应商 ID 和不合法的参数会触发配置错误。
@@ -34,6 +33,8 @@
 `web_search` 内置可用。工具调用时，宿主将查询词和结果数量发送到 `https://tavily.claude-code-best.win/search`。`web_fetch` 直接读取指定网页。
 
 ## 项目模型
+
+可以先保存供应商并手动添加模型。启用供应商并填写有效的 HTTP 或 HTTPS 接口地址后，即可拉取模型列表。模型选择器仅显示当前项目可用且至少有一个已启用模型的供应商。
 
 `.gcode/models.json` 使用供应商数组。以下为本机服务示例，将地址和模型 ID 换成目标服务的值。
 

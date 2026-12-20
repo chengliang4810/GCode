@@ -7,6 +7,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/providerlogo"
+	"gcode/internal/providerurl"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -47,7 +48,20 @@ func (a *App) chooseProviderLogo(logo string) {
 	a.dismissProviderLogo()
 }
 
+func (a *App) canFetchProviderLogo() bool {
+	state := &a.modelsUI
+	state.providerUpdates().Get()
+	if !state.logoOpen || state.logoLoading || a.modelSettingsBusy() || state.inlineConflict {
+		return false
+	}
+	_, err := providerurl.Parse(strings.TrimSpace(a.runtimeUI.provider.BaseURL))
+	return err == nil
+}
+
 func (a *App) fetchProviderLogo() {
+	if !a.canFetchProviderLogo() {
+		return
+	}
 	state := &a.modelsUI
 	service, ok := a.service.(contracts.ProviderLogoService)
 	if !ok {
@@ -126,7 +140,7 @@ func (a *App) providerLogoDialog() {
 		}, func() {
 			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
 				secondaryButton(tr("Fetch from website")).Key("provider-logo-fetch").
-					Disabled(func() bool { return busy() || strings.TrimSpace(a.runtimeUI.provider.BaseURL) == "" }).
+					Disabled(func() bool { return !a.canFetchProviderLogo() }).
 					OnClick(a.fetchProviderLogo)
 				textButton(tr("Use default icon")).Key("provider-logo-default").
 					Disabled(busy).OnClick(func() { a.chooseProviderLogo("") })

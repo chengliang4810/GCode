@@ -2,6 +2,7 @@ package contracts
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -75,4 +76,20 @@ func (g *SessionGoal) Clone() *SessionGoal {
 
 func (g *SessionGoal) Running() bool {
 	return g != nil && g.Status == GoalActive
+}
+
+func ParseGoalBudget(text string) (*int64, bool) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil, true
+	}
+	value, err := strconv.ParseInt(text, 10, 64)
+	if err != nil || value <= 0 {
+		return nil, false
+	}
+	return &value, true
+}
+
+func (g *SessionGoal) ResumesOnEdit(budget *int64) bool {
+	return g != nil && (g.Status == GoalComplete || g.Status == GoalBudgetLimited) && (budget == nil || *budget > g.TokensUsed)
 }

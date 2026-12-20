@@ -77,3 +77,46 @@ func TestGoalStatusBannerActionsAtNarrowWidth(t *testing.T) {
 		})
 	}
 }
+
+func TestGoalRequiresModelOnlyForExecution(t *testing.T) {
+	a := testApp(t)
+	id := a.state.Sessions[0].ID
+	a.selectSession(id)
+	models := a.state.Models
+	a.state.Models = nil
+	tt := ui.NewTester(a.View, 1320, 860)
+	defer tt.Close()
+	check := func(label string, disabled bool) {
+		t.Helper()
+		node, ok := tt.AccessByRole(ui.RoleButton, label)
+		if !ok || node.Disabled != disabled {
+			t.Fatalf("%s found=%v disabled=%v, want disabled=%v", label, ok, node.Disabled, disabled)
+		}
+	}
+	check("Start a goal", true)
+	session := &a.state.Sessions[a.state.SessionIndex(id)]
+	session.Goal = &contracts.SessionGoal{ID: "g", Objective: "Build", Status: contracts.GoalPaused}
+	a.publishTranscriptUpdates()
+	tt.Frame()
+	check("Resume goal", true)
+	check("Clear goal", false)
+	check("Edit goal", false)
+	editor := a.goalEditor(id)
+	editor.load(session.Goal)
+	editor.draft = "Build again"
+	a.openGoalEditor(id)
+	tt.Frame()
+	check("Save goal", false)
+	session.Goal.Status = contracts.GoalBudgetLimited
+	a.publishTranscriptUpdates()
+	tt.Frame()
+	check("Save and resume", true)
+	a.saveGoalEditor(id, editor)
+	if a.goalActions[id] || editor.draft != "Build again" {
+		t.Fatal("shortcut submitted or cleared a draft without a model")
+	}
+	a.state.Models = models
+	a.publishTranscriptUpdates()
+	tt.Frame()
+	check("Save and resume", false)
+}

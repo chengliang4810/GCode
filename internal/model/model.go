@@ -4,11 +4,11 @@ package model
 import (
 	"errors"
 	"fmt"
-	"net/url"
 	"slices"
 	"strings"
 
 	"gcode/internal/providerlogo"
+	"gcode/internal/providerurl"
 )
 
 type Protocol string
@@ -146,9 +146,8 @@ func (p Provider) validateConfiguration() error {
 		return errors.New("choose OpenAI Chat, OpenAI Responses or Anthropic Messages")
 	}
 	if p.BaseURL != "" {
-		u, err := url.Parse(p.BaseURL)
-		if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-			return errors.New("provider base URL must be an HTTP(S) URL without credentials or query")
+		if _, err := providerurl.Parse(p.BaseURL); err != nil {
+			return err
 		}
 	}
 	seen := map[string]bool{}
@@ -179,8 +178,18 @@ func (p Provider) validateConfiguration() error {
 
 // Ready reports whether the provider has at least one model available to run.
 // Credentials may be empty for services that do not require authentication.
+func (p Provider) ValidateForRequest() error {
+	if p.Disabled {
+		return errors.New("provider is disabled")
+	}
+	if p.BaseURL == "" {
+		return errors.New("configure the provider base URL before using its models")
+	}
+	return p.validateConfiguration()
+}
+
 func (p Provider) Ready() bool {
-	if p.Disabled || p.BaseURL == "" || p.validateConfiguration() != nil {
+	if p.ValidateForRequest() != nil {
 		return false
 	}
 	for _, m := range p.Models {

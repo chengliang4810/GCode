@@ -29,14 +29,15 @@ func (l *link) composerMetadata(sessionID string) composerMetadata {
 	for _, session := range state.Sessions {
 		if session.ID == sessionID {
 			models := state.ChoicesFor(session.ProjectID).Models
-			info.selectedModel = findComposerModel(models, session.ModelID)
+			info.selectedModel = contracts.ModelByID(models, session.ModelID)
 			info.model = composerModelLabel(session.ModelID, info.selectedModel)
 			info.effort = session.ReasoningLevel
 			if info.effort == "" {
 				info.effort = defaultComposerEffort(info.selectedModel, "")
 			}
-			info.canPickModel = l.phase == phaseLive && len(models) != 0 && !session.ManagedExecution()
-			info.missingModel = info.canPickModel && session.ModelID != "" && info.selectedModel.ID == ""
+			live := l.phase == phaseLive && !session.ManagedExecution()
+			info.canPickModel = live && len(models) != 0
+			info.missingModel = live && info.selectedModel.ID == ""
 			if info.missingModel {
 				info.model, info.effort = "", ""
 			}
@@ -163,7 +164,7 @@ func (m composerMetadata) hasUsage() bool {
 }
 
 func (a *app) composerFooter(k tokens, metadata composerMetadata) {
-	if metadata.model == "" && !metadata.canPickModel && !metadata.hasUsage() {
+	if metadata.model == "" && !metadata.canPickModel && !metadata.missingModel && !metadata.hasUsage() {
 		ui.Box().Style(s.Height(k.GapMid), s.NoShrink(true))
 		return
 	}
@@ -180,6 +181,11 @@ func (a *app) composerFooter(k tokens, metadata composerMetadata) {
 func (a *app) composerModelTrigger(k tokens, metadata composerMetadata) {
 	show := func(label string) {
 		ui.Text(label).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.FontSize(k.Body), s.TextColor(k.Muted), s.SingleLine(true))
+	}
+	if metadata.missingModel && !metadata.canPickModel {
+		title := a.t("Configure models")
+		composerFooterAction(k, title).Style(s.Width(s.Fill)).OnClick(a.openModelManagement).Children(func() { show(title) })
+		return
 	}
 	if !metadata.canPickModel {
 		if metadata.model != "" {

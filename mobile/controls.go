@@ -147,7 +147,7 @@ func composerAction(k tokens, label, glyph string, options composerActionOptions
 // composerFooterAction shares the touch feedback and geometry of composer
 // footer actions. The caller supplies content, layout and behavior.
 func composerFooterAction(k tokens, label string) ui.Element {
-	button := ui.ButtonBase().Style(s.Height(k.ComposerFooterHeight), s.Radius(k.ButtonRadius), s.Align(s.Center), s.Gap(k.GapSmall)).Label(label)
+	button := ui.ButtonBase().Style(s.Height(k.ComposerFooterHeight), s.MinWidth(k.TapTarget), s.Radius(k.ButtonRadius), s.Align(s.Center), s.Justify(s.Center), s.Gap(k.GapSmall)).Label(label)
 	button.Style(s.Pressed(s.Background(k.Hit)))
 	return button
 }

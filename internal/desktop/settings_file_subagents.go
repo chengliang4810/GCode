@@ -133,7 +133,7 @@ func (a *App) fileSubagentModelDialog() {
 			ui.Text(issue).Style(s.Width(s.Fill), s.TextColor(a.palette.Readable(a.palette.Warning)))
 		}
 		a.renderSettingsModelPicker(state.modelID, 0, settingsModelPicker{
-			label: tr("Subagent model"), providers: a.state.Providers, models: a.state.Models,
+			label:   tr("Subagent model"),
 			choices: []settingOption{{"", "Use file default"}, {contracts.SubagentInheritModel, "Inherit conversation model"}},
 			selectID: func(id string) {
 				state.modelID, state.effort, state.error = id, "", ""

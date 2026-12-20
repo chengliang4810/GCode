@@ -59,7 +59,7 @@ func TestSendGuardBlockReasons(t *testing.T) {
 				a.sessionID = ""
 				a.state.Providers = nil
 			},
-			want: "Open a conversation before sending.",
+			want: "Choose a model before sending.",
 		},
 		{
 			name:   "an empty draft names no reason by itself",

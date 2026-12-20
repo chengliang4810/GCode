@@ -28,6 +28,11 @@ func TestProviderDraftValidationAndReadiness(t *testing.T) {
 		{name: "configured without credentials", baseURL: "http://localhost:11434/v1", models: []Model{{ID: "local"}}, valid: true, ready: true},
 		{name: "disabled provider", baseURL: "https://example.test/v1", models: []Model{{ID: "m"}}, disabled: true, valid: true},
 		{name: "disabled last model", baseURL: "https://example.test/v1", models: []Model{{ID: "m", Disabled: true}}, valid: true},
+		{name: "blank endpoint", baseURL: "   "},
+		{name: "missing host", baseURL: "https://:444/v1"},
+		{name: "missing port", baseURL: "http://localhost:/v1"},
+		{name: "port out of range", baseURL: "http://localhost:65536/v1"},
+		{name: "local IPv6", baseURL: "http://[::1]:11434/v1", valid: true},
 		{name: "invalid nonempty endpoint", baseURL: "not a URL"},
 		{name: "endpoint credentials", baseURL: "https://secret@example.test/v1"},
 		{name: "endpoint query", baseURL: "https://example.test/v1?secret=value"},
@@ -43,6 +48,10 @@ func TestProviderDraftValidationAndReadiness(t *testing.T) {
 			}
 			if err := provider.Validate(); (err == nil) != tt.valid {
 				t.Fatalf("Validate() = %v, want valid=%t", err, tt.valid)
+			}
+			requestable := tt.valid && !tt.disabled && tt.baseURL != ""
+			if err := provider.ValidateForRequest(); (err == nil) != requestable {
+				t.Fatalf("request validation = %v, want allowed=%t", err, requestable)
 			}
 			if ready := provider.Ready(); ready != tt.ready {
 				t.Fatalf("Ready() = %t, want %t", ready, tt.ready)

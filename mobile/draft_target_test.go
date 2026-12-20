@@ -65,6 +65,7 @@ func TestDraftTargetCheckoutTravelsWithFirstSend(t *testing.T) {
 	a.link.phase = phaseLive
 	project := draftTargetTestProject()
 	a.link.mirror.state.Projects = []contracts.Project{project}
+	a.link.mirror.state.Models = []contracts.Model{{ID: "provider/model"}}
 	commands := make(chan contracts.SendMessage, 1)
 	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -129,6 +130,7 @@ func TestDraftTargetSelectsProjectAndCheckoutLocally(t *testing.T) {
 			a.link.phase = phaseLive
 			project := draftTargetTestProject()
 			a.link.mirror.state.Projects = []contracts.Project{project, {ID: "plain", Name: "Plain"}}
+			a.link.mirror.state.Models = []contracts.Model{{ID: "provider/model", ReasoningLevels: []string{"high"}}}
 			draft := &a.deviceNavigation().newChat
 			draft.position.draftSignal().Set("First message")
 			draft.position.attachments = []contracts.Attachment{{ID: "upload"}}

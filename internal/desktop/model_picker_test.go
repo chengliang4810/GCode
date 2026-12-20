@@ -626,3 +626,96 @@ func TestProjectModelPickerUsesScopedCatalog(t *testing.T) {
 		})
 	}
 }
+
+func TestModelPickerSkipsProvidersWithoutSelectableModels(t *testing.T) {
+	a := testApp(t)
+	savePickerProvider(t, a, "empty", "Empty group", nil)
+	savePickerProvider(t, a, "inactive", "Inactive models", []model.Model{{ID: "off", Disabled: true}})
+	for _, p := range []model.Provider{
+		{ID: "draft", Name: "Draft group", Protocol: model.Chat, Models: []model.Model{{ID: "draft-model"}}},
+		{ID: "disabled", Name: "Disabled group", Disabled: true, Protocol: model.Chat, BaseURL: "https://example.test", Models: []model.Model{{ID: "disabled-model"}}},
+	} {
+		desktopExecute(t, a.service, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: p}})
+	}
+	a.apply(desktopSnapshot(t, a.service, a.sessionID))
+	if len(a.state.CustomProviders) != 5 || len(a.state.Models) != 1 {
+		t.Fatalf("settings providers=%d, selectable models=%d", len(a.state.CustomProviders), len(a.state.Models))
+	}
+	check := func(tt *ui.Tester) {
+		t.Helper()
+		for _, label := range []string{"Empty group", "Inactive models", "Draft group", "Disabled group"} {
+			if tt.HasText(label) {
+				t.Errorf("model menu contains %q", label)
+			}
+		}
+		if !tt.HasText(a.state.CustomProviders[0].Provider.Name) {
+			t.Fatal("configured provider missing")
+		}
+	}
+	tt := ui.NewTester(a.View, 900, 620)
+	if err := openTestModelList(tt, "Select model"); err != nil {
+		t.Fatal(err)
+	}
+	check(tt)
+	tt.Key(0, ui.KeyEscape)
+	settings := ui.NewTester(func() {
+		ui.Current().SetTheme(a.palette.UI())
+		a.generalSettings()
+	}, 650, 1100)
+	if err := settings.Click("Thread naming model"); err != nil {
+		t.Fatal(err)
+	}
+	check(settings)
+}
+
+func TestNoSelectableModelsOpensConfiguration(t *testing.T) {
+	a := testApp(t)
+	savePickerProvider(t, a, "local", "Draft provider", nil)
+	a.apply(desktopSnapshot(t, a.service))
+	a.newProjectConversation("")
+	tt := ui.NewTester(a.View, 900, 620)
+	if err := tt.Click("Configure models"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("Draft provider") || !tt.HasText("Add model") {
+		t.Fatal("provider settings did not retain the empty provider")
+	}
+}
+
+func TestModelPickerDropsEmptyGroupDuringConversation(t *testing.T) {
+	a := catalogApp(t)
+	child := createSideSession(t, a)
+	side := a.sideComposer(child.ID)
+	side.modelID = child.ModelID
+	tt := ui.NewTester(a.View, 900, 620)
+	if err := tt.Click("Select model"); err != nil {
+		t.Fatal(err)
+	}
+	id := a.modelID
+	localName := a.state.CustomProviders[0].Provider.Name
+	savePickerProvider(t, a, "local", localName, nil)
+	a.apply(desktopSnapshot(t, a.service, a.sessionID))
+	tt.Frame()
+	if tt.HasText(localName) || !tt.HasText("Team") || !tt.HasText("Pro") || a.modelID != id {
+		t.Fatalf("stale or implicitly changed model selection: %q, %v", a.modelID, tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	holdDesktopJobs(t, a)
+	for _, last := range []bool{false, true} {
+		if last {
+			savePickerProvider(t, a, "team", "Team", nil)
+			a.apply(desktopSnapshot(t, a.service, a.sessionID))
+			tt.Frame()
+			if !tt.HasText("Configure models") {
+				t.Error("missing configuration action")
+			}
+		}
+		a.draft, side.Draft = "keep main", "keep side"
+		if a.sendBlockReason() == "" || a.send(a.draft, "") || a.draft != "keep main" {
+			t.Fatal("missing model allowed the main send or lost input")
+		}
+		if a.sendSideMessage(child, side, side.Draft, "") || side.Draft != "keep side" || side.Pending != nil {
+			t.Fatal("missing model allowed the side send or lost input")
+		}
+	}
+}

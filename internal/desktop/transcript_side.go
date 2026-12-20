@@ -95,12 +95,20 @@ func (a *App) sideCommandFinished(operation contracts.Operation, err error) bool
 	return true
 }
 
+func (a *App) sideSendReady(session contracts.Session, state *sideComposerState) bool {
+	id := state.modelID
+	if id == "" {
+		id = session.ModelID
+	}
+	return state.Pending == nil && state.Importing == 0 && contracts.ModelByID(a.state.ChoicesFor(session.ProjectID).Models, id).ID != ""
+}
+
 func (a *App) sendSideMessage(session contracts.Session, state *sideComposerState, text, choice string) bool {
 	if session.ManagedExecution() {
 		state.setFailure(a.t("This conversation is read-only."))
 		return false
 	}
-	if state.Pending != nil || state.Importing > 0 || (strings.TrimSpace(text) == "" && len(state.Attachments) == 0) {
+	if !a.sideSendReady(session, state) || (strings.TrimSpace(text) == "" && len(state.Attachments) == 0) {
 		return false
 	}
 	id := "side:" + rand.Text()
@@ -253,7 +261,7 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 				action := func(hasText bool) (composerSendMode, bool) {
 					state.stagedUpdates().Get()
 					content := hasText || len(state.Attachments) > 0
-					ready := state.Pending == nil && state.Importing == 0 && state.modelID != ""
+					ready := a.sideSendReady(currentSession(), state)
 					busy := running()
 					if !busy && !content && contracts.RetryableRunID(a.state, session.ID) != "" {
 						return composerResume, ready

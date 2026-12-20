@@ -162,21 +162,23 @@ func TestExistingComposerSendsReasoningUpdateAndFollowsHostProjection(t *testing
 
 func TestComposerMissingModelPromptsBeforeSend(t *testing.T) {
 	for _, tc := range []struct {
-		name          string
+		name, modelID string
 		width, height int
 		dark          bool
 	}{
-		{name: "phone-light", width: 360, height: 740},
-		{name: "tablet-dark", width: 800, height: 760, dark: true},
+		{name: "unselected", width: 360, height: 740},
+		{name: "phone-light", modelID: "removed/model", width: 360, height: 740},
+		{name: "tablet-dark", modelID: "removed/model", width: 800, height: 760, dark: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := conversationActionApp(t)
 			a.language = i18n.Chinese
 			state := &a.link.mirror.state
 			state.Models = reasoningTestCatalog()
-			state.Sessions[0].ModelID = "removed/model"
+			state.Sessions[0].ModelID = tc.modelID
 			a.composerPosition().draftSignal().Set("保留已经输入的草稿")
 			tt := ui.NewTesterWith(a.view, float32(tc.width), float32(tc.height), ui.TesterOptions{Dark: tc.dark})
+			defer tt.Close()
 			if _, ok := tt.AccessByRole(ui.RoleButton, "请选择模型"); !ok {
 				t.Fatalf("missing model did not prompt on opening: %v", tt.Texts())
 			}
@@ -205,5 +207,36 @@ func TestComposerMissingModelPromptsBeforeSend(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestComposerEmptyCatalogKeepsDraftAndOffersConfiguration(t *testing.T) {
+	for _, draft := range []bool{false, true} {
+		a := conversationActionApp(t)
+		a.drafting = draft
+		if draft {
+			a.openSession = ""
+			a.deviceNavigation().newChat.modelID = "removed/model"
+		}
+		state := &a.link.mirror.state
+		state.Sessions[0].ModelID = "removed/model"
+		state.ModelCatalog.State = contracts.CatalogEmpty
+		a.composerPosition().draftSignal().Set("keep this draft")
+		tt := ui.NewTester(a.view, 360, 740)
+		if send, ok := tt.AccessByRole(ui.RoleButton, a.t("Send")); !ok || !send.Disabled {
+			t.Fatalf("draft=%v: empty catalog left send enabled", draft)
+		}
+		if !draft {
+			if goal, ok := tt.AccessByRole(ui.RoleButton, a.t("Start a goal")); !ok || !goal.Disabled {
+				t.Fatal("goal creation enabled without a model")
+			}
+		}
+		a.send("")
+		if a.composerPosition().draftSignal().Peek() != "keep this draft" {
+			t.Fatal("empty catalog lost input")
+		}
+		if err := tt.Click(a.t("Configure models")); err != nil || a.phone.panel.Get() != panelModels || !a.phone.panelOpen.Get() {
+			t.Fatalf("draft=%v: no model management action: %v", draft, err)
+		}
 	}
 }

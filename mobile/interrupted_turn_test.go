@@ -17,7 +17,8 @@ import (
 
 func interruptedEditSnapshot() contracts.Snapshot {
 	return contracts.Snapshot{
-		Sessions: []contracts.Session{{ID: "s1", ProjectID: "work", Status: contracts.Idle, LastOutcome: "interrupted"}},
+		Models:   []contracts.Model{{ID: "provider/model"}},
+		Sessions: []contracts.Session{{ID: "s1", ProjectID: "work", ModelID: "provider/model", Status: contracts.Idle, LastOutcome: "interrupted"}},
 		Runs: []contracts.Run{
 			{ID: "old", SessionID: "s1", Status: contracts.RunStatusCompleted},
 			{ID: "stopped", SessionID: "s1", Status: contracts.RunStatusInterrupted, RequestID: "original-request"},
@@ -193,6 +194,16 @@ func TestMobileInterruptedMessageEditPreservesDraftAndRetries(t *testing.T) {
 					tt.Type(editedText)
 				}
 				checkText(editedText)
+				models := a.link.mirror.state.Models
+				a.link.mirror.state.Models = nil
+				a.hostRevision.Update(func(i uint64) uint64 { return i + 1 })
+				tt.Frame()
+				checkSend(true)
+				checkText(editedText)
+				a.link.mirror.state.Models = models
+				a.hostRevision.Update(func(i uint64) uint64 { return i + 1 })
+				tt.Frame()
+				checkSend(false)
 				click("Replace and resend")
 				synctest.Wait()
 				first := readSend()

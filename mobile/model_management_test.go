@@ -121,3 +121,39 @@ func TestMobileModelManagementSettingsAndEditor(t *testing.T) {
 		})
 	}
 }
+
+func TestMobileModelManagementRequestAvailability(t *testing.T) {
+	a := newApp()
+	for _, tc := range []struct {
+		name, address                              string
+		disabled, modelDisabled, canFetch, canTest bool
+	}{
+		{"blank", "  ", false, false, false, false},
+		{"invalid", "http://", false, false, false, false},
+		{"disabled", "http://localhost:11434/v1", true, false, false, false},
+		{"disabled model", "http://localhost:11434/v1", false, true, true, false},
+		{"local", "http://localhost:11434/v1", false, false, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := &modelManagement{canManage: true}
+			config := contracts.ProviderConfiguration{Provider: model.Provider{ID: "p", Name: "Local", Protocol: model.Chat, BaseURL: tc.address, Disabled: tc.disabled}}
+			candidate := model.Model{ID: "m", Disabled: tc.modelDisabled}
+			tt := ui.NewTester(func() {
+				k := a.phoneTokens()
+				ui.Column().Children(func() {
+					a.modelManagementProvider(k, m, config)
+					detail := config
+					detail.Provider.Models = []model.Model{candidate}
+					a.modelManagementDetail(k, m, detail, candidate)
+				})
+			}, 360, 1200)
+			defer tt.Close()
+			for label, ready := range map[string]bool{"Add model": true, "Fetch models": tc.canFetch, "Edit model": true, "Test model": tc.canTest} {
+				node, ok := tt.AccessByRole(ui.RoleButton, a.t(label))
+				if !ok || node.Disabled == ready {
+					t.Errorf("%s: visible=%v disabled=%v, want enabled=%v", label, ok, node.Disabled, ready)
+				}
+			}
+		})
+	}
+}

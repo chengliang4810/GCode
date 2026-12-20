@@ -1,8 +1,6 @@
 package desktop
 
 import (
-	"slices"
-
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
@@ -58,19 +56,14 @@ func (a *composerController) currentSession() contracts.Session {
 }
 
 func (a *composerController) selectedModel() contracts.Model {
-	for _, model := range a.pickerModels() {
-		if model.ID == a.modelID {
-			return model
-		}
-	}
-	return contracts.Model{}
+	return contracts.ModelByID(a.pickerModels(), a.modelID)
 }
 
 func (a *composerController) modelLabel() string {
 	if a.invalidModelSelection() {
 		return a.t("Please select a model")
 	}
-	if a.sessionID == "" && a.modelNoAgents() {
+	if a.modelNoAgents() {
 		return a.t("Configure models")
 	}
 	if model := a.selectedModel(); model.Label != "" {
@@ -84,7 +77,7 @@ func (a *composerController) invalidModelSelection() bool {
 	if id == "" && a.sessionID != "" {
 		id = a.currentSession().ModelID
 	}
-	return id != "" && len(a.pickerModels()) != 0 && !slices.ContainsFunc(a.pickerModels(), func(entry contracts.Model) bool { return entry.ID == id })
+	return id != "" && len(a.pickerModels()) != 0 && contracts.ModelByID(a.pickerModels(), id).ID == ""
 }
 
 func (a *composerController) selectedProvider() contracts.Provider {
@@ -204,7 +197,7 @@ func (s *composerControls) setEffortMenu(open bool) {
 
 func (a *composerController) modelTrigger(observePanel ...func(ui.Element)) ui.Element {
 	revision, _ := a.modelListSignals()
-	manageModels := func() bool { return a.sessionID == "" && a.modelNoAgents() }
+	manageModels := func() bool { return a.modelNoAgents() }
 	type triggerState struct {
 		label, text, identity, logo string
 		hasLogo                     bool

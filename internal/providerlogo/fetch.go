@@ -10,16 +10,16 @@ import (
 	"time"
 
 	"gcode/internal/appinfo"
+	"gcode/internal/providerurl"
 	"golang.org/x/net/html"
 )
 
 // Fetch reads only the user-supplied website's origin. API paths, credentials,
 // cookies and provider authorization headers are never sent.
 func Fetch(ctx context.Context, baseURL string) (string, error) {
-	origin, err := url.Parse(baseURL)
-	if err != nil || origin.Host == "" || (origin.Scheme != "http" && origin.Scheme != "https") ||
-		origin.User != nil || origin.RawQuery != "" || origin.Fragment != "" {
-		return "", errors.New("enter a valid provider Base URL first")
+	origin, err := providerurl.Parse(baseURL)
+	if err != nil {
+		return "", err
 	}
 	origin.Path, origin.RawPath = "/", ""
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
