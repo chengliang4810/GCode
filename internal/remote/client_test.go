@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -11,99 +12,51 @@ import (
 	"time"
 )
 
-type pairingTokenTransport struct {
-	pairStarted chan struct{}
-	releasePair chan struct{}
-	startedOnce sync.Once
-	mu          sync.Mutex
-	authority   string
-}
-
-func (t *pairingTokenTransport) RoundTrip(request *http.Request) (*http.Response, error) {
-	if request.URL.Path == "/v1/pair" {
-		t.startedOnce.Do(func() { close(t.pairStarted) })
-		<-t.releasePair
-		return &http.Response{
-			StatusCode: http.StatusOK,
-			Header:     make(http.Header),
-			Body:       io.NopCloser(strings.NewReader(`{"device":{"id":"dev_pair"},"token":"pair-token-012345678901234567890"}`)),
-			Request:    request,
-		}, nil
-	}
-	t.mu.Lock()
-	t.authority = request.Header.Get("Authorization")
-	t.mu.Unlock()
-	return &http.Response{
-		StatusCode: http.StatusOK,
-		Header:     make(http.Header),
-		Body:       io.NopCloser(strings.NewReader(`{"ok":true}`)),
-		Request:    request,
-	}, nil
-}
-
-func TestPairAndTokenReadsAreConcurrentSafe(t *testing.T) {
-	client, err := NewPairingClient("http://127.0.0.1:27655")
+func TestPairingBindsOnlyTheAuthenticatedClient(t *testing.T) {
+	devices, err := OpenDevices(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer client.Close()
-	transport := &pairingTokenTransport{
-		pairStarted: make(chan struct{}),
-		releasePair: make(chan struct{}),
+	code, _, err := devices.BootstrapCode()
+	if err != nil {
+		t.Fatal(err)
 	}
-	client.http.Transport = transport
-	pairResult := make(chan error, 1)
-	go func() {
-		_, err := client.Pair(context.Background(), "PAIRCODE", "phone")
-		pairResult <- err
-	}()
-	<-transport.pairStarted
-
-	const readers = 8
-	startReaders := make(chan struct{})
-	readersReady := make(chan struct{}, readers)
-	stopReaders := make(chan struct{})
-	var waiting sync.WaitGroup
-	for range readers {
-		waiting.Add(1)
-		go func() {
-			defer waiting.Done()
-			readersReady <- struct{}{}
-			<-startReaders
-			for {
-				select {
-				case <-stopReaders:
-					return
-				default:
-					_ = client.DeviceToken()
-				}
+	h, err := (Server{Core: openTestHost(t), Devices: devices, Meta: HostMeta{ID: "test-host", Name: "Desktop"}}).Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/pair" && (r.Header.Get("Authorization") != "" || r.Header.Get(ProtocolHeader) != "") {
+			t.Error("pairing carried an existing credential or protocol version")
+		}
+		h.ServeHTTP(w, r)
+	}))
+	defer server.Close()
+	paired, err := Pair(t.Context(), server.URL, nil, code, "phone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if paired.Device.ID == "" || paired.Device.Scope != ScopeAdmin || paired.HostID != "test-host" || paired.HostName != "Desktop" {
+		t.Fatal("pairing did not return the established identity")
+	}
+	c, err := NewClient(server.URL, paired.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	var readers sync.WaitGroup
+	for range 8 {
+		readers.Go(func() {
+			list, err := c.Devices(t.Context())
+			if err != nil || len(list) != 1 || list[0].ID != paired.Device.ID {
+				t.Errorf("device list after pairing: %v", err)
 			}
-		}()
+		})
 	}
-	for range readers {
-		<-readersReady
+	if _, err := Pair(t.Context(), server.URL, nil, code, "another"); err == nil {
+		t.Error("consumed code reused")
 	}
-	close(startReaders)
-	close(transport.releasePair)
-	if err := <-pairResult; err != nil {
-		t.Fatal(err)
-	}
-	close(stopReaders)
-	waiting.Wait()
-
-	const wantToken = "pair-token-012345678901234567890"
-	if got := client.DeviceToken(); got != wantToken {
-		t.Fatalf("paired token = %q, want %q", got, wantToken)
-	}
-	if err := client.CheckHealth(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	transport.mu.Lock()
-	authority := transport.authority
-	transport.mu.Unlock()
-	if authority != "Bearer "+wantToken {
-		t.Fatalf("request authorization = %q, want paired token", authority)
-	}
+	readers.Wait()
 }
 
 func TestClientRejectsPlaintextRemoteHosts(t *testing.T) {

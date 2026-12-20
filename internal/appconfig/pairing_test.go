@@ -3,6 +3,7 @@ package appconfig
 import (
 	"context"
 	gcodehost "gcode/internal/host"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -33,12 +34,17 @@ func TestPairDeviceStoresTheIssuedCredential(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := remote.Server{Core: core, Devices: devices, Meta: remote.HostMeta{ID: "host1"}}
+	server := remote.Server{Core: core, Devices: devices, Meta: remote.HostMeta{ID: "host1", Name: "Linux workstation"}}
 	handler, err := server.Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
-	host := httptest.NewServer(handler)
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/pair" {
+			t.Errorf("unexpected extra request during pairing: %s", r.URL.Path)
+		}
+		handler.ServeHTTP(w, r)
+	}))
 	defer host.Close()
 
 	clientStore, err := storage.Open(storage.Options{Home: t.TempDir()})
@@ -61,6 +67,9 @@ func TestPairDeviceStoresTheIssuedCredential(t *testing.T) {
 		t.Fatalf("paired connection = %+v", info)
 	}
 	saved := connections.Credentials()
+	if saved.ID != "host1" || saved.Name != "Linux workstation" {
+		t.Fatal("missing paired host identity")
+	}
 	if len(saved.Token) < 24 {
 		t.Fatalf("the issued device token was not stored: %d chars", len(saved.Token))
 	}

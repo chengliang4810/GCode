@@ -670,42 +670,15 @@ func (store *phoneStore) open(ctx context.Context, address, code, deviceName, pa
 		}
 		return relaydial.NewClient(target, host.Token)
 	}
-	// A relay address pairs through the relay's dedicated pairing stream: no
-	// device token is checked there (there is none yet), and the host serves
-	// only POST /v1/pair on it. A direct address pairs the same way it always
-	// has, over a plain connection to the host's port.
-	client, err := relaydial.NewPairingClient(target)
+	paired, err := relaydial.Pair(ctx, target, code, deviceName)
 	if err != nil {
 		return nil, err
 	}
-	defer client.Close()
-	pairCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	if _, err := client.Pair(pairCtx, code, deviceName); err != nil {
-		return nil, err
-	}
-	token := client.DeviceToken()
-	// The client that paired still dials the pairing route, which serves one
-	// request and refuses everything else. Every later request needs the normal
-	// client stream, so the connection is rebuilt around the token instead of
-	// reusing the pairing dialer.
-	paired, err := relaydial.NewClient(target, token)
-	if err != nil {
-		return nil, err
-	}
-	identity, err := paired.Identity(pairCtx)
-	if err != nil || identity.ID == "" || target.Relay && identity.ID != target.HostID {
-		_ = paired.Close()
-		if err != nil {
-			return nil, err
-		}
-		return nil, fail("Could not verify the device identity.")
-	}
-	if err := store.saveBinding(credentials{Host: target.Raw, Token: token, Name: identity.Name, ID: identity.ID}, target.RelayURL, target.RelayPassword); err != nil {
-		_ = paired.Close()
+	binding := credentials{Host: target.Raw, Token: paired.Token, Name: paired.HostName, ID: paired.HostID}
+	if err := store.saveBinding(binding, target.RelayURL, target.RelayPassword); err != nil {
 		return nil, wrap(err, "Could not save the paired device.")
 	}
-	return paired, nil
+	return relaydial.NewClient(target, paired.Token)
 }
 
 // read folds every frame until the subscription ends.

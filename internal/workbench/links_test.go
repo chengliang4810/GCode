@@ -151,14 +151,15 @@ func TestRenderableFileLineTargetOpensSource(t *testing.T) {
 				}
 				host := httptest.NewServer(handler)
 				defer host.Close()
-				client, err := remote.NewPairingClient(host.URL)
+				paired, err := remote.Pair(t.Context(), host.URL, nil, code, "editor")
+				if err != nil {
+					t.Fatal(err)
+				}
+				client, err := remote.NewClient(host.URL, paired.Token)
 				if err != nil {
 					t.Fatal(err)
 				}
 				defer client.Close()
-				if _, err := client.Pair(t.Context(), code, "editor"); err != nil {
-					t.Fatal(err)
-				}
 				s.backend = client
 			}
 			previews := 0

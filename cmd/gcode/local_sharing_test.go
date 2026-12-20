@@ -58,24 +58,19 @@ func TestDesktopSharingStartsDirectTLSAndPreservesLocalIdentity(t *testing.T) {
 	// The advertised address is reserved for documentation; reach the same
 	// listener on loopback and verify the actual certificate in the invite.
 	target.Origin = "https://" + strings.Replace(address, "192.0.2.20", "127.0.0.1", 1)
-	pair, err := relaydial.NewPairingClient(target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pair.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	device, err := pair.Pair(ctx, link.Code, "Other desktop")
-	if err != nil || device.Scope != remote.ScopeAdmin {
+	pair, err := relaydial.Pair(ctx, target, link.Code, "Other desktop")
+	if err != nil || pair.Device.Scope != remote.ScopeAdmin {
 		t.Fatalf("pair direct on port %d: %v", port, err)
 	}
-	client, err := relaydial.NewClient(target, pair.DeviceToken())
+	client, err := relaydial.NewClient(target, pair.Token)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer client.Close()
 	identity, err := client.Identity(ctx)
-	if err != nil || identity.Name != invite.Name || identity.ID == "" {
+	if err != nil || identity.Name != invite.Name || identity.ID == "" || pair.HostID != identity.ID || pair.HostName != identity.Name {
 		t.Fatalf("remote session reached wrong device: %v %+v", err, identity)
 	}
 

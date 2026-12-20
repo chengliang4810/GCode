@@ -244,19 +244,18 @@ func TestPairTunnelRedeemsACodeThroughTheRelay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse the relay address: %v", err)
 	}
-	client, err := remote.NewPairingClientVia(target.Origin, streamDialer(trustHost(target, roots), pairConnection(target)))
+	paired, err := remote.Pair(t.Context(), target.Origin, streamDialer(trustHost(target, roots), pairConnection(target)), code, "relay-dial-phone")
 	if err != nil {
-		t.Fatalf("build a pairing client on the tunnel: %v", err)
+		t.Fatal(err)
 	}
-	defer client.Close()
-	device, err := client.Pair(context.Background(), code, "relay-dial-phone")
-	if err != nil {
-		t.Fatalf("pair through the relay: %v", err)
+	if paired.HostID != target.HostID || paired.HostName != "Host" {
+		t.Fatal("pairing returned the wrong host")
 	}
+	device := paired.Device
 	if device.ID == "" || device.Scope != remote.ScopeControl {
 		t.Fatalf("paired device = %+v, want a control device", device)
 	}
-	token := client.DeviceToken()
+	token := paired.Token
 	if _, err := fixture.Devices.Authorize(token); err != nil {
 		t.Fatalf("the relay does not accept the token pairing just issued: %v", err)
 	}

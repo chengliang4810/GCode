@@ -99,7 +99,7 @@ func TestClientViaStillValidatesItsArguments(t *testing.T) {
 	if _, err := NewClientVia("https://host.example", "short", dial); err == nil {
 		t.Fatal("a short device token was accepted")
 	}
-	if _, err := NewPairingClientVia("http://host.example", dial); err == nil {
+	if _, err := Pair(t.Context(), "http://host.example", dial, "PAIRCODE", "phone"); err == nil {
 		t.Fatal("a public plaintext address was accepted")
 	}
 }

@@ -132,20 +132,15 @@ func verifyDeployed(relayURL, hostID, tokenFile, serverName, pairCode string) er
 	if err != nil {
 		return fmt.Errorf("parse the deployed relay address: %w", err)
 	}
-	pairing, err := relaydial.NewPairingClient(target)
-	if err != nil {
-		return fmt.Errorf("build a pairing client on the deployed tunnel: %w", err)
-	}
-	defer pairing.Close()
-	paired, err := pairing.Pair(ctx, pairCode, "relay-acceptance-public-device")
+	paired, err := relaydial.Pair(ctx, target, pairCode, "relay-acceptance-public-device")
 	if err != nil {
 		return fmt.Errorf("pair through the deployed relay: %w", err)
 	}
-	if paired.ID == "" {
+	if paired.Device.ID == "" {
 		return errors.New("the deployed host returned no device for the pairing exchange")
 	}
-	step("a new device paired through the deployed relay and the host issued it device %s", paired.ID)
-	newToken := pairing.DeviceToken()
+	step("a new device paired through the deployed relay and the host issued it device %s", paired.Device.ID)
+	newToken := paired.Token
 	pairedClient := tunnelClient(relayURL, hostID, newToken, nil, serverName)
 	status, err = tunnelStatus(ctx, pairedClient, "https://"+serverName+"/v1/snapshot", newToken)
 	if err != nil {

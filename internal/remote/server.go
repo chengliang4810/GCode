@@ -240,12 +240,7 @@ func (s Server) pairingHandlers(mux *http.ServeMux) {
 			})
 			return
 		}
-		var request struct {
-			Code       string `json:"code"`
-			DeviceName string `json:"deviceName"`
-		}
-		// Fields the protocol does not require today (platform, arch, app) are
-		// tolerated: adding an optional field must never break a client.
+		var request pairingRequest
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10))
 		if err := decoder.Decode(&request); err != nil {
 			writeProtocolError(w, http.StatusBadRequest, ProtocolError{
@@ -259,18 +254,13 @@ func (s Server) pairingHandlers(mux *http.ServeMux) {
 			writePairingFailure(w, err)
 			return
 		}
-		// The relay learns the new credential before the answer leaves, so a
-		// device that connects back immediately is not refused by a table that
-		// has not caught up yet. The callback gets the token because the relay
-		// only needs to store its hash; nothing here logs it.
+		// Publish credentials before the client opens its first authenticated relay stream.
 		if s.OnDevicesChanged != nil {
 			s.OnDevicesChanged()
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, struct {
-			Device Device `json:"device"`
-			Token  string `json:"token"`
-		}{device, token})
+		writeJSON(w, Pairing{Device: device, Token: token, HostID: s.Meta.ID, HostName: s.Meta.Name})
+
 	})
 	mux.HandleFunc("POST /v1/pair/code", func(w http.ResponseWriter, r *http.Request) {
 		code, expires, err := s.Devices.IssueCode()

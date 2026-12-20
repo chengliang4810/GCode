@@ -35,11 +35,19 @@ func NewClient(target contracts.Target, token string) (*remote.Client, error) {
 	return remote.NewClientVia(target.Origin, token, direct(target))
 }
 
-func NewPairingClient(target contracts.Target) (*remote.Client, error) {
+func Pair(ctx context.Context, target contracts.Target, code, name string) (remote.Pairing, error) {
+	dial := direct(target)
 	if target.Relay {
-		return remote.NewPairingClientVia(target.Origin, streamDialer(hostTLSConfig(target), pairConnection(target)))
+		dial = streamDialer(hostTLSConfig(target), pairConnection(target))
 	}
-	return remote.NewPairingClientVia(target.Origin, direct(target))
+	pairing, err := remote.Pair(ctx, target.Origin, dial, code, name)
+	if err != nil {
+		return remote.Pairing{}, err
+	}
+	if target.Relay && pairing.HostID != target.HostID {
+		return remote.Pairing{}, contracts.TargetError("Could not verify the device identity.")
+	}
+	return pairing, nil
 }
 
 func tunnel(target contracts.Target, token string) remote.DialFunc {

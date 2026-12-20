@@ -31,7 +31,6 @@ type Client struct {
 	http       *http.Client
 	done       chan struct{}
 	once       sync.Once
-	tokenMu    sync.RWMutex
 	// local is the client's own mirror of the host state: the last complete
 	// snapshot plus every patch applied since. The host still owns the truth;
 	// the mirror exists so a subscriber reads typed state instead of replaying
@@ -147,32 +146,6 @@ func clientOn(host, token string, dial DialFunc) *Client {
 	}
 }
 
-// NewPairingClient builds a client that holds no device token yet. Only the
-// pairing exchange and the handshake accept such a client; once Pair succeeds
-// the client keeps the token it received.
-func NewPairingClient(address string) (*Client, error) {
-	return NewPairingClientVia(address, nil)
-}
-
-// NewPairingClientVia builds an unpaired client whose connections come from
-// dial. Pairing is the first exchange a phone makes with a host, so reaching the
-// host through a relay has to work before the phone holds any credential.
-func NewPairingClientVia(address string, dial DialFunc) (*Client, error) {
-	host, err := contracts.ValidateRemoteURL(address)
-	if err != nil {
-		return nil, err
-	}
-	return clientOn(host, "", dial), nil
-}
-
-// DeviceToken returns the credential the client presents. It is the one value a
-// desktop has to persist after pairing, so it is explicit rather than implicit.
-func (c *Client) DeviceToken() string {
-	c.tokenMu.RLock()
-	defer c.tokenMu.RUnlock()
-	return c.token
-}
-
 // Identity reads the stable, public name of the host this client reaches.
 func (c *Client) Identity(ctx context.Context) (HostIdentity, error) {
 	handshake, err := requestJSON[handshakeBody](ctx, c, http.MethodGet, "/v1/handshake", nil, HandshakeBudget)
@@ -274,7 +247,9 @@ func (c *Client) send(request *http.Request) (*http.Response, error) {
 }
 
 func (c *Client) sendAcceptingStatus(request *http.Request, extraStatus int) (*http.Response, error) {
-	request.Header.Set("Authorization", "Bearer "+c.DeviceToken())
+	if c.token != "" {
+		request.Header.Set("Authorization", "Bearer "+c.token)
+	}
 	request.Header.Set("User-Agent", appinfo.UserAgent)
 	response, err := c.http.Do(request)
 	if err != nil {
@@ -286,43 +261,36 @@ func (c *Client) sendAcceptingStatus(request *http.Request, extraStatus int) (*h
 	return response, nil
 }
 
-// Pair exchanges a one-time pairing code for a device token and adopts that
-// token: the client is authenticated from this call on. It sends neither a
-// credential nor a protocol version because the exchange is the endpoint a
-// brand-new client reaches before it has either. Requests that need the new
-// credential should start after Pair returns.
-func (c *Client) Pair(ctx context.Context, code, deviceName string) (Device, error) {
+type pairingRequest struct {
+	Code       string `json:"code"`
+	DeviceName string `json:"deviceName"`
+}
+
+type Pairing struct {
+	Device   Device `json:"device"`
+	Token    string `json:"token"`
+	HostID   string `json:"hostId"`
+	HostName string `json:"hostName"`
+}
+
+func Pair(ctx context.Context, address string, dial DialFunc, code, deviceName string) (Pairing, error) {
+	host, err := contracts.ValidateRemoteURL(address)
+	if err != nil {
+		return Pairing{}, err
+	}
+	// Relay pairing streams accept one request. Authenticated traffic uses a separate client.
+	c := clientOn(host, "", dial)
+	defer c.Close()
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	request, err := c.newRequest(ctx, http.MethodPost, "/v1/pair", struct {
-		Code       string `json:"code"`
-		DeviceName string `json:"deviceName"`
-	}{code, deviceName})
+	reply, err := requestJSON[Pairing](ctx, c, http.MethodPost, "/v1/pair", pairingRequest{Code: code, DeviceName: deviceName}, 8<<10)
 	if err != nil {
-		return Device{}, err
+		return Pairing{}, err
 	}
-	response, err := c.http.Do(request)
-	if err != nil {
-		return Device{}, err
+	if len(reply.Token) < minDeviceTokenLength || reply.Device.ID == "" || reply.HostID == "" {
+		return Pairing{}, errors.New("remote host returned an incomplete pairing response")
 	}
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return Device{}, remoteFailure(request.URL.Path, response)
-	}
-	defer response.Body.Close()
-	var body struct {
-		Device Device `json:"device"`
-		Token  string `json:"token"`
-	}
-	if err := json.NewDecoder(io.LimitReader(response.Body, 8<<10)).Decode(&body); err != nil {
-		return Device{}, err
-	}
-	if len(body.Token) < minDeviceTokenLength || body.Device.ID == "" {
-		return Device{}, errors.New("remote host returned an incomplete pairing response")
-	}
-	c.tokenMu.Lock()
-	c.token = body.Token
-	c.tokenMu.Unlock()
-	return body.Device, nil
+	return reply, nil
 }
 
 // Devices lists the host's paired clients. It needs read scope, so a control

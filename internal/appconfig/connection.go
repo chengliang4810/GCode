@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/relaydial"
@@ -127,15 +126,6 @@ func (m *Connections) ConnectionInfo(ctx context.Context) (contracts.ConnectionI
 	return contracts.ConnectionInfo{URL: m.config.Selected, Enabled: m.config.Enabled, HasToken: binding.Token != "", ActiveURL: m.active, Pending: target != m.active, Devices: devices}, nil
 }
 
-// PairDevice performs the host pairing exchange and saves the credential it
-// received. The token is never logged and never returned to the UI: the saved
-// connection is the only place it lives.
-//
-// A relay address pairs over the relay's pairing stream, which is the one route
-// that accepts a device with no token yet. The host answers only POST /v1/pair
-// on that stream; the code it issued is still the sole authority, and the token
-// that comes back is what every later connection presents - including one saved
-// against the relay address itself.
 func (m *Connections) PairDevice(ctx context.Context, input contracts.PairDeviceInput) (contracts.ConnectionInfo, error) {
 	if err := ctx.Err(); err != nil {
 		return contracts.ConnectionInfo{}, err
@@ -167,28 +157,11 @@ func (m *Connections) PairDevice(ctx context.Context, input contracts.PairDevice
 			m.mu.Unlock()
 		}
 	}
-	client, err := relaydial.NewPairingClient(target)
+	paired, err := relaydial.Pair(ctx, target, code, name)
 	if err != nil {
 		return contracts.ConnectionInfo{}, err
 	}
-	defer client.Close()
-	if _, err := client.Pair(ctx, code, name); err != nil {
-		return contracts.ConnectionInfo{}, err
-	}
-	token := client.DeviceToken()
-	binding := Connection{URL: target.Raw, Token: token, RelayPassword: target.RelayPassword, Enabled: true, ID: target.HostID, Fingerprint: target.HostSPKI}
-	if paired, err := relaydial.NewClient(target, token); err == nil {
-		exchange, cancel := context.WithTimeout(ctx, 2*time.Second)
-		identity, err := paired.Identity(exchange)
-		cancel()
-		_ = paired.Close()
-		if err == nil {
-			binding.Name = identity.Name
-			if !target.Relay {
-				binding.ID = identity.ID
-			}
-		}
-	}
+	binding := Connection{URL: target.Raw, Token: paired.Token, RelayPassword: target.RelayPassword, Enabled: true, ID: paired.HostID, Fingerprint: target.HostSPKI, Name: paired.HostName}
 	m.mu.Lock()
 	err = m.saveBindingLocked(binding)
 	m.mu.Unlock()
