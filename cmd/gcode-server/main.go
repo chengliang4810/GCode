@@ -24,7 +24,7 @@ import (
 
 	"gcode/internal/applog"
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
+	gcodehost "gcode/internal/host"
 	"gcode/internal/hostrelay"
 	"gcode/internal/pairinvite"
 	"gcode/internal/relay"
@@ -192,7 +192,7 @@ func run() (result error) {
 		ID: identity.ID, Name: identity.Name, Version: version, Commit: commit,
 		StartedAt: time.Now(), TLS: *selfSigned || *certificate != "" || autoTLS,
 	}
-	core, err := engine.Open(engine.Options{
+	core, err := gcodehost.Open(gcodehost.Options{
 		Storage:         store,
 		CredentialPaths: []string{*privateKey, *relayPasswordFile},
 	})

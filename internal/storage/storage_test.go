@@ -460,7 +460,7 @@ func TestOldLocationAndUnregisteredDataAreRejectedWithoutOverwrite(t *testing.T)
 		t.Run(kind, func(t *testing.T) {
 			home := t.TempDir()
 			anchor := filepath.Join(home, ".gcode", "host")
-			name, value := "engine.json", `{"history":"keep"}`
+			name, value := "index.json", `{"history":"keep"}`
 			if kind == "location" {
 				name, value = locationFile, `{"directory":"`+filepath.ToSlash(anchor)+`"}`
 			}

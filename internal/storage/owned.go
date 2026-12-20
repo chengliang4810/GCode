@@ -57,4 +57,7 @@ func ValidShortID(value string) bool {
 	return true
 }
 
-const StatisticsFile = "engine-statistics.json"
+const (
+	IndexFile      = "index.json"
+	StatisticsFile = "statistics.json"
+)

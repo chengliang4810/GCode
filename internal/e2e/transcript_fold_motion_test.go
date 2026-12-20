@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
+	"gcode/internal/host"
 	"gcode/internal/model"
 	"gcode/internal/storage"
 )
@@ -94,7 +94,7 @@ func TestDesktopLocalTranscriptFoldMotion(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionCore(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, host.Options{Storage: store})
 			if err != nil {
 				_ = store.Close()
 				t.Fatal(err)
@@ -216,7 +216,7 @@ func TestDesktopLocalTranscriptFoldMotion(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err = openExecutionCore(t, engine.Options{Storage: store})
+			core, err = openExecutionCore(t, host.Options{Storage: store})
 			if err != nil {
 				_ = store.Close()
 				t.Fatal(err)
@@ -250,7 +250,7 @@ func TestDesktopLocalTranscriptFoldMotion(t *testing.T) {
 	}
 }
 
-func awaitFoldSeed(t *testing.T, core *engine.Engine) contracts.Snapshot {
+func awaitFoldSeed(t *testing.T, core *host.Host) contracts.Snapshot {
 	t.Helper()
 	deadline := time.Now().Add(stateTimeout)
 	for {

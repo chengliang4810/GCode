@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"gcode/internal/engine"
+	gcodehost "gcode/internal/host"
 	"gcode/internal/storage"
 )
 
@@ -22,7 +22,7 @@ func TestDesktopLocalGlobalInstructionsPersistence(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionCore(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, gcodehost.Options{Storage: store})
 			if err != nil {
 				_ = store.Close()
 				t.Fatal(err)

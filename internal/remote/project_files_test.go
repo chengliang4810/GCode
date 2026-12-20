@@ -11,11 +11,11 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
+	gcodehost "gcode/internal/host"
 	"gcode/internal/storage"
 )
 
-func hostProjectFile(t *testing.T, name string, body []byte) (*engine.Engine, string) {
+func hostProjectFile(t *testing.T, name string, body []byte) (*gcodehost.Host, string) {
 	t.Helper()
 	core := openTestHost(t)
 	root := t.TempDir()
@@ -108,7 +108,7 @@ func TestRemoteProjectFileBrowserUsesRegisteredHostRootWithoutSession(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := engine.Open(engine.Options{Storage: store})
+	core, err := gcodehost.Open(gcodehost.Options{Storage: store})
 	if err != nil {
 		t.Fatal(err)
 	}

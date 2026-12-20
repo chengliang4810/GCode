@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
+	"gcode/internal/host"
 	"gcode/internal/storage"
 )
 
@@ -42,7 +42,7 @@ func TestDesktopLocalProjectCreationWithIgnoredArtifacts(t *testing.T) {
 	app.act("project-add-confirm", "press", "")
 	var loaded contracts.Snapshot
 	readState := func() error {
-		payload, err := os.ReadFile(filepath.Join(data, "engine.json"))
+		payload, err := os.ReadFile(filepath.Join(data, "index.json"))
 		if err != nil {
 			return err
 		}
@@ -91,7 +91,7 @@ func TestDesktopLocalProjectCreationWithIgnoredArtifacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := openExecutionCore(t, engine.Options{Storage: store})
+	core, err := openExecutionCore(t, host.Options{Storage: store})
 	if err != nil {
 		_ = store.Close()
 		t.Fatal(err)

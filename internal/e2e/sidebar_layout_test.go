@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
+	"gcode/internal/host"
 	"gcode/internal/model"
 	"gcode/internal/storage"
 )
@@ -45,7 +45,7 @@ func TestDesktopLocalProjectNewConversation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionCore(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, host.Options{Storage: store})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -292,7 +292,7 @@ func TestDesktopLocalSidebarLayout(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionCore(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, host.Options{Storage: store})
 			if err != nil {
 				_ = store.Close()
 				t.Fatal(err)

@@ -10,19 +10,19 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
-	"gcode/internal/engine"
+	gcodehost "gcode/internal/host"
 	"gcode/internal/model"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func settingsTestApp(t *testing.T) (*App, *engine.Engine) {
+func settingsTestApp(t *testing.T) (*App, *gcodehost.Host) {
 	t.Helper()
 	return settingsAppForCore(t, desktopCore(t))
 }
 
-func settingsAppForCore(t *testing.T, core *engine.Engine) (*App, *engine.Engine) {
+func settingsAppForCore(t *testing.T, core *gcodehost.Host) (*App, *gcodehost.Host) {
 	t.Helper()
 	settings := desktopSnapshot(t, core).Settings
 	settings.General.Language = "en"

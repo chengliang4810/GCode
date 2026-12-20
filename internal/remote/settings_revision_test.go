@@ -8,24 +8,24 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
+	gcodehost "gcode/internal/host"
 	"gcode/internal/remote/wire"
 	"gcode/internal/storage"
 )
 
-func revisionHost(t *testing.T, core *engine.Engine) *commandHost {
+func revisionHost(t *testing.T, core *gcodehost.Host) *commandHost {
 	t.Helper()
 	devices, token := testPairedDevices(t, ScopeAdmin)
 	return startCommandHost(t, Server{Core: core, Devices: devices}, core, nil, token)
 }
 
-func revisionEngine(t *testing.T, home string) *engine.Engine {
+func revisionEngine(t *testing.T, home string) *gcodehost.Host {
 	t.Helper()
 	store, err := storage.Open(storage.Options{Home: home})
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := engine.Open(engine.Options{Storage: store})
+	core, err := gcodehost.Open(gcodehost.Options{Storage: store})
 	if err != nil {
 		t.Fatal(err)
 	}

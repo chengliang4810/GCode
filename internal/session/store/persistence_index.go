@@ -8,7 +8,7 @@ import (
 
 // persistedSnapshot contains identities, never refreshable
 // file trees or conversation bodies. Conversation records commit separately.
-// Large statistics projections live in engine-statistics.json.
+// Large statistics projections live in statistics.json.
 type PersistedSnapshot struct {
 	Automations     []contracts.Automation   `json:"automations"`
 	SchemaVersion   int                      `json:"schemaVersion"`

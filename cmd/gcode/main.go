@@ -19,8 +19,8 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/desktop"
-	"gcode/internal/engine"
 	"gcode/internal/githubaccess"
+	gcodehost "gcode/internal/host"
 	"gcode/internal/i18n"
 	"gcode/internal/storage"
 
@@ -149,7 +149,7 @@ func runDesktop(options desktopLaunch) {
 		log.Fatal(err)
 	}
 	hostRelay := options.hostRelay
-	localCore, err := engine.Open(engine.Options{
+	localCore, err := gcodehost.Open(gcodehost.Options{
 		Storage:         store,
 		CredentialPaths: []string{hostRelay.privateKey, hostRelay.passwordFile, hostRelay.pairCodeFile, options.tokenFile},
 	})

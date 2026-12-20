@@ -22,7 +22,7 @@ func TestHostProfileLeavesPreviousDataUntouched(t *testing.T) {
 	if store.ConfigDirectory() != filepath.Join(previous, "host") {
 		t.Fatal(store.ConfigDirectory())
 	}
-	if err := store.Save("engine.json", map[string]int{"schema": 1}); err != nil {
+	if err := store.Save(IndexFile, map[string]int{"schema": 1}); err != nil {
 		t.Fatal(err)
 	}
 	if other, err := Open(Options{Home: home, Directory: previous}); err == nil {

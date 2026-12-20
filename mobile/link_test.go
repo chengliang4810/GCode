@@ -15,7 +15,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
+	gcodehost "gcode/internal/host"
 	"gcode/internal/model"
 	"gcode/internal/remote"
 	"gcode/internal/storage"
@@ -205,7 +205,7 @@ func TestConversationSubscriptionCarriesItsBodies(t *testing.T) {
 // 兜底那一半：连接被重建之后，手机重新进入它正在显示的那个会话。客户端的重连
 // 循环会把 scope 留在请求里，但新连接是一条新订阅，而宿主只在“这个订阅者要它”
 // 期间才把会话正文留在内存投影里——上一条订阅释放就可能把它卸掉
-// （internal/engine/session_views.go 的 evictSessionLocked）。重新 open 才让宿主
+// （internal/host/session_views.go 的 evictSessionLocked）。重新 open 才让宿主
 // 重新加载并带上正文。
 func TestReopeningAfterAReconnectResubscribesToTheOpenConversation(t *testing.T) {
 	fixture := relaytest.New(t)
@@ -289,7 +289,7 @@ func TestReopeningAfterAReconnectResubscribesToTheOpenConversation(t *testing.T)
 	}
 }
 
-func prepareMobileHost(t *testing.T, core *engine.Engine, seeds ...string) {
+func prepareMobileHost(t *testing.T, core *gcodehost.Host, seeds ...string) {
 	t.Helper()
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" {
@@ -355,7 +355,7 @@ func prepareMobileHost(t *testing.T, core *engine.Engine, seeds ...string) {
 	}
 }
 
-func openMobileHost(t *testing.T) *engine.Engine {
+func openMobileHost(t *testing.T) *gcodehost.Host {
 	t.Helper()
 	home, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -365,7 +365,7 @@ func openMobileHost(t *testing.T) *engine.Engine {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := engine.Open(engine.Options{Storage: store})
+	core, err := gcodehost.Open(gcodehost.Options{Storage: store})
 	if err != nil {
 		_ = store.Close()
 		t.Fatal(err)

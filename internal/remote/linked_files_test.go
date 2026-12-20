@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
+	gcodehost "gcode/internal/host"
 	"gcode/internal/storage"
 )
 
@@ -25,7 +25,7 @@ func TestRemoteLinkedFilesReadOwningHostAndAuthenticate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := engine.Open(engine.Options{Storage: store})
+	core, err := gcodehost.Open(gcodehost.Options{Storage: store})
 	if err != nil {
 		t.Fatal(err)
 	}

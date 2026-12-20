@@ -56,7 +56,7 @@ type Record struct {
 }
 
 func (e *Repository) Load() error {
-	data, err := os.ReadFile(filepath.Join(e.storage.ConfigDirectory(), "engine.json"))
+	data, err := os.ReadFile(filepath.Join(e.storage.ConfigDirectory(), storage.IndexFile))
 	if errors.Is(err, os.ErrNotExist) {
 		// The first startup commit creates the statistics file alongside the index.
 		e.StatisticsDirty = true
@@ -230,7 +230,7 @@ func (e *Repository) MarkDirty(sessionIDs ...string) {
 func (e *Repository) Commit(required ...string) (resultErr error) {
 	e.Errors = nil
 	root := e.storage.ConfigDirectory()
-	indexPath := filepath.Join(root, "engine.json")
+	indexPath := filepath.Join(root, storage.IndexFile)
 	// An uncertain replacement can already reference bytes beyond our old cursor.
 	if !e.indexHashKnown && e.indexHash != ([sha256.Size]byte{}) {
 		data, err := os.ReadFile(indexPath)

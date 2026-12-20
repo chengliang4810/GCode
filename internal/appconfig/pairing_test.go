@@ -2,7 +2,7 @@ package appconfig
 
 import (
 	"context"
-	"gcode/internal/engine"
+	gcodehost "gcode/internal/host"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -19,7 +19,7 @@ func TestPairDeviceStoresTheIssuedCredential(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := engine.Open(engine.Options{Storage: hostStore})
+	core, err := gcodehost.Open(gcodehost.Options{Storage: hostStore})
 	if err != nil {
 		_ = hostStore.Close()
 		t.Fatal(err)
@@ -79,7 +79,7 @@ func TestPairDeviceKeepsTheSavedConnectionOnFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := engine.Open(engine.Options{Storage: hostStore})
+	core, err := gcodehost.Open(gcodehost.Options{Storage: hostStore})
 	if err != nil {
 		_ = hostStore.Close()
 		t.Fatal(err)

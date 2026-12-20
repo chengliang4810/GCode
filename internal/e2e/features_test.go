@@ -17,7 +17,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
+	"gcode/internal/host"
 	"gcode/internal/model"
 	"gcode/internal/processutil"
 	"gcode/internal/storage"
@@ -79,7 +79,7 @@ func TestDesktopLocalNamingAndWorktree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := engine.Open(engine.Options{Storage: store})
+	core, err := host.Open(host.Options{Storage: store})
 	if err != nil {
 		_ = store.Close()
 		t.Fatal(err)
@@ -199,7 +199,7 @@ func TestDesktopLocalNamingAndWorktree(t *testing.T) {
 
 	var accepted contracts.Session
 	app.await("named conversation accepted in a real data-root worktree", func() error {
-		payload, err := os.ReadFile(filepath.Join(data, "engine.json"))
+		payload, err := os.ReadFile(filepath.Join(data, "index.json"))
 		if err != nil {
 			return err
 		}
@@ -267,7 +267,7 @@ func TestDesktopLocalNamingAndWorktree(t *testing.T) {
 	resumed.act("input", "setValue", "Continue in the project checkout")
 	resumed.act("send", "press", "")
 	resumed.await("next task persisted in project checkout", func() error {
-		payload, err := os.ReadFile(filepath.Join(data, "engine.json"))
+		payload, err := os.ReadFile(filepath.Join(data, "index.json"))
 		if err != nil {
 			return err
 		}

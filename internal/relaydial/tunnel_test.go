@@ -4,7 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"gcode/internal/engine"
+	gcodehost "gcode/internal/host"
 	"gcode/internal/relay"
 	"gcode/internal/storage"
 	"gcode/internal/testenv/relaytest"
@@ -51,7 +51,7 @@ func hostHandler(t *testing.T, r *relaytest.Host) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := engine.Open(engine.Options{Storage: store})
+	core, err := gcodehost.Open(gcodehost.Options{Storage: store})
 	if err != nil {
 		_ = store.Close()
 		t.Fatal(err)

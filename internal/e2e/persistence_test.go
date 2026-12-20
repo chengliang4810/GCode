@@ -15,15 +15,15 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
+	"gcode/internal/host"
 	"gcode/internal/model"
 	"gcode/internal/session/tree"
 	"gcode/internal/storage"
 )
 
-func openExecutionCore(t *testing.T, options engine.Options) (*engine.Engine, error) {
+func openExecutionCore(t *testing.T, options host.Options) (*host.Host, error) {
 	t.Helper()
-	core, err := engine.Open(options)
+	core, err := host.Open(options)
 	if err != nil {
 		return nil, err
 	}
@@ -38,14 +38,14 @@ func openExecutionCore(t *testing.T, options engine.Options) (*engine.Engine, er
 	return core, nil
 }
 
-func openProfile(t *testing.T, directory string) *engine.Engine {
+func openProfile(t *testing.T, directory string) *host.Host {
 	t.Helper()
 	store, err := storage.Open(storage.Options{Directory: directory})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	core, err := openExecutionCore(t, engine.Options{Storage: store})
+	core, err := openExecutionCore(t, host.Options{Storage: store})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,14 +53,14 @@ func openProfile(t *testing.T, directory string) *engine.Engine {
 	return core
 }
 
-func execute(t *testing.T, core *engine.Engine, cmd contracts.Operation) {
+func execute(t *testing.T, core *host.Host, cmd contracts.Operation) {
 	t.Helper()
 	if err := cmd.Apply(t.Context(), core); err != nil {
 		t.Fatalf("%T: %v", cmd, err)
 	}
 }
 
-func snapshot(t *testing.T, core *engine.Engine, sessions ...string) contracts.Snapshot {
+func snapshot(t *testing.T, core *host.Host, sessions ...string) contracts.Snapshot {
 	t.Helper()
 	state, err := core.Snapshot(t.Context(), sessions...)
 	if err != nil {
@@ -69,14 +69,14 @@ func snapshot(t *testing.T, core *engine.Engine, sessions ...string) contracts.S
 	return state
 }
 
-func closeProfile(t *testing.T, core *engine.Engine) {
+func closeProfile(t *testing.T, core *host.Host) {
 	t.Helper()
 	if err := core.Close(); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func executionSettings(t *testing.T, core *engine.Engine) contracts.Settings {
+func executionSettings(t *testing.T, core *host.Host) contracts.Settings {
 	t.Helper()
 	state, err := core.Snapshot(t.Context())
 	if err != nil {
@@ -126,7 +126,7 @@ func chatEndpoint(t *testing.T, answer func(string) string) string {
 	return server.URL
 }
 
-func configureChat(t *testing.T, core *engine.Engine, endpoint string) {
+func configureChat(t *testing.T, core *host.Host, endpoint string) {
 	t.Helper()
 	provider := model.Provider{ID: "local", Name: "Local", Protocol: model.Chat, BaseURL: endpoint, Models: []model.Model{{ID: "assistant"}}}
 	if err := core.SaveProvider(t.Context(), contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
@@ -134,7 +134,7 @@ func configureChat(t *testing.T, core *engine.Engine, endpoint string) {
 	}
 }
 
-func sendTurn(t *testing.T, core *engine.Engine, id, modelID, text string) string {
+func sendTurn(t *testing.T, core *host.Host, id, modelID, text string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), stateTimeout)
 	defer cancel()

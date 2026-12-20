@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"gcode/internal/engine"
+	gcodehost "gcode/internal/host"
 	"gcode/internal/relay"
 	"gcode/internal/remote"
 	"gcode/internal/storage"
@@ -189,7 +189,7 @@ func (h *relayHarness) backend(t *testing.T, devices *remote.Devices) http.Handl
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := engine.Open(engine.Options{Storage: store})
+	core, err := gcodehost.Open(gcodehost.Options{Storage: store})
 	if err != nil {
 		_ = store.Close()
 		t.Fatal(err)

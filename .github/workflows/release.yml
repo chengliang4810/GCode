@@ -86,7 +86,7 @@ jobs:
           go-version-file: go.mod
       - name: Platform regressions
         run: >-
-          go test ./internal/agent ./internal/engine ./internal/workbench ./internal/ripgrep
+          go test ./internal/agent ./internal/host ./internal/workbench ./internal/ripgrep
           -run 'Test(HookProcessReceivesTypedEnvironmentWithoutJSONLeak|ReadImagesReachEveryProtocolAndSurviveRestart|TabTooltipUsesDetachedSystemFontAndSnappedLineBox|EmbeddedRipgrep)'
           -count=1 -timeout 2m
       - name: Mobile frame timing
@@ -96,15 +96,15 @@ jobs:
           CGO_ENABLED: "1"
         shell: bash
         run: |
-          # The engine and desktop suites are far too slow under the race
+          # The host and desktop suites are far too slow under the race
           # detector to finish in one job; they run without it in the next step.
-          packages=$(go list ./... | grep -v -e '/internal/engine$' -e '/internal/desktop$')
+          packages=$(go list ./... | grep -v -e '/internal/host$' -e '/internal/desktop$')
           go test -race $packages -count=1 -timeout 25m
       - name: Core regression checks
-        run: go test ./internal/engine ./internal/desktop -count=1 -timeout 45m
+        run: go test ./internal/host ./internal/desktop -count=1 -timeout 45m
       - name: Core concurrency regressions
         run: >-
-          go test -race ./internal/engine ./internal/desktop -count=1 -timeout 10m
+          go test -race ./internal/host ./internal/desktop -count=1 -timeout 10m
           -run 'Test(EventResume|RunningConversationFlushes|ProjectFileLoadingCancelsOnDeleteAndShutdown|ProjectFileRefreshDiscardsSupersededResults|ManualCompactionPersistenceFailure|GlobalInstructions|SettingsGlobalInstructions|WindowCloseStartsCleanup|BackgroundSubagentNotifiesParentAfterItsTurnEnds)'
       - name: Static checks
         run: |

@@ -1,0 +1,413 @@
+package host
+
+import (
+	"context"
+	"errors"
+	"gcode/internal/appusage"
+	"gcode/internal/automation"
+	"gcode/internal/contracts"
+	"gcode/internal/gitworkspace"
+	"gcode/internal/host/subscription"
+	"gcode/internal/mcp"
+	"gcode/internal/model"
+	"gcode/internal/modelcatalog"
+	"gcode/internal/profile"
+	registry "gcode/internal/providers"
+	"gcode/internal/resources"
+	sessions "gcode/internal/session"
+	"gcode/internal/session/hooks"
+	sessionstore "gcode/internal/session/store"
+	"gcode/internal/storage"
+	"gcode/internal/terminalhost"
+	"gcode/internal/workspace"
+	"log"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sync"
+	"time"
+)
+
+type Options struct {
+	Storage *storage.Store
+	Client  *model.Client
+	Catalog *modelcatalog.Cache
+
+	// CredentialPaths lists deployment-specific files excluded from file reads.
+	CredentialPaths []string
+}
+
+type Host struct {
+	library        sessions.Library
+	scheduler      *automation.Scheduler
+	usage          appusage.Ledger
+	journal        sessionstore.Repository
+	mcpSessions    mcp.Manager
+	sessionCleanup []sessionCleanup
+	cleanupDone    chan struct{}
+
+	hookFiles      map[string]*hooks.Transcript
+	instructionsMu sync.Mutex
+	mu             stateMutex
+	storage        *storage.Store
+	*workspace.Files
+	persistLiveRead bool
+	client          *model.Client
+	state           contracts.Snapshot
+	providers       []model.Provider
+	runs            map[string]*sessions.Execution
+	naming          map[string]*namingRun
+	git             gitworkspace.Operations
+	events          subscription.Feed
+	sessionRefs     map[string]int
+	sessionReads    map[string]*sessionRead
+	closeOnce       sync.Once
+	closeErr        error
+	closed          bool
+	wg              sync.WaitGroup
+	terminals       terminalhost.Processes
+	servers         resources.Servers
+	fileAgentsCWD   string
+	probes          *registry.Probes
+	catalog         *registry.Catalog
+	cancel          context.CancelFunc
+	workers         sync.WaitGroup
+	runtimes        map[string]*sessions.Runtime
+	sessionTools    map[string]*sessionToolSet
+	projectScans    workspace.Scans
+	// background is canceled when the host closes; asynchronous hooks use it
+	// because they outlive the turn that started them.
+	background     context.Context
+	hookBackground sync.WaitGroup
+}
+
+var _ contracts.Service = (*Host)(nil)
+
+func Open(options Options) (*Host, error) {
+	var err error
+	if options.Storage == nil {
+		return nil, errors.New("data storage is required")
+	}
+	client := options.Client
+	if client == nil {
+		client = model.NewClient()
+	}
+	e := &Host{storage: options.Storage, client: client, runs: map[string]*sessions.Execution{}, terminals: terminalhost.Processes{}}
+	e.journal = sessionstore.New(e.storage, &e.state)
+	e.library = sessions.NewLibrary(&e.state, &e.journal)
+	e.Files, err = workspace.New(options.Storage.ConfigDirectory(), options.CredentialPaths, e.workspaceRoot)
+	if err != nil {
+		return nil, err
+	}
+	e.probes = registry.NewProbes(client, e.probesChanged)
+	e.projectScans = workspace.Scans{}
+	e.naming = map[string]*namingRun{}
+	if err := os.MkdirAll(filepath.Join(options.Storage.ConfigDirectory(), "skills"), 0700); err != nil {
+		return nil, err
+	}
+	if err := storage.PrepareRuntime(options.Storage); err != nil {
+		return nil, err
+	}
+	runtimeRoot, err := os.OpenRoot(options.Storage.Directory())
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range []string{"workspaces", "uploads", "logs", "sessions"} {
+		if err := storage.MkdirRoot(runtimeRoot, name, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+			_ = runtimeRoot.Close()
+			return nil, err
+		}
+	}
+	if err := runtimeRoot.Close(); err != nil {
+		return nil, err
+	}
+	e.state = contracts.Snapshot{SchemaVersion: contracts.SchemaVersion, Revision: 1, Settings: contracts.DefaultSettings(), Messages: map[string][]contracts.Message{}, ContextUsage: map[string]contracts.ContextUsage{}, ModelCatalog: contracts.ModelCatalogState{State: contracts.CatalogEmpty}}
+	hostname, _ := os.Hostname()
+	e.state.Devices = []contracts.Device{{ID: "local", Name: hostname, Platform: runtime.GOOS, Current: true, Status: "connected"}}
+	config, err := profile.Load(e.storage)
+	if err != nil {
+		return nil, err
+	}
+	e.state.Settings, e.providers = config.Settings, config.Providers
+	if err := e.journal.Load(); err != nil {
+		return nil, err
+	}
+	e.Files.SetProjects(e.state.Projects)
+	for i := range e.state.Sessions {
+		e.state.Sessions[i].ModelRetry = nil
+	}
+	e.scheduler = automation.New()
+	automation.Recover(e.state.Automations, time.Now())
+	e.journal.LoadStandaloneTerminals()
+	e.refreshProvidersLocked()
+	for i := range e.state.Terminals {
+		if e.state.Terminals[i].Status == "running" {
+			e.state.Terminals[i].Status = "interrupted"
+		}
+	}
+	gitworkspace.RecoverRefs(e.state.RepoRefs)
+	e.refreshStorageLocked()
+	e.servers, e.state.UserResources, err = resources.Refresh(e.storage.ConfigDirectory(), "", nil, contracts.UserResourceState{}, true)
+	if err != nil {
+		return nil, err
+	}
+	e.state.UserResources.FileAgents = e.fileSubagentProjectionLocked()
+	e.runtimes = make(map[string]*sessions.Runtime)
+	e.sessionTools = map[string]*sessionToolSet{}
+	e.mu.Lock()
+	err = e.persistLocked()
+	e.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	cache := options.Catalog
+	if cache == nil {
+		cache, err = modelcatalog.Open(modelcatalog.Options{Directory: filepath.Join(options.Storage.Directory(), "cache", "gcode")})
+		if err != nil {
+			return nil, err
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	e.background, e.cancel = ctx, cancel
+	e.catalog = registry.NewCatalog(cache, e.catalogChanged)
+	e.state.ModelCatalog = e.catalog.State(len(e.state.Models) > 0)
+	e.catalog.Start(ctx)
+	maintenance := storage.StartRuntimeMaintenance(ctx, options.Storage)
+	e.workers.Go(func() {
+		ticker := time.NewTicker(storage.RuntimeMaintenanceInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case err, ok := <-maintenance:
+				if !ok {
+					return
+				}
+				log.Printf("runtime storage maintenance: %v", err)
+			case <-ticker.C:
+				e.mu.Lock()
+				e.retryPendingSessionCleanupLocked()
+				e.mu.Unlock()
+			}
+		}
+	})
+	e.mu.Lock()
+	for _, project := range e.state.Projects {
+		if project.FilesState == contracts.LoadLoading {
+			e.startProjectFilesLocked(project)
+		}
+	}
+	e.mu.Unlock()
+	e.workers.Go(func() { e.flushRunningConversations(ctx) })
+	e.workers.Go(func() { e.scheduler.Run(ctx, e.nextAutomation, e.fireAutomation) })
+	e.mu.Lock()
+	e.retryPendingSessionCleanupLocked()
+	e.mu.Unlock()
+	e.workers.Go(e.runAutoArchive)
+	return e, nil
+}
+
+func (e *Host) Bootstrap(ctx context.Context) (contracts.Snapshot, error) { return e.Snapshot(ctx) }
+func (e *Host) Snapshot(ctx context.Context, sessionIDs ...string) (contracts.Snapshot, error) {
+	sessionIDs = uniqueSessionIDs(sessionIDs)
+	// Only nonterminal progress saves permit live reads. Commands and final
+	// settlement must finish before snapshots can expose their result.
+	e.mu.view.Lock()
+	ready := e.persistLiveRead
+	for _, sessionID := range sessionIDs {
+		if e.state.SessionIndex(sessionID) >= 0 && !e.journal.Transcripts.Loaded(sessionID) {
+			ready = false
+			break
+		}
+	}
+	if ready {
+		err := e.checkLocked(ctx)
+		var snapshot contracts.Snapshot
+		if err == nil {
+			snapshot = e.snapshotLocked(sessionIDs...)
+		}
+		e.mu.view.Unlock()
+		return snapshot, err
+	}
+	e.mu.view.Unlock()
+	if err := e.prepareSessionView(ctx, sessionIDs); err != nil {
+		return contracts.Snapshot{}, err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	defer e.releaseSessionDataLocked(sessionIDs)
+	if err := e.checkLocked(ctx); err != nil {
+		return contracts.Snapshot{}, err
+	}
+	return e.snapshotLocked(sessionIDs...), nil
+}
+func (e *Host) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan contracts.Event, error) {
+	return e.subscribeFrom(ctx, nil, sessionIDs...)
+}
+
+func (e *Host) SubscribeFrom(ctx context.Context, after uint64, sessionIDs ...string) (<-chan contracts.Event, error) {
+	return e.subscribeFrom(ctx, &after, sessionIDs...)
+}
+
+func (e *Host) subscribeFrom(ctx context.Context, after *uint64, sessionIDs ...string) (<-chan contracts.Event, error) {
+	sessionIDs = uniqueSessionIDs(sessionIDs)
+	if err := e.prepareSessionView(ctx, sessionIDs); err != nil {
+		return nil, err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.checkLocked(ctx); err != nil {
+		e.releaseSessionDataLocked(sessionIDs)
+		return nil, err
+	}
+
+	ch := e.events.Subscribe(e.snapshotLocked(sessionIDs...), sessionIDs, after)
+	e.wg.Go(func() {
+		select {
+		case <-ctx.Done():
+		case <-e.background.Done():
+		}
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		e.events.Remove(ch)
+		e.releaseSessionDataLocked(sessionIDs)
+	})
+	return ch, nil
+}
+
+func (e *Host) Close() error {
+	e.closeOnce.Do(func() { e.closeErr = e.shutdown() })
+	return e.closeErr
+}
+
+func (e *Host) shutdown() error {
+	e.mu.Lock()
+	e.closed = true
+	e.projectScans.Close()
+	e.cancel()
+	for _, run := range e.runs {
+		run.Stop()
+	}
+	for _, run := range e.naming {
+		run.cancel()
+	}
+	hosts := make([]*terminalhost.Session, 0, len(e.terminals))
+	for _, host := range e.terminals {
+		hosts = append(hosts, host)
+	}
+	toolOwners := make([]*sessionToolSet, 0, len(e.sessionTools))
+	for _, owner := range e.sessionTools {
+		toolOwners = append(toolOwners, owner)
+	}
+	e.mu.Unlock()
+	for _, owner := range toolOwners {
+		owner.tasks.Close()
+	}
+	for _, host := range hosts {
+		_ = host.Close()
+	}
+	e.git.Close()
+	e.mcpSessions.Close()
+	e.workers.Wait()
+	e.wg.Wait()
+	e.probes.Wait()
+	// The background context is already canceled, so background hooks stop and
+	// their final report still reaches the state before storage closes.
+	e.hookBackground.Wait()
+	e.catalog.Wait()
+	e.mu.Lock()
+	// Flush available roots even when an unrelated historical disk vanished.
+	// Report any unsaved records after committing the roots that remain online.
+	err := e.persistLocked()
+	err = errors.Join(err, errors.Join(e.journal.Errors...))
+	e.mu.Unlock()
+	if err != nil {
+		log.Printf("save runtime state before shutdown: %v", err)
+	}
+	return errors.Join(err, e.storage.Close())
+}
+func (e *Host) checkLocked(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if e.closed {
+		return errors.New("host is closed")
+	}
+	return nil
+}
+func (e *Host) refreshStorageLocked() {
+	e.state.Runtime = &contracts.RuntimeInfo{ConfigDirectory: e.storage.ConfigDirectory(), DataDirectory: e.storage.Directory(), PendingDirectory: e.storage.Pending(), StorageError: e.storage.ChangeError()}
+}
+func (e *Host) refreshProvidersLocked() {
+	e.probes.Project(&e.state, e.providers)
+	if e.catalog != nil {
+		e.state.ModelCatalog = e.catalog.State(len(e.state.Models) > 0)
+	}
+}
+
+func (e *Host) publishLocked(event contracts.Event) {
+	e.state.Revision++
+
+	event.EventID = contracts.NewID("event")
+	e.events.Publish(event, &e.state, changedDomains(event.Kind), e.snapshotProjectionLocked, e.projectSectionsLocked)
+}
+
+func (e *Host) projectPath(projectID string) string {
+	for _, project := range e.state.Projects {
+		if project.ID == projectID {
+			return project.Path
+		}
+	}
+	return filepath.Join(e.storage.Directory(), "workspaces")
+}
+
+// stateMutex serializes mutations through transaction while view protects the
+// live state. I/O releases view while retaining transaction. Read-only staging
+// and progress saves admit live reads; pending mutations retain a read barrier
+// until the caller settles. No mutation can invalidate a save-failure rollback.
+// Always acquire transaction before view for mutations.
+type stateMutex struct {
+	transaction sync.Mutex
+	view        sync.Mutex
+}
+
+func (m *stateMutex) Lock() {
+	m.transaction.Lock()
+	m.view.Lock()
+}
+
+func (m *stateMutex) Unlock() {
+	m.view.Unlock()
+	m.transaction.Unlock()
+}
+
+func (m *stateMutex) TryLock() bool {
+	if !m.transaction.TryLock() {
+		return false
+	}
+	if !m.view.TryLock() {
+		m.transaction.Unlock()
+		return false
+	}
+	return true
+}
+
+// HostStatus reports the counters a probe needs without building a snapshot.
+// It only takes the state lock: a busy turn must not turn a health check into a
+// timeout, and the facts returned here are cheap to read.
+func (e *Host) HostStatus(context.Context) (contracts.HostStatus, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed {
+		return contracts.HostStatus{}, errors.New("host is closed")
+	}
+	return contracts.HostStatus{Revision: e.state.Revision, Sequence: e.events.Sequence()}, nil
+}
+
+func (e *Host) runtimeLocked(id string) *sessions.Runtime {
+	r := e.runtimes[id]
+	if r == nil {
+		r = &sessions.Runtime{}
+		e.runtimes[id] = r
+	}
+	return r
+}

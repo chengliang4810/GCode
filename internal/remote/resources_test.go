@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
+	gcodehost "gcode/internal/host"
 	"gcode/internal/storage"
 )
 
@@ -90,7 +90,7 @@ func TestAttachmentBatchKeepsSourceSessionForEveryUpload(t *testing.T) {
 	}
 }
 
-func assertStoredUploads(t *testing.T, core *engine.Engine, store *storage.Store, count int) {
+func assertStoredUploads(t *testing.T, core *gcodehost.Host, store *storage.Store, count int) {
 	t.Helper()
 	snapshot, err := core.Snapshot(t.Context())
 	if err != nil {

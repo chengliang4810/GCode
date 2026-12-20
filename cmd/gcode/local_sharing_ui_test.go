@@ -6,7 +6,7 @@ import (
 	"gcode/internal/assets"
 	"gcode/internal/contracts"
 	"gcode/internal/desktop"
-	"gcode/internal/engine"
+	"gcode/internal/host"
 	"gcode/internal/pairinvite"
 	"gcode/internal/storage"
 	"github.com/egoist/mygo/ui"
@@ -22,7 +22,7 @@ func sharingDialog(t *testing.T, mode, relay string, width float32) (*ui.Tester,
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	core, err := engine.Open(engine.Options{Storage: store})
+	core, err := host.Open(host.Options{Storage: store})
 	if err != nil {
 		t.Fatal(err)
 	}

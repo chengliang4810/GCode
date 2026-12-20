@@ -9,12 +9,12 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
 	"gcode/internal/gitworkspace"
+	gcodehost "gcode/internal/host"
 	"gcode/internal/storage"
 )
 
-func remoteGitProject(t *testing.T) (*engine.Engine, contracts.Project) {
+func remoteGitProject(t *testing.T) (*gcodehost.Host, contracts.Project) {
 	t.Helper()
 	root := t.TempDir()
 	ctx := t.Context()
@@ -34,7 +34,7 @@ func remoteGitProject(t *testing.T) (*engine.Engine, contracts.Project) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	core, err := engine.Open(engine.Options{Storage: store})
+	core, err := gcodehost.Open(gcodehost.Options{Storage: store})
 	if err != nil {
 		t.Fatal(err)
 	}

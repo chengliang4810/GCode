@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
+	"gcode/internal/host"
 	"gcode/internal/storage"
 )
 
@@ -26,7 +26,7 @@ func TestDesktopLocalComposerHistory(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionCore(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, host.Options{Storage: store})
 			if err != nil {
 				t.Fatal(err)
 			}

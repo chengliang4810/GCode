@@ -14,7 +14,7 @@ import (
 
 	"gcode/internal/assets"
 	"gcode/internal/desktop"
-	"gcode/internal/engine"
+	"gcode/internal/host"
 	"gcode/internal/i18n"
 	"gcode/internal/storage"
 
@@ -74,7 +74,7 @@ func captureLocalView(options desktopLaunch, path string, scale float32) error {
 		return err
 	}
 	defer store.Close()
-	core, err := engine.Open(engine.Options{Storage: store})
+	core, err := host.Open(host.Options{Storage: store})
 	if err != nil {
 		return err
 	}

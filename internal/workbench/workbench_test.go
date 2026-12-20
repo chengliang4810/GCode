@@ -13,13 +13,13 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
+	"gcode/internal/host"
 	"gcode/internal/storage"
 
 	"github.com/egoist/mygo/ui"
 )
 
-func projectSnapshot(t *testing.T, backend *engine.Engine) contracts.Snapshot {
+func projectSnapshot(t *testing.T, backend *host.Host) contracts.Snapshot {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
@@ -50,14 +50,14 @@ func projectSnapshot(t *testing.T, backend *engine.Engine) contracts.Snapshot {
 	}
 }
 
-func testWorkspace(t *testing.T) (*State, *engine.Engine, contracts.Snapshot) {
+func testWorkspace(t *testing.T) (*State, *host.Host, contracts.Snapshot) {
 	t.Helper()
 	store, err := storage.Open(storage.Options{Directory: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	core, err := engine.Open(engine.Options{Storage: store})
+	core, err := host.Open(host.Options{Storage: store})
 	if err != nil {
 		t.Fatal(err)
 	}

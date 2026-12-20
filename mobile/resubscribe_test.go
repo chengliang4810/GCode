@@ -92,7 +92,7 @@ func openConversation(t *testing.T, id string) *mirror {
 //     也不重新进入会话；
 //  3. 发送后宿主最先发的 queue.changed / run.started 带 messages 域，而该域是
 //     「按订阅 scope 过滤后的投影」。这条会话的正文此刻不在宿主的内存投影里
-//     （引用归零被卸载，internal/engine/session_views.go 的 evictSessionLocked），
+//     （引用归零被卸载，internal/host/session_views.go 的 evictSessionLocked），
 //     于是域里**没有**这条会话——不是「空」，是「没带」。
 //
 // 客户端把「没带」读成「没有」，整段替换把已持历史盖掉。修复的判据就是这一条：

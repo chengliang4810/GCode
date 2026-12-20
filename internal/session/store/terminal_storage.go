@@ -30,7 +30,7 @@ type terminalOutputDisk struct {
 }
 
 // persistStandaloneTerminals stages immutable output and changes only the index
-// projection. The caller commits its references after engine.json succeeds.
+// projection. The caller commits its references after index.json succeeds.
 func (e *Repository) PersistStandaloneTerminals(snapshot *contracts.Snapshot) error {
 	if snapshot == nil {
 		return errors.New("terminal index snapshot is required")

@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
+	gcodehost "gcode/internal/host"
 	"gcode/internal/model"
 	"gcode/internal/modelcatalog"
 	"gcode/internal/storage"
@@ -36,7 +36,7 @@ func TestDesktopLocalSmartModelConfiguration(t *testing.T) {
 			if err := storage.WriteJSON(catalogPath, catalog); err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionCore(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, gcodehost.Options{Storage: store})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
+	gcodehost "gcode/internal/host"
 	"gcode/internal/model"
 	"gcode/internal/remote/wire"
 	sessions "gcode/internal/session"
@@ -22,7 +22,7 @@ import (
 	"gcode/internal/storage"
 )
 
-func openSnapshotHost(t *testing.T, state contracts.Snapshot) *engine.Engine {
+func openSnapshotHost(t *testing.T, state contracts.Snapshot) *gcodehost.Host {
 	t.Helper()
 	home := t.TempDir()
 	roots, err := storage.Open(storage.Options{Home: home})
@@ -55,7 +55,7 @@ func openSnapshotHost(t *testing.T, state contracts.Snapshot) *engine.Engine {
 	return core
 }
 
-func testStatus(t *testing.T, core *engine.Engine) contracts.HostStatus {
+func testStatus(t *testing.T, core *gcodehost.Host) contracts.HostStatus {
 	t.Helper()
 	status, err := core.HostStatus(t.Context())
 	if err != nil {

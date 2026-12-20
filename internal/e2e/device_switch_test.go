@@ -15,7 +15,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
+	gcodehost "gcode/internal/host"
 	"gcode/internal/model"
 	"gcode/internal/remote"
 	"gcode/internal/storage"
@@ -39,7 +39,7 @@ func TestDesktopNativePairedDeviceSwitch(t *testing.T) {
 	}
 	type target struct {
 		address, code, title, sessionID, reply string
-		core                                   *engine.Engine
+		core                                   *gcodehost.Host
 	}
 	host := func(label string) target {
 		t.Helper()
@@ -50,7 +50,7 @@ func TestDesktopNativePairedDeviceSwitch(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = store.Close() })
-		core, err := engine.Open(engine.Options{Storage: store})
+		core, err := gcodehost.Open(gcodehost.Options{Storage: store})
 		if err != nil {
 			t.Fatal(err)
 		}

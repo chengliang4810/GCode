@@ -16,7 +16,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
+	"gcode/internal/host"
 	"gcode/internal/model"
 	"gcode/internal/storage"
 )
@@ -54,7 +54,7 @@ func TestDesktopLocalModelFetchImport(t *testing.T) {
 			if err := storage.WriteJSON(filepath.Join(data, "cache", "gcode", "models-dev.json"), catalog); err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionCore(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, host.Options{Storage: store})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -15,7 +15,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
+	gcodehost "gcode/internal/host"
 	"gcode/internal/i18n"
 	"gcode/internal/remote"
 	"gcode/internal/storage"
@@ -227,7 +227,7 @@ func TestConversationBranchOpensAHostCreatedConversation(t *testing.T) {
 	}
 }
 
-func mountConversationCreationHost(t *testing.T, a *app) (*engine.Engine, contracts.Session) {
+func mountConversationCreationHost(t *testing.T, a *app) (*gcodehost.Host, contracts.Session) {
 	t.Helper()
 	home, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -237,7 +237,7 @@ func mountConversationCreationHost(t *testing.T, a *app) (*engine.Engine, contra
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := engine.Open(engine.Options{Storage: store})
+	core, err := gcodehost.Open(gcodehost.Options{Storage: store})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,14 +12,14 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
+	gcodehost "gcode/internal/host"
 	"gcode/internal/testenv"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func workspaceWithTerminal(t *testing.T) (*State, *engine.Engine, contracts.Snapshot) {
+func workspaceWithTerminal(t *testing.T) (*State, *gcodehost.Host, contracts.Snapshot) {
 	t.Helper()
 	if runtime.GOOS != "windows" {
 		t.Setenv("SHELL", "/bin/sh")

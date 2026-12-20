@@ -514,7 +514,7 @@ func waitForInitialSnapshot(initial, stream context.Context, events <-chan contr
 // request, but a rebuilt connection starts a new subscription, and the host only
 // carries a conversation's bodies while that subscriber is the reason it holds
 // them: the previous subscription's release can unload them
-// (internal/engine/session_views.go, evictSessionLocked). Opening the
+// (internal/host/session_views.go, evictSessionLocked). Opening the
 // conversation again is what makes the host load them and send them.
 //
 // It runs off the reading goroutine: watch replaces the stream it was called

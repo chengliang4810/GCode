@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"gcode/internal/engine"
+	"gcode/internal/host"
 	"gcode/internal/storage"
 )
 
@@ -60,7 +60,7 @@ func TestLoopbackPreviewPairedRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := engine.Open(engine.Options{Storage: hostStore})
+	core, err := host.Open(host.Options{Storage: hostStore})
 	if err != nil {
 		t.Fatal(err)
 	}

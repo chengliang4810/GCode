@@ -171,7 +171,7 @@ cmd/gcode           桌面端入口
 cmd/gcode-server    无桌面远程服务入口
 cmd/gcode-relay     NAT 后的宿主经公网接入时使用的中继
 internal/desktop    MyGo 原生界面
-internal/engine     Agent 执行引擎与系统提示词
+internal/host       组装共享服务并协调会话生命周期
 internal/contracts  核心与 UI 之间的强类型契约
 internal/model      三种模型协议适配
 internal/mcp        MCP 服务器集成

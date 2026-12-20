@@ -7,7 +7,7 @@ import (
 	"gcode/internal/appconfig"
 	"gcode/internal/contracts"
 	"gcode/internal/desktop"
-	"gcode/internal/engine"
+	gcodehost "gcode/internal/host"
 	"gcode/internal/remote"
 	"gcode/internal/storage"
 )
@@ -22,7 +22,7 @@ func TestDesktopDeviceSelectionPreparesIndependentViewsAndKeepsLocalCore(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	local, err := engine.Open(engine.Options{Storage: store})
+	local, err := gcodehost.Open(gcodehost.Options{Storage: store})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestDesktopDeviceSelectionPreparesIndependentViewsAndKeepsLocalCore(t *test
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = remoteStore.Close() })
-		core, err := engine.Open(engine.Options{Storage: remoteStore})
+		core, err := gcodehost.Open(gcodehost.Options{Storage: remoteStore})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
+	gcodehost "gcode/internal/host"
 	"gcode/internal/storage"
 )
 
@@ -19,7 +19,7 @@ func TestScopedSnapshotSubscriptionAndUsageRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	backend, err := engine.Open(engine.Options{Storage: hostStore})
+	backend, err := gcodehost.Open(gcodehost.Options{Storage: hostStore})
 	if err != nil {
 		t.Fatal(err)
 	}

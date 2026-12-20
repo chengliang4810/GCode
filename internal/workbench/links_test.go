@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
+	gcodehost "gcode/internal/host"
 	"gcode/internal/linktarget"
 	"gcode/internal/linkui"
 	"gcode/internal/remote"
@@ -18,7 +18,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func projectLinks(t *testing.T) (*State, *engine.Engine, contracts.Session) {
+func projectLinks(t *testing.T) (*State, *gcodehost.Host, contracts.Session) {
 	t.Helper()
 	s, core, snapshot := testWorkspace(t)
 	session := snapshot.Sessions[0]
@@ -611,7 +611,7 @@ func TestPreviewSelectionCopiesOriginalFilePathAcrossParagraphs(t *testing.T) {
 	}
 }
 
-func linkedSVG(t *testing.T, core *engine.Engine, session contracts.Session, width int) contracts.LinkedFileResult {
+func linkedSVG(t *testing.T, core *gcodehost.Host, session contracts.Session, width int) contracts.LinkedFileResult {
 	t.Helper()
 	source := fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d"/>`, width, width)
 	writeWorkspaceFile(t, session.CWD, "image.svg", []byte(source))

@@ -10,30 +10,30 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
+	gcodehost "gcode/internal/host"
 	"gcode/internal/storage"
 )
 
 type authzHost struct {
-	core    *engine.Engine
+	core    *gcodehost.Host
 	handler http.Handler
 	devices *Devices
 	tokens  map[Scope]string
 }
 
-func openTestHost(t *testing.T) *engine.Engine {
+func openTestHost(t *testing.T) *gcodehost.Host {
 	t.Helper()
 	core, _ := openStoredHost(t, t.TempDir())
 	return core
 }
 
-func openStoredHost(t testing.TB, home string) (*engine.Engine, *storage.Store) {
+func openStoredHost(t testing.TB, home string) (*gcodehost.Host, *storage.Store) {
 	t.Helper()
 	store, err := storage.Open(storage.Options{Home: home})
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := engine.Open(engine.Options{Storage: store})
+	core, err := gcodehost.Open(gcodehost.Options{Storage: store})
 	if err != nil {
 		_ = store.Close()
 		t.Fatal(err)
@@ -68,7 +68,7 @@ func newAuthzHost(t *testing.T) *authzHost {
 	return serveTestHost(t, openTestHost(t))
 }
 
-func serveTestHost(t *testing.T, core *engine.Engine) *authzHost {
+func serveTestHost(t *testing.T, core *gcodehost.Host) *authzHost {
 	t.Helper()
 	devices := testDevices(t)
 	host := &authzHost{core: core, devices: devices, tokens: map[Scope]string{}}

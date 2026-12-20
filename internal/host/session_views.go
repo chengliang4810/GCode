@@ -1,0 +1,203 @@
+package host
+
+import (
+	"context"
+	"errors"
+	"gcode/internal/contracts"
+	"gcode/internal/workspace"
+	"slices"
+	"time"
+)
+
+type sessionRead struct{ done chan struct{} }
+
+func uniqueSessionIDs(ids []string) []string {
+	result := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if id != "" && !slices.Contains(result, id) {
+			result = append(result, id)
+		}
+	}
+	return result
+}
+
+// A view pins only the conversations it displays. Disk I/O happens outside the
+// host lock; concurrent viewers share the same read and validate its revision.
+func (e *Host) prepareSessionView(ctx context.Context, ids []string) error {
+	e.mu.Lock()
+	if err := e.checkLocked(ctx); err != nil {
+		e.mu.Unlock()
+		return err
+	}
+	e.retainSessionDataLocked(ids)
+	e.mu.Unlock()
+	for _, id := range ids {
+		if err := e.prepareViewedSession(ctx, id); err != nil {
+			e.mu.Lock()
+			e.releaseSessionDataLocked(ids)
+			e.mu.Unlock()
+			return err
+		}
+		e.refreshViewedWorkspace(ctx, id)
+	}
+	return nil
+}
+
+func (e *Host) prepareViewedSession(ctx context.Context, id string) error {
+	for {
+		e.mu.Lock()
+		if err := e.checkLocked(ctx); err != nil {
+			e.mu.Unlock()
+			return err
+		}
+		index := e.state.SessionIndex(id)
+		if index < 0 || e.journal.Transcripts.Loaded(id) {
+			e.mu.Unlock()
+			return nil
+		}
+		if pending := e.sessionReads[id]; pending != nil {
+			e.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-pending.done:
+				continue
+			}
+		}
+		session, record := e.state.Sessions[index], e.journal.Records[id]
+		pending := &sessionRead{done: make(chan struct{})}
+		if e.sessionReads == nil {
+			e.sessionReads = make(map[string]*sessionRead)
+		}
+		e.sessionReads[id] = pending
+		e.mu.Unlock()
+		disk, err := e.journal.Read(session, record)
+		e.mu.Lock()
+		delete(e.sessionReads, id)
+		close(pending.done)
+		if viewErr := e.checkLocked(ctx); viewErr != nil {
+			e.mu.Unlock()
+			return viewErr
+		}
+		index = e.state.SessionIndex(id)
+		current := index >= 0 && e.journal.Records[id] == record
+		if current && !e.journal.Transcripts.Loaded(id) {
+			if err != nil {
+				e.state.Sessions[index].StorageError = err.Error()
+			} else {
+				e.journal.InstallRecord(disk)
+				if _, dirty := e.journal.Dirty[id]; dirty {
+					if saveErr := e.persistLocked(id); saveErr != nil {
+						e.state.Sessions[index].StorageError = saveErr.Error()
+					}
+				}
+			}
+		}
+		e.mu.Unlock()
+		if !current {
+			continue
+		}
+		return nil
+	}
+}
+
+func (e *Host) retainSessionDataLocked(ids []string) {
+	if e.sessionRefs == nil {
+		e.sessionRefs = make(map[string]int)
+	}
+	for _, id := range ids {
+		e.sessionRefs[id]++
+	}
+}
+
+func (e *Host) releaseSessionDataLocked(ids []string) {
+	for _, id := range ids {
+		if e.sessionRefs[id] > 1 {
+			e.sessionRefs[id]--
+		} else {
+			delete(e.sessionRefs, id)
+		}
+	}
+	e.evictIdleSessionsLocked()
+}
+
+func (e *Host) evictIdleSessionsLocked() {
+	for id := range e.journal.Transcripts {
+		if _, dirty := e.journal.Dirty[id]; dirty {
+			continue
+		}
+		if e.sessionRefs[id] > 0 || e.sessionReads[id] != nil || e.runs[id] != nil || e.naming[id] != nil {
+			continue
+		}
+		index := e.state.SessionIndex(id)
+		if index < 0 || e.state.Sessions[index].StorageError != "" || e.journal.Records[id] == "" ||
+			e.state.Sessions[index].RunningSubagents > 0 {
+			continue
+		}
+		if slices.ContainsFunc(e.state.Queue, func(row contracts.QueuedMessage) bool { return row.SessionID == id }) {
+			continue
+		}
+		if slices.ContainsFunc(e.state.Terminals, func(row contracts.Terminal) bool {
+			return row.SessionID == id && e.terminals[row.ID] != nil
+		}) {
+			continue
+		}
+		goal := e.state.Sessions[index].Goal
+		if goal.Running() {
+			continue
+		}
+		e.evictSessionLocked(id)
+	}
+}
+
+func (e *Host) evictSessionLocked(id string) {
+	if !e.closed {
+		if release := e.mcpSessions.Detach(id); release != nil {
+			e.wg.Go(release)
+		}
+	}
+	e.journal.Evict(id)
+	delete(e.hookFiles, id)
+	delete(e.journal.Transcripts, id)
+	delete(e.state.Messages, id)
+	for i := range e.state.Runs {
+		if e.state.Runs[i].SessionID == id {
+			e.state.Runs[i].Error = ""
+		}
+	}
+	e.state.ModelRequests = slices.DeleteFunc(e.state.ModelRequests, func(row contracts.ModelRequest) bool { return row.SessionID == id })
+	e.state.Changes = slices.DeleteFunc(e.state.Changes, func(row contracts.Change) bool { return row.SessionID == id })
+	e.state.Terminals = slices.DeleteFunc(e.state.Terminals, func(row contracts.Terminal) bool { return row.SessionID == id })
+}
+
+func (e *Host) ListSessionFiles(ctx context.Context, request contracts.SessionFilesRequest) (contracts.SessionFilesResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	session, err := e.sessionFileWorkspace(ctx, request.SessionID)
+	if err != nil {
+		return contracts.SessionFilesResult{}, err
+	}
+	files, err := workspace.Scan(ctx, contracts.Project{ID: "session:" + session.ID, Path: session.CWD})
+	for i := range files {
+		files[i].ProjectID = session.ProjectID
+		files[i].ReadOnly = true
+	}
+	return contracts.SessionFilesResult{Root: session.CWD, Files: files}, err
+}
+
+func (e *Host) sessionFileWorkspace(ctx context.Context, sessionID string) (contracts.Session, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.checkLocked(ctx); err != nil {
+		return contracts.Session{}, err
+	}
+	index := e.state.SessionIndex(sessionID)
+	if index < 0 {
+		return contracts.Session{}, errors.New("session not found")
+	}
+	session := e.state.Sessions[index]
+	if session.CWD == "" {
+		return contracts.Session{}, errors.New("session working directory is unavailable")
+	}
+	return session, nil
+}

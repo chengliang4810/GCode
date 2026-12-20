@@ -465,7 +465,7 @@ func TestTranscriptCommandDescriptionAndExactDetails(t *testing.T) {
 			tool := &contracts.ToolCall{ID: "command", Kind: contracts.ToolExec, Name: "Bash",
 				Summary: "Check flush callers", Command: "git grep -n flush", Status: status,
 				Args:   `{"command":"git grep -n flush","description":"Check flush callers"}`,
-				Output: "internal/engine/engine.go:301: flush()", IsError: status == "failed"}
+				Output: "internal/host/host.go:301: flush()", IsError: status == "failed"}
 			m := contracts.Message{ID: "command-turn", Role: "assistant", Blocks: []contracts.Block{{ID: tool.ID, Kind: "tool", Tool: tool}}}
 			groupID := m.ID + ":activity:" + tool.ID
 			a.rememberActivityFold(groupID, true)

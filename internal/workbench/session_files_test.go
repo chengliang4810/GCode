@@ -8,11 +8,11 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
+	"gcode/internal/host"
 	"github.com/egoist/mygo/ui"
 )
 
-func standaloneSession(t *testing.T, core *engine.Engine, name string) contracts.Session {
+func standaloneSession(t *testing.T, core *host.Host, name string) contracts.Session {
 	t.Helper()
 	if err := core.CreateSession(t.Context(), contracts.CreateSession{Name: name}); err != nil {
 		t.Fatal(err)

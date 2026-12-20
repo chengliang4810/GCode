@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
+	"gcode/internal/host"
 	"gcode/internal/model"
 	"gcode/internal/storage"
 )
@@ -35,7 +35,7 @@ func TestDesktopLocalPlanReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := openExecutionCore(t, engine.Options{Storage: store})
+	core, err := openExecutionCore(t, host.Options{Storage: store})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestDesktopLocalPlanReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err = engine.Open(engine.Options{Storage: store})
+	core, err = host.Open(host.Options{Storage: store})
 	if err != nil {
 		t.Fatal(err)
 	}

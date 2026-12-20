@@ -1,0 +1,107 @@
+package host
+
+import (
+	"context"
+	"errors"
+	sessionstore "gcode/internal/session/store"
+
+	"gcode/internal/contracts"
+	"gcode/internal/gitworkspace"
+	"gcode/internal/model"
+)
+
+type mutationScope struct {
+	sessionID string
+	queueID   string
+	checkout  *gitworkspace.Checkout
+	providers bool
+}
+
+type mutation struct {
+	host             *Host
+	before           sessionstore.Checkpoint
+	providers        []model.Provider
+	providersChanged bool
+	required         []string
+	afterCommit      func()
+	afterUnlock      []func()
+}
+
+func (e *Host) mutate(ctx context.Context, scope mutationScope, apply func(*mutation) error) (resultErr error) {
+	e.mu.Lock()
+	tx := &mutation{host: e, providersChanged: scope.providers}
+	defer func() {
+		// Joined workers may call back into the Host.
+		e.evictIdleSessionsLocked()
+		e.mu.Unlock()
+		for _, cleanup := range tx.afterUnlock {
+			cleanup()
+		}
+	}()
+	if err := e.checkLocked(ctx); err != nil {
+		return err
+	}
+
+	checkout := scope.checkout
+	if checkout != nil {
+		found := false
+		for _, project := range e.state.Projects {
+			if project.ID == checkout.ProjectID && project.Path == checkout.ProjectPath {
+				found = true
+			}
+		}
+		if !found {
+			return errors.New("the project changed while preparing the checkout")
+		}
+	}
+
+	affectedSession := scope.sessionID
+	if affectedSession == "" && scope.queueID != "" {
+		if i := e.queuedIndexLocked(scope.queueID, ""); i >= 0 {
+			affectedSession = e.state.Queue[i].SessionID
+		}
+	}
+	tx.required = []string{affectedSession}
+	// Load before taking the transaction snapshot. Failed validation must not
+	// leave a loaded flag paired with rolled-back, empty execution history.
+	if affectedSession != "" {
+		if err := e.journal.EnsureLoaded(affectedSession); err != nil {
+			e.publishLocked(contracts.Event{Kind: contracts.EventStorageUnavailable, SessionID: affectedSession})
+			return err
+		}
+	}
+	tx.before = e.journal.Checkpoint()
+	providers := e.providers
+	tx.providers = providers
+
+	defer func() {
+		if resultErr == nil {
+			return
+		}
+		e.providers = providers
+		if e.journal.Rollback(tx.before) {
+			e.publishLocked(contracts.Event{Kind: contracts.EventStorageUnavailable, SessionID: affectedSession})
+		}
+	}()
+
+	return apply(tx)
+}
+
+func (tx *mutation) commit(event contracts.Event) error {
+	e := tx.host
+	var persistErr error
+	providers := tx.providers
+	if tx.before.Settings.Revision != e.state.Settings.Revision || tx.providersChanged {
+		persistErr = e.persistProfileLocked(tx.before.Settings, providers, tx.required...)
+	} else {
+		persistErr = e.persistLocked(tx.required...)
+	}
+	if persistErr != nil {
+		return persistErr
+	}
+	if tx.afterCommit != nil {
+		tx.afterCommit()
+	}
+	e.publishLocked(event)
+	return nil
+}

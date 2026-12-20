@@ -9,8 +9,8 @@ import (
 	"gcode/internal/assets"
 	"gcode/internal/contracts"
 	"gcode/internal/design"
-	"gcode/internal/engine"
 	"gcode/internal/gitworkspace"
+	"gcode/internal/host"
 	"gcode/internal/storage"
 
 	"github.com/egoist/mygo/ui"
@@ -33,7 +33,7 @@ func TestWorktreesSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := engine.Open(engine.Options{Storage: store})
+	core, err := host.Open(host.Options{Storage: store})
 	if err != nil {
 		t.Fatal(err)
 	}

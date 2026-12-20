@@ -14,19 +14,19 @@ import (
 
 	"gcode/internal/assets"
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
+	"gcode/internal/host"
 	"gcode/internal/model"
 	"gcode/internal/modelcatalog"
 	"gcode/internal/storage"
 	"github.com/egoist/mygo/ui"
 )
 
-func desktopCore(t testing.TB) *engine.Engine {
+func desktopCore(t testing.TB) *host.Host {
 	t.Helper()
 	return desktopCoreWithCatalog(t, nil)
 }
 
-func desktopCoreWithCatalog(t testing.TB, catalog *modelcatalog.Cache) *engine.Engine {
+func desktopCoreWithCatalog(t testing.TB, catalog *modelcatalog.Cache) *host.Host {
 	t.Helper()
 	if err := assets.RegisterFonts(); err != nil {
 		t.Fatal(err)
@@ -36,7 +36,7 @@ func desktopCoreWithCatalog(t testing.TB, catalog *modelcatalog.Cache) *engine.E
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	core, err := engine.Open(engine.Options{Storage: store, Catalog: catalog})
+	core, err := host.Open(host.Options{Storage: store, Catalog: catalog})
 	if err != nil {
 		t.Fatal(err)
 	}

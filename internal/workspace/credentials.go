@@ -10,7 +10,7 @@ import (
 )
 
 var credentialFiles = []string{
-	"engine.json",
+	storage.IndexFile,
 	storage.StatisticsFile,
 	"connection.json",
 	"server.json",

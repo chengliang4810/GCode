@@ -2,7 +2,7 @@
 #
 # 安装、权限、备份与排障见 docs/host-deployment.md。本单元假定目录布局已按文档建好：
 #   /opt/gcode/bin/gcode-server   静态 amd64 二进制（CGO_ENABLED=0 GOOS=linux 交叉编译）
-#   /opt/gcode/config             配置入口（--data-dir）：devices.json（每设备令牌哈希）、engine.json
+#   /opt/gcode/config             配置入口（--data-dir）：devices.json（每设备令牌哈希）、index.json
 #                                 （含供应商 API key）、skills/、plugins/；同时是服务进程的 HOME
 #   /opt/gcode/data               运行数据根：会话正文、workspace、uploads、tmp/processes、logs/
 #   系统用户 gcode（不可登录、无 shell）；以上两个目录属主 gcode、权限 0700

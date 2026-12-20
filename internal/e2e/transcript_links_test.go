@@ -23,7 +23,7 @@ import (
 	"unicode/utf8"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
+	gcodehost "gcode/internal/host"
 	"gcode/internal/model"
 	"gcode/internal/storage"
 )
@@ -164,7 +164,7 @@ reportViewport();
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := openExecutionCore(t, engine.Options{Storage: store})
+			core, err := openExecutionCore(t, gcodehost.Options{Storage: store})
 			if err != nil {
 				_ = store.Close()
 				t.Fatal(err)

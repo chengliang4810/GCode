@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
+	"gcode/internal/host"
 	"gcode/internal/model"
 	"gcode/internal/storage"
 )
@@ -38,7 +38,7 @@ func TestDesktopLocalStorageSwitchAndContinuation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := openExecutionCore(t, engine.Options{Storage: store})
+	core, err := openExecutionCore(t, host.Options{Storage: store})
 	if err != nil {
 		_ = store.Close()
 		t.Fatal(err)
@@ -190,7 +190,7 @@ func TestDesktopLocalStorageSwitchAndContinuation(t *testing.T) {
 	})
 	app.capture("new-conversation-runtime-root")
 	app.stop()
-	if _, err := os.Stat(filepath.Join(nextRoot, "engine.json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(nextRoot, "index.json")); !os.IsNotExist(err) {
 		t.Fatal("fixed configuration followed the runtime root", err)
 	}
 	if _, err := os.Stat(filepath.Join(nextRoot, "logs", "gcode.log")); err != nil {
@@ -199,7 +199,7 @@ func TestDesktopLocalStorageSwitchAndContinuation(t *testing.T) {
 }
 
 func readStorageNativeIndex(directory string) (contracts.Snapshot, map[string]string, error) {
-	data, err := os.ReadFile(filepath.Join(directory, "engine.json"))
+	data, err := os.ReadFile(filepath.Join(directory, "index.json"))
 	if err != nil {
 		return contracts.Snapshot{}, nil, err
 	}

@@ -19,7 +19,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
+	gcodehost "gcode/internal/host"
 	"gcode/internal/model"
 	"sync/atomic"
 )
@@ -45,7 +45,7 @@ func (c *testClock) advance(d time.Duration) {
 type commandHost struct {
 	server *httptest.Server
 	client *Client
-	core   *engine.Engine
+	core   *gcodehost.Host
 	ledger *idempotencyLedger
 	clock  *testClock
 	token  string
@@ -59,7 +59,7 @@ func newCommandHost(t *testing.T) *commandHost {
 	return startCommandHost(t, Server{Core: core, Devices: devices, Now: clock.Now}, core, clock, token)
 }
 
-func startCommandHost(t *testing.T, config Server, core *engine.Engine, clock *testClock, token string) *commandHost {
+func startCommandHost(t *testing.T, config Server, core *gcodehost.Host, clock *testClock, token string) *commandHost {
 	t.Helper()
 	handler, err := config.Handler()
 	if err != nil {
@@ -76,7 +76,7 @@ func startCommandHost(t *testing.T, config Server, core *engine.Engine, clock *t
 }
 
 func textCommand(text string) contracts.CreateGroup { return contracts.CreateGroup{Text: text} }
-func groupCount(t *testing.T, core *engine.Engine) int {
+func groupCount(t *testing.T, core *gcodehost.Host) int {
 	t.Helper()
 	state, err := core.Snapshot(t.Context())
 	if err != nil {
@@ -85,7 +85,7 @@ func groupCount(t *testing.T, core *engine.Engine) int {
 	return len(state.SessionGroups)
 }
 
-func setupCommandProvider(t *testing.T, core *engine.Engine, question bool) {
+func setupCommandProvider(t *testing.T, core *gcodehost.Host, question bool) {
 	t.Helper()
 	var asked atomic.Bool
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

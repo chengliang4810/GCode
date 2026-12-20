@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
+	"gcode/internal/host"
 	"gcode/internal/model"
 	"gcode/internal/storage"
 )
@@ -415,7 +415,7 @@ func createGoalConversation(t *testing.T, data, baseURL string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := openExecutionCore(t, engine.Options{Storage: store})
+	core, err := openExecutionCore(t, host.Options{Storage: store})
 	if err != nil {
 		t.Fatal(err)
 	}

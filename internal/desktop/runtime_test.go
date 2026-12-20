@@ -15,7 +15,7 @@ import (
 
 	"gcode/internal/appconfig"
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
+	"gcode/internal/host"
 	"gcode/internal/i18n"
 	"gcode/internal/model"
 	"gcode/internal/storage"
@@ -42,7 +42,7 @@ func TestLiveChatAfterDesktopRestart(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, err := engine.Open(engine.Options{Storage: store})
+			core, err := host.Open(host.Options{Storage: store})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -118,13 +118,13 @@ func TestChatSendSurvivesDesktopAndEngineRestart(t *testing.T) {
 			}))
 			defer provider.Close()
 			home := t.TempDir()
-			open := func() (*App, *engine.Engine) {
+			open := func() (*App, *host.Host) {
 				t.Helper()
 				store, err := storage.Open(storage.Options{Home: home})
 				if err != nil {
 					t.Fatal(err)
 				}
-				core, err := engine.Open(engine.Options{Storage: store})
+				core, err := host.Open(host.Options{Storage: store})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -165,7 +165,7 @@ func TestChatSendSurvivesDesktopAndEngineRestart(t *testing.T) {
 					sessionID = snapshot.Sessions[0].ID
 				}
 			}
-			send := func(app *App, current *engine.Engine, text string) {
+			send := func(app *App, current *host.Host, text string) {
 				t.Helper()
 				snapshot, err := current.Snapshot(ctx)
 				if err != nil {
@@ -192,7 +192,7 @@ func TestChatSendSurvivesDesktopAndEngineRestart(t *testing.T) {
 					t.Fatalf("primary send rejected: %s", app.errorText)
 				}
 			}
-			wait := func(current *engine.Engine, count int) contracts.Snapshot {
+			wait := func(current *host.Host, count int) contracts.Snapshot {
 				t.Helper()
 				deadline := time.Now().Add(5 * time.Second)
 				for time.Now().Before(deadline) {
@@ -240,7 +240,7 @@ func TestRealCoreSettingsAndTypedMessageProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := engine.Open(engine.Options{Storage: store})
+	core, err := host.Open(host.Options{Storage: store})
 	if err != nil {
 		t.Fatal(err)
 	}
