@@ -15,6 +15,7 @@ import (
 )
 
 type authzHost struct {
+	core    *engine.Engine
 	handler http.Handler
 	devices *Devices
 	tokens  map[Scope]string
@@ -64,9 +65,13 @@ func openTestClient(t *testing.T, core contracts.Service) *Client {
 
 func newAuthzHost(t *testing.T) *authzHost {
 	t.Helper()
-	core := openTestHost(t)
+	return serveTestHost(t, openTestHost(t))
+}
+
+func serveTestHost(t *testing.T, core *engine.Engine) *authzHost {
+	t.Helper()
 	devices := testDevices(t)
-	host := &authzHost{devices: devices, tokens: map[Scope]string{}}
+	host := &authzHost{core: core, devices: devices, tokens: map[Scope]string{}}
 	// The admin device comes first: only the bootstrap path grants admin, and
 	// it is available while the table is still empty.
 	for _, scope := range []Scope{ScopeAdmin, ScopeRead, ScopeControl} {
@@ -97,11 +102,11 @@ func (h *authzHost) callWith(scope Scope, method, path, body string, withProtoco
 	if withProtocol {
 		request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
 	}
-	// Every call carries a canceled context so an event stream returns at once
-	// instead of holding the matrix open.
-	ctx, cancel := context.WithCancel(request.Context())
-	cancel()
-	request = request.WithContext(ctx)
+	if request.URL.Path == "/v1/events" {
+		ctx, cancel := context.WithCancel(request.Context())
+		cancel()
+		request = request.WithContext(ctx)
+	}
 	recorder := httptest.NewRecorder()
 	h.handler.ServeHTTP(recorder, request)
 	return recorder

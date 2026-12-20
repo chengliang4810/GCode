@@ -13,7 +13,7 @@ import (
 )
 
 func TestClientMirrorOwnsFetchedSnapshot(t *testing.T) {
-	fixture := newDomainStateHost(t, newDomainStateCore())
+	fixture := serveTestHost(t, openSnapshotHost(t, domainData()))
 	host := httptest.NewServer(fixture.handler)
 	defer host.Close()
 	client, err := NewClient(host.URL, fixture.tokens[ScopeRead])
@@ -21,7 +21,7 @@ func TestClientMirrorOwnsFetchedSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	snapshot, err := client.Snapshot(t.Context(), "s_7")
+	snapshot, err := client.Snapshot(t.Context(), "session00007")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,22 +29,22 @@ func TestClientMirrorOwnsFetchedSnapshot(t *testing.T) {
 		t.Fatal("HTTP snapshot did not identify its event stream epoch")
 	}
 	snapshot.Sessions[0].Goal.Objective = "local edit"
-	snapshot.Messages["s_7"][0].Blocks[0].Text = "changed"
-	if held := client.LocalSnapshot(); held.Sessions[0].Goal.Objective != "keep the goal" || held.Messages["s_7"][0].Blocks[0].Text != "hello" {
+	snapshot.Messages["session00007"][0].Blocks[0].Text = "changed"
+	if held := client.LocalSnapshot(); held.Sessions[0].Goal.Objective != "keep the goal" || held.Messages["session00007"][0].Blocks[0].Text != "hello" {
 		t.Fatal("editing the HTTP result changed the mirror")
 	}
 }
 
 func TestClientMirrorOwnsSnapshotFrames(t *testing.T) {
 	var client Client
-	frame := newDomainStateCore().snapshot
+	frame := domainData()
 	if err := client.adoptFrame(&clientEventStream{}, contracts.Event{Snapshot: &frame}); err != nil {
 		t.Fatal(err)
 	}
 	frame.Sessions[0].Title = "edited"
-	delete(frame.Messages, "s_7")
+	delete(frame.Messages, "session00007")
 	held := client.LocalSnapshot()
-	if held.Sessions[0].Title != "Selected" || len(held.Messages["s_7"]) != 1 {
+	if held.Sessions[0].Title != "Selected" || len(held.Messages["session00007"]) != 1 {
 		t.Fatal("editing a published snapshot event changed the mirror")
 	}
 }
