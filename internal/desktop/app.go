@@ -1665,17 +1665,22 @@ func (a *App) workspaceSeams(frame panelFrame, area worklayout.Rect) []shellSeam
 			continue
 		}
 		seam := shellSeam{Line: line, Crossings: divider.Crossings, Key: string(right)}
-		seam.Begin = func() { a.seamOrigin = float32(a.liveFrame().Rects[right].X) }
 		switch right {
 		case columnChat:
+			seam.Begin = func() { a.seamOrigin = a.liveWidths().Sidebar }
 			seam.Drag = func(delta float32) { a.dragSidebarSeam(delta, a.shellReduced) }
 			seam.Commit = func() { a.commitSeam(paneSidebar) }
 			seam.Reset = func() { a.resetPaneRatio(0) }
 		case columnRight:
+			seam.Begin = func() {
+				widths := a.liveWidths()
+				a.seamOrigin = a.shellWidth - widths.Files - widths.Right
+			}
 			seam.Drag = func(delta float32) { a.dragRightSeam(delta, a.shellReduced) }
 			seam.Commit = func() { a.commitSeam(paneRight) }
 			seam.Reset = func() { a.resetPaneRatio(1) }
 		case columnFiles:
+			seam.Begin = func() { a.seamOrigin = a.shellWidth - a.liveWidths().Files }
 			seam.Drag = func(delta float32) { a.dragFilesSeam(delta, a.shellReduced) }
 			seam.Commit = func() { a.commitSeam(paneFiles) }
 			seam.Reset = func() { a.resetPaneRatio(2) }

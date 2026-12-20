@@ -70,47 +70,50 @@ func TestDesktopLocalPanelDragToClose(t *testing.T) {
 			}
 			const width = 1800
 			files := width - settings.FilesWidth
-			for _, panel := range []struct {
+			type divider struct {
 				name, label, openKey, seamKey string
 				initial, target, direction    float64
-			}{
+			}
+			panels := []divider{
 				{"sidebar", "Session sidebar", "titlebar-sidebar", "seam:chat", settings.SidebarWidth, float64(design.SidebarMin), -1},
 				{"workspace", "Tools workspace", "titlebar-right-pane", "seam:right", files - settings.RightPaneWidth, files - float64(design.RightMin), 1},
 				{"files", "Files explorer", "titlebar-files", "seam:files", files, width - float64(design.FilesMin), 1},
-			} {
-				// During a drag the content keeps its previous size while the divider moves.
-				waitSeam := func(description string, expected float64) {
-					t.Helper()
-					app.await(panel.name+" "+description, func() error {
-						tree, err := app.client.tree()
-						if err != nil {
-							return err
-						}
-						grip, err := tree.findKey(panel.seamKey)
-						if err != nil {
-							return err
-						}
-						if _, present := panelMotionNode(tree, panel.label); !present {
-							return fmt.Errorf("%s missing", panel.label)
-						}
-						center := grip.Bounds.X + grip.Bounds.Width/2
-						if math.Abs(center-expected) > 0.5 || grip.Bounds.Width == 0 {
-							return fmt.Errorf("%s center %g, want %g", panel.seamKey, center, expected)
-						}
-						return nil
-					})
-				}
-				app.waitKey("seam:files")
-				waitSeam("before drag", panel.initial)
+			}
+			waitSeam := func(panel divider, description string, expected float64, pressed bool) {
+				t.Helper()
+				app.await(panel.name+" "+description, func() error {
+					tree, err := app.client.tree()
+					if err != nil {
+						return err
+					}
+					grip, err := tree.findKey(panel.seamKey)
+					if err != nil {
+						return err
+					}
+					if _, present := panelMotionNode(tree, panel.label); !present {
+						return fmt.Errorf("%s missing", panel.label)
+					}
+					center := grip.Bounds.X + grip.Bounds.Width/2
+					if math.Abs(center-expected) > 0.5 || grip.Bounds.Width == 0 {
+						return fmt.Errorf("%s center %g, want %g", panel.seamKey, center, expected)
+					}
+					if pressed && tree.Focus != grip.ID {
+						return fmt.Errorf("%s lost focus while pressed: %q, want %q", panel.seamKey, tree.Focus, grip.ID)
+					}
+					return nil
+				})
+			}
+			for _, panel := range panels {
+				waitSeam(panel, "fully open", panel.initial, false)
+			}
+			for _, panel := range panels {
+				waitSeam(panel, "before drag", panel.initial, false)
 				target, direction := panel.target, panel.direction
-				if err := app.client.call("input", map[string]any{"events": []map[string]any{
-					{"type": "pointerMove", "x": panel.initial, "y": 440},
-					{"type": "pointerDown", "x": panel.initial, "y": 440},
-					{"type": "pointerMove", "x": target, "y": 440},
-				}}, nil); err != nil {
-					t.Fatal(err)
-				}
-				waitSeam("stays open at minimum", target)
+				pointer("pointerMove", panel.initial)
+				pointer("pointerDown", panel.initial)
+				waitSeam(panel, "pressed", panel.initial, true)
+				pointer("pointerMove", target)
+				waitSeam(panel, "stays open at minimum", target, true)
 				pointer("pointerMove", target+direction*12)
 				// Complete the collapse before releasing: the close must
 				// be triggered by the continued drag, not pointerUp.
@@ -135,7 +138,7 @@ func TestDesktopLocalPanelDragToClose(t *testing.T) {
 				pointer("pointerUp", target+direction*13)
 				app.capture(panel.name + "-drag-closed")
 				app.act(panel.openKey, "press", "")
-				waitSeam("reopens at minimum", target)
+				waitSeam(panel, "reopens at minimum", target, false)
 				app.capture(panel.name + "-reopened-at-minimum")
 			}
 		})

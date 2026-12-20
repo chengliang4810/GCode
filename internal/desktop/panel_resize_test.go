@@ -250,6 +250,26 @@ func TestPanelDragWhileNeighborIsOpening(t *testing.T) {
 	}
 }
 
+func TestPanelMinimumWithFractionalNeighborWidths(t *testing.T) {
+	a := testApp(t)
+	holdDesktopJobs(t, a)
+	a.selectSession(a.state.Sessions[0].ID)
+	a.sidebar, a.right, a.files = true, true, true
+	tt := ui.NewTester(a.View, 1800, 880)
+	defer tt.Close()
+	tt.Frame()
+	a.frameColumns = paintPanels(a.shellWidth, [3]float32{256, 132.434, 100.1}, a.fit)
+	a.markShellLayout()
+	tt.Frame()
+	tt.Press(ui.Point{X: 256, Y: 440}, 0)
+	minimum := ui.Point{X: design.SidebarMin, Y: 440}
+	tt.MoveTo(minimum)
+	if !a.sidebar || a.sidebarWidth != design.SidebarMin {
+		t.Fatalf("at the minimum: open=%t width=%g start=%g", a.sidebar, a.sidebarWidth, a.seamOrigin)
+	}
+	tt.Release(minimum)
+}
+
 func TestPanelAnimationResumesAfterPressWithoutMoving(t *testing.T) {
 	a := testApp(t)
 	holdDesktopJobs(t, a)
