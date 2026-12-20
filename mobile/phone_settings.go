@@ -314,11 +314,7 @@ func (a *app) settingsView() {
 					Glyph: icon("bot"), Label: a.t("Model management"), Chevron: true, OnClick: a.openModelManagement,
 				})
 			})
-			if a.keepalive.supported() {
-				// What keeps a settled task reaching the phone while it is in
-				// another app: the standing connection Android only allows
-				// with a notification that cannot be swiped away, and the two
-				// system settings that can end it anyway.
+			if a.keepalive.available {
 				card(k, func() {
 					// TODO(mygo 1.0): cardSwitch no longer takes a context: give the key to the element it makes with .Key
 					cardSwitch(k, "remote-server",
@@ -327,7 +323,7 @@ func (a *app) settingsView() {
 					// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 					cardRow(k, cardRowOptions{
 						Glyph: icon("smartphone"), Label: a.t("Battery optimization"),
-						Value:    a.keepaliveValue(a.t("Unrestricted"), a.t("Optimized")),
+						Value:    a.batteryOptimizationValue(),
 						Chevron:  true,
 						Disabled: a.keepalive.status.IgnoringBatteryOptimizations,
 						OnClick:  a.requestBatteryException,

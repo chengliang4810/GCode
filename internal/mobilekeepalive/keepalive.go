@@ -72,14 +72,9 @@ func Start(ctx context.Context, labels Labels) error {
 	return err
 }
 
-// Update rewrites the standing notification of a running service.
-func Update(ctx context.Context, labels Labels) {
-	_ = plugin().Call(ctx, "update", map[string]string{"title": labels.Title, "body": labels.Body}, nil)
-}
-
 // Stop ends the service and takes its notification away. It is safe to call
 // when nothing runs.
-func Stop(ctx context.Context) { _ = plugin().Call(ctx, "stop", nil, nil) }
+func Stop(ctx context.Context) error { return plugin().Call(ctx, "stop", nil, nil) }
 
 // Read reports what the settings screen shows.
 func Read(ctx context.Context) (Status, error) {

@@ -103,10 +103,6 @@ class GCodeKeepalivePlugin : MyGoPlugin {
         val context = PluginHost.context
         when (method) {
             "start" -> start(context, args, reply)
-            "update" -> {
-                GCodeKeepaliveService.update(context, args.optString("title"), args.optString("body"))
-                reply.success(null)
-            }
             "stop" -> {
                 context.stopService(Intent(context, GCodeKeepaliveService::class.java))
                 GCodeKeepaliveService.running = false

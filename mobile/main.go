@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"gcode/internal/mobilekeepalive"
 	"log"
 	"runtime"
 	"strings"
@@ -106,13 +107,13 @@ func main() {
 			a.notifications.start()
 			a.win.OnClosed(a.notifications.cancel)
 		}
-		if a.keepalive.supported() {
+		if a.keepalive.available {
 			// A window that closes ends the app: a notification promising a
 			// connection that is gone would be a lie person cannot dismiss.
 			a.win.OnClosed(func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
-				a.keepalive.stop(ctx)
+				_ = mobilekeepalive.Stop(ctx)
 			})
 			a.refreshKeepalive()
 		}
