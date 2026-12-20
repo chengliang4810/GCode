@@ -134,12 +134,12 @@ func TestRegradeUsesStoredDeviceRateAndPreservesCaptureIssues(t *testing.T) {
 }
 
 func TestAmStartFailureIsReadFromItsOutput(t *testing.T) {
-	failed := "Starting: Intent { act=android.intent.action.VIEW dat=gcode://framegate pkg=dev.gcode.mobile }\n" +
-		"Error: Activity not started, unable to resolve Intent { act=android.intent.action.VIEW dat=gcode://framegate pkg=dev.gcode.mobile }\n"
+	failed := "Starting: Intent { act=android.intent.action.VIEW dat=gcode-framegate://run pkg=dev.gcode.framegate }\n" +
+		"Error: Activity not started, unable to resolve Intent { act=android.intent.action.VIEW dat=gcode-framegate://run pkg=dev.gcode.framegate }\n"
 	if amStartFailed(failed) == "" {
 		t.Fatal("am start resolves nothing but exits 0; its output must fail the run")
 	}
-	ok := "Starting: Intent { act=android.intent.action.VIEW dat=gcode://framegate pkg=dev.gcode.mobile }\nStatus: ok\nLaunchState: COLD\n"
+	ok := "Starting: Intent { act=android.intent.action.VIEW dat=gcode-framegate://run pkg=dev.gcode.framegate }\nStatus: ok\nLaunchState: COLD\n"
 	if reason := amStartFailed(ok); reason != "" {
 		t.Fatalf("a started activity reported %q", reason)
 	}

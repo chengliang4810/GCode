@@ -1,6 +1,6 @@
 // Command mobile-frame-gate measures one frame-gate scene of the phone client on
 // a device: it checks that the device's numbers may count as evidence at all, then
-// installs the APK, opens the scene through the app's own gcode://framegate link,
+// installs the APK, opens the scene through the app's own gcode-framegate://run link,
 // and grades the display's frame timings from the platform's frame statistics.
 //
 // The Go side of the gate (the client's own work per frame) is printed by the app
@@ -8,7 +8,7 @@
 // passes only when both hold. A desktop, an emulator or a golden image is not
 // evidence for either half (docs/requirements-host-mobile.md §7).
 //
-//	go run ./scripts/mobile-frame-gate -apk build/mobile/android/gcode-0.0.8-arm64.apk
+//	go run ./scripts/mobile-frame-gate -apk build/framegate/android/gcode-framegate-1.0.0.apk
 //	go run ./scripts/mobile-frame-gate -evidence output/frame-gate.json
 package main
 
@@ -68,8 +68,8 @@ type GoSide struct {
 }
 
 func main() {
-	apk := flag.String("apk", "", "APK to install (default: the newest under build/mobile)")
-	pkg := flag.String("package", "dev.gcode.mobile", "Android package name")
+	apk := flag.String("apk", "", "APK to install (default: the newest under build/framegate)")
+	const pkg = "dev.gcode.framegate"
 	serial := flag.String("serial", "", "adb device serial (default: the only connected device)")
 	seconds := flag.Int("seconds", 20, "Seconds to sample SurfaceFlinger after launching the scene")
 	hz := flag.Float64("hz", 0, "The display's refresh rate; 0 reads it from the device")
@@ -92,7 +92,7 @@ func main() {
 	device.RefreshSource = source
 	result := Report{
 		Version:     reportVersion,
-		Package:     *pkg,
+		Package:     pkg,
 		Scene:       "framegate",
 		Seconds:     *seconds,
 		Device:      device,
@@ -112,7 +112,7 @@ func main() {
 	}
 
 	if *apk == "" && !*skipInstall {
-		built, err := newestAPK(filepath.Join("build", "mobile"))
+		built, err := newestAPK(filepath.Join("build", "framegate"))
 		if err != nil {
 			fail("%v", err)
 		}
@@ -123,7 +123,7 @@ func main() {
 			fail("install %s: %v", *apk, err)
 		}
 	}
-	digest, err := installedAPKDigest(device.Serial, *pkg, *apk)
+	digest, err := installedAPKDigest(device.Serial, pkg, *apk)
 	if err != nil {
 		fail("verify installed APK: %v", err)
 	}
@@ -139,22 +139,22 @@ func main() {
 	if !epochTimestamp.MatchString(startedAt) {
 		fail("the device did not return an epoch timestamp with fractional seconds")
 	}
-	baseline, err := surfaceBaseline(device.Serial, *pkg)
+	baseline, err := surfaceBaseline(device.Serial, pkg)
 	if err != nil {
 		fail("read the pre-run SurfaceFlinger state: %v", err)
 	}
 
 	// Waiting for a draw here would delay the first ring sample on cold starts.
-	startOutput, err := run(adb(device.Serial, "shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", "gcode://framegate", *pkg)...)
+	startOutput, err := run(adb(device.Serial, "shell", "am", "start", "-S", "-a", "android.intent.action.VIEW", "-d", "gcode-framegate://run", pkg)...)
 	if err != nil {
 		fail("start the frame gate scene: %v", err)
 	}
 	// `am start` exits 0 even when it resolves nothing, so the output is what says
 	// whether the scene is on screen.
 	if reason := amStartFailed(startOutput); reason != "" {
-		fail("the frame gate scene did not start (%s). Is %s installed with its gcode:// link?", reason, *pkg)
+		fail("the frame gate scene did not start (%s). Is %s installed with its gcode-framegate:// link?", reason, pkg)
 	}
-	capture, frames := collectSurface(device.Serial, *pkg, time.Duration(*seconds)*time.Second, baseline)
+	capture, frames := collectSurface(device.Serial, pkg, time.Duration(*seconds)*time.Second, baseline)
 	logText, err := run(adb(device.Serial, "logcat", "-d", "-T", startedAt, "-s", "mygo:I")...)
 	if err != nil {
 		capture.Issues = append(capture.Issues, "could not read the Go-side Android log for this run")
@@ -372,7 +372,7 @@ func fail(format string, args ...any) {
 }
 
 // newestAPK finds the built APK under root, so the command works right after
-// `go tool mygo build -platform android ./mobile` without a path.
+// `GOFLAGS=-tags=framegate go tool mygo build -platform android/arm64 ./scripts/mobile-frame-gate` without a path.
 func newestAPK(root string) (string, error) {
 	var found []string
 	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
@@ -385,7 +385,7 @@ func newestAPK(root string) (string, error) {
 		return nil
 	})
 	if err != nil || len(found) == 0 {
-		return "", fmt.Errorf("no APK under %s: build one with go tool mygo build -platform android ./mobile", root)
+		return "", fmt.Errorf("no APK under %s: build one with GOFLAGS=-tags=framegate go tool mygo build -platform android/arm64 ./scripts/mobile-frame-gate", root)
 	}
 	sort.Slice(found, func(i, j int) bool {
 		left, _ := os.Stat(found[i])

@@ -6,21 +6,21 @@ import (
 	"testing"
 )
 
-const testLayer = "SurfaceView[dev.gcode.mobile/dev.mygo.MyGoActivity](BLAST)#5"
+const testLayer = "SurfaceView[dev.gcode.framegate/dev.mygo.MyGoActivity](BLAST)#5"
 
 func TestFindSurfaceLayerSelectsNamedAppBLAST(t *testing.T) {
 	layers := strings.Join([]string{
-		"dev.gcode.mobile/dev.mygo.MyGoActivity#3",
-		"SurfaceView[dev.gcode.mobile.visual/dev.mygo.MyGoActivity](BLAST)#99",
-		"SurfaceView[dev.gcode.mobile/dev.mygo.MyGoActivity]#123",
-		"SurfaceView[dev.gcode.mobile/dev.mygo.MyGoActivity](BLAST)#2",
+		"dev.gcode.framegate/dev.mygo.MyGoActivity#3",
+		"SurfaceView[dev.gcode.framegate.visual/dev.mygo.MyGoActivity](BLAST)#99",
+		"SurfaceView[dev.gcode.framegate/dev.mygo.MyGoActivity]#123",
+		"SurfaceView[dev.gcode.framegate/dev.mygo.MyGoActivity](BLAST)#2",
 		testLayer,
 		"Background for " + testLayer,
 	}, "\r\n")
-	if got := findSurfaceLayer(layers, "dev.gcode.mobile"); got != testLayer {
+	if got := findSurfaceLayer(layers, "dev.gcode.framegate"); got != testLayer {
 		t.Fatalf("layer = %q, want %q", got, testLayer)
 	}
-	if got := findSurfaceLayer(layers, "dev.gcode.mobile.other"); got != "" {
+	if got := findSurfaceLayer(layers, "dev.gcode.framegate.other"); got != "" {
 		t.Fatalf("an unrelated package matched %q", got)
 	}
 }

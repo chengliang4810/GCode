@@ -42,7 +42,6 @@ func TestRenderShapes(t *testing.T) {
 		{"sessions", screenSessions},
 		{"transcript", screenTranscript},
 		{"files", screenFiles},
-		{"gate", screenGate},
 	}
 	// The system's two appearances: a face that only works in one of them is a
 	// face that fails on a phone in dark mode half the day.
@@ -163,7 +162,7 @@ func TestRenderShapes(t *testing.T) {
 					File:       file,
 					Controls:   map[string][4]int{},
 				}
-				for _, label := range []string{a.t("Connect"), a.t("Message the host"), a.t("Open the frame gate"), a.t("Conversations")} {
+				for _, label := range []string{a.t("Connect"), a.t("Message the host"), a.t("Conversations")} {
 					if r, ok := tt.Find(label); ok {
 						entry.Controls[label] = [4]int{int(r.X), int(r.Y), int(r.W), int(r.H)}
 					}

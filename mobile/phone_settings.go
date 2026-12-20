@@ -525,16 +525,6 @@ func (a *app) phoneSheetContent(k tokens, section phonePanel) {
 			cardDivider(k)
 			a.phoneUpdateRows(k)
 		})
-		card(k, func() {
-			cardRow(k, cardRowOptions{
-				Glyph: icon("tuning"), Label: a.t("Open the frame gate"), Chevron: true,
-				OnClick: func() {
-					a.phone.panelOpen.Set(false)
-					a.screen = screenGate
-					a.repaint()
-				},
-			})
-		})
 	}
 }
 

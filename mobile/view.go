@@ -12,7 +12,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/i18n"
-	"gcode/internal/mobilegate"
 	"gcode/internal/transcript"
 )
 
@@ -831,69 +830,18 @@ func (state *replyCopyState) write(body string) {
 	})
 }
 
-// milliseconds states a sub-second budget without rounding it to "0s".
-func milliseconds(d time.Duration) string {
-	return fmt.Sprintf("%.1f ms", float64(d)/float64(time.Millisecond))
+func (a *app) windowView() {
+	// MyGo keeps the controls inside the safe area. Its root still paints
+	// behind Android's transparent status and navigation bars.
+	c := ui.Current()
+	c.Root().Style(s.Background(func() s.Color { return phonePalette(c.Theme()).page }))
+	a.view()
 }
 
-func (a *app) paintGate() {
-	k := a.phoneTokens()
-	// The gate is a sub-screen, not a destination: it has no navigation under
-	// it, but it still stands on the page's own gray. A white body under the
-	// gray bar would be the one screen with a seam the reference does not
-	// have (theme.go).
-	// TODO(mygo 1.0): .Background(k.Page) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(k.Page)).Children(func() {
-		phoneBar(k, barOptions{
-			Title: a.t("Frame gate"),
-			Leading: func() {
-				barEntry(k, barEntryOptions{Label: a.t("Back"), OnClick: func() {
-					// The frame gate is entered from Settings; going back
-					// returns there, not to the conversation list.
-					a.screen = screenSettings
-					a.repaint()
-				}})
-			},
-		})
-		ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
-			// TODO(mygo 1.0): .Padding(k.PagePadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Gap(k.Gap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Column().Style(s.Padding(k.PagePadding), s.Gap(k.Gap)).Children(func() {
-				ui.DynamicOn(a.gate.running.Get, func(running bool) {
-					label := a.t("Start a %s run", i18n.Duration(a.language, gateDuration.Milliseconds()))
-					if running {
-						label = a.t("Running…")
-					}
-					actionButton(k, actionOptions{Label: label, Primary: true, Disabled: running, OnClick: a.startGate})
-				})
-				ui.Text(func() string { return a.t("Frames measured: %d", a.gate.samples.Get()) }).Style(s.FontSize(k.Body))
-				ui.Show(func() bool { return !a.gate.running.Get() }, func() {
-					// Percentiles sort the collected samples. Report them after
-					// the run so the diagnostic UI does not add work to each frame.
-					// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(a.t("p50 %s", milliseconds(a.gate.stats.Percentile(0.5)))).Style(s.FontSize(k.Body))
-					// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(a.t("p99 %s", milliseconds(a.gate.stats.Percentile(0.99)))).Style(s.FontSize(k.Body))
-					// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(a.t("Screens built: %d, p99 %s", a.frames.Count(), milliseconds(a.frames.Percentile(0.99)))).Style(s.FontSize(k.Body))
-					if ok, worst := a.gate.stats.Verdict(); a.gate.stats.Count() > 0 {
-						verdict := a.t("Over budget")
-						if ok {
-							verdict = a.t("Within budget")
-						}
-						// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(a.t("%s: p99 %s against %s", verdict, roundMicro(worst), milliseconds(mobilegate.WorkBudget))).Style(s.FontSize(k.Body))
-					}
-				})
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if a.notice != "" {
-					// The notice is already phrased for the reader: describe (failure.go)
-					// translated it where the failure was caught.
-					// TODO(mygo 1.0): .FontSize(k.Caption) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(a.notice).Style(s.FontSize(k.Caption), s.TextColor(k.Muted))
-				}
-			})
-		})
-	})
+// An empty preference follows the system language, including its settings check mark.
+func startupLanguage(chosen, shown string) string {
+	if chosen == "" {
+		chosen = shown
+	}
+	return i18n.Normalize(chosen)
 }

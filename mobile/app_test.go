@@ -33,11 +33,6 @@ func TestSystemBackReturnsThroughMobileScreens(t *testing.T) {
 			},
 			want: screenSessions,
 		},
-		{
-			name:  "frame gate",
-			setup: func(a *app) { a.screen = screenGate },
-			want:  screenSettings,
-		},
 	}
 
 	for _, test := range tests {

@@ -34,7 +34,7 @@ func TestParseConnectLink(t *testing.T) {
 			raw:  "gcode://connect?code=abcd2345",
 		},
 		{
-			name: "the frame gate keeps its own route",
+			name: "ignore unrelated routes",
 			raw:  "gcode://framegate",
 		},
 		{

@@ -1,0 +1,12 @@
+{
+  "name": "GCode Frame Timing",
+  "slug": "gcode-framegate",
+  "identifier": "dev.gcode.framegate",
+  "version": "1.0.0",
+  "main": "../../mobile",
+  "out": "../../build/framegate",
+  "icon": "../../internal/assets/branding/app-icon.png",
+  "urlSchemes": [
+    "gcode-framegate"
+  ]
+}

@@ -3,8 +3,6 @@ package main
 import (
 	"context"
 	"crypto/rand"
-	"fmt"
-	"log"
 	"strings"
 	"sync"
 	"time"
@@ -13,7 +11,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/contracts"
-	"gcode/internal/mobilegate"
 	"gcode/internal/mobileqrscan"
 )
 
@@ -23,15 +20,11 @@ var appPath = func(name mygo.PathName) (string, error) { return mygo.App.Path(na
 
 const userDataPath = mygo.PathUserData
 
-// Screens of the phone client. The first three are the destinations of the
-// bottom navigation; the frame gate is a sub-screen of Settings, which is where
-// its entry lives.
 const (
 	screenSessions = iota
 	screenTranscript
 	screenFiles
 	screenSettings
-	screenGate
 )
 
 // The bottom navigation's destinations, in the order they are drawn.
@@ -111,13 +104,6 @@ type app struct {
 	// once at startup so a test can build a screen without a running app.
 	language string
 
-	// frames records what each screen costs the Go side to build, which is the
-	// half of the frame gate a desktop can measure (framestats.go).
-	frames *mobilegate.Stats
-	gate   *gateRun
-	// pendingGate is set when a cold start opens gcode://framegate before the
-	// window exists.
-	pendingGate bool
 	// pendingConnect is a gcode://connect link that arrived before the window
 	// existed, kept until the connect screen can be filled in.
 	pendingConnect *contracts.ConnectLink
@@ -137,8 +123,6 @@ func newApp() *app {
 		replySourceOpen:   ui.NewSignal(false),
 		chatPanelOpen:     ui.NewSignal(false),
 		chatPanelRevision: ui.NewSignal(uint64(0)),
-		frames:            mobilegate.NewStats("screen"),
-		gate:              newGateRun(),
 		keepalive:         newKeepalive(),
 	}
 }
@@ -220,7 +204,6 @@ func (a *app) syncRoute() {
 }
 
 func (a *app) routeView() {
-	started := time.Now()
 	if a.find.owner != nil && !a.conversationFindOpen() {
 		a.find = conversationFindState{}
 	}
@@ -232,15 +215,7 @@ func (a *app) routeView() {
 			ui.Shortcut(0, ui.KeyEscape, a.closeConversationFind)
 		}
 	})
-	if a.screen == screenGate {
-		// The frame gate is the one screen of its own: it measures what the Go
-		// side costs per frame, so it is entered from Settings and leaves with
-		// its own "Back", without the destinations under it.
-		a.gateView()
-	} else {
-		a.tabView()
-	}
-	a.frames.Observe(time.Since(started))
+	a.tabView()
 }
 
 // systemBackAvailable reports whether the phone has an in-app level to leave.
@@ -252,7 +227,7 @@ func (a *app) systemBackAvailable() bool {
 		return false
 	}
 	switch a.screen {
-	case screenTranscript, screenGate:
+	case screenTranscript:
 		return true
 	case screenSessions:
 		return a.projectID != ""
@@ -274,9 +249,6 @@ func (a *app) handleSystemBack() {
 	switch a.screen {
 	case screenTranscript:
 		a.backFromConversation()
-	case screenGate:
-		a.screen = screenSettings
-		a.repaint()
 	case screenSessions:
 		a.closeProject()
 	case screenFiles:
@@ -399,14 +371,11 @@ func (a *app) back() {
 	}()
 }
 
-// tab is the destination of the bottom navigation the current screen belongs
-// to. A conversation is the first destination's, and the frame gate is a
-// sub-screen of Settings.
 func (a *app) tab() int {
 	switch a.screen {
 	case screenFiles:
 		return tabFiles
-	case screenSettings, screenGate:
+	case screenSettings:
 		return tabSettings
 	}
 	return tabConversations
@@ -589,141 +558,8 @@ func (a *app) send() {
 	}()
 }
 
-// startGate begins one frame-gate run: a fixed workload folded and projected on
-// every frame for gateDuration, graded against mobilegate.WorkBudget. The display's own
-// frame times come from scripts/mobile-frame-gate; this run is the Go side.
-func (a *app) startGate() {
-	a.gate.start()
-	a.repaint()
-}
-
-func (a *app) gateView() {
-	gate := a.gate
-	loop := ui.OnFrame(func(ui.Frame) bool {
-		gate.step()
-		if report := gate.lastReport; report != "" {
-			a.notice = report
-		}
-		return gate.running.Peek()
-	})
-	if !gate.running.Peek() {
-		loop.Stop()
-	}
-	ui.Watch(gate.running.Get, func(running, _ bool) {
-		if running {
-			loop.Start()
-		} else {
-			loop.Stop()
-		}
-	})
-	a.paintGate()
-}
-
 // deviceName is what the host shows in its device list.
 func deviceName() string { return "GCode on " + productName() }
-
-// gateRun is one measured run of the client's own frame work.
-type gateRun struct {
-	stats      *mobilegate.Stats
-	mirror     *mirror
-	frames     int
-	started    time.Time
-	running    *ui.Signal[bool]
-	samples    *ui.Signal[int]
-	lastReport string
-}
-
-// gateDuration is how long one run lasts: long enough for a few hundred frames
-// on a 60 Hz display, short enough to sit through.
-const gateDuration = 15 * time.Second
-
-// gateMessages is the conversation the run projects on every frame: a long
-// enough history that the projection is the work it is on a real one.
-const gateMessages = 200
-
-func newGateRun() *gateRun {
-	return &gateRun{stats: mobilegate.NewStats("gate"), running: ui.NewSignal(false), samples: ui.NewSignal(0)}
-}
-
-func (g *gateRun) start() {
-	g.stats.Reset()
-	g.frames = 0
-	g.mirror = syntheticMirror(gateMessages)
-	g.started = time.Now()
-	g.lastReport = ""
-	g.samples.Set(0)
-	g.running.Set(true)
-}
-
-// step folds and projects one frame of the workload and records what it cost.
-func (g *gateRun) step() {
-	if !g.running.Peek() {
-		return
-	}
-	started := time.Now()
-	// One streamed delta per frame and one whole-message replacement now and
-	// then: the two shapes a host sends while a reply is being written.
-	g.apply(contracts.Event{Kind: contracts.EventMessageDelta, SessionID: "gate", MessageID: "gate-1", BlockKind: "text", Text: " x"})
-	if g.frames%30 == 0 {
-		replace := g.mirror.state.Messages["gate"][0]
-		g.apply(contracts.Event{Kind: contracts.EventMessageChanged, SessionID: "gate", Message: &replace})
-	}
-	sessionRows(g.mirror.state)
-	transcriptRows(g.mirror.state.Messages["gate"], false)
-	g.frames++
-	g.stats.Observe(time.Since(started))
-	g.samples.Set(g.stats.Count())
-	if time.Since(g.started) < gateDuration {
-		return
-	}
-	ok, worst := g.stats.Verdict()
-	verdict := "fail"
-	if ok {
-		verdict = "pass"
-	}
-	g.lastReport = fmt.Sprintf("%s, %d frames, p99 %s, budget %s", verdict, g.stats.Count(), roundMicro(worst), roundMicro(mobilegate.WorkBudget))
-	g.running.Set(false)
-	log.Printf("frame gate: frames=%d p50=%s p99=%s budget=%s verdict=%s",
-		g.stats.Count(), roundMicro(g.stats.Percentile(0.5)), roundMicro(worst), roundMicro(mobilegate.WorkBudget), verdict)
-}
-
-func (g *gateRun) apply(event contracts.Event) {
-	if _, err := g.mirror.apply(event); err != nil {
-		log.Printf("frame gate: %v", err)
-	}
-}
-
-func roundMicro(d time.Duration) time.Duration { return d.Round(time.Microsecond) }
-
-// syntheticMirror builds the conversation the gate measures, shaped like a real
-// one: a long history of short replies.
-func syntheticMirror(count int) *mirror {
-	state := contracts.Snapshot{Sessions: []contracts.Session{{
-		ID: "gate", Title: "Frame gate", ModelID: "gate-model", UpdatedAt: time.Now(),
-	}}}
-	messages := make([]contracts.Message, 0, count)
-	for i := range count {
-		role := "user"
-		if i%2 == 1 {
-			role = "assistant"
-		}
-		messages = append(messages, contracts.Message{
-			ID:        fmt.Sprintf("gate-%d", i),
-			SessionID: "gate",
-			Role:      role,
-			CreatedAt: time.Now(),
-			Blocks: []contracts.Block{{
-				ID:   fmt.Sprintf("gate-%d-text", i),
-				Kind: "text",
-				Text: "A reply of the length a phone shows while a turn streams.",
-			}},
-		})
-	}
-	state.Messages = map[string][]contracts.Message{"gate": messages}
-	m := newMirror()
-	m.state = state
-	return m
-}
 
 func productName() string {
 	if name := mygo.App.Name(); name != "" {

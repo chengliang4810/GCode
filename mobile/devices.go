@@ -393,7 +393,7 @@ func (a *app) startDevices() {
 			if a.busy || a.link.connected() {
 				return
 			}
-			if _, ok := saved.get(saved.Selected); ok && a.screen != screenGate {
+			if _, ok := saved.get(saved.Selected); ok {
 				a.busy = true
 				a.startSelectedDevice()
 			} else if a.screen == screenSettings {

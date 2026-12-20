@@ -571,26 +571,6 @@ func TestTheTopBarTitleIsCentered(t *testing.T) {
 	}
 }
 
-// The frame gate is a sub-screen without the navigation, and it stands on the
-// page's gray like every other screen: a white body under the gray bar is the one
-// seam the reference does not have.
-func TestTheFrameGateStandsOnThePage(t *testing.T) {
-	a := newApp()
-	a.language = i18n.English
-	a.screen = screenGate
-	tt := ui.NewTester(func() { a.view() }, 360, 800)
-	tt.Frame()
-	k := phoneTokens(ui.LightTheme())
-	for _, p := range [][2]float32{{4, 200}, {356, 600}, {180, 780}} {
-		if got := pixel(tt, p[0], p[1]); got != k.Page {
-			t.Errorf("the gate at (%g,%g) is %v, want the page's %v", p[0], p[1], got, k.Page)
-		}
-	}
-	if !tt.HasText(a.t("Frame gate")) {
-		t.Fatalf("the gate screen lost its title: %v", tt.Texts())
-	}
-}
-
 // GCODE_PAGES_DIR=output/pages go test ./mobile -run TestRenderPages -count=1
 func TestRenderPages(t *testing.T) {
 	dir := os.Getenv("GCODE_PAGES_DIR")

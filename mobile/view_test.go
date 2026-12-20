@@ -72,7 +72,7 @@ func TestProjectSessionsCanClearSearchWithNoMatches(t *testing.T) {
 	}
 }
 
-func TestSettingsScreenOffersPairingAndTheFrameGate(t *testing.T) {
+func TestSettingsScreenOffersPairingAndVersion(t *testing.T) {
 	a := newApp()
 	a.screen = screenSettings
 	tt := build(t, a)
@@ -89,24 +89,8 @@ func TestSettingsScreenOffersPairingAndTheFrameGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.Click(a.t("Open the frame gate")); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.screen != screenGate {
-		t.Fatalf("screen = %d, want the frame gate", a.screen)
-	}
-	if !tt.HasText(a.t("Frames measured: %d", 0)) {
-		t.Fatalf("the frame gate does not show a run: %v", tt.Texts())
-	}
-	// The gate is entered from Settings and returns there: the destinations are
-	// under the settings tab, and the gate is not one of them.
-	if err := tt.Click(a.t("Back")); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.screen != screenSettings {
-		t.Fatalf("leaving the frame gate landed on screen %d, want Settings", a.screen)
+	if !tt.HasText(a.t("Check for updates…")) || tt.HasText("Open the frame gate") || tt.HasText("打开帧率检测") {
+		t.Fatalf("unexpected About panel: %v", tt.Texts())
 	}
 }
 
@@ -169,19 +153,6 @@ func TestEmptyConversationStillReachesTheComposer(t *testing.T) {
 	tt := build(t, a)
 	if !tt.HasText(a.t("This conversation has no messages yet.")) {
 		t.Fatalf("the empty state is missing: %v", tt.Texts())
-	}
-}
-
-func TestGateRunFailsWithoutAHost(t *testing.T) {
-	a := newApp()
-	a.screen = screenGate
-	build(t, a)
-	if ok, _ := a.gate.stats.Verdict(); ok {
-		t.Fatal("a gate that never ran must not report a pass")
-	}
-	a.startGate()
-	if !a.gate.running.Peek() || a.gate.stats.Count() != 0 {
-		t.Fatalf("run did not start: running=%v samples=%d", a.gate.running.Peek(), a.gate.stats.Count())
 	}
 }
 

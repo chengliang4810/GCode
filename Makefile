@@ -22,8 +22,10 @@ check-server-deps:
 e2e:
 	go run ./scripts/desktop-e2e
 mobile:
-	go build ./mobile
+	go build -o .mygo/run/mobile ./mobile
 mobile-apk:
 	go tool mygo build -platform android/arm64 ./mobile
+mobile-gate: export GOFLAGS := -tags=framegate
 mobile-gate:
+	go tool mygo build -platform android/arm64 ./scripts/mobile-frame-gate
 	go run ./scripts/mobile-frame-gate
