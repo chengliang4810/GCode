@@ -12,10 +12,10 @@ description: 审查 GCode 原生桌面与移动客户端的设计系统实现，
 按改动范围渐进读取，避免把历史验收记录当作当前证据：
 
 - 必读仓库根目录 `AGENTS.md` 和 [`docs/ui-controls.md`](../../../docs/ui-controls.md)。
-- 按需读取 [`docs/design-system.md`](../../../docs/design-system.md) 和 [组件及 token 清单](../../../docs/design-system-inventory.md)，并以当前源码核实快照。
+- 按需读取 [`docs/design-system.md`](../../../docs/design-system.md) 和 [组件及 token 清单](../../../docs/design-system-inventory.md)，以当前源码为准。
 - 涉及 MyGo 控件生命周期、测试或桌面 UI 时，读 [`mygo-maintenance`](../mygo-maintenance/SKILL.md) 及其 [GCode UI 规则](../mygo-maintenance/references/gcode-ui.md)。
 - 涉及字号、行高或缩放时，读 [`docs/typography.md`](../../../docs/typography.md)。
-- 涉及移动端时，读 [`docs/mobile-client.md`](../../../docs/mobile-client.md) 第 8 节；移动端有自己的 token 和控件实现，不套用桌面数值。
+- 涉及移动端时，读 [`docs/mobile-client.md`](../../../docs/mobile-client.md)。移动端有自己的 token 和控件实现，不套用桌面数值。
 - 涉及真实窗口交互时，读 [`docs/desktop-testing.md`](../../../docs/desktop-testing.md)。
 
 先查看 `git diff` 和工作树状态，再根据实际文件定位当前源头。不要因为某个历史截图、fixture 字符串或旧验收记录出现了某种规格，就把它当作当前实现要求。
@@ -73,7 +73,7 @@ description: 审查 GCode 原生桌面与移动客户端的设计系统实现，
 - Go/MyGo 静态检查：按改动范围运行 `go vet ./...` 和 `go tool mygo vet .`。
 - 真实桌面交互或窗口布局有变化时，按 `docs/desktop-testing.md` 用独占 profile 运行 `go run ./scripts/desktop-e2e`（或 `make e2e`）。
 
-把证据分成 `ui.Tester`、确定性 mock/本机核心、真实原生窗口、远程宿主和真实供应商；截图、编译或无障碍树各自只能证明其实际覆盖的层。没有运行某个平台、主题、字号或真实服务时，明确写为未验证。
+把证据分成 `ui.Tester`、本机核心、真实原生窗口、远程宿主和真实供应商；截图、编译或无障碍树各自只能证明其实际覆盖的层。没有运行某个平台、主题、字号或真实服务时，明确写为未验证。
 
 ## 输出格式
 
