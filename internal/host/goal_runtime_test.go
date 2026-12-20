@@ -11,7 +11,6 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
-	"gcode/internal/storage"
 )
 
 func TestGoalToolLifecycleAcrossProtocols(t *testing.T) {
@@ -102,22 +101,18 @@ func TestGoalBudgetEditRestartAndResume(t *testing.T) {
 		t.Fatal("resumed with depleted budget")
 	}
 	edit := contracts.UpdateGoal{Action: contracts.GoalEdit, SessionID: sid, ID: g.ID, GoalEdit: &contracts.GoalEditInput{Objective: "Check local config", ExpectedRevision: g.Revision, TokenBudget: new(int64(400))}}
-	home := filepath.Dir(filepath.Dir(core.storage.ConfigDirectory()))
+	home := filepath.Dir(core.storage.ConfigDirectory())
 	if err := core.Close(); err != nil {
 		t.Fatal(err)
 	}
-	store, err := storage.Open(storage.Options{Home: home})
-	if err != nil {
-		t.Fatal(err)
-	}
-	reopened, err := Open(Options{Storage: store})
-	if err != nil {
-		t.Fatal(err)
-	}
+	reopened := openStoredCore(t, home)
 	defer reopened.Close()
-	state, err = reopened.Snapshot(t.Context(), sid)
-	if err != nil || state.Sessions[0].Goal.Status != contracts.GoalBudgetLimited || calls.Load() != 3 {
-		t.Fatalf("reopen %v, goal=%+v", err, state.Sessions[0].Goal)
+	state, err := reopened.Snapshot(t.Context(), sid)
+	if err != nil || len(state.Sessions) != 1 || state.Sessions[0].ID != sid {
+		t.Fatalf("reopen session %q: %v, got %d sessions", sid, err, len(state.Sessions))
+	}
+	if g := state.Sessions[0].Goal; g == nil || g.Status != contracts.GoalBudgetLimited || calls.Load() != 3 {
+		t.Fatalf("reopened goal=%+v, calls=%d", g, calls.Load())
 	}
 	if err := edit.Apply(t.Context(), reopened); err != nil {
 		t.Fatal(err)

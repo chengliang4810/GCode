@@ -287,12 +287,15 @@ func TestAcceptedRequestRemainsIdempotentAfterBodyEvictionAndRestart(t *testing.
 	if calls.Load() != 1 || len(core.state.Sessions) != 1 {
 		t.Fatal("retrying an accepted request after body eviction repeated execution")
 	}
-	home := filepath.Dir(filepath.Dir(core.storage.ConfigDirectory()))
+	home := filepath.Dir(core.storage.ConfigDirectory())
 	if err := core.Close(); err != nil {
 		t.Fatal(err)
 	}
 	reopened := openStorageTestCore(t, home)
 	defer reopened.Close()
+	if len(reopened.state.Sessions) != 1 || reopened.state.Sessions[0].ID != state.Sessions[0].ID {
+		t.Fatal("restart did not load the original session")
+	}
 	if len(reopened.journal.Transcripts) != 0 {
 		t.Fatal("restart eagerly loaded body to reconstruct request identity")
 	}
