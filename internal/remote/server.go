@@ -260,7 +260,6 @@ func (s Server) pairingHandlers(mux *http.ServeMux) {
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, Pairing{Device: device, Token: token, HostID: s.Meta.ID, HostName: s.Meta.Name})
-
 	})
 	mux.HandleFunc("POST /v1/pair/code", func(w http.ResponseWriter, r *http.Request) {
 		code, expires, err := s.Devices.IssueCode()

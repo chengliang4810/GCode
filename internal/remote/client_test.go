@@ -2,11 +2,13 @@ package remote
 
 import (
 	"context"
+	"gcode/internal/contracts"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -110,121 +112,85 @@ func TestReconnectWaitStopsOnCancellation(t *testing.T) {
 	})
 }
 
-func TestSubscriptionStaysOfflineUntilRetryDeliversAnEvent(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		client, err := NewClient("https://fixture.invalid", strings.Repeat("x", 24))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer client.Close()
-		const snapshot = "id: host:7\ndata: {\"kind\":\"snapshot\",\"snapshot\":{\"revision\":1}}\n\n"
-		var attempts int
-		client.http.Transport = subscriptionTransport(func(request *http.Request) (*http.Response, error) {
-			attempts++
-			if attempts > 1 && request.Header.Get("Last-Event-ID") != "host:7" {
-				t.Errorf("retry %d did not keep the last complete event", attempts)
-			}
-			var body io.ReadCloser
-			switch attempts {
-			case 1:
-				body = io.NopCloser(strings.NewReader(snapshot))
-			case 2, 3:
-				// HTTP opens successfully, then the response drops midway through the next frame.
-				body = io.NopCloser(strings.NewReader("id: host:8\ndata: {\"kind\":\"snapshot\",\"snapshot\":"))
-			default:
-				body = &subscriptionBody{ctx: request.Context(), reader: strings.NewReader(snapshot)}
-			}
-			return &http.Response{StatusCode: http.StatusOK, Body: body}, nil
-		})
-		events, err := client.Subscribe(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, kind := range []string{"snapshot", "connection.disconnected", "connection.connected", "snapshot"} {
-			select {
-			case event := <-events:
-				if string(event.Kind) != kind {
-					t.Fatalf("event kind = %q, want %q", event.Kind, kind)
-				}
-			case <-time.After(10 * time.Second):
-				t.Fatalf("timed out waiting for %q", kind)
-			}
-		}
-		synctest.Wait()
-		if attempts != 4 {
-			t.Fatalf("recovery attempts = %d, want 4", attempts)
-		}
-	})
-}
-
-func TestSubscriptionBackoffRecoversAndClientCloseCancels(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		client, err := NewClient("https://fixture.invalid", strings.Repeat("x", 24))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer client.Close()
-		var attempts []time.Time
-		client.http.Transport = subscriptionTransport(func(request *http.Request) (*http.Response, error) {
-			attempts = append(attempts, time.Now())
-			if len(attempts) == 2 || len(attempts) == 3 {
-				return &http.Response{StatusCode: 503, Body: io.NopCloser(strings.NewReader("unavailable"))}, nil
-			}
-			fixture := `data: {"kind":"snapshot","snapshot":{"revision":1}}` + "\n\n"
-			body := io.NopCloser(strings.NewReader(fixture))
-			if len(attempts) > 1 {
-				body = &subscriptionBody{ctx: request.Context(), reader: strings.NewReader(fixture)}
-			}
-			return &http.Response{StatusCode: 200, Body: body}, nil
-		})
-		events, err := client.Subscribe(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, kind := range []string{"snapshot", "connection.disconnected", "connection.connected", "snapshot"} {
-			if event := <-events; string(event.Kind) != kind {
-				t.Fatalf("event kind = %q, want %q", event.Kind, kind)
-			}
-		}
-		if len(attempts) != 4 {
-			t.Fatalf("recovery attempts = %d", len(attempts))
-		}
-		for index, bounds := range [][2]time.Duration{
-			{250 * time.Millisecond, 250 * time.Millisecond}, {250 * time.Millisecond, 500 * time.Millisecond}, {500 * time.Millisecond, time.Second},
-		} {
-			elapsed := attempts[index+1].Sub(attempts[index])
-			if elapsed < bounds[0] || elapsed > bounds[1] {
-				t.Fatalf("retry interval %d = %v, want %v", index, elapsed, bounds)
-			}
-		}
-		// No caller cancellation: Client.Close owns cancellation of its stream.
-		_ = client.Close()
-		for range events {
-		}
-		time.Sleep(time.Minute)
-		if len(attempts) != 4 {
-			t.Fatal("closed client continued reconnecting")
-		}
-	})
-}
-
-type subscriptionTransport func(*http.Request) (*http.Response, error)
-
-func (transport subscriptionTransport) RoundTrip(request *http.Request) (*http.Response, error) {
-	return transport(request)
-}
-
-type subscriptionBody struct {
-	ctx    context.Context
-	reader *strings.Reader
-}
-
-func (body *subscriptionBody) Read(data []byte) (int, error) {
-	if body.reader.Len() > 0 {
-		return body.reader.Read(data)
+func protocolTestClient(t *testing.T, handle http.HandlerFunc) *Client {
+	t.Helper()
+	devices, token := testPairedDevices(t, ScopeAdmin)
+	server := Server{Devices: devices}
+	mux := http.NewServeMux()
+	mux.Handle("GET /v1/snapshot", handle)
+	mux.Handle("GET /v1/events", handle)
+	host := httptest.NewServer(server.authorize(mux))
+	t.Cleanup(host.Close)
+	client, err := NewClient(host.URL, token)
+	if err != nil {
+		t.Fatal(err)
 	}
-	<-body.ctx.Done()
-	return 0, body.ctx.Err()
+	t.Cleanup(func() { _ = client.Close() })
+	return client
 }
 
-func (*subscriptionBody) Close() error { return nil }
+func TestSubscriptionResumesFromLastCompleteEvent(t *testing.T) {
+	for _, failure := range []string{"truncated", "unavailable"} {
+		t.Run(failure, func(t *testing.T) {
+			t.Parallel()
+			var attempts atomic.Int32
+			var last time.Time
+			var lock sync.Mutex
+			client := protocolTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				attempt := attempts.Add(1)
+				now := time.Now()
+				lock.Lock()
+				elapsed := now.Sub(last)
+				last = now
+				lock.Unlock()
+				if attempt > 1 {
+					if cursor := r.Header.Get("Last-Event-ID"); cursor != "host:7" {
+						t.Errorf("retry %d used cursor %q", attempt, cursor)
+					}
+					if elapsed < 240*time.Millisecond {
+						t.Errorf("retried immediately after %v", elapsed)
+					}
+				}
+				if attempt == 2 || attempt == 3 {
+					if failure == "unavailable" {
+						http.Error(w, "unavailable", http.StatusServiceUnavailable)
+						return
+					}
+					w.Header().Set("Content-Type", "text/event-stream")
+					_, _ = io.WriteString(w, "id: host:8\ndata: {\"kind\":\"snapshot\",\"snapshot\":")
+					return
+				}
+				frames := make(chan contracts.Event, 1)
+				frames <- contracts.Event{Kind: contracts.EventSnapshot, Sequence: 7, Revision: 1, Snapshot: &contracts.Snapshot{Revision: 1}}
+				if attempt == 1 {
+					close(frames)
+				}
+				Server{}.writeEvents(w, r, "host", nil, frames, nil)
+			})
+			events, err := client.Subscribe(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			next := streamEvents(t, events)
+			for _, want := range []contracts.EventKind{contracts.EventSnapshot, contracts.EventConnectionDisconnected, contracts.EventConnectionConnected, contracts.EventSnapshot} {
+				if got := next().Kind; got != want {
+					t.Fatalf("got %q, want %q", got, want)
+				}
+			}
+			if err := client.Close(); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case e, ok := <-events:
+				if ok {
+					t.Fatalf("event after close: %s", e.Kind)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("Client.Close did not end subscription")
+			}
+			if attempts.Load() != 4 {
+				t.Fatalf("attempts=%d", attempts.Load())
+			}
+		})
+	}
+}

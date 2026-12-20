@@ -2,7 +2,6 @@ package remote
 
 import (
 	"bufio"
-	"bytes"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -307,47 +306,30 @@ func TestEventGzipSkippedWithoutAcceptEncoding(t *testing.T) {
 	}
 }
 
-// 显式声明了 Accept-Encoding 的调用方要自己解压：Transport 不再代劳，
-// 客户端必须把压缩流还原成帧，否则一个字节也解析不出来。
-func TestEventGzipClientInflatesExplicitlyEncodedStream(t *testing.T) {
+func TestEventGzipClientReadsNegotiatedStream(t *testing.T) {
 	t.Parallel()
-	client, err := NewClient("https://fixture.invalid", strings.Repeat("x", 24))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer client.Close()
-	var compressed bytes.Buffer
-	writer := gzip.NewWriter(&compressed)
-	if _, err := io.WriteString(writer, "id: host:1\ndata: {\"kind\":\"snapshot\",\"revision\":1,\"snapshot\":{\"revision\":1}}\n\n"); err != nil {
-		t.Fatal(err)
-	}
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
-	client.http.Transport = subscriptionTransport(func(*http.Request) (*http.Response, error) {
-		return &http.Response{StatusCode: http.StatusOK,
-			Header: http.Header{"Content-Encoding": {"gzip"}},
-			Body:   io.NopCloser(bytes.NewReader(compressed.Bytes()))}, nil
-	})
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	events, err := client.Subscribe(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case event := <-events:
-		if event.Snapshot == nil || event.Snapshot.Revision != 1 {
-			t.Fatalf("frame from a compressed stream = %+v", event)
+	frames := make(chan contracts.Event, 2)
+	frames <- contracts.Event{Kind: contracts.EventSnapshot, Sequence: 1, Revision: 1, Snapshot: &contracts.Snapshot{Revision: 1, Sessions: []contracts.Session{{ID: "s1", Title: "First"}}}}
+	frames <- sessionFrame(t, 2, 2, "Second")
+	client := protocolTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if !acceptsGzip(r.Header.Get("Accept-Encoding")) {
+			t.Error("client did not request compressed events")
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the client did not inflate an explicitly requested gzip stream")
+		Server{}.writeEvents(w, r, "host", nil, frames, nil)
+	})
+	events, err := client.Subscribe(t.Context())
+	if err != nil {
+		t.Fatal(err)
 	}
-	cancel()
-	for range events {
+	next := streamEvents(t, events)
+	if event := next(); event.Snapshot == nil || event.Snapshot.Revision != 1 || len(event.Snapshot.Sessions) != 1 || event.Snapshot.Sessions[0].Title != "First" {
+		t.Fatalf("first event = %+v", event)
 	}
-	if state := client.LocalSnapshot(); state.Revision != 1 {
-		t.Fatalf("mirror revision = %d, want the decoded snapshot's 1", state.Revision)
+	if event := next(); event.Update == nil || event.Revision != 2 {
+		t.Fatalf("second event = %+v", event)
+	}
+	if state := client.LocalSnapshot(); state.Revision != 2 || len(state.Sessions) != 1 || state.Sessions[0].Title != "Second" {
+		t.Fatal("compressed updates did not reach the local snapshot")
 	}
 }
 

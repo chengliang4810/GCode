@@ -5,7 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
+	"sync"
 	"testing"
 
 	"gcode/internal/contracts"
@@ -49,29 +49,58 @@ func TestClientMirrorOwnsSnapshotFrames(t *testing.T) {
 	}
 }
 
-func TestClientMirrorRejectsOldListenerAfterSameRevisionRestart(t *testing.T) {
-	client, err := NewClient("https://fixture.invalid", strings.Repeat("x", 24))
-	if err != nil {
-		t.Fatal(err)
+func gatedSnapshot(t *testing.T, epoch string, snapshot contracts.Snapshot) (*Client, func(func()) (contracts.Snapshot, error)) {
+	t.Helper()
+	started := make(chan struct{})
+	ready := make(chan struct{})
+	client := protocolTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ready:
+		}
+		w.Header().Set(streamEpochHeader, epoch)
+		writeJSON(w, snapshot)
+	})
+	return client, func(update func()) (contracts.Snapshot, error) {
+		t.Helper()
+		result := make(chan error, 1)
+		var reply contracts.Snapshot
+		go func() {
+			var err error
+			reply, err = client.Snapshot(t.Context())
+			result <- err
+		}()
+		release := sync.OnceFunc(func() { close(ready) })
+		defer release()
+		select {
+		case err := <-result:
+			return reply, err
+		case <-started:
+		}
+		update()
+		release()
+		err := <-result
+		return reply, err
 	}
-	defer client.Close()
+}
+
+func TestClientMirrorRejectsOldListenerAfterSameRevisionRestart(t *testing.T) {
 	old := &clientEventStream{epoch: "old"}
 	before := contracts.Snapshot{Revision: 4, Files: []contracts.File{{ID: "old-file"}}}
+	client, fetch := gatedSnapshot(t, "old", before)
 	if err := client.adoptFrame(old, contracts.Event{Snapshot: &before}); err != nil {
 		t.Fatal(err)
 	}
-	client.http.Transport = subscriptionTransport(func(*http.Request) (*http.Response, error) {
+	_, err := fetch(func() {
 		stream := &clientEventStream{start: "old", epoch: "new"}
 		next := contracts.Snapshot{Revision: 4, Sessions: []contracts.Session{{ID: "new-session"}}}
 		if err := client.adoptFrame(stream, contracts.Event{Snapshot: &next, FilesUnchanged: true}); err != nil {
 			t.Fatal(err)
 		}
-		reply := httptest.NewRecorder()
-		reply.Header().Set(streamEpochHeader, "old")
-		writeJSON(reply, before)
-		return reply.Result(), nil
 	})
-	if _, err := client.Snapshot(t.Context()); !errors.Is(err, errSupersededHost) {
+	if !errors.Is(err, errSupersededHost) {
 		t.Fatalf("exposed prior host response: %v", err)
 	}
 	before.Revision++
@@ -97,25 +126,17 @@ func TestClientMirrorHandlesInFlightSnapshot(t *testing.T) {
 		{"host reset during read", 1, 5, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			client, err := NewClient("https://fixture.invalid", strings.Repeat("x", 24))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer client.Close()
+			client, fetch := gatedSnapshot(t, "", contracts.Snapshot{Revision: tc.reply})
 			if err := client.adoptFrame(&clientEventStream{}, contracts.Event{Snapshot: &contracts.Snapshot{Revision: 4}}); err != nil {
 				t.Fatal(err)
 			}
-			client.http.Transport = subscriptionTransport(func(*http.Request) (*http.Response, error) {
+			reply, err := fetch(func() {
 				if tc.stream != 0 {
 					if err := client.adoptFrame(&clientEventStream{}, contracts.Event{Snapshot: &contracts.Snapshot{Revision: tc.stream}}); err != nil {
-						return nil, err
+						t.Fatal(err)
 					}
 				}
-				recorder := httptest.NewRecorder()
-				writeJSON(recorder, contracts.Snapshot{Revision: tc.reply})
-				return recorder.Result(), nil
 			})
-			reply, err := client.Snapshot(t.Context())
 			if err != nil || reply.Revision != tc.reply {
 				t.Fatalf("fetched revision = %d, err = %v", reply.Revision, err)
 			}

@@ -3,7 +3,6 @@ package remote
 import (
 	"bufio"
 	"bytes"
-	"compress/gzip"
 	"context"
 	crand "crypto/rand"
 	"encoding/json"
@@ -740,12 +739,7 @@ func (c *Client) openEventStream(ctx context.Context, path, cursor string, idle 
 		cancel()
 		return nil, err
 	}
-	response.Body = eventReadBody{ReadCloser: response.Body, cancel: cancel, idle: idle}
-	body, err := streamBody(response)
-	if err != nil {
-		_ = response.Body.Close()
-		return nil, err
-	}
+	body := eventReadBody{ReadCloser: response.Body, cancel: cancel, idle: idle}
 	return &clientEventStream{ReadCloser: body, start: start, epoch: response.Header.Get(streamEpochHeader)}, nil
 }
 
@@ -765,37 +759,6 @@ func (b eventReadBody) Read(p []byte) (int, error) {
 func (b eventReadBody) Close() error {
 	b.cancel()
 	return b.ReadCloser.Close()
-}
-
-// streamBody unwraps the transport's view of the event stream. Go's transport
-// adds Accept-Encoding: gzip to a request that states no encoding and inflates
-// the answer itself, which it reports through Uncompressed. When a caller set
-// the header explicitly the transport leaves the bytes compressed, so this
-// reader inflates them and owns closing the connection body with it.
-func streamBody(response *http.Response) (io.ReadCloser, error) {
-	if response.Uncompressed || !strings.EqualFold(response.Header.Get("Content-Encoding"), "gzip") {
-		return response.Body, nil
-	}
-	reader, err := gzip.NewReader(response.Body)
-	if err != nil {
-		return nil, fmt.Errorf("event stream inflate: %w", err)
-	}
-	return inflatedBody{Reader: reader, body: response.Body}, nil
-}
-
-// inflatedBody is one compressed event stream. Closing it closes both the
-// inflater and the connection the bytes arrived on.
-type inflatedBody struct {
-	*gzip.Reader
-	body io.ReadCloser
-}
-
-func (b inflatedBody) Close() error {
-	if err := b.Reader.Close(); err != nil {
-		_ = b.body.Close()
-		return err
-	}
-	return b.body.Close()
 }
 
 type reconnectBackoff struct {
