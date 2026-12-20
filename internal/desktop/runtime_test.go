@@ -3,10 +3,8 @@ package desktop
 import (
 	"context"
 	"fmt"
-	"gcode/internal/assets"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -14,23 +12,19 @@ import (
 	"time"
 
 	"gcode/internal/appconfig"
+	"gcode/internal/assets"
 	"gcode/internal/contracts"
 	"gcode/internal/host"
 	"gcode/internal/i18n"
 	"gcode/internal/model"
 	"gcode/internal/storage"
+	"gcode/internal/testenv"
+
 	"github.com/egoist/mygo/ui"
 )
 
 func TestLiveChatAfterDesktopRestart(t *testing.T) {
-	baseURL := os.Getenv("GCODE_LIVE_BASE_URL")
-	if baseURL == "" {
-		t.Skip("set GCODE_LIVE_BASE_URL, GCODE_LIVE_API_KEY and GCODE_LIVE_MODEL to run")
-	}
-	key, modelID := os.Getenv("GCODE_LIVE_API_KEY"), os.Getenv("GCODE_LIVE_MODEL")
-	if key == "" || modelID == "" {
-		t.Fatal("live API key and model ID are required")
-	}
+	baseURL, key, modelID := testenv.LiveModel(t)
 	if err := assets.RegisterFonts(); err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +58,7 @@ func TestLiveChatAfterDesktopRestart(t *testing.T) {
 			if err = tt.Click(app.t("Message")); err != nil {
 				t.Fatal(err)
 			}
-			tt.Type("这是重启后对话验证。不要调用工具，只回复 GCODE_CHAT_RESTART_OK")
+			tt.Type("Reply with exactly GCODE_CHAT_RESTART_OK as plain text. Do not use any tools.")
 			tt.Key(0, ui.KeyEnter)
 			snapshot, err := core.Snapshot(ctx)
 			if err != nil || len(snapshot.Runs) != attempt {
@@ -87,6 +81,7 @@ func TestLiveChatAfterDesktopRestart(t *testing.T) {
 			if current.Status != "completed" {
 				t.Fatalf("live chat failed: %s: %s", current.Status, current.Error)
 			}
+			snapshot = desktopSnapshot(t, core, current.SessionID)
 			app.apply(snapshot)
 			tt.Frame()
 			var reply strings.Builder
