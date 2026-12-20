@@ -10,6 +10,8 @@ GCode 的 Windows/macOS 桌面和 Linux 无桌面服务可提供远程访问。�
 
 ## 1. 部署中继
 
+[systemd 单元](../deploy/systemd/gcode-relay.service) 使用 `gcode` 服务账户，默认从 `/opt/gcode/relay/tls/` 读取 `fullchain.pem` 和 `privkey.pem`，监听 27656。把证书路径改为服务账户可读的实际位置。换证后重启中继。中继不需要宿主的配置目录、管理员令牌或签名私钥。
+
 ```sh
 gcode-relay --data-dir /opt/gcode/relay --listen 0.0.0.0:27656 \
   --tls-cert /path/to/fullchain.pem --tls-key /path/to/privkey.pem \
@@ -58,7 +60,7 @@ GCode --local --relay wss://relay.example:27656 \
   --relay-password-file /path/to/relay-password --relay-pair-code-file /path/to/new-pair-code
 ```
 
-首次启动在本机配置目录生成 `host.json` 和 `host-signing-key.json`。前者记录由公钥派生的设备标识与展示名，后者保存私有的签名种子。重启继续使用同一身份，签名文件留在本机。中继无须预置设备表、宿主 ID 或管理员令牌。已有开发配置中的无签名身份需要重新创建，已经签发的连接地址需更换为新设备标识。重新创建前保留原配置与业务数据。
+首次启动在本机配置目录生成 `host.json` 和 `host-signing-key.json`。前者记录由公钥派生的设备标识与展示名，后者保存私有的签名种子。重启继续使用同一身份，签名文件留在本机。中继无须预置设备表、宿主 ID 或管理员令牌。
 
 未指定证书时，中继宿主自动生成内层自签证书。中继连接地址使用 `wss://relay.example:27656#<设备标识>@sha256=<证书指纹>`。有公开可信证书且证书名与中继地址匹配时可省略指纹。提供远程访问的设备只需出站访问中继。
 
@@ -86,4 +88,3 @@ GCode --local --relay wss://relay.example:27656 \
 
 - `go test ./internal/relay ./internal/hostrelay ./internal/relaydial ./internal/remote` 覆盖多设备登记、跨设备授权隔离、撤销、错误密码、证书校验和配对路由。
 - `go run ./scripts/relay-acceptance` 用独立目录和本地真实进程验证中继登记、内层 TLS、配对、普通流及重启恢复。
-- 上一版单设备中继的公网与真机证据见 [历史部署](investigations/relay-deploy-2026-11-30/) 和 [历史配对验证](investigations/relay-pairing-2026-12-01/)。这些证据对应当时的协议实现。
