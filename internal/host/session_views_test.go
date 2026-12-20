@@ -100,16 +100,16 @@ func TestConversationSubscribersOwnIndependentScopesAndReleaseBodies(t *testing.
 		}
 		time.Sleep(time.Millisecond)
 	}
-	core.mu.Lock()
-	core.publishLocked(contracts.Event{Kind: "test.refresh"})
-	core.mu.Unlock()
-	event := <-b
-	// 未登记的 kind 仍走整份快照，scope 过滤规则对两种帧形状都一样。
-	if event.Snapshot == nil {
-		t.Fatalf("an unmapped kind must still publish a full projection: %+v", event)
+	if err := core.RetrySessionStorage(ctxB, contracts.RetrySessionStorage{SessionID: second}); err != nil {
+		t.Fatal(err)
 	}
-	if len(event.Snapshot.Messages[first]) != 0 || len(event.Snapshot.Messages[second]) != 1 {
-		t.Fatal("later events lost their subscriber scope")
+	event := <-b
+	if event.Kind != contracts.EventSessionStorageRestored || event.SessionID != second || event.Snapshot != nil || !event.Replaces(contracts.DomainMessages) {
+		t.Fatalf("expected scoped storage restoration, got %s", event.Kind)
+	}
+	updated, changed, err := contracts.FoldEvent(contracts.Snapshot{}, event)
+	if err != nil || !changed || len(updated.Messages) != 1 || len(updated.Messages[second]) != 1 {
+		t.Fatalf("unexpected view after storage restoration: changed=%t err=%v conversations=%d", changed, err, len(updated.Messages))
 	}
 }
 
