@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"gcode/internal/contracts"
 	"gcode/internal/model"
 )
 
@@ -147,7 +148,7 @@ func TestWebSearchSendsTavilyRequestAndRendersResults(t *testing.T) {
 	}))
 	defer server.Close()
 
-	tool := NewWebSearchTool(&WebSearchConfig{Endpoint: server.URL, Token: "secret"})
+	tool := NewWebSearchTool(contracts.WebSearchSettings{Enabled: true, Endpoint: server.URL, Token: "secret"})
 	output, err := tool.Execute(context.Background(), "", json.RawMessage(`{"query":"go generics","num_results":2}`))
 	if err != nil {
 		t.Fatal(err)
@@ -167,25 +168,24 @@ func TestWebSearchWithoutTokenSendsNoAuthorization(t *testing.T) {
 		_, _ = w.Write([]byte(`{"results":[{"title":"t","url":"https://x.test"}]}`))
 	}))
 	defer server.Close()
-	if _, err := NewWebSearchTool(&WebSearchConfig{Endpoint: server.URL}).Execute(context.Background(), "", json.RawMessage(`{"query":"q"}`)); err != nil {
+	if _, err := NewWebSearchTool(contracts.WebSearchSettings{Enabled: true, Endpoint: server.URL}).Execute(context.Background(), "", json.RawMessage(`{"query":"q"}`)); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestWebSearchValidationAndDisabled(t *testing.T) {
-	// A nil config is an explicit disable, not an empty configuration.
-	output, err := NewWebSearchTool(nil).Execute(context.Background(), "", json.RawMessage(`{"query":"q"}`))
+	output, err := NewWebSearchTool(contracts.WebSearchSettings{}).Execute(context.Background(), "", json.RawMessage(`{"query":"q"}`))
 	if err != nil || !strings.Contains(output.Text, "turned off") {
 		t.Fatalf("disabled search: %+v %v", output, err)
 	}
 	for _, input := range []string{`{}`, `{"query":"  "}`, `{"query":"q","num_results":0}`, `{"query":"q","num_results":21}`} {
-		if _, err := NewWebSearchTool(&WebSearchConfig{}).Execute(context.Background(), "", json.RawMessage(input)); err == nil {
+		if _, err := NewWebSearchTool(contracts.WebSearchSettings{Enabled: true}).Execute(context.Background(), "", json.RawMessage(input)); err == nil {
 			t.Fatalf("invalid input accepted: %s", input)
 		}
 	}
 	// Endpoints with embedded credentials or paths are refused outright.
 	for _, endpoint := range []string{"ftp://x.test", "https://user:pw@x.test", "https://x.test/base"} {
-		_, err := NewWebSearchTool(&WebSearchConfig{Endpoint: endpoint}).Execute(context.Background(), "", json.RawMessage(`{"query":"q"}`))
+		_, err := NewWebSearchTool(contracts.WebSearchSettings{Enabled: true, Endpoint: endpoint}).Execute(context.Background(), "", json.RawMessage(`{"query":"q"}`))
 		if err == nil {
 			t.Fatalf("endpoint %q accepted", endpoint)
 		}
@@ -198,7 +198,7 @@ func TestWebSearchReportsHttpErrorWithoutReadingBody(t *testing.T) {
 		_, _ = w.Write([]byte(strings.Repeat("noise", 1000)))
 	}))
 	defer server.Close()
-	output, err := NewWebSearchTool(&WebSearchConfig{Endpoint: server.URL}).Execute(context.Background(), "", json.RawMessage(`{"query":"q"}`))
+	output, err := NewWebSearchTool(contracts.WebSearchSettings{Enabled: true, Endpoint: server.URL}).Execute(context.Background(), "", json.RawMessage(`{"query":"q"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +305,7 @@ func TestWebSearchNeverForwardsCredentialsAcrossRedirects(t *testing.T) {
 		http.Redirect(w, r, recipient.URL, http.StatusTemporaryRedirect)
 	}))
 	defer server.Close()
-	output, err := NewWebSearchTool(&WebSearchConfig{Endpoint: server.URL, Token: "test-search-only"}).Execute(t.Context(), "", json.RawMessage(`{"query":"private query"}`))
+	output, err := NewWebSearchTool(contracts.WebSearchSettings{Enabled: true, Endpoint: server.URL, Token: "test-search-only"}).Execute(t.Context(), "", json.RawMessage(`{"query":"private query"}`))
 	if err != nil || !strings.Contains(output.Text, "HTTP 307") {
 		t.Fatalf("result=%q, error=%v", output.Text, err)
 	}

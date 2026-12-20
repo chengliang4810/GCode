@@ -530,6 +530,8 @@ func (a *App) generalSettings() {
 			a.settingsChoice("Command shell", &g.Shell, []settingOption{{"powershell", "PowerShell"}, {"bash", "Bash"}}, nil)
 		})
 		line()
+		a.webSearchSettings()
+		line()
 		a.settingsRow("Thinking display", "", func() {
 			a.settingsChoice("Thinking display", &a.state.Settings.Appearance.ThinkingDisplay, []settingOption{{"hidden", "Hide content"}, {"collapsed", "Start collapsed"}, {"auto", "Expand while running"}}, nil)
 		})
@@ -542,7 +544,7 @@ func (a *App) generalSettings() {
 			a.settingsChoice("Send messages with", &g.SendBehavior, []settingOption{{"enter", "Enter"}, {"modEnter", modifier}}, nil)
 		})
 		line()
-		a.settingsRow("While a response is running", activeTurnSendDescription(g.ActiveTurnSendBehavior), func() {
+		a.settingsRow("While a response is running", "", func() {
 			a.settingsChoice("While a response is running", &g.ActiveTurnSendBehavior,
 				[]settingOption{{contracts.DeliverySteer, "Steer the running response"}, {contracts.DeliveryFollowUp, "Queue for the next turn"}}, nil)
 		})

@@ -31,11 +31,7 @@ func (a *App) editHook(hook *contracts.HookRule) {
 		s.hookArgs = "[]"
 	}
 	s.hookTimeout = strconv.FormatFloat(s.hook.TimeoutSeconds, 'g', -1, 64)
-	headers, _ := json.Marshal(s.hook.Headers)
-	s.hookHeaders = string(headers)
-	if s.hook.Headers == nil {
-		s.hookHeaders = "{}"
-	}
+	s.hookHeaders = ""
 	allowed, _ := json.Marshal(s.hook.AllowedEnvVars)
 	s.hookAllowedEnv = string(allowed)
 	if s.hook.AllowedEnvVars == nil {
@@ -137,7 +133,11 @@ func (a *App) hookSettingsForm() {
 				ui.Text(tr("Hooks execute local commands with your user permissions.")).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted))
 			case "http":
 				resourceText("hook-url", "Hook URL", &s.hook.URL)
-				resourceText("hook-headers", "Headers (JSON object)", &s.hookHeaders)
+				label := "Headers (JSON object)"
+				if s.hook.HasHeaders {
+					label = "Headers (JSON). Leave blank to keep them for this URL, or enter {} to clear."
+				}
+				resourceText("hook-headers", label, &s.hookHeaders)
 				resourceText("hook-allowed-env", "Allowed environment variables (JSON array)", &s.hookAllowedEnv)
 			case "prompt", "agent":
 				designsystem.TextArea(&s.hook.Prompt).Element.Key("hook-prompt").Style(style.Width(style.Fill), style.Height(120)).Label(tr("Hook prompt"))
@@ -208,6 +208,9 @@ func (a *App) hookDraft() (contracts.HookRule, error) {
 		}
 	case "http":
 		hook.Headers, err = parseStringMap(s.hookHeaders)
+		if hook.Headers != nil {
+			hook.HasHeaders = false
+		}
 		if err == nil {
 			hook.AllowedEnvVars, err = parseStringArgs(s.hookAllowedEnv)
 		}
@@ -218,7 +221,7 @@ func (a *App) hookDraft() (contracts.HookRule, error) {
 		hook.Command, hook.Shell, hook.Async, hook.AsyncRewake = "", "", false, false
 	}
 	if hook.Type != "http" {
-		hook.URL, hook.Headers, hook.AllowedEnvVars = "", nil, nil
+		hook.URL, hook.Headers, hook.AllowedEnvVars, hook.HasHeaders = "", nil, nil, false
 	}
 	if hook.Type != "prompt" && hook.Type != "agent" {
 		hook.Prompt, hook.Model, hook.ContinueOnBlock = "", "", false

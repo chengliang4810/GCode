@@ -51,7 +51,7 @@ description: 检查指定模块
 
 - `PreToolUse` 可允许、拒绝或调整参数。普通模式直接运行工具。仅在显式规则提出 `ask` 时进入 `PermissionRequest`，没有规则允许时结束该次调用。
 - `PostToolUse` 可按工具结果结构更新输出。`PostToolUseFailure` 处理失败。`Stop`、`SubagentStop` 以及压缩前后的事件分别控制对应阶段。
-- 异步命令由宿主管理，宿主关闭时结束。配置文件分开保存 HTTP 请求头和规则。会话中可查看 Hook 的执行状态、耗时和错误。
+- 异步命令由宿主管理，宿主关闭时结束。宿主将 HTTP 请求头单独保存在凭据文件中。编辑时留空沿用同一条规则、同一地址的请求头。填写新的 JSON 对象可替换全部请求头，填写 `{}` 可清除。会话中可查看 Hook 的执行状态、耗时和错误。
 
 ```sh
 go test -count=1 ./internal/resources ./internal/agent ./internal/session/hooks ./internal/host -run 'Skill|Hook|Resource|Instruction|Template'

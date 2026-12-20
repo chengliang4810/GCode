@@ -6,6 +6,9 @@ import (
 
 func (e *Host) projectSectionsLocked(domains []contracts.Domain, sessionIDs []string) *contracts.Sections {
 	update := contracts.SelectSections(e.state, domains, sessionIDs)
+	if update.Replaces(contracts.DomainSettings) {
+		update.State.Settings = update.State.Settings.ClientView()
+	}
 	if update.Replaces(contracts.DomainBackgroundTasks) {
 		e.projectTasksLocked(&update.State, sessionIDs)
 	}
@@ -18,6 +21,7 @@ func (e *Host) snapshotLocked(sessionIDs ...string) contracts.Snapshot {
 
 func (e *Host) snapshotProjectionLocked(sessionIDs ...string) contracts.Snapshot {
 	snapshot := contracts.SessionProjection(e.state, sessionIDs)
+	snapshot.Settings = snapshot.Settings.ClientView()
 	snapshot.UserResources.FileAgents = e.fileSubagentProjectionLocked()
 	e.projectTasksLocked(&snapshot, sessionIDs)
 	return snapshot

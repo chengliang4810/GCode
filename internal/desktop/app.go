@@ -1070,7 +1070,9 @@ func (a *App) saveSettingsWithID(requestID string) {
 	a.syncComposerSendPreference()
 	s := a.state.Settings
 	s.Shortcuts = append([]contracts.Shortcut(nil), s.Shortcuts...)
-	a.desiredSettings = &s
+	visible := s.ClientView()
+	a.state.Settings = visible
+	a.desiredSettings = &visible
 	a.settingsPending++
 	a.syncNativeAppearance()
 	a.refreshAppearanceIfChanged()
@@ -1837,13 +1839,6 @@ func (a *App) syncComposerSendPreference() {
 	if a.composerSendPreference != nil {
 		a.composerSendPreference.Set(a.state.Settings.General.ActiveDelivery())
 	}
-}
-
-func activeTurnSendDescription(behavior string) string {
-	if behavior == contracts.DeliveryFollowUp {
-		return "Keep the message in the queue until the running response ends."
-	}
-	return "Start the next task at the next step boundary."
 }
 
 func (a *App) syncNativeAppearance() {

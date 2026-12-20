@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"gcode/internal/contracts"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,13 +14,14 @@ import (
 	"testing"
 	"time"
 
+	"gcode/internal/contracts"
 	"gcode/internal/ripgrep"
 )
 
 func TestCoreToolSchemas(t *testing.T) {
 	tools, taskSet := NewToolSet(t.Context(), RunToolOptions{})
 	defer taskSet.Close()
-	tools = append(tools, NewWebSearchTool(&WebSearchConfig{}))
+	tools = append(tools, NewWebSearchTool(contracts.WebSearchSettings{Enabled: true}))
 	for _, tool := range tools {
 		switch tool.Definition().Name {
 		case "Glob", "Grep", "ListDirectory", "find", "glob", "grep", "list_directory", "Read", "Edit", "Write", "Bash", "WebFetch", "WebSearch", "TaskOutput", "TaskStop":
@@ -41,7 +41,7 @@ func TestCoreToolSchemas(t *testing.T) {
 func TestCoreToolsRejectInvalidArguments(t *testing.T) {
 	tools, taskSet := NewToolSet(t.Context(), RunToolOptions{})
 	defer taskSet.Close()
-	tools = append(tools, NewWebSearchTool(nil))
+	tools = append(tools, NewWebSearchTool(contracts.WebSearchSettings{}))
 	for name, inputs := range map[string][]string{
 		"read":       {`{"file_path":"file"}`, `{"path":"file","offset":0}`, `{"path":"file","limit":0}`},
 		"write":      {`{"path":"file"}`, `{"path":"file","content":null}`, `{"path":"file","content":"\u0000"}`, `{"path":"file","content":""}{}`},

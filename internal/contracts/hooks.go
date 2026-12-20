@@ -204,6 +204,7 @@ type HookRule struct {
 	OnFailure       string            `json:"onFailure,omitempty"`
 	URL             string            `json:"url,omitempty"`
 	Headers         map[string]string `json:"headers,omitempty"`
+	HasHeaders      bool              `json:"hasHeaders,omitempty"`
 	AllowedEnvVars  []string          `json:"allowedEnvVars,omitempty"`
 	Prompt          string            `json:"prompt,omitempty"`
 	Model           string            `json:"model,omitempty"`

@@ -16,6 +16,7 @@ import (
 )
 
 type capabilitySettingsState struct {
+	search                                 webSearchEditor
 	promptCWD                              string
 	editorPending                          *contracts.EditResource
 	editorError                            string
@@ -543,12 +544,18 @@ func (a *App) capabilityCommandFinished(operation contracts.Operation, err error
 		return false
 	}
 	if command, ok := operation.(contracts.UpdateSettings); ok && command.Settings != nil {
+		if s.search.requestID != "" && command.ID == s.search.requestID {
+			return s.finishSearchSave(err)
+		}
 		if pending := s.pendingHookSave; pending != nil {
 			for _, rule := range command.Settings.Hooks {
 				if reflect.DeepEqual(rule, *pending) {
 					s.pendingHookSave = nil
 					s.setEditorError("")
 					if s.hook.ID == pending.ID {
+						if err == nil {
+							s.hookHeaders = ""
+						}
 						resourceEditorVisibility(&s.hookOpen).Set(err != nil)
 						if err != nil {
 							s.setEditorError(err.Error())

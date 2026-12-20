@@ -18,6 +18,7 @@ func (s *Settings) PrepareUpdate(current Settings) error {
 		return err
 	}
 	s.Normalize()
+	s.restoreCredentials(current)
 	s.Appearance.Background = current.Appearance.Background
 	s.Appearance.BackgroundName = current.Appearance.BackgroundName
 	s.Appearance.BackgroundAssetRef = current.Appearance.BackgroundAssetRef
@@ -115,6 +116,9 @@ func (s Settings) Validate() error {
 	case "hidden", "collapsed", "auto":
 	default:
 		return errors.New("unsupported thinking display mode")
+	}
+	if err := s.General.WebSearch.Validate(); err != nil {
+		return err
 	}
 	if err := ValidateHookRules(s.Hooks); err != nil {
 		return err

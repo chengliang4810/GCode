@@ -71,6 +71,7 @@ func Load(store *storage.Store) (Config, error) {
 		}
 	}
 	search := &cfg.Settings.General.WebSearch
+	search.HasToken = false
 	if search.Token != "" {
 		return Config{}, errors.New("store web search credentials in credentials.json")
 	}
@@ -79,6 +80,7 @@ func Load(store *storage.Store) (Config, error) {
 	}
 	for i := range cfg.Settings.Hooks {
 		h := &cfg.Settings.Hooks[i]
+		h.HasHeaders = false
 		if len(h.Headers) > 0 {
 			return Config{}, errors.New("store hook headers in credentials.json")
 		}

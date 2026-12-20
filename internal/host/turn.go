@@ -51,7 +51,7 @@ func (t *turn) tools(ctx context.Context, loaded resources.Runtime) (sessions.Pr
 	prompt.Warnings = mcpWarnings
 	prompt.MCP = e.mcpSessions.Instructions(session.ID)
 	if searchSettings.Enabled {
-		tools = append(tools, agent.NewWebSearchTool(&agent.WebSearchConfig{Endpoint: searchSettings.Endpoint, Token: searchSettings.Token}))
+		tools = append(tools, agent.NewWebSearchTool(searchSettings))
 	}
 	if !session.PlanMode {
 		tools = append(tools, progress.Tool{})

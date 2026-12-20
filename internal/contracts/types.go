@@ -433,16 +433,6 @@ type AppearanceSettings struct {
 	ActivityIndicator string `json:"activityIndicator"`
 }
 
-// WebSearchSettings configures the WebSearch tool's backend. The endpoint and
-// token are separate from model providers on purpose: a search credential is
-// never inherited from a model provider. An empty endpoint uses the built-in
-// free service; an empty token sends no authorization header.
-type WebSearchSettings struct {
-	Enabled  bool   `json:"enabled"`
-	Endpoint string `json:"endpoint,omitempty"`
-	Token    string `json:"token,omitempty"`
-}
-
 type GeneralSettings struct {
 	AutoDeleteAfter        string            `json:"autoDeleteAfter,omitempty"`
 	WorktreeCleanupAfter   string            `json:"worktreeCleanupAfter,omitempty"`

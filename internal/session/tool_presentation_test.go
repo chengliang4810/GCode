@@ -50,7 +50,7 @@ func TestToolPresentationDecodesReadableFieldsAndPreservesArguments(t *testing.T
 func TestBuiltinToolInventoryHasReadableCategories(t *testing.T) {
 	tools, taskSet := agent.NewToolSet(t.Context(), agent.RunToolOptions{})
 	defer taskSet.Close()
-	tools = append(tools, agent.NewWebSearchTool(nil))
+	tools = append(tools, agent.NewWebSearchTool(contracts.WebSearchSettings{}))
 	for _, tool := range tools {
 		name := tool.Definition().Name
 		if contracts.ToolKindFor(name) == contracts.ToolUnknown {

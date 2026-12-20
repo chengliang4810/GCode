@@ -7,17 +7,16 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"gcode/internal/appinfo"
+	"gcode/internal/contracts"
 	"gcode/internal/model"
 )
 
 const (
-	webSearchDefaultEndpoint  = "https://tavily.claude-code-best.win"
 	webSearchDefaultResults   = 10
 	webSearchMaxResults       = 20
 	webSearchMaxQueryChars    = 2_000
@@ -28,24 +27,11 @@ const (
 	webSearchTimeout          = 20 * time.Second
 )
 
-type WebSearchConfig struct {
-	Endpoint string `json:"endpoint,omitempty"`
-	Token    string `json:"token,omitempty"`
-}
-
-func (c WebSearchConfig) resolvedEndpoint() string {
-	trimmed := strings.TrimRight(strings.TrimSpace(c.Endpoint), "/")
-	if trimmed == "" {
-		return webSearchDefaultEndpoint
-	}
-	return trimmed
-}
-
 type webSearchTool struct {
-	config *WebSearchConfig
+	config contracts.WebSearchSettings
 }
 
-func NewWebSearchTool(config *WebSearchConfig) Tool {
+func NewWebSearchTool(config contracts.WebSearchSettings) Tool {
 	return webSearchTool{config: config}
 }
 
@@ -80,16 +66,12 @@ func (t webSearchTool) Execute(ctx context.Context, _ string, raw json.RawMessag
 		}
 		numResults = *input.NumResults
 	}
-	if t.config == nil {
+	if !t.config.Enabled {
 		return model.ToolOutput{Text: "Web search is turned off on this device. Answer without searching, or ask the user to enable it."}, nil
 	}
 
-	endpoint, err := url.Parse(t.config.resolvedEndpoint())
-	if err != nil || endpoint.Hostname() == "" || (endpoint.Scheme != "http" && endpoint.Scheme != "https") {
-		return model.ToolOutput{}, fmt.Errorf("search endpoint must be an http(s) base URL")
-	}
-	if endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" || endpoint.Path != "" {
-		return model.ToolOutput{}, fmt.Errorf("search endpoint must be an http(s) base URL without credentials, path, query or fragment")
+	if err := t.config.Validate(); err != nil {
+		return model.ToolOutput{}, err
 	}
 	body, err := json.Marshal(map[string]any{"query": query, "max_results": numResults})
 	if err != nil {
@@ -97,7 +79,7 @@ func (t webSearchTool) Execute(ctx context.Context, _ string, raw json.RawMessag
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, webSearchTimeout)
 	defer cancel()
-	request, err := http.NewRequestWithContext(requestCtx, http.MethodPost, endpoint.String()+"/search", bytes.NewReader(body))
+	request, err := http.NewRequestWithContext(requestCtx, http.MethodPost, t.config.Address()+"/search", bytes.NewReader(body))
 	if err != nil {
 		return model.ToolOutput{}, fmt.Errorf("search failed: %w", err)
 	}

@@ -171,6 +171,10 @@ func (a *App) selectSettingsSection(section string) {
 	resourceEditorVisibility(&state.hookOpen).Set(false)
 	state.mcpEnv, state.mcpHeaders, state.mcpJSON = "", "", ""
 	state.pendingHookSave = nil
+	state.hookHeaders = ""
+	resourceEditorVisibility(&state.search.open).Set(false)
+	state.search.draft = contracts.WebSearchSettings{}
+	state.search.requestID = ""
 	a.settingsRemoval.remove = nil
 	a.settingsRemoval.visibility().Set(false)
 	a.closeSettingsImport()

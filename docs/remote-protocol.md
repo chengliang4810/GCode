@@ -21,6 +21,10 @@
 
 续接时将上次事件 ID 作为 `Last-Event-ID`，格式为 `<流标识>:<序号>`。同一流上可从序号 0 续接。宿主保留最近 128 条事件的重放信息，单条记录超过 64 KiB 时清空此前的重放窗口。流标识变化或游标超出窗口时，从新快照重建。客户端对补丁和快照使用相同的[帧折叠规则](contracts.md)。
 
+## 设置凭据
+
+快照、更新事件和冲突响应只通过 `general.webSearch.hasToken` 和 `hooks[].hasHeaders` 表达凭据状态。更新时保留这些标志，可继续使用绑定到同一目标的凭据。新写入的 `token` 或 `headers` 替换原值。将对应标志设为假且省略原值可清除凭据。更换地址或 Hook 标识时须重新填写。
+
 ## 写操作
 
 `POST /v1/commands` 接受 `commandId` 和带 `kind` 的 `command` 对象，请求上限 4 MiB。操作的字段和权限定义在 `internal/remote/operations.go`。例如发送请求的 `sessionId` 和 `text` 与 `kind: "message.send"` 位于同一层。设置更新还须在外层提供 `expectedRevision`，用于检测其他设备的并发修改。
