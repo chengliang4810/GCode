@@ -15,27 +15,33 @@ offline in `licenses/`. The original texts take precedence over this index.
 - Theme adaptations: upstream project names, audited revisions, copyright notices,
   permission terms and the additional Shades of Purple condition are retained in
   `licenses/themes/Zeron-theme-adaptations-NOTICES.md`.
-- Go 1.27.5 runtime, purego, go-text/typesetting and the Go x/image, x/net v0.64.0,
-  x/sys v0.50.0 and x/text modules: their original license texts and HarfBuzz
+- Go 1.27.5 runtime, purego, go-text/typesetting and the Go x/image, x/net v0.65.0,
+  x/sys v0.51.0 and x/text modules: their original license texts and HarfBuzz
   attribution are in `licenses/go/`.
-- Plugin frontmatter: `go.yaml.in/yaml/v3` v3.0.5, mixed MIT and Apache-2.0;
+- Skill and prompt frontmatter: `go.yaml.in/yaml/v3` v3.0.6, mixed MIT and Apache-2.0;
   original copyright/terms and Canonical notice are in `licenses/go/yaml-v3-LICENSE.txt`
   and `licenses/go/yaml-v3-NOTICE.txt`. The complete Apache-2.0 text is also included
   in `licenses/go/purego-Apache-2.0.txt`.
 - Hook ECMAScript matcher expressions: `github.com/dlclark/regexp2` v1.12.0,
   MIT, copyright Doug Clark; original license and the complete Microsoft/Go/Mono
   attribution are in `licenses/go/regexp2-MIT.txt` and `licenses/go/regexp2-ATTRIB.txt`.
-- Tool argument validation: `github.com/santhosh-tekuri/jsonschema/v6` v6.0.2,
+- Tool argument validation: `github.com/santhosh-tekuri/jsonschema/v6` v6.0.3,
   Apache-2.0; original license is in `licenses/go/jsonschema-Apache-2.0.txt`.
 - Ghostty-VT native library: MIT at the exact source revision recorded by MyGo;
   the library manifest, known component notices and source details are in
   `licenses/native/`.
-- Formula and Mermaid vector assets: renderer provenance and the six original
-  math-font licenses are in `licenses/renderers/` and `licenses/fonts/`.
+- Embedded ripgrep 15.2.0 is distributed under the MIT license, copyright
+  2015 Andrew Gallant. See `licenses/native/ripgrep-MIT.txt`.
+- Pairing QR codes use `github.com/skip2/go-qrcode` under the MIT license,
+  copyright 2014 Tom Harwood. See `licenses/go/qrcode-MIT.txt`.
+- Terminal support uses `golang.org/x/term`. The license and patent notice are
+  in `licenses/go/x-term-BSD-3-Clause.txt` and `licenses/go/x-term-PATENTS.txt`.
+- Schedule parsing uses `github.com/robfig/cron/v3`. Its MIT license is in
+  `licenses/go/cron-MIT.txt`.
 - Native runtime formula layout: go-latex/latex at
   `v0.0.0-20250304174226-2790903426af`, BSD-3-Clause; original license is in
   `licenses/go/go-latex-BSD-3-Clause.txt`. Six unmodified mathematical OTF
-  faces are embedded at runtime, under the original OFL/GUST terms above.
+  faces are embedded at runtime, under the OFL/GUST terms in `licenses/fonts/`.
 
 - Models.dev metadata: bundled JSON from `https://models.dev/api.json`, retrieved
   2026-10-30; MIT, copyright 2025 models.dev. Original license is in
@@ -44,6 +50,3 @@ offline in `licenses/`. The original texts take precedence over this index.
 See `licenses/README.md` for versions and scope, `licenses/OPEN-ITEMS.md` for
 unresolved attribution or distribution items, and `licenses/manifest.json` for
 the SHA-256 inventory. This notice does not imply endorsement by the named projects.
-
-
-- Automation schedule parsing: github.com/robfig/cron/v3 v3.0.1, MIT; original license is in `licenses/go/cron-MIT.txt`.

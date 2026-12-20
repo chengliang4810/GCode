@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "noticeSha256": "9728c0b5fdfa401bfee931fc65471a274e02ce68a485f67c07e17dcd1c9fdb67",
+  "noticeSha256": "cc48f14346a004e62bfca64096af85b5ef330fcab59aef4a46cecb285331ac61",
   "files": [
     {
       "path": "OPEN-ITEMS.md",
@@ -10,15 +10,15 @@
     },
     {
       "path": "README.md",
-      "bytes": 6391,
-      "sha256": "32ae349edf201a8c96e0450fba80d28a84f1ecc80b464fd84e9934b5ab72da66",
+      "bytes": 6349,
+      "sha256": "1266eb913668f66b485c604b11bd377c9f4c1e588de9549b3b2e663204d5ce4e",
       "source": "project-maintained component/source index; no substituted license terms"
     },
     {
       "path": "artwork/image-thumbnail-MIT.txt",
       "bytes": 1036,
       "sha256": "c77a4cf9da729987d0fe7ccd811e3bd27393914ddf3d23467c18cc22954513b3",
-      "source": "internal/assets/data/artifacts/notices/image-thumbnail.MIT (verbatim supplied source text)"
+      "source": "GCode@4a1a3280/internal/assets/data/artifacts/notices/image-thumbnail.MIT (verbatim supplied source text)"
     },
     {
       "path": "fonts/GUST-FONT-LICENSE.txt",
@@ -144,13 +144,19 @@
       "path": "go/jsonschema-Apache-2.0.txt",
       "bytes": 10141,
       "sha256": "c8858a5a76440bbca484e134cf7df46385d090dd18b2c58e650f939258802e5b",
-      "source": "github.com/santhosh-tekuri/jsonschema/v6@v6.0.2/LICENSE (local module cache)"
+      "source": "github.com/santhosh-tekuri/jsonschema/v6@v6.0.3/LICENSE (local module cache)"
     },
     {
       "path": "go/purego-Apache-2.0.txt",
       "bytes": 11357,
       "sha256": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1",
-      "source": "github.com/ebitengine/purego@v0.11.1/LICENSE (local module cache)"
+      "source": "github.com/ebitengine/purego@v0.11.3/LICENSE (local module cache)"
+    },
+    {
+      "path": "go/qrcode-MIT.txt",
+      "bytes": 1055,
+      "sha256": "4cdab772de606bdf53e174b2f5d6a2c398156380ca1f763122198cece531d02c",
+      "source": "github.com/skip2/go-qrcode@v0.0.0-20200617195104-da1b6568686e/LICENSE (local module cache)"
     },
     {
       "path": "go/regexp2-ATTRIB.txt",
@@ -168,61 +174,73 @@
       "path": "go/x-image-BSD-3-Clause.txt",
       "bytes": 1453,
       "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
-      "source": "golang.org/x/image@v0.46.0/LICENSE (local module cache)"
+      "source": "golang.org/x/image@v0.49.0/LICENSE (local module cache)"
     },
     {
       "path": "go/x-image-PATENTS.txt",
       "bytes": 1303,
       "sha256": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc",
-      "source": "golang.org/x/image@v0.46.0/PATENTS (local module cache)"
+      "source": "golang.org/x/image@v0.49.0/PATENTS (local module cache)"
     },
     {
       "path": "go/x-net-BSD-3-Clause.txt",
       "bytes": 1453,
       "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
-      "source": "golang.org/x/net@v0.64.0/LICENSE (local module cache)"
+      "source": "golang.org/x/net@v0.65.0/LICENSE (local module cache)"
     },
     {
       "path": "go/x-net-PATENTS.txt",
       "bytes": 1303,
       "sha256": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc",
-      "source": "golang.org/x/net@v0.64.0/PATENTS (local module cache)"
+      "source": "golang.org/x/net@v0.65.0/PATENTS (local module cache)"
     },
     {
       "path": "go/x-sys-BSD-3-Clause.txt",
       "bytes": 1453,
       "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
-      "source": "golang.org/x/sys@v0.50.0/LICENSE (local module cache)"
+      "source": "golang.org/x/sys@v0.51.0/LICENSE (local module cache)"
     },
     {
       "path": "go/x-sys-PATENTS.txt",
       "bytes": 1303,
       "sha256": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc",
-      "source": "golang.org/x/sys@v0.50.0/PATENTS (local module cache)"
+      "source": "golang.org/x/sys@v0.51.0/PATENTS (local module cache)"
+    },
+    {
+      "path": "go/x-term-BSD-3-Clause.txt",
+      "bytes": 1453,
+      "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+      "source": "golang.org/x/term@v0.49.0/LICENSE (local module cache)"
+    },
+    {
+      "path": "go/x-term-PATENTS.txt",
+      "bytes": 1303,
+      "sha256": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc",
+      "source": "golang.org/x/term@v0.49.0/PATENTS (local module cache)"
     },
     {
       "path": "go/x-text-BSD-3-Clause.txt",
       "bytes": 1453,
       "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
-      "source": "golang.org/x/text@v0.44.0/LICENSE (local module cache)"
+      "source": "golang.org/x/text@v0.45.0/LICENSE (local module cache)"
     },
     {
       "path": "go/x-text-PATENTS.txt",
       "bytes": 1303,
       "sha256": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc",
-      "source": "golang.org/x/text@v0.44.0/PATENTS (local module cache)"
+      "source": "golang.org/x/text@v0.45.0/PATENTS (local module cache)"
     },
     {
       "path": "go/yaml-v3-LICENSE.txt",
       "bytes": 2151,
       "sha256": "d18f6323b71b0b768bb5e9616e36da390fbd39369a81807cca352de4e4e6aa0b",
-      "source": "go.yaml.in/yaml/v3@v3.0.5/LICENSE (local module cache)"
+      "source": "go.yaml.in/yaml/v3@v3.0.6/LICENSE (local module cache)"
     },
     {
       "path": "go/yaml-v3-NOTICE.txt",
       "bytes": 560,
       "sha256": "f6c2dd3a67b576eafb89b80200b8b1627230bf3821a0c14cb99a22ac19107d00",
-      "source": "go.yaml.in/yaml/v3@v3.0.5/NOTICE (local module cache)"
+      "source": "go.yaml.in/yaml/v3@v3.0.6/NOTICE (local module cache)"
     },
     {
       "path": "icons/CC-BY-4.0.txt",
@@ -297,6 +315,12 @@
       "source": "github.com/egoist/mygo@v1.0.0-beta.14/plugins/terminal/mygo-plugin.json (verbatim local source)"
     },
     {
+      "path": "native/ripgrep-MIT.txt",
+      "bytes": 1081,
+      "sha256": "0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f",
+      "source": "internal/ripgrep/LICENSE-MIT (ripgrep 15.2.0)"
+    },
+    {
       "path": "native/simdutf-9.0.0-Apache-2.0.txt",
       "bytes": 11330,
       "sha256": "3d34610fc6b5e1b0bfe4e2f36171c2d62c28ef05cb8d704f5a0073be41a43b3d",
@@ -328,9 +352,9 @@
     },
     {
       "path": "renderers/PROVENANCE.md",
-      "bytes": 1962,
-      "sha256": "9a4fd6ee033e800925ba44912dbab7ddd344dcc37680eef54c970523edcae273",
-      "source": "project-maintained vector generation record, based on frozen reference source and artifact manifests"
+      "bytes": 629,
+      "sha256": "4e11a52753ba58c868b685cc287d527fb9b4633c7affb74f8bffeb7573b8d437",
+      "source": "project-maintained renderer notices and runtime font inventory"
     },
     {
       "path": "renderers/fontdb-0.23.0-MIT.txt",

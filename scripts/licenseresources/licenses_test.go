@@ -1,8 +1,11 @@
 package licenseresources
 
 import (
+	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -22,6 +25,42 @@ func TestSourceLicenseBundleIsComplete(t *testing.T) {
 	}
 	if len(manifest.Files) < len(required) {
 		t.Fatal("license coverage is incomplete")
+	}
+}
+
+func TestDirectModulesHaveVersionedNotices(t *testing.T) {
+	data, err := exec.Command("go", "mod", "edit", "-json").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mod struct {
+		Require []struct {
+			Path, Version string
+			Indirect      bool
+		}
+	}
+	if err := json.Unmarshal(data, &mod); err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := VerifyTree(sourceResources(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dep := range mod.Require {
+		found := false
+		for _, entry := range manifest.Files {
+			v, ok := strings.CutPrefix(entry.Source, dep.Path+"@")
+			if !ok {
+				continue
+			}
+			found = true
+			if !strings.HasPrefix(v, dep.Version+"/") {
+				t.Errorf("%s references %s, expected %s", entry.Path, entry.Source, dep.Version)
+			}
+		}
+		if !dep.Indirect && !found {
+			t.Errorf("no license source for %s@%s", dep.Path, dep.Version)
+		}
 	}
 }
 

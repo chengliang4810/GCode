@@ -28,13 +28,8 @@ are not redrawn.
 `data/app-icon.png` and `data/icons/gcode-logo.svg` remain unmodified upstream
 artwork for provenance; they are not the GCode desktop application icon.
 
-`data/artifacts/` additionally contains generated vector resources from the
-original math and Mermaid renderers. Mermaid's SVG text was converted to glyph
-outlines using the original Geist fonts and original usvg/fontdb versions,
-because the native icon SVG parser does not paint text nodes. Raw SVG inputs
-are retained under `reference/mermaid/raw`; `diagram-manifest.json` records
-both hashes, font provenance, dimensions and all label outlines. No diagram
-is replaced by a bitmap.
+Runtime formulas use the six original fonts listed in the manifest. The Go
+layout code is in `internal/mathrender`.
 
 - Zeron source, brand artwork and adaptations: MIT; see data/LICENSE.zeron.
 - Geist and Geist Mono: SIL OFL 1.1; see data/fonts/licenses/Geist-OFL.txt.
@@ -43,7 +38,3 @@ is replaced by a bitmap.
 - Symbols file icons: MIT; see data/file-icons/LICENSE.symbols.
 - Curated themes retain their own source URL, revision and license in
   internal/design/themes.json and the original notices.
-
-The Rust reference theme exporter is offline build tooling, not an application
-runtime dependency. It exports original resolved palettes instead of guessing
-colors from screenshots. The Go executable embeds the resulting JSON.

@@ -115,12 +115,7 @@ func TestImportedAssetsMatchFrozenManifest(t *testing.T) {
 	if manifest.SourceCommit != "ab189159f10cf8e63c0502be75a59bbc487e0eaf" {
 		t.Fatal("source drift")
 	}
-	var imported int
-	for _, name := range Names() {
-		if !strings.HasPrefix(name, "artifacts/") {
-			imported++
-		}
-	}
+	imported := len(Names())
 	if len(manifest.Files) != imported {
 		t.Fatalf("manifest %d files, embedded imports %d", len(manifest.Files), imported)
 	}

@@ -11,7 +11,7 @@ identified explicitly below. `manifest.json` records the delivered bytes.
 | Fyne image / ICO codec | v0.1.1 | `go/fyne-image-LICENSE.txt`, `go/fyne-ico-LICENSE-reader.txt`, `go/fyne-ico-LICENSE-writer.txt` |
 | gobmp | `v0.0.0-20230614200233-a9de23ed2e25` | `go/gobmp-COPYING.txt` |
 | Models.dev catalog | JSON snapshot retrieved 2026-10-30 | `models-dev/LICENSE.txt` — original MIT, copyright 2025 models.dev |
-| Zeron source, artwork and rendering adapters | v0.2.128 / `ab189159f10cf8e63c0502be75a59bbc487e0eaf` | `zeron/LICENSE.txt` — original MIT text, copyright 2026 Wing |
+| Zeron source and artwork | v0.2.128 / `ab189159f10cf8e63c0502be75a59bbc487e0eaf` | `zeron/LICENSE.txt` — original MIT text, copyright 2026 Wing |
 | MyGo | v1.0.0-beta.14 + `rcode-native-ui.54` | `mygo/LICENSE.txt` — original MIT; patch source is fixed by `third_party/mygo.lock.json` in the source distribution |
 | Geist / Geist Mono | v1.7.2 | `fonts/Geist-OFL.txt`, `fonts/Geist-NOTICE.md` — original OFL 1.1 and reference font notice |
 | Solar Icons | imported reference Linear SVG set | `icons/Solar-ATTRIBUTION.md`, `icons/CC-BY-4.0.txt` |
@@ -19,16 +19,20 @@ identified explicitly below. `manifest.json` records the delivered bytes.
 | Zeron palette adaptations | 30 resolved variants, original audited revisions retained | `themes/Zeron-theme-adaptations-NOTICES.md` — verbatim theme section from Zeron's notices |
 | iTerm2-Color-Schemes | MyGo's generated Ghostty theme table | `themes/iTerm2-Color-Schemes-MIT.txt` — notice extracted from the generated source; this app selects its own Zeron theme palettes |
 | Go runtime | go1.27.5 | `go/Go-runtime-BSD-3-Clause.txt` |
-| purego | v0.11.1 | `go/purego-Apache-2.0.txt` |
+| ripgrep | 15.2.0 | `native/ripgrep-MIT.txt` |
+| skip2/go-qrcode | `v0.0.0-20200617195104-da1b6568686e` | `go/qrcode-MIT.txt` |
+| golang.org/x/term | v0.49.0 | `go/x-term-BSD-3-Clause.txt`, `go/x-term-PATENTS.txt` |
+| robfig/cron/v3 | v3.0.1 | `go/cron-MIT.txt` |
+| purego | v0.11.3 | `go/purego-Apache-2.0.txt` |
 | go-text/typesetting | v0.3.5 | `go/go-text-typesetting-LICENSE.txt` — upstream Unlicense OR BSD-3-Clause; HarfBuzz portions: `go/go-text-harfbuzz-MIT.txt` |
-| golang.org/x/image | v0.46.0 | `go/x-image-BSD-3-Clause.txt` |
-| golang.org/x/net | v0.64.0 | `go/x-net-BSD-3-Clause.txt` |
-| golang.org/x/text | v0.44.0 | `go/x-text-BSD-3-Clause.txt` |
-| golang.org/x/sys | v0.50.0 | `go/x-sys-BSD-3-Clause.txt`, `go/x-sys-PATENTS.txt` |
+| golang.org/x/image | v0.49.0 | `go/x-image-BSD-3-Clause.txt` |
+| golang.org/x/net | v0.65.0 | `go/x-net-BSD-3-Clause.txt` |
+| golang.org/x/text | v0.45.0 | `go/x-text-BSD-3-Clause.txt` |
+| golang.org/x/sys | v0.51.0 | `go/x-sys-BSD-3-Clause.txt`, `go/x-sys-PATENTS.txt` |
 | go-latex/latex | `v0.0.0-20250304174226-2790903426af` | `go/go-latex-BSD-3-Clause.txt` |
-| go.yaml.in/yaml/v3 | v3.0.5 | `go/yaml-v3-LICENSE.txt`, `go/yaml-v3-NOTICE.txt` — original mixed MIT/Apache-2.0 terms and Canonical notice; the complete Apache-2.0 text is also delivered in `go/purego-Apache-2.0.txt` |
+| go.yaml.in/yaml/v3 | v3.0.6 | `go/yaml-v3-LICENSE.txt`, `go/yaml-v3-NOTICE.txt` — original mixed MIT/Apache-2.0 terms and Canonical notice; the complete Apache-2.0 text is also delivered in `go/purego-Apache-2.0.txt` |
 | dlclark/regexp2 | v1.12.0 | `go/regexp2-MIT.txt`, `go/regexp2-ATTRIB.txt` — original Doug Clark MIT license plus verbatim Microsoft MIT, Go BSD and Mono test-data attribution |
-| santhosh-tekuri/jsonschema/v6 | v6.0.2 | `go/jsonschema-Apache-2.0.txt` — original upstream license |
+| santhosh-tekuri/jsonschema/v6 | v6.0.3 | `go/jsonschema-Apache-2.0.txt` — original upstream license |
 | go-text/typesetting-utils | `v0.0.0-20260419141703-4ffe8874dabc` | `go/go-text-typesetting-utils-test-only-LICENSE.txt`; test dependency, not application fixture-font redistribution |
 | Ghostty-VT | `befcdfd2c3a1cb24d9ec886e93c95b2b5daa7028` | `native/Ghostty-MIT.txt`, `native/PROVENANCE.md`, native manifest and component licenses |
 | Fira Math | 0.3.4 | `fonts/OFL-FiraMath.txt` |
@@ -45,17 +49,14 @@ identified explicitly below. `manifest.json` records the delivered bytes.
 | rustybuzz | 0.20.1 | `renderers/rustybuzz-0.20.1-MIT.txt` |
 | Image thumbnail source artwork | imported reference asset | `artwork/image-thumbnail-MIT.txt` — original supplied text |
 
-The application embeds all six unmodified mathematical OTF faces for runtime
-Go formula layout, in addition to the Geist fonts and the historical vector
-fixtures. Their frozen source paths and SHA-256 hashes are recorded in
-`internal/assets/manifest.json` under `runtimeMathFonts`. The runtime uses
-go-latex's AST/symbol backend with the application's native box compositor;
-it does not load the Rust renderers. The original Rust and vector-generation
-terms remain recorded for the historical generated assets.
+GCode uses go-latex and a native Go layout engine for formulas. The six
+original mathematical OTF files are listed in `internal/assets/manifest.json`
+under `runtimeMathFonts`. The renderer directory also retains notices for the
+former vector generation tools.
 
 ## Primary sources
 
-- Zeron: `https://github.com/zeronsh/zeron` (the local frozen reference is authoritative).
+- Zeron: `https://github.com/zeronsh/zeron`.
 - MyGo: `https://github.com/egoist/mygo/tree/v1.0.0-beta.14`.
 - Geist: `https://github.com/vercel/geist-font/tree/v1.7.2`.
 - Symbols: `https://github.com/miguelsolorio/vscode-symbols/tree/296ef1b62287fb2315cb5651e552e09e8c8e1de8`.
@@ -63,9 +64,9 @@ terms remain recorded for the historical generated assets.
 - LPPL 1.3c: `https://www.latex-project.org/lppl/lppl-1-3c.txt`.
 - Go library license files were copied from the local Go module cache at the exact
   versions listed above; the Go runtime license comes from the selected go1.27.5 toolchain.
-  The Go runtime and all four Go x/ modules also retain their supplied `PATENTS`
+  The Go runtime and all five Go x/ modules also retain their supplied `PATENTS`
   additional IP-rights grant documents in `go/`.
-- Plugin frontmatter parsing uses `go.yaml.in/yaml/v3`; ECMAScript hook matcher
+- Skill and prompt frontmatter parsing uses `go.yaml.in/yaml/v3`; ECMAScript hook matcher
   expressions use `github.com/dlclark/regexp2`. Their `LICENSE`, `NOTICE` and `ATTRIB`
   files above are retained byte for byte from the pinned module versions.
 - Renderer licenses were copied from the corresponding exact local Cargo registry sources.
