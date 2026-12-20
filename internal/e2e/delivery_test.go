@@ -1,0 +1,397 @@
+//go:build e2e
+
+package e2e
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"gcode/internal/contracts"
+)
+
+func openDeliveryApp(t *testing.T, endpoint, behavior string, compact bool) (*nativeApp, string, string) {
+	t.Helper()
+	binary, artifacts := testPaths(t)
+	data := filepath.Join(artifacts, "data")
+	core := openProfile(t, data)
+	configureChat(t, core, endpoint)
+	settings := executionSettings(t, core)
+	settings.General.ActiveTurnSendBehavior = behavior
+	settings.General.CompactMode = compact
+	settings.Appearance.ReduceMotion = true
+	execute(t, core, contracts.UpdateSettings{Settings: &settings})
+	execute(t, core, contracts.CreateSession{Name: "Execution"})
+	sessionID := snapshot(t, core).Sessions[0].ID
+	modelID := "local/assistant"
+	execute(t, core, contracts.UpdateSession{ID: sessionID, ModelID: &modelID})
+	closeProfile(t, core)
+	app := startAppReady(t, binary, artifacts, "execution", data, "back-to-conversations", "--local", "--language", "en", "--appearance", "dark", "--width", "1080", "--height", "820")
+	app.act("back-to-conversations", "press", "")
+	app.act("sidebar-session:"+sessionID, "press", "")
+	return app, data, sessionID
+}
+
+func submitInput(t *testing.T, app *nativeApp, text, label string) {
+	t.Helper()
+	app.act("input", "setValue", text)
+	app.await(label, func() error {
+		tree, err := app.client.tree()
+		if err != nil {
+			return err
+		}
+		button, err := tree.findKey("send")
+		if err != nil {
+			return err
+		}
+		if button.Label != label || slices.Contains(button.States, "disabled") {
+			return fmt.Errorf("action = %q %v", button.Label, button.States)
+		}
+		return nil
+	})
+	app.act("send", "press", "")
+}
+
+func TestDesktopLocalQueueAndSteering(t *testing.T) {
+	const (
+		start     = "Review current changes"
+		original  = "Check dependencies"
+		edited    = "Check dependency licenses"
+		second    = "Verify command arguments"
+		discarded = "Remove this follow-up"
+		steering  = "Include staged changes"
+	)
+	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	var mu sync.Mutex
+	var inputs []string
+	endpoint := chatEndpoint(t, func(text string) string {
+		mu.Lock()
+		inputs = append(inputs, text)
+		initial := len(inputs) == 1
+		mu.Unlock()
+		if initial {
+			select {
+			case <-gate:
+			case <-t.Context().Done():
+			case <-time.After(2 * time.Minute):
+				t.Error("first model request was not released")
+			}
+		}
+		return "Result for " + text
+	})
+	defer release()
+	app, data, id := openDeliveryApp(t, endpoint, contracts.DeliveryFollowUp, false)
+	submitInput(t, app, start, "Send message")
+	app.await("model started", func() error {
+		mu.Lock()
+		defer mu.Unlock()
+		if !slices.Equal(inputs, []string{start}) {
+			return fmt.Errorf("model requests: %q", inputs)
+		}
+		return nil
+	})
+	queue := func(want ...string) []contracts.QueuedMessage {
+		t.Helper()
+		var items []contracts.QueuedMessage
+		app.await("queue order", func() error {
+			state, err := readCommittedSnapshot(data)
+			if err != nil {
+				return err
+			}
+			items = state.Queue
+			var got []string
+			for _, item := range items {
+				if item.SessionID != id || item.Delivery != contracts.DeliveryFollowUp {
+					return fmt.Errorf("unexpected delivery: %+v", item)
+				}
+				got = append(got, item.Text)
+			}
+			if !slices.Equal(got, want) {
+				return fmt.Errorf("queue: got %q, want %q", got, want)
+			}
+			return nil
+		})
+		return items
+	}
+	toQueue := []string{original, second, discarded, steering}
+	var rows []contracts.QueuedMessage
+	for i, text := range toQueue {
+		submitInput(t, app, text, "Queue for the next turn")
+		rows = queue(toQueue[:i+1]...)
+		app.waitKey("queue-edit:" + rows[i].ID)
+	}
+	app.act("queue-edit:"+rows[0].ID, "press", "")
+	app.act("queue-editor-text", "setValue", edited)
+	app.capture("edit-follow-up")
+	app.act("queue-editor-save", "press", "")
+	queue(edited, second, discarded, steering)
+	app.act("queue-remove:"+rows[2].ID, "press", "")
+	queue(edited, second, steering)
+	app.await("edited row visible and deleted row removed", func() error {
+		tree, err := app.client.tree()
+		if err != nil {
+			return err
+		}
+		if !activityTreeContains(tree, edited) || activityTreeContains(tree, discarded) {
+			return fmt.Errorf("queue did not refresh")
+		}
+		return nil
+	})
+	from := app.waitKey("queue-edit:" + rows[0].ID).Bounds
+	to := app.waitKey("queue-edit:" + rows[1].ID).Bounds
+	x, y, end := from.X-80, from.Y+from.Height/2, to.Y+to.Height*.85
+	if err := app.client.call("input", map[string]any{"events": []map[string]any{
+		{"type": "pointerMove", "x": x, "y": y},
+		{"type": "pointerDown", "x": x, "y": y},
+		{"type": "pointerMove", "x": x, "y": end},
+	}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.client.call("input", map[string]any{"events": []map[string]any{{"type": "pointerUp", "x": x, "y": end}}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	queue(second, edited, steering)
+	app.capture("reordered")
+	app.act("queue-steer:"+rows[3].ID, "press", "")
+	app.await("one row becomes steering", func() error {
+		state, err := readCommittedSnapshot(data)
+		if err != nil {
+			return err
+		}
+		for _, row := range state.Queue {
+			if row.ID == rows[3].ID && row.Delivery == contracts.DeliverySteer {
+				return nil
+			}
+		}
+		return fmt.Errorf("waiting for steering")
+	})
+	release()
+	want := []string{start, steering, second, edited}
+	app.await("steering followed by two distinct turns", func() error {
+		state, err := readCommittedSnapshot(data)
+		if err != nil {
+			return err
+		}
+		if len(state.Sessions) != 1 || state.Sessions[0].LastOutcome != "completed" || state.Sessions[0].Status != contracts.Idle || len(state.Queue) > 0 {
+			return fmt.Errorf("waiting for queued turns to settle")
+		}
+		var users []string
+		for _, m := range state.Messages[id] {
+			if m.Role != "user" || len(m.Blocks) == 0 {
+				continue
+			}
+			users = append(users, m.Blocks[0].Text)
+			if m.Blocks[0].Text == steering && (m.TurnID == "" || m.ID != rows[3].ID) {
+				return fmt.Errorf("lost steering identity %+v", m)
+			}
+		}
+		if !slices.Equal(users, want) || len(state.Runs) != 3 {
+			return fmt.Errorf("user messages %q across %d runs", users, len(state.Runs))
+		}
+		return nil
+	})
+	mu.Lock()
+	got := slices.Clone(inputs)
+	mu.Unlock()
+	if !slices.Equal(got, want) {
+		t.Fatalf("model received %q, want %q", got, want)
+	}
+	app.capture("queue-finished")
+	app.stop()
+}
+
+func TestDesktopLocalBackgroundNotifications(t *testing.T) {
+	for _, compact := range []bool{false, true} {
+		t.Run(fmt.Sprintf("compact=%t", compact), func(t *testing.T) { checkBackgroundNotifications(t, compact) })
+	}
+}
+
+func checkBackgroundNotifications(t *testing.T, compact bool) {
+	const (
+		request     = "Check the service and inspect the changes"
+		task        = "Review the modified files"
+		shellResult = "service-response-4398"
+		agentResult = "review-complete-3918"
+	)
+	var calls, shellCalls, childCalls atomic.Int32
+	shell, child := make(chan struct{}), make(chan struct{})
+	finishShell := sync.OnceFunc(func() { close(shell) })
+	finishChild := sync.OnceFunc(func() { close(child) })
+	wait := func(r *http.Request, gate <-chan struct{}) bool {
+		select {
+		case <-gate:
+			return true
+		case <-r.Context().Done():
+			return false
+		case <-time.After(90 * time.Second):
+			t.Error("background task never released")
+			return false
+		}
+	}
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		shellCalls.Add(1)
+		if wait(r, shell) {
+			fmt.Fprintln(w, shellResult)
+		}
+	}))
+	defer service.Close()
+	command := "curl -fsS " + service.URL
+	if contracts.DefaultShell() == "powershell" {
+		command = "Invoke-RestMethod -Uri " + service.URL
+	}
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(io.LimitReader(r.Body, 2<<20))
+		if err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		var body struct {
+			Messages []struct {
+				Role    string
+				Content json.RawMessage
+			}
+		}
+		if err := json.Unmarshal(raw, &body); err != nil || len(body.Messages) == 0 {
+			http.Error(w, "missing messages", 400)
+			return
+		}
+		send := func(delta map[string]any, reason string) {
+			data, err := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": delta, "finish_reason": reason}}})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", data)
+		}
+		reply := func(s string) { send(map[string]any{"content": s}, "stop") }
+		call := func(tool string, args map[string]any) {
+			args["run_in_background"] = true
+			encoded, err := json.Marshal(args)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			send(map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": "invoke-" + tool, "function": map[string]any{"name": tool, "arguments": string(encoded)}}}}, "tool_calls")
+		}
+		last := body.Messages[len(body.Messages)-1]
+		if last.Role == "user" && strings.Contains(string(last.Content), task) {
+			childCalls.Add(1)
+			if wait(r, child) {
+				reply(agentResult)
+			}
+			return
+		}
+		switch calls.Add(1) {
+		case 1:
+			call("shell", map[string]any{"command": command, "description": "Check service"})
+		case 2:
+			if !strings.Contains(string(raw), "Running in background: task_") {
+				t.Error("missing shell task id")
+			}
+			call("subagent", map[string]any{"agent": "Explore", "task": task})
+		case 3:
+			if !strings.Contains(string(raw), "Background subagent started.") {
+				t.Error("missing child session id")
+			}
+			reply("Two checks started.")
+		case 4:
+			if strings.Count(string(raw), shellResult) != 1 || !strings.Contains(string(raw), "Background command task_") || strings.Contains(string(raw), agentResult) {
+				t.Error("unexpected command notification")
+			}
+			reply("Service check finished.")
+		case 5:
+			if strings.Count(string(raw), agentResult) != 1 || !strings.Contains(string(raw), "Background subagent result:") {
+				t.Error("unexpected subagent notification")
+			}
+			reply("Both checks finished.")
+		default:
+			t.Error("extra parent request")
+			http.Error(w, "unexpected request", 400)
+		}
+	}))
+	defer provider.Close()
+	defer finishChild()
+	defer finishShell()
+	app, data, id := openDeliveryApp(t, provider.URL, contracts.DeliverySteer, compact)
+	submitInput(t, app, request, "Send message")
+	awaitTurn := func(text string, turns int) {
+		t.Helper()
+		opened := false
+		app.await(text, func() error {
+			state, err := readCommittedSnapshot(data)
+			if err != nil {
+				return err
+			}
+			if shellCalls.Load() != 1 || childCalls.Load() != 1 || calls.Load() != int32(turns+2) || len(state.Sessions) != 2 || len(state.Runs) != turns+1 || len(state.Queue) != 0 {
+				return fmt.Errorf("shell=%d child=%d parent=%d sessions=%d turns=%d queued=%d", shellCalls.Load(), childCalls.Load(), calls.Load(), len(state.Sessions), len(state.Runs), len(state.Queue))
+			}
+			for _, run := range state.Runs {
+				if (run.SessionID == id || turns == 3) && run.Status != contracts.RunStatusCompleted {
+					return fmt.Errorf("run %s is %s", run.ID, run.Status)
+				}
+			}
+			want, label := "running", "Running"
+			if turns == 3 {
+				want, label = "completed", "Completed"
+			}
+			var childID string
+			users, agents := 0, 0
+			for _, msg := range state.Messages[id] {
+				for _, b := range msg.Blocks {
+					if a := b.Subagent; a != nil {
+						agents++
+						childID = a.SessionID
+						if a.Status != want || want == "completed" && a.Summary != agentResult {
+							return fmt.Errorf("persisted agent = %+v", a)
+						}
+					}
+				}
+				if msg.Role == "user" {
+					users++
+				}
+			}
+			if users != 1 || agents != 1 {
+				return fmt.Errorf("%d user messages and %d agents after one submission", users, agents)
+			}
+			tree, err := app.client.tree()
+			if err != nil {
+				return err
+			}
+			if !activityTreeContains(tree, text) {
+				return fmt.Errorf("main conversation has not rendered %q", text)
+			}
+			if compact && turns == 1 && !opened {
+				opened = true
+				app.act(app.awaitKeyPrefix("activity-toggle:"), "press", "")
+				return fmt.Errorf("opening activity")
+			}
+			node, err := tree.findKey("transcript-agent:" + childID)
+			if err != nil {
+				return err
+			}
+			if node.Label != "Open agent: Explore · "+label {
+				return fmt.Errorf("transcript agent reads %q, want %q", node.Label, label)
+			}
+			return nil
+		})
+	}
+	awaitTurn("Two checks started.", 1)
+	app.capture("waiting-for-tasks")
+	finishShell()
+	awaitTurn("Service check finished.", 2)
+	finishChild()
+	awaitTurn("Both checks finished.", 3)
+	app.capture("both-tasks-completed")
+	app.stop()
+}

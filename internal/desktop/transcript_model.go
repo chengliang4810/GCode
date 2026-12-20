@@ -210,8 +210,9 @@ func transcriptStamp(stamp uint64, message contracts.Message, compact bool) uint
 				}
 			}
 		}
-		if block.Subagent != nil {
-			hash = fnvMix(hash, block.Subagent.ID)
+		if child := block.Subagent; child != nil {
+			hash = fnvMix(hash, child.ID)
+			hash = fnvMix(hash, child.Status)
 		}
 		if question := block.Question; question != nil {
 			hash = fnvMix(hash, question.ID)
@@ -227,6 +228,9 @@ func transcriptStamp(stamp uint64, message contracts.Message, compact bool) uint
 }
 
 func activityRowStamp(row transcriptRow, streaming bool) uint64 {
+	if row.Block != nil && row.Block.Subagent != nil {
+		return fnvMix(0, row.Block.Subagent.Status)
+	}
 	if len(row.Activity) == 0 {
 		return 0
 	}

@@ -120,15 +120,15 @@ func (a *App) backgroundTaskDuration(task contracts.BackgroundTask) func() strin
 	return a.sessionActivityDuration(task.StartedAt, task.FinishedAt)
 }
 
-func backgroundTaskStatus(status string) string {
+func taskStatusLabel(status string) string {
 	switch status {
-	case "running":
+	case "running", "working":
 		return "Running"
 	case "completed":
 		return "Completed"
-	case "failed":
+	case "failed", "errored":
 		return "Failed"
-	case "killed":
+	case "killed", "interrupted", "cancelled":
 		return "Stopped"
 	default:
 		return "Ended"
@@ -160,7 +160,7 @@ func (a *App) backgroundTaskDirectoryGroup(title string, tasks []contracts.Backg
 	ui.Text(tr(title)).Style(s.FontWeight(600))
 	for _, task := range tasks {
 		a.controlSessionActivity(
-			task.Title, backgroundTaskStatus(task.Status), a.backgroundTaskDuration(task)).
+			task.Title, taskStatusLabel(task.Status), a.backgroundTaskDuration(task)).
 			OnClick(func() { a.openBackgroundTask(task) })
 	}
 }
@@ -182,7 +182,7 @@ func (a *App) backgroundTaskDetailView(taskID string) {
 			}
 			ui.Text(task.Title).Style(s.FontSize(design.TextSize(design.TextLarge)), s.FontWeight(600))
 			ui.Text(task.ID).Style(s.TextColor(a.palette.Muted))
-			ui.Text(tr("Status") + ": " + tr(backgroundTaskStatus(task.Status)))
+			ui.Text(tr("Status") + ": " + tr(taskStatusLabel(task.Status)))
 			duration := a.backgroundTaskDuration(task)
 			ui.Text(func() string { return tr("Duration") + ": " + duration() }).Style(s.FontFeatures("tnum"))
 			if task.Command != "" {

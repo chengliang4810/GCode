@@ -64,7 +64,7 @@ func TestSubagentSideTranscriptIsReadOnlyAndPreservesMainDraft(t *testing.T) {
 	}
 	app.apply(desktopSnapshot(t, app.service, firstID, child.ID))
 	tt := ui.NewTester(app.View, 1320, 880)
-	if err := tt.Click("Open agent: Explore"); err != nil {
+	if err := tt.Click("Open agent: Explore · Completed"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(300 * time.Millisecond)

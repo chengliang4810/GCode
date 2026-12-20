@@ -401,7 +401,7 @@ func TestTranscriptWorkingStatusReplacesNewestGroupSummary(t *testing.T) {
 					}
 					if !compact {
 						status, statusOK := tt.Find(caption)
-						card, cardOK := tt.Find("Open agent: Inspect callers")
+						card, cardOK := tt.Find("Open agent: Inspect callers · Running")
 						if !statusOK || !cardOK || card.Y+card.H > status.Y {
 							t.Fatalf("active group did not follow child: status=%+v card=%+v", status, card)
 						}
@@ -676,7 +676,7 @@ func TestTranscriptSubagentOpensSideTabAndPreservesCentralDraft(t *testing.T) {
 	}}}
 	a.workspace.Update(a.state)
 	tt := ui.NewTester(a.View, 1320, 880)
-	if err := tt.Click("Open agent: Schema reviewer"); err != nil {
+	if err := tt.Click("Open agent: Schema reviewer · Completed"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(300 * time.Millisecond)
