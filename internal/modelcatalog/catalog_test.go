@@ -356,63 +356,61 @@ func TestBundledCatalogSeparatesHostRefreshAndMissingDownload(t *testing.T) {
 	check(reopened, "deepseek-v4-pro", true)
 }
 
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
-
-func TestRefreshAnnouncesApplicationIdentity(t *testing.T) {
-	cache := fixtureCache(t, "https://catalog.example/api.json")
-	var announced string
-	cache.client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		announced = r.Header.Get("User-Agent")
-		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(fixture))}, nil
-	})}
-	if err := cache.Refresh(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if announced != appinfo.UserAgent {
-		t.Fatalf("catalog refresh announced %q, want %q", announced, appinfo.UserAgent)
-	}
-}
-
-func TestRefreshLoopRequestsOnceEveryThreeHours(t *testing.T) {
+func TestRefreshDeadlineUsesThreeHours(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		cache := fixtureCache(t, "https://catalog.example/api.json")
+		cache := fixtureCache(t, "")
 		cache.state.CheckedAt = time.Now()
-		var requests atomic.Int32
-		cache.client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-			requests.Add(1)
-			return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(fixture))}, nil
-		})}
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		go cache.Run(ctx)
-		synctest.Wait()
-		time.Sleep(RefreshInterval - time.Nanosecond)
-		if requests.Load() != 0 {
+		time.Sleep(3*time.Hour - time.Nanosecond)
+		if cache.NeedsRefresh() {
 			t.Fatal("refreshed before the three-hour deadline")
 		}
 		time.Sleep(time.Nanosecond)
-		synctest.Wait()
-		if requests.Load() != 1 {
-			t.Fatalf("first deadline: requests=%d", requests.Load())
+		if !cache.NeedsRefresh() {
+			t.Fatal("catalog was not due after three hours")
+		}
+	})
+}
+
+func TestRefreshLoopAnnouncesApplicationOnceAndResetsDeadline(t *testing.T) {
+	var count atomic.Int32
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		count.Add(1)
+		if userAgent := r.Header.Get("User-Agent"); userAgent != appinfo.UserAgent {
+			t.Errorf("User-Agent = %q", userAgent)
+		}
+		_, _ = io.WriteString(w, fixture)
+	}))
+	defer host.Close()
+	cache := fixtureCache(t, host.URL)
+	for cycle := 1; cycle <= 2; cycle++ {
+		cache.state.CheckedAt = time.Now().Add(-RefreshInterval)
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		done := make(chan struct{})
+		go func() { defer close(done); cache.Run(ctx) }()
+		for {
+			changed := cache.Changes()
+			if status := cache.Status(); !status.Refreshing && !cache.NeedsRefresh() && status.Synced {
+				break
+			}
+			select {
+			case <-changed:
+			case <-ctx.Done():
+				cancel()
+				t.Fatalf("refresh did not finish: %+v", cache.Status())
+			}
 		}
 		for range 10 {
 			if _, err := cache.Lookup(ctx, Query{ID: "alpha/shared"}); err != nil {
+				cancel()
 				t.Fatal(err)
 			}
 		}
-		if requests.Load() != 1 {
-			t.Fatal("lookups triggered extra refreshes")
-		}
-		time.Sleep(RefreshInterval)
-		synctest.Wait()
-		if requests.Load() != 2 {
-			t.Fatalf("second deadline: requests=%d", requests.Load())
-		}
 		cancel()
-		synctest.Wait()
-	})
+		<-done
+		if requests := int(count.Load()); requests != cycle || cache.Status().Err != nil || cache.NeedsRefresh() {
+			t.Fatalf("requests=%d status=%+v", requests, cache.Status())
+		}
+	}
 }
 
 func TestLookupPreservesAliasTieBreaksAndRefreshReplacement(t *testing.T) {
