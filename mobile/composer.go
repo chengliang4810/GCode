@@ -138,11 +138,7 @@ func (a *app) conversationComposer(k tokens, position *conversationNavigation, s
 						}
 						button := composerAction(k, a.t(label), "arrow-up", composerActionOptions{circle: true, disabled: state.disabled, action: func() { a.send("") }})
 						if state.delivery != "" && !state.disabled {
-							button.PopoverMenu(func(menu *ui.Menu) {
-								menu.ItemStyle(s.MinHeight(k.TapTarget))
-								menu.Item(a.t("Steer the running response")).ID(contracts.DeliverySteer).OnClick(func() { a.send(contracts.DeliverySteer) })
-								menu.Item(a.t("Queue for the next turn")).ID(contracts.DeliveryFollowUp).OnClick(func() { a.send(contracts.DeliveryFollowUp) })
-							})
+							sendMenu(k, button, a.t("Steer the running response"), a.t("Queue for the next turn"), a.send)
 						}
 					})
 				}, func() {

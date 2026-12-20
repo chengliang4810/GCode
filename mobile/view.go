@@ -383,7 +383,7 @@ func (a *app) sessionsView() bool {
 			return true
 		}
 	}
-	phoneBar(k, a.conversationBar(k))
+	a.conversationBar(k)
 	a.sessionList(k, false)
 	return false
 }
@@ -413,39 +413,44 @@ func (a *app) projectHeader(k tokens, project projectRow) {
 	})
 }
 
-func (a *app) conversationBar(k tokens) barOptions {
-	var options barOptions
-	if a.projectID != "" {
-		options.Leading = func() {
-			barIcon(k, "alt-arrow-left", a.t("Back"), false, a.closeProject)
+func (a *app) conversationBar(k tokens) {
+	type availability struct{ search, connected, busy bool }
+	ui.DynamicOn(func() availability {
+		a.hostRevision.Get()
+		a.pairingUpdates().Get()
+		return availability{a.link.canSearchConversations(), a.link.connected(), a.busy}
+	}, func(state availability) {
+		var options barOptions
+		if a.projectID != "" {
+			options.Leading = func() {
+				barIcon(k, "alt-arrow-left", a.t("Back"), false, a.closeProject)
+			}
+		} else if state.search {
+			options.Leading = func() { a.conversationSearchButton(k) }
 		}
-	} else if a.link.canSearchConversations() {
-		options.Leading = func() { a.conversationSearchButton(k) }
-	}
-	if a.link.connected() || a.scanPairingCode != nil {
-		options.Trailing = func() {
-			barIconMenu(k, "add-circle", a.t("New"), a.busy, func(menu *ui.Menu) {
-				creationDisabled := a.busy || !a.link.connected()
-				menu.Item(a.t("New conversation")).ID("new-conversation").Disabled(creationDisabled).OnClick(func() {
-					a.create()
-				})
-				menu.Item(a.t("New project")).ID("new-project").Disabled(creationDisabled).OnClick(func() {
-					a.openNewProject()
-				})
-				if project, found := a.selectedProject(); found {
-					a.markProjectReadMenuItem(menu, project, creationDisabled)
-				}
-				if a.scanPairingCode != nil {
-					menu.Item(a.t("Scan pairing QR code")).ID("scan-pairing-code").
-						Disabled(a.busy || a.scanningPairingCode).OnClick(func() {
-						a.startPairing()
-						a.scanInvitation()
-					})
-				}
-			})
+		if state.connected || a.scanPairingCode != nil {
+			options.Trailing = func() {
+				barIconMenu(k, "add-circle", a.t("New"), state.busy, a.newConversationMenu)
+			}
 		}
+		phoneBar(k, options)
+	})
+}
+
+func (a *app) newConversationMenu(menu *ui.Menu) {
+	creationDisabled := a.busy || !a.link.connected()
+	menu.Item(a.t("New conversation")).ID("new-conversation").Disabled(creationDisabled).OnClick(a.create)
+	menu.Item(a.t("New project")).ID("new-project").Disabled(creationDisabled).OnClick(a.openNewProject)
+	if project, found := a.selectedProject(); found {
+		a.markProjectReadMenuItem(menu, project, creationDisabled)
 	}
-	return options
+	if a.scanPairingCode != nil {
+		menu.Item(a.t("Scan pairing QR code")).ID("scan-pairing-code").
+			Disabled(a.busy || a.scanningPairingCode).OnClick(func() {
+			a.startPairing()
+			a.scanInvitation()
+		})
+	}
 }
 
 func (a *app) sessionList(k tokens, markOpen bool) {
@@ -531,7 +536,7 @@ func (a *app) projectSessions(k tokens, project projectRow, markOpen bool) {
 // "Back", because the list never went away.
 func (a *app) panesView() {
 	k := a.phoneTokens()
-	phoneBar(k, a.conversationBar(k))
+	a.conversationBar(k)
 	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
 		// The seam is the list's own right border: the column keeps ListWidth
 		// edge to edge and the conversation gets exactly the rest, which

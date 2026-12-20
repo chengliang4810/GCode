@@ -206,6 +206,7 @@ func (a *app) startDevices() {
 		saved, err := a.store.readBindings()
 		a.update(func() {
 			a.busy = false
+			defer a.refreshPairing()
 			if err != nil {
 				a.notice = a.describe(err)
 			} else {
@@ -313,8 +314,7 @@ func (a *app) selectDevice(address string) {
 	if address == a.deviceAddress && a.link.connected() {
 		return
 	}
-	a.busy, a.notice = true, ""
-	a.repaint()
+	a.beginDeviceAction()
 	a.deviceWork(func() {
 		saved, err := a.store.selectBinding(address)
 		a.update(func() {
@@ -363,8 +363,7 @@ func (a *app) removeDevice(address string) {
 	if _, ok := a.bindings.get(address); !ok {
 		return
 	}
-	a.busy, a.notice = true, ""
-	a.repaint()
+	a.beginDeviceAction()
 	wasSelected := address == a.bindings.Selected
 	a.deviceWork(func() {
 		saved, err := a.store.removeBinding(address)
@@ -396,8 +395,7 @@ func (a *app) renameDevice(address, name string) {
 	if _, ok := a.bindings.get(address); !ok {
 		return
 	}
-	a.busy, a.notice = true, ""
-	a.repaint()
+	a.beginDeviceAction()
 	name = strings.TrimSpace(name)
 	a.deviceWork(func() {
 		saved, err := a.store.renameBinding(address, name)
@@ -426,6 +424,12 @@ func (a *app) replaceLink(address string, l *link) {
 	if a.screen == screenTranscript {
 		a.screen = screenSessions
 	}
+}
+
+func (a *app) beginDeviceAction() {
+	a.busy, a.notice = true, ""
+	a.refreshPairing()
+	a.repaint()
 }
 
 func (a *app) finishDeviceAction() {

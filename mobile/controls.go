@@ -1,6 +1,7 @@
 package main
 
 import (
+	"gcode/internal/contracts"
 	"path/filepath"
 	"strings"
 	"time"
@@ -766,6 +767,26 @@ func assistantMessage(k tokens, body string, streaming bool, openPreview, openFi
 	return rendered.Element
 }
 
+func touchMenuItem(k tokens, menu *ui.MenuParts, label, glyph string, choose func()) {
+	entry := menu.Item().Style(s.MinHeight(k.TapTarget), s.Padding(k.GapSmall, k.GapMid),
+		s.Radius(k.ButtonRadius), s.Align(s.Center), s.Gap(k.GapMid), s.Pressed(s.Background(k.Hit))).Label(label).OnClick(choose)
+	entry.Children(func() {
+		if glyph != "" {
+			ui.Icon(icon(glyph)).Style(s.Width(k.MessageActionIcon), s.Height(k.MessageActionIcon), s.TextColor(k.Text)).AccessHidden(true)
+		}
+		ui.Text(label).Style(s.FontSize(k.Label), s.TextColor(k.Text))
+	})
+}
+
+func sendMenu(k tokens, button ui.Element, steer, queue string, send func(string)) {
+	menu := ui.ContextMenuBase(button.HasPopup(ui.PopupMenu), ui.NewSignal(false))
+	menu.Popup(func(panel ui.Element) {
+		panel.Style(s.Background(k.Card), s.Radius(k.CardRadius), s.Padding(k.GapSmall))
+		touchMenuItem(k, menu, steer, "", func() { send(contracts.DeliverySteer) })
+		touchMenuItem(k, menu, queue, "", func() { send(contracts.DeliveryFollowUp) })
+	}, ui.Placement{Side: ui.SideTop, Align: s.End, Offset: k.TapTarget})
+}
+
 func messageCopyMenu(k tokens, body ui.Element, accessible, label string, copyMessage func()) {
 	open := ui.NewSignal(false)
 	body.Role(ui.RoleGroup).Label(accessible).Description(label).Focusable().HasPopup(ui.PopupMenu).
@@ -773,12 +794,7 @@ func messageCopyMenu(k tokens, body ui.Element, accessible, label string, copyMe
 	menu := ui.ContextMenuBase(body, open)
 	menu.Popup(func(panel ui.Element) {
 		panel.Style(s.Background(k.Card), s.Radius(k.CardRadius), s.Padding(k.GapSmall))
-		entry := menu.Item().Style(s.Height(k.TapTarget), s.Padding(0, k.GapMid),
-			s.Radius(k.ButtonRadius), s.Align(s.Center), s.Gap(k.GapMid)).Label(label).OnClick(copyMessage)
-		entry.Children(func() {
-			ui.Icon(icon("copy")).Style(s.Width(k.MessageActionIcon), s.Height(k.MessageActionIcon), s.TextColor(k.Text)).AccessHidden(true)
-			ui.Text(label).Style(s.FontSize(k.Label), s.TextColor(k.Text))
-		})
+		touchMenuItem(k, menu, label, "copy", copyMessage)
 	})
 }
 

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"gcode/internal/i18n"
 	"strings"
 	"testing"
 	"time"
@@ -227,11 +228,23 @@ func TestSessionsScreenOffersANewConversationAtEveryShape(t *testing.T) {
 	} {
 		t.Run(size.name, func(t *testing.T) {
 			a := newApp()
-			a.link.phase = phaseLive
-			a.link.mirror.state = contracts.Snapshot{Sessions: []contracts.Session{{ID: "s1", Title: "Fix the build", UpdatedAt: time.Now()}}}
+			a.busy = true
+			a.language = i18n.English
 			a.screen = screenSessions
 			tt := ui.NewTester(func() { a.view() }, float32(size.w), float32(size.h))
 			tt.Frame()
+			a.link.phase = phaseLive
+			a.link.mirror.state = contracts.Snapshot{Sessions: []contracts.Session{{ID: "s1", Title: "Fix the build", UpdatedAt: time.Now()}}}
+			a.hostProjectionChanged()
+			tt.Frame()
+			if button, found := tt.AccessByRole(ui.RoleMenuButton, a.t("New")); found && !button.Disabled {
+				t.Fatal("device initialization enabled creation too early")
+			}
+			a.finishDeviceAction()
+			tt.Frame()
+			if _, ok := tt.Find(a.t("Search conversations")); !ok {
+				t.Fatal("missing search after connection")
+			}
 			homeNewMenuBox(t, tt, a)
 			if _, ok := tt.AccessByRole(ui.RoleButton, a.t("New project")); ok {
 				t.Fatal("the project heading still has a creation button")
@@ -269,6 +282,12 @@ func TestMobileLongPressChoosesDeliveryOnce(t *testing.T) {
 			draft := a.conversationNavigation("one").draftSignal()
 			draft.Set("Only this message")
 			tt := build(t, a)
+			bottom := float32(48)
+			if tc.delivery == contracts.DeliverySteer {
+				bottom = 320
+			}
+			tt.SetInsets(24, 0, bottom, 0)
+			tt.Frame()
 			open := func() {
 				t.Helper()
 				button, ok := tt.AccessByRole(ui.RoleButton, a.t(tc.button))
@@ -280,6 +299,10 @@ func TestMobileLongPressChoosesDeliveryOnce(t *testing.T) {
 				tt.Advance(700 * time.Millisecond)
 				tt.FingerUp(point)
 				tt.Frame()
+				item, ok := tt.AccessByRole(ui.RoleMenuItem, a.t("Queue for the next turn"))
+				if !ok || item.Bounds.Y+item.Bounds.H > button.Bounds.Y {
+					t.Fatalf("menu must open above send: found=%t item=%+v button=%+v", ok, item.Bounds, button.Bounds)
+				}
 				if len(a.deviceNavigation().outbox) != 0 || draft.Peek() != "Only this message" {
 					t.Fatal("long press triggered a send")
 				}
