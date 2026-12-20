@@ -67,7 +67,9 @@ func TestFileAttachmentsPassManagedPathsInsteadOfContents(t *testing.T) {
 				t.Fatalf("agent path did not retain the original bytes: %q, %v", data, err)
 			}
 			if test.name == "说明 文档.txt" {
-				for _, tool := range agent.CoreTools() {
+				tools, tasks := agent.NewToolSet(t.Context(), agent.RunToolOptions{})
+				defer tasks.Close()
+				for _, tool := range tools {
 					if tool.Definition().Name != "read" {
 						continue
 					}

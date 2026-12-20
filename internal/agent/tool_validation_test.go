@@ -146,7 +146,7 @@ func TestToolSchemaCacheHasBoundedCapacity(t *testing.T) {
 }
 
 func TestCoreToolSchemasCompileForExecutionValidation(t *testing.T) {
-	for _, tool := range CoreTools() {
+	for _, tool := range testTools(t) {
 		t.Run(tool.Definition().Name, func(t *testing.T) {
 			_, err := PrepareToolArguments(tool.Definition(), json.RawMessage(`{}`))
 			if err != nil && (strings.Contains(err.Error(), "tool schema is invalid") ||
@@ -168,7 +168,7 @@ func TestRunReturnsSchemaErrorToModelForCorrection(t *testing.T) {
 			}
 		}, calls: []model.Call{{ID: "fixed", Name: "write", Arguments: `{"path":"result","content":"verified"}`}}},
 		chatStep{reply: "finished"})
-	err := Run(t.Context(), Options{Model: backend, Tools: CoreTools(), CWD: dir,
+	err := Run(t.Context(), Options{Model: backend, Tools: testTools(t), CWD: dir,
 		Record: func(model.Message) error { return nil }, Emit: func(Event) error { return nil }})
 	data, readErr := os.ReadFile(path)
 	if err != nil || readErr != nil || string(data) != "verified" {

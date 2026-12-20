@@ -57,7 +57,9 @@ func TestHookRuntimeAgentUsesActualToolsAndInheritedModel(t *testing.T) {
 				subagentText(w, model.Chat, `{"ok":true}`)
 			}))
 			writeResourceFile(t, cwd, "proof.txt", "REAL FILE EVIDENCE")
-			evaluate := hooks.Evaluator(hooks.Options{Model: boundHookModel(t, core), Tools: agent.CoreTools(), Protocol: model.Chat}, contracts.Session{})
+			tools, tasks := agent.NewToolSet(t.Context(), agent.RunToolOptions{})
+			defer tasks.Close()
+			evaluate := hooks.Evaluator(hooks.Options{Model: boundHookModel(t, core), Tools: tools, Protocol: model.Chat}, contracts.Session{})
 			result, err := evaluate(t.Context(), contracts.HookRule{Type: "agent", Prompt: "Read proof.txt and verify."}, agent.HookInput{CWD: cwd})
 			if repeat {
 				if err == nil || !strings.Contains(err.Error(), "50") || calls.Load() != 50 {

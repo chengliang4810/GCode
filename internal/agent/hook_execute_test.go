@@ -469,7 +469,7 @@ func TestHookToolParameterUpdateAndPermissionRequest(t *testing.T) {
 			var updated json.RawMessage
 			dir := t.TempDir()
 			var events []contracts.HookEvent
-			tool := hookedTool{Tool: ownedTool(t, CoreTools(), "write"), inputUpdated: func(raw json.RawMessage) { updated = raw },
+			tool := hookedTool{Tool: ownedTool(t, testTools(t), "write"), inputUpdated: func(raw json.RawMessage) { updated = raw },
 				hook: func(_ context.Context, input HookInput) (HookResult, error) {
 					events = append(events, input.Event)
 					switch input.Event {

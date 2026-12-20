@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -64,6 +63,9 @@ type backgroundTask struct {
 }
 
 func NewToolSet(ctx context.Context, options RunToolOptions) ([]Tool, *BackgroundTasks) {
+	if options.Shell == "" {
+		options.Shell = contracts.DefaultShell()
+	}
 	ownerCtx, cancel := context.WithCancel(ctx)
 	owner := &BackgroundTasks{ctx: ownerCtx, cancel: cancel, env: make(map[string]string, len(options.Env)),
 		tasks: map[string]*backgroundTask{}, openOutput: options.OpenOutput, taskStarted: options.TaskStarted, taskCompleted: options.TaskCompleted}
@@ -86,15 +88,15 @@ func (r *BackgroundTasks) Close() {
 }
 
 func (r *BackgroundTasks) ToolsForShell(shell, envFile string) []Tool {
-	if shell == "" {
-		shell = DefaultShell()
-	}
 	env := maps.Clone(r.env)
 	if shell == "bash" && envFile != "" {
 		env["GCODE_SESSION_ENV_FILE"] = envFile
 	}
-	tools := coreTools(shellTool{owner: r, shell: shell, env: env})
-	return append(tools, taskOutputTool{r}, taskStopTool{r})
+	return []Tool{
+		readTool{openOutput: r.openOutput}, writeTool{}, editTool{},
+		shellTool{owner: r, shell: shell, env: env}, webFetchTool{},
+		taskOutputTool{r}, taskStopTool{r},
+	}
 }
 
 func (r *BackgroundTasks) List() []contracts.BackgroundTask {
@@ -150,9 +152,7 @@ func (t shellTool) Definition() model.Tool {
 		"description": map[string]any{"type": "string", "description": "Short task label"},
 		"timeout":     map[string]any{"type": "number", "exclusiveMinimum": 0, "maximum": 600, "description": "Seconds to wait (default 120)"},
 	}
-	if t.owner != nil {
-		fields["run_in_background"] = map[string]any{"type": "boolean", "description": "Return a task ID immediately"}
-	}
+	fields["run_in_background"] = map[string]any{"type": "boolean", "description": "Return a task ID immediately"}
 	return toolDefinition("shell", "Run a command in the working directory. Use rg for searches.", fields, "command")
 }
 
@@ -176,12 +176,6 @@ func (t shellTool) Execute(ctx context.Context, cwd string, raw json.RawMessage)
 			return model.ToolOutput{}, errors.New("timeout must be positive and at most 600 seconds")
 		}
 	}
-	if t.owner == nil {
-		if args.Background {
-			return model.ToolOutput{}, errors.New("background commands require a session")
-		}
-		return RunShell(ctx, cwd, t.shell, args.Command, t.env, wait, nil)
-	}
 	if err := t.owner.ctx.Err(); err != nil {
 		return model.ToolOutput{}, err
 	}
@@ -195,17 +189,10 @@ func (t shellTool) Execute(ctx context.Context, cwd string, raw json.RawMessage)
 		}
 		return t.taskStarted(task), nil
 	}
-	if autoBackgroundEnabled() {
-		if longForegroundSleep(t.shell, args.Command) {
-			return model.ToolOutput{}, errors.New("foreground sleep of 25 seconds or more is blocked. Start work with run_in_background=true and wait for the completion notification")
-		}
-		return t.runForeground(ctx, cwd, args.Command, args.Description, wait)
+	if longForegroundSleep(t.shell, args.Command) {
+		return model.ToolOutput{}, errors.New("foreground sleep of 25 seconds or more is blocked. Start work with run_in_background=true and wait for the completion notification")
 	}
-	callCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	stop := context.AfterFunc(t.owner.ctx, cancel)
-	defer stop()
-	return RunShell(callCtx, cwd, t.shell, args.Command, t.env, wait, t.owner.openOutput)
+	return t.runForeground(ctx, cwd, args.Command, args.Description, wait)
 }
 
 func longForegroundSleep(shell, command string) bool {
@@ -247,14 +234,6 @@ func (t shellTool) taskStarted(task *backgroundTask) model.ToolOutput {
 		text += ". Completion will be reported automatically. End the turn if waiting; do not poll or sleep."
 	}
 	return model.ToolOutput{Text: text, Data: data}
-}
-
-func autoBackgroundEnabled() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("GCODE_DISABLE_AUTO_BACKGROUND_TASKS"))) {
-	case "1", "true", "yes", "on":
-		return false
-	}
-	return true
 }
 
 func (t shellTool) runForeground(ctx context.Context, cwd, command, description string, timeout time.Duration) (model.ToolOutput, error) {

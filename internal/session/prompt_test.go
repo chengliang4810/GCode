@@ -1,16 +1,14 @@
 package session
 
 import (
-	"strings"
-	"testing"
-
-	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"strings"
+	"testing"
 )
 
 func TestPromptUsesAvailableToolsOnly(t *testing.T) {
-	p := Prompt{Directory: t.TempDir(), Shell: agent.DefaultShell(), Skills: "\nSKILL.md", MCP: "discovery list", Instructions: "\nProject instructions"}
+	p := Prompt{Directory: t.TempDir(), Shell: contracts.DefaultShell(), Skills: "\nSKILL.md", MCP: "discovery list", Instructions: "\nProject instructions"}
 	read := []model.Tool{{Name: "read"}}
 	text := p.System(read)
 	if strings.Contains(text, "shell") || strings.Contains(text, "rg --files") || strings.Contains(text, "discovery list") || !strings.Contains(text, "SKILL.md") || !strings.Contains(text, "Project instructions") {

@@ -232,7 +232,7 @@ func TestRunTriggersImplementedHookEvents(t *testing.T) {
 		{ID: "read", Name: "read", Arguments: `{"path":"missing.txt"}`},
 	}}, chatStep{reply: "complete"})
 	err := Run(context.Background(), Options{
-		Model: backend, CWD: directory, Tools: CoreTools(), HookSource: "startup",
+		Model: backend, CWD: directory, Tools: testTools(t), HookSource: "startup",
 		Request: model.Request{History: []model.Message{{Role: "user", Text: "task", UserInput: true}}},
 		Record:  func(model.Message) error { return nil },
 		Emit:    func(Event) error { return nil },
@@ -271,7 +271,7 @@ func TestHookDeniesToolAndStopCanContinue(t *testing.T) {
 		chatStep{contains: []string{"blocked"}, reply: "finished"},
 		chatStep{contains: []string{"verify first"}, reply: "finished"})
 	err := Run(context.Background(), Options{
-		Model: backend, CWD: directory, Tools: CoreTools(),
+		Model: backend, CWD: directory, Tools: testTools(t),
 		Record: func(model.Message) error { return nil }, Emit: func(Event) error { return nil },
 
 		Hook: func(_ context.Context, input HookInput) (HookResult, error) {

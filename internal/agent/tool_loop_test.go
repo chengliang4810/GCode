@@ -19,7 +19,7 @@ func TestToolErrorsDropImagesAndKeepDisplayText(t *testing.T) {
 	writePNG(t, filepath.Join(dir, "source.png"), decodeReadImage(t, img))
 	var recorded model.Message
 	var ended ToolEnded
-	err := Run(t.Context(), Options{CWD: dir, Tools: CoreTools(),
+	err := Run(t.Context(), Options{CWD: dir, Tools: testTools(t),
 		Model: chatService(t, chatStep{calls: []model.Call{{ID: "image", Name: "read", Arguments: `{"path":"source.png"}`}}},
 			chatStep{reply: "done", contains: []string{"image withheld"}, inspect: func(raw string) {
 				if strings.Contains(raw, "data:image/") {
@@ -62,7 +62,7 @@ func TestReadToolsOverlapAndMutationIsBarrier(t *testing.T) {
 	var started, completed atomic.Int32
 	both := make(chan struct{})
 	var ids []string
-	err := Run(ctx, Options{CWD: dir, Tools: CoreTools(),
+	err := Run(ctx, Options{CWD: dir, Tools: testTools(t),
 		Model: chatService(t, chatStep{calls: []model.Call{
 			{ID: "a", Name: "read", Arguments: `{"path":"a"}`},
 			{ID: "b", Name: "read", Arguments: `{"path":"b"}`},

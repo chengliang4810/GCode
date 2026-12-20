@@ -44,7 +44,7 @@ func TestBashUsesOwnedTemporaryDirectory(t *testing.T) {
 func TestBashAndHooksDoNotInheritProviderCredentials(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "ambient-provider-secret")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "ambient-cloud-secret")
-	out, err := RunShell(t.Context(), t.TempDir(), "bash",
+	out, err := executeShell(t, t.Context(), t.TempDir(), "bash",
 		`printf '%s|%s' "$ANTHROPIC_API_KEY" "$AWS_SECRET_ACCESS_KEY"`, nil, 10*time.Second, nil)
 	if err != nil || out.Text != "|" {
 		t.Fatalf("shell inherited credentials: %q %v", out.Text, err)

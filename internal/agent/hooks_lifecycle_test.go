@@ -72,7 +72,7 @@ func TestHookLifecyclePostBatchUsesModelFacingToolResults(t *testing.T) {
 	}
 	var batches atomic.Int32
 	var postTools atomic.Int32
-	err := Run(context.Background(), Options{CWD: directory, Tools: CoreTools(),
+	err := Run(context.Background(), Options{CWD: directory, Tools: testTools(t),
 		Model:  chatService(t, chatStep{calls: []model.Call{{ID: "a", Name: "read", Arguments: `{"path":"a.txt"}`}, {ID: "b", Name: "read", Arguments: `{"path":"b.txt"}`}}}, chatStep{reply: "done", contains: []string{"a.txt", "b.txt"}}),
 		Record: func(model.Message) error { return nil }, Emit: func(Event) error { return nil },
 		Hook: func(_ context.Context, input HookInput) (HookResult, error) {
@@ -103,7 +103,7 @@ func TestHookLifecyclePostBatchUsesModelFacingToolResults(t *testing.T) {
 func TestHookLifecycleContinueFalseStopsToolAndModel(t *testing.T) {
 	directory := t.TempDir()
 	stop := false
-	err := Run(context.Background(), Options{CWD: directory, Tools: CoreTools(),
+	err := Run(context.Background(), Options{CWD: directory, Tools: testTools(t),
 		Model:  chatService(t, chatStep{calls: []model.Call{{ID: "write", Name: "write", Arguments: `{"path":"never.txt","content":"no"}`}}}),
 		Record: func(model.Message) error { return nil }, Emit: func(Event) error { return nil },
 		Hook: func(_ context.Context, input HookInput) (HookResult, error) {
@@ -126,7 +126,7 @@ func TestHookLifecyclePostBatchCanStopBeforeNextModelRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	var recorded []model.Message
-	err := Run(context.Background(), Options{CWD: directory, Tools: CoreTools(),
+	err := Run(context.Background(), Options{CWD: directory, Tools: testTools(t),
 		Model:  chatService(t, chatStep{calls: []model.Call{{ID: "read", Name: "read", Arguments: `{"path":"a.txt"}`}}}),
 		Record: func(message model.Message) error { recorded = append(recorded, message); return nil }, Emit: func(Event) error { return nil },
 		Hook: func(_ context.Context, input HookInput) (HookResult, error) {
@@ -172,7 +172,7 @@ func TestChangedToolVisibilityAppliesWithinSameBatch(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(directory, "SKILL.md"), []byte("Read only."), 0600); err != nil {
 		t.Fatal(err)
 	}
-	err := Run(t.Context(), Options{CWD: directory, Tools: CoreTools(), ToolAllowed: func(name string) bool { return !denied.Load() || name != "write" },
+	err := Run(t.Context(), Options{CWD: directory, Tools: testTools(t), ToolAllowed: func(name string) bool { return !denied.Load() || name != "write" },
 		Hook: func(_ context.Context, input HookInput) (HookResult, error) {
 			if input.Event == contracts.HookPostToolUse && input.ToolName == "read" {
 				denied.Store(true)

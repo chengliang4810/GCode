@@ -16,7 +16,7 @@ import (
 
 func TestAgentUsesModelInterfaceForRealToolRoundTrip(t *testing.T) {
 	workspace := t.TempDir()
-	tools := CoreTools()
+	tools := testTools(t)
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

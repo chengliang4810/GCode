@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"gcode/internal/contracts"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -308,7 +309,7 @@ func TestShellUsesEmbeddedRipgrepOnlyInChild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shell := DefaultShell()
+	shell := contracts.DefaultShell()
 	if (runtime.GOOS == "windows") != (shell == "powershell") {
 		t.Fatalf("wrong default shell %q", shell)
 	}
@@ -331,7 +332,7 @@ func TestShellUsesEmbeddedRipgrepOnlyInChild(t *testing.T) {
 			if !slices.Contains(cmd.Env, "PATH="+filepath.Dir(rg)+string(os.PathListSeparator)+root) {
 				t.Fatalf("private rg missing from child PATH")
 			}
-			got, err := RunShell(t.Context(), root, dialect, "rg --version; rg --files; rg -n 中文 file.txt", env, 30*time.Second, nil)
+			got, err := executeShell(t, t.Context(), root, dialect, "rg --version; rg --files; rg -n 中文 file.txt", env, 30*time.Second, nil)
 			if err != nil || !strings.Contains(got.Text, "ripgrep 15.2.0") || !strings.Contains(got.Text, "file.txt") || !strings.Contains(got.Text, "1:中文结果") {
 				t.Fatalf("rg result %s, %v", got.Text, err)
 			}
@@ -349,7 +350,7 @@ func TestShellCancellationProfilesAndOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("BASH_ENV", profile)
-	out, err := RunShell(t.Context(), root, "bash", `printf '你好' > shell.txt; printf out; printf err >&2; exit 7`, map[string]string{"BASH_ENV": profile}, 10*time.Second, nil)
+	out, err := executeShell(t, t.Context(), root, "bash", `printf '你好' > shell.txt; printf out; printf err >&2; exit 7`, map[string]string{"BASH_ENV": profile}, 10*time.Second, nil)
 	if err == nil || !strings.Contains(err.Error(), "7") || out.Data == nil {
 		t.Fatalf("exit status: %q %v", out.Text, err)
 	}
@@ -363,7 +364,7 @@ func TestShellCancellationProfilesAndOutput(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	_, err = RunShell(ctx, root, "bash", "sleep 30", nil, 30*time.Second, nil)
+	_, err = executeShell(t, ctx, root, "bash", "printf start; sleep 30", nil, 30*time.Second, nil)
 	if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 5*time.Second {
 		t.Fatalf("cancellation: %v", err)
 	}

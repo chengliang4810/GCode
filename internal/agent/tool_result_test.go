@@ -122,7 +122,7 @@ data: [DONE]
 			}
 			var recorded []model.Message
 			err = Run(t.Context(), Options{
-				Model: gateway, Tools: CoreTools(), Request: model.Request{History: []model.Message{{Role: "user", Text: "fetch the page"}}},
+				Model: gateway, Tools: testTools(t), Request: model.Request{History: []model.Message{{Role: "user", Text: "fetch the page"}}},
 				Hook: func(_ context.Context, input HookInput) (HookResult, error) {
 					if input.Event == contracts.HookPostToolUse {
 						return HookResult{Context: instruction}, nil

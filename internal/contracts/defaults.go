@@ -45,7 +45,7 @@ const DefaultThreadNamingModel = "current-model"
 // 那个值曾经也是默认值。
 func (s *Settings) Normalize() {
 	if s.General.Shell == "" {
-		s.General.Shell = DefaultShell(runtime.GOOS)
+		s.General.Shell = DefaultShell()
 	}
 	if s.Appearance.ThinkingDisplay == "" {
 		s.Appearance.ThinkingDisplay = "hidden"
@@ -65,8 +65,8 @@ func (g GeneralSettings) SubagentConcurrencyLimit() int {
 	return g.SubagentConcurrency
 }
 
-func DefaultShell(goos string) string {
-	if goos == "windows" {
+func DefaultShell() string {
+	if runtime.GOOS == "windows" {
 		return "powershell"
 	}
 	return "bash"

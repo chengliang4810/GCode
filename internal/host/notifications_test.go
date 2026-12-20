@@ -2,6 +2,8 @@ package host
 
 import (
 	"encoding/json"
+	"gcode/internal/contracts"
+	"gcode/internal/model"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -9,10 +11,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"gcode/internal/agent"
-	"gcode/internal/contracts"
-	"gcode/internal/model"
 )
 
 func TestBackgroundShellReturnsToOriginalConversation(t *testing.T) {
@@ -32,7 +30,7 @@ func TestBackgroundShellReturnsToOriginalConversation(t *testing.T) {
 			waiting := make(chan struct{})
 			summarizing, release := make(chan struct{}), make(chan struct{})
 			cmd := "until [ -f ready ]; do sleep 0.05; done; cat ready"
-			if agent.DefaultShell() == "powershell" {
+			if contracts.DefaultShell() == "powershell" {
 				cmd = "while (!(Test-Path -LiteralPath ready)) { Start-Sleep -Milliseconds 50 }; Get-Content -Raw ready"
 			}
 			args, err := json.Marshal(map[string]any{"command": cmd, "run_in_background": true, "description": "Wait for file"})

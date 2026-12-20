@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"gcode/internal/model"
 	"io"
 	"os"
 	"os/exec"
@@ -25,7 +26,7 @@ func ownedTool(t *testing.T, tools []Tool, name string) Tool {
 	t.Fatalf("missing tool %s", name)
 	return nil
 }
-func executeOwned(t *testing.T, tool Tool, args map[string]any) modelOutput {
+func executeOwned(t *testing.T, tool Tool, args map[string]any) model.ToolOutput {
 	t.Helper()
 	raw, err := json.Marshal(args)
 	if err != nil {
@@ -35,31 +36,24 @@ func executeOwned(t *testing.T, tool Tool, args map[string]any) modelOutput {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return modelOutput{out.Text, out.Data}
+	return out
 }
 
-type modelOutput struct {
-	Text string
-	Data any
+func testTools(t *testing.T) []Tool {
+	t.Helper()
+	tools, tasks := NewToolSet(t.Context(), RunToolOptions{})
+	t.Cleanup(tasks.Close)
+	return tools
 }
 
-func TestRunShellPublishesBackgroundOnlyWithAnOwner(t *testing.T) {
-	base := ownedTool(t, CoreTools(), "shell")
-	tools, taskSet := NewToolSet(t.Context(), RunToolOptions{Shell: "bash"})
-	defer taskSet.Close()
-	for index, tool := range []Tool{base, ownedTool(t, tools, "shell")} {
-		schema := tool.Definition().Parameters
-		properties := schema["properties"].(map[string]any)
-		_, ok := properties["run_in_background"]
-		if ok != (index == 1) {
-			t.Fatalf("invalid background schema: %+v", schema)
-		}
-		if fields := schema["required"].([]string); len(fields) != 1 || fields[0] != "command" {
-			t.Fatalf("required fields=%v", fields)
-		}
+func TestShellBackgroundSchema(t *testing.T) {
+	schema := ownedTool(t, testTools(t), "shell").Definition().Parameters
+	properties := schema["properties"].(map[string]any)
+	if _, ok := properties["run_in_background"]; !ok {
+		t.Errorf("missing background option: %v", schema)
 	}
-	if _, err := base.Execute(t.Context(), t.TempDir(), json.RawMessage(`{"command":"echo hello","run_in_background":true}`)); err == nil {
-		t.Fatal("standalone tool accepted a detached command")
+	if required := schema["required"].([]string); len(required) != 1 || required[0] != "command" {
+		t.Fatal(required)
 	}
 }
 
@@ -85,7 +79,7 @@ func TestBackgroundShellSelectionIsPerTurn(t *testing.T) {
 	id := started.Data.(map[string]any)["backgroundTaskId"].(string)
 	second := owner.ToolsForShell("bash", secondFile)
 	third := owner.ToolsForShell("powershell", firstFile)
-	if _, pwsh := exec.LookPath("pwsh"); pwsh == nil || DefaultShell() == "powershell" {
+	if _, pwsh := exec.LookPath("pwsh"); pwsh == nil || contracts.DefaultShell() == "powershell" {
 		out := executeOwned(t, ownedTool(t, third, "shell"), map[string]any{"command": `[Console]::Write("$env:GCODE_TEST_SESSION|$env:GCODE_SESSION_ENV_FILE|$env:GCODE_TEST_TURN")`})
 		if out.Text != "session||" {
 			t.Fatalf("PowerShell inherited Bash state: %q", out.Text)
@@ -111,7 +105,6 @@ func TestBackgroundShellSelectionIsPerTurn(t *testing.T) {
 }
 
 func TestShellRejectsLongForegroundSleep(t *testing.T) {
-	t.Setenv("GCODE_DISABLE_AUTO_BACKGROUND_TASKS", "")
 	for _, c := range []struct{ shell, command string }{
 		{"bash", "sleep 25"},
 		{"bash", " sleep 25.5 && echo ready"},
@@ -186,7 +179,6 @@ func TestBackgroundTaskRunsAndCanBeRetrieved(t *testing.T) {
 }
 
 func TestShellAutomaticallyContinuesAfterForegroundTimeout(t *testing.T) {
-	t.Setenv("GCODE_DISABLE_AUTO_BACKGROUND_TASKS", "")
 	root := t.TempDir()
 	completed := make(chan contracts.BackgroundTask, 1)
 	tools, tasks := NewToolSet(t.Context(), RunToolOptions{Shell: "bash", TaskCompleted: func(task contracts.BackgroundTask, _ string) { completed <- task }})
@@ -221,13 +213,14 @@ func TestShellAutomaticallyContinuesAfterForegroundTimeout(t *testing.T) {
 	}
 }
 
-func TestShellForegroundTimeoutWithAutomaticBackgroundDisabled(t *testing.T) {
-	t.Setenv("GCODE_DISABLE_AUTO_BACKGROUND_TASKS", "1")
+func TestCanceledForegroundCommandNeverPromotes(t *testing.T) {
 	tools, tasks := NewToolSet(t.Context(), RunToolOptions{Shell: "bash"})
 	defer tasks.Close()
-	_, err := ownedTool(t, tools, "shell").Execute(t.Context(), t.TempDir(), json.RawMessage(`{"description":"Wait","command":"sleep 30","timeout":0.05}`))
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	_, err := ownedTool(t, tools, "shell").Execute(ctx, t.TempDir(), json.RawMessage(`{"command":"printf started; sleep 30","timeout":10}`))
 	if !errors.Is(err, context.DeadlineExceeded) || len(tasks.List()) != 0 {
-		t.Fatalf("expected a foreground timeout with no background task, got %v", err)
+		t.Fatalf("foreground cancellation: %v, tasks=%v", err, tasks.List())
 	}
 }
 
@@ -366,11 +359,11 @@ func TestBackgroundTaskOwnerCancellationDoesNotAffectAnotherOwner(t *testing.T) 
 func TestRunShellKeepsEnvironmentLocalAndUsesExplicitShell(t *testing.T) {
 	root := t.TempDir()
 	before := os.Getenv("GCODE_TEST_CHILD_ONLY")
-	out, err := RunShell(context.Background(), root, "bash", `printf '%s' "$GCODE_TEST_CHILD_ONLY"`, map[string]string{"GCODE_TEST_CHILD_ONLY": "child value"}, 10*time.Second, nil)
+	out, err := executeShell(t, t.Context(), root, "bash", `printf '%s' "$GCODE_TEST_CHILD_ONLY"`, map[string]string{"GCODE_TEST_CHILD_ONLY": "child value"}, 10*time.Second, nil)
 	if err != nil || out.Text != "child value" || os.Getenv("GCODE_TEST_CHILD_ONLY") != before {
 		t.Fatalf("child env: %q %v", out.Text, err)
 	}
-	out, err = RunShell(context.Background(), root, "powershell", `[Console]::Write($env:GCODE_TEST_CHILD_ONLY)`, map[string]string{"GCODE_TEST_CHILD_ONLY": "powershell value"}, 60*time.Second, nil)
+	out, err = executeShell(t, t.Context(), root, "powershell", `[Console]::Write($env:GCODE_TEST_CHILD_ONLY)`, map[string]string{"GCODE_TEST_CHILD_ONLY": "powershell value"}, 60*time.Second, nil)
 	_, pwshErr := exec.LookPath("pwsh")
 	_, powershellErr := exec.LookPath("powershell")
 	if pwshErr != nil && powershellErr != nil {
@@ -380,7 +373,7 @@ func TestRunShellKeepsEnvironmentLocalAndUsesExplicitShell(t *testing.T) {
 	} else if err != nil || out.Text != "powershell value" {
 		t.Fatalf("explicit PowerShell: %q %v", out.Text, err)
 	}
-	if _, err := RunShell(context.Background(), root, "invalid", "echo invalid", nil, time.Second, nil); err == nil {
+	if _, err := executeShell(t, t.Context(), root, "invalid", "echo invalid", nil, time.Second, nil); err == nil {
 		t.Fatal("accepted unknown shell")
 	}
 }
@@ -397,7 +390,7 @@ func TestRunToolsSourceOnlyManagedSessionEnvFile(t *testing.T) {
 	if out.Text != "session value|argument" {
 		t.Fatalf("session environment: %s", out.Text)
 	}
-	if _, err := RunShell(context.Background(), root, "powershell", "echo x", map[string]string{"GCODE_SESSION_ENV_FILE": envFile}, time.Second, nil); err == nil {
+	if _, err := newShellCommand(t.Context(), root, "powershell", "echo x", map[string]string{"GCODE_SESSION_ENV_FILE": envFile}); err == nil {
 		t.Fatal("PowerShell accepted Bash environment file")
 	}
 }
