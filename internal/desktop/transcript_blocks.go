@@ -122,7 +122,7 @@ func (a *App) transcriptSubagent(agent contracts.Subagent) {
 	if agent.Status == "failed" || agent.Status == "errored" {
 		color = a.palette.Danger
 	}
-	button := ui.ButtonBase().Style(s.Width(s.Fill), s.Height(30), s.Padding(0, 8), s.Gap(8), s.Radius(9), s.BorderWidth(1), s.BorderColor(a.activityInk(.07)), s.Background(a.activityInk(.03)), s.TextColor(color), s.Align(s.Center), s.Justify(s.Start)).Label(tr("Open agent: ") + agent.Name + " · " + tr(taskStatusLabel(agent.Status)))
+	button := ui.ButtonBase().Style(s.Width(s.Fill), s.Height(30), s.Padding(0, 8), s.Gap(8), s.Radius(9), s.BorderWidth(1), s.BorderColor(a.activityInk(.07)), s.Background(a.activityInk(.03)), s.TextColor(color), s.Align(s.Center), s.Justify(s.Start)).Label(tr("Open agent: ") + agent.Name + " (" + tr(taskStatusLabel(agent.Status)) + ")")
 	if agent.SessionID != "" {
 		button.Key("transcript-agent:" + agent.SessionID).OnClick(func() { a.workspace.OpenSession(agent.SessionID) })
 	}

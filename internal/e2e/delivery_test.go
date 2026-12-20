@@ -380,7 +380,7 @@ func checkBackgroundNotifications(t *testing.T, compact bool) {
 			if err != nil {
 				return err
 			}
-			if node.Label != "Open agent: Explore · "+label {
+			if node.Label != "Open agent: Explore ("+label+")" {
 				return fmt.Errorf("transcript agent reads %q, want %q", node.Label, label)
 			}
 			return nil
