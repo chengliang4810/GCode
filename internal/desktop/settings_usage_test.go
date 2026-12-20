@@ -36,8 +36,8 @@ func TestSettingsUsageThemesAndNarrowWindows(t *testing.T) {
 				}
 				app.route = "settings"
 				app.selectSettingsSection("Usage statistics")
-				app.appUsage.report = appusage.Ledger{"history": history}.Report(now).Report
-				app.appUsage.generated = now
+				app.appUsage.report = appusage.Ledger{"history": history}.Report(now)
+
 				app.appUsage.invalidateDerivedUsage()
 				tt := ui.NewTester(app.View, float32(width), 1400)
 				tt.SetLocale(app.state.Settings.General.Language)

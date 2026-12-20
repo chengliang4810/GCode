@@ -29,7 +29,7 @@ func TestApplicationUsageRollsBackWithoutReopeningOtherSessions(t *testing.T) {
 		t.Fatal("unrelated conversation was loaded")
 	}
 	now := time.Now()
-	total := func() int64 { return journal.Usage.Report(now).Report.Summary.Total }
+	total := func() int64 { return journal.Usage.Report(now).Summary.Total }
 	if got := total(); got != 10 {
 		t.Fatalf("initial total=%d", got)
 	}
@@ -67,7 +67,7 @@ func TestApplicationUsageReadsOwnedSummaryOnly(t *testing.T) {
 	}
 	report := read()
 	key := appusage.Date(at.Local())
-	if report.Report.Summary.Total != 42 || report.Report.Summary.Cost.Amount != .42 {
+	if report.Summary.Total != 42 || report.Summary.Cost.Amount != .42 {
 		t.Fatal(report)
 	}
 	data, err := json.Marshal(report)
@@ -79,8 +79,8 @@ func TestApplicationUsageReadsOwnedSummaryOnly(t *testing.T) {
 			t.Fatalf("usage exposed %q", value)
 		}
 	}
-	delete(report.Report.Days[key].Models, "provider/model")
-	if got := read().Report.Days[key].Models["provider/model"]; got.Tokens != 42 || got.Cost.Amount != .42 {
+	delete(report.Days[key].Models, "provider/model")
+	if got := read().Days[key].Models["provider/model"]; got.Tokens != 42 || got.Cost.Amount != .42 {
 		t.Fatal("reader mutated saved report")
 	}
 }

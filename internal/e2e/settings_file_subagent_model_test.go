@@ -61,7 +61,7 @@ func TestDesktopLocalFileSubagentModelOverride(t *testing.T) {
 				}
 				return nil
 			})
-			captureFileSubagentModel(app, "file-model-default")
+			app.captureAfterIdle("file-model-default")
 			app.act("settings-model-trigger", "press", "")
 			app.act("model-special:inherit", "press", "")
 			app.act("file-subagent-save", "press", "")
@@ -77,7 +77,7 @@ func TestDesktopLocalFileSubagentModelOverride(t *testing.T) {
 				}
 				return fmt.Errorf("missing an explicit inherit override")
 			})
-			captureFileSubagentModel(app, "file-model-settings-inherit")
+			app.captureAfterIdle("file-model-settings-inherit")
 			app.act("file-subagent-edit:reviewer", "press", "")
 			app.act("settings-model-trigger", "press", "")
 			app.act("model-provider:team", "press", "")
@@ -140,12 +140,4 @@ func configureSubagentModels(t *testing.T, artifacts string) string {
 		}
 	}
 	return data
-}
-
-func captureFileSubagentModel(app *nativeApp, name string) {
-	app.t.Helper()
-	if err := app.client.call("idle", map[string]int{"timeout": 2000}, nil); err != nil {
-		app.t.Fatal(err)
-	}
-	app.capture(name)
 }

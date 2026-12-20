@@ -46,9 +46,9 @@ func TestCachedReportMatchesFreshCalendar(t *testing.T) {
 		if want := fresh.Report(at); !reflect.DeepEqual(got, want) {
 			t.Fatalf("cached report changed after reload on iteration %d", i)
 		}
-		for key, day := range got.Report.Days {
+		for key, day := range got.Days {
 			clear(day.Models)
-			delete(got.Report.Days, key)
+			delete(got.Days, key)
 		}
 		if !reflect.DeepEqual(ledger.Report(at), fresh.Report(at)) {
 			t.Fatal("report shared a mutable map with the ledger")
@@ -70,7 +70,7 @@ func TestReportRechecksFutureRecordsAndLocalMidnight(t *testing.T) {
 		{0, 10, 1}, {30 * time.Minute, 10, 0}, {time.Hour, 17, 2}, {-time.Hour, 0, 0}, {time.Hour, 17, 2},
 	} {
 		at := now.Add(tc.delta)
-		got := ledger.Report(at).Report.Summary
+		got := ledger.Report(at).Summary
 		if got.Total != tc.total || got.CurrentStreak != tc.streak {
 			t.Fatalf("at %s, report=%+v", at, got)
 		}

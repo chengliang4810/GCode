@@ -136,11 +136,11 @@ func TestModelRequestsAccountRetriesToolsModelsAndRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sum := report.Report.Summary
+	sum := report.Summary
 	if sum.Total != 66 || sum.Cost.Incomplete || math.Abs(sum.Cost.Amount-.0000655) > 1e-12 || sum.Cost != total.Cost || reloaded.Metrics[sessionID].Total.Totals.Cost != total.Cost {
 		t.Fatalf("application and conversation differ after price change, fork or restart: %+v %+v", sum, total)
 	}
-	rows := appusage.Providers(appusage.Window(report.Report, report.GeneratedAt, 2))
+	rows := appusage.Providers(appusage.Window(report, report.GeneratedAt, 2))
 	if len(rows) != 2 || rows[0].ID != "A" || rows[1].ID != "B" || rows[0].Tokens != 41 || rows[1].Tokens != 25 || math.Abs(rows[0].Cost.Amount-.0000255) > 1e-12 || math.Abs(rows[1].Cost.Amount-.00004) > 1e-12 {
 		t.Fatalf("provider totals = %+v", rows)
 	}

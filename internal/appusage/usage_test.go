@@ -16,7 +16,7 @@ func TestUsageWindowsAndModelGrouping(t *testing.T) {
 		{At: now, ModelID: "one/org/model", Usage: model.Usage{Input: 10}, Cost: model.Cost{Incomplete: true}},
 		{At: now, ModelID: "empty/model", Usage: model.Usage{Known: true}},
 	}}}
-	r := ledger.Report(now).Report
+	r := ledger.Report(now)
 	s := r.Summary
 	if s.Total != 250 || s.Input != 180 || s.Output != 70 || s.Cached != 70 || s.Cost.Amount != .875 || !s.Cost.Incomplete || s.Peak != 200 || s.LongestSessionMS != 1050 || s.LongestStreak != 2 || s.CurrentStreak != 2 {
 		t.Fatalf("summary=%+v", s)
@@ -46,7 +46,7 @@ func TestUsageUnknownTimeModelAndNegativeCounts(t *testing.T) {
 		{At: now, Usage: model.Usage{Input: -8, Output: -2, Cached: -1}},
 		{At: now.Add(time.Hour), Usage: model.Usage{Input: 1000}},
 	}}}
-	r := ledger.Report(now).Report
+	r := ledger.Report(now)
 	if s := r.Summary; s.Total != 25 || s.UnknownModelTokens != 25 || s.CurrentStreak != 0 || s.LongestStreak != 1 || s.Cached != 0 {
 		t.Fatal(s)
 	}
@@ -54,7 +54,7 @@ func TestUsageUnknownTimeModelAndNegativeCounts(t *testing.T) {
 	if days[5].Tokens != 20 || days[6].Tokens != 0 {
 		t.Fatal("request attributed to wrong date")
 	}
-	for _, rows := range [][]Model{Models(days), Providers(days)} {
+	for _, rows := range [][]Group{Models(days), Providers(days)} {
 		if len(rows) != 1 || rows[0].ID != "" || rows[0].Tokens != 20 {
 			t.Fatal(rows)
 		}
@@ -67,10 +67,25 @@ func TestWindowUsesCalendarDaysAcrossDST(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 11, 2, 12, 0, 0, 0, location)
-	days := Window(Ledger{}.Report(now).Report, now, 7)
+	days := Window(Ledger{}.Report(now), now, 7)
 	for i := 1; i < len(days); i++ {
 		if Date(days[i-1].Date.AddDate(0, 0, 1)) != Date(days[i].Date) || days[i].Date.Hour() != 0 {
 			t.Fatal(days)
+		}
+	}
+}
+
+func TestMissingUsageKeepsPriceIncompleteAcrossModelAndProviderGroups(t *testing.T) {
+	now := time.Now()
+	ledger := Ledger{"a": {Requests: []Record{
+		{At: now.AddDate(0, 0, -1), ModelID: "p/m", Cost: model.Cost{Incomplete: true}},
+		{At: now, ModelID: "p/m", Usage: model.Usage{Input: 40, Output: 10, Known: true}, Cost: model.Cost{Amount: .25}},
+		{At: now, ModelID: "p/zero", Usage: model.Usage{Known: true}},
+	}}}
+	days := Window(ledger.Report(now), now, 2)
+	for _, groups := range [][]Group{Models(days), Providers(days)} {
+		if len(groups) != 1 || groups[0].Tokens != 50 || !groups[0].Cost.Incomplete || groups[0].Cost.Amount != .25 {
+			t.Fatal(groups)
 		}
 	}
 }

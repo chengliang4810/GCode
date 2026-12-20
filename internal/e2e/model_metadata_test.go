@@ -116,6 +116,8 @@ func TestDesktopLocalSmartModelConfiguration(t *testing.T) {
 			app.capture("smart-model-configured")
 			app.act("context", "setValue", "234567")
 			app.act("output", "setValue", "12800")
+			app.act("input-price", "setValue", "1.25")
+			app.act("output-price", "setValue", "4.5")
 			app.act("model-input:image", "press", "")
 			app.act("save-model", "press", "")
 			app.await("smart form preserves manual selections in the host", func() error {
@@ -127,7 +129,7 @@ func TestDesktopLocalSmartModelConfiguration(t *testing.T) {
 					return fmt.Errorf("model not saved")
 				}
 				saved := providers[0].Models[0]
-				if saved.ID != "deepseek-v4.1-flash" || saved.ContextWindow != 234567 || saved.MaxOutput != 12800 ||
+				if saved.ID != "deepseek-v4.1-flash" || saved.ContextWindow != 234567 || saved.MaxOutput != 12800 || saved.InputPrice != 1.25 || saved.OutputPrice != 4.5 ||
 					!slices.Contains(saved.InputTypes, "image") || !slices.Equal(saved.ReasoningLevels, expected.ReasoningLevels) {
 					return fmt.Errorf("wrong saved metadata: %+v", saved)
 				}
@@ -146,6 +148,10 @@ func TestDesktopLocalSmartModelConfiguration(t *testing.T) {
 			}
 			app.capture("model-id-list")
 			app.act("edit-model-smart/deepseek-v4.1-flash", "press", "")
+			if app.waitKey("input-price").Value != "1.25" || app.waitKey("output-price").Value != "4.5" {
+				t.Fatal("reopening the model lost its prices")
+			}
+			app.captureAfterIdle("model-prices")
 			if app.waitKey("context").Value != "234567" {
 				t.Fatal("reopening discarded manual values")
 			}

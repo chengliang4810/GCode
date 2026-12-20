@@ -9,7 +9,7 @@ import (
 
 type rollup struct {
 	at, next time.Time
-	report   contracts.ApplicationUsageReport
+	report   contracts.ApplicationUsage
 }
 
 func (r *rollup) current(now time.Time) bool {
@@ -58,7 +58,7 @@ func summarize(records []Record, now time.Time) *rollup {
 			day.Turns++
 		}
 		day.Tools += max(0, row.Tools)
-		if tokens > 0 {
+		if tokens > 0 || row.Cost.Incomplete {
 			m := day.Models[row.ModelID]
 			m.Tokens += tokens
 			m.Cost.Add(row.Cost)
@@ -70,7 +70,7 @@ func summarize(records []Record, now time.Time) *rollup {
 }
 
 func (l Ledger) Report(now time.Time) contracts.ApplicationUsage {
-	report := contracts.ApplicationUsageReport{Days: make(map[string]contracts.ApplicationUsageDay)}
+	report := contracts.ApplicationUsage{Days: make(map[string]contracts.ApplicationUsageDay)}
 	total := &report.Summary
 	for _, id := range slices.Sorted(maps.Keys(l)) {
 		session := l[id]
@@ -125,5 +125,6 @@ func (l Ledger) Report(now time.Time) contracts.ApplicationUsage {
 			total.CurrentStreak = active
 		}
 	}
-	return contracts.ApplicationUsage{Report: report, GeneratedAt: now}
+	report.GeneratedAt = now
+	return report
 }

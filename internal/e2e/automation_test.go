@@ -392,6 +392,14 @@ func (app *nativeApp) waitChecked(key string, want bool) {
 	})
 }
 
+func (app *nativeApp) captureAfterIdle(name string) {
+	app.t.Helper()
+	if err := app.client.call("idle", map[string]int{"timeout": 2000}, nil); err != nil {
+		app.t.Fatal(err)
+	}
+	app.capture(name)
+}
+
 func (app *nativeApp) capture(name string) {
 	app.t.Helper()
 	// Preserve the complete protocol tree, including geometry and announcements.

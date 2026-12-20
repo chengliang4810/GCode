@@ -83,8 +83,8 @@ func TestExecutionMetricsPersistWithoutReopeningHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.Report.Summary.LongestSessionMS != 2500 || report.GeneratedAt.IsZero() {
-		t.Fatalf("restarted application usage required historical bodies: generated=%v longest=%d", report.GeneratedAt, report.Report.Summary.LongestSessionMS)
+	if report.Summary.LongestSessionMS != 2500 || report.GeneratedAt.IsZero() {
+		t.Fatalf("restarted application usage required historical bodies: generated=%v longest=%d", report.GeneratedAt, report.Summary.LongestSessionMS)
 	}
 
 }
@@ -196,7 +196,7 @@ func TestStatisticsCommitOnlyWithTheirSessionRecords(t *testing.T) {
 	if stats.Metrics[bad.ID].Total.Totals.Input != 10 || stats.Metrics[good.ID].Total.Totals.Input != 60 {
 		t.Fatalf("statistics committed data without its failed session record: bad=%d good=%d", stats.Metrics[bad.ID].Total.Totals.Input, stats.Metrics[good.ID].Total.Totals.Input)
 	}
-	if stats.ApplicationUsage == nil || stats.ApplicationUsage.Report(time.Now()).Report.Summary.Total != 70 {
+	if stats.ApplicationUsage == nil || stats.ApplicationUsage.Report(time.Now()).Summary.Total != 70 {
 		t.Fatalf("application usage disagrees with committed session records: %+v", stats.ApplicationUsage)
 	}
 }

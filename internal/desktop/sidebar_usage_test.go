@@ -21,8 +21,8 @@ func TestSidebarUsageOpensApplicationStatisticsSettings(t *testing.T) {
 	if err := tt.Click(a.t("Usage statistics")); err != nil {
 		t.Fatal(err)
 	}
-	a.appUsage.report = ledger.Report(now).Report
-	a.appUsage.generated = now
+	a.appUsage.report = ledger.Report(now)
+
 	a.appUsage.invalidateDerivedUsage()
 	a.appUsage.publish()
 	tt.Frame()
@@ -74,8 +74,8 @@ func TestSidebarUsageOpensApplicationStatisticsSettings(t *testing.T) {
 		t.Fatal("daily heatmap retained the cumulative value")
 	}
 	now = now.AddDate(0, 0, 7)
-	a.appUsage.report = ledger.Report(now).Report
-	a.appUsage.generated = now
+	a.appUsage.report = ledger.Report(now)
+
 	a.appUsage.invalidateDerivedUsage()
 	a.appUsage.publish()
 	heatmap = a.appUsage.usageHeatmap()

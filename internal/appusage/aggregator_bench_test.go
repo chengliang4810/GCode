@@ -37,7 +37,7 @@ func BenchmarkUsageSessionUpdate(b *testing.B) {
 				entry.Requests[199].Usage.Input = 100 + value%2
 				entry.cached = nil
 				ledger["0"] = entry
-				if got := ledger.Report(now).Report.Summary.Total; got != 2400000+int64(value%2) {
+				if got := ledger.Report(now).Summary.Total; got != 2400000+int64(value%2) {
 					b.Fatal(got)
 				}
 			}

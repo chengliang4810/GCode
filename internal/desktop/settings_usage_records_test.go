@@ -52,13 +52,13 @@ func TestRefreshAppUsageUsesCoreReportWithoutReadingResidentMessages(t *testing.
 func TestRefreshAppUsagePreservesCalendarTimeFromRead(t *testing.T) {
 	app := usageApp(t)
 	sendDesktopMessage(t, app, app.state.Sessions[0].ID, "Today")
-	app.appUsage.generated = time.Date(2019, 1, 1, 0, 0, 0, 0, time.UTC)
+	app.appUsage.report.GeneratedAt = time.Date(2019, 1, 1, 0, 0, 0, 0, time.UTC)
 	report, err := app.service.(contracts.ApplicationUsageService).ReadApplicationUsage(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	app.refreshAppUsage()
-	if appusage.Date(app.appUsage.generated) != appusage.Date(report.GeneratedAt) || app.appUsage.report.Days[appusage.Date(report.GeneratedAt)].Tokens != 25 {
-		t.Fatalf("wrong calendar day: generated=%v want=%v", app.appUsage.generated, report.GeneratedAt)
+	if appusage.Date(app.appUsage.report.GeneratedAt) != appusage.Date(report.GeneratedAt) || app.appUsage.report.Days[appusage.Date(report.GeneratedAt)].Tokens != 25 {
+		t.Fatalf("wrong calendar day: generated=%v want=%v", app.appUsage.report.GeneratedAt, report.GeneratedAt)
 	}
 }

@@ -19,7 +19,7 @@ rg -n '^func ' internal/desktop/settings_controls.go mobile/controls.go
 | 对话用量、消息定位、进度、提问、后台任务 | `controlMetric*`、`controlMessageRail*`、`controlTodo*`、`controlQuestionOption`、`controlSessionActivity*` |
 | 网页、文件、终端 | `internal/workbench` |
 | 链接、文本选择、翻译 | `internal/linkui`、`internal/i18n/view` |
-| 移动端尺寸与控件 | `mobile/tokens.go`、`mobile/controls.go` |
+| 移动端尺寸与控件 | `mobile/theme.go`、`mobile/controls.go` |
 
 修改共享控件后运行组件边界测试和受影响页面的交互测试。
 

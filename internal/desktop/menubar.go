@@ -226,7 +226,7 @@ func (a *App) menuPanelContent() {
 						ui.Text(a.appUsage.errorText).Style(style.TextColor(a.palette.Readable(a.palette.Danger)))
 						return
 					}
-					if a.appUsage.generated.IsZero() {
+					if a.appUsage.report.GeneratedAt.IsZero() {
 						ui.Text(tr("Loading usage…")).Style(style.TextColor(style.Palette.TextMuted))
 						return
 					}
@@ -277,7 +277,7 @@ func (a *App) menuPanelContent() {
 				ui.Column().Style(style.Grow(1), style.Gap(5)).Children(func() {
 					ui.Text(tr("Last 30 days on this host")).Style(style.TextColor(style.Palette.TextMuted))
 					value := "—"
-					if !a.appUsage.generated.IsZero() && a.appUsage.errorText == "" {
+					if !a.appUsage.report.GeneratedAt.IsZero() && a.appUsage.errorText == "" {
 						value = compactUsage(total)
 					}
 					ui.Text(value+" "+tr("Tokens")).Style(style.FontWeight(style.Bold), style.FontFeatures("tnum"))
@@ -300,10 +300,10 @@ func (a *App) menuPanelUpdated() string {
 	if a.appUsage.errorText != "" {
 		return tr("Refresh failed")
 	}
-	if a.appUsage.generated.IsZero() {
+	if a.appUsage.report.GeneratedAt.IsZero() {
 		return tr("Not refreshed")
 	}
-	return fmt.Sprintf(tr("Updated at %s"), i18n.Date(a.state.Settings.General.Language, a.appUsage.generated.Local(), "15:04"))
+	return fmt.Sprintf(tr("Updated at %s"), i18n.Date(a.state.Settings.General.Language, a.appUsage.report.GeneratedAt.Local(), "15:04"))
 }
 
 func menuUsageTrend(values [30]int64, color style.Color) {
@@ -323,7 +323,7 @@ func menuUsageTrend(values [30]int64, color style.Color) {
 // The menu bar is useful without opening its panel. Only committed usage events
 // and a calendar rollover refresh this reading; streamed text does not poll it.
 func (a *App) menuBarUsageTitle(now time.Time) string {
-	if a.appUsage.generated.IsZero() || a.appUsage.errorText != "" {
+	if a.appUsage.report.GeneratedAt.IsZero() || a.appUsage.errorText != "" {
 		return "—"
 	}
 	return compactUsage(a.appUsage.report.Days[now.Format("2006-01-02")].Tokens) + " " + a.t("Tokens")

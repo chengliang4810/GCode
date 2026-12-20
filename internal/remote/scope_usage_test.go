@@ -116,11 +116,12 @@ func TestScopedSnapshotSubscriptionAndUsageRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := json.Marshal(saved.Report)
+	saved.GeneratedAt = usage.GeneratedAt
+	want, err := json.Marshal(saved)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := json.Marshal(usage.Report)
+	got, err := json.Marshal(usage)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,10 +129,7 @@ func TestScopedSnapshotSubscriptionAndUsageRoundTrip(t *testing.T) {
 		t.Fatal("remote usage did not preserve the core-owned report")
 	}
 
-	data, err := json.Marshal(usage)
-	if err != nil {
-		t.Fatal(err)
-	}
+	data := got
 	for _, message := range detail.Messages[ids[0]] {
 		for _, block := range message.Blocks {
 			if block.Text != "" && strings.Contains(string(data), block.Text) {

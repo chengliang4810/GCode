@@ -25,7 +25,7 @@ func (l *link) composerMetadata(sessionID string) composerMetadata {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	state := l.mirror.state
-	info := composerMetadata{usage: state.ContextUsage[sessionID], totals: state.Metrics[sessionID].Total.Totals}
+	info := composerMetadata{usage: state.ContextUsage[sessionID], totals: state.Metrics[sessionID].Own.Totals}
 	for _, session := range state.Sessions {
 		if session.ID == sessionID {
 			models := state.ChoicesFor(session.ProjectID).Models
@@ -159,8 +159,12 @@ func (a *app) conversationComposer(k tokens, position *conversationNavigation, s
 		})
 }
 
+func (m composerMetadata) hasUsage() bool {
+	return m.usage.Tokens != nil || m.usage.HasWindow() || m.totals.Requests > m.totals.UnknownUsage || m.totals.Input+m.totals.Output > 0
+}
+
 func (a *app) composerFooter(k tokens, metadata composerMetadata) {
-	if metadata.model == "" && !metadata.canPickModel && metadata.usage.Tokens == nil && !metadata.usage.HasWindow() {
+	if metadata.model == "" && !metadata.canPickModel && !metadata.hasUsage() {
 		ui.Box().Style(s.Height(k.GapMid), s.NoShrink(true))
 		return
 	}
@@ -170,7 +174,7 @@ func (a *app) composerFooter(k tokens, metadata composerMetadata) {
 		a.goalTrigger(k)
 		a.planModeTrigger(k)
 		a.composerEffortTrigger(k, metadata)
-		a.composerUsage(k, metadata.usage)
+		a.composerUsage(k, metadata)
 	})
 }
 
@@ -195,8 +199,9 @@ func (a *app) composerModelTrigger(k tokens, metadata composerMetadata) {
 	button.Children(func() { show(title) })
 }
 
-func (a *app) composerUsage(k tokens, usage contracts.ContextUsage) {
-	if usage.Tokens == nil && !usage.HasWindow() {
+func (a *app) composerUsage(k tokens, meta composerMetadata) {
+	usage := meta.usage
+	if !meta.hasUsage() {
 		return
 	}
 	used, limit := "—", "—"
@@ -207,8 +212,13 @@ func (a *app) composerUsage(k tokens, usage contracts.ContextUsage) {
 		limit = compactComposerCount(*usage.Window)
 	}
 	label := used + " / " + limit
+	title := a.t("Context usage")
+	if usage.Tokens == nil && !usage.HasWindow() {
+		label = compactComposerCount(uint64(max(0, meta.totals.Input+meta.totals.Output)))
+		title = a.t("Total tokens")
+	}
 	fraction, known := usage.Fraction()
-	composerFooterAction(k, a.t("Context usage")+" "+label).Style(s.NoShrink(true)).
+	composerFooterAction(k, title+" "+label).Style(s.NoShrink(true)).
 		OnClick(func() { a.openConversationPanel(conversationUsage) }).Children(func() {
 		if known {
 			ui.Box().Style(s.Width(k.Label), s.Height(k.Label)).AccessHidden(true).Draw(func(p *ui.Painter, bounds ui.Rect) {

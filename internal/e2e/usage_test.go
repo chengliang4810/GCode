@@ -65,7 +65,7 @@ func TestDesktopLocalApplicationUsage(t *testing.T) {
 			for _, command := range []contracts.Operation{
 				contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: model.Provider{
 					ID: "usage", Name: "Local fixture", Protocol: model.Chat, BaseURL: provider.URL,
-					Models: []model.Model{{ID: "alpha"}, {ID: "beta"}},
+					Models: []model.Model{{ID: "alpha", InputPrice: 1.5, OutputPrice: 5}, {ID: "beta", InputPrice: 2, OutputPrice: 10}},
 				}}},
 				contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Usage fixture"}},
 			} {
@@ -197,14 +197,15 @@ func TestDesktopLocalApplicationUsage(t *testing.T) {
 				})
 			}
 			hoverPanel(scope+":usage", scope+":usage-panel")
+			if value := app.waitKey(scope + ":cost").Label; !strings.Contains(value, "0.00065") {
+				t.Fatalf("conversation cost=%s", value)
+			}
+
 			if label := app.waitKey(scope + ":cache-hit").Label; !strings.Contains(label, "40.0%") {
 				t.Fatal(label)
 			}
 			app.assertNoMetricCoverage()
-			if err := app.client.call("idle", map[string]int{"timeout": 2000}, nil); err != nil {
-				t.Fatal(err)
-			}
-			app.capture("conversation-usage-panel")
+			app.captureAfterIdle("conversation-usage-panel")
 			closeMetrics(scope + ":usage-panel")
 			timeLabel := app.waitKey(scope + ":time").Label
 			if matched, err := regexp.MatchString(` (\d+d )?(\d+h )?(\d+m )?\d+s$`, timeLabel); err != nil || !matched {
@@ -233,16 +234,17 @@ func TestDesktopLocalApplicationUsage(t *testing.T) {
 					expectedCache = "—"
 				}
 				hoverPanel(replyScope+":usage", replyScope+":usage-panel")
+				expectedCost := map[string]string{"alpha": "0.00025", "beta": "0.0004"}[wantModel]
+				if value := app.waitKey(replyScope + ":cost").Label; expectedCost == "" || !strings.Contains(value, expectedCost) {
+					t.Fatalf("reply %s cost=%s", wantModel, value)
+				}
 				if label := app.waitKey(replyScope + ":model").Label; !strings.Contains(label, "Local fixture, "+wantModel) {
 					t.Fatalf("saved provider/model missing: %s", label)
 				}
 				if label := app.waitKey(replyScope + ":cache-hit").Label; !strings.Contains(label, expectedCache) {
 					t.Fatalf("reply treated unreported cache as zero: %s", label)
 				}
-				if err := app.client.call("idle", map[string]int{"timeout": 2000}, nil); err != nil {
-					t.Fatal(err)
-				}
-				app.capture("reply-" + wantModel + "-panel")
+				app.captureAfterIdle("reply-" + wantModel + "-panel")
 				closeMetrics(replyScope + ":usage-panel")
 				lastReply = message.ID
 			}
@@ -265,11 +267,14 @@ func TestDesktopLocalApplicationUsage(t *testing.T) {
 			if got := app.waitKey("usage-total").Label; got != "240" {
 				t.Fatalf("persisted/forked usage total=%s, want 240", got)
 			}
+			if value := app.waitKey("usage-cost").Label; value != "0.00065" {
+				t.Fatalf("application cost=%s", value)
+			}
 			for i, modelName := range []string{"Local fixture/alpha", "Local fixture/beta"} {
 				label := app.waitKey(fmt.Sprintf("usage-model-%d", i)).Label
 				// The token unit is translated, so only the recorded numbers
 				// and the provider/model split are language independent.
-				if !strings.HasPrefix(label, modelName+", 120 ") || !strings.HasSuffix(label, ", 50.0%") {
+				if !strings.HasPrefix(label, modelName+", 120 ") || !strings.Contains(label, ", 50.0%, ") || !strings.HasSuffix(label, []string{"0.00025", "0.0004"}[i]) {
 					t.Fatalf("actual request model split is wrong: %s", label)
 				}
 			}
@@ -277,7 +282,21 @@ func TestDesktopLocalApplicationUsage(t *testing.T) {
 			if !strings.Contains(hint, "Local fixture/alpha, 120") || !strings.Contains(hint, "Local fixture/beta, 120") {
 				t.Fatalf("usage trend tooltip lost provider/model names: %s", hint)
 			}
-			app.capture("usage-7d")
+			app.captureAfterIdle("usage-7d")
+			app.act("usage-refresh", "scrollIntoView", "")
+			app.captureAfterIdle("usage-models")
+			app.act("usage-group-provider", "press", "")
+			if value := app.waitKey("usage-provider-0").Label; !strings.Contains(value, "Local fixture, 240 ") || !strings.HasSuffix(value, "0.00065") {
+				t.Fatalf("provider totals=%s", value)
+			}
+			app.captureAfterIdle("usage-providers")
+			app.act("usage-group-date", "press", "")
+			if value := app.waitKey("usage-date-0").Label; !strings.Contains(value, time.Now().Format("2006-01-02")+", 240 ") || !strings.HasSuffix(value, "0.00065") {
+				t.Fatalf("date totals=%s", value)
+			}
+			app.captureAfterIdle("usage-dates")
+			app.act("usage-group-model", "press", "")
+			app.act("usage-range-30", "scrollIntoView", "")
 			app.act("usage-range-30", "press", "")
 			app.act("usage-heatmap-weekly", "press", "")
 			app.act("usage-heatmap-cumulative", "press", "")
@@ -306,7 +325,7 @@ func TestDesktopLocalApplicationUsage(t *testing.T) {
 				}
 				return nil
 			})
-			app.capture("usage-30d")
+			app.captureAfterIdle("usage-30d")
 		})
 	}
 }

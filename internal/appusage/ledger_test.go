@@ -29,7 +29,7 @@ func TestLedgerFollowsRequestOwnerAcrossForkAndDeletion(t *testing.T) {
 	if !l.Refresh(&state, loaded, []string{"a", "fork"}) || l.Refresh(&state, loaded, []string{"fork", "a"}) {
 		t.Fatal("ledger missed an edit or invalidated unchanged records")
 	}
-	r := l.Report(now).Report
+	r := l.Report(now)
 	if r.Summary.Total != 100 || r.Summary.Cost.Amount != 1 || r.Summary.LongestSessionMS != 1250 || r.Days[Date(now)].Turns != 2 || r.Days[Date(now)].Tools != 2 {
 		t.Fatal(r)
 	}
@@ -42,7 +42,7 @@ func TestLedgerFollowsRequestOwnerAcrossForkAndDeletion(t *testing.T) {
 		t.Fatal("unloaded history changed")
 	}
 	state.Sessions = state.Sessions[1:]
-	if !l.Refresh(&state, loaded, nil) || len(l) != 1 || l.Report(now).Report.Summary.Total != 10 {
+	if !l.Refresh(&state, loaded, nil) || len(l) != 1 || l.Report(now).Summary.Total != 10 {
 		t.Fatal("deleted session retained its usage")
 	}
 }

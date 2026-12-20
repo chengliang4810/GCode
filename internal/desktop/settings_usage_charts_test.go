@@ -66,13 +66,13 @@ func TestUsageChartsDisplayProviderAndModel(t *testing.T) {
 						{ID: "provider-two/family/model", ProviderID: "provider-two", Label: "family/model"},
 					}
 					now := time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC)
-					app.appUsage.report = contracts.ApplicationUsageReport{Days: map[string]contracts.ApplicationUsageDay{
+					app.appUsage.report = contracts.ApplicationUsage{Days: map[string]contracts.ApplicationUsageDay{
 						appusage.Date(now): {
 							Date: now, Tokens: 300,
 							Models: map[string]contracts.ModelUsage{"provider-one/family/model": {Tokens: 200}, "provider-two/family/model": {Tokens: 100}},
 						},
 					}}
-					app.appUsage.generated = now
+					app.appUsage.report.GeneratedAt = now
 					app.route, app.section = "settings", "Usage statistics"
 					tt := ui.NewTester(app.View, float32(width), 1400)
 					tt.SetLocale(language)
@@ -82,8 +82,8 @@ func TestUsageChartsDisplayProviderAndModel(t *testing.T) {
 						}
 					}
 					for _, label := range []string{
-						"第一供应商/family/model, 200 " + tokens + ", 66.7%",
-						"第二供应商/family/model, 100 " + tokens + ", 33.3%",
+						"第一供应商/family/model, 200 " + tokens + ", 66.7%, " + fmt.Sprintf(app.t("Estimated cost %s"), "0"),
+						"第二供应商/family/model, 100 " + tokens + ", 33.3%, " + fmt.Sprintf(app.t("Estimated cost %s"), "0"),
 					} {
 						if _, ok := tt.Find(label); !ok {
 							t.Fatalf("model share identity or accounting is wrong: %q", label)

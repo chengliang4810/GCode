@@ -117,12 +117,46 @@ func (a *app) refreshConversationPanel() {
 	a.chatPanelRevision.Update(func(rev uint64) uint64 { return rev + 1 })
 }
 
+type conversationSheetState struct {
+	revision uint64
+	readings [4]string
+}
+
+func (a *app) conversationSheetState() conversationSheetState {
+	next := conversationSheetState{revision: a.chatPanelRevision.Get()}
+	if a.chatPanel.kind != conversationUsage {
+		return next
+	}
+	a.hostRevision.Get()
+	meta := a.link.composerMetadata(a.chatPanel.sessionID)
+	if meta.usage.Tokens != nil {
+		next.readings[0] = strconv.FormatUint(*meta.usage.Tokens, 10)
+	}
+	if meta.usage.HasWindow() {
+		next.readings[1] = strconv.FormatUint(*meta.usage.Window, 10)
+	}
+	if t := meta.totals; t.Requests > 0 {
+		count := t.Input + t.Output
+		text := strconv.FormatInt(count, 10)
+		incomplete := t.UnknownUsage > 0 || t.Unrecorded
+		if incomplete {
+			text = "≥" + text
+			if count == 0 {
+				text = "—"
+			}
+		}
+		next.readings[2] = text
+		next.readings[3] = i18n.EstimatedCost(t.Cost.Amount, t.Cost.Incomplete || incomplete)
+	}
+	return next
+}
+
 func (a *app) conversationSheet(k tokens) {
 	c := ui.Current()
 	p := &a.chatPanel
 	ui.DialogBase(a.chatPanelOpen, func(backdrop, panel ui.Element) {
 		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.33)))
-		ui.DynamicOn(a.chatPanelRevision.Get, func(_ uint64) {
+		ui.DynamicOn(a.conversationSheetState, func(state conversationSheetState) {
 			activeConversation := a.screen == screenTranscript && p.sessionID == a.openSession
 			if p.owner != a.link || (!activeConversation && !a.isDraftComposer()) {
 				return
@@ -157,6 +191,14 @@ func (a *app) conversationSheet(k tokens) {
 				rows = float32(min(7, max(1, len(a.currentComposerMetadata().selectedModel.ReasoningLevels))))
 			}
 			panelHeight := rows*k.RowHeight + k.Section
+			if p.kind == conversationUsage {
+				panelHeight = 2*k.GapMid - k.GapSmall
+				for _, value := range state.readings {
+					if value != "" {
+						panelHeight += k.RowHeight + k.GapSmall
+					}
+				}
+			}
 			if showTitle {
 				panelHeight += k.ChatHeaderHeight + k.GapMid
 			}
@@ -177,14 +219,14 @@ func (a *app) conversationSheet(k tokens) {
 					}})
 				}
 				ui.ScrollView().Key(p.kind).Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
-					ui.Column().Style(s.Width(s.Fill), s.Padding(0, k.GapMid, 0, k.GapMid), s.Gap(k.GapSmall)).Children(func() { a.conversationSheetContent(k) })
+					ui.Column().Style(s.Width(s.Fill), s.Padding(0, k.GapMid, 0, k.GapMid), s.Gap(k.GapSmall)).Children(func() { a.conversationSheetContent(k, state) })
 				})
 			})
 		})
 	})
 }
 
-func (a *app) conversationSheetContent(k tokens) {
+func (a *app) conversationSheetContent(k tokens, state conversationSheetState) {
 	c := ui.Current()
 	p := &a.chatPanel
 	if p.kind == conversationModel || p.kind == conversationReasoning {
@@ -204,26 +246,10 @@ func (a *app) conversationSheetContent(k tokens) {
 	case conversationTree:
 		a.conversationTreeRows(k, session, online)
 	case conversationUsage:
-		meta := a.link.composerMetadata(session.ID)
-		usage := meta.usage
-		if usage.Tokens != nil {
-			cardRow(k, cardRowOptions{Label: a.t("Used tokens"), Value: strconv.FormatUint(*usage.Tokens, 10)})
-		}
-		if usage.HasWindow() {
-			cardRow(k, cardRowOptions{Label: a.t("Context window"), Value: strconv.FormatUint(*usage.Window, 10)})
-		}
-
-		if t := meta.totals; t.Requests > 0 {
-			text := strconv.FormatInt(t.Input+t.Output, 10)
-			if t.UnknownUsage > 0 || t.Unrecorded {
-				if text == "0" {
-					text = "—"
-				} else {
-					text = "≥" + text
-				}
+		for i, label := range [...]string{"Used tokens", "Context window", "Total tokens", "Estimated cost"} {
+			if v := state.readings[i]; v != "" {
+				cardRow(k, cardRowOptions{Label: a.t(label), Value: v})
 			}
-			cardRow(k, cardRowOptions{Label: a.t("Total Token"), Value: text})
-			cardRow(k, cardRowOptions{Label: a.t("Estimated cost"), Value: i18n.EstimatedCost(t.Cost.Amount, t.Cost.Incomplete || t.UnknownUsage > 0 || t.Unrecorded)})
 		}
 	case conversationAdd:
 		row("phone-files", "smartphone", "Files on this phone", func() { a.chatPanelOpen.Set(false); a.pickConversationFiles() })

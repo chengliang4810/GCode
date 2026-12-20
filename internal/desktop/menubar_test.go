@@ -46,8 +46,7 @@ func TestMenuBarViewsAndActions(t *testing.T) {
 				sessionID := app.state.Sessions[0].ID
 				now := time.Now()
 				app.state.Sessions = []contracts.Session{{ID: sessionID, Title: "Review complete", Status: contracts.Idle, Unread: true}, {ID: "waiting", Title: "Approval needed", Status: contracts.AwaitingInput}}
-				app.appUsage.generated = now
-				app.appUsage.report = contracts.ApplicationUsageReport{Days: map[string]contracts.ApplicationUsageDay{now.Format("2006-01-02"): {Tokens: 1800, Turns: 2, Tools: 3, Models: map[string]contracts.ModelUsage{"local/model": {Tokens: 1800}}}}}
+				app.appUsage.report = contracts.ApplicationUsage{GeneratedAt: now, Days: map[string]contracts.ApplicationUsageDay{now.Format("2006-01-02"): {Tokens: 1800, Turns: 2, Tools: 3, Models: map[string]contracts.ModelUsage{"local/model": {Tokens: 1800}}}}}
 				tt := ui.NewTester(app.menuPanelView, 360, 520)
 				tt.SetLocale(language)
 				if !tt.HasText("Review complete") || !tt.HasText(app.t("Tasks and usage")) {
@@ -155,9 +154,9 @@ func TestMenuBarOpenUsageTabFollowsRefresh(t *testing.T) {
 		t.Fatalf("refresh error missing: %v", tt.Texts())
 	}
 	app.appUsage.errorText = ""
-	app.appUsage.generated = time.Now()
-	app.appUsage.report = contracts.ApplicationUsageReport{Days: map[string]contracts.ApplicationUsageDay{
-		app.appUsage.generated.Format("2006-01-02"): {Tokens: 123},
+	generatedAt := time.Now()
+	app.appUsage.report = contracts.ApplicationUsage{GeneratedAt: generatedAt, Days: map[string]contracts.ApplicationUsageDay{
+		generatedAt.Format("2006-01-02"): {Tokens: 123},
 	}}
 	app.appUsage.publish()
 	tt.Frame()
@@ -173,8 +172,7 @@ func TestMenuBarStatusShowsTodayTokens(t *testing.T) {
 	if title := app.menuBarUsageTitle(now); title != "—" {
 		t.Fatalf("unknown reading=%q", title)
 	}
-	app.appUsage.generated = now
-	app.appUsage.report = contracts.ApplicationUsageReport{Summary: contracts.ApplicationUsageSummary{Total: 900000}, Days: map[string]contracts.ApplicationUsageDay{now.Format("2006-01-02"): {Tokens: 1800}}}
+	app.appUsage.report = contracts.ApplicationUsage{GeneratedAt: now, Summary: contracts.ApplicationUsageSummary{Total: 900000}, Days: map[string]contracts.ApplicationUsageDay{now.Format("2006-01-02"): {Tokens: 1800}}}
 	if title := app.menuBarUsageTitle(now); title != "1.8K Tokens" {
 		t.Fatalf("not today's usage: %q", title)
 	}
@@ -193,9 +191,8 @@ func TestMenuBarUsageOmitsZeroModelGroups(t *testing.T) {
 			app := testApp(t)
 			app.state.Settings.General.Language = language
 			now := time.Now()
-			app.appUsage.generated = now
 			app.menuBar.selection().Set("today")
-			app.appUsage.report = contracts.ApplicationUsageReport{Days: map[string]contracts.ApplicationUsageDay{now.Format("2006-01-02"): {Tokens: 120, Turns: 1, Tools: 2, Models: map[string]contracts.ModelUsage{"": {Tokens: 0}, "unused/model": {Tokens: 0}, "provider/model": {Tokens: 120}}}}}
+			app.appUsage.report = contracts.ApplicationUsage{GeneratedAt: now, Days: map[string]contracts.ApplicationUsageDay{now.Format("2006-01-02"): {Tokens: 120, Turns: 1, Tools: 2, Models: map[string]contracts.ModelUsage{"": {Tokens: 0}, "unused/model": {Tokens: 0}, "provider/model": {Tokens: 120}}}}}
 			tt := ui.NewTester(app.menuPanelView, 360, 520)
 			tt.SetLocale(language)
 			if tt.HasText(app.t("Unknown model")) || tt.HasText("unused/model") {

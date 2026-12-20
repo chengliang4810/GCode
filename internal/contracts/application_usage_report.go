@@ -28,19 +28,17 @@ type ApplicationUsageDay struct {
 	Models map[string]ModelUsage `json:"models,omitempty"`
 }
 
-type ApplicationUsageReport struct {
-	Summary ApplicationUsageSummary        `json:"summary"`
-	Days    map[string]ApplicationUsageDay `json:"days"`
+type ApplicationUsage struct {
+	GeneratedAt time.Time                      `json:"generatedAt"`
+	Summary     ApplicationUsageSummary        `json:"summary"`
+	Days        map[string]ApplicationUsageDay `json:"days"`
 }
 
 type ModelUsage struct {
 	Tokens int64      `json:"tokens"`
 	Cost   model.Cost `json:"cost"`
 }
-type ApplicationUsage struct {
-	Report      ApplicationUsageReport `json:"report"`
-	GeneratedAt time.Time              `json:"generatedAt"`
-}
+
 type ApplicationUsageService interface {
 	ReadApplicationUsage(context.Context) (ApplicationUsage, error)
 }

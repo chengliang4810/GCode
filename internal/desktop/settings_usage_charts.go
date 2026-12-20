@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"gcode/internal/contracts"
+	"gcode/internal/i18n"
 	"math"
 	"strings"
 
@@ -14,11 +15,8 @@ import (
 
 const usageChartModelLimit = 6
 
-func (a *App) usageChartCard(title string, draw func()) {
-	ui.Column().Style(s.Width(s.Fill), s.Padding(16), s.Gap(16), s.Radius(12), s.Background(a.palette.Card)).Children(func() {
-		ui.Text(tr(title)).Style(s.FontWeight(500))
-		draw()
-	})
+func (a *App) usageChartCard(draw func()) {
+	ui.Column().Style(s.Width(s.Fill), s.Padding(16), s.Gap(16), s.Radius(12), s.Background(a.palette.Card)).Children(draw)
 }
 
 func (a *App) usageModelName(id string) string {
@@ -121,6 +119,9 @@ func (a *App) appUsageHeatmap(days []contracts.ApplicationUsageDay) {
 								hint = fmt.Sprintf("%s – %s, %d %s", appusage.Date(days[week*7].Date),
 									appusage.Date(days[week*7+6].Date), value, tr("Tokens"))
 							}
+							if mode == "daily" && (day.Cost.Amount > 0 || day.Cost.Incomplete) {
+								hint += "\n" + fmt.Sprintf(tr("Estimated cost %s"), i18n.EstimatedCost(day.Cost.Amount, day.Cost.Incomplete))
+							}
 							ui.Box().Key(fmt.Sprintf("usage-day-%s", appusage.Date(day.Date))).
 								Style(s.Width(s.Fill), s.Height(10), s.Radius(2), s.Background(color)).Label(hint).Tooltip(hint)
 						}
@@ -178,14 +179,15 @@ func (a *App) appUsageHeatmap(days []contracts.ApplicationUsageDay) {
 
 // Keep charts and legends bounded while retaining every model's consumption.
 // The final slice explicitly represents the remaining models.
-func usageChartModels(models []appusage.Model) []appusage.Model {
+func usageChartGroups(models []appusage.Group) []appusage.Group {
 	if len(models) <= usageChartModelLimit {
 		return models
 	}
-	result := append([]appusage.Model(nil), models[:usageChartModelLimit-1]...)
-	other := appusage.Model{ID: "\x00other"}
+	result := append([]appusage.Group(nil), models[:usageChartModelLimit-1]...)
+	other := appusage.Group{ID: "\x00other"}
 	for _, model := range models[usageChartModelLimit-1:] {
 		other.Tokens += model.Tokens
+		other.Cost.Add(model.Cost)
 	}
 	return append(result, other)
 }
@@ -197,9 +199,10 @@ func (a *App) usageChartModelName(id string) string {
 	return a.usageModelName(id)
 }
 
-func (a *App) appUsageTrend(days []contracts.ApplicationUsageDay, models []appusage.Model) {
-	chartModels := usageChartModels(models)
-	a.usageChartCard("Daily model usage", func() {
+func (a *App) appUsageTrend(days []contracts.ApplicationUsageDay, models []appusage.Group) {
+	chartModels := usageChartGroups(models)
+	a.usageChartCard(func() {
+		ui.Text(tr("Daily model usage")).Style(s.FontWeight(500))
 		if len(models) == 0 {
 			ui.Text(tr("No recorded usage in this period")).Key("usage-empty").Style(s.Padding(24, 0), s.TextColor(a.palette.Muted))
 			return
@@ -251,6 +254,9 @@ func (a *App) appUsageTrend(days []contracts.ApplicationUsageDay, models []appus
 			ui.Row().Key("usage-daily-values").Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(10, 12, 30, 48)).Children(func() {
 				for _, day := range days {
 					hint := fmt.Sprintf("%s, %d %s", appusage.Date(day.Date), day.Tokens, tr("Tokens"))
+					if day.Cost.Amount > 0 || day.Cost.Incomplete {
+						hint += "\n" + fmt.Sprintf(tr("Estimated cost %s"), i18n.EstimatedCost(day.Cost.Amount, day.Cost.Incomplete))
+					}
 					for _, model := range chartModels {
 						value := day.Models[model.ID].Tokens
 						if model.ID == "\x00other" {
@@ -276,72 +282,137 @@ func (a *App) appUsageTrend(days []contracts.ApplicationUsageDay, models []appus
 	})
 }
 
-func (a *App) appUsageModels(models []appusage.Model) {
-	a.usageChartCard("Model usage", func() {
-		if len(models) == 0 {
-			ui.Text(tr("No recorded usage in this period")).Style(s.Padding(24, 0), s.TextColor(a.palette.Muted))
-			return
+func (a *App) usageProviderName(id string) string {
+	if id == "" {
+		return a.t("Unknown provider")
+	}
+	for _, provider := range a.state.Providers {
+		if id == provider.ID {
+			return provider.Name
 		}
-		var total int64
-		for _, model := range models {
-			total += model.Tokens
+	}
+	return id
+}
+
+func (a *App) appUsageDetails(days []contracts.ApplicationUsageDay, models []appusage.Group) {
+	state := &a.appUsage
+	if state.breakdown == nil {
+		state.breakdown = ui.NewSignal("model")
+	}
+	a.usageChartCard(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(4)).Children(func() {
+			for _, entry := range []struct{ key, label string }{
+				{"model", "Model usage"}, {"provider", "Provider usage"}, {"date", "Daily usage"},
+			} {
+				label := tr(entry.label)
+				controlNavButton(label, func() bool { return state.breakdown.Get() == entry.key }).Key("usage-group-" + entry.key).
+					Children(func() { ui.Text(label) }).OnClick(func() { state.breakdown.Set(entry.key) })
+			}
+		})
+		ui.DynamicOn(state.breakdown.Get, func(kind string) {
+			rows := models
+			name := a.usageModelName
+			switch kind {
+			case "provider":
+				rows = appusage.Providers(days)
+				name = a.usageProviderName
+			case "date":
+				rows = appusage.Daily(days)
+				name = func(id string) string { return id }
+			}
+			if len(rows) == 0 {
+				ui.Text(tr("No recorded usage in this period")).Style(s.Padding(24, 0), s.TextColor(a.palette.Muted))
+				return
+			}
+			a.usageGroupList(kind, rows, name)
+		})
+	})
+}
+
+func (a *App) usageGroupList(kind string, rows []appusage.Group, name func(string) string) {
+	var total int64
+	if kind != "date" {
+		for _, row := range rows {
+			total += row.Tokens
 		}
-		chartModels := usageChartModels(models)
-		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(24), s.Align(s.Center)).Children(func() {
-			ui.Column().Key("usage-model-donut").Style(s.Width(190), s.Height(190), s.AlignSelf(s.Center), s.Align(s.Center), s.Justify(s.Center)).
-				Label(fmt.Sprintf("%s: %d %s", tr("Model usage"), total, tr("Tokens"))).
-				Draw(func(p *ui.Painter, bounds ui.Rect) {
-					start := -math.Pi / 2
-					for i, model := range chartModels {
-						angle := 2 * math.Pi * float64(model.Tokens) / float64(total)
-						gap := float64(0)
-						if len(chartModels) > 1 {
-							gap = min(.025, angle*.2)
-						}
-						steps := max(2, int(angle*50))
-						var path ui.Path
-						for j := 0; j <= steps; j++ {
-							theta := start + gap + (angle-2*gap)*float64(j)/float64(steps)
-							x, y := bounds.X+bounds.W/2+84*float32(math.Cos(theta)),
-								bounds.Y+bounds.H/2+84*float32(math.Sin(theta))
-							if j == 0 {
-								path.MoveTo(x, y)
-							} else {
-								path.LineTo(x, y)
-							}
-						}
-						for j := steps; j >= 0; j-- {
-							theta := start + gap + (angle-2*gap)*float64(j)/float64(steps)
-							path.LineTo(bounds.X+bounds.W/2+60*float32(math.Cos(theta)),
-								bounds.Y+bounds.H/2+60*float32(math.Sin(theta)))
-						}
-						p.FillPath(path.Close(), a.usageChartColor(i))
-						start += angle
-					}
-				}).Children(func() {
-				ui.Text(compactUsage(total)).Style(s.FontSize(design.TextSize(design.TextXL)), s.FontWeight(500), s.FontFeatures("tnum"))
-				ui.Text(tr("Tokens")).Style(s.TextColor(a.palette.Muted), s.FontSize(design.TextSize(design.TextSmall)))
-			})
-			ui.Column().Key("usage-model-list").Style(s.Grow(1), s.MinWidth(180), s.Gap(12)).Children(func() {
-				for i, model := range chartModels {
-					name := a.usageChartModelName(model.ID)
-					hint := fmt.Sprintf("%s, %d %s, %.1f%%", name, model.Tokens, tr("Tokens"), 100*float64(model.Tokens)/float64(total))
-					compact := compactUsage(model.Tokens)
-					row := ui.Row().Key(fmt.Sprintf("usage-model-%d", i)).Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Label(hint)
-					if compact != fmt.Sprint(model.Tokens) {
-						row.Tooltip(fmt.Sprintf("%d %s", model.Tokens, tr("Tokens")))
-					}
-					row.Children(func() {
-						ui.Box().Style(s.Width(9), s.Height(9), s.Radius(2), s.Background(a.usageChartColor(i)))
-						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
-							title := ui.Text(name).Style(s.SingleLine(true))
-							title.TooltipTruncated()
-							ui.Text(compact+" "+tr("Tokens")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.FontFeatures("tnum"))
-						})
-						ui.Textf("%.1f%%", 100*float64(model.Tokens)/float64(total)).Style(s.TextColor(a.palette.Muted))
-					})
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(24), s.Align(s.Center)).Children(func() {
+		if total > 0 {
+			a.usageDonut(usageChartGroups(rows), total)
+		}
+		ui.Column().Key("usage-"+kind+"-list").Style(s.Grow(1), s.MinWidth(240), s.Gap(12)).Children(func() {
+			for i, entry := range rows {
+				a.usageGroupRow(kind, i, name(entry.ID), entry, total)
+			}
+		})
+	})
+}
+
+func (a *App) usageGroupRow(kind string, index int, title string, entry appusage.Group, total int64) {
+	key := fmt.Sprintf("usage-%s-%d", kind, index)
+	label := fmt.Sprintf("%s, %d %s", title, entry.Tokens, tr("Tokens"))
+	var percent string
+	if total > 0 {
+		percent = fmt.Sprintf("%.1f%%", 100*float64(entry.Tokens)/float64(total))
+		label += ", " + percent
+	}
+	cost := fmt.Sprintf(tr("Estimated cost %s"), i18n.EstimatedCost(entry.Cost.Amount, entry.Cost.Incomplete))
+	ui.Row().Key(key).Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Label(label + ", " + cost).Children(func() {
+		if total > 0 {
+			ui.Box().Style(s.Width(9), s.Height(9), s.Radius(2), s.Background(a.usageChartColor(min(index, usageChartModelLimit-1))))
+		}
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+			ui.Text(title).Style(s.SingleLine(true)).TooltipTruncated()
+			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.FontFeatures("tnum")).Children(func() {
+				tokens := compactUsage(entry.Tokens)
+				text := ui.Text(tokens + " " + tr("Tokens"))
+				if tokens != fmt.Sprint(entry.Tokens) {
+					text.Tooltip(fmt.Sprintf("%d %s", entry.Tokens, tr("Tokens")))
+				}
+				costText := ui.Text(cost).Key(key + "-cost")
+				if entry.Cost.Incomplete {
+					costText.Tooltip(tr("Missing price or usage"))
 				}
 			})
 		})
+		if total > 0 {
+			ui.Text(percent).Style(s.TextColor(a.palette.Muted), s.FontFeatures("tnum"))
+		}
+	})
+}
+func (a *App) usageDonut(chartModels []appusage.Group, total int64) {
+	ui.Column().Key("usage-share-donut").Style(s.Width(190), s.Height(190), s.AlignSelf(s.Center), s.Align(s.Center), s.Justify(s.Center)).
+		Label(fmt.Sprintf("%d %s", total, tr("Tokens"))).
+		Draw(func(p *ui.Painter, bounds ui.Rect) {
+			start := -math.Pi / 2
+			for i, model := range chartModels {
+				angle := 2 * math.Pi * float64(model.Tokens) / float64(total)
+				gap := float64(0)
+				if len(chartModels) > 1 {
+					gap = min(.025, angle*.2)
+				}
+				steps := max(2, int(angle*50))
+				var path ui.Path
+				for j := 0; j <= steps; j++ {
+					theta := start + gap + (angle-2*gap)*float64(j)/float64(steps)
+					x, y := bounds.X+bounds.W/2+84*float32(math.Cos(theta)),
+						bounds.Y+bounds.H/2+84*float32(math.Sin(theta))
+					if j == 0 {
+						path.MoveTo(x, y)
+					} else {
+						path.LineTo(x, y)
+					}
+				}
+				for j := steps; j >= 0; j-- {
+					theta := start + gap + (angle-2*gap)*float64(j)/float64(steps)
+					path.LineTo(bounds.X+bounds.W/2+60*float32(math.Cos(theta)),
+						bounds.Y+bounds.H/2+60*float32(math.Sin(theta)))
+				}
+				p.FillPath(path.Close(), a.usageChartColor(i))
+				start += angle
+			}
+		}).Children(func() {
+		ui.Text(compactUsage(total)).Style(s.FontSize(design.TextSize(design.TextXL)), s.FontWeight(500), s.FontFeatures("tnum"))
+		ui.Text(tr("Tokens")).Style(s.TextColor(a.palette.Muted), s.FontSize(design.TextSize(design.TextSmall)))
 	})
 }

@@ -4,7 +4,7 @@
 
 | 层次 | 桌面 | Android |
 | --- | --- | --- |
-| 主题、颜色、排版、几何 | `internal/design` | `mobile/tokens.go` 及移动主题 |
+| 主题、颜色、排版、几何 | `internal/design` | `mobile/theme.go` 及移动主题 |
 | 基础组件 | `internal/designsystem` | `mobile/controls.go` |
 | 复合组件 | `internal/desktop/settings_controls.go` | 移动端的卡片、列表行、操作菜单 |
 | 界面与交互 | `internal/desktop` 和 `internal/workbench` | `mobile` 里的页面与展示状态 |

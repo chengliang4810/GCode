@@ -1,6 +1,7 @@
 package main
 
 import (
+	"gcode/internal/model"
 	"testing"
 	"time"
 
@@ -26,6 +27,9 @@ func TestComposerMetadataUsesTheOpenConversationAndHostUsage(t *testing.T) {
 	}`)); err != nil {
 		t.Fatal(err)
 	}
+	a.link.mirror.adoptMetrics("open", contracts.ConversationMetricsSnapshot{Revision: 2, Metrics: map[string]contracts.ConversationMetrics{
+		"open": {Total: contracts.ExecutionMetrics{Totals: contracts.ModelRequestTotals{Requests: 4, Input: 600000, Cost: model.Cost{Amount: 9.25}}}, Own: contracts.ExecutionMetrics{Totals: contracts.ModelRequestTotals{Requests: 2, Input: 400000, Output: 10000, Cost: model.Cost{Amount: 0.015}}}},
+	}})
 	a.screen = screenTranscript
 	a.openSession = "open"
 	tt := build(t, a)
@@ -45,13 +49,31 @@ func TestComposerMetadataUsesTheOpenConversationAndHostUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, label := range []string{"Used tokens", "387000", "Context window", "500000"} {
+	for _, label := range []string{"Used tokens", "387000", "Context window", "500000", "410000", "Estimated cost", "0.015"} {
 		if !tt.HasText(label) {
 			t.Fatalf("context panel missing %q: %v", label, tt.Texts())
 		}
 	}
+	writeConversationActionShot(t, tt, "session-cost")
+	if rect, ok := tt.Find("0.015"); !ok || rect.Y+rect.H > 860 {
+		t.Fatalf("cost fell outside panel: %+v", rect)
+	}
+	a.link.mirror.adoptMetrics("open", contracts.ConversationMetricsSnapshot{Revision: 3, Metrics: map[string]contracts.ConversationMetrics{
+		"open": {Total: contracts.ExecutionMetrics{Totals: contracts.ModelRequestTotals{Requests: 4, Input: 600000, Cost: model.Cost{Amount: 9.25}}}, Own: contracts.ExecutionMetrics{Totals: contracts.ModelRequestTotals{Requests: 3, Input: 400000, Output: 15000, Cost: model.Cost{Amount: 0.016, Incomplete: true}}}},
+	}})
+	a.hostProjectionChanged()
+	tt.Frame()
+	if !tt.HasText("≥0.016") || tt.HasText("0.015") {
+		t.Fatalf("visible cost did not follow host: %v", tt.Texts())
+	}
 	a.chatPanelOpen.Set(false)
 	a.link.mirror.state.ContextUsage = nil
+	a.hostProjectionChanged()
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Total tokens 415K"); !ok {
+		t.Fatalf("no access to estimated cost without a current context window: %v", tt.Texts())
+	}
+	a.link.mirror.state.Metrics = nil
 	a.hostProjectionChanged()
 	tt.Frame()
 	if tt.HasText(a.t("Context usage")) {

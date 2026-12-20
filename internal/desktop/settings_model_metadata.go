@@ -62,12 +62,23 @@ func (a *App) modelMetadataFields() {
 				a.cancelModelMetadataLookup()
 			})
 	}
+	type field struct {
+		key, label string
+		value      *string
+	}
+	pair := func(first, second field) {
+		ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(16)).Children(func() {
+			for _, f := range [...]field{first, second} {
+				ui.Column().Style(style.Basis(260), style.Grow(1), style.MinWidth(0)).Children(func() {
+					inputField(f.key, f.label, f.value, a.cancelModelMetadataLookup)
+				})
+			}
+		})
+	}
 	ui.Column().Key("model-metadata-fields").Style(style.Width(style.Fill), style.Gap(16)).Children(func() {
 		inputField("id", "Model ID", &draft.model.ID, a.lookupModelMetadata)
-		inputField("context", "Context window", &draft.context, a.cancelModelMetadataLookup)
-		inputField("output", "Maximum output Token", &draft.output, a.cancelModelMetadataLookup)
-		inputField("input-price", "Input price per million tokens", &draft.inputPrice, a.cancelModelMetadataLookup)
-		inputField("output-price", "Output price per million tokens", &draft.outputPrice, a.cancelModelMetadataLookup)
+		pair(field{"context", "Context window", &draft.context}, field{"output", "Maximum output Token", &draft.output})
+		pair(field{"input-price", "Input price per million tokens", &draft.inputPrice}, field{"output-price", "Output price per million tokens", &draft.outputPrice})
 		a.modelMetadataField("Input types", func() {
 			ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8)).Children(func() {
 				for _, item := range []struct{ id, label string }{

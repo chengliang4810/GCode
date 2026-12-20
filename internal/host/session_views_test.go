@@ -180,7 +180,7 @@ func TestApplicationUsageReadsUnloadedHistoryWithoutRetainingBodies(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if usage.Report.Summary.Total != 10 || len(core.journal.Usage[first].Requests) != 1 || len(core.journal.Usage[second].Requests) != 1 {
+	if usage.Summary.Total != 10 || len(core.journal.Usage[first].Requests) != 1 || len(core.journal.Usage[second].Requests) != 1 {
 		t.Fatalf("saved usage omitted unloaded conversations: %+v", usage)
 	}
 	if len(core.journal.Transcripts) != 0 || len(core.state.Messages) != 0 {
@@ -193,7 +193,7 @@ func TestApplicationUsageReadsUnloadedHistoryWithoutRetainingBodies(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if usage.Report.Summary != after.Report.Summary {
+	if usage.Summary != after.Summary {
 		t.Fatal("opening history changed the saved application totals")
 	}
 

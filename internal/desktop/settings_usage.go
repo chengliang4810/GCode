@@ -13,17 +13,18 @@ import (
 )
 
 type appUsageState struct {
-	report       contracts.ApplicationUsageReport
-	generated    time.Time
+	report contracts.ApplicationUsage
+
 	errorText    string
 	loading      bool
 	revision     *ui.Signal[uint64]
 	rangeDays    *ui.Signal[int]
 	heatMode     *ui.Signal[string]
+	breakdown    *ui.Signal[string]
 	heatmap      []contracts.ApplicationUsageDay
 	heatmapAt    time.Time
 	window       []contracts.ApplicationUsageDay
-	windowModels []appusage.Model
+	windowModels []appusage.Group
 	windowAt     time.Time
 	windowDays   int
 }
@@ -67,7 +68,7 @@ func (a *App) refreshAppUsage() {
 				a.syncMenuBarTitle()
 				return
 			}
-			state.report, state.generated, state.errorText = usage.Report, usage.GeneratedAt, ""
+			state.report, state.errorText = usage, ""
 			state.invalidateDerivedUsage()
 			a.syncMenuBarTitle()
 		}
@@ -101,7 +102,7 @@ func (a *App) appUsageReport() {
 		})
 		return
 	}
-	if state.generated.IsZero() {
+	if state.report.GeneratedAt.IsZero() {
 		ui.Text(tr("Loading usage…")).Style(style.TextColor(a.palette.Muted))
 		return
 	}
@@ -110,8 +111,9 @@ func (a *App) appUsageReport() {
 	summary := state.report.Summary
 	ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Background(a.palette.Card), style.Radius(12)).Children(func() {
 		for _, item := range []struct{ key, label, value string }{
-			{"usage-total", "Total Token", compactUsage(summary.Total)},
-			{"usage-peak", "Peak daily Token", compactUsage(summary.Peak)},
+			{"usage-total", "Total tokens", compactUsage(summary.Total)},
+			{"usage-cost", "Estimated cost", i18n.EstimatedCost(summary.Cost.Amount, summary.Cost.Incomplete)},
+			{"usage-peak", "Peak daily tokens", compactUsage(summary.Peak)},
 			{"usage-longest-session", "Longest session", a.usageDuration(summary.LongestSessionMS)},
 			{"usage-current-streak", "Current streak", a.usageDays(summary.CurrentStreak)},
 			{"usage-longest-streak", "Longest streak", a.usageDays(summary.LongestStreak)},
@@ -121,7 +123,10 @@ func (a *App) appUsageReport() {
 				minWidth = 260
 			}
 			ui.Column().Style(style.Grow(1), style.MinWidth(minWidth), style.Padding(12), style.Gap(6), style.Align(style.Center)).Children(func() {
-				ui.Text(item.value).Key(item.key).Style(style.FontSize(design.TextSize(design.TextXL)), style.FontWeight(500), style.FontFeatures("tnum"))
+				number := ui.Text(item.value).Key(item.key).Style(style.FontSize(design.TextSize(design.TextXL)), style.FontWeight(500), style.FontFeatures("tnum"))
+				if item.key == "usage-cost" && summary.Cost.Incomplete {
+					number.Tooltip(tr("Missing price or usage"))
+				}
 				ui.Text(tr(item.label)).Style(style.TextColor(a.palette.Muted), style.FontSize(design.TextSize(design.TextSmall)))
 			})
 		}
@@ -144,7 +149,7 @@ func (a *App) appUsageReport() {
 	ui.DynamicOn(state.rangeDays.Get, func(count int) {
 		days, models := state.usageWindow(count)
 		a.appUsageTrend(days, models)
-		a.appUsageModels(models)
+		a.appUsageDetails(days, models)
 	})
 	if summary.UnknownModelTokens > 0 {
 		ui.Text(tr("Requests without a recorded model are grouped as Unknown model.")).
@@ -165,19 +170,19 @@ func (s *appUsageState) invalidateDerivedUsage() {
 }
 
 func (s *appUsageState) usageHeatmap() []contracts.ApplicationUsageDay {
-	if s.heatmap == nil || !s.heatmapAt.Equal(s.generated) {
-		s.heatmap = appusage.Heatmap(s.report, s.generated)
-		s.heatmapAt = s.generated
+	if s.heatmap == nil || !s.heatmapAt.Equal(s.report.GeneratedAt) {
+		s.heatmap = appusage.Heatmap(s.report, s.report.GeneratedAt)
+		s.heatmapAt = s.report.GeneratedAt
 	}
 	return s.heatmap
 }
 
-func (s *appUsageState) usageWindow(count int) ([]contracts.ApplicationUsageDay, []appusage.Model) {
-	if s.window == nil || s.windowDays != count || !s.windowAt.Equal(s.generated) {
-		s.window = appusage.Window(s.report, s.generated, count)
+func (s *appUsageState) usageWindow(count int) ([]contracts.ApplicationUsageDay, []appusage.Group) {
+	if s.window == nil || s.windowDays != count || !s.windowAt.Equal(s.report.GeneratedAt) {
+		s.window = appusage.Window(s.report, s.report.GeneratedAt, count)
 		s.windowModels = appusage.Models(s.window)
 		s.windowDays = count
-		s.windowAt = s.generated
+		s.windowAt = s.report.GeneratedAt
 	}
 	return s.window, s.windowModels
 }
