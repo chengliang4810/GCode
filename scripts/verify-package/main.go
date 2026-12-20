@@ -1,11 +1,10 @@
-//go:build ignore
-
 // Verify-package checks release binary architectures, pinned Go/MyGo metadata,
 // terminal native libraries, and records SHA-256 for every delivered file.
 package main
 
 import (
 	"archive/zip"
+	"bytes"
 	"crypto/sha256"
 	"debug/buildinfo"
 	"debug/macho"
@@ -35,44 +34,39 @@ type fileRecord struct {
 	SHA256 string `json:"sha256"`
 }
 type packageRecord struct {
-	Target                string       `json:"target"`
-	Executable            string       `json:"executable"`
-	NativeLibrary         string       `json:"nativeLibrary"`
-	Architectures         []string     `json:"architectures"`
-	GoVersion             string       `json:"goVersion"`
-	MyGoVersion           string       `json:"mygoVersion"`
-	MyGoPatchRevision     string       `json:"mygoPatchRevision"`
-	MyGoSourceSHA256      string       `json:"mygoSourceSha256"`
-	NativeAcceptance      string       `json:"nativeAcceptance"`
-	Files                 []fileRecord `json:"files"`
-	Archive               string       `json:"archive"`
-	ArchiveSHA256         string       `json:"archiveSha256"`
-	ArchiveBytes          int64        `json:"archiveBytes"`
-	LicenseFiles          int          `json:"licenseFiles"`
-	CoexistenceAcceptance string       `json:"coexistenceAcceptance"`
+	Target            string       `json:"target"`
+	Executable        string       `json:"executable"`
+	NativeLibrary     string       `json:"nativeLibrary"`
+	Architectures     []string     `json:"architectures"`
+	GoVersion         string       `json:"goVersion"`
+	MyGoVersion       string       `json:"mygoVersion"`
+	MyGoPatchRevision string       `json:"mygoPatchRevision"`
+	MyGoSourceSHA256  string       `json:"mygoSourceSha256"`
+	Files             []fileRecord `json:"files"`
+	LicenseFiles      int          `json:"licenseFiles"`
 }
 type manifest struct {
-	SchemaVersion   int                 `json:"schemaVersion"`
-	ReferenceCommit string              `json:"referenceCommit"`
-	BuiltAt         string              `json:"builtAt"`
-	GitCommit       string              `json:"gitCommit"`
-	GitDirty        bool                `json:"gitDirty"`
-	Packages        []packageRecord     `json:"packages"`
-	Framework       frameworkpin.Lock   `json:"framework"`
-	Distribution    distribution.Config `json:"distribution"`
+	SchemaVersion int                 `json:"schemaVersion"`
+	BuiltAt       string              `json:"builtAt"`
+	GitCommit     string              `json:"gitCommit"`
+	GitDirty      bool                `json:"gitDirty"`
+	Packages      []packageRecord     `json:"packages"`
+	Framework     frameworkpin.Lock   `json:"framework"`
+	Distribution  distribution.Config `json:"distribution"`
 }
 
 func main() {
 	root := flag.String("root", "build", "Release directory")
+	apk := flag.String("apk", "", "Android APK to verify")
 	targets := flag.String("targets", "windows/amd64", "Comma-separated GOOS/GOARCH targets")
 	flag.Parse()
-	if err := run(*root, strings.Split(*targets, ",")); err != nil {
+	if err := run(*root, strings.Split(*targets, ","), *apk); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(root string, targets []string) error {
+func run(root string, targets []string, apk string) error {
 	config, err := distribution.Load("mygo.json")
 	if err != nil {
 		return err
@@ -81,11 +75,14 @@ func run(root string, targets []string) error {
 	if err != nil {
 		return err
 	}
+	if apk != "" {
+		return verifyAPK(apk, lock)
+	}
 	root, err = filepath.Abs(root)
 	if err != nil {
 		return err
 	}
-	m := manifest{SchemaVersion: 1, ReferenceCommit: "ab189159f10cf8e63c0502be75a59bbc487e0eaf", BuiltAt: time.Now().UTC().Format(time.RFC3339), GitCommit: git("rev-parse", "HEAD"), GitDirty: git("status", "--porcelain") != ""}
+	m := manifest{SchemaVersion: 2, BuiltAt: time.Now().UTC().Format(time.RFC3339), GitCommit: git("rev-parse", "HEAD"), GitDirty: git("status", "--porcelain") != ""}
 	m.Framework = lock
 	m.Distribution = config
 	for _, target := range targets {
@@ -93,13 +90,6 @@ func run(root string, targets []string) error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", target, err)
 		}
-		archive, archiveSize, archiveHash, err := archivePackage(root, r)
-		if err != nil {
-			return err
-		}
-		r.Archive = archive
-		r.ArchiveBytes = archiveSize
-		r.ArchiveSHA256 = archiveHash
 		m.Packages = append(m.Packages, r)
 		fmt.Printf("Verified %s: %s; native library %s; %d files\n", target, strings.Join(r.Architectures, ","), r.NativeLibrary, len(r.Files))
 	}
@@ -111,84 +101,6 @@ func run(root string, targets []string) error {
 	return os.WriteFile(filepath.Join(root, manifestName), append(data, '\n'), 0644)
 }
 
-// Zip Unix mode bits are authored explicitly even on Windows. A .app copied from
-// an ordinary Windows zip otherwise loses its executable bits on macOS.
-func archivePackage(root string, p packageRecord) (string, int64, string, error) {
-	var config struct {
-		Name    string `json:"name"`
-		Version string `json:"version"`
-	}
-	data, err := os.ReadFile("mygo.json")
-	if err != nil {
-		return "", 0, "", err
-	}
-	if err = json.Unmarshal(data, &config); err != nil {
-		return "", 0, "", err
-	}
-	if config.Version == "" || strings.ContainsAny(config.Version, "/\\") {
-		return "", 0, "", fmt.Errorf("invalid package version")
-	}
-	name := config.Name + "-" + config.Version + "-" + strings.ReplaceAll(p.Target, "/", "-") + ".zip"
-	file, err := os.Create(filepath.Join(root, name))
-	if err != nil {
-		return "", 0, "", err
-	}
-	writer := zip.NewWriter(file)
-	platformDir := filepath.Join(root, strings.ReplaceAll(p.Target, "/", "-"))
-	for _, entry := range p.Files {
-		if strings.Contains(entry.Path, " Setup ") {
-			continue
-		}
-		if !strings.Contains(entry.Path, "/") &&
-			(strings.HasSuffix(entry.Path, ".tar.gz") || strings.HasSuffix(entry.Path, ".delta") ||
-				(strings.HasPrefix(entry.Path, "update-") && strings.HasSuffix(entry.Path, ".json"))) {
-			continue
-		}
-		if err := func() error {
-			source, err := os.Open(filepath.Join(platformDir, filepath.FromSlash(entry.Path)))
-			if err != nil {
-				return err
-			}
-			defer source.Close()
-			header := &zip.FileHeader{Name: entry.Path, Method: zip.Deflate}
-			mode := fs.FileMode(0644)
-			if entry.Path == p.Executable || entry.Path == p.NativeLibrary {
-				mode = 0755
-			}
-			header.SetMode(mode)
-			header.SetModTime(time.Date(2026, 10, 28, 0, 0, 0, 0, time.UTC))
-			dest, err := writer.CreateHeader(header)
-			if err != nil {
-				return err
-			}
-			_, err = io.Copy(dest, source)
-			return err
-		}(); err != nil {
-			_ = writer.Close()
-			_ = file.Close()
-			return "", 0, "", err
-		}
-	}
-	if err = writer.Close(); err != nil {
-		_ = file.Close()
-		return "", 0, "", err
-	}
-	if err = file.Close(); err != nil {
-		return "", 0, "", err
-	}
-	archive, err := os.Open(filepath.Join(root, name))
-	if err != nil {
-		return "", 0, "", err
-	}
-	defer archive.Close()
-	hash := sha256.New()
-	size, err := io.Copy(hash, archive)
-	if err != nil {
-		return "", 0, "", err
-	}
-	return name, size, hex.EncodeToString(hash.Sum(nil)), nil
-}
-
 func git(args ...string) string {
 	out, err := exec.Command("git", args...).Output()
 	if err != nil {
@@ -198,10 +110,9 @@ func git(args ...string) string {
 }
 
 func verify(root, target string, lock frameworkpin.Lock, config distribution.Config) (packageRecord, error) {
-	r := packageRecord{Target: target, NativeAcceptance: "pending"}
+	r := packageRecord{Target: target}
 	r.MyGoPatchRevision = lock.Revision
 	r.MyGoSourceSHA256 = lock.TreeSHA256
-	r.CoexistenceAcceptance = "build/script checks only; native installation pending"
 	parts := strings.Split(target, "/")
 	if len(parts) != 2 {
 		return r, fmt.Errorf("invalid target")
@@ -272,6 +183,16 @@ func verify(root, target string, lock frameworkpin.Lock, config distribution.Con
 	if err != nil {
 		return r, err
 	}
+	if parts[0] == "windows" {
+		setup := filepath.Join(dir, "gcode-setup-"+config.Version+"-x86.exe")
+		installer, err := pe.Open(setup)
+		if err != nil {
+			return r, fmt.Errorf("Windows installer: %w", err)
+		}
+		if err := installer.Close(); err != nil {
+			return r, err
+		}
+	}
 	if nativePath == "" {
 		return r, fmt.Errorf("missing bundled %s; packaged terminals must not download a native library", library)
 	}
@@ -290,6 +211,9 @@ func verify(root, target string, lock frameworkpin.Lock, config distribution.Con
 		return r, err
 	}
 	for _, info := range infos {
+		if info.Path != "gcode/cmd/gcode" {
+			return r, fmt.Errorf("unexpected desktop entry %s", info.Path)
+		}
 		if err := frameworkpin.VerifyBuildInfo(info, lock); err != nil {
 			return r, err
 		}
@@ -307,6 +231,52 @@ func verify(root, target string, lock frameworkpin.Lock, config distribution.Con
 		return r, fmt.Errorf("license resource bundle: %w", err)
 	}
 	return r, nil
+}
+
+func verifyAPK(name string, lock frameworkpin.Lock) error {
+	apk, err := zip.OpenReader(name)
+	if err != nil {
+		return err
+	}
+	defer apk.Close()
+	count := 0
+	for _, entry := range apk.File {
+		if !strings.HasPrefix(entry.Name, "lib/") || !strings.HasSuffix(entry.Name, "/libmygoapp.so") {
+			continue
+		}
+		const maxSize = 256 << 20
+		if entry.UncompressedSize64 > maxSize {
+			return fmt.Errorf("oversized library %s", entry.Name)
+		}
+		f, err := entry.Open()
+		if err != nil {
+			return err
+		}
+		data, err := io.ReadAll(io.LimitReader(f, maxSize+1))
+		f.Close()
+		if err != nil {
+			return err
+		}
+		if len(data) > maxSize {
+			return fmt.Errorf("oversized library %s", entry.Name)
+		}
+		info, err := buildinfo.Read(bytes.NewReader(data))
+		if err != nil {
+			return err
+		}
+		if info.Path != "gcode/mobile" {
+			return fmt.Errorf("unexpected mobile entry %s", info.Path)
+		}
+		if err := frameworkpin.VerifyBuildInfo(info, lock); err != nil {
+			return err
+		}
+		fmt.Printf("Verified %s (%s, %s)\n", entry.Name, info.Path, info.GoVersion)
+		count++
+	}
+	if count == 0 {
+		return fmt.Errorf("missing MyGo application library in %s", name)
+	}
+	return nil
 }
 
 func verifyFrameworkStamp(name string, lock frameworkpin.Lock) error {

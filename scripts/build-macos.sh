@@ -1,30 +1,27 @@
 #!/bin/sh
-# On macOS this also creates the platform's signed/ad-hoc signed app and DMG.
-# On other hosts the same command creates the Mach-O app bundles, including
-# universal executable/library slices; signing and DMG steps remain unavailable.
 set -eu
-TASK_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-cd "$TASK_ROOT"
-export CGO_ENABLED=0
-export NO_COLOR=1
-export GOWORK=off
-if [ -z "${MYGO_UPDATER_PRIVATE_KEY:-}" ]; then
-    TASK_UPDATE_KEY_FILE=${GCODE_UPDATE_PRIVATE_KEY_FILE:-"$HOME/.gcode/update-keys/mygo-update.key"}
-    [ -f "$TASK_UPDATE_KEY_FILE" ] || { echo "Release signing key missing; see docs/updates.md." >&2; exit 1; }
-    MYGO_UPDATER_PRIVATE_KEY=$(cat "$TASK_UPDATE_KEY_FILE")
-    export MYGO_UPDATER_PRIVATE_KEY
-fi
-go run ./scripts/check-updates.go -check-key
-TASK_GO_VERSION=$(go env GOVERSION)
-[ "$TASK_GO_VERSION" = go1.27.5 ] || { echo "Expected go1.27.5, found $TASK_GO_VERSION" >&2; exit 1; }
-TASK_MYGO_VERSION=$(go list -m -f '{{.Version}}' github.com/egoist/mygo)
-[ "$TASK_MYGO_VERSION" = v1.0.0-beta.14 ] || { echo "Expected MyGo v1.0.0-beta.14, found $TASK_MYGO_VERSION" >&2; exit 1; }
+cd "$(dirname -- "$0")/.."
+export CGO_ENABLED=0 NO_COLOR=1 GOWORK=off
+platforms=darwin/amd64,darwin/arm64,darwin/universal
+case "$#:${1:-}" in
+    0:) ;;
+    1:--local) unset MYGO_UPDATER_PRIVATE_KEY ;;
+    *) echo "Usage: sh scripts/build-macos.sh [--local]" >&2; exit 2 ;;
+esac
 MYGO_LDFLAGS=$(go run ./scripts/check-framework.go -ldflags)
 export MYGO_LDFLAGS
-go run ./scripts/check-distribution.go
-go test ./... -timeout 30m
-go vet ./...
-go tool mygo vet .
-go tool mygo build -platform darwin/amd64,darwin/arm64,darwin/universal -o build -skip-notarize
-go run ./scripts/verify-package.go -root build -targets darwin/amd64,darwin/arm64,darwin/universal
-go run ./scripts/check-updates.go -root build -targets darwin/amd64,darwin/arm64,darwin/universal
+if [ "$#" -eq 0 ]; then
+    if [ -z "${MYGO_UPDATER_PRIVATE_KEY:-}" ]; then
+        key=${GCODE_UPDATE_PRIVATE_KEY_FILE:-"$HOME/.gcode/update-keys/mygo-update.key"}
+        [ -f "$key" ] || { echo "Missing release signing key. See docs/updates.md or use --local." >&2; exit 1; }
+        MYGO_UPDATER_PRIVATE_KEY=$(cat "$key")
+        export MYGO_UPDATER_PRIVATE_KEY
+    fi
+    go run ./scripts/check-updates.go -check-key
+fi
+go tool mygo build -platform "$platforms" -o build -skip-notarize
+unset MYGO_UPDATER_PRIVATE_KEY
+go run ./scripts/verify-package -root build -targets "$platforms"
+if [ "$#" -eq 0 ]; then
+    go run ./scripts/check-updates.go -root build -targets "$platforms"
+fi

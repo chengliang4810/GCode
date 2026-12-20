@@ -10,7 +10,7 @@ try {
     $env:CGO_ENABLED='1'
     $env:CC=$taskCompiler
     $env:PATH=(Split-Path -Parent $taskCompiler)+';'+$taskOriginalPath
-    & go test -race -count=1 -p 1 ./internal/contracts ./internal/mock ./internal/desktop ./internal/workbench
+    & go test -race -count=1 -p 2 -timeout 120m ./...
     if ($LASTEXITCODE -ne 0) { throw 'Race checks failed.' }
 } finally {
     $env:CGO_ENABLED,$env:CC,$env:PATH = $taskOriginalCgo,$taskOriginalCc,$taskOriginalPath

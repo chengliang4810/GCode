@@ -87,7 +87,7 @@ jobs:
       - name: Platform regressions
         run: >-
           go test ./internal/agent ./internal/host ./internal/workbench ./internal/ripgrep
-          -run 'Test(HookProcessReceivesTypedEnvironmentWithoutJSONLeak|ReadImagesReachEveryProtocolAndSurviveRestart|TabTooltipUsesDetachedSystemFontAndSnappedLineBox|EmbeddedRipgrep)'
+          -run 'Test(HookProcessReceivesTypedEnvironmentWithoutJSONLeak|ReadImagesReachEveryProtocolAndSurviveRestart|TabTooltipUsesDetachedSystemFontAndSnappedLineBox|EmbeddedRipgrep|InstallBundledSearch|ConcurrentPublishKeepsWinner)'
           -count=1 -timeout 2m
       - name: Mobile frame timing
         run: go test ./mobile -run '^TestPhoneFrameWorkFitsOneFrame$' -count=1
@@ -118,7 +118,7 @@ jobs:
         run: go tool mygo vet .
       - name: Format checks
         shell: bash
-        run: test -z "$(gofmt -l cmd internal scripts)"
+        run: test -z "$(gofmt -l cmd internal mobile scripts)"
       - name: Shared controls boundary
         run: go test ./internal/desktop -run 'Test(SettingsControls|InspectSettingsControls)'
       - name: Build Windows
@@ -145,7 +145,6 @@ jobs:
             build/*/*.delta
             build/*/gcode-setup-*.exe
             build/*/*.dmg
-            build/GCode-*.zip
             build/release-manifest-*.json
 
   android:
@@ -176,8 +175,10 @@ jobs:
           unset ANDROID_KEYSTORE_BASE64
           go tool mygo build -version "$RELEASE_VERSION" -platform android/arm64 -o ../build/mobile ./mobile
           apk="build/mobile/android/gcode-$RELEASE_VERSION.apk"
+          go run ./scripts/verify-package -apk "$apk"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > "$RUNNER_TEMP/apk-badging.txt"
+          grep -F "package: name='dev.gcode.mobile'" "$RUNNER_TEMP/apk-badging.txt"
           grep -F "versionName='$RELEASE_VERSION'" "$RUNNER_TEMP/apk-badging.txt"
           grep -Ex "native-code: 'arm64-v8a'[[:space:]]*" "$RUNNER_TEMP/apk-badging.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

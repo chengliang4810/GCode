@@ -220,8 +220,15 @@ func VerifyBuildInfo(info *debug.BuildInfo, lock Lock) error {
 	}
 	var ldflags string
 	for _, setting := range info.Settings {
-		if setting.Key == "-ldflags" {
+		switch setting.Key {
+		case "-ldflags":
 			ldflags = setting.Value
+		case "-tags":
+			for _, tag := range strings.Fields(strings.ReplaceAll(setting.Value, ",", " ")) {
+				if tag == "e2e" || tag == "framegate" {
+					return fmt.Errorf("release includes test build tag %q", tag)
+				}
+			}
 		}
 	}
 	if ldflags == "" {

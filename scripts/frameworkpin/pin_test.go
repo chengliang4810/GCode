@@ -10,7 +10,7 @@ import (
 
 func TestBuildInfoAcceptsOnlyFixedPatchedRelease(t *testing.T) {
 	lock := Lock{Revision: Revision, TreeSHA256: ExpectedTreeSHA256}
-	for _, name := range []string{"pinned", "older toolchain", "newer toolchain", "unpatched", "other path", "other version", "unstamped", "wrong hash", "duplicate stamp", "hash suffix"} {
+	for _, name := range []string{"pinned", "older toolchain", "newer toolchain", "unpatched", "other path", "other version", "unstamped", "wrong hash", "duplicate stamp", "hash suffix", "e2e", "framegate"} {
 		t.Run(name, func(t *testing.T) {
 			dep := &debug.Module{Path: ModulePath, Version: UpstreamVersion, Replace: &debug.Module{Path: Replacement, Version: "(devel)"}}
 			goVersion := "go1.27.5"
@@ -36,6 +36,12 @@ func TestBuildInfoAcceptsOnlyFixedPatchedRelease(t *testing.T) {
 				flags += "suffix"
 			}
 			info := &debug.BuildInfo{GoVersion: goVersion, Deps: []*debug.Module{dep}, Settings: []debug.BuildSetting{{Key: "-ldflags", Value: flags}}}
+			switch name {
+			case "e2e":
+				info.Settings = append(info.Settings, debug.BuildSetting{Key: "-tags", Value: "release,e2e,ci"})
+			case "framegate":
+				info.Settings = append(info.Settings, debug.BuildSetting{Key: "-tags", Value: "release framegate"})
+			}
 			err := VerifyBuildInfo(info, lock)
 			if (err == nil) != (name == "pinned") {
 				t.Fatalf("verification = %v", err)
