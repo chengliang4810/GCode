@@ -59,7 +59,7 @@ WebView 子进程或 GPU 显存。Windows/Linux 之外暂只提供 Go 指标，
 在 PowerShell 中筛选资源日志：
 
 ```powershell
-Get-Content "$env:USERPROFILE\.gcode\host\logs\performance\gcode.log" -Wait |
+Get-Content "$env:USERPROFILE\.gcode\logs\performance\gcode.log" -Wait |
     Select-String 'performance '
 ```
 

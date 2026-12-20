@@ -95,7 +95,7 @@ func run() (result error) {
 			}
 		}
 	}()
-	directory := flag.String("data-dir", "", "Fixed configuration/profile directory (default ~/.gcode/host); runtime data root is selected in settings")
+	directory := flag.String("data-dir", "", "Fixed configuration/profile directory (default "+storage.DefaultDirectory+"); runtime data root is selected in settings")
 	listen := flag.String("listen", "127.0.0.1:27655", "Authenticated HTTP/SSE listen address")
 	pair := flag.Bool("pair", false, "Issue the one-time bootstrap pairing code for the first device and exit; the configuration entry must be free, so stop a running host first")
 	certificate := flag.String("tls-cert", "", "TLS certificate PEM (optional behind a secure tunnel or reverse proxy)")

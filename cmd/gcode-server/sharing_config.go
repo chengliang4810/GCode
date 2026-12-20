@@ -42,7 +42,7 @@ func loadSharingConfig(directory string) (sharingConfig, error) {
 
 func configureSharing(args []string) error {
 	flags := flag.NewFlagSet("configure", flag.ContinueOnError)
-	directory := flags.String("data-dir", "", "Configuration directory (default ~/.gcode/host)")
+	directory := flags.String("data-dir", "", "Configuration directory (default "+storage.DefaultDirectory+")")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}

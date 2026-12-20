@@ -45,7 +45,7 @@ type desktopLaunch struct {
 func parseDesktopLaunch() desktopLaunch {
 	var options desktopLaunch
 	flag.StringVar(&options.route, "route", "chat", "Initial route: chat, chat/<id>, settings/<section>")
-	flag.StringVar(&options.stateDir, "data-dir", "", "Fixed configuration/profile directory; runtime root is selected in settings")
+	flag.StringVar(&options.stateDir, "data-dir", "", "Fixed configuration/profile directory (default "+storage.DefaultDirectory+"); runtime root is selected in settings")
 	flag.StringVar(&options.connect, "connect", "", "Connect to a GCode host: wss://relay.example:27656#host-id through the relay (default), or https://host:27655 for direct debugging")
 	flag.StringVar(&options.tokenFile, "token-file", "", "File containing the remote host API token")
 	flag.BoolVar(&options.local, "local", false, "Use the local Go engine and disable the saved remote connection")

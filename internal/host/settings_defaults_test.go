@@ -33,7 +33,7 @@ func TestMissingSettingsChoicesReadAsDefaults(t *testing.T) {
 	if err := core.Close(); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(home, ".gcode", "host", "settings.json")
+	path := filepath.Join(home, ".gcode", "settings.json")
 	if err := os.WriteFile(path, []byte(`{"general":{"threadNamingModel":""}}`), 0600); err != nil {
 		t.Fatal(err)
 	}

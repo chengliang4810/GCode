@@ -17,12 +17,13 @@ import (
 )
 
 const (
-	locationVersion = 3
-	rootVersion     = 1
-	locationFile    = "location.json"
-	rootMarkerFile  = ".gcode-root.json"
-	configLockFile  = ".gcode-config.lock"
-	rootLockFile    = ".gcode-root.lock"
+	DefaultDirectory = "~/.gcode"
+	locationVersion  = 3
+	rootVersion      = 1
+	locationFile     = "location.json"
+	rootMarkerFile   = ".gcode-root.json"
+	configLockFile   = ".gcode-config.lock"
+	rootLockFile     = ".gcode-root.lock"
 )
 
 // Root identifies a data directory independently of its current availability.
@@ -69,10 +70,9 @@ func (options Options) directories() (anchor, home string, err error) {
 		}
 	}
 	if options.Directory == "" {
-		anchor, err = filepath.Abs(filepath.Join(home, ".gcode", "host"))
-	} else {
-		anchor, err = expand(options.Directory, home)
+		options.Directory = DefaultDirectory
 	}
+	anchor, err = expand(options.Directory, home)
 	return anchor, home, err
 }
 

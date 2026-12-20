@@ -6,33 +6,39 @@ import (
 	"testing"
 )
 
-func TestHostProfileLeavesPreviousDataUntouched(t *testing.T) {
+func TestDefaultProfileUsesHomeDirectly(t *testing.T) {
 	home := t.TempDir()
-	previous := filepath.Join(home, ".gcode")
-	if err := os.Mkdir(previous, 0700); err != nil {
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("HOME", home)
+	want := filepath.Join(home, ".gcode")
+	dir, err := ConfigDirectoryFor(Options{})
+	if err != nil || dir != want {
+		t.Fatalf("configuration directory = %q, %v", dir, err)
+	}
+	if _, err := os.Stat(want); !os.IsNotExist(err) {
+		t.Fatalf("read-only resolution created a directory: %v", err)
+	}
+	store := mustOpen(t, Options{})
+	if store.ConfigDirectory() != want || store.Directory() != want {
+		t.Fatalf("got %q and %q", store.ConfigDirectory(), store.Directory())
+	}
+	if err := store.Save("settings.json", map[string]int{"test": 42}); err != nil {
 		t.Fatal(err)
 	}
-	files := map[string]string{"engine.json": `{"sessions":["preserve"]}`, locationFile: `{"version":2}`}
-	for name, value := range files {
-		if err := os.WriteFile(filepath.Join(previous, name), []byte(value), 0600); err != nil {
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{locationFile, rootMarkerFile, "settings.json"} {
+		if _, err := os.Stat(filepath.Join(want, name)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	store := mustOpen(t, Options{Home: home})
-	if store.ConfigDirectory() != filepath.Join(previous, "host") {
-		t.Fatal(store.ConfigDirectory())
+	if _, err := os.Stat(filepath.Join(want, "host")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected nested data directory: %v", err)
 	}
-	if err := store.Save(IndexFile, map[string]int{"schema": 1}); err != nil {
-		t.Fatal(err)
-	}
-	if other, err := Open(Options{Home: home, Directory: previous}); err == nil {
-		other.Close()
-		t.Fatal("old explicit profile accepted")
-	}
-	for name, value := range files {
-		data, err := os.ReadFile(filepath.Join(previous, name))
-		if err != nil || string(data) != value {
-			t.Fatalf("changed previous %s: %s, %v", name, data, err)
-		}
+	reopened := mustOpen(t, Options{Directory: want})
+	var data map[string]int
+	if err := reopened.Load("settings.json", &data); err != nil || data["test"] != 42 {
+		t.Fatalf("reopen with explicit directory: %v, %v", data, err)
 	}
 }
