@@ -8,7 +8,6 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"gcode/internal/attachmentio"
 	"image"
 	_ "image/gif"
 	_ "image/jpeg"
@@ -19,6 +18,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"gcode/internal/attachmentio"
 	"gcode/internal/contracts"
 	"gcode/internal/filepreview"
 
@@ -135,26 +135,27 @@ func (e *Files) cacheLinkedFile(ctx context.Context, directory, extension string
 	}
 	sum := sha256.Sum256(data)
 	key := "linked-" + hex.EncodeToString(sum[:]) + extension
+	// Windows can expose the new name before the rename handle permits readers.
+	lock := &e.publish[sum[0]]
+	lock.Lock()
+	defer lock.Unlock()
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	root, err := attachmentio.EnsureUploads(directory)
 	if err != nil {
 		return "", err
 	}
 	defer root.Close()
-	exists := func() (bool, error) {
-		info, err := root.Lstat(key)
-		if errors.Is(err, os.ErrNotExist) {
-			return false, nil
-		}
-		if err != nil {
-			return false, err
-		}
+	info, err := root.Lstat(key)
+	if err == nil {
 		if !info.Mode().IsRegular() || info.Size() != int64(len(data)) {
-			return false, errors.New("invalid cached linked file")
+			return "", errors.New("invalid cached linked file")
 		}
-		return true, nil
+		return key, nil
 	}
-	if present, err := exists(); present || err != nil {
-		return key, err
+	if !errors.Is(err, os.ErrNotExist) {
+		return "", err
 	}
 	tempName := contracts.NewID("linked-file")
 	temp, err := root.OpenFile(tempName, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
@@ -169,15 +170,8 @@ func (e *Files) cacheLinkedFile(ctx context.Context, directory, extension string
 	if err := temp.Close(); err != nil {
 		return "", err
 	}
-	e.publish.Lock()
-	defer e.publish.Unlock()
 	if err := ctx.Err(); err != nil {
 		return "", err
-	}
-	// A concurrent caller may already have published the same complete bytes.
-	// Never replace or remove that caller's resource, including on failure.
-	if present, err := exists(); present || err != nil {
-		return key, err
 	}
 	if err := root.Rename(tempName, key); err != nil {
 		return "", err

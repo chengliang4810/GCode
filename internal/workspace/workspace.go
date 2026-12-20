@@ -15,7 +15,7 @@ type Files struct {
 	config          string
 	credentialPaths []string
 	projects        atomic.Pointer[[]string]
-	publish         sync.Mutex
+	publish         [256]sync.Mutex
 }
 
 func New(config string, credentials []string, resolve func(context.Context, string, string) (string, string, error)) (*Files, error) {
