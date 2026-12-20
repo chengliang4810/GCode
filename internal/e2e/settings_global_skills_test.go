@@ -36,7 +36,7 @@ func TestDesktopLocalGlobalSkillSettings(t *testing.T) {
 	}
 	inspect := func(app *nativeApp, name, path string) {
 		t.Helper()
-		app.pressLabel("View /skill:" + name)
+		app.act("resource-view:skill-"+name, "press", "")
 		detail := app.waitKey("resource-file-path")
 		want, err := os.Stat(path)
 		if err != nil {

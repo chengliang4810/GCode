@@ -11,6 +11,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -265,6 +266,13 @@ func (a *App) mcpAction(action contracts.EditResourceAction, id, path string) co
 	return contracts.EditResource{Action: action, ID: id, Path: path, ProjectID: a.projectID, SessionID: a.sessionID}
 }
 
+func resourceSelection[T any](a *App, current func() T) func() T {
+	return ui.NewMemoFunc(func() T {
+		a.transcriptUpdates().Get()
+		return current()
+	}, func(before, after T) bool { return reflect.DeepEqual(before, after) }).Get
+}
+
 func (a *App) mcpSettings() {
 	search := a.capabilityToolbar("MCP servers", "Add MCP server", func() { a.editMCP(nil) }, a.openSettingsImport)
 	a.resourceDirectories(contracts.ToggleMCPProject, search)
@@ -280,8 +288,11 @@ func (a *App) mcpSettings() {
 		if cwd != "" {
 			scope = a.mcpSelect("mcp-scope", "Scope", &state.mcpScope, []settingOption{{"", "Global"}, {cwd, "Project"}})
 		}
+		servers := resourceSelection(a, func() [2][]contracts.MCPServer {
+			return [2][]contracts.MCPServer{a.state.UserResources.MCPServers, a.state.UserResources.ProjectMCPServers}
+		})
 		ui.Dynamic(func() {
-			a.transcriptUpdates().Get()
+			servers()
 			path := ""
 			if scope != nil {
 				path = scope.Get()

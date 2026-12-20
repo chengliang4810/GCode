@@ -5,8 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"gcode/internal/mcp"
-	"gcode/internal/resources"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,7 +16,9 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/mcp"
 	"gcode/internal/model"
+	"gcode/internal/resources"
 	"gcode/internal/storage"
 )
 
@@ -332,7 +332,7 @@ func TestUserResourcesSurviveRestartWithSecretsKeptPrivate(t *testing.T) {
 	}
 	defer reopened.Close()
 	snapshot, _ := reopened.Snapshot(context.Background())
-	if !slices.ContainsFunc(snapshot.UserResources.Skills, func(skill contracts.UserSkill) bool { return skill.Name == "reloaded" }) || len(snapshot.UserResources.Commands) != 1 || len(snapshot.UserResources.MCPServers) != 1 {
+	if !slices.ContainsFunc(snapshot.UserResources.Skills, func(skill contracts.MarkdownResource) bool { return skill.Name == "reloaded" }) || len(snapshot.UserResources.Commands) != 1 || len(snapshot.UserResources.MCPServers) != 1 {
 		t.Fatalf("user resources not rebuilt from catalog: %+v", snapshot.UserResources)
 	}
 	expanded, err := resources.ExpandPrompt(root, "", "/reload after restart")

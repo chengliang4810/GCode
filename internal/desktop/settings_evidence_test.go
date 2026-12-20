@@ -9,6 +9,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -29,8 +30,8 @@ func TestUserSettingsSixPageRenderEvidence(t *testing.T) {
 					Models: []model.Model{{ID: "deep-model", ContextWindow: 200000, MaxOutput: 16000, ReasoningLevels: []string{"low", "high", "max"}}, {ID: "quick-model", ContextWindow: 32000, MaxOutput: 4000}}}
 				app.state.CustomProviders = []contracts.ProviderConfiguration{{Provider: fixture}}
 				app.state.UserResources = contracts.UserResourceState{
-					Skills:     []contracts.UserSkill{{ID: "release-review", Name: "release-review", Description: "Review tests and the working tree before release.", Path: filepath.Join(app.state.Runtime.ConfigDirectory, "skills", "release-review", "SKILL.md")}},
-					Commands:   []contracts.UserCommand{{ID: "review", Name: "review", Description: "Review a focused change.", Path: filepath.Join(app.state.Runtime.ConfigDirectory, "prompts", "review.md")}},
+					Skills:     []contracts.MarkdownResource{{ID: "release-review", Name: "release-review", Description: "Review tests and the working tree before release.", Path: filepath.Join(app.state.Runtime.ConfigDirectory, "skills", "release-review", "SKILL.md")}},
+					Commands:   []contracts.MarkdownResource{{ID: "review", Name: "review", Description: "Review a focused change.", Path: filepath.Join(app.state.Runtime.ConfigDirectory, "prompts", "review.md")}},
 					MCPServers: []contracts.MCPServer{{ID: "sample", Name: "localtools", Command: "node", Args: []string{"server.js"}, Transport: "stdio", Exposure: "deferred", Enabled: true, Test: contracts.MCPTestResult{State: "ready", Tools: []contracts.MCPToolSummary{{Name: "lookup", Description: "Look up an item by its identifier."}}}}},
 				}
 				app.state.Settings.Hooks = []contracts.HookRule{{ID: "audit", Name: "Tool audit", Event: contracts.HookPostToolUse, Matcher: "write|edit", Type: "command", Command: "audit-helper", Args: []string{"--record"}, TimeoutSeconds: 0.25, Enabled: true}}

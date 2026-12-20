@@ -16,7 +16,7 @@ func TestComposerPromptChoiceKeepsNameVisible(t *testing.T) {
 	)
 	for _, width := range []float32{600, 480} {
 		a := testApp(t)
-		a.state.UserResources.Skills = []contracts.UserSkill{
+		a.state.UserResources.Skills = []contracts.MarkdownResource{
 			{ID: "browser", Name: "ego-browser", Description: long},
 			{ID: "short", Name: "Run", Description: other},
 		}

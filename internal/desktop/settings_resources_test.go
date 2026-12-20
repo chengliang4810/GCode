@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -33,6 +34,20 @@ func TestResourceDraftParsingRejectsInvalidJSON(t *testing.T) {
 	if err != nil || len(args) != 3 || args[1] != `C:\directory with spaces` || args[2] != "" {
 		t.Fatalf("lossy arguments: %#v %v", args, err)
 	}
+}
+
+func pressDuringTranscriptUpdate(t *testing.T, tt *ui.Tester, app *App, label string) {
+	t.Helper()
+	bounds, ok := tt.Find(label)
+	if !ok {
+		t.Fatalf("missing action %q", label)
+	}
+	point := ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2}
+	tt.Press(point, 0)
+	app.publishTranscriptUpdates()
+	tt.Frame()
+	tt.Release(point)
+	tt.Frame()
 }
 
 func TestSettingsFormsUseModalAndPreserveBackgroundList(t *testing.T) {
@@ -112,7 +127,7 @@ func TestSettingsFormsUseModalAndPreserveBackgroundList(t *testing.T) {
 				t.Fatal(app.errorText)
 			}
 			assertList()
-			click(test.edit)
+			pressDuringTranscriptUpdate(t, tt, app, test.edit)
 			if _, ok := tt.AccessByRole(ui.RoleDialog, test.editTitle); !ok {
 				t.Fatal("existing row did not open an edit modal")
 			}

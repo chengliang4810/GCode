@@ -91,12 +91,12 @@ func (c collection) describe(files Catalog, items []contracts.GlobalResource, pr
 		public.GlobalAgents.Items[i].Disabled = c.DisabledGlobalAgents[item.ID]
 	}
 	for _, skill := range files.Skills {
-		public.Skills = append(public.Skills, contracts.UserSkill{
+		public.Skills = append(public.Skills, contracts.MarkdownResource{
 			ID: skill.Name, Name: skill.Name, Description: skill.Description, Path: skill.Path,
 		})
 	}
 	for _, template := range files.Templates {
-		public.Commands = append(public.Commands, contracts.UserCommand{
+		public.Commands = append(public.Commands, contracts.MarkdownResource{
 			ID: template.Name, Name: template.Name, Description: template.Description, Path: template.Path,
 		})
 	}

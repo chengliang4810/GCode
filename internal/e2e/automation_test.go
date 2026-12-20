@@ -361,17 +361,21 @@ func (app *nativeApp) act(key, action, text string) {
 		if !slices.Contains(node.Actions, action) {
 			return fmt.Errorf("key %q does not advertise action %q: %v", key, action, node.Actions)
 		}
-		err = app.client.call("act", params, nil)
-		if problem, ok := err.(*automationError); ok && problem.Code == "no_element" {
-			// The view can replace this node between the tree and action
-			// requests. MyGo did not dispatch the action in that case.
-			return err
-		}
-		if err != nil {
-			app.t.Fatalf("%s %q: %v", action, key, err)
-		}
-		return nil
+		return app.tryAction(key, params)
 	})
+}
+
+func (app *nativeApp) tryAction(target string, params map[string]any) error {
+	app.t.Helper()
+	err := app.client.call("act", params, nil)
+	if err == nil {
+		return nil
+	}
+	if problem, ok := err.(*automationError); ok && problem.Code == "no_element" {
+		return err
+	}
+	app.t.Fatalf("%s %q: %v", params["action"], target, err)
+	return err
 }
 
 func (app *nativeApp) waitChecked(key string, want bool) {
@@ -458,7 +462,6 @@ func (app *nativeApp) stop() {
 
 func (app *nativeApp) pressLabel(label string) {
 	app.t.Helper()
-	var node accessNode
 	app.await("actionable label "+label, func() error {
 		tree, err := app.client.tree()
 		if err != nil {
@@ -466,13 +469,9 @@ func (app *nativeApp) pressLabel(label string) {
 		}
 		for _, candidate := range tree.Nodes {
 			if candidate.Label == label && slices.Contains(candidate.Actions, "press") {
-				node = candidate
-				return nil
+				return app.tryAction(label, map[string]any{"id": candidate.ID, "action": "press"})
 			}
 		}
 		return fmt.Errorf("missing actionable label %q", label)
 	})
-	if err := app.client.call("act", map[string]any{"id": node.ID, "action": "press"}, nil); err != nil {
-		app.t.Fatal(err)
-	}
 }

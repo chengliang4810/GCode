@@ -160,7 +160,6 @@ func (app *nativeApp) dismissDevelopmentUpdate(language, capture string) {
 	if language == "zh-CN" {
 		title, body, confirm = "无法更新", "开发版本不会自行更新。", "好"
 	}
-	var id string
 	app.await("development build update dialog", func() error {
 		tree, err := app.client.tree()
 		if err != nil {
@@ -169,7 +168,7 @@ func (app *nativeApp) dismissDevelopmentUpdate(language, capture string) {
 		if !activityTreeContains(tree, title) || !activityTreeContains(tree, body) {
 			return fmt.Errorf("development update notice missing")
 		}
-		id = ""
+		id := ""
 		for _, node := range tree.Nodes {
 			if node.Role == "button" && node.Label == confirm && slices.Contains(node.Actions, "press") {
 				if id != "" {
@@ -184,9 +183,7 @@ func (app *nativeApp) dismissDevelopmentUpdate(language, capture string) {
 		return nil
 	})
 	app.capture(capture)
-	if err := app.client.call("act", map[string]any{"id": id, "action": "press"}, nil); err != nil {
-		app.t.Fatal(err)
-	}
+	app.pressLabel(confirm)
 }
 
 func assertFooterActions(t *testing.T, app *nativeApp) {

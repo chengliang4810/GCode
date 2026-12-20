@@ -8,79 +8,69 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/designsystem"
+
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-type markdownResource struct {
-	key, shortcut, description, path string
-}
-
 func (a *App) skillSettings() {
 	search := a.capabilityToolbar("Skills", "", nil)
 	a.resourceDirectories(contracts.ToggleSkillRoot, search)
-	a.markdownResources(search, "No skills", func(show func(markdownResource)) {
-		for _, item := range a.state.UserResources.Skills {
-			show(markdownResource{"skill-" + item.ID, "/skill:" + item.Name, item.Description, item.Path})
-		}
-	})
+	a.markdownResources(search, "No skills", "skill-", "/skill:", func() []contracts.MarkdownResource { return a.state.UserResources.Skills })
 }
 
 func (a *App) commandSettings() {
 	search := a.capabilityToolbar("Commands", "", nil)
-	a.markdownResources(search, "No prompt templates", func(show func(markdownResource)) {
-		for _, item := range a.state.UserResources.Commands {
-			show(markdownResource{"template-" + item.ID, "/" + item.Name, item.Description, item.Path})
-		}
-	})
+	a.markdownResources(search, "No prompt templates", "template-", "/", func() []contracts.MarkdownResource { return a.state.UserResources.Commands })
 }
 
-func (a *App) markdownResources(search func() string, empty string, items func(func(markdownResource))) {
+func (a *App) markdownResources(search func() string, empty, keyPrefix, prefix string, source func() []contracts.MarkdownResource) {
 	visible := ui.NewSignal(false)
-	var selected markdownResource
+	var selected contracts.MarkdownResource
+	items := resourceSelection(a, source)
 	ui.Dynamic(func() {
-		a.transcriptUpdates().Get()
 		query := search()
 		found := false
-		items(func(item markdownResource) {
-			if !matchesResource(query, item.shortcut, item.description, item.path) {
-				return
+		for _, item := range items() {
+			shortcut := prefix + item.Name
+			if !matchesResource(query, shortcut, item.Description, item.Path) {
+				continue
 			}
 			found = true
-			designsystem.ResourceListRow(a.palette.Border).Key(item.key).Children(func() {
-				designsystem.RowButton().Key("details").Label(tr("View")+" "+item.shortcut).
+			designsystem.ResourceListRow(a.palette.Border).Key(keyPrefix + item.ID).Children(func() {
+				designsystem.RowButton().Key("resource-view:"+keyPrefix+item.ID).Label(tr("View")+" "+shortcut).
 					Style(s.Grow(1), s.MinWidth(0)).OnClick(func() {
 					selected = item
 					visible.Set(true)
 				}).Children(func() {
 					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
-						ui.Text(item.shortcut).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.FontWeight(500)).TooltipTruncated()
-						detail := item.description
+						ui.Text(shortcut).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.FontWeight(500)).TooltipTruncated()
+						detail := item.Description
 						if detail == "" {
-							detail = item.path
+							detail = item.Path
 						}
 						ui.Text(detail).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.TextColor(a.palette.Muted)).TooltipTruncated()
 					})
 				})
 			})
-		})
+		}
 		if !found {
 			ui.Text(tr(empty)).Style(s.TextColor(a.palette.Muted))
 		}
 	})
-	a.drawSettingsDialogContent("resource-file-dialog", func() string { return selected.shortcut }, visible, 600,
+	a.drawSettingsDialogContent("resource-file-dialog", func() string { return prefix + selected.Name }, visible, 600,
 		func() bool { return false }, func() string { return "" }, func() {
-			if selected.description != "" {
-				ui.Text(selected.description).Style(s.Width(s.Fill)).Selectable()
+			if selected.Description != "" {
+				ui.Text(selected.Description).Style(s.Width(s.Fill)).Selectable()
 			}
-			ui.Text(selected.path).Key("resource-file-path").Style(s.Width(s.Fill), s.TextColor(a.palette.Muted)).Selectable()
+			ui.Text(selected.Path).Key("resource-file-path").Style(s.Width(s.Fill), s.TextColor(a.palette.Muted)).Selectable()
 		}, func() {
 			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Justify(s.End), s.Gap(8)).Children(func() {
 				services := ui.Current()
-				textButton(tr("Copy path")).Key("resource-copy").OnClick(func() { services.WriteClipboard(selected.path) })
+				textButton(tr("Copy path")).Key("resource-copy").OnClick(func() { services.WriteClipboard(selected.Path) })
 				if a.localResourceHost() {
-					primaryButton(tr("Open file")).Key("resource-open").OnClick(func() { a.openResourceFile(selected.path) })
+					primaryButton(tr("Open file")).Key("resource-open").OnClick(func() { a.openResourceFile(selected.Path) })
 				}
 			})
 		})
@@ -157,10 +147,10 @@ func (a *App) resourceDirectories(action contracts.EditResourceAction, search fu
 			open.Set(true)
 		})
 	})
+	directories := resourceSelection(a, paths)
 	ui.Dynamic(func() {
-		a.transcriptUpdates().Get()
 		query := search()
-		for _, directory := range paths() {
+		for _, directory := range directories() {
 			if !matchesResource(query, directory) {
 				continue
 			}

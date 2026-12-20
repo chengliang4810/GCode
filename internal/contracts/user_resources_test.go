@@ -4,7 +4,7 @@ import "testing"
 
 func TestUserResourcesCloneOwnsAllMutableFields(t *testing.T) {
 	input := Snapshot{UserResources: UserResourceState{
-		Skills:     []UserSkill{{ID: "skill", Path: "script.go"}},
+		Skills:     []MarkdownResource{{ID: "skill", Path: "script.go"}},
 		FileAgents: []SubagentProfile{{ID: "review", FileModel: &ModelSelection{ModelID: "daily"}}},
 		MCPServers: []MCPServer{{ID: "server", Args: []string{"arg"}, EnvKeys: []string{"KEY"}, HeaderKeys: []string{"Authorization"},
 			Test: MCPTestResult{State: "ready", Tools: []MCPToolSummary{{Name: "tool"}}}}},

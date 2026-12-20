@@ -12,6 +12,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -44,11 +45,11 @@ func (a *App) editHook(hook *contracts.HookRule) {
 func (a *App) hookSettings() {
 	search := a.capabilityToolbar("Hooks", "Add hook", func() { a.editHook(nil) })
 	a.resourceDirectories(contracts.ToggleHookRoot, search)
+	hooks := resourceSelection(a, func() []contracts.HookRule { return a.state.Settings.Hooks })
 	ui.Dynamic(func() {
-		a.transcriptUpdates().Get()
 		query := search()
 		found := 0
-		for _, hook := range a.state.Settings.Hooks {
+		for _, hook := range hooks() {
 			title := hook.Name
 			if title == "" {
 				title = string(hook.Event)

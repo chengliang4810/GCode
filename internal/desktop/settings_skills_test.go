@@ -10,6 +10,7 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/mcp"
 	"gcode/internal/resources"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -64,7 +65,7 @@ func TestMarkdownResourcesDiscoveredAndRefreshed(t *testing.T) {
 			if !tt.HasText(tc.shortcut) || !tt.HasText(tc.description) {
 				t.Fatalf("resource missing after refresh: %s, %s", tc.shortcut, tc.description)
 			}
-			click(app.t("View") + " " + tc.shortcut)
+			pressDuringTranscriptUpdate(t, tt, app, app.t("View")+" "+tc.shortcut)
 			if _, ok := tt.AccessByRole(ui.RoleDialog, tc.shortcut); !ok || !tt.HasText(path) {
 				t.Fatalf("missing resource details for %s", path)
 			}
@@ -88,7 +89,7 @@ func TestMarkdownResourcesDiscoveredAndRefreshed(t *testing.T) {
 func TestRemoteMarkdownResourceUsesHostPath(t *testing.T) {
 	app, _ := settingsTestApp(t)
 	app.state.Runtime.Remote = true
-	app.state.UserResources.Commands = []contracts.UserCommand{{Name: "review", Path: "/host/prompts/review.md"}}
+	app.state.UserResources.Commands = []contracts.MarkdownResource{{Name: "review", Path: "/host/prompts/review.md"}}
 	tt := ui.NewTester(func() {
 		ui.Current().SetTheme(app.palette.UI())
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(app.commandSettings)
@@ -195,7 +196,7 @@ func TestResourceDirectoryConsentAndRemovalWithRealCore(t *testing.T) {
 					t.Fatalf("skill not discovered: %+v", got)
 				}
 			}
-			click("Remove " + root)
+			pressDuringTranscriptUpdate(t, tt, app, "Remove "+root)
 			click("Confirm delete")
 			if len(roots()) != 0 {
 				t.Fatalf("directory still registered: %v", roots())

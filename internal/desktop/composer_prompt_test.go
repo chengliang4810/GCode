@@ -10,6 +10,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
@@ -154,7 +155,7 @@ func TestComposerPromptSendsTextWithoutMatchingChoice(t *testing.T) {
 
 func TestComposerPromptAtomicUndoAndSameNameIdentity(t *testing.T) {
 	a := testApp(t)
-	a.state.UserResources.Skills = []contracts.UserSkill{
+	a.state.UserResources.Skills = []contracts.MarkdownResource{
 		{ID: "one", Name: "Same"},
 		{ID: "two", Name: "Same"},
 	}
@@ -195,7 +196,7 @@ func TestComposerPromptMentionResources(t *testing.T) {
 		{ID: "prior", Title: "Prior"},
 		{ID: "child", Title: "Child", ParentSessionID: "prior"},
 	}
-	a.state.UserResources.Skills = []contracts.UserSkill{{ID: "skill", Name: "Skill"}}
+	a.state.UserResources.Skills = []contracts.MarkdownResource{{ID: "skill", Name: "Skill"}}
 	a.state.UserResources.MCPServers = []contracts.MCPServer{{ID: "tools", Name: "Tools", Enabled: true}}
 	choices := a.promptChoices("@", "", "current")
 	want := map[string]string{
@@ -332,8 +333,8 @@ func TestComposerPromptPickerAboveAndCoversGoalTodos(t *testing.T) {
 			a.palette = design.Palette("gcode", test.dark)
 			for i := range 20 {
 				id := fmt.Sprintf("choice-%02d", i)
-				a.state.UserResources.Commands = append(a.state.UserResources.Commands, contracts.UserCommand{ID: id, Name: id})
-				a.state.UserResources.Skills = append(a.state.UserResources.Skills, contracts.UserSkill{ID: id, Name: id})
+				a.state.UserResources.Commands = append(a.state.UserResources.Commands, contracts.MarkdownResource{ID: id, Name: id})
+				a.state.UserResources.Skills = append(a.state.UserResources.Skills, contracts.MarkdownResource{ID: id, Name: id})
 			}
 			session := a.currentSession()
 			session.Goal = &contracts.SessionGoal{ID: "overlap", Objective: "Goal behind completions", Status: contracts.GoalPaused}

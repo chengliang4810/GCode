@@ -10,17 +10,17 @@ type UserResourceState struct {
 	SkillRoots         []string            `json:"skillRoots,omitempty"`
 	HookRoots          []string            `json:"hookRoots,omitempty"`
 	TrustedMCPProjects []string            `json:"trustedMcpProjects,omitempty"`
-	Skills             []UserSkill         `json:"skills"`
+	Skills             []MarkdownResource  `json:"skills"`
 	GlobalAgents       GlobalResourceState `json:"globalAgents"`
 	// FileAgents is the host projection of effective Markdown agent profiles.
 	// It is deliberately separate from Settings.Subagents: editing a file agent
 	// writes only a model override to Settings and never serializes the file
 	// prompt or tool policy back into the settings catalog.
-	FileAgents        []SubagentProfile `json:"fileAgents"`
-	Commands          []UserCommand     `json:"commands"`
-	MCPServers        []MCPServer       `json:"mcpServers"`
-	MCPProjectPath    string            `json:"mcpProjectPath,omitempty"`
-	ProjectMCPServers []MCPServer       `json:"projectMcpServers,omitempty"`
+	FileAgents        []SubagentProfile  `json:"fileAgents"`
+	Commands          []MarkdownResource `json:"commands"`
+	MCPServers        []MCPServer        `json:"mcpServers"`
+	MCPProjectPath    string             `json:"mcpProjectPath,omitempty"`
+	ProjectMCPServers []MCPServer        `json:"projectMcpServers,omitempty"`
 }
 
 type GlobalResourceState struct {
@@ -38,14 +38,7 @@ type GlobalResource struct {
 	Disabled    bool   `json:"disabled"`
 }
 
-type UserSkill struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Path        string `json:"path"`
-}
-
-type UserCommand struct {
+type MarkdownResource struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
