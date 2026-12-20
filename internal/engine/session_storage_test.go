@@ -19,7 +19,7 @@ import (
 
 func newTestSession(t *testing.T, core *Engine, projectID, title string) contracts.Session {
 	t.Helper()
-	session, err := core.newSessionLocked(projectID, title, "")
+	session, err := core.journal.Create(contracts.CreateSession{ProjectID: projectID, Name: title}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -695,9 +695,9 @@ func TestCompoundSessionChangesRollBackIfAnyRecordCannotCommit(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			core := openStorageTestCore(t, t.TempDir())
 			defer core.Close()
+			core.mu.Lock()
 			first := newTestSession(t, core, "", "First")
 			second := newTestSession(t, core, "", "Second")
-			core.mu.Lock()
 			core.state.SessionGroups = []contracts.SessionGroup{{ID: "group", Title: "Group"}}
 			for rank, session := range []contracts.Session{first, second} {
 				index := core.state.SessionIndex(session.ID)

@@ -22,8 +22,10 @@ import (
 func seedViewedConversations(t *testing.T, home string) (string, string) {
 	t.Helper()
 	core := openStorageTestCore(t, home)
+	core.mu.Lock()
 	first := newTestSession(t, core, "", "first")
 	second := newTestSession(t, core, "", "second")
+	core.mu.Unlock()
 	storeTestMessage(t, core, first.ID, "first-body")
 	storeTestMessage(t, core, second.ID, "second-body")
 	if err := core.Close(); err != nil {
@@ -209,7 +211,9 @@ func TestCanceledNamingKeepsBodyUntilRequestAccountingCommits(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	core := modelCheckCore(t, model.Chat, server.URL)
+	core.mu.Lock()
 	session := newTestSession(t, core, "", "Original title")
+	core.mu.Unlock()
 	storeTestMessage(t, core, session.ID, "original-body")
 	core.mu.Lock()
 	core.state.Settings.General.ThreadNamingModel = "checks/selected/model"

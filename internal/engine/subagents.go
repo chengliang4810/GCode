@@ -8,13 +8,11 @@ import (
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
-	sessions "gcode/internal/session"
 	"gcode/internal/session/delegation"
 	"maps"
 	"slices"
 	"strings"
 	"sync"
-	"time"
 )
 
 type subagentExecution struct {
@@ -152,31 +150,27 @@ func (e *Engine) spawnSubagentLocked(
 	if parallel {
 		blockID = contracts.NewID("block")
 	}
-	childID, _, err := e.journal.Reserve(parent.StorageRootID)
-	if err != nil {
-		return contracts.Session{}, nil, err
-	}
-	now := time.Now()
 	child := contracts.Session{
-		ID: childID, StorageRootID: parent.StorageRootID, ParentSessionID: parentID, ParentRunID: parentRun.id, SubagentType: profile.ID, SideChat: true, PlanMode: parent.PlanMode,
+		StorageRootID: parent.StorageRootID, ParentSessionID: parentID, ParentRunID: parentRun.id, SubagentType: profile.ID, SideChat: true, PlanMode: parent.PlanMode,
 		TitlePlaceholder: true, ProjectID: parent.ProjectID, DeviceID: parent.DeviceID,
 		CWD: parent.CWD, Branch: parent.Branch, WorktreeID: parent.WorktreeID,
 		ModelID: selected.ModelID, ReasoningLevel: selected.Reasoning,
-		Status: contracts.Idle, CreatedAt: now, UpdatedAt: now,
 	}
 	child.SetInitialTitle(strings.Join(strings.Fields(prompt), " "))
+	priorDirty := maps.Clone(e.journal.Dirty)
+	child, err := e.journal.Begin(child)
+	if err != nil {
+		return contracts.Session{}, nil, err
+	}
 	execution := &subagentExecution{
 		startHook: parentRun.hook, startContext: ctx, started: make(chan struct{}),
 		parentSessionID: parentID, profile: profile, background: background,
 		providers: parentRun.providers,
 		goal:      parentRun.goal,
 	}
-	priorDirty := maps.Clone(e.journal.Dirty)
-	e.state.Sessions = append([]contracts.Session{child}, e.state.Sessions...)
-	e.journal.Transcripts[child.ID] = &sessions.Transcript{}
-	e.journal.MarkDirty(child.ID, parentID)
+	e.journal.MarkDirty(parentID)
 	e.journal.Transcripts[child.ID].Append(model.Message{Role: "user", Text: prompt})
-	e.journal.AppendMessage(contracts.SendMessage{SessionID: child.ID, Text: prompt}.UserMessage(contracts.NewID("message"), now))
+	e.journal.AppendMessage(contracts.SendMessage{SessionID: child.ID, Text: prompt}.UserMessage(contracts.NewID("message"), child.CreatedAt))
 	block := contracts.Block{ID: blockID, Kind: "subagent", Subagent: &contracts.Subagent{
 		ID: child.ID, SessionID: child.ID, Name: profile.Name, Task: child.Title,
 		Status: "running", Background: background, ModelID: child.ModelID,

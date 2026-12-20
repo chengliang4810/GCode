@@ -98,7 +98,7 @@ func TestDelegatedMetricsUpdateUnloadedParent(t *testing.T) {
 	}
 	parent := core.state.Sessions[0]
 	core.mu.Lock()
-	child, err := core.newSessionLocked("", "Child", "")
+	child, err := core.journal.Create(contracts.CreateSession{Name: "Child"}, "")
 	if err != nil {
 		core.mu.Unlock()
 		t.Fatal(err)
@@ -233,7 +233,7 @@ func TestDeletingDelegatedSessionRemovesItsSavedTotals(t *testing.T) {
 	}
 	parent := core.state.Sessions[0]
 	core.mu.Lock()
-	child, err := core.newSessionLocked("", "Child", "")
+	child, err := core.journal.Create(contracts.CreateSession{Name: "Child"}, "")
 	if err != nil {
 		core.mu.Unlock()
 		t.Fatal(err)

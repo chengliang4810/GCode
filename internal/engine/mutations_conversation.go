@@ -4,15 +4,10 @@ import (
 	"context"
 	"errors"
 	"gcode/internal/gitworkspace"
-	sessions "gcode/internal/session"
-	"os"
-	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"gcode/internal/contracts"
-	"gcode/internal/storage"
 )
 
 func (e *Engine) CreateSession(ctx context.Context, command contracts.CreateSession) error {
@@ -20,12 +15,11 @@ func (e *Engine) CreateSession(ctx context.Context, command contracts.CreateSess
 		if e.library.Created(command.RequestID) {
 			return nil
 		}
-		session, err := e.newSessionLocked(command.ProjectID, command.Name, "")
+		session, err := e.journal.Create(command, "")
 		if err != nil {
 			return err
 		}
 
-		e.state.Sessions[e.state.SessionIndex(session.ID)].CreationRequestID = command.RequestID
 		return tx.commit(contracts.Event{Kind: contracts.EventSessionCreated, SessionID: session.ID})
 	})
 }
@@ -248,68 +242,4 @@ func (e *Engine) ReorderGroup(ctx context.Context, command contracts.ReorderGrou
 		}
 		return tx.commit(contracts.Event{Kind: contracts.EventSessionGroupsChanged})
 	})
-}
-func (e *Engine) newSessionLocked(projectID, title, rootID string) (contracts.Session, error) {
-	placeholder := strings.TrimSpace(title) == ""
-	if placeholder {
-		title = "New conversation"
-	}
-	if rootID == "" {
-		rootID = e.storage.ActiveRootID()
-	}
-	cwd := ""
-	if projectID != "" {
-		for _, project := range e.state.Projects {
-			if project.ID == projectID {
-				cwd = project.Path
-				break
-			}
-		}
-		if cwd == "" {
-			return contracts.Session{}, errors.New("project not found")
-		}
-	}
-	sessionID, root, err := e.journal.Reserve(rootID)
-	if err != nil {
-		return contracts.Session{}, err
-	}
-	attached := false
-	defer func() {
-		if !attached {
-			e.journal.ReleaseEmpty(contracts.Session{ID: sessionID, StorageRootID: rootID, CWD: cwd})
-		}
-	}()
-	if projectID == "" {
-		handle, err := os.OpenRoot(root)
-		if err != nil {
-			return contracts.Session{}, err
-		}
-		defer handle.Close()
-		if err := storage.MkdirRoot(handle, "workspaces", 0700); err != nil && !errors.Is(err, os.ErrExist) {
-			return contracts.Session{}, err
-		}
-		workspace, err := storage.OpenRealDirectory(handle, "workspaces")
-		if err != nil {
-			return contracts.Session{}, err
-		}
-		defer workspace.Close()
-		cwd = filepath.Join(root, "workspaces", sessionID)
-		if err := storage.MkdirRoot(workspace, sessionID, 0700); err != nil {
-			_ = storage.RemoveRoot(handle, filepath.Join("sessions", sessionID))
-			return contracts.Session{}, err
-		}
-	}
-	now := time.Now()
-	session := contracts.Session{
-		ID: sessionID, StorageRootID: rootID, Title: title, TitlePlaceholder: placeholder,
-		ProjectID: projectID, CWD: cwd, DeviceID: "local", Status: contracts.Idle, CreatedAt: now, UpdatedAt: now,
-	}
-	selection := e.state.ChoicesFor(projectID).Preferred(e.state.Settings.ModelPicker)
-	session.ModelID, session.ReasoningLevel = selection.ModelID, selection.Reasoning
-	e.state.Sessions = append([]contracts.Session{session}, e.state.Sessions...)
-	e.journal.Transcripts[session.ID] = &sessions.Transcript{}
-	e.state.Messages[session.ID] = []contracts.Message{}
-	e.journal.MarkDirty(session.ID)
-	attached = true
-	return session, nil
 }

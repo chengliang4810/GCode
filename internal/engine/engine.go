@@ -231,7 +231,6 @@ func Open(options Options) (*Engine, error) {
 	e.mu.Lock()
 	e.retryPendingSessionCleanupLocked()
 	e.mu.Unlock()
-	e.wg.Go(func() { e.scanAutoArchive(time.Now()) })
 	e.workers.Go(e.runAutoArchive)
 	return e, nil
 }

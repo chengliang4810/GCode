@@ -10,7 +10,9 @@ import (
 func TestRestartSettlesPersistedStoppingRun(t *testing.T) {
 	home := t.TempDir()
 	core := openStorageTestCore(t, home)
+	core.mu.Lock()
 	session := newTestSession(t, core, "", "stopping")
+	core.mu.Unlock()
 	storeTestMessage(t, core, session.ID, "hello")
 	core.mu.Lock()
 	core.state.Runs = append(core.state.Runs, contracts.Run{

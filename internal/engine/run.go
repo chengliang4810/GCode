@@ -97,7 +97,7 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendMessage, checkout *gi
 			}
 		}
 		var err error
-		session, err = e.newSessionLocked(send.ProjectID, "", rootID)
+		session, err = e.journal.Create(contracts.CreateSession{ProjectID: send.ProjectID}, rootID)
 		if err != nil {
 			return err
 		}

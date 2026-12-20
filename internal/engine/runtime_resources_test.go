@@ -28,8 +28,8 @@ func writeResourceFile(t *testing.T, root, name, text string) {
 
 func TestSessionBackgroundTaskSurvivesModelTurn(t *testing.T) {
 	core, _ := resourceCore(t)
-	session := newTestSession(t, core, "", "background owner")
 	core.mu.Lock()
+	session := newTestSession(t, core, "", "background owner")
 	session.CWD = t.TempDir()
 	core.state.Sessions[core.state.SessionIndex(session.ID)] = session
 	core.mu.Unlock()

@@ -68,7 +68,7 @@ func (e *Engine) fireAutomation(ctx context.Context, due contracts.Automation, n
 		if err := automation.Advance(job, now); err != nil {
 			return tx.commit(contracts.Event{Kind: contracts.EventAutomationDefinitionsChanged})
 		}
-		s, err := e.newSessionLocked(job.ProjectID, job.Name, "")
+		s, err := e.journal.Create(contracts.CreateSession{ProjectID: job.ProjectID, Name: job.Name}, "")
 		if err != nil {
 			return err
 		}

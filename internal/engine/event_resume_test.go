@@ -33,8 +33,8 @@ func TestEventResumeAfterRingWrapKeepsSequenceOrder(t *testing.T) {
 func TestEventResumeReplaysGapThenOwnedSnapshot(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
-	session := newTestSession(t, core, "", "resume")
 	core.mu.Lock()
+	session := newTestSession(t, core, "", "resume")
 	core.publishLocked(contracts.Event{Kind: "run.started", SessionID: session.ID})
 	cursor := core.events.Sequence()
 	core.publishLocked(contracts.Event{Kind: "message.delta", SessionID: session.ID, Text: "missed text"})

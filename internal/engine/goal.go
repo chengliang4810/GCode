@@ -127,7 +127,7 @@ func (e *Engine) goalTextLocked(send contracts.SendMessage, checkout *gitworkspa
 		if checkout != nil {
 			rootID = checkout.StorageRootID
 		}
-		session, err := e.newSessionLocked(send.ProjectID, "", rootID)
+		session, err := e.journal.Create(contracts.CreateSession{ProjectID: send.ProjectID}, rootID)
 		if err != nil {
 			return true, err
 		}

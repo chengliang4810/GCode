@@ -131,7 +131,7 @@ func TestPatchStreamCarriesEntryLevelOps(t *testing.T) {
 		t.Fatalf("upsertMessage did not overwrite in place: %q", text)
 	}
 
-	// 位置语义：宿主新建会话时把行插在列表首位（newSessionLocked），帧里就写
+	// 位置语义：宿主新建会话时把行插在列表首位，帧里就写
 	// position:"head"。线上形状是 {domain,op,id,position,value}，客户端应用之后新行
 	// 必须在首位——移动端按快照顺序渲染，顺序错了整张列表就错。
 	created, err := json.Marshal(contracts.Session{ID: "s0", Title: "New conversation"})

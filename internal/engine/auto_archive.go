@@ -12,6 +12,7 @@ import (
 const autoArchiveInterval = 5 * time.Minute
 
 func (e *Engine) runAutoArchive() {
+	e.scanAutoArchive(time.Now())
 	ticker := time.NewTicker(autoArchiveInterval)
 	defer ticker.Stop()
 	for {
@@ -34,6 +35,10 @@ func (e *Engine) scanAutoArchive(now time.Time) {
 	if settings.AutoArchiveAfter != "" || settings.AutoDeleteAfter != "" {
 		e.retireSessionsLocked(now)
 		e.evictIdleSessionsLocked()
+	}
+	if settings.WorktreeCleanupAfter == "" {
+		e.mu.Unlock()
+		return
 	}
 	expired := e.worktreesLocked().Expired(now)
 	e.mu.Unlock()
