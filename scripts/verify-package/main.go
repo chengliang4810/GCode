@@ -59,14 +59,16 @@ func main() {
 	root := flag.String("root", "build", "Release directory")
 	apk := flag.String("apk", "", "Android APK to verify")
 	targets := flag.String("targets", "windows/amd64", "Comma-separated GOOS/GOARCH targets")
+	local := flag.Bool("local", false, "Validate a local desktop build without signed updates")
+	prepare := flag.Bool("prepare", false, "Check source and signing key and print the linker flags")
 	flag.Parse()
-	if err := run(*root, strings.Split(*targets, ","), *apk); err != nil {
+	if err := run(*root, strings.Split(*targets, ","), *apk, *local, *prepare); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(root string, targets []string, apk string) error {
+func run(root string, targets []string, apk string, local, prepare bool) error {
 	config, err := distribution.Load("mygo.json")
 	if err != nil {
 		return err
@@ -74,6 +76,15 @@ func run(root string, targets []string, apk string) error {
 	lock, err := frameworkpin.VerifySource(".")
 	if err != nil {
 		return err
+	}
+	if prepare {
+		if !local {
+			if err := config.CheckSigningKey(os.Getenv("MYGO_UPDATER_PRIVATE_KEY")); err != nil {
+				return err
+			}
+		}
+		fmt.Println(frameworkpin.LinkerFlags(lock))
+		return nil
 	}
 	if apk != "" {
 		return verifyAPK(apk, lock)
@@ -89,6 +100,12 @@ func run(root string, targets []string, apk string) error {
 		r, err := verify(root, target, lock, config)
 		if err != nil {
 			return fmt.Errorf("%s: %w", target, err)
+		}
+		if !local {
+			platform := strings.ReplaceAll(target, "/", "-")
+			if err := config.VerifyUpdates(filepath.Join(root, platform), platform); err != nil {
+				return fmt.Errorf("%s: %w", target, err)
+			}
 		}
 		m.Packages = append(m.Packages, r)
 		fmt.Printf("Verified %s: %s; native library %s; %d files\n", target, strings.Join(r.Architectures, ","), r.NativeLibrary, len(r.Files))

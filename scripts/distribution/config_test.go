@@ -7,16 +7,16 @@ import (
 	"testing"
 )
 
-func replica() Config {
+func productConfig() Config {
 	return Config{Name: "GCode", Identifier: "dev.gcode.gcode", Version: "0.1.0"}
 }
 
 func TestExternalNamesDoNotRenameExecutable(t *testing.T) {
-	c := replica()
+	c := productConfig()
 	if err := c.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if c.Executable("windows") != "GCode.exe" || filepath.ToSlash(c.Executable("darwin")) != "GCode.app/Contents/MacOS/GCode" || c.WindowsInstallDirectory() != `%LOCALAPPDATA%\Programs\GCode` {
+	if c.Executable("windows") != "GCode.exe" || filepath.ToSlash(c.Executable("darwin")) != "GCode.app/Contents/MacOS/GCode" {
 		t.Fatal("external and internal app identities mixed")
 	}
 }
@@ -24,7 +24,7 @@ func TestExternalNamesDoNotRenameExecutable(t *testing.T) {
 func TestUnsafeDistributionConfigurationIsRejected(t *testing.T) {
 	for _, name := range []string{"empty name", "invalid name", "changed app name"} {
 		t.Run(name, func(t *testing.T) {
-			c := replica()
+			c := productConfig()
 			switch name {
 			case "empty name":
 				c.Name = ""
@@ -51,7 +51,7 @@ func TestProjectProductNamesAreGCode(t *testing.T) {
 }
 
 func TestBundleDisplayIdentityCannotFollowExternalFileName(t *testing.T) {
-	c := replica()
+	c := productConfig()
 	var body strings.Builder
 	for key, value := range map[string]string{"CFBundleName": c.Name, "CFBundleDisplayName": c.Name, "CFBundleExecutable": c.Name, "CFBundleIdentifier": c.Identifier, "CFBundleVersion": c.Version, "CFBundleShortVersionString": c.Version} {
 		body.WriteString("<key>" + key + "</key><string>" + value + "</string>")

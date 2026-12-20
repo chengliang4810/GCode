@@ -14,6 +14,10 @@ type Config struct {
 	Name       string `json:"name"`
 	Identifier string `json:"identifier"`
 	Version    string `json:"version"`
+	Updates    struct {
+		PublicKey string `json:"publicKey"`
+		GitHub    string `json:"github"`
+	} `json:"updates"`
 }
 
 func Load(path string) (Config, error) {
@@ -25,15 +29,20 @@ func Load(path string) (Config, error) {
 	if err := json.Unmarshal(data, &config); err != nil {
 		return config, err
 	}
-	return config, config.Validate()
+	if err := config.Validate(); err != nil {
+		return config, err
+	}
+	parts := strings.Split(config.Updates.GitHub, "/")
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" || strings.ContainsAny(config.Updates.GitHub, "?#\\ \r\n") {
+		return config, fmt.Errorf("updates.github must be owner/repository")
+	}
+	_, err = config.publicKey()
+	return config, err
 }
 
 func (c Config) Validate() error {
-	if c.Name != "GCode" || c.Identifier != "dev.gcode.gcode" || c.Version == "" || strings.ContainsAny(c.Version, "/\\") {
+	if c.Name != "GCode" || c.Identifier != "dev.gcode.gcode" || c.Version == "" || strings.ContainsAny(c.Version, "/\\?# \r\n") {
 		return fmt.Errorf("unexpected application identity")
-	}
-	if c.Name == "" || c.Name != strings.TrimSpace(c.Name) || strings.ContainsAny(c.Name, "/\\:*?\"<>|\r\n") || strings.HasSuffix(c.Name, ".") {
-		return fmt.Errorf("application installation names must be valid")
 	}
 	return nil
 }
@@ -52,10 +61,6 @@ func (c Config) Resources(dir, goos string) string {
 		return filepath.Join(dir, c.BundleFile(), "Contents", "Resources")
 	}
 	return dir
-}
-
-func (c Config) WindowsInstallDirectory() string {
-	return `%LOCALAPPDATA%\Programs\` + c.Name
 }
 
 func (c Config) VerifyInfoPlist(path string) error {
