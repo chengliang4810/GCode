@@ -549,4 +549,51 @@ func TestTranscriptPinsTheQueueAndBackgroundTasksAboveTheComposer(t *testing.T) 
 	}
 }
 
+func TestRunningConversationRefreshesWaitingAndQuestionControls(t *testing.T) {
+	for _, event := range []string{"queue", "background", "question"} {
+		t.Run(event, func(t *testing.T) {
+			a := newApp()
+			a.language = i18n.English
+			a.screen, a.openSession = screenTranscript, "s1"
+			state := &a.link.mirror.state
+			state.Sessions = []contracts.Session{{ID: "s1", Title: "Busy", Status: contracts.Working}}
+			state.Runs = []contracts.Run{{ID: "run", SessionID: "s1", Status: contracts.RunStatusRunning, StartedAt: time.Now()}}
+			state.Messages = map[string][]contracts.Message{"s1": {{ID: "m1", SessionID: "s1", Role: "user", Blocks: []contracts.Block{textBlock("b1", "go")}}}}
+			draft := a.conversationNavigation("s1").draftSignal()
+			draft.Set("Unsent text")
+			tt := build(t, a)
+			defer tt.Close()
+			var label string
+			switch event {
+			case "queue":
+				label = "1 queued"
+				state.Queue = []contracts.QueuedMessage{{ID: "a", SessionID: "s1", Text: "Next"}, {ID: "b", SessionID: "s1", Source: "hook"}, {ID: "c", SessionID: "s1", Delivery: contracts.DeliverySteer}}
+			case "background":
+				label = "1 background tasks"
+				state.BackgroundTasks = []contracts.BackgroundTask{{ID: "task", SessionID: "s1", Status: "running"}}
+			case "question":
+				label = "Answer question"
+				state.Sessions[0].Status = contracts.AwaitingInput
+				state.Messages["s1"] = append(state.Messages["s1"], contracts.Message{ID: "m2", SessionID: "s1", Role: "assistant", Blocks: []contracts.Block{{ID: "b2", Question: &contracts.Question{ID: "q", Pages: []contracts.QuestionPage{{Question: "Next step?"}}}}}})
+			}
+			a.hostProjectionChanged()
+			tt.Frame()
+			if !tt.HasText(label) {
+				t.Fatalf("missing %q in active chat: %v", label, tt.Texts())
+			}
+			if _, visible := tt.Find("Message the host"); visible == (event == "question") {
+				t.Fatalf("composer visible=%v for %s", visible, event)
+			}
+			state.Queue = nil
+			state.BackgroundTasks = nil
+			state.Sessions[0].Status = contracts.Working
+			a.hostProjectionChanged()
+			tt.Frame()
+			if _, visible := tt.Find("Message the host"); !visible || tt.HasText(label) || draft.Peek() != "Unsent text" {
+				t.Fatalf("outdated controls or lost draft: %v", tt.Texts())
+			}
+		})
+	}
+}
+
 func ptr[T any](value T) *T { return &value }

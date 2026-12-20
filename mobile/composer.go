@@ -60,7 +60,7 @@ func (a *app) composerModels() []contracts.Model {
 	return append([]contracts.Model(nil), state.ChoicesFor(projectID).Models...)
 }
 
-func (a *app) conversationComposer(k tokens, position *conversationNavigation, status conversationStatus) {
+func (a *app) conversationComposer(k tokens, position *conversationNavigation, status func() conversationStatus) {
 	lineHeight := k.Title * k.TranscriptLineHeight
 	padY := max(k.GapSmall, (k.TapTarget-lineHeight)/2)
 	revision := position.composerChanges()
@@ -72,12 +72,8 @@ func (a *app) conversationComposer(k tokens, position *conversationNavigation, s
 	composerState := func() changes { return changes{a.hostRevision.Get(), revision.Get()} }
 	type runControls struct{ running, stopping bool }
 	run := ui.NewMemo(func() runControls {
-		a.hostRevision.Get()
-		if a.drafting {
-			return runControls{}
-		}
-		running, stopping := a.link.runState(a.openSession)
-		return runControls{running, stopping}
+		state := status()
+		return runControls{state.Running, state.Stopping}
 	})
 	ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(0, k.ComposerInset, 0, k.ComposerInset)).
 		Children(func() {

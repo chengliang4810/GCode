@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
+	"gcode/internal/contracts"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-
-	"gcode/internal/contracts"
 )
 
 func (l *link) pendingQuestion(sessionID string) (question *contracts.Question, loading bool) {
@@ -98,27 +98,32 @@ func (a *app) openNotificationQuestion(sessionID string) {
 	form.visibility().Set(true)
 }
 
-// pendingQuestionEntry remains reachable even when the question predates the
-// connection or the reader already dismissed the banner.
-func (a *app) pendingQuestionEntry(k tokens) bool {
+func (a *app) questionOrComposer(k tokens, composer func()) {
 	id := a.openSession
-	if id == "" || a.screen != screenTranscript {
-		return false
-	}
-	question, loading := a.link.pendingQuestion(id)
-	if question == nil && !loading {
-		return false
-	}
 	form := &a.notifications.question
-	disabled := question != nil && form.requestID == question.ID && form.accepted
-	cardRow(k, cardRowOptions{
-		Label: a.t("Answer question"), Chevron: true, Disabled: disabled,
-		OnClick: func() {
-			a.notifications.remove(id)
-			a.openNotificationQuestion(id)
-		},
+	form.visibility()
+	type entry struct{ visible, disabled bool }
+	ui.DynamicOn(func() entry {
+		a.hostRevision.Get()
+		question, loading := a.link.pendingQuestion(id)
+		if question == nil {
+			return entry{visible: loading}
+		}
+		form.revision.Get()
+		return entry{visible: true, disabled: form.requestID == question.ID && form.accepted}
+	}, func(state entry) {
+		if !state.visible {
+			composer()
+			return
+		}
+		cardRow(k, cardRowOptions{
+			Label: a.t("Answer question"), Chevron: true, Disabled: state.disabled,
+			OnClick: func() {
+				a.notifications.remove(id)
+				a.openNotificationQuestion(id)
+			},
+		})
 	})
-	return true
 }
 
 func (a *app) notificationBanner(k tokens) {

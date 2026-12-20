@@ -6,6 +6,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/transcript"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -23,19 +24,17 @@ func composerTodo(messages []contracts.Message) transcript.Row {
 		Detail: progress.Summary() + " — " + progress.Plan[next].Text, Body: transcript.TodoBody(progress.Plan)}
 }
 
-func (a *app) composerProgress(k tokens, status conversationStatus) {
-	ui.DynamicOn(func() transcript.Row {
-		a.hostRevision.Get()
-		if a.drafting || a.openSession == "" {
-			return status.Todo
-		}
-		l := a.link
-		l.mu.Lock()
-		defer l.mu.Unlock()
-		return composerTodo(l.historyMessagesLocked(a.openSession))
-	}, func(todo transcript.Row) {
-		if todo.Label != "" {
-			a.stepRow(k, todo, stepStandalone, status.Since)
+func (a *app) composerProgress(k tokens, status func() conversationStatus) {
+	type todoView struct {
+		row   transcript.Row
+		since time.Time
+	}
+	ui.DynamicOn(func() todoView {
+		current := status()
+		return todoView{current.Todo, current.Since}
+	}, func(todo todoView) {
+		if todo.row.Label != "" {
+			a.stepRow(k, todo.row, stepStandalone, todo.since)
 		}
 	})
 	type goalView struct {
@@ -43,15 +42,11 @@ func (a *app) composerProgress(k tokens, status conversationStatus) {
 		editable, connected bool
 	}
 	ui.DynamicOn(func() goalView {
-		a.hostRevision.Get()
-		if a.drafting || a.openSession == "" {
-			return goalView{goal: status.Goal}
-		}
-		session, ok := a.link.session(a.openSession)
-		if !ok || session.ManagedExecution() {
+		current := status()
+		if current.Goal == nil {
 			return goalView{}
 		}
-		return goalView{goal: session.Goal, editable: !session.Archived, connected: a.link.connected()}
+		return goalView{goal: current.Goal, editable: current.GoalEditable, connected: a.link.connected()}
 	}, func(view goalView) {
 		goal := view.goal
 		if goal == nil {

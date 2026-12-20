@@ -18,6 +18,7 @@ type historyItem struct {
 
 type historyProjection struct {
 	history historyView
+	status  conversationStatus
 	items   []historyItem
 }
 
@@ -57,20 +58,16 @@ func (a *app) projectHistory(sessionID string) historyProjection {
 		len(a.link.childConversations(sessionID)) != 0 {
 		items = append(items, footer)
 	}
-	return historyProjection{history: history, items: items}
+	return historyProjection{history: history, status: status, items: items}
 }
 
-func (a *app) transcriptHistoryView(k tokens, navigation *conversationNavigation) {
+func (a *app) transcriptHistoryView(k tokens, navigation *conversationNavigation, projection *ui.Memo[historyProjection]) {
 	c := ui.Current()
 	sessionID := a.openSession
 	pane := ui.Column().Key(navigation).Style(s.Grow(1), s.Basis(0))
 	if !a.wide() && !a.conversationFindOpen() {
 		conversationSwipe(pane, func(direction int) { a.stepConversation(direction) })
 	}
-	projection := ui.NewMemoFunc(func() historyProjection {
-		a.hostRevision.Get()
-		return a.projectHistory(sessionID)
-	}, nil)
 	pane.Children(func() {
 		ui.DynamicOn(func() bool {
 			history := projection.Get().history

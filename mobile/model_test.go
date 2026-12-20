@@ -313,8 +313,8 @@ func TestAdoptDomainFoldsTheFourLazyDomains(t *testing.T) {
 	if !status.Running || !status.Since.Equal(started) {
 		t.Fatalf("the run did not reach the status: %+v", status)
 	}
-	if len(status.Queue) != 1 || len(status.Background) != 1 {
-		t.Fatalf("queue=%d background=%d", len(status.Queue), len(status.Background))
+	if status.Queued != 1 || status.Background != 1 {
+		t.Fatalf("queue=%d background=%d", status.Queued, status.Background)
 	}
 }
 
@@ -380,10 +380,10 @@ func TestConversationStatusKeepsOtherConversationsOut(t *testing.T) {
 		BackgroundTasks: []contracts.BackgroundTask{{ID: "b1", SessionID: "s2", Status: "running"}, {ID: "b2", SessionID: "s1", Status: "done"}},
 	}
 	status := conversationStatusOf(state, "s1")
-	if len(status.Queue) != 1 || status.Queue[0].ID != "q1" {
-		t.Fatalf("queue = %+v", status.Queue)
+	if rows := actionableQueue(state.Queue, "s1"); status.Queued != 1 || len(rows) != 1 || rows[0].ID != "q1" {
+		t.Fatalf("queue = %+v, count = %d", rows, status.Queued)
 	}
-	if len(status.Background) != 0 {
+	if status.Background != 0 {
 		t.Fatalf("a finished task or another conversation's task was listed: %+v", status.Background)
 	}
 }

@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
+	"gcode/internal/contracts"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-
-	"gcode/internal/contracts"
 )
 
 type newConversationDraft struct {
@@ -60,7 +60,7 @@ func (a *app) draftPane(k tokens, back bool) {
 				a.draftTargetEntry(k, draft)
 			})
 		})
-		a.conversationComposer(k, &draft.position, conversationStatus{})
+		a.conversationComposer(k, &draft.position, func() conversationStatus { return conversationStatus{} })
 	})
 	a.draftTargetSheet(k, draft)
 }

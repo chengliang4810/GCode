@@ -6,11 +6,11 @@ import (
 	"strings"
 	"time"
 
-	s "github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/ui"
-
 	"gcode/internal/contracts"
 	"gcode/internal/i18n"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 type chatActionPanel int
@@ -56,14 +56,13 @@ func (a *app) chatActions() *chatActionState {
 	return state
 }
 
-func (a *app) conversationQueue(k tokens, status conversationStatus) {
-	rows := actionableQueue(status.Queue, a.openSession)
-	if len(rows) == 0 || a.isChildConversation() {
+func (a *app) conversationQueue(k tokens, count int) {
+	if count == 0 || a.isChildConversation() {
 		return
 	}
 	state := a.chatActions()
 	actionButton(k, actionOptions{
-		Label:   a.t("%d queued", len(rows)),
+		Label:   a.t("%d queued", count),
 		OnClick: func() { state.show(chatActionSheet{kind: chatQueue}) },
 	})
 }
@@ -108,26 +107,56 @@ func (a *app) conversationActionSheet(k tokens) {
 			return
 		}
 		ui.DynamicOn(panel.revision.Get, func(_ uint64) {
-			a.showConversationActionSheet(k, state, panel)
+			if !panel.open.Peek() || state.sessionID == "" || a.screen != screenTranscript {
+				return
+			}
+			if panel.kind == chatEditMessage {
+				a.messageEditSheet(k, state, panel)
+				return
+			}
+			ui.WatchFunc(func() actionRows {
+				a.hostRevision.Get()
+				if !panel.open.Get() {
+					return actionRows{}
+				}
+				rows := actionRows{online: a.link.connected()}
+				if panel.kind == chatAgents {
+					rows.children = a.link.childConversations(state.sessionID)
+				} else {
+					rows.queue = a.link.conversationQueueRows(state.sessionID)
+					rows.running, rows.stopping = a.link.runState(state.sessionID)
+				}
+				return rows
+			}, func(rows, _ actionRows) {
+				if !panel.open.Peek() {
+					return
+				}
+				if panel.kind == chatQueue && len(rows.queue) == 0 && panel.notice == "" {
+					panel.open.Set(false)
+					return
+				}
+				a.showConversationActionSheet(k, state, panel, rows)
+			}, actionRows.equal)
 		})
 	})
 }
 
-func (a *app) showConversationActionSheet(k tokens, state *chatActionState, panel *chatActionSheet) {
-	if panel == nil || !panel.open.Peek() {
-		return
-	}
-	if a.screen != screenTranscript || state.sessionID == "" {
-		return
-	}
-	if panel.kind == chatEditMessage {
-		a.messageEditSheet(k, state, panel)
-		return
-	}
-	var queue []contracts.QueuedMessage
-	if panel.kind != chatAgents {
-		queue = a.link.conversationQueueRows(state.sessionID)
-	}
+type actionRows struct {
+	online, running, stopping bool
+	queue                     []contracts.QueuedMessage
+	children                  []contracts.Session
+}
+
+func (r actionRows) equal(other actionRows) bool {
+	return r.online == other.online && r.running == other.running && r.stopping == other.stopping &&
+		slices.EqualFunc(r.queue, other.queue, func(x, y contracts.QueuedMessage) bool { return x.ID == y.ID && x.Text == y.Text }) &&
+		slices.EqualFunc(r.children, other.children, func(x, y contracts.Session) bool {
+			return x.ID == y.ID && sessionTitle(x) == sessionTitle(y) && sessionStatusLabel(x, "") == sessionStatusLabel(y, "")
+		})
+}
+
+func (a *app) showConversationActionSheet(k tokens, state *chatActionState, panel *chatActionSheet, rows actionRows) {
+	queue := rows.queue
 	titles := [...]string{a.t("%d queued", len(queue)), a.t("Message"), a.t("Edit queued message"), a.t("Agents")}
 	title := titles[panel.kind]
 	phoneBottomSheet(k, panel.open, title, func() {
@@ -140,12 +169,12 @@ func (a *app) showConversationActionSheet(k tokens, state *chatActionState, pane
 			ui.Column().Style(s.Width(s.Fill), s.Padding(0, k.PagePadding, 0, k.PagePadding), s.Gap(k.GapSmall)).Children(func() {
 				switch panel.kind {
 				case chatAgents:
-					a.childConversationRows(k, state.sessionID, panel)
+					a.childConversationRows(k, rows, panel)
 				case chatQueue:
 					a.queueList(k, panel, queue)
 				case chatQueueItem, chatQueueEdit:
 					if i := slices.IndexFunc(queue, func(row contracts.QueuedMessage) bool { return row.ID == panel.queuedID }); i >= 0 {
-						a.queueMessageActions(k, state, panel, queue, i)
+						a.queueMessageActions(k, state, panel, rows, i)
 					} else if !panel.busy && panel.notice == "" {
 						cardNote(k, a.t(i18n.MessageNoLongerQueued), k.Muted)
 					}
@@ -174,9 +203,10 @@ func (a *app) queueList(k tokens, panel *chatActionSheet, queue []contracts.Queu
 	}
 }
 
-func (a *app) queueMessageActions(k tokens, state *chatActionState, panel *chatActionSheet, queue []contracts.QueuedMessage, index int) {
+func (a *app) queueMessageActions(k tokens, state *chatActionState, panel *chatActionSheet, rows actionRows, index int) {
+	queue := rows.queue
 	row := queue[index]
-	unavailable := panel.busy || !a.link.connected() || a.isChildConversation()
+	unavailable := panel.busy || !rows.online || a.isChildConversation()
 	if panel.kind == chatQueueEdit {
 		ui.TextArea(panel.text).Key("queue-edit-text").Style(s.Width(s.Fill)).Label(a.t("Message")).Disabled(unavailable)
 		if len(row.Attachments) != 0 {
@@ -206,12 +236,11 @@ func (a *app) queueMessageActions(k tokens, state *chatActionState, panel *chatA
 			Glyph: icon(glyph), Label: a.t(label), Disabled: unavailable || disabled, OnClick: onClick,
 		}).Key(key)
 	}
-	running, stopping := a.link.runState(state.sessionID)
 	label := "Send"
-	if running {
+	if rows.running {
 		label = "Send as steering"
 	}
-	add("queue-steer", "arrow-up", label, stopping, func() {
+	add("queue-steer", "arrow-up", label, rows.stopping, func() {
 		a.performQueueAction(state, panel, contracts.SteerQueuedMessage{ID: row.ID, SessionID: row.SessionID})
 	})
 	add("queue-edit", "pen", "Edit queued message", false, func() {
@@ -349,11 +378,11 @@ func (l *link) childConversations(parentID string) []contracts.Session {
 	return children
 }
 
-func (a *app) childConversationRows(k tokens, parentID string, panel *chatActionSheet) {
-	for _, child := range a.link.childConversations(parentID) {
+func (a *app) childConversationRows(k tokens, rows actionRows, panel *chatActionSheet) {
+	for _, child := range rows.children {
 		status := sessionStatusLabel(child, "")
 		conversationRow(k, rowOptions{
-			Title: sessionTitle(child), Status: status, StatusReading: a.t(status), Online: a.link.connected(),
+			Title: sessionTitle(child), Status: status, StatusReading: a.t(status), Online: rows.online,
 			OnClick: func() {
 				panel.open.Set(false)
 				a.open(child.ID)

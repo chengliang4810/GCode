@@ -2,17 +2,17 @@ package main
 
 import (
 	"fmt"
-	"gcode/internal/contracts"
 	"reflect"
 	"strings"
 	"time"
 
+	"gcode/internal/contracts"
+	"gcode/internal/i18n"
+	"gcode/internal/transcript"
+
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-
-	"gcode/internal/i18n"
-	"gcode/internal/transcript"
 )
 
 // t translates one interface message. The desktop and the phone share the
@@ -615,28 +615,33 @@ func (a *app) transcriptPane(k tokens) {
 		if finding {
 			a.conversationFindBar(k)
 		}
-		_, status, _ := a.link.transcriptViewState(a.openSession, a.compactMode, a.language)
-		a.transcriptHistoryView(k, position)
+		sessionID := a.openSession
+		projection := ui.NewMemoFunc(func() historyProjection {
+			a.hostRevision.Get()
+			return a.projectHistory(sessionID)
+		}, nil)
+		status := func() conversationStatus { return projection.Get().status }
+		a.transcriptHistoryView(k, position, projection)
 		if a.childConversationFooter(k) {
 			return
 		}
 		// 排队与后台任务不属于历史：滚动历史时它们留在原处，就在输入框上方。
 		ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(0, k.PagePadding, 0, k.PagePadding), s.Gap(k.GapSmall)).Children(func() {
-			a.waitingLines(k, status)
+			ui.DynamicOn(func() waitingCounts { return status().waitingCounts }, func(counts waitingCounts) {
+				a.waitingLines(k, counts)
+			})
 		})
-		if !a.pendingQuestionEntry(k) {
-			a.conversationComposer(k, position, status)
-		}
+		a.questionOrComposer(k, func() { a.conversationComposer(k, position, status) })
 	})
 }
 
 // waitingLines are the two bars that sit above the composer: what is queued
 // behind the running turn and what is running in the background. Neither is
 // history, so neither scrolls with it.
-func (a *app) waitingLines(k tokens, status conversationStatus) {
-	a.conversationQueue(k, status)
-	if len(status.Background) > 0 {
-		line := a.t("%d background tasks", len(status.Background))
+func (a *app) waitingLines(k tokens, status waitingCounts) {
+	a.conversationQueue(k, status.Queued)
+	if status.Background > 0 {
+		line := a.t("%d background tasks", status.Background)
 		ui.Text(line).Style(s.FontSize(k.Caption), s.TextColor(k.Muted)).Label(line)
 	}
 }

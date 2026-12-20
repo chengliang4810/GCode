@@ -7,11 +7,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
-
 	"gcode/internal/contracts"
 	"gcode/internal/mobileqrscan"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 )
 
 const (
@@ -186,8 +186,7 @@ func (a *app) syncRoute() {
 	if a.actionState.sheet != nil {
 		state := a.chatActions()
 		if panel := state.sheet.Peek(); panel != nil && panel.open.Peek() {
-			if a.screen != screenTranscript || state.sessionID == "" ||
-				panel.kind == chatQueue && len(a.link.conversationQueueRows(state.sessionID)) == 0 {
+			if a.screen != screenTranscript || state.sessionID == "" {
 				panel.open.Set(false)
 			}
 		}

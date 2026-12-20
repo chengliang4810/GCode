@@ -12,6 +12,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/i18n"
 	"gcode/internal/model"
+
 	"github.com/egoist/mygo/ui"
 )
 
@@ -190,7 +191,7 @@ func TestMobileGoalDetailsAtLargerTextScale(t *testing.T) {
 	budget := int64(1200)
 	goal := &contracts.SessionGoal{ID: "s", Objective: "Review the project", Status: contracts.GoalBudgetLimited, TokensUsed: 1234, TokenBudget: &budget, Reason: "Review paused until the budget changes."}
 	tt := ui.NewTesterWith(func() {
-		a.composerProgress(a.phoneTokens(), conversationStatus{Goal: goal})
+		a.composerProgress(a.phoneTokens(), func() conversationStatus { return conversationStatus{Goal: goal} })
 	}, 320, 700, ui.TesterOptions{Preferences: ui.Preferences{TextScale: 1.5}})
 	defer tt.Close()
 	if err := tt.Click("Token budget reached: Review the project"); err != nil {

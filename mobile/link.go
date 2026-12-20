@@ -206,6 +206,7 @@ func (l *link) transcriptViewState(sessionID string, compact bool, language stri
 	for _, session := range state.Sessions {
 		if session.ID == sessionID && !session.ManagedExecution() {
 			status.Goal = session.Goal
+			status.GoalEditable = !session.Archived
 			status.Todo = composerTodo(messages)
 			break
 		}
@@ -232,19 +233,19 @@ func (l *link) runState(sessionID string) (running, stopping bool) {
 	return false, false
 }
 
-// conversationStatus describes active work and what is waiting behind it.
-// Completed turn metrics are attached to their transcript rows separately.
+type waitingCounts struct{ Queued, Background int }
+
 type conversationStatus struct {
-	Running    bool
-	Stopping   bool
-	Since      time.Time
-	activeRun  contracts.Run
-	Phase      string
-	Retrying   bool
-	Queue      []contracts.QueuedMessage
-	Background []contracts.BackgroundTask
-	Todo       transcript.Row
-	Goal       *contracts.SessionGoal
+	waitingCounts
+	Running      bool
+	Stopping     bool
+	Since        time.Time
+	activeRun    contracts.Run
+	Phase        string
+	Retrying     bool
+	GoalEditable bool
+	Todo         transcript.Row
+	Goal         *contracts.SessionGoal
 }
 
 func conversationStatusOf(state contracts.Snapshot, sessionID string) conversationStatus {
@@ -264,15 +265,15 @@ func conversationStatusOf(state contracts.Snapshot, sessionID string) conversati
 		}
 	}
 	for _, queued := range state.Queue {
-		if queued.SessionID == sessionID {
-			status.Queue = append(status.Queue, queued)
+		if queued.SessionID == sessionID && actionableQueueRow(queued) {
+			status.Queued++
 		}
 	}
 	for _, task := range state.BackgroundTasks {
 		if task.SessionID != sessionID || task.Status != "running" {
 			continue
 		}
-		status.Background = append(status.Background, task)
+		status.Background++
 	}
 	return status
 }

@@ -4,9 +4,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"gcode/internal/contracts"
+	"gcode/internal/i18n"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func TestMobileQueueShowsHumanActionsAndKeepsDrafts(t *testing.T) {
@@ -31,7 +32,7 @@ func TestMobileQueueShowsHumanActionsAndKeepsDrafts(t *testing.T) {
 			a.conversationNavigation("s1").draftSignal().Set("Separate draft")
 			tt := ui.NewTesterWith(func() {
 				k := a.phoneTokens()
-				a.conversationQueue(k, conversationStatusOf(a.link.mirror.state, "s1"))
+				a.conversationQueue(k, conversationStatusOf(a.link.mirror.state, "s1").Queued)
 				a.conversationActionSheet(k)
 			}, float32(shape.width), 520, ui.TesterOptions{Dark: shape.dark})
 			tt.Frame()
@@ -57,6 +58,55 @@ func TestMobileQueueShowsHumanActionsAndKeepsDrafts(t *testing.T) {
 			}
 			writeConversationActionShot(t, tt, "queued-editor-"+shape.name)
 		})
+	}
+}
+
+func TestActiveQueueSheetTracksHostChanges(t *testing.T) {
+	a := conversationActionApp(t)
+	state := &a.link.mirror.state
+	state.Queue = []contracts.QueuedMessage{{ID: "q1", SessionID: "s1", Text: "First"}, {ID: "q2", SessionID: "s1", Text: "Second"}}
+	tt := build(t, a)
+	defer tt.Close()
+	if err := tt.Click("2 queued"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	state.Queue[1].Text = "Edited elsewhere"
+	state.Queue[0], state.Queue[1] = state.Queue[1], state.Queue[0]
+	a.hostProjectionChanged()
+	tt.Advance(time.Second)
+	changed, ok := tt.Find("Edited elsewhere")
+	first, found := tt.Find("First")
+	if !ok || !found || changed.Y >= first.Y || tt.HasText("Second") {
+		t.Fatalf("stale list after edit and reorder: %v", tt.Texts())
+	}
+	if err := tt.Click("Edited elsewhere"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	if err := tt.Click("Edit queued message"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	state.Queue = state.Queue[1:]
+	a.hostProjectionChanged()
+	tt.Advance(time.Second)
+	if tt.HasText("Save") || !tt.HasText(a.t(i18n.MessageNoLongerQueued)) {
+		t.Fatalf("stale editor after dispatch: %v", tt.Texts())
+	}
+	if err := tt.Click("Done"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	if err := tt.Click("1 queued"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	state.Queue = nil
+	a.hostProjectionChanged()
+	tt.Advance(time.Second)
+	if tt.HasText("Done") || tt.HasText("1 queued") || tt.HasText("0 queued") {
+		t.Fatalf("open empty queue: %v", tt.Texts())
 	}
 }
 
