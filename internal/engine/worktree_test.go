@@ -50,8 +50,30 @@ func TestWorktreeDataDirectoryRealGitAndRestart(t *testing.T) {
 		RequestID: "create-tree", ProjectID: project.ID, ModelID: "checks/unselected", Text: "Inspect checkout",
 		Checkout: &contracts.CheckoutPlan{Kind: contracts.CheckoutNew, Base: "main"},
 	}
+	updates, err := subscribeFrames(t, core, t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial := updates.next(t)
 	if err := send.Apply(context.Background(), core); err != nil {
 		t.Fatal(err)
+	}
+	fromEvents := *initial.Snapshot
+	for {
+		frame := updates.next(t)
+		fromEvents, _, err = contracts.FoldEvent(fromEvents, frame.Native())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if frame.Kind == contracts.EventGitRefsChanged {
+			if frame.Snapshot != nil || len(fromEvents.Sessions) != 1 || len(fromEvents.Projects[0].Worktrees) != 2 || fromEvents.Projects[0].Worktrees[1].ID != fromEvents.Sessions[0].WorktreeID {
+				t.Fatal("checkout was not published with its session")
+			}
+			break
+		}
+		if frame.Kind == contracts.EventRunFinished {
+			t.Fatal("the checkout was never published")
+		}
 	}
 	summary, err := core.Snapshot(context.Background())
 	if err != nil || len(summary.Sessions) != 1 {
@@ -186,16 +208,34 @@ func TestGitRefsOnlyLocalBranches(t *testing.T) {
 	if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
 		t.Fatal(err)
 	}
-	state, err := core.Snapshot(t.Context())
+	state := waitForProjectFiles(t, core)
+	stream, err := subscribeFrames(t, core, t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
+	view := *stream.next(t).Snapshot
 	project := state.Projects[0]
 	scope := contracts.RepoRefScope{ProjectID: project.ID, TargetID: "local", RepoPath: repository}
 	if err := core.ChangeGitRef(t.Context(), contracts.ChangeGitRef{Action: contracts.GitListRefs, Scope: scope}); err != nil {
 		t.Fatal(err)
 	}
 	state = waitGitRefs(t, core, scope)
+	for range 2 {
+		frame := stream.next(t)
+		if frame.Kind != contracts.EventGitRefsChanged || frame.Snapshot != nil || frame.Patch == nil {
+			t.Fatalf("expected repository update, got %s", frame.Kind)
+		}
+		if frame.Native().Update.Replaces(contracts.DomainFiles) || frame.Native().Update.Replaces(contracts.DomainMessages) {
+			t.Fatal("branch updates included project files or conversations")
+		}
+		view, _, err = contracts.FoldEvent(view, frame.Native())
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if view.RepoRefs[scope.Key()].State != contracts.LoadReady || len(view.RepoRefs[scope.Key()].Rows) != len(state.RepoRefs[scope.Key()].Rows) {
+		t.Fatalf("subscription has stale branch data: %+v", view.RepoRefs)
+	}
 	want := "feature/HEAD,main,origin/local,topic"
 	if got := strings.Join(state.Projects[0].Branches, ","); got != want {
 		t.Fatalf("project branch list = %q, want only local branches %q", got, want)

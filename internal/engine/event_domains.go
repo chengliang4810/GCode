@@ -72,6 +72,7 @@ var eventDomains = map[contracts.EventKind][]contracts.Domain{
 
 	contracts.EventSessionsAutoArchived: sessionState,
 
+	contracts.EventGitRefsChanged:       {contracts.DomainProjects, contracts.DomainRepoRefs, contracts.DomainSessions},
 	contracts.EventProjectFilesChanged:  {contracts.DomainProjects, contracts.DomainFiles, contracts.DomainRepoRefs},
 	contracts.EventSessionNamingFailed:  {},
 	contracts.EventModelRequestRecorded: {},

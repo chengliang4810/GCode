@@ -25,7 +25,6 @@ var patchSnapshotOnly = map[contracts.EventKind]string{
 	contracts.EventStateChanged:         "provider changes, project files and reloaded session bodies span several snapshot sections",
 	contracts.EventUserResourcesChanged: "userResources has no patch domain",
 	contracts.EventStorageChanged:       "Runtime has no patch domain",
-	contracts.EventGitRefsChanged:       "Git refs can update multiple project scopes and session source rows",
 	contracts.EventProvidersChanged:     "customProviders (model checks and fetch progress) has no patch domain",
 }
 

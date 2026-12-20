@@ -23,7 +23,13 @@ func (e *Engine) SendMessage(ctx context.Context, command contracts.SendMessage)
 
 func (e *Engine) sendMessage(ctx context.Context, command contracts.SendMessage, checkout *gitworkspace.Checkout, prepared *preparedInput) error {
 	return e.mutate(ctx, mutationScope{sessionID: command.SessionID, checkout: checkout}, func(tx *mutation) error {
-		return e.sendWithCheckoutLocked(command, checkout, prepared)
+		if err := e.sendWithCheckoutLocked(command, checkout, prepared); err != nil {
+			return err
+		}
+		if checkout != nil && checkout.Accepted && checkout.Repo != nil {
+			e.publishLocked(contracts.Event{Kind: contracts.EventGitRefsChanged, ResourceID: checkout.ProjectID})
+		}
+		return nil
 	})
 }
 
