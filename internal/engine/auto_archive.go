@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"context"
 	"log"
 	"maps"
 	"slices"
@@ -25,11 +24,6 @@ func (e *Engine) runAutoArchive() {
 	}
 }
 
-type expiredWorktree struct {
-	request  contracts.WorktreeRemoveRequest
-	released time.Time
-}
-
 func (e *Engine) scanAutoArchive(now time.Time) {
 	e.mu.Lock()
 	if e.closed {
@@ -41,19 +35,7 @@ func (e *Engine) scanAutoArchive(now time.Time) {
 		e.retireSessionsLocked(now)
 		e.evictIdleSessionsLocked()
 	}
-	var expired []expiredWorktree
-	if settings.WorktreeCleanupAfter != "" {
-		for _, project := range e.state.Projects {
-			for _, tree := range project.Worktrees {
-				if tree.StorageRootID == "" || !contracts.RetentionDue(now, tree.ReleasedAt, settings.WorktreeCleanupAfter) || e.treeInUseLocked(tree) {
-					continue
-				}
-				expired = append(expired, expiredWorktree{
-					request: contracts.WorktreeRemoveRequest{ProjectID: project.ID, WorktreeID: tree.ID}, released: tree.ReleasedAt,
-				})
-			}
-		}
-	}
+	expired := e.worktreesLocked().Expired(now)
 	e.mu.Unlock()
 	for _, candidate := range expired {
 		select {
@@ -61,8 +43,8 @@ func (e *Engine) scanAutoArchive(now time.Time) {
 			return
 		default:
 		}
-		if err := e.removeWorktree(context.Background(), candidate.request, candidate.released, now); err != nil {
-			log.Printf("retained worktree %s: %v", candidate.request.WorktreeID, err)
+		if err := e.removeWorktree(e.background, candidate); err != nil {
+			log.Printf("retained worktree %s: %v", candidate.Request.WorktreeID, err)
 		}
 	}
 }

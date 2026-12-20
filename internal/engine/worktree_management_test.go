@@ -174,7 +174,7 @@ func TestWorktreeCleanupRejectsRecreatedCheckout(t *testing.T) {
 	head := runGitTest(t, tree.Path, "rev-parse", "HEAD")
 	core.mu.Lock()
 	core.state.Settings.General.WorktreeCleanupAfter = "1d"
-	core.releaseWorktreeLocked(contracts.Session{WorktreeID: tree.ID}, time.Now().Add(-48*time.Hour))
+	core.worktreesLocked().Release([]contracts.Session{{WorktreeID: tree.ID}}, time.Now().Add(-48*time.Hour))
 	core.mu.Unlock()
 	runGitTest(t, project, "worktree", "remove", "--", tree.Path)
 	runGitTest(t, project, "worktree", "add", "--", tree.Path, tree.Branch)

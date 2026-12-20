@@ -3,62 +3,21 @@ package engine
 import (
 	"context"
 	"errors"
-	"fmt"
 	"maps"
 	"slices"
-	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/gitworkspace"
 )
 
-func (e *Engine) treeInUseLocked(tree contracts.Worktree) bool {
-	if gitworkspace.HasSession(e.state.Sessions, tree) {
-		return true
-	}
-	for _, terminal := range e.state.Terminals {
-		if e.terminals[terminal.ID] != nil && gitworkspace.Contains(tree, terminal.CWD) {
-			return true
-		}
-	}
-	for _, project := range e.state.Projects {
-		if gitworkspace.Contains(tree, project.Path) {
-			return true
-		}
-	}
-	return false
-}
-
-func (e *Engine) liveCheckoutPathsLocked() map[string]struct{} {
-	paths := make(map[string]struct{})
-	for _, s := range e.state.Sessions {
-		paths[s.CWD] = struct{}{}
-	}
+func (e *Engine) worktreesLocked() gitworkspace.Worktrees {
+	w := gitworkspace.Worktrees{Projects: e.state.Projects, Sessions: e.state.Sessions, Retention: e.state.Settings.General.WorktreeCleanupAfter}
 	for _, terminal := range e.state.Terminals {
 		if e.terminals[terminal.ID] != nil {
-			paths[terminal.CWD] = struct{}{}
+			w.TerminalPaths = append(w.TerminalPaths, terminal.CWD)
 		}
 	}
-	for _, project := range e.state.Projects {
-		paths[project.Path] = struct{}{}
-	}
-	delete(paths, "")
-	return paths
-}
-
-func (e *Engine) releaseWorktreeLocked(session contracts.Session, now time.Time) bool {
-	changed := false
-	for i := range e.state.Projects {
-		project := &e.state.Projects[i]
-		for j, tree := range project.Worktrees {
-			if tree.StorageRootID == "" || !gitworkspace.UsesTree(tree, session) || gitworkspace.HasSession(e.state.Sessions, tree) || tree.ReleasedAt.Equal(now) {
-				continue
-			}
-			project.Worktrees[j].ReleasedAt = now
-			changed = true
-		}
-	}
-	return changed
+	return w
 }
 
 func (e *Engine) worktreeProjectLocked(ctx context.Context, projectID string) (contracts.Project, error) {
@@ -87,28 +46,9 @@ func (e *Engine) ListWorktrees(ctx context.Context, request contracts.WorktreeLi
 		return nil, err
 	}
 	defer finish()
-	repo, err := gitworkspace.Inspect(job, project.Path)
+	rows, err := gitworkspace.ListWorktrees(job, e.storage, project)
 	if err != nil {
 		return nil, err
-	}
-	gitworkspace.RestoreManagedTrees(repo.Trees, project.Worktrees)
-	rows := make([]contracts.WorktreeStatus, 0, len(repo.Trees))
-	for i, tree := range repo.Trees {
-		row, err := gitworkspace.State(job, project.Path, tree)
-		if job.Err() != nil {
-			return nil, job.Err()
-		}
-		switch {
-		case i == 0 || gitworkspace.SamePath(tree.Path, repo.Root):
-			row.Protection = contracts.WorktreePrimary
-		case err != nil:
-			row.Protection = contracts.WorktreeUnavailable
-		case tree.StorageRootID == "":
-			row.Protection = contracts.WorktreeExternal
-		case gitworkspace.ValidateManaged(e.storage, tree, repo.Root) != nil:
-			row.Protection = contracts.WorktreeUnavailable
-		}
-		rows = append(rows, row)
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -116,17 +56,7 @@ func (e *Engine) ListWorktrees(ctx context.Context, request contracts.WorktreeLi
 	if err != nil || !gitworkspace.SameRecordedPath(latest.Path, project.Path) {
 		return nil, errors.New("the selected project changed")
 	}
-	for i := range rows {
-		row := &rows[i]
-		for _, s := range e.state.Sessions {
-			if gitworkspace.UsesTree(row.Worktree, s) {
-				row.Sessions = append(row.Sessions, contracts.WorktreeSession{ID: s.ID, Title: s.Title})
-			}
-		}
-		if row.Protection == "" && e.treeInUseLocked(row.Worktree) {
-			row.Protection = contracts.WorktreeInUse
-		}
-	}
+	e.worktreesLocked().AddUsage(rows)
 	return rows, nil
 }
 
@@ -194,13 +124,11 @@ func (e *Engine) CreateWorktree(ctx context.Context, request contracts.WorktreeC
 }
 
 func (e *Engine) RemoveWorktree(ctx context.Context, request contracts.WorktreeRemoveRequest) error {
-	if request.Head == "" {
-		return errors.New("refresh worktrees before removing")
-	}
-	return e.removeWorktree(ctx, request, time.Time{}, time.Time{})
+	return e.removeWorktree(ctx, gitworkspace.Removal{Request: request})
 }
 
-func (e *Engine) removeWorktree(ctx context.Context, request contracts.WorktreeRemoveRequest, released, now time.Time) error {
+func (e *Engine) removeWorktree(ctx context.Context, candidate gitworkspace.Removal) error {
+	request := candidate.Request
 	e.mu.Lock()
 	project, err := e.worktreeProjectLocked(ctx, request.ProjectID)
 	if err != nil {
@@ -213,31 +141,9 @@ func (e *Engine) removeWorktree(ctx context.Context, request contracts.WorktreeR
 		return err
 	}
 	defer finish()
-	repo, err := gitworkspace.Inspect(job, project.Path)
-	if err != nil {
+	check, err := candidate.Inspect(job, e.storage, project)
+	if err != nil || check == nil {
 		return err
-	}
-	gitworkspace.RestoreManagedTrees(repo.Trees, project.Worktrees)
-	index := slices.IndexFunc(repo.Trees, func(tree contracts.Worktree) bool { return tree.ID == request.WorktreeID })
-	if index <= 0 || gitworkspace.SamePath(repo.Trees[index].Path, repo.Root) {
-		return errors.New("only a linked worktree can be removed")
-	}
-	tree := repo.Trees[index]
-	if err := gitworkspace.ValidateManaged(e.storage, tree, repo.Root); err != nil {
-		return err
-	}
-	row, err := gitworkspace.State(job, project.Path, tree)
-	if err != nil {
-		return err
-	}
-	if row.Protection != "" {
-		if !released.IsZero() {
-			return nil
-		}
-		return fmt.Errorf("worktree retained: %s", row.Protection)
-	}
-	if request.Head != "" && row.Head != request.Head {
-		return errors.New("the worktree changed, refresh before removing")
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -245,33 +151,17 @@ func (e *Engine) removeWorktree(ctx context.Context, request contracts.WorktreeR
 	if err != nil {
 		return err
 	}
-	if !gitworkspace.SameRecordedPath(current.Path, project.Path) || !slices.Contains(current.Worktrees, tree) || e.treeInUseLocked(tree) {
-		return errors.New("the worktree is in use or changed")
-	}
-	if !released.IsZero() && (!tree.ReleasedAt.Equal(released) || !contracts.RetentionDue(now, released, e.state.Settings.General.WorktreeCleanupAfter)) {
-		return errors.New("worktree retention changed")
-	}
-	paths := e.liveCheckoutPathsLocked()
-	if err := e.withStateUnlocked(true, func() error {
-		if err := gitworkspace.ValidateManaged(e.storage, tree, repo.Root); err != nil {
-			return err
-		}
-		canonical := tree
-		canonical.Path = gitworkspace.CanonicalPath(tree.Path)
-		for path := range paths {
-			if gitworkspace.Contains(canonical, gitworkspace.CanonicalPath(path)) {
-				return errors.New("the worktree is in use")
-			}
-		}
-		return gitworkspace.RemoveClean(job, project.Path, tree.Path, tree.Branch, row.Head)
-	}); err != nil {
+	paths, err := check.Verify(current, e.worktreesLocked())
+	if err != nil {
 		return err
 	}
-	repo.Trees = slices.Delete(repo.Trees, index, index+1)
-	for i := range repo.Refs {
-		if gitworkspace.SameRecordedPath(repo.Refs[i].WorktreePath, tree.Path) {
-			repo.Refs[i].WorktreePath = ""
-		}
+	var repo *gitworkspace.Repository
+	if err := e.withStateUnlocked(true, func() error {
+		var err error
+		repo, err = check.Remove(job, e.storage, paths)
+		return err
+	}); err != nil {
+		return err
 	}
 	repo.Apply(&e.state, project.ID)
 	err = e.persistLocked()

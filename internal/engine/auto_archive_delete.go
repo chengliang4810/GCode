@@ -27,12 +27,7 @@ func (e *Engine) deleteConversationsLocked(ids []string, now time.Time) error {
 	}
 	before := e.journal.Checkpoint()
 	removed := e.journal.StageDeletion(deleted)
-	var treesChanged bool
-	for _, session := range before.Sessions {
-		if deleted[session.ID] != "" && e.releaseWorktreeLocked(session, now) {
-			treesChanged = true
-		}
-	}
+	treesChanged := e.worktreesLocked().Release(before.Sessions, now)
 	if err := e.persistLocked(); err != nil {
 		if e.journal.Rollback(before) {
 			e.publishLocked(contracts.Event{Kind: contracts.EventStorageUnavailable})
