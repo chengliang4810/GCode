@@ -176,7 +176,7 @@ func contentImage(content map[string]any) (model.Image, error) {
 		return model.Image{}, errors.New("MCP image payload is not a supported image")
 	}
 	expected := map[string]string{"png": "image/png", "jpeg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}[format]
-	if mimeType != expected && !(mimeType == "image/jpg" && expected == "image/jpeg") {
+	if mimeType != expected && (mimeType != "image/jpg" || expected != "image/jpeg") {
 		return model.Image{}, errors.New("MCP image MIME type does not match its payload")
 	}
 	if config.Width <= 0 || config.Height <= 0 || int64(config.Width)*int64(config.Height) > 64_000_000 {

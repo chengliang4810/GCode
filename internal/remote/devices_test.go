@@ -85,7 +85,7 @@ func TestDeviceLifecyclePersistsHashedTokens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if expires.Sub(time.Now()) > pairingCodeTTL || expires.Sub(time.Now()) < pairingCodeTTL-time.Minute {
+	if remaining := time.Until(expires); remaining > pairingCodeTTL || remaining < pairingCodeTTL-time.Minute {
 		t.Fatalf("bootstrap code expires in %v, want %v", time.Until(expires), pairingCodeTTL)
 	}
 	device, token, err := devices.Pair(code, "First phone")

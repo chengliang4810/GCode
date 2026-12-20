@@ -60,9 +60,9 @@ func TestWorkspaceCommandsProtectCredentialPaths(t *testing.T) {
 		t.Fatalf("protected file changed: %v", err)
 	}
 	for _, command := range []contracts.ChangeFile{
-		contracts.ChangeFile{Action: contracts.FileCreate, Path: "draft.txt"},
-		contracts.ChangeFile{Action: contracts.FileRename, Name: "final.txt"},
-		contracts.ChangeFile{Action: contracts.FileDelete},
+		{Action: contracts.FileCreate, Path: "draft.txt"},
+		{Action: contracts.FileRename, Name: "final.txt"},
+		{Action: contracts.FileDelete},
 	} {
 		file := contracts.File{Path: "draft.txt"}
 		if command.Action == contracts.FileDelete {

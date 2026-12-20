@@ -161,9 +161,10 @@ func stripHookShellAssignments(command string) string {
 				continue
 			}
 			if c == '\'' || c == '"' {
-				if quote == 0 {
+				switch quote {
+				case 0:
 					quote = c
-				} else if quote == c {
+				case c:
 					quote = 0
 				}
 				continue
@@ -178,7 +179,9 @@ func stripHookShellAssignments(command string) string {
 			return command
 		}
 		for i, c := range name {
-			if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c == '_' || i > 0 && c >= '0' && c <= '9') {
+			letter := c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z'
+			digit := i > 0 && c >= '0' && c <= '9'
+			if !letter && !digit && c != '_' {
 				return command
 			}
 		}
@@ -199,9 +202,10 @@ func hookShellExpansion(command string) bool {
 			continue
 		}
 		if c == '\'' || c == '"' {
-			if quote == 0 {
+			switch quote {
+			case 0:
 				quote = c
-			} else if quote == c {
+			case c:
 				quote = 0
 			}
 			continue
@@ -230,9 +234,10 @@ func hookShellSubcommands(command string) []string {
 			continue
 		}
 		if c == '\'' || c == '"' || c == '`' {
-			if quote == 0 {
+			switch quote {
+			case 0:
 				quote = c
-			} else if quote == c {
+			case c:
 				quote = 0
 			}
 			continue

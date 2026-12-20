@@ -87,7 +87,7 @@ func TestComposerImageChipShowsPictureWhenMediaArrives(t *testing.T) {
 		t.Fatalf("chip picture button missing after load: %+v, found=%v", bounds, ok)
 	}
 	center = image.Point{X: int(bounds.X + bounds.W/2), Y: int(bounds.Y + bounds.H/2)}
-	if pixel := tt.Image().RGBAAt(center.X, center.Y); !(pixel.R > 200 && pixel.G < 60) {
+	if pixel := tt.Image().RGBAAt(center.X, center.Y); pixel.R <= 200 || pixel.G >= 60 {
 		t.Fatalf("chip did not draw the loaded picture in place: %v", pixel)
 	}
 }

@@ -63,7 +63,7 @@ func TestProviderModelFetchDialogAddsSelectedModels(t *testing.T) {
 	if command, ok := command.Operation.(contracts.FetchProviderModels); !ok || command.ID != "fetcher" {
 		t.Fatalf("unexpected fetch command: %+v", command)
 	}
-	if err := command.Operation.Apply(context.Background(), core); err != nil {
+	if err := command.Apply(context.Background(), core); err != nil {
 		t.Fatal(err)
 	}
 	app.commandFinished(command.Operation, nil)
@@ -105,7 +105,7 @@ func TestProviderModelFetchDialogAddsSelectedModels(t *testing.T) {
 	if _, ok := save.Operation.(contracts.SaveProvider); !ok {
 		t.Fatalf("confirmation did not save the provider: %+v", save)
 	}
-	if err := save.Operation.Apply(context.Background(), core); err != nil {
+	if err := save.Apply(context.Background(), core); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, _ = core.Snapshot(context.Background())

@@ -34,7 +34,7 @@ func TestTabStripFitsNonFileTitles(t *testing.T) {
 				c := ui.Current()
 				c.SetTheme(s.palette().UI())
 				// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-				textWidth = c.ShapeRichText([]ui.Span{ui.Span{Text: tc.title, Style: style.FontSize(design.TextSize(design.TextBase))}}, style.Of(), 0).Width
+				textWidth = c.ShapeRichText([]ui.Span{{Text: tc.title, Style: style.FontSize(design.TextSize(design.TextBase))}}, style.Of(), 0).Width
 				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(nil) })
 			}, float32(tc.viewport), 80)
 			chip, ok := tt.Find(tc.title)
@@ -111,7 +111,7 @@ func TestTabStripFitsFileNames(t *testing.T) {
 				c.Root().Style(style.Background(style.RGB(plate.R, plate.G, plate.B)))
 				size := design.TextSize(design.TextBase)
 				// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-				textWidth = c.ShapeRichText([]ui.Span{ui.Span{Text: name, Style: style.FontSize(size)}}, style.Of(), 0).Width
+				textWidth = c.ShapeRichText([]ui.Span{{Text: name, Style: style.FontSize(size)}}, style.Of(), 0).Width
 				ui.Row().Style(style.Height(24)).Children(func() {
 					// TODO(mygo 1.0): .TextColor(s.palette().Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					label := ui.Text(name).Style(style.FontSize(size), style.TextColor(s.palette().Text), style.SingleLine(true))

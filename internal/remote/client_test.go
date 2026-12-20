@@ -218,7 +218,7 @@ func TestSubscriptionBackoffRecoversAndClientCloseCancels(t *testing.T) {
 				return &http.Response{StatusCode: 503, Body: io.NopCloser(strings.NewReader("unavailable"))}, nil
 			}
 			fixture := `data: {"kind":"snapshot","snapshot":{"revision":1}}` + "\n\n"
-			var body io.ReadCloser = io.NopCloser(strings.NewReader(fixture))
+			body := io.NopCloser(strings.NewReader(fixture))
 			if len(attempts) > 1 {
 				body = &subscriptionBody{ctx: request.Context(), reader: strings.NewReader(fixture)}
 			}

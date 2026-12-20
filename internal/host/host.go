@@ -132,7 +132,7 @@ func Open(options Options) (*Host, error) {
 	if err := e.journal.Load(); err != nil {
 		return nil, err
 	}
-	e.Files.SetProjects(e.state.Projects)
+	e.SetProjects(e.state.Projects)
 	for i := range e.state.Sessions {
 		e.state.Sessions[i].ModelRetry = nil
 	}

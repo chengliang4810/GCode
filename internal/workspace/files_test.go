@@ -104,8 +104,7 @@ func TestWorkspaceSearchBudgetsContentWithoutLosingNameMatches(t *testing.T) {
 		}
 	}
 	core := &Files{config: t.TempDir()}
-	var state contracts.Snapshot
-	state = contracts.Snapshot{
+	state := contracts.Snapshot{
 		Projects: []contracts.Project{{ID: "p", Path: dir}},
 		Files: []contracts.File{
 			{ID: "one", ProjectID: "p", Name: "first.txt", Path: "first.txt"},

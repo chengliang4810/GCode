@@ -108,7 +108,7 @@ func TestActiveLeafDropSyncsComposerPrompt(t *testing.T) {
 	tcPaneDrag(tt, sidebarGrip(t, tt, row.Title), area.Center())
 	tt.Frame()
 	ref := contracts.PromptReference{Kind: "session", ID: secondID, Label: row.Title}
-	prompt := &a.composerControls.prompt
+	prompt := &a.prompt
 	if !promptHasReference(prompt.raw, ref) {
 		t.Fatalf("composer editor holds %q right after the drop, want the reference %q", prompt.raw, ref.Markdown())
 	}
@@ -158,8 +158,8 @@ func TestSplitLeafFileAndDirectoryDropsInsertReferences(t *testing.T) {
 	if strings.Contains(a.draft, " @go.mod") {
 		t.Fatalf("the file drop arrived as plain mention text: %q", a.draft)
 	}
-	if !promptHasReference(a.composerControls.prompt.raw, fileRef) {
-		t.Fatalf("the composer editor holds %q, want the file chip", a.composerControls.prompt.raw)
+	if !promptHasReference(a.prompt.raw, fileRef) {
+		t.Fatalf("the composer editor holds %q, want the file chip", a.prompt.raw)
 	}
 
 	// A directory dropped over the composer is the same reference, with the
@@ -190,8 +190,8 @@ func TestSplitLeafFileAndDirectoryDropsInsertReferences(t *testing.T) {
 	if strings.Contains(a.draft, " @resources") {
 		t.Fatalf("the directory drop arrived as plain mention text: %q", a.draft)
 	}
-	if !promptHasReference(a.composerControls.prompt.raw, dirRef) {
-		t.Fatalf("the composer editor holds %q, want the directory chip", a.composerControls.prompt.raw)
+	if !promptHasReference(a.prompt.raw, dirRef) {
+		t.Fatalf("the composer editor holds %q, want the directory chip", a.prompt.raw)
 	}
 }
 

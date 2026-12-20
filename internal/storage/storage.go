@@ -430,7 +430,7 @@ func emptyRoot(directory string, configRoot bool) error {
 	for {
 		names, err := dir.Readdirnames(3)
 		for _, name := range names {
-			if name != rootLockFile && !(configRoot && name == configLockFile) {
+			if name != rootLockFile && (!configRoot || name != configLockFile) {
 				return errors.New("choose an empty data directory; unregistered existing data is not imported")
 			}
 		}

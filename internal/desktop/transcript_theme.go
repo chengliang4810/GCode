@@ -22,9 +22,10 @@ func (a *App) prepareTranscriptMarkdown() {
 	for i, size := range []float32{design.TextXL, design.TextLarge, design.TextBase, design.TextBase, design.TextBase, design.TextBase} {
 		size = design.TextSize(size)
 		weight := 600
-		if i == 4 {
+		switch i {
+		case 4:
 			weight = 500
-		} else if i == 5 {
+		case 5:
 			weight = 400
 		}
 		a.md.Theme.Headings[i] = markdown.HeadingStyle{

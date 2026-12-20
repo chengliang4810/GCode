@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"time"
 
@@ -68,12 +67,11 @@ func (a *App) fetchProviderLogo() {
 	a.backgroundTask(func() func() {
 		defer cancel()
 		logo, err := service.FetchProviderLogo(ctx, baseURL)
-		// Decode away from painting before replacing the current selection.
-		if err == nil {
-			image := loadMedia(logo)
-			if image.svg == nil && image.bitmap == nil {
-				err = errors.New("The website logo cannot be displayed.")
-			}
+		var message string
+		if err != nil {
+			message = err.Error()
+		} else if image := loadMedia(logo); image.svg == nil && image.bitmap == nil {
+			message = "The website logo cannot be displayed."
 		}
 		return func() {
 			current := &a.modelsUI
@@ -91,8 +89,8 @@ func (a *App) fetchProviderLogo() {
 				current.logoError = a.t("The provider changed while fetching its logo. Please retry.")
 				return
 			}
-			if err != nil {
-				current.logoError = a.t(err.Error())
+			if message != "" {
+				current.logoError = a.t(message)
 				return
 			}
 			a.chooseProviderLogo(logo)

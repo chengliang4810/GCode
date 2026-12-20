@@ -205,7 +205,7 @@ func TestSettingsInputCommitOnlyOnChangedBlur(t *testing.T) {
 					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 					input = designsystem.TextArea(&value).Element.Key("multiline").Style(style.Height(100))
 				} else {
-					input = designsystem.TextInput(&value).Element.Key("field")
+					input = designsystem.TextInput(&value).Key("field")
 				}
 				app.settingsInputCommit(input.Label("Field"), func() {
 					saved = value

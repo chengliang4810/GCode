@@ -37,7 +37,7 @@ func RelativePath(relative string) (string, error) {
 	}
 	for _, part := range strings.Split(relative, "/") {
 		if strings.EqualFold(part, ".git") {
-			return "", errors.New("Git metadata is unavailable")
+			return "", errors.New("cannot access Git metadata")
 		}
 	}
 	return filepath.Localize(relative)

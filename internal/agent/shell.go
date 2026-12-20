@@ -132,7 +132,7 @@ func bashExecutable() (string, error) {
 	if runtime.GOOS != "windows" {
 		path, err := exec.LookPath("bash")
 		if err != nil {
-			return "", errors.New("Bash requires bash on PATH")
+			return "", errors.New("bash executable not found in PATH")
 		}
 		return path, nil
 	}
@@ -165,5 +165,5 @@ func bashExecutable() (string, error) {
 			return candidate, nil
 		}
 	}
-	return "", errors.New("Bash requires Git Bash on Windows; install Git for Windows or set GCODE_GIT_BASH_PATH")
+	return "", errors.New("install Git for Windows or set GCODE_GIT_BASH_PATH to use Git Bash")
 }

@@ -551,7 +551,7 @@ func (a *App) insertPaneReference(c *ui.Context, pane worklayout.PaneID, ref con
 // still holds the old document, and its next input effect writes that document
 // back through *p.draft, dropping the chip the drop just added.
 func (a *App) syncComposerPrompt(raw string) {
-	prompt := &a.composerControls.prompt
+	prompt := &a.prompt
 	if prompt.scope != a.sessionID {
 		*prompt = promptEditor{
 			scope:         a.sessionID,

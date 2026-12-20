@@ -255,7 +255,7 @@ func flatten(ops []pathOp) ([][]point, error) {
 			}
 		case 'Z':
 			if current == nil {
-				return nil, fmt.Errorf("Z before moveto")
+				return nil, fmt.Errorf("closepath before moveto")
 			}
 			if first := current[0]; first != current[len(current)-1] {
 				current = append(current, first)

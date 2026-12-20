@@ -20,7 +20,7 @@ func (e *Host) ReadApplicationUsage(ctx context.Context) (contracts.ApplicationU
 	}
 	if e.state.ApplicationUsage == nil {
 		if len(e.state.Sessions) > 0 {
-			return contracts.ApplicationUsage{}, errors.New("Saved usage statistics are unavailable for these historical records.")
+			return contracts.ApplicationUsage{}, errors.New("saved usage statistics unavailable for the existing conversations")
 		}
 		return contracts.ApplicationUsage{GeneratedAt: time.Now()}, nil
 	}

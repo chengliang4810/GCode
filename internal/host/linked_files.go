@@ -70,7 +70,7 @@ func (e *Host) readLinkedFile(ctx context.Context, request contracts.LinkedFileR
 		return result, err
 	}
 
-	result, err = e.Files.ReadLink(ctx, request, workspace.LinkSource{Confined: confined, Session: session, Project: project, Files: files, DataRoot: dataRoot, RootID: rootID})
+	result, err = e.ReadLink(ctx, request, workspace.LinkSource{Confined: confined, Session: session, Project: project, Files: files, DataRoot: dataRoot, RootID: rootID})
 	if err != nil {
 		return contracts.LinkedFileResult{}, err
 	}

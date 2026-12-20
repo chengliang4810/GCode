@@ -55,7 +55,7 @@ func Refresh(root, cwd string, command *contracts.EditResource, previous contrac
 	if reset {
 		previous = contracts.UserResourceState{}
 	}
-	public := c.describe(c.Settings.Catalog(root, cwd), items, previous)
+	public := c.describe(c.Catalog(root, cwd), items, previous)
 	if command != nil {
 		id := command.ID
 		if command.Action == contracts.SaveMCP {
@@ -131,7 +131,7 @@ func (c *collection) edit(root, cwd string, global []contracts.GlobalResource, c
 			return err
 		}
 		*roots = updatedRoots
-		if err := c.Settings.Save(root); err != nil {
+		if err := c.Save(root); err != nil {
 			return err
 		}
 
@@ -148,7 +148,7 @@ func (c *collection) edit(root, cwd string, global []contracts.GlobalResource, c
 		return nil
 	case contracts.ToggleGlobalAgents:
 		c.GlobalAgentsDisabled = !command.Enabled
-		return c.Settings.Save(root)
+		return c.Save(root)
 	case contracts.ToggleGlobalAgent:
 		if !slices.ContainsFunc(global, func(item contracts.GlobalResource) bool { return item.ID == command.ID }) {
 			return errors.New("global agent not found")
@@ -161,7 +161,7 @@ func (c *collection) edit(root, cwd string, global []contracts.GlobalResource, c
 		} else {
 			c.DisabledGlobalAgents[command.ID] = true
 		}
-		return c.Settings.Save(root)
+		return c.Save(root)
 	case contracts.SaveMCP, contracts.DeleteMCP, contracts.ToggleMCP:
 
 		settings := &c.MCP

@@ -313,10 +313,10 @@ func TestCenterDropFillsTheTargetLeavesDraft(t *testing.T) {
 	if a.sessionID != quietSession {
 		t.Fatalf("switching to the target leaf selected %q, want %q", a.sessionID, quietSession)
 	}
-	if !promptHasReference(a.composerControls.prompt.raw, ref) {
-		t.Fatalf("the composer editor holds %q, want the reference %q", a.composerControls.prompt.raw, ref.Markdown())
+	if !promptHasReference(a.prompt.raw, ref) {
+		t.Fatalf("the composer editor holds %q, want the reference %q", a.prompt.raw, ref.Markdown())
 	}
-	if display := a.promptDisplay(a.composerControls.prompt.raw); !strings.Contains(display, row.Title) {
+	if display := a.promptDisplay(a.prompt.raw); !strings.Contains(display, row.Title) {
 		t.Fatalf("the composer shows %q, want the reference label %q", display, row.Title)
 	}
 }
@@ -387,8 +387,8 @@ func TestRepeatedReferenceOnAnInactiveLeafFlashes(t *testing.T) {
 	if a.sessionID != quietSession {
 		t.Fatalf("switching to the target leaf selected %q, want %q", a.sessionID, quietSession)
 	}
-	if !promptHasReference(a.composerControls.prompt.raw, ref) || !strings.Contains(a.promptDisplay(a.composerControls.prompt.raw), row.Title) {
-		t.Fatalf("the composer holds %q, want the reference %q", a.composerControls.prompt.raw, ref.Markdown())
+	if !promptHasReference(a.prompt.raw, ref) || !strings.Contains(a.promptDisplay(a.prompt.raw), row.Title) {
+		t.Fatalf("the composer holds %q, want the reference %q", a.prompt.raw, ref.Markdown())
 	}
 }
 

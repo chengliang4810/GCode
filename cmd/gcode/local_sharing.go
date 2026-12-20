@@ -134,7 +134,7 @@ func (s *desktopSharing) Invite() (pairinvite.Invitation, error) {
 		return pairinvite.Invitation{}, s.failure
 	}
 	if s.issue == nil {
-		return pairinvite.Invitation{}, errors.New("Remote access is disabled for this device.")
+		return pairinvite.Invitation{}, pairinvite.ErrDisabled
 	}
 	return s.issue()
 }

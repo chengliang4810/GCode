@@ -286,7 +286,8 @@ func (c *Client) deleteSession() {
 	}
 }
 func headerValue(value string) string {
-	safe := strings.TrimSpace(value) == value && !(strings.HasPrefix(value, "=?base64?") && strings.HasSuffix(value, "?="))
+	encoded := strings.HasPrefix(value, "=?base64?") && strings.HasSuffix(value, "?=")
+	safe := strings.TrimSpace(value) == value && !encoded
 	for _, r := range value {
 		if r < 0x20 && r != '\t' || r > 0x7e {
 			safe = false

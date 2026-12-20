@@ -43,7 +43,7 @@ func TestFileIOAllowsPriorSnapshotsAndSerializesMutations(t *testing.T) {
 					close(started)
 					<-release
 					var err error
-					result, err = core.Files.Change(contracts.ChangeFile{Action: contracts.FileOpen, ID: "file"}, core.state.Projects[0], core.state.Files[0], true)
+					result, err = core.Change(contracts.ChangeFile{Action: contracts.FileOpen, ID: "file"}, core.state.Projects[0], core.state.Files[0], true)
 					return err
 				})
 				if err == nil && result.Updated {

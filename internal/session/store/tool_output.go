@@ -93,7 +93,7 @@ type durableToolOutput struct {
 }
 
 func (output *durableToolOutput) Close() error {
-	err := errors.Join(output.File.Sync(), output.File.Close())
+	err := errors.Join(output.Sync(), output.File.Close())
 	if runtime.GOOS != "windows" {
 		parent, openErr := output.directory.Open(".")
 		if openErr == nil {
@@ -203,5 +203,5 @@ func validStreamOutputName(name string) bool {
 	if !ok || len(token) != 26 {
 		return false
 	}
-	return strings.IndexFunc(token, func(r rune) bool { return !(r >= 'a' && r <= 'z' || r >= '2' && r <= '7') }) < 0
+	return strings.IndexFunc(token, func(r rune) bool { return (r < 'a' || r > 'z') && (r < '2' || r > '7') }) < 0
 }

@@ -17,8 +17,8 @@ const maxAPK = 256 << 20
 const stagedAPK = "update.apk"
 
 var (
-	ErrInstallPermission = errors.New("Android installation permission is disabled")
-	ErrInvalidAPK        = errors.New("Android update package is invalid")
+	ErrInstallPermission = errors.New("installation permission disabled on Android")
+	ErrInvalidAPK        = errors.New("invalid Android update package")
 )
 
 func android() *mygo.NativePlugin { return mygo.Native("gcodeAndroidUpdate") }

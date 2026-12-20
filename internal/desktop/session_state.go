@@ -247,7 +247,7 @@ func (a *App) commandFinished(cmd contracts.Operation, err error) {
 		if pending, ok := a.pendingSends[send.SessionID]; ok && pending.RequestID == send.RequestID {
 			primaryCurrent = send.SessionID != "" || pending.DraftEpoch == a.draftEpoch
 			if err == nil && primaryCurrent && send.SessionID == "" {
-				a.composerControls.planDraft = false
+				a.planDraft = false
 			}
 			delete(a.pendingSends, send.SessionID)
 		}

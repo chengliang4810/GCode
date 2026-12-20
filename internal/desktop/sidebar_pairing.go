@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"errors"
 	"image"
 	"image/draw"
 	"strings"
@@ -78,7 +79,11 @@ func (a *App) refreshLocalInvitation() {
 				return
 			}
 			if err != nil {
-				view.Set(invitationView{err: err.Error()})
+				message := err.Error()
+				if errors.Is(err, pairinvite.ErrDisabled) {
+					message = "Remote access is disabled for this device."
+				}
+				view.Set(invitationView{err: message})
 				return
 			}
 			view.Set(invitationView{invitation: invite, bitmap: bitmap})

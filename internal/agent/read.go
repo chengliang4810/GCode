@@ -222,8 +222,9 @@ func readText(ctx context.Context, r *bufio.Reader, path string, offset, limit i
 			if shown > 0 {
 				extra = 1
 			}
+			trailingNewline := size == 0 && (err == io.EOF || index == limit-1)
 			switch {
-			case shown >= maxToolLines && !(size == 0 && (err == io.EOF || index == limit-1)):
+			case shown >= maxToolLines && !trailingNewline:
 				cut = true
 			case size+extra+body.Len() > maxToolBytes:
 				cut = true

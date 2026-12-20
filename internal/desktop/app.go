@@ -1720,18 +1720,18 @@ func (a *App) workspaceSeams(frame panelFrame, columns panelWidths, width float3
 			continue
 		}
 		seam := shellSeam{Line: line, Crossings: divider.Crossings, Key: string(right)}
-		switch {
-		case right == columnChat:
+		switch right {
+		case columnChat:
 			seam.Begin = func() { a.seamOrigin = a.liveWidths().Sidebar }
 			seam.Drag = func(delta float32) { a.dragSidebarSeam(delta, a.shellReduced) }
 			seam.Commit = func() { a.commitSeam(paneSidebar) }
 			seam.Reset = func() { a.resetPaneRatio(0) }
-		case right == columnRight:
+		case columnRight:
 			seam.Begin = func() { a.seamOrigin = a.liveWidths().Chat }
 			seam.Drag = func(delta float32) { a.dragRightSeam(delta, a.shellReduced) }
 			seam.Commit = func() { a.commitSeam(paneRight) }
 			seam.Reset = func() { a.resetPaneRatio(1) }
-		case right == columnFiles:
+		case columnFiles:
 			seam.Begin = func() { a.seamOrigin = a.liveWidths().Chat + a.liveWidths().Right }
 			seam.Drag = func(delta float32) { a.dragFilesSeam(delta, a.shellReduced) }
 			seam.Commit = func() { a.commitSeam(paneFiles) }
@@ -1848,7 +1848,7 @@ func (a *App) send(text string) bool {
 		return false
 	}
 	cmd := contracts.SendMessage{ProjectID: a.projectID, SessionID: a.sessionID, Text: text, ModelID: a.modelID, ReasoningLevel: a.reasoning, Attachments: append([]contracts.Attachment(nil), a.attachments...)}
-	cmd.PlanMode = a.sessionID == "" && a.composerControls.planDraft
+	cmd.PlanMode = a.sessionID == "" && a.planDraft
 	cmd.Annotations = append([]contracts.Annotation(nil), a.annotations...)
 	cmd.RequestID = "primary:" + rand.Text()
 	busy := a.currentSession().Status == contracts.Working || a.currentSession().Status == contracts.AwaitingInput

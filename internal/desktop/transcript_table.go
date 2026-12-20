@@ -381,9 +381,10 @@ func drawTranscriptTableRow(cells []transcriptTableCell, widths []float32, align
 				box.Style(s.BorderWidth(0, 1, 0, 0), s.BorderColor(palette.Border))
 			}
 			align := s.Start
-			if aligns[col] == parser.AlignCenter {
+			switch aligns[col] {
+			case parser.AlignCenter:
 				align = s.Center
-			} else if aligns[col] == parser.AlignRight {
+			case parser.AlignRight:
 				align = s.End
 			}
 			box.Children(func() {

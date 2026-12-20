@@ -94,7 +94,7 @@ func secureOAuthURL(raw string) (*url.URL, error) {
 	host := parsed.Hostname()
 	ip := net.ParseIP(host)
 	local := strings.EqualFold(host, "localhost") || ip != nil && ip.IsLoopback()
-	if parsed.Scheme != "https" && !(parsed.Scheme == "http" && local) {
+	if parsed.Scheme != "https" && (parsed.Scheme != "http" || !local) {
 		return nil, errors.New("OAuth endpoint requires HTTPS (loopback HTTP is permitted)")
 	}
 	return parsed, nil

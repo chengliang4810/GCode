@@ -91,7 +91,8 @@ func parseRelayTarget(parsed *url.URL, hostID string) (Target, error) {
 	}
 	relayHost := originHost
 	port := parsed.Port()
-	if port != "" && !(parsed.Scheme == "wss" && port == "443") && !(parsed.Scheme == "ws" && port == "80") {
+	defaultPort := parsed.Scheme == "wss" && port == "443" || parsed.Scheme == "ws" && port == "80"
+	if port != "" && !defaultPort {
 		relayHost = net.JoinHostPort(name, port)
 	}
 	base := (&url.URL{Scheme: parsed.Scheme, Host: relayHost}).String()

@@ -318,9 +318,10 @@ func TestLiveModelChangesApplyAtUserInputBoundaries(t *testing.T) {
 						return
 					}
 					responseProtocol := model.Chat
-					if r.URL.Path == "/v1/responses" {
+					switch r.URL.Path {
+					case "/v1/responses":
 						responseProtocol = model.Responses
-					} else if r.URL.Path == "/v1/messages" {
+					case "/v1/messages":
 						responseProtocol = model.Messages
 					}
 					goalResponse(w, responseProtocol, "Done.", nil, true)
@@ -451,9 +452,10 @@ func TestLiveModelChangesApplyAtUserInputBoundaries(t *testing.T) {
 					t.Fatalf("accounting used the old model: %+v", state.ModelRequests)
 				}
 				wantWindow, wantCost := 1000000, float64(5)/1_000_000
-				if change == "model" || change == "provider" || change == "steer" || change == "follow-up" {
+				switch change {
+				case "model", "provider", "steer", "follow-up":
 					wantWindow, wantCost = 200000, float64(10)/1_000_000
-				} else if change == "provider-config" {
+				case "provider-config":
 					wantWindow, wantCost = 300000, float64(15)/1_000_000
 				}
 				if replies[0].Usage.ContextLimit != 1000000 || replies[boundary].Usage.ContextLimit != wantWindow || replies[boundary].Usage.Cost != wantCost {

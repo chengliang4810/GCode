@@ -276,9 +276,10 @@ func TestSessionInfoBelowPageOverlays(t *testing.T) {
 						c.Root().Style(s.Background(a.palette.Background))
 						ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
 						ui.Show(show.Get, func() {
-							if kind == "table" {
+							switch kind {
+							case "table":
 								a.transcriptTablePreview(table, &state, []float32{120, 120})
-							} else if kind == "tooltip" {
+							case "tooltip":
 								// TODO(mygo 1.0): .Left(float32(width) - sessionCardWidth - 12) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								anchor := ui.ButtonBase().Style(s.Position(s.Absolute), s.Left(float32(width)-sessionCardWidth-12), s.Top(10), s.Width(sessionCardWidth), s.Height(30)).Label("tooltip anchor")
 								// TODO(mygo 1.0): ui.TooltipBase takes the tip's text in 1.0, which also names the anchor for assistive technology: ui.TooltipBase(anchor, text, fn)
@@ -289,7 +290,7 @@ func TestSessionInfoBelowPageOverlays(t *testing.T) {
 									// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
 									tip.Style(s.Width(sessionCardWidth), s.Height(140), s.Background(s.RGB(230, 40, 80)))
 								})
-							} else {
+							default:
 								ui.Overlay(func() {
 									// TODO(mygo 1.0): .Left(float32(width) - sessionCardWidth - 12) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 									ui.Box().Style(s.Position(s.Absolute), s.Left(float32(width)-sessionCardWidth-12), s.Top(50), s.Width(sessionCardWidth), s.Height(140), s.Background(s.RGB(230, 40, 80)))

@@ -65,9 +65,10 @@ func tableInlineText(inlines []parser.Inline, start, end int) (string, string) {
 			plain.WriteString(in.Text)
 		case parser.Strong, parser.Emphasis, parser.Strikethrough:
 			mark := "**"
-			if in.Kind == parser.Emphasis {
+			switch in.Kind {
+			case parser.Emphasis:
 				mark = "*"
-			} else if in.Kind == parser.Strikethrough {
+			case parser.Strikethrough:
 				mark = "~~"
 			}
 			md.WriteString(mark + child + mark)

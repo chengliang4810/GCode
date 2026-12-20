@@ -234,7 +234,7 @@ func (a *App) questionComposer(sessionID, scope string) bool {
 			}
 			scheduleAdvance := func(deadline time.Time) {
 				cancel = c.After(max(0, deadline.Sub(c.Now())), func() {
-					if a.questionForms[scope] == state && state.Page == pageIndex && state.AdvanceAt == deadline {
+					if a.questionForms[scope] == state && state.Page == pageIndex && state.AdvanceAt.Equal(deadline) {
 						a.advanceQuestion(q, state, sessionID)
 					}
 				})

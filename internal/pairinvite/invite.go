@@ -15,6 +15,8 @@ import (
 	"gcode/internal/remote"
 )
 
+var ErrDisabled = errors.New("remote access disabled")
+
 type Invitation struct {
 	Address   string
 	Name      string

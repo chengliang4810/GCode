@@ -43,7 +43,7 @@ func TestModelSettingsAutomaticSaveRetainsNewerKeyAndFailedDraft(t *testing.T) {
 		t.Fatal("a second save started before the first completed")
 	default:
 	}
-	err := first.Operation.Apply(context.Background(), core)
+	err := first.Apply(context.Background(), core)
 	if err != nil {
 		t.Fatal(err)
 	}

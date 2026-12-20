@@ -140,8 +140,8 @@ func TestPatchEntryOpsMatchThePostEventProjection(t *testing.T) {
 					messages[len(messages)-1].Streaming = !messages[len(messages)-1].Streaming
 				}
 			}
-			switch {
-			case kind == "automation.due":
+			switch kind {
+			case "automation.due":
 				change = func() {
 					index := core.state.SessionIndex(first)
 					core.state.Sessions[index].Status = contracts.Working
@@ -151,7 +151,7 @@ func TestPatchEntryOpsMatchThePostEventProjection(t *testing.T) {
 						Blocks: []contracts.Block{{ID: "block-from-the-event", Kind: "text", Text: "Reply with Done"}},
 					})
 				}
-			case kind == "session.created" || kind == "goal.changed":
+			case "session.created", "goal.changed":
 				eventSession = "created-by-the-event"
 				change = func() {
 					now := time.Now()

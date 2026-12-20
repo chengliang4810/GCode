@@ -66,7 +66,7 @@ func (s *sessionEncodingStore) session(id string) *sessionEncoding {
 	}
 	if len(s.sessions) >= CacheCapacity {
 		var oldest string
-		var stamp uint64 = ^uint64(0)
+		stamp := ^uint64(0)
 		for id, entry := range s.sessions {
 			if entry.used < stamp {
 				oldest, stamp = id, entry.used

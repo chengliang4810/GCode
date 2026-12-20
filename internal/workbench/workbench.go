@@ -385,7 +385,7 @@ func (s *State) commandWithResult(command contracts.Operation, finished func(err
 		return
 	}
 	if s.backend == nil {
-		err := errors.New("The workspace is not connected.")
+		err := errors.New(s.t("The workspace is not connected."))
 		if finished == nil || !finished(err) {
 			s.Error = err.Error()
 		}

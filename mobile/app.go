@@ -192,7 +192,7 @@ func (a *app) syncRoute() {
 	}
 	if panel := &a.chatPanel; a.chatPanelOpen.Peek() {
 		active := a.screen == screenTranscript && panel.sessionID == a.openSession
-		if panel.owner != a.link || !(active || a.isDraftComposer()) {
+		if panel.owner != a.link || (!active && !a.isDraftComposer()) {
 			a.chatPanelOpen.Set(false)
 		}
 	}

@@ -183,14 +183,15 @@ func TestRestartAndModelSwitchPreserveScopedContinuation(t *testing.T) {
 				requests <- string(body)
 				first := calls.Add(1) == 1
 				w.Header().Set("Content-Type", "text/event-stream")
-				if protocol == model.Chat {
+				switch protocol {
+				case model.Chat:
 					delta := map[string]any{"content": "done"}
 					if first {
 						delta["reasoning_content"] = "private-replay"
 					}
 					sendSSE(w, map[string]any{"choices": []any{map[string]any{"delta": delta, "finish_reason": "stop"}}})
 					fmt.Fprint(w, "data: [DONE]\n\n")
-				} else if protocol == model.Responses {
+				case model.Responses:
 					output := []any{}
 					if first {
 						output = append(output, map[string]any{
@@ -205,7 +206,7 @@ func TestRestartAndModelSwitchPreserveScopedContinuation(t *testing.T) {
 						"type":     "response.completed",
 						"response": map[string]any{"status": "completed", "output": output},
 					})
-				} else {
+				default:
 					if first {
 						sendSSE(w, map[string]any{
 							"type": "content_block_start", "index": 0,

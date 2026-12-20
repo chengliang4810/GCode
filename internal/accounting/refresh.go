@@ -39,10 +39,7 @@ func Refresh(state *contracts.Snapshot, dirty []string) {
 			own, turns := Measure(id, messages, requestsBySession[id], runsBySession[id])
 			state.Metrics[id] = contracts.ConversationMetrics{Own: own, OwnTurns: turns}
 		}
-		for {
-			if affected[session.ID] {
-				break
-			}
+		for !affected[session.ID] {
 			affected[session.ID] = true
 			if session.SubagentType == "" {
 				break

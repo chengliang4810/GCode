@@ -45,7 +45,7 @@ func TestComposerLongDraftPaintClipped(t *testing.T) {
 					// Keep the same capped geometry and controls, with no visible
 					// glyphs. Every pixel outside the editor must remain identical.
 					a.draft = strings.Repeat(" \n", 100)
-					a.syncPrompt(&a.composerControls.prompt, a.draft)
+					a.syncPrompt(&a.prompt, a.draft)
 					for range 4 {
 						tt.Frame()
 					}

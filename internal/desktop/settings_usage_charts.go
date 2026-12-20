@@ -301,7 +301,7 @@ func (a *App) appUsageModels(models []appusage.Model) {
 			ui.Column().Key("usage-model-donut").Style(s.Width(190), s.Height(190), s.AlignSelf(s.Center), s.Align(s.Center), s.Justify(s.Center)).
 				Label(fmt.Sprintf("%s: %d %s", tr("Model usage"), total, tr("Tokens"))).
 				Draw(func(p *ui.Painter, bounds ui.Rect) {
-					var start float64 = -math.Pi / 2
+					start := -math.Pi / 2
 					for i, model := range chartModels {
 						angle := 2 * math.Pi * float64(model.Tokens) / float64(total)
 						gap := float64(0)

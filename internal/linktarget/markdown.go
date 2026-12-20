@@ -67,9 +67,10 @@ func normalizeLine(out *strings.Builder, line string, inlineLength *int) {
 				end++
 			}
 			run := end - i
-			if *inlineLength == 0 {
+			switch *inlineLength {
+			case 0:
 				*inlineLength = run
-			} else if *inlineLength == run {
+			case run:
 				*inlineLength = 0
 			}
 			out.WriteString(line[i:end])

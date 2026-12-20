@@ -224,8 +224,7 @@ func TestHTTPRedirectCannotForwardInjectedBearer(t *testing.T) {
 
 func TestOAuthExplicitPublicClientRegistrationIsBoundToIssuer(t *testing.T) {
 	var registered atomic.Int64
-	var server *httptest.Server
-	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/register" || r.Method != http.MethodPost {
 			t.Error("unexpected registration request")
 		}

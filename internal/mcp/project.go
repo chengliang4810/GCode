@@ -46,7 +46,7 @@ func (s Settings) credentialScope() string {
 
 func (s Settings) Project(root, cwd string) (Settings, error) {
 	if !filepath.IsAbs(cwd) || !s.Trusts(cwd) {
-		return Settings{}, errors.New("Project MCP configuration is disabled for this untrusted directory.")
+		return Settings{}, errors.New("project MCP configuration disabled for untrusted directory")
 	}
 	path, err := filepath.EvalSymlinks(cwd)
 	if err != nil {

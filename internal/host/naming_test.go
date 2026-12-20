@@ -34,9 +34,10 @@ func TestNamingUsesSelectedModeAcrossProtocols(t *testing.T) {
 							t.Error("naming request exposed tools")
 						}
 						limit := "max_completion_tokens"
-						if protocol == model.Responses {
+						switch protocol {
+						case model.Responses:
 							limit = "max_output_tokens"
-						} else if protocol == model.Messages {
+						case model.Messages:
 							limit = "max_tokens"
 						}
 						wantLimit := any(float64(8192))

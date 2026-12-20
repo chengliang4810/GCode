@@ -31,7 +31,7 @@ func AppendDiagnosticLog(store *Store, category, name string, line []byte) error
 
 func validDiagnosticName(value string) bool {
 	return len(value) > 0 && len(value) <= 120 && strings.IndexFunc(value, func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_')
+		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '-' && r != '_'
 	}) == -1
 }
 

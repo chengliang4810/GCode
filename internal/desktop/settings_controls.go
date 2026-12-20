@@ -115,9 +115,10 @@ func controlTodoRow(status string) ui.Element {
 	s := design.AttachedPanels()
 	row := ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(s.RowMinHeight), mygostyle.Padding(s.RowPaddingY, s.RowPaddingX), mygostyle.Gap(8), mygostyle.Align(mygostyle.Start), mygostyle.FontSize(design.TextSize(design.TextBase)), mygostyle.TextColor(mygostyle.Palette.
 		TextMuted))
-	if status == "completed" {
+	switch status {
+	case "completed":
 		row.Style(mygostyle.TextColor(mygostyle.Palette.TextMuted.Alpha(.65)))
-	} else if status == "in_progress" {
+	case "in_progress":
 		row.Style(mygostyle.TextColor(mygostyle.Palette.Text), mygostyle.FontWeight(500))
 	}
 	return row

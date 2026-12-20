@@ -28,7 +28,7 @@ func (e *Host) fileCommandLocked(command contracts.ChangeFile) error {
 	var result workspace.ChangeResult
 	err := e.withStateUnlocked(true, func() error {
 		var err error
-		result, err = e.Files.Change(command, project, file, index >= 0)
+		result, err = e.Change(command, project, file, index >= 0)
 		return err
 	})
 	if err != nil {
@@ -59,5 +59,5 @@ func (e *Host) SearchWorkspace(ctx context.Context, request contracts.WorkspaceS
 	e.mu.Lock()
 	index := workspace.IndexFiles(&e.state, request)
 	e.mu.Unlock()
-	return e.Files.Search(ctx, index, request)
+	return e.Search(ctx, index, request)
 }

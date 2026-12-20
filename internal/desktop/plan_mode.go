@@ -32,7 +32,7 @@ func (a *composerController) planModeTrigger() {
 	modeState := ui.NewMemo(func() mode {
 		a.transcriptUpdates().Get()
 		if a.sessionID == "" {
-			return mode{enabled: a.composerControls.planDraft, locked: a.App.pendingNew}
+			return mode{enabled: a.planDraft, locked: a.App.pendingNew}
 		}
 		s := a.currentSession()
 		return mode{enabled: s.PlanMode, available: s.PlanID != "", locked: !s.CanChangePlanMode()}
@@ -50,7 +50,7 @@ func (a *composerController) planModeTrigger() {
 			Disabled(func() bool { return state.locked || r.busy.Get() }).
 			Children(func() { icon(glyph, design.Controls().IconSize) }).OnClick(func() {
 			if a.sessionID == "" {
-				a.composerControls.planDraft = !state.enabled
+				a.planDraft = !state.enabled
 				a.publishTranscriptUpdates()
 				return
 			}

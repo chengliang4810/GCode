@@ -106,10 +106,7 @@ func TestOpeningAConversationPointsTheSubscriptionAtIt(t *testing.T) {
 
 	// The scoped stream's own snapshot is authoritative for that conversation,
 	// so the phone holds its transcript once the frame lands.
-	for {
-		if len(link.transcript(sessionID)) > 0 {
-			break
-		}
+	for len(link.transcript(sessionID)) == 0 {
 		if time.Now().After(deadline) {
 			t.Fatal("the scoped subscription delivered no transcript")
 		}

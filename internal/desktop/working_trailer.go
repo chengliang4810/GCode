@@ -103,7 +103,7 @@ func (a *App) workingStateFor(sessionID string, translate func(string) string) (
 	}
 	word = a.phaseLabel(session, translate)
 	run, ok := a.latestRun(sessionID)
-	if !(ok && run.Status == runStatusRunning && run.Compacting) && !strings.HasSuffix(word, "…") {
+	if (!ok || run.Status != runStatusRunning || !run.Compacting) && !strings.HasSuffix(word, "…") {
 		word += "…"
 	}
 	if !ok || run.StartedAt.IsZero() {

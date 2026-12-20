@@ -450,9 +450,10 @@ func (a *App) configuredModelRow(config contracts.ProviderConfiguration, index i
 				continue
 			}
 			text, color := tr("Testing model…"), a.palette.Muted
-			if check.State == "ready" {
+			switch check.State {
+			case "ready":
 				text = tr("Connection successful")
-			} else if check.State == "error" {
+			case "error":
 				text, color = check.Error, a.palette.Danger
 			}
 			// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
