@@ -11,6 +11,9 @@ import (
 func TestLocalAndRemoteSectionUpdatesMatch(t *testing.T) {
 	source := contracts.Snapshot{
 		Revision:        12,
+		CustomProviders: []contracts.ProviderConfiguration{{HasAPIKey: true}},
+		Runtime:         &contracts.RuntimeInfo{DataDirectory: "data"},
+		UserResources:   contracts.UserResourceState{SkillRoots: []string{"skills"}},
 		BackgroundTasks: []contracts.BackgroundTask{{ID: "b", SessionID: "a"}},
 		Automations:     []contracts.Automation{{ID: "au"}},
 		Metrics:         map[string]contracts.ConversationMetrics{"a": {}},
@@ -35,7 +38,7 @@ func TestLocalAndRemoteSectionUpdatesMatch(t *testing.T) {
 	}
 	for _, domain := range contracts.AllDomains {
 		t.Run(string(domain), func(t *testing.T) {
-			event := contracts.Event{Kind: "state.changed", Revision: source.Revision, Sequence: 23, Update: contracts.SelectSections(source, []contracts.Domain{domain}, []string{"a"})}
+			event := contracts.Event{Kind: contracts.EventCommandApplied, Revision: source.Revision, Sequence: 23, Update: contracts.SelectSections(source, []contracts.Domain{domain}, []string{"a"})}
 			var encoder Encoder
 			frame, err := encoder.Encode(event)
 			if err != nil {

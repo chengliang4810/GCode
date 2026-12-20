@@ -159,3 +159,49 @@ func TestScopedSnapshotSubscriptionAndUsageRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestRemoteStorageChangePreservesConnectionScope(t *testing.T) {
+	core := openTestHost(t)
+	client := openTestClient(t, core)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	events, err := client.Subscribe(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := <-events
+	if first.Snapshot == nil || first.Snapshot.Runtime == nil || !first.Snapshot.Runtime.Remote {
+		t.Fatal("missing initial remote runtime")
+	}
+	before := first.Snapshot.Runtime
+	target := t.TempDir()
+	if err := core.ChangeStorage(ctx, contracts.ChangeStorage{Path: target}); err != nil {
+		t.Fatal(err)
+	}
+	for event := range events {
+		if event.Kind == contracts.EventError {
+			t.Fatal(event.Error)
+		}
+		if event.Kind != contracts.EventStorageChanged {
+			continue
+		}
+		next, changed, err := contracts.FoldEvent(*first.Snapshot, event)
+		if err != nil || !changed || event.Snapshot != nil || event.Replaces(contracts.DomainSessions) || next.Runtime == nil || !next.Runtime.Remote || next.Runtime.PendingDirectory != target || before.PendingDirectory != "" {
+			t.Fatalf("storage update: changed=%t err=%v runtime=%+v", changed, err, next.Runtime)
+		}
+		local, err := core.Snapshot(ctx)
+		if err != nil || local.Runtime == nil || local.Runtime.Remote || local.Runtime.PendingDirectory != target {
+			t.Fatalf("local runtime=%+v err=%v", local.Runtime, err)
+		}
+		domain, err := client.State(ctx, string(contracts.DomainRuntime))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var runtime contracts.RuntimeInfo
+		if err := json.Unmarshal(domain.Value, &runtime); err != nil || runtime != *next.Runtime {
+			t.Fatalf("remote runtime=%+v err=%v", runtime, err)
+		}
+		return
+	}
+	t.Fatal("missing storage update")
+}

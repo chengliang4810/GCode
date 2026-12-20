@@ -2,7 +2,6 @@ package host
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 
 	"gcode/internal/contracts"
@@ -11,79 +10,22 @@ import (
 )
 
 func TestPatchBytesReplaceWholeSnapshotOnMetadataEvents(t *testing.T) {
-	store, err := storage.Open(storage.Options{Home: t.TempDir()})
+	core := patchSitesFixture(t)
+	state, err := core.Snapshot(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := Open(Options{Storage: store})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer core.Close()
-
-	workspace := t.TempDir()
-	if err := core.CreateProject(context.Background(), contracts.CreateProject{
-		ProjectCreate: &contracts.ProjectCreate{Path: workspace, Name: "Patch"},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	state, err := core.Snapshot(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < 12; i++ {
-		if err := core.CreateSession(context.Background(), contracts.CreateSession{
-			ProjectID: state.Projects[0].ID,
-		}); err != nil {
+	id := state.Projects[0].ID
+	event, bytes, whole := patchSiteFrame(t, core, contracts.EventProjectsChanged, func() {
+		if err := core.RenameProject(t.Context(), contracts.RenameProject{ID: id, Name: "Renamed"}); err != nil {
 			t.Fatal(err)
 		}
-	}
-	snapshot, err := core.Snapshot(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	whole, err := json.Marshal(snapshot)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(snapshot.Sessions) < 12 {
-		t.Fatalf("fixture has %d sessions, want 12", len(snapshot.Sessions))
-	}
-
-	events, err := subscribeFrames(t, core, context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	core.mu.Lock()
-	core.publishLocked(contracts.Event{Kind: "state.changed"})
-	core.mu.Unlock()
-	var patchBytes, snapshotBytes int
-	select {
-	case raw := <-events.stream:
-		event := events.encode(t, raw)
-		if event.Snapshot != nil {
-			encoded, _ := json.Marshal(*event.Snapshot)
-			snapshotBytes = len(encoded)
-		}
-		if event.Patch != nil {
-			encoded, err := json.Marshal(*event.Patch)
-			if err != nil {
-				t.Fatal(err)
-			}
-			patchBytes = len(encoded)
-		}
-	default:
-		t.Fatal("the metadata event was not published")
-	}
-	if patchBytes == 0 && snapshotBytes == 0 {
-		t.Fatal("the event carried neither a patch nor a snapshot")
-	}
-	t.Logf("12 sessions: whole snapshot %d B, metadata patch %d B", len(whole), patchBytes+snapshotBytes)
-	if patchBytes == 0 {
-		t.Skipf("kind \"state.changed\" is a registered whole-snapshot kind; it still sends a %d B snapshot", snapshotBytes)
-	}
-	if patchBytes >= len(whole) {
-		t.Fatalf("the patch (%d B) is not smaller than the whole snapshot (%d B)", patchBytes, len(whole))
+	})
+	expectDomains(t, event, []contracts.Domain{contracts.DomainProjects})
+	checkPatchSiteBudget(t, string(event.Kind), bytes, whole)
+	rebuilt, changed, err := contracts.FoldEvent(state, event.Native())
+	if err != nil || !changed || event.ResourceID != id || rebuilt.Projects[0].Name != "Renamed" || len(rebuilt.Sessions) != 12 {
+		t.Fatalf("rename patch: id=%s changed=%t err=%v project=%q sessions=%d", event.ResourceID, changed, err, rebuilt.Projects[0].Name, len(rebuilt.Sessions))
 	}
 }
 

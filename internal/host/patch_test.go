@@ -21,13 +21,6 @@ var patchEmptyDomains = map[contracts.EventKind]string{
 	contracts.EventTerminalChanged:      "终端输入与清屏只写 PTY，快照区段未变",
 }
 
-var patchSnapshotOnly = map[contracts.EventKind]string{
-	contracts.EventStateChanged:         "provider changes, project files and reloaded session bodies span several snapshot sections",
-	contracts.EventUserResourcesChanged: "userResources has no patch domain",
-	contracts.EventStorageChanged:       "Runtime has no patch domain",
-	contracts.EventProvidersChanged:     "customProviders (model checks and fetch progress) has no patch domain",
-}
-
 type patchFrameSize struct {
 	kind  string
 	bytes int
@@ -75,16 +68,7 @@ func TestPatchTurnStaysWithinByteGates(t *testing.T) {
 				total += encoded
 				frames = append(frames, patchFrameSize{string(event.Kind), encoded})
 			case event.Snapshot != nil:
-				reason, known := patchSnapshotOnly[event.Kind]
-				if !known {
-					t.Fatalf("kind %q still published a whole snapshot; register its domains in patch.go", event.Kind)
-				}
-				encoded, err := json.Marshal(event.Snapshot)
-				if err != nil {
-					t.Fatal(err)
-				}
-				total += len(encoded)
-				frames = append(frames, patchFrameSize{string(event.Kind) + " (snapshot: " + reason + ")", len(encoded)})
+				t.Fatalf("%s published a whole snapshot", event.Kind)
 			}
 			if event.Kind == "run.finished" {
 				done = true

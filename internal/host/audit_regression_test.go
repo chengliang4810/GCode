@@ -51,7 +51,7 @@ func TestPublishedSnapshotsRetainIndependentSubscriberOwnership(t *testing.T) {
 	b := observeState(t, core, "session")
 	<-a
 	<-b
-	core.publishLocked(contracts.Event{Kind: "state.changed"})
+	core.publishLocked(contracts.Event{Kind: contracts.EventSnapshot})
 	first, second := <-a, <-b
 	first.Snapshot.Sessions[0].Title = "changed"
 	first.Snapshot.Messages["session"][0].Blocks[0].Text = "changed"

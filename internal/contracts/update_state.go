@@ -86,6 +86,12 @@ func copySections(to, from *Snapshot, domains []Domain) {
 			to.ModelCatalog = from.ModelCatalog
 		case DomainDevices:
 			to.Devices = from.Devices
+		case DomainCustomProviders:
+			to.CustomProviders = from.CustomProviders
+		case DomainUserResources:
+			to.UserResources = from.UserResources
+		case DomainRuntime:
+			to.Runtime = from.Runtime
 		}
 	}
 }

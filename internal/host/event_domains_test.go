@@ -43,8 +43,8 @@ func TestEventDomainCoverage(t *testing.T) {
 			return false
 		}
 		domains, registered := eventDomains[kind]
-		if registered == (patchSnapshotOnly[kind] != "") {
-			t.Errorf("%s must declare either a set of domains or a full snapshot", kind)
+		if !registered {
+			t.Errorf("event %q has no domain declaration", kind)
 		}
 		if registered && ((len(domains) == 0) != (patchEmptyDomains[kind] != "")) {
 			t.Errorf("unexpected empty domain classification for %q", kind)

@@ -439,7 +439,7 @@ func TestSnapshotEventRestoresExplicitlyOmittedImmutableCollections(t *testing.T
 			next := a.state
 			next.Revision++
 			next.Files = nil
-			event := contracts.Event{Kind: "state.changed", Snapshot: &next, FilesUnchanged: true}
+			event := contracts.Event{Kind: contracts.EventSnapshot, Snapshot: &next, FilesUnchanged: true}
 			if remote {
 				data, err := json.Marshal(event)
 				if err != nil {
@@ -459,7 +459,7 @@ func TestSnapshotEventRestoresExplicitlyOmittedImmutableCollections(t *testing.T
 			next = a.state
 			next.Revision++
 			next.Files = nil
-			a.applyEvent(contracts.Event{Kind: "state.changed", Snapshot: &next})
+			a.applyEvent(contracts.Event{Kind: contracts.EventSnapshot, Snapshot: &next})
 			if len(a.state.Files) != 0 {
 				t.Fatal("explicit empty replacement was ignored")
 			}

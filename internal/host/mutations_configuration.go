@@ -40,7 +40,7 @@ func (e *Host) UpdateSettings(ctx context.Context, command contracts.UpdateSetti
 			}
 		}
 		if fileSubagentsMayChange && !reflect.DeepEqual(fileSubagentsBefore, e.fileSubagentProjectionLocked()) {
-			return tx.commit(contracts.Event{Kind: contracts.EventUserResourcesChanged})
+			return tx.commit(contracts.Event{Kind: contracts.EventSubagentSettingsChanged})
 		}
 		return tx.commit(contracts.Event{Kind: contracts.EventSettingsChanged})
 	})
@@ -89,7 +89,7 @@ func (tx *mutation) saveProviders(id string, next []model.Provider) error {
 		e.probes.Invalidate(id)
 		e.providerSettingsChangedLocked()
 	}
-	return tx.commit(contracts.Event{Kind: contracts.EventStateChanged})
+	return tx.commit(contracts.Event{Kind: contracts.EventProviderConfigurationChanged})
 }
 
 func (e *Host) ReorderProvider(ctx context.Context, command contracts.ReorderProvider) error {
@@ -104,7 +104,7 @@ func (e *Host) ReorderProvider(ctx context.Context, command contracts.ReorderPro
 		}
 		e.providers = next
 		tx.afterCommit = e.providerSettingsChangedLocked
-		return tx.commit(contracts.Event{Kind: contracts.EventStateChanged})
+		return tx.commit(contracts.Event{Kind: contracts.EventProviderConfigurationChanged})
 	})
 }
 

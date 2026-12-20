@@ -102,6 +102,10 @@ func (s Server) writeEvents(w http.ResponseWriter, r *http.Request, streamID str
 				remoteSnapshot(&snapshot)
 				s.terminalProjection(r, &snapshot)
 				event.Snapshot = &snapshot
+			} else if update, ok := event.Update.(*contracts.Sections); ok && update.State.Runtime != nil {
+				remote := *update
+				remoteSnapshot(&remote.State)
+				event.Update = &remote
 			}
 			frame, err := encoder.Encode(event)
 			if err != nil {

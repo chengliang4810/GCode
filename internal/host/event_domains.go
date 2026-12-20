@@ -31,8 +31,15 @@ var eventDomains = map[contracts.EventKind][]contracts.Domain{
 		contracts.DomainSessions, contracts.DomainRuns, contracts.DomainQueue, contracts.DomainMessages,
 	},
 
-	contracts.EventProjectModelsChanged: {contracts.DomainProjects},
-	contracts.EventCatalogChanged:       {contracts.DomainModelCatalog},
+	contracts.EventProjectsChanged:              {contracts.DomainProjects},
+	contracts.EventProviderConfigurationChanged: {contracts.DomainCustomProviders, contracts.DomainProviders, contracts.DomainModels, contracts.DomainModelCatalog, contracts.DomainSettings, contracts.DomainProjects, contracts.DomainUserResources},
+	contracts.EventSessionStorageRestored:       {contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns, contracts.DomainContextUsage, contracts.DomainQueue, contracts.DomainChanges, contracts.DomainTerminals},
+	contracts.EventSubagentSettingsChanged:      {contracts.DomainSettings, contracts.DomainUserResources},
+	contracts.EventUserResourcesChanged:         {contracts.DomainUserResources},
+	contracts.EventStorageChanged:               {contracts.DomainRuntime},
+	contracts.EventProvidersChanged:             {contracts.DomainCustomProviders, contracts.DomainModelCatalog},
+	contracts.EventProjectModelsChanged:         {contracts.DomainProjects},
+	contracts.EventCatalogChanged:               {contracts.DomainModelCatalog},
 
 	contracts.EventSessionUpdated: sessionState,
 

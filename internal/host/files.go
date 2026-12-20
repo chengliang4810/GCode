@@ -10,7 +10,7 @@ import (
 	"gcode/internal/contracts"
 )
 
-func (e *Host) fileCommandLocked(command contracts.ChangeFile) error {
+func (e *Host) fileCommandLocked(command contracts.ChangeFile) (string, error) {
 	index := slices.IndexFunc(e.state.Files, func(file contracts.File) bool { return file.ID == command.ID })
 	projectID := command.ProjectID
 	if index >= 0 {
@@ -18,7 +18,7 @@ func (e *Host) fileCommandLocked(command contracts.ChangeFile) error {
 	}
 	projectIndex := slices.IndexFunc(e.state.Projects, func(project contracts.Project) bool { return project.ID == projectID })
 	if projectIndex < 0 {
-		return errors.New("project not found")
+		return "", errors.New("project not found")
 	}
 	project := e.state.Projects[projectIndex]
 	var file contracts.File
@@ -32,7 +32,7 @@ func (e *Host) fileCommandLocked(command contracts.ChangeFile) error {
 		return err
 	})
 	if err != nil {
-		return err
+		return "", err
 	}
 	if result.Updated || result.Removed {
 		e.state.Files = slices.Clone(e.state.Files)
@@ -49,7 +49,7 @@ func (e *Host) fileCommandLocked(command contracts.ChangeFile) error {
 	if result.Refresh {
 		e.startProjectFilesLocked(project)
 	}
-	return nil
+	return project.ID, nil
 }
 
 func (e *Host) SearchWorkspace(ctx context.Context, request contracts.WorkspaceSearchRequest) (contracts.WorkspaceSearchResult, error) {

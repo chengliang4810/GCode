@@ -273,6 +273,7 @@ func TestPatchEntryOpsFallBackToWholeSections(t *testing.T) {
 
 func TestPatchEntryOpsFollowTheRealSessionEdits(t *testing.T) {
 	core, _, _ := patchEntryOpsFixture(t)
+	waitForProjectFiles(t, core)
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	base, err := core.Snapshot(ctx)
@@ -363,6 +364,7 @@ func TestPatchEntryOpsFollowRealSites(t *testing.T) {
 	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		goalResponse(w, model.Chat, "Done: kept the change small.", nil, true)
 	}))
+	waitForProjectFiles(t, core)
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	state, err := core.Snapshot(ctx)
@@ -451,9 +453,6 @@ func TestPatchEntryOpsFollowRealSites(t *testing.T) {
 			t.Fatalf("%s never reached the subscriber (seen=%v)", kind, seen)
 		}
 	}
-	if seen["session.updated"] == 0 && seen["session.updated"] > 0 {
-		t.Fatal("unreachable")
-	}
 }
 
 func drainPatchFrames(t *testing.T, events *frameStream, view *contracts.Snapshot, seen map[string]int) []wire.Frame {
@@ -482,11 +481,14 @@ func drainPatchFrames(t *testing.T, events *frameStream, view *contracts.Snapsho
 
 func assertPatchSections(t *testing.T, step string, view, host contracts.Snapshot) {
 	t.Helper()
-	rebuilt, err := json.Marshal(patchSiteNamedSections(view))
+	// Usage details are fetched separately. Loading a transcript can also populate the context cache.
+	view.Metrics, host.Metrics = nil, nil
+	view.ContextUsage, host.ContextUsage = nil, nil
+	rebuilt, err := json.Marshal(view)
 	if err != nil {
 		t.Fatal(err)
 	}
-	expected, err := json.Marshal(patchSiteNamedSections(host))
+	expected, err := json.Marshal(host)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -517,6 +519,7 @@ func TestPatchEntryOpsSplitMessagesOnARealTurn(t *testing.T) {
 	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		goalResponse(w, model.Chat, "Done: kept the change small.", nil, true)
 	}))
+	waitForProjectFiles(t, core)
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	state, err := core.Snapshot(ctx)

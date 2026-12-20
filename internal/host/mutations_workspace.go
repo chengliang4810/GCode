@@ -40,12 +40,13 @@ func (e *Host) CreateProject(ctx context.Context, command contracts.CreateProjec
 		if name == "" {
 			name = filepath.Base(path)
 		}
-		e.state.Projects = append(e.state.Projects, contracts.Project{ModelChoices: e.projectChoicesLocked(path), ID: contracts.NewID("project"), Name: name, Path: path, DeviceID: "local", Icon: "folder", FilesState: contracts.LoadLoading})
+		project := contracts.Project{ModelChoices: e.projectChoicesLocked(path), ID: contracts.NewID("project"), Name: name, Path: path, DeviceID: "local", Icon: "folder", FilesState: contracts.LoadLoading}
+		e.state.Projects = append(e.state.Projects, project)
 		tx.afterCommit = func() {
 			e.SetProjects(e.state.Projects)
-			e.startProjectFilesLocked(e.state.Projects[len(e.state.Projects)-1])
+			e.startProjectFilesLocked(project)
 		}
-		return tx.commit(contracts.Event{Kind: contracts.EventStateChanged})
+		return tx.commit(contracts.Event{Kind: contracts.EventProjectsChanged, ResourceID: project.ID})
 	})
 }
 
@@ -59,7 +60,7 @@ func (e *Host) RenameProject(ctx context.Context, command contracts.RenameProjec
 			return errors.New("project not found")
 		}
 		e.state.Projects[i].Name = strings.TrimSpace(command.Name)
-		return tx.commit(contracts.Event{Kind: contracts.EventStateChanged})
+		return tx.commit(contracts.Event{Kind: contracts.EventProjectsChanged, ResourceID: command.ID})
 	})
 }
 
@@ -81,7 +82,7 @@ func (e *Host) DeleteProject(ctx context.Context, command contracts.DeleteProjec
 			}
 			e.projectScans.Cancel(command.ID)
 		}
-		return tx.commit(contracts.Event{Kind: contracts.EventStateChanged})
+		return tx.commit(contracts.Event{Kind: contracts.EventProjectFilesChanged, ResourceID: command.ID})
 	})
 }
 
@@ -101,7 +102,7 @@ func (e *Host) RefreshProjectFiles(ctx context.Context, command contracts.Refres
 				}
 			}
 		}
-		return tx.commit(contracts.Event{Kind: contracts.EventStateChanged})
+		return tx.commit(contracts.Event{Kind: contracts.EventProjectsChanged, ResourceID: command.ID})
 	})
 }
 
@@ -110,10 +111,11 @@ func (e *Host) ChangeFile(ctx context.Context, command contracts.ChangeFile) err
 		return err
 	}
 	return e.mutate(ctx, mutationScope{}, func(tx *mutation) error {
-		if err := e.fileCommandLocked(command); err != nil {
+		projectID, err := e.fileCommandLocked(command)
+		if err != nil {
 			return err
 		}
-		return tx.commit(contracts.Event{Kind: contracts.EventStateChanged})
+		return tx.commit(contracts.Event{Kind: contracts.EventProjectFilesChanged, ResourceID: projectID})
 	})
 }
 

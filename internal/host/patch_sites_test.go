@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -19,6 +18,9 @@ import (
 
 func patchSitesFixture(t *testing.T) *Host {
 	t.Helper()
+	home := t.TempDir()
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("HOME", home)
 	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = subagentRequest(t, r)
 		goalResponse(w, model.Chat, "Done", nil, true)
@@ -39,6 +41,7 @@ func patchSitesFixture(t *testing.T) *Host {
 	if err := core.EditAutomation(t.Context(), contracts.EditAutomation{Action: contracts.SaveAutomation, Automation: &job}); err != nil {
 		t.Fatal(err)
 	}
+	waitForProjectFiles(t, core)
 	return core
 }
 
@@ -139,6 +142,9 @@ func TestPatchSiteSequenceRebuildsTheSectionsItNames(t *testing.T) {
 	}
 	pinned := true
 	steps := []contracts.Operation{
+		contracts.RenameProject{ID: base.Projects[0].ID, Name: "Updated"},
+		contracts.RefreshResources{Action: contracts.ListResources},
+		contracts.SaveProvider{Provider: patchSiteProvider()},
 		contracts.CreateSession{ProjectID: base.Projects[0].ID},
 		contracts.UpdateSession{ID: base.Sessions[0].ID, Pinned: &pinned},
 		contracts.CreateGroup{Text: "Review"},
@@ -158,7 +164,15 @@ func TestPatchSiteSequenceRebuildsTheSectionsItNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var version uint64
+	for _, config := range grouped.CustomProviders {
+		if config.Provider.ID == "other" {
+			version = contracts.ProviderConfigurationVersion(config.Provider, config.HasAPIKey)
+		}
+	}
 	for _, command := range []contracts.Operation{
+		contracts.DeleteProvider{ID: "other", Version: version},
+		contracts.ChangeStorage{Path: t.TempDir()},
 		contracts.DeleteGroup{ID: grouped.SessionGroups[0].ID},
 		contracts.DeleteSession{ID: base.Sessions[0].ID},
 		contracts.EditAutomation{Action: contracts.DeleteAutomation, ID: base.Automations[0].ID},
@@ -179,7 +193,7 @@ func assertPatchSiteSections(t *testing.T, core *Host, ctx context.Context, even
 			event := events.encode(t, raw)
 			switch {
 			case event.Snapshot != nil:
-				*view = *event.Snapshot
+				t.Fatalf("%s published a whole snapshot", step)
 			case event.Patch != nil:
 				if _, err := wire.ApplyPatch(view, *event.Patch); err != nil {
 					t.Fatalf("%s: apply %s patch: %v", step, event.Kind, err)
@@ -198,17 +212,7 @@ func assertPatchSiteSections(t *testing.T, core *Host, ctx context.Context, even
 	if err != nil {
 		t.Fatal(err)
 	}
-	rebuilt, err := json.Marshal(patchSiteNamedSections(*view))
-	if err != nil {
-		t.Fatal(err)
-	}
-	expected, err := json.Marshal(patchSiteNamedSections(authoritative))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(rebuilt) != string(expected) {
-		t.Fatalf("%s: replayed deltas diverge from the host\nrebuilt=%s\nhost=%s", step, firstDifference(string(rebuilt), string(expected)), firstDifference(string(expected), string(rebuilt)))
-	}
+	assertPatchSections(t, step, *view, authoritative)
 }
 
 func firstDifference(left, right string) string {
@@ -225,23 +229,12 @@ func firstDifference(left, right string) string {
 	return fmt.Sprintf("byte %d: …%s…", index, left[start:end])
 }
 
-type patchSiteNamedSections contracts.Snapshot
-
-func (sections patchSiteNamedSections) MarshalJSON() ([]byte, error) {
-	return json.Marshal(struct {
-		Sessions      []contracts.Session
-		SessionGroups []contracts.SessionGroup
-		Messages      map[string][]contracts.Message
-		Runs          []contracts.Run
-		Queue         []contracts.QueuedMessage
-		Automations   []contracts.Automation
-		Settings      contracts.Settings
-		ModelCatalog  contracts.ModelCatalogState
-	}{sections.Sessions, sections.SessionGroups, sections.Messages, sections.Runs,
-		sections.Queue, sections.Automations, sections.Settings, sections.ModelCatalog})
-}
-
 var patchSiteBudget = map[string]int{
+	"projects.changed":               2 << 10,
+	"storage.changed":                2 << 10,
+	"provider.configuration.changed": 8 << 10,
+	"user.resources.changed":         4 << 10,
+
 	"automation.due":                 4 << 10,
 	"automation.definitions.changed": 2 << 10,
 	"catalog.changed":                2 << 10,
@@ -403,87 +396,31 @@ func TestPatchTerminalResizeSitePublishesTerminalsOnly(t *testing.T) {
 	checkPatchSiteBudget(t, "terminal.resized", bytes, whole)
 }
 
-func TestPatchResidualSitesStillShipTheDocumentedSnapshot(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		kind  contracts.EventKind
-		drive func(t *testing.T, core *Host)
-	}{
-		{
-			name: "user resources",
-			kind: "user.resources.changed",
-			drive: func(t *testing.T, core *Host) {
-				if err := core.RefreshResources(t.Context(), contracts.RefreshResources{Action: contracts.ListResources}); err != nil {
-					t.Fatal(err)
-				}
-			},
-		},
-		{
-			name: "command tail without a domain",
-			kind: "state.changed",
-			drive: func(t *testing.T, core *Host) {
-				if err := core.CreateProject(t.Context(), contracts.CreateProject{
-					ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir(), Name: "Second"},
-				}); err != nil {
-					t.Fatal(err)
-				}
-			},
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			core := patchSitesFixture(t)
-			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
-			defer cancel()
-			events, err := subscribeFrames(t, core, ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			events.next(t)
-			tc.drive(t, core)
-			for {
-				select {
-				case raw := <-events.stream:
-					event := events.encode(t, raw)
-					if event.Kind != tc.kind {
-						continue
-					}
-					if event.Snapshot == nil {
-						t.Fatalf("%s published a delta (%+v); a site without a patch domain must ship the whole projection", tc.kind, event.Patch)
-					}
-					if changedDomains(tc.kind) != nil {
-						t.Fatalf("%s now names domains; move it out of patchSnapshotOnly and into the site tests", tc.kind)
-					}
-					reason, registered := patchSnapshotOnly[tc.kind]
-					if !registered || strings.TrimSpace(reason) == "" {
-						t.Fatalf("%s ships a whole snapshot without a registered reason", tc.kind)
-					}
-					encoded, err := json.Marshal(*event.Snapshot)
-					if err != nil {
-						t.Fatal(err)
-					}
-					t.Logf("%s: whole snapshot %d B (reason: %s)", tc.kind, len(encoded), reason)
-					return
-				case <-ctx.Done():
-					t.Fatalf("%s never reached the subscriber: %v", tc.kind, ctx.Err())
-				}
-			}
-		})
-	}
+func patchSiteProvider() *contracts.ProviderInput {
+	return &contracts.ProviderInput{Provider: model.Provider{ID: "other", Name: "Other", Protocol: model.Chat,
+		BaseURL: "https://example.org/v1", Models: []model.Model{{ID: "small", ContextWindow: 8192, MaxOutput: 1024}}}}
 }
 
-func TestPatchResidualSiteByteCeiling(t *testing.T) {
-	core := patchSitesFixture(t)
-	snapshot, err := core.Snapshot(t.Context())
-	if err != nil {
-		t.Fatal(err)
+func TestPatchConfigurationChangesExcludeConversationBodies(t *testing.T) {
+	for _, tc := range []struct {
+		kind contracts.EventKind
+		op   contracts.Operation
+		want []contracts.Domain
+	}{
+		{contracts.EventUserResourcesChanged, contracts.RefreshResources{Action: contracts.ListResources}, []contracts.Domain{contracts.DomainUserResources}},
+		{contracts.EventProjectsChanged, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir(), Name: "Second"}}, []contracts.Domain{contracts.DomainProjects}},
+		{contracts.EventStorageChanged, contracts.ChangeStorage{Path: t.TempDir()}, []contracts.Domain{contracts.DomainRuntime}},
+		{contracts.EventProviderConfigurationChanged, contracts.SaveProvider{Provider: patchSiteProvider()}, []contracts.Domain{contracts.DomainCustomProviders, contracts.DomainModels, contracts.DomainProviders, contracts.DomainModelCatalog, contracts.DomainSettings, contracts.DomainProjects, contracts.DomainUserResources}},
+	} {
+		t.Run(string(tc.kind), func(t *testing.T) {
+			core := patchSitesFixture(t)
+			event, bytes, whole := patchSiteFrame(t, core, tc.kind, func() {
+				if err := tc.op.Apply(t.Context(), core); err != nil {
+					t.Fatal(err)
+				}
+			})
+			expectDomains(t, event, tc.want)
+			checkPatchSiteBudget(t, string(tc.kind), bytes, whole)
+		})
 	}
-	if len(snapshot.Sessions) < 12 {
-		t.Fatalf("fixture has %d sessions, want 12", len(snapshot.Sessions))
-	}
-	encoded, err := json.Marshal(snapshot)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("12 sessions: one whole projection is %d B; the whole-snapshot kinds are %v",
-		len(encoded), patchSnapshotOnly)
 }

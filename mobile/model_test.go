@@ -269,12 +269,11 @@ func TestMirrorKeepsTranscriptWhenTheFrameCarriesNoBodies(t *testing.T) {
 		Sessions: []contracts.Session{{ID: "s1", Title: "Books", ModelID: "gpt"}},
 		Messages: map[string][]contracts.Message{"s1": {reply("m1", "s1", "the library has three books")}},
 	})
-	// 一次发送走完命令尾部：宿主发布 state.changed，客户端收到整份快照。
 	frame := contracts.Snapshot{
 		Revision: 5,
 		Sessions: []contracts.Session{{ID: "s1", Title: "Books", ModelID: "gpt"}},
 	}
-	if _, err := m.apply(contracts.Event{Kind: "state.changed", Revision: 5, Snapshot: &frame, MessagesUnchanged: true}); err != nil {
+	if _, err := m.apply(contracts.Event{Kind: contracts.EventSnapshot, Revision: 5, Snapshot: &frame, MessagesUnchanged: true}); err != nil {
 		t.Fatal(err)
 	}
 	rows := transcriptRows(m.state.Messages["s1"], false)

@@ -24,6 +24,9 @@ const (
 	DomainAttachments     Domain = "attachments"
 	DomainModelCatalog    Domain = "modelCatalog"
 	DomainDevices         Domain = "devices"
+	DomainCustomProviders Domain = "customProviders"
+	DomainUserResources   Domain = "userResources"
+	DomainRuntime         Domain = "runtime"
 )
 
 var AllDomains = []Domain{
@@ -31,5 +34,5 @@ var AllDomains = []Domain{
 	DomainAutomations, DomainContextUsage, DomainBackgroundTasks,
 	DomainTerminals, DomainProjects, DomainFiles, DomainChanges, DomainCommits, DomainRepoRefs,
 	DomainModels, DomainProviders, DomainSettings, DomainMetrics, DomainAttachments,
-	DomainModelCatalog, DomainDevices,
+	DomainModelCatalog, DomainDevices, DomainCustomProviders, DomainUserResources, DomainRuntime,
 }

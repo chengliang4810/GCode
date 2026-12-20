@@ -143,10 +143,9 @@ func ApplyPatchReport(snapshot *contracts.Snapshot, patch PatchSet) (bool, Patch
 		if domain.Domain == contracts.DomainSessions {
 			sessionsDomainReplaced = true
 		}
-		if err := clearDomainField(field(&staged)); err != nil {
-			return false, report, fmt.Errorf("patch domain %s: %w", domain.Domain, err)
-		}
-		if err := json.Unmarshal(domain.Value, field(&staged)); err != nil {
+		target := field(&staged)
+		reflect.ValueOf(target).Elem().SetZero()
+		if err := json.Unmarshal(domain.Value, target); err != nil {
 			return false, report, fmt.Errorf("patch domain %s: %w", domain.Domain, err)
 		}
 	}
@@ -717,31 +716,16 @@ func storeItemDomain(snapshot *contracts.Snapshot, domain contracts.Domain, item
 	if !known {
 		return fmt.Errorf("%w: %s", ErrUnknownDomain, domain)
 	}
-	if err := clearItemDomain(field(snapshot)); err != nil {
+	value := reflect.ValueOf(field(snapshot)).Elem()
+	if value.Kind() != reflect.Slice {
 		return fmt.Errorf("%w: %s", ErrPatchOpDomain, domain)
 	}
+	value.SetZero()
 	encoded, err := json.Marshal(items)
 	if err != nil {
 		return err
 	}
 	return json.Unmarshal(encoded, field(snapshot))
-}
-
-func clearDomainField(field any) error {
-	value := reflect.ValueOf(field)
-	if value.Kind() != reflect.Pointer {
-		return errors.New("not a section")
-	}
-	switch value.Elem().Kind() {
-	case reflect.Slice, reflect.Map, reflect.Struct:
-		value.Elem().SetZero()
-		return nil
-	}
-	return errors.New("not a list, a map or an object")
-}
-
-func clearItemDomain(field any) error {
-	return clearDomainField(field)
 }
 
 func storeMapDomain(snapshot *contracts.Snapshot, domain contracts.Domain, entries map[string]json.RawMessage) error {

@@ -117,13 +117,10 @@ func (e *Host) RetrySessionStorage(ctx context.Context, command contracts.RetryS
 		return err
 	}
 	return e.mutate(ctx, mutationScope{sessionID: command.SessionID}, func(tx *mutation) error {
-		if err := e.journal.EnsureLoaded(command.SessionID); err != nil {
-			return err
-		}
 		tx.afterCommit = func() {
 			e.retryPendingSessionCleanupLocked()
 		}
-		return tx.commit(contracts.Event{Kind: contracts.EventStateChanged})
+		return tx.commit(contracts.Event{Kind: contracts.EventSessionStorageRestored, SessionID: command.SessionID})
 	})
 }
 
@@ -153,7 +150,7 @@ func (e *Host) ReorderProjectSession(ctx context.Context, command contracts.Reor
 			return err
 		}
 		tx.required = ids
-		return tx.commit(contracts.Event{Kind: contracts.EventStateChanged})
+		return tx.commit(contracts.Event{Kind: contracts.EventSessionEdited})
 	})
 }
 

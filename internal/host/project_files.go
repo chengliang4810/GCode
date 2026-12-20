@@ -31,8 +31,10 @@ func (e *Host) scanProjectLocked(project contracts.Project, delay time.Duration)
 	if scan == nil {
 		return
 	}
-	e.state.Projects[i].FilesState = contracts.LoadLoading
-	e.state.Projects[i].FilesError = ""
+	if delay == 0 {
+		e.state.Projects[i].FilesState = contracts.LoadLoading
+		e.state.Projects[i].FilesError = ""
+	}
 	before := gitworkspace.Observe(e.state.Projects[i])
 	base := e.profileLocked()
 	previous := e.state.Projects[i].ModelChoices
@@ -74,6 +76,7 @@ func (e *Host) scanProjectLocked(project contracts.Project, delay time.Duration)
 			e.state.Files = workspace.MergeFiles(e.state.Files, project, files)
 		}
 		e.state.Projects[index].FilesState = contracts.LoadReady
+		e.state.Projects[index].FilesError = ""
 		if scanErr != nil {
 			e.state.Projects[index].FilesState = contracts.LoadError
 			e.state.Projects[index].FilesError = scanErr.Error()

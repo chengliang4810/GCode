@@ -177,10 +177,14 @@ func TestFileSubagentModelSettingsNotifyExistingSubscribers(t *testing.T) {
 		t.Helper()
 		for _, events := range subscribers {
 			event := nextEvent(events)
-			if event.Kind != "user.resources.changed" || event.Snapshot == nil {
+			if event.Kind != contracts.EventSubagentSettingsChanged || event.Snapshot != nil || !event.Replaces(contracts.DomainSettings) || !event.Replaces(contracts.DomainUserResources) {
 				t.Fatalf("file-agent settings change published the wrong frame: %+v", event)
 			}
-			profile := find(*event.Snapshot)
+			snapshot, changed, err := contracts.FoldEvent(contracts.Snapshot{}, event)
+			if !changed || err != nil {
+				t.Fatalf("apply file-agent settings: changed=%t err=%v", changed, err)
+			}
+			profile := find(snapshot)
 			correctModel := profile.Model == nil && id == "" || profile.Model != nil && profile.Model.ModelID == id
 			if !correctModel || profile.ModelSource != source || profile.ModelSet != modelSet {
 				t.Fatalf("want model %q from %q, set=%t; subscriber received %+v", id, source, modelSet, profile)

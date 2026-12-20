@@ -9,6 +9,9 @@ func (e *Host) projectSectionsLocked(domains []contracts.Domain, sessionIDs []st
 	if update.Replaces(contracts.DomainSettings) {
 		update.State.Settings = update.State.Settings.ClientView()
 	}
+	if update.Replaces(contracts.DomainUserResources) {
+		update.State.UserResources.FileAgents = e.fileSubagentProjectionLocked()
+	}
 	if update.Replaces(contracts.DomainBackgroundTasks) {
 		e.projectTasksLocked(&update.State, sessionIDs)
 	}

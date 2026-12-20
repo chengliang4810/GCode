@@ -20,7 +20,7 @@ func TestBackpressureSnapshotRemembersDeliveredCollectionGeneration(t *testing.T
 		t.Fatal("recovery did not deliver current content")
 	}
 	core.state.Files[0].Content = "old"
-	core.publishLocked(contracts.Event{Kind: "state.changed"})
+	core.publishLocked(contracts.Event{Kind: contracts.EventSnapshot})
 	changed := <-ch
 	if changed.FilesUnchanged || changed.Snapshot == nil || len(changed.Snapshot.Files) != 1 || changed.Snapshot.Files[0].Content != "old" {
 		t.Fatal("a post-recovery change was omitted using a stale generation")
@@ -32,7 +32,10 @@ func TestPublishedCollectionsAreOmittedOnlyAfterOwnedDelivery(t *testing.T) {
 		Files: []contracts.File{{ID: "file", Path: "first.txt"}},
 	}}
 	ch := observeState(t, core)
-	publish := func() contracts.Event { core.publishLocked(contracts.Event{Kind: "state.changed"}); return <-ch }
+	publish := func() contracts.Event {
+		core.publishLocked(contracts.Event{Kind: contracts.EventSnapshot})
+		return <-ch
+	}
 	first := <-ch
 	if first.FilesUnchanged || len(first.Snapshot.Files) != 1 {
 		t.Fatal("first delivery was incomplete")
@@ -53,7 +56,7 @@ func TestPublishedCollectionsAreOmittedOnlyAfterOwnedDelivery(t *testing.T) {
 		t.Fatal("collection removal was mistaken for no change")
 	}
 	for range cap(ch) + 1 {
-		core.publishLocked(contracts.Event{Kind: "state.changed"})
+		core.publishLocked(contracts.Event{Kind: contracts.EventSnapshot})
 	}
 	recovery := <-ch
 	if recovery.Kind != "snapshot" || recovery.FilesUnchanged {

@@ -30,7 +30,7 @@ func TestUnscopedSnapshotFrameDeclaresMissingBodies(t *testing.T) {
 	scoped := observeState(t, core, "s_1")
 	<-unscoped
 	<-scoped
-	core.publishLocked(contracts.Event{Kind: "state.changed"})
+	core.publishLocked(contracts.Event{Kind: contracts.EventSnapshot})
 
 	plain := <-unscoped
 	if plain.Snapshot == nil {
@@ -54,7 +54,7 @@ func TestBackpressureRecoveryKeepsTheScopeRule(t *testing.T) {
 	core := &Host{background: t.Context(), state: bodyState()}
 	channel := observeState(t, core)
 	for range cap(channel) {
-		core.publishLocked(contracts.Event{Kind: "state.changed"})
+		core.publishLocked(contracts.Event{Kind: contracts.EventSnapshot})
 	}
 	recovery := <-channel
 	if recovery.Kind != "snapshot" || recovery.Snapshot == nil {
