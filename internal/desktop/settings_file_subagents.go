@@ -46,7 +46,6 @@ func (a *App) fileSubagentSettings(query string) int {
 		a.settingsInlineError("file-subagents-load-error", state.loadErr, 100)
 	}
 	for _, profile := range visible {
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		designsystem.ResourceListRow(a.palette.Border).Key("file-subagent:" + profile.ID).Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 				controlResourceNameWithTag(profile.Name, tr("Custom"))
@@ -68,18 +67,14 @@ func (a *App) globalFileSubagent(path string) *contracts.SubagentProfile {
 }
 
 func (a *App) fileSubagentModelSummary(profile contracts.SubagentProfile) {
-	// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Text(a.fileSubagentModelLabel(profile)).Key("file-subagent-model-label:"+profile.ID).Style(s.Width(s.Fill), s.TextColor(a.palette.Muted))
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if issue := a.fileSubagentModelIssue(profile); issue != "" {
-		// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Warning)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(issue).Key("file-subagent-model-issue:"+profile.ID).Style(s.Width(s.Fill), s.TextColor(a.palette.Readable(a.palette.Warning)))
 	}
 }
 
 func (a *App) fileSubagentModelButton(profile contracts.SubagentProfile) {
 	state := &a.fileSubagentsUI
-	// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
 	textButton(tr("Edit model")).Key("file-subagent-edit:" + profile.ID).Label(tr("Edit model") + " " + profile.Name).OnClick(func() {
 		state.profile, state.error = profile, ""
 		state.modelID, state.effort = "", ""
@@ -133,11 +128,8 @@ func (a *App) fileSubagentModelDialog() {
 	}
 	a.drawSettingsDialogContent("file-subagent-editor", func() string { return tr("Edit model") }, state.visible, 520, busy, errorText, func() {
 		ui.Text(state.profile.Name).Style(s.Width(s.Fill), s.FontWeight(600))
-		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(a.fileSubagentModelLabel(state.profile)).Key("file-subagent-editor-effective-model").Style(s.Width(s.Fill), s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if issue := a.fileSubagentModelIssue(state.profile); issue != "" {
-			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Warning)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(issue).Style(s.Width(s.Fill), s.TextColor(a.palette.Readable(a.palette.Warning)))
 		}
 		a.renderSettingsModelPicker(state.modelID, 0, settingsModelPicker{
@@ -161,9 +153,7 @@ func (a *App) fileSubagentModelDialog() {
 		})
 	}, func() {
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8)).Children(func() {
-			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
 			textButton(tr("Cancel")).Key("file-subagent-cancel").Disabled(busy).OnClick(func() { state.visible.Set(false) })
-			// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
 			primaryButton(tr("Save")).Key("file-subagent-save").Disabled(busy).OnClick(a.saveFileSubagentModel)
 		})
 	})

@@ -56,7 +56,6 @@ func TestModelTriggerOpenAndHoverWash(t *testing.T) {
 				a.palette = design.Palette("gcode-"+tc.appearance, tc.appearance == "dark")
 				c.SetTheme(a.palette.UI())
 				c.DisableAnimations()
-				// TODO(mygo 1.0): .Background(a.palette.Shell) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				c.Root().Style(s.Background(a.palette.Shell), s.Font("Geist"), s.FontSize(13))
 				design.ApplyReferenceTypography()
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Justify(s.End)).Children(func() { a.centralControls().modelTrigger() })
@@ -101,7 +100,6 @@ func TestModelRowsOnlyPaintBackgroundOnPointerHover(t *testing.T) {
 				a.palette = design.Palette("gcode-"+appearance, appearance == "dark")
 				c.SetTheme(a.palette.UI())
 				c.DisableAnimations()
-				// TODO(mygo 1.0): .Background(a.palette.Shell) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				c.Root().Style(s.Background(a.palette.Shell), s.Font("Geist"), s.FontSize(13))
 				// Leave space above the provider rail for the independent model card.
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(280, 20, 20, 20)).Children(func() {
@@ -154,7 +152,6 @@ func TestModelPopupRetainsTriggerTypographyAcrossOverlayRoot(t *testing.T) {
 		c := ui.Current()
 		c.SetTheme(a.palette.UI())
 		c.Root().Style(s.Font("Geist"), s.FontSize(13), s.FontWeight(400))
-		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
 		outsideWidth = c.ShapeText("Outside", s.Of(s.Font("Geist"), s.FontSize(13), s.FontWeight(400)), 0).Width
 		ui.Row().Children(func() { ui.Text("Outside").Style(s.FontSize(13)) })
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Justify(s.End)).Children(func() { a.centralControls().reasoningTrigger() })

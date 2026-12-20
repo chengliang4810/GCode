@@ -31,7 +31,6 @@ func (a *App) remoteConnectionAlert() {
 				ui.Text(tr("Remote connection lost")).Style(s.FontSize(design.TextSize(design.TextBase)))
 				ui.Text(tr("Reconnecting…")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(s.Palette.TextMuted))
 			})
-			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
 			textButton(tr("Device settings")).Style(s.NoShrink(true)).
 				OnClick(func() { a.navigate("settings/Devices") })
 		})

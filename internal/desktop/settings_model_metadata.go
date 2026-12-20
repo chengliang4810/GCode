@@ -102,7 +102,6 @@ func (a *App) modelMetadataFields() {
 
 func (a *App) modelMetadataField(label string, draw func()) {
 	ui.Column().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(tr(label)).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted))
 		draw()
 	})

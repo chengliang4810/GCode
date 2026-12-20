@@ -31,7 +31,6 @@ func TestTitlebarSettingsClearsNativeButtonsDuringSidebarMotion(t *testing.T) {
 				a.fit = fitPanels(width, a.sidebarWidth, [3]bool{a.sidebar}, a.panelOpened, false)
 				a.layoutPanels(width, [3]bool{a.sidebar}, false)
 				ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
-					// TODO(mygo 1.0): .Width(a.frameColumns.Sidebar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Box().Style(s.Width(a.frameColumns.Sidebar), s.NoShrink(true))
 					ui.Column().Style(s.Grow(1), s.Height(s.Fill)).Children(func() { a.titlebar() })
 				})

@@ -22,7 +22,6 @@ func linkTester(d Destination, cfg *Config, dark bool) *ui.Tester {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(s.Palette.Background)).Selectable().Children(func() {
 			ui.RichText(func() {
 				ui.Text("Read ")
-				// TODO(mygo 1.0): Link no longer takes a context: give the key to the element it makes with .Key
 				Link([]ui.Span{{Text: "the guide"}}, d, *cfg)
 				ui.Text(" before starting.")
 			})
@@ -285,11 +284,8 @@ func TestLinkTooltipThemeFontAndNarrowWindow(t *testing.T) {
 				tt := ui.NewTester(func() {
 					c := ui.Current()
 					c.SetTheme(theme)
-					// TODO(mygo 1.0): .FontSize(fontSize) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .Background(theme.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					c.Root().Style(s.FontSize(fontSize), s.Background(theme.Background))
 					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24)).Children(func() {
-						// TODO(mygo 1.0): Link no longer takes a context: give the key to the element it makes with .Key
 						Link([]ui.Span{{Text: "Guide"}}, d, Config{Internal: func() bool { return true }})
 					})
 				}, float32(width), 320)

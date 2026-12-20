@@ -84,7 +84,6 @@ func (a *app) showLoopbackPreview(k tokens, panel *loopbackPreviewPanel) {
 	title := a.t("Page preview")
 	phoneBottomSheet(k, panel.open, title, func() {
 		phoneBar(k, barOptions{Title: title, Trailing: func() {
-			// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
 			barEntry(k, barEntryOptions{Label: a.t("Done"), OnClick: func() { panel.open.Set(false) }})
 		}})
 		filePathHeading(k, panel.url)

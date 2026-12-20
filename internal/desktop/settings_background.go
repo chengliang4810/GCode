@@ -219,7 +219,6 @@ func (a *App) backgroundSettings() {
 			a.settingsRow("New thread background", meta, func() {
 				if row.path != "" {
 					if row.adjustable {
-						// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 						textButton(tr("Adjust")).Label(tr("Adjust background")).OnClick(func() {
 							state.DialogPath = p.Background
 							state.Draft = adjustmentFromContract(p.BackgroundAdjustment)
@@ -234,9 +233,7 @@ func (a *App) backgroundSettings() {
 					textButton(tr("Choose image")).OnClick(func() { a.chooseBackground(state) })
 				}
 			}, func() {
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if row.thumbnail != nil {
-					// TODO(mygo 1.0): .Border(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Image(row.thumbnail).Fit(ui.Cover).Style(s.Width(36), s.Height(36), s.Radius(10), s.Overflow(s.Clip), s.BorderWidth(1), s.BorderColor(a.palette.Border))
 				}
 			})

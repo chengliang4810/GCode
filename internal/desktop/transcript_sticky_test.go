@@ -20,7 +20,6 @@ func TestActivityStickyHeaderCollapsesByClickingTrailingSpace(t *testing.T) {
 	label := "Activity: " + group.Summary.Label()
 	list := newTranscriptScroll()
 	underlay := s.RGB(100, 110, 120)
-	// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 	scroll := ui.NewScrollState()
 	tt := ui.NewTester(func() {
 		c := ui.Current()

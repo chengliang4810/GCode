@@ -48,8 +48,6 @@ func transcriptTesterWithUpdates(t *testing.T, a *App, message *contracts.Messag
 		ctx = c
 		c.SetMotion(ui.MotionReduced)
 		c.SetTheme(a.palette.UI())
-		// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(a.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		c.Root().Style(style.Background(a.palette.Background), style.Font("Geist"), style.FontSize(13), style.TextColor(a.palette.Text))
 		a.md.Theme = &markdown.Theme{Font: "Geist", FontSize: 14, LineHeight: 1.75}
 		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24)).Children(func() {
@@ -199,7 +197,6 @@ func TestTranscriptContentLeftAlignment(t *testing.T) {
 				c := ui.Current()
 				c.DisableAnimations()
 				c.SetTheme(a.palette.UI())
-				// TODO(mygo 1.0): .Padding(tc.padding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(tc.padding)).Children(func() {
 					a.transcriptMessageForTest(message)
 				})
@@ -870,7 +867,6 @@ func TestTranscriptOfficialFoldHonorsReducedMotionAndParks(t *testing.T) {
 		builds++
 		a.configureMotion()
 		c.SetTheme(a.palette.UI())
-		// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		c.Root().Style(style.Background(a.palette.Background)).Draw(func(_ *ui.Painter, _ ui.Rect) { paints++ })
 		a.prepareTranscriptMarkdown()
 		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24)).Children(func() { a.transcriptMessageForTest(m) })

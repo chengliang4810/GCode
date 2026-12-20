@@ -81,12 +81,10 @@ func (s *State) projectFileScan() projectFileScan {
 }
 
 func (s *State) projectFilesStatus() {
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if s.sessionFiles.active {
 		if s.sessionFiles.loading {
 			ui.Text(tr("Loading project files…")).Style(style.Padding(8))
 		} else if s.sessionFiles.error != "" {
-			// TODO(mygo 1.0): fileScanError no longer takes a context: give the key to the element it makes with .Key
 			s.fileScanError(s.sessionFiles.error, s.RefreshFiles)
 		}
 		return
@@ -106,7 +104,6 @@ func (s *State) projectFilesStatus() {
 func (s *State) fileScanError(detail string, retry func()) {
 	message := tr("File loading incomplete") + ": " + tr(detail)
 	ui.Row().Style(style.Width(style.Fill), style.Padding(8), style.Gap(6), style.Align(style.Start)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(s.palette().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		label := ui.Text(message).Role(ui.RoleAlert).Label(message).Style(style.TextColor(s.palette().Muted), style.Grow(1), style.MinWidth(0), style.MaxLines(3), style.FontSize(design.TextSize(design.TextBase))).TruncateMiddle()
 		label.TooltipTruncated()
 		s.iconButton("refresh", "Retry", retry)

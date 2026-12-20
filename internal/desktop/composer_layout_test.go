@@ -83,7 +83,6 @@ func TestComposerExpandedHeightMatchesNativeUnicodeWrap(t *testing.T) {
 				ui.Column().Children(func() {
 					measured = c.ShapeText(draft, s.Of(s.Font(font.Family), s.FontSize(font.Size), s.FixedLineHeight(font.Size*1.625)), tc.width).Height
 					richtext.EditorBase(document, richtext.EditorOptions{Label: "Measured draft", Font: font.Family, FontSize: font.Size, LineHeight: 1.625, NoMarkdown: true}).Style(s.Width(tc.width), s.Height(260))
-					// TODO(mygo 1.0): .Width(tc.width + 34) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Column().Style(s.Width(tc.width + 34)).Children(func() {
 						a.nativeComposerSurface(composerSurfaceProps{
 							draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
@@ -127,7 +126,6 @@ func TestComposerSettledNativeGeometry(t *testing.T) {
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				c.SetTheme(a.palette.UI())
-				// TODO(mygo 1.0): .Width(tc.width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Column().Style(s.Width(tc.width)).Children(func() {
 					a.nativeComposerSurface(composerSurfaceProps{
 						draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
@@ -173,8 +171,6 @@ func TestComposerCompactHasNoVerticalOverflow(t *testing.T) {
 					theme.FontSize = size
 					c.SetTheme(theme)
 					actionSpace = max(composerActionsHeight, composerControlHeight()+8)
-					// TODO(mygo 1.0): .Background(theme.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .TextColor(theme.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					c.Root().Style(s.Background(theme.Background), s.TextColor(theme.Text))
 					ui.Column().Style(s.Width(1200)).Children(func() {
 						a.nativeComposerSurface(composerSurfaceProps{
@@ -323,7 +319,6 @@ func TestComposerNativeCapacityUsesCompactViewport(t *testing.T) {
 		text := ""
 		for {
 			next := text + "W"
-			// TODO(mygo 1.0): ui.ShapeText takes style attributes in place of a ui.Font in 1.0: s.Of(s.Font(family), s.FontSize(size), s.FontWeight(weight), s.Italic(…), s.FontFeatures(…), s.LineHeight(…))
 			w := ui.ShapeText(next, s.Of(s.Font(font.Family), s.FontSize(font.Size)), 0).Width
 			if w > limit {
 				return text

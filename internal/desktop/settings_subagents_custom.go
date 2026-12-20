@@ -83,7 +83,6 @@ func (a *App) customSubagentRow(profile contracts.SubagentProfile) {
 	designsystem.ResourceListRow(a.palette.Border).Key("subagent-row-" + profile.ID).
 		Label(tr("Custom subagent") + " " + profile.ID).Disabled(busy).
 		OnClick(func() { a.editSubagent(&profile) }).Children(func() {
-		// TODO(mygo 1.0): controlResourceAvatar no longer takes a context: give the key to the element it makes with .Key
 		controlResourceAvatar("bot")
 		designsystem.RowButton().Key("subagent-edit-"+profile.ID).Style(s.Grow(1), s.MinWidth(0)).
 			Label(tr("Edit subagent") + " " + profile.Name).OnClick(func() { a.editSubagent(&profile) }).Children(func() {
@@ -98,7 +97,6 @@ func (a *App) customSubagentRow(profile contracts.SubagentProfile) {
 					}
 					controlResourceBadge(tools).Tooltip(strings.Join(profile.Tools, ", "))
 				})
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(profile.Description).Style(s.Width(s.Fill), s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted))
 			})
 		})
@@ -181,7 +179,6 @@ func (a *App) customSubagentForm() {
 				ui.Row().Key("subagent-project-instructions").Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
 					ui.Text(tr("Use project instructions")).Style(s.Grow(1))
 					useProject := !state.subagent.SkipProjectInstructions
-					// TODO(mygo 1.0): controlSwitch no longer takes a context: give the key to the element it makes with .Key
 					a.controlSwitch(&useProject, tr("Use project instructions"), false, func(value bool) {
 						state.subagent.SkipProjectInstructions = !value
 					})
@@ -291,7 +288,6 @@ func (a *App) customSubagentToolPicker() {
 			}
 		})
 	})
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	ui.Show(func() bool { return choice.Get() == "custom" }, func() {
 		ui.Row().Key("subagent-custom-tools").Style(s.Width(s.Fill), s.Wrap(true), s.Gap(10)).Children(func() {
 			for _, name := range customSubagentTools {
@@ -403,7 +399,6 @@ func (a *App) customSubagentActions() {
 			}
 			return tr("Save")
 		}
-		// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
 		designsystem.Button(tr("Save"), designsystem.ButtonPrimary).Key("save-subagent").Disabled(busy).OnClick(a.saveCustomSubagent).Children(func() {
 			ui.Text(caption).Style(s.SingleLine(true))
 		})

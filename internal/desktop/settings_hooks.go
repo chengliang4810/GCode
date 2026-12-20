@@ -75,7 +75,6 @@ func (a *App) hookSettings() {
 			}, nil)
 		}
 		if found == 0 {
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(tr("No hooks")).Style(style.TextColor(a.palette.Muted))
 		}
 	})
@@ -108,7 +107,6 @@ func (a *App) hookSettingsForm() {
 		})
 		sel.Popup(func(panel ui.Element) {
 			designsystem.SelectPopup(panel).Children(func() {
-				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for _, option := range options {
 					designsystem.SelectItem(sel.Item(option.value)).Label(tr("Hook event") + " " + option.value).Children(func() { ui.Text(option.label) })
 				}
@@ -136,7 +134,6 @@ func (a *App) hookSettingsForm() {
 				})
 				designsystem.Checkbox(&s.hook.Async, tr("Run asynchronously")).Key("hook-async")
 				designsystem.Checkbox(&s.hook.AsyncRewake, tr("Wake agent after asynchronous hook")).Key("hook-async-rewake")
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(tr("Hooks execute local commands with your user permissions.")).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted))
 			case "http":
 				resourceText("hook-url", "Hook URL", &s.hook.URL)
@@ -162,7 +159,6 @@ func (a *App) hookSettingsForm() {
 		ui.Show(func() bool {
 			return !contracts.HookTypeSupported(contracts.HookEvent(event.Get()), executionType.Get())
 		}, func() {
-			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Warning)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(tr("This event does not support the selected hook type; execution will skip it.")).Style(style.TextColor(a.palette.Readable(a.palette.Warning)))
 		})
 	}, func() {

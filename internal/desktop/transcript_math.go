@@ -182,7 +182,6 @@ func (a *App) mathView(source string) {
 func (a *App) renderMathView(source string) {
 	c := ui.Current()
 	result := a.mathFormula(source)
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if result.svg == nil {
 		view := ui.Text(source).Style(s.Font("Geist Mono")).Selectable().Label(source)
 		if result.err != nil {
@@ -193,7 +192,6 @@ func (a *App) renderMathView(source string) {
 	scale := a.mathScale()
 	ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(6, 0)).Children(func() {
-			// TODO(mygo 1.0): .Size(result.width * scale) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Image(result.svg).Style(s.Width(result.width*scale), s.Height(result.height*scale), s.NoShrink(true)).Label(source).Menu(func(menu *ui.Menu) {
 				menu.Item(tr("Copy")).OnClick(func() {
 					c.WriteClipboard(source)

@@ -179,7 +179,6 @@ func (a *app) showHostFile(k tokens, p *hostFilePanel) {
 	name := path.Base(strings.ReplaceAll(p.file, "\\", "/"))
 	phoneBottomSheet(k, p.open, name, func() {
 		phoneBar(k, barOptions{Title: name, Trailing: func() {
-			// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
 			barEntry(k, barEntryOptions{Label: a.t("Done"), OnClick: func() { p.open.Set(false) }})
 		}})
 		ui.DynamicOn(p.revision.Get, func(_ uint64) {
@@ -188,7 +187,6 @@ func (a *app) showHostFile(k tokens, p *hostFilePanel) {
 				if p.downloading {
 					label = a.t("Downloading…")
 				}
-				// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 				cardRow(k, cardRowOptions{Label: label, Disabled: p.downloading, OnClick: func() {
 					a.saveHostFile(p, name)
 				}})
@@ -196,7 +194,6 @@ func (a *app) showHostFile(k tokens, p *hostFilePanel) {
 			if p.downloadError != "" {
 				filePathHeading(k, p.downloadError)
 			}
-			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch {
 			case p.loading:
 				emptyState(k, emptyOptions{Heading: a.t("Loading file…")})

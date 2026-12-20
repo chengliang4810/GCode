@@ -84,14 +84,11 @@ func (a *app) messageEditSheet(k tokens, state *chatActionState, panel *chatActi
 	})
 	phoneBottomSheet(k, open, title, func() {
 		phoneBar(k, barOptions{Title: title, Trailing: func() {
-			// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
 			barEntry(k, barEntryOptions{
 				Label: a.t("Cancel"), Disabled: panel.busy, OnClick: func() { panel.open.Set(false) },
 			})
 		}})
 		ui.ScrollView().Key("edit-message-scroll").Style(s.Grow(1), s.Basis(0), s.Width(s.Fill)).Children(func() {
-			// TODO(mygo 1.0): .Padding(k.PagePadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Gap(k.Gap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Column().Style(s.Width(s.Fill), s.Padding(k.PagePadding), s.Gap(k.Gap)).Children(func() {
 				if panel.edit.replacesTail {
 					cardNote(k, a.t("Resending replaces the conversation from this message onward."), k.Muted)
@@ -102,9 +99,7 @@ func (a *app) messageEditSheet(k tokens, state *chatActionState, panel *chatActi
 				}
 			})
 		})
-		// TODO(mygo 1.0): .Padding(k.PagePadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(k.PagePadding)).Children(func() {
-			// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
 			actionButton(k, actionOptions{
 				Label: a.t("Replace and resend"), Primary: true,
 				OnClick: func() { a.resendEditedMessage(state, panel) },

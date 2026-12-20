@@ -22,9 +22,7 @@ func TestComposerLongDraftPaintClipped(t *testing.T) {
 					tt := ui.NewTester(func() {
 						c := ui.Current()
 						c.SetTheme(a.palette.UI())
-						// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						c.Root().Style(s.Background(a.palette.Background))
-						// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Column().Style(s.Position(s.Absolute), s.Left(30), s.Top(80), s.Width(width)).Children(func() {
 							a.nativeComposerSurface(composerSurfaceProps{
 								draft: &a.draft, input: &a.composer, surface: &a.composerSurface,

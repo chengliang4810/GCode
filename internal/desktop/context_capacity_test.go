@@ -25,7 +25,6 @@ func TestContextCapacityReferenceLayout(t *testing.T) {
 			c := ui.Current()
 			a.palette = design.Palette("gcode", dark)
 			c.SetTheme(a.palette.UI())
-			// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			c.Root().Style(s.Font("Geist"), s.FontSize(13), s.Background(a.palette.Background))
 			ui.Column().Style(s.Width(360)).Children(func() { a.footerContextCard(usage) })
 		}, 360, 100)

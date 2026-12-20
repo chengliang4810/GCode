@@ -70,13 +70,11 @@ func (a *app) showNewProject(k tokens, p *projectPicker) {
 	phoneBottomSheet(k, p.open, title, func() {
 		ui.DynamicOn(p.revision.Get, func(_ uint64) {
 			options := barOptions{Title: title, Trailing: func() {
-				// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
 				barEntry(k, barEntryOptions{Label: a.t("Cancel"), OnClick: a.closeNewProject})
 			}}
 			busy := p.cancel != nil
 			if p.listing.Path != "" {
 				options.Leading = func() {
-					// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
 					barIcon(k, "alt-arrow-left", a.t("Up"), busy, func() {
 						if p.newFolder {
 							p.newFolder, p.problem = false, ""
@@ -97,17 +95,12 @@ func (a *app) showNewProject(k tokens, p *projectPicker) {
 				filePathHeading(k, p.listing.Path)
 			}
 			a.projectPickerContent(k, p, busy)
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if p.listing.Path != "" && !p.newFolder {
-				// TODO(mygo 1.0): .Padding(k.CardMargin) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .Gap(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(k.CardMargin), s.Gap(k.GapSmall)).Children(func() {
-					// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
 					actionButton(k, actionOptions{Label: a.t("New folder"), Disabled: busy || !a.link.connected(), OnClick: func() {
 						p.newFolder, p.problem = true, ""
 						p.changed()
 					}}).Style(s.Grow(1), s.Basis(0))
-					// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
 					actionButton(k, actionOptions{Label: a.t("Add project"), Primary: true, Disabled: busy || !a.link.connected(), OnClick: a.addProjectFolder}).Style(s.Grow(1), s.Basis(0))
 				})
 			}
@@ -117,8 +110,6 @@ func (a *app) showNewProject(k tokens, p *projectPicker) {
 
 func (a *app) projectPickerContent(k tokens, p *projectPicker, busy bool) {
 	ui.ScrollView().Key(p.listing.Path).Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
-		// TODO(mygo 1.0): .Padding(k.CardMargin) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Gap(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(s.Width(s.Fill), s.Padding(k.CardMargin), s.Gap(k.GapSmall)).Children(func() {
 			if busy {
 				cardNote(k, a.t("Working"), k.Muted)
@@ -128,10 +119,8 @@ func (a *app) projectPickerContent(k tokens, p *projectPicker, busy bool) {
 			}
 			if p.newFolder {
 				card(k, func() {
-					// TODO(mygo 1.0): cardField no longer takes a context: give the key to the element it makes with .Key
 					ui.Field(a.t("Folder name"), func() { ui.TextInput(p.folder).Style(s.Width(s.Fill)) }).Style(s.Padding(k.GapMid, k.CardPadX))
 				})
-				// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
 				actionButton(k, actionOptions{
 					Label: a.t("Create folder"), Primary: true,
 					OnClick: a.createProjectFolder,
@@ -143,11 +132,9 @@ func (a *app) projectPickerContent(k tokens, p *projectPicker, busy bool) {
 					if p.problem == "" {
 						cardNote(k, a.t("No locations found"), k.Muted)
 					}
-					// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
 					actionButton(k, actionOptions{Label: a.t("Refresh"), Disabled: !a.link.connected(), OnClick: a.loadProjectPlaces})
 				}
 				for _, place := range p.places.Locations {
-					// TODO(mygo 1.0): fileRow no longer takes a context: give the key to the element it makes with .Key
 					fileRow(k, fileRowOptions{Name: place.Name, Subtitle: place.Path, Directory: true, Disabled: busy, OnClick: func() { a.browseProjectFolder(place.Path) }}).Key(place.Path)
 				}
 			} else {
@@ -155,7 +142,6 @@ func (a *app) projectPickerContent(k tokens, p *projectPicker, busy bool) {
 					cardNote(k, a.t("No folders here"), k.Muted)
 				}
 				for _, entry := range p.listing.Entries {
-					// TODO(mygo 1.0): fileRow no longer takes a context: give the key to the element it makes with .Key
 					fileRow(k, fileRowOptions{Name: entry.Name, Directory: true, Disabled: busy, OnClick: func() { a.browseProjectFolder(entry.Path) }})
 				}
 			}

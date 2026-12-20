@@ -200,7 +200,6 @@ func (a *App) workingTrailer(sessionID string, afterUser bool) {
 
 func (a *App) workingDisplayContent(sessionID string, status workingDisplay, grouped bool) {
 	if status.retry {
-		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		label := ui.Text(status.caption).Key("model-retry:"+sessionID).
 			Style(s.FontSize(design.TextSize(design.TextBase)), s.FontWeight(500), s.TextColor(a.palette.Muted), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 		if status.tooltip != "" {
@@ -214,10 +213,8 @@ func (a *App) workingDisplayContent(sessionID string, status workingDisplay, gro
 	a.activityIndicator(a.state.Settings.Appearance.ActivityIndicator, tr("Working"), a.palette.Muted, a.activityIndicatorStart(sessionID))
 	text := ui.Row().Key("activity-text:"+sessionID).Style(s.Align(s.Center), s.Gap(8), s.MinWidth(0), s.Shrink(1))
 	text.Children(func() {
-		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(status.caption).Key("activity-caption:"+sessionID).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 		if status.elapsed {
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(liveDuration(true, func() string { _, elapsed, _ := a.workingState(sessionID); return elapsed })).Key("activity-elapsed:"+sessionID).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.Margin(1, 0, 0, 0), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
 		}
 	})

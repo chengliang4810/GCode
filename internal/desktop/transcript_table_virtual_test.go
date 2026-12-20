@@ -30,7 +30,6 @@ func TestTranscriptTableVirtualRowsKeepHeightAndSelection(t *testing.T) {
 	a.palette = design.Palette("gcode", false)
 	table := largeTable(t)
 	var rows transcriptTableRowsState
-	// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 	scroll := ui.NewScrollState()
 	width := float32(180)
 	tt := ui.NewTester(func() {
@@ -116,14 +115,12 @@ func TestTranscriptTableVirtualRowsInsideListJump(t *testing.T) {
 	a.palette = design.Palette("gcode", false)
 	table := largeTable(t)
 	var rows transcriptTableRowsState
-	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 	var list *ui.ListElement[int, int]
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
 		a.prepareTranscriptMarkdown()
-		// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
 		list = ui.List([]int{0}, func(i int) int { return i }, func(_ int, _ ui.ListRow) { a.transcriptTableRows(table, []float32{180, 180}, true, &rows) })
 		list.Style(style.Width(style.Fill), style.Height(style.Fill))
 	}, 400, 300)
@@ -215,13 +212,11 @@ func TestTranscriptTableVirtualRowsFollowStreamingTail(t *testing.T) {
 	a.palette = design.Palette("gcode", false)
 	table := largeTable(t)
 	source := ui.NewSignal(table.markdownText() + "\nTail\n")
-	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
 		a.prepareTranscriptMarkdown()
-		// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
 		ui.List([]int{0}, func(i int) int { return i }, func(_ int, _ ui.ListRow) { markdown.View(source, &a.md) }).FollowEnd().Style(style.Width(style.Fill), style.Height(style.Fill))
 	}, 400, 300)
 	tt.Frame()

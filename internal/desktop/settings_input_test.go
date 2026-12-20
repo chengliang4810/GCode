@@ -93,7 +93,6 @@ func TestSettingsGlobalInstructionsRemoteHostDoesNotTouchLocalPath(t *testing.T)
 					c := ui.Current()
 					c.SetTheme(app.palette.UI())
 					app.personalizationSettings()
-					// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
 					textButton("Other")
 				}, float32(width), 800)
 				if app.agentsDraft != "host original" {
@@ -128,7 +127,6 @@ func TestSettingsGlobalInstructionsSaveOnBlurAndNavigation(t *testing.T) {
 		c := ui.Current()
 		c.SetTheme(app.palette.UI())
 		app.personalizationSettings()
-		// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
 		textButton("Other")
 	}, 900, 800)
 	if err := tt.Click("AGENTS.md"); err != nil {
@@ -202,7 +200,6 @@ func TestSettingsInputCommitOnlyOnChangedBlur(t *testing.T) {
 			tt := ui.NewTester(func() {
 				var input ui.Element
 				if multiline {
-					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 					input = designsystem.TextArea(&value).Element.Key("multiline").Style(style.Height(100))
 				} else {
 					input = designsystem.TextInput(&value).Key("field")
@@ -211,7 +208,6 @@ func TestSettingsInputCommitOnlyOnChangedBlur(t *testing.T) {
 					saved = value
 					count++
 				})
-				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
 				textButton("Other")
 			}, 600, 400)
 			if err := tt.Click("Field"); err != nil {

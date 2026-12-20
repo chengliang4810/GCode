@@ -102,12 +102,9 @@ func uploadConversationFiles(ctx context.Context, importer contracts.AttachmentI
 
 func (a *app) conversationAttachments(k tokens) {
 	view := a.composerPosition()
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(view.attachments) > 0 {
-		// TODO(mygo 1.0): .MaxHeight(2 * k.TapTarget) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.ScrollView().Key("composer-attachments").Style(s.Width(s.Fill), s.MaxHeight(2*k.TapTarget)).Children(func() {
 			for _, item := range view.attachments {
-				// TODO(mygo 1.0): .Gap(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Row().Key("composer-attachment:"+item.ID).Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(k.GapSmall)).Children(func() {
 					if attachmentIsImage(item.MIME) {
 						// A picture is shown as its small preview, which opens
@@ -120,13 +117,9 @@ func (a *app) conversationAttachments(k tokens) {
 							ui.Icon(icon("image")).Style(s.Width(k.NavIcon), s.Height(k.NavIcon), s.TextColor(k.Muted)).AccessHidden(true)
 						}
 					} else {
-						// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Icon(icon("document")).Style(s.Width(k.NavIcon), s.Height(k.NavIcon), s.TextColor(k.Muted)).AccessHidden(true)
 					}
-					// TODO(mygo 1.0): .FontSize(k.Caption) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .TextColor(k.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(item.Name).Style(s.FontSize(k.Caption), s.TextColor(k.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1))
-					// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
 					barIcon(k, "trash-bin-minimalistic", a.t("Remove attachment %s", item.Name),
 						!a.link.connected() || view.pickingAttachments, func() {
 							a.removeConversationFile(view, item)
@@ -135,10 +128,7 @@ func (a *app) conversationAttachments(k tokens) {
 			}
 		})
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if view.pickingAttachments {
-		// TODO(mygo 1.0): .FontSize(k.Caption) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(a.t("Uploading files…")).Key("attachment-uploading").Style(s.FontSize(k.Caption), s.TextColor(k.Muted))
 	}
 }

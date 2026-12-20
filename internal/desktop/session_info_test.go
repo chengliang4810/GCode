@@ -272,7 +272,6 @@ func TestSessionInfoBelowPageOverlays(t *testing.T) {
 						c := ui.Current()
 						c.SetTheme(a.palette.UI())
 						a.prepareTranscriptMarkdown()
-						// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						c.Root().Style(s.Background(a.palette.Background))
 						ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
 						ui.Show(show.Get, func() {
@@ -280,19 +279,12 @@ func TestSessionInfoBelowPageOverlays(t *testing.T) {
 							case "table":
 								a.transcriptTablePreview(table, &state, []float32{120, 120})
 							case "tooltip":
-								// TODO(mygo 1.0): .Left(float32(width) - sessionCardWidth - 12) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								anchor := ui.ButtonBase().Style(s.Position(s.Absolute), s.Left(float32(width)-sessionCardWidth-12), s.Top(10), s.Width(sessionCardWidth), s.Height(30)).Label("tooltip anchor")
-								// TODO(mygo 1.0): ui.TooltipBase takes the tip's text in 1.0, which also names the anchor for assistive technology: ui.TooltipBase(anchor, text, fn)
 								ui.TooltipBase(anchor, "tooltip content", func(tip ui.Element) {
-									// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-									// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-									// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-									// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
 									tip.Style(s.Width(sessionCardWidth), s.Height(140), s.Background(s.RGB(230, 40, 80)))
 								})
 							default:
 								ui.Overlay(func() {
-									// TODO(mygo 1.0): .Left(float32(width) - sessionCardWidth - 12) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 									ui.Box().Style(s.Position(s.Absolute), s.Left(float32(width)-sessionCardWidth-12), s.Top(50), s.Width(sessionCardWidth), s.Height(140), s.Background(s.RGB(230, 40, 80)))
 								})
 							}

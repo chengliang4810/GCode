@@ -155,7 +155,6 @@ func TestEffortFlowMovesTheLightWithThePhase(t *testing.T) {
 			c := ui.Current()
 			c.SetTheme(theme.UI())
 			c.DisableAnimations()
-			// TODO(mygo 1.0): .Background(theme.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			c.Root().Style(s.Background(theme.Background))
 			modelEffortPlate(theme, effort, effortSliderPaint{
 				fraction: 1, breath: .5, phase: phase, count: 5, live: true,

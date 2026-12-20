@@ -62,14 +62,11 @@ func (a *App) drawSettingsDialogContent(key string, title func() string, visible
 func (a *App) settingsInlineError(key, message string, maxHeight float32) {
 	c := ui.Current()
 	theme := c.Theme()
-	// TODO(mygo 1.0): .Background(s.Palette.Danger.Alpha(.08).Over(theme.Surface)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(s.Palette.Danger.Alpha(.4).Over(theme.Border)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Key(key).Role(ui.RoleAlert).Label(message).Style(s.Width(s.Fill), s.Padding(8, 12), s.Radius(8), s.Background(s.Palette.
 		Danger.Alpha(.08).Over(theme.Surface)), s.BorderWidth(1), s.BorderColor(s.Palette.
 		Danger.Alpha(.4).Over(theme.Border))).Children(func() {
 		ui.ScrollView().Key(key+"-content").Style(s.Width(s.Fill), s.MaxHeight(maxHeight)).
 			Focusable().Label(tr("Error details")).Children(func() {
-			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(message).Style(s.Width(s.Fill), s.TextColor(a.palette.Readable(a.palette.Danger))).Selectable()
 		})
 	})

@@ -11,7 +11,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type sideComposerState struct {
 	composerControls
 	configPending  int
@@ -176,7 +175,6 @@ func (a *App) sideTranscript(sessionID string) {
 		defer a.sessionStorageNotice(sessionID)
 		pane := transcriptPane{cache: cache, scope: "side:" + sessionID, session: sessionID, scroll: state.scroll}
 		a.transcriptScope(pane.scope, func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			a.renderSessionDetails(sessionID, func(opacity func() float32) {
 				ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Opacity(opacity)).Children(func() {
 					ui.Text(tr("Loading conversation…")).Style(s.TextColor(a.palette.Muted))
@@ -213,11 +211,8 @@ func (a *App) subagentTranscriptFooter(session contracts.Session) {
 	}
 	ui.Row().Key("subagent-footer:"+session.ID).Style(s.Width(s.Fill), s.Padding(12, 16, 0, 16), s.Gap(6), s.Align(s.Start)).Children(func() {
 		ui.Column().Key("subagent-footer-info:"+session.ID).Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
-			// TODO(mygo 1.0): .Gap(design.Metrics().Gap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(design.Metrics().Gap), s.Align(s.Center)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(label).Key("subagent-model:"+session.ID).Style(s.MaxWidth(s.Percent(100)), s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted))
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				read := a.metricsReader(session.ID, "")
 				ui.Show(func() bool { return metricsAvailable(read()) }, func() {
 					ui.Row().Key("subagent-metrics:"+session.ID).Style(s.MinWidth(0), s.MarginStart(s.AutoMargin)).Children(func() {

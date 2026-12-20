@@ -65,7 +65,6 @@ func settingsIcon(section string) string {
 
 func (a *App) settingsNavigation() {
 	ui.Column().Style(style.Grow(1), style.Padding(8, 8), style.Gap(4)).Children(func() {
-		// TODO(mygo 1.0): controlNavButton no longer takes a context: give the key to the element it makes with .Key
 		controlNavButton(tr("Back to conversations"), false).Key("back-to-conversations").Style(style.Width(style.Fill)).Children(func() {
 			icon("alt-arrow-left", 16)
 			ui.Text(tr("Back")).Style(style.FontSize(design.TextSize(design.TextBase)))
@@ -78,7 +77,6 @@ func (a *App) settingsNavigation() {
 			a.navigate(route)
 		})
 		ui.ScrollView().Key("settings-navigation").Label(tr("Settings navigation")).Style(style.Grow(1), style.Gap(3)).Children(func() {
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, name := range a.sections() {
 				section := name
 				if name == "Model settings" || name == "Files" {
@@ -242,7 +240,6 @@ func (a *App) settingsChoice(label string, value *string, options []settingOptio
 							})
 						}
 						if matches == 0 {
-							// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Text(tr("No matching fonts")).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted), style.Padding(6, 8))
 						}
 					})
@@ -306,7 +303,6 @@ func (a *App) settingsActivityIndicator() {
 		designsystem.SelectPopup(panel).Style(style.MinWidth(200)).Children(func() {
 			ui.ScrollView().Key("loading-indicator-options").Style(style.MaxHeight(280)).Children(func() {
 				ui.Column().Style(style.Gap(2)).Children(func() {
-					// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					for _, option := range activityIndicatorOptions() {
 						text := a.settingOptionText(label, option.value, option.label)
 						item := designsystem.SelectItem(sel.Item(option.value)).Label(tr("Select ") + tr(label) + " " + text)
@@ -618,7 +614,6 @@ func (a *App) appearanceSettings() {
 				border = a.palette.Accent
 				labelColor = a.palette.Accent
 			}
-			// TODO(mygo 1.0): controlPreviewButton no longer takes a context: give the key to the element it makes with .Key
 			controlPreviewButton(tr("Appearance ")+tr(choice.label)).Key("appearance-mode-"+choice.value).
 				Role(ui.RoleRadio).Checked(selected).FocusBind(a.appearanceFocusSignal(), "appearance-mode-"+choice.value).
 				Style(style.Grow(1), style.MinWidth(0)).OnClick(func() {
@@ -631,8 +626,6 @@ func (a *App) appearanceSettings() {
 					// The miniature sits inside controlPreviewButton, which rounds
 					// its own corner with TileRadius and pads nothing, so the
 					// preview shares that radius instead of a page-local 6.
-					// TODO(mygo 1.0): .Radius(design.Controls().TileRadius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .Border(border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					preview := ui.Box().Style(style.Width(style.Fill), style.Height(148), style.Radius(design.Controls().TileRadius), style.BorderWidth(1), style.BorderColor(border), style.Overflow(style.Clip))
 					light := design.ApplyAccent(design.Palette(p.LightThemeID, false), p.Accent)
 					dark := design.ApplyAccent(design.Palette(p.DarkThemeID, true), p.Accent)
@@ -650,7 +643,6 @@ func (a *App) appearanceSettings() {
 							drawAppearanceMiniature(painter, half, dark)
 						}
 					})
-					// TODO(mygo 1.0): .TextColor(labelColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Row().Style(style.AlignSelf(style.Center), style.Gap(6), style.TextColor(labelColor)).Children(func() {
 						icon(choice.icon, 16)
 						ui.Text(tr(choice.label)).Style(style.FontSize(design.TextSize(design.TextBase)))
@@ -695,7 +687,6 @@ func (a *App) appearanceSettings() {
 				for _, choice := range choices {
 					selected := func() bool { return choice.value == accent.Get() }
 					tokens := design.ApplyAccent(a.palette, choice.value)
-					// TODO(mygo 1.0): controlAccentSwatch no longer takes a context: give the key to the element it makes with .Key
 					controlAccentSwatch(tr(choice.label), tokens, selected, choice.value == "theme").
 						Key("accent-"+choice.value).Role(ui.RoleRadio).Checked(selected).
 						FocusBind(a.appearanceFocusSignal(), "accent-"+choice.value).
@@ -891,9 +882,7 @@ func (a *App) shortcutBinding(id string) *string {
 func (a *App) recordShortcut(id, label string) {
 	selection := a.shortcutRecorderSelection()
 	ui.DynamicOn(func() bool { return selection.Get() == id }, func(recording bool) {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if recording {
-			// TODO(mygo 1.0): .Background(a.palette.Raised) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Key("shortcut-recorder-"+id).Style(style.Width(178), style.MinHeight(30), style.Padding(7, 10), style.Radius(8), style.Background(a.palette.Raised)).Focusable().AutoFocus().Label(tr("Record shortcut for ") + tr(label)).OnKey(func(event ui.KeyEvent) bool {
 				if event.Repeat {
 					return false
@@ -929,7 +918,6 @@ func (a *App) recordShortcut(id, label string) {
 				a.saveSettings()
 				return true
 			}).Children(func() {
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(tr("Press a shortcut…")).Style(style.TextColor(a.palette.Muted), style.FontSize(design.TextSize(design.TextBase)))
 			})
 			textButton(tr("Cancel")).OnClick(func() { a.clearShortcutRecording() })
@@ -1024,7 +1012,6 @@ func (a *App) archivedSettings() {
 		})
 	}
 	if count == 0 {
-		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(tr("No archived sessions")).Style(style.TextColor(a.palette.Muted), style.Padding(16, 8))
 	}
 }

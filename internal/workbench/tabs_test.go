@@ -78,8 +78,6 @@ func TestTabStripSizesTitlesUsingWindowTypography(t *testing.T) {
 				c := ui.Current()
 				theme := s.palette().UI()
 				c.SetTheme(theme)
-				// TODO(mygo 1.0): .Font(theme.Font) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .FontSize(theme.FontSize) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				c.Root().Style(style.Font(theme.Font), style.FontSize(theme.FontSize))
 				design.ApplyReferenceTypography()
 				measuredWidth = c.ShapeText(title, style.Of(style.Font(theme.Font), style.FontSize(design.TextSize(design.TextBase)),
@@ -547,10 +545,8 @@ func TestTabStripFadeSettlesWithoutExtraHostFrames(t *testing.T) {
 				c.Root().Style(style.Background(base))
 				parent := ui.Box().Style(style.Height(38))
 				if tc.parent {
-					// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 					parent.Style(style.Width(width.Get))
 				} else {
-					// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
 					parent.Style(style.Width(style.Fill))
 				}
 				parent.Children(func() { s.TabStrip(nil) })

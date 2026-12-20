@@ -266,7 +266,6 @@ func TestModelSettingsRevealSavedKey(t *testing.T) {
 					c := ui.Current()
 					c.SetTheme(app.palette.UI())
 					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16)).Children(func() { app.customProviderSettings() })
-					// TODO(mygo 1.0): c.Resolve(h) is gone: keep the ui.Element itself (.Ref(&el))
 				}, float32(width), 800)
 				if err := tt.Click("Show API key"); err != nil {
 					t.Fatal(err)

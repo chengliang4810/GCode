@@ -161,11 +161,8 @@ func (a *app) transcriptHistoryState(k tokens, history historyView) {
 	case history.loading, history.unavailable:
 		label = "Loading conversation…"
 	}
-	// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Text(a.t(label)).Style(s.FontSize(k.Body), s.TextColor(k.Muted))
 	if history.canRetry {
-		// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
 		actionButton(k, actionOptions{Label: a.t("Retry loading conversation")}).OnClick(func() {
 			watch := a.link.prepareWatch(a.openSession, 0)
 			go func() { _ = watch() }()

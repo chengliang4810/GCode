@@ -20,11 +20,9 @@ func icon(name string, size float32) {
 	if svg != nil {
 		glyph := ui.Icon(svg).Style(style.Width(size), style.Height(size))
 		if name == "claude-mark" {
-			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 			glyph.Style(style.TextColor(style.Hex("#D97757")))
 		}
 		if name == "muse-mark" {
-			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 			glyph.Style(style.TextColor(style.Hex("#0081FB")))
 		}
 	}
@@ -64,11 +62,9 @@ func sectionTitle(label string) {
 }
 
 func (a *App) settingsCard(body func()) {
-	// TODO(mygo 1.0): .Background(a.palette.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Style(style.Width(style.Fill), style.Radius(12), style.Background(a.palette.Card)).Children(body)
 }
 
 func line() {
-	// TODO(mygo 1.0): .Background(style.Palette.Border.Alpha(.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Box().Style(style.Height(1), style.AlignSelf(style.Stretch), style.Margin(0, 16), style.Background(style.Palette.Border.Alpha(.6)))
 }

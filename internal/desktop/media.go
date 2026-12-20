@@ -376,7 +376,6 @@ func (a *App) imageAttachment(item contracts.Attachment) {
 				textButton(tr("Preview unavailable")).Label(label).OnClick(open)
 			}
 		})
-		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(item.Name).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
 	})
 }

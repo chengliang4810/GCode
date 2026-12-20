@@ -172,34 +172,27 @@ func (a *app) closeFileTerminal(t *fileTerminal) {
 
 func (a *app) fileTerminalView(k tokens, t *fileTerminal) {
 	phoneBar(k, barOptions{Title: a.t("Terminal"), Leading: func() {
-		// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
 		barIcon(k, "alt-arrow-left", a.t("Back"), false, a.hideFileTerminal)
 	}, Trailing: func() {
-		// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
 		barIcon(k, "refresh", a.t("Reconnect"), t.stream != nil, a.openFileTerminal)
 	}})
 	filePathHeading(k, a.directoryLabel())
 	ui.ScrollView().Key("terminal-output").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
 		output := terminalEscape.ReplaceAllString(t.output, "")
-		// TODO(mygo 1.0): .Padding(k.PagePadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(strings.ToValidUTF8(strings.ReplaceAll(output, "\r", ""), "�")).Style(s.Width(s.Fill), s.Padding(k.PagePadding))
 	})
 	if t.problem != "" {
 		cardNote(k, t.problem, k.Muted)
 	}
-	// TODO(mygo 1.0): cardField no longer takes a context: give the key to the element it makes with .Key
 	cardField(k, a.t("Terminal input"), "", &t.input, "")
 	ui.Row().Children(func() {
-		// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
 		barEntry(k, barEntryOptions{Label: a.t("Send"), Disabled: t.stream == nil || t.writing, OnClick: func() {
 			if t.stream != nil && !t.writing {
 				a.writeFileTerminal(t, t.input+"\r")
 				t.input = ""
 			}
 		}})
-		// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
 		barEntry(k, barEntryOptions{Label: "Ctrl+C", Disabled: t.stream == nil || t.writing, OnClick: func() { a.writeFileTerminal(t, "\x03") }})
-		// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
 		barEntry(k, barEntryOptions{Label: a.t("Close terminal"), Disabled: t.id == "" || t.writing, OnClick: func() { a.closeFileTerminal(t) }})
 	})
 }

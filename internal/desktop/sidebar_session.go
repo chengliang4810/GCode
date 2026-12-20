@@ -270,27 +270,21 @@ func (a *App) sidebarSessionGrip(session contracts.Session, hovered *ui.Signal[b
 }
 
 func (a *App) sidebarStatusGlyph(session contracts.Session) {
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch foldedActivity(session) {
 	case sidebarActivityWorking:
-		// TODO(mygo 1.0): .TextColor(a.palette.Accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Spinner().Style(s.Width(12), s.Height(12), s.TextColor(a.palette.Accent))
 	case sidebarActivityAwaiting:
-		// TODO(mygo 1.0): .Background(a.palette.Warning) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(a.palette.Warning))
 	case sidebarActivityErrored:
-		// TODO(mygo 1.0): .TextColor(a.palette.Danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(s.TextColor(a.palette.Danger)).Children(func() { icon("close-circle", 12) })
 	default:
 		if session.Unread {
-			// TODO(mygo 1.0): .Background(a.palette.Accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(a.palette.Accent))
 		}
 	}
 }
 
 func (a *App) sidebarSessionCorner(session contracts.Session, hovered bool) {
-	// TODO(mygo 1.0): .MinWidth(design.Sidebar().ConversationTrailingWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Style(s.MinWidth(design.Sidebar().ConversationTrailingWidth), s.NoShrink(true), s.Justify(s.End), s.Align(s.Center)).Children(func() {
 		if hovered {
 			// 按钮的读屏名字用会话标题定位对话，会话编号不念给用户。
@@ -300,7 +294,6 @@ func (a *App) sidebarSessionCorner(session contracts.Session, hovered bool) {
 			}
 			inlineIconButton("archive-minimalistic", label).Tooltip(tr("Archive session")).OnClick(func() { a.archiveSidebarSession(session.ID) })
 		} else {
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(relativeAge(session.UpdatedAt, a.now(), a.state.Settings.General.Language)).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.FontFeatures("tnum"))
 		}
 	})

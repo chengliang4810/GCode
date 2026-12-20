@@ -62,7 +62,6 @@ func (a *app) conversationQueue(k tokens, status conversationStatus) {
 		return
 	}
 	state := a.chatActions()
-	// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
 	actionButton(k, actionOptions{
 		Label:   a.t("%d queued", len(rows)),
 		OnClick: func() { state.show(chatActionSheet{kind: chatQueue}) },
@@ -133,14 +132,11 @@ func (a *app) showConversationActionSheet(k tokens, state *chatActionState, pane
 	title := titles[panel.kind]
 	phoneBottomSheet(k, panel.open, title, func() {
 		phoneBar(k, barOptions{Title: title, Trailing: func() {
-			// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
 			barEntry(k, barEntryOptions{
 				Label: a.t("Done"), Disabled: panel.busy, OnClick: func() { panel.open.Set(false) },
 			})
 		}})
 		ui.ScrollView().Key(panel.kind).Style(s.Grow(1), s.Basis(0), s.Width(s.Fill)).Children(func() {
-			// TODO(mygo 1.0): .PaddingX(k.PagePadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Gap(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Column().Style(s.Width(s.Fill), s.Padding(0, k.PagePadding, 0, k.PagePadding), s.Gap(k.GapSmall)).Children(func() {
 				switch panel.kind {
 				case chatAgents:
@@ -168,7 +164,6 @@ func (a *app) queueList(k tokens, panel *chatActionSheet, queue []contracts.Queu
 		if label == "" {
 			label = a.t("Attachments")
 		}
-		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 		cardRow(k, cardRowOptions{
 			Glyph: icon("chat-round-line"), Label: label, Chevron: true,
 			OnClick: func() {
@@ -182,7 +177,6 @@ func (a *app) queueList(k tokens, panel *chatActionSheet, queue []contracts.Queu
 func (a *app) queueMessageActions(k tokens, state *chatActionState, panel *chatActionSheet, queue []contracts.QueuedMessage, index int) {
 	row := queue[index]
 	unavailable := panel.busy || !a.link.connected() || a.isChildConversation()
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if panel.kind == chatQueueEdit {
 		ui.TextArea(panel.text).Key("queue-edit-text").Style(s.Width(s.Fill)).Label(a.t("Message")).Disabled(unavailable)
 		if len(row.Attachments) != 0 {
@@ -208,7 +202,6 @@ func (a *app) queueMessageActions(k tokens, state *chatActionState, panel *chatA
 		cardNote(k, queueAttachmentNames(row), k.Muted)
 	}
 	add := func(key, glyph, label string, disabled bool, onClick func()) {
-		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 		cardRow(k, cardRowOptions{
 			Glyph: icon(glyph), Label: a.t(label), Disabled: unavailable || disabled, OnClick: onClick,
 		}).Key(key)
@@ -278,7 +271,6 @@ func (a *app) performQueueAction(state *chatActionState, panel *chatActionSheet,
 func (a *app) conversationRecovery(k tokens) {
 	if len(a.link.childConversations(a.openSession)) != 0 {
 		state := a.chatActions()
-		// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
 		actionButton(k, actionOptions{
 			Label: a.t("Agents"), OnClick: func() { state.show(chatActionSheet{kind: chatAgents}) },
 		})
@@ -327,7 +319,6 @@ func (a *app) childConversationFooter(k tokens) bool {
 	if !a.isChildConversation() {
 		return false
 	}
-	// TODO(mygo 1.0): cardNote no longer takes a context: give the key to the element it makes with .Key
 	cardNote(k, a.t("Subagent conversations are read-only."), k.Muted)
 	return true
 }
@@ -361,7 +352,6 @@ func (l *link) childConversations(parentID string) []contracts.Session {
 func (a *app) childConversationRows(k tokens, parentID string, panel *chatActionSheet) {
 	for _, child := range a.link.childConversations(parentID) {
 		status := sessionStatusLabel(child, "")
-		// TODO(mygo 1.0): conversationRow no longer takes a context: give the key to the element it makes with .Key
 		conversationRow(k, rowOptions{
 			Title: sessionTitle(child), Status: status, StatusReading: a.t(status), Online: a.link.connected(),
 			OnClick: func() {

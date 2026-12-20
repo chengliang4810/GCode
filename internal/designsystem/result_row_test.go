@@ -17,10 +17,8 @@ func TestResultRowsFitLargeText(t *testing.T) {
 				c := ui.Current()
 				c.SetTheme(theme)
 				textSize = design.TextSize(design.TextBase)
-				// TODO(mygo 1.0): ResultRow no longer takes a context: give the key to the element it makes with .Key
 				ResultRow(variant, 0, false, theme.SurfacePressed, theme.SurfaceHover).
 					Label("Result").Children(func() {
-					// TODO(mygo 1.0): .FontSize(textSize) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text("Result").Style(s.FontSize(textSize))
 				})
 			}, 320, 120)

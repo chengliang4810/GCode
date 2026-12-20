@@ -33,7 +33,6 @@ func TestSettingsNavigationLabelsStayInRowsWhenScaled(t *testing.T) {
 					c.SetTheme(theme)
 					lineHeight = design.TextSize(design.TextBase) * 1.5
 					width = 255
-					// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Column().Style(s.Width(width), s.Height(s.Fill)).Children(func() {
 						a.settingsNavigation()
 					})

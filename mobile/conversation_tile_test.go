@@ -21,7 +21,6 @@ func TestProjectConversationTileUsesReferenceMosaicGeometry(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			k := phoneTokens(ui.LightTheme())
 			tt := ui.NewTester(func() {
-				// TODO(mygo 1.0): .Background(k.Page) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(k.Page)).Children(func() {
 					conversationRow(k, rowOptions{
 						Title: "Reference project", Project: true, Tiles: names[:tc.columns*tc.columns],

@@ -32,8 +32,6 @@ type promptShape struct {
 	width, ascent float32
 }
 
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // Document owns text, atomic references, selection and attributed undo.
 // No UI Element or Context survives a frame.
 type promptEditor struct {

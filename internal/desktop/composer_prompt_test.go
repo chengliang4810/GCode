@@ -350,13 +350,10 @@ func TestComposerPromptPickerAboveAndCoversGoalTodos(t *testing.T) {
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				c.SetTheme(a.palette.UI())
-				// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				c.Root().Style(style.Background(a.palette.Background))
 				// The clipped composer is built before the goal/todos, so the
 				// popup must escape clipping and paint over later normal content.
 				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-					// TODO(mygo 1.0): .Top(test.top) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .Width(test.width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Column().Style(style.Position(style.Absolute), style.Top(test.top), style.Left(20), style.Width(test.width), style.Height(130), style.Overflow(style.Clip)).Children(func() {
 						a.nativeComposerSurface(composerSurfaceProps{
 							draft: draft, input: input, surface: surface, controls: controller,
@@ -365,8 +362,6 @@ func TestComposerPromptPickerAboveAndCoversGoalTodos(t *testing.T) {
 							onSend: func(string) bool { return false }, onChooseAttach: func() {},
 						})
 					})
-					// TODO(mygo 1.0): .Top(max(20, test.top-220)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .Width(test.width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Column().Style(style.Position(style.Absolute), style.Top(max(20, test.top-220)), style.Left(20), style.Width(test.width)).Children(func() {
 						a.drawGoalBanner(session.ID, func() contracts.Session { return session })
 						a.todoTray(session, "overlay")
@@ -438,7 +433,6 @@ func TestComposerPromptChipSitsOnTheProseBaseline(t *testing.T) {
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(a.palette.UI())
-		// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		c.Root().Style(style.Background(a.palette.Background))
 		design.ApplyReferenceTypography()
 		ui.Column().Style(style.Width(400), style.Padding(20)).Children(func() {

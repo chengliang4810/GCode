@@ -181,7 +181,6 @@ func TestWorkingGroupCaptionShimmers(t *testing.T) {
 				tt := ui.NewTester(func() {
 					c := ui.Current()
 					c.SetTheme(a.palette.UI())
-					// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					c.Root().Style(s.Background(a.palette.Background))
 					a.configureMotion()
 					a.activityGroup(transcriptRow{ID: "group", Activity: m.Blocks}, m, m.SessionID, nil)

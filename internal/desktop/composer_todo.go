@@ -75,7 +75,6 @@ func (s *todoPanelState) observe(write todoWrite) {
 	}
 	if fresh {
 		s.expanded, s.earlier, s.later = false, false, false
-		// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 		s.scroll = ui.NewScrollState()
 	}
 	s.write = write
@@ -121,13 +120,9 @@ func (a *App) attachedComposerPanel(key, label string, inset float32, fade bool,
 	ui.Column().Key(key+":inset").Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(0, inset)).Children(func() {
 		clip := ui.Column().Key(key).Label(label).Style(style.Width(style.Fill), style.NoShrink(true), style.Overflow(style.ClipY))
 		if fade {
-			// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
 			a.attachedFade(clip, c.Now())
 		}
 		clip.Children(func() {
-			// TODO(mygo 1.0): .Radius(s.Radius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Padding(s.Overlap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Margin(-s.Overlap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Margin(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			panel := ui.Column().Key(key+":surface").Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(0, 2, s.Overlap, 2), style.Margin(0, 0, -s.Overlap, 0), style.Radius(s.Radius, s.Radius, 0, 0))
 			panel = a.attachedComposerSurface(panel)
 			panel.Children(func() { content() })
@@ -197,11 +192,8 @@ func (a *App) todoTrayView(sessionID, scope string, state *todoPanelState, live,
 			controlAttachedToggle(tr(label)).Key(key+":toggle").Value(fmt.Sprintf("%d/%d", summary.done, summary.total)).Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 				icon("checklist", s.GlyphSize)
 				ui.Text(tr("Todo")).Style(style.SingleLine(true), style.FontWeight(500))
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Textf("%d/%d", summary.done, summary.total).Key(key+":count").Style(style.SingleLine(true), style.TextColor(a.palette.Muted))
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if i := summary.current; !state.expanded && i >= 0 {
-					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(state.write.Items[i].Text).Key(key+":headline").Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.TextColor(a.palette.Muted))
 				} else {
 					ui.Spacer().Style(style.Grow(1))
@@ -218,7 +210,6 @@ func (a *App) todoTrayView(sessionID, scope string, state *todoPanelState, live,
 		if !state.expanded {
 			return
 		}
-		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 		viewport := ui.Current().Size()
 		rows := ui.Column().Key(key+":rows").Label(tr("Todo list")).Style(style.Width(style.Fill), style.Margin(2, 0, 6, 0))
 		a.attachedFade(rows, state.openedAt)
@@ -244,14 +235,12 @@ func (a *App) todoTrayView(sessionID, scope string, state *todoPanelState, live,
 					}
 					controlAttachedToggle(fmt.Sprintf(tr(action), count)).Key(key + ":fold-" + side).Style(style.Width(style.Fill)).Children(func() {
 						icon(glyph, 12)
-						// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Textf(tr(noun), count).Style(style.TextColor(a.palette.Muted))
 					}).OnClick(func() { *open = !*open; state.refresh() })
 				}
 				if start > 0 {
 					fold(true, start)
 				}
-				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for i, item := range state.write.Items {
 					if i < start && !state.earlier || i >= end && !state.later {
 						continue

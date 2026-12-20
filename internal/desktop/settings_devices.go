@@ -19,7 +19,6 @@ func (a *App) deviceSettingsContent() {
 				a.settingsCard(func() {
 					a.settingsDataRow(a.deviceDisplayName(device), devicePlatform(device.Platform), func() {
 						controlResourceBadge(tr("Current device"))
-						// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
 						textButton(tr("Rename")).OnClick(func() {
 							a.integrationUI.RenameID = device.ID
 							a.integrationUI.RenameText = device.Name

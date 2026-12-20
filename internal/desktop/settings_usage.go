@@ -94,27 +94,21 @@ func (s *appUsageState) publish() {
 
 func (a *App) appUsageReport() {
 	state := &a.appUsage
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if state.errorText != "" {
-		// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(state.errorText).Style(style.Width(style.Fill), style.TextColor(a.palette.Readable(a.palette.Danger)))
 		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End)).Children(func() {
 			secondaryButton(tr("Refresh")).Key("usage-refresh").Disabled(state.loading).OnClick(a.refreshAppUsage)
 		})
 		return
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if state.generated.IsZero() {
-		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(tr("Loading usage…")).Style(style.TextColor(a.palette.Muted))
 		return
 	}
 	// Refresh actions publish a complete report. Range and heatmap changes
 	// operate on it locally and cannot reset the lifetime summary.
 	summary := state.report.Summary
-	// TODO(mygo 1.0): .Background(a.palette.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Background(a.palette.Card), style.Radius(12)).Children(func() {
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, item := range []struct{ key, label, value string }{
 			{"usage-total", "Total Token", compactUsage(summary.Total)},
 			{"usage-peak", "Peak daily Token", compactUsage(summary.Peak)},
@@ -128,7 +122,6 @@ func (a *App) appUsageReport() {
 			}
 			ui.Column().Style(style.Grow(1), style.MinWidth(minWidth), style.Padding(12), style.Gap(6), style.Align(style.Center)).Children(func() {
 				ui.Text(item.value).Key(item.key).Style(style.FontSize(design.TextSize(design.TextXL)), style.FontWeight(500), style.FontFeatures("tnum"))
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(tr(item.label)).Style(style.TextColor(a.palette.Muted), style.FontSize(design.TextSize(design.TextSmall)))
 			})
 		}
@@ -153,9 +146,7 @@ func (a *App) appUsageReport() {
 		a.appUsageTrend(days, models)
 		a.appUsageModels(models)
 	})
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if summary.UnknownModelTokens > 0 {
-		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(tr("Requests without a recorded model are grouped as Unknown model.")).
 			Style(style.Width(style.Fill), style.FontSize(design.TextSize(design.TextSmall)), style.LineHeight(1.5), style.TextColor(a.palette.Muted))
 	}

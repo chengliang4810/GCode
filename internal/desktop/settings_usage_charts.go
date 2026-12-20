@@ -14,7 +14,6 @@ import (
 const usageChartModelLimit = 6
 
 func (a *App) usageChartCard(title string, draw func()) {
-	// TODO(mygo 1.0): .Background(a.palette.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Style(s.Width(s.Fill), s.Padding(16), s.Gap(16), s.Radius(12), s.Background(a.palette.Card)).Children(func() {
 		ui.Text(tr(title)).Style(s.FontWeight(500))
 		draw()
@@ -64,7 +63,6 @@ func (a *App) appUsageHeatmap(days []appusage.Day) {
 	if state.heatMode == nil {
 		state.heatMode = ui.NewSignal("daily")
 	}
-	// TODO(mygo 1.0): .Background(a.palette.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Style(s.Width(s.Fill), s.Padding(16), s.Gap(14), s.Radius(12), s.Background(a.palette.Card)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Align(s.Center), s.Gap(8)).Children(func() {
 			ui.Text(tr("Token activity")).Style(s.Grow(1), s.FontWeight(500))
@@ -122,7 +120,6 @@ func (a *App) appUsageHeatmap(days []appusage.Day) {
 								hint = fmt.Sprintf("%s – %s, %d %s", appusage.Date(days[week*7].Date),
 									appusage.Date(days[week*7+6].Date), value, tr("Tokens"))
 							}
-							// TODO(mygo 1.0): .Background(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Box().Key(fmt.Sprintf("usage-day-%s", appusage.Date(day.Date))).
 								Style(s.Width(s.Fill), s.Height(10), s.Radius(2), s.Background(color)).Label(hint).Tooltip(hint)
 						}
@@ -164,17 +161,14 @@ func (a *App) appUsageHeatmap(days []appusage.Day) {
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(5)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(tr("Less")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
 				for i := range 5 {
 					color := a.palette.Border.Alpha(.5)
 					if i > 0 {
 						color = a.palette.Accent.Alpha(.2 + float32(i)*.2)
 					}
-					// TODO(mygo 1.0): .Background(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Box().Style(s.Width(10), s.Height(10), s.Radius(2), s.Background(color))
 				}
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(tr("More")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
 			})
 		})
@@ -206,7 +200,6 @@ func (a *App) appUsageTrend(days []appusage.Day, models []appusage.Model) {
 	chartModels := usageChartModels(models)
 	a.usageChartCard("Daily model usage", func() {
 		if len(models) == 0 {
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(tr("No recorded usage in this period")).Key("usage-empty").Style(s.Padding(24, 0), s.TextColor(a.palette.Muted))
 			return
 		}
@@ -272,12 +265,9 @@ func (a *App) appUsageTrend(days []appusage.Day, models []appusage.Model) {
 			})
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(12)).Children(func() {
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for i, model := range chartModels {
 				ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
-					// TODO(mygo 1.0): .Background(a.usageChartColor(i)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Box().Style(s.Width(8), s.Height(8), s.Radius(2), s.Background(a.usageChartColor(i)))
-					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(a.usageChartModelName(model.ID)).Style(s.FontSize(fontSize), s.TextColor(a.palette.Muted))
 				})
 			}
@@ -288,7 +278,6 @@ func (a *App) appUsageTrend(days []appusage.Day, models []appusage.Model) {
 func (a *App) appUsageModels(models []appusage.Model) {
 	a.usageChartCard("Model usage", func() {
 		if len(models) == 0 {
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(tr("No recorded usage in this period")).Style(s.Padding(24, 0), s.TextColor(a.palette.Muted))
 			return
 		}
@@ -330,11 +319,9 @@ func (a *App) appUsageModels(models []appusage.Model) {
 					}
 				}).Children(func() {
 				ui.Text(compactUsage(total)).Style(s.FontSize(design.TextSize(design.TextXL)), s.FontWeight(500), s.FontFeatures("tnum"))
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(tr("Tokens")).Style(s.TextColor(a.palette.Muted), s.FontSize(design.TextSize(design.TextSmall)))
 			})
 			ui.Column().Key("usage-model-list").Style(s.Grow(1), s.MinWidth(180), s.Gap(12)).Children(func() {
-				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for i, model := range chartModels {
 					name := a.usageChartModelName(model.ID)
 					hint := fmt.Sprintf("%s, %d %s, %.1f%%", name, model.Tokens, tr("Tokens"), 100*float64(model.Tokens)/float64(total))
@@ -344,15 +331,12 @@ func (a *App) appUsageModels(models []appusage.Model) {
 						row.Tooltip(fmt.Sprintf("%d %s", model.Tokens, tr("Tokens")))
 					}
 					row.Children(func() {
-						// TODO(mygo 1.0): .Background(a.usageChartColor(i)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Box().Style(s.Width(9), s.Height(9), s.Radius(2), s.Background(a.usageChartColor(i)))
 						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 							title := ui.Text(name).Style(s.SingleLine(true))
 							title.TooltipTruncated()
-							// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Text(compact+" "+tr("Tokens")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.FontFeatures("tnum"))
 						})
-						// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Textf("%.1f%%", 100*float64(model.Tokens)/float64(total)).Style(s.TextColor(a.palette.Muted))
 					})
 				}

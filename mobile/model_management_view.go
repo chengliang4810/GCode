@@ -28,7 +28,6 @@ func (a *app) modelManagementBack(k tokens, section phonePanel) func() {
 		return nil
 	}
 	return func() {
-		// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
 		barIcon(k, "alt-arrow-left", a.t("Back"), false, func() {
 			if m.modelID != "" {
 				m.modelID = ""
@@ -50,7 +49,6 @@ func (a *app) modelManagementContent(k tokens) {
 		card(k, func() {
 			cardNote(k, a.t("Connect to a host to manage models."), k.Muted)
 			if client != nil {
-				// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 				cardRow(k, cardRowOptions{Label: a.t("Refresh"), OnClick: a.openModelManagement})
 			}
 		})
@@ -62,7 +60,6 @@ func (a *app) modelManagementContent(k tokens) {
 	if !m.loaded {
 		card(k, func() {
 			if m.busy {
-				// TODO(mygo 1.0): cardStatus no longer takes a context: give the key to the element it makes with .Key
 				cardStatus(k, statusIndicator{a.t("Loading models…"), statusPending})
 				return
 			}
@@ -85,7 +82,6 @@ func (a *app) modelManagementContent(k tokens) {
 }
 
 func (a *app) modelRefreshRow(k tokens, m *modelManagement) {
-	// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 	cardRow(k, cardRowOptions{Label: a.t("Refresh"), Disabled: m.busy,
 		OnClick: func() { a.runModelSettings(m, nil, nil) }})
 }
@@ -100,7 +96,6 @@ func (a *app) modelManagementProviders(k tokens, m *modelManagement) {
 				cardDivider(k)
 			}
 			p := config.Provider
-			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 			cardRow(k, cardRowOptions{
 				Glyph: icon("remote-server"), Label: p.Name, Subtitle: a.t(protocolName(p.Protocol)),
 				Status: a.modelEnabledStatus(!p.Disabled), Chevron: true,
@@ -110,7 +105,6 @@ func (a *app) modelManagementProviders(k tokens, m *modelManagement) {
 	})
 	card(k, func() {
 		if m.canManage {
-			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 			cardRow(k, cardRowOptions{Glyph: icon("plus"), Label: a.t("Add provider"), Chevron: true,
 				Disabled: m.busy, OnClick: func() { m.edit(newProviderEditor(contracts.ProviderConfiguration{})) }})
 			cardDivider(k)
@@ -122,16 +116,13 @@ func (a *app) modelManagementProviders(k tokens, m *modelManagement) {
 func (a *app) modelManagementProvider(k tokens, m *modelManagement, config contracts.ProviderConfiguration) {
 	p := config.Provider
 	card(k, func() {
-		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 		cardRow(k, cardRowOptions{Label: a.t(protocolName(p.Protocol)), Subtitle: p.BaseURL,
 			Status: a.modelEnabledStatus(!p.Disabled)})
 		if m.canManage {
 			cardDivider(k)
-			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 			cardRow(k, cardRowOptions{Glyph: icon("pen"), Label: a.t("Edit provider"), Chevron: true,
 				Disabled: m.busy, OnClick: func() { m.edit(newProviderEditor(config)) }})
 			cardDivider(k)
-			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 			cardRow(k, cardRowOptions{Glyph: icon("trash-bin-minimalistic"), Label: a.t("Remove provider"),
 				Chevron: true, Disabled: m.busy, OnClick: func() {
 					m.edit(&modelSettingsEditor{open: ui.NewSignal(true), kind: removeProviderEditor, config: config})
@@ -144,7 +135,6 @@ func (a *app) modelManagementProvider(k tokens, m *modelManagement, config contr
 				cardDivider(k)
 			}
 			check := modelConnectionCheck(config, candidate.ID)
-			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 			cardRow(k, cardRowOptions{Label: candidate.ID, Chevron: true,
 				Status: a.modelEnabledStatus(!candidate.Disabled), Result: a.modelCheckStatus(check),
 				OnClick: func() { m.modelID = candidate.ID; m.refresh() }})
@@ -155,7 +145,6 @@ func (a *app) modelManagementProvider(k tokens, m *modelManagement, config contr
 	})
 	card(k, func() {
 		if m.canManage {
-			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 			cardRow(k, cardRowOptions{Glyph: icon("plus"), Label: a.t("Add model"), Chevron: true,
 				Disabled: m.busy, OnClick: func() { m.edit(newModelEditor(config, model.Model{})) }})
 			cardDivider(k)
@@ -165,7 +154,6 @@ func (a *app) modelManagementProvider(k tokens, m *modelManagement, config contr
 			if fetching {
 				status = statusIndicator{a.t("Fetching models…"), statusPending}
 			}
-			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 			cardRow(k, cardRowOptions{Label: a.t("Fetch models"), Status: status,
 				Disabled: m.busy || p.Disabled || p.BaseURL == "" || fetching,
 				OnClick:  func() { a.runModelSettings(m, contracts.FetchProviderModels{ID: p.ID}, nil) }})
@@ -174,7 +162,6 @@ func (a *app) modelManagementProvider(k tokens, m *modelManagement, config contr
 			}
 			if fetch != nil && fetch.State == "ready" && len(fetch.Models) > 0 {
 				cardDivider(k)
-				// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 				cardRow(k, cardRowOptions{Label: a.t("Import models"), Chevron: true,
 					Disabled: m.busy, OnClick: func() { m.edit(newModelImportEditor(config)) }})
 			}
@@ -197,12 +184,10 @@ func (a *app) modelManagementDetail(k tokens, m *modelManagement, config contrac
 	p := config.Provider
 	check := modelConnectionCheck(config, candidate.ID)
 	card(k, func() {
-		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 		cardRow(k, cardRowOptions{Label: a.t("Model ID"), Subtitle: candidate.ID,
 			Status: a.modelEnabledStatus(!candidate.Disabled)})
 		if candidate.ContextWindow > 0 {
 			cardDivider(k)
-			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 			cardRow(k, cardRowOptions{Label: a.t("Context window"), Value: a.t("%d", candidate.ContextWindow)})
 		}
 		if len(candidate.ReasoningLevels) > 0 {
@@ -211,17 +196,14 @@ func (a *app) modelManagementDetail(k tokens, m *modelManagement, config contrac
 				labels = append(labels, a.t(model.ReasoningLabel(effort)))
 			}
 			cardDivider(k)
-			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 			cardRow(k, cardRowOptions{Label: a.t("Reasoning levels"), Subtitle: strings.Join(labels, ", ")})
 		}
 	})
 	if m.canManage {
 		card(k, func() {
-			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 			cardRow(k, cardRowOptions{Glyph: icon("pen"), Label: a.t("Edit model"), Chevron: true,
 				Disabled: m.busy, OnClick: func() { m.edit(newModelEditor(config, candidate)) }})
 			cardDivider(k)
-			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 			cardRow(k, cardRowOptions{Label: a.t("Test model"), Result: a.modelCheckStatus(check),
 				Disabled: m.busy || p.Disabled || candidate.Disabled || p.BaseURL == "" || check.State == "testing",
 				OnClick: func() {
@@ -231,7 +213,6 @@ func (a *app) modelManagementDetail(k tokens, m *modelManagement, config contrac
 				cardError(k, a.t(check.Error))
 			}
 			cardDivider(k)
-			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 			cardRow(k, cardRowOptions{Glyph: icon("trash-bin-minimalistic"), Label: a.t("Remove model"),
 				Chevron: true, Disabled: m.busy, OnClick: func() {
 					m.edit(&modelSettingsEditor{open: ui.NewSignal(true), kind: removeModelEditor, config: config, originalModel: candidate.ID})

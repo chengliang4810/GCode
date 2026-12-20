@@ -32,7 +32,6 @@ func TestTabStripChipWashKeepsSourceFloatAndBackdrop(t *testing.T) {
 						tt := ui.NewTester(func() {
 							c := ui.Current()
 							c.SetTheme(s.palette().UI())
-							// TODO(mygo 1.0): .Background(base) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							c.Root().Style(style.Background(base))
 							ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(nil) })
 						}, 360, 80)
@@ -95,10 +94,7 @@ func TestTabStripGenericGlyphOpacityAndForeground(t *testing.T) {
 					chip, _ := tt.Find(test.label)
 					reference := ui.NewTester(func() {
 						c := ui.Current()
-						// TODO(mygo 1.0): .Background(style.RGB(test.plate.R, test.plate.G, test.plate.B)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						c.Root().Style(style.Background(style.RGB(test.plate.R, test.plate.G, test.plate.B)))
-						// TODO(mygo 1.0): .TextColor(s.palette().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						// TODO(mygo 1.0): .Opacity(test.opacity) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Icon(assets.Icon("git-branch")).Style(style.Width(12), style.Height(12), style.TextColor(s.palette().Muted), style.Opacity(test.opacity))
 					}, 12, 12)
 					reference.SetScale(scale)

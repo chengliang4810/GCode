@@ -242,7 +242,6 @@ func (a *App) localSendActions(message contracts.Message) {
 			return
 		}
 		ui.Row().Key("send-status:"+message.RequestID).Style(s.Margin(4, 0, 0, 0), s.Gap(8), s.Align(s.Center)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(tr("Send failed")).Tooltip(failure).
 				Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Readable(a.palette.Danger)))
 			textButton(tr("Retry")).Key("retry-send:" + message.RequestID).OnClick(func() { a.retryLocalSend(message.RequestID) })

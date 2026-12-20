@@ -99,14 +99,9 @@ func (a *App) promptMarkdownBlock(document *parser.Document, index int) bool {
 		display.WriteString(run.span.Text)
 		runeOffset += utf8.RuneCountInString(run.span.Text)
 	}
-	// TODO(mygo 1.0): .Font(theme.Font) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .FontSize(size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .FixedLineHeight(theme.FixedLineHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FixedLineHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	element := ui.RichText(func() {}).Style(s.Font(theme.Font), s.FontSize(size), s.FixedLineHeight(size*theme.LineHeight)).Label(a.promptDisplay(document.Lines(index)))
 	element.Children(func() {
-		// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 		config := a.linkConfig(a.linkSource, "", c.OpenURL)
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, run := range promptRuns {
 			if run.glyph != "" {
 				glyph := assets.Icon(run.glyph)

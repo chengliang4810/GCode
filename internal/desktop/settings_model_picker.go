@@ -38,14 +38,12 @@ func (a *composerController) chooseSettingsModel(id string) {
 }
 
 func (a *App) renderSettingsModelPicker(id string, width float32, picker settingsModelPicker) {
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	trigger := designsystem.SelectButton().Key("settings-model-trigger").Label(picker.label)
 	if width > 0 {
 		trigger.Style(s.Width(width))
 	} else {
 		trigger.Style(s.Width(s.Fill))
 	}
-	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
 	state := &composerControls{}
 	state.modelID = id
 	controller := &composerController{App: a, composerControls: state, picker: &picker}

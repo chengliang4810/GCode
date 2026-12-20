@@ -30,7 +30,6 @@ func (a *app) sessionWorkspaceEntry(k tokens) {
 	if a.openSession == "" {
 		return
 	}
-	// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
 	barIcon(k, "folder", a.t("Work area"), !a.link.connected(), a.openSessionWorkspace)
 }
 
@@ -56,12 +55,10 @@ func (a *app) sessionWorkspaceSheet(k tokens) {
 	phoneBottomSheet(k, w.open, title, func() {
 		ui.DynamicOn(w.revision.Get, func(_ uint64) {
 			opts := barOptions{Title: title, Trailing: func() {
-				// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
 				barEntry(k, barEntryOptions{Label: a.t("Done"), OnClick: a.closeSessionWorkspace})
 			}}
 			if w.preview.path != "" || w.dir != "" {
 				opts.Leading = func() {
-					// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
 					barIcon(k, "alt-arrow-left", a.t("Up"), false, a.upSessionWorkspace)
 				}
 			}

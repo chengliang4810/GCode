@@ -13,12 +13,8 @@ import (
 )
 
 func (a *App) sessionActivitySection(label string, body func()) {
-	// TODO(mygo 1.0): .Height(design.Controls().BorderWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Margin(design.Controls().OptionPaddingX) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Margin(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Background(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Box().Style(s.AlignSelf(s.Stretch), s.Height(design.Controls().BorderWidth), s.NoShrink(true), s.Margin(0, design.Controls().OptionPaddingX), s.Background(a.palette.Border))
 	ui.Column().Style(s.Width(s.Fill), s.Padding(10, 0)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(tr(label)).Style(s.FontSize(design.TextSize(design.TextSmall)), s.FontWeight(500), s.TextColor(a.palette.Muted), s.Padding(0, 12, 4, 12))
 		body()
 	})
@@ -26,7 +22,6 @@ func (a *App) sessionActivitySection(label string, body func()) {
 
 func (a *App) sessionActivityRow(key, id, title, status string, duration func() string, open, stop func()) {
 	row := func() {
-		// TODO(mygo 1.0): controlSessionActivity no longer takes a context: give the key to the element it makes with .Key
 		a.controlSessionActivity(title, status, duration).OnClick(open)
 	}
 	if stop == nil {
@@ -90,7 +85,6 @@ func (a *App) sessionBackgroundTasks(sessionID string) {
 		return
 	}
 	a.sessionActivitySection("Background tasks", func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(running) > 0 {
 			ui.ScrollView().Key("session-background-tasks:"+sessionID).Style(s.Width(s.Fill), s.MaxHeight(180)).Children(func() {
 				for _, task := range running {
@@ -148,7 +142,6 @@ func (a *App) backgroundTaskDirectoryView(sessionID string) {
 			running, ended := backgroundTasks(tasks.Get(), sessionID)
 			a.backgroundTaskDirectoryGroup("Running", running)
 			a.backgroundTaskDirectoryGroup("Ended", ended)
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(running)+len(ended) == 0 {
 				ui.Text(tr("No background tasks"))
 			}
@@ -162,7 +155,6 @@ func (a *App) backgroundTaskDirectoryGroup(title string, tasks []contracts.Backg
 	}
 	ui.Text(tr(title)).Style(s.FontWeight(600))
 	for _, task := range tasks {
-		// TODO(mygo 1.0): controlSessionActivity no longer takes a context: give the key to the element it makes with .Key
 		a.controlSessionActivity(
 			task.Title, backgroundTaskStatus(task.Status), a.backgroundTaskDuration(task)).
 			OnClick(func() { a.openBackgroundTask(task) })
@@ -185,7 +177,6 @@ func (a *App) backgroundTaskDetailView(taskID string) {
 				return
 			}
 			ui.Text(task.Title).Style(s.FontSize(design.TextSize(design.TextLarge)), s.FontWeight(600))
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(task.ID).Style(s.TextColor(a.palette.Muted))
 			ui.Text(tr("Status") + ": " + tr(backgroundTaskStatus(task.Status)))
 			duration := a.backgroundTaskDuration(task)

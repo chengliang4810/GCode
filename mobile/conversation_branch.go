@@ -53,24 +53,20 @@ func (a *app) branchPickerRows(k tokens, session contracts.Session, online bool)
 	panelID := p.panelID
 	busy := p.branch.pending != nil
 	disabled := busy || !online || !canBranchConversation(session)
-	// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 	cardRow(k, cardRowOptions{
 		Glyph: icon("git-branch"), Label: a.t("Current checkout"), Disabled: disabled,
 		OnClick: func() { a.submitConversationBranch(panelID, branchCurrent) },
 	})
 	if a.link.branchHasWorktreeChoice(session.ProjectID) {
-		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 		cardRow(k, cardRowOptions{
 			Glyph: icon("folder"), Label: a.t("New worktree"), Disabled: disabled,
 			OnClick: func() { a.submitConversationBranch(panelID, branchWorktree) },
 		})
 	}
 	if busy {
-		// TODO(mygo 1.0): cardNote no longer takes a context: give the key to the element it makes with .Key
 		cardNote(k, a.t("Creating…"), k.Muted)
 	}
 	if p.notice != "" {
-		// TODO(mygo 1.0): cardNote no longer takes a context: give the key to the element it makes with .Key
 		cardNote(k, p.notice, k.Danger)
 	}
 }

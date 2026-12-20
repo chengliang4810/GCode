@@ -79,7 +79,6 @@ func (a *app) drawTranscriptRow(k tokens, row transcriptRow, pos transcriptPosit
 	if pos.block >= 0 {
 		key = row.Layout[pos.block].ID
 	}
-	// TODO(mygo 1.0): .Gap(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	wrapper := ui.Column().Key(key).Style(s.Width(s.Fill), s.Gap(k.GapSmall))
 	author := a.t(authorLabel(row.Role))
 	wrapper.Role(ui.RoleGroup).Label(author)
@@ -87,17 +86,13 @@ func (a *app) drawTranscriptRow(k tokens, row transcriptRow, pos transcriptPosit
 	wrapper.Children(func() {
 		mine := row.Role == "user"
 		if row.Role != "user" && row.Role != "assistant" && pos.block <= 0 {
-			// TODO(mygo 1.0): .FontSize(k.Caption) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(author).Style(s.FontSize(k.Caption), s.TextColor(k.Muted))
 		}
 		body := func(text string, partial bool) {
 			var content ui.Element
 			if mine {
-				// TODO(mygo 1.0): messageBubble no longer takes a context: give the key to the element it makes with .Key
 				content = messageBubble(k, text)
 			} else {
-				// TODO(mygo 1.0): assistantMessage no longer takes a context: give the key to the element it makes with .Key
 				content = assistantMessage(k, text, partial, a.openLoopbackPreview, a.openTranscriptHostFile, a.transcriptImageLoader())
 			}
 			messageCopyMenu(k, content, author+" "+a.t("Message"), a.t("Copy message"),
@@ -183,8 +178,6 @@ func (a *app) transcriptActivity(k tokens, message contracts.Message, row transc
 			if working.caption != "" {
 				drawWorkingContent(k, working, true)
 			} else {
-				// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(title).Style(s.FontSize(k.Body), s.TextColor(k.Muted), s.FontFeatures("tnum"), s.MinWidth(0), s.Shrink(1), s.SingleLine(true))
 			}
 			ui.Text(func() string {

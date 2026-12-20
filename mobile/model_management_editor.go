@@ -100,12 +100,9 @@ func (a *app) modelManagementEditor(k tokens) {
 	title := a.t(e.title())
 	phoneBottomSheet(k, e.open, title, func() {
 		phoneBar(k, barOptions{Title: title, Leading: func() {
-			// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
 			barIcon(k, "close", a.t("Cancel"), false, func() { m.closeEditor() })
 		}})
 		ui.ScrollView().Key(e.kind).Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
-			// TODO(mygo 1.0): .Padding(k.CardMargin) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Gap(k.Gap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Column().Style(s.Width(s.Fill), s.Padding(k.CardMargin), s.Gap(k.Gap)).Children(func() {
 				switch e.kind {
 				case providerEditor:
@@ -137,7 +134,6 @@ func (a *app) modelManagementEditor(k tokens) {
 		case removeProviderEditor, removeModelEditor:
 			label = e.title()
 		}
-		// TODO(mygo 1.0): primaryRow no longer takes a context: give the key to the element it makes with .Key
 		ui.DynamicOn(func() bool {
 			m.changes().Get()
 			return m.busy || e.kind == importModelsEditor && len(e.importIDs) == 0
@@ -150,15 +146,11 @@ func (a *app) modelManagementEditor(k tokens) {
 
 func (a *app) modelProviderFields(k tokens, e *modelSettingsEditor) {
 	card(k, func() {
-		// TODO(mygo 1.0): cardField no longer takes a context: give the key to the element it makes with .Key
 		cardField(k, a.t("Provider name"), "", &e.provider.Name, "")
-		// TODO(mygo 1.0): cardField no longer takes a context: give the key to the element it makes with .Key
 		cardField(k, a.t("Base URL"), "", &e.provider.BaseURL, "https://…")
-		// TODO(mygo 1.0): cardPassword no longer takes a context: give the key to the element it makes with .Key
 		cardPassword(k, a.t("API key"), &e.apiKey)
 		if e.config.HasAPIKey {
 			cardNote(k, a.t("Leave blank to keep the saved API key."), k.Muted)
-			// TODO(mygo 1.0): cardSwitch no longer takes a context: give the key to the element it makes with .Key
 			cardSwitch(k, "security-lock", a.t("Remove saved API key"), e.removeKey, func(remove bool) {
 				e.removeKey = remove
 				if remove {
@@ -166,7 +158,6 @@ func (a *app) modelProviderFields(k tokens, e *modelSettingsEditor) {
 				}
 			})
 		}
-		// TODO(mygo 1.0): cardSwitch no longer takes a context: give the key to the element it makes with .Key
 		cardSwitch(k, "", a.t("Enabled"), !e.provider.Disabled, func(enabled bool) {
 			e.provider.Disabled = !enabled
 		})
@@ -177,7 +168,6 @@ func (a *app) modelProviderFields(k tokens, e *modelSettingsEditor) {
 			if i > 0 {
 				cardDivider(k)
 			}
-			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 			cardRow(k, cardRowOptions{Label: a.t(protocolName(protocol)), Radio: true, Chosen: e.provider.Protocol == protocol,
 				OnClick: func() { e.provider.Protocol = protocol }})
 		}
@@ -186,17 +176,11 @@ func (a *app) modelProviderFields(k tokens, e *modelSettingsEditor) {
 
 func (a *app) configuredModelFields(k tokens, e *modelSettingsEditor) {
 	card(k, func() {
-		// TODO(mygo 1.0): cardField no longer takes a context: give the key to the element it makes with .Key
 		cardField(k, a.t("Model ID"), "", &e.candidate.ID, "")
-		// TODO(mygo 1.0): cardField no longer takes a context: give the key to the element it makes with .Key
 		cardField(k, a.t("Context window"), "", &e.contextLimit, "0")
-		// TODO(mygo 1.0): cardField no longer takes a context: give the key to the element it makes with .Key
 		cardField(k, a.t("Maximum output Token"), "", &e.outputLimit, "0")
-		// TODO(mygo 1.0): cardField no longer takes a context: give the key to the element it makes with .Key
 		cardField(k, a.t("Input price per million tokens"), "", &e.inputPrice, "0")
-		// TODO(mygo 1.0): cardField no longer takes a context: give the key to the element it makes with .Key
 		cardField(k, a.t("Output price per million tokens"), "", &e.outputPrice, "0")
-		// TODO(mygo 1.0): cardSwitch no longer takes a context: give the key to the element it makes with .Key
 		cardSwitch(k, "", a.t("Enabled"), !e.candidate.Disabled, func(enabled bool) {
 			e.candidate.Disabled = !enabled
 		})
@@ -204,7 +188,6 @@ func (a *app) configuredModelFields(k tokens, e *modelSettingsEditor) {
 	card(k, func() {
 		cardNote(k, a.t("Input types"), k.Muted)
 		for _, input := range []struct{ id, label string }{{"text", "Text"}, {"image", "Image"}, {"audio", "Audio"}, {"video", "Video"}, {"pdf", "PDF"}} {
-			// TODO(mygo 1.0): cardSwitch no longer takes a context: give the key to the element it makes with .Key
 			cardSwitch(k, "", a.t(input.label), slices.Contains(e.candidate.InputTypes, input.id), func(enabled bool) {
 				e.candidate.InputTypes = toggleModelValue(e.candidate.InputTypes, input.id, enabled)
 			})
@@ -216,7 +199,6 @@ func (a *app) configuredModelFields(k tokens, e *modelSettingsEditor) {
 			if e.config.Provider.Protocol == model.Messages && effort == "minimal" {
 				continue
 			}
-			// TODO(mygo 1.0): cardSwitch no longer takes a context: give the key to the element it makes with .Key
 			cardSwitch(k, "", a.t(model.ReasoningLabel(effort)), slices.Contains(e.candidate.ReasoningLevels, effort), func(enabled bool) {
 				e.candidate.ReasoningLevels = toggleModelValue(e.candidate.ReasoningLevels, effort, enabled)
 			})
@@ -230,7 +212,6 @@ func (a *app) modelImportFields(k tokens, m *modelManagement, e *modelSettingsEd
 			if _, exists := findConfiguredModel(e.config.Provider, id); exists {
 				continue
 			}
-			// TODO(mygo 1.0): cardSwitch no longer takes a context: give the key to the element it makes with .Key
 			cardSwitch(k, "", id, slices.Contains(e.importIDs, id), func(enabled bool) {
 				e.importIDs = toggleModelValue(e.importIDs, id, enabled)
 				m.refresh()

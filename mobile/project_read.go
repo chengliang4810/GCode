@@ -11,7 +11,6 @@ import (
 
 func (a *app) projectActions(k tokens, project projectRow) {
 	disabled := a.busy || !a.link.connected()
-	// TODO(mygo 1.0): barIconMenu no longer takes a context: give the key to the element it makes with .Key
 	barIconMenu(k, "more-horizontal", a.t("Project actions"), disabled, func(menu *ui.Menu) {
 		menu.Item(a.t("New conversation")).ID("new-conversation").OnClick(func() {
 			a.createForProject(project.ID)

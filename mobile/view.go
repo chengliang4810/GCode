@@ -61,7 +61,6 @@ func (a *app) tabView() {
 	k := a.phoneTokens()
 	wide := a.wide()
 	showNavigation := wide || a.screen != screenTranscript
-	// TODO(mygo 1.0): .Background(k.Page) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(k.Page)).Children(func() {
 		// Keep the destination content in its own flex item. Without this
 		// boundary a large-text list can make its scroll child consume the
@@ -133,21 +132,18 @@ func (a *app) pairingForm(k tokens) {
 		if a.busy {
 			progress = statusIndicator{a.t("Connecting…"), statusPending}
 		}
-		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 		cardRow(k, cardRowOptions{Glyph: icon("laptop"), Label: a.t("Connect to another device"), Status: progress})
 		ui.Show(func() bool { return a.inviteName != "" && strings.TrimSpace(host.Get()) == a.inviteAddress }, func() {
 			cardNote(k, a.inviteName, k.Muted)
 		})
 		cardDivider(k)
 		if a.scanPairingCode != nil {
-			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 			cardRow(k, cardRowOptions{
 				Label: a.t("Scan pairing QR code"), Disabled: a.busy || a.scanningPairingCode,
 				OnClick: a.scanInvitation,
 			})
 			cardDivider(k)
 		}
-		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 		cardRow(k, cardRowOptions{
 			Label: a.t("Paste pairing link"), Disabled: a.busy || a.scanningPairingCode,
 			OnClick: func() { a.prefillPairingLink(c.Clipboard().Text()) },
@@ -165,16 +161,13 @@ func (a *app) pairingForm(k tokens) {
 			target, err := contracts.ParseTarget(host.Get())
 			return err == nil && target.Relay
 		}, func() {
-			// TODO(mygo 1.0): cardPassword no longer takes a context: give the key to the element it makes with .Key
 			cardPassword(k, a.t("Relay password (optional)"), &a.relayPassword)
 			cardDivider(k)
 		})
-		// TODO(mygo 1.0): .Padding(k.Gap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(s.Padding(k.Gap, 0, k.Gap, 0)).Children(func() {
 			primaryRow(k, actionOptions{Label: a.t("Connect"), Glyph: icon("remote-server"), Disabled: a.busy || a.scanningPairingCode, OnClick: a.connect})
 		})
 		if a.phone.pairingNotice != "" {
-			// TODO(mygo 1.0): cardError no longer takes a context: give the key to the element it makes with .Key
 			cardError(k, a.phone.pairingNotice)
 		}
 	})
@@ -244,13 +237,11 @@ func (a *app) filesContent(k tokens, view fileScreenState) {
 	bar := barOptions{Center: func() { a.deviceCenter(k, a.t("Files")) }}
 	if view.project != "" && view.preview.path == "" && view.listing.loaded {
 		bar.Trailing = func() {
-			// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
 			barIcon(k, "terminal", a.t("Open terminal"), false, a.openFileTerminal)
 		}
 	}
 	if view.project != "" {
 		bar.Leading = func() {
-			// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
 			barIcon(k, "alt-arrow-left", a.t("Up"), false, a.upFiles)
 		}
 	}
@@ -304,15 +295,11 @@ func (a *app) directoryView(k tokens, o directoryViewOptions) {
 				if entry.Dir {
 					onClick = func() { o.openDir(entry.Path) }
 				}
-				// TODO(mygo 1.0): fileRow no longer takes a context: give the key to the element it makes with .Key
 				fileRow(k, fileRowOptions{
 					Name: entry.Name, Directory: entry.Dir, Separator: i < len(entries)-1, OnClick: onClick,
 				})
 			}
 			if o.listing.truncated {
-				// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .Padding(k.PagePadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(a.t("Some entries were omitted by the host.")).Style(s.FontSize(k.Body), s.TextColor(k.Muted), s.Padding(k.PagePadding))
 			}
 		})
@@ -321,7 +308,6 @@ func (a *app) directoryView(k tokens, o directoryViewOptions) {
 
 func (a *app) fileProjects(k tokens) {
 	projects := a.link.fileProjects()
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(projects) == 0 {
 		if a.link.connected() {
 			emptyState(k, emptyOptions{Glyph: icon("folder"), Heading: a.t("No project folders")})
@@ -333,7 +319,6 @@ func (a *app) fileProjects(k tokens) {
 	ui.ScrollView().Key("file-projects").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill)).Children(func() {
 			for i, project := range projects {
-				// TODO(mygo 1.0): fileRow no longer takes a context: give the key to the element it makes with .Key
 				fileRow(k, fileRowOptions{
 					Name: project.Name, Subtitle: project.Path, Directory: true, Project: true, Separator: i < len(projects)-1,
 					OnClick: func() { a.openFileProject(project.ID) },
@@ -350,7 +335,6 @@ func (a *app) previewView(k tokens, key string, preview filePreviewState, refres
 		if preview.downloading {
 			label = a.t("Downloading…")
 		}
-		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 		cardRow(k, cardRowOptions{Label: label, Disabled: preview.downloading, OnClick: download})
 	}
 	if preview.downloadProblem != "" {
@@ -370,18 +354,12 @@ func (a *app) previewView(k tokens, key string, preview filePreviewState, refres
 		emptyState(k, emptyOptions{Glyph: icon("document"), Heading: a.t("This file is empty.")})
 	default:
 		ui.ScrollView().Key(key+":"+preview.path).Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
-			// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Padding(k.PagePadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(preview.content).Style(s.Width(s.Fill), s.FontSize(k.Body), s.Padding(k.PagePadding))
 		})
 	}
 }
 
 func filePathHeading(k tokens, path string) {
-	// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .PaddingX(k.PagePadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .PaddingY(k.GapMid) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Text(path).Style(s.Width(s.Fill), s.FontSize(k.Body), s.TextColor(k.Muted), s.SingleLine(true), s.Padding(k.GapMid, k.PagePadding, k.GapMid, k.PagePadding)).TruncateStart()
 }
 
@@ -421,25 +399,15 @@ func (a *app) selectedProject() (projectRow, bool) {
 
 func (a *app) projectHeader(k tokens, project projectRow) {
 	title := fmt.Sprintf("%s (%d)", a.projectName(project), len(project.Sessions))
-	// TODO(mygo 1.0): .MinHeight(k.ChatHeaderHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .PaddingX(k.BarEdgeInset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Gap(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Style(s.Width(s.Fill), s.MinHeight(k.ChatHeaderHeight), s.NoShrink(true), s.Padding(0, k.BarEdgeInset, 0, k.BarEdgeInset), s.Gap(k.GapSmall), s.Align(s.Center)).Children(func() {
-		// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
 		barIcon(k, "alt-arrow-left", a.t("Back"), false, a.closeProject)
-		// TODO(mygo 1.0): .Width(k.TapTarget) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(s.Width(k.TapTarget), s.NoShrink(true))
 		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Align(s.Center)).Children(func() {
-			// TODO(mygo 1.0): .FontSize(k.Title) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(title).Style(s.FontSize(k.Title), s.FontWeight(600), s.MaxLines(1)).Role(ui.RoleHeading).Level(1)
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if device := a.deviceLabel(); device != "" {
-				// TODO(mygo 1.0): .FontSize(k.Caption) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(device).Style(s.FontSize(k.Caption), s.TextColor(k.Muted), s.MaxLines(1))
 			}
 		})
-		// TODO(mygo 1.0): feedbackSlot no longer takes a context: give the key to the element it makes with .Key
 		ui.DynamicOn(a.feedbackUpdates().Get, func(notice string) { feedbackSlot(k, notice) })
 		a.projectActions(k, project)
 	})
@@ -449,7 +417,6 @@ func (a *app) conversationBar(k tokens) barOptions {
 	var options barOptions
 	if a.projectID != "" {
 		options.Leading = func() {
-			// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
 			barIcon(k, "alt-arrow-left", a.t("Back"), false, a.closeProject)
 		}
 	} else if a.link.canSearchConversations() {
@@ -457,7 +424,6 @@ func (a *app) conversationBar(k tokens) barOptions {
 	}
 	if a.link.connected() || a.scanPairingCode != nil {
 		options.Trailing = func() {
-			// TODO(mygo 1.0): barIconMenu no longer takes a context: give the key to the element it makes with .Key
 			barIconMenu(k, "add-circle", a.t("New"), a.busy, func(menu *ui.Menu) {
 				creationDisabled := a.busy || !a.link.connected()
 				menu.Item(a.t("New conversation")).ID("new-conversation").Disabled(creationDisabled).OnClick(func() {
@@ -528,11 +494,7 @@ func (a *app) projectName(project projectRow) string {
 func (a *app) projectSessions(k tokens, project projectRow, markOpen bool) {
 	if markOpen {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
-			// TODO(mygo 1.0): .FontSize(k.Title) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .PaddingX(k.PagePadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .PaddingY(k.GapMid) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(a.projectName(project)).Style(s.FontSize(k.Title), s.FontWeight(s.Bold), s.Padding(k.GapMid, k.PagePadding, k.GapMid, k.PagePadding))
-			// TODO(mygo 1.0): feedbackSlot no longer takes a context: give the key to the element it makes with .Key
 			ui.DynamicOn(a.feedbackUpdates().Get, func(notice string) { feedbackSlot(k, notice) })
 		})
 	}
@@ -550,7 +512,6 @@ func (a *app) projectSessions(k tokens, project projectRow, markOpen bool) {
 		ui.ScrollView().Key("project-conversations:"+project.ID).Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill)).Children(func() {
 				for i, row := range rows {
-					// TODO(mygo 1.0): conversationRow no longer takes a context: give the key to the element it makes with .Key
 					conversationRow(k, rowOptions{
 						Title: row.Title, Subtitle: row.Preview, Time: a.activityTime(row.Updated),
 						StatusReading: a.t(row.StatusLabel), UnreadReading: a.t("Unread"),
@@ -575,9 +536,6 @@ func (a *app) panesView() {
 		// The seam is the list's own right border: the column keeps ListWidth
 		// edge to edge and the conversation gets exactly the rest, which
 		// never gets narrower than a portrait phone (tokens.go).
-		// TODO(mygo 1.0): .Width(k.ListWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .BorderWidth(k.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(s.Width(k.ListWidth), s.NoShrink(true), s.BorderColor(k.Border), s.BorderWidth(0, k.Hairline, 0, 0)).Children(func() {
 			a.sessionList(k, true)
 		})
@@ -629,7 +587,6 @@ func (a *app) activityTime(when time.Time) string {
 
 func (a *app) transcriptView() {
 	k := a.phoneTokens()
-	// TODO(mygo 1.0): .Background(k.ConversationPage) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(k.ConversationPage)).Children(func() {
 		a.conversationHeader(k, true)
 		a.transcriptPane(k)
@@ -659,8 +616,6 @@ func (a *app) transcriptPane(k tokens) {
 			return
 		}
 		// 排队与后台任务不属于历史：滚动历史时它们留在原处，就在输入框上方。
-		// TODO(mygo 1.0): .PaddingX(k.PagePadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Gap(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(0, k.PagePadding, 0, k.PagePadding), s.Gap(k.GapSmall)).Children(func() {
 			a.waitingLines(k, status)
 		})
@@ -677,8 +632,6 @@ func (a *app) waitingLines(k tokens, status conversationStatus) {
 	a.conversationQueue(k, status)
 	if len(status.Background) > 0 {
 		line := a.t("%d background tasks", len(status.Background))
-		// TODO(mygo 1.0): .FontSize(k.Caption) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(line).Style(s.FontSize(k.Caption), s.TextColor(k.Muted)).Label(line)
 	}
 }

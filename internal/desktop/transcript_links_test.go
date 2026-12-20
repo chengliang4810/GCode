@@ -38,7 +38,6 @@ func linkMessageTester(t *testing.T, a *App, message contracts.Message, dark boo
 		c := ui.Current()
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
-		// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 		a.openURL = c.OpenURL
 		a.prepareTranscriptMarkdown()
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24)).Selectable().Children(func() { a.transcriptMessageForTest(message) })
@@ -270,12 +269,10 @@ func TestTranscriptSourceRemainsBoundAfterAnotherPaneBuilds(t *testing.T) {
 	}
 	tt := ui.NewTester(func() {
 		c := ui.Current()
-		// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 		a.openURL = c.OpenURL
 		a.prepareTranscriptMarkdown()
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			for _, message := range messages {
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 				a.transcriptMessageForTest(message)
 			}
 		})

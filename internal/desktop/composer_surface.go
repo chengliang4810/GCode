@@ -233,7 +233,6 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			return s.Height(s.Auto)
 		}))
 		body.Children(func() {
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			services := c.Clipboard()
 			options := richtext.EditorOptions{
 				Label: tr(p.inputLabel), Font: font.Family,
@@ -351,11 +350,9 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 				}
 				return 0
 			}), s.NoShrink(true))
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			attach := ui.ButtonBase().Key(p.keyPrefix+"attach").Style(s.Position(s.Absolute), s.Left(func() float32 { return metrics.Get().inset }), s.Bottom(func() float32 { return metrics.Get().actionBottom + 2 }), s.Width(28), s.Height(28), s.Radius(14), s.Align(s.Center), s.Justify(s.Center), s.TextColor(a.palette.Muted)).Label(tr(p.attachLabel)).Tooltip(tr(p.attachLabel))
 			attach.Style(s.Hover(s.Background(a.palette.Hover)))
 			attach.Children(func() { icon("paperclip", 18) }).OnClick(p.onChooseAttach)
-			// TODO(mygo 1.0): .MaxWidth(width * .45) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			controls := ui.Row().Key("controls").Style(s.Position(s.Absolute),
 				s.Right(func() float32 { return metrics.Get().inset + 28 + 8 }),
 				s.Bottom(func() float32 { return metrics.Get().actionBottom }),
@@ -401,14 +398,11 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 					label = p.queueLabel
 				}
 				colors := composerActionInk(a, mode)
-				// TODO(mygo 1.0): .Background(colors.tint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(colors.ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				button := ui.ButtonBase().Key(p.keyPrefix+"send").Style(s.Position(s.Absolute), s.Right(func() float32 { return metrics.Get().inset }), s.Bottom(func() float32 { return metrics.Get().actionBottom + 2 }), s.Width(28), s.Height(28), s.Radius(14), s.Align(s.Center), s.Justify(s.Center), s.Background(colors.tint), s.TextColor(colors.ink)).Label(tr(label)).Tooltip(tr(label))
 				button.Style(s.Hover(s.Background(a.palette.AccentStrong)), s.Pressed(s.Background(a.palette.AccentStrong)))
 				button.Children(func() {
 					// Show the send in flight inside the button.
 					if p.sending {
-						// TODO(mygo 1.0): .TextColor(colors.ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Spinner().Style(s.Width(12), s.Height(12), s.TextColor(colors.ink))
 					} else {
 						icon(glyph, 14)

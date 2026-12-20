@@ -194,31 +194,23 @@ func (a *App) modelFetchDialog() {
 	a.drawSettingsDialogSignal("model-fetch-dialog", "Fetched models", visible, 1080, false, "", func() {
 		ui.Dynamic(func() {
 			state.fetchRevision.Get()
-			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch {
 			case state.fetchLoading:
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(tr("Fetching models…")).Key("fetch-models-loading").Style(style.Width(style.Fill), style.TextColor(a.palette.Muted))
 			case state.fetchError != "":
-				// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(tr(state.fetchError)).Key("fetch-models-error").Style(style.Width(style.Fill), style.TextColor(a.palette.Readable(a.palette.Danger)))
 			case len(state.fetchRows) == 0:
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(tr("The provider returned no models.")).Style(style.Width(style.Fill), style.TextColor(a.palette.Muted))
 			default:
 				a.modelFetchSelection()
 				if state.fetchMetadataLoading {
-					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(tr("Loading model details…")).Key("fetch-metadata-loading").Style(style.Width(style.Fill), style.TextColor(a.palette.Muted))
 				}
 				for i := range state.fetchRows {
-					// TODO(mygo 1.0): modelFetchRow no longer takes a context: give the key to the element it makes with .Key
 					a.modelFetchRow(&state.fetchRows[i])
 				}
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if state.fetchValidation != "" {
-				// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(state.fetchValidation).Style(style.Width(style.Fill), style.TextColor(a.palette.Readable(a.palette.Danger)))
 			}
 		})
@@ -229,7 +221,6 @@ func (a *App) modelFetchDialog() {
 				state.fetchSelection.Get()
 				return a.selectedFetchedModelCount()
 			}
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			selectedFormat := tr("%d selected")
 			ui.Text(func() string { return fmt.Sprintf(selectedFormat, selected()) }).Style(style.Grow(1), style.TextColor(a.palette.Muted))
 			ui.Show(func() bool { state.fetchRevision.Get(); return state.fetchError != "" }, func() {

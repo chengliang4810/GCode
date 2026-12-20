@@ -35,7 +35,6 @@ func TestTaskOutputDetailShowsTaskAndOutputInsteadOfJSON(t *testing.T) {
 						c := ui.Current()
 						c.SetTheme(a.palette.UI())
 						c.DisableAnimations()
-						// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						c.Root().Style(s.Background(a.palette.Background))
 						ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24)).Children(func() {
 							a.activityItem("task-row", block, false, false, func() activityRowMotion { return activityRowMotion{settled: true} })
@@ -228,7 +227,6 @@ func TestTranscriptDetailsScrollCompleteContentWithinTwentyFourLines(t *testing.
 			case "output":
 				block.Tool = &contracts.ToolCall{Output: content.String()}
 			}
-			// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 			outer := ui.NewScrollState()
 			var size float32
 			tt := ui.NewTester(func() {
@@ -374,7 +372,6 @@ func TestTranscriptDiffUsesOneBoundedScrollingViewport(t *testing.T) {
 	block := contracts.Block{Tool: &contracts.ToolCall{
 		Command: "apply changes", Diff: &contracts.Change{OldContent: old.String(), NewContent: current.String()},
 	}}
-	// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 	outer := ui.NewScrollState()
 	tt := ui.NewTester(func() {
 		c := ui.Current()

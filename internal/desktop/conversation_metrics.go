@@ -263,7 +263,6 @@ func (a *App) metricsUsagePanel(scope string, stats conversationMetrics, reply b
 	a.metricsUsageFields(scope, t)
 	if reply && len(stats.models) > 1 {
 		for i, entry := range stats.models {
-			// TODO(mygo 1.0): .Height(design.Controls().BorderWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Style(s.Width(s.Fill), s.Height(design.Controls().BorderWidth), s.Background(s.Palette.Border))
 			modelScope := fmt.Sprintf("%s:model-%d", scope, i)
 			controlMetricField(tr("Provider / model"), entry.Provider, entry.ModelID).Key(modelScope)

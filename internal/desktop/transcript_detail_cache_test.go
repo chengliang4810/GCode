@@ -106,7 +106,6 @@ func TestActivityDetailWidthsPreserveUnicodeMixedStylesAndHorizontalTail(t *test
 			a.activityTextDetail(block, false)
 			for _, entry := range a.activityDetails.entries {
 				for _, line := range entry.lines {
-					// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
 					width := c.ShapeRichText(detailSpans(line, entry.font.code, entry.font.size, a.palette.Faint), s.Font(entry.font.body), 0).Width
 					exact = max(exact, width)
 				}

@@ -28,8 +28,6 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 )
 
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type App struct {
 	queueEditor                                        queuedMessageEditor
 	transcriptStreamUpdates                            *ui.Signal[uint64]
@@ -1330,7 +1328,6 @@ func (a *App) View() {
 		a.settleWorkbenchDrag(event)
 	})
 	defer func() { a.saveMessageDraft(a.sessionID, a.draft) }()
-	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	a.openURL = c.OpenURL
 	if a.focusComposer {
 		a.composer.requestFocus()
@@ -1552,7 +1549,6 @@ func (a *App) mainView() {
 
 func (a *App) mainRouteView(route string) {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	viewport := ui.Untrack(c.Size().Get)
 	width := viewport.Width
 	reduced := a.reduceMotion()
@@ -1565,7 +1561,6 @@ func (a *App) mainRouteView(route string) {
 		a.frameColumns = columns
 	}
 	a.chatWidth = columns.Chat
-	// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
 	band := titlebarLayoutHeight(ui.Untrack(c.TitleBar().Get))
 	// The regions are leaves of one split tree: worklayout lays them out and
 	// the shell draws the seams between them. The content row spans the full

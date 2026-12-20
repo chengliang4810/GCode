@@ -65,8 +65,6 @@ func TestModelSettingsReferenceLayout(t *testing.T) {
 					return
 				}
 				c.SetTheme(app.palette.UI())
-				// TODO(mygo 1.0): .Background(app.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(app.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				c.Root().Style(s.Font("Geist"), s.FontSize(13), s.Background(app.palette.Background), s.TextColor(app.palette.Text))
 				app.settingsView()
 			}, float32(test.width), float32(test.height))

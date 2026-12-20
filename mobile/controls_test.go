@@ -34,7 +34,6 @@ func TestEmptyStateInstructionsHaveReadableContrast(t *testing.T) {
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				c.SetTheme(theme)
-				// TODO(mygo 1.0): .Background(k.Page) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(k.Page)).Children(func() {
 					emptyState(k, emptyOptions{Heading: "No devices", Detail: detail})
 				})
@@ -131,9 +130,7 @@ func TestComposerFooterActionShowsPressAndRunsOnce(t *testing.T) {
 				c := ui.Current()
 				c.SetTheme(theme)
 				k := phoneTokens(theme)
-				// TODO(mygo 1.0): .Background(k.Page) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(k.Page)).Children(func() {
-					// TODO(mygo 1.0): composerFooterAction no longer takes a context: give the key to the element it makes with .Key
 					composerFooterAction(k, "Context usage").Style(s.Width(160)).
 						OnClick(func() { clicks++ })
 				})

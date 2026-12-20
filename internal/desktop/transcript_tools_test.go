@@ -69,7 +69,6 @@ func TestSemanticToolsRenderReadableActivity(t *testing.T) {
 						c := ui.Current()
 						c.SetTheme(a.palette.UI())
 						c.DisableAnimations()
-						// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						c.Root().Style(s.Background(a.palette.Background))
 						ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24)).Children(func() {
 							for i, test := range cases {

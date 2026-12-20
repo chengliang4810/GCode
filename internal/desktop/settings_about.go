@@ -22,7 +22,6 @@ func (a *App) performanceCaptureStatus() *ui.Signal[performanceCaptureState] {
 
 func (a *App) aboutSettings() {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	services := c
 	a.aboutVersion()
 	a.settingsCard(func() {

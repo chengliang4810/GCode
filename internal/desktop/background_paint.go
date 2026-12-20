@@ -38,7 +38,6 @@ func Fragment(dst vec4, pos vec2) vec4 {
 // position, so the mask travels with it.
 func (a *App) paintConversationBackground(root ui.Element, fade func() float32) {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	viewport := c.Size()
 	ui.Effect(func() { fade(); viewport.Get(); a.background.changes().Get(); root.Repaint() })
 	root.Draw(func(p *ui.Painter, bounds ui.Rect) {

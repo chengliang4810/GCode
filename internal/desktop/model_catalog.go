@@ -70,7 +70,6 @@ func (a *composerController) modelCatalogReplacesList() bool {
 }
 
 func (a *composerController) modelCatalogState(budget float32) bool {
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch a.modelCatalogStatus() {
 	case contracts.CatalogLoading:
 		if !a.modelCatalogSkeleton() {
@@ -79,7 +78,6 @@ func (a *composerController) modelCatalogState(budget float32) bool {
 		ui.Column().Style(s.Width(s.Fill), s.Height(min(float32(144), budget)), s.Padding(8)).Label(tr("Loading models")).Children(func() { a.modelSkeleton() })
 	case contracts.CatalogError:
 		ui.Column().Style(s.Width(s.Fill), s.Padding(16), s.Gap(6)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(a.pickerCatalog().Error).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Readable(a.palette.Danger)))
 			secondaryButton(tr("Retry")).OnClick(a.retryModelCatalog)
 		})
@@ -161,8 +159,6 @@ func (a *composerController) modelSkeleton() {
 	root.Children(func() {
 		widths := [4]float32{42, 58, 48, 66}
 		for i := 0; i < 5; i++ {
-			// TODO(mygo 1.0): .WidthPercent(widths[i%4]) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Background(a.palette.Text.Alpha(.05)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Style(s.Height(14), s.Width(s.Percent(widths[i%4])), s.Radius(7), s.Background(a.palette.Text.Alpha(.05)), s.Opacity(opacity.Get))
 		}
 	})

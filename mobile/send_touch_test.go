@@ -13,9 +13,7 @@ func TestComposerSendTouchKeepsKeyboardFocusThroughRelease(t *testing.T) {
 	tt := ui.NewTester(func() {
 		k := phoneTokens(ui.Current().Theme())
 		ui.Row().Style(s.Width(s.Fill)).Children(func() {
-			// TODO(mygo 1.0): ui.TextAreaBase takes a signal in 1.0, not a pointer: keep draft in a *ui.Signal and pass it
 			ui.TextAreaBase(draft).Key("draft").Style(s.Grow(1)).Label("Message")
-			// TODO(mygo 1.0): composerAction no longer takes a context: give the key to the element it makes with .Key
 			composerAction(k, "Send", "arrow-up", composerActionOptions{
 				circle: true,
 				action: func() { sent = append(sent, draft.Peek()) },

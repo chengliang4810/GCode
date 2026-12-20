@@ -258,7 +258,6 @@ func (s *State) activateFileSearch() {
 func (s *State) fileSearchResults(host string, controls *fileExplorerControls) {
 	p := s.palette()
 	q := &s.search
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(q.rows) == 0 {
 		label := "No files found."
 		if q.loading {
@@ -268,13 +267,10 @@ func (s *State) fileSearchResults(host string, controls *fileExplorerControls) {
 		} else if q.result.Truncated {
 			label = "Search reached its limit; narrow the query."
 		}
-		// TODO(mygo 1.0): .TextColor(p.Faint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(tr(label)).Style(style.Padding(20, 10), style.TextColor(p.Faint), style.FontSize(design.TextSize(design.TextBase)))
 		return
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if q.result.Truncated {
-		// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(tr("Search reached its limit; narrow the query.")).Style(style.Padding(5, 10), style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(p.Muted))
 	}
 	if controls.scroll == nil {
@@ -283,7 +279,6 @@ func (s *State) fileSearchResults(host string, controls *fileExplorerControls) {
 	selected := q.selection()
 	list := ui.List(q.rows, func(file contracts.File) string { return file.ID }, func(file contracts.File, row ui.ListRow) {
 		depth := strings.Count(strings.Trim(file.Path, "/"), "/")
-		// TODO(mygo 1.0): .Padding(8 + 14*float32(depth)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		button := ui.ButtonBase().Label(file.Name).Style(style.Height(fileSearchRowHeight), style.Width(style.Fill), style.Padding(0, 8, 0, 8+14*float32(depth)), style.Gap(4), style.Align(style.Center)).Drag(FileDrag{ID: file.ID, ProjectID: file.ProjectID, Path: file.Path, Directory: file.Kind == "directory"}).OnDragging(s.fileDragHeld).OnClick(func() { selected.Set(row.Index()); s.activateFileSearch() }).ContextMenu(func(menu *ui.Menu) { s.fileContext(file, menu, host) })
 		button.Style(style.Background(func() style.Color {
 			if row.Index() == selected.Get() {
@@ -292,7 +287,6 @@ func (s *State) fileSearchResults(host string, controls *fileExplorerControls) {
 			return style.Color{}
 		}), style.Hover(style.Background(sourceInk(p.Dark, .055))))
 		button.Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if file.Kind == "directory" {
 				glyph := "alt-arrow-down"
 				if q.collapsed[file.ID] {
@@ -303,7 +297,6 @@ func (s *State) fileSearchResults(host string, controls *fileExplorerControls) {
 				ui.Box().Style(style.Width(14), style.Height(14))
 			}
 			ui.Image(sourceFileIcon(file, file.Kind == "directory" && !q.collapsed[file.ID], p.Dark)).Style(style.Width(14), style.Height(14))
-			// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(file.Name).Style(style.SingleLine(true), style.MinWidth(0), style.FontSize(design.TextSize(design.TextBase)), style.TextColor(p.Muted))
 		})
 	})

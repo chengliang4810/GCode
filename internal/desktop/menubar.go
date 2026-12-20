@@ -202,8 +202,6 @@ func (a *App) menuPanelContent() {
 		trend[i] = a.appUsage.report.Days[day.Format("2006-01-02")].Tokens
 		total += trend[i]
 	}
-	// TODO(mygo 1.0): .Padding(spec.Padding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Gap(spec.Gap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Key("menubar-panel").Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(spec.Padding), style.Gap(spec.Gap), style.Background(background)).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 			ui.Text("GCode").Style(style.FontWeight(style.Bold), style.FontSize(18))
@@ -211,7 +209,6 @@ func (a *App) menuPanelContent() {
 			iconButton("refresh", tr("Refresh")).Key("menubar-refresh").Disabled(a.appUsage.loading).OnClick(a.refreshAppUsage)
 		})
 		ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
-			// TODO(mygo 1.0): .FontSize(design.TextSize(spec.Heading)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(tr("Tasks and usage")).Style(style.FontSize(design.TextSize(spec.Heading)), style.FontWeight(style.Bold))
 			ui.Textf(tr("%d active, %d unread"), len(active), len(unread)).Style(style.TextColor(style.Palette.TextMuted), style.FontFeatures("tnum"))
 		})
@@ -223,11 +220,9 @@ func (a *App) menuPanelContent() {
 			}
 		})
 		ui.ScrollView().Key("menubar-content").Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0), style.Gap(8)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			ui.DynamicOn(selection.Get, func(tab string) {
 				if tab == "today" {
 					if a.appUsage.errorText != "" {
-						// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(a.appUsage.errorText).Style(style.TextColor(a.palette.Readable(a.palette.Danger)))
 						return
 					}
@@ -235,7 +230,6 @@ func (a *App) menuPanelContent() {
 						ui.Text(tr("Loading usage…")).Style(style.TextColor(style.Palette.TextMuted))
 						return
 					}
-					// TODO(mygo 1.0): .FontSize(design.TextSize(spec.Metric)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(compactUsage(today.Tokens)).Style(style.FontSize(design.TextSize(spec.Metric)), style.FontWeight(style.Bold), style.FontFeatures("tnum"))
 					ui.Text(tr("Token today")).Style(style.TextColor(style.Palette.TextMuted))
 					ui.Textf(tr("%d turns, %d tools"), today.Turns, today.Tools).Style(style.TextColor(style.Palette.TextMuted), style.FontFeatures("tnum"))
@@ -253,14 +247,11 @@ func (a *App) menuPanelContent() {
 					tasks = active
 					empty = "No tasks in progress"
 				}
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if len(tasks) == 0 {
 					ui.Text(tr(empty)).Style(style.TextColor(style.Palette.TextMuted), style.Margin(0, 8))
 				}
-				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for _, value := range tasks {
 					session := value
-					// TODO(mygo 1.0): controlTileButton no longer takes a context: give the key to the element it makes with .Key
 					controlTileButton(false).Style(style.Width(style.Fill)).Label(session.Title).OnClick(func() { a.menuPanelNavigate("chat/" + session.ID) }).Children(func() {
 						ui.Column().Style(style.Width(style.Fill), style.Gap(5)).Children(func() {
 							ui.Text(session.Title).Style(style.FontWeight(style.Bold), style.SingleLine(true))
@@ -281,7 +272,6 @@ func (a *App) menuPanelContent() {
 				}
 			})
 		})
-		// TODO(mygo 1.0): controlTileButton no longer takes a context: give the key to the element it makes with .Key
 		controlTileButton(false).Style(style.Width(style.Fill)).Label(tr("Open usage statistics")).OnClick(func() { a.menuPanelNavigate("settings/Usage statistics") }).Children(func() {
 			ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center)).Children(func() {
 				ui.Column().Style(style.Grow(1), style.Gap(5)).Children(func() {

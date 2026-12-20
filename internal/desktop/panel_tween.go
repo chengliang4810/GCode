@@ -167,6 +167,5 @@ func (a *App) panelContentBox(which int, build func()) {
 	if which == 0 {
 		width = max(0, width-1)
 	}
-	// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Box().Style(s.Width(width), s.Height(s.Fill), s.NoShrink(true), s.Overflow(s.Clip)).Children(build)
 }

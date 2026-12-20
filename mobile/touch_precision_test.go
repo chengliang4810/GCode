@@ -17,9 +17,7 @@ func TestAdjacentButtonsTakeTheNearerEdgeAndIgnoreAPullAway(t *testing.T) {
 	tt := ui.NewTester(func() {
 		k := phoneTokens(ui.Current().Theme())
 		ui.Row().Style(s.Gap(0)).Children(func() {
-			// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
 			actionButton(k, actionOptions{Label: "Left", OnClick: func() { left++ }})
-			// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
 			actionButton(k, actionOptions{Label: "Right", OnClick: func() { right++ }})
 		})
 	}, 360, 200)

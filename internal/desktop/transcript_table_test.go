@@ -45,7 +45,6 @@ func TestCollapsedUserTableDoesNotFloatScrollbarAboveComposer(t *testing.T) {
 					c := ui.Current()
 					c.SetTheme(app.palette.UI())
 					app.prepareTranscriptMarkdown()
-					// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).DrawOver(func(_ *ui.Painter, bounds ui.Rect) { app.conversationViewport = bounds }).Children(func() {
 						app.userMessage(message)
 						ui.Spacer().Style(s.Grow(1))
@@ -168,8 +167,6 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				c.SetTheme(app.palette.UI())
-				// TODO(mygo 1.0): .Background(app.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(app.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				c.Root().Style(s.Background(app.palette.Background), s.TextColor(app.palette.Text))
 				app.prepareTranscriptMarkdown()
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(64, 24, 24, 24)).Children(func() {
@@ -339,10 +336,7 @@ func TestTranscriptTableColumnsFollowPanelWidthOnFirstFrame(t *testing.T) {
 				c.SetTheme(app.palette.UI())
 				app.prepareTranscriptMarkdown()
 				app.transcriptTableLayout = layout
-				// TODO(mygo 1.0): .Width(layout.viewport) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Row().Key(mount).Style(s.Width(layout.viewport), s.Justify(s.Center)).Children(func() {
-					// TODO(mygo 1.0): .MaxWidth(layout.width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .Padding(layout.padding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Column().Style(s.Width(s.Fill), s.MaxWidth(layout.width), s.Padding(0, layout.padding)).Children(func() {
 						markdown.View("| First | Last |\n|---|---|\n| one | two |", &app.md)
 					})
@@ -410,12 +404,9 @@ func TestTranscriptWideTableScrollAndPreviewHeader(t *testing.T) {
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		// TODO(mygo 1.0): .Background(app.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(app.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		c.Root().Style(s.Background(app.palette.Background), s.TextColor(app.palette.Text))
 		app.prepareTranscriptMarkdown()
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(64, 20, 20, 20)).Children(func() {
-			// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 			ui.Column().Style(s.Width(s.Fill), s.Height(400)).DrawOver(func(_ *ui.Painter, bounds ui.Rect) { app.conversationViewport = bounds }).Children(func() {
 				ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 					ui.Column().Style(s.Width(320)).Children(func() {

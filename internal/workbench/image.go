@@ -159,7 +159,6 @@ func (s *State) imageDialog() {
 			return
 		}
 		ui.Row().Style(style.Height(30), style.Padding(0, 8), style.Align(style.Center)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(d.file.Name).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(p.Muted))
 			ui.Spacer()
 			s.iconButton("close", "Close image", func() { s.imageOpen.Set(false) })

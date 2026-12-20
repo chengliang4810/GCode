@@ -158,7 +158,6 @@ func TestProjectSelectPlacementAndHoverStates(t *testing.T) {
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				c.DisableAnimations()
-				// TODO(mygo 1.0): .Padding(tc.y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(tc.y, 0, 0, tc.x)).Children(func() {
 					ui.Row().Children(func() { a.projectPicker() })
 				})

@@ -106,9 +106,6 @@ func (a *App) sessionInfoCard() {
 	}
 	s := a.currentSession()
 	// This persistent card belongs to the page, below every popup and modal.
-	// TODO(mygo 1.0): .Left(max(12, left)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Background(a.palette.Overlay.Alpha(.85)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Key("session-info-card").Style(style.Position(style.Absolute), style.Left(max(12, left)), style.Top(50), style.Width(sessionCardWidth), style.Radius(10), style.Background(a.palette.Overlay.Alpha(.85)), style.BorderWidth(1), style.BorderColor(a.palette.Border)).Children(func() {
 		a.infoRow("monitor", a.deviceNameFor(s.DeviceID))
 		a.infoRow("project-default", a.projectNameFor(s.ProjectID))
@@ -124,9 +121,7 @@ func (a *App) sessionInfoCard() {
 		ui.ButtonBase().Key("session-info-branch-changes").Style(style.Width(style.Fill), style.Padding(6, 9), style.Gap(8), style.Justify(style.Start)).Label(tr(action)).OnClick(func() { a.setPanel(1, true); a.workspace.OpenSurface("changes") }).Children(func() {
 			icon(glyph, 16)
 			ui.Text(label).Style(style.FontSize(design.TextSize(design.TextBase)), style.SingleLine(true), style.Grow(1))
-			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Success)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Textf(tr("+%d"), adds).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Readable(a.palette.Success)))
-			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Textf(tr("−%d"), dels).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Readable(a.palette.Danger)))
 		})
 		a.sessionBackgroundTasks(s.ID)
@@ -144,7 +139,6 @@ func (a *App) sessionInfoCard() {
 			}
 			if ended > 0 {
 				key := "session-agents-ended:" + s.ID
-				// TODO(mygo 1.0): controlSessionActivityGroup no longer takes a context: give the key to the element it makes with .Key
 				a.controlSessionActivityGroup("Ended", ended).Key(key).
 					OnClick(func() { a.workspace.OpenSessionAgents(s.ID) })
 			}
@@ -201,7 +195,6 @@ func (a *App) sessionAgentDirectoryGroup(heading string, agents []contracts.Sess
 	}
 	ui.Text(tr(heading)).Style(style.FontWeight(600))
 	for _, child := range agents {
-		// TODO(mygo 1.0): controlSessionActivity no longer takes a context: give the key to the element it makes with .Key
 		a.controlSessionActivity(child.Title,
 			sessionAgentStatus(child), a.sessionAgentElapsed(child)).
 			OnClick(func() { a.workspace.OpenSession(child.ID) })

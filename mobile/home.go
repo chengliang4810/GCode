@@ -216,7 +216,6 @@ func (a *app) homeContents(k tokens, markOpen bool) {
 	if len(devices) == 0 {
 		devices = []pairedDevice{{Phase: a.homeLinkPhase()}}
 	} else {
-		// TODO(mygo 1.0): homeDeviceStrip no longer takes a context: give the key to the element it makes with .Key
 		homeDeviceStrip(k, a.t("All devices"), a.t("Online"), a.t("Offline"), devices, a.home.filter, func(id string) {
 			a.home.filter = id
 			a.home.refresh()
@@ -228,7 +227,6 @@ func (a *app) homeContents(k tokens, markOpen bool) {
 			if len(pending) > 0 {
 				projectListHeading(k, a.t("Needs attention"))
 				for i, row := range pending {
-					// TODO(mygo 1.0): conversationRow no longer takes a context: give the key to the element it makes with .Key
 					conversationRow(k, rowOptions{
 						Title: row.Title, StatusReading: a.t(row.StatusLabel), Tag: a.homeDeviceTag(row.device),
 						Status: row.StatusLabel, Online: row.device.Phase == phaseLive, Time: a.activityTime(row.Updated),
@@ -239,10 +237,8 @@ func (a *app) homeContents(k tokens, markOpen bool) {
 			}
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 				ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
-					// TODO(mygo 1.0): projectSearch no longer takes a context: give the key to the element it makes with .Key
 					projectSearch(k, a.t("Search"), a.projectQuery)
 				})
-				// TODO(mygo 1.0): feedbackSlot no longer takes a context: give the key to the element it makes with .Key
 				ui.DynamicOn(a.feedbackUpdates().Get, func(notice string) { feedbackSlot(k, notice) })
 			})
 			ui.DynamicOn(a.projectQuery.Get, func(query string) {
@@ -259,7 +255,6 @@ func (a *app) homeContents(k tokens, markOpen bool) {
 					if len(row.Sessions) > 0 {
 						title = fmt.Sprintf("%s (%d)", title, len(row.Sessions))
 					}
-					// TODO(mygo 1.0): conversationRow no longer takes a context: give the key to the element it makes with .Key
 					conversationRow(k, rowOptions{
 						Title: title, Subtitle: row.Preview, Tiles: row.MosaicTitles, Time: a.activityTime(row.Updated), Tag: a.homeDeviceTag(row.device),
 						Project: true, Separator: i < len(projects)-1, Status: homeProjectStatus(row.projectRow), Online: row.device.Phase == phaseLive,

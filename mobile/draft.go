@@ -35,15 +35,12 @@ func (a *app) composerPosition() *conversationNavigation {
 
 func (a *app) draftPane(k tokens, back bool) {
 	draft := &a.deviceNavigation().newChat
-	// TODO(mygo 1.0): .Background(k.ConversationPage) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(k.ConversationPage)).Children(func() {
 		bar := barOptions{Title: a.t("New conversation"), Trailing: func() {
-			// TODO(mygo 1.0): feedbackSlot no longer takes a context: give the key to the element it makes with .Key
 			ui.DynamicOn(a.feedbackUpdates().Get, func(notice string) { feedbackSlot(k, notice) })
 		}}
 		if back {
 			bar.Leading = func() {
-				// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
 				barIcon(k, "alt-arrow-left", a.t("Back"), false, a.back)
 			}
 		}
@@ -59,8 +56,6 @@ func (a *app) draftPane(k tokens, back bool) {
 			})
 		}
 		body.Children(func() {
-			// TODO(mygo 1.0): .Padding(k.PagePadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Gap(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Column().Style(s.Width(s.Fill), s.Padding(k.PagePadding), s.Gap(k.GapSmall)).Children(func() {
 				a.draftTargetEntry(k, draft)
 			})

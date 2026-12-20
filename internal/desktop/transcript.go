@@ -753,9 +753,7 @@ func (a *App) activityFileContext(path string) (contracts.File, func()) {
 
 func (a *App) activityDetail(block contracts.Block, live bool) {
 	if block.Subagent != nil {
-		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(block.Subagent.Task).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted))
-		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(block.Subagent.Summary).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted))
 		return
 	}
@@ -880,12 +878,10 @@ func (a *App) transcriptFooter(message contracts.Message, hovered func() bool) {
 			if a.replyRetryable(message) {
 				// A reply whose own turn failed or was interrupted can be asked
 				// for again; the engine reuses the tool results it already has.
-				// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
 				iconButton("refresh", tr("Retry response")).Disabled(a.sessionRunInFlight(message.SessionID)).OnClick(func() {
 					a.dispatch(contracts.RetryMessage{SessionID: message.SessionID})
 				})
 			}
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(date(message.CreatedAt.Local(), "Jan 2, 3:04 PM")).Key("message-date:"+message.ID).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted))
 		})
 		row.Style(ui.LiveOpacity(func() float32 {

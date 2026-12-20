@@ -33,10 +33,6 @@ func TestSettingsControlsSwitchGeometryAcrossPages(t *testing.T) {
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				c.SetTheme(theme)
-				// TODO(mygo 1.0): .Font(theme.Font) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .FontSize(fontSize) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .Background(theme.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(theme.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				c.Root().Style(style.Font(theme.Font), style.FontSize(fontSize), style.Background(theme.Background), style.TextColor(theme.Text))
 				app.settingsView()
 			}, 1100, 1400)
@@ -70,9 +66,7 @@ func TestSettingsControlsKeyboardAndDisabledState(t *testing.T) {
 		c := ui.Current()
 		c.SetTheme(app.palette.UI())
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16), style.Gap(12)).Children(func() {
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			designsystem.Checkbox(&checked, "Shared check").Key("check").Disabled(disabled.Get)
-			// TODO(mygo 1.0): controlSwitch no longer takes a context: give the key to the element it makes with .Key
 			app.controlSwitch(&enabled, "Shared switch", false, func(bool) { changes++ }).Disabled(disabled.Get)
 		})
 	}, 500, 300)
@@ -120,23 +114,15 @@ func TestSettingsControlsCompactButtonGeometryAndInput(t *testing.T) {
 				tt := ui.NewTester(func() {
 					c := ui.Current()
 					c.SetTheme(theme)
-					// TODO(mygo 1.0): .Font(theme.Font) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .FontSize(fontSize) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					c.Root().Style(style.Font(theme.Font), style.FontSize(fontSize))
 					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12), style.Gap(8)).Children(func() {
 						ui.Row().Style(style.Gap(4)).Children(func() {
-							// TODO(mygo 1.0): chipDismissButton no longer takes a context: give the key to the element it makes with .Key
 							chipDismissButton("Dismiss chip").Disabled(disabled.Get).OnClick(func() { clicks++ })
-							// TODO(mygo 1.0): attachmentDismissButton no longer takes a context: give the key to the element it makes with .Key
 							attachmentDismissButton("Dismiss attachment").Disabled(disabled.Get).OnClick(func() { clicks++ })
-							// TODO(mygo 1.0): disclosureIconButton no longer takes a context: give the key to the element it makes with .Key
 							disclosureIconButton("alt-arrow-up", "Fold message").Disabled(disabled.Get).OnClick(func() { clicks++ })
-							// TODO(mygo 1.0): inlineIconButton no longer takes a context: give the key to the element it makes with .Key
 							inlineIconButton("pen", "Edit path").Disabled(disabled.Get).OnClick(func() { clicks++ })
 						})
-						// TODO(mygo 1.0): compactTextButton no longer takes a context: give the key to the element it makes with .Key
 						compactTextButton("Folder").Style(style.AlignSelf(style.Start)).Label("Compact folder")
-						// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
 						textButton("Folder").Style(style.AlignSelf(style.Start)).Label("Regular folder")
 					})
 				}, float32(width), 240)
@@ -193,8 +179,6 @@ func TestSettingsControlsGallery(t *testing.T) {
 		tt := ui.NewTester(func() {
 			c := ui.Current()
 			c.SetTheme(app.palette.UI())
-			// TODO(mygo 1.0): .Background(app.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(app.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			c.Root().Style(style.Font("Geist"), style.FontSize(design.UIFontSize), style.Background(app.palette.Background), style.TextColor(app.palette.Text))
 			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Gap(16)).Children(func() {
 				ui.Text("Shared settings controls").Style(style.FontSize(22), style.FontWeight(600))
@@ -207,18 +191,13 @@ func TestSettingsControlsGallery(t *testing.T) {
 					iconButton("refresh", "Refresh")
 				})
 				ui.Row().Style(style.Gap(16), style.Align(style.Center)).Children(func() {
-					// TODO(mygo 1.0): controlSwitch no longer takes a context: give the key to the element it makes with .Key
 					app.controlSwitch(&on, "Enabled switch", false, nil)
-					// TODO(mygo 1.0): controlSwitch no longer takes a context: give the key to the element it makes with .Key
 					app.controlSwitch(&off, "Off switch", false, nil)
-					// TODO(mygo 1.0): controlSwitch no longer takes a context: give the key to the element it makes with .Key
 					app.controlSwitch(&on, "Disabled switch", true, nil)
-					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 					designsystem.Checkbox(&check, "Checkbox").Key("check")
 				})
 				designsystem.TextInput(&text).Element.Key("text").Style(style.Width(style.Fill)).Label("Text field")
 				designsystem.TextInput(&text).Element.Key("disabled-input").Style(style.Width(style.Fill)).Label("Disabled field").Disabled(true)
-				// TODO(mygo 1.0): controlSecretInput no longer takes a context: give the key to the element it makes with .Key
 				controlSecretInput(&secret, false, secret != "", func(input *ui.TextInputElement) {
 					input.Placeholder("API Key").Label("Secret field")
 				}, func() {})
@@ -283,8 +262,6 @@ func TestSettingsControlsPrimaryUsesAccent(t *testing.T) {
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				c.SetTheme(app.palette.UI())
-				// TODO(mygo 1.0): .Background(app.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(app.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				c.Root().Style(style.Font("Geist"), style.FontSize(design.UIFontSize), style.Background(app.palette.Background), style.TextColor(app.palette.Text))
 				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16), style.Gap(12)).Children(func() { app.customProviderSettings() })
 			}, 1000, 800)
@@ -351,7 +328,6 @@ func TestHorizontalScrollbarRingsItsThumb(t *testing.T) {
 		c := ui.Current()
 		c.SetTheme(app.palette.UI())
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16)).Children(func() {
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			designsystem.HorizontalScrollbar(&value, 100, 200).Key("scroll").Style(style.Width(style.Fill)).Label("Scroll table horizontally")
 		})
 	}, 400, 80)

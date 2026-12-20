@@ -120,7 +120,6 @@ func (a *App) providerLogoDialog() {
 						}).OnClick(func() { a.chooseProviderLogo(brand.ID) })
 				}
 			})
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			ui.Show(loading, func() {
 				ui.Text(tr("Fetching website logo…")).Key("provider-logo-loading").Style(s.Width(s.Fill))
 			})

@@ -15,14 +15,10 @@ func (a *App) sidebarView() {
 	// sidebar's own content (crates/ui/src/shell.rs).
 	c := ui.Current()
 	tone := design.SidebarTone(a.palette)
-	// TODO(mygo 1.0): .Background(tone) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Label(tr("Session sidebar")).Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(tone)).Draw(func(p *ui.Painter, bounds ui.Rect) {
 		p.Fill(ui.Rect{X: bounds.X + bounds.W - 1, Y: bounds.Y, W: 1, H: bounds.H}, a.palette.Border, 0)
 	}).Children(func() {
-		// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
 		bar := c.TitleBar()
-		// TODO(mygo 1.0): .Height(titlebarLayoutHeight(bar)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Padding(titlebarTopPadding(bar)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Key("sidebar-titlebar").Style(style.Dynamic(func() style.Attr {
 			title := bar.Get()
 			return style.Of(style.Height(titlebarLayoutHeight(title)), style.Padding(titlebarTopPadding(title), 8, 0, titlebarNavigationLeft(title)))
@@ -35,7 +31,6 @@ func (a *App) sidebarView() {
 				iconButton("plus", tr("New conversation")).OnClick(a.newConversation)
 			})
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		ui.DynamicOn(func() bool { return a.routeSignal().Get() == "settings" }, func(settings bool) {
 			if settings {
 				a.settingsNavigation()
@@ -64,7 +59,6 @@ func (a *App) sidebarView() {
 						// shifting it: a margin moves a full-width row past the
 						// list's right padding, so its wash ran to the sidebar's
 						// edge while top-level rows stopped short.
-						// TODO(mygo 1.0): .Padding(design.Sidebar().ChildInset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Column().Style(style.Width(style.Fill), style.Padding(0, 0, 0, design.Sidebar().ChildInset)).Children(func() {
 							a.sidebarConversationContent(row)
 						})
@@ -187,7 +181,6 @@ func (a *App) sidebarView() {
 					}
 				})
 				if a.sidebarUI.focusList {
-					// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 					list.AutoFocus()
 					a.sidebarUI.focusList = false
 				}
@@ -198,7 +191,6 @@ func (a *App) sidebarView() {
 				})
 			}
 		})
-		// TODO(mygo 1.0): .Gap(design.Sidebar().FooterGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Key("sidebar-footer").Role(ui.RoleGroup).Label(tr("Sidebar actions")).Style(style.Height(54), style.Padding(10, 12), style.Justify(style.End), style.Gap(design.Sidebar().FooterGap), style.Align(style.Center)).Children(func() {
 			updateIconButton(tr("Check for updates…")).Key("sidebar-updates").
 				Disabled(a.checkForUpdates == nil).OnClick(a.checkForUpdates)
@@ -225,14 +217,11 @@ func sidebarLeftInset(bar ui.TitleBar) float32 {
 func (a *App) sidebarNavigation() {
 	c := ui.Current()
 	s := design.Sidebar()
-	// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
 	bar := c.TitleBar()
-	// TODO(mygo 1.0): .Padding(s.NavigationPaddingY) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Key("sidebar-primary-navigation").Style(style.Width(style.Fill), style.Dynamic(func() style.Attr {
 		return style.Padding(s.NavigationPaddingY, s.PaddingX, s.NavigationPaddingY, sidebarLeftInset(bar.Get()))
 	})).Children(func() {
 		label := tr("New conversation")
-		// TODO(mygo 1.0): controlSidebarRow no longer takes a context: give the key to the element it makes with .Key
 		newConversation := controlSidebarRow(label, false).Key("sidebar-new-conversation").OnClick(a.newConversation)
 		for _, shortcut := range a.state.Settings.Shortcuts {
 			if shortcut.ID == "newSession" {
@@ -249,19 +238,15 @@ func (a *App) sidebarNavigation() {
 			ui.Text(tr("Automations")).Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 		})
 	})
-	// TODO(mygo 1.0): .Background(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.palette.Border), style.NoShrink(true))
 }
 
 func (a *App) sidebarListToolbar() {
 	c := ui.Current()
-	// TODO(mygo 1.0): .Padding(sidebarLeftInset(c.TitleBar().Get()) + design.Sidebar().RowPaddingX) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
 	bar := c.TitleBar()
 	ui.Row().Key("sidebar-list-toolbar").Style(style.Width(style.Fill), style.Dynamic(func() style.Attr {
 		return style.Padding(8, 8, 4, sidebarLeftInset(bar.Get())+design.Sidebar().RowPaddingX)
 	}), style.Gap(2), style.Align(style.Center)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(tr("Conversation list")).Style(style.Grow(1), style.SingleLine(true), style.FontSize(design.TextSize(design.TextBase)), style.FontWeight(500), style.TextColor(a.palette.Muted))
 		iconButton("palette-search", tr("Search conversations")).Key("sidebar-search").
 			OnClick(func() {
@@ -282,7 +267,6 @@ func (a *App) sidebarSection(row sidebarRow) {
 	if projects {
 		closed = &a.sidebarUI.projectsClosed
 	}
-	// TODO(mygo 1.0): .MinHeight(design.Sidebar().HeaderHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Key(row.Key).Style(style.Width(style.Fill), style.MinHeight(design.Sidebar().HeaderHeight), style.Margin(6, 0, 0, 0), style.Align(style.Center)).Children(func() {
 		controlSidebarHeading(a.sidebarHeaderText(row)).Key(row.Key + ":toggle").Expanded(!*closed).OnClick(func() {
 			*closed = !*closed
@@ -334,7 +318,6 @@ func (a *App) sidebarProjectRow(row sidebarRow) {
 	}
 	closed := a.expanded[row.Group]
 	container := controlSidebarProjectRow(row.Header, false, offline).Key("sidebar-project-row:" + row.ProjectID)
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	hovered := ui.NewSignal(false)
 	preview := ui.NewSignal(false)
 	c := ui.Current()
@@ -404,7 +387,6 @@ func (a *App) sidebarProjectRow(row sidebarRow) {
 						a.sidebarUI.dialogs().removeProject.Set(true)
 					})
 				})
-			// TODO(mygo 1.0): inlineIconButton no longer takes a context: give the key to the element it makes with .Key
 			inlineIconButton("pen-new-square",
 				fmt.Sprintf(tr("New conversation in %s"), row.Header)).Key("sidebar-project-new-conversation:" + row.ProjectID).
 				OnClick(func() { a.newProjectConversation(row.ProjectID) })
@@ -415,7 +397,6 @@ func (a *App) sidebarProjectRow(row sidebarRow) {
 			{Icon: "chat-round-line", Text: fmt.Sprintf(tr("%d chats"), row.Count)},
 			{Icon: "folder", Text: project.Path, Mono: true},
 		}
-		// TODO(mygo 1.0): ui.TooltipBase takes the tip's text in 1.0, which also names the anchor for assistive technology: ui.TooltipBase(anchor, text, fn)
 		ui.Show(preview.Get, func() {
 			ui.AttachTo(container, ui.Placement{Side: ui.SideRight, Align: style.Center, Offset: 6}, func(tip ui.Element) {
 				tip.PassThrough(true).Role(ui.RoleTooltip)
@@ -433,18 +414,13 @@ func (a *App) sidebarProjectActivity(row sidebarRow) {
 		return
 	}
 	label := tr(row.Activity.Label())
-	// TODO(mygo 1.0): .Size(design.Sidebar().IconSize) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Box().Key("sidebar-project-activity:"+row.ProjectID).Style(style.Width(design.Sidebar().IconSize), style.Height(design.Sidebar().IconSize), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Label(label).Tooltip(label).Children(func() {
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch row.Activity {
 		case sidebarActivityAwaiting:
-			// TODO(mygo 1.0): .Background(a.palette.Warning) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(a.palette.Warning))
 		case sidebarActivityErrored:
-			// TODO(mygo 1.0): .TextColor(a.palette.Danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Style(style.TextColor(a.palette.Danger)).Children(func() { icon("close-circle", 12) })
 		default:
-			// TODO(mygo 1.0): .TextColor(a.palette.Accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Spinner().Style(style.Width(12), style.Height(12), style.TextColor(a.palette.Accent))
 		}
 	})

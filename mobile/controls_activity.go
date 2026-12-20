@@ -36,14 +36,12 @@ func drawStepGlyph(k tokens, o stepOptions, color s.Color, still bool) {
 		if o.Motion != stepMotionNone {
 			color = k.AccentInk
 		}
-		// TODO(mygo 1.0): .Size(size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Icon(o.Glyph).Style(s.Width(size), s.Height(size), s.TextColor(color))
 		return
 	}
 	switch o.Motion {
 	case stepMotionTerminal:
 		const blink = 550 * time.Millisecond
-		// TODO(mygo 1.0): .Size(size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		glyph := ui.Icon(icon("terminal-no-cursor")).Style(s.Width(size), s.Height(size), s.TextColor(color))
 		start := o.Start
 		if start.IsZero() {
@@ -60,7 +58,6 @@ func drawStepGlyph(k tokens, o stepOptions, color s.Color, still bool) {
 		})
 	case stepMotionWriting:
 		const period = 1100 * time.Millisecond
-		// TODO(mygo 1.0): .Size(size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		glyph := ui.Box().Style(s.Width(size), s.Height(size))
 		start := o.Start
 		if start.IsZero() {
@@ -74,7 +71,6 @@ func drawStepGlyph(k tokens, o stepOptions, color s.Color, still bool) {
 			p.Image(o.Glyph, pen, ui.Contain)
 		})
 	case stepMotionPending:
-		// TODO(mygo 1.0): .Size(size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Style(s.Width(size), s.Height(size), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			workingIndicator(color, o.Start)
 		})
@@ -104,18 +100,13 @@ func workingIndicator(color s.Color, start time.Time) {
 
 func drawWorkingContent(k tokens, display mobileWorkingDisplay, showCaption bool) {
 	if !display.retry {
-		// TODO(mygo 1.0): workingIndicator no longer takes a context: give the key to the element it makes with .Key
 		// The run's start anchors the phase, so a rebuilt indicator goes on instead of beginning again.
 		workingIndicator(k.Muted, display.since)
 	}
 	if showCaption || display.retry {
-		// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(display.caption).Key("working-caption").Style(s.FontSize(k.Body), s.TextColor(k.Muted), s.MinWidth(0), s.Shrink(1), s.SingleLine(true))
 	}
 	if display.elapsed != nil {
-		// TODO(mygo 1.0): .FontSize(k.Caption) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(display.elapsed).Key("working-elapsed").Style(s.FontSize(k.Caption), s.TextColor(k.Muted), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
 	}
 }

@@ -141,13 +141,10 @@ func (a *App) footerContextCard(usage contracts.ContextUsage) {
 	fraction, known := usage.Fraction()
 	ui.Column().Style(style.Width(style.Fill), style.Padding(8), style.Gap(16)).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Height(24), style.Align(style.Center), style.Gap(12)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(a.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(tr("Context window")).Style(style.FontSize(design.TextSize(design.TextBase)), style.FontWeight(500), style.TextColor(a.palette.Text))
 			ui.Box().Style(style.Grow(1))
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(footerContextSummary(usage, a.state.Settings.General.Language)).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted), style.SingleLine(true), style.FontFeatures("tnum"))
 		})
-		// TODO(mygo 1.0): .Background(a.palette.Faint.Alpha(.12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Key("context-capacity-progress").Label("context-capacity-progress").Style(style.Width(style.Fill), style.Height(8), style.Radius(4), style.Background(a.palette.Faint.Alpha(.12)), style.Overflow(style.Clip)).Tooltip(footerContextDetails(usage, a.state.Settings.General.Language)).Draw(func(p *ui.Painter, bounds ui.Rect) {
 			if !known || fraction <= 0 {
 				return
@@ -159,7 +156,6 @@ func (a *App) footerContextCard(usage contracts.ContextUsage) {
 }
 
 func (a *App) footerRing(label, value string, fraction func() float64, arc func() style.Color, text style.Color, open func() bool) ui.Element {
-	// TODO(mygo 1.0): .Radius(design.Controls().ButtonRadius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	button := ui.ButtonBase().Style(style.Height(max(24, design.TextSize(design.TextSmall)*1.5)), style.Padding(0, 6), style.Radius(design.Controls().ButtonRadius), style.Gap(5), style.Align(style.Center), style.TextColor(text)).Label(tr(label))
 	if value != "" {
 		button.Tooltip(tr(label) + ": " + tr(value))

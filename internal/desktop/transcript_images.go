@@ -49,7 +49,6 @@ func (a *App) transcriptImageBlock(sessionID string, document *parser.Document, 
 			in := inlines[i]
 			if in.Kind == parser.Image {
 				label := parser.PlainText(inlines[i+1 : in.Next])
-				// TODO(mygo 1.0): transcriptImage no longer takes a context: give the key to the element it makes with .Key
 				a.transcriptImage(sessionID, in, label)
 			}
 		}

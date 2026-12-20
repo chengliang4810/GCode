@@ -123,9 +123,7 @@ func (a *App) subagentSettings() {
 				found += a.customSubagentList(query)
 				found += a.globalResourceSettings(query, a.state.UserResources.GlobalAgents, globalAgentLabels)
 				found += a.fileSubagentSettings(query)
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if found == 0 {
-					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(tr("No matching subagents")).Style(s.TextColor(a.palette.Muted))
 				}
 			})
@@ -178,7 +176,6 @@ func (a *App) subagentEditor() {
 
 func (a *App) builtinSubagentList(query string) int {
 	found := 0
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, profile := range contracts.EffectiveSubagentProfiles(a.state.Settings.Subagents) {
 		if !contracts.IsBuiltinSubagent(profile.ID) {
 			continue
@@ -192,7 +189,6 @@ func (a *App) builtinSubagentList(query string) int {
 			designsystem.RowButton().Style(s.Grow(1), s.Width(180), s.MinWidth(0)).Label(tr("Edit subagent") + " " + id).OnClick(func() { a.editSubagent(&profile) }).Children(func() {
 				ui.Column().Style(s.MinWidth(0), s.Gap(3)).Children(func() {
 					controlResourceNameWithTag(id, tr("Built-in"))
-					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(profile.Description).Style(s.MinWidth(0), s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted))
 				})
 			})
@@ -220,7 +216,6 @@ func (a *App) builtinSubagentList(query string) int {
 				}
 			})
 			enabled := !profile.Disabled
-			// TODO(mygo 1.0): controlSwitch no longer takes a context: give the key to the element it makes with .Key
 			a.controlSwitch(&enabled, tr("Enable")+" "+id, false, func(enabled bool) {
 				profile.Disabled = !enabled
 				a.storeSubagentProfile(profile)
@@ -254,7 +249,6 @@ func (a *App) subagentSettingsForm() {
 			prompt.Element.Key("subagent-prompt").Label(tr("Subagent prompt")).Style(s.Height(140))
 			useProject := !state.subagent.SkipProjectInstructions
 			designsystem.Checkbox(&useProject, tr("Use project instructions")).Key("subagent-project-instructions").OnChange(func() { state.subagent.SkipProjectInstructions = !useProject })
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(tr("Available tools")).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted))
 			all := len(state.subagent.Tools) == 0
 			defaults := ui.NewSignal(all)
@@ -291,7 +285,6 @@ func (a *App) subagentSettingsForm() {
 			}, func(string) {
 				a.renderSubagentReasoning(a.subagentSelectedModel(), &state.subagentReasoning, "", 0, state.refreshSubagent)
 			})
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			ui.Show(func() bool {
 				state.subagentUpdates().Get()
 				return !a.subagentSelectionValid()

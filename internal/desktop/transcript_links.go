@@ -59,7 +59,6 @@ func (a *App) transcriptOptions(sessionID string, user bool) *markdown.Options {
 	options.InlineMath, options.LinkIcon = base.InlineMath, base.LinkIcon
 	options.Resolve, options.Preview = base.Resolve, base.Preview
 	options.HTML, options.LoadImage, options.WrapCode, options.Reveal = base.HTML, base.LoadImage, base.WrapCode, base.Reveal
-	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	options.LinkMenu = linkui.MarkdownMenu(a.linkConfig(sessionID, "", c.OpenURL))
 	options.OnLink = func(raw string) { a.openTranscriptLink(sessionID, raw) }
 	options.Block = func(document *parser.Document, index int) bool {
@@ -284,7 +283,6 @@ func disambiguatedLinkLabel(absolute string, matches []string) string {
 
 func (a *App) linkMarkdownBlock(document *parser.Document, index int, theme *markdown.Theme) bool {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	config := a.linkConfig(a.linkSource, "", c.OpenURL)
 	return linkui.Block(document, index, config, theme)
 }

@@ -92,7 +92,6 @@ func footerGitTester(a *App) *ui.Tester {
 		c := ui.Current()
 		a.palette = design.Palette("gcode-dark", true)
 		c.SetTheme(a.palette.UI())
-		// TODO(mygo 1.0): .TextColor(a.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		c.Root().Style(style.Font("Geist"), style.FontSize(13), style.TextColor(a.palette.Text))
 		design.ApplyReferenceTypography()
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Justify(style.End)).Children(func() {

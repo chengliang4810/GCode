@@ -10,7 +10,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type messageEditorState struct {
 	open, focus                            bool
 	session, message, text, requestID, err string
@@ -140,7 +139,6 @@ func (a *App) userMessageEditor(m contracts.Message) {
 				ui.Text(tr(message)).Style(style.TextColor(a.palette.Muted))
 			}
 		})
-		// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
 		textButton(tr("Cancel")).Disabled(busy).OnClick(func() {
 			*s = messageEditorState{}
 			a.publishTranscriptUpdates()

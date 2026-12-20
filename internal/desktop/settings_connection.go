@@ -61,14 +61,12 @@ func (a *App) setConnectionInfo(info contracts.ConnectionInfo) {
 }
 
 func (a *App) runtimeDeviceSettings() {
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, device := range a.state.Devices {
 		if device.Current {
 			continue
 		}
 		a.settingsCard(func() {
 			a.settingsRow(device.Name, devicePlatform(device.Platform), func() {
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(tr("Online")).Style(s.TextColor(a.palette.Muted))
 			})
 		})
@@ -138,9 +136,7 @@ func (a *App) remoteConnectionSettingsBody(pairing *connectionPairingState) {
 						})
 				}
 			})
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if info.Pending && a.switchDevice == nil {
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(tr("Restart the desktop app to apply the connection change. Host tasks continue running.")).
 					Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted), s.Margin(0, 16, 12, 16))
 			}

@@ -131,11 +131,8 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 		viewport.Children(func() {
 			scroller := ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Width(style.Fill), style.Height(style.Fill), style.Gap(4), style.Align(style.Center)).Label(tr("Scroll workspace tabs")).TrackScroll(scroll).Scrollbars(false)
 			scroller.Children(func() {
-				// TODO(mygo 1.0): ui.TabsBase takes a signal in 1.0, not a pointer: keep s.active in a *ui.Signal and pass it
 				parts := ui.TabsBase(s.tabSelection)
-				// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
 				parts.List.Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-					// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					for i, tab := range s.tabs {
 						title := s.tabTitle(tab)
 						textWidth := c.ShapeText(title, titleTypography, 0).Width
@@ -143,17 +140,9 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 						width := min(maxTabWidth, max(minTabWidth, float32(math.Ceil(float64(textWidth)))+chromeWidth))
 						// Keep close beside the semantic tab: MyGo treats tabs as
 						// accessibility leaves and would hide a nested button.
-						// TODO(mygo 1.0): .Size(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						slot := ui.Box().Key("workspace-tab-slot:"+tab.kind+":"+tab.id).Style(style.Width(width), style.Height(24), style.NoShrink(true))
 						slot.Children(func() {
-							// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 							detail := func() string { return s.tabDetail(tab) }
-							// TODO(mygo 1.0): .Tab() takes no index in 1.0: the first call makes tab 0, the next tab 1, so call it in their order (it was i)
-							// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-							// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-							// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-							// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-							// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 							chip := parts.Tab().Key(tab.kind+":"+tab.id).Label(title).Description(detail).Style(style.Width(width), style.Height(24), style.Padding(0, tabPadding), style.Gap(tabGap), style.Radius(6)).Drag(TabDrag{Kind: tab.kind, ID: tab.id, Title: title, Host: s.Host, source: s}).OnDragging(s.tabDragHeld)
 							tooltipDetail := func() string {
 								text := detail()
@@ -208,7 +197,6 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 											return .78
 										}))
 									} else {
-										// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 										icon := ui.Icon(assets.Icon(tabIcon(tab.kind))).Style(style.Width(12), style.Height(12), style.TextColor(p.Muted))
 										icon.Style(ui.LiveOpacity(func() float32 {
 											if selected() {
@@ -320,7 +308,6 @@ func tabStripButton(key, label, tooltip, icon string, size, glyphSize float32, p
 		button.Style(style.Background(animated.Get))
 	}
 	button.Children(func() {
-		// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Icon(assets.Icon(icon)).Style(style.Width(glyphSize), style.Height(glyphSize), style.TextColor(p.Muted))
 	})
 	return button

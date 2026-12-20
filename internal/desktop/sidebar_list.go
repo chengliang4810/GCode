@@ -76,33 +76,27 @@ func (a *App) sidebarHeader(row sidebarRow, index int) {
 	if !closed && !timeline {
 		below = 2
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if row.SessionGroup && a.sidebarUI.renameID == "group:"+row.GroupID {
 		rowHeight := design.Sidebar().HeaderHeight
 		if a.sidebarUI.renameError != "" {
 			rowHeight += design.TextSize(design.TextSmall)*1.5 + 4
 		}
-		// TODO(mygo 1.0): .Height(rowHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		editor := styleSidebarRow(ui.Row(), a.sidebarHeaderText(row), false).
 			Style(s.Margin(above, 0, below, 0), s.Height(rowHeight))
 		editor.Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-				// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep a.sidebarUI.renameTitle in a *ui.Signal and pass it
 				title := ui.NewSignal(a.sidebarUI.renameTitle)
 				input := ui.TextInputBase(title).OnChange(func() { a.sidebarUI.renameTitle = title.Peek() }).OnSubmit(a.commitSidebarRename)
 				input.Label(tr("Group name")).Style(s.Width(s.Fill), s.MinWidth(0), s.FontSize(design.TextSize(design.TextBase))).OnShortcut(0, ui.KeyEscape, func() { a.cancelSidebarRename("group:" + row.GroupID) })
 				if a.sidebarUI.focusRename {
-					// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 					input.SetTextSelection(0, len([]rune(a.sidebarUI.renameTitle)))
 					input.AutoFocus()
 					a.sidebarUI.focusRename = false
-					// TODO(mygo 1.0): .ScrollIntoView takes ui.ScrollIntoViewOptions{Align: …} in 1.0 (zero: as little as shows it) and returns nothing
 					editor.ScrollIntoView(ui.ScrollIntoViewOptions{})
 				}
 				if a.sidebarUI.renameError != "" {
 					message := tr("Rename failed")
 					ui.Row().Key("sidebar-group-rename-error:"+row.GroupID).Role(ui.RoleAlert).Label(message).Description(a.sidebarUI.renameError).Style(s.Width(s.Fill), s.MinWidth(0)).Children(func() {
-						// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(message).Style(s.Width(s.Fill), s.SingleLine(true), s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Readable(a.palette.Danger))).Tooltip(a.sidebarUI.renameError)
 					})
 				}
@@ -129,9 +123,7 @@ func (a *App) sidebarHeader(row sidebarRow, index int) {
 			icon("folder", 13)
 		}
 		ui.Text(a.sidebarHeaderText(row)).Style(s.FontSize(design.TextSize(design.TextBase)), s.FontWeight(500))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if closed && !timeline {
-			// TODO(mygo 1.0): .Background(a.palette.Hover) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(fmt.Sprint(row.Count)).Style(s.FontSize(design.TextSize(design.TextSmall)), s.Font("Geist Mono"), s.Padding(0, 4), s.Radius(4), s.Background(a.palette.Hover))
 		}
 		ui.Spacer()

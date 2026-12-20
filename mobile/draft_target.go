@@ -147,9 +147,7 @@ func (a *app) draftTargetCard(k tokens, draft *newConversationDraft) {
 		draft.targetPicker.visibility().Set(true)
 	}
 	disabled := draft.submitting || !a.link.connected()
-	// TODO(mygo 1.0): card no longer takes a context: give the key to the element it makes with .Key
 	card(k, func() {
-		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 		cardRow(k, cardRowOptions{
 			Glyph: icon("folder"), Label: a.t("Project"), Value: label, Chevron: true,
 			Disabled: disabled, OnClick: func() { openPicker(false) },
@@ -169,7 +167,6 @@ func (a *app) draftTargetCard(k tokens, draft *newConversationDraft) {
 			subtitle = a.t("New worktree")
 		}
 		cardDivider(k)
-		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 		cardRow(k, cardRowOptions{
 			Label: a.t("Branch"), Value: branch, Subtitle: subtitle, Chevron: true,
 			Disabled: disabled, OnClick: func() { openPicker(true) },
@@ -215,18 +212,15 @@ func (a *app) draftTargetSheetContent(k tokens, draft *newConversationDraft) {
 	queryText := ui.NewSignal("")
 	phoneBottomSheet(k, picker.open, title, func() {
 		phoneBar(k, barOptions{Title: title, Trailing: func() {
-			// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
 			barEntry(k, barEntryOptions{
 				Label: a.t("Done"), OnClick: func() { picker.open.Set(false) },
 			})
 		}})
 		ui.Column().Style(s.Width(s.Fill), s.NoShrink(true)).Children(func() {
 			if picker.branches {
-				// TODO(mygo 1.0): cardSwitch no longer takes a context: give the key to the element it makes with .Key
 				cardSwitch(k, "folder", a.t("New worktree"),
 					draft.newWorktree[project.ID], func(enabled bool) { draft.setNewWorktree(project, enabled) })
 			}
-			// TODO(mygo 1.0): cardField no longer takes a context: give the key to the element it makes with .Key
 			cardFieldSignal(k, search, "", queryText, "", false, nil)
 		})
 		ui.ScrollView().Key(picker.branches).Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
@@ -245,7 +239,6 @@ func (a *app) draftTargetSheetContent(k tokens, draft *newConversationDraft) {
 
 func (a *app) draftProjectRows(k tokens, draft *newConversationDraft, query string) {
 	if draft.projectID != "" {
-		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 		cardRow(k, cardRowOptions{
 			Label: a.t("No project"), Radio: true, OnClick: func() { a.pickDraftProject(draft, "") },
 		})
@@ -256,7 +249,6 @@ func (a *app) draftProjectRows(k tokens, draft *newConversationDraft, query stri
 			continue
 		}
 		found = true
-		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 		cardRow(k, cardRowOptions{
 			Glyph: icon("folder"), Label: row.Name, Subtitle: row.Path, Radio: true, Chosen: row.ID == draft.projectID,
 			OnClick: func() { a.pickDraftProject(draft, row.ID) },
@@ -288,7 +280,6 @@ func (a *app) draftBranchRows(k tokens, draft *newConversationDraft, project con
 		}
 		a.notice = ""
 	}
-	// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 	cardRow(k, cardRowOptions{
 		Label: a.t("Current checkout"), Value: project.Branch, Radio: true, Chosen: draft.branch == "",
 		OnClick: func() { pick("") },
@@ -305,7 +296,6 @@ func (a *app) draftBranchRows(k tokens, draft *newConversationDraft, project con
 		if needsWorktree {
 			subtitle = a.t("New worktree")
 		}
-		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 		cardRow(k, cardRowOptions{
 			Label: branch, Subtitle: subtitle, Radio: true, Chosen: branch == draft.branch,
 			Disabled: needsWorktree, OnClick: func() { pick(branch) },
