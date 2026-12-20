@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"gcode/internal/appusage"
 	"gcode/internal/contracts"
@@ -25,7 +26,7 @@ func TestSettingsUsageThemesAndNarrowWindows(t *testing.T) {
 					app.state.Settings.Appearance.ThemeID = "gcode-dark"
 				}
 				app.state.Messages = make(map[string][]contracts.Message)
-				now := app.now()
+				now := time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC)
 				for i := range 40 {
 					model := "custom/model-a"
 					if i%3 == 0 {

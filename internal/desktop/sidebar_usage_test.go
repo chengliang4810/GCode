@@ -13,7 +13,7 @@ import (
 
 func TestSidebarUsageOpensApplicationStatisticsSettings(t *testing.T) {
 	a := testApp(t)
-	now := a.now()
+	now := time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC)
 	messages := map[string][]contracts.Message{
 		"one": {{ID: "one", ModelID: "provider/model-a", CreatedAt: now, Usage: contracts.Usage{InputTokens: 100, OutputTokens: 30, CachedTokens: 60}}},
 		"two": {{ID: "two", ModelID: "provider/model-b", CreatedAt: now.AddDate(0, 0, -8), Usage: contracts.Usage{InputTokens: 50, OutputTokens: 20, CachedTokens: 10}}},
@@ -81,9 +81,9 @@ func TestSidebarUsageOpensApplicationStatisticsSettings(t *testing.T) {
 	if _, ok := tt.Find(hint(cumulative)); ok {
 		t.Fatal("daily heatmap retained the cumulative value")
 	}
-	a.now = func() time.Time { return now.AddDate(0, 0, 7) }
-	a.appUsage.report = appusage.BuildWithRecords(usage.Records, messages, nil, a.now())
-	a.appUsage.generated = a.now()
+	now = now.AddDate(0, 0, 7)
+	a.appUsage.report = appusage.BuildWithRecords(usage.Records, messages, nil, now)
+	a.appUsage.generated = now
 	a.appUsage.invalidateDerivedUsage()
 	a.appUsage.publish()
 	heatmap = a.appUsage.usageHeatmap()

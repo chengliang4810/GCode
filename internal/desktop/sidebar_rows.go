@@ -112,22 +112,23 @@ type sidebarRow struct {
 // the project accordion, user-defined groups, the update timeline, or device
 // groups. Archived data never renders here.
 func (a *App) sidebarRows() []sidebarRow {
+	now := time.Now()
 	cache := &a.sidebarUI.projection
-	key := sidebarProjectionKey{a.search, a.state.Settings.SidebarGrouping, a.state.Settings.General.Language, a.sessionID, a.sidebarUI.renameID, a.sidebarUI.revealID, a.sidebarUI.revealGroup, a.now().Format("2006-01-02"), a.sidebarUI.projectsClosed, a.sidebarUI.conversationsClosed}
+	key := sidebarProjectionKey{a.search, a.state.Settings.SidebarGrouping, a.state.Settings.General.Language, a.sessionID, a.sidebarUI.renameID, a.sidebarUI.revealID, a.sidebarUI.revealGroup, now.Format(time.DateOnly), a.sidebarUI.projectsClosed, a.sidebarUI.conversationsClosed}
 	if cache.valid && key == cache.key && maps.Equal(cache.expanded, a.expanded) && maps.Equal(cache.limits, a.sidebarUI.limits) && slices.Equal(cache.sessions, a.state.Sessions) && sameImmutableRows(cache.projects, a.state.Projects) && slices.Equal(cache.devices, a.state.Devices) && slices.Equal(cache.groups, a.state.SessionGroups) {
 		return cache.rows
 	}
-	rows := a.buildSidebarRows()
+	rows := a.buildSidebarRows(now)
 	*cache = sidebarProjectionCache{sessions: slices.Clone(a.state.Sessions), projects: slices.Clone(a.state.Projects), devices: slices.Clone(a.state.Devices), groups: slices.Clone(a.state.SessionGroups), expanded: maps.Clone(a.expanded), limits: maps.Clone(a.sidebarUI.limits), key: key, rows: rows, valid: true}
 	return rows
 }
 
-func (a *App) buildSidebarRows() []sidebarRow {
+func (a *App) buildSidebarRows(now time.Time) []sidebarRow {
 	switch a.state.Settings.SidebarGrouping {
 	case "grouped":
 		return a.groupedSidebarRows()
 	case "timeline":
-		return a.timelineSidebarRows()
+		return a.timelineSidebarRows(now)
 	case "device":
 		return a.deviceSidebarRows()
 	default:
@@ -258,11 +259,10 @@ func sortSidebarGroupMembers(sessions []contracts.Session) {
 
 // timelineSidebarRows shows every active conversation in one update-ordered
 // list with localized date headings between day buckets.
-func (a *App) timelineSidebarRows() []sidebarRow {
+func (a *App) timelineSidebarRows(now time.Time) []sidebarRow {
 	rows := []sidebarRow{}
 	sessions := a.visibleSessions()
 	limit := max(design.Sidebar().PageSize, a.sidebarUI.limits["timeline"])
-	now := a.now()
 	previous := ""
 	shown := 0
 	for _, session := range sessions {

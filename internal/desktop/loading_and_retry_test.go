@@ -24,14 +24,10 @@ func TestLoadingPlaceholderWaitsForTheRevealDelay(t *testing.T) {
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(a.palette.UI())
-		a.now = c.Now
 		a.chatView(chatPaneFrame(a, 900))
 	}, 900, 700)
-	// The panes read the app clock for the delay, so it has to be the frame's
-	// clock for Advance to mean anything.
 	delete(a.state.Messages, firstID)
-	delete(a.sessionDetailsLoading, firstID)
-	delete(a.sessionDetailsLoadingSince, firstID)
+	delete(a.loadingSince, firstID)
 	a.markSessionDetailsLoading([]string{firstID})
 	tt.Frame()
 	if tt.HasText("Loading conversation…") {

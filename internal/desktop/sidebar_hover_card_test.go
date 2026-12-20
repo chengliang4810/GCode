@@ -47,7 +47,7 @@ func TestSidebarHoverCardBesideItsRow(t *testing.T) {
 func TestSidebarRowContentVerticallyCentered(t *testing.T) {
 	a := testApp(t)
 	a.state.Sessions[0].Branch = "feature/topic"
-	a.state.Sessions[0].UpdatedAt = a.now().Add(-35 * time.Minute)
+	a.state.Sessions[0].UpdatedAt = time.Now().Add(-35 * time.Minute)
 	tt := ui.NewTester(a.View, 1320, 880)
 	row, ok := tt.Find(a.state.Sessions[0].Title)
 	if !ok {

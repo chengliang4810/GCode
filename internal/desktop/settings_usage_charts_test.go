@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"gcode/internal/appusage"
 	"gcode/internal/contracts"
@@ -64,7 +65,7 @@ func TestUsageChartsDisplayProviderAndModel(t *testing.T) {
 						{ID: "provider-one/family/model", ProviderID: "provider-one", Label: "family/model"},
 						{ID: "provider-two/family/model", ProviderID: "provider-two", Label: "family/model"},
 					}
-					now := app.now()
+					now := time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC)
 					app.appUsage.report = appusage.Report{Days: map[string]appusage.Day{
 						appusage.Date(now): {
 							Date: now, Tokens: 300,

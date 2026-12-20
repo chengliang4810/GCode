@@ -156,8 +156,8 @@ func TestConversationMetricsVisibilityFollowsUsefulData(t *testing.T) {
 			tc.request.SessionID = sessionID
 			a.state.ModelRequests = []contracts.ModelRequest{tc.request}
 			if tc.run > 0 || tc.zeroRun {
-				started := a.now().Add(-tc.run)
-				finished := a.now()
+				started := time.Now().Add(-tc.run)
+				finished := time.Now()
 				a.state.Runs = []contracts.Run{{ID: "run", SessionID: sessionID, StartedAt: started, FinishedAt: &finished, DurationMS: tc.run.Milliseconds()}}
 			}
 			a.state.Revision++ // The core publishes new accounting with a new revision.
@@ -290,7 +290,7 @@ func TestConversationMetricsFooterThemesAndNarrowWidth(t *testing.T) {
 		sessionID := a.state.Sessions[0].ID
 		a.palette = design.Palette("gcode-dark", dark)
 		a.state.ModelRequests = []contracts.ModelRequest{metricRequest(sessionID, "turn", "Custom provider", 100, 20, time.Second)}
-		turnStarted, turnFinished := a.now().Add(-time.Second), a.now()
+		turnStarted, turnFinished := time.Now().Add(-time.Second), time.Now()
 		a.state.Runs = []contracts.Run{{ID: "turn", SessionID: sessionID, StartedAt: turnStarted, FinishedAt: &turnFinished, DurationMS: 1000}}
 		message := contracts.Message{ID: "reply", SessionID: sessionID, TurnID: "turn", CreatedAt: time.Now(),
 			Blocks: []contracts.Block{{Kind: "text", Text: "copy only this reply"}}}
@@ -379,7 +379,7 @@ func TestConversationMetricsMultiModelPanelUpdatesAndMissingTiming(t *testing.T)
 	second := metricRequest(sessionID, "turn", "Provider B", 200, 40, 2*time.Second)
 	second.Usage.CacheKnown = false
 	a.state.ModelRequests = []contracts.ModelRequest{first, second}
-	turnStarted, turnFinished := a.now().Add(-4*time.Second), a.now()
+	turnStarted, turnFinished := time.Now().Add(-4*time.Second), time.Now()
 	a.state.Runs = []contracts.Run{{ID: "turn", SessionID: sessionID, StartedAt: turnStarted, FinishedAt: &turnFinished, DurationMS: 4000}}
 	message := contracts.Message{ID: "reply", SessionID: sessionID, TurnID: "turn"}
 	a.state.Messages[sessionID] = []contracts.Message{message}
@@ -429,7 +429,7 @@ func TestSubagentFooterWrapAndStop(t *testing.T) {
 			}
 		}
 		a.state.ModelRequests = []contracts.ModelRequest{metricRequest(child.ID, "turn", "Magipe", 100, 20, time.Second)}
-		finished := a.now()
+		finished := time.Now()
 		a.state.Runs = []contracts.Run{{ID: "turn", SessionID: child.ID, StartedAt: finished.Add(-time.Second), FinishedAt: &finished, Status: "completed"}}
 		a.state.Messages[child.ID] = nil
 		accounting.Refresh(&a.state, []string{child.ID})

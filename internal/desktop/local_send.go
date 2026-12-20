@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
@@ -29,7 +30,7 @@ type localSend struct {
 
 func (a *App) stageLocalSend(command contracts.SendMessage) {
 	req := command.Clone()
-	message := req.UserMessage(pendingMessagePrefix+req.RequestID, a.now().UTC())
+	message := req.UserMessage(pendingMessagePrefix+req.RequestID, time.Now().UTC())
 	a.localSends = append(a.localSends, &localSend{command: req, message: message, epoch: a.draftEpoch})
 	a.publishTranscriptUpdates()
 }
@@ -197,7 +198,7 @@ func (a *App) retryLocalSend(id string) {
 		if a.pendingSends == nil {
 			a.pendingSends = make(map[string]primaryPendingSend)
 		}
-		a.pendingSends[req.SessionID] = primaryPendingSend{RequestID: id, DraftEpoch: send.epoch, StartedAt: a.now().UTC(), Queued: busy}
+		a.pendingSends[req.SessionID] = primaryPendingSend{RequestID: id, DraftEpoch: send.epoch, StartedAt: time.Now().UTC(), Queued: busy}
 		if req.SessionID == "" {
 			a.pendingNew, a.launchingNewSession = true, true
 			a.pendingNewRequestID, a.pendingNewEpoch = id, send.epoch

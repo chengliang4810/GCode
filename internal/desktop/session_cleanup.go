@@ -27,7 +27,7 @@ func (a *App) pruneSessionUIState() {
 	pruneSessionMap(a.sideComposers, exists)
 	pruneSessionMap(a.goalEditors, exists)
 	pruneSessionMap(a.goalActions, exists)
-	pruneSessionMap(a.sessionDetailsLoading, exists)
+	pruneSessionMap(a.loadingSince, exists)
 	pruneSessionMap(a.sideTranscripts, exists)
 	pruneSessionMap(a.streamText, exists)
 	pruneSessionMap(a.messageProjections, exists)
@@ -41,9 +41,6 @@ func (a *App) pruneSessionUIState() {
 		}
 	}
 	now := time.Now()
-	if a.now != nil {
-		now = a.now()
-	}
 	for key, owner := range a.activityRevealOwners {
 		if !exists[owner] || !streaming[owner] && now.Sub(a.activityReveals[key]) > activityRevealSettleBuffer {
 			delete(a.activityReveals, key)

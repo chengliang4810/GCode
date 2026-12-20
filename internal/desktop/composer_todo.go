@@ -101,7 +101,7 @@ func (a *App) todoPanel(scope, sessionID string) *todoPanelState {
 		a.todoPanels[key] = state
 	}
 	messages, loaded := a.state.Messages[sessionID]
-	if !loaded && a.sessionDetailsLoading[sessionID] {
+	if !loaded && !a.loadingSince[sessionID].IsZero() {
 		state.observed = false
 		return state
 	}

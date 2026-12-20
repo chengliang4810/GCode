@@ -111,7 +111,7 @@ func (a *App) releaseUnrequestedSessionProjections(scope []string) {
 			delete(a.streamText, id)
 		}
 	}
-	for id := range a.sessionDetailsLoading {
+	for id := range a.loadingSince {
 		if !requested[id] {
 			a.sessionDetailsLoaded(id)
 		}
@@ -141,54 +141,28 @@ func (a *App) prunePaneProjections() {
 }
 
 func (a *App) markSessionDetailsLoading(scope []string) {
-	if a.sessionDetailsLoading == nil {
-		a.sessionDetailsLoading = make(map[string]bool)
+	if a.loadingSince == nil {
+		a.loadingSince = make(map[string]time.Time)
 	}
-	if a.sessionDetailsLoadingSince == nil {
-		a.sessionDetailsLoadingSince = make(map[string]time.Time)
-	}
-	// A mark pruned elsewhere drops its timestamp here too, so the reveal
-	// times cannot outlive the loads they describe.
-	for id := range a.sessionDetailsLoadingSince {
-		if !a.sessionDetailsLoading[id] {
-			delete(a.sessionDetailsLoadingSince, id)
-		}
-	}
+	now := time.Now()
+	changed := false
 	for _, id := range scope {
-		if _, loaded := a.state.Messages[id]; loaded || a.sessionDetailsLoading[id] {
+		if _, loaded := a.state.Messages[id]; loaded || !a.loadingSince[id].IsZero() {
 			continue
 		}
-		now := a.now().UTC()
-		a.sessionDetailsLoading[id] = true
-		a.sessionDetailsLoadingSince[id] = now
+		a.loadingSince[id] = now
+		changed = true
+	}
+	if changed {
 		a.refreshSessionLoading()
 	}
 }
 
-// sessionDetailsLoaded drops the pending marks of one session, whose detail
-// load just settled or failed.
 func (a *App) sessionDetailsLoaded(id string) {
-	wasLoading := a.sessionDetailsLoading[id]
-	delete(a.sessionDetailsLoading, id)
-	delete(a.sessionDetailsLoadingSince, id)
-	if wasLoading {
+	if _, loading := a.loadingSince[id]; loading {
+		delete(a.loadingSince, id)
 		a.refreshSessionLoading()
 	}
-}
-
-// sessionDetailsLoadingPending reports a detail load that is still younger
-// than the reveal delay: the panes keep their resting layout and ask for the
-// frame that shows the spinner once the delay is over.
-func (a *App) sessionDetailsLoadingPending(id string) bool {
-	if id == "" || !a.sessionDetailsLoading[id] {
-		return false
-	}
-	since, marked := a.sessionDetailsLoadingSince[id]
-	if !marked {
-		// A mark without a timestamp has waited as long as the old state did.
-		return false
-	}
-	return a.now().UTC().Sub(since) < sessionDetailsRevealDelay
 }
 
 func (a *App) refreshSessionLoading() {
@@ -204,19 +178,19 @@ func (a *App) renderSessionDetails(id string, loading func(func() float32), read
 	}
 	ui.DynamicOn(func() bool {
 		a.sessionLoadingUpdates.Get()
-		return a.sessionDetailsLoading[id] && !a.hasLocalSend(id)
+		return !a.loadingSince[id].IsZero() && !a.hasLocalSend(id)
 	}, func(pending bool) {
 		if !pending {
 			ready()
 			return
 		}
-		start := a.sessionDetailsLoadingSince[id].Add(sessionDetailsRevealDelay)
-		shown := ui.NewSignal(!a.sessionDetailsLoadingPending(id))
+		remaining := time.Until(a.loadingSince[id].Add(sessionDetailsRevealDelay))
+		shown := ui.NewSignal(remaining <= 0)
 		opacity := ui.NewAnimated(float32(0), ui.Animation{Duration: sessionDetailsRevealFade, Ease: activityRowRevealEase})
 		if shown.Peek() {
 			opacity.Set(1)
 		} else {
-			cancel := c.After(max(time.Millisecond, start.Sub(a.now())), func() {
+			cancel := c.After(remaining, func() {
 				shown.Set(true)
 				opacity.Set(1)
 			})
@@ -233,7 +207,7 @@ func (a *App) renderSessionDetails(id string, loading func(func() float32), read
 }
 
 func (a *App) clearSessionDetailsLoading(snapshot contracts.Snapshot) {
-	if len(a.sessionDetailsLoading) == 0 {
+	if len(a.loadingSince) == 0 {
 		return
 	}
 	// The scoped snapshot is authoritative for every requested session. A
@@ -241,14 +215,14 @@ func (a *App) clearSessionDetailsLoading(snapshot contracts.Snapshot) {
 	// missing, deleted, or failed to load; those states are rendered from the
 	// Session row and must still leave the loading state.
 	if a.sessionSubscriptionGeneration > 0 {
-		for id := range a.sessionDetailsLoading {
+		for id := range a.loadingSince {
 			if a.sessionScopeContains(id) {
 				a.sessionDetailsLoaded(id)
 			}
 		}
 		return
 	}
-	for id := range a.sessionDetailsLoading {
+	for id := range a.loadingSince {
 		if _, ok := snapshot.Messages[id]; ok || slices.ContainsFunc(snapshot.Sessions, func(session contracts.Session) bool { return session.ID == id }) {
 			a.sessionDetailsLoaded(id)
 		}
@@ -266,7 +240,7 @@ func (a *App) snapshotAddsDetails(snapshot contracts.Snapshot) bool {
 	// A scoped snapshot can settle a pending detail load without carrying a
 	// Messages entry: storage errors, deleted sessions, and empty histories all
 	// use the session summary as the authoritative result.
-	for id := range a.sessionDetailsLoading {
+	for id := range a.loadingSince {
 		if a.sessionScopeContains(id) {
 			return true
 		}

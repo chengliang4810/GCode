@@ -71,7 +71,6 @@ type App struct {
 	agentsSavePending                                  bool
 	agentsSaveDone                                     chan struct{}
 	branchCreation                                     *branchCreation
-	now                                                func() time.Time
 	pendingSends                                       map[string]primaryPendingSend
 	localSends                                         []*localSend
 	messageProjections                                 map[string]pendingMessageProjection
@@ -149,11 +148,8 @@ type App struct {
 	sessionSubscriptionCancel                context.CancelFunc
 	sessionSubscriptionGeneration            uint64
 	sessionSubscriptionScope                 []string
-	sessionDetailsLoading                    map[string]bool
-	// sessionDetailsLoadingSince is when each pending detail load was first
-	// marked, so a cached or fast switch never flashes the loading state.
-	sessionDetailsLoadingSince map[string]time.Time
-	sessionLoadingUpdates      *ui.Signal[uint64]
+	loadingSince                             map[string]time.Time
+	sessionLoadingUpdates                    *ui.Signal[uint64]
 	// captionButtons reports that the window hides its native caption
 	// controls, so the title bar draws the shared SVG ones instead.
 	captionButtons                                 bool
@@ -347,7 +343,6 @@ type Options struct {
 	SwitchDevice            func(string, func(error))
 	LocalSharing            contracts.LocalSharingService
 	IssuePairingInvitation  func() (pairinvite.Invitation, error)
-	Now                     func() time.Time
 	Connections             contracts.ConnectionSettingsService
 	CheckForUpdates         func()
 	CapturePerformance      func(context.Context) (string, error)
@@ -397,10 +392,6 @@ func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 		}
 		a.runtimeUI.connection = info
 		a.runtimeUI.remoteURL = info.URL
-	}
-	a.now = options.Now
-	if a.now == nil {
-		a.now = time.Now
 	}
 	a.authoritativeSettings = copySettings(snapshot.Settings)
 	a.sidebarWidth = float32(snapshot.Settings.SidebarWidth)
@@ -1809,7 +1800,7 @@ func (a *App) send(text string) bool {
 	if a.pendingSends == nil {
 		a.pendingSends = make(map[string]primaryPendingSend)
 	}
-	a.pendingSends[a.sessionID] = primaryPendingSend{RequestID: cmd.RequestID, DraftEpoch: a.draftEpoch, StartedAt: a.now().UTC(), Queued: busy}
+	a.pendingSends[a.sessionID] = primaryPendingSend{RequestID: cmd.RequestID, DraftEpoch: a.draftEpoch, StartedAt: time.Now().UTC(), Queued: busy}
 	cmd.Checkout = a.composerFooterCheckoutPlan()
 	if a.sessionID == "" {
 		a.pendingNew = true

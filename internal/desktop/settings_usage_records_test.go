@@ -52,7 +52,7 @@ func TestRefreshAppUsageUsesCoreReportWithoutReadingResidentMessages(t *testing.
 func TestRefreshAppUsagePreservesCalendarTimeFromRead(t *testing.T) {
 	app := usageApp(t)
 	sendDesktopMessage(t, app, app.state.Sessions[0].ID, "Today")
-	app.now = func() time.Time { return time.Date(2019, 1, 1, 0, 0, 0, 0, time.UTC) }
+	app.appUsage.generated = time.Date(2019, 1, 1, 0, 0, 0, 0, time.UTC)
 	report, err := app.service.(contracts.ApplicationUsageService).ReadApplicationUsage(t.Context())
 	if err != nil {
 		t.Fatal(err)

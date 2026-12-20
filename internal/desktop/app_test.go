@@ -115,7 +115,7 @@ func projectApp(t testing.TB, path string, respond http.HandlerFunc) *App {
 	for _, title := range []string{"Second conversation", "First conversation"} {
 		desktopExecute(t, core, contracts.CreateSession{ProjectID: snapshot.Projects[0].ID, Name: title})
 	}
-	app, err := NewWithOptions(core, Options{Now: func() time.Time { return time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC) }})
+	app, err := New(core)
 	if err != nil {
 		t.Fatal(err)
 	}

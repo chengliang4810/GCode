@@ -146,7 +146,7 @@ func TestMetricsReadSavedSummaryWithoutExecutionRecords(t *testing.T) {
 
 func TestActiveSavedMetricsRefreshClockWithoutOtherUIWork(t *testing.T) {
 	a := testApp(t)
-	now := a.now()
+	now := time.Now()
 
 	a.state.Metrics = map[string]contracts.ConversationMetrics{"clock": {Own: contracts.ExecutionMetrics{
 		Totals: contracts.ModelRequestTotals{Requests: 1}, WallKnown: true, RunningSince: now.Add(-2 * time.Second),

@@ -117,7 +117,6 @@ func TestSidebarTimelineHeadingsFollowCalendarBuckets(t *testing.T) {
 	a := testApp(t)
 	a.state.Settings.SidebarGrouping = "timeline"
 	now := time.Date(2026, 10, 30, 9, 0, 0, 0, time.UTC)
-	a.now = func() time.Time { return now }
 	a.state.Sessions = nil
 	a.sidebarUI.limits = map[string]int{"timeline": 100}
 	for i, offset := range []time.Duration{time.Hour, 26 * time.Hour, 3 * 24 * time.Hour, 4 * 24 * time.Hour, 10 * 24 * time.Hour, 20 * 24 * time.Hour, 40 * 24 * time.Hour, 100 * 24 * time.Hour} {
@@ -128,7 +127,7 @@ func TestSidebarTimelineHeadingsFollowCalendarBuckets(t *testing.T) {
 	}
 	var headings []string
 	seen := map[string]int{}
-	for _, row := range a.sidebarRows() {
+	for _, row := range a.buildSidebarRows(now) {
 		if row.Session.ID != "" {
 			continue
 		}
@@ -157,9 +156,9 @@ func TestSidebarDeviceViewPutsCurrentDeviceFirst(t *testing.T) {
 		{ID: "local", Name: "This device", Current: true},
 	}
 	a.state.Sessions = []contracts.Session{
-		{ID: "s-remote", Title: "Remote talk", DeviceID: "remote", UpdatedAt: a.now()},
-		{ID: "s-local", Title: "Local talk", DeviceID: "local", UpdatedAt: a.now()},
-		{ID: "s-unknown", Title: "Ghost talk", DeviceID: "gone", UpdatedAt: a.now()},
+		{ID: "s-remote", Title: "Remote talk", DeviceID: "remote", UpdatedAt: time.Now()},
+		{ID: "s-local", Title: "Local talk", DeviceID: "local", UpdatedAt: time.Now()},
+		{ID: "s-unknown", Title: "Ghost talk", DeviceID: "gone", UpdatedAt: time.Now()},
 	}
 	var headers []string
 	memberOf := map[string]int{}

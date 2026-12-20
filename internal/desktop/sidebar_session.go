@@ -216,7 +216,7 @@ func (a *App) renderSessionRow(session contracts.Session, renameActive, selected
 	if session.Branch != "" {
 		infos = append(infos, sidebarHoverInfo{Icon: "git-branch", Text: session.Branch, Mono: true})
 	}
-	infos = append(infos, sidebarHoverInfo{Icon: "clock-circle", Text: relativeAge(session.UpdatedAt, a.now(), settings.General.Language)})
+	infos = append(infos, sidebarHoverInfo{Icon: "clock-circle", Text: relativeAge(session.UpdatedAt, time.Now(), settings.General.Language)})
 	preview := ui.NewSignal(false)
 	var cancel func()
 	row.OnHover(func(in bool) {
@@ -294,7 +294,7 @@ func (a *App) sidebarSessionCorner(session contracts.Session, hovered bool) {
 			}
 			inlineIconButton("archive-minimalistic", label).Tooltip(tr("Archive session")).OnClick(func() { a.archiveSidebarSession(session.ID) })
 		} else {
-			ui.Text(relativeAge(session.UpdatedAt, a.now(), a.state.Settings.General.Language)).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.FontFeatures("tnum"))
+			ui.Text(relativeAge(session.UpdatedAt, time.Now(), a.state.Settings.General.Language)).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.FontFeatures("tnum"))
 		}
 	})
 }

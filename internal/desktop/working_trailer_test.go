@@ -349,7 +349,7 @@ func TestWorkingSendingBridgeAndQueueStayInTheirConversation(t *testing.T) {
 	a := testApp(t)
 	firstID := a.state.Sessions[0].ID
 	secondID := a.state.Sessions[1].ID
-	a.pendingSends = map[string]primaryPendingSend{firstID: {RequestID: "pending", StartedAt: a.now()}}
+	a.pendingSends = map[string]primaryPendingSend{firstID: {RequestID: "pending", StartedAt: time.Now()}}
 	if got := a.workingDisplayFor(firstID); got != (workingDisplay{}) {
 		t.Fatal("pending send showed an activity row instead of only its bubble")
 	}

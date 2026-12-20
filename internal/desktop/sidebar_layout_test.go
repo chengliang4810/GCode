@@ -23,7 +23,7 @@ func sidebarLayoutApp(t *testing.T) *App {
 		app.state.Projects = append(app.state.Projects, contracts.Project{ID: fmt.Sprint(i), Name: name, DeviceID: "local"})
 	}
 	titles := []string{"了解对话输出目录内容", "优化当前构建策略", "使用本机代理加速下载", "检查模型服务配置", "识别工作目录中的工具", "继续检查文件变更", "整理对话记录"}
-	now := time.Date(2026, 10, 30, 8, 0, 0, 0, time.UTC)
+	now := time.Now().Add(-17 * time.Hour)
 	for i, title := range titles {
 		app.state.Sessions = append(app.state.Sessions, contracts.Session{
 			ID: fmt.Sprintf("layout-%d", i), Title: title, ProjectID: "0",
@@ -44,7 +44,6 @@ func sidebarLayoutApp(t *testing.T) *App {
 	app.projectID = app.state.Projects[0].ID
 	app.workspace.ProjectID = app.projectID
 	app.workspace.Update(app.state)
-	app.now = func() time.Time { return now.Add(17 * time.Hour) }
 	app.sidebarWidth = 350
 	return app
 }
