@@ -74,7 +74,7 @@ func (e *Engine) CommitGit(ctx context.Context, request contracts.GitCommitReque
 			return contracts.GitCommitResult{}, errors.New("wait for the active agent to finish before committing")
 		}
 	}
-	job, finish, err := e.gitMutationLocked(ctx, projectID)
+	job, finish, err := e.git.Begin(ctx, projectID, gitworkspace.Exclusive, "")
 	e.mu.Unlock()
 	if err != nil {
 		return contracts.GitCommitResult{}, err

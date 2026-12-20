@@ -97,7 +97,7 @@ func (e *Engine) removeWorktree(ctx context.Context, candidate gitworkspace.Remo
 		e.mu.Unlock()
 		return err
 	}
-	job, finish, err := e.gitMutationLocked(ctx, project.ID)
+	job, finish, err := e.git.Begin(ctx, project.ID, gitworkspace.Exclusive, "")
 	e.mu.Unlock()
 	if err != nil {
 		return err

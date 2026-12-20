@@ -31,10 +31,8 @@ type preparedInput struct {
 
 func (e *Engine) sendWithCheckoutLocked(send contracts.SendMessage, checkout *gitworkspace.Checkout, prepared *preparedInput) error {
 	replacing := send.ReplaceMessageID != ""
-	for _, refs := range e.state.RepoRefs {
-		if refs.Scope.ProjectID == send.ProjectID && refs.Switching != "" {
-			return errors.New("wait for the project's branch switch to finish")
-		}
+	if err := gitworkspace.CheckBranch(e.state.RepoRefs, send.ProjectID); err != nil {
+		return err
 	}
 	if !replacing && strings.TrimSpace(contracts.PlainPrompt(send.Text)) == "/compact" {
 		return e.compactLocked(send.SessionID, send.RequestID)
@@ -215,10 +213,8 @@ func (e *Engine) startRunWithModelLocked(
 	if err := e.journal.EnsureLoaded(session.ID); err != nil {
 		return err
 	}
-	for _, refs := range e.state.RepoRefs {
-		if refs.Scope.ProjectID == session.ProjectID && refs.Switching != "" {
-			return errors.New("wait for the project's branch switch to finish")
-		}
+	if err := gitworkspace.CheckBranch(e.state.RepoRefs, session.ProjectID); err != nil {
+		return err
 	}
 	config, err := e.sessionProfileLocked(session)
 	if err != nil {

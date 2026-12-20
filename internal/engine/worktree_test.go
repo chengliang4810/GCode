@@ -259,13 +259,16 @@ func TestGitRefsSwitchRealCheckoutAndDirtyFailure(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repository, "tracked.txt"), []byte("topic baseline"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	runGitTest(t, repository, "add", "tracked.txt")
+	if err := os.WriteFile(filepath.Join(repository, "only-on-topic.txt"), []byte("branch file"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	runGitTest(t, repository, "add", "tracked.txt", "only-on-topic.txt")
 	runGitTest(t, repository, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "topic change")
 	runGitTest(t, repository, "switch", "main")
 	if err := core.CreateProject(context.Background(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
 		t.Fatal(err)
 	}
-	state, _ := core.Snapshot(context.Background())
+	state := waitForProjectFiles(t, core)
 	project := state.Projects[0]
 	scope := contracts.RepoRefScope{ProjectID: project.ID, TargetID: "local", RepoPath: repository}
 	if err := core.ChangeGitRef(context.Background(), contracts.ChangeGitRef{Action: contracts.GitListRefs, Scope: scope}); err != nil {
@@ -298,6 +301,13 @@ func TestGitRefsSwitchRealCheckoutAndDirtyFailure(t *testing.T) {
 	if actual := runGitTest(t, repository, "symbolic-ref", "--short", "HEAD"); actual != "topic" {
 		t.Fatalf("physical branch = %q", actual)
 	}
+	after := waitForProjectFiles(t, core)
+	for _, file := range after.Files {
+		if file.ProjectID == project.ID && file.Path == "only-on-topic.txt" {
+			return
+		}
+	}
+	t.Fatal("the project index still lists the old branch after switching to topic")
 }
 
 func TestWorktreeDefaultCurrentFollowsActualBranchAfterExternalSwitch(t *testing.T) {

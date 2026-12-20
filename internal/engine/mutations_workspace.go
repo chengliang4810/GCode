@@ -152,5 +152,42 @@ func (e *Engine) ChangeGitRef(ctx context.Context, command contracts.ChangeGitRe
 	if err := command.Validate(); err != nil {
 		return err
 	}
-	return e.gitCommand(ctx, command)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.checkLocked(ctx); err != nil {
+		return err
+	}
+	projectID := command.Scope.ProjectID
+	if command.Action == contracts.GitSwitchRef {
+		for id := range e.runs {
+			if index := e.state.SessionIndex(id); index >= 0 && e.state.Sessions[index].ProjectID == projectID {
+				return errors.New("stop active project sessions before switching branches")
+			}
+		}
+	}
+	change, err := e.git.BeginRefs(e.background, &e.state, command)
+	if err != nil {
+		return err
+	}
+	event := contracts.Event{Kind: contracts.EventGitRefsChanged, ResourceID: projectID}
+	e.publishLocked(event)
+	go func() {
+		change.Run()
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		defer change.Finish()
+		if e.closed {
+			return
+		}
+		sessions, refresh := change.Apply(&e.state)
+		e.journal.MarkDirty(sessions...)
+		if refresh != nil {
+			e.startProjectFilesLocked(*refresh)
+		}
+		if err := e.persistLocked(); err != nil {
+			change.SaveFailed(&e.state)
+		}
+		e.publishLocked(event)
+	}()
+	return nil
 }

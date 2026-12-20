@@ -174,12 +174,7 @@ func Open(options Options) (*Engine, error) {
 			e.state.Terminals[i].Status = "interrupted"
 		}
 	}
-	for key, refs := range e.state.RepoRefs {
-		if refs.State == contracts.LoadLoading || refs.Switching != "" {
-			refs.State, refs.Error, refs.Switching = contracts.LoadError, "Repository operation was interrupted when the host stopped; refresh to retry.", ""
-			e.state.RepoRefs[key] = refs
-		}
-	}
+	gitworkspace.RecoverRefs(e.state.RepoRefs)
 	e.refreshStorageLocked()
 	e.servers, e.state.UserResources, err = resources.Refresh(e.storage.ConfigDirectory(), "", nil, contracts.UserResourceState{}, true)
 	if err != nil {
