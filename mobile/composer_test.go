@@ -1,14 +1,14 @@
 package main
 
 import (
-	"gcode/internal/model"
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"gcode/internal/contracts"
 	"gcode/internal/i18n"
+	"gcode/internal/model"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func TestComposerMetadataUsesTheOpenConversationAndHostUsage(t *testing.T) {
@@ -28,7 +28,7 @@ func TestComposerMetadataUsesTheOpenConversationAndHostUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.link.mirror.adoptMetrics("open", contracts.ConversationMetricsSnapshot{Revision: 2, Metrics: map[string]contracts.ConversationMetrics{
-		"open": {Total: contracts.ExecutionMetrics{Totals: contracts.ModelRequestTotals{Requests: 4, Input: 600000, Cost: model.Cost{Amount: 9.25}}}, Own: contracts.ExecutionMetrics{Totals: contracts.ModelRequestTotals{Requests: 2, Input: 400000, Output: 10000, Cost: model.Cost{Amount: 0.015}}}},
+		"open": {Summary: contracts.ExecutionMetrics{Totals: contracts.ModelRequestTotals{Requests: 2, Input: 400000, Output: 10000, Cost: model.Cost{Amount: 0.015}}}},
 	}})
 	a.screen = screenTranscript
 	a.openSession = "open"
@@ -59,7 +59,7 @@ func TestComposerMetadataUsesTheOpenConversationAndHostUsage(t *testing.T) {
 		t.Fatalf("cost fell outside panel: %+v", rect)
 	}
 	a.link.mirror.adoptMetrics("open", contracts.ConversationMetricsSnapshot{Revision: 3, Metrics: map[string]contracts.ConversationMetrics{
-		"open": {Total: contracts.ExecutionMetrics{Totals: contracts.ModelRequestTotals{Requests: 4, Input: 600000, Cost: model.Cost{Amount: 9.25}}}, Own: contracts.ExecutionMetrics{Totals: contracts.ModelRequestTotals{Requests: 3, Input: 400000, Output: 15000, Cost: model.Cost{Amount: 0.016, Incomplete: true}}}},
+		"open": {Summary: contracts.ExecutionMetrics{Totals: contracts.ModelRequestTotals{Requests: 3, Input: 400000, Output: 15000, Cost: model.Cost{Amount: 0.016, Incomplete: true}}}},
 	}})
 	a.hostProjectionChanged()
 	tt.Frame()

@@ -93,7 +93,7 @@ func TestScopedSnapshotSubscriptionAndUsageRoundTrip(t *testing.T) {
 		t.Fatal("scoped snapshot included an unrequested transcript")
 	}
 
-	if detail.Metrics[ids[0]].Own.Totals.Requests == 0 || len(detail.Metrics[ids[0]].OwnTurns) != 1 || len(detail.Metrics[ids[1]].OwnTurns) != 0 {
+	if detail.Metrics[ids[0]].Summary.Totals.Requests == 0 || len(detail.Metrics[ids[0]].Turns) != 1 || len(detail.Metrics[ids[1]].Turns) != 0 {
 		t.Fatalf("incorrect scope for usage summaries: %+v", detail.Metrics)
 	}
 	path, err := scopedPath("/v1/snapshot", ids[0])

@@ -5,10 +5,10 @@ import (
 	"strconv"
 	"strings"
 
+	"gcode/internal/contracts"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-
-	"gcode/internal/contracts"
 )
 
 type composerMetadata struct {
@@ -25,7 +25,7 @@ func (l *link) composerMetadata(sessionID string) composerMetadata {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	state := l.mirror.state
-	info := composerMetadata{usage: state.ContextUsage[sessionID], totals: state.Metrics[sessionID].Own.Totals}
+	info := composerMetadata{usage: state.ContextUsage[sessionID], totals: state.Metrics[sessionID].Summary.Totals}
 	for _, session := range state.Sessions {
 		if session.ID == sessionID {
 			models := state.ChoicesFor(session.ProjectID).Models

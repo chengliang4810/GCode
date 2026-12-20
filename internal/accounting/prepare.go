@@ -7,18 +7,8 @@ import (
 )
 
 func Prepare(state *contracts.Snapshot, attempts Attempts, dirty []string) {
-	if len(dirty) > 0 {
-		Refresh(state, attempts, dirty)
-	} else {
-		valid := make(map[string]bool, len(state.Sessions))
-		for _, s := range state.Sessions {
-			valid[s.ID] = true
-		}
-		for id := range state.Metrics {
-			if !valid[id] {
-				delete(state.Metrics, id)
-			}
-		}
+	Refresh(state, attempts, dirty)
+	if len(dirty) == 0 {
 		return
 	}
 	times := make(map[string]map[string]int64, len(dirty))
@@ -34,7 +24,7 @@ func Prepare(state *contracts.Snapshot, attempts Attempts, dirty []string) {
 		if !exists {
 			continue
 		}
-		if turn, exists := metrics.OwnTurns[run.ID]; exists {
+		if turn, exists := metrics.Turns[run.ID]; exists {
 			run.Summary = turn.Activity
 		}
 	}

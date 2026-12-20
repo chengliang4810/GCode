@@ -1,7 +1,6 @@
 package accounting
 
 import (
-	"reflect"
 	"testing"
 	"time"
 
@@ -116,61 +115,22 @@ func TestOwnKnownZeroUnknownAndActiveElapsed(t *testing.T) {
 	}
 }
 
-func TestMergeUnionsParallelIntervalsAndKeepsBaseTurnsActivity(t *testing.T) {
-	start := time.Date(2026, 11, 12, 10, 0, 0, 0, time.UTC)
-	base := measureScope("main", "", []contracts.Message{{
-		SessionID: "main", TurnID: "base-turn", Role: "assistant",
-		Blocks: []contracts.Block{{ID: "base-call", Kind: "tool", Tool: &contracts.ToolCall{ID: "base-call", Kind: contracts.ToolExec}}},
-	}},
-		[]Attempt{metricsRequest("base-turn", "p", "Provider", "m", model.Usage{Known: true, OutputKnown: true, Output: 2}, time.Second)},
-		[]contracts.Run{{ID: "base-turn", SessionID: "main", Status: "completed", StartedAt: start, FinishedAt: finishedAt(start, 10*time.Second)}})
-	child := measureScope("child", "", []contracts.Message{{
-		SessionID: "child", TurnID: "child-turn", Role: "assistant",
-		Blocks: []contracts.Block{{ID: "child-call", Kind: "tool", Tool: &contracts.ToolCall{ID: "child-call", Kind: contracts.ToolExec}}},
-	}},
-		[]Attempt{metricsRequest("child-turn", "p", "Provider", "m", model.Usage{Known: true, OutputKnown: true, Output: 3}, 2*time.Second)},
-		[]contracts.Run{{ID: "child-turn", SessionID: "child", Status: "completed", StartedAt: start.Add(5 * time.Second), FinishedAt: finishedAt(start.Add(5*time.Second), 15*time.Second)}})
-	active := measureScope("active", "", nil,
-		[]Attempt{metricsRequest("active-turn", "q", "Other", "m2", model.Usage{Known: true, OutputKnown: true, Output: 4}, 3*time.Second)},
-		[]contracts.Run{{ID: "active-turn", SessionID: "active", Status: "running", StartedAt: start.Add(15 * time.Second)}})
-
-	baseBefore, childBefore, activeBefore := base.Clone(), child.Clone(), active.Clone()
-	merged := Merge(base, child, active)
-	if merged.Totals.Requests != 3 || merged.GenerationDuration != 6*time.Second || merged.Turns != 1 {
-		t.Fatalf("merged scalar totals = %+v", merged)
+func TestIndependentSessionWallTime(t *testing.T) {
+	start := time.Date(2026, 11, 12, 7, 0, 0, 0, time.UTC)
+	runs := []contracts.Run{
+		{SessionID: "parent", ID: "first", StartedAt: start, FinishedAt: finishedAt(start, 10*time.Second)},
+		{SessionID: "child", ID: "child", StartedAt: start.Add(time.Second), FinishedAt: finishedAt(start, 6*time.Second)},
+		{SessionID: "parent", ID: "interrupted", StartedAt: start.Add(15 * time.Second), DurationMS: 500},
+		{SessionID: "parent", ID: "active", StartedAt: start.Add(20 * time.Second), Status: contracts.RunStatusRunning},
 	}
-	if len(merged.Models) != 2 || merged.Models[0].Totals.Requests != 2 || merged.Models[1].ProviderID != "q" {
-		t.Fatalf("merged models = %+v", merged.Models)
+	now := start.Add(22 * time.Second)
+	parent, details := Measure("parent", nil, nil, runs)
+	if elapsed, known := parent.Elapsed(now); !known || elapsed != 12500*time.Millisecond || len(details) != 3 {
+		t.Fatalf("parent elapsed=%s details=%v", elapsed, details)
 	}
-	if merged.Activity.Commands != 1 {
-		t.Fatalf("delegated activity leaked into base view: %+v", merged.Activity)
-	}
-	if len(merged.Spans) != 1 || !merged.Spans[0].Start.Equal(start) || !merged.Spans[0].End.IsZero() {
-		t.Fatalf("parallel spans = %+v", merged.Spans)
-	}
-	if elapsed, known := merged.Elapsed(start.Add(25 * time.Second)); !known || elapsed != 25*time.Second {
-		t.Fatalf("parallel elapsed = %v, known=%v", elapsed, known)
-	}
-	if !reflect.DeepEqual(base, baseBefore) || !reflect.DeepEqual(child, childBefore) || !reflect.DeepEqual(active, activeBefore) {
-		t.Fatal("Merge modified an input metrics value")
-	}
-	merged.Models[0].Totals.Output = 99
-	merged.Spans[0].Start = start.Add(time.Hour)
-	if base.Models[0].Totals.Output == 99 || base.Spans[0].Start.Equal(start.Add(time.Hour)) {
-		t.Fatal("merged slices alias input slices")
-	}
-}
-
-func TestMergeSequentialActiveWallUnion(t *testing.T) {
-	start := time.Date(2026, 11, 12, 10, 0, 0, 0, time.UTC)
-	base := contracts.ExecutionMetrics{WallKnown: true, WallDuration: 10 * time.Second, Spans: []contracts.ExecutionSpan{{Start: start, End: start.Add(10 * time.Second)}}}
-	child := contracts.ExecutionMetrics{WallKnown: true, RunningSince: start.Add(12 * time.Second), Spans: []contracts.ExecutionSpan{{Start: start.Add(12 * time.Second)}}}
-	merged := Merge(base, child)
-	if len(merged.Spans) != 2 || merged.WallDuration != 10*time.Second || !merged.RunningSince.Equal(start.Add(12*time.Second)) {
-		t.Fatalf("sequential union = %+v", merged)
-	}
-	if elapsed, known := merged.Elapsed(start.Add(20 * time.Second)); !known || elapsed != 18*time.Second {
-		t.Fatalf("sequential elapsed = %v, known=%v", elapsed, known)
+	child, _ := Measure("child", nil, nil, runs)
+	if elapsed, known := child.Elapsed(now); !known || elapsed != 5*time.Second {
+		t.Fatalf("child elapsed=%s", elapsed)
 	}
 }
 

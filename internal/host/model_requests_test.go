@@ -89,7 +89,7 @@ func TestModelRequestsAccountRetriesToolsModelsAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	attempts := committedAttempts(t, core, sessionID)
-	if len(state.Metrics[sessionID].OwnTurns) != 2 || state.Metrics[sessionID].Own.Totals.Requests != 4 {
+	if len(state.Metrics[sessionID].Turns) != 2 || state.Metrics[sessionID].Summary.Totals.Requests != 4 {
 		t.Fatal("snapshot missing request summaries")
 	}
 	if len(attempts) != 4 {
@@ -144,16 +144,16 @@ func TestModelRequestsAccountRetriesToolsModelsAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	sum := report.Summary
-	if sum.Total != 66 || sum.Cost.Incomplete || math.Abs(sum.Cost.Amount-.0000655) > 1e-12 || sum.Cost != total.Cost || reloaded.Metrics[sessionID].Total.Totals.Cost != total.Cost {
+	if sum.Total != 66 || sum.Cost.Incomplete || math.Abs(sum.Cost.Amount-.0000655) > 1e-12 || sum.Cost != total.Cost || reloaded.Metrics[sessionID].Summary.Totals.Cost != total.Cost {
 		t.Fatalf("application and conversation differ after price change, fork or restart: %+v %+v", sum, total)
 	}
 	rows := appusage.Providers(appusage.Window(report, report.GeneratedAt, 2))
 	if len(rows) != 2 || rows[0].ID != "A" || rows[1].ID != "B" || rows[0].Tokens != 41 || rows[1].Tokens != 25 || math.Abs(rows[0].Cost.Amount-.0000255) > 1e-12 || math.Abs(rows[1].Cost.Amount-.00004) > 1e-12 {
 		t.Fatalf("provider totals = %+v", rows)
 	}
-	delete(reloaded.Metrics[sessionID].OwnTurns, firstTurn)
+	delete(reloaded.Metrics[sessionID].Turns, firstTurn)
 	fresh, err := restored.Snapshot(ctx, sessionID)
-	if err != nil || fresh.Metrics[sessionID].OwnTurns[firstTurn].Totals.Requests != 3 {
+	if err != nil || fresh.Metrics[sessionID].Turns[firstTurn].Totals.Requests != 3 {
 		t.Fatalf("snapshot shares mutable turn summaries: %v", err)
 	}
 	for _, session := range fresh.Sessions {
@@ -213,7 +213,7 @@ func TestModelRequestsRetainPartialUsageOnCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	state = waitIdle(t, core, id)
-	total := state.Metrics[id].Own.Totals
+	total := state.Metrics[id].Summary.Totals
 	if len(state.Runs) != 1 || state.Runs[0].Status != "interrupted" || total.Requests != 1 || total.UnknownUsage != 1 || total.Output != 7 {
 		t.Fatalf("cancellation lost partial usage: runs=%+v totals=%+v", state.Runs, total)
 	}

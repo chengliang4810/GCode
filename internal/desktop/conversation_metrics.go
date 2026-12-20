@@ -9,6 +9,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/i18n"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -16,9 +17,9 @@ import (
 func (a *App) metricsFor(sessionID, turnID string) contracts.ExecutionMetrics {
 	metrics := a.state.Metrics[sessionID]
 	if turnID != "" {
-		return metrics.OwnTurns[turnID]
+		return metrics.Turns[turnID]
 	}
-	return metrics.Own
+	return metrics.Summary
 }
 
 func metricsAvailable(stats contracts.ExecutionMetrics) bool {

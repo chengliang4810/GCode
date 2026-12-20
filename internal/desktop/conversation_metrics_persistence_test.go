@@ -38,7 +38,7 @@ func TestSettledChildRefreshesVisibleParentMetrics(t *testing.T) {
 	}
 	late := contracts.Snapshot{Revision: revision}
 	a.adoptSnapshotConversationMetrics(&late)
-	if late.Metrics[parent].Own.Totals.Input != 20 {
+	if late.Metrics[parent].Summary.Totals.Input != 20 {
 		t.Fatal("late snapshot rolled back fresh metrics")
 	}
 }
@@ -137,7 +137,7 @@ func TestSavedMetricsFollowSameRevisionDetails(t *testing.T) {
 // Reading them must not need a client-side reconstruction or depend on revision.
 func TestMetricsReadSavedSummaryWithoutExecutionRecords(t *testing.T) {
 	a := &App{state: contracts.Snapshot{Metrics: map[string]contracts.ConversationMetrics{
-		"session": {Own: contracts.ExecutionMetrics{Totals: contracts.ModelRequestTotals{Requests: 2, Input: 100}, WallKnown: true, WallDuration: 5 * time.Second}, OwnTurns: map[string]contracts.ExecutionMetrics{
+		"session": {Summary: contracts.ExecutionMetrics{Totals: contracts.ModelRequestTotals{Requests: 2, Input: 100}, WallKnown: true, WallDuration: 5 * time.Second}, Turns: map[string]contracts.ExecutionMetrics{
 			"turn": {Totals: contracts.ModelRequestTotals{Requests: 1, Input: 50}, WallKnown: true, WallDuration: 2 * time.Second},
 		}},
 	}}}
@@ -156,7 +156,7 @@ func TestActiveSavedMetricsRefreshClockWithoutOtherUIWork(t *testing.T) {
 	a := testApp(t)
 	now := time.Now()
 
-	a.state.Metrics = map[string]contracts.ConversationMetrics{"clock": {Own: contracts.ExecutionMetrics{
+	a.state.Metrics = map[string]contracts.ConversationMetrics{"clock": {Summary: contracts.ExecutionMetrics{
 		Totals: contracts.ModelRequestTotals{Requests: 1}, WallKnown: true, RunningSince: now.Add(-2 * time.Second),
 	}}}
 	tt := ui.NewTesterWith(func() { c := ui.Current(); c.SetTheme(a.palette.UI()); a.conversationMetricsView("clock") }, 700, 100, ui.TesterOptions{Now: now})

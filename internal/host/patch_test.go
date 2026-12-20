@@ -17,7 +17,7 @@ import (
 
 var patchEmptyDomains = map[contracts.EventKind]string{
 	contracts.EventSessionNamingFailed:  "标题保持原样，只带失败文案",
-	contracts.EventModelRequestRecorded: "只追加请求记账行（modelRequests 与 statistics 未进补丁词汇表）",
+	contracts.EventModelRequestRecorded: "请求明细仅由宿主保存，会话结算后读取汇总",
 	contracts.EventTerminalChanged:      "终端输入与清屏只写 PTY，快照区段未变",
 }
 

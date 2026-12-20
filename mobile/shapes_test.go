@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"gcode/internal/contracts"
 	"gcode/internal/i18n"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // GCODE_SHAPES_DIR=output/shapes go test ./mobile -run TestRenderShapes -count=1
@@ -99,7 +99,7 @@ func TestRenderShapes(t *testing.T) {
 						},
 					},
 					Metrics: map[string]contracts.ConversationMetrics{
-						"s1": {OwnTurns: map[string]contracts.ExecutionMetrics{
+						"s1": {Turns: map[string]contracts.ExecutionMetrics{
 							"turn1": {Totals: contracts.ModelRequestTotals{Requests: 1, DecodeTokens: 380, DecodeDuration: 4 * time.Second}},
 						}},
 					},

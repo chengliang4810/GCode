@@ -6,11 +6,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"gcode/internal/contracts"
 	"gcode/internal/i18n"
 	"gcode/internal/transcript"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // The screens are built by a headless tester, not by a window: these tests prove
@@ -473,7 +473,7 @@ func TestTranscriptEndsWithWhatTheTurnCost(t *testing.T) {
 			Usage:  contracts.Usage{InputTokens: 1200, OutputTokens: 300},
 		}}},
 		Metrics: map[string]contracts.ConversationMetrics{
-			"s1": {OwnTurns: map[string]contracts.ExecutionMetrics{
+			"s1": {Turns: map[string]contracts.ExecutionMetrics{
 				"t1": {Totals: contracts.ModelRequestTotals{DecodeTokens: 400, DecodeDuration: 4 * time.Second}},
 			}},
 		},

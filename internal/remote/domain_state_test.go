@@ -97,8 +97,8 @@ func domainStatePath(domain contracts.Domain, sessionIDs ...string) string {
 func TestReadConversationMetricsUsesExistingScopedDomain(t *testing.T) {
 	data := domainData()
 	data.Metrics = map[string]contracts.ConversationMetrics{
-		"session00007": {OwnTurns: map[string]contracts.ExecutionMetrics{"turn": {Totals: contracts.ModelRequestTotals{Input: 120}}}},
-		"session00009": {Own: contracts.ExecutionMetrics{Totals: contracts.ModelRequestTotals{Input: 40}}},
+		"session00007": {Turns: map[string]contracts.ExecutionMetrics{"turn": {Totals: contracts.ModelRequestTotals{Input: 120}}}},
+		"session00009": {Summary: contracts.ExecutionMetrics{Totals: contracts.ModelRequestTotals{Input: 40}}},
 	}
 	core := openSnapshotHost(t, data)
 	fixture := serveTestHost(t, core)
@@ -113,7 +113,7 @@ func TestReadConversationMetricsUsesExistingScopedDomain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Revision != data.Revision || len(result.Metrics) != 1 || result.Metrics["session00007"].OwnTurns["turn"].Totals.Input != 120 {
+	if result.Revision != data.Revision || len(result.Metrics) != 1 || result.Metrics["session00007"].Turns["turn"].Totals.Input != 120 {
 		t.Fatalf("conversation metrics = %+v", result)
 	}
 }

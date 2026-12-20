@@ -250,7 +250,7 @@ func TestCanceledNamingKeepsBodyUntilRequestAccountingCommits(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	view, err := core.Snapshot(t.Context(), session.ID)
-	if err != nil || len(view.Messages[session.ID]) != 1 || view.Metrics[session.ID].Own.Totals.Requests != 1 || len(committedAttempts(t, core, session.ID)) != 1 {
+	if err != nil || len(view.Messages[session.ID]) != 1 || view.Metrics[session.ID].Summary.Totals.Requests != 1 || len(committedAttempts(t, core, session.ID)) != 1 {
 		t.Fatalf("canceled request lost its original history or accounting: %v", err)
 	}
 }

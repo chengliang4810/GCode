@@ -210,7 +210,7 @@ func (l *link) transcriptViewState(sessionID string, compact bool, language stri
 			break
 		}
 	}
-	turns := state.Metrics[sessionID].OwnTurns
+	turns := state.Metrics[sessionID].Turns
 	for i := range rows {
 		rows[i].Totals = turns[rows[i].TurnID].Totals
 	}

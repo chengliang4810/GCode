@@ -342,12 +342,12 @@ func TestMirrorMetricsRejectsAnOlderRead(t *testing.T) {
 		ID: "m1", SessionID: "s1", Role: "assistant", TurnID: "t1", Usage: contracts.Usage{OutputTokens: 20},
 	}}}
 	m.adoptMetrics("s1", contracts.ConversationMetricsSnapshot{Revision: 12, Metrics: map[string]contracts.ConversationMetrics{
-		"s1": {OwnTurns: map[string]contracts.ExecutionMetrics{
+		"s1": {Turns: map[string]contracts.ExecutionMetrics{
 			"t1": {Totals: contracts.ModelRequestTotals{DecodeTokens: 20, DecodeDuration: time.Second}},
 		}},
 	}})
 	m.adoptMetrics("s1", contracts.ConversationMetricsSnapshot{Revision: 11, Metrics: map[string]contracts.ConversationMetrics{
-		"s1": {OwnTurns: map[string]contracts.ExecutionMetrics{
+		"s1": {Turns: map[string]contracts.ExecutionMetrics{
 			"t1": {Totals: contracts.ModelRequestTotals{DecodeTokens: 2, DecodeDuration: time.Second}},
 		}},
 	}})
@@ -363,7 +363,7 @@ func TestMirrorSnapshotKeepsOmittedMetrics(t *testing.T) {
 		ID: "m1", SessionID: "s1", Role: "assistant", TurnID: "t1", Usage: contracts.Usage{OutputTokens: 20},
 	}}}
 	m.adoptMetrics("s1", contracts.ConversationMetricsSnapshot{Revision: 12, Metrics: map[string]contracts.ConversationMetrics{
-		"s1": {OwnTurns: map[string]contracts.ExecutionMetrics{
+		"s1": {Turns: map[string]contracts.ExecutionMetrics{
 			"t1": {Totals: contracts.ModelRequestTotals{DecodeTokens: 20, DecodeDuration: time.Second}},
 		}},
 	}})

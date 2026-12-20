@@ -3,7 +3,6 @@ package store
 import (
 	"time"
 
-	"gcode/internal/accounting"
 	"gcode/internal/contracts"
 )
 
@@ -31,26 +30,13 @@ func FreezeRecoveredMetrics(state *contracts.Snapshot) bool {
 			}
 			value.WallDuration += max(0, end.Sub(value.RunningSince))
 			value.RunningSince = time.Time{}
-			for i := range value.Spans {
-				if value.Spans[i].End.IsZero() {
-					value.Spans[i].End = end
-				}
-			}
 			return value
 		}
-		metrics.Own = freeze(metrics.Own, "")
-		for turn, value := range metrics.OwnTurns {
-			metrics.OwnTurns[turn] = freeze(value, turn)
+		metrics.Summary = freeze(metrics.Summary, "")
+		for turn, value := range metrics.Turns {
+			metrics.Turns[turn] = freeze(value, turn)
 		}
 		state.Metrics[id] = metrics
 	}
-	if !changed {
-		return false
-	}
-	ids := make([]string, 0, len(state.Sessions))
-	for _, session := range state.Sessions {
-		ids = append(ids, session.ID)
-	}
-	accounting.Refresh(state, nil, ids)
-	return true
+	return changed
 }

@@ -19,7 +19,6 @@ func SessionProjection(source Snapshot, sessionIDs []string) Snapshot {
 	for id, metrics := range source.Metrics {
 		if !slices.Contains(sessionIDs, id) {
 			metrics.Turns = nil
-			metrics.OwnTurns = nil
 		}
 		out.Metrics[id] = metrics
 	}

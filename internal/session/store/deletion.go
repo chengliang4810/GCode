@@ -16,12 +16,10 @@ func (e *Repository) StageDeletion(deleted map[string]string) []string {
 		if deleted[session.ID] == "" {
 			continue
 		}
+		e.StatisticsDirty = true
 		job := e.deletedAssets(session)
 		ids = append(ids, session.ID)
 		e.PendingCleanup[session.ID] = job
-		if session.ManagedExecution() && deleted[session.ParentSessionID] == "" {
-			e.MarkDirty(session.ParentSessionID)
-		}
 		delete(e.state.Messages, session.ID)
 		delete(e.Attempts, session.ID)
 		delete(e.state.ContextUsage, session.ID)

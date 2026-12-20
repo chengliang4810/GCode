@@ -43,12 +43,12 @@ func TestRefreshTurnBucketsMatchIndependentOwnMetrics(t *testing.T) {
 	}
 	Refresh(&state, attempts, []string{"main"})
 	got := state.Metrics["main"]
-	if !reflect.DeepEqual(got.Own, wantOwn) || !reflect.DeepEqual(got.OwnTurns, wantTurns) {
+	if !reflect.DeepEqual(got.Summary, wantOwn) || !reflect.DeepEqual(got.Turns, wantTurns) {
 		t.Fatalf("bucketed metrics changed ownership or turn semantics:\ngot=%+v\nwant=%+v", got, wantTurns)
 	}
 }
 
-func TestRefreshUsesSavedChildAndUnloadedAncestorSummaries(t *testing.T) {
+func TestRefreshLeavesOtherSessionSummariesAlone(t *testing.T) {
 	attempts := Attempts{
 		"parent": {
 			{TurnID: "turn", Usage: model.Usage{Known: true, Input: 100}},
@@ -62,27 +62,24 @@ func TestRefreshUsesSavedChildAndUnloadedAncestorSummaries(t *testing.T) {
 		Messages: map[string][]contracts.Message{"parent": nil, "child": nil},
 	}
 	Refresh(&snapshot, attempts, []string{"child", "parent"})
-	if snapshot.Metrics["parent"].Total.Totals.Input != 120 {
-		t.Fatal("initial parent composition failed")
+	if snapshot.Metrics["parent"].Summary.Totals.Input != 100 || snapshot.Metrics["child"].Summary.Totals.Input != 20 {
+		t.Fatal("usage attributed to the wrong session")
 	}
 	delete(snapshot.Messages, "parent")
+	delete(attempts, "parent")
 	attempts.Record("child", Attempt{TurnID: "child-turn", Usage: model.Usage{Known: true, Input: 5}})
-	Refresh(&snapshot, attempts, []string{"child"})
-	if snapshot.Metrics["parent"].Total.Totals.Input != 125 || snapshot.Metrics["parent"].Turns["turn"].Totals.Input != 125 {
-		t.Fatal("child update lost parent own summary")
+	Refresh(&snapshot, attempts, []string{"parent", "child"})
+	if snapshot.Metrics["parent"].Turns["turn"].Totals.Input != 100 || snapshot.Metrics["child"].Summary.Totals.Input != 25 {
+		t.Fatal("child update changed unloaded parent")
 	}
-	if snapshot.Metrics["parent"].Own.Totals.Input != 100 {
-		t.Fatal("unloaded parent summary was recomputed from absent raw records")
-	}
-	delete(snapshot.Messages, "child")
-	attempts = nil
-	Refresh(&snapshot, attempts, []string{"parent"})
-	if snapshot.Metrics["parent"].Total.Totals.Input != 125 {
-		t.Fatal("saved child summary was not sufficient")
+	snapshot.Sessions = snapshot.Sessions[:1]
+	Refresh(&snapshot, nil, nil)
+	if len(snapshot.Metrics) != 1 || snapshot.Metrics["parent"].Summary.Totals.Input != 100 {
+		t.Fatal("deleted session retained metrics or reset its parent")
 	}
 }
 
-func TestRefreshKeepsParallelChildWallTimeUnionAndOwnAgentDuration(t *testing.T) {
+func TestRefreshKeepsSeparateParallelDurations(t *testing.T) {
 	start := time.Date(2026, 11, 13, 0, 0, 0, 0, time.UTC)
 	end := start.Add(10 * time.Second)
 	childEnd := start.Add(8 * time.Second)
@@ -95,10 +92,10 @@ func TestRefreshKeepsParallelChildWallTimeUnionAndOwnAgentDuration(t *testing.T)
 		},
 	}
 	Refresh(&snapshot, nil, []string{"parent", "child"})
-	if duration, _ := snapshot.Metrics["parent"].Total.Elapsed(end); duration != 10*time.Second {
+	if duration, _ := snapshot.Metrics["parent"].Summary.Elapsed(end); duration != 10*time.Second {
 		t.Fatalf("parallel wall time duplicated: %v", duration)
 	}
-	if duration, _ := snapshot.Metrics["child"].Own.Elapsed(end); duration != 6*time.Second {
+	if duration, _ := snapshot.Metrics["child"].Summary.Elapsed(end); duration != 6*time.Second {
 		t.Fatalf("agent own execution time changed: %v", duration)
 	}
 }

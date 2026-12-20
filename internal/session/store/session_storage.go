@@ -386,11 +386,6 @@ func (e *Repository) Commit(required ...string) (resultErr error) {
 				delete(stats.Metrics, id)
 			}
 		}
-		// Ancestors must include the committed child's summary, not statistics
-		// from a record whose source write failed.
-		projection := contracts.Snapshot{Sessions: durable.Sessions, Metrics: stats.Metrics}
-		accounting.Refresh(&projection, nil, unavailable)
-		stats.Metrics = projection.Metrics
 		for i, session := range durable.Sessions {
 			if !slices.Contains(unavailable, session.ID) {
 				continue

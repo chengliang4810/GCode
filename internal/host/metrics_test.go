@@ -41,8 +41,8 @@ func TestExecutionMetricsPersistWithoutReopeningHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stats.Total.Totals.Input != 100 || stats.Total.ToolDuration != 2500*time.Millisecond || stats.Total.WallDuration != 2500*time.Millisecond {
-		t.Fatalf("wrong saved metrics: %+v", stats.Total)
+	if stats.Summary.Totals.Input != 100 || stats.Summary.ToolDuration != 2500*time.Millisecond || stats.Summary.WallDuration != 2500*time.Millisecond {
+		t.Fatalf("wrong saved metrics: %+v", stats.Summary)
 	}
 	if summary.Commands != 1 || milliseconds != 2500 {
 		t.Fatal("run summary or message duration was not finalized")
@@ -73,7 +73,7 @@ func TestExecutionMetricsPersistWithoutReopeningHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if snapshot.Metrics[session.ID].Total.Totals.Input != 100 {
+	if snapshot.Metrics[session.ID].Summary.Totals.Input != 100 {
 		t.Fatal("restart needed message bodies to rebuild summary")
 	}
 	if len(snapshot.Messages) != 0 {
@@ -89,7 +89,7 @@ func TestExecutionMetricsPersistWithoutReopeningHistory(t *testing.T) {
 
 }
 
-func TestDelegatedMetricsUpdateUnloadedParent(t *testing.T) {
+func TestDelegatedMetricsKeepUnloadedParentIndependent(t *testing.T) {
 	home := t.TempDir()
 	core := openStorageTestCore(t, home)
 	defer core.Close()
@@ -127,14 +127,14 @@ func TestDelegatedMetricsUpdateUnloadedParent(t *testing.T) {
 	if parentLoaded {
 		t.Fatal("updating child reloaded parent history")
 	}
-	if stats.Total.Totals.Input != 120 || stats.Turns["parent-turn"].Totals.Input != 120 || stats.Own.Totals.Input != 100 {
+	if stats.Summary.Totals.Input != 100 || stats.Turns["parent-turn"].Totals.Input != 100 {
 		t.Fatalf("delegation totals lost or duplicated: %+v", stats)
 	}
 	view, err := core.Snapshot(t.Context(), parent.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if view.Metrics[parent.ID].Total.Totals.Input != 120 {
+	if view.Metrics[parent.ID].Summary.Totals.Input != 100 || view.Metrics[child.ID].Summary.Totals.Input != 20 {
 		t.Fatal("opening parent replaced current summary with stale record data")
 	}
 }
@@ -189,8 +189,8 @@ func TestStatisticsCommitOnlyWithTheirSessionRecords(t *testing.T) {
 	if err = json.Unmarshal(data, &stats); err != nil {
 		t.Fatal(err)
 	}
-	if stats.Metrics[bad.ID].Total.Totals.Input != 10 || stats.Metrics[good.ID].Total.Totals.Input != 60 {
-		t.Fatalf("statistics committed data without its failed session record: bad=%d good=%d", stats.Metrics[bad.ID].Total.Totals.Input, stats.Metrics[good.ID].Total.Totals.Input)
+	if stats.Metrics[bad.ID].Summary.Totals.Input != 10 || stats.Metrics[good.ID].Summary.Totals.Input != 60 {
+		t.Fatalf("statistics committed data without its failed session record: bad=%d good=%d", stats.Metrics[bad.ID].Summary.Totals.Input, stats.Metrics[good.ID].Summary.Totals.Input)
 	}
 	if stats.ApplicationUsage == nil || stats.ApplicationUsage.Report(time.Now()).Summary.Total != 70 {
 		t.Fatalf("application usage disagrees with committed session records: %+v", stats.ApplicationUsage)
@@ -210,7 +210,7 @@ func TestRestartFreezesSavedRunningMetricsWithoutHistory(t *testing.T) {
 	restored.Metrics = snapshot.Metrics
 
 	sessionstore.FreezeRecoveredMetrics(&restored)
-	for _, stats := range []contracts.ExecutionMetrics{restored.Metrics["session"].Own, restored.Metrics["session"].Total, restored.Metrics["session"].Turns["run"]} {
+	for _, stats := range []contracts.ExecutionMetrics{restored.Metrics["session"].Summary, restored.Metrics["session"].Turns["run"]} {
 		duration, known := stats.Elapsed(start.Add(24 * time.Hour))
 		if !known || duration != 2500*time.Millisecond || !stats.RunningSince.IsZero() {
 			t.Fatalf("restart advanced an abandoned running clock: %+v", stats)
@@ -240,21 +240,30 @@ func TestDeletingDelegatedSessionRemovesItsSavedTotals(t *testing.T) {
 	core.journal.Transcripts[parent.ID] = &sessions.Transcript{}
 	core.state.Messages[parent.ID] = nil
 	core.state.Messages[child.ID] = nil
-	core.journal.Attempts.Record(parent.ID, accounting.Attempt{TurnID: "turn", Usage: model.Usage{Known: true, Input: 100}})
-	core.journal.Attempts.Record(child.ID, accounting.Attempt{TurnID: "child-turn", Usage: model.Usage{Known: true, Input: 20}})
+	core.journal.Attempts.Record(parent.ID, accounting.Attempt{TurnID: "turn", CreatedAt: time.Now(), Cost: model.Cost{Amount: .50}, Usage: model.Usage{Known: true, Input: 100}})
+	core.journal.Attempts.Record(child.ID, accounting.Attempt{TurnID: "child-turn", CreatedAt: time.Now(), Cost: model.Cost{Amount: .25}, Usage: model.Usage{Known: true, Input: 20}})
 	err = core.persistLocked(parent.ID, child.ID)
 	core.mu.Unlock()
 	if err != nil {
 		t.Fatal(err)
 	}
+	check := func(tokens int64, amount float64) {
+		t.Helper()
+		usage, err := core.ReadApplicationUsage(t.Context())
+		if err != nil || int64(usage.Summary.Total) != tokens || usage.Summary.Cost.Amount != amount {
+			t.Fatalf("usage after delegation: %+v %v", usage.Summary, err)
+		}
+	}
+	check(120, .75)
 	if err = core.DeleteSession(t.Context(), contracts.DeleteSession{ID: child.ID}); err != nil {
 		t.Fatal(err)
 	}
+	check(100, .50)
 	snapshot, err := core.Snapshot(t.Context(), parent.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if snapshot.Metrics[parent.ID].Total.Totals.Input != 100 || snapshot.Metrics[parent.ID].Turns["turn"].Totals.Input != 100 {
+	if snapshot.Metrics[parent.ID].Summary.Totals.Input != 100 || snapshot.Metrics[parent.ID].Turns["turn"].Totals.Input != 100 {
 		t.Fatal("deleted child retained billed work in parent")
 	}
 	if _, exists := snapshot.Metrics[child.ID]; exists {

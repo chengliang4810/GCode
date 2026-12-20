@@ -2,84 +2,35 @@ package accounting
 
 import "gcode/internal/contracts"
 
-// Refresh runs only at an owning core data change. Raw records of unchanged
-// sessions are never needed: ancestors compose their saved own/child summaries.
 func Refresh(state *contracts.Snapshot, attempts Attempts, dirty []string) {
 	if state.Metrics == nil {
 		state.Metrics = make(map[string]contracts.ConversationMetrics)
 	}
-	sessions := make(map[string]contracts.Session, len(state.Sessions))
-	children := make(map[string][]string)
+	valid := make(map[string]bool, len(state.Sessions))
 	for _, session := range state.Sessions {
-		sessions[session.ID] = session
-		if session.SubagentType != "" {
-			children[session.ParentSessionID] = append(children[session.ParentSessionID], session.ID)
-		}
+		valid[session.ID] = true
 	}
 	for id := range state.Metrics {
-		if _, exists := sessions[id]; !exists {
+		if !valid[id] {
 			delete(state.Metrics, id)
 		}
 	}
-	affected := make(map[string]bool)
-	runsBySession := make(map[string][]contracts.Run)
-	for _, run := range state.Runs {
-		runsBySession[run.SessionID] = append(runsBySession[run.SessionID], run)
-	}
+	sessions := make(map[string][]contracts.Run, len(dirty))
 	for _, id := range dirty {
-		session, exists := sessions[id]
-		if !exists {
-			continue
-		}
-		if messages, loaded := state.Messages[id]; loaded {
-			own, turns := Measure(id, messages, attempts[id], runsBySession[id])
-			state.Metrics[id] = contracts.ConversationMetrics{Own: own, OwnTurns: turns}
-		}
-		for !affected[session.ID] {
-			affected[session.ID] = true
-			if session.SubagentType == "" {
-				break
-			}
-			parent, exists := sessions[session.ParentSessionID]
-			if !exists {
-				break
-			}
-			session = parent
+		if _, ok := state.Messages[id]; ok && valid[id] {
+			sessions[id] = nil
 		}
 	}
-	visited := make(map[string]bool)
-	var compose func(string)
-	compose = func(id string) {
-		if visited[id] {
-			return
-		}
-		visited[id] = true
-		metrics, exists := state.Metrics[id]
-		if !exists {
-			return
-		}
-		metrics.Total = metrics.Own.Clone()
-		metrics.Turns = make(map[string]contracts.ExecutionMetrics, len(metrics.OwnTurns))
-		for turn, own := range metrics.OwnTurns {
-			metrics.Turns[turn] = own.Clone()
-		}
-		for _, childID := range children[id] {
-			if affected[childID] {
-				compose(childID)
-			}
-			child, exists := state.Metrics[childID]
-			if !exists {
-				continue
-			}
-			metrics.Total = Merge(metrics.Total, child.Total)
-			turn := sessions[childID].ParentRunID
-			if turn != "" {
-				metrics.Turns[turn] = Merge(metrics.Turns[turn], child.Total)
-			}
-		}
-		state.Metrics[id] = metrics
+	if len(sessions) == 0 {
+		return
 	}
-	for id := range affected {
-		compose(id)
+	for _, run := range state.Runs {
+		if _, ok := sessions[run.SessionID]; ok {
+			sessions[run.SessionID] = append(sessions[run.SessionID], run)
+		}
+	}
+	for id, runs := range sessions {
+		summary, turns := Measure(id, state.Messages[id], attempts[id], runs)
+		state.Metrics[id] = contracts.ConversationMetrics{Summary: summary, Turns: turns}
 	}
 }
