@@ -18,6 +18,7 @@ type composerFooterGitState struct {
 	refRevision            *ui.Signal[uint64]
 	Requested              bool
 	RefLoading             bool
+	RefreshQueued          bool
 	RefLoadBaseline        uint64
 	RefReadyGeneration     uint64
 	CursorRef, PendingRef  string
@@ -85,7 +86,7 @@ func (a *App) syncComposerFooterGit() (contracts.Project, contracts.RepoRefs, bo
 		}
 		f.Scope, f.Branch, f.Query, f.Switching, f.SwitchError = scope, "", "", "", ""
 		f.RefError = ""
-		f.RefLoading = false
+		f.RefLoading, f.RefreshQueued = false, false
 		f.RefReadyGeneration = 0
 		f.CursorRef, f.PendingRef = "", ""
 		f.setRefOpen(false)
@@ -127,6 +128,12 @@ func (a *App) syncComposerFooterGit() (contracts.Project, contracts.RepoRefs, bo
 			f.setRefOpen(false)
 		}
 		f.Switching = ""
+	}
+	if f.RefreshQueued && !f.RefLoading && resource.State != contracts.LoadLoading && resource.Switching == "" && f.Switching == "" {
+		f.RefreshQueued = false
+		if found && project.GitDetected && a.sessionID == "" && (f.RefOpen || f.PendingRef != "") {
+			a.requestFooterRefs(resource)
+		}
 	}
 	if f.PendingRef != "" && !f.RefLoading && resource.State != contracts.LoadLoading {
 		name := f.PendingRef
@@ -177,6 +184,7 @@ func (a *App) ensureComposerFooterRefs(force bool) {
 	}
 	if f.RefLoading || resource.State == contracts.LoadLoading || resource.Switching != "" || f.Switching != "" {
 		f.Requested = true
+		f.RefreshQueued = f.RefreshQueued || force
 		return
 	}
 	if !force && f.Requested {
@@ -188,11 +196,16 @@ func (a *App) ensureComposerFooterRefs(force bool) {
 			f.HeldRef = &copy
 		}
 	}
+	a.requestFooterRefs(resource)
+	a.syncComposerFooterGit()
+}
+
+func (a *App) requestFooterRefs(resource contracts.RepoRefs) {
+	f := &a.footerGit
 	f.Requested = true
 	f.RefLoading, f.RefLoadBaseline = true, resource.Generation
 	f.RefError = ""
 	a.dispatchRefChange(contracts.ChangeGitRef{Action: contracts.GitListRefs, Scope: f.Scope})
-	a.syncComposerFooterGit()
 }
 
 func (a *App) composerFooterCheckoutPlan() *contracts.CheckoutPlan {
@@ -268,7 +281,7 @@ func (a *App) pickComposerFooterCheckout(kind contracts.CheckoutKind) {
 	defer f.refreshRefView()
 	f.Kind = kind
 	f.setRefOpen(false)
-	if kind == contracts.CheckoutCurrent {
+	if kind == contracts.CheckoutCurrent && f.Branch != "" {
 		if row := f.selectedRef(resource); row != nil {
 			if !row.Current && row.WorktreePath == "" {
 				// Keep the actual checkout selected until the switch succeeds.
@@ -292,7 +305,7 @@ func (a *App) dispatchRefChange(command contracts.ChangeGitRef) {
 			f.setRefOpen(true)
 		} else {
 			f.RefError = err.Error()
-			f.RefLoading = false
+			f.RefLoading, f.RefreshQueued = false, false
 		}
 		f.refreshRefView()
 		return true

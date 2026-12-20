@@ -852,3 +852,52 @@ func TestComposerFooterRemovedWorktreeUpdatesAfterNewTask(t *testing.T) {
 		}
 	}
 }
+
+func TestComposerReopeningRefsDuringInitialScanKeepsNewBranches(t *testing.T) {
+	a := footerGitTestApp(t)
+	a.jobs = make(chan appJob, 8)
+	defer func() { a.jobs = nil }()
+	tt := footerGitTester(a)
+	scope := a.footerGit.Scope
+	key := scope.Key()
+	finishList := func() contracts.Snapshot {
+		t.Helper()
+		if len(a.jobs) != 1 {
+			t.Fatalf("queued ref operations: %d", len(a.jobs))
+		}
+		cmd, ok := (<-a.jobs).Operation.(contracts.ChangeGitRef)
+		if !ok || cmd.Action != contracts.GitListRefs {
+			t.Fatalf("wanted a branch listing, got %+v", cmd)
+		}
+		if err := cmd.Apply(t.Context(), a.service); err != nil {
+			t.Fatal(err)
+		}
+		return awaitDesktopSnapshot(t, a.service, "", func(s contracts.Snapshot) bool {
+			return s.RepoRefs[key].State == contracts.LoadReady && s.RepoRefs[key].Generation > a.state.RepoRefs[key].Generation
+		})
+	}
+	a.ensureComposerFooterRefs(true)
+	previous := finishList()
+	footerGitClick(t, a, tt, "New worktree")
+	footerGitClick(t, a, tt, "New worktree")
+	if a.footerGit.PendingRef != "" || a.footerGit.Branch != "" {
+		t.Errorf("toggling the checkout pinned the old branch: pending=%q selected=%q", a.footerGit.PendingRef, a.footerGit.Branch)
+	}
+	if output, err := exec.CommandContext(t.Context(), "git", "-C", scope.RepoPath, "branch", "after-refresh").CombinedOutput(); err != nil {
+		t.Fatalf("git branch: %s %v", output, err)
+	}
+	footerGitClick(t, a, tt, "Select ref")
+	if len(a.jobs) != 0 {
+		t.Fatal("overlapping Git requests")
+	}
+	a.apply(previous)
+	tt.Frame()
+	if !a.footerGit.RefOpen {
+		t.Fatal("delayed result closed the branch menu")
+	}
+	a.apply(finishList())
+	tt.Frame()
+	if _, ok := tt.Find("Ref after-refresh"); !ok {
+		t.Fatalf("new branch was not loaded: %v", tt.Texts())
+	}
+}
