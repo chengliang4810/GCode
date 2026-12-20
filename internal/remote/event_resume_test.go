@@ -5,50 +5,21 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"gcode/internal/contracts"
 )
 
-type eventResumeProbe struct {
-	contracts.Service
-	cursors chan uint64
-}
-
-func (p eventResumeProbe) Subscribe(context.Context, ...string) (<-chan contracts.Event, error) {
-	events := make(chan contracts.Event, 1)
-	events <- contracts.Event{Kind: "snapshot", Snapshot: &contracts.Snapshot{}}
-	close(events)
-	return events, nil
-}
-
-func (p eventResumeProbe) SubscribeFrom(_ context.Context, after uint64, _ ...string) (<-chan contracts.Event, error) {
-	p.cursors <- after
-	events := make(chan contracts.Event, 1)
-	events <- contracts.Event{Kind: "resumed", Sequence: after + 1}
-	close(events)
-	return events, nil
-}
-
 func TestEventResumeServerAcceptsZeroAndRejectsPriorEpoch(t *testing.T) {
-	probe := eventResumeProbe{cursors: make(chan uint64, 2)}
-	devices, token := testPairedDevices(t, ScopeAdmin)
-	handler, err := (Server{Core: probe, Devices: devices}).Handler()
-	if err != nil {
-		t.Fatal(err)
-	}
-	host := httptest.NewServer(handler)
-	defer host.Close()
-	client, err := NewClient(host.URL, token)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer client.Close()
+	core := openTestHost(t)
+	client := openTestClient(t, core)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
 	read := func(cursor string) (string, contracts.Event) {
 		t.Helper()
-		response, err := client.requestWithCursor(t.Context(), http.MethodGet, "/v1/events", nil, cursor)
+		response, err := client.requestWithCursor(ctx, http.MethodGet, "/v1/events", nil, cursor)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -75,12 +46,15 @@ func TestEventResumeServerAcceptsZeroAndRejectsPriorEpoch(t *testing.T) {
 	if event.Kind != "snapshot" || !strings.HasSuffix(id, ":0") {
 		t.Fatalf("missing initial zero cursor: %s %+v", id, event)
 	}
-	_, event = read(id)
-	if event.Kind != "resumed" || <-probe.cursors != 0 {
-		t.Fatal("server discarded a valid zero cursor")
+	if err := core.CreateSession(ctx, contracts.CreateSession{}); err != nil {
+		t.Fatal(err)
+	}
+	next, event := read(id)
+	if event.Kind != contracts.EventSessionCreated || event.Sequence != 1 || !strings.HasSuffix(next, ":1") {
+		t.Fatalf("expected first real event after zero cursor, got %s %+v", next, event)
 	}
 	_, event = read("prior-host:7")
-	if event.Kind != "snapshot" || len(probe.cursors) != 0 {
+	if event.Kind != "snapshot" || event.Snapshot == nil || len(event.Snapshot.Sessions) != 1 {
 		t.Fatal("prior epoch incorrectly replayed events from a new host")
 	}
 }

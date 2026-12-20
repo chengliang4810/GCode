@@ -17,7 +17,7 @@ import (
 
 func TestPatchStreamCarriesEntryLevelOps(t *testing.T) {
 	t.Parallel()
-	core, host, token := patchStreamServer(t)
+	inputs, host, token := patchStreamServer(t)
 	client, err := NewClient(host.URL, token)
 	if err != nil {
 		t.Fatal(err)
@@ -28,7 +28,7 @@ func TestPatchStreamCarriesEntryLevelOps(t *testing.T) {
 		Sessions: []contracts.Session{{ID: "s1", Title: "Original"}, {ID: "s2", Title: "Removed"}},
 		Messages: map[string][]contracts.Message{"s1": {{ID: "m1", SessionID: "s1", Role: "user"}}},
 	}
-	events, stream := subscribeStream(t, client, core,
+	events, stream := subscribeStream(t, client, inputs,
 		contracts.Event{Kind: "snapshot", Sequence: 1, Revision: 5, Snapshot: &snapshot})
 	next := streamEvents(t, events)
 	if event := next(); event.Snapshot == nil {

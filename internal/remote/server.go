@@ -2,7 +2,6 @@
 package remote
 
 import (
-	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -17,7 +16,6 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
-	"gcode/internal/remote/wire"
 )
 
 const streamEpochHeader = "X-GCode-Stream-Epoch"
@@ -116,133 +114,7 @@ func (s Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("POST /v1/directories", directoryHandler(s, "browsing", contracts.ProjectDirectoryService.ListDirectories))
 	mux.HandleFunc("POST /v1/directory-locations", directoryHandler(s, "browsing", contracts.ProjectDirectoryService.ListDirectoryLocations))
 	mux.HandleFunc("POST /v1/directory-create", directoryHandler(s, "creation", contracts.ProjectDirectoryCreator.CreateDirectory))
-	mux.HandleFunc("GET /v1/events", func(w http.ResponseWriter, r *http.Request) {
-		revoked, active := s.deviceRevocation(r)
-		if !active {
-			Unauthorized(w)
-			return
-		}
-		sessionIDs, err := sessionScopeFromRequest(r)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		var after uint64
-		resuming := false
-		if epoch, cursor, found := strings.Cut(r.Header.Get("Last-Event-ID"), ":"); found && epoch == streamID {
-			resuming = true
-			after, err = strconv.ParseUint(cursor, 10, 64)
-			if err != nil {
-				http.Error(w, "invalid event cursor", http.StatusBadRequest)
-				return
-			}
-		}
-		var stream <-chan contracts.Event
-		if resume, ok := s.Core.(contracts.EventResumeService); ok && resuming {
-			stream, err = resume.SubscribeFrom(r.Context(), after, sessionIDs...)
-		} else {
-			stream, err = s.Core.Subscribe(r.Context(), sessionIDs...)
-		}
-		if err != nil {
-			http.Error(w, err.Error(), 500)
-			return
-		}
-		// Receipts are joined to this stream, not to the core's event channel:
-		// they describe what happened to a submission on this connection, and
-		// they carry no state, so they must not advance the resume cursor.
-		receiptFrames, stopReceipts := receipts.subscribe(sessionIDs)
-		defer stopReceipts()
-		w.Header().Set(streamEpochHeader, streamID)
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.Header().Set("Cache-Control", "no-cache")
-		controller := http.NewResponseController(w)
-		// One gzip stream spans the whole response, so the encoding is declared
-		// before the first frame and only for a caller that asked for it. A
-		// request without Accept-Encoding keeps the identity bytes it always
-		// got; Go's transport adds the header by itself, so the bundled client
-		// lands on the compressed path without setting anything.
-		var frames io.Writer = w
-		var compressed *gzip.Writer
-		if acceptsGzip(r.Header.Get("Accept-Encoding")) {
-			w.Header().Set("Content-Encoding", "gzip")
-			w.Header().Add("Vary", "Accept-Encoding")
-			compressed = gzip.NewWriter(w)
-			defer compressed.Close()
-			frames = compressed
-		}
-		writeFrame := func(write func() error) bool {
-			return writeAndFlushStream(controller, 15*time.Second, func() error {
-				if err := write(); err != nil {
-					return err
-				}
-				// The compression buffer must drain before the socket buffer.
-				if compressed != nil {
-					return compressed.Flush()
-				}
-				return nil
-			}) == nil
-		}
-		var encoder wire.Encoder
-		heartbeat := time.NewTicker(15 * time.Second)
-		defer heartbeat.Stop()
-		for {
-			select {
-			case <-r.Context().Done():
-				return
-			case <-revoked:
-				return
-			case <-heartbeat.C:
-				if !writeFrame(func() error {
-					_, err := io.WriteString(frames, ": heartbeat\n\n")
-					return err
-				}) {
-					return
-				}
-			case event, ok := <-stream:
-				if !ok || streamRevoked(revoked) {
-					return
-				}
-				if event.Snapshot != nil {
-					snapshot := *event.Snapshot
-					remoteSnapshot(&snapshot)
-					s.terminalProjection(r, &snapshot)
-					event.Snapshot = &snapshot
-				}
-				frame, err := encoder.Encode(event)
-				if err != nil {
-					return
-				}
-				s.terminalEvent(r, &frame)
-				data, err := json.Marshal(frame)
-				if err != nil {
-					return
-				}
-				if !writeFrame(func() error {
-					_, err := fmt.Fprintf(frames, "id: %s:%d\ndata: %s\n\n", streamID, event.Sequence, data)
-					return err
-				}) {
-					return
-				}
-			case receipt, ok := <-receiptFrames:
-				if !ok || streamRevoked(revoked) {
-					return
-				}
-				data, err := json.Marshal(receipt)
-				if err != nil {
-					return
-				}
-				// A receipt frame states no sequence and gets no id line: the
-				// cursor belongs to state frames, and a replay cursor advanced by
-				// a receipt would skip real events after a reconnect.
-				if !writeFrame(func() error {
-					_, err := fmt.Fprintf(frames, "data: %s\n\n", data)
-					return err
-				}) {
-					return
-				}
-			}
-		}
-	})
+	mux.HandleFunc("GET /v1/events", s.eventHandler(streamID, receipts))
 	return s.authorize(mux), nil
 }
 

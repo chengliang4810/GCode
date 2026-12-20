@@ -23,45 +23,33 @@ import (
 // buffer, not by a few milliseconds.
 const gzipFrameBudget = 50 * time.Millisecond
 
-// patchStreamCore hands every subscription its own channel, so a test can push
-// frames into exactly the connection it is watching, and reports the cursor a
-// resuming subscription asked for.
-type patchStreamCore struct {
-	contracts.Service
-	streams chan chan contracts.Event
-	cursors chan uint64
+type streamInput struct {
+	cursor string
+	frames chan contracts.Event
 }
 
-func newPatchStreamCore() *patchStreamCore {
-	return &patchStreamCore{streams: make(chan chan contracts.Event, 8), cursors: make(chan uint64, 8)}
-}
-
-func (c *patchStreamCore) Subscribe(context.Context, ...string) (<-chan contracts.Event, error) {
-	return c.next(), nil
-}
-
-func (c *patchStreamCore) SubscribeFrom(_ context.Context, after uint64, _ ...string) (<-chan contracts.Event, error) {
-	c.cursors <- after
-	return c.next(), nil
-}
-
-func (c *patchStreamCore) next() chan contracts.Event {
-	events := make(chan contracts.Event, 8)
-	c.streams <- events
-	return events
-}
-
-func patchStreamServer(t *testing.T) (*patchStreamCore, *httptest.Server, string) {
+func patchStreamServer(t *testing.T) (<-chan streamInput, *httptest.Server, string) {
 	t.Helper()
-	core := newPatchStreamCore()
+	inputs := make(chan streamInput, 8)
 	devices, token := testPairedDevices(t, ScopeAdmin)
-	handler, err := (Server{Core: core, Devices: devices}).Handler()
-	if err != nil {
-		t.Fatal(err)
-	}
-	host := httptest.NewServer(handler)
+	server := Server{Devices: devices}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/events", func(w http.ResponseWriter, r *http.Request) {
+		revoked, active := server.deviceRevocation(r)
+		if !active {
+			Unauthorized(w)
+			return
+		}
+		input := streamInput{r.Header.Get("Last-Event-ID"), make(chan contracts.Event, 8)}
+		select {
+		case inputs <- input:
+			server.writeEvents(w, r, "test", revoked, input.frames, nil)
+		case <-r.Context().Done():
+		}
+	})
+	host := httptest.NewServer(server.authorize(mux))
 	t.Cleanup(host.Close)
-	return core, host, token
+	return inputs, host, token
 }
 
 type eventDeadlineRecorder struct {
@@ -78,33 +66,16 @@ func TestEventStreamClearsWriteDeadlineAfterFlush(t *testing.T) {
 	stream := make(chan contracts.Event, 1)
 	stream <- contracts.Event{Kind: "snapshot"}
 	close(stream)
-	// Return the preloaded stream when the handler subscribes.
-	devices, token := testPairedDevices(t, ScopeAdmin)
-	handler, err := (Server{Core: fixedEventStream{events: stream}, Devices: devices}).Handler()
-	if err != nil {
-		t.Fatal(err)
-	}
-	request, err := eventStreamRequest(t.Context(), "http://localhost", token, "gzip")
-	if err != nil {
-		t.Fatal(err)
-	}
+	request := httptest.NewRequest(http.MethodGet, "/v1/events", nil)
+	request.Header.Set("Accept-Encoding", "gzip")
 	writer := &eventDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
-	handler.ServeHTTP(writer, request)
+	(Server{}).writeEvents(writer, request, "test", nil, stream, nil)
 	if writer.Code != http.StatusOK || !writer.Flushed {
 		t.Fatalf("event stream did not flush: status=%d", writer.Code)
 	}
 	if got := writer.deadlines; len(got) != 2 || got[0].IsZero() || !got[1].IsZero() {
 		t.Fatalf("want a write deadline followed by a clear, got %v", got)
 	}
-}
-
-type fixedEventStream struct {
-	contracts.Service
-	events <-chan contracts.Event
-}
-
-func (s fixedEventStream) Subscribe(context.Context, ...string) (<-chan contracts.Event, error) {
-	return s.events, nil
 }
 
 // eventStreamClient never adds Accept-Encoding on its own, so a test states the
@@ -129,16 +100,16 @@ func eventStreamRequest(ctx context.Context, host, token, acceptEncoding string)
 	return request, nil
 }
 
-// awaitStream returns the core-side channel of the subscription that just
-// started. The handler subscribes before it writes anything, so a test can push
-// the first frame and release the response header at the same time.
-func awaitStream(t *testing.T, core *patchStreamCore) chan contracts.Event {
+func awaitStream(t *testing.T, inputs <-chan streamInput, cursor string) chan contracts.Event {
 	t.Helper()
 	select {
-	case stream := <-core.streams:
-		return stream
-	case <-time.After(5 * time.Second):
-		t.Fatal("the subscription never reached the core")
+	case input := <-inputs:
+		if input.cursor != cursor {
+			t.Fatalf("Last-Event-ID = %q, want %q", input.cursor, cursor)
+		}
+		return input.frames
+	case <-time.After(10 * time.Second):
+		t.Fatal("client did not open the stream")
 		return nil
 	}
 }
@@ -146,7 +117,7 @@ func awaitStream(t *testing.T, core *patchStreamCore) chan contracts.Event {
 // openStream dials the event stream with a bare HTTP client and pushes the frame
 // that releases the response header. The duration is how long that first frame
 // took to arrive.
-func openStream(t *testing.T, core *patchStreamCore, host, token, acceptEncoding string, first contracts.Event) (*http.Response, chan contracts.Event, time.Duration) {
+func openStream(t *testing.T, inputs <-chan streamInput, host, token, acceptEncoding string, first contracts.Event) (*http.Response, chan contracts.Event, time.Duration) {
 	t.Helper()
 	request, err := eventStreamRequest(t.Context(), host, token, acceptEncoding)
 	if err != nil {
@@ -161,7 +132,7 @@ func openStream(t *testing.T, core *patchStreamCore, host, token, acceptEncoding
 		response, err := eventStreamClient().Do(request)
 		answers <- answer{response, err}
 	}()
-	stream := awaitStream(t, core)
+	stream := awaitStream(t, inputs, "")
 	started := time.Now()
 	stream <- first
 	select {
@@ -179,7 +150,7 @@ func openStream(t *testing.T, core *patchStreamCore, host, token, acceptEncoding
 
 // subscribeStream subscribes through the bundled client, which requests gzip by
 // way of its transport, and waits until the subscription is established.
-func subscribeStream(t *testing.T, client *Client, core *patchStreamCore, first contracts.Event) (<-chan contracts.Event, chan contracts.Event) {
+func subscribeStream(t *testing.T, client *Client, inputs <-chan streamInput, first contracts.Event) (<-chan contracts.Event, chan contracts.Event) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
@@ -192,7 +163,7 @@ func subscribeStream(t *testing.T, client *Client, core *patchStreamCore, first 
 		events, err := client.Subscribe(ctx)
 		answers <- answer{events, err}
 	}()
-	stream := awaitStream(t, core)
+	stream := awaitStream(t, inputs, "")
 	stream <- first
 	select {
 	case got := <-answers:
@@ -285,8 +256,8 @@ func sessionFrame(t *testing.T, revision, sequence uint64, title string) contrac
 // 不等压缩块攒满。
 func TestEventGzipFlushesEveryFrame(t *testing.T) {
 	t.Parallel()
-	core, host, token := patchStreamServer(t)
-	response, stream, firstArrival := openStream(t, core, host.URL, token, "gzip", sessionFrame(t, 6, 1, "First"))
+	inputs, host, token := patchStreamServer(t)
+	response, stream, firstArrival := openStream(t, inputs, host.URL, token, "gzip", sessionFrame(t, 6, 1, "First"))
 	if got := response.Header.Get("Content-Encoding"); got != "gzip" {
 		t.Fatalf("Content-Encoding = %q, want gzip", got)
 	}
@@ -320,8 +291,8 @@ func TestEventGzipFlushesEveryFrame(t *testing.T) {
 // 没有声明 gzip 的请求保持 SSE 明文，客户端不需要猜编码。
 func TestEventGzipSkippedWithoutAcceptEncoding(t *testing.T) {
 	t.Parallel()
-	core, host, token := patchStreamServer(t)
-	response, stream, _ := openStream(t, core, host.URL, token, "",
+	inputs, host, token := patchStreamServer(t)
+	response, stream, _ := openStream(t, inputs, host.URL, token, "",
 		contracts.Event{Kind: "snapshot", Sequence: 1, Revision: 1, Snapshot: &contracts.Snapshot{Revision: 1}})
 	if got := response.Header.Get("Content-Encoding"); got != "" {
 		t.Fatalf("Content-Encoding = %q for a request that stated no encoding", got)
@@ -405,14 +376,14 @@ func TestEventGzipAcceptEncodingParsing(t *testing.T) {
 // 整份快照帧仍然替换基线。
 func TestPatchStreamForwardsAndAppliesPatches(t *testing.T) {
 	t.Parallel()
-	core, host, token := patchStreamServer(t)
+	inputs, host, token := patchStreamServer(t)
 	client, err := NewClient(host.URL, token)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer client.Close()
 	snapshot := contracts.Snapshot{Revision: 5, Sessions: []contracts.Session{{ID: "s1", Title: "Original"}}}
-	events, stream := subscribeStream(t, client, core,
+	events, stream := subscribeStream(t, client, inputs,
 		contracts.Event{Kind: "snapshot", Sequence: 1, Revision: 5, Snapshot: &snapshot})
 	next := streamEvents(t, events)
 	if event := next(); event.Snapshot == nil || event.Snapshot.Revision != 5 {
@@ -453,14 +424,14 @@ func TestPatchStreamForwardsAndAppliesPatches(t *testing.T) {
 // 不能应用的帧必须如实上报，而不是被静默丢掉，且不能中断整条流。
 func TestPatchStreamReportsUnappliableFrames(t *testing.T) {
 	t.Parallel()
-	core, host, token := patchStreamServer(t)
+	inputs, host, token := patchStreamServer(t)
 	client, err := NewClient(host.URL, token)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer client.Close()
 	snapshot := contracts.Snapshot{Revision: 3, Sessions: []contracts.Session{{ID: "s1", Title: "Original"}}}
-	events, stream := subscribeStream(t, client, core,
+	events, stream := subscribeStream(t, client, inputs,
 		contracts.Event{Kind: "snapshot", Sequence: 1, Revision: 3, Snapshot: &snapshot})
 	next := streamEvents(t, events)
 	next()
@@ -488,14 +459,14 @@ func TestPatchStreamReportsUnappliableFrames(t *testing.T) {
 // 断线后按 Last-Event-ID 续接，续接之前已经应用过的补丁不会重放成两份状态。
 func TestEventResumeContinuesAfterDisconnect(t *testing.T) {
 	t.Parallel()
-	core, host, token := patchStreamServer(t)
+	inputs, host, token := patchStreamServer(t)
 	client, err := NewClient(host.URL, token)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer client.Close()
 	snapshot := contracts.Snapshot{Revision: 5, Sessions: []contracts.Session{{ID: "s1", Title: "Original"}}}
-	events, stream := subscribeStream(t, client, core,
+	events, stream := subscribeStream(t, client, inputs,
 		contracts.Event{Kind: "snapshot", Sequence: 7, Revision: 5, Snapshot: &snapshot})
 	next := streamEvents(t, events)
 	if event := next(); event.Snapshot == nil {
@@ -509,15 +480,7 @@ func TestEventResumeContinuesAfterDisconnect(t *testing.T) {
 	if event := next(); event.Kind != "connection.disconnected" {
 		t.Fatalf("a dropped stream must announce itself: %+v", event)
 	}
-	select {
-	case cursor := <-core.cursors:
-		if cursor != 8 {
-			t.Fatalf("resumed from cursor %d, want the last delivered sequence 8", cursor)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("the client did not resume after the stream broke")
-	}
-	resumed := awaitStream(t, core)
+	resumed := awaitStream(t, inputs, "test:8")
 	resumed <- sessionFrame(t, 6, 8, "Before the break")
 	resumed <- sessionFrame(t, 7, 9, "After the break")
 	if event := next(); event.Kind != "connection.connected" {

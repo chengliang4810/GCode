@@ -8,23 +8,11 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
-
-	"gcode/internal/contracts"
 )
-
-type liveEventService struct {
-	contracts.Service
-}
-
-func (liveEventService) Subscribe(context.Context, ...string) (<-chan contracts.Event, error) {
-	events := make(chan contracts.Event, 1)
-	events <- contracts.Event{Kind: "snapshot", Snapshot: &contracts.Snapshot{}}
-	return events, nil
-}
 
 func TestEventStreamClosesWhenDeviceIsRevoked(t *testing.T) {
 	devices, token := testPairedDevices(t, ScopeAdmin)
-	server, err := (Server{Core: liveEventService{}, Devices: devices}).Handler()
+	server, err := (Server{Core: openTestHost(t), Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
