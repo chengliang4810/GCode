@@ -106,7 +106,7 @@ func (e *Repository) encodeSessionJournal(disk Record, prior tree.Revision, fork
 	encodeRows(&enc, "file_text", disk.ChangeTexts)
 	encodeRows(&enc, "change", disk.Changes)
 	encodeRows(&enc, "run", disk.Runs)
-	encodeRows(&enc, "request", disk.ModelRequests)
+	encodeRows(&enc, "request", disk.Attempts)
 	encodeRows(&enc, "queue", disk.Queue)
 	encodeRows(&enc, "terminal", disk.Terminals)
 	cache.history.encode(&enc, cache, "history", disk.History, cloneExecutionMessage)
@@ -204,7 +204,7 @@ func RestoreJournal(j *tree.Journal, head string) (Record, tree.Revision, error)
 	decodeRows(&dec, "file_text", &d.ChangeTexts)
 	decodeRows(&dec, "change", &d.Changes)
 	decodeRows(&dec, "run", &d.Runs)
-	decodeRows(&dec, "request", &d.ModelRequests)
+	decodeRows(&dec, "request", &d.Attempts)
 	decodeRows(&dec, "queue", &d.Queue)
 	decodeRows(&dec, "terminal", &d.Terminals)
 	if dec.err != nil {
@@ -388,6 +388,7 @@ func (e *Repository) fork(sessionID, parentID, nodeID string) {
 	store.forks[sessionID] = journalFork{parentID, nodeID}
 }
 func (e *Repository) Evict(sessionID string) {
+	delete(e.Attempts, sessionID)
 	if enc := e.encoding; enc != nil {
 		delete(enc.sessions, sessionID)
 		delete(enc.forks, sessionID)

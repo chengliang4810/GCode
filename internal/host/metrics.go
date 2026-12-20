@@ -32,8 +32,8 @@ func (e *Host) refreshStatisticsLocked() {
 	for id := range e.journal.Dirty {
 		dirty = append(dirty, id)
 	}
-	accounting.Prepare(&e.state, dirty)
-	changed := e.journal.Usage.Refresh(&e.state, e.journal.Transcripts.Loaded, dirty)
+	accounting.Prepare(&e.state, e.journal.Attempts, dirty)
+	changed := e.journal.Usage.Refresh(&e.state, e.journal.Attempts, e.journal.Transcripts.Loaded, dirty)
 	if changed || len(dirty) > 0 {
 		// The statistics file is written only by full commits outside an
 		// active turn; mark the projection dirty so the next eligible

@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"gcode/internal/accounting"
 	"gcode/internal/contracts"
 	"gcode/internal/host"
 	"gcode/internal/model"
@@ -226,71 +227,79 @@ func checkSavedKey(directory string, provider model.Provider, want string) error
 
 // The application owns the profile lock. Read only the committed journal prefix.
 func readCommittedSnapshot(directory string) (contracts.Snapshot, error) {
+	state, _, err := readCommittedProfile(directory)
+	return state, err
+}
+
+func readCommittedProfile(directory string) (contracts.Snapshot, accounting.Attempts, error) {
 	state, records, err := readStorageNativeIndex(directory)
 	if err != nil {
-		return contracts.Snapshot{}, err
+		return contracts.Snapshot{}, nil, err
 	}
 	state.Settings, err = readSavedSettings(directory)
 	if err != nil {
-		return contracts.Snapshot{}, err
+		return contracts.Snapshot{}, nil, err
 	}
 	var location struct{ Roots []storage.Root }
 	raw, err := os.ReadFile(filepath.Join(directory, "location.json"))
 	if err != nil {
-		return contracts.Snapshot{}, err
+		return contracts.Snapshot{}, nil, err
 	}
 	if err := json.Unmarshal(raw, &location); err != nil {
-		return contracts.Snapshot{}, err
+		return contracts.Snapshot{}, nil, err
 	}
 	roots := make(map[string]string, len(location.Roots))
 	for _, root := range location.Roots {
 		roots[root.ID] = root.Directory
 	}
+	attempts := make(accounting.Attempts)
 	state.Runs = nil
 	state.Messages = make(map[string][]contracts.Message)
 	state.ContextUsage = make(map[string]contracts.ContextUsage)
 	for i, session := range state.Sessions {
 		root, ok := roots[session.StorageRootID]
 		if !ok || !filepath.IsLocal(session.ID) || filepath.Base(session.ID) != session.ID {
-			return contracts.Snapshot{}, errors.New("invalid session storage identity")
+			return contracts.Snapshot{}, nil, errors.New("invalid session storage identity")
 		}
 		raw, err := readCommittedJournal(root, session.ID, records[session.ID])
 		if err != nil {
-			return contracts.Snapshot{}, err
+			return contracts.Snapshot{}, nil, err
 		}
 		journal, err := tree.Parse(raw, session.ID, session.StorageRootID)
 		if err != nil {
-			return contracts.Snapshot{}, err
+			return contracts.Snapshot{}, nil, err
 		}
 		rows, _, err := journal.Project(journal.Head())
 		if err != nil {
-			return contracts.Snapshot{}, err
+			return contracts.Snapshot{}, nil, err
 		}
 		if len(rows["session_info"]) != 1 || len(rows["usage"]) != 1 {
-			return contracts.Snapshot{}, errors.New("missing conversation data")
+			return contracts.Snapshot{}, nil, errors.New("missing conversation data")
 		}
 		var usage contracts.ContextUsage
 		var messages []contracts.Message
+		var requests []accounting.Attempt
 		err = errors.Join(
 			json.Unmarshal(rows["session_info"][0], &state.Sessions[i]),
 			json.Unmarshal(rows["usage"][0], &usage),
 			appendRows(rows[tree.Message], &messages),
 			appendRows(rows["run"], &state.Runs),
-			appendRows(rows["request"], &state.ModelRequests),
+			appendRows(rows["request"], &requests),
 			appendRows(rows["queue"], &state.Queue),
 			appendRows(rows["change"], &state.Changes),
 			appendRows(rows["terminal"], &state.Terminals),
 		)
 		if err != nil {
-			return contracts.Snapshot{}, err
+			return contracts.Snapshot{}, nil, err
 		}
 		if state.Sessions[i].ID != session.ID || state.Sessions[i].StorageRootID != session.StorageRootID {
-			return contracts.Snapshot{}, errors.New("session journal identity mismatch")
+			return contracts.Snapshot{}, nil, errors.New("session journal identity mismatch")
 		}
 		state.Messages[session.ID] = messages
+		attempts[session.ID] = requests
 		state.ContextUsage[session.ID] = usage
 	}
-	return state, nil
+	return state, attempts, nil
 }
 
 func appendRows[T any](rows []json.RawMessage, dst *[]T) error {

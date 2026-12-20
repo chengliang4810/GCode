@@ -2,16 +2,18 @@ package store
 
 import (
 	"errors"
-	"gcode/internal/appusage"
 	"maps"
 	"slices"
 
+	"gcode/internal/accounting"
+	"gcode/internal/appusage"
 	"gcode/internal/contracts"
 	"gcode/internal/session"
 	"gcode/internal/storage"
 )
 
 type Repository struct {
+	Attempts        accounting.Attempts
 	Usage           appusage.Ledger
 	storage         *storage.Store
 	state           *contracts.Snapshot
@@ -33,7 +35,7 @@ type Repository struct {
 }
 
 func New(roots *storage.Store, state *contracts.Snapshot) Repository {
-	return Repository{storage: roots, state: state, Transcripts: make(session.Transcripts), Records: make(map[string]string)}
+	return Repository{Attempts: make(accounting.Attempts), storage: roots, state: state, Transcripts: make(session.Transcripts), Records: make(map[string]string)}
 }
 
 func (e *Repository) Prepare(live, writeStatistics bool) *Repository {
@@ -60,6 +62,7 @@ func (e *Repository) Prepare(live, writeStatistics bool) *Repository {
 	state.Terminals = slices.Clone(state.Terminals)
 	writer := *e
 	writer.state = &state
+	writer.Attempts = maps.Clone(e.Attempts)
 	writer.statisticsWrite = writeStatistics
 	e.Dirty = nil
 	return &writer

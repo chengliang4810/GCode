@@ -10,12 +10,13 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/i18n"
 	"gcode/internal/model"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func metricRequest(session, turn, provider string, input, output int, duration time.Duration) contracts.ModelRequest {
-	return contracts.ModelRequest{SessionID: session, TurnID: turn,
+func metricRequest(turn, provider string, input, output int, duration time.Duration) accounting.Attempt {
+	return accounting.Attempt{TurnID: turn,
 		ProviderID: provider, ProviderName: provider, ModelID: "family/model",
 		Usage:          model.Usage{Known: true, OutputKnown: true, CacheKnown: true, Input: input, Output: output, Cached: input / 2},
 		DecodeDuration: duration}
@@ -26,6 +27,29 @@ func TestConversationMetricsIncludeOnlyOwnedWork(t *testing.T) {
 	at := func(seconds int) *time.Time {
 		end := t0.Add(time.Duration(seconds) * time.Second)
 		return &end
+	}
+	attempts := accounting.Attempts{
+		"main": {
+			metricRequest("first", "A", 100, 100, time.Second),
+			metricRequest("first", "A", 20, 10, time.Second),
+			metricRequest("second", "B", 200, 90, 9*time.Second),
+			metricRequest("", "Naming", 1, 1, time.Second),
+		},
+		"child": {
+			metricRequest("child-turn", "C", 10, 10, time.Second),
+		},
+		"nested": {
+			metricRequest("nested-turn", "D", 10, 10, time.Second),
+		},
+		"other-child": {
+			metricRequest("other-turn", "C", 5, 5, time.Second),
+		},
+		"side": {
+			metricRequest("side-turn", "S", 999, 999, time.Second),
+		},
+		"fork": {
+			metricRequest("fork-turn", "F", 999, 999, time.Second),
+		},
 	}
 	a := &App{state: contracts.Snapshot{
 		Sessions: []contracts.Session{
@@ -44,19 +68,8 @@ func TestConversationMetricsIncludeOnlyOwnedWork(t *testing.T) {
 			{ID: "side-turn", SessionID: "side", StartedAt: t0, FinishedAt: at(60)},
 			{ID: "fork-turn", SessionID: "fork", StartedAt: t0, FinishedAt: at(90)},
 		},
-		ModelRequests: []contracts.ModelRequest{
-			metricRequest("main", "first", "A", 100, 100, time.Second),
-			metricRequest("main", "first", "A", 20, 10, time.Second),
-			metricRequest("main", "second", "B", 200, 90, 9*time.Second),
-			metricRequest("main", "", "Naming", 1, 1, time.Second),
-			metricRequest("child", "child-turn", "C", 10, 10, time.Second),
-			metricRequest("nested", "nested-turn", "D", 10, 10, time.Second),
-			metricRequest("other-child", "other-turn", "C", 5, 5, time.Second),
-			metricRequest("side", "side-turn", "S", 999, 999, time.Second),
-			metricRequest("fork", "fork-turn", "F", 999, 999, time.Second),
-		},
 	}}
-	accounting.Refresh(&a.state, []string{"main", "child"})
+	accounting.Refresh(&a.state, attempts, []string{"main", "child"})
 	reply := a.metricsFor("main", "first")
 	if reply.Totals.Requests != 2 || reply.Totals.Input+reply.Totals.Output != 230 ||
 		len(reply.Models) != 1 || reply.GenerationDuration != 2*time.Second {
@@ -104,6 +117,11 @@ func TestConversationMetricsUnknownAndZero(t *testing.T) {
 }
 
 func TestConversationMetricsMarkUnrecordedRunsWithoutChargingForks(t *testing.T) {
+	attempts := accounting.Attempts{
+		"main": {
+			metricRequest("new", "P", 100, 20, time.Second),
+		},
+	}
 	a := &App{state: contracts.Snapshot{
 		Sessions: []contracts.Session{{ID: "main"}, {ID: "fork", ParentSessionID: "main"}},
 		Runs:     []contracts.Run{{ID: "old", SessionID: "main"}},
@@ -111,9 +129,8 @@ func TestConversationMetricsMarkUnrecordedRunsWithoutChargingForks(t *testing.T)
 			"main": {{Role: "assistant", ModelID: "P/M", TurnID: "old"}},
 			"fork": {{Role: "assistant", ModelID: "P/M", TurnID: "old"}},
 		},
-		ModelRequests: []contracts.ModelRequest{metricRequest("main", "new", "P", 100, 20, time.Second)},
 	}}
-	accounting.Refresh(&a.state, []string{"main", "fork"})
+	accounting.Refresh(&a.state, attempts, []string{"main", "fork"})
 	if stats := a.metricsFor("main", ""); !stats.Totals.Unrecorded || stats.Totals.Input+stats.Totals.Output != 120 {
 		t.Fatal("missing earlier accounting was presented as a complete total")
 	}
@@ -126,24 +143,23 @@ func TestConversationMetricsMarkUnrecordedRunsWithoutChargingForks(t *testing.T)
 func TestConversationMetricsVisibilityFollowsUsefulData(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
-		request contracts.ModelRequest
+		request accounting.Attempt
 		run     time.Duration
 		zeroRun bool
 		want    []string
 	}{
 		{name: "unknown failed request"},
-		{name: "reported zero", request: contracts.ModelRequest{Usage: model.Usage{Known: true}}, want: []string{"0 Token"}},
-		{name: "partial usage", request: contracts.ModelRequest{Usage: model.Usage{Input: 12}}, want: []string{"12 Token"}},
-		{name: "generation time only", request: contracts.ModelRequest{DecodeDuration: time.Second}, want: []string{"Time taken —"}},
-		{name: "wall time", request: contracts.ModelRequest{Usage: model.Usage{Known: true}}, run: 2500 * time.Millisecond, want: []string{"Time taken 2s"}},
-		{name: "known zero wall time", request: contracts.ModelRequest{Usage: model.Usage{Known: true}}, zeroRun: true, want: []string{"Time taken 0s"}},
-		{name: "negative generation time", request: contracts.ModelRequest{DecodeDuration: -time.Second}},
-		{name: "cache without usable denominator", request: contracts.ModelRequest{Usage: model.Usage{CacheKnown: true}}},
-		{name: "cache", request: contracts.ModelRequest{Usage: model.Usage{CacheKnown: true, Input: 20, Cached: 10}}, want: []string{"20 Token", "Cache hit 50.0%"}},
+		{name: "reported zero", request: accounting.Attempt{Usage: model.Usage{Known: true}}, want: []string{"0 Token"}},
+		{name: "partial usage", request: accounting.Attempt{Usage: model.Usage{Input: 12}}, want: []string{"12 Token"}},
+		{name: "generation time only", request: accounting.Attempt{DecodeDuration: time.Second}, want: []string{"Time taken —"}},
+		{name: "wall time", request: accounting.Attempt{Usage: model.Usage{Known: true}}, run: 2500 * time.Millisecond, want: []string{"Time taken 2s"}},
+		{name: "known zero wall time", request: accounting.Attempt{Usage: model.Usage{Known: true}}, zeroRun: true, want: []string{"Time taken 0s"}},
+		{name: "negative generation time", request: accounting.Attempt{DecodeDuration: -time.Second}},
+		{name: "cache without usable denominator", request: accounting.Attempt{Usage: model.Usage{CacheKnown: true}}},
+		{name: "cache", request: accounting.Attempt{Usage: model.Usage{CacheKnown: true, Input: 20, Cached: 10}}, want: []string{"20 Token", "Cache hit 50.0%"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := testApp(t)
-			a.state.ModelRequests = nil
 			a.state.Runs = nil
 			sessionID := a.state.Sessions[0].ID
 			selected := ui.NewSignal(sessionID)
@@ -153,8 +169,7 @@ func TestConversationMetricsVisibilityFollowsUsefulData(t *testing.T) {
 			if len(tt.Texts()) != 0 {
 				t.Fatalf("empty conversation exposed metrics: %v", tt.Texts())
 			}
-			tc.request.SessionID = sessionID
-			a.state.ModelRequests = []contracts.ModelRequest{tc.request}
+			attempts := accounting.Attempts{sessionID: {tc.request}}
 			if tc.run > 0 || tc.zeroRun {
 				started := time.Now().Add(-tc.run)
 				finished := time.Now()
@@ -162,7 +177,7 @@ func TestConversationMetricsVisibilityFollowsUsefulData(t *testing.T) {
 			}
 			a.state.Revision++ // The core publishes new accounting with a new revision.
 			a.state.Messages[sessionID] = nil
-			accounting.Refresh(&a.state, []string{sessionID})
+			accounting.Refresh(&a.state, attempts, []string{sessionID})
 			a.publishConversationMetrics()
 			tt.Frame()
 			if len(tc.want) == 0 {
@@ -176,9 +191,9 @@ func TestConversationMetricsVisibilityFollowsUsefulData(t *testing.T) {
 					t.Fatalf("first useful data did not reveal %q: %v", want, tt.Texts())
 				}
 			}
-			a.state.ModelRequests = append(a.state.ModelRequests, contracts.ModelRequest{SessionID: sessionID})
+			attempts.Record(sessionID, accounting.Attempt{})
 			a.state.Revision++
-			accounting.Refresh(&a.state, []string{sessionID})
+			accounting.Refresh(&a.state, attempts, []string{sessionID})
 			a.publishConversationMetrics()
 			tt.Frame()
 			if len(tt.Texts()) == 0 {
@@ -289,13 +304,13 @@ func TestConversationMetricsFooterThemesAndNarrowWidth(t *testing.T) {
 		a := testApp(t)
 		sessionID := a.state.Sessions[0].ID
 		a.palette = design.Palette("gcode-dark", dark)
-		a.state.ModelRequests = []contracts.ModelRequest{metricRequest(sessionID, "turn", "Custom provider", 100, 20, time.Second)}
+		attempts := accounting.Attempts{sessionID: {metricRequest("turn", "Custom provider", 100, 20, time.Second)}}
 		turnStarted, turnFinished := time.Now().Add(-time.Second), time.Now()
 		a.state.Runs = []contracts.Run{{ID: "turn", SessionID: sessionID, StartedAt: turnStarted, FinishedAt: &turnFinished, DurationMS: 1000}}
 		message := contracts.Message{ID: "reply", SessionID: sessionID, TurnID: "turn", CreatedAt: time.Now(),
 			Blocks: []contracts.Block{{Kind: "text", Text: "copy only this reply"}}}
 		a.state.Messages[sessionID] = []contracts.Message{message}
-		accounting.Refresh(&a.state, []string{sessionID})
+		accounting.Refresh(&a.state, attempts, []string{sessionID})
 		for _, width := range []int{320, 720} {
 			var dateLabel string
 			showReply := ui.NewSignal(true)
@@ -375,15 +390,15 @@ func TestConversationMetricsFooterThemesAndNarrowWidth(t *testing.T) {
 func TestConversationMetricsMultiModelPanelUpdatesAndMissingTiming(t *testing.T) {
 	a := testApp(t)
 	sessionID := a.state.Sessions[0].ID
-	first := metricRequest(sessionID, "turn", "Provider A", 100, 20, time.Second)
-	second := metricRequest(sessionID, "turn", "Provider B", 200, 40, 2*time.Second)
+	first := metricRequest("turn", "Provider A", 100, 20, time.Second)
+	second := metricRequest("turn", "Provider B", 200, 40, 2*time.Second)
 	second.Usage.CacheKnown = false
-	a.state.ModelRequests = []contracts.ModelRequest{first, second}
+	attempts := accounting.Attempts{sessionID: {first, second}}
 	turnStarted, turnFinished := time.Now().Add(-4*time.Second), time.Now()
 	a.state.Runs = []contracts.Run{{ID: "turn", SessionID: sessionID, StartedAt: turnStarted, FinishedAt: &turnFinished, DurationMS: 4000}}
 	message := contracts.Message{ID: "reply", SessionID: sessionID, TurnID: "turn"}
 	a.state.Messages[sessionID] = []contracts.Message{message}
-	accounting.Refresh(&a.state, []string{sessionID})
+	accounting.Refresh(&a.state, attempts, []string{sessionID})
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(a.palette.UI())
@@ -397,9 +412,9 @@ func TestConversationMetricsMultiModelPanelUpdatesAndMissingTiming(t *testing.T)
 			t.Fatalf("multi-model or missing-cache detail omitted %q: %v", text, tt.Texts())
 		}
 	}
-	a.state.ModelRequests = append(a.state.ModelRequests, metricRequest(sessionID, "turn", "Provider A", 100, 20, time.Second))
+	attempts.Record(sessionID, metricRequest("turn", "Provider A", 100, 20, time.Second))
 	a.state.Revision++
-	accounting.Refresh(&a.state, []string{sessionID})
+	accounting.Refresh(&a.state, attempts, []string{sessionID})
 	a.publishConversationMetrics()
 	tt.Frame()
 	if !tt.HasText("480 Token") || tt.HasText("Cache count coverage") || tt.HasText("2/3 requests") {
@@ -428,11 +443,11 @@ func TestSubagentFooterWrapAndStop(t *testing.T) {
 				a.state.Sessions[i] = child
 			}
 		}
-		a.state.ModelRequests = []contracts.ModelRequest{metricRequest(child.ID, "turn", "Magipe", 100, 20, time.Second)}
+		attempts := accounting.Attempts{child.ID: {metricRequest("turn", "Magipe", 100, 20, time.Second)}}
 		finished := time.Now()
 		a.state.Runs = []contracts.Run{{ID: "turn", SessionID: child.ID, StartedAt: finished.Add(-time.Second), FinishedAt: &finished, Status: "completed"}}
 		a.state.Messages[child.ID] = nil
-		accounting.Refresh(&a.state, []string{child.ID})
+		accounting.Refresh(&a.state, attempts, []string{child.ID})
 		holdDesktopJobs(t, a)
 		for _, width := range []int{720, int(design.RightMin)} {
 			tt := ui.NewTester(func() {

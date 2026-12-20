@@ -1,9 +1,10 @@
 package store
 
 import (
+	"slices"
+
 	"gcode/internal/attachmentio"
 	"gcode/internal/contracts"
-	"slices"
 )
 
 func (e *Repository) StageDeletion(deleted map[string]string) []string {
@@ -22,10 +23,10 @@ func (e *Repository) StageDeletion(deleted map[string]string) []string {
 			e.MarkDirty(session.ParentSessionID)
 		}
 		delete(e.state.Messages, session.ID)
+		delete(e.Attempts, session.ID)
 		delete(e.state.ContextUsage, session.ID)
 	}
 	e.state.Sessions = slices.DeleteFunc(e.state.Sessions, func(s contracts.Session) bool { return deleted[s.ID] != "" })
-	e.state.ModelRequests = slices.DeleteFunc(slices.Clone(e.state.ModelRequests), func(r contracts.ModelRequest) bool { return deleted[r.SessionID] != "" })
 	e.state.Runs = slices.DeleteFunc(e.state.Runs, func(r contracts.Run) bool { return deleted[r.SessionID] != "" })
 	e.state.Changes = slices.DeleteFunc(slices.Clone(e.state.Changes), func(c contracts.Change) bool { return deleted[c.SessionID] != "" })
 	e.state.Queue = slices.DeleteFunc(e.state.Queue, func(q contracts.QueuedMessage) bool { return deleted[q.SessionID] != "" })

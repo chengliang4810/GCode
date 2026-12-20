@@ -115,12 +115,13 @@ func TestModelRetryProjectionPreservesCompletedToolAndClearsOnSettlement(t *test
 			if cancelRun {
 				wantCalls, wantOutcome = 4, "interrupted"
 			}
+			attempts := committedAttempts(t, core, session.ID)
 			if calls.Load() != wantCalls || state.Sessions[0].ModelRetry != nil ||
-				len(state.ModelRequests) != int(wantCalls) || state.Runs[0].Status != wantOutcome {
+				len(attempts) != int(wantCalls) || state.Runs[0].Status != wantOutcome {
 				t.Fatalf("settlement replayed work or lost attempts: calls=%d session=%+v requests=%d runs=%+v",
-					calls.Load(), state.Sessions[0], len(state.ModelRequests), state.Runs)
+					calls.Load(), state.Sessions[0], len(attempts), state.Runs)
 			}
-			if state.ModelRequests[1].Usage.Input != 7 || state.ModelRequests[1].Usage.Output != 2 {
+			if attempts[1].Usage.Input != 7 || attempts[1].Usage.Output != 2 {
 				t.Fatal("discarded partial response lost reported usage")
 			}
 			toolCount := 0

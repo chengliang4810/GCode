@@ -4,7 +4,7 @@ import "gcode/internal/contracts"
 
 // Refresh runs only at an owning core data change. Raw records of unchanged
 // sessions are never needed: ancestors compose their saved own/child summaries.
-func Refresh(state *contracts.Snapshot, dirty []string) {
+func Refresh(state *contracts.Snapshot, attempts Attempts, dirty []string) {
 	if state.Metrics == nil {
 		state.Metrics = make(map[string]contracts.ConversationMetrics)
 	}
@@ -22,11 +22,7 @@ func Refresh(state *contracts.Snapshot, dirty []string) {
 		}
 	}
 	affected := make(map[string]bool)
-	requestsBySession := make(map[string][]contracts.ModelRequest)
 	runsBySession := make(map[string][]contracts.Run)
-	for _, request := range state.ModelRequests {
-		requestsBySession[request.SessionID] = append(requestsBySession[request.SessionID], request)
-	}
 	for _, run := range state.Runs {
 		runsBySession[run.SessionID] = append(runsBySession[run.SessionID], run)
 	}
@@ -36,7 +32,7 @@ func Refresh(state *contracts.Snapshot, dirty []string) {
 			continue
 		}
 		if messages, loaded := state.Messages[id]; loaded {
-			own, turns := Measure(id, messages, requestsBySession[id], runsBySession[id])
+			own, turns := Measure(id, messages, attempts[id], runsBySession[id])
 			state.Metrics[id] = contracts.ConversationMetrics{Own: own, OwnTurns: turns}
 		}
 		for !affected[session.ID] {

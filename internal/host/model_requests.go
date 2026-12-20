@@ -2,10 +2,12 @@ package host
 
 import (
 	"context"
+	"time"
+
+	"gcode/internal/accounting"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 	goals "gcode/internal/session/goal"
-	"time"
 )
 
 func (m sessionModel) streamAttempts(ctx context.Context, gateway *model.Gateway, request model.Request, emit func(model.Delta) error) (model.Result, error) {
@@ -37,8 +39,8 @@ func (m sessionModel) recordAttempt(result model.Result) error {
 	if m.core.state.SessionIndex(m.sessionID) < 0 {
 		return nil
 	}
-	m.core.state.ModelRequests = append(m.core.state.ModelRequests, contracts.ModelRequest{
-		SessionID: m.sessionID, TurnID: m.run.ID,
+	m.core.journal.Attempts.Record(m.sessionID, accounting.Attempt{
+		TurnID:    m.run.ID,
 		CreatedAt: time.Now().UTC(), ToolCount: len(result.Message.Calls), Cost: m.target.model.Estimate(result.Usage),
 		ProviderID: m.target.provider.ID, ProviderName: m.target.provider.Name, ModelID: m.target.model.ID,
 		Usage: result.Usage, DecodeDuration: result.DecodeDuration,

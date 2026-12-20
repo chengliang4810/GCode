@@ -3,15 +3,16 @@ package host
 import (
 	"bytes"
 	"encoding/json"
-	sessions "gcode/internal/session"
-	sessionstore "gcode/internal/session/store"
-	"gcode/internal/storage"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"gcode/internal/accounting"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	sessions "gcode/internal/session"
+	sessionstore "gcode/internal/session/store"
+	"gcode/internal/storage"
 )
 
 func addProgressMessage(core *Host, sessionID, text string) {
@@ -58,7 +59,7 @@ func TestProgressPersistenceLeavesStatisticsFileUntouched(t *testing.T) {
 	core.mu.Lock()
 	core.runs[session.ID] = testExecution(t)
 	addProgressMessage(core, session.ID, "partial")
-	core.state.ModelRequests = append(core.state.ModelRequests, contracts.ModelRequest{SessionID: session.ID, TurnID: "active-turn", Usage: model.Usage{Known: true, Input: 17, Output: 4}})
+	core.journal.Attempts.Record(session.ID, accounting.Attempt{TurnID: "active-turn", Usage: model.Usage{Known: true, Input: 17, Output: 4}})
 	if err := core.persistProgressLocked(session.ID); err != nil {
 		delete(core.runs, session.ID)
 		core.mu.Unlock()

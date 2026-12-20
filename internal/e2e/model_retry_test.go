@@ -162,11 +162,11 @@ func TestDesktopLocalModelRetry(t *testing.T) {
 				advance <- struct{}{}
 			}
 			app.await("retry clears when the run settles", func() error {
-				state, err := readCommittedSnapshot(data)
+				state, attempts, err := readCommittedProfile(data)
 				if err != nil {
 					return err
 				}
-				if state.Sessions[0].Status != contracts.Idle || len(state.ModelRequests) != 4 {
+				if state.Sessions[0].Status != contracts.Idle || len(attempts[sessionID]) != 4 {
 					return fmt.Errorf("run still active or accounting incomplete")
 				}
 				tree, err := app.client.tree()

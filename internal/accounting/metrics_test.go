@@ -9,9 +9,8 @@ import (
 	"gcode/internal/model"
 )
 
-func metricsRequest(session, turn, providerID, provider, modelID string, usage model.Usage, decode time.Duration) contracts.ModelRequest {
-	return contracts.ModelRequest{
-		SessionID:      session,
+func metricsRequest(turn, providerID, provider, modelID string, usage model.Usage, decode time.Duration) Attempt {
+	return Attempt{
 		TurnID:         turn,
 		ProviderID:     providerID,
 		ProviderName:   provider,
@@ -41,12 +40,11 @@ func TestOwnScopesTurnsMaintenanceAndModels(t *testing.T) {
 		// the main session's own tool totals.
 		{SessionID: "child", TurnID: "turn-1", Role: "assistant", ModelID: "p/m", Blocks: []contracts.Block{{Tool: &contracts.ToolCall{ID: "copied", StartedAt: start, FinishedAt: finishedAt(start, time.Hour)}}}},
 	}
-	requests := []contracts.ModelRequest{
-		metricsRequest("main", "turn-1", "p", "Provider", "m", model.Usage{Known: true, OutputKnown: true, Input: 10, Output: 4}, time.Second),
-		metricsRequest("main", "turn-1", "p", "Provider", "m", model.Usage{OutputKnown: true, Output: 2}, 2*time.Second),
-		metricsRequest("main", "", "naming", "Naming", "m", model.Usage{Known: true}, time.Second),
-		metricsRequest("main", "turn-2", "q", "Other", "m2", model.Usage{Known: true, OutputKnown: true, Input: 3, Output: 1}, time.Second),
-		metricsRequest("other", "turn-1", "x", "Other", "m", model.Usage{Known: true, Input: 999}, time.Second),
+	requests := []Attempt{
+		metricsRequest("turn-1", "p", "Provider", "m", model.Usage{Known: true, OutputKnown: true, Input: 10, Output: 4}, time.Second),
+		metricsRequest("turn-1", "p", "Provider", "m", model.Usage{OutputKnown: true, Output: 2}, 2*time.Second),
+		metricsRequest("", "naming", "Naming", "m", model.Usage{Known: true}, time.Second),
+		metricsRequest("turn-2", "q", "Other", "m2", model.Usage{Known: true, OutputKnown: true, Input: 3, Output: 1}, time.Second),
 	}
 	runs := []contracts.Run{
 		{ID: "turn-1", SessionID: "main", Status: "completed", StartedAt: start, FinishedAt: finishedAt(start, 5*time.Second)},
@@ -102,9 +100,9 @@ func TestOwnUnrecordedRequiresOwnedRunAndAssistantModel(t *testing.T) {
 func TestOwnKnownZeroUnknownAndActiveElapsed(t *testing.T) {
 	start := time.Date(2026, 11, 12, 23, 59, 59, 0, time.UTC)
 	run := contracts.Run{ID: "turn", SessionID: "main", Status: "running", StartedAt: start}
-	requests := []contracts.ModelRequest{
-		metricsRequest("main", "turn", "p", "Provider", "m", model.Usage{Known: true}, 0),
-		metricsRequest("main", "turn", "p", "Provider", "m", model.Usage{}, 0),
+	requests := []Attempt{
+		metricsRequest("turn", "p", "Provider", "m", model.Usage{Known: true}, 0),
+		metricsRequest("turn", "p", "Provider", "m", model.Usage{}, 0),
 	}
 	got := measureScope("main", "turn", nil, requests, []contracts.Run{run})
 	if !got.WallKnown || got.WallDuration != 0 {
@@ -124,16 +122,16 @@ func TestMergeUnionsParallelIntervalsAndKeepsBaseTurnsActivity(t *testing.T) {
 		SessionID: "main", TurnID: "base-turn", Role: "assistant",
 		Blocks: []contracts.Block{{ID: "base-call", Kind: "tool", Tool: &contracts.ToolCall{ID: "base-call", Kind: contracts.ToolExec}}},
 	}},
-		[]contracts.ModelRequest{metricsRequest("main", "base-turn", "p", "Provider", "m", model.Usage{Known: true, OutputKnown: true, Output: 2}, time.Second)},
+		[]Attempt{metricsRequest("base-turn", "p", "Provider", "m", model.Usage{Known: true, OutputKnown: true, Output: 2}, time.Second)},
 		[]contracts.Run{{ID: "base-turn", SessionID: "main", Status: "completed", StartedAt: start, FinishedAt: finishedAt(start, 10*time.Second)}})
 	child := measureScope("child", "", []contracts.Message{{
 		SessionID: "child", TurnID: "child-turn", Role: "assistant",
 		Blocks: []contracts.Block{{ID: "child-call", Kind: "tool", Tool: &contracts.ToolCall{ID: "child-call", Kind: contracts.ToolExec}}},
 	}},
-		[]contracts.ModelRequest{metricsRequest("child", "child-turn", "p", "Provider", "m", model.Usage{Known: true, OutputKnown: true, Output: 3}, 2*time.Second)},
+		[]Attempt{metricsRequest("child-turn", "p", "Provider", "m", model.Usage{Known: true, OutputKnown: true, Output: 3}, 2*time.Second)},
 		[]contracts.Run{{ID: "child-turn", SessionID: "child", Status: "completed", StartedAt: start.Add(5 * time.Second), FinishedAt: finishedAt(start.Add(5*time.Second), 15*time.Second)}})
 	active := measureScope("active", "", nil,
-		[]contracts.ModelRequest{metricsRequest("active", "active-turn", "q", "Other", "m2", model.Usage{Known: true, OutputKnown: true, Output: 4}, 3*time.Second)},
+		[]Attempt{metricsRequest("active-turn", "q", "Other", "m2", model.Usage{Known: true, OutputKnown: true, Output: 4}, 3*time.Second)},
 		[]contracts.Run{{ID: "active-turn", SessionID: "active", Status: "running", StartedAt: start.Add(15 * time.Second)}})
 
 	baseBefore, childBefore, activeBefore := base.Clone(), child.Clone(), active.Clone()
@@ -176,12 +174,12 @@ func TestMergeSequentialActiveWallUnion(t *testing.T) {
 	}
 }
 
-func measureScope(sessionID, turnID string, messages []contracts.Message, requests []contracts.ModelRequest, runs []contracts.Run) contracts.ExecutionMetrics {
+func measureScope(sessionID, turnID string, messages []contracts.Message, requests []Attempt, runs []contracts.Run) contracts.ExecutionMetrics {
 	if turnID == "" {
 		own, _ := Measure(sessionID, messages, requests, runs)
 		return own
 	}
-	var selected []contracts.ModelRequest
+	var selected []Attempt
 	for _, r := range requests {
 		if r.TurnID == turnID {
 			selected = append(selected, r)

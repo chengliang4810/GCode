@@ -5,6 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
 	"gcode/internal/accounting"
 	"gcode/internal/applog"
 	"gcode/internal/attachmentio"
@@ -13,13 +21,6 @@ import (
 	sessions "gcode/internal/session"
 	"gcode/internal/session/tree"
 	"gcode/internal/storage"
-	"io"
-	"maps"
-	"os"
-	"path/filepath"
-	"slices"
-	"strings"
-	"time"
 )
 
 const FormatVersion = 4
@@ -45,14 +46,14 @@ type Record struct {
 	History   []model.Message     `json:"history"`
 	Context   []model.Message     `json:"context"`
 
-	ChangeTexts   []storedChangeText        `json:"changeTexts,omitempty"`
-	Prompt        model.Prompt              `json:"prompt"`
-	Runs          []contracts.Run           `json:"runs"`
-	ModelRequests []contracts.ModelRequest  `json:"modelRequests"`
-	Queue         []contracts.QueuedMessage `json:"queue"`
-	ContextUsage  contracts.ContextUsage    `json:"contextUsage"`
-	Changes       []contracts.Change        `json:"changes"`
-	Terminals     []contracts.Terminal      `json:"terminals"`
+	ChangeTexts  []storedChangeText        `json:"changeTexts,omitempty"`
+	Prompt       model.Prompt              `json:"prompt"`
+	Runs         []contracts.Run           `json:"runs"`
+	Attempts     []accounting.Attempt      `json:"attempts"`
+	Queue        []contracts.QueuedMessage `json:"queue"`
+	ContextUsage contracts.ContextUsage    `json:"contextUsage"`
+	Changes      []contracts.Change        `json:"changes"`
+	Terminals    []contracts.Terminal      `json:"terminals"`
 }
 
 func (e *Repository) Load() error {
@@ -93,7 +94,6 @@ func (e *Repository) Load() error {
 	e.state.Messages = make(map[string][]contracts.Message)
 	e.state.ContextUsage = make(map[string]contracts.ContextUsage)
 	e.state.Queue = nil
-	e.state.ModelRequests = nil
 	seen := make(map[string]bool, len(e.state.Sessions))
 	for i := range e.state.Sessions {
 		session := &e.state.Sessions[i]
@@ -182,7 +182,7 @@ func (e *Repository) InstallRecord(disk Record) {
 	e.Transcripts[session.ID] = &sessions.Transcript{History: disk.History, Context: disk.Context, Prompt: model.ClonePrompt(disk.Prompt)}
 	e.state.Runs = slices.DeleteFunc(e.state.Runs, func(run contracts.Run) bool { return run.SessionID == session.ID })
 	e.state.Runs = append(e.state.Runs, disk.Runs...)
-	e.state.ModelRequests = append(e.state.ModelRequests, disk.ModelRequests...)
+	e.Attempts[session.ID] = disk.Attempts
 	e.state.Queue = append(e.state.Queue, disk.Queue...)
 	e.state.ContextUsage[session.ID] = disk.ContextUsage
 	e.state.Changes = append(e.state.Changes, disk.Changes...)
@@ -280,17 +280,13 @@ func (e *Repository) Commit(required ...string) (resultErr error) {
 		disk := Record{
 			SessionID: session.ID, RootID: session.StorageRootID,
 			Session:  session,
+			Attempts: e.Attempts[session.ID],
 			Messages: e.state.Messages[session.ID], History: e.Transcripts[session.ID].History, Context: e.Transcripts[session.ID].Context,
 			Prompt:       model.ClonePrompt(e.Transcripts[session.ID].Prompt),
 			ContextUsage: e.state.ContextUsage[session.ID],
 		}
 		disk.Session.StorageError = ""
 		disk.Session.ModelRetry = nil
-		for _, request := range e.state.ModelRequests {
-			if request.SessionID == session.ID {
-				disk.ModelRequests = append(disk.ModelRequests, request)
-			}
-		}
 		for _, change := range e.state.Changes {
 			if change.SessionID == session.ID {
 				disk.Changes = append(disk.Changes, change)
@@ -393,7 +389,7 @@ func (e *Repository) Commit(required ...string) (resultErr error) {
 		// Ancestors must include the committed child's summary, not statistics
 		// from a record whose source write failed.
 		projection := contracts.Snapshot{Sessions: durable.Sessions, Metrics: stats.Metrics}
-		accounting.Refresh(&projection, unavailable)
+		accounting.Refresh(&projection, nil, unavailable)
 		stats.Metrics = projection.Metrics
 		for i, session := range durable.Sessions {
 			if !slices.Contains(unavailable, session.ID) {

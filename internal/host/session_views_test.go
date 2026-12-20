@@ -2,9 +2,6 @@ package host
 
 import (
 	"context"
-	sessions "gcode/internal/session"
-	"gcode/internal/session/delegation"
-	"gcode/internal/session/hooks"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,9 +12,13 @@ import (
 	"testing"
 	"time"
 
+	"gcode/internal/accounting"
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	sessions "gcode/internal/session"
+	"gcode/internal/session/delegation"
+	"gcode/internal/session/hooks"
 	"gcode/internal/storage"
 )
 
@@ -28,7 +29,7 @@ func seedViewedConversations(t *testing.T, home string) (string, string) {
 	first := newTestSession(t, core, "", "first")
 	second := newTestSession(t, core, "", "second")
 	for _, id := range []string{first.ID, second.ID} {
-		core.state.ModelRequests = append(core.state.ModelRequests, contracts.ModelRequest{SessionID: id, CreatedAt: time.Now(), Usage: model.Usage{Known: true, Input: 5}})
+		core.journal.Attempts.Record(id, accounting.Attempt{CreatedAt: time.Now(), Usage: model.Usage{Known: true, Input: 5}})
 	}
 	core.mu.Unlock()
 	storeTestMessage(t, core, first.ID, "first-body")
@@ -237,7 +238,7 @@ func TestCanceledNamingKeepsBodyUntilRequestAccountingCommits(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		core.mu.Lock()
-		pending := len(core.state.ModelRequests) != 0
+		pending := len(core.journal.Attempts[session.ID]) != 0
 		released := !core.journal.Transcripts.Loaded(session.ID)
 		core.mu.Unlock()
 		if released && !pending {
@@ -249,7 +250,7 @@ func TestCanceledNamingKeepsBodyUntilRequestAccountingCommits(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	view, err := core.Snapshot(t.Context(), session.ID)
-	if err != nil || len(view.Messages[session.ID]) != 1 || len(view.ModelRequests) != 1 {
+	if err != nil || len(view.Messages[session.ID]) != 1 || view.Metrics[session.ID].Own.Totals.Requests != 1 || len(committedAttempts(t, core, session.ID)) != 1 {
 		t.Fatalf("canceled request lost its original history or accounting: %v", err)
 	}
 }

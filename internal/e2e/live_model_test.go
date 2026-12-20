@@ -247,15 +247,15 @@ func TestDesktopLocalLiveModelChanges(t *testing.T) {
 					capturedCredentials[0] != "Bearer alpha-fixture-key" || capturedCredentials[1] != "Bearer alpha-fixture-key" || capturedCredentials[2] != "Bearer beta-fixture-key" {
 					t.Fatalf("model settings did not change at the next task, got %d requests", len(captured))
 				}
-				snapshot, err := readCommittedSnapshot(data)
+				_, attempts, err := readCommittedProfile(data)
 				if err != nil {
 					t.Fatal(err)
 				}
 				turnModels := make(map[string]string)
-				for _, request := range snapshot.ModelRequests {
+				for _, request := range attempts[sid] {
 					selected := request.ProviderID + "/" + request.ModelID
 					if previous := turnModels[request.TurnID]; previous != "" && previous != selected {
-						t.Fatalf("task contains mixed model accounting: %+v", snapshot.ModelRequests)
+						t.Fatalf("task contains mixed model accounting: %+v", attempts[sid])
 					}
 					turnModels[request.TurnID] = selected
 				}

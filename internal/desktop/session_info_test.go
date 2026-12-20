@@ -8,6 +8,7 @@ import (
 	"gcode/internal/accounting"
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -77,7 +78,7 @@ func TestSessionInfoOnlyAggregatesAgents(t *testing.T) {
 					contracts.Run{ID: "finished-run", SessionID: "finished-agent", Status: "completed", StartedAt: start, FinishedAt: &finish},
 				)
 				a.state.Messages["active-agent"], a.state.Messages["finished-agent"] = nil, nil
-				accounting.Refresh(&a.state, []string{"active-agent", "finished-agent"})
+				accounting.Refresh(&a.state, nil, []string{"active-agent", "finished-agent"})
 				a.workspace.Update(a.state)
 				tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(a.palette.UI()); a.chatWidth = width; a.sessionInfo() }, float32(int(width)), 900)
 				tt.Frame()
@@ -220,7 +221,7 @@ func TestSessionAgentDurationUsesOwnRuns(t *testing.T) {
 	}
 	a.state.Sessions = []contracts.Session{{ID: "agent"}, {ID: "nested-agent", ParentSessionID: "agent", SubagentType: "worker"}, {ID: "instant-agent"}}
 	a.state.Messages = map[string][]contracts.Message{"agent": nil, "nested-agent": nil, "instant-agent": nil}
-	accounting.Refresh(&a.state, []string{"agent", "nested-agent"})
+	accounting.Refresh(&a.state, nil, []string{"agent", "nested-agent"})
 	if elapsed, known := a.metricsFor("agent", "").Elapsed(now); !known || elapsed != 20*time.Second {
 		t.Fatalf("duration includes idle gaps or another agent: %v, %v", elapsed, known)
 	}
@@ -229,7 +230,7 @@ func TestSessionAgentDurationUsesOwnRuns(t *testing.T) {
 		t.Fatalf("missing records reported a duration: %v, %v", elapsed, known)
 	}
 	a.state.Runs = append(a.state.Runs, contracts.Run{ID: "instant", SessionID: "instant-agent", StartedAt: start, FinishedAt: &start, Status: "completed"})
-	accounting.Refresh(&a.state, []string{"instant-agent"})
+	accounting.Refresh(&a.state, nil, []string{"instant-agent"})
 	if elapsed, known := a.metricsFor("instant-agent", "").Elapsed(now); !known || elapsed != 0 {
 		t.Fatalf("zero-duration execution treated as unknown: %v, %v", elapsed, known)
 	}

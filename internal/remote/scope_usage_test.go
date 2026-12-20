@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -90,6 +91,23 @@ func TestScopedSnapshotSubscriptionAndUsageRoundTrip(t *testing.T) {
 	}
 	if _, ok := detail.Messages[ids[1]]; ok {
 		t.Fatal("scoped snapshot included an unrequested transcript")
+	}
+
+	if detail.Metrics[ids[0]].Own.Totals.Requests == 0 || len(detail.Metrics[ids[0]].OwnTurns) != 1 || len(detail.Metrics[ids[1]].OwnTurns) != 0 {
+		t.Fatalf("incorrect scope for usage summaries: %+v", detail.Metrics)
+	}
+	path, err := scopedPath("/v1/snapshot", ids[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields, err := requestJSON[map[string]json.RawMessage](ctx, client, http.MethodGet, path, nil, 64<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"modelRequests", "attempts", "applicationUsage"} {
+		if _, sent := fields[key]; sent {
+			t.Fatalf("scoped snapshot sent host usage records under %s", key)
+		}
 	}
 
 	events, err := client.Subscribe(ctx, ids[0])

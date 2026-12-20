@@ -153,9 +153,7 @@ func TestDesktopLocalConversationMetricsPanels(t *testing.T) {
 					wallDuration = run.FinishedAt.Sub(run.StartedAt)
 				}
 			}
-			for _, request := range snapshot.ModelRequests {
-				generationDuration += request.DecodeDuration
-			}
+			generationDuration = snapshot.Metrics[sessionID].Own.GenerationDuration
 			if want := "用时 " + i18n.Duration(i18n.English, wallDuration.Milliseconds()); wallDuration <= 0 || !strings.Contains(timing.Label, want) {
 				t.Fatalf("reply does not show the turn's wall time: %s; want %s", timing.Label, want)
 			}

@@ -114,12 +114,13 @@ func TestEachQueuedUserInputRetainsItsSubmittedSelection(t *testing.T) {
 			if captured != wantModels || len(state.Runs) != wantRuns || len(state.Queue) != 0 || state.Sessions[0].ModelID != latest {
 				t.Fatalf("queued user tasks were merged or overwritten: models=%s runs=%+v queue=%+v session=%+v", captured, state.Runs, state.Queue, state.Sessions[0])
 			}
+			attempts := committedAttempts(t, core, sid)
 			turns := map[string]string{}
-			for _, request := range state.ModelRequests {
+			for _, request := range attempts {
 				turns[request.TurnID] = request.ModelID
 			}
 			if len(turns) != wantRuns {
-				t.Fatalf("incorrect per-turn usage: %+v", state.ModelRequests)
+				t.Fatalf("incorrect per-turn usage: %+v", attempts)
 			}
 		})
 	}
@@ -428,9 +429,10 @@ func TestLiveModelChangesApplyAtUserInputBoundaries(t *testing.T) {
 					replies[0].TurnID == replies[boundary].TurnID {
 					t.Fatalf("reply model attribution is incorrect: %+v", replies)
 				}
-				if len(state.ModelRequests) != wantCalls || state.ModelRequests[boundary].ModelID != captured[boundary]["model"] ||
-					state.ModelRequests[0].TurnID == state.ModelRequests[boundary].TurnID {
-					t.Fatalf("accounting used the old model: %+v", state.ModelRequests)
+				attempts := committedAttempts(t, core, sid)
+				if len(attempts) != wantCalls || attempts[boundary].ModelID != captured[boundary]["model"] ||
+					attempts[0].TurnID == attempts[boundary].TurnID {
+					t.Fatalf("accounting used the old model: %+v", attempts)
 				}
 				wantWindow, wantCost := 1000000, float64(5)/1_000_000
 				switch change {

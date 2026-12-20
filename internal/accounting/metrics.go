@@ -23,7 +23,7 @@ type turnMetrics struct {
 
 // Inherited messages have a different owner. Only execution records establish
 // which turns are billable here, including requests without a run.
-func Measure(sessionID string, messages []contracts.Message, requests []contracts.ModelRequest, runs []contracts.Run) (contracts.ExecutionMetrics, map[string]contracts.ExecutionMetrics) {
+func Measure(sessionID string, messages []contracts.Message, requests []Attempt, runs []contracts.Run) (contracts.ExecutionMetrics, map[string]contracts.ExecutionMetrics) {
 	var total accumulator
 	turns := make(map[string]*turnMetrics, len(runs))
 	turn := func(id string) *turnMetrics {
@@ -33,9 +33,6 @@ func Measure(sessionID string, messages []contracts.Message, requests []contract
 		return turns[id]
 	}
 	for _, req := range requests {
-		if req.SessionID != sessionID {
-			continue
-		}
 		t := turn(req.TurnID)
 		if req.TurnID != "" && t.Turns == 0 {
 			t.Turns = 1
@@ -98,19 +95,19 @@ func Measure(sessionID string, messages []contracts.Message, requests []contract
 	return own, details
 }
 
-func (a *accumulator) addRequest(req contracts.ModelRequest) {
-	a.Totals.Add(req)
+func (a *accumulator) addRequest(req Attempt) {
+	req.AddTo(&a.Totals)
 	if req.DecodeDuration > 0 {
 		a.GenerationDuration += req.DecodeDuration
 	}
 	for i, m := range a.Models {
 		if m.ProviderID == req.ProviderID && m.Provider == req.ProviderName && m.ModelID == req.ModelID {
-			a.Models[i].Totals.Add(req)
+			req.AddTo(&a.Models[i].Totals)
 			return
 		}
 	}
 	m := contracts.ModelMetrics{ProviderID: req.ProviderID, Provider: req.ProviderName, ModelID: req.ModelID}
-	m.Totals.Add(req)
+	req.AddTo(&m.Totals)
 	a.Models = append(a.Models, m)
 }
 

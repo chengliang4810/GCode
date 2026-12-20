@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -11,6 +12,8 @@ import (
 
 	"gcode/internal/accounting"
 	"gcode/internal/contracts"
+	sessionstore "gcode/internal/session/store"
+	"gcode/internal/session/tree"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -45,7 +48,7 @@ func BenchmarkTranscriptWheel(b *testing.B) {
 			}
 			app.state.Messages[app.sessionID] = messages
 			app.state.Revision++
-			accounting.Refresh(&app.state, []string{app.sessionID})
+			accounting.Refresh(&app.state, nil, []string{app.sessionID})
 			var bounds ui.Rect
 			tt := ui.NewTester(func() { app.View(); bounds = app.activePaneScroll().viewport().bounds }, 1320, 880)
 			tt.Frame()
@@ -65,25 +68,33 @@ func BenchmarkTranscriptWheel(b *testing.B) {
 	}
 }
 
-// GCODE_SCROLL_SESSION_FILE is a read-only session record. Only display data is
-// decoded. The core uses an isolated temporary data directory.
-func BenchmarkStoredTranscriptWheel(b *testing.B) {
+func benchmarkStoredSession(b *testing.B) sessionstore.Record {
+	b.Helper()
 	path := os.Getenv("GCODE_SCROLL_SESSION_FILE")
 	if path == "" {
-		b.Skip("set GCODE_SCROLL_SESSION_FILE to a session record")
+		b.Skip("set GCODE_SCROLL_SESSION_FILE to a closed session.jsonl")
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		b.Fatal(err)
 	}
-	var record struct {
-		Messages      []contracts.Message      `json:"messages"`
-		Runs          []contracts.Run          `json:"runs"`
-		ModelRequests []contracts.ModelRequest `json:"modelRequests"`
-	}
-	if err = json.Unmarshal(raw, &record); err != nil {
+	var header tree.Header
+	if err := json.NewDecoder(bytes.NewReader(raw)).Decode(&header); err != nil {
 		b.Fatal(err)
 	}
+	journal, err := tree.Parse(raw, header.ID, header.RootID)
+	if err != nil {
+		b.Fatal(err)
+	}
+	record, _, err := sessionstore.RestoreJournal(journal, journal.Head())
+	if err != nil {
+		b.Fatal(err)
+	}
+	return record
+}
+
+func BenchmarkStoredTranscriptWheel(b *testing.B) {
+	record := benchmarkStoredSession(b)
 	for _, scene := range []struct {
 		position string
 		scale    float32
@@ -103,14 +114,10 @@ func BenchmarkStoredTranscriptWheel(b *testing.B) {
 			for i := range record.Runs {
 				record.Runs[i].SessionID = app.sessionID
 			}
-			for i := range record.ModelRequests {
-				record.ModelRequests[i].SessionID = app.sessionID
-			}
 			app.state.Messages[app.sessionID] = record.Messages
 			app.state.Runs = record.Runs
-			app.state.ModelRequests = record.ModelRequests
 			app.state.Revision++
-			accounting.Refresh(&app.state, []string{app.sessionID})
+			accounting.Refresh(&app.state, accounting.Attempts{app.sessionID: record.Attempts}, []string{app.sessionID})
 			if position == "sweep-open" {
 				for _, message := range transcriptEntries(record.Messages) {
 					for _, row := range transcriptRows(message, false) {
@@ -170,29 +177,13 @@ func BenchmarkStoredTranscriptWheel(b *testing.B) {
 }
 
 func BenchmarkStoredConversationMetrics(b *testing.B) {
-	path := os.Getenv("GCODE_SCROLL_SESSION_FILE")
-	if path == "" {
-		b.Skip("set GCODE_SCROLL_SESSION_FILE to a session record")
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		b.Fatal(err)
-	}
-	var record struct {
-		Session       contracts.Session        `json:"session"`
-		Messages      []contracts.Message      `json:"messages"`
-		Runs          []contracts.Run          `json:"runs"`
-		ModelRequests []contracts.ModelRequest `json:"modelRequests"`
-	}
-	if err = json.Unmarshal(raw, &record); err != nil {
-		b.Fatal(err)
-	}
-	a := &App{state: contracts.Snapshot{Revision: 1, Sessions: []contracts.Session{record.Session}, Messages: map[string][]contracts.Message{record.Session.ID: record.Messages}, Runs: record.Runs, ModelRequests: record.ModelRequests}}
-	accounting.Refresh(&a.state, []string{record.Session.ID})
+	record := benchmarkStoredSession(b)
+	a := &App{state: contracts.Snapshot{Revision: 1, Sessions: []contracts.Session{record.Session}, Messages: map[string][]contracts.Message{record.Session.ID: record.Messages}, Runs: record.Runs}}
+	accounting.Refresh(&a.state, accounting.Attempts{record.Session.ID: record.Attempts}, []string{record.Session.ID})
 	b.Run("recalculate", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			accounting.Measure(record.Session.ID, record.Messages, record.ModelRequests, record.Runs)
+			accounting.Measure(record.Session.ID, record.Messages, record.Attempts, record.Runs)
 		}
 	})
 	b.Run("saved-projection", func(b *testing.B) {
@@ -251,7 +242,7 @@ func longTranscriptTester(tb testing.TB, messages []contracts.Message) (*App, *u
 	}
 	app.state.Messages[app.sessionID] = messages
 	app.state.Revision++
-	accounting.Refresh(&app.state, []string{app.sessionID})
+	accounting.Refresh(&app.state, nil, []string{app.sessionID})
 	tt := ui.NewTester(app.View, 1320, 880)
 	tt.Frame()
 	return app, tt

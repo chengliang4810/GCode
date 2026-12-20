@@ -6,9 +6,9 @@ import (
 	"gcode/internal/contracts"
 )
 
-func Prepare(state *contracts.Snapshot, dirty []string) {
+func Prepare(state *contracts.Snapshot, attempts Attempts, dirty []string) {
 	if len(dirty) > 0 {
-		Refresh(state, dirty)
+		Refresh(state, attempts, dirty)
 	} else {
 		valid := make(map[string]bool, len(state.Sessions))
 		for _, s := range state.Sessions {

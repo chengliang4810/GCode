@@ -1,9 +1,10 @@
 package store
 
 import (
+	"time"
+
 	"gcode/internal/accounting"
 	"gcode/internal/contracts"
-	"time"
 )
 
 // Freeze open intervals using the last committed execution duration on host
@@ -50,6 +51,6 @@ func FreezeRecoveredMetrics(state *contracts.Snapshot) bool {
 	for _, session := range state.Sessions {
 		ids = append(ids, session.ID)
 	}
-	accounting.Refresh(state, ids)
+	accounting.Refresh(state, nil, ids)
 	return true
 }

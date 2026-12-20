@@ -85,7 +85,6 @@ func CloneSnapshot(v Snapshot) Snapshot {
 		v.Queue[i].Attachments = slices.Clone(v.Queue[i].Attachments)
 	}
 	v.Runs = slices.Clone(v.Runs)
-	v.ModelRequests = slices.Clone(v.ModelRequests)
 	for i := range v.Runs {
 		v.Runs[i].FinishedAt = copyPointer(v.Runs[i].FinishedAt)
 	}

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"gcode/internal/accounting"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 )
@@ -42,7 +43,7 @@ func (l Ledger) Restore(committed Ledger, unavailable []string) Ledger {
 	return result
 }
 
-func (l *Ledger) Refresh(state *contracts.Snapshot, loaded func(string) bool, dirty []string) bool {
+func (l *Ledger) Refresh(state *contracts.Snapshot, attempts accounting.Attempts, loaded func(string) bool, dirty []string) bool {
 	valid := make(map[string]bool, len(state.Sessions))
 	for _, s := range state.Sessions {
 		valid[s.ID] = true
@@ -57,7 +58,7 @@ func (l *Ledger) Refresh(state *contracts.Snapshot, loaded func(string) bool, di
 	pending := make(Ledger, len(dirty))
 	for _, id := range dirty {
 		if valid[id] && loaded(id) {
-			pending[id] = Session{}
+			pending[id] = fromAttempts(attempts[id])
 		}
 	}
 	if len(pending) == 0 {
@@ -65,23 +66,6 @@ func (l *Ledger) Refresh(state *contracts.Snapshot, loaded func(string) bool, di
 	}
 	if *l == nil {
 		*l = make(Ledger)
-	}
-	turns := make(map[string]bool)
-	for _, q := range state.ModelRequests {
-		next, ok := pending[q.SessionID]
-		if !ok {
-			continue
-		}
-		first := q.TurnID != "" && !turns[q.TurnID]
-		if first {
-			turns[q.TurnID] = true
-		}
-		id := q.ModelID
-		if id != "" && q.ProviderID != "" {
-			id = q.ProviderID + "/" + id
-		}
-		next.Requests = append(next.Requests, Record{At: q.CreatedAt, ModelID: id, Usage: q.Usage, Cost: q.Cost, Turn: first, Tools: q.ToolCount})
-		pending[q.SessionID] = next
 	}
 	for _, run := range state.Runs {
 		next, ok := pending[run.SessionID]
@@ -99,4 +83,21 @@ func (l *Ledger) Refresh(state *contracts.Snapshot, loaded func(string) bool, di
 		changed = true
 	}
 	return changed
+}
+
+func fromAttempts(attempts []accounting.Attempt) Session {
+	next := Session{Requests: make([]Record, 0, len(attempts))}
+	turns := make(map[string]bool)
+	for _, q := range attempts {
+		first := q.TurnID != "" && !turns[q.TurnID]
+		if first {
+			turns[q.TurnID] = true
+		}
+		id := q.ModelID
+		if id != "" && q.ProviderID != "" {
+			id = q.ProviderID + "/" + id
+		}
+		next.Requests = append(next.Requests, Record{At: q.CreatedAt, ModelID: id, Usage: q.Usage, Cost: q.Cost, Turn: first, Tools: q.ToolCount})
+	}
+	return next
 }

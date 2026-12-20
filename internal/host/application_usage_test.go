@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"gcode/internal/accounting"
 	"gcode/internal/appusage"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
@@ -34,7 +35,7 @@ func TestApplicationUsageRollsBackWithoutReopeningOtherSessions(t *testing.T) {
 		t.Fatalf("initial total=%d", got)
 	}
 	before := journal.Checkpoint()
-	core.state.ModelRequests = append(core.state.ModelRequests, contracts.ModelRequest{SessionID: a, CreatedAt: now, Usage: model.Usage{Input: 35}})
+	core.journal.Attempts.Record(a, accounting.Attempt{CreatedAt: now, Usage: model.Usage{Input: 35}})
 	journal.MarkDirty(a)
 	core.refreshStatisticsLocked()
 	if got := total(); got != 45 {
@@ -44,7 +45,7 @@ func TestApplicationUsageRollsBackWithoutReopeningOtherSessions(t *testing.T) {
 	if got := total(); got != 10 || journal.Transcripts.Loaded(b) {
 		t.Fatalf("rolled-back total=%d", got)
 	}
-	if journal.Usage.Refresh(&core.state, journal.Transcripts.Loaded, []string{a, b}) {
+	if journal.Usage.Refresh(&core.state, journal.Attempts, journal.Transcripts.Loaded, []string{a, b}) {
 		t.Fatal("unchanged and unloaded data replaced the restored ledger")
 	}
 }
@@ -55,7 +56,7 @@ func TestApplicationUsageReadsOwnedSummaryOnly(t *testing.T) {
 	core.mu.Lock()
 	session := newTestSession(t, core, "", "usage")
 	at := time.Now().UTC()
-	core.state.ModelRequests = append(core.state.ModelRequests, contracts.ModelRequest{SessionID: session.ID, CreatedAt: at, ProviderID: "provider", ModelID: "model", TurnID: "private-run", Usage: model.Usage{Known: true, Input: 42}, Cost: model.Cost{Amount: .42}})
+	core.journal.Attempts.Record(session.ID, accounting.Attempt{CreatedAt: at, ProviderID: "provider", ModelID: "model", TurnID: "private-run", Usage: model.Usage{Known: true, Input: 42}, Cost: model.Cost{Amount: .42}})
 	core.mu.Unlock()
 	storeTestMessage(t, core, session.ID, "sensitive-input")
 	read := func() contracts.ApplicationUsage {

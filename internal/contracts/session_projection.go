@@ -38,12 +38,6 @@ func SessionProjection(source Snapshot, sessionIDs []string) Snapshot {
 			out.Sessions[i].Goal = nil
 		}
 	}
-	out.ModelRequests = nil
-	for _, request := range source.ModelRequests {
-		if slices.Contains(sessionIDs, request.SessionID) {
-			out.ModelRequests = append(out.ModelRequests, request)
-		}
-	}
 	out.Queue = nil
 	for _, queued := range source.Queue {
 		if slices.Contains(sessionIDs, queued.SessionID) {

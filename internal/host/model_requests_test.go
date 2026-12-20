@@ -2,10 +2,7 @@ package host
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"gcode/internal/appusage"
-	sessions "gcode/internal/session"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"gcode/internal/accounting"
+	"gcode/internal/appusage"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 	"gcode/internal/storage"
@@ -89,17 +88,21 @@ func TestModelRequestsAccountRetriesToolsModelsAndRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(state.ModelRequests) != 4 {
-		t.Fatalf("lost retry or tool round: %+v", state.ModelRequests)
+	attempts := committedAttempts(t, core, sessionID)
+	if len(state.Metrics[sessionID].OwnTurns) != 2 || state.Metrics[sessionID].Own.Totals.Requests != 4 {
+		t.Fatal("snapshot missing request summaries")
+	}
+	if len(attempts) != 4 {
+		t.Fatalf("lost retry or tool round: %+v", attempts)
 	}
 	var total contracts.ModelRequestTotals
-	for i, request := range state.ModelRequests {
-		total.Add(request)
+	for i, request := range attempts {
+		request.AddTo(&total)
 		want := "A"
 		if i == 3 {
 			want = "B"
 		}
-		if request.SessionID != sessionID || request.TurnID == "" || request.ProviderID != want || request.ProviderName != "Frozen "+want ||
+		if request.TurnID == "" || request.ProviderID != want || request.ProviderName != "Frozen "+want ||
 			request.ModelID != "family/model" || !request.Usage.Known || request.DecodeDuration < 0 {
 			t.Fatalf("wrong request ownership or identity: %+v", request)
 		}
@@ -113,8 +116,8 @@ func TestModelRequestsAccountRetriesToolsModelsAndRestart(t *testing.T) {
 	if fraction, known := total.CacheHitFraction(); !known || fraction != .4 || total.CacheRequests != 2 {
 		t.Fatalf("requests without cache fields diluted the persisted cache hit rate: %+v", total)
 	}
-	firstTurn := state.ModelRequests[0].TurnID
-	if state.ModelRequests[1].TurnID != firstTurn || state.ModelRequests[2].TurnID != firstTurn || state.ModelRequests[3].TurnID == firstTurn {
+	firstTurn := attempts[0].TurnID
+	if attempts[1].TurnID != firstTurn || attempts[2].TurnID != firstTurn || attempts[3].TurnID == firstTurn {
 		t.Fatal("tool steps/retries were not attached to the correct reply")
 	}
 	saveModelCheckConfig(t, core, model.Provider{
@@ -129,8 +132,12 @@ func TestModelRequestsAccountRetriesToolsModelsAndRestart(t *testing.T) {
 	}
 	restored := open()
 	reloaded, err := restored.Snapshot(ctx, sessionID)
-	if err != nil || !reflect.DeepEqual(reloaded.ModelRequests, state.ModelRequests) {
-		t.Fatalf("accounting changed on fork or restart: %v %+v", err, reloaded.ModelRequests)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := committedAttempts(t, restored, sessionID)
+	if !reflect.DeepEqual(saved, attempts) {
+		t.Fatalf("accounting changed on fork or restart: %+v", saved)
 	}
 	report, err := restored.ReadApplicationUsage(ctx)
 	if err != nil {
@@ -144,14 +151,31 @@ func TestModelRequestsAccountRetriesToolsModelsAndRestart(t *testing.T) {
 	if len(rows) != 2 || rows[0].ID != "A" || rows[1].ID != "B" || rows[0].Tokens != 41 || rows[1].Tokens != 25 || math.Abs(rows[0].Cost.Amount-.0000255) > 1e-12 || math.Abs(rows[1].Cost.Amount-.00004) > 1e-12 {
 		t.Fatalf("provider totals = %+v", rows)
 	}
-	reloaded.ModelRequests[0].Usage.Input = 99999
-	fresh, _ := restored.Snapshot(ctx, sessionID)
-	if fresh.ModelRequests[0].Usage.Input != 1 {
-		t.Fatal("consumer mutated host accounting")
+	delete(reloaded.Metrics[sessionID].OwnTurns, firstTurn)
+	fresh, err := restored.Snapshot(ctx, sessionID)
+	if err != nil || fresh.Metrics[sessionID].OwnTurns[firstTurn].Totals.Requests != 3 {
+		t.Fatalf("snapshot shares mutable turn summaries: %v", err)
+	}
+	for _, session := range fresh.Sessions {
+		if session.ID != sessionID && len(committedAttempts(t, restored, session.ID)) != 0 {
+			t.Fatal("inherited messages copied charges into the branch")
+		}
 	}
 }
 
 func TestModelRequestsRetainPartialUsageOnCancellation(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, `data: {"choices":[{"delta":{"content":"partial"}}],"usage":{"completion_tokens":7}}`+"\n\n")
+		w.(http.Flusher).Flush()
+		select {
+		case <-ctx.Done():
+		case <-r.Context().Done():
+		}
+	}))
+	defer server.Close()
 	store, err := storage.Open(storage.Options{Directory: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
@@ -161,36 +185,55 @@ func TestModelRequestsRetainPartialUsageOnCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer core.Close()
-	if err := core.CreateSession(t.Context(), contracts.CreateSession{Name: "Partial"}); err != nil {
+	saveModelCheckConfig(t, core, model.Provider{ID: "P", Name: "Original", Protocol: model.Chat, BaseURL: server.URL, Models: []model.Model{{ID: "M"}}})
+	if err = core.CreateSession(ctx, contracts.CreateSession{Name: "Partial"}); err != nil {
 		t.Fatal(err)
 	}
-	state, _ := core.Snapshot(t.Context())
-	sessionID := state.Sessions[0].ID
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}],\"usage\":{\"completion_tokens\":7}}\n\n")
-	}))
-	defer server.Close()
-	configured := model.Model{ID: "M"}
-	provider := model.Provider{ID: "P", Name: "Original", Protocol: model.Chat, BaseURL: server.URL, Models: []model.Model{configured}}
-	meter := sessionModel{
-		core: core, sessionID: sessionID, run: &sessions.Execution{ID: "cancelled"},
-		target: modelTarget{provider: provider, model: configured},
+	state, err := core.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	result, err := meter.Stream(ctx, model.Request{History: []model.Message{{Role: "user", Text: "partial usage"}}}, func(delta model.Delta) error {
-		if delta.Text == "partial" {
-			cancel()
+	id := state.Sessions[0].ID
+	events, err := core.Subscribe(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = core.SendMessage(ctx, contracts.SendMessage{SessionID: id, ModelID: "P/M", Text: "partial usage"}); err != nil {
+		t.Fatal(err)
+	}
+	for event := range events {
+		if event.SessionID == id && event.Kind == contracts.EventMessageDelta && event.Text == "partial" {
+			break
 		}
-		return ctx.Err()
-	})
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("request not cancelled: %v", err)
 	}
-	state, _ = core.Snapshot(t.Context(), sessionID)
-	if len(state.ModelRequests) != 1 || state.ModelRequests[0].Usage.Known || state.ModelRequests[0].Usage.Output != 7 ||
-		state.ModelRequests[0].ProviderName != "Original" || !state.ModelRequests[0].FirstTokenObserved || state.ModelRequests[0].DecodeDuration != result.DecodeDuration || !state.ModelRequests[0].Usage.OutputKnown {
-		t.Fatalf("cancellation lost partial request accounting: %+v", state.ModelRequests)
+	if ctx.Err() != nil {
+		t.Fatalf("missing streamed text: %v", ctx.Err())
 	}
+	if err = core.StopMessage(ctx, contracts.StopMessage{SessionID: id}); err != nil {
+		t.Fatal(err)
+	}
+	state = waitIdle(t, core, id)
+	total := state.Metrics[id].Own.Totals
+	if len(state.Runs) != 1 || state.Runs[0].Status != "interrupted" || total.Requests != 1 || total.UnknownUsage != 1 || total.Output != 7 {
+		t.Fatalf("cancellation lost partial usage: runs=%+v totals=%+v", state.Runs, total)
+	}
+	attempts := committedAttempts(t, core, id)
+	if len(attempts) != 1 || attempts[0].Usage.Known || attempts[0].Usage.Output != 7 || attempts[0].ProviderName != "Original" || !attempts[0].FirstTokenObserved || !attempts[0].Usage.OutputKnown || attempts[0].TurnID != state.Runs[0].ID {
+		t.Fatalf("cancellation lost partial request accounting: %+v", attempts)
+	}
+}
+
+func committedAttempts(t *testing.T, core *Host, id string) []accounting.Attempt {
+	t.Helper()
+	core.mu.Lock()
+	defer core.mu.Unlock()
+	i := core.state.SessionIndex(id)
+	if i < 0 {
+		t.Fatalf("missing session %q", id)
+	}
+	disk, err := core.journal.Read(core.state.Sessions[i], core.journal.Records[id])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return disk.Attempts
 }

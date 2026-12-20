@@ -1,22 +1,30 @@
 package store
 
 import (
-	"gcode/internal/appusage"
 	"maps"
 
+	"gcode/internal/accounting"
+	"gcode/internal/appusage"
 	"gcode/internal/contracts"
 	"gcode/internal/session"
 )
 
 type Checkpoint struct {
-	usage appusage.Ledger
+	attempts accounting.Attempts
+	usage    appusage.Ledger
 	contracts.Snapshot
 	transcripts session.Transcripts
 	dirty       map[string]struct{}
 }
 
 func (r *Repository) Checkpoint() Checkpoint {
-	return Checkpoint{usage: maps.Clone(r.Usage), Snapshot: checkpoint(*r.state), transcripts: r.Transcripts.Checkpoint(), dirty: maps.Clone(r.Dirty)}
+	return Checkpoint{
+		attempts:    maps.Clone(r.Attempts),
+		usage:       maps.Clone(r.Usage),
+		Snapshot:    checkpoint(*r.state),
+		transcripts: r.Transcripts.Checkpoint(),
+		dirty:       maps.Clone(r.Dirty),
+	}
 }
 
 // Historical rows are appended or replaced. Keep their slice headers so deltas
@@ -24,11 +32,11 @@ func (r *Repository) Checkpoint() Checkpoint {
 func checkpoint(state contracts.Snapshot) contracts.Snapshot {
 	metadata := state
 	metadata.Messages, metadata.Metrics = nil, nil
-	metadata.Files, metadata.Commits, metadata.Changes, metadata.ModelRequests = nil, nil, nil, nil
+	metadata.Files, metadata.Commits, metadata.Changes = nil, nil, nil
 	metadata = contracts.CloneSnapshot(metadata)
 	metadata.Messages = maps.Clone(state.Messages)
 	metadata.Files, metadata.Commits = state.Files, state.Commits
-	metadata.Changes, metadata.ModelRequests = state.Changes, state.ModelRequests
+	metadata.Changes = state.Changes
 	metadata.Metrics = maps.Clone(state.Metrics)
 	return metadata
 }
@@ -45,6 +53,7 @@ func (r *Repository) Rollback(before Checkpoint) bool {
 		}
 	}
 	pending := r.Dirty
+	r.Attempts = before.attempts
 	r.Transcripts, r.Dirty, r.Usage = before.transcripts, before.dirty, before.usage
 	if r.state.Revision != before.Revision {
 		before.Revision = r.state.Revision

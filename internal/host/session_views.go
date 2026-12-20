@@ -3,10 +3,11 @@ package host
 import (
 	"context"
 	"errors"
-	"gcode/internal/contracts"
-	"gcode/internal/workspace"
 	"slices"
 	"time"
+
+	"gcode/internal/contracts"
+	"gcode/internal/workspace"
 )
 
 type sessionRead struct{ done chan struct{} }
@@ -165,7 +166,6 @@ func (e *Host) evictSessionLocked(id string) {
 			e.state.Runs[i].Error = ""
 		}
 	}
-	e.state.ModelRequests = slices.DeleteFunc(e.state.ModelRequests, func(row contracts.ModelRequest) bool { return row.SessionID == id })
 	e.state.Changes = slices.DeleteFunc(e.state.Changes, func(row contracts.Change) bool { return row.SessionID == id })
 	e.state.Terminals = slices.DeleteFunc(e.state.Terminals, func(row contracts.Terminal) bool { return row.SessionID == id })
 }
