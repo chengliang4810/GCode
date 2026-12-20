@@ -37,6 +37,11 @@ func (s Server) projectFileDownload(w http.ResponseWriter, r *http.Request) {
 	data, err := service.ReadProjectFileDownload(ctx, contracts.ProjectPathRequest{
 		ProjectID: projectID, Path: path,
 	})
+	output.projectFile(r, data, err)
+}
+
+func (output downloadResponseWriter) projectFile(r *http.Request, data []byte, err error) {
+	w := output.ResponseWriter
 	if !output.active() {
 		Unauthorized(w)
 		return

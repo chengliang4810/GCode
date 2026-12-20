@@ -2,7 +2,6 @@ package remote
 
 import (
 	"bytes"
-	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,13 +15,21 @@ import (
 	"gcode/internal/storage"
 )
 
-type projectDownloadReader struct {
-	contracts.Service
-	read func(context.Context) ([]byte, error)
-}
-
-func (c projectDownloadReader) ReadProjectFileDownload(ctx context.Context, _ contracts.ProjectPathRequest) ([]byte, error) {
-	return c.read(ctx)
+func hostProjectFile(t *testing.T, name string, body []byte) (*engine.Engine, string) {
+	t.Helper()
+	core := openTestHost(t)
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, name), body, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: root}}); err != nil {
+		t.Fatal(err)
+	}
+	state, err := core.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return core, state.Projects[0].ID
 }
 
 func TestProjectDownloadResponsePolicy(t *testing.T) {
@@ -37,26 +44,39 @@ func TestProjectDownloadResponsePolicy(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			devices, token := testPairedDevices(t, ScopeRead)
-			core := projectDownloadReader{read: func(ctx context.Context) ([]byte, error) {
-				if tc.revoke {
-					if err := devices.Revoke(devices.List()[0].ID); err != nil {
-						t.Fatal(err)
-					}
-				}
-				return []byte("text fixture"), nil
-			}}
+			core, id := hostProjectFile(t, "notes.txt", []byte("text fixture"))
 			handler, err := (Server{Core: core, Devices: devices}).Handler()
 			if err != nil {
 				t.Fatal(err)
 			}
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, projectDownloadPath+"?projectId=fixture&path=notes.txt", nil)
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, projectDownloadPath+"?projectId="+id+"&path=notes.txt", nil)
 			req.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
 			req.Header.Set("Authorization", "Bearer "+token)
 			if tc.byteRange != "" {
 				req.Header.Set("Range", tc.byteRange)
 			}
 			w := &eventDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
-			handler.ServeHTTP(w, req)
+			if tc.revoke {
+				device, err := devices.Authorize(token)
+				if err != nil {
+					t.Fatal(err)
+				}
+				revoked, active := devices.revocationSignal(device.ID)
+				if !active {
+					t.Fatal("device is not active")
+				}
+				output := newDownloadResponseWriter(w, t.Context(), revoked)
+				data, err := core.ReadProjectFileDownload(t.Context(), contracts.ProjectPathRequest{ProjectID: id, Path: "notes.txt"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := devices.Revoke(device.ID); err != nil {
+					t.Fatal(err)
+				}
+				output.projectFile(req, data, nil)
+			} else {
+				handler.ServeHTTP(w, req)
+			}
 			if w.Code != tc.status {
 				t.Fatalf("download status = %d, want %d", w.Code, tc.status)
 			}

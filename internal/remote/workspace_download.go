@@ -54,24 +54,27 @@ func workspaceFileStreamHandler(s Server, scopeKey string, open func(contracts.W
 			http.Error(w, "workspace file cannot be downloaded", http.StatusBadRequest)
 			return
 		}
-		closeFile := sync.OnceFunc(func() { _ = file.Close() })
-		defer closeFile()
-		stopClose := context.AfterFunc(ctx, closeFile)
-		defer stopClose()
-		if ctx.Err() != nil || streamRevoked(revoked) {
-			Unauthorized(w)
-			return
-		}
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Type", "application/octet-stream")
-		w.Header().Set("Content-Disposition", "attachment")
-		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
-		output := newDownloadResponseWriter(w, ctx, revoked)
-		output.WriteHeader(http.StatusOK)
-		if _, err := io.CopyN(output, file, size); err != nil {
-			// A short stream must fail at the client even after the status was sent.
-			panic(http.ErrAbortHandler)
-		}
+		newDownloadResponseWriter(w, ctx, revoked).stream(file, size)
+	}
+}
+
+func (w downloadResponseWriter) stream(file io.ReadCloser, size int64) {
+	closeFile := sync.OnceFunc(func() { _ = file.Close() })
+	defer closeFile()
+	stopClose := context.AfterFunc(w.ctx, closeFile)
+	defer stopClose()
+	if !w.active() {
+		Unauthorized(w.ResponseWriter)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", "attachment")
+	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+	w.WriteHeader(http.StatusOK)
+	if _, err := io.CopyN(w, file, size); err != nil {
+		// A short stream must fail at the client even after the status was sent.
+		panic(http.ErrAbortHandler)
 	}
 }
 
