@@ -43,7 +43,7 @@ func transcriptTesterWithUpdates(t *testing.T, a *App, message *contracts.Messag
 	a.state.Settings.Appearance.ThinkingDisplay = "collapsed"
 	updates := ui.NewSignal(0)
 	var ctx *ui.Context
-	tt := ui.NewTester(func() {
+	tt := ui.NewTesterWith(func() {
 		c := ui.Current()
 		ctx = c
 		c.SetMotion(ui.MotionReduced)
@@ -56,7 +56,7 @@ func transcriptTesterWithUpdates(t *testing.T, a *App, message *contracts.Messag
 				a.transcriptMessageForTest(*message)
 			})
 		})
-	}, float32(width), float32(height))
+	}, float32(width), float32(height), ui.TesterOptions{Now: time.Date(2026, 11, 27, 8, 0, 17, 0, time.UTC)})
 	return tt, func() {
 		ctx.Post(func() {
 			a.state.Messages[message.SessionID] = []contracts.Message{*message}
@@ -357,7 +357,6 @@ func TestTranscriptWorkingStatusReplacesNewestGroupSummary(t *testing.T) {
 					a.state.Settings.General.CompactMode = compact
 					a.state.Settings.Appearance.ReduceMotion = true
 					started := time.Date(2026, 11, 27, 8, 0, 0, 0, time.UTC)
-					a.now = func() time.Time { return started.Add(17 * time.Second) }
 					for i := range a.state.Sessions {
 						if a.state.Sessions[i].ID == firstID {
 							a.state.Sessions[i].Status = contracts.Working
@@ -366,7 +365,7 @@ func TestTranscriptWorkingStatusReplacesNewestGroupSummary(t *testing.T) {
 					m := activityMessage(a)
 					m.Streaming = true
 					m.Blocks = []contracts.Block{m.Blocks[0], m.Blocks[1]}
-					a.state.Runs = []contracts.Run{{ID: m.TurnID, SessionID: m.SessionID, Status: runStatusRunning, StartedAt: started}}
+					a.state.Runs = []contracts.Run{{ID: m.TurnID, SessionID: m.SessionID, Status: contracts.RunStatusRunning, StartedAt: started}}
 					a.state.Messages[m.SessionID] = []contracts.Message{m}
 					tt, update := transcriptTesterWithUpdates(t, a, &m, width, 700, dark)
 					caption := "Reading README.md…"
@@ -412,7 +411,6 @@ func TestTranscriptWorkingStatusReplacesNewestGroupSummary(t *testing.T) {
 						t.Fatalf("elapsed clipped in narrow group: %+v", elapsed)
 					}
 					// Equal-width digits keep the duration and trailing arrow stable.
-					a.now = func() time.Time { return started.Add(18 * time.Second) }
 					tt.Advance(time.Second)
 					next, ok := tt.Find("18s")
 					if !ok || next != elapsed {
@@ -427,7 +425,7 @@ func TestTranscriptWorkingStatusReplacesNewestGroupSummary(t *testing.T) {
 					m.Blocks = append(m.Blocks, contracts.Block{ID: "update", Kind: "text", Text: "The check is complete."})
 					update()
 					tt.Advance(time.Second)
-					if !tt.HasText("The check is complete.") || tt.HasText("18s") != compact ||
+					if !tt.HasText("The check is complete.") || tt.HasText("19s") != compact ||
 						tt.HasText("Progress update: The check is complete.") != compact {
 						t.Fatalf("unexpected streaming reply or working status: %v", tt.Texts())
 					}
@@ -439,7 +437,7 @@ func TestTranscriptWorkingStatusReplacesNewestGroupSummary(t *testing.T) {
 						}
 					}
 					update()
-					if tt.HasText(caption) || tt.HasText("18s") {
+					if tt.HasText(caption) || tt.HasText("19s") {
 						t.Fatal("completed group retained its runtime status")
 					}
 					if !tt.HasText("The check is complete.") || tt.HasText("Progress update: The check is complete.") {
@@ -501,7 +499,7 @@ func TestTranscriptWorkingStatusMovesToNewestGroup(t *testing.T) {
 		}},
 	}
 	a.state.Messages[m.SessionID] = []contracts.Message{m}
-	a.state.Runs = []contracts.Run{{ID: m.TurnID, SessionID: m.SessionID, Status: runStatusRunning}}
+	a.state.Runs = []contracts.Run{{ID: m.TurnID, SessionID: m.SessionID, Status: contracts.RunStatusRunning}}
 	tt := transcriptTester(t, a, &m, 760, 600, false)
 	if countExactLabels(tt.Texts(), "Check callers…") != 1 || !tt.HasText("Activity: Thought process") {
 		t.Fatalf("status did not move to the newest group: %v", tt.Texts())

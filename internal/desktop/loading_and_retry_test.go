@@ -69,11 +69,11 @@ func settledReply(t *testing.T, status string) (*App, contracts.Message) {
 			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"note\",\"function\":{\"name\":\"read\",\"arguments\":\"{\\\"path\\\":\\\"note.md\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n")
 			return
 		case 2:
-			if status == runStatusFailed {
+			if status == contracts.RunStatusFailed {
 				http.Error(w, "cannot continue", http.StatusBadRequest)
 				return
 			}
-			if status == runStatusInterrupted {
+			if status == contracts.RunStatusInterrupted {
 				close(paused)
 				select {
 				case <-r.Context().Done():
@@ -88,7 +88,7 @@ func settledReply(t *testing.T, status string) (*App, contracts.Message) {
 	id := a.state.Sessions[0].ID
 	a.selectSession(id)
 	desktopExecute(t, a.service, contracts.SendMessage{SessionID: id, Text: "Read note.md"})
-	if status == runStatusInterrupted {
+	if status == contracts.RunStatusInterrupted {
 		select {
 		case <-paused:
 		case <-time.After(10 * time.Second):
@@ -110,7 +110,7 @@ func settledReply(t *testing.T, status string) (*App, contracts.Message) {
 // The footer offers a retry only for the reply whose own turn failed or was
 // interrupted, and the click dispatches the engine's idempotent retry.
 func TestRetryFooterDispatchesRetryForFailedReply(t *testing.T) {
-	for _, status := range []string{runStatusFailed, runStatusInterrupted} {
+	for _, status := range []string{contracts.RunStatusFailed, contracts.RunStatusInterrupted} {
 		t.Run(status, func(t *testing.T) {
 			a, message := settledReply(t, status)
 			firstID := a.state.Sessions[0].ID
@@ -158,7 +158,7 @@ func TestStoppingLabelReflectsPendingStop(t *testing.T) {
 			a.state.Sessions[i].Status = contracts.Working
 		}
 	}
-	a.state.Runs = append(a.state.Runs, contracts.Run{ID: "live-run", SessionID: a.sessionID, Status: runStatusRunning, StartedAt: time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC)})
+	a.state.Runs = append(a.state.Runs, contracts.Run{ID: "live-run", SessionID: a.sessionID, Status: contracts.RunStatusRunning, StartedAt: time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC)})
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(a.palette.UI())
@@ -170,7 +170,7 @@ func TestStoppingLabelReflectsPendingStop(t *testing.T) {
 	snapshot := a.state
 	snapshot.Revision++
 	snapshot.Runs = slices.Clone(snapshot.Runs)
-	snapshot.Runs[len(snapshot.Runs)-1].Status = runStatusStopping
+	snapshot.Runs[len(snapshot.Runs)-1].Status = contracts.RunStatusStopping
 	a.apply(snapshot)
 	tt.Frame()
 	if !tt.HasText("Stopping…") {

@@ -56,7 +56,7 @@ func (a *App) transcriptProjectionFor(cache *transcriptCache, sessionID string) 
 		messages := cache.entriesFor(a.state.Revision, sessionID, a.projectedMessages(sessionID), compact)
 		rows := cache.conversationFor(messages, compact)
 		if len(rows) == 0 {
-			if _, _, working := a.workingState(sessionID); working {
+			if _, working := a.workingSession(sessionID); working {
 				rows = []conversationRow{{Key: cache.prefix + "working:" + sessionID, Message: -1, Trailer: true}}
 			}
 		}

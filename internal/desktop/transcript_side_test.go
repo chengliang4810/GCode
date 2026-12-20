@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"gcode/internal/contracts"
 
@@ -49,7 +50,7 @@ func sideViewTester(t *testing.T) (*App, *ui.Tester, contracts.Session) {
 	a.draft = "Preserve the central draft"
 	child := createSideSession(t, a)
 	a.workspace.OpenSession(child.ID)
-	tt := ui.NewTester(a.View, 1600, 1000)
+	tt := ui.NewTesterWith(a.View, 1600, 1000, ui.TesterOptions{Now: time.Date(2026, 10, 28, 8, 0, 17, 0, time.UTC)})
 	return a, tt, child
 }
 

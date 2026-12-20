@@ -54,10 +54,10 @@ func TestPendingFollowupKeepsExistingWorkingStatus(t *testing.T) {
 	firstID := a.state.Sessions[0].ID
 	a.selectSession(firstID)
 	setSessionStatus(a, contracts.Working)
-	want, _, _ := a.workingState(firstID)
+	want := a.workingDisplayFor(firstID)
 	a.pendingSends = map[string]primaryPendingSend{firstID: {Queued: true}}
-	if word, _, visible := a.workingState(firstID); !visible || word != want {
-		t.Fatalf("pending followup replaced working status: %q visible=%v", word, visible)
+	if got := a.workingDisplayFor(firstID); !got.visible || got != want {
+		t.Fatalf("pending followup replaced working status: %+v", got)
 	}
 }
 

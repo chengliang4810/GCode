@@ -24,15 +24,6 @@ type primaryPendingSend struct {
 	Queued     bool
 }
 
-// A run's status is a plain string in the shared contract: the engine marks a
-// run that is stopping before it finishes, and the UI reads it to say so.
-const (
-	runStatusRunning     = "running"
-	runStatusStopping    = "stopping"
-	runStatusFailed      = "failed"
-	runStatusInterrupted = "interrupted"
-)
-
 // latestRun is the session's most recent run, whose turn the trailer describes.
 func (a *App) latestRun(sessionID string) (contracts.Run, bool) {
 	var run contracts.Run
@@ -53,19 +44,18 @@ func (a *App) latestRun(sessionID string) (contracts.Run, bool) {
 // stopped, so the controls say so instead of asking again.
 func (a *App) sessionRunStopping(sessionID string) bool {
 	run, ok := a.latestRun(sessionID)
-	return ok && run.Status == runStatusStopping
+	return ok && run.Status == contracts.RunStatusStopping
 }
 
 // sessionRunInFlight reports whether the session has a run executing or
 // stopping, which is when a retry would be refused.
 func (a *App) sessionRunInFlight(sessionID string) bool {
 	run, ok := a.latestRun(sessionID)
-	return ok && (run.Status == runStatusRunning || run.Status == runStatusStopping)
+	return ok && (run.Status == contracts.RunStatusRunning || run.Status == contracts.RunStatusStopping)
 }
 
 // phaseLabel names the step the session's latest run is on.
-func (a *App) phaseLabel(session contracts.Session, translate func(string) string) string {
-	run, _ := a.latestRun(session.ID)
+func (a *App) phaseLabel(session contracts.Session, run contracts.Run) string {
 	root := session.CWD
 	if root == "" {
 		for _, project := range a.state.Projects {
@@ -75,43 +65,22 @@ func (a *App) phaseLabel(session contracts.Session, translate func(string) strin
 			}
 		}
 	}
-	return transcript.PhaseCaption(run, a.state.Messages[session.ID], root, translate)
+	return transcript.PhaseCaption(run, a.state.Messages[session.ID], root, a.t)
 }
 
-// workingState reports the session's activity for callers without a frame, in
-// the source language, so the trailer is their only localized reader.
-func (a *App) workingState(sessionID string) (word, elapsed string, visible bool) {
-	return a.workingStateFor(sessionID, nil)
-}
-
-func (a *App) workingStateFor(sessionID string, translate func(string) string) (word, elapsed string, visible bool) {
+func (a *App) workingSession(sessionID string) (contracts.Session, bool) {
 	if pending, ok := a.pendingSends[sessionID]; ok && !pending.Queued {
-		return "", "", false
+		return contracts.Session{}, false
 	}
 	if side := a.sideComposers[sessionID]; side != nil && side.Pending != nil && !side.Pending.Queued {
-		return "", "", false
+		return contracts.Session{}, false
 	}
-	var session contracts.Session
-	for _, candidate := range a.state.Sessions {
-		if candidate.ID == sessionID {
-			session = candidate
-			break
+	for _, session := range a.state.Sessions {
+		if session.ID == sessionID {
+			return session, session.Status == contracts.Working
 		}
 	}
-	if session.Status != contracts.Working {
-		return "", "", false
-	}
-	word = a.phaseLabel(session, translate)
-	run, ok := a.latestRun(sessionID)
-	if (!ok || run.Status != runStatusRunning || !run.Compacting) && !strings.HasSuffix(word, "…") {
-		word += "…"
-	}
-	if !ok || run.StartedAt.IsZero() {
-		// Without a real run there is no elapsed work to report.
-		return word, "", true
-	}
-	milliseconds := max(a.now().UTC().Sub(run.StartedAt).Milliseconds(), run.DurationMS, 0)
-	return word, i18n.Duration(a.state.Settings.General.Language, milliseconds), true
+	return contracts.Session{}, false
 }
 
 // activityStatusLabel 是活动状态行的读屏名字：会话标题告诉用户这是哪一段
@@ -127,8 +96,10 @@ func (a *App) activityStatusLabel(sessionID string) string {
 }
 
 type workingDisplay struct {
-	caption, tooltip        string
-	visible, elapsed, retry bool
+	caption, tooltip string
+	visible, retry   bool
+	started          time.Time
+	durationMS       int64
 }
 
 // Both the initial trailer and the active tool group read the same status.
@@ -136,21 +107,12 @@ func (a *App) workingDisplayFor(sessionID string) workingDisplay {
 	if sessionID == "" {
 		return workingDisplay{}
 	}
-	word, elapsed, visible := a.workingStateFor(sessionID, a.t)
-	if !visible {
+	session, ok := a.workingSession(sessionID)
+	if !ok {
 		return workingDisplay{}
 	}
-	// ZCode's turn loading slot keeps the first two retries as ordinary
-	// loading. From retry three it shows a stable counter, never a countdown.
-	for _, session := range a.state.Sessions {
-		if session.ID != sessionID || session.Status != contracts.Working || session.ModelRetry == nil {
-			continue
-		}
-		retry := session.ModelRetry
+	if retry := session.ModelRetry; retry != nil && (retry.Attempt >= 3 || retry.Reason == model.RetryWaitingForNetwork) {
 		waiting := retry.Reason == model.RetryWaitingForNetwork
-		if !waiting && retry.Attempt < 3 {
-			continue
-		}
 		caption := fmt.Sprintf(a.t("Reconnecting... %d/%d"), retry.Attempt, retry.MaxRetries)
 		if waiting {
 			caption = a.t("Waiting for network")
@@ -161,11 +123,12 @@ func (a *App) workingDisplayFor(sessionID string) workingDisplay {
 		}
 		return workingDisplay{caption: caption, tooltip: tooltip, retry: true, visible: true}
 	}
-	caption := a.t(word)
-	if strings.HasSuffix(word, "…") {
-		caption = a.t(strings.TrimSuffix(word, "…")) + "…"
+	run, _ := a.latestRun(sessionID)
+	caption := a.phaseLabel(session, run)
+	if (run.Status != contracts.RunStatusRunning || !run.Compacting) && !strings.HasSuffix(caption, "…") {
+		caption += "…"
 	}
-	return workingDisplay{caption: caption, elapsed: elapsed != "", visible: true}
+	return workingDisplay{caption: caption, visible: true, started: run.StartedAt, durationMS: run.DurationMS}
 }
 
 func (a *App) workingDisplayReader(sessionID string) func() workingDisplay {
@@ -210,12 +173,16 @@ func (a *App) workingDisplayContent(sessionID string, status workingDisplay, gro
 		a.workingCaptionShimmer(label, a.palette.Text)
 		return
 	}
-	a.activityIndicator(a.state.Settings.Appearance.ActivityIndicator, tr("Working"), a.palette.Muted, a.activityIndicatorStart(sessionID))
+	a.activityIndicator(a.state.Settings.Appearance.ActivityIndicator, tr("Working"), a.palette.Muted, status.started)
 	text := ui.Row().Key("activity-text:"+sessionID).Style(s.Align(s.Center), s.Gap(8), s.MinWidth(0), s.Shrink(1))
 	text.Children(func() {
 		ui.Text(status.caption).Key("activity-caption:"+sessionID).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
-		if status.elapsed {
-			ui.Text(liveDuration(true, func() string { _, elapsed, _ := a.workingState(sessionID); return elapsed })).Key("activity-elapsed:"+sessionID).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.Margin(1, 0, 0, 0), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
+		if !status.started.IsZero() {
+			c := ui.Current()
+			ui.Text(liveDuration(true, func() string {
+				ms := max(c.Now().Sub(status.started).Milliseconds(), status.durationMS, 0)
+				return i18n.Duration(a.state.Settings.General.Language, ms)
+			})).Key("activity-elapsed:"+sessionID).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.Margin(1, 0, 0, 0), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
 		}
 	})
 	if grouped {
@@ -259,17 +226,6 @@ func activitySpinner(name string) loading.Spinner {
 		}
 	}
 	return loading.Spinner{Name: contracts.DefaultActivityIndicator, New: loading.Slide}
-}
-
-// activityIndicatorStart is the phase the session's working indicator runs
-// from: the start of its run. Streamed updates rebuild the activity row that
-// carries the indicator; a phase anchored to the run keeps it moving on
-// instead of playing from the beginning after every delta.
-func (a *App) activityIndicatorStart(sessionID string) time.Time {
-	if run, ok := a.latestRun(sessionID); ok && !run.StartedAt.IsZero() {
-		return run.StartedAt
-	}
-	return time.Time{}
 }
 
 // activityIndicator centers each animation in the same slot, including

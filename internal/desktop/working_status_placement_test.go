@@ -24,7 +24,7 @@ func TestWorkingStatusKeepsItsPlaceWhenThinkingStarts(t *testing.T) {
 					a.state.Sessions[i].Status = contracts.Working
 				}
 			}
-			a.state.Runs = append(a.state.Runs, contracts.Run{ID: "run-1", SessionID: session, Status: runStatusRunning, StartedAt: time.Now().UTC()})
+			a.state.Runs = append(a.state.Runs, contracts.Run{ID: "run-1", SessionID: session, Status: contracts.RunStatusRunning, StartedAt: time.Now().UTC()})
 			user := contracts.Message{ID: "u1", SessionID: session, Role: "user",
 				Blocks: []contracts.Block{{ID: "p1", Kind: "text", Text: "看一下状态行"}}}
 			reply := contracts.Message{ID: "r1", SessionID: session, Role: "assistant", Streaming: true, TurnID: "run-1"}

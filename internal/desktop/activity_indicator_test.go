@@ -57,7 +57,6 @@ func TestTranscriptActivityIndicatorFollowsAppearance(t *testing.T) {
 			firstID := a.state.Sessions[0].ID
 			a.state.Settings.Appearance.ReduceMotion = true
 			started := time.Date(2026, 11, 27, 8, 0, 0, 0, time.UTC)
-			a.now = func() time.Time { return started.Add(17 * time.Second) }
 			for i := range a.state.Sessions {
 				if a.state.Sessions[i].ID == firstID {
 					a.state.Sessions[i].Status = contracts.Working
@@ -66,7 +65,7 @@ func TestTranscriptActivityIndicatorFollowsAppearance(t *testing.T) {
 			m := activityMessage(a)
 			m.Streaming = true
 			m.Blocks = []contracts.Block{m.Blocks[0], m.Blocks[1]}
-			a.state.Runs = []contracts.Run{{ID: m.TurnID, SessionID: m.SessionID, Status: runStatusRunning, StartedAt: started}}
+			a.state.Runs = []contracts.Run{{ID: m.TurnID, SessionID: m.SessionID, Status: contracts.RunStatusRunning, StartedAt: started}}
 			a.state.Messages[m.SessionID] = []contracts.Message{m}
 			tt := transcriptTester(t, a, &m, 760, 700, dark)
 			const caption = "Reading README.md…"
@@ -132,13 +131,12 @@ func thinkingStreamingApp(t *testing.T) *App {
 	a.state.Settings.Appearance.MotionPreference = "full"
 	a.state.Settings.Appearance.ReduceMotion = false
 	started := time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC)
-	a.now = func() time.Time { return started.Add(30 * time.Second) }
 	for i := range a.state.Sessions {
 		if a.state.Sessions[i].ID == firstID {
 			a.state.Sessions[i].Status = contracts.Working
 		}
 	}
-	a.state.Runs = []contracts.Run{{ID: "thinking-run", SessionID: firstID, Status: runStatusRunning, StartedAt: started}}
+	a.state.Runs = []contracts.Run{{ID: "thinking-run", SessionID: firstID, Status: contracts.RunStatusRunning, StartedAt: started}}
 	user := contracts.Message{ID: "u1", SessionID: firstID, Role: "user",
 		Blocks: []contracts.Block{{ID: "p1", Kind: "text", Text: "hello"}}}
 	reply := contracts.Message{ID: "a1", SessionID: firstID, TurnID: "thinking-run", Role: "assistant", Streaming: true,

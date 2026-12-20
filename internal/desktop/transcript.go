@@ -804,7 +804,7 @@ func (a *App) replyRetryable(message contracts.Message) bool {
 	}) {
 		return false
 	}
-	return run.Status == runStatusFailed || run.Status == runStatusInterrupted
+	return run.Status == contracts.RunStatusFailed || run.Status == contracts.RunStatusInterrupted
 }
 
 func transcriptCopyButton(message contracts.Message) func() bool {

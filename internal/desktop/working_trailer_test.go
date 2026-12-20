@@ -106,7 +106,7 @@ func TestWorkingTrailerShowsContextCompaction(t *testing.T) {
 					a.state.Sessions[i].Status = contracts.Working
 				}
 			}
-			a.state.Runs = []contracts.Run{{ID: "compact", SessionID: firstID, Status: runStatusRunning, Compacting: true}}
+			a.state.Runs = []contracts.Run{{ID: "compact", SessionID: firstID, Status: contracts.RunStatusRunning, Compacting: true}}
 			tt := ui.NewTester(func() { a.View() }, 650, 600)
 			if !tt.HasText("正在压缩上下文") {
 				t.Fatal("compaction caption is not visible")
@@ -145,9 +145,9 @@ func TestWorkingGroupSharesRetryCompactionAndStoppingStatus(t *testing.T) {
 			m := activityMessage(a)
 			m.Streaming, m.Blocks = true, m.Blocks[:1]
 			a.state.Messages[m.SessionID] = []contracts.Message{m}
-			run := contracts.Run{ID: m.TurnID, SessionID: m.SessionID, Status: runStatusRunning, Compacting: test.compacting}
+			run := contracts.Run{ID: m.TurnID, SessionID: m.SessionID, Status: contracts.RunStatusRunning, Compacting: test.compacting}
 			if test.stopping {
-				run.Status = runStatusStopping
+				run.Status = contracts.RunStatusStopping
 			}
 			a.state.Runs = []contracts.Run{run}
 			tt := transcriptTester(t, a, &m, 360, 500, false)
@@ -176,15 +176,14 @@ func TestWorkingGroupCaptionShimmers(t *testing.T) {
 				m.Streaming, m.Blocks = true, m.Blocks[:1]
 				a.state.Sessions = []contracts.Session{{ID: m.SessionID, Status: contracts.Working}}
 				started := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-				a.now = func() time.Time { return started.Add(17 * time.Second) }
-				a.state.Runs = []contracts.Run{{ID: m.TurnID, SessionID: m.SessionID, Status: runStatusRunning, Compacting: true, StartedAt: started}}
-				tt := ui.NewTester(func() {
+				a.state.Runs = []contracts.Run{{ID: m.TurnID, SessionID: m.SessionID, Status: contracts.RunStatusRunning, Compacting: true, StartedAt: started}}
+				tt := ui.NewTesterWith(func() {
 					c := ui.Current()
 					c.SetTheme(a.palette.UI())
 					c.Root().Style(s.Background(a.palette.Background))
 					a.configureMotion()
 					a.activityGroup(transcriptRow{ID: "group", Activity: m.Blocks}, m, m.SessionID, nil)
-				}, 360, 200)
+				}, 360, 200, ui.TesterOptions{Now: started.Add(17 * time.Second)})
 				caption, ok := tt.Find("Compressing context")
 				if !ok {
 					t.Fatal("missing working group caption")
@@ -312,7 +311,6 @@ func TestWorkingTrailerFollowsSessionAndParksAfterCompletion(t *testing.T) {
 	secondID := a.state.Sessions[1].ID
 	a.selectSession(firstID)
 	started := time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC)
-	a.now = func() time.Time { return started.Add(17 * time.Second) }
 	for i := range a.state.Sessions {
 		if a.state.Sessions[i].ID == firstID {
 			a.state.Sessions[i].Status = contracts.Working
@@ -321,12 +319,12 @@ func TestWorkingTrailerFollowsSessionAndParksAfterCompletion(t *testing.T) {
 	a.state.Runs = append(a.state.Runs, contracts.Run{ID: "status-test", SessionID: firstID, StartedAt: started, Status: "running"})
 	builds := 0
 	var ctx *ui.Context
-	tt := ui.NewTester(func() { ctx = ui.Current(); builds++; a.View() }, 1320, 880)
+	tt := ui.NewTesterWith(func() { ctx = ui.Current(); builds++; a.View() }, 1320, 880, ui.TesterOptions{Now: started.Add(17 * time.Second)})
 	label := activityLabel(t, a, firstID)
 	if !tt.HasText(label) || !tt.HasText("17s") {
 		t.Fatal("working indicator was not attached to the transcript tail")
 	}
-	if _, _, visible := a.workingState(secondID); visible {
+	if _, visible := a.workingSession(secondID); visible {
 		t.Fatal("another conversation inherited the active indicator")
 	}
 	for i := range a.state.Sessions {
@@ -352,15 +350,14 @@ func TestWorkingSendingBridgeAndQueueStayInTheirConversation(t *testing.T) {
 	firstID := a.state.Sessions[0].ID
 	secondID := a.state.Sessions[1].ID
 	a.pendingSends = map[string]primaryPendingSend{firstID: {RequestID: "pending", StartedAt: a.now()}}
-	if word, elapsed, visible := a.workingState(firstID); visible || word != "" || elapsed != "" {
+	if got := a.workingDisplayFor(firstID); got != (workingDisplay{}) {
 		t.Fatal("pending send showed an activity row instead of only its bubble")
 	}
-	if _, _, visible := a.workingState(secondID); visible {
+	if _, visible := a.workingSession(secondID); visible {
 		t.Fatal("pending send crossed conversations")
 	}
 	a.pendingSends[firstID] = primaryPendingSend{RequestID: "queued", Queued: true}
-	word, _, _ := a.workingState(firstID)
-	if word != "" {
+	if a.workingDisplayFor(firstID).visible {
 		t.Fatal("queued send showed a delivery status")
 	}
 	a.commandFinished(contracts.SendMessage{SessionID: firstID, RequestID: "older"}, nil)
@@ -368,7 +365,7 @@ func TestWorkingSendingBridgeAndQueueStayInTheirConversation(t *testing.T) {
 		t.Fatal("an old acknowledgment cleared a newer send")
 	}
 	a.commandFinished(contracts.SendMessage{SessionID: firstID, RequestID: "queued"}, nil)
-	if _, _, visible := a.workingState(firstID); visible {
+	if _, visible := a.workingSession(firstID); visible {
 		t.Fatal("acknowledged idle send retained a bridge")
 	}
 }
@@ -376,7 +373,6 @@ func TestWorkingSendingBridgeAndQueueStayInTheirConversation(t *testing.T) {
 func TestSideWorkingTrailerUsesChildRunAndSettlesWithIt(t *testing.T) {
 	a, tt, child := sideViewTester(t)
 	started := time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC)
-	a.now = func() time.Time { return started.Add(17 * time.Second) }
 	publishRuns := func(childStatus contracts.SessionStatus, runs ...contracts.Run) {
 		snapshot := a.state
 		snapshot.Revision++
@@ -417,7 +413,6 @@ func TestSideWorkingGroupsKeepIndependentStatus(t *testing.T) {
 	a, tt, child := sideViewTester(t)
 	tt.Close()
 	started := time.Date(2026, 11, 27, 8, 0, 0, 0, time.UTC)
-	a.now = func() time.Time { return started.Add(17 * time.Second) }
 	for i, id := range []string{a.sessionID, child.ID} {
 		for j := range a.state.Sessions {
 			if a.state.Sessions[j].ID == id {
@@ -430,10 +425,10 @@ func TestSideWorkingGroupsKeepIndependentStatus(t *testing.T) {
 			}}}}
 		a.state.Messages[id] = []contracts.Message{m}
 		a.state.Runs = append(a.state.Runs, contracts.Run{ID: m.TurnID, SessionID: id,
-			Status: runStatusRunning, StartedAt: started.Add(time.Duration(i*6) * time.Second)})
+			Status: contracts.RunStatusRunning, StartedAt: started.Add(time.Duration(i*6) * time.Second)})
 	}
 	a.state.Revision++
-	tt = ui.NewTester(a.View, 1600, 1000)
+	tt = ui.NewTesterWith(a.View, 1600, 1000, ui.TesterOptions{Now: started.Add(17 * time.Second)})
 	defer tt.Close()
 	tt.Frame()
 	for _, id := range []string{a.sessionID, child.ID} {
@@ -470,7 +465,7 @@ func TestSidePendingTrailerSurvivesEmptyTranscriptAndStaleAcknowledgment(t *test
 			if tt.HasText(label) {
 				t.Fatal("pending side send showed a delivery status")
 			}
-			if _, elapsed, _ := a.workingState(child.ID); elapsed != "" {
+			if !a.workingDisplayFor(child.ID).started.IsZero() {
 				t.Fatal("pending side send inherited a previous turn's timer")
 			}
 			a.commandFinished(contracts.SendMessage{SessionID: child.ID, RequestID: "older"}, nil)
@@ -526,7 +521,6 @@ func TestToolPhaseLabelPrefersTheRunDescription(t *testing.T) {
 	firstID := a.state.Sessions[0].ID
 	a.selectSession(firstID)
 	started := time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC)
-	a.now = func() time.Time { return started.Add(5 * time.Second) }
 	for i := range a.state.Sessions {
 		if a.state.Sessions[i].ID == firstID {
 			a.state.Sessions[i].Status = contracts.Working
@@ -540,7 +534,7 @@ func TestToolPhaseLabelPrefersTheRunDescription(t *testing.T) {
 			Command: "go test ./internal/desktop -run TestThing -count=1", Summary: "Run the desktop tests",
 		}}},
 	})
-	tt := ui.NewTester(a.View, 1320, 880)
+	tt := ui.NewTesterWith(a.View, 1320, 880, ui.TesterOptions{Now: started.Add(5 * time.Second)})
 	if !tt.HasText("Run the desktop tests") || tt.HasText("Running Run the desktop tests") {
 		t.Fatal("exec phase did not use the run description without a prefix")
 	}
@@ -564,7 +558,7 @@ func TestWorkingTrailerWaitsOnlyForForegroundSubagent(t *testing.T) {
 					a.state.Sessions[i].Status = contracts.Working
 				}
 			}
-			a.state.Runs = []contracts.Run{{ID: "parent-run", SessionID: firstID, Status: runStatusRunning}}
+			a.state.Runs = []contracts.Run{{ID: "parent-run", SessionID: firstID, Status: contracts.RunStatusRunning}}
 			child := &contracts.Subagent{ID: "child", SessionID: "child", Status: "running", Task: "Run delegated work"}
 			a.state.Messages[firstID] = []contracts.Message{{
 				ID: "parent-message", SessionID: firstID, TurnID: "parent-run", Role: "assistant",
