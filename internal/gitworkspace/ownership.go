@@ -98,6 +98,30 @@ func ValidateManaged(roots *storage.Store, tree contracts.Worktree, sourceRoot s
 	return nil
 }
 
+type Observation struct {
+	projectID, path, branch string
+	trees                   []contracts.Worktree
+	branches                []string
+}
+
+func Observe(project contracts.Project) Observation {
+	return Observation{projectID: project.ID, path: project.Path, branch: project.Branch, trees: slices.Clone(project.Worktrees), branches: slices.Clone(project.Branches)}
+}
+
+func (o Observation) Apply(repo *Repository, state *contracts.Snapshot) bool {
+	for _, p := range state.Projects {
+		if p.ID != o.projectID {
+			continue
+		}
+		if !SameRecordedPath(p.Path, o.path) || p.Branch != o.branch || !slices.Equal(p.Worktrees, o.trees) || !slices.Equal(p.Branches, o.branches) {
+			return false
+		}
+		repo.Apply(state, p.ID)
+		return true
+	}
+	return false
+}
+
 func (repo *Repository) Apply(state *contracts.Snapshot, projectID string) {
 	if repo == nil {
 		return

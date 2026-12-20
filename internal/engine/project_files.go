@@ -33,6 +33,7 @@ func (e *Engine) scanProjectLocked(project contracts.Project, delay time.Duratio
 	}
 	e.state.Projects[i].FilesState = contracts.LoadLoading
 	e.state.Projects[i].FilesError = ""
+	before := gitworkspace.Observe(e.state.Projects[i])
 	base := e.profileLocked()
 	previous := e.state.Projects[i].ModelChoices
 	e.wg.Go(func() {
@@ -66,7 +67,9 @@ func (e *Engine) scanProjectLocked(project contracts.Project, delay time.Duratio
 		if index < 0 {
 			return
 		}
-		repository.Apply(&e.state, project.ID)
+		if repository != nil && !before.Apply(repository, &e.state) {
+			rescan = true
+		}
 		if files != nil || scanErr == nil {
 			e.state.Files = workspace.MergeFiles(e.state.Files, project, files)
 		}

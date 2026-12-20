@@ -282,3 +282,33 @@ func TestProjectLinkedFileOwnershipDoesNotDependOnBackgroundIndex(t *testing.T) 
 		t.Fatalf("background scan discarded the on-demand editor buffer: %+v", state.Files)
 	}
 }
+
+func TestProjectFilesOlderScanCannotRemoveManagedCheckout(t *testing.T) {
+	core := openRetentionHost(t, t.TempDir())
+	ctx := t.Context()
+	path := temporaryGitRepository(t)
+	if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: path}}); err != nil {
+		t.Fatal(err)
+	}
+	before := waitForProjectFiles(t, core).Projects[0]
+	view := gitworkspace.Observe(before)
+	old, err := gitworkspace.Inspect(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, err := core.CreateWorktree(ctx, contracts.WorktreeCreateRequest{ProjectID: before.ID, Base: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitForProjectFiles(t, core)
+	core.mu.Lock()
+	applied := view.Apply(old, &core.state)
+	core.mu.Unlock()
+	state, err := core.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if applied || len(state.Projects[0].Worktrees) != 2 || state.Projects[0].Worktrees[1] != tree {
+		t.Fatalf("older scan lost managed checkout %q: %+v", tree.ID, state.Projects[0].Worktrees)
+	}
+}

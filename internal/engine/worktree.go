@@ -71,6 +71,7 @@ func (e *Engine) gitCommand(ctx context.Context, command contracts.ChangeGitRef)
 	if err != nil {
 		return err
 	}
+	before := gitworkspace.Observe(project)
 	current.Scope, current.Generation = request.Scope, current.Generation+1
 	e.state.RepoRefs[key] = current
 	e.publishLocked(contracts.Event{Kind: contracts.EventGitRefsChanged})
@@ -102,14 +103,19 @@ func (e *Engine) gitCommand(ctx context.Context, command contracts.ChangeGitRef)
 				row.State, row.Error = contracts.LoadError, jobErr.Error()
 			}
 		} else {
-			row.State, row.Error, row.SwitchError, row.Rows = contracts.LoadReady, "", "", repo.Refs
-			repo.Apply(&e.state, project.ID)
-			for i := range e.state.Sessions {
-				session := &e.state.Sessions[i]
-				if session.ProjectID == project.ID && gitworkspace.SameRecordedPath(session.CWD, project.Path) {
-					session.Branch = repo.Branch
-					session.SourceContext = gitworkspace.Source(repo, session.CWD, session.WorktreeID)
-					e.journal.MarkDirty(session.ID)
+			row.State, row.Error, row.SwitchError = contracts.LoadReady, "", ""
+			if switching {
+				repo.Apply(&e.state, project.ID)
+			}
+			if switching || before.Apply(repo, &e.state) {
+				row.Rows = repo.Refs
+				for i := range e.state.Sessions {
+					session := &e.state.Sessions[i]
+					if session.ProjectID == project.ID && gitworkspace.SameRecordedPath(session.CWD, project.Path) {
+						session.Branch = repo.Branch
+						session.SourceContext = gitworkspace.Source(repo, session.CWD, session.WorktreeID)
+						e.journal.MarkDirty(session.ID)
+					}
 				}
 			}
 		}
