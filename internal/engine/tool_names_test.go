@@ -2,6 +2,7 @@ package engine
 
 import (
 	"encoding/json"
+	sessions "gcode/internal/session"
 	"testing"
 
 	"gcode/internal/agent"
@@ -11,7 +12,7 @@ import (
 
 func toolRow(t *testing.T, core *Engine, name, arguments string) *contracts.ToolCall {
 	t.Helper()
-	core.runs = map[string]*activeRun{"session": {id: "run"}}
+	core.runs = map[string]*sessions.Execution{"session": {ID: "run"}}
 	call := model.Call{ID: "call", Name: name, Arguments: arguments}
 	for _, event := range []agent.Event{
 		agent.MessageStarted{},

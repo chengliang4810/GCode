@@ -17,7 +17,7 @@ import (
 func TestStreamTextRetainsSnapshotsAndResetsAfterRetry(t *testing.T) {
 	core := &Engine{background: t.Context(),
 		state: contracts.Snapshot{Messages: map[string][]contracts.Message{}},
-		runs:  map[string]*activeRun{"session": {id: "run"}},
+		runs:  map[string]*sessions.Execution{"session": {ID: "run"}},
 	}
 	apply := func(event agent.Event) {
 		t.Helper()

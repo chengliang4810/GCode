@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	registry "gcode/internal/providers"
+	sessions "gcode/internal/session"
 	"gcode/internal/session/hooks"
 	"net/http"
 	"os"
@@ -200,7 +201,7 @@ func TestHookRuntimeRedactsSensitiveOutputAndExportsBoundTranscript(t *testing.T
 	rule := contracts.HookRule{ID: "sensitive", Event: contracts.HookSessionStart, Type: "command", Command: program, Enabled: true,
 		AllowedEnvVars: []string{"GCODE_TEST_HOOK_API_TOKEN"}, Args: []string{"-test.run=^TestEngineHookProcessHelper$", "--", "engine-hook-helper", filepath.Join(workspace, "hook.json"),
 			`{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"` + secret + `"}}`}}
-	run := &activeRun{id: "fixture-hook-run"}
+	run := &sessions.Execution{ID: "fixture-hook-run"}
 	runner, invoke := core.runHookRunner(session, run, []contracts.HookRule{rule}, hooks.Options{})
 	result, err := invoke(context.Background(), agent.HookInput{Event: contracts.HookSessionStart, Source: "startup"})
 	if err != nil {
@@ -404,7 +405,7 @@ func TestHookRuntimeEventsExposeActualProcessResultAndIdentity(t *testing.T) {
 	}
 	rule := contracts.HookRule{ID: "local/Stop/0/0", Name: "nonunique-name", Event: contracts.HookStop, Type: "command", Command: program, Enabled: true,
 		Args: []string{"-test.run=^TestEngineHookProcessHelper$", "--", "engine-hook-helper", filepath.Join(workspace, "event-input.json"), `{}`}}
-	runner, invoke := core.runHookRunner(session, &activeRun{id: "hook-event"}, []contracts.HookRule{rule}, hooks.Options{})
+	runner, invoke := core.runHookRunner(session, &sessions.Execution{ID: "hook-event"}, []contracts.HookRule{rule}, hooks.Options{})
 	if _, err := invoke(context.Background(), agent.HookInput{Event: contracts.HookStop}); err != nil {
 		t.Fatal(err)
 	}

@@ -7,7 +7,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/gitworkspace"
-	"gcode/internal/session"
+	sessions "gcode/internal/session"
 	"gcode/internal/session/tree"
 )
 
@@ -46,7 +46,7 @@ func (e *Engine) fork(ctx context.Context, request tree.Fork, checkout *gitworks
 		if checkout != nil {
 			rootID = checkout.StorageRootID
 		}
-		child, err := e.journal.Begin(session.ForkSession(parent, request, rootID))
+		child, err := e.journal.Begin(sessions.ForkSession(parent, request, rootID))
 		if err != nil {
 			return err
 		}
@@ -57,9 +57,9 @@ func (e *Engine) fork(ctx context.Context, request tree.Fork, checkout *gitworks
 				e.publishLocked(contracts.Event{Kind: contracts.EventGitRefsChanged, ResourceID: child.ProjectID})
 			}
 		}
-		var active *session.Transcript
-		if run := e.runs[parent.ID]; run != nil && !run.compacting {
-			active = &run.sideChat
+		var active *sessions.Transcript
+		if run := e.runs[parent.ID]; run != nil && !run.Compacting {
+			active = &run.SideChat
 		}
 		if err := e.journal.Inherit(parent, child, request.NodeID, active); err != nil {
 			return err

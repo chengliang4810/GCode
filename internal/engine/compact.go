@@ -47,12 +47,13 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 		return errors.New("not enough history to compact")
 	}
 	runtime := e.runtimeLocked(sessionID)
-	ctx, execution, err := runtime.Begin(context.Background())
+	ctx, run, err := runtime.Begin(e.background)
 	if err != nil {
 		return err
 	}
-	run := &activeRun{general: config.Settings.General, id: contracts.NewID("run"), Execution: execution, compacting: true, model: target.model, providers: providers,
-		selection: contracts.ModelSelection{ModelID: session.ModelID, Reasoning: session.ReasoningLevel}}
+	run.General, run.Compacting = config.Settings.General, true
+	run.Model, run.Providers = target.model, providers
+	run.Selection = contracts.ModelSelection{ModelID: session.ModelID, Reasoning: session.ReasoningLevel}
 	hookRules := contracts.CloneHookRules(e.state.Settings.Hooks)
 	profileSnapshot := contracts.CloneSubagentProfiles(e.state.Settings.Subagents)
 	root := e.storage.ConfigDirectory()
@@ -62,7 +63,7 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 	onceState := &runtime.HookOnce
 	e.runs[sessionID] = run
 	e.state.Sessions[index].Status = contracts.Working
-	e.state.Runs = append(e.state.Runs, contracts.Run{ID: run.id, SessionID: sessionID, RequestID: requestID, Status: "running", Compacting: true, StartedAt: time.Now()})
+	e.state.Runs = append(e.state.Runs, contracts.Run{ID: run.ID, SessionID: sessionID, RequestID: requestID, Status: "running", Compacting: true, StartedAt: time.Now()})
 	if err = e.persistLocked(sessionID); err != nil {
 		delete(e.runs, sessionID)
 		e.state.Sessions[index] = priorSession
@@ -71,7 +72,7 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 		run.Finish(err)
 		return err
 	}
-	e.publishLocked(contracts.Event{Kind: contracts.EventRunStarted, SessionID: sessionID, RunID: run.id, RequestID: requestID})
+	e.publishLocked(contracts.Event{Kind: contracts.EventRunStarted, SessionID: sessionID, RunID: run.ID, RequestID: requestID})
 	e.wg.Add(1)
 	go func() {
 		defer e.wg.Done()
@@ -114,7 +115,7 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 		}
 		for i := range e.state.Runs {
 			r := &e.state.Runs[i]
-			if r.ID == run.id {
+			if r.ID == run.ID {
 				now := time.Now()
 				r.FinishedAt = &now
 				r.DurationMS = now.Sub(r.StartedAt).Milliseconds()
@@ -139,9 +140,9 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 				label = "上下文压缩未完成：" + err.Error()
 			}
 		}
-		e.state.Messages[sessionID] = append(e.state.Messages[sessionID], contracts.Message{ID: contracts.NewID("message"), SessionID: sessionID, TurnID: run.id, Role: "assistant", CreatedAt: time.Now(), Blocks: []contracts.Block{{ID: contracts.NewID("block"), Kind: "text", Text: label}}})
+		e.state.Messages[sessionID] = append(e.state.Messages[sessionID], contracts.Message{ID: contracts.NewID("message"), SessionID: sessionID, TurnID: run.ID, Role: "assistant", CreatedAt: time.Now(), Blocks: []contracts.Block{{ID: contracts.NewID("block"), Kind: "text", Text: label}}})
 		delete(e.runs, sessionID)
-		if run.automationID != "" {
+		if run.AutomationID != "" {
 			e.scheduler.Wake()
 		}
 		persistErr := e.persistLocked(sessionID)
@@ -153,14 +154,14 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 				e.state.Messages[sessionID][len(e.state.Messages[sessionID])-1].Blocks[0].Text = "上下文压缩未保存：" + persistErr.Error()
 			}
 			for i := range e.state.Runs {
-				if e.state.Runs[i].ID == run.id {
+				if e.state.Runs[i].ID == run.ID {
 					e.state.Runs[i].Status = "failed"
 					e.state.Runs[i].Error = persistErr.Error()
 				}
 			}
 			e.refreshStatisticsLocked()
 		}
-		e.publishLocked(contracts.Event{Kind: contracts.EventRunFinished, SessionID: sessionID, RunID: run.id, RequestID: requestID})
+		e.publishLocked(contracts.Event{Kind: contracts.EventRunFinished, SessionID: sessionID, RunID: run.ID, RequestID: requestID})
 		run.Finish(errors.Join(err, persistErr))
 		handoffErr := persistErr
 		if handoffErr == nil && !e.closed && slices.ContainsFunc(e.state.Queue, func(message contracts.QueuedMessage) bool {
@@ -186,7 +187,7 @@ func (m sessionModel) prepareRequest(ctx context.Context, req model.Request, ove
 	if overflow == nil && used <= limits.Threshold() {
 		return req, nil
 	}
-	invoke := m.run.hook
+	invoke := m.run.Hook
 	before, err := invoke(ctx, agent.HookInput{Event: contracts.HookPreCompact, Trigger: "auto"})
 	if err != nil {
 		return req, err
@@ -201,7 +202,7 @@ func (m sessionModel) prepareRequest(ctx context.Context, req model.Request, ove
 		e.mu.Unlock()
 		return req, context.Canceled
 	}
-	e.setCompactingLocked(m.sessionID, m.run.id, true, diagnostic)
+	e.setCompactingLocked(m.sessionID, m.run.ID, true, diagnostic)
 	e.mu.Unlock()
 	compacted, err := compaction.Compact(ctx, m, req, limits, true)
 	if ctx.Err() != nil {

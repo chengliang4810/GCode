@@ -2,6 +2,7 @@ package engine
 
 import (
 	"errors"
+	sessions "gcode/internal/session"
 	"time"
 
 	"gcode/internal/contracts"
@@ -10,34 +11,29 @@ import (
 	goals "gcode/internal/session/goal"
 )
 
-type goalScope struct {
-	sessionID string
-	id        string
-}
-
-func (e *Engine) goalLocked(scope goalScope) *contracts.SessionGoal {
-	index := e.state.SessionIndex(scope.sessionID)
+func (e *Engine) goalLocked(scope goals.Scope) *contracts.SessionGoal {
+	index := e.state.SessionIndex(scope.SessionID)
 	if index < 0 {
 		return nil
 	}
 	goal := e.state.Sessions[index].Goal
-	if goal == nil || goal.ID != scope.id {
+	if goal == nil || goal.ID != scope.ID {
 		return nil
 	}
 	return goal
 }
 
-func (e *Engine) pauseArchivedGoalLocked(session *contracts.Session) goalScope {
+func (e *Engine) pauseArchivedGoalLocked(session *contracts.Session) goals.Scope {
 	if !session.Goal.Running() {
-		return goalScope{}
+		return goals.Scope{}
 	}
 	goals.SetStatus(session.Goal, contracts.GoalPaused, "Paused when the conversation was archived.", time.Now())
-	return goalScope{session.ID, session.Goal.ID}
+	return goals.Scope{SessionID: session.ID, ID: session.Goal.ID}
 }
 
-func (e *Engine) stopGoalWorkLocked(scope goalScope) {
+func (e *Engine) stopGoalWorkLocked(scope goals.Scope) {
 	for _, run := range e.runs {
-		if run.goal == scope {
+		if run.Goal == scope {
 			run.Stop()
 		}
 	}
@@ -59,7 +55,7 @@ func (e *Engine) goalCommandLocked(command contracts.UpdateGoal) error {
 	run := e.runs[session.ID]
 	var runningGoalID string
 	if run != nil {
-		runningGoalID = run.goal.id
+		runningGoalID = run.Goal.ID
 	}
 	action, err := goals.Apply(session, command, run != nil, runningGoalID, time.Now())
 	if err != nil || action == goals.None {
@@ -97,7 +93,7 @@ func (e *Engine) goalCommandLocked(command contracts.UpdateGoal) error {
 		return err
 	}
 	if action == goals.Stop {
-		e.stopGoalWorkLocked(goalScope{session.ID, command.ID})
+		e.stopGoalWorkLocked(goals.Scope{SessionID: session.ID, ID: command.ID})
 	}
 	e.publishLocked(contracts.Event{Kind: contracts.EventGoalChanged, SessionID: session.ID})
 	return nil
@@ -149,21 +145,21 @@ func (e *Engine) goalTextLocked(send contracts.SendMessage, checkout *gitworkspa
 	return true, e.goalCommandLocked(*command)
 }
 
-func (e *Engine) continueGoalLocked(run *activeRun) []model.Message {
-	g := e.goalLocked(run.goal)
+func (e *Engine) continueGoalLocked(run *sessions.Execution) []model.Message {
+	g := e.goalLocked(run.Goal)
 	if g == nil {
 		return nil
 	}
-	return run.continuation.Next(g, e.goalHasTasksLocked(run.goal), time.Now())
+	return run.Continuation.Next(g, e.goalHasTasksLocked(run.Goal), time.Now())
 }
 
-func (e *Engine) goalHasTasksLocked(scope goalScope) bool {
+func (e *Engine) goalHasTasksLocked(scope goals.Scope) bool {
 	for _, r := range e.runs {
-		if r.subagent != nil && r.goal == scope {
+		if r.Subagent != nil && r.Goal == scope {
 			return true
 		}
 	}
-	if owner := e.sessionTools[scope.sessionID]; owner != nil {
+	if owner := e.sessionTools[scope.SessionID]; owner != nil {
 		for _, s := range owner.goals {
 			if s == scope {
 				return true
@@ -171,20 +167,20 @@ func (e *Engine) goalHasTasksLocked(scope goalScope) bool {
 		}
 	}
 	for _, row := range e.state.Queue {
-		if row.SessionID == scope.sessionID && row.Steering() {
+		if row.SessionID == scope.SessionID && row.Steering() {
 			return true
 		}
 	}
 	return false
 }
 
-func (e *Engine) finishGoalTurnLocked(run *activeRun, err error) {
-	g := e.goalLocked(run.goal)
+func (e *Engine) finishGoalTurnLocked(run *sessions.Execution, err error) {
+	g := e.goalLocked(run.Goal)
 	if !g.Running() {
 		return
 	}
 	now := time.Now()
-	if err == nil && e.goalHasTasksLocked(run.goal) {
+	if err == nil && e.goalHasTasksLocked(run.Goal) {
 		goals.Settle(g, now)
 		return
 	}

@@ -39,7 +39,7 @@ func (e *Engine) StopMessage(ctx context.Context, command contracts.StopMessage)
 	}
 	return e.mutate(ctx, mutationScope{sessionID: command.SessionID}, func(tx *mutation) error {
 		if run := e.runs[command.SessionID]; run != nil {
-			if goal := e.goalLocked(run.goal); run.goal.sessionID == command.SessionID && goal.Running() {
+			if goal := e.goalLocked(run.Goal); run.Goal.SessionID == command.SessionID && goal.Running() {
 				return e.goalCommandLocked(contracts.UpdateGoal{
 					Action: contracts.GoalPause, SessionID: command.SessionID, ID: goal.ID,
 				})
@@ -51,10 +51,10 @@ func (e *Engine) StopMessage(ctx context.Context, command contracts.StopMessage)
 			// Context compaction owns its own record settlement and writes no
 			// finish reason, so it keeps plain cancellation.
 			stopped := false
-			if !run.compacting {
+			if !run.Compacting {
 				for i := range e.state.Runs {
 					record := &e.state.Runs[i]
-					if record.ID != run.id {
+					if record.ID != run.ID {
 						continue
 					}
 					record.FinishReason = contracts.FinishReasonUserStop

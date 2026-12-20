@@ -17,7 +17,7 @@ func TestRunningConversationFlushesWithoutAnotherMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := core.journal.Records[session.ID]
-	core.runs[session.ID] = &activeRun{Execution: testExecution(t)}
+	core.runs[session.ID] = testExecution(t)
 	core.journal.Transcripts[session.ID].History = append(core.journal.Transcripts[session.ID].History, model.Message{Role: "user", Text: "pending while tool waits"})
 	core.journal.MarkDirty(session.ID)
 	core.mu.Unlock()

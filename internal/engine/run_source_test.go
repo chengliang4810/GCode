@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"gcode/internal/gitworkspace"
+	sessions "gcode/internal/session"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -115,7 +116,8 @@ func TestRunSourcePersistsOnlyTheObservedSession(t *testing.T) {
 	core.state.Projects = append(core.state.Projects, contracts.Project{ID: "project", Path: repository, Branch: "project-observation"})
 	other := newTestSession(t, core, "project", "Other conversation")
 	session := newTestSession(t, core, "project", "Observed conversation")
-	run := &activeRun{id: "observed-run", Execution: testExecution(t)}
+	run := testExecution(t)
+	run.ID = "observed-run"
 	core.runs[session.ID] = run
 	core.mu.Unlock()
 	if err := core.refreshRunSource(t.Context(), session, run, gitworkspace.InspectSource); err != nil {
@@ -165,7 +167,7 @@ func TestRunSourceDiscardsLateCanceledAndFailedObservations(t *testing.T) {
 		mutate func(*Engine, context.CancelFunc)
 		fail   bool
 	}{
-		{name: "new run", mutate: func(e *Engine, _ context.CancelFunc) { e.runs["session"] = &activeRun{id: "next"} }},
+		{name: "new run", mutate: func(e *Engine, _ context.CancelFunc) { e.runs["session"] = &sessions.Execution{ID: "next"} }},
 		{name: "removed session", mutate: func(e *Engine, _ context.CancelFunc) { e.state.Sessions = nil }},
 		{name: "different cwd", mutate: func(e *Engine, _ context.CancelFunc) { e.state.Sessions[0].CWD = "/other-checkout" }},
 		{name: "different checkout", mutate: func(e *Engine, _ context.CancelFunc) { e.state.Sessions[0].WorktreeID = "other" }},
@@ -177,10 +179,10 @@ func TestRunSourceDiscardsLateCanceledAndFailedObservations(t *testing.T) {
 		{name: "failed probe", fail: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			run := &activeRun{id: "current"}
+			run := &sessions.Execution{ID: "current"}
 			session := contracts.Session{ID: "session", CWD: "/checkout", WorktreeID: "checkout", Branch: "old",
 				SourceContext: &contracts.ConversationSourceContext{Branch: "old", ObservedAt: time.Unix(100, 0)}}
-			core := &Engine{runs: map[string]*activeRun{"session": run}, state: contracts.Snapshot{Sessions: []contracts.Session{session}}}
+			core := &Engine{runs: map[string]*sessions.Execution{"session": run}, state: contracts.Snapshot{Sessions: []contracts.Session{session}}}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			var expected []contracts.Session
@@ -244,8 +246,8 @@ func TestRunSourcePartialGitFailureKeepsObservation(t *testing.T) {
 			session := contracts.Session{ID: "session", CWD: repository, Branch: "old", SourceContext: &contracts.ConversationSourceContext{
 				Branch: "old", HeadSHA: "old-head", ObservedAt: time.Unix(100, 0),
 			}}
-			run := &activeRun{id: "run"}
-			core := &Engine{runs: map[string]*activeRun{session.ID: run}, state: contracts.Snapshot{Sessions: []contracts.Session{session}}}
+			run := &sessions.Execution{ID: "run"}
+			core := &Engine{runs: map[string]*sessions.Execution{session.ID: run}, state: contracts.Snapshot{Sessions: []contracts.Session{session}}}
 			if err := core.refreshRunSource(t.Context(), session, run, gitworkspace.InspectSource); err != nil {
 				t.Fatal(err)
 			}
@@ -264,7 +266,7 @@ func TestRunSourceProbeHasDeadline(t *testing.T) {
 			<-ctx.Done()
 			return nil, ctx.Err()
 		}
-		if err := core.refreshRunSource(t.Context(), contracts.Session{}, &activeRun{}, probe); err != nil {
+		if err := core.refreshRunSource(t.Context(), contracts.Session{}, &sessions.Execution{}, probe); err != nil {
 			t.Fatal(err)
 		}
 		if elapsed := time.Since(start); elapsed != gitworkspace.SourceTimeout {

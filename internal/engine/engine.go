@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"errors"
-	"gcode/internal/agent"
 	"gcode/internal/appusage"
 	"gcode/internal/automation"
 	"gcode/internal/contracts"
@@ -16,7 +15,6 @@ import (
 	registry "gcode/internal/providers"
 	"gcode/internal/resources"
 	sessions "gcode/internal/session"
-	goals "gcode/internal/session/goal"
 	"gcode/internal/session/hooks"
 	sessionstore "gcode/internal/session/store"
 	"gcode/internal/storage"
@@ -39,32 +37,6 @@ type Options struct {
 	CredentialPaths []string
 }
 
-type activeRun struct {
-	automationID string
-	*sessions.Execution
-	general contracts.GeneralSettings
-
-	reply        sessions.Reply
-	continuation goals.Continuation
-	hook         func(context.Context, agent.HookInput) (agent.HookResult, error)
-	id           string
-	question     *sessions.Question
-	edits        map[string]workspace.Before
-	replyChanges workspace.ReplyChanges
-	compacting   bool
-	output       string
-	outputFile   string
-	subagent     *subagentExecution
-	selection    contracts.ModelSelection
-	providers    []model.Provider
-	model        model.Model
-	goal         goalScope
-	sideChat     sessions.Transcript
-	// lastPersist bounds how often a running turn rewrites the conversation.
-	// It is guarded by Engine.mu.
-	lastPersist time.Time
-}
-
 type Engine struct {
 	library        sessions.Library
 	scheduler      *automation.Scheduler
@@ -83,7 +55,7 @@ type Engine struct {
 	client          *model.Client
 	state           contracts.Snapshot
 	providers       []model.Provider
-	runs            map[string]*activeRun
+	runs            map[string]*sessions.Execution
 	taskModels      map[string]taskModel
 	naming          map[string]*namingRun
 	git             gitworkspace.Operations
@@ -121,7 +93,7 @@ func Open(options Options) (*Engine, error) {
 	if client == nil {
 		client = model.NewClient()
 	}
-	e := &Engine{storage: options.Storage, client: client, runs: map[string]*activeRun{}, terminals: terminalhost.Processes{}}
+	e := &Engine{storage: options.Storage, client: client, runs: map[string]*sessions.Execution{}, terminals: terminalhost.Processes{}}
 	e.journal = sessionstore.New(e.storage, &e.state)
 	e.library = sessions.NewLibrary(&e.state, &e.journal)
 	e.Files, err = workspace.New(options.Storage.ConfigDirectory(), options.CredentialPaths, e.workspaceRoot)

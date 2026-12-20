@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	goals "gcode/internal/session/goal"
 	"slices"
 	"time"
 
@@ -76,7 +77,7 @@ func (e *Engine) ArchiveSession(ctx context.Context, command contracts.ArchiveSe
 		return err
 	}
 	return e.mutate(ctx, mutationScope{sessionID: command.ID}, func(tx *mutation) error {
-		var archivedGoal goalScope
+		var archivedGoal goals.Scope
 		index := e.state.SessionIndex(command.ID)
 		if index < 0 {
 			return errors.New("session not found")
@@ -90,7 +91,7 @@ func (e *Engine) ArchiveSession(ctx context.Context, command contracts.ArchiveSe
 			if run := e.runs[command.ID]; command.Enabled && run != nil {
 				run.Stop()
 			}
-			if archivedGoal.id != "" {
+			if archivedGoal.ID != "" {
 				e.stopGoalWorkLocked(archivedGoal)
 			}
 		}

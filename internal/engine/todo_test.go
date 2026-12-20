@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	sessions "gcode/internal/session"
 	"gcode/internal/storage"
 	"net/http"
 	"sync/atomic"
@@ -41,7 +42,7 @@ func TestTodoRecordsOnlySuccessfulValidatedCalls(t *testing.T) {
 		{"clear", "update_plan", "completed", `{"plan":[]}`, false, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			core := &Engine{state: contracts.Snapshot{Messages: map[string][]contracts.Message{}}, runs: map[string]*activeRun{"session": {id: "run"}}}
+			core := &Engine{state: contracts.Snapshot{Messages: map[string][]contracts.Message{}}, runs: map[string]*sessions.Execution{"session": {ID: "run"}}}
 			call := model.Call{ID: "call", Name: test.tool, Arguments: test.args}
 			events := []agent.Event{agent.MessageStarted{}, agent.ToolStarted{Call: call}}
 			if test.status != "running" {
@@ -115,7 +116,7 @@ func TestTodoEventsAndResynchronizationCarryLists(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-events
-	core.runs = map[string]*activeRun{"session": {id: "run"}}
+	core.runs = map[string]*sessions.Execution{"session": {ID: "run"}}
 	for _, event := range []agent.Event{
 		agent.MessageStarted{},
 		agent.ToolStarted{Call: model.Call{ID: "one", Name: "update_plan", Arguments: `{"plan":[{"step":"First","status":"in_progress"},{"step":"Second","status":"pending"}]}`}},

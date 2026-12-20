@@ -65,7 +65,7 @@ type sessionModel struct {
 	core       *Engine
 	target     modelTarget
 	sessionID  string
-	run        *activeRun
+	run        *sessions.Execution
 	trackReply bool
 }
 
@@ -98,17 +98,17 @@ func (m sessionModel) Stream(ctx context.Context, request model.Request, emit fu
 		return model.Result{}, err
 	}
 	if m.trackReply && emit != nil {
-		if m.run.subagent == nil {
-			if g := e.goalLocked(m.run.goal); g != nil {
-				if text := m.run.continuation.Admit(g); text != "" {
+		if m.run.Subagent == nil {
+			if g := e.goalLocked(m.run.Goal); g != nil {
+				if text := m.run.Continuation.Admit(g); text != "" {
 					request.System += "\n\n" + text
 				}
 			}
 		}
 		messages := e.state.Messages[session.ID]
-		if reply := m.run.reply.Current(messages); reply != nil && reply.ModelID != session.ModelID {
+		if reply := m.run.Reply.Current(messages); reply != nil && reply.ModelID != session.ModelID {
 			reply.ModelID = session.ModelID
-			e.publishLocked(contracts.Event{Kind: contracts.EventMessageChanged, SessionID: session.ID, RunID: m.run.id, Message: reply})
+			e.publishLocked(contracts.Event{Kind: contracts.EventMessageChanged, SessionID: session.ID, RunID: m.run.ID, Message: reply})
 		}
 	}
 	e.mu.Unlock()

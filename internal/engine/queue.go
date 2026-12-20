@@ -2,6 +2,7 @@ package engine
 
 import (
 	"errors"
+	sessions "gcode/internal/session"
 	"maps"
 	"slices"
 	"strings"
@@ -47,7 +48,7 @@ func (e *Engine) queuedInputLocked(row contracts.QueuedMessage) (model.Message, 
 	return message, nil
 }
 
-func (e *Engine) commitSteeringLocked(sessionID string, run *activeRun, message model.Message) error {
+func (e *Engine) commitSteeringLocked(sessionID string, run *sessions.Execution, message model.Message) error {
 	i := queue.Find(e.state.Queue, sessionID, message.InputIDs[0])
 	if i < 0 || !e.state.Queue[i].Steering() {
 		return errors.New("steering input is no longer pending")
@@ -58,7 +59,7 @@ func (e *Engine) commitSteeringLocked(sessionID string, run *activeRun, message 
 	var user *contracts.Message
 	if !row.Internal() {
 		display := row.UserMessage(row.ID, time.Now())
-		display.TurnID = run.id
+		display.TurnID = run.ID
 		e.journal.AppendMessage(display)
 		user = &display
 	}
@@ -67,10 +68,10 @@ func (e *Engine) commitSteeringLocked(sessionID string, run *activeRun, message 
 		return err
 	}
 	if user != nil {
-		run.sideChat = e.journal.Transcripts[sessionID].SideChatBoundary()
-		e.publishLocked(contracts.Event{Kind: contracts.EventMessageChanged, SessionID: sessionID, RunID: run.id, RequestID: row.RequestID, Message: user})
+		run.SideChat = e.journal.Transcripts[sessionID].SideChatBoundary()
+		e.publishLocked(contracts.Event{Kind: contracts.EventMessageChanged, SessionID: sessionID, RunID: run.ID, RequestID: row.RequestID, Message: user})
 	}
-	e.publishLocked(contracts.Event{Kind: contracts.EventQueueChanged, SessionID: sessionID, RunID: run.id, RequestID: row.RequestID})
+	e.publishLocked(contracts.Event{Kind: contracts.EventQueueChanged, SessionID: sessionID, RunID: run.ID, RequestID: row.RequestID})
 	return nil
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	sessions "gcode/internal/session"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -432,14 +433,14 @@ func TestSubagentStartupFailureDoesNotLeaveAnOrphanRun(t *testing.T) {
 	parent := newTestSession(t, core, "", "Parent")
 	parent.ModelID = "parent/parent-model"
 	core.state.Sessions[0] = parent
-	run := &activeRun{
-		id: "parent-run", selection: contracts.ModelSelection{ModelID: parent.ModelID},
-		providers: core.providers,
+	run := &sessions.Execution{
+		ID: "parent-run", Selection: contracts.ModelSelection{ModelID: parent.ModelID},
+		Providers: core.providers,
 	}
 	core.runs[parent.ID] = run
 	defer delete(core.runs, parent.ID)
 	core.state.Messages[parent.ID] = []contracts.Message{{
-		ID: "parent-message", TurnID: run.id, Role: "assistant",
+		ID: "parent-message", TurnID: run.ID, Role: "assistant",
 		Blocks: []contracts.Block{{ID: "agent-call", Kind: "tool", Tool: &contracts.ToolCall{
 			ID: "agent-call", Name: "subagent", Status: "running",
 		}}},

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	sessions "gcode/internal/session"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -159,7 +160,7 @@ func TestModelRequestsRetainPartialUsageOnCancellation(t *testing.T) {
 	configured := model.Model{ID: "M"}
 	provider := model.Provider{ID: "P", Name: "Original", Protocol: model.Chat, BaseURL: server.URL, Models: []model.Model{configured}}
 	meter := sessionModel{
-		core: core, sessionID: sessionID, run: &activeRun{id: "cancelled"},
+		core: core, sessionID: sessionID, run: &sessions.Execution{ID: "cancelled"},
 		target: modelTarget{provider: provider, model: configured},
 	}
 	ctx, cancel := context.WithCancel(t.Context())

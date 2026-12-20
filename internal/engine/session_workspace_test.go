@@ -180,7 +180,8 @@ func TestPrepareRunWorkspaceRejectsUnavailableAndReplacedDirectories(t *testing.
 			session := newTestSession(t, core, project.ID, "Original")
 			session.CWD, session.Branch, session.WorktreeID = tree, "topic", gitworkspace.WorktreeID(tree)
 			core.state.Sessions[core.state.SessionIndex(session.ID)] = session
-			run := &activeRun{id: "test", Execution: testExecution(t)}
+			run := testExecution(t)
+			run.ID = "test"
 			core.runs[session.ID] = run
 			core.mu.Unlock()
 			runGitTest(t, repository, "worktree", "remove", tree)

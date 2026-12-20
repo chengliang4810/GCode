@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"gcode/internal/resources"
 	sessions "gcode/internal/session"
+	goals "gcode/internal/session/goal"
 	"io"
 	"time"
 
@@ -17,7 +18,7 @@ import (
 
 type sessionToolSet struct {
 	tasks *agent.BackgroundTasks
-	goals map[string]goalScope
+	goals map[string]goals.Scope
 }
 
 func (e *Engine) hasBackgroundTasksLocked(sessionID string) bool {
@@ -50,12 +51,12 @@ func (e *Engine) sessionRuntimeTools(session contracts.Session, loaded resources
 	}
 	shell := e.state.Settings.General.Shell
 	if run := e.runs[session.ID]; run != nil {
-		shell = run.general.Shell
+		shell = run.General.Shell
 	}
 	if owner := e.sessionTools[session.ID]; owner != nil {
 		return e.wrapSessionTools(session.ID, owner.tasks.ToolsForShell(shell, loaded.EnvFile)), nil
 	}
-	owner := &sessionToolSet{goals: make(map[string]goalScope)}
+	owner := &sessionToolSet{goals: make(map[string]goals.Scope)}
 	var tools []agent.Tool
 	tools, owner.tasks = agent.NewToolSet(context.Background(), agent.RunToolOptions{
 		Shell: shell, Env: loaded.Environment, EnvFile: loaded.EnvFile,
@@ -67,7 +68,7 @@ func (e *Engine) sessionRuntimeTools(session contracts.Session, loaded resources
 				return
 			}
 			if run := e.runs[session.ID]; run != nil {
-				owner.goals[taskID] = run.goal
+				owner.goals[taskID] = run.Goal
 			}
 			e.publishLocked(contracts.Event{Kind: contracts.EventTaskChanged, SessionID: session.ID})
 		},

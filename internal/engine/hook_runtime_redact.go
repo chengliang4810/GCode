@@ -14,8 +14,8 @@ func (e *Engine) hookTextRedactorState(sessionID string, rules []contracts.HookR
 	}
 	providers := e.taskModels[sessionID].providers
 	if run := e.runs[sessionID]; run != nil {
-		providers = run.providers
-		if token := run.general.WebSearch.Token; token != "" {
+		providers = run.Providers
+		if token := run.General.WebSearch.Token; token != "" {
 			secrets = append(secrets, token)
 		}
 	}

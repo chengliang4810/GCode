@@ -38,7 +38,7 @@ func (m sessionModel) recordAttempt(result model.Result) error {
 		return nil
 	}
 	m.core.state.ModelRequests = append(m.core.state.ModelRequests, contracts.ModelRequest{
-		SessionID: m.sessionID, TurnID: m.run.id,
+		SessionID: m.sessionID, TurnID: m.run.ID,
 		ProviderID: m.target.provider.ID, ProviderName: m.target.provider.Name, ModelID: m.target.model.ID,
 		Usage: result.Usage, DecodeDuration: result.DecodeDuration,
 		RequestDuration:   result.RequestDuration,
@@ -46,32 +46,32 @@ func (m sessionModel) recordAttempt(result model.Result) error {
 	})
 	// Accounting survives an error or cancellation even when no assistant
 	// execution message can safely be committed.
-	if run := m.core.runs[m.sessionID]; run != nil && run.id == m.run.id {
-		if g := m.core.goalLocked(run.goal); g.Running() {
+	if run := m.core.runs[m.sessionID]; run != nil && run.ID == m.run.ID {
+		if g := m.core.goalLocked(run.Goal); g.Running() {
 			goals.Account(g, result.Usage, time.Now())
-			if run.goal.sessionID != m.sessionID {
-				if err := m.core.persistProgressLocked(run.goal.sessionID); err != nil {
+			if run.Goal.SessionID != m.sessionID {
+				if err := m.core.persistProgressLocked(run.Goal.SessionID); err != nil {
 					return err
 				}
 			}
-			m.core.publishLocked(contracts.Event{Kind: contracts.EventGoalChanged, SessionID: run.goal.sessionID})
+			m.core.publishLocked(contracts.Event{Kind: contracts.EventGoalChanged, SessionID: run.Goal.SessionID})
 		}
 	}
 	err := m.core.persistProgressLocked(m.sessionID)
-	m.core.publishLocked(contracts.Event{Kind: contracts.EventModelRequestRecorded, SessionID: m.sessionID, RunID: m.run.id})
+	m.core.publishLocked(contracts.Event{Kind: contracts.EventModelRequestRecorded, SessionID: m.sessionID, RunID: m.run.ID})
 	return err
 }
 
 func (m sessionModel) updateRetry(status *model.RetryStatus) {
 	// Naming has no active turn and must not replace the main run's status.
-	if m.run.id == "" {
+	if m.run.ID == "" {
 		return
 	}
 	m.core.mu.Lock()
 	defer m.core.mu.Unlock()
 	run := m.core.runs[m.sessionID]
 	index := m.core.state.SessionIndex(m.sessionID)
-	if m.core.closed || run == nil || run.id != m.run.id || index < 0 {
+	if m.core.closed || run == nil || run.ID != m.run.ID || index < 0 {
 		return
 	}
 	session := &m.core.state.Sessions[index]
@@ -83,5 +83,5 @@ func (m sessionModel) updateRetry(status *model.RetryStatus) {
 		copy := *status
 		session.ModelRetry = &copy
 	}
-	m.core.publishLocked(contracts.Event{Kind: contracts.EventModelRetryUpdated, SessionID: m.sessionID, RunID: m.run.id})
+	m.core.publishLocked(contracts.Event{Kind: contracts.EventModelRetryUpdated, SessionID: m.sessionID, RunID: m.run.ID})
 }

@@ -7,6 +7,8 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/gitworkspace"
 	"gcode/internal/model"
+	"gcode/internal/session/delegation"
+	goals "gcode/internal/session/goal"
 	"gcode/internal/session/queue"
 	"gcode/internal/workspace"
 	"maps"
@@ -140,7 +142,7 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendMessage, checkout *gi
 		if session.Archived {
 			return errors.New("wait for the archived conversation to stop before sending")
 		}
-		if run.compacting {
+		if run.Compacting {
 			return errors.New("wait for context compaction to finish before sending")
 		}
 		if len(files) > 0 {
@@ -155,7 +157,7 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendMessage, checkout *gi
 		if err := e.persistLocked(session.ID); err != nil {
 			return err
 		}
-		e.publishLocked(contracts.Event{Kind: contracts.EventQueueChanged, SessionID: sessionID, RequestID: send.RequestID, RunID: run.id})
+		e.publishLocked(contracts.Event{Kind: contracts.EventQueueChanged, SessionID: sessionID, RequestID: send.RequestID, RunID: run.ID})
 		return nil
 	}
 	var message model.Message
@@ -197,7 +199,7 @@ func (e *Engine) startRunLocked(
 	ctx context.Context,
 	session contracts.Session,
 	requestID string,
-	child *subagentExecution,
+	child *delegation.Child,
 ) error {
 	return e.startRunWithModelLocked(ctx, session, requestID, child, nil)
 }
@@ -206,7 +208,7 @@ func (e *Engine) startRunWithModelLocked(
 	ctx context.Context,
 	session contracts.Session,
 	requestID string,
-	child *subagentExecution,
+	child *delegation.Child,
 	accepted *taskModel,
 ) error {
 
@@ -225,7 +227,7 @@ func (e *Engine) startRunWithModelLocked(
 		providers = accepted.providers
 	}
 	if child != nil {
-		providers = child.providers
+		providers = child.Providers
 	}
 	providers = model.CloneProviders(providers)
 	target, err := concreteTarget(providers, session.ModelID, session.ReasoningLevel)
@@ -247,22 +249,18 @@ func (e *Engine) startRunWithModelLocked(
 		return errors.New("workspace path is not a directory")
 	}
 	runtime := e.runtimeLocked(session.ID)
-	runCtx, execution, err := runtime.Begin(ctx)
+	runCtx, run, err := runtime.Begin(ctx)
 	if err != nil {
 		return err
 	}
-	run := &activeRun{
-		general:   config.Settings.General,
-		Execution: execution, id: contracts.NewID("run"),
-		subagent:  child,
-		selection: contracts.ModelSelection{ModelID: session.ModelID, Reasoning: session.ReasoningLevel},
-		model:     target.model, providers: providers,
-	}
+	run.General, run.Subagent = config.Settings.General, child
+	run.Selection = contracts.ModelSelection{ModelID: session.ModelID, Reasoning: session.ReasoningLevel}
+	run.Model, run.Providers = target.model, providers
 	if child != nil {
-		run.goal = child.goal
+		run.Goal = child.Goal
 	} else if session.Goal.Running() {
-		run.goal = goalScope{session.ID, session.Goal.ID}
-		run.continuation.Accept(session.Goal)
+		run.Goal = goals.Scope{SessionID: session.ID, ID: session.Goal.ID}
+		run.Continuation.Accept(session.Goal)
 	}
 	e.runs[session.ID] = run
 	index := e.state.SessionIndex(session.ID)
@@ -289,14 +287,14 @@ func (e *Engine) startRunWithModelLocked(
 	priorRunCount := len(e.state.Runs)
 	e.state.Sessions[index].Status = contracts.Working
 	e.state.Sessions[index].UpdatedAt = time.Now()
-	if run.goal.id != "" && child == nil {
+	if run.Goal.ID != "" && child == nil {
 		goal := e.state.Sessions[index].Goal
 		now := time.Now()
 		goal.ActiveSince, goal.LastSeenAt, goal.UpdatedAt = &now, now, now
 	}
-	e.state.Runs = append(e.state.Runs, contracts.Run{ID: run.id, SessionID: session.ID, RequestID: requestID, Status: contracts.RunStatusRunning, StartedAt: time.Now()})
+	e.state.Runs = append(e.state.Runs, contracts.Run{ID: run.ID, SessionID: session.ID, RequestID: requestID, Status: contracts.RunStatusRunning, StartedAt: time.Now()})
 	e.journal.Transcripts[session.ID].Interrupt()
-	run.sideChat = e.journal.Transcripts[session.ID].SideChatBoundary()
+	run.SideChat = e.journal.Transcripts[session.ID].SideChatBoundary()
 	history := model.CloneMessages(e.journal.Transcripts[session.ID].Context)
 	if err := e.persistLocked(session.ID); err != nil {
 		delete(e.runs, session.ID)
@@ -311,10 +309,10 @@ func (e *Engine) startRunWithModelLocked(
 		if e.taskModels == nil {
 			e.taskModels = make(map[string]taskModel)
 		}
-		e.taskModels[session.ID] = taskModel{selection: run.selection, providers: run.providers}
+		e.taskModels[session.ID] = taskModel{selection: run.Selection, providers: run.Providers}
 	}
-	e.journal.Logf(session, "run.started run=%q request=%q", run.id, requestID)
-	e.publishLocked(contracts.Event{Kind: contracts.EventRunStarted, SessionID: session.ID, RunID: run.id, RequestID: requestID})
+	e.journal.Logf(session, "run.started run=%q request=%q", run.ID, requestID)
+	e.publishLocked(contracts.Event{Kind: contracts.EventRunStarted, SessionID: session.ID, RunID: run.ID, RequestID: requestID})
 	hookSource := "startup"
 	for _, previous := range e.state.Runs[:priorRunCount] {
 		if previous.SessionID == session.ID {
@@ -331,7 +329,7 @@ func (e *Engine) startRunWithModelLocked(
 		skipStart: child != nil || !runtime.FirstTurn(), source: hookSource,
 	}
 	e.wg.Go(func() {
-		defer e.signalSubagentStarted(child)
+		defer child.SignalStarted()
 		t.finish(runCtx, t.execute(runCtx, history))
 	})
 	return nil

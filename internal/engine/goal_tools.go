@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	sessions "gcode/internal/session"
 	"time"
 
 	"gcode/internal/agent"
@@ -12,7 +13,7 @@ import (
 	goals "gcode/internal/session/goal"
 )
 
-func (e *Engine) goalTools(sessionID string, run *activeRun) []agent.Tool {
+func (e *Engine) goalTools(sessionID string, run *sessions.Execution) []agent.Tool {
 	definitions := goals.Definitions()
 	result := make([]agent.Tool, 0, len(definitions))
 	for _, definition := range definitions {
@@ -23,7 +24,7 @@ func (e *Engine) goalTools(sessionID string, run *activeRun) []agent.Tool {
 	return result
 }
 
-func (e *Engine) goalTool(ctx context.Context, sessionID string, run *activeRun, name string, raw json.RawMessage) (model.ToolOutput, error) {
+func (e *Engine) goalTool(ctx context.Context, sessionID string, run *sessions.Execution, name string, raw json.RawMessage) (model.ToolOutput, error) {
 	var empty model.ToolOutput
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -37,7 +38,7 @@ func (e *Engine) goalTool(ctx context.Context, sessionID string, run *activeRun,
 	session := &e.state.Sessions[index]
 	previous := session.Goal
 	now := time.Now()
-	next, err := run.continuation.ApplyTool(previous, run.goal.id, name, raw, now)
+	next, err := run.Continuation.ApplyTool(previous, run.Goal.ID, name, raw, now)
 	if err != nil {
 		return empty, err
 	}
@@ -49,8 +50,8 @@ func (e *Engine) goalTool(ctx context.Context, sessionID string, run *activeRun,
 		session.Goal = previous
 		return empty, err
 	}
-	run.goal = goalScope{sessionID, next.ID}
-	run.continuation.Accept(next)
-	e.publishLocked(contracts.Event{Kind: contracts.EventGoalChanged, SessionID: sessionID, RunID: run.id})
+	run.Goal = goals.Scope{SessionID: sessionID, ID: next.ID}
+	run.Continuation.Accept(next)
+	e.publishLocked(contracts.Event{Kind: contracts.EventGoalChanged, SessionID: sessionID, RunID: run.ID})
 	return goals.Result(sessionID, next, true, now)
 }

@@ -21,7 +21,7 @@ func (e *Engine) deleteConversationsLocked(ids []string, now time.Time) error {
 		if deleted[key] != "" {
 			return errors.New("stop the session before deleting it")
 		}
-		if run.subagent != nil && deleted[run.subagent.parentSessionID] != "" {
+		if run.Subagent != nil && deleted[run.Subagent.ParentSessionID] != "" {
 			return errors.New("stop active subagents before deleting their parent session")
 		}
 	}

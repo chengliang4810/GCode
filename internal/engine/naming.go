@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	sessions "gcode/internal/session"
 	"slices"
 	"strings"
 	"time"
@@ -21,7 +22,7 @@ type namingRun struct {
 func (e *Engine) startNamingLocked(session contracts.Session, text string) {
 	general, providers := e.state.Settings.General, e.providers
 	if active := e.runs[session.ID]; active != nil {
-		general, providers = active.general, active.providers
+		general, providers = active.General, active.Providers
 	}
 	key := general.ThreadNamingModel
 	if key == "" || key == "first-message" || strings.TrimSpace(text) == "" {
@@ -42,7 +43,7 @@ func (e *Engine) startNamingLocked(session contracts.Session, text string) {
 		e.publishLocked(contracts.Event{Kind: contracts.EventSessionNamingFailed, SessionID: session.ID, Text: "The configured thread naming model is invalid; the initial title was kept."})
 		return
 	}
-	active := &activeRun{selection: selection, model: target.model, providers: providers}
+	active := &sessions.Execution{Selection: selection, Model: target.model, Providers: providers}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	run := &namingRun{cancel: cancel, providerIDs: []string{target.provider.ID}}
 	e.naming[session.ID] = run

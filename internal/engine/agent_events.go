@@ -8,7 +8,7 @@ import (
 
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
-	"gcode/internal/session"
+	sessions "gcode/internal/session"
 )
 
 func (e *Engine) applyAgentEvent(sessionID, runID string, event agent.Event) error {
@@ -39,24 +39,24 @@ func (e *Engine) applyAgentEvent(sessionID, runID string, event agent.Event) err
 	}
 	defer e.mu.Unlock()
 	run := e.runs[sessionID]
-	if run == nil || run.id != runID || prepared.run != nil && run != prepared.run {
+	if run == nil || run.ID != runID || prepared.run != nil && run != prepared.run {
 		return context.Canceled
 	}
 	if prepared.before != nil {
-		if run.edits == nil {
-			run.edits = make(map[string]workspace.Before)
+		if run.Edits == nil {
+			run.Edits = make(map[string]workspace.Before)
 		}
-		run.edits[prepared.id] = *prepared.before
+		run.Edits[prepared.id] = *prepared.before
 	}
 	if prepared.ended {
-		delete(run.edits, prepared.id)
+		delete(run.Edits, prepared.id)
 	}
 	return e.applyAgentEventLocked(sessionID, runID, event, prepared, plans)
 }
 
 func (e *Engine) applyAgentEventLocked(sessionID, runID string, event agent.Event, prepared preparedToolChange, plans workspace.ChangePlans) error {
 	run := e.runs[sessionID]
-	if run == nil || run.id != runID {
+	if run == nil || run.ID != runID {
 		return context.Canceled
 	}
 	switch event.(type) {
@@ -66,40 +66,40 @@ func (e *Engine) applyAgentEventLocked(sessionID, runID string, event agent.Even
 	messages := e.state.Messages[sessionID]
 	if _, ok := event.(agent.MessageStarted); ok {
 		message := contracts.Message{ID: contracts.NewID("message"), SessionID: sessionID, TurnID: runID, Role: "assistant", CreatedAt: time.Now(), Streaming: true}
-		message.ModelID = run.selection.ModelID
-		run.reply.Start(message.ID, len(messages))
+		message.ModelID = run.Selection.ModelID
+		run.Reply.Start(message.ID, len(messages))
 		e.state.Messages[sessionID] = append(messages, message)
 		e.publishLocked(contracts.Event{Kind: contracts.EventMessageChanged, SessionID: sessionID, RunID: runID, Message: &message})
 		return nil
 	}
-	message := run.reply.Current(messages)
+	message := run.Reply.Current(messages)
 	if message == nil {
 		return errors.New("assistant message is unavailable")
 	}
 	switch event := event.(type) {
 	case agent.MessageDisplay:
-		session.ReplaceDisplay(message, event.Text)
+		sessions.ReplaceDisplay(message, event.Text)
 	case agent.MessageRetry:
-		run.reply.Retry(message)
+		run.Reply.Retry(message)
 	case agent.MessageDelta:
-		run.reply.Append(message, event, e.publishLocked)
+		run.Reply.Append(message, event, e.publishLocked)
 		e.journal.MarkDirty(sessionID)
 		return nil
 	case agent.MessageEnded:
-		e.state.ContextUsage[sessionID] = session.FinishReply(message, event.Usage, run.model, e.state.ContextUsage[sessionID])
+		e.state.ContextUsage[sessionID] = sessions.FinishReply(message, event.Usage, run.Model, e.state.ContextUsage[sessionID])
 	case agent.ToolStarted, agent.ToolInputChanged:
 		tool := prepared.tool
 		if tool.Kind == contracts.ToolTaskOutput || tool.Kind == contracts.ToolTaskStop {
 			tool.Summary = e.taskNameLocked(sessionID, tool.TaskID)
 		}
 		_, changed := event.(agent.ToolInputChanged)
-		session.ShowTool(message, tool, changed)
+		sessions.ShowTool(message, tool, changed)
 	case agent.ToolEnded:
-		run.continuation.Tool(event.Err == nil, errors.Is(event.Err, agent.ErrShellUnavailable))
-		if session.FinishTool(message, event, time.Now(), prepared.changes) && len(prepared.changes) > 0 {
+		run.Continuation.Tool(event.Err == nil, errors.Is(event.Err, agent.ErrShellUnavailable))
+		if sessions.FinishTool(message, event, time.Now(), prepared.changes) && len(prepared.changes) > 0 {
 			if index := e.state.SessionIndex(sessionID); index >= 0 {
 				plans.Apply(&e.state, e.state.Sessions[index])
-				run.replyChanges.Record(prepared.changes)
+				run.ReplyChanges.Record(prepared.changes)
 			}
 		}
 	}

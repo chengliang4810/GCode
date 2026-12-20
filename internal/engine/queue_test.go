@@ -109,7 +109,7 @@ func TestQueueActionsRespectExplicitSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer execution.Finish(nil)
-	core.runs[owner] = &activeRun{Execution: execution}
+	core.runs[owner] = execution
 	core.mu.Unlock()
 	for _, command := range []contracts.Operation{
 		contracts.RemoveQueuedMessage{ID: "a", SessionID: other},
@@ -319,9 +319,9 @@ func TestDeniedTurnPreservesCompaction(t *testing.T) {
 	denied := model.Message{Role: "user", Text: "denied input", InputIDs: []string{"denied"}, UserInput: true}
 	core.journal.Transcripts[sid].History = []model.Message{before, denied}
 	core.journal.Transcripts[sid].Context = []model.Message{compact, denied}
-	run := &activeRun{sideChat: core.journal.Transcripts[sid].SideChatBoundary()}
+	run := &sessions.Execution{SideChat: core.journal.Transcripts[sid].SideChatBoundary()}
 	core.rejectHookInputLocked(sid, "denied", run)
-	if len(core.journal.Transcripts[sid].History) != 1 || core.journal.Transcripts[sid].History[0].Text != before.Text || len(core.journal.Transcripts[sid].Context) != 1 || core.journal.Transcripts[sid].Context[0].Text != compact.Text || len(run.sideChat.History) != 1 || len(run.sideChat.Context) != 1 {
+	if len(core.journal.Transcripts[sid].History) != 1 || core.journal.Transcripts[sid].History[0].Text != before.Text || len(core.journal.Transcripts[sid].Context) != 1 || core.journal.Transcripts[sid].Context[0].Text != compact.Text || len(run.SideChat.History) != 1 || len(run.SideChat.Context) != 1 {
 		t.Fatal("rejection replaced a compacted context or kept the blocked input")
 	}
 }

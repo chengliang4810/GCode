@@ -8,6 +8,11 @@ import (
 	"gcode/internal/model"
 )
 
+type Scope struct {
+	SessionID string
+	ID        string
+}
+
 type Continuation struct {
 	revision                uint64
 	objective               string

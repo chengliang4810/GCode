@@ -8,26 +8,14 @@ import (
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	sessions "gcode/internal/session"
 	"gcode/internal/session/delegation"
 	"maps"
 	"slices"
 	"strings"
-	"sync"
 )
 
-type subagentExecution struct {
-	startHook       func(context.Context, agent.HookInput) (agent.HookResult, error)
-	startContext    context.Context
-	started         chan struct{}
-	startSignal     sync.Once
-	parentSessionID string
-	profile         contracts.SubagentProfile
-	background      bool
-	providers       []model.Provider
-	goal            goalScope
-}
-
-func (e *Engine) delegationTool(parentID string, run *activeRun, profiles []contracts.SubagentProfile) agent.Tool {
+func (e *Engine) delegationTool(parentID string, run *sessions.Execution, profiles []contracts.SubagentProfile) agent.Tool {
 	return sessionTool{definition: delegation.Definition(profiles), execute: func(ctx context.Context, raw json.RawMessage) (model.ToolOutput, error) {
 		batch, err := delegation.Parse(raw, profiles)
 		if err != nil {
@@ -37,28 +25,28 @@ func (e *Engine) delegationTool(parentID string, run *activeRun, profiles []cont
 	}}
 }
 
-func (e *Engine) delegate(ctx context.Context, parentID string, parent *activeRun, batch delegation.Batch) (model.ToolOutput, error) {
+func (e *Engine) delegate(ctx context.Context, parentID string, parent *sessions.Execution, batch delegation.Batch) (model.ToolOutput, error) {
 	for _, task := range batch.Tasks {
 		if task.Profile.ModelError != "" && task.Profile.ModelSource != contracts.SubagentModelSourceSettings {
 			return model.ToolOutput{}, fmt.Errorf("subagent %s: %s", task.Profile.ID, task.Profile.ModelError)
 		}
-		selection := task.Selection(parent.selection)
-		if _, err := concreteTarget(parent.providers, selection.ModelID, selection.Reasoning); err != nil {
+		selection := task.Selection(parent.Selection)
+		if _, err := concreteTarget(parent.Providers, selection.ModelID, selection.Reasoning); err != nil {
 			return model.ToolOutput{}, fmt.Errorf("subagent %s: %w", task.Profile.ID, err)
 		}
 	}
 	type child struct {
 		id  string
-		run *activeRun
+		run *sessions.Execution
 	}
 	children := make([]child, len(batch.Tasks))
 	results := make([]string, len(children))
 	next := 0
 	for next < len(children) {
 		e.mu.Lock()
-		slots := parent.general.SubagentConcurrencyLimit()
+		slots := parent.General.SubagentConcurrencyLimit()
 		for _, run := range e.runs {
-			if run.subagent != nil {
+			if run.Subagent != nil {
 				slots--
 			}
 		}
@@ -88,12 +76,12 @@ func (e *Engine) delegate(ctx context.Context, parentID string, parent *activeRu
 				continue
 			}
 			if batch.Background {
-				e.waitSubagentStarted(c.run)
+				c.run.Subagent.WaitStarted()
 				results[i] = fmt.Sprintf("Background subagent started. child_session_id: %s", c.id)
 				continue
 			}
 			err := c.run.Wait()
-			results[i] = subagentResult(c.id, c.run.output, err)
+			results[i] = subagentResult(c.id, c.run.Output, err)
 			if len(children) == 1 && err != nil {
 				return model.ToolOutput{Text: results[i]}, err
 			}
@@ -116,24 +104,24 @@ func (e *Engine) delegate(ctx context.Context, parentID string, parent *activeRu
 func (e *Engine) spawnSubagentLocked(
 	ctx context.Context,
 	parentID string,
-	parentRun *activeRun,
+	parentRun *sessions.Execution,
 	task delegation.Task, background, parallel bool,
-) (contracts.Session, *activeRun, error) {
+) (contracts.Session, *sessions.Execution, error) {
 	if err := e.checkLocked(ctx); err != nil {
 		return contracts.Session{}, nil, err
 	}
 	parentIndex := e.state.SessionIndex(parentID)
-	if parentIndex < 0 || e.runs[parentID] != parentRun || parentRun.subagent != nil {
+	if parentIndex < 0 || e.runs[parentID] != parentRun || parentRun.Subagent != nil {
 		return contracts.Session{}, nil, errors.New("parent execution is no longer available")
 	}
 	parent := e.state.Sessions[parentIndex]
 	profile, prompt := task.Profile, task.Prompt
-	selected := task.Selection(parentRun.selection)
+	selected := task.Selection(parentRun.Selection)
 	var parentMessage *contracts.Message
 	var at int
 	for i := range e.state.Messages[parentID] {
 		msg := &e.state.Messages[parentID][i]
-		if msg.TurnID != parentRun.id {
+		if msg.TurnID != parentRun.ID {
 			continue
 		}
 		for j, b := range msg.Blocks {
@@ -151,7 +139,7 @@ func (e *Engine) spawnSubagentLocked(
 		blockID = contracts.NewID("block")
 	}
 	child := contracts.Session{
-		StorageRootID: parent.StorageRootID, ParentSessionID: parentID, ParentRunID: parentRun.id, SubagentType: profile.ID, SideChat: true, PlanMode: parent.PlanMode,
+		StorageRootID: parent.StorageRootID, ParentSessionID: parentID, ParentRunID: parentRun.ID, SubagentType: profile.ID, SideChat: true, PlanMode: parent.PlanMode,
 		TitlePlaceholder: true, ProjectID: parent.ProjectID, DeviceID: parent.DeviceID,
 		CWD: parent.CWD, Branch: parent.Branch, WorktreeID: parent.WorktreeID,
 		ModelID: selected.ModelID, ReasoningLevel: selected.Reasoning,
@@ -162,12 +150,7 @@ func (e *Engine) spawnSubagentLocked(
 	if err != nil {
 		return contracts.Session{}, nil, err
 	}
-	execution := &subagentExecution{
-		startHook: parentRun.hook, startContext: ctx, started: make(chan struct{}),
-		parentSessionID: parentID, profile: profile, background: background,
-		providers: parentRun.providers,
-		goal:      parentRun.goal,
-	}
+	execution := delegation.NewChild(ctx, parentID, profile, background, parentRun.Providers, parentRun.Goal, parentRun.Hook)
 	e.journal.MarkDirty(parentID)
 	e.journal.Transcripts[child.ID].Append(model.Message{Role: "user", Text: prompt})
 	e.journal.AppendMessage(contracts.SendMessage{SessionID: child.ID, Text: prompt}.UserMessage(contracts.NewID("message"), child.CreatedAt))
@@ -199,7 +182,7 @@ func (e *Engine) spawnSubagentLocked(
 		return contracts.Session{}, nil, err
 	}
 	startedRun := e.runs[child.ID]
-	block.Subagent.ModelID = startedRun.selection.ModelID
+	block.Subagent.ModelID = startedRun.Selection.ModelID
 	e.updateRunningSubagentsLocked(parentID)
 	e.publishLocked(contracts.Event{Kind: contracts.EventSubagentStarted, SessionID: parentID})
 	return child, startedRun, nil
@@ -221,26 +204,26 @@ func (e *Engine) updateRunningSubagentsLocked(parentID string) {
 	if index := e.state.SessionIndex(parentID); index >= 0 {
 		e.state.Sessions[index].RunningSubagents = 0
 		for _, run := range e.runs {
-			if run.subagent != nil && run.subagent.parentSessionID == parentID {
+			if run.Subagent != nil && run.Subagent.ParentSessionID == parentID {
 				e.state.Sessions[index].RunningSubagents++
 			}
 		}
 	}
 }
 
-func (e *Engine) finishSubagentLocked(session contracts.Session, run *activeRun, runErr error) {
-	child := run.subagent
-	e.journal.MarkDirty(child.parentSessionID)
-	status, summary := "completed", run.output
+func (e *Engine) finishSubagentLocked(session contracts.Session, run *sessions.Execution, runErr error) {
+	child := run.Subagent
+	e.journal.MarkDirty(child.ParentSessionID)
+	status, summary := "completed", run.Output
 	if runErr != nil {
 		status, summary = "failed", runErr.Error()
 		if errors.Is(runErr, context.Canceled) {
 			status = "interrupted"
 		}
 	}
-	for i := range e.state.Messages[child.parentSessionID] {
-		for j := range e.state.Messages[child.parentSessionID][i].Blocks {
-			block := &e.state.Messages[child.parentSessionID][i].Blocks[j]
+	for i := range e.state.Messages[child.ParentSessionID] {
+		for j := range e.state.Messages[child.ParentSessionID][i].Blocks {
+			block := &e.state.Messages[child.ParentSessionID][i].Blocks[j]
 			if block.Subagent != nil && block.Subagent.SessionID == session.ID {
 				block.Subagent.Status = status
 				block.Subagent.Summary = summary
@@ -248,8 +231,8 @@ func (e *Engine) finishSubagentLocked(session contracts.Session, run *activeRun,
 			}
 		}
 	}
-	e.updateRunningSubagentsLocked(child.parentSessionID)
-	if child.background {
-		e.enqueueTaskResultLocked(child.parentSessionID, run.goal, "subagent", session.ID, "Background subagent result:\n"+subagentResult(session.ID, summary, runErr))
+	e.updateRunningSubagentsLocked(child.ParentSessionID)
+	if child.Background {
+		e.enqueueTaskResultLocked(child.ParentSessionID, run.Goal, "subagent", session.ID, "Background subagent result:\n"+subagentResult(session.ID, summary, runErr))
 	}
 }

@@ -56,7 +56,7 @@ func TestProgressPersistenceLeavesStatisticsFileUntouched(t *testing.T) {
 	}
 
 	core.mu.Lock()
-	core.runs[session.ID] = &activeRun{Execution: testExecution(t)}
+	core.runs[session.ID] = testExecution(t)
 	addProgressMessage(core, session.ID, "partial")
 	if err := core.persistProgressLocked(session.ID); err != nil {
 		delete(core.runs, session.ID)

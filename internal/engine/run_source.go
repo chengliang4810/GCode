@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"gcode/internal/gitworkspace"
+	sessions "gcode/internal/session"
 	"time"
 
 	"gcode/internal/contracts"
@@ -11,7 +12,7 @@ import (
 // Observe the actual execution directory on the run worker, never while holding
 // the view lock. A failed probe keeps the previous observation and its old time;
 // it must not turn stale metadata into a seemingly fresh observation.
-func (e *Engine) refreshRunSource(ctx context.Context, session contracts.Session, run *activeRun,
+func (e *Engine) refreshRunSource(ctx context.Context, session contracts.Session, run *sessions.Execution,
 	inspect func(context.Context, string) (*gitworkspace.Repository, error),
 ) error {
 	ctx, cancel := context.WithTimeout(ctx, gitworkspace.SourceTimeout)
@@ -48,6 +49,6 @@ func (e *Engine) refreshRunSource(ctx context.Context, session contracts.Session
 		e.state.Sessions[index].Branch, e.state.Sessions[index].SourceContext = priorBranch, priorSource
 		return err
 	}
-	e.publishLocked(contracts.Event{Kind: contracts.EventSessionUpdated, SessionID: session.ID, RunID: run.id})
+	e.publishLocked(contracts.Event{Kind: contracts.EventSessionUpdated, SessionID: session.ID, RunID: run.ID})
 	return nil
 }

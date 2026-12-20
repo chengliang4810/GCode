@@ -1,6 +1,7 @@
 package engine
 
 import (
+	sessions "gcode/internal/session"
 	"path/filepath"
 	"testing"
 
@@ -13,7 +14,7 @@ func TestToolPresentationKeepsMCPDisplayNamesAndUpdatedInputs(t *testing.T) {
 	dir := t.TempDir()
 	core := &Engine{state: contracts.Snapshot{Sessions: []contracts.Session{{ID: "session", CWD: dir}}, Messages: map[string][]contracts.Message{}}}
 	call := model.Call{ID: "mcp-call", Name: "mcp__plugin_files_service__read_text", Arguments: `{"path":"first.md"}`}
-	core.runs = map[string]*activeRun{"session": {id: "run"}}
+	core.runs = map[string]*sessions.Execution{"session": {ID: "run"}}
 	for _, event := range []agent.Event{
 		agent.MessageStarted{},
 		agent.ToolStarted{Call: call, DisplayName: "文件服务: 读取文本"},
@@ -54,7 +55,7 @@ func TestTaskOutputPresentationFollowsCommandAndSubagentResults(t *testing.T) {
 			if test.nested {
 				data = map[string]any{"retrieval_status": "success", "task": task}
 			}
-			core.runs = map[string]*activeRun{"session": {id: "run"}}
+			core.runs = map[string]*sessions.Execution{"session": {ID: "run"}}
 			for _, event := range []agent.Event{
 				agent.MessageStarted{},
 				agent.ToolStarted{Call: call},

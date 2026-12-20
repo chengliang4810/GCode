@@ -15,7 +15,7 @@ type preparedToolChange struct {
 	tool    *contracts.ToolCall
 	id      string
 	ended   bool
-	run     *activeRun
+	run     *sessions.Execution
 	before  *workspace.Before
 	changes []contracts.Change
 }
@@ -49,12 +49,12 @@ func (e *Engine) prepareToolChange(sessionID, runID string, event agent.Event) p
 	}
 	e.mu.Lock()
 	run, index := e.runs[sessionID], e.state.SessionIndex(sessionID)
-	if run == nil || run.id != runID || index < 0 {
+	if run == nil || run.ID != runID || index < 0 {
 		e.mu.Unlock()
 		return prepared
 	}
 	session := e.state.Sessions[index]
-	before, exists := run.edits[call.ID]
+	before, exists := run.Edits[call.ID]
 	e.mu.Unlock()
 	prepared.run = run
 	if tool := prepared.tool; tool != nil && tool.Path != "" && !filepath.IsAbs(tool.Path) {

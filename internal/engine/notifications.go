@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	goals "gcode/internal/session/goal"
 	"slices"
 	"time"
 
@@ -37,9 +38,9 @@ func (e *Engine) completeShellTask(sessionID string, owner *sessionToolSet, task
 	e.resumeAfterTaskLocked(sessionID, scope)
 }
 
-func (e *Engine) enqueueTaskResultLocked(sessionID string, scope goalScope, source, taskID, text string) bool {
+func (e *Engine) enqueueTaskResultLocked(sessionID string, scope goals.Scope, source, taskID, text string) bool {
 	idx := e.state.SessionIndex(sessionID)
-	if e.closed || idx < 0 || e.state.Sessions[idx].Archived || scope.id != "" && !e.goalLocked(scope).Running() {
+	if e.closed || idx < 0 || e.state.Sessions[idx].Archived || scope.ID != "" && !e.goalLocked(scope).Running() {
 		return false
 	}
 	if e.state.Sessions[idx].ManagedExecution() && e.runs[sessionID] == nil {
@@ -66,13 +67,13 @@ func (e *Engine) consumeNotificationLocked(sessionID, id string) {
 	}
 }
 
-func (e *Engine) resumeAfterTaskLocked(sessionID string, scope goalScope) {
+func (e *Engine) resumeAfterTaskLocked(sessionID string, scope goals.Scope) {
 	index := e.state.SessionIndex(sessionID)
 	if index < 0 || e.closed || e.runs[sessionID] != nil {
 		return
 	}
 	session := e.state.Sessions[index]
-	if session.Archived || session.ManagedExecution() || session.LastOutcome != "completed" || scope.id != "" && !e.goalLocked(scope).Running() {
+	if session.Archived || session.ManagedExecution() || session.LastOutcome != "completed" || scope.ID != "" && !e.goalLocked(scope).Running() {
 		return
 	}
 	if err := e.startAutomaticLocked(session, ""); err != nil {

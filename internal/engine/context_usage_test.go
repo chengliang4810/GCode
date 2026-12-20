@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	sessions "gcode/internal/session"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -126,7 +127,7 @@ func contextInput(value *uint64) string {
 
 func TestContextUsageKeepsPreviousWindowUntilNewModelReportsInput(t *testing.T) {
 	const sessionID, runID = "session", "run"
-	run := &activeRun{id: runID, model: model.Model{ContextWindow: 1000000}}
+	run := &sessions.Execution{ID: runID, Model: model.Model{ContextWindow: 1000000}}
 	core := &Engine{
 		state: contracts.Snapshot{
 			Sessions:     []contracts.Session{{ID: sessionID}},
@@ -134,7 +135,7 @@ func TestContextUsageKeepsPreviousWindowUntilNewModelReportsInput(t *testing.T) 
 			Messages:     map[string][]contracts.Message{},
 			ContextUsage: map[string]contracts.ContextUsage{},
 		},
-		runs: map[string]*activeRun{sessionID: run},
+		runs: map[string]*sessions.Execution{sessionID: run},
 	}
 	for _, step := range []struct {
 		event      agent.Event
@@ -150,7 +151,7 @@ func TestContextUsageKeepsPreviousWindowUntilNewModelReportsInput(t *testing.T) 
 		{agent.MessageEnded{Usage: model.Usage{Output: 10}}, 200000, 1000000, "329000"},
 		{agent.MessageEnded{Usage: model.Usage{Known: true, Input: 17000}}, 200000, 200000, "17000"},
 	} {
-		run.model.ContextWindow = step.window
+		run.Model.ContextWindow = step.window
 		if step.event == nil {
 			core.setCompactingLocked(sessionID, runID, true, "")
 		} else if err := core.applyAgentEvent(sessionID, runID, step.event); err != nil {

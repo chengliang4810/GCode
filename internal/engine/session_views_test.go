@@ -2,6 +2,8 @@ package engine
 
 import (
 	"context"
+	sessions "gcode/internal/session"
+	"gcode/internal/session/delegation"
 	"gcode/internal/session/hooks"
 	"io"
 	"net/http"
@@ -117,7 +119,7 @@ func TestClosingViewRetainsExecutingAndUnsavedConversation(t *testing.T) {
 		core.mu.Unlock()
 		t.Fatal(err)
 	}
-	core.runs[first] = &activeRun{}
+	core.runs[first] = &sessions.Execution{}
 	core.evictIdleSessionsLocked()
 	if !core.journal.Transcripts.Loaded(first) {
 		core.mu.Unlock()
@@ -338,7 +340,7 @@ func TestBackgroundSubagentRetainsItsIdleParentsBody(t *testing.T) {
 		core.mu.Unlock()
 		t.Fatal(err)
 	}
-	core.runs[child] = &activeRun{subagent: &subagentExecution{parentSessionID: parent, background: true}}
+	core.runs[child] = &sessions.Execution{Subagent: &delegation.Child{ParentSessionID: parent, Background: true}}
 	core.updateRunningSubagentsLocked(parent)
 	core.evictIdleSessionsLocked()
 	retained := core.journal.Transcripts.Loaded(parent)
@@ -369,8 +371,8 @@ func TestSubagentCompletionPersistsItsParentsUpdatedBlock(t *testing.T) {
 		core.mu.Unlock()
 		t.Fatal(err)
 	}
-	core.finishSubagentLocked(contracts.Session{ID: child}, &activeRun{
-		output: "Saved child answer", subagent: &subagentExecution{parentSessionID: parent},
+	core.finishSubagentLocked(contracts.Session{ID: child}, &sessions.Execution{
+		Output: "Saved child answer", Subagent: &delegation.Child{ParentSessionID: parent},
 	}, nil)
 	err := core.persistLocked(child)
 	core.evictIdleSessionsLocked()
@@ -469,7 +471,7 @@ func TestAsyncHookCompletionCommitsRecordAfterConversationBodyWasReleased(t *tes
 	}
 	sessionMetadata := core.state.Sessions[sessionIndex]
 	core.mu.Unlock()
-	runner, invoke := core.runHookRunner(sessionMetadata, &activeRun{id: "async-hook-run"}, []contracts.HookRule{{
+	runner, invoke := core.runHookRunner(sessionMetadata, &sessions.Execution{ID: "async-hook-run"}, []contracts.HookRule{{
 		ID: "async-record", Event: contracts.HookStop, Type: "command", Command: program,
 		Args: []string{"-test.run=^TestEngineHookProcessHelper$", "--", "engine-hook-helper",
 			filepath.Join(home, "hook-input.json"), `{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"saved async hook"}}`},
@@ -522,7 +524,7 @@ func TestLateAsyncHookAfterSessionDeleteDoesNotRecreateState(t *testing.T) {
 	}
 	sessionMetadata := core.state.Sessions[sessionIndex]
 	core.mu.Unlock()
-	runner, invoke := core.runHookRunner(sessionMetadata, &activeRun{id: "late-hook-run"}, []contracts.HookRule{{
+	runner, invoke := core.runHookRunner(sessionMetadata, &sessions.Execution{ID: "late-hook-run"}, []contracts.HookRule{{
 		ID: "late-record", Event: contracts.HookStop, Type: "command", Command: program,
 		Args: []string{"-test.run=^TestEngineHookProcessHelper$", "--", "engine-hook-helper",
 			filepath.Join(home, "hook-input.json"), `{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"late hook"}}`, "", startedPath, releasePath},

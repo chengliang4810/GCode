@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	sessions "gcode/internal/session"
 	"time"
 
 	"gcode/internal/automation"
@@ -20,9 +21,9 @@ func (e *Engine) EditAutomation(ctx context.Context, command contracts.EditAutom
 		if command.Action == contracts.SaveAutomation {
 			id = command.Automation.ID
 		}
-		var stop *activeRun
+		var stop *sessions.Execution
 		for _, run := range e.runs {
-			if id == "" || run.automationID != id {
+			if id == "" || run.AutomationID != id {
 				continue
 			}
 			if command.Action != contracts.ToggleAutomation || command.Enabled {
@@ -48,8 +49,8 @@ func (e *Engine) nextAutomation() contracts.Automation {
 	defer e.mu.Unlock()
 	active := make(map[string]bool)
 	for _, run := range e.runs {
-		if run.automationID != "" {
-			active[run.automationID] = true
+		if run.AutomationID != "" {
+			active[run.AutomationID] = true
 		}
 	}
 	return automation.Earliest(e.state.Automations, active)
@@ -87,7 +88,7 @@ func (e *Engine) fireAutomation(ctx context.Context, due contracts.Automation, n
 			return err
 		}
 		if run := e.runs[s.ID]; run != nil {
-			run.automationID = job.ID
+			run.AutomationID = job.ID
 		}
 		e.publishLocked(contracts.Event{Kind: contracts.EventAutomationDue, SessionID: s.ID})
 		return nil

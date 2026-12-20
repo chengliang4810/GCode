@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	sessions "gcode/internal/session"
 	"gcode/internal/workspace"
 	"os"
 	"path/filepath"
@@ -19,7 +20,7 @@ import (
 
 func TestToolEventsRejectRetiredRunOwnership(t *testing.T) {
 	core := newChangeCore(t, t.TempDir())
-	core.runs["session"] = &activeRun{id: "replacement"}
+	core.runs["session"] = &sessions.Execution{ID: "replacement"}
 	err := core.applyAgentEvent("session", "run", agent.ToolStarted{Call: model.Call{ID: "stale", Name: "shell", Arguments: `{"command":"echo"}`}})
 	if err != context.Canceled || len(core.state.Messages["session"][0].Blocks) != 0 {
 		t.Fatalf("retired worker mutated the replacement run: %v", err)
@@ -39,7 +40,7 @@ func newChangeCore(t *testing.T, dir string) *Engine {
 			Messages: map[string][]contracts.Message{},
 			Sessions: []contracts.Session{{ID: "session", ProjectID: "project", CWD: dir}},
 		},
-		runs:       map[string]*activeRun{"session": {id: "run", edits: map[string]workspace.Before{}}},
+		runs:       map[string]*sessions.Execution{"session": {ID: "run", Edits: map[string]workspace.Before{}}},
 		background: t.Context(),
 	}
 	if err := core.applyAgentEvent("session", "run", agent.MessageStarted{}); err != nil {
@@ -202,7 +203,7 @@ func TestChangeCaptureAggregatesTurnsAndPreservesIndividualToolDiffs(t *testing.
 	core := newChangeCore(t, dir)
 	for turn, text := range []string{"intermediate\n", "latest\n"} {
 		if turn > 0 {
-			core.runs["session"] = &activeRun{id: "run", edits: map[string]workspace.Before{}}
+			core.runs["session"] = &sessions.Execution{ID: "run", Edits: map[string]workspace.Before{}}
 			applyChangeEvent(t, core, agent.MessageStarted{})
 		}
 		call := model.Call{ID: fmt.Sprint(turn), Name: "write", Arguments: `{"path":"file.txt"}`}
@@ -273,7 +274,7 @@ func TestChangeCaptureReplySummaryMergesToolsAndDropsRestoredFiles(t *testing.T)
 		write("edited.txt", "final version\n")
 		write("restored.txt", "restore me\n")
 	})
-	got := core.runs["session"].replyChanges.Summary()
+	got := core.runs["session"].ReplyChanges.Summary()
 	want := []contracts.ReplyFileChange{
 		{Path: "added.txt", Status: "added", Additions: 1, HasDiff: true, After: "created\n"},
 		{Path: "edited.txt", Status: "modified", Additions: 1, Deletions: 1, HasDiff: true, Before: "original\n", After: "final version\n"},
@@ -305,7 +306,7 @@ func TestChangeCaptureUsesContentsWhenTimestampsArePreserved(t *testing.T) {
 		write("changed.txt", "new")
 		write("copy.txt", "created with preserved mtime")
 	})
-	got := core.runs["session"].replyChanges.Summary()
+	got := core.runs["session"].ReplyChanges.Summary()
 	if len(got) != 2 || got[0].Status != "modified" || got[0].Before != "old" || got[0].After != "new" || got[1].Status != "added" || got[1].Path != "copy.txt" {
 		t.Fatalf("lost changes: %+v", got)
 	}

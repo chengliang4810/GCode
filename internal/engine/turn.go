@@ -31,15 +31,15 @@ type turn struct {
 
 func (t *turn) tools(ctx context.Context, loaded resources.Runtime) (sessions.Prompt, []agent.Tool, error) {
 	e, run, session := t.live.core, t.live.run, t.session
-	child := run.subagent
+	child := run.Subagent
 	root := e.storage.ConfigDirectory()
-	searchSettings := run.general.WebSearch
+	searchSettings := run.General.WebSearch
 	target := t.live.target
-	prompt := sessions.Prompt{Directory: session.CWD, Shell: run.general.Shell, PlanMode: session.PlanMode, SideChat: session.SideChat, Skills: loaded.Instructions()}
+	prompt := sessions.Prompt{Directory: session.CWD, Shell: run.General.Shell, PlanMode: session.PlanMode, SideChat: session.SideChat, Skills: loaded.Instructions()}
 	if child != nil {
-		prompt.Child = &child.profile
+		prompt.Child = &child.Profile
 	}
-	if child == nil || !child.profile.SkipProjectInstructions {
+	if child == nil || !child.Profile.SkipProjectInstructions {
 		prompt.Instructions = resources.Instructions(root, session.CWD)
 	}
 	tools, toolErr := e.sessionRuntimeTools(session, loaded)
@@ -94,10 +94,10 @@ func (t *turn) execute(ctx context.Context, history []model.Message) error {
 		Protocol: t.live.target.provider.Protocol, Model: auxiliary, Tools: tools, Warnings: prompt.Warnings, EnvFile: loaded.EnvFile, Environment: loaded.Environment, OnceState: t.once,
 	})
 	e.mu.Lock()
-	run.hook = invokeHook
+	run.Hook = invokeHook
 	e.mu.Unlock()
-	if child := run.subagent; child != nil {
-		started, err := e.subagentStartHook(ctx, session, child)
+	if child := run.Subagent; child != nil {
+		started, err := child.Start(ctx, session.ID)
 		if err != nil {
 			return err
 		}
@@ -125,7 +125,7 @@ func (t *turn) execute(ctx context.Context, history []model.Message) error {
 		CWD: session.CWD, Tools: tools, ToolAllowed: func(name string) bool { return e.mcpSessions.Active(session.ID, name) },
 		Hook: invokeHook, HookSource: t.source, SkipSessionStart: t.skipStart,
 		CommitPreparedInput: t.commitInput, Record: t.record, Pending: t.pending, Idle: t.idle, StoreToolOutput: t.storeOutput,
-		Emit: func(event agent.Event) error { return e.applyAgentEvent(session.ID, run.id, event) },
+		Emit: func(event agent.Event) error { return e.applyAgentEvent(session.ID, run.ID, event) },
 		PrepareRequest: func(ctx context.Context, req model.Request, overflow error) (model.Request, error) {
 			req.System = prompt.System(req.Tools)
 			return t.live.prepareRequest(ctx, req, overflow)
@@ -158,7 +158,7 @@ func (t *turn) record(message model.Message) error {
 	transcript := e.journal.Transcripts[id]
 	before := *transcript
 	transcript.Append(message)
-	run.continuation.Record(message)
+	run.Continuation.Record(message)
 	switch {
 	case message.Role == "user" && len(message.InputIDs) == 1:
 		if err := e.commitSteeringLocked(id, run, message); err != nil {
@@ -173,13 +173,13 @@ func (t *turn) record(message model.Message) error {
 		}
 		return nil
 	case message.UserInput:
-		run.sideChat = transcript.SideChatBoundary()
+		run.SideChat = transcript.SideChatBoundary()
 	}
 	e.journal.MarkDirty(id)
-	if time.Since(run.lastPersist) < messagePersistInterval {
+	if time.Since(run.LastPersist) < messagePersistInterval {
 		return nil
 	}
-	run.lastPersist = time.Now()
+	run.LastPersist = time.Now()
 	return e.persistProgressLocked(id)
 }
 
@@ -192,7 +192,7 @@ func (t *turn) pending() ([]model.Message, error) {
 
 func (t *turn) idle(ctx context.Context, _ model.Request) ([]model.Message, error) {
 	e, run := t.live.core, t.live.run
-	if run.subagent != nil {
+	if run.Subagent != nil {
 		return nil, nil
 	}
 	e.mu.Lock()
@@ -202,14 +202,14 @@ func (t *turn) idle(ctx context.Context, _ model.Request) ([]model.Message, erro
 
 func (t *turn) finish(runCtx context.Context, runErr error) {
 	e, run, session := t.live.core, t.live.run, t.session
-	child, requestID := run.subagent, t.requestID
+	child, requestID := run.Subagent, t.requestID
 	if runErr != nil {
 		run.Stop()
 	}
 	e.mu.Lock()
-	run.output = sessions.FinalReply(e.journal.Transcripts[session.ID].History)
-	captured := run.replyChanges
-	run.replyChanges = nil
+	run.Output = sessions.FinalReply(e.journal.Transcripts[session.ID].History)
+	captured := run.ReplyChanges
+	run.ReplyChanges = nil
 	e.mu.Unlock()
 	fileChanges := captured.Summary()
 	if child != nil && runErr == nil {
@@ -218,12 +218,12 @@ func (t *turn) finish(runCtx context.Context, runErr error) {
 		output, err := agent.PrepareOutput(
 			context.WithoutCancel(runCtx),
 			t.storeOutput,
-			model.Message{Text: run.output},
+			model.Message{Text: run.Output},
 		)
 		if err != nil {
 			runErr = fmt.Errorf("cannot preserve subagent result: %w", err)
 		} else {
-			run.output, run.outputFile = output.Text, output.OutputFile
+			run.Output, run.OutputFile = output.Text, output.OutputFile
 		}
 	}
 	e.mu.Lock()
@@ -233,15 +233,15 @@ func (t *turn) finish(runCtx context.Context, runErr error) {
 		runErr = runCtx.Err()
 	}
 	if runErr == nil && session.PlanMode && child == nil {
-		runErr = e.capturePlanLocked(session, run.id)
+		runErr = e.capturePlanLocked(session, run.ID)
 	}
 	if child == nil {
 		e.finishGoalTurnLocked(run, runErr)
 	}
-	result := sessions.Outcome{SessionID: session.ID, RunID: run.id, ReplyID: run.reply.ID, OutputFile: run.outputFile,
+	result := sessions.Outcome{SessionID: session.ID, RunID: run.ID, ReplyID: run.Reply.ID, OutputFile: run.OutputFile,
 		Changes: fileChanges, At: time.Now(), Err: runErr}
 	result.Finish(&e.state)
-	if run.automationID != "" {
+	if run.AutomationID != "" {
 		defer e.scheduler.Wake()
 	}
 	delete(e.runs, session.ID)
@@ -257,7 +257,7 @@ func (t *turn) finish(runCtx context.Context, runErr error) {
 		}
 		runErr = errors.Join(runErr, fmt.Errorf("cannot save execution history: %w", persistErr))
 		for i := range e.state.Runs {
-			if e.state.Runs[i].ID == run.id {
+			if e.state.Runs[i].ID == run.ID {
 				e.state.Runs[i].Status = contracts.RunStatusFailed
 				e.state.Runs[i].FinishReason = contracts.FinishReasonError
 				e.state.Runs[i].Error = runErr.Error()
@@ -273,16 +273,16 @@ func (t *turn) finish(runCtx context.Context, runErr error) {
 		e.refreshStatisticsLocked()
 	}
 	if queueChanged || persistErr != nil && queue.RestoreFollowUps(e.state.Queue, session.ID) {
-		e.publishLocked(contracts.Event{Kind: contracts.EventQueueChanged, SessionID: session.ID, RunID: run.id})
+		e.publishLocked(contracts.Event{Kind: contracts.EventQueueChanged, SessionID: session.ID, RunID: run.ID})
 	}
 	if child != nil {
-		e.publishLocked(contracts.Event{Kind: contracts.EventSubagentFinished, SessionID: child.parentSessionID})
-		if persistErr == nil && child.background {
-			e.resumeAfterTaskLocked(child.parentSessionID, run.goal)
+		e.publishLocked(contracts.Event{Kind: contracts.EventSubagentFinished, SessionID: child.ParentSessionID})
+		if persistErr == nil && child.Background {
+			e.resumeAfterTaskLocked(child.ParentSessionID, run.Goal)
 		}
 	}
-	e.journal.Logf(session, "run.finished run=%q request=%q failed=%t canceled=%t persistence_failed=%t", run.id, requestID, runErr != nil && !errors.Is(runErr, context.Canceled), errors.Is(runErr, context.Canceled), persistErr != nil)
-	e.publishLocked(contracts.Event{Kind: contracts.EventRunFinished, SessionID: session.ID, RunID: run.id, RequestID: requestID})
+	e.journal.Logf(session, "run.finished run=%q request=%q failed=%t canceled=%t persistence_failed=%t", run.ID, requestID, runErr != nil && !errors.Is(runErr, context.Canceled), errors.Is(runErr, context.Canceled), persistErr != nil)
+	e.publishLocked(contracts.Event{Kind: contracts.EventRunFinished, SessionID: session.ID, RunID: run.ID, RequestID: requestID})
 	run.Finish(runErr)
 	if runErr == nil && persistErr == nil && !e.closed && child == nil {
 		if _, err := e.handoffNextQueuedLocked(session.ID); err != nil {

@@ -33,18 +33,18 @@ func TestSideChatSnapshotBoundariesDuringRunAndCompaction(t *testing.T) {
 	)
 	for _, test := range []struct {
 		name string
-		run  *activeRun
+		run  *sessions.Execution
 		want []model.Message
 	}{
 		{name: "idle retains completed exchanges", want: live},
-		{name: "active uses human boundary despite live compaction", run: &activeRun{
-			sideChat: sessions.Transcript{History: live, Context: live}.SideChatBoundary(),
+		{name: "active uses human boundary despite live compaction", run: &sessions.Execution{
+			SideChat: sessions.Transcript{History: live, Context: live}.SideChatBoundary(),
 		}, want: stable},
-		{name: "manual compaction retains settled context", run: &activeRun{compacting: true}, want: live},
+		{name: "manual compaction retains settled context", run: &sessions.Execution{Compacting: true}, want: live},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			executionContext := live
-			if test.run != nil && !test.run.compacting {
+			if test.run != nil && !test.run.Compacting {
 				executionContext = []model.Message{{Role: "user", Text: "new live compacted summary"}}
 			}
 			core := openStorageTestCore(t, t.TempDir())
@@ -56,8 +56,8 @@ func TestSideChatSnapshotBoundariesDuringRunAndCompaction(t *testing.T) {
 			child.SideChat = true
 			core.journal.Transcripts[parent.ID] = &sessions.Transcript{History: live, Context: executionContext}
 			var active *sessions.Transcript
-			if test.run != nil && !test.run.compacting {
-				active = &test.run.sideChat
+			if test.run != nil && !test.run.Compacting {
+				active = &test.run.SideChat
 			}
 			if err := core.journal.Inherit(parent, child, "", active); err != nil {
 				t.Fatal(err)
