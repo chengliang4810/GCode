@@ -39,17 +39,8 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendMessage, checkout *gi
 	if !replacing && strings.TrimSpace(contracts.PlainPrompt(send.Text)) == "/compact" {
 		return e.compactLocked(send.SessionID, send.RequestID)
 	}
-	if send.RequestID != "" {
-		for _, run := range e.state.Runs {
-			if run.RequestID == send.RequestID {
-				return nil
-			}
-		}
-		for _, queued := range e.state.Queue {
-			if queued.RequestID == send.RequestID {
-				return nil
-			}
-		}
+	if e.library.Submitted(send.RequestID) {
+		return nil
 	}
 	if !replacing {
 		if handled, err := e.planCommandLocked(&send); handled || err != nil {

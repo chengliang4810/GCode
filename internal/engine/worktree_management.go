@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"errors"
-	"maps"
 	"slices"
 
 	"gcode/internal/contracts"
@@ -61,66 +60,29 @@ func (e *Engine) ListWorktrees(ctx context.Context, request contracts.WorktreeLi
 }
 
 func (e *Engine) CreateWorktree(ctx context.Context, request contracts.WorktreeCreateRequest) (contracts.Worktree, error) {
-	var created contracts.Worktree
-	e.mu.Lock()
-	project, err := e.worktreeProjectLocked(ctx, request.ProjectID)
-	if err != nil {
-		e.mu.Unlock()
-		return created, err
-	}
-	settings := e.state.Settings.General
-	rootID := e.storage.ActiveRootID()
-	job, finish, err := e.gitMutationLocked(ctx, project.ID)
-	e.mu.Unlock()
-	if err != nil {
-		return created, err
-	}
-	defer finish()
-	root, err := e.storage.Resolve(rootID)
-	if err != nil {
-		return created, err
-	}
 	plan := contracts.CheckoutPlan{Kind: contracts.CheckoutNew, Base: request.Base}
-	checkout, err := gitworkspace.PrepareCheckout(job, settings, project, plan, root)
-	if err != nil {
-		return created, errors.Join(err, gitworkspace.Cleanup(checkout))
-	}
-	checkout.SetStorageRoot(rootID)
-	for _, tree := range checkout.Repo.Trees {
-		if tree.ID == checkout.WorktreeID {
-			created = tree
-			break
-		}
-	}
-	if created.ID == "" {
-		return created, errors.Join(errors.New("new worktree is unavailable"), gitworkspace.Cleanup(checkout))
-	}
 	e.mu.Lock()
-	current, err := e.worktreeProjectLocked(job, project.ID)
-	if err == nil && !gitworkspace.SameRecordedPath(current.Path, project.Path) {
-		err = errors.New("project changed while creating a worktree")
-	}
-	if err == nil {
-		projects := slices.Clone(e.state.Projects)
-		refs := maps.Clone(e.state.RepoRefs)
-		for key, row := range refs {
-			row.Rows = slices.Clone(row.Rows)
-			refs[key] = row
-		}
-		checkout.Repo.Apply(&e.state, project.ID)
-		if err = e.persistLocked(); err != nil {
-			e.state.Projects, e.state.RepoRefs = projects, refs
-		} else {
-			checkout.Accepted = true
-			e.startProjectFilesLocked(current)
-			e.publishLocked(contracts.Event{Kind: contracts.EventGitRefsChanged})
-		}
-	}
+	task, err := e.checkoutRequestLocked(ctx, request.ProjectID, "", plan)
 	e.mu.Unlock()
 	if err != nil {
-		return contracts.Worktree{}, errors.Join(err, gitworkspace.Cleanup(checkout))
+		return contracts.Worktree{}, err
 	}
-	return created, nil
+	var created contracts.Worktree
+	err = e.git.Checkout(ctx, e.storage, task, func(job context.Context, checkout *gitworkspace.Checkout) error {
+		tree, err := checkout.Tree()
+		if err != nil {
+			return err
+		}
+		return e.mutate(job, mutationScope{checkout: checkout}, func(tx *mutation) error {
+			checkout.Repo.Apply(&e.state, request.ProjectID)
+			tx.afterCommit = func() {
+				created, checkout.Accepted = tree, true
+				e.startProjectFilesLocked(task.Project)
+			}
+			return tx.commit(contracts.Event{Kind: contracts.EventGitRefsChanged, ResourceID: request.ProjectID})
+		})
+	})
+	return created, err
 }
 
 func (e *Engine) RemoveWorktree(ctx context.Context, request contracts.WorktreeRemoveRequest) error {

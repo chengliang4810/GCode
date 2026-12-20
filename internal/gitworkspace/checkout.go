@@ -128,6 +128,49 @@ func Source(repo *Repository, cwd, treeID string) *contracts.ConversationSourceC
 	return &contracts.ConversationSourceContext{CheckoutID: treeID, RepoRoot: repo.Root, CWD: cwd, Branch: repo.Branch, HeadSHA: repo.Head, ObservedAt: time.Now()}
 }
 
+type CheckoutRequest struct {
+	ID       string
+	RootID   string
+	Project  contracts.Project
+	Settings contracts.GeneralSettings
+	Plan     contracts.CheckoutPlan
+}
+
+func (o *Operations) Checkout(ctx context.Context, roots *storage.Store, request CheckoutRequest, accept func(context.Context, *Checkout) error) error {
+	job, finish, err := o.Begin(ctx, request.Project.ID, Prepare, request.ID)
+	if err != nil {
+		return err
+	}
+	defer finish()
+	dir, err := roots.Resolve(request.RootID)
+	if err != nil {
+		return err
+	}
+	checkout, err := PrepareCheckout(job, request.Settings, request.Project, request.Plan, dir)
+	if err == nil {
+		checkout.SetStorageRoot(request.RootID)
+		err = accept(job, checkout)
+	}
+	if err == nil && checkout.Owned && !checkout.Accepted {
+		err = errors.New("the operation did not accept the prepared checkout")
+	}
+	if err != nil {
+		return errors.Join(err, Cleanup(checkout))
+	}
+	return nil
+}
+
+func (c *Checkout) Tree() (contracts.Worktree, error) {
+	if c.Repo != nil {
+		for _, tree := range c.Repo.Trees {
+			if tree.ID == c.WorktreeID {
+				return tree, nil
+			}
+		}
+	}
+	return contracts.Worktree{}, errors.New("new worktree is unavailable")
+}
+
 func PrepareCheckout(ctx context.Context, general contracts.GeneralSettings, project contracts.Project, plan contracts.CheckoutPlan, dataDirectory string) (*Checkout, error) {
 	repo, err := Inspect(ctx, project.Path)
 	if err != nil {

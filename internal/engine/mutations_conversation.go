@@ -17,10 +17,8 @@ import (
 
 func (e *Engine) CreateSession(ctx context.Context, command contracts.CreateSession) error {
 	return e.mutate(ctx, mutationScope{}, func(tx *mutation) error {
-		for _, session := range e.state.Sessions {
-			if command.RequestID != "" && session.CreationRequestID == command.RequestID {
-				return nil
-			}
+		if e.library.Created(command.RequestID) {
+			return nil
 		}
 		session, err := e.newSessionLocked(command.ProjectID, command.Name, "")
 		if err != nil {
@@ -50,10 +48,8 @@ func (e *Engine) forkSession(ctx context.Context, command contracts.ForkSession,
 		if index < 0 {
 			return errors.New("parent session not found")
 		}
-		for _, session := range e.state.Sessions {
-			if command.RequestID != "" && session.CreationRequestID == command.RequestID {
-				return nil
-			}
+		if e.library.Created(command.RequestID) {
+			return nil
 		}
 		parent := e.state.Sessions[index]
 		side := command.Action == contracts.ForkSideChat

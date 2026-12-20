@@ -70,3 +70,28 @@ func TestOperationsShutdownCancelsAndJoinsRunningJobs(t *testing.T) {
 		t.Fatal("operation accepted after shutdown")
 	}
 }
+
+func TestOperationsWaitForSameProjectPreparation(t *testing.T) {
+	var jobs Operations
+	defer jobs.Close()
+	_, first, err := jobs.Begin(t.Context(), "one", Prepare, "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	_, parallel, err := jobs.Begin(ctx, "two", Prepare, "parallel")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parallel()
+	wait, stop := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer stop()
+	if _, end, err := jobs.Begin(wait, "one", Prepare, "next"); !errors.Is(err, context.DeadlineExceeded) {
+		if end != nil {
+			end()
+		}
+		t.Fatalf("second checkout did not wait: %v", err)
+	}
+}

@@ -2,7 +2,6 @@ package engine
 
 import (
 	"errors"
-	"gcode/internal/gitworkspace"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +9,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/gitworkspace"
 	"gcode/internal/storage"
 )
 
@@ -185,5 +185,90 @@ func TestWorktreeCleanupRejectsRecreatedCheckout(t *testing.T) {
 	rows, err := core.ListWorktrees(t.Context(), contracts.WorktreeListRequest{ProjectID: id})
 	if err != nil || len(rows) != 2 || rows[1].Protection != contracts.WorktreeExternal || rows[1].Worktree.ID == tree.ID {
 		t.Fatalf("external checkout lost: %+v, %v", rows, err)
+	}
+}
+
+func TestWorktreeConcurrentCreationPreservesOwnership(t *testing.T) {
+	home := t.TempDir()
+	core := openRetentionHost(t, home)
+	root := temporaryGitRepository(t)
+	ctx := t.Context()
+	if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: root}}); err != nil {
+		t.Fatal(err)
+	}
+	id := waitForProjectFiles(t, core).Projects[0].ID
+	type result struct {
+		tree contracts.Worktree
+		err  error
+	}
+	results := make(chan result, 3)
+	for range cap(results) {
+		go func() {
+			tree, err := core.CreateWorktree(ctx, contracts.WorktreeCreateRequest{ProjectID: id, Base: "main"})
+			results <- result{tree, err}
+		}()
+	}
+	created := make(map[string]contracts.Worktree)
+	for range cap(results) {
+		r := <-results
+		if r.err != nil {
+			t.Error(r.err)
+			continue
+		}
+		created[r.tree.ID] = r.tree
+	}
+	if len(created) != cap(results) {
+		t.Fatalf("distinct checkouts: %+v", created)
+	}
+	if err := core.Close(); err != nil {
+		t.Fatal(err)
+	}
+	restarted := openRetentionHost(t, home)
+	rows, err := restarted.ListWorktrees(ctx, contracts.WorktreeListRequest{ProjectID: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != len(created)+1 {
+		t.Fatalf("checkouts after restart: %+v", rows)
+	}
+	for _, row := range rows {
+		if row.Protection == contracts.WorktreePrimary {
+			continue
+		}
+		got := row.Worktree
+		want, ok := created[got.ID]
+		if !ok || got.Path != want.Path || got.BaseRef != "main" || got.StorageRootID == "" || got.StorageRootID != want.StorageRootID {
+			t.Fatalf("worktree ownership after restart: %+v, wanted %+v", got, want)
+		}
+		delete(created, got.ID)
+	}
+	if len(created) != 0 {
+		t.Fatalf("missing worktrees: %+v", created)
+	}
+}
+
+func TestWorktreeManualCreationRollsBackOnFailedCommit(t *testing.T) {
+	core := openRetentionHost(t, t.TempDir())
+	root := temporaryGitRepository(t)
+	ctx := t.Context()
+	if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: root}}); err != nil {
+		t.Fatal(err)
+	}
+	id := waitForProjectFiles(t, core).Projects[0].ID
+	blockProjectIndex(t, core)
+	tree, err := core.CreateWorktree(ctx, contracts.WorktreeCreateRequest{ProjectID: id, Base: "main"})
+	if err == nil || tree.ID != "" {
+		t.Fatalf("accepted checkout on failed persist: %+v (%v)", tree, err)
+	}
+	repo, err := gitworkspace.Inspect(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(repo.Trees) != 1 || len(repo.Refs) != 1 {
+		t.Fatalf("unexpected checkout after failure: %+v", repo)
+	}
+	snapshot, err := core.Snapshot(ctx)
+	if err != nil || len(snapshot.Projects[0].Worktrees) != 1 {
+		t.Fatalf("host state after failure: %+v (%v)", snapshot.Projects, err)
 	}
 }

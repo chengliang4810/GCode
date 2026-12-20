@@ -128,120 +128,84 @@ func (e *Engine) gitCommand(ctx context.Context, request contracts.ChangeGitRef)
 	return nil
 }
 
-// A conversation branch that needs its own worktree prepares the checkout on
-// the service caller's worker, outside the state mutex, then creates the
-// conversation under that mutex. The new conversation is a top-level one, so a
-// failed creation must release the checkout it never accepted.
+func (e *Engine) checkoutRequestLocked(ctx context.Context, projectID, requestID string, plan contracts.CheckoutPlan) (gitworkspace.CheckoutRequest, error) {
+	project, err := e.worktreeProjectLocked(ctx, projectID)
+	if err != nil {
+		return gitworkspace.CheckoutRequest{}, err
+	}
+	for _, refs := range e.state.RepoRefs {
+		if refs.Scope.ProjectID == projectID && refs.Switching != "" {
+			return gitworkspace.CheckoutRequest{}, errors.New("wait for the project's branch switch to finish")
+		}
+	}
+	return gitworkspace.CheckoutRequest{ID: requestID, RootID: e.storage.ActiveRootID(), Settings: e.state.Settings.General, Project: project, Plan: plan}, nil
+}
+
 func (e *Engine) branchCheckout(ctx context.Context, command contracts.ForkSession) error {
 	e.mu.Lock()
-	if err := e.checkLocked(ctx); err != nil {
-		e.mu.Unlock()
-		return err
-	}
-	parentID := command.SessionID
-	index := e.state.SessionIndex(parentID)
+	index := e.state.SessionIndex(command.SessionID)
 	if index < 0 {
 		e.mu.Unlock()
 		return errors.New("parent session not found")
 	}
-	parent := e.state.Sessions[index]
-	var project contracts.Project
-	for _, candidate := range e.state.Projects {
-		if candidate.ID == parent.ProjectID {
-			project = candidate
-			break
-		}
-	}
-	if project.ID == "" {
+	projectID := e.state.Sessions[index].ProjectID
+	if projectID == "" {
 		e.mu.Unlock()
 		return errors.New("choose a project before branching into a new worktree")
 	}
-	for _, refs := range e.state.RepoRefs {
-		if refs.Scope.ProjectID == project.ID && refs.Switching != "" {
-			e.mu.Unlock()
-			return errors.New("wait for the project's branch switch to finish")
-		}
-	}
-	if command.RequestID != "" {
-		for _, session := range e.state.Sessions {
-			if session.CreationRequestID == command.RequestID {
-				e.mu.Unlock()
-				return nil
-			}
-		}
-	}
-	storageRootID := e.storage.ActiveRootID()
-	dataDirectory, err := e.storage.Resolve(storageRootID)
-	if err != nil {
+	if e.library.Created(command.RequestID) {
 		e.mu.Unlock()
-		return err
+		return nil
 	}
-	general := e.state.Settings.General
-	jobCtx, finish, err := e.git.Begin(ctx, project.ID, gitworkspace.Prepare, command.RequestID)
+	request, err := e.checkoutRequestLocked(ctx, projectID, command.RequestID, *command.Checkout)
 	e.mu.Unlock()
 	if err != nil {
 		return err
 	}
-	defer finish()
-	checkout, err := gitworkspace.PrepareCheckout(jobCtx, general, project, *command.Checkout, dataDirectory)
-	if err != nil {
-		return errors.Join(err, gitworkspace.Cleanup(checkout))
-	}
-	checkout.SetStorageRoot(storageRootID)
-	if err := e.forkSession(jobCtx, command, checkout); err != nil {
-		return errors.Join(err, gitworkspace.Cleanup(checkout))
-	}
-	if checkout.Owned && !checkout.Accepted {
-		return errors.Join(errors.New("the conversation branch did not accept the prepared checkout"), gitworkspace.Cleanup(checkout))
-	}
-	return nil
+	return e.git.Checkout(ctx, e.storage, request, func(job context.Context, checkout *gitworkspace.Checkout) error {
+		return e.forkSession(job, command, checkout)
+	})
 }
 
-// Checkout preparation runs on the service caller's worker, outside the state
-// mutex. The UI still communicates with this core using typed Go commands.
 func (e *Engine) checkoutSend(ctx context.Context, command contracts.SendMessage) error {
-	e.mu.Lock()
-	if err := e.checkLocked(ctx); err != nil {
-		e.mu.Unlock()
-		return err
-	}
-	projectID := command.ProjectID
-	var project contracts.Project
-	for _, candidate := range e.state.Projects {
-		if candidate.ID == projectID {
-			project = candidate
-			break
-		}
-	}
-	if project.ID == "" {
-		e.mu.Unlock()
-		if projectID == "" && command.Checkout.Kind == contracts.CheckoutCurrent && command.Checkout.Branch == "" {
+	if command.ProjectID == "" {
+		if command.Checkout.Kind == contracts.CheckoutCurrent && command.Checkout.Branch == "" {
 			return e.sendMessage(ctx, command, nil, nil)
 		}
 		return errors.New("choose a project before selecting a checkout")
 	}
 	if strings.TrimSpace(command.Text) == "" && len(command.Attachments) == 0 {
-		e.mu.Unlock()
 		return errors.New("message is empty")
 	}
-	if command.RequestID != "" {
-		for _, run := range e.state.Runs {
-			if run.RequestID == command.RequestID {
-				e.mu.Unlock()
-				return nil
-			}
-		}
-	}
-	cfg, err := e.projectProfileLocked(project.Path)
+	e.mu.Lock()
+	request, err := e.checkoutRequestLocked(ctx, command.ProjectID, command.RequestID, *command.Checkout)
 	if err != nil {
 		e.mu.Unlock()
 		return err
 	}
+	if e.library.Submitted(command.RequestID) {
+		e.mu.Unlock()
+		return nil
+	}
+	prepared, err := e.checkoutInputLocked(request.Project, &command)
+	e.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	return e.git.Checkout(ctx, e.storage, request, func(job context.Context, checkout *gitworkspace.Checkout) error {
+		return e.sendMessage(job, command, checkout, prepared)
+	})
+}
+
+func (e *Engine) checkoutInputLocked(project contracts.Project, command *contracts.SendMessage) (*preparedInput, error) {
+	cfg, err := e.projectProfileLocked(project.Path)
+	if err != nil {
+		return nil, err
+	}
 	if command.ModelID == "" {
 		selected, err := registry.Preferred(cfg.Providers, cfg.Settings.ModelPicker)
 		if err != nil {
-			e.mu.Unlock()
-			return err
+			return nil, err
 		}
 		command.ModelID = selected.ModelID
 		if command.ReasoningLevel == "" {
@@ -250,83 +214,40 @@ func (e *Engine) checkoutSend(ctx context.Context, command contracts.SendMessage
 	}
 	provider, selected, err := registry.Resolve(cfg.Providers, command.ModelID)
 	if err != nil {
-		e.mu.Unlock()
-		return err
+		return nil, err
 	}
 	if _, err := selected.ResolveEffort(command.ReasoningLevel); err != nil {
-		e.mu.Unlock()
-		return err
+		return nil, err
 	}
 	if _, err := e.bindModelLocked(provider, selected); err != nil {
-		e.mu.Unlock()
-		return err
+		return nil, err
 	}
 	prompt := command.Text
-	goal, err := goals.Parse(command)
+	goal, err := goals.Parse(*command)
 	if err != nil {
-		e.mu.Unlock()
-		return err
+		return nil, err
 	}
 	if goal != nil {
 		if goal.Goal == nil {
-			e.mu.Unlock()
-			return errors.New("no goal is set in this conversation")
+			return nil, errors.New("no goal is set in this conversation")
 		}
 		if _, _, err := e.promptResourcesLocked(project.Path, prompt); err != nil {
-			e.mu.Unlock()
-			return err
+			return nil, err
 		}
 	} else {
 		prompt, err = e.expandPromptLocked(project.Path, prompt)
 		if err != nil {
-			e.mu.Unlock()
-			return err
+			return nil, err
 		}
 	}
 	files, err := workspace.ResolveAttachments(command.Attachments, e.state.Attachments)
 	if err != nil {
-		e.mu.Unlock()
-		return err
+		return nil, err
 	}
 	input, err := e.inputMessageLocked(prompt, files)
 	if err != nil {
-		e.mu.Unlock()
-		return err
+		return nil, err
 	}
-	for _, refs := range e.state.RepoRefs {
-		if refs.Scope.ProjectID == project.ID && refs.Switching != "" {
-			e.mu.Unlock()
-			return errors.New("wait for the project's branch switch to finish")
-		}
-	}
-	dataDirectory := e.storage.Directory()
-	storageRootID := e.storage.ActiveRootID()
-	if command.Checkout.Kind == contracts.CheckoutNew {
-		dataDirectory, err = e.storage.Resolve(storageRootID)
-		if err != nil {
-			e.mu.Unlock()
-			return err
-		}
-	}
-	general := e.state.Settings.General
-	jobCtx, finish, err := e.git.Begin(ctx, project.ID, gitworkspace.Prepare, command.RequestID)
-	e.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	defer finish()
-	checkout, err := gitworkspace.PrepareCheckout(jobCtx, general, project, *command.Checkout, dataDirectory)
-	if err != nil {
-		return errors.Join(err, gitworkspace.Cleanup(checkout))
-	}
-	checkout.SetStorageRoot(storageRootID)
-	prepared := &preparedInput{prompt: prompt, message: input}
-	if err := e.sendMessage(jobCtx, command, checkout, prepared); err != nil {
-		return errors.Join(err, gitworkspace.Cleanup(checkout))
-	}
-	// A non-run command cannot silently consume a newly created checkout.
-	if checkout.Owned && !checkout.Accepted {
-		return errors.Join(errors.New("the message did not accept the prepared checkout"), gitworkspace.Cleanup(checkout))
-	}
-	return nil
+
+	return &preparedInput{prompt: prompt, message: input}, nil
 }

@@ -24,6 +24,35 @@ func NewLibrary(state *contracts.Snapshot, journal SessionRecords) Library {
 	return Library{state: state, journal: journal}
 }
 
+func (e Library) Created(requestID string) bool {
+	if requestID == "" {
+		return false
+	}
+	for _, session := range e.state.Sessions {
+		if session.CreationRequestID == requestID {
+			return true
+		}
+	}
+	return false
+}
+
+func (e Library) Submitted(requestID string) bool {
+	if requestID == "" {
+		return false
+	}
+	for _, run := range e.state.Runs {
+		if run.RequestID == requestID {
+			return true
+		}
+	}
+	for _, queued := range e.state.Queue {
+		if queued.RequestID == requestID {
+			return true
+		}
+	}
+	return false
+}
+
 func (e Library) GroupIndex(id string) int {
 	return slices.IndexFunc(e.state.SessionGroups, func(g contracts.SessionGroup) bool { return g.ID == id })
 }
