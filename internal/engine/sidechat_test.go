@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	sessions "gcode/internal/session"
-	sessionstore "gcode/internal/session/store"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -48,11 +47,23 @@ func TestSideChatSnapshotBoundariesDuringRunAndCompaction(t *testing.T) {
 			if test.run != nil && !test.run.compacting {
 				executionContext = []model.Message{{Role: "user", Text: "new live compacted summary"}}
 			}
-			core := &Engine{
-				journal: sessionstore.Repository{Transcripts: sessions.Transcripts{"parent": {History: live, Context: executionContext}}},
-				runs:    map[string]*activeRun{"parent": test.run},
+			core := openStorageTestCore(t, t.TempDir())
+			defer core.Close()
+			core.mu.Lock()
+			defer core.mu.Unlock()
+			parent := newTestSession(t, core, "", "Parent")
+			child := newTestSession(t, core, "", "Child")
+			child.SideChat = true
+			core.journal.Transcripts[parent.ID] = &sessions.Transcript{History: live, Context: executionContext}
+			var active *sessions.Transcript
+			if test.run != nil && !test.run.compacting {
+				active = &test.run.sideChat
 			}
-			history, executionContext := core.sideChatSnapshotLocked("parent")
+			if err := core.journal.Inherit(parent, child, "", active); err != nil {
+				t.Fatal(err)
+			}
+			copied := core.journal.Transcripts[child.ID]
+			history, executionContext := copied.History, copied.Context
 			want := model.CloneMessages(test.want)
 			for i := range want {
 				want[i].UserInput = false

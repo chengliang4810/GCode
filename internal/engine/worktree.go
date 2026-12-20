@@ -9,6 +9,7 @@ import (
 	"gcode/internal/gitworkspace"
 	registry "gcode/internal/providers"
 	goals "gcode/internal/session/goal"
+	"gcode/internal/session/tree"
 	"gcode/internal/workspace"
 )
 
@@ -23,7 +24,7 @@ func (e *Engine) checkoutRequestLocked(ctx context.Context, projectID, requestID
 	return gitworkspace.CheckoutRequest{ID: requestID, RootID: e.storage.ActiveRootID(), Settings: e.state.Settings.General, Project: project, Plan: plan}, nil
 }
 
-func (e *Engine) branchCheckout(ctx context.Context, command contracts.ForkSession) error {
+func (e *Engine) branchCheckout(ctx context.Context, command tree.Fork, plan contracts.CheckoutPlan) error {
 	e.mu.Lock()
 	index := e.state.SessionIndex(command.SessionID)
 	if index < 0 {
@@ -35,17 +36,19 @@ func (e *Engine) branchCheckout(ctx context.Context, command contracts.ForkSessi
 		e.mu.Unlock()
 		return errors.New("choose a project before branching into a new worktree")
 	}
-	if e.library.Created(command.RequestID) {
+	if prior, exists := e.library.Creation(command.RequestID); exists {
+		err := e.withStateUnlocked(false, func() error { return e.journal.VerifyFork(prior, command) })
 		e.mu.Unlock()
-		return nil
+		return err
 	}
-	request, err := e.checkoutRequestLocked(ctx, projectID, command.RequestID, *command.Checkout)
+	request, err := e.checkoutRequestLocked(ctx, projectID, command.RequestID, plan)
 	e.mu.Unlock()
 	if err != nil {
 		return err
 	}
 	return e.git.Checkout(ctx, e.storage, request, func(job context.Context, checkout *gitworkspace.Checkout) error {
-		return e.forkSession(job, command, checkout)
+		_, err := e.fork(job, command, checkout)
+		return err
 	})
 }
 

@@ -379,7 +379,7 @@ func (e *Repository) Navigate(sessionID, nodeID string, revision tree.Revision) 
 	encoding.navigation[sessionID] = journalNavigation{nodeID: nodeID, revision: revision}
 	return func() { delete(encoding.navigation, sessionID) }
 }
-func (e *Repository) Fork(sessionID, parentID, nodeID string) {
+func (e *Repository) fork(sessionID, parentID, nodeID string) {
 	e.recordEncoding(sessionID)
 	store := e.encoding
 	if store.forks == nil {

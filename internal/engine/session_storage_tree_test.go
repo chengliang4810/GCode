@@ -318,3 +318,65 @@ func TestSessionTreeInactiveBranchResourcesRetainedUntilFinalDeletion(t *testing
 		}
 	}
 }
+
+func TestSessionTreeForkFailureAndConcurrentReplay(t *testing.T) {
+	home := t.TempDir()
+	core := openRetentionHost(t, home)
+	ctx := t.Context()
+	if err := core.CreateSession(ctx, contracts.CreateSession{Name: "Parent"}); err != nil {
+		t.Fatal(err)
+	}
+	state, err := core.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := state.Sessions[0]
+	first, reply := appendHistoryTurn(t, core, parent, "source", "answer")
+	request := tree.Fork{SessionID: parent.ID, NodeID: reply, RequestID: "history-retry", Title: "Copy"}
+	t.Run("failed index commit", func(t *testing.T) {
+		blockProjectIndex(t, core)
+		if id, err := core.ForkSessionNode(ctx, request); err == nil || id != "" {
+			t.Fatalf("uncommitted fork returned %q, %v", id, err)
+		}
+	})
+	bad := request
+	bad.NodeID = "absent"
+	if id, err := core.ForkSessionNode(ctx, bad); err == nil || id != "" {
+		t.Fatalf("unknown node accepted: %q (%v)", id, err)
+	}
+	dirs, err := os.ReadDir(filepath.Join(core.storage.Directory(), "sessions"))
+	if err != nil || len(dirs) != 1 || dirs[0].Name() != parent.ID {
+		t.Fatalf("failed forks on disk: %+v (%v)", dirs, err)
+	}
+	type result struct {
+		id  string
+		err error
+	}
+	replies := make(chan result, 4)
+	for range cap(replies) {
+		go func() { id, err := core.ForkSessionNode(ctx, request); replies <- result{id, err} }()
+	}
+	child := ""
+	for range cap(replies) {
+		r := <-replies
+		if r.err != nil || r.id == "" || child != "" && child != r.id {
+			t.Fatalf("unexpected replay %q (%v), earlier ID %q", r.id, r.err, child)
+		}
+		child = r.id
+	}
+	if err := core.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened := openRetentionHost(t, home)
+	if id, err := reopened.ForkSessionNode(ctx, request); err != nil || id != child {
+		t.Fatalf("restarted replay: %q, %v", id, err)
+	}
+	bad.NodeID = first
+	if id, err := reopened.ForkSessionNode(ctx, bad); err == nil || id != "" {
+		t.Fatalf("accepted a different node on replay: %q, %v", id, err)
+	}
+	snapshot, err := reopened.Snapshot(ctx, child)
+	if err != nil || len(snapshot.Sessions) != 2 || len(snapshot.Messages[child]) != 2 {
+		t.Fatalf("fork count or transcript changed on replay: %d, %d (%v)", len(snapshot.Sessions), len(snapshot.Messages[child]), err)
+	}
+}

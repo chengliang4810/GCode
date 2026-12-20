@@ -71,7 +71,7 @@ func throughLatestHumanInput(messages []model.Message) []model.Message {
 	return model.CloneMessages(messages)
 }
 
-func ParentContext(messages []model.Message) []model.Message {
+func parentContext(messages []model.Message) []model.Message {
 	messages = model.CloneMessages(messages)
 	for i := range messages {
 		messages[i].UserInput = false
@@ -94,5 +94,5 @@ func (t Transcript) SideChatBoundary() Transcript {
 }
 
 func (t Transcript) SideChat() ([]model.Message, []model.Message) {
-	return ParentContext(t.History), ParentContext(t.Context)
+	return parentContext(t.History), parentContext(t.Context)
 }

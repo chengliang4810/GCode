@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"errors"
-	"gcode/internal/gitworkspace"
 	"slices"
 	"time"
 
@@ -12,7 +11,7 @@ import (
 
 func (e *Engine) CreateSession(ctx context.Context, command contracts.CreateSession) error {
 	return e.mutate(ctx, mutationScope{}, func(tx *mutation) error {
-		if e.library.Created(command.RequestID) {
+		if _, exists := e.library.Creation(command.RequestID); exists {
 			return nil
 		}
 		session, err := e.journal.Create(command, "")
@@ -21,42 +20,6 @@ func (e *Engine) CreateSession(ctx context.Context, command contracts.CreateSess
 		}
 
 		return tx.commit(contracts.Event{Kind: contracts.EventSessionCreated, SessionID: session.ID})
-	})
-}
-
-func (e *Engine) ForkSession(ctx context.Context, command contracts.ForkSession) error {
-	command = command.Clone()
-	if err := command.Validate(); err != nil {
-		return err
-	}
-	if command.Checkout != nil {
-		return e.branchCheckout(ctx, command)
-	}
-	return e.forkSession(ctx, command, nil)
-}
-
-func (e *Engine) forkSession(ctx context.Context, command contracts.ForkSession, checkout *gitworkspace.Checkout) error {
-	return e.mutate(ctx, mutationScope{sessionID: command.SessionID, checkout: checkout}, func(tx *mutation) error {
-		parentID := command.SessionID
-		index := e.state.SessionIndex(parentID)
-		if index < 0 {
-			return errors.New("parent session not found")
-		}
-		if e.library.Created(command.RequestID) {
-			return nil
-		}
-		parent := e.state.Sessions[index]
-		side := command.Action == contracts.ForkSideChat
-		if _, err := e.newForkLocked(parent, command.RequestID, command.Name, side, checkout, ""); err != nil {
-			return err
-		}
-		if checkout != nil {
-			tx.afterCommit = func() { checkout.Accepted = true }
-		}
-		if side {
-			return tx.commit(contracts.Event{Kind: contracts.EventSessionForked})
-		}
-		return tx.commit(contracts.Event{Kind: contracts.EventStateChanged})
 	})
 }
 

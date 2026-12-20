@@ -40,7 +40,7 @@ func (r *Repository) Begin(s contracts.Session) (contracts.Session, error) {
 	if s.StorageRootID == "" {
 		s.StorageRootID = r.storage.ActiveRootID()
 	}
-	id, root, err := r.Reserve(s.StorageRootID)
+	id, root, err := r.reserve(s.StorageRootID)
 	if err != nil {
 		return contracts.Session{}, err
 	}

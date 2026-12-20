@@ -611,7 +611,7 @@ func ValidSessionDirectoryID(value string) bool {
 	return storage.ValidShortID(strings.TrimPrefix(value, sessionIDPrefix))
 }
 
-func (e *Repository) Reserve(rootID string) (string, string, error) {
+func (e *Repository) reserve(rootID string) (string, string, error) {
 	root, err := e.storage.Resolve(rootID)
 	if err != nil {
 		return "", "", err

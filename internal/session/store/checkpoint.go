@@ -40,6 +40,7 @@ func (r *Repository) Rollback(before Checkpoint) bool {
 	storageErrors := make(map[string]string)
 	for _, s := range r.state.Sessions {
 		if !before.transcripts.Loaded(s.ID) && r.Transcripts.Loaded(s.ID) && before.SessionIndex(s.ID) < 0 {
+			r.Evict(s.ID)
 			r.ReleaseEmpty(s)
 		}
 		if s.StorageError != "" {

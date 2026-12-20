@@ -106,6 +106,9 @@ func TestBranchCopiesTranscriptAsTopLevelConversation(t *testing.T) {
 	if len(snapshot.Sessions) != 2 {
 		t.Fatal("retrying a creation request created another branch")
 	}
+	if err := core.ForkSession(ctx, contracts.ForkSession{Action: contracts.ForkSideChat, SessionID: parent.ID, RequestID: "branch-once"}); err == nil {
+		t.Fatal("reused a top-level branch request for a side chat")
+	}
 }
 
 func TestBranchIntoNewWorktreeTakesOwnCheckout(t *testing.T) {

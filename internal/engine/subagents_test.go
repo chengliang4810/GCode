@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	sessions "gcode/internal/session"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -363,19 +362,15 @@ func TestSubagentRestartAndForkRebuildExecutionState(t *testing.T) {
 	}
 	core.mu.Lock()
 	parent := newTestSession(t, core, "", "Parent")
-	childID, _, err := core.journal.Reserve(parent.StorageRootID)
+	child := parent
+	child.SubagentType, child.ParentSessionID = "Explore", parent.ID
+	child, err = core.journal.Begin(child)
 	if err != nil {
 		core.mu.Unlock()
 		t.Fatal(err)
 	}
-	child := parent
-	child.ID, child.SubagentType, child.ParentSessionID = childID, "Explore", parent.ID
-	child.Status = contracts.Working
-	core.state.Sessions = append(core.state.Sessions, child)
-	core.journal.Transcripts[child.ID] = &sessions.Transcript{}
-	core.journal.Transcripts[child.ID].History, core.journal.Transcripts[child.ID].Context = []model.Message{}, []model.Message{}
-	core.state.Messages[child.ID] = []contracts.Message{}
-	core.state.Sessions[0].RunningSubagents = 1
+	core.state.Sessions[core.state.SessionIndex(child.ID)].Status = contracts.Working
+	core.state.Sessions[core.state.SessionIndex(parent.ID)].RunningSubagents = 1
 	core.state.Messages[parent.ID] = []contracts.Message{{
 		ID: "parent-message", SessionID: parent.ID, Role: "assistant",
 		Blocks: []contracts.Block{{

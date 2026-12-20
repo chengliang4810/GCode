@@ -24,16 +24,15 @@ func NewLibrary(state *contracts.Snapshot, journal SessionRecords) Library {
 	return Library{state: state, journal: journal}
 }
 
-func (e Library) Created(requestID string) bool {
-	if requestID == "" {
-		return false
-	}
-	for _, session := range e.state.Sessions {
-		if session.CreationRequestID == requestID {
-			return true
+func (e Library) Creation(requestID string) (contracts.Session, bool) {
+	if requestID != "" {
+		for _, s := range e.state.Sessions {
+			if s.CreationRequestID == requestID {
+				return s, true
+			}
 		}
 	}
-	return false
+	return contracts.Session{}, false
 }
 
 func (e Library) Submitted(requestID string) bool {
