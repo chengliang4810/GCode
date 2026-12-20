@@ -6,25 +6,23 @@ import (
 	"fmt"
 	"path/filepath"
 	"testing"
+
+	"gcode/internal/contracts"
 )
 
-// The title bar draws the window's caption buttons itself, from the shared
-// SVG glyphs, because the window hides the platform's. This checks the real
-// native window: the controls exist, share the Files/pane slots' size and
-// center line, and maximizing swaps the middle button for restore.
 func TestDesktopWindowCaptionControls(t *testing.T) {
 	requireNativeDesktop(t)
 	binary, artifacts := testPaths(t)
-	app := startApp(t, binary, artifacts, "titlebar-caption", filepath.Join(artifacts, "data"), "--local")
-
+	data := filepath.Join(artifacts, "data")
+	core := openProfile(t, data)
+	execute(t, core, contracts.CreateSession{Name: "Window controls"})
+	id := snapshot(t, core).Sessions[0].ID
+	closeProfile(t, core)
+	app := startAppReady(t, binary, artifacts, "titlebar-caption", data, "sidebar-session:"+id, "--local", "--route", "chat", "--language", "en")
+	app.act("sidebar-session:"+id, "press", "")
 	app.waitKey("window-minimize")
 	app.waitKey("window-maximize")
 	app.waitKey("window-close")
-	// The Files and pane toggles sit beside the caption cluster only in a
-	// session's chat route; the app starts on Settings.
-	app.act("back-to-conversations", "press", "")
-	app.waitKey("sidebar-session:chat-0")
-	app.act("sidebar-session:chat-0", "press", "")
 	app.waitKey("titlebar-files")
 	app.waitKey("titlebar-right-pane")
 
