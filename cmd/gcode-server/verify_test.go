@@ -2,6 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"gcode/internal/host"
+	"gcode/internal/hostauth"
+	"gcode/internal/remote"
+	"gcode/internal/storage"
+	"gcode/internal/testenv"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -10,11 +16,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"gcode/internal/contracts"
-	"gcode/internal/hostauth"
-	"gcode/internal/remote"
-	"gcode/internal/storage"
 )
 
 // 校验必须能在未初始化的目录上给出结论，且不能顺手把目录创建出来。
@@ -25,7 +26,7 @@ func TestVerifyRejectsUninitialisedEntryWithoutCreatingIt(t *testing.T) {
 		t.Fatal("an uninitialised entry must fail verification")
 	}
 	var coded codedError
-	if !asCodedError(err, &coded) || coded.code != exitUnhealthy {
+	if !errors.As(err, &coded) || coded.code != exitUnhealthy {
 		t.Fatalf("verify error = %v, want unhealthy exit", err)
 	}
 	if _, statErr := os.Stat(directory); !os.IsNotExist(statErr) {
@@ -41,19 +42,13 @@ func TestVerifyReportsBusyEntryWithoutTouchingIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	before, _, err := storage.DirectoryFingerprint(directory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	before := testenv.DirectoryFingerprint(t, directory)
 	err = verifyEntry(directory)
 	var coded codedError
-	if !asCodedError(err, &coded) || coded.code != exitBusy {
+	if !errors.As(err, &coded) || coded.code != exitBusy {
 		t.Fatalf("verify on a busy entry = %v, want busy exit", err)
 	}
-	after, _, err := storage.DirectoryFingerprint(directory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	after := testenv.DirectoryFingerprint(t, directory)
 	if before != after {
 		t.Fatal("verification mutated a busy entry")
 	}
@@ -61,12 +56,8 @@ func TestVerifyReportsBusyEntryWithoutTouchingIt(t *testing.T) {
 
 // 探针只认真正的 GCode 握手：别的 JSON 服务不能被当成自己。
 func TestProbeAcceptsOnlyARealHandshake(t *testing.T) {
-	core := stubCore{}
+	core, devices := probeHost(t)
 	// 握手免认证：空设备表也必须能应答 --probe。
-	devices, err := remote.OpenDevices(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
 	server := remote.Server{Core: core, Devices: devices, Meta: remote.HostMeta{ID: "b7f1c0de", StartedAt: time.Now()}, BootID: "boot"}
 	handler, err := server.Handler()
 	if err != nil {
@@ -84,21 +75,27 @@ func TestProbeAcceptsOnlyARealHandshake(t *testing.T) {
 		t.Fatalf("probe of a live GCode server failed: %v", err)
 	}
 
-	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"hello": "world"})
-	}))
-	defer other.Close()
-	address := strings.TrimPrefix(other.URL, "http://")
-	var coded codedError
-	if err := probeServer(address, false); !asCodedError(err, &coded) || coded.code != exitUnhealthy {
-		t.Fatalf("probe of a foreign service = %v, want unhealthy exit", err)
+	for _, response := range []map[string]any{
+		{"hello": "private-response"},
+		{"hostId": "private-response", "protocol": map[string]int{"current": remote.ProtocolVersion - 1}},
+	} {
+		other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_ = json.NewEncoder(w).Encode(response)
+		}))
+		address := strings.TrimPrefix(other.URL, "http://")
+		err := probeServer(address, false)
+		other.Close()
+		var coded codedError
+		if !errors.As(err, &coded) || coded.code != exitUnhealthy || strings.Contains(err.Error(), "private-response") {
+			t.Fatalf("unexpected probe failure for an incompatible service: %v", err)
+		}
 	}
 }
 
 // 自签证书由真实监听地址推导 SAN，并且必须能通过 --probe 的存活检查。
 func TestSelfSignedCertificateServesTheHandshake(t *testing.T) {
 	directory := t.TempDir()
-	core := stubCore{}
+	core, devices := probeHost(t)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -109,10 +106,6 @@ func TestSelfSignedCertificateServesTheHandshake(t *testing.T) {
 	}
 	if material.Fingerprint == "" {
 		t.Fatal("generated certificate has no fingerprint")
-	}
-	devices, err := remote.OpenDevices(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
 	}
 	server := remote.Server{Core: core, Devices: devices, Meta: remote.HostMeta{ID: "b7f1c0de", StartedAt: time.Now(), TLS: true}, BootID: "boot"}
 	handler, err := server.Handler()
@@ -127,20 +120,29 @@ func TestSelfSignedCertificateServesTheHandshake(t *testing.T) {
 	}
 }
 
-type stubCore struct{ contracts.Service }
-
-// asCodedError 是 errors.As 的本地包装，避免测试里重复写类型断言。
-func asCodedError(err error, target *codedError) bool {
-	for err != nil {
-		if coded, ok := err.(codedError); ok {
-			*target = coded
-			return true
-		}
-		unwrapper, ok := err.(interface{ Unwrap() error })
-		if !ok {
-			return false
-		}
-		err = unwrapper.Unwrap()
+func probeHost(t *testing.T) (*host.Host, *remote.Devices) {
+	t.Helper()
+	store, err := storage.Open(storage.Options{Directory: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
 	}
-	return false
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	core, err := host.Open(host.Options{Storage: store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := core.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	devices, err := remote.OpenDevices(store.ConfigDirectory())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return core, devices
 }

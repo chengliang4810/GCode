@@ -1,4 +1,4 @@
-// gcode-server runs the real Go engine without a display or MyGo dependency.
+// gcode-server runs the Go host without a display or MyGo dependency.
 package main
 
 import (
@@ -204,8 +204,7 @@ func run() (result error) {
 	defer core.Close()
 	stopPerformance := applog.StartPerformance()
 	defer stopPerformance()
-	// Engine.Close also closes the store. Persist the final error while its
-	// registered root can still be resolved, then allow engine shutdown to run.
+	// Persist the final error while the runtime log is open.
 	defer func() {
 		if result != nil {
 			log.Print(result)
@@ -501,35 +500,16 @@ func printVersion() {
 // process.
 func shortBootID() string { return strings.ToLower(rand.Text()[:12]) }
 
-// verifyEntry runs the read-only probe. It never opens the store, so it cannot
-// create, migrate or lock anything, and it fingerprints the entry before and
-// after to prove that fact.
 func verifyEntry(directory string) error {
-	configDirectory, err := storage.ConfigDirectoryFor(storage.Options{Directory: directory})
-	if err != nil {
-		return err
-	}
-	before, files, fingerprintErr := storage.DirectoryFingerprint(configDirectory)
-	if fingerprintErr != nil && !errors.Is(fingerprintErr, os.ErrNotExist) {
-		return fingerprintErr
-	}
 	probe, err := storage.ProbeReadOnly(storage.Options{Directory: directory})
 	if err != nil {
 		return err
-	}
-	after, _, err := storage.DirectoryFingerprint(configDirectory)
-	if err != nil && probe.ConfigExists {
-		return err
-	}
-	if probe.ConfigExists && before != after {
-		probe.Problems = append(probe.Problems, "校验过程改动了配置目录（前后指纹不一致）")
 	}
 	encoded, err := json.MarshalIndent(probe, "", "  ")
 	if err != nil {
 		return err
 	}
 	fmt.Printf("%s\n", encoded)
-	fmt.Printf("files=%d\n", files)
 	if !probe.Healthy() {
 		return codedError{code: exitUnhealthy, err: errors.New("verification failed: " + probe.ProblemText())}
 	}
@@ -574,8 +554,8 @@ func probeServer(listen string, tlsEnabled bool) error {
 	if err := json.Unmarshal(body, &handshake); err != nil {
 		return codedError{code: exitUnhealthy, err: fmt.Errorf("probe %s: %w", url, err)}
 	}
-	if handshake.HostID == "" || handshake.Protocol.Current <= 0 {
-		return codedError{code: exitUnhealthy, err: fmt.Errorf("probe %s: not a GCode handshake: %s", url, body)}
+	if handshake.HostID == "" || handshake.Protocol.Current != remote.ProtocolVersion {
+		return codedError{code: exitUnhealthy, err: fmt.Errorf("probe %s: expected a GCode host using protocol %d", url, remote.ProtocolVersion)}
 	}
 	fmt.Printf("ok hostId=%s protocol=%d\n", handshake.HostID, handshake.Protocol.Current)
 	return nil

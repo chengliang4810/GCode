@@ -1,26 +1,14 @@
-// Package storage's read-only probe answers "can this configuration entry serve?"
-// without creating, migrating or locking anything. Keeping it separate from Open
-// is deliberate: Open intentionally initialises missing files, and a verification
-// command must never do that.
 package storage
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strings"
 )
-
-// ProbePrefixBudget bounds how much of a configuration file the fingerprint reads.
-// A hostile or oversized file must not turn a health check into a disk scan.
-const ProbePrefixBudget = 64 << 20
 
 // Probe describes one configuration entry and its active data root as found on disk.
 // Every field is a fact read without writing.
@@ -33,8 +21,6 @@ type Probe struct {
 	ActiveRootAvailable bool     `json:"activeRootAvailable"`
 	RootCount           int      `json:"rootCount"`
 	PendingRootID       string   `json:"pendingRootId,omitempty"`
-	TokenPresent        bool     `json:"tokenPresent"`
-	TokenRestricted     bool     `json:"tokenRestricted"`
 	InUse               bool     `json:"inUse"`
 	Problems            []string `json:"problems,omitempty"`
 }
@@ -54,86 +40,87 @@ func ConfigDirectoryFor(options Options) (string, error) {
 // ProbeReadOnly inspects the configuration entry described by Options. A missing
 // configuration directory is reported as a problem rather than created.
 func ProbeReadOnly(options Options) (Probe, error) {
-	ProbeResult := Probe{}
+	result := Probe{}
 	anchor, err := ConfigDirectoryFor(options)
 	if err != nil {
 		return Probe{}, err
 	}
-	ProbeResult.ConfigDirectory = anchor
+	result.ConfigDirectory = anchor
 	if err := noSymlinkParents(anchor); err != nil {
-		ProbeResult.Problems = append(ProbeResult.Problems, err.Error())
-		return ProbeResult, nil
+		result.Problems = append(result.Problems, err.Error())
+		return result, nil
 	}
 	info, err := os.Lstat(anchor)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		ProbeResult.Problems = append(ProbeResult.Problems, "配置目录不存在（宿主从未在此启动）")
-		return ProbeResult, nil
+		result.Problems = append(result.Problems, "配置目录不存在（宿主从未在此启动）")
+		return result, nil
 	case err != nil:
-		ProbeResult.Problems = append(ProbeResult.Problems, "无法读取配置目录: "+err.Error())
-		return ProbeResult, nil
+		result.Problems = append(result.Problems, "无法读取配置目录: "+err.Error())
+		return result, nil
 	case !info.IsDir():
-		ProbeResult.Problems = append(ProbeResult.Problems, "配置入口不是目录")
-		return ProbeResult, nil
+		result.Problems = append(result.Problems, "配置入口不是目录")
+		return result, nil
 	}
-	ProbeResult.ConfigExists = true
+	result.ConfigExists = true
 	if inUse, locked, lockErr := configLockHeld(anchor); lockErr != nil {
-		ProbeResult.Problems = append(ProbeResult.Problems, "无法试探配置锁: "+lockErr.Error())
+		result.Problems = append(result.Problems, "无法试探配置锁: "+lockErr.Error())
 	} else {
-		ProbeResult.InUse = inUse
+		result.InUse = inUse
 		if !locked {
-			ProbeResult.Problems = append(ProbeResult.Problems, "配置目录缺少锁文件（不是由本程序初始化的目录）")
+			result.Problems = append(result.Problems, "配置目录缺少锁文件（不是由本程序初始化的目录）")
 		}
 	}
 	data, err := readRegular(filepath.Join(anchor, locationFile))
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		ProbeResult.Problems = append(ProbeResult.Problems, "缺少 location.json（不是由本程序初始化的目录）")
-		return ProbeResult, nil
+		result.Problems = append(result.Problems, "缺少 location.json（不是由本程序初始化的目录）")
+		return result, nil
 	case err != nil:
-		ProbeResult.Problems = append(ProbeResult.Problems, "无法读取 location.json: "+err.Error())
-		return ProbeResult, nil
+		result.Problems = append(result.Problems, "无法读取 location.json: "+err.Error())
+		return result, nil
 	}
 	var version struct {
 		Version int `json:"version"`
 	}
 	if err := json.Unmarshal(data, &version); err != nil {
-		ProbeResult.Problems = append(ProbeResult.Problems, "location.json 不是合法 JSON: "+err.Error())
-		return ProbeResult, nil
+		result.Problems = append(result.Problems, "location.json 不是合法 JSON: "+err.Error())
+		return result, nil
 	}
-	ProbeResult.LocationVersion = version.Version
+	result.LocationVersion = version.Version
 	if version.Version != locationVersion {
-		ProbeResult.Problems = append(ProbeResult.Problems, fmt.Sprintf("location.json 版本 %d 不受支持（当前 %d）", version.Version, locationVersion))
-		return ProbeResult, nil
+		result.Problems = append(result.Problems, fmt.Sprintf("location.json 版本 %d 不受支持（当前 %d）", version.Version, locationVersion))
+		return result, nil
 	}
 	var located location
 	if err := decodeJSON(data, &located); err != nil {
-		ProbeResult.Problems = append(ProbeResult.Problems, "无法解析 location.json: "+err.Error())
-		return ProbeResult, nil
+		result.Problems = append(result.Problems, "无法解析 location.json: "+err.Error())
+		return result, nil
 	}
 	if err := validateLocation(located, anchor); err != nil {
-		ProbeResult.Problems = append(ProbeResult.Problems, err.Error())
-		return ProbeResult, nil
+		result.Problems = append(result.Problems, err.Error())
+		return result, nil
 	}
-	ProbeResult.RootCount = len(located.Roots)
-	ProbeResult.ActiveRootID = located.ActiveRootID
-	ProbeResult.PendingRootID = located.PendingRootID
+	result.RootCount = len(located.Roots)
+	result.ActiveRootID = located.ActiveRootID
+	result.PendingRootID = located.PendingRootID
 	for _, root := range located.Roots {
 		if root.ID != located.ActiveRootID {
 			continue
 		}
-		ProbeResult.ActiveRootDirectory = root.Directory
+		result.ActiveRootDirectory = root.Directory
 		if err := verifyRoot(root); err != nil {
-			ProbeResult.Problems = append(ProbeResult.Problems, err.Error())
+			result.Problems = append(result.Problems, err.Error())
 		} else {
-			ProbeResult.ActiveRootAvailable = true
+			result.ActiveRootAvailable = true
 		}
 	}
-	ProbeResult.TokenPresent, ProbeResult.TokenRestricted = tokenFacts(anchor)
-	if ProbeResult.TokenPresent && !ProbeResult.TokenRestricted && runtime.GOOS != "windows" {
-		ProbeResult.Problems = append(ProbeResult.Problems, "server.json 权限不是 0600")
+	for _, name := range CredentialFiles() {
+		if issue := credentialIssue(anchor, name); issue != nil {
+			result.Problems = append(result.Problems, fmt.Sprintf("%s: %s", name, issue))
+		}
 	}
-	return ProbeResult, nil
+	return result, nil
 }
 
 // configLockHeld tries to take the configuration lock without creating the file.
@@ -159,67 +146,37 @@ func configLockHeld(anchor string) (held, exists bool, err error) {
 	return false, true, nil
 }
 
-// tokenFacts reports whether a token file exists and whether it is restricted.
-// The token value itself is never read here.
-func tokenFacts(anchor string) (present, restricted bool) {
-	path := filepath.Join(anchor, "server.json")
+func CredentialFiles() []string {
+	return []string{
+		"credentials.json", "mcp-credentials.json", "connection.json",
+		"host-signing-key.json", "devices.json", "tls/tls-key.pem",
+		"pairing-code", "remote-access.json", "local-sharing.json",
+	}
+}
+
+func credentialIssue(anchor, name string) error {
+	path := filepath.Join(anchor, name)
+	if parent := filepath.Dir(path); parent != anchor {
+		if err := noSymlinkParents(parent); err != nil {
+			return err
+		}
+	}
 	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return false, false
-	}
-	if runtime.GOOS == "windows" {
-		return true, true
-	}
-	return true, info.Mode().Perm()&0o077 == 0
-}
-
-// DirectoryFingerprint hashes every regular file below directory in path order.
-// It is used to prove that a read-only command did not mutate the entry.
-func DirectoryFingerprint(directory string) (fingerprint string, files int, err error) {
-	entries := []string{}
-	err = filepath.WalkDir(directory, func(path string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		// 锁文件只有独占标记、没有内容，而且在另一进程持锁时无法读取；
-		// 指纹跳过它们，既不改语义，也避免把"被别人锁着"当成校验失败。
-		if entry.IsDir() || !entry.Type().IsRegular() || strings.HasSuffix(entry.Name(), ".lock") {
-			return nil
-		}
-		entries = append(entries, path)
+	if errors.Is(err, os.ErrNotExist) {
 		return nil
-	})
+	}
 	if err != nil {
-		return "", 0, err
+		return err
 	}
-	sort.Strings(entries)
-	combined := sha256.New()
-	digest := sha256.New()
-	buf := make([]byte, 32<<10)
-	for _, path := range entries {
-		relative, err := filepath.Rel(directory, path)
-		if err != nil {
-			return "", 0, err
-		}
-		content, err := os.Open(path)
-		if err != nil {
-			return "", 0, err
-		}
-		digest.Reset()
-		limited := io.LimitReader(content, ProbePrefixBudget)
-		_, err = io.CopyBuffer(digest, limited, buf)
-		if err = errors.Join(err, content.Close()); err != nil {
-			return "", 0, err
-		}
-		fmt.Fprintf(combined, "%s\x00%x\n", filepath.ToSlash(relative), digest.Sum(buf[:0]))
+	if !info.Mode().IsRegular() {
+		return errors.New("凭据必须是普通文件")
 	}
-	return hex.EncodeToString(combined.Sum(nil)), len(entries), nil
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0 {
+		return errors.New("凭据只允许文件所有者访问")
+	}
+	return nil
 }
 
-// ProbeProblems joins the probe's problems for one-line diagnostics.
 func (p Probe) ProblemText() string {
-	if len(p.Problems) == 0 {
-		return ""
-	}
 	return strings.Join(p.Problems, "；")
 }

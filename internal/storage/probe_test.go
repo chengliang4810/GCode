@@ -1,31 +1,14 @@
 package storage
 
 import (
-	"fmt"
+	"gcode/internal/testenv"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
-func BenchmarkDirectoryFingerprint(b *testing.B) {
-	directory := b.TempDir()
-	data := make([]byte, 4096)
-	const count = 128
-	for i := range count {
-		if err := os.WriteFile(filepath.Join(directory, fmt.Sprintf("%d.json", i)), data, 0600); err != nil {
-			b.Fatal(err)
-		}
-	}
-	b.ReportAllocs()
-	for b.Loop() {
-		if _, n, err := DirectoryFingerprint(directory); err != nil || n != count {
-			b.Fatalf("fingerprinted %d files: %v", n, err)
-		}
-	}
-}
-
-// 探针只读：它在从未初始化、已初始化、被占用三种目录上都不能创建或改写文件。
 func TestProbeReadOnlyNeverMutatesTheEntry(t *testing.T) {
 	t.Run("missing directory", func(t *testing.T) {
 		home := t.TempDir()
@@ -51,22 +34,10 @@ func TestProbeReadOnlyNeverMutatesTheEntry(t *testing.T) {
 		if err := store.Close(); err != nil {
 			t.Fatal(err)
 		}
-		token := filepath.Join(directory, "server.json")
-		if err := WriteJSONBytes(token, []byte(`{"token":"fixture-token-value-0123456789"}`)); err != nil {
+		if err := WriteJSON(filepath.Join(directory, "credentials.json"), map[string]any{}); err != nil {
 			t.Fatal(err)
 		}
-		if runtime.GOOS != "windows" {
-			if err := os.Chmod(token, 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
-		before, files, err := DirectoryFingerprint(directory)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if files == 0 {
-			t.Fatal("fixture has no files to fingerprint")
-		}
+		before := testenv.DirectoryFingerprint(t, directory)
 		probe, err := ProbeReadOnly(Options{Directory: directory})
 		if err != nil {
 			t.Fatal(err)
@@ -74,16 +45,13 @@ func TestProbeReadOnlyNeverMutatesTheEntry(t *testing.T) {
 		if !probe.Healthy() {
 			t.Fatalf("a healthy entry reported problems: %s", probe.ProblemText())
 		}
-		if probe.ActiveRootDirectory != dataRoot || !probe.ActiveRootAvailable || !probe.TokenPresent {
+		if probe.ActiveRootDirectory != dataRoot || !probe.ActiveRootAvailable {
 			t.Fatalf("probe lost facts about the entry: %+v", probe)
 		}
 		if probe.InUse {
 			t.Fatal("a closed store must not look in use")
 		}
-		after, _, err := DirectoryFingerprint(directory)
-		if err != nil {
-			t.Fatal(err)
-		}
+		after := testenv.DirectoryFingerprint(t, directory)
 		if before != after {
 			t.Fatal("verification mutated the configuration entry")
 		}
@@ -109,7 +77,6 @@ func TestProbeReadOnlyNeverMutatesTheEntry(t *testing.T) {
 	})
 }
 
-// 目录里的普通文件都参与指纹；权限印记变化会改变结论。
 func TestProbeReportsUnsupportedLocationVersion(t *testing.T) {
 	directory := t.TempDir()
 	store, err := Open(Options{Directory: directory})
@@ -128,5 +95,38 @@ func TestProbeReportsUnsupportedLocationVersion(t *testing.T) {
 	}
 	if probe.Healthy() || probe.LocationVersion != 99 {
 		t.Fatalf("an unsupported version must be reported: %+v", probe)
+	}
+}
+
+func TestProbeReportsCurrentCredentialFiles(t *testing.T) {
+	directory := t.TempDir()
+	store, err := Open(Options{Directory: directory})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(directory, "host-signing-key.json"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" {
+		key := filepath.Join(directory, "credentials.json")
+		if err := WriteJSON(key, map[string]any{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(key, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	probe, err := ProbeReadOnly(Options{Directory: directory})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if probe.Healthy() || !strings.Contains(probe.ProblemText(), "host-signing-key.json") {
+		t.Errorf("invalid host key went unnoticed: %+v", probe)
+	}
+	if runtime.GOOS != "windows" && !strings.Contains(probe.ProblemText(), "credentials.json") {
+		t.Errorf("readable credentials went unnoticed: %+v", probe)
 	}
 }

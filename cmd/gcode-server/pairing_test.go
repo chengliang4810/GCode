@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"flag"
 	"log"
 	"os"
@@ -152,7 +153,7 @@ func TestPairCommandReportsBusyEntryAndPointsAtRuntimePairing(t *testing.T) {
 	}
 	// 宿主占着入口不是缺陷：用 EX_TEMPFAIL 让脚本区分“等一下”与“要修配置”。
 	var coded codedError
-	if !asCodedError(err, &coded) || coded.code != exitBusy {
+	if !errors.As(err, &coded) || coded.code != exitBusy {
 		t.Fatalf("--pair on a busy entry = %v, want exit code %d", err, exitBusy)
 	}
 	if !strings.Contains(err.Error(), "POST /v1/pair/code") {

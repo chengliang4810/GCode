@@ -9,24 +9,15 @@ import (
 	"strings"
 )
 
-var credentialFiles = []string{
+var credentialFiles = append(storage.CredentialFiles(),
 	storage.IndexFile,
 	storage.StatisticsFile,
-	"connection.json",
 	"server.json",
 	"settings.json",
 	"models.json",
-	"credentials.json",
 	"mcp.json",
-	"mcp-credentials.json",
-	"host-signing-key.json",
-	"devices.json",
-	"tls/tls-key.pem",
-	"pairing-code",
-	"remote-access.json",
-	"local-sharing.json",
 	resources.File,
-}
+)
 
 func (e *Files) isCredentialFile(path string) bool {
 	if projectCredential(path) {
