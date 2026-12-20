@@ -178,18 +178,20 @@ func (a *App) sessionAgentRow(child contracts.Session) {
 }
 
 func (a *App) sessionAgentDirectoryView(sessionID string) {
-	var running, ended []contracts.Session
-	for _, child := range a.sessionAgents(sessionID) {
-		if sessionAgentActive(child) {
-			running = append(running, child)
-		} else {
-			ended = append(ended, child)
-		}
-	}
 	ui.ScrollView().Key("session-agent-directory:"+sessionID).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16), style.Gap(8)).Children(func() {
 		ui.Text(tr("Agents")).Style(style.FontSize(design.TextSize(design.TextLarge)), style.FontWeight(600))
-		a.sessionAgentDirectoryGroup("Running", running)
-		a.sessionAgentDirectoryGroup("Ended", ended)
+		ui.DynamicOn(a.paneSessionUpdates().Get, func(uint64) {
+			var running, ended []contracts.Session
+			for _, child := range a.sessionAgents(sessionID) {
+				if sessionAgentActive(child) {
+					running = append(running, child)
+				} else {
+					ended = append(ended, child)
+				}
+			}
+			a.sessionAgentDirectoryGroup("Running", running)
+			a.sessionAgentDirectoryGroup("Ended", ended)
+		})
 	})
 }
 

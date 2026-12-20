@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"slices"
 	"time"
 
 	"gcode/internal/contracts"
@@ -69,8 +70,8 @@ func (a *App) sessionActivityDuration(start, finish time.Time) func() string {
 	})
 }
 
-func (a *App) backgroundTasks(sessionID string) (running, ended []contracts.BackgroundTask) {
-	for _, task := range a.state.BackgroundTasks {
+func backgroundTasks(tasks []contracts.BackgroundTask, sessionID string) (running, ended []contracts.BackgroundTask) {
+	for _, task := range tasks {
 		if task.SessionID != sessionID {
 			continue
 		}
@@ -84,7 +85,7 @@ func (a *App) backgroundTasks(sessionID string) (running, ended []contracts.Back
 }
 
 func (a *App) sessionBackgroundTasks(sessionID string) {
-	running, ended := a.backgroundTasks(sessionID)
+	running, ended := backgroundTasks(a.state.BackgroundTasks, sessionID)
 	if len(running)+len(ended) == 0 {
 		return
 	}
@@ -137,15 +138,21 @@ func backgroundTaskStatus(status string) string {
 }
 
 func (a *App) backgroundTaskDirectoryView(sessionID string) {
-	running, ended := a.backgroundTasks(sessionID)
+	tasks := ui.NewMemoFunc(func() []contracts.BackgroundTask {
+		a.sessionInfoChanged.Get()
+		return a.state.BackgroundTasks
+	}, slices.Equal[[]contracts.BackgroundTask])
 	ui.ScrollView().Key("background-task-directory:"+sessionID).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(8)).Children(func() {
 		ui.Text(tr("Background tasks")).Style(s.FontSize(design.TextSize(design.TextLarge)), s.FontWeight(600))
-		a.backgroundTaskDirectoryGroup("Running", running)
-		a.backgroundTaskDirectoryGroup("Ended", ended)
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if len(running)+len(ended) == 0 {
-			ui.Text(tr("No background tasks"))
-		}
+		ui.Dynamic(func() {
+			running, ended := backgroundTasks(tasks.Get(), sessionID)
+			a.backgroundTaskDirectoryGroup("Running", running)
+			a.backgroundTaskDirectoryGroup("Ended", ended)
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if len(running)+len(ended) == 0 {
+				ui.Text(tr("No background tasks"))
+			}
+		})
 	})
 }
 
@@ -163,12 +170,20 @@ func (a *App) backgroundTaskDirectoryGroup(title string, tasks []contracts.Backg
 }
 
 func (a *App) backgroundTaskDetailView(taskID string) {
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	for _, task := range a.state.BackgroundTasks {
-		if task.ID != taskID {
-			continue
-		}
-		ui.ScrollView().Key("background-task-detail:"+taskID).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(8)).Children(func() {
+	ui.ScrollView().Key("background-task-detail:"+taskID).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(8)).Children(func() {
+		ui.DynamicOn(func() contracts.BackgroundTask {
+			a.sessionInfoChanged.Get()
+			for _, t := range a.state.BackgroundTasks {
+				if t.ID == taskID {
+					return t
+				}
+			}
+			return contracts.BackgroundTask{}
+		}, func(task contracts.BackgroundTask) {
+			if task.ID == "" {
+				ui.Text(tr("Background task is no longer available"))
+				return
+			}
 			ui.Text(task.Title).Style(s.FontSize(design.TextSize(design.TextLarge)), s.FontWeight(600))
 			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(task.ID).Style(s.TextColor(a.palette.Muted))
@@ -189,7 +204,5 @@ func (a *App) backgroundTaskDetailView(taskID string) {
 				ui.Text(tr("Error") + ": " + task.Error)
 			}
 		})
-		return
-	}
-	ui.Text(tr("Background task is no longer available"))
+	})
 }

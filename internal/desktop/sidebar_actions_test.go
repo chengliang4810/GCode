@@ -167,3 +167,63 @@ func TestSessionDeleteDialogDimsSessionInfo(t *testing.T) {
 		}
 	}
 }
+
+func TestBackgroundTaskPanelFollowsExitAndRemoval(t *testing.T) {
+	a := testApp(t)
+	id := a.state.Sessions[0].ID
+	a.selectSession(id)
+	task := contracts.BackgroundTask{ID: "watch", SessionID: id, Status: "running", Title: "Build project", Command: "go build ./...", StartedAt: time.Now()}
+	apply := func(tasks ...contracts.BackgroundTask) {
+		s := a.state
+		s.Revision++
+		s.BackgroundTasks = tasks
+		a.apply(s)
+	}
+	apply(task)
+	a.workspace.OpenBackgroundTask(task.ID, task.Title)
+	tt := ui.NewTester(a.workspace.View, 720, 640)
+	tt.SetLocale("en")
+	tt.Frame()
+	if !tt.HasText(task.Command) || !tt.HasText("Stop task") {
+		t.Fatalf("missing running task: %v", tt.Texts())
+	}
+	task.Status, task.ExitCode, task.Error, task.FinishedAt = "failed", 2, "build failed", time.Now()
+	apply(task)
+	tt.Frame()
+	if tt.HasText("Stop task") || !tt.HasText("Exit code: 2") || !tt.HasText("Error: build failed") {
+		t.Fatalf("stale task after exit: %v", tt.Texts())
+	}
+	apply()
+	tt.Frame()
+	if tt.HasText(task.Command) || !tt.HasText("Background task is no longer available") {
+		t.Fatalf("stale task after removal: %v", tt.Texts())
+	}
+}
+
+func TestTaskAndAgentDirectoriesFollowAcceptedState(t *testing.T) {
+	a := testApp(t)
+	id := a.state.Sessions[0].ID
+	a.selectSession(id)
+	apply := func(s contracts.Snapshot) { s.Revision++; a.apply(s) }
+	a.workspace.OpenBackgroundTasks(id)
+	tt := ui.NewTester(a.workspace.View, 720, 640)
+	tt.SetLocale("en")
+	tt.Frame()
+	s := a.state
+	s.BackgroundTasks = []contracts.BackgroundTask{{ID: "active", SessionID: id, Title: "Dependency check", Status: "running"}}
+	apply(s)
+	tt.Frame()
+	if !tt.HasText("Dependency check") || tt.HasText("No background tasks") {
+		t.Errorf("task list did not update: %v", tt.Texts())
+	}
+	a.workspace.OpenSessionAgents(id)
+	tt.Frame()
+	child := contracts.Session{ID: "child", Title: "Read package", SubagentType: "explore", ParentSessionID: id, Status: contracts.Working}
+	s = a.state
+	s.Sessions = append([]contracts.Session{child}, s.Sessions...)
+	apply(s)
+	tt.Frame()
+	if !tt.HasText("Read package") {
+		t.Errorf("agent list did not update: %v", tt.Texts())
+	}
+}
