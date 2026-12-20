@@ -1,4 +1,12 @@
 {
+  "HTTPS direct addresses only support a #sha256= certificate fingerprint.": "HTTPS 直连地址只支持 #sha256= 格式的证书指纹。",
+  "The host fingerprint after @sha256= must contain 64 hexadecimal characters.": "@sha256= 后的宿主指纹应为 64 位十六进制字符。",
+  "Remote host must be an HTTP(S) URL.": "请填写 HTTP 或 HTTPS 宿主地址。",
+  "Remote host must use HTTPS unless it points at the local loopback interface.": "访问本机回环地址以外的宿主需要使用 HTTPS。",
+  "The relay rejected this device's credential. Pair the device again.": "中继拒绝了本设备的凭据，请重新配对。",
+  "The host is offline. Wait for it to reconnect to the relay.": "宿主已离线，请等待宿主重新连接中继。",
+  "The relay could not find this host. Check the host ID.": "中继找不到宿主，请检查宿主标识。",
+  "Another pairing is in progress or the limit was reached. Try again in a minute.": "已有设备正在配对或请求过于频繁，请在一分钟后重试。",
   "The pairing code is invalid or expired. Get a new code from the host.": "配对码无效或已过期，请在宿主上重新生成。",
   "The host rejected this device's credential. Pair the device again.": "设备凭据已失效，请重新配对。",
   "This device does not have permission for this action.": "当前设备无权执行此操作。",

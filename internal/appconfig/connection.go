@@ -12,7 +12,6 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/relaydial"
-	"gcode/internal/remote"
 	"gcode/internal/storage"
 )
 
@@ -160,7 +159,6 @@ func (m *Connections) PairDevice(ctx context.Context, input contracts.PairDevice
 	if err != nil {
 		return contracts.ConnectionInfo{}, err
 	}
-	dial := relaydial.Direct(target)
 	if target.Relay {
 		target.RelayPassword = input.RelayPassword
 		if target.RelayPassword == "" {
@@ -168,9 +166,8 @@ func (m *Connections) PairDevice(ctx context.Context, input contracts.PairDevice
 			target.RelayPassword = m.config.RelayPasswords[target.RelayURL]
 			m.mu.Unlock()
 		}
-		dial = relaydial.PairTunnel(target)
 	}
-	client, err := remote.NewPairingClientVia(target.Origin, dial)
+	client, err := relaydial.NewPairingClient(target)
 	if err != nil {
 		return contracts.ConnectionInfo{}, err
 	}
@@ -180,7 +177,7 @@ func (m *Connections) PairDevice(ctx context.Context, input contracts.PairDevice
 	}
 	token := client.DeviceToken()
 	binding := Connection{URL: target.Raw, Token: token, RelayPassword: target.RelayPassword, Enabled: true, ID: target.HostID, Fingerprint: target.HostSPKI}
-	if paired, err := clientForTarget(target, token); err == nil {
+	if paired, err := relaydial.NewClient(target, token); err == nil {
 		exchange, cancel := context.WithTimeout(ctx, 2*time.Second)
 		identity, err := paired.Identity(exchange)
 		cancel()
@@ -201,14 +198,6 @@ func (m *Connections) PairDevice(ctx context.Context, input contracts.PairDevice
 	return m.ConnectionInfo(ctx)
 }
 
-func clientForTarget(target contracts.Target, token string) (*remote.Client, error) {
-	dial := relaydial.Direct(target)
-	if target.Relay {
-		dial = relaydial.Tunnel(target, token)
-	}
-	return remote.NewClientVia(target.Origin, token, dial)
-}
-
 // updateRelayPassword validates the replacement before changing the credential
 // shared by this relay's saved bindings.
 func (m *Connections) updateRelayPassword(ctx context.Context, address, password string) (contracts.ConnectionInfo, error) {
@@ -221,7 +210,7 @@ func (m *Connections) updateRelayPassword(ctx context.Context, address, password
 		return contracts.ConnectionInfo{}, errors.New("a saved binding to this relay device is required")
 	}
 	target.RelayPassword = password
-	client, err := clientForTarget(target, binding.Token)
+	client, err := relaydial.NewClient(target, binding.Token)
 	if err != nil {
 		return contracts.ConnectionInfo{}, err
 	}

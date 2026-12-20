@@ -12,7 +12,6 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/relaydial"
-	"gcode/internal/remote"
 )
 
 // 真实宿主 + 真实桌面 UI + 真实供应商。需要：
@@ -76,7 +75,7 @@ func TestDesktopRemotePairingAndConversation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	host, err := remote.NewClientVia(target.Origin, connectionToken, relaydial.Direct(target))
+	host, err := relaydial.NewClient(target, connectionToken)
 	if err != nil {
 		t.Fatal(err)
 	}

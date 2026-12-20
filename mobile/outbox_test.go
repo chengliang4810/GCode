@@ -12,7 +12,7 @@ import (
 // 断线只说明事件流还没回来。屏幕上保留最后的状态，输入框仍可写，发送排进队列；
 // 重连成功后队列自己出去，不需要用户再按一次发送。
 func TestSendDuringAGapIsHeldAndLeavesWhenTheLinkIsBack(t *testing.T) {
-	_, phone := phoneOnRelay(t)
+	phone := phoneOnRelay(t)
 	a := newApp()
 	a.link = phone
 	a.screen = screenTranscript
@@ -51,7 +51,7 @@ func TestSendDuringAGapIsHeldAndLeavesWhenTheLinkIsBack(t *testing.T) {
 }
 
 func TestOutboxFlushesInOrderOnceTheLinkIsLive(t *testing.T) {
-	_, phone := phoneOnRelay(t)
+	phone := phoneOnRelay(t)
 	a := newApp()
 	a.link = phone
 	a.screen = screenTranscript
@@ -119,7 +119,7 @@ func TestOutgoingAttachmentsStayOnOriginalDevice(t *testing.T) {
 // 没有订阅可重试的时候才算“未连接”：仍然持有客户端的中断只说“正在连接”。
 func TestLostLinkWithAClientReadsAsConnecting(t *testing.T) {
 	a := newApp()
-	_, phone := phoneOnRelay(t)
+	phone := phoneOnRelay(t)
 	a.link = phone
 	a.link.mu.Lock()
 	a.link.phase = phaseLost

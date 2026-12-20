@@ -1,7 +1,6 @@
 package contracts
 
 import (
-	"errors"
 	"net"
 	"net/netip"
 	"net/url"
@@ -17,10 +16,10 @@ func ValidateRemoteURL(raw string) (string, error) {
 	parsed, err := url.Parse(address)
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") ||
 		parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return "", errors.New("remote host must be an HTTP(S) URL")
+		return "", TargetError("Remote host must be an HTTP(S) URL.")
 	}
 	if parsed.Scheme == "http" && !loopbackHost(parsed.Host) {
-		return "", errors.New("remote host must use HTTPS unless it points at the local loopback interface")
+		return "", TargetError("Remote host must use HTTPS unless it points at the local loopback interface.")
 	}
 	return address, nil
 }

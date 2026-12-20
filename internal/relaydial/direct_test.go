@@ -28,7 +28,7 @@ func TestDirectDialPinsTheSelfSignedHost(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		transport := &http.Transport{DialTLSContext: Direct(target)}
+		transport := &http.Transport{DialTLSContext: direct(target)}
 		client := &http.Client{Transport: transport}
 		response, err := client.Get(target.Origin)
 		if response != nil {

@@ -3,12 +3,12 @@ package main
 import (
 	"context"
 	"fmt"
+	"gcode/internal/contracts"
+	"gcode/internal/relaydial"
 	"sort"
 	"strings"
 	"sync"
 	"time"
-
-	"gcode/internal/remote"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -119,12 +119,12 @@ func loadHomeDevice(host credentials, passwords map[string]string) (result homeD
 	defer func() { result.checked = time.Now() }()
 	ctx, cancel := context.WithTimeout(context.Background(), presenceTimeout)
 	defer cancel()
-	target, err := parseTarget(host.Host)
+	target, err := contracts.ParseTarget(host.Host)
 	if err != nil {
 		return result
 	}
-	target.relayPassword = passwords[target.relayURL]
-	client, err := remote.NewClientVia(target.address, host.Token, dialerFor(target, host.Token))
+	target.RelayPassword = passwords[target.RelayURL]
+	client, err := relaydial.NewClient(target, host.Token)
 	if err != nil {
 		return result
 	}

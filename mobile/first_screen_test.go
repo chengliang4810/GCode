@@ -3,6 +3,8 @@ package main
 import (
 	"errors"
 	"fmt"
+	"gcode/internal/relaydial"
+	"gcode/internal/testenv/relaytest"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -14,8 +16,8 @@ import (
 )
 
 func TestLargeConversationListThroughRelayDoesNotFetchFullSnapshot(t *testing.T) {
-	fixture := newRelayFixture(t)
-	certificate, _ := selfSigned(t, "127.0.0.1")
+	fixture := relaytest.New(t)
+	certificate, _ := relaytest.Certificate(t, "127.0.0.1")
 
 	core := openMobileHost(t)
 	const count = 112
@@ -27,25 +29,25 @@ func TestLargeConversationListThroughRelayDoesNotFetchFullSnapshot(t *testing.T)
 			t.Fatal(err)
 		}
 	}
-	handler, err := (remote.Server{Core: core, Devices: fixture.devices}).Handler()
+	handler, err := (remote.Server{Core: core, Devices: fixture.Devices}).Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
 	var fullReads atomic.Int32
-	serveHost(t, fixture, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	fixture.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/snapshot" && !r.URL.Query().Has("shell") {
 			fullReads.Add(1)
 			http.Error(w, "unexpected full read", http.StatusRequestEntityTooLarge)
 			return
 		}
 		handler.ServeHTTP(w, r)
-	}), certificate)
+	}), certificate, nil)
 
-	target, err := parseTarget(fixture.address(t, certificate))
+	target, err := contracts.ParseTarget(fixture.Address(t, certificate))
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, err := remote.NewClientVia(target.address, fixture.clientToken, dialerFor(target, fixture.clientToken))
+	client, err := relaydial.NewClient(target, fixture.Token)
 	if err != nil {
 		t.Fatal(err)
 	}

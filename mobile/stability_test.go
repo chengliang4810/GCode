@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"gcode/internal/testenv/relaytest"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -19,9 +20,9 @@ import (
 // phoneOnRelay is a phone already connected to a host behind a relay, built the
 // same way the opening test builds it: a real relay, a real host end, a real
 // device token. Stability tests start from here instead of from a live host.
-func phoneOnRelay(t *testing.T) (*relayFixture, *link) {
+func phoneOnRelay(t *testing.T) *link {
 	t.Helper()
-	fixture, address := preparePhoneRelay(t, nil)
+	address := preparePhoneRelay(t, nil)
 	phone := newLink()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
@@ -30,20 +31,20 @@ func phoneOnRelay(t *testing.T) (*relayFixture, *link) {
 		t.Fatalf("connect through the relay: %v", err)
 	}
 	t.Cleanup(phone.stop)
-	return fixture, phone
+	return phone
 }
 
-func preparePhoneRelay(t *testing.T, wrap func(http.Handler) http.Handler) (*relayFixture, string) {
+func preparePhoneRelay(t *testing.T, wrap func(http.Handler) http.Handler) string {
 	t.Helper()
-	fixture := newRelayFixture(t)
-	certificate, _ := selfSigned(t, "127.0.0.1")
+	fixture := relaytest.New(t)
+	certificate, _ := relaytest.Certificate(t, "127.0.0.1")
 
 	core := openMobileHost(t)
 	prepareMobileHost(t, core, "Relay first", "Relay second")
 	handler, err := remote.Server{
 		Core:    core,
-		Devices: fixture.devices,
-		Meta:    remote.HostMeta{ID: fixture.hostID, Name: "Mobile test host"},
+		Devices: fixture.Devices,
+		Meta:    remote.HostMeta{ID: fixture.Identity.ID, Name: "Mobile test host"},
 		BootID:  "test-boot",
 	}.Handler()
 	if err != nil {
@@ -52,25 +53,25 @@ func preparePhoneRelay(t *testing.T, wrap func(http.Handler) http.Handler) (*rel
 	if wrap != nil {
 		handler = wrap(handler)
 	}
-	serveHost(t, fixture, handler, certificate)
+	fixture.Serve(t, handler, certificate, nil)
 
 	directory := t.TempDir()
 	previousPath := appPath
 	appPath = func(mygo.PathName) (string, error) { return directory, nil }
 	t.Cleanup(func() { appPath = previousPath })
 
-	address := fixture.address(t, certificate)
-	if err := saveCredentials(credentials{Host: address, Token: fixture.clientToken, Name: "phone"}); err != nil {
+	address := fixture.Address(t, certificate)
+	if err := saveCredentials(credentials{Host: address, Token: fixture.Token, Name: "phone"}); err != nil {
 		t.Fatal(err)
 	}
-	return fixture, address
+	return address
 }
 
 func TestPhoneWaitsForTheFirstSnapshotThroughRelay(t *testing.T) {
 	var attempts atomic.Int32
 	retrying := make(chan struct{})
 	release := make(chan struct{})
-	_, address := preparePhoneRelay(t, func(next http.Handler) http.Handler {
+	address := preparePhoneRelay(t, func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/v1/events" {
 				switch attempts.Add(1) {
@@ -138,7 +139,7 @@ func eventually(t *testing.T, timeout time.Duration, what string, ok func() bool
 // 反复在两台会话之间来回切订阅，转到的会话要拿到正文，离开的会话的正文
 // 不能因此被清空：手机在列表与对话页之间来回点是日常操作，不是边界情况。
 func TestSwitchingBetweenConversationsRepeatedlyKeepsBothTranscripts(t *testing.T) {
-	_, phone := phoneOnRelay(t)
+	phone := phoneOnRelay(t)
 	rows := phone.sessions()
 	if len(rows) < 2 {
 		t.Fatalf("the host sent %d conversations, want at least 2", len(rows))
@@ -170,7 +171,7 @@ func TestSwitchingBetweenConversationsRepeatedlyKeepsBothTranscripts(t *testing.
 }
 
 func TestTheLatestConversationScopeWinsWhenWorkersStartOutOfOrder(t *testing.T) {
-	_, phone := phoneOnRelay(t)
+	phone := phoneOnRelay(t)
 	rows := phone.sessions()
 	if len(rows) < 2 {
 		t.Fatalf("the host sent %d conversations, want at least 2", len(rows))
@@ -193,7 +194,7 @@ func TestTheLatestConversationScopeWinsWhenWorkersStartOutOfOrder(t *testing.T) 
 // 断开要彻底：阶段回到未连接、没有遗留问题、下一次连接不必等旧连接收尾，
 // 而屏幕上的列表还在（断开不是清空投影）。
 func TestDisconnectEndsTheStreamAndKeepsTheList(t *testing.T) {
-	_, phone := phoneOnRelay(t)
+	phone := phoneOnRelay(t)
 	rows := phone.sessions()
 	if len(rows) == 0 {
 		t.Fatal("the host sent no conversations")

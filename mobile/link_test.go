@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"gcode/internal/testenv/relaytest"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -48,29 +50,29 @@ func (h *recordingHost) scopes() []string {
 // 时“发送后对话变空、要返回列表再点开才看得到回复”的另一半成因
 // （docs/investigations/relay-only-2026-12-01/device.md §6.1）。
 func TestOpeningAConversationPointsTheSubscriptionAtIt(t *testing.T) {
-	fixture := newRelayFixture(t)
-	certificate, _ := selfSigned(t, "127.0.0.1")
+	fixture := relaytest.New(t)
+	certificate, _ := relaytest.Certificate(t, "127.0.0.1")
 
 	core := openMobileHost(t)
 	prepareMobileHost(t, core, "Relay first", "Relay second")
 	handler, err := remote.Server{
 		Core:    core,
-		Devices: fixture.devices,
-		Meta:    remote.HostMeta{ID: fixture.hostID, Name: "Mobile test host"},
+		Devices: fixture.Devices,
+		Meta:    remote.HostMeta{ID: fixture.Identity.ID, Name: "Mobile test host"},
 		BootID:  "test-boot",
 	}.Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
 	recorded := &recordingHost{next: handler}
-	serveHost(t, fixture, recorded, certificate)
+	fixture.Serve(t, recorded, certificate, nil)
 
 	directory := t.TempDir()
 	previousPath := appPath
 	appPath = func(mygo.PathName) (string, error) { return directory, nil }
 	t.Cleanup(func() { appPath = previousPath })
-	address := fixture.address(t, certificate)
-	if err := saveCredentials(credentials{Host: address, Token: fixture.clientToken, Name: "phone"}); err != nil {
+	address := fixture.Address(t, certificate)
+	if err := saveCredentials(credentials{Host: address, Token: fixture.Token, Name: "phone"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -134,28 +136,28 @@ func TestOpeningAConversationPointsTheSubscriptionAtIt(t *testing.T) {
 
 // 正文帧也只发给 scope 里点了名的订阅者：这是“回复能流到手机上”的机制本身。
 func TestConversationSubscriptionCarriesItsBodies(t *testing.T) {
-	fixture := newRelayFixture(t)
-	certificate, _ := selfSigned(t, "127.0.0.1")
+	fixture := relaytest.New(t)
+	certificate, _ := relaytest.Certificate(t, "127.0.0.1")
 
 	core := openMobileHost(t)
 	prepareMobileHost(t, core, "Relay first", "Relay second")
 	handler, err := remote.Server{
 		Core:    core,
-		Devices: fixture.devices,
-		Meta:    remote.HostMeta{ID: fixture.hostID, Name: "Mobile test host"},
+		Devices: fixture.Devices,
+		Meta:    remote.HostMeta{ID: fixture.Identity.ID, Name: "Mobile test host"},
 		BootID:  "test-boot",
 	}.Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
-	serveHost(t, fixture, handler, certificate)
+	fixture.Serve(t, handler, certificate, nil)
 
 	directory := t.TempDir()
 	previousPath := appPath
 	appPath = func(mygo.PathName) (string, error) { return directory, nil }
 	t.Cleanup(func() { appPath = previousPath })
-	address := fixture.address(t, certificate)
-	if err := saveCredentials(credentials{Host: address, Token: fixture.clientToken, Name: "phone"}); err != nil {
+	address := fixture.Address(t, certificate)
+	if err := saveCredentials(credentials{Host: address, Token: fixture.Token, Name: "phone"}); err != nil {
 		t.Fatal(err)
 	}
 	link := newLink()
@@ -206,29 +208,29 @@ func TestConversationSubscriptionCarriesItsBodies(t *testing.T) {
 // （internal/engine/session_views.go 的 evictSessionLocked）。重新 open 才让宿主
 // 重新加载并带上正文。
 func TestReopeningAfterAReconnectResubscribesToTheOpenConversation(t *testing.T) {
-	fixture := newRelayFixture(t)
-	certificate, _ := selfSigned(t, "127.0.0.1")
+	fixture := relaytest.New(t)
+	certificate, _ := relaytest.Certificate(t, "127.0.0.1")
 
 	core := openMobileHost(t)
 	prepareMobileHost(t, core, "Relay first", "Relay second")
 	handler, err := remote.Server{
 		Core:    core,
-		Devices: fixture.devices,
-		Meta:    remote.HostMeta{ID: fixture.hostID, Name: "Mobile test host"},
+		Devices: fixture.Devices,
+		Meta:    remote.HostMeta{ID: fixture.Identity.ID, Name: "Mobile test host"},
 		BootID:  "test-boot",
 	}.Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
 	recorded := &recordingHost{next: handler}
-	serveHost(t, fixture, recorded, certificate)
+	fixture.Serve(t, recorded, certificate, nil)
 
 	directory := t.TempDir()
 	previousPath := appPath
 	appPath = func(mygo.PathName) (string, error) { return directory, nil }
 	t.Cleanup(func() { appPath = previousPath })
-	address := fixture.address(t, certificate)
-	if err := saveCredentials(credentials{Host: address, Token: fixture.clientToken, Name: "phone"}); err != nil {
+	address := fixture.Address(t, certificate)
+	if err := saveCredentials(credentials{Host: address, Token: fixture.Token, Name: "phone"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -355,7 +357,11 @@ func prepareMobileHost(t *testing.T, core *engine.Engine, seeds ...string) {
 
 func openMobileHost(t *testing.T) *engine.Engine {
 	t.Helper()
-	store, err := storage.Open(storage.Options{Home: t.TempDir()})
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := storage.Open(storage.Options{Home: home})
 	if err != nil {
 		t.Fatal(err)
 	}

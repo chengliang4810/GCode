@@ -15,7 +15,7 @@ import (
 // 停止一个正在跑的 run 是对话页的入口：手机只发一条 message.stop，宿主把
 // run 记成用户停止并结算，正文全部留在原处（polish.md §4 的「停止」行）。
 func TestStoppingARunFromThePhoneSettlesItOnTheHost(t *testing.T) {
-	_, phone := phoneOnRelay(t)
+	phone := phoneOnRelay(t)
 	rows := phone.sessions()
 	if len(rows) == 0 {
 		t.Fatal("the host sent no conversations")
@@ -89,7 +89,7 @@ func TestStopWithoutAConnectionExplainsItself(t *testing.T) {
 }
 
 func TestDraftDoesNotCreateAConversationUntilFirstSend(t *testing.T) {
-	_, phone := phoneOnRelay(t)
+	phone := phoneOnRelay(t)
 	a := newApp()
 	a.link = phone
 	before := len(phone.sessions())
@@ -120,7 +120,7 @@ func TestDraftDoesNotCreateAConversationUntilFirstSend(t *testing.T) {
 }
 
 func TestRepeatedFirstSendResolvesToOneConversation(t *testing.T) {
-	_, phone := phoneOnRelay(t)
+	phone := phoneOnRelay(t)
 	before := len(phone.sessions())
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

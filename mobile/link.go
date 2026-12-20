@@ -173,14 +173,14 @@ func (l *link) hostLabel() string {
 }
 
 func addressLabel(address string) string {
-	if _, hostID := splitFragment(address); hostID != "" {
-		hostID, _, _ = strings.Cut(hostID, "@sha256=")
-		return hostID
+	target, err := contracts.ParseTarget(address)
+	if err != nil {
+		return address
 	}
-	if name, err := hostName(address); err == nil && name != "" {
-		return name
+	if target.Relay {
+		return target.HostID
 	}
-	return address
+	return target.ServerName
 }
 
 // sessions projects the conversation list from the held state.
@@ -551,8 +551,8 @@ func (l *link) connect(ctx context.Context, address, code, deviceName, password 
 	var persist func() error
 	if password != "" && code == "" {
 		persist = func() error {
-			target, _ := parseTarget(address) // open already validated the address.
-			return saveRelayPassword(target.relayURL, password)
+			target, _ := contracts.ParseTarget(address) // open already validated the address.
+			return saveRelayPassword(target.RelayURL, password)
 		}
 	}
 	return l.connectVia(ctx, context.Background(), address, func() (*remote.Client, error) {
@@ -655,7 +655,7 @@ func (l *link) firstScreen(ctx context.Context, client *remote.Client) (wire.She
 // open builds the client using the token that belongs to the named endpoint.
 // Pairing is the only exchange that may replace that endpoint's token.
 func (l *link) open(ctx context.Context, address, code, deviceName, password string) (*remote.Client, error) {
-	target, err := parseTarget(address)
+	target, err := contracts.ParseTarget(address)
 	if err != nil {
 		return nil, err
 	}
@@ -663,24 +663,24 @@ func (l *link) open(ctx context.Context, address, code, deviceName, password str
 	if err != nil {
 		return nil, err
 	}
-	if target.relay {
-		target.relayPassword = password
+	if target.Relay {
+		target.RelayPassword = password
 		if password == "" {
-			target.relayPassword = saved.RelayPasswords[target.relayURL]
+			target.RelayPassword = saved.RelayPasswords[target.RelayURL]
 		}
 	}
 	if code == "" {
-		host, ok := saved.get(target.raw)
+		host, ok := saved.get(target.Raw)
 		if !ok || host.Token == "" {
 			return nil, fail("This phone is not paired with this host: enter the pairing code the host shows you.")
 		}
-		return remote.NewClientVia(target.address, host.Token, dialerFor(target, host.Token))
+		return relaydial.NewClient(target, host.Token)
 	}
 	// A relay address pairs through the relay's dedicated pairing stream: no
 	// device token is checked there (there is none yet), and the host serves
 	// only POST /v1/pair on it. A direct address pairs the same way it always
 	// has, over a plain connection to the host's port.
-	client, err := remote.NewPairingClientVia(target.address, pairingDialer(target))
+	client, err := relaydial.NewPairingClient(target)
 	if err != nil {
 		return nil, err
 	}
@@ -695,43 +695,23 @@ func (l *link) open(ctx context.Context, address, code, deviceName, password str
 	// request and refuses everything else. Every later request needs the normal
 	// client stream, so the connection is rebuilt around the token instead of
 	// reusing the pairing dialer.
-	paired, err := remote.NewClientVia(target.address, token, dialerFor(target, token))
+	paired, err := relaydial.NewClient(target, token)
 	if err != nil {
 		return nil, err
 	}
 	identity, err := paired.Identity(pairCtx)
-	if err != nil || identity.ID == "" || target.relay && identity.ID != target.hostID {
+	if err != nil || identity.ID == "" || target.Relay && identity.ID != target.HostID {
 		_ = paired.Close()
 		if err != nil {
 			return nil, err
 		}
 		return nil, fail("Could not verify the device identity.")
 	}
-	if err := saveBinding(credentials{Host: target.raw, Token: token, Name: identity.Name, ID: identity.ID}, target.relayURL, target.relayPassword); err != nil {
+	if err := saveBinding(credentials{Host: target.Raw, Token: token, Name: identity.Name, ID: identity.ID}, target.RelayURL, target.RelayPassword); err != nil {
 		_ = paired.Close()
 		return nil, wrap(err, "Could not save the paired device.")
 	}
 	return paired, nil
-}
-
-// dialerFor returns how the client should open connections. A relay target gets
-// a tunnel dialer; a direct target leaves net/http alone, which keeps the debug
-// path honest about being a plain TCP connection to the host's port.
-func dialerFor(target hostTarget, token string) remote.DialFunc {
-	if !target.relay {
-		return relaydial.Direct(contracts.Target{HostSPKI: target.hostSPKI, ServerName: target.serverName})
-	}
-	return tunnelDialer(target, token)
-}
-
-// pairingDialer returns the dialer the first pairing exchange uses. A relay
-// target rides the relay's pairing stream, which is the only route that accepts
-// a device with no token; a direct target needs no dialer at all.
-func pairingDialer(target hostTarget) remote.DialFunc {
-	if !target.relay {
-		return dialerFor(target, "")
-	}
-	return pairTunnelDialer(target)
 }
 
 // read folds every frame until the subscription ends.

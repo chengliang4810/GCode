@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"gcode/internal/testenv/relaytest"
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
@@ -11,58 +12,44 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
 	"gcode/internal/remote"
-	"gcode/internal/storage"
 )
-
-type projectPickerHost struct {
-	*engine.Engine
-	root string
-}
-
-func (h projectPickerHost) ListDirectoryLocations(context.Context, contracts.DirectoryRequest) (contracts.DirectoryLocations, error) {
-	return contracts.DirectoryLocations{Locations: []contracts.DirectoryLocation{{Name: "Workspaces", Path: h.root}}}, nil
-}
 
 func TestMobileNewProjectUsesHostFolders(t *testing.T) {
 	for _, shape := range []struct {
 		name          string
 		width, height int
-		dark          bool
-	}{{"narrow-light", 320, 680, false}, {"wide-dark", 800, 360, true}} {
+		dark, relay   bool
+	}{{"narrow-light", 320, 680, false, false}, {"wide-dark", 800, 360, true, true}} {
 		t.Run(shape.name, func(t *testing.T) {
 			workspace, err := filepath.EvalSymlinks(t.TempDir())
 			if err != nil {
 				t.Fatal(err)
 			}
 			root := filepath.ToSlash(workspace)
-			// macOS temporary directories can sit beneath the /var symlink.
-			home, err := filepath.EvalSymlinks(t.TempDir())
+			t.Setenv("HOME", workspace)
+			t.Setenv("USERPROFILE", workspace)
+			core := openMobileHost(t)
+			fixture := relaytest.New(t)
+			handler, err := (remote.Server{Core: core, Devices: fixture.Devices}).Handler()
 			if err != nil {
 				t.Fatal(err)
 			}
-			store, err := storage.Open(storage.Options{Home: home})
-			if err != nil {
-				t.Fatal(err)
+			var address string
+			if shape.relay {
+				certificate, _ := relaytest.Certificate(t, "127.0.0.1")
+				fixture.Serve(t, handler, certificate, nil)
+				address = fixture.Address(t, certificate)
+			} else {
+				host := httptest.NewServer(handler)
+				t.Cleanup(host.Close)
+				address = host.URL
 			}
-			core, err := engine.Open(engine.Options{Storage: store})
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = core.Close() })
-			fixture := newRelayFixture(t)
-			handler, err := (remote.Server{Core: projectPickerHost{Engine: core, root: root}, Devices: fixture.devices}).Handler()
-			if err != nil {
-				t.Fatal(err)
-			}
-			host := httptest.NewServer(handler)
-			t.Cleanup(host.Close)
 			directory := t.TempDir()
 			previousPath := appPath
 			appPath = func(mygo.PathName) (string, error) { return directory, nil }
 			t.Cleanup(func() { appPath = previousPath })
-			if err := saveCredentials(credentials{Host: host.URL, Token: fixture.clientToken}); err != nil {
+			if err := saveCredentials(credentials{Host: address, Token: fixture.Token}); err != nil {
 				t.Fatal(err)
 			}
 			a := newApp()
@@ -70,7 +57,7 @@ func TestMobileNewProjectUsesHostFolders(t *testing.T) {
 			t.Cleanup(a.link.stop)
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			if err := a.link.connect(ctx, host.URL, "", "GCode test phone", ""); err != nil {
+			if err := a.link.connect(ctx, address, "", "GCode test phone", ""); err != nil {
 				t.Fatal(err)
 			}
 			a.projectQuery.Set("nothing matches")
@@ -84,7 +71,7 @@ func TestMobileNewProjectUsesHostFolders(t *testing.T) {
 			}
 			click("New")
 			click("New project")
-			click("Workspaces")
+			click("Home")
 			click("New folder")
 			if !tt.HasText("Folder name") {
 				t.Fatalf("missing folder form: %v", tt.Texts())
@@ -115,7 +102,7 @@ func TestMobileNewProjectUsesHostFolders(t *testing.T) {
 			}
 			click("New")
 			click("New project")
-			click("Workspaces")
+			click("Home")
 			click("Phone project")
 			click("Add project")
 			if a.newProject.Peek() == nil || a.newProject.Peek().problem == "" || a.newProject.Peek().listing.Path != root+"/Phone project" {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"gcode/internal/contracts"
 	"reflect"
 	"strings"
 	"time"
@@ -162,8 +163,8 @@ func (a *app) pairingForm(k tokens) {
 			&a.code, "")
 		cardDivider(k)
 		ui.Show(func() bool {
-			target, err := parseTarget(host.Get())
-			return err == nil && target.relay
+			target, err := contracts.ParseTarget(host.Get())
+			return err == nil && target.Relay
 		}, func() {
 			// TODO(mygo 1.0): cardPassword no longer takes a context: give the key to the element it makes with .Key
 			cardPassword(k, a.t("Relay password (optional)"), &a.relayPassword)

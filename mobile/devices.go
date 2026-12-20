@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"gcode/internal/contracts"
+	"gcode/internal/relaydial"
+	"gcode/internal/storage"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -12,9 +15,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"gcode/internal/remote"
-	"gcode/internal/storage"
 )
 
 // A binding keeps the latest authenticated route and token for one device.
@@ -254,19 +254,19 @@ func deviceNameKey(name string) string { return strings.ToLower(strings.TrimSpac
 // deviceEndpointLabel projects the authority and relay host ID only. In
 // particular, the pin-qualified binding ID must never be a visible qualifier.
 func deviceEndpointLabel(address string) string {
-	target, err := parseTarget(address)
+	target, err := contracts.ParseTarget(address)
 	if err != nil {
 		return ""
 	}
-	origin := target.address
-	if target.relay {
-		origin = target.relayURL
+	origin := target.Origin
+	if target.Relay {
+		origin = target.RelayURL
 	}
 	parsed, err := url.Parse(origin)
 	if err != nil || parsed.Host == "" {
 		return ""
 	}
-	fragment := url.URL{Fragment: target.hostID}
+	fragment := url.URL{Fragment: target.HostID}
 	return parsed.Host + fragment.String()
 }
 
@@ -280,9 +280,6 @@ func (a *app) deviceLabel() string {
 func bindingLabel(host credentials) string {
 	if host.Name != "" {
 		return host.Name
-	}
-	if target, err := parseTarget(host.Host); err == nil && target.relay {
-		return target.hostID
 	}
 	return addressLabel(host.Host)
 }
@@ -359,12 +356,12 @@ func measureDevicePresence(hosts []credentials, passwords map[string]string) []d
 }
 
 func probeDevice(ctx context.Context, host credentials, passwords map[string]string) error {
-	target, err := parseTarget(host.Host)
+	target, err := contracts.ParseTarget(host.Host)
 	if err != nil {
 		return err
 	}
-	target.relayPassword = passwords[target.relayURL]
-	client, err := remote.NewClientVia(target.address, host.Token, dialerFor(target, host.Token))
+	target.RelayPassword = passwords[target.RelayURL]
+	client, err := relaydial.NewClient(target, host.Token)
 	if err != nil {
 		return err
 	}
@@ -414,16 +411,16 @@ func (a *app) connect() {
 	defer a.refreshPairing()
 	a.phone.pairingNotice = ""
 	address := strings.TrimSpace(a.host)
-	target, err := parseTarget(address)
+	target, err := contracts.ParseTarget(address)
 	if err != nil {
 		a.phone.pairingNotice = a.describe(err)
 		a.repaint()
 		return
 	}
-	address = target.raw
+	address = target.Raw
 	code := strings.TrimSpace(a.code)
 	password := a.relayPassword
-	if !target.relay {
+	if !target.Relay {
 		password = ""
 	}
 	if code == "" {

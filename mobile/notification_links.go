@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"gcode/internal/contracts"
+	"gcode/internal/relaydial"
 	"time"
 
 	"gcode/internal/remote"
@@ -22,8 +24,8 @@ func (a *app) syncNotificationLinks() {
 	}
 	for address, listener := range n.links {
 		host, paired := a.bindings.get(address)
-		target, _ := parseTarget(address)
-		if !paired || host.Token != listener.token || a.bindings.RelayPasswords[target.relayURL] != listener.password {
+		target, _ := contracts.ParseTarget(address)
+		if !paired || host.Token != listener.token || a.bindings.RelayPasswords[target.RelayURL] != listener.password {
 			delete(n.links, address)
 			listener.cancel()
 		}
@@ -32,13 +34,13 @@ func (a *app) syncNotificationLinks() {
 		if n.links[host.Host] != nil || host.Token == "" {
 			continue
 		}
-		target, err := parseTarget(host.Host)
+		target, err := contracts.ParseTarget(host.Host)
 		if err != nil {
 			continue
 		}
-		target.relayPassword = a.bindings.RelayPasswords[target.relayURL]
+		target.RelayPassword = a.bindings.RelayPasswords[target.RelayURL]
 		ctx, cancel := context.WithCancel(n.ctx)
-		listener := &notificationLink{token: host.Token, password: target.relayPassword, cancel: cancel}
+		listener := &notificationLink{token: host.Token, password: target.RelayPassword, cancel: cancel}
 		n.links[host.Host] = listener
 		window := a.win
 		go listener.watch(ctx, target, func(items []runNotice) {
@@ -51,7 +53,7 @@ func (a *app) syncNotificationLinks() {
 	}
 }
 
-func (n *notificationLink) watch(ctx context.Context, target hostTarget, deliver func([]runNotice)) {
+func (n *notificationLink) watch(ctx context.Context, target contracts.Target, deliver func([]runNotice)) {
 	delay := time.Second
 	for ctx.Err() == nil {
 		l := newLink()
@@ -69,8 +71,8 @@ func (n *notificationLink) watch(ctx context.Context, target hostTarget, deliver
 			}
 		})
 		initial, cancel := context.WithTimeout(ctx, 30*time.Second)
-		err := l.connectVia(initial, ctx, target.raw, func() (*remote.Client, error) {
-			return remote.NewClientVia(target.address, n.token, dialerFor(target, n.token))
+		err := l.connectVia(initial, ctx, target.Raw, func() (*remote.Client, error) {
+			return relaydial.NewClient(target, n.token)
 		}, nil)
 		cancel()
 		if err == nil {

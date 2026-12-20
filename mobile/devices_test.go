@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"gcode/internal/testenv/relaytest"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -138,8 +139,8 @@ func TestMobileDevicesKeepIndependentBindingsAndRestoreSelection(t *testing.T) {
 	previousPath := appPath
 	appPath = func(mygo.PathName) (string, error) { return directory, nil }
 	t.Cleanup(func() { appPath = previousPath })
-	certificate, _ := selfSigned(t, "127.0.0.1")
-	relayCertificate, roots := selfSigned(t, "127.0.0.1")
+	certificate, _ := relaytest.Certificate(t, "127.0.0.1")
+	relayCertificate, roots := relaytest.Certificate(t, "127.0.0.1")
 	x509.SetFallbackRoots(roots)
 
 	const password = "fixture-password"
@@ -160,37 +161,24 @@ func TestMobileDevicesKeepIndependentBindingsAndRestoreSelection(t *testing.T) {
 
 	startHost := func(name string) (string, string) {
 		t.Helper()
-		directory := t.TempDir()
-		identity, err := remote.EnsureHostIdentity(directory)
-		if err != nil {
-			t.Fatal(err)
-		}
-		devices, err := remote.OpenDevices(directory)
-		if err != nil {
-			t.Fatal(err)
-		}
-		fixture := &relayFixture{wsURL: relayURL, hostID: identity.ID, identity: identity, devices: devices, dialOptions: relay.DialOptions{Timeout: 15 * time.Second, Password: password}}
+		fixture := relaytest.Register(t, relayURL, password)
 		core := openMobileHost(t)
 		prepareMobileHost(t, core)
-		var connection *relay.Conn
+
 		handler, err := remote.Server{
-			Core: core, Devices: fixture.devices,
-			Meta: remote.HostMeta{ID: fixture.hostID, Name: name}, BootID: name,
-			OnDevicesChanged: func() {
-				if err := connection.SyncGrants(fixture.devices.RelayGrants()); err != nil {
-					t.Error(err)
-				}
-			},
+			Core: core, Devices: fixture.Devices,
+			Meta: remote.HostMeta{ID: fixture.Identity.ID, Name: name}, BootID: name,
+			OnDevicesChanged: fixture.SyncDevices,
 		}.Handler()
 		if err != nil {
 			t.Fatal(err)
 		}
-		connection = serveHost(t, fixture, handler, certificate)
-		code, _, err := fixture.devices.RefreshLocalPairingCode()
+		fixture.Serve(t, handler, certificate, handler)
+		code, _, err := fixture.Devices.RefreshLocalPairingCode()
 		if err != nil {
 			t.Fatal(err)
 		}
-		return fixture.address(t, certificate), code
+		return fixture.Address(t, certificate), code
 	}
 	first, firstCode := startHost("Desktop host")
 	second, secondCode := startHost("Linux host")
@@ -207,11 +195,11 @@ func TestMobileDevicesKeepIndependentBindingsAndRestoreSelection(t *testing.T) {
 		paste := buttonBox(t, tt, phone.t("Paste pairing link"))
 		tt.ClickAt(ui.Point{X: paste.X + paste.W/2, Y: paste.Y + paste.H/2})
 		tt.Frame()
-		target, err := parseTarget(address)
+		target, err := contracts.ParseTarget(address)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, paired := phone.bindings.get(target.raw); paired || phone.host != target.raw || phone.code != code {
+		if _, paired := phone.bindings.get(target.Raw); paired || phone.host != target.Raw || phone.code != code {
 			t.Fatal("paste did not prefill the form without pairing")
 		}
 		connect := buttonBox(t, tt, phone.t("Connect"))

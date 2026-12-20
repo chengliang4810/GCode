@@ -20,19 +20,19 @@ func (a *app) prefillPairingLink(text string) {
 		a.repaint()
 		return
 	}
-	target, err := parseTarget(link.Host)
+	target, err := contracts.ParseTarget(link.Host)
 	if err != nil {
 		a.phone.pairingNotice = a.describe(err)
 		a.repaint()
 		return
 	}
-	if _, known := a.bindings.get(target.raw); !known && link.Code == "" {
+	if _, known := a.bindings.get(target.Raw); !known && link.Code == "" {
 		a.phone.pairingNotice = a.t("This link has no pairing code. Copy a new pairing link from the computer.")
 		a.repaint()
 		return
 	}
-	a.host, a.code, a.relayPassword = target.raw, link.Code, ""
-	a.inviteAddress, a.inviteName = target.raw, link.Name
+	a.host, a.code, a.relayPassword = target.Raw, link.Code, ""
+	a.inviteAddress, a.inviteName = target.Raw, link.Name
 	a.phone.pairingNotice = ""
 	a.repaint()
 }

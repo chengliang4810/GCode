@@ -42,7 +42,6 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/relay"
 	"gcode/internal/relaydial"
-	"gcode/internal/remote"
 )
 
 // The whole run is bounded: a hung process must not hold a terminal forever.
@@ -133,7 +132,7 @@ func verifyDeployed(relayURL, hostID, tokenFile, serverName, pairCode string) er
 	if err != nil {
 		return fmt.Errorf("parse the deployed relay address: %w", err)
 	}
-	pairing, err := remote.NewPairingClientVia(target.Origin, relaydial.PairTunnel(target))
+	pairing, err := relaydial.NewPairingClient(target)
 	if err != nil {
 		return fmt.Errorf("build a pairing client on the deployed tunnel: %w", err)
 	}
