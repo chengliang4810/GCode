@@ -25,6 +25,15 @@ func (checkout *Checkout) SetStorageRoot(root string) {
 	}
 }
 
+func (checkout *Checkout) Attach(state *contracts.Snapshot, index int) contracts.Session {
+	session := &state.Sessions[index]
+	session.ProjectID = checkout.ProjectID
+	session.CWD, session.Branch, session.WorktreeID = checkout.CWD, checkout.Branch, checkout.WorktreeID
+	session.SourceContext, session.WorktreeMissing = checkout.Source, false
+	checkout.Repo.Apply(state, session.ProjectID)
+	return *session
+}
+
 func RestoreManagedTrees(trees, recorded []contracts.Worktree) {
 	for i, tree := range trees {
 		if tree.StorageRootID != "" {

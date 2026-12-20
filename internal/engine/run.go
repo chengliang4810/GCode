@@ -77,7 +77,6 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendMessage, checkout *gi
 	send.Attachments = files
 	sessionID := send.SessionID
 	index := e.state.SessionIndex(sessionID)
-	created := index < 0
 	var session contracts.Session
 	if sessionID != "" && index < 0 {
 		return errors.New("session not found")
@@ -114,13 +113,11 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendMessage, checkout *gi
 			return err
 		}
 		sessionID = session.ID
-		session.PlanMode = send.PlanMode
 		index = 0
-	}
-	if checkout != nil && created {
-		session.CWD, session.Branch, session.WorktreeID = checkout.CWD, checkout.Branch, checkout.WorktreeID
-		session.SourceContext = checkout.Source
-		checkout.Repo.Apply(&e.state, session.ProjectID)
+		if checkout != nil {
+			session = checkout.Attach(&e.state, index)
+		}
+		session.PlanMode = send.PlanMode
 	}
 	var selectedModel, selectedReasoning *string
 	if send.ModelID != "" {

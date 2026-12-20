@@ -133,9 +133,7 @@ func (e *Engine) goalTextLocked(send contracts.SendMessage, checkout *gitworkspa
 		}
 		index, send.SessionID = e.state.SessionIndex(session.ID), session.ID
 		if checkout != nil {
-			e.state.Sessions[index].CWD, e.state.Sessions[index].Branch, e.state.Sessions[index].WorktreeID = checkout.CWD, checkout.Branch, checkout.WorktreeID
-			e.state.Sessions[index].SourceContext = checkout.Source
-			checkout.Repo.Apply(&e.state, session.ProjectID)
+			checkout.Attach(&e.state, index)
 		}
 	}
 	if send.ModelID != "" {

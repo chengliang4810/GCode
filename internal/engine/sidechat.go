@@ -77,6 +77,9 @@ func (e *Engine) ForkSessionNode(ctx context.Context, request tree.Fork) (string
 
 func (e *Engine) newForkLocked(parent contracts.Session, requestID, title string, side bool, checkout *gitworkspace.Checkout, nodeID string) (contracts.Session, error) {
 	rootID := e.storage.ActiveRootID()
+	if checkout != nil {
+		rootID = checkout.StorageRootID
+	}
 	sessionID, _, err := e.journal.Reserve(rootID)
 	if err != nil {
 		return contracts.Session{}, err
@@ -99,19 +102,14 @@ func (e *Engine) newForkLocked(parent contracts.Session, requestID, title string
 			session.Title = "Side chat"
 		}
 	}
-	if checkout != nil {
-		session.ProjectID = checkout.ProjectID
-		session.CWD, session.Branch, session.WorktreeID = checkout.CWD, checkout.Branch, checkout.WorktreeID
-		session.SourceContext, session.WorktreeMissing = checkout.Source, false
-	}
 	e.state.Sessions = append([]contracts.Session{session}, e.state.Sessions...)
+	if checkout != nil {
+		session = checkout.Attach(&e.state, 0)
+	}
 	e.journal.Transcripts[session.ID] = &sessions.Transcript{}
 	if err := e.forkSessionLocked(parent, session, nodeID); err != nil {
 		e.discardForkLocked(session)
 		return contracts.Session{}, err
-	}
-	if checkout != nil {
-		checkout.Repo.Apply(&e.state, session.ProjectID)
 	}
 	e.journal.MarkDirty(session.ID)
 	return session, nil

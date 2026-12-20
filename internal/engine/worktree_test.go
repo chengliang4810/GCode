@@ -137,6 +137,42 @@ func TestWorktreeDataDirectoryRealGitAndRestart(t *testing.T) {
 	if reusedSession.ID == "" || !gitworkspace.SamePath(reusedSession.CWD, session.CWD) || len(reused.Projects[0].Worktrees) != 2 {
 		t.Fatal("reuse created another checkout or selected wrong directory")
 	}
+	for _, id := range []string{session.ID, reusedSessionID} {
+		if err := reopened.DeleteSession(t.Context(), contracts.DeleteSession{ID: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	releaseTime := func() time.Time {
+		t.Helper()
+		saved, err := reopened.Snapshot(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tree := range saved.Projects[0].Worktrees {
+			if tree.ID == session.WorktreeID {
+				return tree.ReleasedAt
+			}
+		}
+		t.Fatal("managed worktree missing")
+		return time.Time{}
+	}
+	if releaseTime().IsZero() {
+		t.Fatal("missing worktree release time")
+	}
+	if err := reopened.SendMessage(t.Context(), contracts.SendMessage{
+		ProjectID: project.ID, ModelID: "checks/unselected", Text: "Restore checkout",
+		Checkout: &contracts.CheckoutPlan{Kind: contracts.CheckoutReuse, Path: session.CWD, Branch: session.Branch},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	active, err := reopened.Snapshot(t.Context())
+	if err != nil || len(active.Sessions) != 1 {
+		t.Fatalf("expected a new session: %+v %v", active.Sessions, err)
+	}
+	waitIdle(t, reopened, active.Sessions[0].ID)
+	if released := releaseTime(); !released.IsZero() {
+		t.Fatalf("reused checkout kept the obsolete release date %v", released)
+	}
 }
 
 func TestGitRefsOnlyLocalBranches(t *testing.T) {
