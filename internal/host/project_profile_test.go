@@ -148,3 +148,34 @@ func TestProjectModelChoicesAndRequestsUseTheSameScope(t *testing.T) {
 		t.Fatalf("stale project models: %+v", rows)
 	}
 }
+
+func TestProjectAtHomeUsesOnlyGlobalConfiguration(t *testing.T) {
+	ctx := t.Context()
+	home := t.TempDir()
+	core := openStoredCore(t, home)
+	defer core.Close()
+	settings := currentSettings(t, core)
+	settings.General.ThreadNamingModel = "first-message"
+	if err := core.UpdateSettings(ctx, contracts.UpdateSettings{Settings: &settings}); err != nil {
+		t.Fatal(err)
+	}
+	provider := model.Provider{ID: "main", Name: "Global", BaseURL: "https://provider.example/v1", Protocol: model.Chat, Models: []model.Model{{ID: "base"}}}
+	if err := core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: home}}); err != nil {
+		t.Fatal(err)
+	}
+	state, err := core.Snapshot(ctx)
+	if err != nil || len(state.Projects) != 1 {
+		t.Fatalf("create home project: %v", err)
+	}
+	p := state.Projects[0]
+	choices := state.ChoicesFor(p.ID)
+	if p.ModelChoices != nil || len(choices.Models) != 1 || choices.Models[0].ID != "main/base" {
+		t.Errorf("project read global settings as overrides: %+v", p.ModelChoices)
+	}
+	if err := core.EditResource(ctx, contracts.EditResource{Action: contracts.ToggleMCPProject, Path: home, Enabled: true}); err == nil {
+		t.Error("global MCP configuration accepted as a project override")
+	}
+}

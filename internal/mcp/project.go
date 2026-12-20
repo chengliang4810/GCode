@@ -9,7 +9,11 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+
+	"gcode/internal/storage"
 )
+
+var ErrGlobalProject = errors.New("the global configuration directory cannot be used for project MCP settings")
 
 type projectLayer struct {
 	cwd       string
@@ -52,7 +56,10 @@ func (s Settings) Project(root, cwd string) (Settings, error) {
 	if err != nil {
 		return Settings{}, err
 	}
-	dir := filepath.Join(path, ".gcode")
+	dir := storage.ProjectConfigDirectory(root, path)
+	if dir == "" {
+		return Settings{}, ErrGlobalProject
+	}
 	if info, err := os.Lstat(dir); err == nil && !info.IsDir() {
 		return Settings{}, fmt.Errorf("%s must be a directory", dir)
 	} else if err != nil && !errors.Is(err, os.ErrNotExist) {

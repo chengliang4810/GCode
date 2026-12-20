@@ -2,6 +2,7 @@ package host
 
 import (
 	"errors"
+
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 	"gcode/internal/profile"
@@ -39,7 +40,7 @@ func (e *Host) projectProfileLocked(cwd string) (profile.Config, error) {
 	var current profile.Config
 	err := e.withStateUnlocked(false, func() error {
 		var err error
-		current, err = base.Project(cwd)
+		current, err = base.Project(e.storage.ConfigDirectory(), cwd)
 		return err
 	})
 	return current, err
@@ -48,7 +49,7 @@ func (e *Host) projectProfileLocked(cwd string) (profile.Config, error) {
 func (e *Host) projectChoicesLocked(path string) *contracts.ModelChoices {
 	var choices *contracts.ModelChoices
 	e.withStateUnlocked(false, func() error {
-		choices = e.profileLocked().Choices(path)
+		choices = e.profileLocked().Choices(e.storage.ConfigDirectory(), path)
 		return nil
 	})
 	return choices

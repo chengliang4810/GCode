@@ -15,6 +15,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 	"gcode/internal/providers"
+	"gcode/internal/storage"
 )
 
 type projectSettings struct {
@@ -25,11 +26,11 @@ type projectSettings struct {
 	} `json:"general"`
 }
 
-func (base Config) Project(cwd string) (Config, error) {
-	if cwd == "" {
+func (base Config) Project(global, cwd string) (Config, error) {
+	dir := storage.ProjectConfigDirectory(global, cwd)
+	if dir == "" {
 		return base, nil
 	}
-	dir := filepath.Join(cwd, ".gcode")
 	info, err := os.Lstat(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return base, nil
@@ -147,8 +148,8 @@ func readProjectFile(root *os.Root, name string, dst any) error {
 	return nil
 }
 
-func (base Config) Choices(cwd string) *contracts.ModelChoices {
-	cfg, err := base.Project(cwd)
+func (base Config) Choices(global, cwd string) *contracts.ModelChoices {
+	cfg, err := base.Project(global, cwd)
 	if err != nil {
 		return &contracts.ModelChoices{Error: err.Error()}
 	}

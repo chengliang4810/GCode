@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"gcode/internal/processutil"
 	"io"
 	"maps"
 	"net/url"
@@ -16,6 +15,7 @@ import (
 	"slices"
 	"strings"
 
+	"gcode/internal/processutil"
 	"gcode/internal/storage"
 )
 
@@ -260,10 +260,11 @@ func ReadSettings(root, cwd string) (Settings, error) {
 	if err := settings.read(root, root); err != nil {
 		return settings, err
 	}
-	if cwd == "" {
+	dir := storage.ProjectConfigDirectory(root, cwd)
+	if dir == "" {
 		return settings, nil
 	}
-	if _, err := os.Lstat(filepath.Join(cwd, ".gcode", settingsFile)); errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(filepath.Join(dir, settingsFile)); errors.Is(err, os.ErrNotExist) {
 		return settings, nil
 	}
 	project, err := settings.Project(root, cwd)
@@ -456,6 +457,9 @@ func (s Settings) Save(root string) error {
 		global, readErr := ReadSettings(root, "")
 		if readErr != nil {
 			return readErr
+		}
+		if storage.ProjectConfigDirectory(root, s.project.cwd) == "" {
+			return ErrGlobalProject
 		}
 		if !global.Trusts(s.project.cwd) {
 			return errors.New("MCP project trust was revoked")

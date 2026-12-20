@@ -205,3 +205,26 @@ func TestPiSkillLayoutsAndTemplateIgnores(t *testing.T) {
 		t.Fatalf("unexpected skill layout: %+v", catalog.Skills)
 	}
 }
+
+func TestDisabledGlobalAgentsStayDisabledInHomeWorkspace(t *testing.T) {
+	home := t.TempDir()
+	root := filepath.Join(home, ".gcode")
+	put(t, root, "agents/reviewer.md", "---\nname: reviewer\ndescription: Review changes\n---\nRead carefully.")
+	settings := Settings{GlobalAgentsDisabled: true}
+	if err := settings.Save(root); err != nil {
+		t.Fatal(err)
+	}
+	_, public, err := Refresh(root, home, nil, contracts.UserResourceState{}, true)
+	if err != nil || len(public.GlobalAgents.Items) != 1 || len(public.FileAgents) != 0 {
+		t.Fatalf("unexpected agent profiles %v: %v", public.FileAgents, err)
+	}
+	run, err := Prepare(root, root, home, "example", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range run.Profiles {
+		if p.Name == "reviewer" {
+			t.Fatalf("project re-enabled a disabled global agent: %s", p.Source)
+		}
+	}
+}

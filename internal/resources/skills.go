@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"gcode/internal/storage"
 )
 
 type Paths struct {
@@ -24,8 +26,9 @@ type Catalog struct {
 func Load(paths Paths) Catalog {
 	var catalog Catalog
 	seen := map[string]bool{}
-	if paths.CWD != "" {
-		catalog.Templates, catalog.Warnings = MarkdownDir(filepath.Join(paths.CWD, ".gcode", "prompts"), true)
+	projectDir := storage.ProjectConfigDirectory(paths.Config, paths.CWD)
+	if projectDir != "" {
+		catalog.Templates, catalog.Warnings = MarkdownDir(filepath.Join(projectDir, "prompts"), true)
 		for _, m := range catalog.Templates {
 			seen[m.Name] = true
 		}
@@ -40,8 +43,10 @@ func Load(paths Paths) Catalog {
 		}
 	}
 	s := scanner{out: &catalog, names: map[string]string{}, visited: map[string]bool{}}
+	if projectDir != "" {
+		s.scan(filepath.Join(projectDir, "skills"), false, 0, nil)
+	}
 	if paths.CWD != "" {
-		s.scan(filepath.Join(paths.CWD, ".gcode", "skills"), false, 0, nil)
 		dirs := ancestors(paths.CWD)
 		for _, dir := range dirs[:repoRoot(dirs)+1] {
 			s.scan(filepath.Join(dir, ".agents", "skills"), true, 0, nil)

@@ -1,14 +1,14 @@
 package host
 
 import (
-	"gcode/internal/gitworkspace"
-	"gcode/internal/workspace"
 	"log"
 	"reflect"
 	"slices"
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/gitworkspace"
+	"gcode/internal/workspace"
 )
 
 func (e *Host) scheduleProjectFilesLocked(project contracts.Project) {
@@ -44,7 +44,7 @@ func (e *Host) scanProjectLocked(project contracts.Project, delay time.Duration)
 		if ctx.Err() != nil {
 			return
 		}
-		options := base.Choices(project.Path)
+		options := base.Choices(e.storage.ConfigDirectory(), project.Path)
 		e.mu.Lock()
 		if !e.closed && ctx.Err() == nil && reflect.DeepEqual(base.Providers, e.providers) {
 			for j, p := range e.state.Projects {

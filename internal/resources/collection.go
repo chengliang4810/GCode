@@ -8,6 +8,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/mcp"
+	"gcode/internal/storage"
 )
 
 type Servers struct {
@@ -22,7 +23,7 @@ type collection struct {
 
 func (r *collection) loadProject(root, cwd string) {
 	r.Project = mcp.Settings{}
-	if cwd == "" || !r.MCP.Trusts(cwd) {
+	if !r.MCP.Trusts(cwd) || storage.ProjectConfigDirectory(root, cwd) == "" {
 		return
 	}
 	project, err := r.MCP.Project(root, cwd)
@@ -69,7 +70,7 @@ func Refresh(root, cwd string, command *contracts.EditResource, previous contrac
 			}
 		}
 	}
-	public.FileAgents, _ = agentProfiles(cwd, c.Settings, globals)
+	public.FileAgents, _ = agentProfiles(storage.ProjectConfigDirectory(root, cwd), c.Settings, globals)
 	for i := range public.FileAgents {
 		// Settings and remote snapshots carry metadata only.
 		p := &public.FileAgents[i]
@@ -137,6 +138,9 @@ func (c *collection) edit(root, cwd string, global []contracts.GlobalResource, c
 
 		return nil
 	case contracts.ToggleMCPProject:
+		if command.Enabled && storage.ProjectConfigDirectory(root, command.Path) == "" {
+			return mcp.ErrGlobalProject
+		}
 		c.MCP.TrustedProjects, err = ToggleRoot(c.MCP.TrustedProjects, command.Path, command.Enabled)
 		if err != nil {
 			return err

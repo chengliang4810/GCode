@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"gcode/internal/contracts"
+	"gcode/internal/storage"
 )
 
 type Runtime struct {
@@ -36,7 +37,7 @@ func Prepare(configRoot, runtimeRoot, cwd, sessionID string, profiles []contract
 		globals, warnings = globalAgents(configRoot)
 		r.Warnings = append(r.Warnings, warnings...)
 	}
-	files, issues := agentProfiles(cwd, settings, globals)
+	files, issues := agentProfiles(storage.ProjectConfigDirectory(configRoot, cwd), settings, globals)
 	r.Warnings = append(r.Warnings, issues...)
 	r.Profiles = mergeAgentProfiles(files, profiles)
 	r.EnvFile, err = HookEnvironmentFile(runtimeRoot, sessionID)

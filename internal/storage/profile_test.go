@@ -42,3 +42,25 @@ func TestDefaultProfileUsesHomeDirectly(t *testing.T) {
 		t.Fatalf("reopen with explicit directory: %v, %v", data, err)
 	}
 }
+
+func TestProjectConfigDirectoryDistinguishesGlobalFromSeparateProfiles(t *testing.T) {
+	home := t.TempDir()
+	local := filepath.Join(home, ".gcode")
+	if err := os.Mkdir(local, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if got := ProjectConfigDirectory(t.TempDir(), home); got != local {
+		t.Fatalf("lost separate project config: %q", got)
+	}
+	if got := ProjectConfigDirectory(local, home); got != "" {
+		t.Fatalf("overlapping settings at %q", got)
+	}
+	alias := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(home, alias); err != nil {
+		t.Logf("directory alias unavailable: %v", err)
+		return
+	}
+	if got := ProjectConfigDirectory(local, alias); got != "" {
+		t.Fatalf("overlapping settings via alias %q", got)
+	}
+}

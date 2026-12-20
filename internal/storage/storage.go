@@ -522,6 +522,23 @@ func expand(path, home string) (string, error) {
 	return filepath.Clean(path), nil
 }
 
+// A workspace can be the home directory, including through an alternate path.
+func ProjectConfigDirectory(global, workspace string) string {
+	if workspace == "" {
+		return ""
+	}
+	dir := filepath.Join(workspace, ".gcode")
+	if samePath(dir, global) {
+		return ""
+	}
+	if info, err := os.Stat(dir); err == nil && info.IsDir() {
+		if root, err := os.Stat(global); err == nil && os.SameFile(info, root) {
+			return ""
+		}
+	}
+	return dir
+}
+
 func samePath(a, b string) bool {
 	if runtime.GOOS == "windows" {
 		return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))

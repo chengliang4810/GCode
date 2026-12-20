@@ -135,3 +135,30 @@ func TestMCPProjectIdenticalEndpointCannotReuseGlobalCredentials(t *testing.T) {
 		}
 	}
 }
+
+func TestMCPProjectCannotReplaceGlobalConfiguration(t *testing.T) {
+	home := t.TempDir()
+	root := filepath.Join(home, ".gcode")
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	settings := Settings{TrustedProjects: []string{home}, Servers: []Config{{ID: "global", Name: "global", Command: "service"}}}
+	if err := settings.Save(root); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := settings.Project(root, home); err != ErrGlobalProject {
+		t.Fatalf("read project: %v", err)
+	}
+	got, err := ReadSettings(root, home)
+	if err != nil || len(got.Servers) != 1 || len(got.Warnings) != 0 || got.effective {
+		t.Fatalf("overlapping MCP configuration: %v, warnings: %v", err, got.Warnings)
+	}
+	isolated := t.TempDir()
+	overrides, err := settings.Project(isolated, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := overrides.Save(root); err != ErrGlobalProject {
+		t.Fatalf("save project over global data: %v", err)
+	}
+}

@@ -31,7 +31,7 @@ func globalAgentItems(entries []Markdown) []contracts.GlobalResource {
 	return items
 }
 
-func agentProfiles(cwd string, settings Settings, globals []Markdown) ([]contracts.SubagentProfile, []string) {
+func agentProfiles(projectDir string, settings Settings, globals []Markdown) ([]contracts.SubagentProfile, []string) {
 	var profiles []contracts.SubagentProfile
 	var warnings []string
 	add := func(files []Markdown, source contracts.SubagentProfileSource) {
@@ -49,8 +49,8 @@ func agentProfiles(cwd string, settings Settings, globals []Markdown) ([]contrac
 	if !settings.GlobalAgentsDisabled {
 		add(globals, contracts.SubagentProfileSourceGlobal)
 	}
-	if cwd != "" {
-		files, issues := MarkdownDir(filepath.Join(cwd, ".gcode", "agents"), false)
+	if projectDir != "" {
+		files, issues := MarkdownDir(filepath.Join(projectDir, "agents"), false)
 		warnings = append(warnings, issues...)
 		add(files, contracts.SubagentProfileSourceProject)
 	}
