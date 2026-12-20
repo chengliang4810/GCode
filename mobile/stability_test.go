@@ -12,10 +12,8 @@ import (
 	"github.com/egoist/mygo"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
 	"gcode/internal/i18n"
 	"gcode/internal/remote"
-	"gcode/internal/storage"
 )
 
 // phoneOnRelay is a phone already connected to a host behind a relay, built the
@@ -38,20 +36,9 @@ func phoneOnRelay(t *testing.T) (*relayFixture, *link) {
 func preparePhoneRelay(t *testing.T, wrap func(http.Handler) http.Handler) (*relayFixture, string) {
 	t.Helper()
 	fixture := newRelayFixture(t)
-	certificate, roots := selfSigned(t, "127.0.0.1")
-	previousRoots := testRoots
-	testRoots = roots
-	t.Cleanup(func() { testRoots = previousRoots })
+	certificate, _ := selfSigned(t, "127.0.0.1")
 
-	hostStore, err := storage.Open(storage.Options{Home: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	core, err := engine.Open(engine.Options{Storage: hostStore})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = core.Close() })
+	core := openMobileHost(t)
 	prepareMobileHost(t, core, "Relay first", "Relay second")
 	handler, err := remote.Server{
 		Core:    core,
@@ -72,7 +59,7 @@ func preparePhoneRelay(t *testing.T, wrap func(http.Handler) http.Handler) (*rel
 	appPath = func(mygo.PathName) (string, error) { return directory, nil }
 	t.Cleanup(func() { appPath = previousPath })
 
-	address := fixture.wsURL + "#" + fixture.hostID
+	address := fixture.address(t, certificate)
 	if err := saveCredentials(credentials{Host: address, Token: fixture.clientToken, Name: "phone"}); err != nil {
 		t.Fatal(err)
 	}

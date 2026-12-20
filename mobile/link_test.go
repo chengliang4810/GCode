@@ -49,20 +49,9 @@ func (h *recordingHost) scopes() []string {
 // （docs/investigations/relay-only-2026-12-01/device.md §6.1）。
 func TestOpeningAConversationPointsTheSubscriptionAtIt(t *testing.T) {
 	fixture := newRelayFixture(t)
-	certificate, roots := selfSigned(t, "127.0.0.1")
-	previousRoots := testRoots
-	testRoots = roots
-	t.Cleanup(func() { testRoots = previousRoots })
+	certificate, _ := selfSigned(t, "127.0.0.1")
 
-	hostStore, err := storage.Open(storage.Options{Home: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	core, err := engine.Open(engine.Options{Storage: hostStore})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = core.Close() })
+	core := openMobileHost(t)
 	prepareMobileHost(t, core, "Relay first", "Relay second")
 	handler, err := remote.Server{
 		Core:    core,
@@ -80,7 +69,7 @@ func TestOpeningAConversationPointsTheSubscriptionAtIt(t *testing.T) {
 	previousPath := appPath
 	appPath = func(mygo.PathName) (string, error) { return directory, nil }
 	t.Cleanup(func() { appPath = previousPath })
-	address := fixture.wsURL + "#" + fixture.hostID
+	address := fixture.address(t, certificate)
 	if err := saveCredentials(credentials{Host: address, Token: fixture.clientToken, Name: "phone"}); err != nil {
 		t.Fatal(err)
 	}
@@ -146,20 +135,9 @@ func TestOpeningAConversationPointsTheSubscriptionAtIt(t *testing.T) {
 // 正文帧也只发给 scope 里点了名的订阅者：这是“回复能流到手机上”的机制本身。
 func TestConversationSubscriptionCarriesItsBodies(t *testing.T) {
 	fixture := newRelayFixture(t)
-	certificate, roots := selfSigned(t, "127.0.0.1")
-	previousRoots := testRoots
-	testRoots = roots
-	t.Cleanup(func() { testRoots = previousRoots })
+	certificate, _ := selfSigned(t, "127.0.0.1")
 
-	hostStore, err := storage.Open(storage.Options{Home: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	core, err := engine.Open(engine.Options{Storage: hostStore})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = core.Close() })
+	core := openMobileHost(t)
 	prepareMobileHost(t, core, "Relay first", "Relay second")
 	handler, err := remote.Server{
 		Core:    core,
@@ -176,7 +154,7 @@ func TestConversationSubscriptionCarriesItsBodies(t *testing.T) {
 	previousPath := appPath
 	appPath = func(mygo.PathName) (string, error) { return directory, nil }
 	t.Cleanup(func() { appPath = previousPath })
-	address := fixture.wsURL + "#" + fixture.hostID
+	address := fixture.address(t, certificate)
 	if err := saveCredentials(credentials{Host: address, Token: fixture.clientToken, Name: "phone"}); err != nil {
 		t.Fatal(err)
 	}
@@ -229,20 +207,9 @@ func TestConversationSubscriptionCarriesItsBodies(t *testing.T) {
 // 重新加载并带上正文。
 func TestReopeningAfterAReconnectResubscribesToTheOpenConversation(t *testing.T) {
 	fixture := newRelayFixture(t)
-	certificate, roots := selfSigned(t, "127.0.0.1")
-	previousRoots := testRoots
-	testRoots = roots
-	t.Cleanup(func() { testRoots = previousRoots })
+	certificate, _ := selfSigned(t, "127.0.0.1")
 
-	hostStore, err := storage.Open(storage.Options{Home: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	core, err := engine.Open(engine.Options{Storage: hostStore})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = core.Close() })
+	core := openMobileHost(t)
 	prepareMobileHost(t, core, "Relay first", "Relay second")
 	handler, err := remote.Server{
 		Core:    core,
@@ -260,7 +227,7 @@ func TestReopeningAfterAReconnectResubscribesToTheOpenConversation(t *testing.T)
 	previousPath := appPath
 	appPath = func(mygo.PathName) (string, error) { return directory, nil }
 	t.Cleanup(func() { appPath = previousPath })
-	address := fixture.wsURL + "#" + fixture.hostID
+	address := fixture.address(t, certificate)
 	if err := saveCredentials(credentials{Host: address, Token: fixture.clientToken, Name: "phone"}); err != nil {
 		t.Fatal(err)
 	}
@@ -384,4 +351,23 @@ func prepareMobileHost(t *testing.T, core *engine.Engine, seeds ...string) {
 			break
 		}
 	}
+}
+
+func openMobileHost(t *testing.T) *engine.Engine {
+	t.Helper()
+	store, err := storage.Open(storage.Options{Home: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	core, err := engine.Open(engine.Options{Storage: store})
+	if err != nil {
+		_ = store.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := core.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return core
 }

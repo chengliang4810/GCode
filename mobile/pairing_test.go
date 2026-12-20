@@ -11,30 +11,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo"
-
-	"gcode/internal/engine"
 	"gcode/internal/relay"
 	"gcode/internal/remote"
-	"gcode/internal/storage"
+	"github.com/egoist/mygo"
 )
 
 func TestPairingThroughTheRelaySavesTheToken(t *testing.T) {
 	fixture := newRelayFixture(t)
-	certificate, roots := selfSigned(t, "127.0.0.1")
-	previousRoots := testRoots
-	testRoots = roots
-	t.Cleanup(func() { testRoots = previousRoots })
+	certificate, _ := selfSigned(t, "127.0.0.1")
 
-	hostStore, err := storage.Open(storage.Options{Home: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	core, err := engine.Open(engine.Options{Storage: hostStore})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = core.Close() })
+	core := openMobileHost(t)
 	var connection *relay.Conn
 	handler, err := remote.Server{
 		Core:    core,
@@ -68,7 +54,7 @@ func TestPairingThroughTheRelaySavesTheToken(t *testing.T) {
 	appPath = func(mygo.PathName) (string, error) { return directory, nil }
 	t.Cleanup(func() { appPath = previousPath })
 
-	address := fixture.wsURL + "#" + fixture.hostID
+	address := fixture.address(t, certificate)
 	phone := newLink()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

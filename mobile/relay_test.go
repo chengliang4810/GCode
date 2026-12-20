@@ -188,10 +188,7 @@ func serveHostWatchingStreams(t *testing.T, fixture *relayFixture, handler http.
 // knows about the relay beyond the dialer.
 func TestTunnelCarriesTheProtocolToTheHost(t *testing.T) {
 	fixture := newRelayFixture(t)
-	certificate, roots := selfSigned(t, "127.0.0.1")
-	previous := testRoots
-	testRoots = roots
-	t.Cleanup(func() { testRoots = previous })
+	certificate, _ := selfSigned(t, "127.0.0.1")
 
 	requests := make(chan string, 8)
 	handler := http.NewServeMux()
@@ -209,7 +206,7 @@ func TestTunnelCarriesTheProtocolToTheHost(t *testing.T) {
 	})
 	serveHost(t, fixture, handler, certificate)
 
-	target, err := parseTarget(fixture.wsURL + "#" + fixture.hostID)
+	target, err := parseTarget(fixture.address(t, certificate))
 	if err != nil {
 		t.Fatalf("parse the relay address: %v", err)
 	}
@@ -335,4 +332,13 @@ func TestTunnelRefusesAnUnknownToken(t *testing.T) {
 	if got := err.Error(); !strings.Contains(got, "token") {
 		t.Fatalf("the refusal did not mention the token: %q", got)
 	}
+}
+
+func (f *relayFixture) address(t *testing.T, certificate tls.Certificate) string {
+	t.Helper()
+	pin, err := remote.SelfSignedFingerprint(*certificate.Leaf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f.wsURL + "#" + f.hostID + "@sha256=" + pin
 }

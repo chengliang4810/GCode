@@ -1,12 +1,9 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -18,23 +15,19 @@ import (
 
 func TestLargeConversationListThroughRelayDoesNotFetchFullSnapshot(t *testing.T) {
 	fixture := newRelayFixture(t)
-	certificate, roots := selfSigned(t, "127.0.0.1")
-	previousRoots := testRoots
-	testRoots = roots
-	t.Cleanup(func() { testRoots = previousRoots })
+	certificate, _ := selfSigned(t, "127.0.0.1")
 
-	snapshot := contracts.Snapshot{
-		SchemaVersion: contracts.SchemaVersion,
-		Revision:      42,
-		SessionGroups: []contracts.SessionGroup{{ID: "group-1", Title: "Saved conversations"}},
+	core := openMobileHost(t)
+	const count = 112
+	if err := core.CreateGroup(t.Context(), contracts.CreateGroup{Text: "Saved conversations"}); err != nil {
+		t.Fatal(err)
 	}
-	for i := range 112 {
-		snapshot.Sessions = append(snapshot.Sessions, contracts.Session{
-			ID: fmt.Sprintf("session-%03d", i), Title: fmt.Sprintf("Conversation %d", i), GroupID: "group-1",
-		})
+	for i := range count {
+		if err := core.CreateSession(t.Context(), contracts.CreateSession{Name: fmt.Sprintf("Conversation %d %s", i, strings.Repeat("sample ", 12))}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	snapshot.Files = []contracts.File{{Path: "large.log", Content: strings.Repeat("test log entry\n", 200_000)}}
-	handler, err := (remote.Server{Core: firstScreenCore{snapshot: snapshot}, Devices: fixture.devices}).Handler()
+	handler, err := (remote.Server{Core: core, Devices: fixture.devices}).Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,25 +35,13 @@ func TestLargeConversationListThroughRelayDoesNotFetchFullSnapshot(t *testing.T)
 	serveHost(t, fixture, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/snapshot" && !r.URL.Query().Has("shell") {
 			fullReads.Add(1)
-			// Simulate the tunnel ending midway through this large response.
-			record := httptest.NewRecorder()
-			handler.ServeHTTP(record, r)
-			const prefix = 64 << 10
-			if record.Code != http.StatusOK || record.Body.Len() <= prefix {
-				t.Errorf("full fixture response: HTTP %d, %d bytes", record.Code, record.Body.Len())
-				w.WriteHeader(http.StatusInternalServerError)
-				return
-			}
-			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("Content-Length", strconv.Itoa(record.Body.Len()))
-			w.WriteHeader(record.Code)
-			_, _ = w.Write(record.Body.Bytes()[:prefix])
+			http.Error(w, "unexpected full read", http.StatusRequestEntityTooLarge)
 			return
 		}
 		handler.ServeHTTP(w, r)
 	}), certificate)
 
-	target, err := parseTarget(fixture.wsURL + "#" + fixture.hostID)
+	target, err := parseTarget(fixture.address(t, certificate))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,16 +60,7 @@ func TestLargeConversationListThroughRelayDoesNotFetchFullSnapshot(t *testing.T)
 	if got := fullReads.Load(); got != 0 {
 		t.Fatalf("loading a conversation list requested %d full snapshots", got)
 	}
-	if len(first.Sessions) != 112 || len(first.SessionGroups) != 1 || first.SessionGroups[0].ID != "group-1" || len(first.Messages) != 0 {
+	if len(first.Sessions) != count || len(first.SessionGroups) != 1 || first.SessionGroups[0].Title != "Saved conversations" || len(first.Messages) != 0 {
 		t.Fatalf("first screen: %d sessions, %d groups, %d message lists", len(first.Sessions), len(first.SessionGroups), len(first.Messages))
 	}
-}
-
-type firstScreenCore struct {
-	contracts.Service
-	snapshot contracts.Snapshot
-}
-
-func (c firstScreenCore) Snapshot(_ context.Context, sessionIDs ...string) (contracts.Snapshot, error) {
-	return contracts.SessionProjection(c.snapshot, sessionIDs), nil
 }

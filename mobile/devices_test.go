@@ -13,11 +13,9 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/contracts"
-	"gcode/internal/engine"
 	"gcode/internal/i18n"
 	"gcode/internal/relay"
 	"gcode/internal/remote"
-	"gcode/internal/storage"
 )
 
 func TestPairingNoticeStaysInTheFormAndRestoresSettingsNotice(t *testing.T) {
@@ -123,10 +121,7 @@ func TestMobileDevicesKeepIndependentBindingsAndRestoreSelection(t *testing.T) {
 	previousPath := appPath
 	appPath = func(mygo.PathName) (string, error) { return directory, nil }
 	t.Cleanup(func() { appPath = previousPath })
-	certificate, roots := selfSigned(t, "127.0.0.1")
-	previousRoots := testRoots
-	testRoots = roots
-	t.Cleanup(func() { testRoots = previousRoots })
+	certificate, _ := selfSigned(t, "127.0.0.1")
 
 	const password = "fixture-password"
 	relayServer, err := relay.NewServer(relay.Options{Password: password})
@@ -156,15 +151,7 @@ func TestMobileDevicesKeepIndependentBindingsAndRestoreSelection(t *testing.T) {
 			t.Fatal(err)
 		}
 		fixture := &relayFixture{wsURL: relayURL, hostID: identity.ID, identity: identity, devices: devices, dialOptions: relayDialOptions(password)}
-		hostStore, err := storage.Open(storage.Options{Home: t.TempDir()})
-		if err != nil {
-			t.Fatal(err)
-		}
-		core, err := engine.Open(engine.Options{Storage: hostStore})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = core.Close() })
+		core := openMobileHost(t)
 		prepareMobileHost(t, core)
 		var connection *relay.Conn
 		handler, err := remote.Server{
@@ -184,7 +171,7 @@ func TestMobileDevicesKeepIndependentBindingsAndRestoreSelection(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return fixture.wsURL + "#" + fixture.hostID, code
+		return fixture.address(t, certificate), code
 	}
 	first, firstCode := startHost("Desktop host")
 	second, secondCode := startHost("Linux host")
