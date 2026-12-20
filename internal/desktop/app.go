@@ -420,29 +420,7 @@ func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 		a.draft = a.messageDrafts.get("")
 	}
 	a.restoreModelSelection()
-	a.workspace = workbench.New(nil, service)
-	a.workspace.Dispatch = a.dispatchWithResult
-	a.workspace.Update(snapshot)
-	a.workspace.ProjectID = a.projectID
-	a.workspace.OnOpenSurface = func() { a.setPanel(1, true) }
-	a.workspace.OnCloseSurface = func() { a.setPanel(1, false) }
-	a.workspace.OnFileDrag = a.setFileDragActive
-	a.workspace.OnTabDrag = a.setTabDragActive
-	a.workspace.OnTerminalOpen = func(terminal string) bool { return a.claimTerminal(a.workspace, "", terminal) }
-	a.workspace.OnForeignTabDrop = func(drag workbench.TabDrag, at ui.Point) { a.dropForeignWorkspaceTab(drag, at) }
-	a.workspace.OnOpenSession = a.selectSession
-	a.workspace.OnSessionVisible = func(string) { a.refreshSessionSubscription() }
-	a.workspace.OnSessionHidden = func(string) { a.refreshSessionSubscription() }
-	a.workspace.RenderSession = a.sideTranscript
-	a.workspace.RenderBackgroundTasks = a.backgroundTaskDirectoryView
-	a.workspace.RenderSessionAgents = a.sessionAgentDirectoryView
-	a.workspace.RenderBackgroundTask = a.backgroundTaskDetailView
-	a.workspace.OnCloseSession = a.dismissSideComposer
-	a.workspace.OnNewSideChat = a.newSideChat
-	a.workspace.CanNewSideChat = a.canNewSideChat
-	a.workspace.OnToggleExpand = a.toggleWorkspaceExpanded
-	a.workspace.OnAnnotation = a.attachAnnotation
-	a.configureWorkspaceLinks()
+	a.workspace = a.mainWorkspace()
 	a.refreshBackground()
 	return a, nil
 }
@@ -496,31 +474,9 @@ func (a *App) AttachDeviceView(win *mygo.Window) {
 		a.registerFileDragBlurHook(win))
 
 	_ = a.workspace.Close()
-	a.workspace = workbench.New(win, a.service)
-	a.workspace.Dispatch = a.dispatchWithResult
-	a.workspace.Update(a.state)
-	a.workspace.ProjectID = a.projectID
-	a.workspace.OnOpenSurface = func() { a.setPanel(1, true) }
-	a.workspace.OnCloseSurface = func() { a.setPanel(1, false) }
-	a.workspace.OnFileDrag = a.setFileDragActive
-	a.workspace.OnTabDrag = a.setTabDragActive
-	a.workspace.OnTerminalOpen = func(terminal string) bool { return a.claimTerminal(a.workspace, "", terminal) }
-	a.workspace.OnForeignTabDrop = func(drag workbench.TabDrag, at ui.Point) { a.dropForeignWorkspaceTab(drag, at) }
-	a.workspace.OnOpenSession = a.selectSession
-	a.workspace.OnSessionVisible = func(string) { a.refreshSessionSubscription() }
-	a.workspace.OnSessionHidden = func(string) { a.refreshSessionSubscription() }
-	a.workspace.RenderSession = a.sideTranscript
-	a.workspace.RenderBackgroundTasks = a.backgroundTaskDirectoryView
-	a.workspace.RenderSessionAgents = a.sessionAgentDirectoryView
-	a.workspace.RenderBackgroundTask = a.backgroundTaskDetailView
-	a.workspace.OnCloseSession = a.dismissSideComposer
-	a.workspace.OnNewSideChat = a.newSideChat
-	a.workspace.CanNewSideChat = a.canNewSideChat
+	a.workspace = a.mainWorkspace()
 	a.syncNativeAppearance()
 	a.syncNativeLanguage()
-	a.workspace.OnToggleExpand = a.toggleWorkspaceExpanded
-	a.workspace.OnAnnotation = a.attachAnnotation
-	a.configureWorkspaceLinks()
 	a.rebuildLeafWorkspaces()
 	a.refreshSessionSubscription()
 	a.notifications.Start(a.ctx, nativeNotificationSink{activate: func(sessionID string) {

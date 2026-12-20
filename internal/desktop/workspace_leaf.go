@@ -29,14 +29,7 @@ func (a *App) createLeafWorkspace(pane worklayout.PaneID, tabs []workbench.TabRe
 		old.FlushAutosaves()
 		_ = old.Close()
 	}
-	state := workbench.New(a.win, a.service)
-	// The project and conversation attribution comes before the first Update:
-	// the first frame's session files and request scope already name the
-	// leaf's own project and conversation (section 9).
-	state.ProjectID = a.projectID
-	state.SetConversation(a.sessionID)
-	a.wireLeafWorkspace(state, pane)
-	state.Update(a.state)
+	state := a.newWorkspace(pane)
 	a.leafWorkspaces[pane] = state
 	if len(tabs) > 0 {
 		state.Reopen(tabs, active)
@@ -49,11 +42,29 @@ func (a *App) createLeafWorkspace(pane worklayout.PaneID, tabs []workbench.TabRe
 	return state
 }
 
-// wireLeafWorkspace connects one leaf's workbench state to the window. It wires
-// what a leaf can use: the shared command path, file and tab drag reporting,
-// links and previews in the leaf's own workbench. Callbacks that belong to the
-// right-column workspace (side chat, board expand, session tabs) stay with it.
-func (a *App) wireLeafWorkspace(state *workbench.State, pane worklayout.PaneID) {
+func (a *App) mainWorkspace() *workbench.State {
+	state := a.newWorkspace("")
+	state.OnOpenSurface = func() { a.setPanel(1, true) }
+	state.OnCloseSurface = func() { a.setPanel(1, false) }
+	state.OnOpenSession = a.selectSession
+	state.OnSessionVisible = func(string) { a.refreshSessionSubscription() }
+	state.OnSessionHidden = state.OnSessionVisible
+	state.RenderSession = a.sideTranscript
+	state.RenderBackgroundTasks = a.backgroundTaskDirectoryView
+	state.RenderSessionAgents = a.sessionAgentDirectoryView
+	state.RenderBackgroundTask = a.backgroundTaskDetailView
+	state.OnCloseSession = a.dismissSideComposer
+	state.OnNewSideChat = a.newSideChat
+	state.CanNewSideChat = a.canNewSideChat
+	state.OnToggleExpand = a.toggleWorkspaceExpanded
+	state.OnAnnotation = a.attachAnnotation
+	return state
+}
+
+func (a *App) newWorkspace(pane worklayout.PaneID) *workbench.State {
+	state := workbench.New(a.win, a.service)
+	state.ProjectID = a.projectID
+	state.SetConversation(a.sessionID)
 	state.Host = string(pane)
 	state.Dispatch = a.dispatchWithResult
 	state.OnFileDrag = a.setFileDragActive
@@ -66,8 +77,10 @@ func (a *App) wireLeafWorkspace(state *workbench.State, pane worklayout.PaneID) 
 	state.OnLinkConfig = func(sessionID, documentPath string) linkui.Config {
 		return a.linkConfig(sessionID, documentPath, a.openURL)
 	}
-	state.OnForeignTabDrop = func(drag workbench.TabDrag, at ui.Point) { a.dropForeignWorkspaceTab(drag, at) }
+	state.OnForeignTabDrop = a.dropForeignWorkspaceTab
 	state.OnTerminalOpen = func(terminal string) bool { return a.claimTerminal(state, pane, terminal) }
+	state.Update(a.state)
+	return state
 }
 
 // releaseLeafWorkspace drops one leaf's workbench state: its views let go of

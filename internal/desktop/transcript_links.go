@@ -16,15 +16,6 @@ import (
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
-func (a *App) configureWorkspaceLinks() {
-	a.workspace.OnLinkError = a.showLinkError
-	a.workspace.OnOpenExternalFile = a.openExternalWorkspaceFile
-	a.workspace.OnOpenFilePreview = a.openPreviewWorkspaceFile
-	a.workspace.OnLinkConfig = func(sessionID, documentPath string) linkui.Config {
-		return a.linkConfig(sessionID, documentPath, a.openURL)
-	}
-}
-
 func (a *App) showLinkError(err error) {
 	if err != nil {
 		a.notification(toastError, err.Error())

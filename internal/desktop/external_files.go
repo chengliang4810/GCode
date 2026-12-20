@@ -86,12 +86,6 @@ func (a *App) openExternalWorkspaceFile(sessionID string, result contracts.Linke
 	})
 }
 
-// openPreviewWorkspaceFile opens a renderable file, such as HTML or PDF, in the
-// right-column workspace's embedded browser.
-func (a *App) openPreviewWorkspaceFile(sessionID string, result contracts.LinkedFileResult) {
-	a.openPreviewFileWith(sessionID, result, a.workspace.OpenFilePreview)
-}
-
 // openPreviewFileWith opens a renderable file in the workbench that asked for
 // it: the right-column workspace, or a workspace leaf's own workbench, so the
 // preview lands in the leaf whose file link was followed. The preview never
