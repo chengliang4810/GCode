@@ -49,7 +49,7 @@ func TestWorkspaceStreamsCloseOnDeviceRevocation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			req.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+			req.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 			req.Header.Set("Authorization", "Bearer "+token)
 			response, err := server.Client().Do(req)
 			if err != nil {

@@ -22,7 +22,6 @@ var ErrShellOverBudget = errors.New("shell snapshot exceeds its budget")
 var ErrMessageAnchor = errors.New("message page anchor is unknown")
 
 type ShellSnapshot struct {
-	SchemaVersion int                            `json:"schemaVersion"`
 	Revision      uint64                         `json:"revision"`
 	Sequence      uint64                         `json:"sequence"`
 	Sessions      []contracts.Session            `json:"sessions"`
@@ -46,7 +45,6 @@ func ShellOf(snapshot contracts.Snapshot, tail int, sequence uint64) (ShellSnaps
 		}
 	}
 	best := ShellSnapshot{
-		SchemaVersion: snapshot.SchemaVersion,
 		Revision:      snapshot.Revision,
 		Sequence:      sequence,
 		Sessions:      snapshot.Sessions,

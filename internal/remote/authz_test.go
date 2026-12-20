@@ -101,7 +101,7 @@ func (h *authzHost) callWith(scope hostauth.Scope, method, path, body string, wi
 		request.Header.Set("Authorization", "Bearer "+token)
 	}
 	if withProtocol {
-		request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+		request.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 	}
 	if request.URL.Path == "/v1/events" {
 		ctx, cancel := context.WithCancel(request.Context())
@@ -177,7 +177,7 @@ func TestAuthzUnknownDeviceAndRouteAreIndistinguishable(t *testing.T) {
 	host := newAuthzHost(t)
 	for _, path := range []string{"/v1/devices", "/v1/does-not-exist", "/v1/health"} {
 		request := httptest.NewRequest(http.MethodGet, path, nil)
-		request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+		request.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 		request.Header.Set("Authorization", "Bearer "+strings.Repeat("f", 64))
 		recorder := httptest.NewRecorder()
 		host.handler.ServeHTTP(recorder, request)
@@ -265,7 +265,7 @@ func TestProtocolHeaderRequiredExceptHandshakeAndPair(t *testing.T) {
 		if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
 			t.Fatal(err)
 		}
-		if body.Error != ErrProtocol.Error() || len(body.Accept) != 1 || body.Accept[0] != contracts.RemoteProtocolVersion {
+		if body.Error != ErrProtocol.Error() || len(body.Accept) != 1 || body.Accept[0] != ProtocolVersion {
 			t.Fatalf("%s denial body = %+v", path, body)
 		}
 	}
@@ -277,7 +277,7 @@ func TestProtocolHeaderRequiredExceptHandshakeAndPair(t *testing.T) {
 	// A stale version is refused just like a missing one and reports what the
 	// client claimed.
 	request := httptest.NewRequest(http.MethodGet, "/v1/health", nil)
-	request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion+1))
+	request.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion+1))
 	request.Header.Set("Authorization", "Bearer "+host.tokens[hostauth.Admin])
 	response := httptest.NewRecorder()
 	host.handler.ServeHTTP(response, request)
@@ -288,7 +288,7 @@ func TestProtocolHeaderRequiredExceptHandshakeAndPair(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if body.Got != contracts.RemoteProtocolVersion+1 {
+	if body.Got != ProtocolVersion+1 {
 		t.Fatalf("a stale protocol version reported got=%d", body.Got)
 	}
 
@@ -328,7 +328,7 @@ func TestProtocolHeaderRequiredExceptHandshakeAndPair(t *testing.T) {
 	}
 
 	// The response states the host's version on every answer (§10.1).
-	if got := pairResponse.Header().Get(ProtocolHeader); got != strconv.Itoa(contracts.RemoteProtocolVersion) {
+	if got := pairResponse.Header().Get(ProtocolHeader); got != strconv.Itoa(ProtocolVersion) {
 		t.Fatalf("response protocol header = %q", got)
 	}
 }

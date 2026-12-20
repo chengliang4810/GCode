@@ -29,6 +29,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"gcode/internal/remote"
 	"io"
 	"net"
 	"net/http"
@@ -36,6 +37,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -611,7 +613,7 @@ func postJSON(url, token string, payload any) ([]byte, error) {
 		return nil, err
 	}
 	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("X-GCode-Protocol", "2")
+	request.Header.Set(remote.ProtocolHeader, strconv.Itoa(remote.ProtocolVersion))
 	if token != "" {
 		request.Header.Set("Authorization", "Bearer "+token)
 	}
@@ -681,7 +683,7 @@ func tunnelGet(ctx context.Context, client *http.Client, url, token string) ([]b
 	if err != nil {
 		return nil, err
 	}
-	request.Header.Set("X-GCode-Protocol", "2")
+	request.Header.Set(remote.ProtocolHeader, strconv.Itoa(remote.ProtocolVersion))
 	if token != "" {
 		request.Header.Set("Authorization", "Bearer "+token)
 	}
@@ -702,7 +704,7 @@ func tunnelStatus(ctx context.Context, client *http.Client, url, token string) (
 	if err != nil {
 		return 0, err
 	}
-	request.Header.Set("X-GCode-Protocol", "2")
+	request.Header.Set(remote.ProtocolHeader, strconv.Itoa(remote.ProtocolVersion))
 	request.Header.Set("Authorization", "Bearer "+token)
 	response, err := client.Do(request)
 	if err != nil {
@@ -826,7 +828,7 @@ func tunnelPOST(ctx context.Context, client *http.Client, url, token string, pay
 	request.Header.Set("Content-Type", "application/json")
 	// The pairing exchange is the one route a client reaches before it can state
 	// a version; the protocol header is harmless there and required elsewhere.
-	request.Header.Set("X-GCode-Protocol", "2")
+	request.Header.Set(remote.ProtocolHeader, strconv.Itoa(remote.ProtocolVersion))
 	if token != "" {
 		request.Header.Set("Authorization", "Bearer "+token)
 	}

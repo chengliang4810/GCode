@@ -11,7 +11,6 @@ import (
 // Large statistics projections live in statistics.json.
 type PersistedSnapshot struct {
 	Automations     []contracts.Automation   `json:"automations"`
-	SchemaVersion   int                      `json:"schemaVersion"`
 	Revision        uint64                   `json:"revision"`
 	LocalDeviceName string                   `json:"localDeviceName,omitempty"`
 	Projects        []contracts.Project      `json:"projects"`
@@ -51,8 +50,8 @@ func ProjectIndex(snapshot contracts.Snapshot) PersistedSnapshot {
 	return PersistedSnapshot{
 		LocalDeviceName: localDeviceName,
 		Automations:     snapshot.Automations,
-		SchemaVersion:   snapshot.SchemaVersion, Revision: snapshot.Revision,
-		Projects: projects, Sessions: sessions,
+		Revision:        snapshot.Revision,
+		Projects:        projects, Sessions: sessions,
 		SessionGroups: snapshot.SessionGroups, Runs: runs,
 		Terminals: snapshot.Terminals, Attachments: snapshot.Attachments,
 	}
@@ -68,7 +67,7 @@ func (disk PersistedSnapshot) Restore(defaults contracts.Snapshot) contracts.Sna
 		}
 	}
 	defaults.Automations = disk.Automations
-	defaults.SchemaVersion, defaults.Revision = disk.SchemaVersion, disk.Revision
+	defaults.Revision = disk.Revision
 	defaults.Projects, defaults.Sessions = disk.Projects, disk.Sessions
 	defaults.SessionGroups = disk.SessionGroups
 	defaults.Terminals = disk.Terminals

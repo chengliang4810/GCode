@@ -63,7 +63,7 @@ func TestRemoteProviderConfigurationLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		client.http = &http.Client{Transport: protocolTransport{next: host.Client().Transport}}
+		client.http = &http.Client{Transport: host.Client().Transport}
 		t.Cleanup(func() { _ = client.Close() })
 		return client
 	}

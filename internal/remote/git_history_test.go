@@ -93,7 +93,7 @@ func TestRemoteGitHistoryUsesHostAndAuthentication(t *testing.T) {
 		t.Fatal("accepted mismatched project")
 	}
 	request := httptest.NewRequest(http.MethodPost, "/v1/git-history", strings.NewReader(`{"sessionId":"host-session"}`))
-	request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+	request.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusUnauthorized {

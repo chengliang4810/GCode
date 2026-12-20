@@ -633,9 +633,8 @@ func (l *link) firstScreen(ctx context.Context, client *remote.Client) (wire.She
 		return wire.ShellSnapshot{}, fmt.Errorf("read session groups: %w", err)
 	}
 	shell = wire.ShellSnapshot{
-		SchemaVersion: contracts.SchemaVersion,
-		Revision:      min(sessions.Revision, groups.Revision),
-		Sequence:      min(sessions.Sequence, groups.Sequence),
+		Revision: min(sessions.Revision, groups.Revision),
+		Sequence: min(sessions.Sequence, groups.Sequence),
 	}
 	if err := json.Unmarshal(sessions.Value, &shell.Sessions); err != nil {
 		return wire.ShellSnapshot{}, fmt.Errorf("decode sessions: %w", err)

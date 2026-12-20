@@ -175,7 +175,7 @@ func (h *commandHost) doPost(submission commandSubmission) (*http.Response, erro
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Authorization", "Bearer "+h.token)
-	request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+	request.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 	return h.server.Client().Do(request)
 }
 
@@ -237,7 +237,7 @@ func (h *commandHost) openStream(t *testing.T, sessionIDs ...string) <-chan sseF
 		t.Fatal(err)
 	}
 	request.Header.Set("Authorization", "Bearer "+h.token)
-	request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+	request.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 	response, err := h.server.Client().Do(request)
 	if err != nil {
 		t.Fatal(err)
@@ -688,7 +688,7 @@ func TestCommandReceiptFrameCarriesNoState(t *testing.T) {
 	if nosniff := frame.header.Get("X-Content-Type-Options"); nosniff != "nosniff" {
 		t.Fatalf("the stream skipped the authorize gate: X-Content-Type-Options = %q", nosniff)
 	}
-	if protocol := frame.header.Get(ProtocolHeader); protocol != strconv.Itoa(contracts.RemoteProtocolVersion) {
+	if protocol := frame.header.Get(ProtocolHeader); protocol != strconv.Itoa(ProtocolVersion) {
 		t.Fatalf("the stream skipped the protocol header gate: %q", protocol)
 	}
 	if frame.id != "" {
@@ -836,7 +836,7 @@ func TestCommandIdempotencyClientAcceptsLongReplayReceipt(t *testing.T) {
 // TestCommandIdempotencyBudgetMatchesGates keeps the two numbers the ledger hardcodes in
 // step with the machine-readable budget the gate file publishes.
 func TestCommandIdempotencyBudgetMatchesGates(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "remote-protocol-v2-gates.json"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "remote-protocol-gates.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

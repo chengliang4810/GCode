@@ -134,7 +134,7 @@ func TestAttachmentChunkedUploadRejectsActualOversize(t *testing.T) {
 	request.ContentLength = -1
 	request.Header.Set("Content-Type", "application/octet-stream")
 	request.Header.Set("Authorization", "Bearer "+token)
-	request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+	request.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusRequestEntityTooLarge {
@@ -171,7 +171,7 @@ func TestAttachmentUploadEnforcesBinaryBoundaryBeforeImport(t *testing.T) {
 			request.ContentLength = tc.length
 			request.Header.Set("Content-Type", tc.contentType)
 			request.Header.Set("Authorization", "Bearer "+token)
-			request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+			request.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, request)
 			if response.Code != tc.want {

@@ -16,7 +16,7 @@ import (
 	"gcode/internal/remote/wire"
 )
 
-// The idempotency budget. The numbers mirror docs/remote-protocol-v2-gates.json
+// The idempotency budget. The numbers mirror docs/remote-protocol-gates.json
 // (budgets.idempotencyEntries and budgets.idempotencySeconds); the gate test
 // reads that same file, so a drift between the two fails instead of shipping.
 const (

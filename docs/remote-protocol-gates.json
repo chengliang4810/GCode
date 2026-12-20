@@ -1,0 +1,6 @@
+{
+  "budgets": {
+    "idempotencyEntries": 256,
+    "idempotencySeconds": 86400
+  }
+}

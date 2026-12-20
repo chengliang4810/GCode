@@ -30,14 +30,14 @@ func readStatistics(root string) (Statistics, error) {
 	if err := json.Unmarshal(data, &stats); err != nil {
 		return Statistics{}, fmt.Errorf("read engine statistics: %w", err)
 	}
-	if stats.Format != engineDiskFormat {
+	if stats.Format != FormatVersion {
 		return Statistics{}, errors.New("unsupported engine statistics format")
 	}
 	return stats, nil
 }
 
 func writeStatistics(root string, stats Statistics) error {
-	stats.Format = engineDiskFormat
+	stats.Format = FormatVersion
 	data, err := json.Marshal(stats)
 	if err != nil {
 		return err

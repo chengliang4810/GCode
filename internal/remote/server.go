@@ -127,7 +127,7 @@ func (s Server) Handler() (http.Handler, error) {
 func (s Server) authorize(mux *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+		w.Header().Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 		_, pattern := mux.Handler(r)
 		need, known := routeScope(r.Method, pattern)
 		if !known {
@@ -142,8 +142,7 @@ func (s Server) authorize(mux *http.ServeMux) http.Handler {
 			mux.ServeHTTP(w, r)
 			return
 		}
-		version, present := ParseProtocolHeader(r)
-		if !present || version != contracts.RemoteProtocolVersion {
+		if version := requestProtocol(r); version != ProtocolVersion {
 			ProtocolMismatch(w, version)
 			return
 		}

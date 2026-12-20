@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"gcode/internal/contracts"
 	"gcode/internal/host"
 	"gcode/internal/hostauth"
 	"gcode/internal/storage"
@@ -345,7 +344,7 @@ func TestPairingEndpointStatusCodes(t *testing.T) {
 	}
 	issue := httptest.NewRequest(http.MethodPost, "/v1/pair/code", nil)
 	issue.Header.Set("Authorization", "Bearer "+accepted.Token)
-	issue.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+	issue.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 	issued := httptest.NewRecorder()
 	handler.ServeHTTP(issued, issue)
 	if issued.Code != http.StatusOK || issued.Header().Get("Cache-Control") != "no-store" {

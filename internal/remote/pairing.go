@@ -13,9 +13,6 @@ import (
 	"gcode/internal/storage"
 )
 
-// The pairing exchange replaces the static shared token the v1 host used. Every
-// literal below is a rule from docs/remote-protocol-v2.md §7.2 and §7.6; the
-// table-driven tests read the same constants, so a rule cannot drift.
 const (
 	// pairingCodeTTL is how long one code stays live. Ten minutes is short
 	// enough that a leaked code is only a short window and long enough for a

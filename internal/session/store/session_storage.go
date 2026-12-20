@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-const engineDiskFormat = 4
+const FormatVersion = 4
 
 type Index struct {
 	Format   int               `json:"format"`
@@ -67,10 +67,10 @@ func (e *Repository) Load() error {
 	}
 	var disk Index
 	if err := json.Unmarshal(data, &disk); err != nil {
-		return fmt.Errorf("read engine index: %w", err)
+		return fmt.Errorf("read session index: %w", err)
 	}
-	if disk.Format != engineDiskFormat || disk.Snapshot.SchemaVersion != contracts.SchemaVersion {
-		return errors.New("unsupported engine storage format; existing data was not changed")
+	if disk.Format != FormatVersion {
+		return errors.New("unsupported session storage format; existing data was not changed")
 	}
 	e.indexHash, e.indexHashKnown = sha256.Sum256(data), true
 	*e.state = disk.Snapshot.Restore(*e.state)
@@ -88,7 +88,7 @@ func (e *Repository) Load() error {
 	e.OutputRefs = disk.ToolOutputRefs
 	e.PendingCleanup = disk.SessionGarbage
 	if e.Records == nil {
-		return errors.New("engine index is missing conversation records")
+		return errors.New("session index is missing conversation records")
 	}
 	e.state.Messages = make(map[string][]contracts.Message)
 	e.state.ContextUsage = make(map[string]contracts.ContextUsage)
@@ -361,7 +361,7 @@ func (e *Repository) Commit(required ...string) (resultErr error) {
 	}
 	durable := ProjectIndex(*e.state)
 	durable.Terminals = snapshot.Terminals
-	stats := Statistics{Format: engineDiskFormat, Metrics: e.state.Metrics, ApplicationUsage: e.state.ApplicationUsage}
+	stats := Statistics{Format: FormatVersion, Metrics: e.state.Metrics, ApplicationUsage: e.state.ApplicationUsage}
 	if len(unavailable) > 0 {
 		// A record and its index summary commit together. An unrelated online
 		// save must not publish metadata for a historical record we could not
@@ -425,7 +425,7 @@ func (e *Repository) Commit(required ...string) (resultErr error) {
 		}
 		e.StatisticsDirty = false
 	}
-	index, err := json.Marshal(Index{Format: engineDiskFormat, Snapshot: durable, Records: records, Images: images, ImageGarbage: imageGarbage, ToolOutputRefs: outputRefs, SessionGarbage: e.PendingCleanup})
+	index, err := json.Marshal(Index{Format: FormatVersion, Snapshot: durable, Records: records, Images: images, ImageGarbage: imageGarbage, ToolOutputRefs: outputRefs, SessionGarbage: e.PendingCleanup})
 	if err != nil {
 		return err
 	}

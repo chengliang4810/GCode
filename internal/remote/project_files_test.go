@@ -51,7 +51,7 @@ func TestProjectDownloadResponsePolicy(t *testing.T) {
 				t.Fatal(err)
 			}
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, projectDownloadPath+"?projectId="+id+"&path=notes.txt", nil)
-			req.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+			req.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 			req.Header.Set("Authorization", "Bearer "+token)
 			if tc.byteRange != "" {
 				req.Header.Set("Range", tc.byteRange)
@@ -143,7 +143,7 @@ func TestRemoteProjectFileBrowserUsesRegisteredHostRootWithoutSession(t *testing
 	}
 	unauthed := httptest.NewRecorder()
 	unauthedRequest := httptest.NewRequest(http.MethodPost, projectFilesPath, nil)
-	unauthedRequest.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+	unauthedRequest.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 	handler.ServeHTTP(unauthed, unauthedRequest)
 	if unauthed.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated project files status = %d", unauthed.Code)
@@ -206,7 +206,7 @@ func TestRemoteProjectFileBrowserUsesRegisteredHostRootWithoutSession(t *testing
 			t.Fatalf("updated download = %+v, %v", changed, err)
 		}
 		unauthenticated := httptest.NewRequest(http.MethodGet, projectDownloadPath+"?projectId="+request.ProjectID+"&path=ignored", nil)
-		unauthenticated.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+		unauthenticated.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 		unauthenticated.Header.Set("If-None-Match", "*")
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, unauthenticated)
@@ -214,7 +214,7 @@ func TestRemoteProjectFileBrowserUsesRegisteredHostRootWithoutSession(t *testing
 			t.Fatalf("unauthenticated download status = %d", response.Code)
 		}
 		streamRequest := httptest.NewRequest(http.MethodGet, projectFileStreamPath+"?projectId="+request.ProjectID+"&path=ignored", nil)
-		streamRequest.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+		streamRequest.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 		response = httptest.NewRecorder()
 		handler.ServeHTTP(response, streamRequest)
 		if response.Code != http.StatusUnauthorized {

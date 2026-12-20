@@ -12,7 +12,7 @@ import (
 )
 
 func newShellSnapshotFixture(n, count, textBytes int) contracts.Snapshot {
-	snapshot := contracts.Snapshot{SchemaVersion: contracts.SchemaVersion, Revision: 77, Messages: map[string][]contracts.Message{}}
+	snapshot := contracts.Snapshot{Revision: 77, Messages: map[string][]contracts.Message{}}
 	for index := 0; index < n; index++ {
 		id := fmt.Sprintf("s_%02d", index)
 		snapshot.Sessions = append(snapshot.Sessions, contracts.Session{ID: id, Title: fmt.Sprintf("Conversation %02d", index)})

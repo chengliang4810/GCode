@@ -136,7 +136,7 @@ func TestRemoteLinkedFilesReadOwningHostAndAuthenticate(t *testing.T) {
 		t.Fatal(err)
 	}
 	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+	request.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		t.Fatal(err)
@@ -151,7 +151,7 @@ func TestRemoteLinkedFilesReadOwningHostAndAuthenticate(t *testing.T) {
 			t.Fatal(err)
 		}
 		request.Header.Set("Authorization", "Bearer "+token)
-		request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+		request.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 		response, err := http.DefaultClient.Do(request)
 		if err != nil {
 			t.Fatal(err)

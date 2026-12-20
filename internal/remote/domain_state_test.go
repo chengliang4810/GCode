@@ -31,7 +31,6 @@ func openSnapshotHost(t *testing.T, state contracts.Snapshot) *gcodehost.Host {
 		t.Fatal(err)
 	}
 	defer roots.Close()
-	state.SchemaVersion = contracts.SchemaVersion
 	journal := sessionstore.New(roots, &state)
 	for i := range state.Sessions {
 		item := &state.Sessions[i]

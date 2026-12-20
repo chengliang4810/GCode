@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"testing"
 
-	"gcode/internal/contracts"
 	gcodehost "gcode/internal/host"
 	"gcode/internal/hostauth"
 	"gcode/internal/storage"
@@ -51,7 +50,7 @@ func TestGlobalInstructionsRemoteHostAndAuthentication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	anonymous.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+	anonymous.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 	response, err := http.DefaultClient.Do(anonymous)
 	if err != nil {
 		t.Fatal(err)

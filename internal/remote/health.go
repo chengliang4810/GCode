@@ -64,9 +64,7 @@ func (s Server) handshake(w http.ResponseWriter, _ *http.Request) {
 	body := handshakeBody{
 		HostID:   s.Meta.ID,
 		HostName: s.Meta.Name,
-		// RM4 已把协议翻牌到 2：握手是客户端唯一能问"这台宿主说哪一版"的地方，
-		// 客户端按它决定能否连接，不静默降级（协议 §10.1）。
-		Protocol: handshakeProtocol{Current: contracts.RemoteProtocolVersion, Min: contracts.RemoteProtocolVersion},
+		Protocol: handshakeProtocol{Current: ProtocolVersion, Min: ProtocolVersion},
 		App:      handshakeApp{Version: s.Meta.Version, Commit: s.Meta.Commit},
 		Pairing:  handshakePairing{Available: true, Required: true},
 		TLS:      handshakeTLS{Enabled: s.Meta.TLS},

@@ -28,10 +28,9 @@ func benchmarkSessionPersistenceCore(b *testing.B, count int) *Host {
 	core := &Host{
 		storage: store,
 		state: contracts.Snapshot{
-			SchemaVersion: contracts.SchemaVersion,
-			Revision:      1,
-			Messages:      make(map[string][]contracts.Message),
-			ContextUsage:  make(map[string]contracts.ContextUsage),
+			Revision:     1,
+			Messages:     make(map[string][]contracts.Message),
+			ContextUsage: make(map[string]contracts.ContextUsage),
 		},
 	}
 	core.journal = sessionstore.New(core.storage, &core.state)

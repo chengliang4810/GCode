@@ -62,7 +62,7 @@ func TestDisconnectDoesNotCancelHostTaskAndReconnectRestoresState(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	anonymous.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+	anonymous.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 	unauthorized, err := http.DefaultClient.Do(anonymous)
 	if err != nil {
 		t.Fatal(err)

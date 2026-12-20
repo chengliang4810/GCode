@@ -4,9 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strings"
+	"strconv"
 
-	"gcode/internal/contracts"
 	"gcode/internal/hostauth"
 )
 
@@ -14,6 +13,8 @@ import (
 // request. The handshake and the pairing exchange are the only two endpoints
 // that may omit it: a client that cannot state its version must not act.
 const ProtocolHeader = "X-GCode-Protocol"
+
+const ProtocolVersion = 3
 
 // maxDevices is the protocol ceiling on paired clients. The seventeenth device
 // is refused with 429 and nothing is written, so the device table cannot grow
@@ -71,7 +72,7 @@ func Unauthorized(w http.ResponseWriter) {
 func ProtocolMismatch(w http.ResponseWriter, got int) {
 	writeProtocolError(w, http.StatusUpgradeRequired, ProtocolError{
 		Error:   unsupportedCode,
-		Accept:  []int{contracts.RemoteProtocolVersion},
+		Accept:  []int{ProtocolVersion},
 		Got:     got,
 		Message: "宿主协议与客户端不一致，请更新客户端",
 	})
@@ -82,29 +83,18 @@ func ScopeDenied(w http.ResponseWriter) {
 	writeProtocolError(w, http.StatusForbidden, ProtocolError{Error: forbiddenCode})
 }
 
-// ParseProtocolHeader reads the client's stated version. A missing header is
-// reported as version 0 so callers can tell "absent" from "wrong".
-func ParseProtocolHeader(r *http.Request) (version int, present bool) {
-	value := strings.TrimSpace(r.Header.Get(ProtocolHeader))
-	if value == "" {
-		return 0, false
+func requestProtocol(r *http.Request) int {
+	values := r.Header.Values(ProtocolHeader)
+	if len(values) != 1 {
+		return 0
 	}
-	version = 0
-	for _, r := range value {
-		if r < '0' || r > '9' {
-			return 0, true
-		}
-		version = version*10 + int(r-'0')
-		if version > 1_000_000 {
-			return 0, true
-		}
+	version, err := strconv.ParseUint(values[0], 10, 31)
+	if err != nil {
+		return 0
 	}
-	return version, true
+	return int(version)
 }
 
-// routeScopes is the canonical scope of every protected route pattern. The
-// registration helpers and the protocol document table both read it; a route
-// that is missing here is an internal error, not an implicit allow.
 var routeScopes = map[string]hostauth.Scope{
 	"POST /v1/worktrees/list":            hostauth.Read,
 	"POST /v1/worktrees/create":          hostauth.Control,

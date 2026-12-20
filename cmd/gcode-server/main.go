@@ -24,13 +24,13 @@ import (
 
 	"gcode/internal/appinfo"
 	"gcode/internal/applog"
-	"gcode/internal/contracts"
 	gcodehost "gcode/internal/host"
 	"gcode/internal/hostauth"
 	"gcode/internal/hostrelay"
 	"gcode/internal/pairinvite"
 	"gcode/internal/relay"
 	"gcode/internal/remote"
+	sessionstore "gcode/internal/session/store"
 	"gcode/internal/storage"
 )
 
@@ -493,7 +493,7 @@ func printVersion() {
 	}
 	fmt.Printf("gcode-server %s commit=%s\n", version, commit)
 	fmt.Printf("go=%s %s/%s schema=%d protocol=%d\n", runtime.Version(), runtime.GOOS, runtime.GOARCH,
-		contracts.SchemaVersion, contracts.RemoteProtocolVersion)
+		sessionstore.FormatVersion, remote.ProtocolVersion)
 }
 
 // shortBootID distinguishes restarts of the same host without becoming a

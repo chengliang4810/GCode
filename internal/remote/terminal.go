@@ -4,13 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"gcode/internal/contracts"
 	"io"
 	"net/http"
 	"net/url"
 	"time"
-
-	"gcode/internal/appinfo"
-	"gcode/internal/contracts"
 )
 
 func (s Server) terminalHandlers(mux *http.ServeMux) {
@@ -137,10 +135,8 @@ func (s *terminalStream) writeChunk(data []byte) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	request.Header.Set("Authorization", "Bearer "+s.client.token)
 	request.Header.Set("Content-Type", "application/octet-stream")
-	request.Header.Set("User-Agent", appinfo.UserAgent)
-	response, err := s.client.http.Do(request)
+	response, err := s.client.send(request)
 	if err != nil {
 		return 0, err
 	}

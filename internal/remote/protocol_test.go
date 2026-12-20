@@ -19,7 +19,6 @@ import (
 
 func protocolData(sessions, messagesPerSession, textBytes int) contracts.Snapshot {
 	data := contracts.Snapshot{
-		SchemaVersion: contracts.SchemaVersion,
 		Revision:      901,
 		Messages:      map[string][]contracts.Message{},
 		SessionGroups: []contracts.SessionGroup{{ID: "group-research", Title: "Research", Order: 1}},
@@ -61,7 +60,7 @@ func serveProtocolData(t *testing.T, data contracts.Snapshot) *authzHost {
 	return serveTestHost(t, openSnapshotHost(t, data))
 }
 
-func TestProtocolV2ShellSequenceCannotSkipConcurrentChanges(t *testing.T) {
+func TestProtocolShellSequenceCannotSkipConcurrentChanges(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		sessions int
@@ -110,7 +109,7 @@ func decodeBody[T any](t *testing.T, recorder *httptest.ResponseRecorder) T {
 	return body
 }
 
-func TestProtocolV2HandshakeReportsTwo(t *testing.T) {
+func TestProtocolHandshakeReportsCurrentVersion(t *testing.T) {
 	t.Parallel()
 	host := serveProtocolData(t, protocolData(12, 0, 0))
 	recorder := host.callWith("", http.MethodGet, "/v1/handshake", "", false)
@@ -127,8 +126,8 @@ func TestProtocolV2HandshakeReportsTwo(t *testing.T) {
 			CommandBytes  int `json:"commandBytes"`
 		} `json:"limits"`
 	}](t, recorder)
-	if body.Protocol.Current != 2 || body.Protocol.Min != 2 {
-		t.Fatalf("protocol = %+v, want current=2 min=2", body.Protocol)
+	if body.Protocol.Current != ProtocolVersion || body.Protocol.Min != ProtocolVersion {
+		t.Fatalf("protocol = %+v, want current=min=%d", body.Protocol, ProtocolVersion)
 	}
 	if body.Limits.ScopeSessions != maxSessionScopeIDs || body.Limits.CommandBytes != maxCommandBytes {
 		t.Fatalf("limits = %+v", body.Limits)
@@ -138,7 +137,7 @@ func TestProtocolV2HandshakeReportsTwo(t *testing.T) {
 	}
 }
 
-func TestProtocolV2MismatchAnswers426WithAcceptTwo(t *testing.T) {
+func TestProtocolRejectsOtherVersionsBeforeDispatch(t *testing.T) {
 	t.Parallel()
 	host := serveProtocolData(t, protocolData(2, 4, 32))
 	protected := []struct {
@@ -156,22 +155,24 @@ func TestProtocolV2MismatchAnswers426WithAcceptTwo(t *testing.T) {
 	}
 	for _, route := range protected {
 		for _, test := range []struct {
-			name    string
-			version string
-			present bool
-			got     int
+			name     string
+			versions []string
+			got      int
 		}{
-			{"missing header", "", false, 0},
-			{"stale version 1", "1", true, 1},
-			{"unknown version 3", "3", true, 3},
+			{"missing header", nil, 0},
+			{"invalid header", []string{"3.0"}, 0},
+			{"duplicate header", []string{strconv.Itoa(ProtocolVersion), "2"}, 0},
+			{"stale version 1", []string{"1"}, 1},
+			{"stale version 2", []string{"2"}, 2},
+			{"unknown version", []string{strconv.Itoa(ProtocolVersion + 1)}, ProtocolVersion + 1},
 		} {
 			request := httptest.NewRequest(route.method, route.path, strings.NewReader(route.body))
 			if route.body != "" {
 				request.Header.Set("Content-Type", "application/json")
 			}
 			request.Header.Set("Authorization", "Bearer "+host.tokens[hostauth.Admin])
-			if test.present {
-				request.Header.Set(ProtocolHeader, test.version)
+			for _, v := range test.versions {
+				request.Header.Add(ProtocolHeader, v)
 			}
 			recorder := httptest.NewRecorder()
 			host.handler.ServeHTTP(recorder, request)
@@ -182,8 +183,8 @@ func TestProtocolV2MismatchAnswers426WithAcceptTwo(t *testing.T) {
 			if body.Error != ErrProtocol.Error() {
 				t.Fatalf("%s %s: error = %q", route.method, route.path, body.Error)
 			}
-			if len(body.Accept) != 1 || body.Accept[0] != 2 {
-				t.Fatalf("%s %s: accept = %v, want [2]", route.method, route.path, body.Accept)
+			if len(body.Accept) != 1 || body.Accept[0] != ProtocolVersion {
+				t.Fatalf("%s %s: accept = %v, want [%d]", route.method, route.path, body.Accept, ProtocolVersion)
 			}
 			if body.Got != test.got {
 				t.Fatalf("%s %s: got = %d, want %d", route.method, route.path, body.Got, test.got)
@@ -194,19 +195,19 @@ func TestProtocolV2MismatchAnswers426WithAcceptTwo(t *testing.T) {
 		}
 		if route.reachable {
 			if recorder := host.call(hostauth.Admin, route.method, route.path, route.body); recorder.Code == http.StatusUpgradeRequired {
-				t.Fatalf("%s %s refused a client that states 2", route.method, route.path)
+				t.Fatalf("%s %s refused the current version", route.method, route.path)
 			}
 		}
 	}
 	if recorder := host.callWith("", http.MethodGet, "/v1/handshake", "", false); recorder.Code != http.StatusOK {
 		t.Fatalf("handshake without a version answered %d", recorder.Code)
 	}
-	if got := host.call(hostauth.Admin, http.MethodGet, "/v1/health", "").Header().Get(ProtocolHeader); got != "2" {
-		t.Fatalf("response protocol header = %q, want 2", got)
+	if got := host.call(hostauth.Admin, http.MethodGet, "/v1/health", "").Header().Get(ProtocolHeader); got != strconv.Itoa(ProtocolVersion) {
+		t.Fatalf("response protocol header = %q, want %d", got, ProtocolVersion)
 	}
 }
 
-func TestProtocolV2ShellStaysWithinBudgetAndReportsTruncatedTail(t *testing.T) {
+func TestProtocolShellStaysWithinBudgetAndReportsTruncatedTail(t *testing.T) {
 	t.Parallel()
 	host := serveProtocolData(t, protocolData(12, 40, 400))
 	recorder := host.call(hostauth.Read, http.MethodGet, "/v1/snapshot?shell=1", "")
@@ -264,7 +265,7 @@ func TestProtocolV2ShellStaysWithinBudgetAndReportsTruncatedTail(t *testing.T) {
 	}
 }
 
-func TestProtocolV2ShellKeepsShortTranscriptsWhole(t *testing.T) {
+func TestProtocolShellKeepsShortTranscriptsWhole(t *testing.T) {
 	t.Parallel()
 	host := serveProtocolData(t, protocolData(12, 2, 16))
 	recorder := host.call(hostauth.Read, http.MethodGet, "/v1/snapshot?shell=1", "")
@@ -289,7 +290,7 @@ func TestProtocolV2ShellKeepsShortTranscriptsWhole(t *testing.T) {
 	t.Logf("short shell: %d B raw, tail=%d", recorder.Body.Len(), shell.Tail)
 }
 
-func TestProtocolV2ShellOverBudgetIsRefused(t *testing.T) {
+func TestProtocolShellOverBudgetIsRefused(t *testing.T) {
 	t.Parallel()
 	data := protocolData(12, 0, 0)
 	for index := range data.Sessions {
@@ -311,7 +312,7 @@ func TestProtocolV2ShellOverBudgetIsRefused(t *testing.T) {
 	}
 }
 
-func TestProtocolV2ShellSelectorRejectsOtherValues(t *testing.T) {
+func TestProtocolShellSelectorRejectsOtherValues(t *testing.T) {
 	t.Parallel()
 	host := serveProtocolData(t, protocolData(2, 2, 16))
 	recorder := host.call(hostauth.Read, http.MethodGet, "/v1/snapshot?shell=0", "")
@@ -323,7 +324,7 @@ func TestProtocolV2ShellSelectorRejectsOtherValues(t *testing.T) {
 	}
 }
 
-func TestProtocolV2MessagePagesContinueFromAnchor(t *testing.T) {
+func TestProtocolMessagePagesContinueFromAnchor(t *testing.T) {
 	t.Parallel()
 	data := protocolData(2, 50, 64)
 	host := serveProtocolData(t, data)
@@ -387,7 +388,7 @@ func TestProtocolV2MessagePagesContinueFromAnchor(t *testing.T) {
 
 }
 
-func TestProtocolV2MessagePageRefusesBadRequests(t *testing.T) {
+func TestProtocolMessagePageRefusesBadRequests(t *testing.T) {
 	t.Parallel()
 	host := serveProtocolData(t, protocolData(2, 5, 32))
 	for _, test := range []struct {
@@ -423,7 +424,7 @@ func TestProtocolV2MessagePageRefusesBadRequests(t *testing.T) {
 	}
 }
 
-func TestProtocolV2ClientReadsOversizedSingleMessageAndAdvancesAnchor(t *testing.T) {
+func TestProtocolClientReadsOversizedSingleMessageAndAdvancesAnchor(t *testing.T) {
 	t.Parallel()
 	data := protocolData(1, 2, 1)
 	data.Messages["session00000"][0].Blocks[0].Text = strings.Repeat("x", wire.MessagePageBytes+8192)
@@ -471,7 +472,7 @@ func TestProtocolV2ClientReadsOversizedSingleMessageAndAdvancesAnchor(t *testing
 	}
 }
 
-func TestProtocolV2ClientRoundTrip(t *testing.T) {
+func TestProtocolClientRoundTrip(t *testing.T) {
 	t.Parallel()
 	data := protocolData(12, 40, 400)
 	devices, token := testPairedDevices(t, hostauth.Read)

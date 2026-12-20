@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"testing"
 	"time"
 
@@ -76,7 +77,7 @@ func terminalStreamRequest(t *testing.T, ctx context.Context, finished bool) (ht
 		t.Fatal(err)
 	}
 	request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/v1/terminals/"+tid+"/stream", nil)
-	request.Header.Set(ProtocolHeader, "2")
+	request.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 	request.Header.Set("Authorization", "Bearer "+token)
 	return handler, request, devices, id
 }

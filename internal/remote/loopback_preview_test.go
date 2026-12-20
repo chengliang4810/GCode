@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -78,7 +79,7 @@ func TestLoopbackPreviewPairedRoute(t *testing.T) {
 		}
 		body, _ := json.Marshal(loopbackPreviewRequest{URL: raw})
 		r := httptest.NewRequest(http.MethodPost, loopbackPreviewPath, strings.NewReader(string(body)))
-		r.Header.Set(ProtocolHeader, "2")
+		r.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 		r.Header.Set("Authorization", "Bearer "+bearer)
 		r.Header.Set("Cookie", "fixture=cookie")
 		r.Header.Set("X-Forwarded-Host", "unused.example.test")

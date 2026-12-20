@@ -111,9 +111,9 @@ func TestNewClientWithoutADialerKeepsTheSystemDialer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build the client: %v", err)
 	}
-	transport, ok := client.http.Transport.(protocolTransport).next.(*http.Transport)
+	transport, ok := client.http.Transport.(*http.Transport)
 	if !ok {
-		t.Fatalf("transport is %T, want the standard one", client.http.Transport.(protocolTransport).next)
+		t.Fatalf("transport is %T, want the standard one", client.http.Transport)
 	}
 	if transport.DialTLSContext != nil {
 		t.Fatal("a client without a dialer was given one")

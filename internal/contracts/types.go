@@ -1,4 +1,4 @@
-// Package contracts defines versioned, framework-independent desktop data.
+// Package contracts defines the Go interfaces and data shared by hosts and clients.
 package contracts
 
 import (
@@ -8,14 +8,6 @@ import (
 
 	"gcode/internal/model"
 )
-
-const SchemaVersion = 1
-
-// RemoteProtocolVersion is the wire protocol the remote adapter speaks. It is a
-// protocol fact, not a storage fact: SchemaVersion keeps the persisted meaning.
-// RM4 turned it over from 1 to 2 in one commit with the frame shapes; there is
-// deliberately no downgrade branch (AGENTS.md §1, protocol §11.1).
-const RemoteProtocolVersion = 2
 
 type SessionStatus string
 
@@ -35,7 +27,6 @@ type Snapshot struct {
 	Runtime          *RuntimeInfo                   `json:"runtime,omitempty"`
 	CustomProviders  []ProviderConfiguration        `json:"customProviders,omitempty"`
 	ModelCatalog     ModelCatalogState              `json:"modelCatalog"`
-	SchemaVersion    int                            `json:"schemaVersion"`
 	Revision         uint64                         `json:"revision"`
 	Projects         []Project                      `json:"projects"`
 	Devices          []Device                       `json:"devices"`
@@ -492,9 +483,6 @@ type Shortcut struct {
 	Group string `json:"group"`
 }
 
-// Event is one frame on a subscription. It does not repeat the protocol
-// version: the client states it on every request and the handshake agrees on it,
-// while Snapshot.SchemaVersion keeps the persisted-shape meaning.
 type Event struct {
 	DeltaAt    time.Time   `json:"deltaAt,omitzero"`
 	ResourceID string      `json:"resourceId,omitempty"`

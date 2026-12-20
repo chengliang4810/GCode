@@ -44,38 +44,6 @@ type Client struct {
 	wake chan struct{}
 }
 
-// protocolTransport states the protocol version on every request the client
-// sends, including the ones other files build by hand (terminal input). The
-// pairing exchange is the single exception the protocol document allows, so its
-// path is skipped and the request leaves without a version and without a
-// credential.
-//
-// A retry also drops the connections the transport is holding idle. Through a
-// relay each pooled connection is a stream the relay is still counting against
-// the device, and a socket that died silently is handed to the next request as
-// if it were healthy, which spends a whole request timeout before failing.
-type protocolTransport struct {
-	next http.RoundTripper
-}
-
-// CloseIdleConnections releases the relay slots held by pooled connections.
-func (t protocolTransport) CloseIdleConnections() {
-	if transport, ok := t.next.(interface{ CloseIdleConnections() }); ok {
-		transport.CloseIdleConnections()
-	}
-}
-
-func (t protocolTransport) RoundTrip(request *http.Request) (*http.Response, error) {
-	if path := strings.TrimSuffix(request.URL.Path, "/"); path == "/v1/pair" {
-		return t.next.RoundTrip(request)
-	}
-	// Clone instead of editing the caller's request: a RoundTripper must treat
-	// the request it is handed as read-only.
-	stamped := request.Clone(request.Context())
-	stamped.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
-	return t.next.RoundTrip(stamped)
-}
-
 // DialFunc opens one connection to a host. The remote client normally lets
 // net/http dial the address; a host reached through a relay supplies a function
 // that opens a relay stream and runs the host's TLS inside it. Network and
@@ -99,18 +67,11 @@ func (c *Client) WakeNow() {
 	}
 }
 
-// newTransport is the transport both constructors start from. The protocol
-// transport wraps it, so every request states its version.
-func newTransport() *http.Transport {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.ResponseHeaderTimeout = 30 * time.Second
-	return transport
-}
-
 // clientOn builds a client whose connections come from dial. A nil dial keeps
 // net/http's own dialer, so the ordinary constructors share this path.
 func clientOn(host, token string, dial DialFunc) *Client {
-	transport := newTransport()
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.ResponseHeaderTimeout = 30 * time.Second
 	if dial != nil {
 		// The dialer returns a connection that has already run the host's TLS
 		// inside the tunnel, so it belongs on DialTLSContext: a DialContext
@@ -138,7 +99,7 @@ func clientOn(host, token string, dial DialFunc) *Client {
 		url:   host,
 		token: token,
 		http: &http.Client{
-			Transport:     protocolTransport{next: transport},
+			Transport:     transport,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 		done: make(chan struct{}),
@@ -249,6 +210,7 @@ func (c *Client) send(request *http.Request) (*http.Response, error) {
 func (c *Client) sendAcceptingStatus(request *http.Request, extraStatus int) (*http.Response, error) {
 	if c.token != "" {
 		request.Header.Set("Authorization", "Bearer "+c.token)
+		request.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 	}
 	request.Header.Set("User-Agent", appinfo.UserAgent)
 	response, err := c.http.Do(request)

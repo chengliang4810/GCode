@@ -77,7 +77,7 @@ func TestHandshakeAnswersWithoutCredentialsWithinBudget(t *testing.T) {
 	if body.HostID != "b7f1c0de" || body.HostName != "studio" {
 		t.Fatalf("identity is missing: %+v", body)
 	}
-	if body.Protocol.Current != contracts.RemoteProtocolVersion || body.Protocol.Min != contracts.RemoteProtocolVersion {
+	if body.Protocol.Current != ProtocolVersion || body.Protocol.Min != ProtocolVersion {
 		t.Fatalf("protocol = %+v", body.Protocol)
 	}
 	if body.App.Version != "0.0.9-beta" || body.App.Commit != "3d85108f1234" {
@@ -107,7 +107,7 @@ func TestHealthRequiresCredentialsAndReportsEngineState(t *testing.T) {
 	}
 
 	request := httptest.NewRequest(http.MethodGet, "/v1/health", nil)
-	request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+	request.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusUnauthorized {
@@ -115,7 +115,7 @@ func TestHealthRequiresCredentialsAndReportsEngineState(t *testing.T) {
 	}
 
 	request = httptest.NewRequest(http.MethodGet, "/v1/health", nil)
-	request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+	request.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 	request.Header.Set("Authorization", "Bearer "+token)
 	recorder = httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
@@ -145,7 +145,7 @@ func TestHealthRequiresCredentialsAndReportsEngineState(t *testing.T) {
 		t.Fatal(err)
 	}
 	request = httptest.NewRequest(http.MethodGet, "/v1/health", nil)
-	request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+	request.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 	request.Header.Set("Authorization", "Bearer "+token)
 	recorder = httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)

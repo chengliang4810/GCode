@@ -60,7 +60,7 @@ func TestProviderLogoRemoteFetchPersistenceAndAuthentication(t *testing.T) {
 					t.Fatal(err)
 				}
 				anonymous.Header.Set("Content-Type", "application/json")
-				anonymous.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+				anonymous.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 				response, err := http.DefaultClient.Do(anonymous)
 				if err != nil {
 					t.Fatal(err)

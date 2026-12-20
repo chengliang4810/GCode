@@ -11,7 +11,6 @@ import (
 
 	"testing"
 
-	"gcode/internal/contracts"
 	"gcode/internal/hostauth"
 )
 
@@ -35,7 +34,7 @@ func TestCommandEnvelopeAcceptsTheMobileClientShape(t *testing.T) {
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Authorization", "Bearer "+token)
-	request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+	request.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		t.Fatal(err)
@@ -53,7 +52,7 @@ func TestCommandEnvelopeAcceptsTheMobileClientShape(t *testing.T) {
 	}
 	replay.Header.Set("Content-Type", "application/json")
 	replay.Header.Set("Authorization", "Bearer "+token)
-	replay.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+	replay.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 	replayed, err := http.DefaultClient.Do(replay)
 	if err != nil {
 		t.Fatal(err)

@@ -92,7 +92,7 @@ func eventStreamRequest(ctx context.Context, host, token, acceptEncoding string)
 	if err != nil {
 		return nil, err
 	}
-	request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+	request.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 	request.Header.Set("Authorization", "Bearer "+token)
 	if acceptEncoding != "" {
 		request.Header.Set("Accept-Encoding", acceptEncoding)

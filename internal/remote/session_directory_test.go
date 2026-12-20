@@ -59,7 +59,7 @@ func TestRemoteSessionDirectoryChecksDeviceScopeAndUsesSessionCWD(t *testing.T) 
 	}
 	for _, endpoint := range []string{sessionDirectoryPath, sessionPreviewPath} {
 		request := httptest.NewRequest(http.MethodPost, endpoint, strings.NewReader("{}"))
-		request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+		request.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, request)
 		if recorder.Code != http.StatusUnauthorized {
@@ -71,7 +71,7 @@ func TestRemoteSessionDirectoryChecksDeviceScopeAndUsesSessionCWD(t *testing.T) 
 		t.Fatal(err)
 	}
 	request := httptest.NewRequest(http.MethodPost, sessionDirectoryPath, bytes.NewReader(payload))
-	request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+	request.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 	request.Header.Set("Authorization", "Bearer "+token)
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
