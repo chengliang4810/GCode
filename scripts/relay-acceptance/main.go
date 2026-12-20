@@ -155,7 +155,7 @@ func verifyDeployed(relayURL, hostID, tokenFile, serverName, pairCode string) er
 	return nil
 }
 
-func run(relayBinary, hostBinary, workDirectory string, keep bool) error {
+func run(relayBinary, hostBinary, workDirectory string, keep bool) (err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), overallTimeout)
 	defer cancel()
 
@@ -167,8 +167,16 @@ func run(relayBinary, hostBinary, workDirectory string, keep bool) error {
 		}
 		base = created
 		if !keep {
-			defer os.RemoveAll(base)
+			defer func() {
+				if err == nil {
+					err = os.RemoveAll(created)
+				}
+			}()
 		}
+	}
+	base, err = filepath.Abs(base)
+	if err != nil {
+		return err
 	}
 	if err := os.MkdirAll(base, 0o700); err != nil {
 		return err
@@ -381,6 +389,14 @@ type process struct {
 }
 
 func start(directory, name, binary string, args ...string) (*process, error) {
+	resolved, err := exec.LookPath(binary)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", name, err)
+	}
+	binary, err = filepath.Abs(resolved)
+	if err != nil {
+		return nil, err
+	}
 	path := filepath.Join(directory, name+".log")
 	logFile, err := os.Create(path)
 	if err != nil {
@@ -389,7 +405,7 @@ func start(directory, name, binary string, args ...string) (*process, error) {
 	command := exec.Command(binary, args...)
 	command.Dir = directory
 	// HOME 指向运行目录：不带 --data-dir 的路径也不会写到用户的真实配置。
-	command.Env = append(os.Environ(), "HOME="+directory)
+	command.Env = append(os.Environ(), "HOME="+directory, "USERPROFILE="+directory)
 	command.Stdout = logFile
 	command.Stderr = logFile
 	if err := command.Start(); err != nil {
