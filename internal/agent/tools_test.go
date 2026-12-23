@@ -308,7 +308,7 @@ func TestShellUsesEmbeddedRipgrepOnlyInChild(t *testing.T) {
 		t.Fatal(err)
 	}
 	shell := contracts.DefaultShell()
-	if (runtime.GOOS == "windows") != (shell == "powershell") {
+	if (runtime.GOOS == "windows") != (shell == "fastsh") {
 		t.Fatalf("wrong default shell %q", shell)
 	}
 	prompt := EnvironmentInstructions(root, shell)
@@ -317,8 +317,8 @@ func TestShellUsesEmbeddedRipgrepOnlyInChild(t *testing.T) {
 			t.Fatalf("missing %q in %s", s, prompt)
 		}
 	}
-	for _, dialect := range []string{"bash", "powershell"} {
-		if dialect == "powershell" && runtime.GOOS != "windows" {
+	for _, dialect := range []string{"bash", "fastsh"} {
+		if dialect == "fastsh" && runtime.GOOS != "windows" {
 			continue
 		}
 		t.Run(dialect, func(t *testing.T) {
@@ -330,8 +330,8 @@ func TestShellUsesEmbeddedRipgrepOnlyInChild(t *testing.T) {
 			if !slices.Contains(cmd.Env, "PATH="+filepath.Dir(rg)+string(os.PathListSeparator)+root) {
 				t.Fatalf("private rg missing from child PATH")
 			}
-			got, err := executeShell(t, t.Context(), root, dialect, "rg --version; rg --files; rg -n 中文 file.txt", env, 30*time.Second, nil)
-			if err != nil || !strings.Contains(got.Text, "ripgrep 15.2.0") || !strings.Contains(got.Text, "file.txt") || !strings.Contains(got.Text, "1:中文结果") {
+			got, err := executeShell(t, t.Context(), root, dialect, "rg --version; rg --files; rg -n -g '*.txt' 中文 .", env, 30*time.Second, nil)
+			if err != nil || !strings.Contains(got.Text, "ripgrep 15.2.0") || !strings.Contains(got.Text, "file.txt") || !strings.Contains(got.Text, "file.txt:1:中文结果") {
 				t.Fatalf("rg result %s, %v", got.Text, err)
 			}
 			if before != os.Getenv("PATH") || env["PATH"] != root {
@@ -348,13 +348,13 @@ func TestShellCancellationProfilesAndOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("BASH_ENV", profile)
-	out, err := executeShell(t, t.Context(), root, "bash", `printf '你好' > shell.txt; printf out; printf err >&2; exit 7`, map[string]string{"BASH_ENV": profile}, 10*time.Second, nil)
+	out, err := executeShell(t, t.Context(), root, contracts.DefaultShell(), `printf '你好' > shell.txt; printf out; printf err >&2; exit 7`, map[string]string{"BASH_ENV": profile}, 10*time.Second, nil)
 	if err == nil || !strings.Contains(err.Error(), "7") || out.Data == nil {
 		t.Fatalf("exit status: %q %v", out.Text, err)
 	}
 	data := out.Data.(map[string]any)
 	if data["stdout"] != "out" || data["stderr"] != "err" || data["interrupted"] != false {
-		t.Fatalf("bash: %+v", data)
+		t.Fatalf("shell: %+v", data)
 	}
 	if got, err := os.ReadFile(filepath.Join(root, "shell.txt")); err != nil || string(got) != "你好" {
 		t.Fatalf("cwd: %q %v", got, err)
@@ -362,8 +362,32 @@ func TestShellCancellationProfilesAndOutput(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	_, err = executeShell(t, ctx, root, "bash", "printf start; sleep 30", nil, 30*time.Second, nil)
+	_, err = executeShell(t, ctx, root, contracts.DefaultShell(), "printf start; sleep 30", nil, 30*time.Second, nil)
 	if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 5*time.Second {
 		t.Fatalf("cancellation: %v", err)
+	}
+}
+
+func TestFastshCompoundCommandWithEmptyPath(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows fastsh")
+	}
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "中文 demo"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", "")
+	env := map[string]string{"PATH": "", "GCODE_TEST_VALUE": "中文 value"}
+	cmd := `cd '中文 demo' && printf '%s' "$GCODE_TEST_VALUE" > notes.txt && rg value notes.txt | head -1`
+	out, err := executeShell(t, t.Context(), root, contracts.DefaultShell(), cmd, env, 10*time.Second, nil)
+	if err != nil || strings.TrimSpace(out.Text) != "中文 value" {
+		t.Fatalf("pipeline: %q %v", out.Text, err)
+	}
+	out, err = executeShell(t, t.Context(), root, contracts.DefaultShell(), "rg missing '中文 demo/notes.txt' && echo unexpected", env, 10*time.Second, nil)
+	if err == nil || !strings.Contains(err.Error(), "exit status 1") || strings.Contains(out.Text, "unexpected") {
+		t.Fatalf("short circuit: %q %v", out.Text, err)
+	}
+	if _, err := newShellCommand(t.Context(), root, "powershell", "echo unexpected", nil); err == nil {
+		t.Fatal("unexpected PowerShell support")
 	}
 }

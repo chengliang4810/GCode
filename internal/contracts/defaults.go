@@ -65,7 +65,7 @@ func (g GeneralSettings) SubagentConcurrencyLimit() int {
 
 func DefaultShell() string {
 	if runtime.GOOS == "windows" {
-		return "powershell"
+		return "fastsh"
 	}
 	return "bash"
 }

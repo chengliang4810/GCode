@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http/httptest"
-	"runtime"
 	"slices"
 	"testing"
 
@@ -131,9 +130,6 @@ func TestSessionTreeRemotePagesAfterNavigation(t *testing.T) {
 		t.Fatal(err)
 	}
 	command := "sleep 10"
-	if runtime.GOOS == "windows" {
-		command = "Start-Sleep -Seconds 10"
-	}
 	started := callSessionTestTool(t, tools, "shell", map[string]any{"command": command, "run_in_background": true})
 	taskID := started.Data.(map[string]any)["backgroundTaskId"].(string)
 	if err := client.SwitchSessionNode(ctx, session.ID, ids[3]); !errors.Is(err, tree.ErrBusy) {

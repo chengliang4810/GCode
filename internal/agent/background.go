@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/fastsh"
 	"gcode/internal/model"
 )
 
@@ -154,7 +155,7 @@ func (t shellTool) Definition() model.Tool {
 		"timeout":     map[string]any{"type": "number", "exclusiveMinimum": 0, "maximum": 600, "description": "Seconds to wait (default 120)"},
 	}
 	fields["run_in_background"] = map[string]any{"type": "boolean", "description": "Return a task ID immediately"}
-	return toolDefinition("shell", "Run a command in the working directory. Use rg for searches.", fields, "command")
+	return toolDefinition("shell", "Run commands in the working directory. Search local files with rg. Use run_in_background for long tasks.", fields, "command")
 }
 
 func (t shellTool) Execute(ctx context.Context, cwd string, raw json.RawMessage) (model.ToolOutput, error) {
@@ -190,42 +191,36 @@ func (t shellTool) Execute(ctx context.Context, cwd string, raw json.RawMessage)
 		}
 		return t.taskStarted(task), nil
 	}
-	if longForegroundSleep(t.shell, args.Command) {
+	if longForegroundSleep(args.Command) {
 		return model.ToolOutput{}, errors.New("foreground sleep of 25 seconds or more is blocked. Start work with run_in_background=true and wait for the completion notification")
 	}
 	return t.runForeground(ctx, cwd, args.Command, args.Description, wait)
 }
 
-func longForegroundSleep(shell, command string) bool {
+func longForegroundSleep(command string) bool {
 	first := strings.TrimSpace(command)
 	if i := strings.IndexAny(first, ";&|\n"); i >= 0 {
 		first = first[:i]
 	}
 	args := strings.Fields(first)
-	if len(args) < 2 || len(args) > 3 {
+	if len(args) < 2 || args[0] != "sleep" {
 		return false
 	}
-	scale := 1.0
-	if shell == "powershell" {
-		switch strings.ToLower(args[0]) {
-		case "sleep", "start-sleep":
-		default:
+	units := map[byte]float64{'d': 86400, 'h': 3600, 'm': 60, 's': 1}
+	var seconds float64
+	for _, arg := range args[1:] {
+		scale := 1.0
+		if factor, ok := units[arg[len(arg)-1]]; ok {
+			scale = factor
+			arg = arg[:len(arg)-1]
+		}
+		n, err := strconv.ParseFloat(arg, 64)
+		if err != nil || n < 0 {
 			return false
 		}
-		if len(args) == 3 {
-			switch strings.ToLower(args[1]) {
-			case "-seconds", "-s":
-			case "-milliseconds", "-ms":
-				scale = 1000
-			default:
-				return false
-			}
-		}
-	} else if args[0] != "sleep" || len(args) != 2 {
-		return false
+		seconds += n * scale
 	}
-	n, err := strconv.ParseFloat(args[len(args)-1], 64)
-	return err == nil && n >= 25*scale
+	return seconds >= 25
 }
 
 func (t shellTool) taskStarted(task *backgroundTask) model.ToolOutput {
@@ -340,6 +335,11 @@ func (t shellTool) start(cwd, command, description string, publish bool, timeout
 	task.output.openOutput = r.openOutput
 	cmd.Stdout = io.MultiWriter(&task.output, &task.stdout)
 	cmd.Stderr = io.MultiWriter(&task.output, &task.stderr)
+	var diagnostics *fastsh.Stderr
+	if t.shell == "fastsh" {
+		diagnostics = &fastsh.Stderr{Writer: cmd.Stderr}
+		cmd.Stderr = diagnostics
+	}
 	if err := cmd.Start(); err != nil {
 		if taskCtx.Err() == nil {
 			err = fmt.Errorf("%w: %w", ErrShellUnavailable, err)
@@ -357,6 +357,9 @@ func (t shellTool) start(cwd, command, description string, publish bool, timeout
 		defer r.wg.Done()
 		defer cancel()
 		err := cmd.Wait()
+		if diagnostics != nil {
+			err = errors.Join(err, diagnostics.Flush())
+		}
 		err = errors.Join(err, task.output.Close())
 		r.mu.Lock()
 		task.mu.Lock()

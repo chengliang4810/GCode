@@ -13,7 +13,7 @@
 | `edit` | 使用 `path`、非空 `edits` 数组。每项含 `oldText`、`newText`。针对同一原文先精确匹配，必要时规范化匹配。任一项缺失、匹配多处或与其他项重叠时整批失败。 |
 | `shell` | 必填 `command`，可选 `description`、按秒计的 `timeout`、`run_in_background`。每次调用创建独立进程。[后台任务](subagents.md)完成后自动通知主对话。 |
 
-Windows 默认 PowerShell，Linux 与 macOS 默认 Bash。宿主内嵌对应平台的 ripgrep，校验后加入命令进程的 `PATH`。使用 `rg --files` 枚举文件，`rg -n -g '*.go' 'func Open'` 搜索内容。交互终端使用自己的进程和环境。
+Windows 仅使用内嵌 fastsh，Linux 与 macOS 使用 Bash。fastsh 支持常用 POSIX 命令、短路连接和管道，不支持循环、函数和条件语句。路径使用正斜杠，含空格时加引号。复杂逻辑可使用已安装的 Python 或 Node.js。管道返回最后一段的退出码，需要判断成败时直接执行检查命令。宿主内嵌对应平台的 ripgrep，校验后加入命令进程的 `PATH`。使用 `rg --files` 枚举文件，`rg -n -g '*.go' 'func Open' .` 搜索内容。交互终端使用自己的进程和环境。
 
 文本读取上限为 2,000 行或 50 KiB。根据截断提示继续分段读取。会话持久化超长工具结果，删除会话时清理未被其他会话引用的输出。
 

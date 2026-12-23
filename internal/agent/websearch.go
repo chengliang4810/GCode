@@ -32,7 +32,7 @@ type webSearchTool struct {
 }
 
 func (webSearchTool) Definition() model.Tool {
-	return toolDefinition("web_search", "Search the web for ranked links and snippets.", map[string]any{
+	return toolDefinition("web_search", "Search public websites for links and snippets. Keep local file searches offline.", map[string]any{
 		"query":       map[string]any{"type": "string", "minLength": 1, "maxLength": webSearchMaxQueryChars},
 		"num_results": map[string]any{"type": "integer", "minimum": 1, "maximum": webSearchMaxResults, "default": webSearchDefaultResults},
 	}, "query")

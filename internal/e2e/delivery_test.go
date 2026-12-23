@@ -247,9 +247,6 @@ func checkBackgroundNotifications(t *testing.T, compact bool) {
 	}))
 	defer service.Close()
 	command := "curl -fsS " + service.URL
-	if contracts.DefaultShell() == "powershell" {
-		command = "Invoke-RestMethod -Uri " + service.URL
-	}
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, err := io.ReadAll(io.LimitReader(r.Body, 2<<20))
 		if err != nil {

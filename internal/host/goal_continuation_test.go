@@ -64,7 +64,7 @@ func TestGoalShellStartupFailureDiffersFromCommandExit(t *testing.T) {
 			if unavailable {
 				t.Setenv("PATH", t.TempDir())
 				if runtime.GOOS == "windows" {
-					t.Setenv("GCODE_GIT_BASH_PATH", t.TempDir())
+					t.Setenv("LOCALAPPDATA", "")
 				}
 			}
 			sendGoal(t, core, "/goal Collect three exit codes")

@@ -19,6 +19,7 @@ identified explicitly below. `manifest.json` records the delivered bytes.
 | Zeron palette adaptations | 30 resolved variants, original audited revisions retained | `themes/Zeron-theme-adaptations-NOTICES.md` — verbatim theme section from Zeron's notices |
 | iTerm2-Color-Schemes | MyGo's generated Ghostty theme table | `themes/iTerm2-Color-Schemes-MIT.txt` — notice extracted from the generated source; this app selects its own Zeron theme palettes |
 | Go runtime | go1.27.5 | `go/Go-runtime-BSD-3-Clause.txt` |
+| fastsh | 1.6.0 | `native/fastsh.txt` |
 | ripgrep | 15.2.0 | `native/ripgrep-MIT.txt` |
 | skip2/go-qrcode | `v0.0.0-20200617195104-da1b6568686e` | `go/qrcode-MIT.txt` |
 | golang.org/x/term | v0.49.0 | `go/x-term-BSD-3-Clause.txt`, `go/x-term-PATENTS.txt` |

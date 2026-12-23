@@ -4,20 +4,29 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"gcode/internal/processutil"
-	"gcode/internal/ripgrep"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
+
+	"gcode/internal/fastsh"
+	"gcode/internal/processutil"
+	"gcode/internal/ripgrep"
 )
 
 var ErrShellUnavailable = errors.New("shell unavailable")
 
 func EnvironmentInstructions(cwd, shell string) string {
-	return fmt.Sprintf("Host: %s. Working directory: %q. Shell: %s (fresh process, no profile). Use rg for search and rg --files to list files.", runtime.GOOS, cwd, shell)
+	text := fmt.Sprintf("Host: %s. Working directory: %q. Shell: %s (fresh process, no profile).", runtime.GOOS, cwd, shell)
+	text += " Search local code with `rg -n 'pattern' .` (add `-g '*.go'` to filter). Include a search path. List files with `rg --files`."
+	if shell == "fastsh" {
+		text += " Use only fastsh (POSIX subset), never PowerShell. Use / and quote paths with spaces." +
+			" Chain commands with &&, || or `;`. Pipelines return the last command's status, so run checks directly." +
+			" No loops, if, case or shell functions. For complex logic use Python or Node.js if available."
+	}
+	return text
 }
 
 func newShellCommand(ctx context.Context, cwd, shell, command string, env map[string]string) (*exec.Cmd, error) {
@@ -32,6 +41,7 @@ func newShellCommand(ctx context.Context, cwd, shell, command string, env map[st
 			return nil, errors.New("invalid shell environment variable")
 		}
 	}
+	var fixedEnv map[string]string
 	var program string
 	var argv []string
 	switch shell {
@@ -45,20 +55,19 @@ func newShellCommand(ctx context.Context, cwd, shell, command string, env map[st
 			command = "if [ -f \"$GCODE_SESSION_ENV_FILE\" ]; then source \"$GCODE_SESSION_ENV_FILE\" || exit $?; fi\n" + command
 		}
 		argv = []string{"--noprofile", "--norc", "-o", "pipefail", "-c", command}
-	case "powershell":
+	case "fastsh":
 		if env["GCODE_SESSION_ENV_FILE"] != "" {
-			return nil, errors.New("session Bash environment files are not supported by PowerShell")
+			return nil, errors.New("fastsh does not source Bash environment files")
 		}
-		program = "pwsh"
-		if _, err := exec.LookPath(program); err != nil {
-			program = "powershell"
-			if _, err := exec.LookPath(program); err != nil {
-				return nil, fmt.Errorf("%w: PowerShell shell requires pwsh or powershell on PATH", ErrShellUnavailable)
-			}
+		path, err := fastsh.Path()
+		if err != nil {
+			return nil, fmt.Errorf("%w: prepare bundled fastsh: %w", ErrShellUnavailable, err)
 		}
-		argv = []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop'; $OutputEncoding=[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); $LASTEXITCODE=0;\n" + command + "\nif ($LASTEXITCODE) { exit $LASTEXITCODE }"}
+		program = path
+		fixedEnv = map[string]string{"FASTSH_NO_METRICS": "1", "FASTSH_NO_BUILTIN": "rg"}
+		argv = []string{"run", "--quiet", "--no-stdin", "--", command}
 	default:
-		return nil, fmt.Errorf("unsupported shell %q; expected bash or powershell", shell)
+		return nil, fmt.Errorf("unsupported shell %q; expected bash or fastsh", shell)
 	}
 	cmd := exec.CommandContext(ctx, program, argv...)
 	cmd.Dir = cwd
@@ -66,7 +75,7 @@ func newShellCommand(ctx context.Context, cwd, shell, command string, env map[st
 	if err != nil {
 		return nil, fmt.Errorf("%w: prepare bundled rg: %w", ErrShellUnavailable, err)
 	}
-	variables := processutil.Environment(processutil.ToolEnvironment(os.Environ()), env)
+	variables := processutil.Environment(processutil.ToolEnvironment(os.Environ()), env, fixedEnv)
 	path := filepath.Dir(rg)
 	for _, entry := range variables {
 		name, value, _ := strings.Cut(entry, "=")

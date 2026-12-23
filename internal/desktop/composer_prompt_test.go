@@ -34,8 +34,16 @@ func promptTester(t *testing.T, a *App, width float32, sends, stops *int) *ui.Te
 	return tt
 }
 
+func builtinPromptApp(t *testing.T) *App {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	return testApp(t)
+}
+
 func TestComposerPromptPickerKeyboardAndDismissal(t *testing.T) {
-	a := testApp(t)
+	a := builtinPromptApp(t)
 	sends, stops := 0, 0
 	tt := promptTester(t, a, 600, &sends, &stops)
 	if err := tt.Click("Draft"); err != nil {
@@ -71,7 +79,7 @@ func TestComposerPromptPickerKeyboardAndDismissal(t *testing.T) {
 }
 
 func TestComposerPromptBuiltinLabelsFollowLanguage(t *testing.T) {
-	a := testApp(t)
+	a := builtinPromptApp(t)
 	a.state.Settings.General.Language = "zh-CN"
 	for id, label := range map[string]string{
 		"init": "初始化", "goal": "目标模式", "compact": "压缩上下文",
@@ -134,7 +142,7 @@ func TestComposerPromptMultilineReferenceStaysOnOneLine(t *testing.T) {
 }
 
 func TestComposerPromptSendsTextWithoutMatchingChoice(t *testing.T) {
-	a := testApp(t)
+	a := builtinPromptApp(t)
 	sends, stops := 0, 0
 	tt := promptTester(t, a, 600, &sends, &stops)
 	if err := tt.Click("Draft"); err != nil {

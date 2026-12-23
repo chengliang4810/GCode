@@ -30,6 +30,7 @@ offline in `licenses/`. The original texts take precedence over this index.
 - Ghostty-VT native library: MIT at the exact source revision recorded by MyGo;
   the library manifest, known component notices and source details are in
   `licenses/native/`.
+- Windows embeds fastsh 1.6.0 (MIT). See `licenses/native/fastsh.txt` for license and dependency notices.
 - Embedded ripgrep 15.2.0 is distributed under the MIT license, copyright
   2015 Andrew Gallant. See `licenses/native/ripgrep-MIT.txt`.
 - Pairing QR codes use `github.com/skip2/go-qrcode` under the MIT license,

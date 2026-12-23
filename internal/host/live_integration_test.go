@@ -23,13 +23,14 @@ func TestLiveUnifiedShellUsesHostRuntime(t *testing.T) {
 	script, command, shell := "verify.sh", "source ./verify.sh", "Bash"
 	body := `printf 'Bash|%s|%s' "$BASH_VERSION" "$PWD" > shell-proof.txt`
 	if runtime.GOOS == "windows" {
-		script, command, shell = "verify.ps1", "./verify.ps1", "PowerShell"
-		body = `Set-Content -LiteralPath shell-proof.txt -Value "PowerShell|$($PSVersionTable.PSVersion)|$PWD" -Encoding UTF8 -NoNewline`
+		script, command, shell = "", `echo "fastsh|$FASTSH_NO_BUILTIN|$PWD" > shell-proof.txt`, "fastsh"
 	}
-	prompt := "Call shell with command `" + command + "` exactly once. Do not call any other tool. On success reply with exactly GCODE_HOST_SHELL_OK as plain text."
+	prompt := "Call shell with command `" + command + "` exactly once. The command writes a file. Empty stdout means success. Do not read or verify the file. Immediately after the shell call reply with exactly GCODE_HOST_SHELL_OK as plain text."
 	workspace := liveWorkspace(t)
-	if err := os.WriteFile(filepath.Join(workspace, script), []byte(body), 0600); err != nil {
-		t.Fatal(err)
+	if script != "" {
+		if err := os.WriteFile(filepath.Join(workspace, script), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	calls, reply, _, _ := liveToolRun(t, workspace, prompt, command)
 	for _, call := range calls {
@@ -42,14 +43,14 @@ func TestLiveUnifiedShellUsesHostRuntime(t *testing.T) {
 	}
 	proof, err := os.ReadFile(filepath.Join(workspace, "shell-proof.txt"))
 	parts := strings.SplitN(strings.TrimPrefix(string(proof), "\ufeff"), "|", 3)
-	if err != nil || len(parts) != 3 || parts[0] != shell || parts[1] == "" {
+	if err != nil || len(parts) != 3 || parts[0] != shell || parts[1] == "" || shell == "fastsh" && parts[1] != "rg" {
 		t.Fatalf("host shell proof is invalid: %q, %v", proof, err)
 	}
 	expected, err := os.Stat(workspace)
 	if err != nil {
 		t.Fatal(err)
 	}
-	reported, err := os.Stat(filepath.FromSlash(parts[2]))
+	reported, err := os.Stat(filepath.FromSlash(strings.TrimSpace(parts[2])))
 	if err != nil || !os.SameFile(expected, reported) {
 		t.Fatalf("shell ran in %q, want %q: %v", parts[2], workspace, err)
 	}

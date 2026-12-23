@@ -3,18 +3,17 @@ package host
 import (
 	"context"
 	"encoding/json"
-	"gcode/internal/gitworkspace"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/gitworkspace"
 	"gcode/internal/model"
 )
 
@@ -44,9 +43,6 @@ func TestRemovedWorktreeReturnsOnNextTask(t *testing.T) {
 		}
 		if verifyShell.Swap(false) {
 			command := `{"command":"cp returned.txt shell-workspace.txt"}`
-			if runtime.GOOS == "windows" {
-				command = `{"command":"Copy-Item -LiteralPath returned.txt -Destination shell-workspace.txt"}`
-			}
 			subagentWireCall(w, model.Chat, "shell", command)
 			return
 		}

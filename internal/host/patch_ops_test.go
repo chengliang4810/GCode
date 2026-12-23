@@ -617,7 +617,29 @@ func TestPatchEntryOpsFollowTheAutomationTrigger(t *testing.T) {
 		t.Fatal("a subscription must open with a full snapshot")
 	}
 	view := *initial.Snapshot
-	seen := map[string]int{}
+	checkView := func(step string, stream *frameStream, scope ...string) contracts.Snapshot {
+		t.Helper()
+		waitIdle(t, core)
+		host, err := core.Snapshot(ctx, scope...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for view.Revision < host.Revision {
+			frame := stream.next(t)
+			if frame.Snapshot != nil {
+				view = *frame.Snapshot
+				continue
+			}
+			if frame.Patch == nil {
+				continue
+			}
+			if _, _, err := wire.ApplyPatchReport(&view, *frame.Patch); err != nil {
+				t.Fatalf("apply %s: %v", frame.Kind, err)
+			}
+		}
+		assertPatchSections(t, step, view, host)
+		return host
+	}
 	if err := core.fireAutomation(ctx, job, job.NextAt); err != nil {
 		t.Fatal(err)
 	}
@@ -636,7 +658,7 @@ func TestPatchEntryOpsFollowTheAutomationTrigger(t *testing.T) {
 			if _, _, err := wire.ApplyPatchReport(&view, *event.Patch); err != nil {
 				t.Fatalf("apply %s: %v", event.Kind, err)
 			}
-			seen[string(event.Kind)]++
+
 			if event.Kind == "automation.due" {
 				triggered = assertAutomationDueFrame(t, event, wire.PatchPositionHead)
 			}
@@ -644,13 +666,7 @@ func TestPatchEntryOpsFollowTheAutomationTrigger(t *testing.T) {
 			t.Fatalf("automation.due never arrived: %v", ctx.Err())
 		}
 	}
-	waitIdle(t, core)
-	drainPatchFrames(t, events, &view, seen)
-	host, err := core.Snapshot(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertPatchSections(t, "automation trigger", view, host)
+	host := checkView("automation trigger", events)
 
 	scope := make([]string, 0, len(host.Sessions)+1)
 	for _, session := range host.Sessions {
@@ -665,7 +681,7 @@ func TestPatchEntryOpsFollowTheAutomationTrigger(t *testing.T) {
 		t.Fatal("a subscription must open with a full snapshot")
 	}
 	view = *opened.Snapshot
-	seen = map[string]int{}
+
 	job = host.Automations[0]
 	if err := core.fireAutomation(ctx, job, job.NextAt); err != nil {
 		t.Fatal(err)
@@ -685,7 +701,7 @@ func TestPatchEntryOpsFollowTheAutomationTrigger(t *testing.T) {
 			if _, _, err := wire.ApplyPatchReport(&view, *event.Patch); err != nil {
 				t.Fatalf("apply %s: %v", event.Kind, err)
 			}
-			seen[string(event.Kind)]++
+
 			if event.Kind == "automation.due" {
 				reused = assertAutomationDueFrame(t, event, wire.PatchPositionHead)
 			}
@@ -696,13 +712,7 @@ func TestPatchEntryOpsFollowTheAutomationTrigger(t *testing.T) {
 	if reused == triggered {
 		t.Fatalf("a new automation reused a conversation: first=%q second=%q", triggered, reused)
 	}
-	waitIdle(t, core)
-	drainPatchFrames(t, scoped, &view, seen)
-	host, err = core.Snapshot(ctx, scope...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertPatchSections(t, "next automation trigger", view, host)
+	checkView("next automation trigger", scoped, scope...)
 }
 
 func assertAutomationDueFrame(t *testing.T, event wire.Frame, position string) string {

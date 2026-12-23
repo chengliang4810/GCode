@@ -23,7 +23,7 @@
 }
 ```
 
-- 智能体在 Windows 上使用 PowerShell，在 macOS 和 Linux 上使用 Bash。工作区终端独立运行。
+- 智能体在 Windows 上使用内嵌 fastsh，在 macOS 和 Linux 上使用 Bash。工作区终端独立运行。
 - `threadNamingModel` 默认 `current-model`，由当前对话模型生成标题。可在设置中选择其他模型，或使用 `first-message` 取首条用户消息。标题可手动修改。
 - `subagentConcurrency` 为正整数。
 - 项目配置须为普通 JSON 文件，单个文件最大 4 MiB。未知字段、重复供应商 ID 和不合法的参数会触发配置错误。

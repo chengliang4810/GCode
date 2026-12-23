@@ -2,15 +2,15 @@ package host
 
 import (
 	"encoding/json"
-	"gcode/internal/contracts"
-	"gcode/internal/model"
 	"net/http"
-	"os"
-	"path/filepath"
+	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"gcode/internal/contracts"
+	"gcode/internal/model"
 )
 
 func TestBackgroundShellReturnsToOriginalConversation(t *testing.T) {
@@ -29,15 +29,22 @@ func TestBackgroundShellReturnsToOriginalConversation(t *testing.T) {
 			var calls atomic.Int32
 			waiting := make(chan struct{})
 			summarizing, release := make(chan struct{}), make(chan struct{})
-			cmd := "until [ -f ready ]; do sleep 0.05; done; cat ready"
-			if contracts.DefaultShell() == "powershell" {
-				cmd = "while (!(Test-Path -LiteralPath ready)) { Start-Sleep -Milliseconds 50 }; Get-Content -Raw ready"
-			}
-			args, err := json.Marshal(map[string]any{"command": cmd, "run_in_background": true, "description": "Wait for file"})
+			ready := make(chan struct{})
+			service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				select {
+				case <-ready:
+					w.Write([]byte("task-finished-492"))
+				case <-r.Context().Done():
+				}
+			}))
+			defer service.CloseClientConnections()
+			t.Cleanup(service.Close)
+			cmd := "curl -fsS " + service.URL
+			args, err := json.Marshal(map[string]any{"command": cmd, "run_in_background": true, "description": "Wait for response"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			core, workspace := goalTestCore(t, tc.protocol, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			core, _ := goalTestCore(t, tc.protocol, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				body := stringMustRequest(t, r)
 				if tc.compact && strings.Contains(body, "Summarize this coding conversation") {
 					close(summarizing)
@@ -120,9 +127,7 @@ func TestBackgroundShellReturnsToOriginalConversation(t *testing.T) {
 					t.Fatal("compaction did not start")
 				}
 			}
-			if err := os.WriteFile(filepath.Join(workspace, "ready"), []byte("task-finished-492"), 0600); err != nil {
-				t.Fatal(err)
-			}
+			close(ready)
 			if tc.compact {
 				waitSubagentState(t, core, func(s contracts.Snapshot) bool {
 					core.mu.Lock()

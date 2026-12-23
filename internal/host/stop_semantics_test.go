@@ -54,9 +54,6 @@ func waitRunSettled(t *testing.T, core *Host, sessionID string) contracts.Snapsh
 func startBlockingShell(t *testing.T) (*Host, string) {
 	t.Helper()
 	cmd := "echo running > started; sleep 15"
-	if contracts.DefaultShell() == "powershell" {
-		cmd = "Set-Content -LiteralPath started -Value running; Start-Sleep -Seconds 15"
-	}
 	args, err := json.Marshal(map[string]string{"command": cmd})
 	if err != nil {
 		t.Fatal(err)
