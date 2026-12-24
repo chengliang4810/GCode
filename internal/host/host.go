@@ -50,6 +50,7 @@ type Host struct {
 	storage        *storage.Store
 	*workspace.Files
 	persistLiveRead bool
+	storageWaits    map[string]storageWait
 	client          *model.Client
 	state           contracts.Snapshot
 	providers       []model.Provider

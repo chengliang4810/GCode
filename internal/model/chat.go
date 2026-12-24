@@ -22,7 +22,7 @@ func (chatAdapter) encode(r Request, target adapterTarget) (map[string]any, erro
 		return nil, err
 	}
 	messages := []any{}
-	if system := systemWithoutBoundary(r.System); system != "" {
+	if system := r.System; system != "" {
 		messages = append(messages, map[string]any{"role": "system", "content": system})
 	}
 	toolImages := []any{}

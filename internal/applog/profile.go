@@ -46,6 +46,14 @@ func capturePerformance(ctx context.Context, store *storage.Store, duration time
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
+	if err := store.CheckProfileSpace(0); err != nil {
+		return "", err
+	}
+	defer func() {
+		if resultErr != nil {
+			resultErr = store.ProfileWriteError(resultErr)
+		}
+	}()
 	root, err := storage.OpenPerformanceDirectory(store)
 	if err != nil {
 		return "", err
@@ -68,7 +76,7 @@ func capturePerformance(ctx context.Context, store *storage.Store, duration time
 			resultErr = errors.Join(resultErr, root.RemoveAll(name))
 		}
 	}()
-	budget := &profileWriter{remaining: profileBudget}
+	budget := &profileWriter{store: store, remaining: profileBudget}
 	write := func(name string, fn func(io.Writer) error) error {
 		f, err := dir.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		if err != nil {
@@ -125,6 +133,7 @@ func capturePerformance(ctx context.Context, store *storage.Store, duration time
 // profileWriter bounds the combined output even when a runtime profile writer
 // suppresses an underlying write error (the CPU profiler does so).
 type profileWriter struct {
+	store     *storage.Store
 	writer    io.Writer
 	remaining int64
 	err       error
@@ -136,6 +145,9 @@ func (w *profileWriter) Write(p []byte) (int, error) {
 	}
 	if int64(len(p)) > w.remaining {
 		w.err = errors.New("performance capture exceeds 64 MiB")
+		return 0, w.err
+	}
+	if w.err = w.store.CheckProfileSpace(len(p)); w.err != nil {
 		return 0, w.err
 	}
 	n, err := w.writer.Write(p)

@@ -47,18 +47,22 @@ func (m sessionModel) recordAttempt(result model.Result) error {
 	})
 	// Accounting survives an error or cancellation even when no assistant
 	// execution message can safely be committed.
+	var goalID string
 	if run := m.core.runs[m.sessionID]; run != nil && run.ID == m.run.ID {
 		if g := m.core.goalLocked(run.Goal); g.Running() {
 			goals.Account(g, result.Usage, time.Now())
-			if run.Goal.SessionID != m.sessionID {
-				if err := m.core.persistProgressLocked(run.Goal.SessionID); err != nil {
-					return err
-				}
-			}
-			m.core.publishLocked(contracts.Event{Kind: contracts.EventGoalChanged, SessionID: run.Goal.SessionID})
+			goalID = run.Goal.SessionID
 		}
 	}
-	err := m.core.persistProgressLocked(m.sessionID)
+	err := m.core.retryRunSaveLocked(m.sessionID, m.run, func() error {
+		if goalID != "" && goalID != m.sessionID {
+			return m.core.persistProgressLocked(m.sessionID, goalID)
+		}
+		return m.core.persistProgressLocked(m.sessionID)
+	})
+	if goalID != "" {
+		m.core.publishLocked(contracts.Event{Kind: contracts.EventGoalChanged, SessionID: goalID})
+	}
 	m.core.publishLocked(contracts.Event{Kind: contracts.EventModelRequestRecorded, SessionID: m.sessionID, RunID: m.run.ID})
 	return err
 }

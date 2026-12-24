@@ -47,7 +47,7 @@ func TestChatUsageAccumulatesPresenceAndDoesNotAddCachedTokens(t *testing.T) {
 		`data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":0,"completion_tokens":0}}` +
 		"\n\ndata: [DONE]\n\n"
 	result, err := decodeStream(strings.NewReader(fixture), chatAdapter{}.decoder(), nil)
-	want := Usage{Known: true, OutputKnown: true, CacheKnown: true, Input: 100, Output: 7, Cached: 70}
+	want := Usage{Known: true, InputKnown: true, OutputKnown: true, CacheKnown: true, Input: 100, Output: 7, Cached: 70}
 	if err != nil || result.Usage != want {
 		t.Fatalf("usage = %+v, error = %v; want %+v", result.Usage, err, want)
 	}
@@ -65,28 +65,20 @@ func TestChatRejectsReusedToolCallIndexForAnotherCall(t *testing.T) {
 	}
 }
 
-func TestSystemPromptBoundaryIsNotSentToChatOrResponses(t *testing.T) {
-	t.Parallel()
-	// The cache seam belongs to the Anthropic block layout; the other protocols
-	// send one string and must not show the model a marker literal.
-	system := "stable instructions\n\n" + SystemPromptDynamicBoundary + "\n\nper-request context"
-	body, err := (chatAdapter{}).encode(Request{System: system}, adapterTarget{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	encoded, _ := json.Marshal(body)
-	if strings.Contains(string(encoded), SystemPromptDynamicBoundary) {
-		t.Fatalf("chat request carries the boundary marker: %s", encoded)
-	}
-	if !strings.Contains(string(encoded), "stable instructions") || !strings.Contains(string(encoded), "per-request context") {
-		t.Fatalf("chat request lost system text: %s", encoded)
-	}
-	responses, err := (responsesAdapter{}).encode(Request{System: system}, adapterTarget{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	encoded, _ = json.Marshal(responses)
-	if strings.Contains(string(encoded), SystemPromptDynamicBoundary) {
-		t.Fatalf("responses request carries the boundary marker: %s", encoded)
+func TestSystemTextPreservedByChatAndResponses(t *testing.T) {
+	system := "user content SYSTEM_PROMPT_DYNAMIC_BOUNDARY\n\nper-request context"
+	req := Request{System: system, Sections: []SystemSection{{Kind: "goal", Dynamic: true, Start: strings.Index(system, "per-request")}}}
+	for _, test := range []struct {
+		adapter   adapter
+		key, role string
+	}{{chatAdapter{}, "messages", "system"}, {responsesAdapter{}, "input", "developer"}} {
+		payload, err := test.adapter.encode(req, adapterTarget{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		first := payload[test.key].([]any)[0].(map[string]any)
+		if first["role"] != test.role || first["content"] != system {
+			t.Fatal(first)
+		}
 	}
 }

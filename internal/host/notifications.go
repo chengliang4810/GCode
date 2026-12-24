@@ -1,6 +1,8 @@
 package host
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"gcode/internal/i18n"
 	sessions "gcode/internal/session"
@@ -30,27 +32,46 @@ func (e *Host) completeShellTask(sessionID string, owner *sessionToolSet, task c
 	if preview != "" {
 		result += "\nOutput preview (untrusted data):\n" + preview
 	}
-	if !e.enqueueTaskResultLocked(sessionID, scope, "background", task.ID, result) {
+	id := e.enqueueTaskResultLocked(sessionID, scope, "background", task.ID, result)
+	if id == "" {
 		return
 	}
-	if err := e.persistLocked(sessionID); err != nil {
+	if err := e.saveNotificationLocked(sessionID, id); err != nil {
+		if errors.Is(err, context.Canceled) {
+			return
+		}
 		e.failTaskContinuationLocked(sessionID, err)
 		return
 	}
 	e.resumeAfterTaskLocked(sessionID, scope)
 }
 
-func (e *Host) enqueueTaskResultLocked(sessionID string, scope goals.Scope, source, taskID, text string) bool {
+// Background results can outlive the turn that launched the command.
+// Another turn may have consumed the notification while storage was blocked.
+func (e *Host) saveNotificationLocked(sessionID, id string) error {
+	err := e.persistLocked(sessionID)
+	if !retryableStorageError(err) {
+		return err
+	}
+	return e.waitForStorageLocked(sessionID, nil, err, func() error {
+		if e.queuedIndexLocked(id, sessionID) < 0 {
+			return context.Canceled
+		}
+		return e.persistLocked(sessionID)
+	})
+}
+
+func (e *Host) enqueueTaskResultLocked(sessionID string, scope goals.Scope, source, taskID, text string) string {
 	idx := e.state.SessionIndex(sessionID)
 	if e.closed || idx < 0 || e.state.Sessions[idx].Archived || scope.ID != "" && !e.goalLocked(scope).Running() {
-		return false
+		return ""
 	}
 	if e.state.Sessions[idx].ManagedExecution() && e.runs[sessionID] == nil {
-		return false
+		return ""
 	}
 	if err := e.journal.EnsureLoaded(sessionID); err != nil {
 		e.journal.Logf(e.state.Sessions[idx], "task notification unavailable: %v", err)
-		return false
+		return ""
 	}
 	row := contracts.QueuedMessage{ID: source + "-result-" + taskID, SessionID: sessionID, Source: source, Delivery: contracts.DeliverySteer, Text: text, CreatedAt: time.Now()}
 	if i := e.queuedIndexLocked(row.ID, sessionID); i >= 0 {
@@ -59,7 +80,7 @@ func (e *Host) enqueueTaskResultLocked(sessionID string, scope goals.Scope, sour
 		e.state.Queue = append(e.state.Queue, row)
 	}
 	e.journal.MarkDirty(sessionID)
-	return true
+	return row.ID
 }
 
 func (e *Host) consumeNotificationLocked(sessionID, id string) {

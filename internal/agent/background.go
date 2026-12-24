@@ -25,7 +25,7 @@ type RunToolOptions struct {
 	Shell         string
 	Env           map[string]string
 	EnvFile       string
-	OpenOutput    func() (io.WriteCloser, string, error)
+	OpenOutput    func(context.Context) (io.WriteCloser, string, error)
 	TaskStarted   func(string)
 	TaskCompleted func(contracts.BackgroundTask, string)
 }
@@ -40,7 +40,7 @@ type BackgroundTasks struct {
 	ctx           context.Context
 	cancel        context.CancelFunc
 	env           map[string]string
-	openOutput    func() (io.WriteCloser, string, error)
+	openOutput    func(context.Context) (io.WriteCloser, string, error)
 	taskStarted   func(string)
 	taskCompleted func(contracts.BackgroundTask, string)
 	mu            sync.Mutex
@@ -332,7 +332,7 @@ func (t shellTool) start(cwd, command, description string, publish bool, timeout
 		return nil, err
 	}
 	task := &backgroundTask{id: "task_" + hex.EncodeToString(token), command: command, description: description, cancel: cancel, done: make(chan struct{}), status: "running", exitCode: -1}
-	task.output.openOutput = r.openOutput
+	task.output.ctx, task.output.openOutput = taskCtx, r.openOutput
 	cmd.Stdout = io.MultiWriter(&task.output, &task.stdout)
 	cmd.Stderr = io.MultiWriter(&task.output, &task.stderr)
 	var diagnostics *fastsh.Stderr

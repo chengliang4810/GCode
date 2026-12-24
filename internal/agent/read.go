@@ -32,7 +32,7 @@ const (
 )
 
 type readTool struct {
-	openOutput func() (io.WriteCloser, string, error)
+	openOutput func(context.Context) (io.WriteCloser, string, error)
 }
 
 func (readTool) Definition() model.Tool {
@@ -168,7 +168,7 @@ func (t readTool) Execute(ctx context.Context, cwd string, raw json.RawMessage) 
 	if bytes.HasPrefix(header, []byte("%PDF-")) || bytes.IndexByte(header, 0) >= 0 {
 		return model.ToolOutput{}, errors.New("unsupported binary file; read accepts UTF-8 text or supported images")
 	}
-	selected := boundedOutput{openOutput: t.openOutput}
+	selected := boundedOutput{ctx: ctx, openOutput: t.openOutput}
 	result, err := readText(ctx, reader, path, offset, limit, &selected)
 	if err = errors.Join(err, selected.Close()); err != nil {
 		return model.ToolOutput{}, err

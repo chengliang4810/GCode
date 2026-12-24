@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"os"
@@ -13,7 +14,7 @@ import (
 func TestShellForegroundPersistsLineOverflow(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "log.txt")
-	tools, taskSet := NewToolSet(t.Context(), RunToolOptions{Shell: "bash", OpenOutput: func() (io.WriteCloser, string, error) {
+	tools, taskSet := NewToolSet(t.Context(), RunToolOptions{Shell: "bash", OpenOutput: func(context.Context) (io.WriteCloser, string, error) {
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		return f, path, err
 	}})
@@ -42,7 +43,7 @@ func TestShellPreservesOutputAcrossBoundaries(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "full.log")
-			b := boundedOutput{openOutput: func() (io.WriteCloser, string, error) {
+			b := boundedOutput{ctx: t.Context(), openOutput: func(context.Context) (io.WriteCloser, string, error) {
 				file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 				return file, path, err
 			}}

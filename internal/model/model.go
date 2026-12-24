@@ -291,6 +291,7 @@ type Usage struct {
 	// Known requires provider-reported input and output counters; explicit zero
 	// counts. Otherwise Input and Output retain only the reported lower bounds.
 	Known       bool `json:"known"`
+	InputKnown  bool `json:"inputKnown"`
 	OutputKnown bool `json:"outputKnown"`
 	// CacheKnown requires explicitly reported cached input and total input.
 	// Missing cache fields are never an observed zero-hit request.
@@ -302,10 +303,11 @@ type Usage struct {
 }
 
 type Request struct {
-	System  string
-	History []Message
-	Tools   []Tool
-	Effort  string
+	System   string
+	Sections []SystemSection
+	History  []Message
+	Tools    []Tool
+	Effort   string
 	// MaxOutputTokens can further restrict the configured model limit for one request.
 	MaxOutputTokens int
 	// Temperature is optional. Reasoning models keep their own sampling defaults.
@@ -341,26 +343,3 @@ const (
 	StopComplete StopReason = "complete"
 	StopTools    StopReason = "tools"
 )
-
-// SystemPromptDynamicBoundary separates the stable part of a system prompt
-// from the part that changes per request. Model adapters place a prompt-cache
-// breakpoint at this seam; it is removed from the text they send.
-const SystemPromptDynamicBoundary = "SYSTEM_PROMPT_DYNAMIC_BOUNDARY"
-
-// systemWithoutBoundary drops the cache seam for protocols that send the system
-// prompt as one string, so every protocol shows the model the same text.
-func systemWithoutBoundary(system string) string {
-	index := strings.Index(system, SystemPromptDynamicBoundary)
-	if index < 0 {
-		return system
-	}
-	stable := strings.TrimSpace(system[:index])
-	dynamic := strings.TrimSpace(system[index+len(SystemPromptDynamicBoundary):])
-	switch {
-	case stable == "":
-		return dynamic
-	case dynamic == "":
-		return stable
-	}
-	return stable + "\n\n" + dynamic
-}

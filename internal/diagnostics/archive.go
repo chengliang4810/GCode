@@ -19,9 +19,9 @@ import (
 )
 
 const (
-	MaxArchiveBytes = 24 << 20
-	maxEntries      = 20
-	maxFileSize     = 16 << 20
+	MaxArchiveBytes  = 24 << 20
+	CaptureRetention = 24 * time.Hour
+	maxFileSize      = 16 << 20
 )
 
 type Summary struct {
@@ -54,7 +54,7 @@ func Export(ctx context.Context, directory string, summary Summary, redactor Red
 		return nil, err
 	}
 	defer root.Close()
-	captures, err := recentCaptures(root)
+	captures, err := recentCaptures(ctx, root, summary.Time, summary.Time)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +82,7 @@ func Export(ctx context.Context, directory string, summary Summary, redactor Red
 			if len(data) > remaining {
 				continue
 			}
-			remaining -= len(data)
+			remaining -= len(data) + 256
 			dst, err := archive.Create(folder + file)
 			if err != nil {
 				return nil, err
@@ -112,7 +112,7 @@ func Export(ctx context.Context, directory string, summary Summary, redactor Red
 	return buf.Bytes(), ctx.Err()
 }
 
-func recentCaptures(root *os.Root) ([]capture, error) {
+func recentCaptures(ctx context.Context, root *os.Root, now, until time.Time) ([]capture, error) {
 	info, err := root.Lstat("model-wire")
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -132,18 +132,27 @@ func recentCaptures(root *os.Root) ([]capture, error) {
 	if err != nil {
 		return nil, err
 	}
+	cutoff := now.Add(-CaptureRetention)
 	var list []capture
 	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), "call-") {
 			continue
 		}
 		info, err := entry.Info()
-		if err == nil && info.IsDir() {
+		if err == nil && info.IsDir() && info.ModTime().After(cutoff) && !info.ModTime().After(until) {
 			list = append(list, capture{entry.Name(), info.ModTime()})
 		}
 	}
-	slices.SortFunc(list, func(a, b capture) int { return b.modified.Compare(a.modified) })
-	return list[:min(maxEntries, len(list))], nil
+	slices.SortFunc(list, func(a, b capture) int {
+		if d := b.modified.Compare(a.modified); d != 0 {
+			return d
+		}
+		return strings.Compare(a.name, b.name)
+	})
+	return list, nil
 }
 
 func readCapture(root *os.Root, folder, name string, limit int) ([]byte, error) {

@@ -14,7 +14,7 @@ func TestHostReferencesStayOffAllProviderWires(t *testing.T) {
 		{"chat", chatAdapter{}}, {"responses", responsesAdapter{}}, {"messages", messagesAdapter{}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			body, err := test.wire.encode(Request{History: []Message{
+			body, err := test.wire.encode(Request{System: "instructions", Sections: []SystemSection{{Kind: "base", Source: "private-source-path"}}, History: []Message{
 				{Role: "user", Text: "task", SourceText: "private-source-text", InputIDs: []string{"private-input-id"}},
 				{Role: "assistant", Text: "Working."},
 			}}, adapterTarget{model: Model{ID: "fixture"}})
@@ -25,7 +25,7 @@ func TestHostReferencesStayOffAllProviderWires(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, private := range []string{"private-source-text", "sourceText", "private-input-id", "inputIds"} {
+			for _, private := range []string{"private-source-path", "private-source-text", "sourceText", "private-input-id", "inputIds"} {
 				if strings.Contains(string(raw), private) {
 					t.Fatal("host identity leaked to provider", string(raw))
 				}

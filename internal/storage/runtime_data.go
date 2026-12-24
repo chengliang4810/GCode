@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -134,28 +133,7 @@ func openRuntimeDirectory(root *os.Root, name string) (*os.Root, error) {
 	if err := ensureRuntimeDirectory(root, name); err != nil {
 		return nil, err
 	}
-	before, err := root.Lstat(name)
-	if err != nil {
-		return nil, err
-	}
-	owned, err := root.OpenRoot(name)
-	if err != nil {
-		return nil, err
-	}
-	directory, err := owned.Open(".")
-	if err == nil {
-		var after fs.FileInfo
-		after, err = directory.Stat()
-		_ = directory.Close()
-		if err == nil && (!before.IsDir() || !os.SameFile(before, after)) {
-			err = errors.New("runtime directory changed while opening it")
-		}
-	}
-	if err != nil {
-		_ = owned.Close()
-		return nil, err
-	}
-	return owned, nil
+	return OpenRealDirectory(root, name)
 }
 
 // PruneRuntime retains only bounded application-owned logs, cache and temporary
@@ -166,34 +144,30 @@ func PruneRuntime(store *Store) error {
 }
 
 func pruneRuntime(store *Store, now time.Time, done <-chan struct{}) error {
+	if store == nil {
+		return errors.New("runtime storage is not configured")
+	}
+	result := store.pruneLogs(now, done)
 	root, _, err := openRuntimeRoot(store)
 	if err != nil {
-		return err
+		return errors.Join(result, err)
 	}
 	defer root.Close()
 	if err = prepareRuntime(root); err != nil {
-		return err
+		return errors.Join(result, err)
 	}
-	var result error
 	for _, target := range []struct {
 		directory string
 		retention runtimeRetention
-		logs      bool
 	}{
-		{directory: "logs", retention: runtimeLogRetention, logs: true},
-		{directory: runtimeCacheDirectory, retention: runtimeCacheRetention},
-		{directory: runtimeTempDirectory, retention: runtimeTempRetention},
+		{runtimeCacheDirectory, runtimeCacheRetention},
+		{runtimeTempDirectory, runtimeTempRetention},
 	} {
-		if err := pruneRuntimeDirectory(root, target.directory, target.retention, target.logs, now, done); err != nil {
+		if err := pruneRuntimeDirectory(root, target.directory, target.retention, false, now, done); err != nil {
 			result = errors.Join(result, fmt.Errorf("prune runtime %s: %w", target.directory, err))
 		}
 	}
 	return result
-}
-
-type runtimeFile struct {
-	name string
-	info fs.FileInfo
 }
 
 func isRuntimeLog(name string) bool {
@@ -212,13 +186,15 @@ func pruneRuntimeDirectory(
 		runtimeLogPruneMu.Lock()
 		defer runtimeLogPruneMu.Unlock()
 	}
-	owned, err := openRuntimeDirectory(root, directory)
+	owned, err := OpenRealDirectory(root, directory)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
 	defer owned.Close()
-	files := []runtimeFile{}
-	var total int64
+	var files []logEntry
 	err = fs.WalkDir(owned.FS(), ".", func(name string, entry fs.DirEntry, walkErr error) error {
 		select {
 		case <-done:
@@ -252,68 +228,43 @@ func pruneRuntimeDirectory(
 		if !info.Mode().IsRegular() {
 			return nil
 		}
-		files = append(files, runtimeFile{name: name, info: info})
-		total += info.Size()
+		files = append(files, logEntry{
+			name: name, modified: info.ModTime(), size: info.Size(),
+			remove: func() error { return removeUnchanged(owned, name, info) },
+		})
 		return nil
 	})
 	if err != nil {
 		return err
 	}
-	slices.SortFunc(files, func(a, b runtimeFile) int {
-		if cmp := a.info.ModTime().Compare(b.info.ModTime()); cmp != 0 {
-			return cmp
-		}
-		return strings.Compare(a.name, b.name)
-	})
-	count := len(files)
-	var result error
-	for _, file := range files {
-		select {
-		case <-done:
-			return context.Canceled
-		default:
-		}
-		if now.Sub(file.info.ModTime()) <= retention.age &&
-			count <= retention.files && total <= retention.bytes {
-			continue
-		}
-		// Recheck the entry without following links. Root.Remove stays confined
-		// to the opened directory even if a parent is replaced concurrently.
-		current, err := owned.Lstat(file.name)
-		if err == nil && (!current.Mode().IsRegular() || !os.SameFile(file.info, current) ||
-			current.Size() != file.info.Size() || !current.ModTime().Equal(file.info.ModTime())) {
-			continue
-		}
-		if err == nil {
-			err = owned.Remove(file.name)
-		}
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			result = errors.Join(result, err)
-			continue
-		}
-		count--
-		total -= file.info.Size()
-	}
-	return result
+	return pruneEntries(files, retention, now, done)
 }
 
-// StartRuntimeMaintenance prunes once and every 15 minutes. The caller owns ctx
-// and must consume errors until the channel closes; cancellation stops both a
-// pending error delivery and directory traversal. No user data is logged here.
+// StartRuntimeMaintenance prunes on startup, every 15 minutes and on log pressure.
+// The caller owns ctx and must consume errors until the channel closes.
+// Cancellation stops pending error delivery and directory traversal.
 func StartRuntimeMaintenance(ctx context.Context, store *Store) <-chan error {
 	failures := make(chan error)
 	go func() {
 		defer close(failures)
+		if store == nil {
+			select {
+			case failures <- errors.New("runtime storage is not configured"):
+			case <-ctx.Done():
+			}
+			return
+		}
 		ticker := time.NewTicker(RuntimeMaintenanceInterval)
 		defer ticker.Stop()
-		for {
-			if ctx.Err() != nil {
-				return
+		logsOnly := false
+		for ctx.Err() == nil {
+			var err error
+			if logsOnly {
+				err = store.pruneLogs(time.Now(), ctx.Done())
+			} else {
+				err = pruneRuntime(store, time.Now(), ctx.Done())
 			}
-			if err := pruneRuntime(store, time.Now(), ctx.Done()); err != nil {
-				if ctx.Err() != nil {
-					return
-				}
+			if err != nil && ctx.Err() == nil {
 				select {
 				case failures <- err:
 				case <-ctx.Done():
@@ -324,6 +275,9 @@ func StartRuntimeMaintenance(ctx context.Context, store *Store) <-chan error {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+				logsOnly = false
+			case <-store.logMaintenance:
+				logsOnly = true
 			}
 		}
 	}()

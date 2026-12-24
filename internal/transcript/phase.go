@@ -8,6 +8,14 @@ import (
 	"gcode/internal/linktarget"
 )
 
+func StorageWaitCaption(status contracts.SessionStatus, translate func(string) string) string {
+	translate = phaseTranslator(translate)
+	if status == contracts.Working || status == contracts.AwaitingInput {
+		return translate("Host disk full. Free space to resume.")
+	}
+	return translate("Host disk full. Waiting to save.")
+}
+
 // PhaseCaption formats the latest activity of a run. The caller supplies the
 // current UI translation, or nil to keep the source language.
 func PhaseCaption(run contracts.Run, messages []contracts.Message, root string, translate func(string) string) string {

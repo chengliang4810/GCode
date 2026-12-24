@@ -43,7 +43,7 @@ func prepare(h []model.Message, keep int) (segment, bool) {
 
 	cut, tokens := len(h), 0
 	for i := len(h) - 1; i >= start; i-- {
-		tokens += messageTokens(h[i])
+		tokens += h[i].EstimatedTokens()
 		if boundary(h, i) {
 			cut = i
 		}

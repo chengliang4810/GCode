@@ -88,7 +88,7 @@ func (l Library) Retention(now time.Time, busy map[string]bool) (RetentionPlan, 
 		if root == "" || protected[root] {
 			continue
 		}
-		if s.Pinned || s.Unread || s.Status == contracts.Working || s.Status == contracts.AwaitingInput || s.RunningSubagents > 0 || s.Goal != nil && s.Goal.Status == contracts.GoalActive {
+		if s.Pinned || s.Unread || s.WaitingForStorage || s.Status == contracts.Working || s.Status == contracts.AwaitingInput || s.RunningSubagents > 0 || s.Goal != nil && s.Goal.Status == contracts.GoalActive {
 			protected[root] = true
 		}
 		if root != s.ID && !contracts.RetentionDue(now, s.UpdatedAt, settings.AutoArchiveAfter) {

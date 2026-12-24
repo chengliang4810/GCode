@@ -1,12 +1,22 @@
 package goal
 
 import (
+	_ "embed"
 	"strings"
 	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 )
+
+//go:embed updated.md
+var updatedObjective string
+
+//go:embed budget_reminder.md
+var budgetReminder string
+
+//go:embed continue.md
+var continueGoal string
 
 type Scope struct {
 	SessionID string
@@ -39,7 +49,7 @@ func (c *Continuation) Admit(g *contracts.SessionGoal) string {
 	c.budgetSeen = g.Status == contracts.GoalBudgetLimited
 	text := Instructions(g)
 	if updated && g.Running() {
-		return "The user updated the objective. Follow the revised goal and recheck its completion criteria.\n" + text
+		return strings.TrimSpace(updatedObjective) + "\n" + text
 	}
 	return text
 }
@@ -65,7 +75,7 @@ func (c *Continuation) Tool(success, unavailable bool) {
 
 func (c *Continuation) Next(g *contracts.SessionGoal, busy bool, now time.Time) []model.Message {
 	if g.Status == contracts.GoalBudgetLimited && !c.budgetSeen {
-		return []model.Message{{Role: "user", Text: "The active goal reached its budget. Summarize progress and remaining work."}}
+		return []model.Message{{Role: "user", Text: strings.TrimSpace(budgetReminder)}}
 	}
 	if !g.Running() || busy {
 		return nil
@@ -92,5 +102,5 @@ func (c *Continuation) Next(g *contracts.SessionGoal, busy bool, now time.Time) 
 	}
 	c.automatic = true
 	c.activity, c.succeeded, c.unavailable = false, false, false
-	return []model.Message{{Role: "user", Text: "Continue the active goal from the existing work. Verify the result and update the goal when complete."}}
+	return []model.Message{{Role: "user", Text: strings.TrimSpace(continueGoal)}}
 }

@@ -289,6 +289,7 @@ func (e *Host) acceptExecutionLocked(input *contracts.Session, run *sessions.Exe
 		run.Finish(err)
 		return err
 	}
+	e.pendingSaveLocked(input.ID, false)
 	run.AcceptModel()
 	e.journal.Logf(*input, "run.started run=%q request=%q", run.ID, requestID)
 	e.publishLocked(contracts.Event{Kind: contracts.EventRunStarted, SessionID: input.ID, RunID: run.ID, RequestID: requestID})

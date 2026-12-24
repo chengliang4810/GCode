@@ -1,23 +1,79 @@
 package session
 
 import (
-	"gcode/internal/contracts"
-	"gcode/internal/model"
+	"slices"
 	"strings"
 	"testing"
+
+	"gcode/internal/contracts"
+	"gcode/internal/model"
+	"gcode/internal/resources"
 )
 
 func TestPromptUsesAvailableToolsOnly(t *testing.T) {
-	p := Prompt{Directory: t.TempDir(), Skills: "\nSKILL.md", MCP: "discovery list", Instructions: "\nProject instructions"}
+	p := Prompt{Directory: t.TempDir(), Skills: "\nSKILL.md", MCP: "discovery list", Instructions: []resources.Instruction{{Path: "AGENTS.md", Text: "Project instructions"}}}
 	read := []model.Tool{{Name: "read"}}
-	text := p.System(read)
+	req := model.Request{Tools: read}
+	p.Apply(&req, "")
+	text := req.System
 	if strings.Contains(text, "shell") || strings.Contains(text, "rg --files") || strings.Contains(text, "discovery list") || !strings.Contains(text, "SKILL.md") || !strings.Contains(text, "Project instructions") {
 		t.Fatal(text)
 	}
 	p.Child = &contracts.SubagentProfile{ID: "Explore", Prompt: "Review the checkout"}
 	tools := []model.Tool{{Name: "shell"}, {Name: "tool_search"}}
-	text = p.System(tools)
-	if !strings.Contains(text, "Shell: "+contracts.DefaultShell()) || !strings.Contains(text, "Read only.") || !strings.Contains(text, "rg --files") || strings.Contains(text, "SKILL.md") || !strings.Contains(text, "discovery list") || strings.Contains(text, "Implement requested changes") {
+	req.Tools = tools
+	p.Apply(&req, "")
+	text = req.System
+	if !strings.Contains(text, "Shell: "+contracts.DefaultShell()) || !strings.Contains(text, "Read only.") || !strings.Contains(text, "rg --files") || !strings.Contains(text, "Use shell to load") || !strings.Contains(text, "discovery list") || strings.Contains(text, "Implement requested changes") {
 		t.Fatal(text)
+	}
+}
+
+func TestStablePromptAcrossGoalAndResourceChanges(t *testing.T) {
+	p := Prompt{
+		Directory: t.TempDir(), ModelID: "m", ProviderID: "p",
+		Warnings:     []string{"zeta warning", "alpha warning", "alpha warning"},
+		Instructions: []resources.Instruction{{Path: "AGENTS.md", Text: "Keep SYSTEM_PROMPT_DYNAMIC_BOUNDARY intact."}},
+	}
+	req := model.Request{Tools: []model.Tool{{Name: "read"}, {Name: "shell"}, {Name: "edit"}, {Name: "write"}}}
+	p.Apply(&req, "first goal")
+	first := req.System
+	if strings.Count(first, "alpha warning") != 1 || !strings.Contains(first, "alpha warning\nzeta warning") {
+		t.Fatal("warnings were not sorted and deduplicated")
+	}
+	slices.Reverse(req.Tools)
+	slices.Reverse(p.Warnings)
+	p.Apply(&req, "next goal")
+	if req.System != strings.TrimSuffix(first, "first goal")+"next goal" || strings.Count(req.System, "<cwd>") != 1 || !strings.Contains(req.System, "Keep SYSTEM_PROMPT_DYNAMIC_BOUNDARY intact.") {
+		t.Fatal("resource ordering or a goal update changed the prefix")
+	}
+	for _, section := range req.Sections {
+		if section.Dynamic != (section.Kind == "warnings" || section.Kind == "goal") {
+			t.Fatalf("unexpected boundary: %+v", section)
+		}
+	}
+	p.PlanMode = true
+	p.Apply(&req, "")
+	if !strings.HasPrefix(req.System, strings.Split(first, "Resource warnings:")[0]) || strings.Contains(req.System, "next goal") || !strings.Contains(req.System, "<collaboration_mode>") {
+		t.Fatal("changing mode lost the stable prefix or retained stale context")
+	}
+}
+
+func TestSummaryWarningsMergeWithoutChangingOtherSections(t *testing.T) {
+	p := Prompt{Directory: t.TempDir(), Warnings: []string{"shared", "old"}}
+	req := model.Request{}
+	p.Apply(&req, "goal text")
+	previous := req.System
+	AppendWarnings(&req, []string{"shared"})
+	if previous != req.System {
+		t.Fatal("repeating a warning changed the request")
+	}
+	AppendWarnings(&req, []string{"new", "shared", "new"})
+	if req.System != strings.Replace(previous, "old\nshared", "new\nold\nshared", 1) {
+		t.Fatal("warning merge changed other sections")
+	}
+	last := len(req.Sections) - 1
+	if goal, ok := req.SectionText(last); !ok || goal != "goal text" || req.Sections[last-1].Kind != "warnings" {
+		t.Fatal("misaligned source references after merging warnings")
 	}
 }

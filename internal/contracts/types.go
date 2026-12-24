@@ -95,6 +95,7 @@ type Session struct {
 	PlanMode          bool                       `json:"planMode,omitempty"`
 	PlanID            string                     `json:"planId,omitempty"`
 	ModelRetry        *model.RetryStatus         `json:"modelRetry,omitempty"`
+	WaitingForStorage bool                       `json:"waitingForStorage,omitempty"`
 	StorageRootID     string                     `json:"storageRootId"`
 	StorageError      string                     `json:"storageError,omitempty"`
 	Goal              *SessionGoal               `json:"goal,omitempty"`

@@ -1,4 +1,4 @@
-package model
+package storage
 
 import "golang.org/x/sys/windows"
 

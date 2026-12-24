@@ -54,10 +54,11 @@ type Execution struct {
 	SideChat     Transcript
 	LastPersist  time.Time
 
-	owner  *Runtime
-	cancel context.CancelFunc
-	done   chan struct{}
-	err    error
+	owner    *Runtime
+	cancel   context.CancelFunc
+	stopping <-chan struct{}
+	done     chan struct{}
+	err      error
 }
 
 func (r *Runtime) Begin(parent context.Context) (context.Context, *Execution, error) {
@@ -65,7 +66,7 @@ func (r *Runtime) Begin(parent context.Context) (context.Context, *Execution, er
 		return nil, nil, err
 	}
 	ctx, cancel := context.WithCancel(parent)
-	exec := &Execution{ID: contracts.NewID("run"), owner: r, cancel: cancel, done: make(chan struct{})}
+	exec := &Execution{ID: contracts.NewID("run"), owner: r, cancel: cancel, stopping: ctx.Done(), done: make(chan struct{})}
 	if !r.current.CompareAndSwap(nil, exec) {
 		cancel()
 		return nil, nil, errors.New("session is already running")
@@ -88,9 +89,10 @@ func (x *Execution) AcceptModel() {
 
 func (r *Runtime) FirstTurn() bool { return !r.started.Swap(true) }
 
-func (x *Execution) Stop()                 { x.cancel() }
-func (x *Execution) Done() <-chan struct{} { return x.done }
-func (x *Execution) Wait() error           { <-x.done; return x.err }
+func (x *Execution) Stopping() <-chan struct{} { return x.stopping }
+func (x *Execution) Stop()                     { x.cancel() }
+func (x *Execution) Done() <-chan struct{}     { return x.done }
+func (x *Execution) Wait() error               { <-x.done; return x.err }
 
 func (x *Execution) Finish(err error) {
 	if !x.owner.current.CompareAndSwap(x, nil) {

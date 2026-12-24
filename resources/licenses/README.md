@@ -12,6 +12,7 @@ identified explicitly below. `manifest.json` records the delivered bytes.
 | gobmp | `v0.0.0-20230614200233-a9de23ed2e25` | `go/gobmp-COPYING.txt` |
 | Models.dev catalog | JSON snapshot retrieved 2026-10-30 | `models-dev/LICENSE.txt` — original MIT, copyright 2025 models.dev |
 | Zeron source and artwork | v0.2.128 / `ab189159f10cf8e63c0502be75a59bbc487e0eaf` | `zeron/LICENSE.txt` — original MIT text, copyright 2026 Wing |
+| Pi coding agent system prompt | `ab8c4924274829eadad7d0187ba53a4b66b47bac` | `pi/LICENSE.txt` (MIT) |
 | MyGo | v1.0.0-beta.14 + `rcode-native-ui.54` | `mygo/LICENSE.txt` — original MIT; patch source is fixed by `third_party/mygo.lock.json` in the source distribution |
 | Geist / Geist Mono | v1.7.2 | `fonts/Geist-OFL.txt`, `fonts/Geist-NOTICE.md` — original OFL 1.1 and reference font notice |
 | Solar Icons | imported reference Linear SVG set | `icons/Solar-ATTRIBUTION.md`, `icons/CC-BY-4.0.txt` |
@@ -20,6 +21,7 @@ identified explicitly below. `manifest.json` records the delivered bytes.
 | iTerm2-Color-Schemes | MyGo's generated Ghostty theme table | `themes/iTerm2-Color-Schemes-MIT.txt` — notice extracted from the generated source; this app selects its own Zeron theme palettes |
 | Go runtime | go1.27.5 | `go/Go-runtime-BSD-3-Clause.txt` |
 | fastsh | 1.6.0 | `native/fastsh.txt` |
+| MoeGo | v0.1.0-alpha.6 | `go/moego-MIT.txt` |
 | ripgrep | 15.2.0 | `native/ripgrep-MIT.txt` |
 | skip2/go-qrcode | `v0.0.0-20200617195104-da1b6568686e` | `go/qrcode-MIT.txt` |
 | golang.org/x/term | v0.49.0 | `go/x-term-BSD-3-Clause.txt`, `go/x-term-PATENTS.txt` |

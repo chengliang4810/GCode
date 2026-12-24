@@ -37,7 +37,7 @@ func TestDesktopLocalModelRetry(t *testing.T) {
 				case <-shutdown:
 					return
 				}
-				if attempt <= 3 {
+				if attempt <= model.DefaultMaxRetries {
 					w.Header().Set("Retry-After", "0")
 					w.WriteHeader(http.StatusServiceUnavailable)
 					fmt.Fprint(w, `{"error":{"type":"server_error","message":"fixture busy"}}`)
@@ -96,15 +96,19 @@ func TestDesktopLocalModelRetry(t *testing.T) {
 				return nil
 			})
 			app.act("send", "press", "")
-			for attempt := int32(1); attempt <= 4; attempt++ {
+			waitAttempt := func(attempt int32) {
+				t.Helper()
 				select {
 				case actual := <-started:
 					if actual != attempt {
 						t.Fatalf("unexpected attempt %d, want %d", actual, attempt)
 					}
 				case <-time.After(stateTimeout):
-					t.Fatal("next physical request did not start")
+					t.Fatalf("physical request %d did not start", attempt)
 				}
+			}
+			for attempt := int32(1); attempt <= 4; attempt++ {
+				waitAttempt(attempt)
 				if attempt < 4 {
 					tree, err := app.client.tree()
 					if err != nil {
@@ -156,9 +160,30 @@ func TestDesktopLocalModelRetry(t *testing.T) {
 			})
 			app.capture("third-retry")
 			cancelRun := appearance == "dark"
+			wantCalls := int32(4)
 			if cancelRun {
 				app.act("send", "press", "") // Empty composer exposes Stop response.
 			} else {
+				for wantCalls < model.DefaultMaxRetries+1 {
+					advance <- struct{}{}
+					wantCalls++
+					waitAttempt(wantCalls)
+				}
+				app.await("last retry before recovery", func() error {
+					tree, err := app.client.tree()
+					if err != nil {
+						return err
+					}
+					status, err := tree.findKey("model-retry:" + sessionID)
+					if err != nil {
+						return err
+					}
+					if status.Label != "重新连接中... 10/10" {
+						return fmt.Errorf("last retry caption: %q", status.Label)
+					}
+					return nil
+				})
+				app.capture("last-retry")
 				advance <- struct{}{}
 			}
 			app.await("retry clears when the run settles", func() error {
@@ -166,7 +191,7 @@ func TestDesktopLocalModelRetry(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				if state.Sessions[0].Status != contracts.Idle || len(attempts[sessionID]) != 4 {
+				if state.Sessions[0].Status != contracts.Idle || len(attempts[sessionID]) != int(wantCalls) {
 					return fmt.Errorf("run still active or accounting incomplete")
 				}
 				tree, err := app.client.tree()
@@ -180,7 +205,7 @@ func TestDesktopLocalModelRetry(t *testing.T) {
 				if cancelRun {
 					outcome = "interrupted"
 				}
-				if state.Runs[0].Status != outcome || calls.Load() != 4 {
+				if state.Runs[0].Status != outcome || calls.Load() != wantCalls {
 					return fmt.Errorf("outcome=%s calls=%d", state.Runs[0].Status, calls.Load())
 				}
 				if !cancelRun && !activityTreeContains(tree, "RETRY_RECOVERED") {

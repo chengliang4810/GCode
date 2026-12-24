@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "noticeSha256": "cfcc2da47955c72f2406ed9feaf1ef3848c148f16761dd96e003609bf93dccbd",
+  "noticeSha256": "6ce62e232664a3695c479e719dd435b0fce89bab7aa2a7f63da827dd3801418c",
   "files": [
     {
       "path": "OPEN-ITEMS.md",
@@ -10,8 +10,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 6390,
-      "sha256": "32d15c2998b55a2ec67a2e51157ead231b184ee89293a6bb61ec0ce50035af9d",
+      "bytes": 6542,
+      "sha256": "cfe1e014494db7b475056306ef4ecad5fe99b5a13afaf66b7a55ff519b9c5d9e",
       "source": "project-maintained component/source index; no substituted license terms"
     },
     {
@@ -145,6 +145,12 @@
       "bytes": 10141,
       "sha256": "c8858a5a76440bbca484e134cf7df46385d090dd18b2c58e650f939258802e5b",
       "source": "github.com/santhosh-tekuri/jsonschema/v6@v6.0.3/LICENSE (local module cache)"
+    },
+    {
+      "path": "go/moego-MIT.txt",
+      "bytes": 1068,
+      "sha256": "86f028deb5895d8994571a0393face710851c29bb938e9b23fe7a9828efd99a8",
+      "source": "github.com/MoeForge/moego@v0.1.0-alpha.6/LICENSE (local module cache)"
     },
     {
       "path": "go/purego-Apache-2.0.txt",
@@ -355,6 +361,12 @@
       "bytes": 2032,
       "sha256": "1eda5a3b026870c737b22e8bcd4954338612c790db688242e003f41a4fa95175",
       "source": "https://raw.githubusercontent.com/jacobsandlund/uucode/9d55524551411b493cca41ca06363625d90aff1e/licenses/LICENSE_unicode"
+    },
+    {
+      "path": "pi/LICENSE.txt",
+      "bytes": 1069,
+      "sha256": "4780a6e9d4b2213784027092b8f305d49059728495fab1ddb93f3c6fb8b283c7",
+      "source": "pi@ab8c4924274829eadad7d0187ba53a4b66b47bac/LICENSE (local source)"
     },
     {
       "path": "renderers/PROVENANCE.md",

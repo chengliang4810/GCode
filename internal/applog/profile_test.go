@@ -89,15 +89,20 @@ func TestPerformanceCaptureWritesProfilesAndHonorsCancellation(t *testing.T) {
 }
 
 func TestPerformanceProfileBudgetRejectsOversizedAndFailedWrites(t *testing.T) {
+	store, err := storage.Open(storage.Options{Home: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
 	var out bytes.Buffer
-	w := profileWriter{writer: &out, remaining: 3}
+	w := profileWriter{store: store, writer: &out, remaining: 3}
 	if _, err := w.Write([]byte("four")); err == nil || out.Len() != 0 {
 		t.Fatal("oversized profile accepted")
 	}
 	if _, err := w.Write([]byte("x")); err == nil {
 		t.Fatal("profile failure was not retained")
 	}
-	w = profileWriter{writer: failingConsole{io.ErrClosedPipe}, remaining: 10}
+	w = profileWriter{store: store, writer: failingConsole{io.ErrClosedPipe}, remaining: 10}
 	if _, err := w.Write([]byte("x")); !errors.Is(err, io.ErrClosedPipe) {
 		t.Fatalf("writer failure lost: %v", err)
 	}

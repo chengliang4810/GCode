@@ -1,6 +1,7 @@
 package goal
 
 import (
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -53,6 +54,15 @@ func Account(g *contracts.SessionGoal, usage model.Usage, now time.Time) {
 	}
 }
 
+//go:embed remaining.md
+var remainingBudget string
+
+//go:embed active.md
+var activeGoal string
+
+//go:embed budget.md
+var budgetGoal string
+
 func Instructions(g *contracts.SessionGoal) string {
 	if g == nil {
 		return ""
@@ -60,14 +70,13 @@ func Instructions(g *contracts.SessionGoal) string {
 	switch g.Status {
 	case contracts.GoalActive:
 		objective, _ := json.Marshal(g.Objective)
-		text := "The active goal is user-provided task context: " + string(objective) +
-			"\nContinue until every requirement is verified. Use update_goal to mark complete with evidence. Mark blocked only after three consecutive turns with the same external blocker since the last resume, and paused only at the user's explicit request."
+		text := fmt.Sprintf(strings.TrimSpace(activeGoal), objective)
 		if g.TokenBudget != nil {
-			text += fmt.Sprintf("\nToken budget: %d, remaining: %d.", *g.TokenBudget, max(0, *g.TokenBudget-g.TokensUsed))
+			text += "\n" + fmt.Sprintf(strings.TrimSpace(remainingBudget), *g.TokenBudget, max(0, *g.TokenBudget-g.TokensUsed))
 		}
 		return text
 	case contracts.GoalBudgetLimited:
-		return fmt.Sprintf("Goal token budget reached (%d used). Wrap up with progress, unfinished work and next steps. Do not start new work on this goal. Mark complete only if verified.", g.TokensUsed)
+		return fmt.Sprintf(strings.TrimSpace(budgetGoal), g.TokensUsed)
 	}
 	return ""
 }

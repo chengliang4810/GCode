@@ -56,7 +56,7 @@ func (e *Host) sessionRuntimeTools(session contracts.Session, loaded resources.R
 	var tools []agent.Tool
 	tools, owner.tasks = agent.NewToolSet(context.Background(), agent.RunToolOptions{
 		Env: loaded.Environment, EnvFile: loaded.EnvFile,
-		OpenOutput: func() (io.WriteCloser, string, error) { return e.journal.OpenOutput(session) },
+		OpenOutput: func(ctx context.Context) (io.WriteCloser, string, error) { return e.openToolOutput(ctx, session) },
 		TaskStarted: func(taskID string) {
 			e.mu.Lock()
 			defer e.mu.Unlock()

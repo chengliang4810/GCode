@@ -21,12 +21,16 @@ func TestNamingUsesSelectedModeAcrossProtocols(t *testing.T) {
 	} {
 		for _, protocol := range []model.Protocol{model.Chat, model.Responses, model.Messages} {
 			t.Run(naming.mode+"/"+string(protocol), func(t *testing.T) {
+				wantTitle := strings.Repeat("中文", 10)
 				var namingCalls atomic.Int32
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					body := subagentRequest(t, r)
 					payload, _ := json.Marshal(body)
 					if strings.Contains(string(payload), "Create a concise conversation title") {
 						namingCalls.Add(1)
+						if !strings.Contains(string(payload), "at most 20 characters") {
+							t.Error("missing title length constraint")
+						}
 						if body["model"] != naming.modelID {
 							t.Errorf("naming used model %v, want %s", body["model"], naming.modelID)
 						}
@@ -47,7 +51,7 @@ func TestNamingUsesSelectedModeAcrossProtocols(t *testing.T) {
 						if body[limit] != wantLimit {
 							t.Errorf("naming changed the configured model output limit: got %v, want %v", body[limit], wantLimit)
 						}
-						goalResponse(w, protocol, "真实模型标题", nil, true)
+						goalResponse(w, protocol, wantTitle+"多余", nil, true)
 					} else {
 						goalResponse(w, protocol, "Done", nil, true)
 					}
@@ -71,14 +75,14 @@ func TestNamingUsesSelectedModeAcrossProtocols(t *testing.T) {
 					t.Fatalf("conversation was not created: %+v, %v", summary.Sessions, err)
 				}
 				after := waitSubagentState(t, core, func(state contracts.Snapshot) bool {
-					return len(state.Sessions) == 1 && state.Sessions[0].Title == "真实模型标题"
+					return len(state.Sessions) == 1 && state.Sessions[0].Title == wantTitle
 				}, summary.Sessions[0].ID)
 				if namingCalls.Load() != 1 || after.Sessions[0].ModelID != "checks/unselected" {
 					t.Fatalf("naming changed execution model or repeated: %+v", after.Sessions[0])
 				}
 				core.mu.Lock()
 				for _, message := range core.journal.Transcripts[after.Sessions[0].ID].History {
-					if message.Text == "真实模型标题" {
+					if message.Text == wantTitle {
 						t.Error("naming contaminated Agent history")
 					}
 				}

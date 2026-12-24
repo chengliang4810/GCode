@@ -10,10 +10,10 @@ import (
 	"time"
 )
 
-const DefaultMaxRetries = 3
+const DefaultMaxRetries = 10
 
 // RetryStatus is request-scoped progress, not a new assistant message.
-// Attempt counts retries: the initial request is attempt zero.
+// Attempt counts ordinary retries or, while offline, consecutive network waits.
 type RetryStatus struct {
 	Attempt    int    `json:"attempt"`
 	MaxRetries int    `json:"maxRetries"`
@@ -21,8 +21,8 @@ type RetryStatus struct {
 	HTTPStatus int    `json:"httpStatus,omitempty"`
 }
 
-// RetryPolicy controls backoff and the ordinary failure budget. Network and
-// HTTP errors share one bounded retry budget.
+// RetryPolicy limits ordinary retries. Network waits use independent backoff
+// until the connection recovers or the request context ends.
 type RetryPolicy struct {
 	MaxRetries int
 	BaseDelay  time.Duration

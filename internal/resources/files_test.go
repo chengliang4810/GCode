@@ -3,6 +3,7 @@ package resources
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,25 +24,33 @@ func put(t *testing.T, root, path, body string) string {
 
 func TestInstructionOrderingOverridesAndWorktree(t *testing.T) {
 	config, project := t.TempDir(), t.TempDir()
-	put(t, config, "AGENTS.md", "GLOBAL_NOTE")
-	put(t, project, "AGENTS.md", "MAIN_NOTE")
+	global := put(t, config, "AGENTS.md", "GLOBAL")
+	put(t, config, "AGENTS.override.md", "IGNORED")
+	put(t, project, "AGENTS.md", "PARENT")
 	put(t, project, ".git/worktrees/topic/commondir", "../..\n")
-	put(t, project, "nested/topic/.git", "gitdir: ../../.git/worktrees/topic\n")
-	put(t, project, "nested/topic/AGENTS.md", "WORKTREE_NOTE")
-	put(t, project, "nested/topic/pkg/AGENTS.md", "LOWER_NOTE")
-	put(t, project, "nested/topic/pkg/AGENTS.override.md", "\ufeffOVERRIDE_NOTE")
-	put(t, project, "nested/topic/pkg/sub/CLAUDE.md", "FALLBACK_NOTE")
-	got := Instructions(config, filepath.Join(project, "nested", "topic", "pkg", "sub"))
-	if strings.Contains(got, "LOWER_NOTE") || strings.Contains(got, "MAIN_NOTE") || strings.Contains(got, "\ufeff") {
-		t.Fatal(got)
-	}
-	last := -1
-	for _, note := range []string{"GLOBAL_NOTE", "WORKTREE_NOTE", "OVERRIDE_NOTE", "FALLBACK_NOTE"} {
-		index := strings.Index(got, note)
-		if index <= last || strings.Count(got, note) != 1 {
-			t.Fatal(got)
+	check := func(dir, path, body string) {
+		t.Helper()
+		want := []Instruction{{Path: global, Text: "GLOBAL", Global: true}}
+		if path != "" {
+			want = append(want, Instruction{Path: path, Text: body})
 		}
-		last = index
+		if got := Instructions(config, filepath.Join(project, dir)); !slices.Equal(got, want) {
+			t.Fatalf("%s: got %#v, want %#v", dir, got, want)
+		}
+	}
+	put(t, project, "pkg/CLAUDE.md", "IGNORED")
+	check("pkg", "", "")
+	check("pkg", put(t, project, "pkg/AGENTS.md", "LOCAL"), "LOCAL")
+	check("pkg", put(t, project, "pkg/AGENTS.override.md", "\ufeffOVERRIDE"), "OVERRIDE")
+	put(t, project, "topic/.git", "gitdir: ../.git/worktrees/topic\n")
+	put(t, project, "topic/sub/AGENTS.md", "IGNORED")
+	put(t, project, "topic/sub/AGENTS.override.md", "IGNORED")
+	check("topic/sub", "", "")
+	check("topic/sub", put(t, project, "topic/AGENTS.md", "ROOT"), "ROOT")
+	check("topic/sub", put(t, project, "topic/AGENTS.override.md", "ROOT_OVERRIDE"), "ROOT_OVERRIDE")
+	put(t, project, "global/CLAUDE.md", "IGNORED")
+	if got := Instructions(filepath.Join(project, "global"), ""); len(got) != 0 {
+		t.Fatal(got)
 	}
 }
 

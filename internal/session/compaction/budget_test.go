@@ -102,7 +102,7 @@ func TestDefaultThresholdAndImageEstimate(t *testing.T) {
 	if (Limits{Window: 128_000}).Threshold() != 111_616 || (Limits{Window: 8000}).Threshold() != 4000 {
 		t.Fatal("incorrect reserve")
 	}
-	if got := messageTokens(model.Message{Text: "a", Images: []model.Image{{}}}); got != 1201 {
+	if got := (model.Message{Text: "a", Images: []model.Image{{}}}).EstimatedTokens(); got != 1201 {
 		t.Fatalf("got %d", got)
 	}
 }

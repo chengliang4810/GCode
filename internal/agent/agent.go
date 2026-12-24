@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"gcode/internal/contracts"
@@ -79,6 +80,7 @@ func Run(ctx context.Context, options Options) (runErr error) {
 		tools[definition.Name] = tool
 		definitions = append(definitions, definition)
 	}
+	slices.SortFunc(definitions, func(a, b model.Tool) int { return strings.Compare(a.Name, b.Name) })
 	refreshTools := func() {
 		if options.ToolAllowed == nil {
 			request.Tools = definitions

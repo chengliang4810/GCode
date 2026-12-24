@@ -327,3 +327,29 @@ func TestOpenConversationAddsDelayedTitleUsage(t *testing.T) {
 	release()
 	check(110, 22)
 }
+
+func TestStorageWaitPhasePreservesRunState(t *testing.T) {
+	const id = "session"
+	state := contracts.Snapshot{
+		Sessions: []contracts.Session{{ID: id, Status: contracts.Working, WaitingForStorage: true, ModelRetry: &model.RetryStatus{Reason: model.RetryWaitingForNetwork}}},
+		Runs:     []contracts.Run{{ID: "run", SessionID: id, Status: contracts.RunStatusRunning}},
+	}
+	status := conversationStatusOf(state, id)
+	status.setWorkingPhase(state, id, "zh-CN")
+	if !status.Running || !status.Retrying || status.Phase != "宿主磁盘空间不足，释放空间后自动继续" {
+		t.Fatalf("storage wait phase: %+v", status)
+	}
+	state.Sessions[0].Status = contracts.Idle
+	state.Runs[0].Status = contracts.RunStatusInterrupted
+	status = conversationStatusOf(state, id)
+	status.setWorkingPhase(state, id, "zh-CN")
+	if status.Running || status.Phase != "宿主磁盘空间不足，等待保存" {
+		t.Fatalf("stopped run restarting: %+v", status)
+	}
+	state.Sessions[0].WaitingForStorage = false
+	status = conversationStatusOf(state, id)
+	status.setWorkingPhase(state, id, "zh-CN")
+	if status.Phase != "" {
+		t.Fatalf("stale storage wait: %+v", status)
+	}
+}

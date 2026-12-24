@@ -233,7 +233,7 @@ func TestBackgroundTaskPreservesCompleteOutputBeyondMemoryLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	tools, taskSet := NewToolSet(t.Context(), RunToolOptions{
-		OpenOutput: func() (io.WriteCloser, string, error) {
+		OpenOutput: func(context.Context) (io.WriteCloser, string, error) {
 			file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 			return file, path, err
 		},

@@ -30,9 +30,11 @@ func (e *Host) queueHookResult(sessionID string, execution agent.HookExecution, 
 	if err := e.journal.EnsureLoaded(sessionID); err != nil {
 		return err
 	}
-	e.state.Queue = append(e.state.Queue, contracts.QueuedMessage{ID: contracts.NewID("hook"), SessionID: sessionID, Source: "hook", Delivery: contracts.DeliverySteer,
-		Text: "<system-reminder>\n" + text + "\n</system-reminder>", Prompt: "<system-reminder>\n" + text + "\n</system-reminder>", CreatedAt: time.Now()})
-	if err := e.persistLocked(sessionID); err != nil {
+	reminder := agent.SystemReminder(text)
+	id := contracts.NewID("hook")
+	e.state.Queue = append(e.state.Queue, contracts.QueuedMessage{ID: id, SessionID: sessionID, Source: "hook", Delivery: contracts.DeliverySteer,
+		Text: reminder, Prompt: reminder, CreatedAt: time.Now()})
+	if err := e.saveNotificationLocked(sessionID, id); err != nil {
 		return err
 	}
 	e.publishLocked(contracts.Event{Kind: contracts.EventQueueChanged, SessionID: sessionID})

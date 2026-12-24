@@ -438,11 +438,19 @@ func firstHookText(texts ...string) string {
 	return ""
 }
 
+func SystemReminder(text string) string {
+	return "<system-reminder>\n" + text + "\n</system-reminder>"
+}
+
+func ReminderMessage(text string) model.Message {
+	return model.Message{Role: "user", Text: SystemReminder(text)}
+}
+
 func hookMessages(result HookResult) []model.Message {
 	if result.Context == "" {
 		return nil
 	}
-	return []model.Message{{Role: "user", Text: "<system-reminder>\n" + result.Context + "\n</system-reminder>"}}
+	return []model.Message{ReminderMessage(result.Context)}
 }
 
 func userPromptHook(message model.Message) HookInput {
@@ -550,7 +558,7 @@ func (t hookedTool) Execute(ctx context.Context, cwd string, raw json.RawMessage
 		err = errors.Join(err, errors.New(firstHookText(result.Reason, "Hook blocked execution.")))
 	}
 	if len(contexts) > 0 {
-		output.HookContext = "\n<system-reminder>\n" + strings.Join(contexts, "\n") + "\n</system-reminder>"
+		output.HookContext = "\n" + SystemReminder(strings.Join(contexts, "\n"))
 		output.Text += output.HookContext
 	}
 	return output, errors.Join(toolErr, err)
@@ -560,7 +568,7 @@ func hookToolContextOutput(contexts []string) model.ToolOutput {
 	if len(contexts) == 0 {
 		return model.ToolOutput{}
 	}
-	return model.ToolOutput{Text: "<system-reminder>\n" + strings.Join(contexts, "\n") + "\n</system-reminder>"}
+	return model.ToolOutput{Text: SystemReminder(strings.Join(contexts, "\n"))}
 }
 
 // HookStopError is a typed control signal, distinct from a tool failure or a

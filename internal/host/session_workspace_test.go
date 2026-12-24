@@ -25,16 +25,15 @@ func TestRemovedWorktreeReturnsOnNextTask(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
 		if verify.Load() {
-			var body map[string]any
+			var body struct {
+				Messages []struct{ Role, Content string }
+			}
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Error(err)
 			}
-			encoded, _ := json.Marshal(body["messages"])
-			// EnvironmentInstructions quotes Windows paths; JSON adds another escape layer.
-			quoted, _ := json.Marshal(repository)
-			environment, _ := json.Marshal("Working directory: " + string(quoted))
-			if !strings.Contains(string(encoded), strings.Trim(string(environment), "\"")) {
-				t.Errorf("model request lacks new working directory: %s", encoded)
+			cwd := "<cwd>\n" + filepath.ToSlash(repository) + "\n</cwd>"
+			if len(body.Messages) == 0 || body.Messages[0].Role != "system" || strings.Count(body.Messages[0].Content, "<cwd>") != 1 || !strings.Contains(body.Messages[0].Content, cwd) {
+				t.Errorf("model request must name the restored working directory once: %s", cwd)
 			}
 			verify.Store(false)
 			verifyShell.Store(true)

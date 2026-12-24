@@ -1,6 +1,10 @@
 package desktop
 
 import (
+	"errors"
+
+	"gcode/internal/diagnostics"
+
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -92,6 +96,10 @@ func (a *App) startPerformanceCapture() {
 		directory, err := capture(ctx)
 		window.Update(func() {
 			if a.closed {
+				return
+			}
+			if errors.Is(err, diagnostics.ErrLogSpace) {
+				status.Set(performanceCaptureState{result: a.t("Performance capture paused. Check local disk space and try again.")})
 				return
 			}
 			if err != nil {

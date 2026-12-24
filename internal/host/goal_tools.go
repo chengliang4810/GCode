@@ -35,8 +35,7 @@ func (e *Host) goalTool(ctx context.Context, sessionID string, run *sessions.Exe
 	if e.closed || index < 0 || e.runs[sessionID] != run {
 		return empty, errors.New("the conversation run has ended")
 	}
-	session := &e.state.Sessions[index]
-	previous := session.Goal
+	previous := e.state.Sessions[index].Goal.Clone()
 	now := time.Now()
 	next, err := run.Continuation.ApplyTool(previous, run.Goal.ID, name, raw, now)
 	if err != nil {
@@ -45,9 +44,27 @@ func (e *Host) goalTool(ctx context.Context, sessionID string, run *sessions.Exe
 	if next == previous {
 		return goals.Result(sessionID, previous, false, now)
 	}
-	session.Goal = next
-	if err := e.persistLocked(sessionID); err != nil {
-		session.Goal = previous
+	err = e.retryRunSaveLocked(sessionID, run, func() error {
+		index := e.state.SessionIndex(sessionID)
+		if index < 0 || ctx.Err() != nil {
+			return context.Canceled
+		}
+		session := &e.state.Sessions[index]
+		current := session.Goal
+		if (current == nil) != (previous == nil) || current != nil && (current.ID != previous.ID || current.Revision != previous.Revision) {
+			return errors.New("the goal changed; check get_goal before continuing")
+		}
+		if current != nil && current.ID == next.ID {
+			next.TokensUsed, next.UnknownUsageCount = current.TokensUsed, current.UnknownUsageCount
+		}
+		session.Goal = next
+		if err := e.persistLocked(sessionID); err != nil {
+			session.Goal = current
+			return err
+		}
+		return nil
+	})
+	if err != nil {
 		return empty, err
 	}
 	run.Goal = goals.Scope{SessionID: sessionID, ID: next.ID}

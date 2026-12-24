@@ -1,6 +1,6 @@
 //go:build !windows
 
-package model
+package storage
 
-// MkdirTemp already creates the directory with mode 0700.
+// The recorder creates the directory with mode 0700.
 func protectWireCaptureDirectory(string) error { return nil }

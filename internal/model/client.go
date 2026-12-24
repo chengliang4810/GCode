@@ -53,16 +53,21 @@ type adapter interface {
 	decoder() streamDecoder
 }
 
+type WireRecorder interface {
+	AllowModelCapture() bool
+	SaveModelCapture(diagnostics.Capture) error
+}
+
 // Gateway binds a frozen provider/model configuration to one protocol adapter.
 // Its Stream input and output contain no endpoint or credentials.
 type Gateway struct {
-	WireCaptureDirectory string
-	DiagnosticSecrets    []string
-	http                 *http.Client
-	provider             Provider
-	target               adapterTarget
-	adapter              adapter
-	retry                RetryPolicy
+	Recorder          WireRecorder
+	DiagnosticSecrets []string
+	http              *http.Client
+	provider          Provider
+	target            adapterTarget
+	adapter           adapter
+	retry             RetryPolicy
 }
 
 func (c *Client) Bind(provider Provider, selected Model) (*Gateway, error) {
@@ -237,7 +242,8 @@ func (g *Gateway) StreamWithAttempts(ctx context.Context, input Request, emit fu
 		return Result{}, err
 	}
 	requestID := rand.Text()
-	for attempt := 0; ; attempt++ {
+	retries, networkWaits := 0, 0
+	for attempt := 1; ; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return result, err
 		}
@@ -248,7 +254,7 @@ func (g *Gateway) StreamWithAttempts(ctx context.Context, input Request, emit fu
 			}
 			return consumerErr
 		}
-		result, _, err = g.streamAttempt(ctx, input, deliver, endpoint, body, requestID, attempt+1)
+		result, _, err = g.streamAttempt(ctx, input, deliver, endpoint, body, requestID, attempt)
 		if record != nil {
 			if recordErr := record(result); recordErr != nil {
 				return result, errors.Join(err, recordErr)
@@ -260,14 +266,27 @@ func (g *Gateway) StreamWithAttempts(ctx context.Context, input Request, emit fu
 		if consumerErr != nil {
 			return result, consumerErr
 		}
+		if err == nil {
+			return result, nil
+		}
 		failure := ClassifyFailure(err)
-		maxRetries, maxDelay := g.retry.MaxRetries, g.retry.MaxDelay
-		if err == nil || !failure.Retryable || attempt >= maxRetries || (failure.RetryAfter != nil && *failure.RetryAfter > maxDelay) {
+		if !failure.Retryable || (failure.RetryAfter != nil && *failure.RetryAfter > g.retry.MaxDelay) {
 			return result, err
 		}
-		retry := attempt + 1
+		var retry int
+		if failure.Reason == RetryWaitingForNetwork {
+			networkWaits = min(networkWaits+1, 32)
+			retry = networkWaits
+		} else {
+			if retries >= g.retry.MaxRetries {
+				return result, err
+			}
+			networkWaits = 0
+			retries++
+			retry = retries
+		}
 		if emit != nil {
-			state := &RetryStatus{Attempt: retry, MaxRetries: maxRetries, Reason: failure.Reason, HTTPStatus: failure.HTTPStatus}
+			state := &RetryStatus{Attempt: retry, MaxRetries: g.retry.MaxRetries, Reason: failure.Reason, HTTPStatus: failure.HTTPStatus}
 			if emitErr := emit(Delta{Retry: state}); emitErr != nil {
 				return result, emitErr
 			}
@@ -290,13 +309,13 @@ func (g *Gateway) streamAttempt(ctx context.Context, input Request, emit func(De
 	req.Header.Set("User-Agent", appinfo.UserAgent)
 	g.adapter.headers(req.Header, g.provider.APIKey)
 	var capture *wireCapture
-	if g.WireCaptureDirectory != "" {
-		capture, err = startWireCapture(g.WireCaptureDirectory, requestID, attempt, body, diagnostics.NewRedactor(append([]string{g.provider.APIKey}, g.DiagnosticSecrets...)...))
+	if g.Recorder != nil && g.Recorder.AllowModelCapture() {
+		capture, err = g.startWireCapture(requestID, attempt, body, input)
 		if err != nil {
 			slog.Warn("could not start model wire capture", "error", err)
 		} else {
 			defer func() {
-				if err := capture.finish(status, providerRequestID); err != nil {
+				if err := capture.finish(status, providerRequestID, result.Usage, callErr == nil); err != nil {
 					slog.Warn("could not save model wire capture", "error", err)
 				}
 			}()

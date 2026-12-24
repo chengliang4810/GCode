@@ -27,6 +27,7 @@ func ProjectIndex(snapshot contracts.Snapshot) PersistedSnapshot {
 	for i := range sessions {
 		sessions[i].StorageError = ""
 		sessions[i].ModelRetry = nil
+		sessions[i].WaitingForStorage = false
 	}
 	projects := slices.Clone(snapshot.Projects)
 	for i := range projects {

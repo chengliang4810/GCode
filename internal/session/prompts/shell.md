@@ -1,0 +1,2 @@
+- shell: Execute shell commands (ls, rg, etc.)
+- Use shell for file operations like ls and rg

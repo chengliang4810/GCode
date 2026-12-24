@@ -32,8 +32,10 @@ func TestDesktopLocalSameNameProviderSwitch(t *testing.T) {
 func testDesktopSameNameProviderSwitch(t *testing.T, appearance string) {
 	t.Helper()
 	binary, artifacts := testPaths(t)
-	var secondCalls atomic.Int32
+	var firstCalls, secondCalls atomic.Int32
 	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		firstCalls.Add(1)
+		w.Header().Set("Retry-After", "0")
 		w.WriteHeader(http.StatusServiceUnavailable)
 		fmt.Fprint(w, `{"code":503,"message":"**渠道凭证不可用** fixture-secret","stdCode":50301}`)
 	}))
@@ -104,6 +106,9 @@ func testDesktopSameNameProviderSwitch(t *testing.T, appearance string) {
 			}
 		}
 		if session.Status == contracts.Errored && session.LastOutcome == "failed" && turnFailed {
+			if calls := firstCalls.Load(); calls != model.DefaultMaxRetries+1 {
+				t.Fatalf("first provider failed after %d requests, want %d", calls, model.DefaultMaxRetries+1)
+			}
 			messages := state.Messages[sessionID]
 			if last := messages[len(messages)-1]; len(last.Blocks) != 1 || last.Blocks[0].Kind != "error" {
 				t.Fatalf("provider error entered the markdown text path: %+v", last)

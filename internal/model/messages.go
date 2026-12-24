@@ -86,7 +86,7 @@ func (messagesAdapter) encode(r Request, target adapterTarget) (map[string]any, 
 	cacheConversationPrefix(messages, trailing)
 	output := target.model.OutputLimit(Messages)
 	body := map[string]any{
-		"model": target.model.ID, "system": cachedSystemBlocks(r.System), "messages": messages,
+		"model": target.model.ID, "system": cachedSystemBlocks(r), "messages": messages,
 		"stream": true, "max_tokens": output,
 	}
 	tools := []any{}
@@ -418,31 +418,24 @@ func (d *messagesDecoder) finish() (Result, error) {
 	return result, nil
 }
 
-// cachedSystemBlocks splits the system prompt at its dynamic boundary so the
-// stable prefix can be cached across requests. Prompt caching charges writes
-// once and reads afterwards; without a breakpoint every request re-pays the
-// whole instruction block. The marker is the same seam the original project
-// uses between static instructions and per-request context.
-func cachedSystemBlocks(system string) any {
-	if system == "" {
+func cachedSystemBlocks(r Request) any {
+	if r.System == "" {
 		return ""
 	}
-	boundary := SystemPromptDynamicBoundary
-	index := strings.Index(system, boundary)
-	if index < 0 {
-		return []any{map[string]any{"type": "text", "text": system, "cache_control": map[string]any{"type": "ephemeral"}}}
+	stable, dynamic := r.System, ""
+	for _, section := range r.Sections {
+		if section.Dynamic && section.Start >= 0 && section.Start <= len(r.System) {
+			stable = strings.TrimSuffix(r.System[:section.Start], "\n\n")
+			dynamic = r.System[section.Start:]
+			break
+		}
 	}
-	stable := strings.TrimSpace(system[:index])
-	dynamic := strings.TrimSpace(system[index+len(boundary):])
-	blocks := []any{}
+	var blocks []any
 	if stable != "" {
 		blocks = append(blocks, map[string]any{"type": "text", "text": stable, "cache_control": map[string]any{"type": "ephemeral"}})
 	}
 	if dynamic != "" {
 		blocks = append(blocks, map[string]any{"type": "text", "text": dynamic})
-	}
-	if len(blocks) == 0 {
-		return ""
 	}
 	return blocks
 }

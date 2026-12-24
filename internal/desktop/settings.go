@@ -556,7 +556,9 @@ func (a *App) generalSettings() {
 			a.settingsToggle("Detailed diagnostics", &g.RecordModelWire)
 		})
 		line()
-		a.settingsRow("Diagnostics", "System summary and up to 20 recent model requests.", a.diagnosticsExportButton)
+		a.settingsRow("Model requests", "Inspect requests from the last 24 hours, token estimates and cache usage.", a.modelRequestsButton)
+		line()
+		a.settingsRow("Diagnostics", "Export the system summary and recent requests, newest first, up to 24 MiB.", a.diagnosticsExportButton)
 	})
 	a.settingsCard(func() {
 		ui.DynamicOn(func() string {

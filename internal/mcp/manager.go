@@ -2,15 +2,20 @@ package mcp
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 
 	"gcode/internal/model"
 )
+
+//go:embed servers.md
+var serverInstructions string
 
 type Tool interface {
 	Definition() model.Tool
@@ -314,6 +319,8 @@ func (s *session) collect(connections []*connection) []Tool {
 			summaries = append(summaries, strings.TrimSpace(config.Name+" "+summary))
 		}
 	}
+	slices.Sort(summaries)
+	summaries = slices.Compact(summaries)
 	if len(resources) > 0 {
 		for _, tool := range resourceTools(resources) {
 			tools = append(tools, tool)
@@ -322,6 +329,7 @@ func (s *session) collect(connections []*connection) []Tool {
 			}
 		}
 	}
+	slices.SortFunc(index, func(a, b searchItem) int { return strings.Compare(a.Name, b.Name) })
 	deferred := make(map[string]bool, len(index))
 	for _, item := range index {
 		deferred[item.Name] = s.deferred[item.Name]
@@ -330,7 +338,7 @@ func (s *session) collect(connections []*connection) []Tool {
 	s.instructions = ""
 	if len(index) > 0 {
 		tools = append(tools, s.searchTool(index))
-		s.instructions = "<mcp_servers>\nUse tool_search to load tools from these servers:\n" + strings.Join(summaries, "\n") + "\n</mcp_servers>"
+		s.instructions = fmt.Sprintf(strings.TrimSpace(serverInstructions), strings.Join(summaries, "\n"))
 	}
 	return tools
 }

@@ -52,13 +52,15 @@ type Options struct {
 // Store keeps configuration fixed and resolved data roots exclusively locked.
 // Selecting another root never copies or removes existing data.
 type Store struct {
-	mu          sync.Mutex
-	anchor      string
-	home        string
-	location    location
-	changeError string
-	configLock  *os.File
-	rootLocks   map[string]*os.File
+	mu             sync.Mutex
+	anchor         string
+	home           string
+	location       location
+	changeError    string
+	configLock     *os.File
+	rootLocks      map[string]*os.File
+	logVolumes     map[string]*logVolume
+	logMaintenance chan struct{}
 }
 
 func (options Options) directories() (anchor, home string, err error) {
@@ -91,7 +93,10 @@ func Open(options Options) (_ *Store, resultErr error) {
 	if err != nil {
 		return nil, fmt.Errorf("configuration directory: %w", err)
 	}
-	s := &Store{anchor: anchor, home: home, configLock: configLock, rootLocks: map[string]*os.File{}}
+	s := &Store{
+		anchor: anchor, home: home, configLock: configLock, rootLocks: map[string]*os.File{},
+		logVolumes: make(map[string]*logVolume), logMaintenance: make(chan struct{}, 1),
+	}
 	defer func() {
 		if resultErr != nil {
 			_ = s.Close()

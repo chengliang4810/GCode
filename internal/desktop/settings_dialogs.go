@@ -22,6 +22,12 @@ func (a *App) drawSettingsDialogSignal(key, title string, visible *ui.Signal[boo
 }
 
 func (a *App) drawSettingsDialogContent(key string, title func() string, visible *ui.Signal[bool], width float32, busy func() bool, errorText func() string, draw, footer func()) {
+	a.drawSettingsDialogFrame(key, title, visible, width, busy, errorText, func(limit func() float32) {
+		ui.ScrollView().Key("dialog-content").Style(s.Width(s.Fill), s.MaxHeight(limit), s.Gap(12)).Children(draw)
+	}, footer)
+}
+
+func (a *App) drawSettingsDialogFrame(key string, title func() string, visible *ui.Signal[bool], width float32, busy func() bool, errorText func() string, draw func(func() float32), footer func()) {
 	viewport := ui.Current().Size()
 	ui.DialogBase(visible, func(backdrop, panel ui.Element) {
 		backdrop.Style(s.Background(s.RGBA(0, 0, 0, .45)))
@@ -41,14 +47,13 @@ func (a *App) drawSettingsDialogContent(key string, title func() string, visible
 			reserve += 48
 		}
 		errorLimit := func() float32 { return min(144, viewport.Get().Height/4) }
-		ui.ScrollView().Key("dialog-content").Style(s.Width(s.Fill), s.MaxHeight(func() float32 {
+		draw(func() float32 {
 			used := reserve
 			if errorText() != "" {
 				used += errorLimit() + 16
 			}
 			return max(1, viewport.Get().Height-used)
-		}), s.Gap(12)).
-			Children(draw)
+		})
 		ui.Dynamic(func() {
 			if message := errorText(); message != "" {
 				a.settingsInlineError(key+"-error", message, max(1, errorLimit()-18))

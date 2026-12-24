@@ -125,9 +125,11 @@ func TestWorkingGroupSharesRetryCompactionAndStoppingStatus(t *testing.T) {
 	for _, test := range []struct {
 		name, caption string
 		retry         *model.RetryStatus
+		storage       bool
 		compacting    bool
 		stopping      bool
 	}{
+		{name: "storage", caption: "Host disk full. Free space to resume.", storage: true, retry: &model.RetryStatus{Reason: model.RetryWaitingForNetwork}},
 		{name: "network", caption: "Waiting for network", retry: &model.RetryStatus{Attempt: 1, Reason: model.RetryWaitingForNetwork}},
 		{name: "retry", caption: "Reconnecting... 3/10", retry: &model.RetryStatus{Attempt: 3, MaxRetries: 10, HTTPStatus: 503}},
 		{name: "compaction", caption: "Compressing context", compacting: true},
@@ -140,6 +142,7 @@ func TestWorkingGroupSharesRetryCompactionAndStoppingStatus(t *testing.T) {
 				if a.state.Sessions[i].ID == firstID {
 					a.state.Sessions[i].Status = contracts.Working
 					a.state.Sessions[i].ModelRetry = test.retry
+					a.state.Sessions[i].WaitingForStorage = test.storage
 				}
 			}
 			m := activityMessage(a)

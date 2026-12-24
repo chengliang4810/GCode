@@ -1,6 +1,7 @@
 package delegation
 
 import (
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,6 +9,9 @@ import (
 	"gcode/internal/model"
 	"strings"
 )
+
+//go:embed delegation_prompt.md
+var delegationPrompt string
 
 const MaxTasks = 8
 
@@ -42,7 +46,7 @@ func Definition(profiles []contracts.SubagentProfile) model.Tool {
 
 func Instructions(profiles []contracts.SubagentProfile) string {
 	var s strings.Builder
-	s.WriteString("Available subagents (provide complete instructions, since they start with separate context):")
+	s.WriteString(strings.TrimSpace(delegationPrompt))
 	for _, p := range profiles {
 		fmt.Fprintf(&s, "\n- %s: %s", p.ID, strings.Join(strings.Fields(p.Description), " "))
 	}

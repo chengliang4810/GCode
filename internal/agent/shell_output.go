@@ -3,6 +3,7 @@ package agent
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"strings"
@@ -11,12 +12,15 @@ import (
 )
 
 type boundedOutput struct {
+	ctx        context.Context
+	preview    sync.Mutex
+	savedPath  string
 	mu         sync.Mutex
 	data       []byte
 	breaks     int
 	truncated  bool
 	partial    bool
-	openOutput func() (io.WriteCloser, string, error)
+	openOutput func(context.Context) (io.WriteCloser, string, error)
 	stream     io.WriteCloser
 	writer     *bufio.Writer
 	outputPath string
@@ -37,8 +41,8 @@ func (b *boundedOutput) Write(p []byte) (int, error) {
 	if p[len(p)-1] != '\n' {
 		lines++
 	}
-	if len(b.data)+len(p) > maxToolBytes || lines > maxToolLines {
-		b.truncated = true
+	truncated := len(b.data)+len(p) > maxToolBytes || lines > maxToolLines
+	if truncated {
 		if err := b.preserve(); err != nil {
 			return 0, err
 		}
@@ -48,6 +52,10 @@ func (b *boundedOutput) Write(p []byte) (int, error) {
 			return 0, b.streamErr
 		}
 	}
+	// A storage wait must not block task snapshots or cancellation.
+	b.preview.Lock()
+	defer b.preview.Unlock()
+	b.truncated = b.truncated || truncated
 	b.breaks = breaks
 	b.data = append(b.data, p...)
 	if excess := len(b.data) - maxToolBytes; excess > 0 {
@@ -71,7 +79,7 @@ func (b *boundedOutput) preserve() error {
 	if b.openOutput == nil || b.stream != nil {
 		return b.streamErr
 	}
-	b.stream, b.outputPath, b.streamErr = b.openOutput()
+	b.stream, b.outputPath, b.streamErr = b.openOutput(b.ctx)
 	if b.streamErr != nil {
 		return b.streamErr
 	}
@@ -94,22 +102,24 @@ func (b *boundedOutput) Close() error {
 	if b.stream != nil {
 		b.streamErr = errors.Join(b.streamErr, b.stream.Close())
 		b.stream = nil
+		if b.streamErr == nil {
+			b.preview.Lock()
+			b.savedPath = b.outputPath
+			b.preview.Unlock()
+		}
 	}
 	return b.streamErr
 }
 
 func (b *boundedOutput) OutputPath() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.streamErr != nil || b.stream != nil {
-		return ""
-	}
-	return b.outputPath
+	b.preview.Lock()
+	defer b.preview.Unlock()
+	return b.savedPath
 }
 
 func (b *boundedOutput) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	b.preview.Lock()
+	defer b.preview.Unlock()
 	data := b.data
 	prefix := ""
 	if b.truncated {

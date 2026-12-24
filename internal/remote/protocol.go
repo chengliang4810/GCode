@@ -101,6 +101,7 @@ var routeScopes = map[string]hostauth.Scope{
 	"POST /v1/worktrees/remove":          hostauth.Admin,
 	"POST /v1/git/status":                hostauth.Read,
 	"POST /v1/git/commit":                hostauth.Control,
+	"GET /v1/diagnostics/requests":       hostauth.Admin,
 	"GET /v1/diagnostics":                hostauth.Admin,
 	"GET /v1/sessions/tree":              hostauth.Read,
 	"PUT /v1/sessions/tree":              hostauth.Control,

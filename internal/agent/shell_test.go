@@ -21,7 +21,7 @@ func TestRunShellSpillsCompleteStreamBeyondMemoryLimit(t *testing.T) {
 	opened := 0
 	output, err := executeShell(t, t.Context(), directory, "bash",
 		`for ((i=0;i<12000;i++)); do printf '0123456789\n'; done; printf 'TAIL-END'`,
-		nil, 30*time.Second, func() (io.WriteCloser, string, error) {
+		nil, 30*time.Second, func(context.Context) (io.WriteCloser, string, error) {
 			opened++
 			file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 			return file, path, err
@@ -35,7 +35,7 @@ func TestRunShellSpillsCompleteStreamBeyondMemoryLimit(t *testing.T) {
 	}
 }
 
-func executeShell(t *testing.T, ctx context.Context, cwd, shell, command string, env map[string]string, timeout time.Duration, output func() (io.WriteCloser, string, error)) (model.ToolOutput, error) {
+func executeShell(t *testing.T, ctx context.Context, cwd, shell, command string, env map[string]string, timeout time.Duration, output func(context.Context) (io.WriteCloser, string, error)) (model.ToolOutput, error) {
 	t.Helper()
 	tools, tasks := NewToolSet(t.Context(), RunToolOptions{Shell: shell, Env: env, OpenOutput: output})
 	defer tasks.Close()
@@ -48,7 +48,7 @@ func executeShell(t *testing.T, ctx context.Context, cwd, shell, command string,
 
 func TestShellGuidanceByRuntime(t *testing.T) {
 	for _, shell := range []string{"bash", "fastsh"} {
-		prompt := EnvironmentInstructions("work dir", shell)
+		prompt := EnvironmentInstructions(shell)
 		for _, phrase := range []string{"rg -n 'pattern' .", "rg --files"} {
 			if !strings.Contains(prompt, phrase) {
 				t.Fatalf("missing %q in %s", phrase, prompt)

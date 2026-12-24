@@ -1,0 +1,2 @@
+- read: Read file contents
+- Use read to examine files instead of cat or sed.

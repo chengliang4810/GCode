@@ -5,6 +5,7 @@ import (
 	"html"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"gcode/internal/storage"
@@ -159,15 +160,17 @@ func (s *scanner) skill(p string) {
 }
 
 func (c Catalog) Instructions() string {
+	skills := slices.Clone(c.Skills)
+	slices.SortFunc(skills, func(a, b Markdown) int { return strings.Compare(a.Name, b.Name) })
 	var b strings.Builder
-	for _, m := range c.Skills {
+	for _, m := range skills {
 		if m.Manual {
 			continue
 		}
 		if b.Len() == 0 {
-			b.WriteString("\n\nUse read to load a matching skill's SKILL.md when needed. Resolve relative paths from its directory.\n<available_skills>")
+			b.WriteString("<available_skills>")
 		}
-		fmt.Fprintf(&b, "\n  <skill><name>%s</name><description>%s</description><location>%s</location></skill>", html.EscapeString(m.Name), html.EscapeString(m.Description), html.EscapeString(m.Path))
+		fmt.Fprintf(&b, "\n  <skill>\n    <name>%s</name>\n    <description>%s</description>\n    <location>%s</location>\n  </skill>", html.EscapeString(m.Name), html.EscapeString(m.Description), html.EscapeString(m.Path))
 	}
 	if b.Len() > 0 {
 		b.WriteString("\n</available_skills>")

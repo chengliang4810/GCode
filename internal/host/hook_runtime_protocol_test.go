@@ -15,6 +15,7 @@ import (
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	sessions "gcode/internal/session"
 	"gcode/internal/session/compaction"
 )
 
@@ -124,7 +125,7 @@ func TestHookRuntimeCompactionRetainsMCPDiagnosticsAtModelBoundary(t *testing.T)
 	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body := subagentRequest(t, r)
 		data, _ := json.Marshal(body)
-		if !strings.Contains(string(data), "MCP skipped fixture") {
+		if strings.Count(string(data), "MCP skipped fixture") != 1 || !strings.Contains(string(data), "new warning") {
 			t.Error("compaction dropped MCP diagnostics")
 		}
 		subagentText(w, model.Chat, "Summary.")
@@ -134,7 +135,10 @@ func TestHookRuntimeCompactionRetainsMCPDiagnosticsAtModelBoundary(t *testing.T)
 	for range 6 {
 		history = append(history, model.Message{Role: "user", Text: "Earlier work"})
 	}
-	_, err := compaction.Compact(context.Background(), backend, model.Request{System: hooks.Diagnostics("", []string{"MCP skipped fixture"}), History: history}, compaction.Limits{}, false)
+	request := model.Request{History: history}
+	sessions.Prompt{Directory: t.TempDir(), Warnings: []string{"MCP skipped fixture"}}.Apply(&request, "current goal")
+	sessions.AppendWarnings(&request, []string{"MCP skipped fixture", "new warning"})
+	_, err := compaction.Compact(context.Background(), backend, request, compaction.Limits{}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,7 +3,6 @@ package host
 import (
 	"context"
 	"errors"
-	"fmt"
 	registry "gcode/internal/providers"
 	sessions "gcode/internal/session"
 
@@ -93,13 +92,6 @@ func (m sessionModel) Stream(ctx context.Context, request model.Request, emit fu
 		return model.Result{}, err
 	}
 	if m.trackReply && emit != nil {
-		if m.run.Subagent == nil {
-			if g := e.goalLocked(m.run.Goal); g != nil {
-				if text := m.run.Continuation.Admit(g); text != "" {
-					request.System += "\n\n" + text
-				}
-			}
-		}
 		messages := e.state.Messages[session.ID]
 		if reply := m.run.Reply.Current(messages); reply != nil && reply.ModelID != session.ModelID {
 			reply.ModelID = session.ModelID
@@ -108,24 +100,18 @@ func (m sessionModel) Stream(ctx context.Context, request model.Request, emit fu
 	}
 	e.mu.Unlock()
 	request.Effort = effort
-	// Keep all connected tools in the loop. Each protocol receives only the
-	// definitions it can encode, including after a cross-protocol switch.
-	tools := make([]model.Tool, 0, len(request.Tools))
-	for _, tool := range request.Tools {
-		if warning := sessions.MCPWarning(tool.Name, provider.Protocol); warning != "" {
-			if tool.Name == request.RequiredTool {
-				return model.Result{}, fmt.Errorf("%s cannot encode the required tool %s", provider.Protocol, tool.Name)
+	if gateway.Recorder != nil {
+		gateway.DiagnosticSecrets = append(gateway.DiagnosticSecrets, e.mcpSessions.RedactionValues(m.sessionID)...)
+		if m.run != nil {
+			for _, configured := range m.run.Providers {
+				gateway.DiagnosticSecrets = append(gateway.DiagnosticSecrets, configured.APIKey)
 			}
-			request.System += "\n" + warning
-			continue
 		}
-		tools = append(tools, tool)
 	}
-	request.Tools = tools
 	if m.trackReply && emit != nil {
 		e.mu.Lock()
-		e.journal.Transcripts[session.ID].Prompt = model.ClonePrompt(model.Prompt{System: request.System, Tools: request.Tools, Effort: request.Effort})
-		persistErr := e.persistLocked(session.ID)
+		e.journal.Transcripts[session.ID].Prompt = model.ClonePrompt(model.Prompt{System: request.System, Sections: request.Sections, Tools: request.Tools, Effort: request.Effort})
+		persistErr := e.saveRunLocked(session.ID, m.run)
 		e.mu.Unlock()
 		if persistErr != nil {
 			return model.Result{}, persistErr

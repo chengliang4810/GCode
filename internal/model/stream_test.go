@@ -410,15 +410,15 @@ func TestDecodersUsagePresence(t *testing.T) {
 		{name: "empty usage"},
 		{name: "null counters", input: `"input_tokens":null,`, output: `"output_tokens":null,`},
 		{name: "negative input", input: `"input_tokens":-1,`, output: `"output_tokens":7,`, want: Usage{OutputKnown: true, Output: 7}},
-		{name: "negative output", input: `"input_tokens":12,`, output: `"output_tokens":-1,`, want: Usage{Input: 12}},
-		{name: "input only", input: `"input_tokens":12,`, want: Usage{Input: 12}},
+		{name: "negative output", input: `"input_tokens":12,`, output: `"output_tokens":-1,`, want: Usage{InputKnown: true, Input: 12}},
+		{name: "input only", input: `"input_tokens":12,`, want: Usage{InputKnown: true, Input: 12}},
 		{name: "output only", output: `"output_tokens":7,`, want: Usage{OutputKnown: true, Output: 7}},
-		{name: "zero input only", input: `"input_tokens":0,`},
+		{name: "zero input only", input: `"input_tokens":0,`, want: Usage{InputKnown: true}},
 		{name: "zero output only", output: `"output_tokens":0,`, want: Usage{OutputKnown: true}},
-		{name: "explicit zero", input: `"input_tokens":0,`, output: `"output_tokens":0,`, want: Usage{Known: true, OutputKnown: true}},
+		{name: "explicit zero", input: `"input_tokens":0,`, output: `"output_tokens":0,`, want: Usage{Known: true, InputKnown: true, OutputKnown: true}},
 		{
 			name: "complete", input: `"input_tokens":12,`, output: `"output_tokens":7,`,
-			want: Usage{Known: true, OutputKnown: true, Input: 12, Output: 7},
+			want: Usage{Known: true, InputKnown: true, OutputKnown: true, Input: 12, Output: 7},
 		},
 	}
 	for _, protocol := range protocols {
@@ -497,34 +497,34 @@ func TestDecodersPreserveUsageOnStreamErrors(t *testing.T) {
 			name: "chat provider error", adapter: chatAdapter{},
 			fixture: `data: {"usage":{"prompt_tokens":12,"completion_tokens":7}}` + "\n\n" +
 				"data: {\"type\":\"error\"}\n\n",
-			want: Usage{Known: true, OutputKnown: true, Input: 12, Output: 7},
+			want: Usage{Known: true, InputKnown: true, OutputKnown: true, Input: 12, Output: 7},
 		},
 		{
 			name: "chat interrupted partial", adapter: chatAdapter{},
 			fixture: "data: {\"usage\":{\"prompt_tokens\":12}}\n\n",
-			want:    Usage{Input: 12},
+			want:    Usage{InputKnown: true, Input: 12},
 		},
 		{
 			name: "responses truncated", adapter: responsesAdapter{},
 			fixture: `data: {"type":"response.incomplete","response":{"usage":{"input_tokens":12,"output_tokens":7}}}` + "\n\n",
-			want:    Usage{Known: true, OutputKnown: true, Input: 12, Output: 7},
+			want:    Usage{Known: true, InputKnown: true, OutputKnown: true, Input: 12, Output: 7},
 		},
 		{
 			name: "responses failed partial", adapter: responsesAdapter{},
 			fixture: `data: {"type":"response.failed","response":{"usage":{"input_tokens":12}}}` + "\n\n",
-			want:    Usage{Input: 12},
+			want:    Usage{InputKnown: true, Input: 12},
 		},
 		{
 			name: "messages provider error", adapter: messagesAdapter{},
 			fixture: `data: {"type":"message_start","message":{"usage":{"input_tokens":12,"cache_read_input_tokens":20,"cache_creation_input_tokens":30}}}` + "\n\n" +
 				"data: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":7}}\n\n" +
 				"data: {\"type\":\"error\"}\n\n",
-			want: Usage{Known: true, OutputKnown: true, CacheKnown: true, Input: 62, Output: 7, Cached: 20},
+			want: Usage{Known: true, InputKnown: true, OutputKnown: true, CacheKnown: true, Input: 62, Output: 7, Cached: 20},
 		},
 		{
 			name: "messages interrupted partial", adapter: messagesAdapter{},
 			fixture: "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":12}}}\n\n",
-			want:    Usage{Input: 12},
+			want:    Usage{InputKnown: true, Input: 12},
 		},
 	}
 	for _, tc := range cases {
@@ -546,7 +546,7 @@ func TestDecodePreservesUsageOnConsumerAbort(t *testing.T) {
 	result, err := decodeStream(strings.NewReader(fixture), chatAdapter{}.decoder(), func(Delta) error {
 		return consumerError
 	})
-	want := Usage{Known: true, OutputKnown: true, Input: 12, Output: 7}
+	want := Usage{Known: true, InputKnown: true, OutputKnown: true, Input: 12, Output: 7}
 	if !errors.Is(err, consumerError) || result.Usage != want {
 		t.Fatalf("consumer abort lost usage: %+v %v", result.Usage, err)
 	}

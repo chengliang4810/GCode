@@ -4,19 +4,18 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"gcode/internal/diagnostics"
 	"io"
-	"os"
-	"path/filepath"
-	"runtime"
 	"time"
+
+	"gcode/internal/diagnostics"
 )
 
 const maxCaptureSize = 16 << 20
 
 type wireCapture struct {
-	dir      string
+	recorder WireRecorder
+	files    diagnostics.Capture
+	record   diagnostics.ModelRequest
 	buffer   bytes.Buffer
 	redactor diagnostics.Redactor
 	body     io.ReadCloser
@@ -25,36 +24,19 @@ type wireCapture struct {
 	writeErr error
 }
 
-func startWireCapture(parent, id string, attempt int, request []byte, redactor diagnostics.Redactor) (*wireCapture, error) {
+func (g *Gateway) startWireCapture(id string, attempt int, request []byte, input Request) (*wireCapture, error) {
 	if len(request) > maxCaptureSize {
 		return nil, errors.New("model request exceeds debug capture size limit")
 	}
-	if !filepath.IsAbs(parent) {
-		return nil, errors.New("capture directory must be an absolute path")
-	}
-	if err := os.MkdirAll(parent, 0700); err != nil {
-		return nil, err
-	}
-	info, err := os.Lstat(parent)
-	if err != nil {
-		return nil, err
-	}
-	if !info.IsDir() || (runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0) {
-		return nil, errors.New("capture directory must be a private directory (0700)")
-	}
-	dir, err := os.MkdirTemp(parent, fmt.Sprintf("call-%s-%03d-", id, attempt))
-	if err != nil {
-		return nil, err
-	}
-	if err := protectWireCaptureDirectory(dir); err != nil {
-		_ = os.Remove(dir)
-		return nil, fmt.Errorf("protect capture directory: %w", err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "request.json"), redactor.JSON(request), 0600); err != nil {
-		_ = os.RemoveAll(dir)
-		return nil, err
-	}
-	return &wireCapture{dir: dir, redactor: redactor}, nil
+	return &wireCapture{
+		recorder: g.Recorder,
+		redactor: diagnostics.NewRedactor(append([]string{g.provider.APIKey}, g.DiagnosticSecrets...)...),
+		files:    diagnostics.Capture{RequestID: id, Attempt: attempt, Request: request},
+		record: diagnostics.ModelRequest{
+			CreatedAt: time.Now().UTC(), Provider: g.provider.ID, Model: g.target.model.ID,
+			Protocol: string(g.provider.Protocol), Attempt: attempt, Parts: input.inputBreakdown(),
+		},
+	}, nil
 }
 
 func (c *wireCapture) wrap(body io.ReadCloser) io.ReadCloser {
@@ -93,18 +75,33 @@ func (c *wireCapture) drain() {
 	_, _ = io.Copy(io.Discard, c)
 }
 
-func (c *wireCapture) finish(status int, requestID string) error {
+func (c *wireCapture) finish(status int, requestID string, usage Usage, succeeded bool) error {
+	if !c.recorder.AllowModelCapture() {
+		return nil
+	}
+	files := c.files
+	files.Request = c.redactor.JSON(files.Request)
 	if c.body != nil && c.writeErr == nil {
-		c.writeErr = os.WriteFile(filepath.Join(c.dir, "response.body"), c.redactor.Stream(c.buffer.Bytes()), 0600)
+		files.Response = c.redactor.Stream(c.buffer.Bytes())
 	}
-	requestID = c.redactor.Text(requestID)
-	meta, err := json.Marshal(struct {
-		HTTPStatus       int    `json:"httpStatus"`
-		RequestID        string `json:"providerRequestId,omitempty"`
-		ResponseComplete bool   `json:"responseComplete"`
-	}{status, requestID, c.complete && c.writeErr == nil})
-	if err == nil {
-		err = os.WriteFile(filepath.Join(c.dir, "metadata.json"), meta, 0600)
+	record := c.record
+	record.HTTPStatus = status
+	record.Succeeded = succeeded
+	record.ProviderRequestID = requestID
+	record.ResponseComplete = c.complete && c.writeErr == nil
+	if usage.InputKnown {
+		record.Input = &usage.Input
 	}
-	return errors.Join(c.writeErr, err)
+	if usage.OutputKnown {
+		record.Output = &usage.Output
+	}
+	if usage.CacheKnown {
+		record.Cached = &usage.Cached
+	}
+	meta, err := json.Marshal(record)
+	if err != nil {
+		return err
+	}
+	files.Metadata = c.redactor.JSON(meta)
+	return errors.Join(c.writeErr, c.recorder.SaveModelCapture(files))
 }

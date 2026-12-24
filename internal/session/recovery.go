@@ -27,8 +27,8 @@ func pauseRecoveredGoal(goal *contracts.SessionGoal) bool {
 
 func RecoverHeader(session *contracts.Session) bool {
 	dirty := false
-	if session.ModelRetry != nil {
-		session.ModelRetry = nil
+	if session.ModelRetry != nil || session.WaitingForStorage {
+		session.ModelRetry, session.WaitingForStorage = nil, false
 		dirty = true
 	}
 	if session.RunningSubagents != 0 {

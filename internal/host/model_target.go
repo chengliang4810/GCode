@@ -2,11 +2,9 @@ package host
 
 import (
 	"context"
-	"fmt"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 	registry "gcode/internal/providers"
-	"path/filepath"
 )
 
 type modelTarget struct {
@@ -34,12 +32,8 @@ func (e *Host) bindModelLocked(provider model.Provider, selected model.Model) (*
 		return nil, err
 	}
 	if e.state.Settings.General.RecordModelWire {
-		directory, err := e.storage.Resolve(e.storage.ActiveRootID())
-		if err != nil {
-			return nil, fmt.Errorf("resolve model wire capture data directory: %w", err)
-		}
 		gateway.DiagnosticSecrets = e.diagnosticSecretsLocked()
-		gateway.WireCaptureDirectory = filepath.Join(directory, "model-wire")
+		gateway.Recorder = e.storage
 	}
 	return gateway, nil
 }

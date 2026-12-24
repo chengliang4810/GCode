@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"fmt"
 	"os"
@@ -18,13 +19,16 @@ import (
 
 var ErrShellUnavailable = errors.New("shell unavailable")
 
-func EnvironmentInstructions(cwd, shell string) string {
-	text := fmt.Sprintf("Host: %s. Working directory: %q. Shell: %s (fresh process, no profile).", runtime.GOOS, cwd, shell)
-	text += " Search local code with `rg -n 'pattern' .` (add `-g '*.go'` to filter). Include a search path. List files with `rg --files`."
+//go:embed shell.md
+var shellGuidance string
+
+//go:embed fastsh.md
+var fastshGuidance string
+
+func EnvironmentInstructions(shell string) string {
+	text := fmt.Sprintf(strings.TrimSpace(shellGuidance), runtime.GOOS, shell)
 	if shell == "fastsh" {
-		text += " Use only fastsh (POSIX subset), never PowerShell. Use / and quote paths with spaces." +
-			" Chain commands with &&, || or `;`. Pipelines return the last command's status, so run checks directly." +
-			" No loops, if, case or shell functions. For complex logic use Python or Node.js if available."
+		text += " " + strings.TrimSpace(fastshGuidance)
 	}
 	return text
 }

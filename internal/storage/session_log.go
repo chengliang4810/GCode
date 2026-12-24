@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"gcode/internal/diagnostics"
 )
 
 const sessionLogDirectory = "logs/session"
@@ -35,7 +37,7 @@ func validDiagnosticName(value string) bool {
 	}) == -1
 }
 
-func appendDiagnosticLog(store *Store, rootID, directory, name string, line []byte) error {
+func appendDiagnosticLog(store *Store, rootID, directory, name string, line []byte) (err error) {
 	if len(line) > RuntimeLogMaxFileBytes {
 		return errors.New("session log entry exceeds file size limit")
 	}
@@ -44,6 +46,17 @@ func appendDiagnosticLog(store *Store, rootID, directory, name string, line []by
 		return err
 	}
 	defer root.Close()
+	v := store.logVolume(rootID)
+	v.files.Lock()
+	defer v.files.Unlock()
+	if !canLog(store.checkLogSpace(v, root.Name(), len(line), false)) {
+		return nil
+	}
+	defer func() {
+		if errors.Is(store.logWriteError(v, err), diagnostics.ErrLogSpace) {
+			err = nil
+		}
+	}()
 	dir, err := openRuntimeDirectory(root, directory)
 	if err != nil {
 		return err
@@ -73,7 +86,15 @@ func appendDiagnosticLog(store *Store, rootID, directory, name string, line []by
 		err = errors.Join(err, writer.Close())
 	}
 	if err == nil {
-		_, err = file.Write(line)
+		n, writeErr := file.Write(line)
+		err = writeErr
+		v.logBytes += int64(n)
+		if info.Size() == 0 {
+			v.newFiles++
+		}
+		if v.newFiles >= 32 || v.logBytes >= 4<<20 {
+			store.requestLogMaintenance()
+		}
 	}
 	return errors.Join(err, file.Close())
 }
@@ -99,10 +120,21 @@ func removeSessionLog(store *Store, rootID, sessionID string) error {
 		return err
 	}
 	defer root.Close()
-	if err = ensureRuntimeDirectory(root, sessionLogDirectory); err != nil {
+	v := store.logVolume(rootID)
+	v.files.Lock()
+	defer v.files.Unlock()
+	logs, err := OpenRealDirectory(root, "logs")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
-	dir, err := root.OpenRoot(sessionLogDirectory)
+	defer logs.Close()
+	dir, err := OpenRealDirectory(logs, "session")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -122,9 +154,7 @@ func removeSessionLog(store *Store, rootID, sessionID string) error {
 
 func sessionLogName(id string) (string, error) {
 	value := strings.TrimPrefix(id, "session-")
-	if len(value) == 12 && strings.IndexFunc(value, func(r rune) bool {
-		return (r < 'a' || r > 'z') && (r < '0' || r > '9')
-	}) == -1 {
+	if ValidShortID(value) {
 		return id + ".log", nil
 	}
 	return "", errors.New("invalid session log identity")

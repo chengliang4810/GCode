@@ -58,9 +58,25 @@ func (e *Host) flushRunningConversations(ctx context.Context) {
 		case <-ticker.C:
 			e.mu.Lock()
 			if !e.closed {
+				for id, wait := range e.storageWaits {
+					if !wait.pending || wait.writers > 0 || e.runs[id] != nil {
+						continue
+					}
+					if e.state.SessionIndex(id) < 0 {
+						delete(e.storageWaits, id)
+						continue
+					}
+					err := e.persistLocked(id)
+					if !retryableStorageError(err) {
+						e.pendingSaveLocked(id, false)
+						if err != nil {
+							applog.Printf(applog.Storage, id, "save stopped conversation: %v", err)
+						}
+					}
+				}
 				var dirty []string
 				for id := range e.runs {
-					if _, pending := e.journal.Dirty[id]; pending {
+					if _, pending := e.journal.Dirty[id]; pending && e.storageWaits[id].writers == 0 {
 						dirty = append(dirty, id)
 					}
 				}

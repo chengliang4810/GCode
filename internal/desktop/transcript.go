@@ -308,7 +308,7 @@ func (a *App) activityGroup(row transcriptRow, message contracts.Message, status
 			if statusSession != "" {
 				showStem := func() bool {
 					status := readStatus()
-					return status.visible && !status.retry && open.Get()
+					return status.visible && status.retryKey == "" && open.Get()
 				}
 				ui.Watch(showStem, func(_, _ bool) { titleRow.Repaint() })
 				titleRow.Draw(func(p *ui.Painter, bounds ui.Rect) {

@@ -23,6 +23,8 @@ const uucode = "https://raw.githubusercontent.com/jacobsandlund/uucode/9d5552455
 const wuffs = "https://raw.githubusercontent.com/google/wuffs-mirror-release-c/7411f488fe2e2c205c3d3b3d28638b7356522930/"
 
 var origins = map[string]string{
+	"pi/LICENSE.txt":             "pi@ab8c4924274829eadad7d0187ba53a4b66b47bac/LICENSE (local source)",
+	"go/moego-MIT.txt":           "github.com/MoeForge/moego@v0.1.0-alpha.6/LICENSE (local module cache)",
 	"native/fastsh.txt":          "QwinkleTee/fastsh v1.6.0 LICENSE and release THIRD_PARTY_LICENSES.txt",
 	"native/ripgrep-MIT.txt":     "internal/ripgrep/LICENSE-MIT (ripgrep 15.2.0)",
 	"go/x-term-PATENTS.txt":      "golang.org/x/term@v0.49.0/PATENTS (local module cache)",

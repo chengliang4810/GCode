@@ -105,7 +105,7 @@ func TestMessagesUsageIncludesAllInputAndKeepsCumulativeOutput(t *testing.T) {
 		`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}` + "\n\n" +
 		"data: {\"type\":\"message_stop\"}\n\n"
 	result, err := decodeStream(strings.NewReader(fixture), messagesAdapter{}.decoder(), nil)
-	want := Usage{Known: true, OutputKnown: true, CacheKnown: true, Input: 62, Output: 7, Cached: 20}
+	want := Usage{Known: true, InputKnown: true, OutputKnown: true, CacheKnown: true, Input: 62, Output: 7, Cached: 20}
 	if err != nil || result.Usage != want {
 		t.Fatalf("usage = %+v, error = %v; want %+v", result.Usage, err, want)
 	}
@@ -132,7 +132,7 @@ func TestMessagesDeltaUsageCompletesPlaceholderInput(t *testing.T) {
 		`data: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"input_tokens":1142,"output_tokens":689,"cache_read_input_tokens":74752}}` + "\n\n" +
 		"data: {\"type\":\"message_stop\"}\n\n"
 	result, err := decodeStream(strings.NewReader(fixture), messagesAdapter{}.decoder(), nil)
-	want := Usage{Known: true, OutputKnown: true, CacheKnown: true, Input: 75894, Output: 689, Cached: 74752}
+	want := Usage{Known: true, InputKnown: true, OutputKnown: true, CacheKnown: true, Input: 75894, Output: 689, Cached: 74752}
 	if err != nil || result.Usage != want {
 		t.Fatalf("placeholder input was kept: %+v, error = %v; want %+v", result.Usage, err, want)
 	}
@@ -156,36 +156,36 @@ func TestMessagesInputUsageMergesEveryEvent(t *testing.T) {
 			name: "overflowing update preserves the last valid input",
 			fixture: `data: {"type":"message_start","message":{"usage":{"input_tokens":12,"cache_read_input_tokens":1}}}` + "\n\n" +
 				`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"cache_creation_input_tokens":` + strconv.Itoa(math.MaxInt) + `,"cache_read_input_tokens":2,"output_tokens":7}}` + "\n\n" + stop,
-			want: Usage{Known: true, OutputKnown: true, CacheKnown: true, Input: 13, Cached: 1, Output: 7},
+			want: Usage{Known: true, InputKnown: true, OutputKnown: true, CacheKnown: true, Input: 13, Cached: 1, Output: 7},
 		},
 		{
 			name: "delta reports input only",
 			fixture: `data: {"type":"message_start","message":{"usage":{"output_tokens":0}}}` + "\n\n" +
 				`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"input_tokens":12,"output_tokens":7}}` + "\n\n" + stop,
-			want: Usage{Known: true, OutputKnown: true, Input: 12, Output: 7},
+			want: Usage{Known: true, InputKnown: true, OutputKnown: true, Input: 12, Output: 7},
 		},
 		{
 			name: "split across events keeps each component",
 			fixture: `data: {"type":"message_start","message":{"usage":{"cache_read_input_tokens":20,"cache_creation_input_tokens":30}}}` + "\n\n" +
 				`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"input_tokens":12,"output_tokens":7}}` + "\n\n" + stop,
-			want: Usage{Known: true, OutputKnown: true, CacheKnown: true, Input: 62, Output: 7, Cached: 20},
+			want: Usage{Known: true, InputKnown: true, OutputKnown: true, CacheKnown: true, Input: 62, Output: 7, Cached: 20},
 		},
 		{
 			name: "smaller delta counters never lower the report",
 			fixture: `data: {"type":"message_start","message":{"usage":{"input_tokens":12,"cache_read_input_tokens":20,"cache_creation_input_tokens":30,"output_tokens":1}}}` + "\n\n" +
 				`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"input_tokens":3,"cache_read_input_tokens":null,"cache_creation_input_tokens":0,"output_tokens":7}}` + "\n\n" + stop,
-			want: Usage{Known: true, OutputKnown: true, CacheKnown: true, Input: 62, Output: 7, Cached: 20},
+			want: Usage{Known: true, InputKnown: true, OutputKnown: true, CacheKnown: true, Input: 62, Output: 7, Cached: 20},
 		},
 		{
 			name:    "negative delta cache is ignored",
 			fixture: `data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"input_tokens":12,"cache_read_input_tokens":-1,"output_tokens":7}}` + "\n\n" + stop,
-			want:    Usage{Known: true, OutputKnown: true, Input: 12, Output: 7},
+			want:    Usage{Known: true, InputKnown: true, OutputKnown: true, Input: 12, Output: 7},
 		},
 		{
 			name:        "interrupted stream retains delta input",
 			fixture:     `data: {"type":"message_delta","usage":{"input_tokens":12,"cache_read_input_tokens":20,"output_tokens":7}}` + "\n\n",
 			interrupted: true,
-			want:        Usage{Known: true, OutputKnown: true, CacheKnown: true, Input: 32, Output: 7, Cached: 20},
+			want:        Usage{Known: true, InputKnown: true, OutputKnown: true, CacheKnown: true, Input: 32, Output: 7, Cached: 20},
 		},
 	}
 	for _, tc := range cases {
@@ -205,7 +205,7 @@ func TestMessagesInitialOutputPlaceholderDoesNotMakeUsageKnown(t *testing.T) {
 		`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}` + "\n\n" +
 		"data: {\"type\":\"message_stop\"}\n\n"
 	result, err := decodeStream(strings.NewReader(fixture), messagesAdapter{}.decoder(), nil)
-	want := Usage{Input: 12}
+	want := Usage{InputKnown: true, Input: 12}
 	if err != nil || result.Usage != want {
 		t.Fatalf("initial output placeholder made usage known: %+v %v", result.Usage, err)
 	}
@@ -215,7 +215,7 @@ func TestMessagesRetainsInitialOutputLowerBoundOnInterruption(t *testing.T) {
 	t.Parallel()
 	fixture := `data: {"type":"message_start","message":{"usage":{"input_tokens":12,"output_tokens":1}}}` + "\n\n"
 	result, err := decodeStream(strings.NewReader(fixture), messagesAdapter{}.decoder(), nil)
-	want := Usage{Input: 12, Output: 1}
+	want := Usage{InputKnown: true, Input: 12, Output: 1}
 	if err == nil || result.Usage != want {
 		t.Fatalf("initial output lower bound lost: %+v %v", result.Usage, err)
 	}
@@ -223,7 +223,7 @@ func TestMessagesRetainsInitialOutputLowerBoundOnInterruption(t *testing.T) {
 
 func TestCachedSystemBlocksSplitsAtDynamicBoundary(t *testing.T) {
 	// No boundary: one block, cached, so the whole instruction set is reused.
-	blocks, ok := cachedSystemBlocks("stable instructions").([]any)
+	blocks, ok := cachedSystemBlocks(Request{System: "stable instructions"}).([]any)
 	if !ok || len(blocks) != 1 {
 		t.Fatalf("plain system blocks: %#v", blocks)
 	}
@@ -234,8 +234,8 @@ func TestCachedSystemBlocksSplitsAtDynamicBoundary(t *testing.T) {
 
 	// A boundary caches the stable prefix and leaves the dynamic tail uncached:
 	// a breakpoint after changing text would never hit.
-	system := "stable prefix\n\n" + SystemPromptDynamicBoundary + "\n\nMCP status for this request"
-	blocks, _ = cachedSystemBlocks(system).([]any)
+	system := "stable prefix\n\nMCP status for this request"
+	blocks, _ = cachedSystemBlocks(Request{System: system, Sections: []SystemSection{{Kind: "mcp", Start: len("stable prefix\n\n"), Dynamic: true}}}).([]any)
 	if len(blocks) != 2 {
 		t.Fatalf("split blocks: %#v", blocks)
 	}
@@ -247,19 +247,12 @@ func TestCachedSystemBlocksSplitsAtDynamicBoundary(t *testing.T) {
 	if second["text"] != "MCP status for this request" || second["cache_control"] != nil {
 		t.Fatalf("dynamic block: %#v", second)
 	}
-	// The marker itself never reaches the provider.
-	for _, candidate := range []map[string]any{first, second} {
-		if text, _ := candidate["text"].(string); strings.Contains(text, SystemPromptDynamicBoundary) {
-			t.Fatalf("boundary marker leaked: %q", text)
-		}
-	}
-
 	// An empty dynamic half must not produce an empty block.
-	blocks, _ = cachedSystemBlocks("stable only\n\n" + SystemPromptDynamicBoundary).([]any)
+	blocks, _ = cachedSystemBlocks(Request{System: "stable only", Sections: []SystemSection{{Start: len("stable only"), Dynamic: true}}}).([]any)
 	if len(blocks) != 1 {
 		t.Fatalf("empty dynamic half produced %d blocks", len(blocks))
 	}
-	if got := cachedSystemBlocks(""); got != "" {
+	if got := cachedSystemBlocks(Request{}); got != "" {
 		t.Fatalf("empty system: %#v", got)
 	}
 }

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/url"
@@ -85,7 +86,7 @@ func TestReadStreamsOversizedInputAndPreservesSelectedRange(t *testing.T) {
 	}
 	output := filepath.Join(t.TempDir(), "range.txt")
 	tools, taskSet := NewToolSet(t.Context(), RunToolOptions{
-		OpenOutput: func() (io.WriteCloser, string, error) {
+		OpenOutput: func(context.Context) (io.WriteCloser, string, error) {
 			file, err := os.OpenFile(output, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 			return file, output, err
 		},
@@ -145,7 +146,7 @@ func TestReadFullPageKeepsAllLinesAndUnannotatedOutput(t *testing.T) {
 	}
 	path := filepath.Join(dir, "page.txt")
 	tools, taskSet := NewToolSet(t.Context(), RunToolOptions{
-		OpenOutput: func() (io.WriteCloser, string, error) {
+		OpenOutput: func(context.Context) (io.WriteCloser, string, error) {
 			file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
 			return file, path, err
 		},
@@ -167,7 +168,7 @@ func TestReadFullPageKeepsAllLinesAndUnannotatedOutput(t *testing.T) {
 
 func TestReadDeduplicatesIdenticalStreamsOnly(t *testing.T) {
 	dir := t.TempDir()
-	reader := readTool{openOutput: func() (io.WriteCloser, string, error) {
+	reader := readTool{openOutput: func(context.Context) (io.WriteCloser, string, error) {
 		f, err := os.CreateTemp(dir, "page-")
 		if err != nil {
 			return nil, "", err

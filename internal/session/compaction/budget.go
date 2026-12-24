@@ -22,51 +22,22 @@ type Limits struct {
 const (
 	ReserveTokens    = 16_384
 	KeepRecentTokens = 20_000
-	imageCharacters  = 4_800
 )
 
 func (l Limits) Threshold() int {
 	return l.Window - min(ReserveTokens, l.Window/2)
 }
 
-func characters(text string) int {
-	units := 0
-	for _, r := range text {
-		units++
-		if r > 0xffff {
-			units++
-		}
-	}
-	return units
-}
-
-func messageTokens(m model.Message) int {
-	n := characters(m.Text) + characters(m.Reasoning) + len(m.Images)*imageCharacters
-	for _, c := range m.Calls {
-		n += characters(c.Name) + characters(c.Arguments)
-	}
-	return (n + 3) / 4
-}
-
 func estimateMessages(messages []model.Message) int {
 	total := 0
 	for _, m := range messages {
-		total += messageTokens(m)
+		total += m.EstimatedTokens()
 	}
 	return total
 }
 
-func promptTokens(request model.Request) int {
-	n := characters(request.System)
-	if len(request.Tools) > 0 {
-		data, _ := json.Marshal(request.Tools)
-		n += characters(string(data))
-	}
-	return (n + 3) / 4
-}
-
 func Estimate(request model.Request) int {
-	return promptTokens(request) + estimateMessages(request.History)
+	return request.EstimatedPromptTokens() + estimateMessages(request.History)
 }
 
 func RecordUsage(request model.Request, result *model.Result, key string) {
@@ -77,7 +48,7 @@ func RecordUsage(request model.Request, result *model.Result, key string) {
 	history := request.History
 	result.Message.ContextUsage = &model.ContextUsage{
 		Known: true, InputTokens: u.Input, OutputTokens: u.Output, ModelKey: key,
-		HistoryLength: len(history), PromptTokens: promptTokens(request),
+		HistoryLength: len(history), PromptTokens: request.EstimatedPromptTokens(),
 		HistoryHash: historyHash(append(history[:len(history):len(history)], result.Message)),
 	}
 }
@@ -115,7 +86,7 @@ func Measure(request model.Request, limits Limits) (pressure int, source string,
 			break
 		}
 		n := anchor.InputTokens + anchor.OutputTokens + estimateMessages(request.History[i+1:])
-		n += promptTokens(request) - anchor.PromptTokens
+		n += request.EstimatedPromptTokens() - anchor.PromptTokens
 		return max(0, n), "provider usage plus changes", anchor.InputTokens
 	}
 	return Estimate(request), reason, 0

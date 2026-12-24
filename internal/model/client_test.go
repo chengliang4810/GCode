@@ -11,8 +11,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
+
+	"gcode/internal/storage"
 )
 
 func newTestClient() *Client {
@@ -35,11 +36,13 @@ func TestGatewayWireCapturePreservesInvalidStreamingEvent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parent := t.TempDir()
-	if err := os.Chmod(parent, 0700); err != nil {
+	store, err := storage.Open(storage.Options{Home: t.TempDir()})
+	if err != nil {
 		t.Fatal(err)
 	}
-	gateway.WireCaptureDirectory = parent
+	defer store.Close()
+	parent := filepath.Join(store.Directory(), "model-wire")
+	gateway.Recorder = store
 	_, err = gateway.Stream(t.Context(), Request{History: []Message{{Role: "user", Text: "test"}}}, nil)
 	if err == nil || !strings.Contains(err.Error(), "invalid model streaming event") {
 		t.Fatalf("expected invalid event, got %v", err)
@@ -65,14 +68,13 @@ func TestGatewayWireCapturePreservesInvalidStreamingEvent(t *testing.T) {
 }
 
 func TestGatewayWireCaptureDirectoryRecovery(t *testing.T) {
-	parent := filepath.Join(t.TempDir(), "data", "model-wire")
-	var requests atomic.Int32
+	store, err := storage.Open(storage.Options{Home: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	parent := filepath.Join(store.Directory(), "model-wire")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if requests.Add(1) == 1 {
-			if err := os.RemoveAll(parent); err != nil {
-				t.Error(err)
-			}
-		}
 		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"answer\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
 	}))
 	defer server.Close()
@@ -81,7 +83,7 @@ func TestGatewayWireCaptureDirectoryRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gateway.WireCaptureDirectory = parent
+	gateway.Recorder = store
 	stream := func() {
 		t.Helper()
 		result, err := gateway.Stream(t.Context(), Request{}, nil)
@@ -90,6 +92,9 @@ func TestGatewayWireCaptureDirectoryRecovery(t *testing.T) {
 		}
 	}
 	stream()
+	if err := os.RemoveAll(parent); err != nil {
+		t.Fatal(err)
+	}
 	stream()
 	entries, err := os.ReadDir(parent)
 	if err != nil || len(entries) != 1 {
@@ -100,11 +105,12 @@ func TestGatewayWireCaptureDirectoryRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	blocked := filepath.Join(filepath.Dir(parent), "blocked")
-	if err := os.WriteFile(blocked, nil, 0600); err != nil {
+	if err := os.RemoveAll(parent); err != nil {
 		t.Fatal(err)
 	}
-	gateway.WireCaptureDirectory = blocked
+	if err := os.WriteFile(parent, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
 	stream()
 }
 

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
+	"strings"
 	"time"
 
 	"gcode/internal/agent"
@@ -34,7 +36,7 @@ func (t *turn) tools(ctx context.Context, loaded resources.Runtime) (sessions.Pr
 	child := run.Subagent
 	root := e.storage.ConfigDirectory()
 	target := t.live.target
-	prompt := sessions.Prompt{Directory: session.CWD, PlanMode: session.PlanMode, SideChat: session.SideChat, Skills: loaded.Instructions()}
+	prompt := sessions.Prompt{Directory: session.CWD, ModelID: target.model.ID, ProviderID: target.provider.ID, PlanMode: session.PlanMode, SideChat: session.SideChat, Skills: loaded.Instructions()}
 	if child != nil {
 		prompt.Child = &child.Profile
 	}
@@ -57,6 +59,7 @@ func (t *turn) tools(ctx context.Context, loaded resources.Runtime) (sessions.Pr
 			tools = append(tools, e.goalTools(session.ID, run)...)
 		}
 		prompt.Delegates = contracts.EnabledSubagentProfiles(loaded.Profiles)
+		slices.SortFunc(prompt.Delegates, func(a, b contracts.SubagentProfile) int { return strings.Compare(a.ID, b.ID) })
 		if len(prompt.Delegates) > 0 {
 			tools = append(tools, e.delegationTool(session.ID, run, prompt.Delegates))
 		}
@@ -101,11 +104,11 @@ func (t *turn) execute(ctx context.Context, history []model.Message) error {
 			return nil
 		}
 		if started.Context != "" {
-			input := model.Message{Role: "user", Text: "<system-reminder>\n" + started.Context + "\n</system-reminder>"}
+			input := agent.ReminderMessage(started.Context)
 			history = append([]model.Message{input}, history...)
 			e.mu.Lock()
 			e.journal.Transcripts[session.ID].Prepend(input)
-			err = e.persistLocked(session.ID)
+			err = e.saveRunLocked(session.ID, run)
 			e.mu.Unlock()
 			if err != nil {
 				return err
@@ -123,7 +126,15 @@ func (t *turn) execute(ctx context.Context, history []model.Message) error {
 		CommitPreparedInput: t.commitInput, Record: t.record, Pending: t.pending, Idle: t.idle, StoreToolOutput: t.storeOutput,
 		Emit: func(event agent.Event) error { return e.applyAgentEvent(session.ID, run.ID, event) },
 		PrepareRequest: func(ctx context.Context, req model.Request, overflow error) (model.Request, error) {
-			req.System = prompt.System(req.Tools)
+			goal := ""
+			if run.Subagent == nil {
+				e.mu.Lock()
+				if g := e.goalLocked(run.Goal); g != nil {
+					goal = run.Continuation.Admit(g)
+				}
+				e.mu.Unlock()
+			}
+			prompt.Apply(&req, goal)
 			return t.live.prepareRequest(ctx, req, overflow)
 		},
 	})
@@ -136,39 +147,64 @@ func (t *turn) commitInput(input model.Message) error {
 	transcript := e.journal.Transcripts[id]
 	before := *transcript
 	transcript.ReplaceInput(input)
-	if err := e.persistLocked(id); err != nil {
-		*transcript = before
+	if err := e.saveRunLocked(id, t.live.run); err != nil {
+		if !errors.Is(err, context.Canceled) {
+			*e.journal.Transcripts[id] = before
+		}
 		return err
 	}
 	return nil
 }
 
 func (t *turn) storeOutput(ctx context.Context, text string) (string, error) {
-	return t.live.core.journal.StoreOutput(ctx, t.session, text)
+	e := t.live.core
+	path, err := e.journal.StoreOutput(ctx, t.session, text)
+	if !retryableStorageError(err) {
+		return path, err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	err = e.waitForStorageLocked(t.session.ID, t.live.run.Stopping(), err, func() error {
+		return e.withStateUnlocked(true, func() error {
+			var writeErr error
+			path, writeErr = e.journal.StoreOutput(ctx, t.session, text)
+			return writeErr
+		})
+	})
+	return path, err
 }
 
 func (t *turn) record(message model.Message) error {
 	e, run, id := t.live.core, t.live.run, t.session.ID
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	run.Continuation.Record(message)
+	if message.Role == "user" && len(message.InputIDs) == 1 {
+		return e.retryRunSaveLocked(id, run, func() error {
+			transcript := e.journal.Transcripts[id]
+			before := *transcript
+			transcript.Append(message)
+			if err := e.commitSteeringLocked(id, run, message); err != nil {
+				*transcript = before
+				return err
+			}
+			return nil
+		})
+	}
 	transcript := e.journal.Transcripts[id]
 	before := *transcript
 	transcript.Append(message)
-	run.Continuation.Record(message)
-	switch {
-	case message.Role == "user" && len(message.InputIDs) == 1:
-		if err := e.commitSteeringLocked(id, run, message); err != nil {
-			*transcript = before
-			return err
-		}
-		return nil
-	case message.Role == "tool" || len(message.Calls) > 0:
-		if err := e.persistLocked(id); err != nil {
-			*transcript = before
+	if message.Role == "tool" || len(message.Calls) > 0 {
+		if err := e.saveRunLocked(id, run); err != nil {
+			if errors.Is(err, context.Canceled) {
+				return err
+			}
+			*e.journal.Transcripts[id] = before
 			return fmt.Errorf("cannot persist tool execution: %w", err)
 		}
 		return nil
-	case message.UserInput:
+	}
+	if message.UserInput {
 		run.SideChat = transcript.SideChatBoundary()
 	}
 	e.journal.MarkDirty(id)
@@ -176,7 +212,7 @@ func (t *turn) record(message model.Message) error {
 		return nil
 	}
 	run.LastPersist = time.Now()
-	return e.persistProgressLocked(id)
+	return e.retryRunSaveLocked(id, run, func() error { return e.persistProgressLocked(id) })
 }
 
 func (t *turn) pending() ([]model.Message, error) {
@@ -229,7 +265,7 @@ func (t *turn) finish(runCtx context.Context, runErr error) {
 		runErr = runCtx.Err()
 	}
 	if runErr == nil && session.PlanMode && child == nil {
-		runErr = e.capturePlanLocked(session, run.ID)
+		runErr = e.retryRunSaveLocked(session.ID, run, func() error { return e.capturePlanLocked(session, run.ID) })
 	}
 	if child == nil {
 		e.finishGoalTurnLocked(run, runErr)
@@ -246,8 +282,15 @@ func (t *turn) finish(runCtx context.Context, runErr error) {
 	}
 	e.refreshProjectFilesLocked(session.ProjectID)
 	queueChanged := runErr != nil && queue.RestoreFollowUps(e.state.Queue, session.ID)
-	persistErr := e.persistLocked(session.ID)
-	if persistErr != nil {
+	persistErr := e.saveFinishedRunLocked(session.ID, run)
+	if retryableStorageError(persistErr) {
+		if errors.Is(persistErr, context.Canceled) {
+			runErr = context.Canceled
+			if child != nil {
+				e.finishSubagentLocked(session, run, runErr)
+			}
+		}
+	} else if persistErr != nil {
 		if child == nil {
 			e.finishGoalTurnLocked(run, persistErr)
 		}

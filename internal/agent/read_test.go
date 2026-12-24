@@ -86,6 +86,42 @@ func TestReadImageFormatsReturnActualPixels(t *testing.T) {
 	}
 }
 
+func TestReadImageEncodingRoundTrip(t *testing.T) {
+	for _, size := range []image.Point{{X: 9, Y: 7}, {X: 257, Y: 129}} {
+		source := image.NewNRGBA(image.Rectangle{Max: size})
+		for y := range size.Y {
+			for x := range size.X {
+				source.SetNRGBA(x, y, color.NRGBA{R: uint8(x), G: uint8(y), B: uint8(x + y), A: uint8(1 + (x*3+y)%255)})
+			}
+		}
+		encoded, mime, _, err := encodeReadImage(t.Context(), source)
+		if err != nil || mime != "image/png" {
+			t.Fatalf("encode %v: %s %v", size, mime, err)
+		}
+		decoded, err := png.Decode(bytes.NewReader(encoded))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if decoded.Bounds() != source.Bounds() {
+			t.Fatalf("unexpected bounds: %v", decoded.Bounds())
+		}
+		for y := range size.Y {
+			for x := range size.X {
+				if color.NRGBAModel.Convert(decoded.At(x, y)) != source.NRGBAAt(x, y) {
+					t.Fatalf("pixel changed at %d,%d in %v", x, y, size)
+				}
+			}
+		}
+		output, err := prepareImage(t.Context(), encoded, "roundtrip.png")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(output.Images) != 1 || output.Images[0].Data != base64.StdEncoding.EncodeToString(encoded) {
+			t.Fatal("base64 differs from standard library")
+		}
+	}
+}
+
 func TestReadImageResizeAndTransparency(t *testing.T) {
 	root := t.TempDir()
 	source := image.NewNRGBA(image.Rect(0, 0, 4096, 64))

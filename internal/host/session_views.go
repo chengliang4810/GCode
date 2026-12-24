@@ -131,7 +131,7 @@ func (e *Host) evictIdleSessionsLocked() {
 			continue
 		}
 		index := e.state.SessionIndex(id)
-		if index < 0 || e.state.Sessions[index].StorageError != "" || e.journal.Records[id] == "" ||
+		if index < 0 || e.state.Sessions[index].WaitingForStorage || e.state.Sessions[index].StorageError != "" || e.journal.Records[id] == "" ||
 			e.state.Sessions[index].RunningSubagents > 0 {
 			continue
 		}

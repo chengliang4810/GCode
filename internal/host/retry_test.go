@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -32,12 +33,39 @@ func waitForRetry(t *testing.T, core *Host, attempt int) contracts.Snapshot {
 		}
 		if len(state.Sessions) > 0 {
 			if retry := state.Sessions[0].ModelRetry; retry != nil && retry.Attempt == attempt {
-				return state
+				detail, err := core.Snapshot(ctx, state.Sessions[0].ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return detail
 			}
 		}
 	}
 	t.Fatalf("did not observe retry %d", attempt)
 	return contracts.Snapshot{}
+}
+
+func TestModelRetryStopGoalDuringNetworkWait(t *testing.T) {
+	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("expired dial reached provider")
+	}))
+	dialer := &net.Dialer{Deadline: time.Unix(1, 0)}
+	core.client.HTTP.Transport.(*http.Transport).DialContext = dialer.DialContext
+	core.client.RetryPolicy.BaseDelay = time.Minute
+	sendGoal(t, core, "/goal Verify the project")
+	state := waitForRetry(t, core, 1)
+	session := state.Sessions[0]
+	if session.Status != contracts.Working || !session.Goal.Running() || session.ModelRetry == nil || session.ModelRetry.Reason != model.RetryWaitingForNetwork {
+		t.Fatalf("network wait lost active goal: %+v", session)
+	}
+	if err := core.StopMessage(t.Context(), contracts.StopMessage{SessionID: session.ID}); err != nil {
+		t.Fatal(err)
+	}
+	state = waitIdle(t, core, session.ID)
+	session = state.Sessions[0]
+	if session.ModelRetry != nil || session.Goal.Status != contracts.GoalPaused || len(committedAttempts(t, core, session.ID)) != 1 {
+		t.Fatalf("stopped goal retained retry or made another attempt: %+v", session)
+	}
 }
 
 func TestModelRetryProjectionPreservesCompletedToolAndClearsOnSettlement(t *testing.T) {
@@ -90,7 +118,6 @@ func TestModelRetryProjectionPreservesCompletedToolAndClearsOnSettlement(t *test
 			}
 			state = waitForRetry(t, core, 3)
 			session := state.Sessions[0]
-			state, _ = core.Snapshot(ctx, session.ID)
 			if session.Status != contracts.Working || session.ModelRetry == nil || session.ModelRetry.Attempt != 3 ||
 				session.ModelRetry.MaxRetries != model.DefaultMaxRetries || session.ModelRetry.HTTPStatus != 503 || calls.Load() != 4 {
 				t.Fatalf("wrong retry projection: %+v calls=%d", session, calls.Load())

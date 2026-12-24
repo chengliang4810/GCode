@@ -77,7 +77,7 @@ func (a *App) workingSession(sessionID string) (contracts.Session, bool) {
 	}
 	for _, session := range a.state.Sessions {
 		if session.ID == sessionID {
-			return session, session.Status == contracts.Working
+			return session, session.Status == contracts.Working || session.WaitingForStorage
 		}
 	}
 	return contracts.Session{}, false
@@ -97,7 +97,8 @@ func (a *App) activityStatusLabel(sessionID string) string {
 
 type workingDisplay struct {
 	caption, tooltip string
-	visible, retry   bool
+	visible          bool
+	retryKey         string
 	started          time.Time
 	durationMS       int64
 }
@@ -111,6 +112,13 @@ func (a *App) workingDisplayFor(sessionID string) workingDisplay {
 	if !ok {
 		return workingDisplay{}
 	}
+	if session.WaitingForStorage && !a.sessionRunStopping(sessionID) {
+		return workingDisplay{
+			caption: transcript.StorageWaitCaption(session.Status, a.t),
+			tooltip: a.t("Unsaved results are in memory. Keep the host running."),
+			visible: true, retryKey: "storage-wait:",
+		}
+	}
 	if retry := session.ModelRetry; retry != nil && (retry.Attempt >= 3 || retry.Reason == model.RetryWaitingForNetwork) {
 		waiting := retry.Reason == model.RetryWaitingForNetwork
 		caption := fmt.Sprintf(a.t("Reconnecting... %d/%d"), retry.Attempt, retry.MaxRetries)
@@ -121,7 +129,7 @@ func (a *App) workingDisplayFor(sessionID string) workingDisplay {
 		if retry.HTTPStatus > 0 {
 			tooltip = fmt.Sprintf("%s, HTTP %d", caption, retry.HTTPStatus)
 		}
-		return workingDisplay{caption: caption, tooltip: tooltip, retry: true, visible: true}
+		return workingDisplay{caption: caption, tooltip: tooltip, retryKey: "model-retry:", visible: true}
 	}
 	run, _ := a.latestRun(sessionID)
 	caption := a.phaseLabel(session, run)
@@ -162,8 +170,8 @@ func (a *App) workingTrailer(sessionID string, afterUser bool) {
 }
 
 func (a *App) workingDisplayContent(sessionID string, status workingDisplay, grouped bool) {
-	if status.retry {
-		label := ui.Text(status.caption).Key("model-retry:"+sessionID).
+	if status.retryKey != "" {
+		label := ui.Text(status.caption).Key(status.retryKey+sessionID).
 			Style(s.FontSize(design.TextSize(design.TextBase)), s.FontWeight(500), s.TextColor(a.palette.Muted), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 		if status.tooltip != "" {
 			label.Tooltip(status.tooltip)

@@ -72,7 +72,7 @@ func TestRetryUsesOneDeadlineAcrossAttempts(t *testing.T) {
 	}
 }
 
-func TestRetryUnreachableEndpointIsBoundedAndCancelable(t *testing.T) {
+func TestRetryConnectionRefusedIsBoundedAndCancelable(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -100,9 +100,59 @@ func TestRetryUnreachableEndpointIsBoundedAndCancelable(t *testing.T) {
 			return nil
 		})
 		cancel()
-		if err == nil || (stop && (!errors.Is(err, context.Canceled) || retries != 1)) || (!stop && retries != 3) {
+		if err == nil || (stop && (!errors.Is(err, context.Canceled) || retries != 1)) || (!stop && retries != DefaultMaxRetries) {
 			t.Fatalf("stop %v: retries=%d err=%v", stop, retries, err)
 		}
+	}
+}
+
+func TestRetryNetworkWaitPreservesOrdinaryBudget(t *testing.T) {
+	gateway, endpoint := retryGateway(t, Chat, func(w http.ResponseWriter, attempt int) {
+		if attempt <= 2 {
+			http.Error(w, "busy", http.StatusServiceUnavailable)
+			return
+		}
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"recovered\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	})
+	gateway.retry.MaxRetries = 2
+	online := gateway.http
+	dialer := &net.Dialer{Deadline: time.Unix(1, 0)}
+	offline := &http.Client{Transport: &http.Transport{DialContext: dialer.DialContext}}
+
+	// A real expired dial deadline interrupts both retries, including the last one.
+	outages := []int{12, 1}
+	var retries, waits, attempts int
+	result, err := gateway.StreamWithAttempts(t.Context(), Request{}, func(delta Delta) error {
+		state := delta.Retry
+		if state == nil {
+			return nil
+		}
+		switch state.Reason {
+		case "server":
+			retries++
+			if retries > len(outages) || state.Attempt != retries || state.MaxRetries != 2 {
+				t.Fatalf("ordinary retries changed across outage: %+v", state)
+			}
+			waits = 0
+			gateway.http = offline
+		case RetryWaitingForNetwork:
+			waits++
+			if retries == 0 || state.Attempt != waits || waits > outages[retries-1] {
+				t.Fatalf("unexpected network wait: %+v", state)
+			}
+			if waits == outages[retries-1] {
+				gateway.http = online
+			}
+		default:
+			t.Fatalf("unexpected retry: %+v", state)
+		}
+		return nil
+	}, func(Result) error {
+		attempts++
+		return nil
+	})
+	if err != nil || result.Message.Text != "recovered" || retries != 2 || attempts != 16 || len(endpoint.requests()) != 3 {
+		t.Fatalf("recovery failed: retries=%d attempts=%d result=%+v err=%v", retries, attempts, result, err)
 	}
 }
 
@@ -271,7 +321,7 @@ func TestRetryDoesNotRepeatOversizedStream(t *testing.T) {
 	}
 }
 
-func TestRetryBudgetResetsPerRequest(t *testing.T) {
+func TestRetryBudgetIsTenAdditionalAttemptsPerRequest(t *testing.T) {
 	gateway, endpoint := retryGateway(t, Chat, func(w http.ResponseWriter, attempt int) {
 		w.WriteHeader(503)
 		_, _ = io.WriteString(w, fmt.Sprintf(`{"attempt":%d}`, attempt))
@@ -288,7 +338,7 @@ func TestRetryBudgetResetsPerRequest(t *testing.T) {
 			return nil
 		})
 		calls := len(endpoint.requests())
-		if err == nil || calls != request*(DefaultMaxRetries+1) || states != DefaultMaxRetries {
+		if err == nil || calls != request*11 || states != 10 {
 			t.Fatalf("request %d: calls=%d retries=%d err=%v", request, calls, states, err)
 		}
 	}

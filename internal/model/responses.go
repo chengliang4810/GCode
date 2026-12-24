@@ -23,7 +23,7 @@ func (responsesAdapter) encode(r Request, target adapterTarget) (map[string]any,
 	}
 	items := []any{}
 	// Keep reusable instructions at the start of the cacheable input prefix.
-	if system := systemWithoutBoundary(r.System); system != "" {
+	if system := r.System; system != "" {
 		items = append(items, map[string]any{"role": "developer", "content": system})
 	}
 	for _, m := range r.History {

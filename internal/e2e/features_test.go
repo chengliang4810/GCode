@@ -210,7 +210,7 @@ func TestDesktopLocalNamingAndWorktree(t *testing.T) {
 			return err
 		}
 		for _, session := range disk.Snapshot.Sessions {
-			if session.Title != "Native worktree conversation" {
+			if session.Title != "Native worktree conv" {
 				continue
 			}
 			relative, err := filepath.Rel(worktrees, session.CWD)

@@ -74,81 +74,63 @@ func repoRoot(dirs []string) int {
 	return len(dirs) - 1
 }
 
-func instruction(dir string) (string, string) {
-	if dir == "" {
-		return "", ""
-	}
-	for _, name := range []string{"AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"} {
-		p := filepath.Join(dir, name)
-		if info, err := os.Lstat(p); err != nil || (info.Mode()&os.ModeSymlink != 0 && !strings.EqualFold(filepath.Ext(key(p)), ".md")) {
-			continue
-		}
-		if text, err := readText(p); err == nil {
-			return p, text
-		}
-	}
-	return "", ""
-}
-
-func shadowedRepo(dirs []string) string {
-	root := repoRoot(dirs)
-	if root < 0 {
+func projectInstructionDir(cwd string) string {
+	dirs := ancestors(cwd)
+	if len(dirs) == 0 {
 		return ""
 	}
-	worktree := dirs[root]
-	gitFile, err := readText(filepath.Join(worktree, ".git"))
+	dir := dirs[repoRoot(dirs)]
+	data, err := readText(filepath.Join(dir, ".git"))
 	if err != nil {
-		return ""
+		return dirs[0]
 	}
-	gitDir, ok := strings.CutPrefix(gitFile, "gitdir:")
+	gitDir, ok := strings.CutPrefix(data, "gitdir:")
 	if !ok {
-		return ""
+		return dirs[0]
 	}
 	gitDir = strings.TrimSpace(gitDir)
 	if !filepath.IsAbs(gitDir) {
-		gitDir = filepath.Join(worktree, gitDir)
+		gitDir = filepath.Join(dir, gitDir)
 	}
 	common, err := readText(filepath.Join(gitDir, "commondir"))
-	if err != nil {
-		return ""
+	if err != nil || strings.TrimSpace(common) == "" {
+		return dirs[0]
 	}
-	common = strings.TrimSpace(common)
-	if !filepath.IsAbs(common) {
-		common = filepath.Join(gitDir, common)
-	}
-	common = key(common)
-	if filepath.Base(common) != ".git" {
-		return ""
-	}
-	path, _ := instruction(worktree)
-	if path == "" {
-		return ""
-	}
-	return filepath.Join(filepath.Dir(common), filepath.Base(path))
+	return dir
 }
 
-func Instructions(configRoot, cwd string) string {
-	dirs := ancestors(cwd)
-	shadow := shadowedRepo(dirs)
-	seen := map[string]bool{}
-	var b strings.Builder
-	add := func(dir string, global bool) {
-		path, content := instruction(dir)
-		if path == "" || (!global && filepath.Join(key(dir), filepath.Base(path)) == shadow) {
-			return
+type Instruction struct {
+	Path   string
+	Text   string
+	Global bool
+}
+
+func Instructions(configRoot, cwd string) []Instruction {
+	var files []Instruction
+	var global string
+	if configRoot != "" {
+		path := filepath.Join(configRoot, "AGENTS.md")
+		if content, err := readText(path); err == nil {
+			global = key(path)
+			files = append(files, Instruction{Path: path, Text: content, Global: true})
 		}
-		id := key(path)
-		if seen[id] {
-			return
+	}
+	dir := projectInstructionDir(cwd)
+	if dir == "" {
+		return files
+	}
+	for _, name := range []string{"AGENTS.override.md", "AGENTS.md"} {
+		path := filepath.Join(dir, name)
+		content, err := readText(path)
+		if err != nil {
+			continue
 		}
-		seen[id] = true
-		fmt.Fprintf(&b, "\n\n## %s\n%s", path, content)
+		if key(path) != global {
+			files = append(files, Instruction{Path: path, Text: content})
+		}
+		break
 	}
-	add(configRoot, true)
-	for i := len(dirs) - 1; i >= 0; i-- {
-		add(dirs[i], false)
-	}
-	return b.String()
+	return files
 }
 
 func warn(warnings *[]string, err error) {

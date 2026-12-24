@@ -18,6 +18,7 @@ func TestReconcileLoadedSessionInterruptsOnlyItsHistoricalWork(t *testing.T) {
 	lastSeen := began.Add(3 * time.Second)
 	state.Sessions[index].Status = contracts.AwaitingInput
 	state.Sessions[index].RunningSubagents = 2
+	state.Sessions[index].WaitingForStorage = true
 	state.Sessions[index].ModelRetry = &model.RetryStatus{Attempt: 8, MaxRetries: 10}
 	state.Sessions[index].Goal = &contracts.SessionGoal{
 		ID: "goal", Status: contracts.GoalActive, ActiveSince: &began,
@@ -25,6 +26,7 @@ func TestReconcileLoadedSessionInterruptsOnlyItsHistoricalWork(t *testing.T) {
 	}
 	state.Sessions[otherIndex].Status = contracts.Working
 	state.Sessions[otherIndex].RunningSubagents = 1
+	state.Sessions[otherIndex].WaitingForStorage = true
 	state.Sessions[otherIndex].ModelRetry = &model.RetryStatus{Attempt: 3, MaxRetries: 10}
 	state.Runs = []contracts.Run{
 		{ID: "target-running", SessionID: target.ID, Status: "running"},
@@ -53,7 +55,7 @@ func TestReconcileLoadedSessionInterruptsOnlyItsHistoricalWork(t *testing.T) {
 	transcripts[other.ID].History = model.CloneMessages(history)
 	transcripts[other.ID].Context = model.CloneMessages(history)
 	transcripts[target.ID].Recover(&state, index)
-	if state.Sessions[index].ModelRetry != nil || state.Sessions[otherIndex].ModelRetry.Attempt != 3 {
+	if state.Sessions[index].WaitingForStorage || !state.Sessions[otherIndex].WaitingForStorage || state.Sessions[index].ModelRetry != nil || state.Sessions[otherIndex].ModelRetry.Attempt != 3 {
 		t.Fatal("recovered retry state was retained or cleared another live session")
 	}
 	session := state.Sessions[index]

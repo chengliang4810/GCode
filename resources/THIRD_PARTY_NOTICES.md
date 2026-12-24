@@ -5,6 +5,7 @@ native UI framework code, Go libraries and a terminal native library from the
 projects identified below. Their original licenses and attribution are included
 offline in `licenses/`. The original texts take precedence over this index.
 
+- Pi coding assistant prompt text: MIT, copyright 2026 Earendil Inc. See `licenses/pi/LICENSE.txt`.
 - Zeron source material, artwork and rendering adapters: MIT, copyright 2026 Wing.
 - MyGo v1.0.0-beta.14 with the `rcode-native-ui.54` patches: MIT, MyGo contributors.
 - Geist and Geist Mono v1.7.2: SIL Open Font License 1.1, The Geist Project Authors.
@@ -31,6 +32,7 @@ offline in `licenses/`. The original texts take precedence over this index.
   the library manifest, known component notices and source details are in
   `licenses/native/`.
 - Windows embeds fastsh 1.6.0 (MIT). See `licenses/native/fastsh.txt` for license and dependency notices.
+- MoeGo v0.1.0-alpha.6 (MIT), copyright 2026 Calcium-Ion. See `licenses/go/moego-MIT.txt`.
 - Embedded ripgrep 15.2.0 is distributed under the MIT license, copyright
   2015 Andrew Gallant. See `licenses/native/ripgrep-MIT.txt`.
 - Pairing QR codes use `github.com/skip2/go-qrcode` under the MIT license,

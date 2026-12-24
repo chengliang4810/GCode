@@ -1,12 +1,13 @@
 package workspace
 
 import (
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
 	"slices"
 	"strings"
+
+	"github.com/MoeForge/moego/base64"
 
 	"gcode/internal/attachmentio"
 	"gcode/internal/contracts"

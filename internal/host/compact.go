@@ -77,7 +77,8 @@ func (e *Host) compactLocked(sessionID, requestID string) error {
 			history, err = e.journal.ExecutionImages(session.StorageRootID, history)
 		}
 		if err == nil {
-			request := model.Request{System: hooks.Diagnostics(prompt.System, loaded.Warnings), Tools: prompt.Tools, Effort: prompt.Effort, History: history}
+			request := model.Request{System: prompt.System, Sections: prompt.Sections, Tools: prompt.Tools, Effort: prompt.Effort, History: history}
+			sessions.AppendWarnings(&request, loaded.Warnings)
 			compacted, err = compaction.Compact(ctx, bound, request, bound.contextLimits(), false)
 		}
 		if err == nil {
@@ -99,16 +100,21 @@ func (e *Host) compactLocked(sessionID, requestID string) error {
 		if run.AutomationID != "" {
 			e.scheduler.Wake()
 		}
-		persistErr := e.persistLocked(sessionID)
-		if persistErr != nil {
+		persistErr := e.saveFinishedRunLocked(sessionID, run)
+		if retryableStorageError(persistErr) {
+			if errors.Is(persistErr, context.Canceled) {
+				err = context.Canceled
+			}
+		} else if persistErr != nil {
 			if rollback != nil {
 				rollback()
 			}
 			saveFailed(persistErr)
 			e.refreshStatisticsLocked()
+			err = errors.Join(err, persistErr)
 		}
 		e.publishLocked(contracts.Event{Kind: contracts.EventRunFinished, SessionID: sessionID, RunID: run.ID, RequestID: requestID})
-		run.Finish(errors.Join(err, persistErr))
+		run.Finish(err)
 		if persistErr == nil && run.PendingWake != nil && !errors.Is(err, context.Canceled) {
 			if err := e.wakeLocked(sessionID, *run.PendingWake); err != nil {
 				e.failTaskContinuationLocked(sessionID, err)
@@ -172,9 +178,15 @@ func (m sessionModel) prepareRequest(ctx context.Context, req model.Request, ove
 	if err := ctx.Err(); err != nil {
 		return req, err
 	}
-	rollback := e.journal.StageCompaction(m.sessionID, req.History, startup)
-	if err := e.persistLocked(m.sessionID); err != nil {
-		rollback()
+	err = e.retryRunSaveLocked(m.sessionID, m.run, func() error {
+		rollback := e.journal.StageCompaction(m.sessionID, req.History, startup)
+		if err := e.persistLocked(m.sessionID); err != nil {
+			rollback()
+			return err
+		}
+		return nil
+	})
+	if err != nil {
 		return req, err
 	}
 	return req, nil
@@ -194,7 +206,7 @@ func afterCompact(ctx context.Context, invoke func(context.Context, agent.HookIn
 	if started.Context == "" {
 		return nil, nil
 	}
-	return []model.Message{{Role: "user", Text: "<system-reminder>\n" + started.Context + "\n</system-reminder>"}}, nil
+	return []model.Message{agent.ReminderMessage(started.Context)}, nil
 }
 
 func (e *Host) setCompactingLocked(sessionID, runID string, active bool, diagnostic string) {

@@ -286,6 +286,11 @@ func (status *conversationStatus) setWorkingPhase(state contracts.Snapshot, sess
 			break
 		}
 	}
+	if session.WaitingForStorage && !status.Stopping {
+		status.Phase = transcript.StorageWaitCaption(session.Status, func(key string) string { return i18n.In(language, key) })
+		status.Retrying = true
+		return
+	}
 	if !status.Running && session.Status != contracts.Working {
 		return
 	}

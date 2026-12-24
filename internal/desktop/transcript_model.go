@@ -55,9 +55,12 @@ func (a *App) transcriptProjectionFor(cache *transcriptCache, sessionID string) 
 		compact := a.state.Settings.General.CompactMode
 		messages := cache.entriesFor(a.state.Revision, sessionID, a.projectedMessages(sessionID), compact)
 		rows := cache.conversationFor(messages, compact)
-		if len(rows) == 0 {
-			if _, working := a.workingSession(sessionID); working {
+		if session, working := a.workingSession(sessionID); working {
+			if len(rows) == 0 {
 				rows = []conversationRow{{Key: cache.prefix + "working:" + sessionID, Message: -1, Trailer: true}}
+			} else if session.WaitingForStorage && !slices.ContainsFunc(rows, func(row conversationRow) bool { return row.Working || row.Trailer }) {
+				rows = slices.Clone(rows)
+				rows[len(rows)-1].Trailer = true
 			}
 		}
 		return conversationProjection{messages: messages, rows: rows}

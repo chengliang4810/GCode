@@ -62,7 +62,7 @@ func (e *Host) runHookRunner(session contracts.Session, run *sessions.Execution,
 			Blocks: []contracts.Block{{ID: contracts.NewID("block"), Kind: "hook", Hook: &record}},
 		}
 		e.state.Messages[session.ID] = append(e.state.Messages[session.ID], message)
-		if err := e.persistLocked(session.ID); err != nil {
+		if err := e.saveRunLocked(session.ID, run); err != nil {
 			return err
 		}
 		if title != "" {

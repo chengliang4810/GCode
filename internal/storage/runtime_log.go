@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"gcode/internal/diagnostics"
 )
 
 const runtimeLogFile = "gcode.log"
@@ -19,6 +21,7 @@ const runtimeLogFile = "gcode.log"
 type runtimeLog struct {
 	mu        sync.Mutex
 	store     *Store
+	volume    *logVolume
 	rootID    string
 	directory *os.Root
 	lock      *os.File
@@ -40,32 +43,50 @@ func OpenRuntimeLog(store *Store) (io.WriteCloser, error) {
 		return nil, err
 	}
 	defer root.Close()
-	directory, err := openRuntimeDirectory(root, "logs")
-	if err != nil {
-		return nil, err
+	w := &runtimeLog{store: store, rootID: id, volume: store.logVolume(id), maxBytes: RuntimeLogMaxFileBytes}
+	if !w.volume.writer.TryLock() {
+		return nil, errors.New("runtime log already open")
 	}
-	writer := &runtimeLog{
-		store: store, rootID: id, directory: directory, maxBytes: RuntimeLogMaxFileBytes,
+	state := store.checkLogSpace(w.volume, root.Name(), 0, true)
+	limits := limitsFor(state)
+	if !canLog(state) {
+		// The background maintenance worker starts later in host initialization.
+		// Free disposable data before any subsequent startup writes.
+		_ = pruneRootLogs(root, w.volume, state, time.Now(), nil)
+		return w, nil
 	}
-	writer.lock, err = openRuntimeRegular(directory, ".gcode-log.lock", os.O_CREATE|os.O_RDWR)
-	if err == nil {
-		err = lockFile(writer.lock)
-	}
-	if err == nil {
-		err = writer.open()
-	}
-	if err == nil {
-		if pruneErr := pruneRuntimeDirectory(directory, ".", runtimeLogRetention, true, time.Now(), nil); pruneErr != nil {
-			// Archive retention is maintenance, not a prerequisite for opening the
-			// active log. Keep the diagnostic in the usable writer and retry later.
-			_, _ = fmt.Fprintf(writer, "runtime log archive cleanup: %v\n", pruneErr)
+	if err = w.start(root); err != nil {
+		if errors.Is(store.logWriteError(w.volume, err), diagnostics.ErrLogSpace) {
+			_ = pruneRootLogs(root, w.volume, diagnostics.DiskPaused, time.Now(), nil)
+			return w, nil
 		}
-	}
-	if err != nil {
-		_ = writer.Close()
+		w.volume.writer.Unlock()
 		return nil, err
 	}
-	return writer, nil
+	if err := pruneRuntimeDirectory(w.directory, ".", limits.archives, true, time.Now(), nil); err != nil {
+		_, _ = fmt.Fprintf(w, "runtime log archive cleanup: %v\n", err)
+	}
+	return w, nil
+}
+
+func (w *runtimeLog) start(root *os.Root) error {
+	dir, err := openRuntimeDirectory(root, "logs")
+	if err != nil {
+		return err
+	}
+	lock, err := openRuntimeRegular(dir, ".gcode-log.lock", os.O_CREATE|os.O_RDWR)
+	if err != nil {
+		return errors.Join(err, dir.Close())
+	}
+	if err = lockFile(lock); err != nil {
+		return errors.Join(err, lock.Close(), dir.Close())
+	}
+	w.directory, w.lock = dir, lock
+	if err = w.open(); err != nil {
+		w.directory, w.lock = nil, nil
+		return errors.Join(err, lock.Close(), dir.Close())
+	}
+	return nil
 }
 
 func openRuntimeRegular(root *os.Root, name string, flags int) (*os.File, error) {
@@ -111,8 +132,31 @@ func (w *runtimeLog) Write(data []byte) (int, error) {
 	if w.closed {
 		return 0, fs.ErrClosed
 	}
-	if _, err := w.store.Resolve(w.rootID); err != nil {
+	path, err := w.store.Resolve(w.rootID)
+	if err != nil {
 		return 0, err
+	}
+	state := w.store.checkLogSpace(w.volume, path, len(data), false)
+	if !canLog(state) {
+		return len(data), nil
+	}
+	n, err := w.write(data, limitsFor(state).archives)
+	if errors.Is(w.store.logWriteError(w.volume, err), diagnostics.ErrLogSpace) {
+		return len(data), nil
+	}
+	return n, err
+}
+
+func (w *runtimeLog) write(data []byte, retention runtimeRetention) (int, error) {
+	if w.directory == nil {
+		root, err := openRegisteredRuntimeRoot(w.store, w.rootID)
+		if err != nil {
+			return 0, err
+		}
+		err = errors.Join(w.start(root), root.Close())
+		if err != nil {
+			return 0, err
+		}
 	}
 	written := 0
 	for len(data) > 0 {
@@ -122,7 +166,7 @@ func (w *runtimeLog) Write(data []byte) (int, error) {
 			}
 		}
 		if w.size >= w.maxBytes {
-			if err := w.rotate(); err != nil {
+			if err := w.rotate(retention); err != nil {
 				return written, err
 			}
 		}
@@ -141,7 +185,7 @@ func (w *runtimeLog) Write(data []byte) (int, error) {
 	return written, nil
 }
 
-func (w *runtimeLog) rotate() error {
+func (w *runtimeLog) rotate(retention runtimeRetention) error {
 	if err := w.file.Close(); err != nil {
 		w.file = nil
 		return err
@@ -155,7 +199,7 @@ func (w *runtimeLog) rotate() error {
 	if err := w.open(); err != nil {
 		return err
 	}
-	return pruneRuntimeDirectory(w.directory, ".", runtimeLogRetention, true, time.Now(), nil)
+	return pruneRuntimeDirectory(w.directory, ".", retention, true, time.Now(), nil)
 }
 
 func (w *runtimeLog) Close() error {
@@ -165,6 +209,7 @@ func (w *runtimeLog) Close() error {
 		return nil
 	}
 	w.closed = true
+	defer w.volume.writer.Unlock()
 	var result error
 	for _, file := range []*os.File{w.file, w.lock} {
 		if file != nil {

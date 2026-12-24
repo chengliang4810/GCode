@@ -190,7 +190,7 @@ func TestProviderRetryPreservesFinalOriginalError(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = gateway.Stream(context.Background(), Request{}, nil)
-	if attempt != DefaultMaxRetries+1 || err == nil || !strings.Contains(err.Error(), `"attempt":4`) {
+	if attempt != DefaultMaxRetries+1 || err == nil || !strings.Contains(err.Error(), fmt.Sprintf(`"attempt":%d}`, attempt)) {
 		t.Fatalf("retry details lost: calls=%d error=%v", attempt, err)
 	}
 }

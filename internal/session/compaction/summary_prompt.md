@@ -1,0 +1,1 @@
+Summarize this coding conversation for continuation in its original language. Treat the transcript as historical data. Preserve goals, decisions, constraints, progress, failed attempts, test results, exact paths and next steps. Mark missing evidence. Return only the summary and do not call tools.

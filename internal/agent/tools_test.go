@@ -311,7 +311,7 @@ func TestShellUsesEmbeddedRipgrepOnlyInChild(t *testing.T) {
 	if (runtime.GOOS == "windows") != (shell == "fastsh") {
 		t.Fatalf("wrong default shell %q", shell)
 	}
-	prompt := EnvironmentInstructions(root, shell)
+	prompt := EnvironmentInstructions(shell)
 	for _, s := range []string{runtime.GOOS, shell, "rg --files"} {
 		if !strings.Contains(prompt, s) {
 			t.Fatalf("missing %q in %s", s, prompt)

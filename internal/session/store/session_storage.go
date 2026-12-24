@@ -287,6 +287,7 @@ func (e *Repository) Commit(required ...string) (resultErr error) {
 		}
 		disk.Session.StorageError = ""
 		disk.Session.ModelRetry = nil
+		disk.Session.WaitingForStorage = false
 		for _, change := range e.state.Changes {
 			if change.SessionID == session.ID {
 				disk.Changes = append(disk.Changes, change)
@@ -316,7 +317,9 @@ func (e *Repository) Commit(required ...string) (resultErr error) {
 			record, err = e.AppendJournal(disk, previous, &refs)
 		}
 		if err != nil {
-			e.state.Sessions[i].StorageError = err.Error()
+			if !storage.IsDiskFull(err) {
+				e.state.Sessions[i].StorageError = err.Error()
+			}
 			saveErr := fmt.Errorf("save conversation %s: %w", session.ID, err)
 			e.Errors = append(e.Errors, saveErr)
 			if previous == "" || slices.Contains(required, session.ID) {

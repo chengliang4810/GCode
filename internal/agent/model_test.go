@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -17,6 +18,11 @@ import (
 func TestAgentUsesModelInterfaceForRealToolRoundTrip(t *testing.T) {
 	workspace := t.TempDir()
 	tools := testTools(t)
+	names := make([]string, len(tools))
+	for i, tool := range tools {
+		names[i] = tool.Definition().Name
+	}
+	slices.Sort(names)
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -35,7 +41,7 @@ func TestAgentUsesModelInterfaceForRealToolRoundTrip(t *testing.T) {
 			t.Error("request lost tools or instructions")
 		}
 		for i, tool := range req.Tools {
-			if i >= len(tools) || tool.Function.Name != tools[i].Definition().Name {
+			if i >= len(names) || tool.Function.Name != names[i] {
 				t.Errorf("tool %d is %q", i, tool.Function.Name)
 			}
 		}

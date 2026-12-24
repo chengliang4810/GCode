@@ -1,15 +1,44 @@
 package model
 
-import (
-	"slices"
-)
+import "slices"
+
+// Start indexes the rendered System string in bytes. Prompt data can contain
+// arbitrary text, so cache boundaries never depend on an in-band sentinel.
+type SystemSection struct {
+	Kind    string `json:"kind"`
+	Source  string `json:"source,omitempty"`
+	Start   int    `json:"start"`
+	Dynamic bool   `json:"dynamic,omitempty"`
+}
+
+func (r *Request) SetSystem(source, text string) {
+	r.System = text
+	r.Sections = []SystemSection{{Kind: "system", Source: source}}
+}
+
+// SectionText includes the separator before the next section so that the
+// individual estimates add up to the entire prompt.
+func (r Request) SectionText(index int) (string, bool) {
+	if index < 0 || index >= len(r.Sections) {
+		return "", false
+	}
+	start, end := r.Sections[index].Start, len(r.System)
+	if index+1 < len(r.Sections) {
+		end = r.Sections[index+1].Start
+	}
+	if start < 0 || end < start || end > len(r.System) || (index == 0 && start != 0) {
+		return "", false
+	}
+	return r.System[start:end], true
+}
 
 // Prompt is the small, durable request prefix used by manual compaction. It
 // owns definitions only; it does not duplicate history or retain tool objects.
 type Prompt struct {
-	System string `json:"system"`
-	Tools  []Tool `json:"tools"`
-	Effort string `json:"effort"`
+	System   string          `json:"system"`
+	Sections []SystemSection `json:"sections,omitempty"`
+	Tools    []Tool          `json:"tools"`
+	Effort   string          `json:"effort"`
 }
 
 func ClonePrompt(prompt Prompt) Prompt {
@@ -18,6 +47,7 @@ func ClonePrompt(prompt Prompt) Prompt {
 		tools[i] = tool
 		tools[i].Parameters, _ = clonePromptValue(tool.Parameters).(map[string]any)
 	}
+	prompt.Sections = slices.Clone(prompt.Sections)
 	prompt.Tools = tools
 	return prompt
 }

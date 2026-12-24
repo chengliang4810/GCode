@@ -47,17 +47,15 @@ type streamDecoder interface {
 }
 
 type streamState struct {
-	result         Result
-	calls          map[int]*streamCall
-	text           strings.Builder
-	reasoning      strings.Builder
-	complete       bool
-	stop           StopReason
-	stopErr        error
-	refused        bool
-	inputReported  bool
-	outputReported bool
-	cacheReported  bool
+	result        Result
+	calls         map[int]*streamCall
+	text          strings.Builder
+	reasoning     strings.Builder
+	complete      bool
+	stop          StopReason
+	stopErr       error
+	refused       bool
+	cacheReported bool
 }
 
 func newStreamState() streamState {
@@ -111,21 +109,21 @@ func (c *streamCall) append(name, arguments string) {
 }
 
 func (s *streamState) recordUsage(input, output, cached *int) {
+	u := &s.result.Usage
 	if input != nil && *input >= 0 {
-		s.inputReported = true
-		s.result.Usage.Input = max(s.result.Usage.Input, *input)
+		u.InputKnown = true
+		u.Input = max(u.Input, *input)
 	}
 	if output != nil && *output >= 0 {
-		s.outputReported = true
-		s.result.Usage.Output = max(s.result.Usage.Output, *output)
+		u.OutputKnown = true
+		u.Output = max(u.Output, *output)
 	}
 	if cached != nil && *cached >= 0 {
 		s.cacheReported = true
-		s.result.Usage.Cached = max(s.result.Usage.Cached, *cached)
+		u.Cached = max(u.Cached, *cached)
 	}
-	s.result.Usage.Known = s.inputReported && s.outputReported
-	s.result.Usage.OutputKnown = s.outputReported
-	s.result.Usage.CacheKnown = s.inputReported && s.cacheReported && s.result.Usage.Cached <= s.result.Usage.Input
+	u.Known = u.InputKnown && u.OutputKnown
+	u.CacheKnown = u.InputKnown && s.cacheReported && u.Cached <= u.Input
 }
 
 func (s *streamState) finish() (Result, error) {

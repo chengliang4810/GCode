@@ -90,7 +90,10 @@ func (e *Host) goalCommandLocked(command contracts.UpdateGoal) error {
 		return e.resumeTurnLocked(*session, command.RequestID)
 	}
 	if err := e.persistLocked(session.ID); err != nil {
-		return err
+		if !retryableStorageError(err) || action != goals.Stop || command.Action != contracts.GoalPause || run == nil && !session.WaitingForStorage {
+			return err
+		}
+		e.pendingSaveLocked(session.ID, true)
 	}
 	if action == goals.Stop {
 		e.stopGoalWorkLocked(goals.Scope{SessionID: session.ID, ID: command.ID})

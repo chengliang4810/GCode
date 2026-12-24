@@ -3,6 +3,7 @@ module gcode
 go 1.27.5
 
 require (
+	github.com/MoeForge/moego v0.1.0-alpha.6
 	github.com/dlclark/regexp2 v1.12.0
 	github.com/egoist/mygo v1.0.0-beta.14
 	github.com/fyne-io/image v0.1.1
