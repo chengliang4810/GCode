@@ -115,6 +115,9 @@ jobs:
         run: test -z "$(gofmt -l cmd internal mobile scripts)"
       - name: Shared controls boundary
         run: go test ./internal/desktop -run 'Test(SettingsControls|InspectSettingsControls)'
+      - name: Native desktop settings
+        if: "!cancelled() && runner.os == 'macOS' && github.event_name == 'pull_request'"
+        uses: ./.github/actions/native-settings
 
   windows-desktop:
     needs: prepare
