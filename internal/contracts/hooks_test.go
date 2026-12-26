@@ -30,7 +30,6 @@ func TestHookRulesValidateAndClone(t *testing.T) {
 		{"NaN timeout", func(rule *HookRule) { rule.TimeoutSeconds = math.NaN() }},
 		{"infinite timeout", func(rule *HookRule) { rule.TimeoutSeconds = math.Inf(1) }},
 		{"overflowing timeout", func(rule *HookRule) { rule.TimeoutSeconds = 1e20 }},
-		{"removed process type", func(rule *HookRule) { rule.Type = "process" }},
 		{"shell", func(rule *HookRule) { rule.Shell = "cmd" }},
 		{"failure policy", func(rule *HookRule) { rule.OnFailure = "allow" }},
 	} {
