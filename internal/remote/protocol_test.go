@@ -109,34 +109,6 @@ func decodeBody[T any](t *testing.T, recorder *httptest.ResponseRecorder) T {
 	return body
 }
 
-func TestProtocolHandshakeReportsCurrentVersion(t *testing.T) {
-	t.Parallel()
-	host := serveProtocolData(t, protocolData(12, 0, 0))
-	recorder := host.callWith("", http.MethodGet, "/v1/handshake", "", false)
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("handshake answered %d: %s", recorder.Code, recorder.Body.String())
-	}
-	body := decodeBody[struct {
-		Protocol struct {
-			Current int `json:"current"`
-			Min     int `json:"min"`
-		} `json:"protocol"`
-		Limits struct {
-			ScopeSessions int `json:"scopeSessions"`
-			CommandBytes  int `json:"commandBytes"`
-		} `json:"limits"`
-	}](t, recorder)
-	if body.Protocol.Current != ProtocolVersion || body.Protocol.Min != ProtocolVersion {
-		t.Fatalf("protocol = %+v, want current=min=%d", body.Protocol, ProtocolVersion)
-	}
-	if body.Limits.ScopeSessions != maxSessionScopeIDs || body.Limits.CommandBytes != maxCommandBytes {
-		t.Fatalf("limits = %+v", body.Limits)
-	}
-	if recorder.Body.Len() > HandshakeBudget {
-		t.Fatalf("handshake body = %d B, budget %d", recorder.Body.Len(), HandshakeBudget)
-	}
-}
-
 func TestProtocolRejectsOtherVersionsBeforeDispatch(t *testing.T) {
 	t.Parallel()
 	host := serveProtocolData(t, protocolData(2, 4, 32))

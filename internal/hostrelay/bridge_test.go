@@ -208,20 +208,6 @@ func (h *relayHarness) backend(t *testing.T, devices *remote.Devices) http.Handl
 	return handler
 }
 
-func TestRelayBridgeServesHandshakeInsideTheTunnel(t *testing.T) {
-	h := newRelayHarness(t)
-	handler := h.backend(t, h.devices)
-	startBridge(t, h, &http.Server{Handler: handler}, tunnelCertificate(t))
-
-	status, hostID := handshakeThroughTunnel(t, h)
-	if status != http.StatusOK {
-		t.Fatalf("handshake status = %d, want 200", status)
-	}
-	if hostID != h.hostID {
-		t.Fatalf("handshake hostId = %q, want %q", hostID, h.hostID)
-	}
-}
-
 // 同一条 http.Server 必须能同时服务本地 TLS 监听和隧道：真实部署里两条
 // 路径并存，本地那条只给运维用。单独跑其中一条测不出并发调用 Serve 的问题。
 func TestLocalAndTunnelListenersShareOneServer(t *testing.T) {

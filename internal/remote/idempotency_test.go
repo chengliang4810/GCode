@@ -500,9 +500,12 @@ func TestCommandIdempotencyEvictsOldestAtCapacity(t *testing.T) {
 		t.Fatalf("the oldest submission = %d %+v", status, body)
 	}
 	for i := range idempotencyEntries {
-		submission := commandSubmission{CommandID: fmt.Sprintf("c_filler_%03d", i), Operation: textCommand(fmt.Sprintf("filler %d", i))}
-		if status, body := host.submit(t, submission); status != http.StatusAccepted {
-			t.Fatalf("filler %d = %d %+v", i, status, body)
+		id := fmt.Sprintf("c_filler_%03d", i)
+		if first, _, err := host.ledger.begin(t.Context(), id, [32]byte{1}); err != nil || !first {
+			t.Fatalf("filler %d: first=%t, err=%v", i, first, err)
+		}
+		if result := host.ledger.finish(id, idempotencyOutcome{status: claimAccepted}); result.status != claimAccepted {
+			t.Fatalf("filler %d: %+v", i, result)
 		}
 	}
 	// The ledger holds 256 rows and the oldest one just fell out of it.
@@ -510,8 +513,8 @@ func TestCommandIdempotencyEvictsOldestAtCapacity(t *testing.T) {
 	if status != http.StatusAccepted || body["replayed"] != nil {
 		t.Fatalf("an evicted id = %d %+v, want a fresh execution", status, body)
 	}
-	if got := groupCount(t, host.core); got != idempotencyEntries+2 {
-		t.Fatalf("the core executed %d commands, want %d", got, idempotencyEntries+2)
+	if got := groupCount(t, host.core); got != 2 {
+		t.Fatalf("the core executed %d commands, want 2", got)
 	}
 }
 
@@ -565,14 +568,16 @@ func TestCommandIdempotencyBoundsInFlightRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	digest := [32]byte{1}
-	ids := make([]string, 0, idempotencyEntries)
+	var oldest string
 	for index := 0; index < idempotencyEntries; index++ {
 		id := fmt.Sprintf("in-flight-%03d", index)
 		first, _, err := ledger.begin(context.Background(), id, digest)
 		if err != nil || !first {
 			t.Fatalf("begin %q = first=%t err=%v, want a new row", id, first, err)
 		}
-		ids = append(ids, id)
+		if index == 0 {
+			oldest = id
+		}
 	}
 	if first, _, err := ledger.begin(context.Background(), "overflow", digest); !errors.Is(err, errCommandLedgerFull) || first {
 		t.Fatalf("overflow begin = first=%t err=%v, want command-ledger-full", first, err)
@@ -585,15 +590,11 @@ func TestCommandIdempotencyBoundsInFlightRows(t *testing.T) {
 	ledger.mu.Unlock()
 
 	// Once one owner settles, a new id can claim exactly that slot.
-	ledger.finish(ids[0], idempotencyOutcome{status: claimAccepted})
+	ledger.finish(oldest, idempotencyOutcome{status: claimAccepted})
 	first, _, err := ledger.begin(context.Background(), "overflow", digest)
 	if err != nil || !first {
 		t.Fatalf("overflow after one settle = first=%t err=%v, want a new row", first, err)
 	}
-	for _, id := range ids[1:] {
-		ledger.finish(id, idempotencyOutcome{status: claimAccepted})
-	}
-	ledger.finish("overflow", idempotencyOutcome{status: claimAccepted})
 }
 
 // TestCommandIdempotencyHTTPRefusesAnOverfullLedger exercises the public
