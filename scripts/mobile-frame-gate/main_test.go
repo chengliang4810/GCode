@@ -32,7 +32,9 @@ var phone = frameprovenance.Device{Serial: "MZUSYDUOMF5TDIU8", Model: "PDKM00", 
 var passingGoSide = GoSide{Frames: 900, P50: "1ms", P99: "3ms", Budget: "4.166ms", Verdict: "pass"}
 
 func TestDecidePassesOnlyWhenBothHalvesHold(t *testing.T) {
-	report := measured(phone, steadyFrames(900), passingGoSide)
+	cpu := passingGoSide
+	cpu.Frames = 600
+	report := measured(phone, steadyFrames(600), cpu)
 	decide(report)
 	if !report.WithinGate || len(report.Unverified) != 0 {
 		t.Fatalf("a steady run with a passing Go side must pass: %+v", report)
@@ -50,10 +52,18 @@ func TestDecideRefusesToPassWithAnOpenQuestion(t *testing.T) {
 	}
 
 	// Too few frames means the scene did not run, even when every frame was fast.
-	short := measured(phone, steadyFrames(120), passingGoSide)
+	short := measured(phone, steadyFrames(599), passingGoSide)
 	decide(short)
 	if short.WithinGate || len(short.Unverified) == 0 {
 		t.Fatalf("a short run must stay unverified: %+v", short)
+	}
+
+	cpu := passingGoSide
+	cpu.Frames = 599
+	short = measured(phone, steadyFrames(600), cpu)
+	decide(short)
+	if short.WithinGate || len(short.Unverified) == 0 {
+		t.Fatalf("a short Go sample must stay unverified: %+v", short)
 	}
 
 	// A report both "unverified" and "withinGate" is a report a reader misreads.
