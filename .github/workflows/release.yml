@@ -71,7 +71,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
       - &checkout
@@ -99,7 +99,12 @@ jobs:
         env:
           CGO_ENABLED: "1"
         shell: bash
-        run: go test -race ./internal/mcp -count=1 -timeout 25m
+        run: |
+          packages=./internal/mcp
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            packages=$(go list ./... | grep -Ev '^gcode/internal/(host|desktop)$')
+          fi
+          go test -race $packages -count=1 -timeout 25m
       - name: Static checks
         shell: bash
         run: |
@@ -116,6 +121,11 @@ jobs:
         run: test -z "$(gofmt -l cmd internal mobile scripts)"
       - name: Shared controls boundary
         run: go test ./internal/desktop -run 'Test(SettingsControls|InspectSettingsControls)'
+      - name: Core concurrency regressions
+        if: runner.os == 'macOS'
+        run: &core-concurrency >-
+          go test -race ./internal/host ./internal/desktop -count=1 -timeout 10m
+          -run 'Test(EventResume|RunningConversationFlushes|ProjectFileLoadingCancelsOnDeleteAndShutdown|ProjectFileRefreshDiscardsSupersededResults|ManualCompactionPersistenceFailure|GlobalInstructions|SettingsGlobalInstructions|WindowCloseStartsCleanup|BackgroundSubagentNotifiesParentAfterItsTurnEnds)'
 
   core:
     needs: prepare
@@ -158,22 +168,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: macos-15
-            suite: all
-          - os: windows-latest
-            suite: internal
-          - os: windows-latest
-            suite: integration
-          - os: windows-latest
-            suite: other
-    runs-on: ${{ matrix.os }}
+        suite: [internal, integration, other]
+    runs-on: windows-latest
     env:
       CGO_ENABLED: "1"
     steps:
       - *checkout
       - *setup-go
-      - *temp
       - name: Package race checks
         shell: bash
         env:
@@ -183,7 +184,6 @@ jobs:
           packages=$(go list ./... | grep -Ev '^gcode/internal/(host|desktop|mcp)$')
           integration='^gcode/internal/(remote|workbench)$'
           case "$SUITE" in
-            all) ;;
             internal) packages=$(echo "$packages" | grep '^gcode/internal/' | grep -Ev "$integration") ;;
             integration) packages=$(echo "$packages" | grep -E "$integration") ;;
             other) packages=$(echo "$packages" | grep -v '^gcode/internal/') ;;
@@ -191,10 +191,8 @@ jobs:
           esac
           go test -race $packages -count=1 -timeout 25m
       - name: Core concurrency regressions
-        if: matrix.suite == 'all' || matrix.suite == 'internal'
-        run: >-
-          go test -race ./internal/host ./internal/desktop -count=1 -timeout 10m
-          -run 'Test(EventResume|RunningConversationFlushes|ProjectFileLoadingCancelsOnDeleteAndShutdown|ProjectFileRefreshDiscardsSupersededResults|ManualCompactionPersistenceFailure|GlobalInstructions|SettingsGlobalInstructions|WindowCloseStartsCleanup|BackgroundSubagentNotifiesParentAfterItsTurnEnds)'
+        if: matrix.suite == 'internal'
+        run: *core-concurrency
 
   package:
     needs: prepare
@@ -204,13 +202,9 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            target: windows-amd64
-          - os: macos-15-intel
-            target: darwin-amd64
-          - os: macos-15
-            target: darwin-arm64
-          - os: macos-latest
-            target: darwin-universal
+            name: windows
+          - os: macos-26-intel
+            name: macos
     runs-on: ${{ matrix.os }}
     steps:
       - *checkout
@@ -227,12 +221,11 @@ jobs:
         env:
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
           GH_TOKEN: ${{ github.token }}
-          TARGET: ${{ matrix.target }}
-        run: sh ./scripts/build-macos.sh "${TARGET#darwin-}"
+        run: sh ./scripts/build-macos.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           compression-level: 0
-          name: desktop-${{ matrix.target }}
+          name: desktop-${{ matrix.name }}
           if-no-files-found: error
           path: |
             build/*/update-*.json

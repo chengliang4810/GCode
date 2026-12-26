@@ -3,13 +3,10 @@ set -eu
 cd "$(dirname -- "$0")/.."
 export CGO_ENABLED=0 NO_COLOR=1 GOWORK=off
 platforms=darwin/amd64,darwin/arm64,darwin/universal
-case "${1:-}" in
-    amd64|arm64|universal) platforms=darwin/$1; shift ;;
-esac
 case "$#:${1:-}" in
     0:) ;;
     1:--local) unset MYGO_UPDATER_PRIVATE_KEY; set -- -local ;;
-    *) echo "Usage: sh scripts/build-macos.sh [amd64|arm64|universal] [--local]" >&2; exit 2 ;;
+    *) echo "Usage: sh scripts/build-macos.sh [--local]" >&2; exit 2 ;;
 esac
 if [ "$#" -eq 0 ]; then
     if [ -z "${MYGO_UPDATER_PRIVATE_KEY:-}" ]; then
