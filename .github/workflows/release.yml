@@ -85,6 +85,8 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Platform regressions
+        # Use the same Windows PowerShell runtime as MCP credential commands.
+        shell: ${{ matrix.name == 'windows' && 'powershell' || 'bash' }}
         run: >-
           go test ./internal/agent ./internal/host ./internal/workbench ./internal/ripgrep
           -run 'Test(HookProcessReceivesTypedEnvironmentWithoutJSONLeak|ReadImagesReachEveryProtocolAndSurviveRestart|TabTooltipUsesDetachedSystemFontAndSnappedLineBox|EmbeddedRipgrep|InstallBundledSearch|ConcurrentPublishKeepsWinner)'
@@ -96,10 +98,9 @@ jobs:
           CGO_ENABLED: "1"
         shell: bash
         run: |
-          # Keep the real credential command out of the parallel Windows
-          # process startup burst. Its production timeout remains in force.
-          go test -race ./internal/mcp -count=1 -timeout 25m
-          packages=$(go list ./... | grep -Ev '^gcode/internal/(host|desktop|mcp)$')
+          # The host and desktop suites are far too slow under the race
+          # detector to finish in one job; they run without it in the next step.
+          packages=$(go list ./... | grep -v -e '/internal/host$' -e '/internal/desktop$')
           go test -race $packages -count=1 -timeout 25m
       - name: Core regression checks
         run: go test ./internal/host ./internal/desktop -count=1 -timeout 45m
