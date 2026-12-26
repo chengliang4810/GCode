@@ -93,27 +93,9 @@ jobs:
           -count=1 -timeout 2m
       - name: Mobile frame timing
         run: go test ./mobile -run '^TestPhoneFrameWorkFitsOneFrame$' -count=1
-      - name: macOS core and race checks
+      - name: macOS core regressions
         if: runner.os == 'macOS'
-        shell: bash
-        env:
-          CGO_ENABLED: "1"
-        run: &race-checks |
-          # Keep frame latency independent of the concurrent package runs.
-          timing='^TestEventGzipFlushesEveryFrame$'
-          go test -race ./internal/remote -run "$timing" -count=1
-          packages=$(go list ./... | grep -v -e '/internal/host$' -e '/internal/desktop$')
-          # Windows has dedicated jobs for these two packages.
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            go test ./internal/host ./internal/desktop -count=1 -timeout 45m &
-            core=$!
-          fi
-          status=0
-          go test -race $packages -skip "$timing" -count=1 -timeout 25m || status=$?
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            wait "$core" || status=$?
-          fi
-          exit "$status"
+        run: go test ./internal/host ./internal/desktop -count=1 -timeout 45m
       - name: Windows host regressions
         if: runner.os == 'Windows'
         run: go test ./internal/host -count=1 -timeout 45m
@@ -133,11 +115,6 @@ jobs:
         run: test -z "$(gofmt -l cmd internal mobile scripts)"
       - name: Shared controls boundary
         run: go test ./internal/desktop -run 'Test(SettingsControls|InspectSettingsControls)'
-      - name: Core concurrency regressions
-        if: runner.os == 'macOS'
-        run: &core-concurrency >-
-          go test -race ./internal/host ./internal/desktop -count=1 -timeout 10m
-          -run 'Test(EventResume|RunningConversationFlushes|ProjectFileLoadingCancelsOnDeleteAndShutdown|ProjectFileRefreshDiscardsSupersededResults|ManualCompactionPersistenceFailure|GlobalInstructions|SettingsGlobalInstructions|WindowCloseStartsCleanup|BackgroundSubagentNotifiesParentAfterItsTurnEnds)'
       - name: Native desktop settings
         if: "!cancelled() && runner.os == 'macOS' && github.event_name == 'pull_request'"
         uses: ./.github/actions/native-settings
@@ -156,23 +133,34 @@ jobs:
       # Complementary filters also cover new tests without a maintained list.
       - run: go test ./internal/desktop ${{ matrix.filter }} '^Test[A-P]' -count=1 -timeout 45m
 
-  windows-race:
+  race:
     needs: prepare
     if: inputs.verify_android != true
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - *checkout
       - *setup-go
       - name: Race checks
-        shell: bash
         env:
           CGO_ENABLED: "1"
-        run: *race-checks
+        shell: bash
+        run: |
+          # Keep frame latency independent of the concurrent package runs.
+          timing='^TestEventGzipFlushesEveryFrame$'
+          go test -race ./internal/remote -run "$timing" -count=1
+          packages=$(go list ./... | grep -v -e '/internal/host$' -e '/internal/desktop$')
+          go test -race $packages -skip "$timing" -count=1 -timeout 25m
       - name: Core concurrency regressions
-        run: *core-concurrency
+        run: >-
+          go test -race ./internal/host ./internal/desktop -count=1 -timeout 10m
+          -run 'Test(EventResume|RunningConversationFlushes|ProjectFileLoadingCancelsOnDeleteAndShutdown|ProjectFileRefreshDiscardsSupersededResults|ManualCompactionPersistenceFailure|GlobalInstructions|SettingsGlobalInstructions|WindowCloseStartsCleanup|BackgroundSubagentNotifiesParentAfterItsTurnEnds)'
 
   build:
-    needs: [prepare, checks, windows-desktop, windows-race]
+    needs: [prepare, checks, windows-desktop, race]
     if: needs.prepare.outputs.release == 'true'
     strategy: *desktop-targets
     runs-on: ${{ matrix.os }}
