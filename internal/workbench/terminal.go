@@ -17,7 +17,7 @@ type terminalView struct {
 	meta       contracts.Terminal
 	native     *terminal.Terminal
 	err        string
-	loading    bool
+	loading    *ui.Signal[bool]
 	appearance string
 	resource   closeSlot
 	focusBody  bool
@@ -67,7 +67,7 @@ func (s *State) openTerminal(meta contracts.Terminal) {
 	if s.terminals[meta.ID] != nil {
 		return
 	}
-	v := &terminalView{meta: meta, loading: s.win != nil, focusBody: true}
+	v := &terminalView{meta: meta, loading: ui.NewSignal(s.win != nil), focusBody: true}
 	s.terminals[meta.ID] = v
 	if s.win == nil {
 		v.err = "A native window is required to display the terminal."
@@ -75,8 +75,8 @@ func (s *State) openTerminal(meta contracts.Terminal) {
 	}
 	service, ok := s.backend.(contracts.TerminalService)
 	if !ok {
-		v.loading = false
 		v.err = "terminal streaming is unavailable"
+		v.loading.Set(false)
 		return
 	}
 	win := s.win
@@ -96,8 +96,8 @@ func (s *State) openTerminal(meta contracts.Terminal) {
 		if err != nil {
 			win.Update(func() {
 				if !s.closed.Load() && s.terminals[meta.ID] == v {
-					v.loading = false
 					v.err = err.Error()
+					v.loading.Set(false)
 				}
 			})
 			return
@@ -127,13 +127,13 @@ func (s *State) openTerminal(meta contracts.Terminal) {
 				v.resource.close()
 				return
 			}
-			v.loading = false
 			if err != nil {
 				v.err = err.Error()
-				return
+			} else {
+				v.native = native
+				s.configureTerminal(v)
 			}
-			v.native = native
-			s.configureTerminal(v)
+			v.loading.Set(false)
 		})
 	}()
 }
@@ -176,22 +176,21 @@ func (s *State) terminalView(id string) {
 	if v.meta.StorageError != "" {
 		ui.Text(v.meta.StorageError).Key("terminal.storage.error").Style(style.TextColor(p.Readable(p.Danger))).Selectable()
 	}
-	if v.loading {
-		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() { ui.Spinner() })
-		return
-	}
-	if v.err != "" {
-		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(12), style.Padding(20)).Children(func() {
-			ui.Text(tr("Unable to open terminal")).Style(style.FontSize(design.TextSize(design.TextLarge)))
-			ui.Text(v.err).Style(style.TextColor(p.Muted), style.MaxWidth(460))
-		})
-		return
-	}
-	if v.native != nil {
-		body := terminal.View(v.native).Key("terminal-body:"+id).Style(style.Grow(1), style.Width(style.Fill))
-		if v.focusBody {
-			body.AutoFocus()
-			v.focusBody = false
+	ui.DynamicOn(v.loading.Get, func(loading bool) {
+		switch {
+		case loading:
+			ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() { ui.Spinner() })
+		case v.err != "":
+			ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(12), style.Padding(20)).Children(func() {
+				ui.Text(tr("Unable to open terminal")).Style(style.FontSize(design.TextSize(design.TextLarge)))
+				ui.Text(v.err).Style(style.TextColor(p.Muted), style.MaxWidth(460))
+			})
+		case v.native != nil:
+			body := terminal.View(v.native).Key("terminal-body:"+id).Style(style.Grow(1), style.Width(style.Fill))
+			if v.focusBody {
+				body.AutoFocus()
+				v.focusBody = false
+			}
 		}
-	}
+	})
 }

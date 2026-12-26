@@ -121,11 +121,6 @@ func TestModelSettingsDeleteAndProviderToggleUseRealCore(t *testing.T) {
 		c.SetTheme(app.palette.UI())
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16), style.Gap(16)).Children(func() { app.customProviderSettings() })
 	}, 1000, 1100)
-	for _, label := range []string{"Enable model first", "Move model 1 up", "Move model 1 down", "Model actions first"} {
-		if _, ok := tt.Find(label); ok {
-			t.Fatalf("model row retained obsolete control %q", label)
-		}
-	}
 	if err := tt.Click("Remove model first"); err != nil {
 		t.Fatal(err)
 	}

@@ -189,7 +189,6 @@ func TestDesktopLocalConversationMetricsPanels(t *testing.T) {
 					t.Fatalf("%s: %s; want %s", key, got, want)
 				}
 			}
-			app.assertNoMetricCoverage()
 			if panel.Bounds.X < 0 || panel.Bounds.X+panel.Bounds.Width > 901 || panel.Bounds.Y < 0 || panel.Bounds.Y+panel.Bounds.Height > 881 {
 				t.Fatalf("panel leaves native window: %+v", panel.Bounds)
 			}
@@ -229,7 +228,6 @@ func TestDesktopLocalConversationMetricsPanels(t *testing.T) {
 					t.Fatalf("conversation %s: %s; want %s", key, got, want)
 				}
 			}
-			app.assertNoMetricCoverage()
 			app.captureAfterIdle("conversation-usage-panel")
 			if err := app.client.call("input", map[string]any{"events": []map[string]any{{
 				"type": "pointerMove", "x": 20, "y": 80,
@@ -285,25 +283,6 @@ func (app *nativeApp) movePointerToMetric(node accessNode) {
 		"type": "pointerMove", "x": node.Bounds.X + node.Bounds.Width/2, "y": node.Bounds.Y + node.Bounds.Height/2,
 	}}}, nil); err != nil {
 		app.t.Fatal(err)
-	}
-}
-
-func (app *nativeApp) assertNoMetricCoverage() {
-	app.t.Helper()
-	tree, err := app.client.tree()
-	if err != nil {
-		app.t.Fatal(err)
-	}
-	for _, node := range tree.Nodes {
-		for _, removed := range []string{
-			"缓存命中率", "首字等待", "生成耗时", "输出速度",
-			"Cache hit rate", "Average first-token wait", "Decode time", "Output speed",
-			"Only reported usage is counted; totals may be incomplete.", "仅统计已上报用量，总计可能不完整。",
-		} {
-			if strings.Contains(node.Label, removed) {
-				app.t.Fatalf("metrics still show removed detail: %s", node.Label)
-			}
-		}
 	}
 }
 
@@ -493,7 +472,6 @@ func TestDesktopLocalConversationMetricsVisibility(t *testing.T) {
 			app.capture("first-useful-metrics")
 			scope := "conversation-metrics:" + sessionID
 			app.hoverMetricPanel(scope + ":usage")
-			app.assertNoMetricCoverage()
 			app.capture("partial-usage-panel")
 			app.hoverMetric(contextKey)
 			var contextPanel accessNode

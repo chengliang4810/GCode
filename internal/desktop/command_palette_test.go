@@ -3,7 +3,6 @@ package desktop
 import (
 	"fmt"
 	"math"
-	"strings"
 	"testing"
 
 	"gcode/internal/assets"
@@ -131,31 +130,6 @@ func TestCommandPaletteSearchRanksMetadataAndIncludesArchived(t *testing.T) {
 	a.refreshPaletteSearch()
 	if len(a.commands.result.Files) > 0 || len(a.commands.result.Content) > 0 {
 		t.Fatal("single-character palette searched workspace")
-	}
-}
-func TestCommandPaletteEvidence(t *testing.T) {
-	for _, dark := range []bool{false, true} {
-		for _, tab := range []int{0, 1, 2, 3} {
-			a := testApp(t)
-			a.selectSession(a.state.Sessions[0].ID)
-			a.state.Settings.Appearance.Mode = "light"
-			if dark {
-				a.state.Settings.Appearance.Mode = "dark"
-			}
-			a.refreshBackground()
-			a.toggleCommandPalette()
-			a.commands.tab = tab
-			if tab == 3 {
-				a.paletteQuery = "layout"
-				a.refreshPaletteSearch()
-			}
-			tt := ui.NewTester(a.View, 1320, 880)
-			name := "light"
-			if dark {
-				name = "dark"
-			}
-			captureWorkbenchAudit(t, tt, "palette-"+name+"-"+strings.ToLower(paletteTabs[tab]))
-		}
 	}
 }
 

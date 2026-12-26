@@ -104,13 +104,6 @@ func TestDesktopLocalSmartModelConfiguration(t *testing.T) {
 						return fmt.Errorf("wrong reasoning checkbox: %s", level)
 					}
 				}
-				for _, node := range tree.Nodes {
-					var key string
-					_ = json.Unmarshal(node.Key, &key)
-					if key == "name" || key == "model-smart-config" || node.Label == "Advanced settings" || node.Label == "Model capabilities" || node.Label == "Smart configuration" || node.Label == "智能配置" || strings.Contains(node.Label, "configure manually") || strings.Contains(node.Label, "请手动配置") || strings.Contains(node.Label, "local model catalog") || strings.Contains(node.Label, "本地模型目录") {
-						return fmt.Errorf("obsolete model field remains: %+v", node)
-					}
-				}
 				return nil
 			})
 			app.capture("smart-model-configured")

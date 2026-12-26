@@ -1,20 +1,18 @@
 package design
 
 import (
-	"fmt"
+	"encoding/json"
+	"go/scanner"
+	"go/token"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
 
-// The interface never separates parts with a middle dot: the layout separates
-// them, so the separator would only add a second, weaker hierarchy. The rule
-// covers every non-test Go source file and the Chinese catalog, which is where
-// the pattern crept in as message prefixes and joined summaries.
 func TestInterfaceCopyHasNoSeparatorDots(t *testing.T) {
 	root := filepath.Join("..", "..")
-	var offenders []string
 	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -25,35 +23,48 @@ func TestInterfaceCopyHasNoSeparatorDots(t *testing.T) {
 		}
 		if entry.IsDir() {
 			switch entry.Name() {
-			case ".git", "node_modules", "output", "third_party":
+			case ".git", ".tmp", "tmp", "node_modules", "output", "third_party":
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		switch {
-		case strings.HasSuffix(relative, ".go"):
-			if strings.HasSuffix(relative, "_test.go") || strings.HasPrefix(relative, "internal"+string(filepath.Separator)+"design") {
-				return nil
-			}
-		case relative == filepath.Join("internal", "i18n", "zh-CN.json"):
-		default:
+		catalog := relative == filepath.Join("internal", "i18n", "zh-CN.json")
+		if !catalog && (!strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go")) {
 			return nil
 		}
 		data, readErr := os.ReadFile(path)
 		if readErr != nil {
 			return readErr
 		}
-		for i, line := range strings.Split(string(data), "\n") {
-			if strings.Contains(line, "\u00b7") {
-				offenders = append(offenders, fmt.Sprintf("%s:%d", relative, i+1))
+		if catalog {
+			var messages map[string]string
+			if err := json.Unmarshal(data, &messages); err != nil {
+				return err
+			}
+			for key, text := range messages {
+				if strings.Contains(key, "\u00b7") || strings.Contains(text, "\u00b7") {
+					t.Errorf("%s: middle dot in translation for %q", relative, key)
+				}
+			}
+			return nil
+		}
+
+		file := token.NewFileSet().AddFile(relative, -1, len(data))
+		var source scanner.Scanner
+		source.Init(file, data, nil, 0)
+		for {
+			pos, kind, literal := source.Scan()
+			if kind == token.EOF {
+				return nil
+			}
+			if kind == token.STRING || kind == token.CHAR {
+				if text, err := strconv.Unquote(literal); err == nil && strings.Contains(text, "\u00b7") {
+					t.Errorf("%s: middle dot in interface copy", file.Position(pos))
+				}
 			}
 		}
-		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
-	}
-	if len(offenders) > 0 {
-		t.Fatalf("interface copy separates parts with a middle dot:\n%s", strings.Join(offenders, "\n"))
 	}
 }

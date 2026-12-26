@@ -500,7 +500,8 @@ func (a *App) newProjectDialog() {
 					})
 					if p.deviceID != "" {
 						icon("alt-arrow-right", 12)
-						compactTextButton(a.deviceNameFor(p.deviceID)).OnClick(func() {
+						deviceName := a.deviceNameFor(p.deviceID)
+						compactTextButton(deviceName).Style(s.MinWidth(0), s.MaxWidth(s.Percent(40))).Tooltip(deviceName).OnClick(func() {
 							if p.step == 2 {
 								a.stopProjectBrowse()
 								p.step = 1

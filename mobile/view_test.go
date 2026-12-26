@@ -129,9 +129,6 @@ func TestSessionsScreenShowsTheHostProjection(t *testing.T) {
 	if !tt.HasText("I fixed the build.") {
 		t.Fatalf("the transcript is missing its reply: %v", tt.Texts())
 	}
-	if !tt.HasText(a.t("Message the host")) && len(tt.Texts()) == 0 {
-		t.Fatal("the transcript has no composer")
-	}
 }
 
 func TestSessionsScreenDoesNotRepeatUnboundHostInTopBar(t *testing.T) {
@@ -175,53 +172,58 @@ func TestScreensBuildAtPortraitLandscapeAndTabletSizes(t *testing.T) {
 		{"tablet 800x1280", 800, 1280},
 	}
 	for _, size := range sizes {
-		t.Run(size.name, func(t *testing.T) {
-			a := newApp()
-			a.link.mirror.state = contracts.Snapshot{
-				Sessions: []contracts.Session{
-					{ID: "s1", Title: "Fix the build", ModelID: "m", UpdatedAt: time.Now()},
-				},
-				Messages: map[string][]contracts.Message{
-					"s1": {{
-						ID: "m1", SessionID: "s1", Role: "assistant",
-						Blocks: []contracts.Block{{ID: "b1", Kind: "text", Text: "I fixed the build."}},
-					}},
-				},
-			}
-			tt := ui.NewTester(func() { a.view() }, float32(size.w), float32(size.h))
-
-			a.screen = screenSessions
-			tt.Frame()
-			if !tt.HasText("I fixed the build.") {
-				t.Fatalf("the conversation list lost its row at %s: %v", size.name, tt.Texts())
-			}
-
-			a.screen = screenTranscript
-			a.openSession = "s1"
-			a.syncRoute()
-			tt.Frame()
-			for _, want := range []string{"I fixed the build.", a.t("Message the host")} {
-				if !tt.HasText(want) {
-					t.Fatalf("the transcript lost %q at %s: %v", want, size.name, tt.Texts())
+		for _, mode := range []string{"light", "dark"} {
+			t.Run(size.name+"/"+mode, func(t *testing.T) {
+				a := newApp()
+				a.link.mirror.state = contracts.Snapshot{
+					Sessions: []contracts.Session{
+						{ID: "s1", Title: "Fix the build", ModelID: "m", UpdatedAt: time.Now()},
+					},
+					Messages: map[string][]contracts.Message{
+						"s1": {{
+							ID: "m1", SessionID: "s1", Role: "assistant",
+							Blocks: []contracts.Block{{ID: "b1", Kind: "text", Text: "I fixed the build."}},
+						}},
+					},
 				}
-			}
-			copyMessageEntry(t, tt, a, "GCode")
+				tt := ui.NewTester(a.view, float32(size.w), float32(size.h))
+				defer tt.Close()
+				tt.SetScale(3)
+				tt.SetDark(mode == "dark")
 
-			input, ok := tt.Find(a.t("Message the host"))
-			if !ok {
-				t.Fatalf("the transcript lost its field at %s", size.name)
-			}
-			tt.ClickAt(ui.Point{X: paneCentre(phoneTokens(ui.LightTheme()), size.w), Y: input.Y + input.H/2})
-			tt.Frame()
-			if active, _ := tt.TextInputActive(); !active {
-				t.Fatalf("a tap in the middle of the composer row missed the field at %s", size.name)
-			}
-			tt.Type("hi")
-			tt.Frame()
-			if draft := a.conversationNavigation(a.openSession).draftSignal().Peek(); draft != "hi" {
-				t.Fatalf("the field at %s did not take the text: %q", size.name, draft)
-			}
-		})
+				a.screen = screenSessions
+				tt.Frame()
+				if !tt.HasText("I fixed the build.") {
+					t.Fatalf("the conversation list lost its row at %s: %v", size.name, tt.Texts())
+				}
+
+				a.screen = screenTranscript
+				a.openSession = "s1"
+				a.syncRoute()
+				tt.Frame()
+				for _, want := range []string{"I fixed the build.", a.t("Message the host")} {
+					if !tt.HasText(want) {
+						t.Fatalf("the transcript lost %q at %s: %v", want, size.name, tt.Texts())
+					}
+				}
+				copyMessageEntry(t, tt, a, "GCode")
+
+				input, ok := tt.Find(a.t("Message the host"))
+				if !ok {
+					t.Fatalf("the transcript lost its field at %s", size.name)
+				}
+				tt.ClickAt(ui.Point{X: paneCentre(phoneTokens(ui.LightTheme()), size.w), Y: input.Y + input.H/2})
+				tt.Frame()
+				if active, _ := tt.TextInputActive(); !active {
+					t.Fatalf("a tap in the middle of the composer row missed the field at %s", size.name)
+				}
+				tt.Type("hi")
+				tt.Frame()
+				if draft := a.conversationNavigation(a.openSession).draftSignal().Peek(); draft != "hi" {
+					t.Fatalf("the field at %s did not take the text: %q", size.name, draft)
+				}
+			})
+		}
 	}
 }
 

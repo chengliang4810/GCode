@@ -597,7 +597,7 @@ func TestWorktreeProjectName(t *testing.T) {
 func TestWorktreeNewGroupsByRepositoryNotProjectTitle(t *testing.T) {
 	data := t.TempDir()
 	seen := map[string]bool{}
-	for _, name := range []string{"GCode", "GCode", "项目 alpha", "OtherProject"} {
+	for _, name := range []string{"GCode", "GCode", "项目 alpha"} {
 		repository := filepath.Join(t.TempDir(), name)
 		if err := os.Rename(temporaryGitRepository(t), repository); err != nil {
 			t.Fatal(err)

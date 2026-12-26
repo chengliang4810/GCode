@@ -19,6 +19,7 @@ func setSessionStatus(a *App, status contracts.SessionStatus) {
 // by default, queue when the user asks for it. An idle session sends directly
 // whatever the setting says.
 func TestActiveTurnSendFollowsTheSetting(t *testing.T) {
+	core := projectCore(t, t.TempDir(), completeChat)
 	for _, tc := range []struct {
 		name, behavior string
 		working        bool
@@ -29,7 +30,7 @@ func TestActiveTurnSendFollowsTheSetting(t *testing.T) {
 		{name: "idle sends directly", behavior: "steer", working: false, delivery: ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := testApp(t)
+			a := openTestWindow(t, core)
 			a.selectSession(a.state.Sessions[0].ID)
 			a.state.Settings.General.ActiveTurnSendBehavior = tc.behavior
 			if tc.working {

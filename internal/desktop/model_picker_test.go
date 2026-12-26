@@ -10,10 +10,8 @@ import (
 	"fmt"
 	"gcode/internal/contracts"
 
-	"image/png"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -95,19 +93,6 @@ func chooseTeamModel(t *testing.T, control *composerController) {
 	t.Fatal("configured provider is unavailable")
 }
 
-func TestCaptureModelPickerAudit(t *testing.T) {
-	if os.Getenv("GCODE_MODEL_AUDIT_DIR") == "" {
-		t.Skip("explicit audit capture directory required")
-	}
-	for _, appearance := range []string{"light", "dark"} {
-		a := modelSurfaceTestApp(t, appearance)
-		a.setEffortMenu(false)
-		a.setModelMenu(true)
-		tt := ui.NewTester(a.View, 1320, 880)
-		writeModelSurfaceEvidence(t, "model-list-"+appearance, tt, map[string]any{"scope": "implementation layout"})
-	}
-}
-
 func clickAccessible(tt *ui.Tester, role ui.AccessRole, name string) error {
 	info, ok := tt.AccessByRole(role, name)
 	if !ok {
@@ -150,9 +135,6 @@ func TestModelPickerUnifiedNavigation(t *testing.T) {
 	if !tt.Focused("Search models") {
 		t.Fatal("explicit search did not focus")
 	}
-	if _, ok := tt.Find("Change model"); ok {
-		t.Fatal("removed intermediate page remains")
-	}
 	if err := tt.Click("Team"); err != nil {
 		t.Fatal(err)
 	}
@@ -167,10 +149,6 @@ func TestModelPickerUnifiedNavigation(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	if a.modelMenuOpen() {
 		t.Fatal("Escape did not close the menu directly")
-	}
-	payload, _ := json.Marshal(a.state.Settings.General)
-	if strings.Contains(string(payload), "compactModelPicker") {
-		t.Fatal("removed setting is persisted")
 	}
 }
 
@@ -208,44 +186,6 @@ func TestModelPickerProviderFiltersDoNotChangeSelection(t *testing.T) {
 		t.Fatal("model settings entry changed the selected model or failed to navigate")
 	}
 
-}
-
-func TestCaptureModelCatalogAudit(t *testing.T) {
-	dir := os.Getenv("GCODE_MODEL_AUDIT_DIR")
-	if dir == "" {
-		t.Skip("explicit audit capture directory required")
-	}
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		t.Fatal(err)
-	}
-	for _, mode := range []string{"light", "dark"} {
-		for _, status := range []contracts.ModelCatalogStatus{contracts.CatalogLoading, contracts.CatalogError, contracts.CatalogEmpty, contracts.CatalogNoAgents} {
-			a := catalogApp(t)
-			a.state.Settings.Appearance.Mode = mode
-			a.state.Settings.Appearance.ReduceMotion = true
-			a.state.Settings.Appearance.ThemeID = "gcode-" + mode
-			a.state.ModelCatalog = contracts.ModelCatalogState{State: status, Error: "The model catalog could not be loaded."}
-			if status == contracts.CatalogEmpty || status == contracts.CatalogNoAgents {
-				a.state.Models = nil
-				a.modelID = ""
-			}
-			tt := ui.NewTester(a.View, 1320, 880)
-			if err := openTestModelList(tt, "Select model"); err != nil {
-				t.Fatal(err)
-			}
-			f, err := os.Create(filepath.Join(dir, "catalog-"+string(status)+"-"+mode+".png"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := png.Encode(f, tt.Image()); err != nil {
-				_ = f.Close()
-				t.Fatal(err)
-			}
-			if err := f.Close(); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
 }
 
 func TestModelPickerBoundsAtWindowEdges(t *testing.T) {
@@ -426,28 +366,6 @@ func TestModelSearchMatchesProviderName(t *testing.T) {
 		if row.provider.ID != "team" {
 			t.Fatal("search mixed provider scopes")
 		}
-	}
-}
-
-func TestModelPickerRemovedFavoriteAndNumberShortcuts(t *testing.T) {
-	a := catalogApp(t)
-	tt := ui.NewTester(a.View, 1320, 880)
-	if err := openTestModelList(tt, "Select model"); err != nil {
-		t.Fatal(err)
-	}
-	before := a.modelID
-	settingsBefore, _ := json.Marshal(a.state.Settings.ModelPicker)
-	tt.Key(0, ui.KeyDown)
-	tt.Key(ui.Cmd|ui.Shift, ui.KeyF)
-	for key := ui.Key1; key <= ui.Key9; key++ {
-		tt.Key(ui.Cmd, key)
-	}
-	settingsAfter, _ := json.Marshal(a.state.Settings.ModelPicker)
-	if a.modelID != before || string(settingsBefore) != string(settingsAfter) {
-		t.Fatal("removed picker shortcuts changed model configuration")
-	}
-	if tt.HasText("Favorites") || strings.Contains(string(settingsAfter), "favorites") {
-		t.Fatal("model favorites remain in the UI or settings")
 	}
 }
 

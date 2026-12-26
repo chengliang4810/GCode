@@ -108,12 +108,6 @@ func TestModelPickerSupplierNamesAndSeparateCards(t *testing.T) {
 					t.Fatalf("unwanted text %q", text)
 				}
 			}
-			if _, ok := tt.Find("Favorites"); ok {
-				t.Fatal("favorites remains")
-			}
-			if _, ok := tt.Find("Edit model GPT-5.2"); ok {
-				t.Fatal("per-model settings button remains")
-			}
 			writeModelSurfaceEvidence(t, "supplier-cards-"+appearance, tt, map[string]any{"scope": "implementation layout regression; no pixel parity claim"})
 			tt.Key(ui.Cmd, ui.KeyF)
 			tt.Type("5.3")

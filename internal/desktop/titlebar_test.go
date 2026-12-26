@@ -188,6 +188,7 @@ func TestTitlebarSessionInfoToggleUpdatesCardAndPressedState(t *testing.T) {
 }
 
 func TestTitlebarSlotsKeepVisibleControlsReachable(t *testing.T) {
+	core := projectCore(t, t.TempDir(), completeChat)
 	for _, width := range []int{900, 1320, 1600} {
 		for _, sidebar := range []bool{false, true} {
 			for _, files := range []bool{false, true} {
@@ -195,13 +196,14 @@ func TestTitlebarSlotsKeepVisibleControlsReachable(t *testing.T) {
 					for _, captions := range []float32{0, 108} {
 						name := fmt.Sprintf("%d-sidebar%t-files%t-takeover%t-caption%g", width, sidebar, files, takeover, captions)
 						t.Run(name, func(t *testing.T) {
-							a := testApp(t)
+							a := openTestWindow(t, core)
 							a.selectSession(a.state.Sessions[0].ID)
 							// The source adds '+' only after an existing chip.
 							a.workspace.OpenSurface("changes")
 							a.sidebar, a.right, a.files, a.rightExpanded = sidebar, true, files, takeover
 							a.panelOpened = [3]uint64{1, 2, 3}
 							tt := ui.NewTester(a.View, float32(width), 880)
+							defer tt.Close()
 							tt.SetTitleBar(ui.TitleBar{Right: captions})
 							geometry := titlebarGeometry(t, tt, float32(width)-captions-6)
 							tools := titlebarRect(t, tt, "Tools workspace")
@@ -400,15 +402,10 @@ func TestTitlebarCaptionControlsFollowWindowState(t *testing.T) {
 			t.Fatalf("maximized=%v glyph = %q, want %q", test.maximized, got, test.want)
 		}
 	}
-	// The cluster reserves exactly what it draws: three targets, two gaps and
-	// the separation from the adjacent Files toggle.
 	controls := design.Controls()
 	targets := controls.IconButtonSize*3 + titlebarControlGap*2
 	if titlebarCaptionWidth() != targets {
 		t.Fatalf("caption width = %g, want %g", titlebarCaptionWidth(), targets)
-	}
-	if titlebarCaptionWidth()+titlebarControlGap+titlebarEdgeInset <= targets {
-		t.Fatal("caption clearance must cover the cluster plus its edge insets")
 	}
 }
 

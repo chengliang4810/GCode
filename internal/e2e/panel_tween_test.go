@@ -58,19 +58,7 @@ func TestDesktopLocalPanelToggleHeight(t *testing.T) {
 			}
 			app := startApp(t, binary, artifacts, "panels", data, "--local",
 				"--appearance", appearance, "--width", "1600", "--height", "1000")
-			app.act("back-to-conversations", "press", "")
-			app.act("sidebar-session:"+snapshot.Sessions[0].ID, "press", "")
-			app.waitKey("conversation-title")
-			app.act("titlebar-right-pane", "press", "")
-			app.waitChecked("titlebar-right-pane", true)
-			if err := app.client.call("idle", map[string]any{"timeout": 1500}, nil); err != nil {
-				t.Fatal(err)
-			}
-			app.act("titlebar-files", "press", "")
-			app.waitChecked("titlebar-files", true)
-			if err := app.client.call("idle", map[string]any{"timeout": 1500}, nil); err != nil {
-				t.Fatal(err)
-			}
+			app.openSessionPanels(snapshot.Sessions[0].ID)
 			app.capture("initial")
 			for _, panel := range []struct {
 				name, closeKey, openKey, label string
@@ -205,6 +193,21 @@ func TestDesktopLocalPanelToggleHeight(t *testing.T) {
 type panelMotionSample struct {
 	AtMS, X, Y, Width, Height, VisibleWidth, FooterY, FooterHeight float64
 	Present                                                        bool
+}
+
+func (app *nativeApp) openSessionPanels(id string) {
+	app.t.Helper()
+	app.act("back-to-conversations", "press", "")
+	app.act("sidebar-session:"+id, "press", "")
+	app.waitKey("transcript-scope:" + id)
+	app.waitKey("conversation-title")
+	for _, key := range []string{"titlebar-right-pane", "titlebar-files"} {
+		app.act(key, "press", "")
+		app.waitChecked(key, true)
+		if err := app.client.call("idle", map[string]any{"timeout": 1500}, nil); err != nil {
+			app.t.Fatal(err)
+		}
+	}
 }
 
 func panelMotionNode(tree accessTree, label string) (accessNode, bool) {

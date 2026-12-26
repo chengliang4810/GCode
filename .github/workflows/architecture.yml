@@ -23,6 +23,8 @@ jobs:
       - run: go test -count=1 ./scripts/architecture
 
   desktop-component-boundaries:
+    # Main pushes and PRs already run this check on both platforms in release.yml.
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.base_ref != 'main')
     runs-on: macos-latest
     timeout-minutes: 15
     steps:

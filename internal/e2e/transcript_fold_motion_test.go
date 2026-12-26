@@ -362,6 +362,7 @@ func (app *nativeApp) sampleFoldMotion(actionKey, referenceKey string, expanded,
 	var samples []foldMotionSample
 	reversed := 0
 	for time.Since(start) < 340*time.Millisecond {
+		next := time.Now().Add(20 * time.Millisecond)
 		if reversed < len(reverse) && time.Since(start) >= reverse[reversed] {
 			if err := app.client.call("act", map[string]any{"key": actionKey, "action": "press"}, nil); err != nil {
 				app.t.Fatal(err)
@@ -388,7 +389,7 @@ func (app *nativeApp) sampleFoldMotion(actionKey, referenceKey string, expanded,
 			AtMS: float64(time.Since(start).Microseconds()) / 1000, TailY: current.Bounds.Y,
 			TriggerY: trigger.Bounds.Y, TriggerExpanded: slices.Contains(action.States, "expanded"),
 		})
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(time.Until(next))
 	}
 	// Preserve samples even when a dynamic assertion fails.
 	name := strings.ReplaceAll(actionKey, ":", "-")

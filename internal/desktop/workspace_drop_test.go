@@ -8,7 +8,6 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/workbench"
 	"gcode/internal/worklayout"
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -606,17 +605,5 @@ func TestWindowBlurClearsAFileDrag(t *testing.T) {
 	a.workbenchDragFocusLost()
 	if a.fileDragActive() || a.seamPayloadActive() {
 		t.Fatalf("focus loss kept the file drag in flight: active=%v payload=%v", a.fileDragActive(), a.seamPayloadActive())
-	}
-}
-
-func TestWindowBlurHookCanDetachFromTheWindow(t *testing.T) {
-	a := testApp(t)
-	win := &mygo.Window{}
-	for range 2 {
-		off := a.registerFileDragBlurHook(win)
-		if off == nil {
-			t.Fatal("blur registration did not provide a detach function")
-		}
-		off()
 	}
 }

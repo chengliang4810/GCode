@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -13,7 +14,7 @@ import (
 )
 
 func TestModelRequestInspectionIsAdminOnly(t *testing.T) {
-	core := openTestHost(t)
+	core, store := openStoredHost(t, t.TempDir())
 	setupCommandProvider(t, core, false)
 	admin := openTestClient(t, core)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
@@ -75,8 +76,17 @@ func TestModelRequestInspectionIsAdminOnly(t *testing.T) {
 			t.Fatal("missing redaction")
 		}
 	}
-	for range diagnostics.RequestsPerPage {
-		send()
+	// Push the original request onto page two without running another 20 turns.
+	for i := range diagnostics.RequestsPerPage {
+		metadata, err := json.Marshal(diagnostics.ModelRequest{CreatedAt: time.Now(), Attempt: i + 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.SaveModelCapture(diagnostics.Capture{
+			RequestID: "page", Attempt: i + 1, Request: []byte("{}"), Metadata: metadata,
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	list, err = admin.ListModelRequests(ctx, diagnostics.RequestQuery{})
 	if err != nil || len(list.Records) != diagnostics.RequestsPerPage || list.Pages != 2 || list.Until <= 0 {

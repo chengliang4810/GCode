@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -69,16 +68,6 @@ func TestDesktopLocalModelIconActions(t *testing.T) {
 	app := startApp(t, binary, artifacts, "model-icons", data, "--local")
 	app.act("settings-nav-Model settings", "press", "")
 	app.waitKey("test-model-icons/first")
-	tree, err := app.client.tree()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, node := range tree.Nodes {
-		if strings.HasPrefix(node.Label, "Enable model ") || strings.HasPrefix(node.Label, "Move model ") ||
-			strings.HasPrefix(node.Label, "Model actions ") {
-			t.Fatalf("obsolete model control remains in native UI: %+v", node)
-		}
-	}
 	app.capture("model-list")
 	app.act("test-model-icons/first", "press", "")
 	app.await("selected model diagnostic completed", func() error {

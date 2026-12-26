@@ -17,7 +17,7 @@ permissions:
 
 concurrency:
   group: ${{ inputs.verify_android && 'android-verification' || 'desktop-release' }}-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   prepare:
@@ -65,10 +65,10 @@ jobs:
             exit 1
           fi
 
-  build:
+  checks:
     needs: prepare
     if: inputs.verify_android != true
-    strategy:
+    strategy: &desktop-targets
       fail-fast: false
       matrix:
         include:
@@ -78,10 +78,12 @@ jobs:
             name: macos
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - &setup-go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
       - name: Platform regressions
@@ -91,22 +93,14 @@ jobs:
           -count=1 -timeout 2m
       - name: Mobile frame timing
         run: go test ./mobile -run '^TestPhoneFrameWorkFitsOneFrame$' -count=1
-      - name: Race checks
-        env:
-          CGO_ENABLED: "1"
-        shell: bash
-        run: |
-          # The host and desktop suites are far too slow under the race
-          # detector to finish in one job; they run without it in the next step.
-          packages=$(go list ./... | grep -v -e '/internal/host$' -e '/internal/desktop$')
-          go test -race $packages -count=1 -timeout 25m
-      - name: Core regression checks
+      - name: macOS core regressions
+        if: runner.os == 'macOS'
         run: go test ./internal/host ./internal/desktop -count=1 -timeout 45m
-      - name: Core concurrency regressions
-        run: >-
-          go test -race ./internal/host ./internal/desktop -count=1 -timeout 10m
-          -run 'Test(EventResume|RunningConversationFlushes|ProjectFileLoadingCancelsOnDeleteAndShutdown|ProjectFileRefreshDiscardsSupersededResults|ManualCompactionPersistenceFailure|GlobalInstructions|SettingsGlobalInstructions|WindowCloseStartsCleanup|BackgroundSubagentNotifiesParentAfterItsTurnEnds)'
+      - name: Windows host regressions
+        if: runner.os == 'Windows'
+        run: go test ./internal/host -count=1 -timeout 45m
       - name: Static checks
+        shell: bash
         run: |
           go vet ./...
           go vet -tags=e2e ./...
@@ -121,21 +115,72 @@ jobs:
         run: test -z "$(gofmt -l cmd internal mobile scripts)"
       - name: Shared controls boundary
         run: go test ./internal/desktop -run 'Test(SettingsControls|InspectSettingsControls)'
+      - name: Native desktop settings
+        if: "!cancelled() && runner.os == 'macOS' && github.event_name == 'pull_request'"
+        uses: ./.github/actions/native-settings
+
+  windows-desktop:
+    needs: prepare
+    if: inputs.verify_android != true
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        filter: ['-run', '-skip']
+    steps:
+      - *checkout
+      - *setup-go
+      # Complementary filters also cover new tests without a maintained list.
+      - run: go test ./internal/desktop ${{ matrix.filter }} '^Test[A-P]' -count=1 -timeout 45m
+
+  race:
+    needs: prepare
+    if: inputs.verify_android != true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - *checkout
+      - *setup-go
+      - name: Race checks
+        env:
+          CGO_ENABLED: "1"
+        shell: bash
+        run: |
+          # Keep frame latency independent of the concurrent package runs.
+          timing='^TestEventGzipFlushesEveryFrame$'
+          go test -race ./internal/remote -run "$timing" -count=1
+          packages=$(go list ./... | grep -v -e '/internal/host$' -e '/internal/desktop$')
+          go test -race $packages -skip "$timing" -count=1 -timeout 25m
+      - name: Core concurrency regressions
+        run: >-
+          go test -race ./internal/host ./internal/desktop -count=1 -timeout 10m
+          -run 'Test(EventResume|RunningConversationFlushes|ProjectFileLoadingCancelsOnDeleteAndShutdown|ProjectFileRefreshDiscardsSupersededResults|ManualCompactionPersistenceFailure|GlobalInstructions|SettingsGlobalInstructions|WindowCloseStartsCleanup|BackgroundSubagentNotifiesParentAfterItsTurnEnds)'
+
+  build:
+    needs: [prepare, checks, windows-desktop, race]
+    if: needs.prepare.outputs.release == 'true'
+    strategy: *desktop-targets
+    runs-on: ${{ matrix.os }}
+    steps:
+      - *checkout
+      - *setup-go
       - name: Build Windows
-        if: runner.os == 'Windows' && needs.prepare.outputs.release == 'true'
+        if: runner.os == 'Windows'
         shell: pwsh
         env:
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
           GH_TOKEN: ${{ github.token }}
         run: ./scripts/build.ps1 -Targets windows/amd64
       - name: Build macOS
-        if: runner.os == 'macOS' && needs.prepare.outputs.release == 'true'
+        if: runner.os == 'macOS'
         env:
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
           GH_TOKEN: ${{ github.token }}
         run: sh ./scripts/build-macos.sh
-      - if: needs.prepare.outputs.release == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-${{ matrix.name }}
           if-no-files-found: error

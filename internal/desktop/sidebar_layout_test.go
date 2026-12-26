@@ -2,9 +2,6 @@ package desktop
 
 import (
 	"fmt"
-	"image/png"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -265,49 +262,5 @@ func TestSidebarProjectHeaderScrollsWithConversations(t *testing.T) {
 				t.Fatalf("project header overlaps the first conversation: header=%+v conversation=%+v", header, after)
 			}
 		})
-	}
-}
-
-func TestSidebarLayoutRenderEvidence(t *testing.T) {
-	for _, dark := range []bool{false, true} {
-		for _, width := range []float32{264, 350} {
-			for _, size := range []float64{14, 20} {
-				t.Run(fmt.Sprintf("dark-%v-width-%g-font-%g", dark, width, size), func(t *testing.T) {
-					app := sidebarLayoutApp(t)
-					app.sidebarWidth = width
-					app.state.Settings.Appearance.FontSize = size
-					app.state.Settings.Appearance.Mode = "light"
-					if dark {
-						app.state.Settings.Appearance.Mode = "dark"
-					}
-					app.state.Settings.Appearance.ThemeID = ""
-					tt := ui.NewTester(app.View, 1440, 960)
-					tt.SetLocale(app.state.Settings.General.Language)
-					if _, ok := tt.Find("新建对话"); !ok {
-						t.Fatal("new conversation navigation is missing")
-					}
-					if _, ok := tt.Find("搜索对话"); !ok {
-						t.Fatal("conversation search action is missing")
-					}
-					dir := os.Getenv("GCODE_SIDEBAR_EVIDENCE")
-					if dir == "" {
-						return
-					}
-					if err := os.MkdirAll(dir, 0755); err != nil {
-						t.Fatal(err)
-					}
-					path := filepath.Join(dir, fmt.Sprintf("dark-%v-width-%g-font-%g.png", dark, width, size))
-					file, err := os.Create(path)
-					if err != nil {
-						t.Fatal(err)
-					}
-					err = png.Encode(file, tt.Image())
-					closeErr := file.Close()
-					if err != nil || closeErr != nil {
-						t.Fatalf("sidebar capture: %v %v", err, closeErr)
-					}
-				})
-			}
-		}
 	}
 }

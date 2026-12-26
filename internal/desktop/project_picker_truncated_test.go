@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -12,6 +13,7 @@ func TestProjectPickerTruncatedStatus(t *testing.T) {
 		for _, width := range []int{560, 1320} {
 			t.Run(fmt.Sprintf("%s/%d", theme, width), func(t *testing.T) {
 				a := pickerApp(t)
+				a.state.Devices[0].Name = strings.Repeat("engineering-", 6) + "local"
 				a.state.Settings.Appearance.Mode = theme
 				a.refreshBackground()
 				a.openNewProject()

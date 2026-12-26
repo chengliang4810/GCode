@@ -20,26 +20,38 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func footerGitTestApp(t *testing.T) *App {
+func runDesktopGit(t *testing.T, root string, args ...string) {
+	t.Helper()
+	command := exec.CommandContext(t.Context(), "git", append([]string{"-C", root, "-c", "user.name=Local", "-c", "user.email=local@example.invalid", "-c", "commit.gpgSign=false", "-c", "core.hooksPath=" + filepath.Join(root, "hooks")}, args...)...)
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v %s", args, err, output)
+	}
+}
+
+func initDesktopRepo(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	git := func(args ...string) {
-		t.Helper()
-		command := exec.CommandContext(t.Context(), "git", append([]string{"-C", root, "-c", "user.name=Local", "-c", "user.email=local@example.invalid", "-c", "commit.gpgSign=false", "-c", "core.hooksPath=" + filepath.Join(root, "hooks")}, args...)...)
-		if output, err := command.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v %s", args, err, output)
-		}
-	}
-	git("init", "-b", "main")
-	git("commit", "--allow-empty", "-m", "Start")
-	git("switch", "-c", "feature/search")
+	runDesktopGit(t, root, "init", "-b", "main")
+	runDesktopGit(t, root, "commit", "--allow-empty", "-m", "Start")
+	return root
+}
+
+func footerGitTestApp(t *testing.T) *App {
+	t.Helper()
+	root := initDesktopRepo(t)
+	runDesktopGit(t, root, "switch", "-c", "feature/search")
 	if err := os.WriteFile(filepath.Join(root, "search.txt"), []byte("search"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	git("add", "search.txt")
-	git("commit", "-m", "Search")
-	git("switch", "main")
-	git("worktree", "add", "-b", "feature/parallel", filepath.Join(t.TempDir(), "parallel"))
+	runDesktopGit(t, root, "add", "search.txt")
+	runDesktopGit(t, root, "commit", "-m", "Search")
+	runDesktopGit(t, root, "switch", "main")
+	runDesktopGit(t, root, "worktree", "add", "-b", "feature/parallel", filepath.Join(t.TempDir(), "parallel"))
+	return gitProjectApp(t, root)
+}
+
+func gitProjectApp(t *testing.T, root string) *App {
+	t.Helper()
 	a := projectApp(t, root, completeChat)
 	if !a.state.Projects[0].GitDetected {
 		a.apply(awaitDesktopSnapshot(t, a.service, "", func(s contracts.Snapshot) bool { return s.Projects[0].GitDetected }))
@@ -196,7 +208,7 @@ func TestComposerFooterNewWorktreeCheckboxAndSend(t *testing.T) {
 }
 
 func TestComposerFooterCurrentRefPreservesProjectDirectory(t *testing.T) {
-	a := footerGitTestApp(t)
+	a := gitProjectApp(t, initDesktopRepo(t))
 	a.state.Projects[0].Path += "/selected-subdirectory"
 	_, _, git := a.syncComposerFooterGit()
 	if !git {
@@ -224,12 +236,13 @@ func TestComposerFooterCurrentRefPreservesProjectDirectory(t *testing.T) {
 }
 
 func TestComposerFooterCheckboxLayoutAndSelection(t *testing.T) {
+	a := footerGitTestApp(t)
 	for _, appearance := range []string{"light", "dark"} {
 		for _, width := range []int{900, 1320} {
 			t.Run(fmt.Sprintf("%s/%d", appearance, width), func(t *testing.T) {
-				a := footerGitTestApp(t)
 				a.state.Settings.Appearance.Mode = appearance
 				tt := ui.NewTester(a.View, float32(width), 880)
+				defer tt.Close()
 				ref, refOK := tt.Find("Select ref")
 				checkbox, checkOK := tt.Find("New worktree")
 				if !refOK || !checkOK || ref.X+ref.W > checkbox.X || checkbox.X+checkbox.W > float32(width) {
@@ -238,9 +251,6 @@ func TestComposerFooterCheckboxLayoutAndSelection(t *testing.T) {
 				if ref.H != checkbox.H || ref.Y != checkbox.Y {
 					t.Fatalf("branch and checkbox must share a height and baseline: ref=%+v checkbox=%+v", ref, checkbox)
 				}
-				if _, ok := tt.Find("Select checkout"); ok {
-					t.Fatal("removed checkout picker is still visible")
-				}
 				if plan := a.composerFooterCheckoutPlan(); plan.Kind != contracts.CheckoutCurrent {
 					t.Fatalf("unchecked default must use the current checkout: %+v", plan)
 				}
@@ -248,24 +258,28 @@ func TestComposerFooterCheckboxLayoutAndSelection(t *testing.T) {
 				if checked, ok := tt.Find("New worktree"); !ok || checked != checkbox {
 					t.Fatalf("checking the worktree changed footer geometry: before=%+v after=%+v", checkbox, checked)
 				}
-				footerGitClick(t, a, tt, "Select ref")
-				footerGitClick(t, a, tt, "Ref feature/search")
-				if a.state.Projects[0].Branch != "main" {
-					t.Fatal("changing the checked worktree's base switched the project")
-				}
 				footerGitClick(t, a, tt, "New worktree")
-				if plan := a.composerFooterCheckoutPlan(); plan.Kind != contracts.CheckoutCurrent || plan.Branch != "feature/search" || a.state.Projects[0].Branch != plan.Branch {
-					t.Fatalf("unchecking must retain and switch to the selected branch: %+v", plan)
-				}
-				footerGitClick(t, a, tt, "Select ref")
-				footerGitClick(t, a, tt, "Ref feature/parallel")
-				footerGitClick(t, a, tt, "New worktree")
-				footerGitClick(t, a, tt, "New worktree")
-				if plan := a.composerFooterCheckoutPlan(); plan.Kind != contracts.CheckoutReuse || plan.Branch != "feature/parallel" {
-					t.Fatalf("unchecking an occupied branch must reuse its existing worktree: %+v", plan)
-				}
 			})
 		}
+	}
+	tt := ui.NewTester(a.View, 900, 880)
+	defer tt.Close()
+	footerGitClick(t, a, tt, "New worktree")
+	footerGitClick(t, a, tt, "Select ref")
+	footerGitClick(t, a, tt, "Ref feature/search")
+	if a.state.Projects[0].Branch != "main" {
+		t.Fatal("changing the checked worktree's base switched the project")
+	}
+	footerGitClick(t, a, tt, "New worktree")
+	if plan := a.composerFooterCheckoutPlan(); plan.Kind != contracts.CheckoutCurrent || plan.Branch != "feature/search" || a.state.Projects[0].Branch != plan.Branch {
+		t.Fatalf("unchecking must retain and switch to the selected branch: %+v", plan)
+	}
+	footerGitClick(t, a, tt, "Select ref")
+	footerGitClick(t, a, tt, "Ref feature/parallel")
+	footerGitClick(t, a, tt, "New worktree")
+	footerGitClick(t, a, tt, "New worktree")
+	if plan := a.composerFooterCheckoutPlan(); plan.Kind != contracts.CheckoutReuse || plan.Branch != "feature/parallel" {
+		t.Fatalf("unchecking an occupied branch must reuse its existing worktree: %+v", plan)
 	}
 }
 
@@ -377,7 +391,7 @@ func TestComposerFooterUncheckSwitchFailureKeepsActualBranch(t *testing.T) {
 }
 
 func TestComposerFooterRejectedLoadDoesNotRetryEveryFrame(t *testing.T) {
-	a := footerGitTestApp(t)
+	a := gitProjectApp(t, initDesktopRepo(t))
 	scope := a.footerGit.Scope
 	delete(a.state.RepoRefs, scope.Key())
 	a.footerGit.Requested = false
@@ -395,7 +409,7 @@ func TestComposerFooterRejectedLoadDoesNotRetryEveryFrame(t *testing.T) {
 }
 
 func TestComposerFooterRefreshesSavedRefsOnEntryAndEveryOpen(t *testing.T) {
-	a := footerGitTestApp(t)
+	a := gitProjectApp(t, initDesktopRepo(t))
 	a.footerGit.Requested = false
 	scope := a.footerGit.Scope.Key()
 	before := a.state.RepoRefs[scope].Generation
@@ -435,9 +449,10 @@ func TestComposerFooterRefreshesSavedRefsOnEntryAndEveryOpen(t *testing.T) {
 }
 
 func TestComposerFooterRefreshDoesNotDuplicateInFlightOperation(t *testing.T) {
+	root := initDesktopRepo(t)
 	for _, switching := range []bool{false, true} {
 		t.Run(fmt.Sprint(switching), func(t *testing.T) {
-			a := footerGitTestApp(t)
+			a := gitProjectApp(t, root)
 			holdDesktopJobs(t, a)
 			scope := a.footerGit.Scope
 			resource := a.state.RepoRefs[scope.Key()]
@@ -457,7 +472,7 @@ func TestComposerFooterRefreshDoesNotDuplicateInFlightOperation(t *testing.T) {
 }
 
 func TestComposerFooterRefreshWaitsForQueuedRequestSnapshot(t *testing.T) {
-	a := footerGitTestApp(t)
+	a := gitProjectApp(t, initDesktopRepo(t))
 	a.jobs = make(chan appJob, 128)
 	defer func() { a.jobs = nil }()
 	a.footerGit.Requested = false
@@ -489,7 +504,7 @@ func TestComposerFooterRefreshWaitsForQueuedRequestSnapshot(t *testing.T) {
 }
 
 func TestComposerFooterDefaultPlansDoNotPinCachedBranch(t *testing.T) {
-	a := footerGitTestApp(t)
+	a := gitProjectApp(t, initDesktopRepo(t))
 	scope := a.footerGit.Scope
 	a.state.RepoRefs[scope.Key()] = contracts.RepoRefs{Scope: scope, State: contracts.LoadReady,
 		Rows: []contracts.RepoRef{{Name: "obsolete-cached-branch", Current: true}}}
@@ -657,7 +672,7 @@ func TestComposerFooterCachedSelectionWaitsForRefreshBeforeSwitching(t *testing.
 }
 
 func TestComposerFooterFailedCheckoutRestoresDraftAndRefreshes(t *testing.T) {
-	a := footerGitTestApp(t)
+	a := gitProjectApp(t, initDesktopRepo(t))
 	holdDesktopJobs(t, a)
 	a.pendingNew = true
 	a.pendingSends = map[string]primaryPendingSend{"": {RequestID: "stale-selection", DraftEpoch: a.draftEpoch}}
@@ -720,7 +735,7 @@ func TestComposerFooterScopeAndGenerationRejectLateSwitch(t *testing.T) {
 }
 
 func TestComposerFooterHidesRefPickerWithoutGit(t *testing.T) {
-	a := footerGitTestApp(t)
+	a := gitProjectApp(t, initDesktopRepo(t))
 	tt := footerGitTester(a)
 	snapshot := a.state
 	snapshot.Revision++
@@ -734,7 +749,7 @@ func TestComposerFooterHidesRefPickerWithoutGit(t *testing.T) {
 }
 
 func TestComposerFooterRefSearchFiltersBeforeSourceCap(t *testing.T) {
-	a := footerGitTestApp(t)
+	a := gitProjectApp(t, initDesktopRepo(t))
 	resource := a.state.RepoRefs[a.footerGit.Scope.Key()]
 	resource.Rows = nil
 	for i := range 305 {
@@ -774,7 +789,7 @@ func TestComposerFooterRefSearchFiltersBeforeSourceCap(t *testing.T) {
 }
 
 func TestComposerFooterRefRankingAndReopenKeepsSelectedKeyboardRow(t *testing.T) {
-	a := footerGitTestApp(t)
+	a := gitProjectApp(t, initDesktopRepo(t))
 	resource := a.state.RepoRefs[a.footerGit.Scope.Key()]
 	resource.Rows = []contracts.RepoRef{{Name: "feature/topic"}, {Name: "topic-one"}, {Name: "TOPIC-two"}, {Name: "main", Current: true}}
 	a.state.RepoRefs[a.footerGit.Scope.Key()] = resource

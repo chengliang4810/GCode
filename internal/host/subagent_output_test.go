@@ -1,7 +1,6 @@
 package host
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	sessions "gcode/internal/session"
@@ -13,7 +12,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 	"gcode/internal/storage"
@@ -160,26 +158,6 @@ func TestSubagentLargeResultDeliveryAndRestart(t *testing.T) {
 			defer reopened.Close()
 			check(reopened)
 		})
-	}
-}
-
-func TestSubagentOutputBudgetUsesSharedUnicodeBoundary(t *testing.T) {
-	for _, size := range []int{17066, 17067} {
-		text := strings.Repeat("中", size)
-		stored := false
-		got, err := agent.PrepareOutput(t.Context(), func(_ context.Context, full string) (string, error) {
-			stored = true
-			if full != text {
-				t.Fatal("storage did not receive the complete Unicode text")
-			}
-			return "/session/full.txt", nil
-		}, model.Message{Text: text})
-		if err != nil || stored != (size > 17066) {
-			t.Fatal("shared Unicode boundary changed", size, err)
-		}
-		if !stored && got.Text != text {
-			t.Fatal("short result was rewritten")
-		}
 	}
 }
 

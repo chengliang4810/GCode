@@ -15,7 +15,6 @@ import (
 	gcodehost "gcode/internal/host"
 	"gcode/internal/testenv"
 
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -42,12 +41,19 @@ func workspaceWithTerminal(t *testing.T) (*State, *gcodehost.Host, contracts.Sna
 func TestTerminalDisplaysStorageFailure(t *testing.T) {
 	s, _, _ := testWorkspace(t)
 	message := "The latest terminal output could not be saved."
-	s.terminals["history"] = &terminalView{meta: contracts.Terminal{ID: "history", StorageError: message}}
-	tt := ui.NewTester(func() {
-		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.terminalView("history") })
-	}, 640, 400)
+	v := &terminalView{meta: contracts.Terminal{ID: "history", StorageError: message}, loading: ui.NewSignal(true)}
+	s.terminals["history"] = v
+	s.choose("terminal", "history", "Terminal")
+	tt := ui.NewTester(s.Body, 640, 400)
+	defer tt.Close()
 	if !tt.HasText(message) {
 		t.Fatal("terminal storage failure was hidden")
+	}
+	v.err = "Terminal stream closed."
+	v.loading.Set(false)
+	tt.Frame()
+	if !tt.HasText(v.err) || !tt.HasText(message) {
+		t.Fatal("the active terminal did not replace the spinner after loading")
 	}
 }
 

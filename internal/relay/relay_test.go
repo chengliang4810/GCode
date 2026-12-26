@@ -696,13 +696,3 @@ func TestPeerWatchClosesASilentPeer(t *testing.T) {
 		t.Fatal("a peer that just answered its ping was counted as dead")
 	}
 }
-
-// 慢客户端仍要有腾出队列空间的机会，但也不能无限期地占着转发路径。
-func TestForwardToClientGivesASlowLinkMoreThanAHeartbeat(t *testing.T) {
-	if time.Second <= 100*time.Millisecond {
-		t.Fatal("the relay's wait for a slow client did not grow")
-	}
-	if time.Second >= writeTimeout {
-		t.Fatal("the relay's wait for a slow client grew past a write timeout")
-	}
-}

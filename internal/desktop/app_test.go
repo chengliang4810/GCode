@@ -98,7 +98,7 @@ func testApp(t testing.TB) *App {
 	return projectApp(t, t.TempDir(), completeChat)
 }
 
-func projectApp(t testing.TB, path string, respond http.HandlerFunc) *App {
+func projectCore(t testing.TB, path string, respond http.HandlerFunc) *host.Host {
 	t.Helper()
 	server := httptest.NewServer(respond)
 	t.Cleanup(server.Close)
@@ -115,12 +115,27 @@ func projectApp(t testing.TB, path string, respond http.HandlerFunc) *App {
 	for _, title := range []string{"Second conversation", "First conversation"} {
 		desktopExecute(t, core, contracts.CreateSession{ProjectID: snapshot.Projects[0].ID, Name: title})
 	}
-	app, err := New(core)
+	return core
+}
+
+func projectApp(t testing.TB, path string, respond http.HandlerFunc) *App {
+	t.Helper()
+	app, err := New(projectCore(t, path, respond))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(app.Close)
 	app.ensureComposerFooterRefs(false)
+	return app
+}
+
+func openTestWindow(t *testing.T, core *host.Host) *App {
+	t.Helper()
+	app, err := NewWithOptions(core, Options{KeepServiceOpen: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(app.Close)
 	return app
 }
 
@@ -194,8 +209,8 @@ func historyApp(t *testing.T) *App {
 	a := testApp(t)
 	first, second := a.state.Sessions[0].ID, a.state.Sessions[1].ID
 	for _, id := range []string{second, first} {
-		for n := range 5 {
-			sendDesktopMessage(t, a, id, fmt.Sprintf("Message %d %s", n, strings.Repeat("A line in the conversation.\n", 6)))
+		for n := range 2 {
+			sendDesktopMessage(t, a, id, fmt.Sprintf("Message %d %s", n, strings.Repeat("A line in the conversation.\n", 22)))
 		}
 	}
 	a.apply(desktopSnapshot(t, a.service, first, second))

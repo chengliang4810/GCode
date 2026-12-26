@@ -192,9 +192,6 @@ func assertFooterActions(t *testing.T, app *nativeApp) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tree.findKey("sidebar-pull-requests"); err == nil {
-		t.Fatal("removed Git menu remains")
-	}
 	var previous accessNode
 	for i, key := range []string{"sidebar-updates", "sidebar-devices", "sidebar-usage", "sidebar-settings"} {
 		node, err := tree.findKey(key)

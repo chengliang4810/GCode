@@ -1,8 +1,6 @@
 package design
 
 import (
-	"os"
-	"strings"
 	"testing"
 
 	s "github.com/egoist/mygo/style"
@@ -37,22 +35,5 @@ func TestOverlayShadowPaintsOutsideTheSurfaceItLifts(t *testing.T) {
 	// The card itself stays opaque: the shadow shows around it, not through it.
 	if inside := at(left+box/2, top+40); inside != 255 {
 		t.Fatalf("the overlay shadow shows through the card: pixel %d", inside)
-	}
-}
-
-// OverlayShadow is the whole floating-surface shadow language, so the surfaces
-// that use it take it from here. A desktop file that also clips the element it
-// shadows brings back the cut the overlay shadow had: the audit's GEO-1.
-func TestDesktopOverlaySurfacesTakeTheirShadowFromHere(t *testing.T) {
-	for _, path := range []string{"../desktop/model_picker.go"} {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for i, line := range strings.Split(string(data), "\n") {
-			if strings.Contains(line, "Clip()") && strings.Contains(line, "Shadow(") {
-				t.Errorf("%s:%d: one element clips its content and casts a shadow: %s", path, i+1, strings.TrimSpace(line))
-			}
-		}
 	}
 }

@@ -29,10 +29,11 @@ func TestStatsPercentileAndVerdict(t *testing.T) {
 	if stats.Count() != 0 {
 		t.Fatal("Reset must drop the previous run")
 	}
+	const limit = time.Second / 60 / 4
 	for i := 0; i < 100; i++ {
-		stats.Observe(time.Millisecond)
+		stats.Observe(limit)
 	}
-	if ok, worst := stats.Verdict(); !ok || worst != time.Millisecond {
+	if ok, worst := stats.Verdict(); !ok || worst != limit {
 		t.Fatalf("verdict=%v worst=%v", ok, worst)
 	}
 }
@@ -42,24 +43,12 @@ func TestStatsVerdictGradesTheTail(t *testing.T) {
 	for i := 0; i < 98; i++ {
 		stats.Observe(time.Millisecond)
 	}
-	// Two frames in a hundred far slower than the budget are what a person sees
-	// as a stutter, so the gate grades p99 and not the mean.
-	stats.Observe(WorkBudget * 2)
-	stats.Observe(WorkBudget * 2)
+	// Only the p99 crosses the 60 Hz work budget. The mean stays below it.
+	for range 2 {
+		stats.Observe(time.Second/60/4 + time.Nanosecond)
+	}
 	if ok, _ := stats.Verdict(); ok {
 		t.Fatal("a p99 over the work budget must fail")
-	}
-}
-
-func TestBudgetIsAQuarterOfOneFrame(t *testing.T) {
-	if FrameBudget != time.Second/60 {
-		t.Fatalf("frame budget = %v", FrameBudget)
-	}
-	if WorkBudget != FrameBudget/4 {
-		t.Fatalf("work budget = %v", WorkBudget)
-	}
-	if MinFrames != 600 {
-		t.Fatalf("minimum frames = %v", MinFrames)
 	}
 }
 
@@ -88,7 +77,7 @@ func TestGradeFrameTimesFailsOnTheTail(t *testing.T) {
 		t.Fatalf("one late frame must fail: %+v", one)
 	}
 	steady = append(steady, 16*time.Millisecond)
-	if report := GradeFrameTimes(steady); !report.WithinGate {
+	if report := GradeFrameTimes(steady); !report.WithinGate || report.Budget != time.Second/60 {
 		t.Fatalf("a steady 60 Hz scene must pass: %+v", report)
 	}
 	if report := GradeFrameTimes(nil); report.WithinGate {

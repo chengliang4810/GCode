@@ -16,16 +16,16 @@ func TestTabStripChipWashKeepsSourceFloatAndBackdrop(t *testing.T) {
 			for _, scale := range []float32{1, 2} {
 				for _, base := range []style.Color{style.RGB(13, 13, 13), style.RGB(70, 80, 90), style.Transparent} {
 					t.Run(fmt.Sprintf("dark%t-glass%t-scale%g-base%v", dark, glass, scale, base), func(t *testing.T) {
-						s, _, snapshot := testWorkspace(t)
-						snapshot.Settings.Appearance.Mode, snapshot.Settings.Appearance.ThemeID = "light", "gcode-light"
+						s := New(nil, nil)
+						defer s.Close()
+						s.snapshot.Settings.Appearance.Mode, s.snapshot.Settings.Appearance.ThemeID = "light", "gcode-light"
 						if dark {
-							snapshot.Settings.Appearance.Mode, snapshot.Settings.Appearance.ThemeID = "dark", "gcode-dark"
+							s.snapshot.Settings.Appearance.Mode, s.snapshot.Settings.Appearance.ThemeID = "dark", "gcode-dark"
 						}
-						snapshot.Settings.Appearance.Surface = "opaque"
+						s.snapshot.Settings.Appearance.Surface = "opaque"
 						if glass {
-							snapshot.Settings.Appearance.Surface = "frosted"
+							s.snapshot.Settings.Appearance.Surface = "frosted"
 						}
-						s.Update(snapshot)
 						s.choose("history", "first", "Selected")
 						s.choose("history", "second", "Hovered")
 						s.selectTab(0)
@@ -35,6 +35,7 @@ func TestTabStripChipWashKeepsSourceFloatAndBackdrop(t *testing.T) {
 							c.Root().Style(style.Background(base))
 							ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(nil) })
 						}, 360, 80)
+						defer tt.Close()
 						tt.SetScale(scale)
 						tt.SetVibrancy(glass)
 						backdrop := tt.Image().RGBAAt(int(350*scale), int(60*scale))
@@ -69,12 +70,12 @@ func TestTabStripGenericGlyphOpacityAndForeground(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, scale := range []float32{1, 2} {
 			t.Run(fmt.Sprintf("dark%t-scale%g", dark, scale), func(t *testing.T) {
-				s, _, snapshot := testWorkspace(t)
-				snapshot.Settings.Appearance.Mode, snapshot.Settings.Appearance.ThemeID = "light", "gcode-light"
+				s := New(nil, nil)
+				defer s.Close()
+				s.snapshot.Settings.Appearance.Mode, s.snapshot.Settings.Appearance.ThemeID = "light", "gcode-light"
 				if dark {
-					snapshot.Settings.Appearance.Mode, snapshot.Settings.Appearance.ThemeID = "dark", "gcode-dark"
+					s.snapshot.Settings.Appearance.Mode, s.snapshot.Settings.Appearance.ThemeID = "dark", "gcode-dark"
 				}
-				s.Update(snapshot)
 				s.choose("history", "first", "Selected")
 				s.choose("history", "second", "Inactive")
 				s.selectTab(0)
@@ -85,6 +86,7 @@ func TestTabStripGenericGlyphOpacityAndForeground(t *testing.T) {
 					c.Root().Style(style.Background(base))
 					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(nil) })
 				}, 360, 80)
+				defer tt.Close()
 				tt.SetScale(scale)
 				for _, test := range []struct {
 					label   string
@@ -97,6 +99,7 @@ func TestTabStripGenericGlyphOpacityAndForeground(t *testing.T) {
 						c.Root().Style(style.Background(style.RGB(test.plate.R, test.plate.G, test.plate.B)))
 						ui.Icon(assets.Icon("git-branch")).Style(style.Width(12), style.Height(12), style.TextColor(s.palette().Muted), style.Opacity(test.opacity))
 					}, 12, 12)
+					defer reference.Close()
 					reference.SetScale(scale)
 					actual := tt.Image()
 					for y := 0; y < int(12*scale); y++ {

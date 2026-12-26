@@ -80,11 +80,6 @@ func TestRunningComposersAllowSilentProviderAndReasoningChanges(t *testing.T) {
 
 func TestSharedComposerSideModelKeepsConfigurationIndependent(t *testing.T) {
 	a, tt, child := sideViewTester(t)
-	for _, label := range []string{"Access mode", "Access mode in " + child.Title} {
-		if _, visible := tt.Find(label); visible {
-			t.Fatalf("removed access control is still visible: %s", label)
-		}
-	}
 	mainModel, mainReason := a.modelID, a.reasoning
 	holdDesktopJobs(t, a)
 	if err := openTestModelList(tt, "Select model in "+child.Title); err != nil {
