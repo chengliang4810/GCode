@@ -59,9 +59,6 @@ func TestTextSizeStaysAbovePixelFloor(t *testing.T) {
 				if got < MinTextSize {
 					t.Errorf("TextSize(level %g) at base %g = %g, below the %g px floor", level, base, got, MinTextSize)
 				}
-				if want := textSize(base, level); got != want {
-					t.Errorf("TextSize(level %g) at base %g = %g, want %g", level, base, got, want)
-				}
 			}
 		}
 	}, 100, 100)

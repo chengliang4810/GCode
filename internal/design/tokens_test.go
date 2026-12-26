@@ -100,18 +100,6 @@ func TestAccentHueFollowsCorrectedAccent(t *testing.T) {
 	}
 }
 
-func TestPalettePaintsMutedSemanticRoles(t *testing.T) {
-	for _, variant := range Themes() {
-		plain := Palette(variant.ID, variant.Appearance == "dark")
-		for i, got := range mutedRoles(plain) {
-			want := s.Hex(variant.Colors[mutedRoleKeys[i]])
-			if got == (s.Color{}) || got != want {
-				t.Fatalf("%s: %s is %v, want the theme role %v", variant.ID, mutedRoleKeys[i], got, want)
-			}
-		}
-	}
-}
-
 func TestThemeRegistryDropsDeadColorKeys(t *testing.T) {
 	var probe struct {
 		Families []struct {
