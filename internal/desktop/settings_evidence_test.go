@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
+	"gcode/internal/design"
 	"gcode/internal/model"
 
 	s "github.com/egoist/mygo/style"
@@ -15,6 +16,7 @@ import (
 )
 
 func TestUserSettingsSixPageRenderEvidence(t *testing.T) {
+	core := desktopCore(t)
 	for _, language := range []string{"en", "zh-CN"} {
 		for _, page := range []struct{ name, section string }{
 			{"models", "Model settings"}, {"models-editor", "Model settings"}, {"subagents", "Subagents"},
@@ -23,7 +25,8 @@ func TestUserSettingsSixPageRenderEvidence(t *testing.T) {
 			{"mcp-import", "MCP servers"}, {"hook-directory", "Hooks"}, {"mcp-project", "MCP servers"}, {"removal-confirm", "Model settings"},
 		} {
 			t.Run(page.name+"-"+language, func(t *testing.T) {
-				app, _ := settingsTestApp(t)
+				app := openTestWindow(t, core)
+				app.palette = design.Palette("gcode-dark", true)
 				app.state.Settings.General.Language = language
 				app.route, app.section = "settings", page.section
 				fixture := model.Provider{ID: "fixture-provider", Name: "Development gateway", Protocol: model.Responses, BaseURL: "https://example.com/v1",
@@ -65,6 +68,7 @@ func TestUserSettingsSixPageRenderEvidence(t *testing.T) {
 						app.settingsView()
 					})
 				}, 1100, 1100)
+				defer tt.Close()
 				tt.SetLocale(language)
 				open := map[string]string{
 					"skill-details":   app.t("View") + " /skill:release-review",
@@ -104,8 +108,8 @@ func TestUserSettingsSixPageRenderEvidence(t *testing.T) {
 						action = "Confirm delete"
 					}
 					r, ok := tt.Find(app.t(action))
-					if !ok || r.X < 220 || r.X+r.W > 1100 || r.Y < 0 || r.Y+r.H > 1100 {
-						t.Fatalf("editor Save is clipped: %+v", r)
+					if !ok || r.W <= 0 || r.H <= 0 || r.X < 220 || r.X+r.W > 1100 || r.Y < 0 || r.Y+r.H > 1100 {
+						t.Fatalf("%s is missing or clipped: %+v", action, r)
 					}
 				}
 				directory := os.Getenv("GCODE_SETTINGS_EVIDENCE")
