@@ -139,7 +139,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-15]
+        # Keep native and full desktop checks on Apple Silicon. Exercise the
+        # other shipping Mac architecture without queuing a second ARM runner.
+        os: [windows-latest, macos-26-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - *checkout
