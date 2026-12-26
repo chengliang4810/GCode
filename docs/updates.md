@@ -20,6 +20,12 @@ Windows 可在安装了 7-Zip 的开发机上解包校验。脚本逐文件比�
 3. 构建前 `go run ./scripts/verify-package -prepare` 检查签名密钥和框架源码，向构建工具提供链接参数。构建后按目标平台检查更新清单、归档、增量文件和 `signature2`，签名包含应用标识、平台、版本、文件类型、来源版本和内容摘要。发布校验拒绝带 `e2e` 或 `framegate` 标签的程序。
 4. [发布工作流](../.github/workflows/release.yml) 在主分支汇集 Windows x64 安装包、三个 macOS DMG、桌面更新文件和 Android ARM64 APK，按 `v<version>` 创建正式 Release。已发布版本保留原内容。Android 使用独立的 `GCODE_ANDROID_KEYSTORE_BASE64`，校验签名、包名、版本、ARM64 架构与 Go 构建信息。手动选择 `verify_android` 仅构建和验证 APK。
 
+### CI 并行验证
+
+版本检查通过后，Windows 和 macOS 分别执行静态与平台检查、核心回归和竞态检测。Windows 额外拆分耗时较长的宿主测试，用同一表达式的 `-run` 和 `-skip` 覆盖全部用例。Windows 的 MCP、远程和工作台包单独运行竞态检测，其余包由 `go list ./...` 枚举。宿主和桌面仍执行完整普通回归及定向竞态检查。
+
+仅主分支待发布版本会并行构建 Windows、macOS 三个目标及 Android。用 `sh ./scripts/build-macos.sh arm64 --local` 可单独验证一个 macOS 目标，省略架构仍构建全部。每个桌面目标独立上传更新文件和校验清单。只有测试、打包和产物检查全部成功后才能发布。手动 Android 验证不运行桌面任务。
+
 ## 客户端更新
 
 - 桌面通过侧栏、应用菜单或设置中的“关于”打开 MyGo 更新窗口。更新源为 `mygo.json` 的 `updates.github`，读取最新正式 Release 的 `update-<系统>-<架构>.json`。重启前先完成本机任务，远程宿主任务可继续执行。
