@@ -17,7 +17,7 @@ permissions:
 
 concurrency:
   group: ${{ inputs.verify_android && 'android-verification' || 'desktop-release' }}-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   prepare:
@@ -65,25 +65,29 @@ jobs:
             exit 1
           fi
 
-  build:
+  checks:
     needs: prepare
     if: inputs.verify_android != true
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            name: windows
-          - os: macos-latest
-            name: macos
+        os: [windows-latest, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - &setup-go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
+      - &temp
+        name: Use a physical scratch directory for macOS tests
+        if: runner.os == 'macOS'
+        run: |
+          temp=$(cd "$RUNNER_TEMP" && pwd -P)
+          echo "TMPDIR=$temp" >> "$GITHUB_ENV"
       - name: Platform regressions
         run: >-
           go test ./internal/agent ./internal/host ./internal/workbench ./internal/ripgrep
@@ -96,17 +100,13 @@ jobs:
           CGO_ENABLED: "1"
         shell: bash
         run: |
-          # The host and desktop suites are far too slow under the race
-          # detector to finish in one job; they run without it in the next step.
-          packages=$(go list ./... | grep -v -e '/internal/host$' -e '/internal/desktop$')
+          packages=./internal/mcp
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            packages=$(go list ./... | grep -Ev '^gcode/internal/(host|desktop)$')
+          fi
           go test -race $packages -count=1 -timeout 25m
-      - name: Core regression checks
-        run: go test ./internal/host ./internal/desktop -count=1 -timeout 45m
-      - name: Core concurrency regressions
-        run: >-
-          go test -race ./internal/host ./internal/desktop -count=1 -timeout 10m
-          -run 'Test(EventResume|RunningConversationFlushes|ProjectFileLoadingCancelsOnDeleteAndShutdown|ProjectFileRefreshDiscardsSupersededResults|ManualCompactionPersistenceFailure|GlobalInstructions|SettingsGlobalInstructions|WindowCloseStartsCleanup|BackgroundSubagentNotifiesParentAfterItsTurnEnds)'
       - name: Static checks
+        shell: bash
         run: |
           go vet ./...
           go vet -tags=e2e ./...
@@ -121,22 +121,110 @@ jobs:
         run: test -z "$(gofmt -l cmd internal mobile scripts)"
       - name: Shared controls boundary
         run: go test ./internal/desktop -run 'Test(SettingsControls|InspectSettingsControls)'
+      - name: Core concurrency regressions
+        if: runner.os == 'macOS'
+        run: &core-concurrency >-
+          go test -race ./internal/host ./internal/desktop -count=1 -timeout 10m
+          -run 'Test(EventResume|RunningConversationFlushes|ProjectFileLoadingCancelsOnDeleteAndShutdown|ProjectFileRefreshDiscardsSupersededResults|ManualCompactionPersistenceFailure|GlobalInstructions|SettingsGlobalInstructions|WindowCloseStartsCleanup|BackgroundSubagentNotifiesParentAfterItsTurnEnds)'
+
+  core:
+    needs: prepare
+    if: inputs.verify_android != true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            shard: all
+          - os: windows-latest
+            shard: A-C
+          - os: windows-latest
+            shard: D-Q
+          - os: windows-latest
+            shard: R-S
+          - os: windows-latest
+            shard: rest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - *checkout
+      - *setup-go
+      - *temp
+      - name: Core regression checks
+        shell: bash
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          # The complement includes examples, fuzz seeds and future test names.
+          case "$SHARD" in
+            all) set -- ;;
+            rest) set -- -skip '^Test[A-S]' ;;
+            *) set -- -run "^Test[$SHARD]" ;;
+          esac
+          go test ./internal/host ./internal/desktop -count=1 -timeout 45m "$@"
+
+  race:
+    needs: prepare
+    if: inputs.verify_android != true
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [internal, integration, other]
+    runs-on: windows-latest
+    env:
+      CGO_ENABLED: "1"
+    steps:
+      - *checkout
+      - *setup-go
+      - name: Package race checks
+        shell: bash
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          # Core runs the focused race suite below. MCP runs in checks.
+          packages=$(go list ./... | grep -Ev '^gcode/internal/(host|desktop|mcp)$')
+          integration='^gcode/internal/(remote|workbench)$'
+          case "$SUITE" in
+            internal) packages=$(echo "$packages" | grep '^gcode/internal/' | grep -Ev "$integration") ;;
+            integration) packages=$(echo "$packages" | grep -E "$integration") ;;
+            other) packages=$(echo "$packages" | grep -v '^gcode/internal/') ;;
+            *) exit 1 ;;
+          esac
+          go test -race $packages -count=1 -timeout 25m
+      - name: Core concurrency regressions
+        if: matrix.suite == 'internal'
+        run: *core-concurrency
+
+  package:
+    needs: prepare
+    if: github.ref == 'refs/heads/main' && needs.prepare.outputs.release == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows
+          - os: macos-26-intel
+            name: macos
+    runs-on: ${{ matrix.os }}
+    steps:
+      - *checkout
+      - *setup-go
       - name: Build Windows
-        if: runner.os == 'Windows' && needs.prepare.outputs.release == 'true'
+        if: runner.os == 'Windows'
         shell: pwsh
         env:
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
           GH_TOKEN: ${{ github.token }}
         run: ./scripts/build.ps1 -Targets windows/amd64
       - name: Build macOS
-        if: runner.os == 'macOS' && needs.prepare.outputs.release == 'true'
+        if: runner.os == 'macOS'
         env:
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
           GH_TOKEN: ${{ github.token }}
         run: sh ./scripts/build-macos.sh
-      - if: needs.prepare.outputs.release == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          compression-level: 0
           name: desktop-${{ matrix.name }}
           if-no-files-found: error
           path: |
@@ -188,7 +276,7 @@ jobs:
           path: build/mobile/android/gcode-${{ needs.prepare.outputs.version }}.apk
 
   publish:
-    needs: [prepare, build, android]
+    needs: [prepare, checks, core, race, package, android]
     if: needs.prepare.outputs.release == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
