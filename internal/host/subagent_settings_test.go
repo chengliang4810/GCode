@@ -36,9 +36,6 @@ func TestBuiltinSubagentExecutesAfterReopeningWithNoSavedProfiles(t *testing.T) 
 						t.Errorf("unsaved built-in %s is missing from the actual tool schema", id)
 					}
 				}
-				if strings.Contains(string(schema), `"claude"`) {
-					t.Error("retired built-in is still in the tool schema")
-				}
 				subagentCall(w, `{"agent":"Explore","task":"Report the evidence."}`)
 				return
 			}

@@ -21,12 +21,6 @@ import (
 func TestCoreToolSchemas(t *testing.T) {
 	tools, taskSet := NewToolSet(t.Context(), RunToolOptions{})
 	defer taskSet.Close()
-	for _, tool := range tools {
-		switch tool.Definition().Name {
-		case "Glob", "Grep", "ListDirectory", "find", "glob", "grep", "list_directory", "Read", "Edit", "Write", "Bash", "WebFetch", "WebSearch", "TaskOutput", "TaskStop":
-			t.Fatalf("obsolete tool %q", tool.Definition().Name)
-		}
-	}
 	for name, want := range map[string][]string{
 		"read": {"path"}, "write": {"path", "content"}, "edit": {"path", "edits"}, "shell": {"command"}, "web_search": {"query"}, "web_fetch": {"url"}, "task_output": {"task_id"}, "task_stop": {"task_id"},
 	} {

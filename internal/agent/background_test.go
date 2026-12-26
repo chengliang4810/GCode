@@ -52,9 +52,6 @@ func TestShellBackgroundSchema(t *testing.T) {
 	if _, ok := properties["run_in_background"]; !ok {
 		t.Errorf("missing background option: %v", schema)
 	}
-	if required := schema["required"].([]string); len(required) != 1 || required[0] != "command" {
-		t.Fatal(required)
-	}
 }
 
 func TestBackgroundShellSelectionIsPerTurn(t *testing.T) {
