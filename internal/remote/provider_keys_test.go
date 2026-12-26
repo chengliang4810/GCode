@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -38,13 +39,13 @@ func TestProviderKeyRevealRequiresAuthenticationAndDoesNotPublishSecrets(t *test
 	}
 	host := httptest.NewServer(handler)
 	defer host.Close()
-	response, err := http.Get(host.URL + "/v1/provider-key/reveal")
+	unpaired, err := NewClient(host.URL, strings.Repeat("x", minDeviceTokenLength))
 	if err != nil {
 		t.Fatal(err)
 	}
-	response.Body.Close()
-	if response.StatusCode != http.StatusUnauthorized {
-		t.Fatal("unauthenticated key reveal accepted")
+	defer unpaired.Close()
+	if _, err := unpaired.RevealProviderKey(ctx, provider.ID); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("unpaired key reveal: %v", err)
 	}
 	client, err := NewClient(host.URL, token)
 	if err != nil {
@@ -55,7 +56,7 @@ func TestProviderKeyRevealRequiresAuthenticationAndDoesNotPublishSecrets(t *test
 	if err != nil || key != provider.APIKey {
 		t.Fatal("authenticated client could not reveal the saved key")
 	}
-	response, err = client.request(ctx, http.MethodPost, "/v1/provider-key/reveal", providerKeyReveal{ID: provider.ID})
+	response, err := client.request(ctx, http.MethodPost, "/v1/provider-key/reveal", providerKeyReveal{ID: provider.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,8 +64,8 @@ func TestProviderKeyRevealRequiresAuthenticationAndDoesNotPublishSecrets(t *test
 	if response.Header.Get("Cache-Control") != "no-store" {
 		t.Fatal("credential response permits caching")
 	}
-	if _, err := client.request(ctx, http.MethodGet, "/v1/provider-key?id=saved", nil); err == nil {
-		t.Fatal("the retired readable key endpoint still serves credentials")
+	if _, err := client.request(ctx, http.MethodGet, "/v1/provider-key/reveal?id=saved", nil); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("GET must not reveal provider keys: %v", err)
 	}
 	if _, err := client.RevealProviderKey(ctx, "missing"); err == nil {
 		t.Fatal("missing provider returned a successful key")
