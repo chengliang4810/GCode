@@ -131,6 +131,7 @@ func TestFileSubagentModelSettingsNotifyExistingSubscribers(t *testing.T) {
 	core.state.Projects = append(core.state.Projects, contracts.Project{ID: "project", Path: project})
 	core.state.Sessions = append(core.state.Sessions, contracts.Session{ID: "current", DeviceID: "local", CWD: project, UpdatedAt: time.Now()})
 	core.state.Models = append(core.state.Models, contracts.Model{ID: "provider/model"})
+	core.publishCatalogLocked()
 	core.mu.Unlock()
 	if err := core.RefreshResources(t.Context(), contracts.RefreshResources{Action: contracts.ListResources, ProjectID: "project"}); err != nil {
 		t.Fatal(err)
@@ -158,8 +159,12 @@ func TestFileSubagentModelSettingsNotifyExistingSubscribers(t *testing.T) {
 		}
 	}
 	for _, events := range subscribers {
-		if nextEvent(events).Snapshot == nil {
+		initial := nextEvent(events).Snapshot
+		if initial == nil {
 			t.Fatal("subscriber did not receive its initial snapshot")
+		}
+		if initial.ModelCatalog.State != contracts.CatalogReady {
+			t.Fatalf("subscriber received an unsettled catalog: %+v", initial.ModelCatalog)
 		}
 	}
 
