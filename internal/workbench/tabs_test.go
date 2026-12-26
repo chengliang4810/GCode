@@ -848,9 +848,9 @@ func TestTabStripMotionGuardFollowsAppearanceSettings(t *testing.T) {
 		{name: "pause-without-window", appearance: contracts.AppearanceSettings{MotionPreference: "system", PauseInBackground: true}, want: false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			s, _, snapshot := testWorkspace(t)
-			snapshot.Settings.Appearance = test.appearance
-			s.Update(snapshot)
+			s := New(nil, nil)
+			defer s.Close()
+			s.snapshot.Settings.Appearance = test.appearance
 			got, checked := false, false
 			tt := ui.NewTester(func() {
 				c := ui.Current()
@@ -858,6 +858,7 @@ func TestTabStripMotionGuardFollowsAppearanceSettings(t *testing.T) {
 				ui.Watch(func() bool { return s.reduceMotion(c.Preferences().ReduceMotion) }, func(reduced, _ bool) { got, checked = reduced, true })
 				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(nil) })
 			}, 360, 80)
+			defer tt.Close()
 			tt.SetPreferences(ui.Preferences{ReduceMotion: test.system})
 			tt.Frame()
 			if !checked {
@@ -1158,9 +1159,9 @@ func TestNewFileEditorReceivesFocusAndCommittedIMEInput(t *testing.T) {
 }
 
 func TestWorkspaceThemeCatalogAndConfiguredEditorFont(t *testing.T) {
+	s, _, snapshot := testWorkspace(t)
 	for _, theme := range design.Themes() {
 		t.Run(theme.ID, func(t *testing.T) {
-			s, _, snapshot := testWorkspace(t)
 			snapshot.Settings.Appearance.Mode = theme.Appearance
 			snapshot.Settings.Appearance.ThemeID = theme.ID
 			snapshot.Settings.Appearance.CodeFont = "Geist Mono"
@@ -1168,6 +1169,7 @@ func TestWorkspaceThemeCatalogAndConfiguredEditorFont(t *testing.T) {
 			s.Update(snapshot)
 			s.OpenChange(snapshot.Changes[0].ID)
 			tt := ui.NewTester(s.View, 520, 600)
+			defer tt.Close()
 			p := design.Palette(theme.ID, theme.Appearance == "dark")
 			if s.palette().Background != p.Background || s.diffs[snapshot.Changes[0].ID].Theme.Background != p.Background {
 				t.Fatal("workspace/diff palette differs from selected theme")
