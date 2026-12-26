@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"context"
-	"fmt"
 	"testing"
 	"time"
 
@@ -273,21 +272,6 @@ func TestSidebarPinnedNativeReorder(t *testing.T) {
 	}
 }
 
-func TestSidebarAuditEvidence(t *testing.T) {
-	for _, mode := range []string{"light", "dark"} {
-		for _, group := range []string{"project-tree"} {
-			t.Run(fmt.Sprintf("%s-%s", mode, group), func(t *testing.T) {
-				a := testApp(t)
-				a.state.Settings.Appearance.Mode = mode
-				a.state.Settings.Appearance.ThemeID = "gcode-" + mode
-				a.selectSession(a.state.Sessions[0].ID)
-				tt := ui.NewTester(a.View, 1320, 880)
-				captureWorkbenchAudit(t, tt, fmt.Sprintf("sidebar-%s-%s", mode, group))
-			})
-		}
-	}
-}
-
 func TestSidebarCommandAndShortcutPromoteHiddenPanels(t *testing.T) {
 	a := fileProjectApp(t)
 	a.selectSession(a.state.Sessions[0].ID)
@@ -329,24 +313,4 @@ func TestSidebarCommandSearchKeyboardOpensTopLevelSession(t *testing.T) {
 	if a.paletteVisibility().Peek() || a.sessionID != thirdID {
 		t.Fatalf("command search did not open matched session: %s", a.sessionID)
 	}
-}
-
-func TestSidebarAuditTransientEvidence(t *testing.T) {
-	a := testApp(t)
-	firstID := a.state.Sessions[0].ID
-	tt := ui.NewTester(a.View, 1320, 880)
-	if err := tt.Click("Search conversations"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Type("GCode")
-	captureWorkbenchAudit(t, tt, "sidebar-conversation-search")
-	tt.Key(0, ui.KeyEscape)
-	a.startSidebarRename(firstID)
-	tt.Frame()
-	captureWorkbenchAudit(t, tt, "sidebar-inline-rename")
-	a.sidebarUI.renameID = ""
-	a.paletteVisibility().Set(true)
-	a.paletteQuery = "Files"
-	tt.Frame()
-	captureWorkbenchAudit(t, tt, "sidebar-command-files")
 }

@@ -2,10 +2,7 @@ package desktop
 
 import (
 	"fmt"
-	"image/png"
 	"math"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -903,90 +900,6 @@ func TestTranscriptOfficialFoldHonorsReducedMotionAndParks(t *testing.T) {
 	tt.Advance(3 * time.Second)
 	if builds != beforeBuild || paints != beforePaint {
 		t.Fatal("reduced-motion transcript did not park")
-	}
-}
-
-// Opt-in implementation screenshots. These are evidence of this renderer only;
-// they never become reference goldens or imply native GPUI pixel parity.
-func TestTranscriptRenderEvidence(t *testing.T) {
-	directory := os.Getenv("GCODE_TRANSCRIPT_EVIDENCE")
-	if directory == "" {
-		t.Skip("set GCODE_TRANSCRIPT_EVIDENCE for native-widget implementation PNGs")
-	}
-	if err := os.MkdirAll(directory, 0755); err != nil {
-		t.Fatal(err)
-	}
-	for _, dark := range []bool{false, true} {
-		for _, state := range []string{"collapsed", "expanded", "details", "compact", "live"} {
-			a := testApp(t)
-			m := activityMessage(a)
-			groupID := m.ID + ":activity:" + m.Blocks[0].ID
-			if state == "expanded" || state == "details" {
-				a.rememberActivityFold(groupID, true)
-			}
-			if state == "details" {
-				a.rememberActivityFold(groupID+":thought-1", true)
-				a.rememberActivityFold(groupID+":run-failed", true)
-			}
-			if state == "compact" {
-				a.state.Settings.General.CompactMode = true
-			}
-			if state == "live" {
-				m.Streaming = true
-				m.Blocks = m.Blocks[:1]
-			}
-			tt := transcriptTester(t, a, &m, 760, 900, dark)
-			path := filepath.Join(directory, fmt.Sprintf("activity-%s-%s.png", state, map[bool]string{false: "light", true: "dark"}[dark]))
-			f, err := os.Create(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := png.Encode(f, tt.Image()); err != nil {
-				f.Close()
-				t.Fatal(err)
-			}
-			if err := f.Close(); err != nil {
-				t.Fatal(err)
-			}
-			if state == "expanded" || state == "collapsed" {
-				a.selectSession(a.state.Sessions[0].ID)
-				a.state.Messages["chat-0"] = []contracts.Message{
-					{ID: "audit-user", SessionID: "chat-0", Role: "user", Blocks: []contracts.Block{{ID: "audit-prompt", Kind: "text", Text: "Keep the sidebar width after resizing and verify the panel layout."}}}, m,
-				}
-				a.state.Settings.Appearance.Mode = map[bool]string{false: "light", true: "dark"}[dark]
-				a.state.Settings.Appearance.ThemeID = ""
-				whole := ui.NewTester(a.View, 1320, 880)
-				path = filepath.Join(directory, fmt.Sprintf("desktop-%s-%s.png", state, map[bool]string{false: "light", true: "dark"}[dark]))
-				f, err = os.Create(path)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err = png.Encode(f, whole.Image()); err != nil {
-					f.Close()
-					t.Fatal(err)
-				}
-				if err = f.Close(); err != nil {
-					t.Fatal(err)
-				}
-			}
-		}
-		a, _, child := sideViewTester(t)
-		a.state.Settings.Appearance.Mode = map[bool]string{false: "light", true: "dark"}[dark]
-		a.state.Settings.Appearance.ThemeID = ""
-		a.sideComposer(child.ID).Draft = "Check the schema fields again"
-		whole := ui.NewTester(a.View, 1320, 880)
-		path := filepath.Join(directory, fmt.Sprintf("desktop-side-input-%s.png", map[bool]string{false: "light", true: "dark"}[dark]))
-		f, err := os.Create(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := png.Encode(f, whole.Image()); err != nil {
-			f.Close()
-			t.Fatal(err)
-		}
-		if err := f.Close(); err != nil {
-			t.Fatal(err)
-		}
 	}
 }
 
