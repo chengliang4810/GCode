@@ -3,13 +3,13 @@ package host
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"gcode/internal/agent"
 	sessionstore "gcode/internal/session/store"
 	"os"
 	"path/filepath"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -86,7 +86,6 @@ func waitSessionCleanup(t *testing.T, core *Host) {
 func startDeletionTask(t *testing.T, core *Host, id string, onExit func()) {
 	t.Helper()
 	tools, tasks := agent.NewToolSet(t.Context(), agent.RunToolOptions{
-		Shell: "bash",
 		TaskCompleted: func(task contracts.BackgroundTask, _ string) {
 			if task.Status != "killed" {
 				t.Errorf("deleted session command ended with %s", task.Status)
@@ -317,9 +316,12 @@ func TestSessionCleanupRetriesAfterStorageRetry(t *testing.T) {
 	core.mu.Lock()
 	target, offline := core.state.Sessions[0], core.state.Sessions[1]
 	survivor := core.state.Sessions[2]
-	var ownerCleanupCalls atomic.Int32
 	core.mu.Unlock()
-	startDeletionTask(t, core, target.ID, func() { ownerCleanupCalls.Add(1) })
+	tools, err := openSessionTools(core, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shell := sessionTestTool(t, tools, "shell")
 	root := core.storage.Directory()
 	targetBody := filepath.Join(root, "sessions", target.ID, storage.SessionJournal)
 	offlineBody := filepath.Join(root, "sessions", offline.ID, storage.SessionJournal)
@@ -337,6 +339,9 @@ func TestSessionCleanupRetriesAfterStorageRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitSessionCleanup(t, core)
+	if _, err := shell.Execute(t.Context(), "", json.RawMessage(`{"command":"echo after-delete"}`)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("deleted session tool owner was not canceled while storage was offline: %v", err)
+	}
 	if _, err := os.Stat(targetBody); err != nil {
 		t.Fatalf("failed cleanup removed the source record: %v", err)
 	}
@@ -373,8 +378,11 @@ func TestSessionCleanupRetriesAfterStorageRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitSessionCleanup(t, core)
-	if got := ownerCleanupCalls.Load(); got != 1 {
-		t.Fatalf("session tool owner cleanup calls = %d, want 1", got)
+	core.mu.Lock()
+	remaining := len(core.journal.PendingCleanup)
+	core.mu.Unlock()
+	if remaining != 0 {
+		t.Fatalf("storage retry left %d session cleanups pending", remaining)
 	}
 	for _, body := range []string{targetBody, offlineBody} {
 		if _, err := os.Stat(body); !os.IsNotExist(err) {
