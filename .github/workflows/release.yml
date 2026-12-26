@@ -77,10 +77,6 @@ jobs:
           - os: macos-latest
             name: macos
     runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        # Use the same Windows PowerShell runtime as MCP credential commands.
-        shell: ${{ matrix.name == 'windows' && 'powershell' || 'bash' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
