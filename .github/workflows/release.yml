@@ -115,6 +115,22 @@ jobs:
         run: test -z "$(gofmt -l cmd internal mobile scripts)"
       - name: Shared controls boundary
         run: go test ./internal/desktop -run 'Test(SettingsControls|InspectSettingsControls)'
+      - name: Race checks
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          CGO_ENABLED: "1"
+        run: &race-checks |
+          # Measure each flush in isolation, with the same race instrumentation.
+          timing='^TestEventGzipFlushesEveryFrame$'
+          go test -race ./internal/remote -run "$timing" -count=1
+          packages=$(go list ./... | grep -v -e '/internal/host$' -e '/internal/desktop$')
+          go test -race $packages -skip "$timing" -count=1 -timeout 25m
+      - name: Core concurrency regressions
+        if: runner.os == 'macOS'
+        run: &core-concurrency >-
+          go test -race ./internal/host ./internal/desktop -count=1 -timeout 10m
+          -run 'Test(EventResume|RunningConversationFlushes|ProjectFileLoadingCancelsOnDeleteAndShutdown|ProjectFileRefreshDiscardsSupersededResults|ManualCompactionPersistenceFailure|GlobalInstructions|SettingsGlobalInstructions|WindowCloseStartsCleanup|BackgroundSubagentNotifiesParentAfterItsTurnEnds)'
       - name: Native desktop settings
         if: "!cancelled() && runner.os == 'macOS' && github.event_name == 'pull_request'"
         uses: ./.github/actions/native-settings
@@ -133,34 +149,23 @@ jobs:
       # Complementary filters also cover new tests without a maintained list.
       - run: go test ./internal/desktop ${{ matrix.filter }} '^Test[A-P]' -count=1 -timeout 45m
 
-  race:
+  windows-race:
     needs: prepare
     if: inputs.verify_android != true
-    strategy:
-      fail-fast: false
-      matrix:
-        # Keep native and full desktop checks on Apple Silicon. Exercise the
-        # other shipping Mac architecture without queuing a second ARM runner.
-        os: [windows-latest, macos-26-intel]
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     steps:
       - *checkout
       - *setup-go
       - name: Race checks
+        shell: bash
         env:
           CGO_ENABLED: "1"
-        shell: bash
-        run: |
-          # The full host and desktop suites run separately. Exercise their concurrent paths below.
-          packages=$(go list ./... | grep -v -e '/internal/host$' -e '/internal/desktop$')
-          go test -race $packages -count=1 -timeout 25m
+        run: *race-checks
       - name: Core concurrency regressions
-        run: >-
-          go test -race ./internal/host ./internal/desktop -count=1 -timeout 10m
-          -run 'Test(EventResume|RunningConversationFlushes|ProjectFileLoadingCancelsOnDeleteAndShutdown|ProjectFileRefreshDiscardsSupersededResults|ManualCompactionPersistenceFailure|GlobalInstructions|SettingsGlobalInstructions|WindowCloseStartsCleanup|BackgroundSubagentNotifiesParentAfterItsTurnEnds)'
+        run: *core-concurrency
 
   build:
-    needs: [prepare, checks, windows-desktop, race]
+    needs: [prepare, checks, windows-desktop, windows-race]
     if: needs.prepare.outputs.release == 'true'
     strategy: *desktop-targets
     runs-on: ${{ matrix.os }}
