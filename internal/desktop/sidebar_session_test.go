@@ -35,24 +35,24 @@ func TestConversationPressMarksCurrentSessionRead(t *testing.T) {
 }
 
 func TestSidebarSessionMenuOrderAndCopy(t *testing.T) {
+	a := footerGitTestApp(t)
+	if !a.send("Conversation on main", "") {
+		t.Fatal("failed to start branch conversation")
+	}
+	id := a.sessionID
+	a.apply(awaitDesktopSnapshot(t, a.service, id, func(s contracts.Snapshot) bool {
+		for _, session := range s.Sessions {
+			if session.ID == id {
+				return session.LastOutcome == "completed"
+			}
+		}
+		return false
+	}))
+	createSidebarGroup(t, a, "Research")
+	pinSidebarSession(t, a, id, 1)
 	for _, language := range []string{"en", "zh-CN"} {
 		for _, unread := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s-unread%t", language, unread), func(t *testing.T) {
-				a := footerGitTestApp(t)
-				if !a.send("Conversation on main", "") {
-					t.Fatal("failed to start branch conversation")
-				}
-				id := a.sessionID
-				a.apply(awaitDesktopSnapshot(t, a.service, id, func(s contracts.Snapshot) bool {
-					for _, session := range s.Sessions {
-						if session.ID == id {
-							return session.LastOutcome == "completed"
-						}
-					}
-					return false
-				}))
-				createSidebarGroup(t, a, "Research")
-				pinSidebarSession(t, a, id, 1)
 				a.state.Settings.General.Language = language
 				a.saveSettings()
 				a.selectSession(id)
@@ -63,6 +63,7 @@ func TestSidebarSessionMenuOrderAndCopy(t *testing.T) {
 				}
 				session := a.currentSession()
 				tt := ui.NewTester(a.View, 1320, 880)
+				defer tt.Close()
 				tt.SetLocale(language)
 				open := func() {
 					t.Helper()

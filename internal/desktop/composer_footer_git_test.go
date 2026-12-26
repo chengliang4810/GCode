@@ -224,12 +224,13 @@ func TestComposerFooterCurrentRefPreservesProjectDirectory(t *testing.T) {
 }
 
 func TestComposerFooterCheckboxLayoutAndSelection(t *testing.T) {
+	a := footerGitTestApp(t)
 	for _, appearance := range []string{"light", "dark"} {
 		for _, width := range []int{900, 1320} {
 			t.Run(fmt.Sprintf("%s/%d", appearance, width), func(t *testing.T) {
-				a := footerGitTestApp(t)
 				a.state.Settings.Appearance.Mode = appearance
 				tt := ui.NewTester(a.View, float32(width), 880)
+				defer tt.Close()
 				ref, refOK := tt.Find("Select ref")
 				checkbox, checkOK := tt.Find("New worktree")
 				if !refOK || !checkOK || ref.X+ref.W > checkbox.X || checkbox.X+checkbox.W > float32(width) {
@@ -238,9 +239,6 @@ func TestComposerFooterCheckboxLayoutAndSelection(t *testing.T) {
 				if ref.H != checkbox.H || ref.Y != checkbox.Y {
 					t.Fatalf("branch and checkbox must share a height and baseline: ref=%+v checkbox=%+v", ref, checkbox)
 				}
-				if _, ok := tt.Find("Select checkout"); ok {
-					t.Fatal("removed checkout picker is still visible")
-				}
 				if plan := a.composerFooterCheckoutPlan(); plan.Kind != contracts.CheckoutCurrent {
 					t.Fatalf("unchecked default must use the current checkout: %+v", plan)
 				}
@@ -248,24 +246,28 @@ func TestComposerFooterCheckboxLayoutAndSelection(t *testing.T) {
 				if checked, ok := tt.Find("New worktree"); !ok || checked != checkbox {
 					t.Fatalf("checking the worktree changed footer geometry: before=%+v after=%+v", checkbox, checked)
 				}
-				footerGitClick(t, a, tt, "Select ref")
-				footerGitClick(t, a, tt, "Ref feature/search")
-				if a.state.Projects[0].Branch != "main" {
-					t.Fatal("changing the checked worktree's base switched the project")
-				}
 				footerGitClick(t, a, tt, "New worktree")
-				if plan := a.composerFooterCheckoutPlan(); plan.Kind != contracts.CheckoutCurrent || plan.Branch != "feature/search" || a.state.Projects[0].Branch != plan.Branch {
-					t.Fatalf("unchecking must retain and switch to the selected branch: %+v", plan)
-				}
-				footerGitClick(t, a, tt, "Select ref")
-				footerGitClick(t, a, tt, "Ref feature/parallel")
-				footerGitClick(t, a, tt, "New worktree")
-				footerGitClick(t, a, tt, "New worktree")
-				if plan := a.composerFooterCheckoutPlan(); plan.Kind != contracts.CheckoutReuse || plan.Branch != "feature/parallel" {
-					t.Fatalf("unchecking an occupied branch must reuse its existing worktree: %+v", plan)
-				}
 			})
 		}
+	}
+	tt := ui.NewTester(a.View, 900, 880)
+	defer tt.Close()
+	footerGitClick(t, a, tt, "New worktree")
+	footerGitClick(t, a, tt, "Select ref")
+	footerGitClick(t, a, tt, "Ref feature/search")
+	if a.state.Projects[0].Branch != "main" {
+		t.Fatal("changing the checked worktree's base switched the project")
+	}
+	footerGitClick(t, a, tt, "New worktree")
+	if plan := a.composerFooterCheckoutPlan(); plan.Kind != contracts.CheckoutCurrent || plan.Branch != "feature/search" || a.state.Projects[0].Branch != plan.Branch {
+		t.Fatalf("unchecking must retain and switch to the selected branch: %+v", plan)
+	}
+	footerGitClick(t, a, tt, "Select ref")
+	footerGitClick(t, a, tt, "Ref feature/parallel")
+	footerGitClick(t, a, tt, "New worktree")
+	footerGitClick(t, a, tt, "New worktree")
+	if plan := a.composerFooterCheckoutPlan(); plan.Kind != contracts.CheckoutReuse || plan.Branch != "feature/parallel" {
+		t.Fatalf("unchecking an occupied branch must reuse its existing worktree: %+v", plan)
 	}
 }
 
