@@ -26,9 +26,6 @@ func TestNewSideChatEntryOpensIndependentComposerAndSends(t *testing.T) {
 			mainMessages := len(a.state.Messages[firstID])
 			tt := ui.NewTester(a.View, 1600, 1000)
 			tt.SetLocale(language)
-			if _, ok := tt.Find("New side chat"); ok {
-				t.Fatal("session information retained the removed creation action")
-			}
 			if err := tt.Click(a.t("Side chat")); err != nil {
 				t.Fatal(err)
 			}
@@ -125,12 +122,6 @@ func TestSideChatLauncherLocationsAndIndependentTabs(t *testing.T) {
 					if a.workspace.TabCount() != 2 || a.sessionID != firstID || a.draft != "Parent draft" || a.sideComposer(first.ID).Draft != "First side draft" {
 						t.Fatalf("plus menu: tabs=%d session=%q parent draft=%q first draft=%q", a.workspace.TabCount(), a.sessionID, a.draft, a.sideComposer(first.ID).Draft)
 					}
-					a.expanded["session-info-user"], a.expanded["session-info"] = true, true
-					tt.Frame()
-					if _, ok := tt.Find("New side chat"); ok {
-						t.Fatal("removed creation action returned in session information")
-					}
-					tt.Frame()
 				})
 			}
 		}

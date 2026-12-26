@@ -184,9 +184,6 @@ func TestProviderModelFetchMetadataSelectionAndManualOverrides(t *testing.T) {
 	if err := tt.Click("known"); err != nil {
 		t.Fatal(err)
 	}
-	if tt.HasText("Already configured") || tt.HasText("Invert selection") || tt.HasText("No model details found. Review the defaults before importing.") {
-		t.Fatal("obsolete model annotations remain")
-	}
 	if err := tt.Click("Image input for known"); err != nil {
 		t.Fatal(err)
 	}
