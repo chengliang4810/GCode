@@ -112,6 +112,7 @@ func TestDesktopNotificationConnectionHasNoSessionTarget(t *testing.T) {
 }
 
 func TestDesktopNotificationsIndependentSettings(t *testing.T) {
+	active := activeNotificationRun(t)
 	for _, test := range []struct {
 		name                         string
 		prefs                        contracts.NotificationSettings
@@ -126,7 +127,7 @@ func TestDesktopNotificationsIndependentSettings(t *testing.T) {
 		{"master sound off", contracts.NotificationSettings{Completion: true}, false, false, false, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			snapshot := activeNotificationRun(t)
+			snapshot := contracts.CloneSnapshot(active)
 			snapshot.Settings.Notifications = test.prefs
 			n := notificationTestController(snapshot)
 			snapshot.Runs[0].Status = "completed"
@@ -204,6 +205,7 @@ func TestDesktopNotificationsAvoidSubagentFloodAndReconnectDuplicates(t *testing
 }
 
 func TestDesktopNotificationsUserSideChatsAndForks(t *testing.T) {
+	active := activeNotificationRun(t)
 	for _, conversation := range []struct {
 		name string
 		side bool
@@ -218,7 +220,7 @@ func TestDesktopNotificationsUserSideChatsAndForks(t *testing.T) {
 				{"failure", notificationError},
 			} {
 				t.Run(event.name, func(t *testing.T) {
-					snapshot := activeNotificationRun(t)
+					snapshot := contracts.CloneSnapshot(active)
 					snapshot.Sessions[0].ParentSessionID = "user-parent"
 					snapshot.Sessions[0].SideChat = conversation.side
 					n := notificationTestController(snapshot)
