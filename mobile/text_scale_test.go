@@ -1,9 +1,6 @@
 package main
 
 import (
-	"image/png"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -106,19 +103,7 @@ func TestSettingsRowsExposeTheirValuesToAccessibility(t *testing.T) {
 	}
 }
 
-// TestRenderLargeTextScale writes the three core destinations at the two
-// acceptance widths. The images are evidence for manual inspection: Tester
-// proves the native layout boxes and accessibility tree, but not Android's
-// final font rasterisation. Set GCODE_TEXT_SCALE_DIR when capturing them.
 func TestRenderLargeTextScale(t *testing.T) {
-	dir := os.Getenv("GCODE_TEXT_SCALE_DIR")
-	if dir == "" {
-		t.Skip("set GCODE_TEXT_SCALE_DIR to write the large-text evidence images")
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-
 	screens := []struct {
 		name string
 		make func() *app
@@ -158,27 +143,15 @@ func TestRenderLargeTextScale(t *testing.T) {
 
 	for _, screen := range screens {
 		for _, shape := range shapes {
-			screen, shape := screen, shape
 			t.Run(screen.name+"/"+shape.name, func(t *testing.T) {
 				a := screen.make()
 				tt := ui.NewTester(a.view, float32(shape.w), float32(shape.h))
+				defer tt.Close()
 				tt.SetScale(3)
 				tt.SetPreferences(ui.Preferences{TextScale: 2})
 				tt.Frame()
 
 				checkLargeTextLayout(t, tt, a, shape.w, shape.h)
-				path := filepath.Join(dir, screen.name+"-"+shape.name+"-text-scale-2x.png")
-				f, err := os.Create(path)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := png.Encode(f, tt.Image()); err != nil {
-					_ = f.Close()
-					t.Fatal(err)
-				}
-				if err := f.Close(); err != nil {
-					t.Fatal(err)
-				}
 			})
 		}
 	}

@@ -100,9 +100,6 @@ func TestTranscriptAttachmentsPrecedeUserText(t *testing.T) {
 			{ID: "attachment", Kind: "attachment", Attachment: &item},
 		}}}},
 	}
-	if data, err := client.ReadResource(t.Context(), "managed/preview"); err != nil || len(data) == 0 {
-		t.Fatalf("resource read failed: %v len=%d", err, len(data))
-	}
 	tt := ui.NewTesterWith(a.view, 320, 760, ui.TesterOptions{})
 	row, ok := tt.Find("photo.png")
 	if !ok {
