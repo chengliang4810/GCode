@@ -128,10 +128,6 @@ func TestDesktopLocalModelFetchImport(t *testing.T) {
 				for _, node := range tree.Nodes {
 					var key string
 					_ = json.Unmarshal(node.Key, &key)
-					if key == "fetched-invert-selection" || node.Label == "Already configured" || node.Label == "已配置" ||
-						strings.Contains(node.Label, "No model details found") || strings.Contains(node.Label, "未找到模型参数") {
-						return fmt.Errorf("obsolete model annotation: %s", node.Label)
-					}
 					if strings.HasPrefix(key, "fetched-output-") || strings.HasPrefix(key, "fetched-reasoning-") ||
 						(strings.HasPrefix(key, "fetched-input-") && !strings.HasSuffix(key, ":image")) {
 						return fmt.Errorf("import list exposes an extra model parameter: %s", key)

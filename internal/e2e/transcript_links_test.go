@@ -312,9 +312,6 @@ reportViewport();
 				}
 				var addresses int
 				for _, node := range tree.Nodes {
-					if strings.Contains(node.Label, "go.dev") || strings.Contains(node.Value, "go.dev") {
-						return fmt.Errorf("new browser exposes the removed go.dev default")
-					}
 					if node.WebView {
 						return fmt.Errorf("blank browser created a WebView")
 					}

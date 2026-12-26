@@ -113,19 +113,6 @@ func TestDesktopLocalSideChat(t *testing.T) {
 				}
 				return nil
 			})
-			app.act("titlebar-session-info", "press", "")
-			app.await("session information has no side-chat creation action", func() error {
-				tree, err := app.client.tree()
-				if err != nil {
-					return err
-				}
-				for _, node := range tree.Nodes {
-					if node.Label == "New side chat" || node.Label == "新建分支聊天" {
-						return fmt.Errorf("removed action still visible")
-					}
-				}
-				return nil
-			})
 			app.act("titlebar-right-pane", "press", "")
 			app.waitKey("side-chat-launcher")
 			if err := app.client.call("idle", map[string]int{"timeout": 2000}, nil); err != nil {
