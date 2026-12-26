@@ -248,7 +248,7 @@ func TestBranchCreationOpensCopiedTopLevelConversation(t *testing.T) {
 }
 
 func TestSidebarBranchMenuOffersBothBranchActions(t *testing.T) {
-	a := footerGitTestApp(t)
+	a := gitProjectApp(t, initDesktopRepo(t))
 	firstID := a.state.Sessions[0].ID
 	a.selectSession(firstID)
 	tt := ui.NewTester(a.View, 1320, 880)
