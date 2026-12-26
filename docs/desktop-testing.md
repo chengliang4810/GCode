@@ -28,6 +28,8 @@ go run ./scripts/desktop-e2e -native -timeout 30m -out-dir output/native-e2e
 
 桌面 E2E 有独立的构建标签和驱动，另行计时。比较 PR 墙钟时，从同一轮最早创建的工作流算到最后一项检查结束。并行任务的耗时不可相加，提前失败的轮次单列。
 
+核对模型请求保留期和分页时，建议把临时目录放在至少有 1 GiB 空闲空间的卷上。空间不足时宿主会显示磁盘提示，可能提前回收记录或暂停写入。保留现场的无障碍树和磁盘状态，区分未记录、已回收与界面加载失败。
+
 ## 测试边界
 
 除普通 Go 测试外，桌面和工作台的组件测试在同包 `*_test.go` 中使用 `ui.Tester`，通过真实业务核心与隔离存储执行操作。E2E 位于 `internal/e2e`，通过 MyGo `plugins/automation` 操作应用。驱动先检查 MyGo 源码锁与普通构建的依赖，再构建带 `e2e` 标签的桌面程序。内存平台额外使用 `gcode_headless_e2e` 标签。自动化连接仅用于测试进程，桌面与本机核心直接调用 Go 接口。
@@ -35,7 +37,7 @@ go run ./scripts/desktop-e2e -native -timeout 30m -out-dir output/native-e2e
 | 范围 | 操作与结果 |
 | --- | --- |
 | 配置与资源 | 通过设置页保存通用设置、供应商、模型与凭据，检查设置、模型和凭据分开存放。重启后检查选择、目录和项目指令。 |
-| 模型请求诊断 | `TestDesktopLocalModelRequests` 在中文浅色和英文深色主题中核对默认关闭、空列表、配置持久化和重启回读，使用独立本地 HTTP 服务返回 2000 输入和 500 缓存 Token，把最早一条请求设为 25 小时前，重启后核对目录已删除且其余 41 条或 21 条仍在，检查请求列表首末页和相邻页切换、早期请求详情、25.0% 命中率、项目指令分项、各详情页和长消息翻页。 |
+| 模型请求诊断 | `TestDesktopLocalModelRequests` 在中文浅色和英文深色主题中核对默认关闭、空列表、配置持久化和重启回读。独立本地 HTTP 服务返回 2000 输入和 500 缓存 Token。首末页打开的记录来自两次对话，中间行通过宿主存储写入真实请求副本。把最早一条请求设为 25 小时前，重启后核对目录已删除且其余 41 条或 21 条仍在，检查首末页和相邻页切换、早期请求详情、25.0% 命中率、项目指令分项、各详情页和长消息翻页。 |
 | Hook 凭据 | `TestDesktopLocalHookCredentials` 校验重启后只在凭据文件中保留 HTTP 请求头，重命名 Hook 后继续生效，清空后不再保留。 |
 | 会话与任务 | 发送消息，检查流式输出、插话、提问和显式提交，检查 Goal、计划、任务进度、子代理与工具调用的状态。 |
 | 队列与插话 | `TestDesktopLocalQueueAndSteering` 在首次回复期间排队四条消息，编辑、删除、拖动排序，将其中一条转为插话。核对模型接收的顺序、三次执行记录和空队列。 |
@@ -53,7 +55,7 @@ go run ./scripts/desktop-e2e -native -timeout 30m -out-dir output/native-e2e
 
 默认模型交互由隔离的本地 HTTP 服务提供。若显式设置 `GCODE_E2E_DEVICE_MODEL_PROVIDER_FILE`，`TestDesktopNativePairedDeviceSwitch` 读取一个仅配置单个模型的供应商 JSON 文件，在两个宿主上使用该供应商。单独运行 `TestDesktopRemotePairingAndConversation` 需要 `GCODE_E2E_REMOTE_URL` 和宿主为本次验收签发的 `GCODE_E2E_REMOTE_CODE`。此流程在目标宿主配对、建立会话并发送模型请求。只为已授权的验收环境提供这些值，凭据文件放在仓库外。
 
-`TestDesktopLocalLongSessionSwitch` 可通过 `GCODE_SESSION_SOAK` 增加切换轮次。值 `1` 使用 80 轮，`markdown` 使用富文本并运行 12 轮，`extended` 使用富文本并运行 240 轮。延长测试时相应提高 `-timeout`。
+`TestDesktopLocalLongSessionSwitch` 通过宿主创建 128 轮历史后分出三个会话。四个会话各发送一条独立消息，关闭宿主后回读日志，逐一核对 129 条用户消息和末条消息 ID，再重启桌面端切换会话。可通过 `GCODE_SESSION_SOAK` 增加切换轮次。值 `1` 使用 80 轮，`markdown` 使用富文本并运行 12 轮，`extended` 使用富文本并运行 240 轮。延长测试时相应提高 `-timeout`。
 
 ## 证据
 
