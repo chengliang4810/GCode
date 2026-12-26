@@ -48,13 +48,10 @@ func TestToolOutputAndPromptSurviveRestartAndRootSwitch(t *testing.T) {
 	}
 	core = openStorageTestCore(t, home)
 	defer core.Close()
-	core.mu.Lock()
-	err = core.journal.EnsureLoaded(session.ID)
-	restored := model.CloneMessages(core.journal.Transcripts[session.ID].Context)
-	prefix := model.ClonePrompt(core.journal.Transcripts[session.ID].Prompt)
-	core.mu.Unlock()
-	if err != nil || len(restored) != 1 || restored[0].OutputFile != path || prefix.System != prompt.System || prefix.Effort != prompt.Effort || len(prefix.Tools) != 1 {
-		t.Fatalf("restart lost stable context: %v history=%+v prompt=%+v", err, restored, prefix)
+	transcript := readTestTranscript(t, core, session.ID)
+	restored, prefix := transcript.Context, transcript.Prompt
+	if len(restored) != 1 || restored[0].OutputFile != path || prefix.System != prompt.System || prefix.Effort != prompt.Effort || len(prefix.Tools) != 1 {
+		t.Fatalf("restart lost stable context: history=%+v prompt=%+v", restored, prefix)
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != full {
 		t.Fatal("full output was moved, removed or changed")

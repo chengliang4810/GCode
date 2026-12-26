@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	sessionstore "gcode/internal/session/store"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -14,6 +13,8 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	sessions "gcode/internal/session"
+	sessionstore "gcode/internal/session/store"
 	"gcode/internal/storage"
 )
 
@@ -38,6 +39,21 @@ func openStorageTestCore(t *testing.T, home string) *Host {
 		t.Fatal(err)
 	}
 	return core
+}
+
+func readTestTranscript(t *testing.T, core *Host, id string) sessions.Transcript {
+	t.Helper()
+	core.mu.Lock()
+	defer core.mu.Unlock()
+	if err := core.journal.EnsureLoaded(id); err != nil {
+		t.Fatal(err)
+	}
+	data := core.journal.Transcripts[id]
+	return sessions.Transcript{
+		History: model.CloneMessages(data.History),
+		Context: model.CloneMessages(data.Context),
+		Prompt:  model.ClonePrompt(data.Prompt),
+	}
 }
 
 func storeTestMessage(t *testing.T, core *Host, sessionID, text string) {
@@ -85,11 +101,8 @@ func TestConversationStorageSwitchKeepsHistoryAndWorkspaceAtOrigin(t *testing.T)
 	if core.state.Sessions[index].CWD != old.CWD || core.state.Sessions[index].StorageRootID != old.StorageRootID {
 		t.Fatal("old conversation changed storage identity")
 	}
-	core.mu.Lock()
-	err := core.journal.EnsureLoaded(old.ID)
-	history := model.CloneMessages(core.journal.Transcripts[old.ID].History)
-	core.mu.Unlock()
-	if err != nil || len(history) != 1 || history[0].Text != "historical-private-body" {
+	history := readTestTranscript(t, core, old.ID).History
+	if len(history) != 1 || history[0].Text != "historical-private-body" {
 		t.Fatal("history was not reconstructed across roots")
 	}
 	storeTestMessage(t, core, old.ID, "continued-in-original-root")
@@ -193,11 +206,9 @@ func TestOfflineHistoricalRootDoesNotBecomeEmptyConversation(t *testing.T) {
 	if err := os.Rename(offline, first); err != nil {
 		t.Fatal(err)
 	}
-	core.mu.Lock()
-	err := core.journal.EnsureLoaded(old.ID)
-	core.mu.Unlock()
-	if err != nil || len(core.journal.Transcripts[old.ID].History) != 1 {
-		t.Fatal("reattached history could not be restored", err)
+	history := readTestTranscript(t, core, old.ID).History
+	if len(history) != 1 || history[0].Text != "must-not-disappear" {
+		t.Fatal("reattached history could not be restored")
 	}
 }
 
@@ -237,12 +248,12 @@ func TestConversationCommitFailureKeepsPreviousRecord(t *testing.T) {
 	}
 	core = openStorageTestCore(t, home)
 	defer core.Close()
-	core.mu.Lock()
-	err = core.journal.EnsureLoaded(session.ID)
-	titleAfterRestart := core.state.Sessions[core.state.SessionIndex(session.ID)].Title
-	historyAfterRestart := model.CloneMessages(core.journal.Transcripts[session.ID].History)
-	core.mu.Unlock()
-	if err != nil || titleAfterRestart != session.Title || len(historyAfterRestart) != 1 {
+	history := readTestTranscript(t, core, session.ID).History
+	state, err := core.Snapshot(t.Context(), session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Sessions) != 1 || state.Sessions[0].Title != session.Title || len(history) != 1 || history[0].Text != "committed history" {
 		t.Fatal("a rejected operation changed the restarted conversation")
 	}
 }
@@ -671,17 +682,8 @@ func TestCloseFlushesOnlineConversationWhenHistoricalRootIsOffline(t *testing.T)
 	if core.state.Sessions[core.state.SessionIndex(old.ID)].Title != old.Title {
 		t.Fatal("the index committed metadata for a conversation whose record could not be saved")
 	}
-	core.mu.Lock()
-	ensureErr = core.journal.EnsureLoaded(fresh.ID)
-	if ensureErr == nil {
-		ensureErr = core.journal.EnsureLoaded(old.ID)
-	}
-	freshHistory := model.CloneMessages(core.journal.Transcripts[fresh.ID].History)
-	oldHistory := model.CloneMessages(core.journal.Transcripts[old.ID].History)
-	core.mu.Unlock()
-	if ensureErr != nil {
-		t.Fatal(ensureErr)
-	}
+	freshHistory := readTestTranscript(t, core, fresh.ID).History
+	oldHistory := readTestTranscript(t, core, old.ID).History
 	if len(freshHistory) != 1 || freshHistory[0].Text != "pending final flush" {
 		t.Fatal("an offline historical root prevented the online conversation's final flush")
 	}
