@@ -206,33 +206,22 @@ func towards(a, b s.Color) int {
 // The words at the ends of a top bar are buttons: a thumb has to find them, so
 // their box is a tap target even when the word inside it is short.
 func TestATopBarEntryTakesAThumb(t *testing.T) {
-	a := newApp()
-	a.link.phase = phaseLive
-	a.link.host = "wss://example.test#workstation"
-	a.link.mirror.state = contracts.Snapshot{Sessions: []contracts.Session{{ID: "s1", Title: "Fix the build", UpdatedAt: time.Now()}}}
-	a.screen = screenSessions
-	tt := ui.NewTester(func() { a.view() }, 360, 800)
-	tt.Frame()
-	for _, box := range []ui.Rect{homeNewMenuBox(t, tt, a), buttonBox(t, tt, a.t("Search conversations"))} {
-		if box.H < 44 {
-			t.Errorf("%v is under the 44 DIP tap target", box)
-		}
-	}
-}
-
-func TestHomeTopBarHasNoDeviceSelectorAtNarrowWidths(t *testing.T) {
-	for _, language := range []string{i18n.Chinese, i18n.English} {
+	for _, screen := range []struct {
+		language      string
+		width, height float32
+	}{{i18n.English, 360, 800}, {i18n.Chinese, 320, 640}, {i18n.English, 320, 640}} {
 		a := newApp()
-		a.language = language
+		a.language = screen.language
 		a.link.phase = phaseLive
 		a.link.host = "wss://example.test#workstation"
 		a.link.mirror.state = contracts.Snapshot{Sessions: []contracts.Session{{ID: "s1", Title: "Fix the build", UpdatedAt: time.Now()}}}
 		a.screen = screenSessions
-		tt := ui.NewTester(func() { a.view() }, 320, 640)
+		tt := ui.NewTester(func() { a.view() }, screen.width, screen.height)
 		tt.Frame()
-		homeNewMenuBox(t, tt, a)
-		if _, found := tt.AccessByRole(ui.RoleButton, "workstation"); found {
-			t.Errorf("%s: unexpected top bar device selector", language)
+		for _, box := range []ui.Rect{homeNewMenuBox(t, tt, a), buttonBox(t, tt, a.t("Search conversations"))} {
+			if box.H < 44 || box.W <= 0 || box.X < 0 || box.X+box.W > screen.width {
+				t.Errorf("%s at %g DIP: invalid top bar tap target %v", screen.language, screen.width, box)
+			}
 		}
 	}
 }

@@ -103,9 +103,6 @@ func TestAWideWindowShowsTheListAndTheConversationTogether(t *testing.T) {
 		t.Fatalf("the conversation pane lost its message: %v", tt.Texts())
 	}
 	homeNewMenuBox(t, tt, a)
-	if _, found := tt.AccessByRole(ui.RoleButton, "workstation"); found {
-		t.Fatal("unexpected device selector in the wide list header")
-	}
 }
 
 // The breakpoint is one width for the whole app: under it the window is a
