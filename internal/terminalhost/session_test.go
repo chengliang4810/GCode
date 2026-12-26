@@ -96,14 +96,7 @@ func TestRealShellInputResizeInterruptDetachAndExit(t *testing.T) {
 	if _, err = first.Write([]byte{3}); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		output := string(host.History()[beforeInterrupt:])
-		if strings.Contains(output, "PS ") || strings.Contains(output, "$ ") || strings.Contains(output, "# ") {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	waitShellPrompt(t, host, beforeInterrupt)
 	write(proof("interrupt.txt", "interrupted"))
 	waitProof("interrupt.txt", "interrupted")
 
