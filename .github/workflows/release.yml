@@ -96,9 +96,10 @@ jobs:
           CGO_ENABLED: "1"
         shell: bash
         run: |
-          # The host and desktop suites are far too slow under the race
-          # detector to finish in one job; they run without it in the next step.
-          packages=$(go list ./... | grep -v -e '/internal/host$' -e '/internal/desktop$')
+          # Keep the real credential command out of the parallel Windows
+          # process startup burst. Its production timeout remains in force.
+          go test -race ./internal/mcp -count=1 -timeout 25m
+          packages=$(go list ./... | grep -Ev '^gcode/internal/(host|desktop|mcp)$')
           go test -race $packages -count=1 -timeout 25m
       - name: Core regression checks
         run: go test ./internal/host ./internal/desktop -count=1 -timeout 45m
