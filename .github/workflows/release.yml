@@ -17,7 +17,7 @@ permissions:
 
 concurrency:
   group: ${{ inputs.verify_android && 'android-verification' || 'desktop-release' }}-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   prepare:
@@ -65,100 +65,133 @@ jobs:
             exit 1
           fi
 
-  verify:
+  checks:
     needs: prepare
     if: inputs.verify_android != true
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest]
-        suite: [checks, race, core]
-        include:
-          - os: windows-latest
-            suite: host-a
-          - os: windows-latest
-            suite: host-b
-          - os: windows-latest
-            suite: race-integration
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - &setup-go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
-      - name: Use the physical temporary directory on macOS
+      - &temp
+        name: Use a physical scratch directory for macOS tests
         if: runner.os == 'macOS'
-        run: echo "TMPDIR=$(cd "$TMPDIR" && pwd -P)" >> "$GITHUB_ENV"
+        run: |
+          temp=$(cd "$RUNNER_TEMP" && pwd -P)
+          echo "TMPDIR=$temp" >> "$GITHUB_ENV"
       - name: Platform regressions
-        if: matrix.suite == 'checks'
         run: >-
           go test ./internal/agent ./internal/host ./internal/workbench ./internal/ripgrep
           -run 'Test(HookProcessReceivesTypedEnvironmentWithoutJSONLeak|ReadImagesReachEveryProtocolAndSurviveRestart|TabTooltipUsesDetachedSystemFontAndSnappedLineBox|EmbeddedRipgrep|InstallBundledSearch|ConcurrentPublishKeepsWinner)'
           -count=1 -timeout 2m
       - name: Mobile frame timing
-        if: matrix.suite == 'checks'
         run: go test ./mobile -run '^TestPhoneFrameWorkFitsOneFrame$' -count=1
+      - name: Race checks
+        env:
+          CGO_ENABLED: "1"
+        shell: bash
+        run: go test -race ./internal/mcp -count=1 -timeout 25m
       - name: Static checks
-        if: matrix.suite == 'checks'
+        shell: bash
         run: |
           go vet ./...
           go vet -tags=e2e ./...
       - name: Native UI static checks
-        if: matrix.suite == 'checks'
         # Match the packaging scripts: the UI analyzer does not need CoreML's
         # CGO types. Native code remains covered by the race and Go vet steps.
         env:
           CGO_ENABLED: "0"
         run: go tool mygo vet .
       - name: Format checks
-        if: matrix.suite == 'checks'
         shell: bash
         run: test -z "$(gofmt -l cmd internal mobile scripts)"
       - name: Shared controls boundary
-        if: matrix.suite == 'checks'
         run: go test ./internal/desktop -run 'Test(SettingsControls|InspectSettingsControls)'
+
+  core:
+    needs: prepare
+    if: inputs.verify_android != true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            shard: all
+          - os: windows-latest
+            shard: A-C
+          - os: windows-latest
+            shard: D-Q
+          - os: windows-latest
+            shard: R-S
+          - os: windows-latest
+            shard: rest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - *checkout
+      - *setup-go
+      - *temp
       - name: Core regression checks
-        if: matrix.suite == 'core'
-        shell: bash
-        run: |
-          packages=(./internal/desktop)
-          if [[ "$RUNNER_OS" == macOS ]]; then packages+=(./internal/host); fi
-          go test "${packages[@]}" -count=1 -timeout 45m
-      - name: Host regression checks
-        if: startsWith(matrix.suite, 'host-')
         shell: bash
         env:
-          SHARD: ${{ matrix.suite }}
+          SHARD: ${{ matrix.shard }}
         run: |
-          # Complementary filters also cover new tests, examples and fuzz seeds.
-          flag=-run
-          if [[ "$SHARD" == host-b ]]; then flag=-skip; fi
-          go test ./internal/host -count=1 -timeout 45m "$flag" '^Test[A-M]'
-      - name: Race checks
-        if: matrix.suite == 'race'
-        env:
-          CGO_ENABLED: "1"
+          # The complement includes examples, fuzz seeds and future test names.
+          case "$SHARD" in
+            all) set -- ;;
+            rest) set -- -skip '^Test[A-S]' ;;
+            *) set -- -run "^Test[$SHARD]" ;;
+          esac
+          go test ./internal/host ./internal/desktop -count=1 -timeout 45m "$@"
+
+  race:
+    needs: prepare
+    if: inputs.verify_android != true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            suite: all
+          - os: windows-latest
+            suite: internal
+          - os: windows-latest
+            suite: integration
+          - os: windows-latest
+            suite: other
+    runs-on: ${{ matrix.os }}
+    env:
+      CGO_ENABLED: "1"
+    steps:
+      - *checkout
+      - *setup-go
+      - *temp
+      - name: Package race checks
         shell: bash
+        env:
+          SUITE: ${{ matrix.suite }}
         run: |
-          exclude='^gcode/internal/(host|desktop)$'
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            exclude='^gcode/internal/(host|desktop|mcp|remote|workbench)$'
-          fi
-          packages=$(go list ./... | grep -Ev "$exclude")
+          # Core runs the focused race suite below. MCP runs in checks.
+          packages=$(go list ./... | grep -Ev '^gcode/internal/(host|desktop|mcp)$')
+          integration='^gcode/internal/(remote|workbench)$'
+          case "$SUITE" in
+            all) ;;
+            internal) packages=$(echo "$packages" | grep '^gcode/internal/' | grep -Ev "$integration") ;;
+            integration) packages=$(echo "$packages" | grep -E "$integration") ;;
+            other) packages=$(echo "$packages" | grep -v '^gcode/internal/') ;;
+            *) exit 1 ;;
+          esac
           go test -race $packages -count=1 -timeout 25m
-      - name: Windows integration race checks
-        if: matrix.suite == 'race-integration'
-        env:
-          CGO_ENABLED: "1"
-        shell: bash
-        run: |
-          # Give the real PowerShell credential command its own process startup window.
-          go test -race ./internal/mcp -count=1 -timeout 25m
-          go test -race ./internal/remote ./internal/workbench -count=1 -timeout 25m
       - name: Core concurrency regressions
-        if: matrix.suite == 'race'
+        if: matrix.suite == 'all' || matrix.suite == 'internal'
         run: >-
           go test -race ./internal/host ./internal/desktop -count=1 -timeout 10m
           -run 'Test(EventResume|RunningConversationFlushes|ProjectFileLoadingCancelsOnDeleteAndShutdown|ProjectFileRefreshDiscardsSupersededResults|ManualCompactionPersistenceFailure|GlobalInstructions|SettingsGlobalInstructions|WindowCloseStartsCleanup|BackgroundSubagentNotifiesParentAfterItsTurnEnds)'
@@ -172,20 +205,16 @@ jobs:
         include:
           - os: windows-latest
             target: windows-amd64
-          - os: macos-latest
+          - os: macos-15-intel
             target: darwin-amd64
-          - os: macos-latest
+          - os: macos-15
             target: darwin-arm64
           - os: macos-latest
             target: darwin-universal
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
+      - *checkout
+      - *setup-go
       - name: Build Windows
         if: runner.os == 'Windows'
         shell: pwsh
@@ -254,7 +283,7 @@ jobs:
           path: build/mobile/android/gcode-${{ needs.prepare.outputs.version }}.apk
 
   publish:
-    needs: [prepare, verify, package, android]
+    needs: [prepare, checks, core, race, package, android]
     if: needs.prepare.outputs.release == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
