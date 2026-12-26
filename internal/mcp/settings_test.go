@@ -106,14 +106,15 @@ func TestMCPCredentialsBoundToIdentityAndEndpoint(t *testing.T) {
 
 func TestMCPConfigResolveTrustedEnvironmentAndSecretCommand(t *testing.T) {
 	t.Setenv("GCODE_MCP_EXAMPLE", "private-value")
-	command := "!echo from-command"
+	command := `!printf '%s' "$MCP_TEST_VALUE"`
 	if runtime.GOOS == "windows" {
-		// Exercise the real PowerShell process without loading cmdlet modules for echo.
-		command = "![Console]::WriteLine('from-command')"
+		command = `![Console]::WriteLine($env:MCP_TEST_VALUE)`
 	}
-	c := Config{Name: "env", ID: "env", Command: "example", CWD: "tools", Env: map[string]string{
-		"TOKEN": "prefix-$" + "{GCODE_MCP_EXAMPLE}", "GCODE_CUSTOM": command,
-	}}
+	c := Config{
+		Name: "env", ID: "env", Command: "example", CWD: "tools",
+		ProcessEnv: map[string]string{"MCP_TEST_VALUE": "from-command"},
+		Env:        map[string]string{"TOKEN": "prefix-${GCODE_MCP_EXAMPLE}", "GCODE_CUSTOM": command},
+	}
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, "tools"), 0700); err != nil {
 		t.Fatal(err)
