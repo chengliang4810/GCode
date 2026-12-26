@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -105,8 +106,13 @@ func TestMCPCredentialsBoundToIdentityAndEndpoint(t *testing.T) {
 
 func TestMCPConfigResolveTrustedEnvironmentAndSecretCommand(t *testing.T) {
 	t.Setenv("GCODE_MCP_EXAMPLE", "private-value")
+	command := "!echo from-command"
+	if runtime.GOOS == "windows" {
+		// Exercise the real PowerShell process without loading cmdlet modules for echo.
+		command = "![Console]::WriteLine('from-command')"
+	}
 	c := Config{Name: "env", ID: "env", Command: "example", CWD: "tools", Env: map[string]string{
-		"TOKEN": "prefix-$" + "{GCODE_MCP_EXAMPLE}", "GCODE_CUSTOM": "!echo from-command",
+		"TOKEN": "prefix-$" + "{GCODE_MCP_EXAMPLE}", "GCODE_CUSTOM": command,
 	}}
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, "tools"), 0700); err != nil {
@@ -119,7 +125,7 @@ func TestMCPConfigResolveTrustedEnvironmentAndSecretCommand(t *testing.T) {
 	if cwd != filepath.Join(root, "tools") || config.Env["TOKEN"] != "prefix-private-value" || config.Env["GCODE_CUSTOM"] != "from-command" {
 		t.Fatalf("unexpected config %+v %q", config, cwd)
 	}
-	if c.Env["GCODE_CUSTOM"][0] != '!' || strings.Contains(SanitizeText("from-command", config), "from-command") {
+	if c.Env["GCODE_CUSTOM"] != command || strings.Contains(SanitizeText("from-command", config), "from-command") {
 		t.Fatal("credential resolution mutated settings or leaked output")
 	}
 	for _, invalid := range []Config{
