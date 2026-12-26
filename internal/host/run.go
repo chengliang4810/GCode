@@ -122,22 +122,20 @@ func (e *Host) sendWithCheckoutLocked(send contracts.SendMessage, checkout *gitw
 			return err
 		}
 	}
-	promptCWD, err := e.sessionPromptDirectoryLocked(session)
-	if err != nil {
-		return err
-	}
-	e.state.Sessions[index] = session
-	prompt := ""
-	switch {
-	case prepared != nil && !session.PlanMode:
+	var prompt string
+	if prepared != nil && !session.PlanMode {
 		prompt = prepared.prompt
-	default:
-		var err error
+	} else {
+		promptCWD, err := e.sessionPromptDirectoryLocked(session)
+		if err != nil {
+			return err
+		}
 		prompt, err = e.expandPromptLocked(promptCWD, send.Text)
 		if err != nil {
 			return err
 		}
 	}
+	e.state.Sessions[index] = session
 	if run := e.runs[sessionID]; run != nil {
 		if session.Archived {
 			return errors.New("wait for the archived conversation to stop before sending")
