@@ -126,7 +126,7 @@ func TestMCPConfigResolveTrustedEnvironmentAndSecretCommand(t *testing.T) {
 	if cwd != filepath.Join(root, "tools") || config.Env["TOKEN"] != "prefix-private-value" || config.Env["GCODE_CUSTOM"] != "from-command" {
 		t.Fatalf("unexpected config %+v %q", config, cwd)
 	}
-	if c.Env["GCODE_CUSTOM"][0] != '!' || strings.Contains(SanitizeText("from-command", config), "from-command") {
+	if c.Env["GCODE_CUSTOM"] != command || strings.Contains(SanitizeText("from-command", config), "from-command") {
 		t.Fatal("credential resolution mutated settings or leaked output")
 	}
 	for _, invalid := range []Config{
