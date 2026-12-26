@@ -93,9 +93,27 @@ jobs:
           -count=1 -timeout 2m
       - name: Mobile frame timing
         run: go test ./mobile -run '^TestPhoneFrameWorkFitsOneFrame$' -count=1
-      - name: macOS core regressions
+      - name: macOS core and race checks
         if: runner.os == 'macOS'
-        run: go test ./internal/host ./internal/desktop -count=1 -timeout 45m
+        shell: bash
+        env:
+          CGO_ENABLED: "1"
+        run: &race-checks |
+          # Keep frame latency independent of the concurrent package runs.
+          timing='^TestEventGzipFlushesEveryFrame$'
+          go test -race ./internal/remote -run "$timing" -count=1
+          packages=$(go list ./... | grep -v -e '/internal/host$' -e '/internal/desktop$')
+          # Windows has dedicated jobs for these two packages.
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            go test ./internal/host ./internal/desktop -count=1 -timeout 45m &
+            core=$!
+          fi
+          status=0
+          go test -race $packages -skip "$timing" -count=1 -timeout 25m || status=$?
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            wait "$core" || status=$?
+          fi
+          exit "$status"
       - name: Windows host regressions
         if: runner.os == 'Windows'
         run: go test ./internal/host -count=1 -timeout 45m
@@ -115,17 +133,6 @@ jobs:
         run: test -z "$(gofmt -l cmd internal mobile scripts)"
       - name: Shared controls boundary
         run: go test ./internal/desktop -run 'Test(SettingsControls|InspectSettingsControls)'
-      - name: Race checks
-        if: runner.os == 'macOS'
-        shell: bash
-        env:
-          CGO_ENABLED: "1"
-        run: &race-checks |
-          # Measure each flush in isolation, with the same race instrumentation.
-          timing='^TestEventGzipFlushesEveryFrame$'
-          go test -race ./internal/remote -run "$timing" -count=1
-          packages=$(go list ./... | grep -v -e '/internal/host$' -e '/internal/desktop$')
-          go test -race $packages -skip "$timing" -count=1 -timeout 25m
       - name: Core concurrency regressions
         if: runner.os == 'macOS'
         run: &core-concurrency >-
