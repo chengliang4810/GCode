@@ -113,9 +113,11 @@ jobs:
         env:
           CGO_ENABLED: "1"
         run: &race-checks |
-          # Measure each flush in isolation, with the same race instrumentation.
-          timing='^TestEventGzipFlushesEveryFrame$'
+          # Keep flush latency and shell startup within their real deadlines
+          # without competing with parallel race builds and test processes.
+          timing='^Test(EventGzipFlushesEveryFrame|MCPConfigResolveTrustedEnvironmentAndSecretCommand)$'
           go test -race ./internal/remote -run "$timing" -count=1
+          go test -race ./internal/mcp -run "$timing" -count=1
           packages=$(go list ./... | grep -v -e '/internal/host$' -e '/internal/desktop$')
           # Windows uses separate desktop jobs. On macOS use one available
           # runner, with the host suite already finished before these start.
