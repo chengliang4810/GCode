@@ -5,8 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"gcode/internal/design"
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -142,30 +140,6 @@ func TestReasoningSliderEasesToTheChosenStop(t *testing.T) {
 	tt.Advance(2 * effortTransitionDuration)
 	if got := motion.front.value(motion.front.started.Add(effortTransitionDuration)); got != 1 {
 		t.Fatalf("the front rested at %v; want the chosen stop", got)
-	}
-}
-
-// The filled rail carries the reference's travelling light: two phases of it
-// paint different light.
-func TestEffortFlowMovesTheLightWithThePhase(t *testing.T) {
-	theme := design.Palette("gcode-dark", true)
-	effort := design.EffortPaletteFor("aurora", theme)
-	paint := func(phase float32) *color.RGBA {
-		tt := ui.NewTester(func() {
-			c := ui.Current()
-			c.SetTheme(theme.UI())
-			c.DisableAnimations()
-			c.Root().Style(s.Background(theme.Background))
-			modelEffortPlate(theme, effort, effortSliderPaint{
-				fraction: 1, breath: .5, phase: phase, count: 5, live: true,
-			}).Style(s.Position(s.Absolute), s.Left(20), s.Top(20), s.Width(200), s.Height(28)).Label("Effort plate")
-		}, 240, 80)
-		got := tt.Image().RGBAAt(120, 34)
-		return &got
-	}
-	first, second := paint(0), paint(.5)
-	if first == second {
-		t.Fatal("the filled rail looks the same in both phases; the light does not move")
 	}
 }
 

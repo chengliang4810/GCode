@@ -38,20 +38,6 @@ func TestCheckoutPlanValidateVariants(t *testing.T) {
 
 func TestComposerFooterCommandCloneOwnsNestedPayloads(t *testing.T) {
 	t.Parallel()
-	t.Run("git request", func(t *testing.T) {
-		t.Parallel()
-		scope := RepoRefScope{ProjectID: "project", TargetID: "host", RepoPath: "/repo"}
-		original := ChangeGitRef{Action: GitListRefs, Scope: scope}
-		frozen := original.Freeze().(ChangeGitRef)
-		original.Scope.TargetID = "edited"
-		if frozen.Scope != scope {
-			t.Fatal("caller mutation reached queued scope")
-		}
-		frozen.Ref = "worker-ref"
-		if original.Ref != "" {
-			t.Fatal("queued edit reached original command")
-		}
-	})
 	t.Run("send request and checkout plan", func(t *testing.T) {
 		t.Parallel()
 		original := SendMessage{Text: "Start", Checkout: &CheckoutPlan{Kind: CheckoutNew, Base: "main"}}

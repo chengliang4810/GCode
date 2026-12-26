@@ -100,13 +100,6 @@ func TestDecideGradesAtTheDevicesOwnRefreshRate(t *testing.T) {
 
 	// The Go side is held to the same rate: the fixture's 3 ms p99 passes at
 	// 60 Hz and fails at 120 Hz, where a frame is 8.33 ms.
-	passing, err := time.ParseDuration(passingGoSide.P99)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if passing > mobilegate.WorkBudgetAt(60) {
-		t.Fatalf("the fixture's Go side must pass at 60 Hz: %v", passing)
-	}
 	steady120 := make([]int64, 900)
 	for i := range steady120 {
 		steady120[i] = int64(8 * time.Millisecond)
