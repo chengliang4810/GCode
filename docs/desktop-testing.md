@@ -22,6 +22,12 @@ go run ./scripts/desktop-e2e -native -timeout 30m -out-dir output/native-e2e
 
 `-native` 打开真实窗口，需要可用图形会话。应用图标、Windows 标题栏、系统托盘与 WebView 导航按平台运行。Linux 可使用 `xvfb-run -a go run ./scripts/desktop-e2e -native`。系统输入法、WebView 实际画面和视觉一致性另行验收。
 
+## 排查间歇失败
+
+先固定提交、Go 版本和平台。每轮单独运行一次 `go test -json -count=1 -timeout 30m ./...`，记录进程的开始、结束和退出码。按包名、测试名和子测试名汇总。相同版本下既有通过又有失败时，保留失败日志并单独复现。编译失败、跳过、进程超时和同一断言每轮都失败应分开统计。
+
+桌面 E2E 有独立的构建标签和驱动，另行计时。比较 PR 墙钟时，从同一轮最早创建的工作流算到最后一项检查结束。并行任务的耗时不可相加，提前失败的轮次单列。
+
 ## 测试边界
 
 除普通 Go 测试外，桌面和工作台的组件测试在同包 `*_test.go` 中使用 `ui.Tester`，通过真实业务核心与隔离存储执行操作。E2E 位于 `internal/e2e`，通过 MyGo `plugins/automation` 操作应用。驱动先检查 MyGo 源码锁与普通构建的依赖，再构建带 `e2e` 标签的桌面程序。内存平台额外使用 `gcode_headless_e2e` 标签。自动化连接仅用于测试进程，桌面与本机核心直接调用 Go 接口。
