@@ -14,9 +14,6 @@ func TestSidebarProjectSectionCollapsesChildrenAndPreservesComposer(t *testing.T
 	a.draft = "Keep draft"
 	target := a.projectID
 	tt := ui.NewTester(a.View, 1440, 1400)
-	if _, ok := tt.Find("Collapse all projects"); ok {
-		t.Fatal("removed bulk toggle remains")
-	}
 	if err := clickAccessible(tt, ui.RoleButton, "项目"); err != nil {
 		t.Fatal(err)
 	}

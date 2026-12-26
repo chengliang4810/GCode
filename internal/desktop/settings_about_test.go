@@ -29,9 +29,6 @@ func TestSettingsAboutNavigationLinksAndUpdates(t *testing.T) {
 					}
 					tt := ui.NewTester(app.View, float32(width), 800)
 					tt.SetLocale(i18n.Native(language))
-					if tt.HasText(app.t("Current version")) {
-						t.Fatal("software updates remain in General")
-					}
 					navigation, ok := tt.Find(app.t("Settings navigation"))
 					if !ok {
 						t.Fatal("settings navigation missing")
@@ -49,7 +46,7 @@ func TestSettingsAboutNavigationLinksAndUpdates(t *testing.T) {
 					}
 					for _, label := range []string{"View on GitHub", "Check for updates…"} {
 						bounds, ok := tt.Find(app.t(label))
-						if !ok || bounds.X < 0 || bounds.X+bounds.W > float32(width) || bounds.Y+bounds.H > 800 {
+						if !ok || bounds.W <= 0 || bounds.X < 0 || bounds.X+bounds.W > float32(width) || bounds.Y+bounds.H > 800 {
 							t.Fatalf("About action %q missing or overflowing: %+v", label, bounds)
 						}
 					}

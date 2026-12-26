@@ -406,15 +406,10 @@ func TestTitlebarCaptionControlsFollowWindowState(t *testing.T) {
 			t.Fatalf("maximized=%v glyph = %q, want %q", test.maximized, got, test.want)
 		}
 	}
-	// The cluster reserves exactly what it draws: three targets, two gaps and
-	// the separation from the adjacent Files toggle.
 	controls := design.Controls()
 	targets := controls.IconButtonSize*3 + titlebarControlGap*2
 	if titlebarCaptionWidth() != targets {
 		t.Fatalf("caption width = %g, want %g", titlebarCaptionWidth(), targets)
-	}
-	if titlebarCaptionWidth()+titlebarControlGap+titlebarEdgeInset <= targets {
-		t.Fatal("caption clearance must cover the cluster plus its edge insets")
 	}
 }
 

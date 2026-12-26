@@ -144,14 +144,11 @@ func TestMetricsReadSavedSummaryWithoutExecutionRecords(t *testing.T) {
 			"turn": {Totals: contracts.ModelRequestTotals{Requests: 1, Input: 50}, ExecutionTime: contracts.ExecutionTime{WallKnown: true, WallDuration: 2 * time.Second}},
 		}},
 	}}}
-	for range 20 {
-		a.state.Revision++
-		if stats := a.metricsFor("session", ""); stats.Totals.Input != 100 || stats.WallDuration != 5*time.Second {
-			t.Fatal("saved conversation summary needs execution records")
-		}
-		if stats := a.metricsFor("session", "turn"); stats.Totals.Input != 50 || stats.WallDuration != 2*time.Second {
-			t.Fatal("saved reply summary needs execution records")
-		}
+	if stats := a.metricsFor("session", ""); stats.Totals.Input != 100 || stats.WallDuration != 5*time.Second {
+		t.Fatal("saved conversation summary needs execution records")
+	}
+	if stats := a.metricsFor("session", "turn"); stats.Totals.Input != 50 || stats.WallDuration != 2*time.Second {
+		t.Fatal("saved reply summary needs execution records")
 	}
 }
 

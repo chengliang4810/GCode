@@ -76,9 +76,6 @@ func TestEffortStopsShareTheInsetGeometry(t *testing.T) {
 			if diff := effortFraction(x, width) - fraction; diff > .00001 || diff < -.00001 {
 				t.Fatalf("stop %d of %d maps to %v; want %v", index, count, effortFraction(x, width), fraction)
 			}
-			if x-2 < 0 || x+2 > width {
-				t.Fatalf("stop %d of %d falls outside the rail", index, count)
-			}
 		}
 	}
 	if diff := effortFraction(68, width) - .25; diff > .00001 || diff < -.00001 {

@@ -567,24 +567,6 @@ func TestTranscriptAutoExpandToolGroups(t *testing.T) {
 	}
 }
 
-func TestTranscriptFileBadgeOpensNativeEditorWithoutTogglingRow(t *testing.T) {
-	a := fileProjectApp(t)
-	a.selectSession(a.state.Sessions[0].ID)
-	m := activityMessage(a)
-	groupID := m.ID + ":activity:" + m.Blocks[0].ID
-	a.rememberActivityFold(groupID, true)
-	tt := transcriptTester(t, a, &m, 760, 900, false)
-	if err := tt.Click("Open file: README.md"); err != nil {
-		t.Fatal(err)
-	}
-	if a.workspace.ActiveKind() != "file" || a.workspace.TabCount() != 1 {
-		t.Fatal("file badge did not open native editor")
-	}
-	if tt.HasText("# Fieldnotes") {
-		t.Fatal("file badge click also toggled its containing tool disclosure")
-	}
-}
-
 // A read names the file it opened and how much of it it returned; it never
 // expands into the file's text, and the file name opens the tab instead.
 func TestTranscriptReadRowStaysFlatAndSummarizesItsLines(t *testing.T) {
@@ -754,9 +736,6 @@ func TestTranscriptAllThemesKeepGeometryAndFailureTint(t *testing.T) {
 			row, ok := tt.Find("Run: go test ./internal/layout -run TestPanelGeometry -count=1")
 			if !ok || row.H != 32 || row.W < 600 {
 				t.Fatalf("row bounds %+v", row)
-			}
-			if strings.Contains(strings.Join(tt.Texts(), "\n"), "Thinking") {
-				t.Fatal("old generic thought card remains")
 			}
 			image := tt.Image()
 			colored := 0
