@@ -188,7 +188,7 @@ func TestTitlebarSessionInfoToggleUpdatesCardAndPressedState(t *testing.T) {
 }
 
 func TestTitlebarSlotsKeepVisibleControlsReachable(t *testing.T) {
-	service := testApp(t).service
+	core := projectCore(t, t.TempDir(), completeChat)
 	for _, width := range []int{900, 1320, 1600} {
 		for _, sidebar := range []bool{false, true} {
 			for _, files := range []bool{false, true} {
@@ -196,11 +196,7 @@ func TestTitlebarSlotsKeepVisibleControlsReachable(t *testing.T) {
 					for _, captions := range []float32{0, 108} {
 						name := fmt.Sprintf("%d-sidebar%t-files%t-takeover%t-caption%g", width, sidebar, files, takeover, captions)
 						t.Run(name, func(t *testing.T) {
-							a, err := NewWithOptions(service, Options{KeepServiceOpen: true})
-							if err != nil {
-								t.Fatal(err)
-							}
-							defer a.Close()
+							a := openTestWindow(t, core)
 							a.selectSession(a.state.Sessions[0].ID)
 							// The source adds '+' only after an existing chip.
 							a.workspace.OpenSurface("changes")
