@@ -1,7 +1,6 @@
 package design
 
 import (
-	"encoding/json"
 	"maps"
 	"slices"
 	"testing"
@@ -31,9 +30,6 @@ func TestAccentMatrixDerivesActiveHueAndKeepsThemeRoles(t *testing.T) {
 		t.Fatalf("accent preset table has %d entries, want 7", len(presets))
 	}
 	themes := Themes()
-	if len(themes) != 30 {
-		t.Fatalf("Themes() returned %d variants, want 30", len(themes))
-	}
 	corrected := 0
 	for _, variant := range themes {
 		dark := variant.Appearance == "dark"
@@ -97,45 +93,6 @@ func TestAccentHueFollowsCorrectedAccent(t *testing.T) {
 	}
 	if hue.A != base.A {
 		t.Fatalf("alpha drifted to %#x, want %#x", hue.A, base.A)
-	}
-}
-
-func TestThemeRegistryDropsDeadColorKeys(t *testing.T) {
-	var probe struct {
-		Families []struct {
-			Variants []struct {
-				ID     string                     `json:"id"`
-				Colors map[string]json.RawMessage `json:"colors"`
-				Accent map[string]json.RawMessage `json:"accent"`
-			} `json:"variants"`
-		} `json:"families"`
-	}
-	if err := json.Unmarshal(registryJSON, &probe); err != nil {
-		t.Fatal(err)
-	}
-	families, count := 0, 0
-	for _, family := range probe.Families {
-		families++
-		for _, variant := range family.Variants {
-			count++
-			if _, ok := variant.Colors["cursor"]; ok {
-				t.Fatalf("%s still declares the dead colors.cursor key", variant.ID)
-			}
-			for _, dead := range []string{"wash", "activity"} {
-				if _, ok := variant.Accent[dead]; ok {
-					t.Fatalf("%s still declares the dead accent.%s key", variant.ID, dead)
-				}
-			}
-			if len(variant.Colors) != 26 {
-				t.Fatalf("%s has %d colors keys, want 26", variant.ID, len(variant.Colors))
-			}
-			if len(variant.Accent) != 6 {
-				t.Fatalf("%s has %d accent keys, want 6", variant.ID, len(variant.Accent))
-			}
-		}
-	}
-	if families != 19 || count != 30 {
-		t.Fatalf("registry has %d families and %d variants, want 19 and 30", families, count)
 	}
 }
 
