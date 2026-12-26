@@ -9,10 +9,11 @@ import (
 )
 
 func TestSidebarProjectNewConversationHoverAndTarget(t *testing.T) {
+	root := initDesktopRepo(t)
 	for _, dark := range []bool{false, true} {
 		for _, width := range []float32{264, 350} {
 			t.Run(fmt.Sprintf("dark-%v-width-%g", dark, width), func(t *testing.T) {
-				a := footerGitTestApp(t)
+				a := gitProjectApp(t, root)
 				a.state.Settings.General.Language = "zh-CN"
 				a.sidebarWidth = width
 				a.state.Settings.Appearance.Mode = "light"

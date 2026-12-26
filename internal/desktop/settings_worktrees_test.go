@@ -9,7 +9,6 @@ import (
 	"gcode/internal/assets"
 	"gcode/internal/contracts"
 	"gcode/internal/design"
-	"gcode/internal/gitworkspace"
 	"gcode/internal/host"
 	"gcode/internal/storage"
 
@@ -20,15 +19,7 @@ func TestWorktreesSettings(t *testing.T) {
 	if err := assets.RegisterFonts(); err != nil {
 		t.Fatal(err)
 	}
-	root := t.TempDir()
-	git := func(args ...string) {
-		t.Helper()
-		if _, err := gitworkspace.Output(t.Context(), root, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	git("init", "-b", "main")
-	git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgSign=false", "commit", "--allow-empty", "-m", "Start")
+	root := initDesktopRepo(t)
 	store, err := storage.Open(storage.Options{Home: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)

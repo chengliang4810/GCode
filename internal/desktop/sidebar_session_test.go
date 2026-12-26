@@ -35,7 +35,7 @@ func TestConversationPressMarksCurrentSessionRead(t *testing.T) {
 }
 
 func TestSidebarSessionMenuOrderAndCopy(t *testing.T) {
-	a := footerGitTestApp(t)
+	a := gitProjectApp(t, initDesktopRepo(t))
 	if !a.send("Conversation on main", "") {
 		t.Fatal("failed to start branch conversation")
 	}
