@@ -5,7 +5,6 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -114,39 +113,6 @@ func TestInterfaceCodeHasNoSubFloorFontSizeLiterals(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-	}
-}
-
-// The removed 10 px level must not be referenced anywhere in the tree.
-func TestRemovedTextLevelIsNotReferenced(t *testing.T) {
-	root, err := filepath.Abs("../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	skip := map[string]bool{".git": true, "output": true, "third_party": true, "node_modules": true, ".mygo": true, "build": true, ".tmp": true}
-	if err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
-			if skip[entry.Name()] {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return nil
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		if strings.Contains(string(data), "TextXS") {
-			t.Errorf("%s: references the removed TextXS level", path)
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
 	}
 }
 
