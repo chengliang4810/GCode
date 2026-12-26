@@ -255,7 +255,6 @@ func sessionFrame(t *testing.T, revision, sequence uint64, title string) contrac
 // R9：声明 gzip 的请求收到 Content-Encoding: gzip，且每一帧写完立刻可见，
 // 不等压缩块攒满。
 func TestEventGzipFlushesEveryFrame(t *testing.T) {
-	t.Parallel()
 	inputs, host, token := patchStreamServer(t)
 	response, stream, firstArrival := openStream(t, inputs, host.URL, token, "gzip", sessionFrame(t, 6, 1, "First"))
 	if got := response.Header.Get("Content-Encoding"); got != "gzip" {
@@ -276,12 +275,14 @@ func TestEventGzipFlushesEveryFrame(t *testing.T) {
 	}
 	for sequence := uint64(2); sequence <= 3; sequence++ {
 		revision := 5 + sequence
+		next := sessionFrame(t, revision, sequence, "Later")
 		started := time.Now()
-		stream <- sessionFrame(t, revision, sequence, "Later")
-		event := decodeFrame(t, frames.next(t, 5*time.Second))
+		stream <- next
+		payload := frames.next(t, 5*time.Second)
 		if elapsed := time.Since(started); elapsed > gzipFrameBudget {
 			t.Fatalf("frame %d took %v, over the %v single-frame budget", sequence, elapsed, gzipFrameBudget)
 		}
+		event := decodeFrame(t, payload)
 		if event.Update == nil || event.Update.(*wire.PatchSet).Revision != revision {
 			t.Fatalf("frame %d lost its patch: %+v", sequence, event)
 		}
