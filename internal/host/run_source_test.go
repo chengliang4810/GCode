@@ -211,15 +211,21 @@ func TestRunSourceDiscardsLateCanceledAndFailedObservations(t *testing.T) {
 }
 
 func TestRunSourceSupportsDetachedAndUnbornHEAD(t *testing.T) {
-	detached := temporaryGitRepository(t)
-	head := runGitTest(t, detached, "rev-parse", "HEAD")
-	runGitTest(t, detached, "checkout", "--detach")
-	unborn := t.TempDir()
-	runGitTest(t, unborn, "init", "-b", "unborn")
-	for _, test := range []struct{ path, branch, head string }{
-		{path: detached, head: head}, {path: unborn, branch: "unborn"},
+	project := contracts.Project{ID: "project", Path: temporaryGitRepository(t)}
+	head := runGitTest(t, project.Path, "rev-parse", "HEAD")
+	dir := filepath.Join(t.TempDir(), "linked checkout")
+	runGitTest(t, project.Path, "worktree", "add", "--detach", dir)
+	for _, test := range []struct{ branch, head string }{
+		{head: head}, {branch: "unborn"},
 	} {
-		repo, err := gitworkspace.InspectSource(t.Context(), test.path)
+		if test.branch != "" {
+			runGitTest(t, dir, "switch", "--orphan", test.branch)
+		}
+		session := contracts.Session{CWD: dir, Branch: test.branch, WorktreeID: gitworkspace.WorktreeID(dir)}
+		if next, err := gitworkspace.PrepareWorkspace(t.Context(), session, project, false); err != nil || next.CWD != dir {
+			t.Fatalf("prepare branch %q: cwd %q, error %v", test.branch, next.CWD, err)
+		}
+		repo, err := gitworkspace.InspectSource(t.Context(), dir)
 		if err != nil || repo.Branch != test.branch || repo.Head != test.head {
 			t.Fatalf("source inspection = %+v, %v; want branch %q, head %q", repo, err, test.branch, test.head)
 		}

@@ -74,16 +74,9 @@ func PrepareWorkspace(ctx context.Context, session contracts.Session, project co
 	if !removed {
 		probe, cancel := context.WithTimeout(ctx, SourceTimeout)
 		defer cancel()
-		repo, err := InspectSource(probe, session.CWD)
+		common, err := worktreeCommonDir(probe, session.CWD)
 		if err != nil {
 			return session, fmt.Errorf("verify session worktree: %w", err)
-		}
-		if !SamePath(repo.Root, session.CWD) {
-			return session, errors.New("session worktree was replaced by a different directory")
-		}
-		common, err := Output(probe, session.CWD, "rev-parse", "--path-format=absolute", "--git-common-dir")
-		if err != nil {
-			return session, err
 		}
 		projectCommon, err := Output(probe, project.Path, "rev-parse", "--path-format=absolute", "--git-common-dir")
 		if err != nil {
@@ -108,4 +101,31 @@ func PrepareWorkspace(ctx context.Context, session contracts.Session, project co
 	next.WorktreeMissing = false
 	next.SourceContext = Source(repo, next.CWD, next.WorktreeID)
 	return next, nil
+}
+
+func worktreeCommonDir(ctx context.Context, dir string) (string, error) {
+	args := []string{"rev-parse", "--is-inside-work-tree", "--show-cdup", "--path-format=absolute", "--git-common-dir"}
+	info, err := Output(ctx, dir, append(args, "--verify", "--quiet", "HEAD")...)
+	if gitSourceExitOne(err) {
+		// A new branch can have no commit. InspectSource distinguishes that
+		// state from a corrupt ref before accepting the directory.
+		if _, err := InspectSource(ctx, dir); err != nil {
+			return "", err
+		}
+		info, err = Output(ctx, dir, args...)
+	} else if err == nil {
+		// Only the final line is the verified HEAD. Paths may contain newlines.
+		if end := strings.LastIndexByte(info, '\n'); end >= 0 {
+			info = info[:end]
+		}
+	}
+	if err != nil {
+		return "", err
+	}
+	// --show-cdup prints an empty line only at the worktree root.
+	common, root := strings.CutPrefix(info, "true\n\n")
+	if !root || common == "" {
+		return "", errors.New("session worktree was replaced by a different directory")
+	}
+	return common, nil
 }
