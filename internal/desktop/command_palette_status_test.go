@@ -42,16 +42,18 @@ func TestCommandPaletteSearchStatusStates(t *testing.T) {
 				a.commands = commandPaletteState{tab: test.tab, loading: test.loading, error: test.err}
 				view := ui.NewTester(a.View, 900, 700)
 				captureFrostEvidence(t, view, "palette-"+mode+"-"+test.name)
-				for _, status := range []string{"Searching…", "Search unavailable", "No recent files", "No results"} {
-					if view.HasText(status) != (status == test.want) {
-						t.Fatalf("want %q only, status %q has incorrect visibility: %v", test.want, status, view.Texts())
+				var statuses []string
+				for _, item := range view.AccessAll() {
+					if item.Role == ui.RoleStatus {
+						statuses = append(statuses, item.Name)
 					}
 				}
-				if _, ok := view.AccessByRole(ui.RoleStatus, test.want); !ok {
-					t.Fatalf("missing accessible search status %q", test.want)
+				if len(statuses) != 1 || statuses[0] != test.want {
+					t.Fatalf("want one accessible search status %q, got %q", test.want, statuses)
 				}
-				if test.err != "" && !view.HasText(test.err) {
-					t.Fatalf("error detail is missing: %v", view.Texts())
+				texts := view.Texts()
+				if countExactLabels(texts, test.want) != 1 || test.err != "" && countExactLabels(texts, test.err) != 1 {
+					t.Fatalf("want %q and its detail %q once, got %q", test.want, test.err, texts)
 				}
 			})
 		}
