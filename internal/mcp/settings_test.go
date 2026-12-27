@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -105,9 +106,15 @@ func TestMCPCredentialsBoundToIdentityAndEndpoint(t *testing.T) {
 
 func TestMCPConfigResolveTrustedEnvironmentAndSecretCommand(t *testing.T) {
 	t.Setenv("GCODE_MCP_EXAMPLE", "private-value")
-	c := Config{Name: "env", ID: "env", Command: "example", CWD: "tools", Env: map[string]string{
-		"TOKEN": "prefix-$" + "{GCODE_MCP_EXAMPLE}", "GCODE_CUSTOM": "!echo from-command",
-	}}
+	command := `!printf '%s' "$MCP_TEST_VALUE"`
+	if runtime.GOOS == "windows" {
+		command = `![Console]::WriteLine($env:MCP_TEST_VALUE)`
+	}
+	c := Config{
+		Name: "env", ID: "env", Command: "example", CWD: "tools",
+		ProcessEnv: map[string]string{"MCP_TEST_VALUE": "from-command"},
+		Env:        map[string]string{"TOKEN": "prefix-${GCODE_MCP_EXAMPLE}", "GCODE_CUSTOM": command},
+	}
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, "tools"), 0700); err != nil {
 		t.Fatal(err)
@@ -119,7 +126,7 @@ func TestMCPConfigResolveTrustedEnvironmentAndSecretCommand(t *testing.T) {
 	if cwd != filepath.Join(root, "tools") || config.Env["TOKEN"] != "prefix-private-value" || config.Env["GCODE_CUSTOM"] != "from-command" {
 		t.Fatalf("unexpected config %+v %q", config, cwd)
 	}
-	if c.Env["GCODE_CUSTOM"][0] != '!' || strings.Contains(SanitizeText("from-command", config), "from-command") {
+	if c.Env["GCODE_CUSTOM"] != command || strings.Contains(SanitizeText("from-command", config), "from-command") {
 		t.Fatal("credential resolution mutated settings or leaked output")
 	}
 	for _, invalid := range []Config{
