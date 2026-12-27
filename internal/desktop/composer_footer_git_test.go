@@ -54,8 +54,7 @@ func gitProjectApp(t *testing.T, root string) *App {
 	t.Helper()
 	a := projectApp(t, root, completeChat)
 	if !a.state.Projects[0].GitDetected {
-		a.apply(awaitDesktopSnapshot(t, a.service, "", func(s contracts.Snapshot) bool { return s.Projects[0].GitDetected }))
-		a.ensureComposerFooterRefs(false)
+		t.Fatalf("project scan did not detect the repository in %q", root)
 	}
 	settleGit(t, a)
 	return a
