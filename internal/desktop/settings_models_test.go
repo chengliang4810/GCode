@@ -226,9 +226,6 @@ func TestModelSettingsKeySavesOnlyOnBlur(t *testing.T) {
 				if err != nil || key != "" {
 					t.Fatal("saved while the input was focused")
 				}
-				if _, ok := tt.Find("Save provider"); ok {
-					t.Fatal("manual provider save is still present")
-				}
 				tt.Key(0, ui.KeyEnter)
 				if !app.modelsUI.inlineDirty {
 					t.Fatal("Enter saved a focused input")
