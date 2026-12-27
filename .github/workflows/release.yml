@@ -15,6 +15,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # Skip the detector's one-second exit delay on each race-instrumented test binary.
+  GORACE: atexit_sleep_ms=0
+
 concurrency:
   group: ${{ inputs.verify_android && 'android-verification' || 'desktop-release' }}-${{ github.ref }}
   cancel-in-progress: false
