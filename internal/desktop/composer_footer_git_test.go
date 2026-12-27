@@ -346,8 +346,12 @@ func TestComposerFooterRefSwitchErrorRetainsMenuAndRetry(t *testing.T) {
 }
 
 func TestComposerFooterRefPickerThirdRowIsMouseReachableAt900x600(t *testing.T) {
-	a := dirtyGitApp(t)
+	root := initDesktopRepo(t)
+	runDesktopGit(t, root, "branch", "topic/a")
+	runDesktopGit(t, root, "branch", "topic/b")
+	a := gitProjectApp(t, root)
 	tt := ui.NewTester(a.View, 900, 600)
+	defer tt.Close()
 	tt.SetLocale(i18n.Native(a.state.Settings.General.Language))
 	if err := tt.Click(a.t("Select ref")); err != nil {
 		t.Fatal(err)
@@ -356,22 +360,19 @@ func TestComposerFooterRefPickerThirdRowIsMouseReachableAt900x600(t *testing.T) 
 	settleGit(t, a)
 	tt.Advance(350 * time.Millisecond)
 	tt.Frame()
-	third, ok := tt.Find(a.t("Ref ") + "feature/search")
+	rows := a.state.RepoRefs[a.footerGit.Scope.Key()].Rows
+	if len(rows) != 3 || rows[2].Current {
+		t.Fatalf("need three branches with a switchable third row, got %+v", rows)
+	}
+	target := rows[2].Name
+	third, ok := tt.Find(a.t("Ref ") + target)
 	if !ok || third.W <= 0 || third.H <= 0 {
 		t.Fatalf("third branch is not mouse reachable at 900x600: rect=%+v texts=%v", third, tt.Texts())
 	}
 	tt.ClickAt(ui.Point{X: third.X + third.W/2, Y: third.Y + third.H/2})
 	settleGit(t, a)
-	tt.Advance(350 * time.Millisecond)
-	tt.Frame()
-	if !a.footerGit.RefOpen || a.footerGit.SwitchError == "" || a.state.Projects[0].Branch != "main" {
-		t.Fatalf("failed third-row switch lost recovery state: %+v project=%q", a.footerGit, a.state.Projects[0].Branch)
-	}
-	if err := tt.Click(a.t("Ref ") + "main"); err != nil {
-		t.Fatal(err)
-	}
-	if a.footerGit.RefOpen || a.footerGit.SwitchError != "" {
-		t.Fatalf("current-ref recovery did not close the picker: %+v", a.footerGit)
+	if a.footerGit.RefOpen || a.state.Projects[0].Branch != target {
+		t.Fatalf("third-row click did not switch to %q: branch=%q error=%q", target, a.state.Projects[0].Branch, a.footerGit.SwitchError)
 	}
 }
 
