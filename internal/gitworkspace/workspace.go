@@ -105,7 +105,7 @@ func PrepareWorkspace(ctx context.Context, session contracts.Session, project co
 
 func worktreeCommonDir(ctx context.Context, dir string) (string, error) {
 	args := []string{"rev-parse", "--is-inside-work-tree", "--show-cdup", "--path-format=absolute", "--git-common-dir"}
-	info, err := Output(ctx, dir, append(args, "--verify", "--quiet", "HEAD")...)
+	info, _, err := revParseWithHead(ctx, dir, args...)
 	if gitSourceExitOne(err) {
 		// A new branch can have no commit. InspectSource distinguishes that
 		// state from a corrupt ref before accepting the directory.
@@ -113,11 +113,6 @@ func worktreeCommonDir(ctx context.Context, dir string) (string, error) {
 			return "", err
 		}
 		info, err = Output(ctx, dir, args...)
-	} else if err == nil {
-		// Only the final line is the verified HEAD. Paths may contain newlines.
-		if end := strings.LastIndexByte(info, '\n'); end >= 0 {
-			info = info[:end]
-		}
 	}
 	if err != nil {
 		return "", err
