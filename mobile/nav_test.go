@@ -101,13 +101,13 @@ func TestBottomNavigationCanBeOperatedWithKeyboard(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyTab)
 	tt.Key(0, ui.KeyEnter)
-	if files := navTab(t, tt, "Files"); !files.Focused || !files.Selected {
-		t.Fatalf("Enter did not activate the focused tab: %+v", files)
+	if files := navTab(t, tt, "Files"); !files.Focused || !files.Selected || selected != tabFiles {
+		t.Fatalf("Enter did not activate the focused tab: %+v, selection=%d", files, selected)
 	}
 	tt.Key(ui.Shift, ui.KeyTab)
 	tt.Key(0, ui.KeySpace)
-	if first := navTab(t, tt, "Conversations"); !first.Focused || !first.Selected {
-		t.Fatalf("Space did not activate the tab reached with Shift+Tab: %+v", first)
+	if first := navTab(t, tt, "Conversations"); !first.Focused || !first.Selected || selected != tabConversations {
+		t.Fatalf("Space did not activate the tab reached with Shift+Tab: %+v, selection=%d", first, selected)
 	}
 }
 
