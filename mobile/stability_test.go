@@ -151,16 +151,24 @@ func TestSwitchingBetweenConversationsRepeatedlyKeepsBothTranscripts(t *testing.
 		t.Fatalf("the host sent %d conversations, want at least 2", len(rows))
 	}
 	first, second := rows[0].ID, rows[1].ID
+	var opened []string
 	for round := 1; round <= 10; round++ {
 		for _, id := range []string{first, second} {
 			if err := phone.watch(id); err != nil {
 				t.Fatalf("round %d: subscribe to %s: %v", round, id, err)
 			}
-			eventually(t, 10*time.Second, "the transcript of "+id, func() bool {
-				return len(phone.transcript(id)) > 0
+			eventually(t, 10*time.Second, "a fresh snapshot for "+id, func() bool {
+				phone.mu.Lock()
+				defer phone.mu.Unlock()
+				return phone.historyReceived == id
 			})
-			if open := phone.transcript(first); len(open) == 0 {
-				t.Fatalf("round %d: opening %s dropped the transcript of %s", round, id, first)
+			if round == 1 {
+				opened = append(opened, id)
+			}
+			for _, loaded := range opened {
+				if len(phone.transcript(loaded)) == 0 {
+					t.Fatalf("round %d: opening %s dropped the transcript of %s", round, id, loaded)
+				}
 			}
 		}
 	}
