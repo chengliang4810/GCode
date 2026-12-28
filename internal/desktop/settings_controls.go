@@ -77,6 +77,83 @@ func inlineIconButton(name, label string) ui.Element {
 		Children(func() { icon(name, design.Controls().IconSize) })
 }
 
+func controlConversationMark(reserve func() float32) {
+	size := design.TextSize(design.TextTitleLarge)
+	ui.Row().Key("conversation-mark").Style(
+		mygostyle.Position(mygostyle.Absolute), mygostyle.Left(0), mygostyle.Right(reserve), mygostyle.Bottom(20),
+		mygostyle.Justify(mygostyle.Center), mygostyle.Align(mygostyle.Center), mygostyle.Gap(10),
+	).Children(func() {
+		if mark, err := assets.AppMark(); err == nil {
+			ui.Icon(mark).Style(mygostyle.Width(size+5), mygostyle.Height(size+5), mygostyle.TextColor(mygostyle.Palette.Accent))
+		}
+		const word = "GCode"
+		frames := [...]string{"doeGC", "oGdeC", "GdeoC", "GeCdo", "GCdeo", "GCedo", "GCoed", word}
+		face := mygostyle.Of(mygostyle.FontSize(size), mygostyle.FontWeight(600), mygostyle.SingleLine(true), mygostyle.TextColor(mygostyle.Palette.Text))
+		progress := ui.NewAnimated(1, ui.Animation{Duration: 480 * time.Millisecond, Ease: ui.Linear})
+		ui.Text(func() string {
+			return frames[min(len(frames)-1, int(progress.Get()*float32(len(frames))))]
+		}).Label(word).Style(face, mygostyle.Width(ui.Current().ShapeText(word, face, 0).Width+2)).
+			OnHover(func(in bool) {
+				if in && progress.Settled() && !ui.Current().Preferences().ReduceMotion {
+					progress.Jump(0)
+					progress.Set(1)
+				}
+			})
+	})
+}
+
+func controlCopyFeedback(button ui.Element, label string, size float32, value func() string) func() bool {
+	c := ui.Current()
+	feedback := ui.NewSignal("")
+	caption := func() string {
+		if result := feedback.Get(); result != "" {
+			return tr(result)
+		}
+		return label
+	}
+	button.Label(caption).Tooltip(caption).Style(mygostyle.When(func() bool {
+		return feedback.Get() == "Copy failed. Try again."
+	}, mygostyle.TextColor(mygostyle.Palette.Danger))).Children(func() {
+		designsystem.SwapGlyph(func() *ui.SVG {
+			switch feedback.Get() {
+			case "Copied":
+				return assets.Icon("check")
+			case "Copy failed. Try again.":
+				return assets.Icon("close")
+			}
+			return assets.Icon("copy")
+		}, size)
+	})
+	var cancel func()
+	var revision int
+	ui.OnCleanup(func() {
+		revision++
+		if cancel != nil {
+			cancel()
+		}
+	})
+	button.OnClick(func() {
+		revision++
+		current := revision
+		c.WriteClipboardThen(value(), func(err error) {
+			if revision != current {
+				return
+			}
+			if cancel != nil {
+				cancel()
+			}
+			result := "Copied"
+			if err != nil {
+				result = "Copy failed. Try again."
+			}
+			feedback.Set(result)
+			c.Announce(tr(result))
+			cancel = c.After(1500*time.Millisecond, func() { feedback.Set("") })
+		})
+	})
+	return func() bool { return feedback.Get() != "" || button.Focused() }
+}
+
 func userMessageActionIcon(name string) {
 	icon(name, design.Controls().UserMessageActionIconSize)
 }
@@ -123,35 +200,7 @@ func controlTodoRow(status string) ui.Element {
 }
 
 func controlTodoScroll[V mygostyle.LengthValue](scroll *ui.ScrollState, maxHeight V) ui.Element {
-	viewport := ui.ScrollView().TrackScroll(scroll).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MaxHeight(maxHeight))
-	size := viewport.Size()
-	ui.Watch(func() [2]float32 {
-		height := size.Get().Height
-		if height <= 0 {
-			return [2]float32{}
-		}
-		band := min(design.AttachedPanels().FadeBand, height/2)
-		y := scroll.Y()
-		return [2]float32{min(max(y, 0), band) / height, min(max(scroll.MaxY()-y, 0), band) / height}
-	}, func(edges, _ [2]float32) {
-		if edges == [2]float32{} {
-			viewport.Mask()
-			return
-		}
-		opaque, clear := mygostyle.RGB(0, 0, 0), mygostyle.Transparent
-		top, bottom := opaque, opaque
-		if edges[0] > 0 {
-			top = clear
-		}
-		if edges[1] > 0 {
-			bottom = clear
-		}
-		viewport.Mask(ui.Mask{Image: ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
-			{Color: top, At: 0}, {Color: opaque, At: edges[0]},
-			{Color: opaque, At: 1 - edges[1]}, {Color: bottom, At: 1},
-		}}})
-	})
-	return viewport
+	return designsystem.ScrollViewport(scroll).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MaxHeight(maxHeight))
 }
 
 func controlTodoGlyph(status string, live, animate bool, colors [3]mygostyle.Color) {
@@ -288,7 +337,7 @@ func controlReorderRow(row ui.Element, value any, disabled bool) ui.Element {
 	dragging := ui.NewSignal(false)
 	// Include the row's blank space in pointer hit testing so KeepFocus
 	// applies there before the drag crosses the movement threshold.
-	return row.OnPointer(nil).KeepFocus().Drag(value).OnDragging(dragging.Set).
+	return row.OnPointer(nil).KeepFocus().Drag(value).DragLook(designsystem.DragLift()).OnDragging(dragging.Set).
 		Style(mygostyle.Opacity(func() float32 {
 			if dragging.Get() {
 				return .4
@@ -372,7 +421,10 @@ func controlSecretInputSignal(value *ui.Signal[string], show, canToggle func() b
 }
 
 func controlMenuButton(label string, build func(*ui.Menu)) ui.Element {
-	return designsystem.SelectTrigger(ui.ButtonBase()).Label(label).Menu(build).Children(func() {
+	return designsystem.SelectTrigger(ui.ButtonBase()).Label(label).Menu(func(m *ui.Menu) {
+		designsystem.Menu(m)
+		build(m)
+	}).Children(func() {
 		ui.Text(label).Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true))
 		icon("alt-arrow-down", 13)
 	})
@@ -425,7 +477,7 @@ func (a *App) controlSessionActivityGroup(label string, count int) ui.Element {
 		ui.Box().Style(mygostyle.Width(size), mygostyle.Height(size), mygostyle.NoShrink(true), mygostyle.Radius(size/2), mygostyle.BorderWidth(design.Controls().BorderWidth), mygostyle.BorderColor(a.palette.Muted), mygostyle.TextColor(a.palette.Muted)).
 			Children(func() { icon("check", size) })
 		ui.Text(tr(label)).Style(mygostyle.SingleLine(true), mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.FontSize(design.TextSize(design.TextBase)))
-		ui.Text(fmt.Sprint(count)).Style(mygostyle.TextColor(a.palette.Muted), mygostyle.FontSize(design.TextSize(design.TextBase)))
+		ui.Text(fmt.Sprint(count)).Style(mygostyle.FontFeatures("tnum"), mygostyle.TextColor(a.palette.Muted), mygostyle.FontSize(design.TextSize(design.TextBase)))
 		ui.Box().Style(mygostyle.Width(size), mygostyle.Height(size), mygostyle.NoShrink(true), mygostyle.TextColor(a.palette.Muted)).
 			Children(func() { icon("alt-arrow-right", size) })
 	})
@@ -466,7 +518,7 @@ func (a *App) controlSessionActivity(title, status string, duration func() strin
 		})
 		label := ui.Text(title).Style(mygostyle.SingleLine(true), mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.FontSize(design.TextSize(design.TextBase)))
 		label.TooltipTruncated()
-		ui.Text(duration).Style(mygostyle.SingleLine(true), mygostyle.NoShrink(true), mygostyle.TextColor(a.palette.Muted), mygostyle.FontSize(design.TextSize(design.TextSmall)), mygostyle.FontFeatures("tnum"))
+		designsystem.Counter(duration).Style(mygostyle.SingleLine(true), mygostyle.NoShrink(true), mygostyle.TextColor(a.palette.Muted), mygostyle.FontSize(design.TextSize(design.TextSmall)))
 	})
 }
 
@@ -540,7 +592,7 @@ func controlNavButtonVariant[Selected mygostyle.BoolValue](label string, selecte
 	} else {
 		b.Style(mygostyle.Height(height))
 	}
-	b.Style(mygostyle.Hover(mygostyle.Background(mygostyle.Palette.SurfaceHover)),
+	b.Style(designsystem.ControlFeedback(), mygostyle.Hover(mygostyle.Background(mygostyle.Palette.SurfaceHover)),
 		mygostyle.When(selected, mygostyle.Background(mygostyle.Palette.SurfacePressed),
 			mygostyle.Hover(mygostyle.Background(mygostyle.Palette.SurfacePressed))))
 	return b
@@ -552,7 +604,7 @@ func controlSidebarRow(label string, selected bool) ui.Element {
 
 func styleSidebarRow(b ui.Element, label string, selected bool) ui.Element {
 	s := design.Sidebar()
-	b.Label(label).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0),
+	b.Label(label).Style(designsystem.ControlFeedback(), mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0),
 		mygostyle.Height(max(s.RowHeight, design.TextSize(design.TextBase)*1.5+8)),
 		mygostyle.Padding(0, s.RowPaddingX), mygostyle.Gap(8), mygostyle.Radius(s.RowRadius),
 		mygostyle.FontSize(design.TextSize(design.TextBase)), mygostyle.FontWeight(400), mygostyle.LineHeight(1.5),
@@ -623,7 +675,7 @@ func controlSidebarHoverCard(title string, infos []sidebarHoverInfo) ui.Element 
 				}
 				text := ui.Text(line.Text).Style(mygostyle.SingleLine(true), mygostyle.FontSize(design.TextSize(design.TextSmall)), mygostyle.TextColor(mygostyle.Palette.TextMuted))
 				if line.Mono {
-					text.Style(mygostyle.Font("Geist Mono"))
+					text.Style(mygostyle.Font("Ioskeley Mono"))
 				}
 			})
 		}
@@ -690,8 +742,18 @@ func controlTileButton(selected bool) ui.Element {
 	return b
 }
 
-func controlPreviewButton(label string) ui.Element {
-	return ui.ButtonBase().Style(mygostyle.Padding(0), mygostyle.Radius(design.Controls().TileRadius), mygostyle.Align(mygostyle.Start), mygostyle.Justify(mygostyle.Start)).Label(label)
+func controlModeSegment(label, text, glyph string, selected bool) ui.Element {
+	b := ui.ButtonBase().Label(label).Role(ui.RoleRadio).Checked(selected).Style(
+		mygostyle.MinHeight(27), mygostyle.Padding(4, 8), mygostyle.Gap(5), mygostyle.Align(mygostyle.Center), mygostyle.Radius(7),
+		mygostyle.Hover(mygostyle.Background(mygostyle.Palette.SurfaceHover)))
+	if selected {
+		b.Style(mygostyle.Background(mygostyle.Palette.SurfacePressed))
+	}
+	b.Children(func() {
+		icon(glyph, 14)
+		ui.Text(text).Style(mygostyle.FontSize(design.TextSize(12)), mygostyle.SingleLine(true))
+	})
+	return b
 }
 
 func controlColorSwatch(label string, color mygostyle.Color, selected bool) ui.Element {
@@ -701,6 +763,67 @@ func controlColorSwatch(label string, color mygostyle.Color, selected bool) ui.E
 		b.Style(mygostyle.BorderWidth(2), mygostyle.BorderColor(mygostyle.Palette.Text))
 	}
 	return b
+}
+
+func controlSquadMembers(members []contracts.LegionMember, entering bool) {
+	count := min(len(members), 4)
+	if count == 0 {
+		return
+	}
+	const size = float32(26)
+	reduced := ui.Untrack(ui.Current().Preferences).ReduceMotion
+	spread := ui.NewAnimated(0, ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut})
+	width := (size + 3) * float32(count)
+	group := ui.Box().Key("squad-members").Style(mygostyle.Width(width), mygostyle.Height(size+6), mygostyle.NoShrink(true))
+	group.OnHover(func(in bool) {
+		if in {
+			spread.Set(1)
+		} else {
+			spread.Set(0)
+		}
+	})
+	group.Children(func() {
+		for i, member := range members[:count] {
+			name, role := strings.TrimSpace(member.Name), legionRole(member.Role)
+			if name == "" {
+				name = role
+			}
+			if name == "" {
+				name = tr("Agent")
+			}
+			label := name
+			if role != "" && role != name {
+				label += " — " + role
+			}
+			glyph := strings.ToUpper(string([]rune(name)[0]))
+			if i == count-1 && len(members) > count {
+				glyph = fmt.Sprintf("+%d", len(members)-i)
+				var other []string
+				for _, hidden := range members[i:] {
+					other = append(other, hidden.Name)
+				}
+				label = strings.Join(other, ", ")
+			}
+			offset := float32(i) - float32(count-1)/2
+			avatar := ui.Box().Label(label).Tooltip(label).Style(
+				mygostyle.Position(mygostyle.Absolute), mygostyle.Left((width-size)/2+offset*(size+3)), mygostyle.Top(4),
+				mygostyle.Width(size), mygostyle.Height(size), mygostyle.Radius(size/2), mygostyle.BorderWidth(1),
+				mygostyle.BorderColor(mygostyle.Palette.Surface), mygostyle.Background(mygostyle.Palette.SurfacePressed),
+				mygostyle.TextColor(mygostyle.Palette.Text), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center),
+				mygostyle.Dynamic(func() mygostyle.Attr {
+					f := spread.Get()
+					return mygostyle.Pose(mygostyle.Transform{X: -offset * 11 * (1 - f), Y: (offset*offset - 3) * f, Rotate: 4 * offset * f})
+				}))
+			if entering && !reduced {
+				alpha := ui.NewAnimated(0, ui.Animation{Duration: 155 * time.Millisecond, Delay: time.Duration(i) * 200 * time.Millisecond, Ease: ui.EaseOut})
+				alpha.Set(1)
+				avatar.Style(ui.LiveOpacity(alpha))
+			}
+			avatar.Children(func() {
+				ui.Text(glyph).Style(mygostyle.FontSize(design.TextSize(design.TextSmall)), mygostyle.FontWeight(600), mygostyle.SingleLine(true))
+			})
+		}
+	})
 }
 
 func controlResourceAvatar(glyph string) ui.Element {
@@ -730,7 +853,7 @@ func controlMetricReading(item ui.Element, glyph string, label, reading func() s
 	s := design.Metrics()
 	return item.Style(mygostyle.MinHeight(s.Height), mygostyle.Padding(s.PaddingY, s.PaddingX), mygostyle.Radius(s.Radius), mygostyle.Gap(s.Gap), mygostyle.Align(mygostyle.Center), mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.FontSize(design.TextSize(design.TextSmall))).Label(label).Children(func() {
 		icon(glyph, s.IconSize)
-		ui.Text(reading).Style(mygostyle.SingleLine(true), mygostyle.MinWidth(0), mygostyle.FontFeatures("tnum"))
+		designsystem.Counter(reading).Style(mygostyle.SingleLine(true), mygostyle.MinWidth(0))
 	})
 }
 
@@ -850,8 +973,10 @@ func (a *App) controlSwitch(value *bool, label string, disabled bool, change fun
 func (a *App) controlStopButton(label string) ui.Element {
 	size := design.Controls().IconButtonSize
 	colors := composerActionInk(a, composerStop)
-	return ui.ButtonBase().Label(label).Tooltip(label).Style(mygostyle.Width(size), mygostyle.Height(size), mygostyle.Radius(size/2), mygostyle.NoShrink(true), mygostyle.Background(colors.tint), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).Children(func() {
-		ui.Box().Style(mygostyle.Width(11), mygostyle.Height(11), mygostyle.Radius(3), mygostyle.Background(colors.ink))
+	return ui.ButtonBase().Group().Label(label).Tooltip(label).Style(mygostyle.Width(size), mygostyle.Height(size), mygostyle.Radius(size/2), mygostyle.NoShrink(true), mygostyle.Background(colors.tint), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).Children(func() {
+		designsystem.ComposerActionGlyph(a.reduceMotion(), func() {
+			ui.Box().Style(mygostyle.Width(11), mygostyle.Height(11), mygostyle.Radius(3), mygostyle.Background(colors.ink))
+		})
 	})
 }
 
@@ -862,20 +987,54 @@ func controlToast(kind toastKind, message string) ui.Element {
 	role := ui.RoleStatus
 	switch kind {
 	case toastSuccess:
-		color, glyph = mygostyle.Palette.Success, "check"
+		color = mygostyle.Palette.Success
 	case toastWarning:
 		color, glyph, role = mygostyle.Palette.Warning, "danger-triangle", ui.RoleAlert
 	case toastError:
 		color, glyph, role = mygostyle.Palette.Danger, "close-circle", ui.RoleAlert
 	}
-	row := ui.Row().Role(role).Label(message).Style(
+	row := ui.Row().Role(role).Label(message).Style(designsystem.ToastMotion(),
 		mygostyle.Padding(10, 14), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center), mygostyle.Radius(10), mygostyle.BorderWidth(1),
 		mygostyle.Background(func() mygostyle.Color { return color.Alpha(.08).Over(c.Theme().Surface) }),
 		mygostyle.BorderColor(func() mygostyle.Color { return color.Alpha(.4).Over(c.Theme().Border) }),
 	)
 	row.Children(func() {
-		ui.Icon(assets.Icon(glyph)).Style(mygostyle.Width(16), mygostyle.Height(16), mygostyle.NoShrink(true), mygostyle.TextColor(color))
+		if kind == toastSuccess {
+			designsystem.SuccessMark(16, color)
+		} else {
+			ui.Icon(assets.Icon(glyph)).Style(mygostyle.Width(16), mygostyle.Height(16), mygostyle.NoShrink(true), mygostyle.TextColor(color))
+		}
 		ui.Text(message).Style(mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.TextColor(mygostyle.Palette.Text))
 	})
 	return row
+}
+
+func controlSchemeTile(scheme design.Scheme, selected bool, p design.Tokens) ui.Element {
+	border := p.Border
+	if selected {
+		border = p.Accent
+	}
+	tile := ui.ButtonBase().Key("scheme-"+scheme.ID).Label(scheme.Name).Role(ui.RoleRadio).Checked(selected).Style(
+		mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.MinWidth(0), mygostyle.Padding(10),
+		mygostyle.Radius(design.PanelRadius), mygostyle.BorderWidth(1), mygostyle.BorderColor(border),
+		mygostyle.Hover(mygostyle.Background(p.Hover), mygostyle.BorderColor(p.Accent)),
+		mygostyle.FocusVisible(mygostyle.BorderColor(p.Accent)))
+	if selected {
+		tile.Style(mygostyle.Background(p.Accent.Alpha(.1)))
+	}
+	tile.Children(func() {
+		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(6)).Children(func() {
+			ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Align(mygostyle.Center), mygostyle.Gap(3)).Children(func() {
+				for _, color := range scheme.Swatches {
+					ui.Box().Style(mygostyle.Width(13), mygostyle.Height(13), mygostyle.Radius(6), mygostyle.Background(color), mygostyle.BorderWidth(1), mygostyle.BorderColor(p.Text.Alpha(.12)))
+				}
+				if selected {
+					ui.Spacer()
+					icon("check", 13)
+				}
+			})
+			ui.Text(scheme.Name).Style(mygostyle.FontSize(design.TextSize(12)), mygostyle.FontWeight(500), mygostyle.MaxLines(1))
+		})
+	})
+	return tile
 }

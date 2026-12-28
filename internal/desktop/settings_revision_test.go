@@ -19,21 +19,16 @@ func TestSettingsQueuedEditsOnlyFollowOwnSuccess(t *testing.T) {
 			app, core := settingsTestApp(t)
 			app.jobs = make(chan appJob, 128)
 			defer func() { app.jobs = nil }()
-			// Exercise the dispatch queue without starting a native event loop.
-			queue := func() {
-				app.settingsPending++
-				app.dispatch(contracts.UpdateSettings{Settings: &app.state.Settings})
-			}
 			app.state.Settings.SidebarWidth = 301
-			queue()
+			app.saveSettings()
 			app.state.Settings.FilesWidth = 392
-			queue()
+			app.saveSettings()
 			if len(app.jobs) != 2 {
 				t.Fatalf("expected two queued saves, got %d", len(app.jobs))
 			}
 			first, second := <-app.jobs, <-app.jobs
-			if err := app.executeOperation(first.Operation); err != nil {
-				t.Fatal(err)
+			if _, err, readErr := app.runJob(first); err != nil || readErr != nil {
+				t.Fatalf("first save: %v, readback: %v", err, readErr)
 			}
 			if external {
 				state, err := core.Snapshot(t.Context())
@@ -45,7 +40,10 @@ func TestSettingsQueuedEditsOnlyFollowOwnSuccess(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			err := app.executeOperation(second.Operation)
+			_, err, readErr := app.runJob(second)
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
 			if external && !errors.Is(err, contracts.ErrSettingsChanged) || !external && err != nil {
 				t.Fatalf("second save: %v", err)
 			}
@@ -62,10 +60,10 @@ func TestSettingsQueuedEditsOnlyFollowOwnSuccess(t *testing.T) {
 
 func TestSettingsConflictDropsOnlyThePendingDraft(t *testing.T) {
 	app, _ := settingsTestApp(t)
+	holdDesktopJobs(t, app)
 	original := app.state.Settings.SidebarWidth
 	app.state.Settings.SidebarWidth = original + 10
-	draft := copySettings(app.state.Settings)
-	app.desiredSettings, app.settingsPending = &draft, 1
+	app.saveSettings()
 	patch := wire.PatchSet{
 		Base: app.state.Revision, Revision: app.state.Revision + 1,
 		Ops: []wire.PatchOp{{
@@ -76,7 +74,7 @@ func TestSettingsConflictDropsOnlyThePendingDraft(t *testing.T) {
 	if !app.applyEventState(contracts.Event{Kind: "settings.changed", Update: &patch}) {
 		t.Fatal("settings patch rejected")
 	}
-	app.commandFinished(contracts.UpdateSettings{Settings: &draft}, contracts.ErrSettingsChanged)
+	finishQueued[contracts.UpdateSettings](t, app, contracts.ErrSettingsChanged)
 	if got := app.state.Settings; got.SidebarWidth != original || got.Appearance.FontSize != 18 || got.Revision != 3 {
 		t.Fatalf("after conflict: sidebar=%v font=%v revision=%d", got.SidebarWidth, got.Appearance.FontSize, got.Revision)
 	}

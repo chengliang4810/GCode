@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,7 +17,7 @@ func TestSettingsDialogEnterMotion(t *testing.T) {
 			open := ui.NewSignal(false)
 			tt := ui.NewTester(func() {
 				a.configureMotion()
-				a.drawSettingsDialogSignal("entry-test", "Edit command", open, 400, false, "", func() {
+				a.drawSettingsDialogSignal("entry-test", "Edit command", open, 400, func() {
 					ui.Text("Command name")
 				}, nil)
 			}, 640, 480)
@@ -24,7 +25,7 @@ func TestSettingsDialogEnterMotion(t *testing.T) {
 				open.Set(true)
 				tt.Frame()
 				first := bytes.Clone(tt.Image().Pix)
-				tt.Advance(dialogEnterAnimation.Duration + time.Second/30)
+				tt.Advance(designsystem.DialogEnterDuration + time.Second/30)
 				moved := !bytes.Equal(first, tt.Image().Pix)
 				if moved != (preference == "off") {
 					t.Fatalf("dialog animated = %v with Reduce motion %q", moved, preference)

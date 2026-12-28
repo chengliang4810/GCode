@@ -18,18 +18,26 @@ import (
 type settingOption struct{ value, label string }
 
 func (a *App) sections() []string {
-	return []string{"General", "Appearance", "Notifications", "Devices", "Shortcuts", "Model settings", "Personalization", "Subagents", "Skills", "Commands", "Hooks", "MCP servers", "Worktrees", "Files", "Usage statistics", "Archived sessions", "About"}
+	sections := []string{"General", "Appearance", "Color schemes", "Notifications", "Devices", "Shortcuts", "Model settings", "Personalization"}
+	if !a.state.Memory.Restricted {
+		sections = append(sections, "Memory")
+	}
+	return append(sections, "Subagents", "Skills", "Commands", "Hooks", "MCP servers", "Worktrees", "Files", "Usage statistics", "Archived sessions", "About")
 }
 
 func settingsIcon(section string) string {
 	switch section {
 	case "General":
 		return "settings"
+	case "Color schemes":
+		return "sun"
 	case "Appearance":
 		return "tuning"
 
 	case "Personalization":
 		return "magic-stick-3"
+	case "Memory":
+		return "chat-round-line"
 	case "Notifications":
 		return "bell"
 	case "Shortcuts":
@@ -77,33 +85,42 @@ func (a *App) settingsNavigation() {
 			}
 			a.navigate(route)
 		})
-		ui.ScrollView().Key("settings-navigation").Label(tr("Settings navigation")).Style(style.Grow(1), style.Gap(3)).Children(func() {
-			for _, name := range a.sections() {
-				section := name
-				if name == "Model settings" || name == "Files" {
-					ui.Spacer().Style(style.Height(12))
-				}
-				selected := func() bool { return a.settingsSectionSignal().Get() == section }
-				b := controlNavButtonNatural(tr(section), false).Key("settings-nav-"+section).Style(style.Width(style.Fill),
-					style.Dynamic(func() style.Attr {
-						if selected() {
-							return style.Background(style.Palette.SurfacePressed)
-						}
-						return style.Of()
-					}))
-				ui.Effect(func() {
-					current := ui.CurrentNone
-					if selected() {
-						current = ui.CurrentPage
+		query := ui.NewSignal("")
+		search := designsystem.TextInputSignal(query).Placeholder(tr("Search settings"))
+		search.Element.Key("settings-search").Label(tr("Search settings")).Style(style.Width(style.Fill), style.Margin(0, 0, 6, 0))
+		designsystem.ScrollViewport(ui.NewScrollState()).Key("settings-navigation").Label(tr("Settings navigation")).Style(style.Grow(1), style.Gap(2)).Children(func() {
+			ui.Dynamic(func() {
+				q := strings.ToLower(strings.TrimSpace(query.Get()))
+				for _, name := range a.sections() {
+					if !strings.Contains(strings.ToLower(tr(name)+" "+name), q) {
+						continue
 					}
-					b.Current(current)
-				})
-				b.Children(func() {
-					icon(settingsIcon(section), 18)
-					ui.Text(tr(section)).Style(style.MinWidth(0), style.Shrink(1), style.FontSize(design.TextSize(design.TextBase)), style.FontWeight(500))
-				})
-				b.OnClick(func() { a.clearShortcutRecording(); a.selectSettingsSection(section) })
-			}
+					section := name
+					if name == "Model settings" || name == "Files" {
+						ui.Spacer().Style(style.Height(12))
+					}
+					selected := func() bool { return a.settingsSectionSignal().Get() == section }
+					b := controlNavButtonNatural(tr(section), false).Key("settings-nav-"+section).Style(style.Width(style.Fill),
+						style.Dynamic(func() style.Attr {
+							if selected() {
+								return style.Background(style.Palette.SurfacePressed)
+							}
+							return style.Of()
+						}))
+					ui.Effect(func() {
+						current := ui.CurrentNone
+						if selected() {
+							current = ui.CurrentPage
+						}
+						b.Current(current)
+					})
+					b.Children(func() {
+						icon(settingsIcon(section), max(float32(15), design.TextSize(design.TextBase)))
+						ui.Text(tr(section)).Style(style.MinWidth(0), style.Shrink(1), style.FontSize(design.TextSize(design.TextBase)), style.FontWeight(500))
+					})
+					b.OnClick(func() { a.clearShortcutRecording(); a.selectSettingsSection(section) })
+				}
+			})
 		})
 	})
 }
@@ -136,9 +153,15 @@ func (a *App) settingsView() {
 					a.dataDirectorySettings()
 				case "Appearance":
 					a.appearanceSettings()
+				case "Color schemes":
+					a.colorSchemesSettings()
 
 				case "Personalization":
 					a.personalizationSettings()
+				case "Memory":
+					if !a.state.Memory.Restricted {
+						a.memoryPage()
+					}
 				case "Notifications":
 					a.notificationSettings()
 				case "Shortcuts":
@@ -215,14 +238,14 @@ func (a *App) settingsChoice(label string, value *string, options []settingOptio
 		sel.Trigger.Style(style.Width(220))
 	}
 	sel.Popup(func(panel ui.Element) {
-		designsystem.SelectPopup(panel).Style(style.MinWidth(200)).Children(func() {
+		designsystem.SelectPopup(panel, sel.Trigger).Style(style.MinWidth(200)).Children(func() {
 			filter := ui.NewSignal("")
 			if searchable {
 				panel.Style(style.Width(220))
 				input := designsystem.TextInputSignal(filter).Placeholder(tr("Search fonts"))
 				input.Element.Key("font-search").Label(tr("Search fonts")).AutoFocus().Style(style.Width(style.Fill), style.Margin(3, 3, 6, 3))
 			}
-			ui.ScrollView().Key("options-scroll").Style(style.MaxHeight(280)).Children(func() {
+			designsystem.ScrollViewport(ui.NewScrollState()).Key("options-scroll").Style(style.MaxHeight(280)).Children(func() {
 				ui.Column().Style(style.Gap(2)).Children(func() {
 					ui.Dynamic(func() {
 						matches := 0
@@ -265,8 +288,8 @@ func (a *App) settingsEffortTheme() {
 		icon("alt-arrow-down", 13)
 	})
 	sel.Popup(func(panel ui.Element) {
-		designsystem.SelectPopup(panel).Style(style.MinWidth(200)).Children(func() {
-			ui.ScrollView().Key("effort-theme-options").Style(style.MaxHeight(280)).Children(func() {
+		designsystem.SelectPopup(panel, sel.Trigger).Style(style.MinWidth(200)).Children(func() {
+			designsystem.ScrollViewport(ui.NewScrollState()).Key("effort-theme-options").Style(style.MaxHeight(280)).Children(func() {
 				ui.Column().Style(style.Gap(2)).Children(func() {
 					for _, theme := range contracts.EffortThemeValues() {
 						theme := theme
@@ -301,8 +324,8 @@ func (a *App) settingsActivityIndicator() {
 		icon("alt-arrow-down", 13)
 	})
 	sel.Popup(func(panel ui.Element) {
-		designsystem.SelectPopup(panel).Style(style.MinWidth(200)).Children(func() {
-			ui.ScrollView().Key("loading-indicator-options").Style(style.MaxHeight(280)).Children(func() {
+		designsystem.SelectPopup(panel, sel.Trigger).Style(style.MinWidth(200)).Children(func() {
+			designsystem.ScrollViewport(ui.NewScrollState()).Key("loading-indicator-options").Style(style.MaxHeight(280)).Children(func() {
 				ui.Column().Style(style.Gap(2)).Children(func() {
 					for _, option := range activityIndicatorOptions() {
 						text := a.settingOptionText(label, option.value, option.label)
@@ -344,7 +367,7 @@ func (a *App) settingsRowWithText(key, title, description string, control func()
 }
 
 func (a *App) settingsRowWithDescription(key, title string, description func() string, control func(), leading ...func()) ui.Element {
-	row := ui.Row().Key("setting-row-"+key).Style(style.Width(style.Fill), style.MinHeight(60), style.Align(style.Center), style.Gap(16), style.Padding(12, 16))
+	row := ui.Row().Key("setting-row-"+key).Style(style.Width(style.Fill), style.MinHeight(48), style.Align(style.Center), style.Gap(20), style.Padding(8, 14))
 	row.Children(func() {
 		for _, draw := range leading {
 			draw()
@@ -411,7 +434,7 @@ func (a *App) drawSettingsShortcuts(bindings []contracts.Shortcut) {
 			action = func() {
 				if key == ui.KeyEscape {
 					if a.route == "chat" && a.findVisibility().Peek() && mods == 0 {
-						if !a.cancelPaneDrag(ui.Current()) {
+						if !a.cancelPaneDrag() {
 							a.closeConversationFind()
 						}
 						return
@@ -552,6 +575,16 @@ func (a *App) generalSettings() {
 		line()
 		a.settingsRow("Stop agent with Escape", "", func() { a.settingsToggle("Stop agent with Escape", &g.StopWithEscape) })
 		line()
+		a.settingsRow("Open web links in the default browser", "", func() {
+			a.webLinkPreferenceSwitch()
+		})
+		ui.Show(a.agentBrowserAvailable, func() {
+			line()
+			a.settingsRow("Agent browser", "PinchTab and the Chrome extension", func() {
+				textButton(tr("Manage browsers")).Key("settings-agent-browser").OnClick(a.openAgentBrowser)
+			})
+		})
+		line()
 		a.settingsRow("Detailed diagnostics", "Redacts credentials. Request and response content may include private code.", func() {
 			a.settingsToggle("Detailed diagnostics", &g.RecordModelWire)
 		})
@@ -596,62 +629,47 @@ func (a *App) themeChoiceRow(dark bool) {
 				opts = append(opts, settingOption{theme.ID, theme.Name})
 			}
 		}
+		for _, scheme := range design.Schemes() {
+			if scheme.Dark == dark {
+				opts = append(opts, settingOption{scheme.ID, scheme.Name})
+			}
+		}
 		a.settingsChoice(title, value, opts, func() { p.ThemeID = "" })
 	})
 }
 
+func (a *App) saveThemeFrom(trigger ui.Element) {
+	if a.appearanceRevision != nil && !a.palette.Dark && !a.reduceMotion() &&
+		appearancePalette(a.state.Settings.Appearance, a.systemDark).Dark {
+		center := trigger.Bounds().Center()
+		a.themeOrigin = &center
+	}
+	a.saveSettings()
+}
+
 func (a *App) appearanceSettings() {
 	p := &a.state.Settings.Appearance
-	sectionTitle(tr("Color scheme"))
-	ui.RadioGroup(func() {
-		for _, choice := range []struct{ value, label, icon string }{{"system", "System", "monitor"}, {"light", "Light", "sun"}, {"dark", "Dark", "moon"}} {
-			choice := choice
-			selected := strings.EqualFold(p.Mode, choice.value)
-			border := a.palette.Border
-			labelColor := a.palette.Muted
-			if selected {
-				border = a.palette.Accent
-				labelColor = a.palette.Accent
-			}
-			controlPreviewButton(tr("Appearance ")+tr(choice.label)).Key("appearance-mode-"+choice.value).
-				Role(ui.RoleRadio).Checked(selected).FocusBind(a.appearanceFocusSignal(), "appearance-mode-"+choice.value).
-				Style(style.Grow(1), style.MinWidth(0)).OnClick(func() {
-				p.Mode = choice.value
-				p.ThemeID = ""
-				a.appearanceFocusSignal().Set("appearance-mode-" + choice.value)
-				a.saveSettings()
-			}).Children(func() {
-				ui.Column().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
-					// The miniature sits inside controlPreviewButton, which rounds
-					// its own corner with TileRadius and pads nothing, so the
-					// preview shares that radius instead of a page-local 6.
-					preview := ui.Box().Style(style.Width(style.Fill), style.Height(148), style.Radius(design.Controls().TileRadius), style.BorderWidth(1), style.BorderColor(border), style.Overflow(style.Clip))
-					light := design.ApplyAccent(design.Palette(p.LightThemeID, false), p.Accent)
-					dark := design.ApplyAccent(design.Palette(p.DarkThemeID, true), p.Accent)
-					preview.Draw(func(painter *ui.Painter, r ui.Rect) {
-						switch choice.value {
-						case "light":
-							drawAppearanceMiniature(painter, r, light)
-						case "dark":
-							drawAppearanceMiniature(painter, r, dark)
-						default:
-							half := r
-							half.W /= 2
-							drawAppearanceMiniature(painter, half, light)
-							half.X += half.W
-							drawAppearanceMiniature(painter, half, dark)
-						}
-					})
-					ui.Row().Style(style.AlignSelf(style.Center), style.Gap(6), style.TextColor(labelColor)).Children(func() {
-						icon(choice.icon, 16)
-						ui.Text(tr(choice.label)).Style(style.FontSize(design.TextSize(design.TextBase)))
-					})
-				})
-			})
-		}
-	}).Key("color-scheme").
-		Style(style.Direction(style.Horizontal), style.Width(style.Fill), style.Gap(16)).Label(tr("Color scheme"))
 	a.settingsCard(func() {
+		a.settingsRow("Color scheme", "", func() {
+			ui.RadioGroup(func() {
+				for _, choice := range []struct{ value, label, icon string }{{"system", "System", "monitor"}, {"light", "Light", "sun"}, {"dark", "Dark", "moon"}} {
+					key := "appearance-mode-" + choice.value
+					selected := strings.EqualFold(p.Mode, choice.value)
+					button := controlModeSegment(tr("Appearance ")+tr(choice.label), tr(choice.label), choice.icon, selected).Key(key)
+					button.FocusBind(a.appearanceFocusSignal(), key).OnClick(func() {
+						p.Mode = choice.value
+						p.ThemeID = ""
+						a.appearanceFocusSignal().Set(key)
+						a.saveThemeFrom(button)
+					})
+				}
+			}).Key("color-scheme").Style(style.Direction(style.Horizontal), style.Gap(2), style.Align(style.Center)).Label(tr("Color scheme"))
+		})
+		line()
+		a.settingsRow("Color schemes", "", func() {
+			textButton(tr("Browse themes")).Key("browse-schemes").OnClick(func() { a.selectSettingsSection("Color schemes") })
+		})
+		line()
 		for index, isDark := range []bool{false, true} {
 			if index > 0 {
 				line()
@@ -756,30 +774,11 @@ func (a *App) appearanceSettings() {
 	})
 }
 
-func drawAppearanceMiniature(p *ui.Painter, r ui.Rect, t design.Tokens) {
-	p.Fill(r, t.Shell, 6)
-	for i, fraction := range []float32{.7, 1, .85, 1} {
-		tone := t.Text.Alpha(.22)
-		if i == 0 {
-			tone = t.Text.Alpha(.34)
-		}
-		p.Fill(ui.Rect{X: r.X + 8, Y: r.Y + 14 + float32(i)*12, W: 28 * fraction, H: 5}, tone, 3)
-	}
-	content := ui.Rect{X: r.X + 44, Y: r.Y + 8, W: max(0, r.W-52), H: r.H - 16}
-	p.Fill(content, t.Background, 6)
-	p.Border(content, t.Border, 1, 6)
-	for i, fraction := range []float32{.62, .88, .76, .52} {
-		tone := t.Text.Alpha(.22)
-		if i == 0 {
-			tone = t.Text.Alpha(.34)
-		}
-		p.Fill(ui.Rect{X: content.X + 10, Y: content.Y + 10 + float32(i)*12, W: max(0, content.W-20) * fraction, H: 5}, tone, 3)
-	}
-}
-
 func settingsFontOptions(mono bool) []settingOption {
 	var options []settingOption
-	if !mono {
+	if mono {
+		options = append(options, settingOption{"system", design.TerminalFont("")})
+	} else {
 		options = append(options, settingOption{"system", "System UI"})
 	}
 	for _, family := range ui.FontFamilies() {
@@ -812,8 +811,8 @@ func (a *App) settingsSizeChoice(label string, value *float64, values []float64)
 		icon("alt-arrow-down", 13)
 	})
 	sel.Popup(func(panel ui.Element) {
-		designsystem.SelectPopup(panel).Children(func() {
-			ui.ScrollView().Style(style.MaxHeight(280)).Children(func() {
+		designsystem.SelectPopup(panel, sel.Trigger).Children(func() {
+			designsystem.ScrollViewport(ui.NewScrollState()).Style(style.MaxHeight(280)).Children(func() {
 				for _, size := range values {
 					designsystem.SelectItem(sel.Item(size)).Children(func() { ui.Text(format(size)) })
 				}
@@ -960,7 +959,7 @@ func (a *App) fileSettings() {
 					icon("alt-arrow-down", 13)
 				})
 				sel.Popup(func(panel ui.Element) {
-					designsystem.SelectPopup(panel).Children(func() {
+					designsystem.SelectPopup(panel, sel.Trigger).Children(func() {
 						for _, delay := range []int{300, 600, 900, 1500, 3000} {
 							label := autosaveDelayLabel(delay, lang)
 							designsystem.SelectItem(sel.Item(delay)).Label(label).Children(func() { ui.Text(label) })

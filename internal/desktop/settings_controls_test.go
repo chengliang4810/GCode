@@ -208,7 +208,7 @@ func TestSettingsControlsGallery(t *testing.T) {
 					icon("alt-arrow-down", 13)
 				})
 				sel.Popup(func(panel ui.Element) {
-					designsystem.SelectPopup(panel).Children(func() {
+					designsystem.SelectPopup(panel, sel.Trigger).Children(func() {
 						designsystem.SelectItem(sel.Item("Choice")).Children(func() { ui.Text("Choice") })
 					})
 				})

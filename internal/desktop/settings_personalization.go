@@ -21,9 +21,10 @@ func (a *App) loadGlobalAgentsDraft() {
 		return
 	}
 	loading := a.instructionsLoading()
-	if loading.Peek() || a.agentsSaving || a.agentsDraft != a.agentsSaved {
+	if loading.Peek() || a.agentsSaving || (a.agentsLoaded && a.agentsDraft != a.agentsSaved) {
 		return
 	}
+	a.agentsLoaded = false
 	loading.Set(true)
 	a.backgroundTask(func() func() {
 		text, err := service.ReadGlobalInstructions(a.ctx)
@@ -34,6 +35,7 @@ func (a *App) loadGlobalAgentsDraft() {
 				return
 			}
 			a.agentsDraft, a.agentsSaved = text, text
+			a.agentsLoaded = true
 		}
 	})
 }
@@ -44,7 +46,7 @@ func (a *App) saveGlobalAgentsDraft() {
 		a.agentsSavePending = true
 		return
 	}
-	if a.instructionsLoading().Peek() || a.agentsDraft == a.agentsSaved {
+	if !a.agentsLoaded || a.instructionsLoading().Peek() || a.agentsDraft == a.agentsSaved {
 		return
 	}
 	if len(a.agentsDraft) > contracts.MaxGlobalInstructionsBytes {
@@ -56,14 +58,19 @@ func (a *App) saveGlobalAgentsDraft() {
 		a.notification(toastError, a.t("Could not save AGENTS.md."))
 		return
 	}
-	text := a.agentsDraft
+	expected, text := a.agentsSaved, a.agentsDraft
 	a.agentsSaving = true
-	done := make(chan struct{})
+	done := make(chan string, 1)
 	a.agentsSaveDone = done
 	a.backgroundTask(func() func() {
-		defer close(done)
-		err := service.WriteGlobalInstructions(a.ctx, text)
+		err := service.WriteGlobalInstructions(a.ctx, expected, text)
+		if err == nil {
+			done <- text
+		} else {
+			done <- expected
+		}
 		return func() {
+			a.agentsSaveDone = nil
 			a.agentsSaving = false
 			pending := a.agentsSavePending
 			a.agentsSavePending = false
@@ -86,7 +93,7 @@ func (a *App) personalizationSettings() {
 		sectionTitle(tr("Global instructions"))
 	})
 	ui.DynamicOn(a.instructionsLoading().Get, func(loading bool) {
-		input := designsystem.TextArea(&a.agentsDraft).Element.Key("agents-draft").Style(s.Width(s.Fill), s.Height(360)).Label("AGENTS.md").Disabled(loading)
+		input := designsystem.TextArea(&a.agentsDraft).Element.Key("agents-draft").Style(s.Width(s.Fill), s.Height(360)).Label("AGENTS.md").Disabled(loading || !a.agentsLoaded)
 		a.settingsInputCommit(input, a.saveGlobalAgentsDraft)
 	})
 }

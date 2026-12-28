@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"bytes"
 	"fmt"
 	"net/http/httptest"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
 	"gcode/internal/remote"
@@ -17,14 +19,14 @@ import (
 
 func TestSettingsGlobalInstructionsLoadBelongsToNavigation(t *testing.T) {
 	app, core := settingsTestApp(t)
-	if err := core.WriteGlobalInstructions(t.Context(), "Original"); err != nil {
+	if err := core.WriteGlobalInstructions(t.Context(), "", "Original"); err != nil {
 		t.Fatal(err)
 	}
 	app.selectSettingsSection("Personalization")
 	if app.agentsDraft != "Original" {
 		t.Fatal("navigation did not load instructions")
 	}
-	if err := core.WriteGlobalInstructions(t.Context(), "Changed on disk"); err != nil {
+	if err := core.WriteGlobalInstructions(t.Context(), "Original", "Changed on disk"); err != nil {
 		t.Fatal(err)
 	}
 	tester := ui.NewTester(func() { app.personalizationSettings() }, 900, 800)
@@ -80,7 +82,7 @@ func TestSettingsGlobalInstructionsRemoteHostDoesNotTouchLocalPath(t *testing.T)
 				}
 				app.state.Runtime.ConfigDirectory = local
 				app.state.Runtime.Remote = true
-				if err := core.WriteGlobalInstructions(t.Context(), "host original"); err != nil {
+				if err := core.WriteGlobalInstructions(t.Context(), "", "host original"); err != nil {
 					t.Fatal(err)
 				}
 				app.selectSettingsSection("Personalization")
@@ -157,13 +159,13 @@ func TestSettingsGlobalInstructionsSaveOnBlurAndNavigation(t *testing.T) {
 
 func TestSettingsGlobalInstructionsRevertDuringSave(t *testing.T) {
 	app, core := settingsTestApp(t)
-	if err := core.WriteGlobalInstructions(t.Context(), "original"); err != nil {
+	if err := core.WriteGlobalInstructions(t.Context(), "", "original"); err != nil {
 		t.Fatal(err)
 	}
 	app.selectSettingsSection("Personalization")
 	app.agentsSaving = true
 	app.agentsDraft = "temporary"
-	if err := core.WriteGlobalInstructions(t.Context(), app.agentsDraft); err != nil {
+	if err := core.WriteGlobalInstructions(t.Context(), "original", app.agentsDraft); err != nil {
 		t.Fatal(err)
 	}
 	app.agentsDraft = "original"
@@ -183,6 +185,7 @@ func TestSettingsGlobalInstructionsRevertDuringSave(t *testing.T) {
 func TestSettingsGlobalInstructionsCloseFlushesDraft(t *testing.T) {
 	app, _ := settingsTestApp(t)
 	path := filepath.Join(app.state.Runtime.ConfigDirectory, "AGENTS.md")
+	app.selectSettingsSection("Personalization")
 	app.agentsDraft = "最后一次编辑"
 	app.Close()
 	data, err := os.ReadFile(path)
@@ -236,5 +239,50 @@ func TestSettingsInputCommitOnlyOnChangedBlur(t *testing.T) {
 				t.Fatal("unchanged focus cycle saved again")
 			}
 		})
+	}
+}
+
+func TestGlobalInstructionsUnreadableNeverOverwritten(t *testing.T) {
+	for _, bad := range [][]byte{{0xff}, bytes.Repeat([]byte("a"), contracts.MaxGlobalInstructionsBytes+1)} {
+		app, _ := settingsTestApp(t)
+		path := filepath.Join(app.state.Runtime.ConfigDirectory, "AGENTS.md")
+		if err := os.WriteFile(path, bad, 0600); err != nil {
+			t.Fatal(err)
+		}
+		app.OpenRoute("settings/Personalization")
+		if app.agentsLoaded {
+			t.Fatal("accepted unreadable baseline")
+		}
+		app.agentsDraft = "stale"
+		app.saveGlobalAgentsDraft()
+		app.OpenRoute("chat")
+		app.Close()
+		if data, err := os.ReadFile(path); err != nil || !bytes.Equal(data, bad) {
+			t.Fatalf("overwritten after read failure: %v", err)
+		}
+	}
+}
+
+func TestGlobalInstructionsReentryAndConcurrentChange(t *testing.T) {
+	app, core := settingsTestApp(t)
+	app.OpenRoute("settings/Personalization")
+	app.OpenRoute("chat")
+	if err := core.WriteGlobalInstructions(t.Context(), "", "remote"); err != nil {
+		t.Fatal(err)
+	}
+	app.OpenRoute("settings")
+	if app.agentsDraft != "remote" {
+		t.Fatalf("stale draft %q", app.agentsDraft)
+	}
+	app.agentsDraft = "unsaved"
+	if err := core.WriteGlobalInstructions(t.Context(), "remote", "newer"); err != nil {
+		t.Fatal(err)
+	}
+	app.saveGlobalAgentsDraft()
+	if app.agentsDraft != "unsaved" || app.agentsSaved != "remote" {
+		t.Fatal("lost local edit or accepted stale save")
+	}
+	if text, err := core.ReadGlobalInstructions(t.Context()); err != nil || text != "newer" {
+		t.Fatalf("overwrote newer edit: %q %v", text, err)
 	}
 }

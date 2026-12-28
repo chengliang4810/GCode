@@ -13,8 +13,8 @@ import (
 )
 
 func TestSettingsNavigationLabelsStayInRowsWhenScaled(t *testing.T) {
-	for _, fontSize := range []float32{14, 28} {
-		for _, height := range []int{600, 1100} {
+	for _, fontSize := range []float32{design.UIFontSize, 28} {
+		for _, height := range []int{600, 1100, 1400} {
 			t.Run(fmt.Sprintf("%g/%d", fontSize, height), func(t *testing.T) {
 				a := testApp(t)
 				var sections []string
@@ -23,7 +23,7 @@ func TestSettingsNavigationLabelsStayInRowsWhenScaled(t *testing.T) {
 				tt := ui.NewTester(func() {
 					c := ui.Current()
 					sections = a.sections()
-					if height == 600 {
+					if height == 600 || (height == 1100 && fontSize > design.UIFontSize) {
 						// These are the rows visible in the real 900×600
 						// settings window; later rows use the same row contract.
 						sections = sections[:7]
@@ -86,6 +86,20 @@ func TestSettingsNavigationLabelsStayInRowsWhenScaled(t *testing.T) {
 						t.Fatalf("scaled navigation lost keyboard focus: err=%v focused=%v", err, tt.Focused("Personalization"))
 					}
 				}
+				if height < 1400 {
+					viewport, ok := tt.Find("Settings navigation")
+					if !ok {
+						t.Fatal("missing navigation")
+					}
+					for range 5 {
+						tt.Scroll(ui.Point{X: viewport.X + viewport.W/2, Y: viewport.Y + viewport.H/2}, 0, viewport.H/2)
+						tt.Frame()
+					}
+					last, ok := tt.Find("About")
+					if !ok || last.Y < viewport.Y-.5 || last.Y+last.H > viewport.Y+viewport.H+1 {
+						t.Fatalf("last section unreachable: %+v vs %+v", last, viewport)
+					}
+				}
 			})
 		}
 	}
@@ -95,7 +109,7 @@ func TestSettingsNavigationUsesGlobalInstructions(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		a := testApp(t)
 		a.palette = design.Palette("gcode", dark)
-		if sections := a.sections(); slices.Contains(sections, "Memory") || !slices.Contains(sections, "Personalization") {
+		if sections := a.sections(); !slices.Contains(sections, "Memory") || !slices.Contains(sections, "Personalization") {
 			t.Fatalf("unexpected settings sections: %v", sections)
 		}
 		a.selectSettingsSection("Personalization")

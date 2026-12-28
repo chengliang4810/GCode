@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
+	"gcode/internal/designsystem"
 	"gcode/internal/model"
 
 	s "github.com/egoist/mygo/style"
@@ -76,7 +77,7 @@ func TestUserSettingsSixPageRenderEvidence(t *testing.T) {
 					if err := tt.Click(label); err != nil {
 						t.Fatal(err)
 					}
-					tt.Advance(2 * dialogEnterAnimation.Duration)
+					tt.Advance(2 * designsystem.DialogEnterDuration)
 				}
 				if page.name == "models" || page.name == "models-editor" {
 					for _, label := range []string{"Model settings", "Subagents", "MCP servers", "Skills", "Commands", "Hooks"} {

@@ -69,3 +69,40 @@ func TestSettingsReturnAfterConversationDeleted(t *testing.T) {
 		t.Fatal("return retained deleted conversation")
 	}
 }
+
+func TestDeferredNewConversationKeepsOriginalDraft(t *testing.T) {
+	for _, success := range []bool{false, true} {
+		a := testApp(t)
+		id := a.state.Sessions[0].ID
+		a.selectSession(id)
+		a.draft = "keep me"
+		a.annotations = []contracts.Annotation{{}}
+		a.attachments = []contracts.Attachment{{}}
+		a.OpenRoute("settings/Model settings")
+		s := &a.modelsUI
+		s.inlineID, s.inlinePendingKey = "p", "save"
+		s.inlineDirty, s.inlineSaving = true, true
+		a.newConversation()
+		if a.sessionID != id || a.draft != "keep me" || a.route != "settings" || len(a.attachments) != 1 || len(a.annotations) != 1 {
+			t.Fatal("premature reset")
+		}
+		input := &contracts.ProviderInput{}
+		input.Provider.ID = "p"
+		var err error
+		if !success {
+			err = fmt.Errorf("save rejected")
+		}
+		a.modelSettingsCommandFinished(contracts.SaveProvider{ID: "save", Provider: input}, err)
+		if success {
+			if a.sessionID != "" || a.route != "chat" || a.draft != "" {
+				t.Fatal("new conversation did not resume")
+			}
+			a.selectSession(id)
+		} else if a.route != "settings" || s.resumeNavigation != nil {
+			t.Fatal("rejected save still navigated")
+		}
+		if a.sessionID != id || a.draft != "keep me" || len(a.attachments) != 1 || len(a.annotations) != 1 {
+			t.Fatal("lost previous conversation draft")
+		}
+	}
+}

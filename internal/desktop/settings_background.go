@@ -282,11 +282,10 @@ func drawAdjustedBackground(p *ui.Painter, bitmap *ui.Bitmap, bounds ui.Rect, ad
 
 func (a *App) backgroundAdjustmentDialog(state *backgroundSettingsState) {
 	viewport := ui.Current().Size()
-	ui.DialogBase(state.Dialog, func(back, panel ui.Element) {
-		back.Style(s.Background(s.Hex("#000000").Alpha(.55)))
+	designsystem.Dialog(state.Dialog, a.palette, func(panel ui.Element) {
 		panel.Key("background-adjustment").Label(tr("Adjust background")).
-			Style(s.Width(func() float32 { return min(max(viewport.Get().Width-40, 1), 600) }), s.Padding(20), s.Radius(12))
-		a.floatingSurface(panel, 12)
+			Style(s.Width(func() float32 { return min(max(viewport.Get().Width-40, 1), 600) }), s.Padding(20))
+		a.floatingSurface(panel, design.DialogRadius)
 		ready := func() bool {
 			state.changes().Get()
 			return state.Bitmap != nil && !state.Loading && state.DialogPath == a.state.Settings.Appearance.Background

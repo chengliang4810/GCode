@@ -63,7 +63,7 @@ func (a *App) modelRequestsButton() {
 	}, func(limit func() float32) {
 		ui.DynamicOn(func() bool { return inspector.page.Get().record != nil }, func(detail bool) {
 			if !detail {
-				ui.ScrollView().Key("dialog-content").Style(s.Width(s.Fill), s.MaxHeight(limit), s.Gap(4)).Children(func() {
+				designsystem.ScrollViewport(ui.NewScrollState()).Key("dialog-content").Style(s.Width(s.Fill), s.MaxHeight(limit), s.Gap(4)).Children(func() {
 					ui.DynamicOn(inspector.page.Get, func(page *requestPage) { inspector.list(a, page) })
 				})
 				return
@@ -71,7 +71,7 @@ func (a *App) modelRequestsButton() {
 			ui.Column().Style(s.Width(s.Fill), s.Height(limit), s.Gap(12)).Children(func() {
 				inspector.tabs(a)
 				ui.DynamicOn(inspector.page.Get, func(page *requestPage) {
-					ui.ScrollView().Key("request-scroll").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(12)).Children(func() {
+					designsystem.ScrollViewport(ui.NewScrollState()).Key("request-scroll").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(12)).Children(func() {
 						inspector.detail(a, page)
 					})
 				})
@@ -148,17 +148,19 @@ func (r *requestInspector) list(a *App, page *requestPage) {
 	if page.failed {
 		return
 	}
-	if message := requestDiskNotice(r.requests.Disk); message != "" {
-		ui.Row().Key("model-requests-space").Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+	notice := requestDiskNotice(r.requests.Disk)
+	if notice != "" {
+		ui.Row().Key("model-requests-space").Role(ui.RoleStatus).Label(notice).Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 			icon("info-circle", design.Controls().IconSize)
-			ui.Text(message).Style(s.Grow(1), s.MinWidth(0))
+			ui.Text(notice).Style(s.Grow(1), s.MinWidth(0))
 		})
-		if len(r.requests.Records) == 0 {
-			return
-		}
 	}
 	if len(r.requests.Records) == 0 {
-		ui.Text(tr("No requests recorded. Enable detailed diagnostics and send a message.")).Key("model-requests-empty").Style(s.Width(s.Fill), s.TextColor(a.palette.Muted))
+		message := tr("No requests recorded.")
+		if notice == "" {
+			message = tr("No requests recorded. Enable detailed diagnostics and send a message.")
+		}
+		ui.Text(message).Key("model-requests-empty").Style(s.Width(s.Fill), s.TextColor(a.palette.Muted))
 		return
 	}
 	for i := range r.requests.Records {
@@ -298,7 +300,7 @@ func requestOverview(a *App, record *diagnostics.ModelRequest) {
 var requestPartLabels = map[string]string{
 	"base": "Base prompt", "tools": "Tool summaries", "rules": "Tool guidelines", "shell": "Shell", "background": "Background tasks",
 	"global": "Global instructions", "project": "Project instructions", "skills": "Skills", "model": "Model", "cwd": "Working directory",
-	"plan": "Plan mode", "side_chat": "Side chat", "child": "Subagent", "readonly": "Read only", "delegates": "Delegation", "mcp": "MCP servers",
+	"side_chat": "Side chat", "child": "Subagent", "readonly": "Read only", "delegates": "Delegation", "mcp": "MCP servers",
 	"warnings": "Resource warnings", "goal": "Goal", "definitions": "Tool definitions", "history": "Message history", "input": "Current input", "system": "System prompt"}
 
 func requestPartName(kind string) string {
@@ -346,8 +348,8 @@ func (r *requestInspector) actions(a *App, page *requestPage) {
 			iconButton("alt-arrow-right", tr("Next page")).Key("request-next").Disabled(page.index+1 == len(page.pages)).OnClick(func() { move(1) })
 		}
 		if page.content != "" {
-			clipboard := ui.Current().Clipboard()
-			iconButton("copy", tr("Copy all")).Key("request-copy").OnClick(func() { clipboard.SetText(page.content) })
+			label := tr("Copy all")
+			controlCopyFeedback(controlIconButton(label).Key("request-copy"), label, design.Controls().IconSize, func() string { return page.content })
 		}
 	})
 }

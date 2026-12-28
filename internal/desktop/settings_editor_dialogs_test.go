@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
@@ -56,6 +57,10 @@ func TestEditorModalsDismissScrollAndKeepActionsVisible(t *testing.T) {
 						}
 						// Scroll long content; footer actions stay visible in the same place.
 						save, _ := tt.Find(app.t("Save"))
+						cancel, _ := tt.Find(app.t("Cancel"))
+						if cancel.X+cancel.W > save.X || cancel.Y+cancel.H/2 != save.Y+save.H/2 {
+							t.Fatalf("footer actions are out of order or misaligned: cancel=%+v save=%+v", cancel, save)
+						}
 						tt.Scroll(ui.Point{X: modal.Bounds.X + modal.Bounds.W/2, Y: modal.Bounds.Y + modal.Bounds.H/2}, 0, 10000)
 						tt.Frame()
 						after, _ := tt.Find(app.t("Save"))
@@ -63,6 +68,7 @@ func TestEditorModalsDismissScrollAndKeepActionsVisible(t *testing.T) {
 							t.Fatalf("scroll moved Save footer: before=%+v after=%+v", save, after)
 						}
 						if dir := os.Getenv("GCODE_EDITOR_MODAL_EVIDENCE"); dir != "" {
+							tt.Advance(250 * time.Millisecond)
 							if err := os.MkdirAll(dir, 0755); err != nil {
 								t.Fatal(err)
 							}
@@ -145,13 +151,32 @@ func TestEditorModalKeepsSaveErrorsVisibleAfterFormScroll(t *testing.T) {
 	if !ok {
 		t.Fatal("missing MCP server editor")
 	}
+	tt.Advance(300 * time.Millisecond)
 	tt.Scroll(ui.Point{X: modal.Bounds.X + modal.Bounds.W/2, Y: modal.Bounds.Y + modal.Bounds.H/2}, 0, 10000)
+	tt.Advance(300 * time.Millisecond)
+	layout := make(map[string]ui.Rect)
+	for _, label := range []string{"Close dialog", "Environment (JSON object)", "Save", "Cancel"} {
+		rect, found := tt.Find(label)
+		if !found || rect.H <= 0 {
+			t.Fatalf("editor has no %s", label)
+		}
+		layout[label] = rect
+	}
+	stable := func() {
+		t.Helper()
+		for label, before := range layout {
+			if after, ok := tt.Find(label); !ok || before != after {
+				t.Fatalf("%s moved after feedback: before=%+v after=%+v", label, before, after)
+			}
+		}
+	}
 	if err := tt.Click("Save"); err != nil {
 		t.Fatal(err)
 	}
 	if app.capabilityUI.editorError == "" || app.errorText != "" || !resourceEditorVisibility(&app.capabilityUI.mcpOpen).Peek() || app.capabilityUI.mcp.Command != "Keep this draft" {
 		t.Fatal("invalid save did not preserve the MCP server draft and report the error")
 	}
+	stable()
 	short, ok := tt.AccessByRole(ui.RoleAlert, app.capabilityUI.editorError)
 	if !ok || short.Bounds.H <= 0 || short.Bounds.H > 80 {
 		t.Fatalf("short error does not fit in a compact visible alert: %+v", short.Bounds)
@@ -159,6 +184,7 @@ func TestEditorModalKeepsSaveErrorsVisibleAfterFormScroll(t *testing.T) {
 
 	app.capabilityUI.setEditorError(strings.Repeat("The server could not be saved because its configuration is invalid. ", 30))
 	tt.Frame()
+	stable()
 	long, ok := tt.AccessByRole(ui.RoleAlert, app.capabilityUI.editorError)
 	if !ok || long.Bounds.H <= short.Bounds.H || long.Bounds.H > 144 || long.Bounds.Y+long.Bounds.H > 600 {
 		t.Fatalf("long error escaped the alert viewport: %+v", long.Bounds)
@@ -175,8 +201,26 @@ func TestEditorModalKeepsSaveErrorsVisibleAfterFormScroll(t *testing.T) {
 	if !tt.Focused("Error details") {
 		t.Fatal("Tab could not reach the error details")
 	}
+	// Tab may reveal fields above the previous scroll position. Feedback
+	// changes must preserve the new position as well.
+	tt.Advance(300 * time.Millisecond)
+	if anchor, ok := tt.Find("Environment (JSON object)"); ok {
+		layout["Environment (JSON object)"] = anchor
+	}
 	tt.Key(0, ui.KeyEnd)
 	if !tt.Focused("Error details") {
 		t.Fatal("scrolling the error details moved focus outside the error")
+	}
+	app.capabilityUI.setEditorError("Try again")
+	tt.Frame()
+	if !tt.Focused("Error details") {
+		t.Fatal("updating the alert replaced the focused scroll view")
+	}
+	stable()
+	app.capabilityUI.setEditorError("")
+	tt.Frame()
+	stable()
+	if _, ok := tt.AccessByRole(ui.RoleAlert, "Try again"); ok {
+		t.Fatal("cleared alert is still announced")
 	}
 }

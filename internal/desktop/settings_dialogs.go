@@ -5,6 +5,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -16,64 +17,85 @@ type settingsRemovalState struct {
 	remove func()
 }
 
-func (a *App) drawSettingsDialogSignal(key, title string, visible *ui.Signal[bool], width float32, busy bool, errorText string, draw, footer func()) {
+func (a *App) drawSettingsDialogSignal(key, title string, visible *ui.Signal[bool], width float32, draw, footer func()) {
 	a.drawSettingsDialogContent(key, func() string { return tr(title) }, visible, width,
-		func() bool { return busy }, func() string { return errorText }, draw, footer)
+		func() bool { return false }, nil, draw, footer)
 }
 
-func (a *App) drawSettingsDialogContent(key string, title func() string, visible *ui.Signal[bool], width float32, busy func() bool, errorText func() string, draw, footer func()) {
+func (a *App) drawSettingsDialogContent(key string, title func() string, visible *ui.Signal[bool], width float32, busy func() bool, errorText func() string, draw, footer func(), source ...*ui.Rect) {
 	a.drawSettingsDialogFrame(key, title, visible, width, busy, errorText, func(limit func() float32) {
-		ui.ScrollView().Key("dialog-content").Style(s.Width(s.Fill), s.MaxHeight(limit), s.Gap(12)).Children(draw)
-	}, footer)
+		designsystem.ScrollViewport(ui.NewScrollState()).Key("dialog-content").Disabled(busy).Style(s.Width(s.Fill), s.MaxHeight(limit), s.Padding(4, 12, 4, 4), s.Gap(12)).Children(draw)
+	}, footer, source...)
 }
 
-func (a *App) drawSettingsDialogFrame(key string, title func() string, visible *ui.Signal[bool], width float32, busy func() bool, errorText func() string, draw func(func() float32), footer func()) {
+func (a *App) drawSettingsDialogFrame(key string, title func() string, visible *ui.Signal[bool], width float32, busy func() bool, errorText func() string, draw func(func() float32), footer func(), source ...*ui.Rect) {
 	viewport := ui.Current().Size()
-	ui.DialogBase(visible, func(backdrop, panel ui.Element) {
-		backdrop.Style(s.Background(s.RGBA(0, 0, 0, .45)))
+	ui.Watch(visible.Get, func(open, wasOpen bool) {
+		if wasOpen && !open && busy() {
+			visible.Set(true)
+		}
+	})
+	designsystem.Dialog(visible, a.palette, func(panel ui.Element) {
 		panel.Key(key).Label(title).Style(
 			s.Width(func() float32 { return max(1, min(width, viewport.Get().Width-40)) }),
 			s.MaxHeight(func() float32 { return max(1, viewport.Get().Height-40) }),
-			s.Padding(20), s.Gap(16), s.Radius(12),
-			s.Background(design.FloatingSurface(a.palette, "opaque", false)), s.BorderWidth(1), s.BorderColor(a.palette.Border),
+			s.Padding(20),
 		)
-		a.animateDialogEntry(panel)
-		ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Margin(0, 0, 16, 0), s.Gap(12), s.Align(s.Center)).Children(func() {
 			ui.Text(title).Style(s.Grow(1), s.MinWidth(0), s.FontSize(design.TextSize(design.TextXL)), s.FontWeight(600))
-			iconButton("close", tr("Close dialog")).Key("dialog-close").Disabled(busy).OnClick(func() { visible.Set(false) })
+			iconButton("close", tr("Close dialog")).Key("dialog-close").KeepFocus().Disabled(busy).OnClick(func() { visible.Set(false) })
 		})
-		reserve := float32(160)
+		detailsHeight := design.TextSize(design.TextBase) * 3
+		var feedbackHeight float32
+		if errorText != nil {
+			feedbackHeight = detailsHeight + 18
+		} else if footer != nil {
+			feedbackHeight = 16
+		}
+		reserve := 128 + feedbackHeight
 		if footer != nil {
 			reserve += 48
 		}
-		errorLimit := func() float32 { return min(144, viewport.Get().Height/4) }
-		draw(func() float32 {
-			used := reserve
-			if errorText() != "" {
-				used += errorLimit() + 16
-			}
-			return max(1, viewport.Get().Height-used)
-		})
-		ui.Dynamic(func() {
-			if message := errorText(); message != "" {
-				a.settingsInlineError(key+"-error", message, max(1, errorLimit()-18))
-			}
-		})
+		draw(func() float32 { return max(1, viewport.Get().Height-reserve) })
+		if errorText != nil {
+			ui.Column().Key(key+"-feedback").Style(s.Width(s.Fill), s.Height(feedbackHeight), s.Justify(s.Center)).Children(func() {
+				ui.Show(func() bool { return errorText() != "" }, func() {
+					inlineError(a.palette, key+"-error", errorText, detailsHeight)
+				})
+			})
+		} else if footer != nil {
+			ui.Box().Style(s.Height(feedbackHeight))
+		}
 		if footer != nil {
-			footer()
+			ui.Column().Style(s.Width(s.Fill)).KeepFocus().Disabled(busy).Children(footer)
+		}
+	}, source...)
+}
+
+// Disabling a form releases keyboard focus. Remember it only for the lifetime
+// of the mounted field so a failed submission can resume at the same input.
+func retainDialogFocus(field ui.Element, busy func() bool) {
+	var restore bool
+	ui.Watch(field.Focused, func(focused, _ bool) {
+		if !busy() {
+			restore = focused
+		}
+	})
+	ui.Watch(busy, func(saving, wasSaving bool) {
+		if wasSaving && !saving && restore {
+			field.Focus(ui.FocusOptions{PreventScroll: true})
 		}
 	})
 }
 
-func (a *App) settingsInlineError(key, message string, maxHeight float32) {
-	c := ui.Current()
-	theme := c.Theme()
-	ui.Column().Key(key).Role(ui.RoleAlert).Label(message).Style(s.Width(s.Fill), s.Padding(8, 12), s.Radius(8), s.Background(s.Palette.
-		Danger.Alpha(.08).Over(theme.Surface)), s.BorderWidth(1), s.BorderColor(s.Palette.
-		Danger.Alpha(.4).Over(theme.Border))).Children(func() {
-		ui.ScrollView().Key(key+"-content").Style(s.Width(s.Fill), s.MaxHeight(maxHeight)).
+func inlineError[V ui.StringValue](palette design.Tokens, key string, message V, maxHeight float32) {
+	theme := ui.Current().Theme()
+	background := palette.Danger.Alpha(.08).Over(theme.Surface)
+	ui.Column().Key(key).Role(ui.RoleAlert).Label(message).Style(s.Width(s.Fill), s.Padding(4, 12), s.Radius(8),
+		s.Background(background), s.BorderWidth(1), s.BorderColor(palette.Danger.Alpha(.4).Over(theme.Border))).Children(func() {
+		designsystem.ScrollViewport(ui.NewScrollState()).Key(key+"-content").Style(s.Width(s.Fill), s.Padding(0, 12, 0, 0), s.MaxHeight(maxHeight)).
 			Focusable().Label(tr("Error details")).Children(func() {
-			ui.Text(message).Style(s.Width(s.Fill), s.TextColor(a.palette.Readable(a.palette.Danger))).Selectable()
+			ui.Text(message).Style(s.Width(s.Fill), s.TextColor(palette.Readable(palette.Danger))).Selectable()
 		})
 	})
 }
@@ -123,28 +145,34 @@ func (a *App) confirmHookRemoval(id, name string) {
 
 func (a *App) settingsRemovalDialog() {
 	state := &a.settingsRemoval
-	a.drawSettingsDialogSignal("settings-remove-confirm", "Confirm removal", state.visibility(), 440, false, "", func() {
+	a.drawSettingsDialogSignal("settings-remove-confirm", "Confirm removal", state.visibility(), 440, func() {
 		ui.Textf(tr("Remove “%s”?"), state.Name).Style(s.Width(s.Fill))
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8)).Children(func() {
 			textButton(tr("Cancel")).Key("settings-remove-cancel").OnClick(func() {
 				state.remove = nil
 				state.visibility().Set(false)
 			})
-			textButton(tr("Remove")).Key("settings-remove-confirm-action").Label(tr("Confirm delete")).OnClick(func() {
+			designsystem.HoldDelete(tr("Confirm delete"), nil, func() {
 				state.visibility().Set(false)
 				remove := state.remove
 				state.remove = nil
 				if remove != nil {
 					remove()
 				}
-			})
+			}).Key("settings-remove-confirm-action")
 		})
 	}, nil)
 }
 
 func (a *App) selectSettingsSection(section string) {
 	section = a.canonicalSettingsSection(section)
-	if a.section == "Model settings" && section != a.section && a.modelsUI.inlineID != "" {
+	if a.fileSubagentsUI.pendingID != "" || a.modelsUI.fetchPendingID != "" {
+		return
+	}
+	if a.section == "Model settings" {
+		if section == a.section {
+			return
+		}
 		if a.modelsUI.inlineSaving {
 			a.modelsUI.nextSection = section
 			return
@@ -159,6 +187,9 @@ func (a *App) selectSettingsSection(section string) {
 	}
 	if section != a.section {
 		a.flushSettingsEdits()
+	}
+	if a.fileSubagentsUI.visible != nil {
+		a.fileSubagentsUI.visible.Set(false)
 	}
 	a.runtimeUI.subagentVisibility().Set(false)
 	a.runtimeUI.key, a.runtimeUI.provider.ID, a.runtimeUI.subagent.ID = "", "", ""

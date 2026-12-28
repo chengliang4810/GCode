@@ -124,6 +124,14 @@ func TestRequestInspectorDiskNotice(t *testing.T) {
 					}
 					continue
 				}
+				status, ok := tt.AccessByRole(ui.RoleStatus, message)
+				if !ok || status.Bounds.H <= 0 {
+					t.Fatalf("disk state %s was not announced", disk)
+				}
+				summary, ok := tt.Find(app.t("No requests recorded."))
+				if !ok || summary.H <= 0 || summary.Y < status.Bounds.Y+status.Bounds.H || summary.Y+summary.H > 340 {
+					t.Fatalf("disk notice obscures the empty list: notice=%+v summary=%+v", status.Bounds, summary)
+				}
 				bounds, ok := tt.Find(message)
 				if !ok || !strings.Contains(message, "磁盘") || bounds.X < 0 || bounds.X+bounds.W > 430 || bounds.Y+bounds.H > 340 {
 					t.Fatalf("%s notice %q: %+v", disk, message, bounds)

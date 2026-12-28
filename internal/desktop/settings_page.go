@@ -2,12 +2,13 @@ package desktop
 
 import (
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func settingsPageViewport() ui.Element {
-	return ui.ScrollView().Style(style.Grow(1), style.Align(style.Stretch)).Label(tr("Settings page viewport"))
+	return designsystem.ScrollViewport(ui.NewScrollState()).Style(style.Grow(1), style.Align(style.Stretch)).Label(tr("Settings page viewport"))
 }
 
 func settingsPageContent() ui.Element {

@@ -62,8 +62,8 @@ func (a *App) retentionRow(key, title, warning string, value *string) {
 			icon("alt-arrow-down", 13)
 		})
 		choice.Popup(func(panel ui.Element) {
-			designsystem.SelectPopup(panel).Style(style.MinWidth(160)).Children(func() {
-				ui.ScrollView().Style(style.MaxHeight(280)).Children(func() {
+			designsystem.SelectPopup(panel, choice.Trigger).Style(style.MinWidth(160)).Children(func() {
+				designsystem.ScrollViewport(ui.NewScrollState()).Style(style.MaxHeight(280)).Children(func() {
 					for _, option := range []string{"", "3d", "7d", "14d", "30d", "90d", "custom"} {
 						label := retentionLabel(option)
 						if option == "custom" {
