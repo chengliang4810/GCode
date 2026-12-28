@@ -1036,3 +1036,66 @@ func TestActivityRowsNeverReadOutBlockIDs(t *testing.T) {
 		}
 	}
 }
+
+func TestTranscriptMainAndSideStartTogether(t *testing.T) {
+	a := testApp(t)
+	parent := a.state.Sessions[0].ID
+	a.selectSession(parent)
+	child := createSideSession(t, a)
+	for id, label := range map[string]string{parent: "主对话", child.ID: "侧聊"} {
+		a.state.Messages[id] = []contracts.Message{
+			{ID: id + "-prompt", SessionID: id, Role: "user", Blocks: []contracts.Block{{ID: id + "-question", Kind: "text", Text: label + "问题"}}},
+			{ID: id + "-reply", SessionID: id, Role: "assistant", Blocks: []contracts.Block{{ID: id + "-text", Kind: "text", Text: label + "答复"}}},
+		}
+	}
+	a.workspace.Update(a.state)
+	a.workspace.OpenSession(child.ID)
+	tt := ui.NewTester(a.View, 1440, 880)
+	defer tt.Close()
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	for _, scale := range []float32{1, 1.25, 2} {
+		tt.SetScale(scale)
+		tt.Advance(time.Second)
+		for _, label := range []string{"问题", "答复"} {
+			main, ok := tt.Find("主对话" + label)
+			side, found := tt.Find("侧聊" + label)
+			if !ok || !found || main.X >= side.X || math.Abs(float64(main.Y-side.Y)) > 1 {
+				t.Errorf("%gx %s: main %+v, side %+v", scale, label, main, side)
+			}
+		}
+	}
+}
+
+func TestTranscriptCodeOnGlass(t *testing.T) {
+	for _, mode := range []string{"dark", "light"} {
+		t.Run(mode, func(t *testing.T) {
+			a := testApp(t)
+			p := design.Palette("gcode-"+mode, mode == "dark")
+			a.palette = p
+			a.state.Settings.Appearance.Surface = "frosted"
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				c.SetTheme(p.UI())
+				// Mount the transcript after the test window has its material.
+				ui.Show(c.Vibrancy().Get, a.prepareTranscriptMarkdown)
+			}, 600, 400)
+			defer tt.Close()
+			tt.SetVibrancy(true)
+			fill := a.md.Theme.CodeBlockBackground
+			for _, backdrop := range []style.Color{style.Hex("#000000"), style.Hex("#ffffff")} {
+				page := design.Glass(p, "frosted", true).Over(backdrop)
+				block := fill.Over(page)
+				delta := int(block.R) - int(page.R)
+				if !p.Dark {
+					delta = -delta
+				}
+				if delta < 5 {
+					t.Errorf("reply code lost its tint over glass: page %+v, block %+v", page, block)
+				}
+			}
+			if a.userMD.Theme.CodeBlockBackground != p.TranscriptCodeSurface() {
+				t.Fatal("user bubble code should keep its opaque fill")
+			}
+		})
+	}
+}

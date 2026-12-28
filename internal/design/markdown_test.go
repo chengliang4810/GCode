@@ -11,6 +11,37 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 )
 
+func TestTranscriptCodeContrastOnGlass(t *testing.T) {
+	for _, variant := range Themes() {
+		t.Run(variant.ID, func(t *testing.T) {
+			p := Palette(variant.ID, variant.Appearance == "dark")
+			code := markdown.DefaultCodeColors()
+			code.Text = p.Text
+			original := *code
+			theme := &markdown.Theme{CodeColors: code, Muted: p.TranscriptSecondary()}
+			p.FrostedReplyCode(theme, "frosted")
+			if *code != original {
+				t.Fatal("reply changed user code colors")
+			}
+			for _, backdrop := range []s.Color{s.Hex("#000000"), s.Hex("#ffffff")} {
+				fill := theme.CodeBlockBackground.Over(Glass(p, "frosted", true).Over(backdrop))
+				check := func(name string, ink s.Color) {
+					if ratio := contrast(ink, fill); ratio < 4.5 {
+						t.Errorf("%s over %v contrast %.2f", name, fill, ratio)
+					}
+				}
+				check("code", theme.CodeColors.Text)
+				check("language", theme.Muted)
+				for i, token := range theme.CodeColors.Tokens {
+					if token.Color.IsSet() {
+						check(fmt.Sprint(i), token.Color)
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestTranscriptCodeTabStopsPreserveSource(t *testing.T) {
 	for _, test := range []struct {
 		language string

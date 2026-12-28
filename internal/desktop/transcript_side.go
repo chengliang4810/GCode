@@ -188,7 +188,7 @@ func (a *App) sideTranscript(sessionID string) {
 				a.transcriptList(state.scroll, func() []conversationRow { return projection.Get().rows }, func(i int) {
 					current := projection.Peek()
 					a.transcriptRowView(pane, current.messages, current.rows, i, transcriptRowLayout{padding: 16, nested: true})
-				}).Style(s.Grow(1), s.Width(s.Fill), s.Gap(0), s.Padding(20, 0))
+				}).Style(s.Grow(1), s.Width(s.Fill), s.Gap(0), s.Padding(transcriptListTopPadding, 0, 20, 0))
 			})
 		})
 		if session.ManagedExecution() {

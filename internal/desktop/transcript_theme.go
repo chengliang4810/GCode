@@ -50,6 +50,9 @@ func (a *App) prepareTranscriptMarkdown() {
 	reply.CodeSize = codeSize / reply.FontSize
 	reply.CodeLineHeight = 1.6
 	reply.CodeBlockPadding = 14 / reply.FontSize
+	if a.frosted() {
+		p.FrostedReplyCode(&reply, settings.Surface)
+	}
 	reply.InlineCodeSize = max(.88, design.MinTextSize/reply.FontSize)
 	reply.Code = p.ReplyInlineCode()
 	for i, size := range [...]float32{1.3, 1.15, 1.05, 1.05, 1.05, 1.05} {

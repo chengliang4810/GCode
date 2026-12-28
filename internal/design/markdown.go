@@ -36,11 +36,38 @@ func (t Tokens) TranscriptSecondary() s.Color {
 }
 
 func (t Tokens) TranscriptCodeSurface() s.Color {
+	return t.transcriptCodeTint().Over(t.Background)
+}
+
+func (t Tokens) transcriptCodeTint() s.Color {
 	alpha := float32(.035)
 	if t.Dark {
 		alpha = .05
 	}
-	return t.Text.Alpha(alpha).Over(t.Background)
+	return t.Text.Alpha(alpha)
+}
+
+// On glass, flattening against the opaque theme background can make the
+// block disappear into the window. Tint the actual pane and check the ink
+// against the least favorable backdrop allowed through the shell.
+func (t Tokens) FrostedReplyCode(theme *markdown.Theme, surface string) {
+	backdrop := s.Hex("#000000")
+	if t.Dark {
+		backdrop = s.Hex("#ffffff")
+	}
+	theme.CodeBlockBackground = t.transcriptCodeTint()
+	fill := theme.CodeBlockBackground.Over(Glass(t, surface, true).Over(backdrop))
+	theme.Muted = ReadableOn(theme.Muted, fill)
+	// User messages share the initial palette but have an opaque code card.
+	code := *theme.CodeColors
+	code.Text = ReadableOn(code.Text, fill)
+	native := t.UI()
+	for i, token := range code.Tokens {
+		if token.Color.IsSet() {
+			code.Tokens[i].Color = ReadableOn(native.Resolve(token.Color), fill)
+		}
+	}
+	theme.CodeColors = &code
 }
 
 // Keep the copy button in the focus order and reserve its space even while hidden.
