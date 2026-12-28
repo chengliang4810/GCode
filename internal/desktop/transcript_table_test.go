@@ -14,6 +14,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
@@ -329,7 +330,7 @@ func TestTranscriptTableColumnsFollowPanelWidthOnFirstFrame(t *testing.T) {
 		t.Run(fmt.Sprintf("dark=%t", dark), func(t *testing.T) {
 			app := testApp(t)
 			app.palette = design.Palette("gcode", dark)
-			layout := transcriptRowLayout{width: 736, padding: 24, viewport: 900}
+			layout := transcriptRowLayout{width: 736, padding: 24, viewport: func() float32 { return 900 }}
 			mount := 0
 			tt := ui.NewTester(func() {
 				c := ui.Current()
@@ -346,7 +347,7 @@ func TestTranscriptTableColumnsFollowPanelWidthOnFirstFrame(t *testing.T) {
 				width   float32
 				remount bool
 			}{{900, false}, {640, true}, {520, false}, {380, false}, {560, true}, {900, false}} {
-				layout.viewport = step.width
+				layout.viewport = func() float32 { return step.width }
 				if step.remount {
 					mount++
 				}
@@ -466,6 +467,7 @@ func TestTranscriptWideTableScrollAndPreviewHeader(t *testing.T) {
 	if err := tt.Click("Zoom in"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Advance(designsystem.DialogEnterDuration + time.Second/30)
 	before, ok := tt.Find("Table preview header")
 	if !ok {
 		t.Fatal("preview header missing")
@@ -536,5 +538,12 @@ func writeTranscriptTableEvidence(t *testing.T, tt *ui.Tester, name string) {
 	}
 	if err := file.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestTablePreservesMentionAndIssueReferences(t *testing.T) {
+	table := parsedTranscriptTable(t, "| Who | Issues |\n| --- | --- |\n| @octocat | #123 GH-123 |\n")
+	if table.rows[1][0].text != "@octocat" || table.rows[1][1].text != "#123 GH-123" || !strings.Contains(table.markdownText(), "@octocat") || !strings.Contains(table.csvText(), "'@octocat,#123 GH-123") {
+		t.Fatalf("lost references: %s", table.csvText())
 	}
 }

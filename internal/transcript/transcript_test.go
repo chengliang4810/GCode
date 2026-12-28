@@ -121,6 +121,69 @@ func TestTitleNamesEveryToolKind(t *testing.T) {
 	}
 }
 
+func TestMemoryActivityOnlyShowsActionAndStatus(t *testing.T) {
+	for _, tc := range []struct {
+		action, label, glyph, status, body, zhBody string
+		want                                       Status
+	}{
+		{"search", "Search memories", "magnifer", "running", "Running", "运行中", StatusRunning},
+		{"remember", "Add memory", "document-add", "completed", "Completed", "已完成", StatusDone},
+		{"update", "Update memory", "pen", "failed", "Failed", "失败", StatusFailed},
+		{"forget", "Forget memory", "trash-bin-minimalistic", "interrupted", "Interrupted", "已中断", StatusInterrupted},
+		{"private-action", "Memory", "brain", "completed", "Completed", "已完成", StatusDone},
+	} {
+		t.Run(tc.action, func(t *testing.T) {
+			block := contracts.Block{Kind: "tool", Tool: &contracts.ToolCall{
+				Name: "memory", Summary: tc.action, Status: tc.status, Path: "private-path", Command: "private-command",
+				Args: `{"query":"private-query","id":"private-id"}`, Output: `[{"id":"private-id","content":"private-content"}]`,
+			}}
+			if tc.action == "private-action" {
+				block.Tool.Kind = contracts.ToolUnknown
+			}
+			row, ok := RowOf(block, tc.status == "running", i18n.English)
+			if !ok || row.Label != tc.label || row.Glyph != tc.glyph || row.Detail != "" || row.File ||
+				row.Status != tc.want || row.Body != tc.body || !row.Toggle {
+				t.Fatalf("unexpected memory activity: %+v", row)
+			}
+			if got := ToolBody(block, i18n.Chinese); got != tc.zhBody {
+				t.Fatalf("memory status = %q", got)
+			}
+			if got := ToolPhaseCaption(block.Tool, nil, "", nil); got != tc.label {
+				t.Fatalf("memory phase = %q", got)
+			}
+		})
+	}
+}
+
+func TestSubagentCommunicationRows(t *testing.T) {
+	for _, c := range []struct {
+		kind  contracts.ToolKind
+		label string
+	}{
+		{contracts.ToolSendMessage, "Message agent"},
+		{contracts.ToolRespondToCoordinator, "Report progress"},
+	} {
+		block := contracts.Block{Kind: "tool", Tool: &contracts.ToolCall{
+			Kind: c.kind, Summary: "Review", Command: "First line\nSecond line", Args: `{"to":"private-id"}`, Status: "completed",
+		}}
+		row, ok := RowOf(block, false, "en")
+		if !ok || row.Label != c.label || row.Detail != "Review" || row.Body != "First line\nSecond line" {
+			t.Errorf("message projection %+v", row)
+		}
+	}
+	block := contracts.Block{Kind: "tool", Tool: &contracts.ToolCall{
+		Kind: contracts.ToolTaskStatus, Summary: "Review", Args: `{"task_id":"private-id"}`, Status: "completed",
+		TaskActivity: &contracts.TaskActivity{Status: "running", ElapsedSeconds: 61, LastActivitySecondsAgo: 3, LastTool: "read", LastReport: "Checking tests"},
+	}}
+	for _, language := range []string{"en", "zh-CN"} {
+		row, ok := RowOf(block, false, language)
+		if !ok || row.Label != "Check task status" || row.Detail != "Review" || !strings.Contains(row.Body, "Checking tests") ||
+			!strings.Contains(row.Body, "read") || strings.Contains(row.Body, "private-id") || !strings.Contains(row.Body, i18n.Duration(language, 61_000)) {
+			t.Errorf("status projection %+v", row)
+		}
+	}
+}
+
 func TestTitleLeavesTheReplyToTheCaller(t *testing.T) {
 	if _, _, _, ok := Title(contracts.Block{Kind: "text", Text: "done"}); ok {
 		t.Fatal("a text block is the reply, not a step of work")
@@ -131,7 +194,7 @@ func TestTitleLeavesTheReplyToTheCaller(t *testing.T) {
 }
 
 func TestRowOfNarrationAndFailedCommand(t *testing.T) {
-	note, ok := RowOf(textBlock("n", "I'll read the file first.\nA second sentence."), false)
+	note, ok := RowOf(textBlock("n", "I'll read the file first.\nA second sentence."), false, "en")
 	if !ok || note.Kind != KindNote || note.Detail != "I'll read the file first." ||
 		note.Body != "I'll read the file first.\nA second sentence." {
 		t.Fatalf("narration row = %+v", note)
@@ -141,7 +204,7 @@ func TestRowOfNarrationAndFailedCommand(t *testing.T) {
 		t.Command = "go build ./..."
 		t.ExitCode = &exit
 	})
-	command, ok := RowOf(block, false)
+	command, ok := RowOf(block, false, "en")
 	if !ok || command.Kind != KindTool || !command.Toggle || command.Body != "$ go build ./..." {
 		t.Fatalf("command row = %+v", command)
 	}
@@ -198,7 +261,7 @@ func TestRowOfAReadNamesTheFileAndItsWindow(t *testing.T) {
 		t.ReadLines = 40
 		t.Output = "package desktop"
 	})
-	row, ok := RowOf(block, false)
+	row, ok := RowOf(block, false, "en")
 	if !ok {
 		t.Fatal("the read was not projected")
 	}
@@ -219,7 +282,7 @@ func TestRowOfAnEditCarriesItsDiffOnceItFinished(t *testing.T) {
 		t.Status = "completed"
 		t.Diff = &contracts.Change{Path: "a.go", Additions: 12, Deletions: 3}
 	})
-	row, _ := RowOf(block, false)
+	row, _ := RowOf(block, false, "en")
 	if row.Change == nil || row.Change.Additions != 12 || row.Change.Deletions != 3 {
 		t.Fatalf("row = %+v", row)
 	}
@@ -229,7 +292,7 @@ func TestRowOfAnEditCarriesItsDiffOnceItFinished(t *testing.T) {
 		t.Status = "running"
 		t.Diff = &contracts.Change{Path: "a.go", Additions: 12}
 	})
-	if row, _ := RowOf(running, false); row.Change != nil {
+	if row, _ := RowOf(running, false, "en"); row.Change != nil {
 		t.Fatalf("a running edit reported its diff: %+v", row)
 	}
 }
@@ -239,7 +302,7 @@ func TestRowOfAnInterruptedCallIsNotAFailure(t *testing.T) {
 		t.Status = "interrupted"
 		t.Output = "cancelled"
 	})
-	row, _ := RowOf(block, false)
+	row, _ := RowOf(block, false, "en")
 	if row.Status != StatusInterrupted {
 		t.Fatalf("status = %q", row.Status)
 	}
@@ -256,7 +319,7 @@ func TestRowOfACommandCarriesHowLongItTook(t *testing.T) {
 		t.StartedAt = start
 		t.FinishedAt = &finish
 	})
-	row, _ := RowOf(block, false)
+	row, _ := RowOf(block, false, "en")
 	if row.Duration != 1500*time.Millisecond {
 		t.Fatalf("duration = %s", row.Duration)
 	}
@@ -268,7 +331,7 @@ func TestRowOfATodoListReadsBackAsAChecklist(t *testing.T) {
 		{Text: "write the test", Status: "in_progress"},
 		{Text: "ship it", Status: "pending"},
 	}}}}
-	row, _ := RowOf(block, false)
+	row, _ := RowOf(block, false, "en")
 	if row.Detail != "1/3" {
 		t.Fatalf("detail = %q", row.Detail)
 	}
@@ -283,7 +346,7 @@ func TestRowOfAQuestionNamesWhatWasAsked(t *testing.T) {
 		Answers:  []contracts.QuestionAnswer{{Options: []string{"English"}}},
 		Resolved: true,
 	}}
-	row, _ := RowOf(block, false)
+	row, _ := RowOf(block, false, "en")
 	if row.Kind != KindQuestion || row.Detail != "Language" {
 		t.Fatalf("row = %+v", row)
 	}
@@ -301,7 +364,7 @@ func TestQuestionRecordAndSettledToolReportCompletion(t *testing.T) {
 		{Kind: "tool", Tool: &contracts.ToolCall{Name: "request_user_input", Status: "completed"}},
 	}
 	for _, block := range blocks {
-		row, ok := RowOf(block, false)
+		row, ok := RowOf(block, false, "en")
 		if !ok || row.Kind != KindQuestion || row.Status != StatusDone {
 			t.Fatalf("settled %s projected as %+v", block.Kind, row)
 		}
@@ -310,7 +373,7 @@ func TestQuestionRecordAndSettledToolReportCompletion(t *testing.T) {
 
 func TestRowOfAnErrorKeepsItsFirstLineOnTheRow(t *testing.T) {
 	block := contracts.Block{ID: "e", Kind: "error", Text: "The provider refused.\nTry again later."}
-	row, _ := RowOf(block, false)
+	row, _ := RowOf(block, false, "en")
 	if row.Status != StatusFailed || row.Detail != "The provider refused." {
 		t.Fatalf("row = %+v", row)
 	}
@@ -323,7 +386,7 @@ func TestRowOfAHookSaysWhichEventAndHowItEnded(t *testing.T) {
 	block := contracts.Block{ID: "h", Kind: "hook", Hook: &contracts.HookRecord{
 		Name: "format", Event: contracts.HookEvent("Stop"), Status: "failed", Details: "gofmt found 2 files",
 	}}
-	row, _ := RowOf(block, false)
+	row, _ := RowOf(block, false, "en")
 	if row.Kind != KindHook || row.Detail != "format" {
 		t.Fatalf("row = %+v", row)
 	}

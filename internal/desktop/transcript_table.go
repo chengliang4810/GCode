@@ -24,7 +24,7 @@ type transcriptTableState struct {
 	rows, previewRows                 transcriptTableRowsState
 	dataGeneration, measureGeneration uint64
 	measureFont                       ui.Font
-	id                                string
+	id, source                        string
 	scroll, preview                   *ui.ScrollState
 	widths                            []float32
 	opened, downloadOpen              *ui.Signal[bool]
@@ -42,10 +42,7 @@ func (a *App) transcriptMarkdownBlock(document *parser.Document, index int) bool
 	if a.transcriptTableBlock(document, index) {
 		return true
 	}
-	if a.state.Settings.Appearance.RenderMath && a.mathMarkdownBlock(document, index) {
-		return true
-	}
-	return a.linkMarkdownBlock(document, index, a.md.Theme)
+	return a.linkMarkdownBlock(document, index, a.md.Theme, a.linkConfig(a.linkSource, "", ui.Current().OpenURL))
 }
 
 func (a *App) transcriptTableBlock(document *parser.Document, index int) bool {
@@ -55,13 +52,12 @@ func (a *App) transcriptTableBlock(document *parser.Document, index int) bool {
 	}
 	root := ui.Column().Key(fmt.Sprintf("markdown-table:%d", document.Block(index).Start)).Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Gap(8)).
 		Label(tr("Markdown table")).Focusable()
-	state := &transcriptTableState{id: strconv.FormatUint(root.ID(), 10), dataGeneration: 1,
+	state := &transcriptTableState{id: strconv.FormatUint(root.ID(), 10), source: a.linkSource, dataGeneration: 1,
 		scroll: ui.NewScrollState(), downloadOpen: ui.NewSignal(false), frame: ui.NewSignal(ui.Rect{})}
 	table := readTranscriptTable(document, index)
 	natural := a.measureTranscriptTable(table, state)
 	viewport := c.Size()
 	rootSize := root.Size()
-	source, selection := a.linkSource, a.linkSelection
 	layout, nested := a.transcriptTableLayout, a.nestedMarkdownTable
 	expanded := ui.NewSignal(false)
 	hovered := ui.NewSignal(false)
@@ -109,9 +105,13 @@ func (a *App) transcriptTableBlock(document *parser.Document, index int) bool {
 			reserve, _ := a.infoVisibility()
 			room.W = max(0, room.W-reserve)
 			left, full := tableExpandedGeometry(bounds, room)
-			if layout.viewport > 0 && document.Block(index).Parent == 0 {
-				width = max(0, min(layout.width, layout.viewport)-2*layout.padding)
-				left = max(0, (layout.viewport-width)/2-16)
+			var viewport float32
+			if layout.viewport != nil {
+				viewport = layout.viewport()
+			}
+			if viewport > 0 && document.Block(index).Parent == 0 {
+				width = max(0, min(layout.width, viewport)-2*layout.padding)
+				left = max(0, (viewport-width)/2-16)
 				full = width + 2*left
 			}
 			canExpand := !nested && sumTableWidths(natural) > width+1 && full > width+16
@@ -120,9 +120,6 @@ func (a *App) transcriptTableBlock(document *parser.Document, index int) bool {
 			}
 			return geometry{width, 0, full, canExpand}
 		}, func(g geometry) {
-			prevSource, prevSelection := a.linkSource, a.linkSelection
-			a.linkSource, a.linkSelection = source, selection
-			defer func() { a.linkSource, a.linkSelection = prevSource, prevSelection }()
 			widths := fitTranscriptTableWidths(natural, g.width)
 			container := ui.Column().Style(s.Width(g.width), s.MinWidth(0), s.NoShrink(true))
 			if g.left > 0 {
@@ -131,9 +128,9 @@ func (a *App) transcriptTableBlock(document *parser.Document, index int) bool {
 			container.Children(func() {
 				frame := ui.Column().Key(state.key("table-frame")).Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Radius(12), s.BorderWidth(1), s.BorderColor(a.palette.Border), s.Background(a.palette.Background), s.Overflow(s.Clip)).Selectable().Role(ui.RoleTable).Label(tr("Table frame"))
 				frame.PopoverMenu(func(menu *ui.Menu) {
+					designsystem.Menu(menu)
 					menu.Item(tr("Copy table as Markdown")).OnClick(func() {
-						c.WriteClipboard(table.markdownText())
-						a.notification(toastSuccess, a.t("Table copied"))
+						a.copyAndNotify(table.markdownText(), "Table copied")
 					})
 					if g.canExpand {
 						label := "Use conversation width"
@@ -145,12 +142,11 @@ func (a *App) transcriptTableBlock(document *parser.Document, index int) bool {
 					menu.EditItems()
 				})
 				frame.Children(func() {
-					previous := a.linkSelection
-					a.linkSelection = linkui.BeginSelection(frame)
-					defer func() { a.linkSelection = previous }()
+					links := a.linkConfig(state.source, "", c.OpenURL)
+					links.Selection = linkui.BeginSelection(frame)
 					ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.NoShrink(true), s.Width(s.Fill)).
 						Key(state.key("table-content")).TrackScroll(state.scroll).Scrollbars(false).Label(tr("Table contents")).
-						Children(func() { a.transcriptTableRows(table, widths, true, &state.rows) })
+						Children(func() { a.transcriptTableRows(table, widths, true, &state.rows, links) })
 				})
 				a.tableEdgeShadows(frame, state)
 				toolsHover := ui.NewSignal(false)
@@ -164,7 +160,7 @@ func (a *App) transcriptTableBlock(document *parser.Document, index int) bool {
 							s.Align(s.Center), s.Padding(0, 2), s.Radius(spec.ButtonRadius), s.BorderWidth(spec.BorderWidth),
 							s.BorderColor(a.palette.Border), s.Background(a.palette.Card))
 						ui.Watch(panel.FocusWithin, func(on, _ bool) { toolsFocus.Set(on) })
-						a.transcriptTableActions(table, state, widths, g.width, root, focusActions, toolsFocus, source)
+						a.transcriptTableActions(table, state, widths, g.width, root, focusActions, toolsFocus)
 					})
 				})
 				ui.Show(func() bool { return state.scroll.MaxX() > 1 }, func() {
@@ -248,10 +244,9 @@ type transcriptTableRowsState struct {
 	first, last, built int
 }
 
-func (a *App) transcriptTableRows(table transcriptTableData, widths []float32, header bool, state *transcriptTableRowsState) {
+func (a *App) transcriptTableRows(table transcriptTableData, widths []float32, header bool, state *transcriptTableRowsState, links linkui.Config) {
 	c := ui.Current()
 	viewport := c.Size()
-	source, selection := a.linkSource, a.linkSelection
 	root := ui.Column().Style(s.Width(sumTableWidths(widths)), s.NoShrink(true))
 	n := len(table.rows)
 	start := 0
@@ -306,15 +301,12 @@ func (a *App) transcriptTableRows(table transcriptTableData, widths []float32, h
 	ui.Watch(viewport.Get, func(_, _ ui.Size) { schedule() })
 	root.Children(func() {
 		ui.DynamicOn(visible.Get, func(r rowRange) {
-			previousSource, previousSelection := a.linkSource, a.linkSelection
-			a.linkSource, a.linkSelection = source, selection
-			defer func() { a.linkSource, a.linkSelection = previousSource, previousSelection }()
 			state.first, state.last, state.built = r.first, r.last, r.last-r.first
 			if r.first > start {
 				ui.Box().Key("table-rows-before").Style(s.Height(offsets[r.first]), s.NoShrink(true))
 			}
 			for i := r.first; i < r.last; i++ {
-				row := a.transcriptTableRow(table.rows[i], widths, table.align, i == 0, i == n-1).Key(i)
+				row := a.transcriptTableRow(table.rows[i], widths, table.align, i == 0, i == n-1, links).Key(i)
 				ui.Watch(row.Size().Get, func(size, _ ui.Size) {
 					if size.Height <= 0 || size.Height == heights[i] {
 						return
@@ -334,25 +326,17 @@ func (a *App) transcriptTableRows(table transcriptTableData, widths []float32, h
 	})
 }
 
-func (a *App) transcriptTableRow(cells []transcriptTableCell, widths []float32, aligns []parser.Align, header, last bool) ui.Element {
-	c := ui.Current()
+func (a *App) transcriptTableRow(cells []transcriptTableCell, widths []float32, aligns []parser.Align, header, last bool, links linkui.Config) ui.Element {
 	theme := *a.md.Theme
 	if header {
 		theme.Text, theme.Strong, theme.Link = a.palette.Muted, a.palette.Muted, a.palette.Muted
 	}
-	sourceSession := a.linkSource
 	options := &markdown.Options{Theme: &theme, Extensions: a.md.Extensions, ShareSelection: true,
-		OnLink: func(raw string) { a.openTranscriptLink(sourceSession, raw) }, LoadImage: a.md.LoadImage,
+		OnLink: func(raw string) bool { links.OpenLink(raw); return true }, LoadImage: a.md.LoadImage,
 		Math: a.md.Math, InlineMath: a.md.InlineMath,
-		LinkMenu: linkui.MarkdownMenu(a.linkConfig(sourceSession, "", c.OpenURL))}
+		LinkMenu: linkui.MarkdownMenu(links)}
 	options.Block = func(document *parser.Document, index int) bool {
-		previous := a.linkSource
-		a.linkSource = sourceSession
-		defer func() { a.linkSource = previous }()
-		if a.state.Settings.Appearance.RenderMath && a.mathMarkdownBlock(document, index) {
-			return true
-		}
-		return a.linkMarkdownBlock(document, index, &theme)
+		return a.linkMarkdownBlock(document, index, &theme, links)
 	}
 	return drawTranscriptTableRow(cells, widths, aligns, header, last, a.palette, options, true)
 }
@@ -395,7 +379,7 @@ func drawTranscriptTableRow(cells []transcriptTableCell, widths []float32, align
 	return row
 }
 
-func (a *App) transcriptTableActions(table transcriptTableData, state *transcriptTableState, widths []float32, width float32, root ui.Element, enterActions, toolsFocus *ui.Signal[bool], session string) {
+func (a *App) transcriptTableActions(table transcriptTableData, state *transcriptTableState, widths []float32, width float32, root ui.Element, enterActions, toolsFocus *ui.Signal[bool]) {
 	c := ui.Current()
 	const add, download, expand = "Add table to conversation", "Download", "Zoom in"
 	controls := design.Controls()
@@ -426,12 +410,13 @@ func (a *App) transcriptTableActions(table transcriptTableData, state *transcrip
 		root.Focus(ui.FocusOptions{PreventScroll: true, FocusVisible: true})
 	})
 	addButton.OnClick(func() {
-		a.addTranscriptTableToDraft(session, table.markdownText())
+		a.addTranscriptTableToDraft(state.source, table.markdownText())
 	})
 	image := transcriptTableImage{
 		widths: widths, palette: a.palette, theme: *a.md.Theme, extensions: a.md.Extensions,
 	}
 	button("table-export", "arrow-down", download).PopoverMenuButton(func(menu *ui.Menu) {
+		designsystem.Menu(menu)
 		menu.Item(tr("Download CSV")).OnClick(func() {
 			a.exportTranscriptTable(table, nil)
 		})
@@ -460,6 +445,12 @@ func (a *App) addTranscriptTableToDraft(sessionID, table string) {
 		*draft = strings.TrimRight(*draft, "\n") + "\n\n"
 	}
 	*draft += table + "\n\n"
+	if draft == &a.draft {
+		a.syncComposerPrompt(*draft)
+		a.saveMessageDraft(a.sessionID, *draft)
+	} else {
+		a.syncPrompt(&a.sideComposers[sessionID].prompt, *draft)
+	}
 	*focus = true
 }
 
@@ -514,40 +505,37 @@ func (a *App) transcriptTableScrollbar(state *transcriptTableState, width float3
 }
 
 func (a *App) transcriptTablePreview(table transcriptTableData, state *transcriptTableState, natural []float32) {
-	viewport := ui.Current().Size()
+	c := ui.Current()
+	viewport := c.Size()
 	if state.preview == nil {
 		state.preview = ui.NewScrollState()
 	}
-	ui.DialogBase(state.previewOpen(), func(backdrop, panel ui.Element) {
-		backdrop.Style(s.Background(s.RGBA(0, 0, 0, .45)))
+	designsystem.Dialog(state.previewOpen(), a.palette, func(panel ui.Element) {
 		panel.Key(state.key("table-preview-dialog")).Style(
 			s.Width(func() float32 { return max(0, viewport.Get().Width-48) }),
-			s.Height(func() float32 { return max(0, viewport.Get().Height-48) }), s.Padding(16), s.Gap(12), s.Radius(12),
-			s.Background(a.palette.Background), s.BorderWidth(1), s.BorderColor(a.palette.Border)).Label(tr("Table preview"))
+			s.Height(func() float32 { return max(0, viewport.Get().Height-48) }), s.Padding(16), s.Gap(12)).Label(tr("Table preview"))
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 			ui.Text(tr("Table preview")).Style(s.Grow(1), s.FontWeight(600))
 			iconButton("close", tr("Close table preview")).Key(state.key("table-preview-close")).OnClick(func() { state.previewOpen().Set(false) })
 		})
 		scope := ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.BorderWidth(1), s.BorderColor(a.palette.Border), s.Radius(12), s.Overflow(s.Clip)).Selectable().Role(ui.RoleTable)
-		selection := linkui.BeginSelection(scope)
+		links := a.linkConfig(state.source, "", c.OpenURL)
+		links.Selection = linkui.BeginSelection(scope)
 		scope.Children(func() {
 			ui.DynamicOn(func() float32 { return viewport.Get().Width }, func(width float32) {
-				previous := a.linkSelection
-				a.linkSelection = selection
-				defer func() { a.linkSelection = previous }()
 				widths := fitTranscriptTableWidths(natural, width-82)
 				if len(table.rows) > 0 {
 					ui.Column().Key(state.key("table-preview-header")).Style(s.Width(s.Fill), s.Overflow(s.ClipX)).Label(tr("Table preview header")).Children(func() {
 						ui.Column().Style(s.Width(sumTableWidths(widths)), s.NoShrink(true), s.MarginLeft(func() float32 { return -state.preview.X() })).Children(func() {
-							a.transcriptTableRow(table.rows[0], widths, table.align, true, false)
+							a.transcriptTableRow(table.rows[0], widths, table.align, true, false, links)
 						})
 					})
 				}
 				ui.ScrollView().Style(s.Overflow(s.ScrollBoth), s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Key(state.key("table-preview-content")).TrackScroll(state.preview).
-					Label(tr("Table preview contents")).Children(func() { a.transcriptTableRows(table, widths, false, &state.previewRows) })
+					Label(tr("Table preview contents")).Children(func() { a.transcriptTableRows(table, widths, false, &state.previewRows, links) })
 			})
 		})
-		selection.Menu(scope)
+		links.Selection.Menu(scope)
 	})
 
 }

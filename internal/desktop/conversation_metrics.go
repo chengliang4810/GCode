@@ -8,6 +8,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/i18n"
 
 	s "github.com/egoist/mygo/style"
@@ -134,7 +135,7 @@ func (a *App) metricsGroup(scope string, read func() contracts.ExecutionMetrics,
 		}
 		trigger := controlMetricButton(func() string { return label + ": " + tokens() }, tokens, open.Get).Key(scope + ":usage")
 		a.footerPopover(trigger, open, label, design.Metrics().PanelWidth, reply, func() {
-			ui.ScrollView().Key(scope+":usage-panel").Style(s.Width(s.Fill), s.MaxHeight(func() float32 {
+			designsystem.ScrollViewport(ui.NewScrollState()).Key(scope+":usage-panel").Style(s.Width(s.Fill), s.MaxHeight(func() float32 {
 				return min(design.Metrics().PanelMaxHeight, max(1, viewport.Get().Height-32))
 			})).Label(label).Children(func() {
 				controlMetricPanel(label).Children(func() {

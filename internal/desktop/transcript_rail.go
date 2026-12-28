@@ -18,7 +18,6 @@ type messageRailTick struct {
 	ID            string
 	Row           int
 	Prompt, Reply string
-	bounds        ui.Rect
 }
 
 func messageRailTicks(entries []contracts.Message, rows []conversationRow) []messageRailTick {
@@ -114,16 +113,19 @@ func activeMessageRailTick(ticks []messageRailTick, topRow int) int {
 	return max(0, sort.Search(len(ticks), func(i int) bool { return ticks[i].Row > topRow })-1)
 }
 
-func (cache *transcriptCache) bindMessageRailRow(row ui.Element, index int) {
-	mark := sort.Search(len(cache.rail), func(i int) bool { return cache.rail[i].Row >= index })
-	if mark < len(cache.rail) && cache.rail[mark].Row == index {
-		tick := &cache.rail[mark]
-		row.DrawOver(func(_ *ui.Painter, bounds ui.Rect) { tick.bounds = bounds })
-		ui.OnCleanup(func() { tick.bounds = ui.Rect{} })
+// A visible row can outlive several projections. Keep its measured bounds
+// with the mounted message, independent of the current list of marks.
+func (cache *transcriptCache) bindMessageRailRow(row ui.Element, id string) {
+	if cache.railBounds == nil {
+		cache.railBounds = make(map[string]ui.Rect)
 	}
+	visible := cache.railBounds
+	row.DrawOver(func(_ *ui.Painter, bounds ui.Rect) { visible[id] = bounds })
+	ui.OnCleanup(func() { delete(visible, id) })
 }
 
-func (a *App) messageRail(ticks []messageRailTick, scroll *transcriptScroll, paneSize ui.Reader[ui.Size]) {
+func (a *App) messageRail(cache *transcriptCache, scroll *transcriptScroll, paneSize ui.Reader[ui.Size]) {
+	ticks := cache.rail
 	if len(ticks) < 2 {
 		return
 	}
@@ -140,7 +142,7 @@ func (a *App) messageRail(ticks []messageRailTick, scroll *transcriptScroll, pan
 		// Credit the prompt at the padded reading line in that case.
 		readingLine := v.bounds.Y + transcriptListTopPadding + .5
 		for next := index + 1; next < len(ticks); next++ {
-			b := ticks[next].bounds
+			b := cache.railBounds[ticks[next].ID]
 			if b.W <= 0 || b.H <= 0 || b.Y > readingLine {
 				break
 			}

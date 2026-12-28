@@ -39,6 +39,17 @@ func TestTodoScrollFadesActualPixelsAtOverflowEdges(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	check(true, true)
+	for _, prefs := range []ui.Preferences{{HighContrast: true}, {ReduceTransparency: true}} {
+		tt.SetPreferences(prefs)
+		tt.Frame()
+		check(false, false)
+		tt.SetPreferences(ui.Preferences{})
+		tt.Frame()
+		check(true, true)
+		if scroll.Y() != 100 {
+			t.Fatalf("changing accessibility preference moved scroll offset to %g", scroll.Y())
+		}
+	}
 	scroll.ScrollTo(scroll.X(), scroll.MaxY())
 	tt.Frame()
 	tt.Frame()

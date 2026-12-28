@@ -4,12 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"gcode/internal/applog"
 	"maps"
 	"os"
-	"strings"
+	"slices"
 	"sync"
 
+	"gcode/internal/applog"
 	"gcode/internal/contracts"
 	"gcode/internal/storage"
 )
@@ -20,9 +20,16 @@ type MessageDrafts struct {
 	path    string
 	mu      sync.Mutex
 	text    map[string]string
+	queued  []queuedDraft
+	sending string
+	sendMu  sync.Mutex
 	pending bool
 	writing bool
 	disk    sync.Mutex
+}
+
+type queuedDraft struct {
+	session, request, text string
 }
 
 // OpenMessageDrafts reads the desktop profile before attaching a local view.
@@ -59,6 +66,76 @@ func (s *MessageDrafts) set(id, text string) {
 	} else {
 		s.text[id] = text
 	}
+	s.scheduleWriteLocked()
+}
+
+func (s *MessageDrafts) prune(exists map[string]bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	before := len(s.text) + len(s.queued)
+	pruneSessionMap(s.text, exists)
+	s.queued = slices.DeleteFunc(s.queued, func(d queuedDraft) bool { return !exists[d.session] })
+	if len(s.text)+len(s.queued) != before {
+		s.scheduleWriteLocked()
+	}
+}
+
+// The active document is independent of queued originals. The profile keeps
+// both, including whitespace the host never receives.
+func (s *MessageDrafts) enqueue(cmd contracts.SendMessage, text string, clear bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if clear {
+		delete(s.text, cmd.SessionID)
+	}
+	if text != "" {
+		s.queued = append(s.queued, queuedDraft{cmd.SessionID, cmd.RequestID, text})
+	}
+	s.scheduleWriteLocked()
+}
+
+func (s *MessageDrafts) forget(request string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if i := slices.IndexFunc(s.queued, func(d queuedDraft) bool { return d.request == request }); i >= 0 {
+		s.queued = slices.Delete(s.queued, i, i+1)
+		s.scheduleWriteLocked()
+	}
+}
+
+// A profile has one text slot per conversation. Keep distinct submissions in
+// order, then any text typed after them. Recovery never replays a command.
+func (s *MessageDrafts) snapshotLocked() map[string]string {
+	text := maps.Clone(s.text)
+	for _, d := range slices.Backward(s.queued) {
+		if d.request == s.sending {
+			continue
+		}
+		value := d.text
+		if newer := text[d.session]; newer != "" {
+			value += "\n\n" + newer
+		}
+		text[d.session] = value
+	}
+	return text
+}
+
+// Cancellation closes admission before this runs. Join any local send whose
+// result may not have reached the window, then hand unsent text to the next view.
+func (s *MessageDrafts) finishView() error {
+	s.sendMu.Lock()
+	defer s.sendMu.Unlock()
+	s.mu.Lock()
+	if len(s.queued) > 0 {
+		s.text = s.snapshotLocked()
+		s.queued = nil
+		s.pending = true
+	}
+	s.mu.Unlock()
+	return s.flush()
+}
+
+func (s *MessageDrafts) scheduleWriteLocked() {
 	s.pending = true
 	if !s.writing {
 		s.writing = true
@@ -92,7 +169,7 @@ func (s *MessageDrafts) flush() error {
 		s.mu.Unlock()
 		return nil
 	}
-	text := maps.Clone(s.text)
+	text := s.snapshotLocked()
 	s.pending = false
 	s.mu.Unlock()
 	if err := storage.WriteJSON(s.path, text); err != nil {
@@ -113,7 +190,7 @@ func (a *App) localMessageDraft(id string) bool {
 	}
 	for _, session := range a.state.Sessions {
 		if session.ID == id {
-			return session.DeviceID == "local" && session.TopLevel()
+			return session.DeviceID == "local" && !session.ManagedExecution()
 		}
 	}
 	return false
@@ -126,33 +203,34 @@ func (a *App) saveMessageDraft(id, text string) {
 }
 
 func (a *App) executeOperation(cmd contracts.Operation) error {
-	if cmd, ok := cmd.(contracts.UpdateSettings); ok && cmd.Settings != nil {
-		return a.executeSettingsCommand(cmd)
+	send, ok := cmd.(contracts.SendMessage)
+	s := a.messageDrafts
+	if !ok || s == nil || send.ReplaceMessageID != "" {
+		return cmd.Apply(a.ctx, a.service)
 	}
-	if cmd, ok := cmd.(contracts.SendMessage); ok && a.messageDrafts != nil && strings.HasPrefix(cmd.RequestID, "primary:") {
-		// The editor has already cleared the submitted text. Make that clear
-		// durable before the core can accept the request.
-		if err := a.messageDrafts.flush(); err != nil {
-			return fmt.Errorf("save desktop draft before sending: %w", err)
-		}
-	}
-	return cmd.Apply(a.ctx, a.service)
-}
-
-func (a *App) executeSettingsCommand(cmd contracts.UpdateSettings) error {
-	a.settingsWriteMu.Lock()
-	defer a.settingsWriteMu.Unlock()
-	settings := *cmd.Settings
-	base := settings.Revision
-	if base == a.settingsWriteBase && a.settingsWriteRevision > base {
-		// Queued edits can follow this window's prior save. The host still
-		// rejects the write if another client advanced the revision meanwhile.
-		settings.Revision = a.settingsWriteRevision
-	}
-	cmd.Settings = &settings
-	if err := a.service.UpdateSettings(a.ctx, cmd); err != nil {
+	s.sendMu.Lock()
+	defer s.sendMu.Unlock()
+	if err := a.ctx.Err(); err != nil {
 		return err
 	}
-	a.settingsWriteBase, a.settingsWriteRevision = base, settings.Revision+1
-	return nil
+	// Make the clear durable before acceptance. Keep the original recoverable
+	// on rejection even when shutdown prevents the UI callback from running.
+	s.mu.Lock()
+	s.sending, s.pending = send.RequestID, true
+	s.mu.Unlock()
+	err := s.flush()
+	if err != nil {
+		err = fmt.Errorf("save desktop draft before sending: %w", err)
+	} else {
+		err = cmd.Apply(a.ctx, a.service)
+	}
+	s.mu.Lock()
+	s.sending = ""
+	if err == nil {
+		s.queued = slices.DeleteFunc(s.queued, func(d queuedDraft) bool { return d.request == send.RequestID })
+	} else {
+		s.scheduleWriteLocked()
+	}
+	s.mu.Unlock()
+	return err
 }

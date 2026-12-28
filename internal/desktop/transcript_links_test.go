@@ -76,6 +76,100 @@ func TestTranscriptLinksShareFileRoutingAcrossRenderers(t *testing.T) {
 	}
 }
 
+func TestTranscriptTableZoomKeepsSourceForHeaderAndBody(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(fmt.Sprintf("dark=%t", dark), func(t *testing.T) {
+			a := linkTestApp(t)
+			child := a.state.Sessions[1]
+			const table = "| [header note](note.md) |\n|---|\n| [body note](note.md) |"
+			m := contracts.Message{ID: "child-table", SessionID: child.ID, Role: "assistant",
+				Blocks: []contracts.Block{{ID: "table", Kind: "text", Text: table}}}
+			tt := linkMessageTester(t, a, m, dark)
+			defer tt.Close()
+			check := func() {
+				t.Helper()
+				for _, label := range []string{"header note", "body note"} {
+					if err := rightClickAccessible(tt, ui.RoleLink, label); err != nil {
+						t.Fatal(err)
+					}
+					if err := tt.ChooseMenuItem("Copy path"); err != nil {
+						t.Fatal(err)
+					}
+					want := filepath.ToSlash(filepath.Join(child.CWD, "note.md"))
+					if tt.Clipboard() != want {
+						t.Fatalf("%s copied %q, want %q", label, tt.Clipboard(), want)
+					}
+					if err := rightClickAccessible(tt, ui.RoleLink, label); err != nil {
+						t.Fatal(err)
+					}
+					if err := tt.ChooseMenuItem("Open in GCode"); err != nil {
+						t.Fatal(err)
+					}
+					tabs, selected := a.workspace.Tabs()
+					if len(tabs) != 1 || selected != 0 || tabs[0].ID != child.ProjectID+":note.md" {
+						t.Fatalf("%s opened %+v, toast %q", label, tabs, a.latestToast().message)
+					}
+					view := ui.NewTester(a.workspace.View, 620, 400)
+					if !view.HasText("Child") || view.HasText("Root") {
+						t.Fatalf("%s opened wrong content: %v", label, view.Texts())
+					}
+					view.Close()
+					a.workspace.CloseActive()
+				}
+			}
+			check()
+			frame, ok := tt.Find("Table frame")
+			if !ok {
+				t.Fatal("table not mounted")
+			}
+			tt.MoveTo(ui.Point{X: frame.X + frame.W/2, Y: frame.Y + frame.H/2})
+			if err := tt.Click("Zoom in"); err != nil {
+				t.Fatal(err)
+			}
+			for _, width := range []float32{680, 360, 900} {
+				tt.Resize(width, 500)
+				tt.Frame()
+				if _, ok := tt.Find("Table preview header"); !ok {
+					t.Fatal("missing fixed preview header")
+				}
+				check()
+			}
+			if err := tt.Click("Close table preview"); err != nil {
+				t.Fatal(err)
+			}
+			check()
+		})
+	}
+}
+
+func TestTranscriptDriveLinkAfterUnmatchedTick(t *testing.T) {
+	a := openProjectFiles(t, map[string]string{"My Project/a.go": "package sample"})
+	a.selectSession(a.state.Sessions[0].ID)
+	path := filepath.ToSlash(filepath.Join(a.state.Projects[0].Path, "My Project/a.go"))
+	if filepath.VolumeName(path) == "" {
+		t.Skip("opening a real drive path requires a Windows volume")
+	}
+	for _, role := range []string{"user", "assistant"} {
+		m := contracts.Message{ID: role, SessionID: a.sessionID, Role: role, Blocks: []contracts.Block{
+			{ID: "text", Kind: "text", Text: "literal `\n\n[读](" + path + ")"},
+		}}
+		tt := linkMessageTester(t, a, m, false)
+		link, ok := tt.AccessByRole(ui.RoleLink, "读")
+		if !ok || link.Description != path {
+			t.Fatalf("%s lost path %q: %+v", role, path, link)
+		}
+		tt.ClickAt(link.Bounds.Center())
+		if !a.workspace.HoldsTab("file", a.projectID+":My Project/a.go") {
+			t.Fatalf("%s did not open %q, tabs %v, toast %q", role, path, workspaceTabs(a.workspace), a.latestToast().message)
+		}
+		a.workspace.CloseActive()
+		tt.Close()
+	}
+	if _, ok := a.linkConfig(a.sessionID, path, nil).Resolve(path); ok {
+		t.Fatal("document preview accepted an absolute chat link")
+	}
+}
+
 func TestNativeMarkdownLinkMenusRetainSourceConversation(t *testing.T) {
 	for _, source := range []struct{ name, text string }{
 		{"html", "[native guide](guide.MARKDOWN) <b>details</b>"},
@@ -182,8 +276,8 @@ func TestUnresolvedTranscriptFileLinksExplainFailure(t *testing.T) {
 			}
 			tt.ClickAt(ui.Point{X: target.Bounds.X + target.Bounds.W/2, Y: target.Bounds.Y + target.Bounds.H/2})
 			const wantToast = "无法打开链接。对话里的文件链接不能包含 . 或 .. 路径段。"
-			if a.toast != wantToast || a.toastKind != toastError {
-				t.Fatalf("click feedback = %q", a.toast)
+			if a.latestToast().message != wantToast || a.latestToast().kind != toastError {
+				t.Fatalf("click feedback = %q", a.latestToast().message)
 			}
 			if err := rightClickAccessible(tt, ui.RoleLink, "broken file"); err != nil {
 				t.Fatal(err)

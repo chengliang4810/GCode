@@ -51,10 +51,10 @@ var (
 // transcriptRowLayout is how one pane frames its rows: the main conversation
 // centers them in the transcript width, a side pane fills its column.
 type transcriptRowLayout struct {
-	width    float32 // the centered width; 0 fills the pane
-	padding  float32 // horizontal padding inside the row
-	nested   bool    // renders inside another pane's tab
-	viewport float32 // current content viewport, when known
+	width    float32        // the centered width; 0 fills the pane
+	padding  float32        // horizontal padding inside the row
+	nested   bool           // renders inside another pane's tab
+	viewport func() float32 // current content viewport, when known
 }
 
 // transcriptPane is where a transcript is shown: the projection cache its rows
@@ -99,7 +99,7 @@ func (a *App) transcriptRowView(pane transcriptPane, entries []contracts.Message
 	// callbacks outlive a rebuild of the row's content.
 	wrapper := ui.Row().Key("row:"+row.Key).Style(style.Width(style.Fill), style.Justify(style.Center))
 	if row.User {
-		pane.cache.bindMessageRailRow(wrapper, index)
+		pane.cache.bindMessageRailRow(wrapper, message.ID)
 	}
 	wrapper.OnHover(func(over bool) { a.hoverTranscriptRow(pane.scope, row.Key, over) })
 	ui.OnCleanup(func() { a.hoverTranscriptRow(pane.scope, row.Key, false) })
@@ -621,7 +621,7 @@ func (a *App) activityItem(id string, block contracts.Block, continues, live boo
 				a.activityRowIcon(glyph, color, rowHeight)
 				ui.Row().Style(style.Margin(0, 0, 0, activityTextGap), style.Align(style.Center), style.Gap(8)).Children(func() {
 					ui.Text(tr(label)).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(color))
-					ui.Text(duration).Style(style.FontFeatures("tnum"), style.FontSize(design.TextSize(design.TextBase)), style.TextColor(color))
+					designsystem.Counter(duration).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(color))
 				})
 			})
 			return
@@ -660,7 +660,7 @@ func (a *App) activityItem(id string, block contracts.Block, continues, live boo
 					ui.Text(tr(label)).Style(style.FontSize(design.TextSize(design.TextBase)), style.LineHeight(1.5), style.TextColor(text), style.SingleLine(true), style.NoShrink(true))
 				}
 				if thinking {
-					ui.Text(duration).Style(style.FontFeatures("tnum"), style.FontSize(design.TextSize(design.TextBase)), style.TextColor(text))
+					designsystem.Counter(duration).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(text))
 				} else if activityFile(block) {
 					a.activityFileBadge("activity-file:"+id, block.Tool.Path, color)
 				} else if detail != "" {
@@ -713,39 +713,13 @@ func (a *App) activityFileBadge(key, path string, color style.Color) {
 	})
 }
 
-// activityFileContext resolves a tool path against the file index of the
-// project that rendered this row, and returns the action that opens it. The
-// engine reports absolute tool paths while the index holds project-relative
-// ones, so the lookup also tries the path relative to the source conversation.
 func (a *App) activityFileContext(path string) (contracts.File, func()) {
-	file := contracts.File{Path: path, Name: activityBasename(path), Kind: "file"}
-	projectID, projectPath := a.projectID, ""
-	sourceProject := contracts.Project{ID: projectID}
-	for _, project := range a.state.Projects {
-		if project.ID == projectID {
-			projectPath = project.Path
-			sourceProject = project
-			break
-		}
-	}
-	lookup := func(candidate string) (contracts.File, bool) {
-		file, ok := a.transcriptFiles(sourceProject).files[activityFileKey(candidate)]
-		return file, ok
-	}
-	for _, candidate := range []string{path, transcript.RelativeActivityPath(path, projectPath)} {
-		if candidate == "" {
-			continue
-		}
-		if found, ok := lookup(candidate); ok {
-			file = found
-			break
-		}
-	}
 	sessionID := firstNonempty(a.linkSource, a.sessionID)
-	if file.ID != "" {
+	if file, ok := a.indexedActivityFile(sessionID, path); ok {
 		id := file.ID
 		return file, func() { a.workspace.OpenFile(id) }
 	}
+	file := contracts.File{Path: path, Name: activityBasename(path), Kind: "file"}
 	return file, func() {
 		a.showLinkError(a.workspace.OpenLink(sessionID, path))
 	}
@@ -772,7 +746,7 @@ func (a *App) activityDiff(tool contracts.ToolCall) {
 	container := ui.ScrollView().Key("activity-diff-viewport:"+tool.ID).Style(style.Width(style.Fill), style.MaxHeight(activityDetailLines*lineHeight+12), style.Padding(6, 0)).Label(tr("Activity diff"))
 	state := &editor.DiffState{
 		Old: editor.NewBuffer(change.OldContent), New: editor.NewBuffer(change.NewContent),
-		Layout: editor.DiffUnified, FitContent: true, Wrap: false, NoLineNumbers: true, ExpandUnchanged: true,
+		Layout: editor.DiffUnified, FitContent: true, Wrap: false, NoLineNumbers: true, NoSeparators: true,
 	}
 	state.Font = editor.Font{Family: design.MonoFont(a.state.Settings.Appearance.CodeFont), Size: float32(a.state.Settings.Appearance.CodeFontSize)}
 	state.LineHeight = 1.5
@@ -808,64 +782,18 @@ func (a *App) replyRetryable(message contracts.Message) bool {
 }
 
 func transcriptCopyButton(message contracts.Message) func() bool {
-	c := ui.Current()
+	label := tr("Copy message")
+	size := float32(12)
 	var button ui.Element
 	if message.Role == "user" {
-		button = inlineIconButtonBase(tr("Copy message"))
+		button = inlineIconButtonBase(label)
+		size = design.Controls().UserMessageActionIconSize
 	} else {
 		button = ui.ButtonBase().Style(style.Width(16), style.Height(16), style.Align(style.Center), style.Justify(style.Start))
 	}
-	feedback := ui.NewSignal("")
-	label := func() string {
-		if result := feedback.Get(); result != "" {
-			return tr(result)
-		}
-		return tr("Copy message")
-	}
-	button.Key("copy-message:" + message.ID).Label(label).Tooltip(label).
-		Style(style.When(func() bool { return feedback.Get() == "Copy failed. Try again." }, style.TextColor(style.Palette.Danger)))
-	button.Children(func() {
-		ui.Dynamic(func() {
-			glyph := "copy"
-			switch feedback.Get() {
-			case "Copied":
-				glyph = "check"
-			case "Copy failed. Try again.":
-				glyph = "close"
-			}
-			if message.Role == "user" {
-				userMessageActionIcon(glyph)
-			} else {
-				icon(glyph, 12)
-			}
-		})
+	return controlCopyFeedback(button.Key("copy-message:"+message.ID), label, size, func() string {
+		return contracts.MessageText(message)
 	})
-	var cancel func()
-	closed := false
-	ui.OnCleanup(func() {
-		closed = true
-		if cancel != nil {
-			cancel()
-		}
-	})
-	button.OnClick(func() {
-		c.WriteClipboardThen(contracts.MessageText(message), func(err error) {
-			if closed {
-				return
-			}
-			if cancel != nil {
-				cancel()
-			}
-			result := "Copied"
-			if err != nil {
-				result = "Copy failed. Try again."
-			}
-			feedback.Set(result)
-			c.Announce(tr(result))
-			cancel = c.After(1500*time.Millisecond, func() { feedback.Set("") })
-		})
-	})
-	return func() bool { return feedback.Get() != "" || button.Focused() }
 }
 
 func (a *App) transcriptFooter(message contracts.Message, hovered func() bool) {

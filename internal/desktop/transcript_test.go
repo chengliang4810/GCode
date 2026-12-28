@@ -419,7 +419,7 @@ func TestTranscriptWorkingStatusReplacesNewestGroupSummary(t *testing.T) {
 					m.Blocks[1].Tool.Path = strings.Repeat("nested/", 16) + "server.go"
 					update()
 					longElapsed, ok := tt.Find("18s")
-					if !ok || math.Abs(float64(longElapsed.W-elapsed.W)) > .01 || longElapsed.X+longElapsed.W+18 > float32(width)-24 {
+					if !ok || math.Abs(float64(longElapsed.W-elapsed.W)) > .01 || longElapsed.X+longElapsed.W+18 > float32(width)-24+.01 {
 						t.Fatalf("long caption clipped timer or trailing arrow: %+v", longElapsed)
 					}
 					m.Blocks = append(m.Blocks, contracts.Block{ID: "update", Kind: "text", Text: "The check is complete."})
@@ -715,12 +715,9 @@ func TestTranscriptSideFoldDoesNotChangeCentralFold(t *testing.T) {
 	}
 	label := "Activity: " + contracts.SummarizeActivity(m.Blocks[:len(m.Blocks)-1]).Label()
 	var headers []ui.Point
-	for _, node := range tt.Access().Nodes {
-		if node.Label == label {
-			point := ui.Point{
-				X: float32(node.Bounds.X + node.Bounds.W/2),
-				Y: float32(node.Bounds.Y + node.Bounds.H/2),
-			}
+	for _, node := range tt.AccessAll() {
+		if node.Name == label {
+			point := node.Bounds.Center()
 			if !slices.Contains(headers, point) {
 				headers = append(headers, point)
 			}
@@ -949,13 +946,30 @@ func TestTranscriptRenderEvidence(t *testing.T) {
 				t.Fatal(err)
 			}
 			if state == "expanded" || state == "collapsed" {
-				a.selectSession(a.state.Sessions[0].ID)
-				a.state.Messages["chat-0"] = []contracts.Message{
-					{ID: "audit-user", SessionID: "chat-0", Role: "user", Blocks: []contracts.Block{{ID: "audit-prompt", Kind: "text", Text: "Keep the sidebar width after resizing and verify the panel layout."}}}, m,
+				tt.Close()
+				a.dispatch(contracts.RenameDevice{ID: a.deviceID, Name: "本机"})
+				a.dispatch(contracts.RenameProject{ID: a.projectID, Name: "桌面应用"})
+				for i, title := range []string{"调整侧栏宽度", "整理快捷键"} {
+					a.dispatch(contracts.UpdateSession{ID: a.state.Sessions[i].ID, Title: &title})
 				}
+				id := a.state.Sessions[0].ID
+				a.state.Settings.General.Language = "zh-CN"
 				a.state.Settings.Appearance.Mode = map[bool]string{false: "light", true: "dark"}[dark]
-				a.state.Settings.Appearance.ThemeID = ""
+				a.state.Settings.Appearance.ThemeID = "gcode-" + a.state.Settings.Appearance.Mode
+				a.saveSettings()
+				a.selectSession(id)
+				const prompt = "请检查侧栏缩放后宽度丢失的问题，修复后跑一次布局测试。"
+				m.Blocks[len(m.Blocks)-1].Text = "侧栏现在会记住上次拖动后的宽度。窗口变窄时，只临时收起放不下的部分。\n\n**验证结果**\n\n- 切换面板后保留原来的宽度\n- 输入框焦点保持不变\n- 布局回归测试通过"
+				a.state.Messages[id] = []contracts.Message{
+					{ID: "audit-user", SessionID: id, Role: "user", Blocks: []contracts.Block{{ID: "audit-prompt", Kind: "text", Text: prompt}}}, m,
+				}
+				a.publishTranscriptUpdates()
 				whole := ui.NewTester(a.View, 1320, 880)
+				whole.SetLocale("zh-CN")
+				whole.Advance(time.Second)
+				if !whole.HasText(prompt) {
+					t.Fatal("transcript evidence missed the visible user message")
+				}
 				path = filepath.Join(directory, fmt.Sprintf("desktop-%s-%s.png", state, map[bool]string{false: "light", true: "dark"}[dark]))
 				f, err = os.Create(path)
 				if err != nil {

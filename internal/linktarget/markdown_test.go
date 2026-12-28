@@ -27,6 +27,10 @@ func TestNormalizeMarkdown(t *testing.T) {
 		{"tilde fence unchanged", "~~~md\n[Read](C:\\a.go)\n~~~\n", "~~~md\n[Read](C:\\a.go)\n~~~\n"},
 		{"long fence", "````md\n```\n[Read](C:\\a.go)\n````\n", "````md\n```\n[Read](C:\\a.go)\n````\n"},
 		{"multiline code", "`code\n[Read](C:\\a.go)\n`", "`code\n[Read](C:\\a.go)\n`"},
+		{"literal tick before paragraph", "before `\n\n[读](C:/My Project/a.go)", "before `\n\n[读](<C:/My Project/a.go>)"},
+		{"separate code runs", "a ``\r\n \t\r\n[读](C:\\My Project\\a.go) ``", "a ``\r\n \t\r\n[读](<C:/My Project/a.go>) ``"},
+		{"fence interrupts paragraph", "before `\n~~~md\n\n[code](D:/A B)\n~~~\n[读](D:/A B)", "before `\n~~~md\n\n[code](D:/A B)\n~~~\n[读](<D:/A B>)"},
+		{"multiline span then link", "a ``b\n[code](C:/A B)`` [读](C:/A B)", "a ``b\n[code](C:/A B)`` [读](<C:/A B>)"},
 		{"escaped syntax", `\[Read\](C:\a.go)`, `\[Read\](C:\a.go)`},
 	}
 	for _, tt := range tests {

@@ -38,7 +38,9 @@ func TestTranscriptTableVirtualRowsKeepHeightAndSelection(t *testing.T) {
 		c.SetTheme(a.palette.UI())
 		a.prepareTranscriptMarkdown()
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Selectable().Children(func() {
-			ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).TrackScroll(scroll).Children(func() { a.transcriptTableRows(table, []float32{width, width}, true, &rows) })
+			ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).TrackScroll(scroll).Children(func() {
+				a.transcriptTableRows(table, []float32{width, width}, true, &rows, a.linkConfig(a.sessionID, "", c.OpenURL))
+			})
 		})
 	}, 400, 300)
 	tt.Frame()
@@ -121,7 +123,9 @@ func TestTranscriptTableVirtualRowsInsideListJump(t *testing.T) {
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
 		a.prepareTranscriptMarkdown()
-		list = ui.List([]int{0}, func(i int) int { return i }, func(_ int, _ ui.ListRow) { a.transcriptTableRows(table, []float32{180, 180}, true, &rows) })
+		list = ui.List([]int{0}, func(i int) int { return i }, func(_ int, _ ui.ListRow) {
+			a.transcriptTableRows(table, []float32{180, 180}, true, &rows, a.linkConfig(a.sessionID, "", c.OpenURL))
+		})
 		list.Style(style.Width(style.Fill), style.Height(style.Fill))
 	}, 400, 300)
 	tt.Frame()
@@ -154,7 +158,7 @@ func TestTranscriptTableAsyncCellHeightStaysFullyMounted(t *testing.T) {
 			c := ui.Current()
 			c.SetTheme(a.palette.UI())
 			a.prepareTranscriptMarkdown()
-			a.transcriptTableRows(table, []float32{180, 180}, true, &rows)
+			a.transcriptTableRows(table, []float32{180, 180}, true, &rows, a.linkConfig(a.sessionID, "", c.OpenURL))
 		}, 400, 300)
 		tt.Frame()
 		if !rows.dynamic || rows.built != len(table.rows) {
@@ -189,7 +193,7 @@ func BenchmarkTranscriptTableWarmRows(b *testing.B) {
 				c.SetTheme(a.palette.UI())
 				a.prepareTranscriptMarkdown()
 				ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-					a.transcriptTableRows(table, []float32{180, 180}, true, &rows)
+					a.transcriptTableRows(table, []float32{180, 180}, true, &rows, a.linkConfig(a.sessionID, "", c.OpenURL))
 					if full {
 						rows.dynamic = true
 					}

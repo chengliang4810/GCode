@@ -222,6 +222,15 @@ func TestQuestionComposerTextOverrideFailureAndSessionIsolation(t *testing.T) {
 		t.Fatal("question from another session took over the composer")
 	}
 	app.selectSession(originalSession)
+	detail := app.state.Messages[originalSession]
+	delete(app.state.Messages, originalSession)
+	app.publishTranscriptUpdates()
+	tt.Frame()
+	if app.questionForms[scope] != state {
+		t.Fatal("missing detail was mistaken for resolution")
+	}
+	app.state.Messages[originalSession] = detail
+	app.publishTranscriptUpdates()
 	tt.Frame()
 	if !tt.HasText("2/2") || state.Typed[1] != "42 custom features1" {
 		t.Fatal("navigation discarded the current question page")

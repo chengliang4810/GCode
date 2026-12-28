@@ -576,7 +576,7 @@ func TestActivityRowsAreTheSharedProjection(t *testing.T) {
 		{ID: "mcp", Kind: "tool", Tool: &contracts.ToolCall{Kind: contracts.ToolMCP, Summary: "server.query"}},
 	}
 	for _, block := range blocks {
-		row, ok := transcript.RowOf(block, false)
+		row, ok := transcript.RowOf(block, false, "en")
 		if !ok {
 			t.Fatalf("%s: the phone draws no row for a block this shell names", block.ID)
 		}

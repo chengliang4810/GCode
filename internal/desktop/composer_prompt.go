@@ -392,7 +392,14 @@ func (s *promptEditor) refreshMenu() {
 
 func (a *App) promptInput(focused bool, p composerSurfaceProps, s *promptEditor) {
 	s.raw = promptCanonical(s.doc.Text())
-	*p.draft = s.raw
+	if *p.draft != s.raw {
+		*p.draft = s.raw
+		// History editors share the input control but own a different document.
+		side := a.sideComposers[s.scope]
+		if p.draft == &a.draft && s.scope == a.sessionID || side != nil && p.draft == &side.Draft {
+			a.saveMessageDraft(s.scope, s.raw)
+		}
+	}
 	for _, run := range s.doc.Text().Runs(0, s.doc.Text().Len()) {
 		parts := contracts.ParsePrompt(run.Attributes.Tag)
 		if len(parts) == 1 && parts[0].Reference != nil && run.Attributes.Attachment != nil {
@@ -479,11 +486,8 @@ func (a *App) promptKey(p composerSurfaceProps, s *promptEditor, key ui.Key, mod
 	shift := behavior == "shiftEnter" || behavior == "Shift+Enter"
 	mod := behavior == "modEnter" || behavior == "mod-enter"
 	if key == ui.KeyEnter && ((!shift && !mod && mods == 0) || (shift && mods == ui.Shift) || (mod && modEnterAccepted(mods, runtime.GOOS))) {
-		s.raw = promptCanonical(s.doc.Text())
-		*p.draft = s.raw
-		if p.submit(s.raw, "") {
+		if p.submit(promptCanonical(s.doc.Text()), "") {
 			s.blockedReason.Set("")
-			a.syncPrompt(s, *p.draft)
 		} else {
 			// The send path refused: keep the draft and say why instead of
 			// leaving the key silent.
@@ -541,7 +545,7 @@ func (a *App) promptPanel(anchor ui.Element, p composerSurfaceProps, s *promptEd
 		panel.Key("prompt-picker").Label(tr("Prompt suggestions"))
 		ui.Watch(panel.FocusWithin, func(focused, _ bool) { s.menuFocused = focused })
 		ui.OnCleanup(func() { s.menuFocused = false })
-		designsystem.SelectPopup(panel).Style(
+		designsystem.SelectPopup(panel, anchor).Style(
 			style.Width(func() float32 { return min(420, max(160, anchorSize.Get().Width)) }),
 			style.MaxHeight(budget),
 		).Children(func() {

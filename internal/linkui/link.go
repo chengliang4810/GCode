@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/linktarget"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -24,6 +25,7 @@ type Destination struct {
 type Config struct {
 	Resolve                    func(raw string) (Destination, bool)
 	Open, OpenExternal, Reveal func(raw string)
+	OpenOnHost                 func(raw string)
 	OnUnresolved               func(raw string)
 	Internal                   func() bool
 	SetInternal                func(bool)
@@ -83,7 +85,7 @@ func BindLink(element ui.Element, label string, destination Destination, config 
 		dismiss = linkPreview(element, target)
 	}
 	var origin ui.Point
-	var pressing, dragged bool
+	var pressing, dragged, external bool
 	element.OnPointer(func(event ui.PointerEvent) {
 		if event.Button != 0 {
 			return
@@ -91,6 +93,7 @@ func BindLink(element ui.Element, label string, destination Destination, config 
 		switch event.Kind {
 		case ui.PointerPress:
 			origin, pressing, dragged = event.Window, true, false
+			external = event.Mods&ui.Cmd != 0
 			dismiss()
 		case ui.PointerMove:
 			if pressing {
@@ -107,17 +110,29 @@ func BindLink(element ui.Element, label string, destination Destination, config 
 		}
 		if event.Key == ui.KeyEnter {
 			dragged = false
+			external = event.Mods&ui.Cmd != 0
 		}
 		return false
 	})
 	element.OnClick(func() {
 		dismiss()
-		if !dragged {
-			open(destination, config, false)
+		useExternal := external
+		external = false
+		if dragged {
+			return
 		}
+		if useExternal && destination.Kind == linktarget.Web && config.OpenExternal != nil {
+			config.OpenExternal(destination.Raw)
+			return
+		}
+		open(destination, config, false)
 	})
 	buildMenu := linkMenu(config)
-	element.ContextMenu(func(menu *ui.Menu) { dismiss(); buildMenu(menu, destination) })
+	element.ContextMenu(func(menu *ui.Menu) {
+		designsystem.Menu(menu)
+		dismiss()
+		buildMenu(menu, destination)
+	})
 	return element
 }
 

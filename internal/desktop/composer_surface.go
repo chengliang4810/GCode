@@ -3,6 +3,7 @@ package desktop
 import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/workbench"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -60,6 +61,7 @@ type composerSurfaceProps struct {
 	running                                       func() bool
 	stopping                                      func() bool
 	autofocus                                     bool
+	inputDisabled                                 func() bool
 	// sendBlockReason is the i18n key for why a send cannot go through this
 	// frame; empty when the composer can send or has nothing to say.
 	sendBlockReason func() string
@@ -89,12 +91,7 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 	c := ui.Current()
 	prompt := a.preparePromptEditor(p)
 	hero := func() bool { return p.hero != nil && p.hero() }
-	radius := func() float32 {
-		if hero() {
-			return 26
-		}
-		return 22
-	}
+	radius := func() float32 { return design.ComposerRadius(hero()) }
 	composer := ui.Column().Key("native-composer").Style(s.Width(s.Fill), s.NoShrink(true), s.Radius(radius))
 	preedit := ui.NewSignal(prompt.preedit)
 	controlSize := ui.NewSignal(ui.Size{})
@@ -196,7 +193,7 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			a.composerPillHeight = max(next.natural, a.composerPillBox.H)
 		}
 	})
-	composer = a.frostedComposer(composer, radius())
+	composer = a.frostedComposer(composer, radius)
 	composer.Style(s.Dynamic(func() s.Attr {
 		from := handoff()
 		if !morphing(from) {
@@ -246,6 +243,10 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 					return true
 				}
 				text := services.Text()
+				if chromeInvitation.MatchString(text) {
+					a.notification(toastWarning, "Paste the one-time code in the Chrome extension only.")
+					return true
+				}
 				for _, part := range contracts.ParsePrompt(text) {
 					if part.Reference != nil {
 						prompt.doc.Insert(a.promptText(text))
@@ -256,17 +257,14 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			}
 
 			options.OnKey = func(key ui.Key, mods ui.Modifiers) bool {
-				// The editor's own shortcut for a paste reads text alone and
-				// never asks OnCommand, so the composer takes an image from
-				// the shortcut here, before the editor inserts the text.
-				if key == ui.KeyV && mods == ui.Cmd && p.onPaste != nil && p.onPaste(services) {
-					return true
-				}
 				padding := metrics.Peek().padding
 				inputTextWidth := input.Bounds().W - padding[1] - padding[3]
 				return a.promptKey(p, prompt, key, mods, font, inputTextWidth)
 			}
-			input = richtext.EditorBase(prompt.doc, options).Key(p.keyPrefix + "input").Style(s.MinWidth(0)).FocusRing(false)
+			input = richtext.EditorBase(prompt.doc, options).Key(p.keyPrefix + "input").Style(s.MinWidth(0)).FocusRing(false).KeepScrollbars(true)
+			if p.inputDisabled != nil {
+				input.Disabled(p.inputDisabled)
+			}
 			input.Style(s.Dynamic(func() s.Attr {
 				g := metrics.Get()
 				switch {
@@ -350,7 +348,7 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 				return 0
 			}), s.NoShrink(true))
 			attach := ui.ButtonBase().Key(p.keyPrefix+"attach").Style(s.Position(s.Absolute), s.Left(func() float32 { return metrics.Get().inset }), s.Bottom(func() float32 { return metrics.Get().actionBottom + 2 }), s.Width(28), s.Height(28), s.Radius(14), s.Align(s.Center), s.Justify(s.Center), s.TextColor(a.palette.Muted)).Label(tr(p.attachLabel)).Tooltip(tr(p.attachLabel))
-			attach.Style(s.Hover(s.Background(a.palette.Hover)))
+			attach.Style(designsystem.ControlFeedback(), s.Hover(s.Background(a.palette.Hover)), s.Pressed(s.Background(s.Palette.SurfacePressed)))
 			attach.Children(func() { icon("paperclip", 18) }).OnClick(p.onChooseAttach)
 			controls := ui.Row().Key("controls").Style(s.Position(s.Absolute),
 				s.Right(func() float32 { return metrics.Get().inset + 28 + 8 }),
@@ -359,10 +357,10 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			ui.Watch(controls.Size().Get, func(sz, _ ui.Size) { controlSize.Set(sz) })
 			controls.Children(func() {
 				if !p.editing {
-					p.controls.goalTrigger()
-					p.controls.planModeTrigger()
+
 					p.controls.modelTrigger()
 					p.controls.reasoningTrigger()
+					a.dictationButton(p, prompt)
 				}
 			})
 			type actionState struct {
@@ -397,25 +395,23 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 					label = "Queue for the next turn"
 				}
 				colors := composerActionInk(a, mode)
-				button := ui.ButtonBase().Key(p.keyPrefix+"send").Style(s.Position(s.Absolute), s.Right(func() float32 { return metrics.Get().inset }), s.Bottom(func() float32 { return metrics.Get().actionBottom + 2 }), s.Width(28), s.Height(28), s.Radius(14), s.Align(s.Center), s.Justify(s.Center), s.Background(colors.tint), s.TextColor(colors.ink)).Label(tr(label)).Tooltip(tr(label))
-				button.Style(s.Hover(s.Background(a.palette.AccentStrong)), s.Pressed(s.Background(a.palette.AccentStrong)))
+				button := ui.ButtonBase().Group().Key(p.keyPrefix+"send").Style(s.Position(s.Absolute), s.Right(func() float32 { return metrics.Get().inset }), s.Bottom(func() float32 { return metrics.Get().actionBottom + 2 }), s.Width(28), s.Height(28), s.Radius(14), s.Align(s.Center), s.Justify(s.Center), s.Background(colors.tint), s.TextColor(colors.ink)).Label(tr(label)).Tooltip(tr(label))
+				button.Style(designsystem.ControlFeedback(), s.Hover(s.Background(s.Palette.AccentHover)), s.Pressed(s.Background(s.Palette.AccentPressed)))
 				button.Children(func() {
 					// Show the send in flight inside the button.
 					if p.sending {
 						ui.Spinner().Style(s.Width(12), s.Height(12), s.TextColor(colors.ink))
 					} else {
-						icon(glyph, 14)
+						designsystem.ComposerActionGlyph(a.reduceMotion(), func() { icon(glyph, 14) })
 					}
 				})
 				send := func(delivery string) {
-					*p.draft = promptCanonical(prompt.doc.Text())
-					if p.submit(*p.draft, delivery) {
-						a.syncPrompt(prompt, *p.draft)
-					}
+					p.submit(promptCanonical(prompt.doc.Text()), delivery)
 				}
 				button.Disabled(!canSend).OnClick(func() { send("") })
 				if canSend && (mode == composerSteer || mode == composerQueue) {
 					button.ContextMenu(func(menu *ui.Menu) {
+						designsystem.Menu(menu)
 						menu.Item(tr("Steer the running response")).ID(contracts.DeliverySteer).OnClick(func() { send(contracts.DeliverySteer) })
 						menu.Item(tr("Queue for the next turn")).ID(contracts.DeliveryFollowUp).OnClick(func() { send(contracts.DeliveryFollowUp) })
 					})
@@ -459,16 +455,16 @@ type composerSurfaceMetrics struct {
 	morph                                 composerMorphGeometry
 }
 
-func composerMode(running, canSend bool, behavior string) composerSendMode {
+func composerMode(running, content, ready bool, behavior string) (composerSendMode, bool) {
 	switch {
 	case !running:
-		return composerSend
-	case !canSend:
-		return composerStop
+		return composerSend, content && ready
+	case !content:
+		return composerStop, true
 	case behavior == contracts.DeliveryFollowUp:
-		return composerQueue
+		return composerQueue, ready
 	default:
-		return composerSteer
+		return composerSteer, ready
 	}
 }
 
@@ -501,6 +497,10 @@ func composerActionInk(a *App, mode composerSendMode) composerActionStyle {
 }
 
 func (p composerSurfaceProps) submit(text, delivery string) bool {
+	// Direct text input and restored drafts bypass the clipboard command.
+	if chromeInvitation.MatchString(text) {
+		return false
+	}
 	if p.onResume != nil && p.action != nil && !composerHasContent(text, 0) {
 		if mode, enabled := p.action(false); mode == composerResume {
 			if enabled {

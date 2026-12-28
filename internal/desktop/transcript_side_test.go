@@ -168,7 +168,7 @@ func TestSideCompletionDoesNotEraseNewerDraftOrAttachment(t *testing.T) {
 	state := a.sideComposer(child.ID)
 	state.Draft = "Newer draft"
 	state.Attachments = []contracts.Attachment{{ID: "submitted"}, {ID: "new"}}
-	state.Pending = &sidePendingSend{RequestID: "request-1", Draft: "Submitted draft", Attachments: []contracts.Attachment{{ID: "submitted"}}}
+	state.Pending = &sidePendingSend{RequestID: "request-1"}
 	if a.sideCommandFinished(contracts.SendMessage{SessionID: child.ID, RequestID: "older-request"}, nil) {
 		t.Fatal("stale request took current draft")
 	}

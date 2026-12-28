@@ -7,6 +7,7 @@ import (
 	"gcode/internal/assets"
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/providerlogo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -402,12 +403,10 @@ func (a *App) imageDialog() {
 		a.imageZoom = max(.25, min(4, scale))
 		a.imageScale.Set(a.imageZoom)
 	}
-	ui.DialogBase(visible, func(back, panel ui.Element) {
-		back.Style(s.Background(s.RGBA(0, 0, 0, .8)))
+	designsystem.ImagePreview(visible, a.palette, func(panel ui.Element) {
 		panel.OnShortcut(0, ui.KeyEscape, a.closeImage).Label(tr("Image preview")).Style(
 			s.Width(func() float32 { return max(1, viewport.Get().Width-100) }),
-			s.Height(func() float32 { return max(1, viewport.Get().Height-100) }),
-			s.Padding(12), s.Radius(12), s.Background(a.palette.Background))
+			s.Height(func() float32 { return max(1, viewport.Get().Height-100) }))
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Spacer()

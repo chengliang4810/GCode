@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"slices"
 	"strconv"
@@ -14,7 +15,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *App) chooseAttachments() { a.attachmentWork(contracts.AttachmentImportRequest{}, true) }
+func (c *composerController) chooseAttachments() {
+	c.attachmentWork(contracts.AttachmentImportRequest{}, true)
+}
 
 func (a *App) attachmentScope() string {
 	if a.sessionID != "" {
@@ -22,31 +25,98 @@ func (a *App) attachmentScope() string {
 	}
 	return "draft:" + strconv.FormatUint(a.draftEpoch, 10)
 }
-func (a *App) importAttachments(request contracts.AttachmentImportRequest) {
-	a.attachmentWork(request, false)
+
+func (c *composerController) dropAttachments(paths []string) {
+	c.attachmentWork(contracts.AttachmentImportRequest{Paths: paths}, false)
 }
 
-func (a *App) attachmentWork(request contracts.AttachmentImportRequest, pick bool) {
+func (c *composerController) attachmentError(message string) {
+	if c.side != nil {
+		c.side.setFailure(message)
+	} else {
+		c.setError(message)
+	}
+}
+
+// Capture the draft before the picker or upload starts. A successful import
+// already belongs to the host, even if its destination disappeared meanwhile.
+func (c *composerController) beginAttachmentImport() func([]contracts.Attachment, error) {
+	a, id, side := c.App, c.sessionID, c.side
+	scope, epoch := a.attachmentScope(), a.draftEpoch
+	if side != nil {
+		side.Importing++
+		side.refreshStaged()
+	} else {
+		if a.attachmentImports == nil {
+			a.attachmentImports = make(map[string]int)
+		}
+		a.attachmentImports[scope]++
+		a.refreshStagedComposer()
+	}
+	return func(items []contracts.Attachment, err error) {
+		if side != nil {
+			side.Importing--
+			defer side.refreshStaged()
+			editor := a.messageEditors[id]
+			if a.sideComposers[id] != side && (editor == nil || editor.staged != side) {
+				a.releaseAttachments(items)
+				return
+			}
+		} else {
+			a.attachmentImports[scope]--
+			if a.attachmentImports[scope] == 0 {
+				delete(a.attachmentImports, scope)
+			}
+			defer a.refreshStagedComposer()
+		}
+		if id == "" && epoch != a.draftEpoch || id != "" && !a.hasSession(id) {
+			a.releaseAttachments(items)
+			return
+		}
+		if err != nil {
+			a.releaseAttachments(items)
+			c.attachmentError(err.Error())
+			return
+		}
+		if len(items) == 0 {
+			return
+		}
+		switch {
+		case side != nil:
+			side.Attachments = append(side.Attachments, items...)
+			side.Failure, side.FocusPending = "", true
+		case id == a.sessionID:
+			a.attachments = append(a.attachments, items...)
+			a.focusComposer = true
+		default:
+			view := a.sessionStates[id]
+			view.Attachments = append(view.Attachments, items...)
+			a.sessionStates[id] = view
+			return
+		}
+		a.prefetchMedia(attachmentMediaRefs(items))
+	}
+}
+
+func (c *composerController) attachmentWork(request contracts.AttachmentImportRequest, pick bool) {
+	a := c.App
 	importer, ok := a.service.(contracts.AttachmentImporter)
 	if !ok {
-		a.setError("Attachments are unavailable")
+		c.attachmentError("Attachments are unavailable")
 		return
+	}
+	if pick {
+		if a.attachmentOpen {
+			return
+		}
+		a.attachmentOpen = true
 	}
 	request = request.Clone()
-	request.SessionID = a.sessionID
+	request.SessionID = c.sessionID
 	request.ReferenceFiles = true
-	if pick && a.attachmentOpen {
-		return
-	}
-	a.attachmentOpen = pick
-	scope, epoch := a.attachmentScope(), a.draftEpoch
+	finish := c.beginAttachmentImport()
 	sessionScope, sessionGeneration := a.captureSessionScope()
-	if a.attachmentImports == nil {
-		a.attachmentImports = make(map[string]int)
-	}
-	a.attachmentImports[scope]++
-	a.refreshStagedComposer()
-	origin, window, ctx, picker := a.sessionID, a.win, a.ctx, a.pickAttachmentFiles
+	window, ctx, picker := a.win, a.ctx, a.pickAttachmentFiles
 	work := func() func() {
 		var err error
 		if pick {
@@ -68,39 +138,13 @@ func (a *App) attachmentWork(request contracts.AttachmentImportRequest, pick boo
 			if a.closed {
 				return
 			}
-			a.attachmentOpen = false
-			a.attachmentImports[scope]--
-			defer a.refreshStagedComposer()
-			if a.attachmentImports[scope] == 0 {
-				delete(a.attachmentImports, scope)
-			}
-			if origin == "" && epoch != a.draftEpoch {
-				a.releaseAttachments(items)
-				return
-			}
-			if err != nil {
-				a.setError(err.Error())
-				return
+			if pick {
+				a.attachmentOpen = false
 			}
 			if snapshotErr == nil && a.sessionGenerationCurrent(sessionGeneration, sessionScope) {
 				a.apply(snapshot)
 			}
-			if origin != "" && !a.hasSession(origin) {
-				a.releaseAttachments(items)
-				return
-			}
-			if origin == a.sessionID {
-				a.attachments = append(a.attachments, items...)
-				a.prefetchMedia(attachmentMediaRefs(items))
-				a.focusComposer = len(items) > 0
-			} else {
-				if a.sessionStates == nil {
-					a.sessionStates = make(map[string]sessionViewState)
-				}
-				view := a.sessionStates[origin]
-				view.Attachments = append(view.Attachments, items...)
-				a.sessionStates[origin] = view
-			}
+			finish(items, err)
 		}
 	}
 	if window == nil {
@@ -110,7 +154,7 @@ func (a *App) attachmentWork(request contracts.AttachmentImportRequest, pick boo
 	go func() { commit := work(); window.Update(commit) }()
 }
 
-func (a *App) pasteAttachments(services ui.Clipboard) bool {
+func (c *composerController) pasteAttachments(services ui.Clipboard) bool {
 	formats := services.Formats()
 	for _, preferred := range []transfer.Format{transfer.FileList, transfer.PNG} {
 		for _, format := range formats {
@@ -121,11 +165,11 @@ func (a *App) pasteAttachments(services ui.Clipboard) bool {
 			if preferred == transfer.FileList {
 				paths, err := data.Files()
 				if err == nil && len(paths) > 0 {
-					a.importAttachments(contracts.AttachmentImportRequest{Paths: paths})
+					c.dropAttachments(paths)
 					return true
 				}
 			} else if bytes, err := data.Read(transfer.PNG); err == nil && len(bytes) > 0 {
-				a.importAttachments(contracts.AttachmentImportRequest{Clipboard: &contracts.ClipboardAttachment{Name: "Image.png", MIME: "image/png", Data: bytes}})
+				c.attachmentWork(contracts.AttachmentImportRequest{Clipboard: &contracts.ClipboardAttachment{Name: "Image.png", MIME: "image/png", Data: bytes}}, false)
 				return true
 			}
 		}
@@ -300,11 +344,83 @@ func (a *App) startMediaWork() {
 	}
 }
 
-func (a *App) releaseAttachments(items []contracts.Attachment) {
-	for _, item := range items {
-		if item.ID != "" && !a.attachmentInDraft(item.ID) {
-			a.dispatch(contracts.ReleaseAttachment{ID: item.ID})
+func (c *composerController) removeAttachment(id string) {
+	items := &c.App.attachments
+	refresh := c.refreshStagedComposer
+	if c.side != nil {
+		items, refresh = &c.side.Attachments, c.side.refreshStaged
+	}
+	for i, item := range *items {
+		if item.ID == id {
+			*items = slices.Delete(*items, i, i+1)
+			refresh()
+			c.releaseAttachments([]contracts.Attachment{item})
+			return
 		}
+	}
+}
+
+// The UI retains ownership until the worker acknowledges the batch. A full
+// command channel delays cleanup until the next completion frees a slot.
+type attachmentReleases struct {
+	pending map[string]bool
+	active  releaseBatch
+}
+
+type releaseBatch []string
+
+func (ids releaseBatch) Freeze() contracts.Operation { return slices.Clone(ids) }
+
+func (ids releaseBatch) Apply(ctx context.Context, service contracts.Mutations) error {
+	var result error
+	for _, id := range ids {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(result, err)
+		}
+		if err := service.ReleaseAttachment(ctx, contracts.ReleaseAttachment{ID: id}); err != nil {
+			result = errors.Join(result, err)
+		}
+	}
+	return result
+}
+
+func (a *App) releaseAttachments(items []contracts.Attachment) {
+	q := &a.attachmentReleases
+	for _, item := range items {
+		if item.ID == "" || q.pending[item.ID] || slices.Contains(q.active, item.ID) || a.attachmentInDraft(item.ID) {
+			continue
+		}
+		if q.pending == nil {
+			q.pending = make(map[string]bool)
+		}
+		q.pending[item.ID] = true
+	}
+	a.dispatchAttachmentReleases()
+}
+
+func (a *App) takeAttachmentReleases() releaseBatch {
+	q := &a.attachmentReleases
+	ids := make(releaseBatch, 0, len(q.pending))
+	for id := range q.pending {
+		if !a.attachmentInDraft(id) {
+			ids = append(ids, id)
+		}
+	}
+	q.pending = nil
+	return ids
+}
+
+func (a *App) dispatchAttachmentReleases() {
+	q := &a.attachmentReleases
+	if a.closed || len(q.pending) == 0 || len(q.active) != 0 || a.jobs != nil && len(a.jobs) == cap(a.jobs) {
+		return
+	}
+	q.active = a.takeAttachmentReleases()
+	if len(q.active) != 0 {
+		a.dispatchWithResult(q.active, func(error) bool {
+			q.active = nil
+			return false
+		})
 	}
 }
 
@@ -327,6 +443,11 @@ func (a *App) attachmentInDraft(id string) bool {
 	}
 	for _, state := range a.sideComposers {
 		if contains(state.Attachments) {
+			return true
+		}
+	}
+	for _, editor := range a.messageEditors {
+		if editor.staged != nil && contains(editor.staged.Attachments) {
 			return true
 		}
 	}

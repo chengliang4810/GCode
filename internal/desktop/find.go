@@ -57,7 +57,7 @@ func (a *App) conversationFindBar(projection func() conversationProjection) {
 	next := func() { move(1) }
 	ui.Row().Key("conversation-find-bar").Style(s.Width(s.Fill), s.Padding(4, 12), s.Gap(6), s.Align(s.Center)).
 		OnShortcut(0, ui.KeyEscape, func() {
-			if !a.cancelPaneDrag(ui.Current()) {
+			if !a.cancelPaneDrag() {
 				a.closeConversationFind()
 			}
 		}).Children(func() {

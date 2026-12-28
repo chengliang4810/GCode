@@ -38,6 +38,11 @@ func linkMenu(cfg Config) func(*ui.Menu, Destination) {
 		})
 		switch destination.Kind {
 		case linktarget.Web, linktarget.Mail:
+			if destination.Kind == linktarget.Web && cfg.OpenOnHost != nil {
+				menu.Item(i18nview.T("Open on remote host")).OnClick(func() {
+					cfg.OpenOnHost(destination.Raw)
+				})
+			}
 			menu.Item(external).Disabled(cfg.OpenExternal == nil).OnClick(func() {
 				cfg.OpenExternal(destination.Raw)
 			})

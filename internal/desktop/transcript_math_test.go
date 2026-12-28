@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"fmt"
 	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -100,7 +102,7 @@ func TestMathMarkdownPreservesNativeFallbackAndLinkedObjects(t *testing.T) {
 			}
 			ui.NewTester(func() {
 				a.prepareTranscriptMarkdown()
-				if a.mathMarkdownBlock(document, index) {
+				if a.mathMarkdownBlock(document, index, a.md.Theme, a.linkConfig(a.sessionID, "", ui.Current().OpenURL)) {
 					t.Fatalf("custom formula renderer consumed native-only content in %q", source)
 				}
 			}, 600, 180)
@@ -136,13 +138,17 @@ func TestNativeInlineMathPreservesRichTextAndLinkedFormulas(t *testing.T) {
 	a.state.Settings.Appearance.RenderMath = true
 	a.state.Settings.Appearance.MathFont = "STIX Two"
 	source := "中文 **粗体 \\(x^2\\)**，链接 [公式 \\(y+1\\)](https://example.invalid)。\n下一行。"
+	redraw := ui.NewSignal(uint64(0))
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
 		c.Root().Style(s.Background(a.palette.Background), s.Font("Geist"))
 		a.prepareTranscriptMarkdown()
-		markdown.View(source, &a.md)
+		ui.Dynamic(func() {
+			redraw.Get()
+			markdown.View(source, &a.md)
+		})
 	}, 720, 260)
 	for _, text := range []string{"中文", "粗体", "公式", "下一行"} {
 		if !tt.HasText(text) {
@@ -166,13 +172,13 @@ func TestNativeInlineMathPreservesRichTextAndLinkedFormulas(t *testing.T) {
 		before := bytes.Clone(tt.Image().Pix)
 		original := entry.result.svg
 		entry.result.svg = empty
-		a.math.revision.Update(func(n uint64) uint64 { return n + 1 })
+		redraw.Update(func(n uint64) uint64 { return n + 1 })
 		tt.Frame()
 		if bytes.Equal(before, tt.Image().Pix) {
 			t.Fatalf("formula %q contributed no rendered pixels", formula)
 		}
 		entry.result.svg = original
-		a.math.revision.Update(func(n uint64) uint64 { return n + 1 })
+		redraw.Update(func(n uint64) uint64 { return n + 1 })
 		tt.Frame()
 	}
 }
@@ -182,10 +188,11 @@ func TestMathViewCacheWorkerCompletesAndCancels(t *testing.T) {
 	defer cancel()
 	cache := newMathViewCache(ctx, true, nil)
 	key := mathViewKey{source: `x^2`, family: "Fira Math"}
-	_ = cache.lookup(key)
+	mounted := make(mountedFormulas)
+	_ = cache.lookup(key, mounted)
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		result := cache.lookup(key)
+		result := cache.lookup(key, mounted)
 		if result.svg != nil {
 			cancel()
 			select {
@@ -203,6 +210,150 @@ func TestMathViewCacheWorkerCompletesAndCancels(t *testing.T) {
 	t.Fatal("formula worker did not publish an immutable result")
 }
 
+func TestMathMountedParagraphSettlesBeyondCacheLimits(t *testing.T) {
+	for _, tc := range []struct {
+		count  int
+		prefix string
+	}{
+		{255, "x"}, {256, "x"}, {260, "x"}, {64, strings.Repeat("8", 160)},
+	} {
+		t.Run(fmt.Sprint(tc.count), func(t *testing.T) {
+			a := testApp(t)
+			a.state.Settings.Appearance.RenderMath = true
+			a.state.Settings.Appearance.MathFont = "Fira Math"
+			var src strings.Builder
+			for i := range tc.count {
+				fmt.Fprintf(&src, "\\(%s%d\\) ", tc.prefix, i+100)
+			}
+			if len(tc.prefix) > 1 {
+				result, size := buildMathView(mathViewKey{source: tc.prefix + "100", family: "Fira Math"})
+				if result.svg == nil || size*tc.count <= 8<<20 {
+					t.Fatalf("expected over 8 MiB of valid formulas, size=%d err=%v", size*tc.count, result.err)
+				}
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			var completed atomic.Int64
+			notify := make(chan struct{}, 1)
+			cache := newMathViewCache(ctx, true, func() {
+				completed.Add(1)
+				select {
+				case notify <- struct{}{}:
+				default:
+				}
+			})
+			defer func() { cancel(); <-cache.done }()
+			a.math = mathViewState{cache: cache, revision: ui.NewSignal(uint64(0))}
+			mounted := ui.NewSignal(true)
+			tt := ui.NewTester(func() {
+				ui.Current().DisableAnimations()
+				a.prepareTranscriptMarkdown()
+				ui.Show(mounted.Get, func() { markdown.View(src.String(), &a.md) })
+			}, 900, 600)
+			defer tt.Close()
+			frame := func() {
+				a.math.revision.Update(func(n uint64) uint64 { return n + 1 })
+				tt.Frame()
+			}
+			deadline := time.After(15 * time.Second)
+			for completed.Load() < int64(tc.count) {
+				select {
+				case <-deadline:
+					t.Fatalf("stalled after %d of %d formulas", completed.Load(), tc.count)
+				case <-notify:
+					if len(cache.queue) == 0 {
+						frame()
+					}
+				}
+			}
+			frame()
+			checkIdle := func() {
+				t.Helper()
+				cache.mu.Lock()
+				defer cache.mu.Unlock()
+				if got := completed.Load(); got != int64(tc.count) || len(cache.queue) != 0 {
+					t.Fatalf("%d formulas produced %d completions and %d queued rerenders", tc.count, got, len(cache.queue))
+				}
+				for key, entry := range cache.entries {
+					if !entry.ready {
+						t.Fatalf("formula %q rescheduled after completion", key.source)
+					}
+				}
+				if len(cache.entries) > 256 || cache.bytes > 8<<20 {
+					t.Fatalf("reuse cache exceeds limits: %d entries, %d bytes", len(cache.entries), cache.bytes)
+				}
+				if tc.prefix == "x" && len(cache.entries) != min(tc.count, 256) {
+					t.Fatalf("short formulas evicted prematurely: %d entries", len(cache.entries))
+				}
+			}
+			for range 3 {
+				frame()
+				checkIdle()
+			}
+			rendered := 0
+			for _, node := range tt.AccessAll() {
+				if node.Role == ui.RoleImage && strings.HasPrefix(node.Name, `\(`+tc.prefix) {
+					rendered++
+				}
+			}
+			if rendered != tc.count {
+				t.Fatalf("only %d of %d formula images remained mounted", rendered, tc.count)
+			}
+			mounted.Set(false)
+			tt.Frame()
+			frame()
+			checkIdle()
+		})
+	}
+}
+
+func TestMathUnmountPendingParagraphStopsQueueRefill(t *testing.T) {
+	a := testApp(t)
+	a.state.Settings.Appearance.RenderMath = true
+	ctx, cancel := context.WithCancel(t.Context())
+	notify := make(chan struct{})
+	cache := newMathViewCache(ctx, true, func() {
+		select {
+		case notify <- struct{}{}:
+		case <-ctx.Done():
+		}
+	})
+	defer func() { cancel(); <-cache.done }()
+	a.math = mathViewState{cache: cache, revision: ui.NewSignal(uint64(0))}
+	var src strings.Builder
+	for i := range 100 {
+		fmt.Fprintf(&src, "\\(x%d\\) ", i)
+	}
+	mounted := ui.NewSignal(true)
+	tt := ui.NewTester(func() {
+		a.prepareTranscriptMarkdown()
+		ui.Show(mounted.Get, func() { markdown.View(src.String(), &a.md) })
+	}, 900, 600)
+	defer tt.Close()
+	mounted.Set(false)
+	tt.Frame()
+	cache.mu.Lock()
+	accepted, lookups := len(cache.entries), cache.clock
+	cache.mu.Unlock()
+	if accepted == 0 || accepted >= 100 {
+		t.Fatalf("expected a partially admitted paragraph, got %d formulas", accepted)
+	}
+	deadline := time.After(5 * time.Second)
+	for range accepted {
+		select {
+		case <-notify:
+			a.math.revision.Update(func(n uint64) uint64 { return n + 1 })
+			tt.Frame()
+		case <-deadline:
+			t.Fatal("accepted formulas did not finish")
+		}
+	}
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	if cache.clock != lookups || len(cache.queue) != 0 {
+		t.Fatal("completion of queued work scheduled new formulas after unmount")
+	}
+}
+
 func TestMathOversizedNativeImageShowsSource(t *testing.T) {
 	a := testApp(t)
 	a.state.Settings.Appearance.RenderMath = true
@@ -210,7 +361,7 @@ func TestMathOversizedNativeImageShowsSource(t *testing.T) {
 	source := strings.Repeat("x", 1000)
 	tt := ui.NewTester(func() {
 		a.prepareTranscriptMarkdown()
-		result := a.mathFormula(source)
+		result := a.mathFormula(source, make(mountedFormulas))
 		if result.svg != nil || result.err == nil {
 			t.Fatal("oversized formula retained an invisible SVG")
 		}

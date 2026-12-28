@@ -167,6 +167,9 @@ func (a *App) questionComposer(sessionID, scope string) bool {
 	q := a.pendingQuestionRequest(sessionID)
 	if q == nil {
 		if state := a.questionForms[scope]; state != nil {
+			if session, ok := a.sessionByID(sessionID); ok && session.Status == contracts.AwaitingInput && len(a.state.Messages[sessionID]) == 0 {
+				return false
+			}
 			delete(a.questionForms, scope)
 			if strings.HasPrefix(scope, "main:") {
 				a.composer.requestFocus()
@@ -193,7 +196,7 @@ func (a *App) questionComposer(sessionID, scope string) bool {
 			p.FocusRing(r, questionPanelRadius)
 		}
 	})
-	panel = a.frostedComposer(panel, questionPanelRadius)
+	panel = a.frostedComposer(panel, func() float32 { return questionPanelRadius })
 	maxBody := func() float32 { return max(100, min(420, c.Size().Get().Height*.6-70)) }
 	var input ui.Element
 	var choose func(int)
@@ -201,7 +204,7 @@ func (a *App) questionComposer(sessionID, scope string) bool {
 		if input.Focused() || state.Pending {
 			return false
 		}
-		if key.Key == ui.KeyEnter && (key.Mods == 0 || key.Mods == ui.Cmd) {
+		if panel.Focused() && key.Key == ui.KeyEnter && (key.Mods == 0 || key.Mods == ui.Cmd) {
 			a.advanceQuestion(q, state, sessionID)
 			return true
 		}
@@ -263,7 +266,7 @@ func (a *App) questionComposer(sessionID, scope string) bool {
 				state.refresh()
 			}
 			pending := func() bool { state.Revision.Get(); return state.Pending }
-			ui.ScrollView().Key("question-body").Style(style.Width(style.Fill), style.MaxHeight(maxBody)).Children(func() {
+			designsystem.ScrollViewport(ui.NewScrollState()).Key("question-body").Style(style.Width(style.Fill), style.MaxHeight(maxBody)).Children(func() {
 				ui.Column().Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
 					ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 						ui.Text(page.Header).Style(style.Grow(1), style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted))

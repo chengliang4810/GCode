@@ -16,27 +16,23 @@ func NormalizeMarkdown(src string) string {
 	fence := byte(0)
 	fenceLength := 0
 	inlineLength := 0
-	for start := 0; start < len(src); {
-		end := strings.IndexByte(src[start:], '\n')
-		if end < 0 {
-			end = len(src)
-		} else {
-			end += start + 1
-		}
-		line := src[start:end]
+	for line := range strings.Lines(src) {
 		marker, length, closing := fenceMarker(line)
-		if fence != 0 {
+		switch {
+		case fence != 0:
 			out.WriteString(line)
 			if marker == fence && length >= fenceLength && closing {
 				fence, fenceLength = 0, 0
 			}
-		} else if marker != 0 && inlineLength == 0 {
+		case marker != 0 || strings.Trim(line, " \t\r\n") == "":
+			// A fence or blank line ends the paragraph, including any
+			// unmatched inline delimiter. Soft line breaks do not.
+			inlineLength = 0
 			out.WriteString(line)
 			fence, fenceLength = marker, length
-		} else {
+		default:
 			normalizeLine(&out, line, &inlineLength)
 		}
-		start = end
 	}
 	return out.String()
 }

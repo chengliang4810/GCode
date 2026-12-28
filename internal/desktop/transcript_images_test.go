@@ -88,7 +88,7 @@ func TestTranscriptMarkdownImageFallbackIsExplicit(t *testing.T) {
 	if err := view.Click("Missing screen"); err != nil {
 		t.Fatal(err)
 	}
-	if a.toastKind != toastError {
-		t.Fatalf("explicit open must report the ordinary file error: toast=%q", a.toast)
+	if a.latestToast().kind != toastError {
+		t.Fatalf("explicit open must report the ordinary file error: toast=%q", a.latestToast().message)
 	}
 }

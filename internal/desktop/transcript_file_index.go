@@ -33,11 +33,13 @@ func (a *App) transcriptFiles(project contracts.Project) *transcriptFileIndex {
 		if file.ProjectID != project.ID || file.Kind == "directory" {
 			continue
 		}
-		index.files[activityFileKey(file.Path)] = file
 		absolute, _, _, err := linktarget.ResolveFile(file.Path, project.Path)
 		if err != nil {
 			continue
 		}
+		// Only exact paths identify editor tabs. Unicode folding is for
+		// link presentation and can merge distinct Windows file names.
+		index.files[absolute] = file
 		index.known[linkPathKey(absolute)] = true
 		name := foldLinkName(path.Base(absolute))
 		index.names[name] = append(index.names[name], absolute)
@@ -49,8 +51,22 @@ func (a *App) transcriptFiles(project contracts.Project) *transcriptFileIndex {
 	return index
 }
 
-func activityFileKey(path string) string {
-	return foldLinkName(strings.ReplaceAll(strings.TrimPrefix(path, "./"), "\\", "/"))
+func (a *App) indexedActivityFile(sessionID, path string) (contracts.File, bool) {
+	source, root, err := a.linkSourceRoot(sessionID)
+	if err != nil {
+		return contracts.File{}, false
+	}
+	absolute, _, _, err := linktarget.ResolveFile(path, root)
+	if err != nil {
+		return contracts.File{}, false
+	}
+	for _, project := range a.state.Projects {
+		if project.ID == source.ProjectID {
+			file, ok := a.transcriptFiles(project).files[absolute]
+			return file, ok
+		}
+	}
+	return contracts.File{}, false
 }
 
 func (index *transcriptFileIndex) lookup(absolute string) (known bool, label string) {

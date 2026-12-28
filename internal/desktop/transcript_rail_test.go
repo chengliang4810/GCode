@@ -169,10 +169,18 @@ func TestMessageRailNavigationPreviewAndFollow(t *testing.T) {
 			if !tt.Focused(secondLabel) {
 				t.Fatal("rail marks are not keyboard reachable in conversation order")
 			}
+			a.state.Messages[a.sessionID] = slices.Clone(a.state.Messages[a.sessionID])
+			a.state.Revision++
+			a.publishTranscriptUpdates()
+			tt.Frame()
+			if !tt.Focused(secondLabel) {
+				t.Fatal("refreshing an unchanged outline dropped keyboard focus")
+			}
 			tt.Key(0, ui.KeyEnter)
 			tt.Frame()
 			first = a.activePaneScroll().viewport().first
-			position := a.activePaneTranscript().rail[1].bounds
+			cache := a.activePaneTranscript()
+			position := cache.railBounds[cache.rail[1].ID]
 			if first < a.activePaneTranscript().rail[1].Row-1 || first > a.activePaneTranscript().rail[1].Row ||
 				position.H <= 0 || position.Y > a.activePaneScroll().viewport().bounds.Y+transcriptListTopPadding+transcriptTurnGap+20 {
 				t.Fatalf("keyboard activation did not align the second prompt: first=%d prompt=%+v", first, position)
@@ -300,9 +308,14 @@ func TestMessageRailCacheRebuildsWithTranscriptRows(t *testing.T) {
 	if &cache.rail[0] != &old[0] {
 		t.Fatal("outline was reprojected on an unchanged scroll frame")
 	}
+	entries = cache.entriesFor(2, "chat-0", slices.Clone(messages), false)
+	cache.conversationFor(entries, false)
+	if &old[0] != &cache.rail[0] {
+		t.Fatal("unchanged marks lost their identity when refreshing the transcript")
+	}
 	messages = slices.Clone(messages)
 	messages[1].Blocks = append(slices.Clone(messages[1].Blocks), contracts.Block{ID: "new-block", Kind: "text", Text: "new reply block"})
-	entries = cache.entriesFor(2, "chat-0", messages, false)
+	entries = cache.entriesFor(3, "chat-0", messages, false)
 	cache.conversationFor(entries, false)
 	if cache.rail[1].Row != old[1].Row+1 {
 		t.Fatal("outline retained message targets from an obsolete row projection")
@@ -324,6 +337,17 @@ func TestMessageRailPointerInFullShell(t *testing.T) {
 	tt.MoveTo(ui.Point{X: mark.X + 3, Y: mark.Y + mark.H/2})
 	if !tt.HasText("Reply 00 paragraph 00") {
 		t.Fatalf("full shell blocks the rail hover: mark=%+v texts=%v", mark, tt.Texts())
+	}
+	changed := slices.Clone(a.state.Messages[a.sessionID])
+	tail := &changed[len(changed)-1]
+	tail.Blocks = slices.Clone(tail.Blocks)
+	tail.Blocks[len(tail.Blocks)-1].Text += " more text"
+	a.state.Messages[a.sessionID] = changed
+	a.state.Revision++
+	a.publishTranscriptUpdates()
+	tt.Frame()
+	if !tt.HasText("Reply 00 paragraph 00") {
+		t.Fatal("an unrelated response update dismissed the hovered message preview")
 	}
 	if err := tt.Click("Go to message 1: Prompt 00"); err != nil {
 		t.Fatal(err)

@@ -7,6 +7,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/i18n"
 	"gcode/internal/linktarget"
 	s "github.com/egoist/mygo/style"
@@ -35,7 +36,7 @@ func (a *App) chatView(view paneFrame) {
 		// run: a drag that crossed a limit must be undoable without asking the
 		// engine to end a turn the user never meant to touch.
 		ui.Shortcut(0, ui.KeyEscape, func() {
-			if a.cancelPaneDrag(ui.Current()) {
+			if a.cancelPaneDrag() {
 				return
 			}
 			if a.composer.focused {
@@ -53,7 +54,7 @@ func (a *App) chatView(view paneFrame) {
 	})
 	sessionID := view.session
 	projection := a.transcriptProjectionFor(view.cache, sessionID)
-	reserve := a.paneReserve(view.width)
+	reserve := func() float32 { return a.paneReserve(view.width()) }
 
 	// The blank canvas is the route with no selected session. A send starts
 	// the handoff immediately (launchingNewSession) instead of waiting for
@@ -62,7 +63,7 @@ func (a *App) chatView(view paneFrame) {
 		a.transcriptUpdates().Get()
 		return a.sessionID != "" || a.launchingNewSession || a.hasLocalSend(a.sessionID)
 	}
-	docked := dockTarget()
+	docked := ui.Untrack(dockTarget)
 	reduced := a.reduceMotion()
 	if !docked && a.composerDock.docked {
 		// Navigation reveals a new empty editor, rather than moving the old
@@ -121,12 +122,18 @@ func (a *App) chatView(view paneFrame) {
 	scroll := view.scroll
 	root.DrawOver(func(_ *ui.Painter, bounds ui.Rect) { a.conversationViewport = bounds })
 	root.Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Padding(0, reserve, 0, 0)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Padding(0, reserve(), 0, 0) })).Children(func() {
 			ui.Show(a.findVisibility().Get, func() { a.conversationFindBar(projection.Get) })
 		})
 		showRail := ui.NewSignal(false).OwnedWrite()
 		transcript := ui.Column().Key("chat-transcript").Style(s.Grow(1), s.Basis(0), s.Width(s.Fill), s.MinHeight(0))
 		transcript.Children(func() {
+			space := transcript.Size()
+			ui.Show(func() bool {
+				return !dockTarget() && space.Get().Height >= 100 && space.Get().Width-reserve() >= 240
+			}, func() {
+				controlConversationMark(reserve)
+			})
 			ui.Show(dockTarget, func() {
 				if len(projection.Peek().messages) == 0 {
 					transcript.Style(ui.LiveOpacity(func() float32 { return frame.Get().Transcript }))
@@ -154,10 +161,10 @@ func (a *App) chatView(view paneFrame) {
 						a.transcriptList(scroll, rows, func(i int) {
 							current := projection.Peek()
 							a.transcriptRowView(pane, current.messages, current.rows, i, transcriptRowLayout{
-								width: width, padding: 24, viewport: view.width - reserve,
+								width: width, padding: 24, viewport: func() float32 { return view.width() - reserve() },
 							})
 						}).Key("chat-transcript-list").
-							Style(s.Grow(1), s.Width(s.Fill), s.Gap(0), s.Padding(transcriptListTopPadding, reserve, 24, 0))
+							Style(s.Grow(1), s.Width(s.Fill), s.Gap(0), s.Dynamic(func() s.Attr { return s.Padding(transcriptListTopPadding, reserve(), 24, 0) }))
 					})
 				})
 			})
@@ -170,7 +177,7 @@ func (a *App) chatView(view paneFrame) {
 				}
 				return &view.cache.rail[0]
 			}, func(*messageRailTick) {
-				a.messageRail(view.cache.rail, scroll, root.Size())
+				a.messageRail(view.cache, scroll, root.Size())
 			})
 		})
 		// The return button floats over the conversation's tail, above the
@@ -182,7 +189,7 @@ func (a *App) chatView(view paneFrame) {
 				return showRail.Get() && !scroll.viewport().atEnd
 			}, func() {
 				iconButton("arrow-down", tr("Back to latest")).Key("transcript-latest").
-					Style(s.Position(s.Absolute), s.Bottom(design.SpaceMD), s.Right(reserve+design.SpaceMD)).OnClick(func() { scroll.jump(0, 0, true) })
+					Style(s.Position(s.Absolute), s.Bottom(design.SpaceMD), s.Right(func() float32 { return reserve() + design.SpaceMD })).OnClick(func() { scroll.jump(0, 0, true) })
 			})
 		})
 		a.composerView(view, func() bool { return !dockTarget() }, frame.Get)
@@ -213,8 +220,8 @@ func (a *App) userMessage(m contracts.Message) {
 	ui.Column().Style(s.Width(s.Fill), s.Align(s.End)).Children(func() {
 		ui.Show(func() bool {
 			a.transcriptUpdates().Get()
-			editor := a.messageEditor
-			return editor.open && editor.session == m.SessionID && editor.message == messageEditorID(m)
+			editor := a.messageEditors[m.SessionID]
+			return editor != nil && editor.message == messageEditorID(m)
 		}, func() { a.userMessageEditor(m) }, func() { a.userMessageContent(m, c) })
 	})
 }
@@ -291,15 +298,11 @@ func foldedUserPreview(text string) string {
 }
 
 func (a *App) userMessageBubble(m contracts.Message) func() bool {
-	bubble := s.Hex("#000000").Alpha(.04)
-	if a.palette.Dark {
-		bubble = s.Hex("#ffffff").Alpha(.08)
-	}
 	hovered := ui.NewSignal(false)
 	expandedKey := "user:" + m.ID
 	expanded := ui.NewSignal(a.expanded[expandedKey])
 	ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
-		root := ui.Column().Style(s.MaxWidth(s.Percent(80)), s.Padding(10, 16), s.Radius(16), s.Background(bubble), s.Gap(8))
+		root := designsystem.MessageBubble(a.palette, a.beginMessageArrival(m))
 		root.OnHover(func(over bool) { hovered.Set(over) })
 		root.Children(func() {
 			// Files and pictures come first: what the user attached reads
@@ -323,7 +326,7 @@ func (a *App) userMessageBubble(m contracts.Message) func() bool {
 					foldable := len(b.Text) > 400*utf8.UTFMax || strings.Count(b.Text, "\n") >= 5 || utf8.RuneCountInString(b.Text) > 400
 					body := ui.Column().Key(b.ID).Style(s.Overflow(s.Clip))
 					if foldable {
-						body.Style(s.When(func() bool { return !expanded.Get() }, s.MaxHeight(110)))
+						designsystem.FoldMessage(body, expanded)
 					}
 					body.Children(func() {
 						render := func(text string) {
@@ -369,17 +372,17 @@ func (a *App) composerTranscriptWidth() float32 {
 
 func (a *App) composerView(view paneFrame, hero func() bool, frame func() composerDockFrame) {
 	sessionID := view.session
-	reserve := a.paneReserve(view.width)
+	reserve := func() float32 { return a.paneReserve(view.width()) }
 	// The composer measures the leaf it belongs to, not the whole conversation
 	// column: two leaves never lay their input out at one another's width.
 	outerWidth := func() float32 {
 		width := a.composerTranscriptWidth()
-		panel := view.width - reserve
+		panel := view.width() - reserve()
 		heroWidth := composerOuterWidth(panel, width, true)
 		threadWidth := composerOuterWidth(panel, width, false)
 		return heroWidth + (threadWidth-heroWidth)*frame().Amount
 	}
-	ui.Row().Key("main-composer").Style(s.Width(s.Fill), s.Padding(0, reserve, 0, 0), s.Justify(s.Center)).Children(func() {
+	ui.Row().Key("main-composer").Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Padding(0, reserve(), 0, 0) }), s.Justify(s.Center)).Children(func() {
 		block := ui.Column().Key("main-composer-block").Style(s.Width(s.Fill), s.MaxWidth(outerWidth), s.Padding(0, 16, 16, 16))
 		block.Children(func() {
 			a.remoteConnectionStatus()
@@ -412,14 +415,14 @@ func (a *App) composerView(view paneFrame, hero func() bool, frame func() compos
 					if !content && contracts.RetryableRunID(a.state, sessionID) != "" {
 						return composerResume, ready && !a.pendingSendInFlight()
 					}
-					canSend := ready && content
-					return composerMode(running(), canSend, a.activeTurnSendPreference().Get()), canSend
+					return composerMode(running(), content, ready, a.activeTurnSendPreference().Get())
 				}
 				a.composerAttachedPanels(a.currentSession(), "main")
+				controls := a.centralControls()
 				// A stop request already sent is reflected in the button itself, so
 				// a second press cannot ask for the same stop again.
 				a.nativeComposerSurface(composerSurfaceProps{
-					draft: &a.draft, input: &a.composer, surface: &a.composerSurface, controls: a.centralControls(),
+					draft: &a.draft, input: &a.composer, surface: &a.composerSurface, controls: controls,
 					inputLabel: "Message", attachLabel: "Attach files", sendLabel: "Send message", stopLabel: "Stop response",
 					action:  action,
 					running: running,
@@ -434,7 +437,7 @@ func (a *App) composerView(view paneFrame, hero func() bool, frame func() compos
 						frame()
 						return a.composerHandoff
 					},
-					widthHint: max(0, outerWidth()-32),
+					widthHint: max(0, ui.Untrack(outerWidth)-32),
 					// The key refuses with the same reason the button shows as
 					// disabled, so a blocked Enter explains itself below the pill.
 					sendBlockReason: reason,
@@ -455,8 +458,8 @@ func (a *App) composerView(view paneFrame, hero func() bool, frame func() compos
 						})
 					},
 					onResume: func() { a.resumeTurn(sessionID) }, onSend: a.send, onStop: func() { a.dispatch(contracts.StopMessage{SessionID: sessionID}) },
-					onChooseAttach: a.chooseAttachments, onPaste: a.pasteAttachments,
-					onFilesDrop: func(paths []string) { a.importAttachments(contracts.AttachmentImportRequest{Paths: paths}) },
+					onChooseAttach: controls.chooseAttachments, onPaste: controls.pasteAttachments,
+					onFilesDrop: controls.dropAttachments,
 					fileDrop:    a.composerFileDrop(),
 				})
 				// The blocked send says why under the pill and above the footer.
@@ -536,6 +539,7 @@ func (a *App) devicePicker() {
 		icon("alt-arrow-down", 10)
 	})
 	b.PopoverMenuButton(func(menu *ui.Menu) {
+		designsystem.Menu(menu)
 		for _, device := range a.state.Devices {
 			menu.Item(device.Name).ID("device:" + device.ID).Checked(a.deviceID == device.ID).OnClick(func() {
 				a.pickComposerDevice(device.ID)
@@ -547,21 +551,18 @@ func (a *App) attachmentChip(item contracts.Attachment, removable bool) {
 	var remove func()
 	if removable {
 		remove = func() {
-			for i, x := range a.attachments {
-				if x.ID == item.ID {
-					a.attachments = append(a.attachments[:i], a.attachments[i+1:]...)
-					a.refreshStagedComposer()
-					a.releaseAttachments([]contracts.Attachment{item})
-					break
-				}
-			}
+			a.centralControls().removeAttachment(item.ID)
 		}
 	}
 	a.attachmentChipWithRemove(item, remove)
 }
 
 func (a *App) attachmentChipWithRemove(item contracts.Attachment, remove func()) {
-	ui.Row().Key(item.ID).Style(s.Padding(6, 8), s.Radius(8), s.BorderWidth(1), s.BorderColor(a.palette.Border), s.Gap(6), s.Align(s.Center)).Children(func() {
+	row := ui.Row().Key(item.ID)
+	if remove != nil {
+		row.Style(designsystem.RowExit())
+	}
+	row.Style(s.Padding(6, 8), s.Radius(8), s.BorderWidth(1), s.BorderColor(a.palette.Border), s.Gap(6), s.Align(s.Center)).Children(func() {
 		if strings.HasPrefix(item.MIME, "image/") {
 			// The same chip in the composer and in a sent message shows the
 			// picture itself, small and openable, once its media has loaded.

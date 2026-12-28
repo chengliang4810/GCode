@@ -116,14 +116,14 @@ func TestComposerMorphGeometryMeetsBothRoutes(t *testing.T) {
 	previous := composerRouteStyle{hero: true, expanded: true, height: 120}
 	compactPad := float32(12)
 	atRest := composerMorphGeometryOf(committed, previous, 0, 49, compactPad, 200)
-	if atRest.height != 49 || atRest.radius != 22 || atRest.inset != 8 {
+	if atRest.height != 49 || atRest.radius != 16 || atRest.inset != 8 {
 		t.Fatalf("docked endpoint changed: %+v", atRest)
 	}
 	if atRest.left != 36 || atRest.right != 244 || atRest.input != 47 {
 		t.Fatalf("docked input inset changed: %+v", atRest)
 	}
 	atCanvas := composerMorphGeometryOf(committed, previous, 1, 49, compactPad, 200)
-	if atCanvas.height != 120 || atCanvas.radius != 26 || atCanvas.inset != 12 {
+	if atCanvas.height != 120 || atCanvas.radius != 20 || atCanvas.inset != 12 {
 		t.Fatalf("canvas endpoint changed: %+v", atCanvas)
 	}
 	if atCanvas.left != 16 || atCanvas.right != 16 || atCanvas.input != 118 {
@@ -255,6 +255,38 @@ func TestComposerDockHonoursReducedMotion(t *testing.T) {
 	}
 	if box.H != 47 {
 		t.Fatalf("reduced motion morphed the pill: height %v", box.H)
+	}
+}
+
+func TestComposerDockStopsOnSystemMotionChange(t *testing.T) {
+	a := testApp(t)
+	a.state.Settings.Appearance.MotionPreference = "system"
+	a.state.Settings.Appearance.ReduceMotion = false
+	a.saveSettings()
+	tt := ui.NewTester(a.View, 1320, 880)
+	t.Cleanup(tt.Close)
+	if err := tt.Click("Message"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("Send while motion preferences change")
+	tt.Key(0, ui.KeyEnter)
+	tt.Advance(48 * time.Millisecond)
+	if !a.composerFrame.Active || a.composerFrame.Amount <= 0 || a.composerFrame.Amount >= 1 {
+		t.Fatalf("missing intermediate composer frame: %+v", a.composerFrame)
+	}
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Advance(16 * time.Millisecond)
+	if a.composerFrame.Active || a.composerFrame.Amount != 1 || a.composerHandoff.Amount != 0 {
+		t.Fatalf("composer kept moving after reduced motion was requested: %+v", a.composerFrame)
+	}
+	settled, ok := tt.Find("Message")
+	if !ok || settled.H != 47 {
+		t.Fatalf("compact input did not settle: %+v", settled)
+	}
+	tt.SetPreferences(ui.Preferences{})
+	tt.Advance(48 * time.Millisecond)
+	if after, ok := tt.Find("Message"); !ok || after != settled || a.composerFrame.Active {
+		t.Fatalf("enabling motion replayed the handoff: before=%+v after=%+v", settled, after)
 	}
 }
 

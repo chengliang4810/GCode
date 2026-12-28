@@ -462,7 +462,7 @@ func TestSidePendingTrailerSurvivesEmptyTranscriptAndStaleAcknowledgment(t *test
 			}
 			state := a.sideComposer(child.ID)
 			state.Draft = "Keep this draft"
-			state.Pending = &sidePendingSend{RequestID: "pending", Draft: state.Draft, Queued: test.queued}
+			state.Pending = &sidePendingSend{RequestID: "pending", Queued: test.queued}
 			tt.Frame()
 			label := activityLabel(t, a, child.ID)
 			if tt.HasText(label) {

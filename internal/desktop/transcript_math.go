@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"errors"
+	"gcode/internal/designsystem"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -33,6 +34,11 @@ type mathViewEntry struct {
 	access uint64
 	bytes  int
 }
+
+// A mounted block retains the entries it is displaying, including pending
+// ones. Eviction only limits reuse across mounts, never delivery to a block.
+type mountedFormulas map[mathViewKey]*mathViewEntry
+
 type mathViewCache struct {
 	mu      sync.Mutex
 	entries map[mathViewKey]*mathViewEntry
@@ -79,7 +85,7 @@ func buildMathView(key mathViewKey) (mathViewResult, int) {
 }
 
 func (cache *mathViewCache) evict() {
-	for len(cache.entries) >= 256 || cache.bytes > 8<<20 {
+	for len(cache.entries) > 256 || cache.bytes > 8<<20 {
 		var oldest mathViewKey
 		found := false
 		var at uint64
@@ -96,28 +102,36 @@ func (cache *mathViewCache) evict() {
 	}
 }
 
-func (cache *mathViewCache) lookup(key mathViewKey) mathViewResult {
+func (cache *mathViewCache) lookup(key mathViewKey, mounted mountedFormulas) mathViewResult {
 	cache.mu.Lock()
-	cache.clock++
-	if entry := cache.entries[key]; entry != nil {
-		entry.access = cache.clock
+	if entry := mounted[key]; entry != nil {
 		result := entry.result
 		cache.mu.Unlock()
 		return result
 	}
-	cache.evict()
-	entry := &mathViewEntry{access: cache.clock}
-	cache.entries[key] = entry
+	cache.clock++
+	if entry := cache.entries[key]; entry != nil {
+		entry.access = cache.clock
+		mounted[key] = entry
+		result := entry.result
+		cache.mu.Unlock()
+		return result
+	}
 	if cache.queue != nil {
 		select {
 		case cache.queue <- key:
 		default:
-			delete(cache.entries, key)
+			cache.mu.Unlock()
+			return mathViewResult{}
 		}
-		cache.mu.Unlock()
+	}
+	entry := &mathViewEntry{access: cache.clock}
+	cache.entries[key], mounted[key] = entry, entry
+	cache.evict()
+	cache.mu.Unlock()
+	if cache.queue != nil {
 		return mathViewResult{}
 	}
-	cache.mu.Unlock()
 	result, size := buildMathView(key)
 	cache.complete(key, result, size)
 	return result
@@ -136,7 +150,7 @@ func (cache *mathViewCache) complete(key mathViewKey, result mathViewResult, siz
 	cache.mu.Unlock()
 }
 
-func (a *App) mathFormula(source string) mathViewResult {
+func (a *App) mathFormula(source string, mounted mountedFormulas) mathViewResult {
 	if a.math.cache == nil {
 		a.math.revision = ui.NewSignal(uint64(0))
 		var notify func()
@@ -148,12 +162,14 @@ func (a *App) mathFormula(source string) mathViewResult {
 		}
 		a.math.cache = newMathViewCache(a.ctx, a.win != nil, notify)
 	}
-	a.math.revision.Get()
 	family := a.state.Settings.Appearance.MathFont
 	if family == "" {
 		family = "Fira Math"
 	}
-	result := a.math.cache.lookup(mathViewKey{source: source, family: family})
+	result := a.math.cache.lookup(mathViewKey{source: source, family: family}, mounted)
+	if result.svg == nil && result.err == nil {
+		a.math.revision.Get()
+	}
 	// MyGo's SVG atlas declines images above 4096 device pixels. Preserve the
 	// source for oversized expressions instead of reserving an invisible image.
 	scale := a.mathScale()
@@ -176,14 +192,15 @@ func (a *App) mathScale() float32 {
 }
 
 func (a *App) mathView(source string) {
-	ui.Dynamic(func() { a.renderMathView(source) })
+	mounted := make(mountedFormulas)
+	ui.Dynamic(func() { a.renderMathView(source, mounted) })
 }
 
-func (a *App) renderMathView(source string) {
+func (a *App) renderMathView(source string, mounted mountedFormulas) {
 	c := ui.Current()
-	result := a.mathFormula(source)
+	result := a.mathFormula(source, mounted)
 	if result.svg == nil {
-		view := ui.Text(source).Style(s.Font("Geist Mono")).Selectable().Label(source)
+		view := ui.Text(source).Style(s.Font("Ioskeley Mono")).Selectable().Label(source)
 		if result.err != nil {
 			view.Tooltip(result.err.Error())
 		}
@@ -193,6 +210,7 @@ func (a *App) renderMathView(source string) {
 	ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(6, 0)).Children(func() {
 			ui.Image(result.svg).Style(s.Width(result.width*scale), s.Height(result.height*scale), s.NoShrink(true)).Label(source).Menu(func(menu *ui.Menu) {
+				designsystem.Menu(menu)
 				menu.Item(tr("Copy")).OnClick(func() {
 					c.WriteClipboard(source)
 				})
@@ -259,7 +277,7 @@ func mathInlineRuns(inlines []parser.Inline, base ui.Span, codeFont string) []ma
 	return runs
 }
 
-func (a *App) mathMarkdownBlock(document *parser.Document, index int) bool {
+func (a *App) mathMarkdownBlock(document *parser.Document, index int, theme *markdown.Theme, links linkui.Config) bool {
 	block := document.Block(index)
 	if block.Kind != parser.Paragraph && block.Kind != parser.Heading {
 		return false
@@ -275,21 +293,17 @@ func (a *App) mathMarkdownBlock(document *parser.Document, index int) bool {
 	if !hasMath {
 		return false
 	}
-	theme := a.md.Theme
 	if theme == nil {
 		return false
 	}
-	source, selection := a.linkSource, a.linkSelection
+	mounted := make(mountedFormulas)
 	ui.Dynamic(func() {
-		previousSource, previousSelection := a.linkSource, a.linkSelection
-		a.linkSource, a.linkSelection = source, selection
-		defer func() { a.linkSource, a.linkSelection = previousSource, previousSelection }()
-		a.renderMathMarkdownBlock(document, index, block, inlines, theme)
+		a.renderMathMarkdownBlock(document, index, block, inlines, theme, links, mounted)
 	})
 	return true
 }
 
-func (a *App) renderMathMarkdownBlock(document *parser.Document, index int, block *parser.Block, inlines []parser.Inline, theme *markdown.Theme) {
+func (a *App) renderMathMarkdownBlock(document *parser.Document, index int, block *parser.Block, inlines []parser.Inline, theme *markdown.Theme, config linkui.Config, mounted mountedFormulas) {
 	c := ui.Current()
 	fontSize, weight := theme.FontSize, s.Weight(0)
 	if block.Kind == parser.Heading {
@@ -306,7 +320,7 @@ func (a *App) renderMathMarkdownBlock(document *parser.Document, index int, bloc
 	for i := range runs {
 		run := &runs[i]
 		if run.source != "" {
-			result := a.mathFormula(run.source)
+			result := a.mathFormula(run.source, mounted)
 			if result.svg != nil {
 				run.span.Text = "\ufffc"
 				formulas[i] = result
@@ -324,7 +338,6 @@ func (a *App) renderMathMarkdownBlock(document *parser.Document, index int, bloc
 		runeOffset += utf8.RuneCountInString(run.span.Text)
 	}
 	source := strings.TrimRight(document.Lines(index), "\n")
-	config := a.linkConfig(a.linkSource, "", c.OpenURL)
 	element := ui.RichText(func() {
 		for i, run := range runs {
 			var destination linkui.Destination
@@ -351,9 +364,10 @@ func (a *App) renderMathMarkdownBlock(document *parser.Document, index int, bloc
 	if block.Kind == parser.Heading {
 		element.Role(ui.RoleHeading).Level(block.Level)
 	}
-	a.linkSelection.RegisterObjects(element.ID(), display.String(), source, copyObjects)
+	config.Selection.RegisterObjects(element.ID(), display.String(), source, copyObjects)
 	if !hasLinks {
 		element.ContextMenu(func(menu *ui.Menu) {
+			designsystem.Menu(menu)
 			menu.Item(tr("Copy")).OnClick(func() { c.WriteClipboard(source) })
 		})
 	}

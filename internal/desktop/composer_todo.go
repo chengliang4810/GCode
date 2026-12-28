@@ -192,7 +192,7 @@ func (a *App) todoTrayView(sessionID, scope string, state *todoPanelState, live,
 			controlAttachedToggle(tr(label)).Key(key+":toggle").Value(fmt.Sprintf("%d/%d", summary.done, summary.total)).Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 				icon("checklist", s.GlyphSize)
 				ui.Text(tr("Todo")).Style(style.SingleLine(true), style.FontWeight(500))
-				ui.Textf("%d/%d", summary.done, summary.total).Key(key+":count").Style(style.SingleLine(true), style.TextColor(a.palette.Muted))
+				ui.Textf("%d/%d", summary.done, summary.total).Key(key+":count").Style(style.FontFeatures("tnum"), style.SingleLine(true), style.TextColor(a.palette.Muted))
 				if i := summary.current; !state.expanded && i >= 0 {
 					ui.Text(state.write.Items[i].Text).Key(key+":headline").Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.TextColor(a.palette.Muted))
 				} else {
@@ -268,7 +268,7 @@ func (a *App) attachedFade(element ui.Element, started time.Time) {
 		return min(max(float32(now.Sub(started))/float32(150*time.Millisecond), 0), 1)
 	}
 	value := ui.NewSignal(progress(c.Now()))
-	element.Style(ui.LiveOpacity(func() float32 { return panelEase(value.Get()) }))
+	element.Style(ui.LiveOpacity(func() float32 { return panelEnterEase(value.Get()) }))
 	if value.Peek() < 1 {
 		ui.OnFrame(func(frame ui.Frame) bool {
 			next := progress(frame.Now)

@@ -46,9 +46,8 @@ func (state *sideComposerState) setFailure(message string) {
 }
 
 type sidePendingSend struct {
-	RequestID, Draft string
-	Attachments      []contracts.Attachment
-	Queued           bool
+	RequestID string
+	Queued    bool
 }
 
 func (a *App) sideComposer(sessionID string) *sideComposerState {
@@ -56,7 +55,11 @@ func (a *App) sideComposer(sessionID string) *sideComposerState {
 		a.sideComposers = make(map[string]*sideComposerState)
 	}
 	if a.sideComposers[sessionID] == nil {
-		a.sideComposers[sessionID] = &sideComposerState{}
+		state := &sideComposerState{}
+		if a.localMessageDraft(sessionID) {
+			state.Draft = a.messageDrafts.get(sessionID)
+		}
+		a.sideComposers[sessionID] = state
 	}
 	return a.sideComposers[sessionID]
 }
@@ -79,15 +82,10 @@ func (a *App) sideCommandFinished(operation contracts.Operation, err error) bool
 	if state == nil || state.Pending == nil || state.Pending.RequestID != command.RequestID {
 		return false
 	}
-	pending := state.Pending
 	state.Pending = nil
 	defer a.publishTranscriptUpdates()
 	if err != nil {
-		if state.Draft == "" && len(state.Attachments) == 0 {
-			state.Draft = pending.Draft
-			state.Attachments = append([]contracts.Attachment(nil), pending.Attachments...)
-			a.syncPrompt(&state.prompt, state.Draft)
-		}
+		a.restoreRejectedDraft(command, state)
 		state.setFailure(err.Error())
 		return true
 	}
@@ -117,17 +115,15 @@ func (a *App) sendSideMessage(session contracts.Session, state *sideComposerStat
 	if busy {
 		delivery = a.state.Settings.General.ActiveDelivery(choice)
 	}
-	state.Pending = &sidePendingSend{RequestID: id, Draft: text, Attachments: append([]contracts.Attachment(nil), state.Attachments...), Queued: busy}
+	state.Pending = &sidePendingSend{RequestID: id, Queued: busy}
 	state.Failure = ""
 	command := contracts.SendMessage{
 		RequestID: id, SessionID: session.ID, ProjectID: session.ProjectID,
 		ModelID: state.modelID, ReasoningLevel: state.reasoning, Delivery: delivery,
 		Text: strings.TrimSpace(text), Attachments: append([]contracts.Attachment(nil), state.Attachments...),
 	}
-	state.Draft, state.Attachments = "", nil
-	state.refreshStaged()
-	a.stageLocalSend(command)
-	a.dispatch(command)
+	a.stageLocalSend(command, text)
+	a.dispatchLocalSend(command, state, text, true)
 	return state.Failure == ""
 }
 
@@ -266,8 +262,7 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 					if !busy && !content && contracts.RetryableRunID(a.state, session.ID) != "" {
 						return composerResume, ready
 					}
-					canSend := ready && content
-					return composerMode(busy, canSend, a.activeTurnSendPreference().Get()), canSend
+					return composerMode(busy, content, ready, a.activeTurnSendPreference().Get())
 				}
 				a.composerAttachedPanels(session, "side")
 				a.nativeComposerSurface(composerSurfaceProps{
@@ -290,13 +285,7 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 									ui.Row().Style(s.Align(s.Center)).Children(func() {
 										a.attachmentChip(item, false)
 										attachmentDismissButton(tr("Remove side attachment: ") + item.Name).OnClick(func() {
-											for i, candidate := range state.Attachments {
-												if candidate.ID == item.ID {
-													state.Attachments = append(state.Attachments[:i], state.Attachments[i+1:]...)
-													state.refreshStaged()
-													break
-												}
-											}
+											controls.removeAttachment(item.ID)
 										})
 									})
 								})
@@ -307,12 +296,12 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 						current := currentSession()
 						return current.ID != "" && a.sendSideMessage(current, state, text, delivery)
 					}, onStop: func() { a.stopSideMessage(session.ID) },
-					onChooseAttach: func() { a.sideAttachmentWork(session.ID, state, contracts.AttachmentImportRequest{}, true) },
-					onPaste:        func(services ui.Clipboard) bool { return a.pasteSideAttachments(session.ID, state, services) },
-					onFilesDrop: func(paths []string) {
-						a.sideAttachmentWork(session.ID, state, contracts.AttachmentImportRequest{Paths: paths}, false)
-					},
-					fileDrop: &composerFileDrop{drop: func(file workbench.FileDrag, _ ui.Point) { state.Draft += " @" + file.Path }},
+					onChooseAttach: controls.chooseAttachments, onPaste: controls.pasteAttachments,
+					onFilesDrop: controls.dropAttachments,
+					fileDrop: &composerFileDrop{drop: func(file workbench.FileDrag, _ ui.Point) {
+						state.Draft += " @" + file.Path
+						a.syncPrompt(&state.prompt, state.Draft)
+					}},
 				})
 				ui.Box().Style(s.Height(8), s.NoShrink(true))
 				ui.Row().Style(s.Width(s.Fill), s.Height(composerFooterHeight), s.Margin(0, 0, -8, 0), s.Justify(s.End), s.Padding(0, 10, 0, 4)).Children(func() {

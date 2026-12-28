@@ -49,7 +49,7 @@ func tableInlineText(inlines []parser.Inline, start, end int) (string, string) {
 			child, text = tableInlineText(inlines, i+1, next)
 		}
 		switch in.Kind {
-		case parser.Text:
+		case parser.Text, parser.Mention, parser.Reference:
 			md.WriteString(escapeTableInline(in.Text))
 			plain.WriteString(in.Text)
 		case parser.Code:

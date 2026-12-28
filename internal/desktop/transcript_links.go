@@ -38,7 +38,6 @@ func (a *App) transcriptScope(pane string, build func()) {
 	defer func() { a.linkSelection = previous }()
 	root.Children(build)
 	selection.Menu(root)
-	selection.KeepVirtualCopy(root)
 }
 
 // Keep delayed Markdown blocks bound to their source conversation and
@@ -60,7 +59,7 @@ func (a *App) transcriptOptions(sessionID string, user bool) *markdown.Options {
 	options.Resolve, options.Preview = base.Resolve, base.Preview
 	options.HTML, options.LoadImage, options.WrapCode, options.Reveal = base.HTML, base.LoadImage, base.WrapCode, base.Reveal
 	options.LinkMenu = linkui.MarkdownMenu(a.linkConfig(sessionID, "", c.OpenURL))
-	options.OnLink = func(raw string) { a.openTranscriptLink(sessionID, raw) }
+	options.OnLink = func(raw string) bool { return a.openTranscriptLink(sessionID, raw) }
 	options.Block = func(document *parser.Document, index int) bool {
 		previousSource, previousSelection := a.linkSource, a.linkSelection
 		a.linkSource, a.linkSelection = sessionID, selection
@@ -76,8 +75,9 @@ func (a *App) transcriptOptions(sessionID string, user bool) *markdown.Options {
 	return options
 }
 
-func (a *App) openTranscriptLink(sessionID, raw string) {
+func (a *App) openTranscriptLink(sessionID, raw string) bool {
 	a.linkConfig(sessionID, "", a.openURL).OpenLink(raw)
+	return true
 }
 
 func transcriptSessionLinkID(raw string) string {
@@ -91,29 +91,30 @@ func transcriptSessionLinkID(raw string) string {
 	return ""
 }
 
+func (a *App) linkSourceRoot(sessionID string) (contracts.Session, string, error) {
+	if sessionID == "" {
+		for _, project := range a.state.Projects {
+			if project.ID == a.projectID && project.Path != "" {
+				return contracts.Session{ProjectID: project.ID, DeviceID: project.DeviceID, CWD: project.Path}, project.Path, nil
+			}
+		}
+		return contracts.Session{}, "", fmt.Errorf("no project selected")
+	}
+	for _, source := range a.state.Sessions {
+		if source.ID == sessionID && !source.Archived {
+			root, err := a.workspace.LinkRoot(sessionID)
+			return source, root, err
+		}
+	}
+	return contracts.Session{}, "", fmt.Errorf("link source conversation is unavailable")
+}
+
 func (a *App) linkConfig(sessionID, documentPath string, openURL func(string)) linkui.Config {
 	parse := func(raw string) (linktarget.Target, error) {
 		if documentPath != "" {
 			return linktarget.ParsePreview(raw, documentPath)
 		}
 		return linktarget.Parse(raw)
-	}
-	sourceRoot := func() (contracts.Session, string, error) {
-		if sessionID == "" {
-			for _, project := range a.state.Projects {
-				if project.ID == a.projectID && project.Path != "" {
-					return contracts.Session{ProjectID: project.ID, DeviceID: project.DeviceID, CWD: project.Path}, project.Path, nil
-				}
-			}
-			return contracts.Session{}, "", fmt.Errorf("no project selected")
-		}
-		for _, source := range a.state.Sessions {
-			if source.ID == sessionID && !source.Archived && a.workspace.LinkSourceAvailable(sessionID) {
-				root, err := a.workspace.LinkRoot(sessionID)
-				return source, root, err
-			}
-		}
-		return contracts.Session{}, "", fmt.Errorf("link source conversation is unavailable")
 	}
 	resolveDestination := func(raw string) (linkui.Destination, error) {
 		if id := transcriptSessionLinkID(raw); id != "" {
@@ -129,7 +130,7 @@ func (a *App) linkConfig(sessionID, documentPath string, openURL func(string)) l
 		if target.Kind == linktarget.Anchor {
 			return linkui.Destination{}, fmt.Errorf("this link needs a document preview")
 		}
-		source, root, err := sourceRoot()
+		source, root, err := a.linkSourceRoot(sessionID)
 		if err != nil {
 			return linkui.Destination{}, err
 		}
@@ -172,7 +173,7 @@ func (a *App) linkConfig(sessionID, documentPath string, openURL func(string)) l
 		return destination, err == nil
 	}
 	config := linkui.Config{
-		Resolve: resolve, Internal: func() bool { return !a.state.Settings.General.OpenLinksExternally }, Selection: a.linkSelection,
+		Resolve: resolve, Internal: func() bool { return !a.openLinksExternally() }, Selection: a.linkSelection,
 		Open: func(raw string) {
 			if id := transcriptSessionLinkID(raw); id != "" {
 				if a.hasSession(id) {
@@ -189,9 +190,17 @@ func (a *App) linkConfig(sessionID, documentPath string, openURL func(string)) l
 			a.showLinkError(err)
 		},
 		SetInternal: func(internal bool) {
-			a.state.Settings.General.OpenLinksExternally = !internal
-			a.saveSettings()
+			a.setOpenLinksExternally(!internal)
 		},
+	}
+	if a.workspace != nil && a.workspace.CanViewHostBrowser(sessionID) {
+		config.OpenOnHost = func(raw string) {
+			destination, err := parse(raw)
+			if err == nil && destination.Kind == linktarget.Web {
+				err = a.workspace.OpenHostBrowser(sessionID, destination.URL)
+			}
+			a.showLinkError(err)
+		}
 	}
 	if documentPath == "" {
 		config.OnUnresolved = func(raw string) {
@@ -209,7 +218,7 @@ func (a *App) linkConfig(sessionID, documentPath string, openURL func(string)) l
 		if err != nil {
 			return "", false
 		}
-		_, root, err := sourceRoot()
+		_, root, err := a.linkSourceRoot(sessionID)
 		if err != nil {
 			return "", false
 		}
@@ -281,8 +290,9 @@ func disambiguatedLinkLabel(absolute string, matches []string) string {
 	return absolute
 }
 
-func (a *App) linkMarkdownBlock(document *parser.Document, index int, theme *markdown.Theme) bool {
-	c := ui.Current()
-	config := a.linkConfig(a.linkSource, "", c.OpenURL)
+func (a *App) linkMarkdownBlock(document *parser.Document, index int, theme *markdown.Theme, config linkui.Config) bool {
+	if a.state.Settings.Appearance.RenderMath && a.mathMarkdownBlock(document, index, theme, config) {
+		return true
+	}
 	return linkui.Block(document, index, config, theme)
 }

@@ -493,3 +493,27 @@ func TestComposerPromptChipSitsOnTheProseBaseline(t *testing.T) {
 		}
 	}
 }
+
+func TestComposerPromptClipboardReference(t *testing.T) {
+	a := testApp(t)
+	tt := promptTester(t, a, 360, new(int), new(int))
+	if err := tt.Click("Draft"); err != nil {
+		t.Fatal(err)
+	}
+	ref := contracts.PromptReference{Kind: "skill", ID: "docs", Label: "Docs"}
+	raw := "See " + ref.Markdown()
+	tt.SetClipboard(raw)
+	tt.Key(ui.Cmd, ui.KeyV)
+	if got := a.prompt.doc.Text().String(); got != "See "+string(richtext.ObjectReplacement) {
+		t.Errorf("paste did not create a reference: %q", got)
+	}
+	tt.Command("selectAll")
+	tt.Command("copy")
+	if got, want := tt.Clipboard(), "See "+a.promptReferenceLabel(ref); got != want {
+		t.Errorf("plain clipboard = %q, want %q", got, want)
+	}
+	tt.Command("paste")
+	if a.draft != raw {
+		t.Fatalf("rich paste lost reference: %q", a.draft)
+	}
+}

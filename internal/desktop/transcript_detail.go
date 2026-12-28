@@ -9,6 +9,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	localize "gcode/internal/i18n/view"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -25,6 +26,9 @@ func detailSource(block contracts.Block, live bool) activityDetailSource {
 		source.output = block.Hook.Details
 	}
 	if t := block.Tool; t != nil {
+		if t.Category() == contracts.ToolMemory || t.Category() == contracts.ToolBrowser {
+			return activityDetailSource{kind: block.Kind, live: live}
+		}
 		source.command, source.args, source.path, source.output = t.Command, t.Args, t.Path, t.Output
 		if plan := t.CompletedPlan(); plan != nil {
 			source.todo, source.args = true, ""
@@ -82,6 +86,14 @@ func readableDetailSource(block contracts.Block, live bool) activityDetailSource
 		source.command = fmt.Sprintf(tr("Exit code: %d"), *block.Hook.ExitCode)
 	}
 	tool := block.Tool
+	if tool != nil {
+		switch tool.Category() {
+		case contracts.ToolMemory, contracts.ToolBrowser, contracts.ToolTaskStatus, contracts.ToolSendMessage, contracts.ToolRespondToCoordinator:
+			source.args, source.command, source.path = "", "", ""
+			source.output = transcript.ToolBody(block, localize.Language())
+			return source
+		}
+	}
 	if tool != nil && tool.Category() == contracts.ToolExec && tool.Command != "" {
 		// The collapsed row explains the intent; its detail shows the exact
 		// command and output, including for failed or interrupted commands.
@@ -96,19 +108,7 @@ func readableDetailSource(block contracts.Block, live bool) activityDetailSource
 		source.args, source.path = "", ""
 		// 任务的显示名与命令行由核心投影给出；任务编号留在原始参数里。
 		source.command = firstNonempty(tool.Command, tool.Summary)
-		status := tool.TaskStatus
-		switch tool.TaskStatus {
-		case "running":
-			status = "Running"
-		case "completed":
-			status = "Completed"
-		case "failed":
-			status = "Failed"
-		case "killed", "interrupted":
-			status = "Stopped"
-		case "stopping":
-			status = "Stop requested"
-		}
+		status := transcript.TaskStatusLabel(tool.TaskStatus)
 		if status != "" {
 			source.command = strings.TrimSpace(fmt.Sprintf(tr("Task status: %s"), tr(status)) + "\n" + source.command)
 		}
@@ -146,6 +146,10 @@ func readableDetailSource(block contracts.Block, live bool) activityDetailSource
 // One viewport policy for thoughts, folded notes, invocation and output:
 // preserve all lines, grow up to 24 rows, and build only the visible rows.
 func (a *App) activityTextDetail(block contracts.Block, live bool) {
+	if block.Tool != nil && block.Tool.Name == "browser_screenshot" && block.Attachment != nil && !block.Tool.Failed() {
+		a.imageAttachment(*block.Attachment)
+		return
+	}
 	c := ui.Current()
 	container := ui.Column().Key("activity-detail:"+block.ID).Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(6, 0))
 

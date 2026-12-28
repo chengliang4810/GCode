@@ -118,6 +118,20 @@ func Title(block contracts.Block) (label, detail, glyph string, ok bool) {
 		return "Read web page", firstNonempty(t.Summary, t.Path), "global", true
 	case contracts.ToolWebSearch:
 		return "Search web", t.Summary, "global", true
+	case contracts.ToolBrowser:
+		return browserAction(t.Name), t.Summary, "global", true
+	case contracts.ToolMemory:
+		switch t.Summary {
+		case "search":
+			return "Search memories", "", "magnifer", true
+		case "remember":
+			return "Add memory", "", "document-add", true
+		case "update":
+			return "Update memory", "", "pen", true
+		case "forget":
+			return "Forget memory", "", "trash-bin-minimalistic", true
+		}
+		return "Memory", "", "brain", true
 	case contracts.ToolTodo:
 		return "Update todos", firstNonempty(t.Summary, t.Args), "checklist", true
 	case contracts.ToolTaskOutput:
@@ -125,6 +139,12 @@ func Title(block contracts.Block) (label, detail, glyph string, ok bool) {
 		return "Read task output", firstNonempty(t.Summary, t.Command), "terminal", true
 	case contracts.ToolTaskStop:
 		return "Stop task", t.Summary, "terminal", true
+	case contracts.ToolTaskStatus:
+		return "Check task status", t.Summary, "checklist", true
+	case contracts.ToolSendMessage:
+		return "Message agent", t.Summary, "chat-round-line", true
+	case contracts.ToolRespondToCoordinator:
+		return "Report progress", t.Summary, "chat-round-line", true
 	case contracts.ToolGoalUpdate:
 		return "Update goal", t.Summary, "checklist", true
 	case contracts.ToolGoalRead:
@@ -150,7 +170,7 @@ func Title(block contracts.Block) (label, detail, glyph string, ok bool) {
 
 // RowOf projects one block into a row. The bool is false for a block this
 // package does not name, which a caller draws itself or not at all.
-func RowOf(block contracts.Block, live bool) (Row, bool) {
+func RowOf(block contracts.Block, live bool, language string) (Row, bool) {
 	row := Row{ID: block.ID, Toggle: true}
 	switch {
 	case block.Hook != nil:
@@ -212,7 +232,7 @@ func RowOf(block contracts.Block, live bool) (Row, bool) {
 		if block.Tool.Status == "completed" && !block.Tool.Failed() {
 			row.Change = block.Tool.Diff
 		}
-		row.Body = ToolBody(block)
+		row.Body = ToolBody(block, language)
 	case block.Kind == "error":
 		row.Kind, row.Glyph, row.Label = KindError, "widget", "Error"
 		row.Detail = firstLine(block.Text)
@@ -299,13 +319,24 @@ func IsFile(block contracts.Block) bool {
 // ToolBody is the text a tool row unfolds into: the command it ran with its
 // output, or the result the host recorded. It is what a caller shows under a
 // height cap, not the rich detail the desktop renders.
-func ToolBody(block contracts.Block) string {
+func ToolBody(block contracts.Block, language string) string {
 	tool := block.Tool
 	if tool == nil {
 		return ""
 	}
 	if plan := tool.CompletedPlan(); plan != nil {
 		return TodoBody(plan.Plan)
+	}
+	switch tool.Category() {
+	case contracts.ToolMemory, contracts.ToolBrowser:
+		return activityStatus(language, tool)
+	case contracts.ToolTaskStatus:
+		if tool.TaskActivity != nil && !tool.IsError {
+			return taskActivityBody(language, *tool.TaskActivity)
+		}
+		return strings.TrimSpace(tool.Output)
+	case contracts.ToolSendMessage, contracts.ToolRespondToCoordinator:
+		return strings.TrimSpace(tool.Command + "\n" + tool.Output)
 	}
 	parts := make([]string, 0, 2)
 	if tool.Command != "" {

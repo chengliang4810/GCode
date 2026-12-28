@@ -3,6 +3,8 @@ package desktop
 import (
 	"math"
 	"time"
+
+	"gcode/internal/design"
 )
 
 // The blank-canvas handoff, ported from composer_dock.rs: the composer keeps
@@ -220,12 +222,6 @@ type composerMorphGeometry struct {
 func composerMorphGeometryOf(committed, previous composerRouteStyle, amount, natural, compactPaddingY, controls float32) composerMorphGeometry {
 	amount = max(0, min(amount, 1))
 	lerp := func(a, b float32) float32 { return a + (b-a)*amount }
-	radius := func(hero bool) float32 {
-		if hero {
-			return 26
-		}
-		return 22
-	}
 	inset := func(expanded bool) float32 {
 		if expanded {
 			return 12
@@ -260,7 +256,7 @@ func composerMorphGeometryOf(committed, previous composerRouteStyle, amount, nat
 		content[i] = pad[i]
 	}
 	return composerMorphGeometry{
-		radius:       lerp(radius(committed.hero), radius(previous.hero)),
+		radius:       lerp(design.ComposerRadius(committed.hero), design.ComposerRadius(previous.hero)),
 		inset:        lerp(inset(committed.expanded), inset(previous.expanded)),
 		actionBottom: lerp(actionBottom(committed.expanded), actionBottom(previous.expanded)),
 		height:       height,

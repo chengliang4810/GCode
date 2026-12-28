@@ -153,8 +153,8 @@ func TestAttachmentImportUsesItsComposerSession(t *testing.T) {
 	first, second := a.state.Sessions[0], a.state.Sessions[1]
 	a.selectSession(first.ID)
 	side := a.sideComposer(second.ID)
-	a.importAttachments(contracts.AttachmentImportRequest{Clipboard: &contracts.ClipboardAttachment{Name: "main.txt", Data: []byte("main")}})
-	a.sideAttachmentWork(second.ID, side, contracts.AttachmentImportRequest{Clipboard: &contracts.ClipboardAttachment{Name: "side.txt", Data: []byte("side")}}, false)
+	a.centralControls().attachmentWork(contracts.AttachmentImportRequest{Clipboard: &contracts.ClipboardAttachment{Name: "main.txt", Data: []byte("main")}}, false)
+	a.sideControls(second.ID, side).attachmentWork(contracts.AttachmentImportRequest{Clipboard: &contracts.ClipboardAttachment{Name: "side.txt", Data: []byte("side")}}, false)
 	if len(a.attachments) != 1 || len(side.Attachments) != 1 || a.attachments[0].Name != "main.txt" || side.Attachments[0].Name != "side.txt" || a.attachments[0].StorageRootID != first.StorageRootID || side.Attachments[0].StorageRootID != second.StorageRootID {
 		t.Fatalf("attachments lost their owners: main=%+v side=%+v", a.attachments, side.Attachments)
 	}
@@ -178,7 +178,7 @@ func TestAttachmentCompletionCannotRecreateDeletedSession(t *testing.T) {
 		a.dispatch(contracts.DeleteSession{ID: firstID})
 		return []string{path}, nil
 	}
-	a.attachmentWork(contracts.AttachmentImportRequest{}, true)
+	a.centralControls().chooseAttachments()
 	if a.sessionID != "" || len(a.attachments) != 0 || len(a.attachmentImports) != 0 {
 		t.Fatal("late attachment changed the restored canvas or retained busy state")
 	}

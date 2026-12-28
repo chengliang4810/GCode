@@ -9,6 +9,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/i18n"
 
 	"github.com/egoist/mygo/style"
@@ -206,6 +207,7 @@ func (a *App) footerPopover(anchor ui.Element, open *ui.Signal[bool], label stri
 	viewport := ui.Current().Size()
 	decorate := bindHoverPanel(anchor, open)
 	ui.PopoverBase(anchor, open, func(panel ui.Element) {
+		designsystem.PopupMotion(panel, anchor)
 		panel.Label(tr(label)).Style(style.Padding(4), style.Gap(2), style.Radius(12), style.Overflow(style.Scroll),
 			style.Width(func() float32 { return max(1, min(width, viewport.Get().Width-16)) }))
 		design.OverlayShadow(panel).Style(style.Background(a.palette.Overlay), style.BorderWidth(1), style.BorderColor(a.palette.Border))

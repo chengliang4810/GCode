@@ -83,9 +83,7 @@ func TestTranscriptListBuildsOnlyTheRowsInView(t *testing.T) {
 	}
 }
 
-// A selection made across block rows still copies every paragraph after the
-// list scrolls those rows out of its build: the selection holds the text it
-// resolved, so a virtualized transcript cannot lose what the user selected.
+// MyGo can keep selected rows mounted after they scroll out of view.
 func TestTranscriptSelectionCopiesAfterItsRowsScrollOut(t *testing.T) {
 	a := testApp(t)
 	firstID := a.state.Sessions[0].ID
@@ -123,8 +121,14 @@ func TestTranscriptSelectionCopiesAfterItsRowsScrollOut(t *testing.T) {
 	tt.SetClipboard("")
 	a.activePaneScroll().jump(0, 0, true)
 	tt.Frame()
-	if tt.HasText("Paragraph 01 of the reply") {
-		t.Fatal("the selected rows are still built, so nothing was tested")
+	if tail, found := tt.Find("Paragraph 59 of the reply"); !found || tail.Y < 0 || tail.Y+tail.H > 600 {
+		t.Fatalf("last paragraph not in view: %+v", tail)
+	}
+	if selected, found := tt.Find("Paragraph 02 of the reply"); found && selected.Y+selected.H > 0 {
+		t.Fatalf("selection did not scroll above the viewport: %+v", selected)
+	}
+	if tt.HasText("Paragraph 20 of the reply") {
+		t.Fatal("the list retained unrelated rows outside the viewport")
 	}
 	tt.Key(ui.Cmd, ui.KeyC)
 	if got := tt.Clipboard(); got != want {

@@ -2,13 +2,94 @@ package desktop
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"gcode/internal/contracts"
+	"github.com/egoist/mygo/ui"
 )
+
+func TestTranscriptActivityBadgeOpensExactFile(t *testing.T) {
+	for _, names := range [][2]string{{"K.txt", "K.txt"}, {"A.txt", "a.txt"}} {
+		t.Run(names[0], func(t *testing.T) {
+			probe := t.TempDir()
+			if err := os.WriteFile(filepath.Join(probe, names[0]), nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(filepath.Join(probe, names[1])); err == nil {
+				t.Skipf("volume does not allow both names %q", names)
+			} else if !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			a := openProjectFiles(t, map[string]string{names[0]: "body of " + names[0], names[1]: "body of " + names[1]})
+			dir := a.state.Projects[0].Path
+			a.selectSession(a.state.Sessions[0].ID)
+			for order := range 2 {
+				next := a.state
+				next.Revision++
+				next.Files = slices.Clone(next.Files)
+				slices.Reverse(next.Files)
+				a.apply(next)
+				for _, name := range names {
+					for _, path := range []string{name, filepath.Join(dir, name)} {
+						m := contracts.Message{ID: "read-file", SessionID: a.sessionID, Role: "assistant", Blocks: []contracts.Block{
+							{ID: "read", Kind: "tool", Tool: &contracts.ToolCall{Kind: contracts.ToolReadFile, Path: path, Status: "completed"}},
+						}}
+						a.rememberActivityFold(m.ID+":activity:read", true)
+						tt := transcriptTester(t, a, &m, 540, 300, order == 1)
+						if err := tt.Click("Open file: " + path); err != nil {
+							t.Fatal(err)
+						}
+						tabs, selected := a.workspace.Tabs()
+						if len(tabs) != 1 || selected != 0 || tabs[0].ID != a.projectID+":"+name {
+							t.Fatalf("order %d, %q opened %+v", order, path, tabs)
+						}
+						view := ui.NewTester(a.workspace.View, 640, 400)
+						view.Frame()
+						field, ok := view.AccessByRole(ui.RoleTextField, name)
+						if !ok {
+							t.Fatalf("missing editor for %q", name)
+						}
+						view.ClickAt(field.Bounds.Center())
+						view.Key(ui.Cmd, ui.KeyA)
+						view.Key(ui.Cmd, ui.KeyC)
+						if got := view.Clipboard(); got != "body of "+name {
+							t.Fatalf("order %d, %q opened body %q", order, path, got)
+						}
+						view.Close()
+						tt.Close()
+						a.workspace.CloseActive()
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestTranscriptActivityFileIndexKeepsDistinctHostPaths(t *testing.T) {
+	for _, root := range []string{"/project", "D:/project"} {
+		a := &App{projectID: "project"}
+		a.state.Projects = []contracts.Project{{ID: a.projectID, Path: root}}
+		names := []string{"A", "a", "K", "K", "S", "ſ", "µ", "μ"}
+		for _, name := range names {
+			a.state.Files = append(a.state.Files, contracts.File{
+				ID: name, ProjectID: a.projectID, Path: "src/" + name + ".txt", Kind: "file",
+			})
+		}
+		for _, name := range names {
+			for _, prefix := range []string{"./src/", root + "/src/", "src\\"} {
+				path := prefix + name + ".txt"
+				file, ok := a.indexedActivityFile("", path)
+				if !ok || file.ID != name {
+					t.Errorf("under %q, %q resolved to %q", root, path, file.ID)
+				}
+			}
+		}
+	}
+}
 
 func TestTranscriptFileLinksDoNotRescanFilesOnScroll(t *testing.T) {
 	a := linkTestApp(t)

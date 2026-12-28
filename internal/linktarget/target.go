@@ -45,6 +45,13 @@ var (
 	schemePrefix  = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
 )
 
+// HasURLScheme distinguishes an explicit scheme:// prefix from host:port
+// and from URLs embedded in a path, query or fragment.
+func HasURLScheme(raw string) bool {
+	scheme := schemePrefix.FindString(raw)
+	return scheme != "" && strings.HasPrefix(raw[len(scheme):], "//")
+}
+
 // Parse accepts explicit HTTP(S) links, file links and local document anchors.
 // Chat file paths cannot contain dot segments, queries, UNC shares or ambiguous
 // drive-relative paths. Invalid destinations must not be sent to a system opener.

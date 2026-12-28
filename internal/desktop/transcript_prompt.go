@@ -6,6 +6,7 @@ import (
 
 	"gcode/internal/assets"
 	"gcode/internal/contracts"
+	"gcode/internal/designsystem"
 	"gcode/internal/linkui"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -30,12 +31,7 @@ func (a *App) userMarkdownBlock(document *parser.Document, index int) bool {
 	if a.promptMarkdownBlock(document, index) {
 		return true
 	}
-	if a.state.Settings.Appearance.RenderMath {
-		if a.mathMarkdownBlock(document, index) {
-			return true
-		}
-	}
-	return a.linkMarkdownBlock(document, index, a.userMD.Theme)
+	return a.linkMarkdownBlock(document, index, a.userMD.Theme, a.linkConfig(a.linkSource, "", ui.Current().OpenURL))
 }
 
 // Only paragraphs with actual reference links use this renderer. Code blocks
@@ -128,6 +124,7 @@ func (a *App) promptMarkdownBlock(document *parser.Document, index int) bool {
 	source, services := document.Lines(index), c
 	a.linkSelection.RegisterObjects(element.ID(), display.String(), source, copyObjects)
 	element.ContextMenu(func(menu *ui.Menu) {
+		designsystem.Menu(menu)
 		menu.Item(tr("Copy")).OnClick(func() {
 			services.WriteClipboard(source)
 		})

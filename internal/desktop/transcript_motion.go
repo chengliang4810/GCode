@@ -13,11 +13,11 @@ const activityFoldDuration = 140 * time.Millisecond
 // summary legible, while each newly appended row reveals quickly enough to
 // read as a continuous log rather than a stack of discrete pop-ins.
 const (
-	activityRowRevealDuration  = 360 * time.Millisecond
-	activityConnectorDuration  = 480 * time.Millisecond
+	activityRowRevealDuration  = 210 * time.Millisecond
+	activityConnectorDuration  = 270 * time.Millisecond
 	activityStaggerSteps       = 3
-	activityRowStagger         = 65 * time.Millisecond
-	activityRevealLift         = float32(4)
+	activityRowStagger         = 30 * time.Millisecond
+	activityRevealLift         = float32(3)
 	activityMotionFrame        = 16 * time.Millisecond
 	activityRevealSettleBuffer = 2 * time.Second
 )

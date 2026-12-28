@@ -1,6 +1,8 @@
 package desktop
 
 import (
+	"time"
+
 	"gcode/internal/design"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui/markdown"
@@ -9,6 +11,10 @@ import (
 
 func (a *App) prepareTranscriptMarkdown() {
 	a.md.ShareSelection = true
+	a.md.Reveal = &markdown.Reveal{Unit: markdown.ByWord, CatchUp: 120 * time.Millisecond, Fade: 160 * time.Millisecond}
+	if a.reduceMotion() {
+		a.md.Reveal = &markdown.Reveal{Unit: markdown.AtOnce, Fade: -1}
+	}
 	a.userMD.ShareSelection = true
 	fontSize := design.TextSize(design.TextBase)
 	codeFont := design.MonoFont(a.state.Settings.Appearance.CodeFont)
@@ -16,7 +22,7 @@ func (a *App) prepareTranscriptMarkdown() {
 		FontSize: fontSize, Font: design.Font(a.state.Settings.Appearance.Font),
 		CodeFont: codeFont, CodeSize: float32(a.state.Settings.Appearance.CodeFontSize) / fontSize,
 		InlineCodeSize: 1,
-		Link:           a.palette.Accent, LinkWeight: 500, BlockSpacing: 12 / fontSize, CodeBlockRadius: 10,
+		Link:           a.palette.Accent, LinkWeight: 500, BlockSpacing: 12 / fontSize, CodeBlockRadius: design.PanelRadius,
 		LineHeight: 1.75, CodeLineHeight: 1.5,
 	}
 	for i, size := range []float32{design.TextXL, design.TextLarge, design.TextBase, design.TextBase, design.TextBase, design.TextBase} {

@@ -80,6 +80,41 @@ func TestTaskOutputDetailShowsTaskAndOutputInsteadOfJSON(t *testing.T) {
 	}
 }
 
+func TestMemoryActivityDetailHidesArgumentsAndResults(t *testing.T) {
+	for _, tc := range []struct {
+		locale, label, status string
+		dark                  bool
+		width                 float32
+	}{
+		{"en", "Search memories", "Completed", false, 900},
+		{"zh-CN", "搜索记忆", "已完成", true, 360},
+	} {
+		t.Run(tc.locale, func(t *testing.T) {
+			a := testApp(t)
+			a.palette = design.Palette("gcode", tc.dark)
+			block := contracts.Block{ID: "lookup", Kind: "tool", Tool: &contracts.ToolCall{
+				Kind: contracts.ToolMemory, Name: "memory", Status: "completed", Summary: "search",
+				Args: `{"query":"private-query"}`, Output: `[{"id":"private-id","content":"private-content"}]`,
+			}}
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				c.SetTheme(a.palette.UI())
+				c.DisableAnimations()
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+					a.activityItem(block.ID, block, false, false, func() activityRowMotion { return activityRowMotion{settled: true} })
+				})
+			}, tc.width, 190)
+			tt.SetLocale(tc.locale)
+			if err := tt.Click(tc.label); err != nil {
+				t.Fatal(err)
+			}
+			if !tt.HasText(tc.status) || strings.Contains(strings.Join(tt.Texts(), " "), "private-") {
+				t.Fatalf("memory detail must show only status: %v", tt.Texts())
+			}
+		})
+	}
+}
+
 func TestTranscriptErrorPreservesOriginalProviderText(t *testing.T) {
 	body := "Run failed: model request failed (HTTP 503)\n" +
 		`{"message":"**upstream_error** <not markup> [request](req-42)","code":50301}` +
@@ -465,6 +500,31 @@ func TestActivityDiffFillsViewportWidth(t *testing.T) {
 				}
 
 			})
+		}
+	}
+}
+
+func TestActivityDiffCollapsesDistantContext(t *testing.T) {
+	a := testApp(t)
+	var short float32
+	for _, n := range []int{3, 100} {
+		prefix := strings.Repeat("same before\n", n)
+		suffix := strings.Repeat("same after\n", n)
+		tt := ui.NewTester(func() {
+			a.activityDiff(contracts.ToolCall{ID: "edit", Diff: &contracts.Change{
+				OldContent: prefix + "old\n" + suffix,
+				NewContent: prefix + "new\n" + suffix,
+			}})
+		}, 600, 500)
+		tt.Frame()
+		view, ok := tt.Find("Change details")
+		if !ok || view.H <= 0 {
+			t.Fatal("missing activity diff")
+		}
+		if n == 3 {
+			short = view.H
+		} else if view.H != short {
+			t.Fatalf("distant unchanged lines or separators took space: %v vs %v", view.H, short)
 		}
 	}
 }

@@ -134,6 +134,7 @@ type transcriptCache struct {
 	tail          transcriptProjection
 	flat          []conversationRow
 	rail          []messageRailTick
+	railBounds    map[string]ui.Rect
 }
 
 // transcriptProjection is an entry's block rows and the fingerprint of the
@@ -247,11 +248,12 @@ func (cache *transcriptCache) entriesFor(revision uint64, session string, messag
 		return cache.entries
 	}
 	if cache.session != session {
+		cache.rail, cache.railBounds = nil, nil
 		cache.rows = nil
 		cache.rowKeys, cache.rowVictim = nil, 0
 	}
 	cache.revision, cache.session, cache.source, cache.compact = revision, session, messages, compact
-	cache.entries, cache.flat, cache.rail = hideEarlierRunErrors(transcriptEntries(messages)), nil, nil
+	cache.entries, cache.flat = hideEarlierRunErrors(transcriptEntries(messages)), nil
 	if cache.prefix != "" {
 		for i := range cache.entries {
 			cache.entries[i].ID = cache.prefix + cache.entries[i].ID
@@ -400,7 +402,9 @@ func (cache *transcriptCache) conversationFor(entries []contracts.Message, compa
 	cache.flat = conversationRows(entries, compact, func(entry contracts.Message) []transcriptRow {
 		return cache.rowsFor(entry, compact)
 	})
-	cache.rail = messageRailTicks(entries, cache.flat)
+	if ticks := messageRailTicks(entries, cache.flat); !slices.Equal(cache.rail, ticks) {
+		cache.rail = ticks
+	}
 	return cache.flat
 }
 
