@@ -37,12 +37,12 @@ type turn struct {
 	browser       browserRoute
 }
 
-func (t *turn) tools(ctx context.Context, loaded resources.Runtime) (sessions.Prompt, []agent.Tool, error) {
+func (t *turn) tools(ctx context.Context, loaded resources.Runtime, skills *turnSkills) (sessions.Prompt, []agent.Tool, error) {
 	e, run, session := t.live.core, t.live.run, t.session
 	child := run.Subagent
 	root := e.storage.ConfigDirectory()
 	target := t.live.target
-	prompt := sessions.Prompt{Shell: e.shellRuntime().Name, Directory: session.CWD, ModelID: target.model.ID, ProviderID: target.provider.ID, SideChat: session.SideChat, Skills: loaded.Instructions()}
+	prompt := sessions.Prompt{Shell: e.shellRuntime().Name, Directory: session.CWD, ModelID: target.model.ID, ProviderID: target.provider.ID, SideChat: session.SideChat}
 	if child != nil {
 		prompt.Child = &child.Profile
 	} else if t.assignedAgent != "" {
@@ -93,6 +93,8 @@ func (t *turn) tools(ctx context.Context, loaded resources.Runtime) (sessions.Pr
 	if prompt.Child == nil {
 		tools = append(tools, sessions.LinkedReader{SourceID: session.ID, Read: e.readLinkedSession})
 	}
+	skills.fork = len(prompt.Delegates) > 0
+	tools = append(tools, t.skillTool(skills, prompt.Delegates))
 	return prompt, prompt.SelectTools(tools), toolErr
 }
 
@@ -108,7 +110,8 @@ func (t *turn) execute(ctx context.Context, history []model.Message) error {
 	if resourcesErr != nil {
 		return resourcesErr
 	}
-	prompt, tools, toolErr := t.tools(ctx, loaded)
+	skills := newTurnSkills(&loaded.Catalog, session.CWD, t.live.target.model.ContextWindow)
+	prompt, tools, toolErr := t.tools(ctx, loaded, skills)
 	if toolErr != nil {
 		return toolErr
 	}
@@ -175,8 +178,17 @@ func (t *turn) execute(ctx context.Context, history []model.Message) error {
 			if remember != nil {
 				prompt.Memory = e.memories.Prompt(session, remember.input)
 			}
+			hasSkill := slices.ContainsFunc(req.Tools, func(d model.Tool) bool { return d.Name == "skill" })
+			if hasSkill {
+				prompt.Skills = skills.attach(t, &req)
+			}
 			prompt.Apply(&req, goal)
-			return t.live.prepareRequest(ctx, req, overflow)
+			prepared, err := t.live.prepareRequest(ctx, req, overflow)
+			if err == nil && hasSkill && prepared.ContextChange == "compacted" {
+				prompt.Skills = skills.attach(t, &prepared)
+				prompt.Apply(&prepared, goal)
+			}
+			return prepared, err
 		},
 	})
 }

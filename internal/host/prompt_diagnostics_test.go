@@ -2,6 +2,7 @@ package host
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -40,8 +41,10 @@ func TestRequestPrefixAndDiagnosticsAcrossProtocols(t *testing.T) {
 			if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &state.Settings}); err != nil {
 				t.Fatal(err)
 			}
+			writeResourceFile(t, dir, ".gcode/skills/pin/SKILL.md", "---\nname: pin\ndescription: Always there\nalways-inject: true\n---\nHIDDEN_BODY")
 			sendGoal(t, core, "First request")
 			state = waitSubagentState(t, core, runsFinished)
+			writeResourceFile(t, dir, ".gcode/skills/new/SKILL.md", "---\nname: fresh\ndescription: New skill\n---\nHIDDEN_BODY")
 			if err := core.SendMessage(t.Context(), contracts.SendMessage{SessionID: state.Sessions[0].ID, ModelID: "goal/model", Text: "Follow up token=private-example"}); err != nil {
 				t.Fatal(err)
 			}
@@ -52,6 +55,15 @@ func TestRequestPrefixAndDiagnosticsAcrossProtocols(t *testing.T) {
 			var prefix, definitions string
 			for i := range 2 {
 				call := <-sent
+				payload := fmt.Sprint(call)
+				if strings.Count(payload, "<name>fresh</name>") != i || strings.Contains(payload, "HIDDEN_BODY") {
+					t.Fatalf("incorrect skill delta on turn %d", i)
+				}
+				for _, name := range []string{"alpha", "zeta"} {
+					if strings.Count(payload, "<name>"+name+"</name>") != 1 {
+						t.Fatalf("expected one listing for %s on turn %d", name, i)
+					}
+				}
 				tools := call["tools"].([]any)
 				names := make([]string, 0, len(tools))
 				for _, raw := range tools {
@@ -61,7 +73,7 @@ func TestRequestPrefixAndDiagnosticsAcrossProtocols(t *testing.T) {
 					}
 					names = append(names, item["name"].(string))
 				}
-				if !slices.IsSorted(names) || !slices.Contains(names, "shell") {
+				if !slices.IsSorted(names) || !slices.Contains(names, "shell") || !slices.Contains(names, "skill") {
 					t.Fatal(names)
 				}
 				toolsJSON, _ := json.Marshal(tools)
@@ -90,15 +102,23 @@ func TestRequestPrefixAndDiagnosticsAcrossProtocols(t *testing.T) {
 					t.Fatal("changed system prefix or tools between turns")
 				}
 				prefix, definitions = system, string(toolsJSON)
-				for _, name := range []string{"<tools>", "<rules>", "<project_context>", "GLOBAL_DIAGNOSTIC", "OVERRIDE_DIAGNOSTIC SYSTEM_PROMPT_DYNAMIC_BOUNDARY", "<skills>", "<name>alpha</name>", "<name>zeta</name>", "<model>", "<cwd>"} {
+				for _, name := range []string{"<tools>", "<rules>", "<project_context>", "GLOBAL_DIAGNOSTIC", "OVERRIDE_DIAGNOSTIC SYSTEM_PROMPT_DYNAMIC_BOUNDARY", "<skills>", "<name>pin</name>", "<model>", "<cwd>"} {
 					if strings.Count(system, name) != 1 {
 						t.Fatalf("missing or repeated %s", name)
 					}
 					system = strings.SplitN(system, name, 2)[1]
 				}
-				if strings.Contains(prefix, "SHADOWED_DIAGNOSTIC") || strings.Contains(prefix, "HIDDEN_BODY") {
+				if strings.Contains(prefix, "<name>alpha</name>") || strings.Contains(prefix, "SHADOWED_DIAGNOSTIC") || strings.Contains(prefix, "HIDDEN_BODY") {
 					t.Fatal("extra context")
 				}
+			}
+			session := state.Sessions[0]
+			core.mu.Lock()
+			record := core.journal.Records[session.ID]
+			core.mu.Unlock()
+			disk, readErr := core.journal.Read(session, record)
+			if readErr != nil || len(disk.History) != 4 || !strings.Contains(disk.History[0].SkillListing, "alpha") || !strings.Contains(disk.History[2].SkillListing, "fresh") || strings.Contains(disk.History[2].SkillListing, "alpha") {
+				t.Fatalf("skill listings changed history or failed to persist: %d %v", len(disk.History), readErr)
 			}
 			list, err := core.ListModelRequests(t.Context(), diagnostics.RequestQuery{})
 			records := list.Records

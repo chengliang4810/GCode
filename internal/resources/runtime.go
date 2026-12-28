@@ -20,8 +20,6 @@ type Runtime struct {
 	Catalog     Catalog
 }
 
-func (r Runtime) Instructions() string { return r.Catalog.Instructions() }
-
 func Prepare(configRoot, runtimeRoot, cwd, sessionID string, profiles []contracts.SubagentProfile) (Runtime, error) {
 	var r Runtime
 	settings, err := ReadSettings(configRoot)

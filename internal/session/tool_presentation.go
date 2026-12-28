@@ -44,6 +44,7 @@ func NewToolCall(call model.Call, started time.Time) *contracts.ToolCall {
 	}
 	tool.Args = call.Arguments
 	var args struct {
+		Skill       string                  `json:"skill"`
 		Command     string                  `json:"command"`
 		TaskID      string                  `json:"task_id"`
 		To          string                  `json:"to"`
@@ -109,6 +110,8 @@ func NewToolCall(call model.Call, started time.Time) *contracts.ToolCall {
 		tool.Summary = args.Query
 	default:
 		switch call.Name {
+		case "skill":
+			tool.Summary = strings.TrimSpace(args.Skill + " " + args.Query)
 		case "read_session":
 			tool.SessionReadPage, _ = sessionReadCursor(args.Cursor)
 		default:

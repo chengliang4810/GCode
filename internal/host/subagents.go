@@ -130,7 +130,7 @@ func (e *Host) spawnSubagentLocked(
 			continue
 		}
 		for j, b := range msg.Blocks {
-			if b.Tool != nil && b.Tool.Name == "subagent" && b.Tool.Status == "running" {
+			if b.Tool != nil && (b.Tool.Name == "subagent" || b.Tool.Name == "skill") && b.Tool.Status == "running" {
 				parentMessage, at = msg, j
 			}
 		}

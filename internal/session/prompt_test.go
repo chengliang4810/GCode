@@ -18,15 +18,15 @@ func TestPromptUsesAvailableToolsOnly(t *testing.T) {
 	req := model.Request{Tools: read}
 	p.Apply(&req, "")
 	text := req.System
-	if strings.Contains(text, "shell") || strings.Contains(text, "rg --files") || strings.Contains(text, "discovery list") || !strings.Contains(text, "SKILL.md") || !strings.Contains(text, "Project instructions") {
+	if strings.Contains(text, "- shell:") || strings.Contains(text, "Shell:") || strings.Contains(text, "rg --files") || strings.Contains(text, "discovery list") || strings.Contains(text, "SKILL.md") || !strings.Contains(text, "Project instructions") {
 		t.Fatal(text)
 	}
 	p.Child = &contracts.SubagentProfile{ID: "Explore", Prompt: "Review the checkout"}
-	tools := []model.Tool{{Name: "shell"}, {Name: "tool_search"}}
+	tools := []model.Tool{{Name: "shell"}, {Name: "skill"}, {Name: "tool_search"}}
 	req.Tools = tools
 	p.Apply(&req, "")
 	text = req.System
-	if !strings.Contains(text, "Shell: "+p.Shell) || !strings.Contains(text, "Read only.") || !strings.Contains(text, "rg --files") || !strings.Contains(text, "Use shell to load") || !strings.Contains(text, "discovery list") || strings.Contains(text, "Implement requested changes") {
+	if !strings.Contains(text, "Shell: "+p.Shell) || !strings.Contains(text, "Read only.") || !strings.Contains(text, "rg --files") || !strings.Contains(text, "Use skill with") || !strings.Contains(text, "discovery list") || strings.Contains(text, "Implement requested changes") {
 		t.Fatal(text)
 	}
 }

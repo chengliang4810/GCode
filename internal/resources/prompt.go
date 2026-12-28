@@ -40,7 +40,15 @@ func ResolvePrompt(root, cwd, text string) (string, string, error) {
 				return "", "", errors.New("referenced skill not found: " + ref.ID)
 			}
 			if strings.TrimSpace(text[:part.Start]) != "" {
-				additions = append(additions, "Use read to load the selected skill: "+skill.Path)
+				if skill.Manual && !skill.Fork {
+					body, err := skill.Load("", true)
+					if err != nil {
+						return "", "", err
+					}
+					additions = append(additions, body)
+				} else {
+					additions = append(additions, "Use the skill tool to load the selected skill: "+skill.Name)
+				}
 			}
 		case "mcp":
 			settings, err := mcp.ReadSettings(root, cwd)

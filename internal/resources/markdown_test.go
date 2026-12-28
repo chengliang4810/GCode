@@ -80,7 +80,8 @@ func TestSkillIgnoreDoubleStarDiscoveryAndInstructions(t *testing.T) {
 	if len(catalog.Warnings) != 0 {
 		t.Fatal(catalog.Warnings)
 	}
-	summary := catalog.Instructions()
+	_, regular := catalog.SkillLines("", true, 16000)
+	summary := strings.Join(regular, "\n")
 	for _, test := range cases {
 		t.Run(test.path, func(t *testing.T) {
 			name := strings.ReplaceAll(test.path, "/", "-")

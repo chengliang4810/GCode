@@ -156,12 +156,8 @@ func (p Prompt) Apply(req *model.Request, goal string) {
 	b.markdown("base")
 	b.tools(active, p.Browser, p.Shell)
 	b.project(p.Instructions)
-	if p.Skills != "" && (active["read"] || active["shell"]) {
-		reader := "the read tool"
-		if !active["read"] {
-			reader = "shell"
-		}
-		b.markdown("skills", reader, p.Skills)
+	if active["skill"] {
+		b.markdown("skills", p.Skills)
 	}
 	if p.ModelID != "" {
 		b.markdown("model", p.ModelID, p.ProviderID)

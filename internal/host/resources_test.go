@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"gcode/internal/resources"
 	"net/http"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -28,7 +27,7 @@ func TestPromptReferencesResolveHostResources(t *testing.T) {
 		t.Fatalf("leading skill command expansion: %q %v", leading, err)
 	}
 	prompt, err := resources.ExpandPrompt(root, "", "/review task "+ref.Markdown()+" "+ref.Markdown()+" "+mcp.Markdown())
-	if err != nil || !strings.HasPrefix(prompt, "Review task ") || strings.Contains(prompt, "PRIVATE SKILL INSTRUCTIONS") || strings.Count(prompt, filepath.Join(root, "skills", "docs", "SKILL.md")) != 1 || !strings.Contains(prompt, "MCP server when relevant: tools") || strings.Contains(prompt, "gcode://") {
+	if err != nil || !strings.HasPrefix(prompt, "Review task ") || strings.Contains(prompt, "PRIVATE SKILL INSTRUCTIONS") || strings.Count(prompt, "selected skill: docs") != 1 || !strings.Contains(prompt, "MCP server when relevant: tools") || strings.Contains(prompt, "gcode://") {
 		t.Fatalf("resource expansion: %q %v", prompt, err)
 	}
 	ref.ID = "missing"
@@ -172,8 +171,8 @@ func TestGoalPreservesInlineReferencesAndExecutionInstructions(t *testing.T) {
 	core, workspace := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body := subagentRequest(t, r)
 		payload, _ := json.Marshal(body)
-		if !strings.Contains(string(payload), "比较A和B的结果") || !strings.Contains(string(payload), "SKILL.md") || strings.Contains(string(payload), "DOC_A") || strings.Contains(string(payload), "DOC_B") {
-			t.Error("goal executor must receive selected skill locations without their bodies")
+		if !strings.Contains(string(payload), "比较A和B的结果") || !strings.Contains(string(payload), "selected skill: A") || !strings.Contains(string(payload), "selected skill: B") || strings.Contains(string(payload), "DOC_A") || strings.Contains(string(payload), "DOC_B") {
+			t.Error("goal executor must receive selected skill names without their bodies")
 		}
 		if calls.Add(1) == 1 {
 			goalResponse(w, model.Chat, "", &model.Call{ID: "finish", Name: "update_goal", Arguments: `{"status":"complete"}`}, true)

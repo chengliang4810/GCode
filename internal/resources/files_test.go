@@ -72,7 +72,8 @@ func TestProgressiveSkillsAndExplicitLoading(t *testing.T) {
 	write(project, "repo/sub/.gcode/skills/test/SKILL.md", "test", "LOCAL_BODY")
 	put(t, project, "repo/sub/.gcode/skills/manual/SKILL.md", "---\nname: private\ndescription: manual only\ndisable-model-invocation: true\n---\nMANUAL_BODY")
 	catalog := Load(Paths{Config: config, Home: home, CWD: filepath.Join(project, "repo", "sub")})
-	prompt := catalog.Instructions()
+	_, regular := catalog.SkillLines("", true, 16000)
+	prompt := strings.Join(regular, "\n")
 	if len(catalog.Skills) != 5 || len(catalog.Warnings) != 1 || strings.Contains(prompt, "_BODY") || strings.Contains(prompt, "manual only") || !strings.Contains(prompt, "&lt;sample &amp; data&gt;") {
 		t.Fatalf("%q %v %v", prompt, catalog.Skills, catalog.Warnings)
 	}

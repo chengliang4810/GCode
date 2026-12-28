@@ -16,6 +16,8 @@ type Markdown struct {
 	Path         string
 	ArgumentHint string
 	Manual       bool
+	Always, Fork bool
+	Agent        string
 	Body         string
 	Fields       map[string]any
 }

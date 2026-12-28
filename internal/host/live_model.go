@@ -6,6 +6,7 @@ import (
 	"errors"
 	registry "gcode/internal/providers"
 	sessions "gcode/internal/session"
+	"slices"
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
@@ -130,7 +131,11 @@ func (m sessionModel) Stream(ctx context.Context, request model.Request, emit fu
 			return model.Result{}, persistErr
 		}
 	}
-	result, err := m.streamAttempts(ctx, gateway, request, emit)
+	wire := request
+	if tracking && slices.ContainsFunc(request.Tools, func(d model.Tool) bool { return d.Name == "skill" }) {
+		wire.History = skillMessages(request.History)
+	}
+	result, err := m.streamAttempts(ctx, gateway, wire, emit)
 	if err == nil && tracking {
 		result.Message.ReplyID = replyID
 		compaction.RecordUsage(request, &result, model.ContextKey(provider, selected, effort))

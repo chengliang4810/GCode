@@ -1,7 +1,4 @@
 <skills>
-The following skills provide specialized instructions for specific tasks.
-Use %s to load a skill's file when the task matches its description.
-Resolve relative paths against the skill's directory (parent of SKILL.md). Use absolute paths in tool calls.
-
+Use skill with a skill name and optional args to load matching SKILL.md instructions. Use query instead to find additional skills by keyword. Resolve relative references from the returned skill directory. Forked skills run in a separate subagent and return its result.
 %s
 </skills>

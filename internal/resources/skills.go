@@ -5,7 +5,6 @@ import (
 	"html"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"gcode/internal/storage"
@@ -21,6 +20,7 @@ type Paths struct {
 type Catalog struct {
 	Skills    []Markdown
 	Templates []Markdown
+	allow     map[string]bool
 	Warnings  []string
 }
 
@@ -30,6 +30,7 @@ func Load(paths Paths) Catalog {
 	projectDir := storage.ProjectConfigDirectory(paths.Config, paths.CWD)
 	if projectDir != "" {
 		catalog.Templates, catalog.Warnings = MarkdownDir(filepath.Join(projectDir, "prompts"), true)
+		catalog.allow = projectSkillAllowlist(projectDir, &catalog.Warnings)
 		for _, m := range catalog.Templates {
 			seen[m.Name] = true
 		}
@@ -144,6 +145,12 @@ func (s *scanner) skill(p string) {
 		warn(&s.out.Warnings, fmt.Errorf("%s: skill needs a valid name and description", p))
 		return
 	}
+	if s.out.allow != nil && !s.out.allow[m.Name] {
+		return
+	}
+	m.Always, _ = m.Fields["always-inject"].(bool)
+	m.Fork = field(m.Fields, "context") == "fork"
+	m.Agent = field(m.Fields, "agent")
 	file := key(p)
 	if s.visited[file] {
 		return
@@ -157,25 +164,6 @@ func (s *scanner) skill(p string) {
 	m.Body = ""
 	m.Fields = nil
 	s.out.Skills = append(s.out.Skills, m)
-}
-
-func (c Catalog) Instructions() string {
-	skills := slices.Clone(c.Skills)
-	slices.SortFunc(skills, func(a, b Markdown) int { return strings.Compare(a.Name, b.Name) })
-	var b strings.Builder
-	for _, m := range skills {
-		if m.Manual {
-			continue
-		}
-		if b.Len() == 0 {
-			b.WriteString("<available_skills>")
-		}
-		fmt.Fprintf(&b, "\n  <skill>\n    <name>%s</name>\n    <description>%s</description>\n    <location>%s</location>\n  </skill>", html.EscapeString(m.Name), html.EscapeString(m.Description), html.EscapeString(m.Path))
-	}
-	if b.Len() > 0 {
-		b.WriteString("\n</available_skills>")
-	}
-	return b.String()
 }
 
 func (c Catalog) Skill(name string) (Markdown, bool) {
@@ -201,17 +189,15 @@ func (c Catalog) Expand(text string) (string, error) {
 	if name, isSkill := strings.CutPrefix(token, "skill:"); isSkill {
 		skill, found := c.Skill(name)
 		if !found {
+			if c.allow != nil && !c.allow[name] {
+				return "", fmt.Errorf("skill %q is not allowed in this project", name)
+			}
 			return text, nil
 		}
-		md, err := markdown(skill.Path)
-		if err != nil {
-			return "", err
+		if skill.Fork {
+			return fmt.Sprintf("Run the selected skill %q using the skill tool in its own subagent. Arguments: %s", skill.Name, args), nil
 		}
-		block := fmt.Sprintf("<skill name=\"%s\" location=\"%s\">\nReferences are relative to %s.\n\n%s\n</skill>", html.EscapeString(skill.Name), html.EscapeString(skill.Path), filepath.Dir(skill.Path), strings.TrimSpace(md.Body))
-		if args != "" {
-			block += "\n\n" + args
-		}
-		return block, nil
+		return skill.Load(args, true)
 	}
 	for _, template := range c.Templates {
 		if token == template.Name {
@@ -219,4 +205,27 @@ func (c Catalog) Expand(text string) (string, error) {
 		}
 	}
 	return text, nil
+}
+
+func (skill Markdown) Load(args string, manual bool) (string, error) {
+	md, err := markdown(skill.Path)
+	if err != nil {
+		return "", err
+	}
+	if !manual && (skill.Manual || md.Manual) {
+		return "", fmt.Errorf("skill %q requires explicit user invocation", skill.Name)
+	}
+	if (md.Name != "" && md.Name != skill.Name) || (field(md.Fields, "context") == "fork") != skill.Fork || field(md.Fields, "agent") != skill.Agent {
+		return "", fmt.Errorf("skill %q changed; retry in a new turn", skill.Name)
+	}
+	md.Body = strings.ReplaceAll(md.Body, "${CLAUDE_SKILL_DIR}", filepath.ToSlash(filepath.Dir(skill.Path)))
+	if strings.Contains(md.Body, "$ARGUMENTS") {
+		md.Body = strings.ReplaceAll(md.Body, "$ARGUMENTS", args)
+		args = ""
+	}
+	block := fmt.Sprintf("<skill name=\"%s\" location=\"%s\">\nReferences are relative to %s.\n\n%s\n</skill>", html.EscapeString(skill.Name), html.EscapeString(skill.Path), filepath.Dir(skill.Path), strings.TrimSpace(md.Body))
+	if args != "" {
+		block += "\n\n" + args
+	}
+	return block, nil
 }

@@ -55,7 +55,8 @@ func TestResourceRefreshUsesFileMetadataAndRuntimeReadsSelectedSkill(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := runtime.Instructions()
+	_, regular := runtime.Catalog.SkillLines("", true, 16000)
+	text := strings.Join(regular, "\n")
 	if !strings.Contains(text, "Project review") || strings.Contains(text, "Global review") || strings.Contains(text, "Manual only") || strings.Contains(text, "_BODY") {
 		t.Fatalf("invalid skill metadata %s", text)
 	}

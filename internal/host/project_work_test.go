@@ -232,7 +232,7 @@ func TestLegionRunsRolesInStages(t *testing.T) {
 		var input string
 		for _, m := range body["messages"].([]any) {
 			item := m.(map[string]any)
-			if item["role"] == "user" {
+			if item["role"] == "user" && !strings.HasPrefix(fmt.Sprint(item["content"]), "<system-reminder>") {
 				input = fmt.Sprint(item["content"])
 				break
 			}
@@ -424,7 +424,7 @@ func TestLegionAssaultUsesIndependentWorktrees(t *testing.T) {
 		messages := req["messages"].([]any)
 		var input string
 		for _, raw := range messages {
-			if m := raw.(map[string]any); m["role"] == "user" {
+			if m := raw.(map[string]any); m["role"] == "user" && !strings.HasPrefix(fmt.Sprint(m["content"]), "<system-reminder>") {
 				input = fmt.Sprint(m["content"])
 				break
 			}
