@@ -134,7 +134,7 @@ func TestRelayRegistersMultipleIdentitiesAndIsolatesTheirGrants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	host, err := DialHost(ctx, first.baseURL, identity, devices.RelayGrants(), DialOptions{})
+	host, err := DialHost(ctx, first.baseURL, identity, devices.RelayGrants(identity.ID), DialOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +156,7 @@ func TestRelayRegistersMultipleIdentitiesAndIsolatesTheirGrants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := host.SyncGrants(devices.RelayGrants()); err != nil {
+	if err := host.SyncGrants(devices.RelayGrants(identity.ID)); err != nil {
 		t.Fatal(err)
 	}
 	stream, err := DialClient(ctx, first.baseURL, identity.ID, token, DialOptions{})
@@ -177,7 +177,7 @@ func TestRelayRegistersMultipleIdentitiesAndIsolatesTheirGrants(t *testing.T) {
 	if err != nil || reopened.ID != identity.ID {
 		t.Fatalf("restoring the identity: %s %v", reopened.ID, err)
 	}
-	replacement, err := DialHost(ctx, first.baseURL, reopened, devices.RelayGrants(), DialOptions{})
+	replacement, err := DialHost(ctx, first.baseURL, reopened, devices.RelayGrants(identity.ID), DialOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +190,7 @@ func TestRelayRegistersMultipleIdentitiesAndIsolatesTheirGrants(t *testing.T) {
 	if err := devices.Revoke(device.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := replacement.SyncGrants(devices.RelayGrants()); err != nil {
+	if err := replacement.SyncGrants(devices.RelayGrants(identity.ID)); err != nil {
 		t.Fatal(err)
 	}
 	_ = client.SetReadDeadline(time.Now().Add(time.Second))

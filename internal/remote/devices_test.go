@@ -166,7 +166,7 @@ func TestDeviceRevokeRetriesFailedPersistence(t *testing.T) {
 		if _, err := devices.Authorize(token); !errors.Is(err, ErrUnauthorized) {
 			t.Fatal("the in-memory revocation did not hold after a write failure")
 		}
-		if len(devices.RelayGrants()) != 0 {
+		if len(devices.RelayGrants("test")) != 0 {
 			t.Fatal("the relay grant remained after a failed revocation write")
 		}
 	}

@@ -43,7 +43,11 @@ func sharingDialog(t *testing.T, mode, relay string, width float32) (*ui.Tester,
 		t.Fatal(err)
 	}
 	t.Cleanup(sharing.Close)
-	if relay != "" {
+	if relay == "" {
+		if saved := sharing.Settings(); saved.Relay != "wss://relay.yixi.top" || saved.DirectAddress != "" || saved.Enabled {
+			t.Fatalf("defaults: %+v", saved)
+		}
+	} else {
 		err := sharing.Configure(contracts.LocalSharingInput{LocalSharing: contracts.LocalSharing{Relay: relay}})
 		if err != nil {
 			t.Fatal(err)
@@ -56,7 +60,7 @@ func sharingDialog(t *testing.T, mode, relay string, width float32) (*ui.Tester,
 	t.Cleanup(app.Close)
 	app.OpenRoute("settings/Devices")
 	tt := ui.NewTester(app.View, width, 600)
-	if err := tt.Click("Enable remote access"); err != nil {
+	if err := tt.Click("Advanced settings"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -87,51 +91,30 @@ func TestDesktopRemoteAccessSettingAppliesThroughLocalService(t *testing.T) {
 	for _, mode := range []string{"light", "dark"} {
 		t.Run(mode, func(t *testing.T) {
 			tt, store := sharingDialog(t, mode, relay, 900)
-			if !tt.HasText("Relay password (optional)") {
-				t.Fatal("the configured relay has no optional password field")
+			if _, ok := tt.Find("Relay password (optional)"); !ok {
+				t.Fatal("missing password field")
 			}
-			if err := tt.Click("Allow other devices to connect"); err != nil {
+			if err := tt.Click("Relay password (optional)"); err != nil {
 				t.Fatal(err)
 			}
+			tt.Type("test")
 			tt.Frame()
 			saved := saveSharingDialog(t, tt, store)
-			if !saved.Enabled || saved.Relay != relay || saved.DirectAddress != "" {
+			if saved.Enabled || saved.Relay != relay || saved.DirectAddress != "" {
 				t.Fatalf("saved relay configuration: %+v", saved)
 			}
 		})
 	}
 }
 
-func TestDesktopRemoteAccessUsesTheSelectedNetworkAddress(t *testing.T) {
-	tt, store := sharingDialog(t, "light", "", 680)
-	addresses := pairinvite.LANAddresses("27655")
-	selected := "https://192.0.2.10:27655"
-	if len(addresses) > 0 {
-		for _, address := range addresses {
-			if !tt.HasText(address) {
-				t.Fatalf("missing available network address %q", address)
-			}
+func TestDesktopRemoteAccessDefaultsToAutomaticAddress(t *testing.T) {
+	tt, _ := sharingDialog(t, "light", "", 680)
+	for _, address := range pairinvite.LANAddresses("27655") {
+		if tt.HasText(address) {
+			t.Fatalf("unexpected IP picker %q", address)
 		}
-		selected = addresses[len(addresses)-1]
-		dialog, _ := tt.AccessByRole(ui.RoleDialog, "Remote access on this device")
-		button, ok := tt.Find(selected)
-		if !ok {
-			t.Fatalf("missing address button %q", selected)
-		}
-		tt.Scroll(dialog.Bounds.Center(), 0, max(0, button.Center().Y-dialog.Bounds.Center().Y))
-		tt.Frame()
-		if err := tt.Click(selected); err != nil {
-			t.Fatal(err)
-		}
-	} else {
-		if err := tt.Click("Reachable HTTPS address"); err != nil {
-			t.Fatal(err)
-		}
-		tt.Type(selected)
 	}
-	tt.Frame()
-	saved := saveSharingDialog(t, tt, store)
-	if saved.Enabled || saved.DirectAddress != selected || saved.Relay != "" {
-		t.Fatalf("saved direct configuration: %+v", saved)
+	if _, ok := tt.Find("Relay password (optional)"); !ok {
+		t.Fatalf("default relay absent: %v", tt.Texts())
 	}
 }

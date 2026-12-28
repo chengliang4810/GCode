@@ -130,7 +130,7 @@ func NewBridge(server *http.Server, tlsConfig *tls.Config, pairHandler http.Hand
 		hostID:      identity.ID,
 		devices:     devices,
 		dial: func(ctx context.Context) (*relay.Conn, error) {
-			return relay.DialHost(ctx, relayURL, identity, devices.RelayGrants(), relay.DialOptions{Password: password})
+			return relay.DialHost(ctx, relayURL, identity, devices.RelayGrants(identity.ID), relay.DialOptions{Password: password})
 		},
 	}
 }
@@ -218,7 +218,7 @@ func (b *Bridge) syncDevicesLocked() {
 	if b.conn == nil {
 		return
 	}
-	if err := b.conn.SyncGrants(b.devices.RelayGrants()); err != nil {
+	if err := b.conn.SyncGrants(b.devices.RelayGrants(b.hostID)); err != nil {
 		b.logger.Printf("relay device synchronization failed: %v", err)
 		_ = b.conn.Close()
 	}

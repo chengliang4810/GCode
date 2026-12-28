@@ -247,12 +247,26 @@ func TestDesktopNativePairedDeviceSwitch(t *testing.T) {
 	_ = reserved.Close()
 	app.act("sidebar-devices", "press", "")
 	app.act("pairing-configure-sharing", "press", "")
+	app.act("local-sharing-relay", "setValue", "")
 	app.act("local-sharing-direct-address", "setValue", fmt.Sprintf("https://192.0.2.20:%d", port))
-	app.act("local-sharing-enabled", "press", "")
 	app.act("local-sharing-save", "press", "")
+	app.act("pairing-switch", "press", "")
 	app.waitKey("pairing-qr")
 	app.waitKey("copy-pairing-link")
-	app.capture("local-invitation-while-viewing-remote")
+	app.captureAfterIdle("local-invitation-while-viewing-remote")
+	app.act("pairing-switch", "press", "")
+	app.await("disabling sharing hides the invitation", func() error {
+		tree, err := app.client.tree()
+		if err != nil {
+			return err
+		}
+		for _, key := range []string{"pairing-qr", "refresh-pairing-invite", "copy-pairing-link"} {
+			if _, err := tree.findKey(key); err == nil {
+				return fmt.Errorf("%s still shown", key)
+			}
+		}
+		return nil
+	})
 	app.act("dialog-close", "press", "")
 	settings()
 	app.act("connection-select-local", "press", "")

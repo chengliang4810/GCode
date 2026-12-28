@@ -120,7 +120,7 @@ func startBridge(t *testing.T, h *relayHarness, server *http.Server, tlsConfig *
 		hostID:      h.hostID,
 		devices:     h.devices,
 		dial: func(ctx context.Context) (*relay.Conn, error) {
-			return relay.DialHost(ctx, h.baseURL, h.identity, h.devices.RelayGrants(), relay.DialOptions{Timeout: 5 * time.Second})
+			return relay.DialHost(ctx, h.baseURL, h.identity, h.devices.RelayGrants(h.identity.ID), relay.DialOptions{Timeout: 5 * time.Second})
 		},
 	}
 	ctx, cancel := context.WithCancel(context.Background())

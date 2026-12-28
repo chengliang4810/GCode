@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"gcode/internal/contracts"
@@ -20,11 +21,14 @@ import (
 	"gcode/internal/pairinvite"
 	"gcode/internal/relay"
 	"gcode/internal/remote"
+	"gcode/internal/rtc"
 )
 
 type desktopHostRelayOptions struct {
+	terminalDevices                                          string
 	url, certificate, privateKey, pairCodeFile, passwordFile string
-	selfSigned                                               bool
+	screenDevices                                            string
+	selfSigned, autoLAN                                      bool
 	directAddress, password                                  string
 }
 
@@ -71,7 +75,16 @@ func startDesktopSharing(ctx context.Context, directory string, core contracts.S
 	}
 	var listener net.Listener
 	var address net.Addr = &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)}
-	if options.directAddress != "" {
+	if options.autoLAN {
+		listener, err = net.Listen("tcp", ":27655")
+		if err != nil && options.url == "" {
+			return nil, nil, err
+		}
+		if listener != nil {
+			address = listener.Addr()
+			listener = privateListener{listener}
+		}
+	} else if options.directAddress != "" {
 		parsed, err := url.Parse(options.directAddress)
 		if err != nil {
 			return nil, nil, err
@@ -80,7 +93,11 @@ func startDesktopSharing(ctx context.Context, directory string, core contracts.S
 		if port == "" {
 			port = "443"
 		}
-		listener, err = net.Listen("tcp", net.JoinHostPort("", port))
+		bind := ""
+		if options.url != "" {
+			bind = parsed.Hostname()
+		}
+		listener, err = net.Listen("tcp", net.JoinHostPort(bind, port))
 		if err != nil {
 			return nil, nil, fmt.Errorf("listen for HTTPS direct connections: %w", err)
 		}
@@ -100,7 +117,7 @@ func startDesktopSharing(ctx context.Context, directory string, core contracts.S
 	now := time.Now()
 	var bridge *hostrelay.Bridge
 	host := remote.Server{
-		Core: core, Devices: devices,
+		Core: core, Devices: devices, TerminalDevices: deviceAllowlist(options.terminalDevices),
 		Meta:                 remote.HostMeta{ID: identity.ID, Name: identity.Name, Version: version, Commit: commit, StartedAt: now, TLS: true},
 		BootID:               fmt.Sprintf("%x", now.UnixNano()),
 		LoopbackPreviewPorts: os.Getenv("GCODE_LOOPBACK_PREVIEW_PORTS"),
@@ -109,6 +126,16 @@ func startDesktopSharing(ctx context.Context, directory string, core contracts.S
 				bridge.SyncDevices()
 			}
 		},
+	}
+	if options.screenDevices != "" {
+		allowed := deviceAllowlist(options.screenDevices)
+		host.Screen = newSharedScreen(allowed)
+		host.BrowserAllowed = func(id string) bool { return allowed[id] }
+	}
+	var peers *rtc.Listener
+	if strings.HasPrefix(options.url, "wss://") {
+		peers = rtc.NewListener(rtc.STUN)
+		host.Peers = peers
 	}
 	handler, err := host.Handler()
 	if err != nil {
@@ -123,9 +150,10 @@ func startDesktopSharing(ctx context.Context, directory string, core contracts.S
 			return nil, nil, err
 		}
 	}
-	if listener == nil {
+	if relayURL != "" {
 		bridge = hostrelay.NewBridge(server, tlsConfig, handler, relayURL, identity, devices, password)
-	} else {
+	}
+	if listener != nil {
 		server.TLSConfig = tlsConfig
 	}
 	if options.pairCodeFile != "" {
@@ -140,27 +168,33 @@ func startDesktopSharing(ctx context.Context, directory string, core contracts.S
 			return nil, nil, err
 		}
 	}
-	addressLabel := options.directAddress
-	if bridge != nil {
-		addressLabel = relayURL + "#" + identity.ID
-		if material != nil {
-			addressLabel += "@sha256=" + material.Fingerprint
-		}
-	} else if material != nil {
-		addressLabel += "#sha256=" + material.Fingerprint
-	}
-	applog.Printf(applog.Connection, "", "GCode desktop sharing address: %s", addressLabel)
 	ctx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		if bridge != nil {
-			_ = bridge.Run(ctx)
-		} else if err := server.ServeTLS(listener, "", ""); err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
-			applog.Printf(applog.Connection, "", "desktop direct listener stopped: %v", err)
-		}
-	}()
+	if peers != nil {
+		go peers.Serve(ctx, server, tlsConfig)
+	}
+	var workers sync.WaitGroup
+	if bridge != nil {
+		workers.Go(func() { _ = bridge.Run(ctx) })
+	}
+	if listener != nil {
+		workers.Go(func() {
+			if err := server.ServeTLS(listener, "", ""); err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
+				applog.Printf(applog.Connection, "", "desktop direct listener stopped: %v", err)
+			}
+		})
+	}
 	issue := func() (pairinvite.Invitation, error) {
+		direct := options.directAddress
+		if options.autoLAN && listener != nil {
+			direct, _ = pairinvite.DefaultLANAddress()
+		}
+		addressLabel := direct
+		if material != nil && direct != "" {
+			addressLabel += "#sha256=" + material.Fingerprint
+		}
+		if bridge == nil && direct == "" {
+			return pairinvite.Invitation{}, errors.New("No private network address available")
+		}
 		if bridge != nil {
 			ticker := time.NewTicker(50 * time.Millisecond)
 			defer ticker.Stop()
@@ -169,15 +203,28 @@ func startDesktopSharing(ctx context.Context, directory string, core contracts.S
 			for {
 				online, reason := bridge.Status()
 				if online {
+					addressLabel = relayURL + "#" + identity.ID
+					if material != nil {
+						addressLabel += "@sha256=" + material.Fingerprint
+						if direct != "" {
+							addressLabel += "@lan=" + strings.TrimPrefix(direct, "https://")
+						}
+					}
 					break
 				}
 				if reason != nil {
+					if options.autoLAN && direct != "" {
+						break
+					}
 					return pairinvite.Invitation{}, fmt.Errorf("relay connection unavailable: %w", reason)
 				}
 				select {
 				case <-ctx.Done():
 					return pairinvite.Invitation{}, ctx.Err()
 				case <-timeout.C:
+					if options.autoLAN && direct != "" {
+						return pairinvite.Issue(devices, identity.Name, addressLabel)
+					}
 					return pairinvite.Invitation{}, errors.New("relay is connecting; try again shortly")
 				case <-ticker.C:
 				}
@@ -192,7 +239,7 @@ func startDesktopSharing(ctx context.Context, directory string, core contracts.S
 			_ = listener.Close()
 		}
 		_ = server.Close()
-		<-done
+		workers.Wait()
 	}, issue, nil
 }
 
@@ -213,4 +260,20 @@ func writeRelaySecret(path string, create func() (string, error)) (result error)
 	}
 	_, err = file.WriteString(secret + "\n")
 	return err
+}
+
+type privateListener struct{ net.Listener }
+
+func (l privateListener) Accept() (net.Conn, error) {
+	for {
+		c, err := l.Listener.Accept()
+		if err != nil {
+			return nil, err
+		}
+		ip := c.RemoteAddr().(*net.TCPAddr).IP
+		if ip.IsPrivate() || ip.IsLoopback() {
+			return c, nil
+		}
+		_ = c.Close()
+	}
 }

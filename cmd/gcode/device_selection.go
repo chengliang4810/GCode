@@ -27,7 +27,7 @@ type preparedDeviceView struct {
 // device views. Only the UI thread installs an app or touches the window.
 type desktopDeviceSelection struct {
 	connections *appconfig.Connections
-	local       contracts.Service
+	local       desktopLocalCore
 	active      **desktop.App
 	window      *mygo.Window
 	options     desktop.Options
@@ -41,7 +41,12 @@ type desktopDeviceSelection struct {
 	generation  *ui.Signal[uint64]
 }
 
-func newDesktopDeviceSelection(manager *appconfig.Connections, local contracts.Service, app **desktop.App, options desktop.Options) *desktopDeviceSelection {
+type desktopLocalCore interface {
+	contracts.Service
+	desktop.DeviceLinks
+}
+
+func newDesktopDeviceSelection(manager *appconfig.Connections, local desktopLocalCore, app **desktop.App, options desktop.Options) *desktopDeviceSelection {
 	ctx, cancel := context.WithCancel(context.Background())
 	d := &desktopDeviceSelection{connections: manager, local: local, active: app, ctx: ctx, cancel: cancel, generation: ui.NewSignal(uint64(0))}
 	options.SwitchDevice = d.request
@@ -49,10 +54,22 @@ func newDesktopDeviceSelection(manager *appconfig.Connections, local contracts.S
 	return d
 }
 
+// Startup and later device switches use the same ownership rules.
+func (d *desktopDeviceSelection) viewOptions(ctx context.Context, remote bool) desktop.Options {
+	options := d.options
+	options.BootstrapContext = ctx
+	options.KeepServiceOpen = !remote
+	if remote {
+		options.MessageDrafts = nil
+		options.DeviceLinks = d.local
+	}
+	return options
+}
+
 func (d *desktopDeviceSelection) prepare(address string) preparedDeviceView {
 	ctx, cancel := context.WithTimeout(d.ctx, 15*time.Second)
 	defer cancel()
-	backend := d.local
+	var backend contracts.Service = d.local
 	if address != "" {
 		credentials, ok := d.connections.CredentialsFor(address)
 		if !ok {
@@ -64,13 +81,7 @@ func (d *desktopDeviceSelection) prepare(address string) preparedDeviceView {
 			return preparedDeviceView{err: err}
 		}
 	}
-	options := d.options
-	if address != "" {
-		options.MessageDrafts = nil
-	}
-	options.KeepServiceOpen = address == ""
-	options.BootstrapContext = ctx
-	app, err := desktop.NewWithOptions(backend, options)
+	app, err := desktop.NewWithOptions(backend, d.viewOptions(ctx, address != ""))
 	if err != nil {
 		if address != "" {
 			_ = backend.Close()

@@ -69,8 +69,6 @@ func TestOnlyMatchingErrorCodesRoutesAndStatusesRecoverBusinessErrors(t *testing
 		{"/v1/directories", 503, "upstream", contracts.ErrDirectoryBrowseBusy},
 		{"/v1/directories", 504, "gateway", context.DeadlineExceeded},
 		{"/v1/snapshot", 503, directoryBusyCode, contracts.ErrDirectoryBrowseBusy},
-		{"/v1/plan", 409, "conflict", contracts.ErrPlanChanged},
-		{"/v1/plan/confirm", 400, planChangedCode, contracts.ErrPlanChanged},
 		{"/v1/snapshot", 401, "proxy", ErrUnauthorized},
 		{"/v1/pair", 403, "origin", ErrScope},
 	} {

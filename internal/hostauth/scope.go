@@ -1,6 +1,7 @@
 package hostauth
 
 import (
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 )
@@ -38,4 +39,11 @@ type RelayGrant struct {
 func TokenHash(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// RelayCredential authorizes tunnel admission only. The host token stays inside host TLS.
+func RelayCredential(deviceHash, hostID string) string {
+	mac := hmac.New(sha256.New, []byte(deviceHash))
+	mac.Write([]byte("gcode/relay/admission/v1/" + hostID))
+	return hex.EncodeToString(mac.Sum(nil))
 }

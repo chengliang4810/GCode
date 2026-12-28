@@ -63,9 +63,6 @@ func responseCause(path string, status int, code string) error {
 			return ErrRateLimited
 		}
 	case http.StatusConflict:
-		if code == planChangedCode && (path == "/v1/plan" || path == "/v1/plan-mode" || path == "/v1/plan/confirm" || path == "/v1/plan/export") {
-			return contracts.ErrPlanChanged
-		}
 	case http.StatusInternalServerError:
 		if path == "/v1/snapshot" && code == shellOverBudgetCode {
 			return wire.ErrShellOverBudget

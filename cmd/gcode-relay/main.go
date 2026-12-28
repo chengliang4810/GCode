@@ -5,9 +5,12 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
+	"golang.org/x/crypto/acme"
+	"golang.org/x/crypto/acme/autocert"
 	"log"
 	"net"
 	"net/http"
@@ -37,6 +40,9 @@ func main() {
 func run() error {
 	dataDirectory := flag.String("data-dir", "", "Directory for the relay certificate; defaults to ~/.gcode")
 	listen := flag.String("listen", "127.0.0.1:27656", "Relay listen address; a public relay needs TLS")
+	domain := flag.String("acme-domain", "", "Automatic TLS certificate domain (requires public TCP 443)")
+	hosts := flag.Int("max-hosts", relay.MaxHosts, "Maximum registered hosts")
+	bandwidth := flag.Int("host-bytes-per-second", 0, "Combined bytes per second per host, zero disables limiting")
 	certificate := flag.String("tls-cert", "", "TLS certificate PEM")
 	privateKey := flag.String("tls-key", "", "TLS private key PEM")
 	selfSigned := flag.Bool("tls-self-signed", false, "Serve a self-signed certificate generated on first start; clients pin its SPKI fingerprint")
@@ -52,6 +58,12 @@ func run() error {
 		}
 		fmt.Printf("gcode-relay %s commit=%s\n", version, commit)
 		return nil
+	}
+	if *hosts < 1 || *bandwidth < 0 {
+		return errors.New("invalid relay limits")
+	}
+	if *domain != "" && (*selfSigned || *certificate != "") {
+		return errors.New("choose one TLS mode")
 	}
 	if *selfSigned && (*certificate != "" || *privateKey != "") {
 		return errors.New("choose either --tls-self-signed or --tls-cert/--tls-key")
@@ -71,10 +83,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	if password != "" && !*selfSigned && *certificate == "" && !*allowInsecure {
+	if password != "" && !*selfSigned && *certificate == "" && *domain == "" && !*allowInsecure {
 		return errors.New("a relay password requires TLS or an HTTPS reverse proxy")
 	}
-	server, err := relay.NewServer(relay.Options{Password: password})
+	server, err := relay.NewServer(relay.Options{Password: password, Limits: relay.Limits{MaxHosts: *hosts, HostBytesPerSecond: *bandwidth}})
 	if err != nil {
 		return fmt.Errorf("open relay configuration in %s: %w", directory, err)
 	}
@@ -87,7 +99,7 @@ func run() error {
 		return err
 	}
 	defer listener.Close()
-	tlsEnabled := *selfSigned || *certificate != ""
+	tlsEnabled := *domain != "" || *selfSigned || *certificate != ""
 	if err := checkListenerSecurity(listener.Addr(), tlsEnabled, *allowInsecure); err != nil {
 		return err
 	}
@@ -114,6 +126,12 @@ func run() error {
 	}
 	var serveErr error
 	switch {
+	case *domain != "":
+		manager := &autocert.Manager{Prompt: autocert.AcceptTOS, HostPolicy: autocert.HostWhitelist(*domain), Cache: autocert.DirCache(filepath.Join(directory, "acme"))}
+		httpServer.TLSConfig = manager.TLSConfig()
+		httpServer.TLSConfig.MinVersion = tls.VersionTLS12
+		httpServer.TLSConfig.NextProtos = []string{"http/1.1", acme.ALPNProto}
+		serveErr = httpServer.ServeTLS(listener, "", "")
 	case *selfSigned:
 		material, err := hostauth.EnsureSelfSigned(filepath.Join(directory, "relay-tls"), hostauth.ListenerSelfSignedHosts(listener.Addr()))
 		if err != nil {

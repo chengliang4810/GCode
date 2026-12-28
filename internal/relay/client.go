@@ -147,7 +147,10 @@ func (c *Conn) proveHost(ctx context.Context, identity hostauth.Identity, grants
 // exchange, so a returned Conn always knows its stream id.
 func DialClient(ctx context.Context, baseURL, hostID, token string, options DialOptions) (*Conn, error) {
 	options.HostID = hostID
-	return dial(ctx, baseURL, "client", token, options)
+	if token == "" {
+		return nil, errors.New("missing paired device token")
+	}
+	return dial(ctx, baseURL, "client", hostauth.RelayCredential(hostauth.TokenHash(token), hostID), options)
 }
 
 // DialPair connects to the relay as a device that has no token yet. It is the

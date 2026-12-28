@@ -135,13 +135,13 @@ func (d *Devices) emptyLocked() bool {
 	return true
 }
 
-func (d *Devices) RelayGrants() []hostauth.RelayGrant {
+func (d *Devices) RelayGrants(hostID string) []hostauth.RelayGrant {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	grants := make([]hostauth.RelayGrant, 0, maxDevices)
 	for _, record := range d.records {
 		if record.RevokedAt == nil {
-			grants = append(grants, hostauth.RelayGrant{TokenHash: record.TokenHash, Scope: record.Scope})
+			grants = append(grants, hostauth.RelayGrant{TokenHash: hostauth.TokenHash(hostauth.RelayCredential(record.TokenHash, hostID)), Scope: record.Scope})
 		}
 	}
 	return grants

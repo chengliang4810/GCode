@@ -39,9 +39,9 @@ func TestRemoteConnectionStatusFollowsConnectionEvents(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleStatus, "Remote connection restored"); !ok {
 		t.Fatal("the recovered connection was not announced")
 	}
-	until := a.toastUntil
+	until := a.latestToast().until
 	a.applyEvent(contracts.Event{Kind: "connection.connected"})
-	if !a.toastUntil.Equal(until) {
+	if !a.latestToast().until.Equal(until) {
 		t.Fatal("a repeated connected event announced the same recovery")
 	}
 }

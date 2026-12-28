@@ -57,3 +57,21 @@ func TestLocalInviteRejectsUnreachableDirectAddresses(t *testing.T) {
 		}
 	}
 }
+
+func TestDefaultSharingLANAddress(t *testing.T) {
+	v4 := "https://192.168.1.20:27655"
+	v6 := "https://[fd12::1]:27655"
+	public := "https://203.0.113.10:27655"
+	for _, test := range []struct {
+		addresses []string
+		want      string
+	}{
+		{[]string{public, v6, v4}, v4}, {[]string{public, v6}, v6},
+		{[]string{"https://127.0.0.1:27655", public}, ""}, {nil, ""},
+	} {
+		got, err := chooseLANAddress(test.addresses)
+		if got != test.want || (err != nil) != (test.want == "") {
+			t.Fatalf("got %q %v, want %q", got, err, test.want)
+		}
+	}
+}

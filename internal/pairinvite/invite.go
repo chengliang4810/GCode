@@ -80,6 +80,35 @@ func LANAddresses(port string) []string {
 	return values
 }
 
+// DefaultLANAddress only publishes a private address on first enable.
+func DefaultLANAddress() (string, error) {
+	return chooseLANAddress(LANAddresses("27655"))
+}
+
+func chooseLANAddress(addresses []string) (string, error) {
+	var ipv6 string
+	for _, raw := range addresses {
+		u, err := url.Parse(raw)
+		if err != nil {
+			continue
+		}
+		ip, err := netip.ParseAddr(u.Hostname())
+		if err != nil || !ip.IsPrivate() {
+			continue
+		}
+		if ip.Is4() {
+			return raw, nil
+		}
+		if ipv6 == "" {
+			ipv6 = raw
+		}
+	}
+	if ipv6 != "" {
+		return ipv6, nil
+	}
+	return "", errors.New("No private network address found. Set an address or relay in Advanced settings.")
+}
+
 func QR(link string) ([][]bool, error) {
 	code, err := qrcode.New(link, qrcode.Medium)
 	if err != nil {

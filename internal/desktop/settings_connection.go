@@ -1,12 +1,14 @@
 package desktop
 
 import (
+	"errors"
 	"os"
 	"strings"
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
+	"gcode/internal/remote"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -27,17 +29,19 @@ type connectionPairingState struct {
 	inviteAddress, inviteName          *ui.Signal[string]
 	visible, busy                      *ui.Signal[bool]
 	failure                            *ui.Signal[string]
+	invalidCode                        *ui.Signal[int]
 }
 
 func newConnectionPairing() *connectionPairingState {
 	return &connectionPairingState{
 		address: ui.NewSignal(""), code: ui.NewSignal(""), name: ui.NewSignal(""), relayPassword: ui.NewSignal(""),
 		inviteAddress: ui.NewSignal(""), inviteName: ui.NewSignal(""),
-		visible: ui.NewSignal(false), busy: ui.NewSignal(false), failure: ui.NewSignal(""),
+		visible: ui.NewSignal(false), busy: ui.NewSignal(false), failure: ui.NewSignal(""), invalidCode: ui.NewSignal(0),
 	}
 }
 
 func (p *connectionPairingState) clearSecrets() {
+	p.invalidCode.Set(0)
 	p.code.Set("")
 	p.relayPassword.Set("")
 }
@@ -228,6 +232,7 @@ func (a *App) connectionPairingDialog(pairing *connectionPairingState) {
 				// 配对码在界面上按密码显示，避免落在截图与录屏证据里。
 				code := designsystem.TextInputSignal(pairing.code).Password(true)
 				code.Element.Key("pair-code").Label(tr("Pairing code"))
+				designsystem.ShakeInvalid(code.Element, pairing.invalidCode)
 				password := designsystem.TextInputSignal(pairing.relayPassword).Password(true)
 				password.Element.Key("pair-relay-password").Label(tr("Relay password (optional)"))
 				ui.Show(func() bool { return strings.HasPrefix(strings.TrimSpace(pairing.address.Get()), "wss://") }, func() {
@@ -264,6 +269,7 @@ func (a *App) pairConnectionDevice(pairing *connectionPairingState) {
 	}
 	updatingPassword := code == "" && password != "" && strings.HasPrefix(address, "wss://")
 	if len(code) != pairingCodeLength && !updatingPassword {
+		pairing.invalidCode.Set(pairing.invalidCode.Peek() + 1)
 		pairing.failure.Set(tr("Enter the 8-character pairing code."))
 		return
 	}
@@ -275,6 +281,9 @@ func (a *App) pairConnectionDevice(pairing *connectionPairingState) {
 		return func() {
 			pairing.busy.Set(false)
 			if err != nil {
+				if errors.Is(err, remote.ErrPairingCode) {
+					pairing.invalidCode.Set(pairing.invalidCode.Peek() + 1)
+				}
 				pairing.failure.Set(a.serviceError(err))
 				return
 			}

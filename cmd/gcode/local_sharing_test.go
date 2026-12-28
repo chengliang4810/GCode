@@ -91,14 +91,45 @@ func TestDesktopSharingStartsDirectTLSAndPreservesLocalIdentity(t *testing.T) {
 		t.Fatalf("failed apply changed the sharing address or trust pin: %v", err)
 	}
 
+	grants, err := sharing.DeviceGrants()
+	if err != nil || len(grants) != 1 || grants[0].ID != pair.Device.ID || grants[0].Terminal || grants[0].Screen {
+		t.Fatalf("unexpected default grants %v %v", grants, err)
+	}
+	input.ScreenDevices = pair.Device.ID
+	input.TerminalDevices = pair.Device.ID
+	if err := sharing.Configure(input); err != nil {
+		t.Fatal(err)
+	}
 	sharing.Close()
 	reopened, err := openDesktopSharing(store, core, desktopHostRelayOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer reopened.Close()
+	grants, err = reopened.DeviceGrants()
+	if err != nil || len(grants) != 1 || !grants[0].Terminal || !grants[0].Screen {
+		t.Fatalf("grant not restored %v %v", grants, err)
+	}
+
 	restored, err := reopened.Invite()
 	if err != nil || restored.Address != invite.Address {
 		t.Fatalf("reopening did not restore sharing: %v", err)
+	}
+	input.Revoke = []string{pair.Device.ID}
+	input.TerminalDevices = ""
+	input.ScreenDevices = ""
+	if err := reopened.Configure(input); err != nil {
+		t.Fatal(err)
+	}
+	if grants, err := reopened.DeviceGrants(); err != nil || len(grants) != 0 {
+		t.Fatalf("revoke: %v %v", grants, err)
+	}
+	check, err := relaydial.NewClient(target, pair.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer check.Close()
+	if _, err := check.Snapshot(ctx); err == nil || ctx.Err() != nil {
+		t.Fatalf("revoked access: %v", err)
 	}
 }

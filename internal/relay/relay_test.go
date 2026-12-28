@@ -110,7 +110,7 @@ func (f *fixture) dialHost(t *testing.T) *Conn {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	conn, err := DialHost(ctx, f.baseURL, f.identity, f.devices.RelayGrants(), DialOptions{})
+	conn, err := DialHost(ctx, f.baseURL, f.identity, f.devices.RelayGrants(f.identity.ID), DialOptions{})
 	if err != nil {
 		t.Fatalf("dial host: %v", err)
 	}
@@ -385,7 +385,7 @@ func TestRelayWorksWithStandardWebSocketClient(t *testing.T) {
 	if err != nil {
 		t.Fatalf("websocket config: %v", err)
 	}
-	config.Header.Set("Authorization", "Bearer "+f.controlToken)
+	config.Header.Set("Authorization", "Bearer "+hostauth.RelayCredential(hostauth.TokenHash(f.controlToken), f.hostID))
 	ws, err := websocket.DialConfig(config)
 	if err != nil {
 		t.Fatalf("standard client dial: %v", err)
@@ -704,5 +704,28 @@ func TestForwardToClientGivesASlowLinkMoreThanAHeartbeat(t *testing.T) {
 	}
 	if time.Second >= writeTimeout {
 		t.Fatal("the relay's wait for a slow client grew past a write timeout")
+	}
+}
+
+func TestRelaySharesHostBandwidthAcrossDirections(t *testing.T) {
+	f := newFixture(t, Limits{MaxFrameBytes: 512, HostBytesPerSecond: 1})
+	host := f.dialHost(t)
+	client := f.dialClient(t)
+	awaitStreamOpen(t, host)
+	data := bytes.Repeat([]byte("x"), 320)
+	if err := client.Send(data); err != nil {
+		t.Fatal(err)
+	}
+	_ = host.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_, stream, body, err := host.Receive()
+	if err != nil || !bytes.Equal(body, data) {
+		t.Fatalf("first frame: %v", err)
+	}
+	if err := host.SendTo(stream, data); err != nil {
+		t.Fatal(err)
+	}
+	_ = client.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, _, _, err := client.Receive(); err == nil || client.CloseCode() != closePolicyViolation {
+		t.Fatalf("limit did not close stream: %v %v", err, client.CloseCode())
 	}
 }

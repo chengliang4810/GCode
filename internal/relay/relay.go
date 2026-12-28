@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"golang.org/x/time/rate"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -28,6 +29,7 @@ const pongTimeout = 2 * pingInterval
 // Limits are the relay's per-process ceilings. The zero value is not usable:
 // call DefaultLimits and override only what a test needs to shrink.
 type Limits struct {
+	HostBytesPerSecond  int
 	MaxFrameBytes       int
 	MaxQueuedFrames     int
 	MaxQueuedBytes      int
@@ -91,6 +93,7 @@ type outFrame struct {
 // that stream so the host can rate-limit the pairing attempts it actually
 // receives.
 type peer struct {
+	bandwidth *rate.Limiter
 	hub       *Hub
 	id        string
 	role      string
@@ -349,6 +352,9 @@ func (h *Hub) Stats() Stats {
 // ends.
 func (h *Hub) serveHost(conn *wsConn, hostID string, grants []hostauth.RelayGrant) {
 	p := newPeer(h, hostID, "host", hostID, conn, h.limits)
+	if b := h.limits.HostBytesPerSecond; b > 0 {
+		p.bandwidth = rate.NewLimiter(rate.Limit(b), max(b, h.limits.MaxFrameBytes))
+	}
 	p.grants.replace(grants)
 	p.sendControl(controlFrame{Type: controlReady})
 	if !h.registerHost(p) {
@@ -408,6 +414,10 @@ func (h *Hub) serveHost(conn *wsConn, hostID string, grants []hostauth.RelayGran
 			continue
 		}
 		h.frames.Add(1)
+		if p.bandwidth != nil && !p.bandwidth.AllowN(time.Now(), len(frame)) {
+			client.close(closePolicyViolation, "host bandwidth limit")
+			continue
+		}
 		if !client.forwardToClient(frame) {
 			// The client queue overflowed and closed itself; the host learns
 			// about it from the stream close notification.
@@ -461,6 +471,10 @@ func (h *Hub) serveStream(conn *wsConn, host *peer, tokenHash string, pair bool,
 			return
 		}
 		h.frames.Add(1)
+		if host.bandwidth != nil && !host.bandwidth.AllowN(time.Now(), len(frame)) {
+			_ = conn.WriteClose(closePolicyViolation, "host bandwidth limit")
+			return
+		}
 		if !host.send(opBinary, frame) {
 			return
 		}

@@ -38,7 +38,9 @@ func (s *sidebarState) invitation() *ui.Signal[invitationView] {
 
 func (a *App) openLocalPairing() {
 	a.sidebarUI.pairingVisibility().Set(true)
-	a.refreshLocalInvitation()
+	if status := a.sharingStatus().Peek(); status.enabled && !status.pending {
+		a.refreshLocalInvitation()
+	}
 }
 
 func (a *App) refreshLocalInvitation() {
@@ -91,49 +93,76 @@ func (a *App) refreshLocalInvitation() {
 	})
 }
 
+func (a *App) sharingControls(status sharingStatus, settings bool) {
+	key := "pairing"
+	if settings {
+		key = "settings-local"
+	}
+	if a.localSharing != nil {
+		a.settingsRow("Allow other devices to connect", "", func() {
+			iconButton("settings", tr("Advanced settings")).Key(key + "-configure-sharing").Disabled(status.pending).OnClick(a.editLocalSharing)
+			enabled := status.enabled
+			a.controlSwitch(&enabled, tr("Allow other devices to connect"), status.pending, a.toggleSharing).Key(key + "-switch")
+		})
+	}
+	if status.failure != "" {
+		inlineError(a.palette, key+"-toggle-error", status.failure, 72)
+	}
+	if settings && status.enabled && !status.pending {
+		if a.localSharing != nil {
+			line()
+		}
+		a.settingsRow("Pairing QR code", "", func() {
+			textButton(tr("Show pairing QR code")).Key("settings-local-pairing").OnClick(a.openLocalPairing)
+		})
+	}
+}
+
 func (a *App) sidebarMobileDialog() {
 	clipboard := ui.Current()
 	visible := a.sidebarUI.pairingVisibility()
 	invitation := a.sidebarUI.invitation()
-	a.drawSettingsDialogSignal("sidebar-mobile-dialog", "Allow other devices to connect", visible, 480, false, "", func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-			if a.localSharing != nil {
-				textButton(tr("Configure remote access")).Key("pairing-configure-sharing").OnClick(func() {
-					visible.Set(false)
-					a.editLocalSharing()
-				})
-			}
-			if a.issuePairingInvitation == nil {
-				ui.Text(tr("Remote access is disabled for this device."))
-				return
-			}
-			ui.DynamicOn(invitation.Get, func(view invitationView) {
-				if view.busy {
-					ui.Text(tr("Generating pairing invitation…"))
+	state := a.sharingStatus()
+	a.drawSettingsDialogContent("sidebar-mobile-dialog", func() string { return tr("Remote access") }, visible, 404,
+		func() bool { return state.Get().pending }, nil, func() {
+			ui.DynamicOn(state.Get, func(status sharingStatus) {
+				if a.localSharing != nil {
+					a.settingsCard(func() { a.sharingControls(status, false) })
 				}
-				if view.err != "" {
-					ui.Text(tr(view.err))
+				if !status.enabled || status.pending || a.issuePairingInvitation == nil {
+					return
 				}
-				if view.bitmap != nil {
-					ui.Text(view.invitation.Name)
-					mode := "HTTPS direct connection"
-					if strings.HasPrefix(view.invitation.Address, "ws") {
-						mode = "Relay connection"
-					}
-					ui.Text(tr(mode))
-					ui.Image(view.bitmap).Key("pairing-qr").Style(s.Width(pairingQRSize), s.Height(pairingQRSize)).Label(tr("Pairing QR code"))
-					ui.Text(tr("Expires at") + " " + view.invitation.ExpiresAt.Local().Format(time.TimeOnly))
-					textButton(tr("Copy pairing link")).Key("copy-pairing-link").
-						Disabled(!time.Now().Before(view.invitation.ExpiresAt)).
-						OnClick(func() {
-							if time.Now().Before(view.invitation.ExpiresAt) {
-								clipboard.WriteClipboard(view.invitation.Link)
+				ui.DynamicOn(invitation.Get, func(view invitationView) {
+					ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+						if view.busy {
+							ui.Text(tr("Generating pairing invitation…"))
+							return
+						}
+						if view.err != "" {
+							inlineError(a.palette, "pairing-failure", tr(view.err), 72)
+						}
+						if view.bitmap != nil {
+							ui.Text(tr("Scan with GCode on your phone"))
+							ui.Image(view.bitmap).Key("pairing-qr").Style(s.Width(pairingQRSize), s.Height(pairingQRSize)).Label(tr("Pairing QR code"))
+							ui.Text(view.invitation.Name)
+							mode := "HTTPS direct connection"
+							if strings.HasPrefix(view.invitation.Address, "ws") {
+								mode = "Relay connection"
 							}
+							ui.Text(tr(mode) + "  " + tr("Expires at") + " " + view.invitation.ExpiresAt.Local().Format(time.TimeOnly)).Style(s.TextColor(s.Palette.TextMuted))
+						}
+						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(12)).Children(func() {
+							if view.bitmap != nil {
+								textButton(tr("Copy pairing link")).Key("copy-pairing-link").Disabled(!time.Now().Before(view.invitation.ExpiresAt)).OnClick(func() {
+									if time.Now().Before(view.invitation.ExpiresAt) {
+										clipboard.WriteClipboard(view.invitation.Link)
+									}
+								})
+							}
+							iconButton("refresh", tr("Refresh pairing invitation")).Key("refresh-pairing-invite").OnClick(a.refreshLocalInvitation)
 						})
-				}
+					})
+				})
 			})
-			textButton(tr("Refresh pairing invitation")).Key("refresh-pairing-invite").
-				Disabled(func() bool { return invitation.Get().busy }).OnClick(a.refreshLocalInvitation)
-		})
-	}, nil)
+		}, nil)
 }

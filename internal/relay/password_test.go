@@ -3,6 +3,7 @@ package relay
 import (
 	"context"
 	"errors"
+	"gcode/internal/hostauth"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -52,7 +53,7 @@ func TestRelayPasswordGatesEveryForwardingRoute(t *testing.T) {
 		check(role, fixture.controlToken, "wrong", CodeRelayPassword)
 	}
 	opts.Password = password
-	host, err := DialHost(ctx, base, fixture.identity, fixture.devices.RelayGrants(), opts)
+	host, err := DialHost(ctx, base, fixture.identity, fixture.devices.RelayGrants(fixture.identity.ID), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +66,8 @@ func TestRelayPasswordGatesEveryForwardingRoute(t *testing.T) {
 		}
 	}
 	check("client", "", password, CodeUnauthorized)
-	check("client", fixture.controlToken, password, "")
+	check("client", fixture.controlToken, password, CodeUnauthorized)
+	check("client", hostauth.RelayCredential(hostauth.TokenHash(fixture.controlToken), fixture.hostID), password, "")
 	check("pair", "", password, "")
 }
 

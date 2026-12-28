@@ -32,18 +32,7 @@ func (a *App) deviceSettingsContent() {
 	if a.localSharing != nil || a.issuePairingInvitation != nil {
 		sectionTitle("Connect your phone to this computer")
 		a.settingsCard(func() {
-			label := "Remote access is off"
-			enabled := a.issuePairingInvitation != nil && (a.localSharing == nil || a.localSharing.Settings().Enabled)
-			if enabled {
-				label = "Remote access is on"
-			}
-			a.settingsRow(label, "", func() {
-				if enabled {
-					primaryButton(tr("Show pairing QR code")).Key("settings-local-pairing").OnClick(a.openLocalPairing)
-				} else if a.localSharing != nil {
-					primaryButton(tr("Enable remote access")).Key("local-sharing-configure").OnClick(a.editLocalSharing)
-				}
-			})
+			ui.DynamicOn(a.sharingStatus().Get, func(status sharingStatus) { a.sharingControls(status, true) })
 		})
 	}
 	a.runtimeDeviceSettings()
