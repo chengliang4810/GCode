@@ -175,10 +175,10 @@ fun ColumnScope.Workspace(host: Client, snapshot: JSONObject, session: JSONObjec
                     } },
                     confirmButton={
                         if (deleting) {
-                            HoldDeleteButton(enabled = !saving) {
+                            TextButton(enabled = !saving, onClick = {
                                 val ref = entryID
                                 mutate { host.deleteFile(ref) }
-                            }
+                            }) { Text("删除", color = MaterialTheme.colorScheme.error) }
                         } else TextButton(enabled=!saving&&(editing||name.isNotBlank()),onClick={
                         val value=name
                         val ref=entryID

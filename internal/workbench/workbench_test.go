@@ -451,7 +451,18 @@ func TestFileActionsCreateRenameDelete(t *testing.T) {
 	document := s.documents[renamed.ID]
 	document.editor.Buffer.Set("unsaved")
 	s.requestFileAction("delete", renamed.ID, "workspace")
-	s.performFileAction()
+	tt := ui.NewTester(s.FilesView, 500, 400)
+	if err := tt.Click("Cancel"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); err != nil || s.fileActionOpen.Peek() {
+		t.Fatalf("cancel did not preserve the file and close the dialog: %v", err)
+	}
+	s.requestFileAction("delete", renamed.ID, "workspace")
+	tt.Frame()
+	if err := tt.Click("Delete"); err != nil {
+		t.Fatal(err)
+	}
 	if refresh("journal.md").ID != "" {
 		t.Fatal("file still listed after deletion")
 	}

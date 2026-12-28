@@ -281,7 +281,7 @@ func (a *App) automationWorkspace() {
 						ui.Row().Key("automation-delete-confirm-"+job.ID).Style(style.Gap(8)).
 							OnShortcut(0, ui.KeyEscape, func() { s.DeleteID = ""; s.refreshPage() }).Children(func() {
 							textButton(tr("Cancel")).AutoFocus().OnClick(func() { s.DeleteID = ""; s.refreshPage() })
-							designsystem.HoldDelete(tr("Confirm delete"), s.busy, func() {
+							dangerButton(tr("Confirm delete")).Disabled(s.busy).OnClick(func() {
 								a.automationAction(contracts.EditAutomation{Action: contracts.DeleteAutomation, ID: job.ID})
 							})
 						})

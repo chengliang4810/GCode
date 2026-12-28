@@ -114,7 +114,7 @@ internal fun ColumnScope.LegionOperationPage(
         }
     }
     if (stopping && "stop" in commands) {
-        WorkConfirm("停止行动？", "将停止「${op.getString("squadName").take(40)}」的本次行动及正在执行的成员任务。", { stopping = false }, "停止", hold = false) {
+        WorkConfirm("停止行动？", "将停止「${op.getString("squadName").take(40)}」的本次行动及正在执行的成员任务。", { stopping = false }, "停止") {
             actions.legion(LegionEdit.operation("stop", id))
         }
     }

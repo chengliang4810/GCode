@@ -128,7 +128,7 @@ func TestLegionSquadEditor(t *testing.T) {
 		t.Fatal("escape should cancel the delete")
 	}
 	click("Delete squad")
-	holdDelete(t, tt, "Confirm delete")
+	click("Confirm delete")
 	if !tt.HasText("No squads") || len(desktopSnapshot(t, core).Legion.Squads) != 0 {
 		t.Fatal("delete did not persist")
 	}
@@ -176,7 +176,7 @@ func TestLegionDeploymentFailureRetryAndStop(t *testing.T) {
 		t.Fatalf("stopped squad did not become available: %v", tt.Texts())
 	}
 	click("Delete squad")
-	holdDelete(t, tt, "Confirm delete")
+	click("Confirm delete")
 	click("History")
 	if !tt.HasText("Check release steps") || !tt.HasText("Stopped") || tt.HasText("Retry") {
 		t.Fatalf("deleted squad history was lost: %v", tt.Texts())

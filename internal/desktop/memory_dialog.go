@@ -87,7 +87,7 @@ func (a *App) memoryDialogs(d *memoryDialog, filter *ui.Signal[memoryScope], que
 				return
 			}
 			cancel.AutoFocus()
-			designsystem.HoldDelete(tr("Confirm delete"), busy.Get, submit).Key("memory-confirm-delete")
+			dangerButton(tr("Confirm delete")).Key("memory-confirm-delete").Disabled(busy.Get).OnClick(submit)
 		})
 	})
 }

@@ -162,7 +162,7 @@ func TestAutomationSettingsRealCoreCRUD(t *testing.T) {
 		t.Fatal("edit did not persist")
 	}
 	click("Delete")
-	holdDelete(t, tt, "Confirm delete")
+	click("Confirm delete")
 	state, _ = core.Snapshot(t.Context())
 	if len(state.Automations) != 0 {
 		t.Fatal("delete failed")

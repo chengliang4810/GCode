@@ -216,7 +216,7 @@ func (a *App) projectWorktrees(service contracts.WorktreeService, project contra
 			if creating.Peek() {
 				primaryButton(tr("Create")).Key("worktree-confirm-create").Disabled(func() bool { return busy.Get() || base.Get() == "" }).OnClick(submit)
 			} else {
-				designsystem.HoldDelete(tr("Remove"), busy.Get, submit).Key("worktree-confirm-remove")
+				dangerButton(tr("Remove")).Key("worktree-confirm-remove").Disabled(busy.Get).OnClick(submit)
 			}
 		})
 	})

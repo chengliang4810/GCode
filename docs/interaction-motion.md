@@ -1,11 +1,11 @@
 # GCode 交互动效与验收
 
-在已有操作上提供反馈。业务结果由宿主确认，动画不得延迟点击、切换焦点或重复提交。关闭动态效果时直接显示最终状态，删除的持续按住时间仍为 2 秒。同步等待、失败原因和无障碍名称始终保留。
+在已有操作上提供反馈。业务结果由宿主确认，动画不得延迟点击、切换焦点或重复提交。关闭动态效果时直接显示最终状态。同步等待、失败原因和无障碍名称始终保留。
 
 | 序号 | 效果 | 在哪里看、怎样验收 |
 | --- | --- | --- |
 | 1 | 安全三角区 | 桌面模型菜单从供应商斜穿相邻行进入左侧或右侧子菜单，当前模型列表保持打开。停在另一行约 300 毫秒后切换，点击和键盘选择立即生效。普通子菜单沿用 MyGo 的指针路径判断。 |
-| 2 | 按住删除 | 桌面会话、工作树、文件、看板、小队、记忆、自动化、设置资源和浏览器数据等的最终删除确认，以及移动端会话、文件和工作管理中的永久删除。连续按住 2 秒只提交一次，提前松开后填充在 200 毫秒内清空。移出或中断后重新计时。归档、移除草稿附件和停止任务保持即时响应。 |
+| 2 | 删除确认 | 桌面与移动端的删除、移除和清空确认复用普通危险操作按钮。打开弹窗和取消都不修改数据，单击确认只提交一次，提交期间禁止重复操作。 |
 | 3 | 同心圆角 | 桌面菜单和选择框共用外半径、内边距与选项半径。当前为 12、4、8 DIP。改外半径或内边距时，内半径随之计算。 |
 | 4 | 等宽数字 | 桌面耗时、用量、任务进度、计数和下载进度，以及移动端多选、看板等数值。相同位数更新时单位和相邻控件保持原位。 |
 | 5 | 从按钮展开 | 桌面选择框、模型、推理强度、分支和用量弹层从靠近触发点的一侧展开。窗口不足时翻转方向，首帧不闪现整块内容，命中区域不随遮罩缩小。加载、出错或供应商刚移除时，菜单中靠近按钮的一列仍与按钮相邻。 |
@@ -33,6 +33,6 @@
 ## 回归检查
 
 - 桌面从对话打开设置时，正文和导航从首帧起保持稳定，保留按钮反馈和触控板边缘回弹。面板收起过程中按住设置，分别在收起前后松手，均应一次打开。移出按钮再松手应留在对话。见 `TestSettingsControlsFirstFrame`、`TestSettingsEntryDuringPanelClose` 和 `TestDesktopLocalSidebarFooter`。
-- 按[桌面测试](desktop-testing.md)运行组件检查及完整 E2E。重点核对 `TestPopupOpensAtTrigger`、`TestModelCatalogMenuFollowsTriggerWhenFlipped`、`TestCounterRollsOnlyWithinOneUnit`、`TestFeedbackFollowsStateAndMotionPreference`、`TestHoldDeletePaintsAndClearsProgress`、`TestDarkThemeRevealsFromTrigger`、`TestBoardDetailsExpandFromSelectedCard`、`TestBoardDeletionClosesOnlyTheRemovedGap`、`TestSidebarReorderCoversUnderlyingTitle`、`TestSidebarArchiveClosesRowGap` 和 `TestToastStackKeepsSeparateExpiriesAndDeduplicates`。
+- 按[桌面测试](desktop-testing.md)运行组件检查及完整 E2E。重点核对 `TestPopupOpensAtTrigger`、`TestModelCatalogMenuFollowsTriggerWhenFlipped`、`TestCounterRollsOnlyWithinOneUnit`、`TestFeedbackFollowsStateAndMotionPreference`、`TestModelMetadataDialogIsIsolatedAndPersistsToRealCore`、`TestDarkThemeRevealsFromTrigger`、`TestBoardDetailsExpandFromSelectedCard`、`TestBoardDeletionClosesOnlyTheRemovedGap`、`TestSidebarReorderCoversUnderlyingTitle`、`TestSidebarArchiveClosesRowGap` 和 `TestToastStackKeepsSeparateExpiriesAndDeduplicates`。
 - 在深浅主题、窄窗、大字号、减少动态效果和减少透明度下检查控件位置、焦点、长文字和可读性。真实触控板、系统菜单、屏幕阅读器和系统合成效果需要原生环境复核。
-- 移动端运行 `go test ./hostkit -run TestNativeWorkspace`、Android 的 `InteractionTest`，再按[移动端流程](mobile-client.md)用独立宿主验证滑动、归档、恢复、置顶和按住删除。重新连接后核对保留的会话与宿主一致。删除测试只使用专门创建的测试数据。
+- 移动端运行 `go test ./hostkit -run TestNativeWorkspace`、Android 的 `InteractionTest`，再按[移动端流程](mobile-client.md)用独立宿主验证滑动、归档、恢复、置顶和单击确认删除。重新连接后核对保留的会话与宿主一致。删除测试只使用专门创建的测试数据。

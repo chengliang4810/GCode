@@ -163,7 +163,7 @@ class AlertButton(
     val role: Role = Role.Default,
     val action: () -> Unit = {},
 ) {
-    enum class Role { Default, Cancel, Destructive, HoldDelete }
+    enum class Role { Default, Cancel, Destructive }
 }
 
 /**
@@ -213,7 +213,7 @@ fun IosAlert(
                     AlertTextField(field)
                 }
                 Spacer(Modifier.height(18.dp))
-                val side = buttons.size == 2 && buttons.all { it.title.length <= 12 && it.role != AlertButton.Role.HoldDelete }
+                val side = buttons.size == 2 && buttons.all { it.title.length <= 12 }
                 val ordered = if (side) buttons.sortedBy { if (it.role == AlertButton.Role.Cancel) 0 else 1 } else
                     buttons.sortedBy { if (it.role == AlertButton.Role.Cancel) 1 else 0 }
                 val primaryIndex = ordered.indexOfLast { it.role == AlertButton.Role.Default }
@@ -449,10 +449,6 @@ private fun AlertTextField(f: AlertField) {
 
 @Composable
 private fun AlertCapsule(b: AlertButton, prominent: Boolean, dismiss: () -> Unit, modifier: Modifier, fill: Color? = null) {
-    if (b.role == AlertButton.Role.HoldDelete) {
-        HoldDeleteButton(modifier, b.title) { dismiss(); b.action() }
-        return
-    }
     val fg = when {
         prominent -> Color.White
         b.role == AlertButton.Role.Destructive -> Sys.red

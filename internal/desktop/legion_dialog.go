@@ -69,8 +69,7 @@ func (a *App) legionDialog() {
 			var submit ui.Element
 			switch p.draft.Action {
 			case contracts.LegionDeleteSquad:
-				designsystem.HoldDelete(tr("Confirm delete"), p.busy.Get, a.submitLegionForm).Key("legion-submit")
-				return
+				submit = dangerButton(tr("Confirm delete"))
 			case contracts.LegionStop:
 				submit = dangerButton(tr("Confirm stop"))
 			case contracts.LegionDeploy:

@@ -245,12 +245,12 @@ func (a *App) sessionDeleteDialog() {
 			ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
 				textButton(tr("Cancel")).Key("session-delete-cancel").OnClick(func() { open.Set(false) })
 				id := a.sidebarUI.deleteID
-				designsystem.HoldDelete(tr("Delete"), nil, func() {
+				dangerButton(tr("Delete")).Key("session-delete-confirm").OnClick(func() {
 					if open.Peek() && a.sidebarUI.deleteID == id {
 						open.Set(false)
 						a.removeSidebarSession(id, contracts.DeleteSession{ID: id})
 					}
-				}).Key("session-delete-confirm")
+				})
 			})
 		})
 	})

@@ -158,9 +158,7 @@ func TestBrowserEnvironmentReturnToDefault(t *testing.T) {
 	if !ok {
 		t.Fatal("clear site data confirmation missing")
 	}
-	tt.Press(confirm.Bounds.Center(), 0)
-	tt.Advance(designsystem.DeleteHold)
-	tt.Release(confirm.Bounds.Center())
+	tt.ClickAt(confirm.Bounds.Center())
 	if _, ok := tt.Find("Browser environment operation failed — WebView unavailable"); !ok || len(e.items.Peek()) != 1 || e.busy.Peek() {
 		t.Fatal("unavailable store silently cleared", tt.Texts())
 	}

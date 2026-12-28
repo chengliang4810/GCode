@@ -143,10 +143,10 @@ internal fun WorkReport(title: String, body: String) {
 
 @Composable
 internal fun WorkConfirm(
-    title: String, detail: String, dismiss: () -> Unit, verb: String = "删除", hold: Boolean = true, confirm: () -> Unit,
+    title: String, detail: String, dismiss: () -> Unit, verb: String = "删除", confirm: () -> Unit,
 ) {
     IosAlert(title, detail, listOf(
         AlertButton("取消", AlertButton.Role.Cancel),
-        AlertButton(verb, if (hold) AlertButton.Role.HoldDelete else AlertButton.Role.Destructive, confirm),
+        AlertButton(verb, AlertButton.Role.Destructive, confirm),
     ), onDismiss = dismiss)
 }

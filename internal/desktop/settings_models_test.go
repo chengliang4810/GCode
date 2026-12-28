@@ -88,16 +88,21 @@ func TestModelMetadataDialogIsIsolatedAndPersistsToRealCore(t *testing.T) {
 	if err := tt.Click("Cancel"); err != nil {
 		t.Fatal(err)
 	}
+	if app.settingsRemoval.visibility().Peek() || len(desktopSnapshot(t, core).CustomProviders) != 1 {
+		t.Fatal("cancel did not dismiss the dialog and preserve the provider")
+	}
 	if err := tt.Click("Provider actions"); err != nil {
 		t.Fatal(err)
 	}
 	if err := tt.ChooseMenuItem("Remove provider"); err != nil {
 		t.Fatal(err)
 	}
-	holdDelete(t, tt, "Confirm delete")
+	if err := tt.Click("Confirm delete"); err != nil {
+		t.Fatal(err)
+	}
 	after, _ = core.Snapshot(context.Background())
-	if len(after.CustomProviders) != 0 {
-		t.Fatal("confirmed removal did not reach core")
+	if app.settingsRemoval.visibility().Peek() || len(after.CustomProviders) != 0 {
+		t.Fatal("one click should dismiss the dialog and remove the provider")
 	}
 }
 

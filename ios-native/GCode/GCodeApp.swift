@@ -191,7 +191,7 @@ struct HostView: View {
                         .searchable(text: $query, prompt: "搜索会话")
                         .confirmDeletion("永久删除「" + (deleting?.Title ?? "") + "」？", isPresented: Binding(
                             get: { deleting != nil }, set: { if !$0 { deleting = nil } }
-                        ), message: "会话及其消息将被永久删除，此操作无法撤销。") {
+                        ), message: "会话及其消息将被永久删除，此操作无法撤销。") { [deleting] in
                             guard let id = deleting?.id, host.frame?.mainThreads.contains(where: { $0.id == id }) == true else { return }
                             change { try client.deleteSession(id) }
                         }

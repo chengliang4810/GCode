@@ -84,7 +84,7 @@ func TestMCPProjectSettingsScopeAndPromptMenu(t *testing.T) {
 		t.Fatalf("failed readback: %v %+v", err, settings.Warnings)
 	}
 	click("Remove inherited")
-	holdDelete(t, tt, "Confirm delete")
+	click("Confirm delete")
 	if got := app.promptChoices("@", "inherited", ""); len(got) != 1 {
 		t.Fatalf("global server was not restored: %+v", got)
 	}

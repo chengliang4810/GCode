@@ -220,7 +220,9 @@ func TestSidebarArchiveRestorePinAndDelete(t *testing.T) {
 	if err := tt.ChooseMenuItem("Delete"); err != nil {
 		t.Fatal(err)
 	}
-	holdDelete(t, tt, "Delete")
+	if err := tt.Click("Delete"); err != nil {
+		t.Fatal(err)
+	}
 	for _, session := range a.state.Sessions {
 		if session.ID == first.ID {
 			t.Fatal("confirmed deletion did not persist")

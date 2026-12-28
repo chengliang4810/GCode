@@ -184,7 +184,7 @@ func TestSubagentProfileModelSwitchAndInheritance(t *testing.T) {
 	if err := tt.Click("Remove subagent Reviewer"); err != nil {
 		t.Fatal(err)
 	}
-	holdDelete(t, tt, "Confirm delete")
+	click("Confirm delete")
 	snapshot, _ = core.Snapshot(context.Background())
 	if slices.ContainsFunc(snapshot.Settings.Subagents, func(candidate contracts.SubagentProfile) bool {
 		return candidate.ID == profile.ID

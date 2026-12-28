@@ -62,7 +62,9 @@ func TestDraftDeletionPrunesOnlyMissingSessionOnDisk(t *testing.T) {
 			t.Fatal(err)
 		}
 		if confirm {
-			holdDelete(t, tt, "Delete")
+			if err := tt.Click("Delete"); err != nil {
+				t.Fatal(err)
+			}
 		} else {
 			if err := tt.Click("Cancel"); err != nil {
 				t.Fatal(err)

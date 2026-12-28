@@ -254,42 +254,10 @@ func TestDesktopBrowserPersonal(t *testing.T) {
 	app.act("browser-history-clear:"+work, "press", "")
 	app.waitKey("browser-history-confirm:" + work)
 	app.captureAfterIdle("clear-confirmation")
-	app.holdClearHistory("browser-history-confirm:" + work)
+	app.act("browser-history-confirm:"+work, "press", "")
 	waitHistory()
 	app.personalPage(note, "Restored /note work", "Work")
 	app.closeBrowserWindow()
-}
-
-// A native mouse move from outside the test window cancels a held pointer.
-// Hold Enter on the focused confirmation without moving the system cursor.
-func (app *nativeApp) holdClearHistory(key string) {
-	app.t.Helper()
-	app.act(key, "focus", "")
-	app.await("clear history confirmation focused", func() error {
-		tree, err := app.client.tree()
-		if err != nil {
-			return err
-		}
-		node, err := tree.findKey(key)
-		if err != nil {
-			return err
-		}
-		if tree.Focus != node.ID {
-			return fmt.Errorf("clear history does not have focus")
-		}
-		return nil
-	})
-	enter := func(kind string) {
-		app.t.Helper()
-		events := []map[string]string{{"type": kind, "key": "Enter"}}
-		if err := app.client.call("input", map[string]any{"events": events}, nil); err != nil {
-			app.t.Fatal(err)
-		}
-	}
-	start := time.Now()
-	enter("keyDown")
-	defer enter("keyUp")
-	app.awaitDeleteConfirmation(key, start)
 }
 
 func (app *nativeApp) checkPersonalFind(id string) {

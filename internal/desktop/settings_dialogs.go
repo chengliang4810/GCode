@@ -152,14 +152,14 @@ func (a *App) settingsRemovalDialog() {
 				state.remove = nil
 				state.visibility().Set(false)
 			})
-			designsystem.HoldDelete(tr("Confirm delete"), nil, func() {
+			dangerButton(tr("Confirm delete")).Key("settings-remove-confirm-action").OnClick(func() {
 				state.visibility().Set(false)
 				remove := state.remove
 				state.remove = nil
 				if remove != nil {
 					remove()
 				}
-			}).Key("settings-remove-confirm-action")
+			})
 		})
 	}, nil)
 }

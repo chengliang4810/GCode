@@ -146,7 +146,7 @@ func (a *App) boardDialogActions(started func() bool) {
 	switch draft.Action {
 	case contracts.DeleteBoard, contracts.DeleteBoardCard:
 		cancel.AutoFocus()
-		designsystem.HoldDelete(tr("Confirm delete"), state.busy.Get, func() { a.boardAction(*draft) }).Key("board-confirm-delete")
+		dangerButton(tr("Confirm delete")).Key("board-confirm-delete").Disabled(state.busy.Get).OnClick(func() { a.boardAction(*draft) })
 	case contracts.RejectBoardCard:
 		primaryButton(tr("Send back")).Key("board-send-back").OnClick(func() { a.boardAction(*draft) })
 	default:

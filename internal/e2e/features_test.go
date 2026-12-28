@@ -170,7 +170,7 @@ func TestDesktopLocalNamingAndWorktree(t *testing.T) {
 	app.act(key+"-remove", "press", "")
 	app.waitKey("worktree-confirm-remove")
 	app.capture("managed-remove")
-	app.holdDelete("worktree-confirm-remove")
+	app.act("worktree-confirm-remove", "press", "")
 	app.await("managed worktree removed", func() error {
 		if _, err := os.Stat(linked.Path); !os.IsNotExist(err) {
 			return fmt.Errorf("managed path still exists")

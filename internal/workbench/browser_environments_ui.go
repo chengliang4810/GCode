@@ -144,11 +144,11 @@ func (s *State) browserEnvironmentButton(b *browser) {
 		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true)).Children(func() {
 			ui.Spacer()
 			designsystem.TextButton(tr("Cancel"), designsystem.ButtonPlain).Key("environment-cancel").Disabled(e.busy.Get).OnClick(closeDialog)
+			variant := designsystem.ButtonDanger
 			if d.action == environmentEdit {
-				designsystem.TextButton(action, designsystem.ButtonPrimary).Key("environment-confirm").Disabled(disabled).OnClick(submit)
-			} else {
-				designsystem.HoldDelete(action, disabled, submit).Key("environment-confirm")
+				variant = designsystem.ButtonPrimary
 			}
+			designsystem.TextButton(action, variant).Key("environment-confirm").Disabled(disabled).OnClick(submit)
 		})
 	})
 }

@@ -432,7 +432,7 @@ func TestBoardPageEditAndReorder(t *testing.T) {
 	}
 	click("Card actions")
 	click("Delete card")
-	holdDelete(t, tt, "Confirm delete")
+	click("Confirm delete")
 	if got := desktopSnapshot(t, core).Boards[0].Cards; len(got) != 1 || got[0].Title != "Edited card" {
 		t.Fatalf("wrong card after delete: %+v", got)
 	}
@@ -449,7 +449,7 @@ func TestBoardPageEditAndReorder(t *testing.T) {
 		t.Fatal("switching boards did not restore cards")
 	}
 	click("Delete board")
-	holdDelete(t, tt, "Confirm delete")
+	click("Confirm delete")
 	if boards := desktopSnapshot(t, core).Boards; len(boards) != 1 || boards[0].Name != "Another board" {
 		t.Fatalf("wrong board after delete: %+v", boards)
 	}

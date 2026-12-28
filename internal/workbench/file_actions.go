@@ -164,7 +164,7 @@ func (s *State) fileActionDialog() {
 				designsystem.TextButton(tr(dismiss), designsystem.ButtonPlain).OnClick(func() { s.fileActionOpen.Set(false) })
 			})
 			if s.fileAction == "delete" {
-				designsystem.HoldDelete(tr("Delete"), pending, s.performFileAction).Key("file-delete-confirm")
+				designsystem.TextButton(tr("Delete"), designsystem.ButtonDanger).Key("file-delete-confirm").Disabled(pending).OnClick(s.performFileAction)
 				return
 			}
 			designsystem.TextButton(tr(button), designsystem.ButtonPrimary).Disabled(func() bool {

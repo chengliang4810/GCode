@@ -196,9 +196,7 @@ func TestBrowserHistoryAddressMouseAndClear(t *testing.T) {
 	if !ok {
 		t.Fatal("clear confirmation missing")
 	}
-	tt.Press(confirm.Bounds.Center(), 0)
-	tt.Advance(designsystem.DeleteHold)
-	tt.Release(confirm.Bounds.Center())
+	tt.ClickAt(confirm.Bounds.Center())
 	if len(h.visits) != 0 || b.data.URL != one {
 		t.Fatalf("clear: history=%v address=%q", h.visits, b.data.URL)
 	}

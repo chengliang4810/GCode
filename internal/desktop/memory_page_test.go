@@ -78,7 +78,7 @@ func TestMemoryPageScopedEditsAndRemoval(t *testing.T) {
 		t.Fatal("cancel deleted a memory")
 	}
 	click("Delete memory")
-	holdDelete(t, tt, "Confirm delete")
+	click("Confirm delete")
 	if got := desktopSnapshot(t, core).Memory.Entries; len(got) != 1 || got[0] != entries[1] || !tt.HasText("No matching memories") {
 		t.Fatal("single deletion affected another scope or discarded the search")
 	}
@@ -118,7 +118,7 @@ func TestMemoryPageSwitchesAndScopedClear(t *testing.T) {
 		t.Fatal("Escape did not cancel clearing")
 	}
 	click("Clear global memories")
-	holdDelete(t, tt, "Confirm delete")
+	click("Confirm delete")
 	if got := desktopSnapshot(t, core).Memory.Entries; len(got) != 1 || got[0].ProjectID != projectID || !tt.HasText("No saved memories") {
 		t.Fatal("global clear affected a project")
 	}
@@ -126,7 +126,7 @@ func TestMemoryPageSwitchesAndScopedClear(t *testing.T) {
 	click("Memory scope")
 	click("Atlas")
 	click("Clear project memories")
-	holdDelete(t, tt, "Confirm delete")
+	click("Confirm delete")
 	if got := desktopSnapshot(t, core).Memory; !got.Enabled || len(got.Entries) != 0 {
 		t.Fatal("project clear failed")
 	}
@@ -180,13 +180,13 @@ func TestMemoryPageProtectsDraftAndStaleConfirmation(t *testing.T) {
 	desktopExecute(t, core, contracts.EditMemory{Action: contracts.SaveMemory, Content: "Another preference"})
 	a.apply(desktopSnapshot(t, core))
 	tt.Frame()
-	holdDelete(t, tt, "Confirm delete")
+	click("Confirm delete")
 	if len(desktopSnapshot(t, core).Memory.Entries) != 2 || !tt.HasText("The memories have changed. Close this dialog and review the latest entries.") {
 		t.Fatal("a stale confirmation could delete memories added after the dialog opened")
 	}
 	click("Cancel")
 	click("Clear all memories")
-	holdDelete(t, tt, "Confirm delete")
+	click("Confirm delete")
 	if got := desktopSnapshot(t, core).Memory; len(got.Entries) != 0 || !tt.HasText("No saved memories") {
 		t.Fatal("clear all did not refresh the list")
 	}
@@ -289,7 +289,7 @@ func TestMemoryPageRemovedProjectAllowsCleanupOnly(t *testing.T) {
 		}
 	}
 	clickMemoryControl(t, tt, "Clear project memories")
-	holdDelete(t, tt, "Confirm delete")
+	clickMemoryControl(t, tt, "Confirm delete")
 	if entries := desktopSnapshot(t, core).Memory.Entries; len(entries) != 1 || entries[0].ProjectID != "" {
 		t.Fatal("cleanup did not preserve global memory")
 	}

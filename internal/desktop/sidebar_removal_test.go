@@ -122,7 +122,9 @@ func TestSidebarRemovalFailureKeepsCurrentConversation(t *testing.T) {
 				t.Fatal(err)
 			}
 			if action.confirm {
-				holdDelete(t, tester, action.name)
+				if err := tester.Click(action.name); err != nil {
+					t.Fatal(err)
+				}
 			}
 			failure := errors.New("could not update the conversation")
 			if action.confirm {

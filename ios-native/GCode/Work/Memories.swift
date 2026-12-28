@@ -97,7 +97,7 @@ struct MemoriesPage: View {
         }
         .confirmDeletion(removal?.title ?? "", isPresented: Binding(
             get: { removal != nil }, set: { if !$0 { removal = nil } }
-        ), message: removal?.message ?? "") {
+        ), message: removal?.message ?? "") { [removal] in
             guard let target = removal, let current = host.workFrame?.visibleMemory, target.matches(current) else {
                 submit.error = "记忆已变更，请检查最新内容后重新操作。"
                 return

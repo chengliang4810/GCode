@@ -134,12 +134,12 @@ func (s *State) browserAddressHistory(b *browser, in *ui.TextInputElement, focus
 		ui.Text(title).Style(style.Width(style.Fill))
 		ui.Row().Style(style.Justify(style.End), style.Wrap(true)).Children(func() {
 			designsystem.TextButton(tr("Cancel"), designsystem.ButtonPlain).AutoFocus().OnClick(func() { confirm.Set(false) })
-			designsystem.HoldDelete(tr("Clear browsing history"), nil, func() {
+			designsystem.TextButton(tr("Clear browsing history"), designsystem.ButtonDanger).Key("browser-history-confirm:" + b.data.ID).OnClick(func() {
 				if h := s.historyFor(b); h != nil {
 					h.clear()
 				}
 				confirm.Set(false)
-			}).Key("browser-history-confirm:" + b.data.ID)
+			})
 		})
 	})
 	return submit
