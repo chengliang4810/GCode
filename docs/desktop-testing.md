@@ -45,7 +45,7 @@ go run ./scripts/desktop-e2e -run '^TestDesktop(BrowserEngines|IsolatedBrowser)$
 
 使用 [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/) 159 或支持触发扩展按钮的更新测试版本。驱动使用 [Puppeteer 的扩展操作](https://pptr.dev/guides/chrome-extensions)，打开实际弹窗并确认授权，核对读取、输入、点击、导航、撤销、重新授权、禁止跨站与含密码框的页面。可将 `GCODE_TEST_CFT_EVIDENCE` 指向已有的截图目录。测试不会连接日常使用的 Chrome。
 
-使用与当前架构匹配的 PinchTab 官方版本。检查两份会话的独立目录和页面存储、截图、输入、导航、取消、进程退出、闲置回收、归档后拒绝旧操作，以及无桌面宿主接收的工具集合。桌面自动化核对两个不同对话的选择和重启后重置。设置 `GCODE_TEST_PINCHTAB` 后，再从标题栏选择隔离浏览器并发送对话，验证宿主完成打开网页、读取、检查元素、截图和关闭，且页面不出现在内置浏览器中。
+使用与当前架构匹配的 PinchTab 官方版本。检查两份会话的独立目录和页面存储、截图、输入、导航、取消、进程退出、闲置回收、归档后拒绝旧操作，以及无桌面宿主接收的工具集合。桌面自动化核对两个不同对话的选择和重启后重置。设置 `GCODE_TEST_PINCHTAB` 后，再从“设置 → 通用 → 智能体浏览器 → 管理浏览器”选择隔离浏览器，返回对话并发送消息，验证宿主完成打开网页、读取、检查元素、截图和关闭，且页面不出现在内置浏览器中。
 
 导出可分发的扩展用 `go run ./scripts/export-chrome-extension output/browser`，加载生成的 `chrome-extension` 目录。
 

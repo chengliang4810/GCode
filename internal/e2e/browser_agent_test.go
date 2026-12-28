@@ -212,10 +212,13 @@ func runDesktopAgentBrowser(t *testing.T, engine browser.Engine) {
 	app.act("sidebar-session:"+id, "press", "")
 	app.waitKey("titlebar-session-info")
 	if engine == browser.Isolated {
-		app.act("titlebar-agent-browser", "press", "")
+		app.act("sidebar-settings", "press", "")
+		app.act("settings-nav-General", "press", "")
+		app.act("settings-agent-browser", "press", "")
 		app.act("agent-browser-pinchtab", "press", "")
 		app.waitChecked("agent-browser-pinchtab", true)
 		app.act("dialog-close", "press", "")
+		app.act("back-to-conversations", "press", "")
 	}
 	app.act("input", "focus", "")
 	app.act("input", "setValue", "Validate the local development form on the test page.")

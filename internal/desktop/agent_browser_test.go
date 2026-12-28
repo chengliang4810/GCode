@@ -26,6 +26,24 @@ func clickAgentBrowser(t *testing.T, tt *ui.Tester, label string) {
 	tt.Advance(250 * time.Millisecond)
 }
 
+func openBrowserSettings(t *testing.T, app *App, tt *ui.Tester) {
+	t.Helper()
+	if app.route != "settings" {
+		app.OpenRoute("settings/General")
+		tt.Advance(300 * time.Millisecond)
+	}
+	label := app.t("Manage browsers")
+	if err := tt.Focus(label); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Key(0, ui.KeyEnter)
+	tt.Advance(300 * time.Millisecond)
+	if !app.agentBrowser.open.Peek() {
+		t.Fatal("settings did not open browser management")
+	}
+}
+
 func openAgentBrowserConversations(t *testing.T) (*App, *host.Host) {
 	t.Helper()
 	core := desktopCore(t)
@@ -43,7 +61,7 @@ func TestAgentBrowserSelectsOnlyThisConversation(t *testing.T) {
 	id, other := app.state.Sessions[0].ID, app.state.Sessions[1].ID
 	tt := ui.NewTester(app.View, 1080, 840)
 	t.Cleanup(tt.Close)
-	clickAgentBrowser(t, tt, "Agent browser")
+	openBrowserSettings(t, app, tt)
 	check := func(engine browser.Engine, name string) {
 		t.Helper()
 		status := core.BrowserStatus(id)
@@ -71,7 +89,7 @@ func TestAgentBrowserSelectsOnlyThisConversation(t *testing.T) {
 	if app.agentBrowser.open.Peek() || app.agentBrowser.status.Peek() != (browser.EngineStatus{}) {
 		t.Fatal("closed dialog retained or reloaded session state")
 	}
-	clickAgentBrowser(t, tt, "Agent browser")
+	openBrowserSettings(t, app, tt)
 	check(browser.Embedded, "Built-in browser")
 	desktopExecute(t, core, contracts.ArchiveSession{ID: id, Enabled: true})
 	tt.Advance(time.Second)
@@ -93,10 +111,10 @@ func TestAgentBrowserChromeInvitation(t *testing.T) {
 	t.Cleanup(tt.Close)
 	tt.SetClipboard("previous")
 	const invite = "Generate and copy one-time code"
-	if !tt.HasExactText("Agent browser") {
-		t.Fatal("wide conversation header hid the browser label")
+	if tt.HasExactText("Agent browser") {
+		t.Fatal("conversation header still exposes browser configuration")
 	}
-	clickAgentBrowser(t, tt, "Agent browser")
+	openBrowserSettings(t, app, tt)
 	clickAgentBrowser(t, tt, "Personal Chrome")
 	if original, ok := tt.AccessByRole(ui.RoleRadio, "Automatic"); !ok || !original.Checked {
 		t.Fatal("previewing Chrome changed the selected browser")
@@ -173,7 +191,7 @@ func TestAgentBrowserDiscardsLateInvitation(t *testing.T) {
 	tt := ui.NewTester(app.View, 1100, 850)
 	t.Cleanup(tt.Close)
 	tt.SetClipboard("previous")
-	clickAgentBrowser(t, tt, "Agent browser")
+	openBrowserSettings(t, app, tt)
 	epoch := app.agentBrowser.epoch
 	manager := app.startBrowserAction(browserInviting)
 	if manager == nil || app.startBrowserAction(browserInviting) != nil {
@@ -185,7 +203,7 @@ func TestAgentBrowserDiscardsLateInvitation(t *testing.T) {
 	}
 	app.selectSession(other)
 	tt.Advance(300 * time.Millisecond)
-	clickAgentBrowser(t, tt, "Agent browser")
+	openBrowserSettings(t, app, tt)
 	app.copyChromeInvitation(manager, id, epoch, code)
 	tt.Frame()
 	if tt.Clipboard() != "previous" || core.BrowserStatus(id).Selected != browser.Automatic ||
@@ -288,7 +306,7 @@ func TestAgentBrowserNarrowChinese(t *testing.T) {
 			t.Cleanup(tt.Close)
 			tt.SetLocale(i18n.Native(i18n.Chinese))
 			tt.Frame()
-			clickAgentBrowser(t, tt, "智能体浏览器")
+			openBrowserSettings(t, app, tt)
 			if app.palette.Dark != (mode == "dark") || app.theme.FontSize != 17 {
 				t.Fatal("requested theme or font size was not applied")
 			}
@@ -335,7 +353,7 @@ func TestAgentBrowserInstalledAndAuthorizedDisplay(t *testing.T) {
 	tt.SetLocale(i18n.Native(i18n.Chinese))
 	tt.Frame()
 	captureTitlebarImage(t, "agent-browser-entry", tt)
-	clickAgentBrowser(t, tt, "智能体浏览器")
+	openBrowserSettings(t, app, tt)
 	status := core.BrowserStatus(app.sessionID)
 	status.Installed, status.NeedsChrome = true, true
 	app.agentBrowser.status.Set(status)

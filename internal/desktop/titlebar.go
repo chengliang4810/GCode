@@ -179,20 +179,6 @@ func (a *App) titlebarRow(overlay bool) {
 						36)), s.NoShrink(true), s.MinWidth(0)).TruncateMiddle().TooltipTruncated()
 				}
 			})
-			if a.route == "chat" {
-				ui.Show(a.agentBrowserAvailable, func() {
-					ui.DynamicOn(func() bool { return a.trackedWidths().Chat >= 600 }, func(wide bool) {
-						label := tr("Agent browser")
-						var button ui.Element
-						if wide {
-							button = buttonWithIcon(label, "globe", designsystem.ButtonPlain)
-						} else {
-							button = iconButton("globe", label)
-						}
-						button.Key("titlebar-agent-browser").Style(s.NoShrink(true)).OnClick(a.openAgentBrowser)
-					})
-				})
-			}
 			if session.ID != "" {
 				iconButton("info-circle", tr("Session information")).Key("titlebar-session-info").Role(ui.RoleToggleButton).
 					Checked(a.sessionInfoVisible).Style(s.NoShrink(true)).OnClick(a.toggleInfo)

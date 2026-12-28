@@ -51,10 +51,7 @@ func (a *App) openAgentBrowser() {
 	if manager == nil || d.open == nil || d.open.Peek() {
 		return
 	}
-	d.session = ""
-	if a.route == "chat" {
-		d.session = a.sessionID
-	}
+	d.session = a.sessionID
 	d.epoch++
 	d.status.Set(manager.BrowserStatus(d.session))
 	d.failure.Set("")
@@ -63,7 +60,7 @@ func (a *App) openAgentBrowser() {
 
 func (a *App) browserDialogManager() browser.Manager {
 	d := &a.agentBrowser
-	if !d.open.Peek() || (d.session != "" && (a.route != "chat" || a.sessionID != d.session)) {
+	if !d.open.Peek() || a.route != "settings" || a.sessionID != d.session {
 		return nil
 	}
 	return a.localBrowserManager()

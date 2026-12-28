@@ -45,7 +45,9 @@ func TestDesktopBrowserEngines(t *testing.T) {
 			open := func(id, choice string) {
 				t.Helper()
 				app.act("sidebar-session:"+id, "press", "")
-				app.act("titlebar-agent-browser", "press", "")
+				app.act("sidebar-settings", "press", "")
+				app.act("settings-nav-General", "press", "")
+				app.act("settings-agent-browser", "press", "")
 				app.waitChecked("agent-browser-"+choice, true)
 				app.waitKey("agent-browser-invite")
 				app.waitKey("agent-browser-export")
@@ -83,8 +85,10 @@ func TestDesktopBrowserEngines(t *testing.T) {
 			}
 			app.captureAfterIdle("engines-" + mode)
 			app.act("dialog-close", "press", "")
+			app.act("back-to-conversations", "press", "")
 			open(other, "automatic")
 			app.act("dialog-close", "press", "")
+			app.act("back-to-conversations", "press", "")
 			open(first, choice)
 			app.act("dialog-close", "press", "")
 		})
