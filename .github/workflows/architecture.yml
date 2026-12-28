@@ -54,4 +54,17 @@ jobs:
       - run: brew install xcodegen
       - run: go install golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
       - run: make mobile-ios
+      - name: Trust the pinned SwiftTerm build information plugin
+        run: |
+          security="$HOME/Library/org.swift.swiftpm/security"
+          mkdir -p "$security"
+          cat > "$security/plugins.json" <<'JSON'
+          [
+            {
+              "packageIdentity": "swiftterm",
+              "targetName": "SwiftTermBuildInfoPlugin",
+              "fingerprint": "5d14406844143538cd8f8851d2d8a67c1fe443e5"
+            }
+          ]
+          JSON
       - run: xcodebuild -project ios-native/GCode.xcodeproj -scheme GCode -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
