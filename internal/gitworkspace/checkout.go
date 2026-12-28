@@ -201,7 +201,7 @@ func (repo *Repository) prepareCheckout(ctx context.Context, general contracts.G
 		}
 	case contracts.CheckoutReuse:
 		for _, recorded := range project.Worktrees {
-			if SameRecordedPath(recorded.Path, plan.Path) && recorded.ID != "" {
+			if recorded.ID != "" && SamePath(recorded.Path, plan.Path) {
 				if plan.WorktreeID != "" && plan.WorktreeID != recorded.ID {
 					return nil, ErrWorktreeChanged
 				}

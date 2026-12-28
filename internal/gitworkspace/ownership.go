@@ -52,7 +52,11 @@ func Contains(tree contracts.Worktree, path string) bool {
 	if path == "" || tree.Path == "" {
 		return false
 	}
-	relative, err := filepath.Rel(tree.Path, path)
+	if relative, err := filepath.Rel(tree.Path, path); err == nil && filepath.IsLocal(relative) {
+		return true
+	}
+	// Git can expand a Windows short name or a symlink in a project path.
+	relative, err := filepath.Rel(CanonicalPath(tree.Path), CanonicalPath(path))
 	return err == nil && filepath.IsLocal(relative)
 }
 

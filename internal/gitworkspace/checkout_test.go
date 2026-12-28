@@ -71,6 +71,38 @@ func TestCheckoutReuseRechecksSelectionBeforeAttach(t *testing.T) {
 	}
 }
 
+func TestWorktreeAliasKeepsRecordedIdentity(t *testing.T) {
+	dir := testRepository(t)
+	git(t, dir, "commit", "--allow-empty", "-m", "initial")
+	parent := t.TempDir()
+	tree := filepath.Join(parent, "linked")
+	git(t, dir, "worktree", "add", "-b", "topic", tree)
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(parent, alias); err != nil {
+		t.Skipf("directory links unavailable: %v", err)
+	}
+	project := contracts.Project{ID: "project", Path: dir, GitDetected: true}
+	repo, err := Inspect(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	project.Worktrees = repo.Trees
+	path := filepath.Join(alias, "linked")
+	plan := contracts.CheckoutPlan{Kind: contracts.CheckoutReuse, Branch: "topic", Path: path}
+	if _, err := PrepareCheckout(t.Context(), contracts.GeneralSettings{}, project, plan, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "worktree", "remove", tree)
+	git(t, dir, "worktree", "add", tree, "topic")
+	if _, err := PrepareCheckout(t.Context(), contracts.GeneralSettings{}, project, plan, t.TempDir()); !errors.Is(err, ErrWorktreeChanged) {
+		t.Fatalf("replaced worktree accepted through directory alias: %v", err)
+	}
+	project.Path = path
+	if err := ProjectBinding(project).Check(); !errors.Is(err, ErrWorktreeChanged) {
+		t.Fatalf("project alias lost its recorded identity: %v", err)
+	}
+}
+
 func TestPlainProjectWithoutGitDuringDiscovery(t *testing.T) {
 	plain := t.TempDir()
 	root := testRepository(t)
