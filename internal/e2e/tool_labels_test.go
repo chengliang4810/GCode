@@ -99,12 +99,15 @@ func TestDesktopLocalSemanticToolLabels(t *testing.T) {
 				calls := []model.Call{
 					{ID: "background", Name: "shell", Arguments: `{"command":"sleep 30","description":"后台校验","run_in_background":true}`},
 					{ID: "status", Name: "task_status", Arguments: fmt.Sprintf(`{"task_id":%q}`, taskID)},
-					{ID: "output", Name: "task_output", Arguments: fmt.Sprintf(`{"task_id":%q,"block":false}`, taskID)},
-					{ID: "stop", Name: "task_stop", Arguments: fmt.Sprintf(`{"task_id":%q}`, taskID)},
+					{ID: "output", Name: "bash_output", Arguments: fmt.Sprintf(`{"task_id":%q,"block":false}`, taskID)},
+					{ID: "stop", Name: "kill_shell", Arguments: fmt.Sprintf(`{"task_id":%q}`, taskID)},
 					{ID: "goal", Name: "get_goal", Arguments: `{}`},
 
 					{ID: "page", Name: "web_fetch", Arguments: fmt.Sprintf(`{"url":%q}`, base+"/page")},
-					{ID: "skill", Name: "read", Arguments: fmt.Sprintf(`{"path":%q}`, skillPath)},
+					{ID: "skill", Name: "skill", Arguments: `{"skill":"review"}`},
+					{ID: "read", Name: "read", Arguments: fmt.Sprintf(`{"path":%q}`, skillPath)},
+					{ID: "find-file", Name: "glob", Arguments: `{"path":".agents/skills/review","pattern":"*.md"}`},
+					{ID: "find-text", Name: "grep", Arguments: `{"path":".agents/skills/review","pattern":"local controls","output_mode":"content"}`},
 					{ID: "search", Name: "web_search", Arguments: `{"query":"local documentation"}`},
 					{ID: "mcp", Name: "mcp__files__read_text", Arguments: `{}`},
 					{ID: "agent", Name: "subagent", Arguments: `{"agent":"missing-agent","task":"调查界面"}`},
@@ -188,8 +191,13 @@ func TestDesktopLocalSemanticToolLabels(t *testing.T) {
 					}
 				}
 			}
-			if requests.Load() != 11 || len(tools) != 10 || tools["mcp__files__read_text"] == nil || tools["mcp__files__read_text"].Summary != "files: 读取文本" {
+			if requests.Load() != 14 || len(tools) != 13 || tools["mcp__files__read_text"] == nil || tools["mcp__files__read_text"].Summary != "files: 读取文本" {
 				t.Fatalf("real tool projections were not retained: requests=%d tools=%v", requests.Load(), tools)
+			}
+			for name, want := range map[string]string{"skill": "Review the local controls.", "glob": "SKILL.md", "grep": "SKILL.md:5:Review the local controls."} {
+				if tool := tools[name]; tool == nil || !strings.Contains(tool.Output, want) {
+					t.Fatalf("%s result missing: %+v", name, tool)
+				}
 			}
 			for name, tool := range tools {
 				if name == "web_search" {
@@ -220,7 +228,7 @@ func TestDesktopLocalSemanticToolLabels(t *testing.T) {
 				}
 				// 读取目标在无目标时只报动作词：编号和空摘要都不进这一行。
 				for _, text := range []string{"查看任务状态: 后台校验", "读取任务输出: 后台校验", "停止任务: 后台校验", "读取目标",
-					"读取网页:", "SKILL.md", "搜索网页: local documentation", "调用工具: files: 读取文本", "启动智能体: missing-agent"} {
+					"读取网页:", "SKILL.md", "查找文件: *.md", "搜索文件: local controls", "搜索网页: local documentation", "调用工具: files: 读取文本", "启动智能体: missing-agent"} {
 					if !activityTreeContains(tree, text) {
 						return fmt.Errorf("missing native semantic label %q", text)
 					}
@@ -228,7 +236,7 @@ func TestDesktopLocalSemanticToolLabels(t *testing.T) {
 				return nil
 			})
 			app.capture("semantic-tool-labels")
-			for _, name := range []string{"task_status", "task_stop", "get_goal", "web_search", "mcp__files__read_text", "subagent"} {
+			for _, name := range []string{"task_status", "kill_shell", "get_goal", "glob", "grep", "web_search", "mcp__files__read_text", "subagent"} {
 				tool := tools[name]
 				toggle := "activity-item-toggle:" + groupID + ":" + tool.ID
 				app.act(toggle, "press", "")

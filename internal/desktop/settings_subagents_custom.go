@@ -14,7 +14,7 @@ import (
 )
 
 var customSubagentTools = slices.Concat(
-	[]string{"read", "shell", "write", "edit", "web_search", "web_fetch"},
+	[]string{"read", "grep", "glob", "skill", "shell", "write", "edit", "web_search", "web_fetch"},
 	contracts.BrowserToolNames(),
 	[]string{"request_user_input", "update_plan", "respond_to_coordinator", "task_status", "bash_output", "kill_shell", "task_output", "task_stop"},
 )
@@ -295,7 +295,7 @@ func (a *App) customSubagentToolPicker() {
 		ui.Row().Key("subagent-custom-tools").Style(s.Width(s.Fill), s.Wrap(true), s.Gap(10)).Children(func() {
 			for _, name := range customSubagentTools {
 				enabled := slices.Contains(state.subagent.Tools, name)
-				designsystem.Checkbox(&enabled, name).Key("subagent-tool-" + name).Style(s.Width(148)).
+				designsystem.Checkbox(&enabled, name).Key("subagent-tool-" + name).Style(s.Width(166)).
 					Label(tr("Available tools") + " " + name).OnChange(func() {
 					defer state.refreshSubagent()
 					delete(state.subagentFieldErrors, "tools")

@@ -228,6 +228,31 @@ func TestCustomSubagentEditorLayoutAcrossWindowsAndThemes(t *testing.T) {
 			if bounds["Subagent description"].Y <= chosen.Y || bounds["Subagent prompt"].Y <= bounds["Tool access"].Y {
 				t.Fatal("description/tools/prompt order does not follow the form hierarchy")
 			}
+			for _, label := range []string{"Tool access", "Custom tools"} {
+				if err := tt.Click(app.t(label)); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+			}
+			longest, found := tt.Find(app.t("Available tools") + " respond_to_coordinator")
+			if !found || longest.W < 160 {
+				t.Fatalf("coordinator label needs room before the next checkbox: %+v", longest)
+			}
+			for _, name := range []string{"grep", "glob", "skill"} {
+				label := app.t("Available tools") + " " + name
+				rect, ok := tt.Find(label)
+				if !ok || rect.W <= 0 || rect.H <= 0 || rect.X < 0 || rect.X+rect.W > float32(test.width) || rect.Y < 0 || rect.Y+rect.H > 1000 {
+					t.Fatalf("%s clipped: %+v", name, rect)
+				}
+				t.Logf("%s bounds: %+v", name, rect)
+				if err := tt.Click(label); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+				if slices.Contains(app.runtimeUI.subagent.Tools, name) {
+					t.Fatalf("%s still enabled", name)
+				}
+			}
 			if directory := os.Getenv("GCODE_CUSTOM_SUBAGENT_EVIDENCE"); directory != "" {
 				writeCustomSubagentImage(t, tt, directory, test.name+"-form")
 				app.runtimeUI.subagentVisibility().Set(false)
