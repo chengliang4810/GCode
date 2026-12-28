@@ -121,8 +121,11 @@ func (j *RefChange) Apply(state *contracts.Snapshot) ([]string, *contracts.Proje
 		if session.ProjectID != j.before.projectID || !SameRecordedPath(session.CWD, j.before.path) {
 			continue
 		}
+		if expected := SessionBinding(*session).ID; expected != "" && expected != j.repo.worktreeID {
+			continue
+		}
 		session.Branch = j.repo.Branch
-		session.SourceContext = Source(j.repo, session.CWD, session.WorktreeID)
+		session.SourceContext = j.repo.Source(session.CWD)
 		changed = append(changed, session.ID)
 	}
 	if j.switchTo != "" || j.repo.Branch != j.before.branch {

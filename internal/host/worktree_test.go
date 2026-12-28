@@ -1107,3 +1107,31 @@ func waitGitRefs(t *testing.T, core *Host, scope contracts.RepoRefScope) contrac
 	t.Fatal("Git operation did not finish")
 	return contracts.Snapshot{}
 }
+
+func TestRollbackKeepsReplacementAtSameWorktreePath(t *testing.T) {
+	repo := temporaryGitRepository(t)
+	ctx := t.Context()
+	checkout, err := gitworkspace.PrepareCheckout(ctx, contracts.GeneralSettings{}, contracts.Project{Path: repo, GitDetected: true},
+		contracts.CheckoutPlan{Kind: contracts.CheckoutNew}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = gitworkspace.Output(ctx, repo, "worktree", "remove", "--", checkout.CWD); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = gitworkspace.Output(ctx, repo, "worktree", "add", "--", checkout.CWD, checkout.Branch); err != nil {
+		t.Fatal(err)
+	}
+	if gitworkspace.WorktreeID(checkout.CWD) == checkout.WorktreeID {
+		stamp := time.Now().Add(-time.Minute)
+		if err := os.Chtimes(filepath.Join(checkout.CWD, ".git"), stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := gitworkspace.Cleanup(checkout); err == nil {
+		t.Fatal("accepted replacement for cleanup")
+	}
+	if ref, err := gitworkspace.Output(ctx, checkout.CWD, "symbolic-ref", "--short", "HEAD"); err != nil || ref != checkout.Branch {
+		t.Fatalf("replacement lost: %q %v", ref, err)
+	}
+}

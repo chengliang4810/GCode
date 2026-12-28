@@ -24,10 +24,13 @@ type GitCommitService interface {
 }
 
 type GitStatus struct {
-	Branch   string   `json:"branch"`
-	Revision string   `json:"revision"`
-	Staged   []string `json:"staged"`
-	Unstaged []string `json:"unstaged"`
+	Branch string `json:"branch"`
+	// Revision binds the staged and all-files selections to this checkout.
+	// Clients return it unchanged with the chosen IncludeAll value.
+	Revision        string   `json:"revision"`
+	Staged          []string `json:"staged"`
+	Unstaged        []string `json:"unstaged"`
+	IncludeAllError string   `json:"includeAllError,omitempty"`
 }
 
 type GitCommitRequest struct {

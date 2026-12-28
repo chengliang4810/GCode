@@ -5,8 +5,9 @@ import (
 	"strings"
 
 	"gcode/internal/contracts"
-	"gcode/internal/designsystem"
+	"gcode/internal/design"
 
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -54,8 +55,13 @@ func (s *State) gitCommitButton() {
 	}
 	disabled := func() bool {
 		state := status.Get()
-		return busy() || state == nil || strings.TrimSpace(message.Get()) == "" ||
-			len(state.Staged) == 0 && (!includeAll.Get() || len(state.Unstaged) == 0)
+		if busy() || state == nil || strings.TrimSpace(message.Get()) == "" {
+			return true
+		}
+		if includeAll.Get() {
+			return state.IncludeAllError != "" || len(state.Unstaged) == 0
+		}
+		return len(state.Staged) == 0
 	}
 	submit := func() {
 		if disabled() {
@@ -100,12 +106,14 @@ func (s *State) gitCommitButton() {
 		}
 	})
 	viewport := ui.Current().Size()
-	ui.Dialog(visible, func(panel ui.Element) {
+	p := s.palette()
+	designsystem.Dialog(visible, p, func(panel ui.Element) {
+		panel.Style(style.Padding(20), style.Gap(12), style.MinWidth(280), style.MaxWidth(560))
 		panel.Key("git-commit-dialog").Label(tr("Commit changes")).Style(style.Gap(12),
 			style.Width(func() float32 { return max(1, min(560, viewport.Get().Width-40)) }),
 			style.MaxHeight(func() float32 { return max(1, viewport.Get().Height-40) }))
 		ui.Text(tr("Commit changes"))
-		ui.ScrollView().Key("git-commit-content").Style(style.Width(style.Fill), style.Gap(10), style.MaxHeight(func() float32 { return max(1, viewport.Get().Height-200) })).Children(func() {
+		designsystem.ScrollViewport(ui.NewScrollState()).Key("git-commit-content").Style(style.Width(style.Fill), style.Gap(10), style.MaxHeight(func() float32 { return max(1, viewport.Get().Height-200) })).Children(func() {
 			input := designsystem.TextAreaSignal(message).Placeholder(tr("Commit message"))
 			input.Element.Key("git-commit-message").Label(tr("Commit message")).Disabled(pending.Get).AutoFocus().Style(style.Width(style.Fill), style.Height(90))
 			ui.Show(loading.Get, func() { ui.Text(tr("Loading changes…")) })
@@ -115,12 +123,19 @@ func (s *State) gitCommitButton() {
 					return
 				}
 				ui.Text(tr("Branch") + " — " + state.Branch)
-				if len(state.Staged)+len(state.Unstaged) == 0 {
+				if len(state.Staged)+len(state.Unstaged) == 0 && state.IncludeAllError == "" {
 					ui.Text(tr("No changes to commit."))
 					return
 				}
-				if len(state.Unstaged) > 0 {
-					designsystem.CheckboxSignal(includeAll, tr("Include all unstaged and untracked files")).Key("git-commit-all").Disabled(pending.Get)
+				if len(state.Unstaged) > 0 || state.IncludeAllError != "" {
+					designsystem.CheckboxSignal(includeAll, tr("Include all unstaged and untracked files")).Key("git-commit-all").
+						Disabled(func() bool { return pending.Get() || state.IncludeAllError != "" })
+				}
+				if state.IncludeAllError != "" {
+					ui.Column().Style(style.Width(style.Fill), style.Padding(0, design.SpaceMD, 0, 0)).Children(func() {
+						ui.Text(state.IncludeAllError).Key("git-commit-all-error").Role(ui.RoleAlert).Label(state.IncludeAllError).
+							Selectable().Style(style.Width(style.Fill), style.TextColor(p.Readable(p.Danger)))
+					})
 				}
 				if len(state.Staged) > 0 {
 					ui.Text(tr("Staged changes"))

@@ -9,85 +9,145 @@ import (
 	"gcode/internal/gitworkspace"
 )
 
-func (e *Host) gitScopeLocked(ctx context.Context, request contracts.GitHistoryRequest) (projectID, directory string, err error) {
+type gitScope struct {
+	projectID, directory string
+	binding              gitworkspace.WorktreeBinding
+}
+
+func (e *Host) gitScopeLocked(ctx context.Context, request contracts.GitHistoryRequest) (gitScope, error) {
+	var scope gitScope
 	if err := e.checkLocked(ctx); err != nil {
-		return "", "", err
+		return scope, err
 	}
 	if request.SessionID != "" {
 		index := e.state.SessionIndex(request.SessionID)
 		if index < 0 {
-			return "", "", errors.New("session not found")
+			return scope, errors.New("session not found")
 		}
 		session := e.state.Sessions[index]
 		if request.ProjectID != "" && session.ProjectID != request.ProjectID {
-			return "", "", errors.New("session belongs to a different project")
+			return scope, errors.New("session belongs to a different project")
 		}
-		projectID, directory = session.ProjectID, session.CWD
+		scope = gitScope{session.ProjectID, session.CWD, gitworkspace.SessionBinding(session)}
 	} else {
 		for _, project := range e.state.Projects {
 			if project.ID == request.ProjectID {
-				projectID, directory = project.ID, project.Path
+				scope.projectID, scope.directory = project.ID, project.Path
+				scope.binding = gitworkspace.ProjectBinding(project)
 				break
 			}
 		}
 	}
-	if directory == "" {
-		return "", "", errors.New("working directory is unavailable")
+	if scope.directory == "" {
+		return scope, errors.New("working directory is unavailable")
 	}
-	return projectID, directory, nil
+	return scope, nil
+}
+
+func (e *Host) gitReadScope(ctx context.Context, request contracts.GitHistoryRequest) (gitScope, error) {
+	e.mu.Lock()
+	scope, err := e.gitScopeLocked(ctx, request)
+	e.mu.Unlock()
+	if err != nil {
+		return scope, err
+	}
+	return scope, scope.binding.Verify(ctx, scope.directory)
 }
 
 func (e *Host) ListGitHistory(ctx context.Context, request contracts.GitHistoryRequest) (contracts.GitHistoryResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	e.mu.Lock()
-	_, directory, err := e.gitScopeLocked(ctx, request)
-	e.mu.Unlock()
+	scope, err := e.gitReadScope(ctx, request)
 	if err != nil {
 		return contracts.GitHistoryResult{}, err
 	}
-	return gitworkspace.History(ctx, directory)
+	history, err := gitworkspace.History(ctx, scope.directory)
+	if err == nil {
+		err = scope.binding.Verify(ctx, scope.directory)
+	}
+	if err != nil {
+		return contracts.GitHistoryResult{}, err
+	}
+	return history, nil
 }
 
 func (e *Host) GitStatus(ctx context.Context, request contracts.GitHistoryRequest) (contracts.GitStatus, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	e.mu.Lock()
-	_, directory, err := e.gitScopeLocked(ctx, request)
-	e.mu.Unlock()
+	scope, err := e.gitReadScope(ctx, request)
 	if err != nil {
 		return contracts.GitStatus{}, err
 	}
-	return gitworkspace.Status(ctx, directory)
+	status, err := gitworkspace.Status(ctx, scope.directory)
+	if err == nil {
+		err = scope.binding.Verify(ctx, scope.directory)
+	}
+	if err != nil {
+		return contracts.GitStatus{}, err
+	}
+	return status, nil
 }
 
 func (e *Host) CommitGit(ctx context.Context, request contracts.GitCommitRequest) (contracts.GitCommitResult, error) {
 	e.mu.Lock()
-	projectID, directory, err := e.gitScopeLocked(ctx, request.Scope)
+	scope, err := e.gitScopeLocked(ctx, request.Scope)
+	e.mu.Unlock()
 	if err != nil {
-		e.mu.Unlock()
 		return contracts.GitCommitResult{}, err
 	}
+	probe, cancel := context.WithTimeout(ctx, gitworkspace.SourceTimeout)
+	target, err := gitworkspace.ResolveWorktree(probe, scope.directory)
+	cancel()
+	if err != nil {
+		return contracts.GitCommitResult{}, err
+	}
+	if scope.binding.ID != "" && scope.binding.ID != target.ID {
+		return contracts.GitCommitResult{}, gitworkspace.ErrWorktreeChanged
+	}
+
+	// Publish the reservation and capture already admitted runs under the
+	// same gate as acceptExecutionLocked. Git and hooks run outside the gate.
+	e.mu.Lock()
+	current, err := e.gitScopeLocked(ctx, request.Scope)
+	if err != nil || current != scope {
+		e.mu.Unlock()
+		if err == nil {
+			err = errors.New("the checkout changed, refresh before committing")
+		}
+		return contracts.GitCommitResult{}, err
+	}
+	active := make(map[string]struct{}, len(e.runs))
 	for id := range e.runs {
-		if index := e.state.SessionIndex(id); index >= 0 && gitworkspace.SameRecordedPath(e.state.Sessions[index].CWD, directory) {
-			e.mu.Unlock()
-			return contracts.GitCommitResult{}, errors.New("wait for the active agent to finish before committing")
+		if index := e.state.SessionIndex(id); index >= 0 {
+			active[e.state.Sessions[index].CWD] = struct{}{}
 		}
 	}
-	job, finish, err := e.git.Begin(ctx, projectID, gitworkspace.Exclusive, "")
+	job, finish, err := e.git.BeginCommit(ctx, scope.projectID, target.Root)
 	e.mu.Unlock()
 	if err != nil {
 		return contracts.GitCommitResult{}, err
 	}
 	defer finish()
-	result, err := gitworkspace.Commit(job, directory, request)
+	for cwd := range active {
+		busy, err := gitworkspace.InCommitWorktree(job, target.Root, cwd)
+		if err != nil {
+			return contracts.GitCommitResult{}, err
+		}
+		if busy {
+			return contracts.GitCommitResult{}, errors.New("wait for the active agent to finish before committing")
+		}
+	}
+	if err := target.Verify(job, scope.directory); err != nil {
+		return contracts.GitCommitResult{}, err
+	}
+	result, err := gitworkspace.Commit(job, target.Root, request)
 	if err != nil {
 		return contracts.GitCommitResult{}, err
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, project := range e.state.Projects {
-		if project.ID == projectID {
+		if project.ID == scope.projectID {
 			e.scheduleProjectFilesLocked(project)
 			break
 		}

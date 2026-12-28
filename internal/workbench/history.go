@@ -212,7 +212,7 @@ func (s *State) historyView() {
 				ui.Text(tr("No matching commits."))
 				return
 			}
-			ui.ScrollView().Style(style.Grow(1), style.Width(style.Fill), style.Padding(0, 8)).Children(func() {
+			designsystem.ScrollViewport(ui.NewScrollState()).Style(style.Grow(1), style.Width(style.Fill), style.Padding(0, 8)).Children(func() {
 				for i, commit := range s.gitHistory.result.Commits {
 					if !strings.Contains(strings.ToLower(commit.SHA+commit.Subject+commit.Author), query) {
 						continue
@@ -233,9 +233,10 @@ func (s *State) historyView() {
 						if !narrow {
 							ui.Text(commit.Author).Style(style.Width(88), style.SingleLine(true), style.TextColor(p.Muted), style.FontSize(design.TextSize(design.TextSmall)))
 							ui.Text(date(commit.AuthoredAt, "Jan 2")).Style(style.Width(88), style.SingleLine(true), style.TextColor(p.Muted), style.FontSize(design.TextSize(design.TextSmall)))
-							ui.Text(shortSHA(commit.SHA)).Style(style.Width(74), style.Font("Geist Mono"), style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(p.Muted))
+							ui.Text(shortSHA(commit.SHA)).Style(style.Width(74), style.Font("Ioskeley Mono"), style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(p.Muted))
 						}
 					}).ContextMenu(func(m *ui.Menu) {
+						designsystem.Menu(m)
 						m.Item(tr("Copy commit SHA")).OnClick(func() {
 							c.WriteClipboard(commit.SHA)
 						})
@@ -244,14 +245,14 @@ func (s *State) historyView() {
 			})
 		})
 	})
-	ui.DialogFor(s.commitID, func(id string, panel ui.Element) {
+	designsystem.DialogFor(s.commitID, s.palette(), func(id string, panel ui.Element) {
 		for _, commit := range s.gitHistory.result.Commits {
 			if commit.SHA != id {
 				continue
 			}
 			panel.Label(commit.Subject)
 			ui.Text(commit.Subject).Style(style.FontSize(design.TextSize(design.TextXL)), style.FontWeight(600))
-			ui.Text(commit.SHA).Style(style.Font("Geist Mono"), style.FontSize(design.TextSize(design.TextSmall))).Selectable()
+			ui.Text(commit.SHA).Style(style.Font("Ioskeley Mono"), style.FontSize(design.TextSize(design.TextSmall))).Selectable()
 			if len(commit.Refs) > 0 {
 				refs := strings.Join(commit.Refs, ", ")
 				label := ui.Text(refs).Style(style.MaxLines(3)).Selectable()

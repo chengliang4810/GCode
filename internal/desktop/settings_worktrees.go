@@ -71,8 +71,8 @@ func worktreeChoice(key, title string, value *ui.Signal[string], options []setti
 		icon("alt-arrow-down", 13)
 	})
 	choice.Popup(func(panel ui.Element) {
-		designsystem.SelectPopup(panel).Style(style.MinWidth(200), style.MaxWidth(320)).Children(func() {
-			ui.ScrollView().Style(style.MaxHeight(280)).Children(func() {
+		designsystem.SelectPopup(panel, choice.Trigger).Style(style.MinWidth(200), style.MaxWidth(320)).Children(func() {
+			designsystem.ScrollViewport(ui.NewScrollState()).Style(style.MaxHeight(280)).Children(func() {
 				for _, opt := range options {
 					designsystem.SelectItem(choice.Item(opt.value)).Label(opt.label).Children(func() {
 						ui.Text(opt.label).Style(style.Grow(1), style.SingleLine(true))
@@ -139,7 +139,7 @@ func (a *App) projectWorktrees(service contracts.WorktreeService, project contra
 			})
 		})
 		ui.Show(func() bool { return failure.Get() != "" }, func() {
-			a.settingsInlineError("worktrees-error", failure.Peek(), 120)
+			inlineError(a.palette, "worktrees-error", failure.Peek(), 120)
 		})
 		ui.Show(func() bool { return loading.Get() && rows.Get() == nil }, func() {
 			ui.Text(tr("Loading worktrees…"))
@@ -216,7 +216,7 @@ func (a *App) projectWorktrees(service contracts.WorktreeService, project contra
 			if creating.Peek() {
 				primaryButton(tr("Create")).Key("worktree-confirm-create").Disabled(func() bool { return busy.Get() || base.Get() == "" }).OnClick(submit)
 			} else {
-				dangerButton(tr("Remove")).Key("worktree-confirm-remove").Disabled(busy.Get).OnClick(submit)
+				designsystem.HoldDelete(tr("Remove"), busy.Get, submit).Key("worktree-confirm-remove")
 			}
 		})
 	})
@@ -282,7 +282,7 @@ func (a *App) worktreeRow(project contracts.Project, row contracts.WorktreeStatu
 			}
 		})
 	}).Tooltip(tree.Path)
-	a.drawSettingsDialogContent(key+"-dialog", func() string { return title }, details, 520, func() bool { return false }, func() string { return "" }, func() {
+	a.drawSettingsDialogContent(key+"-dialog", func() string { return title }, details, 520, func() bool { return false }, nil, func() {
 		ui.Text(tree.Path).Selectable()
 		ui.Text(reason)
 		for _, session := range row.Sessions {

@@ -3,6 +3,7 @@ package gitworkspace
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"sync"
 	"time"
 )
@@ -17,6 +18,7 @@ const (
 
 type operation struct {
 	projectID, requestID string
+	commitRoot           string
 	access               Access
 	cancel               context.CancelFunc
 	checkout             chan struct{}
@@ -32,7 +34,15 @@ type Operations struct {
 var ErrBusy = errors.New("repository operation is already running")
 
 func (o *Operations) Begin(parent context.Context, projectID string, access Access, requestID string) (context.Context, func(), error) {
-	ctx, job, err := o.register(parent, projectID, access, requestID)
+	return o.begin(parent, &operation{projectID: projectID, access: access, requestID: requestID})
+}
+
+func (o *Operations) BeginCommit(parent context.Context, projectID, root string) (context.Context, func(), error) {
+	return o.begin(parent, &operation{projectID: projectID, access: Exclusive, commitRoot: CanonicalPath(root)})
+}
+
+func (o *Operations) begin(parent context.Context, job *operation) (context.Context, func(), error) {
+	ctx, err := o.register(parent, job)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -65,41 +75,85 @@ func (o *Operations) finish(job *operation) {
 	o.done.Done()
 }
 
-func (o *Operations) register(parent context.Context, projectID string, access Access, requestID string) (context.Context, *operation, error) {
+func (o *Operations) register(parent context.Context, job *operation) (context.Context, error) {
 	if err := parent.Err(); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.stopped {
-		return nil, nil, context.Canceled
+		return nil, context.Canceled
 	}
-	var checkout chan struct{}
 	for running := range o.active {
-		if requestID != "" && requestID == running.requestID {
-			return nil, nil, errors.New("this request's checkout is already being prepared")
+		if job.requestID != "" && job.requestID == running.requestID {
+			return nil, errors.New("this request's checkout is already being prepared")
 		}
-		if projectID != running.projectID {
+		if job.commitRoot != "" && running.commitRoot != "" {
+			if job.commitRoot == running.commitRoot {
+				return nil, ErrBusy
+			}
 			continue
 		}
-		if access == Prepare && running.access == Prepare {
-			checkout = running.checkout
+		if job.projectID != running.projectID {
+			continue
 		}
-		if access == Exclusive || running.access == Exclusive {
-			return nil, nil, ErrBusy
+		if job.access == Prepare && running.access == Prepare {
+			job.checkout = running.checkout
+		}
+		if job.access == Exclusive || running.access == Exclusive {
+			return nil, ErrBusy
 		}
 	}
 	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
+	job.cancel = cancel
 	if o.active == nil {
 		o.active = make(map[*operation]struct{})
 	}
-	if access == Prepare && checkout == nil {
-		checkout = make(chan struct{}, 1)
+	if job.access == Prepare && job.checkout == nil {
+		job.checkout = make(chan struct{}, 1)
 	}
-	job := &operation{checkout: checkout, projectID: projectID, requestID: requestID, access: access, cancel: cancel}
 	o.active[job] = struct{}{}
 	o.done.Add(1)
-	return ctx, job, nil
+	return ctx, nil
+}
+
+// A subdirectory can be another repository or a linked worktree. Ask Git for
+// its actual root only when the directory lies below a committing checkout.
+func InCommitWorktree(ctx context.Context, root, directory string) (bool, error) {
+	root, directory = CanonicalPath(root), CanonicalPath(directory)
+	if root == directory {
+		return true, nil
+	}
+	relative, err := filepath.Rel(root, directory)
+	if err != nil || !filepath.IsLocal(relative) {
+		return false, nil
+	}
+	top, err := Output(ctx, directory, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return false, err
+	}
+	return root == CanonicalPath(top), nil
+}
+
+func (o *Operations) CheckRun(ctx context.Context, directory string) error {
+	o.mu.Lock()
+	var roots []string
+	for job := range o.active {
+		if job.commitRoot != "" {
+			roots = append(roots, job.commitRoot)
+		}
+	}
+	o.mu.Unlock()
+	for _, root := range roots {
+		busy, err := InCommitWorktree(ctx, root, directory)
+		if err != nil {
+			return err
+		}
+		if busy {
+			return errors.New("wait for the Git commit to finish before starting a session")
+		}
+	}
+	return nil
 }
 
 func (o *Operations) Close() {

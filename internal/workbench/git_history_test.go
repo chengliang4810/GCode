@@ -5,6 +5,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,6 +42,9 @@ func TestGitHistorySurfaceLoadsRefreshesAndScopes(t *testing.T) {
 	if !tt.HasText("real host commit") || !tt.HasText("host author") {
 		t.Fatalf("missing real data: %v", tt.Texts())
 	}
+	git(one.CWD, "branch", "topic,HEAD")
+	git(one.CWD, "tag", "v1,stable")
+	git(one.CWD, "switch", "-c", "topic,a")
 	git(one.CWD, "commit", "--allow-empty", "-m", "after refresh")
 	if err := tt.Click("Refresh"); err != nil {
 		t.Fatal(err)
@@ -49,6 +53,24 @@ func TestGitHistorySurfaceLoadsRefreshesAndScopes(t *testing.T) {
 	if !tt.HasText("after refresh") {
 		t.Fatal("refresh did not query host")
 	}
+	commits := s.gitHistory.result.Commits
+	if len(commits) != 2 || !commitIsHead(commits[0]) || commitIsHead(commits[1]) {
+		t.Fatalf("only the current commit should be HEAD: %+v", commits)
+	}
+	if !tt.HasText("topic,HEAD") || !tt.HasText("tag: v1,stable") || !tt.HasText("HEAD -> topic,a") {
+		t.Fatalf("split ref labels: %v", tt.Texts())
+	}
+	if err := tt.Click("real host commit"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText(strings.Join(commits[1].Refs, ", ")) {
+		t.Fatalf("missing original ref names in details: %v", tt.Texts())
+	}
+	if err := tt.Click("Close"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	generation := s.gitHistory.generation
 	s.Update(snapshot)
 	if s.gitHistory.generation != generation {

@@ -13,6 +13,15 @@ import (
 	"gcode/internal/processutil"
 )
 
+var errNotRepository = errors.New("not a git repository")
+
+// rev-parse also exits 128 for an invalid -C path or broken Git metadata.
+func missingRepository(diagnostic string) bool {
+	return diagnostic == "fatal: not a git repository (or any of the parent directories): .git" ||
+		strings.HasPrefix(diagnostic, "fatal: not a git repository (or any parent up to mount point ") &&
+			strings.HasSuffix(diagnostic, "Stopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).")
+}
+
 func run(ctx context.Context, directory, index string, input []byte, args ...string) (string, error) {
 	if directory == "" || len(args) == 0 {
 		return "", errors.New("missing Git operation or checkout")
@@ -33,6 +42,10 @@ func run(ctx context.Context, directory, index string, input []byte, args ...str
 			command.Env = append(command.Env, entry)
 		}
 	}
+	probeRoot := len(args) == 2 && args[0] == "rev-parse" && args[1] == "--show-toplevel"
+	if probeRoot {
+		command.Env = append(command.Env, "LC_ALL=C")
+	}
 	if input != nil {
 		command.Stdin = bytes.NewReader(input)
 	}
@@ -43,7 +56,11 @@ func run(ctx context.Context, directory, index string, input []byte, args ...str
 		return "", ctx.Err()
 	}
 	if err != nil {
-		return "", fmt.Errorf("git %s: %s: %w", args[0], strings.TrimSpace(diagnostic.String()), err)
+		message := strings.TrimSpace(diagnostic.String())
+		if probeRoot && command.ProcessState != nil && command.ProcessState.ExitCode() == 128 && missingRepository(message) {
+			return "", fmt.Errorf("git %s: %w: %w", args[0], errNotRepository, err)
+		}
+		return "", fmt.Errorf("git %s: %s: %w", args[0], message, err)
 	}
 	return string(output), nil
 }

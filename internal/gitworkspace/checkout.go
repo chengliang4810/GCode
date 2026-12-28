@@ -2,10 +2,8 @@ package gitworkspace
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
-	"gcode/internal/storage"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,11 +14,13 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/repohost"
+	"gcode/internal/storage"
 )
 
 type Repository struct {
 	PullRequestsURL    string
 	Root, Branch, Head string
+	worktreeID         string
 	ProjectPath        string
 	ProjectBranch      string
 	Refs               []contracts.RepoRef
@@ -34,16 +34,8 @@ type Checkout struct {
 	Source                  *contracts.ConversationSourceContext
 	Repo                    *Repository
 	Owned, Accepted         bool
+	followCurrent           bool
 	baseSHA                 string
-}
-
-func WorktreeID(path string) string {
-	canonical := CanonicalPath(path)
-	// Reusing a directory for a different checkout must not transfer cleanup ownership.
-	if gitfile, err := os.Lstat(filepath.Join(path, ".git")); err == nil && gitfile.Mode().IsRegular() {
-		canonical = fmt.Sprintf("%s\x00%d", canonical, gitfile.ModTime().UnixNano())
-	}
-	return fmt.Sprintf("worktree-%x", sha256.Sum256([]byte(canonical)))[:29]
 }
 
 func CanonicalPath(path string) string {
@@ -70,62 +62,38 @@ func SameRecordedPath(left, right string) bool {
 }
 
 func Inspect(ctx context.Context, directory string) (*Repository, error) {
-	root, err := Output(ctx, directory, "rev-parse", "--show-toplevel")
+	repo, err := inspect(ctx, directory, true)
 	if err != nil {
 		return nil, err
 	}
-	root = filepath.Clean(root)
-	branch, _ := Output(ctx, directory, "symbolic-ref", "--quiet", "--short", "HEAD")
-	head, _ := Output(ctx, directory, "rev-parse", "--verify", "HEAD")
-	data, err := Output(ctx, directory, "worktree", "list", "--porcelain", "-z")
-	if err != nil {
-		return nil, err
+	for i, ref := range repo.Refs {
+		for _, tree := range repo.Trees {
+			if tree.Branch == ref.Name {
+				repo.Refs[i].WorktreePath = tree.Path
+				break
+			}
+		}
 	}
-	repo := &Repository{Root: root, Branch: branch, Head: head, ProjectPath: directory, ProjectBranch: branch}
+	return repo, nil
+}
+
+func (repo *Repository) readRefs(ctx context.Context, directory string) error {
+	repo.ProjectPath, repo.ProjectBranch = directory, repo.Branch
 	if remote, err := Output(ctx, directory, "config", "--get", "remote.origin.url"); err == nil {
 		repo.PullRequestsURL = repohost.PullRequestsURL(remote)
 	}
-	var tree contracts.Worktree
-	for _, field := range strings.Split(data, "\x00") {
-		if strings.HasPrefix(field, "worktree ") {
-			if tree.Path != "" {
-				repo.Trees = append(repo.Trees, tree)
-			}
-			path := filepath.Clean(strings.TrimPrefix(field, "worktree "))
-			tree = contracts.Worktree{ID: WorktreeID(path), Path: path, Name: filepath.Base(path)}
-		} else if strings.HasPrefix(field, "branch refs/heads/") {
-			tree.Branch = strings.TrimPrefix(field, "branch refs/heads/")
-		}
-	}
-	if tree.Path != "" {
-		repo.Trees = append(repo.Trees, tree)
-	}
 	refs, err := Output(ctx, directory, "for-each-ref", "--format=%(refname)", "refs/heads")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, name := range strings.Split(refs, "\n") {
 		name = strings.TrimPrefix(strings.TrimSpace(name), "refs/heads/")
 		if name == "" {
 			continue
 		}
-		ref := contracts.RepoRef{Name: name, Current: name == branch}
-		for _, tree := range repo.Trees {
-			if tree.Branch == name {
-				ref.WorktreePath = tree.Path
-				break
-			}
-		}
-		repo.Refs = append(repo.Refs, ref)
+		repo.Refs = append(repo.Refs, contracts.RepoRef{Name: name, Current: name == repo.Branch})
 	}
-	return repo, nil
-}
-
-func Source(repo *Repository, cwd, treeID string) *contracts.ConversationSourceContext {
-	if treeID == "" {
-		treeID = WorktreeID(repo.Root)
-	}
-	return &contracts.ConversationSourceContext{CheckoutID: treeID, RepoRoot: repo.Root, CWD: cwd, Branch: repo.Branch, HeadSHA: repo.Head, ObservedAt: time.Now()}
+	return nil
 }
 
 type CheckoutRequest struct {
@@ -171,34 +139,86 @@ func (c *Checkout) Tree() (contracts.Worktree, error) {
 	return contracts.Worktree{}, errors.New("new worktree is unavailable")
 }
 
+// A prepared checkout can wait on the host's mutation gate. Resolve a
+// changed implicit selection before creating any conversation records.
+func (c *Checkout) Confirm(ctx context.Context) error {
+	if c.Repo == nil {
+		return nil
+	}
+	binding := WorktreeBinding{Root: c.Repo.Root, ID: c.Repo.worktreeID}
+	matched, err := c.Repo.readWorktrees(ctx, c.CWD, false)
+	if err != nil {
+		return err
+	}
+	if err := binding.Verify(ctx, c.CWD); err != nil {
+		return err
+	}
+	if matched {
+		return nil
+	}
+	if !c.followCurrent {
+		return errors.New("the selected checkout changed; refresh repository refs")
+	}
+	current, err := Inspect(ctx, c.CWD)
+	if err != nil {
+		return err
+	}
+	if current.worktreeID != binding.ID {
+		return ErrWorktreeChanged
+	}
+	c.Branch, c.Repo, c.Source = current.Branch, current, current.Source(c.CWD)
+	return nil
+}
+
 func PrepareCheckout(ctx context.Context, general contracts.GeneralSettings, project contracts.Project, plan contracts.CheckoutPlan, dataDirectory string) (*Checkout, error) {
 	repo, err := Inspect(ctx, project.Path)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		if plan.Kind == contracts.CheckoutCurrent && !project.GitDetected && plan.Branch == "" {
+		if plan.Kind == contracts.CheckoutCurrent && plan.Branch == "" && allowPlainProject(project, err) {
 			// Plain directories remain valid projects. Other checkout choices
 			// require Git and must never silently fall back to this directory.
 			return &Checkout{ProjectID: project.ID, ProjectPath: project.Path, CWD: project.Path}, nil
 		}
 		return nil, err
 	}
-	checkout := &Checkout{ProjectID: project.ID, ProjectPath: project.Path, CWD: project.Path, Branch: repo.Branch, Repo: repo}
+	return repo.prepareCheckout(ctx, general, project, plan, dataDirectory)
+}
+
+func (repo *Repository) prepareCheckout(ctx context.Context, general contracts.GeneralSettings,
+	project contracts.Project, plan contracts.CheckoutPlan, dataDirectory string,
+) (*Checkout, error) {
+	if recorded := ProjectBinding(project); recorded.ID != "" && recorded.ID != repo.worktreeID {
+		return nil, ErrWorktreeChanged
+	}
+	checkout := &Checkout{ProjectID: project.ID, ProjectPath: project.Path, CWD: project.Path, Branch: plan.Branch}
 	switch plan.Kind {
 	case contracts.CheckoutCurrent:
+		checkout.followCurrent = plan.Branch == ""
 		if plan.Branch != "" && plan.Branch != repo.Branch {
 			return nil, errors.New("the selected branch changed; refresh repository refs")
 		}
 	case contracts.CheckoutReuse:
-		found := false
-		for _, tree := range repo.Trees {
-			if SamePath(tree.Path, plan.Path) && tree.Branch == plan.Branch && (plan.WorktreeID == "" || plan.WorktreeID == tree.ID) {
-				checkout.CWD, checkout.Branch, checkout.WorktreeID, found = tree.Path, tree.Branch, tree.ID, true
+		for _, recorded := range project.Worktrees {
+			if SameRecordedPath(recorded.Path, plan.Path) && recorded.ID != "" {
+				if plan.WorktreeID != "" && plan.WorktreeID != recorded.ID {
+					return nil, ErrWorktreeChanged
+				}
+				plan.WorktreeID = recorded.ID
 				break
 			}
 		}
-		if !found {
+		for _, tree := range repo.Trees {
+			if SamePath(tree.Path, plan.Path) && tree.Branch == plan.Branch {
+				if tree.ID == "" || plan.WorktreeID != "" && plan.WorktreeID != tree.ID {
+					return nil, ErrWorktreeChanged
+				}
+				checkout.CWD, checkout.WorktreeID = tree.Path, tree.ID
+				break
+			}
+		}
+		if checkout.WorktreeID == "" {
 			return nil, errors.New("the selected worktree no longer belongs to this repository")
 		}
 	case contracts.CheckoutNew:
@@ -231,7 +251,7 @@ func PrepareCheckout(ctx context.Context, general contracts.GeneralSettings, pro
 			}
 			break
 		}
-		checkout.Branch, checkout.WorktreeID = general.WorktreeBranchName(name), WorktreeID(checkout.CWD)
+		checkout.Branch = general.WorktreeBranchName(name)
 		checkout.baseSHA = sha
 		if _, err := Output(ctx, project.Path, "show-ref", "--verify", "--quiet", "refs/heads/"+checkout.Branch); err == nil {
 			_ = worktrees.Remove(name)
@@ -244,6 +264,7 @@ func PrepareCheckout(ctx context.Context, general contracts.GeneralSettings, pro
 			_ = worktrees.Remove(name)
 			return checkout, err
 		}
+		checkout.WorktreeID = WorktreeID(checkout.CWD)
 	default:
 		return nil, errors.New("unknown checkout kind")
 	}
@@ -251,8 +272,24 @@ func PrepareCheckout(ctx context.Context, general contracts.GeneralSettings, pro
 	if err != nil {
 		return checkout, err
 	}
+	if checkout.Branch != "" && checkout.Branch != selected.Branch {
+		return checkout, errors.New("the selected branch changed; refresh repository refs")
+	}
+	expectedID := repo.worktreeID
+	if plan.Kind != contracts.CheckoutCurrent {
+		expectedID = checkout.WorktreeID
+		if !SamePath(selected.Root, checkout.CWD) {
+			return checkout, ErrWorktreeChanged
+		}
+		if err := verifyRepository(ctx, project.Path, checkout.CWD); err != nil {
+			return checkout, err
+		}
+		selected.ProjectPath, selected.ProjectBranch = project.Path, repo.Branch
+	}
+	if selected.worktreeID != expectedID {
+		return checkout, ErrWorktreeChanged
+	}
 	if plan.Kind == contracts.CheckoutNew {
-		checkout.WorktreeID = WorktreeID(checkout.CWD)
 		baseRef := strings.TrimPrefix(plan.Base, "refs/heads/")
 		if baseRef == "" || baseRef == "HEAD" {
 			baseRef = repo.Branch
@@ -266,8 +303,7 @@ func PrepareCheckout(ctx context.Context, general contracts.GeneralSettings, pro
 			}
 		}
 	}
-	selected.ProjectPath, selected.ProjectBranch = project.Path, repo.Branch
-	checkout.Repo, checkout.Source = selected, Source(selected, checkout.CWD, checkout.WorktreeID)
+	checkout.Branch, checkout.Repo, checkout.Source = selected.Branch, selected, selected.Source(checkout.CWD)
 	return checkout, nil
 }
 
@@ -382,7 +418,7 @@ func Cleanup(checkout *Checkout) error {
 		return fmt.Errorf("unaccepted checkout retained at %q on branch %q: %w", checkout.CWD, checkout.Branch, cause)
 	}
 	if info, err := os.Lstat(checkout.CWD); err == nil {
-		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || checkout.WorktreeID == "" || WorktreeID(checkout.CWD) != checkout.WorktreeID {
 			return retained(errors.New("checkout directory identity changed"))
 		}
 		if err := RemoveClean(ctx, checkout.ProjectPath, checkout.CWD, checkout.Branch, checkout.baseSHA); err != nil {

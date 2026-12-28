@@ -194,7 +194,7 @@ func TestWorktreesSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	click(remove)
-	click("Remove")
+	holdDelete(t, tt, "Remove")
 	if _, err := os.Stat(tree.Path); !os.IsNotExist(err) {
 		t.Fatalf("worktree remained after confirmation: %v, %v", err, tt.Texts())
 	}

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -98,5 +99,53 @@ func TestRemoteGitHistoryUsesHostAndAuthentication(t *testing.T) {
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous request accepted: %d", response.Code)
+	}
+}
+
+func TestRemoteGitHistoryPreservesCommaRefs(t *testing.T) {
+	host, project := remoteGitProject(t)
+	ctx := t.Context()
+	for _, args := range [][]string{
+		{"branch", "topic,HEAD"},
+		{"tag", "-a", "v1,stable", "-m", "annotated"},
+		{"switch", "-c", "topic,a"},
+		{"commit", "--allow-empty", "-m", "current"},
+	} {
+		if _, err := gitworkspace.Output(ctx, project.Path, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	devices, token := testPairedDevices(t, hostauth.Admin)
+	handler, err := (Server{Core: host, Devices: devices}).Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(handler)
+	defer server.Close()
+	client, err := NewClient(server.URL, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+
+	scope := contracts.GitHistoryRequest{ProjectID: project.ID}
+	local, err := host.ListGitHistory(ctx, scope)
+	if err != nil || len(local.Commits) != 2 {
+		t.Fatalf("local history: %+v %v", local, err)
+	}
+	remote, err := client.ListGitHistory(ctx, scope)
+	if err != nil || len(remote.Commits) != len(local.Commits) {
+		t.Fatalf("remote history: %+v %v", remote, err)
+	}
+	for i, want := range [][]string{{"HEAD -> topic,a"}, {"main", "tag: v1,stable", "topic,HEAD"}} {
+		commit, received := local.Commits[i], remote.Commits[i]
+		if received.SHA != commit.SHA || !slices.Equal(received.Refs, commit.Refs) {
+			t.Errorf("remote commit %+v differs from local %+v", received, commit)
+		}
+		refs := slices.Clone(commit.Refs)
+		slices.Sort(refs)
+		if !slices.Equal(refs, want) {
+			t.Errorf("commit %q refs = %q, want %q", commit.Subject, refs, want)
+		}
 	}
 }

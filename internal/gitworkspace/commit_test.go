@@ -1,6 +1,7 @@
 package gitworkspace
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"slices"
@@ -161,5 +162,197 @@ func TestCommitAllPreservesIndexAfterFailure(t *testing.T) {
 	}
 	if got, err := os.ReadFile(lock); err != nil || string(got) != "reserved" {
 		t.Fatalf("index lock changed: %q %v", got, err)
+	}
+}
+
+func TestCommitAllRejectsSameSizeAndTimestamp(t *testing.T) {
+	root := testRepository(t)
+	git(t, root, "commit", "--allow-empty", "-m", "initial")
+	write(t, root, "a", "staged")
+	git(t, root, "add", "a")
+	write(t, root, "b", "before")
+	path := filepath.Join(root, "b")
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := git(t, root, "rev-parse", "HEAD")
+	index := readGitFile(t, root, ".git/index")
+	status, err := Status(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "b", "edited")
+	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	request := contracts.GitCommitRequest{Revision: status.Revision, IncludeAll: true, Message: "save"}
+	if _, err := Commit(t.Context(), root, request); err == nil || !strings.Contains(err.Error(), "refresh") {
+		t.Fatalf("accepted stale file or failed for the wrong reason: %v", err)
+	}
+	if git(t, root, "rev-parse", "HEAD") != head || !bytes.Equal(index, readGitFile(t, root, ".git/index")) {
+		t.Fatal("stale commit changed HEAD or the user index")
+	}
+	refreshed, err := Status(t.Context(), root)
+	if err != nil || refreshed.Revision == status.Revision {
+		t.Fatalf("unchanged revision: %+v, %v", refreshed, err)
+	}
+	request.Revision = refreshed.Revision
+	if _, err := Commit(t.Context(), root, request); err != nil {
+		t.Fatal(err)
+	}
+	if git(t, root, "show", "HEAD:b") != "edited" || git(t, root, "show", "HEAD:a") != "staged" {
+		t.Fatal("commit did not contain the refreshed selection")
+	}
+}
+
+func readGitFile(t *testing.T, root, path string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(root, path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func TestCommitAllSaveDuringAdd(t *testing.T) {
+	root := testRepository(t)
+	write(t, root, ".gitattributes", "first filter=save\n")
+	git(t, root, "add", ".gitattributes")
+	git(t, root, "commit", "-m", "initial")
+	write(t, root, "a", "staged")
+	git(t, root, "add", "a")
+	write(t, root, "first", "trigger")
+	write(t, root, "last", "old")
+	// Git invokes the first file's clean filter after enumerating the paths
+	// and before reading the last untracked file.
+	git(t, root, "config", "filter.save.clean", "if test -f .git/save; then printf 'longer new bytes' > last; fi; cat")
+	git(t, root, "config", "filter.save.required", "true")
+	status, err := Status(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, ".git/save", "armed")
+	head := git(t, root, "rev-parse", "HEAD")
+	index := readGitFile(t, root, ".git/index")
+	result, err := Commit(t.Context(), root, contracts.GitCommitRequest{Revision: status.Revision, IncludeAll: true, Message: "save"})
+	if got := string(readGitFile(t, root, "last")); got != "longer new bytes" {
+		t.Fatalf("concurrent save did not occur: %q, %v", got, err)
+	}
+	if err != nil {
+		if git(t, root, "rev-parse", "HEAD") != head || !bytes.Equal(index, readGitFile(t, root, ".git/index")) {
+			t.Fatal("rejected save changed HEAD or index")
+		}
+		return
+	}
+	if got := git(t, root, "show", result.SHA+":last"); got != "old" {
+		t.Fatalf("unreviewed bytes reached the commit: %q", got)
+	}
+}
+
+func TestCommitStagedIsolatesConcurrentAddAndPreservesHooks(t *testing.T) {
+	root := testRepository(t)
+	write(t, root, "a", "selected")
+	git(t, root, "add", "a")
+	write(t, root, "a", "later")
+	write(t, root, "extra", "other")
+	if err := os.Mkdir(filepath.Join(root, ".git", "custom-hooks"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	git(t, root, "config", "core.hooksPath", ".git/custom-hooks")
+	hook := `#!/bin/sh
+set -eu
+test "$(git show :a)" = selected
+test -f .git/index.lock
+unset GIT_INDEX_FILE
+if git add -- extra; then exit 1; fi
+printf blocked > .git/add-result
+`
+	if err := os.WriteFile(filepath.Join(root, ".git/custom-hooks/pre-commit"), []byte(hook), 0700); err != nil {
+		t.Fatal(err)
+	}
+	status, err := Status(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	index := readGitFile(t, root, ".git/index")
+	result, err := Commit(t.Context(), root, contracts.GitCommitRequest{Revision: status.Revision, Message: "staged"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(readGitFile(t, root, ".git/add-result")) != "blocked" {
+		t.Fatal("concurrent staging was not excluded")
+	}
+	if !bytes.Equal(index, readGitFile(t, root, ".git/index")) {
+		t.Fatal("staged-only commit rewrote the user index")
+	}
+	git(t, root, "add", "extra")
+	if git(t, root, "ls-tree", "--name-only", result.SHA) != "a" || git(t, root, "show", result.SHA+":a") != "selected" ||
+		git(t, root, "diff", "--cached", "--name-only") != "extra" || string(readGitFile(t, root, "a")) != "later" {
+		t.Fatal("staged, unstaged or concurrent content was lost")
+	}
+}
+
+func TestCommitStagedRejectsNewStagingBeforeLock(t *testing.T) {
+	root := testRepository(t)
+	git(t, root, "commit", "--allow-empty", "-m", "initial")
+	head := git(t, root, "rev-parse", "HEAD")
+	write(t, root, "a", "reviewed")
+	git(t, root, "add", "a")
+	status, err := Status(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "extra", "concurrent")
+	git(t, root, "add", "extra")
+	index := readGitFile(t, root, ".git/index")
+	if _, err := Commit(t.Context(), root, contracts.GitCommitRequest{Revision: status.Revision, Message: "save"}); err == nil ||
+		!strings.Contains(err.Error(), "refresh") || git(t, root, "rev-parse", "HEAD") != head ||
+		!bytes.Equal(index, readGitFile(t, root, ".git/index")) || git(t, root, "show", ":extra") != "concurrent" {
+		t.Fatalf("stale staged-only commit lost the concurrent selection: %v", err)
+	}
+}
+
+func TestCommitPreviewAndHookRejectionPreserveUserIndex(t *testing.T) {
+	root := testRepository(t)
+	git(t, root, "commit", "--allow-empty", "-m", "initial")
+	git(t, root, "config", "core.hooksPath", ".git/hooks")
+	head := git(t, root, "rev-parse", "HEAD")
+	write(t, root, "a", "staged")
+	git(t, root, "add", "a")
+	write(t, root, "a", "unstaged")
+	write(t, root, "draft", "private draft")
+	index := readGitFile(t, root, ".git/index")
+	blob := git(t, root, "hash-object", "draft")
+	hook := `#!/bin/sh
+set -eu
+printf changed > a
+git add a
+echo rejected-by-hook >&2
+exit 1
+`
+	if err := os.WriteFile(filepath.Join(root, ".git/hooks/pre-commit"), []byte(hook), 0700); err != nil {
+		t.Fatal(err)
+	}
+	status, err := Status(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Output(t.Context(), root, "cat-file", "-e", blob); err == nil {
+		t.Fatal("preview recorded an untracked blob in the actual object store")
+	}
+	if !bytes.Equal(index, readGitFile(t, root, ".git/index")) {
+		t.Fatal("preview changed the user index")
+	}
+	_, err = Commit(t.Context(), root, contracts.GitCommitRequest{Revision: status.Revision, IncludeAll: true, Message: "veto"})
+	if err == nil || !strings.Contains(err.Error(), "rejected-by-hook") {
+		t.Fatalf("hook rejection was ignored: %v", err)
+	}
+	if git(t, root, "rev-parse", "HEAD") != head || !bytes.Equal(index, readGitFile(t, root, ".git/index")) ||
+		string(readGitFile(t, root, "a")) != "changed" {
+		t.Fatal("hook rejection changed HEAD or user index, or lost the hook's worktree edit")
+	}
+	if _, err := os.Stat(filepath.Join(root, ".git/index.lock")); !os.IsNotExist(err) {
+		t.Fatalf("index lock not released: %v", err)
 	}
 }

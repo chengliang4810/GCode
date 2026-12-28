@@ -13,59 +13,97 @@ import (
 	"gcode/internal/contracts"
 )
 
+type frozenCommit struct {
+	binding    WorktreeBinding
+	tree, head string
+}
+
 func Status(ctx context.Context, directory string) (contracts.GitStatus, error) {
+	var status contracts.GitStatus
+	err := withCommitIndex(ctx, directory, false, func(index commitIndex) error {
+		var err error
+		status, _, err = index.freeze(ctx, true)
+		if err != nil && ctx.Err() == nil && len(status.Staged) > 0 && status.IncludeAllError != "" {
+			// The staged selection is complete even when Git cannot add the
+			// working files. Only the staged revision is valid in this case.
+			return nil
+		}
+		return err
+	})
+	return status, err
+}
+
+func (index commitIndex) freeze(ctx context.Context, includeAll bool) (contracts.GitStatus, frozenCommit, error) {
 	var result contracts.GitStatus
-	root, err := Output(ctx, directory, "rev-parse", "--show-toplevel")
+	source, err := InspectSource(ctx, index.root)
 	if err != nil {
-		return result, err
+		return result, frozenCommit{}, err
 	}
-	branch, err := Output(ctx, root, "symbolic-ref", "--quiet", "--short", "HEAD")
-	if err != nil {
-		return result, errors.New("select a branch before committing")
+	if source.Branch == "" {
+		return result, frozenCommit{}, errors.New("select a branch before committing")
 	}
-	state, err := Output(ctx, root, "status", "--porcelain=v1", "--branch", "--no-renames", "-z", "--untracked-files=all", "--ignore-submodules=none")
-	if err != nil {
-		return result, err
+	if source.worktreeID == "" {
+		return result, frozenCommit{}, ErrWorktreeChanged
 	}
-	index, err := Output(ctx, root, "diff", "--cached", "--raw", "--no-ext-diff", "--no-textconv", "--no-abbrev", "-z")
+	result.Branch = source.Branch
+	// A staged-only operation must not run clean filters on working files.
+	paths, err := index.git(ctx, "", "diff", "--cached", "--name-only", "--no-renames", "--no-ext-diff",
+		"--no-textconv", "--ita-invisible-in-index", "-z", "--ignore-submodules=none", "--")
 	if err != nil {
-		return result, err
+		return result, frozenCommit{}, err
 	}
-	head, err := Output(ctx, root, "for-each-ref", "--format=%(objectname)", "refs/heads/"+branch)
+	for path := range strings.SplitSeq(paths, "\x00") {
+		if path == "" {
+			continue
+		}
+		if !utf8.ValidString(path) || !filepath.IsLocal(path) {
+			return result, frozenCommit{}, errors.New("invalid Git index path")
+		}
+		result.Staged = append(result.Staged, path)
+	}
+	tree, err := index.git(ctx, "", "write-tree")
 	if err != nil {
-		return result, err
+		return result, frozenCommit{}, fmt.Errorf("cannot freeze the staged tree: %w", err)
 	}
 	digest := sha256.New()
-	fmt.Fprintf(digest, "%s\x00%s\x00%s\x00%s\x00%s\x00", root, branch, head, state, index)
-	result.Branch = branch
+	fmt.Fprintf(digest, "%s\x00%s\x00%s\x00%s\x00%s", source.Root, source.worktreeID, source.Branch, source.Head, tree)
+	result.Revision = fmt.Sprintf("%x", digest.Sum(nil))
+	if includeAll {
+		tree, err = index.freezeAll(ctx, &result, tree)
+		if err != nil {
+			err = fmt.Errorf("cannot include all working files: %w", err)
+			result.IncludeAllError = err.Error()
+			return result, frozenCommit{}, err
+		}
+		result.Revision += "." + tree
+	}
+	return result, frozenCommit{binding: WorktreeBinding{Root: source.Root, ID: source.worktreeID}, tree: tree, head: source.Head}, nil
+}
+
+func (index commitIndex) freezeAll(ctx context.Context, result *contracts.GitStatus, staged string) (string, error) {
+	state, err := index.git(ctx, "", "status", "--porcelain=v1", "--no-renames", "-z", "--untracked-files=all", "--ignore-submodules=none")
+	if err != nil {
+		return "", err
+	}
 	for entry := range strings.SplitSeq(state, "\x00") {
-		if entry == "" || strings.HasPrefix(entry, "## ") {
+		if entry == "" {
 			continue
 		}
 		if len(entry) < 4 || entry[2] != ' ' || !utf8.ValidString(entry) || !filepath.IsLocal(entry[3:]) {
-			return result, errors.New("invalid Git status entry")
+			return "", errors.New("invalid Git status entry")
 		}
-		path := entry[3:]
-		if strings.Contains(entry[:2], "U") || entry[:2] == "AA" || entry[:2] == "DD" {
-			return result, errors.New("resolve merge conflicts before committing")
-		}
-		if entry[0] != ' ' && entry[0] != '?' {
-			result.Staged = append(result.Staged, path)
-		}
-		if entry[1] == ' ' {
-			continue
-		}
-		result.Unstaged = append(result.Unstaged, path)
-		if entry[1] != 'D' {
-			info, statErr := os.Lstat(filepath.Join(root, filepath.FromSlash(path)))
-			if statErr != nil {
-				return result, statErr
-			}
-			fmt.Fprintf(digest, "%s\x00%d\x00%d\x00%d\x00", path, info.Mode(), info.Size(), info.ModTime().UnixNano())
+		if entry[1] != ' ' {
+			result.Unstaged = append(result.Unstaged, entry[3:])
 		}
 	}
-	result.Revision = fmt.Sprintf("%x", digest.Sum(nil))
-	return result, nil
+	if len(result.Unstaged) == 0 {
+		return staged, nil
+	}
+	paths := strings.Join(result.Unstaged, "\x00") + "\x00"
+	if _, err := index.git(ctx, paths, "--literal-pathspecs", "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
+		return "", err
+	}
+	return index.git(ctx, "", "write-tree")
 }
 
 func Commit(ctx context.Context, directory string, request contracts.GitCommitRequest) (contracts.GitCommitResult, error) {
@@ -74,88 +112,44 @@ func Commit(ctx context.Context, directory string, request contracts.GitCommitRe
 	if message == "" || len(message) > 65536 || strings.ContainsRune(message, 0) {
 		return result, errors.New("invalid commit message")
 	}
-	root, err := Output(ctx, directory, "rev-parse", "--show-toplevel")
-	if err != nil {
-		return result, err
-	}
-	commit := func(index string) error {
-		return commitChanges(ctx, root, index, message, request)
-	}
-	if request.IncludeAll {
-		err = withCommitIndex(ctx, root, commit)
-	} else {
-		err = commit("")
-	}
-	if err != nil {
-		return result, err
-	}
-	result.SHA, err = Output(ctx, root, "rev-parse", "--verify", "HEAD")
-	return result, err
-}
-
-func commitChanges(ctx context.Context, root, index, message string, request contracts.GitCommitRequest) error {
-	status, err := Status(ctx, root)
-	if err != nil {
-		return err
-	}
-	if status.Revision != request.Revision {
-		return errors.New("the checkout changed, refresh before committing")
-	}
-	if len(status.Staged) == 0 && (!request.IncludeAll || len(status.Unstaged) == 0) {
-		return errors.New("no changes selected for commit")
-	}
-	if request.IncludeAll && len(status.Unstaged) != 0 {
-		paths := []byte(strings.Join(status.Unstaged, "\x00") + "\x00")
-		if _, err = run(ctx, root, index, paths, "--literal-pathspecs", "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
+	err := withCommitIndex(ctx, directory, true, func(index commitIndex) error {
+		if err := index.checkOperation(); err != nil {
 			return err
 		}
-	}
-	_, err = run(ctx, root, index, []byte(message), "commit", "--file=-")
-	return err
-}
-
-// Leave the user's staging area intact if adding files or creating a commit fails.
-func withCommitIndex(ctx context.Context, root string, commit func(string) error) error {
-	index, err := Output(ctx, root, "rev-parse", "--path-format=absolute", "--git-path", "index")
-	if err != nil {
-		return err
-	}
-	lock, err := os.OpenFile(index+".lock", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	defer os.Remove(lock.Name())
-	if err := lock.Close(); err != nil {
-		return err
-	}
-	dir, err := os.MkdirTemp(filepath.Dir(index), "gcode-stage-")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(dir)
-	next := filepath.Join(dir, "index")
-	defer os.Remove(next + ".lock")
-	if info, err := os.Lstat(index); err == nil {
-		if !info.Mode().IsRegular() {
-			return errors.New("the Git index is not a regular file")
-		}
-		data, err := os.ReadFile(index)
+		status, frozen, err := index.freeze(ctx, request.IncludeAll)
 		if err != nil {
 			return err
 		}
-		if err = os.WriteFile(next, data, info.Mode().Perm()); err != nil {
-			_ = os.Remove(next)
+		revision := request.Revision
+		if !request.IncludeAll {
+			revision, _, _ = strings.Cut(revision, ".")
+		}
+		if status.Revision != revision {
+			return errors.New("the checkout changed, refresh before committing")
+		}
+		if len(status.Staged) == 0 && (!request.IncludeAll || len(status.Unstaged) == 0) {
+			return errors.New("no changes selected for commit")
+		}
+		if err := index.publishObjects(ctx, frozen); err != nil {
 			return err
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	if err := commit(next); err != nil {
-		_ = os.Remove(next)
-		return err
-	}
-	if err := os.Rename(next, index); err != nil {
-		return fmt.Errorf("commit created, but the updated Git index remains at %q: %w", next, err)
-	}
-	return nil
+		sha, err := index.createCommit(ctx, frozen, message)
+		if err != nil {
+			return err
+		}
+		if err := index.publishCommit(ctx, frozen, status.Branch, sha, message); err != nil {
+			return err
+		}
+		result.SHA = sha
+		if request.IncludeAll {
+			if err := os.Rename(index.path, index.original); err != nil {
+				return fmt.Errorf("%w at %q: %w", errInstallIndex, index.path, err)
+			}
+		}
+		// A post-commit hook cannot veto a published commit.
+		index.path = index.original
+		_ = index.hook(ctx, "post-commit")
+		return nil
+	})
+	return result, err
 }

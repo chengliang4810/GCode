@@ -49,8 +49,31 @@ func TestGitHistoryReadsCurrentCheckout(t *testing.T) {
 	if err != nil || result.Repository {
 		t.Fatalf("non-repo: %+v %v", result, err)
 	}
-	if _, err := gitworkspace.History(t.Context(), filepath.Join(dir, "missing")); err == nil {
-		t.Fatal("missing directory ignored")
+}
+
+func TestGitHistoryRejectsMovedProjectRegardlessOfPath(t *testing.T) {
+	for _, name := range []string{"missing", "not a git repository"} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), name)
+			if err := os.Mkdir(path, 0700); err != nil {
+				t.Fatal(err)
+			}
+			core := openRetentionHost(t, t.TempDir())
+			if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: path}}); err != nil {
+				t.Fatal(err)
+			}
+			scope := contracts.GitHistoryRequest{ProjectID: waitForProjectFiles(t, core).Projects[0].ID}
+			result, err := core.ListGitHistory(t.Context(), scope)
+			if err != nil || result.Repository {
+				t.Fatalf("plain project: %+v %v", result, err)
+			}
+			if err := os.Rename(path, path+"-moved"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := core.ListGitHistory(t.Context(), scope); err == nil {
+				t.Fatal("missing project reported as a non-repository")
+			}
+		})
 	}
 }
 

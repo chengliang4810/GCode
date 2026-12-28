@@ -5,6 +5,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -338,7 +339,6 @@ func (a *App) composerFooterGit() {
 }
 
 func (a *App) composerFooterGitView() {
-	c := ui.Current()
 	project, _, git := a.syncComposerFooterGit()
 	if !git {
 		return
@@ -357,12 +357,9 @@ func (a *App) composerFooterGitView() {
 			footerGitLabel(a.palette, "git-branch", tr("No ref"), "Session ref", 0)
 			return
 		}
-		services := c
-		controlComposerFooterCopyBranch(session.Branch).
-			OnClick(func() {
-				services.WriteClipboard(session.Branch)
-				a.notification(toastSuccess, "Copied")
-			})
+		controlComposerFooterCopyBranch(session.Branch).OnClick(func() {
+			a.copyAndNotify(session.Branch, "Copied")
+		})
 		return
 	}
 	a.ensureComposerFooterRefs(false)
@@ -442,6 +439,7 @@ func (a *App) footerGitPopoverCard(panel ui.Element) {
 func (a *App) footerRefPopover(anchor ui.Element) {
 	f := &a.footerGit
 	ui.PopoverBase(anchor, f.refVisible, func(panel ui.Element) {
+		designsystem.PopupMotion(panel, anchor)
 		a.footerGitPopoverCard(panel)
 		panel.Label(tr("Ref picker")).Style(s.Width(320), s.MaxHeight(640))
 		query := ui.NewSignal(f.Query)
@@ -509,7 +507,7 @@ func (a *App) footerRefPopover(anchor ui.Element) {
 					ui.Text(tr("No refs found.")).Style(s.FontSize(design.TextSize(design.TextBase)), s.Padding(8))
 				}
 				if len(rows) > 0 {
-					ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(224), s.MinHeight(0), s.Shrink(1), s.Gap(2)).Children(func() {
+					designsystem.ScrollViewport(ui.NewScrollState()).Style(s.Width(s.Fill), s.MaxHeight(224), s.MinHeight(0), s.Shrink(1), s.Gap(2)).Children(func() {
 						for i, row := range rows[:min(len(rows), 300)] {
 							row := row
 							b := ui.ButtonBase().Key(row.Name).Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 8), s.Gap(8), s.Radius(7), s.Justify(s.Start)).Label(tr("Ref ") + row.Name).Disabled(f.Switching != "" || f.PendingRef != "")
