@@ -32,6 +32,7 @@
 
 ## 回归检查
 
+- 桌面从对话打开设置时，正文和导航从首帧起保持稳定，保留按钮反馈和触控板边缘回弹。面板收起过程中按住设置，分别在收起前后松手，均应一次打开。移出按钮再松手应留在对话。见 `TestSettingsControlsFirstFrame`、`TestSettingsEntryDuringPanelClose` 和 `TestDesktopLocalSidebarFooter`。
 - 按[桌面测试](desktop-testing.md)运行组件检查及完整 E2E。重点核对 `TestPopupOpensAtTrigger`、`TestModelCatalogMenuFollowsTriggerWhenFlipped`、`TestCounterRollsOnlyWithinOneUnit`、`TestFeedbackFollowsStateAndMotionPreference`、`TestHoldDeletePaintsAndClearsProgress`、`TestDarkThemeRevealsFromTrigger`、`TestBoardDetailsExpandFromSelectedCard`、`TestBoardDeletionClosesOnlyTheRemovedGap`、`TestSidebarReorderCoversUnderlyingTitle`、`TestSidebarArchiveClosesRowGap` 和 `TestToastStackKeepsSeparateExpiriesAndDeduplicates`。
 - 在深浅主题、窄窗、大字号、减少动态效果和减少透明度下检查控件位置、焦点、长文字和可读性。真实触控板、系统菜单、屏幕阅读器和系统合成效果需要原生环境复核。
 - 移动端运行 `go test ./hostkit -run TestNativeWorkspace`、Android 的 `InteractionTest`，再按[移动端流程](mobile-client.md)用独立宿主验证滑动、归档、恢复、置顶和按住删除。重新连接后核对保留的会话与宿主一致。删除测试只使用专门创建的测试数据。

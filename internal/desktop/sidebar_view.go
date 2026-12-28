@@ -218,8 +218,20 @@ func (a *App) sidebarView() {
 			}
 		})
 		ui.Row().Key("sidebar-footer").Role(ui.RoleGroup).Label(tr("Sidebar actions")).Style(style.Height(54), style.Padding(10, 12), style.Gap(design.Sidebar().FooterGap), style.Align(style.Center)).Children(func() {
-			iconButton("settings", tr("Settings")).Key("sidebar-settings").OnClick(func() { a.navigate("settings") })
-			usageIconButton(tr("Usage statistics")).Key("sidebar-usage").OnClick(func() { a.navigate("settings/Usage statistics") })
+			// Keep the pressed action mounted when a panel finishes closing.
+			press := func(down bool) {
+				a.sidebarUI.footerPressed = down
+				if !down && a.sidebarUI.footerLayoutPending {
+					ui.Current().Post(func() {
+						if a.sidebarUI.footerLayoutPending {
+							a.refreshPanelLayout()
+						}
+					})
+				}
+			}
+			ui.OnCleanup(func() { a.sidebarUI.footerPressed, a.sidebarUI.footerLayoutPending = false, false })
+			iconButton("settings", tr("Settings")).Key("sidebar-settings").OnPress(press).OnClick(func() { a.navigate("settings") })
+			usageIconButton(tr("Usage statistics")).Key("sidebar-usage").OnPress(press).OnClick(func() { a.navigate("settings/Usage statistics") })
 			iconButton("smartphone", tr("Devices")).Key("sidebar-devices").
 				OnClick(a.openLocalPairing)
 			ui.DynamicOn(a.updateStatus.Get, func(status UpdateStatus) {

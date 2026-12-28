@@ -1,18 +1,107 @@
 package desktop
 
 import (
+	"bytes"
 	"encoding/json"
 	"image/png"
 	"math"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/model"
 	"github.com/egoist/mygo/ui"
 )
+
+func TestSettingsControlsFirstFrame(t *testing.T) {
+	for _, mode := range []string{"dark", "light"} {
+		t.Run(mode, func(t *testing.T) {
+			a := testApp(t)
+			a.state.Settings.Appearance.Mode = mode
+			a.state.Settings.Appearance.ThemeID = "gcode-" + mode
+			a.state.Settings.Appearance.MotionPreference = "full"
+			tt := ui.NewTester(a.View, 900, 600)
+			t.Cleanup(tt.Close)
+			for range 2 {
+				if err := tt.Click("Settings"); err != nil {
+					t.Fatal(err)
+				}
+				footer, ok := tt.Find("Sidebar actions")
+				if !ok || footer.Y <= 0 {
+					t.Fatal("missing sidebar actions")
+				}
+				if _, ok := tt.Find("Settings page heading: General"); !ok {
+					t.Fatal("the first frame must show General")
+				}
+				first := tt.Image()
+				tt.Advance(300 * time.Millisecond)
+				final := tt.Image()
+				for y := 0; y < first.Rect.Dy(); y++ {
+					// Only the footer button under the pointer may change.
+					x := 0
+					if y >= int(footer.Y) {
+						x = int(footer.X + footer.W)
+					}
+					start, end := first.PixOffset(x, y), first.PixOffset(first.Rect.Max.X, y)
+					if !bytes.Equal(first.Pix[start:end], final.Pix[start:end]) {
+						t.Fatalf("settings changed after opening at y=%d", y)
+					}
+				}
+				if err := tt.Click("Back to conversations"); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func TestSettingsEntryDuringPanelClose(t *testing.T) {
+	for _, action := range []string{"during", "after", "cancel"} {
+		t.Run(action, func(t *testing.T) {
+			a := testApp(t)
+			a.selectSession(a.state.Sessions[0].ID)
+			a.sidebar, a.right, a.files = true, true, false
+			a.state.Settings.Appearance.MotionPreference = "full"
+			tt := ui.NewTester(a.View, 1320, 880)
+			t.Cleanup(tt.Close)
+			if err := tt.Click("Toggle right pane"); err != nil {
+				t.Fatal(err)
+			}
+			button, ok := tt.Find("Settings")
+			if !ok || !a.panelAnimating(1) {
+				t.Fatal("expected a visible settings action while the workspace closes")
+			}
+			tt.Press(button.Center(), 0)
+			tt.Frame()
+			if action != "during" {
+				tt.Advance(panelTweenMax)
+				if a.panelAnimating(1) || a.frameColumns.Right != 0 {
+					t.Fatal("holding the settings button stalled the closing panel")
+				}
+			}
+			if action == "cancel" {
+				tt.Release(ui.Point{X: 500, Y: 500})
+				tt.Frame()
+				if _, found := tt.Find("Tools workspace"); found || a.route != "chat" {
+					t.Fatal("cancel should leave the chat visible with its workspace closed")
+				}
+				return
+			}
+			tt.Release(button.Center())
+			if _, ok := tt.Find("Settings page heading: General"); !ok || a.panelAnimating(1) || a.frameColumns.Right != 0 {
+				t.Fatalf("settings did not open at its final width: route=%s widths=%+v", a.route, a.frameColumns)
+			}
+			made := tt.Stats().Made
+			tt.Advance(panelTweenMax)
+			if n := tt.Stats().Made - made; n != 0 {
+				t.Fatalf("built %d more nodes after entering settings", n)
+			}
+		})
+	}
+}
 
 func TestSettingsControlsPageFrameAcrossSections(t *testing.T) {
 	for _, test := range []struct {

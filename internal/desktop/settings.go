@@ -88,7 +88,7 @@ func (a *App) settingsNavigation() {
 		query := ui.NewSignal("")
 		search := designsystem.TextInputSignal(query).Placeholder(tr("Search settings"))
 		search.Element.Key("settings-search").Label(tr("Search settings")).Style(style.Width(style.Fill), style.Margin(0, 0, 6, 0))
-		designsystem.ScrollViewport(ui.NewScrollState()).Key("settings-navigation").Label(tr("Settings navigation")).Style(style.Grow(1), style.Gap(2)).Children(func() {
+		designsystem.PageScrollViewport(ui.NewScrollState()).Key("settings-navigation").Label(tr("Settings navigation")).Style(style.Grow(1), style.Gap(2)).Children(func() {
 			ui.Dynamic(func() {
 				q := strings.ToLower(strings.TrimSpace(query.Get()))
 				for _, name := range a.sections() {

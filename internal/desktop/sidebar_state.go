@@ -17,6 +17,8 @@ type sidebarState struct {
 	selectedSession        string
 	initialized            bool
 	focusList              bool
+	footerPressed          bool
+	footerLayoutPending    bool
 	pendingPins            map[string]bool
 	revealID               string
 	revealGroup            string

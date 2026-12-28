@@ -7,12 +7,18 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// ScrollViewport fades only edges with content beyond them. The scroll state
-// belongs to the caller so reopening a pane preserves its offset.
-func ScrollViewport(scroll *ui.ScrollState) ui.Element {
+// PageScrollViewport keeps the first paint independent of the scroll range,
+// which MyGo publishes only after layout.
+func PageScrollViewport(scroll *ui.ScrollState) ui.Element {
 	viewport := ui.ScrollView().TrackScroll(scroll)
-	size := viewport.Size()
 	edgeStretch(viewport, scroll)
+	return viewport
+}
+
+// ScrollViewport fades only edges with content beyond them.
+func ScrollViewport(scroll *ui.ScrollState) ui.Element {
+	viewport := PageScrollViewport(scroll)
+	size := viewport.Size()
 	ui.Watch(func() [2]float32 {
 		prefs := ui.Current().Preferences()
 		height := size.Get().Height

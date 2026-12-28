@@ -24,12 +24,10 @@ func TestDesktopLocalSidebarFooter(t *testing.T) {
 			binary, artifacts := testPaths(t)
 			app := startApp(t, binary, artifacts, "local", filepath.Join(artifacts, "data"),
 				"--local", "--language", test.language, "--appearance", test.appearance, "--width", test.width)
-			for _, key := range []string{"sidebar-updates", "sidebar-devices", "sidebar-usage", "sidebar-settings"} {
-				app.waitKey(key)
-			}
+			app.waitKey("sidebar-settings")
 			assertFooterActions(t, app)
 			app.act("back-to-conversations", "press", "")
-			app.await("left settings action opens General", func() error {
+			app.await("returned to conversations", func() error {
 				tree, err := app.client.tree()
 				if err != nil {
 					return err
@@ -40,6 +38,17 @@ func TestDesktopLocalSidebarFooter(t *testing.T) {
 				return nil
 			})
 			app.capture("footer")
+			button := app.waitKey("sidebar-settings").Bounds
+			for _, kind := range []string{"pointerMove", "pointerDown", "pointerUp"} {
+				if err := app.client.call("input", map[string]any{"events": []map[string]any{{
+					"type": kind, "x": button.X + button.Width/2, "y": button.Y + button.Height/2,
+				}}}, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			app.waitKey("Compact mode")
+			app.capture("settings-entry")
+			app.act("back-to-conversations", "press", "")
 			divider := app.waitKey("seam:chat")
 			seam := divider.Bounds.X + divider.Bounds.Width/2
 			middle := divider.Bounds.Y + divider.Bounds.Height/2
@@ -53,7 +62,7 @@ func TestDesktopLocalSidebarFooter(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			app.await("widened sidebar retains fixed footer gaps and right alignment", func() error {
+			app.await("widened sidebar retains fixed footer gaps and left alignment", func() error {
 				tree, err := app.client.tree()
 				if err != nil {
 					return err
@@ -202,25 +211,26 @@ func assertFooterActions(t *testing.T, app *nativeApp) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	footer, err := tree.findKey("sidebar-footer")
+	if err != nil {
+		t.Fatal(err)
+	}
 	var previous accessNode
-	for i, key := range []string{"sidebar-updates", "sidebar-devices", "sidebar-usage", "sidebar-settings"} {
+	for i, key := range []string{"sidebar-settings", "sidebar-usage", "sidebar-devices", "sidebar-updates"} {
 		node, err := tree.findKey(key)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if i > 0 {
+		if i == 0 {
+			if margin := node.Bounds.X - footer.Bounds.X; math.Abs(margin-12) > 1 {
+				t.Fatalf("footer icons are not left aligned: left margin=%v", margin)
+			}
+		} else {
 			currentGap := node.Bounds.X - previous.Bounds.X - previous.Bounds.Width
 			if math.Abs(node.Bounds.Y-previous.Bounds.Y) > 1 || math.Abs(currentGap-float64(design.Sidebar().FooterGap)) > 1 {
 				t.Fatalf("footer spacing/order differs: previous=%+v current=%+v gap=%v", previous.Bounds, node.Bounds, currentGap)
 			}
 		}
 		previous = node
-	}
-	footer, err := tree.findKey("sidebar-footer")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if margin := footer.Bounds.X + footer.Bounds.Width - previous.Bounds.X - previous.Bounds.Width; math.Abs(margin-12) > 1 {
-		t.Fatalf("footer icons are not right aligned: right margin=%v", margin)
 	}
 }

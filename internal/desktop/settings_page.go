@@ -8,7 +8,7 @@ import (
 )
 
 func settingsPageViewport() ui.Element {
-	return designsystem.ScrollViewport(ui.NewScrollState()).Style(style.Grow(1), style.Align(style.Stretch)).Label(tr("Settings page viewport"))
+	return designsystem.PageScrollViewport(ui.NewScrollState()).Style(style.Grow(1), style.Align(style.Stretch)).Label(tr("Settings page viewport"))
 }
 
 func settingsPageContent() ui.Element {

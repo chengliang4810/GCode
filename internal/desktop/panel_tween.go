@@ -4,16 +4,17 @@ import (
 	"math"
 	"time"
 
+	"gcode/internal/design"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // Reversals travel only the remaining distance. Never ease a live drag.
 const (
-	panelTweenBase  = 200 * time.Millisecond
-	panelTweenMin   = 80 * time.Millisecond
-	panelTweenMax   = 240 * time.Millisecond
-	panelTweenFrame = 16 * time.Millisecond
+	panelTweenBase = 200 * time.Millisecond
+	panelTweenMin  = 80 * time.Millisecond
+	panelTweenMax  = 240 * time.Millisecond
 )
 
 var (
@@ -120,9 +121,9 @@ func (a *App) layoutPanels(viewport float32, open [3]bool, reduced bool) {
 		targets[2] = resting.Files
 	}
 	if !a.panelReady {
-		// The first frame has no earlier width to ease from: a restored
-		// layout appears settled, as the window opens.
+		// The first frame of a page has no earlier width to ease from.
 		a.panelReady = true
+		a.panelTween = [3]panelWidthTween{}
 		a.panelPainted, a.panelMotion = targets, [3]bool{}
 	}
 	now := c.Now()
@@ -152,6 +153,34 @@ func (a *App) layoutPanels(viewport float32, open [3]bool, reduced bool) {
 // while its widening tween still shows the conversation leaving.
 func (a *App) workspaceTakeover() bool {
 	return a.fit.Right && a.rightExpanded && !a.panelAnimating(1)
+}
+
+// Only a change of panes, their clipping wrappers or the chat minimum
+// requires a new tree. Widths alone follow the same bindings as a drag.
+func (a *App) panelStructure() [8]bool {
+	w := a.frameColumns
+	return [8]bool{
+		w.Sidebar > .5, w.Chat > .5, w.Right > .5, w.Files > .5,
+		a.fit.Right && w.Chat < design.ChatMin,
+		a.panelAnimating(0), a.panelAnimating(1), a.panelAnimating(2),
+	}
+}
+
+func (a *App) animatePanels(ui.Frame) bool {
+	if !a.panelReady || a.seamDrag.active || a.paneSeam.active {
+		return false
+	}
+	before := a.panelStructure()
+	a.updatePanelWidths(a.shellWidth, a.reduceMotion())
+	if a.panelStructure() != before {
+		if !a.sidebarUI.footerPressed {
+			a.refreshPanelLayout()
+			return false
+		}
+		a.sidebarUI.footerLayoutPending = true
+	}
+	a.markShellLayout()
+	return a.panelAnimating(0) || a.panelAnimating(1) || a.panelAnimating(2)
 }
 
 func (a *App) advancePanelFrame() {

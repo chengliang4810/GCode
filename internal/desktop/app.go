@@ -1158,6 +1158,11 @@ func (a *App) routeSignal() *ui.Signal[string] {
 
 func (a *App) publishRoute() {
 	if a.routeView != nil {
+		if a.routeView.Peek() != a.route {
+			// A new page starts at its own layout, even mid-toggle.
+			a.panelReady = false
+			a.sidebarResize.reset()
+		}
 		a.routeView.Set(a.route)
 	}
 }
@@ -1591,7 +1596,7 @@ func (a *App) updatePanelWidths(viewport float32, reduced bool) {
 func (a *App) panelLayoutView(viewport float32, reduced bool) {
 	a.updatePanelWidths(viewport, reduced)
 	if a.panelAnimating(0) || a.panelAnimating(1) || a.panelAnimating(2) {
-		ui.OnCleanup(ui.Current().After(panelTweenFrame, a.advancePanelFrame))
+		ui.OnFrame(a.animatePanels)
 	}
 	// A seam drag tracks the pointer directly; the edge bounce is a picture,
 	// so the width the app keeps stays where the pointer asked and the

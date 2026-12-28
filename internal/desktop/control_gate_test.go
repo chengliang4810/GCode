@@ -95,7 +95,7 @@ var designSystemControls = map[string]bool{
 	"Button": true, "TextButton": true, "HoldDelete": true, "Counter": true, "MessageBubble": true, "InlineIconButton": true, "TextInput": true, "TextArea": true, "ComposerTextArea": true, "Checkbox": true,
 	"CheckboxOption": true, "Switch": true, "SearchHeader": true, "SearchInput": true,
 	"ResourceListRow": true, "RowButton": true, "PromptChoice": true,
-	"ComposerTrigger": true, "ScrollViewport": true,
+	"ComposerTrigger": true, "ScrollViewport": true, "PageScrollViewport": true,
 	"ResultRow": true,
 	"Select":    true, "SelectTrigger": true, "SelectButton": true,
 	"SelectPopup": true, "SelectItem": true, "StepSlider": true, "HorizontalScrollbar": true,

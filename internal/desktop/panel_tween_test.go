@@ -11,6 +11,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+const panelTweenFrame = 16 * time.Millisecond
+
 func TestCaptionStaysInsideWindowDuringWorkspaceTakeover(t *testing.T) {
 	if !HideNativeWindowButtons {
 		t.Skip("the platform draws its own window caption buttons")
