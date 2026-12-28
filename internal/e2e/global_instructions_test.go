@@ -27,7 +27,7 @@ func TestDesktopLocalGlobalInstructionsPersistence(t *testing.T) {
 				_ = store.Close()
 				t.Fatal(err)
 			}
-			err = core.WriteGlobalInstructions(t.Context(), "original host instructions")
+			err = core.WriteGlobalInstructions(t.Context(), "", "original host instructions")
 			closeErr := core.Close()
 			if err != nil || closeErr != nil {
 				t.Fatalf("seed host instructions: %v %v", err, closeErr)

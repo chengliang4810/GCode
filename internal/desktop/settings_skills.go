@@ -60,7 +60,7 @@ func (a *App) markdownResources(search func() string, empty, keyPrefix, prefix s
 		}
 	})
 	a.drawSettingsDialogContent("resource-file-dialog", func() string { return prefix + selected.Name }, visible, 600,
-		func() bool { return false }, func() string { return "" }, func() {
+		func() bool { return false }, nil, func() {
 			if selected.Description != "" {
 				ui.Text(selected.Description).Style(s.Width(s.Fill)).Selectable()
 			}

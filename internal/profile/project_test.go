@@ -66,6 +66,34 @@ func TestProjectSettingsAndCredentialsStayScoped(t *testing.T) {
 	}
 }
 
+func TestProjectCatalogDistinguishesExplicitProviderFromInheritance(t *testing.T) {
+	global, project := t.TempDir(), t.TempDir()
+	dir := filepath.Join(project, ".gcode")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	base := Config{Settings: contracts.DefaultSettings(), Providers: []model.Provider{{
+		ID: "p", Name: "P", Protocol: model.Chat, BaseURL: "https://example.test", Models: []model.Model{{ID: "a"}},
+	}}}
+	if choices := base.Choices(global, project); choices != nil {
+		t.Fatalf("no project providers should inherit: %+v", choices)
+	}
+	raw, err := json.Marshal(base.Providers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "models.json"), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, globalID := range []string{"a", "b"} {
+		base.Providers[0].Models[0].ID = globalID
+		choices := base.Choices(global, project)
+		if choices == nil || len(choices.Models) != 1 || choices.Models[0].ID != "p/a" {
+			t.Fatalf("explicit project provider lost with global %q: %+v", globalID, choices)
+		}
+	}
+}
+
 func TestProjectRejectsInvalidOverrides(t *testing.T) {
 	global, project := t.TempDir(), t.TempDir()
 	dir := filepath.Join(project, ".gcode")

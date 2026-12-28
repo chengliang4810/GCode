@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -151,5 +152,67 @@ func TestMCPExposurePatternsRetainFileOrder(t *testing.T) {
 		if err := settings.Save(root); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestSettingsRejectServerOverflowBeforeWriting(t *testing.T) {
+	root := t.TempDir()
+	s := Settings{}
+	for i := range maxServers {
+		name := fmt.Sprintf("s%d", i)
+		s.Servers = append(s.Servers, Config{Name: name, ID: name, Transport: "stdio", Command: "cmd"})
+	}
+	if err := s.Save(root); err != nil {
+		t.Fatal(err)
+	}
+	s.Servers = append(s.Servers, Config{Name: "one-more", ID: "extra", Transport: "stdio", Command: "cmd", Env: map[string]string{"K": "val"}})
+	if err := s.Save(root); err == nil {
+		t.Fatal("wrote unreadable settings")
+	}
+	got, err := ReadSettings(root, "")
+	if err != nil || len(got.Servers) != maxServers {
+		t.Fatalf("servers=%d err=%v", len(got.Servers), err)
+	}
+	if _, err := os.Stat(filepath.Join(root, credentialFile)); !os.IsNotExist(err) {
+		t.Fatalf("wrote credentials despite validation failure: %v", err)
+	}
+}
+
+func TestInvalidServerKeepsBoundCredentialsOnUnrelatedSave(t *testing.T) {
+	root := t.TempDir()
+	one := Config{ID: "one", Name: "one", Transport: "stdio", Command: "cmd", Env: map[string]string{"K": "value"}}
+	two := Config{ID: "two", Name: "two", Transport: "stdio", Command: "cmd", Env: map[string]string{"TWO": "value"}}
+	if err := (Settings{Servers: []Config{one, two}}).Save(root); err != nil {
+		t.Fatal(err)
+	}
+	setExposure := func(exposure string) {
+		var data struct {
+			Servers map[string]serverEntry `json:"mcpServers"`
+		}
+		if err := readConfig(root, settingsFile, &data); err != nil {
+			t.Fatal(err)
+		}
+		c := data.Servers["one"]
+		c.Exposure = exposure
+		data.Servers["one"] = c
+		writeSettings(t, root, data)
+	}
+	setExposure("typo")
+	loaded, err := ReadSettings(root, "")
+	if err != nil || len(loaded.Servers) != 1 || loaded.Servers[0].Name != "two" {
+		t.Fatalf("expected only second server: %v", err)
+	}
+	loaded.Servers = nil
+	if err := loaded.Save(root); err != nil {
+		t.Fatal(err)
+	}
+	setExposure("")
+	got, err := ReadSettings(root, "")
+	if err != nil || len(got.Servers) != 1 || !reflect.DeepEqual(got.Servers[0].Env, one.Env) {
+		t.Fatalf("lost original binding on repair: %v", err)
+	}
+	var secrets map[string]credentials
+	if err := readConfig(root, credentialFile, &secrets); err != nil || len(secrets) != 1 {
+		t.Fatalf("stale credentials: %d, %v", len(secrets), err)
 	}
 }

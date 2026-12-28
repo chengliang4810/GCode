@@ -3,8 +3,8 @@ package resources
 import (
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -20,6 +20,8 @@ type Markdown struct {
 	Fields       map[string]any
 }
 
+var frontmatterEnd = regexp.MustCompile(`(?m)^---$`)
+
 func markdown(file string) (Markdown, error) {
 	m := Markdown{Path: file}
 	if !strings.EqualFold(filepath.Ext(key(file)), ".md") {
@@ -31,14 +33,14 @@ func markdown(file string) (Markdown, error) {
 	}
 	body = strings.ReplaceAll(body, "\r\n", "\n")
 	if text, ok := strings.CutPrefix(body, "---\n"); ok {
-		metadata, rest, found := strings.Cut(text+"\n", "\n---\n")
-		if !found {
+		end := frontmatterEnd.FindStringIndex(text)
+		if end == nil {
 			return m, fmt.Errorf("%s: unclosed YAML frontmatter", file)
 		}
-		if err := yaml.Unmarshal([]byte(metadata), &m.Fields); err != nil {
+		if err := yaml.Unmarshal([]byte(text[:end[0]]), &m.Fields); err != nil {
 			return m, fmt.Errorf("%s: invalid YAML frontmatter: %w", file, err)
 		}
-		body = strings.TrimSuffix(rest, "\n")
+		body = strings.TrimPrefix(text[end[1]:], "\n")
 	}
 	m.Body = body
 	m.Name = field(m.Fields, "name")
@@ -99,51 +101,4 @@ func MarkdownDir(dir string, templates bool) ([]Markdown, []string) {
 		entries = append(entries, m)
 	}
 	return entries, warnings
-}
-
-type ignoreRule struct {
-	base, pattern     string
-	directory, negate bool
-}
-
-func appendIgnores(rules []ignoreRule, dir string) []ignoreRule {
-	for _, name := range []string{".gitignore", ".ignore", ".fdignore"} {
-		text, err := readText(filepath.Join(dir, name))
-		if err != nil {
-			continue
-		}
-		for line := range strings.SplitSeq(text, "\n") {
-			line = strings.TrimSpace(line)
-			if line == "" || strings.HasPrefix(line, "#") {
-				continue
-			}
-			line, negate := strings.CutPrefix(line, "!")
-			line, dirOnly := strings.CutSuffix(line, "/")
-			rules = append(rules, ignoreRule{dir, line, dirOnly, negate})
-		}
-	}
-	return rules
-}
-
-func ignored(rules []ignoreRule, p string, dir bool) bool {
-	for i := len(rules) - 1; i >= 0; i-- {
-		rule := rules[i]
-		if rule.directory && !dir {
-			continue
-		}
-		target := filepath.Base(p)
-		pattern := strings.TrimPrefix(rule.pattern, "**/")
-		if strings.Contains(pattern, "/") {
-			rel, err := filepath.Rel(rule.base, p)
-			if err != nil {
-				continue
-			}
-			target = filepath.ToSlash(rel)
-			pattern = strings.TrimPrefix(pattern, "/")
-		}
-		if matches, _ := path.Match(pattern, target); matches {
-			return !rule.negate
-		}
-	}
-	return false
 }

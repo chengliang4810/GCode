@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -15,7 +16,7 @@ import (
 )
 
 // ToolNameLimitError reports the Claude-qualified namespace boundary.
-// Names are never truncated or replaced by an undocumented alias.
+// Reject overlong names before assigning collision suffixes.
 type ToolNameLimitError struct {
 	Name  string
 	Limit int
@@ -44,7 +45,6 @@ func QualifiedToolName(config Config, tool string) (string, error) {
 
 type RemoteTool struct {
 	client     *Client
-	original   string
 	definition model.Tool
 	headers    []headerProperty
 }
@@ -67,7 +67,17 @@ func (c *Client) ToolDiagnostics() []ToolDiagnostic {
 func (t RemoteTool) Definition() model.Tool { return t.definition }
 func (t RemoteTool) Concurrent() bool       { return false }
 
-func (c *Client) Tools(ctx context.Context) (listedTools []RemoteTool, resultErr error) {
+func (t RemoteTool) Matches(server, tool string) bool {
+	return t.definition.MCP.Server == server && t.definition.MCP.Tool == tool
+}
+
+func (c *Client) Tools(ctx context.Context) ([]RemoteTool, error) {
+	tools, err := c.listTools(ctx)
+	disambiguate(tools)
+	return tools, err
+}
+
+func (c *Client) listTools(ctx context.Context) (listedTools []RemoteTool, resultErr error) {
 	defer func() { resultErr = c.sanitizeError(resultErr) }()
 	var diagnostics []ToolDiagnostic
 	defer func() {
@@ -140,13 +150,14 @@ func (c *Client) Tools(ctx context.Context) (listedTools []RemoteTool, resultErr
 				title = tool.Name
 			}
 			service := c.config.Name
-			tools = append(tools, RemoteTool{client: c, original: tool.Name, headers: headers, definition: model.Tool{
+			tools = append(tools, RemoteTool{client: c, headers: headers, definition: model.Tool{
+				MCP:  model.MCPToolIdentity{Server: service, Tool: tool.Name, QualifiedName: name},
 				Name: name, DisplayName: c.scrub(service + ": " + title),
 				Description: c.scrub(tool.Description), Parameters: tool.Schema,
 			}})
 		}
 		if result.Next == "" {
-			return disambiguate(tools), nil
+			return tools, nil
 		}
 		if cursors[result.Next] {
 			return nil, errors.New("MCP tool pagination repeated a cursor")
@@ -156,20 +167,45 @@ func (c *Client) Tools(ctx context.Context) (listedTools []RemoteTool, resultErr
 	}
 	return nil, errors.New("MCP tool listing exceeded page limit")
 }
-func disambiguate(tools []RemoteTool) []RemoteTool {
-	counts := map[string]int{}
+
+func disambiguate(tools []RemoteTool) {
+	// Reserve natural names before allocating any suffix, including names
+	// that happen to look like a generated suffix.
+	counts := make(map[string]int, len(tools))
 	for _, tool := range tools {
 		counts[tool.definition.Name]++
 	}
+	var conflicts []*RemoteTool
 	for i := range tools {
-		def := &tools[i].definition
-		if counts[def.Name] < 2 {
-			continue
+		if counts[tools[i].definition.Name] > 1 {
+			conflicts = append(conflicts, &tools[i])
 		}
-		digest := sha256.Sum256([]byte(tools[i].original))
-		def.Name = fmt.Sprintf("%.119s_%x", def.Name, digest[:4])
 	}
-	return tools
+	slices.SortFunc(conflicts, func(a, b *RemoteTool) int {
+		if order := strings.Compare(a.definition.MCP.Server, b.definition.MCP.Server); order != 0 {
+			return order
+		}
+		return strings.Compare(a.definition.MCP.Tool, b.definition.MCP.Tool)
+	})
+	for _, tool := range conflicts {
+		base := tool.definition.Name
+		limit := 128
+		if len(base) <= 64 {
+			limit = 64
+		}
+		source := tool.definition.MCP
+		digest := sha256.Sum256([]byte(source.Server + "\x00" + source.Tool))
+		suffix := fmt.Sprintf("_%x", digest[:4])
+		for n := 1; ; n++ {
+			name := fmt.Sprintf("%.*s%s", limit-len(suffix), base, suffix)
+			if counts[name] == 0 {
+				counts[name] = 1
+				tool.definition.Name = name
+				break
+			}
+			suffix = fmt.Sprintf("_%x_%d", digest[:4], n)
+		}
+	}
 }
 
 func (c *Client) valueHasSecrets(value any) bool {

@@ -31,6 +31,8 @@ type HookInput struct {
 	Model               string              `json:"model,omitempty"`
 	Prompt              string              `json:"prompt,omitempty"`
 	ToolName            string              `json:"tool_name,omitempty"`
+	MCPServerName       string              `json:"mcp_server_name,omitempty"`
+	MCPToolName         string              `json:"mcp_tool_name,omitempty"`
 	ToolCallID          string              `json:"tool_use_id,omitempty"`
 	ToolInput           json.RawMessage     `json:"tool_input,omitempty"`
 	ToolOutput          any                 `json:"tool_response,omitempty"`
@@ -57,6 +59,7 @@ type HookInput struct {
 	PermissionReason    string              `json:"-"`
 	EnvFile             string              `json:"-"`
 	Environment         map[string]string   `json:"-"`
+	callName            string
 }
 
 type HookEffort struct {
@@ -64,10 +67,12 @@ type HookEffort struct {
 }
 
 type HookToolCall struct {
-	ToolName     string          `json:"tool_name"`
-	ToolInput    json.RawMessage `json:"tool_input"`
-	ToolCallID   string          `json:"tool_use_id"`
-	ToolResponse any             `json:"tool_response"`
+	ToolName      string          `json:"tool_name"`
+	MCPServerName string          `json:"mcp_server_name,omitempty"`
+	MCPToolName   string          `json:"mcp_tool_name,omitempty"`
+	ToolInput     json.RawMessage `json:"tool_input"`
+	ToolCallID    string          `json:"tool_use_id"`
+	ToolResponse  any             `json:"tool_response"`
 }
 
 func (input HookInput) MarshalJSON() ([]byte, error) {
@@ -237,8 +242,14 @@ func WithHookBackgroundTracker(tracker BackgroundTracker) HookRunnerOption {
 }
 
 func (h *HookRunner) matches(rule contracts.HookRule, input HookInput) bool {
-	return rule.Enabled && rule.Event == input.Event && contracts.HookTypeSupported(rule.Event, rule.Type) &&
-		contracts.HookMatches(input.Event, rule.Matcher, hookMatchValue(input)) && h.conditions[rule.If].matches(input)
+	if !rule.Enabled || rule.Event != input.Event || !contracts.HookTypeSupported(rule.Event, rule.Type) {
+		return false
+	}
+	if !contracts.HookMatches(input.Event, rule.Matcher, hookMatchValue(input)) &&
+		(input.callName == "" || !contracts.HookMatches(input.Event, rule.Matcher, input.callName)) {
+		return false
+	}
+	return h.conditions[rule.If].matches(input)
 }
 
 func (h *HookRunner) MatchesInput(input HookInput) bool {
@@ -487,7 +498,14 @@ func ExecuteHookedTool(ctx context.Context, tool Tool, cwd string, raw json.RawM
 }
 
 func (t hookedTool) Execute(ctx context.Context, cwd string, raw json.RawMessage) (model.ToolOutput, error) {
-	input := HookInput{ToolName: t.Definition().Name, ToolInput: slices.Clone(raw), ToolCallID: t.callID, CWD: cwd}
+	def := t.Definition()
+	input := HookInput{
+		ToolName: def.RuleName(), MCPServerName: def.MCP.Server, MCPToolName: def.MCP.Tool,
+		ToolInput: slices.Clone(raw), ToolCallID: t.callID, CWD: cwd,
+	}
+	if def.Name != input.ToolName {
+		input.callName = def.Name
+	}
 	var contexts []string
 	needsPermission := false
 	for _, event := range []contracts.HookEvent{contracts.HookPreToolUse, contracts.HookPermissionRequest} {
@@ -525,7 +543,7 @@ func (t hookedTool) Execute(ctx context.Context, cwd string, raw json.RawMessage
 			}
 		}
 	}
-	prepared, validationErr := PrepareToolArguments(t.Definition(), raw)
+	prepared, validationErr := PrepareToolArguments(def, raw)
 	if validationErr != nil {
 		return model.ToolOutput{}, validationErr
 	}
@@ -547,9 +565,9 @@ func (t hookedTool) Execute(ctx context.Context, cwd string, raw json.RawMessage
 		contexts = append(contexts, result.Context)
 	}
 	if result.UpdatedToolOutput != nil {
-		output = applyHookToolOutput(t.Definition().Name, output, result.UpdatedToolOutput)
-	} else if result.UpdatedMCPToolOutput != nil && strings.HasPrefix(t.Definition().Name, "mcp__") {
-		output = applyHookToolOutput(t.Definition().Name, output, result.UpdatedMCPToolOutput)
+		output = applyHookToolOutput(def.Name, output, result.UpdatedToolOutput)
+	} else if result.UpdatedMCPToolOutput != nil && strings.HasPrefix(def.Name, "mcp__") {
+		output = applyHookToolOutput(def.Name, output, result.UpdatedMCPToolOutput)
 	}
 	if result.Continue != nil && !*result.Continue {
 		err = errors.Join(err, HookStopError{Reason: result.StopReason})

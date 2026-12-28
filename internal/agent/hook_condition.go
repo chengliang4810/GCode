@@ -101,10 +101,12 @@ func (condition hookCondition) matches(input HookInput) bool {
 		return false
 	}
 	name, pattern, hasPattern := strings.Cut(source, "(")
+	name = strings.TrimSpace(name)
+	matchesName := name == input.ToolName || input.callName != "" && name == input.callName
 	if !hasPattern {
-		return strings.TrimSpace(source) == input.ToolName || source == "*"
+		return matchesName || source == "*"
 	}
-	if !strings.HasSuffix(pattern, ")") || strings.TrimSpace(name) != input.ToolName {
+	if !strings.HasSuffix(pattern, ")") || !matchesName {
 		return false
 	}
 	pattern = strings.TrimSuffix(pattern, ")")

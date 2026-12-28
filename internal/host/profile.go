@@ -58,8 +58,6 @@ func (e *Host) projectChoicesLocked(path string) *contracts.ModelChoices {
 func (e *Host) providerSettingsChangedLocked() {
 	e.refreshProvidersLocked()
 	for i, p := range e.state.Projects {
-		if p.ModelChoices != nil {
-			e.state.Projects[i].ModelChoices = e.projectChoicesLocked(p.Path)
-		}
+		e.state.Projects[i].ModelChoices = e.projectChoicesLocked(p.Path)
 	}
 }

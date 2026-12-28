@@ -40,12 +40,16 @@ func ReadSettings(root string) (Settings, error) {
 	if err := json.Unmarshal([]byte(text), &settings); err != nil {
 		return settings, fmt.Errorf("%s: %w", File, err)
 	}
-	for _, dir := range settings.SkillRoots {
-		if !filepath.IsAbs(dir) {
-			return settings, errors.New("skillRoots requires absolute paths")
+	return settings, settings.validate()
+}
+
+func (s Settings) validate() error {
+	for _, path := range s.SkillRoots {
+		if !filepath.IsAbs(path) {
+			return errors.New("skillRoots requires absolute paths")
 		}
 	}
-	return settings, nil
+	return nil
 }
 
 func (s Settings) Save(root string) error {
@@ -54,7 +58,17 @@ func (s Settings) Save(root string) error {
 		return err
 	}
 	defer dir.Close()
-	return storage.WriteJSONRoot(dir, File, s)
+	data, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return err
+	}
+	if len(data) > maxText {
+		return fmt.Errorf("%s exceeds 256 KiB", File)
+	}
+	if err := s.validate(); err != nil {
+		return err
+	}
+	return storage.WriteJSONBytesRoot(dir, File, data)
 }
 
 func (s Settings) Catalog(root, cwd string) Catalog {

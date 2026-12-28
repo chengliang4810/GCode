@@ -23,6 +23,7 @@ const (
 	settingsFile   = "mcp.json"
 	credentialFile = "mcp-credentials.json"
 	configLimit    = 16 << 20
+	maxServers     = 500
 )
 
 type Settings struct {
@@ -324,7 +325,7 @@ func (s *Settings) merge(data json.RawMessage, secrets map[string]credentials) e
 	if json.Unmarshal(data, &servers) != nil || servers == nil {
 		return errors.New("mcpServers must be an object keyed by server name")
 	}
-	if len(servers) > 500 {
+	if len(servers) > maxServers {
 		return errors.New("MCP configuration exceeds 500 servers")
 	}
 	for _, name := range slices.Sorted(maps.Keys(servers)) {
@@ -441,6 +442,9 @@ func (s Settings) Save(root string) error {
 		}
 		entries[c.Name], _ = json.Marshal(entry)
 	}
+	if len(entries) > maxServers {
+		return errors.New("MCP configuration exceeds 500 servers")
+	}
 	config["mcpServers"], _ = json.Marshal(entries)
 	if len(s.TrustedProjects) > 0 {
 		config["trustedProjects"], _ = json.Marshal(s.TrustedProjects)
@@ -482,6 +486,17 @@ func (s Settings) Save(root string) error {
 		return err
 	}
 	scope := s.credentialScope()
+	// A temporarily invalid server still owns its credential reference.
+	// Loading it later revalidates the endpoint binding in mergeServer.
+	for name := range s.invalid {
+		var ref struct{ Credentials string }
+		if json.Unmarshal(entries[name], &ref) == nil && ref.Credentials != "" {
+			id := scope + ref.Credentials
+			if secret, ok := previous[id]; ok {
+				secrets[id] = secret
+			}
+		}
+	}
 	for id, secret := range previous {
 		if !strings.HasPrefix(id, scope) {
 			secrets[id] = secret
@@ -489,6 +504,16 @@ func (s Settings) Save(root string) error {
 	}
 	merged := maps.Clone(secrets)
 	maps.Copy(merged, previous)
+	var final []byte
+	if len(merged) > len(secrets) {
+		final, err = json.Marshal(secrets)
+		if err != nil {
+			return err
+		}
+		if len(final) > configLimit {
+			return errors.New("MCP credentials exceed 16 MiB")
+		}
+	}
 	// Retain the old credentials until the new endpoint bindings are durable.
 	if len(merged) > len(previous) {
 		encoded, err := json.Marshal(merged)
@@ -505,8 +530,8 @@ func (s Settings) Save(root string) error {
 	if err := storage.WriteJSONBytesRoot(dir, settingsFile, data); err != nil {
 		return err
 	}
-	if len(previous) > 0 && len(merged) > len(secrets) {
-		if err := storage.WriteJSONRoot(secretDir, credentialFile, secrets); err != nil {
+	if final != nil {
+		if err := storage.WriteJSONBytesRoot(secretDir, credentialFile, final); err != nil {
 			return err
 		}
 	}

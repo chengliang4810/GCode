@@ -34,9 +34,9 @@ type Options struct {
 func Evaluator(options Options, session contracts.Session) agent.HookEvaluator {
 	return func(ctx context.Context, rule contracts.HookRule, input agent.HookInput) (agent.HookEvaluation, error) {
 		if rule.Type == "mcp_tool" {
-			name := "mcp__" + mcp.NormalizeName(rule.MCPServer) + "__" + mcp.NormalizeName(rule.ToolName)
 			for _, tool := range options.Tools {
-				if tool.Definition().Name != name {
+				remote, ok := tool.(mcp.RemoteTool)
+				if !ok || !remote.Matches(rule.MCPServer, rule.ToolName) {
 					continue
 				}
 				raw := rule.ToolInput
@@ -45,13 +45,13 @@ func Evaluator(options Options, session contracts.Session) agent.HookEvaluator {
 				}
 				// The MCP hook is already the active handler. Wrapping this call
 				// in another hook boundary would recursively invoke itself.
-				output, err := tool.Execute(ctx, input.CWD, raw)
+				output, err := remote.Execute(ctx, input.CWD, raw)
 				if err != nil {
 					return agent.HookEvaluation{}, err
 				}
 				return agent.HookEvaluation{Output: output.Text}, nil
 			}
-			return agent.HookEvaluation{}, fmt.Errorf("MCP hook tool %q is not connected on this host", name)
+			return agent.HookEvaluation{}, fmt.Errorf("MCP hook tool %q on server %q is not connected on this host", rule.ToolName, rule.MCPServer)
 		}
 		if options.Model == nil {
 			return agent.HookEvaluation{}, errors.New("hook evaluator has no active conversation model")
@@ -76,7 +76,10 @@ func Evaluator(options Options, session contracts.Session) agent.HookEvaluator {
 		request.SetSystem("session/hooks/verifier_prompt.md", strings.TrimSpace(conditionPrompt)+" "+strings.TrimSpace(verifierPrompt))
 		tools := make([]agent.Tool, 0, len(options.Tools))
 		for _, tool := range options.Tools {
-			if !slices.Contains([]string{"subagent", "request_user_input", "task_stop", "task_output"}, tool.Definition().Name) {
+			if contracts.ToolKindFor(tool.Definition().Name) == contracts.ToolBrowser {
+				continue
+			}
+			if !slices.Contains([]string{"subagent", "send_message", "respond_to_coordinator", "request_user_input", "task_status", "task_stop", "task_output"}, tool.Definition().Name) {
 				tools = append(tools, tool)
 			}
 		}

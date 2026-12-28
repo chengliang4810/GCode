@@ -200,7 +200,7 @@ func TestUserSettingsResourceCRUDWithRealCore(t *testing.T) {
 		t.Fatal("MCP toggle not saved")
 	}
 	click("Remove localtools")
-	click("Confirm delete")
+	holdDelete(t, tt, "Confirm delete")
 	if len(snapshot().UserResources.MCPServers) != 0 {
 		t.Fatal("MCP delete not saved")
 	}
@@ -223,7 +223,7 @@ func TestUserSettingsResourceCRUDWithRealCore(t *testing.T) {
 		t.Fatal("hook toggle not saved")
 	}
 	click("Remove Audit")
-	click("Confirm delete")
+	holdDelete(t, tt, "Confirm delete")
 	if len(snapshot().Settings.Hooks) != 0 {
 		t.Fatal("hook delete not saved")
 	}

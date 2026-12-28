@@ -46,7 +46,7 @@ func (a *App) integrationDialogs() {
 	rename := s.renameVisibility()
 	ui.Watch(rename.Get, func(open, _ bool) { s.RenameOpen = open })
 	var name *ui.Signal[string]
-	a.drawSettingsDialogSignal("rename-device-dialog", "Rename device", rename, 360, false, "", func() {
+	a.drawSettingsDialogSignal("rename-device-dialog", "Rename device", rename, 360, func() {
 		name = ui.NewSignal(s.RenameText)
 		input := designsystem.TextInputSignal(name).Placeholder(tr("Device name")).OnChange(func() { s.RenameText = name.Peek() }).
 			OnSubmit(a.renameDevice)

@@ -11,17 +11,21 @@
 3. 固定配置目录的 `skills/` 和用户目录的 `.agents/skills/`。
 4. 设置中添加的技能目录，以及可信 Hook 仓库下的 `skills/`。
 
+技能目录按层读取 `.gitignore`、`.ignore` 和 `.fdignore`。带路径的规则相对规则文件所在目录匹配。独立的 `**` 路径段可以跨零层或多层目录，`packs/**/private/` 同时排除 `packs/private/` 和 `packs/a/b/private/`。末尾的 `目录/**` 只匹配该目录下的内容。后匹配的规则优先，可用 `!` 反选。已排除的目录不会继续扫描，反选子项前需先放行其父目录。忽略的技能不会进入发现列表和模型摘要。
+
 普通请求只向模型提供技能名称、描述和路径，模型通过 `read` 按需读取 `SKILL.md`。输入 `/skill:名称 参数` 可显式加载技能。元数据 `disable-model-invocation: true` 将该技能从自动发现提示中隐藏，用户仍能手动调用。
 
 ## 系统提示词和附加上下文
 
-会话通过 `internal/session.Prompt.Apply` 按本次请求实际可用的工具组装 System。固定文案从 Markdown 内嵌，基础描述、工具摘要和规则沿用 Pi 的写法。顺序为基础描述、可用工具和规则、Shell 与后台任务说明、全局和项目指令、技能摘要、模型和工作目录。计划模式、侧边对话、子代理、MCP、资源告警和 Goal 按需追加。工具定义和资源摘要按名称稳定排列，资源的发现和覆盖顺序不变。
+会话通过 `internal/session.Prompt.Apply` 按本次请求实际可用的工具组装 System。固定文案从 Markdown 内嵌，基础描述、工具摘要和规则沿用 Pi 的写法。顺序为基础描述、可用工具和规则、Shell 与后台任务说明、全局和项目指令、技能摘要、模型和工作目录。侧边对话、子代理、MCP、资源告警和 Goal 按需追加。工具定义和资源摘要按名称稳定排列，资源的发现和覆盖顺序不变。
 
 Chat Completions 使用首条 `system` 消息，Responses 使用首条 `developer` 输入，Anthropic Messages 在 `system` 中为稳定段设置缓存断点，动态段单独发送。分段位置由组装过程记录，文件内容中的同名文本不会改变边界。可在[模型请求](logs.md#查看模型请求)里核对发送内容和分项估算。
 
 Hook 的 `additionalContext` 统一用 `<system-reminder>` 包裹，保留在对应的输入、工具结果或附加消息中。执行时机、授权范围、拦截行为和异步唤醒规则保持不变。
 
 ## 提示词模板
+
+模板和文件子代理都可以省略 YAML 元数据头，也可以连续写两行 `---` 表示空头。两种情况均按文件名去掉 `.md` 命名，保留正文及其中的分隔行。开始行之后缺少完整结束行时，宿主跳过该文件并给出告警。
 
 将 Markdown 文件放入固定配置目录的 `prompts/`，或工作目录的 `.gcode/prompts/`。项目同名模板优先。例如 `review.md` 内容如下。
 
@@ -58,6 +62,7 @@ description: 检查指定模块
 用户可以直接在设置里管理事件、匹配条件和处理方式。这些规则由宿主独立维护，按事件支持命令、HTTP、MCP 工具、提示词或代理执行。以 `internal/contracts/hooks.go` 的事件定义为准。
 
 - `PreToolUse` 可允许、拒绝或调整参数。普通模式直接运行工具。仅在显式规则提出 `ask` 时进入 `PermissionRequest`，没有规则允许时结束该次调用。
+- MCP 触发规则的 `matcher` 与 `if` 各自匹配同一工具消歧前的规范化全名或本轮模型调用名，两个条件都满足才执行。每条规则对一次事件最多执行一次。单次事件的 `tool_name` 和 `PostToolBatch` 的 `tool_calls[].tool_name` 均使用规范化全名。需要区分同名来源时，读取同一对象的 `mcp_server_name` 和 `mcp_tool_name`，两者保留原始大小写。
 - `PostToolUse` 可按工具结果结构更新输出。`PostToolUseFailure` 处理失败。`Stop`、`SubagentStop` 以及压缩前后的事件分别控制对应阶段。
 - 异步命令由宿主管理，宿主关闭时结束。宿主将 HTTP 请求头单独保存在凭据文件中。编辑时留空沿用同一条规则、同一地址的请求头。填写新的 JSON 对象可替换全部请求头，填写 `{}` 可清除。会话中可查看 Hook 的执行状态、耗时和错误。
 

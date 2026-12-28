@@ -149,6 +149,48 @@ func TestProjectModelChoicesAndRequestsUseTheSameScope(t *testing.T) {
 	}
 }
 
+func TestGlobalProviderChangeReloadsProjectScopes(t *testing.T) {
+	ctx := t.Context()
+	core := openStoredCore(t, t.TempDir())
+	defer core.Close()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	provider := model.Provider{ID: "main", Name: "Main", Protocol: model.Chat, BaseURL: "https://example.test", Models: []model.Model{{ID: "a"}}}
+	must(core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}}))
+	dir := t.TempDir()
+	must(core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: dir}}))
+	state := waitForProjectFiles(t, core)
+	id := state.Projects[0].ID
+	if state.Projects[0].ModelChoices != nil {
+		t.Fatal("project should initially inherit")
+	}
+	raw, err := json.Marshal([]model.Provider{provider})
+	must(err)
+	path := filepath.Join(dir, ".gcode", "models.json")
+	must(os.MkdirAll(filepath.Dir(path), 0700))
+	must(os.WriteFile(path, raw, 0600))
+	update := func(global, want string, explicit bool) {
+		t.Helper()
+		provider.Models = []model.Model{{ID: global}}
+		must(core.SaveProvider(ctx, contracts.SaveProvider{Version: testProviderVersion(t, core, "main"), Provider: &contracts.ProviderInput{Provider: provider}}))
+		state, err := core.Snapshot(ctx)
+		must(err)
+		choices := state.ChoicesFor(id)
+		if (state.Projects[0].ModelChoices != nil) != explicit || len(choices.Models) != 1 || choices.Models[0].ID != want {
+			t.Fatalf("global %q: project choices %+v, want %q (explicit=%v)", global, choices, want, explicit)
+		}
+	}
+	update("b", "main/a", true)
+	update("a", "main/a", true)
+	update("c", "main/a", true)
+	must(os.Remove(path))
+	update("d", "main/d", false)
+}
+
 func TestProjectAtHomeUsesOnlyGlobalConfiguration(t *testing.T) {
 	ctx := t.Context()
 	home := t.TempDir()

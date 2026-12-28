@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -26,23 +25,30 @@ type projectSettings struct {
 }
 
 func (base Config) Project(global, cwd string) (Config, error) {
+	cfg, _, err := base.resolveProject(global, cwd)
+	return cfg, err
+}
+
+// The bool records whether the project supplies providers or credentials.
+// Equal values today do not imply inheritance when global providers change.
+func (base Config) resolveProject(global, cwd string) (Config, bool, error) {
 	dir := storage.ProjectConfigDirectory(global, cwd)
 	if dir == "" {
-		return base, nil
+		return base, false, nil
 	}
 	info, err := os.Lstat(dir)
 	if errors.Is(err, os.ErrNotExist) {
-		return base, nil
+		return base, false, nil
 	}
 	if err != nil {
-		return Config{}, err
+		return Config{}, false, err
 	}
 	if !info.IsDir() {
-		return Config{}, fmt.Errorf("%s must be a directory", dir)
+		return Config{}, false, fmt.Errorf("%s must be a directory", dir)
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return Config{}, err
+		return Config{}, false, err
 	}
 	defer root.Close()
 	var settings projectSettings
@@ -55,39 +61,39 @@ func (base Config) Project(global, cwd string) (Config, error) {
 		{"settings.json", &settings}, {"models.json", &providers}, {"credentials.json", &keys},
 	} {
 		if err := readProjectFile(root, item.name, item.dst); err != nil {
-			return Config{}, fmt.Errorf("%s: %w", filepath.Join(dir, item.name), err)
+			return Config{}, false, fmt.Errorf("%s: %w", filepath.Join(dir, item.name), err)
 		}
 	}
 	g, override := &base.Settings.General, settings.General
 	if override.ThreadNamingModel != nil {
 		g.ThreadNamingModel = strings.TrimSpace(*override.ThreadNamingModel)
 		if g.ThreadNamingModel == "" {
-			return Config{}, errors.New("threadNamingModel must be a model ID, current-model, or first-message")
+			return Config{}, false, errors.New("threadNamingModel must be a model ID, current-model, or first-message")
 		}
 	}
 	if override.SubagentConcurrency != nil {
 		if *override.SubagentConcurrency < 1 {
-			return Config{}, errors.New("project subagentConcurrency must be positive")
+			return Config{}, false, errors.New("project subagentConcurrency must be positive")
 		}
 		g.SubagentConcurrency = *override.SubagentConcurrency
 	}
 	if err := base.Settings.Validate(); err != nil {
-		return Config{}, err
+		return Config{}, false, err
 	}
 	if len(providers) == 0 && len(keys.Providers) == 0 {
-		return base, nil
+		return base, false, nil
 	}
 	base.Providers = slices.Clone(base.Providers)
 	seen := map[string]bool{}
 	for _, p := range providers {
 		if p.APIKey != "" {
-			return Config{}, errors.New("store project keys in .gcode/credentials.json")
+			return Config{}, false, errors.New("store project keys in .gcode/credentials.json")
 		}
 		if err := p.Validate(); err != nil {
-			return Config{}, fmt.Errorf("project models.json: %w", err)
+			return Config{}, false, fmt.Errorf("project models.json: %w", err)
 		}
 		if seen[p.ID] {
-			return Config{}, fmt.Errorf("duplicate project provider %q", p.ID)
+			return Config{}, false, fmt.Errorf("duplicate project provider %q", p.ID)
 		}
 		seen[p.ID] = true
 		i := slices.IndexFunc(base.Providers, func(entry model.Provider) bool { return p.ID == entry.ID })
@@ -97,7 +103,7 @@ func (base Config) Project(global, cwd string) (Config, error) {
 		}
 		old := base.Providers[i]
 		if old.BaseURL != p.BaseURL || old.Protocol != p.Protocol {
-			return Config{}, fmt.Errorf("project provider %q needs a distinct ID for a different endpoint", p.ID)
+			return Config{}, false, fmt.Errorf("project provider %q needs a distinct ID for a different endpoint", p.ID)
 		}
 		base.Providers[i] = p
 	}
@@ -106,7 +112,7 @@ func (base Config) Project(global, cwd string) (Config, error) {
 			base.Providers[i].APIKey = secret.Key
 		}
 	}
-	return base, nil
+	return base, true, nil
 }
 
 func readProjectFile(root *os.Root, name string, dst any) error {
@@ -145,11 +151,11 @@ func readProjectFile(root *os.Root, name string, dst any) error {
 }
 
 func (base Config) Choices(global, cwd string) *contracts.ModelChoices {
-	cfg, err := base.Project(global, cwd)
+	cfg, explicit, err := base.resolveProject(global, cwd)
 	if err != nil {
 		return &contracts.ModelChoices{Error: err.Error()}
 	}
-	if reflect.DeepEqual(cfg.Providers, base.Providers) {
+	if !explicit {
 		return nil
 	}
 	options := providers.Choices(cfg.Providers)

@@ -28,6 +28,10 @@ func (e *Host) ReadGlobalInstructions(ctx context.Context) (string, error) {
 		return "", err
 	}
 	defer root.Close()
+	return readGlobalInstructions(ctx, root)
+}
+
+func readGlobalInstructions(ctx context.Context, root *os.Root) (string, error) {
 	info, err := root.Lstat("AGENTS.md")
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
@@ -63,7 +67,7 @@ func (e *Host) ReadGlobalInstructions(ctx context.Context) (string, error) {
 	return string(data), ctx.Err()
 }
 
-func (e *Host) WriteGlobalInstructions(ctx context.Context, text string) error {
+func (e *Host) WriteGlobalInstructions(ctx context.Context, expected, text string) error {
 	if len(text) > contracts.MaxGlobalInstructionsBytes || !utf8.ValidString(text) {
 		return errors.New("global instructions must be UTF-8 text no larger than 256 KB")
 	}
@@ -74,5 +78,12 @@ func (e *Host) WriteGlobalInstructions(ctx context.Context, text string) error {
 		return err
 	}
 	defer root.Close()
+	current, err := readGlobalInstructions(ctx, root)
+	if err != nil {
+		return err
+	}
+	if current != expected {
+		return errors.New("AGENTS.md changed since it was opened. Copy your draft before reloading.")
+	}
 	return storage.WriteBytesRoot(root, "AGENTS.md", []byte(text))
 }

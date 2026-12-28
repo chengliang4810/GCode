@@ -151,11 +151,13 @@ func (a *App) resourceEditor(key string, title func() string, open *ui.Signal[bo
 	})
 }
 
-func resourceText(key, label string, value *string) {
+func resourceText(key, label string, value *string) ui.Element {
+	var input ui.Element
 	ui.Column().Key(key+"-field").Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
 		ui.Text(tr(label)).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(style.Palette.TextMuted))
-		designsystem.TextInput(value).Element.Key(key).Style(style.Width(style.Fill)).Label(tr(label))
+		input = designsystem.TextInput(value).Element.Key(key).Style(style.Width(style.Fill)).Label(tr(label))
 	})
+	return input
 }
 
 func parseStringMap(value string) (map[string]string, error) {
@@ -506,7 +508,7 @@ func (a *App) resourceSelect(key, label string, value *string, options []setting
 		icon("alt-arrow-down", 13)
 	})
 	sel.Popup(func(panel ui.Element) {
-		designsystem.SelectPopup(panel).Children(func() {
+		designsystem.SelectPopup(panel, sel.Trigger).Children(func() {
 			for _, option := range options {
 				name := tr(option.label)
 				designsystem.SelectItem(sel.Item(option.value)).Label(name).Children(func() { ui.Text(name) })

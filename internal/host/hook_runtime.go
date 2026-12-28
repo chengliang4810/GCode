@@ -56,7 +56,7 @@ func firstHookRuntimeText(texts ...string) string {
 }
 
 func (e *Host) compactHookResources(ctx context.Context, session contracts.Session, root string, profiles []contracts.SubagentProfile) (resources.Runtime, []agent.Tool, error) {
-	loaded, err := e.prepareRuntimeResources(root, session, profiles)
+	loaded, err := e.prepareRuntimeResources(ctx, root, session, profiles)
 	if err != nil {
 		return loaded, nil, err
 	}

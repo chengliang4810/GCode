@@ -103,7 +103,7 @@ func (a *App) hookSettingsForm() {
 			icon("alt-arrow-down", 13)
 		})
 		sel.Popup(func(panel ui.Element) {
-			designsystem.SelectPopup(panel).Children(func() {
+			designsystem.SelectPopup(panel, sel.Trigger).Children(func() {
 				for _, option := range options {
 					designsystem.SelectItem(sel.Item(option.value)).Label(tr("Hook event") + " " + option.value).Children(func() { ui.Text(option.label) })
 				}

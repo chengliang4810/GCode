@@ -31,10 +31,37 @@ func (t localTool) Execute(ctx context.Context, _ string, raw json.RawMessage) (
 type searchItem struct {
 	model.Tool
 	summary string
+	client  *Client
+	loaded  bool
 }
 
-func (s *session) searchTool(index []searchItem) Tool {
-	definition := model.Tool{
+func (item searchItem) sameSource(other *searchItem) bool {
+	return other != nil && item.client == other.client && item.MCP == other.MCP
+}
+
+type SearchTool struct {
+	session *session
+	index   []searchItem
+}
+
+// Restrict returns a per-request view without changing the session's catalog.
+func (t SearchTool) Restrict(allowed map[string]bool) SearchTool {
+	t.session.mu.Lock()
+	defer t.session.mu.Unlock()
+	var selected []searchItem
+	for _, item := range t.index {
+		if allowed[item.Name] {
+			selected = append(selected, item)
+		}
+	}
+	t.index = selected
+	return t
+}
+
+func (SearchTool) Concurrent() bool { return false }
+
+func (SearchTool) Definition() model.Tool {
+	return model.Tool{
 		Name:        "tool_search",
 		Description: "Find deferred MCP tools and load matches for the next model call.",
 		Parameters: map[string]any{
@@ -45,43 +72,46 @@ func (s *session) searchTool(index []searchItem) Tool {
 			},
 		},
 	}
-	return localTool{definition, func(ctx context.Context, raw json.RawMessage) (model.ToolOutput, error) {
-		input := struct {
-			Query string
-			Limit int
-		}{Limit: 8}
-		if err := json.Unmarshal(raw, &input); err != nil || strings.TrimSpace(input.Query) == "" || input.Limit < 1 {
-			return model.ToolOutput{}, errors.New("tool_search requires a query and a positive limit")
+}
+
+func (t SearchTool) Execute(ctx context.Context, _ string, raw json.RawMessage) (model.ToolOutput, error) {
+	s := t.session
+	input := struct {
+		Query string
+		Limit int
+	}{Limit: 8}
+	if err := json.Unmarshal(raw, &input); err != nil || strings.TrimSpace(input.Query) == "" || input.Limit < 1 {
+		return model.ToolOutput{}, errors.New("tool_search requires a query and a positive limit")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.ctx.Err(); err != nil {
+		return model.ToolOutput{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return model.ToolOutput{}, err
+	}
+	var candidates []searchItem
+	for _, item := range t.index {
+		current := s.deferred[item.Name]
+		if item.sameSource(current) && !current.loaded {
+			candidates = append(candidates, *current)
 		}
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if err := s.ctx.Err(); err != nil {
-			return model.ToolOutput{}, err
-		}
-		if err := ctx.Err(); err != nil {
-			return model.ToolOutput{}, err
-		}
-		var candidates []searchItem
-		for _, item := range index {
-			if loaded, ok := s.deferred[item.Name]; ok && !loaded {
-				candidates = append(candidates, item)
-			}
-		}
-		matches := rankTools(candidates, input.Query)
-		var result strings.Builder
-		loaded := []string{}
-		for _, item := range matches[:min(input.Limit, len(matches))] {
-			summary, _, _ := strings.Cut(strings.TrimSpace(item.Description), "\n")
-			fmt.Fprintf(&result, "- %s: %s\n", item.Name, summary)
-			s.deferred[item.Name] = true
-			loaded = append(loaded, item.Name)
-		}
-		text := "No matching tools found."
-		if len(loaded) > 0 {
-			text = "Available on the next model call:\n" + result.String()
-		}
-		return model.ToolOutput{Text: text, Data: map[string]any{"loaded": loaded}}, nil
-	}}
+	}
+	matches := rankTools(candidates, input.Query)
+	var result strings.Builder
+	loaded := []string{}
+	for _, item := range matches[:min(input.Limit, len(matches))] {
+		summary, _, _ := strings.Cut(strings.TrimSpace(item.Description), "\n")
+		fmt.Fprintf(&result, "- %s: %s\n", item.Name, summary)
+		s.deferred[item.Name].loaded = true
+		loaded = append(loaded, item.Name)
+	}
+	text := "No matching tools found."
+	if len(loaded) > 0 {
+		text = "Available on the next model call:\n" + result.String()
+	}
+	return model.ToolOutput{Text: text, Data: map[string]any{"loaded": loaded}}, nil
 }
 
 func terms(s string) []string {

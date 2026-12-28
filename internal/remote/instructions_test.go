@@ -35,8 +35,11 @@ func TestGlobalInstructionsRemoteHostAndAuthentication(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	if err := client.WriteGlobalInstructions(t.Context(), "远程宿主指令"); err != nil {
+	if err := client.WriteGlobalInstructions(t.Context(), "", "远程宿主指令"); err != nil {
 		t.Fatal(err)
+	}
+	if err := client.WriteGlobalInstructions(t.Context(), "", "stale"); err == nil {
+		t.Fatal("accepted stale baseline")
 	}
 	text, err := client.ReadGlobalInstructions(t.Context())
 	if err != nil || text != "远程宿主指令" {

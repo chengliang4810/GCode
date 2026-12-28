@@ -9,6 +9,11 @@ import (
 	"gcode/internal/contracts"
 )
 
+type instructionUpdate struct {
+	Expected *string `json:"expected"`
+	Text     *string `json:"text"`
+}
+
 func (s Server) instructionHandlers(mux *http.ServeMux) {
 	mux.HandleFunc("/v1/instructions", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -26,12 +31,12 @@ func (s Server) instructionHandlers(mux *http.ServeMux) {
 			}
 			writeJSON(w, text)
 		case http.MethodPut:
-			var text string
-			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 6*contracts.MaxGlobalInstructionsBytes+2)).Decode(&text); err != nil {
+			var update instructionUpdate
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 12*contracts.MaxGlobalInstructionsBytes+128)).Decode(&update); err != nil || update.Expected == nil || update.Text == nil {
 				http.Error(w, "invalid global instructions", http.StatusBadRequest)
 				return
 			}
-			if err := service.WriteGlobalInstructions(r.Context(), text); err != nil {
+			if err := service.WriteGlobalInstructions(r.Context(), *update.Expected, *update.Text); err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
@@ -49,10 +54,10 @@ func (c *Client) ReadGlobalInstructions(ctx context.Context) (string, error) {
 	return requestJSON[string](ctx, c, http.MethodGet, "/v1/instructions", nil, 6*contracts.MaxGlobalInstructionsBytes+2)
 }
 
-func (c *Client) WriteGlobalInstructions(ctx context.Context, text string) error {
+func (c *Client) WriteGlobalInstructions(ctx context.Context, expected, text string) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	response, err := c.request(ctx, http.MethodPut, "/v1/instructions", text)
+	response, err := c.request(ctx, http.MethodPut, "/v1/instructions", instructionUpdate{Expected: &expected, Text: &text})
 	if err != nil {
 		return err
 	}

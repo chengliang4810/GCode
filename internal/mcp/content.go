@@ -100,7 +100,7 @@ func (t RemoteTool) Execute(ctx context.Context, _ string, args json.RawMessage)
 		}
 		ctx = context.WithValue(ctx, toolHeadersKey{}, headers)
 	}
-	result, err := t.client.CallTool(ctx, t.original, arguments)
+	result, err := t.client.CallTool(ctx, t.definition.MCP.Tool, arguments)
 	if err != nil && !result.IsError {
 		return output, err
 	}

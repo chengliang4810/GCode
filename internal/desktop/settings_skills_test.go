@@ -197,7 +197,7 @@ func TestResourceDirectoryConsentAndRemovalWithRealCore(t *testing.T) {
 				}
 			}
 			pressDuringTranscriptUpdate(t, tt, app, "Remove "+root)
-			click("Confirm delete")
+			holdDelete(t, tt, "Confirm delete")
 			if len(roots()) != 0 {
 				t.Fatalf("directory still registered: %v", roots())
 			}

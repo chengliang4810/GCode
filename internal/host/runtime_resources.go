@@ -1,13 +1,18 @@
 package host
 
 import (
+	"context"
 	"fmt"
 
 	"gcode/internal/contracts"
+	"gcode/internal/gitworkspace"
 	"gcode/internal/resources"
 )
 
-func (e *Host) prepareRuntimeResources(root string, session contracts.Session, profiles []contracts.SubagentProfile) (resources.Runtime, error) {
+func (e *Host) prepareRuntimeResources(ctx context.Context, root string, session contracts.Session, profiles []contracts.SubagentProfile) (resources.Runtime, error) {
+	if err := gitworkspace.SessionBinding(session).Verify(ctx, session.CWD); err != nil {
+		return resources.Runtime{}, err
+	}
 	runtimeRoot, err := e.storage.Resolve(session.StorageRootID)
 	if err != nil {
 		return resources.Runtime{}, fmt.Errorf("session resources: %w", err)

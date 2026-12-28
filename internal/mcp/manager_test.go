@@ -6,11 +6,172 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"gcode/internal/agent"
+	"gcode/internal/model"
 )
+
+func TestMCPManagerCrossServerToolNames(t *testing.T) {
+	operations := map[string]string{"a": "b__c", "a__b": "c", "a_b": "c"}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		service := strings.TrimPrefix(r.URL.Path, "/")
+		request := fixtureRequest(t, r)
+		switch request.Method {
+		case "initialize":
+			fixtureResult(w, request, map[string]any{"protocolVersion": LatestHandshakeVersion})
+		case "notifications/initialized":
+			w.WriteHeader(http.StatusAccepted)
+		case "tools/list":
+			fixtureResult(w, request, map[string]any{"tools": []any{map[string]any{
+				"name": operations[service], "description": "lookup " + service, "inputSchema": map[string]string{"type": "object"},
+			}}})
+		case "tools/call":
+			called := request.Params.(map[string]any)["name"].(string)
+			fixtureResult(w, request, map[string]any{"content": []map[string]string{{"type": "text", "text": service + "/" + called}}})
+		default:
+			t.Errorf("unexpected MCP method %q", request.Method)
+		}
+	}))
+	defer server.Close()
+	root, dir := t.TempDir(), t.TempDir()
+	var settings Settings
+	for name := range operations {
+		settings.Servers = append(settings.Servers, Config{Name: name, ID: name, URL: server.URL + "/" + name, Exposure: "deferred"})
+	}
+	if err := settings.Save(root); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := ReadSettings(root, dir)
+	if err != nil || len(settings.Warnings) != 0 || len(settings.Servers) != len(operations) {
+		t.Fatalf("settings: %v, %v", err, settings.Warnings)
+	}
+	var manager Manager
+	defer manager.Close()
+	load := func() []Tool {
+		t.Helper()
+		tools, warnings, err := manager.Tools(t.Context(), "owner", dir, settings.Servers)
+		if err != nil || len(warnings) != 0 {
+			t.Fatalf("discovery: %v, %v", err, warnings)
+		}
+		return tools
+	}
+	tools := load()
+	chat := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Tools []struct{ Function struct{ Name string } }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Tools) != 1 || body.Tools[0].Function.Name != "tool_search" {
+			t.Errorf("initial tool exposure: %+v, %v", body.Tools, err)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer chat.Close()
+	provider := model.Provider{ID: "chat", Name: "Chat", Protocol: model.Chat, BaseURL: chat.URL, Models: []model.Model{{ID: "local"}}}
+	gateway, err := model.NewClient().Bind(provider, provider.Models[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reply string
+	options := agent.Options{
+		Model: gateway, Request: model.Request{History: []model.Message{{Role: "user", Text: "hello"}}},
+		ToolAllowed: func(name string) bool { return manager.Active("owner", name) },
+		Emit:        func(agent.Event) error { return nil },
+		Record:      func(m model.Message) error { reply = m.Text; return nil },
+	}
+	var search Tool
+	for _, tool := range tools {
+		options.Tools = append(options.Tools, tool)
+		if tool.Definition().Name == "tool_search" {
+			search = tool
+		}
+	}
+	if err := agent.Run(t.Context(), options); err != nil || reply != "ok" || search == nil {
+		t.Fatalf("ordinary chat: %q, %v", reply, err)
+	}
+	output, err := search.Execute(t.Context(), dir, json.RawMessage(`{"query":"lookup"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]string{}
+	for _, tool := range tools {
+		d := tool.Definition()
+		if d.Name == "tool_search" {
+			continue
+		}
+		service := strings.TrimPrefix(d.Description, "lookup ")
+		names[service] = d.Name
+		if !manager.Active("owner", d.Name) || !strings.Contains(output.Text, "- "+d.Name+": ") {
+			t.Errorf("tool missing from search: %q, %q", d.Name, output.Text)
+		}
+		result, err := tool.Execute(t.Context(), dir, json.RawMessage(`{}`))
+		if err != nil || strings.TrimSpace(result.Text) != service+"/"+operations[service] {
+			t.Errorf("wrong route for %s: %q, %v", d.Name, result.Text, err)
+		}
+	}
+	if len(names) != 3 || names["a_b"] != "mcp__a_b__c" || names["a"] == names["a__b"] {
+		t.Fatal(names)
+	}
+	slices.Reverse(settings.Servers)
+	for _, tool := range load() {
+		d := tool.Definition()
+		if d.Name != "tool_search" && (names[strings.TrimPrefix(d.Description, "lookup ")] != d.Name || !manager.Active("owner", d.Name)) {
+			t.Fatalf("reordering changed name or activation: %+v", d)
+		}
+	}
+	for i := range settings.Servers {
+		if settings.Servers[i].Name == "a__b" {
+			settings.Servers[i].ToolExposure = ExposureRules{{"c", "hidden"}}
+		}
+	}
+	visible := load()
+	if len(visible) != 3 || !slices.ContainsFunc(visible, func(tool Tool) bool {
+		return tool.Definition().Name == "mcp__a__b__c" && tool.Definition().Description == "lookup a"
+	}) {
+		t.Fatal("hidden tool still participates in naming")
+	}
+	for _, tool := range visible {
+		if tool.Definition().Name == "tool_search" {
+			search = tool
+		}
+	}
+	const shared = "mcp__a__b__c"
+	if _, err := search.Execute(t.Context(), dir, json.RawMessage(`{"query":"lookup"}`)); err != nil || !manager.Active("owner", shared) {
+		t.Fatalf("remaining tool not activated: %v", err)
+	}
+	for i := range settings.Servers {
+		c := &settings.Servers[i]
+		c.ToolExposure = nil
+		if c.Name == "a" {
+			c.Exposure = "hidden"
+		}
+	}
+	load()
+	if manager.Active("owner", shared) {
+		t.Fatal("new route inherited activation of a different tool")
+	}
+	if _, err := search.Execute(t.Context(), dir, json.RawMessage(`{"query":"lookup"}`)); err != nil || manager.Active("owner", shared) {
+		t.Fatalf("stale search activated a different tool: %v", err)
+	}
+	for i := range settings.Servers {
+		if settings.Servers[i].Name == "a" {
+			settings.Servers[i].Exposure = "direct"
+		}
+	}
+	mixed := load()
+	if len(mixed) != 4 || !manager.Active("owner", names["a"]) || manager.Active("owner", names["a__b"]) {
+		t.Fatal("direct and deferred tools did not retain independent exposure")
+	}
+}
 
 func TestMCPManagerDiscoveryExposureAndConnectionLifecycle(t *testing.T) {
 	var starts, stops, calls atomic.Int32

@@ -34,7 +34,7 @@ type session struct {
 	ctx          context.Context
 	cancel       context.CancelFunc
 	servers      map[string]*connection
-	deferred     map[string]bool
+	deferred     map[string]*searchItem
 	instructions string
 }
 
@@ -135,8 +135,8 @@ func (m *Manager) Active(owner, name string) bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	loaded, deferred := s.deferred[name]
-	return !deferred || loaded
+	item := s.deferred[name]
+	return item == nil || item.loaded
 }
 
 func (m *Manager) Instructions(owner string) string {
@@ -276,7 +276,7 @@ func (c *connection) refresh(ctx context.Context) (*connection, error) {
 			_ = c.client.ListenNotifications(c.client.lifetime, NotificationFilter{ToolsListChanged: true})
 		})
 	}
-	tools, err := c.client.Tools(ctx)
+	tools, err := c.client.listTools(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -285,8 +285,8 @@ func (c *connection) refresh(ctx context.Context) (*connection, error) {
 }
 
 func (s *session) collect(connections []*connection) []Tool {
-	var tools []Tool
-	var index []searchItem
+	var visible []RemoteTool
+	deferred := make(map[int]string)
 	var summaries []string
 	var resources []*Client
 	direct := false
@@ -300,44 +300,56 @@ func (s *session) collect(connections []*connection) []Tool {
 			summary = strings.TrimSpace(c.client.instructions)
 		}
 		summary, _, _ = strings.Cut(c.client.scrub(summary), "\n")
-		start := len(index)
+		start := len(deferred)
 		for _, tool := range c.tools {
-			exposure := config.toolExposure(tool.original)
+			exposure := config.toolExposure(tool.definition.MCP.Tool)
 			if exposure == "hidden" {
 				continue
 			}
-			tools = append(tools, tool)
 			if exposure != "direct" {
-				index = append(index, searchItem{tool.Definition(), summary})
+				deferred[len(visible)] = summary
 			}
+			visible = append(visible, tool)
 		}
 		if config.Exposure != "hidden" && c.client.capabilities["resources"] != nil {
 			resources = append(resources, c.client)
 			direct = direct || config.Exposure == "direct"
 		}
-		if len(index) > start || (config.Exposure != "hidden" && config.Exposure != "direct" && c.client.capabilities["resources"] != nil) {
+		if len(deferred) > start || (config.Exposure != "hidden" && config.Exposure != "direct" && c.client.capabilities["resources"] != nil) {
 			summaries = append(summaries, strings.TrimSpace(config.Name+" "+summary))
 		}
 	}
 	slices.Sort(summaries)
 	summaries = slices.Compact(summaries)
+	disambiguate(visible)
+	tools := make([]Tool, 0, len(visible)+1)
+	index := make([]searchItem, 0, len(deferred))
+	for i, tool := range visible {
+		tools = append(tools, tool)
+		if summary, ok := deferred[i]; ok {
+			index = append(index, searchItem{Tool: tool.Definition(), summary: summary, client: tool.client})
+		}
+	}
 	if len(resources) > 0 {
 		for _, tool := range resourceTools(resources) {
 			tools = append(tools, tool)
 			if !direct {
-				index = append(index, searchItem{tool.Definition(), strings.Join(summaries, " ")})
+				index = append(index, searchItem{Tool: tool.Definition(), summary: strings.Join(summaries, " ")})
 			}
 		}
 	}
 	slices.SortFunc(index, func(a, b searchItem) int { return strings.Compare(a.Name, b.Name) })
-	deferred := make(map[string]bool, len(index))
-	for _, item := range index {
-		deferred[item.Name] = s.deferred[item.Name]
+	next := make(map[string]*searchItem, len(index))
+	for i := range index {
+		item := &index[i]
+		prev := s.deferred[item.Name]
+		item.loaded = item.sameSource(prev) && prev.loaded
+		next[item.Name] = item
 	}
-	s.deferred = deferred
+	s.deferred = next
 	s.instructions = ""
 	if len(index) > 0 {
-		tools = append(tools, s.searchTool(index))
+		tools = append(tools, SearchTool{session: s, index: index})
 		s.instructions = fmt.Sprintf(strings.TrimSpace(serverInstructions), strings.Join(summaries, "\n"))
 	}
 	return tools

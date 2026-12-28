@@ -77,20 +77,24 @@ func TestHookRuntimeMCPUsesExactConnectedNamespace(t *testing.T) {
 	server := modernMCPFixture(t, &discovered, &called)
 	defer server.Close()
 	core, root := resourceCore(t)
-	input := contracts.MCPServerInput{ID: "service", Name: "example_service", Transport: "http", URL: server.URL, Enabled: true}
+	input := contracts.MCPServerInput{ID: "service", Name: "example__service", Transport: "http", URL: server.URL, Enabled: true}
 	saveResource(t, core, contracts.SaveMCP, &contracts.ResourceInput{MCP: &input})
 	tools, _, err := core.loadMCPTools(t.Context(), root, contracts.Session{ID: "hooks", CWD: t.TempDir()}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	evaluate := hooks.Evaluator(hooks.Options{Tools: tools}, contracts.Session{})
-	result, err := evaluate(t.Context(), contracts.HookRule{Type: "mcp_tool", MCPServer: "example_service", ToolName: "echo", ToolInput: json.RawMessage(`{"path":"proof.txt"}`)}, agent.HookInput{})
+	result, err := evaluate(t.Context(), contracts.HookRule{Type: "mcp_tool", MCPServer: input.Name, ToolName: "echo", ToolInput: json.RawMessage(`{"path":"proof.txt"}`)}, agent.HookInput{})
 	if err != nil || called.Load() != 1 || !strings.Contains(result.Output, "MODERN MCP BUSINESS RESULT") {
 		t.Fatalf("%+v %v", result, err)
 	}
 	_, err = evaluate(t.Context(), contracts.HookRule{Type: "mcp_tool", MCPServer: "service", ToolName: "echo"}, agent.HookInput{})
 	if err == nil || called.Load() != 1 {
 		t.Fatal("missing server matched a different tool")
+	}
+	_, err = evaluate(t.Context(), contracts.HookRule{Type: "mcp_tool", MCPServer: "example", ToolName: "service__echo"}, agent.HookInput{})
+	if err == nil || called.Load() != 1 {
+		t.Fatal("hook matched a different server and tool with the same normalized full name")
 	}
 }
 

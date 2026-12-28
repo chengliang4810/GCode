@@ -237,3 +237,19 @@ func TestDisabledGlobalAgentsStayDisabledInHomeWorkspace(t *testing.T) {
 		}
 	}
 }
+
+func TestSettingsCannotSaveUnreadableResourceFile(t *testing.T) {
+	root := t.TempDir()
+	s := Settings{GlobalAgentsDisabled: true}
+	if err := s.Save(root); err != nil {
+		t.Fatal(err)
+	}
+	s.DisabledGlobalAgents = map[string]bool{strings.Repeat("x", maxText): true}
+	if err := s.Save(root); err == nil {
+		t.Fatal("saved oversized resources")
+	}
+	saved, err := ReadSettings(root)
+	if err != nil || !saved.GlobalAgentsDisabled || len(saved.DisabledGlobalAgents) != 0 {
+		t.Fatalf("previous settings lost: %v", err)
+	}
+}
