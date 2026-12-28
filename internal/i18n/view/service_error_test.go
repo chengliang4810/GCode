@@ -14,7 +14,7 @@ import (
 func TestServiceErrorsAreLocalizedByCause(t *testing.T) {
 	causes := []error{
 		remote.ErrPairingCode, remote.ErrUnauthorized, remote.ErrScope, remote.ErrRateLimited, remote.ErrProtocol, remote.ErrCommandOutcomeUnknown,
-		contracts.ErrDirectoryBrowseBusy, contracts.ErrQuestionClosed, contracts.ErrPlanChanged, contracts.ErrProviderConfigurationChanged, contracts.ErrSettingsChanged,
+		contracts.ErrDirectoryBrowseBusy, contracts.ErrQuestionClosed, contracts.ErrProviderConfigurationChanged, contracts.ErrSettingsChanged,
 	}
 	for _, code := range []string{relay.CodeRelayPassword, relay.CodeUnauthorized, relay.CodeHostOffline, relay.CodeUnknownHost, relay.CodeTooManyStreams, relay.CodeTooManyPairs, relay.CodeScopeDenied} {
 		causes = append(causes, &relay.HandshakeError{Code: code})

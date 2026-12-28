@@ -32,9 +32,16 @@ func TestLanguageDefaultsAndSwitchesWithoutRestart(t *testing.T) {
 	tt := ui.NewTester(app.View, 1320, 1000)
 	// Tester owns its locale independently of mygo.App and native windows.
 	tt.SetLocale(i18n.Native(app.state.Settings.General.Language))
-	if _, ok := tt.Find("搜索设置"); ok {
-		t.Fatal("settings search must not be shown")
+	checkSearch := func(current, previous string) {
+		t.Helper()
+		if _, ok := tt.Find(current); !ok {
+			t.Fatalf("settings search missing localized label %q", current)
+		}
+		if _, ok := tt.Find(previous); ok {
+			t.Fatalf("settings search retained old label %q", previous)
+		}
 	}
+	checkSearch("搜索设置", "Search settings")
 	for _, text := range []string{"通用", "语言", "简体中文", "发送消息按键"} {
 		if !tt.HasText(text) {
 			t.Fatalf("Chinese UI missing %q", text)
@@ -47,6 +54,7 @@ func TestLanguageDefaultsAndSwitchesWithoutRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.SetLocale(i18n.Native(app.state.Settings.General.Language))
+	checkSearch("Search settings", "搜索设置")
 	if app.state.Settings.General.Language != i18n.English || !tt.HasText("General") || !tt.HasText("Send messages with") {
 		t.Fatalf("live switch failed: %v", tt.Texts())
 	}
@@ -57,6 +65,7 @@ func TestLanguageDefaultsAndSwitchesWithoutRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.SetLocale(i18n.Native(app.state.Settings.General.Language))
+	checkSearch("搜索设置", "Search settings")
 	if !tt.HasText("通用") || app.draft != "Keep my English draft 设置" || !reflect.DeepEqual(before, app.state.Messages) {
 		t.Fatal("language switch lost page/draft or changed conversation content")
 	}

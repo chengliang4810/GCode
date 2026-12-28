@@ -8,7 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func language() string {
+func Language() string {
 	if locale := ui.Current().Locale(); locale != "" {
 		return locale
 	}
@@ -17,9 +17,9 @@ func language() string {
 
 // T translates an interface message using the window's language.
 func T(message string, args ...any) string {
-	return i18n.In(language(), message, args...)
+	return i18n.In(Language(), message, args...)
 }
 
 func Date(at time.Time, layout string) string {
-	return i18n.Date(language(), at, layout)
+	return i18n.Date(Language(), at, layout)
 }

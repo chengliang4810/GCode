@@ -288,13 +288,12 @@ func TestRealCoreSettingsAndTypedMessageProjection(t *testing.T) {
 		tt.Scroll(ui.Point{X: viewport.X + viewport.W/2, Y: viewport.Y + viewport.H/2}, 0, browse.Y+browse.H-(viewport.Y+viewport.H)+16)
 		tt.Frame()
 	}
-	// The directory field commits when it loses focus. Find returns the row's
-	// title, which sits directly above the input inside the same card.
-	row, ok := tt.Find("Data directory")
-	if !ok {
+	// Address the field by role because its label also names the heading.
+	field, ok := tt.AccessByRole(ui.RoleTextField, "Data directory")
+	if !ok || field.Bounds.H <= 0 {
 		t.Fatal("data directory field is missing")
 	}
-	tt.ClickAt(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H + 20})
+	tt.ClickAt(ui.Point{X: field.Bounds.X + field.Bounds.W/2, Y: field.Bounds.Y + field.Bounds.H/2})
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type(target)

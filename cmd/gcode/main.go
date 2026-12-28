@@ -121,7 +121,7 @@ func (options desktopLaunch) configureAppearance(backend contracts.Service) erro
 }
 
 func runDesktop(options desktopLaunch) {
-	mygo.Updater.SetHTTPClient(githubaccess.Client())
+	updater.SetHTTPClient(githubaccess.Client())
 	shutdown := newShutdownDeadline(desktopShutdownTimeout, forceDesktopShutdown)
 	defer shutdown.Stop()
 	mygo.App.SetName("GCode")
@@ -177,6 +177,7 @@ func runDesktop(options desktopLaunch) {
 	mygo.Use(updater.Plugin)
 	localDrafts := desktop.OpenMessageDrafts(filepath.Join(store.Directory(), "desktop-message-drafts.json"))
 	desktopOptions := desktop.Options{
+		BrowserDirectory:        store.Directory(),
 		Connections:             connectionManager,
 		OnCloseStart:            func() { shutdown.Start(); stopPerformance() },
 		PerformanceLogDirectory: filepath.Join(store.Directory(), "logs"),
@@ -188,23 +189,14 @@ func runDesktop(options desktopLaunch) {
 	}
 	var app *desktop.App
 	selection := newDesktopDeviceSelection(connectionManager, localCore, &app, desktopOptions)
-	desktopOptions = selection.options
-	desktopOptions.KeepServiceOpen = !viewingRemote
 	bootstrapCtx, cancelBootstrap := context.WithTimeout(context.Background(), 15*time.Second)
-	desktopOptions.BootstrapContext = bootstrapCtx
-	if viewingRemote {
-		desktopOptions.MessageDrafts = nil
-	}
-	app, err = desktop.NewWithOptions(backend, desktopOptions)
+	app, err = desktop.NewWithOptions(backend, selection.viewOptions(bootstrapCtx, viewingRemote))
 	cancelBootstrap()
 	if err != nil && viewingRemote {
 		log.Printf("selected device unavailable, opening this device: %v", err)
 		_ = backend.Close()
 		connectionManager.Activate("")
-		desktopOptions.KeepServiceOpen = true
-		desktopOptions.BootstrapContext = nil
-		desktopOptions.MessageDrafts = localDrafts
-		app, err = desktop.NewWithOptions(localCore, desktopOptions)
+		app, err = desktop.NewWithOptions(localCore, selection.viewOptions(nil, false))
 	}
 	if err != nil {
 		log.Fatal(err)

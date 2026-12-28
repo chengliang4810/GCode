@@ -87,19 +87,20 @@ func TestDispatchFreezesQueuedCommand(t *testing.T) {
 
 func TestFinalSettingsResponseReconcilesConcurrentResourceMutation(t *testing.T) {
 	a := testApp(t)
-	a.settingsPending = 1
-	desired := copySettings(a.state.Settings)
-	desired.Appearance.Accent = "orange"
-	a.desiredSettings = &desired
-	snapshot := a.state
-	snapshot.Revision++
-	snapshot.Settings = copySettings(desired)
+	holdDesktopJobs(t, a)
+	a.state.Settings.Appearance.Accent = "orange"
+	a.saveSettings()
+	job := <-a.jobs
+	snapshot, err, readErr := a.runJob(job)
+	if err != nil || readErr != nil {
+		t.Fatalf("save settings: %v, readback: %v", err, readErr)
+	}
 	snapshot.Settings.Appearance.Background = "new-background.png"
 	a.apply(snapshot)
 	if a.state.Settings.Appearance.Background != "" {
 		t.Fatal("optimistic update did not remain stable while pending")
 	}
-	a.commandFinished(contracts.UpdateSettings{}, nil)
+	a.finishDispatchedCommand(job, nil)
 	a.apply(snapshot)
 	if a.state.Settings.Appearance.Background != "new-background.png" || a.state.Settings.Appearance.Accent != "orange" {
 		t.Fatal("equal-revision completion lost an authoritative backend preference")

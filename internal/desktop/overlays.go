@@ -28,7 +28,7 @@ func (a *App) overlays() {
 				a.setError("")
 			}
 		})
-		a.drawSettingsDialogSignal("app-error-dialog", "Unable to complete the operation", open, 440, false, "", func() {
+		a.drawSettingsDialogSignal("app-error-dialog", "Unable to complete the operation", open, 440, func() {
 			ui.Text(message).Selectable().Style(s.TextColor(a.palette.Muted))
 			textButton(tr("Dismiss")).OnClick(func() { open.Set(false) })
 		}, nil)

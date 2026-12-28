@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"slices"
@@ -14,8 +15,10 @@ import (
 	"time"
 
 	"gcode/internal/applog"
+	"gcode/internal/browser"
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/i18n"
 	"gcode/internal/linkui"
 	"gcode/internal/pairinvite"
@@ -30,11 +33,18 @@ import (
 )
 
 type App struct {
+	deviceLinks                                        DeviceLinks
+	localLinkExternal                                  *ui.Signal[bool]
+	localLinkSaving                                    bool
 	queueEditor                                        queuedMessageEditor
 	transcriptStreamUpdates                            *ui.Signal[uint64]
 	usageRevision                                      *ui.Signal[uint64]
 	captionState                                       *ui.Signal[captionWindowState]
 	automationUI                                       automationPageState
+	boardUI                                            boardPageState
+	legionUI                                           legionPageState
+	memoryUI                                           memoryPageState
+	agentBrowser                                       agentBrowserUI
 	sessionInfoProjection                              sessionInfoProjection
 	sessionInfoChanged                                 *ui.Signal[uint64]
 	conversationMetricsRead                            conversationMetricsRead
@@ -70,7 +80,8 @@ type App struct {
 	agentsLoading                                      *ui.Signal[bool]
 	agentsSaving                                       bool
 	agentsSavePending                                  bool
-	agentsSaveDone                                     chan struct{}
+	agentsSaveDone                                     chan string
+	agentsLoaded                                       bool
 	branchCreation                                     *branchCreation
 	pendingSends                                       map[string]primaryPendingSend
 	localSends                                         []*localSend
@@ -86,11 +97,12 @@ type App struct {
 	todoPanels          map[string]*todoPanelState
 	sessionTree         sessionTreeDialogState
 	goalEditors         map[string]*goalEditorState
-	messageEditor       messageEditorState
+	messageEditors      map[string]*messageEditorState
 	goalActions         map[string]bool
 	background          backgroundSettingsState
 	pickAttachmentFiles func() ([]string, error)
 	attachmentImports   map[string]int
+	attachmentReleases  attachmentReleases
 	draftEpoch          uint64
 	mediaLoading        map[string]bool
 	mediaSeen           map[string]bool
@@ -121,42 +133,40 @@ type App struct {
 	// painted is the width drawn this frame, content the width each moving
 	// pane lays itself out at, motion the toggles waiting for this frame's
 	// targets, and frameColumns the allocation the frame draws.
-	panelTween                               [3]panelWidthTween
-	panelPainted                             [3]float32
-	panelContent                             [3]float32
-	panelMotion                              [3]bool
-	panelReady                               bool
-	panelLayoutRevision                      *ui.Signal[uint64]
-	sidebarToggleFocus                       bool
-	frameColumns                             panelWidths
-	sessionStates                            map[string]sessionViewState
-	acknowledgedFailures                     map[string]time.Time
-	canvasTarget                             *canvasTarget
-	chatWorkspacePending                     bool
-	desiredSettings                          *contracts.Settings
-	authoritativeSettings                    contracts.Settings
-	settingsPending                          int
-	settingsWriteMu                          sync.Mutex
-	settingsWriteBase, settingsWriteRevision uint64
-	pendingNew                               bool
-	pendingNewRequestID                      string
-	pendingNewEpoch                          uint64
-	pendingNewRuns                           map[string]bool
-	service                                  contracts.Service
-	ctx                                      context.Context
-	cancel                                   context.CancelFunc
-	win                                      *mygo.Window
-	sessionSubscriptionCancel                context.CancelFunc
-	sessionSubscriptionGeneration            uint64
-	sessionSubscriptionScope                 []string
-	loadingSince                             map[string]time.Time
-	sessionLoadingUpdates                    *ui.Signal[uint64]
+	panelTween                    [3]panelWidthTween
+	panelPainted                  [3]float32
+	panelContent                  [3]float32
+	panelMotion                   [3]bool
+	panelReady                    bool
+	panelLayoutRevision           *ui.Signal[uint64]
+	sidebarToggleFocus            bool
+	frameColumns                  panelWidths
+	sessionStates                 map[string]sessionViewState
+	acknowledgedFailures          map[string]time.Time
+	canvasTarget                  *canvasTarget
+	chatWorkspacePending          bool
+	authoritativeSettings         contracts.Settings
+	pendingSettings               *settingsWrite
+	pendingNew                    bool
+	pendingNewRequestID           string
+	pendingNewEpoch               uint64
+	pendingNewRuns                map[string]bool
+	service                       contracts.Service
+	ctx                           context.Context
+	cancel                        context.CancelFunc
+	win                           *mygo.Window
+	sessionSubscriptionCancel     context.CancelFunc
+	sessionSubscriptionGeneration uint64
+	sessionSubscriptionScope      []string
+	loadingSince                  map[string]time.Time
+	sessionLoadingUpdates         *ui.Signal[uint64]
 	// captionButtons reports that the window hides its native caption
 	// controls, so the title bar draws the shared SVG ones instead.
 	captionButtons                                 bool
 	systemDark                                     bool
 	state                                          contracts.Snapshot
 	jobs                                           chan appJob
+	jobsDone                                       chan struct{}
 	closed                                         bool
 	closeOnce                                      sync.Once
 	closeDone                                      chan struct{}
@@ -173,12 +183,10 @@ type App struct {
 	sidebar, files, right                          bool
 	sidebarWidth, filesWidth, rightWidth           float32
 	sidebarResize, rightResize, filesResize        splitResize
-	// dragOrigin keeps the pane sizes a live drag started from, so Escape can
-	// put them back until the gesture ends.
-	dragOrigin       paneDragOrigin
-	paneSaveAt       time.Time
-	cancelPaneSave   func()
-	restorePaneSplit func()
+	dragOrigin                                     paneDragOrigin
+	pendingWidths                                  paneWidthChanges
+	cancelPaneSave                                 func()
+	restorePaneSplit                               func()
 	// The workspace shell's seams: the one drag in flight, the width it
 	// started from, and the seam the pointer rests on.
 	seamDrag    shellSeamDrag
@@ -195,7 +203,6 @@ type App struct {
 	shellRevision *ui.Signal[uint64]
 	shellOverlay  func()
 	shellOverride *shellOverride
-	paneDirty     paneDirty
 	// The workspace region: its own leaves (conversations, terminals and
 	// workspace surfaces), the drag payload in flight, the
 	// band the title bar takes above it, and the chip a repeated reference
@@ -207,6 +214,8 @@ type App struct {
 	// and scroll, so two leaves never share one workbench. The right-column
 	// workspace keeps a.workspace of its own.
 	leafWorkspaces map[worklayout.PaneID]*workbench.State
+	fileDrafts     map[string]map[worklayout.PaneID]workbench.FileDrafts
+	fileDraftRoot  string
 	// terminalCellWidth is the measured width of one terminal cell, cached per
 	// terminal font: the terminal leaf's 60 column floor reads it (section 3).
 	terminalCellWidth float64
@@ -251,26 +260,30 @@ type App struct {
 	// settledLeaves is what every conversation-column leaf's content was laid
 	// out at when a seam drag began: a terminal or workspace leaf keeps that
 	// size while the divider previews and reflows once on release (section 4).
-	settledLeaves                                 map[worklayout.PaneID]worklayout.Rect
-	shellBand                                     float32
-	promptFlash                                   promptReferenceFlash
-	promptFlashRevision                           *ui.Signal[uint64]
-	promptFlashCancel                             func()
-	draft, search, paletteQuery, errorText, toast string
-	attachments                                   []contracts.Attachment
-	drafts                                        map[string]string
-	messageDrafts                                 *MessageDrafts
-	expanded                                      map[string]bool
-	integrationUI                                 integrationUIState
-	md                                            markdown.Options
-	userMD                                        markdown.Options
-	transcriptImageLoads                          int
-	imageGIF                                      *imageGIFPlayback
-	imageGIFLoading                               bool
-	imageMediaRevision                            *ui.Signal[uint64]
-	linkFiles                                     map[string]*transcriptFileIndex
-	linkSource                                    string
-	linkSelection                                 *linkui.Selection
+	settledLeaves                          map[worklayout.PaneID]worklayout.Rect
+	shellBand                              float32
+	promptFlash                            promptReferenceFlash
+	promptFlashRevision                    *ui.Signal[uint64]
+	promptFlashCancel                      func()
+	draft, search, paletteQuery, errorText string
+	attachments                            []contracts.Attachment
+	drafts                                 map[string]string
+	messageDrafts                          *MessageDrafts
+	browserHistory                         *workbench.BrowserHistory
+	browserSessions                        *workbench.BrowserSessions
+	browserSaves                           workbench.BrowserSaves
+	browserEnvironments                    *workbench.BrowserEnvironments
+	expanded                               map[string]bool
+	integrationUI                          integrationUIState
+	md                                     markdown.Options
+	userMD                                 markdown.Options
+	transcriptImageLoads                   int
+	imageGIF                               *imageGIFPlayback
+	imageGIFLoading                        bool
+	imageMediaRevision                     *ui.Signal[uint64]
+	linkFiles                              map[string]*transcriptFileIndex
+	linkSource                             string
+	linkSelection                          *linkui.Selection
 	// transcriptSelections are the selection scopes of the open transcripts
 	// by pane, and transcriptHover the row the pointer is in on each.
 	transcriptSelections map[string]*linkui.Selection
@@ -317,9 +330,7 @@ type App struct {
 	projectPickerRevision     *ui.Signal[uint64]
 	imageRef                  string
 	branch, checkout          string
-	toastKind                 toastKind
-	toastUpdates              *ui.Signal[uint64]
-	toastUntil                time.Time
+	toasts                    *ui.Signal[[]*toastNotice]
 	palette                   design.Tokens
 	theme                     *ui.Theme
 	// appearanceRevision wakes the shell when appearance settings that
@@ -334,10 +345,13 @@ type App struct {
 	// appearanceFocus keeps the keyboard where it was on the appearance
 	// page when a theme switch remakes the shell under it.
 	appearanceFocus *ui.Signal[string]
+	themeOrigin     *ui.Point
 	openURL         func(string)
 }
 
 type Options struct {
+	DeviceLinks             DeviceLinks
+	BrowserDirectory        string
 	MessageDrafts           *MessageDrafts
 	KeepServiceOpen         bool
 	BootstrapContext        context.Context
@@ -375,6 +389,10 @@ func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 		sessionInfoChanged: ui.NewSignal(uint64(0)),
 		sidebar:            true, route: "chat", section: "General", checkout: "Current checkout",
 		drafts: make(map[string]string), expanded: make(map[string]bool), history: []string{"chat"}}
+	a.deviceLinks = options.DeviceLinks
+	if a.deviceLinks != nil {
+		a.localLinkExternal = ui.NewSignal(a.deviceLinks.OpenLinksExternally())
+	}
 	a.connections = options.Connections
 	a.notifications = newDesktopNotifications(snapshot)
 	a.checkForUpdates = options.CheckForUpdates
@@ -406,11 +424,22 @@ func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 		a.deviceID = snapshot.Devices[0].ID
 	}
 	a.messageDrafts = options.MessageDrafts
+	if dir := options.BrowserDirectory; dir != "" {
+		a.fileDraftRoot = dir
+		a.browserHistory = workbench.OpenBrowserHistory(filepath.Join(dir, "browser-history.json"))
+		a.browserEnvironments = workbench.OpenBrowserEnvironments(filepath.Join(dir, "browser-environments.json"))
+		if _, local := a.service.(desktopBrowserHost); local {
+			a.browserSessions = workbench.OpenBrowserSessions(filepath.Join(dir, "browser-tabs.json"))
+		}
+	}
 	if a.localMessageDraft("") {
 		a.draft = a.messageDrafts.get("")
 	}
 	a.restoreModelSelection()
 	a.workspace = a.mainWorkspace()
+	if _, ok := a.savedPaneLayout(a.projectID); ok {
+		a.loadPaneLayout(a.projectID, true)
+	}
 	a.refreshBackground()
 	return a, nil
 }
@@ -428,6 +457,7 @@ func (a *App) AttachDeviceView(win *mygo.Window) {
 	a.win = win
 	jobs := make(chan appJob, 128)
 	a.jobs = jobs
+	a.jobsDone = make(chan struct{})
 	a.captionButtons = HideNativeWindowButtons
 	a.systemDark = mygo.Theme.IsDark()
 	a.refreshBackground()
@@ -465,6 +495,13 @@ func (a *App) AttachDeviceView(win *mygo.Window) {
 
 	_ = a.workspace.Close()
 	a.workspace = a.mainWorkspace()
+	if local, ok := a.service.(desktopBrowserHost); ok {
+		// Window content may have been mounted before AttachDeviceView,
+		// while it still owned the bootstrap workspace without a window.
+		win.Update(a.refreshPanelLayout)
+		unbind := local.BindBrowser(a.workspace.BrowserController(local.HasBrowserSession))
+		a.detachWindow = append(a.detachWindow, unbind)
+	}
 	a.syncNativeAppearance()
 	a.syncNativeLanguage()
 	a.rebuildLeafWorkspaces()
@@ -490,6 +527,7 @@ func (a *App) AttachDeviceView(win *mygo.Window) {
 		}
 	}()
 	go func() {
+		defer close(a.jobsDone)
 		for {
 			select {
 			case <-a.ctx.Done():
@@ -515,6 +553,11 @@ func (a *App) AttachDeviceView(win *mygo.Window) {
 	}()
 	a.detachWindow = append(a.detachWindow, win.OnClosed(a.startClose))
 	a.prefetchMedia(a.visibleMediaRefs(a.state))
+}
+
+type desktopBrowserHost interface {
+	BindBrowser(browser.Controller) func()
+	HasBrowserSession(string) bool
 }
 
 func (a *App) Close() {
@@ -544,30 +587,25 @@ func (a *App) startClose() {
 		if a.onCloseStart != nil {
 			a.onCloseStart()
 		}
-		savePane := !a.paneSaveAt.IsZero()
+		widths := a.pendingWidths
 		if a.cancelPaneSave != nil {
 			a.cancelPaneSave()
 			a.cancelPaneSave = nil
 		}
-		if savePane {
-			// A drag changed a width and the debounce has not run yet: the
-			// window is closing, so write it now, before the worker stops.
-			// A remote host that does not answer must not hold the window
-			// open, so the write has its own short deadline.
-			a.paneSaveAt = time.Time{}
-			a.applyPaneWidths()
-		}
-		settings := a.state.Settings
 		instructions := a.agentsDraft
-		saveInstructions := a.agentsSaving || a.agentsDraft != a.agentsSaved
+		expectedInstructions := a.agentsSaved
+		saveInstructions := a.agentsLoaded && (a.agentsSaving || instructions != expectedInstructions)
 		instructionsDone := a.agentsSaveDone
-		autosaves := a.workspace.PendingAutosaves()
-		for _, state := range a.leafWorkspaces {
-			autosaves = append(autosaves, state.PendingAutosaves()...)
-		}
+		edits := a.fileEditsOnClose()
+		remoteFiles := a.state.Runtime != nil && a.state.Runtime.Remote
+		jobsDone := a.jobsDone
 		performanceDone := a.performanceDone
 		a.saveMessageDraft(a.sessionID, a.draft)
+		for id, side := range a.sideComposers {
+			a.saveMessageDraft(id, side.Draft)
+		}
 		drafts := a.messageDrafts
+		releases := append(slices.Clone(a.attachmentReleases.active), a.takeAttachmentReleases()...)
 		a.closed = true
 		a.stopImageGIF()
 		for _, off := range a.detachWindow {
@@ -586,22 +624,32 @@ func (a *App) startClose() {
 		a.closeLeafWorkspaces()
 		go func() {
 			defer close(a.closeDone)
+			if len(edits) > 0 {
+				ctx, cancel := context.WithTimeout(context.WithoutCancel(a.ctx), 2*time.Second)
+				if jobsDone != nil {
+					select {
+					case <-jobsDone:
+					case <-ctx.Done():
+					}
+				}
+				if err := workbench.SettleFileEdits(ctx, a.service, edits, a.fileDraftRoot, remoteFiles); err != nil {
+					applog.Printf(applog.Desktop, "", "save files before shutdown (recovery %s): %v", filepath.Join(a.fileDraftRoot, "file-recovery"), err)
+				}
+				cancel()
+			}
+			if err := a.browserSessions.Flush(); err != nil {
+				applog.Printf(applog.Desktop, "", "save browser tabs before shutdown: %v", err)
+			}
+			if err := a.browserHistory.Flush(); err != nil {
+				applog.Printf(applog.Desktop, "", "save browser history before shutdown: %v", err)
+			}
 			if drafts != nil {
-				if err := drafts.flush(); err != nil {
+				if err := drafts.finishView(); err != nil {
 					applog.Printf(applog.Desktop, "", "save desktop drafts before shutdown: %v", err)
 				}
 			}
 			if performanceDone != nil {
 				<-performanceDone
-			}
-			if len(autosaves) > 0 {
-				ctx, cancel := context.WithTimeout(context.WithoutCancel(a.ctx), 2*time.Second)
-				for _, command := range autosaves {
-					if err := command.Apply(ctx, a.service); err != nil {
-						applog.Printf(applog.Desktop, "", "save file before shutdown: %v", err)
-					}
-				}
-				cancel()
 			}
 			if saveInstructions {
 				if service, ok := a.service.(contracts.GlobalInstructionsService); ok {
@@ -609,14 +657,16 @@ func (a *App) startClose() {
 					ready := true
 					if instructionsDone != nil {
 						select {
-						case <-instructionsDone:
+						case expectedInstructions = <-instructionsDone:
 						case <-ctx.Done():
 							ready = false
 						}
 					}
 					if ready {
-						if err := service.WriteGlobalInstructions(ctx, instructions); err != nil {
-							applog.Printf(applog.Desktop, "", "save global instructions before shutdown: %v", err)
+						if expectedInstructions != instructions {
+							if err := service.WriteGlobalInstructions(ctx, expectedInstructions, instructions); err != nil {
+								applog.Printf(applog.Desktop, "", "save global instructions before shutdown: %v", err)
+							}
 						}
 					} else {
 						applog.Printf(applog.Desktop, "", "save global instructions before shutdown: %v", ctx.Err())
@@ -624,9 +674,18 @@ func (a *App) startClose() {
 					cancel()
 				}
 			}
-			if savePane {
+			if widths.changed != 0 {
 				ctx, cancel := context.WithTimeout(context.WithoutCancel(a.ctx), time.Second)
-				_ = a.service.UpdateSettings(ctx, contracts.UpdateSettings{Settings: &settings})
+				if err := a.flushPaneWidths(ctx, widths); err != nil {
+					applog.Printf(applog.Desktop, "", "save pane widths before shutdown: %v", err)
+				}
+				cancel()
+			}
+			if len(releases) > 0 {
+				ctx, cancel := context.WithTimeout(context.WithoutCancel(a.ctx), 2*time.Second)
+				if err := releases.Apply(ctx, a.service); err != nil {
+					applog.Printf(applog.Desktop, "", "release draft attachments before shutdown: %v", err)
+				}
 				cancel()
 			}
 			if !a.keepServiceOpen {
@@ -642,6 +701,10 @@ type transcriptStreamText struct {
 }
 
 func (a *App) apply(s contracts.Snapshot) {
+	// A job from the previous host can finish after the reconnect frame.
+	if s.FileEpoch != "" && a.state.FileEpoch != "" && s.FileEpoch != a.state.FileEpoch {
+		return
+	}
 	a.applyProjection(s, true)
 }
 
@@ -659,20 +722,29 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 	selectedExists := selectedID != "" && a.hasSession(selectedID)
 	refScope := a.footerGit.Scope
 	previousRefs := a.state.RepoRefs[refScope.Key()]
-	applySnapshot := s.Revision > a.state.Revision || s.Revision == a.state.Revision && a.snapshotAddsDetails(s)
+	restarted := s.FileEpoch != "" && s.FileEpoch != a.state.FileEpoch
+	applySnapshot := restarted || s.Revision > a.state.Revision || s.Revision == a.state.Revision && a.snapshotAddsDetails(s)
 	sessionsChanged := applySnapshot && !reflect.DeepEqual(a.state.Sessions, s.Sessions)
 	terminalsChanged := applySnapshot && !reflect.DeepEqual(a.state.Terminals, s.Terminals)
 	if applySnapshot {
-		a.authoritativeSettings = copySettings(s.Settings)
-		if a.settingsPending > 0 && a.desiredSettings != nil {
-			s.Settings = *a.desiredSettings
+		if s.Settings.Revision < a.authoritativeSettings.Revision {
+			s.Settings = copySettings(a.authoritativeSettings)
+		} else {
+			a.authoritativeSettings = copySettings(s.Settings)
 		}
+		if a.pendingSettings != nil {
+			s.Settings = copySettings(a.pendingSettings.visible)
+		}
+		a.pendingWidths.apply(&s.Settings)
 		languageChanged := a.state.Settings.General.Language != s.Settings.General.Language
 		appearanceChanged := a.state.Settings.Appearance != s.Settings.Appearance
 		a.notifications.Observe(s, a.notificationWindowFocused())
 		filesChanged := !slices.Equal(a.state.Files, s.Files)
 		automationsChanged := a.automationUI.pageRevision != nil &&
 			!slices.Equal(a.state.Automations, s.Automations)
+		boardsChanged := a.route == "boards" && !reflect.DeepEqual(a.state.Boards, s.Boards)
+		legionChanged := a.route == "legion" && !reflect.DeepEqual(a.state.Legion, s.Legion)
+		memoryChanged := a.route == "settings" && a.section == "Memory" && !reflect.DeepEqual(a.state.Memory, s.Memory)
 		if metricsAuthoritative {
 			a.adoptSnapshotConversationMetrics(&s)
 		}
@@ -693,6 +765,15 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		a.syncComposerSendPreference()
 		if automationsChanged {
 			a.automationUI.refreshPage()
+		}
+		if boardsChanged {
+			a.boardUI.refreshPage()
+		}
+		if legionChanged {
+			a.legionUI.refreshPage()
+		}
+		if memoryChanged {
+			a.memoryUI.refreshPage()
 		}
 		if catalogChanged && a.modelsUI.metadataRevision != nil {
 			a.modelsUI.refreshMetadata()
@@ -789,7 +870,7 @@ func (a *App) applyEventState(event contracts.Event) bool {
 	// the same way, and a partial snapshot must never mean "clear" in one client
 	// and "keep" in the other.
 	current := a.state
-	if a.settingsPending > 0 && a.desiredSettings != nil {
+	if a.pendingSettings != nil || a.pendingWidths.changed != 0 {
 		current.Settings = a.authoritativeSettings
 	}
 	next, changed, err := contracts.FoldEvent(current, event)
@@ -804,7 +885,7 @@ func (a *App) applyEventState(event contracts.Event) bool {
 	}
 	if event.Snapshot != nil {
 		a.streamText = nil
-		a.apply(next)
+		a.applyProjection(next, true)
 		return true
 	}
 	if event.Replaces(contracts.DomainMessages) {
@@ -966,22 +1047,27 @@ func (a *App) dispatch(cmd contracts.Operation) {
 }
 
 func (a *App) dispatchWithResult(cmd contracts.Operation, finished func(error) bool) {
-	cmd = cmd.Freeze()
+	a.dispatchJob(appJob{Operation: cmd.Freeze(), finished: finished})
+}
+
+func (a *App) dispatchJob(job appJob) {
 	if a.closed {
 		return
 	}
-	scope, generation := a.captureSessionScope()
-	job := appJob{Operation: cmd, sessionScopeCapture: sessionScopeCapture{scope: scope, generation: generation}, finished: finished}
+	job.scope, job.generation = a.captureSessionScope()
+	if job.settings != nil {
+		a.pendingSettings = job.settings
+	}
 	if a.jobs == nil {
 		s, err, snapshotErr := a.runJob(job)
 		a.finishDispatchedCommand(job, err)
-		if snapshotErr == nil && a.sessionGenerationCurrent(generation, scope) {
+		if snapshotErr == nil && a.sessionGenerationCurrent(job.generation, job.scope) {
 			if s.Revision > a.state.Revision {
 				a.apply(s)
 			}
-			a.creationCommandApplied(cmd, err)
-		} else if snapshotErr != nil && a.sessionGenerationCurrent(generation, scope) {
-			a.branchSnapshotFailed(cmd, snapshotErr)
+			a.creationCommandApplied(job.Operation, err)
+		} else if snapshotErr != nil && a.sessionGenerationCurrent(job.generation, job.scope) {
+			a.branchSnapshotFailed(job.Operation, snapshotErr)
 		}
 		return
 	}
@@ -993,18 +1079,23 @@ func (a *App) dispatchWithResult(cmd contracts.Operation, finished func(error) b
 }
 
 func (a *App) runJob(job appJob) (contracts.Snapshot, error, error) {
-
-	err := a.executeOperation(job.Operation)
+	var err error
+	if job.settings != nil {
+		err = a.executeSettingsWrite(job.settings, job.Operation.(contracts.UpdateSettings))
+	} else {
+		err = a.executeOperation(job.Operation)
+	}
 	snapshot, snapshotErr := a.service.Snapshot(a.ctx, job.scope...)
 	return snapshot, err, snapshotErr
 }
 func (a *App) finishDispatchedCommand(job appJob, err error) {
+	defer a.dispatchAttachmentReleases()
+	if job.settings != nil && !a.finishSettingsWrite(job.settings, err) {
+		return
+	}
 	if job.finished == nil || !job.finished(err) {
 		a.commandFinished(job.Operation, err)
 	}
-}
-func (a *App) saveSettings() {
-	a.saveSettingsWithID("")
 }
 
 // paneWidthSaveDelay is how long a divider drag rests before the width it
@@ -1016,16 +1107,26 @@ const paneWidthSaveDelay = 400 * time.Millisecond
 // the store once the drag rests, not on every frame of it.
 func (a *App) schedulePaneSave(pane paneDirty) {
 	c := ui.Current()
-	a.paneDirty |= pane
-	a.paneSaveAt = c.Now().Add(paneWidthSaveDelay)
+	pending := &a.pendingWidths
+	pending.changed |= pane
+	pending.request = ""
+	switch pane {
+	case paneSidebar:
+		pending.sidebar = float64(a.sidebarWidth)
+	case paneRight:
+		pending.right = float64(a.rightWidth)
+	case paneFiles:
+		pending.files = float64(a.filesWidth)
+	}
+	pending.apply(&a.state.Settings)
 	if a.cancelPaneSave != nil {
 		a.cancelPaneSave()
 	}
 	a.cancelPaneSave = c.After(paneWidthSaveDelay, func() {
 		a.cancelPaneSave = nil
-		a.paneSaveAt = time.Time{}
-		a.applyPaneWidths()
-		a.saveSettings()
+		pending.apply(&a.state.Settings)
+		pending.request = "widths-" + rand.Text()
+		a.saveSettingsWithID(pending.request)
 	})
 }
 
@@ -1049,38 +1150,6 @@ const (
 	paneRight
 )
 
-// applyPaneWidths puts the dragged widths into the settings it saves: a
-// snapshot that arrives between the drag and its save carries the width the
-// store still holds. Only panes the user dragged are written, so a width
-// another surface changed is not overwritten with the value this window read
-// when it opened.
-func (a *App) applyPaneWidths() {
-	if a.paneDirty&paneSidebar != 0 {
-		a.state.Settings.SidebarWidth = float64(a.sidebarWidth)
-	}
-	if a.paneDirty&paneFiles != 0 {
-		a.state.Settings.FilesWidth = float64(a.filesWidth)
-	}
-	if a.paneDirty&paneRight != 0 {
-		a.state.Settings.RightPaneWidth = float64(a.rightWidth)
-	}
-	a.paneDirty = 0
-}
-
-func (a *App) saveSettingsWithID(requestID string) {
-	a.syncComposerSendPreference()
-	s := a.state.Settings
-	s.Shortcuts = append([]contracts.Shortcut(nil), s.Shortcuts...)
-	visible := s.ClientView()
-	a.state.Settings = visible
-	a.desiredSettings = &visible
-	a.settingsPending++
-	a.syncNativeAppearance()
-	a.refreshAppearanceIfChanged()
-	a.syncNativeLanguage()
-	a.dispatch(contracts.UpdateSettings{ID: requestID, Settings: &s})
-	a.refreshBackground()
-}
 func (a *App) routeSignal() *ui.Signal[string] {
 	if a.routeView == nil {
 		a.routeView = ui.NewSignal(a.route)
@@ -1097,17 +1166,10 @@ func (a *App) publishRoute() {
 func (a *App) OpenRoute(route string) {
 	defer a.publishRoute()
 	if a.route == "settings" && route != "settings" && !strings.HasPrefix(route, "settings/") {
-		a.fileSubagentsUI.loaded = false
-	}
-	if route != "settings" && !strings.HasPrefix(route, "settings/") {
-		if a.route == "settings" && a.section == "Model settings" && (a.modelsUI.inlineDirty || a.modelsUI.inlineSaving) {
-			a.modelsUI.nextRoute = route
-			a.modelsUI.inlineSaveRequested = true
-			if !a.modelsUI.inlineSaving {
-				a.saveInlineProvider()
-			}
+		if a.deferProviderNavigation(func() { a.OpenRoute(route) }) {
 			return
 		}
+		a.fileSubagentsUI.loaded = false
 	}
 	a.refreshBackground()
 	if route != "settings" && !strings.HasPrefix(route, "settings/") {
@@ -1123,7 +1185,7 @@ func (a *App) OpenRoute(route string) {
 		a.workspace.HideBrowserControls()
 	}
 	switch route {
-	case "automations":
+	case "automations", "boards", "legion":
 		a.workspace.HideBrowserControls()
 		a.route = route
 		return
@@ -1143,6 +1205,9 @@ func (a *App) OpenRoute(route string) {
 		return
 	}
 	if route == "settings" {
+		if a.route != "settings" && a.section == "Personalization" {
+			a.loadGlobalAgentsDraft()
+		}
 		a.route = "settings"
 		return
 	}
@@ -1158,6 +1223,12 @@ func (a *App) navigate(route string) {
 	a.history = append(a.history, route)
 	a.historyIndex = len(a.history) - 1
 	a.OpenRoute(route)
+}
+
+func (a *App) openTaskConversation(sessionID string) {
+	if sessionID != "" && a.hasSession(sessionID) {
+		a.navigate("chat/" + sessionID)
+	}
 }
 func (a *App) back(delta int) {
 	i := a.historyIndex + delta
@@ -1201,6 +1272,8 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 	}
 	if a.sessionID == "" || a.hasSession(a.sessionID) {
 		a.storeSessionView()
+	} else {
+		defer a.releaseAttachments(a.attachments)
 	}
 	if a.sessionID == "" && id != "" {
 		a.rememberCanvasTarget()
@@ -1238,10 +1311,6 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 			// Opening the conversation shows the failure itself, so the row and
 			// its project stop marking it as unseen.
 			a.acknowledgeSessionFailure(s)
-			if s.Unread {
-				unread := false
-				a.dispatch(contracts.UpdateSession{ID: id, Unread: &unread})
-			}
 			break
 		}
 	}
@@ -1352,6 +1421,11 @@ func (a *App) View() {
 		style.TextColor(func() style.Color { rev.Get(); return a.theme.Text }),
 	)
 	design.ApplyReferenceTypography()
+	designsystem.ThemeHost(c.Root(), func() bool {
+		reveal := a.themeOrigin != nil
+		a.themeOrigin = nil
+		return reveal
+	})
 	ui.DynamicOn(rev.Get, func(uint64) { a.appearanceView(c) })
 }
 
@@ -1387,10 +1461,12 @@ func (a *App) appearanceView(c *ui.Context) {
 	}, func(key shellLayoutKey) {
 		a.touchInput = key.pointer == ui.PointerCoarse || key.noHover
 		a.panelLayoutView(key.size.Width, a.reduceMotion())
+		a.workspace.BrowserOverlays(key.route == "chat")
 	})
 	a.overlays()
 	a.sessionDeleteDialog()
 	a.sessionTreeDialog()
+	a.agentBrowserDialog()
 	a.queueEditorDialog()
 	a.projectRemoveDialog()
 	a.projectRenameDialog()
@@ -1530,7 +1606,14 @@ func (a *App) panelLayoutView(viewport float32, reduced bool) {
 			ui.OnCleanup(ui.Current().After(resizeBounceFrame, a.advancePanelFrame))
 		}
 	}
-	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(a.mainView)
+	var shell ui.Element
+	if a.route == "settings" && !reduced {
+		shell = ui.Themed(a.theme).Style(style.Direction(style.Horizontal), style.TextColor(a.theme.Text))
+		designsystem.ThemeSurface(shell, a.themeOrigin)
+	} else {
+		shell = ui.Row()
+	}
+	shell.Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(a.mainView)
 	// Persistent conversation cards belong below modal backdrops.
 	a.sessionInfo()
 }
@@ -1568,12 +1651,15 @@ func (a *App) mainRouteView(route string) {
 		// A page of its own keeps the sidebar beside it: the sidebar is a
 		// leaf of the same shell, so it never leaves the window.
 		a.shellPanes = a.pagePanes(columns, func() {
+			a.titlebar()
 			switch route {
 			case "automations":
-				a.titlebar()
 				a.automationsView()
+			case "boards":
+				a.boardPage()
+			case "legion":
+				a.legionPage()
 			default:
-				a.titlebar()
 				a.settingsView()
 			}
 		})
@@ -1667,11 +1753,13 @@ func (a *App) workspaceSeams(frame panelFrame, area worklayout.Rect) []shellSeam
 		seam := shellSeam{Line: line, Crossings: divider.Crossings, Key: string(right)}
 		switch right {
 		case columnChat:
+			seam.Width = paneSidebar
 			seam.Begin = func() { a.seamOrigin = a.liveWidths().Sidebar }
 			seam.Drag = func(delta float32) { a.dragSidebarSeam(delta, a.shellReduced) }
 			seam.Commit = func() { a.commitSeam(paneSidebar) }
 			seam.Reset = func() { a.resetPaneRatio(0) }
 		case columnRight:
+			seam.Width = paneRight
 			seam.Begin = func() {
 				widths := a.liveWidths()
 				a.seamOrigin = a.shellWidth - widths.Files - widths.Right
@@ -1680,6 +1768,7 @@ func (a *App) workspaceSeams(frame panelFrame, area worklayout.Rect) []shellSeam
 			seam.Commit = func() { a.commitSeam(paneRight) }
 			seam.Reset = func() { a.resetPaneRatio(1) }
 		case columnFiles:
+			seam.Width = paneFiles
 			seam.Begin = func() { a.seamOrigin = a.shellWidth - a.liveWidths().Files }
 			seam.Drag = func(delta float32) { a.dragFilesSeam(delta, a.shellReduced) }
 			seam.Commit = func() { a.commitSeam(paneFiles) }
@@ -1704,12 +1793,10 @@ func columnStartingAt(frame panelFrame, x float64) (worklayout.PaneID, bool) {
 }
 
 // dragSidebarSeam previews the sidebar's width from the distance the pointer
-// travelled. The preference follows the drag; the store hears of it once the
-// drag is released (commitSeam).
+// travelled. Only a release commits the preview to settings.
 func (a *App) dragSidebarSeam(delta float32, reduced bool) {
 	requested := a.seamOrigin + delta - a.sidebarResize.painted
 	a.sidebarWidth = a.sidebarResize.observe(requested, panelFloors.Sidebar, design.SidebarMax, reduced)
-	a.state.Settings.SidebarWidth = float64(a.sidebarWidth)
 	a.markShellLayout()
 	if requested < panelFloors.Sidebar {
 		a.sidebarResize.reset()
@@ -1725,7 +1812,6 @@ func (a *App) dragRightSeam(delta float32, reduced bool) {
 	requested := a.seamOrigin + delta - columns.Sidebar - a.rightResize.painted
 	chatWidth := a.rightResize.observe(requested, panelFloors.Chat, maxChat, reduced)
 	a.rightWidth = max(panelFloors.Right, min(columns.Chat+columns.Right-panelFloors.Chat, columns.Chat+columns.Right-chatWidth))
-	a.state.Settings.RightPaneWidth = float64(a.rightWidth)
 	a.markShellLayout()
 	if requested > maxChat {
 		a.rightResize.reset()
@@ -1742,7 +1828,6 @@ func (a *App) dragFilesSeam(delta float32, reduced bool) {
 	requested := a.seamOrigin + delta - columns.Sidebar - a.filesResize.painted
 	firstWidth := a.filesResize.observe(requested, minFirst, maxFirst, reduced)
 	a.filesWidth = max(panelFloors.Files, min(design.FilesMax, available-firstWidth))
-	a.state.Settings.FilesWidth = float64(a.filesWidth)
 	a.markShellLayout()
 	if requested > maxFirst {
 		a.filesResize.reset()
@@ -1772,17 +1857,14 @@ func (a *App) resetPaneRatio(which int) {
 	case 0:
 		half := (columns.Sidebar + columns.Chat + columns.Right + columns.Files) / 2
 		a.sidebarWidth = min(max(half, panelFloors.Sidebar), design.SidebarMax)
-		a.state.Settings.SidebarWidth = float64(a.sidebarWidth)
 		a.schedulePaneSave(paneSidebar)
 	case 1:
 		half := (columns.Chat + columns.Right) / 2
 		a.rightWidth = max(panelFloors.Right, half)
-		a.state.Settings.RightPaneWidth = float64(a.rightWidth)
 		a.schedulePaneSave(paneRight)
 	case 2:
 		half := (columns.Right + columns.Files) / 2
 		a.filesWidth = min(max(half, panelFloors.Files), design.FilesMax)
-		a.state.Settings.FilesWidth = float64(a.filesWidth)
 		a.schedulePaneSave(paneFiles)
 	}
 	a.refreshPanelLayout()
@@ -1792,12 +1874,20 @@ func (a *App) send(text, delivery string) bool {
 	if a.sendBlockReason() != "" {
 		return false
 	}
+	draftText := text
 	text = strings.TrimSpace(text)
 	if text == "" && len(a.attachments) == 0 && len(a.annotations) == 0 {
 		return false
 	}
+	if strings.TrimSpace(contracts.PlainPrompt(text)) == "/goal" && a.sessionID != "" && len(a.attachments) == 0 && len(a.annotations) == 0 {
+		s := a.currentSession()
+		if s.Goal == nil && !s.ManagedExecution() && !s.Archived && s.Status != contracts.Working && s.Status != contracts.AwaitingInput && s.RunningSubagents == 0 && !a.goalActions[a.sessionID] {
+			a.replaceDraft(a.sessionID, nil, composerDraft{})
+			a.openGoalEditor(a.sessionID)
+			return true
+		}
+	}
 	cmd := contracts.SendMessage{ProjectID: a.projectID, SessionID: a.sessionID, Text: text, ModelID: a.modelID, ReasoningLevel: a.reasoning, Attachments: append([]contracts.Attachment(nil), a.attachments...)}
-	cmd.PlanMode = a.sessionID == "" && a.planDraft
 	cmd.Annotations = append([]contracts.Annotation(nil), a.annotations...)
 	cmd.RequestID = "primary:" + rand.Text()
 	busy := a.currentSession().Status == contracts.Working || a.currentSession().Status == contracts.AwaitingInput
@@ -1821,15 +1911,8 @@ func (a *App) send(text, delivery string) bool {
 		// composer starts travelling while the session is still being minted.
 		a.launchingNewSession = true
 	}
-	a.draft = ""
-	a.attachments = nil
-	a.annotations = nil
-	a.refreshStagedComposer()
-	a.workspace.ResetAnnotations()
-	a.drafts[a.sessionID] = ""
-	a.saveMessageDraft(a.sessionID, "")
-	a.stageLocalSend(cmd)
-	a.dispatch(cmd)
+	a.stageLocalSend(cmd, draftText)
+	a.dispatchLocalSend(cmd, nil, draftText, true)
 	return a.draft == "" && len(a.attachments) == 0 && len(a.annotations) == 0
 }
 

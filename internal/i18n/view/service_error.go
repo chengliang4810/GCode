@@ -51,8 +51,6 @@ func ServiceError(language string, err error) string {
 		message = "The host is busy reading folders. Try again shortly."
 	case errors.Is(err, contracts.ErrQuestionClosed):
 		message = "This question is closed."
-	case errors.Is(err, contracts.ErrPlanChanged):
-		message = "The plan changed. Reopen it to review the latest version."
 	case errors.Is(err, contracts.ErrProviderConfigurationChanged):
 		message = "Provider settings changed on the host. Reopen the editor and try again."
 	case errors.Is(err, contracts.ErrSettingsChanged):

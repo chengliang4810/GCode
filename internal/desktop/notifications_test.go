@@ -284,3 +284,32 @@ func TestDesktopNotificationsAppliedBusinessSnapshotReachesDelivery(t *testing.T
 		t.Fatalf("business snapshot delivery: %+v", notice)
 	}
 }
+
+func TestSessionSelectionOwnsReadAcknowledgement(t *testing.T) {
+	a := testApp(t)
+	first, second := a.state.Sessions[0].ID, a.state.Sessions[1].ID
+	a.selectSession(first)
+	holdDesktopJobs(t, a)
+	verify := func(id string, unread bool, action func(), want int) {
+		t.Helper()
+		if err := a.service.UpdateSession(t.Context(), contracts.UpdateSession{ID: id, Unread: &unread}); err != nil {
+			t.Fatal(err)
+		}
+		a.apply(desktopSnapshot(t, a.service, a.sessionScopeIDs()...))
+		action()
+		count := 0
+		for len(a.jobs) > 0 {
+			job := <-a.jobs
+			if cmd, ok := job.Operation.(contracts.UpdateSession); ok && cmd.ID == id && cmd.Unread != nil && !*cmd.Unread {
+				count++
+			}
+		}
+		if count != want {
+			t.Fatalf("selection %s queued %d read updates, want %d", id, count, want)
+		}
+	}
+	verify(second, true, func() { a.selectSession(second) }, 1)
+	verify(second, true, func() { a.selectSession(second) }, 1)
+	verify(first, false, func() { a.selectSession(first) }, 0)
+	verify(first, true, func() { a.markSessionRead(first) }, 1)
+}
