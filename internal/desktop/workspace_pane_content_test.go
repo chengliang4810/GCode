@@ -403,3 +403,116 @@ func TestSplitComposerActionsTargetTheirSession(t *testing.T) {
 		t.Fatal("wrong effort picker")
 	}
 }
+
+func TestSplitChineseConversationLayout(t *testing.T) {
+	for _, mode := range []string{"dark", "light"} {
+		t.Run(mode, func(t *testing.T) {
+			a := gitProjectApp(t, initDesktopRepo(t))
+			left, right := a.state.Sessions[0].ID, a.state.Sessions[1].ID
+			titles := map[string]string{left: "分析磁盘空间", right: "核对桌面版本"}
+			for id, title := range titles {
+				desktopExecute(t, a.service, contracts.UpdateSession{ID: id, Title: &title})
+			}
+			settings := a.state.Settings
+			settings.General.Language = "zh-CN"
+			settings.Appearance.Mode = mode
+			settings.Appearance.ThemeID = "gcode-" + mode
+			desktopExecute(t, a.service, contracts.UpdateSettings{Settings: &settings})
+			a.apply(desktopSnapshot(t, a.service, left, right))
+			a.selectSession(left)
+			tt := ui.NewTester(a.View, 1600, 880)
+			t.Cleanup(tt.Close)
+			tt.SetLocale("zh-CN")
+			tt.Frame()
+			if err := tt.Focus("消息"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Type("保留最近一次构建")
+			a.openSessionBeside(right)
+			tt.Frame()
+			a.insertPaneReference(nil, a.panes.active, contracts.PromptReference{Kind: "session", ID: left, Label: titles[left]})
+			for id, dialogue := range map[string][]string{
+				left:  {"磁盘空间主要被哪些文件占用？", "可以先按目录统计大小，再把构建产物与项目资料分开。", "怎么区分缓存和需要保留的文件？", "### 核对文件来源\n\n- 构建缓存可以由编译工具重新生成。\n- 安装包需要核对对应的版本和用途。\n- 工作区的源文件、文档和本地草稿应保留。", "给我一个检查顺序。", "先查看占用空间最大的目录，再确认是否有任务正在使用它。", "把检查项整理成表格。", "### 磁盘空间检查清单\n\n| 目录 | 重点检查 |\n| --- | --- |\n| `D:/dev/android-sdk` | 最近使用时间 |\n| `D:/projects/game` | 是否已有归档 |\n| `D:/dev/pnpm-store` | 是否有未提交的修改 |\n\n确认文件用途后，再决定是否清理。"},
+				right: {"桌面版本在哪里查看？", "打开设置，进入关于页面，记录当前版本和构建编号。", "怎样对照发行说明？", "### 对照版本\n\n找到与当前版本对应的条目，确认平台和版本号，再逐条核对变更。", "升级前还要准备什么？", "保留当前版本的安装包，保存正在编辑的内容。升级前还可以记录打开的项目和对话。", "分屏怎么验收？", "### 两个对话并排打开\n\n1. 从侧栏拖动一条对话，在正文右侧松开。\n2. 分别滚动两个对话，确认阅读位置独立。\n3. 在两边分别输入草稿，切换后核对内容。\n\n### 引用对话\n\n把另一条对话拖到正文中央。输入框应显示对应的**对话名称**，已有文字应保留。"},
+			} {
+				for i, text := range dialogue {
+					key := fmt.Sprintf("%s-%d", id, i)
+					role := "user"
+					if i%2 == 1 {
+						role = "assistant"
+					}
+					a.state.Messages[id] = append(a.state.Messages[id], contracts.Message{ID: key, SessionID: id, Role: role, TurnID: fmt.Sprintf("%s-%d", id, i/2), Blocks: []contracts.Block{{ID: key, Kind: "text", Text: text}}})
+				}
+			}
+			a.state.Revision++
+			a.publishTranscriptUpdates()
+			tt.Frame()
+			tt.Advance(time.Second)
+			tt.Frame()
+			table, ok := tt.AccessByRole(ui.RoleTable, a.t("Table frame"))
+			if !ok {
+				t.Fatal("missing table")
+			}
+			initial := tt.Image()
+			for _, id := range []string{left, right} {
+				a.activatePane(a.paneSessionLeafID(id))
+				tt.Frame()
+				tt.Advance(time.Second)
+				if diff := countDiff(initial, tt.Image(), table.Bounds, 0); diff != 0 {
+					t.Errorf("table changed with focus (%d pixels, box=%+v)", diff, table.Bounds)
+				}
+				if tt.HasText("~ @ ") || tt.HasExactText("智能体浏览器") {
+					t.Fatal("split still shows titlebar identity")
+				}
+				if id == left {
+					if _, ok := tt.AccessByRole(ui.RoleLink, "D:/dev/android-sdk"); !ok {
+						t.Errorf("focused table did not retain the full linked path")
+					}
+					captureTitlebarImage(t, "focus-left-"+mode, tt)
+				}
+				for _, session := range []string{left, right} {
+					area := paneLeafBox(a, a.paneSessionLeafID(session))
+					count := 0
+					for _, node := range tt.AccessAll() {
+						if node.Name != "复制分支名" || !insideLeaf(node.Bounds, area) {
+							continue
+						}
+						count++
+						if node.Value != "main" || node.Bounds.Y < 800 || node.Bounds.X > float32(area.X+area.W/2) {
+							t.Errorf("branch %q bounds=%v pane=%v", node.Value, node.Bounds, area)
+						}
+					}
+					if count != 1 {
+						t.Errorf("found %d branch controls for %s, session=%s git=%t", count, titles[session], a.sessionOfLeaf(a.paneSessionLeafID(session)).Branch, a.state.Projects[0].GitDetected)
+					}
+				}
+			}
+			tt.MoveTo(ui.Point{X: 450, Y: 50})
+			tt.Frame()
+			captureTitlebarImage(t, "hover-left-"+mode, tt)
+			tt.MoveTo(ui.Point{X: 0, Y: 0})
+			for _, width := range []int{1600, 1120} {
+				tt.Resize(float32(width), 880)
+				tt.Frame()
+				tt.Advance(time.Second)
+				captureTitlebarImage(t, fmt.Sprintf("split-zh-%s-%d", mode, width), tt)
+				for id, label := range map[string]string{left: "发消息给" + titles[left], right: "消息"} {
+					pane := a.paneSessionLeafID(id)
+					rect, ok := tt.Find(label)
+					if !ok || !insideLeaf(rect, paneLeafBox(a, pane)) {
+						t.Errorf("width=%d %s editor %v found=%v", width, id, rect, ok)
+					}
+					t.Logf("width=%d %s editor=%v viewport=%+v", width, titles[id], rect, a.paneScroll(pane).viewport())
+				}
+			}
+			inactive := a.paneScroll(a.paneSessionLeafID(left))
+			active := a.activePaneScroll()
+			before := active.viewport()
+			tt.Scroll(inactive.viewport().bounds.Center(), 0, -2500)
+			tt.Advance(time.Second)
+			if inactive.viewport().atEnd || active.viewport() != before || a.sessionID != right {
+				t.Fatalf("scroll crossed panes: left=%+v right=%+v before=%+v", inactive.viewport(), active.viewport(), before)
+			}
+		})
+	}
+}

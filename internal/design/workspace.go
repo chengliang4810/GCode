@@ -32,6 +32,8 @@ const (
 	// WorkspacePaneHeaderHeight is the header band. It is one row of the
 	// sidebar's own rhythm, so a pane header and a conversation row agree.
 	WorkspacePaneHeaderHeight float32 = 28
+	WorkspacePaneMarkWidth    float32 = 24
+	WorkspacePaneMarkHeight   float32 = 2
 	// WorkspacePaneHeaderPadding is the header's horizontal padding.
 	WorkspacePaneHeaderPadding float32 = 8
 	// WorkspacePaneGripSize is the grip glyph's square and
@@ -43,12 +45,6 @@ const (
 	// WorkspacePanePlaceholderIcon is the glyph an inactive leaf shows for the
 	// conversation it holds.
 	WorkspacePanePlaceholderIcon float32 = 20
-	// WorkspacePaneNarrowWidth is the leaf width below which a header drops its
-	// branch and keeps the conversation name and the grip (section 5). A
-	// conversation leaf never goes below SessionMinWidth, so the value sits
-	// just above it: a leaf at its own minimum is the narrow case, and it must
-	// still name itself.
-	WorkspacePaneNarrowWidth float32 = 380
 )
 
 // A drop preview (docs/workspace-split.md section 6) paints two shapes that must

@@ -58,6 +58,10 @@ func (a *App) footerGitProject() (contracts.Project, bool) {
 	if session := a.currentSession(); session.ID != "" {
 		id = session.ProjectID
 	}
+	return a.footerProjectByID(id)
+}
+
+func (a *App) footerProjectByID(id string) (contracts.Project, bool) {
 	for _, project := range a.state.Projects {
 		if project.ID == id {
 			return project, true
@@ -338,6 +342,24 @@ func (a *App) composerFooterGit() {
 	}, func(footerTarget) { a.composerFooterGitView() })
 }
 
+func (a *App) sessionCheckoutFooter(session contracts.Session, projectPath string) {
+	label, glyph := "Local checkout", "folder"
+	if session.CWD != "" && session.CWD != projectPath {
+		label, glyph = "Worktree", "worktree"
+	}
+	if session.WorktreeMissing {
+		label = "Worktree removed"
+	}
+	footerGitLabel(a.palette, glyph, tr(label), "Session checkout", 160)
+	if session.Branch == "" {
+		footerGitLabel(a.palette, "git-branch", tr("No ref"), "Session ref", 0)
+		return
+	}
+	controlComposerFooterCopyBranch(session.Branch).OnClick(func() {
+		a.copyAndNotify(session.Branch, "Copied")
+	})
+}
+
 func (a *App) composerFooterGitView() {
 	project, _, git := a.syncComposerFooterGit()
 	if !git {
@@ -345,21 +367,7 @@ func (a *App) composerFooterGitView() {
 	}
 	f := &a.footerGit
 	if session := a.currentSession(); session.ID != "" {
-		label, glyph := "Local checkout", "folder"
-		if session.CWD != "" && session.CWD != project.Path {
-			label, glyph = "Worktree", "worktree"
-		}
-		if session.WorktreeMissing {
-			label = "Worktree removed"
-		}
-		footerGitLabel(a.palette, glyph, tr(label), "Session checkout", 160)
-		if session.Branch == "" {
-			footerGitLabel(a.palette, "git-branch", tr("No ref"), "Session ref", 0)
-			return
-		}
-		controlComposerFooterCopyBranch(session.Branch).OnClick(func() {
-			a.copyAndNotify(session.Branch, "Copied")
-		})
+		a.sessionCheckoutFooter(session, project.Path)
 		return
 	}
 	a.ensureComposerFooterRefs(false)

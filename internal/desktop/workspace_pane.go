@@ -859,7 +859,7 @@ func (a *App) sessionPaneLeaf(leaf worklayout.Leaf, rects, dropRects func() map[
 			// shows.
 			a.retainPaneMedia(id, state.session)
 			if header {
-				a.sessionPaneHeader(leaf, state.session, state.present, width)
+				a.sessionPaneHeader(leaf, state.session, state.present)
 			}
 			padding := float32(0)
 			if !header {
@@ -886,12 +886,11 @@ func (a *App) sessionPaneLeaf(leaf worklayout.Leaf, rects, dropRects func() map[
 }
 
 // paneHeaderState is what one leaf's header draws for its conversation: the
-// name, branch and activity, and whether the conversation is still there. It is
+// name and activity, and whether the conversation is still there. It is
 // comparable, so only the header is rebuilt when a conversation is renamed,
 // archived or deleted, or its activity changes (sections 5 and 9).
 type paneHeaderState struct {
 	title   string
-	branch  string
 	status  contracts.SessionStatus
 	unread  bool
 	present bool
@@ -901,7 +900,7 @@ type paneHeaderState struct {
 func (a *App) paneHeaderStateOf(session string, present bool) paneHeaderState {
 	state := paneHeaderState{present: present}
 	if row, found := a.sessionByID(session); found {
-		state.title, state.branch, state.status, state.unread = row.Title, row.Branch, row.Status, row.Unread
+		state.title, state.status, state.unread = row.Title, row.Status, row.Unread
 	}
 	return state
 }
@@ -917,49 +916,58 @@ func (a *App) paneHeaderTitle(session string, state paneHeaderState) string {
 	return state.title
 }
 
-// sessionPaneHeader draws one leaf's header (section 5): its activity, the
-// conversation's name, and the close control and drag grip that act on the leaf.
-// A narrow leaf drops the branch before the name, and never drops the grip.
-// The header follows its conversation's metadata on its own, so an activity
-// change redraws the glyph without rebuilding the conversation below it.
-func (a *App) sessionPaneHeader(leaf worklayout.Leaf, session string, present bool, width func() float32) {
+// Symmetric end slots keep the title centered when the grip is hidden.
+func (a *App) sessionPaneHeader(leaf worklayout.Leaf, session string, present bool) {
 	ui.DynamicOn(func() paneHeaderState {
 		a.paneSessionUpdates().Get()
 		return a.paneHeaderStateOf(session, present)
 	}, func(state paneHeaderState) {
 		title := a.paneHeaderTitle(session, state)
-		a.paneHeader(leaf, title, func() {
-			if state.present {
-				a.sidebarStatusGlyph(contracts.Session{ID: session, Title: state.title, Branch: state.branch, Status: state.status, Unread: state.unread})
-			}
-			ui.Text(title).Style(
-				s.Grow(1), s.MinWidth(0), s.SingleLine(true),
-				s.FontSize(design.TextSize(design.TextBase)), s.FontWeight(500),
-			)
+		hovered := ui.NewSignal(false)
+		row := a.paneHeaderRow(leaf, hovered)
+		row.Children(func() {
 			a.paneActiveMark(leaf)
-			if state.present && state.branch != "" {
-				ui.Row().Key("pane-branch:"+string(leaf.ID)).Style(s.MinWidth(0), s.Shrink(1), s.Gap(4), s.Align(s.Center)).Hidden(func() bool {
-					return width() < design.WorkspacePaneNarrowWidth
-				}).Children(func() {
-					icon("git-branch", 12)
-					ui.Text(state.branch).Style(s.MinWidth(0), s.SingleLine(true), s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
-				})
+			end := max(design.WorkspacePaneGripHit, design.Controls().IconButtonSize)
+			ui.Box().Style(s.Width(end), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				if state.present {
+					ui.Show(func() bool { return !hovered.Get() }, func() {
+						a.sidebarStatusGlyph(contracts.Session{ID: session, Title: state.title, Status: state.status, Unread: state.unread})
+					})
+					a.paneGrip(leaf, title, hovered.Get)
+				}
+			})
+			button := ui.Row().Key("pane-title:"+string(leaf.ID)).Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(6))
+			if state.present {
+				button.Label(tr("Open conversation") + " " + title).Role(ui.RoleButton).Focusable().OnClick(func() { a.activatePane(leaf.ID) })
 			}
+			button.Children(func() {
+				a.paneTitleText(leaf, title)
+			})
+			ui.Box().Style(s.Width(end), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() { a.paneHeaderClose(leaf, title) })
 		})
 	})
 }
 
-func (a *App) paneHeader(leaf worklayout.Leaf, title string, content func()) {
-	hovered := ui.NewSignal(false)
+func (a *App) paneHeaderRow(leaf worklayout.Leaf, hovered *ui.Signal[bool]) ui.Element {
 	row := ui.Row().Key("pane-header:"+string(leaf.ID)).Style(
 		s.Height(design.WorkspacePaneHeaderHeight), s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true),
 		s.Padding(0, design.WorkspacePaneHeaderPadding), s.Gap(6), s.Align(s.Center),
 	)
 	row.OnHover(func(in bool) { hovered.Set(in) })
+	return row
+}
+
+func (a *App) paneHeaderClose(leaf worklayout.Leaf, title string) {
+	close := inlineIconButton("close", paneKindCloseLabel(leaf.Kind, title)).Style(s.NoShrink(true)).OnClick(func() { a.closePane(leaf.ID) })
+	close.Key("pane-close:" + string(leaf.ID))
+}
+
+func (a *App) paneHeader(leaf worklayout.Leaf, title string, content func()) {
+	hovered := ui.NewSignal(false)
+	row := a.paneHeaderRow(leaf, hovered)
 	row.Children(func() {
 		content()
-		close := inlineIconButton("close", paneKindCloseLabel(leaf.Kind, title)).Style(s.NoShrink(true)).OnClick(func() { a.closePane(leaf.ID) })
-		close.Key("pane-close:" + string(leaf.ID))
+		a.paneHeaderClose(leaf, title)
 		a.paneGrip(leaf, title, func() bool {
 			return a.touchPointer() || a.paneDropSignal().Get().Header || hovered.Get() || row.FocusWithin()
 		})
@@ -976,7 +984,7 @@ func (a *App) paneGrip(leaf worklayout.Leaf, title string, visible func() bool) 
 	grip.Hidden(func() bool { return !visible() })
 	grip.DragLook(designsystem.DragLift()).DragFrom(func() any {
 		session := a.paneSession(leaf.ID)
-		return paneDrag{kind: worklayout.PayloadPaneHeader, pane: leaf.ID, session: session}
+		return paneDrag{kind: worklayout.PayloadPaneHeader, pane: leaf.ID, session: session, label: title}
 	})
 	grip.OnDragging(func(held bool) { a.paneDragHeld(held, true) })
 	grip.OnDragMissed(func(ui.Point) { a.clearPaneDrop() })

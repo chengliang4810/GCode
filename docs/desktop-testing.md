@@ -96,6 +96,7 @@ go run ./scripts/desktop-e2e -native -run '^TestDesktopBrowserAndroid$' -timeout
 | 模型请求诊断 | `TestDesktopLocalModelRequests` 在中文浅色和英文深色主题中核对默认关闭、空列表、配置持久化和重启回读。独立本地 HTTP 服务返回 2000 输入和 500 缓存 Token。首末页打开的记录来自两次对话，中间行通过宿主存储写入真实请求副本。把最早一条请求设为 25 小时前，重启后核对目录已删除且其余 41 条或 21 条仍在，检查首末页和相邻页切换、早期请求详情、25.0% 命中率、项目指令分项、各详情页和长消息翻页。 |
 | Hook 凭据 | `TestDesktopLocalHookCredentials` 校验重启后只在凭据文件中保留 HTTP 请求头，重命名 Hook 后继续生效，清空后不再保留。 |
 | 会话与任务 | 发送消息，检查流式输出、插话、提问和显式提交，检查 Goal、计划、任务进度、子代理与工具调用的状态。 |
+| 对话分屏与引用 | `TestDesktopLocalSplitConversationReference` 从侧栏拖动整行到正文边缘分屏，再拖到另一栏中央插入引用，核对草稿文件和重启后的输入。用 `TestDesktopLocalProjectConversationReorder` 检查栏内排序。用 `TestSplitChineseConversationLayout` 对比深浅主题下切换焦点前后的表格像素、完整路径和两栏分支位置。 |
 | 队列与插话 | `TestDesktopLocalQueueAndSteering` 在首次回复期间排队四条消息，编辑、删除、拖动排序，将其中一条转为插话。核对模型接收的顺序、三次执行记录和空队列。 |
 | 模型重试 | `TestDesktopLocalModelRetry` 检查第三次重试开始显示计数和 HTTP 503 提示。浅色主题验证第 10 次重试恢复并回读 11 条请求记录，深色主题验证中途停止并清除重试状态。 |
 | 后台通知 | `TestDesktopLocalBackgroundNotifications` 在普通和紧凑模式下并行启动本机命令与子代理，分两次返回结果。核对自动续答、用户消息数量、子代理卡片和已展开的活动组。检查信息卡的运行时间持续增加，结束后与会话日志中该次运行的起止时间一致。测试命令使用 `curl`。 |

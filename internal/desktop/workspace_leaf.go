@@ -699,29 +699,33 @@ func (a *App) workspacePaneHeader(leaf worklayout.Leaf) {
 }
 
 // paneLeafTitleButton names a terminal or workspace leaf in its header;
-// pressing it makes the leaf the active one. A conversation leaf keeps its
-// summary press target instead.
+// pressing it makes the leaf the active one.
 func (a *App) paneLeafTitleButton(leaf worklayout.Leaf, title string) {
 	button := ui.Box().Key("pane-title:"+string(leaf.ID)).Label(title).Role(ui.RoleButton).Focusable().
 		Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center)).OnClick(func() { a.activatePane(leaf.ID) })
-	button.Children(func() {
-		ui.Text(title).Style(
-			s.MinWidth(0), s.SingleLine(true), s.FontSize(design.TextSize(design.TextBase)), s.FontWeight(500),
-		)
-	})
+	button.Children(func() { a.paneTitleText(leaf, title) })
 }
 
-// paneActiveMark marks the leaf that holds the focus (section 3 and 5). It is a
-// shape rather than a colour change, and its name carries the state for
-// assistive technology.
+func (a *App) paneIsActive(id worklayout.PaneID) bool {
+	a.paneRevision().Get()
+	return a.paneRegion().active == id
+}
+
+func (a *App) paneTitleText(leaf worklayout.Leaf, title string) {
+	ui.Text(title).Style(
+		s.MinWidth(0), s.Shrink(1), s.SingleLine(true), s.FontSize(design.TextSize(design.TextBase)), s.FontWeight(500),
+		s.When(func() bool { return a.paneIsActive(leaf.ID) }, s.FontWeight(600)),
+	).TooltipTruncated()
+}
+
 func (a *App) paneActiveMark(leaf worklayout.Leaf) {
-	ui.Show(func() bool {
-		a.paneRevision().Get()
-		return a.paneRegion().active == leaf.ID
-	}, func() {
-		ui.Box().Key("pane-active:"+string(leaf.ID)).Label(tr("Active pane")).Style(
-			s.Width(6), s.Height(6), s.NoShrink(true), s.Radius(3), s.Background(a.palette.Accent),
-		)
+	ui.Show(func() bool { return a.paneIsActive(leaf.ID) }, func() {
+		ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Justify(s.Center)).Children(func() {
+			ui.Box().Key("pane-active:"+string(leaf.ID)).Label(tr("Active pane")).Style(
+				s.Width(design.WorkspacePaneMarkWidth), s.Height(design.WorkspacePaneMarkHeight),
+				s.Radius(design.WorkspacePaneMarkHeight/2), s.Background(a.palette.Accent),
+			)
+		})
 	})
 }
 

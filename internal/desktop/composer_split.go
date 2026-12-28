@@ -79,7 +79,23 @@ func (a *App) splitComposer(leaf worklayout.Leaf, view paneFrame) {
 			})
 			ui.Box().Style(s.Height(8), s.NoShrink(true))
 			ui.Row().Style(s.Width(s.Fill), s.Height(composerFooterHeight), s.Margin(0, 0, -8, 0), s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Box().Style(s.Grow(1))
+				ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center)).Children(func() {
+					type checkout struct {
+						branch, cwd, path string
+						git, missing      bool
+					}
+					ui.DynamicOn(func() checkout {
+						a.transcriptUpdates().Get()
+						a.paneSessionUpdates().Get()
+						current := a.sessionOfLeaf(leaf.ID)
+						project, _ := a.footerProjectByID(current.ProjectID)
+						return checkout{current.Branch, current.CWD, project.Path, project.GitDetected, current.WorktreeMissing}
+					}, func(state checkout) {
+						if state.git {
+							a.sessionCheckoutFooter(a.sessionOfLeaf(leaf.ID), state.path)
+						}
+					})
+				})
 				a.conversationMetricsView(id)
 				a.composerUsage(session, &composerUsageState{}, true)
 			})

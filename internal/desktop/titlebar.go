@@ -168,16 +168,21 @@ func (a *App) titlebarRow(overlay bool) {
 				return
 			}
 			ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Overflow(s.Clip), s.Gap(5), s.Align(s.Center)).Children(func() {
-				if session.ID != "" {
+				if session.ID == "" {
+					return
+				}
+				ui.Show(func() bool {
+					a.paneRevision().Get()
+					a.shellRevisionSignal().Get()
+					return !a.splitPanesVisible()
+				}, func() {
 					title := ui.Text(func() string {
 						a.transcriptUpdates().Get()
 						return a.currentSession().Title
 					}).Key("conversation-title").Style(s.FontWeight(600), s.SingleLine(true), s.MinWidth(0))
 					title.TooltipTruncated()
-					name := a.deviceLabel()
-					ui.Text("~ @ "+name).Key("conversation-device").Style(s.TextColor(a.palette.Muted), s.SingleLine(true), s.MaxWidth(s.Percent(
-						36)), s.NoShrink(true), s.MinWidth(0)).TruncateMiddle().TooltipTruncated()
-				}
+					ui.Text("~ @ "+a.deviceLabel()).Key("conversation-device").Style(s.TextColor(a.palette.Muted), s.SingleLine(true), s.MaxWidth(s.Percent(36)), s.NoShrink(true), s.MinWidth(0)).TruncateMiddle().TooltipTruncated()
+				})
 			})
 			if session.ID != "" {
 				iconButton("info-circle", tr("Session information")).Key("titlebar-session-info").Role(ui.RoleToggleButton).

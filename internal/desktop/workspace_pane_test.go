@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -16,7 +17,6 @@ import (
 // render.
 func paneGripName(title string) string  { return "Move conversation " + title }
 func paneCloseName(title string) string { return "Close conversation " + title }
-func splitMarkName(title string) string { return "Open in a split conversation " + title }
 
 // conversationLeaf is the region's leaf of one pane ID, as the resolver sees it.
 func conversationLeaf(id worklayout.PaneID) worklayout.Leaf {
@@ -109,9 +109,6 @@ func TestPaneDropMatrix(t *testing.T) {
 	}
 }
 
-// A split gives both conversations a header: the name, the activity, the close
-// control and the grip, which only shows for hover, focus, a touch screen or a
-// drag in flight (section 5).
 func TestSplitLeafHeaderAndGrip(t *testing.T) {
 	a, tt, leaves := splitTestApp(t)
 	for _, leaf := range leaves {
@@ -124,8 +121,6 @@ func TestSplitLeafHeaderAndGrip(t *testing.T) {
 			t.Fatalf("leaf %s shows its grip at rest", leaf.ID)
 		}
 	}
-	// At rest the grip is hidden: the header is not a target until the pointer or
-	// the focus is on it.
 	title := a.paneTitle(a.sessionOfLeaf(leaves[0].ID), true)
 	gripLabel := paneGripName(title)
 	if _, ok := tt.Find(gripLabel); ok {
@@ -135,9 +130,25 @@ func TestSplitLeafHeaderAndGrip(t *testing.T) {
 	if !ok {
 		t.Fatal("close control missing")
 	}
-	tt.MoveTo(ui.Point{X: closeBox.X + closeBox.W/2, Y: closeBox.Y + closeBox.H/2})
-	if _, ok := tt.Find(gripLabel); !ok {
-		t.Fatal("the grip stays hidden while the header is hovered")
+	if err := tt.Focus(paneCloseName(title)); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find(gripLabel); ok {
+		t.Fatal("keyboard focus alone revealed the drag grip")
+	}
+	box := paneLeafBox(a, leaves[0].ID)
+	before, ok := tt.Find(title)
+	if !ok || math.Abs(float64(before.Center().X)-box.X-box.W/2) > 1 {
+		t.Fatalf("title %v is not centered in %v", before, box)
+	}
+	tt.MoveTo(closeBox.Center())
+	tt.Frame()
+	if after, ok := tt.Find(title); !ok || before != after {
+		t.Errorf("title moved on hover: %v -> %v", before, after)
+	}
+	if grip, ok := tt.Find(gripLabel); !ok || grip.X > float32(box.X)+32 {
+		t.Fatal("hover did not reveal the grip at the left of the header")
 	}
 	tt.MoveTo(conversationAreaBox(t, tt).Center())
 	if _, ok := tt.Find(gripLabel); ok {
@@ -173,7 +184,7 @@ func TestPaneHeaderKeyboardGrip(t *testing.T) {
 				t.Fatalf("expected %s theme", mode)
 			}
 			tt.MoveTo(conversationAreaBox(t, tt).Center())
-			for _, label := range []string{"conversation " + session.Title, "terminal Terminal", "workspace Workspace"} {
+			for _, label := range []string{"terminal Terminal", "workspace Workspace"} {
 				t.Run(label, func(t *testing.T) {
 					closeLabel, gripLabel := "Close "+label, "Move "+label
 					if _, ok := tt.Find(gripLabel); ok {
@@ -206,7 +217,7 @@ func TestPaneHeaderKeyboardGrip(t *testing.T) {
 	}
 }
 
-func TestPaneHeaderDragRevealsAdjacentGrip(t *testing.T) {
+func TestPaneHeaderDragDoesNotRevealAdjacentGrip(t *testing.T) {
 	a, tt, leaves := splitTestApp(t)
 	from := paneGrip(t, tt, a.sessionOfLeaf(leaves[0].ID).Title)
 	other := paneGripName(a.sessionOfLeaf(leaves[1].ID).Title)
@@ -221,13 +232,13 @@ func TestPaneHeaderDragRevealsAdjacentGrip(t *testing.T) {
 		t.Fatal("header drag did not start")
 	}
 	captureTitlebarImage(t, "split-drag", tt)
-	if _, ok := tt.Find(other); !ok {
-		t.Fatal("adjacent grip stayed hidden during the drag")
+	if _, ok := tt.Find(other); ok {
+		t.Fatal("unhovered adjacent grip visible during the drag")
 	}
 	held.Y = 2
 	tt.MoveTo(held)
 	tt.Frame()
-	if _, ok := tt.Find(other); !ok || a.paneDrop().Target != "" {
+	if _, ok := tt.Find(other); ok || a.paneDrop().Target != "" {
 		t.Fatal("leaving the drop area should clear only the preview")
 	}
 	tt.Key(0, ui.KeyEscape)
@@ -237,10 +248,6 @@ func TestPaneHeaderDragRevealsAdjacentGrip(t *testing.T) {
 	}
 }
 
-// A narrow leaf drops the branch first and keeps the conversation name and the
-// grip (section 5). A leaf just above its own minimum is the narrow case: the
-// window still fits two leaves, so this is the header's priority, not the
-// region's degradation.
 func TestNarrowLeafKeepsNameAndGrip(t *testing.T) {
 	a := testApp(t)
 	secondID := a.state.Sessions[1].ID
@@ -254,7 +261,7 @@ func TestNarrowLeafKeepsNameAndGrip(t *testing.T) {
 	tt.Resize(740, 700)
 	tt.Frame()
 	width := paneLeafBox(a, leaves[0].ID).W
-	if width >= float64(design.WorkspacePaneNarrowWidth) {
+	if width > 370 {
 		t.Fatalf("leaf is %g wide, want a narrow one", width)
 	}
 	title := a.paneTitle(a.sessionOfLeaf(leaves[0].ID), true)
@@ -321,9 +328,7 @@ func TestCloseLeafPromotesItsSibling(t *testing.T) {
 	}
 }
 
-// A sidebar row whose conversation sits in a split leaf carries the split mark,
-// stays a normal row, and pressing it focuses that leaf (section 5).
-func TestSidebarRowMarksSplitLeaves(t *testing.T) {
+func TestSidebarRowHidesGripInSplit(t *testing.T) {
 	a := testApp(t)
 	secondID := a.state.Sessions[1].ID
 	tt := ui.NewTester(a.View, 1320, 880)
@@ -337,8 +342,14 @@ func TestSidebarRowMarksSplitLeaves(t *testing.T) {
 	if a.paneSession(a.paneRegion().active) == a.paneSession(inactive.ID) {
 		t.Fatal("the fixture expected the split leaf to hold the focus")
 	}
-	if _, ok := tt.Find(splitMarkName(session.Title)); !ok {
-		t.Fatalf("sidebar row of %q carries no split mark", session.Title)
+	row, ok := tt.Find(session.Title)
+	if !ok {
+		t.Fatal("sidebar row missing")
+	}
+	tt.MoveTo(row.Center())
+	tt.Frame()
+	if _, ok := tt.Find(sidebarGripName(session.Title)); ok {
+		t.Fatal("split row still shows a second grip")
 	}
 	if err := tt.Click(session.Title); err != nil {
 		t.Fatal(err)

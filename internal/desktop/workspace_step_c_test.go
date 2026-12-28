@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"gcode/internal/design"
 	"gcode/internal/workbench"
 	"gcode/internal/worklayout"
 	"github.com/egoist/mygo/ui"
@@ -493,7 +494,14 @@ func TestEveryLeafHeaderMarksTheActiveLeaf(t *testing.T) {
 		if !ok {
 			t.Fatalf("no active mark among %v", tt.Texts())
 		}
-		return box.Bounds
+		mark := box.Bounds
+		leaf := paneLeafBox(a, a.paneRegion().active)
+		if mark.W != design.WorkspacePaneMarkWidth || mark.H != design.WorkspacePaneMarkHeight ||
+			math.Abs(float64(mark.Center().X)-leaf.X-leaf.W/2) > 1 ||
+			math.Abs(float64(mark.Y+mark.H-design.WorkspacePaneHeaderHeight)-leaf.Y) > 1 {
+			t.Fatalf("active line %+v is not centered under the title in %+v", mark, leaf)
+		}
+		return mark
 	}
 	active := a.paneRegion().active
 	mark := activeMark()

@@ -1085,10 +1085,7 @@ func zoneOfSide(side worklayout.Side) worklayout.Zone {
 	}
 }
 
-// A leaf's grip shows without hover when the primary pointer is coarse (a
-// touch screen) or cannot hover, with the documented 24pt hit target, so
-// keyboard and touch users always see the handle (section 5).
-func TestTouchGripShowsWithoutHover(t *testing.T) {
+func TestTouchGripStaysHiddenWithoutHover(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		pref ui.Preferences
@@ -1105,12 +1102,8 @@ func TestTouchGripShowsWithoutHover(t *testing.T) {
 			}
 			tt.SetPreferences(tc.pref)
 			tt.Frame()
-			box, ok := tt.Find(gripLabel)
-			if !ok {
-				t.Fatalf("the grip stayed hidden for %+v", tc.pref)
-			}
-			if box.W < design.WorkspacePaneGripHit || box.H < design.WorkspacePaneGripHit {
-				t.Fatalf("the touch grip target is %gx%g, want at least %g", box.W, box.H, design.WorkspacePaneGripHit)
+			if _, ok := tt.Find(gripLabel); ok {
+				t.Fatalf("conversation grip visible without hover for %+v", tc.pref)
 			}
 		})
 	}

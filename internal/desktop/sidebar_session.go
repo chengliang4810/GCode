@@ -33,7 +33,7 @@ func (a *App) sessionRow(session contracts.Session, projectRow bool) {
 	}
 	ui.DynamicOn(func() rowState {
 		a.sidebarUI.updates().Get()
-		// A split leaf changes this row's marker without a new selection.
+		// Splitting a conversation removes its redundant sidebar grip.
 		a.paneRevision().Get()
 		state := rowState{
 			editing: a.sidebarUI.renameID == session.ID, selected: a.sessionID == session.ID,
@@ -189,20 +189,9 @@ func (a *App) renderSessionRow(session contracts.Session, projectRow, renameActi
 				})
 			} else {
 				ui.Text(session.Title).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-				// A conversation that already sits in a split leaf says so with
-				// a split mark beside its name; the row stays a normal row, not
-				// a disabled one, because pressing it still focuses that leaf
-				// (section 5).
-				if inPane {
-					ui.Box().Key("sidebar-split-mark:"+session.ID).Label(tr("Open in a split conversation")+" "+session.Title).Style(s.NoShrink(true), s.TextColor(a.palette.Muted)).Children(func() {
-						icon("pane-split", 13)
-					})
+				if !inPane {
+					a.sidebarSessionGrip(session, hovered)
 				}
-				// The row itself keeps the list's own reorder gesture; the
-				// split grip beside the name is what drags a conversation out
-				// into a leaf, and pressing it opens the conversation beside
-				// this one without a drag at all (section 7).
-				a.sidebarSessionGrip(session, hovered)
 				ui.DynamicOn(hovered.Get, func(in bool) { a.sidebarSessionCorner(session, in) })
 			}
 		})
