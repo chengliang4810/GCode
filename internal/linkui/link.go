@@ -23,6 +23,8 @@ type Destination struct {
 
 // Config keeps opening policy and persistence in the caller.
 type Config struct {
+	// Keep the authored text and monospace style of paths in table cells.
+	PreserveCodePaths          bool
 	Resolve                    func(raw string) (Destination, bool)
 	Open, OpenExternal, Reveal func(raw string)
 	OpenOnHost                 func(raw string)

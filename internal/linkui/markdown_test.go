@@ -165,6 +165,11 @@ func TestGeneratedAbsoluteFileCodeResolvesWithoutProjectIndex(t *testing.T) {
 				len(pc.spans) != 1 || pc.spans[0].Text != "generated.xlsx" {
 				t.Fatalf("generated file lost its original target or label: %+v", pc)
 			}
+			cfg.PreserveCodePaths = true
+			cells, linked := inlinePieces(document.Inlines(1), cfg, th, ui.Span{Style: s.FontSize(14)})
+			if !linked || len(cells) != 1 || cells[0].destination == nil || cells[0].destination.Raw != raw || cells[0].spans[0].Text != raw || cells[0].copySource != raw {
+				t.Fatal("table cell shortened or lost a file path")
+			}
 		})
 	}
 }

@@ -47,11 +47,12 @@ func linkMessageTester(t *testing.T, a *App, message contracts.Message, dark boo
 }
 
 func TestTranscriptLinksShareFileRoutingAcrossRenderers(t *testing.T) {
-	for _, scene := range []struct{ name, role, text string }{
-		{"ordinary", "assistant", "Read [guide](guide.MARKDOWN)."},
-		{"math", "assistant", `Use \(x^2\), then [guide](guide.MARKDOWN).`},
-		{"reference", "user", "Use [review](gcode://command/review), then [guide](guide.MARKDOWN)."},
-		{"table", "assistant", "| File |\n|---|\n| Read [guide](guide.MARKDOWN) |"},
+	for _, scene := range []struct{ name, role, text, label string }{
+		{"ordinary", "assistant", "Read [guide](guide.MARKDOWN).", "guide"},
+		{"math", "assistant", `Use \(x^2\), then [guide](guide.MARKDOWN).`, "guide"},
+		{"reference", "user", "Use [review](gcode://command/review), then [guide](guide.MARKDOWN).", "guide"},
+		{"table", "assistant", "| File |\n|---|\n| Read [guide](guide.MARKDOWN) |", "guide"},
+		{"table code path", "assistant", "| File |\n|---|\n| `child/note.md:1` |", "child/note.md:1"},
 	} {
 		for _, dark := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/dark=%t", scene.name, dark), func(t *testing.T) {
@@ -59,8 +60,14 @@ func TestTranscriptLinksShareFileRoutingAcrossRenderers(t *testing.T) {
 				a.draft = "Keep central draft"
 				m := contracts.Message{ID: "links", SessionID: a.sessionID, Role: scene.role, Blocks: []contracts.Block{{ID: "text", Kind: "text", Text: scene.text}}}
 				tt := linkMessageTester(t, a, m, dark)
-				if err := tt.Click("guide"); err != nil {
-					t.Fatal(err)
+				node, ok := tt.AccessByRole(ui.RoleLink, scene.label)
+				if !ok {
+					t.Fatalf("missing link %q in %v", scene.label, tt.Texts())
+				}
+				tt.ClickAt(node.Bounds.Center())
+				if a.workspace.ActiveKind() != "file" {
+					t.Errorf("before manual open %s", a.workspace.ActiveKind())
+					t.Logf("direct command: %v", a.workspace.OpenLink(a.sessionID, scene.label))
 				}
 				if a.workspace.ActiveKind() != "file" || a.workspace.TabCount() != 1 || a.errorText != "" {
 					t.Fatalf("link did not open native file: kind=%s error=%s", a.workspace.ActiveKind(), a.errorText)

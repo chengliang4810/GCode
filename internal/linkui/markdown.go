@@ -67,9 +67,12 @@ func Block(document *parser.Document, index int, cfg Config, theme *markdown.The
 			if pc.copySource != "" {
 				replacements = append(replacements, selectionReplacement{start, offset, pc.copySource})
 			}
-			if pc.destination == nil {
+			switch {
+			case pc.destination == nil:
 				ui.Spans(pc.spans)
-			} else {
+			case cfg.PreserveCodePaths && pc.copySource != "":
+				BindLink(ui.Spans(pc.spans).Selectable(), pc.copySource, *pc.destination, cfg)
+			default:
 				Link(pc.spans, *pc.destination, cfg)
 			}
 		}
@@ -85,6 +88,11 @@ func Block(document *parser.Document, index int, cfg Config, theme *markdown.The
 }
 
 func inlinePieces(inlines []parser.Inline, cfg Config, th *markdown.Theme, base ui.Span) ([]piece, bool) {
+	styleCode := func(s *ui.Span) {
+		size := mygostyle.Resolve(s.Style).FontSize() * th.InlineCodeSize
+		// Match MyGo Markdown's code background when link resolution changes.
+		s.Style = mygostyle.Of(s.Style, mygostyle.Font(th.CodeFont), mygostyle.FontSize(size), mygostyle.Background(th.CodeBackground), mygostyle.TextColor(th.Code), mygostyle.Radius(max(3, size/4)))
+	}
 	var result []piece
 	hasLinks := false
 	var walk func(int, int, ui.Span, *Destination)
@@ -132,7 +140,9 @@ func inlinePieces(inlines []parser.Inline, cfg Config, th *markdown.Theme, base 
 						if resolved.Raw == "" {
 							resolved.Raw = in.Text
 						}
-						if resolved.Label != "" {
+						if cfg.PreserveCodePaths {
+							styleCode(&s)
+						} else if resolved.Label != "" {
 							s.Text = resolved.Label
 						}
 						add(s, &resolved)
@@ -142,7 +152,7 @@ func inlinePieces(inlines []parser.Inline, cfg Config, th *markdown.Theme, base 
 						continue
 					}
 				}
-				s.Style = mygostyle.Of(s.Style, mygostyle.Font(th.CodeFont), mygostyle.FontSize(mygostyle.Resolve(s.Style).FontSize()*th.InlineCodeSize), mygostyle.Background(th.CodeBackground), mygostyle.TextColor(th.Code), mygostyle.Radius(3))
+				styleCode(&s)
 				add(s, destination)
 			case parser.SoftBreak, parser.LineBreak:
 				s := style

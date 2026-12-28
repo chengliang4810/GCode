@@ -331,6 +331,7 @@ func (a *App) transcriptTableRow(cells []transcriptTableCell, widths []float32, 
 	if header {
 		theme.Text, theme.Strong, theme.Link = a.palette.Muted, a.palette.Muted, a.palette.Muted
 	}
+	links.PreserveCodePaths = true
 	options := &markdown.Options{Theme: &theme, Extensions: a.md.Extensions, ShareSelection: true,
 		OnLink: func(raw string) bool { links.OpenLink(raw); return true }, LoadImage: a.md.LoadImage,
 		Math: a.userMD.Math, InlineMath: a.userMD.InlineMath,
