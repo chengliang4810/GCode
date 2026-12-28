@@ -23,7 +23,7 @@ import org.json.JSONObject
 
 @Composable
 fun ColumnScope.Workspace(host: Client, snapshot: JSONObject, session: JSONObject?, tab: String, exit: () -> Unit) {
-    
+
     var project by rememberSaveable { mutableStateOf(session?.optString("Project").orEmpty()) }
     var path by rememberSaveable { mutableStateOf("") }
     var fileID by rememberSaveable {mutableStateOf("")}

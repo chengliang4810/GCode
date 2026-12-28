@@ -853,4 +853,3 @@ internal object TerminalWheelScroll {
     fun deltaPx(hScroll: Float, vScroll: Float, cellW: Float, cellH: Float): Pair<Float, Float> =
         (hScroll * cellW * LINES_PER_NOTCH) to (-vScroll * cellH * LINES_PER_NOTCH)
 }
-

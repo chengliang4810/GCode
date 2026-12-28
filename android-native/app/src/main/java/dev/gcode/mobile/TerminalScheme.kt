@@ -54,7 +54,7 @@ data class TerminalScheme(
                 0x5c6370, 0xe06c75, 0x98c379, 0xe5c07b, 0x61afef, 0xc678dd, 0x56b6c2, 0xffffff),
         )
 
-        
+
 
         fun alma(dark: Boolean): TerminalScheme = if (dark) almaDark else almaLight
         fun contrastRatio(a: Int, b: Int): Double {

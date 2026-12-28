@@ -175,4 +175,3 @@ fun NavGroupIcon(symbol: String, enabled: Boolean = true, contentDescription: St
         }
     }
 }
-
