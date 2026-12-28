@@ -57,7 +57,7 @@ func TestPaletteResolutionAndCopyIsolation(t *testing.T) {
 	if p := Palette("not-a-theme", false); p.ID != "gcode-light" || p.Background != style.Hex("#f4f4f6") || p.Accent != style.Hex("#45474e") {
 		t.Fatal("bad light fallback")
 	}
-	if p := Palette("gcode", true); p.ID != "gcode-dark" || p.Background != style.Hex("#1a1a1e") || p.Accent != style.Hex("#c6c8ce") {
+	if p := Palette("gcode", true); p.ID != "gcode-dark" || p.Background != style.Hex("#222226") || p.Accent != style.Hex("#c6c8ce") {
 		t.Fatal("bad dark family resolution")
 	}
 	themes := Themes()

@@ -44,7 +44,7 @@ func TestModelTriggerOpenAndHoverWash(t *testing.T) {
 		appearance string
 		idle, wash color.RGBA
 	}{
-		{"dark", color.RGBA{26, 26, 30, 255}, color.RGBA{54, 54, 61, 255}},
+		{"dark", color.RGBA{34, 34, 38, 255}, color.RGBA{60, 60, 67, 255}},
 		{"light", color.RGBA{244, 244, 246, 255}, color.RGBA{233, 233, 238, 255}},
 	} {
 		t.Run(tc.appearance, func(t *testing.T) {

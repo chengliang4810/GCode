@@ -47,7 +47,7 @@ func TestComposerPillFollowsTheFrost(t *testing.T) {
 		t.Fatalf("unexpected hue for frosted pill: %v", frosted)
 	}
 	// Without a material the input tint lies flat on the page.
-	if opaque != [3]uint32{35, 35, 39} {
+	if opaque != [3]uint32{42, 42, 47} {
 		t.Fatalf("opaque pill=%v, want the flattened input tint", opaque)
 	}
 	captureFrostEvidence(t, tt, "composer-opaque")

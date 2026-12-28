@@ -115,19 +115,19 @@
           "appearance": "dark",
           "recommendedSurfaceTreatment": "frosted",
           "colors": {
-            "background": "#1a1a1e",
-            "shell": "#1a1a1e",
-            "raised": "#2d2d33",
-            "card": "#232327",
-            "dialog": "#26262b",
-            "overlay": "#26262b",
-            "hover": "#36363d",
+            "background": "#222226",
+            "shell": "#222226",
+            "raised": "#34343a",
+            "card": "#2a2a2f",
+            "dialog": "#2d2d33",
+            "overlay": "#2d2d33",
+            "hover": "#3c3c43",
             "active": "#c6c8ce2e",
-            "border": "#333339",
-            "borderStrong": "#56565f",
-            "text": "#ededf1",
+            "border": "#3a3a41",
+            "borderStrong": "#5c5c66",
+            "text": "#e2e2e7",
             "textMuted": "#b9b9c1",
-            "textFaint": "#8b8b94",
+            "textFaint": "#96969f",
             "solid": "#c6c8ce",
             "onSolid": "#17181b",
             "danger": "#f28b82",
@@ -136,8 +136,8 @@
             "warningMuted": "#f6d34a",
             "success": "#34d399",
             "successMuted": "#61d8ad",
-            "input": "#232327",
-            "codeWash": "#1f1f23",
+            "input": "#2a2a2f",
+            "codeWash": "#303035",
             "diffAdd": "#34d399",
             "diffDelete": "#f87171",
             "diffHunk": "#c6c8ce12"
@@ -151,7 +151,7 @@
             "glyph": [
               "#b9b9c1",
               "#c6c8ce",
-              "#ededf1"
+              "#e2e2e7"
             ]
           },
           "syntax": {
