@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "GCode",
+  "version": "1.0.0",
+  "minimum_chrome_version": "116",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3kUJ2S3xVV2HtEPx9v8BdIwtXHh58y00SNpxTEJKPJsANZjt9HnHyaZcg5SKiglZ/r3Z/9066tAleYNiYdhSP0q1BYbFXzxSlrC1PoD9cntPH885odjKIM6WRPtVhWpPWwIv6W0lUu1wyNwaA8vu0grGCCAjwArGi9CpzcgRavV1qNyJyUIRtx4Jn6384UjktHoCt/xRFm83xHJoklwSYBn4InGJcNzzrN+ZWHoH/dB+PJw8M/z3LTpA67bpXVfq2kcm7+mWSI3yXxDF8n4lZP2M3GmByZdgSiZrTvWrv2+gZan+s44Kx9zKJMnb/6kwEblDtQ0qKOC1ptWJXLOjfwIDAQAB",
+  "permissions": ["activeTab", "scripting"],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {
+    "default_title": "GCode",
+    "default_popup": "popup.html"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+G"
+      }
+    }
+  },
+  "content_security_policy": {
+    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src ws://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none'"
+  }
+}

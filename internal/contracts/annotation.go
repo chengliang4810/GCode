@@ -65,6 +65,10 @@ func clipAnnotation(v string, maxBytes int) string {
 // Link is the editable canonical Markdown annotation token, with page HTML
 // encoded as data, never inserted into the native application's markup.
 func (a Annotation) Link() string {
+	return "[" + a.Label() + "](gcode-annotation:" + hex.EncodeToString([]byte(a.payload())) + ")"
+}
+
+func (a Annotation) payload() string {
 	a = a.Bounded()
 	if a.Path == nil {
 		a.Path = []string{}
@@ -78,8 +82,7 @@ func (a Annotation) Link() string {
 	if err := encoder.Encode(a); err != nil {
 		panic(err)
 	}
-	payload := strings.TrimSuffix(buf.String(), "\n")
-	return "[" + a.Label() + "](gcode-annotation:" + hex.EncodeToString([]byte(payload)) + ")"
+	return strings.TrimSuffix(buf.String(), "\n")
 }
 
 func ParseAnnotationLink(token string) (Annotation, bool) {

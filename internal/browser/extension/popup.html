@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="light dark">
+  <title>GCode</title>
+  <link rel="stylesheet" href="popup.css">
+  <script src="policy.js" defer></script>
+  <script src="popup.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>GCode</h1>
+    <span id="status" role="status"></span>
+  </header>
+  <main>
+    <bdi id="site" dir="ltr"></bdi>
+    <p id="scope"></p>
+    <section id="grant" hidden>
+      <label for="code"></label>
+      <input id="code" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"
+        aria-describedby="error" dir="ltr">
+      <button id="authorize" type="button" disabled></button>
+    </section>
+    <button id="release" type="button" hidden></button>
+    <p id="error" role="alert"></p>
+  </main>
+</body>
+</html>

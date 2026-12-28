@@ -222,9 +222,16 @@ func (s *State) ResetAnnotations() {
 // captured annotation drafts and their page markers.
 func (s *State) HideBrowserControls() {
 	for _, b := range s.browsers {
-		if b.deviceMenu != nil {
-			b.deviceMenu.Set(false)
-		}
-		b.stopAnnotation()
+		b.hideControls()
+	}
+}
+
+func (b *browser) hideControls() {
+	if b.deviceMenu != nil {
+		b.deviceMenu.Set(false)
+	}
+	b.stopAnnotation()
+	if b.translation != nil && !b.translation.applied {
+		b.stopTranslation()
 	}
 }
