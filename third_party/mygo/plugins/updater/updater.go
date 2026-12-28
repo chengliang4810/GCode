@@ -193,6 +193,34 @@ func AvailableVersion() string {
 	return u.available
 }
 
+// CheckStatus reports check activity and AvailableVersion together.
+func CheckStatus() (checking bool, version string) {
+	u := used()
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.checking, u.available
+}
+
+func (u *updater) fetch(ctx context.Context) (*release, error) {
+	u.setChecking(true)
+	defer u.setChecking(false)
+	return check(ctx)
+}
+
+func (u *updater) setChecking(checking bool) {
+	u.mu.Lock()
+	u.checking = checking
+	changes := slices.Clone(u.activity)
+	u.mu.Unlock()
+	call(changes)
+}
+
+// OnCheckingChange calls fn on the main thread when a check starts or ends.
+func OnCheckingChange(fn func()) func() {
+	u := used()
+	return u.add(&u.activity, fn)
+}
+
 // OnChange calls fn on the main thread after the choices of the user or the
 // time of the last check or AvailableVersion changed: a check succeeded, the user answered the
 // update window (its checkbox, Skip This Version), or the app called
@@ -294,6 +322,7 @@ type updater struct {
 	state    state
 	// changes are the functions of OnChange, and installs those of
 	// OnInstalled, in the order they were added.
+	activity []*func()
 	changes  []*func()
 	installs []*func()
 	// running is set once the app is ready and can update itself: only
@@ -313,6 +342,7 @@ type updater struct {
 	session   *session
 	installed *release
 	available string
+	checking  bool
 }
 
 func newUpdater(opts Options, open func(*session)) *updater {
@@ -602,7 +632,7 @@ func (u *updater) run(s *session) {
 	if s.User() {
 		s.show()
 	}
-	r, err := check(s.ctx)
+	r, err := u.fetch(s.ctx)
 	if s.ctx.Err() != nil {
 		return // canceled
 	}
@@ -695,7 +725,7 @@ func (u *updater) offer(s *session, r *release, automatic bool) (*release, respo
 // the newer release it finds, else r: when the check fails, finds nothing
 // newer or is canceled, r stays.
 func (u *updater) recheck(s *session, r *release) *release {
-	found, err := check(s.ctx)
+	found, err := u.fetch(s.ctx)
 	if err != nil || found == nil || s.ctx.Err() != nil {
 		return r
 	}

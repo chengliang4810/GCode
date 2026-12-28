@@ -1432,6 +1432,8 @@
   "Reorder model": "拖拽排序模型",
   "Provider row": "供应商行",
   "Model row": "模型行",
+  "Checking for updates…": "正在检查更新…",
+  "Update available: %s": "发现新版本 %s",
   "Check for updates…": "检查更新…",
   "Usage statistics": "用量统计",
   "Request": "请求",

@@ -222,8 +222,10 @@ func (a *App) sidebarView() {
 			usageIconButton(tr("Usage statistics")).Key("sidebar-usage").OnClick(func() { a.navigate("settings/Usage statistics") })
 			iconButton("smartphone", tr("Devices")).Key("sidebar-devices").
 				OnClick(a.openLocalPairing)
-			updateIconButton(tr("Check for updates…")).Key("sidebar-updates").
-				Disabled(a.checkForUpdates == nil).OnClick(a.checkForUpdates)
+			ui.DynamicOn(a.updateStatus.Get, func(status UpdateStatus) {
+				a.updateIconButton(status).Key("sidebar-updates").
+					Disabled(a.checkForUpdates == nil).OnClick(a.checkForUpdates)
+			})
 		})
 	})
 }

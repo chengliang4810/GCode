@@ -72,6 +72,47 @@ func TestSidebarFooterSettingsAndUpdates(t *testing.T) {
 	}
 }
 
+func TestSidebarFooterUpdateStatus(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		a := testApp(t)
+		a.state.Settings.General.Language = i18n.Chinese
+		a.state.Settings.Appearance.Mode = "light"
+		a.state.Settings.Appearance.ThemeID = "gcode-light"
+		if dark {
+			a.state.Settings.Appearance.Mode = "dark"
+			a.state.Settings.Appearance.ThemeID = "gcode-dark"
+		}
+		a.saveSettings()
+		a.checkForUpdates = func() {}
+		var ctx *ui.Context
+		tt := ui.NewTester(func() { ctx = ui.Current(); a.View() }, 900, 600)
+		tt.SetLocale(i18n.Chinese)
+		var initial ui.Rect
+		for i, state := range []struct {
+			busy           bool
+			release, label string
+		}{
+			{false, "", "检查更新…"},
+			{true, "", "正在检查更新…"},
+			{false, "v1.2.3", "发现新版本 v1.2.3"},
+			{false, "", "检查更新…"},
+		} {
+			ctx.Post(func() { a.updateStatus.Set(UpdateStatus{Checking: state.busy, Version: state.release}) })
+			tt.Frame()
+			rect, ok := tt.Find(state.label)
+			if !ok || i > 0 && rect != initial {
+				t.Fatalf("%q bounds=%v found=%v, initial=%v", state.label, rect, ok, initial)
+			}
+			initial = rect
+			frame := tt.Image()
+			x, y := int(rect.X+rect.W), int(rect.Y)
+			if badge := frame.RGBAAt(x-4, y+4) != frame.RGBAAt(x+2, y+4); badge != (state.release != "") {
+				t.Fatalf("%q badge=%v", state.label, badge)
+			}
+		}
+	}
+}
+
 func TestSidebarFooterOpensPairing(t *testing.T) {
 	a := testApp(t)
 	tt := ui.NewTester(a.View, 900, 600)

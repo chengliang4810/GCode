@@ -10,6 +10,7 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
 
+	"github.com/egoist/mygo/plugins/loading"
 	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -319,11 +320,30 @@ func controlComposerFooterCheckbox(on *ui.Signal[bool], label string) ui.Element
 	return row
 }
 
-func updateIconButton(label string) ui.Element {
+func (a *App) updateIconButton(status UpdateStatus) ui.Element {
+	checking, version := status.Checking, status.Version
+	label := tr("Check for updates…")
+	color := mygostyle.Palette.Text
+	if checking {
+		label = tr("Checking for updates…")
+	} else if version != "" {
+		label = tr("Update available: %s", version)
+		color = mygostyle.Palette.Accent
+	}
 	s := design.Controls()
 	return controlIconButton(label).Children(func() {
 		size := s.IconSize
-		ui.Box().Style(mygostyle.Width(size), mygostyle.Height(size), mygostyle.Radius(size/2), mygostyle.BorderWidth(s.BorderWidth), mygostyle.BorderColor(mygostyle.Palette.Text), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).Children(func() { icon("arrow-up", size*.75) })
+		if checking {
+			c := ui.Current()
+			loading.Arc(loading.Options{Size: size, Color: mygostyle.Palette.Accent, Paused: func() bool { return a.reduceMotion() || c.Instant() }})
+			return
+		}
+		ui.Box().Style(mygostyle.Width(size), mygostyle.Height(size), mygostyle.Radius(size/2), mygostyle.BorderWidth(s.BorderWidth), mygostyle.BorderColor(color), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).Children(func() {
+			ui.Icon(assets.Icon("arrow-up")).Style(mygostyle.Width(size*.75), mygostyle.Height(size*.75), mygostyle.TextColor(color))
+		})
+		if version != "" {
+			ui.Box().Key("update-badge").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(1), mygostyle.Right(1), mygostyle.Width(6), mygostyle.Height(6), mygostyle.Radius(3), mygostyle.Background(color))
+		}
 	})
 }
 

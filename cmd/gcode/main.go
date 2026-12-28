@@ -185,6 +185,7 @@ func runDesktop(options desktopLaunch) {
 		LocalSharing:            sharing,
 		IssuePairingInvitation:  sharing.Invite,
 		CheckForUpdates:         updater.CheckForUpdates,
+		UpdateStatus:            ui.NewSignal(desktop.UpdateStatus{}),
 		MessageDrafts:           localDrafts,
 	}
 	var app *desktop.App
@@ -253,6 +254,15 @@ func runDesktop(options desktopLaunch) {
 			TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 38, HideWindowButtons: desktop.HideNativeWindowButtons, TrafficLightPosition: &mygo.Point{X: 14, Y: 14}, Vibrancy: app.NativeVibrancy(),
 			Content: ui.View(selection.View), StateKey: "gcode-main"})
 		selection.window = window
+		refreshUpdate := func() {
+			window.Update(func() {
+				checking, version := updater.CheckStatus()
+				desktopOptions.UpdateStatus.Set(desktop.UpdateStatus{Checking: checking, Version: version})
+			})
+		}
+		window.OnClosed(updater.OnChange(refreshUpdate))
+		window.OnClosed(updater.OnCheckingChange(refreshUpdate))
+		refreshUpdate()
 		// Start before native window/WebView destruction as well as backend
 		// cleanup. OnCloseStart is also used by headless/direct Close paths.
 		window.OnClose(func(*mygo.CloseEvent) { shutdown.Start() })

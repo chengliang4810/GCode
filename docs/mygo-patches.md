@@ -31,7 +31,7 @@ GCode 使用 [MyGo v1.0.0-beta.16](https://github.com/egoist/mygo/releases/tag/v
 - 本次从 `a484a45a` 恢复 09、10、11 的行为。上游复制纯文本时会丢掉对象名，键盘和右键粘贴会绕过命令回调。原有快捷键单独处理图片的逻辑已移除。工具预览原先用 `ExpandUnchanged` 显示整份文件，单行变更上下各 100 行的测试中高度为 4040，恢复后与上下各 3 行相同。
 - `12406340` 升级 beta.11 后，Markdown 代码块制表宽度直接用上游 [TabSize](https://github.com/egoist/mygo/pull/3291)。应用通过[系统代理查询](https://github.com/egoist/mygo/pull/2877)自行决定代理优先级。
 - `687afa33` 删除已无调用方的鼠标移动按钮编码。`d31ca509` 改用 WebView2 原生数据目录，`a05ba138` 采用 Android [表面重建](https://github.com/egoist/mygo/pull/2221)，`5de7c213` 移除只剩注释和测试的旧平台补丁。`1616e3d6` 在 beta.14 改用[上游更新器接口](https://github.com/egoist/mygo/pull/3401)和行内链接拖选。
-- `f250b6fb` 的 beta.15 升级留在本地备份分支，当前主线由 beta.14 直接升级。02 基于该提交，另同步 AppImage 与 PKGBUILD 的归档名测试。beta.16 的 Markdown 链接由应用处理后返回 true，更新器通过 `updater.SetHTTPClient` 继续使用应用代理。
+- `f250b6fb` 的 beta.15 升级留在本地备份分支，当前主线由 beta.14 直接升级。02 基于该提交，另同步 AppImage 与 PKGBUILD 的归档名测试。beta.16 的 Markdown 链接由应用处理后返回 true，更新器通过 CheckStatus 同步检查状态与可用版本，首次检查和复查的开始、结束均触发 OnCheckingChange。更新器通过 `updater.SetHTTPClient` 继续使用应用代理。
 - 07 原先对无变化帧按固定阈值补等待。beta.16 的 [waitRefresh](../third_party/mygo/internal/gpu/d3d11/d3d11.go) 按显示器实际周期计算上下界，未知刷新率时按 60 Hz 估算，见 `TestWaitRefreshUsesDisplayPeriod`。采用上游实现，移除旧阈值。
 
 | 其余历史修复 | 当前处理 |

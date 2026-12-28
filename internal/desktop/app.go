@@ -56,6 +56,7 @@ type App struct {
 	sharingForm                                        sharingEditor
 	issuePairingInvitation                             func() (pairinvite.Invitation, error)
 	checkForUpdates                                    func()
+	updateStatus                                       *ui.Signal[UpdateStatus]
 	capturePerformance                                 func(context.Context) (string, error)
 	performanceLogDirectory                            string
 	performanceCapture                                 *ui.Signal[performanceCaptureState]
@@ -339,6 +340,11 @@ type App struct {
 	openURL         func(string)
 }
 
+type UpdateStatus struct {
+	Checking bool
+	Version  string
+}
+
 type Options struct {
 	DeviceLinks             DeviceLinks
 	BrowserDirectory        string
@@ -350,6 +356,7 @@ type Options struct {
 	IssuePairingInvitation  func() (pairinvite.Invitation, error)
 	Connections             contracts.ConnectionSettingsService
 	CheckForUpdates         func()
+	UpdateStatus            *ui.Signal[UpdateStatus]
 	CapturePerformance      func(context.Context) (string, error)
 	PerformanceLogDirectory string
 	// OnCloseStart runs once before any UI or backend cleanup can block.
@@ -386,6 +393,10 @@ func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 	a.connections = options.Connections
 	a.notifications = newDesktopNotifications(snapshot)
 	a.checkForUpdates = options.CheckForUpdates
+	a.updateStatus = options.UpdateStatus
+	if a.updateStatus == nil {
+		a.updateStatus = ui.NewSignal(UpdateStatus{})
+	}
 	a.capturePerformance = options.CapturePerformance
 	a.performanceLogDirectory = options.PerformanceLogDirectory
 	a.issuePairingInvitation = options.IssuePairingInvitation
