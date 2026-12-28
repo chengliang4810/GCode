@@ -73,7 +73,7 @@ func (e *Host) scanProjectLocked(project contracts.Project, delay time.Duration)
 			rescan = true
 		}
 		if files != nil || scanErr == nil {
-			e.state.Files = workspace.MergeFiles(e.state.Files, project, files)
+			e.state.Files = workspace.MergeFiles(e.state.Files, e.state.Projects[index], files)
 		}
 		e.state.Projects[index].FilesState = contracts.LoadReady
 		e.state.Projects[index].FilesError = ""

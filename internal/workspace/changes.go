@@ -1,8 +1,9 @@
 package workspace
 
 import (
-	"gcode/internal/contracts"
 	"slices"
+
+	"gcode/internal/contracts"
 )
 
 type ChangePlans []netChangePlan
@@ -14,77 +15,58 @@ func (plans ChangePlans) Compute() {
 }
 
 type netChangePlan struct {
-	previous contracts.Change
-	existed  bool
+	previous contracts.FileDelta
 	local    contracts.Change
 	net      contracts.Change
 	remove   bool
 }
 
-func netChangeAt(rows []contracts.Change, sessionID, path string) (contracts.Change, int) {
-	var net contracts.Change
-	first := -1
-	for i, change := range rows {
+func netChangeAt(rows []contracts.Change, sessionID, path string) contracts.FileDelta {
+	var net contracts.FileDelta
+	for _, change := range rows {
 		if change.SessionID == sessionID && change.Path == path {
-			if first < 0 {
-				net, first = change, i
-				continue
-			}
-			net.NewContent = change.NewContent
-			if net.Status != "added" {
-				net.Status = change.Status
-			}
-			if unknownContent(change) {
-				net.Hunks = nil
-				net.OldContent, net.NewContent = "", ""
-			}
+			net.Record(change)
 		}
 	}
-	return net, first
+	return net
 }
 
 func PlanChanges(existing []contracts.Change, sessionID string, changes []contracts.Change) ChangePlans {
 	plans := make([]netChangePlan, len(changes))
 	for i, change := range changes {
-		previous, index := netChangeAt(existing, sessionID, change.Path)
-		plans[i] = netChangePlan{previous: previous, existed: index >= 0, local: change}
+		plans[i] = netChangePlan{previous: netChangeAt(existing, sessionID, change.Path), local: change}
 	}
 	return plans
 }
 
 func (plan *netChangePlan) compute() {
-	change, previous := plan.local, plan.previous
-	if !plan.existed {
+	change, delta := plan.local, plan.previous
+	if !delta.Recorded() {
 		plan.net = change
 		return
 	}
-	if previous.Status == "added" && change.Status == "deleted" {
+	delta.Record(change)
+	change.Status = delta.Status()
+	if change.Status == "" {
 		plan.remove = true
 		return
 	}
-	known := !unknownContent(previous) && !unknownContent(change)
-	change.OldContent, change.ID = previous.OldContent, previous.ID
-	if previous.Status == "added" {
-		change.Status = "added"
-	} else if change.Status != "deleted" {
-		change.Status = "modified"
-	}
-	if known {
-		change.Additions, change.Deletions, change.Hunks = lineDiff(change.OldContent, change.NewContent)
-		plan.remove = change.Status == "modified" && change.OldContent == change.NewContent
-	} else {
-		change.OldContent, change.NewContent = "", ""
-		change.Additions, change.Deletions = 0, 0
-		change.Hunks = nil
-	}
+	change.ID, change.ContentUnavailable = delta.ID, delta.ContentUnavailable
+	change.OldContent, change.NewContent = delta.OldContent, delta.NewContent
+	change.Additions, change.Deletions, change.Hunks = fileDiff(delta)
 	plan.net = change
+}
+
+func fileDiff(d contracts.FileDelta) (int, int, []contracts.DiffHunk) {
+	if d.ContentUnavailable {
+		return 0, 0, nil
+	}
+	return lineDiff(d.OldContent, d.NewContent)
 }
 
 func (plans ChangePlans) Current(existing []contracts.Change, sessionID string) bool {
 	for _, plan := range plans {
-		current, index := netChangeAt(existing, sessionID, plan.local.Path)
-		old := plan.previous
-		if (index >= 0) != plan.existed || current.ID != old.ID || current.Status != old.Status || current.OldContent != old.OldContent || current.NewContent != old.NewContent || (current.Hunks == nil) != (old.Hunks == nil) {
+		if netChangeAt(existing, sessionID, plan.local.Path) != plan.previous {
 			return false
 		}
 	}
@@ -133,14 +115,10 @@ func syncOpenFiles(state *contracts.Snapshot, session contracts.Session, paths m
 			continue
 		}
 		plan := paths[file.Path]
-		if plan == nil || plan.local.Status == "deleted" || unknownContent(plan.local) {
+		if plan == nil || plan.local.Status == "deleted" || plan.local.ContentUnavailable {
 			continue
 		}
 		file.Content = plan.local.NewContent
-		file.Version = Version([]byte(file.Content))
+		file.Version = contracts.FileVersion([]byte(file.Content))
 	}
-}
-
-func unknownContent(change contracts.Change) bool {
-	return change.Status == "modified" && change.Hunks == nil && change.OldContent == "" && change.NewContent == ""
 }

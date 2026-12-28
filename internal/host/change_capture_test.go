@@ -224,8 +224,6 @@ func TestChangeCaptureAggregatesTurnsAndPreservesIndividualToolDiffs(t *testing.
 }
 
 func TestChangeCaptureFollowsRealShellRedirection(t *testing.T) {
-	dir := t.TempDir()
-	core := newChangeCore(t, dir)
 	tools, taskSet := agent.NewToolSet(t.Context(), agent.RunToolOptions{})
 	defer taskSet.Close()
 	var shell agent.Tool
@@ -238,19 +236,44 @@ func TestChangeCaptureFollowsRealShellRedirection(t *testing.T) {
 	if shell == nil {
 		t.Fatal("the shell tool is unavailable")
 	}
-	call := model.Call{ID: "call-real-shell", Name: "shell", Arguments: `{"command":"echo hi > file.txt","description":"Write text using shell redirection"}`}
-	applyChangeEvent(t, core, agent.ToolStarted{Call: call})
-	output, err := shell.Execute(t.Context(), dir, json.RawMessage(call.Arguments))
-	applyChangeEvent(t, core, agent.ToolEnded{Call: call, Output: output.Text, Data: output.Data, Err: err})
-	if err != nil {
-		t.Fatalf("shell command failed: %v", err)
-	}
-	if len(core.state.Changes) != 1 {
-		t.Fatalf("shell redirection produced %d changes: %+v", len(core.state.Changes), core.state.Changes)
-	}
-	change := core.state.Changes[0]
-	if change.Path != "file.txt" || change.Status != "added" || strings.ReplaceAll(change.NewContent, "\r\n", "\n") != "hi\n" || change.Additions != 1 || len(change.Hunks) != 1 {
-		t.Fatalf("shell redirection was not tracked: %+v", change)
+	call := model.Call{ID: "call-real-shell", Name: "shell", Arguments: `{"command":"echo hi > file.txt && echo revised > edited.txt && rm removed.txt","description":"Create, edit and delete text files"}`}
+	for _, tc := range []struct{ name, image string }{
+		{"text only", ""}, {"with PNG", "\x89PNG\r\n\x1a\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			core := newChangeCore(t, dir)
+			for name, content := range map[string]string{"edited.txt": "old\n", "removed.txt": "gone\n", "logo.png": tc.image} {
+				if content != "" {
+					if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			applyChangeEvent(t, core, agent.ToolStarted{Call: call})
+			output, err := shell.Execute(t.Context(), dir, json.RawMessage(call.Arguments))
+			applyChangeEvent(t, core, agent.ToolEnded{Call: call, Output: output.Text, Data: output.Data, Err: err})
+			if err != nil {
+				t.Fatalf("shell command failed: %v: %s", err, output.Text)
+			}
+			want := []contracts.ReplyFileChange{
+				{Path: "edited.txt", Status: "modified", Before: "old\n", After: "revised\n", Additions: 1, Deletions: 1, HasDiff: true},
+				{Path: "file.txt", Status: "added", After: "hi\n", Additions: 1, HasDiff: true},
+				{Path: "removed.txt", Status: "deleted", Before: "gone\n", Deletions: 1, HasDiff: true},
+			}
+			summary := core.runs["session"].ReplyChanges.Summary()
+			for i := range summary {
+				summary[i].After = strings.ReplaceAll(summary[i].After, "\r\n", "\n")
+			}
+			if !slices.Equal(summary, want) || len(core.state.Changes) != len(want) {
+				t.Fatalf("shell changes = %+v, summary = %+v", core.state.Changes, summary)
+			}
+			for i, change := range core.state.Changes {
+				if change.Path != want[i].Path || change.Status != want[i].Status || change.Additions != want[i].Additions || len(change.Hunks) != 1 {
+					t.Fatalf("wrong shell change: %+v", change)
+				}
+			}
+		})
 	}
 }
 

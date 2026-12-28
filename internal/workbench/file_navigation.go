@@ -3,19 +3,16 @@ package workbench
 import (
 	"gcode/internal/contracts"
 	"gcode/internal/linktarget"
-	"github.com/egoist/mygo/ui/editor"
 )
 
 // OpenFileAt reveals a one-based line and zero-based UTF-8 byte column.
 // A zero line retains its saved caret and scroll position.
 func (s *State) OpenFileAt(id string, line, column int) {
-	s.OpenFile(id)
-	if document := s.documents[id]; document != nil && line > 0 {
-		document.editor.GoTo(editor.Pos{Line: line - 1, Col: max(0, column)})
-		document.setPreview(false)
-	} else if s.pendingFile == id && line > 0 {
-		s.pendingNavigation = &fileNavigation{id: id, target: linktarget.Target{Line: line, Column: column}, byteColumn: true}
+	if line <= 0 {
+		s.OpenFile(id)
+		return
 	}
+	s.openFile(id, &fileNavigation{target: linktarget.Target{Line: line, Column: column}, byteColumn: true}, false)
 }
 
 // RevealFile expands the path's ancestors; directories remain in the explorer.

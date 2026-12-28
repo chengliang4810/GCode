@@ -15,18 +15,31 @@ func (s *State) OpenReplyDiff(messageID string, change contracts.ReplyFileChange
 	}
 	id := "reply:" + messageID + ":" + change.Path
 	if s.diffs[id] == nil {
-		source := fileChange{Path: change.Path, OldContent: change.Before, NewContent: change.After}
+		source := fileChange{Path: change.Path, FileDelta: contracts.FileDelta{OldContent: change.Before, NewContent: change.After}}
 		s.diffs[id] = source.diff()
 	}
 	s.choose("reply-diff", id, path.Base(change.Path))
 }
 
 type fileChange struct {
-	ID, ProjectID, Path    string
-	OldContent, NewContent string
-	Additions, Deletions   int
-	counted                bool
-	synced                 *editor.DiffState
+	contracts.FileDelta
+	ProjectID, Path      string
+	Additions, Deletions int
+	counted              bool
+	synced               *editor.DiffState
+}
+
+func (s *State) changeDiff(ch *fileChange) *editor.DiffState {
+	if ch == nil || ch.ContentUnavailable {
+		return nil
+	}
+	if d := s.diffs[ch.ID]; d != nil {
+		ch.refreshDiff(d)
+		return d
+	}
+	d := ch.diff()
+	s.diffs[ch.ID] = d
+	return d
 }
 
 func (ch *fileChange) diff() *editor.DiffState {
@@ -53,6 +66,9 @@ func (ch *fileChange) refreshDiff(d *editor.DiffState) {
 }
 
 func (ch *fileChange) stats() (int, int) {
+	if ch.ContentUnavailable {
+		return 0, 0
+	}
 	if !ch.counted {
 		d := editor.DiffState{Old: editor.NewBuffer(ch.OldContent), New: editor.NewBuffer(ch.NewContent)}
 		ch.Additions, ch.Deletions = d.Stats()
@@ -85,11 +101,19 @@ func (s *State) reconcileFileChanges(next []contracts.Change) {
 	s.fileChanges = groupFileChanges(next)
 	for i := range s.fileChanges {
 		change := &s.fileChanges[i]
-		old, ok := previous[fileKey{change.ProjectID, change.Path}]
-		if ok && old.OldContent == change.OldContent && old.NewContent == change.NewContent {
+		key := fileKey{change.ProjectID, change.Path}
+		old, ok := previous[key]
+		if ok && old.FileDelta == change.FileDelta {
 			change.Additions, change.Deletions, change.counted, change.synced = old.Additions, old.Deletions, old.counted, old.synced
 		}
+		if ok && old.ID == change.ID && !change.ContentUnavailable {
+			delete(previous, key)
+		}
 	}
+	for _, stale := range previous {
+		delete(s.diffs, stale.ID)
+	}
+	s.changesRevision.Update(func(n uint64) uint64 { return n + 1 })
 }
 
 func sameChangeContent(a, b []contracts.Change) bool {
@@ -97,7 +121,9 @@ func sameChangeContent(a, b []contracts.Change) bool {
 		return false
 	}
 	for i := range a {
-		if a[i].ID != b[i].ID || a[i].ProjectID != b[i].ProjectID || a[i].Path != b[i].Path || a[i].OldContent != b[i].OldContent || a[i].NewContent != b[i].NewContent {
+		if a[i].ID != b[i].ID || a[i].ProjectID != b[i].ProjectID || a[i].Path != b[i].Path ||
+			a[i].Status != b[i].Status || a[i].ContentUnavailable != b[i].ContentUnavailable ||
+			a[i].OldContent != b[i].OldContent || a[i].NewContent != b[i].NewContent {
 			return false
 		}
 	}
@@ -111,15 +137,13 @@ func groupFileChanges(changes []contracts.Change) []fileChange {
 	result := make([]fileChange, 0)
 	for _, ch := range changes {
 		key := fileKey{ch.ProjectID, ch.Path}
-		if i, ok := index[key]; ok {
-			result[i].NewContent = ch.NewContent
-			continue
+		i, ok := index[key]
+		if !ok {
+			i = len(result)
+			index[key] = i
+			result = append(result, fileChange{ProjectID: ch.ProjectID, Path: ch.Path})
 		}
-		index[key] = len(result)
-		result = append(result, fileChange{
-			ID: ch.ID, ProjectID: ch.ProjectID, Path: ch.Path,
-			OldContent: ch.OldContent, NewContent: ch.NewContent,
-		})
+		result[i].Record(ch)
 	}
 	return result
 }

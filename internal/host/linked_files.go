@@ -88,10 +88,19 @@ func (e *Host) readLinkedFile(ctx context.Context, request contracts.LinkedFileR
 		index := slices.IndexFunc(e.state.Files, func(candidate contracts.File) bool {
 			return candidate.ID == file.ID && candidate.ProjectID == file.ProjectID && candidate.Path == file.Path
 		})
-		if projectIndex < 0 || sessionIndex < 0 || e.state.Sessions[sessionIndex].CWD != session.CWD ||
+		file.DocumentBranch = project.Branch
+		if index >= 0 && e.state.Files[index].DocumentBranch == project.Branch {
+			file.DocumentID = e.state.Files[index].DocumentID
+		}
+		if file.DocumentID == "" {
+			file.DocumentID = contracts.NewID("document")
+		}
+		result.File = file
+		if projectIndex < 0 || e.state.Projects[projectIndex].Branch != project.Branch || sessionIndex < 0 || e.state.Sessions[sessionIndex].CWD != session.CWD ||
 			e.state.Sessions[sessionIndex].ProjectID != session.ProjectID {
 			err = errors.New("linked file project changed while reading")
 		} else if index < 0 || e.state.Files[index] != file {
+			e.state.Files = slices.Clone(e.state.Files)
 			if index < 0 {
 				e.state.Files = append(e.state.Files, file)
 			} else {

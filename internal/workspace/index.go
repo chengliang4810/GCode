@@ -2,8 +2,6 @@ package workspace
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/binary"
 	"errors"
 	"os"
 	"path/filepath"
@@ -53,23 +51,42 @@ func Scan(ctx context.Context, project contracts.Project) ([]contracts.File, err
 		if entry.IsDir() {
 			kind = "directory"
 		}
-		fileID := project.ID + ":" + relative
-		relative = fileID[len(project.ID)+1:]
-		name, parent := relative, ""
-		if slash := strings.LastIndexByte(relative, '/'); slash >= 0 {
-			name = relative[slash+1:]
-			parent = fileID[:len(project.ID)+1+slash]
-		}
-		files = append(files, contracts.File{ID: fileID, ProjectID: project.ID, Path: relative, Name: name, Kind: kind, ParentID: parent})
+		file := contracts.File{ProjectID: project.ID, Kind: kind}
+		setFilePath(&file, relative)
+		files = append(files, file)
 		return nil
 	})
 	return files, err
 }
 
+func setFilePath(file *contracts.File, relative string) {
+	prefix := len(file.ProjectID) + 1
+	file.ID = file.ProjectID + ":" + relative
+	file.Path = file.ID[prefix:]
+	file.Name, file.ParentID = file.Path, ""
+	if slash := strings.LastIndexByte(file.Path, '/'); slash >= 0 {
+		file.Name, file.ParentID = file.Path[slash+1:], file.ID[:prefix+slash]
+	}
+}
+
+// RenameFiles publishes the whole move before the asynchronous scan. Loaded
+// entries retain their document identity and their last accepted disk version.
+func RenameFiles(files []contracts.File, source contracts.File, target string) {
+	for i := range files {
+		f := &files[i]
+		if f.ProjectID != source.ProjectID {
+			continue
+		}
+		if f.Path == source.Path || source.Kind == "directory" && strings.HasPrefix(f.Path, source.Path+"/") {
+			setFilePath(f, target+f.Path[len(source.Path):])
+		}
+	}
+}
+
 func MergeFiles(current []contracts.File, project contracts.Project, files []contracts.File) []contracts.File {
 	opened := make(map[string]contracts.File)
 	for _, existing := range current {
-		if existing.ProjectID == project.ID && existing.Loaded {
+		if existing.ProjectID == project.ID && existing.Loaded && existing.DocumentBranch == project.Branch {
 			opened[existing.ID] = existing
 		}
 	}
@@ -111,9 +128,4 @@ func countProjectFiles(files []contracts.File, projectID string) int {
 		}
 	}
 	return kept
-}
-
-func Version(data []byte) uint64 {
-	hash := sha256.Sum256(data)
-	return binary.LittleEndian.Uint64(hash[:8])
 }

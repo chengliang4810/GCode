@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"gcode/internal/contracts"
 )
 
 const editorFileLimit = 16 << 20
@@ -84,7 +86,7 @@ func (s *pendingSave) write(data []byte, version uint64) error {
 	if err != nil {
 		return err
 	}
-	if Version(s.current) != version {
+	if contracts.FileVersion(s.current) != version {
 		return errFileSaveConflict
 	}
 	name, stage, err := createFileSaveStage(s.parent)

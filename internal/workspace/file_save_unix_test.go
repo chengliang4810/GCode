@@ -8,6 +8,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"gcode/internal/contracts"
 )
 
 func TestFileSaveRejectsFIFO(t *testing.T) {
@@ -36,7 +38,7 @@ func TestFileSaveRejectsFIFOReplacement(t *testing.T) {
 	root, dir := openSaveDirectory(t)
 	done := make(chan error, 1)
 	go func() {
-		done <- saveWhileChanging(root, "document.txt", []byte("new"), Version([]byte("original")), func() error {
+		done <- saveWhileChanging(root, "document.txt", []byte("new"), contracts.FileVersion([]byte("original")), func() error {
 			if err := root.Rename("document.txt", "old.txt"); err != nil {
 				return err
 			}
@@ -68,7 +70,7 @@ func TestFileSaveRejectsReadOnlySource(t *testing.T) {
 	if err := root.Chmod("document.txt", 0400); err != nil {
 		t.Fatal(err)
 	}
-	err := (&Files{}).saveEditorFile(root, "document.txt", []byte("new"), Version([]byte("original")))
+	err := (&Files{}).saveEditorFile(root, "document.txt", []byte("new"), contracts.FileVersion([]byte("original")))
 	if err == nil {
 		t.Fatal("atomic replacement bypassed source write permissions")
 	}

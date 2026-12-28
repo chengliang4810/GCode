@@ -97,3 +97,16 @@ func TestFileContextRevealsOnlyLocalFiles(t *testing.T) {
 		})
 	}
 }
+
+func TestCreateNeedsOriginalDirectory(t *testing.T) {
+	s, _, snapshot := testWorkspace(t)
+	s.ProjectID = snapshot.Projects[0].ID
+	for _, kind := range []string{"create", "mkdir"} {
+		s.requestFileAction(kind, s.ProjectID+":removed", "workspace")
+		s.fileActionName.Set("keep.txt")
+		s.performFileAction()
+		if !s.fileActionOpen.Peek() || s.fileActionError.Peek() == "" || s.fileActionName.Peek() != "keep.txt" || s.fileActionPending.Peek() != nil {
+			t.Fatal("missing parent was treated as project root")
+		}
+	}
+}

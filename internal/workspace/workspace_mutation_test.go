@@ -33,7 +33,7 @@ func TestWorkspaceCommandsProtectCredentialPaths(t *testing.T) {
 		name, source string
 		command      contracts.ChangeFile
 	}{
-		{"save", "connection.json", contracts.ChangeFile{Action: contracts.FileSave, Text: "changed", Version: Version([]byte(fixture))}},
+		{"save", "connection.json", contracts.ChangeFile{Action: contracts.FileSave, Text: "changed", Version: contracts.FileVersion([]byte(fixture))}},
 		{"rename", "connection.json", contracts.ChangeFile{Action: contracts.FileRename, Name: "renamed.txt"}},
 		{"delete", "connection.json", contracts.ChangeFile{Action: contracts.FileDelete}},
 		{"reserved destination", "notes.txt", contracts.ChangeFile{Action: contracts.FileRename, Name: "pairing-code"}},

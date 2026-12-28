@@ -15,7 +15,24 @@ import (
 
 type ChangeResult struct {
 	File                      contracts.File
+	RenamedTo                 string
 	Updated, Removed, Refresh bool
+}
+
+func renameTarget(file contracts.File, name string) string {
+	return filepath.Join(filepath.Dir(filepath.FromSlash(file.Path)), name)
+}
+
+// A loaded editor survives an external deletion and a subsequent scan. Its
+// path must stay reserved even when Lstat on the destination finds nothing.
+func CheckRenameDestination(files []contracts.File, source contracts.File, name string) error {
+	target := renameTarget(source, name)
+	for _, f := range files {
+		if f.ProjectID == source.ProjectID && pathContains(target, filepath.FromSlash(f.Path)) {
+			return errors.New("destination already exists")
+		}
+	}
+	return nil
 }
 
 func (e *Files) Change(command contracts.ChangeFile, project contracts.Project, file contracts.File, exists bool) (ChangeResult, error) {
@@ -48,7 +65,7 @@ func (e *Files) Change(command contracts.ChangeFile, project contracts.Project, 
 			return result, nil
 		}
 		file.Content = string(data)
-		file.Version = Version(data)
+		file.Version = contracts.FileVersion(data)
 		file.Loaded = true
 		result.File, result.Updated = file, true
 		return result, nil
@@ -61,7 +78,7 @@ func (e *Files) Change(command contracts.ChangeFile, project contracts.Project, 
 			return result, err
 		}
 		file.Content = command.Text
-		file.Version = Version([]byte(command.Text))
+		file.Version = contracts.FileVersion([]byte(command.Text))
 		file.Loaded = true
 		result.File, result.Updated = file, true
 		return result, nil
@@ -96,7 +113,7 @@ func (e *Files) Change(command contracts.ChangeFile, project contracts.Project, 
 			return result, errors.New("file and new name are required")
 		}
 		name := filepath.FromSlash(file.Path)
-		target := filepath.Join(filepath.Dir(name), command.Name)
+		target := renameTarget(file, command.Name)
 		for _, path := range []string{name, target} {
 			if err := e.checkWorkspaceMutation(root, path); err != nil {
 				return result, err
@@ -110,7 +127,7 @@ func (e *Files) Change(command contracts.ChangeFile, project contracts.Project, 
 		if err = root.Rename(name, target); err != nil {
 			return result, err
 		}
-		result.Removed = true
+		result.RenamedTo = filepath.ToSlash(target)
 	case contracts.FileDelete:
 		if !exists {
 			return result, errors.New("file not found")

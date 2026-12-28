@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"gcode/internal/designsystem"
 	"strings"
 	"time"
 
@@ -279,7 +280,7 @@ func (s *State) fileSearchResults(host string, controls *fileExplorerControls) {
 	selected := q.selection()
 	list := ui.List(q.rows, func(file contracts.File) string { return file.ID }, func(file contracts.File, row ui.ListRow) {
 		depth := strings.Count(strings.Trim(file.Path, "/"), "/")
-		button := ui.ButtonBase().Label(file.Name).Style(style.Height(fileSearchRowHeight), style.Width(style.Fill), style.Padding(0, 8, 0, 8+14*float32(depth)), style.Gap(4), style.Align(style.Center)).Drag(FileDrag{ID: file.ID, ProjectID: file.ProjectID, Path: file.Path, Directory: file.Kind == "directory"}).OnDragging(s.fileDragHeld).OnClick(func() { selected.Set(row.Index()); s.activateFileSearch() }).ContextMenu(func(menu *ui.Menu) { s.fileContext(file, menu, host) })
+		button := ui.ButtonBase().Label(file.Name).Style(style.Height(fileSearchRowHeight), style.Width(style.Fill), style.Padding(0, 8, 0, 8+14*float32(depth)), style.Gap(4), style.Align(style.Center)).Drag(FileDrag{ID: file.ID, ProjectID: file.ProjectID, Path: file.Path, Directory: file.Kind == "directory"}).DragLook(designsystem.DragLift()).OnDragging(s.fileDragHeld).OnClick(func() { selected.Set(row.Index()); s.activateFileSearch() }).ContextMenu(func(menu *ui.Menu) { s.fileContext(file, menu, host) })
 		button.Style(style.Background(func() style.Color {
 			if row.Index() == selected.Get() {
 				return sourceInk(p.Dark, .1)

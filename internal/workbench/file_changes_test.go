@@ -1,12 +1,162 @@
 package workbench
 
 import (
+	"fmt"
+	"image/png"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"gcode/internal/contracts"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
+
+func TestChangeUnknownVersionsCannotOpenOrReuseDiff(t *testing.T) {
+	for _, order := range []string{"before", "after", "between"} {
+		t.Run(order, func(t *testing.T) {
+			s := New(nil, nil)
+			defer s.Close()
+			first := contracts.Change{ID: "first", ProjectID: "p", Path: "file.go", Status: "modified", OldContent: "one", NewContent: "two"}
+			last := contracts.Change{ID: "last", ProjectID: "p", Path: first.Path, Status: "modified", OldContent: "two", NewContent: "three"}
+			unknown := contracts.Change{ID: "gap", ProjectID: "p", Path: first.Path, Status: "modified", ContentUnavailable: true}
+			rows := []contracts.Change{first, unknown, last}
+			switch order {
+			case "before":
+				rows = rows[1:]
+			case "after":
+				rows = rows[:2]
+			}
+			s.Update(contracts.Snapshot{Changes: rows})
+			id := rows[0].ID
+			s.OpenChange(id)
+			if s.TabCount() != 0 || s.diffs[id] != nil || s.canReopenTab("diff", id) {
+				t.Fatal("unavailable version became a usable diff")
+			}
+			ch := s.fileChange(id)
+			if ch == nil || ch.OldContent != "" || ch.NewContent != "" || ch.counted {
+				t.Fatalf("partial versions leaked into stats: %+v", ch)
+			}
+		})
+	}
+}
+
+func TestChangeActiveDiffBecomesUnavailableAndRecovers(t *testing.T) {
+	s := New(nil, nil)
+	defer s.Close()
+	ch := contracts.Change{ID: "live", Path: "file.go", Status: "modified", OldContent: "one", NewContent: "two"}
+	s.Update(contracts.Snapshot{Changes: []contracts.Change{ch}})
+	s.OpenChange(ch.ID)
+	tt := ui.NewTester(s.Body, 480, 240)
+	defer tt.Close()
+	tt.SetLocale("zh-CN")
+	if _, ok := tt.Find("更改详情"); !ok {
+		t.Fatalf("missing initial diff: %v", tt.Texts())
+	}
+	ch.ContentUnavailable, ch.OldContent, ch.NewContent = true, "", ""
+	s.Update(contracts.Snapshot{Changes: []contracts.Change{ch}})
+	tt.Frame()
+	if _, ok := tt.Find("更改详情"); ok || !tt.HasText("差异不可用") || s.diffs[ch.ID] != nil {
+		t.Fatalf("stale diff survived unknown body: %v", tt.Texts())
+	}
+	ch.ContentUnavailable, ch.OldContent, ch.NewContent = false, "a", "b"
+	s.Update(contracts.Snapshot{Changes: []contracts.Change{ch}})
+	tt.Frame()
+	if _, ok := tt.Find("更改详情"); !ok || s.diffs[ch.ID] == nil || s.diffs[ch.ID].New.String() != "b" {
+		t.Fatal("active diff did not receive actual content")
+	}
+	s.Update(contracts.Snapshot{})
+	tt.Frame()
+	if _, ok := tt.Find("更改详情"); ok || s.diffs[ch.ID] != nil {
+		t.Fatal("removed change still shows stale content")
+	}
+}
+
+func TestChangesViewDistinguishesUnknownAndEmpty(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		for _, width := range []int{320, 960} {
+			t.Run(fmt.Sprintf("dark=%t/%d", dark, width), func(t *testing.T) {
+				s := New(nil, nil)
+				defer s.Close()
+				update := func(changes ...contracts.Change) {
+					snapshot := contracts.Snapshot{Changes: changes}
+					snapshot.Settings.Appearance.Mode = "system"
+					s.Update(snapshot)
+				}
+				ch := contracts.Change{ID: "file", Path: "large.txt", Status: "modified"}
+				update(ch)
+				s.OpenSurface("changes")
+				tt := ui.NewTester(func() {
+					theme := ui.LightTheme()
+					if dark {
+						theme = ui.DarkTheme()
+					}
+					ui.Current().SetTheme(theme)
+					s.Body()
+				}, float32(width), 300)
+				defer tt.Close()
+				tt.SetLocale("zh-CN")
+				tt.SetZoom(1.25)
+				if !tt.HasText("没有更改") || s.paletteDark != dark {
+					t.Fatalf("restored file was not hidden: %v", tt.Texts())
+				}
+				ch.ContentUnavailable = true
+				update(ch)
+				tt.Frame()
+				if !tt.HasText(ch.Path) || !tt.HasText("差异不可用") || tt.HasText("没有更改") || s.fileChange(ch.ID).counted {
+					t.Fatalf("unknown change lost on metadata-only update: %v", tt.Texts())
+				}
+				if err := tt.Click(ch.Path); err != nil {
+					t.Fatal(err)
+				}
+				if s.TabCount() != 1 {
+					t.Fatal("unknown change opened a fabricated diff")
+				}
+				ch.ContentUnavailable, ch.Status = false, "added"
+				update(ch)
+				tt.Frame()
+				if !tt.HasText(ch.Path) || !tt.HasText("已新增") || tt.HasText("差异不可用") {
+					t.Fatalf("zero-byte addition lost: %v", tt.Texts())
+				}
+				ch.Status = "deleted"
+				update(ch)
+				tt.Frame()
+				if !tt.HasText("已删除") || tt.HasText("已新增") {
+					t.Fatalf("stale status after deletion: %v", tt.Texts())
+				}
+				const longPath = "nested/very-long-directory/uncaptured-file.txt"
+				update(ch,
+					contracts.Change{ID: "unknown", Path: longPath, Status: "modified", ContentUnavailable: true},
+					contracts.Change{ID: "empty", Path: "empty.txt", Status: "added"},
+					contracts.Change{ID: "known", Path: "known.txt", Status: "modified", OldContent: "a", NewContent: "b"},
+					contracts.Change{ID: "temp", Path: "temp.txt", Status: "added", ContentUnavailable: true},
+					contracts.Change{ID: "gone", Path: "temp.txt", Status: "deleted", ContentUnavailable: true},
+				)
+				tt.Frame()
+				if !tt.HasText("已删除") || !tt.HasText("已新增") || !tt.HasText("差异不可用") || !tt.HasText("+1") || tt.HasText("temp.txt") || tt.HasText("+0") {
+					t.Fatalf("wrong change summary: %v", tt.Texts())
+				}
+				if _, ok := tt.AccessByRole(ui.RoleButton, longPath); ok {
+					t.Fatal("unavailable changes should not expose an action")
+				}
+				if dir := os.Getenv("GCODE_CHANGE_EVIDENCE"); dir != "" {
+					if err := os.MkdirAll(dir, 0755); err != nil {
+						t.Fatal(err)
+					}
+					f, err := os.Create(filepath.Join(dir, fmt.Sprintf("changes-%t-%d.png", dark, width)))
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer f.Close()
+					if err := png.Encode(f, tt.Image()); err != nil {
+						t.Fatal(err)
+					}
+				}
+			})
+		}
+	}
+}
 
 func TestGroupedChanges(t *testing.T) {
 	s := New(nil, nil)

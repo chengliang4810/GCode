@@ -61,7 +61,7 @@ func TestFileSaveCommandPreservesEditorSemantics(t *testing.T) {
 	command := contracts.ChangeFile{Action: contracts.FileSave, Text: "保存完成\n", Version: opened.File.Version}
 	saved, err := core.Change(command, project, opened.File, true)
 	if err != nil || !saved.Updated || saved.Refresh || !saved.File.Loaded ||
-		saved.File.Content != command.Text || saved.File.Version != Version([]byte(command.Text)) {
+		saved.File.Content != command.Text || saved.File.Version != contracts.FileVersion([]byte(command.Text)) {
 		t.Fatalf("save = %+v, %v", saved, err)
 	}
 	assertFileSaveContent(t, root, file.Path, command.Text)
@@ -87,7 +87,7 @@ func TestFileSavePreservesPermissions(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := (&Files{}).saveEditorFile(root, "document.txt", []byte("new data"), Version([]byte("original"))); err != nil {
+			if err := (&Files{}).saveEditorFile(root, "document.txt", []byte("new data"), contracts.FileVersion([]byte("original"))); err != nil {
 				t.Fatal(err)
 			}
 			after, err := root.Stat("document.txt")
@@ -222,7 +222,7 @@ func TestFileSaveRejectsCommitChanges(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			root, dir := openSaveDirectory(t)
-			err := saveWhileChanging(root, "document.txt", []byte("must not win"), Version([]byte("original")), func() error { return test.change(t, root, dir) })
+			err := saveWhileChanging(root, "document.txt", []byte("must not win"), contracts.FileVersion([]byte("original")), func() error { return test.change(t, root, dir) })
 			if err == nil {
 				t.Fatal("overwrote externally changed target")
 			}
@@ -246,7 +246,7 @@ func saveWhileChanging(root *os.Root, path string, data []byte, version uint64, 
 
 func TestFileSaveAbandonedStagePreservesOriginal(t *testing.T) {
 	root, dir := openSaveDirectory(t)
-	save, err := (&Files{}).stageSave(root, "document.txt", []byte("replacement"), Version([]byte("original")))
+	save, err := (&Files{}).stageSave(root, "document.txt", []byte("replacement"), contracts.FileVersion([]byte("original")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,7 +342,7 @@ func TestFileSaveLinksAndPaths(t *testing.T) {
 				}
 				path, wantSuccess = filepath.Join("alias", "document.txt"), true
 			}
-			err := (&Files{}).saveEditorFile(root, path, []byte("saved"), Version([]byte("original")))
+			err := (&Files{}).saveEditorFile(root, path, []byte("saved"), contracts.FileVersion([]byte("original")))
 			if (err == nil) != wantSuccess {
 				t.Fatalf("save = %v; success wanted: %v", err, wantSuccess)
 			}
@@ -382,7 +382,7 @@ func TestFileSaveParentReplacement(t *testing.T) {
 	if err := root.Rename("document.txt", filepath.Join("sub", "document.txt")); err != nil {
 		t.Fatal(err)
 	}
-	err := saveWhileChanging(root, filepath.Join("sub", "document.txt"), []byte("must not win"), Version([]byte("original")), func() error {
+	err := saveWhileChanging(root, filepath.Join("sub", "document.txt"), []byte("must not win"), contracts.FileVersion([]byte("original")), func() error {
 		if err := root.Rename("sub", "moved"); err != nil {
 			return err
 		}
@@ -430,7 +430,7 @@ func TestFileSaveParentSymlinkRetarget(t *testing.T) {
 			if err := os.WriteFile(externalPath, []byte("external"), 0600); err != nil {
 				t.Fatal(err)
 			}
-			err := saveWhileChanging(root, filepath.Join("alias", "document.txt"), []byte("must not win"), Version([]byte("original")), func() error {
+			err := saveWhileChanging(root, filepath.Join("alias", "document.txt"), []byte("must not win"), contracts.FileVersion([]byte("original")), func() error {
 				if err := root.Remove("alias"); err != nil {
 					return err
 				}
@@ -469,7 +469,7 @@ func TestFileSaveLimits(t *testing.T) {
 			if err := root.WriteFile("document.txt", original, 0600); err != nil {
 				t.Fatal(err)
 			}
-			err := (&Files{}).saveEditorFile(root, "document.txt", data, Version(original))
+			err := (&Files{}).saveEditorFile(root, "document.txt", data, contracts.FileVersion(original))
 			if (err == nil) != test.wantSuccess {
 				t.Fatalf("save = %v; success wanted: %v", err, test.wantSuccess)
 			}
@@ -549,7 +549,7 @@ func TestFileSaveConcurrentReadersSeeWholeFiles(t *testing.T) {
 		if i%2 == 1 {
 			next = oldData
 		}
-		if err := (&Files{}).saveEditorFile(root, "document.txt", next, Version(current)); err != nil {
+		if err := (&Files{}).saveEditorFile(root, "document.txt", next, contracts.FileVersion(current)); err != nil {
 			t.Fatal(err)
 		}
 		waitObserved(next[0])

@@ -73,7 +73,7 @@ func (e *Files) ReadLink(ctx context.Context, request contracts.LinkedFileReques
 	}
 	file := contracts.File{
 		ID: linkedFileID(dataRoot, request.SessionID, absolute), Path: filepath.ToSlash(absolute),
-		Name: filepath.Base(absolute), Kind: "file", Loaded: true, ReadOnly: true, Version: Version(data),
+		Name: filepath.Base(absolute), Kind: "file", Loaded: true, ReadOnly: true, Version: contracts.FileVersion(data),
 	}
 	// Ownership comes from the registered project and source session, not the
 	// asynchronously populated file index. Other checkouts/CWDs remain read-only.

@@ -3,8 +3,6 @@ package workspace
 import (
 	"errors"
 	"fmt"
-	"gcode/internal/contracts"
-	"gcode/internal/model"
 	"io"
 	"io/fs"
 	"log"
@@ -14,6 +12,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"gcode/internal/contracts"
+	"gcode/internal/model"
 )
 
 type Before struct {
@@ -47,7 +48,7 @@ type treeSnapshot struct {
 	start  time.Time
 	files  map[string]treeFile
 	bytes  int
-	cutOff bool
+	cutOff bool // Path enumeration only. Each file tracks its own content availability.
 	notes  []string
 }
 
@@ -72,9 +73,7 @@ func captureTree(root string) treeSnapshot {
 	directories := 0
 	walkErr := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
-			if path == root {
-				tree.cut("%q cannot be read: %v", root, err)
-			}
+			tree.cut("%q cannot be enumerated: %v", path, err)
 			return nil
 		}
 		if path == root {
@@ -82,6 +81,7 @@ func captureTree(root string) treeSnapshot {
 		}
 		relative, err := filepath.Rel(root, path)
 		if err != nil {
+			tree.cut("%q cannot be located: %v", path, err)
 			return nil
 		}
 		key := filepath.ToSlash(relative)
@@ -118,10 +118,7 @@ func captureTree(root string) treeSnapshot {
 		}
 		file := treeFile{size: info.Size(), modTime: info.ModTime()}
 		if file.size <= changeScanFile && tree.bytes+int(file.size) <= changeScanBytes {
-			content, err := readDiffText(path)
-			if err != nil {
-				tree.cut("%q cannot be read: %v", key, err)
-			} else {
+			if content, err := readDiffText(path); err == nil {
 				file.content, file.known = content, true
 				tree.bytes += len(content)
 			}
@@ -209,21 +206,13 @@ func treeChanges(session contracts.Session, call model.Call, before treeSnapshot
 		default:
 			status = "deleted"
 		}
-		tracked := (!existedBefore || previous.known) && (!existsAfter || next.known)
-		oldContent, newContent := "", ""
-		if tracked {
-			if existedBefore {
-				oldContent = previous.content
-			}
-			if existsAfter {
-				newContent = next.content
-			}
+		change := contracts.Change{ID: call.ID + ":" + path, SessionID: session.ID, ProjectID: session.ProjectID, Path: path, Status: status}
+		change.ContentUnavailable = status != "added" && !previous.known || status != "deleted" && !next.known
+		if change.ContentUnavailable {
+			untracked = append(untracked, fmt.Sprintf("%q (%s)", path, status))
 		} else {
-			untracked = append(untracked, fmt.Sprintf("%q (%s, content over the tracking limits)", path, status))
-		}
-		change := contracts.Change{ID: call.ID + ":" + path, SessionID: session.ID, ProjectID: session.ProjectID, Path: path, Status: status, OldContent: oldContent, NewContent: newContent}
-		if tracked {
-			change.Additions, change.Deletions, change.Hunks = lineDiff(oldContent, newContent)
+			change.OldContent, change.NewContent = previous.content, next.content
+			change.Additions, change.Deletions, change.Hunks = lineDiff(change.OldContent, change.NewContent)
 			if change.Additions == 0 && change.Deletions == 0 && status == "modified" {
 				continue
 			}

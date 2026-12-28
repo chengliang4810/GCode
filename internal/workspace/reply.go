@@ -7,13 +7,7 @@ import (
 	"gcode/internal/contracts"
 )
 
-type replyFileChange struct {
-	before, after   string
-	existed, exists bool
-	hasDiff         bool
-}
-
-type ReplyChanges map[string]replyFileChange
+type ReplyChanges map[string]contracts.FileDelta
 
 func (r *ReplyChanges) Record(changes []contracts.Change) {
 	files := *r
@@ -22,17 +16,8 @@ func (r *ReplyChanges) Record(changes []contracts.Change) {
 		*r = files
 	}
 	for _, change := range changes {
-		known := len(change.Hunks) > 0
-		file, recorded := files[change.Path]
-		if !recorded {
-			file.before = change.OldContent
-			file.existed = change.Status != "added"
-			file.hasDiff = known
-		} else {
-			file.hasDiff = file.hasDiff && known
-		}
-		file.after = change.NewContent
-		file.exists = change.Status != "deleted"
+		file := files[change.Path]
+		file.Record(change)
 		files[change.Path] = file
 	}
 }
@@ -43,21 +28,12 @@ func (files ReplyChanges) Summary() []contracts.ReplyFileChange {
 	}
 	summary := make([]contracts.ReplyFileChange, 0, len(files))
 	for path, file := range files {
-		if (!file.existed && !file.exists) ||
-			(file.existed && file.exists && file.hasDiff && file.before == file.after) {
+		status := file.Status()
+		if status == "" {
 			continue
 		}
-		change := contracts.ReplyFileChange{Path: path, Status: "modified", HasDiff: file.hasDiff}
-		switch {
-		case !file.existed:
-			change.Status = "added"
-		case !file.exists:
-			change.Status = "deleted"
-		}
-		if change.HasDiff {
-			change.Before, change.After = file.before, file.after
-			change.Additions, change.Deletions, _ = lineDiff(file.before, file.after)
-		}
+		change := contracts.ReplyFileChange{Path: path, Status: status, HasDiff: !file.ContentUnavailable, Before: file.OldContent, After: file.NewContent}
+		change.Additions, change.Deletions, _ = fileDiff(file)
 		summary = append(summary, change)
 	}
 	slices.SortFunc(summary, func(a, b contracts.ReplyFileChange) int {

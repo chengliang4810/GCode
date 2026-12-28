@@ -13,6 +13,7 @@ import (
 )
 
 func (s *State) fileContext(f contracts.File, m *ui.Menu, host string) {
+	designsystem.Menu(m)
 	c := ui.Current()
 	if f.Kind != "directory" {
 		m.Item(tr("Open")).OnClick(func() { s.openExplorerFile(f) })
@@ -82,11 +83,15 @@ func (s *State) performFileAction() {
 	case "create", "mkdir":
 		base := ""
 		for _, f := range s.snapshot.Files {
-			if f.ID == s.fileActionID {
+			if f.ID == s.fileActionID && f.Kind == "directory" {
 				base = f.Path
 				command.ProjectID = f.ProjectID
 				break
 			}
+		}
+		if s.fileActionID != "" && base == "" {
+			s.fileActionError.Set(s.t("This file no longer exists."))
+			return
 		}
 		command.Action = contracts.FileCreate
 		command.Path = path.Join(base, strings.TrimSpace(s.fileActionName.Peek()))
@@ -120,10 +125,8 @@ func (s *State) finishFileAction(command *contracts.ChangeFile, err error) bool 
 
 func (s *State) fileActionDialog() {
 	p := s.palette()
-	ui.DialogBase(s.fileActionOpen, func(backdrop, panel ui.Element) {
-		backdrop.Style(style.Background(style.RGBA(0, 0, 0, .4)))
-		panel.Style(style.Width(400), style.Padding(24), style.Radius(12), style.Background(p.Dialog),
-			style.BorderWidth(1), style.BorderColor(p.Border))
+	designsystem.Dialog(s.fileActionOpen, p, func(panel ui.Element) {
+		panel.Style(style.Width(400), style.Padding(24))
 		title, button := "New file", "Create"
 		switch s.fileAction {
 		case "rename":
@@ -131,7 +134,6 @@ func (s *State) fileActionDialog() {
 			button = "Rename"
 		case "delete":
 			title = "Delete"
-			button = "Delete"
 		case "mkdir":
 			title = "New folder"
 		}
@@ -139,7 +141,7 @@ func (s *State) fileActionDialog() {
 		if s.fileAction == "delete" {
 			name := s.fileActionID
 			for _, f := range s.snapshot.Files {
-				if f.ID == s.fileActionID {
+				if f.ID == s.fileActionID && f.Kind == "directory" {
 					name = f.Name
 					break
 				}
@@ -161,8 +163,12 @@ func (s *State) fileActionDialog() {
 				}
 				designsystem.TextButton(tr(dismiss), designsystem.ButtonPlain).OnClick(func() { s.fileActionOpen.Set(false) })
 			})
+			if s.fileAction == "delete" {
+				designsystem.HoldDelete(tr("Delete"), pending, s.performFileAction).Key("file-delete-confirm")
+				return
+			}
 			designsystem.TextButton(tr(button), designsystem.ButtonPrimary).Disabled(func() bool {
-				return pending() || s.fileAction != "delete" && strings.TrimSpace(s.fileActionName.Get()) == ""
+				return pending() || strings.TrimSpace(s.fileActionName.Get()) == ""
 			}).OnClick(s.performFileAction)
 		})
 	})
