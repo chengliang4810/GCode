@@ -18,6 +18,7 @@ permissions:
 env:
   # Skip the detector's one-second exit delay on each race-instrumented test binary.
   GORACE: atexit_sleep_ms=0
+  REMOTE_BULK: ^TestWorkspaceSnapshot(LargeShellChanges|LongTranscript)$
 
 concurrency:
   group: ${{ inputs.verify_android && 'android-verification' || 'desktop-release' }}-${{ github.ref }}
@@ -99,6 +100,13 @@ jobs:
           -count=1 -timeout 2m
       - name: Native mobile host session
         run: go test ./hostkit -count=1
+      - name: Full remote snapshots and multi-page race coverage
+        shell: bash
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          go test ./internal/remote -run "$REMOTE_BULK" -count=1
+          go test -race -short ./internal/remote -run "$REMOTE_BULK" -count=1
       - name: Race checks
         env:
           CGO_ENABLED: "1"
@@ -112,7 +120,7 @@ jobs:
             go test -race ./internal/remote -run "$timing" -count=1
             packages=$(go list ./... | grep -Ev '^gcode/internal/(host|desktop)$')
           fi
-          go test -race $packages -skip "$timing" -count=1 -timeout 25m
+          go test -race $packages -skip "$timing|$REMOTE_BULK" -count=1 -timeout 25m
       - name: Static checks
         shell: bash
         run: |
@@ -204,7 +212,7 @@ jobs:
           if [[ "$SUITE" == integration ]]; then
             timing='^TestEventGzipFlushesEveryFrame$'
             go test -race ./internal/remote -run "$timing" -count=1
-            set -- -skip "$timing"
+            set -- -skip "$timing|$REMOTE_BULK"
           else
             set --
           fi

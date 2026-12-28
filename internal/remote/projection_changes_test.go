@@ -24,13 +24,15 @@ import (
 )
 
 func TestWorkspaceSnapshotLargeShellChanges(t *testing.T) {
-	// The race build serializes the full 90 MB diff several times, including reconnect.
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 	state := protocolData(2, 1, 1)
 	session := &state.Sessions[0]
 	session.CWD = t.TempDir()
-	const rows = 360000
+	rows, minimumBytes := 360000, projectionLimit
+	if testing.Short() {
+		rows, minimumBytes = 2*changePageLines, partBytes
+	}
 	write := func(line string) {
 		t.Helper()
 		for _, name := range []string{"a.txt", "b.txt"} {
@@ -56,7 +58,7 @@ func TestWorkspaceSnapshotLargeShellChanges(t *testing.T) {
 		}
 	}
 	raw, err := json.Marshal(state.Changes)
-	if err != nil || len(raw) <= projectionLimit {
+	if err != nil || len(raw) <= minimumBytes {
 		t.Fatalf("changes encoded to %d bytes: %v", len(raw), err)
 	}
 	t.Logf("%d bytes per file, %d diff lines, %d bytes in the changes domain", 2*rows, 4*rows, len(raw))

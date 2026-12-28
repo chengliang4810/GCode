@@ -258,7 +258,11 @@ func TestWorkspaceProjectionLongMessagePatch(t *testing.T) {
 }
 
 func TestWorkspaceSnapshotLongTranscript(t *testing.T) {
-	data := protocolData(1, 65, 1)
+	count := 65
+	if testing.Short() {
+		count = 3
+	}
+	data := protocolData(1, count, 1)
 	id := data.Sessions[0].ID
 	for i := range data.Messages[id] {
 		data.Messages[id][i].Blocks[0].Text = strings.Repeat("a", 1<<20) + fmt.Sprint(i)
