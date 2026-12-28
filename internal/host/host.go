@@ -367,6 +367,7 @@ func (e *Host) refreshProvidersLocked() {
 }
 
 func (e *Host) publishLocked(event contracts.Event) {
+	e.projectActivityLocked(&event)
 	switch event.Kind {
 	case contracts.EventInputRequested, contracts.EventInputAnswered, contracts.EventSessionDeleted:
 		e.noteProjectWorkLocked(event.SessionID, "", nil)

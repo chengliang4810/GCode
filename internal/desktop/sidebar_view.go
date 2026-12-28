@@ -474,6 +474,6 @@ func (a *App) sidebarConversationContent(row sidebarRow) {
 			a.refreshSidebarRows()
 		}).Children(func() { ui.Text(tr("Show more")) })
 	default:
-		a.sessionRow(row.Session)
+		a.sessionRow(row.Session, row.Group == "project:"+row.Session.ProjectID)
 	}
 }

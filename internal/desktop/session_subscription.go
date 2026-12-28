@@ -316,7 +316,7 @@ func (a *App) refreshSessionSubscription() {
 			}
 			a.applyEvent(event)
 		}, func(event contracts.Event) bool {
-			return event.Kind != contracts.EventMessageDelta || slices.Contains(captured, event.SessionID)
+			return event.Kind != contracts.EventMessageDelta || event.ActivityGlyph != "" || slices.Contains(captured, event.SessionID)
 		})
 	}()
 }

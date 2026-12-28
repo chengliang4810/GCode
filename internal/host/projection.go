@@ -2,10 +2,12 @@ package host
 
 import (
 	"gcode/internal/contracts"
+	"gcode/internal/transcript"
 )
 
 func (e *Host) projectSectionsLocked(domains []contracts.Domain, sessionIDs []string) *contracts.Sections {
 	update := contracts.SelectSections(e.state, domains, sessionIDs)
+	e.projectSessionActivityLocked(update.State.Sessions)
 	if update.Replaces(contracts.DomainSettings) {
 		update.State.Settings = update.State.Settings.ClientView()
 	}
@@ -24,6 +26,7 @@ func (e *Host) snapshotLocked(sessionIDs ...string) contracts.Snapshot {
 
 func (e *Host) snapshotProjectionLocked(sessionIDs ...string) contracts.Snapshot {
 	snapshot := contracts.SessionProjection(e.state, sessionIDs)
+	e.projectSessionActivityLocked(snapshot.Sessions)
 	snapshot.Settings = snapshot.Settings.ClientView()
 	snapshot.UserResources.FileAgents = e.fileSubagentProjectionLocked()
 	e.projectTasksLocked(&snapshot, sessionIDs)
@@ -37,6 +40,36 @@ func (e *Host) projectTasksLocked(snapshot *contracts.Snapshot, sessionIDs []str
 				task.SessionID = sessionID
 				snapshot.BackgroundTasks = append(snapshot.BackgroundTasks, task)
 			}
+		}
+	}
+}
+
+// Only the glyph crosses the subscription boundary for unopened conversations.
+func (e *Host) projectActivityLocked(event *contracts.Event) {
+	if event.Kind != contracts.EventMessageChanged && event.Kind != contracts.EventMessageDelta {
+		return
+	}
+	run := e.runs[event.SessionID]
+	if run == nil || run.ID != event.RunID {
+		return
+	}
+	var block contracts.Block
+	if event.Kind == contracts.EventMessageDelta {
+		block.Kind = event.BlockKind
+	} else {
+		block = transcript.CurrentAction(e.state.Messages[event.SessionID], run.ID)
+	}
+	glyph := transcript.ActionGlyph(block)
+	if glyph != run.ActivityGlyph {
+		run.ActivityGlyph = glyph
+		event.ActivityGlyph = glyph
+	}
+}
+
+func (e *Host) projectSessionActivityLocked(sessions []contracts.Session) {
+	for i := range sessions {
+		if run := e.runs[sessions[i].ID]; run != nil && sessions[i].Status == contracts.Working {
+			sessions[i].ActivityGlyph = run.ActivityGlyph
 		}
 	}
 }

@@ -905,6 +905,15 @@ func (a *App) applyEvent(event contracts.Event) {
 	if restored {
 		a.notification(toastSuccess, "Remote connection restored")
 	}
+	if event.ActivityGlyph != "" && event.Revision > a.state.Revision && !a.sessionScopeContains(event.SessionID) {
+		if run, ok := a.latestRun(event.SessionID); ok && run.ID == event.RunID && run.Status == contracts.RunStatusRunning {
+			if i := a.state.SessionIndex(event.SessionID); i >= 0 {
+				a.state.Sessions = slices.Clone(a.state.Sessions)
+				a.state.Sessions[i].ActivityGlyph = event.ActivityGlyph
+				a.publishTranscriptUpdates()
+			}
+		}
+	}
 	if event.Kind == contracts.EventMessageDelta && !a.sessionScopeContains(event.SessionID) {
 		return
 	}

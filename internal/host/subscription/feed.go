@@ -19,7 +19,7 @@ type journal struct {
 
 func (j *journal) add(event contracts.Event) {
 	event.Message, event.Snapshot, event.Update = nil, nil, nil
-	n := len(event.ResourceID) + len(event.Error) + len(event.MessageID) + len(event.BlockKind) + len(event.EventID) +
+	n := len(event.ActivityGlyph) + len(event.ResourceID) + len(event.Error) + len(event.MessageID) + len(event.BlockKind) + len(event.EventID) +
 		len(event.Kind) + len(event.SessionID) + len(event.RunID) + len(event.RequestID) + len(event.Text)
 	if n > eventLimit {
 		j.records = nil

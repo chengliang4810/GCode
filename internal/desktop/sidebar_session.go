@@ -27,7 +27,7 @@ var sidebarSessionMenuIcons = func() map[string]*mygo.MenuIcon {
 	return icons
 }()
 
-func (a *App) sessionRow(session contracts.Session) {
+func (a *App) sessionRow(session contracts.Session, projectRow bool) {
 	type rowState struct {
 		editing, selected, inPane bool
 		failure                   string
@@ -45,11 +45,11 @@ func (a *App) sessionRow(session contracts.Session) {
 		}
 		return state
 	}, func(state rowState) {
-		a.renderSessionRow(session, state.editing, state.selected, state.inPane, state.failure)
+		a.renderSessionRow(session, projectRow, state.editing, state.selected, state.inPane, state.failure)
 	})
 }
 
-func (a *App) renderSessionRow(session contracts.Session, renameActive, selected, inPane bool, failure string) {
+func (a *App) renderSessionRow(session contracts.Session, projectRow, renameActive, selected, inPane bool, failure string) {
 	c := ui.Current()
 	settings := a.state.Settings
 	renameError := renameActive && failure != ""
@@ -164,7 +164,9 @@ func (a *App) renderSessionRow(session contracts.Session, renameActive, selected
 	row.Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(rowHeight), s.Gap(8), s.MinWidth(0), s.Align(s.Center)).Children(func() {
 			ui.Box().Style(s.Width(design.Sidebar().ConversationLeadingWidth), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				if foldedActivity(session) != sidebarActivityNone || session.Unread {
+				if projectRow && session.Status == contracts.Working {
+					a.controlProjectActionRing(session.ID)
+				} else if foldedActivity(session) != sidebarActivityNone || session.Unread {
 					a.sidebarStatusGlyph(session)
 				}
 			})

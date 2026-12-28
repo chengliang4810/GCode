@@ -102,3 +102,28 @@ func TestSubscriptionOpeningFrameDeclaresItsScope(t *testing.T) {
 		t.Fatal("scoped opening frame declared its bodies missing")
 	}
 }
+
+func TestActionRingUnscopedProjection(t *testing.T) {
+	core := &Host{background: t.Context(), state: bodyState(), runs: map[string]*sessions.Execution{"s_1": {ID: "turn"}}}
+	core.state.Sessions[0].Status = contracts.Working
+	ch := observeState(t, core)
+	<-ch
+	msg := contracts.Message{ID: "m", SessionID: "s_1", TurnID: "turn", Role: "assistant", Blocks: []contracts.Block{{Kind: "tool", Tool: &contracts.ToolCall{Name: "read", Path: "private.txt", Status: "running"}}}}
+	core.state.Messages["s_1"] = append(core.state.Messages["s_1"], msg)
+	core.publishLocked(contracts.Event{Kind: contracts.EventMessageChanged, SessionID: "s_1", RunID: "turn", Message: &msg})
+	event := <-ch
+	if event.ActivityGlyph != "document" || event.Message != nil || event.Text != "" {
+		t.Fatal("unscoped event must carry the document glyph without the payload")
+	}
+	snapshot := core.snapshotLocked()
+	if snapshot.Sessions[0].ActivityGlyph != "document" || len(snapshot.Messages) != 0 || core.state.Sessions[0].ActivityGlyph != "" {
+		t.Fatal("activity projection leaked into persisted session or exposed messages")
+	}
+	for i := range 2 {
+		core.publishLocked(contracts.Event{Kind: contracts.EventMessageDelta, SessionID: "s_1", RunID: "turn", BlockKind: "reasoning", Text: "private"})
+		event = <-ch
+		if event.Text != "" || (i == 0) != (event.ActivityGlyph == "chat-round-line") {
+			t.Fatal("stream must only signal a glyph change once")
+		}
+	}
+}

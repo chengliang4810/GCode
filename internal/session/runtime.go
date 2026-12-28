@@ -32,9 +32,10 @@ type Wake struct {
 }
 
 type Execution struct {
-	PendingWake  *Wake
-	AutomationID string
-	General      contracts.GeneralSettings
+	ActivityGlyph string
+	PendingWake   *Wake
+	AutomationID  string
+	General       contracts.GeneralSettings
 
 	Reply        Reply
 	RetryBudget  model.RetryBudget

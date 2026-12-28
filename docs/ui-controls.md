@@ -60,6 +60,8 @@ a.controlSwitch(c.Key("enabled"), &enabled, label, saving, func(value bool) {
 原生菜单型选择器使用 `controlMenuButton`。三色预设预览使用
 `controlEffortSwatch`，宽高由 `Controls().GradientSwatchWidth` /
 `GradientSwatchHeight` 统一维护，下拉触发器和每一行共用同一实现。
+仅侧栏项目分组下正在运行的对话，在标题前的原状态位显示动作圆环。中心图标复用对话条目的 `transcript.Title`，外圈独立旋转。置顶、时间线、未归属项目的对话和项目标题保持原样。
+
 运行状态指示器（工具组标题前的加载动画）使用 `controlIndicatorPreview`，
 桌面槽位边长由 `Controls().IndicatorSize` 统一维护。桌面默认使用 MyGo loading 的
 「滑动」动画。外观页的选择器与桌面对话工作行共用 `activityIndicator`，

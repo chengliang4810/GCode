@@ -95,6 +95,7 @@ type Device struct {
 	Current  bool   `json:"current"`
 }
 type Session struct {
+	ActivityGlyph     string                     `json:"activityGlyph,omitempty"`
 	ArchivedAt        time.Time                  `json:"archivedAt,omitzero"`
 	ModelRetry        *model.RetryStatus         `json:"modelRetry,omitempty"`
 	WaitingForStorage bool                       `json:"waitingForStorage,omitempty"`
@@ -473,23 +474,24 @@ type Shortcut struct {
 }
 
 type Event struct {
-	DeltaAt    time.Time   `json:"deltaAt,omitzero"`
-	ResourceID string      `json:"resourceId,omitempty"`
-	ExitCode   *int        `json:"exitCode,omitempty"`
-	Error      string      `json:"error,omitempty"`
-	Message    *Message    `json:"message,omitempty"`
-	MessageID  string      `json:"messageId,omitempty"`
-	BlockKind  string      `json:"blockKind,omitempty"`
-	Update     StateUpdate `json:"-"`
-	EventID    string      `json:"eventId"`
-	Sequence   uint64      `json:"sequence"`
-	Revision   uint64      `json:"revision"`
-	Kind       EventKind   `json:"kind"`
-	SessionID  string      `json:"sessionId,omitempty"`
-	RunID      string      `json:"runId,omitempty"`
-	RequestID  string      `json:"requestId,omitempty"`
-	Text       string      `json:"text,omitempty"`
-	Snapshot   *Snapshot   `json:"snapshot,omitempty"`
+	ActivityGlyph string      `json:"activityGlyph,omitempty"`
+	DeltaAt       time.Time   `json:"deltaAt,omitzero"`
+	ResourceID    string      `json:"resourceId,omitempty"`
+	ExitCode      *int        `json:"exitCode,omitempty"`
+	Error         string      `json:"error,omitempty"`
+	Message       *Message    `json:"message,omitempty"`
+	MessageID     string      `json:"messageId,omitempty"`
+	BlockKind     string      `json:"blockKind,omitempty"`
+	Update        StateUpdate `json:"-"`
+	EventID       string      `json:"eventId"`
+	Sequence      uint64      `json:"sequence"`
+	Revision      uint64      `json:"revision"`
+	Kind          EventKind   `json:"kind"`
+	SessionID     string      `json:"sessionId,omitempty"`
+	RunID         string      `json:"runId,omitempty"`
+	RequestID     string      `json:"requestId,omitempty"`
+	Text          string      `json:"text,omitempty"`
+	Snapshot      *Snapshot   `json:"snapshot,omitempty"`
 	// 未订阅会话正文时，客户端按保留的会话清理正文缓存。
 	MessagesUnchanged bool `json:"messagesUnchanged,omitempty"`
 	// CommandID 与 OK 只服务于 command.applied 送达回执帧（协议 §4.3）：回执回答
