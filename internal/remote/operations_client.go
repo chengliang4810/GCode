@@ -182,6 +182,18 @@ func (c *Client) EditAutomation(ctx context.Context, input contracts.EditAutomat
 	return c.submit(ctx, input)
 }
 
+func (c *Client) EditBoard(ctx context.Context, input contracts.EditBoard) error {
+	return c.submit(ctx, input)
+}
+
+func (c *Client) EditLegion(ctx context.Context, input contracts.EditLegion) error {
+	return c.submit(ctx, input)
+}
+
+func (c *Client) EditMemory(ctx context.Context, input contracts.EditMemory) error {
+	return c.submit(ctx, input)
+}
+
 func (c *Client) RefreshResources(ctx context.Context, input contracts.RefreshResources) error {
 	return c.submit(ctx, input)
 }

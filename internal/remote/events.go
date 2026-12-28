@@ -1,6 +1,8 @@
 package remote
 
 import (
+	"bufio"
+	"bytes"
 	"compress/gzip"
 	"encoding/json"
 	"fmt"
@@ -66,7 +68,7 @@ func (s Server) writeEvents(w http.ResponseWriter, r *http.Request, streamID str
 		defer compressed.Close()
 		frames = compressed
 	}
-	writeFrame := func(write func() error) bool {
+	writeFrame := func(write func() error) error {
 		return writeAndFlushStream(controller, 15*time.Second, func() error {
 			if err := write(); err != nil {
 				return err
@@ -75,9 +77,11 @@ func (s Server) writeEvents(w http.ResponseWriter, r *http.Request, streamID str
 				return compressed.Flush()
 			}
 			return nil
-		}) == nil
+		})
 	}
 	var encoder wire.Encoder
+	var versions map[string]bool
+	cached := advertisedFiles(r)
 	heartbeat := time.NewTicker(15 * time.Second)
 	defer heartbeat.Stop()
 	for {
@@ -87,39 +91,73 @@ func (s Server) writeEvents(w http.ResponseWriter, r *http.Request, streamID str
 		case <-revoked:
 			return
 		case <-heartbeat.C:
-			if !writeFrame(func() error {
+			if writeFrame(func() error {
 				_, err := io.WriteString(frames, ": heartbeat\n\n")
 				return err
-			}) {
+			}) != nil {
 				return
 			}
 		case event, ok := <-stream:
 			if !ok || streamRevoked(revoked) {
 				return
 			}
+			if event.Message != nil {
+				event.Message = remoteBrowserMessage(event.Message)
+			}
+			var parts projectionWriter
+			parts.write = func(line []byte, final bool) error {
+				if r.Context().Err() != nil || streamRevoked(revoked) {
+					return io.ErrClosedPipe
+				}
+				return writeFrame(func() error {
+					if parts.number > 0 {
+						if _, err := io.WriteString(frames, "event: projection\n"); err != nil {
+							return err
+						}
+					}
+					if final {
+						if _, err := fmt.Fprintf(frames, "id: %s:%d\n", streamID, event.Sequence); err != nil {
+							return err
+						}
+					}
+					_, err := fmt.Fprintf(frames, "data: %s\n\n", line)
+					return err
+				})
+			}
 			if event.Snapshot != nil {
 				snapshot := *event.Snapshot
-				remoteSnapshot(&snapshot)
+				remoteSnapshot(r, &snapshot)
 				s.terminalProjection(r, &snapshot)
+				versions = fileVersions(snapshot.Files)
+				if parts.sections(&snapshot, event.Replaces, cached) != nil {
+					return
+				}
+				cached = nil
 				event.Snapshot = &snapshot
-			} else if update, ok := event.Update.(*contracts.Sections); ok && update.State.Runtime != nil {
+			} else if update, ok := event.Update.(*contracts.Sections); ok {
 				remote := *update
-				remoteSnapshot(&remote.State)
+				remoteSnapshot(r, &remote.State)
+				if parts.sections(&remote.State, update.Replaces, versions) != nil {
+					return
+				}
+				if update.Replaces(contracts.DomainFiles) {
+					versions = fileVersions(update.State.Files)
+				}
 				event.Update = &remote
+			} else if event.Message != nil {
+				if changes := messageChanges(event.Message); largeChanges(changes) {
+					if parts.changes(changes) != nil {
+						return
+					}
+					event.Message = withMessageChanges(event.Message, changes)
+				}
 			}
 			frame, err := encoder.Encode(event)
 			if err != nil {
 				return
 			}
 			s.terminalEvent(r, &frame)
-			data, err := json.Marshal(frame)
-			if err != nil {
-				return
-			}
-			if !writeFrame(func() error {
-				_, err := fmt.Fprintf(frames, "id: %s:%d\ndata: %s\n\n", streamID, event.Sequence, data)
-				return err
-			}) {
+			if err := parts.finish(frame); err != nil {
 				return
 			}
 			// Receipts must never advance the state cursor used for replay.
@@ -131,12 +169,59 @@ func (s Server) writeEvents(w http.ResponseWriter, r *http.Request, streamID str
 			if err != nil {
 				return
 			}
-			if !writeFrame(func() error {
+			if writeFrame(func() error {
 				_, err := fmt.Fprintf(frames, "data: %s\n\n", data)
 				return err
-			}) {
+			}) != nil {
 				return
 			}
 		}
 	}
+}
+
+func (b *clientEventStream) readEvent(scanner *bufio.Scanner) (contracts.Event, string, error) {
+	var cursor string
+	var parts projectionReader
+	var segmented bool
+	for scanner.Scan() {
+		line := scanner.Bytes()
+		if bytes.Equal(line, []byte("event: projection")) {
+			segmented = true
+			continue
+		}
+		if id, ok := bytes.CutPrefix(line, []byte("id: ")); ok {
+			cursor = string(id)
+			continue
+		}
+		data, ok := bytes.CutPrefix(line, []byte("data: "))
+		if !ok {
+			continue
+		}
+		if segmented {
+			segmented = false
+			var err error
+			data, err = parts.accept(data)
+			if err != nil || (data != nil) != (cursor != "") {
+				return contracts.Event{}, "", errInvalidProjection
+			}
+			if data == nil {
+				continue
+			}
+		} else if parts.number != 0 {
+			return contracts.Event{}, "", errInvalidProjection
+		}
+		var frame wire.Frame
+		if err := json.Unmarshal(data, &frame); err != nil {
+			return contracts.Event{}, "", err
+		}
+		event, err := parts.bodies.event(frame, b.cached)
+		if event.Snapshot != nil {
+			b.cached = nil
+		}
+		return event, cursor, err
+	}
+	if err := scanner.Err(); err != nil {
+		return contracts.Event{}, "", err
+	}
+	return contracts.Event{}, "", io.EOF
 }

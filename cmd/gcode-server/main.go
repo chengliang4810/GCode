@@ -30,6 +30,7 @@ import (
 	"gcode/internal/pairinvite"
 	"gcode/internal/relay"
 	"gcode/internal/remote"
+	"gcode/internal/rtc"
 	sessionstore "gcode/internal/session/store"
 	"gcode/internal/storage"
 )
@@ -77,6 +78,8 @@ func run() (result error) {
 			return configureSharing(os.Args[2:])
 		case "pair":
 			return requestInvitation(os.Args[2:])
+		case "install-browser":
+			return installBrowser(os.Args[2:], os.Stdout)
 		}
 	}
 	var store *storage.Store
@@ -110,7 +113,7 @@ func run() (result error) {
 	verify := flag.Bool("verify", false, "Check the configuration entry and active data root without changing anything, then exit")
 	probe := flag.Bool("probe", false, "Probe the running server's handshake endpoint and exit")
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "Usage: gcode-server [flags] | configure [--data-dir directory] | pair [--data-dir directory]")
+		fmt.Fprintln(flag.CommandLine.Output(), "Usage: gcode-server [flags] | configure [--data-dir directory] | pair [--data-dir directory] | install-browser [--data-dir directory]")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -228,6 +231,11 @@ func run() (result error) {
 			bridge.SyncDevices()
 		}
 	}
+	var peers *rtc.Listener
+	if strings.HasPrefix(*relayURL, "wss://") {
+		peers = rtc.NewListener(rtc.STUN)
+		backend.Peers = peers
+	}
 	handler, err := backend.Handler()
 	if err != nil {
 		return err
@@ -274,6 +282,9 @@ func run() (result error) {
 				return err
 			}
 		}
+		if peers != nil {
+			go peers.Serve(ctx, server, tunnelTLS)
+		}
 		bridge = hostrelay.NewBridge(server, tunnelTLS, handler, *relayURL, identity, devices, password)
 		applog.Printf(applog.Connection, "", "GCode host registers with the relay at %s as host %s; clients can reach this host through that tunnel",
 			*relayURL, identity.ID)
@@ -305,6 +316,11 @@ func run() (result error) {
 			address = strings.TrimRight(*relayURL, "/") + "#" + identity.ID
 			if selfSignedMaterial != nil {
 				address += "@sha256=" + selfSignedMaterial.Fingerprint
+				// Never open a listener from an invitation hint. Advertise only an
+				// explicitly bound private address, on the actual listening port.
+				if explicit["advertise"] && *directAddress == "https://"+listener.Addr().String() && listener.Addr().(*net.TCPAddr).IP.IsPrivate() {
+					address += "@lan=" + listener.Addr().String()
+				}
 			}
 		} else {
 			if address == "" || tunnelTLS == nil {

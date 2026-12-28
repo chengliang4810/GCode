@@ -136,6 +136,9 @@ var operationRoutes = map[string]routeBinding{
 	"background.adjust":             bind(hostauth.Admin, contracts.ChangeBackground{Action: contracts.AdjustBackground}),
 	"background.remove":             bind(hostauth.Admin, contracts.ChangeBackground{Action: contracts.RemoveBackground}),
 	"automation.save":               bind(hostauth.Admin, contracts.EditAutomation{Action: contracts.SaveAutomation}),
+	"board.edit":                    bind(hostauth.Control, contracts.EditBoard{}),
+	"legion.edit":                   bind(hostauth.Control, contracts.EditLegion{}),
+	"memory.edit":                   bind(hostauth.Admin, contracts.EditMemory{}),
 	"automation.toggle":             bind(hostauth.Admin, contracts.EditAutomation{Action: contracts.ToggleAutomation}),
 	"automation.delete":             bind(hostauth.Admin, contracts.EditAutomation{Action: contracts.DeleteAutomation}),
 	"resource.refresh":              bind(hostauth.Control, contracts.RefreshResources{Action: contracts.ListResources}),
@@ -292,6 +295,12 @@ func operationName(op contracts.Operation) string {
 		case contracts.RemoveBackground:
 			return "background.remove"
 		}
+	case contracts.EditBoard:
+		return "board.edit"
+	case contracts.EditLegion:
+		return "legion.edit"
+	case contracts.EditMemory:
+		return "memory.edit"
 	case contracts.EditAutomation:
 		switch input.Action {
 		case contracts.SaveAutomation:

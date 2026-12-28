@@ -164,6 +164,7 @@ func TestProtocolRejectsOtherVersionsBeforeDispatch(t *testing.T) {
 			{"duplicate header", []string{strconv.Itoa(ProtocolVersion), "2"}, 0},
 			{"stale version 1", []string{"1"}, 1},
 			{"stale version 2", []string{"2"}, 2},
+			{"stale version 3", []string{"3"}, 3},
 			{"unknown version", []string{strconv.Itoa(ProtocolVersion + 1)}, ProtocolVersion + 1},
 		} {
 			request := httptest.NewRequest(route.method, route.path, strings.NewReader(route.body))

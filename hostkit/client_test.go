@@ -1,0 +1,321 @@
+package hostkit
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"gcode/internal/contracts"
+	"gcode/internal/host"
+	"gcode/internal/model"
+	"gcode/internal/remote"
+	"gcode/internal/storage"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func nextView(t *testing.T, c *Client, version int64) view {
+	t.Helper()
+	result := make(chan string, 1)
+	go func() { result <- c.Next(version) }()
+	select {
+	case raw := <-result:
+		var v view
+		if json.Unmarshal([]byte(raw), &v) != nil || v.Error != "" {
+			t.Fatalf("bad view %q", raw)
+		}
+		return v
+	case <-time.After(10 * time.Second):
+		t.Fatal("no mobile frame")
+	}
+	return view{}
+}
+
+func TestNativeChat(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	engineer := regexp.MustCompile(`memberId="([^"]+)"`)
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Messages []struct {
+				Role    string
+				Content any
+			}
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Messages) == 0 {
+			t.Errorf("bad chat request: %v", err)
+			return
+		}
+		prompt := fmt.Sprint(req.Messages[len(req.Messages)-1].Content)
+		reply := "host task completed"
+		switch {
+		case strings.Contains(prompt, "Phone review card"):
+			close(started)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+		case strings.Contains(prompt, "本次负责制定计划"):
+			match := engineer.FindStringSubmatch(prompt)
+			if len(match) != 2 {
+				t.Errorf("expected one engineer: %.130s", prompt)
+				return
+			}
+			reply = fmt.Sprintf(`{"plan":"Review one file","assignments":[{"memberId":%q,"task":"Inspect README","paths":["README.md"]}]}`, match[1])
+		case strings.Contains(prompt, "本次负责审查"):
+			reply = `{"approved":true,"review":"review passed"}`
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		content, _ := json.Marshal(reply)
+		fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":%s},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", content)
+	}))
+	defer provider.Close()
+	defer unblock()
+	store, err := storage.Open(storage.Options{Home: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	core, err := host.Open(host.Options{Storage: store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Close()
+	cfg := model.Provider{ID: "test", Name: "Test", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "model"}}}
+	if err = core.SaveProvider(t.Context(), contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: cfg}}); err != nil {
+		t.Fatal(err)
+	}
+	devices, err := remote.OpenDevices(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _, err := devices.BootstrapCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler, err := (remote.Server{Core: core, Screen: testScreen{}, Devices: devices, Meta: remote.HostMeta{ID: "local", Name: "GCode", TLS: true}}).Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewTLSServer(handler)
+	defer server.Close()
+	pin := sha256.Sum256(server.Certificate().RawSubjectPublicKeyInfo)
+	address := server.URL + "#sha256=" + hex.EncodeToString(pin[:])
+	if _, err := Connect(address, "00000000", "", ""); err == nil || err.Error() != "pairing-code-invalid" {
+		t.Fatalf("mobile pairing must expose the code, got %v", err)
+	}
+	client, err := Connect("gcode://connect?host="+url.QueryEscape(address)+"&code="+url.QueryEscape(code), "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	token, err := client.OpenScreen()
+	if err != nil || token != "grant" {
+		t.Fatalf("open screen: %v", err)
+	}
+	frame, err := client.Frame(token)
+	if err != nil || string(frame) != "image" {
+		t.Fatalf("frame: %v", err)
+	}
+	if _, err = client.Frame("invalid"); err == nil {
+		t.Fatal("invalid token accepted")
+	}
+	if err = client.Input(token, "click", 0.5, 0.25, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err = client.Input(token, "close", 0, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	next := func(c *Client, version int64) view { return nextView(t, c, version) }
+	version := client.Watch("")
+	first := next(client, version)
+	if len(first.Catalog.Models) == 0 {
+		t.Fatal("missing model catalog")
+	}
+	if first.Memory != nil || first.Boards != nil || first.Legion != nil || first.Agents != nil {
+		t.Fatal("management data included in chat")
+	}
+	if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir()}}); err != nil {
+		t.Fatal(err)
+	}
+	version = client.WatchWork()
+	work := next(client, version)
+	if len(work.Projects) == 0 || work.Memory == nil || work.Memory.Restricted || work.Boards == nil || work.Legion == nil {
+		t.Fatalf("missing work data %+v", work)
+	}
+	projectID := work.Projects[0].ID
+	if !slices.ContainsFunc(work.Agents, func(a workAgent) bool { return a.ID == "Explore" && a.ReadOnly && a.Title != "" }) {
+		t.Fatalf("missing agent descriptors: %+v", work.Agents)
+	}
+	if err := client.EditBoard(fmt.Sprintf(`{"action":"saveBoard","board":{"projectId":%q,"name":"Phone board","agent":"Explore","parallel":1}}`, projectID)); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.EditLegion(fmt.Sprintf(`{"action":"create_squad","projectId":%q,"template":"light","name":"Phone squad"}`, projectID)); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.EditMemory(`{"action":"save","content":"I prefer green labels"}`); err != nil {
+		t.Fatal(err)
+	}
+	for len(*work.Boards) == 0 || len(work.Legion.Squads) == 0 || len(work.Memory.Entries) == 0 {
+		work = next(client, version)
+	}
+	if err := client.EditBoard(`{"action":"saveBoard","bad":1}`); err == nil {
+		t.Fatal("malformed action accepted")
+	}
+	version = client.Watch("")
+	if switched := next(client, version); switched.Memory != nil || switched.Legion != nil || switched.Boards != nil || switched.Agents != nil {
+		t.Fatal("work management data retained after leaving the screen")
+	}
+	submission, err := client.PrepareSend("", "", "test/model", "hello", "", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = submission.Submit(); err != nil {
+		t.Fatal(err)
+	}
+	var session string
+	for session == "" {
+		v := next(client, version)
+		if len(v.Sessions) > 0 {
+			if v.Sessions[0].UpdatedAt <= 0 {
+				t.Fatal("missing session update time")
+			}
+			session = v.Sessions[0].ID
+		}
+	}
+	saved := client.Credential()
+	client.Close()
+	restored, err := Connect("", "", "", saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restored.Close()
+	version = restored.Watch(session)
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		v := next(restored, version)
+		for _, m := range v.Messages {
+			if strings.Contains(m.Text, "host task completed") {
+				testNativeWorkAfterReconnect(t, restored, next, started, unblock)
+				return
+			}
+		}
+	}
+	t.Fatal("reply missing after reconnect")
+}
+
+func testNativeWorkAfterReconnect(t *testing.T, c *Client, next func(*Client, int64) view, started <-chan struct{}, unblock func()) {
+	t.Helper()
+	version := c.WatchWork()
+	work := next(c, version)
+	board := (*work.Boards)[0]
+	if err := c.EditBoard(fmt.Sprintf(`{"action":"saveCard","boardId":%q,"card":{"title":"Phone review card"}}`, board.ID)); err != nil {
+		t.Fatal(err)
+	}
+	for len(board.Cards) == 0 {
+		board = (*next(c, version).Boards)[0]
+	}
+	apply := func(action string) {
+		t.Helper()
+		if err := c.EditBoard(fmt.Sprintf(`{"action":%q,"boardId":%q,"cardId":%q}`, action, board.ID, board.Cards[0].ID)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply("startCard")
+	select {
+	case <-started:
+	case <-time.After(15 * time.Second):
+		t.Fatal("card did not start")
+	}
+	saved := c.Credential()
+	c.Close()
+	unblock()
+	reconnected, err := Connect("", "", "", saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reconnected.Close()
+	c = reconnected
+	version = c.WatchWork()
+	wait := func(ready func(view) bool) view {
+		t.Helper()
+		deadline := time.Now().Add(25 * time.Second)
+		for time.Now().Before(deadline) {
+			v := next(c, version)
+			if ready(v) {
+				return v
+			}
+		}
+		t.Fatal("work did not reach its expected state")
+		return view{}
+	}
+	work = wait(func(v view) bool { return (*v.Boards)[0].Cards[0].Column == contracts.BoardReview })
+	card := (*work.Boards)[0].Cards[0]
+	if card.Result != "host task completed" || card.AssignedAgent != "Explore" || card.SessionID == "" || len(work.Memory.Entries) != 1 {
+		t.Fatalf("lost task or memory on reconnect: %+v", card)
+	}
+	apply("acceptCard")
+	wait(func(v view) bool { return (*v.Boards)[0].Cards[0].Column == contracts.BoardDone })
+	if err := c.EditLegion(fmt.Sprintf(`{"action":"deploy","squadId":%q,"task":"Review the change"}`, work.Legion.Squads[0].ID)); err != nil {
+		t.Fatal(err)
+	}
+	stage := func(want contracts.LegionStage) contracts.LegionOperation {
+		t.Helper()
+		v := wait(func(v view) bool {
+			if len(v.Legion.Operations) == 0 {
+				return false
+			}
+			op := v.Legion.Operations[0]
+			if op.Stage == contracts.LegionFailed {
+				t.Fatalf("mobile deployment: %s", op.Error)
+			}
+			return op.Stage == want
+		})
+		return v.Legion.Operations[0]
+	}
+	op := stage(contracts.LegionAwaitingPlan)
+	if err := c.EditLegion(fmt.Sprintf(`{"action":"confirm","operationId":%q}`, op.ID)); err != nil {
+		t.Fatal(err)
+	}
+	op = stage(contracts.LegionAwaitingAcceptance)
+	if len(op.Jobs) != 4 || op.Review != "review passed" || op.Summary != "host task completed" {
+		t.Fatalf("incomplete mobile result: %+v", op)
+	}
+	if err := c.EditLegion(fmt.Sprintf(`{"action":"accept","operationId":%q}`, op.ID)); err != nil {
+		t.Fatal(err)
+	}
+	stage(contracts.LegionAccepted)
+}
+
+type testScreen struct{}
+
+func (testScreen) HandleScreen(_ context.Context, d remote.Device, a remote.ScreenAction) ([]byte, error) {
+	if d.ID == "" {
+		return nil, fmt.Errorf("missing device")
+	}
+	if a.Action == "open" {
+		return []byte("grant"), nil
+	}
+	if a.Session != "grant" {
+		return nil, fmt.Errorf("unexpected session")
+	}
+	switch a.Action {
+	case "frame":
+		return []byte("image"), nil
+	case "click":
+		if a.X == 0.5 && a.Y == 0.25 {
+			return nil, nil
+		}
+	case "close":
+		return nil, nil
+	}
+	return nil, fmt.Errorf("unexpected action")
+}

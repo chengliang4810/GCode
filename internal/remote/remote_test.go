@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,8 +19,10 @@ import (
 
 func TestDisconnectDoesNotCancelHostTaskAndReconnectRestoresState(t *testing.T) {
 	started, release := make(chan struct{}), make(chan struct{})
+	markStarted := sync.OnceFunc(func() { close(started) })
+	unblock := sync.OnceFunc(func() { close(release) })
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		close(started)
+		markStarted()
 		select {
 		case <-release:
 		case <-r.Context().Done():
@@ -75,7 +78,9 @@ func TestDisconnectDoesNotCancelHostTaskAndReconnectRestoresState(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	defer unblock()
 	events, err := client.Subscribe(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -95,7 +100,7 @@ func TestDisconnectDoesNotCancelHostTaskAndReconnectRestoresState(t *testing.T) 
 	}
 	cancel()
 	_ = client.Close()
-	close(release)
+	unblock()
 	deadline := time.After(5 * time.Second)
 	for {
 		state, _ := core.Snapshot(context.Background())

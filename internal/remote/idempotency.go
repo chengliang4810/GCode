@@ -264,7 +264,7 @@ func (s Server) writeCommandReply(w http.ResponseWriter, r *http.Request, id str
 		// settings baseline. The ledger must not retain settings or secrets.
 		status = http.StatusConflict
 		if snapshot, err := s.Core.Snapshot(r.Context()); err == nil {
-			remoteSnapshot(&snapshot)
+			remoteSnapshot(r, &snapshot)
 			if value, ok := wire.DomainValue(snapshot, contracts.DomainSettings); ok {
 				reply.Patch = &wire.DomainPatch{Domain: contracts.DomainSettings, Value: value}
 			}

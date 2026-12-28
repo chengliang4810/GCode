@@ -14,7 +14,7 @@ import (
 // that may omit it: a client that cannot state its version must not act.
 const ProtocolHeader = "X-GCode-Protocol"
 
-const ProtocolVersion = 3
+const ProtocolVersion = 4
 
 // maxDevices is the protocol ceiling on paired clients. The seventeenth device
 // is refused with 429 and nothing is written, so the device table cannot grow
@@ -46,7 +46,6 @@ const (
 	unsupportedCode      = "protocol-unsupported"
 	pairingInvalidCode   = "pairing-code-invalid"
 	rateLimitCode        = "too-many-requests"
-	planChangedCode      = "plan-changed"
 	shellOverBudgetCode  = "shell-over-budget"
 	directoryBusyCode    = "directory-busy"
 	directoryTimeoutCode = "directory-timeout"
@@ -96,6 +95,9 @@ func requestProtocol(r *http.Request) int {
 }
 
 var routeScopes = map[string]hostauth.Scope{
+	"POST /v1/rtc":                       hostauth.Control,
+	"POST /v1/screen":                    hostauth.Control,
+	browserRoute:                         hostauth.Control,
 	"POST /v1/worktrees/list":            hostauth.Read,
 	"POST /v1/worktrees/create":          hostauth.Control,
 	"POST /v1/worktrees/remove":          hostauth.Admin,
@@ -106,11 +108,6 @@ var routeScopes = map[string]hostauth.Scope{
 	"GET /v1/sessions/tree":              hostauth.Read,
 	"PUT /v1/sessions/tree":              hostauth.Control,
 	"POST /v1/sessions/tree/fork":        hostauth.Control,
-	"GET /v1/plan":                       hostauth.Read,
-	"PUT /v1/plan":                       hostauth.Control,
-	"POST /v1/plan/export":               hostauth.Control,
-	"PUT /v1/plan-mode":                  hostauth.Control,
-	"POST /v1/plan/confirm":              hostauth.Control,
 	"GET /v1/handshake":                  hostauth.Pair,
 	"POST /v1/pair":                      hostauth.Pair,
 	"POST /v1/pair/code":                 hostauth.Admin,

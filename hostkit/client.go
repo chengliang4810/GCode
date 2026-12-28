@@ -1,0 +1,387 @@
+// Package hostkit binds the GCode remote client to Compose and SwiftUI.
+// Only a device credential persists. Host state lives in the event mirror.
+package hostkit
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"gcode/internal/contracts"
+	"gcode/internal/i18n"
+	"gcode/internal/relaydial"
+	"gcode/internal/remote"
+	"gcode/internal/transcript"
+)
+
+type credential struct{ Address, Password, Token string }
+type Client struct {
+	client  *remote.Client
+	auth    credential
+	ctx     context.Context
+	cancel  context.CancelFunc
+	mu      sync.Mutex
+	watch   context.CancelFunc
+	version int64
+	updates chan string
+	pending map[string]*Submission
+}
+
+func IsPairingQR(raw string) bool {
+	invite, ok := contracts.ParseConnectLink(strings.TrimSpace(raw))
+	if !ok || invite.Code == "" {
+		return false
+	}
+	target, err := contracts.ParseTarget(invite.Host)
+	return err == nil && strings.HasPrefix(target.Origin, "https://") && (!target.Relay || strings.HasPrefix(target.RelayURL, "wss://"))
+}
+
+func Connect(address, code, password, saved string) (*Client, error) {
+	auth := credential{Address: strings.TrimSpace(address), Password: password}
+	if saved != "" {
+		if json.Unmarshal([]byte(saved), &auth) != nil || auth.Token == "" {
+			return nil, errors.New("设备凭据无效")
+		}
+	} else if invite, ok := contracts.ParseConnectLink(auth.Address); ok {
+		auth.Address = invite.Host
+		if invite.Code != "" {
+			code = invite.Code
+		}
+	}
+	target, err := contracts.ParseTarget(auth.Address)
+	if err != nil {
+		return nil, err
+	}
+	if !strings.HasPrefix(target.Origin, "https://") || target.Relay && !strings.HasPrefix(target.RelayURL, "wss://") {
+		return nil, errors.New("需要 HTTPS 或 WSS 地址")
+	}
+	target.RelayPassword = auth.Password
+	auth.Address = target.Raw
+	if auth.Token == "" {
+		if strings.TrimSpace(code) == "" {
+			return nil, errors.New("请输入配对码")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		defer cancel()
+		paired, err := relaydial.Pair(ctx, target, strings.TrimSpace(code), "GCode Mobile")
+		// Native bindings retain the error text, not the Go error chain.
+		if errors.Is(err, remote.ErrPairingCode) {
+			return nil, remote.ErrPairingCode
+		}
+		if err != nil {
+			return nil, err
+		}
+		auth.Token = paired.Token
+	}
+	client, err := relaydial.NewClient(target, auth.Token)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Client{client: client, auth: auth, ctx: ctx, cancel: cancel}, nil
+}
+
+// Credential must only be written to the platform's protected credential store.
+func (c *Client) Credential() string { b, _ := json.Marshal(c.auth); return string(b) }
+func (c *Client) Close()             { c.cancel(); _ = c.client.Close() }
+
+// NetworkChanged is called when the phone switches its default route.
+func (c *Client) NetworkChanged() { c.client.NetworkChanged() }
+func (c *Client) Wake()           { c.client.WakeNow() }
+
+type row struct {
+	ID, Title, Project, Status string
+	UpdatedAt                  int64 `json:",omitempty"`
+	Pinned, Archived           bool
+}
+type sessionRow struct {
+	row
+	TopLevel, CanSend bool
+}
+type projectRow struct {
+	row
+	Catalog *modelCatalog `json:",omitempty"`
+}
+type modelOption struct{ ID, Title string }
+type modelCatalog struct {
+	Models    []modelOption
+	Preferred string
+	Error     string
+}
+
+func projectCatalog(choices contracts.ModelChoices, picker contracts.ModelPickerSettings) *modelCatalog {
+	catalog := &modelCatalog{Models: []modelOption{}, Error: choices.Error}
+	if choices.Error != "" {
+		return catalog
+	}
+	catalog.Preferred = choices.Preferred(picker).ModelID
+	for _, m := range choices.Models {
+		catalog.Models = append(catalog.Models, modelOption{ID: m.ID, Title: m.Label})
+	}
+	return catalog
+}
+
+type workAgent struct {
+	ID, Title string
+	ReadOnly  bool
+}
+type item struct {
+	Browser                          bool   `json:",omitempty"`
+	Activity                         []item `json:",omitempty"`
+	Glyph, Status, Caption, Duration string `json:",omitempty"`
+	Expanded, File                   bool   `json:",omitempty"`
+
+	ID, Role, Text string
+	Detail         string `json:",omitempty"`
+}
+type view struct {
+	Question      *contracts.Question
+	AnswerTargets []row                  `json:",omitempty"`
+	Agents        []workAgent            `json:",omitempty"`
+	Boards        *[]contracts.Board     `json:",omitempty"`
+	Legion        *contracts.LegionState `json:",omitempty"`
+	Memory        *contracts.MemoryState `json:",omitempty"`
+
+	SessionID string
+	Sessions  []sessionRow
+	Projects  []projectRow
+	Catalog   *modelCatalog `json:",omitempty"`
+	Terminals []row
+	Messages  []item
+	Offline   bool
+	Peer      bool
+	Error     string
+}
+
+func project(s contracts.Snapshot, id string, offline, peer, work bool) string {
+	v := view{SessionID: id, Offline: offline, Peer: peer && !offline, Sessions: []sessionRow{}, Projects: []projectRow{}, Messages: []item{}}
+	v.Catalog = projectCatalog(s.ChoicesFor(""), s.Settings.ModelPicker)
+	if work {
+		v.Boards, v.Legion, v.Memory = &s.Boards, &s.Legion, &s.Memory
+		for _, profile := range contracts.EffectiveSubagentProfiles(s.Settings.Subagents) {
+			if profile.Disabled {
+				continue
+			}
+			title := profile.Name
+			if contracts.IsBuiltinSubagent(profile.ID) {
+				title = i18n.In("zh", title)
+			}
+			v.Agents = append(v.Agents, workAgent{ID: profile.ID, Title: title, ReadOnly: contracts.IsReadOnlySubagent(profile.ID)})
+		}
+	}
+	for _, p := range s.Projects {
+		entry := projectRow{row: row{ID: p.ID, Title: p.Name}}
+		if p.ModelChoices != nil {
+			entry.Catalog = projectCatalog(*p.ModelChoices, s.Settings.ModelPicker)
+		}
+		v.Projects = append(v.Projects, entry)
+	}
+	for _, r := range s.Sessions {
+		entry := row{ID: r.ID, Title: r.Title, UpdatedAt: r.UpdatedAt.UnixMilli(), Project: r.ProjectID,
+			Status: string(r.Status), Pinned: r.Pinned, Archived: r.Archived}
+		v.Sessions = append(v.Sessions, sessionRow{row: entry, TopLevel: r.TopLevel(), CanSend: !r.ManagedExecution()})
+		if id != "" && r.ParentSessionID == id && r.ManagedExecution() && r.Status == contracts.AwaitingInput {
+			v.AnswerTargets = append(v.AnswerTargets, entry)
+		}
+	}
+	for _, t := range s.Terminals {
+		v.Terminals = append(v.Terminals, row{ID: t.ID, Title: t.Title, Project: t.ProjectID, Status: t.Status})
+	}
+	v.appendMessages(s.Messages[id], s.Settings.General.CompactMode, s.Settings.General.AutoExpandToolGroups)
+	if i := s.SessionIndex(id); i < 0 || s.Sessions[i].Status != contracts.AwaitingInput {
+		v.Question = nil
+	}
+	for _, q := range s.Queue {
+		if q.SessionID == id && !q.Internal() {
+			v.Messages = append(v.Messages, item{ID: "queue:" + q.ID, Role: "queue", Text: q.Text})
+		}
+	}
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+// Watch supersedes the prior view. The stream supplies a scoped initial
+// snapshot, then patches and reconnect receipts, just like the desktop client.
+func (c *Client) Watch(id string) int64 {
+	return c.watchState(id, false)
+}
+
+// WatchWork includes board, squad and memory management data only while
+// the corresponding mobile page is open.
+func (c *Client) WatchWork() int64 {
+	return c.watchState("", true)
+}
+
+func (c *Client) watchState(id string, work bool) int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.watch != nil {
+		c.watch()
+	}
+	ctx, cancel := context.WithCancel(c.ctx)
+	c.watch = cancel
+	c.version++
+	updates := make(chan string, 1)
+	c.updates = updates
+	go func() {
+		defer close(updates)
+		var scope []string
+		if id != "" {
+			scope = []string{id}
+		}
+		events, err := c.client.Subscribe(ctx, scope...)
+		if err != nil {
+			b, _ := json.Marshal(view{Error: err.Error()})
+			updates <- string(b)
+			return
+		}
+		offline := false
+		var timer <-chan time.Time
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case e, ok := <-events:
+				if !ok {
+					return
+				}
+				if e.Kind == contracts.EventCommandApplied {
+					c.observeReceipt(e)
+					continue
+				}
+				if e.Kind == contracts.EventError && e.Error != "" {
+					data, _ := json.Marshal(view{Error: e.Error})
+					select {
+					case <-updates:
+					default:
+					}
+					updates <- string(data)
+					cancel()
+					return
+				}
+				if e.Kind == contracts.EventConnectionDisconnected {
+					offline = true
+				}
+				if e.Kind == contracts.EventConnectionConnected {
+					offline = false
+				}
+				if timer == nil {
+					timer = time.After(33 * time.Millisecond)
+				}
+			case <-timer:
+				timer = nil
+				value := project(c.client.LocalSnapshot(), id, offline, c.client.PeerStream(), work)
+				select {
+				case <-updates:
+				default:
+				}
+				updates <- value
+			}
+		}
+	}()
+	return c.version
+}
+
+// Next blocks off the UI thread; an empty result ends this subscription.
+func (c *Client) Next(version int64) string {
+	c.mu.Lock()
+	ch, v := c.updates, c.version
+	c.mu.Unlock()
+	if version != v || ch == nil {
+		return ""
+	}
+	return <-ch
+}
+
+func (c *Client) Stop(id string) error {
+	ctx, cancel := context.WithTimeout(c.ctx, 15*time.Second)
+	defer cancel()
+	return c.client.StopMessage(ctx, contracts.StopMessage{SessionID: id})
+}
+
+func (c *Client) Answer(id, questionID, answers string) error {
+	var pages []contracts.QuestionAnswer
+	if err := json.Unmarshal([]byte(answers), &pages); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(c.ctx, 15*time.Second)
+	defer cancel()
+	return c.client.AnswerQuestion(ctx, contracts.AnswerQuestion{SessionID: id, ID: questionID, QuestionAnswers: pages})
+}
+
+func (v *view) appendMessages(messages []contracts.Message, compact, autoExpand bool) {
+	for _, m := range transcript.Entries(messages) {
+		rows := transcript.LayoutRows(m, compact && m.Role == "assistant")
+		for n, row := range rows {
+			id := row.ID
+			if strings.HasSuffix(id, ":") {
+				id += strconv.Itoa(n)
+			}
+			out := item{ID: id, Role: m.Role}
+			if b := row.Block; b != nil {
+				out.Text = b.Text
+				switch {
+				case b.Question != nil:
+					if !b.Question.Resolved {
+						v.Question = b.Question
+					}
+					var pages []string
+					for _, page := range b.Question.Pages {
+						pages = append(pages, page.Question)
+					}
+					out.Text = strings.Join(pages, "\n")
+				case b.Attachment != nil:
+					out.Role = "attachment"
+					out.Text = b.Attachment.Name
+				case b.Subagent != nil:
+					out.Role = "agent"
+					out.Text = b.Subagent.Name + " " + b.Subagent.Status
+					out.Detail = b.Text
+				case b.Kind == "thinking":
+					out.Role = "reasoning"
+					out.Text = "思考"
+				}
+			} else {
+				out.Role = "activity"
+				out.Text = transcript.SummaryLabel("zh", row.Summary)
+				out.Expanded = autoExpand && !row.Compact && row.LiveTail
+				for j, block := range row.Activity {
+					r, ok := transcript.RowOf(block, row.LiveTail && j == len(row.Activity)-1, i18n.Chinese)
+					if !ok {
+						continue
+					}
+					step := item{ID: r.ID, Role: "tool", Glyph: r.Glyph, Text: i18n.In("zh", r.Label), Caption: r.Detail, Detail: r.Body, Status: string(r.Status), File: r.File}
+					if block.Tool != nil && strings.HasPrefix(block.Tool.Name, "browser_") && block.Tool.Name != "browser_close" {
+						step.Browser, out.Browser = true, true
+					}
+					if step.ID == "" {
+						step.ID = id + ":" + strconv.Itoa(j)
+					}
+					if r.Kind == transcript.KindReasoning {
+						step.Caption = ""
+						step.Detail = ""
+						step.Text = "思考"
+					}
+					if r.Status == transcript.StatusFailed || r.Status == transcript.StatusInterrupted {
+						step.Role = "tool-error"
+					}
+					if r.Duration > 0 {
+						step.Duration = i18n.Duration("zh", r.Duration.Milliseconds())
+					}
+					if r.ExitCode != nil {
+						step.Detail += "\n退出码 " + strconv.Itoa(*r.ExitCode)
+					}
+					out.Activity = append(out.Activity, step)
+				}
+				if len(out.Activity) == 0 {
+					continue
+				}
+			}
+			v.Messages = append(v.Messages, out)
+		}
+	}
+}

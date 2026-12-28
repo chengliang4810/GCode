@@ -52,6 +52,8 @@ func (e *Encoder) Encode(event contracts.Event) (Frame, error) {
 			}
 		case contracts.EventSettingsChanged:
 			delta = settingsDelta(e.settings, next.Settings)
+		case contracts.EventFileRead:
+			delta = fileTreeEntryDelta(e.files, next.Files)
 		case contracts.EventProjectFilesChanged:
 			delta = fileTreeEntryDelta(e.files, next.Files)
 			if delta != nil {

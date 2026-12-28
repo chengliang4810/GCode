@@ -81,21 +81,9 @@ func (s Server) stateHandlers(mux *http.ServeMux) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		remoteSnapshot(&snapshot)
+		remoteSnapshot(r, &snapshot)
 		s.terminalProjection(r, &snapshot)
-		value, encoded := wire.DomainValue(snapshot, domain)
-		if !encoded {
-			// The domain was known a moment ago, so the only way here is an
-			// unencodable section: refuse instead of answering a null value.
-			http.Error(w, "state domain cannot be encoded", http.StatusInternalServerError)
-			return
-		}
-		writeJSON(w, wire.DomainValueReply{
-			Domain:   string(domain),
-			Revision: snapshot.Revision,
-			Sequence: status.Sequence,
-			Value:    value,
-		})
+		s.writeProjection(w, r, snapshot, domain, status.Sequence)
 	})
 }
 
@@ -163,6 +151,12 @@ func (s Server) messagePage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	// MessagePageOf owns the page slice. Leave the rest of the transcript alone.
+	for i := range page.Messages {
+		if m := remoteBrowserMessage(&page.Messages[i]); m != &page.Messages[i] {
+			page.Messages[i] = *m
+		}
+	}
 	writeJSON(w, page)
 }
 
@@ -210,6 +204,7 @@ func (s Server) shellSnapshot(w http.ResponseWriter, r *http.Request, sessionIDs
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	remoteSnapshot(r, &snapshot)
 	shell, err := wire.ShellOf(snapshot, wire.ShellTailMessages, status.Sequence)
 	if err != nil {
 		if errors.Is(err, wire.ErrShellOverBudget) {

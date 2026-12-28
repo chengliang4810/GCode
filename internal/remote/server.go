@@ -42,6 +42,9 @@ type Server struct {
 	LoopbackPreviewPorts string
 	// TerminalDevices is the immutable allowlist set by the local host operator.
 	TerminalDevices map[string]bool
+	Screen          ScreenService
+	BrowserAllowed  func(deviceID string) bool
+	Peers           PeerAcceptor
 }
 
 func (s Server) Handler() (http.Handler, error) {
@@ -56,7 +59,9 @@ func (s Server) Handler() (http.Handler, error) {
 		return nil, err
 	}
 	mux := http.NewServeMux()
-	s.planModeHandlers(mux)
+	mux.HandleFunc("POST /v1/rtc", s.negotiate)
+	mux.HandleFunc("POST /v1/screen", s.screenAction)
+	mux.HandleFunc(browserRoute, s.browserHandler())
 	s.sessionTreeHandlers(mux)
 	mux.HandleFunc("GET /v1/diagnostics", s.exportDiagnostics)
 	mux.HandleFunc("GET /v1/diagnostics/requests", s.modelRequests)
@@ -105,9 +110,9 @@ func (s Server) Handler() (http.Handler, error) {
 			http.Error(w, err.Error(), 500)
 			return
 		}
-		remoteSnapshot(&snapshot)
+		remoteSnapshot(r, &snapshot)
 		s.terminalProjection(r, &snapshot)
-		writeJSON(w, snapshot)
+		s.writeProjection(w, r, snapshot, "", 0)
 	})
 	mux.HandleFunc("POST /v1/commands", s.commandHandler(ledger, receipts))
 	// The per-domain read is the lazy half of the snapshot: a client that only
@@ -369,7 +374,11 @@ func sessionScopeFromRequest(r *http.Request) ([]string, error) {
 	return values, nil
 }
 
-func remoteSnapshot(snapshot *contracts.Snapshot) {
+func remoteSnapshot(r *http.Request, snapshot *contracts.Snapshot) {
+	projectBrowserPreviews(snapshot)
+	if !hostauth.Allows(requestDevice(r).Scope, hostauth.Admin) {
+		snapshot.Memory = contracts.MemoryState{Restricted: true}
+	}
 	if snapshot.Runtime != nil {
 		info := *snapshot.Runtime
 		info.Remote = true

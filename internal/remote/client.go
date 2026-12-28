@@ -12,10 +12,12 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gcode/internal/appinfo"
@@ -41,7 +43,13 @@ type Client struct {
 	// wake ends a reconnect wait early. It is armed by a caller that has just
 	// seen the network come back or the app return to the screen; the wait it
 	// interrupts was sized for a host that stays down.
-	wake chan struct{}
+	wake       chan struct{}
+	routeMu    sync.Mutex
+	route      context.Context
+	invalidate context.CancelFunc
+	peerStream atomic.Bool
+	// ResetPeer is installed by the relay dialer before publishing the client.
+	ResetPeer func(closing bool)
 }
 
 // DialFunc opens one connection to a host. The remote client normally lets
@@ -213,7 +221,10 @@ func (c *Client) sendAcceptingStatus(request *http.Request, extraStatus int) (*h
 		request.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 	}
 	request.Header.Set("User-Agent", appinfo.UserAgent)
-	response, err := c.http.Do(request)
+	c.routeMu.Lock()
+	client := c.http
+	c.routeMu.Unlock()
+	response, err := client.Do(request)
 	if err != nil {
 		return nil, err
 	}
@@ -319,15 +330,16 @@ func (c *Client) Snapshot(ctx context.Context, sessionIDs ...string) (contracts.
 	if err != nil {
 		return contracts.Snapshot{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
 	start, revision := c.mirrorPosition()
-	response, err := c.request(ctx, http.MethodGet, path, nil)
+	response, cached, err := c.openProjection(ctx, path)
 	if err != nil {
 		return contracts.Snapshot{}, err
 	}
-	snapshot, err := decodeResponse[contracts.Snapshot](response, 64<<20)
+	snapshot, bodies, err := readProjection[contracts.Snapshot](response)
 	if err != nil {
+		return contracts.Snapshot{}, err
+	}
+	if err := bodies.restore(&snapshot, cached); err != nil {
 		return contracts.Snapshot{}, err
 	}
 	if err := c.storeSnapshot(snapshot, start, revision, response.Header.Get(streamEpochHeader)); err != nil {
@@ -414,9 +426,11 @@ func (c *Client) State(ctx context.Context, domain string, sessionIDs ...string)
 	if err != nil {
 		return wire.DomainValueReply{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	return requestJSON[wire.DomainValueReply](ctx, c, http.MethodGet, path, nil, 64<<20)
+	response, cached, err := c.openProjection(ctx, path)
+	if err != nil {
+		return wire.DomainValueReply{}, err
+	}
+	return readState(response, cached)
 }
 
 var errSupersededHost = errors.New("the host restarted during this read; refresh the snapshot")
@@ -482,6 +496,22 @@ func (c *Client) submit(ctx context.Context, operation contracts.Operation) erro
 // ErrCommandOutcomeUnknown requires reconciliation, not a fresh command ID.
 var ErrCommandOutcomeUnknown = errors.New("command outcome unknown; verify the result on the host before retrying")
 
+// SendRejected is a settled refusal, unlike a transport error or an unconfirmed outcome.
+type SendRejected struct{ Reason string }
+
+func (e *SendRejected) Error() string { return e.Reason }
+
+// SendReceiptResult interprets a matching HTTP or command.applied receipt.
+func SendReceiptResult(ok bool, reason string) error {
+	if ok {
+		return nil
+	}
+	if reason == "" || reason == unknownOutcomeCode {
+		return ErrCommandOutcomeUnknown
+	}
+	return &SendRejected{Reason: reason}
+}
+
 // SettingsConflict carries the settings to review before making a new edit.
 // This is not a global revision: applying it must not advance the event cursor.
 type SettingsConflict struct {
@@ -498,6 +528,8 @@ func (c *Client) SubmitWithID(ctx context.Context, commandID string, operation c
 	submission := commandSubmission{CommandID: commandID, Operation: operation}
 	var extraStatus int
 	switch request := operation.(type) {
+	case contracts.SendMessage:
+		extraStatus = http.StatusBadRequest
 	case contracts.SaveProvider, contracts.DeleteProvider, contracts.AnswerQuestion:
 		extraStatus = http.StatusConflict
 	case contracts.UpdateSettings:
@@ -531,6 +563,9 @@ func (c *Client) SubmitWithID(ctx context.Context, commandID string, operation c
 	}
 	if reply.CommandID != commandID {
 		return errors.New("remote command receipt does not match the submitted command")
+	}
+	if _, sending := operation.(contracts.SendMessage); sending {
+		return SendReceiptResult(reply.OK && response.StatusCode != http.StatusBadRequest, reply.Error)
 	}
 	if !reply.OK || response.StatusCode == http.StatusConflict {
 		if reply.Error == unknownOutcomeCode {
@@ -606,27 +641,19 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 		var lastID string
 		disconnected := false
 		for {
-			var pendingID string
 			scanner := bufio.NewScanner(body)
-			scanner.Buffer(make([]byte, 4096), 64<<20)
-			for scanner.Scan() {
-				line := scanner.Text()
-				if strings.HasPrefix(line, "id: ") {
-					pendingID = strings.TrimPrefix(line, "id: ")
-					continue
-				}
-				if !strings.HasPrefix(line, "data: ") {
-					continue
-				}
-				var frame wire.Frame
-				if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &frame); err != nil {
+			scanner.Buffer(make([]byte, 4096), projectionLimit)
+			for {
+				event, pendingID, err := body.readEvent(scanner)
+				if err != nil {
 					break
 				}
-				event := frame.Native()
+				var reload bool
 				if err := c.adoptFrame(body, event); errors.Is(err, errSupersededHost) {
 					lastID = ""
 					break
 				} else if err != nil {
+					_, reload = event.Update.(*projectionPatch)
 					// 一个不能应用的帧说明两侧的域已经分叉：继续投影会展示错误的状态，
 					// 丢掉它又是静默的。协议用 error 帧表达这件事，调用方必须看到。
 					event = contracts.Event{
@@ -649,13 +676,15 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 				}
 				select {
 				case events <- event:
-					if pendingID != "" {
+					if !reload && pendingID != "" {
 						lastID = pendingID
 					}
-					pendingID = ""
 				case <-streamCtx.Done():
 					_ = body.Close()
 					return
+				}
+				if reload {
+					break
 				}
 			}
 			_ = body.Close()
@@ -692,18 +721,36 @@ const eventReadTimeout = 30 * time.Second
 type clientEventStream struct {
 	io.ReadCloser
 	start, epoch string
+	cached       []contracts.File
 }
 
 func (c *Client) openEventStream(ctx context.Context, path, cursor string, idle time.Duration) (*clientEventStream, error) {
 	start, _ := c.mirrorPosition()
-	attempt, cancel := context.WithCancel(ctx)
-	response, err := c.requestWithCursor(attempt, http.MethodGet, path, nil, cursor)
-	if err != nil {
-		cancel()
-		return nil, err
+	var response *http.Response
+	var cached []contracts.File
+	var cancel context.CancelFunc
+	for {
+		attempt, release, route := c.routeAttempt(ctx)
+		var err error
+		var direct atomic.Bool
+		attempt = httptrace.WithClientTrace(attempt, &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) {
+			if addr := info.Conn.RemoteAddr(); addr != nil {
+				direct.Store(addr.Network() == "webrtc")
+			}
+		}})
+		response, cached, err = c.requestProjection(attempt, path, cursor)
+		if err == nil {
+			c.peerStream.Store(direct.Load())
+			cancel = release
+			break
+		}
+		release()
+		if ctx.Err() != nil || route.Err() == nil {
+			return nil, err
+		}
 	}
 	body := eventReadBody{ReadCloser: response.Body, cancel: cancel, idle: idle}
-	return &clientEventStream{ReadCloser: body, start: start, epoch: response.Header.Get(streamEpochHeader)}, nil
+	return &clientEventStream{ReadCloser: body, start: start, epoch: response.Header.Get(streamEpochHeader), cached: cached}, nil
 }
 
 type eventReadBody struct {
@@ -762,6 +809,57 @@ func waitReconnect(ctx context.Context, wake <-chan struct{}, delay time.Duratio
 }
 
 func (c *Client) Close() error {
-	c.once.Do(func() { close(c.done); c.http.CloseIdleConnections() })
+	c.once.Do(func() {
+		close(c.done)
+		if c.ResetPeer != nil {
+			c.ResetPeer(true)
+		}
+		c.routeMu.Lock()
+		client := c.http
+		c.routeMu.Unlock()
+		client.CloseIdleConnections()
+	})
 	return nil
 }
+
+// NetworkChanged retires the old pool even if the old HTTP/2 connection
+// is still active. Let mutations finish there, but move resumable reads now.
+func (c *Client) NetworkChanged() {
+	if c.ResetPeer != nil {
+		c.ResetPeer(false)
+	}
+	c.RefreshRoute()
+}
+
+// RefreshRoute moves resumable reads to the best available transport.
+func (c *Client) RefreshRoute() {
+	c.routeMu.Lock()
+	old := c.http
+	if transport, ok := old.Transport.(*http.Transport); ok {
+		next := *old
+		next.Transport = transport.Clone()
+		c.http = &next
+	}
+	if c.invalidate != nil {
+		c.invalidate()
+	}
+	c.route, c.invalidate = context.WithCancel(context.Background())
+	c.routeMu.Unlock()
+	old.CloseIdleConnections()
+	c.WakeNow()
+}
+
+func (c *Client) routeAttempt(ctx context.Context) (context.Context, context.CancelFunc, context.Context) {
+	c.routeMu.Lock()
+	if c.route == nil {
+		c.route, c.invalidate = context.WithCancel(context.Background())
+	}
+	route := c.route
+	c.routeMu.Unlock()
+	attempt, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(route, cancel)
+	return attempt, func() { stop(); cancel() }, route
+}
+
+// PeerStream reports the transport of the last successfully opened subscription.
+func (c *Client) PeerStream() bool { return c.peerStream.Load() }
