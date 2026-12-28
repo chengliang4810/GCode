@@ -160,11 +160,6 @@ func TestDesktopLocalModelPickerLayout(t *testing.T) {
 				}
 
 				for _, node := range tree.Nodes {
-					var key string
-					_ = json.Unmarshal(node.Key, &key)
-					if strings.HasPrefix(key, "model-favorite:") || key == "model-provider:favorites" || node.Label == "Favorites" || node.Label == "收藏" {
-						t.Fatalf("obsolete favorites or duplicate settings entry: %+v", node)
-					}
 					if node.Role == "text" && strings.Contains(node.Label, "Ctrl+") {
 						t.Fatalf("unwanted secondary row text: %+v", node)
 					}
@@ -273,25 +268,6 @@ func TestDesktopLocalModelPickerLayout(t *testing.T) {
 				app.act("model-settings", "press", "")
 				app.waitKey("add-provider")
 				app.capture("model-settings")
-				app.act("settings-nav-General", "press", "")
-				app.waitKey("Compact mode")
-				tree, err = app.client.tree()
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := tree.findKey("Compact model picker"); err == nil {
-					t.Fatal("removed compact picker setting remains")
-				}
-				payload, err := os.ReadFile(filepath.Join(data, "settings.json"))
-				if err != nil {
-					t.Fatal(err)
-				}
-				if strings.Contains(string(payload), "\"shell\":") {
-					t.Fatal("general settings wrote an interpreter preference")
-				}
-				if strings.Contains(string(payload), "compactModelPicker") {
-					t.Fatal("obsolete compact picker configuration remains")
-				}
 				app.act("back-to-conversations", "press", "")
 				app.act("sidebar-session:"+sessionID, "press", "")
 				app.await("saved conversation renders the smaller input", func() error {

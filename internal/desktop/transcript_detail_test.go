@@ -3,9 +3,6 @@ package desktop
 import (
 	"bytes"
 	"fmt"
-	"image/png"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -16,12 +13,13 @@ import (
 )
 
 func TestTaskOutputDetailShowsTaskAndOutputInsteadOfJSON(t *testing.T) {
+	core := projectCore(t, t.TempDir(), completeChat)
 	for _, dark := range []bool{false, true} {
 		for _, language := range []string{"en", "zh-CN"} {
 			for _, width := range []int{420, 900} {
 				name := fmt.Sprintf("%s-dark-%t-%d", language, dark, width)
 				t.Run(name, func(t *testing.T) {
-					a := testApp(t)
+					a := openTestWindow(t, core)
 					a.palette = design.Palette("gcode", dark)
 					zero := 0
 					block := contracts.Block{ID: "task-output", Kind: "tool", Tool: &contracts.ToolCall{
@@ -40,6 +38,7 @@ func TestTaskOutputDetailShowsTaskAndOutputInsteadOfJSON(t *testing.T) {
 							a.activityItem("task-row", block, false, false, func() activityRowMotion { return activityRowMotion{settled: true} })
 						})
 					}, float32(width), 400)
+					defer tt.Close()
 					tt.SetLocale(language)
 					label, status, exit := "Read task output", "Task status: Completed", "Exit code: 0"
 					if language == "zh-CN" {
@@ -56,22 +55,6 @@ func TestTaskOutputDetailShowsTaskAndOutputInsteadOfJSON(t *testing.T) {
 					for _, text := range tt.Texts() {
 						if strings.Contains(text, `"task_id"`) || text == "TaskOutput" {
 							t.Fatalf("internal protocol leaked into task detail: %q", text)
-						}
-					}
-					if directory := os.Getenv("GCODE_TASK_OUTPUT_EVIDENCE"); directory != "" {
-						if err := os.MkdirAll(directory, 0755); err != nil {
-							t.Fatal(err)
-						}
-						file, err := os.Create(filepath.Join(directory, name+".png"))
-						if err != nil {
-							t.Fatal(err)
-						}
-						if err := png.Encode(file, tt.Image()); err != nil {
-							file.Close()
-							t.Fatal(err)
-						}
-						if err := file.Close(); err != nil {
-							t.Fatal(err)
 						}
 					}
 				})

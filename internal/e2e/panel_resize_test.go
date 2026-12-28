@@ -56,10 +56,7 @@ func TestDesktopLocalPanelDragToClose(t *testing.T) {
 			}
 			app := startApp(t, binary, artifacts, "panels", data, "--local",
 				"--appearance", appearance, "--width", "1800", "--height", "880")
-			app.act("back-to-conversations", "press", "")
-			app.act("sidebar-session:"+snapshot.Sessions[0].ID, "press", "")
-			app.act("titlebar-right-pane", "press", "")
-			app.act("titlebar-files", "press", "")
+			app.openSessionPanels(snapshot.Sessions[0].ID)
 			pointer := func(kind string, x float64) {
 				t.Helper()
 				if err := app.client.call("input", map[string]any{"events": []map[string]any{{

@@ -104,6 +104,7 @@ func TestBrowserViewportMenuStaysUsableWhileWorkspaceExpands(t *testing.T) {
 // including the footer's bottom anchor, rather than expanding vertically only
 // after the width has settled.
 func TestPanelToggleKeepsContentHeight(t *testing.T) {
+	core := projectCore(t, t.TempDir(), completeChat)
 	for _, panel := range []struct {
 		name, toggle, content string
 		index                 int
@@ -115,13 +116,14 @@ func TestPanelToggleKeepsContentHeight(t *testing.T) {
 		for _, mode := range []string{"light", "dark"} {
 			for _, size := range []struct{ width, height int }{{900, 600}, {1600, 1000}} {
 				t.Run(fmt.Sprintf("%s/%s/%dx%d", panel.name, mode, size.width, size.height), func(t *testing.T) {
-					a := testApp(t)
+					a := openTestWindow(t, core)
 					a.selectSession(a.state.Sessions[0].ID)
 					a.state.Settings.Appearance.Mode = mode
 					a.state.Settings.Appearance.ThemeID = "gcode-" + mode
 					a.workspace.OpenSurface("changes")
 					a.sidebar, a.right, a.files = panel.index == 0, panel.index == 1, panel.index == 2
 					tt := ui.NewTester(a.View, float32(size.width), float32(size.height))
+					defer tt.Close()
 					initial, ok := tt.Find(panel.content)
 					if !ok || initial.H < float32(size.height)-1 {
 						t.Fatalf("initial pane does not fill the window: %+v", initial)

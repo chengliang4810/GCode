@@ -58,35 +58,38 @@ func TestNamingUsesSelectedModeAcrossProtocols(t *testing.T) {
 				}))
 				t.Cleanup(server.Close)
 				core := modelCheckCore(t, protocol, server.URL)
-				state, _ := core.Snapshot(context.Background())
-				settings := state.Settings
+				settings := currentSettings(t, core)
 				settings.General.ThreadNamingModel = naming.mode
-				if err := core.UpdateSettings(context.Background(), contracts.UpdateSettings{Settings: &settings}); err != nil {
+				if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 					t.Fatal(err)
 				}
 				project := createNamingProject(t, core)
-				if err := core.SendMessage(context.Background(), contracts.SendMessage{
-					ProjectID: project.ID, ModelID: "checks/unselected", Text: "请帮我分析项目结构",
+				const prompt = "请帮我分析项目结构"
+				if err := core.SendMessage(t.Context(), contracts.SendMessage{
+					ProjectID: project.ID, ModelID: "checks/unselected", Text: prompt,
 				}); err != nil {
 					t.Fatal(err)
 				}
-				summary, err := core.Snapshot(context.Background())
+				summary, err := core.Snapshot(t.Context())
 				if err != nil || len(summary.Sessions) != 1 {
 					t.Fatalf("conversation was not created: %+v, %v", summary.Sessions, err)
 				}
+				id := summary.Sessions[0].ID
 				after := waitSubagentState(t, core, func(state contracts.Snapshot) bool {
-					return len(state.Sessions) == 1 && state.Sessions[0].Title == wantTitle
-				}, summary.Sessions[0].ID)
+					return len(state.Sessions) == 1 && state.Sessions[0].Title == wantTitle && runsFinished(state)
+				}, id)
 				if namingCalls.Load() != 1 || after.Sessions[0].ModelID != "checks/unselected" {
 					t.Fatalf("naming changed execution model or repeated: %+v", after.Sessions[0])
 				}
 				core.mu.Lock()
-				for _, message := range core.journal.Transcripts[after.Sessions[0].ID].History {
-					if message.Text == wantTitle {
-						t.Error("naming contaminated Agent history")
-					}
+				defer core.mu.Unlock()
+				saved, err := core.journal.Read(after.Sessions[0], core.journal.Records[id])
+				if err != nil {
+					t.Fatal(err)
 				}
-				core.mu.Unlock()
+				if len(saved.History) != 2 || saved.History[0].Text != prompt || saved.History[1].Text != "Done" {
+					t.Fatalf("naming changed the saved conversation: %+v", saved.History)
+				}
 			})
 		}
 	}

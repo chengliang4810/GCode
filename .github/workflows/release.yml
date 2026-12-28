@@ -15,9 +15,13 @@ on:
 permissions:
   contents: read
 
+env:
+  # Skip the detector's one-second exit delay on each race-instrumented test binary.
+  GORACE: atexit_sleep_ms=0
+
 concurrency:
   group: ${{ inputs.verify_android && 'android-verification' || 'desktop-release' }}-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   prepare:
@@ -65,9 +69,113 @@ jobs:
             exit 1
           fi
 
-  build:
+  checks:
     needs: prepare
     if: inputs.verify_android != true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &setup-go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Platform regressions
+        run: >-
+          go test ./internal/agent ./internal/host ./internal/workbench ./internal/ripgrep
+          -run 'Test(HookProcessReceivesTypedEnvironmentWithoutJSONLeak|ReadImagesReachEveryProtocolAndSurviveRestart|TabTooltipUsesDetachedSystemFontAndSnappedLineBox|EmbeddedRipgrep|InstallBundledSearch|ConcurrentPublishKeepsWinner)'
+          -count=1 -timeout 2m
+      - name: Native mobile host session
+        run: go test ./hostkit -count=1
+      - name: Host regressions and static checks
+        shell: bash
+        run: |
+          # Run one suite beside the analyzers, leaving timing checks isolated.
+          go test ./internal/host -count=1 -timeout 45m &
+          host=$!
+          status=0
+          go vet ./... || status=$?
+          go vet -tags=e2e ./... || status=$?
+          # The UI analyzer does not need CoreML's CGO types.
+          CGO_ENABLED=0 go tool mygo vet . || status=$?
+          wait "$host" || status=$?
+          exit "$status"
+      - name: Format checks
+        shell: bash
+        run: test -z "$(gofmt -l cmd internal hostkit scripts)"
+      - name: Shared controls boundary
+        run: go test ./internal/desktop -run 'Test(SettingsControls|InspectSettingsControls)'
+      - name: macOS desktop and race checks
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          CGO_ENABLED: "1"
+        run: &race-checks |
+          # Keep flush latency and shell startup within their real deadlines
+          # without competing with parallel race builds and test processes.
+          timing='^Test(EventGzipFlushesEveryFrame|MCPConfigResolveTrustedEnvironmentAndSecretCommand)$'
+          go test -race ./internal/remote -run "$timing" -count=1
+          go test -race ./internal/mcp -run "$timing" -count=1
+          packages=$(go list ./... | grep -v -e '/internal/host$' -e '/internal/desktop$')
+          # Windows uses separate desktop jobs. On macOS use one available
+          # runner, with the host suite already finished before these start.
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            go test ./internal/desktop -count=1 -timeout 45m &
+            desktop=$!
+          fi
+          status=0
+          go test -race $packages -skip "$timing" -count=1 -timeout 25m || status=$?
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            wait "$desktop" || status=$?
+          fi
+          exit "$status"
+      - name: Core concurrency regressions
+        if: runner.os == 'macOS'
+        run: &core-concurrency >-
+          go test -race ./internal/host ./internal/desktop -count=1 -timeout 10m
+          -run 'Test(EventResume|RunningConversationFlushes|ProjectFileLoadingCancelsOnDeleteAndShutdown|ProjectFileRefreshDiscardsSupersededResults|ManualCompactionPersistenceFailure|GlobalInstructions|SettingsGlobalInstructions|WindowCloseStartsCleanup|BackgroundSubagentNotifiesParentAfterItsTurnEnds)'
+      - name: Native desktop settings
+        if: "!cancelled() && runner.os == 'macOS' && github.event_name == 'pull_request'"
+        uses: ./.github/actions/native-settings
+
+  windows-desktop:
+    needs: prepare
+    if: inputs.verify_android != true
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        filter: ['-run', '-skip']
+    steps:
+      - *checkout
+      - *setup-go
+      # Complementary filters also cover new tests without a maintained list.
+      - run: go test ./internal/desktop ${{ matrix.filter }} '^Test[A-P]' -count=1 -timeout 45m
+
+  windows-race:
+    needs: prepare
+    if: inputs.verify_android != true
+    runs-on: windows-latest
+    steps:
+      - *checkout
+      - *setup-go
+      - name: Race checks
+        shell: bash
+        env:
+          CGO_ENABLED: "1"
+        run: *race-checks
+      - name: Core concurrency regressions
+        run: *core-concurrency
+
+  build:
+    needs: [prepare, checks, windows-desktop, windows-race]
+    if: needs.prepare.outputs.release == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -78,64 +186,22 @@ jobs:
             name: macos
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-      - name: Platform regressions
-        run: >-
-          go test ./internal/agent ./internal/host ./internal/workbench ./internal/ripgrep
-          -run 'Test(HookProcessReceivesTypedEnvironmentWithoutJSONLeak|ReadImagesReachEveryProtocolAndSurviveRestart|TabTooltipUsesDetachedSystemFontAndSnappedLineBox|EmbeddedRipgrep|InstallBundledSearch|ConcurrentPublishKeepsWinner)'
-          -count=1 -timeout 2m
-      - name: Native mobile host session
-        run: go test ./hostkit -count=1
-      - name: Race checks
-        env:
-          CGO_ENABLED: "1"
-        shell: bash
-        run: |
-          # The host and desktop suites are far too slow under the race
-          # detector to finish in one job; they run without it in the next step.
-          packages=$(go list ./... | grep -v -e '/internal/host$' -e '/internal/desktop$')
-          go test -race $packages -count=1 -timeout 25m
-      - name: Core regression checks
-        run: go test ./internal/host ./internal/desktop -count=1 -timeout 45m
-      - name: Core concurrency regressions
-        run: >-
-          go test -race ./internal/host ./internal/desktop -count=1 -timeout 10m
-          -run 'Test(EventResume|RunningConversationFlushes|ProjectFileLoadingCancelsOnDeleteAndShutdown|ProjectFileRefreshDiscardsSupersededResults|ManualCompactionPersistenceFailure|GlobalInstructions|SettingsGlobalInstructions|WindowCloseStartsCleanup|BackgroundSubagentNotifiesParentAfterItsTurnEnds)'
-      - name: Static checks
-        run: |
-          go vet ./...
-          go vet -tags=e2e ./...
-      - name: Native UI static checks
-        # Match the packaging scripts: the UI analyzer does not need CoreML's
-        # CGO types. Native code remains covered by the race and Go vet steps.
-        env:
-          CGO_ENABLED: "0"
-        run: go tool mygo vet .
-      - name: Format checks
-        shell: bash
-        run: test -z "$(gofmt -l cmd internal hostkit scripts)"
-      - name: Shared controls boundary
-        run: go test ./internal/desktop -run 'Test(SettingsControls|InspectSettingsControls)'
+      - *checkout
+      - *setup-go
       - name: Build Windows
-        if: runner.os == 'Windows' && needs.prepare.outputs.release == 'true'
+        if: runner.os == 'Windows'
         shell: pwsh
         env:
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
           GH_TOKEN: ${{ github.token }}
         run: ./scripts/build.ps1 -Targets windows/amd64
       - name: Build macOS
-        if: runner.os == 'macOS' && needs.prepare.outputs.release == 'true'
+        if: runner.os == 'macOS'
         env:
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
           GH_TOKEN: ${{ github.token }}
         run: sh ./scripts/build-macos.sh
-      - if: needs.prepare.outputs.release == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-${{ matrix.name }}
           if-no-files-found: error

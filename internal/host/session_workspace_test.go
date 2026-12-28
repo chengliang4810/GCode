@@ -164,10 +164,13 @@ func TestRemovedWorktreeReturnsOnNextTask(t *testing.T) {
 }
 
 func TestPrepareRunWorkspaceRejectsUnavailableAndReplacedDirectories(t *testing.T) {
-	for _, name := range []string{"missing project", "ordinary replacement", "different repository", "automatic continuation", "missing model", "file replacement"} {
+	for _, name := range []string{"missing project", "ordinary replacement", "same repository subdirectory", "different repository", "automatic continuation", "missing model", "file replacement"} {
 		t.Run(name, func(t *testing.T) {
 			repository := temporaryGitRepository(t)
 			tree := filepath.Join(t.TempDir(), "checkout")
+			if name == "same repository subdirectory" {
+				tree = filepath.Join(repository, "checkout")
+			}
 			runGitTest(t, repository, "worktree", "add", "-b", "topic", tree)
 			core := modelCheckCore(t, model.Chat, "http://unused.invalid")
 			core.mu.Lock()
@@ -184,7 +187,7 @@ func TestPrepareRunWorkspaceRejectsUnavailableAndReplacedDirectories(t *testing.
 			switch name {
 			case "missing project":
 				project.Path = filepath.Join(t.TempDir(), "missing")
-			case "ordinary replacement":
+			case "ordinary replacement", "same repository subdirectory":
 				if err := os.Mkdir(tree, 0700); err != nil {
 					t.Fatal(err)
 				}

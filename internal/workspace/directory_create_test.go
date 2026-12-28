@@ -80,18 +80,3 @@ func TestDirectoryCreateDefaultsToTheHomeFolder(t *testing.T) {
 		t.Fatalf("home folder creation: %+v", listing)
 	}
 }
-
-func TestCreateDirectoryUsesTheHostFilesystem(t *testing.T) {
-	core := &Files{}
-	parent := t.TempDir()
-	listing, err := core.CreateDirectory(context.Background(), contracts.DirectoryCreateRequest{DeviceID: "local", Parent: parent, Name: "engine-folder"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if listing.Path != filepath.ToSlash(filepath.Join(parent, "engine-folder")) {
-		t.Fatalf("engine listing: %+v", listing)
-	}
-	if _, err := os.Stat(filepath.Join(parent, "engine-folder")); err != nil {
-		t.Fatal(err)
-	}
-}

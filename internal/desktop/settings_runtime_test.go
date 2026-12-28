@@ -59,29 +59,11 @@ func TestDataDirectorySettingsPendingRestartKeepsOriginalConversations(t *testin
 				if !tt.HasText(message) || !tt.HasText("/original-runtime") {
 					t.Fatalf("pending directory did not describe the active root and restart boundary: %v", tt.Texts())
 				}
-				if tt.HasText("Restart to copy data and use the new directory. The original directory is retained.") {
-					t.Fatal("directory settings still promise to copy old data")
-				}
 				if app.runtimeUI.directory != "/next-runtime" {
 					t.Fatal("pending root was not shown in the editable draft")
 				}
 			})
 		}
-	}
-}
-
-func TestGeneralSettingsOmitShellAndCustomWorktreeStorage(t *testing.T) {
-	app, _ := settingsTestApp(t)
-	tt := ui.NewTester(func() {
-		c := ui.Current()
-		c.SetTheme(app.palette.UI())
-		app.generalSettings()
-	}, 900, 1200)
-	if tt.HasText("Command shell") || tt.HasText("PowerShell") || tt.HasText("Bash") {
-		t.Fatal("general settings exposed a shell selector")
-	}
-	if tt.HasText("Custom worktree location") || tt.HasText("Worktree location") {
-		t.Fatal("general settings still expose the removed worktree root")
 	}
 }
 

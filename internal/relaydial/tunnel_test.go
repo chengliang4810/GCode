@@ -30,22 +30,29 @@ func trustHost(target contracts.Target, roots *x509.CertPool) *tls.Config {
 }
 
 func TestTunnelBoundsHandshakeWithoutCallerDeadline(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), dialTimeout+5*time.Second)
-	defer cancel()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		select {
-		case <-r.Context().Done():
-		case <-ctx.Done():
-		}
-	}))
-	defer server.Close()
-	target := contracts.Target{Relay: true, RelayURL: "ws" + strings.TrimPrefix(server.URL, "http"), HostID: "testhost"}
-	started := time.Now()
-	_, err := tunnel(target, "device-token")(context.Background(), "tcp", "")
-	elapsed := time.Since(started)
-	if err == nil || elapsed < dialTimeout-time.Second || ctx.Err() != nil {
-		t.Fatalf("handshake ended after %v: %v", elapsed, err)
+	host := relaytest.New(t)
+	cert, _ := relaytest.Certificate(t, "127.0.0.1")
+	host.Serve(t, http.NotFoundHandler(), cert, nil)
+	target, err := contracts.ParseTarget(host.Address(t, cert))
+	if err != nil {
+		t.Fatal(err)
 	}
+	connect := clientConnection(target, host.Token)
+	started := time.Now()
+	dial := streamDialer(hostTLSConfig(target), func(ctx context.Context) (*relay.Conn, error) {
+		// The relay upgrade has its own timeout. Inspect the tunnel's budget
+		// before the upgrade, so that timeout cannot hide an unbounded dial.
+		deadline, ok := ctx.Deadline()
+		if !ok || deadline.Before(started.Add(dialTimeout)) || time.Until(deadline) > dialTimeout {
+			t.Fatalf("unexpected tunnel deadline %v for dial started at %v", deadline, started)
+		}
+		return connect(ctx)
+	})
+	conn, err := dial(t.Context(), "tcp", target.Origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.Close()
 }
 
 func hostHandler(t *testing.T, r *relaytest.Host) http.Handler { return hostWithPeers(t, r, nil) }

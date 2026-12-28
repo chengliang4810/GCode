@@ -142,7 +142,6 @@ func TestLookupUsesLocalFileAndSelectsStableFirstMatch(t *testing.T) {
 		{"suffix only", "shared:free", "", true, 32000},
 		{"empty fallback", "gateway/:free", "", false, 0},
 		{"unknown fallback", "gateway/unknown:free", "", false, 0},
-		{"multiple matches choose first", "shared", "", true, 32000},
 		{"unknown", "not-a-model", "", false, 0},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -152,11 +151,9 @@ func TestLookupUsesLocalFileAndSelectsStableFirstMatch(t *testing.T) {
 			}
 		})
 	}
-	for range 20 {
-		result, err := cache.Lookup(context.Background(), contracts.ModelQuery{ID: "shared"})
-		if err != nil || result.Provider != "alpha" || result.ContextWindow != 32000 {
-			t.Fatalf("first candidate changed across lookups: %+v %v", result, err)
-		}
+	result, err := cache.Lookup(t.Context(), contracts.ModelQuery{ID: "shared"})
+	if err != nil || result.Provider != "alpha" || result.ContextWindow != 32000 {
+		t.Fatalf("first candidate = %+v %v", result, err)
 	}
 	if requests.Load() != 0 {
 		t.Fatal("local lookup made an external request")

@@ -36,34 +36,52 @@ func TestDesktopLocalLongSessionSwitch(t *testing.T) {
 	if err != nil || len(projects.Projects) != 1 {
 		t.Fatalf("project setup: %v", err)
 	}
-	for i := range 4 {
-		if err := core.CreateSession(t.Context(), contracts.CreateSession{ProjectID: projects.Projects[0].ID, Name: fmt.Sprintf("History %d", i)}); err != nil {
+	if err := core.CreateSession(t.Context(), contracts.CreateSession{ProjectID: projects.Projects[0].ID, Name: "History 0"}); err != nil {
+		t.Fatal(err)
+	}
+	parent := snapshot(t, core).Sessions[0].ID
+	soak := os.Getenv("GCODE_SESSION_SOAK")
+	rich := soak == "markdown" || soak == "extended"
+	configureChat(t, core, chatEndpoint(t, func(string) string { return "Stored." }))
+	history := strings.Repeat(" historical content", 640)
+	if rich {
+		history = strings.Repeat("\n\n## Results\n\n- **timing** and `values`\n- [reference](https://example.com)\n", 6)
+		history += "\n\n```go\n" + strings.Repeat("fmt.Println(123, \"sample code\")\n", 256) + "```\n"
+	}
+	for i := range 128 {
+		sendTurn(t, core, parent, "local/assistant", fmt.Sprintf("%s-%d%s", parent, i, history))
+	}
+	for i := 1; i < 4; i++ {
+		if err := core.ForkSession(t.Context(), contracts.ForkSession{Action: contracts.ForkBranch, SessionID: parent, Name: fmt.Sprintf("History %d", i)}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	state, err := core.Snapshot(t.Context())
-	if err != nil || len(state.Sessions) != 4 {
-		t.Fatalf("session setup: %v", err)
+	state := snapshot(t, core)
+	if len(state.Sessions) != 4 {
+		t.Fatalf("got %d conversations, want 4", len(state.Sessions))
 	}
-
-	soak := os.Getenv("GCODE_SESSION_SOAK")
-	rich := soak == "markdown" || soak == "extended"
 	lastUser := make(map[string]string)
-	configureChat(t, core, chatEndpoint(t, func(string) string { return "Stored." }))
 	for _, session := range state.Sessions {
-		for i := range 129 {
-			body := fmt.Sprintf("%s-%d", session.ID, i)
-			if i < 128 && rich {
-				body += strings.Repeat("\n\n## Results\n\n- **timing** and `values`\n- [reference](https://example.com)\n", 6)
-				body += "\n\n```go\n" + strings.Repeat("fmt.Println(123, \"sample code\")\n", 256) + "```\n"
-			} else if i < 128 {
-				body += strings.Repeat(" historical content", 640)
-			}
-			lastUser[session.ID] = sendTurn(t, core, session.ID, "local/assistant", body)
-		}
+		lastUser[session.ID] = sendTurn(t, core, session.ID, "local/assistant", session.ID+"-128")
 	}
 	if err := core.Close(); err != nil {
 		t.Fatal(err)
+	}
+	saved, err := readCommittedSnapshot(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, last := range lastUser {
+		turns, tail := 0, ""
+		for _, message := range saved.Messages[id] {
+			if message.Role == "user" {
+				turns++
+				tail = message.ID
+			}
+		}
+		if turns != 129 || tail != last {
+			t.Fatalf("session %s restored %d turns, last user %q, want 129 turns ending at %q", id, turns, tail, last)
+		}
 	}
 	app := startApp(t, binary, artifacts, "switch", data, "--local")
 	defer app.stop()

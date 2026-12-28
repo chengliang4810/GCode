@@ -34,16 +34,20 @@ func projectFilesTestCore(t *testing.T) *Host {
 
 func waitForProjectFiles(t *testing.T, core *Host, sessionIDs ...string) contracts.Snapshot {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
+	ctx, cancel := context.WithTimeout(t.Context(), workspacefs.ProjectScanTimeout)
+	defer cancel()
+	events, err := core.Subscribe(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range events {
 		core.mu.Lock()
 		pending := len(core.projectScans) > 0
 		core.mu.Unlock()
 		if pending {
-			time.Sleep(time.Millisecond)
 			continue
 		}
-		state, err := core.Snapshot(t.Context(), sessionIDs...)
+		state, err := core.Snapshot(ctx, sessionIDs...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -54,9 +58,8 @@ func waitForProjectFiles(t *testing.T, core *Host, sessionIDs ...string) contrac
 		if !loading {
 			return state
 		}
-		time.Sleep(time.Millisecond)
 	}
-	t.Fatal("project file loading did not reach a terminal state")
+	t.Fatalf("project file loading did not reach a terminal state before the subscription closed: %v", ctx.Err())
 	return contracts.Snapshot{}
 }
 

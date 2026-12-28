@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+const ProjectScanTimeout = 30 * time.Second
+
 type Scans map[string]*Refresh
 
 type Refresh struct {
@@ -41,7 +43,7 @@ func (r *Refresh) Wait() (context.Context, context.CancelFunc) {
 		}
 		r.started.Store(true)
 	}
-	return context.WithTimeout(r.ctx, 30*time.Second)
+	return context.WithTimeout(r.ctx, ProjectScanTimeout)
 }
 
 func (s Scans) Finish(id string, task *Refresh) (current bool, rescan bool) {

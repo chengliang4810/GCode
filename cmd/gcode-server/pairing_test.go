@@ -6,7 +6,6 @@ import (
 	"flag"
 	"log"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -107,10 +106,6 @@ func TestPairCommandWritesCodeFileWithoutPrintingIt(t *testing.T) {
 	if !strings.Contains(stdout, path) {
 		t.Fatal("stdout does not state where the code went")
 	}
-	// 静态 token 已彻底取消：--pair 不得再生成 server.json。
-	if _, err := os.Stat(filepath.Join(directory, "server.json")); !os.IsNotExist(err) {
-		t.Fatalf("--pair still writes the removed static token file: %v", err)
-	}
 	if runtime.GOOS == "windows" {
 		t.Log("skipping POSIX permission assertion: Windows does not enforce 0600")
 	} else if info, err := os.Stat(path); err != nil {
@@ -164,34 +159,6 @@ func TestPairCommandReportsBusyEntryAndPointsAtRuntimePairing(t *testing.T) {
 	}
 	if _, err := os.Stat(pairingCodePath(directory)); !os.IsNotExist(err) {
 		t.Fatalf("busy entry was written to: %v", err)
-	}
-}
-
-// 静态共享 token 随 RM2 取消：旗标本身必须不存在，否则运维会以为还能拿 token。
-func TestShowTokenFlagIsRemoved(t *testing.T) {
-	console, err := os.CreateTemp(t.TempDir(), "stdout")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer console.Close()
-	previousArgs, previousFlags := os.Args, flag.CommandLine
-	previousStdout, previousLog := os.Stdout, log.Writer()
-	os.Args = []string{"gcode-server", "--version"}
-	flag.CommandLine = flag.NewFlagSet("gcode-server-test", flag.ContinueOnError)
-	os.Stdout = console
-	defer func() {
-		os.Args, flag.CommandLine = previousArgs, previousFlags
-		os.Stdout = previousStdout
-		log.SetOutput(previousLog)
-	}()
-	if err := run(); err != nil {
-		t.Fatalf("--version = %v", err)
-	}
-	if flag.CommandLine.Lookup("show-token") != nil {
-		t.Fatal("--show-token still exists after the static token model was removed")
-	}
-	if flag.CommandLine.Lookup("pair") == nil {
-		t.Fatal("--pair is not registered")
 	}
 }
 

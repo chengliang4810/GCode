@@ -185,9 +185,17 @@ func pruneModelCaptures(parent *os.Root, state diagnostics.DiskState, now time.T
 		if !item.IsDir() || !strings.HasPrefix(key, "call-") || !validDiagnosticName(key) {
 			continue
 		}
-		info, err := item.Info()
+		// On Windows a directory listing can predate the last write inside
+		// the directory. Use the same metadata source as the removal check.
+		info, err := parent.Lstat(item.Name())
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			result = errors.Join(result, err)
+			continue
+		}
+		if !info.IsDir() {
 			continue
 		}
 		if pending || !info.ModTime().After(cutoff) {

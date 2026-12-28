@@ -239,18 +239,27 @@ func TestWorkspaceOverflowEvidence(t *testing.T) {
 }
 
 func TestWorkspacePanelCombinationMatrix(t *testing.T) {
+	core := projectCore(t, t.TempDir(), completeChat)
 	for _, viewport := range []int{900, 1320, 1600} {
 		for mask := 0; mask < 8; mask++ {
 			t.Run(fmt.Sprintf("width-%d-panels-%03b", viewport, mask), func(t *testing.T) {
-				a := testApp(t)
+				a := openTestWindow(t, core)
 				a.selectSession(a.state.Sessions[0].ID)
 				a.workspace.OpenSurface("changes")
 				a.sidebar, a.right, a.files = mask&1 != 0, mask&2 != 0, mask&4 != 0
 				a.panelOpened = [3]uint64{1, 2, 3}
 				tt := ui.NewTester(a.View, float32(viewport), 880)
+				defer tt.Close()
 				var previous float32
-				for _, label := range []string{"Conversation pane", "Tools workspace", "Files explorer"} {
+				for _, column := range []struct {
+					label string
+					shown bool
+				}{{"Conversation pane", true}, {"Tools workspace", a.fit.Right}, {"Files explorer", a.fit.Files}} {
+					label := column.label
 					r, visible := tt.Find(label)
+					if visible != column.shown {
+						t.Fatalf("%s visibility = %t, want %t", label, visible, column.shown)
+					}
 					if !visible {
 						continue
 					}

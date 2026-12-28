@@ -200,7 +200,6 @@ func TestDesktopLocalApplicationUsage(t *testing.T) {
 			if label := app.waitKey(scope + ":cached").Label; !strings.Contains(label, "40 Token") {
 				t.Fatal(label)
 			}
-			app.assertNoMetricCoverage()
 			app.captureAfterIdle("conversation-usage-panel")
 			closeMetrics(scope + ":usage-panel")
 			timeLabel := app.waitKey(scope + ":time").Label

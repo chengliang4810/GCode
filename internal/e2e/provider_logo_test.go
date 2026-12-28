@@ -130,9 +130,6 @@ func TestDesktopLocalProviderLogo(t *testing.T) {
 						}
 					}
 				}
-				if activityTreeContains(tree, "Choose a built-in brand logo or fetch") {
-					return fmt.Errorf("removed introductory text remains")
-				}
 				return nil
 			})
 			app.capture("builtin-logo-picker")

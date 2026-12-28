@@ -199,9 +199,8 @@ func TestBackgroundViewsDoNotStartResourceWork(t *testing.T) {
 		t.Fatal("controller did not prepare background before view")
 	}
 	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.settingsView() }, 900, 900)
-	for range 10 {
-		tt.Frame()
-	}
+	defer tt.Close()
+	tt.Frame()
 	if app.background.Bitmap != prepared {
 		t.Fatal("redrawing settings discarded the loaded background")
 	}

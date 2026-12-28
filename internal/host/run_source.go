@@ -2,11 +2,11 @@ package host
 
 import (
 	"context"
-	"gcode/internal/gitworkspace"
-	sessions "gcode/internal/session"
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/gitworkspace"
+	sessions "gcode/internal/session"
 )
 
 // Observe the actual execution directory on the run worker, never while holding
@@ -25,8 +25,12 @@ func (e *Host) refreshRunSource(ctx context.Context, session contracts.Session, 
 	if err != nil || ctx.Err() != nil || repo == nil || repo.Root == "" || (repo.Branch == "" && repo.Head == "") {
 		return nil
 	}
-	observed := repo.Source(session.CWD)
+	return e.commitRunSource(ctx, session, run, started, repo.Source(session.CWD))
+}
 
+func (e *Host) commitRunSource(ctx context.Context, session contracts.Session, run *sessions.Execution,
+	started time.Time, observed *contracts.ConversationSourceContext,
+) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.closed || ctx.Err() != nil || e.runs[session.ID] != run {
@@ -46,7 +50,7 @@ func (e *Host) refreshRunSource(ctx context.Context, session contracts.Session, 
 		return gitworkspace.ErrWorktreeChanged
 	}
 	priorBranch, priorSource := current.Branch, current.SourceContext
-	current.Branch, current.SourceContext = repo.Branch, observed
+	current.Branch, current.SourceContext = observed.Branch, observed
 	e.journal.MarkDirty(session.ID)
 	if err := e.persistLocked(session.ID); err != nil {
 		e.state.Sessions[index].Branch, e.state.Sessions[index].SourceContext = priorBranch, priorSource

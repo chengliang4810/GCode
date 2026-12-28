@@ -81,14 +81,13 @@ func TestHookInputUsesPublicSnakeCase(t *testing.T) {
 	if err := json.Unmarshal(raw, &input); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"hook_event_name", "session_id", "transcript_path", "cwd", "tool_name", "tool_use_id", "tool_input", "tool_response", "agent_type"} {
+	public := []string{"hook_event_name", "session_id", "transcript_path", "cwd", "tool_name", "tool_use_id", "tool_input", "tool_response", "agent_type"}
+	if len(input) != len(public) {
+		t.Fatalf("unexpected public hook fields: %s", raw)
+	}
+	for _, key := range public {
 		if _, exists := input[key]; !exists {
 			t.Errorf("missing %s: %s", key, raw)
-		}
-	}
-	for _, key := range []string{"hookEventName", "sessionId", "runId", "run_id", "parentSessionId", "toolCallId", "userInputId"} {
-		if _, exists := input[key]; exists {
-			t.Errorf("internal/removed field %s: %s", key, raw)
 		}
 	}
 	if _, ok := input["tool_response"].(map[string]any); !ok {

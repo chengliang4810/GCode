@@ -83,16 +83,16 @@ func TestEvidenceDirectoryDefaultsToTemporaryEvidenceRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resolved, err := filepath.EvalSymlinks(defaultEvidenceDir()); err == nil && !within(resolved, got) {
-		t.Fatalf("default evidence directory %q is outside %q", got, resolved)
+	want, err := filepath.EvalSymlinks(defaultEvidenceDir())
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !within(got, got) || within(root, got) {
-		t.Fatalf("default evidence directory %q leaked into the checkout %q", got, root)
+	if got != want || within(root, got) {
+		t.Fatalf("default evidence directory = %q, want %q outside checkout %q", got, want, root)
 	}
-	for _, outside := range []string{filepath.Join(os.TempDir(), "gcode-e2e-other")} {
-		if _, err := evidenceDirectory(root, outside); err == nil {
-			t.Fatalf("arbitrary absolute directory %q accepted", outside)
-		}
+	outside := filepath.Join(os.TempDir(), "gcode-e2e-other")
+	if _, err := evidenceDirectory(root, outside); err == nil {
+		t.Fatalf("arbitrary absolute directory %q accepted", outside)
 	}
 }
 

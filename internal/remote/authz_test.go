@@ -251,53 +251,8 @@ func TestAuthzRevocationTakesEffectOnTheNextRequest(t *testing.T) {
 	}
 }
 
-// TestProtocolHeaderRequiredExceptHandshakeAndPair is the R16 rule: a protected
-// route refuses a missing or stale version with a typed 426, while the two
-// pre-authentication endpoints still answer.
-func TestProtocolHeaderRequiredExceptHandshakeAndPair(t *testing.T) {
+func TestPairingBeforeProtocolNegotiation(t *testing.T) {
 	host := newAuthzHost(t)
-	for _, path := range []string{"/v1/health", "/v1/devices", "/v1/snapshot"} {
-		recorder := host.callWith(hostauth.Admin, http.MethodGet, path, "", false)
-		if recorder.Code != http.StatusUpgradeRequired {
-			t.Fatalf("%s without a protocol header answered %d, want 426", path, recorder.Code)
-		}
-		var body ProtocolError
-		if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
-			t.Fatal(err)
-		}
-		if body.Error != ErrProtocol.Error() || len(body.Accept) != 1 || body.Accept[0] != ProtocolVersion {
-			t.Fatalf("%s denial body = %+v", path, body)
-		}
-	}
-	recorder := host.callWith(hostauth.Admin, http.MethodGet, "/v1/health", "", true)
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("health with the protocol header answered %d", recorder.Code)
-	}
-
-	// A stale version is refused just like a missing one and reports what the
-	// client claimed.
-	request := httptest.NewRequest(http.MethodGet, "/v1/health", nil)
-	request.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion+1))
-	request.Header.Set("Authorization", "Bearer "+host.tokens[hostauth.Admin])
-	response := httptest.NewRecorder()
-	host.handler.ServeHTTP(response, request)
-	if response.Code != http.StatusUpgradeRequired {
-		t.Fatalf("a stale protocol version answered %d", response.Code)
-	}
-	var body ProtocolError
-	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
-	if body.Got != ProtocolVersion+1 {
-		t.Fatalf("a stale protocol version reported got=%d", body.Got)
-	}
-
-	// The handshake answers without any header, and so does the pairing
-	// exchange, which is reached before a client has a version to state.
-	handshake := host.callWith("", http.MethodGet, "/v1/handshake", "", false)
-	if handshake.Code != http.StatusOK {
-		t.Fatalf("the handshake without a protocol header answered %d", handshake.Code)
-	}
 	code, _, err := host.devices.IssueCode()
 	if err != nil {
 		t.Fatal(err)

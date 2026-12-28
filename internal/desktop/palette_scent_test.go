@@ -36,6 +36,8 @@ func TestPaletteResultCarriesWhereTheMatchLives(t *testing.T) {
 // Semantic distance: the words people use reach the page that holds the
 // setting, instead of forcing them to learn the page's own name first.
 func TestPaletteFindsSettingsByEverydayWords(t *testing.T) {
+	a := testApp(t)
+	a.toggleCommandPalette()
 	for _, tc := range []struct{ query, section string }{
 		{"font size", "Appearance"},
 		{"text size", "Appearance"},
@@ -45,8 +47,6 @@ func TestPaletteFindsSettingsByEverydayWords(t *testing.T) {
 		{"快捷键", "Shortcuts"},
 		{"language", "General"},
 	} {
-		a := testApp(t)
-		a.toggleCommandPalette()
 		a.paletteQuery = tc.query
 		a.refreshPaletteSearch()
 		found := false

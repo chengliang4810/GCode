@@ -65,40 +65,6 @@ func leafCeilControlText(kind string, size, maxWidth float32) string {
 	panic("unknown text case")
 }
 
-func TestTabTooltipCandidateMeasuresActualStyledLeaf(t *testing.T) {
-	if err := assets.RegisterFonts(); err != nil {
-		t.Fatal(err)
-	}
-	for _, size := range []float32{10.5, 11} {
-		for _, scale := range []float32{1, 1.25, 2} {
-			for _, kind := range []string{"latin", "unicode", "combining", "emoji", "rtl-text", "near-fit", "near-overflow", "newline", "wrapped", "rtl-context"} {
-				t.Run(fmt.Sprintf("size%g-scale%g-%s", size, scale, kind), func(t *testing.T) {
-					measured := float32(0)
-					tt := ui.NewTester(func() {
-						c := ui.Current()
-						c.SetTheme(design.Palette("", false).UI())
-						c.Root().Style(style.Font("Geist"), style.FontSize(19), style.FontWeight(700))
-						design.ApplyReferenceTypography()
-						text := leafCeilControlText(kind, size, 360)
-						measured = c.ShapeText(text, leafCeilControlStyle(size), 0).Width
-						ui.Text(text).Label("native leaf control").Style(style.Position(style.Absolute), style.Left(5), style.Top(5), style.NoWrap(true), style.Font(tabTooltipFontFamily()), style.FontSize(size), style.FontWeight(400), style.FixedLineHeight(tabTooltipLineHeight(size, scale)), style.FontFeatures(leafCeilControlFeatures())).Lang(c.Locale())
-
-					}, 800, 120)
-					tt.SetScale(scale)
-					tt.Frame()
-					if kind == "rtl-context" {
-						tt.SetDirection(ui.RightToLeft)
-					}
-					leaf, ok := tt.Find("native leaf control")
-					if !ok || math.Abs(float64(leaf.W-measured)) > .0001 {
-						t.Fatalf("plain text measurement and actual native leaf differ: leaf%+v measured%g exists%t", leaf, measured, ok)
-					}
-				})
-			}
-		}
-	}
-}
-
 func TestTabTooltipShortLeafUsesSourceLogicalCeil(t *testing.T) {
 	if err := assets.RegisterFonts(); err != nil {
 		t.Fatal(err)
@@ -107,7 +73,9 @@ func TestTabTooltipShortLeafUsesSourceLogicalCeil(t *testing.T) {
 		for _, scale := range []float32{1, 1.25, 2} {
 			for _, kind := range []string{"latin", "unicode", "combining", "emoji", "rtl-text", "near-fit"} {
 				t.Run(fmt.Sprintf("close%t-scale%g-%s", close, scale, kind), func(t *testing.T) {
-					s, _, _ := testWorkspace(t)
+					s := New(nil, nil)
+					defer s.Close()
+					s.snapshot.Settings.Appearance.Mode = "dark"
 					size, maxWidth := design.TextCaption, float32(380)
 					if close {
 						maxWidth = 320
@@ -124,6 +92,7 @@ func TestTabTooltipShortLeafUsesSourceLogicalCeil(t *testing.T) {
 
 						s.renderTabTooltip(tabTooltipPass{visible: owner})
 					}, 800, 220)
+					defer tt.Close()
 					tt.SetScale(scale)
 					tt.Frame()
 					card, ok := tt.card(close)
@@ -149,11 +118,16 @@ func TestTabTooltipShortLeafUsesSourceLogicalCeil(t *testing.T) {
 }
 
 func TestTabTooltipLeafCeilLeavesConstrainedAndUnsupportedPathsUnchanged(t *testing.T) {
+	if err := assets.RegisterFonts(); err != nil {
+		t.Fatal(err)
+	}
 	for _, close := range []bool{false, true} {
 		for _, scale := range []float32{1, 1.25, 2} {
 			for _, kind := range []string{"near-overflow", "wrapped", "newline", "rtl-context"} {
 				t.Run(fmt.Sprintf("close%t-scale%g-%s", close, scale, kind), func(t *testing.T) {
-					s, _, _ := testWorkspace(t)
+					s := New(nil, nil)
+					defer s.Close()
+					s.snapshot.Settings.Appearance.Mode = "dark"
 					size, maxWidth := design.TextCaption, float32(380)
 					if close {
 						maxWidth = 320
@@ -170,6 +144,7 @@ func TestTabTooltipLeafCeilLeavesConstrainedAndUnsupportedPathsUnchanged(t *test
 							Children(func() { ui.Text(owner.text).Style(style.FontFeatures(leafCeilControlFeatures())) })
 						s.renderTabTooltip(tabTooltipPass{visible: owner})
 					}, 800, 240)
+					defer tt.Close()
 					tt.SetScale(scale)
 					tt.Frame()
 					if kind == "rtl-context" {

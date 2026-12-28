@@ -2,7 +2,7 @@ package desktop
 
 import (
 	"context"
-	"strings"
+	"slices"
 	"testing"
 
 	"gcode/internal/design"
@@ -35,7 +35,7 @@ func TestThreadNamingDefaultsAndResetsToCurrentConversationModel(t *testing.T) {
 	}
 }
 
-func TestSettingsPagesRenderWithoutVoiceOrHorizontalOverflow(t *testing.T) {
+func TestSettingsPagesFitNarrowWindowsAndSurviveResize(t *testing.T) {
 	app, _ := settingsTestApp(t)
 	for _, section := range app.sections() {
 		t.Run(section, func(t *testing.T) {
@@ -48,9 +48,6 @@ func TestSettingsPagesRenderWithoutVoiceOrHorizontalOverflow(t *testing.T) {
 				t.Fatal("missing page heading")
 			}
 			for _, text := range tt.Texts() {
-				if strings.EqualFold(text, "Voice") || strings.Contains(strings.ToLower(text), "dictation") {
-					t.Fatalf("voice leaked into %s", section)
-				}
 				r, ok := tt.Find(text)
 				if ok && r.W > 0 && (r.X < -1 || r.X+r.W > 901) {
 					t.Fatalf("horizontal overflow for %q: %+v", text, r)
@@ -454,8 +451,8 @@ func TestFilesAutosaveOnlyShowsOriginalDelayChoices(t *testing.T) {
 	app.state.Settings.Files.Autosave = false
 	app.saveSettings()
 	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.settingsView() }, 900, 600)
-	if tt.HasText("Autosave delay") || tt.HasText("Line numbers") {
-		t.Fatal("unavailable or non-reference control is visible")
+	if tt.HasText("Autosave delay") {
+		t.Fatal("autosave delay is visible while autosave is off")
 	}
 	if err := tt.Click("Toggle Autosave"); err != nil {
 		t.Fatal(err)
@@ -466,11 +463,14 @@ func TestFilesAutosaveOnlyShowsOriginalDelayChoices(t *testing.T) {
 	if err := tt.Click("Choose Autosave delay"); err != nil {
 		t.Fatal(err)
 	}
-	if !tt.HasText("1.5 s") || !tt.HasText("600 ms") || tt.HasText("10000 ms") {
-		t.Fatal("autosave options differ from the reference")
+	var choices []string
+	for _, item := range tt.AccessAll() {
+		if item.Role == ui.RoleListItem && item.Selectable {
+			choices = append(choices, item.Name)
+		}
 	}
-	if option, ok := tt.AccessByRole(ui.RoleListItem, "1.5 s"); !ok || !option.Selectable {
-		t.Fatalf("autosave option does not expose the displayed unit: %+v", option)
+	if !slices.Equal(choices, []string{"300 ms", "600 ms", "900 ms", "1.5 s", "3 s"}) {
+		t.Fatalf("selectable autosave choices: %q", choices)
 	}
 	if err := tt.Click("600 ms"); err != nil {
 		t.Fatal(err)

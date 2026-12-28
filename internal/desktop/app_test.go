@@ -18,6 +18,7 @@ import (
 	"gcode/internal/model"
 	"gcode/internal/modelcatalog"
 	"gcode/internal/storage"
+	"gcode/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -62,7 +63,12 @@ func desktopExecute(t testing.TB, core contracts.Service, command contracts.Oper
 
 func awaitDesktopSnapshot(t testing.TB, core contracts.Service, sessionID string, ready func(contracts.Snapshot) bool) contracts.Snapshot {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	return awaitDesktopSnapshotWithin(t, core, sessionID, 10*time.Second, ready)
+}
+
+func awaitDesktopSnapshotWithin(t testing.TB, core contracts.Service, sessionID string, timeout time.Duration, ready func(contracts.Snapshot) bool) contracts.Snapshot {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), timeout)
 	defer cancel()
 	events, err := core.Subscribe(ctx, sessionID)
 	if err != nil {
@@ -98,7 +104,31 @@ func testApp(t testing.TB) *App {
 	return projectApp(t, t.TempDir(), completeChat)
 }
 
-func projectApp(t testing.TB, path string, respond http.HandlerFunc) *App {
+func createDesktopProject(t testing.TB, core contracts.Service, dir, name string) string {
+	t.Helper()
+	path, err := filepath.Abs(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	desktopExecute(t, core, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: path, Name: name}})
+	var id string
+	awaitDesktopSnapshotWithin(t, core, "", workspace.ProjectScanTimeout, func(s contracts.Snapshot) bool {
+		for _, project := range s.Projects {
+			if project.Path != path {
+				continue
+			}
+			if project.FilesState == contracts.LoadError {
+				t.Fatalf("initial scan of %q failed: %s", path, project.FilesError)
+			}
+			id = project.ID
+			return project.FilesState == contracts.LoadReady
+		}
+		return false
+	})
+	return id
+}
+
+func projectCore(t testing.TB, path string, respond http.HandlerFunc) *host.Host {
 	t.Helper()
 	server := httptest.NewServer(respond)
 	t.Cleanup(server.Close)
@@ -110,17 +140,31 @@ func projectApp(t testing.TB, path string, respond http.HandlerFunc) *App {
 	desktopExecute(t, core, contracts.UpdateSettings{Settings: &settings})
 	config := model.Provider{ID: "local", Name: "Local", Protocol: model.Chat, BaseURL: server.URL, Models: []model.Model{{ID: "assistant", ReasoningLevels: []string{"low", "medium", "high", "max"}}}}
 	desktopExecute(t, core, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}})
-	desktopExecute(t, core, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: path, Name: "Project"}})
-	snapshot := awaitDesktopSnapshot(t, core, "", func(s contracts.Snapshot) bool { return s.Projects[0].FilesState == contracts.LoadReady })
+	projectID := createDesktopProject(t, core, path, "Project")
 	for _, title := range []string{"Second conversation", "First conversation"} {
-		desktopExecute(t, core, contracts.CreateSession{ProjectID: snapshot.Projects[0].ID, Name: title})
+		desktopExecute(t, core, contracts.CreateSession{ProjectID: projectID, Name: title})
 	}
-	app, err := New(core)
+	return core
+}
+
+func projectApp(t testing.TB, path string, respond http.HandlerFunc) *App {
+	t.Helper()
+	app, err := New(projectCore(t, path, respond))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(app.Close)
 	app.ensureComposerFooterRefs(false)
+	return app
+}
+
+func openTestWindow(t *testing.T, core *host.Host) *App {
+	t.Helper()
+	app, err := NewWithOptions(core, Options{KeepServiceOpen: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(app.Close)
 	return app
 }
 
@@ -194,8 +238,8 @@ func historyApp(t *testing.T) *App {
 	a := testApp(t)
 	first, second := a.state.Sessions[0].ID, a.state.Sessions[1].ID
 	for _, id := range []string{second, first} {
-		for n := range 5 {
-			sendDesktopMessage(t, a, id, fmt.Sprintf("Message %d %s", n, strings.Repeat("A line in the conversation.\n", 6)))
+		for n := range 2 {
+			sendDesktopMessage(t, a, id, fmt.Sprintf("Message %d %s", n, strings.Repeat("A line in the conversation.\n", 22)))
 		}
 	}
 	a.apply(desktopSnapshot(t, a.service, first, second))
@@ -204,12 +248,9 @@ func historyApp(t *testing.T) *App {
 
 func addDesktopProject(t *testing.T, a *App) string {
 	t.Helper()
-	desktopExecute(t, a.service, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir(), Name: "Second project"}})
-	snapshot := awaitDesktopSnapshot(t, a.service, a.sessionID, func(s contracts.Snapshot) bool {
-		return len(s.Projects) > 1 && s.Projects[len(s.Projects)-1].FilesState == contracts.LoadReady
-	})
+	projectID := createDesktopProject(t, a.service, t.TempDir(), "Second project")
 	a.apply(desktopSnapshot(t, a.service, a.sessionScopeIDs()...))
-	return snapshot.Projects[len(snapshot.Projects)-1].ID
+	return projectID
 }
 
 func addDesktopSession(t *testing.T, a *App, projectID, name string) string {

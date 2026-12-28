@@ -166,6 +166,7 @@ func TestPrepareOutputLineAndByteLimits(t *testing.T) {
 	}{
 		{"exact bytes", fullLine, false},
 		{"one more byte", fullLine + "!", true},
+		{"crossing multibyte character", strings.Repeat("中", maxToolBytes/3+1), true},
 		{"exact lines", fullPage, false},
 		{"one more line", fullPage + "!", true},
 		{"one more blank", fullPage + "\n", true},

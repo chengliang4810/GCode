@@ -3,8 +3,6 @@ package host
 import (
 	"context"
 	"errors"
-	"gcode/internal/gitworkspace"
-	sessions "gcode/internal/session"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,7 +17,9 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/gitworkspace"
 	"gcode/internal/model"
+	sessions "gcode/internal/session"
 )
 
 func TestRunSourceRefreshesFollowUpAndQueuedTaskFromActualCWD(t *testing.T) {
@@ -120,7 +120,14 @@ func TestRunSourcePersistsOnlyTheObservedSession(t *testing.T) {
 	run.ID = "observed-run"
 	core.runs[session.ID] = run
 	core.mu.Unlock()
-	if err := core.refreshRunSource(t.Context(), session, run, gitworkspace.InspectSource); err != nil {
+	started := time.Now()
+	repo, err := gitworkspace.InspectSource(t.Context(), session.CWD)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := repo.Source(session.CWD)
+	expected := *source
+	if err := core.commitRunSource(t.Context(), session, run, started, source); err != nil {
 		t.Fatal(err)
 	}
 	core.mu.Lock()
@@ -129,8 +136,8 @@ func TestRunSourcePersistsOnlyTheObservedSession(t *testing.T) {
 	unchanged := core.state.Sessions[core.state.SessionIndex(other.ID)]
 	projectBranch := core.state.Projects[0].Branch
 	core.mu.Unlock()
-	if observed.SourceContext == nil || observed.SourceContext.Branch != "main" || observed.WorktreeID != "" {
-		t.Fatalf("refresh changed checkout selection or did not observe source: %+v", observed)
+	if observed.Branch != "main" || observed.WorktreeID != "" || expected.HeadSHA == "" || !reflect.DeepEqual(observed.SourceContext, &expected) {
+		t.Fatalf("unexpected checkout or source: %+v, want %+v", observed, expected)
 	}
 	if !reflect.DeepEqual(unchanged, other) || projectBranch != "project-observation" {
 		t.Fatal("run observation leaked into another conversation or project")
@@ -144,21 +151,22 @@ func TestRunSourcePersistsOnlyTheObservedSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, candidate := range state.Sessions {
-		if candidate.ID != session.ID || candidate.SourceContext == nil {
-			continue
-		}
-		actual, expected := *candidate.SourceContext, *observed.SourceContext
-		if !actual.ObservedAt.Equal(expected.ObservedAt) {
-			t.Fatalf("persisted observation time changed: got %s, want %s", actual.ObservedAt, expected.ObservedAt)
-		}
-		actual.ObservedAt, expected.ObservedAt = time.Time{}, time.Time{}
-		if !reflect.DeepEqual(actual, expected) {
-			t.Fatalf("persisted source changed: got %+v, want %+v", actual, expected)
-		}
-		return
+	otherIndex := state.SessionIndex(other.ID)
+	if otherIndex < 0 || !reflect.DeepEqual(state.Sessions[otherIndex].SourceContext, other.SourceContext) {
+		t.Fatal("another conversation's source changed on disk")
 	}
-	t.Fatal("latest run source was not restored from disk")
+	index := state.SessionIndex(session.ID)
+	if index < 0 || state.Sessions[index].SourceContext == nil {
+		t.Fatal("latest run source was not restored from disk")
+	}
+	actual := *state.Sessions[index].SourceContext
+	if !actual.ObservedAt.Equal(expected.ObservedAt) {
+		t.Fatalf("persisted observation time changed: got %s, want %s", actual.ObservedAt, expected.ObservedAt)
+	}
+	actual.ObservedAt = expected.ObservedAt
+	if actual != expected {
+		t.Fatalf("persisted source changed: got %+v, want %+v", actual, expected)
+	}
 }
 
 func TestRunSourceDiscardsLateCanceledAndFailedObservations(t *testing.T) {
@@ -211,15 +219,21 @@ func TestRunSourceDiscardsLateCanceledAndFailedObservations(t *testing.T) {
 }
 
 func TestRunSourceSupportsDetachedAndUnbornHEAD(t *testing.T) {
-	detached := temporaryGitRepository(t)
-	head := runGitTest(t, detached, "rev-parse", "HEAD")
-	runGitTest(t, detached, "checkout", "--detach")
-	unborn := t.TempDir()
-	runGitTest(t, unborn, "init", "-b", "unborn")
-	for _, test := range []struct{ path, branch, head string }{
-		{path: detached, head: head}, {path: unborn, branch: "unborn"},
+	project := contracts.Project{ID: "project", Path: temporaryGitRepository(t)}
+	head := runGitTest(t, project.Path, "rev-parse", "HEAD")
+	dir := filepath.Join(t.TempDir(), "linked checkout")
+	runGitTest(t, project.Path, "worktree", "add", "--detach", dir)
+	for _, test := range []struct{ branch, head string }{
+		{head: head}, {branch: "unborn"},
 	} {
-		repo, err := gitworkspace.InspectSource(t.Context(), test.path)
+		if test.branch != "" {
+			runGitTest(t, dir, "switch", "--orphan", test.branch)
+		}
+		session := contracts.Session{CWD: dir, Branch: test.branch, WorktreeID: gitworkspace.WorktreeID(dir)}
+		if next, err := gitworkspace.PrepareWorkspace(t.Context(), session, project, false); err != nil || next.CWD != dir {
+			t.Fatalf("prepare branch %q: cwd %q, error %v", test.branch, next.CWD, err)
+		}
+		repo, err := gitworkspace.InspectSource(t.Context(), dir)
 		if err != nil || repo.Branch != test.branch || repo.Head != test.head {
 			t.Fatalf("source inspection = %+v, %v; want branch %q, head %q", repo, err, test.branch, test.head)
 		}

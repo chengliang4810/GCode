@@ -2,6 +2,7 @@ package design
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -25,6 +26,13 @@ func TestFrozenResolvedThemeCatalog(t *testing.T) {
 			families[variant.FamilyID] = true
 			if variant.Source.URL == "" || variant.Source.Revision == "" || variant.Source.License == "" || !strings.HasPrefix(variant.Source.AssetHash, "sha256:") {
 				t.Fatal("incomplete source provenance")
+			}
+			if len(variant.Colors) != 26 {
+				t.Fatalf("got %d color roles, want 26", len(variant.Colors))
+			}
+			a := variant.Accent
+			if a.Primary == "" || a.Strong == "" || a.On == "" || a.Selection == "" || a.Caret == "" || slices.Contains(a.Glyph[:], "") {
+				t.Fatalf("incomplete theme accent: %+v", a)
 			}
 			p := Palette(variant.ID, variant.Appearance == "dark")
 			if p.ID != variant.ID || p.Background.A != 255 || p.Text.A != 255 || len(p.Syntax) < 12 {

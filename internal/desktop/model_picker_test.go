@@ -12,7 +12,6 @@ import (
 
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -154,9 +153,6 @@ func TestModelPickerUnifiedNavigation(t *testing.T) {
 	if !tt.Focused("Search models") {
 		t.Fatal("explicit search did not focus")
 	}
-	if _, ok := tt.Find("Change model"); ok {
-		t.Fatal("removed intermediate page remains")
-	}
 	if err := tt.Click("Team"); err != nil {
 		t.Fatal(err)
 	}
@@ -171,10 +167,6 @@ func TestModelPickerUnifiedNavigation(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	if a.modelMenuOpen() {
 		t.Fatal("Escape did not close the menu directly")
-	}
-	payload, _ := json.Marshal(a.state.Settings.General)
-	if strings.Contains(string(payload), "compactModelPicker") {
-		t.Fatal("removed setting is persisted")
 	}
 }
 
@@ -443,28 +435,6 @@ func TestModelSearchMatchesProviderName(t *testing.T) {
 		if row.provider.ID != "team" {
 			t.Fatal("search mixed provider scopes")
 		}
-	}
-}
-
-func TestModelPickerRemovedFavoriteAndNumberShortcuts(t *testing.T) {
-	a := catalogApp(t)
-	tt := ui.NewTester(a.View, 1320, 880)
-	if err := openTestModelList(tt, "Select model"); err != nil {
-		t.Fatal(err)
-	}
-	before := a.modelID
-	settingsBefore, _ := json.Marshal(a.state.Settings.ModelPicker)
-	tt.Key(0, ui.KeyDown)
-	tt.Key(ui.Cmd|ui.Shift, ui.KeyF)
-	for key := ui.Key1; key <= ui.Key9; key++ {
-		tt.Key(ui.Cmd, key)
-	}
-	settingsAfter, _ := json.Marshal(a.state.Settings.ModelPicker)
-	if a.modelID != before || string(settingsBefore) != string(settingsAfter) {
-		t.Fatal("removed picker shortcuts changed model configuration")
-	}
-	if tt.HasText("Favorites") || strings.Contains(string(settingsAfter), "favorites") {
-		t.Fatal("model favorites remain in the UI or settings")
 	}
 }
 

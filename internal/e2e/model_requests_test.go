@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -14,7 +15,9 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/diagnostics"
+	"gcode/internal/host"
 	"gcode/internal/model"
+	"gcode/internal/storage"
 )
 
 func TestDesktopLocalModelRequests(t *testing.T) {
@@ -29,7 +32,21 @@ func TestDesktopLocalModelRequests(t *testing.T) {
 			app := startApp(t, binary, artifacts, "setup", data, "--local", "--appearance", mode, "--language", language, "--width", width, "--height", "750")
 			app.waitChecked("Detailed diagnostics", false)
 			app.act("settings-model-requests", "press", "")
-			app.waitKey("model-requests-empty")
+			app.await("empty request list", func() error {
+				tree, err := app.client.tree()
+				if err != nil {
+					return err
+				}
+				if _, err := tree.findKey("model-request-open-0"); err == nil {
+					return fmt.Errorf("unexpected recorded request before enabling diagnostics")
+				}
+				if notice, err := tree.findKey("model-requests-space"); err == nil && notice.Label != "" {
+					t.Log(notice.Label)
+					return nil
+				}
+				_, err = tree.findKey("model-requests-empty")
+				return err
+			})
 			app.act("dialog-close", "press", "")
 			app.act("Detailed diagnostics", "press", "")
 			app.await("diagnostics enabled", func() error {
@@ -68,7 +85,16 @@ data: [DONE]
 			if !t.Run("capture", func(t *testing.T) {
 				t.Setenv("HOME", artifacts)
 				t.Setenv("USERPROFILE", artifacts)
-				core := openProfile(t, data)
+				store, err := storage.Open(storage.Options{Directory: data})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer store.Close()
+				core, err := openExecutionCore(t, host.Options{Storage: store})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer core.Close()
 				execute(t, core, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: model.Provider{ID: "local", Name: "Local", BaseURL: server.URL, Protocol: model.Chat, Models: []model.Model{{ID: "assistant"}}}}})
 				execute(t, core, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: workspace}})
 				execute(t, core, contracts.CreateSession{ProjectID: snapshot(t, core).Projects[0].ID, Name: "Inspect model requests"})
@@ -76,11 +102,25 @@ data: [DONE]
 				sendTurn(t, core, id, "local/assistant", "Check the project.")
 				list, err := core.ListModelRequests(t.Context(), diagnostics.RequestQuery{})
 				if err != nil || len(list.Records) != 1 {
-					t.Fatalf("first capture: %d %v", len(list.Records), err)
+					t.Fatalf("first capture: %d, disk %q: %v", len(list.Records), list.Disk, err)
 				}
 				oldest = filepath.Join(data, "model-wire", list.Records[0].ID)
-				for i := range steps {
-					sendTurn(t, core, id, "local/assistant", fmt.Sprintf("Review step %d.", i+1))
+				raw, err := core.ReadModelRequest(t.Context(), list.Records[0].ID, diagnostics.Raw)
+				if err != nil {
+					t.Fatal(err)
+				}
+				metadata, err := json.Marshal(list.Records[0])
+				if err != nil {
+					t.Fatal(err)
+				}
+				sendTurn(t, core, id, "local/assistant", "Review the oldest retained request.")
+				// Fill the intervening rows with an actual capture. Both opened rows come from live turns.
+				for i := range steps - 1 {
+					if err := store.SaveModelCapture(diagnostics.Capture{
+						RequestID: "page", Attempt: i + 1, Request: []byte(raw), Metadata: metadata,
+					}); err != nil {
+						t.Fatal(err)
+					}
 				}
 				sendTurn(t, core, id, "local/assistant", "Review this module. token=sample-credential "+strings.Repeat("检查文本 ", 520))
 			}) {

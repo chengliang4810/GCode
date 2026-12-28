@@ -10,7 +10,7 @@ import (
 )
 
 func TestPTYDeliversChildOutputBeforeInput(t *testing.T) {
-	p, err := Start(Options{Path: "/bin/sh", Args: []string{"/bin/sh", "-c", "sleep 0.05; printf ready; read ignored"}, Env: os.Environ()})
+	p, err := Start(Options{Path: "/bin/sh", Args: []string{"/bin/sh", "-c", "printf ready; read ignored"}, Env: os.Environ()})
 	if err != nil {
 		t.Fatal(err)
 	}

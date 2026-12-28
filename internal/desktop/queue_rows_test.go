@@ -11,38 +11,42 @@ import (
 )
 
 func TestQueueRowsStayInsideComposerWidth(t *testing.T) {
-	for _, width := range []int{700, 1320, 2048} {
-		for _, dark := range []bool{false, true} {
-			for _, empty := range []bool{false, true} {
-				t.Run(fmt.Sprintf("width=%d/dark=%t/empty=%t", width, dark, empty), func(t *testing.T) {
-					a := queueRowApp(t)
-					a.state.Settings.Appearance.ThemeID = "gcode-light"
-					if dark {
-						a.state.Settings.Appearance.ThemeID = "gcode-dark"
-					}
-					if empty {
-						a.state.Messages[a.sessionID] = nil
-						a.state.Revision++
-					}
-					tt := ui.NewTester(a.View, float32(width), 880)
-					tt.Advance(time.Second)
-					tt.Frame()
-					surface := a.composerSurface
-					if surface.W <= 0 || surface.H <= 0 {
-						t.Fatalf("composer has no geometry: %+v", surface)
-					}
-					for _, label := range []string{"First queued message", "Second queued message", "Send as steering", "Edit queued message", "Remove queued message"} {
-						bounds, ok := tt.Find(label)
-						if !ok {
-							t.Fatalf("queue control missing: %s", label)
+	for _, dark := range []bool{false, true} {
+		for _, empty := range []bool{false, true} {
+			t.Run(fmt.Sprintf("dark=%t/empty=%t", dark, empty), func(t *testing.T) {
+				a := queueRowApp(t)
+				a.state.Settings.Appearance.ThemeID = "gcode-light"
+				if dark {
+					a.state.Settings.Appearance.ThemeID = "gcode-dark"
+				}
+				if empty {
+					a.state.Messages[a.sessionID] = nil
+					a.state.Revision++
+				}
+				tt := ui.NewTester(a.View, 700, 880)
+				defer tt.Close()
+				for _, width := range []int{700, 1320, 2048} {
+					t.Run(fmt.Sprintf("width=%d", width), func(t *testing.T) {
+						tt.Resize(float32(width), 880)
+						tt.Advance(time.Second)
+						tt.Frame()
+						surface := a.composerSurface
+						if surface.W <= 0 || surface.H <= 0 {
+							t.Fatalf("composer has no geometry: %+v", surface)
 						}
-						if bounds.X < surface.X || bounds.X+bounds.W > surface.X+surface.W || bounds.Y+bounds.H > surface.Y {
-							t.Fatalf("%s=%+v must stay above and within composer=%+v", label, bounds, surface)
+						for _, label := range []string{"First queued message", "Second queued message", "Send as steering", "Edit queued message", "Remove queued message"} {
+							bounds, ok := tt.Find(label)
+							if !ok {
+								t.Fatalf("queue control missing: %s", label)
+							}
+							if bounds.X < surface.X || bounds.X+bounds.W > surface.X+surface.W || bounds.Y+bounds.H > surface.Y {
+								t.Fatalf("%s=%+v must stay above and within composer=%+v", label, bounds, surface)
+							}
 						}
-					}
-					writeModelSurfaceEvidence(t, fmt.Sprintf("queue-width-%d-dark-%t-empty-%t", width, dark, empty), tt, map[string]any{"composer": surface})
-				})
-			}
+						writeModelSurfaceEvidence(t, fmt.Sprintf("queue-width-%d-dark-%t-empty-%t", width, dark, empty), tt, map[string]any{"composer": surface})
+					})
+				}
+			})
 		}
 	}
 }

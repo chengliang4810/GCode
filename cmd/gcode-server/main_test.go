@@ -74,10 +74,6 @@ func TestServerStartupFailurePersistsAndReleasesRuntimeLog(t *testing.T) {
 	if strings.Contains(stderr, "runtime log write failed") {
 		t.Fatalf("shutdown wrote after storage was closed: %s", stderr)
 	}
-	// 静态 token 已取消：首启只交付一次性配对码，且码不进任何日志或控制台。
-	if _, err := os.Stat(filepath.Join(directory, "server.json")); !os.IsNotExist(err) {
-		t.Fatalf("startup still writes the removed static token file: %v", err)
-	}
 	codeData, err := os.ReadFile(pairingCodePath(directory))
 	if err != nil {
 		t.Fatalf("first start wrote no pairing code file: %v", err)

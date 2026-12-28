@@ -89,12 +89,6 @@ func TestRemoteConnectionSettingsShowsStatusAndPairingActions(t *testing.T) {
 				t.Fatalf("%d wide: connection status is missing %q: %v", size.w, text, tt.Texts())
 			}
 		}
-		// The static shared token form is gone: pairing replaces it.
-		for _, text := range []string{"Remote API token", "Leave empty to keep the saved token", "Connect after restart", "Disconnect after restart"} {
-			if tt.HasText(text) {
-				t.Fatalf("%d wide: settings still offer the removed static token form %q", size.w, text)
-			}
-		}
 		pair, ok := tt.AccessByRole(ui.RoleButton, "Connect device")
 		if !ok {
 			t.Fatalf("%d wide: pairing action is not an accessible button", size.w)

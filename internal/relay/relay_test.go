@@ -697,16 +697,6 @@ func TestPeerWatchClosesASilentPeer(t *testing.T) {
 	}
 }
 
-// 慢客户端仍要有腾出队列空间的机会，但也不能无限期地占着转发路径。
-func TestForwardToClientGivesASlowLinkMoreThanAHeartbeat(t *testing.T) {
-	if time.Second <= 100*time.Millisecond {
-		t.Fatal("the relay's wait for a slow client did not grow")
-	}
-	if time.Second >= writeTimeout {
-		t.Fatal("the relay's wait for a slow client grew past a write timeout")
-	}
-}
-
 func TestRelaySharesHostBandwidthAcrossDirections(t *testing.T) {
 	f := newFixture(t, Limits{MaxFrameBytes: 512, HostBytesPerSecond: 1})
 	host := f.dialHost(t)

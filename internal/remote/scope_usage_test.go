@@ -143,6 +143,9 @@ func TestScopedSnapshotSubscriptionAndUsageRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !bytes.Contains(got, []byte(`"days":`)) || !bytes.Contains(got, []byte(`"summary":`)) {
+		t.Fatal("remote usage lost its days or summary field")
+	}
 	if !bytes.Equal(got, want) {
 		t.Fatal("remote usage did not preserve the core-owned report")
 	}

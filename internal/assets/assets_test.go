@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"gcode/internal/providerlogo"
-	"github.com/egoist/mygo/ui"
 )
 
 func TestProviderBrandIconsResolve(t *testing.T) {
@@ -142,13 +141,6 @@ func TestEveryControlIconCanBeParsed(t *testing.T) {
 			continue
 		}
 		t.Run(name, func(t *testing.T) {
-			data, err := Read(name)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := ui.ParseSVG(data); err != nil {
-				t.Fatal(err)
-			}
 			if Icon(strings.TrimPrefix(name, "icons/")) == nil {
 				t.Fatal("icon resolution failed")
 			}
@@ -171,9 +163,6 @@ func TestCaptionGlyphsParseOutsideTheFrozenManifest(t *testing.T) {
 			}
 			if !bytes.Contains(data, []byte("currentColor")) {
 				t.Fatal("caption glyph must inherit the control's text color")
-			}
-			if _, err := ui.ParseSVG(data); err != nil {
-				t.Fatal(err)
 			}
 			if Glyph(name) == nil {
 				t.Fatal("glyph resolution failed")

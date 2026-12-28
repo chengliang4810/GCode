@@ -32,11 +32,6 @@ func TestSidebarFooterSettingsAndUpdates(t *testing.T) {
 				a.checkForUpdates = func() { checks++ }
 				tt := ui.NewTester(a.View, float32(size.width), float32(size.height))
 				tt.SetLocale(language)
-				for _, label := range []string{a.t("Sign out")} {
-					if _, ok := tt.Find(label); ok {
-						t.Fatalf("removed sidebar control remains: %q", label)
-					}
-				}
 				labels := []string{"Check for updates…", "Devices", "Usage statistics", "Settings"}
 				var previous ui.Rect
 				for i, label := range labels {
@@ -54,9 +49,6 @@ func TestSidebarFooterSettingsAndUpdates(t *testing.T) {
 				}
 				if math.Abs(float64(a.visibleSidebarWidth-1-12-previous.X-previous.W)) > 1 {
 					t.Fatalf("footer icons do not align to the right: sidebar=%v last=%+v", a.visibleSidebarWidth, previous)
-				}
-				if _, ok := tt.Find(a.t("Pull requests")); ok {
-					t.Fatal("removed Git menu remains")
 				}
 				if checks != 0 {
 					t.Fatal("rendering checked for updates")

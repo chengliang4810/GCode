@@ -20,7 +20,9 @@ func TestTabTooltipUsesDetachedSystemFontAndSnappedLineBox(t *testing.T) {
 		for _, scale := range []float32{1, 1.25, 2} {
 			for _, rootFont := range []string{"Geist", "monospace"} {
 				t.Run(fmt.Sprintf("close%t-scale%g-root%s", close, scale, rootFont), func(t *testing.T) {
-					s, _, _ := testWorkspace(t)
+					s := New(nil, nil)
+					defer s.Close()
+					s.snapshot.Settings.Appearance.Mode = "dark"
 					text := "Tab02.txt"
 					owner := &tabTooltipOwner{phase: tabTooltipVisible, text: text, x: 20, y: 20, close: close}
 					s.tabTooltip.owners = []*tabTooltipOwner{owner}
@@ -34,6 +36,7 @@ func TestTabTooltipUsesDetachedSystemFontAndSnappedLineBox(t *testing.T) {
 
 						s.renderTabTooltip(tabTooltipPass{visible: owner})
 					}, 500, 200)
+					defer tt.Close()
 					tt.SetScale(scale)
 					tt.Frame()
 					card, ok := tt.card(close)
