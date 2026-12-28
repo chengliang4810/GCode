@@ -1,0 +1,209 @@
+import Foundation
+
+enum WorkRoute: Hashable {
+    case boards, board(String), card(String, String)
+    case legion, squad(String), operation(String)
+    case memory
+    case conversation(String)
+
+    var sessionID: String? {
+        if case .conversation(let id) = self { return id }
+        return nil
+    }
+}
+
+struct Board: Decodable, Identifiable {
+    let id, projectId, name: String
+    let agent, modelId, pause: String?
+    let autoRun: Bool
+    let parallel: Int
+    let cards: [BoardCard]?
+
+    var running: Int { (cards ?? []).filter { $0.column == .doing }.count }
+}
+
+enum BoardColumn: String, Codable, CaseIterable {
+    case todo, doing, review, done
+}
+
+struct BoardCard: Decodable, Identifiable {
+    struct Event: Decodable {
+        let column: BoardColumn
+        let note, sessionId: String?
+    }
+    let id, title: String
+    let body, agent, modelId, reasoningLevel: String?
+    let column: BoardColumn
+    let sessionId, result, error, feedback: String?
+    let needsYou: Bool?
+    let history: [Event]?
+}
+
+struct EditBoard: Encodable {
+    enum Action: String, Encodable {
+        case saveBoard, deleteBoard, saveCard, deleteCard, moveCard, startCard, acceptCard, rejectCard
+    }
+    struct Settings: Encodable {
+        var id, projectId, name, agent, modelId: String
+        var autoRun: Bool
+        var parallel: Int
+        var pause: String
+
+        init(board: Board?, defaultProjectId: String) {
+            id = board?.id ?? ""
+            projectId = board?.projectId ?? defaultProjectId
+            name = board?.name ?? ""
+            agent = board?.agent ?? ""
+            modelId = board?.modelId ?? ""
+            autoRun = board?.autoRun ?? false
+            parallel = board?.parallel ?? 5
+            pause = board?.pause ?? ""
+        }
+    }
+    struct Card: Encodable {
+        var id, title, body, agent, modelId, reasoningLevel: String
+
+        init(card: BoardCard?) {
+            id = card?.id ?? ""
+            title = card?.title ?? ""
+            body = card?.body ?? ""
+            agent = card?.agent ?? ""
+            modelId = card?.modelId ?? ""
+            reasoningLevel = card?.reasoningLevel ?? ""
+        }
+    }
+    let action: Action
+    var boardId, cardId: String?
+    var board: Settings?
+    var card: Card?
+    var column: BoardColumn?
+    var index: Int?
+    var feedback: String?
+}
+
+struct LegionState: Decodable {
+    let squads: [LegionSquad]?
+    let operations: [LegionOperation]?
+}
+
+enum LegionTemplate: String, Codable, CaseIterable {
+    case light, standard, assault
+}
+
+struct LegionMember: Codable, Identifiable {
+    let id, role: String
+    var name: String
+    var agent, modelId, reasoning, area, instructions: String?
+}
+
+struct LegionSquad: Decodable, Identifiable {
+    let id, projectId, name: String
+    let template: LegionTemplate
+    let members: [LegionMember]
+    let orders, objectives: String?
+}
+
+enum LegionStage: String, Decodable {
+    case scouting, planning, implementing, reviewing, finalizing, accepted, failed, stopping, stopped
+    case awaitingPlan = "awaiting_plan"
+    case changesRequested = "changes_requested"
+    case awaitingAcceptance = "awaiting_acceptance"
+
+    var active: Bool { self != .accepted && self != .stopped }
+    var allowsRework: Bool { self == .awaitingPlan || self == .changesRequested || self == .awaitingAcceptance }
+}
+
+struct LegionOperation: Decodable, Identifiable {
+    struct Assignment: Decodable {
+        let memberId, task: String
+        let paths: [String]?
+    }
+    struct Job: Decodable, Identifiable {
+        let id, memberId, status, task: String
+        let stage: LegionStage
+        let round: Int
+        let paths: [String]?
+        let feedback, sessionId, worktreePath, branch, output, error: String?
+    }
+    let id, projectId, squadId, squadName, task: String
+    let template: LegionTemplate
+    let members: [LegionMember]
+    let stage: LegionStage
+    let round: Int
+    let orders, objectives, plan, review, feedback, winnerId, summary, error: String?
+    let assignments: [Assignment]?
+    let jobs: [Job]?
+
+    func memberName(_ id: String) -> String { members.first { $0.id == id }?.name ?? id }
+
+    var canRetry: Bool {
+        stage == .failed && !(jobs ?? []).contains { $0.status == "starting" || $0.status == "running" }
+    }
+}
+
+struct EditLegion: Encodable {
+    enum Action: String, Encodable {
+        case createSquad = "create_squad"
+        case updateSquad = "update_squad"
+        case deleteSquad = "delete_squad"
+        case deploy, confirm, rework, accept, retry, stop
+    }
+    let action: Action
+    var projectId, squadId, operationId, name: String?
+    var template: LegionTemplate?
+    var members: [LegionMember]?
+    var orders, objectives, task, feedback, memberId: String?
+}
+
+struct MemoryState: Decodable {
+    let restricted: Bool?
+    let enabled, autoCapture: Bool
+    let entries: [MemoryEntry]?
+
+    func entries(in scope: String?, matching query: String = "") -> [MemoryEntry] {
+        (entries ?? []).filter { entry in
+            (scope == nil || scope == (entry.projectId ?? "")) &&
+                (query.isEmpty || entry.content.localizedCaseInsensitiveContains(query))
+        }
+    }
+}
+
+struct MemoryEntry: Decodable, Identifiable, Equatable {
+    let id, content, source, updatedAt: String
+    let projectId, sessionId: String?
+    var revision: String { id + "@" + updatedAt }
+}
+
+struct EditMemory: Encodable {
+    enum Action: String, Encodable {
+        case save, delete, clear, toggle
+        case clearAll = "clear_all"
+        case toggleCapture = "toggle_capture"
+    }
+    let action: Action
+    var id, projectId, content, expected: String?
+    var enabled = false
+
+    static func clear(scope: String?, entries: [MemoryEntry]) -> EditMemory {
+        EditMemory(action: scope == nil ? .clearAll : .clear, projectId: scope,
+                   expected: entries.map(\.revision).joined(separator: "\n"))
+    }
+
+    static func validContent(_ text: String) -> Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text.unicodeScalars.count <= 500
+    }
+}
+
+struct MemoryRemoval {
+    let title: String
+    let message: String
+    let command: EditMemory
+    let entries: [MemoryEntry]
+
+    func matches(_ state: MemoryState) -> Bool {
+        if command.action == .delete {
+            return state.entries?.first { $0.id == command.id } == entries.first
+        }
+        return state.entries(in: command.projectId) == entries
+    }
+}

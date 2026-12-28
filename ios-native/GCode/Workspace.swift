@@ -1,0 +1,431 @@
+import SwiftUI
+import Hostkit
+import SwiftTerm
+import MarkdownUI
+
+struct MarkdownMessage: View {
+    let source: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(MarkdownSplitter.split(source)) { block in
+                switch block.kind {
+                case .details(let title):
+                    DisclosureGroup(title) { Markdown(CJKStrong.rescue(block.text)).linkMenu(block.text) }
+                case .alert(let title):
+                    GroupBox(title) { Markdown(CJKStrong.rescue(block.text)).linkMenu(block.text) }
+                case .code(let language):
+                    Markdown {
+                        CodeBlock(language: language.isEmpty ? nil : language, content: block.text)
+                    }.contextMenu {
+                        WebLinks(urls: WebLinks.detect(block.text).map(\.url))
+                        Button("复制代码") { UIPasteboard.general.string = block.text }
+                    }
+                case .math: Text(block.text).font(.system(.body, design: .monospaced))
+                default: Markdown(CJKStrong.rescue(block.text)).linkMenu(block.text)
+                }
+            }
+        }
+    }
+}
+
+struct ProjectFiles: View {
+    struct File: Decodable, Identifiable {
+        let name, kind, path, ref: String
+        enum CodingKeys: String, CodingKey { case name, kind, path, ref = "id" }
+        var id: String { path }
+    }
+    struct Directory: Decodable { var files: [File]?; var truncated: Bool? }
+    let client: HostkitClient
+    let project: String
+    var path: String = ""
+    @State private var items: Directory?
+    @State private var search = ""
+    @State private var prompt = false
+    @State private var removal = false
+    @State private var target: File?
+    @State private var folder = false
+    @State private var name = ""
+    @State private var pending = false
+    func change(_ operation: @escaping () throws -> Void) {
+        pending = true
+        Task {
+            defer { pending = false }
+            do {
+                try await Task.detached { try operation() }.value
+                retry += 1
+            } catch { failure = error.localizedDescription }
+        }
+    }
+    @State private var failure = ""
+    @State private var retry = 0
+    var body: some View {
+        List {
+            if !failure.isEmpty { Button(failure + " · 重试") { retry += 1 } }
+            else if items == nil { ProgressView() }
+            if items?.truncated == true { Text("目录过大，宿主只返回部分文件") }
+            ForEach((items?.files ?? []).filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }) { f in
+                NavigationLink {
+                    if f.kind == "directory" { ProjectFiles(client: client, project: project, path: f.path) }
+                    else { Preview(client: client, project: project, file: f) }
+                } label: { Label(f.name, systemImage: f.kind == "directory" ? "folder" : "doc") }
+                .contextMenu {
+                    if !f.ref.isEmpty {
+                        Button("重命名") { target = f; name = f.name; prompt = true }
+                        Button("删除", role: .destructive) { target = f; removal = true }
+                    }
+                }
+            }
+        }.disabled(pending).searchable(text: $search).navigationTitle(path.isEmpty ? "文件" : path)
+        .toolbar {
+            Menu {
+                Button("新建文件") { target = nil; folder = false; name = ""; prompt = true }
+                Button("新建目录") { target = nil; folder = true; name = ""; prompt = true }
+                Button("刷新") { retry += 1 }
+            } label: { Image(systemName: "ellipsis.circle") }.disabled(pending)
+        }
+        .alert(target != nil ? "重命名" : (folder ? "新建目录" : "新建文件"), isPresented: $prompt) {
+            TextField("名称", text: $name)
+            Button("保存") {
+                let value = name, isFolder = folder
+                if let ref = target?.ref { change { try client.renameFile(ref, name: value) } }
+                else { change { try client.createFile(project, directory: path, name: value, folder: isFolder) } }
+            }.disabled(name.isEmpty)
+            Button("取消", role: .cancel) {}
+        }
+        .confirmDeletion("永久删除 " + (target?.name ?? "") + "？", isPresented: $removal) {
+            if let ref = target?.ref { change { try client.deleteFile(ref) } }
+        }
+        .task(id: retry) {
+            failure = ""
+            do {
+                let c = client, pid = project, dir = path
+                items = try await Task.detached {
+                    try JSONDecoder().decode(Directory.self, from: c.files(pid, path: dir))
+                }.value
+            } catch { failure = error.localizedDescription }
+        }
+    }
+
+    struct Preview: View {
+        let client: HostkitClient
+        let project: String
+        let file: File
+        @State private var text: String?
+        @State private var document = ""
+        @State private var editing = false
+        @State private var draft = ""
+        @State private var problem = ""
+        @State private var saving = false
+        @State private var preview = false
+        var body: some View {
+            VStack {
+                if text != nil && ["htm", "html"].contains((file.name as NSString).pathExtension.lowercased()) {
+                    Picker("查看方式", selection: $preview) {
+                        Text("源码").tag(false)
+                        Text("静态预览").tag(true)
+                    }.pickerStyle(.segmented).padding(.horizontal)
+                }
+                if preview, let text { HTMLPreview(html: text) }
+                else {
+                    ScrollView([.horizontal,.vertical]) {
+                        if !problem.isEmpty && !editing { Text(problem) }
+                        else if let text { Text(verbatim: text).font(.system(size: 13, design: .monospaced)).textSelection(.enabled).padding() }
+                        else { ProgressView() }
+                    }
+                }
+            }.navigationTitle(file.name).toolbar {
+                if let text, !file.ref.isEmpty {
+                    Button("编辑") {
+                        let c = client, ref = file.ref
+                        saving = true
+                        Task {
+                            defer { saving = false }
+                            do {
+                                if document.isEmpty {
+                                    document = try await Task.detached {
+                                        var error: NSError?
+                                        let id = c.openEditor(ref, original: text, error: &error)
+                                        if let error { throw error }
+                                        return id
+                                    }.value
+                                }
+                                draft = text
+                                problem = ""
+                                editing = true
+                            } catch { problem = error.localizedDescription }
+                        }
+                    }.disabled(saving)
+                }
+            }.sheet(isPresented: $editing) {
+                NavigationStack {
+                    VStack {
+                        if !problem.isEmpty { Text(problem).foregroundStyle(.red) }
+                        TextEditor(text: $draft).font(.code).autocorrectionDisabled().textInputAutocapitalization(.never)
+                    }.navigationTitle(file.name).toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("取消") { editing = false } }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("保存") {
+                                guard let old = text else { return }
+                                let value = draft, ref = file.ref, binding = document, c = client
+                                saving = true
+                                Task {
+                                    defer { saving = false }
+                                    do {
+                                        try await Task.detached { try c.saveFile(ref, documentID: binding, original: old, text: value) }.value
+                                        text = value
+                                        editing = false
+                                    } catch { problem = error.localizedDescription }
+                                }
+                            }
+                        }
+                    }
+                }.disabled(saving).interactiveDismissDisabled(saving || draft != text)
+            }.task {
+                let c = client, pid = project, path = file.path
+                do { text = try await Task.detached { String(decoding: try c.preview(pid, path: path), as: UTF8.self) }.value }
+                catch { problem = error.localizedDescription }
+            }
+        }
+    }
+}
+
+struct MessageHistory: View {
+    struct Page: Decodable { let Messages: [Message]; let Next: String; let Total: Int }
+    let client: HostkitClient
+    let session: String
+    @State private var rows = [Message]()
+    @State private var cursor = ""
+    @State private var next = ""
+    @State private var failure = ""
+    @State private var loading = true
+    var body: some View {
+        List {
+            ForEach(rows) { message in MessageContent(item: message).textSelection(.enabled) }
+            if loading { ProgressView() }
+            else if !failure.isEmpty { Text(failure) }
+            else if !next.isEmpty { Button("下一页") { cursor = next } }
+        }.navigationTitle("历史消息").task(id: cursor) {
+            loading = true
+            defer { loading = false }
+            let c = client, id = session, after = cursor
+            do {
+                let page = try await Task.detached { try JSONDecoder().decode(Page.self, from: c.history(id, after: after)) }.value
+                rows += page.Messages
+                next = page.Next
+            } catch { failure = error.localizedDescription }
+        }
+    }
+}
+
+struct Terminals: View {
+    @ObservedObject var host: Connection
+    let client: HostkitClient
+    @State private var project = ""
+    @State private var ending: String?
+    @State private var errorMessage = ""
+    var body: some View {
+        List {
+            Picker("项目", selection: $project) {
+                Text("全部").tag("")
+                ForEach(host.frame?.Projects ?? []) { Text($0.Title).tag($0.id) }
+            }
+            if !errorMessage.isEmpty { Text(errorMessage).foregroundStyle(.red) }
+            ForEach((host.frame?.Terminals ?? []).filter { project.isEmpty || $0.Project == project }) { term in
+                NavigationLink(term.Title.isEmpty ? term.id : term.Title) {
+                    TerminalSession(client: client, id: term.id).navigationTitle(term.Title)
+                        .browserLinks(client, choices: (host.frame?.Sessions ?? []).filter { !$0.Archived && !$0.id.isEmpty })
+                }.swipeActions { Button("结束", role: .destructive) { ending = term.id } }
+            }
+        }.navigationTitle("终端")
+        .toolbar {
+            Button("新建") {
+                let pid = project
+                run { try client.createTerminal(pid, sessionID: "") }
+            }
+        }
+        .confirmationDialog("结束宿主上的终端进程？", isPresented: Binding(get: { ending != nil }, set: { if !$0 { ending = nil } }), presenting: ending) { id in
+            Button("结束", role: .destructive) { run { try client.endTerminal(id) } }
+        }
+    }
+    private func run(_ body: @escaping () throws -> Void) {
+        Task {
+            errorMessage = ""
+            do { try await Task.detached { try body() }.value }
+            catch { errorMessage = error.localizedDescription }
+        }
+    }
+}
+
+struct TerminalSession: View {
+    let client: HostkitClient
+    let id: String
+    @State private var stream: HostkitTerminal?
+    @State private var failure = ""
+    @State private var retry = 0
+    var body: some View {
+        VStack {
+            if !failure.isEmpty { Button(failure + " · 重连") { retry += 1 } }
+            if let stream { Console(stream: stream, failure: $failure).id(retry) }
+            else if failure.isEmpty { ProgressView() }
+        }.task(id: retry) {
+            stream?.detach()
+            stream = nil
+            failure = ""
+            let c = client, target = id
+            do {
+                let result = try await Task.detached { try c.attach(target) }.value
+                if Task.isCancelled { result.detach() } else { stream = result }
+            } catch { failure = error.localizedDescription }
+        }.onDisappear { stream?.detach(); stream = nil }
+    }
+
+    struct Console: UIViewRepresentable {
+        let stream: HostkitTerminal
+        @Binding var failure: String
+        @Environment(\.openURL) private var openURL
+        func makeCoordinator() -> Coordinator { Coordinator(stream, $failure, openURL) }
+        func makeUIView(context: Context) -> TerminalView {
+            let view = TerminalView(frame: .zero)
+            view.terminalDelegate = context.coordinator
+            context.coordinator.read(view)
+            return view
+        }
+        func updateUIView(_ view: TerminalView, context: Context) {}
+        static func dismantleUIView(_ view: TerminalView, coordinator: Coordinator) {
+            view.terminalDelegate = nil
+            coordinator.stream.detach()
+        }
+
+        final class Coordinator: NSObject, TerminalViewDelegate {
+            let stream: HostkitTerminal
+            let output = DispatchQueue(label: "dev.gcode.terminal.input")
+            let failure: Binding<String>
+            let openURL: OpenURLAction
+            init(_ stream: HostkitTerminal, _ failure: Binding<String>, _ openURL: OpenURLAction) {
+                self.stream = stream; self.failure = failure; self.openURL = openURL
+            }
+            func read(_ view: TerminalView) {
+                DispatchQueue.global(qos: .userInitiated).async { [weak view, stream, failure] in
+                    do {
+                        while view != nil {
+                            let data = try stream.receive()
+                            if data.isEmpty { break }
+                            DispatchQueue.main.sync { view?.feed(byteArray: Array(data)[...]) }
+                        }
+                        DispatchQueue.main.async { if view != nil { failure.wrappedValue = "终端已断开" } }
+                    } catch { DispatchQueue.main.async { if view != nil { failure.wrappedValue = error.localizedDescription } } }
+                }
+            }
+            func send(source: TerminalView, data: ArraySlice<UInt8>) {
+                let bytes = Data(data)
+                output.async { [stream, failure] in
+                    do { try stream.sendBytes(bytes) }
+                    catch { DispatchQueue.main.async { failure.wrappedValue = error.localizedDescription } }
+                }
+            }
+            func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
+                output.async { [stream] in try? stream.fit(newCols, rows: newRows) }
+            }
+            func setTerminalTitle(source: TerminalView, title: String) {}
+            func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
+            func scrolled(source: TerminalView, position: Double) {}
+            func requestOpenLink(source: TerminalView, link: String, params: [String:String]) {
+                if let url = WebAddress.parse(link) { openURL(url) }
+            }
+            func bell(source: TerminalView) { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
+            func clipboardCopy(source: TerminalView, content: Data) { UIPasteboard.general.string = String(data: content, encoding: .utf8) }
+            func clipboardRead(source: TerminalView) -> Data? { nil }
+            func iTermContent(source: TerminalView, content: ArraySlice<UInt8>) {}
+            func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
+        }
+    }
+}
+
+struct QueueCard: View {
+    @ObservedObject var host: Connection
+    let client: HostkitClient
+    let session: String
+    let item: Message
+    let queue: [Message]
+    @State private var editing = false
+    @State private var removing = false
+    @State private var draft = ""
+    private var key: String { String(item.id.dropFirst(6)) }
+    private func run(_ work: @escaping () throws -> Void) {
+        Task {
+            do { try await Task.detached { try work() }.value; editing = false }
+            catch { host.problem = error.localizedDescription }
+        }
+    }
+    var body: some View {
+        VStack(alignment: .leading) {
+            HStack {
+                Label("排队中", systemImage: "clock").font(.caption.weight(.medium)).foregroundStyle(Theme.Text.secondary)
+                Spacer()
+                Button("插话") { run { try client.steerQueued(session, id_: key) } }
+                Menu {
+                    Button("编辑") { draft = item.Text; editing = true }
+                    if let n = queue.firstIndex(where: { $0.id == item.id }) {
+                        if n > 0 {
+                            Button("上移") { run { try client.moveQueued(session, id_: key, target: String(queue[n-1].id.dropFirst(6)), after: false) } }
+                        }
+                        if n+1 < queue.count {
+                            Button("下移") { run { try client.moveQueued(session, id_: key, target: String(queue[n+1].id.dropFirst(6)), after: true) } }
+                        }
+                    }
+                    Button("移除", role: .destructive) { removing = true }
+                } label: { Image(systemName: "ellipsis.circle") }
+            }
+            LinkedText(item.Text)
+        }
+        .padding(12)
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous))
+        .confirmationDialog("移除排队消息？", isPresented: $removing) {
+            Button("移除", role: .destructive) { run { try client.removeQueued(session, id_: key) } }
+        }
+        .sheet(isPresented: $editing) {
+            NavigationStack {
+                TextEditor(text: $draft).padding().navigationTitle("编辑排队消息").toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("取消") { editing = false } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("保存") {
+                            let text = draft
+                            run { try client.editQueued(session, id_: key, text: text) }
+                        }.disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct MessageContent: View {
+    let item: Message
+    @Environment(\.computerBrowser) private var browser
+    var body: some View {
+        switch item.Role {
+        case "activity":
+            ActivityDisclosure(automaticallyExpanded: item.Expanded == true) {
+                ForEach(item.Activity ?? []) { step in MessageContent(item: step) }
+            } label: { Text(verbatim: item.Text) }
+        case "user": LinkedText(item.Text)
+        case "reasoning": Label(item.Text, systemImage: "brain").foregroundStyle(.secondary)
+        case "attachment": Label(item.Text, systemImage: "paperclip")
+        case "tool", "tool-error", "agent":
+            let title = Label([item.Text, item.Caption ?? ""].filter { !$0.isEmpty }.joined(separator: " "), systemImage: item.toolSymbol)
+                .font(.subheadline).foregroundStyle(item.Role == "tool-error" ? Color.red : .secondary)
+            if let detail = item.Detail, !detail.isEmpty {
+                ActivityDisclosure(automaticallyExpanded: false) {
+                    ScrollView(.horizontal) {
+                        LinkedText(detail).font(.code).textSelection(.enabled)
+                    }
+                } label: { title }
+            } else { title }
+            if item.Browser == true, let browser {
+                Button("查看电脑浏览器", systemImage: "globe") { browser(.agent(nil)) }
+                    .buttonStyle(.borderless)
+            }
+        default: MarkdownMessage(source: item.Text)
+        }
+    }
+}
