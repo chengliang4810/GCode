@@ -67,8 +67,8 @@ func (a *App) renderSessionRow(session contracts.Session, renameActive, selected
 			Style(s.Height(rowHeight))
 	} else {
 		row = controlSidebarConversationRow(session.Title, sidebarConversationStyle{
-			Selected: selected,
-		})
+			Selected: selected, Unread: session.Unread,
+		}, a.palette)
 	}
 	row.Key("sidebar-session:" + session.ID)
 	hovered := ui.NewSignal(false)
@@ -187,7 +187,7 @@ func (a *App) renderSessionRow(session contracts.Session, renameActive, selected
 					}
 				})
 			} else {
-				ui.Text(session.Title).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(design.TextSize(design.TextBase)), s.FontWeight(500))
+				ui.Text(session.Title).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 				// A conversation that already sits in a split leaf says so with
 				// a split mark beside its name; the row stays a normal row, not
 				// a disabled one, because pressing it still focuses that leaf

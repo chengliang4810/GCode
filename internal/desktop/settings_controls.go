@@ -642,16 +642,24 @@ func controlSidebarEmptyRow(label string) ui.Element {
 
 // Sidebar rows render one fixed compact line; details live in the hover card.
 type sidebarConversationStyle struct {
-	Selected bool
+	Selected, Unread bool
 }
 
-func controlSidebarConversationRow(label string, style sidebarConversationStyle) ui.Element {
+func controlSidebarConversationRow(label string, style sidebarConversationStyle, palette design.Tokens) ui.Element {
 	height := design.Sidebar().RowHeight +
 		max(0, design.TextSize(design.TextBase)-design.TextBase)*1.5
 	// Keep the shared row's center alignment: the content row is as tall as
 	// the row itself, so stretching it would pin it under the top padding
 	// and read low.
-	return controlSidebarRow(label, style.Selected).Style(mygostyle.Height(height), mygostyle.Padding(4, design.Sidebar().RowPaddingX), mygostyle.Justify(mygostyle.Start))
+	row := controlSidebarRow(label, style.Selected).Style(mygostyle.Height(height), mygostyle.Padding(4, design.Sidebar().RowPaddingX),
+		mygostyle.Justify(mygostyle.Start), mygostyle.FontSize(design.TextSize(design.TextNavigation)))
+	if style.Unread {
+		row.Style(mygostyle.FontWeight(600))
+	} else if !style.Selected {
+		row.Style(mygostyle.TextColor(palette.NavigationText()), mygostyle.Hover(mygostyle.TextColor(mygostyle.Palette.Text)),
+			mygostyle.FocusVisible(mygostyle.TextColor(mygostyle.Palette.Text)))
+	}
+	return row
 }
 
 // Sidebar rows reveal their full context in one shared hover card: the title

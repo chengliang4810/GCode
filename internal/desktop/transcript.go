@@ -297,11 +297,12 @@ func (a *App) activityGroup(row transcriptRow, message contracts.Message, status
 		})
 		hovered := ui.NewSignal(false)
 		trigger.OnHover(func(over bool) { hovered.Set(over) })
+		secondary := a.palette.TranscriptSecondary()
 		color := func() style.Color {
 			if hovered.Get() || trigger.FocusVisible() {
 				return a.palette.Text
 			}
-			return a.palette.Muted
+			return secondary
 		}
 		trigger.Children(func() {
 			titleRow := ui.Row().Style(style.MinWidth(0), style.Shrink(1), style.Height(headerHeight), style.Align(style.Center), style.Gap(8))
@@ -323,7 +324,7 @@ func (a *App) activityGroup(row transcriptRow, message contracts.Message, status
 						a.workingDisplayContent(statusSession, status, true)
 						return
 					}
-					text := ui.Text(title).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(color), style.MinWidth(0), style.Shrink(1), style.SingleLine(true))
+					text := ui.Text(title).Style(style.FontSize(design.TextSize(design.TextNavigation)), style.TextColor(color), style.MinWidth(0), style.Shrink(1), style.SingleLine(true))
 					// Compact mode shows the worked duration instead of the
 					// counts. Anchor the tip to the visible label so it points at
 					// that text rather than the middle of the full-width row, and
