@@ -27,7 +27,7 @@ type RunToolOptions struct {
 	EnvFile       string
 	OpenOutput    func(context.Context) (io.WriteCloser, string, error)
 	TaskStarted   func(string)
-	TaskCompleted func(contracts.BackgroundTask, string)
+	TaskCompleted func(contracts.BackgroundTask, model.ToolOutput)
 }
 
 const (
@@ -42,7 +42,7 @@ type BackgroundTasks struct {
 	env           map[string]string
 	openOutput    func(context.Context) (io.WriteCloser, string, error)
 	taskStarted   func(string)
-	taskCompleted func(contracts.BackgroundTask, string)
+	taskCompleted func(contracts.BackgroundTask, model.ToolOutput)
 	mu            sync.Mutex
 	closed        bool
 	tasks         map[string]*backgroundTask
@@ -110,6 +110,18 @@ func (r *BackgroundTasks) List() []contracts.BackgroundTask {
 	}
 	slices.SortFunc(tasks, func(a, b contracts.BackgroundTask) int { return strings.Compare(a.ID, b.ID) })
 	return tasks
+}
+
+// Inspect does not copy stdout or stderr, wait for the process, or claim its result.
+func (r *BackgroundTasks) Inspect(id string) (contracts.BackgroundTask, time.Time, error) {
+	task, err := r.find(id)
+	if err != nil {
+		return contracts.BackgroundTask{}, time.Time{}, err
+	}
+	detail := task.detail()
+	task.output.preview.Lock()
+	defer task.output.preview.Unlock()
+	return detail, task.output.lastWrite, nil
 }
 
 func (task *backgroundTask) detail() contracts.BackgroundTask {
@@ -362,6 +374,17 @@ func (t shellTool) start(cwd, command, description string, publish bool, timeout
 		}
 		err = errors.Join(err, task.output.Close())
 		r.mu.Lock()
+		_, published := r.tasks[task.id]
+		var report model.ToolOutput
+		if published && r.taskCompleted != nil {
+			// Promotion is decided under the same lock as closing task.done.
+			// Saving a long preview must not block inspection or cancellation.
+			r.mu.Unlock()
+			var saveErr error
+			report, saveErr = task.completionOutput()
+			err = errors.Join(err, saveErr)
+			r.mu.Lock()
+		}
 		task.mu.Lock()
 		task.finishedAt = time.Now()
 		task.exitCode = cmd.ProcessState.ExitCode()
@@ -376,7 +399,6 @@ func (t shellTool) start(cwd, command, description string, publish bool, timeout
 			task.status = "completed"
 		}
 		task.mu.Unlock()
-		_, published := r.tasks[task.id]
 		if published {
 			r.active--
 			r.completed = append(r.completed, task.id)
@@ -389,10 +411,25 @@ func (t shellTool) start(cwd, command, description string, publish bool, timeout
 		r.mu.Unlock()
 		if published && r.taskCompleted != nil {
 			<-task.announced
-			r.taskCompleted(task.detail(), truncateChars(task.output.String(), 2048))
+			r.taskCompleted(task.detail(), report)
 		}
 	}()
 	return task, nil
+}
+
+func (task *backgroundTask) completionOutput() (model.ToolOutput, error) {
+	text := task.output.String()
+	report := model.ToolOutput{Text: truncateChars(text, 2048), OutputFile: task.output.OutputPath()}
+	if len(report.Text) == len(text) || report.OutputFile != "" || task.output.streamErr != nil {
+		return report, nil
+	}
+	// The command fits in the normal tool window but not in a notification.
+	if err := task.output.preserve(); err != nil {
+		return report, task.output.Close()
+	}
+	err := task.output.Close()
+	report.OutputFile = task.output.OutputPath()
+	return report, err
 }
 
 func (r *BackgroundTasks) find(id string) (*backgroundTask, error) {
@@ -422,7 +459,7 @@ type taskOutputTool struct{ owner *BackgroundTasks }
 
 func (taskOutputTool) Concurrent() bool { return true }
 func (taskOutputTool) Definition() model.Tool {
-	return toolDefinition("task_output", "Read a session task's output.", map[string]any{
+	return toolDefinition("task_output", "Retrieve detailed output only when needed. Completion is automatic. Do not poll or use this to wait.", map[string]any{
 		"task_id": map[string]any{"type": "string", "minLength": 1},
 		"block":   map[string]any{"type": "boolean", "default": true},
 		"timeout": map[string]any{"type": "integer", "minimum": 0, "maximum": 600, "default": 30, "description": "Wait in seconds"},

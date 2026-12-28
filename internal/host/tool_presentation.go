@@ -12,10 +12,8 @@ func (e *Host) taskNameLocked(sessionID, taskID string) string {
 		}
 	}
 	if set := e.sessionTools[sessionID]; set != nil && set.tasks != nil {
-		for _, task := range set.tasks.List() {
-			if task.ID == taskID && strings.TrimSpace(task.Title) != "" {
-				return task.Title
-			}
+		if task, _, err := set.tasks.Inspect(taskID); err == nil {
+			return task.Title
 		}
 	}
 	return ""

@@ -86,13 +86,23 @@ func CloneSubagentProfiles(profiles []SubagentProfile) []SubagentProfile {
 }
 
 func ValidateSubagentProfiles(profiles []SubagentProfile) error {
-	seen := make(map[string]bool, len(profiles))
+	seen := make(map[string]map[SubagentProfileSource]bool, len(profiles))
 	for _, profile := range profiles {
-		if strings.TrimSpace(profile.ID) == "" || seen[profile.ID] ||
-			strings.ContainsAny(profile.ID, "/\\ \t\r\n") {
-			return fmt.Errorf("subagent IDs must be nonempty, unique and contain no spaces or slashes")
+		if strings.TrimSpace(profile.ID) == "" || strings.ContainsAny(profile.ID, "/\\ \t\r\n") {
+			return errors.New("subagent IDs must be nonempty and contain no spaces or slashes")
 		}
-		seen[profile.ID] = true
+		source := profile.Source
+		if source != SubagentProfileSourceGlobal && source != SubagentProfileSourceProject {
+			source = ""
+		}
+		scopes := seen[profile.ID]
+		if scopes == nil {
+			scopes = make(map[SubagentProfileSource]bool)
+			seen[profile.ID] = scopes
+		} else if source == "" || scopes[""] || scopes[source] {
+			return fmt.Errorf("subagent %q has overlapping settings", profile.ID)
+		}
+		scopes[source] = true
 		if strings.TrimSpace(profile.Name) == "" || strings.TrimSpace(profile.Description) == "" {
 			return fmt.Errorf("subagent %q needs a name and description", profile.ID)
 		}
@@ -189,6 +199,14 @@ func MergeSubagentProfiles(base, overlays []SubagentProfile) []SubagentProfile {
 		result[index] = overlay
 	}
 	return result
+}
+
+// FileSubagentOverrideIndex matches the discovery scope before a settings
+// overlay loses its source. An unscoped settings profile applies to both.
+func FileSubagentOverrideIndex(settings []SubagentProfile, file SubagentProfile) int {
+	return slices.IndexFunc(settings, func(saved SubagentProfile) bool {
+		return saved.ID == file.ID && (!IsFileSubagentProfile(saved) || saved.Source == file.Source)
+	})
 }
 
 // IsFileSubagentProfile reports whether the profile body belongs to Markdown.

@@ -132,7 +132,7 @@ func TestShellRejectsLongForegroundSleep(t *testing.T) {
 
 func TestBackgroundCompletionPublishedOnce(t *testing.T) {
 	completed := make(chan contracts.BackgroundTask, 4)
-	tools, owner := NewToolSet(t.Context(), RunToolOptions{TaskCompleted: func(task contracts.BackgroundTask, _ string) { completed <- task }})
+	tools, owner := NewToolSet(t.Context(), RunToolOptions{TaskCompleted: func(task contracts.BackgroundTask, _ model.ToolOutput) { completed <- task }})
 	defer owner.Close()
 	shell := ownedTool(t, tools, "shell")
 	executeOwned(t, shell, map[string]any{"command": "printf foreground"})
@@ -160,6 +160,55 @@ func TestBackgroundCompletionPublishedOnce(t *testing.T) {
 	}
 }
 
+func TestBackgroundCompletionPreservesOutputBeyondPreview(t *testing.T) {
+	for _, size := range []int{2048, 2049, maxToolBytes + 200} {
+		root := t.TempDir()
+		input := strings.Repeat("a", size-4) + "tail"
+		if err := os.WriteFile(filepath.Join(root, "source.txt"), []byte(input), 0600); err != nil {
+			t.Fatal(err)
+		}
+		result := make(chan model.ToolOutput, 1)
+		path := filepath.Join(root, "output.txt")
+		tools, owner := NewToolSet(t.Context(), RunToolOptions{
+			OpenOutput: func(context.Context) (io.WriteCloser, string, error) {
+				file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+				return file, path, err
+			},
+			TaskCompleted: func(task contracts.BackgroundTask, report model.ToolOutput) {
+				if task.Status != "completed" {
+					t.Errorf("command failed: %s", task.Error)
+				}
+				result <- report
+			},
+		})
+		t.Cleanup(owner.Close)
+		started, err := ownedTool(t, tools, "shell").Execute(t.Context(), root, json.RawMessage(`{"command":"cat source.txt","run_in_background":true}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case report := <-result:
+			id := started.Data.(map[string]any)["backgroundTaskId"].(string)
+			task, last, err := owner.Inspect(id)
+			if err != nil || last.IsZero() || last.After(task.FinishedAt) || len(report.Text) > 2048 {
+				t.Fatalf("output activity or preview missing: task=%+v activity=%v err=%v", task, last, err)
+			}
+			if size <= 2048 {
+				if report.Text != input || report.OutputFile != "" {
+					t.Fatal("short output was truncated or stored unnecessarily")
+				}
+				continue
+			}
+			full, err := os.ReadFile(report.OutputFile)
+			if err != nil || string(full) != input {
+				t.Fatalf("expected full %d-byte output, got %d bytes, %v", size, len(full), err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("notification did not arrive")
+		}
+	}
+}
+
 func TestBackgroundTaskRunsAndCanBeRetrieved(t *testing.T) {
 	tools, taskSet := NewToolSet(t.Context(), RunToolOptions{})
 	defer taskSet.Close()
@@ -183,7 +232,7 @@ func TestBackgroundTaskRunsAndCanBeRetrieved(t *testing.T) {
 func TestShellAutomaticallyContinuesAfterForegroundTimeout(t *testing.T) {
 	root := t.TempDir()
 	completed := make(chan contracts.BackgroundTask, 1)
-	tools, tasks := NewToolSet(t.Context(), RunToolOptions{Shell: "bash", TaskCompleted: func(task contracts.BackgroundTask, _ string) { completed <- task }})
+	tools, tasks := NewToolSet(t.Context(), RunToolOptions{Shell: "bash", TaskCompleted: func(task contracts.BackgroundTask, _ model.ToolOutput) { completed <- task }})
 	defer tasks.Close()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

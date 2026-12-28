@@ -8,7 +8,93 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/model"
+	"gcode/internal/resources"
+	"gcode/internal/session/delegation"
 )
+
+func TestFileSubagentProjectionMatchesPreparedDelegationBySource(t *testing.T) {
+	home, project, runtime := t.TempDir(), t.TempDir(), t.TempDir()
+	core := openStorageTestCore(t, home)
+	defer func() { _ = core.Close() }()
+	root := core.storage.ConfigDirectory()
+	writeAgentFile(t, root, "agents/reviewer.md", "---\nname: reviewer\ndescription: Global\nmodel: p/global\n---\nGLOBAL")
+	writeAgentFile(t, project, ".gcode/agents/reviewer.md", "---\nname: reviewer\ndescription: Project\nmodel: p/project\n---\nPROJECT")
+	if err := core.CreateProject(t.Context(), contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: project}}); err != nil {
+		t.Fatal(err)
+	}
+	provider := model.Provider{ID: "p", Name: "Reviews", Protocol: model.Chat, BaseURL: "https://example.test/v1",
+		Models: []model.Model{{ID: "global"}, {ID: "project"}, {ID: "manual"}, {ID: "parent"}}}
+	if err := core.SaveProvider(t.Context(), contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
+		t.Fatal(err)
+	}
+	state, err := core.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	projectID := state.Projects[0].ID
+	save := func(overrides ...contracts.SubagentProfile) {
+		t.Helper()
+		settings := currentSettings(t, core)
+		settings.Subagents = overrides
+		if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &settings}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(id, cwd string, source contracts.SubagentProfileSource, modelSource contracts.SubagentModelSource, want string) {
+		t.Helper()
+		if err := core.RefreshResources(t.Context(), contracts.RefreshResources{Action: contracts.ListFileAgents, ProjectID: id}); err != nil {
+			t.Fatal(err)
+		}
+		s, err := core.Snapshot(t.Context())
+		if err != nil || len(s.UserResources.FileAgents) != 1 {
+			t.Fatalf("discovery: %v, %+v", err, s.UserResources.FileAgents)
+		}
+		projected := s.UserResources.FileAgents[0]
+		prepared, err := resources.Prepare(root, runtime, cwd, "review", s.Settings.Subagents)
+		if err != nil {
+			t.Fatal(err)
+		}
+		batch, err := delegation.Parse([]byte(`{"agent":"reviewer","task":"Review"}`), prepared.Profiles)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parent := contracts.ModelSelection{ModelID: "p/parent", Reasoning: "high"}
+		task := batch.Tasks[0]
+		got := task.Selection(parent)
+		display := (delegation.Task{Profile: projected}).Selection(parent)
+		if projected.Source != source || projected.ModelSource != modelSource || task.Profile.Source != source ||
+			task.Profile.ModelSource != modelSource || got != display || got.ModelID != want ||
+			(want == parent.ModelID && (got != parent || projected.ModelStatus != contracts.SubagentModelStatusInherit)) ||
+			(want != parent.ModelID && projected.ModelStatus != contracts.SubagentModelStatusResolved) {
+			t.Fatalf("want %s %s %s, projection %+v, prepared %+v, delegation %+v", source, modelSource, want, projected, task.Profile, got)
+		}
+	}
+	const global, local = contracts.SubagentProfileSourceGlobal, contracts.SubagentProfileSourceProject
+	const manual, file = contracts.SubagentModelSourceSettings, contracts.SubagentModelSourceFile
+	override := contracts.SubagentProfile{ID: "reviewer", Name: "Reviewer", Description: "Review", Source: global,
+		ModelSource: manual, ModelSet: true, Model: &contracts.ModelSelection{ModelID: "p/manual"}}
+	save(override)
+	check("", "", global, manual, "p/manual")
+	check(projectID, project, local, file, "p/project")
+	override.Model = nil
+	save(override)
+	check(projectID, project, local, file, "p/project")
+	check("", "", global, manual, "p/parent")
+	projectOverride := override
+	projectOverride.Source, projectOverride.Model = local, &contracts.ModelSelection{ModelID: "p/manual"}
+	save(override, projectOverride)
+	if err := core.Close(); err != nil {
+		t.Fatal(err)
+	}
+	core = openStorageTestCore(t, home)
+	check(projectID, project, local, manual, "p/manual")
+	check("", "", global, manual, "p/parent")
+	override.Source = ""
+	save(override)
+	check(projectID, project, local, manual, "p/parent")
+	check("", "", global, manual, "p/parent")
+}
 
 func TestFileSubagentProjectionSeparatesFileBodyAndSettingsModel(t *testing.T) {
 	home := t.TempDir()

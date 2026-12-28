@@ -12,38 +12,49 @@ import (
 )
 
 type fileSubagentSettingsState struct {
-	loaded, loading bool
-	projectID       string
-	visible         *ui.Signal[bool]
-	revision        *ui.Signal[uint64]
-	saving          bool
-	profile         contracts.SubagentProfile
-	modelID, effort string
-	loadErr, error  string
+	loaded               bool
+	loading              *contracts.RefreshResources
+	projectID, sessionID string
+	visible              *ui.Signal[bool]
+	revision             *ui.Signal[uint64]
+	pendingID            string
+	profile              contracts.SubagentProfile
+	modelID, effort      string
+	loadErr, error       string
 }
 
 func (a *App) requestFileSubagents() {
 	state := &a.fileSubagentsUI
-	state.loaded, state.loading, state.projectID, state.loadErr = true, true, a.projectID, ""
-	a.dispatchWithResult(contracts.RefreshResources{Action: contracts.ListFileAgents, ProjectID: a.projectID, SessionID: a.sessionID}, func(err error) bool {
-		state.loading = false
-		if err != nil {
-			state.loadErr = a.t(err.Error())
+	command := contracts.RefreshResources{Action: contracts.ListFileAgents, ProjectID: a.projectID, SessionID: a.sessionID}
+	state.loaded, state.loading, state.loadErr = true, &command, ""
+	state.projectID, state.sessionID = command.ProjectID, command.SessionID
+	a.dispatchWithResult(command, func(err error) bool {
+		if state.loading != &command {
+			return true
 		}
+		state.loading = nil
+		if err != nil {
+			state.loadErr = a.serviceError(err)
+		}
+		a.runtimeUI.refreshSubagent()
 		return true
 	})
 }
 
 func (a *App) fileSubagentSettings(query string) int {
 	state := &a.fileSubagentsUI
+	if state.loadErr != "" {
+		inlineError(a.palette, "file-subagents-load-error", state.loadErr, 100)
+		return 0
+	}
+	if state.loading != nil {
+		return 0
+	}
 	var visible []contracts.SubagentProfile
 	for _, profile := range a.state.UserResources.FileAgents {
 		if profile.Source != contracts.SubagentProfileSourceGlobal && matchesResource(query, profile.Name, profile.Description, profile.SourcePath) {
 			visible = append(visible, profile)
 		}
-	}
-	if state.loadErr != "" {
-		a.settingsInlineError("file-subagents-load-error", state.loadErr, 100)
 	}
 	for _, profile := range visible {
 		designsystem.ResourceListRow(a.palette.Border).Key("file-subagent:" + profile.ID).Children(func() {
@@ -58,6 +69,9 @@ func (a *App) fileSubagentSettings(query string) int {
 }
 
 func (a *App) globalFileSubagent(path string) *contracts.SubagentProfile {
+	if a.fileSubagentsUI.loading != nil || a.fileSubagentsUI.loadErr != "" {
+		return nil
+	}
 	for _, profile := range a.state.UserResources.FileAgents {
 		if profile.Source == contracts.SubagentProfileSourceGlobal && profile.SourcePath == path {
 			return &profile
@@ -74,28 +88,45 @@ func (a *App) fileSubagentModelSummary(profile contracts.SubagentProfile) {
 }
 
 func (a *App) fileSubagentModelButton(profile contracts.SubagentProfile) {
-	state := &a.fileSubagentsUI
 	textButton(tr("Edit model")).Key("file-subagent-edit:" + profile.ID).Label(tr("Edit model") + " " + profile.Name).OnClick(func() {
-		state.profile, state.error = profile, ""
-		state.modelID, state.effort = "", ""
-		if profile.ModelSource == contracts.SubagentModelSourceSettings {
-			state.modelID = contracts.SubagentInheritModel
-			if profile.Model != nil {
-				state.modelID, state.effort = profile.Model.ModelID, profile.Model.Reasoning
-			}
-		}
-		state.visible.Set(true)
+		a.editFileSubagent(profile)
 	})
 }
 
-func (a *App) fileSubagentModelLabel(profile contracts.SubagentProfile) string {
-	if profile.Model != nil && profile.Model.ModelID != "" && profile.Model.ModelID != contracts.SubagentInheritModel {
-		label := a.subagentModelByID(profile.Model.ModelID).Label
-		if label == "" {
-			label = profile.Model.ModelID
+// Settings receipts can arrive before the resource projection. The declaration
+// belongs to the file, while the editable override belongs to Settings.
+func (a *App) fileSubagentSelection(profile contracts.SubagentProfile) (*contracts.ModelSelection, bool) {
+	settings := a.authoritativeSettings.Subagents
+	if i := contracts.FileSubagentOverrideIndex(settings, profile); i >= 0 && (settings[i].ModelSet || settings[i].Model != nil) {
+		return settings[i].Model, true
+	}
+	return profile.FileModel, false
+}
+
+func (a *App) editFileSubagent(profile contracts.SubagentProfile) {
+	state := &a.fileSubagentsUI
+	if state.pendingID != "" {
+		return
+	}
+	state.profile, state.error = profile, ""
+	state.modelID, state.effort = "", ""
+	if model, override := a.fileSubagentSelection(profile); override {
+		state.modelID = contracts.SubagentInheritModel
+		if model != nil {
+			state.modelID, state.effort = model.ModelID, model.Reasoning
 		}
-		if profile.Model.Reasoning != "" {
-			label += " / " + a.t(profile.Model.Reasoning)
+	}
+	state.visible.Set(true)
+}
+
+func (a *App) fileSubagentModelLabel(profile contracts.SubagentProfile) string {
+	if model, _ := a.fileSubagentSelection(profile); model != nil && model.ModelID != "" && model.ModelID != contracts.SubagentInheritModel {
+		label := a.subagentModelByID(model.ModelID).Label
+		if label == "" {
+			label = model.ModelID
+		}
+		if model.Reasoning != "" {
+			label += " / " + a.t(model.Reasoning)
 		}
 		return label
 	}
@@ -106,8 +137,9 @@ func (a *App) fileSubagentModelIssue(profile contracts.SubagentProfile) string {
 	if profile.ModelError != "" {
 		return a.t(profile.ModelError)
 	}
-	if profile.ModelStatus == contracts.SubagentModelStatusMissing && profile.Model != nil {
-		return fmt.Sprintf(a.t("Model %s is unavailable on this host."), profile.Model.ModelID)
+	model, _ := a.fileSubagentSelection(profile)
+	if model != nil && model.ModelID != "" && model.ModelID != contracts.SubagentInheritModel && a.subagentModelByID(model.ModelID).ID == "" {
+		return fmt.Sprintf(a.t("Model %s is unavailable on this host."), model.ModelID)
 	}
 	return ""
 }
@@ -120,7 +152,7 @@ func (a *App) fileSubagentModelDialog() {
 	}
 	busy := func() bool {
 		state.revision.Get()
-		return state.saving
+		return state.pendingID != ""
 	}
 	errorText := func() string {
 		state.revision.Get()
@@ -136,6 +168,9 @@ func (a *App) fileSubagentModelDialog() {
 			label:   tr("Subagent model"),
 			choices: []settingOption{{"", "Use file default"}, {contracts.SubagentInheritModel, "Inherit conversation model"}},
 			selectID: func(id string) {
+				if state.pendingID != "" {
+					return
+				}
 				state.modelID, state.effort, state.error = id, "", ""
 				state.refresh()
 			},
@@ -153,15 +188,15 @@ func (a *App) fileSubagentModelDialog() {
 		})
 	}, func() {
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8)).Children(func() {
-			textButton(tr("Cancel")).Key("file-subagent-cancel").Disabled(busy).OnClick(func() { state.visible.Set(false) })
-			primaryButton(tr("Save")).Key("file-subagent-save").Disabled(busy).OnClick(a.saveFileSubagentModel)
+			textButton(tr("Cancel")).Key("file-subagent-cancel").OnClick(func() { state.visible.Set(false) })
+			primaryButton(tr("Save")).Key("file-subagent-save").OnClick(a.saveFileSubagentModel)
 		})
 	})
 }
 
 func (a *App) saveFileSubagentModel() {
 	state := &a.fileSubagentsUI
-	if state.saving {
+	if state.pendingID != "" || !state.visible.Peek() {
 		return
 	}
 	if state.modelID != "" && state.modelID != contracts.SubagentInheritModel && a.subagentModelByID(state.modelID).ID == "" {
@@ -171,7 +206,7 @@ func (a *App) saveFileSubagentModel() {
 	}
 	settings := a.state.Settings
 	settings.Subagents = contracts.CloneSubagentProfiles(settings.Subagents)
-	index := slices.IndexFunc(settings.Subagents, func(saved contracts.SubagentProfile) bool { return saved.ID == state.profile.ID })
+	index := contracts.FileSubagentOverrideIndex(settings.Subagents, state.profile)
 	if state.modelID == "" {
 		if index < 0 {
 			state.visible.Set(false)
@@ -199,19 +234,26 @@ func (a *App) saveFileSubagentModel() {
 			settings.Subagents[index] = profile
 		}
 	}
-	state.saving, state.error = true, ""
+	id := contracts.NewID("file-subagent-save")
+	state.pendingID, state.error = id, ""
 	state.refresh()
-	a.dispatchWithResult(contracts.UpdateSettings{Settings: &settings}, func(err error) bool {
-		state.saving = false
-		if err != nil {
-			state.error = a.t(err.Error())
-			state.refresh()
-			return true
-		}
-		state.refresh()
+	a.state.Settings.Subagents = settings.Subagents
+	a.saveSettingsWithID(id)
+}
+
+func (a *App) fileSubagentSaveFinished(id string, err error) bool {
+	state := &a.fileSubagentsUI
+	if id == "" || state.pendingID != id {
+		return false
+	}
+	state.pendingID = ""
+	if err != nil {
+		state.error = a.serviceError(err)
+	} else {
 		state.visible.Set(false)
-		return true
-	})
+	}
+	state.refresh()
+	return true
 }
 
 func (state *fileSubagentSettingsState) refresh() {

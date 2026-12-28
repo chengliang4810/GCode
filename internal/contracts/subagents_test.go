@@ -109,6 +109,27 @@ func TestSubagentProfilesRejectAmbiguousConfiguration(t *testing.T) {
 	}
 }
 
+func TestFileSubagentOverrideScopeAndUniqueness(t *testing.T) {
+	global := SubagentProfile{ID: "reviewer", Name: "Reviewer", Description: "Review", Source: SubagentProfileSourceGlobal}
+	project := global
+	project.Source = SubagentProfileSourceProject
+	anySource := global
+	anySource.Source = ""
+	both := []SubagentProfile{global, project}
+	if err := ValidateSubagentProfiles(both); err != nil {
+		t.Fatal(err)
+	}
+	if FileSubagentOverrideIndex(both, project) != 1 || FileSubagentOverrideIndex(both, global) != 0 ||
+		FileSubagentOverrideIndex(both[:1], project) != -1 || FileSubagentOverrideIndex([]SubagentProfile{anySource}, project) != 0 {
+		t.Fatal("settings selected an override from the wrong scope")
+	}
+	for _, pair := range [][]SubagentProfile{{global, global}, {project, project}, {anySource, global}, {project, anySource}, {global, project, global}} {
+		if err := ValidateSubagentProfiles(pair); err == nil {
+			t.Fatalf("ambiguous settings accepted: %+v", pair)
+		}
+	}
+}
+
 func TestSubagentModelDeclarationAndSourceAwareMerge(t *testing.T) {
 	selection, err := SubagentModelDeclaration("provider/deep-review", "Extra high")
 	if err != nil || selection == nil || selection.ModelID != "provider/deep-review" || selection.Reasoning != "xhigh" {

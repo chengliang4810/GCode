@@ -98,6 +98,7 @@ func TestDesktopLocalSemanticToolLabels(t *testing.T) {
 				base := "http://" + r.Host
 				calls := []model.Call{
 					{ID: "background", Name: "shell", Arguments: `{"command":"sleep 30","description":"后台校验","run_in_background":true}`},
+					{ID: "status", Name: "task_status", Arguments: fmt.Sprintf(`{"task_id":%q}`, taskID)},
 					{ID: "output", Name: "task_output", Arguments: fmt.Sprintf(`{"task_id":%q,"block":false}`, taskID)},
 					{ID: "stop", Name: "task_stop", Arguments: fmt.Sprintf(`{"task_id":%q}`, taskID)},
 					{ID: "goal", Name: "get_goal", Arguments: `{}`},
@@ -187,7 +188,7 @@ func TestDesktopLocalSemanticToolLabels(t *testing.T) {
 					}
 				}
 			}
-			if requests.Load() != 10 || len(tools) != 9 || tools["mcp__files__read_text"] == nil || tools["mcp__files__read_text"].Summary != "files: 读取文本" {
+			if requests.Load() != 11 || len(tools) != 10 || tools["mcp__files__read_text"] == nil || tools["mcp__files__read_text"].Summary != "files: 读取文本" {
 				t.Fatalf("real tool projections were not retained: requests=%d tools=%v", requests.Load(), tools)
 			}
 			for name, tool := range tools {
@@ -218,7 +219,7 @@ func TestDesktopLocalSemanticToolLabels(t *testing.T) {
 					return err
 				}
 				// 读取目标在无目标时只报动作词：编号和空摘要都不进这一行。
-				for _, text := range []string{"读取任务输出: 后台校验", "停止任务: 后台校验", "读取目标",
+				for _, text := range []string{"查看任务状态: 后台校验", "读取任务输出: 后台校验", "停止任务: 后台校验", "读取目标",
 					"读取网页:", "SKILL.md", "搜索网页: local documentation", "调用工具: files: 读取文本", "启动智能体: missing-agent"} {
 					if !activityTreeContains(tree, text) {
 						return fmt.Errorf("missing native semantic label %q", text)
@@ -227,11 +228,23 @@ func TestDesktopLocalSemanticToolLabels(t *testing.T) {
 				return nil
 			})
 			app.capture("semantic-tool-labels")
-			for _, name := range []string{"task_stop", "get_goal", "web_search", "mcp__files__read_text", "subagent"} {
+			for _, name := range []string{"task_status", "task_stop", "get_goal", "web_search", "mcp__files__read_text", "subagent"} {
 				tool := tools[name]
 				toggle := "activity-item-toggle:" + groupID + ":" + tool.ID
 				app.act(toggle, "press", "")
 				app.waitKey("activity-detail-viewport:" + groupID + ":" + tool.ID)
+				if name == "task_status" {
+					app.await("status detail shows the command state without raw JSON", func() error {
+						tree, err := app.client.tree()
+						if err != nil {
+							return err
+						}
+						if !activityTreeContains(tree, "任务状态：运行中") || !activityTreeContains(tree, "当前工具：shell") || activityTreeContains(tree, "last_activity_seconds_ago") {
+							return fmt.Errorf("incorrect status detail for %s", tool.Summary)
+						}
+						return nil
+					})
+				}
 				if name == "subagent" {
 					app.await("subagent details show the requested task", func() error {
 						tree, err := app.client.tree()

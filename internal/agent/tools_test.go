@@ -155,6 +155,9 @@ func TestEditBatchMatchingPreservesUntouchedContent(t *testing.T) {
 		{"fuzzy delimiters", "“保留”  \r\n“初版”—一\u00a0二   \r\n末尾\t\r\n", `[{"oldText":"\"初版\"-一 二\n","newText":"次版\n"}]`, "“保留”  \r\n次版\r\n末尾\t\r\n"},
 		{"fullwidth and accent", "ＡＢＣ：Cafe\u0301\nkeep ‘curly’\n", `[{"oldText":"ABC:Café","newText":"done"}]`, "done\nkeep ‘curly’\n"},
 		{"mixed exact and fuzzy", "first\n“two”\nuntouched  \n", `[{"oldText":"first","newText":"one"},{"oldText":"\"two\"","newText":"second"}]`, "one\nsecond\nuntouched  \n"},
+		{"untouched Unicode and spaces", "\ufeffＡ old  \r\nＢ “word”  \r\n", `[{"oldText":"old","newText":"new"},{"oldText":"\"word\"","newText":"ok"}]`, "\ufeffＡ new  \r\nＢ ok  \r\n"},
+		{"reverse mixed same line", "Ａ old “word”　\n", `[{"oldText":"\"word\"","newText":"ok"},{"oldText":"old","newText":"new"}]`, "Ａ new ok　\n"},
+		{"preserve compatibility character", "ﬁ “x” \t\n", `[{"oldText":"\"x\"","newText":"y"}]`, "ﬁ y \t\n"},
 		{"fuzzy same line", "“first” plus ‘second’", `[{"oldText":"\"first\"","newText":"one"},{"oldText":"'second'","newText":"two"}]`, "one plus two"},
 		{"inserted text ignored", "old\nlast", `[{"oldText":"old","newText":"last"},{"oldText":"last","newText":"tail"}]`, "last\ntail"},
 		{"delete final block", "first\nsecond\n", `[{"oldText":"second\n","newText":""}]`, "first\n"},
@@ -389,5 +392,12 @@ func TestFastshCompoundCommandWithEmptyPath(t *testing.T) {
 	}
 	if _, err := newShellCommand(t.Context(), root, "powershell", "echo unexpected", nil); err == nil {
 		t.Fatal("unexpected PowerShell support")
+	}
+}
+
+func TestEditRejectsPartialCompatibilityExpansion(t *testing.T) {
+	replacement := "x"
+	if _, _, err := applyTextEdits(t.Context(), "Ａ ﬁ", []textEdit{{OldText: "f", NewText: &replacement}}); err == nil {
+		t.Fatal("partial ligature silently rewritten")
 	}
 }

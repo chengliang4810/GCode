@@ -44,12 +44,7 @@ func (e *Host) delegate(ctx context.Context, parentID string, parent *sessions.E
 	next := 0
 	for next < len(children) {
 		e.mu.Lock()
-		slots := parent.General.SubagentConcurrencyLimit()
-		for _, run := range e.runs {
-			if run.Subagent != nil {
-				slots--
-			}
-		}
+		slots := e.availableSubagentSlotsLocked(parent)
 		count := min(slots, len(children)-next)
 		if count <= 0 || (batch.Background && count < len(children)) {
 			e.mu.Unlock()
@@ -93,12 +88,22 @@ func (e *Host) delegate(ctx context.Context, parentID string, parent *sessions.E
 	}
 	out := model.ToolOutput{Text: strings.Join(results, "\n\n")}
 	if batch.Background {
-		out.Text += "\nCompletion will be delivered automatically. End the turn if waiting."
+		out.Text += "\nCompletion will be delivered automatically. Do not duplicate the work, poll or sleep. End the turn if waiting."
 		if len(children) == 1 {
 			out.Data = map[string]any{"backgroundTaskId": children[0].id}
 		}
 	}
 	return out, nil
+}
+
+func (e *Host) availableSubagentSlotsLocked(parent *sessions.Execution) int {
+	slots := parent.General.SubagentConcurrencyLimit()
+	for _, run := range e.runs {
+		if run.Subagent != nil {
+			slots--
+		}
+	}
+	return slots
 }
 
 func (e *Host) spawnSubagentLocked(
@@ -139,7 +144,7 @@ func (e *Host) spawnSubagentLocked(
 		blockID = contracts.NewID("block")
 	}
 	child := contracts.Session{
-		StorageRootID: parent.StorageRootID, ParentSessionID: parentID, ParentRunID: parentRun.ID, SubagentType: profile.ID, SideChat: true, PlanMode: parent.PlanMode,
+		StorageRootID: parent.StorageRootID, ParentSessionID: parentID, ParentRunID: parentRun.ID, SubagentType: profile.ID, SideChat: true,
 		TitlePlaceholder: true, ProjectID: parent.ProjectID, DeviceID: parent.DeviceID,
 		CWD: parent.CWD, Branch: parent.Branch, WorktreeID: parent.WorktreeID,
 		ModelID: selected.ModelID, ReasoningLevel: selected.Reasoning,
@@ -221,18 +226,22 @@ func (e *Host) finishSubagentLocked(session contracts.Session, run *sessions.Exe
 			status = "interrupted"
 		}
 	}
-	for i := range e.state.Messages[child.ParentSessionID] {
-		for j := range e.state.Messages[child.ParentSessionID][i].Blocks {
-			block := &e.state.Messages[child.ParentSessionID][i].Blocks[j]
-			if block.Subagent != nil && block.Subagent.SessionID == session.ID {
-				block.Subagent.Status = status
-				block.Subagent.Summary = summary
-
-			}
-		}
+	if block := e.subagentBlockLocked(child.ParentSessionID, session.ID); block != nil {
+		block.Status, block.Summary = status, summary
 	}
 	e.updateRunningSubagentsLocked(child.ParentSessionID)
 	if child.Background {
 		e.enqueueTaskResultLocked(child.ParentSessionID, run.Goal, "subagent", session.ID, "Background subagent result:\n"+subagentResult(session.ID, summary, runErr))
 	}
+}
+
+func (e *Host) subagentBlockLocked(parentID, childID string) *contracts.Subagent {
+	for _, message := range e.state.Messages[parentID] {
+		for _, block := range message.Blocks {
+			if block.Subagent != nil && block.Subagent.SessionID == childID {
+				return block.Subagent
+			}
+		}
+	}
+	return nil
 }

@@ -102,7 +102,7 @@ func TestFastshBackgroundDiagnostics(t *testing.T) {
 	}
 	t.Setenv("PATH", "")
 	reported := make(chan string, 1)
-	tools, tasks := NewToolSet(t.Context(), RunToolOptions{TaskCompleted: func(_ contracts.BackgroundTask, preview string) { reported <- preview }})
+	tools, tasks := NewToolSet(t.Context(), RunToolOptions{TaskCompleted: func(_ contracts.BackgroundTask, report model.ToolOutput) { reported <- report.Text }})
 	defer tasks.Close()
 	started := executeOwned(t, ownedTool(t, tools, "shell"), map[string]any{"command": "Get-Content notes.txt", "run_in_background": true})
 	id := started.Data.(map[string]any)["backgroundTaskId"]

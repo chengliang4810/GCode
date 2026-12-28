@@ -13,7 +13,11 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-var customSubagentTools = []string{"read", "shell", "write", "edit", "web_search", "web_fetch", "request_user_input", "update_plan", "task_output", "task_stop"}
+var customSubagentTools = slices.Concat(
+	[]string{"read", "shell", "write", "edit", "web_search", "web_fetch"},
+	contracts.BrowserToolNames(),
+	[]string{"request_user_input", "update_plan", "respond_to_coordinator", "task_status", "task_output", "task_stop"},
+)
 
 func (a *App) customSubagentToolbar() func() string {
 	query := a.capabilityQuery("Subagents")
@@ -35,8 +39,7 @@ func (a *App) customSubagentToolbar() func() string {
 		input := designsystem.TextInputSignal(search).Placeholder(tr("Search"))
 		input.OnChange(func() { *query = search.Peek() })
 		input.Element.Key("resource-search-Subagents").Style(s.Width(220), s.MinWidth(120)).Label(tr("Search Subagents"))
-		iconButton("refresh", tr("Refresh")).Key("refresh-subagents").Disabled(busy).
-			OnClick(func() { a.dispatch(contracts.RefreshResources{Action: contracts.ListResources}) })
+		iconButton("refresh", tr("Refresh")).Key("refresh-subagents").Disabled(busy).OnClick(a.requestFileSubagents)
 		buttonWithIcon(tr("Add subagent"), "plus", designsystem.ButtonPrimary).Key("add-subagent").
 			Disabled(busy).OnClick(func() { a.editSubagent(nil) })
 	})
@@ -44,7 +47,7 @@ func (a *App) customSubagentToolbar() func() string {
 	ui.Dynamic(func() {
 		state.subagentUpdates().Get()
 		if !state.subagentVisibility().Get() && state.subagentError != "" {
-			a.settingsInlineError("subagent-settings-error", state.subagentError, 126)
+			inlineError(a.palette, "subagent-settings-error", state.subagentError, 126)
 		}
 	})
 	return func() string { return strings.ToLower(strings.TrimSpace(search.Get())) }
@@ -242,7 +245,7 @@ func (a *App) renderSubagentReasoning(selected contracts.Model, reasoning *strin
 		icon("alt-arrow-down", 13)
 	})
 	sel.Popup(func(panel ui.Element) {
-		designsystem.SelectPopup(panel).Children(func() {
+		designsystem.SelectPopup(panel, sel.Trigger).Children(func() {
 			for _, level := range levels {
 				text := tr(level)
 				if level == "" {
@@ -282,7 +285,7 @@ func (a *App) customSubagentToolPicker() {
 		icon("alt-arrow-down", 13)
 	})
 	sel.Popup(func(panel ui.Element) {
-		designsystem.SelectPopup(panel).Children(func() {
+		designsystem.SelectPopup(panel, sel.Trigger).Children(func() {
 			for _, option := range []struct{ value, label string }{{"all", "All default tools"}, {"custom", "Custom tools"}} {
 				designsystem.SelectItem(sel.Item(option.value)).Label(tr(option.label)).Children(func() { ui.Text(tr(option.label)) })
 			}
@@ -393,6 +396,7 @@ func (a *App) customSubagentActions() {
 				OnClick(func() { a.confirmSubagentRemoval(state.subagent.ID, state.subagent.Name) })
 		}
 		ui.Spacer()
+		textButton(tr("Cancel")).Key("cancel-subagent").Disabled(busy).OnClick(func() { state.subagentVisibility().Set(false) })
 		caption := func() string {
 			if busy() {
 				return tr("Saving…")
@@ -402,6 +406,5 @@ func (a *App) customSubagentActions() {
 		designsystem.Button(tr("Save"), designsystem.ButtonPrimary).Key("save-subagent").Disabled(busy).OnClick(a.saveCustomSubagent).Children(func() {
 			ui.Text(caption).Style(s.SingleLine(true))
 		})
-		textButton(tr("Cancel")).Key("cancel-subagent").Disabled(busy).OnClick(func() { state.subagentVisibility().Set(false) })
 	})
 }

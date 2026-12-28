@@ -55,8 +55,8 @@ func TestSubagentSaveFailureStaysInFormAndRetries(t *testing.T) {
 			if save, ok := tt.AccessByRole(ui.RoleButton, "Save"); !ok || save.Disabled {
 				t.Fatalf("failed save did not leave an enabled retry action: %+v, %v", save, ok)
 			}
-			if app.settingsPending != 0 || app.desiredSettings != nil {
-				t.Fatalf("failed save did not settle settings authority: pending=%d desired=%v", app.settingsPending, app.desiredSettings != nil)
+			if app.pendingSettings != nil {
+				t.Fatal("failed save did not settle settings authority")
 			}
 			if kind == "custom" && app.runtimeUI.subagent.Name != "Retryable custom" {
 				t.Fatalf("failed save discarded the draft name: %+v", app.runtimeUI.subagent)
@@ -104,20 +104,17 @@ func TestLateSubagentSaveFailureAfterSectionChangeStaysLocal(t *testing.T) {
 	app.runtimeUI.subagentPendingProfile = profileID
 	app.runtimeUI.subagentCloseAfterSave = true
 
-	authoritative := copySettings(app.authoritativeSettings)
-	desired := copySettings(authoritative)
-	desired.Subagents = append(desired.Subagents, app.runtimeUI.subagent)
-	app.state.Settings = desired
-	app.desiredSettings = &desired
-	app.settingsPending = 1
+	holdDesktopJobs(t, app)
+	app.storeSubagentProfile(app.runtimeUI.subagent)
+	app.saveSettingsWithID(app.runtimeUI.subagentPendingID)
 	app.selectSettingsSection("General")
 	if app.runtimeUI.subagentPendingID != "subagent-save-late" {
 		t.Fatal("section navigation discarded the request identity before its result arrived")
 	}
 
-	app.commandFinished(contracts.UpdateSettings{ID: "subagent-save-late", Settings: &desired}, errors.New("late settings failure"))
-	if app.errorText != "" || app.runtimeUI.subagentPendingID != "" || app.settingsPending != 0 || app.desiredSettings != nil {
-		t.Fatalf("late subagent failure escaped or left settings pending: global=%q pendingID=%q settingsPending=%d desired=%v", app.errorText, app.runtimeUI.subagentPendingID, app.settingsPending, app.desiredSettings != nil)
+	finishQueued[contracts.UpdateSettings](t, app, errors.New("late settings failure"))
+	if app.errorText != "" || app.runtimeUI.subagentPendingID != "" || app.pendingSettings != nil {
+		t.Fatalf("late subagent failure escaped or left settings pending: global=%q pendingID=%q pending=%v", app.errorText, app.runtimeUI.subagentPendingID, app.pendingSettings != nil)
 	}
 	if slices.ContainsFunc(app.state.Settings.Subagents, func(profile contracts.SubagentProfile) bool { return profile.ID == profileID }) {
 		t.Fatal("late failed profile remained in the authoritative settings projection")

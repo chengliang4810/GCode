@@ -93,7 +93,7 @@ func (a *App) subagentSelectionValid() bool {
 
 func (a *App) subagentSettings() {
 	fileSettings := &a.fileSubagentsUI
-	if a.win != nil && (!fileSettings.loaded || fileSettings.projectID != a.projectID) && !fileSettings.loading {
+	if a.win != nil && (!fileSettings.loaded || fileSettings.projectID != a.projectID || fileSettings.sessionID != a.sessionID) {
 		a.requestFileSubagents()
 	}
 	search := a.customSubagentToolbar()
@@ -147,11 +147,6 @@ func (a *App) subagentEditor() {
 		revision.Get()
 		return state.subagentError
 	}
-	ui.Watch(visible.Get, func(shown, _ bool) {
-		if !shown && busy() {
-			visible.Set(true)
-		}
-	})
 	a.drawSettingsDialogContent("subagent-editor-dialog", title, visible, 800, busy, errorText, func() {
 		ui.Column().Style(s.Width(s.Fill)).Disabled(busy).Children(func() {
 			if contracts.IsBuiltinSubagent(state.subagent.ID) {

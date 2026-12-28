@@ -8,6 +8,7 @@ import (
 	"gcode/internal/model"
 	goals "gcode/internal/session/goal"
 	"sync"
+	"time"
 )
 
 type Child struct {
@@ -18,6 +19,10 @@ type Child struct {
 	ParentSessionID string
 	Profile         contracts.SubagentProfile
 	Background      bool
+	Closing         bool
+	LastActivity    time.Time
+	LastTool        string
+	LastReport      string
 	Providers       []model.Provider
 	Goal            goals.Scope
 }

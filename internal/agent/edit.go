@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
 
@@ -61,20 +62,22 @@ func lineFeeds(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
 }
 
+func fuzzyRune(r rune) rune {
+	switch {
+	case r >= 0x2018 && r <= 0x201b:
+		return '\''
+	case r >= 0x201c && r <= 0x201f:
+		return '"'
+	case r >= 0x2010 && r <= 0x2015 || r == 0x2212:
+		return '-'
+	case unicode.Is(unicode.Zs, r):
+		return ' '
+	}
+	return r
+}
+
 func fuzzyText(text string) string {
-	normalized := strings.Map(func(r rune) rune {
-		switch {
-		case r >= 0x2018 && r <= 0x201b:
-			return '\''
-		case r >= 0x201c && r <= 0x201f:
-			return '"'
-		case r >= 0x2010 && r <= 0x2015 || r == 0x2212:
-			return '-'
-		case unicode.Is(unicode.Zs, r):
-			return ' '
-		}
-		return r
-	}, norm.NFKC.String(text))
+	normalized := strings.Map(fuzzyRune, norm.NFKC.String(text))
 	var out strings.Builder
 	for line := range strings.SplitAfterSeq(normalized, "\n") {
 		out.WriteString(strings.TrimRightFunc(line, unicode.IsSpace))
@@ -95,17 +98,6 @@ func applyTextEdits(ctx context.Context, original string, edits []textEdit) (str
 	source := strings.TrimPrefix(original, bom)
 	normalized := lineFeeds(source)
 	fuzzy := fuzzyText(normalized)
-	approximate := false
-	for _, op := range edits {
-		if !strings.Contains(normalized, lineFeeds(op.OldText)) {
-			approximate = true
-			break
-		}
-	}
-	base := normalized
-	if approximate {
-		base = fuzzy
-	}
 	matches := make([]textReplacement, 0, len(edits))
 	for i, op := range edits {
 		if err := ctx.Err(); err != nil {
@@ -116,26 +108,33 @@ func applyTextEdits(ctx context.Context, original string, edits []textEdit) (str
 		if key != "" && strings.Count(fuzzy, key) > 1 {
 			return "", nil, fmt.Errorf("edits[%d] matches more than once; include unique context", i)
 		}
-		if approximate {
-			target = key
+		start := strings.Index(normalized, target)
+		end := start + len(target)
+		if start >= 0 {
+			if strings.Contains(normalized[start+1:], target) {
+				return "", nil, fmt.Errorf("edits[%d] must match a unique block", i)
+			}
+		} else {
+			at := strings.Index(fuzzy, key)
+			if key == "" || at < 0 {
+				return "", nil, fmt.Errorf("edits[%d] did not match; read the file again", i)
+			}
+			if strings.Contains(fuzzy[at+1:], key) {
+				return "", nil, fmt.Errorf("edits[%d] must match a unique block", i)
+			}
+			start = fuzzyOffset(normalized, fuzzy, at)
+			end = fuzzyOffset(normalized, fuzzy, at+len(key))
+			if start < 0 || end <= start || fuzzyText(normalized[start:end]) != key {
+				return "", nil, fmt.Errorf("edits[%d] has no exact source boundaries; include more context", i)
+			}
 		}
-		start := strings.Index(base, target)
-		if start < 0 || target == "" {
-			return "", nil, fmt.Errorf("edits[%d] did not match; read the file again", i)
-		}
-		if strings.Contains(base[start+1:], target) {
-			return "", nil, fmt.Errorf("edits[%d] must match a unique block", i)
-		}
-		matches = append(matches, textReplacement{i, start, start + len(target), lineFeeds(*op.NewText)})
+		matches = append(matches, textReplacement{i, start, end, lineFeeds(*op.NewText)})
 	}
 	slices.SortFunc(matches, func(a, b textReplacement) int { return cmp.Compare(a.start, b.start) })
 	for i := 1; i < len(matches); i++ {
 		if matches[i].start < matches[i-1].end {
 			return "", nil, fmt.Errorf("edits[%d] and edits[%d] overlap", matches[i-1].index, matches[i].index)
 		}
-	}
-	if approximate {
-		matches = originalLineEdits(base, normalized, matches)
 	}
 	rawEdits(source, matches)
 	updated, hunks := spliceFile(source, matches)
@@ -148,39 +147,32 @@ func applyTextEdits(ctx context.Context, original string, edits []textEdit) (str
 	return updated, hunks, nil
 }
 
-// Only lines touched by a fuzzy match are rewritten in normalized form.
-func originalLineEdits(base, original string, edits []textReplacement) []textReplacement {
-	var result []textReplacement
-	at, raw := 0, 0
-	advance := func(until int) int {
-		for n := strings.Count(base[at:until], "\n"); n > 0; n-- {
-			raw += strings.IndexByte(original[raw:], '\n') + 1
-		}
-		if until == len(base) && !strings.HasSuffix(base, "\n") {
-			raw = len(original)
-		}
-		at = until
-		return raw
+// Map only match boundaries back to the original bytes. A compatibility
+// expansion (for example a ligature) cannot be edited one fragment at a time.
+func fuzzyOffset(source, folded string, offset int) int {
+	pos := 0
+	for n := strings.Count(folded[:offset], "\n"); n > 0; n-- {
+		pos = lineEnd(source, pos)
 	}
-	for len(edits) > 0 {
-		start := strings.LastIndexByte(base[:edits[0].start], '\n') + 1
-		pos, end := start, edits[0].start+1
-		var replacement strings.Builder
-		for len(edits) > 0 && edits[0].start < end {
-			op := edits[0]
-			edits = edits[1:]
-			replacement.WriteString(base[pos:op.start])
-			replacement.WriteString(op.insert)
-			pos = op.end
-			end = pos
-			if base[pos-1] != '\n' {
-				end = lineEnd(base, pos)
-			}
-		}
-		replacement.WriteString(base[pos:end])
-		result = append(result, textReplacement{start: advance(start), end: advance(end), insert: replacement.String()})
+	column := offset - (strings.LastIndexByte(folded[:offset], '\n') + 1)
+	if column == 0 {
+		return pos
 	}
-	return result
+	var it norm.Iter
+	it.InitString(norm.NFKC, source[pos:lineEnd(source, pos)])
+	for !it.Done() {
+		before := it.Pos()
+		for _, r := range string(it.Next()) {
+			column -= utf8.RuneLen(fuzzyRune(r))
+		}
+		if column == 0 && it.Pos() > before {
+			return pos + it.Pos()
+		}
+		if column <= 0 {
+			break
+		}
+	}
+	return -1
 }
 
 func lineEnd(text string, position int) int {

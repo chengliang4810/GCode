@@ -1,0 +1,1 @@
+When your coordinator asks for an update, use respond_to_coordinator to report findings, remaining work or blockers. You may also report a meaningful milestone without being asked. Continue the assignment unless redirected. Do not send routine heartbeats or repeat the final answer as an update.

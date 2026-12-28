@@ -7,20 +7,48 @@ import (
 	"gcode/internal/model"
 	"gcode/internal/session/delegation"
 	"gcode/internal/session/progress"
+	"net/url"
 	"strings"
 	"time"
 )
 
-// Keep original arguments for inspection and project readable fields once at
-// the core event boundary, before publishing them to either local or remote UI.
+// NewToolCall projects model input once, before local or remote publication.
 func NewToolCall(call model.Call, started time.Time) *contracts.ToolCall {
 	tool := contracts.ToolCall{
 		ID: call.ID, Kind: contracts.ToolKindFor(call.Name), Name: call.Name,
-		Args: call.Arguments, Status: "running", StartedAt: started,
+		Status: "running", StartedAt: started,
 	}
+	if tool.Kind == contracts.ToolBrowser {
+		if call.Name == "browser_open" {
+			var input struct{ URL string }
+			if json.Unmarshal([]byte(call.Arguments), &input) == nil {
+				if u, err := url.Parse(input.URL); err == nil && (u.Scheme == "https" || u.Scheme == "http") {
+					tool.Summary = u.Host
+				}
+			}
+		}
+		return &tool
+	}
+	// Memory arguments and results belong only to the model transcript.
+	if tool.Kind == contracts.ToolMemory {
+		var input struct {
+			Action string `json:"action"`
+		}
+		if json.Unmarshal([]byte(call.Arguments), &input) == nil {
+			switch input.Action {
+			case "search", "remember", "update", "forget":
+				tool.Summary = input.Action
+			}
+		}
+		return &tool
+	}
+	tool.Args = call.Arguments
 	var args struct {
 		Command     string                  `json:"command"`
 		TaskID      string                  `json:"task_id"`
+		To          string                  `json:"to"`
+		Summary     string                  `json:"summary"`
+		Message     string                  `json:"message"`
 		Path        string                  `json:"path"`
 		Description string                  `json:"description"`
 		Query       string                  `json:"query"`
@@ -41,10 +69,13 @@ func NewToolCall(call model.Call, started time.Time) *contracts.ToolCall {
 	tool.Command = args.Command
 	tool.Path = args.Path
 	switch tool.Kind {
-	case contracts.ToolTaskOutput, contracts.ToolTaskStop:
+	case contracts.ToolTaskOutput, contracts.ToolTaskStop, contracts.ToolTaskStatus:
 		// 参数里只有任务编号。这一行读给用户看的是任务名，由引擎按任务
 		// 注册表补；补不到就留空，界面不拿编号顶替名字。
 		tool.TaskID = args.TaskID
+	case contracts.ToolSendMessage, contracts.ToolRespondToCoordinator:
+		tool.TaskID, tool.Command = args.To, strings.TrimSpace(args.Message)
+		tool.Summary = strings.Join(strings.Fields(args.Summary), " ")
 	case contracts.ToolAgent:
 		tool.Summary, tool.Command = args.AgentType, args.Task
 		if len(args.Tasks) > 0 {
@@ -216,7 +247,16 @@ func FinishTool(message *contracts.Message, event agent.ToolEnded, at time.Time,
 		if tool == nil || tool.ID != event.Call.ID {
 			continue
 		}
-		tool.Output = event.Output
+		switch tool.Category() {
+		case contracts.ToolMemory:
+		case contracts.ToolBrowser:
+			tool.Args, tool.Output = "", ""
+			if preview, ok := event.Data.(contracts.Attachment); ok && tool.Name == "browser_screenshot" && event.Err == nil {
+				message.Blocks[i].Attachment = &preview
+			}
+		default:
+			tool.Output = event.Output
+		}
 		tool.FinishedAt = &at
 		tool.IsError = event.Err != nil
 		tool.Status = "completed"
@@ -234,6 +274,13 @@ func FinishTool(message *contracts.Message, event agent.ToolEnded, at time.Time,
 			tool.ReadLines = readLineCount(event.Data)
 		case contracts.ToolTaskOutput:
 			taskOutputPresentation(tool, event.Data)
+		case contracts.ToolTaskStatus:
+			if activity, ok := event.Data.(contracts.TaskActivity); ok {
+				tool.TaskActivity = &activity
+				tool.TaskID, tool.TaskStatus, tool.Output = activity.TaskID, activity.Status, ""
+			}
+		case contracts.ToolSendMessage, contracts.ToolRespondToCoordinator:
+			tool.Output = ""
 		case contracts.ToolTaskStop:
 			taskStopPresentation(tool, event.Data)
 		case contracts.ToolGoalRead, contracts.ToolGoalCreate, contracts.ToolGoalUpdate:

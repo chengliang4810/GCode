@@ -8,6 +8,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 )
 
@@ -15,6 +16,7 @@ type boundedOutput struct {
 	ctx        context.Context
 	preview    sync.Mutex
 	savedPath  string
+	lastWrite  time.Time
 	mu         sync.Mutex
 	data       []byte
 	breaks     int
@@ -55,6 +57,7 @@ func (b *boundedOutput) Write(p []byte) (int, error) {
 	// A storage wait must not block task snapshots or cancellation.
 	b.preview.Lock()
 	defer b.preview.Unlock()
+	b.lastWrite = time.Now()
 	b.truncated = b.truncated || truncated
 	b.breaks = breaks
 	b.data = append(b.data, p...)

@@ -145,7 +145,7 @@ func TestDesktopLocalCustomSubagentSettings(t *testing.T) {
 	waitList(restarted)
 	restarted.act("subagent-edit-"+saved.ID, "press", "")
 	restarted.act("delete-subagent", "press", "")
-	restarted.act("settings-remove-confirm-action", "press", "")
+	restarted.holdDelete("settings-remove-confirm-action")
 	restarted.await("confirmed custom profile removal persisted", func() error {
 		profiles, err := readProfiles()
 		if err != nil {

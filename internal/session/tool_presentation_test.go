@@ -1,12 +1,18 @@
 package session
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
+	"gcode/internal/memory"
 	"gcode/internal/model"
+	"gcode/internal/remote/wire"
 	"gcode/internal/transcript"
 )
 
@@ -47,6 +53,99 @@ func TestToolPresentationDecodesReadableFieldsAndPreservesArguments(t *testing.T
 	}
 }
 
+func TestMemoryToolPresentationKeepsModelDataOutOfActivity(t *testing.T) {
+	service, err := memory.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := contracts.Session{ID: "s", ProjectID: "project"}
+	message := contracts.Message{ID: "message", SessionID: session.ID, Role: "assistant"}
+	check := func() {
+		t.Helper()
+		state := contracts.Snapshot{Messages: map[string][]contracts.Message{session.ID: {message}}}
+		shell, err := wire.ShellOf(state, 1, 1)
+		if err != nil || len(shell.Messages[session.ID]) != 1 {
+			t.Fatalf("shell snapshot: %v", err)
+		}
+		page, err := wire.MessagePageOf(state.Messages[session.ID], "", 1, session.ID, 1, 1)
+		if err != nil || len(page.Messages) != 1 {
+			t.Fatalf("message page: %v", err)
+		}
+		frame, err := new(wire.Encoder).Encode(contracts.Event{Kind: contracts.EventMessageChanged, SessionID: session.ID, Message: &message})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, projection := range []any{shell, page, frame} {
+			data, err := json.Marshal(projection)
+			if err != nil {
+				t.Fatal(err)
+			}
+			text := string(data)
+			if !strings.Contains(text, `"kind":"memory"`) || strings.Contains(text, "memory-") ||
+				strings.Contains(text, "Atlas") || strings.Contains(text, "Borealis") || strings.Contains(text, "atlas") {
+				t.Fatalf("%T lost the memory activity or exposed model data", projection)
+			}
+		}
+	}
+	run := func(action, text, args string) string {
+		t.Helper()
+		tool := service.Tool(session, model.Message{Role: "user", SourceText: text, UserInput: true}, nil)
+		call := model.Call{ID: "call-" + action, Name: tool.Definition().Name, Arguments: args}
+		started := time.Now()
+		row := NewToolCall(call, started)
+		ShowTool(&message, row, false)
+		if row.Kind != contracts.ToolMemory || row.Summary != action || row.Args != "" || row.Status != "running" {
+			t.Fatalf("incorrect running %s projection", action)
+		}
+		check()
+		result, err := tool.Execute(t.Context(), "", json.RawMessage(call.Arguments))
+		if err != nil {
+			t.Fatalf("%s: %v", action, err)
+		}
+		ended := agent.ToolEnded{Call: call, Output: result.Text, Data: result.Data}
+		if !FinishTool(&message, ended, started.Add(time.Second), nil) || row.Status != "completed" ||
+			row.Args != "" || row.Output != "" || row.Summary != action || row.FinishedAt == nil {
+			t.Fatalf("incorrect completed %s projection", action)
+		}
+		check()
+		return result.Text
+	}
+	saved := run("remember", "请记住：首选渲染器是 Atlas", `{"action":"remember","content":"首选渲染器是 Atlas"}`)
+	id := service.Snapshot().Entries[0].ID
+	found := run("search", "查找渲染器", `{"action":"search","query":"atlas"}`)
+	updated := run("update", "请更新记忆：首选渲染器是 Borealis", fmt.Sprintf(`{"action":"update","id":%q,"content":"首选渲染器是 Borealis"}`, id))
+	forgotten := run("forget", "忘记我的渲染器", fmt.Sprintf(`{"action":"forget","id":%q}`, id))
+	if !strings.Contains(found, "Atlas") || !strings.Contains(found, id) || !strings.Contains(saved, id) ||
+		!strings.Contains(updated, id) || !strings.Contains(forgotten, id) {
+		t.Fatal("memory results lost model-visible content or identifiers")
+	}
+}
+
+func TestMemoryToolPresentationRejectsPrivateFieldsOnChangeAndFailure(t *testing.T) {
+	for _, tc := range []struct{ name, args, action string }{
+		{"incomplete", `{"action":"search","query":"private`, ""},
+		{"unknown", `{"action":"private","summary":"private"}`, ""},
+		{"rewritten", `{"action":"forget","id":"private","command":"private","path":"private"}`, "forget"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			started := time.Now()
+			var message contracts.Message
+			call := model.Call{ID: "call", Name: "memory", Arguments: `{"action":"search","query":"private"}`}
+			ShowTool(&message, NewToolCall(call, started), false)
+			call.Arguments = tc.args
+			ShowTool(&message, NewToolCall(call, started.Add(time.Second)), true)
+			tool := message.Blocks[0].Tool
+			if tool.StartedAt != started || tool.Summary != tc.action || tool.Args != "" || tool.Path != "" || tool.Command != "" {
+				t.Fatal("rewritten memory arguments escaped the action filter")
+			}
+			event := agent.ToolEnded{Call: call, Output: "private", Err: errors.New("private")}
+			if !FinishTool(&message, event, time.Now(), nil) || !tool.Failed() || tool.Output != "" {
+				t.Fatal("failed memory activity must keep the failure state without the payload")
+			}
+		})
+	}
+}
+
 func TestBuiltinToolInventoryHasReadableCategories(t *testing.T) {
 	tools, taskSet := agent.NewToolSet(t.Context(), agent.RunToolOptions{})
 	defer taskSet.Close()
@@ -56,7 +155,7 @@ func TestBuiltinToolInventoryHasReadableCategories(t *testing.T) {
 			t.Errorf("built-in tool %s has no presentation category", name)
 		}
 	}
-	for _, name := range []string{"subagent", "get_goal", "update_goal", "create_goal", "update_plan"} {
+	for _, name := range []string{"subagent", "get_goal", "update_goal", "create_goal", "update_plan", "memory"} {
 		if contracts.ToolKindFor(name) == contracts.ToolUnknown {
 			t.Errorf("host tool %s has no presentation category", name)
 		}
@@ -64,7 +163,7 @@ func TestBuiltinToolInventoryHasReadableCategories(t *testing.T) {
 }
 
 func TestHostToolInventoryHasReadableTitles(t *testing.T) {
-	names := []string{"read_session"}
+	names := []string{"read_session", "memory"}
 	for _, name := range names {
 		call := NewToolCall(model.Call{Name: name, Arguments: "{}"}, time.Time{})
 		label, _, _, ok := transcript.Title(contracts.Block{Tool: call})

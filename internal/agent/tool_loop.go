@@ -14,6 +14,7 @@ import (
 
 func executeTools(ctx context.Context, options Options, tools map[string]Tool, calls []model.Call, record func(model.Message) error) error {
 	var toolCalls []HookToolCall
+	browserFailed := false
 	safe := func(call model.Call) bool { tool := tools[call.Name]; return tool != nil && tool.Concurrent() }
 	for start := 0; start < len(calls); {
 		if err := ctx.Err(); err != nil {
@@ -46,6 +47,14 @@ func executeTools(ctx context.Context, options Options, tools map[string]Tool, c
 			work.Add(1)
 			go func() {
 				defer work.Done()
+				if browserFailed && contracts.ToolKindFor(call.Name) == contracts.ToolBrowser {
+					switch call.Name {
+					case "browser_read", "browser_read_dom", "browser_console", "browser_screenshot":
+					default:
+						results[index].err = errors.New("Skipped after a browser failure in this batch. Inspect the current page before acting. Do not repeat uncertain submissions.")
+						return
+					}
+				}
 				tool := tools[call.Name]
 				if tool == nil {
 					results[index].err = fmt.Errorf("unknown tool %q", call.Name)
@@ -96,6 +105,9 @@ func executeTools(ctx context.Context, options Options, tools map[string]Tool, c
 			output := result.output
 			modelText := strings.TrimSuffix(output.Text, output.HookContext)
 			if result.err != nil {
+				if contracts.ToolKindFor(call.Name) == contracts.ToolBrowser {
+					browserFailed = true
+				}
 				output.Text = strings.TrimSpace(output.Text + "\n" + result.err.Error())
 				modelText = strings.TrimSpace(modelText + "\n" + result.err.Error())
 				output.Images, output.Data = nil, nil
@@ -108,7 +120,14 @@ func executeTools(ctx context.Context, options Options, tools map[string]Tool, c
 				}
 				response = content
 			}
-			toolCalls = append(toolCalls, HookToolCall{ToolName: call.Name, ToolInput: json.RawMessage(call.Arguments), ToolCallID: call.ID, ToolResponse: response})
+			hookCall := HookToolCall{ToolName: call.Name, ToolInput: json.RawMessage(call.Arguments), ToolCallID: call.ID, ToolResponse: response}
+			if tool := tools[call.Name]; tool != nil {
+				def := tool.Definition()
+				hookCall.ToolName = def.RuleName()
+				hookCall.MCPServerName = def.MCP.Server
+				hookCall.MCPToolName = def.MCP.Tool
+			}
+			toolCalls = append(toolCalls, hookCall)
 			message := model.Message{
 				Role: "tool", CallID: call.ID, Text: modelText, ContentHash: output.ContentHash, Images: output.Images, OutputFile: output.OutputFile, IsError: result.err != nil,
 			}
