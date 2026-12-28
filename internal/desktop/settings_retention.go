@@ -13,9 +13,9 @@ import (
 
 func (a *App) retentionSettings() {
 	g := &a.state.Settings.General
-	a.retentionRow("auto-archive", "Auto-archive inactive chats", "", &g.AutoArchiveAfter)
+	a.retentionRow("auto-archive", "Auto-archive inactive chats", "", "", &g.AutoArchiveAfter)
 	line()
-	a.retentionRow("auto-delete", "Delete archived chats after", "Permanently deletes chats and their unshared files, counting from the archive date. Pinned chats are kept.", &g.AutoDeleteAfter)
+	a.retentionRow("auto-delete", "Delete archived chats after", "", "Permanently deletes chats and their unshared files, counting from the archive date. Pinned chats are kept.", &g.AutoDeleteAfter)
 }
 
 func retentionLabel(value string) string {
@@ -29,7 +29,7 @@ func retentionLabel(value string) string {
 	}
 }
 
-func (a *App) retentionRow(key, title, warning string, value *string) {
+func (a *App) retentionRow(key, title, description, warning string, value *string) {
 	selected := ui.NewSignal(*value)
 	visible := ui.NewSignal(false)
 	draft := ui.NewSignal("")
@@ -41,7 +41,7 @@ func (a *App) retentionRow(key, title, warning string, value *string) {
 			a.saveSettings()
 		}
 	}
-	a.settingsRow(title, "", func() {
+	a.settingsRow(title, description, func() {
 		choice := designsystem.SelectSignal(selected)
 		shown := func() string { return retentionLabel(selected.Get()) }
 		choice.Trigger.Key(key + "-choice").Label(tr("Choose ") + tr(title)).Value(shown).Style(style.MinWidth(124)).OnChange(func() {

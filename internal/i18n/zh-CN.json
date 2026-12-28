@@ -85,7 +85,6 @@
   "Counts from deletion of the last conversation. Worktrees with local changes or unmerged commits are kept.": "从最后一个关联会话删除时开始计时。有本地变更或未合并提交的工作树将保留。",
   "Create worktree": "创建工作树",
   "Finish your current draft before starting another chat.": "请先处理新会话中的草稿。",
-  "Loading worktrees…": "正在加载工作树…",
   "Local changes or ignored files are present.": "有本地变更或被 Git 忽略的文件。",
   "Main worktree": "主工作树",
   "New chat in worktree": "在此工作树中新建会话",

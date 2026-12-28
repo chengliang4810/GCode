@@ -133,7 +133,6 @@ func TestDesktopLocalNamingAndWorktree(t *testing.T) {
 	app.act("settings-nav-Worktrees", "press", "")
 	app.act("worktree-cleanup-choice", "press", "")
 	app.act("worktree-cleanup-14d", "press", "")
-	app.act("worktree-cleanup-save", "press", "")
 	app.await("independent retention settings committed", func() error {
 		settings, err := readSavedSettings(data)
 		if err != nil {
@@ -165,6 +164,26 @@ func TestDesktopLocalNamingAndWorktree(t *testing.T) {
 		return fmt.Errorf("managed worktree missing")
 	})
 	key := "worktree-" + linked.ID
+	app.waitKey(key + "-details")
+	app.act("settings-nav-General", "press", "")
+	app.waitKey("auto-archive-choice")
+	app.act("settings-nav-Worktrees", "press", "")
+	app.waitKey("worktree-project")
+	tree, err := app.client.tree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, node := range tree.Nodes {
+		if node.Label == linked.Branch {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("reopening worktrees did not immediately show the linked branch")
+	}
+	app.capture("reopened-worktrees")
 	app.waitKey(key + "-details")
 	app.capture("managed-worktrees")
 	app.act(key+"-remove", "press", "")

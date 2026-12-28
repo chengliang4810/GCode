@@ -111,15 +111,28 @@ func TestWorktreesSettings(t *testing.T) {
 	render("Worktrees", true, 640)
 	click("Choose Clean up unused worktrees after")
 	click("14 days")
-	click("Cancel")
-	if snapshot().Settings.General.WorktreeCleanupAfter != "" {
-		t.Fatalf("cancelled cleanup persisted")
+	if _, ok := tt.Find("Days"); ok || snapshot().Settings.General.WorktreeCleanupAfter != "14d" {
+		t.Fatalf("preset should save without a second prompt: %v", tt.Texts())
 	}
 	click("Choose Clean up unused worktrees after")
-	click("14 days")
+	click("Custom…")
+	click("Cancel")
+	if snapshot().Settings.General.WorktreeCleanupAfter != "14d" || !tt.HasText("14 days") {
+		t.Fatal("cancelling custom cleanup changed the preset")
+	}
+	click("Choose Clean up unused worktrees after")
+	click("Custom…")
+	click("Days")
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("12")
 	click("Save")
-	if snapshot().Settings.General.WorktreeCleanupAfter != "14d" {
+	if snapshot().Settings.General.WorktreeCleanupAfter != "12d" || !tt.HasText("12 days") {
 		t.Fatalf("cleanup not saved: %v", tt.Texts())
+	}
+	click("Choose Clean up unused worktrees after")
+	click("Never")
+	if snapshot().Settings.General.WorktreeCleanupAfter != "" || !tt.HasText("Never") {
+		t.Fatal("disabling cleanup did not save immediately")
 	}
 	click("Create worktree")
 	if !tt.HasText("Base branch") {
@@ -162,11 +175,28 @@ func TestWorktreesSettings(t *testing.T) {
 			t.Fatalf("narrow control %q: %+v", label, bounds)
 		}
 	}
+	head := filepath.Join(root, ".git", "HEAD")
+	if err := os.Rename(head, head+".offline"); err != nil {
+		t.Fatal(err)
+	}
+	click("Refresh worktrees")
+	if err := os.Rename(head+".offline", head); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := tt.Find("Error details"); !ok || !tt.HasText(tree.Branch) {
+		t.Fatalf("failed refresh should keep the list and show an error: %v", tt.Texts())
+	}
+	if err := tt.Click(remove); err == nil && tt.HasText("The worktree directory will be removed. Its branch will be kept.") {
+		t.Fatal("failed refresh permitted removal using stale status")
+	}
 	file := filepath.Join(tree.Path, "private.txt")
 	if err := os.WriteFile(file, []byte("private"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	click("Refresh worktrees")
+	if _, ok := tt.Find("Error details"); ok {
+		t.Fatal("successful retry did not clear the error")
+	}
 	click("Worktree details — " + tree.Branch)
 	if !tt.HasText("private.txt") {
 		t.Fatalf("worktree changes missing: %v", tt.Texts())

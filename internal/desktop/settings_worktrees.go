@@ -16,7 +16,7 @@ func (a *App) worktreeSettings() {
 	a.settingsCard(func() {
 		a.settingsRow("Worktree branch prefix", "", a.worktreeBranchPrefixSetting)
 		line()
-		a.retentionRow("worktree-cleanup", "Clean up unused worktrees after", "Counts from deletion of the last conversation. Worktrees with local changes or unmerged commits are kept.", &a.state.Settings.General.WorktreeCleanupAfter)
+		a.retentionRow("worktree-cleanup", "Clean up unused worktrees after", "Counts from deletion of the last conversation. Worktrees with local changes or unmerged commits are kept.", "", &a.state.Settings.General.WorktreeCleanupAfter)
 	})
 	service, ok := a.service.(contracts.WorktreeService)
 	if !ok {
@@ -115,7 +115,6 @@ func (a *App) projectWorktrees(service contracts.WorktreeService, project contra
 				loading.Set(false)
 				if err != nil {
 					failure.Set(err.Error())
-					rows.Set(nil)
 					return
 				}
 				failure.Set("")
@@ -141,19 +140,13 @@ func (a *App) projectWorktrees(service contracts.WorktreeService, project contra
 		ui.Show(func() bool { return failure.Get() != "" }, func() {
 			inlineError(a.palette, "worktrees-error", failure.Peek(), 120)
 		})
-		ui.Show(func() bool { return loading.Get() && rows.Get() == nil }, func() {
-			ui.Text(tr("Loading worktrees…"))
-		})
 		ui.Dynamic(func() {
-			for _, row := range rows.Get() {
-				line()
-				a.worktreeRow(project, row, disabled, func() {
-					actionError.Set("")
-					target.Set(&row)
-					creating.Set(false)
-					visible.Set(true)
-				})
-			}
+			a.worktreeList(project, rows.Get(), func() bool { return disabled() || failure.Get() != "" }, func(row contracts.WorktreeStatus) {
+				actionError.Set("")
+				target.Set(&row)
+				creating.Set(false)
+				visible.Set(true)
+			})
 		})
 	})
 	submit := func() {
@@ -223,15 +216,26 @@ func (a *App) projectWorktrees(service contracts.WorktreeService, project contra
 	reload()
 }
 
-func (a *App) worktreeRow(project contracts.Project, row contracts.WorktreeStatus, disabled func() bool, remove func()) {
-	tree := row.Worktree
+func (a *App) worktreeList(project contracts.Project, rows []contracts.WorktreeStatus, disabled func() bool, remove func(contracts.WorktreeStatus)) {
+	if rows == nil {
+		for _, tree := range project.Worktrees {
+			line()
+			title, path := worktreeSummary(tree)
+			a.settingsRowWithText("worktree-"+tree.ID, title, path, func() {}).Tooltip(tree.Path)
+		}
+		return
+	}
+	for _, row := range rows {
+		line()
+		a.worktreeRow(project, row, disabled, func() { remove(row) })
+	}
+}
+
+func worktreeSummary(tree contracts.Worktree) (string, string) {
 	title := tree.Branch
 	if title == "" {
 		title = tree.Name
 	}
-	details := ui.NewSignal(false)
-	key := "worktree-" + tree.ID
-	reason := worktreeProtectionText(row)
 	path := tree.Path
 	if last := strings.LastIndexAny(path, `/\`); last > 0 && len([]rune(path)) > 42 {
 		if before := strings.LastIndexAny(path[:last], `/\`); before > 0 && len([]rune(path[before:])) <= 24 {
@@ -239,6 +243,15 @@ func (a *App) worktreeRow(project contracts.Project, row contracts.WorktreeStatu
 		}
 		path = "…" + path[last:]
 	}
+	return title, path
+}
+
+func (a *App) worktreeRow(project contracts.Project, row contracts.WorktreeStatus, disabled func() bool, remove func()) {
+	tree := row.Worktree
+	title, path := worktreeSummary(tree)
+	details := ui.NewSignal(false)
+	key := "worktree-" + tree.ID
+	reason := worktreeProtectionText(row)
 	if len(row.Sessions) != 0 {
 		var names []string
 		for _, item := range row.Sessions[:min(2, len(row.Sessions))] {
