@@ -32,12 +32,15 @@ func TestSidebarFooterSettingsAndUpdates(t *testing.T) {
 				a.checkForUpdates = func() { checks++ }
 				tt := ui.NewTester(a.View, float32(size.width), float32(size.height))
 				tt.SetLocale(language)
-				labels := []string{"Check for updates…", "Devices", "Usage statistics", "Settings"}
+				labels := []string{"Settings", "Usage statistics", "Devices", "Check for updates…"}
 				var previous ui.Rect
 				for i, label := range labels {
 					button, ok := tt.Find(a.t(label))
 					if !ok || button.W != design.Controls().IconButtonSize || button.H != design.Controls().IconButtonSize || button.X < 0 || button.X+button.W > size.sidebar || button.Y+button.H > float32(size.height) {
 						t.Fatalf("missing or overflowing footer action %q: %+v", label, button)
+					}
+					if i == 0 && math.Abs(float64(button.X-12)) > 1 {
+						t.Fatalf("footer must start at left inset: %+v", button)
 					}
 					if i > 0 {
 						currentGap := button.X - previous.X - previous.W
@@ -47,9 +50,7 @@ func TestSidebarFooterSettingsAndUpdates(t *testing.T) {
 					}
 					previous = button
 				}
-				if math.Abs(float64(size.sidebar-1-12-previous.X-previous.W)) > 1 {
-					t.Fatalf("footer icons do not align to the right: sidebar=%v last=%+v", size.sidebar, previous)
-				}
+
 				if checks != 0 {
 					t.Fatal("rendering checked for updates")
 				}

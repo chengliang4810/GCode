@@ -217,13 +217,13 @@ func (a *App) sidebarView() {
 				})
 			}
 		})
-		ui.Row().Key("sidebar-footer").Role(ui.RoleGroup).Label(tr("Sidebar actions")).Style(style.Height(54), style.Padding(10, 12), style.Justify(style.End), style.Gap(design.Sidebar().FooterGap), style.Align(style.Center)).Children(func() {
-			updateIconButton(tr("Check for updates…")).Key("sidebar-updates").
-				Disabled(a.checkForUpdates == nil).OnClick(a.checkForUpdates)
+		ui.Row().Key("sidebar-footer").Role(ui.RoleGroup).Label(tr("Sidebar actions")).Style(style.Height(54), style.Padding(10, 12), style.Gap(design.Sidebar().FooterGap), style.Align(style.Center)).Children(func() {
+			iconButton("settings", tr("Settings")).Key("sidebar-settings").OnClick(func() { a.navigate("settings") })
+			usageIconButton(tr("Usage statistics")).Key("sidebar-usage").OnClick(func() { a.navigate("settings/Usage statistics") })
 			iconButton("smartphone", tr("Devices")).Key("sidebar-devices").
 				OnClick(a.openLocalPairing)
-			usageIconButton(tr("Usage statistics")).Key("sidebar-usage").OnClick(func() { a.navigate("settings/Usage statistics") })
-			iconButton("settings", tr("Settings")).Key("sidebar-settings").OnClick(func() { a.navigate("settings") })
+			updateIconButton(tr("Check for updates…")).Key("sidebar-updates").
+				Disabled(a.checkForUpdates == nil).OnClick(a.checkForUpdates)
 		})
 	})
 }
