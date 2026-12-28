@@ -24,7 +24,8 @@ func TestReleaseDependencies(t *testing.T) {
 		{"cmd/gcode-relay", "linux", "amd64", "0"},
 		{"cmd/gcode", "windows", "amd64", "0"},
 		{"cmd/gcode", "darwin", "arm64", "1"},
-		{"mobile", "android", "arm64", "1"},
+		{"hostkit", "android", "arm64", "1"},
+		{"hostkit", "ios", "arm64", "1"},
 		{"internal/agent", "linux", "amd64", "0"},
 		{"internal/agent", "windows", "amd64", "0"},
 	} {
@@ -62,13 +63,16 @@ func forbidden(entry, dep string) bool {
 		}
 		return false
 	}
-	if uses("gcode/internal/e2e", "gcode/internal/testenv", "gcode/internal/mobilegate", mygo+"/plugins/automation") {
+	if uses("gcode/internal/e2e", "gcode/internal/testenv", mygo+"/plugins/automation") {
 		return true
 	}
 	switch entry {
 	case "cmd/gcode":
-		return uses("gcode/mobile")
-	case "mobile":
+		return uses("gcode/hostkit")
+	case "hostkit":
+		if uses(mygo) {
+			return true
+		}
 		if dep == "gcode/internal/session/tree" {
 			return false
 		}

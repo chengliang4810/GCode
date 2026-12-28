@@ -6,6 +6,8 @@
 /.cache/
 /.claude/worktrees/
 /.mygo/
+/mobile/.mygo/
+/scripts/mobile-frame-gate/.mygo/
 /cmd/gcode/mygo_windows_*.syso
 /.tmp/
 /gcode

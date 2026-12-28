@@ -89,8 +89,8 @@ jobs:
           go test ./internal/agent ./internal/host ./internal/workbench ./internal/ripgrep
           -run 'Test(HookProcessReceivesTypedEnvironmentWithoutJSONLeak|ReadImagesReachEveryProtocolAndSurviveRestart|TabTooltipUsesDetachedSystemFontAndSnappedLineBox|EmbeddedRipgrep|InstallBundledSearch|ConcurrentPublishKeepsWinner)'
           -count=1 -timeout 2m
-      - name: Mobile frame timing
-        run: go test ./mobile -run '^TestPhoneFrameWorkFitsOneFrame$' -count=1
+      - name: Native mobile host session
+        run: go test ./hostkit -count=1
       - name: Race checks
         env:
           CGO_ENABLED: "1"
@@ -118,7 +118,7 @@ jobs:
         run: go tool mygo vet .
       - name: Format checks
         shell: bash
-        run: test -z "$(gofmt -l cmd internal mobile scripts)"
+        run: test -z "$(gofmt -l cmd internal hostkit scripts)"
       - name: Shared controls boundary
         run: go test ./internal/desktop -run 'Test(SettingsControls|InspectSettingsControls)'
       - name: Build Windows
@@ -173,8 +173,12 @@ jobs:
           trap 'rm -f "$HOME/.android/debug.keystore"' EXIT
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
           unset ANDROID_KEYSTORE_BASE64
-          go tool mygo build -version "$RELEASE_VERSION" -platform android/arm64 -o ../build/mobile ./mobile
+          go install golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
+          mkdir -p android-native/app/libs build/mobile/android
+          gomobile bind -target=android/arm64 -androidapi 28 -o android-native/app/libs/hostkit.aar ./hostkit
+          sh android-native/gradlew -p android-native :app:assembleRelease -PversionName="$RELEASE_VERSION" -PversionCode="$GITHUB_RUN_NUMBER"
           apk="build/mobile/android/gcode-$RELEASE_VERSION.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --key-pass pass:android --out "$apk" android-native/app/build/outputs/apk/release/app-release-unsigned.apk
           go run ./scripts/verify-package -apk "$apk"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > "$RUNNER_TEMP/apk-badging.txt"
