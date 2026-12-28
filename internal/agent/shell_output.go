@@ -21,6 +21,7 @@ type boundedOutput struct {
 	data       []byte
 	breaks     int
 	truncated  bool
+	keepFirst  bool
 	partial    bool
 	openOutput func(context.Context) (io.WriteCloser, string, error)
 	stream     io.WriteCloser
@@ -58,9 +59,27 @@ func (b *boundedOutput) Write(p []byte) (int, error) {
 	b.preview.Lock()
 	defer b.preview.Unlock()
 	b.lastWrite = time.Now()
+	if b.keepFirst && b.truncated {
+		return len(p), nil
+	}
 	b.truncated = b.truncated || truncated
 	b.breaks = breaks
 	b.data = append(b.data, p...)
+	if b.keepFirst && truncated {
+		b.data = b.data[:min(len(b.data), maxToolBytes)]
+		end := 0
+		for range maxToolLines {
+			i := bytes.IndexByte(b.data[end:], '\n')
+			if i < 0 {
+				break
+			}
+			end += i + 1
+		}
+		if end > 0 {
+			b.data = b.data[:end]
+		}
+		return len(p), nil
+	}
 	if excess := len(b.data) - maxToolBytes; excess > 0 {
 		b.partial = b.data[excess-1] != '\n'
 		b.breaks -= bytes.Count(b.data[:excess], []byte{'\n'})
@@ -126,6 +145,9 @@ func (b *boundedOutput) String() string {
 	data := b.data
 	prefix := ""
 	if b.truncated {
+		if b.keepFirst {
+			return strings.ToValidUTF8(string(data), "\uFFFD") + "[Further output omitted]"
+		}
 		prefix = "[Earlier output omitted]\n"
 		if i := bytes.IndexByte(data, '\n'); b.partial && i >= 0 && len(bytes.TrimSpace(data[i+1:])) > 0 {
 			data = data[i+1:]

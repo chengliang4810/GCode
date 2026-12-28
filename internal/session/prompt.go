@@ -76,7 +76,7 @@ func (b *systemBuilder) markdown(name string, args ...any) {
 
 func (b *systemBuilder) tools(active map[string]bool, engine browser.Engine, shell string) {
 	var tools, rules []string
-	for _, name := range []string{"read", "shell", "edit", "write"} {
+	for _, name := range []string{"read", "grep", "glob", "shell", "edit", "write"} {
 		if !active[name] {
 			continue
 		}

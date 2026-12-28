@@ -39,6 +39,14 @@ func TestTitleNamesEveryToolKind(t *testing.T) {
 			label: "Run", detail: "git status", glyph: "terminal",
 		},
 		{
+			name: "grep", block: tool(contracts.ToolGrep, func(t *contracts.ToolCall) { t.Summary = "Needle" }),
+			label: "Search files", detail: "Needle", glyph: "magnifer",
+		},
+		{
+			name: "glob", block: tool(contracts.ToolGlob, func(t *contracts.ToolCall) { t.Summary = "**/*.go" }),
+			label: "Find files", detail: "**/*.go", glyph: "magnifer",
+		},
+		{
 			name:  "read",
 			block: tool(contracts.ToolReadFile, func(t *contracts.ToolCall) { t.Path = "docs/plan.md" }),
 			label: "Read", detail: "docs/plan.md", glyph: "document",

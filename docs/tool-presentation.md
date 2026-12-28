@@ -6,6 +6,7 @@
 | --- | --- |
 | `read`、`write`、`edit` | 路径、读取范围或本次调用的文件差异 |
 | `shell` | 命令、工作目录、退出信息与输出 |
+| `grep`、`glob` | 搜索内容或查找文件的模式与结果，均计入搜索次数 |
 | `web_search`、`web_fetch` | 搜索词或网页地址及结果 |
 | `request_user_input`、`read_session` | 结构化问题或被引用的会话 |
 | `subagent` | 委派任务、执行状态和对应会话 |

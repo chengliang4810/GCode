@@ -21,7 +21,7 @@ func TestCoreToolSchemas(t *testing.T) {
 	tools, taskSet := NewToolSet(t.Context(), RunToolOptions{})
 	defer taskSet.Close()
 	for name, want := range map[string][]string{
-		"read": {"path"}, "write": {"path", "content"}, "edit": {"path", "edits"}, "shell": {"command"}, "web_search": {"query"}, "web_fetch": {"url"}, "bash_output": {"task_id"}, "kill_shell": {"task_id"},
+		"grep": {"pattern"}, "glob": {"pattern"}, "read": {"path"}, "write": {"path", "content"}, "edit": {"path", "edits"}, "shell": {"command"}, "web_search": {"query"}, "web_fetch": {"url"}, "bash_output": {"task_id"}, "kill_shell": {"task_id"},
 	} {
 		def := ownedTool(t, tools, name).Definition()
 		if !slices.Equal(def.Parameters["required"].([]string), want) || def.Parameters["additionalProperties"] != false || len(def.Description) > 120 {
@@ -34,6 +34,8 @@ func TestCoreToolsRejectInvalidArguments(t *testing.T) {
 	tools, taskSet := NewToolSet(t.Context(), RunToolOptions{})
 	defer taskSet.Close()
 	for name, inputs := range map[string][]string{
+		"grep":       {`{}`, `{"pattern":"","path":"."}`, `{"pattern":"x","output_mode":"unknown"}`, `{"pattern":"x","context":-1}`},
+		"glob":       {`{}`, `{"pattern":""}`, `{"pattern":"*","glob":"*"}`},
 		"read":       {`{"file_path":"file"}`, `{"path":"file","offset":0}`, `{"path":"file","limit":0}`},
 		"write":      {`{"path":"file"}`, `{"path":"file","content":null}`, `{"path":"file","content":"\u0000"}`, `{"path":"file","content":""}{}`},
 		"edit":       {`{"path":"file","edits":[]}`, `{"path":"file","old_string":"a","new_string":"b"}`, `{"path":"file","edits":[{"oldText":"","newText":"test"}]}`},

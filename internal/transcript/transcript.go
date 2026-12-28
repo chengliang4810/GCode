@@ -116,6 +116,10 @@ func Title(block contracts.Block) (label, detail, glyph string, ok bool) {
 		return "Edit", t.Path, "pen", true
 	case contracts.ToolWebFetch:
 		return "Read web page", firstNonempty(t.Summary, t.Path), "global", true
+	case contracts.ToolGrep:
+		return "Search files", t.Summary, "magnifer", true
+	case contracts.ToolGlob:
+		return "Find files", t.Summary, "magnifer", true
 	case contracts.ToolWebSearch:
 		return "Search web", t.Summary, "global", true
 	case contracts.ToolBrowser:

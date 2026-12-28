@@ -51,6 +51,7 @@ func NewToolCall(call model.Call, started time.Time) *contracts.ToolCall {
 		Message     string                  `json:"message"`
 		Path        string                  `json:"path"`
 		Description string                  `json:"description"`
+		Pattern     string                  `json:"pattern"`
 		Query       string                  `json:"query"`
 		URL         string                  `json:"url"`
 		Task        string                  `json:"task"`
@@ -102,6 +103,8 @@ func NewToolCall(call model.Call, started time.Time) *contracts.ToolCall {
 		}
 	case contracts.ToolWebFetch:
 		tool.Summary = args.URL
+	case contracts.ToolGrep, contracts.ToolGlob:
+		tool.Summary = args.Pattern
 	case contracts.ToolWebSearch:
 		tool.Summary = args.Query
 	default:

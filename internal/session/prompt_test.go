@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/memory"
 	"gcode/internal/model"
@@ -92,5 +93,27 @@ func TestSummaryWarningsMergeWithoutChangingOtherSections(t *testing.T) {
 	last := len(req.Sections) - 1
 	if goal, ok := req.SectionText(last); !ok || goal != "goal text" || req.Sections[last-1].Kind != "warnings" {
 		t.Fatal("misaligned source references after merging warnings")
+	}
+}
+
+func TestSearchToolsRespectReadOnlyAndAllowlist(t *testing.T) {
+	tools, tasks := agent.NewToolSet(t.Context(), agent.RunToolOptions{})
+	defer tasks.Close()
+	for _, only := range []string{"", "grep", "glob"} {
+		p := Prompt{Child: &contracts.SubagentProfile{ID: "Explore"}}
+		if only != "" {
+			p.Child.Tools = []string{only}
+		}
+		req := model.Request{}
+		for _, tool := range p.SelectTools(slices.Clone(tools)) {
+			req.Tools = append(req.Tools, tool.Definition())
+		}
+		p.Apply(&req, "")
+		for _, name := range []string{"grep", "glob", "write", "edit"} {
+			want := (name == "grep" || name == "glob") && (only == "" || only == name)
+			if strings.Contains(req.System, "- "+name+":") != want || strings.Contains(req.System, "Prefer "+name+" ") != want {
+				t.Fatalf("filter %q tool %s: %s", only, name, req.System)
+			}
+		}
 	}
 }

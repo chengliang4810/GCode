@@ -28,18 +28,40 @@ func TestEmbeddedRipgrepThroughThreeProtocols(t *testing.T) {
 					return
 				}
 				text := string(body)
-				if strings.Count(text, `"name":"web_search"`) != 1 || strings.Count(text, `"name":"web_fetch"`) != 1 || !strings.Contains(text, `"name":"shell"`) || strings.Contains(text, `"name":"Glob"`) || strings.Contains(text, `"name":"Grep"`) || strings.Contains(text, `"name":"ListDirectory"`) {
-					t.Errorf("model received the wrong search tool registry: %s", text)
+				var request struct {
+					Tools []struct {
+						Name     string `json:"name"`
+						Function struct {
+							Name string `json:"name"`
+						} `json:"function"`
+					} `json:"tools"`
+				}
+				if err := json.Unmarshal(body, &request); err != nil {
+					t.Error(err)
+					return
+				}
+				names := map[string]int{}
+				for _, tool := range request.Tools {
+					name := tool.Name
+					if name == "" {
+						name = tool.Function.Name
+					}
+					names[name]++
+				}
+				for name, want := range map[string]int{"web_search": 1, "web_fetch": 1, "shell": 1, "glob": 1, "grep": 1, "Glob": 0, "Grep": 0, "ListDirectory": 0} {
+					if names[name] != want {
+						t.Errorf("registry %s: got %d, want %d", name, names[name], want)
+					}
 				}
 				w.Header().Set("Content-Type", "text/event-stream")
 				switch requests.Add(1) {
 				case 1:
-					emitSearchCall(w, protocol, "list", "shell", `{"command":"rg --files --path-separator / -g '*.go' src"}`)
+					emitSearchCall(w, protocol, "list", "glob", `{"pattern":"**/*.go","path":"src"}`)
 				case 2:
 					if !strings.Contains(text, "src/main.go") || !strings.Contains(text, "src/deep/other.go") {
 						t.Errorf("model did not receive actual glob results: %s", text)
 					}
-					emitSearchCall(w, protocol, "search", "shell", `{"command":"rg --path-separator / -n SearchNeedle -g '*.go' src"}`)
+					emitSearchCall(w, protocol, "search", "grep", `{"pattern":"SearchNeedle","path":"src","glob":"*.go","output_mode":"content"}`)
 				case 3:
 					if !strings.Contains(text, "src/main.go:2:func SearchNeedle() {}") {
 						t.Errorf("model did not receive actual grep content: %s", text)
@@ -121,7 +143,7 @@ func TestEmbeddedRipgrepThroughThreeProtocols(t *testing.T) {
 					}
 				}
 			}
-			if len(kinds) != 1 || kinds["shell"] != contracts.ToolExec {
+			if len(kinds) != 2 || kinds["glob"] != contracts.ToolGlob || kinds["grep"] != contracts.ToolGrep {
 				t.Fatalf("search tool projection lost its kind: %+v", kinds)
 			}
 		})

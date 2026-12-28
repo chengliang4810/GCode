@@ -1,0 +1,2 @@
+- grep: Search file contents by regex
+- Prefer grep for content searches. Use output_mode "content" for numbered matching lines.

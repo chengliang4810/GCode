@@ -99,6 +99,7 @@ func (r *BackgroundTasks) Tools(envFile string) []Tool {
 	}
 	return []Tool{
 		readTool{openOutput: r.openOutput}, writeTool{}, editTool{},
+		searchTool{name: "grep", openOutput: r.openOutput}, searchTool{name: "glob", openOutput: r.openOutput},
 		shellTool{owner: r, env: env},
 		webSearchTool{endpoint: webSearchEndpoint}, webFetchTool{},
 		bashOutputTool{r}, killShellTool{r},

@@ -10,6 +10,8 @@ type ToolKind string
 
 const (
 	ToolExec                 ToolKind = "exec"
+	ToolGrep                 ToolKind = "grep"
+	ToolGlob                 ToolKind = "glob"
 	ToolReadFile             ToolKind = "readFile"
 	ToolWriteFile            ToolKind = "writeFile"
 	ToolEditFile             ToolKind = "editFile"
@@ -51,6 +53,10 @@ func ToolKindFor(name string) ToolKind {
 	switch name {
 	case "shell":
 		return ToolExec
+	case "grep":
+		return ToolGrep
+	case "glob":
+		return ToolGlob
 	case "read":
 		return ToolReadFile
 	case "write":
@@ -215,7 +221,7 @@ func SummarizeActivity(blocks []Block) ActivitySummary {
 			edited[path] = true
 		case ToolReadFile:
 			summary.Reads++
-		case ToolWebSearch:
+		case ToolWebSearch, ToolGrep, ToolGlob:
 			summary.Searches++
 		case ToolWebFetch:
 			summary.Fetches++
