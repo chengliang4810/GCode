@@ -243,9 +243,59 @@ func TestPanelDragWhileNeighborIsOpening(t *testing.T) {
 			}
 			tt.Release(beyond)
 			tt.Advance(300 * time.Millisecond)
-			if a.seamDrag.active || a.dragOrigin.known || a.panePreviewing() || a.panelAnimating(test.opening) {
+			if a.seamDrag.active || a.dragOrigin.known || a.paneSeam.active || a.panelAnimating(test.opening) {
 				t.Fatalf("unfinished resize after collapse: drag=%+v origin=%+v", a.seamDrag, a.dragOrigin)
 			}
+		})
+	}
+}
+
+func TestDragTakesOverOpeningPanel(t *testing.T) {
+	for _, panel := range []struct {
+		name, seam, content string
+		index               int
+		targetX             float32
+	}{
+		{"sidebar", string(columnChat), "Session sidebar", 0, 322},
+		{"workspace", string(columnRight), "Workspace surface", 1, 990},
+		{"files", string(columnFiles), "Files explorer", 2, 1246},
+	} {
+		t.Run(panel.name, func(t *testing.T) {
+			a := testApp(t)
+			holdDesktopJobs(t, a)
+			a.selectSession(a.state.Sessions[0].ID)
+			a.state.Settings.Appearance.MotionPreference = "full"
+			a.workspace.OpenSurface("changes")
+			a.sidebar, a.right, a.files = false, false, false
+			tt := ui.NewTester(a.View, 1600, 880)
+			defer tt.Close()
+			a.setPanel(panel.index, true)
+			tt.Frame()
+			tt.Advance(90 * time.Millisecond)
+			handle, ok := paneSeamHandleAt(a, panel.seam)
+			if !ok || !a.panelAnimating(panel.index) {
+				t.Fatal("missing opening pane")
+			}
+			start := handle.Center()
+			target := ui.Point{X: panel.targetX, Y: start.Y}
+			tt.Press(start, 0)
+			tt.MoveTo(target)
+			check := func(phase string) {
+				t.Helper()
+				got, ok := tt.Find(panel.content)
+				left, right := target.X, float32(1600)
+				if panel.index == 0 {
+					left, right = 0, target.X
+				}
+				if !ok || got.X != left || got.X+got.W != right {
+					t.Errorf("%s: content %+v, want edges %g..%g", phase, got, left, right)
+				}
+			}
+			check("held")
+			tt.Release(target)
+			check("released")
+			tt.Advance(300 * time.Millisecond)
+			check("settled")
 		})
 	}
 }
@@ -337,12 +387,12 @@ func TestSidebarDragBouncesPastItsMaximum(t *testing.T) {
 		t.Fatalf("the width stays at its limit, got %g", a.sidebarWidth)
 	}
 	tt.Advance(resizeBounceDuration / 3)
-	if a.visibleSidebarWidth <= design.SidebarMax {
-		t.Fatalf("the seam did not bounce past the limit, got %g", a.visibleSidebarWidth)
+	if grip, ok := tt.Find("Divider"); !ok || grip.Center().X <= design.SidebarMax {
+		t.Fatalf("the seam did not bounce past the limit: %+v", grip)
 	}
 	tt.Advance(resizeBounceDuration)
-	if a.visibleSidebarWidth != design.SidebarMax {
-		t.Fatalf("the bounce did not come home, got %g", a.visibleSidebarWidth)
+	if grip, ok := tt.Find("Divider"); !ok || grip.Center().X != design.SidebarMax {
+		t.Fatalf("the bounce did not come home: %+v", grip)
 	}
 }
 
@@ -403,7 +453,7 @@ func TestPaneSaveKeepsWidthsTheUserDidNotDrag(t *testing.T) {
 func TestEscapeRestoresTheWidthsADragStartedFrom(t *testing.T) {
 	a := testApp(t)
 	a.state.Settings.SidebarWidth = 240
-	a.sidebarWidth, a.sidebarContentWidth = 240, 240
+	a.sidebarWidth = 240
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.Frame()
 	// A drag that pushed the sidebar past its minimum closed the column; its

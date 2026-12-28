@@ -175,7 +175,7 @@ func allocatePanels(viewport, sidebar, files, right float32, fit panelAllocation
 
 // fitPanels ports horizontal_panel_fit from the frozen GPUI implementation.
 // Visibility never changes the user's open flags; fit-hidden panes return later.
-func fitPanels(viewport, sidebarWidth float32, open [3]bool, opened [3]uint64, expanded bool) panelAllocation {
+func fitPanels(viewport float32, open [3]bool, opened [3]uint64, expanded bool) panelAllocation {
 	visible := open
 	narrow := expanded && open[1] && viewport < panelFloors.Chat+panelFloors.Right
 	if narrow {
@@ -205,7 +205,7 @@ func fitPanels(viewport, sidebarWidth float32, open [3]bool, opened [3]uint64, e
 			if visible[2] {
 				available -= panelFloors.Files
 			}
-			return panelAllocation{visible[0], visible[1], visible[2], min(sidebarWidth, available)}
+			return panelAllocation{visible[0], visible[1], visible[2], available}
 		}
 		victim := -1
 		for i, v := range visible {

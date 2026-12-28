@@ -28,7 +28,7 @@ func TestTitlebarSettingsClearsNativeButtonsDuringSidebarMotion(t *testing.T) {
 				c := ui.Current()
 				c.SetTheme(design.Palette("", dark).UI())
 				width := c.Size().Get().Width
-				a.fit = fitPanels(width, a.sidebarWidth, [3]bool{a.sidebar}, a.panelOpened, false)
+				a.fit = fitPanels(width, [3]bool{a.sidebar}, a.panelOpened, false)
 				a.layoutPanels(width, [3]bool{a.sidebar}, false)
 				ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
 					ui.Box().Style(s.Width(a.frameColumns.Sidebar), s.NoShrink(true))

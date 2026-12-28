@@ -624,7 +624,7 @@ func (a *App) terminalLeafStateOf(pane worklayout.PaneID) terminalLeafState {
 // control that takes the leaf out (section 9).
 func (a *App) terminalPaneLeaf(leaf worklayout.Leaf, rects, dropRects func() map[worklayout.PaneID]worklayout.Rect, origin float32) {
 	id := leaf.ID
-	_, content, _ := a.paneLeafBox("pane-leaf:", leaf, rects, dropRects, origin)
+	content := a.paneLeafBox("pane-leaf:", leaf, rects, dropRects, origin)
 	content.Children(func() {
 		ui.DynamicOn(func() terminalLeafState {
 			a.paneSessionUpdates().Get()
@@ -666,7 +666,7 @@ func (a *App) terminalPaneHeader(leaf worklayout.Leaf, title string, status cont
 // the leaf owns (its tab strip and the active surface).
 func (a *App) workspacePaneLeaf(leaf worklayout.Leaf, rects, dropRects func() map[worklayout.PaneID]worklayout.Rect, origin float32) {
 	id := leaf.ID
-	_, content, _ := a.paneLeafBox("pane-leaf:", leaf, rects, dropRects, origin)
+	content := a.paneLeafBox("pane-leaf:", leaf, rects, dropRects, origin)
 	content.Children(func() {
 		a.workspacePaneHeader(leaf)
 		ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.MinWidth(0), s.MinHeight(0)).Children(func() {

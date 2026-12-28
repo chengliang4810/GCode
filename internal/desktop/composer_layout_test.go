@@ -86,7 +86,7 @@ func TestComposerExpandedHeightMatchesNativeUnicodeWrap(t *testing.T) {
 					ui.Column().Style(s.Width(tc.width + 34)).Children(func() {
 						a.nativeComposerSurface(composerSurfaceProps{
 							draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
-							controls: a.centralControls(), widthHint: tc.width + 34,
+							controls: a.centralControls(), width: func() float32 { return tc.width + 34 },
 							inputLabel: "Composer draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
 							onSend: func(string, string) bool { return false }, onChooseAttach: func() {},
 						})
@@ -129,7 +129,7 @@ func TestComposerSettledNativeGeometry(t *testing.T) {
 				ui.Column().Style(s.Width(tc.width)).Children(func() {
 					a.nativeComposerSurface(composerSurfaceProps{
 						draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
-						controls: a.centralControls(), hero: func() bool { return tc.hero }, widthHint: tc.width,
+						controls: a.centralControls(), hero: func() bool { return tc.hero }, width: func() float32 { return tc.width },
 						inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
 						onSend: func(string, string) bool { return false }, onChooseAttach: func() {},
 					})
@@ -175,7 +175,7 @@ func TestComposerCompactHasNoVerticalOverflow(t *testing.T) {
 					ui.Column().Style(s.Width(1200)).Children(func() {
 						a.nativeComposerSurface(composerSurfaceProps{
 							draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
-							controls: a.centralControls(), widthHint: 1200,
+							controls: a.centralControls(), width: func() float32 { return 1200 },
 							inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
 							onSend: func(string, string) bool { return false }, onChooseAttach: func() {},
 						})
@@ -241,7 +241,7 @@ func TestComposerPixelHeightCapSurvivesInterfaceFontSizes(t *testing.T) {
 					ui.Column().Style(s.Width(736)).Children(func() {
 						a.nativeComposerSurface(composerSurfaceProps{
 							draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
-							controls: a.centralControls(), hero: func() bool { return hero }, widthHint: 736,
+							controls: a.centralControls(), hero: func() bool { return hero }, width: func() float32 { return 736 },
 							inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
 							onSend: func(string, string) bool { return false }, onChooseAttach: func() {},
 						})
@@ -278,7 +278,7 @@ func TestComposerLineHeightFollowsInterfaceFontSize(t *testing.T) {
 					ui.Column().Style(s.Width(736)).Children(func() {
 						a.nativeComposerSurface(composerSurfaceProps{
 							draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
-							controls: a.centralControls(), hero: func() bool { return hero }, widthHint: 736,
+							controls: a.centralControls(), hero: func() bool { return hero }, width: func() float32 { return 736 },
 							inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
 							onSend: func(string, string) bool { return false }, onChooseAttach: func() {},
 						})
@@ -304,7 +304,7 @@ func TestComposerNativeCapacityUsesCompactViewport(t *testing.T) {
 		ui.Column().Style(s.Width(736)).Children(func() {
 			a.nativeComposerSurface(composerSurfaceProps{
 				draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
-				controls: a.centralControls(), widthHint: 736,
+				controls: a.centralControls(), width: func() float32 { return 736 },
 				inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
 				onSend: func(string, string) bool { return false }, onChooseAttach: func() {},
 			})
@@ -356,7 +356,7 @@ func TestComposerModesKeepNativeIMEUndoAndFocus(t *testing.T) {
 		ui.Column().Style(s.Width(width.Get)).Children(func() {
 			a.nativeComposerSurface(composerSurfaceProps{
 				draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
-				controls: a.centralControls(), hero: hero.Get, widthHint: width.Peek(),
+				controls: a.centralControls(), hero: hero.Get, width: width.Get,
 				inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
 				onSend: func(string, string) bool { sends++; return false }, onChooseAttach: func() {},
 			})
@@ -413,7 +413,7 @@ func TestComposerPreeditControlsModeWithoutCommitting(t *testing.T) {
 		ui.Column().Style(s.Width(736)).Children(func() {
 			a.nativeComposerSurface(composerSurfaceProps{
 				draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
-				controls: a.centralControls(), widthHint: 736,
+				controls: a.centralControls(), width: func() float32 { return 736 },
 				inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
 				onSend: func(string, string) bool { sends++; return false }, onChooseAttach: func() {},
 			})

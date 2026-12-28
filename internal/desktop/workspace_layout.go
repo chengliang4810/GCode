@@ -109,11 +109,9 @@ func (a *App) pushPaneLayout(snapshot paneLayoutSnapshot) {
 	}
 }
 
-// commitPaneLayout ends one ratio change: the tree already holds the new
-// divider, so this writes the layout to the project's entry once, and the
-// settled widths reach every leaf's content through one more view.
+// commitPaneLayout saves the previewed ratio once per gesture.
 func (a *App) commitPaneLayout() {
-	a.refreshPanelLayout()
+	a.resumePanelAnimation()
 	a.savePaneLayout()
 }
 

@@ -15,16 +15,16 @@ import (
 func TestFitPanels(t *testing.T) {
 	all := [3]bool{true, true, true}
 	order := [3]uint64{1, 2, 3}
-	if f := fitPanels(1320, 256, all, order, false); !f.Sidebar || !f.Right || !f.Files {
+	if f := fitPanels(1320, all, order, false); !f.Sidebar || !f.Right || !f.Files {
 		t.Fatalf("wide %+v", f)
 	}
-	if f := fitPanels(900, 256, all, order, false); f.Sidebar || !f.Right || !f.Files {
+	if f := fitPanels(900, all, order, false); f.Sidebar || !f.Right || !f.Files {
 		t.Fatalf("oldest yields %+v", f)
 	}
-	if f := fitPanels(500, 256, all, order, true); f.Sidebar || !f.Right || f.Files {
+	if f := fitPanels(500, all, order, true); f.Sidebar || !f.Right || f.Files {
 		t.Fatalf("takeover %+v", f)
 	}
-	if f := fitPanels(900, 256, all, [3]uint64{3, 2, 1}, false); !f.Sidebar || f.Right || f.Files {
+	if f := fitPanels(900, all, [3]uint64{3, 2, 1}, false); !f.Sidebar || f.Right || f.Files {
 		t.Fatalf("recency %+v", f)
 	}
 }
@@ -68,7 +68,7 @@ func TestPanelWidthsPreserveConversationAndPreferences(t *testing.T) {
 		{"narrow takeover", 500, 256, 286, 520, true, panelWidths{0, 0, 500, 0}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fit := fitPanels(tc.viewport, tc.sidebar, [3]bool{true, true, true}, [3]uint64{1, 2, 3}, tc.expanded)
+			fit := fitPanels(tc.viewport, [3]bool{true, true, true}, [3]uint64{1, 2, 3}, tc.expanded)
 			if got := allocatePanels(tc.viewport, tc.sidebar, tc.files, tc.right, fit, tc.expanded); got != tc.want {
 				t.Fatalf("widths %+v, want %+v", got, tc.want)
 			}

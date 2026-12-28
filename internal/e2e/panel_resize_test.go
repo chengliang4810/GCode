@@ -94,6 +94,22 @@ func TestDesktopLocalPanelDragToClose(t *testing.T) {
 					if math.Abs(center-expected) > 0.5 || grip.Bounds.Width == 0 {
 						return fmt.Errorf("%s center %g, want %g", panel.seamKey, center, expected)
 					}
+					chat, ok := panelMotionNode(tree, "Conversation pane")
+					if !ok {
+						return fmt.Errorf("missing conversation pane")
+					}
+					transcript, err := tree.findKey("transcript-scope:" + snapshot.Sessions[0].ID)
+					if err != nil {
+						return err
+					}
+					if math.Abs(transcript.Bounds.X-chat.Bounds.X) > 1 || math.Abs(transcript.Bounds.Width-chat.Bounds.Width) > 1 {
+						return fmt.Errorf("transcript %+v lags conversation pane %+v", transcript.Bounds, chat.Bounds)
+					}
+					tools, ok := panelMotionNode(tree, "Tools workspace")
+					surface, present := panelMotionNode(tree, "Workspace surface")
+					if !ok || !present || math.Abs(surface.Bounds.X-tools.Bounds.X) > 1 || math.Abs(surface.Bounds.Width-tools.Bounds.Width) > 1 {
+						return fmt.Errorf("workspace surface %+v lags tools pane %+v", surface.Bounds, tools.Bounds)
+					}
 					if pressed && tree.Focus != grip.ID {
 						return fmt.Errorf("%s lost focus while pressed: %q, want %q", panel.seamKey, tree.Focus, grip.ID)
 					}
@@ -109,6 +125,10 @@ func TestDesktopLocalPanelDragToClose(t *testing.T) {
 				pointer("pointerMove", panel.initial)
 				pointer("pointerDown", panel.initial)
 				waitSeam(panel, "pressed", panel.initial, true)
+				middle := (panel.initial + target) / 2
+				pointer("pointerMove", middle)
+				waitSeam(panel, "content follows pointer", middle, true)
+				app.capture(panel.name + "-drag-held")
 				pointer("pointerMove", target)
 				waitSeam(panel, "stays open at minimum", target, true)
 				pointer("pointerMove", target+direction*12)

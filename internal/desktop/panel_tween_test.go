@@ -235,14 +235,19 @@ func TestSidebarDragMovesColumnsInTheSameFrame(t *testing.T) {
 	if !ok {
 		t.Fatal("sidebar divider missing")
 	}
-	tt.Press(ui.Point{X: divider.X, Y: 300}, 0)
-	defer tt.Release(ui.Point{X: divider.X, Y: 300})
+	start, ok := tt.Find("Conversation pane")
+	if !ok {
+		t.Fatal("conversation missing")
+	}
+	handle := divider.Center()
+	tt.Press(handle, 0)
+	defer tt.Release(handle)
 	for _, dx := range []float32{40, 80, 40, 0, -10} {
-		tt.MoveTo(ui.Point{X: divider.X + dx, Y: 300})
+		tt.MoveTo(ui.Point{X: handle.X + dx, Y: handle.Y})
 		tt.Frame()
-		chat, _ := tt.Find("Conversation pane")
-		if diff := chat.W - a.chatWidth; diff > 1 || diff < -1 {
-			t.Fatalf("dx=%g: the conversation column lagged the seam: pane=%g model=%g columns=%+v fit=%+v position=%g", dx, chat.W, a.chatWidth, a.frameColumns, a.fit, a.sidebarContentWidth)
+		chat, ok := tt.Find("Conversation pane")
+		if !ok || chat.X != start.X+dx || chat.W != start.W-dx {
+			t.Fatalf("dx=%g: the conversation column lagged the seam: start=%+v now=%+v", dx, start, chat)
 		}
 	}
 }

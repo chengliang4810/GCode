@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"fmt"
+	"math"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -62,6 +63,41 @@ func TestDesktopLocalTerminalSessionSwitch(t *testing.T) {
 				ids[session.ID] = id
 				check()
 			}
+			if err := app.client.call("idle", map[string]int{"timeout": 2000}, nil); err != nil {
+				t.Fatal(err)
+			}
+			key := "terminal-body:" + ids[sessions[1].ID]
+			before := app.waitKey(key).Bounds
+			grip := app.waitKey("seam:right").Bounds
+			x, y := grip.X+grip.Width/2, grip.Y+grip.Height/2
+			pointer := func(kind string, at float64) {
+				t.Helper()
+				if err := app.client.call("input", map[string]any{"events": []map[string]any{{
+					"type": kind, "x": at, "y": y,
+				}}}, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			pointer("pointerMove", x)
+			pointer("pointerDown", x)
+			for _, dx := range []float64{80, 32} {
+				pointer("pointerMove", x-dx)
+				app.await("running terminal follows the held divider", func() error {
+					tree, err := app.client.tree()
+					if err != nil {
+						return err
+					}
+					body, err := tree.findKey(key)
+					if err != nil {
+						return err
+					}
+					if math.Abs(body.Bounds.Width-before.Width-dx) > 1 || math.Abs(body.Bounds.X-before.X+dx) > 1 {
+						return fmt.Errorf("drag %g: terminal bounds %+v -> %+v", dx, before, body.Bounds)
+					}
+					return nil
+				})
+			}
+			pointer("pointerUp", x-32)
 			for _, session := range sessions {
 				openSession(session.ID)
 				app.waitChecked("titlebar-right-pane", true)

@@ -92,6 +92,7 @@ func paneSeamHit(area worklayout.Rect, origin float32, seam worklayout.Seam) (ui
 // paneSeamShare is the share the split at path gives its first side, as the
 // percentage assistive technology reads.
 func (a *App) paneSeamShare(path worklayout.Path) float64 {
+	a.paneRevision().Get()
 	ratio, ok := worklayout.SplitRatio(a.paneRegion().tree, path)
 	if !ok {
 		return 50
@@ -227,9 +228,6 @@ func (a *App) bindPaneSeamPointer(grip ui.Element, path worklayout.Path, area fu
 					a.markPaneLayout()
 				}
 				a.rememberPaneLayout(origin)
-				// Leaf content keeps the size it had when the drag began: the
-				// preview moves the divider, live surfaces reflow once on release.
-				a.captureSettledLeaves(origin)
 			}
 			axis, _ := worklayout.SplitAxis(gesture.tree, path)
 			a.previewPaneSeam(gesture, along(ev), axis, area())
@@ -245,7 +243,6 @@ func (a *App) bindPaneSeamPointer(grip ui.Element, path worklayout.Path, area fu
 			} else {
 				a.resumePanelAnimation()
 			}
-			a.clearSettledRects()
 			// The gesture is over: like the keyboard step, a release commits
 			// and leaves no origin for a later Escape to restore.
 			a.endPaneDrag()

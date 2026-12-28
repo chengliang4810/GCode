@@ -46,7 +46,7 @@ func (a *App) infoVisibility() (float32, bool) {
 	if width <= 0 {
 		width = 736
 	}
-	reserve, docked := sessionCardReserve(a.chatWidth, width)
+	reserve, docked := sessionCardReserve(a.liveWidths().Chat, width)
 	visible := docked
 	if a.expanded["session-info-user"] {
 		visible = a.expanded["session-info"]
@@ -110,7 +110,7 @@ func (a *App) sessionInfo() {
 func (a *App) sessionInfoCard() {
 	left := func() float32 {
 		columns := a.trackedWidths()
-		return max(12, columns.Sidebar+a.chatWidth-sessionCardWidth-12)
+		return max(12, columns.Sidebar+columns.Chat-sessionCardWidth-12)
 	}
 	s := a.currentSession()
 	// This persistent card belongs to the page, below every popup and modal.

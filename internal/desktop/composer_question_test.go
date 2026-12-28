@@ -336,7 +336,7 @@ func TestQuestionComposerEnterWaitsForIMEAndShiftEnterMakesNewline(t *testing.T)
 
 func TestQuestionComposerSidePaneKeepsBothMessageDrafts(t *testing.T) {
 	app := pagedQuestionApp(t)
-	app.fit.Right, app.rightExpanded = true, true
+	app.frameColumns.Right = 600
 	session := app.currentSession()
 	side := app.sideComposer(session.ID)
 	side.Draft = "Keep the side message draft"

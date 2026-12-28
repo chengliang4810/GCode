@@ -146,7 +146,6 @@ func (a *App) layoutPanels(viewport float32, open [3]bool, reduced bool) {
 		}
 	}
 	a.frameColumns = paintPanels(viewport, a.panelPainted, a.fit)
-	a.visibleSidebarWidth = a.panelPainted[0]
 }
 
 // workspaceTakeover reports the workspace owning the whole column: not
@@ -160,7 +159,7 @@ func (a *App) advancePanelFrame() {
 	if a.seamDrag.active || a.paneSeam.active {
 		return
 	}
-	a.refreshPanelLayout()
+	a.resumePanelAnimation()
 }
 
 func (a *App) resumePanelAnimation() {
@@ -185,5 +184,11 @@ func (a *App) panelContentBox(which int, build func()) {
 	if which == 0 {
 		width = max(0, width-1)
 	}
-	ui.Box().Style(s.Width(width), s.Height(s.Fill), s.NoShrink(true), s.Overflow(s.Clip)).Children(build)
+	ui.Box().Style(s.Dynamic(func() s.Attr {
+		a.shellRevisionSignal().Get()
+		if !a.panelAnimating(which) {
+			return s.Width(s.Fill)
+		}
+		return s.Width(width)
+	}), s.Height(s.Fill), s.NoShrink(true), s.Overflow(s.Clip)).Children(build)
 }

@@ -24,7 +24,7 @@ func TestComposerCompactReservesScaledLineHeight(t *testing.T) {
 				ui.Column().Style(s.Width(736)).Children(func() {
 					a.nativeComposerSurface(composerSurfaceProps{
 						draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
-						controls: a.centralControls(), widthHint: 736,
+						controls: a.centralControls(), width: func() float32 { return 736 },
 						inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
 						onSend: func(string, string) bool { return false }, onChooseAttach: func() {},
 					})

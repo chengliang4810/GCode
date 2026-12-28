@@ -117,8 +117,6 @@ type App struct {
 	stagedRevision      *ui.Signal[uint64]
 	hoveredAnnotation   uint32
 	focusComposer       bool
-	visibleSidebarWidth float32
-	sidebarContentWidth float32
 	imageZoom           float32
 	conversationQuery   string
 	findIndex           int
@@ -128,7 +126,6 @@ type App struct {
 	panelOpened         [3]uint64
 	rightExpanded       bool
 	workspaceExpanded   *ui.Signal[bool]
-	chatWidth           float32
 	// Panel columns ease between widths on open and close (panel_tween.go).
 	// painted is the width drawn this frame, content the width each moving
 	// pane lays itself out at, motion the toggles waiting for this frame's
@@ -253,14 +250,7 @@ type App struct {
 	hoveredPaneSeam *ui.Signal[string]
 	// paneScrolls keeps one scroll per leaf (section 10): its position and
 	// whether it follows the tail belong to the leaf, not to the window.
-	paneScrolls map[worklayout.PaneID]*transcriptScroll
-	// settledRects is what every leaf's content was laid out at when a seam
-	// drag began: a preview moves the divider, not the content inside it.
-	settledRects map[worklayout.PaneID]worklayout.Rect
-	// settledLeaves is what every conversation-column leaf's content was laid
-	// out at when a seam drag began: a terminal or workspace leaf keeps that
-	// size while the divider previews and reflows once on release (section 4).
-	settledLeaves                          map[worklayout.PaneID]worklayout.Rect
+	paneScrolls                            map[worklayout.PaneID]*transcriptScroll
 	shellBand                              float32
 	promptFlash                            promptReferenceFlash
 	promptFlashRevision                    *ui.Signal[uint64]
@@ -1130,17 +1120,6 @@ func (a *App) schedulePaneSave(pane paneDirty) {
 	})
 }
 
-// shownSidebarWidth is the sidebar's width as this frame lays it out: the
-// width the app keeps, plus the bounce a divider at its limit is playing.
-// The columns beside the sidebar size from the same number, so the seam and
-// the panes around it move together.
-func (a *App) shownSidebarWidth() float32 {
-	if a.fit.Sidebar {
-		return a.visibleSidebarWidth
-	}
-	return 0
-}
-
 // paneDirty records the dividers the user dragged since the last save.
 type paneDirty uint8
 
@@ -1582,11 +1561,15 @@ func (a *App) refreshAppearanceIfChanged() {
 	a.refreshAppearance()
 }
 
-func (a *App) panelLayoutView(viewport float32, reduced bool) {
+func (a *App) updatePanelWidths(viewport float32, reduced bool) {
 	showChatPanels := a.route == "chat" && a.currentSession().ID != ""
 	open := [3]bool{a.sidebar, a.right && showChatPanels, a.files && showChatPanels}
-	a.fit = fitPanels(viewport, a.sidebarWidth, open, a.panelOpened, a.rightExpanded)
+	a.fit = fitPanels(viewport, open, a.panelOpened, a.rightExpanded)
 	a.layoutPanels(viewport, open, reduced)
+}
+
+func (a *App) panelLayoutView(viewport float32, reduced bool) {
+	a.updatePanelWidths(viewport, reduced)
 	if a.panelAnimating(0) || a.panelAnimating(1) || a.panelAnimating(2) {
 		ui.OnCleanup(ui.Current().After(panelTweenFrame, a.advancePanelFrame))
 	}
@@ -1597,10 +1580,6 @@ func (a *App) panelLayoutView(viewport float32, reduced bool) {
 	if a.fit.Sidebar && sidebar > 0.5 && !a.panelAnimating(0) {
 		sidebar = a.sidebarResize.paint(sidebar, reduced)
 		a.panelPainted[0] = sidebar
-		a.visibleSidebarWidth = sidebar
-		// The source width includes its right border. The seam owns that
-		// one-pixel line, so only the interior belongs to the pane.
-		a.sidebarContentWidth = max(0, sidebar-1)
 		a.frameColumns = paintPanels(viewport, a.panelPainted, a.fit)
 		if !a.sidebarResize.started.IsZero() && !reduced {
 			ui.OnCleanup(ui.Current().After(resizeBounceFrame, a.advancePanelFrame))
@@ -1630,14 +1609,6 @@ func (a *App) mainRouteView(route string) {
 	width := viewport.Width
 	reduced := a.reduceMotion()
 	columns := a.frameColumns
-	if a.fit.Sidebar && !a.panelAnimating(0) {
-		// The seam has already applied this frame's pointer move: size
-		// the columns beside it from that width, not from the one the
-		// frame began with, so a drag never leaves them a frame behind.
-		columns = paintPanels(width, [3]float32{a.sidebarContentWidth + 1, a.panelPainted[1], a.panelPainted[2]}, a.fit)
-		a.frameColumns = columns
-	}
-	a.chatWidth = columns.Chat
 	band := titlebarLayoutHeight(ui.Untrack(c.TitleBar().Get))
 	// The regions are leaves of one split tree: worklayout lays them out and
 	// the shell draws the seams between them. The content row spans the full
@@ -1795,6 +1766,7 @@ func columnStartingAt(frame panelFrame, x float64) (worklayout.PaneID, bool) {
 // dragSidebarSeam previews the sidebar's width from the distance the pointer
 // travelled. Only a release commits the preview to settings.
 func (a *App) dragSidebarSeam(delta float32, reduced bool) {
+	a.panelTween[0].running = false
 	requested := a.seamOrigin + delta - a.sidebarResize.painted
 	a.sidebarWidth = a.sidebarResize.observe(requested, panelFloors.Sidebar, design.SidebarMax, reduced)
 	a.markShellLayout()
@@ -1807,6 +1779,7 @@ func (a *App) dragSidebarSeam(delta float32, reduced bool) {
 // dragRightSeam previews the tools workspace's width: the conversation keeps
 // its own minimum and the workspace keeps the right pane's.
 func (a *App) dragRightSeam(delta float32, reduced bool) {
+	a.panelTween[1].running = false
 	columns := a.liveWidths()
 	maxChat := columns.Chat + columns.Right - panelFloors.Right
 	requested := a.seamOrigin + delta - columns.Sidebar - a.rightResize.painted
@@ -1822,6 +1795,7 @@ func (a *App) dragRightSeam(delta float32, reduced bool) {
 // dragFilesSeam previews the files dock's width: the content beside it keeps
 // what the dock's own limits leave.
 func (a *App) dragFilesSeam(delta float32, reduced bool) {
+	a.panelTween[2].running = false
 	columns := a.liveWidths()
 	available := a.shellWidth - columns.Sidebar
 	minFirst, maxFirst := max(0, available-design.FilesMax), available-panelFloors.Files
@@ -1844,9 +1818,11 @@ func (a *App) closeResizedPanel(index int, width float32, pane paneDirty) {
 
 func (a *App) commitSeam(which paneDirty) {
 	a.schedulePaneSave(which)
-	// The settled layout reaches every reader (title bar, transcript widths)
-	// through one more view, now that the drag is over.
-	a.refreshPanelLayout()
+	// A resize changes geometry only. Remounting the shell here would reset
+	// input measurements and scroll positions on the release frame.
+	a.resumePanelAnimation()
+	a.updatePanelWidths(a.shellWidth, a.shellReduced)
+	a.markShellLayout()
 }
 
 // resetPaneRatio puts a seam back at a half-and-half split, the documented

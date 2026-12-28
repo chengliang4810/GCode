@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"testing"
+	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/worklayout"
@@ -583,57 +584,66 @@ func TestClosingALeafKeepsTheRun(t *testing.T) {
 	}
 }
 
-// A seam drag previews the divider without reflowing the content inside the
-// leaves, and the release is the one moment the content takes its new size
-// (section 4). That is what lets a terminal commit its pty size once instead of
-// on every frame of the pointer's travel.
-func TestSeamDragFreezesContentUntilTheRelease(t *testing.T) {
-	a := testApp(t)
-	a.selectSession(a.state.Sessions[0].ID)
-	a.sidebar, a.right, a.files = true, true, true
-	a.panelOpened = [3]uint64{1, 2, 3}
-	a.workspace.OpenSurface("terminal")
-	tt := ui.NewTester(a.View, 1320, 880)
-	tt.Frame()
-	var handle ui.Rect
-	for _, seam := range a.liveSeams() {
-		if seam.Key != string(columnRight) {
-			continue
-		}
-		box, ok := seamHandleHit(a.shellViewport(), worklayout.HandleSegment(seam.Line, seam.Crossings))
-		if ok {
-			handle = box
-		}
-	}
-	if handle.W == 0 && handle.H == 0 {
-		t.Fatal("the tools seam has no handle")
-	}
-	base := a.liveFrame().Rects[columnRight]
-	at := handle.Center()
-	tt.Press(at, 0)
-	if !a.seamDrag.active {
-		t.Fatalf("the press at %+v did not grab the tools seam (handle %+v)", at, handle)
-	}
-	tt.MoveTo(ui.Point{X: at.X + 80, Y: at.Y})
-	live := a.liveFrame().Rects[columnRight]
-	if math.Abs(live.W-base.W) < 1 {
-		t.Fatalf("the preview did not move the divider: %g", live.W)
-	}
-	if got := a.settledPaneBox(columnRight, live).W; math.Abs(got-base.W) > .5 {
-		t.Fatalf("the tools content took %g during the drag, want its %g", got, base.W)
-	}
-	tt.Release(ui.Point{X: at.X + 80, Y: at.Y})
-	committed := a.liveFrame().Rects[columnRight]
-	if got := a.settledPaneBox(columnRight, committed).W; math.Abs(got-committed.W) > .5 {
-		t.Fatalf("after the release the content is %g, want the committed %g", got, committed.W)
-	}
-	// The column width settles on the release, and the columns are saved
-	// through the pane-width settings, not through the layout's tree.
-	if math.Abs(float64(a.rightWidth)-committed.W) > .5 {
-		t.Fatalf("the released width %g did not settle at %g", a.rightWidth, committed.W)
-	}
-	if got := float64(a.rightWidth); math.Abs(got-committed.W) > .5 {
-		t.Fatalf("the store kept %g, want %g", got, committed.W)
+func TestRightSeamReflowsBothConversationsWhileHeld(t *testing.T) {
+	for _, mode := range []string{"light", "dark"} {
+		t.Run(mode, func(t *testing.T) {
+			a := testApp(t)
+			a.selectSession(a.state.Sessions[0].ID)
+			child := createSideSession(t, a)
+			holdDesktopJobs(t, a)
+			a.rightWidth = 560
+			a.sidebar, a.right, a.files = false, true, false
+			a.expanded["session-info-user"] = true
+			a.workspace.OpenSession(child.ID)
+			a.state.Settings.Appearance.Mode = mode
+			a.state.Settings.Appearance.ThemeID = "gcode-" + mode
+			a.state.Settings.Appearance.TranscriptWidth = 736
+			a.workspace.Update(a.state)
+			a.state.Messages[a.sessionID] = append(a.state.Messages[a.sessionID], contracts.Message{
+				ID: "table", SessionID: a.sessionID, Role: "assistant", TurnID: "table",
+				Blocks: []contracts.Block{{ID: "table", Kind: "text", Text: "| File | Status |\n|---|---|\n| layout.go | Updated |\n"}},
+			})
+			a.state.Revision++
+			a.publishTranscriptUpdates()
+			tt := ui.NewTester(a.View, 1400, 880)
+			defer tt.Close()
+			tt.Advance(time.Second)
+			if a.palette.ID != "gcode-"+mode {
+				t.Fatalf("theme = %s, want %s", a.palette.ID, mode)
+			}
+			check := func(phase string, wantX float32) {
+				t.Helper()
+				chat, tools := conversationAreaBox(t, tt), a.sideComposer(child.ID).Surface
+				workspace, found := tt.Find("Workspace surface")
+				table, shown := tt.Find("Table frame")
+				main := a.composerSurface
+				t.Logf("%s divider=%g viewport=%+v table=%+v composer=%+v workspace=%+v side=%+v", phase, chat.W, a.conversationViewport, table, main, workspace, tools)
+				writeTranscriptTableEvidence(t, tt, "seam-"+mode+"-"+phase)
+				if !found || !shown || chat.W != wantX || a.conversationViewport.W != chat.W ||
+					workspace.X != wantX || workspace.W != 1400-wantX ||
+					main.Center().X != chat.Center().X || main.W != min(chat.W-32, 736) ||
+					table.Center().X != chat.Center().X || table.W != min(chat.W, 736)-48 ||
+					tools.Center().X != workspace.Center().X || tools.W != min(workspace.W-32, 736) {
+					t.Errorf("%s: content did not follow divider at %g", phase, wantX)
+				}
+			}
+			at := ui.Point{X: 840, Y: 440}
+			check("start", at.X)
+			tt.Press(at, 0)
+			for _, x := range []float32{680, 580, 900} {
+				tt.MoveTo(ui.Point{X: x, Y: at.Y})
+				check(fmt.Sprintf("held-%g", x), x)
+			}
+			main, side := a.composerSurface, a.sideComposer(child.ID).Surface
+			tt.Release(ui.Point{X: 900, Y: at.Y})
+			check("released", 900)
+			if a.composerSurface != main || a.sideComposer(child.ID).Surface != side {
+				t.Fatal("releasing the divider moved a composer")
+			}
+			if a.state.Settings.RightPaneWidth != 500 {
+				t.Fatalf("stored right pane width = %g, want 500", a.state.Settings.RightPaneWidth)
+			}
+		})
 	}
 }
 

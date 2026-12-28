@@ -610,8 +610,8 @@ func (a *App) paneTooNarrow(tree worklayout.Tree) bool {
 // paneShownTree is the tree the region draws for tree: the whole tree, or the
 // active leaf alone when the column is too narrow for two leaves (section 12).
 // The tree itself keeps every leaf, so widening the window brings the split
-// back exactly where the user left it. The view, the settled geometry of a seam
-// preview and a tab dragged in from another workspace all read this one rule.
+// back exactly where the user left it. The view and a tab dragged in from
+// another workspace read this same rule.
 func (a *App) paneShownTree(tree worklayout.Tree) worklayout.Tree {
 	if tree == nil || !a.paneTooNarrow(tree) {
 		return tree
@@ -683,13 +683,18 @@ func (a *App) paneOrigin(header bool) float32 {
 // title bar, which is the section 3 regression baseline; two leaves get a
 // header each and one seam between them.
 func (a *App) workspaceRegionView(band float32) {
-	region := a.paneRegion()
 	a.measureTerminalCell()
-	tree := region.tree
-	// A column too narrow for two leaves shows the active one alone (section
-	// 12). The tree keeps both, so widening the window brings the split back
-	// exactly where the user left it.
-	degraded := a.paneTooNarrow(tree)
+	// Only crossing the narrow layout threshold changes the mounted leaves.
+	// The outer divider keeps pointer capture throughout the transition.
+	ui.DynamicOn(func() bool {
+		a.shellRevisionSignal().Get()
+		return a.paneTooNarrow(a.paneRegion().tree)
+	}, func(degraded bool) {
+		a.paneTreeView(a.paneRegion().tree, band, degraded)
+	})
+}
+
+func (a *App) paneTreeView(tree worklayout.Tree, band float32, degraded bool) {
 	if degraded {
 		tree = a.paneShownTree(tree)
 	}
@@ -822,14 +827,9 @@ func (a *App) paneLeafView(leaf worklayout.Leaf, rects, dropRects func() map[wor
 	}
 }
 
-// paneLeafBox is one leaf's own box: the rectangle its pane was laid out in,
-// clipped to the leaf, and a drop target for every payload a leaf accepts. Its
-// content lays out at the settled size while a seam preview moves the box, so
-// a terminal or workspace surface reflows once on release (section 4).
-func (a *App) paneLeafBox(key string, leaf worklayout.Leaf, rects, dropRects func() map[worklayout.PaneID]worklayout.Rect, origin float32) (ui.Element, ui.Element, func() float32) {
+// The leaf is both the clipping boundary and the layout parent for its content.
+func (a *App) paneLeafBox(key string, leaf worklayout.Leaf, rects, dropRects func() map[worklayout.PaneID]worklayout.Rect, origin float32) ui.Element {
 	id := leaf.ID
-	settled := func() worklayout.Rect { return a.settledLeafContent(id, rects()[id]) }
-	width := func() float32 { return float32(settled().W) }
 	box := ui.Box().Key(key+string(id)).Style(
 		s.Position(s.Absolute),
 		s.Left(func() float32 { return float32(rects()[id].X) }),
@@ -839,15 +839,7 @@ func (a *App) paneLeafBox(key string, leaf worklayout.Leaf, rects, dropRects fun
 		s.MinWidth(0), s.MinHeight(0), s.Overflow(s.Clip),
 	)
 	a.bindPaneDrop(box, leaf, dropRects)
-	var content ui.Element
-	box.Children(func() {
-		content = ui.Box().Style(
-			s.Width(width),
-			s.Height(func() float32 { return float32(settled().H) }),
-			s.MinWidth(0), s.MinHeight(0), s.NoShrink(true),
-		)
-	})
-	return box, content, width
+	return box
 }
 
 // sessionPaneLeaf places one conversation leaf: its header, then the conversation
@@ -856,7 +848,8 @@ func (a *App) paneLeafBox(key string, leaf worklayout.Leaf, rects, dropRects fun
 // transcript, so one busy leaf never costs the others their frame.
 func (a *App) sessionPaneLeaf(leaf worklayout.Leaf, rects, dropRects func() map[worklayout.PaneID]worklayout.Rect, band, origin float32, header bool) {
 	id := leaf.ID
-	_, content, width := a.paneLeafBox("conversation-leaf:", leaf, rects, dropRects, origin)
+	width := func() float32 { return float32(rects()[id].W) }
+	content := a.paneLeafBox("conversation-leaf:", leaf, rects, dropRects, origin)
 	content.Children(func() {
 		ui.DynamicOn(func() paneLeafState {
 			// The focus decides which leaf draws the conversation, a

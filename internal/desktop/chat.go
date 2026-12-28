@@ -437,7 +437,7 @@ func (a *App) composerView(view paneFrame, hero func() bool, frame func() compos
 						frame()
 						return a.composerHandoff
 					},
-					widthHint: max(0, ui.Untrack(outerWidth)-32),
+					width: func() float32 { return max(0, outerWidth()-32) },
 					// The key refuses with the same reason the button shows as
 					// disabled, so a blocked Enter explains itself below the pill.
 					sendBlockReason: reason,

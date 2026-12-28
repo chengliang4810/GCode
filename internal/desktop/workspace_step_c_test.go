@@ -48,92 +48,50 @@ func shellHasDivider(tt *ui.Tester) bool {
 	return false
 }
 
-// The terminal surface inside a leaf keeps the size it had when a seam drag
-// began: a preview moves the leaf box every frame while the content stays
-// settled, and the release is the one moment it reflows (section 4). The text
-// inside the terminal's workbench sits at the settled content's center, so its
-// distance from the leaf box is the rendered content width's fingerprint.
-func TestTerminalLeafContentStaysSettledDuringSeamDrags(t *testing.T) {
-	t.Run("conversation seam", func(t *testing.T) {
-		a := testApp(t)
-		terminalID := addDesktopTerminal(t, a)
-		a.sidebar, a.right, a.files = false, false, false
-		a.selectSession(a.state.Sessions[0].ID)
-		tt := ui.NewTester(a.View, 2000, 900)
-		tt.Frame()
-		terminalLeaf, ok := a.openTerminalPane(a.paneRegion().active, worklayout.SideRight, terminalID)
-		if !ok {
-			t.Fatal("the terminal leaf did not open")
-		}
-		tt.Frame()
-		contentOffset := func() float32 {
-			text, ok := tt.Find("Unable to open terminal")
+func TestTerminalLeafReflowsDuringSeamDrags(t *testing.T) {
+	for _, seam := range []string{"Conversation divider", "Divider"} {
+		t.Run(seam, func(t *testing.T) {
+			a := testApp(t)
+			terminalID := addDesktopTerminal(t, a)
+			a.sidebar, a.right, a.files = seam == "Divider", false, false
+			a.selectSession(a.state.Sessions[0].ID)
+			tt := ui.NewTester(a.View, 2000, 900)
+			defer tt.Close()
+			id, ok := a.openTerminalPane(a.paneRegion().active, worklayout.SideRight, terminalID)
 			if !ok {
-				t.Fatalf("terminal surface missing among %v", tt.Texts())
+				t.Fatal("terminal leaf did not open")
 			}
-			return text.X - float32(paneLeafBox(a, terminalLeaf).X)
-		}
-		base := contentOffset()
-		divider, ok := tt.Find("Conversation divider")
-		if !ok {
-			t.Fatal("conversation seam missing")
-		}
-		start := divider.Center()
-		tt.Press(start, 0)
-		for i := 1; i <= 3; i++ {
-			tt.MoveTo(ui.Point{X: start.X - float32(30*i), Y: start.Y})
 			tt.Frame()
-			if got := contentOffset(); math.Abs(float64(got-base)) > .75 {
-				t.Fatalf("step %d: terminal content reflowed during the preview: offset %g, want settled %g", i, got, base)
-			}
-		}
-		tt.Release(ui.Point{X: start.X - 90, Y: start.Y})
-		tt.Frame()
-		if got := contentOffset(); math.Abs(float64(got-base)) <= .75 {
-			t.Fatalf("the release did not reflow the terminal surface: offset %g stayed at %g", got, base)
-		}
-	})
-
-	t.Run("shell seam", func(t *testing.T) {
-		a := testApp(t)
-		terminalID := addDesktopTerminal(t, a)
-		a.sidebar, a.right, a.files = true, false, false
-		a.sidebarWidth = 250
-		a.selectSession(a.state.Sessions[0].ID)
-		tt := ui.NewTester(a.View, 2000, 900)
-		tt.Frame()
-		terminalLeaf, ok := a.openTerminalPane(a.paneRegion().active, worklayout.SideRight, terminalID)
-		if !ok {
-			t.Fatal("the terminal leaf did not open")
-		}
-		tt.Frame()
-		contentOffset := func() float32 {
-			text, ok := tt.Find("Unable to open terminal")
+			divider, ok := tt.Find(seam)
 			if !ok {
-				t.Fatalf("terminal surface missing among %v", tt.Texts())
+				t.Fatal("missing divider")
 			}
-			return text.X - float32(paneLeafBox(a, terminalLeaf).X)
-		}
-		base := contentOffset()
-		handle, ok := paneSeamHandleAt(a, string(columnChat))
-		if !ok {
-			t.Fatal("the sidebar seam has no handle")
-		}
-		at := handle.Center()
-		tt.Press(at, 0)
-		for i := 1; i <= 3; i++ {
-			tt.MoveTo(ui.Point{X: at.X + float32(25*i), Y: at.Y})
-			tt.Frame()
-			if got := contentOffset(); math.Abs(float64(got-base)) > .75 {
-				t.Fatalf("step %d: the shell preview reflowed the terminal leaf content: offset %g, want settled %g", i, got, base)
+			// The memory platform centers a placeholder in the terminal body.
+			center := func() float32 {
+				t.Helper()
+				text, ok := tt.Find("Unable to open terminal")
+				if !ok {
+					t.Fatal("terminal placeholder missing")
+				}
+				return text.Center().X
 			}
-		}
-		tt.Release(ui.Point{X: at.X + 75, Y: at.Y})
-		tt.Frame()
-		if got := contentOffset(); math.Abs(float64(got-base)) <= .75 {
-			t.Fatalf("the release did not reveal the committed width: offset %g stayed at %g", got, base)
-		}
-	})
+			initial := center()
+			start := divider.Center()
+			tt.Press(start, 0)
+			for _, dx := range []float32{32, 64, 16} {
+				tt.MoveTo(ui.Point{X: start.X + dx, Y: start.Y})
+				leaf := paneLeafBox(a, id)
+				if got := center(); got == initial || math.Abs(float64(got)-(leaf.X+leaf.W/2)) > 1 {
+					t.Fatalf("dx=%g terminal centered at %g in %+v", dx, got, leaf)
+				}
+			}
+			held := center()
+			tt.Release(ui.Point{X: start.X + 16, Y: start.Y})
+			if center() != held {
+				t.Fatalf("release shifted the terminal from %g to %g", held, center())
+			}
+		})
+	}
 }
 
 // Switching to a project whose saved layout had a terminal or workspace leaf

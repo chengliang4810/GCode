@@ -1,8 +1,6 @@
 package desktop
 
 import (
-	"maps"
-
 	"gcode/internal/design"
 	"gcode/internal/worklayout"
 	"github.com/egoist/mygo/style"
@@ -148,88 +146,7 @@ func (a *App) shellPaneView(revision *ui.Signal[uint64], pane shellPane) {
 	if pane.Label != "" {
 		leaf.Label(pane.Label)
 	}
-	leaf.Children(func() {
-		// The content keeps the size it had when the drag started, while the
-		// leaf around it follows the pointer (section 4). A terminal that
-		// re-laid itself out on every frame would resize its pty on every
-		// frame, which makes vim, htop and progress bars flicker: it must
-		// learn its new size once, after the pointer lets go.
-		inner := ui.Box().Style(
-			style.Width(func() float32 { return float32(a.settledPaneBox(pane.ID, rect()).W) }),
-			style.Height(func() float32 { return float32(a.settledPaneBox(pane.ID, rect()).H) }),
-			style.MinWidth(0), style.MinHeight(0), style.NoShrink(true),
-		)
-		inner.Children(pane.Build)
-	})
-}
-
-// settledPaneSize is the box a leaf's content lays itself out in: the size it
-// had when a seam drag started, so a preview moves the divider without
-// reflowing what is inside, and the live size otherwise. The second value is
-// the one the leaf's content must commit: a release is the only moment a
-// terminal hears about its new width.
-func (a *App) settledPaneBox(id worklayout.PaneID, live worklayout.Rect) worklayout.Rect {
-	// The tools column is where a terminal lives: its pty must hear about a
-	// new width once, not on every frame. The sidebar and the files dock
-	// reflow with their own scroll on each frame, so they keep following it.
-	if a.seamDrag.active && id == columnRight {
-		if settled, ok := a.settledRects[id]; ok {
-			return settled
-		}
-	}
-	return live
-}
-
-// captureSettledRects records what every leaf's content was laid out at when a
-// drag began, which is the size the preview keeps. The conversation column's
-// leaves are captured too, so a terminal or workspace leaf inside it keeps its
-// content size while a shell seam previews (section 4).
-func (a *App) captureSettledRects() {
-	frame := a.liveFrame()
-	a.settledRects = make(map[worklayout.PaneID]worklayout.Rect, len(frame.Rects))
-	maps.Copy(a.settledRects, frame.Rects)
-	a.captureSettledLeaves(a.paneRegion().tree)
-}
-
-// captureSettledLeaves records what each conversation-column leaf's content
-// was laid out at when a seam drag began. It lays the leaves out exactly where
-// the view draws them: a lone conversation leaf (including the active leaf a
-// narrow column degrades to) fills the whole conversation column, while an
-// arrangement with headers starts below the title band (section 3).
-func (a *App) captureSettledLeaves(tree worklayout.Tree) {
-	a.settledLeaves = nil
-	if tree == nil {
-		return
-	}
-	shown := a.paneShownTree(tree)
-	a.settledLeaves = worklayout.Layout(shown, a.paneLeafArea(shown))
-}
-
-// clearSettledRects lets the content take the committed size: the release is
-// the one moment the panes reflow to what the pointer asked for.
-func (a *App) clearSettledRects() {
-	a.settledRects = nil
-	a.settledLeaves = nil
-}
-
-// panePreviewing reports a seam drag whose divider currently moves without
-// committing: the preview moves leaf boxes while every leaf's content keeps
-// its settled size until the gesture ends (section 4).
-func (a *App) panePreviewing() bool {
-	return a.seamDrag.active && a.seamDrag.moved || a.paneSeam.active && a.paneSeam.moved
-}
-
-// settledLeafContent is the size one conversation-column leaf's content keeps
-// while a seam previews: the size it had when the drag started, so a terminal
-// or workspace surface never reflows (and a terminal never resizes its pty)
-// until the release commits the new width.
-func (a *App) settledLeafContent(id worklayout.PaneID, live worklayout.Rect) worklayout.Rect {
-	if a.panePreviewing() {
-		if settled, ok := a.settledLeaves[id]; ok {
-			return settled
-		}
-	}
-	return live
+	leaf.Children(pane.Build)
 }
 
 // shellSeamHandle places one pointer target and one focus stop per seam. The
@@ -316,7 +233,6 @@ const seamKeyStep = float32(10)
 
 func (a *App) finishShellDrag() {
 	a.seamDrag = shellSeamDrag{}
-	a.clearSettledRects()
 	a.endPaneDrag()
 }
 
@@ -356,9 +272,6 @@ func (a *App) bindSeamPointer(grip ui.Element, seam shellSeam, vertical bool) {
 			if !a.seamDrag.moved {
 				a.seamDrag.moved = true
 				a.beginPaneDrag(seam.Width)
-				// The content keeps the size it had before the first move,
-				// so the preview only moves the divider (section 4).
-				a.captureSettledRects()
 			}
 			seam.Drag(float32(along(ev) - a.seamDrag.start))
 		case ui.PointerRelease, ui.PointerCancel:
@@ -371,8 +284,8 @@ func (a *App) bindSeamPointer(grip ui.Element, seam shellSeam, vertical bool) {
 				seam.Commit()
 			} else {
 				a.resumePanelAnimation()
+				a.markShellLayout()
 			}
-			a.markShellLayout()
 		}
 	})
 }
@@ -401,12 +314,7 @@ func (a *App) trackedWidths() panelWidths {
 // the pointer's preview while a seam drag is held.
 func (a *App) liveWidths() panelWidths {
 	if a.seamDrag.active && a.seamDrag.moved {
-		// The settled allocation still holds the cap the window gave the
-		// sidebar before the drag moved it; a live drag re-settles the same
-		// allocation at the widths the pointer is asking for.
-		fit := a.fit
-		fit.SidebarLimit = max(a.shellWidth, 0)
-		return settledWidths(a.shellWidth, a.sidebarWidth, a.filesWidth, a.rightWidth, fit, a.rightExpanded)
+		return settledWidths(a.shellWidth, a.sidebarWidth, a.filesWidth, a.rightWidth, a.fit, a.rightExpanded)
 	}
 	return a.frameColumns
 }
@@ -447,10 +355,6 @@ func (a *App) shellRevisionSignal() *ui.Signal[uint64] {
 
 // markShellLayout repaints the shell for a live drag's preview.
 func (a *App) markShellLayout() {
-	if a.seamDrag.active && a.seamDrag.moved {
-		// Updating the projected width must not remount the captured splitter.
-		a.chatWidth = a.liveWidths().Chat
-	}
 	revision := a.shellRevisionSignal()
 	revision.Set(revision.Peek() + 1)
 }

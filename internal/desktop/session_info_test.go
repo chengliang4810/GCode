@@ -30,7 +30,7 @@ func TestSessionInfoWithoutBranchScopesChangesToSession(t *testing.T) {
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				c.SetTheme(a.palette.UI())
-				a.chatWidth = 900
+				a.frameColumns.Chat = 900
 				a.sessionInfo()
 			}, 900, 700)
 			tt.Frame()
@@ -79,7 +79,7 @@ func TestSessionInfoOnlyAggregatesAgents(t *testing.T) {
 					contracts.Run{ID: "finished-run", SessionID: "finished-agent", Status: "completed", StartedAt: start, FinishedAt: &finish},
 				)
 				a.workspace.Update(a.state)
-				tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(a.palette.UI()); a.chatWidth = width; a.sessionInfo() }, float32(int(width)), 900)
+				tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(a.palette.UI()); a.frameColumns.Chat = width; a.sessionInfo() }, float32(int(width)), 900)
 				tt.Frame()
 				if !tt.HasText("Agents") {
 					t.Fatal("missing agent heading")
@@ -254,7 +254,7 @@ func TestSessionInfoHidesEmptyAgentCard(t *testing.T) {
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(a.palette.UI())
-		a.chatWidth = 900
+		a.frameColumns.Chat = 900
 		a.sessionInfo()
 	}, 900, 700)
 	tt.Frame()
@@ -275,7 +275,7 @@ func TestSessionInfoBelowPageOverlays(t *testing.T) {
 					a := testApp(t)
 					a.selectSession(a.state.Sessions[0].ID)
 					a.palette = design.Palette("gcode-"+mode, mode == "dark")
-					a.chatWidth = float32(width)
+					a.frameColumns.Chat = float32(width)
 					a.expanded["session-info-user"], a.expanded["session-info"] = true, true
 					table := parsedTranscriptTable(t, "| A | B |\n|---|---|\n| value | data |")
 					state := transcriptTableState{opened: ui.NewSignal(true)}
@@ -354,7 +354,7 @@ func TestSessionInfoCoversConversationInNarrowWindow(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			a := testApp(t)
 			a.selectSession(a.state.Sessions[0].ID)
-			a.chatWidth = 560
+			a.frameColumns.Chat = 560
 			a.palette = design.Palette("gcode-"+mode, mode == "dark")
 			a.expanded["session-info-user"], a.expanded["session-info"] = true, true
 			sample := func(bg s.Color) (color.RGBA, color.RGBA) {
@@ -364,7 +364,7 @@ func TestSessionInfoCoversConversationInNarrowWindow(t *testing.T) {
 					c.Root().Style(s.Background(bg))
 					ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
 					a.sessionInfo()
-				}, a.chatWidth, 600)
+				}, a.frameColumns.Chat, 600)
 				tt.Frame()
 				anchor, ok := tt.Find("Changes")
 				if !ok {

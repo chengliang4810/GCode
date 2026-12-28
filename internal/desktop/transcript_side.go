@@ -236,15 +236,12 @@ func (a *App) subagentTranscriptFooter(session contracts.Session) {
 }
 
 func (a *App) sideComposerView(session contracts.Session, state *sideComposerState) {
-	c := ui.Current()
 	if session.ManagedExecution() {
 		return
 	}
 	controls := a.sideControls(session.ID, state)
-	viewport := c.Size()
 	outerWidth := func() float32 {
-		columns := allocatePanels(viewport.Get().Width, a.shownSidebarWidth(), a.filesWidth, a.rightWidth, a.fit, a.rightExpanded)
-		return composerOuterWidth(columns.Right, a.composerTranscriptWidth(), false)
+		return composerOuterWidth(a.trackedWidths().Right, a.composerTranscriptWidth(), false)
 	}
 	ui.Column().Style(s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(outerWidth), s.AlignSelf(s.Center), s.Padding(0, 16, 16, 16)).Children(func() {
@@ -272,7 +269,7 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 					sendLabel: tr("Send message to ") + session.Title, stopLabel: tr("Stop response in ") + session.Title,
 					action:    action,
 					running:   running,
-					widthHint: max(0, ui.Untrack(outerWidth)-32),
+					width:     func() float32 { return max(0, outerWidth()-32) },
 					autofocus: true, focusPending: &state.FocusPending,
 					renderStaged: func() {
 						items := func() []contracts.Attachment {

@@ -1,11 +1,13 @@
 package desktop
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/workbench"
@@ -224,118 +226,137 @@ func TestProjectSwitchFlushesTheLeafsUnsavedEdit(t *testing.T) {
 	}
 }
 
-// A lone conversation leaf fills the whole conversation column below the title
-// bar overlay, so a shell seam drag keeps its content at the size it had: the
-// composer keeps its height and its width stays frozen until the release
-// (sections 3 and 4).
-func TestLoneConversationLeafKeepsItsHeightDuringShellSeamDrag(t *testing.T) {
-	a := testApp(t)
-	a.sidebar, a.right, a.files = true, false, false
-	a.sidebarWidth = 250
-	a.selectSession(a.state.Sessions[0].ID)
-	tt := ui.NewTester(a.View, 1600, 880)
-	tt.Frame()
-	composer := func() ui.Rect {
-		t.Helper()
-		box, ok := tt.Find("Message")
-		if !ok {
-			t.Fatal("composer missing")
-		}
-		return box
-	}
-	before := composer()
-	beforeChat := a.liveFrame().Rects[columnChat]
-	handle, ok := paneSeamHandleAt(a, string(columnChat))
-	if !ok {
-		t.Fatal("the sidebar seam has no handle")
-	}
-	at := handle.Center()
-	tt.Press(at, 0)
-	for i := 1; i <= 3; i++ {
-		tt.MoveTo(ui.Point{X: at.X + float32(20*i), Y: at.Y})
-		tt.Frame()
-		during := composer()
-		if during.Y != before.Y || during.H != before.H {
-			t.Fatalf("step %d: the shell preview moved the lone conversation's content: %+v, want its %+v", i, during, before)
-		}
-		settled, ok := a.settledLeaves["conversation-1"]
-		if !ok {
-			t.Fatalf("step %d: the preview settled no box for the lone conversation", i)
-		}
-		if settled.W != beforeChat.W || settled.H != beforeChat.H {
-			t.Fatalf("step %d: the lone conversation's content box = %+v, want the frozen %+v", i, settled, beforeChat)
-		}
-	}
-	tt.Release(ui.Point{X: at.X + 60, Y: at.Y})
-	tt.Frame()
-	after := composer()
-	if after.Y != before.Y || after.H != before.H {
-		t.Fatalf("the release moved the lone conversation's height: %+v, want %+v", after, before)
-	}
-	if a.settledLeaves != nil {
-		t.Fatal("the release kept the settled content boxes")
-	}
-	if afterChat := a.liveFrame().Rects[columnChat]; afterChat.W >= beforeChat.W {
-		t.Fatalf("the release did not commit the narrower column: %g stayed at %g", afterChat.W, beforeChat.W)
+func TestSidebarDragReflowsConversationWhileHeld(t *testing.T) {
+	for _, width := range []float32{1600, 900} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			a := testApp(t)
+			a.sidebar, a.right, a.files = true, false, false
+			a.sidebarWidth = 250
+			a.expanded["session-info-user"] = true
+			a.selectSession(a.state.Sessions[0].ID)
+			tt := ui.NewTester(a.View, 1600, 880)
+			defer tt.Close()
+			if width == 900 {
+				a.openSessionBeside(a.state.Sessions[1].ID)
+				tt.Frame()
+				tt.Resize(width, 880)
+				if !a.paneTooNarrow(a.paneRegion().tree) {
+					t.Fatal("expected only the active leaf at narrow width")
+				}
+			}
+			handle, ok := paneSeamHandleAt(a, string(columnChat))
+			if !ok {
+				t.Fatal("sidebar divider missing")
+			}
+			before := a.composerSurface
+			at := handle.Center()
+			tt.Press(at, 0)
+			for _, dx := range []float32{20, 60, 40} {
+				tt.MoveTo(ui.Point{X: at.X + dx, Y: at.Y})
+				chat := conversationAreaBox(t, tt)
+				got := a.composerSurface
+				if chat.X != at.X+dx || a.conversationViewport.W != chat.W || got.Center().X != chat.Center().X ||
+					got.Y != before.Y || got.H != before.H {
+					t.Fatalf("dx=%g chat=%+v viewport=%+v composer=%+v, before=%+v", dx, chat, a.conversationViewport, got, before)
+				}
+			}
+			held := a.composerSurface
+			tt.Release(ui.Point{X: at.X + 40, Y: at.Y})
+			if a.composerSurface != held {
+				t.Fatalf("composer jumped on release: %+v -> %+v", held, a.composerSurface)
+			}
+		})
 	}
 }
 
-// The same holds for a narrow column's shown leaf: degrading the split to the
-// active conversation leaf lays it out at the full column height, and a shell
-// seam drag keeps that content in place (sections 4 and 12).
-func TestDegradedConversationLeafKeepsItsHeightDuringShellSeamDrag(t *testing.T) {
-	a := testApp(t)
-	secondID := a.state.Sessions[1].ID
-	a.sidebar, a.right, a.files = true, false, false
-	a.sidebarWidth = 250
-	a.selectSession(a.state.Sessions[0].ID)
-	tt := ui.NewTester(a.View, 1600, 880)
+func TestOuterSeamCrossesSplitThresholdWhileHeld(t *testing.T) {
+	a, tt, _ := splitTestApp(t)
+	defer tt.Close()
+	a.workspace.OpenSurface("changes")
 	tt.Frame()
-	a.openSessionBeside(secondID)
-	tt.Frame()
-	tt.Resize(900, 880)
-	tt.Frame()
-	if !a.paneTooNarrow(a.paneRegion().tree) {
-		t.Fatalf("fixture column %g is not narrow", a.conversationArea().W)
+	tt.Advance(time.Second)
+	if err := tt.Click("Message"); err != nil {
+		t.Fatal(err)
 	}
-	composer := func() ui.Rect {
-		t.Helper()
-		box, ok := tt.Find("Message")
-		if !ok {
-			t.Fatal("composer missing")
-		}
-		return box
+	tt.Type("draft")
+	divider, ok := paneSeamHandleAt(a, string(columnRight))
+	if !ok || conversationSeamCount(tt) != 1 {
+		t.Fatal("expected a split and the tools pane")
 	}
-	before := composer()
-	beforeChat := a.liveFrame().Rects[columnChat]
-	active := a.paneRegion().active
-	handle, ok := paneSeamHandleAt(a, string(columnChat))
-	if !ok {
-		t.Fatal("the sidebar seam has no handle")
-	}
-	at := handle.Center()
+	at := divider.Center()
 	tt.Press(at, 0)
-	tt.MoveTo(ui.Point{X: at.X + 40, Y: at.Y})
-	tt.Frame()
-	during := composer()
-	if during.Y != before.Y || during.H != before.H {
-		t.Fatalf("the preview moved the degraded leaf's content: %+v, want its %+v", during, before)
+	const limit = 2 * worklayout.SessionMinWidth
+	for _, x := range []float32{limit, limit - 1, limit + 40, limit - 20} {
+		tt.MoveTo(ui.Point{X: x, Y: at.Y})
+		chat := conversationAreaBox(t, tt)
+		want, seams := x, 0
+		if x >= limit {
+			want, seams = x/2, 1
+		}
+		if chat.W != x || a.conversationViewport.W != want || conversationSeamCount(tt) != seams || a.draft != "draft" {
+			t.Fatalf("drag to %g: chat=%+v viewport=%+v seams=%d draft=%q", x, chat, a.conversationViewport, conversationSeamCount(tt), a.draft)
+		}
 	}
-	settled, ok := a.settledLeaves[active]
-	if !ok || settled.W != beforeChat.W || settled.H != beforeChat.H {
-		t.Fatalf("the degraded leaf's settled box = %+v, want the frozen %+v", settled, beforeChat)
+	tt.Key(0, ui.KeyEscape)
+	tt.Release(at)
+	if conversationSeamCount(tt) != 1 || a.conversationViewport.W != at.X/2 || a.draft != "draft" {
+		t.Fatal("Escape did not restore both panes and the draft")
 	}
-	tt.Release(ui.Point{X: at.X + 40, Y: at.Y})
-	tt.Frame()
-	after := composer()
-	if after.Y != before.Y || after.H != before.H {
-		t.Fatalf("the release moved the degraded leaf's height: %+v, want %+v", after, before)
-	}
-	if a.settledLeaves != nil {
-		t.Fatal("the release kept the settled content boxes")
-	}
-	if afterChat := a.liveFrame().Rects[columnChat]; afterChat.W >= beforeChat.W {
-		t.Fatalf("the release did not commit the narrower column: %g stayed at %g", afterChat.W, beforeChat.W)
+}
+
+func TestSplitEditorReflowsWhileHeld(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		side worklayout.Side
+	}{{"right", worklayout.SideRight}, {"bottom", worklayout.SideBottom}} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := fileProjectApp(t)
+			a.sidebar, a.right, a.files = false, false, false
+			a.selectSession(a.state.Sessions[0].ID)
+			tt := ui.NewTester(a.View, 1600, 1000)
+			defer tt.Close()
+			session := a.paneRegion().active
+			if _, ok := a.openWorkspacePane(session, tc.side, workbench.TabRef{Kind: "file", ID: a.projectID + ":internal/layout.go"}); !ok {
+				t.Fatal("editor did not open")
+			}
+			a.activatePane(session)
+			tt.Frame()
+			editor := func() ui.Rect {
+				t.Helper()
+				info, ok := tt.AccessByRole(ui.RoleTextField, "layout.go")
+				if !ok {
+					t.Fatal("editor missing")
+				}
+				return info.Bounds
+			}
+			handle, ok := tt.Find("Conversation divider")
+			if !ok {
+				t.Fatal("missing divider")
+			}
+			start := handle.Center()
+			before, chat := editor(), a.conversationViewport
+			tt.Press(start, 0)
+			var at ui.Point
+			for _, delta := range []float32{40, 80, -20} {
+				at = start
+				dx, dy := delta, float32(0)
+				if tc.side == worklayout.SideBottom {
+					dx, dy = 0, delta
+				}
+				at.X += dx
+				at.Y += dy
+				tt.MoveTo(at)
+				got, viewport := editor(), a.conversationViewport
+				if got.W != before.W-dx || got.H != before.H-dy || viewport.W != chat.W+dx || viewport.H != chat.H+dy {
+					t.Fatalf("step %g: editor %+v -> %+v, chat %+v -> %+v", delta, before, got, chat, viewport)
+				}
+			}
+			last := editor()
+			tt.Release(at)
+			if got := editor(); got != last {
+				t.Fatalf("release moved editor: %+v -> %+v", last, got)
+			}
+		})
 	}
 }
 

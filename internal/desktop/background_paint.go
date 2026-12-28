@@ -55,18 +55,11 @@ func (a *App) paintConversationBackground(root ui.Element, fade func() float32) 
 			opacity *= .84
 		}
 		size := ui.Untrack(viewport.Get)
-		heroWidth := size.Width
-		if a.fit.Sidebar {
-			heroWidth -= a.visibleSidebarWidth
-		}
-		if a.fit.Files {
-			heroWidth -= a.frameColumns.Files
-		}
 		composer := a.composerSurface
 		if composer.W <= 0 || composer.H <= 0 {
 			return
 		}
-		hero := ui.Rect{X: bounds.X, Y: bounds.Y, W: heroWidth, H: design.BackgroundHeight(size.Height)}
+		hero := ui.Rect{X: bounds.X, Y: bounds.Y, W: bounds.W, H: design.BackgroundHeight(size.Height)}
 		width, height := bitmap.Size()
 		fit, ok := design.BackgroundFit(float32(width), float32(height), ui.Rect{W: hero.W, H: hero.H}, adjustment)
 		if !ok {

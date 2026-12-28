@@ -70,7 +70,7 @@ type composerSurfaceProps struct {
 	// handoff carries the blank-canvas route the composer is leaving while
 	// its dock clock runs; zero Amount means the pill is at rest.
 	handoff                          func() composerHandoff
-	widthHint                        float32
+	width                            func() float32
 	renderStaged                     func()
 	onSend                           func(text, delivery string) bool
 	onStop, onChooseAttach, onResume func()
@@ -95,7 +95,13 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 	composer := ui.Column().Key("native-composer").Style(s.Width(s.Fill), s.NoShrink(true), s.Radius(radius))
 	preedit := ui.NewSignal(prompt.preedit)
 	controlSize := ui.NewSignal(ui.Size{})
-	size := composer.Size()
+	// Element.Size reports the previous frame. A pane knows its width before
+	// layout, so it can wrap the draft in the same drag frame.
+	surfaceWidth := p.width
+	if surfaceWidth == nil {
+		size := composer.Size()
+		surfaceWidth = func() float32 { return size.Get().Width }
+	}
 	layout := composerLayoutState{}
 	metrics := ui.NewSignal(composerSurfaceMetrics{})
 	font := ui.Font{Family: design.Font(a.state.Settings.Appearance.Font), Size: design.TextSize(design.TextBase)}
@@ -133,14 +139,11 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 	ui.Watch(func() measurementInput {
 		return measurementInput{
 			tick: clock.Get(), version: prompt.doc.Version(), composition: preedit.Get(),
-			width: size.Get().Width, controlWidth: controlSize.Get().Width,
+			width: surfaceWidth(), controlWidth: controlSize.Get().Width,
 			hero: hero(), handoff: handoff(),
 		}
 	}, func(input, _ measurementInput) {
 		width := input.width
-		if width <= 0 {
-			width = p.widthHint
-		}
 		if width <= 0 {
 			width = 736
 		}

@@ -41,9 +41,6 @@ type splitResize struct {
 	bounced resizeEdge
 	started time.Time
 	painted float32
-	// dragging is true on a frame whose pointer move changed the size, so
-	// Escape knows a drag is in flight.
-	dragging bool
 }
 
 // A drag is a preview. Only release changes a preference, and only a
@@ -123,14 +120,9 @@ func (a *App) cancelPaneDrag() bool {
 	// pointer once Escape has put the layout back.
 	a.seamDrag = shellSeamDrag{}
 	a.paneSeam = paneSeamGesture{}
-	a.clearSettledRects()
-	a.sidebarResize.dragging = false
-	a.rightResize.dragging = false
-	a.filesResize.dragging = false
 	switch origin.width {
 	case paneSidebar:
 		a.sidebarWidth = float32(a.state.Settings.SidebarWidth)
-		a.sidebarContentWidth = a.sidebarWidth
 	case paneRight:
 		a.rightWidth = float32(a.state.Settings.RightPaneWidth)
 	case paneFiles:
@@ -171,7 +163,6 @@ func (r *splitResize) observe(requested, minimum, maximum float32, reduced bool)
 	case requested > maximum:
 		edge = resizeEdgeMax
 	}
-	r.dragging = true
 	previous := r.held
 	r.held = edge
 	if edge != resizeEdgeNone && edge != previous && !reduced {
