@@ -53,6 +53,24 @@ func (e *engine) clipOf(id nodeID) Rect {
 	return clip
 }
 
+// shownClip is clipOf as the poses of the ancestors show their boxes: what
+// cuts id's shownBox. Flying, id is only cut by the window.
+func (e *engine) shownClip(id nodeID) Rect {
+	clip := Rect{0, 0, e.width, e.height}
+	for p := id; !e.n(p).lifted; {
+		if p = e.n(p).parent; p == 0 {
+			break
+		}
+		if e.n(p).kind == kindGroup {
+			continue
+		}
+		if st := e.style(p); st.clips() {
+			clip = clip.Intersect(e.posedRect(p, st.clipTo(e.absRect(p))))
+		}
+	}
+	return clip
+}
+
 // contentBox returns id's box in the window less its border and padding.
 func (e *engine) contentBox(id nodeID) Rect {
 	r := e.absRect(id)
@@ -140,7 +158,7 @@ func (e *engine) rootIndex(root nodeID) int {
 	return len(e.layers) + 1
 }
 
-// over calls fn with every node painted after id, with what clips it:
+// over calls fn with every node painted after id, with its clip in window coordinates:
 // what is inside id, the nodes after it and its ancestors, and the layers
 // above its own.
 func (e *engine) over(id nodeID, clip Rect, fn func(c nodeID, clip Rect)) {
@@ -153,7 +171,7 @@ func (e *engine) over(id nodeID, clip Rect, fn func(c nodeID, clip Rect)) {
 		fn(c, clip)
 		if n.kind != kindGroup {
 			if st := e.style(c); st.clips() {
-				clip = clip.Intersect(st.clipTo(e.absRect(c)))
+				clip = clip.Intersect(e.posedRect(c, st.clipTo(e.absRect(c))))
 				if clip.Empty() {
 					return
 				}
@@ -165,7 +183,7 @@ func (e *engine) over(id nodeID, clip Rect, fn func(c nodeID, clip Rect)) {
 	}
 	inner := clip
 	if st := e.style(id); st.clips() {
-		inner = inner.Intersect(st.clipTo(e.absRect(id)))
+		inner = inner.Intersect(e.posedRect(id, st.clipTo(e.absRect(id))))
 	}
 	for k := e.n(id).first; k != 0; k = e.n(k).next {
 		walk(k, inner)
@@ -175,7 +193,7 @@ func (e *engine) over(id nodeID, clip Rect, fn func(c nodeID, clip Rect)) {
 		for a := id; a != 0; a = e.n(a).parent {
 			root = a
 			for s := e.n(a).next; s != 0; s = e.n(s).next {
-				walk(s, e.clipOf(s))
+				walk(s, e.shownClip(s))
 			}
 		}
 	} else {
@@ -202,7 +220,7 @@ func (e *engine) over(id nodeID, clip Rect, fn func(c nodeID, clip Rect)) {
 							flat(s)
 						}
 					case e.zKey(s) > k || passed && e.zKey(s) == k:
-						walk(s, e.clipOf(s))
+						walk(s, e.shownClip(s))
 					}
 				}
 			}

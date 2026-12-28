@@ -336,7 +336,7 @@ func TestWebViewAccess(t *testing.T) {
 	tt := NewTester(func() {
 		WebView(page).Style(style.Grow(1)).Label("Docs")
 	}, 300, 200)
-	tree := tt.Access()
+	tree := tt.accessTree()
 	found := false
 	for _, n := range tree.Nodes {
 		if n.WebView == page.n {
@@ -431,5 +431,125 @@ func TestWebViewScaled(t *testing.T) {
 	p, ok = webPlaced(tt, page)
 	if !ok || p.Frame != (platform.RectF{X: 60, Y: 50, W: 140, H: 100}) || p.Width != 280 || p.Height != 200 || p.Clip.W != 140 {
 		t.Errorf("scaled by half, placed %+v", p)
+	}
+}
+
+// A preview clips the scaled page in the window, not a fraction of it.
+func TestWebViewInPreview(t *testing.T) {
+	page := newTestWebView()
+	left := NewSignal(float32(704))
+	tt := NewTester(func() {
+		Box().Style(style.Position(style.Absolute), style.Left(left.Get), style.Top(54),
+			style.Width(240), style.Height(150), style.Overflow(style.Clip)).Children(func() {
+			Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0),
+				style.Width(1024), style.Height(640), style.Origin(0, 0), style.Scale(240.0/1024)).Children(func() {
+				WebView(page).Style(fill)
+			})
+		})
+	}, 960, 640)
+	defer tt.Close()
+	for _, x := range []float32{704, 16, -40} {
+		left.Set(x)
+		tt.Frame()
+		p, ok := webPlaced(tt, page)
+		want := platform.RectF{X: float64(x), Y: 54, W: 240, H: 150}
+		clip := want
+		if x < 0 {
+			clip.X, clip.W = 0, 240+float64(x)
+		}
+		if !ok || p.Frame != want || p.Clip != clip || p.Width != 1024 || p.Height != 640 {
+			t.Errorf("at %g placed %+v, want frame %+v, clip %+v", x, p, want, clip)
+		}
+	}
+}
+
+func TestWebViewPreviewCover(t *testing.T) {
+	page := newTestWebView()
+	ignore := NewSignal(false)
+	tt := NewTester(func() {
+		Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Width(600),
+			style.Height(400), style.Origin(0, 0), style.Scale(0.5)).Children(func() {
+			WebView(page).Style(fill)
+		})
+		Box().IgnoreInput(ignore).Style(style.Position(style.Absolute), style.Left(200), style.Top(120),
+			style.Width(40), style.Height(40), style.Overflow(style.Clip)).Children(func() {
+			Box().Style(style.Width(style.Fill), style.Height(style.Fill)).OnClick(func() {})
+		})
+	}, 300, 200)
+	defer tt.Close()
+	if webViewAt(tt, Point{215, 140}) != nil || webViewAt(tt, Point{110, 70}) == nil {
+		t.Fatal("the native page must leave just the button to the surface")
+	}
+	ignore.Set(true)
+	tt.Frame()
+	if webViewAt(tt, Point{215, 140}) == nil {
+		t.Fatal("a button ignoring input must let the page take the pointer")
+	}
+}
+
+func TestWebViewIgnoreInput(t *testing.T) {
+	page := newTestWebView()
+	ignore := NewSignal(true)
+	hidden := NewSignal(true)
+	tt := NewTester(func() {
+		Box().Style(fill).IgnoreInput(ignore).AccessHidden(hidden).Children(func() {
+			WebView(page).Style(fill)
+		})
+	}, 300, 200)
+	defer tt.Close()
+	for _, state := range [][2]bool{{true, true}, {false, true}, {true, true}, {true, false}, {true, true}} {
+		ignore.Set(state[0])
+		hidden.Set(state[1])
+		tt.Frame()
+		if _, ok := webPlaced(tt, page); !ok {
+			t.Fatal("the page must stay painted")
+		}
+		if (webViewAt(tt, Point{140, 95}) != nil) == (state[0] && state[1]) {
+			t.Errorf("native hit test with IgnoreInput(%v), AccessHidden(%v)", state[0], state[1])
+		}
+	}
+}
+
+type testSizedNative struct {
+	testNative
+	w, h int32
+}
+
+func (n *testSizedNative) ContentSize() (int32, int32) { return n.w, n.h }
+
+// When a foreign native view's backing swap chain resizes asynchronously
+// after layout, a repaint frame refreshes its placement even when its box
+// did not move again.
+func TestNativeViewContentSizeChange(t *testing.T) {
+	v := &fakeView{h: 0x5678}
+	native := &testSizedNative{w: 400, h: 300}
+	var el Element
+	tt := NewTester(func() {
+		el = Box().Style(fill).Children(func() {
+			NativeView(v).Style(fill)
+		})
+	}, 200, 300)
+	tt.h.plat.embed = func(h uintptr, _ func()) platform.WebView {
+		return native
+	}
+	tt.e.webs().dirty = true
+	tt.e.mark(tt.e.root, dirtyPaint)
+	tt.Frame()
+	if len(tt.h.plat.placed) != 1 {
+		t.Fatalf("initial placed = %d, want 1", len(tt.h.plat.placed))
+	}
+	tt.h.plat.placed = nil
+	// Unchanged ContentSize on repaint does not re-place.
+	el.Repaint()
+	tt.Frame()
+	if tt.h.plat.placed != nil {
+		t.Fatalf("unchanged content size re-placed: %+v", tt.h.plat.placed)
+	}
+	// Resized ContentSize on repaint triggers re-placement.
+	native.w, native.h = 200, 300
+	el.Repaint()
+	tt.Frame()
+	if len(tt.h.plat.placed) != 1 || tt.h.plat.placed[0].WebView != native {
+		t.Fatalf("after content resize placed = %+v, want 1 placement", tt.h.plat.placed)
 	}
 }

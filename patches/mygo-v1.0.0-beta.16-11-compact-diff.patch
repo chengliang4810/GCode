@@ -1,0 +1,76 @@
+diff --git a/ui/editor/difflayout.go b/ui/editor/difflayout.go
+index b287489..fe54923 100644
+--- a/ui/editor/difflayout.go
++++ b/ui/editor/difflayout.go
+@@ -27,7 +27,8 @@ type diffPrepared struct {
+ 	nNew     int
+ 	editable bool // which shows the line after a final newline (shownLines)
+ 	// unaligned lays the sides out each as high as its own lines.
+-	unaligned bool
++	unaligned    bool
++	noSeparators bool
+ }
+ 
+ // diffGap is a run of unchanged lines between hunks, from the old line
+@@ -57,7 +58,7 @@ func (d *DiffState) prepare() {
+ 	key := diffPrepared{version: d.model.version, expandV: d.expandV, layout: d.Layout, context: d.context(), anns: annotationsKey(d.Annotations),
+ 		wrapsA: viewA.heights.wraps.version, wrapsB: viewB.heights.wraps.version, lh: viewB.lineHeight, wrap: d.Wrap,
+ 		expAll: d.ExpandUnchanged, inline: d.Inline, nOld: viewA.text.LineCount(), nNew: viewB.text.LineCount(), editable: d.editable(),
+-		unaligned: d.unaligned()}
++		unaligned: d.unaligned(), noSeparators: d.NoSeparators}
+ 	if d.prepared == key {
+ 		return
+ 	}
+@@ -116,6 +117,9 @@ func (d *DiffState) prepare() {
+ 		}
+ 		hideA = append(hideA, lineSpan{g.hideA, g.hideA + g.hidden - 1})
+ 		hideB = append(hideB, lineSpan{g.hideB, g.hideB + g.hidden - 1})
++		if d.NoSeparators {
++			continue
++		}
+ 		bA := block{kind: blockSeparator, height: diffSeparatorHeight, from: g.hideA, to: g.hideA + g.hidden, hunk: gi, idNum: g.a}
+ 		if g.hideA+g.hidden < nA {
+ 			bA.line = g.hideA + g.hidden
+diff --git a/ui/editor/diffview.go b/ui/editor/diffview.go
+index 29ac8b6..776714b 100644
+--- a/ui/editor/diffview.go
++++ b/ui/editor/diffview.go
+@@ -69,6 +69,8 @@ type DiffState struct {
+ 	ContextLines    int
+ 	ExpansionLines  int
+ 	ExpandUnchanged bool
++	// NoSeparators omits expansion controls and their space in compact previews.
++	NoSeparators bool
+ 	// Connectors widens the line between the sides of a split view into a
+ 	// column where a band joins each change on the old side to its place on
+ 	// the new one, as an IDE's diff does: each side is then as high as its
+diff --git a/ui/editor/diffview_test.go b/ui/editor/diffview_test.go
+index 2d394cc..da579c6 100644
+--- a/ui/editor/diffview_test.go
++++ b/ui/editor/diffview_test.go
+@@ -2337,3 +2337,25 @@ func TestDiffPartsStayUnderThePointer(t *testing.T) {
+ 		t.Fatal("the gutter button stayed as the pointer left it")
+ 	}
+ }
++
++func TestDiffViewerNoSeparators(t *testing.T) {
++	for _, layout := range []DiffLayout{DiffSplit, DiffUnified} {
++		d := &DiffState{
++			Old:    NewBuffer(strings.Repeat("before\n", 20) + "old\n" + strings.Repeat("after\n", 20)),
++			New:    NewBuffer(strings.Repeat("before\n", 20) + "new\n" + strings.Repeat("after\n", 20)),
++			Layout: layout,
++		}
++		tt := newTester(func() { DiffView(d).Style(fillStyle) }, 900, 500)
++		tt.Frame()
++		full := d.eds[1].view.heights.total()
++		d.NoSeparators = true
++		d.update()
++		tt.Frame()
++		if got := d.eds[1].view.heights.total(); got != full-2*diffSeparatorHeight {
++			t.Fatalf("layout %v: height %v, want %v", layout, got, full-2*diffSeparatorHeight)
++		}
++		if len(d.gapList) != 2 || d.gapList[0].hidden != 17 || d.gapList[1].hidden != 17 {
++			t.Fatalf("hidden context changed: %+v", d.gapList)
++		}
++	}
++}

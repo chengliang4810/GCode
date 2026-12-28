@@ -122,3 +122,30 @@ func TestRichTextOnCommandReadOnly(t *testing.T) {
 		t.Errorf("a read-only editor asked about %q", asked)
 	}
 }
+
+func TestPasteHookAcrossEntryPoints(t *testing.T) {
+	doc := NewDocument(NewText(""))
+	var calls []string
+	consume := true
+	tt, _ := editorTester(t, doc, 500, 300, EditorOptions{OnCommand: func(name string) bool {
+		calls = append(calls, name)
+		return consume
+	}})
+	focusEditor(t, tt)
+	tt.SetClipboard("text")
+	tt.Key(ui.Cmd, ui.KeyV)
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyV)
+	tt.RightClickAt(ui.Point{X: 40, Y: 20})
+	if err := tt.ChooseMenuItem("Paste"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Command("paste")
+	if got := doc.Text().String(); got != "" || !slices.Equal(calls, []string{"paste", "pasteAndMatchStyle", "paste", "paste"}) {
+		t.Fatalf("paste hook calls %v, text %q", calls, got)
+	}
+	consume = false
+	tt.Key(ui.Cmd, ui.KeyV)
+	if got := doc.Text().String(); got != "text" || len(calls) != 5 {
+		t.Fatalf("unhandled paste calls %v, text %q", calls, got)
+	}
+}

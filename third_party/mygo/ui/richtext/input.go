@@ -231,8 +231,12 @@ func (ed *editor) taskBox(p ui.Point) (int, bool) {
 	if !ok || pv.block || pv.key.style.List != Tasks {
 		return 0, false
 	}
-	x := p.X - b.X
-	if x < pv.left-ed.look.indent || x >= pv.left-2 {
+	x, lo, hi := p.X-b.X, pv.left-ed.look.indent, pv.left-2
+	if in := ed.look.taskInset(); in > 0 {
+		// The box's 1em at the start of the task's own room.
+		lo, hi = pv.left-in, pv.left-in+ed.look.size
+	}
+	if x < lo || x >= hi {
 		return 0, false
 	}
 	_, ly, lh := pv.t.caretAt(text.CaretPosition{})
@@ -504,7 +508,7 @@ func (ed *editor) keyDown(key ui.Key, mods ui.Modifiers) bool {
 	word := (!mac && m == ui.Ctrl) || (mac && m == ui.Alt)
 	if key == ui.KeyV && shift && (m == ui.Cmd || m == ui.Cmd|ui.Alt) {
 		// Paste and Match Style: ⇧⌥⌘V, and ⇧⌘V as Notes has it.
-		return ed.editCommand("pasteAndMatchStyle")
+		return ed.Command("pasteAndMatchStyle", true)
 	}
 	a, z := ed.selection()
 	n := ed.text.Len()
@@ -628,7 +632,7 @@ func (ed *editor) keyDown(key ui.Key, mods ui.Modifiers) bool {
 		case ui.KeyX:
 			return ed.editCommand("cut")
 		case ui.KeyV:
-			return ed.editCommand("paste")
+			return ed.Command("paste", true)
 		case ui.KeyZ:
 			if shift {
 				return ed.editCommand("redo")
@@ -875,7 +879,7 @@ func (ed *editor) menu(m *ui.Menu) {
 	ro := ed.opts.ReadOnly
 	m.Item("Cut").Shortcut(ui.Cmd, ui.KeyX).Disabled(ro || a == z).OnClick(func() { ed.editCommand("cut") })
 	m.Item("Copy").Shortcut(ui.Cmd, ui.KeyC).Disabled(a == z).OnClick(func() { ed.editCommand("copy") })
-	m.Item("Paste").Shortcut(ui.Cmd, ui.KeyV).Disabled(ro).OnClick(func() { ed.editCommand("paste") })
+	m.Item("Paste").Shortcut(ui.Cmd, ui.KeyV).Disabled(ro).OnClick(func() { ed.Command("paste", true) })
 	m.Separator()
 	m.Item("Select All").Shortcut(ui.Cmd, ui.KeyA).OnClick(func() { ed.editCommand("selectAll") })
 }

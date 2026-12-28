@@ -256,16 +256,22 @@ func (b *Backend) runPosted() {
 }
 
 func (b *Backend) Step() {
-	procMsgWaitForMultipleObjectsEx.Call(0, 0, 500, qsAllInput, mwmoInputAvailable)
+	step(500)
+}
+
+// step waits for input and dispatches it. On quit it leaves WM_QUIT
+// for the outer event loop and tells a nested caller to stop waiting.
+func step(timeout uintptr) bool {
+	procMsgWaitForMultipleObjectsEx.Call(0, 0, timeout, qsAllInput, mwmoInputAvailable)
 	var m msg
 	for {
 		r, _, _ := procPeekMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0, pmRemove)
 		if r == 0 {
-			return
+			return true
 		}
 		if m.Message == wmQuit {
 			procPostQuitMessage.Call(m.WParam) // for the loop running outside
-			return
+			return false
 		}
 		procTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
 		procDispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))
@@ -384,6 +390,10 @@ func (b *Backend) Exiting() {
 		return // a window can be destroyed only on its own thread
 	}
 	b.exiting = true
+	// Release createEnvironmentWith's reference on its own thread while
+	// WebView2 can still call back into Go, before ExitProcess.
+	release(b.env)
+	b.env = 0
 	var hwnds []uintptr
 	enum := syscall.NewCallback(func(hwnd, _ uintptr) uintptr {
 		if hwnd != b.appHwnd && ownClass(hwnd) {

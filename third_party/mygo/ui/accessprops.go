@@ -53,6 +53,7 @@ func (el Element) IgnoreInput[V BoolValue](v V) Element {
 				e.setFocus(0, false)
 			}
 			if e.n(id).laid {
+				e.webInputChanged(id)
 				e.rehover()
 			} else {
 				// One made ignoring input is under the pointer only once
@@ -80,14 +81,25 @@ func (el Element) AccessHidden[V BoolValue](v V) Element {
 	if id := el.node(); id != 0 {
 		e := el.c.e
 		bindBool(v, func(on bool) {
-			if el.node() != 0 {
+			if el.node() != 0 && e.x(id).accessHidden != on {
 				e.x(id).accessHidden = on
 				e.mark(id, dirtyAccess)
 				e.mark(e.root, dirtyAccess)
+				if e.n(id).laid {
+					e.webInputChanged(id)
+				}
 			}
 		})
 	}
 	return el
+}
+
+// The platform's pointer regions are placed after a painted frame.
+func (e *engine) webInputChanged(id nodeID) {
+	if e.web != nil {
+		e.moved++
+		e.mark(id, dirtyPaint)
+	}
 }
 
 // AccessDisabled tells assistive technology that the element and those
@@ -125,10 +137,11 @@ func (el Element) AccessDisabled[V BoolValue](v V) Element {
 	return el
 }
 
-// Lang sets the language of the texts of the element and of those inside
-// it, as a BCP 47 tag, as HTML's lang attribute does: the system's text
-// stack draws the glyphs of that language, as the Han characters Chinese
-// and Japanese draw apart, and falls back to its fonts. Text is in the
+// Lang sets the language of the texts of the element, of those inside it
+// and of the popovers, menus, tooltips and dialogs opened from there, as
+// a BCP 47 tag, as HTML's lang attribute does: the system's text stack
+// draws the glyphs of that language, as the Han characters Chinese and
+// Japanese draw apart, and falls back to its fonts. Text is in the
 // language the app shows (mygo.App.Locale) unless told otherwise: a
 // Japanese quote in a Chinese app,
 //
@@ -145,11 +158,30 @@ func (el Element) Lang[V StringValue](v V) Element {
 				return
 			}
 			e.x(id).lang = tag
+			e.langs = true
 			e.bumpTextStyle()
 			e.markTree(id, dirtyText|dirtyLayout|dirtyPaint)
+			e.themedLayers(id, func(root nodeID) { e.markTree(root, dirtyText|dirtyLayout|dirtyPaint) })
 		})
 	}
 	return el
+}
+
+// openerLang returns the language around the element that opened the
+// layer id is in, directly or through the layers it was opened from, ""
+// for none.
+func (e *engine) openerLang(id nodeID) string {
+	for range 64 { // against layers opened from one another in a cycle
+		if id = e.openedFrom(e.topOf(id)); id == 0 {
+			break
+		}
+		for p := id; p != 0; p = e.n(p).parent {
+			if x := e.ext[p]; x != nil && x.lang != "" {
+				return x.lang
+			}
+		}
+	}
+	return ""
 }
 
 // Controls tells assistive technology that the element controls the

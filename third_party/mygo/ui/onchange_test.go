@@ -205,3 +205,30 @@ func TestOnChangeMultiSelect(t *testing.T) {
 		t.Fatalf("the app setting the values ran OnChange: %d", changes)
 	}
 }
+
+func TestOnChangeSignalTextHistory(t *testing.T) {
+	for _, multi := range []bool{false, true} {
+		value := NewSignal("Before")
+		var edits []string
+		onEdit := func() { edits = append(edits, value.Peek()) }
+		tt := NewTester(func() {
+			if multi {
+				TextArea(value).Label("Name").OnChange(onEdit)
+			} else {
+				TextInput(value).Label("Name").OnChange(onEdit)
+			}
+		}, 300, 140)
+		if err := tt.Focus("Name"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Key(Cmd, KeyA)
+		tt.Type("After")
+		tt.Key(Cmd, KeyZ)
+		tt.Key(Cmd|Shift, KeyZ)
+		handle(func() { value.Set("By app") })
+		tt.Frame()
+		if len(edits) != 3 || edits[0] != "After" || edits[1] != "Before" || edits[2] != "After" || value.Peek() != "By app" {
+			t.Fatalf("multiline=%t edits=%q value=%q", multi, edits, value.Peek())
+		}
+	}
+}

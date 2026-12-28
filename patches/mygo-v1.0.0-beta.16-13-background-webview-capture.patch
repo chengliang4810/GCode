@@ -1,0 +1,13 @@
+diff --git a/internal/windows/webview.go b/internal/windows/webview.go
+index d1f026b..f6eee96 100644
+--- a/internal/windows/webview.go
++++ b/internal/windows/webview.go
+@@ -1377,7 +1377,7 @@ func (w *window) seen() bool { return !w.hidden && w.state != sizeMinimized }
+ // is told is hidden; the window, hidden or minimized, still shows nothing.
+ func (w *window) pageVisible() bool {
+ 	if w.host != nil {
+-		return w.shown && (w.capturing > 0 || !w.parked && w.host.seen())
++		return w.capturing > 0 || w.shown && !w.parked && w.host.seen()
+ 	}
+ 	return w.capturing > 0 || !w.parked && w.seen()
+ }

@@ -624,3 +624,46 @@ func TestMarshalClipJSONMatchesStdlib(t *testing.T) {
 		}
 	}
 }
+
+func TestParseRTFSurrogates(t *testing.T) {
+	if got := ParseRTF([]byte(`{\rtf1\u-10179?\u-8704?ok}`)).String(); got != "😀ok" {
+		t.Fatalf("valid surrogate pair = %q, want %q", got, "😀ok")
+	}
+	if got := ParseRTF([]byte(`{\rtf1\u-10240?hello}`)).String(); got != "hello" {
+		t.Fatalf("unpaired high surrogate before text = %q, want %q", got, "hello")
+	}
+	underlined := ParseRTF([]byte(`{\rtf1\u-10240?\ul hello}`))
+	if got := underlined.String(); got != "hello" {
+		t.Fatalf("unpaired high surrogate before \\ul = %q, want %q", got, "hello")
+	}
+	if !underlined.AttributesAt(0).Underline {
+		t.Fatalf("expected Underline=true after unpaired high surrogate before \\ul")
+	}
+	if got := ParseRTF([]byte(`{\rtf1\u-10240?\u65?}`)).String(); got != "A" {
+		t.Fatalf("unpaired high surrogate before \\u65 = %q, want %q", got, "A")
+	}
+	if got := ParseRTF([]byte(`{\rtf1\u-10240?\u-10179?\u-8704?}`)).String(); got != "😀" {
+		t.Fatalf("unpaired high surrogate before valid pair = %q, want %q", got, "😀")
+	}
+}
+
+func TestAttachmentNamesSurvivePlainTextClipboard(t *testing.T) {
+	named := Attributes{Attachment: &Attachment{Name: "Review"}}
+	unnamed := Attributes{Attachment: &Attachment{}}
+	text := TextOf(
+		Paragraph{Runs: []Run{
+			{Text: "Use "}, {Text: string(ObjectReplacement), Attributes: named},
+			{Text: " and "}, {Text: string(ObjectReplacement), Attributes: unnamed},
+		}},
+		Paragraph{Runs: []Run{{Text: "Second "}, {Text: string(ObjectReplacement), Attributes: named}}},
+	)
+	want := "Use Review and \nSecond Review"
+	if got := text.PlainText(); got != want {
+		t.Fatalf("plain text %q, want %q", got, want)
+	}
+	data := clipboardData(text)
+	plain, err := data.Read(transfer.Text)
+	if err != nil || string(plain) != want {
+		t.Fatalf("clipboard plain text %q, %v", plain, err)
+	}
+}

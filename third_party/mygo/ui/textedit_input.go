@@ -175,12 +175,14 @@ func (ed *textEdit) commit() {
 		ed.e.userChanged(ed.id)
 		return
 	}
-	was := ed.text
 	ed.text = ed.doc.String()
-	ed.value.Set(ed.text)
-	if ed.text != was && !ed.ownText {
-		ed.e.userChanged(ed.id)
+	if ed.ownText {
+		ed.value.Set(ed.text)
+		return
 	}
+	// Undo and redo may have already restored the editor's layout. The
+	// bound signal still holds the value last published to the application.
+	setByUser(ed.e, ed.id, ed.value, ed.text)
 }
 
 // restore makes the text and the selection those of s.
@@ -282,13 +284,12 @@ func (ed *textEdit) compose(s string, caret int, replace bool, from, to int) {
 }
 
 func (ed *textEdit) blur() {
-	// The composition goes, and with it its step of the history: what
-	// is typed next is a step of its own.
+	// What is composed stays, committed in the composition's step of the
+	// history, as the system's text fields keep it: the value has it
+	// before the element's OnFocus(false), and a button's OnClick that
+	// took the focus. What is typed next is a step of its own.
+	ed.commitComposition()
 	ed.tx, ed.txStep = false, false
-	if ed.composing != "" {
-		ed.setComposing("")
-		ed.changed()
-	}
 }
 
 // focusIn shows the caret as the input takes the focus.
@@ -310,13 +311,14 @@ func (ed *textEdit) inputState() platform.TextInputState {
 	ed.imeBase = pa
 	a, b := ed.sel()
 	st := platform.TextInputState{
-		Active: true,
-		Caret:  rectF(ed.e.posedRect(ed.id, Rect{r.X + l + cx - ed.scrollX, r.Y + t + cy - ed.scrollY, 1, ch})),
-		Text:   ed.paraText(k),
-		Start:  max(0, min(a-pa, pb-pa)),
-		End:    max(0, min(b-pa, pb-pa)),
-		Client: ed.client(),
-		Traits: ed.textTraits(),
+		Active:        true,
+		Caret:         rectF(ed.e.posedRect(ed.id, Rect{r.X + l + cx - ed.scrollX, r.Y + t + cy - ed.scrollY, 1, ch})),
+		Text:          ed.paraText(k),
+		Start:         max(0, min(a-pa, pb-pa)),
+		End:           max(0, min(b-pa, pb-pa)),
+		Client:        ed.client(),
+		Traits:        ed.textTraits(),
+		NoInputMethod: ed.noInputMethod,
 	}
 	if ed.password {
 		// Input methods read none of a password, as the system's secure
@@ -386,7 +388,7 @@ func typesText(k KeyEvent) bool {
 		return false
 	}
 	switch k.Key {
-	case KeyEnter, KeyTab, KeyEscape, KeyBackspace, KeyDelete, KeyLeft, KeyRight, KeyUp, KeyDown,
+	case KeyEnter, KeyTab, KeyEscape, KeyBackspace, KeyDelete, KeyInsert, KeyLeft, KeyRight, KeyUp, KeyDown,
 		KeyHome, KeyEnd, KeyPageUp, KeyPageDown:
 		return false
 	}
@@ -396,6 +398,11 @@ func typesText(k KeyEvent) bool {
 // key handles a key pressed while the input has the focus: OnTextKey's
 // function sees it first.
 func (ed *textEdit) key(k KeyEvent) bool {
+	if ed.e.focused != ed.id {
+		// The key of an element inside the input that has the focus, as an
+		// app's own clear button: not one for the text.
+		return false
+	}
 	if ed.keys != nil && ed.keys(k) {
 		return true
 	}
@@ -574,6 +581,10 @@ func (ed *textEdit) editKey(k KeyEvent) bool {
 		} else {
 			ed.editSelection("", editDeleting)
 		}
+	case !mac && k.Key == KeyDelete && k.Mods == Shift && ed.Command("cut", false):
+		// Shift+Delete cuts, as in Windows' and GTK's fields (CUA), when
+		// there is a selection to cut; with none it deletes as Delete.
+		ed.Command("cut", true)
 	case k.Key == KeyDelete && (mods == 0 || mods == word):
 		if a == b {
 			if mods == 0 {
@@ -592,6 +603,10 @@ func (ed *textEdit) editKey(k KeyEvent) bool {
 	case k.Key == KeyX && k.Mods == Cmd:
 		ed.Command("cut", true)
 	case k.Key == KeyV && k.Mods == Cmd:
+		ed.Command("paste", true)
+	case !mac && k.Key == KeyInsert && k.Mods == Ctrl:
+		ed.Command("copy", true)
+	case !mac && k.Key == KeyInsert && k.Mods == Shift:
 		ed.Command("paste", true)
 	case k.Key == KeyZ && mods == Cmd:
 		ed.takeBack(shift)

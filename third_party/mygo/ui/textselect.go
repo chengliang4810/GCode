@@ -50,6 +50,9 @@ type selScope struct {
 	start         [2]textPoint
 	unit          int
 	dragging      bool
+	// finger says a finger made the selection: it has handles that drag
+	// its ends (touch_text.go), which the mouse's has not.
+	finger bool
 	// edge scrolls the container around while the pointer drags near its
 	// edges.
 	edge edgeScroll
@@ -320,12 +323,17 @@ func (sc *selScope) check() {
 		id := p.Element.node()
 		if id == 0 || e.n(id).flags&(flagHidden|flagExiting|flagDisabled) != 0 ||
 			e.texts[id] != p.Text && !strings.HasPrefix(e.texts[id], p.Text) {
-			sc.anchor, sc.caret, sc.dragging = textPoint{}, textPoint{}, false
-			sc.listed = -1
-			sc.sync()
+			sc.clearSelection()
 			return
 		}
 	}
+}
+
+func (sc *selScope) clearSelection() {
+	sc.anchor, sc.caret = textPoint{}, textPoint{}
+	sc.dragging, sc.goal = false, false
+	sc.listed = -1
+	sc.sync()
 }
 
 // read tracks the selection, for SelectedTexts and Selecting.
@@ -359,7 +367,7 @@ func (sc *selScope) textAt(p Point) textPoint {
 		lay, ox, oy := sc.layout(id)
 		clip, q := e.clipOf(id), e.unpose(id, p)
 		posed := q != p
-		if posed && e.shownBox(id).Intersect(clip).Empty() {
+		if posed && e.shownBox(id).Intersect(e.shownClip(id)).Empty() {
 			continue
 		}
 		for _, ln := range lay.Lines {
@@ -455,6 +463,7 @@ func (sc *selScope) pointer(ev PointerEvent) {
 			sc.anchor = at
 		}
 		sc.caret, sc.unit, sc.dragging, sc.goal = at, max(1, min(ev.Clicks, 3)), true, false
+		sc.finger = ev.Pointer == PointerTouch
 		if sc.unit > 1 {
 			a, b := sc.unitAt(at, sc.unit)
 			sc.anchor, sc.caret = textPoint{at.id, a}, textPoint{at.id, b}
@@ -529,12 +538,7 @@ func (s *edgeScroll) drag(e *engine, from nodeID, at Point, on func() bool, foll
 		if sy {
 			dy = dragScrollSpeed(p.Y-b.Y, b.H)
 		}
-		x := e.x(id)
-		ox, oy := x.scrollX, x.scrollY
-		if dx != 0 || dy != 0 {
-			e.scrollBy(id, dx, dy)
-		}
-		if x.scrollX == ox && x.scrollY == oy {
+		if dx == 0 && dy == 0 || !e.edgeStep(id, dx, dy) {
 			return
 		}
 		follow(s.at)
@@ -638,6 +642,9 @@ func (sc *selScope) key(k KeyEvent) bool {
 	}
 	mac := platform.MacKeys
 	switch {
+	case k.Key == KeyEscape && k.Mods == 0 && len(sc.shown) > 0:
+		sc.clearSelection()
+		return true
 	case k.Key == KeyC && k.Mods == Cmd:
 		return sc.Command("copy", true)
 	case k.Key == KeyA && k.Mods == Cmd:

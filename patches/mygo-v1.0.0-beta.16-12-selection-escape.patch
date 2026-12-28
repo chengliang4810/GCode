@@ -1,0 +1,72 @@
+diff --git a/ui/textselect.go b/ui/textselect.go
+index 8a921f7..b4f6c31 100644
+--- a/ui/textselect.go
++++ b/ui/textselect.go
+@@ -323,14 +323,19 @@ func (sc *selScope) check() {
+ 		id := p.Element.node()
+ 		if id == 0 || e.n(id).flags&(flagHidden|flagExiting|flagDisabled) != 0 ||
+ 			e.texts[id] != p.Text && !strings.HasPrefix(e.texts[id], p.Text) {
+-			sc.anchor, sc.caret, sc.dragging = textPoint{}, textPoint{}, false
+-			sc.listed = -1
+-			sc.sync()
++			sc.clearSelection()
+ 			return
+ 		}
+ 	}
+ }
+ 
++func (sc *selScope) clearSelection() {
++	sc.anchor, sc.caret = textPoint{}, textPoint{}
++	sc.dragging, sc.goal = false, false
++	sc.listed = -1
++	sc.sync()
++}
++
+ // read tracks the selection, for SelectedTexts and Selecting.
+ func (sc *selScope) read() {
+ 	if sc.sig == nil {
+@@ -637,6 +642,9 @@ func (sc *selScope) key(k KeyEvent) bool {
+ 	}
+ 	mac := platform.MacKeys
+ 	switch {
++	case k.Key == KeyEscape && k.Mods == 0 && len(sc.shown) > 0:
++		sc.clearSelection()
++		return true
+ 	case k.Key == KeyC && k.Mods == Cmd:
+ 		return sc.Command("copy", true)
+ 	case k.Key == KeyA && k.Mods == Cmd:
+diff --git a/ui/textselect_list_test.go b/ui/textselect_list_test.go
+index 918ed5e..687d5b4 100644
+--- a/ui/textselect_list_test.go
++++ b/ui/textselect_list_test.go
+@@ -174,3 +174,30 @@ func TestSelectionIntoListHoldsAsItScrolls(t *testing.T) {
+ 		t.Errorf("copied %q, want %q", got, want)
+ 	}
+ }
++
++func TestSelectableEscapeCancelsSelection(t *testing.T) {
++	escapes := 0
++	var scope Element
++	tt := NewTester(func() {
++		Shortcut(0, KeyEscape, func() { escapes++ })
++		scope = Column().Selectable()
++		scope.Children(func() {
++			List(ints(30), self, func(i int, r ListRow) {
++				Textf("Row %02d", i)
++			}).RowHeight(20).Style(style.Height(100))
++		})
++	}, 300, 300)
++	selectBetween(t, tt, "Row 00", 0, "Row 02", 6)
++	tt.Scroll(textAt(t, tt, "Row 03", 2), 0, 200)
++	if got := copied(tt); got != "Row 00\nRow 01\nRow 02" {
++		t.Fatalf("copy after scroll: %q", got)
++	}
++	tt.Key(0, KeyEscape)
++	if escapes != 0 || len(scope.SelectedTexts()) != 0 || tt.Command("copy") {
++		t.Fatalf("Escape did not consume and clear the selection: %d, %v", escapes, scope.SelectedTexts())
++	}
++	tt.Key(0, KeyEscape)
++	if escapes != 1 {
++		t.Fatalf("Escape without selection did not reach the shortcut: %d", escapes)
++	}
++}

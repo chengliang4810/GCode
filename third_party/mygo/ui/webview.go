@@ -37,7 +37,8 @@ type NativeWebView = surface.WebView
 // element had the focus, which the OnKey handlers around it and the
 // shortcuts see. Its background and border paint around the page, which
 // its opacity fades, and assistive technology finds the page inside it.
-// The window learns where it shows only in the frames that moved boxes.
+// A preview that combines IgnoreInput and AccessHidden leaves the pointer
+// to the surface, including over the native page.
 //
 // The element paints the hole with Draw: an app's Draw on it replaces it.
 // To close a *mygo.WebView as its element goes, destroy it in OnCleanup:
@@ -112,7 +113,8 @@ type PlatformView interface {
 	// IDCompositionVisual::SetContent takes: an IDXGISwapChain1 made with
 	// CreateSwapChainForComposition, which is scaled to the element, or an
 	// IDCompositionSurface), which the window holds a reference to while
-	// it shows it; the app draws it.
+	// it shows it; the app draws it. A swap chain the app resizes is
+	// scaled again in the next frame, which Element.Repaint asks for.
 	NativeView() uintptr
 }
 
@@ -170,8 +172,9 @@ type webElem struct {
 	v   NativeWebView
 	// native is the web view's native side, as the last placement found
 	// it; opacity how opaque the hole painted it.
-	native  platform.WebView
-	opacity float32
+	native             platform.WebView
+	opacity            float32
+	contentW, contentH int32
 	// faded says an element around it, or it, faded out whole in the
 	// frame that painted it last, which painted no hole.
 	faded bool
@@ -281,7 +284,7 @@ func (w *webViews) hole(p *Painter, we *webElem, r Rect) {
 	// At the painter's opacity, which add gives it.
 	p.add(scene.Op{Kind: scene.OpHole, Rect: p.snap(b), Radii: e.holeRadii(we.id, r, p.scale), Continuous: continuousCorners})
 	// Nothing over the page is opaque (Painter.covered).
-	p.holes = append(p.holes, holeRect(p.s.Ops[len(p.s.Ops)-1], p.scale))
+	p.addHole(p.s.Ops[len(p.s.Ops)-1])
 	we.faded = false
 	if p.copying {
 		// A copy, as the one a drag paints under the pointer, tells
@@ -344,12 +347,19 @@ func (w *webViews) place() {
 		w.views = slices.DeleteFunc(w.views, func(p *platformView) bool { return p.gone })
 	}
 	if !w.dirty && w.moved == e.moved {
-		// Nothing moved; a web view destroyed or given to another window
-		// since leaves all the same.
+		// Nothing moved; a web view destroyed, given to another window,
+		// or whose swap chain resized since makes placement run again.
 		for _, we := range w.shown {
-			if w.native(we) != we.native {
+			n := w.native(we)
+			if n != we.native {
 				w.dirty = true
 				break
+			}
+			if cs, ok := n.(platform.ContentSizeWebView); ok {
+				if cw, ch := cs.ContentSize(); cw != we.contentW || ch != we.contentH {
+					w.dirty = true
+					break
+				}
 			}
 		}
 		if !w.dirty {
@@ -373,6 +383,7 @@ func (w *webViews) place() {
 	})
 	var list []platform.WebViewPlacement
 	var shown []*webElem
+	contentChanged := false
 	for _, we := range elems {
 		if !e.alive(we.id, we.gen) || !e.shown(we.id) || !e.n(we.id).painted && !we.faded {
 			continue
@@ -382,25 +393,20 @@ func (w *webViews) place() {
 		if n == nil {
 			continue
 		}
-		b := e.contentBox(we.id)
-		clip := e.clipOf(we.id).Intersect(b)
-		if b.Empty() || clip.Empty() {
+		if cs, ok := n.(platform.ContentSizeWebView); ok {
+			if cw, ch := cs.ContentSize(); cw != we.contentW || ch != we.contentH {
+				we.contentW, we.contentH = cw, ch
+				contentChanged = true
+			}
+		}
+		// The native page keeps its layout size. Each clipping ancestor
+		// has its own transform, independent of that of the page.
+		layout := e.contentBox(we.id)
+		b := e.posedRect(we.id, layout)
+		clip := e.shownClip(we.id).Intersect(b)
+		if layout.Empty() || clip.Empty() {
 			continue
 		}
-		// In a posed element, as a panel scaled by half, the page shows
-		// where the poses move and scale its box, laid out at its own
-		// size: a picture of it, as the platform shows it.
-		lw, lh := b.W, b.H
-		posed := func(r Rect) Rect { return r }
-		if lb, sb := e.absRect(we.id), e.shownBox(we.id); lb != sb && lb.W > 0 && lb.H > 0 {
-			sx, sy := sb.W/lb.W, sb.H/lb.H
-			posed = func(r Rect) Rect { return Rect{sb.X + (r.X-lb.X)*sx, sb.Y + (r.Y-lb.Y)*sy, r.W * sx, r.H * sy} }
-		}
-		covers := e.covers(we.id, clip)
-		for i, c := range covers {
-			covers[i] = rectF(posed(Rect{float32(c.X), float32(c.Y), float32(c.W), float32(c.H)}))
-		}
-		b, clip = posed(b), posed(clip)
 		// On whole pixels, as the hole is.
 		s := e.scale
 		px := func(r Rect) Rect {
@@ -408,17 +414,17 @@ func (w *webViews) place() {
 		}
 		b, clip = px(b), px(clip)
 		p := platform.WebViewPlacement{WebView: n, Frame: rectF(b), Clip: rectF(clip),
-			Width: float64(lw), Height: float64(lh), Opacity: float64(we.opacity)}
+			Width: float64(layout.W), Height: float64(layout.H), Opacity: float64(we.opacity)}
 		for i, r := range e.holeRadii(we.id, e.absRect(we.id), s) {
 			p.Radii[i] = float64(r / s)
 		}
-		p.Covers = covers
+		p.Covers = e.covers(we.id, clip)
 		list = append(list, p)
 		shown = append(shown, we)
 	}
 	w.shown = shown
 	e.windowWebViews(list)
-	if slices.EqualFunc(list, w.placed, samePlacement) {
+	if !contentChanged && slices.EqualFunc(list, w.placed, samePlacement) {
 		return
 	}
 	w.placed = list
@@ -435,12 +441,15 @@ func samePlacement(a, b platform.WebViewPlacement) bool {
 // the pointer: there the pointer is the surface's, not the page's. Those
 // inside a box already found add nothing.
 func (e *engine) covers(id nodeID, clip Rect) []platform.RectF {
+	if e.inertTree(id) {
+		return []platform.RectF{rectF(clip)}
+	}
 	var out []platform.RectF
 	e.over(id, clip, func(c nodeID, cc Rect) {
-		if !e.takesPointer(c) {
+		if !e.takesPointer(c) || e.inert(c) {
 			return
 		}
-		r := e.absRect(c).Intersect(cc).Intersect(clip)
+		r := e.shownBox(c).Intersect(cc).Intersect(clip)
 		if r.Empty() {
 			return
 		}
@@ -463,7 +472,7 @@ func (e *engine) covers(id nodeID, clip Rect) []platform.RectF {
 		case l.flags&layerModal != 0:
 			r = clip
 		case l.panel != 0 && e.shown(l.panel):
-			r = e.absRect(l.panel).Intersect(clip)
+			r = e.shownBox(l.panel).Intersect(clip)
 		}
 		if !r.Empty() {
 			out = append(out, rectF(r))

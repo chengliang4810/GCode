@@ -24,20 +24,29 @@ const (
 	UpstreamVersion = appinfo.FrameworkVersion
 	Revision        = appinfo.FrameworkRevision
 	Replacement     = "./third_party/mygo"
-	UpstreamSum     = "h1:4H3bIkT94odXl/WHvI5QoVVt96+JXWMOJY/EyUUiw64="
+	UpstreamSum     = "h1:+rh3W+Kqo3TWPLqt3mcFfKF4OkUl3VTw5aCJDcc40PM="
 
 	stampPackage = "gcode/internal/appinfo"
 
-	ExpectedTreeSHA256 = "5100f7683dad62f7fac312ec148ecd2cbfd630988e7fd7946094207c87e5c494"
+	ExpectedTreeSHA256 = "ca8bbe1488167c849eae36eff97a4903c804784946929babd1fb448a8ccd5065"
 )
 
 // patchChain lists the reviewed local patches in application order over
 // the pinned upstream module.
 var patchChain = []Patch{
-	{Path: "patches/mygo-v1.0.0-beta.14-02-build-and-packaging.patch", SHA256: "c522f173a67964080beeda8196de832fa6835d17d80be8d637a7d8d660d8c1b5"},
-	{Path: "patches/mygo-v1.0.0-beta.14-04-inline-link-input.patch", SHA256: "b03e9fe9f42450789702a7cb64ad1a6cec438ad8b4e7399e3f26a23f1dcafb77"},
-	{Path: "patches/mygo-v1.0.0-beta.14-05-headless-e2e.patch", SHA256: "0bbbcb6f6af12d78fe645b6323adba149692220cb20de85d7bb249b85d1818ca"},
-	{Path: "patches/mygo-v1.0.0-beta.14-06-loading-start.patch", SHA256: "47dd15a1b92b15ff9a41715dab264dc81c7d6568d54b89d3968632d2b8fea542"},
+	{Path: "patches/mygo-v1.0.0-beta.16-02-build-and-packaging.patch", SHA256: "a4155d30d21c7cf377c9ced753ee1d27484e6e60224c9612b0135b762421af60"},
+	{Path: "patches/mygo-v1.0.0-beta.16-04-inline-link-input.patch", SHA256: "b03e9fe9f42450789702a7cb64ad1a6cec438ad8b4e7399e3f26a23f1dcafb77"},
+	{Path: "patches/mygo-v1.0.0-beta.16-05-headless-e2e.patch", SHA256: "0bbbcb6f6af12d78fe645b6323adba149692220cb20de85d7bb249b85d1818ca"},
+	{Path: "patches/mygo-v1.0.0-beta.16-06-loading-start.patch", SHA256: "47dd15a1b92b15ff9a41715dab264dc81c7d6568d54b89d3968632d2b8fea542"},
+	{Path: "patches/mygo-v1.0.0-beta.16-08-microphone.patch", SHA256: "f190c8a3540d81857c4dd3cba121f4c96d5bfb377cdae8a0d0b2b498b30f9f4b"},
+	{Path: "patches/mygo-v1.0.0-beta.16-09-attachment-names.patch", SHA256: "028d163f3347700f55e734530d1c97b176bd77c66399c010f61d927e85457889"},
+	{Path: "patches/mygo-v1.0.0-beta.16-10-paste-command.patch", SHA256: "80c63ad5e6ba3cf3003ff0adae60870c655bd96ed76291de4067b58e7df414ba"},
+	{Path: "patches/mygo-v1.0.0-beta.16-11-compact-diff.patch", SHA256: "1a58ddfec9422e70ddd3a20e08220d97de39965d04b51e8eaf9946df45b8c2b4"},
+	{Path: "patches/mygo-v1.0.0-beta.16-12-selection-escape.patch", SHA256: "9553decc49b86a46b19bcf5302c73f28c18ce005717a6be31a8a5b48d9562548"},
+	{Path: "patches/mygo-v1.0.0-beta.16-13-background-webview-capture.patch", SHA256: "2331c2eb5812b02488d5b34b453dc96de5de5d9eaaaf04f1ce25d0437a709b9a"},
+	{Path: "patches/mygo-v1.0.0-beta.16-14-release-webview-environment.patch", SHA256: "ded4e1a80105a5d35b80d18df81e80515cd9dd8b9d25839455ce617e81abb56b"},
+	{Path: "patches/mygo-v1.0.0-beta.16-15-webview-clipping-input.patch", SHA256: "8e0923a6bd5e9b61b55ce7514592930fa2352a4cf93f4f15e3aeacb4e1ab357e"},
+	{Path: "patches/mygo-v1.0.0-beta.16-16-signal-text-history.patch", SHA256: "df892ec334eeade8a7171bb8caf1665156bc58605fd1b6738a0c9cbb459e2dcf"},
 }
 
 type Patch struct {

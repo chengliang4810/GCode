@@ -191,7 +191,7 @@ func TestPKGBUILD(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	archives, err := writeArchive(c, stage, "linux-amd64", app)
+	archives, err := writeArchive(c, stage, "linux-amd64", app, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +229,7 @@ func TestPKGBUILD(t *testing.T) {
 	want := []string{
 		"note-pad", "1.2.0beta.1", "1", "Take $notes `now` & 'then'", "https://example.com/note-pad",
 		"x86_64", "MIT", "gtk4>=1:4.14 webkitgtk-6.0 libnotify", "!strip !debug",
-		"note-pad-1.2.0-beta.1-linux-amd64.tar.gz note-pad-256x256.png note-pad-512x512.png",
+		"note-pad-1.2.0-beta.1-linux-x86.tar.gz note-pad-256x256.png note-pad-512x512.png",
 	}
 	if len(fields) != len(want)+1 || !slices.Equal(fields[:len(want)], want) {
 		t.Fatalf("PKGBUILD fields %q, want %q", fields, want)

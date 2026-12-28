@@ -1,0 +1,264 @@
+diff --git a/ui/accessprops.go b/ui/accessprops.go
+index a2c9942..a27af8f 100644
+--- a/ui/accessprops.go
++++ b/ui/accessprops.go
+@@ -53,6 +53,7 @@ func (el Element) IgnoreInput[V BoolValue](v V) Element {
+ 				e.setFocus(0, false)
+ 			}
+ 			if e.n(id).laid {
++				e.webInputChanged(id)
+ 				e.rehover()
+ 			} else {
+ 				// One made ignoring input is under the pointer only once
+@@ -80,16 +81,27 @@ func (el Element) AccessHidden[V BoolValue](v V) Element {
+ 	if id := el.node(); id != 0 {
+ 		e := el.c.e
+ 		bindBool(v, func(on bool) {
+-			if el.node() != 0 {
++			if el.node() != 0 && e.x(id).accessHidden != on {
+ 				e.x(id).accessHidden = on
+ 				e.mark(id, dirtyAccess)
+ 				e.mark(e.root, dirtyAccess)
++				if e.n(id).laid {
++					e.webInputChanged(id)
++				}
+ 			}
+ 		})
+ 	}
+ 	return el
+ }
+ 
++// The platform's pointer regions are placed after a painted frame.
++func (e *engine) webInputChanged(id nodeID) {
++	if e.web != nil {
++		e.moved++
++		e.mark(id, dirtyPaint)
++	}
++}
++
+ // AccessDisabled tells assistive technology that the element and those
+ // inside it are unavailable while v is true, as HTML's aria-disabled
+ // does, while they keep the keyboard focus, their place in the Tab order,
+diff --git a/ui/platform.go b/ui/platform.go
+index ec987fb..461e5d3 100644
+--- a/ui/platform.go
++++ b/ui/platform.go
+@@ -158,7 +158,7 @@ func (e *engine) rootIndex(root nodeID) int {
+ 	return len(e.layers) + 1
+ }
+ 
+-// over calls fn with every node painted after id, with what clips it:
++// over calls fn with every node painted after id, with its clip in window coordinates:
+ // what is inside id, the nodes after it and its ancestors, and the layers
+ // above its own.
+ func (e *engine) over(id nodeID, clip Rect, fn func(c nodeID, clip Rect)) {
+@@ -171,7 +171,7 @@ func (e *engine) over(id nodeID, clip Rect, fn func(c nodeID, clip Rect)) {
+ 		fn(c, clip)
+ 		if n.kind != kindGroup {
+ 			if st := e.style(c); st.clips() {
+-				clip = clip.Intersect(st.clipTo(e.absRect(c)))
++				clip = clip.Intersect(e.posedRect(c, st.clipTo(e.absRect(c))))
+ 				if clip.Empty() {
+ 					return
+ 				}
+@@ -183,7 +183,7 @@ func (e *engine) over(id nodeID, clip Rect, fn func(c nodeID, clip Rect)) {
+ 	}
+ 	inner := clip
+ 	if st := e.style(id); st.clips() {
+-		inner = inner.Intersect(st.clipTo(e.absRect(id)))
++		inner = inner.Intersect(e.posedRect(id, st.clipTo(e.absRect(id))))
+ 	}
+ 	for k := e.n(id).first; k != 0; k = e.n(k).next {
+ 		walk(k, inner)
+@@ -193,7 +193,7 @@ func (e *engine) over(id nodeID, clip Rect, fn func(c nodeID, clip Rect)) {
+ 		for a := id; a != 0; a = e.n(a).parent {
+ 			root = a
+ 			for s := e.n(a).next; s != 0; s = e.n(s).next {
+-				walk(s, e.clipOf(s))
++				walk(s, e.shownClip(s))
+ 			}
+ 		}
+ 	} else {
+@@ -220,7 +220,7 @@ func (e *engine) over(id nodeID, clip Rect, fn func(c nodeID, clip Rect)) {
+ 							flat(s)
+ 						}
+ 					case e.zKey(s) > k || passed && e.zKey(s) == k:
+-						walk(s, e.clipOf(s))
++						walk(s, e.shownClip(s))
+ 					}
+ 				}
+ 			}
+diff --git a/ui/webview.go b/ui/webview.go
+index ba50ea8..bbebfbd 100644
+--- a/ui/webview.go
++++ b/ui/webview.go
+@@ -37,7 +37,8 @@ type NativeWebView = surface.WebView
+ // element had the focus, which the OnKey handlers around it and the
+ // shortcuts see. Its background and border paint around the page, which
+ // its opacity fades, and assistive technology finds the page inside it.
+-// The window learns where it shows only in the frames that moved boxes.
++// A preview that combines IgnoreInput and AccessHidden leaves the pointer
++// to the surface, including over the native page.
+ //
+ // The element paints the hole with Draw: an app's Draw on it replaces it.
+ // To close a *mygo.WebView as its element goes, destroy it in OnCleanup:
+@@ -398,25 +399,14 @@ func (w *webViews) place() {
+ 				contentChanged = true
+ 			}
+ 		}
+-		b := e.contentBox(we.id)
+-		clip := e.clipOf(we.id).Intersect(b)
+-		if b.Empty() || clip.Empty() {
++		// The native page keeps its layout size. Each clipping ancestor
++		// has its own transform, independent of that of the page.
++		layout := e.contentBox(we.id)
++		b := e.posedRect(we.id, layout)
++		clip := e.shownClip(we.id).Intersect(b)
++		if layout.Empty() || clip.Empty() {
+ 			continue
+ 		}
+-		// In a posed element, as a panel scaled by half, the page shows
+-		// where the poses move and scale its box, laid out at its own
+-		// size: a picture of it, as the platform shows it.
+-		lw, lh := b.W, b.H
+-		posed := func(r Rect) Rect { return r }
+-		if lb, sb := e.absRect(we.id), e.shownBox(we.id); lb != sb && lb.W > 0 && lb.H > 0 {
+-			sx, sy := sb.W/lb.W, sb.H/lb.H
+-			posed = func(r Rect) Rect { return Rect{sb.X + (r.X-lb.X)*sx, sb.Y + (r.Y-lb.Y)*sy, r.W * sx, r.H * sy} }
+-		}
+-		covers := e.covers(we.id, clip)
+-		for i, c := range covers {
+-			covers[i] = rectF(posed(Rect{float32(c.X), float32(c.Y), float32(c.W), float32(c.H)}))
+-		}
+-		b, clip = posed(b), posed(clip)
+ 		// On whole pixels, as the hole is.
+ 		s := e.scale
+ 		px := func(r Rect) Rect {
+@@ -424,11 +414,11 @@ func (w *webViews) place() {
+ 		}
+ 		b, clip = px(b), px(clip)
+ 		p := platform.WebViewPlacement{WebView: n, Frame: rectF(b), Clip: rectF(clip),
+-			Width: float64(lw), Height: float64(lh), Opacity: float64(we.opacity)}
++			Width: float64(layout.W), Height: float64(layout.H), Opacity: float64(we.opacity)}
+ 		for i, r := range e.holeRadii(we.id, e.absRect(we.id), s) {
+ 			p.Radii[i] = float64(r / s)
+ 		}
+-		p.Covers = covers
++		p.Covers = e.covers(we.id, clip)
+ 		list = append(list, p)
+ 		shown = append(shown, we)
+ 	}
+@@ -451,12 +441,15 @@ func samePlacement(a, b platform.WebViewPlacement) bool {
+ // the pointer: there the pointer is the surface's, not the page's. Those
+ // inside a box already found add nothing.
+ func (e *engine) covers(id nodeID, clip Rect) []platform.RectF {
++	if e.inertTree(id) {
++		return []platform.RectF{rectF(clip)}
++	}
+ 	var out []platform.RectF
+ 	e.over(id, clip, func(c nodeID, cc Rect) {
+-		if !e.takesPointer(c) {
++		if !e.takesPointer(c) || e.inert(c) {
+ 			return
+ 		}
+-		r := e.absRect(c).Intersect(cc).Intersect(clip)
++		r := e.shownBox(c).Intersect(cc).Intersect(clip)
+ 		if r.Empty() {
+ 			return
+ 		}
+@@ -479,7 +472,7 @@ func (e *engine) covers(id nodeID, clip Rect) []platform.RectF {
+ 		case l.flags&layerModal != 0:
+ 			r = clip
+ 		case l.panel != 0 && e.shown(l.panel):
+-			r = e.absRect(l.panel).Intersect(clip)
++			r = e.shownBox(l.panel).Intersect(clip)
+ 		}
+ 		if !r.Empty() {
+ 			out = append(out, rectF(r))
+diff --git a/ui/webview_test.go b/ui/webview_test.go
+index 1577a13..814a585 100644
+--- a/ui/webview_test.go
++++ b/ui/webview_test.go
+@@ -434,6 +434,82 @@ func TestWebViewScaled(t *testing.T) {
+ 	}
+ }
+ 
++// A preview clips the scaled page in the window, not a fraction of it.
++func TestWebViewInPreview(t *testing.T) {
++	page := newTestWebView()
++	left := NewSignal(float32(704))
++	tt := NewTester(func() {
++		Box().Style(style.Position(style.Absolute), style.Left(left.Get), style.Top(54),
++			style.Width(240), style.Height(150), style.Overflow(style.Clip)).Children(func() {
++			Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0),
++				style.Width(1024), style.Height(640), style.Origin(0, 0), style.Scale(240.0/1024)).Children(func() {
++				WebView(page).Style(fill)
++			})
++		})
++	}, 960, 640)
++	defer tt.Close()
++	for _, x := range []float32{704, 16, -40} {
++		left.Set(x)
++		tt.Frame()
++		p, ok := webPlaced(tt, page)
++		want := platform.RectF{X: float64(x), Y: 54, W: 240, H: 150}
++		clip := want
++		if x < 0 {
++			clip.X, clip.W = 0, 240+float64(x)
++		}
++		if !ok || p.Frame != want || p.Clip != clip || p.Width != 1024 || p.Height != 640 {
++			t.Errorf("at %g placed %+v, want frame %+v, clip %+v", x, p, want, clip)
++		}
++	}
++}
++
++func TestWebViewPreviewCover(t *testing.T) {
++	page := newTestWebView()
++	ignore := NewSignal(false)
++	tt := NewTester(func() {
++		Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Width(600),
++			style.Height(400), style.Origin(0, 0), style.Scale(0.5)).Children(func() {
++			WebView(page).Style(fill)
++		})
++		Box().IgnoreInput(ignore).Style(style.Position(style.Absolute), style.Left(200), style.Top(120),
++			style.Width(40), style.Height(40), style.Overflow(style.Clip)).Children(func() {
++			Box().Style(style.Width(style.Fill), style.Height(style.Fill)).OnClick(func() {})
++		})
++	}, 300, 200)
++	defer tt.Close()
++	if webViewAt(tt, Point{215, 140}) != nil || webViewAt(tt, Point{110, 70}) == nil {
++		t.Fatal("the native page must leave just the button to the surface")
++	}
++	ignore.Set(true)
++	tt.Frame()
++	if webViewAt(tt, Point{215, 140}) == nil {
++		t.Fatal("a button ignoring input must let the page take the pointer")
++	}
++}
++
++func TestWebViewIgnoreInput(t *testing.T) {
++	page := newTestWebView()
++	ignore := NewSignal(true)
++	hidden := NewSignal(true)
++	tt := NewTester(func() {
++		Box().Style(fill).IgnoreInput(ignore).AccessHidden(hidden).Children(func() {
++			WebView(page).Style(fill)
++		})
++	}, 300, 200)
++	defer tt.Close()
++	for _, state := range [][2]bool{{true, true}, {false, true}, {true, true}, {true, false}, {true, true}} {
++		ignore.Set(state[0])
++		hidden.Set(state[1])
++		tt.Frame()
++		if _, ok := webPlaced(tt, page); !ok {
++			t.Fatal("the page must stay painted")
++		}
++		if (webViewAt(tt, Point{140, 95}) != nil) == (state[0] && state[1]) {
++			t.Errorf("native hit test with IgnoreInput(%v), AccessHidden(%v)", state[0], state[1])
++		}
++	}
++}
++
+ type testSizedNative struct {
+ 	testNative
+ 	w, h int32
