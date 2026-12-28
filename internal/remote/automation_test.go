@@ -61,7 +61,8 @@ func TestAutomationBelongsToHostAfterClientDisconnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	job := contracts.Automation{Name: "Remote automation", Prompt: "Reply with host proof", Cron: "* * * * *", Once: true, Enabled: true, Timezone: "UTC"}
-	if err = client.EditAutomation(t.Context(), contracts.EditAutomation{Action: contracts.SaveAutomation, Automation: &job}); err != nil {
+	job.ID = contracts.NewID("automation")
+	if err = client.EditAutomation(t.Context(), contracts.EditAutomation{Action: contracts.SaveAutomation, Create: true, Automation: &job}); err != nil {
 		t.Fatal(err)
 	}
 	state, err = client.Snapshot(t.Context())

@@ -343,6 +343,42 @@ func (app *nativeApp) awaitKeyPrefix(prefix string) string {
 	return found
 }
 
+func (app *nativeApp) holdDelete(key string) {
+	app.t.Helper()
+	bounds := app.waitKey(key).Bounds
+	pointer := func(kind string) {
+		app.t.Helper()
+		err := app.client.call("input", map[string]any{"events": []map[string]any{
+			{"type": kind, "x": bounds.X + bounds.Width/2, "y": bounds.Y + bounds.Height/2},
+		}}, nil)
+		if err != nil {
+			app.t.Fatal(err)
+		}
+	}
+	pointer("pointerMove")
+	start := time.Now()
+	pointer("pointerDown")
+	defer pointer("pointerUp")
+	app.awaitDeleteConfirmation(key, start)
+}
+
+func (app *nativeApp) awaitDeleteConfirmation(key string, start time.Time) {
+	app.t.Helper()
+	app.await("continuous press confirms "+key, func() error {
+		tree, err := app.client.tree()
+		if err != nil {
+			return err
+		}
+		if _, err := tree.findKey(key); err == nil {
+			return fmt.Errorf("%q still open", key)
+		}
+		return nil
+	})
+	if time.Since(start) < 1900*time.Millisecond {
+		app.t.Fatal("deletion confirmed without a full hold")
+	}
+}
+
 func (app *nativeApp) act(key, action, text string) {
 	app.t.Helper()
 	params := map[string]any{"key": key, "action": action}

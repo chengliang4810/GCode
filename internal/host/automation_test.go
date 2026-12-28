@@ -16,7 +16,8 @@ func saveReview(t *testing.T, core *Host, once bool) contracts.Automation {
 		t.Fatal(err)
 	}
 	job := contracts.Automation{Name: "Review", Prompt: "Review changes", ProjectID: state.Projects[0].ID, Cron: "0 9 29 2 *", Enabled: true, Timezone: "Asia/Shanghai", Once: once}
-	if err := core.EditAutomation(t.Context(), contracts.EditAutomation{Action: contracts.SaveAutomation, Automation: &job}); err != nil {
+	job.ID = contracts.NewID("automation")
+	if err := core.EditAutomation(t.Context(), contracts.EditAutomation{Action: contracts.SaveAutomation, Create: true, Automation: &job}); err != nil {
 		t.Fatal(err)
 	}
 	state, err = core.Snapshot(t.Context())

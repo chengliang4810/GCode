@@ -8,6 +8,34 @@ import (
 	"gcode/internal/contracts"
 )
 
+func TestAutomationCreationReplayDoesNotResetScheduleOrOverwriteEdits(t *testing.T) {
+	now := time.Date(2026, 12, 19, 17, 5, 0, 0, time.UTC)
+	var state contracts.Snapshot
+	draft := contracts.Automation{ID: contracts.NewID("automation"), Name: " Review ", Prompt: "Check changes", Cron: "0  9 * * *", Enabled: true}
+	create := contracts.EditAutomation{Action: contracts.SaveAutomation, Create: true, Automation: &draft}
+	if changed, err := Edit(&state, create, now); err != nil || !changed {
+		t.Fatalf("create = %t, %v", changed, err)
+	}
+	job := &state.Automations[0]
+	job.LastSessionID, job.Error = "last", "last run failed"
+	before := *job
+	if changed, err := Edit(&state, create, now.Add(48*time.Hour)); err != nil || changed || len(state.Automations) != 1 || state.Automations[0] != before {
+		t.Fatalf("replay changed schedule: %t, %v, %+v", changed, err, state.Automations)
+	}
+	edit := create.Clone()
+	edit.Create, edit.Automation.Name = false, "New name"
+	if changed, err := Edit(&state, edit, now); err != nil || !changed {
+		t.Fatalf("edit = %t, %v", changed, err)
+	}
+	if changed, err := Edit(&state, create, now); err == nil || changed || state.Automations[0].Name != "New name" {
+		t.Fatalf("stale creation overwrote an edit: %t, %v, %+v", changed, err, state.Automations)
+	}
+	edit.Automation.ID = contracts.NewID("automation")
+	if changed, err := Edit(&state, edit, now); err == nil || changed || len(state.Automations) != 1 {
+		t.Fatal("editing a missing task created it")
+	}
+}
+
 func TestRecoverReschedulesRecurringWithoutRepeatingOneOff(t *testing.T) {
 	now := time.Date(2026, 12, 19, 17, 5, 0, 0, time.UTC)
 	jobs := []contracts.Automation{

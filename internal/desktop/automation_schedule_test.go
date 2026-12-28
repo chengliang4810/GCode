@@ -100,6 +100,8 @@ func TestAutomationVisualScheduleEditor(t *testing.T) {
 				t.Fatalf("daily preview: %v", tt.Texts())
 			}
 			click("Hour")
+			// The popup opens centered on 09. Bring the first hours into view.
+			tt.Key(0, ui.KeyHome)
 			click("03")
 			if !tt.HasText("0 3 * * *") {
 				t.Fatalf("hour selection: %v", tt.Texts())
@@ -113,14 +115,9 @@ func TestAutomationVisualScheduleEditor(t *testing.T) {
 			}
 			click("Schedule")
 			click("Custom Cron")
-			var actual string
-			for _, node := range tt.Access().Nodes {
-				if node.Label == "Cron expression (five fields)" {
-					actual = node.Value
-				}
-			}
-			if actual != "59 3 * * *" {
-				t.Fatalf("custom expression: editor=%q draft=%q", actual, d.Cron)
+			field, ok := tt.AccessByRole(ui.RoleTextField, "Cron expression (five fields)")
+			if !ok || field.Value != "59 3 * * *" {
+				t.Fatalf("custom expression: editor=%q draft=%q", field.Value, d.Cron)
 			}
 			click("Schedule")
 			click("Specific date")

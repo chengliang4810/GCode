@@ -3,12 +3,12 @@ package host
 import (
 	"context"
 	"errors"
-	sessions "gcode/internal/session"
 	"time"
 
 	"gcode/internal/automation"
 	"gcode/internal/contracts"
 	"gcode/internal/providers"
+	sessions "gcode/internal/session"
 )
 
 func (e *Host) EditAutomation(ctx context.Context, command contracts.EditAutomation) error {
@@ -23,7 +23,7 @@ func (e *Host) EditAutomation(ctx context.Context, command contracts.EditAutomat
 		}
 		var stop *sessions.Execution
 		for _, run := range e.runs {
-			if id == "" || run.AutomationID != id {
+			if command.Create || run.AutomationID != id {
 				continue
 			}
 			if command.Action != contracts.ToggleAutomation || command.Enabled {
@@ -31,7 +31,8 @@ func (e *Host) EditAutomation(ctx context.Context, command contracts.EditAutomat
 			}
 			stop = run
 		}
-		if err := automation.Edit(&e.state, command, time.Now()); err != nil {
+		changed, err := automation.Edit(&e.state, command, time.Now())
+		if err != nil || !changed {
 			return err
 		}
 		tx.afterCommit = func() {

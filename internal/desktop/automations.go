@@ -16,6 +16,7 @@ type automationPageState struct {
 	Draft                        contracts.Automation
 	schedule                     automationSchedule
 	Open, Busy                   bool
+	creating                     bool
 	Error                        string
 	DeleteID                     string
 	SelectedID                   string
@@ -53,8 +54,13 @@ func (s *automationPageState) refreshAction() {
 
 func (a *App) editAutomation(value *contracts.Automation) {
 	s := &a.automationUI
-	s.Draft = contracts.Automation{Cron: "0 9 * * 1-5", Timezone: "Asia/Shanghai", Enabled: true}
-	if value != nil {
+	if s.Busy {
+		return
+	}
+	s.creating = value == nil
+	if s.creating {
+		s.Draft = contracts.Automation{ID: contracts.NewID("automation"), Cron: "0 9 * * 1-5", Timezone: "Asia/Shanghai", Enabled: true}
+	} else {
 		s.Draft = *value
 	}
 	s.schedule = readAutomationSchedule(s.Draft, time.Now())
@@ -63,35 +69,52 @@ func (a *App) editAutomation(value *contracts.Automation) {
 	s.showEditor(true)
 }
 
-func (a *App) automationAction(command contracts.Operation, after func()) {
+func (a *App) automationAction(command contracts.EditAutomation) {
 	s := &a.automationUI
 	if s.Busy {
 		return
 	}
 	s.Busy, s.Error = true, ""
 	s.refreshAction()
-	command = command.Freeze()
-	scope, generation := a.captureSessionScope()
+	command = command.Clone()
+	ctx, service := a.ctx, a.service
 	a.backgroundTask(func() func() {
-		err := command.Apply(a.ctx, a.service)
-		snapshot, snapshotErr := a.service.Snapshot(a.ctx, scope...)
+		err := service.EditAutomation(ctx, command)
 		return func() {
 			s.Busy = false
-			defer s.refreshAction()
 			if err != nil {
-				s.Error = err.Error()
+				s.Error = a.serviceError(err)
+				s.refreshAction()
 				return
 			}
-			if snapshotErr != nil {
-				s.Error = snapshotErr.Error()
+			switch command.Action {
+			case contracts.SaveAutomation:
+				s.SelectedID = command.Automation.ID
+				s.showEditor(false)
+			case contracts.DeleteAutomation:
+				s.DeleteID = ""
+			}
+			s.refreshAction()
+			s.refreshPage()
+			a.refreshAutomations()
+		}
+	})
+}
+
+func (a *App) refreshAutomations() {
+	scope, generation := a.captureSessionScope()
+	ctx, service := a.ctx, a.service
+	a.backgroundTask(func() func() {
+		snapshot, err := service.Snapshot(ctx, scope...)
+		return func() {
+			if !a.sessionGenerationCurrent(generation, scope) {
 				return
 			}
-			if a.sessionGenerationCurrent(generation, scope) {
-				a.apply(snapshot)
+			if err != nil {
+				a.notification(toastError, a.serviceError(err))
+				return
 			}
-			if after != nil {
-				after()
-			}
+			a.apply(snapshot)
 		}
 	})
 }
@@ -107,12 +130,12 @@ func (a *App) automationPage() {
 	})
 	newTitle, editTitle := tr("New automation"), tr("Edit automation")
 	a.drawSettingsDialogContent("automation-editor-dialog", func() string {
-		if s.Draft.ID != "" {
+		if !s.creating {
 			return editTitle
 		}
 		return newTitle
 	}, visible, 800, s.busy, s.errorText, func() {
-		ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Disabled(s.busy).Children(a.automationForm)
+		ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Children(a.automationForm)
 	}, a.automationFormActions)
 }
 
@@ -199,7 +222,7 @@ func (a *App) automationWorkspace() {
 							Children(func() { ui.Text(label).Style(style.SingleLine(true)) }).OnClick(func() { s.Filter = option.value; s.refreshPage() })
 					}
 				})
-				ui.ScrollView().Key("automation-task-list").Label(tr("Automations")).TrackScroll(s.listScroll).Style(style.Grow(1), style.Width(style.Fill), style.Gap(8)).Children(func() {
+				designsystem.ScrollViewport(s.listScroll).Key("automation-task-list").Label(tr("Automations")).Style(style.Grow(1), style.Width(style.Fill), style.Gap(8)).Children(func() {
 					lastGroup := "\x00"
 					for _, value := range jobs {
 						job := value
@@ -229,7 +252,7 @@ func (a *App) automationWorkspace() {
 				}
 				return style.Of(style.Width(1), style.Height(style.Fill))
 			}))
-			ui.ScrollView().Key("automation-detail").TrackScroll(s.detailScroll).Style(style.Grow(1), style.MinWidth(0), style.Padding(24), style.Gap(20), style.Justify(style.Start)).Children(func() {
+			designsystem.ScrollViewport(s.detailScroll).Key("automation-detail").Style(style.Grow(1), style.MinWidth(0), style.Padding(24), style.Gap(20), style.Justify(style.Start)).Children(func() {
 				if selected == nil {
 					ui.Box().Key("automation-detail-empty").Style(style.Width(style.Fill), style.Height(220), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 						ui.Text(tr(automationEmptyLabel(s.Filter))).Style(style.TextColor(style.Palette.TextMuted))
@@ -249,7 +272,7 @@ func (a *App) automationWorkspace() {
 							label = "Pause"
 						}
 						textButton(tr(label)).Key("automation-toggle-" + job.ID).Disabled(s.busy).OnClick(func() {
-							a.automationAction(contracts.EditAutomation{Action: contracts.ToggleAutomation, ID: job.ID, Enabled: !job.Enabled}, nil)
+							a.automationAction(contracts.EditAutomation{Action: contracts.ToggleAutomation, ID: job.ID, Enabled: !job.Enabled})
 						})
 						textButton(tr("Delete")).Disabled(s.busy).OnClick(func() { s.DeleteID = job.ID; s.refreshPage() })
 					})
@@ -258,8 +281,8 @@ func (a *App) automationWorkspace() {
 						ui.Row().Key("automation-delete-confirm-"+job.ID).Style(style.Gap(8)).
 							OnShortcut(0, ui.KeyEscape, func() { s.DeleteID = ""; s.refreshPage() }).Children(func() {
 							textButton(tr("Cancel")).AutoFocus().OnClick(func() { s.DeleteID = ""; s.refreshPage() })
-							textButton(tr("Confirm delete")).Disabled(s.busy).OnClick(func() {
-								a.automationAction(contracts.EditAutomation{Action: contracts.DeleteAutomation, ID: job.ID}, func() { s.DeleteID = "" })
+							designsystem.HoldDelete(tr("Confirm delete"), s.busy, func() {
+								a.automationAction(contracts.EditAutomation{Action: contracts.DeleteAutomation, ID: job.ID})
 							})
 						})
 					}
@@ -329,10 +352,11 @@ func automationSummaryTexts(parts ...string) {
 func (a *App) automationForm() {
 	s := &a.automationUI
 	d := &s.Draft
-	resourceText("automation-name", "Automation name", &d.Name)
+	retainDialogFocus(resourceText("automation-name", "Automation name", &d.Name), s.busy)
 	ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
 		ui.Text(tr("Prompt")).Style(style.TextColor(a.palette.Muted))
-		designsystem.TextArea(&d.Prompt).Key("automation-prompt").Style(style.Height(140), style.Width(style.Fill)).Label(tr("Automation prompt"))
+		prompt := designsystem.TextArea(&d.Prompt).Element.Key("automation-prompt").Style(style.Height(140), style.Width(style.Fill)).Label(tr("Automation prompt"))
+		retainDialogFocus(prompt, s.busy)
 	})
 	projects := []settingOption{{"", "No project"}}
 	for _, p := range a.state.Projects {
@@ -373,8 +397,8 @@ func (a *App) automationSelect(key, label string, value *string, options []setti
 			icon("alt-arrow-down", 13)
 		})
 		sel.Popup(func(panel ui.Element) {
-			designsystem.SelectPopup(panel).Children(func() {
-				ui.ScrollView().Key(key + "-choices").Style(style.MaxHeight(240)).Children(func() {
+			designsystem.SelectPopup(panel, sel.Trigger).Children(func() {
+				designsystem.ScrollViewport(ui.NewScrollState()).Key(key + "-choices").Style(style.MaxHeight(240)).Children(func() {
 					for _, option := range options {
 						name := tr(option.label)
 						designsystem.SelectItem(sel.Item(option.value)).Label(name).Children(func() { ui.Text(name).Style(style.SingleLine(true)) })
@@ -392,14 +416,14 @@ func (a *App) automationFormActions() {
 	s := &a.automationUI
 	d := &s.Draft
 	ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
-		textButton(tr("Cancel")).Disabled(s.busy).OnClick(func() { s.showEditor(false) })
-		primaryButton(tr("Save")).Key("automation-save").Disabled(s.busy).OnClick(func() {
+		textButton(tr("Cancel")).OnClick(func() { s.showEditor(false) })
+		primaryButton(tr("Save")).Key("automation-save").OnClick(func() {
 			if message := s.schedule.apply(d); message != "" {
 				s.Error = tr(message)
 				s.refreshAction()
 				return
 			}
-			a.automationAction(contracts.EditAutomation{Action: contracts.SaveAutomation, Automation: d}, func() { s.showEditor(false) })
+			a.automationAction(contracts.EditAutomation{Action: contracts.SaveAutomation, Create: s.creating, Automation: d})
 		})
 	})
 }

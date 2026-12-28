@@ -4,17 +4,118 @@ import (
 	"context"
 	"fmt"
 	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/model"
+	"gcode/internal/remote"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+func TestAutomationRemoteCreationSurvivesSnapshotFailure(t *testing.T) {
+	for _, early := range []bool{false, true} {
+		t.Run(fmt.Sprintf("subscriptionFirst=%t", early), func(t *testing.T) {
+			app, core := settingsTestApp(t)
+			devices, err := remote.OpenDevices(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			code, _, err := devices.BootstrapCode()
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, token, err := devices.Pair(code, "automation editor")
+			if err != nil {
+				t.Fatal(err)
+			}
+			handler, err := (remote.Server{Core: core, Devices: devices}).Handler()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var failRead atomic.Bool
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v1/snapshot" && failRead.Swap(false) {
+					http.Error(w, "read unavailable", http.StatusServiceUnavailable)
+					return
+				}
+				handler.ServeHTTP(w, r)
+			}))
+			defer server.Close()
+			client, err := remote.NewClient(server.URL, token)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.Close()
+			app.service = client
+			defer func() { app.service = core }()
+			app.editAutomation(nil)
+			state := &app.automationUI
+			state.Draft.Name, state.Draft.Enabled = "Review", false
+			id := state.Draft.ID
+			tt := ui.NewTester(func() { ui.Current().SetTheme(app.palette.UI()); app.automationPage() }, 900, 900)
+			save := func() {
+				t.Helper()
+				if err := tt.Click("Save"); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+			}
+			save()
+			if !state.Open || state.Error == "" || state.Draft.Name != "Review" || len(desktopSnapshot(t, core).Automations) != 0 {
+				t.Fatal("a rejected write did not retain the original draft")
+			}
+			state.Draft.Prompt = "Review the project"
+			if early {
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+				defer cancel()
+				events, err := core.Subscribe(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				// The subscription delivers a committed attempt before the editor receives a result.
+				desktopExecute(t, client, contracts.EditAutomation{Action: contracts.SaveAutomation, Create: true, Automation: &state.Draft})
+				for len(app.state.Automations) == 0 {
+					select {
+					case event, ok := <-events:
+						if !ok {
+							t.Fatal("subscription closed before creation")
+						}
+						app.applyEvent(event)
+					case <-ctx.Done():
+						t.Fatal(ctx.Err())
+					}
+				}
+				tt.Frame()
+			}
+			failRead.Store(true)
+			save()
+			if failRead.Load() || state.Open || state.Busy || state.Error != "" || state.visible.Peek() {
+				t.Fatalf("accepted write remained retryable: open=%t error=%q", state.Open, state.Error)
+			}
+			recovered := desktopSnapshot(t, client)
+			if len(recovered.Automations) != 1 || recovered.Automations[0].ID != id || id == "" || recovered.Automations[0].Enabled {
+				t.Fatalf("recovered tasks: %+v", recovered.Automations)
+			}
+			app.apply(recovered)
+			desktopExecute(t, client, contracts.EditAutomation{Action: contracts.SaveAutomation, Create: true, Automation: &state.Draft})
+			if after := desktopSnapshot(t, core); len(after.Automations) != 1 || after.Automations[0].ID != id || after.Revision != recovered.Revision {
+				t.Fatalf("a fresh transport ID repeated a creation: %+v", after.Automations)
+			}
+			app.editAutomation(nil)
+			if state.Draft.ID == id || state.Draft.ID == "" {
+				t.Fatal("distinct creation intents reused the same identity")
+			}
+		})
+	}
+}
 
 func TestAutomationSettingsRealCoreCRUD(t *testing.T) {
 	app, core := settingsTestApp(t)
@@ -61,7 +162,7 @@ func TestAutomationSettingsRealCoreCRUD(t *testing.T) {
 		t.Fatal("edit did not persist")
 	}
 	click("Delete")
-	click("Confirm delete")
+	holdDelete(t, tt, "Confirm delete")
 	state, _ = core.Snapshot(t.Context())
 	if len(state.Automations) != 0 {
 		t.Fatal("delete failed")
@@ -88,6 +189,7 @@ func TestAutomationSettingsInvalidDraftAndRender(t *testing.T) {
 					t.Fatal("invalid draft was discarded")
 				}
 				if dir := os.Getenv("GCODE_FEATURE_EVIDENCE"); dir != "" {
+					tt.Advance(250 * time.Millisecond)
 					if err := os.MkdirAll(dir, 0755); err != nil {
 						t.Fatal(err)
 					}
@@ -219,6 +321,7 @@ func TestAutomationMasterDetailLayout(t *testing.T) {
 				app.automationUI.refreshPage()
 				tt.Frame()
 				if dir := os.Getenv("GCODE_FEATURE_EVIDENCE"); dir != "" {
+					tt.Advance(250 * time.Millisecond)
 					if err := os.MkdirAll(dir, 0755); err != nil {
 						t.Fatal(err)
 					}

@@ -189,12 +189,15 @@ func (a *App) automationScheduleEditor() {
 			case "fixed":
 				field("step", "Every", &s.step, fixedSchedules(a.state.Settings.General.Language))
 			case "cron":
-				automationField(210, func() { resourceText("automation-cron", "Cron expression (five fields)", &d.Cron) })
+				automationField(210, func() {
+					retainDialogFocus(resourceText("automation-cron", "Cron expression (five fields)", &d.Cron), state.busy)
+				})
 			}
 			automationField(150, func() {
 				ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
 					ui.Text(tr("Timezone")).Style(style.TextColor(style.Palette.TextMuted))
-					designsystem.TextInput(&d.Timezone).Element.Key("automation-timezone").Label(tr("Timezone")).Style(style.Width(style.Fill)).OnChange(changed)
+					zone := designsystem.TextInput(&d.Timezone).Element.Key("automation-timezone").Label(tr("Timezone")).Style(style.Width(style.Fill)).OnChange(changed)
+					retainDialogFocus(zone, state.busy)
 				})
 			})
 		})
