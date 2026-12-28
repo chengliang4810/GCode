@@ -30,7 +30,7 @@ func TestFrozenResolvedThemeCatalog(t *testing.T) {
 			if p.ID != variant.ID || p.Background.A != 255 || p.Text.A != 255 || len(p.Syntax) < 12 {
 				t.Fatal("incomplete semantic palette")
 			}
-			if p.UI().Font != "Geist" || p.UI().FontSize != UIFontSize || p.UI().Radius != 6 {
+			if p.UI().Font != "" || p.UI().FontSize != UIFontSize || p.UI().Radius != 8 {
 				t.Fatal("shared UI metrics changed")
 			}
 			for _, c := range p.ANSI {
@@ -46,10 +46,10 @@ func TestFrozenResolvedThemeCatalog(t *testing.T) {
 }
 
 func TestPaletteResolutionAndCopyIsolation(t *testing.T) {
-	if p := Palette("not-a-theme", false); p.ID != "gcode-light" || p.Background != style.Hex("#ffffff") {
+	if p := Palette("not-a-theme", false); p.ID != "gcode-light" || p.Background != style.Hex("#f4f4f6") || p.Accent != style.Hex("#45474e") {
 		t.Fatal("bad light fallback")
 	}
-	if p := Palette("gcode", true); p.ID != "gcode-dark" || p.Background != style.Hex("#060606") {
+	if p := Palette("gcode", true); p.ID != "gcode-dark" || p.Background != style.Hex("#1a1a1e") || p.Accent != style.Hex("#c6c8ce") {
 		t.Fatal("bad dark family resolution")
 	}
 	themes := Themes()

@@ -25,14 +25,14 @@ func TestInterfaceCopyHasNoSeparatorDots(t *testing.T) {
 		}
 		if entry.IsDir() {
 			switch entry.Name() {
-			case ".git", "node_modules", "output", "third_party":
+			case ".git", ".tmp", "node_modules", "output", "third_party":
 				return filepath.SkipDir
 			}
 			return nil
 		}
 		switch {
 		case strings.HasSuffix(relative, ".go"):
-			if strings.HasSuffix(relative, "_test.go") || strings.HasPrefix(relative, "internal"+string(filepath.Separator)+"design") {
+			if strings.HasSuffix(relative, "_test.go") || filepath.Dir(relative) == filepath.Join("internal", "design") {
 				return nil
 			}
 		case relative == filepath.Join("internal", "i18n", "zh-CN.json"):

@@ -6,6 +6,17 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func fieldStyle(tokens design.ControlTokens) style.Attr {
+	c := ui.Current()
+	return style.Of(ControlFeedback(), style.Radius(tokens.InputRadius),
+		style.Background(style.Palette.Surface), style.BorderWidth(tokens.BorderWidth),
+		style.BorderColor(style.Palette.Border), style.Dynamic(func() style.Attr {
+			theme := c.Theme()
+			return style.Hover(style.BorderColor(theme.Border.Mix(theme.Text, .22)))
+		}),
+		style.Focused(style.BorderColor(style.Palette.Focus)))
+}
+
 // TextInput creates a shared single-line input.
 func TextInput(value *string) *ui.TextInputElement {
 	text := ui.NewSignal(*value)
@@ -21,8 +32,7 @@ func TextInputSignal(value *ui.Signal[string]) *ui.TextInputElement {
 			return max(tokens.InputHeight, design.TextSize(tokens.FontSize)*1.5+tokens.InputPaddingY*2)
 		}),
 		style.FontSize(func() float32 { return design.TextSize(tokens.FontSize) }),
-		style.Radius(tokens.InputRadius), style.Padding(tokens.InputPaddingY, tokens.InputPaddingX),
-		style.BorderWidth(tokens.BorderWidth), style.BorderColor(style.Palette.Border),
+		fieldStyle(tokens), style.Padding(tokens.InputPaddingY, tokens.InputPaddingX),
 	)
 	return input
 }
@@ -37,7 +47,7 @@ func TextArea(value *string) *ui.TextAreaElement {
 func TextAreaSignal(value *ui.Signal[string]) *ui.TextAreaElement {
 	tokens := design.Controls()
 	input := textArea(value)
-	input.Style(style.Radius(tokens.InputRadius), style.BorderWidth(tokens.BorderWidth), style.BorderColor(style.Palette.Border))
+	input.Style(fieldStyle(tokens))
 	return input
 }
 

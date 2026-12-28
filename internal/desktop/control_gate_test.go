@@ -92,12 +92,12 @@ type settingsControlInspector struct {
 }
 
 var designSystemControls = map[string]bool{
-	"Button": true, "TextButton": true, "InlineIconButton": true, "TextInput": true, "TextArea": true, "ComposerTextArea": true, "Checkbox": true,
+	"Button": true, "TextButton": true, "HoldDelete": true, "Counter": true, "MessageBubble": true, "InlineIconButton": true, "TextInput": true, "TextArea": true, "ComposerTextArea": true, "Checkbox": true,
 	"CheckboxOption": true, "Switch": true, "SearchHeader": true, "SearchInput": true,
 	"ResourceListRow": true, "RowButton": true, "PromptChoice": true,
-	"ComposerTrigger": true,
-	"ResultRow":       true,
-	"Select":          true, "SelectTrigger": true, "SelectButton": true,
+	"ComposerTrigger": true, "ScrollViewport": true,
+	"ResultRow": true,
+	"Select":    true, "SelectTrigger": true, "SelectButton": true,
 	"SelectPopup": true, "SelectItem": true, "StepSlider": true, "HorizontalScrollbar": true,
 	"CheckboxSignal": true, "CheckboxOptionSignal": true, "StepSliderSignal": true,
 	"HorizontalScrollbarSignal": true, "UnderlineTabsSignal": true, "TextInputSignal": true,

@@ -2,26 +2,17 @@
 
 | 角色 | 默认字号 | 与用户界面字号的关系 |
 | --- | ---: | --- |
-| 次要元数据、快捷键、时间、计数与紧凑徽标 | 12px | -2px |
-| 浮层说明 | 13px | -1px |
-| 正文、导航、表单标签、操作按钮、输入及会话 | 14px | 基准 |
-| 对话标题 h2 | 16px | +2px |
-| 对话标题 h1、弹窗标题 | 18px | +4px |
-| 窄窗设置标题 | 24px | +10px |
-| 宽窗设置标题（窗口宽度 ≥1024） | 30px | +16px |
+| 次要元数据、快捷键、时间、计数与紧凑徽标 | 11px | -2px |
+| 浮层说明 | 12px | -1px |
+| 正文、导航、表单标签、操作按钮、输入及会话 | 13px | 基准 |
+| 对话标题 h2 | 15px | +2px |
+| 对话标题 h1、弹窗标题 | 17px | +4px |
+| 设置页标题（窄窗和宽窗相同） | 14.625px | +1.625px |
 
-选择 16px 时，正文、辅助文字、一级会话标题和宽窗设置标题分别为
-16、14、20 和 32px。
+统一定义位于 `internal/design/text.go`。`TextSize` 在用户所选界面字号上加减各档偏移，最小为 `MinTextSize`（11px）。选择 16px 时，正文、辅助文字和一级会话标题分别为 16、14 和 20px。选择 12px 时，辅助文字和浮层说明都为 11px，靠字重和灰阶区分。静态检查见 `internal/design/gates_test.go`。
 
-统一定义位于 `internal/design/text.go`；`TextSize` 根据主题基准进行像素加减。
-界面文字的字号下限为 12px，`TextSize` 把每一档夹到
-`MinTextSize`（12px）以上，因此把界面字号调到 12px 时，12/13/14 三档同处 12px，
-层级改由字重与灰阶表达（副信息用 `Muted`，节标题用 500 字重），
-`internal/design/gates_test.go` 会拦截小于 12px 的界面字号字面量与已删除档位的引用。
-手机端有自己的一套尺寸刻度（`mobile/theme.go`），不套用桌面的字号数值，但同样遵守这条
-字号下限：`Caption` 13 / `Body` 15 / `Title` 16 / `Large` 22 均为整点，
-`TestTheLayoutSitsOnOneGrid` 校验它们不低于 12 pt。
-代码、文件、Diff 与终端渲染用户内容而非界面文案，保留各自的 8–32px 绝对字号范围。
+Android 使用 Compose 的 `Type.kt` 和 `TextSize.kt`，iOS 使用 `Theme.swift` 和系统动态字体。平台各自按用户的文字大小设置排版。
+
 共享控件使用 `internal/design/controls.go`，设置标题使用
 `internal/design/settings.go`，页面不得覆盖共享控件字号。
 普通文字采用相对行高，聊天正文为 1.75 倍、输入为 1.625 倍。

@@ -7,13 +7,14 @@ identified explicitly below. `manifest.json` records the delivered bytes.
 
 | Component | Version / revision | License documents |
 | --- | --- | --- |
+| [Open Claude UI](https://github.com/Caho1/open-claude-ui) · layout and motion references | `c89e1b38cfe49412964b567f762ced95b82ab3a7` | `open-claude-ui/LICENSE.txt` |
 | Additional Chinese AI brand artwork from Lobe Icons | `9d10f0e9ea1b1491a5cf72a169861a29c8fdd83b` | `icons/Lobe-Icons-MIT.txt`; artwork source paths and hashes: `internal/assets/brands/manifest.json` |
 | Fyne image / ICO codec | v0.1.1 | `go/fyne-image-LICENSE.txt`, `go/fyne-ico-LICENSE-reader.txt`, `go/fyne-ico-LICENSE-writer.txt` |
 | gobmp | `v0.0.0-20230614200233-a9de23ed2e25` | `go/gobmp-COPYING.txt` |
 | Models.dev catalog | JSON snapshot retrieved 2026-10-30 | `models-dev/LICENSE.txt` — original MIT, copyright 2025 models.dev |
 | Zeron source and artwork | v0.2.128 / `ab189159f10cf8e63c0502be75a59bbc487e0eaf` | `zeron/LICENSE.txt` — original MIT text, copyright 2026 Wing |
 | Pi coding agent system prompt | `ab8c4924274829eadad7d0187ba53a4b66b47bac` | `pi/LICENSE.txt` (MIT) |
-| MyGo | v1.0.0-beta.14 + `rcode-native-ui.54` | `mygo/LICENSE.txt` — original MIT; patch source is fixed by `third_party/mygo.lock.json` in the source distribution |
+| MyGo | v1.0.0-beta.16 + `rcode-native-ui.61` | `mygo/LICENSE.txt` — original MIT; patch source is fixed by `third_party/mygo.lock.json` in the source distribution |
 | Geist / Geist Mono | v1.7.2 | `fonts/Geist-OFL.txt`, `fonts/Geist-NOTICE.md` — original OFL 1.1 and reference font notice |
 | Solar Icons | imported reference Linear SVG set | `icons/Solar-ATTRIBUTION.md`, `icons/CC-BY-4.0.txt` |
 | Symbols file icons | `296ef1b62287fb2315cb5651e552e09e8c8e1de8` | `icons/Symbols-LICENSE.txt` — original MIT, Miguel Solorio |
@@ -28,6 +29,7 @@ identified explicitly below. `manifest.json` records the delivered bytes.
 | robfig/cron/v3 | v3.0.1 | `go/cron-MIT.txt` |
 | purego | v0.11.3 | `go/purego-Apache-2.0.txt` |
 | go-text/typesetting | v0.3.5 | `go/go-text-typesetting-LICENSE.txt` — upstream Unlicense OR BSD-3-Clause; HarfBuzz portions: `go/go-text-harfbuzz-MIT.txt` |
+| golang.org/x/crypto | v0.62.0 | `go/x-crypto-BSD-3-Clause.txt`, `go/x-crypto-PATENTS.txt` |
 | golang.org/x/image | v0.49.0 | `go/x-image-BSD-3-Clause.txt` |
 | golang.org/x/net | v0.65.0 | `go/x-net-BSD-3-Clause.txt` |
 | golang.org/x/text | v0.45.0 | `go/x-text-BSD-3-Clause.txt` |
@@ -60,7 +62,7 @@ former vector generation tools.
 ## Primary sources
 
 - Zeron: `https://github.com/zeronsh/zeron`.
-- MyGo: `https://github.com/egoist/mygo/tree/v1.0.0-beta.14`.
+- MyGo: `https://github.com/egoist/mygo/tree/v1.0.0-beta.16`.
 - Geist: `https://github.com/vercel/geist-font/tree/v1.7.2`.
 - Symbols: `https://github.com/miguelsolorio/vscode-symbols/tree/296ef1b62287fb2315cb5651e552e09e8c8e1de8`.
 - CC BY 4.0 legal code: `https://creativecommons.org/licenses/by/4.0/legalcode.txt`.
@@ -76,3 +78,5 @@ former vector generation tools.
 
 See `OPEN-ITEMS.md` for the remaining scope limits. Websites shown in the live
 browser are external content and are not archived in this resource package.
+
+Alma reference e5e84ba58 and bundled typefaces: see alma/MIT.txt, alma/IoskeleyMono-LICENSE.txt and alma/JetBrainsMono-OFL.txt.

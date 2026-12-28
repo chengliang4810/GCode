@@ -47,6 +47,9 @@ func Button(label string, variant ButtonVariant) ui.Element {
 		style.Align(style.Center),
 		style.Justify(style.Center),
 	).Label(label)
+	if variant != ButtonCaptionClose {
+		button.Style(ControlFeedback())
+	}
 	switch variant {
 	case ButtonPrimary:
 		return button.Style(
@@ -68,6 +71,7 @@ func Button(label string, variant ButtonVariant) ui.Element {
 			return style.Of(
 				style.TextColor(design.ReadableOn(theme.Danger, theme.Background)),
 				style.Hover(style.Background(design.SemanticTonesFor(theme).DangerMuted.Alpha(.1))),
+				style.Pressed(style.Background(design.SemanticTonesFor(theme).DangerMuted.Alpha(.18))),
 			)
 		}))
 	case ButtonCaptionClose:

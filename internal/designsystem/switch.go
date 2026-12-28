@@ -33,7 +33,7 @@ func Switch(value *bool, label string, disabled bool, change func(bool), appeara
 	}
 	positionValue := target
 	if !appearance.ReduceMotion {
-		animated := ui.AnimateTo(target, ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut})
+		animated := ui.AnimateTo(target, ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.CubicBezier(.25, .1, .2, 1)})
 		positionValue = animated.Get
 	}
 	ui.Effect(func() { positionValue(); b.Repaint() })
@@ -73,19 +73,28 @@ func Switch(value *bool, label string, disabled bool, change func(bool), appeara
 		p.Border(track, rim, 1, 10.4*sy)
 		p.Fill(rect(9, 10.8, 1.2, 7.2), style.Hex("#ffffff").Alpha(.96*position), .6*sy)
 		p.Border(rect(31.6, 10.8, 7.2, 7.2), style.Hex("#ffffff").Alpha(.92*(1-position)), 1, 3.6*sy)
-		x := float32(1.6) + 17.6*position
+		x, y, w, h := switchThumb(position)
 		thumb := style.Hex("#ffffff").Alpha(.94).Over(palette.Shell)
 		thumbLight, thumbShade := thumb, thumb
 		if frost {
 			thumbLight = style.Hex("#ffffff").Alpha(.12).Over(thumb)
 			thumbShade = style.Hex("#000000").Alpha(.07).Over(thumb)
 		}
-		thumbRect := rect(x, 5.6, 24, 17.6)
-		p.FillGradient(thumbRect, ui.LinearGradient{From: thumbLight, To: thumbShade, Angle: 180}, 8.8*sy)
-		p.Border(thumbRect, style.Hex("#000000").Alpha(.1).Over(thumb), 1, 8.8*sy)
+		thumbRect := rect(x, y, w, h)
+		p.FillGradient(thumbRect, ui.LinearGradient{From: thumbLight, To: thumbShade, Angle: 180}, h*sy/2)
+		p.Border(thumbRect, style.Hex("#000000").Alpha(.1).Over(thumb), 1, h*sy/2)
 		if frost && position > 0 {
-			p.Fill(rect(x+7.2, 7.2, 9.6, 1), style.Hex("#ffffff").Alpha(.45*position).Over(thumbLight), .5*sy)
+			p.Fill(rect(x+(w-9.6)/2, y+1.6, 9.6, 1), style.Hex("#ffffff").Alpha(.45*position).Over(thumbLight), .5*sy)
 		}
 	})
 	return b
+}
+
+// Preserve area and both resting poses. The centre follows a shallow arc.
+func switchThumb(position float32) (x, y, width, height float32) {
+	t := max(0, min(position, 1))
+	travel := 4 * t * (1 - t)
+	width = 24 + 1.8*travel
+	height = 17.6 * 24 / width
+	return 13.6 + 17.6*t - width/2, 14.4 - .65*travel - height/2, width, height
 }

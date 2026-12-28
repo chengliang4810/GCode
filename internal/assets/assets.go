@@ -14,6 +14,9 @@ import (
 //go:embed all:data
 var files embed.FS
 
+//go:embed fonts/*
+var desktopFonts embed.FS
+
 //go:embed branding/app-icon.png
 var appIcon []byte
 
@@ -56,13 +59,29 @@ func RegisterFonts() error {
 			fontError = err
 			return
 		}
-		for _, name := range entries {
-			data, err := files.ReadFile(name)
+		extra, err := fs.Glob(desktopFonts, "fonts/*.ttf")
+		if err != nil {
+			fontError = err
+			return
+		}
+		for _, name := range append(entries, extra...) {
+			source := files
+			if strings.HasPrefix(name, "fonts/") {
+				source = desktopFonts
+			}
+			data, err := source.ReadFile(name)
 			if err != nil {
 				fontError = err
 				return
 			}
-			if err := ui.RegisterFont(data, ""); err != nil {
+			family := ""
+			switch {
+			case strings.HasPrefix(name, "fonts/JetBrainsMonoNerdFontMono-"):
+				family = "JetBrains Mono"
+			case strings.HasPrefix(name, "fonts/IoskeleyMono-"):
+				family = "Ioskeley Mono"
+			}
+			if err := ui.RegisterFont(data, family); err != nil {
 				fontError = fmt.Errorf("register %s: %w", name, err)
 				return
 			}

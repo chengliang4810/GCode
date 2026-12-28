@@ -32,6 +32,7 @@ var required = []string{
 	"fonts/OFL-STIXTwoMath.txt", "fonts/OFL-LibertinusMath.txt", "fonts/OFL-EulerMath.txt",
 	"fonts/GUST-FONT-LICENSE.txt", "fonts/LPPL-1.3c.txt", "fonts/GUST-font-metadata.json",
 	"icons/CC-BY-4.0.txt", "icons/Solar-ATTRIBUTION.md", "icons/Symbols-LICENSE.txt",
+	"open-claude-ui/LICENSE.txt",
 	"themes/Zeron-theme-adaptations-NOTICES.md", "themes/iTerm2-Color-Schemes-MIT.txt",
 	"go/Go-runtime-BSD-3-Clause.txt", "go/purego-Apache-2.0.txt", "go/go-text-typesetting-LICENSE.txt",
 	"go/go-text-harfbuzz-MIT.txt", "go/x-image-BSD-3-Clause.txt", "go/x-net-BSD-3-Clause.txt", "go/x-text-BSD-3-Clause.txt",

@@ -24,16 +24,15 @@ func UnderlineTabsSignal(index *ui.Signal[int], tabs []Tab) ui.Element {
 	return parts.List.Style(style.Gap(tokens.ButtonGap)).Children(func() {
 		for i, item := range tabs {
 			tab := parts.Tab().Key(item.Key).Label(item.Label).Style(
-				style.MinHeight(tokens.ButtonHeight), style.Padding(tokens.ButtonPaddingY, tokens.ButtonPaddingX),
+				ControlFeedback(), style.MinHeight(tokens.ButtonHeight), style.Padding(tokens.ButtonPaddingY, tokens.ButtonPaddingX),
 				style.TextColor(style.Palette.TextMuted), style.Hover(style.TextColor(style.Palette.Text)),
-				style.Checked(style.TextColor(style.Palette.Text), style.FontWeight(600)),
+				style.FontWeight(500), style.Checked(style.TextColor(style.Palette.Text)),
 			)
-			tab.Children(func() { ui.Text(item.Label).Style(style.SingleLine(true)) })
-			ui.Effect(func() { index.Get(); tab.Repaint() })
-			tab.DrawOver(func(p *ui.Painter, r ui.Rect) {
-				if i == index.Peek() {
+			tab.Children(func() {
+				TabMark(index, i, func(p *ui.Painter, r ui.Rect) {
 					p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 2, W: r.W, H: 2}, style.Palette.Accent, 1)
-				}
+				})
+				ui.Text(item.Label).Style(style.SingleLine(true))
 			})
 		}
 	})

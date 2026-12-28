@@ -14,20 +14,23 @@ import (
 //
 //go:embed branding/menu-bar.svg
 var menuBarSVG []byte
-var menuIconOnce sync.Once
-var menuIconPNG []byte
-var menuIconErr error
+var appMark = sync.OnceValues(func() (*ui.SVG, error) {
+	return ui.ParseSVG(menuBarSVG)
+})
 
-func MenuBarIcon() ([]byte, error) {
-	menuIconOnce.Do(func() {
-		svg, err := ui.ParseSVG(menuBarSVG)
-		if err != nil {
-			menuIconErr = err
-			return
-		}
-		var buffer bytes.Buffer
-		menuIconErr = png.Encode(&buffer, svg.Image(32, 32, color.Black))
-		menuIconPNG = buffer.Bytes()
-	})
-	return menuIconPNG, menuIconErr
-}
+// AppMark supplies the tintable GCode mark used by the tray and the empty editor.
+func AppMark() (*ui.SVG, error) { return appMark() }
+
+var menuBarIcon = sync.OnceValues(func() ([]byte, error) {
+	mark, err := AppMark()
+	if err != nil {
+		return nil, err
+	}
+	var buffer bytes.Buffer
+	if err := png.Encode(&buffer, mark.Image(32, 32, color.Black)); err != nil {
+		return nil, err
+	}
+	return buffer.Bytes(), nil
+})
+
+func MenuBarIcon() ([]byte, error) { return menuBarIcon() }

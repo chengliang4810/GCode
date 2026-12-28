@@ -2,28 +2,28 @@ package design
 
 import "github.com/egoist/mygo/ui"
 
-// Interface sizes follow ZCode's text-ui hierarchy at its 14 px default.
+// Interface sizes follow Alma’s text-ui hierarchy at its 13 px default.
 // Preferences shift every level by the same pixel delta and never push it
 // below MinTextSize: the 10 px level is gone, and the levels that end up on
 // the floor at a small interface font keep their order through weight and
 // gray level rather than through a smaller size. Code and terminal text render
 // user content, not interface copy, and keep their own ranges.
 const (
-	TextSmall      float32 = 12
-	TextCaption    float32 = 13
-	TextBase       float32 = 14
-	TextLarge      float32 = 16
-	TextXL         float32 = 18
-	TextTitle      float32 = 24
-	TextTitleLarge float32 = 30
+	TextSmall      float32 = 11
+	TextCaption    float32 = 12
+	TextBase       float32 = 13
+	TextLarge      float32 = 15
+	TextXL         float32 = 17
+	TextTitle      float32 = 23
+	TextTitleLarge float32 = 29
 )
 
 // MinTextSize is the smallest pixel size an interface text level may render
 // at. TestInterfaceTextLevelsMeetPixelFloor keeps every level above it.
-const MinTextSize float32 = 12
+const MinTextSize float32 = 11
 
 // TextSize maps an interface text level onto the current interface font size.
-// The level keeps its pixel distance from the 14 px default and never drops
+// The level keeps its pixel distance from the 13 px default and never drops
 // below MinTextSize, so a small interface font makes the lower levels share
 // the floor instead of shrinking past it.
 func TextSize(size float32) float32 {

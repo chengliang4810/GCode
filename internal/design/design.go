@@ -13,7 +13,7 @@ import (
 )
 
 // SourceCommit identifies the frozen palette and geometry reference.
-// Interface typography follows the separately documented ZCode scale.
+// GCode default colors follow docs/alma-reference.md.
 const SourceCommit = "ab189159f10cf8e63c0502be75a59bbc487e0eaf"
 
 // Dimensions are logical pixels, extracted from crates/ui/src/{settings,theme,lib}.rs.
@@ -37,14 +37,15 @@ const (
 	TranscriptWidth    float32 = 736
 	TranscriptMin      float32 = 560
 	TranscriptMax      float32 = 1200
-	BubbleRadius       float32 = 16
-	PanelRadius        float32 = 10
+	BubbleRadius       float32 = 18
+	PanelRadius        float32 = 12
+	DialogRadius       float32 = 16
 	SpaceXS            float32 = 4
 	SpaceSM            float32 = 8
 	SpaceMD            float32 = 12
 	SpaceLG            float32 = 16
-	UIFontSize         float32 = 14
-	CodeFontSize       float32 = 12
+	UIFontSize         float32 = 13
+	CodeFontSize       float32 = 13
 	TerminalFontSize   float32 = 13
 )
 
@@ -139,6 +140,13 @@ type Tokens struct {
 
 // Palette resolves a variant id or family id, falling back to GCode in the requested appearance.
 func Palette(themeID string, dark bool) Tokens {
+	if strings.HasPrefix(themeID, "base46-") {
+		for _, b := range schemes() {
+			if themeID == "base46-"+b.Name {
+				return b.palette()
+			}
+		}
+	}
 	load()
 	appearance := "light"
 	if dark {
@@ -192,17 +200,17 @@ func (t Tokens) UI() *ui.Theme {
 	return &ui.Theme{Dark: t.Dark, Background: t.Background, Surface: t.Input, SurfaceHover: t.Hover.Over(t.Input), SurfacePressed: t.Active.Over(t.Input),
 		Border: t.Border, Text: t.Text, TextMuted: t.Muted, Accent: t.Accent, AccentHover: t.AccentStrong, AccentPressed: t.AccentStrong, AccentText: t.AccentOn,
 		Danger: t.Danger, Warning: t.Warning, Success: t.Success, Selection: t.Selection, Focus: t.Accent, Inverse: t.Solid, InverseText: t.OnSolid,
-		Scrollbar: t.Muted.Alpha(.35), ScrollbarWidth: 6, Radius: Controls().InputRadius, Spacing: SpaceXS, FontSize: UIFontSize, Font: "Geist"}
+		Scrollbar: t.Muted.Alpha(.35), ScrollbarWidth: 6, Radius: Controls().InputRadius, Spacing: SpaceXS, FontSize: UIFontSize}
 }
 
 // Font normalizes persisted source font identifiers into native family names.
 func Font(name string) string {
 	switch strings.ToLower(name) {
-	case "", "geist":
+	case "geist":
 		return "Geist"
 	case "geistmono", "geist mono":
 		return "Geist Mono"
-	case "system":
+	case "", "system":
 		return ""
 	default:
 		return strings.TrimPrefix(name, "installed:")
@@ -211,10 +219,29 @@ func Font(name string) string {
 
 func MonoFont(name string) string {
 	if name == "" {
-		return "Geist Mono"
+		return "Ioskeley Mono"
 	}
 	if strings.EqualFold(name, "system") {
 		return "monospace"
 	}
 	return Font(name)
 }
+
+// TerminalFont selects Alma's first available platform face.
+func TerminalFont(name string) string {
+	if name != "" && name != "system" {
+		return MonoFont(name)
+	}
+	return systemTerminalFont()
+}
+
+var systemTerminalFont = sync.OnceValue(func() string {
+	for _, preferred := range []string{"Menlo", "Monaco", "Courier New"} {
+		for _, family := range ui.FontFamilies() {
+			if strings.EqualFold(family.Name, preferred) {
+				return family.Name
+			}
+		}
+	}
+	return "monospace"
+})

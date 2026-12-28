@@ -21,6 +21,7 @@ func CheckboxSignal(value *ui.Signal[bool], label string) ui.Element {
 	size, radius := tokens.CheckboxSize, tokens.CheckboxRadius
 	row.Children(func() {
 		box := ui.Box().Style(
+			ControlFeedback(),
 			style.Width(size), style.Height(size), style.Radius(radius), style.NoShrink(true),
 			style.BorderWidth(tokens.BorderWidth),
 			style.BorderColor(func() style.Color {
@@ -64,8 +65,11 @@ func CheckboxOption(checked *bool, label string) ui.Element {
 func CheckboxOptionSignal(value *ui.Signal[bool], label string) ui.Element {
 	tokens := design.Controls()
 	return CheckboxSignal(value, label).Style(
+		ControlFeedback(),
 		style.Padding(tokens.OptionPaddingY, tokens.OptionPaddingX), style.Radius(tokens.OptionRadius),
 		style.BorderWidth(tokens.BorderWidth), style.BorderColor(style.Palette.Border),
 		style.Background(style.Palette.Surface),
+		style.Hover(style.Background(style.Palette.SurfaceHover)),
+		style.When(value, style.BorderColor(style.Palette.Accent)),
 	)
 }

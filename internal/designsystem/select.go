@@ -30,9 +30,8 @@ func SelectTrigger(trigger ui.Element) ui.Element {
 			return max(tokens.InputHeight, design.TextSize(tokens.FontSize)*1.5+tokens.InputPaddingY*2)
 		}),
 		style.FontSize(func() float32 { return design.TextSize(tokens.FontSize) }),
-		style.Padding(0, tokens.InputPaddingX), style.Gap(tokens.ButtonGap), style.Radius(tokens.InputRadius),
-		style.Background(style.Palette.Surface), style.BorderWidth(tokens.BorderWidth),
-		style.BorderColor(style.Palette.Border), style.Align(style.Center),
+		style.Padding(0, tokens.InputPaddingX), style.Gap(tokens.ButtonGap), fieldStyle(tokens),
+		style.Pressed(style.Background(style.Palette.SurfaceHover)), style.Align(style.Center),
 	)
 }
 
@@ -42,9 +41,10 @@ func SelectButton() ui.Element {
 }
 
 // SelectPopup applies the shared selector popup appearance.
-func SelectPopup(panel ui.Element) ui.Element {
+func SelectPopup(panel, trigger ui.Element) ui.Element {
+	PopupMotion(panel, trigger)
 	tokens := design.Controls()
-	return panel.Style(style.Padding(tokens.PopupPadding), style.Radius(tokens.PopupRadius),
+	return design.OverlayShadow(panel).Style(style.Padding(tokens.PopupPadding), style.Radius(tokens.PopupRadius),
 		style.Background(style.Palette.Background), style.BorderWidth(tokens.BorderWidth), style.BorderColor(style.Palette.Border))
 }
 
@@ -52,6 +52,7 @@ func SelectPopup(panel ui.Element) ui.Element {
 func SelectItem(item ui.Element) ui.Element {
 	tokens := design.Controls()
 	highlight := style.Background(style.Palette.SurfaceHover)
-	return item.Style(style.Padding(tokens.OptionPaddingY, tokens.OptionPaddingX),
-		style.Gap(tokens.ButtonGap), style.Radius(tokens.OptionRadius), style.Focused(highlight), style.Hover(highlight))
+	return item.Style(ControlFeedback(), style.Padding(tokens.OptionPaddingY, tokens.OptionPaddingX),
+		style.Gap(tokens.ButtonGap), style.Radius(tokens.OptionRadius), style.Focused(highlight), style.Hover(highlight),
+		style.Pressed(style.Background(style.Palette.SurfacePressed)))
 }

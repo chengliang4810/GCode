@@ -62,9 +62,9 @@ func sectionTitle(label string) {
 }
 
 func (a *App) settingsCard(body func()) {
-	ui.Column().Style(style.Width(style.Fill), style.Radius(12), style.Background(a.palette.Card)).Children(body)
+	ui.Column().Style(style.Width(style.Fill), style.Radius(design.PanelRadius), style.BorderWidth(1), style.BorderColor(a.palette.Border), style.Background(a.palette.Card)).Children(body)
 }
 
 func line() {
-	ui.Box().Style(style.Height(1), style.AlignSelf(style.Stretch), style.Margin(0, 16), style.Background(style.Palette.Border.Alpha(.6)))
+	ui.Box().Style(style.Height(1), style.AlignSelf(style.Stretch), style.Background(style.Palette.Border))
 }

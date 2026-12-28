@@ -5,9 +5,10 @@ native UI framework code, Go libraries and a terminal native library from the
 projects identified below. Their original licenses and attribution are included
 offline in `licenses/`. The original texts take precedence over this index.
 
+- [Open Claude UI](https://github.com/Caho1/open-claude-ui) layout and motion references, MIT, copyright 2026 Caho1. See `licenses/open-claude-ui/LICENSE.txt`.
 - Pi coding assistant prompt text: MIT, copyright 2026 Earendil Inc. See `licenses/pi/LICENSE.txt`.
 - Zeron source material, artwork and rendering adapters: MIT, copyright 2026 Wing.
-- MyGo v1.0.0-beta.14 with the `rcode-native-ui.54` patches: MIT, MyGo contributors.
+- MyGo v1.0.0-beta.16 with the `rcode-native-ui.61` patches: MIT, MyGo contributors.
 - Geist and Geist Mono v1.7.2: SIL Open Font License 1.1, The Geist Project Authors.
 - **Solar Icons by 480 Design**: Creative Commons Attribution 4.0 International.
   Imported SVGs retain their source bytes; native controls may resize or tint them.
@@ -16,7 +17,7 @@ offline in `licenses/`. The original texts take precedence over this index.
 - Theme adaptations: upstream project names, audited revisions, copyright notices,
   permission terms and the additional Shades of Purple condition are retained in
   `licenses/themes/Zeron-theme-adaptations-NOTICES.md`.
-- Go 1.27.5 runtime, purego, go-text/typesetting and the Go x/image, x/net v0.65.0,
+- Go 1.27.5 runtime, purego, go-text/typesetting and the Go x/crypto v0.62.0, x/image, x/net v0.65.0,
   x/sys v0.51.0 and x/text modules: their original license texts and HarfBuzz
   attribution are in `licenses/go/`.
 - Skill and prompt frontmatter: `go.yaml.in/yaml/v3` v3.0.6, mixed MIT and Apache-2.0;
@@ -53,3 +54,11 @@ offline in `licenses/`. The original texts take precedence over this index.
 See `licenses/README.md` for versions and scope, `licenses/OPEN-ITEMS.md` for
 unresolved attribution or distribution items, and `licenses/manifest.json` for
 the SHA-256 inventory. This notice does not imply endorsement by the named projects.
+
+Alma desktop palette and Windows refresh pacing adaptation © 2025-2026 yetone (MIT). See licenses/alma/MIT.txt. Ioskeley Mono and JetBrains Mono Nerd Font Mono are bundled under the SIL Open Font License (licenses/alma/).
+
+## Local dictation
+
+- Alma LocalASR and MyGo audio input adaptations, see licenses/alma and licenses/mygo.
+- sherpa-onnx v2.0.1 (k2-fsa), Apache 2.0, and ONNX Runtime (Microsoft), MIT.
+- SenseVoiceSmall, FunAudioLLM, int8 export csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17. Model use is subject to the upstream model terms.

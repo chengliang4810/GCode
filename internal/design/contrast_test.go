@@ -36,6 +36,30 @@ func TestReadableTonesReachTextContrastInEveryTheme(t *testing.T) {
 	}
 }
 
+func TestPrimaryFeedbackUsesThemeAccent(t *testing.T) {
+	presets := []string{""}
+	for preset := range accentPresets {
+		presets = append(presets, preset)
+	}
+	for _, variant := range Themes() {
+		for _, preset := range presets {
+			palette := ApplyAccent(Palette(variant.ID, variant.Appearance == "dark"), preset)
+			theme := palette.UI()
+			if theme.Accent != palette.Accent || theme.AccentText != palette.AccentOn ||
+				theme.AccentHover != palette.AccentStrong || theme.AccentPressed != palette.AccentStrong {
+				t.Errorf("%s accent %q: button feedback overrides the theme", variant.ID, preset)
+			}
+			for state, fill := range map[string]s.Color{
+				"normal": theme.Accent, "hover": theme.AccentHover, "pressed": theme.AccentPressed,
+			} {
+				if ratio := contrast(theme.AccentText, fill); ratio < 4.5 {
+					t.Errorf("%s accent %q %s: contrast %.2f, want at least 4.5", variant.ID, preset, state, ratio)
+				}
+			}
+		}
+	}
+}
+
 // distance is how far a color sits from another, channel by channel.
 func distance(a, b s.Color) int {
 	sum := 0

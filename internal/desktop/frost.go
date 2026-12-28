@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/style"
@@ -46,7 +47,7 @@ func (a *App) frosted() bool {
 //
 // Without a window material there is nothing to blur: the surface keeps the
 // opaque fill and border the reference falls back to.
-func (a *App) frostedSurface(el ui.Element, radius float32, tint, border func(bool) style.Color) ui.Element {
+func (a *App) frostedSurface(el ui.Element, radius func() float32, tint, border func(bool) style.Color) ui.Element {
 	vibrant := ui.Current().Vibrancy()
 	surface := a.state.Settings.Appearance.Surface
 	frost := func() bool { return design.Frost(a.palette, surface, vibrant.Get()) }
@@ -65,16 +66,17 @@ func (a *App) frostedSurface(el ui.Element, radius float32, tint, border func(bo
 	})
 	return el.Draw(func(p *ui.Painter, bounds ui.Rect) {
 		if frost() {
-			p.Fill(bounds, tint(true), radius)
-			p.Border(bounds, border(true), 1, radius)
+			p.Fill(bounds, tint(true), radius())
+			p.Border(bounds, border(true), 1, radius())
 		}
 	})
 }
 
 // frostedComposer is the composer pill's frosted fill and hairline
 // (Theme::composer_surface_bg and composer_surface_border).
-func (a *App) frostedComposer(el ui.Element, radius float32) ui.Element {
+func (a *App) frostedComposer(el ui.Element, radius func() float32) ui.Element {
 	surface := a.state.Settings.Appearance.Surface
+	el.Style(designsystem.ComposerElevation(a.palette))
 	return a.frostedSurface(el, radius,
 		func(vibrant bool) style.Color { return design.ComposerSurface(a.palette, surface, vibrant) },
 		func(vibrant bool) style.Color { return design.ComposerBorder(a.palette, surface, vibrant) })
@@ -96,7 +98,7 @@ func (a *App) attachedComposerSurface(el ui.Element) ui.Element {
 // tint over the backdrop blur, with the theme border.
 func (a *App) floatingSurface(el ui.Element, radius float32) ui.Element {
 	surface := a.state.Settings.Appearance.Surface
-	return a.frostedSurface(el, radius,
+	return a.frostedSurface(el, func() float32 { return radius },
 		func(vibrant bool) style.Color { return design.FloatingSurface(a.palette, surface, vibrant) },
 		func(bool) style.Color { return a.palette.Border })
 }

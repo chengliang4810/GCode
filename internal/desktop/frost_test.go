@@ -38,11 +38,11 @@ func TestComposerPillFollowsTheFrost(t *testing.T) {
 	}
 	// The dark frosted tint is a near-black at the reference's 15% scene
 	// coverage, over the shell glass: the pill stays with the panel.
-	if frosted[0] > 20 || frosted[1] > 20 || frosted[2] > 20 {
+	if frosted[0] < 24 || frosted[0] > 27 || frosted[1] < 24 || frosted[1] > 27 || frosted[2] < 28 || frosted[2] > 31 {
 		t.Fatalf("frosted pill=%v, want a tint over the glass", frosted)
 	}
 	// Without a material the input tint lies flat on the page.
-	if opaque[0] != 39 || opaque[1] != 39 || opaque[2] != 42 {
+	if opaque != [3]uint32{35, 35, 39} {
 		t.Fatalf("opaque pill=%v, want the flattened input tint", opaque)
 	}
 	captureFrostEvidence(t, tt, "composer-opaque")

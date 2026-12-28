@@ -15,7 +15,7 @@ import (
 )
 
 // The interface text levels and their exact sizes. The 10 px level is gone:
-// the smallest level is 12 px, and the steps below the base size are carried
+// the smallest level is 11 px, and the steps below the base size are carried
 // by weight and gray level instead of by a smaller size.
 func TestInterfaceTextLevelsMeetPixelFloor(t *testing.T) {
 	levels := []struct {
@@ -23,13 +23,13 @@ func TestInterfaceTextLevelsMeetPixelFloor(t *testing.T) {
 		size float32
 		want float32
 	}{
-		{"TextSmall", TextSmall, 12},
-		{"TextCaption", TextCaption, 13},
-		{"TextBase", TextBase, 14},
-		{"TextLarge", TextLarge, 16},
-		{"TextXL", TextXL, 18},
-		{"TextTitle", TextTitle, 24},
-		{"TextTitleLarge", TextTitleLarge, 30},
+		{"TextSmall", TextSmall, 11},
+		{"TextCaption", TextCaption, 12},
+		{"TextBase", TextBase, 13},
+		{"TextLarge", TextLarge, 15},
+		{"TextXL", TextXL, 17},
+		{"TextTitle", TextTitle, 23},
+		{"TextTitleLarge", TextTitleLarge, 29},
 	}
 	for _, level := range levels {
 		if level.size != level.want {
@@ -39,13 +39,13 @@ func TestInterfaceTextLevelsMeetPixelFloor(t *testing.T) {
 			t.Errorf("%s = %g is below the %g px interface floor", level.name, level.size, MinTextSize)
 		}
 	}
-	if MinTextSize != 12 {
-		t.Errorf("MinTextSize = %g, want 12", MinTextSize)
+	if MinTextSize != 11 {
+		t.Errorf("MinTextSize = %g, want 11", MinTextSize)
 	}
 }
 
 // TextSize keeps every level at or above the floor for every interface font
-// size the user can pick, and keeps the pixel distance from the 14 px default
+// size the user can pick, and keeps the pixel distance from the 13 px default
 // for the levels that stay above it.
 func TestTextSizeStaysAbovePixelFloor(t *testing.T) {
 	levels := []float32{TextSmall, TextCaption, TextBase, TextLarge, TextXL, TextTitle, TextTitleLarge}

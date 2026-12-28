@@ -25,6 +25,6 @@ func ResultRow[Selected style.BoolValue](variant ResultRowVariant, height float3
 		radius = s.ProjectRadius
 	}
 	b := ui.ButtonBase().Style(style.Width(style.Fill), style.MinWidth(0), style.Height(rowHeight), style.Padding(s.PaddingY, s.PaddingX), style.Gap(s.Gap), style.Radius(radius), style.Align(style.Center), style.Justify(style.Start))
-	return b.Style(style.Hover(style.Background(hoverColor)),
+	return b.Style(ControlFeedback(), style.Hover(style.Background(hoverColor)),
 		style.When(selected, style.Background(selectedColor), style.Hover(style.Background(selectedColor))))
 }

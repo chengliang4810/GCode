@@ -7,18 +7,25 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func ComposerRadius(hero bool) float32 {
+	if hero {
+		return 20
+	}
+	return 16
+}
+
 // AttachedPanels keeps the goal and todo trays in one composer surface stack.
 type AttachedPanelTokens struct {
 	Inset, Overlap, Height, Radius, HeaderPadding, Gap float32
 	RowPaddingX, RowPaddingY, RowMinHeight, GlyphSize  float32
-	FadeBand, MiniCellSize                             float32
+	MiniCellSize                                       float32
 }
 
 func AttachedPanels() AttachedPanelTokens {
 	return AttachedPanelTokens{
 		Inset: 12, Overlap: 12, Height: 38, Radius: 16, HeaderPadding: 10, Gap: 6,
 		RowPaddingX: 8, RowPaddingY: 4, RowMinHeight: 28, GlyphSize: 14,
-		FadeBand: 24, MiniCellSize: 2.5,
+		MiniCellSize: 2.5,
 	}
 }
 
@@ -62,8 +69,8 @@ type ControlTokens struct {
 // page. Theme colors continue to come from Tokens.UI and the selected palette.
 func Controls() ControlTokens {
 	const (
-		popupRadius  float32 = 10
-		popupPadding float32 = 5
+		popupRadius  float32 = 12
+		popupPadding float32 = 4
 	)
 	return ControlTokens{
 		FontSize: TextBase, BorderWidth: 1,
@@ -74,7 +81,7 @@ func Controls() ControlTokens {
 		// 28.8 → 32, which also matches InputHeight so a button and a field
 		// next to it share one line. Small interface fonts still fit inside
 		// it, and controlButton keeps its max() so nothing clips.
-		ButtonHeight: 32, ButtonRadius: 6, ButtonPaddingX: 8, ButtonPaddingY: 4,
+		ButtonHeight: 32, ButtonRadius: 8, ButtonPaddingX: 8, ButtonPaddingY: 4,
 		ButtonGap: 6, IconButtonSize: 28, IconSize: 16,
 		InlineIconButtonSize:      24,
 		UserMessageActionIconSize: 14,
@@ -84,11 +91,11 @@ func Controls() ControlTokens {
 		ComposerTargetPaddingX: 4, ComposerTargetPaddingY: 3, ComposerTargetRadius: 5,
 		ComposerFooterHeight: 20, ComposerFooterPaddingX: 8,
 		ComposerFooterGap: 6, ComposerFooterIconSize: 12, ComposerFooterCheckboxRadius: 3,
-		InputHeight: 32, InputRadius: 6, InputPaddingX: 10, InputPaddingY: 6,
+		InputHeight: 32, InputRadius: 8, InputPaddingX: 10, InputPaddingY: 6,
 		SelectMinWidth: 124, PopupPadding: popupPadding, PopupRadius: popupRadius,
 		// An option is the popup's inner row, so its corners stay concentric
 		// with the popup's: the outer radius minus the popup's padding,
-		// 10 − 5 = 5.
+		// 12 − 4 = 8.
 		OptionPaddingX: 10, OptionPaddingY: 7, OptionRadius: popupRadius - popupPadding,
 		// The switch track and thumb keep their 1.6 ratio; both sides sit on the
 		// 4px grid so the control lines up with buttons and fields.
@@ -96,7 +103,7 @@ func Controls() ControlTokens {
 		CheckboxSize: 16, CheckboxRadius: 4,
 		SliderHeight:    28,
 		ScrollbarHeight: 16, ScrollbarMinThumb: 24,
-		NavigationHeight: 36, NavigationPaddingX: 10, NavigationGap: 10,
+		NavigationHeight: 30, NavigationPaddingX: 10, NavigationGap: 10,
 		TileRadius: 8, TilePadding: 10, SwatchSize: 20,
 		GradientSwatchWidth: 24, GradientSwatchHeight: 12,
 		IndicatorSize:         12,

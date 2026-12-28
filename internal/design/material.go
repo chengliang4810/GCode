@@ -7,6 +7,9 @@ import s "github.com/egoist/mygo/style"
 // dialogs.
 const MenuBlur = float32(16)
 
+// DialogBlur softens the whole workspace under a modal scrim.
+const DialogBlur = float32(5)
+
 // Glass applies the reference Theme::glass tint-coverage contrast guard.
 func Glass(t Tokens, preference string, supported bool) s.Color {
 	if !supported || preference == "opaque" || preference == "Opaque" || (!t.Frosted && preference != "frosted" && preference != "Frosted") {

@@ -16,10 +16,10 @@ type SettingsPageTokens struct {
 
 func SettingsPage() SettingsPageTokens {
 	return SettingsPageTokens{
-		MaxWidth: 1200, PaddingTop: 54, PaddingX: 40, PaddingBottom: 48, Gap: 16,
-		HeadingSize: TextTitle, HeadingLineHeight: 32, HeadingWeight: 600,
-		WideHeadingSize: TextTitleLarge, WideHeadingLineHeight: 36, WideBreakpoint: 1024,
-		HeadingInset: 8, HeadingBottomMargin: 8,
+		MaxWidth: 920, PaddingTop: 20, PaddingX: 20, PaddingBottom: 20, Gap: 16,
+		HeadingSize: 14.625, HeadingLineHeight: 22.75, HeadingWeight: 600,
+		WideHeadingSize: 14.625, WideHeadingLineHeight: 22.75, WideBreakpoint: 1024,
+		HeadingInset: 0, HeadingBottomMargin: 0,
 	}
 }
 

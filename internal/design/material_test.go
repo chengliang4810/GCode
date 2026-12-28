@@ -18,10 +18,10 @@ func TestFrostedSurfacesFollowTheFrozenRecipes(t *testing.T) {
 	if !Frost(dark, "theme", true) {
 		t.Fatal("the dark theme recommends frost")
 	}
-	// composer_sidebar_tint: #090909 at the reference's 15% scene coverage,
+	// composer_sidebar_tint: #1a1a1e at the reference's 15% scene coverage,
 	// solved over the shell glass the pill sits on.
-	if got := ComposerSurface(dark, "theme", true); got != s.RGBA(9, 9, 9, .15) {
-		t.Fatalf("dark frosted pill tint=%+v, source recipe wants %+v", got, s.RGBA(9, 9, 9, .15))
+	if got := ComposerSurface(dark, "theme", true); got != s.RGBA(26, 26, 30, .15) {
+		t.Fatalf("dark frosted pill tint=%+v, source recipe wants %+v", got, s.RGBA(26, 26, 30, .15))
 	}
 	if got := ComposerSurface(dark, "opaque", true); got != dark.Input.Over(dark.Background) {
 		t.Fatalf("opaque pill must flatten the input tint: %+v", got)
@@ -63,10 +63,10 @@ func TestPanelBackgroundFromFrozenSurfaceRecipes(t *testing.T) {
 		dark                 bool
 		want                 s.Color
 	}{
-		{"light glass", "gcode-light", "theme", false, s.Hex("#ffffff66")},
-		{"dark glass", "gcode-dark", "theme", true, s.Hex("#06060666")},
-		{"light opaque", "gcode-light", "opaque", false, s.RGB(255, 255, 255)},
-		{"dark opaque", "gcode-dark", "opaque", true, s.RGB(6, 6, 6)},
+		{"light glass", "gcode-light", "theme", false, s.Hex("#f4f4f666")},
+		{"dark glass", "gcode-dark", "theme", true, s.Hex("#1a1a1e66")},
+		{"light opaque", "gcode-light", "opaque", false, s.RGB(244, 244, 246)},
+		{"dark opaque", "gcode-dark", "opaque", true, s.RGB(26, 26, 30)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := PanelBackground(Palette(tc.theme, tc.dark), tc.surface); got != tc.want {

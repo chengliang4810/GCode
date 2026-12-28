@@ -13,6 +13,50 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func (a *App) latestToast() toastNotice {
+	if items := a.toastStack().Peek(); len(items) > 0 {
+		return *items[0]
+	}
+	return toastNotice{}
+}
+
+func TestToastStackKeepsSeparateExpiriesAndDeduplicates(t *testing.T) {
+	a := &App{}
+	tt := ui.NewTester(a.toastView, 360, 580)
+	defer tt.Close()
+	a.notification(toastInfo, "old")
+	tt.Frame()
+	tt.Advance(time.Second)
+	for _, message := range []string{"first", "second", "third", "second"} {
+		a.notification(toastSuccess, message)
+		tt.Frame()
+	}
+	tt.Advance(400 * time.Millisecond)
+	entries := a.toastStack().Peek()
+	if len(entries) != 3 || entries[0].message != "second" || entries[1].message != "third" || entries[2].message != "first" || tt.HasText("old") {
+		t.Fatalf("wrong stack: %v", tt.Texts())
+	}
+	top := float32(48)
+	for _, item := range entries {
+		r, ok := tt.Find(item.message)
+		if !ok || r.Y < top || r.X < 16 || r.X+r.W > 344 {
+			t.Fatalf("toast outside stack: %v %v", item, r)
+		}
+		top = r.Y + r.H
+	}
+	tt.Advance(time.Second)
+	a.notification(toastError, "last")
+	tt.Frame()
+	tt.Advance(2 * time.Second)
+	if !tt.HasText("last") || tt.HasText("second") || len(a.toastStack().Peek()) != 1 {
+		t.Fatalf("timer removed wrong toast: %v", tt.Texts())
+	}
+	tt.Advance(toastLifetime)
+	if len(a.toastStack().Peek()) != 0 || tt.HasText("last") {
+		t.Fatal("toast survived expiry")
+	}
+}
+
 func TestToastTypesLayoutAndExpiry(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, width := range []int{320, 900} {
@@ -24,7 +68,7 @@ func TestToastTypesLayoutAndExpiry(t *testing.T) {
 						message = strings.Repeat("保存失败，请检查文件权限。", 6)
 					}
 					app.notification(kind, message)
-					if app.toastKind != kind || app.toastUntil.Before(time.Now().Add(2*time.Second)) {
+					if app.latestToast().kind != kind || app.latestToast().until.Before(time.Now().Add(2*time.Second)) {
 						t.Fatal("notification did not retain its type or lifetime")
 					}
 					tt := ui.NewTester(func() {

@@ -7,8 +7,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Interface levels keep their pixel distance from the 14 px default and stop
-// at the 12 px floor, so a small interface font shares the floor instead of
+// Interface levels keep their pixel distance from the 13 px default and stop
+// at the 11 px floor, so a small interface font shares the floor instead of
 // shrinking the lower levels past it.
 func TestInterfaceFontUsesPixelOffsets(t *testing.T) {
 	for _, base := range []float32{12, 14, 20} {

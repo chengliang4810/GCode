@@ -17,6 +17,7 @@ const (
 	// WorkspaceHandleHit the perpendicular width the pointer grabs it with.
 	WorkspaceHandleLength float32 = 48
 	WorkspaceHandleHit    float32 = 6
+	WorkspaceHandleWidth  float32 = 3
 	// WorkspaceAnchorLength is the cross anchor drawn where two seams meet:
 	// its two arms, end to end. It never responds to the pointer.
 	WorkspaceAnchorLength float32 = 7
@@ -74,7 +75,7 @@ func WorkspaceDropBand(t Tokens, enabled bool) s.Color {
 	if enabled {
 		return t.Accent
 	}
-	return t.Muted
+	return t.Faint
 }
 
 // WorkspaceDropTint is the translucent fill under a preview: the accent at the
@@ -82,7 +83,7 @@ func WorkspaceDropBand(t Tokens, enabled bool) s.Color {
 // one.
 func WorkspaceDropTint(t Tokens, enabled bool) s.Color {
 	alpha := WorkspaceDropDim
-	color := t.Muted
+	color := t.Faint
 	if enabled {
 		alpha, color = WorkspaceDropFill, t.Accent
 	}
