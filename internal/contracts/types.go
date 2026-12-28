@@ -21,6 +21,9 @@ const (
 type Snapshot struct {
 	BackgroundTasks []BackgroundTask               `json:"backgroundTasks,omitempty"`
 	Automations     []Automation                   `json:"automations"`
+	Boards          []Board                        `json:"boards"`
+	Legion          LegionState                    `json:"legion"`
+	Memory          MemoryState                    `json:"memory"`
 	Metrics         map[string]ConversationMetrics `json:"metrics"`
 	UserResources   UserResourceState              `json:"userResources"`
 	Runtime         *RuntimeInfo                   `json:"runtime,omitempty"`
@@ -35,6 +38,7 @@ type Snapshot struct {
 	Models          []Model                        `json:"models"`
 	Providers       []Provider                     `json:"providers"`
 	Settings        Settings                       `json:"settings"`
+	FileEpoch       string                         `json:"fileEpoch,omitempty"`
 	Files           []File                         `json:"files"`
 	Changes         []Change                       `json:"changes"`
 	Commits         []Commit                       `json:"commits"`
@@ -92,8 +96,6 @@ type Device struct {
 }
 type Session struct {
 	ArchivedAt        time.Time                  `json:"archivedAt,omitzero"`
-	PlanMode          bool                       `json:"planMode,omitempty"`
-	PlanID            string                     `json:"planId,omitempty"`
 	ModelRetry        *model.RetryStatus         `json:"modelRetry,omitempty"`
 	WaitingForStorage bool                       `json:"waitingForStorage,omitempty"`
 	StorageRootID     string                     `json:"storageRootId"`
@@ -224,9 +226,10 @@ type ToolCall struct {
 	SessionReadPage int `json:"sessionReadPage,omitempty"`
 	// TaskID and TaskStatus describe the task being inspected, independently
 	// of whether the TaskOutput call itself completed successfully.
-	TaskID       string       `json:"taskId,omitempty"`
-	TaskStatus   string       `json:"taskStatus,omitempty"`
-	GoalSnapshot *SessionGoal `json:"goalSnapshot,omitempty"`
+	TaskID       string        `json:"taskId,omitempty"`
+	TaskStatus   string        `json:"taskStatus,omitempty"`
+	TaskActivity *TaskActivity `json:"taskActivity,omitempty"`
+	GoalSnapshot *SessionGoal  `json:"goalSnapshot,omitempty"`
 }
 type Question struct {
 	ID       string           `json:"id"`

@@ -26,6 +26,9 @@ var eventDomains = map[contracts.EventKind][]contracts.Domain{
 	contracts.EventSubagentFinished: {contracts.DomainSessions, contracts.DomainMessages, contracts.DomainRuns},
 
 	contracts.EventAutomationDefinitionsChanged: {contracts.DomainAutomations},
+	contracts.EventBoardsChanged:                {contracts.DomainBoards},
+	contracts.EventLegionChanged:                {contracts.DomainLegion},
+	contracts.EventMemoryChanged:                {contracts.DomainMemory},
 	contracts.EventAutomationDue: {
 		contracts.DomainAutomations,
 		contracts.DomainSessions, contracts.DomainRuns, contracts.DomainQueue, contracts.DomainMessages,

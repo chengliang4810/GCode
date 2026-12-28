@@ -23,6 +23,9 @@ type ConfigurationMutations interface {
 	RenameDevice(context.Context, RenameDevice) error
 	ChangeBackground(context.Context, ChangeBackground) error
 	EditAutomation(context.Context, EditAutomation) error
+	EditBoard(context.Context, EditBoard) error
+	EditLegion(context.Context, EditLegion) error
+	EditMemory(context.Context, EditMemory) error
 	RefreshResources(context.Context, RefreshResources) error
 	EditResource(context.Context, EditResource) error
 }
@@ -270,6 +273,7 @@ const (
 type EditAutomation struct {
 	Action     EditAutomationAction `json:"-"`
 	Automation *Automation          `json:"automation,omitempty"`
+	Create     bool                 `json:"create,omitempty"`
 	ID         string               `json:"id,omitempty"`
 	Enabled    bool                 `json:"enabled"`
 }
@@ -288,12 +292,12 @@ func (c EditAutomation) Freeze() Operation { return c.Clone() }
 func (c EditAutomation) Validate() error {
 	switch c.Action {
 	case SaveAutomation:
-		if c.Automation == nil {
-			return errors.New("automation payload is required")
+		if c.Automation == nil || strings.TrimSpace(c.Automation.ID) == "" || c.ID != "" {
+			return errors.New("automation payload with a task ID is required")
 		}
 		return nil
 	case ToggleAutomation, DeleteAutomation:
-		if c.ID == "" || c.Automation != nil {
+		if c.ID == "" || c.Automation != nil || c.Create {
 			return errors.New("automation ID is required")
 		}
 		return nil

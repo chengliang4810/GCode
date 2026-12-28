@@ -23,7 +23,7 @@ func TestLogRetentionProtectsBusinessDataAndUserFiles(t *testing.T) {
 	old := now.Add(-48 * time.Hour)
 	preserve := []string{
 		"logs/gcode.log", "logs/audit/gcode.log", "logs/performance/capture-user/heap.pprof",
-		"logs/automation/personal.log", "logs/session/unrelated.log", "logs/model/other.log", "logs/diagnostics.zip",
+		"logs/automation/personal.log", "logs/session/unrelated.log", "logs/session/projectnotes.log", "sessions/abc012345678/session.jsonl", "logs/model/other.log", "logs/diagnostics.zip",
 		"sessions/session-012345abcdef/session.jsonl", "credentials.json", "model-wire/notes/request.json",
 		"model-wire/call-manual/request.json", "model-wire/call-manual/notes.txt",
 	}
@@ -34,12 +34,17 @@ func TestLogRetentionProtectsBusinessDataAndUserFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	stale := []string{
-		"logs/gcode-archive.log", "logs/session/session-012345abcdef.log", "logs/automation/automation-" + strings.Repeat("a", 26) + ".log",
+		"logs/gcode-archive.log", "logs/session/session-012345abcdef.log", "logs/session/abc012345678.log", "logs/automation/automation-" + strings.Repeat("a", 26) + ".log",
 		"logs/model/gcode.log", "logs/storage/gcode.log", "logs/performance/gcode.log",
 		"model-wire/.pending-call-interrupted/request.json",
 	}
 	for _, name := range stale {
 		runtimeTestFile(t, s.Directory(), name, "log", old)
+	}
+	// Pin the pending directory's time so Windows enumeration and Lstat
+	// agree. Interrupted captures must be removed even when still recent.
+	if err := os.Chtimes(filepath.Join(s.Directory(), modelWire, ".pending-call-interrupted"), now, now); err != nil {
+		t.Fatal(err)
 	}
 	runtimeTestFile(t, s.Directory(), "logs/connection/gcode.log", "current", now)
 	root, id, err := openRuntimeRoot(s)

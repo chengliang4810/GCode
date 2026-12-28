@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"gcode/internal/contracts"
 	"gcode/internal/linkui"
 	"github.com/egoist/mygo/ui"
 )
@@ -20,11 +21,33 @@ func (a *App) pruneSessionUIState() {
 	if a.workspace != nil {
 		a.workspace.PruneSessions(exists)
 	}
-	pruneSessionMap(a.sessionStates, exists)
+	if a.messageDrafts != nil {
+		a.messageDrafts.prune(exists)
+	}
+	var discarded []contracts.Attachment
+	for id, view := range a.sessionStates {
+		if !exists[id] {
+			discarded = append(discarded, view.Attachments...)
+			delete(a.sessionStates, id)
+		}
+	}
+	for id, side := range a.sideComposers {
+		if !exists[id] {
+			discarded = append(discarded, side.Attachments...)
+			delete(a.sideComposers, id)
+		}
+	}
+	for id, editor := range a.messageEditors {
+		if !exists[id] {
+			if editor.staged != nil {
+				discarded = append(discarded, editor.staged.Attachments...)
+			}
+			delete(a.messageEditors, id)
+		}
+	}
 	pruneSessionMap(a.acknowledgedFailures, exists)
 	pruneSessionMap(a.drafts, exists)
 	pruneSessionMap(a.pendingSends, exists)
-	pruneSessionMap(a.sideComposers, exists)
 	pruneSessionMap(a.goalEditors, exists)
 	pruneSessionMap(a.goalActions, exists)
 	pruneSessionMap(a.loadingSince, exists)
@@ -58,6 +81,7 @@ func (a *App) pruneSessionUIState() {
 	maps.DeleteFunc(a.todoPanels, func(key string, _ *todoPanelState) bool { return absentScope(key) })
 	maps.DeleteFunc(a.transcriptSelections, func(key string, _ *linkui.Selection) bool { return absentScope(key) })
 	maps.DeleteFunc(a.transcriptHover, func(key string, _ *ui.Signal[string]) bool { return absentScope(key) })
+	a.releaseAttachments(discarded)
 }
 
 func pruneSessionMap[V any](items map[string]V, exists map[string]bool) {

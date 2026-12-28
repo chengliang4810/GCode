@@ -93,3 +93,10 @@ func RestoreFollowUps(rows []contracts.QueuedMessage, sessionID string) bool {
 	}
 	return changed
 }
+
+// Coordinator instructions belong to the child execution that accepted them.
+func DiscardCoordinatorMessages(rows []contracts.QueuedMessage, sessionID string) []contracts.QueuedMessage {
+	return slices.DeleteFunc(rows, func(row contracts.QueuedMessage) bool {
+		return row.SessionID == sessionID && row.Source == contracts.QueueCoordinator
+	})
+}

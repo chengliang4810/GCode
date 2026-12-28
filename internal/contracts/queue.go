@@ -1,8 +1,10 @@
 package contracts
 
 const (
-	DeliveryFollowUp = "follow-up"
-	DeliverySteer    = "steer"
+	DeliveryFollowUp     = "follow-up"
+	DeliverySteer        = "steer"
+	QueueCoordinator     = "coordinator"
+	QueueSubagentMessage = "subagent_message"
 )
 
 func (g GeneralSettings) ActiveDelivery(choice string) string {
@@ -16,7 +18,11 @@ func (g GeneralSettings) ActiveDelivery(choice string) string {
 }
 
 func (message QueuedMessage) Internal() bool {
-	return message.Source == "subagent" || message.Source == "background" || message.Source == "hook"
+	switch message.Source {
+	case "subagent", "background", "hook", QueueCoordinator, QueueSubagentMessage:
+		return true
+	}
+	return false
 }
 
 func (message QueuedMessage) Steering() bool {

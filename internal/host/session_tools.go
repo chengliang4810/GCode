@@ -68,8 +68,8 @@ func (e *Host) sessionRuntimeTools(session contracts.Session, loaded resources.R
 			}
 			e.publishLocked(contracts.Event{Kind: contracts.EventTaskChanged, SessionID: session.ID})
 		},
-		TaskCompleted: func(task contracts.BackgroundTask, preview string) {
-			e.completeShellTask(session.ID, owner, task, preview)
+		TaskCompleted: func(task contracts.BackgroundTask, report model.ToolOutput) {
+			e.completeShellTask(session.ID, owner, task, report)
 		},
 	})
 	e.sessionTools[session.ID] = owner
@@ -83,7 +83,7 @@ func (e *Host) wrapSessionTools(sessionID string, tools []agent.Tool) []agent.To
 			tools[i] = e.sessionTaskTool(sessionID, inner)
 		}
 	}
-	return tools
+	return append(tools, e.taskStatusTool(sessionID))
 }
 
 func (e *Host) sessionTaskTool(parentID string, inner agent.Tool) agent.Tool {
@@ -97,8 +97,7 @@ func (e *Host) sessionTaskTool(parentID string, inner agent.Tool) agent.Tool {
 			return model.ToolOutput{}, err
 		}
 		e.mu.Lock()
-		index := e.state.SessionIndex(input.TaskID)
-		owned := index >= 0 && e.state.Sessions[index].ParentSessionID == parentID && e.state.Sessions[index].SubagentType != ""
+		session, owned := e.ownedSubagentLocked(parentID, input.TaskID)
 		if !owned {
 			e.mu.Unlock()
 			result, err := inner.Execute(ctx, "", raw)
@@ -116,7 +115,6 @@ func (e *Host) sessionTaskTool(parentID string, inner agent.Tool) agent.Tool {
 		}
 		child := e.runs[input.TaskID]
 		if inner.Definition().Name == "task_stop" {
-			session := e.state.Sessions[index]
 			status := session.LastOutcome
 			if child != nil {
 				child.Stop()
@@ -151,15 +149,14 @@ func (e *Host) sessionTaskTool(parentID string, inner agent.Tool) agent.Tool {
 		}
 		e.mu.Lock()
 		defer e.mu.Unlock()
-		index = e.state.SessionIndex(input.TaskID)
-		if index < 0 {
+		session, owned = e.ownedSubagentLocked(parentID, input.TaskID)
+		if !owned {
 			return model.ToolOutput{}, errors.New("subagent task is no longer available")
 		}
 		if err := e.journal.EnsureLoaded(input.TaskID); err != nil {
 			return model.ToolOutput{}, err
 		}
 		defer e.evictIdleSessionsLocked()
-		session := e.state.Sessions[index]
 		status := "running"
 		if e.runs[input.TaskID] == nil {
 			status = session.LastOutcome

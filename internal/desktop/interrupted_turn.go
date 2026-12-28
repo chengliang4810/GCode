@@ -11,7 +11,7 @@ import (
 )
 
 type messageEditorState struct {
-	open, focus                            bool
+	focus                                  bool
 	session, message, text, requestID, err string
 	input                                  composerInputState
 	staged                                 *sideComposerState
@@ -19,7 +19,7 @@ type messageEditorState struct {
 }
 
 func (a *App) canEditUserMessage(m contracts.Message) bool {
-	session, ok := a.messageEditorSession(m.SessionID)
+	session, ok := a.sessionByID(m.SessionID)
 	messages := a.state.Messages[m.SessionID]
 	at := contracts.UserMessageIndex(messages, messageEditorID(m))
 	if !ok || !contracts.CanEditUserMessages(session) || a.hasLocalSend(m.SessionID) || at < 0 {
@@ -35,13 +35,12 @@ func messageEditorID(m contracts.Message) string {
 func (a *App) userMessageEditButton(m contracts.Message) {
 	ui.Show(func() bool {
 		a.transcriptUpdates().Get()
-		return a.canEditUserMessage(m) && a.messageEditor.requestID == "" &&
-			(!a.messageEditor.open || a.messageEditor.session != m.SessionID)
+		return a.canEditUserMessage(m) && a.messageEditors[m.SessionID] == nil
 	}, func() {
 		inlineIconButtonBase(tr("Edit message")).
 			Children(func() { userMessageActionIcon("pen") }).
 			OnClick(func() {
-				state := messageEditorState{open: true, focus: true, session: m.SessionID, message: messageEditorID(m),
+				state := messageEditorState{focus: true, session: m.SessionID, message: messageEditorID(m),
 					text: contracts.MessageText(m), staged: &sideComposerState{}}
 				for _, b := range m.Blocks {
 					if b.Attachment != nil {
@@ -51,24 +50,20 @@ func (a *App) userMessageEditButton(m contracts.Message) {
 						state.annotations++
 					}
 				}
-				a.messageEditor = state
+				if a.messageEditors == nil {
+					a.messageEditors = make(map[string]*messageEditorState)
+				}
+				a.messageEditors[m.SessionID] = &state
 				a.publishTranscriptUpdates()
 			})
 	})
 }
 
-func (a *App) messageEditorSession(id string) (contracts.Session, bool) {
-	at := slices.IndexFunc(a.state.Sessions, func(session contracts.Session) bool { return session.ID == id })
-	if at < 0 {
-		return contracts.Session{}, false
-	}
-	return a.state.Sessions[at], true
-}
-
 func (a *App) userMessageEditor(m contracts.Message) {
-	s := &a.messageEditor
+	s := a.messageEditors[m.SessionID]
 	staged := s.staged
-	session, _ := a.messageEditorSession(s.session)
+	controls := a.sideControls(s.session, staged)
+	session, _ := a.sessionByID(s.session)
 	busy := func() bool {
 		a.transcriptUpdates().Get()
 		staged.stagedUpdates().Get()
@@ -79,14 +74,15 @@ func (a *App) userMessageEditor(m contracts.Message) {
 	}
 	importFiles := func(request contracts.AttachmentImportRequest, pick bool) {
 		if s.requestID == "" {
-			a.sideAttachmentWork(m.SessionID, staged, request, pick)
+			controls.attachmentWork(request, pick)
 		}
 	}
 	ui.Column().Key("message-editor:"+m.ID).Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
 		a.nativeComposerSurface(composerSurfaceProps{
 			keyPrefix: "edit-message:" + m.ID + ":", draft: &s.text, input: &s.input,
 			inputLabel: "Message", attachLabel: "Attach files", sendLabel: "Replace and resend",
-			controls: a.sideControls(m.SessionID, staged), editing: true,
+			controls: controls, editing: true,
+			inputDisabled: func() bool { a.transcriptUpdates().Get(); return s.requestID != "" },
 			action: func(hasText bool) (composerSendMode, bool) {
 				return composerSend, canResend() &&
 					(hasText || len(staged.Attachments)+s.annotations > 0)
@@ -94,7 +90,7 @@ func (a *App) userMessageEditor(m contracts.Message) {
 			onChooseAttach: func() { importFiles(contracts.AttachmentImportRequest{}, true) },
 			onFilesDrop:    func(paths []string) { importFiles(contracts.AttachmentImportRequest{Paths: paths}, false) },
 			onPaste: func(services ui.Clipboard) bool {
-				return s.requestID == "" && a.pasteSideAttachments(m.SessionID, staged, services)
+				return s.requestID == "" && controls.pasteAttachments(services)
 			},
 			renderStaged: func() {
 				ui.For(func() []contracts.Attachment {
@@ -104,8 +100,10 @@ func (a *App) userMessageEditor(m contracts.Message) {
 					var remove func()
 					if s.requestID == "" {
 						remove = func() {
-							staged.Attachments = slices.DeleteFunc(staged.Attachments, func(x contracts.Attachment) bool { return x.ID == item.ID })
-							staged.refreshStaged()
+							if s.requestID != "" {
+								return
+							}
+							controls.removeAttachment(item.ID)
 						}
 					}
 					a.attachmentChipWithRemove(item, remove)
@@ -143,7 +141,8 @@ func (a *App) userMessageEditor(m contracts.Message) {
 			}
 		})
 		textButton(tr("Cancel")).Disabled(busy).OnClick(func() {
-			*s = messageEditorState{}
+			delete(a.messageEditors, m.SessionID)
+			a.releaseAttachments(staged.Attachments)
 			a.publishTranscriptUpdates()
 		})
 	})

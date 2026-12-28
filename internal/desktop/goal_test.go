@@ -93,7 +93,9 @@ func TestGoalRequiresModelOnlyForExecution(t *testing.T) {
 			t.Fatalf("%s found=%v disabled=%v, want disabled=%v", label, ok, node.Disabled, disabled)
 		}
 	}
-	check("Start a goal", true)
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Start a goal"); ok {
+		t.Fatal("unexpected goal shortcut")
+	}
 	session := &a.state.Sessions[a.state.SessionIndex(id)]
 	session.Goal = &contracts.SessionGoal{ID: "g", Objective: "Build", Status: contracts.GoalPaused}
 	a.publishTranscriptUpdates()

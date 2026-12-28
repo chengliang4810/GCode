@@ -29,6 +29,7 @@ type appJob struct {
 	contracts.Operation
 	sessionScopeCapture
 	finished func(error) bool
+	settings *settingsWrite
 }
 
 // sessionScopeIDs is computed on the UI thread from the conversation leaf on

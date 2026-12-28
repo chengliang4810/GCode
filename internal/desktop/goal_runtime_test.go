@@ -60,7 +60,7 @@ func TestGoalRealCoreBudgetEditAndResume(t *testing.T) {
 			click := func(name string) {
 				t.Helper()
 				if err := tt.Click(name); err != nil {
-					t.Fatalf("%v screen=%v, toast=%+v", err, tt.Texts(), app.toast)
+					t.Fatalf("%v screen=%v, toast=%+v", err, tt.Texts(), app.latestToast().message)
 				}
 				tt.Frame()
 			}
@@ -89,7 +89,10 @@ func TestGoalRealCoreBudgetEditAndResume(t *testing.T) {
 				tt.Frame()
 				return app.currentSession().Goal
 			}
-			click("Start a goal")
+			if !app.send("/goal", "") {
+				t.Fatal("goal command rejected")
+			}
+			tt.Frame()
 			typeIn("Goal objective", "Verify the current build")
 			typeIn("Token budget (optional)", "-1")
 			click("Create goal")

@@ -99,7 +99,8 @@ func TestSessionEncodingMatchesCurrentRecordAcrossMutations(t *testing.T) {
 	now := time.Now()
 	disk := Record{SessionID: "session", RootID: "root", Session: contracts.Session{ID: "session", StorageRootID: "root"},
 		Messages: []contracts.Message{{ID: "message", CreatedAt: now, Blocks: []contracts.Block{{Kind: "tool", Tool: &contracts.ToolCall{ID: "tool", Output: "original", FinishedAt: &now, Diff: &contracts.Change{NewContent: "first", Hunks: []contracts.DiffHunk{{Lines: []contracts.DiffLine{{Text: "line"}}}}}}}}}},
-		History:  []model.Message{{Role: "assistant", Text: "history", Calls: []model.Call{{ID: "call", Arguments: `{"n":1}`}}}},
+		History:  []model.Message{{Role: "assistant", ReplyID: "message", Text: "history", Calls: []model.Call{{ID: "call", Arguments: `{"n":1}`}}}},
+		Changes:  []contracts.Change{{Path: "large.txt", Status: "deleted", ContentUnavailable: true}},
 	}
 	disk.Context = model.CloneMessages(disk.History)
 	check := func() {
@@ -126,6 +127,7 @@ func TestSessionEncodingMatchesCurrentRecordAcrossMutations(t *testing.T) {
 	disk.Messages[0].Blocks[0].Tool.Diff.Hunks[0].Lines[0].Text = "edited in place"
 	disk.Messages[0].Blocks[0].Tool.Output = "updated"
 	disk.History[0].Calls[0].Arguments = `{"n":2}`
+	disk.Changes[0].ContentUnavailable = false
 	disk.Context = nil
 	check()
 	disk.Messages = append(disk.Messages, contracts.Message{ID: "new", Role: "user"})

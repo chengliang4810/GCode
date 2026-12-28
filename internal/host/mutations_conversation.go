@@ -19,7 +19,13 @@ func (e *Host) CreateSession(ctx context.Context, command contracts.CreateSessio
 		if err != nil {
 			return err
 		}
-
+		if session.ProjectID != "" {
+			session, err = e.prepareSessionWorkspaceLocked(ctx, session, false)
+			if err != nil {
+				return err
+			}
+			e.state.Sessions[e.state.SessionIndex(session.ID)] = session
+		}
 		return tx.commit(contracts.Event{Kind: contracts.EventSessionCreated, SessionID: session.ID})
 	})
 }
@@ -88,6 +94,9 @@ func (e *Host) ArchiveSession(ctx context.Context, command contracts.ArchiveSess
 			archivedGoal = e.pauseArchivedGoalLocked(&e.state.Sessions[index])
 		}
 		tx.afterCommit = func() {
+			if command.Enabled {
+				e.releaseBrowserLocked(command.ID)
+			}
 			if run := e.runs[command.ID]; command.Enabled && run != nil {
 				run.Stop()
 			}

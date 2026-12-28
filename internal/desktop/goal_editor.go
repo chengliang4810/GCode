@@ -114,11 +114,13 @@ func (a *App) goalEditorView(sessionID string) {
 		draft, budget = ui.NewSignal(state.draft), ui.NewSignal(state.budget)
 		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).OnShortcut(ui.Cmd, ui.KeyS, save).Children(func() {
 			ui.Text(tr("Goal objective"))
-			designsystem.TextAreaSignal(draft).Key("goal-editor-input:"+sessionID).Label(tr("Goal objective")).
-				Style(s.Width(s.Fill), s.Height(180)).Disabled(busy).AutoFocus().OnChange(func() { state.draft = draft.Peek() })
+			objective := designsystem.TextAreaSignal(draft).Element.Key("goal-editor-input:"+sessionID).Label(tr("Goal objective")).
+				Style(s.Width(s.Fill), s.Height(180)).AutoFocus().OnChange(func() { state.draft = draft.Peek() })
+			retainDialogFocus(objective, busy)
 			ui.Text(tr("Token budget (optional)"))
-			designsystem.TextInputSignal(budget).Element.Key("goal-editor-budget:" + sessionID).Label(tr("Token budget (optional)")).
-				Style(s.Width(s.Fill)).Disabled(busy).OnChange(func() { state.budget = budget.Peek() })
+			limit := designsystem.TextInputSignal(budget).Element.Key("goal-editor-budget:" + sessionID).Label(tr("Token budget (optional)")).
+				Style(s.Width(s.Fill)).OnChange(func() { state.budget = budget.Peek() })
+			retainDialogFocus(limit, busy)
 		})
 		ui.Dynamic(func() {
 			a.transcriptUpdates().Get()
@@ -130,9 +132,9 @@ func (a *App) goalEditorView(sessionID string) {
 				icon(goalGlyph(goal.Status), 13)
 				ui.Text(a.t(goalStatusLabel(goal)))
 				ui.Text(a.goalUsageText(goal)).Key("goal-editor-usage:" + sessionID).Style(s.FontFeatures("tnum"))
-				ui.Text(liveDuration(goal.Running(), func(now time.Time) string {
+				designsystem.Counter(liveDuration(goal.Running(), func(now time.Time) string {
 					return i18n.Duration(a.state.Settings.General.Language, goalElapsed(goal, now))
-				})).Key("goal-editor-duration:" + sessionID).Style(s.FontFeatures("tnum"))
+				})).Key("goal-editor-duration:" + sessionID)
 			})
 			if goal.Reason != "" && goal.Reason != "Token budget reached." && goal.Reason != "Paused by the user." {
 				ui.Text(a.t(goal.Reason)).Key("goal-reason:" + sessionID).Style(s.Width(s.Fill)).Selectable()

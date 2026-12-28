@@ -266,4 +266,19 @@ func TestPlanProgressRestartAndBranch(t *testing.T) {
 	if _, p := contracts.LatestProgress(state.Messages[branch]); p != nil {
 		t.Fatal("branch retained parent progress")
 	}
+	parent := state.Messages[id]
+	requireHistoryNode(t, next, id, parent[len(parent)-1].ID, 3)
+	child := state.Messages[branch]
+	if len(child) != 2 {
+		t.Errorf("plan-only reply left %d display messages, want request and final answer", len(child))
+	}
+	view := requireHistoryNode(t, next, branch, child[len(child)-1].ID, 2)
+	if view.Nodes[1].ParentID != child[0].ID || view.Nodes[1].Text != "Working." {
+		t.Fatalf("unexpected branch path: %+v", view)
+	}
+	for _, node := range view.Nodes {
+		if err := next.SwitchSessionNode(ctx, branch, node.ID); err != nil {
+			t.Fatalf("cannot select %q: %v", node.Text, err)
+		}
+	}
 }

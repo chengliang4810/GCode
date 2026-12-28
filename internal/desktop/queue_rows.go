@@ -35,7 +35,7 @@ func (a *App) composerQueueRows(sessionID string) []contracts.QueuedMessage {
 func (a *App) queueRows(sessionID string) {
 	ui.For(func() []contracts.QueuedMessage { return a.composerQueueRows(sessionID) },
 		func(q contracts.QueuedMessage) string { return q.ID }, func(q contracts.QueuedMessage) {
-			row := ui.Row().Key("queue-row:"+q.ID).Style(s.Width(s.Fill), s.Padding(6, 16), s.Gap(8), s.Align(s.Center)).Children(func() {
+			row := ui.Row().Key("queue-row:"+q.ID).Style(designsystem.RowExit(), s.Width(s.Fill), s.Padding(6, 16), s.Gap(8), s.Align(s.Center)).Children(func() {
 				icon("queue-drag-handle", 14)
 				ui.Text(func() string {
 					for _, item := range a.composerQueueRows(sessionID) {
@@ -43,7 +43,7 @@ func (a *App) queueRows(sessionID string) {
 							return queuedLabel(item)
 						}
 					}
-					return ""
+					return queuedLabel(q)
 				}).Style(s.Grow(1), s.SingleLine(true), s.TextColor(a.palette.Muted))
 				iconButton("arrow-up", tr("Send as steering")).Key("queue-steer:" + q.ID).OnClick(func() {
 					a.dispatch(contracts.SteerQueuedMessage{ID: q.ID, SessionID: sessionID})
@@ -113,7 +113,8 @@ func (a *App) queueEditorDialog() {
 	}
 	a.drawSettingsDialogContent("queue-editor", func() string { return a.t("Edit queued message") }, state.open, 600, state.busy.Get, state.failure.Get, func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).OnShortcut(ui.Cmd, ui.KeyS, save).Children(func() {
-			designsystem.TextAreaSignal(state.draft).Key("queue-editor-text").Label(tr("Message")).Style(s.Width(s.Fill), s.Height(160)).Disabled(state.busy.Get).AutoFocus()
+			input := designsystem.TextAreaSignal(state.draft).Element.Key("queue-editor-text").Label(tr("Message")).Style(s.Width(s.Fill), s.Height(160)).AutoFocus()
+			retainDialogFocus(input, state.busy.Get)
 			for _, attachment := range state.row.Attachments {
 				ui.Text(attachment.Name).Style(s.MaxLines(1))
 			}

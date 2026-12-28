@@ -23,16 +23,46 @@ const pendingMessagePrefix = "pending:"
 type localSend struct {
 	command   contracts.SendMessage
 	message   contracts.Message
+	draftText string
 	epoch     uint64
 	failure   string
 	completed bool
+	presented bool
 }
 
-func (a *App) stageLocalSend(command contracts.SendMessage) {
+func (a *App) stageLocalSend(command contracts.SendMessage, draftText string) {
 	req := command.Clone()
 	message := req.UserMessage(pendingMessagePrefix+req.RequestID, time.Now().UTC())
-	a.localSends = append(a.localSends, &localSend{command: req, message: message, epoch: a.draftEpoch})
+	a.localSends = append(a.localSends, &localSend{command: req, message: message, draftText: draftText, epoch: a.draftEpoch})
 	a.publishTranscriptUpdates()
+}
+
+func (a *App) dispatchLocalSend(cmd contracts.SendMessage, side *sideComposerState, text string, clear bool) {
+	if a.localMessageDraft(cmd.SessionID) {
+		a.messageDrafts.enqueue(cmd, text, clear)
+	}
+	if clear {
+		a.replaceDraft(cmd.SessionID, side, composerDraft{})
+	}
+	a.dispatch(cmd)
+}
+
+func (send *localSend) matchesMessageID(id string) bool {
+	return id == send.message.ID || strings.HasSuffix(id, ":"+send.message.ID)
+}
+
+// Only a freshly submitted draft enters. History, retries and virtualized rows
+// must not animate when mounted again.
+func (a *App) beginMessageArrival(message contracts.Message) bool {
+	if message.RequestID == "" {
+		return false
+	}
+	send := a.localSendByRequest(message.RequestID)
+	if send == nil || send.presented || !send.matchesMessageID(message.ID) {
+		return false
+	}
+	send.presented = true
+	return send.failure == "" && time.Since(send.message.CreatedAt) < time.Second && !a.reduceMotion()
 }
 
 func (a *App) localSendByRequest(id string) *localSend {
@@ -109,14 +139,12 @@ func steeringMessageID(queuedID string) string {
 
 func (a *App) localSendFinished(operation contracts.Operation, err error) {
 	command, ok := operation.(contracts.SendMessage)
-	if !ok {
+	if !ok || err == nil {
 		return
 	}
 	if send := a.localSendByRequest(command.RequestID); send != nil {
-		if err != nil {
-			send.failure = err.Error()
-			a.publishTranscriptUpdates()
-		}
+		send.failure = err.Error()
+		a.publishTranscriptUpdates()
 	}
 }
 
@@ -133,6 +161,7 @@ func (a *App) localSendSnapshotApplied(operation contracts.Operation, err error)
 }
 
 func (a *App) reconcileLocalSends() {
+	var discarded []contracts.Attachment
 	a.localSends = slices.DeleteFunc(a.localSends, func(send *localSend) bool {
 		req := send.command
 		if req.SessionID == "" && send.epoch != a.draftEpoch {
@@ -146,6 +175,9 @@ func (a *App) reconcileLocalSends() {
 		}
 		sessionID := send.message.SessionID
 		if sessionID != "" && !a.hasSession(sessionID) {
+			if send.failure != "" {
+				discarded = append(discarded, req.Attachments...)
+			}
 			return true
 		}
 		for _, message := range a.state.Messages[sessionID] {
@@ -164,6 +196,7 @@ func (a *App) reconcileLocalSends() {
 		_, loaded := a.state.Messages[sessionID]
 		return send.completed && (req.SessionID != "" || sessionID != "" && loaded)
 	})
+	a.releaseAttachments(discarded)
 }
 
 func (a *App) retryLocalSend(id string) {
@@ -179,17 +212,14 @@ func (a *App) retryLocalSend(id string) {
 			break
 		}
 	}
-	side := strings.HasPrefix(req.RequestID, "side:")
-	if side {
-		state := a.sideComposer(req.SessionID)
-		if state.Pending != nil || state.Importing > 0 {
+	var side *sideComposerState
+	if strings.HasPrefix(req.RequestID, "side:") {
+		side = a.sideComposers[req.SessionID]
+		if side == nil || side.Pending != nil || side.Importing > 0 {
 			return
 		}
-		state.Pending = &sidePendingSend{RequestID: id, Draft: req.Text, Attachments: req.Attachments, Queued: busy}
-		state.Failure = ""
-		if state.Draft == req.Text && slices.Equal(state.Attachments, req.Attachments) {
-			state.Draft, state.Attachments = "", nil
-		}
+		side.Pending = &sidePendingSend{RequestID: id, Queued: busy}
+		side.setFailure("")
 	} else {
 		if _, pending := a.pendingSends[req.SessionID]; pending || a.pendingNew ||
 			a.composerFooterGitBusy() || a.attachmentImports[a.attachmentScope()] > 0 {
@@ -203,24 +233,13 @@ func (a *App) retryLocalSend(id string) {
 			a.pendingNew, a.launchingNewSession = true, true
 			a.pendingNewRequestID, a.pendingNewEpoch = id, send.epoch
 		}
-		text := req.Text
-		for i := len(req.Annotations) - 1; i >= 0; i-- {
-			text = strings.TrimSuffix(text, "\n\n"+req.Annotations[i].Link())
-		}
-		if a.sessionID == req.SessionID && a.draft == text && slices.Equal(a.attachments, req.Attachments) &&
-			slices.EqualFunc(a.annotations, req.Annotations, func(x, y contracts.Annotation) bool { return x.Link() == y.Link() }) {
-			a.draft, a.attachments = "", nil
-			a.annotations = nil
-			a.refreshStagedComposer()
-			a.workspace.ResetAnnotations()
-			a.drafts[a.sessionID] = ""
-			a.saveMessageDraft(a.sessionID, "")
-		}
 	}
+	original := composerDraft{send.draftText, req.Attachments, req.Annotations}
+	clear := a.draftContent(req.SessionID, side).matches(original)
 	send.failure = ""
 	send.completed = false
 	a.publishTranscriptUpdates()
-	a.dispatch(send.command)
+	a.dispatchLocalSend(req, side, send.draftText, clear)
 }
 
 // localSendActions renders the actions a sent message still needs. A message
@@ -234,7 +253,7 @@ func (a *App) localSendActions(message contracts.Message) {
 	ui.DynamicOn(func() string {
 		a.transcriptUpdates().Get()
 		send := a.localSendByRequest(message.RequestID)
-		if send == nil || message.ID != send.message.ID && !strings.HasSuffix(message.ID, ":"+send.message.ID) {
+		if send == nil || !send.matchesMessageID(message.ID) {
 			return ""
 		}
 		return send.failure
@@ -247,9 +266,14 @@ func (a *App) localSendActions(message contracts.Message) {
 				Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Readable(a.palette.Danger)))
 			textButton(tr("Retry")).Key("retry-send:" + message.RequestID).OnClick(func() { a.retryLocalSend(message.RequestID) })
 			iconButton("close", tr("Dismiss")).Key("dismiss-send:" + message.RequestID).OnClick(func() {
+				send := a.localSendByRequest(message.RequestID)
+				if send == nil || send.failure == "" {
+					return
+				}
 				a.localSends = slices.DeleteFunc(a.localSends, func(candidate *localSend) bool {
-					return candidate.message.RequestID == message.RequestID
+					return candidate == send
 				})
+				a.releaseAttachments(send.command.Attachments)
 				a.publishTranscriptUpdates()
 			})
 		})

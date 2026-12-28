@@ -2,6 +2,8 @@ package contracts
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"strings"
 )
@@ -103,6 +105,12 @@ const (
 	FileDelete
 )
 
+// FileVersion identifies the original bytes for an optimistic editor save.
+func FileVersion(data []byte) uint64 {
+	hash := sha256.Sum256(data)
+	return binary.LittleEndian.Uint64(hash[:8])
+}
+
 type ChangeFile struct {
 	Action    FileAction `json:"-"`
 	ID        string     `json:"id,omitempty"`
@@ -112,6 +120,8 @@ type ChangeFile struct {
 	Name      string     `json:"name,omitempty"`
 	Version   uint64     `json:"version,omitempty"`
 	Enabled   bool       `json:"enabled"`
+	// Editor saves address the opened document even if the path has been reused.
+	DocumentID string `json:"documentId,omitempty"`
 }
 
 func (c ChangeFile) Apply(ctx context.Context, to Mutations) error { return to.ChangeFile(ctx, c) }

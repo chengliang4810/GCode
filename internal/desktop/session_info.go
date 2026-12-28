@@ -5,6 +5,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/worklayout"
 
 	"github.com/egoist/mygo/style"
@@ -92,6 +93,7 @@ func (a *App) refreshSessionInfo() {
 
 func (a *App) sessionInfoVisible() bool {
 	a.sessionInfoChanged.Get()
+	a.shellRevisionSignal().Get()
 	if a.routeSignal().Get() != "chat" || a.workspaceExpansion().Get() {
 		return false
 	}
@@ -106,13 +108,13 @@ func (a *App) sessionInfo() {
 }
 
 func (a *App) sessionInfoCard() {
-	left := a.chatWidth - sessionCardWidth - 12
-	if a.fit.Sidebar {
-		left += a.visibleSidebarWidth
+	left := func() float32 {
+		columns := a.trackedWidths()
+		return max(12, columns.Sidebar+a.chatWidth-sessionCardWidth-12)
 	}
 	s := a.currentSession()
 	// This persistent card belongs to the page, below every popup and modal.
-	ui.Column().Key("session-info-card").Style(style.Position(style.Absolute), style.Left(max(12, left)), style.Top(50), style.Width(sessionCardWidth), style.Radius(10), style.Background(a.palette.Overlay), style.BorderWidth(1), style.BorderColor(a.palette.Border)).Children(func() {
+	ui.Column().Key("session-info-card").Style(style.Position(style.Absolute), style.Left(left), style.Top(50), style.Width(sessionCardWidth), style.Radius(10), style.Background(a.palette.Overlay), style.BorderWidth(1), style.BorderColor(a.palette.Border)).Children(func() {
 		a.infoRow("monitor", a.deviceNameFor(s.DeviceID))
 		a.infoRow("project-default", a.projectNameFor(s.ProjectID))
 		if s.WorktreeMissing {
@@ -127,8 +129,8 @@ func (a *App) sessionInfoCard() {
 		ui.ButtonBase().Key("session-info-branch-changes").Style(style.Width(style.Fill), style.Padding(6, 9), style.Gap(8), style.Justify(style.Start)).Label(tr(action)).OnClick(func() { a.setPanel(1, true); a.workspace.OpenSurface("changes") }).Children(func() {
 			icon(glyph, 16)
 			ui.Text(label).Style(style.FontSize(design.TextSize(design.TextBase)), style.SingleLine(true), style.Grow(1))
-			ui.Textf(tr("+%d"), adds).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Readable(a.palette.Success)))
-			ui.Textf(tr("−%d"), dels).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Readable(a.palette.Danger)))
+			ui.Textf(tr("+%d"), adds).Style(style.FontFeatures("tnum"), style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Readable(a.palette.Success)))
+			ui.Textf(tr("−%d"), dels).Style(style.FontFeatures("tnum"), style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Readable(a.palette.Danger)))
 		})
 		a.sessionBackgroundTasks(s.ID)
 		if len(agents) == 0 {
@@ -178,7 +180,7 @@ func (a *App) sessionAgentRow(child sessionAgent) {
 }
 
 func (a *App) sessionAgentDirectoryView(sessionID string) {
-	ui.ScrollView().Key("session-agent-directory:"+sessionID).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16), style.Gap(8)).Children(func() {
+	designsystem.ScrollViewport(ui.NewScrollState()).Key("session-agent-directory:"+sessionID).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16), style.Gap(8)).Children(func() {
 		ui.Text(tr("Agents")).Style(style.FontSize(design.TextSize(design.TextLarge)), style.FontWeight(600))
 		ui.DynamicOn(a.paneSessionUpdates().Get, func(uint64) {
 			var running, ended []sessionAgent

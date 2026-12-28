@@ -48,6 +48,11 @@ func (t *Transcript) Recover(state *contracts.Snapshot, index int) bool {
 	session := &state.Sessions[index]
 	sessionID := session.ID
 	dirty := RecoverHeader(session)
+	if session.ManagedExecution() {
+		count := len(state.Queue)
+		state.Queue = queue.DiscardCoordinatorMessages(state.Queue, sessionID)
+		dirty = dirty || len(state.Queue) != count
+	}
 	dirty = queue.RestoreFollowUps(state.Queue, sessionID) || dirty
 	for i := range state.Runs {
 		run := &state.Runs[i]

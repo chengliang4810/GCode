@@ -97,6 +97,15 @@ func TestSessionBackgroundTaskPanelLifecycle(t *testing.T) {
 	if running.Command != "sleep 30" || running.StartedAt.IsZero() || !running.FinishedAt.IsZero() {
 		t.Fatalf("incorrect running task details: %+v", running)
 	}
+	report := callSessionTestTool(t, tools, "task_status", map[string]any{"task_id": id})
+	status := report.Data.(contracts.TaskActivity)
+	if status.Status != "running" || status.CurrentTool != "shell" || status.Type != "local_shell" || status.TaskID != id ||
+		strings.Contains(report.Text, "sleep 30") || strings.Contains(report.Text, "output") {
+		t.Fatalf("unexpected command inspection: %s", report.Text)
+	}
+	if _, err := core.taskStatusTool(other.ID).Execute(ctx, "", json.RawMessage(`{"task_id":"`+id+`"}`)); err == nil {
+		t.Fatal("inspected another conversation's command")
+	}
 	snapshot, err := core.Snapshot(ctx, other.ID)
 	if err != nil || len(snapshot.BackgroundTasks) != 0 {
 		t.Fatalf("task leaked into unrelated conversation: %+v, %v", snapshot.BackgroundTasks, err)
@@ -108,6 +117,10 @@ func TestSessionBackgroundTaskPanelLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	stopped := waitFor("killed")
+	status = callSessionTestTool(t, tools, "task_status", map[string]any{"task_id": id}).Data.(contracts.TaskActivity)
+	if status.Status != "killed" || status.CurrentTool != "" || status.ElapsedSeconds != int64(stopped.FinishedAt.Sub(running.StartedAt)/time.Second) {
+		t.Fatalf("unexpected stopped status: %+v", status)
+	}
 	if !stopped.StartedAt.Equal(running.StartedAt) || stopped.FinishedAt.Before(stopped.StartedAt) || stopped.Error == "" {
 		t.Fatalf("incorrect stopped task details: %+v", stopped)
 	}

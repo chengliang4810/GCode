@@ -2,9 +2,13 @@ package host
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -12,6 +16,63 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 )
+
+func TestBackgroundShellNotificationLinksReadableOutput(t *testing.T) {
+	const tail = "FULL-RESULT-END"
+	var calls atomic.Int32
+	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	defer release()
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-gate:
+			_, _ = w.Write([]byte(strings.Repeat("a", 3000) + tail))
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(service.Close)
+	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := subagentRequest(t, r)
+		history := fmt.Sprint(body["messages"])
+		switch calls.Add(1) {
+		case 1:
+			subagentWireCall(w, model.Chat, "shell", fmt.Sprintf(`{"command":"curl -fsS %s","run_in_background":true}`, service.URL))
+		case 2:
+			subagentText(w, model.Chat, "Started")
+		case 3:
+			_, rest, found := strings.Cut(history, "Full output saved. Use read only if needed: ")
+			path, _, _ := strings.Cut(rest, "\n")
+			if !found || !filepath.IsAbs(path) || filepath.Base(filepath.Dir(path)) != "tool-results" ||
+				strings.Contains(history, tail) || strings.Contains(history, "Use task_output for the full result") {
+				t.Error("expected a bounded preview with a host-owned output path")
+				subagentText(w, model.Chat, "No output")
+				return
+			}
+			if data, err := os.ReadFile(path); err != nil || !strings.HasSuffix(string(data), tail) {
+				t.Errorf("incomplete stored result: %v", err)
+			}
+			raw, _ := json.Marshal(map[string]string{"path": path})
+			subagentWireCall(w, model.Chat, "read", string(raw))
+		case 4:
+			if !strings.Contains(history, tail) {
+				t.Error("read could not access the full command output")
+			}
+			subagentText(w, model.Chat, "Done")
+		default:
+			t.Error("duplicate background notification")
+			subagentText(w, model.Chat, "End")
+		}
+	}))
+	sendGoal(t, core, "Run report")
+	initial := waitSubagentState(t, core, runsFinished)
+	release()
+	state := waitSubagentState(t, core, func(s contracts.Snapshot) bool {
+		return len(s.Runs) == 2 && runsFinished(s)
+	}, initial.Runs[0].SessionID)
+	if len(state.Queue) != 0 || calls.Load() != 4 {
+		t.Fatalf("unexpected notification delivery: %d calls and %d queued", calls.Load(), len(state.Queue))
+	}
+}
 
 func TestBackgroundShellReturnsToOriginalConversation(t *testing.T) {
 	for _, tc := range []struct {

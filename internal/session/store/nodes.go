@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	sessions "gcode/internal/session"
 	"slices"
 	"strings"
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	sessions "gcode/internal/session"
 	"gcode/internal/session/tree"
 )
 
@@ -74,15 +74,16 @@ func (e *Repository) SelectNode(session contracts.Session, record, nodeID string
 	if err != nil {
 		return Record{}, tree.Revision{}, err
 	}
-	if target.Count < 1 || target.Count > len(disk.Messages) {
+	if target.Count < 1 || target.Count > len(disk.Messages) || disk.Messages[target.Count-1].ID != nodeID {
 		return Record{}, tree.Revision{}, errors.New("invalid session node position")
 	}
-	if target.Count < len(disk.Messages) || (disk.Messages[target.Count-1].Role == "user" && len(disk.History) > 0) {
-		end := historyBoundary(disk.History, disk.Messages, target.Count)
-		if end < 0 {
-			return Record{}, tree.Revision{}, errors.New("session node has no matching model input")
-		}
-		contextEnd := historyBoundary(disk.Context, disk.Messages, target.Count)
+	node := disk.Messages[target.Count-1]
+	end := historyBoundary(disk.History, node)
+	if end < 0 {
+		return Record{}, tree.Revision{}, errors.New("session node has no matching model message")
+	}
+	if target.Count < len(disk.Messages) || node.Role == "user" {
+		contextEnd := historyBoundary(disk.Context, node)
 		if target.Count < len(disk.Messages) || end < len(disk.History) || contextEnd < len(disk.Context) {
 			disk.ContextUsage = contracts.ContextUsage{}
 		}
@@ -100,56 +101,24 @@ func (e *Repository) SelectNode(session contracts.Session, record, nodeID string
 	return disk, revision, nil
 }
 
-// One commit can contain several completed turns, especially a new fork.
-func historyBoundary(history []model.Message, messages []contracts.Message, count int) int {
-	input := func(i int) int {
-		return slices.IndexFunc(history, func(m model.Message) bool { return m.UserInput && slices.Contains(m.InputIDs, messages[i].ID) })
-	}
-	at := count - 1
-	if messages[at].Role == "user" {
-		if p := input(at); p >= 0 {
-			return p + 1
-		}
-		return -1
-	}
-	end := len(history)
-	for i := count; i < len(messages); i++ {
-		if messages[i].Role != "user" {
-			continue
-		}
-		end = input(i)
-		if end < 0 {
-			return -1
-		}
-		if i == count {
-			return end
-		}
-		break
-	}
-	text := contracts.MessageText(messages[at])
-	for i := end - 1; i >= 0; i-- {
-		m := history[i]
-		if m.UserInput {
+// A fork can publish several replies in one commit. Only a reply and its
+// own tool results form a single selectable execution boundary.
+func historyBoundary(history []model.Message, node contracts.Message) int {
+	for i, m := range history {
+		if node.Role == "user" && m.UserInput && slices.Contains(m.InputIDs, node.ID) {
 			return i + 1
 		}
-		if m.Role != "assistant" {
+		if node.Role != "assistant" || m.Role != "assistant" || m.ReplyID != node.ID {
 			continue
 		}
-		match := m.Text != "" && strings.Contains(text, m.Text)
-		for _, b := range messages[at].Blocks {
-			if b.Tool != nil && slices.ContainsFunc(m.Calls, func(c model.Call) bool { return c.ID == b.Tool.ID }) {
-				match = true
+		end := i + 1
+		for end < len(history) && history[end].Role == "tool" {
+			if !slices.ContainsFunc(m.Calls, func(call model.Call) bool { return call.ID == history[end].CallID }) {
 				break
 			}
+			end++
 		}
-		if !match {
-			continue
-		}
-		i++
-		for i < end && history[i].Role == "tool" {
-			i++
-		}
-		return i
+		return end
 	}
-	return 0
+	return -1
 }

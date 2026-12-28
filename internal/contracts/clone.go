@@ -10,6 +10,12 @@ import (
 func CloneSnapshot(v Snapshot) Snapshot {
 	v.BackgroundTasks = slices.Clone(v.BackgroundTasks)
 	v.Automations = slices.Clone(v.Automations)
+	v.Boards = slices.Clone(v.Boards)
+	for i := range v.Boards {
+		v.Boards[i] = v.Boards[i].Clone()
+	}
+	v.Legion = v.Legion.Clone()
+	v.Memory = v.Memory.Clone()
 	if v.Metrics != nil {
 		source := v.Metrics
 		v.Metrics = make(map[string]ConversationMetrics, len(source))
@@ -92,13 +98,21 @@ func CloneSnapshot(v Snapshot) Snapshot {
 	return v
 }
 
-// RemoveBranchTodos removes checklist blocks from a transcript owned by a new branch.
-func RemoveBranchTodos(messages []Message) {
-	for i := range messages {
-		messages[i].Blocks = slices.DeleteFunc(messages[i].Blocks, func(block Block) bool {
+// RemoveBranchTodos drops checklist blocks and replies emptied by their removal.
+func RemoveBranchTodos(messages []Message) []Message {
+	kept := messages[:0]
+	for _, message := range messages {
+		before := len(message.Blocks)
+		message.Blocks = slices.DeleteFunc(message.Blocks, func(block Block) bool {
 			return block.Tool != nil && block.Tool.Category() == ToolTodo
 		})
+		if message.Role == "assistant" && before > 0 && len(message.Blocks) == 0 && len(message.FileChanges) == 0 {
+			continue
+		}
+		kept = append(kept, message)
 	}
+	clear(messages[len(kept):])
+	return kept
 }
 
 func (m Message) Clone() Message {
@@ -129,6 +143,7 @@ func CloneBlocks(src []Block) []Block {
 		if b.Tool != nil {
 			v := *b.Tool
 			v.GoalSnapshot = v.GoalSnapshot.Clone()
+			v.TaskActivity = copyPointer(v.TaskActivity)
 			if v.Progress != nil {
 				v.Progress = copyPointer(v.Progress)
 				v.Progress.Plan = slices.Clone(v.Progress.Plan)

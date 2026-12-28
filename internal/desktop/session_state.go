@@ -83,34 +83,41 @@ type sessionViewState struct {
 }
 
 func (a *App) newConversation() {
-	discarded := a.sessionStates[""].Attachments
-	if a.sessionID == "" {
-		discarded = append(discarded, a.attachments...)
+	if a.deferProviderNavigation(a.newConversation) {
+		return
 	}
+	discarded := a.draftContent("", nil).attachments
 	a.draftEpoch++
 	a.pendingNew = false
 	a.pendingNewRequestID = ""
 	delete(a.pendingSends, "")
-	a.localSends = slices.DeleteFunc(a.localSends, func(send *localSend) bool { return send.message.SessionID == "" })
+	a.localSends = slices.DeleteFunc(a.localSends, func(send *localSend) bool {
+		if send.message.SessionID != "" {
+			return false
+		}
+		if a.messageDrafts != nil {
+			a.messageDrafts.forget(send.command.RequestID)
+		}
+		if send.failure != "" {
+			discarded = append(discarded, send.command.Attachments...)
+		}
+		return true
+	})
 	a.footerGit.Requested, a.footerGit.Branch = false, ""
 	a.footerGit.PendingRef, a.footerGit.CursorRef = "", ""
 	a.footerGit.setRefOpen(false)
 	a.navigate("chat")
-	a.draft = ""
-	a.attachments = nil
-	a.annotations = nil
-	a.refreshStagedComposer()
-	a.workspace.ResetAnnotations()
-	a.drafts[""] = ""
-	if a.messageDrafts != nil {
-		a.messageDrafts.set("", "")
-	}
+	a.replaceDraft("", nil, composerDraft{})
 	delete(a.sessionStates, "")
+	a.publishTranscriptUpdates()
 	a.releaseAttachments(discarded)
 	a.footerGit.refreshRefView()
 }
 
 func (a *App) newProjectConversation(projectID string) {
+	if a.deferProviderNavigation(func() { a.newProjectConversation(projectID) }) {
+		return
+	}
 	for _, project := range a.state.Projects {
 		if project.ID != projectID {
 			continue
@@ -118,7 +125,8 @@ func (a *App) newProjectConversation(projectID string) {
 		// Opening the canvas can restore its previous project bookmark.
 		// Apply this explicit destination after that navigation has finished.
 		a.newConversation()
-		a.projectID, a.deviceID, a.branch = project.ID, project.DeviceID, project.Branch
+		a.switchPaneLayout(project.ID, false)
+		a.deviceID, a.branch = project.DeviceID, project.Branch
 		a.projectMenuSignal().Set(false)
 		a.deviceMenuSignal().Set(false)
 		a.branchMenu = false
@@ -136,7 +144,8 @@ func (a *App) clearComposerProject() {
 	if a.sessionID != "" || a.pendingNew {
 		return
 	}
-	a.projectID, a.branch = "", ""
+	a.switchPaneLayout("", false)
+	a.branch = ""
 	a.projectMenuSignal().Set(false)
 	a.branchMenu = false
 	a.syncChatWorkspace()
@@ -153,39 +162,30 @@ func (a *App) NewConversation() { a.newConversation() }
 // selecting it again finds the same draft, panels and reading position. The
 // reading position is the scroll of the leaf holding it.
 func (a *App) storeSessionView() {
-	if a.sessionStates == nil {
-		a.sessionStates = make(map[string]sessionViewState)
-	}
-	a.drafts[a.sessionID] = a.draft
-	a.saveMessageDraft(a.sessionID, a.draft)
-	view := sessionViewState{Draft: a.draft, Attachments: append([]contracts.Attachment(nil), a.attachments...), Annotations: append([]contracts.Annotation(nil), a.annotations...), Files: a.files, Right: a.right, RightExpanded: a.rightExpanded, PanelOpened: a.panelOpened}
+	a.storeSessionDraft(a.sessionID, a.draft)
+	view := a.sessionStates[a.sessionID]
+	view.Attachments, view.Annotations = a.attachments, a.annotations
+	view.Files, view.Right, view.RightExpanded, view.PanelOpened = a.files, a.right, a.rightExpanded, a.panelOpened
 	// The reading position belongs to the conversation, not to the leaf that
 	// held it: a selection that already left the leaf (it was closed first)
 	// keeps the scroll the conversation remembered instead of erasing it with
 	// nothing (section 10).
 	if scroll := a.scrollOf(a.sessionID); scroll != nil {
 		view.Messages = scroll
-	} else if previous, ok := a.sessionStates[a.sessionID]; ok {
-		view.Messages = previous.Messages
 	}
 	a.sessionStates[a.sessionID] = view
 }
 func (a *App) restoreSessionView(id string) {
 	v, exists := a.sessionStates[id]
-	if !exists && a.localMessageDraft(id) {
-		v.Draft = a.messageDrafts.get(id)
+	v.Draft = a.sessionDraft(id)
+	if exists {
+		parked := v
+		parked.Draft, parked.Attachments, parked.Annotations = "", nil, nil
+		a.sessionStates[id] = parked
 	}
-	a.draft = v.Draft
-	a.attachments = append([]contracts.Attachment(nil), v.Attachments...)
+	delete(a.drafts, id)
+	a.replaceDraft(id, nil, composerDraft{v.Draft, v.Attachments, v.Annotations})
 	a.prefetchMedia(attachmentMediaRefs(a.attachments))
-	a.annotations = append([]contracts.Annotation(nil), v.Annotations...)
-	a.refreshStagedComposer()
-	indices := make([]uint32, 0, len(a.annotations))
-	for _, annotation := range a.annotations {
-		indices = append(indices, annotation.Index)
-	}
-	a.workspace.ReserveAnnotationIndices(indices)
-	a.workspace.KeepAnnotations(indices)
 	a.files = v.Files
 	a.right = v.Right
 	a.setWorkspaceExpanded(id != "" && v.Right && v.RightExpanded)
@@ -206,11 +206,14 @@ func (a *App) commandFinished(cmd contracts.Operation, err error) {
 		return
 	}
 	send, isSend := cmd.(contracts.SendMessage)
+	if isSend && a.messageDrafts != nil {
+		defer a.messageDrafts.forget(send.RequestID)
+	}
 	if isSend && send.ReplaceMessageID != "" {
-		if state := &a.messageEditor; state.requestID == send.RequestID {
+		if state := a.messageEditors[send.SessionID]; state != nil && state.requestID != "" && state.requestID == send.RequestID {
 			state.requestID = ""
 			if err == nil {
-				*state = messageEditorState{}
+				delete(a.messageEditors, send.SessionID)
 			} else {
 				state.err = a.serviceError(err)
 			}
@@ -222,17 +225,8 @@ func (a *App) commandFinished(cmd contracts.Operation, err error) {
 	if a.questionCommandFinished(cmd, err) {
 		return
 	}
-	if _, ok := cmd.(contracts.UpdateSettings); ok {
-		if a.settingsPending > 0 {
-			a.settingsPending--
-		}
-		if a.settingsPending == 0 {
-			a.desiredSettings = nil
-			a.state.Settings = copySettings(a.authoritativeSettings)
-			a.syncNativeAppearance()
-			a.syncNativeLanguage()
-			a.refreshBackground()
-		}
+	if update, ok := cmd.(contracts.UpdateSettings); ok && a.fileSubagentSaveFinished(update.ID, err) {
+		return
 	}
 	editorHandledError := a.capabilityCommandFinished(cmd, err)
 	a.modelSettingsCommandFinished(cmd, err)
@@ -245,9 +239,6 @@ func (a *App) commandFinished(cmd contracts.Operation, err error) {
 	if isSend {
 		if pending, ok := a.pendingSends[send.SessionID]; ok && pending.RequestID == send.RequestID {
 			primaryCurrent = send.SessionID != "" || pending.DraftEpoch == a.draftEpoch
-			if err == nil && primaryCurrent && send.SessionID == "" {
-				a.planDraft = false
-			}
 			delete(a.pendingSends, send.SessionID)
 		}
 	}
@@ -264,6 +255,10 @@ func (a *App) commandFinished(cmd contracts.Operation, err error) {
 		return
 	}
 	if isSend && (!primaryCurrent || send.SessionID != "" && !a.hasSession(send.SessionID)) {
+		// A deleted conversation or discarded canvas no longer offers retry.
+		if err != nil && a.localSendByRequest(send.RequestID) == nil {
+			a.releaseAttachments(send.Attachments)
+		}
 		return
 	}
 	if _, ok := cmd.(contracts.AcknowledgeSession); ok {
@@ -278,10 +273,6 @@ func (a *App) commandFinished(cmd contracts.Operation, err error) {
 		a.setError(a.serviceError(err))
 	}
 	if isSend {
-		text := send.Text
-		for i := len(send.Annotations) - 1; i >= 0; i-- {
-			text = strings.TrimSuffix(text, "\n\n"+send.Annotations[i].Link())
-		}
 		if send.SessionID == "" {
 			a.pendingNew = false
 			a.pendingNewRequestID = ""
@@ -292,28 +283,7 @@ func (a *App) commandFinished(cmd contracts.Operation, err error) {
 				a.ensureComposerFooterRefs(true)
 			}
 		}
-		if a.sessionID == send.SessionID {
-			if a.draft == "" && len(a.attachments) == 0 && len(a.annotations) == 0 {
-				a.draft = text
-				a.saveMessageDraft(send.SessionID, text)
-				a.attachments = append([]contracts.Attachment(nil), send.Attachments...)
-				a.annotations = append([]contracts.Annotation(nil), send.Annotations...)
-				a.refreshStagedComposer()
-			}
-		} else {
-			if a.sessionStates == nil {
-				a.sessionStates = make(map[string]sessionViewState)
-			}
-			v := a.sessionStates[send.SessionID]
-			if v.Draft == "" && len(v.Attachments) == 0 && len(v.Annotations) == 0 {
-				v.Draft = text
-				v.Attachments = append([]contracts.Attachment(nil), send.Attachments...)
-				v.Annotations = append([]contracts.Annotation(nil), send.Annotations...)
-				a.sessionStates[send.SessionID] = v
-				a.drafts[send.SessionID] = text
-				a.saveMessageDraft(send.SessionID, text)
-			}
-		}
+		a.restoreRejectedDraft(send, nil)
 	}
 }
 

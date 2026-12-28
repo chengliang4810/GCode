@@ -2,31 +2,46 @@ package contracts
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
 type ToolKind string
 
 const (
-	ToolExec       ToolKind = "exec"
-	ToolReadFile   ToolKind = "readFile"
-	ToolWriteFile  ToolKind = "writeFile"
-	ToolEditFile   ToolKind = "editFile"
-	ToolWebFetch   ToolKind = "webFetch"
-	ToolWebSearch  ToolKind = "webSearch"
-	ToolTodo       ToolKind = "todo"
-	ToolTaskOutput ToolKind = "taskOutput"
-	ToolTaskStop   ToolKind = "taskStop"
-	ToolGoalUpdate ToolKind = "goalUpdate"
-	ToolGoalRead   ToolKind = "goalRead"
-	ToolGoalCreate ToolKind = "goalCreate"
-	ToolAgent      ToolKind = "agent"
-	ToolMCP        ToolKind = "mcp"
-	ToolUnknown    ToolKind = "unknown"
+	ToolExec                 ToolKind = "exec"
+	ToolReadFile             ToolKind = "readFile"
+	ToolWriteFile            ToolKind = "writeFile"
+	ToolEditFile             ToolKind = "editFile"
+	ToolWebFetch             ToolKind = "webFetch"
+	ToolWebSearch            ToolKind = "webSearch"
+	ToolBrowser              ToolKind = "browser"
+	ToolMemory               ToolKind = "memory"
+	ToolTodo                 ToolKind = "todo"
+	ToolTaskOutput           ToolKind = "taskOutput"
+	ToolTaskStatus           ToolKind = "taskStatus"
+	ToolSendMessage          ToolKind = "sendMessage"
+	ToolRespondToCoordinator ToolKind = "respondToCoordinator"
+	ToolTaskStop             ToolKind = "taskStop"
+	ToolGoalUpdate           ToolKind = "goalUpdate"
+	ToolGoalRead             ToolKind = "goalRead"
+	ToolGoalCreate           ToolKind = "goalCreate"
+	ToolAgent                ToolKind = "agent"
+	ToolMCP                  ToolKind = "mcp"
+	ToolUnknown              ToolKind = "unknown"
 )
 
+func BrowserToolNames() []string {
+	return []string{
+		"browser_open", "browser_read", "browser_read_dom", "browser_click", "browser_type",
+		"browser_press", "browser_scroll", "browser_screenshot", "browser_console", "browser_eval",
+		"browser_back", "browser_forward", "browser_reload", "browser_close",
+	}
+}
+
 func (t ToolCall) Category() ToolKind {
-	if t.Kind != "" {
+	// Private tools must never use a generic renderer that reveals their payload.
+	if t.Kind != "" && t.Name != "memory" && !strings.HasPrefix(t.Name, "browser_") {
 		return t.Kind
 	}
 	return ToolKindFor(t.Name)
@@ -46,12 +61,20 @@ func ToolKindFor(name string) ToolKind {
 		return ToolWebSearch
 	case "web_fetch":
 		return ToolWebFetch
+	case "memory":
+		return ToolMemory
 	case "update_plan":
 		return ToolTodo
 	case "subagent":
 		return ToolAgent
 	case "task_output":
 		return ToolTaskOutput
+	case "task_status":
+		return ToolTaskStatus
+	case "send_message":
+		return ToolSendMessage
+	case "respond_to_coordinator":
+		return ToolRespondToCoordinator
 	case "task_stop":
 		return ToolTaskStop
 	case "get_goal":
@@ -64,7 +87,23 @@ func ToolKindFor(name string) ToolKind {
 	if strings.HasPrefix(name, "mcp__") {
 		return ToolMCP
 	}
+	if strings.HasPrefix(name, "browser_") && slices.Contains(BrowserToolNames(), name) {
+		return ToolBrowser
+	}
 	return ToolUnknown
+}
+
+// TaskActivity is a point-in-time observation. It never includes tool arguments,
+// model reasoning, command output, or the child's transcript.
+type TaskActivity struct {
+	TaskID                 string `json:"task_id"`
+	Type                   string `json:"task_type"`
+	Status                 string `json:"status"`
+	ElapsedSeconds         int64  `json:"elapsed_seconds"`
+	LastActivitySecondsAgo int64  `json:"last_activity_seconds_ago"`
+	CurrentTool            string `json:"current_tool,omitempty"`
+	LastTool               string `json:"last_tool,omitempty"`
+	LastReport             string `json:"last_report,omitempty"`
 }
 
 func (t ToolCall) Failed() bool {
@@ -78,19 +117,20 @@ func (t ToolCall) IsQuestion() bool {
 // ActivitySummary is derived from actual ordered activity, never fixture labels.
 // EditedFiles deduplicates paths across write/edit operations.
 type ActivitySummary struct {
-	ToolCalls   int `json:"toolCalls"`
-	Commands    int `json:"commands"`
-	EditedFiles int `json:"editedFiles"`
-	Reads       int `json:"reads"`
-	Searches    int `json:"searches"`
-	Fetches     int `json:"fetches"`
-	Todos       int `json:"todos"`
-	Other       int `json:"other"`
-	Failed      int `json:"failed"`
-	Thoughts    int `json:"thoughts"`
-	Notes       int `json:"notes"`
-	Subagents   int `json:"subagents"`
-	Hooks       int `json:"hooks"`
+	ToolCalls      int `json:"toolCalls"`
+	Commands       int `json:"commands"`
+	EditedFiles    int `json:"editedFiles"`
+	Reads          int `json:"reads"`
+	Searches       int `json:"searches"`
+	Fetches        int `json:"fetches"`
+	BrowserActions int `json:"browserActions,omitempty"`
+	Todos          int `json:"todos"`
+	Other          int `json:"other"`
+	Failed         int `json:"failed"`
+	Thoughts       int `json:"thoughts"`
+	Notes          int `json:"notes"`
+	Subagents      int `json:"subagents"`
+	Hooks          int `json:"hooks"`
 }
 
 func SummarizeActivity(blocks []Block) ActivitySummary {
@@ -179,6 +219,8 @@ func SummarizeActivity(blocks []Block) ActivitySummary {
 			summary.Searches++
 		case ToolWebFetch:
 			summary.Fetches++
+		case ToolBrowser:
+			summary.BrowserActions++
 		case ToolTodo:
 			summary.Todos++
 		default:
@@ -225,6 +267,9 @@ func (s ActivitySummary) Label() string {
 	}
 	if s.Fetches > 0 {
 		segments = append(segments, "fetched "+plural(s.Fetches, "page", "pages"))
+	}
+	if s.BrowserActions > 0 {
+		segments = append(segments, plural(s.BrowserActions, "browser action", "browser actions"))
 	}
 	if s.Todos > 0 {
 		segments = append(segments, "updated todos")

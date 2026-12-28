@@ -44,8 +44,7 @@ func (e *Host) queuedInputLocked(row contracts.QueuedMessage) (model.Message, er
 	if err != nil {
 		return model.Message{}, err
 	}
-	message.SourceText, message.InputIDs = row.Text, []string{row.ID}
-	return message, nil
+	return row.ModelInput(message), nil
 }
 
 func (e *Host) commitSteeringLocked(sessionID string, run *sessions.Execution, message model.Message) error {
@@ -142,12 +141,6 @@ func (e *Host) editQueuedLocked(i int, text string) error {
 	session := e.state.SessionIndex(row.SessionID)
 	if session < 0 {
 		return errors.New("session not found")
-	}
-	for _, annotation := range row.Annotations {
-		ref := annotation.Link()
-		if !strings.Contains(text, ref) {
-			text += "\n\n" + ref
-		}
 	}
 	prompt, err := e.expandPromptLocked(e.state.Sessions[session].CWD, text)
 	if err != nil {

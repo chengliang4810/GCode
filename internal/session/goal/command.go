@@ -16,9 +16,6 @@ func Parse(send contracts.SendMessage) (*contracts.UpdateGoal, error) {
 	if fields := strings.Fields(text); len(fields) == 0 || fields[0] != "/goal" {
 		return nil, nil
 	}
-	if send.PlanMode {
-		return nil, errors.New("exit plan mode before running a goal")
-	}
 	if len(send.Attachments) > 0 {
 		return nil, errors.New("goal commands do not support attachments")
 	}

@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"gcode/internal/automation"
+	"gcode/internal/board"
 	"gcode/internal/contracts"
 	"gcode/internal/gitworkspace"
 	"gcode/internal/host/subscription"
+	"gcode/internal/legion"
 	"gcode/internal/mcp"
+	"gcode/internal/memory"
 	"gcode/internal/model"
 	"gcode/internal/modelcatalog"
 	"gcode/internal/profile"
@@ -24,6 +27,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -37,8 +41,15 @@ type Options struct {
 }
 
 type Host struct {
+	browser        atomic.Pointer[browserBinding]
+	engines        browserEngines
 	library        sessions.Library
 	scheduler      *automation.Scheduler
+	boards         *board.Service
+	legion         *legion.Service
+	memories       *memory.Service
+	workReady      chan struct{}
+	workNotes      []workNote
 	journal        sessionstore.Repository
 	mcpSessions    mcp.Manager
 	sessionCleanup []sessionCleanup
@@ -131,6 +142,11 @@ func Open(options Options) (*Host, error) {
 	if err := e.journal.Load(); err != nil {
 		return nil, err
 	}
+	// File indexes and editor identities are rebuilt on every host start.
+	e.state.FileEpoch = contracts.NewID("files")
+	if err := e.openWorkServices(); err != nil {
+		return nil, err
+	}
 	e.SetProjects(e.state.Projects)
 	for i := range e.state.Sessions {
 		e.state.Sessions[i].ModelRetry = nil
@@ -168,6 +184,7 @@ func Open(options Options) (*Host, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	e.background, e.cancel = ctx, cancel
+	e.engines.init(e.storage.ConfigDirectory())
 	e.catalog = registry.NewCatalog(cache, e.catalogChanged)
 	e.state.ModelCatalog = e.catalog.State(len(e.state.Models) > 0)
 	e.catalog.Start(ctx)
@@ -198,6 +215,7 @@ func Open(options Options) (*Host, error) {
 	e.mu.Unlock()
 	e.workers.Go(func() { e.flushRunningConversations(ctx) })
 	e.workers.Go(func() { e.scheduler.Run(ctx, e.nextAutomation, e.fireAutomation) })
+	e.workers.Go(func() { e.runProjectWork(ctx) })
 	e.mu.Lock()
 	e.retryPendingSessionCleanupLocked()
 	e.mu.Unlock()
@@ -281,6 +299,10 @@ func (e *Host) Close() error {
 func (e *Host) shutdown() error {
 	e.mu.Lock()
 	e.closed = true
+	for id := range e.engines.active {
+		e.stopBrowserPageLocked(id)
+	}
+	clear(e.engines.selected)
 	e.projectScans.Close()
 	e.cancel()
 	for _, run := range e.runs {
@@ -298,6 +320,7 @@ func (e *Host) shutdown() error {
 		toolOwners = append(toolOwners, owner)
 	}
 	e.mu.Unlock()
+	e.engines.chrome.Shutdown()
 	for _, owner := range toolOwners {
 		owner.tasks.Close()
 	}
@@ -344,6 +367,10 @@ func (e *Host) refreshProvidersLocked() {
 }
 
 func (e *Host) publishLocked(event contracts.Event) {
+	switch event.Kind {
+	case contracts.EventInputRequested, contracts.EventInputAnswered, contracts.EventSessionDeleted:
+		e.noteProjectWorkLocked(event.SessionID, "", nil)
+	}
 	e.state.Revision++
 
 	event.EventID = contracts.NewID("event")

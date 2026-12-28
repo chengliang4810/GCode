@@ -25,8 +25,8 @@ func Apply(session *contracts.Session, command contracts.UpdateGoal, running boo
 	if session.ManagedExecution() {
 		return None, errors.New("subagent sessions cannot own goals")
 	}
-	if (session.Archived || session.PlanMode) && (command.Action == contracts.GoalSet || command.Action == contracts.GoalReplace || command.Action == contracts.GoalResume) {
-		return None, errors.New("restore the conversation and exit plan mode before running a goal")
+	if session.Archived && (command.Action == contracts.GoalSet || command.Action == contracts.GoalReplace || command.Action == contracts.GoalResume) {
+		return None, errors.New("restore the conversation before running a goal")
 	}
 	if command.Action == contracts.GoalSet || command.Action == contracts.GoalReplace {
 		if command.Action == contracts.GoalSet && session.Goal != nil && session.Goal.Status != contracts.GoalComplete {
@@ -93,7 +93,7 @@ func edit(session *contracts.Session, change contracts.GoalEditInput, running bo
 		if Spent(goal) {
 			SetStatus(goal, contracts.GoalBudgetLimited, "Token budget reached.", now)
 		} else if goal.ResumesOnEdit(goal.TokenBudget) {
-			if session.Archived || session.PlanMode || running {
+			if session.Archived || running {
 				return None, errors.New("restore the conversation and finish the current turn before restarting the goal")
 			}
 			SetStatus(goal, contracts.GoalActive, "", now)

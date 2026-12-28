@@ -19,6 +19,7 @@ const (
 	commit   = "commit"
 	navigate = "navigate"
 	Message  = "message"
+	History  = "history"
 )
 
 type Header struct {

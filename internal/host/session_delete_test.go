@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/model"
 	"gcode/internal/storage"
 )
 
@@ -87,7 +88,7 @@ func startDeletionTask(t *testing.T, core *Host, id string, onExit func()) {
 	t.Helper()
 	tools, tasks := agent.NewToolSet(t.Context(), agent.RunToolOptions{
 		Shell: "bash",
-		TaskCompleted: func(task contracts.BackgroundTask, _ string) {
+		TaskCompleted: func(task contracts.BackgroundTask, _ model.ToolOutput) {
 			if task.Status != "killed" {
 				t.Errorf("deleted session command ended with %s", task.Status)
 			}

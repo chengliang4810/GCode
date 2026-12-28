@@ -43,9 +43,6 @@ func (e *Host) sendWithCheckoutLocked(send contracts.SendMessage, checkout *gitw
 		return nil
 	}
 	if !replacing {
-		if handled, err := e.planCommandLocked(&send); handled || err != nil {
-			return err
-		}
 		if handled, err := e.goalTextLocked(send, checkout); handled {
 			if err == nil && checkout != nil {
 				checkout.Accepted = true
@@ -108,7 +105,6 @@ func (e *Host) sendWithCheckoutLocked(send contracts.SendMessage, checkout *gitw
 		if checkout != nil {
 			session = checkout.Attach(&e.state, index)
 		}
-		session.PlanMode = send.PlanMode
 	}
 	var selectedModel, selectedReasoning *string
 	if send.ModelID != "" {
@@ -129,7 +125,7 @@ func (e *Host) sendWithCheckoutLocked(send contracts.SendMessage, checkout *gitw
 	e.state.Sessions[index] = session
 	prompt := ""
 	switch {
-	case prepared != nil && !session.PlanMode:
+	case prepared != nil:
 		prompt = prepared.prompt
 	default:
 		var err error
@@ -161,7 +157,7 @@ func (e *Host) sendWithCheckoutLocked(send contracts.SendMessage, checkout *gitw
 		return nil
 	}
 	var message model.Message
-	if prepared != nil && !session.PlanMode {
+	if prepared != nil {
 		message = prepared.message
 	} else {
 		var inputErr error
@@ -259,6 +255,7 @@ func (e *Host) startRunWithModelLocked(
 	if err := e.acceptExecutionLocked(&session, run, requestID, child == nil && accepted == nil); err != nil {
 		return err
 	}
+	e.noteProjectWorkLocked(session.ID, "", nil)
 	history := model.CloneMessages(e.journal.Transcripts[session.ID].Context)
 	skipStart := child != nil || !runtime.FirstTurn()
 	hookSource := "startup"
@@ -273,6 +270,8 @@ func (e *Host) startRunWithModelLocked(
 		hooks:    contracts.CloneHookRules(config.Settings.Hooks), once: &runtime.HookOnce,
 		skipStart: skipStart, source: hookSource,
 	}
+	t.assignedAgent, t.readOnly, t.boardTask = e.workRoleLocked(session.ID)
+	t.browser = e.browserRouteLocked(session.ID, t.boardTask || t.assignedAgent != "" || session.ManagedExecution() || e.automatedBrowserLocked(session.ID))
 	e.wg.Go(func() {
 		defer child.SignalStarted()
 		t.finish(runCtx, t.execute(runCtx, history))
@@ -281,6 +280,17 @@ func (e *Host) startRunWithModelLocked(
 }
 
 func (e *Host) acceptExecutionLocked(input *contracts.Session, run *sessions.Execution, requestID string, restore bool) error {
+	if err := e.withStateUnlocked(false, func() error {
+		probe, cancel := context.WithTimeout(e.background, gitworkspace.SourceTimeout)
+		defer cancel()
+		if err := e.git.CheckRun(probe, input.CWD); err != nil {
+			return err
+		}
+		return gitworkspace.SessionBinding(*input).Verify(probe, input.CWD)
+	}); err != nil {
+		run.Finish(err)
+		return err
+	}
 	rollback := e.journal.StageExecution(input, run, requestID, restore, time.Now())
 	e.runs[input.ID] = run
 	if err := e.persistLocked(input.ID); err != nil {

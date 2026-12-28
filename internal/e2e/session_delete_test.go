@@ -86,7 +86,7 @@ func TestDesktopLocalSessionDeleteConfirmation(t *testing.T) {
 				return nil
 			})
 			open()
-			app.act("session-delete-confirm", "press", "")
+			app.holdDelete("session-delete-confirm")
 			app.await("confirmed deletion persisted", func() error {
 				current, err := readCommittedSnapshot(data)
 				if err != nil {

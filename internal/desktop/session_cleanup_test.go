@@ -11,18 +11,18 @@ func TestDeletedSessionReclaimsUIStateWithoutClearingOtherDrafts(t *testing.T) {
 	for _, selected := range []bool{false, true} {
 		t.Run(map[bool]string{false: "unselected", true: "selected"}[selected], func(t *testing.T) {
 			a := testApp(t)
-			firstID := a.state.Sessions[0].ID
-			removed := firstID
+			removed := a.state.Sessions[0].ID
 			kept := a.state.Sessions[1].ID
-			if selected {
-				a.selectSession(removed)
-			} else {
+			a.draft = "canvas draft"
+			a.selectSession(kept)
+			a.draft = "kept"
+			a.selectSession(removed)
+			a.draft = "removed"
+			if !selected {
 				a.selectSession(kept)
 			}
 			a.goalEditor(removed).draft = "remove private draft"
 			a.goalEditor(kept).draft = "keep private draft"
-			a.drafts[""] = "canvas draft"
-			a.drafts[removed], a.drafts[kept] = "removed", "kept"
 			a.sideComposer(removed).Draft = "removed side draft"
 			a.sideComposer(kept).Draft = "kept side draft"
 			a.questionForms = map[string]*questionFormState{"main:" + removed: {}, "side:" + kept: {}}
@@ -40,8 +40,11 @@ func TestDeletedSessionReclaimsUIStateWithoutClearingOtherDrafts(t *testing.T) {
 			if _, ok := a.drafts[removed]; ok {
 				t.Fatal("deleted session retained a draft")
 			}
+			if _, ok := a.sessionStates[removed]; ok || a.sessionStates[a.sessionID].Draft != "" {
+				t.Fatal("deleted or active draft retained a parked copy")
+			}
 			if a.goalEditors[kept].draft != "keep private draft" || a.sideComposers[kept].Draft != "kept side draft" ||
-				a.drafts[kept] != "kept" || a.drafts[""] != "canvas draft" ||
+				a.draftContent(kept, nil).text != "kept" || a.draftContent("", nil).text != "canvas draft" ||
 				a.questionForms["side:"+kept] == nil || a.todoPanels["main:"+kept] == nil ||
 				!a.expanded["group:pinned"] {
 				t.Fatal("cleanup discarded another session or global UI state")

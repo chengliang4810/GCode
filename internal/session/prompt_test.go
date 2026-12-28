@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
+	"gcode/internal/memory"
 	"gcode/internal/model"
 	"gcode/internal/resources"
 )
@@ -52,10 +53,26 @@ func TestStablePromptAcrossGoalAndResourceChanges(t *testing.T) {
 			t.Fatalf("unexpected boundary: %+v", section)
 		}
 	}
-	p.PlanMode = true
 	p.Apply(&req, "")
-	if !strings.HasPrefix(req.System, strings.Split(first, "Resource warnings:")[0]) || strings.Contains(req.System, "next goal") || !strings.Contains(req.System, "<collaboration_mode>") {
+	if !strings.HasPrefix(req.System, strings.Split(first, "Resource warnings:")[0]) || strings.Contains(req.System, "next goal") {
 		t.Fatal("changing mode lost the stable prefix or retained stale context")
+	}
+}
+
+func TestStoredPromptOmitsRecalledMemory(t *testing.T) {
+	for _, goal := range []string{"", "test goal"} {
+		p := Prompt{Directory: t.TempDir(), Memory: memory.Prompt{Rules: "Use memory for durable facts", Recall: "Related memories: 独立的项目偏好"}}
+		req := model.Request{CacheRoot: "root", Effort: "high", Tools: []model.Tool{{Name: "memory"}}}
+		p.Apply(&req, goal)
+		stored := StoredPrompt(req)
+		if !strings.Contains(req.System, p.Memory.Recall) || !strings.Contains(stored.System, p.Memory.Rules) || stored.CacheRoot != req.CacheRoot || stored.Effort != req.Effort || len(stored.Tools) != 1 {
+			t.Fatal("storing the prefix changed the live request or lost the model selection")
+		}
+		p.Memory.Recall = ""
+		p.Apply(&req, goal)
+		if stored.System != req.System || !slices.Equal(stored.Sections, req.Sections) {
+			t.Fatalf("stored prompt differs from a fresh prompt without recall: %+v", stored.Sections)
+		}
 	}
 }
 

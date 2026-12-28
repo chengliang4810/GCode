@@ -84,9 +84,6 @@ func (r *Repository) RemoveOutputs(unused Unreferenced) error {
 }
 
 func (r *Repository) RemoveHistory(session contracts.Session, record string) error {
-	if err := r.removePlans(session); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
 	if err := r.Remove(session.StorageRootID, session.ID, record); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}

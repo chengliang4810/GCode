@@ -9,7 +9,9 @@ import (
 	"strings"
 
 	"gcode/internal/agent"
+	"gcode/internal/browser"
 	"gcode/internal/contracts"
+	"gcode/internal/memory"
 	"gcode/internal/model"
 	"gcode/internal/resources"
 	"gcode/internal/session/delegation"
@@ -34,14 +36,16 @@ type Prompt struct {
 	Skills       string
 	MCP          string
 	Warnings     []string
-	PlanMode     bool
 	SideChat     bool
 	Child        *contracts.SubagentProfile
+	ReadOnlyRole bool
+	Memory       memory.Prompt
 	Delegates    []contracts.SubagentProfile
+	Browser      browser.Engine
 }
 
 func (p Prompt) ReadOnly() bool {
-	return p.PlanMode || (p.Child != nil && contracts.IsReadOnlySubagent(p.Child.ID))
+	return p.ReadOnlyRole || p.Child != nil && contracts.IsReadOnlySubagent(p.Child.ID)
 }
 
 type systemBuilder struct {
@@ -69,7 +73,7 @@ func (b *systemBuilder) markdown(name string, args ...any) {
 	b.add(name, "session/prompts/"+name+".md", text)
 }
 
-func (b *systemBuilder) tools(active map[string]bool) {
+func (b *systemBuilder) tools(active map[string]bool, engine browser.Engine) {
 	var tools, rules []string
 	for _, name := range []string{"read", "shell", "edit", "write"} {
 		if !active[name] {
@@ -87,6 +91,19 @@ func (b *systemBuilder) tools(active map[string]bool) {
 		tools = []string{"(none)"}
 	}
 	b.markdown("tools", strings.Join(tools, "\n"))
+	for name := range active {
+		if contracts.ToolKindFor(name) == contracts.ToolBrowser {
+			scope := "Use only this conversation's isolated temporary tab in GCode. Use page scripts only on the user's own local development or test page."
+			switch engine {
+			case browser.Isolated:
+				scope = "Use only this conversation's isolated temporary tab in headless PinchTab. Use selector references from browser_read_dom and refresh them after page changes."
+			case browser.Chrome:
+				scope = "Use only the Chrome tab explicitly shared with this conversation. Read it before navigating. Stay on that origin. Actions affect the user's live tab. Closing releases sharing and leaves the tab open."
+			}
+			b.markdown("browser", scope)
+			break
+		}
+	}
 	rules = append(rules, markdownPrompt("rules"))
 	b.add("rules", "session/prompts/rules.md", "<rules>\n"+strings.Join(rules, "\n")+"\n</rules>")
 	if active["shell"] {
@@ -94,6 +111,15 @@ func (b *systemBuilder) tools(active map[string]bool) {
 	}
 	if active["shell"] || active["subagent"] {
 		b.markdown("background")
+	}
+	if active["task_status"] {
+		b.markdown("task_status")
+	}
+	if active[delegation.SendMessage] {
+		b.markdown("coordinator")
+	}
+	if active[delegation.RespondToCoordinator] {
+		b.markdown("report_progress")
 	}
 }
 
@@ -121,7 +147,7 @@ func (p Prompt) Apply(req *model.Request, goal string) {
 	}
 	var b systemBuilder
 	b.markdown("base")
-	b.tools(active)
+	b.tools(active, p.Browser)
 	b.project(p.Instructions)
 	if p.Skills != "" && (active["read"] || active["shell"]) {
 		reader := "the read tool"
@@ -135,9 +161,8 @@ func (p Prompt) Apply(req *model.Request, goal string) {
 	}
 	b.add("cwd", p.Directory, "<cwd>\n"+filepath.ToSlash(p.Directory)+"\n</cwd>")
 	b.dynamic = true
-	if p.PlanMode {
-		b.markdown("plan")
-	}
+	b.add("memory_rules", "memory/instructions", p.Memory.Rules)
+	b.add("memory", "memory/recall", p.Memory.Recall)
 	if p.SideChat && p.Child == nil {
 		b.markdown("side_chat")
 	}
@@ -166,6 +191,39 @@ func (b *systemBuilder) warnings(messages []string) {
 	b.markdown("warnings", strings.Join(slices.Compact(lines), "\n"))
 }
 
+// StoredPrompt keeps request-local recall out of forks and manual compaction.
+func StoredPrompt(req model.Request) model.Prompt {
+	p := model.ClonePrompt(model.Prompt{
+		CacheRoot: req.CacheRoot, System: req.System, Sections: req.Sections, Tools: req.Tools, Effort: req.Effort,
+	})
+	if !slices.ContainsFunc(req.Sections, func(s model.SystemSection) bool { return s.Kind == "memory" }) {
+		return p
+	}
+	var b systemBuilder
+	for i, section := range req.Sections {
+		if section.Kind == "memory" {
+			continue
+		}
+		content, ok := sectionContent(req, i)
+		if !ok {
+			p.System, p.Sections = "", nil
+			return p
+		}
+		b.dynamic = section.Dynamic
+		b.add(section.Kind, section.Source, content)
+	}
+	p.System, p.Sections = b.text.String(), b.sections
+	return p
+}
+
+func sectionContent(req model.Request, i int) (string, bool) {
+	content, ok := req.SectionText(i)
+	if i+1 < len(req.Sections) {
+		content = strings.TrimSuffix(content, "\n\n")
+	}
+	return content, ok
+}
+
 // AppendWarnings keeps auxiliary requests and manual summaries on the same
 // section boundary as conversation requests.
 func AppendWarnings(req *model.Request, warnings []string) {
@@ -177,12 +235,9 @@ func AppendWarnings(req *model.Request, warnings []string) {
 		b.add("system", "", req.System)
 	}
 	for i, section := range req.Sections {
-		content, ok := req.SectionText(i)
+		content, ok := sectionContent(*req, i)
 		if !ok {
 			return
-		}
-		if i+1 < len(req.Sections) {
-			content = strings.TrimSuffix(content, "\n\n")
 		}
 		b.dynamic = section.Dynamic
 		if section.Kind == "warnings" {

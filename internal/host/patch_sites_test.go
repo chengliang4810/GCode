@@ -35,10 +35,10 @@ func patchSitesFixture(t *testing.T) *Host {
 		}
 	}
 	job := contracts.Automation{
-		Name: "Scheduled review", Prompt: "Reply with Done",
+		ID: contracts.NewID("automation"), Name: "Scheduled review", Prompt: "Reply with Done",
 		ProjectID: state.Projects[0].ID, Timezone: "UTC", Cron: "0 9 29 2 *", Enabled: true,
 	}
-	if err := core.EditAutomation(t.Context(), contracts.EditAutomation{Action: contracts.SaveAutomation, Automation: &job}); err != nil {
+	if err := core.EditAutomation(t.Context(), contracts.EditAutomation{Action: contracts.SaveAutomation, Create: true, Automation: &job}); err != nil {
 		t.Fatal(err)
 	}
 	waitForProjectFiles(t, core)
@@ -149,8 +149,8 @@ func TestPatchSiteSequenceRebuildsTheSectionsItNames(t *testing.T) {
 		contracts.UpdateSession{ID: base.Sessions[0].ID, Pinned: &pinned},
 		contracts.CreateGroup{Text: "Review"},
 		contracts.UpdateSettings{Settings: &base.Settings},
-		contracts.EditAutomation{Action: contracts.SaveAutomation, Automation: &contracts.Automation{
-			Name: "Second review", Prompt: "Reply with Done",
+		contracts.EditAutomation{Action: contracts.SaveAutomation, Create: true, Automation: &contracts.Automation{
+			ID: contracts.NewID("automation"), Name: "Second review", Prompt: "Reply with Done",
 			ProjectID: base.Projects[0].ID, Timezone: "UTC", Cron: "0 9 29 2 *", Enabled: true,
 		}},
 	}

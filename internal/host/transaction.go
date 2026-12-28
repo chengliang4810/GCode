@@ -53,6 +53,9 @@ func (e *Host) mutate(ctx context.Context, scope mutationScope, apply func(*muta
 		if !found {
 			return errors.New("the project changed while preparing the checkout")
 		}
+		if err := e.withStateUnlocked(false, func() error { return checkout.Confirm(ctx) }); err != nil {
+			return err
+		}
 	}
 
 	affectedSession := scope.sessionID

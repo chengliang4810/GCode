@@ -128,7 +128,7 @@ func TestEmbeddedRipgrepThroughThreeProtocols(t *testing.T) {
 	}
 }
 
-func TestPlanIncludesBuiltInWebTools(t *testing.T) {
+func TestNormalTurnIncludesWebAndEditingTools(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body := subagentRequest(t, r)
@@ -136,11 +136,11 @@ func TestPlanIncludesBuiltInWebTools(t *testing.T) {
 		for _, raw := range body["tools"].([]any) {
 			tools[raw.(map[string]any)["function"].(map[string]any)["name"].(string)]++
 		}
-		if tools["web_search"] != 1 || tools["web_fetch"] != 1 || tools["write"] != 0 || tools["edit"] != 0 {
-			t.Errorf("unexpected plan tools: %v", tools)
+		if tools["web_search"] != 1 || tools["web_fetch"] != 1 || tools["write"] != 1 || tools["edit"] != 1 {
+			t.Errorf("unexpected tools: %v", tools)
 		}
 		calls.Add(1)
-		subagentText(w, model.Chat, "Plan checked.")
+		subagentText(w, model.Chat, "Tools checked.")
 	}))
 	defer server.Close()
 	core, _ := subagentCore(t, server.URL, server.URL, model.Chat)
@@ -148,7 +148,7 @@ func TestPlanIncludesBuiltInWebTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = core.SendMessage(t.Context(), contracts.SendMessage{ProjectID: state.Projects[0].ID, ModelID: "parent/parent-model", Text: "Explore", PlanMode: true})
+	err = core.SendMessage(t.Context(), contracts.SendMessage{ProjectID: state.Projects[0].ID, ModelID: "parent/parent-model", Text: "Explore"})
 	if err != nil {
 		t.Fatal(err)
 	}

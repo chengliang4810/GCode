@@ -49,6 +49,9 @@ func (r *Repository) Inherit(parent, child contracts.Session, nodeID string, act
 	} else {
 		*target, r.state.Messages[child.ID] = source.Branch(child.ID, messages)
 	}
+	if target.Prompt.CacheRoot == "" {
+		target.Prompt.CacheRoot = parent.ID
+	}
 	if child.StorageRootID != parent.StorageRootID {
 		disk := Record{History: target.History, Context: target.Context}
 		if err := r.ResolveImages(parent.StorageRootID, &disk); err != nil {

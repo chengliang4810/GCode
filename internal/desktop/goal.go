@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"gcode/internal/designsystem"
 	"strings"
 	"time"
 
@@ -127,25 +128,6 @@ func (a *App) updateGoal(command contracts.UpdateGoal, editor *goalEditorState) 
 	})
 }
 
-func (a *composerController) goalTrigger() {
-	if a.sessionID == "" {
-		return
-	}
-	ui.Show(func() bool {
-		a.transcriptUpdates().Get()
-		s := a.currentSession()
-		return s.ID != "" && !s.ManagedExecution() && !s.Archived && s.Goal == nil && !s.PlanMode
-	}, func() {
-		pending := a.goalPending(a.sessionID)
-		inlineIconButton("goal", a.controlLabel("Start a goal")).Key("goal-create:" + a.sessionID).
-			Disabled(func() bool {
-				a.transcriptUpdates().Get()
-				session := a.currentSession()
-				return pending() || !a.state.HasSessionModel(session.ID) || session.Status == contracts.Working || session.Status == contracts.AwaitingInput || session.RunningSubagents > 0
-			}).OnClick(func() { a.openGoalEditor(a.sessionID) })
-	})
-}
-
 func (a *App) goalPending(sessionID string) func() bool {
 	return func() bool {
 		a.transcriptUpdates().Get()
@@ -212,8 +194,8 @@ func (a *App) drawGoalBanner(sessionID string, read func() contracts.Session) {
 							return fmt.Sprintf("%s / %s", compactUsage(current.TokensUsed), compactUsage(*current.TokenBudget))
 						}
 					}
-					ui.Text(value).Key(key).Tooltip(func() string { return a.goalUsageText(current) }).
-						Style(style.NoShrink(true), style.SingleLine(true), style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted), style.FontFeatures("tnum"))
+					designsystem.Counter(value).Key(key).Tooltip(func() string { return a.goalUsageText(current) }).
+						Style(style.NoShrink(true), style.SingleLine(true), style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted))
 				})
 				ui.Show(func() bool { return !read().Archived }, func() {
 					pending := a.goalPending(sessionID)
@@ -228,7 +210,7 @@ func (a *App) drawGoalBanner(sessionID string, read func() contracts.Session) {
 						case contracts.GoalPaused, contracts.GoalBlocked, contracts.GoalUsageLimited:
 							inlineIconButton("action-play", tr("Resume goal")).Key("goal-toggle:" + sessionID).Disabled(func() bool {
 								s := read()
-								return pending() || !a.state.HasSessionModel(s.ID) || s.PlanMode || s.Status == contracts.Working || s.Status == contracts.AwaitingInput
+								return pending() || !a.state.HasSessionModel(s.ID) || s.Status == contracts.Working || s.Status == contracts.AwaitingInput
 							}).OnClick(func() { action(contracts.GoalResume) })
 						}
 					})

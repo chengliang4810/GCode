@@ -31,3 +31,16 @@ func TestDefaultSettingsUsesTheNamedDefaults(t *testing.T) {
 		t.Fatalf("default settings drifted from the named defaults: %+v", settings)
 	}
 }
+
+func TestGlassDefaultsToFrosted(t *testing.T) {
+	if DefaultSettings().Appearance.Surface != "Frosted" {
+		t.Fatal("new profiles must use frosted glass")
+	}
+	for input, want := range map[string]string{"": "Frosted", "theme": "theme", "Opaque": "Opaque", "Frosted": "Frosted"} {
+		s := Settings{Appearance: AppearanceSettings{Surface: input}}
+		s.Normalize()
+		if s.Appearance.Surface != want {
+			t.Errorf("surface %q normalized to %q, want %q", input, s.Appearance.Surface, want)
+		}
+	}
+}

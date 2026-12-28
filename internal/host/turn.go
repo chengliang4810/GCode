@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"gcode/internal/agent"
+	"gcode/internal/browser"
 	"gcode/internal/contracts"
 	"gcode/internal/gitworkspace"
+	"gcode/internal/memory"
 	"gcode/internal/model"
 	"gcode/internal/resources"
 	sessions "gcode/internal/session"
@@ -21,14 +23,18 @@ import (
 )
 
 type turn struct {
-	live      sessionModel
-	session   contracts.Session
-	requestID string
-	profiles  []contracts.SubagentProfile
-	hooks     []contracts.HookRule
-	once      *agent.HookOnceState
-	skipStart bool
-	source    string
+	live          sessionModel
+	session       contracts.Session
+	requestID     string
+	profiles      []contracts.SubagentProfile
+	hooks         []contracts.HookRule
+	once          *agent.HookOnceState
+	skipStart     bool
+	source        string
+	assignedAgent string
+	readOnly      bool
+	boardTask     bool
+	browser       browserRoute
 }
 
 func (t *turn) tools(ctx context.Context, loaded resources.Runtime) (sessions.Prompt, []agent.Tool, error) {
@@ -36,39 +42,55 @@ func (t *turn) tools(ctx context.Context, loaded resources.Runtime) (sessions.Pr
 	child := run.Subagent
 	root := e.storage.ConfigDirectory()
 	target := t.live.target
-	prompt := sessions.Prompt{Directory: session.CWD, ModelID: target.model.ID, ProviderID: target.provider.ID, PlanMode: session.PlanMode, SideChat: session.SideChat, Skills: loaded.Instructions()}
+	prompt := sessions.Prompt{Directory: session.CWD, ModelID: target.model.ID, ProviderID: target.provider.ID, SideChat: session.SideChat, Skills: loaded.Instructions()}
 	if child != nil {
 		prompt.Child = &child.Profile
+	} else if t.assignedAgent != "" {
+		for _, profile := range contracts.EnabledSubagentProfiles(loaded.Profiles) {
+			if profile.ID == t.assignedAgent {
+				prompt.Child = &profile
+				prompt.ReadOnlyRole = t.readOnly
+				break
+			}
+		}
+		if prompt.Child == nil {
+			return prompt, nil, fmt.Errorf("assigned agent %q is unavailable", t.assignedAgent)
+		}
 	}
-	if child == nil || !child.Profile.SkipProjectInstructions {
+	if prompt.Child == nil || !prompt.Child.SkipProjectInstructions {
 		prompt.Instructions = resources.Instructions(root, session.CWD)
 	}
 	tools, toolErr := e.sessionRuntimeTools(session, loaded)
+	if t.browser.check() == nil {
+		prompt.Browser = t.browser.engine
+		tools = append(tools, e.browserTools(t.browser, slices.Contains(target.model.InputTypes, "image"))...)
+	}
 	remote, mcpWarnings, mcpErr := e.loadMCPTools(ctx, root, session, loaded.Environment)
 	remote, skipped := sessions.FilterMCPTools(remote, target.provider.Protocol)
 	mcpWarnings = append(append(loaded.Warnings, mcpWarnings...), skipped...)
 	tools = append(tools, remote...)
 	toolErr = errors.Join(toolErr, mcpErr)
 	prompt.Warnings = mcpWarnings
-	prompt.MCP = e.mcpSessions.Instructions(session.ID)
-	if !session.PlanMode {
-		tools = append(tools, progress.Tool{})
+	if t.browser.browserPage != nil && t.browser.engine == browser.Chrome && t.browser.check() != nil {
+		prompt.Warnings = append(prompt.Warnings, "Chrome sharing is disconnected. If browser access is needed, ask the user to authorize the tab in GCode before the next turn. Never request a code in chat.")
 	}
-	if child == nil {
-		if !session.PlanMode {
-			tools = append(tools, e.goalTools(session.ID, run)...)
-		}
+	prompt.MCP = e.mcpSessions.Instructions(session.ID)
+	tools = append(tools, progress.Tool{})
+	if prompt.Child == nil && !t.boardTask {
+		tools = append(tools, e.goalTools(session.ID, run)...)
 		prompt.Delegates = contracts.EnabledSubagentProfiles(loaded.Profiles)
 		slices.SortFunc(prompt.Delegates, func(a, b contracts.SubagentProfile) int { return strings.Compare(a.ID, b.ID) })
 		if len(prompt.Delegates) > 0 {
-			tools = append(tools, e.delegationTool(session.ID, run, prompt.Delegates))
+			tools = append(tools, e.delegationTool(session.ID, run, prompt.Delegates), e.subagentMessageTool(session.ID, run, prompt.Delegates))
 		}
+	} else if child != nil {
+		tools = append(tools, e.subagentMessageTool(session.ID, run, nil))
 	}
 	questionTool := agent.QuestionTool{Ask: func(ctx context.Context, pages []contracts.QuestionPage) ([]contracts.QuestionAnswer, error) {
 		return e.askQuestion(ctx, session.ID, run, pages)
 	}}
 	tools = append(tools, questionTool)
-	if child == nil {
+	if prompt.Child == nil {
 		tools = append(tools, sessions.LinkedReader{SourceID: session.ID, Read: e.readLinkedSession})
 	}
 	return prompt, prompt.SelectTools(tools), toolErr
@@ -77,9 +99,12 @@ func (t *turn) tools(ctx context.Context, loaded resources.Runtime) (sessions.Pr
 func (t *turn) execute(ctx context.Context, history []model.Message) error {
 	e, run, session := t.live.core, t.live.run, t.session
 	if err := e.refreshRunSource(ctx, session, run, gitworkspace.InspectSource); err != nil {
+		if errors.Is(err, gitworkspace.ErrWorktreeChanged) {
+			return err
+		}
 		log.Printf("save conversation source context: %v", err)
 	}
-	loaded, resourcesErr := e.prepareRuntimeResources(e.storage.ConfigDirectory(), session, t.profiles)
+	loaded, resourcesErr := e.prepareRuntimeResources(ctx, e.storage.ConfigDirectory(), session, t.profiles)
 	if resourcesErr != nil {
 		return resourcesErr
 	}
@@ -119,11 +144,24 @@ func (t *turn) execute(ctx context.Context, history []model.Message) error {
 	if err != nil {
 		return err
 	}
+	remember := t.turnMemory()
+	if remember != nil {
+		tools = append(tools, remember.boundTool())
+	}
 	return agent.Run(ctx, agent.Options{
 		Model: t.live, Request: model.Request{History: history, Effort: session.ReasoningLevel},
-		CWD: session.CWD, Tools: tools, ToolAllowed: func(name string) bool { return e.mcpSessions.Active(session.ID, name) },
+		CWD: session.CWD, Tools: tools, ToolAllowed: func(name string) bool {
+			if contracts.ToolKindFor(name) == contracts.ToolBrowser {
+				return t.browser.check() == nil
+			}
+			if name == memory.ToolName {
+				return remember != nil && remember.tool != nil && e.memories.Enabled()
+			}
+			return e.mcpSessions.Active(session.ID, name)
+		},
 		Hook: invokeHook, HookSource: t.source, SkipSessionStart: t.skipStart,
-		CommitPreparedInput: t.commitInput, Record: t.record, Pending: t.pending, Idle: t.idle, StoreToolOutput: t.storeOutput,
+		CommitPreparedInput: remember.afterAdmission(t.commitInput), Record: remember.afterAdmission(t.record),
+		Pending: t.pending, Idle: t.idle, StoreToolOutput: t.storeOutput,
 		Emit: func(event agent.Event) error { return e.applyAgentEvent(session.ID, run.ID, event) },
 		PrepareRequest: func(ctx context.Context, req model.Request, overflow error) (model.Request, error) {
 			goal := ""
@@ -133,6 +171,9 @@ func (t *turn) execute(ctx context.Context, history []model.Message) error {
 					goal = run.Continuation.Admit(g)
 				}
 				e.mu.Unlock()
+			}
+			if remember != nil {
+				prompt.Memory = e.memories.Prompt(session, remember.input)
 			}
 			prompt.Apply(&req, goal)
 			return t.live.prepareRequest(ctx, req, overflow)
@@ -224,11 +265,17 @@ func (t *turn) pending() ([]model.Message, error) {
 
 func (t *turn) idle(ctx context.Context, _ model.Request) ([]model.Message, error) {
 	e, run := t.live.core, t.live.run
-	if run.Subagent != nil {
-		return nil, nil
-	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if child := run.Subagent; child != nil {
+		// A coordinator can send during the stop hook. Drain or close admission
+		// under the same lock as send_message so an accepted message isn't stranded.
+		pending, err := e.pendingInputsLocked(t.session.ID)
+		if len(pending) == 0 {
+			child.Closing = true
+		}
+		return pending, err
+	}
 	return e.continueGoalLocked(run), ctx.Err()
 }
 
@@ -239,6 +286,11 @@ func (t *turn) finish(runCtx context.Context, runErr error) {
 		run.Stop()
 	}
 	e.mu.Lock()
+	e.finishBrowserLocked(t.browser)
+	if child != nil {
+		child.Closing = true
+		e.state.Queue = queue.DiscardCoordinatorMessages(e.state.Queue, session.ID)
+	}
 	run.Output = sessions.FinalReply(e.journal.Transcripts[session.ID].History)
 	captured := run.ReplyChanges
 	run.ReplyChanges = nil
@@ -263,9 +315,6 @@ func (t *turn) finish(runCtx context.Context, runErr error) {
 	defer e.evictIdleSessionsLocked()
 	if runErr == nil {
 		runErr = runCtx.Err()
-	}
-	if runErr == nil && session.PlanMode && child == nil {
-		runErr = e.retryRunSaveLocked(session.ID, run, func() error { return e.capturePlanLocked(session, run.ID) })
 	}
 	if child == nil {
 		e.finishGoalTurnLocked(run, runErr)
@@ -324,12 +373,16 @@ func (t *turn) finish(runCtx context.Context, runErr error) {
 	e.publishLocked(contracts.Event{Kind: contracts.EventRunFinished, SessionID: session.ID, RunID: run.ID, RequestID: requestID})
 	run.Finish(runErr)
 	if runErr == nil && persistErr == nil && !e.closed && child == nil {
-		if _, err := e.handoffNextQueuedLocked(session.ID); err != nil {
+		if next, err := e.handoffNextQueuedLocked(session.ID); err != nil {
 			if queue.RestoreFollowUps(e.state.Queue, session.ID) {
 				err = errors.Join(err, e.persistLocked(session.ID))
 			}
 			e.journal.Logf(session, "queue handoff failed: %v", err)
 			e.publishLocked(contracts.Event{Kind: contracts.EventQueueChanged, SessionID: session.ID, Text: err.Error()})
+			runErr = err
+		} else if next {
+			return
 		}
 	}
+	e.noteProjectWorkLocked(session.ID, run.Output, runErr)
 }

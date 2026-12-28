@@ -11,14 +11,50 @@ type Target struct {
 	Count int
 }
 
+// Decode only identity fields, never tool bodies, reasoning or attachments.
+type historyLink struct {
+	Role      string   `json:"role"`
+	ReplyID   string   `json:"replyId"`
+	UserInput bool     `json:"userInput"`
+	InputIDs  []string `json:"inputIds"`
+}
+
 func (j *Journal) View(preview func(json.RawMessage) (Node, error)) (View, map[string]Target, error) {
 	view := View{SessionID: j.Header.ID}
 	anchors := make(map[string]Target)
 	positions := make(map[string]int)
 	latest := make(map[string]json.RawMessage)
+	recorded := make(map[string]string)
 	var active, pending []string
+	link := func(id, role string) {
+		if id == "" || recorded[id] != "" {
+			return
+		}
+		recorded[id] = role
+		// A streaming message may precede its execution record by a commit.
+		// Its first usable revision must include both, even if a new turn starts.
+		if n := anchors[id].Count; n > 0 && n <= len(active) && active[n-1] == id {
+			pending = append(pending, id)
+		}
+	}
 	for _, e := range j.entries {
 		switch e.Type {
+		case History:
+			if e.Cut {
+				continue
+			}
+			var row historyLink
+			if err := json.Unmarshal(e.Value, &row); err != nil {
+				return View{}, nil, err
+			}
+			if row.Role == "assistant" {
+				link(row.ReplyID, "assistant")
+			}
+			if row.UserInput {
+				for _, id := range row.InputIDs {
+					link(id, "user")
+				}
+			}
 		case navigate:
 			var target string
 			if err := json.Unmarshal(e.Value, &target); err != nil {
@@ -96,5 +132,29 @@ func (j *Journal) View(preview func(json.RawMessage) (Node, error)) (View, map[s
 			}
 		}
 	}
+	view.keepRecorded(recorded, anchors)
 	return view, anchors, nil
+}
+
+// Replay needs the original positions, including presentation-only messages.
+// Collapse those edges only after all branches have been reconstructed.
+func (view *View) keepRecorded(recorded map[string]string, anchors map[string]Target) {
+	parents := make(map[string]string)
+	visible := view.Nodes[:0]
+	for _, node := range view.Nodes {
+		if parent, hidden := parents[node.ParentID]; hidden {
+			node.ParentID = parent
+		}
+		if role, found := recorded[node.ID]; !found || role != node.Role {
+			parents[node.ID] = node.ParentID
+			delete(anchors, node.ID)
+			continue
+		}
+		visible = append(visible, node)
+	}
+	if parent, hidden := parents[view.LeafID]; hidden {
+		view.LeafID = parent
+	}
+	clear(view.Nodes[len(visible):])
+	view.Nodes = visible
 }

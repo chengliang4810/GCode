@@ -15,8 +15,6 @@ func (r *Repository) AppendMessage(message contracts.Message) {
 func (r *Repository) RecordInput(send contracts.SendMessage, input model.Message) string {
 	message := send.UserMessage(contracts.NewID("message"), time.Now())
 	r.AppendMessage(message)
-	input.SourceText = send.Text
-	input.InputIDs = []string{message.ID}
-	r.Transcripts[send.SessionID].Append(input)
+	r.Transcripts[send.SessionID].Append(send.ModelInput(message.ID, input))
 	return message.ID
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
@@ -330,5 +331,72 @@ func TestPendingMessageProjectionReusesSourceWithoutMutatingHistory(t *testing.T
 	a.state.Queue = nil
 	if got := a.projectedMessages("s"); len(got) != 1 || &got[0] != &source[0] {
 		t.Fatal("settled overlay retained stale pending row")
+	}
+}
+
+func TestLocalSendArrivalOnlyOnce(t *testing.T) {
+	a := testApp(t)
+	for _, tc := range []struct {
+		name, prefix, failure, motion string
+		age                           time.Duration
+		animate                       bool
+	}{
+		{"main", "", "", "off", 0, true},
+		{"side", "side:conversation:", "", "off", 0, true},
+		{"reduced", "", "", "on", 0, false},
+		{"failure", "", "unavailable", "off", 0, false},
+		{"history", "", "", "off", time.Hour, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a.state.Settings.Appearance.MotionPreference = tc.motion
+			a.stageLocalSend(contracts.SendMessage{RequestID: tc.name, Text: "A local draft"}, "A local draft")
+			send := a.localSendByRequest(tc.name)
+			send.failure = tc.failure
+			send.message.CreatedAt = time.Now().Add(-tc.age)
+			tt := ui.NewTester(func() {
+				a.configureMotion()
+				msg := send.message
+				msg.ID = "accepted-" + send.message.ID
+				if a.beginMessageArrival(msg) || send.presented {
+					t.Fatal("a committed row claimed the pending draft's animation")
+				}
+				msg.ID = tc.prefix + send.message.ID
+				if got := a.beginMessageArrival(msg); got != tc.animate || !send.presented {
+					t.Fatalf("first mount animated=%v presented=%v", got, send.presented)
+				}
+				a.state.Settings.Appearance.MotionPreference = "off"
+				send.failure = ""
+				if a.beginMessageArrival(msg) {
+					t.Fatal("remount replayed the entry")
+				}
+			}, 320, 200)
+			t.Cleanup(tt.Close)
+		})
+	}
+}
+
+func TestSendFailureKeepsLiteralAnnotationSuffix(t *testing.T) {
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
+	holdDesktopJobs(t, a)
+	note := contracts.Annotation{Index: 1, Title: "Example", URL: "https://example.com", Element: "button", Text: "Save"}
+	a.annotations = []contracts.Annotation{note}
+	text := "Literal link\n\n" + note.Link()
+	a.draft = text
+	a.send(text, "")
+	cmd := nextSendJob(t, a)
+	if cmd.Text != text || len(cmd.Annotations) != 1 {
+		t.Fatal("expected separate body and annotation")
+	}
+	a.commandFinished(cmd, errors.New("delivery failed"))
+	if a.draft != text {
+		t.Fatalf("lost user text: %q", a.draft)
+	}
+	a.draft = "Literal link"
+	holdDesktopJobs(t, a)
+	a.retryLocalSend(cmd.RequestID)
+	retry := nextSendJob(t, a)
+	if retry.Text != text || a.draft != "Literal link" || len(a.annotations) != 1 {
+		t.Fatal("retry cleared a different draft")
 	}
 }

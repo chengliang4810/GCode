@@ -37,7 +37,7 @@ func (t Transcript) Branch(id string, messages []contracts.Message) (Transcript,
 		branch[i].SessionID = id
 		ids[m.ID] = branch[i].ID
 	}
-	contracts.RemoveBranchTodos(branch)
+	branch = contracts.RemoveBranchTodos(branch)
 	SettleJournal(branch)
 	return Transcript{History: branchHistory(t.History, ids), Context: branchHistory(t.Context, ids), Prompt: model.ClonePrompt(t.Prompt)}, branch
 }
@@ -45,6 +45,7 @@ func (t Transcript) Branch(id string, messages []contracts.Message) (Transcript,
 func branchHistory(source []model.Message, ids map[string]string) []model.Message {
 	branch := progress.CloneBranch(source)
 	for i := range branch {
+		branch[i].ReplyID = ids[branch[i].ReplyID]
 		for j, inputID := range branch[i].InputIDs {
 			if replacement, ok := ids[inputID]; ok {
 				branch[i].InputIDs[j] = replacement

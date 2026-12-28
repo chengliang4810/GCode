@@ -56,6 +56,12 @@ func copySections(to, from *Snapshot, domains []Domain) {
 			to.Queue = from.Queue
 		case DomainAutomations:
 			to.Automations = from.Automations
+		case DomainBoards:
+			to.Boards = from.Boards
+		case DomainLegion:
+			to.Legion = from.Legion
+		case DomainMemory:
+			to.Memory = from.Memory
 		case DomainContextUsage:
 			to.ContextUsage = from.ContextUsage
 		case DomainBackgroundTasks:

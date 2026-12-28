@@ -59,6 +59,9 @@ func (e *Host) applyAgentEventLocked(sessionID, runID string, event agent.Event,
 	if run == nil || run.ID != runID {
 		return context.Canceled
 	}
+	if run.Subagent != nil {
+		run.Subagent.LastActivity = time.Now()
+	}
 	switch event.(type) {
 	case agent.MessageStarted, agent.MessageRetry:
 		e.setCompactingLocked(sessionID, runID, false, "")
@@ -89,12 +92,15 @@ func (e *Host) applyAgentEventLocked(sessionID, runID string, event agent.Event,
 		e.state.ContextUsage[sessionID] = sessions.FinishReply(message, event.Usage, run.Model, e.state.ContextUsage[sessionID])
 	case agent.ToolStarted, agent.ToolInputChanged:
 		tool := prepared.tool
-		if tool.Kind == contracts.ToolTaskOutput || tool.Kind == contracts.ToolTaskStop {
+		if tool.Kind == contracts.ToolTaskOutput || tool.Kind == contracts.ToolTaskStop || tool.Kind == contracts.ToolTaskStatus {
 			tool.Summary = e.taskNameLocked(sessionID, tool.TaskID)
 		}
 		_, changed := event.(agent.ToolInputChanged)
 		sessions.ShowTool(message, tool, changed)
 	case agent.ToolEnded:
+		if run.Subagent != nil {
+			run.Subagent.LastTool = event.Call.Name
+		}
 		run.Continuation.Tool(event.Err == nil, errors.Is(event.Err, agent.ErrShellUnavailable))
 		if sessions.FinishTool(message, event, time.Now(), prepared.changes) && len(prepared.changes) > 0 {
 			if index := e.state.SessionIndex(sessionID); index >= 0 {

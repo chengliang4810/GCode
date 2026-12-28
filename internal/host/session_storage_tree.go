@@ -3,11 +3,12 @@ package host
 import (
 	"context"
 	"errors"
-	sessionstore "gcode/internal/session/store"
 	"slices"
 	"time"
 
 	"gcode/internal/contracts"
+	sessions "gcode/internal/session"
+	sessionstore "gcode/internal/session/store"
 	"gcode/internal/session/tree"
 )
 
@@ -64,9 +65,6 @@ func (e *Host) SwitchSessionNode(ctx context.Context, sessionID, nodeID string) 
 		return tree.ErrBusy
 	}
 	messages := e.state.Messages[sessionID]
-	if len(messages) > 0 && messages[len(messages)-1].ID == nodeID {
-		return nil
-	}
 	if _, dirty := e.journal.Dirty[sessionID]; dirty {
 		if err := e.persistLocked(sessionID); err != nil {
 			return err
@@ -79,21 +77,23 @@ func (e *Host) SwitchSessionNode(ctx context.Context, sessionID, nodeID string) 
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	history, execution := e.journal.Transcripts[sessionID].History, e.journal.Transcripts[sessionID].Context
-	prompt, usage := e.journal.Transcripts[sessionID].Prompt, e.state.ContextUsage[sessionID]
+	if len(messages) > 0 && messages[len(messages)-1].ID == nodeID {
+		return nil
+	}
+	transcript := e.journal.Transcripts[sessionID]
+	previous, usage := *transcript, e.state.ContextUsage[sessionID]
 	updated := current
 	updated.UpdatedAt = time.Now()
-	updated.Status, updated.LastOutcome, updated.PlanID = contracts.Idle, "", ""
+	updated.Status, updated.LastOutcome = contracts.Idle, ""
 	e.state.Sessions[index] = updated
 	e.state.Messages[sessionID] = disk.Messages
-	e.journal.Transcripts[sessionID].History, e.journal.Transcripts[sessionID].Context = disk.History, disk.Context
-	e.journal.Transcripts[sessionID].Prompt, e.state.ContextUsage[sessionID] = disk.Prompt, disk.ContextUsage
+	*transcript = sessions.Transcript{History: disk.History, Context: disk.Context, Prompt: disk.Prompt}
+	e.state.ContextUsage[sessionID] = disk.ContextUsage
 	defer e.journal.Navigate(sessionID, nodeID, revision)()
 	if err = e.persistLocked(sessionID); err != nil {
 		e.state.Sessions[index] = current
 		e.state.Messages[sessionID] = messages
-		e.journal.Transcripts[sessionID].History, e.journal.Transcripts[sessionID].Context = history, execution
-		e.journal.Transcripts[sessionID].Prompt, e.state.ContextUsage[sessionID] = prompt, usage
+		*transcript, e.state.ContextUsage[sessionID] = previous, usage
 		delete(e.journal.Dirty, sessionID)
 		return err
 	}

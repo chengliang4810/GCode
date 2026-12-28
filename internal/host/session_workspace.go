@@ -42,15 +42,15 @@ func (e *Host) refreshViewedWorkspace(ctx context.Context, id string) {
 }
 
 func (e *Host) prepareSessionWorkspaceLocked(ctx context.Context, session contracts.Session, allowMove bool) (contracts.Session, error) {
+	if session.ProjectID == "" && gitworkspace.SessionBinding(session).ID == "" {
+		return session, nil
+	}
 	var project contracts.Project
 	for _, candidate := range e.state.Projects {
 		if candidate.ID == session.ProjectID {
 			project = candidate
 			break
 		}
-	}
-	if !gitworkspace.LinkedWorkspace(session, project) {
-		return session, nil
 	}
 	var next contracts.Session
 	err := e.withStateUnlocked(false, func() error {
@@ -64,7 +64,7 @@ func (e *Host) prepareSessionWorkspaceLocked(ctx context.Context, session contra
 // Prompt substitutions must use the same destination as the upcoming task.
 // Queued/steering inputs still belong to the running task until its boundary.
 func (e *Host) sessionPromptDirectoryLocked(session contracts.Session) (string, error) {
-	if e.runs[session.ID] != nil || session.WorktreeID == "" {
+	if e.runs[session.ID] != nil || gitworkspace.SessionBinding(session).ID == "" {
 		return session.CWD, nil
 	}
 	next, err := e.prepareSessionWorkspaceLocked(context.Background(), session, !session.ManagedExecution())

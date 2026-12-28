@@ -326,7 +326,6 @@ func (c ReorderGroup) Validate() error {
 }
 
 type SendMessage struct {
-	PlanMode         bool          `json:"planMode,omitempty"`
 	ReplaceMessageID string        `json:"replaceMessageId,omitempty"`
 	Delivery         string        `json:"delivery"`
 	Checkout         *CheckoutPlan `json:"checkout,omitempty"`

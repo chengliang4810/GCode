@@ -25,7 +25,7 @@ func (e *Host) refreshRunSource(ctx context.Context, session contracts.Session, 
 	if err != nil || ctx.Err() != nil || repo == nil || repo.Root == "" || (repo.Branch == "" && repo.Head == "") {
 		return nil
 	}
-	observed := gitworkspace.Source(repo, session.CWD, session.WorktreeID)
+	observed := repo.Source(session.CWD)
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -41,6 +41,9 @@ func (e *Host) refreshRunSource(ctx context.Context, session contracts.Session, 
 		(current.SourceContext != nil && current.SourceContext.ObservedAt.After(started)) {
 		// A newer run, checkout selection or explicit Git refresh owns the view.
 		return nil
+	}
+	if expected := gitworkspace.SessionBinding(*current).ID; expected != "" && expected != observed.CheckoutID {
+		return gitworkspace.ErrWorktreeChanged
 	}
 	priorBranch, priorSource := current.Branch, current.SourceContext
 	current.Branch, current.SourceContext = repo.Branch, observed

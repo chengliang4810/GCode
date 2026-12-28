@@ -25,7 +25,7 @@ func (a *App) drawSessionStorageNotice(sessionID string, detail func() string) {
 			textButton(tr(title)).OnClick(func() { visible.Set(true) })
 		})
 	})
-	a.drawSettingsDialogSignal(key+":dialog", title, visible, 520, false, "", func() {
+	a.drawSettingsDialogSignal(key+":dialog", title, visible, 520, func() {
 		ui.Text(detail).Style(s.Width(s.Fill)).Selectable()
 		ui.Text(tr("Restore access to the original data directory, then retry.")).Style(s.Width(s.Fill))
 	}, func() {

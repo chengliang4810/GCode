@@ -38,6 +38,8 @@ const DefaultAgentConcurrency = 9
 
 // 未设置时采用的选择。默认值只在这两处定义一次，设置页、引擎和读盘归一化
 // 都从这里取，避免默认值改了一处、另一处仍留着旧字面量。
+const DefaultGlassSurface = "Frosted"
+
 const DefaultThreadNamingModel = "current-model"
 
 // Normalize 让从未保存过的选择取当前默认值。旧设置文件里缺字段时读到的是
@@ -45,6 +47,9 @@ const DefaultThreadNamingModel = "current-model"
 // 合法值一律不动："first-message" 和自定义命名模型都是用户做过的选择，即便
 // 那个值曾经也是默认值。
 func (s *Settings) Normalize() {
+	if s.Appearance.Surface == "" {
+		s.Appearance.Surface = DefaultGlassSurface
+	}
 	if s.Appearance.ThinkingDisplay == "" {
 		s.Appearance.ThinkingDisplay = "hidden"
 	}
@@ -74,7 +79,7 @@ func DefaultSettings() Settings {
 	settings := Settings{
 		Revision:   1,
 		Subagents:  DefaultSubagentProfiles(),
-		Appearance: AppearanceSettings{ActivityIndicator: DefaultActivityIndicator, RenderMath: true, MathFont: "Fira Math", MathScale: 100, Mode: "dark", ThemeID: "gcode-dark", LightThemeID: "gcode-light", DarkThemeID: "gcode-dark", Accent: "theme", EffortTheme: EffortThemePurple, Surface: "theme", Font: "Geist", FontSize: 14, CodeFont: "Geist Mono", CodeFontSize: 12, TerminalFont: "Geist Mono", TerminalFontSize: 13, TranscriptWidth: 736, BackgroundEffect: "none"},
+		Appearance: AppearanceSettings{ActivityIndicator: DefaultActivityIndicator, RenderMath: true, MathFont: "Fira Math", MathScale: 100, Mode: "dark", ThemeID: "gcode-dark", LightThemeID: "gcode-light", DarkThemeID: "gcode-dark", Accent: "theme", EffortTheme: EffortThemePurple, Surface: DefaultGlassSurface, Font: "system", FontSize: 13, CodeFont: "Ioskeley Mono", CodeFontSize: 13, TerminalFont: "system", TerminalFontSize: 13, TranscriptWidth: 736, BackgroundEffect: "none"},
 		General: GeneralSettings{
 			Language: "zh-CN", SendBehavior: "enter", ActiveTurnSendBehavior: DeliverySteer, StopWithEscape: true,
 			ThreadNamingModel: DefaultThreadNamingModel, SubagentConcurrency: DefaultAgentConcurrency,

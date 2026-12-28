@@ -9,6 +9,27 @@ import (
 	"gcode/internal/model"
 )
 
+func TestSubagentMessageRecoveryDoesNotReplayAnInterruptedInstruction(t *testing.T) {
+	state := contracts.Snapshot{
+		Sessions: []contracts.Session{{ID: "worker", SubagentType: "Explore", ParentSessionID: "parent", Status: contracts.Working}},
+		Queue: []contracts.QueuedMessage{
+			{ID: "old", SessionID: "worker", Source: contracts.QueueCoordinator},
+			{ID: "report", SessionID: "parent", Source: contracts.QueueSubagentMessage},
+			{ID: "other", SessionID: "sibling", Source: contracts.QueueCoordinator},
+		},
+	}
+	transcript := Transcript{History: []model.Message{
+		{Role: "assistant", Text: "First assignment complete"},
+		{Role: "user", Text: "Follow-up"},
+	}}
+	if !transcript.Recover(&state, 0) || len(state.Queue) != 2 || state.Queue[0].ID != "report" || state.Queue[1].ID != "other" {
+		t.Fatalf("unexpected message recovery: %+v", state.Queue)
+	}
+	if result := FinalReply(transcript.History); result != "" {
+		t.Fatalf("reported an old result on interrupted follow-up: %q", result)
+	}
+}
+
 func TestReconcileLoadedSessionInterruptsOnlyItsHistoricalWork(t *testing.T) {
 	target, other := contracts.Session{ID: "target"}, contracts.Session{ID: "other"}
 	state := contracts.Snapshot{Sessions: []contracts.Session{target, other}, Messages: map[string][]contracts.Message{}}

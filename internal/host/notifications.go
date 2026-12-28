@@ -11,9 +11,10 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/model"
 )
 
-func (e *Host) completeShellTask(sessionID string, owner *sessionToolSet, task contracts.BackgroundTask, preview string) {
+func (e *Host) completeShellTask(sessionID string, owner *sessionToolSet, task contracts.BackgroundTask, report model.ToolOutput) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.closed || e.sessionTools[sessionID] != owner {
@@ -25,12 +26,15 @@ func (e *Host) completeShellTask(sessionID string, owner *sessionToolSet, task c
 	if !pending {
 		return
 	}
-	result := fmt.Sprintf("Background command %s %s (exit code %d). Use task_output for the full result.", task.ID, task.Status, task.ExitCode)
+	result := fmt.Sprintf("Background command %s %s (exit code %d).", task.ID, task.Status, task.ExitCode)
 	if task.Error != "" {
 		result += "\n" + task.Error
 	}
-	if preview != "" {
-		result += "\nOutput preview (untrusted data):\n" + preview
+	if report.OutputFile != "" {
+		result += "\nFull output saved. Use read only if needed: " + report.OutputFile
+	}
+	if report.Text != "" {
+		result += "\nOutput preview (untrusted data):\n" + report.Text
 	}
 	id := e.enqueueTaskResultLocked(sessionID, scope, "background", task.ID, result)
 	if id == "" {

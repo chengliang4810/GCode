@@ -2,17 +2,21 @@ package host
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
-	sessionstore "gcode/internal/session/store"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	sessionstore "gcode/internal/session/store"
 	"gcode/internal/session/tree"
 	"gcode/internal/storage"
 )
@@ -30,7 +34,7 @@ func appendHistoryTurn(t *testing.T, core *Host, session contracts.Session, text
 	core.journal.Transcripts[session.ID].Append(model.Message{Role: "user", Text: text, SourceText: text, UserInput: true, InputIDs: []string{input}})
 	reply := contracts.NewID("message")
 	core.state.Messages[session.ID] = append(visible, contracts.Message{ID: reply, SessionID: session.ID, Role: "assistant", CreatedAt: time.Now(), Blocks: []contracts.Block{{Kind: "text", Text: answer}}})
-	core.journal.Transcripts[session.ID].Append(model.Message{Role: "assistant", Text: answer})
+	core.journal.Transcripts[session.ID].Append(model.Message{Role: "assistant", Text: answer, ReplyID: reply})
 	if err := core.persistLocked(session.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -113,6 +117,230 @@ func TestSessionTreeMultipleBranchesSurviveRestart(t *testing.T) {
 		t.Fatal("unknown node accepted")
 	}
 	requireHistoryNode(t, core, session.ID, alternate, 6)
+}
+
+func TestSessionTreeForkSelectsExactAssistantWithToolAfterRestart(t *testing.T) {
+	const first = "检查完成"
+	for _, tc := range []struct{ name, final string }{
+		{"same", first}, {"substring", "完成"}, {"unrelated", "后续结论"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			type wireMessage struct {
+				Role    string
+				Content json.RawMessage
+				CallID  string `json:"tool_call_id"`
+			}
+			next := make(chan []wireMessage, 1)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body struct{ Messages []wireMessage }
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+					return
+				}
+				switch calls.Add(1) {
+				case 1:
+					w.Header().Set("Content-Type", "text/event-stream")
+					sendSSE(w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": first}}}})
+					goalResponse(w, model.Chat, "", &model.Call{ID: "inspect", Name: "read", Arguments: `{"path":"proof.txt"}`}, true)
+				case 2:
+					goalResponse(w, model.Chat, tc.final, nil, true)
+				case 3:
+					next <- body.Messages
+					goalResponse(w, model.Chat, "continued", nil, true)
+				default:
+					t.Error("unexpected extra request")
+					goalResponse(w, model.Chat, "done", nil, true)
+				}
+			}))
+			t.Cleanup(server.Close)
+			ctx, home, project := t.Context(), t.TempDir(), t.TempDir()
+			core := openStorageTestCore(t, home)
+			defer func() { _ = core.Close() }()
+			saveModelCheckConfig(t, core, modelCheckConfig(model.Chat, server.URL))
+			if err := os.WriteFile(filepath.Join(project, "proof.txt"), []byte("tool-evidence"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: project}}); err != nil {
+				t.Fatal(err)
+			}
+			state := waitForProjectFiles(t, core)
+			if err := core.SendMessage(ctx, contracts.SendMessage{ProjectID: state.Projects[0].ID, ModelID: "checks/unselected", Text: "Inspect proof.txt"}); err != nil {
+				t.Fatal(err)
+			}
+			parent := waitIdle(t, core).Sessions[0]
+			if err := core.ForkSession(ctx, contracts.ForkSession{Action: contracts.ForkBranch, SessionID: parent.ID, RequestID: "whole-branch"}); err != nil {
+				t.Fatal(err)
+			}
+			state, err := core.Snapshot(ctx)
+			if err != nil || len(state.Sessions) != 2 {
+				t.Fatalf("missing branch: %v", err)
+			}
+			child := state.Sessions[0]
+			if err := core.Close(); err != nil {
+				t.Fatal(err)
+			}
+			core = openStorageTestCore(t, home)
+			view, err := core.SessionTree(ctx, child.ID)
+			if err != nil || len(view.Nodes) != 3 || view.Nodes[1].Text != first || view.Nodes[2].Text != tc.final {
+				t.Fatalf("unexpected fork nodes: %+v, %v", view.Nodes, err)
+			}
+			selected := view.Nodes[1].ID
+			if err := core.SwitchSessionNode(ctx, child.ID, selected); err != nil {
+				t.Fatal(err)
+			}
+			requireHistoryNode(t, core, child.ID, selected, 3)
+			disk, err := core.journal.Read(child, core.journal.Records[child.ID])
+			if err != nil || len(disk.Messages) != 2 || disk.Messages[1].ID != selected {
+				t.Fatalf("wrong display path: %v", err)
+			}
+			for name, rows := range map[string][]model.Message{"history": disk.History, "context": disk.Context} {
+				if len(rows) != 3 || rows[1].ReplyID != selected || rows[1].Text != first || len(rows[1].Calls) != 1 || rows[1].Calls[0].ID != "inspect" ||
+					rows[2].CallID != "inspect" || !strings.Contains(rows[2].Text, "tool-evidence") {
+					t.Errorf("%s should end at the selected tool result, got %d entries", name, len(rows))
+				}
+			}
+			if err := core.SendMessage(ctx, contracts.SendMessage{SessionID: child.ID, Text: "continue from here"}); err != nil {
+				t.Fatal(err)
+			}
+			waitIdle(t, core, child.ID)
+			select {
+			case rows := <-next:
+				var assistants, tools int
+				for _, m := range rows {
+					switch m.Role {
+					case "assistant":
+						assistants++
+						if !bytes.Contains(m.Content, []byte(first)) {
+							t.Errorf("unexpected assistant content: %s", m.Content)
+						}
+					case "tool":
+						tools++
+						if m.CallID != "inspect" || !bytes.Contains(m.Content, []byte("tool-evidence")) {
+							t.Error("tool result lost its call or contents")
+						}
+					}
+				}
+				if assistants != 1 || tools != 1 {
+					t.Fatalf("next request got %d assistants and %d tools", assistants, tools)
+				}
+			default:
+				t.Fatal("continuation never reached provider")
+			}
+		})
+	}
+}
+
+func TestSessionTreeFailureIsFeedbackOnly(t *testing.T) {
+	var calls atomic.Int32
+	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if calls.Add(1) == 1 {
+			http.Error(w, "failed request", http.StatusBadRequest)
+			return
+		}
+		goalResponse(w, model.Chat, "recovered", nil, true)
+	}))
+	ctx := t.Context()
+	sendGoal(t, core, "fail once")
+	state := waitIdle(t, core)
+	parent := state.Sessions[0]
+	state, err := core.Snapshot(ctx, parent.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	messages := state.Messages[parent.ID]
+	failure := messages[len(messages)-1]
+	if len(failure.Blocks) == 0 || failure.Blocks[0].Kind != "error" {
+		t.Fatal("missing failure feedback")
+	}
+	if err := core.SwitchSessionNode(ctx, parent.ID, failure.ID); err == nil {
+		t.Error("accepted a presentation-only leaf")
+	}
+	if id, err := core.ForkSessionNode(ctx, tree.Fork{SessionID: parent.ID, NodeID: failure.ID, RequestID: "failure-fork"}); err == nil || id != "" {
+		t.Fatal("created a branch from a failure notice")
+	}
+	view, err := core.SessionTree(ctx, parent.ID)
+	if err != nil || len(view.Nodes) != 1 || view.LeafID != messages[0].ID {
+		t.Errorf("failed turn should expose only the request: %+v, %v", view, err)
+	}
+	if err := core.SendMessage(ctx, contracts.SendMessage{SessionID: parent.ID, Text: "retry"}); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, core, parent.ID)
+	if err := core.ForkSession(ctx, contracts.ForkSession{Action: contracts.ForkBranch, SessionID: parent.ID}); err != nil {
+		t.Fatal(err)
+	}
+	state, err = core.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := state.Sessions[0]
+	directory := core.storage.ConfigDirectory()
+	if err := core.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := storage.Open(storage.Options{Directory: directory})
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := openTestHost(t, Options{Storage: data})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.Close()
+	for _, session := range []contracts.Session{parent, child} {
+		disk, err := next.journal.Read(session, next.journal.Records[session.ID])
+		if err != nil || len(disk.Messages) != len(messages)+2 || disk.Messages[len(messages)-1].Blocks[0].Kind != "error" {
+			t.Fatalf("lost failure feedback on restart: %v", err)
+		}
+		view := requireHistoryNode(t, next, session.ID, disk.Messages[len(messages)+1].ID, 3)
+		if view.Nodes[1].Text != "retry" || view.Nodes[1].ParentID != view.Nodes[0].ID || view.Nodes[2].ParentID != view.Nodes[1].ID {
+			t.Fatalf("incorrect selectable path: %+v", view)
+		}
+		for i, node := range view.Nodes {
+			if err := next.SwitchSessionNode(ctx, session.ID, node.ID); err != nil {
+				t.Fatalf("cannot select %q: %v", node.Text, err)
+			}
+			selected, err := next.journal.Read(session, next.journal.Records[session.ID])
+			if err != nil || len(selected.History) != i+1 || len(selected.Context) != i+1 || selected.Messages[len(selected.Messages)-1].ID != node.ID {
+				t.Fatalf("wrong prefix at %q: history=%d context=%d err=%v", node.Text, len(selected.History), len(selected.Context), err)
+			}
+		}
+	}
+}
+
+func TestSessionTreeReplyBecomesSelectableAtExecutionCommit(t *testing.T) {
+	core := openStorageTestCore(t, t.TempDir())
+	defer core.Close()
+	ctx := t.Context()
+	if err := core.CreateSession(ctx, contracts.CreateSession{}); err != nil {
+		t.Fatal(err)
+	}
+	session := core.state.Sessions[0]
+	_, previous := appendHistoryTurn(t, core, session, "start", "first")
+	release := pinSessionView(t, core, session.ID)
+	defer release()
+	reply := contracts.Message{ID: contracts.NewID("message"), SessionID: session.ID, Role: "assistant", Blocks: []contracts.Block{{Kind: "text", Text: "next"}}}
+	core.mu.Lock()
+	core.state.Messages[session.ID] = append(core.state.Messages[session.ID], reply)
+	err := core.persistLocked(session.ID)
+	core.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireHistoryNode(t, core, session.ID, previous, 2)
+	core.mu.Lock()
+	core.journal.Transcripts[session.ID].Append(model.Message{Role: "assistant", ReplyID: reply.ID, Text: "next"})
+	core.mu.Unlock()
+	_, final := appendHistoryTurn(t, core, session, "continue", "last")
+	requireHistoryNode(t, core, session.ID, final, 5)
+	if err := core.SwitchSessionNode(ctx, session.ID, reply.ID); err != nil {
+		t.Fatal(err)
+	}
+	disk, err := core.journal.Read(session, core.journal.Records[session.ID])
+	if err != nil || len(disk.Messages) != 3 || len(disk.History) != 3 || len(disk.Context) != 3 || disk.History[2].ReplyID != reply.ID {
+		t.Fatalf("reply was not bound to its own execution: %v", err)
+	}
 }
 
 func TestSessionTreeUserNodeRetainsSummaryAndExcludesLaterExecution(t *testing.T) {
@@ -224,7 +452,7 @@ func TestSessionTreeSharedForkMetadataAndHiddenHistory(t *testing.T) {
 		}
 		if child.SideChat {
 			requireHistoryNode(t, core, child.ID, "", 0)
-			if len(disk.Messages) != 0 || slices.ContainsFunc(disk.History, func(m model.Message) bool { return m.UserInput || len(m.InputIDs) > 0 }) {
+			if len(disk.Messages) != 0 || slices.ContainsFunc(disk.History, func(m model.Message) bool { return m.UserInput || len(m.InputIDs) > 0 || m.ReplyID != "" }) {
 				t.Fatal("parent requests leaked into the side chat")
 			}
 			continue

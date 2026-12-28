@@ -100,7 +100,8 @@ func TestDesktopLocalGoalTodoStack(t *testing.T) {
 			if err := app.client.call("idle", map[string]int{"timeout": 2000}, nil); err != nil {
 				t.Fatal(err)
 			}
-			app.act("goal-create:"+sessionID, "press", "")
+			app.act("input", "setValue", "/goal")
+			app.act("send", "press", "")
 			app.act("goal-editor-input:"+sessionID, "setValue", "Original native goal")
 			app.act("goal-editor-budget:"+sessionID, "setValue", "4500")
 			app.capture("create-goal")
@@ -386,7 +387,8 @@ func TestDesktopLocalGoalBudget(t *testing.T) {
 		})
 		return goal
 	}
-	app.act("goal-create:"+sessionID, "press", "")
+	app.act("input", "setValue", "/goal")
+	app.act("send", "press", "")
 	app.act("goal-editor-input:"+sessionID, "setValue", "Review the build")
 	app.act("goal-editor-budget:"+sessionID, "setValue", "10")
 	app.act("goal-editor-save:"+sessionID, "press", "")

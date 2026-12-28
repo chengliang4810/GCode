@@ -114,13 +114,13 @@ func TestInterruptedMessageEditor(t *testing.T) {
 			if err := tt.Click("Edit message"); err != nil {
 				t.Fatal(err)
 			}
-			if a.messageEditor.text != "Original question" {
-				t.Fatalf("incorrect prefilled text: %q", a.messageEditor.text)
+			if a.messageEditors[firstID].text != "Original question" {
+				t.Fatalf("incorrect prefilled text: %q", a.messageEditors[firstID].text)
 			}
 			if err := tt.Click("Cancel"); err != nil {
 				t.Fatal(err)
 			}
-			if a.messageEditor.open || a.state.Messages[a.sessionID][i].ID != original.ID {
+			if a.messageEditors[firstID] != nil || a.state.Messages[a.sessionID][i].ID != original.ID {
 				t.Fatal("cancel changed history")
 			}
 			if err := tt.Click("Edit message"); err != nil {
@@ -135,17 +135,37 @@ func TestInterruptedMessageEditor(t *testing.T) {
 			a.state.Models = nil
 			a.publishTranscriptUpdates()
 			tt.Frame()
-			if resend, ok := tt.AccessByRole(ui.RoleButton, "Replace and resend"); !ok || !resend.Disabled || a.messageEditor.text != "Revised input" {
+			if resend, ok := tt.AccessByRole(ui.RoleButton, "Replace and resend"); !ok || !resend.Disabled || a.messageEditors[firstID].text != "Revised input" {
 				t.Fatal("missing model allowed replacement or lost the edit")
 			}
 			a.state.Models = models
 			a.publishTranscriptUpdates()
 			tt.Frame()
+			holdDesktopJobs(t, a)
 			if err := tt.Click("Replace and resend"); err != nil {
 				t.Fatal(err)
 			}
-			if a.messageEditor.open || a.draft != "Unrelated draft" {
-				t.Fatalf("unexpected editor or draft state: %+v", a.messageEditor)
+			tt.Frame()
+			if len(a.jobs) != 1 {
+				t.Fatal("resend was not queued")
+			}
+			job := <-a.jobs
+			input, ok := tt.AccessByRole(ui.RoleTextField, "Message")
+			if !ok || !input.Disabled {
+				t.Fatal("pending editor still accepts input")
+			}
+			tt.ClickAt(input.Bounds.Center())
+			tt.Type("late")
+			if a.messageEditors[firstID].text != "Revised input" {
+				t.Fatal("editor accepted a late edit while submitting")
+			}
+			a.jobs = nil
+			if err := job.Apply(t.Context(), a.service); err != nil {
+				t.Fatal(err)
+			}
+			a.commandFinished(job.Operation, nil)
+			if a.messageEditors[firstID] != nil || a.draft != "Unrelated draft" {
+				t.Fatalf("unexpected editor or draft state: %+v", a.messageEditors[firstID])
 			}
 			a.apply(awaitDesktopSnapshot(t, a.service, firstID, func(s contracts.Snapshot) bool {
 				return s.Sessions[0].LastOutcome == "completed"

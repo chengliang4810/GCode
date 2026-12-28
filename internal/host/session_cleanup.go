@@ -20,6 +20,7 @@ type sessionCleanup struct {
 }
 
 func (e *Host) enqueueSessionCleanupLocked(job sessionCleanup) {
+	e.releaseBrowserLocked(job.id)
 	e.sessionCleanup = append(e.sessionCleanup, job)
 	if e.cleanupDone != nil {
 		return

@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -216,6 +217,91 @@ func TestPrepareRunWorkspaceRejectsUnavailableAndReplacedDirectories(t *testing.
 				t.Fatal("rejected preparation changed historical binding")
 			}
 		})
+	}
+}
+
+func TestSessionWorktreeIdentityAcrossBranchSwitchAndReplacement(t *testing.T) {
+	ctx := t.Context()
+	repo := temporaryGitRepository(t)
+	tree := filepath.Join(t.TempDir(), "linked")
+	runGitTest(t, repo, "worktree", "add", "-b", "topic", tree)
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		goalResponse(w, model.Chat, "Done", nil, true)
+	}))
+	defer server.Close()
+	core := modelCheckCore(t, model.Chat, server.URL)
+	if err := core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: repo}}); err != nil {
+		t.Fatal(err)
+	}
+	project := waitForProjectFiles(t, core).Projects[0]
+	if err := core.SendMessage(ctx, contracts.SendMessage{
+		ProjectID: project.ID, ModelID: "checks/unselected", Text: "Original",
+		Checkout: &contracts.CheckoutPlan{Kind: contracts.CheckoutReuse, Path: tree, Branch: "topic"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	state, err := core.Snapshot(ctx)
+	if err != nil || len(state.Sessions) != 1 {
+		t.Fatalf("missing original session: %v", err)
+	}
+	original := waitIdle(t, core, state.Sessions[0].ID).Sessions[0]
+	runGitTest(t, tree, "switch", "-c", "changed")
+	if err := core.SendMessage(ctx, contracts.SendMessage{SessionID: original.ID, Text: "Same worktree"}); err != nil {
+		t.Fatal(err)
+	}
+	before := waitIdle(t, core, original.ID)
+	session := before.Sessions[0]
+	if session.Branch != "changed" || session.WorktreeID != original.WorktreeID || session.SourceContext == nil ||
+		session.SourceContext.Branch != session.Branch || session.SourceContext.CheckoutID != session.WorktreeID {
+		t.Fatalf("branch switch changed the binding: %+v", session)
+	}
+	runGitTest(t, repo, "worktree", "remove", tree)
+	if _, err := gitworkspace.PrepareWorkspace(ctx, session, project, false); err == nil {
+		t.Fatal("moved a removed worktree without permission")
+	}
+	moved, err := gitworkspace.PrepareWorkspace(ctx, session, project, true)
+	if err != nil || moved.WorktreeID != "" || moved.CWD != repo || moved.Branch != "main" {
+		t.Fatalf("removed worktree was not rebound to the project: %+v, %v", moved, err)
+	}
+	runGitTest(t, repo, "worktree", "add", tree, "changed")
+	if gitworkspace.WorktreeID(tree) == session.WorktreeID {
+		stamp := time.Now().Add(-time.Minute)
+		if err := os.Chtimes(filepath.Join(tree, ".git"), stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, allowMove := range []bool{false, true} {
+		if _, err := gitworkspace.PrepareWorkspace(ctx, session, project, allowMove); !errors.Is(err, gitworkspace.ErrWorktreeChanged) {
+			t.Errorf("replacement with allowMove=%t: %v", allowMove, err)
+		}
+	}
+	if err := core.SendMessage(ctx, contracts.SendMessage{SessionID: session.ID, Text: "Replacement"}); !errors.Is(err, gitworkspace.ErrWorktreeChanged) {
+		t.Fatalf("expected the host to reject the replacement, got %v", err)
+	}
+
+	// A worker already accepted before replacement must stop before loading tools.
+	run := testExecution(t)
+	core.mu.Lock()
+	core.runs[session.ID] = run
+	core.mu.Unlock()
+	worker := turn{session: session, live: sessionModel{core: core, sessionID: session.ID, run: run}}
+	err = worker.execute(ctx, nil)
+	core.mu.Lock()
+	delete(core.runs, session.ID)
+	core.mu.Unlock()
+	if !errors.Is(err, gitworkspace.ErrWorktreeChanged) {
+		t.Fatalf("worker did not reject the changed registration: %v", err)
+	}
+	after, err := core.Snapshot(ctx, session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := after.Sessions[0]
+	if len(after.Runs) != len(before.Runs) || requests.Load() != 2 || current.WorktreeID != session.WorktreeID ||
+		current.SourceContext == nil || !current.SourceContext.ObservedAt.Equal(session.SourceContext.ObservedAt) {
+		t.Fatal("rejected replacement started a run or changed the last observation")
 	}
 }
 

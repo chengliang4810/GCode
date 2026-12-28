@@ -70,6 +70,9 @@ func (e *Host) retireSessionsLocked(now time.Time) {
 			log.Printf("auto-archive inactive conversations: %v", err)
 			return
 		}
+		for _, id := range plan.Archive {
+			e.releaseBrowserLocked(id)
+		}
 		e.publishLocked(contracts.Event{Kind: contracts.EventSessionsAutoArchived})
 	}
 	if len(plan.Delete) > 0 {

@@ -84,6 +84,25 @@ func removeUnchanged(root *os.Root, name string, info fs.FileInfo) error {
 	return root.Remove(name)
 }
 
+func sessionLogOwned(root *os.Root, id string) bool {
+	if strings.HasPrefix(id, "session-") {
+		return true
+	}
+	// Bare short IDs also match ordinary names. Require the session journal.
+	parent, err := OpenRealDirectory(root, "sessions")
+	if err != nil {
+		return false
+	}
+	defer parent.Close()
+	session, err := OpenRealDirectory(parent, id)
+	if err != nil {
+		return false
+	}
+	defer session.Close()
+	info, err := session.Lstat(SessionJournal)
+	return err == nil && info.Mode().IsRegular()
+}
+
 // Only files produced by the diagnostic writers are disposable. Audit records,
 // manually captured profiles and exported archives have separate lifecycles.
 func pruneCategoryLogs(root *os.Root, limit runtimeRetention, now time.Time, done <-chan struct{}) error {
@@ -124,7 +143,7 @@ func pruneCategoryLogs(root *os.Root, limit runtimeRetention, now time.Time, don
 				continue
 			}
 			if category == "session" {
-				if _, err := sessionLogName(id); err != nil {
+				if _, err := sessionLogName(id); err != nil || !sessionLogOwned(root, id) {
 					continue
 				}
 			} else if id != "gcode" && (category != "automation" || !strings.HasPrefix(id, "automation-") || len(id) != len("automation-")+26) {

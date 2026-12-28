@@ -6,6 +6,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/i18n"
 
 	s "github.com/egoist/mygo/style"
@@ -90,7 +91,7 @@ func (a *App) sessionBackgroundTasks(sessionID string) {
 	}
 	a.sessionActivitySection("Background tasks", func() {
 		if len(running) > 0 {
-			ui.ScrollView().Key("session-background-tasks:"+sessionID).Style(s.Width(s.Fill), s.MaxHeight(180)).Children(func() {
+			designsystem.ScrollViewport(ui.NewScrollState()).Key("session-background-tasks:"+sessionID).Style(s.Width(s.Fill), s.MaxHeight(180)).Children(func() {
 				for _, task := range running {
 					a.sessionActivityRow("background-task:"+task.ID, task.ID, task.Title,
 						"Running", a.backgroundTaskDuration(task), func() { a.openBackgroundTask(task) },
@@ -140,7 +141,7 @@ func (a *App) backgroundTaskDirectoryView(sessionID string) {
 		a.sessionInfoChanged.Get()
 		return a.state.BackgroundTasks
 	}, slices.Equal[[]contracts.BackgroundTask])
-	ui.ScrollView().Key("background-task-directory:"+sessionID).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(8)).Children(func() {
+	designsystem.ScrollViewport(ui.NewScrollState()).Key("background-task-directory:"+sessionID).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(8)).Children(func() {
 		ui.Text(tr("Background tasks")).Style(s.FontSize(design.TextSize(design.TextLarge)), s.FontWeight(600))
 		ui.Dynamic(func() {
 			running, ended := backgroundTasks(tasks.Get(), sessionID)
@@ -166,7 +167,7 @@ func (a *App) backgroundTaskDirectoryGroup(title string, tasks []contracts.Backg
 }
 
 func (a *App) backgroundTaskDetailView(taskID string) {
-	ui.ScrollView().Key("background-task-detail:"+taskID).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(8)).Children(func() {
+	designsystem.ScrollViewport(ui.NewScrollState()).Key("background-task-detail:"+taskID).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(8)).Children(func() {
 		ui.DynamicOn(func() contracts.BackgroundTask {
 			a.sessionInfoChanged.Get()
 			for _, t := range a.state.BackgroundTasks {
@@ -184,7 +185,7 @@ func (a *App) backgroundTaskDetailView(taskID string) {
 			ui.Text(task.ID).Style(s.TextColor(a.palette.Muted))
 			ui.Text(tr("Status") + ": " + tr(taskStatusLabel(task.Status)))
 			duration := a.backgroundTaskDuration(task)
-			ui.Text(func() string { return tr("Duration") + ": " + duration() }).Style(s.FontFeatures("tnum"))
+			designsystem.Counter(func() string { return tr("Duration") + ": " + duration() })
 			if task.Command != "" {
 				ui.Text(tr("Command")).Style(s.FontWeight(600))
 				ui.Text(task.Command)

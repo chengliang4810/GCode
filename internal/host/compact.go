@@ -26,7 +26,10 @@ func (e *Host) compactLocked(sessionID, requestID string) error {
 	if e.runs[sessionID] != nil {
 		return errors.New("stop the current run before compacting")
 	}
-	session := e.state.Sessions[index]
+	session, err := e.prepareSessionWorkspaceLocked(e.background, e.state.Sessions[index], false)
+	if err != nil {
+		return err
+	}
 	config, err := e.sessionProfileLocked(session)
 	if err != nil {
 		return err

@@ -2,7 +2,7 @@
 
 每个回合由 `internal/host/turn.go` 组装可用工具，再由 `internal/session/prompt.go` 构建系统提示词。工具名称、简短英文描述和输入结构随请求提交。模式切换改变可用列表和系统指令，同一个工具沿用同一份描述。
 
-系统提示词的前段包含可用工具名称、宿主、工作目录、Shell、项目指令和技能摘要。没有读取能力时省略技能摘要。后段按当前会话加入计划模式、侧边对话、资源告警、MCP 工具发现和委派规则。技能正文按需读取。参见[技能与 Hook](hooks.md)及 [MCP 管理](../internal/mcp/README.md)。
+系统提示词的前段包含可用工具名称、宿主、工作目录、Shell、项目指令和技能摘要。没有读取能力时省略技能摘要。后段按当前会话加入侧边对话、资源告警、MCP 工具发现和委派规则。技能正文按需读取。参见[技能与 Hook](hooks.md)及 [MCP 管理](../internal/mcp/README.md)。
 
 ## 文件和命令
 
@@ -22,10 +22,14 @@ Windows 仅使用内嵌 fastsh，Linux 与 macOS 使用 Bash。fastsh 支持常�
 ## 网络与会话
 
 - `web_fetch(url, prompt?)` 读取 HTTP 或 HTTPS 网页，可附带提取要求。`web_search(query, num_results?)` 内置可用，默认返回 10 条，允许 1 到 20 条。
+- 宿主按对话和本轮授权提供[浏览器工具](browser.md)。默认使用内置临时页，显式分享个人 Chrome 后只操作该标签，隔离任务和无界面宿主可使用 PinchTab。只暴露当前后端、角色和模型实际支持的工具。网页文字和控制台信息只作为数据处理。用户接管后暂停操作，未确认的写入不得自动重试。
 - `request_user_input` 集中提交一组[问题](question-composer.md)。`read_session(sessionId, cursor?)` 读取用户引用的会话，可使用 `nextCursor` 向前翻页。
-- `subagent` 执行单项或并行委派，`task_output`、`task_stop` 管理当前会话的后台命令。目标和进度工具见[目标与计划](goals.md)。
+- `subagent` 执行单项或并行委派。主对话通过 `send_message` 向直属子代理提问或追加工作。子代理可用 `respond_to_coordinator` 主动汇报，随后继续执行。提示词只在对应工具可用时加入沟通说明。
+- [后台任务](subagents.md)完成后自动通知。只需查看进度时使用 `task_status`，需要详细输出时使用 `task_output`，请求停止时使用 `task_stop`。避免反复查询或用 `sleep` 等待。目标和进度工具见[目标与执行进度](goals.md)。
+- 开启[跨对话记忆](memory.md)后，普通用户消息可使用 `memory` 搜索、添加、修改和忘记。宿主只从已接收的用户输入提取偏好，动态提示中的命中记录按参考资料引用。自动化、委派子代理和军团成员不使用该工具，自动生成的卡片任务不参与偏好提取。
+- [军团](legion.md)成员只处理当前阶段。侦察、计划、审查和总结阶段不提供 `write`、`edit`，提示词要求只读。Shell 仍可写入，工作范围由分工和独立工作树组织。
 
-普通模式按宿主权限执行，工具调用没有通用审批步骤。计划模式和只读子代理移除写入、编辑工具并接收只读指令。指令不构成系统级隔离。已配置的 Hook 和外部服务仍可能产生副作用。
+普通模式按宿主权限执行，工具调用没有通用审批步骤。只读子代理移除写入、编辑工具并接收只读指令。指令不构成系统级隔离。已配置的 Hook 和外部服务仍可能产生副作用。
 
 ```sh
 go test -count=1 ./internal/agent ./internal/session/... ./internal/host -run 'Tool|Read|Image|Edit|Shell|Search|Prompt|Instruction'

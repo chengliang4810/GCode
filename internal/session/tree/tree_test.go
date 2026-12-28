@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"gcode/internal/model"
 )
 
 func encodeRows(t *testing.T, rows ...Node) []json.RawMessage {
@@ -30,12 +32,32 @@ func decodeNode(raw json.RawMessage) (Node, error) {
 	return node, err
 }
 
+func encodeHistory(t *testing.T, nodes ...Node) []json.RawMessage {
+	t.Helper()
+	rows := make([]json.RawMessage, len(nodes))
+	for i, node := range nodes {
+		message := model.Message{Role: node.Role}
+		if node.Role == "user" {
+			message.UserInput, message.InputIDs = true, []string{node.ID}
+		} else {
+			message.ReplyID = node.ID
+		}
+		data, err := json.Marshal(message)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows[i] = data
+	}
+	return rows
+}
+
 func TestJournalSelectionAndMutableLeaves(t *testing.T) {
 	header := Header{ID: "session", RootID: "root", CWD: "workspace", ParentSession: "source", ParentEntry: "base"}
 	var file bytes.Buffer
 	appendRows := func(previous Revision, selection string, nodes ...Node) Revision {
 		t.Helper()
 		batch := Begin(header, previous, selection)
+		batch.Set(History, encodeHistory(t, nodes...))
 		batch.Set(Message, encodeRows(t, nodes...))
 		rev := batch.Finish()
 		if batch.Changed() {
@@ -152,6 +174,7 @@ func TestJournalStreamedMessageDeltas(t *testing.T) {
 		before := file.Len()
 		row := Node{ID: "current", Role: "assistant", Text: text}
 		batch := Begin(Header{ID: "session", RootID: "root"}, rev, "")
+		batch.Set(History, encodeHistory(t, row))
 		batch.Set(Message, encodeRows(t, row))
 		rev = batch.Finish()
 		if err := batch.Write(&file); err != nil {

@@ -37,6 +37,7 @@ type Execution struct {
 	General      contracts.GeneralSettings
 
 	Reply        Reply
+	RetryBudget  model.RetryBudget
 	Continuation goals.Continuation
 	Hook         func(context.Context, agent.HookInput) (agent.HookResult, error)
 	ID           string
