@@ -87,7 +87,7 @@ func run(root string, targets []string, apk string, local, prepare bool) error {
 		return nil
 	}
 	if apk != "" {
-		return verifyAPK(apk, lock)
+		return verifyAPK(apk)
 	}
 	root, err = filepath.Abs(root)
 	if err != nil {
@@ -250,15 +250,18 @@ func verify(root, target string, lock frameworkpin.Lock, config distribution.Con
 	return r, nil
 }
 
-func verifyAPK(name string, lock frameworkpin.Lock) error {
+func verifyAPK(name string) error {
 	apk, err := zip.OpenReader(name)
 	if err != nil {
 		return err
 	}
 	defer apk.Close()
+	if err := verifyDictationAssets(&apk.Reader); err != nil {
+		return err
+	}
 	count := 0
 	for _, entry := range apk.File {
-		if !strings.HasPrefix(entry.Name, "lib/") || !strings.HasSuffix(entry.Name, "/libmygoapp.so") {
+		if !strings.HasPrefix(entry.Name, "lib/") || !strings.HasSuffix(entry.Name, "/libgojni.so") {
 			continue
 		}
 		const maxSize = 256 << 20
@@ -281,17 +284,41 @@ func verifyAPK(name string, lock frameworkpin.Lock) error {
 		if err != nil {
 			return err
 		}
-		if info.Path != "gcode/mobile" {
+		if info.Path != "gobind/gobind" {
 			return fmt.Errorf("unexpected mobile entry %s", info.Path)
 		}
-		if err := frameworkpin.VerifyBuildInfo(info, lock); err != nil {
-			return err
+		hasGCode, hasMobile := false, false
+		for _, d := range info.Deps {
+			switch d.Path {
+			case "gcode":
+				hasGCode = true
+			case "golang.org/x/mobile":
+				hasMobile = true
+			case "github.com/egoist/mygo":
+				return fmt.Errorf("unexpected MyGo dependency in %s", entry.Name)
+			}
+		}
+		if !hasGCode || !hasMobile {
+			return fmt.Errorf("missing native host binding in %s", entry.Name)
 		}
 		fmt.Printf("Verified %s (%s, %s)\n", entry.Name, info.Path, info.GoVersion)
 		count++
 	}
 	if count == 0 {
-		return fmt.Errorf("missing MyGo application library in %s", name)
+		return fmt.Errorf("missing hostkit JNI library in %s", name)
+	}
+	return nil
+}
+
+func verifyDictationAssets(apk *zip.Reader) error {
+	for _, name := range []string{"assets/model.int8.onnx", "assets/tokens.txt", "lib/arm64-v8a/libsherpa-onnx-jni.so"} {
+		info, err := fs.Stat(apk, name)
+		if err != nil {
+			return fmt.Errorf("Android dictation: %w", err)
+		}
+		if !info.Mode().IsRegular() || info.Size() == 0 {
+			return fmt.Errorf("invalid Android dictation asset %s", name)
+		}
 	}
 	return nil
 }

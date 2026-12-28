@@ -1,0 +1,3 @@
+<resources>
+    <style name="WindowDrawsItsEntrance"><item name="android:windowEnterAnimation">@null</item><item name="android:windowExitAnimation">@anim/window_exit</item></style>
+</resources>

@@ -1,0 +1,94 @@
+package dev.gcode.mobile
+
+import org.commonmark.node.FencedCodeBlock
+import org.commonmark.node.StrongEmphasis
+import org.commonmark.node.Text
+import org.junit.Assert.*
+import org.junit.Test
+
+class MarkdownBlocksTest {
+    @Test fun codePanelGetsLiteralTextAndOnlyProseGetsRewritten() {
+        val prose = "**示例。**后续"
+        val literal = "$prose\nC:\\Users\\me\\.config\n表格\n|a|b|\n|---|---|\n\n"
+        for (marker in listOf("~~~", "```", "````", "~~~~")) {
+            val source = marker + "md\n" + literal + "\n" + marker
+            // The raw parser is also used inside disclosures and alerts.
+            val parsed = MarkdownParse.parse("$source\n$prose")
+            val code = parsed.firstChild as FencedCodeBlock
+            assertEquals("md", code.info)
+            assertEquals("$literal\n", code.literal)
+            val strong = code.next.firstChild as StrongEmphasis
+            assertEquals("示例", (strong.firstChild as Text).literal)
+            assertEquals("。后续", (strong.next as Text).literal)
+            assertEquals(MarkdownBlock(0, literal, MdKind.Code("md")), MarkdownSplitter.split(source).single())
+        }
+    }
+
+    @Test fun shortMixedAndDecoratedLinesStayInTheOpenFenceAtEveryPrefix() {
+        for (c in listOf('`', '~')) {
+            val marker = c.toString().repeat(4)
+            val other = if (c == '`') "~~~~" else "````"
+            val lines = listOf("甲", marker.dropLast(1), "[^one]: 内部", other, "[^two]: 内部",
+                marker + other, "$marker $c", "$marker suffix", "    $marker", "乙")
+            var source = marker + "text"
+            val body = mutableListOf<String>()
+            for (line in lines) {
+                body.add(line)
+                source += "\n$line"
+                val streamed = MarkdownSplitter.splitStreaming(source).single()
+                assertTrue(streamed.isCode)
+                assertEquals(body.joinToString("\n"), streamed.text)
+            }
+            for (close in listOf(marker, "   $marker$c\t ")) {
+                val complete = "$source\n$close"
+                val only = MarkdownSplitter.split(complete).single()
+                assertTrue(only.isCode)
+                assertEquals(lines.joinToString("\n"), only.text)
+                assertEquals(listOf(only), MarkdownSplitter.splitStreaming(complete))
+                val crlf = MarkdownSplitter.split("$complete\n结束".replace("\n", "\r\n"))
+                assertEquals(listOf(only, MarkdownBlock(1, "结束", MdKind.Prose)), crlf)
+            }
+        }
+    }
+
+    @Test fun onlyExternalDefinitionsAndReferencesParticipate() {
+        val body = "甲\n~~~\n[^out] [x][id]\n[^in]: 内部\n[id]: /inside\n乙"
+        val source = "~~~~\n$body\n~~~~\n正文[^out] [x][id]\n\n[^out]: 外部\n[id]: /outside"
+        val blocks = MarkdownSplitter.split(source)
+        assertEquals(listOf(body, "正文¹ [x][id]\n\n[id]: /outside", "1. 外部"), blocks.map { it.text })
+        assertTrue(blocks.first().isCode)
+        assertEquals(MdKind.Footnotes, blocks.last().kind)
+    }
+
+    @Test fun streamingCannotFreezeBlankLinesInsideLongCode() {
+        for (m in listOf("````", "~~~~")) {
+            val prefix = "p".repeat(520) + "\n\n前文\n\n段落\n\n"
+            val body = "甲\n" + m.dropLast(1) + "\n\n一\n\n二\n\n三\n\n四\n\n乙"
+            val open = prefix + m + "\n" + body
+            for (suffix in listOf("", "\n尾", "\n尾\n$m", "\n尾\n$m\n正文")) {
+                val stream = MarkdownSplitter.splitStreaming(open + suffix)
+                assertEquals(MarkdownSplitter.split(open + suffix), stream)
+                assertEquals(body + if (suffix.isEmpty()) "" else "\n尾", stream.single { it.isCode }.text)
+            }
+        }
+    }
+
+    @Test fun respectsIndentAndRejectsBackticksInBacktickInfo() {
+        val code = MarkdownSplitter.split("  ```kotlin\n a\n   b  \n```").single()
+        assertEquals("a\n b  ", code.text)
+        assertTrue(code.isCode)
+        assertFalse(MarkdownSplitter.split("```a`b\n正文").single().isCode)
+        assertFalse(MarkdownSplitter.split("    ~~~\n正文").single().isCode)
+        assertEquals("", MarkdownSplitter.split("~~~\n~~~").single().text)
+    }
+
+    @Test fun nestedCodeInDetailsKeepsTagsPathsAndTableRows() {
+        val literal = "~~~\n<summary>保留</summary>\n</details>\n**示例。**后续\nC:\\Users\\me\\.config\n表格\n|a|b|\n|---|---|"
+        val code = "~~~~\n$literal\n~~~~"
+        val source = "<details><summary> <b>标题</b> </summary>\n$code\n</details>"
+        val details = MarkdownSplitter.split(source).single()
+        assertEquals(MarkdownBlock(0, code, MdKind.Details("标题")), details)
+        val parsed = MarkdownParse.parse(details.text).firstChild as FencedCodeBlock
+        assertEquals("$literal\n", parsed.literal)
+    }
+}
