@@ -169,8 +169,8 @@ func TestBackgroundAdjustmentFitsMinimumWindow(t *testing.T) {
 	app.section = "Appearance"
 	app.palette = design.Palette("gcode-dark", true)
 	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.settingsView() }, 900, 600)
-	tt.Scroll(ui.Point{X: 700, Y: 400}, 0, 500)
-	tt.Frame()
+	defer tt.Close()
+	revealSetting(t, tt, "Adjust background")
 	if err = tt.Click("Adjust background"); err != nil {
 		t.Fatal(err)
 	}

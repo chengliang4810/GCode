@@ -74,7 +74,7 @@ func TestComposerExpandedHeightMatchesNativeUnicodeWrap(t *testing.T) {
 			a.selectSession(a.state.Sessions[0].ID)
 			draft := tc.text
 			a.draft = draft
-			font := ui.Font{Family: "Geist", Size: design.TextBase}
+			font := ui.Font{Family: design.Font(a.state.Settings.Appearance.Font), Size: design.TextBase}
 			document := richtext.NewDocument(richtext.NewText(draft))
 			var measured float32
 			tt := ui.NewTester(func() {
@@ -297,7 +297,7 @@ func TestComposerLineHeightFollowsInterfaceFontSize(t *testing.T) {
 func TestComposerNativeCapacityUsesCompactViewport(t *testing.T) {
 	a := testApp(t)
 	a.selectSession(a.state.Sessions[0].ID)
-	font := ui.Font{Family: "Geist", Size: design.TextBase}
+	font := ui.Font{Family: design.Font(a.state.Settings.Appearance.Font), Size: design.TextBase}
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(a.palette.UI())
