@@ -122,7 +122,7 @@ func TestPaneCloseToolSelectsPromotedConversation(t *testing.T) {
 }
 
 // activeAndInactive split the leaves of a region into the one that holds the
-// focus and another one, which draws the summary.
+// focus and another one, which draws the transcript.
 func activeAndInactive(region *workspaceRegion, leaves []worklayout.Leaf) (worklayout.PaneID, worklayout.PaneID) {
 	inactive := leaves[0].ID
 	if inactive == region.active {
@@ -192,36 +192,26 @@ func TestSplitLeavesRenderTheirOwnContent(t *testing.T) {
 	if _, ok := tt.Find(paneCloseName(title)); !ok {
 		t.Fatalf("the inactive leaf %s lost its header", inactive)
 	}
-	digest := paneDigest(a.state.Messages[quiet])
-	if digest == "" {
-		t.Fatalf("conversation %q has no digest to show", quiet)
-	}
-	if !tt.HasText(digest) {
-		t.Fatalf("the inactive leaf does not show the digest %q: %v", digest, tt.Texts())
-	}
+	const body = "Inactive conversation"
 	quietBox := paneLeafBox(a, inactive)
-	if shown, ok := tt.Find(digest); !ok || !insideLeaf(shown, quietBox) {
-		t.Fatalf("the summary %+v did not stay inside its leaf %+v: found=%v", shown, quietBox, ok)
+	if shown, ok := tt.Find(body); !ok || !insideLeaf(shown, quietBox) {
+		t.Fatalf("inactive transcript missing or outside pane: %+v, %v", shown, ok)
 	}
-	if _, ok := tt.Find("Open conversation " + title); !ok {
-		t.Fatal("the inactive leaf's summary is not pressable")
+	if input, ok := tt.Find("Message to " + title); !ok || !insideLeaf(input, quietBox) {
+		t.Fatal("inactive composer missing or outside pane")
 	}
-
-	// The active leaf projects its own conversation into its own rows; the
-	// inactive leaf keeps no rows of the active one (it draws its summary),
-	// and its summary reads its own conversation's newest words.
 	activeCache := a.paneTranscript(active)
 	if activeCache.session != a.paneSession(active) || len(activeCache.flat) == 0 {
 		t.Fatalf("the active leaf %s projected session %q with %d rows, want %q", active, activeCache.session, len(activeCache.flat), a.paneSession(active))
 	}
-	if quietCache := a.paneTranscript(inactive); quietCache == activeCache {
+	if quietCache := a.paneTranscript(inactive); quietCache == activeCache || quietCache.session != quiet || len(quietCache.flat) == 0 {
 		t.Fatalf("the inactive leaf %s shares the active leaf's projection cache", inactive)
 	}
 	if len(a.state.Messages[quiet]) == 0 {
-		t.Fatalf("the inactive leaf's conversation %q carries no source messages for its summary", quiet)
+		t.Fatalf("the inactive leaf's conversation %q carries no source messages for its transcript", quiet)
 	}
 
-	// A narrow leaf keeps the same summary and still lays its own content out
+	// A narrow leaf keeps the same transcript and still lays its own content out
 	// inside its rect.
 	tt.Resize(800, 700)
 	tt.Frame()
@@ -229,27 +219,27 @@ func TestSplitLeavesRenderTheirOwnContent(t *testing.T) {
 	if !insideLeaf(a.composerSurface, activeBox) {
 		t.Fatalf("the narrow leaf's composer %+v crossed its leaf %+v", a.composerSurface, activeBox)
 	}
-	if !tt.HasText(digest) {
-		t.Fatalf("the narrow leaf lost its summary %q", digest)
+	if !tt.HasText(body) {
+		t.Fatalf("the narrow leaf lost its transcript %q", body)
 	}
 
-	// Pressing the summary hands the leaf the focus.
+	// Pressing the draft hands the leaf the focus.
 	if err := tt.Click("Open conversation " + title); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if a.paneRegion().active != inactive {
-		t.Fatalf("pressing the summary left %q active", a.paneRegion().active)
+		t.Fatalf("pressing the draft left %q active", a.paneRegion().active)
 	}
 	if a.sessionID != quiet {
-		t.Fatalf("pressing the summary selected %q, want %q", a.sessionID, quiet)
+		t.Fatalf("pressing the draft selected %q, want %q", a.sessionID, quiet)
 	}
 }
 
 // A leaf that is not active follows its conversation: a message and a delta
-// that arrive while the focus is elsewhere reach its summary through the same
+// that arrive while the focus is elsewhere reach its transcript through the same
 // applyEvent path a live host reply takes, without moving the focus.
-func TestInactiveLeafSummaryFollowsItsConversation(t *testing.T) {
+func TestInactiveLeafTranscriptFollowsItsConversation(t *testing.T) {
 	a, tt, leaves := splitTestApp(t)
 	_, inactive := activeAndInactive(a.paneRegion(), leaves)
 	quiet := a.paneSession(inactive)
@@ -263,18 +253,19 @@ func TestInactiveLeafSummaryFollowsItsConversation(t *testing.T) {
 	})
 	tt.Frame()
 	if !tt.HasText("QUIET LEAF REPLY") {
-		t.Fatalf("the summary did not follow its conversation: %v", tt.Texts())
+		t.Fatalf("the transcript did not follow its conversation: %v", tt.Texts())
 	}
 	a.applyEvent(contracts.Event{
 		Kind: "message.delta", Revision: a.state.Revision + 1, SessionID: quiet,
 		MessageID: "quiet-leaf-message", BlockKind: "text", Text: " NEWEST WORDS IN THE QUIET LEAF",
 	})
 	tt.Frame()
+	tt.Advance(time.Second)
 	if !tt.HasText("QUIET LEAF REPLY NEWEST WORDS IN THE QUIET LEAF") {
-		t.Fatalf("the summary did not follow the delta: %v", tt.Texts())
+		t.Fatalf("the transcript did not follow the delta: %v", tt.Texts())
 	}
 	if a.sessionID != start {
-		t.Fatalf("a summary update moved the focus to %q", a.sessionID)
+		t.Fatalf("a transcript update moved the focus to %q", a.sessionID)
 	}
 	// A conversation with nothing to show says so instead of an empty body.
 	a.state.Messages[quiet] = nil
@@ -361,5 +352,54 @@ func TestSplitLeafTableStaysInsideItsLeaf(t *testing.T) {
 	}
 	if !insideLeaf(a.conversationViewport, box) {
 		t.Fatalf("the conversation laid out outside its leaf: %+v vs %+v", a.conversationViewport, box)
+	}
+}
+
+func TestSplitComposerActionsTargetTheirSession(t *testing.T) {
+	a := testApp(t)
+	first, second := a.state.Sessions[0], a.state.Sessions[1]
+	a.selectSession(first.ID)
+	tt := ui.NewTester(a.View, 1600, 880)
+	t.Cleanup(tt.Close)
+	typeDraft := func(text string) {
+		tt.Frame()
+		if err := tt.Focus("Message"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Type(text)
+	}
+	typeDraft("Send from first")
+	a.openSessionBeside(second.ID)
+	typeDraft("Keep in second")
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	click("Send message to " + first.Title)
+	got := desktopSnapshot(t, a.service, first.ID, second.ID)
+	if a.sessionID != first.ID || a.sessionDraft(second.ID) != "Keep in second" || len(got.Messages[second.ID]) != 0 {
+		t.Fatalf("unexpected selection or delivery: session=%s other=%q messages=%d", a.sessionID, a.sessionDraft(second.ID), len(got.Messages[second.ID]))
+	}
+	var sent int
+	for _, m := range got.Messages[first.ID] {
+		if m.Role == "user" && len(m.Blocks) > 0 && m.Blocks[0].Text == "Send from first" {
+			sent++
+		}
+	}
+	if sent != 1 {
+		t.Fatalf("sent %d times", sent)
+	}
+	click("Select model in " + second.Title)
+	if a.sessionID != second.ID || !a.modelMenuOpen() || a.draft != "Keep in second" {
+		t.Fatalf("model picker selected=%q open=%v draft=%q", a.sessionID, a.modelMenuOpen(), a.draft)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	click("Select reasoning effort in " + first.Title)
+	if a.sessionID != first.ID || !a.effortMenuOpen() {
+		t.Fatal("wrong effort picker")
 	}
 }

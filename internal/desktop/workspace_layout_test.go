@@ -482,7 +482,7 @@ func TestNarrowWindowDegradesToSingleLeaf(t *testing.T) {
 	tt.Resize(600, 700)
 	tt.Frame()
 	// One leaf means today's frame: no header and no seam. The inactive
-	// conversation has no close control and no summary on screen.
+	// conversation has no close control and no pane header on screen.
 	inactiveTitle := a.paneTitle(a.sessionOfLeaf(inactive), true)
 	if _, ok := tt.Find(paneCloseName(inactiveTitle)); ok {
 		t.Fatal("the degraded column still drew the inactive leaf's header")

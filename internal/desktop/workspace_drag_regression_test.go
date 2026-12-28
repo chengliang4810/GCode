@@ -79,7 +79,7 @@ func TestActiveLeafSurvivesProjectSwitch(t *testing.T) {
 	}
 	title0 := a.paneTitle(a.sessionOfLeaf(leaves[0].ID), true)
 	if err := tt.Click("Open conversation " + title0); err != nil {
-		t.Fatalf("click summary: %v", err)
+		t.Fatalf("click conversation title: %v", err)
 	}
 	tt.Frame()
 	if a.paneRegion().active != leaves[0].ID {

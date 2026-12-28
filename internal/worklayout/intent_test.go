@@ -39,7 +39,7 @@ func TestResolvePayloadAndZoneMatrix(t *testing.T) {
 			name:    "an opened session moves its leaf and never references itself",
 			payload: Payload{Kind: PayloadSession, Pane: "s2", Open: true},
 			want: [5]Intent{
-				noIntent(),
+				refTo("s1"),
 				moveTo(SideLeft, "s2"),
 				moveTo(SideRight, "s2"),
 				moveTo(SideTop, "s2"),

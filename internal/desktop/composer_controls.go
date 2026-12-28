@@ -4,6 +4,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
+	"gcode/internal/worklayout"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -33,6 +34,7 @@ type composerController struct {
 	*composerControls
 	sessionID  string
 	pendingNew bool
+	pane       worklayout.PaneID
 	side       *sideComposerState
 	picker     *settingsModelPicker
 }
@@ -101,8 +103,17 @@ func modelProviderLabel(providers []contracts.Provider, model contracts.Model) s
 	return model.Label
 }
 
+// A split composer promotes its own session before a window-level action.
+func (a *composerController) forInteraction() *composerController {
+	if a.pane == "" {
+		return a
+	}
+	a.activatePane(a.pane)
+	return a.centralControls()
+}
+
 func (a *composerController) controlLabel(label string) string {
-	if a.side != nil {
+	if a.side != nil || a.pane != "" {
 		return a.t(label) + a.t(" in ") + a.currentSession().Title
 	}
 	return a.t(label)
@@ -240,20 +251,24 @@ func (a *composerController) modelTrigger(observePanel ...func(ui.Element)) ui.E
 			Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1), s.FontSize(design.TextSize(design.TextBase)), s.FontWeight(500)).
 			TooltipTruncated()
 	})
+	if a.pane != "" {
+		button.Key("pane-model:" + string(a.pane))
+	}
 	button.OnClick(func() {
+		target := a.forInteraction()
 		if manageModels() {
-			a.openModelSettings()
+			target.openModelSettings()
 			return
 		}
-		open := !a.modelMenuOpen()
+		open := !target.modelMenuOpen()
 		if open {
-			a.setEffortMenu(false)
-			a.modelQuery = ""
-			a.modelSearchOpen = false
-			a.modelProvider = ""
-			a.openModelList()
+			target.setEffortMenu(false)
+			target.modelQuery = ""
+			target.modelSearchOpen = false
+			target.modelProvider = ""
+			target.openModelList()
 		}
-		a.setModelMenu(open)
+		target.setModelMenu(open)
 	})
 	a.modelPopover(button, observePanel...)
 	return button

@@ -58,6 +58,7 @@ func (a *App) storeSessionDraft(id, text string) {
 	}
 	a.drafts[id] = text
 	a.saveMessageDraft(id, text)
+	a.refreshStagedComposer()
 }
 
 // Replace the document in place so the next focus or selection event reads

@@ -149,23 +149,7 @@ func (a *App) chatView(view paneFrame) {
 				}, func() {
 					rows := func() []conversationRow { return projection.Get().rows }
 					ui.Watch(func() bool { return len(rows()) > 0 }, func(hasRows, _ bool) { showRail.Set(hasRows) })
-					a.prepareTranscriptMarkdown()
-					width := float32(a.state.Settings.Appearance.TranscriptWidth)
-					if width <= 0 {
-						width = 736
-					}
-					pane := transcriptPane{cache: view.cache, scope: sessionID, session: sessionID, scroll: scroll}
-					a.transcriptScope(sessionID, func() {
-						// Reserve the card inside the content; the scroll viewport
-						// and its scrollbar still reach the conversation pane edge.
-						a.transcriptList(scroll, rows, func(i int) {
-							current := projection.Peek()
-							a.transcriptRowView(pane, current.messages, current.rows, i, transcriptRowLayout{
-								width: width, padding: 24, viewport: func() float32 { return view.width() - reserve() },
-							})
-						}).Key("chat-transcript-list").
-							Style(s.Grow(1), s.Width(s.Fill), s.Gap(0), s.Dynamic(func() s.Attr { return s.Padding(transcriptListTopPadding, reserve(), 24, 0) }))
-					})
+					a.chatTranscriptList(view, projection, reserve, "chat-transcript-list")
 				})
 			})
 		})
@@ -201,6 +185,35 @@ func (a *App) chatView(view paneFrame) {
 		}), s.MinHeight(0))
 		ui.Box().Style(s.Height(composerBottomInset))
 	})
+}
+
+func (a *App) chatTranscriptList(view paneFrame, projection *ui.Memo[conversationProjection], reserve func() float32, key string) {
+	sessionID, scroll := view.session, view.scroll
+	rows := func() []conversationRow { return projection.Get().rows }
+	a.prepareTranscriptMarkdown()
+	width := float32(a.state.Settings.Appearance.TranscriptWidth)
+	if width <= 0 {
+		width = 736
+	}
+	pane := transcriptPane{cache: view.cache, scope: sessionID, session: sessionID, scroll: scroll}
+	a.transcriptScope(sessionID, func() {
+		// Reserve the card inside the content; the scroll viewport
+		// and its scrollbar still reach the conversation pane edge.
+		a.transcriptList(scroll, rows, func(i int) {
+			current := projection.Peek()
+			a.transcriptRowView(pane, current.messages, current.rows, i, transcriptRowLayout{
+				width: width, padding: 24, viewport: func() float32 { return view.width() - reserve() },
+			})
+		}).Key(key).
+			Style(s.Grow(1), s.Width(s.Fill), s.Gap(0), s.Dynamic(func() s.Attr { return s.Padding(transcriptListTopPadding, reserve(), 24, 0) }))
+	})
+	if a.splitPanesVisible() {
+		ui.Show(func() bool { return len(rows()) == 0 }, func() {
+			ui.Column().PassThrough(true).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.Text(tr("No messages yet")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Faint))
+			})
+		})
+	}
 }
 
 func (a *App) acknowledgeConversationPress(root ui.Element) {
@@ -460,7 +473,7 @@ func (a *App) composerView(view paneFrame, hero func() bool, frame func() compos
 					onResume: func() { a.resumeTurn(sessionID) }, onSend: a.send, onStop: func() { a.dispatch(contracts.StopMessage{SessionID: sessionID}) },
 					onChooseAttach: controls.chooseAttachments, onPaste: controls.pasteAttachments,
 					onFilesDrop: controls.dropAttachments,
-					fileDrop:    a.composerFileDrop(),
+					fileDrop:    a.composerFileDrop(a.paneRegion().active),
 				})
 				// The blocked send says why under the pill and above the footer.
 				blocked := a.prompt.blockedReason

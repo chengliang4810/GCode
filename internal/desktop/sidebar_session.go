@@ -7,7 +7,6 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
-	"gcode/internal/worklayout"
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -262,8 +261,7 @@ func (a *App) sidebarSessionGrip(session contracts.Session, hovered *ui.Signal[b
 	grip.Hidden(func() bool { return !hovered.Get() && !a.paneDrop().Active })
 	grip.OnClick(func() { a.openSessionBeside(session.ID) })
 	grip.DragLook(designsystem.DragLift()).DragFrom(func() any {
-		pane, _ := a.paneSessionLeaf(session.ID)
-		return paneDrag{kind: worklayout.PayloadSession, pane: pane, session: session.ID, label: session.Title}
+		return a.sidebarConversationDrag(session)
 	})
 	grip.OnDragging(func(held bool) { a.paneDragHeld(held, false) })
 	grip.OnDragMissed(func(ui.Point) { a.clearPaneDrop() })

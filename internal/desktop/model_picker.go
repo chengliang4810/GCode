@@ -251,12 +251,16 @@ func (a *composerController) drawReasoningTrigger() {
 		icon("brain", 14)
 		ui.Text(label).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1), s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted))
 	}).OnClick(func() {
-		open := !a.effortMenuOpen()
+		target := a.forInteraction()
+		open := !target.effortMenuOpen()
 		if open {
-			a.setModelMenu(false)
+			target.setModelMenu(false)
 		}
-		a.setEffortMenu(open)
+		target.setEffortMenu(open)
 	})
+	if a.pane != "" {
+		button.Key("pane-reasoning:" + string(a.pane))
+	}
 	a.reasoningPopover(button)
 }
 

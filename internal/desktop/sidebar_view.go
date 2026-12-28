@@ -64,6 +64,19 @@ func (a *App) sidebarView() {
 				}, func(row sidebarRow, native ui.ListRow) {
 					if !mode.timeline {
 						native.Element().DragLook(designsystem.DragLift())
+						if row.Session.ID != "" {
+							native.Element().OnDragging(func(held bool) {
+								if held {
+									a.sidebarUI.conversationDrag().Set(row.Session.ID)
+								} else {
+									a.endSidebarDrag()
+								}
+							})
+							// A fast release can arrive before the next frame mounts the preview.
+							native.Element().OnDragMissed(func(at ui.Point) { a.sidebarConversationAt(row.Session, at, true) })
+						}
+					} else if row.Session.ID != "" {
+						native.Element().DragFrom(func() any { return a.sidebarConversationDrag(row.Session) })
 					}
 					i := native.Index()
 					if row.Inset {

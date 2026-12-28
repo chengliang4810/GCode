@@ -127,14 +127,15 @@ type transcriptCache struct {
 	entries  []contracts.Message
 	// Only the newest model round's trailing text can still receive deltas.
 	// Streaming on the joined entry instead describes the entire active turn.
-	streamingText string
-	rows          map[string]transcriptProjection
-	rowKeys       []string
-	rowVictim     int
-	tail          transcriptProjection
-	flat          []conversationRow
-	rail          []messageRailTick
-	railBounds    map[string]ui.Rect
+	streamingText  string
+	rows           map[string]transcriptProjection
+	rowKeys        []string
+	rowVictim      int
+	tail           transcriptProjection
+	flat           []conversationRow
+	rail           []messageRailTick
+	railBounds     map[string]ui.Rect
+	composerBounds ui.Rect
 }
 
 // transcriptProjection is an entry's block rows and the fingerprint of the

@@ -307,7 +307,7 @@ func TestCenterDropFillsTheTargetLeavesDraft(t *testing.T) {
 	// chip is already in the editor, not only in the stored draft.
 	quietTitle := a.paneTitle(a.sessionOfLeaf(quiet), true)
 	if err := tt.Click("Open conversation " + quietTitle); err != nil {
-		t.Fatalf("the target leaf's summary is not pressable: %v", err)
+		t.Fatalf("the target leaf's title is not pressable: %v", err)
 	}
 	tt.Frame()
 	if a.sessionID != quietSession {
@@ -342,7 +342,10 @@ func TestRepeatedReferenceOnAnInactiveLeafFlashes(t *testing.T) {
 	quietSession := a.paneSession(quiet)
 	row, _ := a.sessionByID(thirdID)
 	ref := contracts.PromptReference{Kind: "session", ID: thirdID, Label: row.Title}
-	a.storeSessionDraft(quietSession, ref.Markdown())
+	a.insertPaneReference(nil, quiet, ref)
+	a.insertPaneReference(nil, a.paneRegion().active, ref)
+	tt.Frame()
+	tt.Advance(time.Second)
 	focused, focusDraft := a.paneRegion().active, a.draft
 	box := paneLeafBox(a, quiet)
 	target := ui.Point{X: float32(box.X) + float32(box.W)/2, Y: float32(box.Y) + float32(box.H)/2}
@@ -350,30 +353,21 @@ func TestRepeatedReferenceOnAnInactiveLeafFlashes(t *testing.T) {
 	if got := a.sessionDraft(quietSession); got != ref.Markdown() {
 		t.Fatalf("the repeated drop changed the target's draft to %q", got)
 	}
-	if a.promptFlash.markdown != ref.Markdown() || a.promptFlash.pane != quiet || a.promptFlash.session != quietSession {
-		t.Fatalf("the repeated drop on the inactive leaf did not light that leaf's chip: %+v", a.promptFlash)
+	if a.promptFlash.markdown != ref.Markdown() || a.promptFlash.session != quietSession {
+		t.Fatalf("the repeated drop on the inactive leaf did not highlight that leaf's editor: %+v", a.promptFlash)
 	}
-	// The inactive leaf has no composer on screen, so the highlight lands on
-	// its summary: a visible chip inside that leaf, on no other.
+	// Compare the top borders while both drafts contain the same reference.
+	border := func(r ui.Rect) [4]byte {
+		c := tt.Image().RGBAAt(int(r.Center().X), int(r.Y))
+		return [4]byte{c.R, c.G, c.B, c.A}
+	}
+	tt.Advance(200 * time.Millisecond)
+	other := a.paneTranscript(quiet).composerBounds
+	lit, unlit := border(other), border(a.composerSurface)
+	tt.Advance(promptFlashFor)
 	tt.Frame()
-	flashLabel := "Reference already added: " + row.Title
-	flash, ok := tt.Find(flashLabel)
-	if !ok {
-		t.Fatalf("the inactive leaf drew no visible highlight for the repeated reference: %v", tt.Texts())
-	}
-	if !insideLeaf(flash, paneLeafBox(a, quiet)) {
-		t.Fatalf("the summary highlight %+v left its leaf %+v", flash, paneLeafBox(a, quiet))
-	}
-	if other := paneLeafBox(a, focused); insideLeaf(flash, other) {
-		t.Fatalf("the summary highlight %+v landed on the focused leaf %+v", flash, other)
-	}
-	tt.Advance(promptFlashFor + 50*time.Millisecond)
-	tt.Frame()
-	if a.promptFlash.markdown != "" {
-		t.Fatal("the chip stayed lit")
-	}
-	if _, ok := tt.Find(flashLabel); ok {
-		t.Fatal("the summary highlight stayed on screen after the flash window")
+	if a.promptFlash.markdown != "" || lit == border(other) || unlit != border(a.composerSurface) {
+		t.Fatalf("expected feedback only on receiving editor, target %v -> %v, focused %v -> %v", lit, border(other), unlit, border(a.composerSurface))
 	}
 	if a.paneRegion().active != focused || a.sessionID != a.paneSession(focused) || a.draft != focusDraft {
 		t.Fatalf("a repeated drop moved the focus: leaf=%q session=%q draft=%q", a.paneRegion().active, a.sessionID, a.draft)
@@ -599,7 +593,7 @@ func TestComposerFileDropLeaveClearsItsTarget(t *testing.T) {
 	if got := a.paneDrop(); got.Target != held || !got.Active {
 		t.Fatalf("moving the focus changed the held preview: %+v", got)
 	}
-	fileDrop := a.composerFileDrop()
+	fileDrop := a.composerFileDrop(held)
 	if fileDrop.over == nil {
 		t.Fatal("the split conversation has no FileDrag leave handler")
 	}
@@ -659,5 +653,148 @@ func TestWindowBlurClearsAFileDrag(t *testing.T) {
 	a.workbenchDragFocusLost()
 	if a.fileDragActive() || a.seamPayloadActive() {
 		t.Fatalf("focus loss kept the file drag in flight: active=%v payload=%v", a.fileDragActive(), a.seamPayloadActive())
+	}
+}
+
+func TestConversationSplitDragAndReference(t *testing.T) {
+	for _, mode := range []string{"dark", "light"} {
+		t.Run(mode, func(t *testing.T) {
+			a := testApp(t)
+			first, second := a.state.Sessions[0], a.state.Sessions[1]
+			sendDesktopMessage(t, a, first.ID, "Compare the release notes")
+			sendDesktopMessage(t, a, second.ID, "Check the disk usage")
+			a.selectSession(first.ID)
+			settings := a.state.Settings
+			settings.Appearance.Mode = mode
+			settings.Appearance.ThemeID = "gcode-" + mode
+			desktopExecute(t, a.service, contracts.UpdateSettings{Settings: &settings})
+			a.apply(desktopSnapshot(t, a.service, first.ID))
+			tt := ui.NewTester(a.View, 1600, 880)
+			t.Cleanup(tt.Close)
+			tt.Frame()
+			if err := tt.Focus("Message"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Type("Keep this draft")
+			area := conversationAreaBox(t, tt)
+			tcPaneDrag(tt, sidebarGrip(t, tt, second.Title), ui.Point{X: area.X + area.W/5, Y: area.Center().Y})
+			tt.Advance(time.Second)
+			if len(worklayout.Leaves(a.panes.tree)) != 2 || a.sessionID != second.ID {
+				t.Fatal("edge drop did not open second conversation")
+			}
+			box := paneLeafBox(a, a.panes.active)
+			target := ui.Point{X: float32(box.X + box.W/2), Y: float32(box.Y + box.H/2)}
+			tcPaneDrag(tt, paneGrip(t, tt, first.Title), target)
+			tt.Advance(time.Second)
+			captureTitlebarImage(t, "split-"+mode, tt)
+			for _, body := range []string{"Compare the release notes", "Check the disk usage"} {
+				if !tt.HasText(body) {
+					t.Errorf("missing user message %q", body)
+				}
+			}
+			ref := contracts.PromptReference{Kind: "session", ID: first.ID, Label: first.Title}
+			if !promptHasReference(a.draft, ref) || promptCanonical(a.prompt.doc.Text()) != a.draft || a.sessionDraft(first.ID) != "Keep this draft" {
+				t.Errorf("center drop: draft=%q, other=%q", a.draft, a.sessionDraft(first.ID))
+			}
+			draft, ok := tt.Find("Message to " + first.Title)
+			if !ok {
+				t.Fatal("parked draft missing")
+			}
+			tcPaneDrag(tt, paneGrip(t, tt, second.Title), draft.Center())
+			other := contracts.PromptReference{Kind: "session", ID: second.ID, Label: second.Title}
+			if got := a.sessionDraft(first.ID); got != "Keep this draft "+other.Markdown() || a.sessionID != second.ID {
+				t.Fatalf("drop on other input changed selection or draft: %q", got)
+			}
+			tt.Advance(time.Second)
+			captureTitlebarImage(t, "split-both-"+mode, tt)
+			if err := tt.Click("Message to " + first.Title); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			tt.Type("more")
+			if a.sessionID != first.ID || !strings.Contains(a.draft, "more") || !promptHasReference(a.draft, other) || a.sessionDraft(second.ID) != ref.Markdown() {
+				t.Fatalf("typing after activation: selected=%q draft=%q other=%q", a.sessionID, a.draft, a.sessionDraft(second.ID))
+			}
+			tt.Resize(760, 700)
+			tt.Frame()
+			if _, ok := tt.Find("Open conversation " + second.Title); ok {
+				t.Fatal("sibling still mounted when narrow")
+			}
+			tt.Resize(1600, 880)
+			tt.Frame()
+			if _, ok := tt.Find("Open conversation " + second.Title); !ok || !strings.Contains(a.draft, "more") || !promptHasReference(a.draft, other) {
+				t.Fatal("widening lost sibling or current draft")
+			}
+		})
+	}
+}
+
+func TestSidebarRowCenterReference(t *testing.T) {
+	a := testApp(t)
+	first, second := a.state.Sessions[0], a.state.Sessions[1]
+	a.selectSession(first.ID)
+	tt := ui.NewTester(a.View, 1600, 880)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	row, ok := tt.Find(second.Title)
+	if !ok {
+		t.Fatal("row missing")
+	}
+	area := conversationAreaBox(t, tt)
+	from := row.Center()
+	tt.Press(from, 0)
+	tt.MoveTo(ui.Point{X: from.X + 12, Y: from.Y})
+	tt.Frame()
+	tt.MoveTo(ui.Point{X: area.X + area.W/6, Y: area.Center().Y})
+	tt.Advance(paneDropDelay + time.Millisecond)
+	if drop := a.paneDrop(); !drop.Visible || drop.Disabled || drop.Intent.Kind != worklayout.IntentSplit {
+		t.Fatalf("row edge preview=%+v", drop)
+	}
+	captureTitlebarImage(t, "row-edge", tt)
+	tt.Key(0, ui.KeyEscape)
+	tt.Release(area.Center())
+	tt.Frame()
+	if a.paneDrop().Active || a.sidebarUI.conversationDrag().Peek() != "" || a.draft != "" || len(worklayout.Leaves(a.panes.tree)) != 1 {
+		t.Fatal("cancelled row drag changed draft, layout, or left a preview")
+	}
+	tt.Press(from, 0)
+	tt.MoveTo(ui.Point{X: from.X + 12, Y: from.Y})
+	tt.Frame()
+	tt.MoveTo(area.Center())
+	tt.Advance(paneDropDelay + time.Millisecond)
+	captureTitlebarImage(t, "row-center", tt)
+	if drop := a.paneDrop(); !drop.Visible || drop.Disabled || drop.Intent.Kind != worklayout.IntentReference {
+		t.Fatalf("row center preview=%+v", drop)
+	}
+	tt.Release(area.Center())
+	tt.Frame()
+	if a.paneDrop().Active || a.sidebarUI.conversationDrag().Peek() != "" {
+		t.Fatal("row preview stayed after release")
+	}
+	if a.sessionID != first.ID || !promptHasReference(a.draft, contracts.PromptReference{Kind: "session", ID: second.ID}) {
+		t.Fatalf("row drop selected source=%t draft=%q", a.sessionID == second.ID, a.draft)
+	}
+	a.openSessionBeside(second.ID)
+	tt.Frame()
+	count := 0
+	for _, text := range tt.Texts() {
+		if text == "No messages yet" {
+			count++
+		}
+	}
+	if count != 2 {
+		t.Fatalf("expected both empty conversations to show an empty state, got %d", count)
+	}
+	input, ok := tt.Find("Message to " + first.Title)
+	if !ok {
+		t.Fatal("missing other input")
+	}
+	row, ok = tt.Find(second.Title)
+	if !ok {
+		t.Fatal("missing source row")
+	}
+	tcPaneDrag(tt, row.Center(), input.Center())
+	if len(worklayout.Leaves(a.panes.tree)) != 2 || a.sessionID != second.ID || a.sessionDraft(first.ID) != (contracts.PromptReference{Kind: "session", ID: second.ID, Label: second.Title}).Markdown() {
+		t.Fatal("row drop on inactive composer duplicated a reference or split the pane")
 	}
 }

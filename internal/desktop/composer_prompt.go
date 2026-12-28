@@ -137,16 +137,9 @@ func (a *App) stylePromptAttachment(attachment *richtext.Attachment, ref contrac
 	// chip's icon, drawn on the same baseline, sits with the text beside it.
 	ascent := shape.ascent
 	attachment.Width, attachment.Height = shape.width+size+5, ascent
-	// A drop that repeats a reference already in the draft lights this chip
-	// instead of adding a second one, so the answer is where the user is
-	// looking (section 8).
-	markdown := ref.Markdown()
 	attachment.Draw = func(painter *ui.Painter, bounds ui.Rect) {
 		baseline := bounds.Y + bounds.H
 		ink := a.palette.Muted
-		if a.promptFlash.onComposer(a.sessionID, markdown) {
-			ink = a.palette.Accent
-		}
 		if glyph := assets.Icon(promptGlyph(ref)); glyph != nil {
 			painter.Icon(glyph, ui.Rect{X: bounds.X, Y: baseline - size*.86, W: size, H: size}, ink)
 		}
@@ -395,6 +388,9 @@ func (a *App) promptInput(focused bool, p composerSurfaceProps, s *promptEditor)
 	if *p.draft != s.raw {
 		*p.draft = s.raw
 		// History editors share the input control but own a different document.
+		if p.controls.pane != "" && s.scope != a.sessionID {
+			a.storeSessionDraft(s.scope, s.raw)
+		}
 		side := a.sideComposers[s.scope]
 		if p.draft == &a.draft && s.scope == a.sessionID || side != nil && p.draft == &side.Draft {
 			a.saveMessageDraft(s.scope, s.raw)

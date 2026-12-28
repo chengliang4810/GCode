@@ -7,6 +7,7 @@ import (
 )
 
 type sidebarState struct {
+	draggedSession         *ui.Signal[string]
 	projection             sidebarProjectionCache
 	revision               *ui.Signal[uint64]
 	dialogState            *sidebarDialogs
@@ -37,6 +38,13 @@ type sidebarState struct {
 	projectsClosed         bool
 	conversationsClosed    bool
 	limits                 map[string]int
+}
+
+func (s *sidebarState) conversationDrag() *ui.Signal[string] {
+	if s.draggedSession == nil {
+		s.draggedSession = ui.NewSignal("")
+	}
+	return s.draggedSession
 }
 
 type sidebarDialogs struct {

@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -287,6 +286,7 @@ func TestLeavesFollowConversationMetadata(t *testing.T) {
 		quiet := a.paneSession(inactive)
 		oldTitle := a.paneTitle(a.sessionOfLeaf(inactive), true)
 		const renamed = "Renamed quiet conversation"
+		a.storeSessionDraft(quiet, "Retain while renamed")
 		editSessions(t, a, func(sessions []contracts.Session) []contracts.Session {
 			for i := range sessions {
 				if sessions[i].ID == quiet {
@@ -301,6 +301,9 @@ func TestLeavesFollowConversationMetadata(t *testing.T) {
 		}
 		if !tt.HasText(renamed) {
 			t.Fatalf("the renamed conversation is not on screen: %v", tt.Texts())
+		}
+		if _, ok := tt.Find("Message to " + renamed); !ok || a.sessionDraft(quiet) != "Retain while renamed" {
+			t.Fatal("inactive input did not follow rename with its draft")
 		}
 		if tt.HasText(oldTitle) {
 			t.Fatalf("the old title %q stayed on screen", oldTitle)
@@ -335,7 +338,7 @@ func TestLeavesFollowConversationMetadata(t *testing.T) {
 			t.Fatal("the archived leaf lost its header close control")
 		}
 		if _, ok := tt.Find("Open conversation " + quietTitle); ok {
-			t.Fatal("the archived leaf still offers the old summary")
+			t.Fatal("the archived leaf still offers the old conversation")
 		}
 		// Pressing the placeholder must not focus the archived conversation.
 		if err := tt.Click("Open conversation Missing conversation"); err != nil {
@@ -491,35 +494,5 @@ func TestArchivedLeafLeavesTheSubscriptionScope(t *testing.T) {
 	}
 	if !slices.Contains(a.sessionScopeIDs(), active) {
 		t.Fatalf("the focused conversation %q left the scope: %v", active, a.sessionScopeIDs())
-	}
-}
-
-// boundedMessagePreview reads the same preview as folding the whole message
-// text, without joining a large reply first.
-func TestBoundedMessagePreviewMatchesFullMessageText(t *testing.T) {
-	messages := []contracts.Message{
-		{},
-		{Blocks: []contracts.Block{{Kind: "text", Text: "  hello   world  "}}},
-		{Blocks: []contracts.Block{
-			{Kind: "text", Text: "first line"},
-			{Kind: "code", Text: "ignored code"},
-			{Kind: "text", Text: ""},
-			{Kind: "text", Text: "\n second\n\nblock\t"},
-		}},
-		{Blocks: []contracts.Block{{Kind: "text", Text: strings.Repeat("word ", 400)}}},
-		{Blocks: []contracts.Block{
-			{Kind: "text", Text: strings.Repeat("a", 200)},
-			{Kind: "text", Text: strings.Repeat("b", 200)},
-		}},
-		{Blocks: []contracts.Block{{Kind: "text", Text: strings.Repeat("句子", 300)}}},
-		{Blocks: []contracts.Block{{Kind: "text", Text: "a"}, {Kind: "text", Text: "b"}}},
-	}
-	for i, message := range messages {
-		for _, limit := range []int{1, 2, 5, 30, paneDigestLimit} {
-			want := railPreviewText(contracts.MessageText(message), limit)
-			if got := boundedMessagePreview(message, limit); got != want {
-				t.Fatalf("message %d limit %d: bounded preview = %q, want %q", i, limit, got, want)
-			}
-		}
 	}
 }

@@ -2,12 +2,10 @@ package desktop
 
 import (
 	"fmt"
-	"gcode/internal/designsystem"
-	"strings"
-	"unicode"
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/worklayout"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -303,8 +301,14 @@ func (a *App) paneSessionLeaf(session string) (worklayout.PaneID, bool) {
 	return "", false
 }
 
-// sessionInPane reports whether a sidebar row's session already sits in a split
-// leaf, which is when its row carries the split marker (section 5).
+func (a *App) splitPanesVisible() bool {
+	if a.panes == nil {
+		return false
+	}
+	_, split := a.panes.tree.(*worklayout.Split)
+	return split && !a.paneTooNarrow(a.panes.tree)
+}
+
 func (a *App) sessionInPane(session string) bool {
 	if a.panes == nil || len(worklayout.Leaves(a.panes.tree)) < 2 {
 		return false
@@ -778,6 +782,7 @@ func (a *App) paneTreeView(tree worklayout.Tree, band float32, degraded bool) {
 				a.sessionPaneSeamHandle(seam.Path, area, origin, hovered)
 			}
 		}
+		a.sidebarConversationTarget()
 	})
 	ui.Effect(func() {
 		revision.Get()
@@ -786,12 +791,8 @@ func (a *App) paneTreeView(tree worklayout.Tree, band float32, degraded bool) {
 	})
 }
 
-// paneLeafState is what decides how one leaf draws: whether it holds the focus,
-// which conversation it shows, and whether that conversation is still there. It
-// is comparable, so the leaf only builds its content again when one of these
-// actually changed. The conversation's metadata is followed by its header and
-// its summary instead (section 5), so renaming a conversation or changing its
-// activity never rebuilds the conversation below them.
+// Each visible pane renders its own transcript and composer. The selected
+// pane also owns the window shortcuts and active editor.
 type paneLeafState struct {
 	live    bool
 	session string
@@ -842,25 +843,17 @@ func (a *App) paneLeafBox(key string, leaf worklayout.Leaf, rects, dropRects fun
 	return box
 }
 
-// sessionPaneLeaf places one conversation leaf: its header, then the conversation
-// it holds. The active leaf draws the live conversation in its own rect; every
-// other one draws the summary section 10 asks for instead of a second full
-// transcript, so one busy leaf never costs the others their frame.
 func (a *App) sessionPaneLeaf(leaf worklayout.Leaf, rects, dropRects func() map[worklayout.PaneID]worklayout.Rect, band, origin float32, header bool) {
 	id := leaf.ID
 	width := func() float32 { return float32(rects()[id].W) }
 	content := a.paneLeafBox("conversation-leaf:", leaf, rects, dropRects, origin)
 	content.Children(func() {
 		ui.DynamicOn(func() paneLeafState {
-			// The focus decides which leaf draws the conversation, a
-			// selection change decides which conversation the leaf holds, and
-			// a metadata change can archive or delete it, which turns the leaf
-			// into its placeholder.
+			a.paneRevision().Get()
 			a.activeSessionSignal().Get()
 			a.paneSessionUpdates().Get()
 			return a.paneLeafStateOf(id)
 		}, func(state paneLeafState) {
-			session, _ := a.sessionByID(state.session)
 			// A leaf holds its conversation's images for as long as it exists
 			// (section 9): closing one releases only what no other leaf still
 			// shows.
@@ -882,7 +875,11 @@ func (a *App) sessionPaneLeaf(leaf worklayout.Leaf, rects, dropRects func() map[
 					a.selectedChatView(a.livePaneFrame(id, width))
 					return
 				}
-				a.sessionPaneSummary(leaf, session, state.present)
+				if !state.present {
+					a.missingConversationPane(leaf.ID)
+					return
+				}
+				a.inactiveChatView(leaf, a.livePaneFrame(id, width))
 			})
 		})
 	})
@@ -986,185 +983,40 @@ func (a *App) paneGrip(leaf worklayout.Leaf, title string, visible func() bool) 
 	grip.Children(func() { icon("drag-handle", design.WorkspacePaneGripSize) })
 }
 
-// sessionPaneSummary is what a leaf that does not hold the active conversation
-// draws (section 10): the header keeps naming it and its activity, while the
-// body carries the conversation's newest words instead of a second full
-// transcript. Pressing it makes the leaf active.
-//
-// paneSummaryState is the comparable part of a leaf's summary: which
-// conversation it names and the title it currently carries. The selector reads
-// only values, so a rename reaches the summary without a window context.
-type paneSummaryState struct {
-	session string
-	title   string
-}
-
-// paneSummaryStateOf reads the summary state of one leaf.
-func (a *App) paneSummaryStateOf(pane worklayout.PaneID) paneSummaryState {
-	session := a.paneSession(pane)
-	row, _ := a.sessionByID(session)
-	return paneSummaryState{session: session, title: row.Title}
-}
-
-// A leaf whose conversation was deleted or archived (present false) draws the
-// placeholder section 9 asks for: a shape that says "gone", one line of text
-// naming why, and the close control that takes the leaf out of the layout.
-// Its header and its naming follow the conversation's metadata on their own.
-func (a *App) sessionPaneSummary(leaf worklayout.Leaf, session contracts.Session, present bool) {
-	// The summary names its conversation on its own, so a rename reaches it
-	// without rebuilding the rows the leaf projects.
-	ui.DynamicOn(func() paneSummaryState {
-		a.paneSessionUpdates().Get()
-		return a.paneSummaryStateOf(leaf.ID)
-	}, func(state paneSummaryState) {
-		title := a.paneTitle(contracts.Session{ID: state.session, Title: state.title}, present)
-		label := tr("Open conversation")
-		if title != "" {
-			label += " " + title
-		}
-		button := ui.Box().Key("pane-summary:"+string(leaf.ID)).Label(label).Role(ui.RoleButton).Focusable().
-			Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center))
-		button.OnClick(func() {
-			if present {
-				a.activatePane(leaf.ID)
-			}
+func (a *App) missingConversationPane(id worklayout.PaneID) {
+	title := tr("Missing conversation")
+	ui.Column().Label(tr("Open conversation")+" "+title).Style(s.Grow(1), s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Justify(s.Center), s.Padding(12, 0)).Children(func() {
+		ui.Box().Style(s.TextColor(a.palette.Faint)).Children(func() {
+			icon("dismiss-circle", design.WorkspacePanePlaceholderIcon)
 		})
-		button.Children(func() {
-			if !present {
-				ui.Column().Style(s.Gap(8), s.Align(s.Center), s.Justify(s.Center), s.Padding(12, 0)).Children(func() {
-					ui.Box().Style(s.TextColor(a.palette.Faint)).Children(func() {
-						icon("dismiss-circle", design.WorkspacePanePlaceholderIcon)
-					})
-					ui.Text(tr("This conversation is gone")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
-					close := inlineIconButton("close", paneCloseLabel(title)).OnClick(func() { a.closePane(leaf.ID) })
-					close.Key("pane-gone-close:" + string(leaf.ID))
-				})
-				return
-			}
-			a.sessionPaneDigest(session)
-			a.sessionPaneFlash(leaf.ID)
-		})
+		ui.Text(tr("This conversation is gone")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
+		close := inlineIconButton("close", paneCloseLabel(title)).OnClick(func() { a.closePane(id) })
+		close.Key("pane-gone-close:" + string(id))
 	})
 }
 
-// sessionPaneFlash answers a repeated reference dropped on an inactive leaf
-// (section 8): the chip is already in that leaf's draft, so the highlight
-// lands on the leaf itself while its composer is out of sight. The highlight
-// floats over the summary (and lets the pointer through), so appearing and
-// fading never moves the words or steals the summary's press.
-func (a *App) sessionPaneFlash(pane worklayout.PaneID) {
-	ui.DynamicOn(func() promptReferenceFlash {
-		a.promptFlashSignal().Get()
-		if !a.promptFlash.onPane(pane) {
-			return promptReferenceFlash{}
-		}
-		return a.promptFlash
-	}, func(flash promptReferenceFlash) {
-		if flash.markdown == "" {
-			return
-		}
-		label := tr("Reference already added") + ": " + a.promptReferenceLabel(flash.ref)
-		ui.Row().Key("pane-flash:"+string(pane)).Label(label).PassThrough(true).Style(
-			s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(12), s.Justify(s.Center), s.Align(s.Center),
-		).Children(func() {
-			ui.Row().Style(
-				s.Padding(4, 8), s.Radius(design.WorkspaceDropRadius), s.Gap(5), s.Align(s.Center),
-				s.Background(design.WorkspaceDropTint(a.palette, true)),
-				s.BorderWidth(design.WorkspaceShellBorder), s.BorderColor(a.palette.Accent),
-			).Children(func() {
-				icon(promptGlyph(flash.ref), 14)
-				ui.Text(a.promptReferenceLabel(flash.ref)).Style(
-					s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Accent), s.SingleLine(true),
-				)
+func (a *App) inactiveChatView(leaf worklayout.Leaf, view paneFrame) {
+	session := view.session
+	projection := a.transcriptProjectionFor(view.cache, session)
+	activate := func() { a.activatePane(leaf.ID) }
+	body := ui.Column().Key("pane-transcript:"+string(leaf.ID)).Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Overflow(s.Clip))
+	body.OnClick(activate)
+	body.Children(func() {
+		defer a.sessionStorageNotice(session)
+		a.renderSessionDetails(session, func(opacity func() float32) {
+			ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Opacity(opacity)).Children(func() {
+				ui.Spinner().Label(tr("Loading conversation…")).Style(s.TextColor(a.palette.Muted))
 			})
+		}, func() {
+			a.chatTranscriptList(view, projection, func() float32 { return 0 }, "pane-transcript-list:"+string(leaf.ID))
 		})
 	})
-}
-
-// paneDigestLimit bounds the summary a leaf reads of a conversation: enough to
-// tell one conversation from another, little enough to project on every frame.
-const paneDigestLimit = 240
-
-// paneDigest is the newest words of a conversation: the last entry that has
-// text, which is the reply while one arrives and the prompt while none has yet.
-func paneDigest(messages []contracts.Message) string {
-	for i := len(messages) - 1; i >= 0; i-- {
-		if text := boundedMessagePreview(messages[i], paneDigestLimit); text != "" {
-			return text
-		}
-	}
-	return ""
-}
-
-// boundedMessagePreview folds one message's text into a preview of at most
-// limit runes the way railPreviewText folds a whole string, without joining a
-// large reply first: a streaming conversation only ever has its prefix read.
-func boundedMessagePreview(message contracts.Message, limit int) string {
-	if limit <= 0 {
-		return ""
-	}
-	runes := make([]rune, 0, limit+1)
-	space, started := false, false
-	for _, block := range message.Blocks {
-		if block.Kind != "text" || block.Text == "" {
-			continue
-		}
-		// MessageText puts a blank line between the text blocks; whitespace
-		// folds to one space either way.
-		if started && !space {
-			space = true
-		}
-		for _, r := range block.Text {
-			if unicode.IsSpace(r) {
-				space = len(runes) > 0
-				continue
-			}
-			if space {
-				runes = append(runes, ' ')
-				space = false
-			}
-			runes = append(runes, r)
-			started = true
-			if len(runes) > limit {
-				return strings.TrimSpace(string(runes[:limit-1])) + "…"
-			}
-		}
-	}
-	return string(runes)
-}
-
-// sessionPaneDigest draws the body of an inactive leaf: the conversation's
-// newest words, and while it works, the same status line its transcript would
-// show. The header above already names the conversation and draws its activity
-// glyph, so the body never repeats either.
-func (a *App) sessionPaneDigest(session contracts.Session) {
-	column := ui.Column().Style(
-		s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0),
-		s.Justify(s.Center), s.Padding(0, 16), s.Gap(8),
-	)
-	column.Children(func() {
-		ui.DynamicOn(a.workingDisplayReader(session.ID), func(status workingDisplay) {
-			if !status.visible {
-				return
-			}
-			ui.Text(status.caption).Style(
-				s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.SingleLine(true),
-			)
-		})
-		ui.DynamicOn(func() string {
-			a.transcriptUpdates().Get()
-			return paneDigest(a.state.Messages[session.ID])
-		}, func(text string) {
-			if text == "" {
-				ui.Text(tr("No messages yet")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Faint))
-				return
-			}
-			ui.Text(text).Style(
-				s.MaxLines(3), s.FontSize(design.TextSize(design.TextBase)),
-				s.TextColor(a.palette.Muted),
-			)
-		})
-	})
+	type composerMetadata struct{ title, model, reasoning string }
+	ui.DynamicOn(func() composerMetadata {
+		a.paneSessionUpdates().Get()
+		current := a.sessionOfLeaf(leaf.ID)
+		return composerMetadata{current.Title, current.ModelID, current.ReasoningLevel}
+	}, func(composerMetadata) { a.splitComposer(leaf, view) })
 }
 
 // paneGripLabel and paneCloseLabel name a header's controls after the

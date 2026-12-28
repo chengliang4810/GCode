@@ -437,6 +437,9 @@ func (a *App) transcriptTableActions(table transcriptTableData, state *transcrip
 }
 
 func (a *App) addTranscriptTableToDraft(sessionID, table string) {
+	if sessionID != a.sessionID && a.sessionInPane(sessionID) {
+		a.selectSession(sessionID)
+	}
 	draft, focus := &a.draft, &a.focusComposer
 	if side := a.sideComposers[sessionID]; sessionID != a.sessionID && side != nil {
 		for _, session := range a.state.Sessions {

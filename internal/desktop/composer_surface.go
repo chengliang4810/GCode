@@ -5,6 +5,7 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
 	"gcode/internal/workbench"
+	"gcode/internal/worklayout"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
@@ -319,7 +320,13 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 					input.Focus()
 				}
 			})
-			ui.Watch(input.Focused, func(focused, _ bool) { p.input.focused = focused })
+			ui.Watch(input.Focused, func(focused, _ bool) {
+				p.input.focused = focused
+				if focused && p.controls.pane != "" {
+					a.focusComposer = true
+					a.activatePane(p.controls.pane)
+				}
+			})
 			input.DrawOver(func(_ *ui.Painter, bounds ui.Rect) { p.input.bounds = bounds })
 			defaultPlaceholder := tr("Do anything…")
 			ui.Text(func() string {
@@ -423,12 +430,14 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 		})
 	})
 	a.promptPanel(composer, p, prompt, func() { input.Focus() })
-	// A repeated reference lights its chip without changing the draft, so the
-	// composer repaints when that highlight starts or ends.
-	ui.Effect(func() {
+	// Highlight the receiving editor even if the referenced chip is scrolled out of view.
+	composer.Style(s.Dynamic(func() s.Attr {
 		a.promptFlashSignal().Get()
-		composer.Repaint()
-	})
+		if !p.editing && a.promptFlash.markdown != "" && a.promptFlash.session == p.controls.sessionID {
+			return s.BorderColor(a.palette.Accent)
+		}
+		return s.Of()
+	}))
 	if p.onFilesDrop != nil {
 		over := ui.NewSignal(false)
 		composer.OnFileDrop(p.onFilesDrop).OnFileDragOver(over.Set).Style(s.Dynamic(func() s.Attr {
@@ -437,6 +446,15 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			}
 			return s.Of()
 		}))
+	}
+	if p.fileDrop != nil && p.controls.side == nil {
+		if leaf, ok := leafOf(a.paneRegion().tree, a.paneSessionLeafID(p.controls.sessionID)); ok {
+			a.bindConversationDrop(composer, leaf, func(ui.Point) worklayout.Zone { return worklayout.ZoneCenter })
+			composer.Style(s.When(func() bool {
+				drop := a.paneDropSignal().Get()
+				return drop.Visible && !drop.Disabled && drop.Intent.Kind == worklayout.IntentReference && drop.Target == leaf.ID
+			}, s.BorderColor(a.palette.Accent)))
+		}
 	}
 	if p.fileDrop != nil {
 		composer.OnDrop(func(file workbench.FileDrag, at ui.Point) { p.fileDrop.drop(file, at) })

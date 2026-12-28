@@ -80,10 +80,8 @@ type Intent struct {
 // Whether the split actually fits is SplitAt's decision: an IntentSplit whose
 // SplitAt returns false is the documented "disabled but visible" band.
 //
-// Actions that would make no sense are IntentNone rather than a special value:
-// an opened session is never referenced (it cannot reference itself) and is
-// moved instead, a payload dropped on its own leaf is a bounce, and a file or
-// prompt item over an edge band is disabled.
+// A session can reference a different conversation even if both are open.
+// Dropping on its own pane never moves or references it.
 func Resolve(payload Payload, zone Zone, target Target) Intent {
 	side, band := zone.Side()
 	source := payload.Pane
@@ -91,8 +89,11 @@ func Resolve(payload Payload, zone Zone, target Target) Intent {
 	switch payload.Kind {
 	case PayloadSession:
 		if payload.Open {
-			if !band || !moving {
+			if !moving {
 				return Intent{Kind: IntentNone}
+			}
+			if !band {
+				return reference(target)
 			}
 			return Intent{Kind: IntentMove, Side: side, Source: source}
 		}
