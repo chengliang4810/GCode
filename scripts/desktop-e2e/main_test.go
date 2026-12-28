@@ -106,6 +106,22 @@ func TestPruneRunsKeepsNewestRunsOnly(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	for _, name := range []string{"20261214-100000-1", "20261214-110000-2", "20261214-120000-3", "20261214-130000-4", "20261214-140000-5"} {
+		if err := os.WriteFile(filepath.Join(dir, name, completedMarker), []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"20261213-090000-8", "20261213-090001-9"} {
+		if err := os.Mkdir(filepath.Join(dir, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name, "notes.txt"), []byte("keep"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "20261213-090001-9", completedMarker), []byte("20261213-090001-0"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	if err := pruneRuns(dir, 2); err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +133,7 @@ func TestPruneRunsKeepsNewestRunsOnly(t *testing.T) {
 	for _, entry := range entries {
 		remaining = append(remaining, entry.Name())
 	}
-	want := []string{"20261214-130000-4", "20261214-140000-5", "handwritten-notes"}
+	want := []string{"20261213-090000-8", "20261213-090001-9", "20261214-130000-4", "20261214-140000-5", "handwritten-notes"}
 	if !reflect.DeepEqual(remaining, want) {
 		t.Fatalf("remaining=%v; want %v", remaining, want)
 	}

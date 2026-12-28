@@ -2,6 +2,8 @@
 
 ## 执行
 
+逐帧检查与移动端对应场景见[交互动效与验收](interaction-motion.md)。永久删除的最终确认使用 `app.holdDelete` 发送按下和释放事件，检查按住不足 2 秒时按钮仍在，提交后再核对业务状态。仅点击确认按钮不会删除数据。
+
 从仓库根目录运行。Windows、Linux 和 macOS 默认使用 MyGo 内存平台。测试机需要可执行的 Git、平台 Shell 和当前仓库指定的 Go 工具链。测试使用独立进程和数据目录，普通桌面应用可以保持运行。
 
 ```sh
@@ -12,7 +14,9 @@ go vet -tags='e2e,gcode_headless_e2e' ./internal/e2e ./cmd/gcode
 go run ./scripts/desktop-e2e
 ```
 
-`make e2e` 调用同一入口。完整套件按 `TestDesktop` 前缀运行。可通过 `-run` 定位失败项，`-timeout` 指定整个套件的超时，`-out-dir` 在当前 checkout 内指定证据目录。只匹配跳过用例或未匹配任何测试时，驱动返回失败。
+`make e2e` 调用同一入口。完整套件按 `TestDesktop` 前缀运行，默认超时 30 分钟。模型重试用例包含实际指数退避。可通过 `-run` 定位失败项，`-timeout` 指定整个套件的超时，`-out-dir` 可在当前 checkout 或默认临时证据目录内指定子目录。只匹配跳过用例或未匹配任何测试时，驱动返回失败。
+
+Windows 下建议用短路径保存证据。工作树用例会在证据目录中创建 Git 仓库和工作树。如果创建确认框提示 `fatal: '$GIT_DIR' too big`，请缩短 `-out-dir` 后重跑，保留原有失败截图和日志。
 
 ```sh
 go run ./scripts/desktop-e2e -run '^TestDesktopLocalSettingsPersistence$'
@@ -22,6 +26,57 @@ go run ./scripts/desktop-e2e -native -timeout 30m -out-dir output/native-e2e
 
 `-native` 打开真实窗口，需要可用图形会话。应用图标、Windows 标题栏、系统托盘与 WebView 导航按平台运行。Linux 可使用 `xvfb-run -a go run ./scripts/desktop-e2e -native`。系统输入法、WebView 实际画面和视觉一致性另行验收。
 
+## 外部浏览器验收
+
+测试只用回环站点和测试进程创建的临时目录。下列路径为示例，在单独的测试终端中设置。真实浏览器用例不传对应环境变量时会跳过，常规包测试不能代替真实浏览器验收。
+
+```powershell
+$env:GCODE_TEST_CFT = 'C:\qa\chrome-win64\chrome.exe'
+$env:GCODE_TEST_PUPPETEER = 'C:\qa\extension-driver'
+npm install --prefix $env:GCODE_TEST_PUPPETEER --ignore-scripts --no-save puppeteer-core@26.3.0
+go test -tags=integration -count=1 -v ./internal/host -run '^TestChromeAction$'
+
+$env:GCODE_TEST_PINCHTAB = 'C:\qa\pinchtab.exe'
+$env:GCODE_TEST_CHROME = $env:GCODE_TEST_CFT
+go test -tags=integration -count=1 -v ./internal/host -run '^TestManagedBrowserLifetimes$'
+go test -count=1 -v ./internal/browser/pinchtab ./internal/host ./cmd/gcode-server -run 'TestReal|TestHeadlessBrowser|TestInstallBrowser'
+go run ./scripts/desktop-e2e -run '^TestDesktop(BrowserEngines|IsolatedBrowser)$'
+```
+
+使用 [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/) 159 或支持触发扩展按钮的更新测试版本。驱动使用 [Puppeteer 的扩展操作](https://pptr.dev/guides/chrome-extensions)，打开实际弹窗并确认授权，核对读取、输入、点击、导航、撤销、重新授权、禁止跨站与含密码框的页面。可将 `GCODE_TEST_CFT_EVIDENCE` 指向已有的截图目录。测试不会连接日常使用的 Chrome。
+
+使用与当前架构匹配的 PinchTab 官方版本。检查两份会话的独立目录和页面存储、截图、输入、导航、取消、进程退出、闲置回收、归档后拒绝旧操作，以及无桌面宿主接收的工具集合。桌面自动化核对两个不同对话的选择和重启后重置。设置 `GCODE_TEST_PINCHTAB` 后，再从标题栏选择隔离浏览器并发送对话，验证宿主完成打开网页、读取、检查元素、截图和关闭，且页面不出现在内置浏览器中。
+
+导出可分发的扩展用 `go run ./scripts/export-chrome-extension output/browser`，加载生成的 `chrome-extension` 目录。
+
+## 浏览器原生回归
+
+```sh
+go test -count=1 ./internal/browser/...
+node --test internal/browser/extension_test.js
+go test -count=1 ./internal/desktop ./internal/workbench ./internal/host ./internal/session ./internal/remote ./hostkit ./cmd/gcode-server -run 'Browser'
+go run ./scripts/desktop-e2e -native -run '^TestDesktop(AgentBrowser|BrowserEngines|IsolatedBrowser|BrowserLive|BrowserPersonal|BrowserTranslation|LocalTranscriptLinks)$' -timeout 20m
+```
+
+原生测试使用独立数据目录、本机页面和临时配对设备。浏览器通过原生图层合成，桌面自动化截图中的网页区域可能为空。检查 `agent-webview.png`、`before-input.jpg`、`after-input.jpg`、`background.jpg` 及 Windows 上的 `minimized.jpg`。测试核对提交后的标题和实际画面颜色、停止共享后的访问拒绝、跳转后旧画面的输入拒绝。双进程用例通过配对连接第二个桌面客户端，在远程标签之间切换、输入并提交表单。检查中文界面 `desktop-peer-light` 和 `desktop-peer-dark` 两个目录里的 `remote-tabs.png`、`remote-form.png`。
+
+直连和本机 Go 中继使用同一个配对设备访问同一页。验证画面不变时经中继取图省去 JPEG 正文，停止共享后两条路径都拒绝继续取图。检查中继流量计数，避免把直连当成中继。
+
+个人标签用例覆盖快捷键、独立环境和重启恢复。打开个人小窗后切换对话，检查小窗只在原对话中显示，展开和隐藏小窗都不会重新请求网页。选区翻译在真实网页上验证请求内容、文字替换、保留原有链接、取消和恢复原文。智能体用例由本机协议测试端驱动全部 14 个浏览器工具，验证单页应用导航、收起工作区时的小窗拖动、接管和交还控制。接管时模型请求仍在进行，应等待工具栏消失再检查预览状态。真实供应商和手机手势需单独验收。
+
+小窗边界和双击复位由 `TestBrowserPreviewMovesWithinWindow` 验证。网页原生层的完整裁剪范围、遮挡位置和点击归属用 `go test -count=1 github.com/egoist/mygo/ui -run 'TestWebView(InPreview|PreviewCover|IgnoreInput)'` 检查。
+
+### Android 配对和网页输入
+
+此项只使用名为 `GCodeBrowserQa`、已安装本次测试包的全新隔离模拟器。确认 `adb` 在 PATH 中，将下例设备号换为该模拟器的实际序列号。在 Windows PowerShell 运行以下命令。
+
+```powershell
+$env:GCODE_BROWSER_TEST_EMULATOR = "emulator-5612"
+go run ./scripts/desktop-e2e -native -run '^TestDesktopBrowserAndroid$' -timeout 9m
+```
+
+测试用一次性邀请配对，在桌面设置中授权，通过手机打开宿主本机的网页、点击输入框和发送文字。核对本机 HTTP 服务收到的提交和手机显示的标题。撤权后检查手机清空画面、标签和输入入口，再授权后恢复原页并确认表单只提交一次。Android 保留防截屏设置，测试通过无障碍节点定位网页区域。扫码、实际移动网络和真机输入法另行验收。
+
 ## 测试边界
 
 除普通 Go 测试外，桌面和工作台的组件测试在同包 `*_test.go` 中使用 `ui.Tester`，通过真实业务核心与隔离存储执行操作。E2E 位于 `internal/e2e`，通过 MyGo `plugins/automation` 操作应用。驱动先检查 MyGo 源码锁与普通构建的依赖，再构建带 `e2e` 标签的桌面程序。内存平台额外使用 `gcode_headless_e2e` 标签。自动化连接仅用于测试进程，桌面与本机核心直接调用 Go 接口。
@@ -29,6 +84,7 @@ go run ./scripts/desktop-e2e -native -timeout 30m -out-dir output/native-e2e
 | 范围 | 操作与结果 |
 | --- | --- |
 | 配置与资源 | 通过设置页保存通用设置、供应商、模型与凭据，检查设置、模型和凭据分开存放。重启后检查选择、目录和项目指令。 |
+| 看板、军团与记忆 | `TestDesktopLocalProjectWork` 在中文深浅主题下添加项目记忆，建卡、启动、验收，部署标准小队，确认计划并验收，重启宿主回读三个模块和七个会话。 |
 | 模型请求诊断 | `TestDesktopLocalModelRequests` 在中文浅色和英文深色主题中核对默认关闭、空列表、配置持久化和重启回读，使用独立本地 HTTP 服务返回 2000 输入和 500 缓存 Token，把最早一条请求设为 25 小时前，重启后核对目录已删除且其余 41 条或 21 条仍在，检查请求列表首末页和相邻页切换、早期请求详情、25.0% 命中率、项目指令分项、各详情页和长消息翻页。 |
 | Hook 凭据 | `TestDesktopLocalHookCredentials` 校验重启后只在凭据文件中保留 HTTP 请求头，重命名 Hook 后继续生效，清空后不再保留。 |
 | 会话与任务 | 发送消息，检查流式输出、插话、提问和显式提交，检查 Goal、计划、任务进度、子代理与工具调用的状态。 |
@@ -49,9 +105,13 @@ go run ./scripts/desktop-e2e -native -timeout 30m -out-dir output/native-e2e
 
 `TestDesktopLocalLongSessionSwitch` 可通过 `GCODE_SESSION_SOAK` 增加切换轮次。值 `1` 使用 80 轮，`markdown` 使用富文本并运行 12 轮，`extended` 使用富文本并运行 240 轮。延长测试时相应提高 `-timeout`。
 
+## 对话交互录制
+
+在仓库根目录设置 `GCODE_MOTION_EVIDENCE` 为新的绝对目录，运行 `go test -count=1 ./internal/desktop -run '^TestConversationMotionEvidence$'`。用例通过 `ui.Tester` 操作隔离宿主，按每秒 30 帧的固定时钟输出 1200 × 800 的 PNG 序列，覆盖发送、回复、侧栏、命令面板和设置导航。它能检查布局和动作顺序。判断实际帧率还需在目标设备测量。
+
 ## 证据
 
-驱动打印当次证据目录，默认位于系统临时目录下的 `gcode-desktop-e2e`。同一输出目录保留最近三次运行，重要证据在后续运行前单独保存。驱动在运行结束后清理测试可执行文件。
+驱动打印当次证据目录，默认位于系统临时目录下的 `gcode-desktop-e2e`。同一输出目录保留最近三次已完成的运行。清理仅处理目录名符合运行规则、且 `.gcode-desktop-e2e-complete` 内容与目录名一致的目录。运行中的目录和旧版未标记目录保留。重要证据在后续运行前单独保存。驱动在运行结束后清理测试可执行文件。
 
 - `evidence.json` 记录平台、渲染模式、构建标签、程序摘要、顶层通过项、状态和真实供应商验证范围。
 - `build.log` 与 `tests.log` 记录编译、执行、跳过和失败原因。失败时结合用例目录中的应用日志、无障碍树与截图排查。

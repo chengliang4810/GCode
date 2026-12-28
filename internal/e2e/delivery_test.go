@@ -221,11 +221,14 @@ func checkBackgroundNotifications(t *testing.T, compact bool) {
 	const (
 		request     = "Check the service and inspect the changes"
 		task        = "Review the modified files"
+		report      = "review-in-progress-792"
 		shellResult = "service-response-4398"
 		agentResult = "review-complete-3918"
 	)
 	var calls, shellCalls, childCalls atomic.Int32
 	shell, child := make(chan struct{}), make(chan struct{})
+	started, proceed := make(chan struct{}), make(chan struct{})
+	requestReport := sync.OnceFunc(func() { close(proceed) })
 	finishShell := sync.OnceFunc(func() { close(shell) })
 	finishChild := sync.OnceFunc(func() { close(child) })
 	wait := func(r *http.Request, gate <-chan struct{}) bool {
@@ -274,7 +277,9 @@ func checkBackgroundNotifications(t *testing.T, compact bool) {
 		}
 		reply := func(s string) { send(map[string]any{"content": s}, "stop") }
 		call := func(tool string, args map[string]any) {
-			args["run_in_background"] = true
+			if tool == "shell" || tool == "subagent" {
+				args["run_in_background"] = true
+			}
 			encoded, err := json.Marshal(args)
 			if err != nil {
 				t.Error(err)
@@ -282,11 +287,28 @@ func checkBackgroundNotifications(t *testing.T, compact bool) {
 			}
 			send(map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": "invoke-" + tool, "function": map[string]any{"name": tool, "arguments": string(encoded)}}}}, "tool_calls")
 		}
-		last := body.Messages[len(body.Messages)-1]
-		if last.Role == "user" && strings.Contains(string(last.Content), task) {
-			childCalls.Add(1)
-			if wait(r, child) {
-				reply(agentResult)
+		for _, msg := range body.Messages {
+			if msg.Role != "user" || !strings.Contains(string(msg.Content), task) {
+				continue
+			}
+			switch childCalls.Add(1) {
+			case 1:
+				close(started)
+				if wait(r, proceed) {
+					reply("Review started.")
+				}
+			case 2:
+				if !strings.Contains(string(raw), "Report the first finding") {
+					t.Error("child did not receive the coordinator message")
+				}
+				call("respond_to_coordinator", map[string]any{"summary": "First finding", "message": report})
+			case 3:
+				if wait(r, child) {
+					reply(agentResult)
+				}
+			default:
+				t.Error("extra worker request")
+				http.Error(w, "unexpected request", http.StatusBadRequest)
 			}
 			return
 		}
@@ -299,16 +321,33 @@ func checkBackgroundNotifications(t *testing.T, compact bool) {
 			}
 			call("subagent", map[string]any{"agent": "Explore", "task": task})
 		case 3:
-			if !strings.Contains(string(raw), "Background subagent started.") {
+			var content string
+			_ = json.Unmarshal(body.Messages[len(body.Messages)-1].Content, &content)
+			_, after, ok := strings.Cut(content, "Background subagent started. child_session_id: ")
+			if !ok || len(strings.Fields(after)) == 0 {
 				t.Error("missing child session id")
+				reply("Agent unavailable")
+				return
+			}
+			if wait(r, started) {
+				call("send_message", map[string]any{"to": strings.Fields(after)[0], "summary": "Ask for progress", "message": "Report the first finding"})
+			}
+		case 4:
+			if !strings.Contains(string(raw), "Message queued") {
+				t.Error("coordinator could not contact child")
 			}
 			reply("Two checks started.")
-		case 4:
+		case 5:
 			if strings.Count(string(raw), shellResult) != 1 || !strings.Contains(string(raw), "Background command task_") || strings.Contains(string(raw), agentResult) {
 				t.Error("unexpected command notification")
 			}
 			reply("Service check finished.")
-		case 5:
+		case 6:
+			if strings.Count(string(raw), report) != 1 || strings.Contains(string(raw), agentResult) {
+				t.Error("incorrect progress notification")
+			}
+			reply("Review in progress.")
+		case 7:
 			if strings.Count(string(raw), agentResult) != 1 || !strings.Contains(string(raw), "Background subagent result:") {
 				t.Error("unexpected subagent notification")
 			}
@@ -320,6 +359,7 @@ func checkBackgroundNotifications(t *testing.T, compact bool) {
 	}))
 	defer provider.Close()
 	defer finishChild()
+	defer requestReport()
 	defer finishShell()
 	app, data, id := openDeliveryApp(t, provider.URL, contracts.DeliverySteer, compact)
 	submitInput(t, app, request, "Send message")
@@ -332,16 +372,23 @@ func checkBackgroundNotifications(t *testing.T, compact bool) {
 			if err != nil {
 				return err
 			}
-			if shellCalls.Load() != 1 || childCalls.Load() != 1 || calls.Load() != int32(turns+2) || len(state.Sessions) != 2 || len(state.Runs) != turns+1 || len(state.Queue) != 0 {
+			wantChild := int32(1)
+			if turns >= 3 {
+				wantChild = 3
+			}
+			pending := slices.ContainsFunc(state.Queue, func(q contracts.QueuedMessage) bool {
+				return turns >= 3 || q.Source != contracts.QueueCoordinator
+			})
+			if shellCalls.Load() != 1 || childCalls.Load() != wantChild || calls.Load() != int32(turns+3) || len(state.Sessions) != 2 || len(state.Runs) != turns+1 || pending {
 				return fmt.Errorf("shell=%d child=%d parent=%d sessions=%d turns=%d queued=%d", shellCalls.Load(), childCalls.Load(), calls.Load(), len(state.Sessions), len(state.Runs), len(state.Queue))
 			}
 			for _, run := range state.Runs {
-				if (run.SessionID == id || turns == 3) && run.Status != contracts.RunStatusCompleted {
+				if (run.SessionID == id || turns == 4) && run.Status != contracts.RunStatusCompleted {
 					return fmt.Errorf("run %s is %s", run.ID, run.Status)
 				}
 			}
 			want, label := "running", "Running"
-			if turns == 3 {
+			if turns == 4 {
 				want, label = "completed", "Completed"
 			}
 			users, agents := 0, 0
@@ -369,10 +416,24 @@ func checkBackgroundNotifications(t *testing.T, compact bool) {
 			if !activityTreeContains(tree, text) {
 				return fmt.Errorf("main conversation has not rendered %q", text)
 			}
-			if compact && turns == 1 && !opened {
+			if turns == 1 && !opened {
+				var messageGroup string
+				for _, node := range tree.Nodes {
+					var key string
+					if json.Unmarshal(node.Key, &key) == nil && strings.HasPrefix(key, "activity-toggle:") && (compact || strings.HasSuffix(key, ":invoke-send_message")) {
+						messageGroup = key
+						break
+					}
+				}
+				if messageGroup == "" {
+					return fmt.Errorf("missing message tool record")
+				}
 				opened = true
-				app.act(app.awaitKeyPrefix("activity-toggle:"), "press", "")
+				app.act(messageGroup, "press", "")
 				return fmt.Errorf("opening activity")
+			}
+			if turns == 1 && !activityTreeContains(tree, "Message agent: Ask for progress") {
+				return fmt.Errorf("missing coordinator message label")
 			}
 			node, err := tree.findKey("transcript-agent:" + childID)
 			if err != nil {
@@ -411,8 +472,11 @@ func checkBackgroundNotifications(t *testing.T, compact bool) {
 	app.capture("waiting-for-tasks")
 	finishShell()
 	awaitTurn("Service check finished.", 2)
+	requestReport()
+	awaitTurn("Review in progress.", 3)
+	app.capture("progress-received")
 	finishChild()
-	awaitTurn("Both checks finished.", 3)
+	awaitTurn("Both checks finished.", 4)
 	app.capture("both-tasks-completed")
 	app.act("session-agents-ended:"+id, "press", "")
 	ended := app.waitKey("directory-agent:" + childID)

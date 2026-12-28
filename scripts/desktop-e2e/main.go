@@ -28,14 +28,13 @@ const (
 	evidenceRunsToKeep = 3
 )
 
-// runDirPattern matches the timestamp-prefixed directories os.MkdirTemp creates
-// for a single run, so pruning never deletes unrelated evidence content.
+// A matching name is only a candidate. Pruning also requires a completion marker.
 var runDirPattern = regexp.MustCompile(`^\d{8}-\d{6}-\d+$`)
 
 func main() {
 	out := flag.String("out-dir", "", "Evidence directory; empty uses the system temporary directory")
 	filter := flag.String("run", "TestDesktop", "Go test name expression")
-	timeout := flag.Duration("timeout", 10*time.Minute, "Test suite timeout")
+	timeout := flag.Duration("timeout", 30*time.Minute, "Test suite timeout")
 	native := flag.Bool("native", false, "Open real desktop windows for platform-specific verification")
 	flag.Parse()
 	if flag.NArg() != 0 {
@@ -88,9 +87,6 @@ func execute(out, filter string, timeout time.Duration, native bool) (resultErr 
 	if err != nil {
 		return err
 	}
-	if err := pruneRuns(output, evidenceRunsToKeep); err != nil {
-		fmt.Fprintln(os.Stderr, "desktop-e2e: prune old evidence:", err)
-	}
 	// The test binary is rebuilt on every run and is never evidence: keep it out
 	// of the evidence directory and delete it as soon as the run finishes.
 	binDir, err := os.MkdirTemp("", "gcode-e2e-")
@@ -118,6 +114,14 @@ func execute(out, filter string, timeout time.Duration, native bool) (resultErr 
 		data, err := json.MarshalIndent(report, "", "  ")
 		if err == nil {
 			err = os.WriteFile(filepath.Join(runDir, "evidence.json"), append(data, '\n'), 0600)
+		}
+		if err == nil {
+			err = os.WriteFile(filepath.Join(runDir, completedMarker), []byte(filepath.Base(runDir)), 0600)
+		}
+		if err == nil {
+			if pruneErr := pruneRuns(output, evidenceRunsToKeep); pruneErr != nil {
+				fmt.Fprintln(os.Stderr, "desktop-e2e: prune old evidence:", pruneErr)
+			}
 		}
 		resultErr = errors.Join(resultErr, removeErr, err)
 	}()
@@ -336,9 +340,25 @@ func withinEvidenceRoot(path string) bool {
 	return false
 }
 
-// pruneRuns keeps the newest evidence run directories and deletes the rest.
-// Only timestamp-prefixed run directories are touched so a user-supplied
-// -out-dir with unrelated content is never pruned.
+const completedMarker = ".gcode-desktop-e2e-complete"
+
+func completedRun(dir, name string) bool {
+	path := filepath.Join(dir, name)
+	entry, err := os.Lstat(path)
+	if err != nil || !entry.IsDir() {
+		return false
+	}
+	marker := filepath.Join(path, completedMarker)
+	info, err := os.Lstat(marker)
+	if err != nil || !info.Mode().IsRegular() || info.Size() != int64(len(name)) {
+		return false
+	}
+	data, err := os.ReadFile(marker)
+	return err == nil && string(data) == name
+}
+
+// Only a completed run belongs to the retention set. Active runs and user
+// directories can have the same timestamp pattern.
 func pruneRuns(dir string, keep int) error {
 	if keep < 1 {
 		return nil
@@ -349,17 +369,18 @@ func pruneRuns(dir string, keep int) error {
 	}
 	runs := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		if entry.IsDir() && runDirPattern.MatchString(entry.Name()) {
+		if entry.IsDir() && runDirPattern.MatchString(entry.Name()) && completedRun(dir, entry.Name()) {
 			runs = append(runs, entry.Name())
 		}
 	}
 	if len(runs) <= keep {
 		return nil
 	}
-	slices.Sort(runs)
 	var result error
 	for _, name := range runs[:len(runs)-keep] {
-		result = errors.Join(result, os.RemoveAll(filepath.Join(dir, name)))
+		if completedRun(dir, name) {
+			result = errors.Join(result, os.RemoveAll(filepath.Join(dir, name)))
+		}
 	}
 	return result
 }
