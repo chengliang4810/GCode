@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"gcode/internal/appinfo"
@@ -21,8 +22,9 @@ import (
 
 // Client owns the shared outbound HTTP transport, not Agent execution state.
 type Client struct {
-	HTTP        *http.Client
-	RetryPolicy RetryPolicy
+	HTTP          *http.Client
+	RetryPolicy   RetryPolicy
+	cacheRefusals sync.Map // target scope -> struct{}, learned only after a successful request without hints
 }
 
 // RequestTimeout is the time budget shared by HTTP response headers and context summaries.
@@ -40,8 +42,9 @@ func NewClient() *Client {
 }
 
 type adapterTarget struct {
-	model Model
-	scope string
+	model     Model
+	scope     string
+	skipCache bool
 }
 
 // adapter is the complete wire boundary. Adding a protocol does not change the
@@ -63,6 +66,9 @@ type WireRecorder interface {
 type Gateway struct {
 	Recorder          WireRecorder
 	DiagnosticSecrets []string
+	RetryBudget       *RetryBudget
+	StreamIdleTimeout time.Duration
+	cacheRefusals     *sync.Map
 	http              *http.Client
 	provider          Provider
 	target            adapterTarget
@@ -97,10 +103,16 @@ func (c *Client) Bind(provider Provider, selected Model) (*Gateway, error) {
 	if retry.MaxRetries < 0 || retry.BaseDelay < 0 || retry.MaxDelay < 0 {
 		return nil, errors.New("retry limits and delays must be nonnegative")
 	}
+	idle := time.Minute
+	if slices.ContainsFunc(selected.ReasoningLevels, func(level string) bool { return level != "none" }) {
+		idle = 4 * time.Minute
+	}
 	return &Gateway{
 		http: c.HTTP, provider: provider, adapter: wire,
-		target: adapterTarget{model: selected, scope: continuationScope(provider, selected)},
-		retry:  retry,
+		StreamIdleTimeout: idle,
+		cacheRefusals:     &c.cacheRefusals,
+		target:            adapterTarget{model: selected, scope: continuationScope(provider, selected)},
+		retry:             retry,
 	}, nil
 }
 
@@ -201,6 +213,17 @@ func (g *Gateway) Stream(ctx context.Context, input Request, emit func(Delta) er
 	return g.StreamWithAttempts(ctx, input, emit, nil)
 }
 
+func (g *Gateway) encode(input Request, target adapterTarget) ([]byte, error) {
+	payload, err := g.adapter.encode(input, target)
+	if err != nil {
+		return nil, err
+	}
+	if input.Temperature != nil && len(target.model.ReasoningLevels) == 0 {
+		payload["temperature"] = *input.Temperature
+	}
+	return json.Marshal(payload)
+}
+
 // StreamWithAttempts observes each physical request for accounting. The retry
 // loop and request identity are the same as Stream; observers cannot add retries.
 func (g *Gateway) StreamWithAttempts(ctx context.Context, input Request, emit func(Delta) error, record func(Result) error) (result Result, callErr error) {
@@ -226,14 +249,18 @@ func (g *Gateway) StreamWithAttempts(ctx context.Context, input Request, emit fu
 	if n := input.MaxOutputTokens; n > 0 && (target.model.MaxOutput == 0 || target.model.MaxOutput > n) {
 		target.model.MaxOutput = n
 	}
-	payload, err := g.adapter.encode(input, target)
-	if err != nil {
-		return Result{}, err
+	_, target.skipCache = g.cacheRefusals.Load(target.scope)
+	var prefix string
+	if g.provider.Protocol == Messages && slices.ContainsFunc(input.History, func(m Message) bool {
+		return m.Continuation != nil && m.Continuation.prefix != nil && m.Continuation.scope == target.scope
+	}) {
+		var err error
+		input, prefix, err = bindMessagesPrefix(input, target.scope)
+		if err != nil {
+			return Result{}, err
+		}
 	}
-	if input.Temperature != nil && len(target.model.ReasoningLevels) == 0 {
-		payload["temperature"] = *input.Temperature
-	}
-	body, err := json.Marshal(payload)
+	body, err := g.encode(input, target)
 	if err != nil {
 		return Result{}, err
 	}
@@ -242,19 +269,31 @@ func (g *Gateway) StreamWithAttempts(ctx context.Context, input Request, emit fu
 		return Result{}, err
 	}
 	requestID := rand.Text()
-	retries, networkWaits := 0, 0
+	retries := requestRetries{policy: g.retry, budget: g.RetryBudget}
+	removedHints := false
 	for attempt := 1; ; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return result, err
 		}
 		var consumerErr error
+		delivered := false
 		deliver := func(delta Delta) error {
+			delivered = true
 			if emit != nil {
 				consumerErr = emit(delta)
 			}
 			return consumerErr
 		}
 		result, _, err = g.streamAttempt(ctx, input, deliver, endpoint, body, requestID, attempt)
+		if c := result.Message.Continuation; err == nil && c != nil {
+			c.scope = target.scope
+			if c.prefix != nil {
+				if prefix == "" {
+					_, prefix, err = bindMessagesPrefix(input, target.scope)
+				}
+				*c.prefix = prefix
+			}
+		}
 		if record != nil {
 			if recordErr := record(result); recordErr != nil {
 				return result, errors.Join(err, recordErr)
@@ -267,31 +306,34 @@ func (g *Gateway) StreamWithAttempts(ctx context.Context, input Request, emit fu
 			return result, consumerErr
 		}
 		if err == nil {
+			if removedHints {
+				g.cacheRefusals.Store(target.scope, struct{}{})
+			}
 			return result, nil
 		}
 		failure := ClassifyFailure(err)
-		if !failure.Retryable || (failure.RetryAfter != nil && *failure.RetryAfter > g.retry.MaxDelay) {
-			return result, err
-		}
-		var retry int
-		if failure.Reason == RetryWaitingForNetwork {
-			networkWaits = min(networkWaits+1, 32)
-			retry = networkWaits
-		} else {
-			if retries >= g.retry.MaxRetries {
-				return result, err
+		if !target.skipCache && !delivered && result.Usage == (Usage{}) &&
+			failure.Reason == "invalid_request" && cacheParameterRejected(err, g.provider.Protocol) {
+			target.skipCache = true
+			plain, encodeErr := g.encode(input, target)
+			if encodeErr != nil {
+				return result, encodeErr
 			}
-			networkWaits = 0
-			retries++
-			retry = retries
+			if !bytes.Equal(plain, body) {
+				body, removedHints = plain, true
+				failure.Reason, failure.Retryable = retryWithoutCache, true
+			}
+		}
+		state, delay, stopErr := retries.next(failure, err)
+		if stopErr != nil {
+			return result, stopErr
 		}
 		if emit != nil {
-			state := &RetryStatus{Attempt: retry, MaxRetries: g.retry.MaxRetries, Reason: failure.Reason, HTTPStatus: failure.HTTPStatus}
-			if emitErr := emit(Delta{Retry: state}); emitErr != nil {
+			if emitErr := emit(Delta{Retry: &state}); emitErr != nil {
 				return result, emitErr
 			}
 		}
-		if waitErr := waitRetry(ctx, g.retry.delay(retry, failure.RetryAfter)); waitErr != nil {
+		if waitErr := waitRetry(ctx, delay); waitErr != nil {
 			return result, waitErr
 		}
 	}
@@ -300,7 +342,9 @@ func (g *Gateway) StreamWithAttempts(ctx context.Context, input Request, emit fu
 func (g *Gateway) streamAttempt(ctx context.Context, input Request, emit func(Delta) error, endpoint string, body []byte,
 	requestID string, attempt int) (result Result, status int, callErr error) {
 	var providerRequestID string
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	attemptCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	req, err := http.NewRequestWithContext(attemptCtx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return result, 0, err
 	}
@@ -338,18 +382,35 @@ func (g *Gateway) streamAttempt(ctx context.Context, input Request, emit func(De
 		response.Body = capture.wrap(response.Body)
 		defer capture.drain()
 	}
+	idle := g.StreamIdleTimeout
+	timer := time.AfterFunc(idle, func() { cancel(errStreamIdle) })
+	defer timer.Stop()
 	if status < 200 || status >= 300 {
 		return result, status, providerHTTPError(response, "model request failed", g.provider.APIKey)
 	}
-	result, callErr = decodeStream(response.Body, g.adapter.decoder(), emit)
+	// SSE heartbeats are not model progress. Pause the clock while the host
+	// consumes output, so storage or UI backpressure never retries a request.
+	result, callErr = decodeStream(response.Body, g.adapter.decoder(), func(delta Delta) error {
+		if !timer.Stop() {
+			return errStreamIdle
+		}
+		if err := emit(delta); err != nil {
+			return err
+		}
+		timer.Reset(idle)
+		return nil
+	})
 	if ctx.Err() != nil {
 		return result, status, ctx.Err()
+	}
+	if callErr != nil && (errors.Is(callErr, errStreamIdle) || errors.Is(context.Cause(attemptCtx), errStreamIdle)) {
+		return result, status, fmt.Errorf("%w for %s", errStreamIdle, idle)
 	}
 	var providerErr *streamProviderError
 	if errors.As(callErr, &providerErr) {
 		detail, truncated := providerErrorDetail(providerErr.payload, g.provider.APIKey)
 		callErr = &ProviderError{HTTPStatus: status, operation: "model reported a streaming error", detail: detail, truncated: truncated,
-			retryAfter: parseRetryAfter(response.Header.Get("Retry-After"), time.Now())}
+			retryAfter: providerRetryAfter(response.Header, time.Now())}
 	} else if callErr != nil && !errors.Is(callErr, ErrStreamInterrupted) {
 		// Preserve transport error identity without treating protocol validation
 		// or consumer callback failures as connection failures.
@@ -357,9 +418,6 @@ func (g *Gateway) streamAttempt(ctx context.Context, input Request, emit func(De
 		if errors.As(callErr, &read) {
 			callErr = providerConnectionError("model stream connection failed", callErr, g.provider.APIKey)
 		}
-	}
-	if callErr == nil && result.Message.Continuation != nil {
-		result.Message.Continuation.scope = g.target.scope
 	}
 	return result, status, callErr
 }

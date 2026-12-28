@@ -13,24 +13,26 @@ import (
 type Continuation struct {
 	scope string
 	data  json.RawMessage
+	// Only Messages continuations with signed or redacted reasoning need a prefix.
+	prefix *string
+}
+
+type storedContinuation struct {
+	Scope  string          `json:"scope"`
+	Data   json.RawMessage `json:"data"`
+	Prefix *string         `json:"prefix,omitempty"`
 }
 
 func (c Continuation) MarshalJSON() ([]byte, error) {
-	return json.Marshal(struct {
-		Scope string          `json:"scope"`
-		Data  json.RawMessage `json:"data"`
-	}{Scope: c.scope, Data: c.data})
+	return json.Marshal(storedContinuation{Scope: c.scope, Data: c.data, Prefix: c.prefix})
 }
 
 func (c *Continuation) UnmarshalJSON(data []byte) error {
-	var stored struct {
-		Scope string          `json:"scope"`
-		Data  json.RawMessage `json:"data"`
-	}
+	var stored storedContinuation
 	if err := json.Unmarshal(data, &stored); err != nil {
 		return err
 	}
-	c.scope, c.data = stored.Scope, bytes.Clone(stored.Data)
+	c.scope, c.data, c.prefix = stored.Scope, stored.Data, stored.Prefix
 	return nil
 }
 
@@ -62,7 +64,13 @@ func CloneMessages(history []Message) []Message {
 		out[i].Images = slices.Clone(out[i].Images)
 		out[i].ImageRefs = slices.Clone(out[i].ImageRefs)
 		if c := out[i].Continuation; c != nil {
-			out[i].Continuation = &Continuation{scope: c.scope, data: bytes.Clone(c.data)}
+			clone := *c
+			clone.data = bytes.Clone(c.data)
+			if c.prefix != nil {
+				prefix := *c.prefix
+				clone.prefix = &prefix
+			}
+			out[i].Continuation = &clone
 		}
 		if usage := out[i].ContextUsage; usage != nil {
 			copy := *usage

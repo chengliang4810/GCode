@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -43,6 +44,41 @@ func waitForRetry(t *testing.T, core *Host, attempt int) contracts.Snapshot {
 	}
 	t.Fatalf("did not observe retry %d", attempt)
 	return contracts.Snapshot{}
+}
+
+func TestModelRetryBudgetSpansToolRoundsAndResetsForNewInput(t *testing.T) {
+	var requests atomic.Int32
+	core, dir := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := requests.Add(1)
+		switch n {
+		case 9, 18:
+			goalResponse(w, model.Chat, "", &model.Call{ID: fmt.Sprintf("read-%d", n), Name: "read", Arguments: `{"path":"input.txt"}`}, true)
+		case 28:
+			goalResponse(w, model.Chat, "Done.", nil, true)
+		default:
+			http.Error(w, "busy", http.StatusServiceUnavailable)
+		}
+	}))
+	if err := os.WriteFile(filepath.Join(dir, "input.txt"), []byte("test input"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	sendGoal(t, core, "Read twice")
+	state := waitSubagentState(t, core, runsFinished)
+	id := state.Sessions[0].ID
+	state, err := core.Snapshot(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if requests.Load() != 26 || len(state.Runs) != 1 || !strings.Contains(state.Runs[0].Error, "24 failures") || len(committedAttempts(t, core, id)) != 26 {
+		t.Fatalf("24 failures across two completed tool calls: requests=%d runs=%+v", requests.Load(), state.Runs)
+	}
+	if err := core.SendMessage(t.Context(), contracts.SendMessage{SessionID: id, Text: "New task"}); err != nil {
+		t.Fatal(err)
+	}
+	state = waitSubagentState(t, core, runsFinished, id)
+	if requests.Load() != 28 || state.Sessions[0].ModelRetry != nil || len(committedAttempts(t, core, id)) != 28 {
+		t.Fatalf("retry budget did not reset: requests=%d runs=%+v", requests.Load(), state.Runs)
+	}
 }
 
 func TestModelRetryStopGoalDuringNetworkWait(t *testing.T) {

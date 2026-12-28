@@ -18,7 +18,7 @@ import (
 )
 
 // Exercises the production retry timer and native UI using an isolated local
-// HTTP fixture. Retry-After: 0 makes each observed attempt deterministic.
+// HTTP fixture. A zero Retry-After must still respect the local backoff.
 func TestDesktopLocalModelRetry(t *testing.T) {
 	for _, appearance := range []string{"light", "dark"} {
 		t.Run(appearance, func(t *testing.T) {
@@ -98,12 +98,16 @@ func TestDesktopLocalModelRetry(t *testing.T) {
 			app.act("send", "press", "")
 			waitAttempt := func(attempt int32) {
 				t.Helper()
+				timeout := stateTimeout
+				if attempt > 1 {
+					timeout += model.DefaultRetryPolicy().MaxDelay
+				}
 				select {
 				case actual := <-started:
 					if actual != attempt {
 						t.Fatalf("unexpected attempt %d, want %d", actual, attempt)
 					}
-				case <-time.After(stateTimeout):
+				case <-time.After(timeout):
 					t.Fatalf("physical request %d did not start", attempt)
 				}
 			}

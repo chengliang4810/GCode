@@ -12,6 +12,8 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/session/tree"
+	"gcode/internal/storage"
 )
 
 func TestCacheStableToolOutputAndManualSummaryAcrossProtocols(t *testing.T) {
@@ -81,6 +83,12 @@ func TestCacheStableToolOutputAndManualSummaryAcrossProtocols(t *testing.T) {
 				t.Fatalf("unexpected model calls: %d", len(bodies))
 			}
 			before, summary := bodies[2], bodies[3]
+			for i, body := range bodies {
+				key, ok := body["prompt_cache_key"].(string)
+				if ok != (protocol == model.Responses) || (ok && (len(key) != 64 || key != before["prompt_cache_key"] || strings.Contains(key, session.ID))) {
+					t.Fatalf("request %d used the wrong cache key for %s", i, protocol)
+				}
+			}
 			// A summary request carries no tool definitions: a fold must not be
 			// able to call a tool. Every other cache-critical field stays the
 			// same, so the summary still reuses the conversation's prefix.
@@ -93,5 +101,86 @@ func TestCacheStableToolOutputAndManualSummaryAcrossProtocols(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestCacheRootSurvivesNestedForksAndRestart(t *testing.T) {
+	var mu sync.Mutex
+	var keys []string
+	core, _ := goalTestCore(t, model.Responses, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := subagentRequest(t, r)
+		key, _ := body["prompt_cache_key"].(string)
+		mu.Lock()
+		keys = append(keys, key)
+		mu.Unlock()
+		goalResponse(w, model.Responses, "Done.", nil, true)
+	}))
+	sendGoal(t, core, "Original conversation")
+	original := waitSubagentState(t, core, runsFinished).Sessions[0]
+	child, err := core.fork(t.Context(), tree.Fork{SessionID: original.ID, RequestID: "branch", Title: "Branch"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nested, err := core.fork(t.Context(), tree.Fork{SessionID: child, RequestID: "nested", Title: "Nested side chat", SideChat: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := core.storage.Directory()
+	if err := core.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err := storage.Open(storage.Options{Directory: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := openTestHost(t, Options{Storage: store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	for _, id := range []string{nested, child, original.ID} {
+		if err := reopened.SendMessage(t.Context(), contracts.SendMessage{SessionID: id, Text: "Continue here", ModelID: "goal/model"}); err != nil {
+			t.Fatal(err)
+		}
+		waitSubagentState(t, reopened, runsFinished, id)
+	}
+	sendGoal(t, reopened, "Unrelated conversation")
+	waitSubagentState(t, reopened, runsFinished)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(keys) != 5 || keys[0] == "" || keys[0] != keys[1] || keys[0] != keys[2] || keys[0] != keys[3] || keys[4] == "" || keys[4] == keys[0] {
+		t.Fatalf("expected four related requests and one independent request, got keys %v", keys)
+	}
+}
+
+func TestCacheRootSeparatesSubagentOnSameProvider(t *testing.T) {
+	var mu sync.Mutex
+	var keys []string
+	core, _ := goalTestCore(t, model.Responses, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := subagentRequest(t, r)
+		key, _ := body["prompt_cache_key"].(string)
+		mu.Lock()
+		keys = append(keys, key)
+		step := len(keys)
+		mu.Unlock()
+		switch step {
+		case 1:
+			goalResponse(w, model.Responses, "", &model.Call{ID: "delegate", Name: "subagent", Arguments: `{"agent":"Explore","task":"Check the project."}`}, true)
+		case 2:
+			goalResponse(w, model.Responses, "Child result.", nil, true)
+		default:
+			input, _ := json.Marshal(body["input"])
+			if !strings.Contains(string(input), "Child result.") {
+				t.Error("parent did not receive child result")
+			}
+			goalResponse(w, model.Responses, "Parent done.", nil, true)
+		}
+	}))
+	sendGoal(t, core, "Delegate the check")
+	waitSubagentState(t, core, runsFinished)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(keys) != 3 || keys[0] == "" || keys[1] == "" || keys[0] == keys[1] || keys[0] != keys[2] {
+		t.Fatalf("child did not use an independent cache key: %v", keys)
 	}
 }

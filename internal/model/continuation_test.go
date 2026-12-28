@@ -138,17 +138,19 @@ func TestContinuationPersistsAndOnlyReplaysToItsTarget(t *testing.T) {
 }
 
 func TestCloneMessagesOwnsContinuationAndSlices(t *testing.T) {
+	prefix := "bound"
 	original := []Message{{
 		Calls: []Call{{ID: "call"}}, Images: []Image{{Data: "original"}}, ImageRefs: []string{"original-ref"},
-		Continuation: &Continuation{scope: "scope", data: json.RawMessage(`["original"]`)},
+		Continuation: &Continuation{scope: "scope", data: json.RawMessage(`["original"]`), prefix: &prefix},
 	}}
 	cloned := CloneMessages(original)
 	cloned[0].Calls[0].ID = "changed"
 	cloned[0].Images[0].Data = "changed"
 	cloned[0].ImageRefs[0] = "changed"
 	cloned[0].Continuation.data[2] = 'X'
+	*cloned[0].Continuation.prefix = "changed"
 	if original[0].Calls[0].ID != "call" || original[0].Images[0].Data != "original" || original[0].ImageRefs[0] != "original-ref" ||
-		string(original[0].Continuation.data) != `["original"]` {
+		string(original[0].Continuation.data) != `["original"]` || *original[0].Continuation.prefix != "bound" {
 		t.Fatal("worker mutation changed the persisted source history")
 	}
 }

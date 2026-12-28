@@ -304,3 +304,26 @@ func TestProviderExportFileName(t *testing.T) {
 		}
 	}
 }
+
+func TestProviderImportPreservesInvalidInlineDraft(t *testing.T) {
+	app, core := settingsTestApp(t)
+	tt := providerImportExportTester(app)
+	if err := tt.Click(app.t("Import provider")); err != nil {
+		t.Fatal(err)
+	}
+	original := app.modelsUI.selected
+	app.modelsUI.inlineID = original
+	app.modelsUI.inlineDirty = true
+	app.runtimeUI.provider.Name = ""
+	app.runtimeUI.provider.BaseURL = "https://draft.example.org"
+	app.providerImport.text = `{"name":"Imported","protocol":"openai-chat","baseUrl":"https://imported.example.org"}`
+	app.saveProviderImport()
+	tt.Frame()
+	snap, err := core.Snapshot(t.Context())
+	if err != nil || app.providerImport.open || len(snap.CustomProviders) == 0 {
+		t.Fatalf("import did not complete: %v %s", err, app.providerImport.errorText)
+	}
+	if !app.modelsUI.inlineDirty || app.modelsUI.selected != original || app.runtimeUI.provider.BaseURL != "https://draft.example.org" {
+		t.Fatal("import displaced an invalid draft")
+	}
+}

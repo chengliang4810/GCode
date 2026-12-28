@@ -21,6 +21,9 @@ func TestContextOverflowNeedsExplicitProviderError(t *testing.T) {
 		want   bool
 	}{
 		{400, `{"error":{"code":"context_length_exceeded"}}`, true},
+		{200, `{"type":"response.failed","response":{"error":{"code":"context_length_exceeded"}}}`, true},
+		{200, `{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 1234 tokens"}}`, true},
+		{400, `{"error":{"code":"not_supported"},"request":{"code":"context_length_exceeded"}}`, false},
 		{400, `{"error":{"type":"invalid_request_error","message":"prompt is too long: 1234 tokens"}}`, true},
 		{429, `{"error":{"code":"context_length_exceeded"}}`, false},
 		{400, `{"error":{"message":"invalid tool call"}}`, false},

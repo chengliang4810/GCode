@@ -35,10 +35,12 @@ func (r Request) SectionText(index int) (string, bool) {
 // Prompt is the small, durable request prefix used by manual compaction. It
 // owns definitions only; it does not duplicate history or retain tool objects.
 type Prompt struct {
-	System   string          `json:"system"`
-	Sections []SystemSection `json:"sections,omitempty"`
-	Tools    []Tool          `json:"tools"`
-	Effort   string          `json:"effort"`
+	// CacheRoot follows the copied conversation prefix across forks.
+	CacheRoot string          `json:"cacheRoot,omitempty"`
+	System    string          `json:"system"`
+	Sections  []SystemSection `json:"sections,omitempty"`
+	Tools     []Tool          `json:"tools"`
+	Effort    string          `json:"effort"`
 }
 
 func ClonePrompt(prompt Prompt) Prompt {

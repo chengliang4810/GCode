@@ -143,7 +143,9 @@ func (a *App) providerImportCommandFinished(operation contracts.Operation, err e
 		s.errorText = err.Error()
 		return
 	}
-	a.modelsUI.selected = s.id
+	if !a.modelsUI.inlineDirty && !a.modelsUI.inlineSaving {
+		a.modelsUI.selected = s.id
+	}
 	a.dismissProviderImport()
 	a.notification(toastSuccess, a.t("Provider imported"))
 }

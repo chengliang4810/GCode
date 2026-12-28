@@ -94,9 +94,7 @@ func TestModelMetadataDialogIsIsolatedAndPersistsToRealCore(t *testing.T) {
 	if err := tt.ChooseMenuItem("Remove provider"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.Click("Confirm delete"); err != nil {
-		t.Fatal(err)
-	}
+	holdDelete(t, tt, "Confirm delete")
 	after, _ = core.Snapshot(context.Background())
 	if len(after.CustomProviders) != 0 {
 		t.Fatal("confirmed removal did not reach core")
@@ -414,6 +412,90 @@ func TestModelSettingsDiscardsObsoleteKeyReveal(t *testing.T) {
 				t.Fatal("obsolete reveal overwrote a newer key draft")
 			}
 		})
+	}
+}
+
+func TestSettingsProviderReselectPreservesBlurSave(t *testing.T) {
+	app, core := settingsTestApp(t)
+	provider := model.Provider{ID: "blur", Name: "Initial", Protocol: model.Chat, BaseURL: "https://example.test/v1"}
+	app.dispatch(contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}})
+	app.OpenRoute("settings/Model settings")
+	tt := ui.NewTester(app.View, 1320, 880)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	edit := func(label, value string) {
+		t.Helper()
+		click(label)
+		tt.Key(ui.Cmd, ui.KeyA)
+		tt.Type(value)
+		click("Search settings")
+	}
+	checkFetch := func(enabled bool) {
+		t.Helper()
+		if button, ok := tt.AccessByRole(ui.RoleButton, "Fetch models"); !ok || button.Disabled == enabled {
+			t.Fatalf("fetch available = %t, want %t, editor %q", ok && !button.Disabled, enabled, app.modelsUI.inlineID)
+		}
+	}
+	state := &app.modelsUI
+	for _, name := range []string{"direct", "reselected"} {
+		if name == "reselected" {
+			click("Model settings")
+			click("Model settings")
+		}
+		checkFetch(true)
+		edit("Provider name", name)
+		url := "https://" + name + ".test/v1"
+		edit("Provider Base URL", url)
+		saved := desktopSnapshot(t, core).CustomProviders[0].Provider
+		if saved.Name != name || saved.BaseURL != url || state.inlineID != provider.ID || state.inlineDirty {
+			t.Fatalf("blur lost its provider: %+v, editor %q", saved, state.inlineID)
+		}
+	}
+	edit("Provider Base URL", "malformed")
+	click("Model settings")
+	if state.inlineError == "" || !state.inlineDirty || app.runtimeUI.provider.BaseURL != "malformed" {
+		t.Fatal("reselection discarded a validation failure")
+	}
+	checkFetch(false)
+	holdDesktopJobs(t, app)
+	edit("Provider Base URL", provider.BaseURL)
+	pending := state.inlinePendingKey
+	click("Model settings")
+	if pending == "" || state.inlinePendingKey != pending || !state.inlineSaving || len(app.jobs) != 1 {
+		t.Fatal("reselection detached or repeated a pending save")
+	}
+	checkFetch(false)
+	edit("Provider name", "queued")
+	click("Model settings")
+	for range 2 {
+		if len(app.jobs) != 1 {
+			t.Fatal("lost the queued blur")
+		}
+		job := <-app.jobs
+		snapshot, err, readErr := app.runJob(job)
+		if err != nil || readErr != nil {
+			t.Fatalf("save: %v / %v", err, readErr)
+		}
+		app.finishDispatchedCommand(job, nil)
+		app.apply(snapshot)
+		tt.Frame()
+	}
+	checkFetch(true)
+	saved := desktopSnapshot(t, core).CustomProviders[0].Provider
+	if saved.Name != "queued" || saved.BaseURL != provider.BaseURL || state.inlineDirty || state.inlineSaving || len(app.jobs) != 0 {
+		t.Fatalf("in-flight blur did not settle: %+v", saved)
+	}
+	click("Fetch models")
+	if len(app.jobs) != 1 || !state.fetchVisibility().Peek() {
+		t.Fatal("reselected provider cannot fetch models")
+	}
+	if fetch, ok := (<-app.jobs).Operation.(contracts.FetchProviderModels); !ok || fetch.ID != provider.ID {
+		t.Fatal("fetch lost the provider binding")
 	}
 }
 

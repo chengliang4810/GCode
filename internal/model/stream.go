@@ -13,6 +13,10 @@ import (
 // ErrStreamInterrupted means the response ended before its protocol completion event.
 var ErrStreamInterrupted = errors.New("model stream ended before completion")
 
+var errEmptyStream = fmt.Errorf("%w: no data received", ErrStreamInterrupted)
+
+var errStreamIdle = errors.New("model stream produced no output")
+
 var ErrStreamLimit = errors.New("model stream event exceeds the 8 MiB size limit")
 
 const maxStreamEventBytes = 8 << 20
@@ -201,6 +205,7 @@ func decodeStream(reader io.Reader, decoder streamDecoder, emit func(Delta) erro
 	scanner.Buffer(make([]byte, 4096), maxStreamEventBytes)
 	var data []string
 	eventBytes := 0
+	received := false
 	process := func(atEOF bool) error {
 		if len(data) == 0 {
 			return nil
@@ -208,6 +213,13 @@ func decodeStream(reader io.Reader, decoder streamDecoder, emit func(Delta) erro
 		payload := strings.Join(data, "\n")
 		data = nil
 		eventBytes = 0
+		if payload == "" {
+			return nil
+		}
+		if !received && payload == "[DONE]" {
+			return errEmptyStream
+		}
+		received = true
 		delta, err := decoder.consume(payload)
 		if err != nil {
 			if atEOF && !decoder.completed() {
@@ -263,6 +275,9 @@ func decodeStream(reader io.Reader, decoder streamDecoder, emit func(Delta) erro
 	}
 	if err := process(true); err != nil {
 		return decoder.snapshot(), err
+	}
+	if !received {
+		return decoder.snapshot(), errEmptyStream
 	}
 	return finish()
 }

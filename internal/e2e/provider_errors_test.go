@@ -35,7 +35,6 @@ func testDesktopSameNameProviderSwitch(t *testing.T, appearance string) {
 	var firstCalls, secondCalls atomic.Int32
 	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		firstCalls.Add(1)
-		w.Header().Set("Retry-After", "0")
 		w.WriteHeader(http.StatusServiceUnavailable)
 		fmt.Fprint(w, `{"code":503,"message":"**渠道凭证不可用** fixture-secret","stdCode":50301}`)
 	}))
@@ -56,7 +55,11 @@ func testDesktopSameNameProviderSwitch(t *testing.T, appearance string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := openExecutionCore(t, host.Options{Storage: store})
+	// Seed a failed turn before starting the UI. The retry timer itself is
+	// exercised with production delays by TestDesktopLocalModelRetry.
+	client := model.NewClient()
+	client.RetryPolicy.BaseDelay = 0
+	core, err := openExecutionCore(t, host.Options{Storage: store, Client: client})
 	if err != nil {
 		t.Fatal(err)
 	}

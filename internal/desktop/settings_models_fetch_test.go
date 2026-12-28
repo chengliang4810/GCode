@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -98,8 +99,8 @@ func TestProviderModelFetchDialogAddsSelectedModels(t *testing.T) {
 	if err := tt.Click("Save models"); err != nil {
 		t.Fatal(err)
 	}
-	if app.modelsUI.fetchVisibility().Peek() {
-		t.Fatal("confirming kept the selection dialog open")
+	if !app.modelsUI.fetchVisibility().Peek() || app.modelsUI.fetchPendingID == "" || app.selectedFetchedModelCount() != 2 {
+		t.Fatal("dispatch discarded the draft before the host acknowledged the save")
 	}
 	save := <-app.jobs
 	if _, ok := save.Operation.(contracts.SaveProvider); !ok {
@@ -111,6 +112,11 @@ func TestProviderModelFetchDialogAddsSelectedModels(t *testing.T) {
 	snapshot, _ = core.Snapshot(context.Background())
 	app.apply(snapshot)
 	tt.Frame()
+	if !app.modelsUI.fetchVisibility().Peek() || app.selectedFetchedModelCount() != 2 {
+		t.Fatal("an early subscription update discarded the draft")
+	}
+	app.finishDispatchedCommand(save, nil)
+	tt.Frame()
 	saved := snapshot.CustomProviders[0].Provider
 	if len(saved.Models) != 2 || saved.Models[0].ID != "existing" || saved.Models[1].ID != "fresh-one" {
 		t.Fatalf("confirmation did not add only the selected models: %+v", saved.Models)
@@ -120,6 +126,109 @@ func TestProviderModelFetchDialogAddsSelectedModels(t *testing.T) {
 	}
 	if app.modelsUI.fetchVisibility().Peek() {
 		t.Fatal("a consumed fetch result reopened its dialog")
+	}
+}
+
+func TestProviderModelFetchSaveRejectionKeepsEditableSelection(t *testing.T) {
+	for _, conflict := range []bool{false, true} {
+		t.Run(fmt.Sprintf("conflict=%v", conflict), func(t *testing.T) {
+			app, core := settingsTestApp(t)
+			provider := model.Provider{ID: "batch", Name: "Batch", Protocol: model.Chat, BaseURL: "https://example.test/v1",
+				Models: []model.Model{{ID: "one", ContextWindow: 4000}, {ID: "two", ContextWindow: 8000}}}
+			app.dispatch(contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}})
+			app.route, app.section = "settings", "Model settings"
+			state := &app.modelsUI
+			app.syncInlineProvider(app.state.CustomProviders[0])
+			app.state.CustomProviders[0].ModelFetch = &contracts.ModelFetch{ProviderID: provider.ID, State: "ready", Models: []string{"one", "two"}, StartedAt: time.Now()}
+			state.fetchVersion, state.fetchLoading = state.inlineVersion, true
+			state.fetchVisibility().Set(true)
+			app.syncModelFetchDialog()
+			tt := ui.NewTester(func() {
+				ui.Current().SetTheme(app.palette.UI())
+				app.customProviderSettings()
+			}, 900, 600)
+			click := func(label string) {
+				t.Helper()
+				if err := tt.Click(label); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+			}
+			click("two")
+			click("Image input for one")
+			edit := func(text string) {
+				click("Context window for one")
+				tt.Key(ui.Cmd, ui.KeyA)
+				tt.Type(text)
+			}
+			check := func(context string) {
+				t.Helper()
+				tt.Frame()
+				validation := state.fetchValidation.Peek()
+				if !state.fetchVisibility().Peek() || len(state.fetchRows) != 2 || !state.fetchRows[0].Checked || state.fetchRows[1].Checked ||
+					state.fetchRows[0].Draft.context != context || !slices.Contains(state.fetchRows[0].Draft.model.InputTypes, "image") ||
+					validation == "" || state.fetchPendingID != "" || state.inlineDirty || state.inlineConflict {
+					t.Fatalf("rejected save lost draft or poisoned provider: rows=%+v validation=%q pending=%q", state.fetchRows, validation, state.fetchPendingID)
+				}
+				if _, ok := tt.AccessByRole(ui.RoleAlert, validation); !ok {
+					t.Fatalf("missing feedback %q", validation)
+				}
+			}
+			edit("-1")
+			click("Save models")
+			check("-1")
+			edit("65536")
+			app.jobs = make(chan appJob, 1)
+			t.Cleanup(func() { app.jobs = nil })
+			app.dispatch(contracts.RefreshResources{Action: contracts.ListFileAgents})
+			click("Save models")
+			check("65536")
+			if _, ok := (<-app.jobs).Operation.(contracts.RefreshResources); !ok {
+				t.Fatal("full queue replaced the existing job")
+			}
+			click("Save models")
+			if len(app.jobs) != 1 || state.fetchPendingID == "" {
+				t.Fatal("valid retry was not queued")
+			}
+			job := <-app.jobs
+			assertSavingDialog(t, tt, state.fetchVisibility())
+			for _, label := range []string{"Select all models", "one", "Context window for one", "Image input for one", "Save models"} {
+				if control, ok := tt.AccessNamed(label); !ok || !control.Disabled {
+					t.Fatalf("pending import control %q: %+v", label, control)
+				}
+			}
+			if conflict {
+				provider.Name = "Changed elsewhere"
+				desktopExecute(t, core, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}, Version: state.fetchVersion})
+			}
+			snapshot, err, readErr := app.runJob(job)
+			if readErr != nil || (conflict && !errors.Is(err, contracts.ErrProviderConfigurationChanged)) || (!conflict && err != nil) {
+				t.Fatalf("save = %v, read = %v", err, readErr)
+			}
+			app.finishDispatchedCommand(job, err)
+			app.apply(snapshot)
+			tt.Frame()
+			saved := desktopSnapshot(t, core).CustomProviders[0].Provider
+			if conflict {
+				check("65536")
+				app.finishDispatchedCommand(job, nil)
+				check("65536")
+				if saved.Name != provider.Name || saved.Models[0].ContextWindow != 4000 {
+					t.Fatalf("overwrote another editor: %+v", saved)
+				}
+				captureFrostEvidence(t, tt, "batch-model-conflict")
+				click("Save models")
+				check("65536")
+				if len(app.jobs) != 0 {
+					t.Fatal("retry silently rebased on a changed provider")
+				}
+				return
+			}
+			if state.fetchVisibility().Peek() || len(state.fetchRows) != 0 || saved.Models[0].ContextWindow != 65536 ||
+				!slices.Contains(saved.Models[0].InputTypes, "image") || saved.Models[1].ContextWindow != 8000 {
+				t.Fatalf("host did not commit the selection: %+v", saved)
+			}
+		})
 	}
 }
 
@@ -148,6 +257,7 @@ func TestProviderModelFetchMetadataSelectionAndManualOverrides(t *testing.T) {
 		Models: []string{"known", "unknown", "existing"}, StartedAt: time.Now()}
 	app.modelsUI.fetchVersion = contracts.ProviderConfigurationVersion(app.state.CustomProviders[0].Provider, false)
 	app.modelsUI.fetchVisibility().Set(true)
+	app.modelsUI.fetchLoading = true
 	app.syncModelFetchDialog()
 	rows := app.modelsUI.fetchRows
 	if rows[0].Draft.context != "65536" || rows[0].Draft.output != "8192" ||
@@ -231,6 +341,7 @@ func TestProviderModelFetchEditsExistingModelsWithoutReplacingHiddenFields(t *te
 		Models: []string{"editable", "unchecked"}, StartedAt: time.Now()}
 	app.modelsUI.fetchVersion = contracts.ProviderConfigurationVersion(app.state.CustomProviders[0].Provider, false)
 	app.modelsUI.fetchVisibility().Set(true)
+	app.modelsUI.fetchLoading = true
 	app.syncModelFetchDialog()
 	tt := ui.NewTester(func() {
 		c := ui.Current()
@@ -311,6 +422,7 @@ func TestProviderModelFetchEmptyAndCanceledMetadata(t *testing.T) {
 	app.state.CustomProviders = []contracts.ProviderConfiguration{config}
 	app.modelsUI.fetchVersion = contracts.ProviderConfigurationVersion(app.state.CustomProviders[0].Provider, false)
 	app.modelsUI.fetchVisibility().Set(true)
+	app.modelsUI.fetchLoading = true
 	app.syncModelFetchDialog()
 	tt := ui.NewTester(func() {
 		c := ui.Current()
@@ -412,5 +524,32 @@ func TestProviderModelFetchClosesWhenEndpointChanges(t *testing.T) {
 	app.modelSettingsCommandFinished(contracts.FetchProviderModels{ID: provider.ID}, fmt.Errorf("late error"))
 	if app.modelsUI.fetchVisibility().Peek() || app.modelsUI.fetchLoading || app.modelsUI.fetchError != "" {
 		t.Fatal("stale listing survived the endpoint change")
+	}
+}
+
+func TestProviderModelFetchKeepsDraftWhenAnotherClientRefreshes(t *testing.T) {
+	app, _ := settingsTestApp(t)
+	app.route, app.section = "settings", "Model settings"
+	config := contracts.ProviderConfiguration{Provider: model.Provider{ID: "p", Models: []model.Model{{ID: "a"}, {ID: "b"}, {ID: "c"}}}}
+	app.state.CustomProviders = []contracts.ProviderConfiguration{config}
+	state := &app.modelsUI
+	state.inlineID = "p"
+	state.fetchVersion = contracts.ProviderConfigurationVersion(config.Provider, false)
+	state.fetchVisibility().Set(true)
+	state.fetchLoading = true
+	first := time.Now()
+	for i, ids := range [][]string{{"a", "b", "c"}, {"c"}, {"c", "a", "b"}} {
+		app.state.CustomProviders[0].ModelFetch = &contracts.ModelFetch{ProviderID: "p", State: "ready", StartedAt: first.Add(time.Duration(i) * time.Second), Models: ids}
+		app.syncModelFetchDialog()
+		if len(state.fetchRows) != 3 || state.fetchRows[0].ID != "a" || state.fetchRows[2].ID != "c" || state.fetchLoading {
+			t.Fatalf("refresh %d replaced the open selection: %+v", i, state.fetchRows)
+		}
+		if i == 0 {
+			state.fetchRows[1].Checked = false
+			state.fetchRows[2].Draft.context = "23456"
+		}
+		if state.fetchRows[1].Checked || state.fetchRows[2].Draft.context != "23456" {
+			t.Fatal("lost draft")
+		}
 	}
 }

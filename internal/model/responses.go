@@ -1,6 +1,8 @@
 package model
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -84,6 +86,10 @@ func (responsesAdapter) encode(r Request, target adapterTarget) (map[string]any,
 		"model": target.model.ID, "input": items,
 		"stream": true, "store": false, "include": []string{"reasoning.encrypted_content"},
 	}
+	if !target.skipCache && r.CacheRoot != "" {
+		key := sha256.Sum256([]byte("gcode/prompt-cache\x00" + target.scope + "\x00" + r.CacheRoot))
+		body["prompt_cache_key"] = hex.EncodeToString(key[:])
+	}
 	tools := []any{}
 	for _, tool := range r.Tools {
 		tools = append(tools, map[string]any{
@@ -135,6 +141,7 @@ type responsesDecoder struct {
 // responsesEvent is one streamed Responses API event.
 type responsesEvent struct {
 	Type        string          `json:"type"`
+	Error       json.RawMessage `json:"error"`
 	Delta       string          `json:"delta"`
 	Item        json.RawMessage `json:"item"`
 	ItemID      string          `json:"item_id"`
@@ -168,6 +175,9 @@ func (d *responsesDecoder) consume(payload string) (Delta, error) {
 	switch event.Type {
 	case "response.completed", "response.incomplete", "response.failed":
 		d.recordUsage(event.Response.Usage.Input, event.Response.Usage.Output, event.Response.Usage.Details.Cached)
+	}
+	if len(event.Error) > 0 && string(event.Error) != "null" {
+		return Delta{}, &streamProviderError{payload: payload}
 	}
 	switch event.Type {
 	case "error", "response.failed":

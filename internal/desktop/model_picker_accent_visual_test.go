@@ -43,6 +43,11 @@ func TestModelAccentPlateSourceOuterRimAtTwoX(t *testing.T) {
 	} {
 		t.Run(tc.appearance, func(t *testing.T) {
 			palette := design.Palette("gcode-"+tc.appearance, tc.appearance == "dark")
+			// Preserve the original purple reference samples independently of the default theme.
+			palette.AccentStrong = s.Hex("#5b43e8")
+			if palette.Dark {
+				palette.AccentStrong = s.Hex("#8b7cf6")
+			}
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				c.SetTheme(palette.UI())

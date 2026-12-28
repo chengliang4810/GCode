@@ -1,6 +1,7 @@
 package host
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	registry "gcode/internal/providers"
@@ -91,7 +92,19 @@ func (m sessionModel) Stream(ctx context.Context, request model.Request, emit fu
 		e.mu.Unlock()
 		return model.Result{}, err
 	}
-	if m.trackReply && emit != nil {
+	if m.run != nil {
+		gateway.RetryBudget = &m.run.RetryBudget
+		if m.run.AutomationID != "" {
+			gateway.StreamIdleTimeout = model.RequestTimeout
+		}
+	}
+	tracking := m.trackReply && emit != nil
+	var replyID string
+	if tracking || (request.ContextChange == "summary" && !request.AutomaticSummary) {
+		request.CacheRoot = cmp.Or(e.journal.Transcripts[session.ID].Prompt.CacheRoot, session.ID)
+	}
+	if tracking {
+		replyID = m.run.Reply.ID
 		messages := e.state.Messages[session.ID]
 		if reply := m.run.Reply.Current(messages); reply != nil && reply.ModelID != session.ModelID {
 			reply.ModelID = session.ModelID
@@ -108,9 +121,9 @@ func (m sessionModel) Stream(ctx context.Context, request model.Request, emit fu
 			}
 		}
 	}
-	if m.trackReply && emit != nil {
+	if tracking {
 		e.mu.Lock()
-		e.journal.Transcripts[session.ID].Prompt = model.ClonePrompt(model.Prompt{System: request.System, Sections: request.Sections, Tools: request.Tools, Effort: request.Effort})
+		e.journal.Transcripts[session.ID].Prompt = sessions.StoredPrompt(request)
 		persistErr := e.saveRunLocked(session.ID, m.run)
 		e.mu.Unlock()
 		if persistErr != nil {
@@ -118,7 +131,8 @@ func (m sessionModel) Stream(ctx context.Context, request model.Request, emit fu
 		}
 	}
 	result, err := m.streamAttempts(ctx, gateway, request, emit)
-	if err == nil && m.trackReply && emit != nil {
+	if err == nil && tracking {
+		result.Message.ReplyID = replyID
 		compaction.RecordUsage(request, &result, model.ContextKey(provider, selected, effort))
 	}
 	return result, err

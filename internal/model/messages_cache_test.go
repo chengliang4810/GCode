@@ -28,16 +28,17 @@ func TestMessagesCacheBreakpointFollowsConversationAndPrecedesSummary(t *testing
 			marked := 0
 			for i, message := range messages {
 				content := message.(map[string]any)["content"].([]any)
-				for _, block := range content {
-					if block.(map[string]any)["cache_control"] != nil {
+				for j, block := range content {
+					hasMarker := block.(map[string]any)["cache_control"] != nil
+					if hasMarker != (i >= 1 && j == 0) {
+						t.Fatalf("unexpected cache marker at %d/%d: %v", i, j, block)
+					}
+					if hasMarker {
 						marked++
-						if i != 2 {
-							t.Fatalf("cache breakpoint moved onto one-use summary content: %d", i)
-						}
 					}
 				}
 			}
-			if marked != 1 || !reflect.DeepEqual(history, request.History[:len(history)]) {
+			if marked != 2 || !reflect.DeepEqual(history, request.History[:len(history)]) {
 				t.Fatal("cache annotation changed source history")
 			}
 		})

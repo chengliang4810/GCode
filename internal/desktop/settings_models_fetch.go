@@ -27,6 +27,7 @@ func (s *modelSettingsState) fetchVisibility() *ui.Signal[bool] {
 		s.fetchVisible = ui.NewSignal(false)
 		s.fetchRevision = ui.NewSignal(uint64(0))
 		s.fetchSelection = ui.NewSignal(uint64(0))
+		s.fetchValidation = ui.NewSignal("")
 	}
 	return s.fetchVisible
 }
@@ -77,7 +78,7 @@ func (a *App) fetchProviderModels(providerID string) {
 // Only consume a new terminal result for an explicitly opened dialog.
 func (a *App) syncModelFetchDialog() {
 	state := &a.modelsUI
-	if !state.fetchVisibility().Peek() || a.section != "Model settings" {
+	if !state.fetchVisibility().Peek() || !state.fetchLoading || a.section != "Model settings" {
 		return
 	}
 	for _, config := range a.state.CustomProviders {
@@ -104,6 +105,7 @@ func (a *App) syncModelFetchDialog() {
 			state.fetchError = fetch.Error
 			return
 		}
+		state.fetchProviderID = config.Provider.ID
 		state.fetchRows = make([]fetchedModelRow, 0, len(fetch.Models))
 		for _, id := range fetch.Models {
 			index := slices.IndexFunc(config.Provider.Models, func(m model.Model) bool { return m.ID == id })
@@ -123,14 +125,19 @@ func (a *App) syncModelFetchDialog() {
 
 func (a *App) dismissModelFetch() {
 	state := &a.modelsUI
+	if state.fetchPendingID != "" {
+		return
+	}
 	if state.fetchCancel != nil {
 		state.fetchCancel()
 		state.fetchCancel = nil
 	}
 	state.fetchRequest++
+	state.fetchSeen, state.fetchProviderID = "", ""
 	state.fetchVisibility().Set(false)
 	state.fetchLoading, state.fetchMetadataLoading = false, false
-	state.fetchRows, state.fetchError, state.fetchValidation = nil, "", ""
+	state.fetchRows, state.fetchError = nil, ""
+	state.fetchValidation.Set("")
 	state.refreshFetch()
 }
 
@@ -209,12 +216,16 @@ func (a *App) lookupFetchedModelMetadata(provider model.Provider) {
 func (a *App) modelFetchDialog() {
 	state := &a.modelsUI
 	visible := state.fetchVisibility()
+	busy := func() bool {
+		state.providerUpdates().Get()
+		return state.fetchPendingID != ""
+	}
 	ui.Watch(visible.Get, func(open, _ bool) {
 		if !open && (state.fetchCancel != nil || state.fetchLoading || state.fetchRows != nil) {
 			a.dismissModelFetch()
 		}
 	})
-	a.drawSettingsDialogSignal("model-fetch-dialog", "Fetched models", visible, 1080, false, "", func() {
+	a.drawSettingsDialogContent("model-fetch-dialog", func() string { return tr("Fetched models") }, visible, 1080, busy, state.fetchValidation.Get, func() {
 		ui.Dynamic(func() {
 			state.fetchRevision.Get()
 			switch {
@@ -232,9 +243,6 @@ func (a *App) modelFetchDialog() {
 				for i := range state.fetchRows {
 					a.modelFetchRow(&state.fetchRows[i])
 				}
-			}
-			if state.fetchValidation != "" {
-				ui.Text(state.fetchValidation).Style(style.Width(style.Fill), style.TextColor(a.palette.Readable(a.palette.Danger)))
 			}
 		})
 	}, func() {
@@ -254,6 +262,7 @@ func (a *App) modelFetchDialog() {
 			textButton(tr("Cancel")).Key("cancel-fetch").OnClick(a.dismissModelFetch)
 			primaryButton(tr("Save")).Key("confirm-fetch").Label(tr("Save models")).
 				Disabled(func() bool {
+					state.providerUpdates().Get()
 					return selected() == 0 || state.fetchLoading || state.fetchMetadataLoading || state.fetchError != "" || a.modelSettingsBusy()
 				}).
 				OnClick(a.confirmFetchModels)
@@ -308,16 +317,15 @@ func (a *App) modelFetchRow(row *fetchedModelRow) {
 
 func (a *App) confirmFetchModels() {
 	state := &a.modelsUI
-	defer state.refreshFetch()
-	if state.fetchLoading || state.fetchMetadataLoading || state.fetchError != "" || a.modelSettingsBusy() {
+	if !state.fetchVisibility().Peek() || state.fetchLoading || state.fetchMetadataLoading || state.fetchError != "" || a.modelSettingsBusy() || a.selectedFetchedModelCount() == 0 {
 		return
 	}
 	for _, config := range a.state.CustomProviders {
-		if config.Provider.ID != state.inlineID {
+		if config.Provider.ID != state.fetchProviderID {
 			continue
 		}
 		if state.fetchVersion != contracts.ProviderConfigurationVersion(config.Provider, config.HasAPIKey) {
-			state.fetchValidation = a.t("The model changed; reopen the editor.")
+			state.fetchValidation.Set(a.t("The model changed; reopen the editor."))
 			return
 		}
 		provider := model.CloneProvider(config.Provider)
@@ -328,7 +336,7 @@ func (a *App) confirmFetchModels() {
 			contextWindow, contextErr := parseTokenLimit(row.Draft.context)
 			output, outputErr := parseTokenLimit(row.Draft.output)
 			if contextErr != "" || outputErr != "" {
-				state.fetchValidation = row.ID + ": " + a.t("Token limits must be nonnegative integers")
+				state.fetchValidation.Set(row.ID + ": " + a.t("Token limits must be nonnegative integers"))
 				return
 			}
 			m := row.Draft.model
@@ -343,13 +351,37 @@ func (a *App) confirmFetchModels() {
 				provider.Models = append(provider.Models, m)
 			}
 		}
-		// Keep the draft open on synchronous validation/queue failure.
-		if a.submitProviderSettings(provider, state.fetchVersion) {
-			a.dismissModelFetch()
-		} else {
-			state.fetchValidation = state.inlineError
-		}
+		a.saveFetchedModels(provider)
 		return
 	}
-	state.fetchError = a.t("The provider no longer exists.")
+	state.fetchValidation.Set(a.t("The provider no longer exists."))
+}
+
+func (a *App) saveFetchedModels(provider model.Provider) {
+	state := &a.modelsUI
+	provider.APIKey = ""
+	command := contracts.SaveProvider{
+		ID: contracts.NewID("fetch-save"), Version: state.fetchVersion,
+		Provider: &contracts.ProviderInput{Provider: provider, PreserveKey: true},
+	}
+	if err := command.Validate(); err != nil {
+		state.fetchValidation.Set(a.serviceError(err))
+		return
+	}
+	state.fetchPendingID = command.ID
+	state.fetchValidation.Set("")
+	state.refreshProviders()
+	a.dispatchWithResult(command, func(err error) bool {
+		if state.fetchPendingID != command.ID {
+			return true
+		}
+		state.fetchPendingID = ""
+		state.refreshProviders()
+		if err != nil {
+			state.fetchValidation.Set(a.serviceError(err))
+		} else {
+			a.dismissModelFetch()
+		}
+		return true
+	})
 }

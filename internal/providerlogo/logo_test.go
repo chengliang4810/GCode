@@ -184,6 +184,34 @@ func TestFetchProviderLogoRestrictsReferencesAndCancellation(t *testing.T) {
 	}
 }
 
+func TestProviderLogoDecodedAndWebsiteByteLimit(t *testing.T) {
+	const svg = `<svg><path d="M0 0L1 1"/></svg>`
+	for extra := range 4 {
+		size := MaxBytes + extra
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			data := svg + strings.Repeat(" ", size-len(svg))
+			uri := "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(data))
+			decoded, vector, err := ImageData(uri)
+			if extra == 0 && (err != nil || !vector || string(decoded) != data) || extra > 0 && (err == nil || decoded != nil) {
+				t.Errorf("decoded %d bytes, svg = %t, err = %v", len(decoded), vector, err)
+			}
+			site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/favicon.svg" {
+					http.NotFound(w, r)
+					return
+				}
+				w.Header().Set("Content-Type", "image/svg+xml")
+				_, _ = w.Write([]byte(data))
+			}))
+			defer site.Close()
+			got, err := Fetch(t.Context(), site.URL)
+			if extra == 0 && (err != nil || got != uri) || extra > 0 && (err == nil || got != "") {
+				t.Fatalf("website returned %d characters, err = %v", len(got), err)
+			}
+		})
+	}
+}
+
 func TestProviderLogoRejectsUnsafeAndOversizedImages(t *testing.T) {
 	hugeICO := make([]byte, 22)
 	copy(hugeICO, []byte{0, 0, 1, 0, 1, 0})

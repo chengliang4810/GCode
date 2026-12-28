@@ -17,8 +17,12 @@ type Probes struct {
 	changed func()
 	mu      sync.Mutex
 	jobs    sync.WaitGroup
-	checks  map[string]*check
+	checks  map[modelKey]*check
 	lists   map[string]*listing
+}
+
+type modelKey struct {
+	provider, model string
 }
 
 type check struct {
@@ -32,7 +36,7 @@ type listing struct {
 }
 
 func NewProbes(client *model.Client, changed func()) *Probes {
-	return &Probes{client: client, changed: changed, checks: make(map[string]*check), lists: make(map[string]*listing)}
+	return &Probes{client: client, changed: changed, checks: make(map[modelKey]*check), lists: make(map[string]*listing)}
 }
 
 func (p *Probes) Wait() { p.jobs.Wait() }
@@ -41,7 +45,7 @@ func (p *Probes) Invalidate(providerID string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for key, c := range p.checks {
-		if c.result.ProviderID == providerID {
+		if key.provider == providerID {
 			c.cancel()
 			delete(p.checks, key)
 		}
@@ -53,21 +57,14 @@ func (p *Probes) Invalidate(providerID string) {
 }
 
 func (p *Probes) Check(ctx context.Context, configs []model.Provider, key string, bind func(model.Provider, model.Model) (*model.Gateway, error)) error {
-	var provider model.Provider
-	index := -1
-	for _, candidate := range configs {
-		index = slices.IndexFunc(candidate.Models, func(m model.Model) bool { return candidate.ID+"/"+m.ID == key })
-		if index >= 0 {
-			provider = model.CloneProvider(candidate)
-			break
-		}
-	}
+	config, index := configuredModel(configs, key)
 	if index < 0 {
 		return errors.New("configured model not found")
 	}
-	if provider.Disabled {
+	if config.Disabled {
 		return errors.New("enable the provider before testing its model")
 	}
+	provider := model.CloneProvider(config)
 	selected := &provider.Models[index]
 	if selected.Disabled {
 		return errors.New("enable the model before testing it")
@@ -88,12 +85,13 @@ func (p *Probes) Check(ctx context.Context, configs []model.Provider, key string
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if prev := p.checks[key]; prev != nil && prev.result.FinishedAt == nil {
+	ref := modelKey{provider.ID, selected.ID}
+	if prev := p.checks[ref]; prev != nil && prev.result.FinishedAt == nil {
 		return errors.New("this model is already being tested")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	c := &check{cancel: cancel, result: contracts.ModelCheck{ProviderID: provider.ID, ModelID: key, State: "testing", StartedAt: time.Now()}}
-	p.checks[key] = c
+	p.checks[ref] = c
 	p.jobs.Go(func() {
 		defer cancel()
 		result, err := gateway.Stream(ctx, model.Request{History: []model.Message{{Role: "user", Text: "Reply only OK."}}, Effort: effort}, func(model.Delta) error { return nil })
@@ -101,7 +99,7 @@ func (p *Probes) Check(ctx context.Context, configs []model.Provider, key string
 			err = errors.New("model test returned no text response")
 		}
 		p.mu.Lock()
-		if p.checks[key] != c {
+		if p.checks[ref] != c {
 			p.mu.Unlock()
 			return
 		}

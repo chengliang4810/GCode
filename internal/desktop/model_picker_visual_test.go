@@ -44,8 +44,8 @@ func TestModelTriggerOpenAndHoverWash(t *testing.T) {
 		appearance string
 		idle, wash color.RGBA
 	}{
-		{"dark", color.RGBA{13, 13, 13, 255}, color.RGBA{40, 40, 40, 255}},
-		{"light", color.RGBA{243, 243, 245, 255}, color.RGBA{229, 229, 231, 255}},
+		{"dark", color.RGBA{26, 26, 30, 255}, color.RGBA{54, 54, 61, 255}},
+		{"light", color.RGBA{244, 244, 246, 255}, color.RGBA{233, 233, 238, 255}},
 	} {
 		t.Run(tc.appearance, func(t *testing.T) {
 			a := modelSurfaceTestApp(t, tc.appearance)
@@ -76,6 +76,10 @@ func TestModelTriggerOpenAndHoverWash(t *testing.T) {
 			check("open without pointer", tc.wash)
 			a.setModelMenu(false)
 			tt.Frame()
+			if _, open := tt.Find("Model picker"); open {
+				t.Fatal("closing panel still takes input")
+			}
+			tt.Advance(160 * time.Millisecond)
 			check("closed without pointer", tc.idle)
 			tt.MoveTo(ui.Point{X: float32(x), Y: float32(y)})
 			tt.Advance(200 * time.Millisecond)
@@ -103,7 +107,7 @@ func TestModelRowsOnlyPaintBackgroundOnPointerHover(t *testing.T) {
 				c.Root().Style(s.Background(a.palette.Shell), s.Font("Geist"), s.FontSize(13))
 				// Leave space above the provider rail for the independent model card.
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(280, 20, 20, 20)).Children(func() {
-					a.centralControls().modelListPanel(400, 180, 240, false)
+					a.centralControls().modelListPanel(400, 180, 240, false, func() s.Alignment { return s.End })
 				})
 			}, 700, 500)
 			rows := a.modelRows()

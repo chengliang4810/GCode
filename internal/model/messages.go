@@ -1,7 +1,6 @@
 package model
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -83,10 +82,12 @@ func (messagesAdapter) encode(r Request, target adapterTarget) (map[string]any, 
 			messages = appendAnthropicMessage(messages, role, content)
 		}
 	}
-	cacheConversationPrefix(messages, trailing)
+	if !target.skipCache {
+		cacheConversationPrefix(messages, trailing)
+	}
 	output := target.model.OutputLimit(Messages)
 	body := map[string]any{
-		"model": target.model.ID, "system": cachedSystemBlocks(r), "messages": messages,
+		"model": target.model.ID, "system": systemBlocks(r, !target.skipCache), "messages": messages,
 		"stream": true, "max_tokens": output,
 	}
 	tools := []any{}
@@ -130,59 +131,53 @@ func appendAnthropicMessage(messages []any, role string, content []any) []any {
 	return append(messages, map[string]any{"role": role, "content": content})
 }
 
-// A summary reads the existing prefix but does not cache its one-use
-// instruction, which is the trailing block count excluded from marking. Never
-// put cache_control directly on thinking or empty text.
+// Place one breakpoint on each of the last two eligible wire messages.
+// Walk backwards so old signed continuations need no extra decoding.
 func cacheConversationPrefix(messages []any, trailing int) {
-	total := 0
-	for _, message := range messages {
-		if content, ok := message.(map[string]any)["content"].([]any); ok {
-			total += len(content)
-		}
-	}
-	limit := total - trailing
-	position := -1
-	var target map[string]any
-	var targetContent []any
-	var targetIndex int
-	for _, message := range messages {
-		content, ok := message.(map[string]any)["content"].([]any)
-		if !ok {
-			continue
-		}
-		for j, entry := range content {
-			position++
-			if position >= limit {
-				break
-			}
-			block, ok := entry.(map[string]any)
-			if !ok {
-				raw, ok := entry.(json.RawMessage)
-				if !ok {
+	remaining := 2
+	for i := len(messages) - 1; i >= 0 && remaining > 0; i-- {
+		content := messages[i].(map[string]any)["content"].([]any)
+		end := len(content) - trailing
+		trailing = 0
+		for j := end - 1; j >= 0; j-- {
+			switch block := content[j].(type) {
+			case map[string]any:
+				switch block["type"] {
+				case "tool_use", "tool_result", "image":
+				case "text":
+					text, _ := block["text"].(string)
+					if strings.TrimSpace(text) == "" {
+						continue
+					}
+				default:
 					continue
 				}
-				decoder := json.NewDecoder(bytes.NewReader(raw))
-				decoder.UseNumber()
-				if decoder.Decode(&block) != nil {
+				block["cache_control"] = map[string]any{"type": "ephemeral"}
+			case json.RawMessage:
+				// Preserve nested arguments verbatim, including ordering and large integers.
+				var fields map[string]json.RawMessage
+				if json.Unmarshal(block, &fields) != nil {
 					continue
 				}
-			}
-			switch block["type"] {
-			case "thinking", "redacted_thinking":
+				switch string(fields["type"]) {
+				case `"tool_use"`:
+				case `"text"`:
+					var text string
+					if json.Unmarshal(fields["text"], &text) != nil || strings.TrimSpace(text) == "" {
+						continue
+					}
+				default:
+					continue
+				}
+				fields["cache_control"] = json.RawMessage(`{"type":"ephemeral"}`)
+				content[j] = fields
+			default:
 				continue
-			case "text":
-				if block["text"] == "" {
-					continue
-				}
 			}
-			target, targetContent, targetIndex = block, content, j
+			remaining--
+			break
 		}
 	}
-	if target == nil {
-		return
-	}
-	target["cache_control"] = map[string]any{"type": "ephemeral"}
-	targetContent[targetIndex] = target
 }
 
 func (messagesAdapter) decoder() streamDecoder {
@@ -268,9 +263,10 @@ func (in *messageInput) record(s *streamState) {
 
 func (d *messagesDecoder) consume(payload string) (Delta, error) {
 	var event struct {
-		Type         string       `json:"type"`
-		Index        int          `json:"index"`
-		ContentBlock messageBlock `json:"content_block"`
+		Type         string          `json:"type"`
+		Error        json.RawMessage `json:"error"`
+		Index        int             `json:"index"`
+		ContentBlock messageBlock    `json:"content_block"`
 		Delta        struct {
 			Type      string `json:"type"`
 			Text      string `json:"text"`
@@ -286,6 +282,9 @@ func (d *messagesDecoder) consume(payload string) (Delta, error) {
 	}
 	if err := json.Unmarshal([]byte(payload), &event); err != nil {
 		return Delta{}, errors.New("invalid model streaming event")
+	}
+	if len(event.Error) > 0 && string(event.Error) != "null" {
+		return Delta{}, &streamProviderError{payload: payload}
 	}
 	delta := Delta{}
 	switch event.Type {
@@ -381,6 +380,7 @@ func (d *messagesDecoder) finish() (Result, error) {
 		return result, err
 	}
 	blocks := make([]any, 0, len(d.blocks))
+	var prefix *string
 	for _, index := range sortedKeys(d.blocks) {
 		block := d.blocks[index]
 		switch block.Type {
@@ -393,12 +393,14 @@ func (d *messagesDecoder) finish() (Result, error) {
 			blocks = append(blocks, block)
 		case "thinking":
 			if block.Signature != "" {
+				prefix = new(string)
 				// Required fields must survive even when the reasoning text is empty.
 				blocks = append(blocks, map[string]any{
 					"type": "thinking", "thinking": block.Thinking, "signature": block.Signature,
 				})
 			}
 		case "redacted_thinking":
+			prefix = new(string)
 			blocks = append(blocks, map[string]any{"type": "redacted_thinking", "data": block.Data})
 		case "text":
 			if block.Text != "" {
@@ -413,12 +415,12 @@ func (d *messagesDecoder) finish() (Result, error) {
 		if err != nil {
 			return result, err
 		}
-		result.Message.Continuation = &Continuation{data: data}
+		result.Message.Continuation = &Continuation{data: data, prefix: prefix}
 	}
 	return result, nil
 }
 
-func cachedSystemBlocks(r Request) any {
+func systemBlocks(r Request, cache bool) any {
 	if r.System == "" {
 		return ""
 	}
@@ -432,7 +434,11 @@ func cachedSystemBlocks(r Request) any {
 	}
 	var blocks []any
 	if stable != "" {
-		blocks = append(blocks, map[string]any{"type": "text", "text": stable, "cache_control": map[string]any{"type": "ephemeral"}})
+		block := map[string]any{"type": "text", "text": stable}
+		if cache {
+			block["cache_control"] = map[string]any{"type": "ephemeral"}
+		}
+		blocks = append(blocks, block)
 	}
 	if dynamic != "" {
 		blocks = append(blocks, map[string]any{"type": "text", "text": dynamic})

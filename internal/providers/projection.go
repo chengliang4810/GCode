@@ -8,7 +8,7 @@ import (
 func (p *Probes) results(config model.Provider) []contracts.ModelCheck {
 	var results []contracts.ModelCheck
 	for _, m := range config.Models {
-		if c := p.checks[config.ID+"/"+m.ID]; c != nil {
+		if c := p.checks[modelKey{config.ID, m.ID}]; c != nil {
 			results = append(results, c.result)
 		}
 	}

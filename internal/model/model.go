@@ -142,6 +142,9 @@ func (p Provider) validateConfiguration() error {
 	if strings.TrimSpace(p.ID) == "" || strings.TrimSpace(p.Name) == "" {
 		return errors.New("provider ID and name are required")
 	}
+	if strings.Contains(p.ID, "/") {
+		return errors.New("provider ID cannot contain '/'")
+	}
 	if p.Protocol != Chat && p.Protocol != Responses && p.Protocol != Messages {
 		return errors.New("choose OpenAI Chat, OpenAI Responses or Anthropic Messages")
 	}
@@ -249,7 +252,9 @@ type Message struct {
 	UserInput bool `json:"userInput,omitempty"`
 	// InputIDs track accepted queued inputs through compaction. Adapters do
 	// not send these host-owned identifiers to providers.
-	InputIDs     []string      `json:"inputIds,omitempty"`
+	InputIDs []string `json:"inputIds,omitempty"`
+	// ReplyID links a model response to its displayed session node, independent of display hooks.
+	ReplyID      string        `json:"replyId,omitempty"`
 	Role         string        `json:"role"`
 	Text         string        `json:"text,omitempty"`
 	Reasoning    string        `json:"reasoning,omitempty"`
@@ -279,12 +284,25 @@ type ContextUsage struct {
 	ModelKey      string `json:"modelKey"`
 }
 
+// MCPToolIdentity stays fixed when a session assigns a unique model-facing name.
+type MCPToolIdentity struct {
+	Server, Tool, QualifiedName string
+}
+
 type Tool struct {
-	// DisplayName is host presentation metadata, excluded from model protocols.
-	DisplayName string         `json:"-"`
-	Name        string         `json:"name"`
-	Description string         `json:"description"`
-	Parameters  map[string]any `json:"parameters"`
+	// Presentation and rule matching metadata never enter provider protocols.
+	MCP         MCPToolIdentity `json:"-"`
+	DisplayName string          `json:"-"`
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Parameters  map[string]any  `json:"parameters"`
+}
+
+func (t Tool) RuleName() string {
+	if t.MCP.QualifiedName != "" {
+		return t.MCP.QualifiedName
+	}
+	return t.Name
 }
 
 type Usage struct {
@@ -303,11 +321,13 @@ type Usage struct {
 }
 
 type Request struct {
-	System   string
-	Sections []SystemSection
-	History  []Message
-	Tools    []Tool
-	Effort   string
+	// CacheRoot is host-only. Responses derives an opaque, target-specific routing key.
+	CacheRoot string `json:"-"`
+	System    string
+	Sections  []SystemSection
+	History   []Message
+	Tools     []Tool
+	Effort    string
 	// MaxOutputTokens can further restrict the configured model limit for one request.
 	MaxOutputTokens int
 	// Temperature is optional. Reasoning models keep their own sampling defaults.

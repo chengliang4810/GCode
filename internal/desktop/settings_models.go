@@ -43,7 +43,7 @@ type modelSettingsState struct {
 	inlineSaveRequested                   bool
 	nextSelection                         string
 	nextSection                           string
-	nextRoute                             string
+	resumeNavigation                      func()
 	addAfterSave                          bool
 	reorderPendingKey, reorderError       string
 	fetchVisible                          *ui.Signal[bool]
@@ -51,9 +51,11 @@ type modelSettingsState struct {
 	fetchSelection                        *ui.Signal[uint64]
 	fetchSeen                             string
 	fetchVersion                          uint64
+	fetchProviderID, fetchPendingID       string
 	fetchRows                             []fetchedModelRow
 	fetchLoading, fetchMetadataLoading    bool
-	fetchError, fetchValidation           string
+	fetchError                            string
+	fetchValidation                       *ui.Signal[string]
 	fetchRequest                          uint64
 	fetchCancel                           context.CancelFunc
 	logoOpen, logoLoading                 bool
@@ -117,7 +119,7 @@ func (a *App) customProviderSettings() {
 			ui.For(func() []contracts.ProviderConfiguration { revision.Get(); return a.state.CustomProviders },
 				func(config contracts.ProviderConfiguration) string { return config.Provider.ID }, func(config contracts.ProviderConfiguration) {
 					provider := config.Provider
-					row := ui.Row().Key(provider.ID).Style(s.Width(s.Fill), s.Gap(2), s.Align(s.Center)).
+					row := ui.Row().Key(provider.ID).Style(designsystem.RowExit(), s.Width(s.Fill), s.Gap(2), s.Align(s.Center)).
 						Label(tr("Provider row") + " " + provider.ID).Disabled(func() bool {
 						revision.Get()
 						return a.modelsUI.reorderPendingKey != ""
@@ -206,10 +208,12 @@ func (a *App) syncInlineProvider(config contracts.ProviderConfiguration) {
 		state.inlineID, state.inlineError = config.Provider.ID, ""
 		state.inlineDirty, state.inlineSaving, state.inlineConflict = false, false, false
 		state.inlineSaveRequested = false
+		state.resumeNavigation = nil
 		state.resetKeyReveal()
-		a.dismissModelFetch()
+		if len(state.fetchRows) == 0 {
+			a.dismissModelFetch()
+		}
 		a.dismissProviderLogo()
-		state.fetchSeen = ""
 		a.runtimeUI.key = ""
 	}
 	a.runtimeUI.provider = model.CloneProvider(config.Provider)
@@ -319,6 +323,7 @@ func (a *App) customProviderDetail(config contracts.ProviderConfiguration, busy 
 		})
 		iconButton("more-horizontal", tr("Provider actions")).Key("provider-actions").
 			Disabled(busy).Menu(func(menu *ui.Menu) {
+			designsystem.Menu(menu)
 			menu.Item(tr("Remove provider")).OnClick(func() {
 				a.confirmProviderRemoval(provider.ID, provider.Name)
 			})
@@ -472,7 +477,7 @@ func (a *App) providerRequestBlocked(id string) bool {
 }
 
 func (a *App) modelSettingsBusy() bool {
-	return a.modelsUI.inlineSaving || a.modelsUI.reorderPendingKey != ""
+	return a.modelsUI.inlineSaving || a.modelsUI.reorderPendingKey != "" || a.modelsUI.fetchPendingID != ""
 }
 
 // providerReorderTarget makes the whole row draggable and reports a typed
@@ -534,6 +539,19 @@ func (a *App) reloadConflictedProvider() {
 	a.dispatch(contracts.RefreshModelCatalog{})
 }
 
+func (a *App) deferProviderNavigation(resume func()) bool {
+	state := &a.modelsUI
+	if a.route != "settings" || a.section != "Model settings" || (!state.inlineDirty && !state.inlineSaving) {
+		return false
+	}
+	state.resumeNavigation = resume
+	state.inlineSaveRequested = true
+	if !state.inlineSaving && !a.saveInlineProvider() {
+		state.resumeNavigation = nil
+	}
+	return true
+}
+
 func (a *App) saveInlineProvider() bool {
 	if a.modelsUI.inlineSaving {
 		return false
@@ -553,7 +571,7 @@ func (a *App) saveProviderSettings(provider model.Provider) {
 }
 
 func (a *App) submitProviderSettings(provider model.Provider, version uint64) bool {
-	if a.modelsUI.reorderPendingKey != "" || a.modelsUI.inlineConflict {
+	if a.modelSettingsBusy() || a.modelsUI.inlineConflict {
 		return false
 	}
 	state := &a.modelsUI
@@ -645,7 +663,7 @@ func (a *App) modelSettingsCommandFinished(operation contracts.Operation, err er
 		}
 		state.nextSelection = ""
 		state.nextSection = ""
-		state.nextRoute = ""
+		state.resumeNavigation = nil
 		state.addAfterSave = false
 		return
 	}
@@ -669,10 +687,9 @@ func (a *App) modelSettingsCommandFinished(operation contracts.Operation, err er
 			state.nextSection = ""
 			a.selectSettingsSection(section)
 		}
-		if state.nextRoute != "" {
-			route := state.nextRoute
-			state.nextRoute = ""
-			a.OpenRoute(route)
+		if resume := state.resumeNavigation; resume != nil {
+			state.resumeNavigation = nil
+			resume()
 		}
 		if state.addAfterSave {
 			state.addAfterSave = false

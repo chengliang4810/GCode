@@ -76,14 +76,31 @@ func ImageData(value string) (data []byte, svg bool, err error) {
 	if strings.HasPrefix(value, "data:image/svg+xml;base64,") {
 		prefix, svg = "data:image/svg+xml;base64,", true
 	}
-	if !strings.HasPrefix(value, prefix) || len(value) > base64.StdEncoding.EncodedLen(MaxBytes)+len(prefix) {
+	encoded, ok := strings.CutPrefix(value, prefix)
+	if !ok {
 		return nil, false, errors.New("invalid provider logo")
 	}
-	data, err = base64.StdEncoding.DecodeString(strings.TrimPrefix(value, prefix))
-	if err != nil || len(data) == 0 {
+	if len(encoded) > base64.StdEncoding.EncodedLen(MaxBytes) {
+		return nil, false, errors.New("provider logo exceeds the size limit")
+	}
+	data, err = base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
 		return nil, false, errors.New("invalid provider logo encoding")
 	}
+	if err := checkImageBytes(data); err != nil {
+		return nil, false, err
+	}
 	return data, svg, nil
+}
+
+func checkImageBytes(data []byte) error {
+	if len(data) == 0 {
+		return errors.New("empty provider logo")
+	}
+	if len(data) > MaxBytes {
+		return errors.New("provider logo exceeds the size limit")
+	}
+	return nil
 }
 
 func validSize(config image.Config) bool {
@@ -99,8 +116,8 @@ func normalize(data []byte) (value string, err error) {
 			value, err = "", errors.New("cannot decode website logo")
 		}
 	}()
-	if len(data) == 0 || len(data) > MaxBytes {
-		return "", errors.New("website logo exceeds the size limit")
+	if err := checkImageBytes(data); err != nil {
+		return "", err
 	}
 	if bytes.HasPrefix(bytes.TrimSpace(data), []byte("<")) {
 		data, err = processSVG(data, true)
@@ -275,7 +292,8 @@ func processSVG(data []byte, removeFilters bool) ([]byte, error) {
 			}
 		}
 		if removeFilters {
-			if err := encoder.EncodeToken(token); err != nil || output.Len() > MaxBytes {
+			// Unchanged SVGs keep their original bytes, even if XML encoding expands them.
+			if err := encoder.EncodeToken(token); err != nil || changed && output.Len() > MaxBytes {
 				return nil, errors.New("website logo exceeds the size limit")
 			}
 		}

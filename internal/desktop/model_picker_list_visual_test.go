@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/model"
 	s "github.com/egoist/mygo/style"
@@ -28,13 +29,13 @@ func TestModelSearchFontAndLineHeightFollowPreference(t *testing.T) {
 				c.SetTheme(theme)
 				c.SetMotion(ui.MotionReduced)
 				c.DisableAnimations()
-				c.Root().Style(s.Background(a.palette.Shell), s.Font("Geist"), s.FontSize(theme.FontSize), s.TextColor(a.palette.Text))
+				c.Root().Style(s.Background(a.palette.Shell), s.Font(theme.Font), s.FontSize(theme.FontSize), s.TextColor(a.palette.Text))
 				design.ApplyReferenceTypography()
 				features := ""
 				if runtime.GOOS == "windows" {
 					features = "kern=0"
 				}
-				expectedAdvance = c.ShapeText("MMMM", s.Of(s.Font("Geist"), s.FontSize(size), s.FontWeight(500), s.FontFeatures(features)), 0).Width
+				expectedAdvance = c.ShapeText("MMMM", s.Of(s.Font(theme.Font), s.FontSize(size), s.FontWeight(500), s.FontFeatures(features)), 0).Width
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Justify(s.End)).Children(func() {
 					ui.Row().Style(s.Height(48), s.Width(s.Fill), s.Align(s.Center)).Children(func() { a.centralControls().modelTrigger() })
 				})
@@ -161,6 +162,43 @@ func TestSmallModelMenuKeyboardSelection(t *testing.T) {
 	}
 }
 
+func TestModelCatalogMenuFollowsTriggerWhenFlipped(t *testing.T) {
+	for _, mode := range []string{"light", "dark"} {
+		for _, y := range []float32{20, 530} {
+			t.Run(fmt.Sprintf("%s/y%g", mode, y), func(t *testing.T) {
+				a := modelSurfaceTestApp(t, mode)
+				a.state.Models = nil
+				a.modelID = ""
+				a.state.ModelCatalog = contracts.ModelCatalogState{State: contracts.CatalogLoading}
+				a.setEffortMenu(false)
+				tt := ui.NewTester(func() {
+					ui.Current().SetTheme(design.Palette("gcode-"+mode, mode == "dark").UI())
+					ui.Row().Style(s.Position(s.Absolute), s.Left(390), s.Top(y)).Children(func() {
+						a.centralControls().modelTrigger()
+					})
+				}, 900, 600)
+				t.Cleanup(tt.Close)
+				if err := tt.Click("Select model"); err != nil {
+					t.Fatal(err)
+				}
+				tt.Advance(time.Second)
+				trigger, found := tt.Find("Select model")
+				item, ok := tt.Find("Model management")
+				if !found || !ok || !tt.HasText("Loading models") {
+					t.Fatalf("missing catalog menu: %v", tt.Texts())
+				}
+				gap := trigger.Y - item.Y - item.H
+				if y < 300 {
+					gap = item.Y - trigger.Y - trigger.H
+				}
+				if math.Abs(float64(gap-6-design.Controls().PopupPadding)) > 1 {
+					t.Fatalf("menu detached from trigger: gap=%g trigger=%+v item=%+v", gap, trigger, item)
+				}
+			})
+		}
+	}
+}
+
 func TestModelMenuTracksButtonAcrossComposerLayouts(t *testing.T) {
 	for _, hero := range []bool{true, false} {
 		for _, draft := range []string{"", strings.Repeat("A longer draft\n", 20)} {
@@ -284,6 +322,30 @@ func TestModelSubmenuHeightDoesNotMoveProviders(t *testing.T) {
 						writeModelSurfaceEvidence(t, fmt.Sprintf("independent-submenu-%s-x-%g", appearance, x), tt, map[string]any{"provider": first, "settings": settings, "firstModel": model, "trigger": trigger})
 					}
 				}
+				middle, _ := tt.Find("provider-1")
+				submenu, _ := tt.Find("Select model provider-2/model-00")
+				diagonal := middle.Center()
+				if submenu.X > last.X {
+					diagonal.X += middle.W * .38
+				} else {
+					diagonal.X -= middle.W * .38
+				}
+				tt.MoveTo(last.Center())
+				tt.MoveTo(diagonal)
+				tt.Advance(100 * time.Millisecond)
+				tt.MoveTo(submenu.Center())
+				tt.Advance(350 * time.Millisecond)
+				if _, ok := tt.Find("Select model provider-2/model-00"); !ok {
+					t.Fatal("diagonal movement through another provider closed the submenu")
+				}
+				tt.MoveTo(last.Center())
+				tt.MoveTo(diagonal)
+				tt.Advance(350 * time.Millisecond)
+				if _, ok := tt.Find("Select model provider-1/model-00"); !ok {
+					t.Fatal("stationary pointer never activated its provider")
+				}
+				tt.MoveTo(last.Center())
+				tt.Frame()
 				tt.Key(0, ui.KeyTab)
 				tt.Key(0, ui.KeyEnd)
 				tt.Key(0, ui.KeyEnter)

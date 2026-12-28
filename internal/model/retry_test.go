@@ -362,6 +362,19 @@ func TestRetryFailureClassification(t *testing.T) {
 		{"auth", &ProviderError{HTTPStatus: 401}, "authentication", false},
 		{"bad parameters", &ProviderError{HTTPStatus: 400}, "invalid_request", false},
 		{"quota before rate limit", &ProviderError{HTTPStatus: 429, detail: `{"error":{"code":"insufficient_quota"}}`}, "quota", false},
+		{"daily quota", &ProviderError{HTTPStatus: 429, detail: "You've hit your daily usage limit"}, "quota", false},
+		{"expired credit", &ProviderError{HTTPStatus: 429, detail: `{"code":"insufficient_quota","error":{"message":"unavailable"}}`}, "quota", false},
+		{"short quota window", &ProviderError{HTTPStatus: 429, detail: "Quota exceeded for requests per minute"}, "rate_limited", true},
+		{"rate code", &ProviderError{HTTPStatus: 429, detail: `{"error":{"code":"rate_limit_exceeded","type":"invalid_request_error"}}`}, "rate_limited", true},
+		{"payment required", &ProviderError{HTTPStatus: 402}, "quota", false},
+		{"no credit", &ProviderError{HTTPStatus: 429, detail: `{"error":{"type":"rate_limit_error","message":"Your credit balance is too low"}}`}, "quota", false},
+		{"balance message", &ProviderError{HTTPStatus: 503, detail: "账户余额不足，请充值"}, "quota", false},
+		{"billing SSE", &ProviderError{HTTPStatus: 200, detail: `{"type":"response.failed","response":{"error":{"code":"usage_limit_reached"}}}`}, "quota", false},
+		{"rate window", &ProviderError{HTTPStatus: 429, detail: `{"error":{"message":"Rate limit exceeded for tokens per minute"}}`}, "rate_limited", true},
+		{"nested SSE", &ProviderError{HTTPStatus: 200, detail: `{"type":"response.failed","response":{"error":{"code":"server_error"}}}`}, "server", true},
+		{"auth overrides transient type", &ProviderError{HTTPStatus: 403, detail: `{"error":{"type":"server_error"}}`}, "authentication", false},
+		{"client input is terminal", &ProviderError{HTTPStatus: 400, detail: `{"error":{"type":"api_error"}}`}, "invalid_request", false},
+		{"conflict", &ProviderError{HTTPStatus: 409}, "conflict", true},
 		{"rate limit", &ProviderError{HTTPStatus: 429}, "rate_limited", true},
 		{"http timeout", &ProviderError{HTTPStatus: 408}, "timeout", true},
 		{"server", &ProviderError{HTTPStatus: 503}, "server", true},
@@ -407,6 +420,57 @@ func TestRetryDelayMatchesReferenceAndHonorsRetryAfter(t *testing.T) {
 	for _, value := range []string{"90", now.Add(90 * time.Second).Format(http.TimeFormat)} {
 		if got := parseRetryAfter(value, now); got == nil || *got != 90*time.Second {
 			t.Fatalf("%q = %v", value, got)
+		}
+	}
+}
+
+func TestProviderRetryAfterPriorityAndBackoffFloor(t *testing.T) {
+	now := time.Now()
+	for _, tc := range []struct {
+		milliseconds, seconds string
+		want                  time.Duration
+	}{
+		{"125.5", "3", 125500 * time.Microsecond},
+		{"-4", "1.25", 1250 * time.Millisecond},
+		{"NaN", "0.75", 750 * time.Millisecond},
+		{"Inf", "30", 30 * time.Second},
+		{"", "0", 0},
+	} {
+		h := make(http.Header)
+		h.Set("retry-after-ms", tc.milliseconds)
+		h.Set("Retry-After", tc.seconds)
+		d := providerRetryAfter(h, now)
+		if d == nil || *d != tc.want {
+			t.Errorf("%+v: delay %v", tc, d)
+		}
+	}
+	p := DefaultRetryPolicy()
+	p.Jitter = false
+	short := 100 * time.Millisecond
+	if d := p.delay(3, &short); d != 8*time.Second {
+		t.Fatalf("short hint bypassed backoff: %v", d)
+	}
+	for _, value := range []string{"NaN", "-1", "+Inf", "fast"} {
+		if retryInterval(value, time.Second) != nil {
+			t.Fatalf("accepted %q", value)
+		}
+	}
+}
+
+func TestRetryLongServerDelayStopsHTTPAndSSE(t *testing.T) {
+	for _, status := range []int{200, 429} {
+		gw, ep := retryGateway(t, Responses, func(w http.ResponseWriter, n int) {
+			w.Header().Set("Retry-After", "0")
+			w.Header().Set("retry-after-ms", "60000.1")
+			w.WriteHeader(status)
+			if status == 200 {
+				fmt.Fprint(w, "data: "+`{"type":"response.failed","response":{"error":{"code":"rate_limit_exceeded"}}}`+"\n\n")
+			}
+		})
+		_, err := gw.Stream(t.Context(), Request{}, nil)
+		f := ClassifyFailure(err)
+		if f.Reason != "rate_limited" || f.RetryAfter == nil || *f.RetryAfter <= time.Minute || len(ep.requests()) != 1 {
+			t.Fatalf("HTTP %d: %+v, %d requests", status, f, len(ep.requests()))
 		}
 	}
 }

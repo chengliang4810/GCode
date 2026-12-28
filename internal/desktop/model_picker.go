@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
@@ -16,6 +17,7 @@ import (
 const (
 	modelPickerMaxWidth   float32 = 440
 	modelPickerGap        float32 = 6
+	modelCatalogHeight    float32 = 180
 	composerSelectorInset float32 = 8
 	providerPanelMinWidth float32 = 120
 	providerPanelMaxWidth float32 = 240
@@ -94,9 +96,6 @@ func (a *composerController) effortPalette() design.EffortPalette {
 func (a *composerController) modelPopupPalette() design.Tokens {
 	c := ui.Current()
 	palette := a.palette
-	// popover.rs::surface_bg: the frosted card's tint over the backdrop
-	// blur; native opaque surfaces flatten the input tint over the page,
-	// not the dialog plane.
 	palette.Dialog = design.FloatingSurface(a.palette, a.state.Settings.Appearance.Surface, c.Vibrancy().Get())
 	return palette
 }
@@ -152,14 +151,20 @@ func (a *composerController) modelPopover(anchor ui.Element, observePanel ...fun
 		side = ui.SideBottom
 	}
 	ui.PopoverBase(anchor, a.modelMenuSignal(), func(panel ui.Element) {
+		designsystem.PopupMotion(panel, anchor)
 		panel.OnShortcut(ui.Cmd, ui.KeyF, func() {
 			a.modelSearchOpen = true
 			a.refreshModelRows()
 			a.modelSearch.requestFocus()
 		})
+		type columns struct {
+			budget, providerWidth, modelWidth float32
+			modelsOnLeft                      bool
+		}
 		type geometry struct {
-			budget, providerWidth, modelWidth, width, translate float32
-			modelsOnLeft                                        bool
+			columns
+			width, translate float32
+			catalogAlign     s.Alignment
 		}
 		layout := ui.NewMemo(func() geometry {
 			window := viewport.Get()
@@ -190,7 +195,11 @@ func (a *composerController) modelPopover(anchor ui.Element, observePanel ...fun
 			rightEdge := max(composerSelectorInset, window.Width-width-composerSelectorInset)
 			left := max(composerSelectorInset, min(center-providerOffset, rightEdge))
 			fittedLeft := max(composerSelectorInset, min(trigger.X+trigger.W-width, rightEdge))
-			return geometry{budget, providerWidth, modelWidth, width, left - fittedLeft, modelsOnLeft}
+			align := s.End
+			if above < min(modelCatalogHeight, budget) {
+				align = s.Start
+			}
+			return geometry{columns{budget, providerWidth, modelWidth, modelsOnLeft}, width, left - fittedLeft, align}
 		})
 		panel.Label(tr(a.controlLabel("Model picker"))).Style(s.Padding(0), s.FontWeight(500),
 			s.Width(func() float32 { return layout.Get().width }),
@@ -200,8 +209,11 @@ func (a *composerController) modelPopover(anchor ui.Element, observePanel ...fun
 			observe(panel)
 		}
 		panel.Children(func() {
-			ui.DynamicOn(layout.Get, func(g geometry) {
-				a.modelListPanel(g.budget, g.providerWidth, g.modelWidth, g.modelsOnLeft)
+			// An animating anchor can move every frame. Preserve the rows and their focus.
+			ui.DynamicOn(func() columns { return layout.Get().columns }, func(g columns) {
+				a.modelListPanel(g.budget, g.providerWidth, g.modelWidth, g.modelsOnLeft, func() s.Alignment {
+					return layout.Get().catalogAlign
+				})
 			})
 		})
 	}, ui.Placement{Side: side, Align: s.End, Offset: 6, EdgeMargin: composerSelectorInset})
@@ -249,28 +261,30 @@ func (a *composerController) drawReasoningTrigger() {
 }
 
 func (a *composerController) reasoningPopover(anchor ui.Element) {
+	tokens := design.Controls()
 	viewport := ui.Current().Size()
 	side := ui.SideTop
 	if a.sessionID == "" {
 		side = ui.SideBottom
 	}
 	ui.PopoverBase(anchor, a.effortMenuSignal(), func(panel ui.Element) {
+		designsystem.PopupMotion(panel, anchor)
 		budget := func() float32 {
 			window := viewport.Get()
 			bounds := anchor.Bounds()
 			return min(640, max(0, max(bounds.Y-14, window.Height-bounds.Y-bounds.H-14)))
 		}
 		panel.Label(tr(a.controlLabel("Reasoning picker"))).Style(
-			s.Width(func() float32 { return min(256, max(0, viewport.Get().Width-16)) }), s.MaxHeight(budget), s.Radius(12), s.FontWeight(500),
+			s.Width(func() float32 { return min(256, max(0, viewport.Get().Width-16)) }), s.MaxHeight(budget), s.Radius(tokens.PopupRadius), s.FontWeight(500),
 		)
 		if !a.frosted() {
 			panel = design.OverlayShadow(panel)
 		}
 		a.effortPanelShortcuts(panel)
 		panel.Children(func() {
-			card := a.floatingSurface(ui.Column().Style(s.Width(s.Fill), s.MaxHeight(budget), s.Padding(4), s.Radius(12), s.Overflow(s.Clip)), 12)
+			card := a.floatingSurface(ui.Column().Style(s.Width(s.Fill), s.MaxHeight(budget), s.Padding(tokens.PopupPadding), s.Radius(tokens.PopupRadius), s.Overflow(s.Clip)), tokens.PopupRadius)
 			card.Children(func() {
-				ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(func() float32 { return max(0, budget()-10) })).Focusable().AutoFocus().Children(a.effortPanel)
+				designsystem.ScrollViewport(ui.NewScrollState()).Style(s.Width(s.Fill), s.MaxHeight(func() float32 { return max(0, budget()-2*tokens.PopupPadding-2) })).Focusable().AutoFocus().Children(a.effortPanel)
 			})
 		})
 	}, ui.Placement{Side: side, Align: s.End, Offset: 6, EdgeMargin: composerSelectorInset})
@@ -537,7 +551,7 @@ func (a *composerController) activateModelRow(rows []modelRow, index int) {
 
 // The provider rail owns the overlay's height. The attached model card remains
 // in the same overlay for focus/dismissal, but cannot move the provider rail.
-func (a *composerController) modelListPanel(budget, providerWidth, modelWidth float32, modelsOnLeft bool) {
+func (a *composerController) modelListPanel(budget, providerWidth, modelWidth float32, modelsOnLeft bool, catalogAlign func() s.Alignment) {
 	type catalogPanel struct {
 		choices contracts.ModelChoices
 		catalog contracts.ModelCatalogState
@@ -552,11 +566,11 @@ func (a *composerController) modelListPanel(budget, providerWidth, modelWidth fl
 			a.modelProvider, a.modelQuery, a.modelSearchOpen = "", "", false
 			a.modelCursor = 0
 		}
-		a.modelListCards(budget, providerWidth, modelWidth, modelsOnLeft)
+		a.modelListCards(budget, providerWidth, modelWidth, modelsOnLeft, catalogAlign)
 	})
 }
 
-func (a *composerController) modelListCards(budget, providerWidth, modelWidth float32, modelsOnLeft bool) {
+func (a *composerController) modelListCards(budget, providerWidth, modelWidth float32, modelsOnLeft bool, catalogAlign func() s.Alignment) {
 	palette := a.modelPopupPalette()
 	revision, scroll := a.modelListSignals()
 	readRows := func() []modelRow {
@@ -570,10 +584,11 @@ func (a *composerController) modelListCards(budget, providerWidth, modelWidth fl
 			offered = append(offered, provider)
 		}
 	}
-	const padding, spacing, dividerMargin = 4, 2, 3
-	rowHeight := design.Controls().ButtonHeight
+	const spacing, dividerMargin = 2, 3
+	tokens := design.Controls()
+	padding, rowHeight := tokens.PopupPadding, tokens.ButtonHeight
 	count := len(offered)
-	fixedHeight := float32(2 * padding)
+	fixedHeight := 2 * padding
 	if a.picker != nil {
 		count += len(a.picker.choices)
 	} else {
@@ -585,12 +600,12 @@ func (a *composerController) modelListCards(budget, providerWidth, modelWidth fl
 	leftHeight := min(fixedHeight+float32(count)*rowHeight+float32(max(0, count-1))*spacing, budget)
 	height := func() float32 {
 		rows := readRows()
-		total := float32(max(1, min(7, len(rows))))*36 + 8
+		total := float32(max(1, min(7, len(rows))))*36 + 2*padding
 		if a.modelSearchVisible() {
 			total += 40
 		}
 		if a.picker == nil && a.modelCatalogReplacesList() {
-			total = 180
+			total = modelCatalogHeight
 		}
 		return min(total, budget)
 	}
@@ -598,25 +613,32 @@ func (a *composerController) modelListCards(budget, providerWidth, modelWidth fl
 	// clips nothing, the card inside it keeps the rounding, the padding and the
 	// clip of the scrolled content.
 	card := func(key any) (wrapper, surface ui.Element) {
-		wrapper = ui.Box().Style(s.Radius(12))
+		wrapper = ui.Box().Style(s.Radius(tokens.PopupRadius))
 		if !a.frosted() {
 			wrapper = design.OverlayShadow(wrapper)
 		}
 		wrapper.Children(func() {
-			surface = a.floatingSurface(ui.Column().Key(key).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(padding), s.Radius(12), s.Overflow(s.Clip)), 12)
+			surface = a.floatingSurface(ui.Column().Key(key).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(padding), s.Radius(tokens.PopupRadius), s.Overflow(s.Clip)), tokens.PopupRadius)
 		})
 		return wrapper, surface
 	}
 	providerID := a.browsedProviderID()
-	var providerCard ui.Element
+	var providerCard, modelCard ui.Element
+	aim := modelMenuAim{browse: a.browseModelProvider, target: func() ui.Rect { return modelCard.LayoutBounds() }}
+	ui.OnCleanup(aim.cancel)
 	providerRows := make(map[string]ui.Element)
 	providerScroll := ui.NewScrollState()
 	providers := func() {
 		var surface ui.Element
 		providerCard, surface = card("model-provider-menu")
-		providerCard.Style(s.Width(providerWidth), s.Height(leftHeight), s.Shrink(0))
+		providerCard.OnHover(func(in bool) {
+			if !in {
+				aim.active = false
+				aim.cancel()
+			}
+		}).Style(s.Width(providerWidth), s.Height(leftHeight), s.Shrink(0))
 		surface.Children(func() {
-			ui.ScrollView().TrackScroll(providerScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(spacing)).Children(func() {
+			designsystem.ScrollViewport(providerScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(spacing)).Children(func() {
 				if a.picker != nil {
 					for _, option := range a.picker.choices {
 						label := tr(option.label)
@@ -629,7 +651,7 @@ func (a *composerController) modelListCards(budget, providerWidth, modelWidth fl
 					}
 				}
 				for _, provider := range offered {
-					providerRows[provider.ID] = a.modelGroupButton(provider)
+					providerRows[provider.ID] = a.modelGroupButton(provider, &aim)
 				}
 			})
 			if a.picker != nil {
@@ -645,7 +667,8 @@ func (a *composerController) modelListCards(budget, providerWidth, modelWidth fl
 		})
 	}
 	models := func() {
-		modelCard, surface := card("model-list-menu")
+		var surface ui.Element
+		modelCard, surface = card("model-list-menu")
 		modelX := providerWidth + modelPickerGap
 		if modelsOnLeft {
 			modelX = 0
@@ -665,14 +688,14 @@ func (a *composerController) modelListCards(budget, providerWidth, modelWidth fl
 					return limit
 				}
 				if providerCard.Valid() && providerRows[id].Valid() {
-					top := providerRows[id].Bounds().Y - providerCard.Bounds().Y - 4
+					top := providerRows[id].Bounds().Y - providerCard.Bounds().Y - padding
 					return min(max(0, top), max(0, limit))
 				}
 				return 0
 			}))
 		}
 		surface.Children(func() {
-			if a.picker == nil && a.modelCatalogState(max(float32(0), height()-10)) {
+			if a.picker == nil && a.modelCatalogState(max(float32(0), height()-2*padding-2)) {
 				return
 			}
 			searchVisible := func() bool { revision.Get(); return a.modelSearchVisible() }
@@ -692,7 +715,7 @@ func (a *composerController) modelListCards(budget, providerWidth, modelWidth fl
 					}
 					label = strings.TrimSpace(base + " " + m.ID)
 				}
-				button := ui.ButtonBase().Key("model-choice:"+m.ID).Style(s.Width(s.Fill), s.Height(rowHeight), s.Padding(0, 4, 0, 8), s.Radius(7), s.Gap(4), s.Align(s.Center), s.Justify(s.SpaceBetween), s.TextColor(a.palette.Text)).Label(label)
+				button := ui.ButtonBase().Key("model-choice:"+m.ID).Style(s.Width(s.Fill), s.Height(rowHeight), s.Padding(0, 4, 0, 8), s.Radius(tokens.OptionRadius), s.Gap(4), s.Align(s.Center), s.Justify(s.SpaceBetween), s.TextColor(a.palette.Text)).Label(label)
 				button.Style(s.Hover(s.Background(a.palette.Hover))).OnHover(func(in bool) {
 					if in {
 						a.modelCursor = r.Index()
@@ -742,7 +765,7 @@ func (a *composerController) modelListCards(budget, providerWidth, modelWidth fl
 		})
 	}
 	if a.modelCatalogReplacesList() {
-		ui.Row().Style(s.Width(s.Fill), s.Gap(modelPickerGap), s.Align(s.Start)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(modelPickerGap), s.Align(catalogAlign)).Children(func() {
 			if modelsOnLeft {
 				models()
 				providers()
@@ -855,7 +878,56 @@ func (a *composerController) modelRows() []modelRow {
 	return rows
 }
 
-func (a *composerController) modelGroupButton(provider contracts.Provider) ui.Element {
+// The model picker is two independent cards, outside MyGo's built-in Menu.
+type modelMenuAim struct {
+	target  func() ui.Rect
+	browse  func(string)
+	origin  ui.Point
+	active  bool
+	pending func()
+}
+
+func (m *modelMenuAim) cancel() {
+	if m.pending != nil {
+		m.pending()
+		m.pending = nil
+	}
+}
+
+func (m *modelMenuAim) move(id string, p ui.Point, current bool) {
+	if !current && m.active && headsIntoModelList(m.origin, p, m.target()) {
+		if m.pending == nil {
+			m.pending = ui.Current().After(300*time.Millisecond, func() {
+				m.pending = nil
+				m.active = false
+				m.browse(id)
+			})
+		}
+		return
+	}
+	m.cancel()
+	m.origin, m.active = p, true
+	if !current {
+		m.browse(id)
+	}
+}
+
+func headsIntoModelList(from, to ui.Point, menu ui.Rect) bool {
+	if menu.W <= 0 || menu.H <= 0 {
+		return false
+	}
+	edge := menu.X
+	if from.X > menu.X+menu.W {
+		edge += menu.W
+	} else if from.X >= menu.X {
+		return false
+	}
+	fraction := (to.X - from.X) / (edge - from.X)
+	return fraction > 0 && fraction <= 1 &&
+		to.Y >= from.Y+(menu.Y-from.Y)*fraction && to.Y <= from.Y+(menu.Y+menu.H-from.Y)*fraction
+}
+
+func (a *composerController) modelGroupButton(provider contracts.Provider, aim *modelMenuAim) ui.Element {
 	id, label := provider.ID, provider.Name
 	current := a.browsedProviderID()
 	b := designsystem.PromptChoice(current == id).Key("model-provider:" + id).Style(s.Width(s.Fill)).Label(label).Children(func() {
@@ -867,12 +939,16 @@ func (a *composerController) modelGroupButton(provider contracts.Provider) ui.El
 		ui.Box().Style(s.Grow(1))
 		icon("alt-arrow-right", 12)
 	})
-	b.OnHover(func(in bool) {
-		if in {
-			a.browseModelProvider(id)
+	b.OnPointerMove(func(x, y float32) {
+		r := b.LayoutBounds()
+		aim.move(id, ui.Point{X: r.X + x, Y: r.Y + y}, a.browsedProviderID() == id)
+	}).OnHover(func(in bool) {
+		if !in {
+			aim.cancel()
 		}
 	})
 	b.OnClick(func() {
+		aim.cancel()
 		a.browseModelProvider(id)
 		if a.modelSearchVisible() {
 			a.modelSearch.requestFocus()

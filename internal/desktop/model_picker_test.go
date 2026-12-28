@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"gcode/internal/contracts"
 
-	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -96,15 +95,20 @@ func chooseTeamModel(t *testing.T, control *composerController) {
 }
 
 func TestCaptureModelPickerAudit(t *testing.T) {
-	if os.Getenv("GCODE_MODEL_AUDIT_DIR") == "" {
-		t.Skip("explicit audit capture directory required")
-	}
 	for _, appearance := range []string{"light", "dark"} {
 		a := modelSurfaceTestApp(t, appearance)
 		a.setEffortMenu(false)
-		a.setModelMenu(true)
 		tt := ui.NewTester(a.View, 1320, 880)
-		writeModelSurfaceEvidence(t, "model-list-"+appearance, tt, map[string]any{"scope": "implementation layout"})
+		if err := tt.Click("Select model"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(time.Second)
+		panel, ok := tt.Find("Model picker")
+		if !ok || !tt.HasText("Team") || panel.W <= 0 || panel.H <= 0 {
+			t.Fatalf("%s model menu missing after opening: %+v", appearance, panel)
+		}
+		writeModelSurfaceEvidence(t, "model-list-"+appearance, tt, map[string]any{"popup": panel})
+		tt.Close()
 	}
 }
 
@@ -211,39 +215,52 @@ func TestModelPickerProviderFiltersDoNotChangeSelection(t *testing.T) {
 }
 
 func TestCaptureModelCatalogAudit(t *testing.T) {
-	dir := os.Getenv("GCODE_MODEL_AUDIT_DIR")
-	if dir == "" {
-		t.Skip("explicit audit capture directory required")
-	}
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		t.Fatal(err)
-	}
 	for _, mode := range []string{"light", "dark"} {
-		for _, status := range []contracts.ModelCatalogStatus{contracts.CatalogLoading, contracts.CatalogError, contracts.CatalogEmpty, contracts.CatalogNoAgents} {
-			a := catalogApp(t)
-			a.state.Settings.Appearance.Mode = mode
-			a.state.Settings.Appearance.ReduceMotion = true
-			a.state.Settings.Appearance.ThemeID = "gcode-" + mode
-			a.state.ModelCatalog = contracts.ModelCatalogState{State: status, Error: "The model catalog could not be loaded."}
-			if status == contracts.CatalogEmpty || status == contracts.CatalogNoAgents {
-				a.state.Models = nil
-				a.modelID = ""
-			}
-			tt := ui.NewTester(a.View, 1320, 880)
-			if err := openTestModelList(tt, "Select model"); err != nil {
-				t.Fatal(err)
-			}
-			f, err := os.Create(filepath.Join(dir, "catalog-"+string(status)+"-"+mode+".png"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := png.Encode(f, tt.Image()); err != nil {
-				_ = f.Close()
-				t.Fatal(err)
-			}
-			if err := f.Close(); err != nil {
-				t.Fatal(err)
-			}
+		for _, tc := range []struct {
+			state contracts.ModelCatalogStatus
+			want  string
+		}{
+			{contracts.CatalogLoading, "Loading models"},
+			{contracts.CatalogError, "Retry"},
+			{contracts.CatalogEmpty, "Configure models"},
+			{contracts.CatalogNoAgents, "Add provider"},
+		} {
+			t.Run(mode+"/"+string(tc.state), func(t *testing.T) {
+				a := catalogApp(t)
+				a.state.Settings.Appearance.Mode = mode
+				a.state.Settings.Appearance.ThemeID = "gcode-" + mode
+				a.state.Settings.Appearance.ReduceMotion = true
+				if tc.state != contracts.CatalogNoAgents {
+					a.state.ModelCatalog = contracts.ModelCatalogState{State: tc.state}
+					if tc.state == contracts.CatalogError {
+						a.state.ModelCatalog.Error = "The model catalog could not be loaded."
+					} else {
+						a.state.Models = nil
+						a.modelID = ""
+					}
+				}
+				tt := ui.NewTester(a.View, 1320, 880)
+				t.Cleanup(tt.Close)
+				if tc.state != contracts.CatalogEmpty {
+					if err := tt.Click("Select model"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				// With no provider the trigger opens settings. The in-menu prompt
+				// occurs when the last provider disappears from an open list.
+				if tc.state == contracts.CatalogNoAgents {
+					snapshot := a.state
+					snapshot.Revision++
+					snapshot.Providers, snapshot.Models = nil, nil
+					snapshot.ModelCatalog = contracts.ModelCatalogState{State: tc.state}
+					a.apply(snapshot)
+				}
+				tt.Advance(time.Second)
+				if !tt.HasText(tc.want) || a.modelMenuOpen() != (tc.state != contracts.CatalogEmpty) {
+					t.Fatalf("expected %s, got %v", tc.want, tt.Texts())
+				}
+				writeModelSurfaceEvidence(t, "catalog-"+string(tc.state)+"-"+mode, tt, map[string]any{"status": tc.state, "visible": tc.want})
+			})
 		}
 	}
 }

@@ -3,6 +3,7 @@ package providers
 import (
 	"errors"
 	"slices"
+	"strings"
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
@@ -104,21 +105,25 @@ func ResetRemovedModels(settings *contracts.Settings, id string, previous, next 
 	return nil
 }
 
-func Resolve(providers []model.Provider, key string) (model.Provider, model.Model, error) {
-	for _, provider := range providers {
-		if !provider.Ready() {
-			continue
-		}
-		for _, m := range provider.Models {
-			if m.Disabled {
-				continue
-			}
-			if provider.ID+"/"+m.ID == key {
-				return provider, m, nil
-			}
-		}
+func configuredModel(configs []model.Provider, key string) (model.Provider, int) {
+	providerID, modelID, ok := strings.Cut(key, "/")
+	if !ok || providerID == "" || modelID == "" {
+		return model.Provider{}, -1
 	}
-	return model.Provider{}, model.Model{}, errors.New("configure a provider and select a model in Settings")
+	i := index(configs, providerID)
+	if i < 0 {
+		return model.Provider{}, -1
+	}
+	p := configs[i]
+	return p, slices.IndexFunc(p.Models, func(m model.Model) bool { return m.ID == modelID })
+}
+
+func Resolve(providers []model.Provider, key string) (model.Provider, model.Model, error) {
+	p, i := configuredModel(providers, key)
+	if i < 0 || !p.Ready() || p.Models[i].Disabled {
+		return model.Provider{}, model.Model{}, errors.New("configure a provider and select a model in Settings")
+	}
+	return p, p.Models[i], nil
 }
 
 func Preferred(configs []model.Provider, picker contracts.ModelPickerSettings) (contracts.ModelSelection, error) {

@@ -223,7 +223,7 @@ func TestMessagesRetainsInitialOutputLowerBoundOnInterruption(t *testing.T) {
 
 func TestCachedSystemBlocksSplitsAtDynamicBoundary(t *testing.T) {
 	// No boundary: one block, cached, so the whole instruction set is reused.
-	blocks, ok := cachedSystemBlocks(Request{System: "stable instructions"}).([]any)
+	blocks, ok := systemBlocks(Request{System: "stable instructions"}, true).([]any)
 	if !ok || len(blocks) != 1 {
 		t.Fatalf("plain system blocks: %#v", blocks)
 	}
@@ -235,7 +235,7 @@ func TestCachedSystemBlocksSplitsAtDynamicBoundary(t *testing.T) {
 	// A boundary caches the stable prefix and leaves the dynamic tail uncached:
 	// a breakpoint after changing text would never hit.
 	system := "stable prefix\n\nMCP status for this request"
-	blocks, _ = cachedSystemBlocks(Request{System: system, Sections: []SystemSection{{Kind: "mcp", Start: len("stable prefix\n\n"), Dynamic: true}}}).([]any)
+	blocks, _ = systemBlocks(Request{System: system, Sections: []SystemSection{{Kind: "mcp", Start: len("stable prefix\n\n"), Dynamic: true}}}, true).([]any)
 	if len(blocks) != 2 {
 		t.Fatalf("split blocks: %#v", blocks)
 	}
@@ -248,11 +248,11 @@ func TestCachedSystemBlocksSplitsAtDynamicBoundary(t *testing.T) {
 		t.Fatalf("dynamic block: %#v", second)
 	}
 	// An empty dynamic half must not produce an empty block.
-	blocks, _ = cachedSystemBlocks(Request{System: "stable only", Sections: []SystemSection{{Start: len("stable only"), Dynamic: true}}}).([]any)
+	blocks, _ = systemBlocks(Request{System: "stable only", Sections: []SystemSection{{Start: len("stable only"), Dynamic: true}}}, true).([]any)
 	if len(blocks) != 1 {
 		t.Fatalf("empty dynamic half produced %d blocks", len(blocks))
 	}
-	if got := cachedSystemBlocks(Request{}); got != "" {
+	if got := systemBlocks(Request{}, true); got != "" {
 		t.Fatalf("empty system: %#v", got)
 	}
 }

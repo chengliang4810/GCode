@@ -12,19 +12,92 @@ import (
 	"unicode/utf8"
 )
 
+type providerProblem struct {
+	Code    json.RawMessage
+	Type    string
+	Param   string
+	Message string
+}
+
+// Inspect only provider diagnostics. An echoed request can contain arbitrary
+// error strings, including identical parameter names in a tool schema.
+func (e *ProviderError) problem() providerProblem {
+	var body struct {
+		providerProblem
+		Error    json.RawMessage
+		Response struct{ Error json.RawMessage }
+	}
+	if err := json.Unmarshal([]byte(e.detail), &body); err != nil {
+		if strings.HasPrefix(strings.TrimSpace(e.detail), "{") {
+			return providerProblem{}
+		}
+		return providerProblem{Message: e.detail}
+	}
+	for _, raw := range []json.RawMessage{body.Error, body.Response.Error} {
+		if len(raw) == 0 || string(raw) == "null" {
+			continue
+		}
+		problem := body.providerProblem
+		if json.Unmarshal(raw, &problem) == nil {
+			return problem
+		}
+		if json.Unmarshal(raw, &problem.Message) == nil {
+			return problem
+		}
+	}
+	return body.providerProblem
+}
+
+func (p providerProblem) code() string {
+	return strings.ToLower(strings.Trim(string(p.Code), `"`))
+}
+
+func (e *ProviderError) requestRejection() bool {
+	return e.HTTPStatus == 400 || e.HTTPStatus == 422 || (e.HTTPStatus >= 200 && e.HTTPStatus < 300)
+}
+
+const retryWithoutCache = "cache_parameter_rejected"
+
+func cacheParameterRejected(err error, protocol Protocol) bool {
+	var e *ProviderError
+	if !errors.As(err, &e) || !e.requestRejection() {
+		return false
+	}
+	var field string
+	switch protocol {
+	case Messages:
+		field = "cache_control"
+	case Responses:
+		field = "prompt_cache_key"
+	default:
+		return false
+	}
+	p := e.problem()
+	message := strings.ToLower(p.Message)
+	if !strings.Contains(strings.ToLower(p.Param)+" "+message, field) {
+		return false
+	}
+	switch p.code() {
+	case "unsupported_parameter", "unknown_parameter", "unrecognized_parameter", "extra_forbidden":
+		return true
+	}
+	for _, phrase := range []string{"unsupported", "not supported", "does not support", "unrecognized", "unknown field",
+		"unknown parameter", "not permitted", "not allowed", "unexpected field", "不支持", "未知参数"} {
+		if strings.Contains(message, phrase) {
+			return true
+		}
+	}
+	return false
+}
+
 func IsContextOverflow(err error) bool {
 	var e *ProviderError
-	if !errors.As(err, &e) || (e.HTTPStatus != 400 && e.HTTPStatus != 422) {
+	if !errors.As(err, &e) || !e.requestRejection() {
 		return false
 	}
-	var body struct {
-		Error struct{ Code, Type, Message string }
-	}
-	if json.Unmarshal([]byte(e.detail), &body) != nil {
-		return false
-	}
-	return body.Error.Code == "context_length_exceeded" || body.Error.Type == "context_length_exceeded" ||
-		(body.Error.Type == "invalid_request_error" && strings.HasPrefix(strings.ToLower(body.Error.Message), "prompt is too long"))
+	p := e.problem()
+	return p.code() == "context_length_exceeded" || p.Type == "context_length_exceeded" ||
+		(p.Type == "invalid_request_error" && strings.HasPrefix(strings.ToLower(p.Message), "prompt is too long"))
 }
 
 // IsToolChoiceRejected identifies a request rejected specifically for its
@@ -34,15 +107,8 @@ func IsToolChoiceRejected(err error) bool {
 	if !errors.As(err, &e) || (e.HTTPStatus != 400 && e.HTTPStatus != 422) {
 		return false
 	}
-	var body struct {
-		Message string
-		Error   struct{ Param, Message string }
-	}
-	message := e.detail
-	if json.Unmarshal([]byte(message), &body) == nil {
-		message = body.Error.Param + " " + body.Error.Message + " " + body.Message
-	}
-	message = strings.ToLower(message)
+	p := e.problem()
+	message := strings.ToLower(p.Param + " " + p.Message)
 	return strings.Contains(message, "tool_choice") || strings.Contains(message, "tool choice") ||
 		strings.Contains(message, "forced tool use") || strings.Contains(message, "forcing tool use") ||
 		strings.Contains(message, "parallel_tool_calls")
@@ -98,7 +164,7 @@ func providerHTTPError(response *http.Response, operation, secret string) error 
 		detail += "\n[provider error body could not be fully read]"
 	}
 	return &ProviderError{HTTPStatus: response.StatusCode, operation: operation, detail: detail, truncated: truncated,
-		retryAfter: parseRetryAfter(response.Header.Get("Retry-After"), time.Now())}
+		retryAfter: providerRetryAfter(response.Header, time.Now())}
 }
 
 func providerConnectionError(operation string, err error, secret string) error {

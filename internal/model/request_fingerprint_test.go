@@ -98,6 +98,13 @@ func withoutCacheMarkers(value any) any {
 }
 
 func diagnosticBlock(value any) (map[string]any, bool) {
+	if fields, ok := value.(map[string]json.RawMessage); ok {
+		raw, err := json.Marshal(fields)
+		if err != nil {
+			return nil, false
+		}
+		value = json.RawMessage(raw)
+	}
 	if raw, ok := value.(json.RawMessage); ok {
 		decoder := json.NewDecoder(bytes.NewReader(raw))
 		decoder.UseNumber()

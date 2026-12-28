@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -30,8 +29,7 @@ var failureRules = []func(error) (Failure, bool){
 	streamLimitFailure,
 	contentFilterFailure,
 	certificateFailure,
-	providerBusinessFailure,
-	httpFailure,
+	providerFailure,
 	toolCallFailure,
 	unreachableNetworkFailure,
 	streamFailure,
@@ -86,35 +84,33 @@ func certificateFailure(err error) (Failure, bool) {
 	return Failure{Reason: "tls"}, errors.As(err, &invalid) || errors.As(err, &authority) || errors.As(err, &hostname) || errors.As(err, &record)
 }
 
-func providerBusinessFailure(err error) (Failure, bool) {
+func providerFailure(err error) (Failure, bool) {
 	var provider *ProviderError
-	if !errors.As(err, &provider) {
+	if !errors.As(err, &provider) || provider.HTTPStatus == 0 {
 		return Failure{}, false
 	}
-	var body struct {
-		Code  json.RawMessage `json:"code"`
-		Type  string          `json:"type"`
-		Error struct {
-			Code json.RawMessage `json:"code"`
-			Type string          `json:"type"`
-		} `json:"error"`
+	status := provider.HTTPStatus
+	if status == 401 || status == 403 {
+		return Failure{Reason: "authentication"}, true
 	}
-	if json.Unmarshal([]byte(provider.detail), &body) != nil {
-		return Failure{}, false
-	}
-	code, kind := body.Code, body.Type
-	if len(body.Error.Code) > 0 {
-		code = body.Error.Code
-	}
-	if body.Error.Type != "" {
-		kind = body.Error.Type
-	}
-	for _, value := range []string{strings.Trim(string(code), `"`), kind} {
-		switch strings.ToLower(value) {
-		case "invalid_api_key", "authentication_error", "permission_error":
+	p := provider.problem()
+	values := [...]string{p.code(), strings.ToLower(p.Type)}
+	for _, value := range values {
+		switch value {
+		case "invalid_api_key", "authentication_error", "permission_error", "invalid_authentication":
 			return Failure{Reason: "authentication"}, true
-		case "insufficient_quota", "credit_balance_exhausted":
+		case "insufficient_quota", "credit_balance_exhausted", "usage_limit_reached", "billing_hard_limit_reached", "insufficient_balance":
 			return Failure{Reason: "quota"}, true
+		}
+	}
+	if status == 402 || exhaustedQuota(p.Message) {
+		return Failure{Reason: "quota"}, true
+	}
+	if status >= 300 && status < 500 && status != 408 && status != 409 && status != 429 {
+		return Failure{Reason: "invalid_request"}, true
+	}
+	for _, value := range values {
+		switch value {
 		case "context_length_exceeded", "invalid_request_error":
 			return Failure{Reason: "invalid_request"}, true
 		case "rate_limit_error", "rate_limit_exceeded":
@@ -125,29 +121,44 @@ func providerBusinessFailure(err error) (Failure, bool) {
 			return Failure{Reason: "server", Retryable: true}, true
 		}
 	}
-	return Failure{}, false
-}
-
-func httpFailure(err error) (Failure, bool) {
-	var provider *ProviderError
-	if !errors.As(err, &provider) || provider.HTTPStatus < 300 {
-		return Failure{}, false
-	}
 	switch {
-	case provider.HTTPStatus == 401 || provider.HTTPStatus == 403:
-		return Failure{Reason: "authentication"}, true
-	case provider.HTTPStatus == 408:
+	case status == 408:
 		return Failure{Reason: "timeout", Retryable: true}, true
-	case provider.HTTPStatus == 429:
+	case status == 409:
+		return Failure{Reason: "conflict", Retryable: true}, true
+	case status == 429:
 		return Failure{Reason: "rate_limited", Retryable: true}, true
-	case provider.HTTPStatus >= 500:
+	case status >= 500:
 		return Failure{Reason: "server", Retryable: true}, true
 	default:
 		return Failure{Reason: "invalid_request"}, true
 	}
 }
 
+// A rate window can reopen. Exhausted credit or a spending cap requires action.
+func exhaustedQuota(message string) bool {
+	message = strings.ToLower(message)
+	for _, phrase := range []string{
+		"exceeded your current quota", "insufficient quota", "insufficient_quota",
+		"insufficient balance", "insufficient credit", "credit balance is too low",
+		"out of credits", "billing hard limit", "monthly spending limit",
+		"weekly limit", "daily usage limit", "usage limit reached", "usage_limit_reached",
+		"hit your usage limit", "hit your session limit", "hit your daily limit",
+		"余额不足", "额度不足", "额度已用完", "额度已耗尽", "用量已达上限", "账户欠费",
+	} {
+		if strings.Contains(message, phrase) {
+			return true
+		}
+	}
+	return (strings.Contains(message, "quota exceeded") || strings.Contains(message, "quota has been exceeded")) &&
+		!strings.Contains(message, "per minute") && !strings.Contains(message, "per second") &&
+		!strings.Contains(message, "rate limit") && !strings.Contains(message, "retry in")
+}
+
 func streamFailure(err error) (Failure, bool) {
+	if errors.Is(err, errStreamIdle) {
+		return Failure{Reason: "timeout", Retryable: true}, true
+	}
 	return Failure{Reason: "stream_interrupted", Retryable: true},
 		errors.Is(err, ErrStreamInterrupted) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF)
 }
