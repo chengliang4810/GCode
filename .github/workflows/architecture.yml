@@ -25,8 +25,6 @@ jobs:
       - run: go test -short github.com/egoist/mygo/cmd/mygo -run '^Test(InstallerNames|LinuxFormats|AppImage|PKGBUILD)$'
 
   desktop-component-boundaries:
-    # Main pushes and PRs already run this check on both platforms in release.yml.
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.base_ref != 'main')
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
@@ -37,6 +35,8 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test ./internal/desktop -run 'Test(SettingsControls|InspectSettingsControls)'
+        # Main pushes and PRs already run this check on both platforms in release.yml.
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.base_ref != 'main')
       - run: go test -short ./internal/linkui github.com/egoist/mygo/plugins/loading
       - run: go test -short github.com/egoist/mygo/ui github.com/egoist/mygo/ui/richtext github.com/egoist/mygo/ui/editor -run 'Test(AttachmentNamesSurvivePlainTextClipboard|PasteHookAcrossEntryPoints|DiffViewerNoSeparators|SelectableEscapeCancelsSelection)$'
       - run: go test ./internal/desktop -run 'Test(ComposerPromptClipboardReference|ComposerPastesClipboardImageFromItsShortcut|ActivityDiffCollapsesDistantContext|ActivityDiffFillsViewportWidth|TranscriptSelectionCopiesAfterItsRowsScrollOut|AutomationVisualScheduleEditor)$'

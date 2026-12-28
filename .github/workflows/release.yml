@@ -86,6 +86,12 @@ jobs:
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
+      - &temp
+        name: Use a physical scratch directory for macOS tests
+        if: runner.os == 'macOS'
+        run: |
+          temp=$(cd "$RUNNER_TEMP" && pwd -P)
+          echo "TMPDIR=$temp" >> "$GITHUB_ENV"
       - name: Platform regressions
         run: >-
           go test ./internal/agent ./internal/host ./internal/workbench ./internal/ripgrep
@@ -93,96 +99,130 @@ jobs:
           -count=1 -timeout 2m
       - name: Native mobile host session
         run: go test ./hostkit -count=1
-      - name: Host regressions and static checks
+      - name: Race checks
+        env:
+          CGO_ENABLED: "1"
         shell: bash
         run: |
-          # Run one suite beside the analyzers, leaving timing checks isolated.
-          go test ./internal/host -count=1 -timeout 45m &
-          host=$!
-          status=0
-          go vet ./... || status=$?
-          go vet -tags=e2e ./... || status=$?
-          # The UI analyzer does not need CoreML's CGO types.
-          CGO_ENABLED=0 go tool mygo vet . || status=$?
-          wait "$host" || status=$?
-          exit "$status"
+          # Run timing-sensitive cases before concurrent package builds.
+          timing='^Test(EventGzipFlushesEveryFrame|MCPConfigResolveTrustedEnvironmentAndSecretCommand)$'
+          go test -race ./internal/mcp -run "$timing" -count=1
+          packages=./internal/mcp
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            go test -race ./internal/remote -run "$timing" -count=1
+            packages=$(go list ./... | grep -Ev '^gcode/internal/(host|desktop)$')
+          fi
+          go test -race $packages -skip "$timing" -count=1 -timeout 25m
+      - name: Static checks
+        shell: bash
+        run: |
+          go vet ./...
+          go vet -tags=e2e ./...
+      - name: Native UI static checks
+        # Match the packaging scripts: the UI analyzer does not need CoreML's
+        # CGO types. Native code remains covered by the race and Go vet steps.
+        env:
+          CGO_ENABLED: "0"
+        run: go tool mygo vet .
       - name: Format checks
         shell: bash
         run: test -z "$(gofmt -l cmd internal hostkit scripts)"
       - name: Shared controls boundary
         run: go test ./internal/desktop -run 'Test(SettingsControls|InspectSettingsControls)'
-      - name: macOS desktop and race checks
-        if: runner.os == 'macOS'
-        shell: bash
-        env:
-          CGO_ENABLED: "1"
-        run: &race-checks |
-          # Keep flush latency and shell startup within their real deadlines
-          # without competing with parallel race builds and test processes.
-          timing='^Test(EventGzipFlushesEveryFrame|MCPConfigResolveTrustedEnvironmentAndSecretCommand)$'
-          go test -race ./internal/remote -run "$timing" -count=1
-          go test -race ./internal/mcp -run "$timing" -count=1
-          packages=$(go list ./... | grep -v -e '/internal/host$' -e '/internal/desktop$')
-          # Windows uses separate desktop jobs. On macOS use one available
-          # runner, with the host suite already finished before these start.
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            go test ./internal/desktop -count=1 -timeout 45m &
-            desktop=$!
-          fi
-          status=0
-          go test -race $packages -skip "$timing" -count=1 -timeout 25m || status=$?
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            wait "$desktop" || status=$?
-          fi
-          exit "$status"
       - name: Core concurrency regressions
         if: runner.os == 'macOS'
         run: &core-concurrency >-
           go test -race ./internal/host ./internal/desktop -count=1 -timeout 10m
           -run 'Test(EventResume|RunningConversationFlushes|ProjectFileLoadingCancelsOnDeleteAndShutdown|ProjectFileRefreshDiscardsSupersededResults|ManualCompactionPersistenceFailure|GlobalInstructions|SettingsGlobalInstructions|WindowCloseStartsCleanup|BackgroundSubagentNotifiesParentAfterItsTurnEnds)'
+
       - name: Native desktop settings
         if: "!cancelled() && runner.os == 'macOS' && github.event_name == 'pull_request'"
         uses: ./.github/actions/native-settings
 
-  windows-desktop:
+  core:
     needs: prepare
     if: inputs.verify_android != true
-    runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix:
-        filter: ['-run', '-skip']
+        include:
+          - os: macos-latest
+            shard: all
+          - os: windows-latest
+            shard: A-C
+          - os: windows-latest
+            shard: D-Q
+          - os: windows-latest
+            shard: R-S
+          - os: windows-latest
+            shard: rest
+    runs-on: ${{ matrix.os }}
     steps:
       - *checkout
       - *setup-go
-      # Complementary filters also cover new tests without a maintained list.
-      - run: go test ./internal/desktop ${{ matrix.filter }} '^Test[A-P]' -count=1 -timeout 45m
-
-  windows-race:
-    needs: prepare
-    if: inputs.verify_android != true
-    runs-on: windows-latest
-    steps:
-      - *checkout
-      - *setup-go
-      - name: Race checks
+      - *temp
+      - name: Core regression checks
         shell: bash
         env:
-          CGO_ENABLED: "1"
-        run: *race-checks
+          SHARD: ${{ matrix.shard }}
+        run: |
+          # The complement includes examples, fuzz seeds and future test names.
+          case "$SHARD" in
+            all) set -- ;;
+            rest) set -- -skip '^Test[A-S]' ;;
+            *) set -- -run "^Test[$SHARD]" ;;
+          esac
+          go test ./internal/host ./internal/desktop -count=1 -timeout 45m "$@"
+
+  race:
+    needs: prepare
+    if: inputs.verify_android != true
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [internal, integration, other]
+    runs-on: windows-latest
+    env:
+      CGO_ENABLED: "1"
+    steps:
+      - *checkout
+      - *setup-go
+      - name: Package race checks
+        shell: bash
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          # Core runs the focused race suite below. MCP runs in checks.
+          packages=$(go list ./... | grep -Ev '^gcode/internal/(host|desktop|mcp)$')
+          integration='^gcode/internal/(remote|workbench)$'
+          case "$SUITE" in
+            internal) packages=$(echo "$packages" | grep '^gcode/internal/' | grep -Ev "$integration") ;;
+            integration) packages=$(echo "$packages" | grep -E "$integration") ;;
+            other) packages=$(echo "$packages" | grep -v '^gcode/internal/') ;;
+            *) exit 1 ;;
+          esac
+          if [[ "$SUITE" == integration ]]; then
+            timing='^TestEventGzipFlushesEveryFrame$'
+            go test -race ./internal/remote -run "$timing" -count=1
+            set -- -skip "$timing"
+          else
+            set --
+          fi
+          go test -race $packages -count=1 -timeout 25m "$@"
       - name: Core concurrency regressions
+        if: matrix.suite == 'internal'
         run: *core-concurrency
 
-  build:
-    needs: [prepare, checks, windows-desktop, windows-race]
-    if: needs.prepare.outputs.release == 'true'
+  package:
+    needs: prepare
+    if: github.ref == 'refs/heads/main' && needs.prepare.outputs.release == 'true'
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: windows-latest
             name: windows
-          - os: macos-latest
+          - os: macos-26-intel
             name: macos
     runs-on: ${{ matrix.os }}
     steps:
@@ -203,6 +243,7 @@ jobs:
         run: sh ./scripts/build-macos.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          compression-level: 0
           name: desktop-${{ matrix.name }}
           if-no-files-found: error
           path: |
@@ -258,7 +299,7 @@ jobs:
           path: build/mobile/android/gcode-${{ needs.prepare.outputs.version }}.apk
 
   publish:
-    needs: [prepare, build, android]
+    needs: [prepare, checks, core, race, package, android]
     if: needs.prepare.outputs.release == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
