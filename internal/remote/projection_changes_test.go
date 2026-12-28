@@ -24,7 +24,8 @@ import (
 )
 
 func TestWorkspaceSnapshotLargeShellChanges(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	// The race build serializes the full 90 MB diff several times, including reconnect.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
 	defer cancel()
 	state := protocolData(2, 1, 1)
 	session := &state.Sessions[0]

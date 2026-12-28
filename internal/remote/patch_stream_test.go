@@ -179,6 +179,11 @@ func subscribeStream(t *testing.T, client *Client, inputs <-chan streamInput, fi
 
 func streamEvents(t *testing.T, events <-chan contracts.Event) func() contracts.Event {
 	t.Helper()
+	return streamEventsWithin(t, events, 10*time.Second)
+}
+
+func streamEventsWithin(t *testing.T, events <-chan contracts.Event, timeout time.Duration) func() contracts.Event {
+	t.Helper()
 	return func() contracts.Event {
 		t.Helper()
 		select {
@@ -187,8 +192,8 @@ func streamEvents(t *testing.T, events <-chan contracts.Event) func() contracts.
 				t.Fatal("subscription closed")
 			}
 			return event
-		case <-time.After(10 * time.Second):
-			t.Fatal("no event reached the subscriber")
+		case <-time.After(timeout):
+			t.Fatalf("no event reached the subscriber within %v", timeout)
 			return contracts.Event{}
 		}
 	}

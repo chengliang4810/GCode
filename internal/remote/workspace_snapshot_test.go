@@ -302,7 +302,7 @@ func TestWorkspaceSnapshotLongTranscript(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			next := streamEvents(t, events)
+			next := streamEventsWithin(t, events, 2*time.Minute)
 			for i := range 2 {
 				if i > 0 {
 					client.NetworkChanged()
