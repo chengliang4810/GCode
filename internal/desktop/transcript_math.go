@@ -150,7 +150,7 @@ func (cache *mathViewCache) complete(key mathViewKey, result mathViewResult, siz
 	cache.mu.Unlock()
 }
 
-func (a *App) mathFormula(source string, mounted mountedFormulas) mathViewResult {
+func (a *App) mathFormula(source string, mounted mountedFormulas, scale float32) mathViewResult {
 	if a.math.cache == nil {
 		a.math.revision = ui.NewSignal(uint64(0))
 		var notify func()
@@ -172,33 +172,28 @@ func (a *App) mathFormula(source string, mounted mountedFormulas) mathViewResult
 	}
 	// MyGo's SVG atlas declines images above 4096 device pixels. Preserve the
 	// source for oversized expressions instead of reserving an invisible image.
-	scale := a.mathScale()
 	if result.svg != nil && (result.width*scale >= 4094 || result.height*scale >= 4094) {
 		return mathViewResult{err: errors.New("formula exceeds native image size; showing TeX source")}
 	}
 	return result
 }
 
-func (a *App) mathScale() float32 {
+func (a *App) mathScale(fontSize float32) float32 {
 	scale := float32(a.state.Settings.Appearance.MathScale) / 100
 	if scale <= 0 {
 		scale = 1
 	}
-	fontSize := float32(14)
-	if a.md.Theme != nil && a.md.Theme.FontSize > 0 {
-		fontSize = a.md.Theme.FontSize
-	}
 	return fontSize * scale / 20
 }
 
-func (a *App) mathView(source string) {
+func (a *App) mathView(source string, fontSize float32) {
 	mounted := make(mountedFormulas)
-	ui.Dynamic(func() { a.renderMathView(source, mounted) })
+	ui.Dynamic(func() { a.renderMathView(source, mounted, a.mathScale(fontSize)) })
 }
 
-func (a *App) renderMathView(source string, mounted mountedFormulas) {
+func (a *App) renderMathView(source string, mounted mountedFormulas, scale float32) {
 	c := ui.Current()
-	result := a.mathFormula(source, mounted)
+	result := a.mathFormula(source, mounted, scale)
 	if result.svg == nil {
 		view := ui.Text(source).Style(s.Font("Ioskeley Mono")).Selectable().Label(source)
 		if result.err != nil {
@@ -206,7 +201,6 @@ func (a *App) renderMathView(source string, mounted mountedFormulas) {
 		}
 		return
 	}
-	scale := a.mathScale()
 	ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(6, 0)).Children(func() {
 			ui.Image(result.svg).Style(s.Width(result.width*scale), s.Height(result.height*scale), s.NoShrink(true)).Label(source).Menu(func(menu *ui.Menu) {
@@ -227,7 +221,7 @@ type mathInlineRun struct {
 
 // mathInlineRuns preserves native text/link styles while reserving a shaped
 // inline object for a formula. No Markdown source is rewritten or executed.
-func mathInlineRuns(inlines []parser.Inline, base ui.Span, codeFont string) []mathInlineRun {
+func mathInlineRuns(inlines []parser.Inline, base ui.Span, theme *markdown.Theme) []mathInlineRun {
 	var runs []mathInlineRun
 	var walk func(int, int, ui.Span, string)
 	walk = func(start, end int, style ui.Span, link string) {
@@ -237,7 +231,7 @@ func mathInlineRuns(inlines []parser.Inline, base ui.Span, codeFont string) []ma
 			switch value.Kind {
 			case parser.Strong:
 				strong := style
-				strong.Style = s.Of(strong.Style, s.FontWeight(600))
+				strong.Style = s.Of(strong.Style, s.FontWeight(600), s.TextColor(theme.Strong))
 				walk(i+1, next, strong, link)
 			case parser.Emphasis:
 				italic := style
@@ -258,7 +252,11 @@ func mathInlineRuns(inlines []parser.Inline, base ui.Span, codeFont string) []ma
 				case parser.Math:
 					run.source = value.Text
 				case parser.Code:
-					run.span.Style = s.Of(run.span.Style, s.Font(codeFont))
+					size := s.Resolve(base.Style).FontSize() * theme.InlineCodeSize
+					run.span.Style = s.Of(run.span.Style, s.Font(theme.CodeFont), s.FontSize(size), s.Background(theme.CodeBackground))
+					if link == "" && theme.Code.IsSet() {
+						run.span.Style = s.Of(run.span.Style, s.TextColor(theme.Code))
+					}
 				case parser.SoftBreak:
 					run.span.Text = " "
 				case parser.LineBreak:
@@ -305,14 +303,15 @@ func (a *App) mathMarkdownBlock(document *parser.Document, index int, theme *mar
 
 func (a *App) renderMathMarkdownBlock(document *parser.Document, index int, block *parser.Block, inlines []parser.Inline, theme *markdown.Theme, config linkui.Config, mounted mountedFormulas) {
 	c := ui.Current()
-	fontSize, weight := theme.FontSize, s.Weight(0)
+	fontSize, weight, color := theme.FontSize, s.Weight(0), theme.Text
 	if block.Kind == parser.Heading {
 		fontSize *= theme.Headings[block.Level-1].Size
 		weight = theme.Headings[block.Level-1].Weight
+		color = theme.Headings[block.Level-1].Color
 	}
-	runs := mathInlineRuns(inlines, ui.Span{Style: s.Of(s.Font(theme.Font), s.FontSize(fontSize), s.FontWeight(weight))}, theme.CodeFont)
+	runs := mathInlineRuns(inlines, ui.Span{Style: s.Of(s.Font(theme.Font), s.FontSize(fontSize), s.FontWeight(weight), s.TextColor(color))}, theme)
 	formulas := make([]mathViewResult, len(runs))
-	scale := a.mathScale()
+	scale := a.mathScale(fontSize)
 	copyObjects := make(map[int]string)
 	var display strings.Builder
 	runeOffset := 0
@@ -320,7 +319,7 @@ func (a *App) renderMathMarkdownBlock(document *parser.Document, index int, bloc
 	for i := range runs {
 		run := &runs[i]
 		if run.source != "" {
-			result := a.mathFormula(run.source, mounted)
+			result := a.mathFormula(run.source, mounted, scale)
 			if result.svg != nil {
 				run.span.Text = "\ufffc"
 				formulas[i] = result
@@ -360,7 +359,7 @@ func (a *App) renderMathMarkdownBlock(document *parser.Document, index int, bloc
 				ui.Spans(spans)
 			}
 		}
-	}).Style(s.Font(theme.Font), s.FontSize(fontSize)).Label(source)
+	}).Style(s.Font(theme.Font), s.FontSize(fontSize), s.LineHeight(theme.LineHeight)).Label(source)
 	if block.Kind == parser.Heading {
 		element.Role(ui.RoleHeading).Level(block.Level)
 	}
@@ -376,19 +375,22 @@ func (a *App) renderMathMarkdownBlock(document *parser.Document, index int, bloc
 func (a *App) configureMathMarkdown() {
 	for _, options := range []*markdown.Options{&a.md, &a.userMD} {
 		options.Extensions = parser.Default | parser.ExtDollarMath
-		options.Math, options.Block, options.Code = nil, nil, nil
-		options.CodeBlock = design.MarkdownCodeBlock
+		options.Math, options.Code = nil, nil
+		theme := options.Theme
+		renderCode := func(b *markdown.CodeBlockView) { design.TranscriptCodeBlock(b, theme) }
+		options.CodeBlock = renderCode
 		options.Block = a.transcriptMarkdownBlock
 		if !a.state.Settings.Appearance.RenderMath {
 			continue
 		}
-		options.Math = a.mathView
+		renderMath := func(source string) { a.mathView(source, theme.FontSize) }
+		options.Math = renderMath
 		code := func(block *markdown.CodeBlockView) {
 			if block.Open() {
-				design.MarkdownCodeBlock(block)
+				renderCode(block)
 				return
 			}
-			a.mathView(strings.TrimRight(block.Code(), "\n"))
+			renderMath(strings.TrimRight(block.Code(), "\n"))
 		}
 		options.Code = map[string]func(*markdown.CodeBlockView){
 			"math": code, "latex": code,

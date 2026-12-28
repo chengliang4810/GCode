@@ -75,3 +75,28 @@ func abs(v int) int {
 	}
 	return v
 }
+
+func TestTranscriptReadingContrast(t *testing.T) {
+	for _, v := range Themes() {
+		p := Palette(v.ID, v.Appearance == "dark")
+		for _, pair := range []struct {
+			name   string
+			fg, bg s.Color
+		}{
+			{"reply", p.ReplyText(), p.Background},
+			{"inline code", p.ReplyInlineCode(), p.CodeWash.Over(p.Background)},
+			{"activity", p.TranscriptSecondary(), p.Background},
+			{"navigation", p.NavigationText(), SidebarTone(p).Over(p.Shell)},
+			{"language", p.TranscriptSecondary(), p.TranscriptCodeSurface()},
+		} {
+			if ratio := contrast(pair.fg, pair.bg); ratio < 4.5 {
+				t.Errorf("%s %s contrast %.2f", p.ID, pair.name, ratio)
+			}
+		}
+		if v.FamilyID == "gcode" {
+			if !(contrast(p.Text, p.Background) > contrast(p.ReplyText(), p.Background) && contrast(p.ReplyText(), p.Background) > contrast(p.TranscriptSecondary(), p.Background)) {
+				t.Errorf("%s: strong, body and activity must differ in emphasis", v.ID)
+			}
+		}
+	}
+}

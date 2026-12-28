@@ -361,11 +361,11 @@ func TestMathOversizedNativeImageShowsSource(t *testing.T) {
 	source := strings.Repeat("x", 1000)
 	tt := ui.NewTester(func() {
 		a.prepareTranscriptMarkdown()
-		result := a.mathFormula(source, make(mountedFormulas))
+		result := a.mathFormula(source, make(mountedFormulas), a.mathScale(a.md.Theme.FontSize))
 		if result.svg != nil || result.err == nil {
 			t.Fatal("oversized formula retained an invisible SVG")
 		}
-		a.mathView(source)
+		a.mathView(source, a.md.Theme.FontSize)
 	}, 600, 200)
 	if !tt.HasText(source) {
 		t.Fatal("oversized formula lost its source fallback")

@@ -58,7 +58,7 @@ func (a *App) promptMarkdownBlock(document *parser.Document, index int) bool {
 	if block.Kind == parser.Heading {
 		size *= theme.Headings[block.Level-1].Size
 	}
-	runs := mathInlineRuns(inlines, ui.Span{Style: s.Of(s.Font(theme.Font), s.FontSize(size))}, theme.CodeFont)
+	runs := mathInlineRuns(inlines, ui.Span{Style: s.Of(s.Font(theme.Font), s.FontSize(size))}, theme)
 	promptRuns := make([]promptInlineRun, 0, len(runs)+1)
 	for _, run := range runs {
 		if strings.HasPrefix(run.link, "gcode://") {

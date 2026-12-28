@@ -67,3 +67,74 @@ func TestTranscriptCodeTabStopsPreserveSource(t *testing.T) {
 		})
 	}
 }
+
+func TestTranscriptCodeCopyDisclosure(t *testing.T) {
+	for _, mode := range []string{"pointer", "touch"} {
+		t.Run(mode, func(t *testing.T) {
+			p := Palette("gcode-dark", true)
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				c.SetTheme(p.UI())
+				c.Root().Style(s.Background(p.Background))
+				th := markdown.DefaultTheme(p.UI())
+				th.CodeBlockBackground = p.TranscriptCodeSurface()
+				th.Muted = p.TranscriptSecondary()
+				opt := &markdown.Options{Theme: th, CodeBlock: func(b *markdown.CodeBlockView) { TranscriptCodeBlock(b, th) }}
+				markdown.View("```go\n\tprintln(1)\n```", opt)
+			}, 360, 200)
+			defer tt.Close()
+			if mode == "touch" {
+				tt.SetPreferences(ui.Preferences{Pointer: ui.PointerCoarse, NoHover: true})
+			}
+			tt.MoveTo(ui.Point{X: 340, Y: 180})
+			button, ok := tt.Find("Copy code")
+			if !ok {
+				t.Fatal("missing accessible button")
+			}
+			visible := func() bool {
+				im := tt.Image()
+				for y := int(button.Y) + 2; y < int(button.Y+button.H)-2; y++ {
+					for x := int(button.X) + 2; x < int(button.X+button.W)-2; x++ {
+						if im.RGBAAt(x, y).R > 90 {
+							return true
+						}
+					}
+				}
+				return false
+			}
+			if visible() != (mode == "touch") {
+				t.Fatal("wrong idle copy button visibility")
+			}
+			if mode == "pointer" {
+				tt.SetPreferences(ui.Preferences{Pointer: ui.PointerCoarse})
+				if !visible() {
+					t.Fatal("switching to a coarse pointer did not reveal copy")
+				}
+				tt.SetPreferences(ui.Preferences{})
+				if visible() {
+					t.Fatal("switching back to a mouse left copy visible")
+				}
+				if err := tt.Hover("go"); err != nil {
+					t.Fatal(err)
+				}
+				if !visible() {
+					t.Fatal("hover did not reveal copy")
+				}
+				tt.MoveTo(ui.Point{X: 340, Y: 180})
+				tt.Key(0, ui.KeyTab)
+				if !tt.Focused("Copy code") || !visible() {
+					t.Fatal("keyboard focus did not reveal copy")
+				}
+			}
+			if current, ok := tt.Find("Copy code"); !ok || current != button {
+				t.Fatal("copy reveal shifted the header")
+			}
+			if err := tt.Click("Copy code"); err != nil {
+				t.Fatal(err)
+			}
+			if got := tt.Clipboard(); got != "\tprintln(1)\n" {
+				t.Fatalf("code was changed on copy: %q", got)
+			}
+		})
+	}
+}

@@ -1,6 +1,9 @@
 package design
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 // Interface sizes follow Alma’s text-ui hierarchy at its 13 px default.
 // Preferences shift every level by the same pixel delta and never push it
@@ -11,6 +14,7 @@ import "github.com/egoist/mygo/ui"
 const (
 	TextSmall      float32 = 11
 	TextCaption    float32 = 12
+	TextNavigation float32 = 12.5
 	TextBase       float32 = 13
 	TextLarge      float32 = 15
 	TextXL         float32 = 17
@@ -38,4 +42,8 @@ func textSize(base, size float32) float32 {
 		base = UIFontSize
 	}
 	return max(size+base-UIFontSize, MinTextSize)
+}
+
+func (t Tokens) NavigationText() style.Color {
+	return ReadableOn(t.TranscriptSecondary(), SidebarTone(t).Over(t.Shell))
 }

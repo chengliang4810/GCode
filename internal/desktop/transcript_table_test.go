@@ -144,9 +144,7 @@ func TestTranscriptTablePNGPreservesDisplayGeometry(t *testing.T) {
 	if !ok {
 		t.Fatal("missing second cell")
 	}
-	export = transcriptTableImage{
-		widths: []float32{left.W, right.W}, palette: app.palette, theme: *app.md.Theme, extensions: app.md.Extensions,
-	}
+	export = app.tableImage([]float32{left.W, right.W})
 	image := export.render(parsedTranscriptTable(t, transcriptTableFixture))
 	if image == nil {
 		t.Fatal("table did not render as an image")
@@ -374,9 +372,7 @@ func TestTranscriptTablePNGContainsRowsAndColumnsOutsideViewport(t *testing.T) {
 		c := ui.Current()
 		c.SetTheme(app.palette.UI())
 		app.prepareTranscriptMarkdown()
-		render = transcriptTableImage{
-			widths: []float32{90, 320, 180}, palette: app.palette, theme: *app.md.Theme, extensions: app.md.Extensions,
-		}
+		render = app.tableImage([]float32{90, 320, 180})
 		ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { markdown.View(source, &app.md) })
 	}, 320, 240)
 	const tail = "Right column 079"

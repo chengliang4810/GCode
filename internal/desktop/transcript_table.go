@@ -199,7 +199,7 @@ func tableExpandedGeometry(frame, viewport ui.Rect) (left, width float32) {
 
 func (a *App) measureTranscriptTable(table transcriptTableData, state *transcriptTableState) []float32 {
 	c := ui.Current()
-	font, size := design.Font(a.state.Settings.Appearance.Font), design.TextSize(design.TextBase)
+	font, size := a.userMD.Theme.Font, a.userMD.Theme.FontSize
 	measureFont := ui.Font{Family: font, Size: size}
 	if state.dataGeneration > 0 && state.measureGeneration == state.dataGeneration && state.measureFont == measureFont {
 		return state.widths
@@ -327,13 +327,13 @@ func (a *App) transcriptTableRows(table transcriptTableData, widths []float32, h
 }
 
 func (a *App) transcriptTableRow(cells []transcriptTableCell, widths []float32, aligns []parser.Align, header, last bool, links linkui.Config) ui.Element {
-	theme := *a.md.Theme
+	theme := *a.userMD.Theme
 	if header {
 		theme.Text, theme.Strong, theme.Link = a.palette.Muted, a.palette.Muted, a.palette.Muted
 	}
 	options := &markdown.Options{Theme: &theme, Extensions: a.md.Extensions, ShareSelection: true,
 		OnLink: func(raw string) bool { links.OpenLink(raw); return true }, LoadImage: a.md.LoadImage,
-		Math: a.md.Math, InlineMath: a.md.InlineMath,
+		Math: a.userMD.Math, InlineMath: a.userMD.InlineMath,
 		LinkMenu: linkui.MarkdownMenu(links)}
 	options.Block = func(document *parser.Document, index int) bool {
 		return a.linkMarkdownBlock(document, index, &theme, links)
@@ -379,6 +379,12 @@ func drawTranscriptTableRow(cells []transcriptTableCell, widths []float32, align
 	return row
 }
 
+func (a *App) tableImage(widths []float32) transcriptTableImage {
+	return transcriptTableImage{
+		widths: widths, palette: a.palette, theme: *a.userMD.Theme, extensions: a.md.Extensions,
+	}
+}
+
 func (a *App) transcriptTableActions(table transcriptTableData, state *transcriptTableState, widths []float32, width float32, root ui.Element, enterActions, toolsFocus *ui.Signal[bool]) {
 	c := ui.Current()
 	const add, download, expand = "Add table to conversation", "Download", "Zoom in"
@@ -412,9 +418,7 @@ func (a *App) transcriptTableActions(table transcriptTableData, state *transcrip
 	addButton.OnClick(func() {
 		a.addTranscriptTableToDraft(state.source, table.markdownText())
 	})
-	image := transcriptTableImage{
-		widths: widths, palette: a.palette, theme: *a.md.Theme, extensions: a.md.Extensions,
-	}
+	image := a.tableImage(widths)
 	button("table-export", "arrow-down", download).PopoverMenuButton(func(menu *ui.Menu) {
 		designsystem.Menu(menu)
 		menu.Item(tr("Download CSV")).OnClick(func() {

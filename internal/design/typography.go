@@ -7,6 +7,15 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// Keep Latin text in the system face. DirectWrite skips an unavailable family.
+func TranscriptFont(name, locale string) string {
+	font := Font(name)
+	if runtime.GOOS == "windows" && locale == "zh-Hans" && font == "" {
+		return "system-ui, Noto Sans SC"
+	}
+	return font
+}
+
 // ApplyReferenceTypography preserves the frozen renderer's platform defaults.
 // GPUI's Windows shaper always installs a Typography object, even when empty;
 // This changes kerning and common ligatures compared with MyGo's skipped

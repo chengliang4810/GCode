@@ -24,6 +24,7 @@ func TestInterfaceTextLevelsMeetPixelFloor(t *testing.T) {
 	}{
 		{"TextSmall", TextSmall, 11},
 		{"TextCaption", TextCaption, 12},
+		{"TextNavigation", TextNavigation, 12.5},
 		{"TextBase", TextBase, 13},
 		{"TextLarge", TextLarge, 15},
 		{"TextXL", TextXL, 17},
@@ -47,7 +48,7 @@ func TestInterfaceTextLevelsMeetPixelFloor(t *testing.T) {
 // size the user can pick, and keeps the pixel distance from the 13 px default
 // for the levels that stay above it.
 func TestTextSizeStaysAbovePixelFloor(t *testing.T) {
-	levels := []float32{TextSmall, TextCaption, TextBase, TextLarge, TextXL, TextTitle, TextTitleLarge}
+	levels := []float32{TextSmall, TextCaption, TextNavigation, TextBase, TextLarge, TextXL, TextTitle, TextTitleLarge}
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		theme := Palette("gcode", false).UI()
