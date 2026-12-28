@@ -46,18 +46,41 @@ func (a *App) startSidebarGroupRename(id string) {
 	}
 }
 
+func (a *App) toggleSidebarPin(session contracts.Session) {
+	sidebar := &a.sidebarUI
+	if _, pending := sidebar.pendingPins[session.ID]; pending || a.closed {
+		return
+	}
+	if sidebar.pendingPins == nil {
+		sidebar.pendingPins = make(map[string]bool)
+	}
+	session.Pinned = !session.Pinned
+	sidebar.pendingPins[session.ID] = session.Pinned
+	a.revealSidebarSession(session)
+	sidebar.projection.valid = false
+	a.refreshSidebarRows()
+	a.dispatchWithResult(contracts.UpdateSession{ID: session.ID, Pinned: &session.Pinned}, func(error) bool {
+		delete(sidebar.pendingPins, session.ID)
+		sidebar.projection.valid = false
+		a.refreshSidebarRows()
+		return false
+	})
+}
+
 func (a *App) revealSidebarSession(session contracts.Session) {
 	a.search = ""
 	a.sidebarUI.revealID = session.ID
 	a.sidebarUI.revealGroup = "conversations"
+	if a.state.Settings.SidebarGrouping == "timeline" {
+		a.sidebarUI.revealGroup = "timeline"
+		return
+	}
 	if session.Pinned {
 		a.expanded["group:pinned"] = false
 		a.sidebarUI.revealGroup = "group:pinned"
 		return
 	}
 	switch a.state.Settings.SidebarGrouping {
-	case "timeline":
-		a.sidebarUI.revealGroup = "timeline"
 	case "device":
 		a.expanded["device:"+session.DeviceID] = false
 		a.sidebarUI.revealGroup = "device:" + session.DeviceID
@@ -207,10 +230,9 @@ func (a *App) nextSidebarSession(skip string) {
 // the settings archived page; both feed sidebarUI.deleteID.
 func (a *App) sessionDeleteDialog() {
 	open := a.sidebarUI.dialogs().deleteSession
-	ui.DialogBase(open, func(back, panel ui.Element) {
-		back.Style(style.Background(style.RGBA(0, 0, 0, .35)))
-		panel.Key("session-delete-dialog").Style(style.Width(400), style.MaxWidth(style.Percent(100)), style.Padding(24), style.Radius(12)).Label(tr("Delete session?"))
-		a.floatingSurface(panel, 12)
+	designsystem.Dialog(open, a.palette, func(panel ui.Element) {
+		panel.Key("session-delete-dialog").Style(style.Width(400), style.MaxWidth(style.Percent(100)), style.Padding(24)).Label(tr("Delete session?"))
+		a.floatingSurface(panel, design.DialogRadius)
 		ui.Column().Style(style.Gap(16)).Children(func() {
 			ui.Text(tr("Delete session?")).Style(style.FontSize(design.TextSize(design.TextXL)), style.FontWeight(600))
 			for _, session := range a.state.Sessions {
@@ -222,11 +244,13 @@ func (a *App) sessionDeleteDialog() {
 			ui.Text(tr("Once deleted, this conversation cannot be recovered. To hide it from the list instead, use Archive.")).Style(style.Width(style.Fill), style.TextColor(a.palette.Muted))
 			ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
 				textButton(tr("Cancel")).Key("session-delete-cancel").OnClick(func() { open.Set(false) })
-				dangerButton(tr("Delete")).Key("session-delete-confirm").OnClick(func() {
-					id := a.sidebarUI.deleteID
-					open.Set(false)
-					a.removeSidebarSession(id, contracts.DeleteSession{ID: id})
-				})
+				id := a.sidebarUI.deleteID
+				designsystem.HoldDelete(tr("Delete"), nil, func() {
+					if open.Peek() && a.sidebarUI.deleteID == id {
+						open.Set(false)
+						a.removeSidebarSession(id, contracts.DeleteSession{ID: id})
+					}
+				}).Key("session-delete-confirm")
 			})
 		})
 	})
@@ -241,11 +265,10 @@ func (a *App) projectRenameDialog() {
 			a.cancelSidebarProjectRename()
 		}
 	})
-	ui.DialogBase(open, func(back, panel ui.Element) {
-		back.Style(style.Background(style.RGBA(0, 0, 0, .35)))
+	designsystem.Dialog(open, a.palette, func(panel ui.Element) {
 		panel.Key("project-rename-dialog").Style(style.Width(400), style.MaxWidth(style.Percent(100)),
-			style.Padding(24), style.Radius(12)).Label(tr("Rename project"))
-		a.floatingSurface(panel, 12)
+			style.Padding(24)).Label(tr("Rename project"))
+		a.floatingSurface(panel, design.DialogRadius)
 		name := ui.NewSignal(state.renameProjectName)
 		save := func() {
 			title := strings.TrimSpace(name.Peek())
@@ -274,7 +297,7 @@ func (a *App) projectRenameDialog() {
 			})
 			ui.DynamicOn(func() string { revision.Get(); return state.renameProjectError }, func(message string) {
 				if message != "" {
-					a.settingsInlineError("project-rename-error", message, 96)
+					inlineError(a.palette, "project-rename-error", message, 96)
 				}
 			})
 			ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
@@ -310,10 +333,9 @@ func (a *App) sidebarProjectRenameCommandFinished(requestID, projectID, name str
 
 func (a *App) projectRemoveDialog() {
 	open := a.sidebarUI.dialogs().removeProject
-	ui.DialogBase(open, func(back, panel ui.Element) {
-		back.Style(style.Background(style.RGBA(0, 0, 0, .35)))
-		panel.Key("project-remove-dialog").Style(style.Width(400), style.MaxWidth(style.Percent(100)), style.Padding(24), style.Radius(12)).Label(tr("Remove project"))
-		a.floatingSurface(panel, 12)
+	designsystem.Dialog(open, a.palette, func(panel ui.Element) {
+		panel.Key("project-remove-dialog").Style(style.Width(400), style.MaxWidth(style.Percent(100)), style.Padding(24)).Label(tr("Remove project"))
+		a.floatingSurface(panel, design.DialogRadius)
 		ui.Column().Style(style.Gap(16)).Children(func() {
 			ui.Text(tr("Remove project")).Style(style.FontSize(design.TextSize(design.TextXL)), style.FontWeight(600))
 			ui.Text(a.sidebarUI.removeProject.Name).Style(style.Width(style.Fill))
@@ -333,7 +355,7 @@ func (a *App) projectRemoveDialog() {
 // order path; project rows reorder inside their project, while group-view
 // conversations may also join the group under the pointer.
 func (a *App) reorderSidebarRows(rows []sidebarRow, from []int, to int) {
-	if len(from) != 1 || from[0] < 0 || from[0] >= len(rows) {
+	if len(from) != 1 || from[0] < 0 || from[0] >= len(rows) || to < 0 || to > len(rows) {
 		return
 	}
 	row := rows[from[0]]
@@ -342,7 +364,7 @@ func (a *App) reorderSidebarRows(rows []sidebarRow, from []int, to int) {
 		return
 	}
 	moved := row.Session
-	if moved.ID == "" || moved.Archived {
+	if moved.ID == "" || moved.Archived || row.Group == "timeline" {
 		return
 	}
 	if !moved.Pinned && a.state.Settings.SidebarGrouping == "grouped" {
@@ -354,7 +376,7 @@ func (a *App) reorderSidebarRows(rows []sidebarRow, from []int, to int) {
 		}
 	}
 	if !moved.Pinned && strings.HasPrefix(row.Group, "project:") {
-		if target, after, ok := sidebarProjectDrop(rows, row.Group, to); ok {
+		if target, after, ok := sidebarSectionDrop(rows, row.Group, to); ok {
 			if target != moved.ID {
 				a.dispatch(contracts.ReorderProjectSession{Reorder: &contracts.ReorderInput{
 					SourceID: moved.ID, TargetID: target, After: after,
@@ -364,27 +386,23 @@ func (a *App) reorderSidebarRows(rows []sidebarRow, from []int, to int) {
 		}
 		// A project drop may enter the explicit pinned section, but cannot
 		// reorder or reassign a conversation in a different project.
-		if to < 0 || to >= len(rows) || rows[to].Group != "group:pinned" {
+		if to == len(rows) || rows[to].Group != "group:pinned" {
 			return
 		}
 	}
-	a.reorderPinnedSession(rows, moved, to)
+	if anchor, after, ok := sidebarSectionDrop(rows, "group:pinned", to); ok && anchor != moved.ID {
+		a.reorderPinnedSession(moved, anchor, after)
+	}
 }
 
-func sidebarProjectDrop(rows []sidebarRow, group string, to int) (string, bool, bool) {
-	if to < 0 || to > len(rows) {
-		return "", false, false
-	}
+// Project and pin moves require an actual conversation in the target section.
+func sidebarSectionDrop(rows []sidebarRow, group string, to int) (string, bool, bool) {
 	if to < len(rows) && rows[to].Group == group {
 		if rows[to].Session.ID != "" {
 			return rows[to].Session.ID, false, true
 		}
-		if rows[to].Project {
-			for i := to + 1; i < len(rows) && rows[i].Group == group; i++ {
-				if rows[i].Session.ID != "" {
-					return rows[i].Session.ID, false, true
-				}
-			}
+		if rows[to].Header != "" && to+1 < len(rows) && rows[to+1].Group == group && rows[to+1].Session.ID != "" {
+			return rows[to+1].Session.ID, false, true
 		}
 	}
 	if to > 0 && rows[to-1].Group == group && rows[to-1].Session.ID != "" {
@@ -426,54 +444,28 @@ func (a *App) reorderSessionGroups(rows []sidebarRow, sourceID string, to int) {
 	}})
 }
 
-// sidebarGroupDrop resolves a list drop into the destination session group
-// and the row the conversation goes before. An empty target appends to the
-// group; an empty group ID is the ungrouped root. Only the group view offers
-// these destinations.
+// MyGo reports the insertion gap before row to. A header means the logical
+// start of its group. Only an empty group should receive an empty target.
 func (a *App) sidebarGroupDrop(rows []sidebarRow, to int) (groupID, targetID string, after, ok bool) {
-	if to < 0 || to > len(rows) {
+	if len(rows) == 0 || to < 0 || to > len(rows) {
 		return "", "", false, false
 	}
-	// The destination is the group of the row at the drop point, else that of
-	// the nearest row on either side of it.
-	group, found := "", false
-	for _, index := range []int{to, to - 1, to + 1} {
-		if index < 0 || index >= len(rows) {
-			continue
-		}
-		if id, ok := sidebarRowGroupID(rows[index]); ok {
-			group, found = id, true
-			break
-		}
-	}
-	if !found {
+	index := min(to, len(rows)-1)
+	row := rows[index]
+	groupID, ok = sidebarRowGroupID(row)
+	if !ok {
 		return "", "", false, false
 	}
-	inGroup := func(row sidebarRow) bool {
-		id, ok := sidebarRowGroupID(row)
-		return ok && id == group && row.Session.ID != ""
+	if row.SessionGroup || row.Key == "section:grouped" || row.Empty {
+		return groupID, a.firstSidebarGroupMember(groupID), false, true
 	}
-	// A conversation dropped on a group's own header joins the top of that
-	// group; otherwise it takes the place of the row under the pointer.
-	if to < len(rows) && rows[to].SessionGroup {
-		for i := to + 1; i < len(rows); i++ {
-			if inGroup(rows[i]) {
-				return group, rows[i].Session.ID, false, true
-			}
-		}
-		return group, "", false, true
+	if row.Session.ID != "" {
+		return groupID, row.Session.ID, to == len(rows), true
 	}
-	for i := min(to, len(rows)); i < len(rows); i++ {
-		if inGroup(rows[i]) {
-			return group, rows[i].Session.ID, false, true
-		}
+	if row.More && index > 0 && rows[index-1].Group == row.Group && rows[index-1].Session.ID != "" {
+		return groupID, rows[index-1].Session.ID, true, true
 	}
-	for i := min(to, len(rows)) - 1; i >= 0; i-- {
-		if inGroup(rows[i]) {
-			return group, rows[i].Session.ID, true, true
-		}
-	}
-	return group, "", false, true
+	return "", "", false, false
 }
 
 // sidebarRowGroupID reports the session group a row belongs to, including the
@@ -493,8 +485,7 @@ func sidebarRowGroupID(row sidebarRow) (string, bool) {
 	return "", false
 }
 
-// reorderPinnedSession keeps the pin-order path for pinned conversations.
-func (a *App) reorderPinnedSession(rows []sidebarRow, moved contracts.Session, to int) {
+func (a *App) reorderPinnedSession(moved contracts.Session, anchor string, after bool) {
 	var pins []contracts.Session
 	for _, session := range a.state.Sessions {
 		if session.Pinned && session.ID != moved.ID {
@@ -502,48 +493,18 @@ func (a *App) reorderPinnedSession(rows []sidebarRow, moved contracts.Session, t
 		}
 	}
 	sort.SliceStable(pins, func(i, j int) bool { return pins[i].PinOrder < pins[j].PinOrder })
-	anchor := ""
-	after := false
-	if to >= 0 && to < len(rows) && rows[to].Session.Pinned {
-		anchor = rows[to].Session.ID
-	} else {
-		first, last := -1, -1
-		for i, row := range rows {
-			if row.Session.Pinned && !row.Session.Archived {
-				if first < 0 {
-					first = i
-				}
-				last = i
-			}
+	for rank, pin := range pins {
+		if pin.ID != anchor {
+			continue
 		}
-		if first < 0 {
+		if after {
+			rank++
+		}
+		if moved.Pinned && rank == moved.PinOrder {
 			return
 		}
-		if to <= first {
-			anchor = rows[first].Session.ID
-		} else if moved.Pinned || to <= last+1 {
-			anchor = rows[last].Session.ID
-			after = true
-		} else {
-			return
-		}
-	}
-	if anchor == moved.ID {
+		pinned := true
+		a.dispatch(contracts.UpdateSession{ID: moved.ID, Pinned: &pinned, PinOrder: &rank})
 		return
 	}
-	rank := 0
-	for i, pin := range pins {
-		if pin.ID == anchor {
-			rank = i
-			if after {
-				rank++
-			}
-			break
-		}
-	}
-	if moved.Pinned && rank == moved.PinOrder {
-		return
-	}
-	pinned := true
-	a.dispatch(contracts.UpdateSession{ID: moved.ID, Pinned: &pinned, PinOrder: &rank})
 }

@@ -66,19 +66,21 @@ func TestSidebarNestedRowKeepsTheListEdge(t *testing.T) {
 				if err := clickAccessible(tt, ui.RoleButton, label); err != nil {
 					t.Fatal(err)
 				}
-				tt.Frame()
+				tt.Advance(200 * time.Millisecond)
 				row, ok := tt.Find(label)
 				if !ok {
 					t.Fatalf("missing row %q", label)
 				}
-				// Sample above the text: the selected row's wash is the only
-				// violet-tinted band there.
+				// Sample the actual wash above the text, independent of the theme hue.
 				y := int(row.Y) + 3
 				image := tt.Image()
+				fill := image.RGBAAt(int(row.X+row.W/2), y)
+				if fill == image.RGBAAt(1, y) {
+					t.Fatalf("%q selection is indistinguishable from the sidebar", label)
+				}
 				first, last := -1, -1
 				for x := 0; x < int(width); x++ {
-					_, g, b, _ := image.At(x, y).RGBA()
-					if int(b>>8)-int(g>>8) >= 6 {
+					if image.RGBAAt(x, y) == fill {
 						if first < 0 {
 							first = x
 						}

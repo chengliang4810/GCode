@@ -30,9 +30,6 @@ func TestDesktopLocalTerminalSessionSwitch(t *testing.T) {
 				t.Helper()
 				app.act("sidebar-session:"+id, "press", "")
 				app.waitKey("transcript-scope:" + id)
-				if !app.waitKey("titlebar-right-pane").checked() {
-					app.act("titlebar-right-pane", "press", "")
-				}
 			}
 			ids := make(map[string]string)
 			check := func() {
@@ -55,6 +52,10 @@ func TestDesktopLocalTerminalSessionSwitch(t *testing.T) {
 			}
 			for _, session := range sessions {
 				openSession(session.ID)
+				// A closing pane can remain checked after the transcript has switched.
+				app.waitChecked("titlebar-right-pane", false)
+				app.act("titlebar-right-pane", "press", "")
+				app.waitChecked("titlebar-right-pane", true)
 				app.act("terminal", "press", "")
 				id := strings.TrimPrefix(app.awaitKeyPrefix("terminal-body:"), "terminal-body:")
 				app.waitKey("terminal:" + id)
@@ -63,6 +64,7 @@ func TestDesktopLocalTerminalSessionSwitch(t *testing.T) {
 			}
 			for _, session := range sessions {
 				openSession(session.ID)
+				app.waitChecked("titlebar-right-pane", true)
 				id := ids[session.ID]
 				app.waitKey("terminal-body:" + id)
 				app.act("workspace-close:terminal:"+id, "press", "")

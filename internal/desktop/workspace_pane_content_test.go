@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/workbench"
 	"gcode/internal/worklayout"
 	"github.com/egoist/mygo/ui"
 )
@@ -16,6 +17,108 @@ import (
 func insideLeaf(inner ui.Rect, leaf worklayout.Rect) bool {
 	return inner.X >= float32(leaf.X)-.5 && inner.Y >= float32(leaf.Y)-.5 &&
 		inner.X+inner.W <= float32(leaf.Right())+.5 && inner.Y+inner.H <= float32(leaf.Bottom())+.5
+}
+
+func TestPaneCloseToolSelectsPromotedConversation(t *testing.T) {
+	for _, kind := range []string{"workspace", "terminal"} {
+		t.Run(kind, func(t *testing.T) {
+			a := testApp(t)
+			first, second := a.state.Sessions[0], a.state.Sessions[1]
+			var terminal string
+			if kind == "terminal" {
+				terminal = addDesktopTerminal(t, a)
+			}
+			sendDesktopMessage(t, a, first.ID, "First transcript")
+			sendDesktopMessage(t, a, second.ID, "Second transcript")
+			a.apply(desktopSnapshot(t, a.service, first.ID, second.ID))
+			a.sidebar = false
+			a.selectSession(first.ID)
+			tt := ui.NewTester(a.View, 2400, 880)
+			t.Cleanup(tt.Close)
+			tt.Frame()
+			typeDraft := func(text string) {
+				t.Helper()
+				if err := tt.Focus("Message"); err != nil {
+					t.Fatal(err)
+				}
+				tt.Type(text)
+				if a.draft != text {
+					t.Fatalf("draft = %q, want %q", a.draft, text)
+				}
+			}
+			typeDraft("Send to first")
+			a.openSessionBeside(second.ID)
+			tt.Frame()
+			typeDraft("Keep in second")
+			right := a.paneRegion().active
+			var tool worklayout.PaneID
+			var ok bool
+			label := "Close workspace Workspace"
+			if kind == "terminal" {
+				label = "Close terminal Terminal"
+				tool, ok = a.openTerminalPane(right, worklayout.SideRight, terminal)
+			} else {
+				tool, ok = a.openWorkspacePane(right, worklayout.SideRight, workbench.TabRef{})
+			}
+			tt.Frame()
+			if !ok || a.paneRegion().active != tool || a.sessionID != second.ID {
+				t.Fatal("expected an active third pane with the second conversation selected")
+			}
+			closeTool := func() {
+				t.Helper()
+				if err := tt.Click(label); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+				if len(worklayout.Leaves(a.panes.tree)) != 2 {
+					t.Fatal("tool did not close")
+				}
+			}
+			checkConversation := func(pane worklayout.PaneID, session contracts.Session, body, draft string) {
+				t.Helper()
+				bounds := paneLeafBox(a, pane)
+				for _, text := range []string{paneCloseName(session.Title), body, "Message"} {
+					if rect, ok := tt.Find(text); !ok || !insideLeaf(rect, bounds) {
+						t.Errorf("expected %q in %s, got %+v found=%v", text, pane, rect, ok)
+					}
+				}
+				if editor := a.prompt.doc.Text().String(); a.panes.active != pane || a.sessionID != session.ID || a.draft != draft || editor != draft {
+					t.Fatalf("active=%q session=%q draft=%q editor=%q, want %q %q %q", a.panes.active, a.sessionID, a.draft, editor, pane, session.ID, draft)
+				}
+			}
+			closeTool()
+			captureTitlebarImage(t, "split-close-"+kind, tt)
+			checkConversation(firstConversationPane, first, "First transcript", "Send to first")
+			if err := tt.Focus("Message"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Key(0, ui.KeyEnter)
+			got := desktopSnapshot(t, a.service, first.ID, second.ID)
+			for _, id := range []string{first.ID, second.ID} {
+				count := 0
+				for _, message := range got.Messages[id] {
+					if message.Role == "user" && message.SessionID == id && len(message.Blocks) > 0 && message.Blocks[0].Text == "Send to first" {
+						count++
+					}
+				}
+				if id == first.ID && count != 1 || id == second.ID && count != 0 {
+					t.Fatalf("host recorded %d matching sends in %s", count, id)
+				}
+			}
+			if !a.undoPaneLayout(nil) || a.panes.active != tool || a.leafWorkspaces[tool] == nil || a.sessionID != second.ID || a.draft != "Keep in second" {
+				t.Fatal("undo did not restore the active tool")
+			}
+			a.activatePane(right)
+			tt.Frame()
+			closeTool()
+			checkConversation(right, second, "Second transcript", "Keep in second")
+			if !a.undoPaneLayout(nil) || a.leafWorkspaces[tool] == nil {
+				t.Fatal("undo did not restore the inactive tool")
+			}
+			tt.Frame()
+			checkConversation(right, second, "Second transcript", "Keep in second")
+		})
+	}
 }
 
 // activeAndInactive split the leaves of a region into the one that holds the

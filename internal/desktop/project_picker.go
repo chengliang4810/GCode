@@ -453,10 +453,10 @@ func (a *App) newProjectDialog() {
 		}
 	})
 	p := &a.newProject
-	ui.DialogBase(open, func(back, panel ui.Element) {
+	designsystem.Modal(open, paletteScrim(a.palette.Dark), func(back, panel ui.Element) {
 		viewport := c.Size()
 		maxResults := func() float32 { return max(100, min(360, viewport.Get().Height-180)) }
-		back.Style(s.Background(paletteScrim(a.palette.Dark)), s.Justify(s.Start), s.Dynamic(func() s.Attr {
+		back.Style(s.Justify(s.Start), s.Dynamic(func() s.Attr {
 			return s.Padding(max(54, (viewport.Get().Height-maxResults()-120)/2), 0, 0)
 		}))
 		panel.Label(tr("New project picker")).Style(s.Width(func() float32 {

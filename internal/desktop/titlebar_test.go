@@ -41,7 +41,7 @@ func TestTitlebarSettingsClearsNativeButtonsDuringSidebarMotion(t *testing.T) {
 				tt.Frame()
 				for frame := 0; frame < 20; frame++ {
 					tt.Advance(panelTweenFrame)
-					title, ok := tt.Find("General")
+					title, ok := tt.Find("Settings")
 					wantX := max(a.frameColumns.Sidebar, titlebarNavigationLeft(bar)+design.Controls().IconButtonSize*2+5) + 10
 					if !ok || !titlebarNear(title.X, wantX) || title.Y+title.H > bar.Height {
 						t.Fatalf("open=%t frame=%d sidebar=%g title=%+v: want x=%g clear of native buttons",
@@ -56,14 +56,17 @@ func TestTitlebarSettingsClearsNativeButtonsDuringSidebarMotion(t *testing.T) {
 func TestTitlebarSettingsTitleTracksSection(t *testing.T) {
 	a := testApp(t)
 	a.OpenRoute("settings/General")
-	tt := ui.NewTester(a.titlebar, 900, 100)
-	if !tt.HasText("General") {
+	a.sidebar = false
+	tt := ui.NewTester(a.View, 900, 600)
+	if _, ok := tt.Find("Settings page heading: General"); !ok || !tt.HasText("Settings") {
 		t.Fatal("initial settings title is missing")
 	}
 	a.selectSettingsSection("Shortcuts")
 	tt.Frame()
-	if !tt.HasText("Shortcuts") || tt.HasText("General") {
-		t.Fatal("title bar retained the previous settings section")
+	_, current := tt.Find("Settings page heading: Shortcuts")
+	_, stale := tt.Find("Settings page heading: General")
+	if !current || stale || !tt.HasText("Settings") {
+		t.Fatal("settings must retain its window title and update only the page heading")
 	}
 }
 
@@ -444,7 +447,7 @@ func TestTitlebarSettingsAfterTakeoverKeepsItsOwnChrome(t *testing.T) {
 	if !a.rightExpanded || a.fit.Right {
 		t.Fatal("fixture did not retain the chat's takeover state outside the Settings route")
 	}
-	heading := titlebarRect(t, tt, "Appearance")
+	heading := titlebarRect(t, tt, "Settings")
 	if heading.Y >= titlebarHeight || heading.X < 72 || heading.X+heading.W > 1320-108-6 {
 		t.Fatalf("Settings heading left its header: %+v", heading)
 	}

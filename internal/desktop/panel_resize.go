@@ -1,7 +1,11 @@
 package desktop
 
 import (
+	"context"
+	"errors"
 	"time"
+
+	"gcode/internal/contracts"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -42,25 +46,59 @@ type splitResize struct {
 	dragging bool
 }
 
-// paneDragOrigin is where the persisted pane sizes were when the drag that is
-// in flight started. Escape puts them back, so a drag that crossed a limit
-// leaves no trace on the pane or on the settings it saves.
+// A drag is a preview. Only release changes a preference, and only a
+// successful write of the latest release retires the pending widths.
 type paneDragOrigin struct {
-	sidebar, right, files float32
-	known                 bool
+	known bool
+	width paneDirty
 }
 
-// beginPaneDrag records the sizes a drag starts from, once.
-func (a *App) beginPaneDrag() {
-	if a.dragOrigin.known {
-		return
+func (a *App) beginPaneDrag(width paneDirty) {
+	a.dragOrigin = paneDragOrigin{known: true, width: width}
+}
+
+type paneWidthChanges struct {
+	changed               paneDirty
+	sidebar, right, files float64
+	request               string
+}
+
+func (w paneWidthChanges) apply(settings *contracts.Settings) bool {
+	changed := false
+	for _, field := range []struct {
+		flag  paneDirty
+		value float64
+		dst   *float64
+	}{
+		{paneSidebar, w.sidebar, &settings.SidebarWidth},
+		{paneRight, w.right, &settings.RightPaneWidth},
+		{paneFiles, w.files, &settings.FilesWidth},
+	} {
+		if w.changed&field.flag != 0 && *field.dst != field.value {
+			*field.dst = field.value
+			changed = true
+		}
 	}
-	a.dragOrigin = paneDragOrigin{
-		sidebar: float32(a.state.Settings.SidebarWidth),
-		right:   float32(a.state.Settings.RightPaneWidth),
-		files:   float32(a.state.Settings.FilesWidth),
-		known:   true,
+	return changed
+}
+
+// The UI queue is cancelled on close. Rebase only released dividers on a
+// fresh snapshot, including writes the host has accepted but not yet echoed.
+func (a *App) flushPaneWidths(ctx context.Context, w paneWidthChanges) error {
+	for range 3 {
+		snapshot, err := a.service.Snapshot(ctx)
+		if err != nil {
+			return err
+		}
+		if !w.apply(&snapshot.Settings) {
+			return nil
+		}
+		err = a.service.UpdateSettings(ctx, contracts.UpdateSettings{Settings: &snapshot.Settings})
+		if !errors.Is(err, contracts.ErrSettingsChanged) {
+			return err
+		}
 	}
+	return contracts.ErrSettingsChanged
 }
 
 // endPaneDrag ends the drag in flight, whether it committed, was given up or
@@ -71,7 +109,7 @@ func (a *App) endPaneDrag() {
 
 // cancelPaneDrag puts every pane a live drag moved back where that drag
 // started, for Escape. It reports whether any pane had a drag to cancel.
-func (a *App) cancelPaneDrag(c *ui.Context) bool {
+func (a *App) cancelPaneDrag() bool {
 	origin := a.dragOrigin
 	if !origin.known {
 		return false
@@ -89,14 +127,14 @@ func (a *App) cancelPaneDrag(c *ui.Context) bool {
 	a.sidebarResize.dragging = false
 	a.rightResize.dragging = false
 	a.filesResize.dragging = false
-	a.sidebarWidth, a.sidebarContentWidth = origin.sidebar, origin.sidebar
-	a.rightWidth = origin.right
-	a.filesWidth = origin.files
-	a.state.Settings.SidebarWidth = float64(origin.sidebar)
-	a.state.Settings.RightPaneWidth = float64(origin.right)
-	a.state.Settings.FilesWidth = float64(origin.files)
-	if c != nil {
-		a.schedulePaneSave(paneSidebar | paneRight | paneFiles)
+	switch origin.width {
+	case paneSidebar:
+		a.sidebarWidth = float32(a.state.Settings.SidebarWidth)
+		a.sidebarContentWidth = a.sidebarWidth
+	case paneRight:
+		a.rightWidth = float32(a.state.Settings.RightPaneWidth)
+	case paneFiles:
+		a.filesWidth = float32(a.state.Settings.FilesWidth)
 	}
 	// The columns and the shell take the restored sizes on the next frame.
 	a.markShellLayout()

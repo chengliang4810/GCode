@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"time"
@@ -31,11 +32,19 @@ func (a *App) sidebarView() {
 				iconButton("plus", tr("New conversation")).OnClick(a.newConversation)
 			})
 		})
-		ui.DynamicOn(func() bool { return a.routeSignal().Get() == "settings" }, func(settings bool) {
-			if settings {
+		// MyGo binds Reorder when the list is mounted. Switching to the
+		// timeline must also remove its drag gesture and insertion line.
+		type sidebarMode struct{ settings, timeline bool }
+		ui.DynamicOn(func() sidebarMode {
+			if a.routeSignal().Get() == "settings" {
+				return sidebarMode{settings: true}
+			}
+			a.sidebarUI.updates().Get()
+			return sidebarMode{timeline: a.state.Settings.SidebarGrouping == "timeline"}
+		}, func(mode sidebarMode) {
+			if mode.settings {
 				a.settingsNavigation()
 			} else {
-
 				a.sidebarNavigation()
 				a.sidebarListToolbar()
 				rows := a.sidebarRows()
@@ -53,6 +62,9 @@ func (a *App) sidebarView() {
 					}
 					return row.Key
 				}, func(row sidebarRow, native ui.ListRow) {
+					if !mode.timeline {
+						native.Element().DragLook(designsystem.DragLift())
+					}
 					i := native.Index()
 					if row.Inset {
 						// Indent the nested row by shrinking its box, not by
@@ -102,7 +114,8 @@ func (a *App) sidebarView() {
 				}).Label(tr("Sessions list")).Style(style.Grow(1), style.Width(style.Fill),
 					style.Dynamic(func() style.Attr { return style.Padding(4, design.Sidebar().PaddingX, 4, sidebarLeftInset(bar.Get())) }), style.Gap(design.Sidebar().RowGap))
 				list.Select(key).MenuKeepsSelection().SelectionColor(style.Transparent).SelectionTextColor(a.palette.Text)
-				list.RowStyle(style.Hover(style.Background(style.Transparent)))
+				list.MoveAnimation(designsystem.RowMotion()).RowStyle(style.Hover(style.Background(style.Transparent)))
+				dropIndex := -1
 				list.RowLabel(func(row sidebarRow) string {
 					if row.Empty {
 						return a.sidebarEmptyText(row)
@@ -111,7 +124,15 @@ func (a *App) sidebarView() {
 						return a.sidebarHeaderText(row)
 					}
 					return row.Session.Title
-				}).Reorder(func(from []int, to int) { a.reorderSidebarRows(items.Peek(), from, to) })
+				})
+				if !mode.timeline {
+					list.Reorder(func(from []int, to int) {
+						if len(from) == 1 {
+							dropIndex = from[0]
+						}
+						a.reorderSidebarRows(items.Peek(), from, to)
+					})
+				}
 				selectRow := func(id string) bool {
 					for i, row := range items.Peek() {
 						if row.Key == id && row.Session.ID != "" && row.Header == "" && !row.More && !row.Empty {
@@ -170,6 +191,11 @@ func (a *App) sidebarView() {
 					}
 					rows := a.sidebarRows()
 					reveal := a.prepareSidebarList(rows)
+					if old := items.Peek(); dropIndex >= 0 && dropIndex < len(rows) && len(old) == len(rows) && rows[dropIndex].Key != old[dropIndex].Key {
+						// The user already carried the row to its destination.
+						c.DisableAnimations()
+					}
+					dropIndex = -1
 					items.Set(rows)
 					selected := ""
 					if i := a.sidebarUI.selection; i >= 0 && i < len(rows) {
@@ -233,10 +259,16 @@ func (a *App) sidebarNavigation() {
 			icon("add-circle", s.IconSize)
 			ui.Text(label).Key("sidebar-new-conversation-label").Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true)).TooltipTruncated()
 		})
-		controlSidebarRow(tr("Automations"), a.route == "automations").Key("sidebar-automations").OnClick(func() { a.navigate("automations") }).Children(func() {
-			icon("action-play", s.IconSize)
-			ui.Text(tr("Automations")).Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-		})
+		for _, page := range []struct{ route, label, glyph string }{
+			{"boards", "Boards", "checklist"},
+			{"legion", "Legion", "bot"},
+			{"automations", "Automations", "action-play"},
+		} {
+			controlSidebarRow(tr(page.label), a.route == page.route).Key("sidebar-" + page.route).OnClick(func() { a.navigate(page.route) }).Children(func() {
+				icon(page.glyph, s.IconSize)
+				ui.Text(tr(page.label)).Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true)).TooltipTruncated()
+			})
+		}
 	})
 	ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.palette.Border), style.NoShrink(true))
 }
@@ -368,6 +400,7 @@ func (a *App) sidebarProjectRow(row sidebarRow) {
 		ui.Show(func() bool { return found && (hovered.Get() || container.FocusWithin()) }, func() {
 			inlineIconButton("more-horizontal", tr("Project actions")).Key("sidebar-project-actions:" + row.ProjectID).
 				Menu(func(menu *ui.Menu) {
+					designsystem.Menu(menu)
 					menu.Item(tr("Rename project")).OnClick(func() {
 						a.sidebarUI.renameProjectRequestID = ""
 						a.sidebarUI.renameProjectError = ""

@@ -77,6 +77,16 @@ func (s *State) Reopen(tabs []TabRef, active int) {
 // still there.
 func (s *State) reopenTab(tab TabRef) {
 	switch tab.Kind {
+	case "browser":
+		if s.Host == "" || s.HoldsTab(tab.Kind, tab.ID) {
+			return
+		}
+		for _, page := range s.savedBrowsers().Tabs {
+			if page.ID == tab.ID && s.restorablePage(page) && (!page.Pinned || s.pinCount() < maxBrowserPins) {
+				s.openBrowserPage(tab.ID, page)
+				return
+			}
+		}
 	case "terminal":
 		for _, terminal := range s.snapshot.Terminals {
 			if terminal.ID == tab.ID {
@@ -85,7 +95,7 @@ func (s *State) reopenTab(tab TabRef) {
 			}
 		}
 	case "file":
-		s.OpenFile(tab.ID)
+		s.openFile(tab.ID, nil, true)
 	case "files":
 		s.RefreshFiles()
 		s.choose("files", "files", "Files")
@@ -152,8 +162,10 @@ func (s *State) OrderTabs(order []TabRef, active int) {
 				}
 			}
 		}
+		selected := tabs[selectAt]
+		s.pinsFirst()
 		s.active = -1
-		s.selectTab(selectAt)
+		s.selectTab(s.tabIndex(selected.kind, selected.id))
 	})
 	s.refreshTabs()
 }
@@ -189,10 +201,15 @@ func (s *State) DetachTab(kind, id string) bool {
 			}
 		case "browser":
 			if b := s.browsers[id]; b != nil {
-				b.close()
-				delete(s.browsers, id)
+				if b.pinned {
+					return false
+				}
+				s.releaseBrowser(b)
 			}
 		case "file":
+			if d := s.documents[id]; d != nil && d.modified() {
+				return false
+			}
 			if s.pendingClose.Peek() == id {
 				s.pendingClose.Set("")
 			}
@@ -240,23 +257,25 @@ func (s *State) TransferTab(dst *State, kind, id string) (TabRef, bool) {
 	switch kind {
 	case "browser":
 		b := s.browsers[id]
-		var address, file string
-		if b != nil {
-			address, file = b.data.URL, b.file
+		if b == nil || b.pinned || b.automated || b.remote || !dst.hasBrowserEnvironment(b.environment) {
+			return TabRef{}, false
 		}
 		// The destination opens the surface first: a preview it cannot open
 		// leaves the source's tab and its browser view where they are. The
 		// moved tab keeps its ID, so a snapshot taken before the move still
 		// finds it in the destination.
 		var opened string
-		if file != "" {
-			preview, err := dst.openFilePreview(id, file, tab.title)
+		if b.file != "" {
+			preview, err := dst.openFilePreview(id, b.file, tab.title)
 			if err != nil {
 				return TabRef{}, false
 			}
 			opened = preview
 		} else {
-			opened = dst.openBrowser(id, address)
+			dst.quietTabs(func() { opened = dst.openBrowserPage(id, b.page()) })
+			if opened != "" {
+				dst.refreshTabs()
+			}
 		}
 		if opened == "" || !dst.HoldsTab(kind, opened) {
 			return TabRef{}, false
@@ -271,17 +290,8 @@ func (s *State) TransferTab(dst *State, kind, id string) (TabRef, bool) {
 			// document over it would drop one of the two buffers.
 			return TabRef{}, false
 		}
-		d := s.documents[id]
+		d := s.takeDocument(id)
 		if d != nil {
-			if d.autosave != nil {
-				d.autosave.Stop()
-				d.autosave = nil
-			}
-			d.reloadOpen.Set(false)
-			if s.pendingClose.Peek() == id {
-				s.pendingClose.Set("")
-			}
-			delete(s.documents, id)
 			dst.documents[id] = d
 		}
 		s.removeTab(i)
@@ -345,7 +355,8 @@ func (s *State) canReopenTab(kind, id string) bool {
 	case "files", "changes", "history":
 		return true
 	case "diff":
-		return s.fileChange(id) != nil
+		change := s.fileChange(id)
+		return change != nil && !change.ContentUnavailable
 	}
 	return false
 }
@@ -388,4 +399,75 @@ func (s *State) ActiveTitle() string {
 		return s.t("Workspace")
 	}
 	return s.tabTitle(s.tabs[s.active])
+}
+
+// ModifiedFiles follows tab order so a close prompt always starts at the same file.
+func (s *State) ModifiedFiles() []string {
+	var ids []string
+	for _, tab := range s.tabs {
+		if tab.kind == "file" {
+			if d := s.documents[tab.id]; d != nil && d.modified() {
+				ids = append(ids, tab.id)
+			}
+		}
+	}
+	return ids
+}
+
+// ResolveFileClose resumes the enclosing operation only after this file has
+// been discarded explicitly or its save has reached the host snapshot.
+func (s *State) ResolveFileClose(id string, resume func()) {
+	d := s.documents[id]
+	if d == nil || d.closeAfterSave {
+		return
+	}
+	d.afterClose = resume
+	if s.snapshot.Settings.Files.Autosave && d.conflict == nil && !d.file.ReadOnly && !d.checkingFile {
+		d.closeAfterSave = true
+		s.save(id)
+		return
+	}
+	s.pendingClose.Set(id)
+}
+
+func (s *State) takeDocument(id string) *document {
+	d := s.documents[id]
+	if d == nil {
+		return nil
+	}
+	if d.autosave != nil {
+		d.autosave.Stop()
+		d.autosave = nil
+	}
+	d.reloadOpen.Set(false)
+	d.afterClose = nil
+	d.closeAfterSave = false
+	if s.pendingClose.Peek() == id {
+		s.pendingClose.Set("")
+	}
+	delete(s.documents, id)
+	return d
+}
+
+// FileDrafts keeps only unsaved editors across a project switch. Browser and
+// terminal views still close with their workspace.
+type FileDrafts []*document
+
+func (s *State) TakeFileDrafts() FileDrafts {
+	var drafts FileDrafts
+	for _, id := range s.ModifiedFiles() {
+		drafts = append(drafts, s.takeDocument(id))
+	}
+	return drafts
+}
+
+func (s *State) RestoreFileDrafts(drafts FileDrafts) {
+	for _, d := range drafts {
+		s.documents[d.file.ID] = d
+		if !s.HoldsTab("file", d.file.ID) {
+			s.tabs = append(s.tabs, surface{"file", d.file.ID, d.file.Name})
+		}
+	}
+	s.Update(s.snapshot)
+	s.refreshTabs()
 }

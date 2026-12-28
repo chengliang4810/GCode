@@ -140,7 +140,7 @@ func (a *App) projectPopover(anchor ui.Element) {
 			}
 			return true
 		}
-		designsystem.SelectPopup(panel).Key("composer-project-menu").Label(tr("Select project")).
+		designsystem.SelectPopup(panel, anchor).Key("composer-project-menu").Label(tr("Select project")).
 			Style(style.Width(width), style.MaxHeight(budget), style.Overflow(style.Clip))
 		a.floatingSurface(panel, s.PopupRadius)
 		panel.Children(func() {

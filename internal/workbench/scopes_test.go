@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"errors"
 	"slices"
 	"testing"
 
@@ -154,13 +155,20 @@ func TestFlushAutosavesIncludesLeftConversationScopes(t *testing.T) {
 	s.snapshot.Settings.Files.Autosave = true
 	id := openableFile(snapshot).ID
 	var sent []contracts.ChangeFile
-	s.Dispatch = func(command contracts.Operation, _ func(error) bool) {
+	var finish func(error) bool
+	s.Dispatch = func(command contracts.Operation, done func(error) bool) {
+		finish = done
 		sent = append(sent, command.(contracts.ChangeFile))
 	}
 	s.SwitchSession("left")
 	s.OpenFile(id)
 	s.documents[id].editor.Buffer.Set("edited in the left scope")
 	s.SwitchSession("shown")
+	s.FlushAutosaves()
+	if len(sent) != 1 || finish == nil {
+		t.Fatalf("flush must not replay an in-flight save: %+v", sent)
+	}
+	finish(errors.New("first write failed"))
 	sent = nil
 	s.FlushAutosaves()
 	if len(sent) != 1 || sent[0].Action != contracts.FileSave || sent[0].ID != id || sent[0].Text != "edited in the left scope" {

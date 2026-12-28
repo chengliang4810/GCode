@@ -18,20 +18,21 @@ import (
 func TestDraggingASecondBrowserTabOutOpensTheWorkspaceLeaf(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		open func(t *testing.T, a *App)
+		open func(t *testing.T, a *App) string
 		tab  string
 	}{
 		{
 			name: "address browser",
-			open: func(t *testing.T, a *App) {
+			open: func(t *testing.T, a *App) string {
 				a.workspace.OpenBrowser("https://example.com/first")
 				a.workspace.OpenBrowser("https://example.com/second")
+				return "https://example.com/second"
 			},
 			tab: "Browser",
 		},
 		{
 			name: "file preview",
-			open: func(t *testing.T, a *App) {
+			open: func(t *testing.T, a *App) string {
 				dir := t.TempDir()
 				if err := a.workspace.OpenFilePreview(filepath.Join(dir, "report.html"), "report.html"); err != nil {
 					t.Fatal(err)
@@ -39,6 +40,7 @@ func TestDraggingASecondBrowserTabOutOpensTheWorkspaceLeaf(t *testing.T) {
 				if err := a.workspace.OpenFilePreview(filepath.Join(dir, "notes.html"), "notes.html"); err != nil {
 					t.Fatal(err)
 				}
+				return filepath.Join(dir, "notes.html")
 			},
 			tab: "notes.html",
 		},
@@ -47,8 +49,9 @@ func TestDraggingASecondBrowserTabOutOpensTheWorkspaceLeaf(t *testing.T) {
 			a := testApp(t)
 			a.sidebar, a.right, a.files = false, true, false
 			a.panelOpened = [3]uint64{1, 2, 3}
-			a.selectSession(a.state.Sessions[0].ID)
-			tc.open(t, a)
+			first, second := a.state.Sessions[0].ID, a.state.Sessions[1].ID
+			a.selectSession(first)
+			content := tc.open(t, a)
 			if !a.workspace.HoldsTab("browser", "browser-1") || !a.workspace.HoldsTab("browser", "browser-2") {
 				t.Fatalf("fixture right tabs = %+v, want browser-1 and browser-2", workspaceTabs(a.workspace))
 			}
@@ -56,7 +59,11 @@ func TestDraggingASecondBrowserTabOutOpensTheWorkspaceLeaf(t *testing.T) {
 			if !a.workspace.DetachTab("browser", "browser-1") {
 				t.Fatal("fixture did not close browser-1")
 			}
+			before, selected := a.workspace.Tabs()
+			a.selectSession(second)
+			a.selectSession(first)
 			tt := ui.NewTester(a.View, 1600, 880)
+			t.Cleanup(tt.Close)
 			tt.Frame()
 			area := conversationAreaBox(t, tt)
 			to := ui.Point{X: area.X + area.W/5, Y: area.Center().Y}
@@ -98,10 +105,106 @@ func TestDraggingASecondBrowserTabOutOpensTheWorkspaceLeaf(t *testing.T) {
 			if a.leafWorkspaces[leaf] != nil {
 				t.Fatal("undo kept the released workspace leaf state")
 			}
-			if !a.workspace.HoldsTab("browser", "browser-2") || a.workspace.ActiveKind() != "browser" {
-				t.Fatalf("undo lost the browser tab or its focus: tabs=%+v active=%q", workspaceTabs(a.workspace), a.workspace.ActiveKind())
+			checkRestored := func() {
+				t.Helper()
+				tabs, active := a.workspace.Tabs()
+				if !reflect.DeepEqual(tabs, before) || active != selected || a.workspace.ActiveKind() != "browser" || !tt.HasExactText(content) {
+					t.Fatalf("restored tabs=%+v active=%d, want %+v active=%d showing %q", tabs, active, before, selected, content)
+				}
 			}
+			checkRestored()
+			a.selectSession(second)
+			tt.Frame()
+			if a.workspace.TabCount() != 0 || tt.HasExactText(content) {
+				t.Fatal("restored tab leaked into the other conversation")
+			}
+			a.selectSession(first)
+			tt.Frame()
+			checkRestored()
 		})
+	}
+}
+
+func TestPaneUndoBrowserRejectsLiveDuplicate(t *testing.T) {
+	a := testApp(t)
+	a.sidebar = false
+	first, second := a.state.Sessions[0].ID, a.state.Sessions[1].ID
+	a.selectSession(first)
+	a.workspace.OpenBrowser("https://example.com/first")
+	tt := ui.NewTester(a.View, 1900, 880)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	tab := workbench.TabRef{Kind: "browser", ID: "browser-1"}
+	pane, ok := a.openWorkspacePane(firstConversationPane, worklayout.SideRight, tab)
+	if !ok {
+		t.Fatal("could not pull out the browser")
+	}
+	leaf := a.leafWorkspaces[pane]
+	history := len(a.paneUndo)
+	a.selectSession(second)
+	other := a.newWorkspace("other")
+	t.Cleanup(func() { _ = other.Close() })
+	other.OpenBrowser("https://example.com/second")
+	if _, ok := other.TransferTab(a.workspace, tab.Kind, tab.ID); !ok {
+		t.Fatal("second conversation could not take the free ID")
+	}
+	a.selectSession(first)
+	tt.Frame()
+	if a.undoPaneLayout(nil) || len(a.paneUndo) != history || a.leafWorkspaces[pane] != leaf || !leaf.HoldsTab(tab.Kind, tab.ID) {
+		t.Fatal("an occupied ID must preserve the dragged tab, pane and undo step")
+	}
+	tt.Frame()
+	if _, ok := leafOf(a.panes.tree, pane); !ok || a.sessionID != first || !tt.HasExactText("https://example.com/first") {
+		t.Fatal("refused undo changed the layout or lost the source page")
+	}
+	a.selectSession(second)
+	tt.Frame()
+	if !tt.HasExactText("https://example.com/second") || !a.workspace.DetachTab(tab.Kind, tab.ID) {
+		t.Fatal("undo replaced the other conversation's browser")
+	}
+	if !a.undoPaneLayout(nil) || a.leafWorkspaces[pane] != nil {
+		t.Fatal("could not retry undo after freeing the ID")
+	}
+	tt.Frame()
+	if a.sessionID != first || !a.workspace.HoldsTab(tab.Kind, tab.ID) || !tt.HasExactText("https://example.com/first") {
+		t.Fatal("retry did not restore the original page to its conversation")
+	}
+}
+
+func TestPaneUndoBrowserReturnsOnlyToDragSource(t *testing.T) {
+	a := testApp(t)
+	a.sidebar = false
+	a.selectSession(a.state.Sessions[0].ID)
+	a.workspace.OpenBrowser("https://example.com/right")
+	tt := ui.NewTester(a.View, 2400, 880)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	owner, ok := a.openWorkspacePane(firstConversationPane, worklayout.SideRight, workbench.TabRef{})
+	if !ok {
+		t.Fatal("could not open the source pane")
+	}
+	source := a.leafWorkspaces[owner]
+	source.OpenSurface("changes")
+	source.OpenBrowser("https://example.com/leaf")
+	source.OpenSurface("files")
+	tabs, _ := source.Tabs()
+	if len(tabs) != 3 || tabs[1] != (workbench.TabRef{Kind: "browser", ID: "browser-1"}) {
+		t.Fatalf("expected the browser between two tabs, got %+v", tabs)
+	}
+	source.OrderTabs(tabs, 1)
+	tt.Frame()
+	if _, ok := a.openWorkspacePaneFrom(firstConversationPane, worklayout.SideRight, tabs[1], string(owner)); !ok {
+		t.Fatal("could not drag out the middle tab")
+	}
+	// The right column also had browser-1 at snapshot time. Closing that
+	// unrelated tab must not make it a destination for the leaf's page.
+	if !a.workspace.DetachTab("browser", "browser-1") || !a.undoPaneLayout(nil) {
+		t.Fatal("could not close the unrelated page and undo the drag")
+	}
+	tt.Frame()
+	got, active := source.Tabs()
+	if !reflect.DeepEqual(got, tabs) || active != 1 || a.workspace.TabCount() != 0 || !tt.HasExactText("https://example.com/leaf") {
+		t.Fatalf("undo restored the wrong owner, order or content: tabs=%+v active=%d right=%v", got, active, workspaceTabs(a.workspace))
 	}
 }
 

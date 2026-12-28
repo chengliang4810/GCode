@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"gcode/internal/contracts"
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,6 +17,7 @@ type sidebarState struct {
 	selectedSession        string
 	initialized            bool
 	focusList              bool
+	pendingPins            map[string]bool
 	revealID               string
 	revealGroup            string
 	revealProject          *contracts.ProjectCreate
@@ -66,6 +68,7 @@ func (a *App) refreshSidebarRows() {
 // sidebarViewMenu is the single radio choice between sidebar views, matching
 // ZCode's project sidebar plus a device view.
 func (a *App) sidebarViewMenu(menu *ui.Menu) {
+	designsystem.Menu(menu)
 	settings := &a.state.Settings
 	for _, option := range []struct{ title, value string }{
 		{"By project", "projects"}, {"By group", "grouped"},

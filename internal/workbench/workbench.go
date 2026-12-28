@@ -38,13 +38,21 @@ type FileDrag struct {
 
 type document struct {
 	file            contracts.File
+	fileEpoch       string
+	readEpoch       string
 	editor          *editor.State
+	loading         bool
+	waitingIndex    bool
+	navigation      *fileNavigation
+	saving          *documentSave
+	observedVersion uint64
 	conflict        *contracts.File
 	reloadOpen      *ui.Signal[bool]
 	fileStatus      *ui.Signal[documentStatus]
 	saveError       string
 	checkingFile    bool
 	closeAfterSave  bool
+	afterClose      func()
 	image           ui.ImageSource
 	imageError      string
 	imageGeneration uint64
@@ -79,6 +87,7 @@ func (d *document) setPreview(preview bool) {
 type documentStatus struct {
 	errorText                                        string
 	checking, conflict, canReload, deleted, readOnly bool
+	saving                                           bool
 }
 
 func (d *document) statusValue() documentStatus {
@@ -86,6 +95,7 @@ func (d *document) statusValue() documentStatus {
 		errorText: d.saveError, checking: d.checkingFile, conflict: d.conflict != nil,
 		canReload: d.conflict != nil && d.conflict.Loaded && !d.deleted,
 		deleted:   d.deleted, readOnly: d.file.ReadOnly,
+		saving: d.saving != nil,
 	}
 }
 
@@ -96,12 +106,24 @@ func (d *document) status() *ui.Signal[documentStatus] {
 	return d.fileStatus
 }
 
+// Buffer.String normalizes line endings for display. WriteTo retains the
+// original line endings for both the save and its acknowledgement.
+func (d *document) fileText() string {
+	return snapshotText(d.editor.Buffer.Snapshot())
+}
+
+func snapshotText(snapshot editor.Snapshot) string {
+	var text strings.Builder
+	_, _ = snapshot.WriteTo(&text)
+	return text.String()
+}
+
 func (d *document) modified() bool {
 	if d.editor == nil {
 		return false
 	}
 	d.editor.Version()
-	return d.editor.Buffer.Modified()
+	return d.editor.Buffer.Modified() || d.saving != nil
 }
 
 func (d *document) refreshStatus() {
@@ -114,48 +136,58 @@ func (d *document) refreshStatus() {
 // committed backend snapshot, on the UI thread, before drawing. Dispatch may be
 // supplied by the application to execute commands asynchronously.
 type State struct {
-	win                *mygo.Window
-	backend            contracts.Service
-	ctx                context.Context
-	cancel             context.CancelFunc
-	closed             atomic.Bool
-	snapshot           contracts.Snapshot
-	scopeID            string
-	scopes             map[string]workspaceScope
-	tabs               []surface
-	active             int
-	tabScroll          *ui.ScrollState
-	tabSelection       *ui.Signal[int]
-	tabsRevision       *ui.Signal[uint64]
-	gitAvailable       *ui.Signal[bool]
-	explorerRevision   *ui.Signal[uint64]
-	tabTooltip         tabTooltipState
-	revealTab          bool
-	systemDark         bool
-	paletteCache       design.Tokens
-	paletteID          string
-	paletteAccent      string
-	paletteDark        bool
-	documents          map[string]*document
-	diffs              map[string]*editor.DiffState
-	fileChanges        []fileChange
-	browsers           map[string]*browser
-	terminals          map[string]*terminalView
-	folders            *ui.Set[string]
-	fileChildrenIndex  map[string][]contracts.File
-	fileByID           map[string]int
-	fileIndexProject   string
-	fileIndexHidden    bool
-	sessionFiles       sessionFileTree
-	fileSearch         string
-	search             fileSearchState
-	recentFiles        []string
-	pendingClose       *ui.Signal[string]
-	Error              string
-	ProjectID          string
-	Dispatch           func(contracts.Operation, func(error) bool)
-	OnOpenSession      func(string)
-	OnOpenExternalFile func(string, contracts.LinkedFileResult)
+	browserViews        *ui.Signal[uint64]
+	browserPreviewID    string
+	win                 *mygo.Window
+	backend             contracts.Service
+	ctx                 context.Context
+	cancel              context.CancelFunc
+	closed              atomic.Bool
+	snapshot            contracts.Snapshot
+	scopeID             string
+	scopes              map[string]workspaceScope
+	tabs                []surface
+	active              int
+	tabScroll           *ui.ScrollState
+	tabSelection        *ui.Signal[int]
+	tabsRevision        *ui.Signal[uint64]
+	gitAvailable        *ui.Signal[bool]
+	explorerRevision    *ui.Signal[uint64]
+	tabTooltip          tabTooltipState
+	revealTab           bool
+	systemDark          bool
+	paletteCache        design.Tokens
+	paletteID           string
+	paletteAccent       string
+	paletteDark         bool
+	documents           map[string]*document
+	diffs               map[string]*editor.DiffState
+	fileChanges         []fileChange
+	changesRevision     *ui.Signal[uint64]
+	browsers            map[string]*browser
+	peerViewer          *peerBrowser
+	closedBrowsers      []browserPage
+	loadedBrowsers      *browserOwner
+	BrowserHistory      *BrowserHistory
+	BrowserSessions     *BrowserSessions
+	BrowserSaves        *BrowserSaves
+	BrowserEnvironments *BrowserEnvironments
+	terminals           map[string]*terminalView
+	folders             *ui.Set[string]
+	fileChildrenIndex   map[string][]contracts.File
+	fileByID            map[string]int
+	fileIndexProject    string
+	fileIndexHidden     bool
+	sessionFiles        sessionFileTree
+	fileSearch          string
+	search              fileSearchState
+	recentFiles         []string
+	pendingClose        *ui.Signal[string]
+	Error               string
+	ProjectID           string
+	Dispatch            func(contracts.Operation, func(error) bool)
+	OnOpenSession       func(string)
+	OnOpenExternalFile  func(string, contracts.LinkedFileResult)
 	// OnOpenFilePreview supplies the local path for a previewable file; a remote
 	// host's resource is downloaded before the preview opens.
 	OnOpenFilePreview     func(string, contracts.LinkedFileResult)
@@ -177,7 +209,6 @@ type State struct {
 	nextAnnotation        uint32
 	nextBrowser           int
 	pendingTerminal       bool
-	pendingFile           string
 	gitHistory            gitHistoryState
 	historySearch         *ui.Signal[string]
 	commitID              *ui.Signal[string]
@@ -194,7 +225,6 @@ type State struct {
 	imageViewer           ImageViewport
 	linkCancel            context.CancelFunc
 	linkGeneration        uint64
-	pendingNavigation     *fileNavigation
 	// OnFileDrag reports a workspace file row starting (held true) or ending
 	// (held false) its drag: a host with drop targets over its own hit areas,
 	// such as the shell's seam handles, steps them aside while a file travels.
@@ -226,7 +256,9 @@ type State struct {
 func New(win *mygo.Window, backend contracts.Service) *State {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &State{
-		tabScroll: ui.NewScrollState(), tabSelection: ui.NewSignal(0), pendingClose: ui.NewSignal(""), historySearch: ui.NewSignal(""), commitID: ui.NewSignal(""), historyRevision: ui.NewSignal(uint64(0)),
+		changesRevision: ui.NewSignal(uint64(0)),
+		browserViews:    ui.NewSignal(uint64(0)),
+		tabScroll:       ui.NewScrollState(), tabSelection: ui.NewSignal(0), pendingClose: ui.NewSignal(""), historySearch: ui.NewSignal(""), commitID: ui.NewSignal(""), historyRevision: ui.NewSignal(uint64(0)),
 		imageOpen: ui.NewSignal(false), fileActionOpen: ui.NewSignal(false),
 		fileActionName: ui.NewSignal(""), fileActionHost: ui.NewSignal(""), fileActionError: ui.NewSignal(""),
 		fileActionPending: ui.NewSignal[*contracts.ChangeFile](nil), win: win, backend: backend, ctx: ctx, cancel: cancel,
@@ -254,6 +286,7 @@ func (s *State) Update(snapshot contracts.Snapshot) {
 		s.fileChildrenIndex = nil
 	}
 	s.reconcileFileChanges(snapshot.Changes)
+	s.releaseDeletedBrowsers(snapshot)
 	s.snapshot = snapshot
 	if appearanceChanged {
 		s.refreshTabs()
@@ -266,65 +299,7 @@ func (s *State) Update(snapshot contracts.Snapshot) {
 		s.refreshExplorer()
 	}
 	s.refreshGitHistory(false)
-	for id, d := range s.documents {
-		found := false
-		for _, f := range snapshot.Files {
-			if f.ID != id {
-				continue
-			}
-			found = true
-			d.linked = false
-			for i := range s.tabs {
-				if s.tabs[i].kind == "file" && s.tabs[i].id == f.ID {
-					s.renameTab(i, f.Name)
-				}
-			}
-			d.deleted = false
-			if f.Kind == "image" {
-				changed := imageResourceChanged(d.file, f)
-				d.file, d.conflict = f, nil
-				if changed {
-					d.image, d.imageError = nil, ""
-					s.loadDocumentImage(d)
-				}
-				continue
-			}
-			if f.Version == d.file.Version {
-				// Version equality keeps the accepted edit/conflict baseline;
-				// metadata can still change after deletion, policy, or loading.
-				content, version := d.file.Content, d.file.Version
-				d.file = f
-				d.file.Content, d.file.Version = content, version
-				d.editor.ReadOnly, d.editor.Label = f.ReadOnly, f.Name
-				continue
-			}
-			if f.Content == d.editor.Buffer.String() {
-				d.editor.Buffer.MarkSaved()
-				d.conflict = nil
-				d.saveError = ""
-				d.file = f
-				if d.closeAfterSave {
-					s.removeFile(id)
-				}
-			} else if f.Content == d.file.Content {
-				d.file, d.conflict = f, nil
-			} else if d.editor.Buffer.Modified() {
-				d.conflict = &f
-				d.saveError = ""
-			} else {
-				d.editor.Buffer.Reset(f.Content)
-				d.file, d.conflict = f, nil
-			}
-		}
-		if !found && !d.linked {
-			d.deleted = true
-			d.file.ReadOnly = true
-			if d.editor != nil {
-				d.editor.ReadOnly = true
-			}
-		}
-		d.refreshStatus()
-	}
+	s.reconcileDocuments()
 	liveTerminals := make(map[string]bool, len(snapshot.Terminals))
 	for _, t := range snapshot.Terminals {
 		liveTerminals[t.ID] = true
@@ -354,17 +329,6 @@ func (s *State) Update(snapshot contracts.Snapshot) {
 			if s.terminals[t.ID] == nil && s.terminalInScope(t) {
 				s.pendingTerminal = false
 				s.openTerminal(t)
-				break
-			}
-		}
-	}
-	if s.pendingFile != "" {
-		for _, file := range snapshot.Files {
-			if file.ID == s.pendingFile && file.Loaded {
-				id := s.pendingFile
-				s.pendingFile = ""
-				s.OpenFile(id)
-				s.applyPendingNavigation(id)
 				break
 			}
 		}
@@ -440,7 +404,11 @@ func (s *State) refreshTabs() {
 // tabsChanged tells the host the tab list or its active tab moved, unless a
 // batch that reports the change itself is still running.
 func (s *State) tabsChanged() {
-	if s.tabQuiet == 0 && s.OnTabsChanged != nil {
+	if s.tabQuiet != 0 {
+		return
+	}
+	s.saveBrowsers()
+	if s.OnTabsChanged != nil {
 		s.OnTabsChanged()
 	}
 }
@@ -493,6 +461,7 @@ func (s *State) selectTab(index int) {
 		if current := s.tabs[s.active]; current.kind == "file" {
 			if d := s.documents[current.id]; d != nil {
 				d.reloadOpen.Set(false)
+				d.focus = false
 			}
 		}
 	}
@@ -502,10 +471,7 @@ func (s *State) selectTab(index int) {
 	t := s.tabs[index]
 	for id, b := range s.browsers {
 		if t.kind != "browser" || t.id != id {
-			if b.deviceMenu != nil {
-				b.deviceMenu.Set(false)
-			}
-			b.stopAnnotation()
+			b.hideControls()
 		} else {
 			b.requestBodyFocus()
 		}
@@ -521,29 +487,63 @@ func (s *State) selectTab(index int) {
 }
 
 func (s *State) OpenFile(id string) {
+	s.openFile(id, nil, false)
+}
+
+func (s *State) openFile(id string, navigation *fileNavigation, restoring bool) {
 	if s.closed.Load() {
 		return
 	}
 	s.cancelLink()
 	for _, f := range s.snapshot.Files {
 		if f.ID == id && f.Kind != "directory" {
-			if filepreview.Builtin(f.Name) {
+			if filepreview.Builtin(f.Name) || f.Kind == contracts.FilePreview {
+				if restoring {
+					return
+				}
 				s.openUnrenderedFile(f, s.openPreviewFile)
 				return
 			}
 			if f.Kind == contracts.FileExternal || filepreview.External(f.Name, nil) {
+				if restoring {
+					return
+				}
 				s.openUnrenderedFile(f, s.openExternalFile)
 				return
 			}
-			if !f.Loaded {
-				s.pendingFile = id
-				s.command(contracts.ChangeFile{Action: contracts.FileOpen, ID: id})
-				return
-			}
+			request := !f.Loaded && s.documents[id] == nil
 			s.recentFiles = append([]string{id}, slices.DeleteFunc(s.recentFiles, func(previous string) bool { return previous == id })...)
 			s.openDocument(f, s.scopeID, "", false)
-			s.documents[id].focus = true
-			s.choose("file", id, f.Name)
+			d := s.documents[id]
+			d.navigation = navigation
+			if restoring {
+				if !s.HoldsTab("file", id) {
+					s.tabs = append(s.tabs, surface{"file", id, f.Name})
+					s.refreshTabs()
+				}
+			} else {
+				d.focus = true
+				s.choose("file", id, f.Name)
+			}
+			if request {
+				s.requestFileRead(d)
+			} else if !d.loading {
+				s.applyNavigation(d)
+			}
+			return
+		}
+	}
+	if restoring {
+		for _, project := range s.snapshot.Projects {
+			relative, ok := strings.CutPrefix(id, project.ID+":")
+			if !ok || relative == "" || project.FilesState != contracts.LoadLoading || s.HoldsTab("file", id) {
+				continue
+			}
+			f := contracts.File{ID: id, ProjectID: project.ID, Path: relative, Name: path.Base(relative)}
+			s.openDocument(f, s.scopeID, "", false)
+			s.documents[id].waitingIndex = true
+			s.tabs = append(s.tabs, surface{"file", id, f.Name})
+			s.refreshTabs()
 			return
 		}
 	}
@@ -575,12 +575,7 @@ func (s *State) OpenChange(id string) {
 	if s.closed.Load() {
 		return
 	}
-	if ch := s.fileChange(id); ch != nil {
-		if s.diffs[id] == nil {
-			s.diffs[id] = ch.diff()
-		} else {
-			ch.refreshDiff(s.diffs[id])
-		}
+	if ch := s.fileChange(id); s.changeDiff(ch) != nil {
 		s.choose("diff", id, path.Base(ch.Path))
 	}
 }
@@ -625,6 +620,8 @@ func (s *State) OpenSurface(kind string) {
 		}
 	case "browser":
 		s.openBrowser("", "")
+	case "host-browser":
+		s.reportLinkError(s.OpenHostBrowser(s.scopeID, ""))
 	case "terminal":
 		for _, t := range s.snapshot.Terminals {
 			if s.terminalInScope(t) {
@@ -715,6 +712,12 @@ func (s *State) Close() error {
 	if s.closed.Swap(true) {
 		return nil
 	}
+	s.saveBrowsers()
+	for id, scope := range s.scopes {
+		if id != s.scopeID && scope.loadedBrowsers != nil {
+			s.saveBrowserTabs(*scope.loadedBrowsers, scope.tabs, scope.active)
+		}
+	}
 	s.cancel()
 	s.cancelLink()
 	for _, b := range s.browsers {
@@ -735,15 +738,24 @@ func (s *State) Close() error {
 			}
 		}
 	}
-	return nil
+	return s.BrowserSessions.Flush()
 }
 
 func (s *State) removeFile(id string) {
 	if s.pendingClose.Peek() == id {
 		s.pendingClose.Set("")
 	}
-	if d := s.documents[id]; d != nil && d.autosave != nil {
-		d.autosave.Stop()
+	if d := s.documents[id]; d != nil {
+		if d.saving != nil {
+			d.saving.next = nil
+		}
+		if d.autosave != nil {
+			d.autosave.Stop()
+		}
+		if d.afterClose != nil {
+			defer d.afterClose()
+			d.afterClose = nil
+		}
 	}
 	delete(s.documents, id)
 	for i, t := range s.tabs {
@@ -768,7 +780,8 @@ func (s *State) closeTab(index int) {
 		s.OnCloseSession(t.id)
 	}
 	if t.kind == "file" {
-		if d := s.documents[t.id]; d != nil && d.editor.Buffer.Modified() {
+		if d := s.documents[t.id]; d != nil && d.modified() {
+			d.afterClose = nil
 			s.pendingClose.Set(t.id)
 			return
 		}
@@ -777,9 +790,12 @@ func (s *State) closeTab(index int) {
 	}
 	if t.kind == "browser" {
 		if b := s.browsers[t.id]; b != nil {
-			b.close()
+			if b.pinned {
+				return
+			}
+			s.rememberBrowser(b)
+			s.releaseBrowser(b)
 		}
-		delete(s.browsers, t.id)
 	}
 	if t.kind == "diff" || t.kind == "reply-diff" {
 		delete(s.diffs, t.id)
@@ -830,6 +846,7 @@ func (s *State) view(ownTabs bool, top float32) {
 	s.syncAppearance()
 	p := s.palette()
 	container := ui.Column().Key(s.viewKey("workspace:")).Label(tr("Workspace surface")).Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.Padding(top, 0, 0, 0), style.Background(design.PanelBackground(p, s.snapshot.Settings.Appearance.Surface)), style.TextColor(p.Text), style.Font(design.Font(s.snapshot.Settings.Appearance.Font)))
+	container.OnShortcut(ui.Cmd|ui.Shift, ui.KeyT, func() { s.ReopenClosedBrowser() })
 	dragOver := ui.NewSignal(false)
 	container.OnDrop(func(value FileDrag, _ ui.Point) { s.OpenFile(value.ID) }).
 		OnDragOver(func(_ FileDrag, over bool) { dragOver.Set(over) })
@@ -844,7 +861,10 @@ func (s *State) view(ownTabs bool, top float32) {
 		if s.Error != "" {
 			ui.Text(s.Error).Style(style.TextColor(p.Readable(p.Danger)), style.Padding(8, 12))
 		}
-		type activeSurface struct{ scope, kind, id string }
+		type activeSurface struct {
+			scope, kind, id string
+			document        *document
+		}
 		ui.DynamicOn(func() activeSurface {
 			s.tabUpdates().Get()
 			s.tabSelection.Get()
@@ -852,7 +872,11 @@ func (s *State) view(ownTabs bool, top float32) {
 				return activeSurface{scope: s.scopeID}
 			}
 			t := s.tabs[s.active]
-			return activeSurface{scope: s.scopeID, kind: t.kind, id: t.id}
+			active := activeSurface{scope: s.scopeID, kind: t.kind, id: t.id}
+			if d := s.documents[t.id]; t.kind == "file" && d != nil && !d.loading {
+				active.document = d
+			}
+			return active
 		}, func(active activeSurface) {
 			t := surface{kind: active.kind, id: active.id}
 			if s.active >= 0 && s.active < len(s.tabs) {
@@ -871,7 +895,9 @@ func (s *State) activeSurfaceView(t surface) {
 		s.fileView(t.id)
 	case "files":
 		s.FilesView()
-	case "diff", "reply-diff":
+	case "diff":
+		ui.DynamicOn(s.changesRevision.Get, func(uint64) { s.diffView(t) })
+	case "reply-diff":
 		s.diffView(t)
 	case "changes":
 		s.changesView()
@@ -879,6 +905,8 @@ func (s *State) activeSurfaceView(t surface) {
 		s.historyView()
 	case "browser":
 		s.browserView(t.id)
+	case "host-browser":
+		s.hostBrowserView(t.id)
 	case "terminal":
 		s.terminalView(t.id)
 	case "session":
@@ -921,7 +949,11 @@ func (s *State) surfacePicker(hasGit bool) {
 	if s.OnNewSideChat != nil && s.scopeID != "" {
 		items = append(items, struct{ kind, title, icon string }{"sidechat", "Side chat", "chat-round-line"})
 	}
-	items = append(items, struct{ kind, title, icon string }{"browser", "Browser", "globe"}, struct{ kind, title, icon string }{"terminal", "Terminal", "terminal"})
+	items = append(items, struct{ kind, title, icon string }{"browser", "Browser", "globe"})
+	if s.CanViewHostBrowser(s.scopeID) {
+		items = append(items, struct{ kind, title, icon string }{"host-browser", "Remote browser", "monitor"})
+	}
+	items = append(items, struct{ kind, title, icon string }{"terminal", "Terminal", "terminal"})
 	if hasGit {
 		items = append(items, struct{ kind, title, icon string }{"changes", "Changes", "list"}, struct{ kind, title, icon string }{"history", "History", "git-branch"})
 	}
@@ -1059,6 +1091,7 @@ func (s *State) fileExplorer(host string, controls *fileExplorerControls, top fl
 				}
 			})
 		}).ContextMenu(func(m *ui.Menu) {
+			designsystem.Menu(m)
 			if s.sessionFiles.active {
 				return
 			}
@@ -1096,7 +1129,7 @@ func (s *State) fileTree(host string, p design.Tokens) ui.Element {
 				}
 				return style.Hover(style.Background(sourceInk(p.Dark, .055)))
 			}),
-		).Drag(FileDrag{ID: file.ID, ProjectID: file.ProjectID, Path: file.Path, Directory: directory}).
+		).Drag(FileDrag{ID: file.ID, ProjectID: file.ProjectID, Path: file.Path, Directory: directory}).DragLook(designsystem.DragLift()).
 			OnDragging(s.fileDragHeld).
 			ContextMenu(func(menu *ui.Menu) { s.fileContext(file, menu, host) })
 		row.Draw(func(painter *ui.Painter, rect ui.Rect) {
@@ -1154,7 +1187,7 @@ func (s *State) activeFile() string {
 
 func (s *State) fileView(id string) {
 	d := s.documents[id]
-	if d == nil {
+	if d == nil || d.loading {
 		return
 	}
 	p := s.palette()
@@ -1193,7 +1226,7 @@ func (s *State) fileView(id string) {
 		})
 		ui.ButtonBase().Label(tr("Save file")).Disabled(func() bool {
 			status := d.status().Get()
-			return status.readOnly || status.checking || !d.modified()
+			return status.readOnly || status.checking || status.conflict || !d.modified()
 		}).Style(style.Padding(4, 8)).OnClick(func() { s.save(id) }).Children(func() { ui.Text(tr("Save")) })
 	})
 	ui.DynamicOn(d.status().Get, func(status documentStatus) {
@@ -1252,12 +1285,12 @@ func (s *State) fileContent(d *document, previewMode bool) {
 		d.markdown.ShareSelection = true
 		d.markdown.CodeBlock = design.MarkdownCodeBlock
 		d.markdown.LinkMenu = linkui.MarkdownMenu(cfg)
-		d.markdown.OnLink = func(raw string) {
+		d.markdown.OnLink = func(raw string) bool {
 			if cfg.Open != nil {
 				target, err := linktarget.ParsePreview(raw, d.absolutePath)
 				if err != nil {
 					s.reportLinkError(err)
-					return
+					return true
 				}
 				if target.Kind == linktarget.Mail || target.Kind == linktarget.Web && (cfg.Internal == nil || !cfg.Internal()) {
 					if cfg.OpenExternal != nil {
@@ -1266,14 +1299,15 @@ func (s *State) fileContent(d *document, previewMode bool) {
 				} else {
 					cfg.Open(raw)
 				}
-				return
+				return true
 			}
 			if err := s.openPreviewLink(d, raw, c.OpenURL); err != nil {
 				s.reportLinkError(err)
 			}
+			return true
 		}
 		preview.Children(func() {
-			ui.ScrollView().Style(style.Grow(1), style.Width(style.Fill), style.Padding(20)).Children(func() {
+			designsystem.ScrollViewport(ui.NewScrollState()).Style(style.Grow(1), style.Width(style.Fill), style.Padding(20)).Children(func() {
 				preview := markdown.View(linktarget.NormalizeMarkdown(d.editor.Buffer.String()), &d.markdown)
 				ui.Watch(d.anchorRequest().Get, func(request, _ markdownAnchorRequest) {
 					if request.anchor != "" {
@@ -1370,6 +1404,7 @@ func (s *State) documentImagePreview(d *document) {
 		return
 	}
 	d.viewer.View(d.image).ContextMenu(func(m *ui.Menu) {
+		designsystem.Menu(m)
 		m.Item(tr("Fit to window")).OnClick(func() {
 			d.viewer.updateGeometry(func(g *imageGeometry) { g.fit() })
 		})
@@ -1382,23 +1417,6 @@ func (s *State) documentImagePreview(d *document) {
 			s.imageViewer = ImageViewport{}
 			s.imageOpen.Set(true)
 		})
-	})
-}
-
-func (s *State) save(id string) {
-	d := s.documents[id]
-	if d == nil || d.file.ReadOnly || d.checkingFile || !d.editor.Buffer.Modified() {
-		return
-	}
-	s.commandWithResult(contracts.ChangeFile{Action: contracts.FileSave, ID: id, Text: d.editor.Buffer.String(), Version: d.file.Version}, func(err error) bool {
-		if err != nil {
-			d.closeAfterSave = false
-			d.saveError = err.Error()
-		} else {
-			d.saveError = ""
-		}
-		d.refreshStatus()
-		return true
 	})
 }
 
@@ -1420,10 +1438,9 @@ func (s *State) reloadConfirmation(d *document) {
 	p := s.palette()
 	size := c.Size()
 	title := tr("Reload file?")
-	ui.DialogBase(d.reloadOpen, func(backdrop, panel ui.Element) {
-		backdrop.Style(style.Background(style.RGBA(0, 0, 0, .4)))
+	designsystem.Dialog(d.reloadOpen, p, func(panel ui.Element) {
 		panel.Label(title).Style(style.Width(func() float32 { return max(0, min(380, size.Get().Width-32)) }),
-			style.Padding(20), style.Gap(12), style.Radius(12), style.Background(p.Dialog), style.BorderWidth(1), style.BorderColor(p.Border))
+			style.Padding(20), style.Gap(12))
 		ui.Text(title).Style(style.Width(style.Fill), style.FontSize(design.TextSize(design.TextXL)), style.FontWeight(600))
 		ui.Textf(tr("Reloading %s will discard your unsaved changes."), d.file.Name).Style(style.Width(style.Fill), style.TextColor(p.Muted))
 		ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8), style.Justify(style.End)).Children(func() {
@@ -1445,15 +1462,15 @@ func (s *State) reloadConfirmation(d *document) {
 func (s *State) closeConfirmation() {
 	c := ui.Current()
 	p, size := s.palette(), c.Size()
-	ui.DialogFor(s.pendingClose, func(id string, panel ui.Element) {
+	designsystem.DialogFor(s.pendingClose, p, func(id string, panel ui.Element) {
 		d := s.documents[id]
 		if d == nil {
 			return
 		}
 		title := fmt.Sprintf(tr("Save changes to %s?"), d.file.Name)
-		cancel := func() { s.pendingClose.Set("") }
+		cancel := func() { d.afterClose = nil; s.pendingClose.Set("") }
 		panel.Label(title).Style(style.Width(func() float32 { return max(0, min(400, size.Get().Width-32)) }),
-			style.Padding(20), style.Gap(12), style.Radius(12), style.Background(p.Dialog), style.BorderWidth(1), style.BorderColor(p.Border))
+			style.Padding(20), style.Gap(12))
 		name := ui.Text(title).Style(style.Width(style.Fill), style.MaxLines(3), style.FontSize(design.TextSize(design.TextXL)), style.FontWeight(600))
 		name.TooltipTruncated()
 		ui.Text(tr("Your changes will be lost if you close without saving.")).Style(style.Width(style.Fill), style.TextColor(p.Muted))
@@ -1463,9 +1480,9 @@ func (s *State) closeConfirmation() {
 				s.pendingClose.Set("")
 				s.removeFile(id)
 			})
-			designsystem.TextButton(tr("Save"), designsystem.ButtonPrimary).Disabled(d.checkingFile || d.file.ReadOnly).OnClick(func() {
+			designsystem.TextButton(tr("Save"), designsystem.ButtonPrimary).Disabled(d.checkingFile || d.file.ReadOnly || d.conflict != nil).OnClick(func() {
 				s.pendingClose.Set("")
-				if !d.editor.Buffer.Modified() {
+				if !d.modified() {
 					s.removeFile(id)
 					return
 				}
@@ -1479,13 +1496,12 @@ func (s *State) closeConfirmation() {
 func (s *State) diffView(tab surface) {
 	c := ui.Current()
 	d := s.diffs[tab.id]
-	if d == nil {
-		return
-	}
 	if tab.kind == "diff" {
-		if ch := s.fileChange(tab.id); ch != nil {
-			ch.refreshDiff(d)
-		}
+		d = s.changeDiff(s.fileChange(tab.id))
+	}
+	if d == nil {
+		ui.Text(tr("Diff unavailable")).Style(style.TextColor(s.palette().Muted), style.Margin(16))
+		return
 	}
 	layout := ui.NewSignal(d.Layout)
 	ui.Row().Style(style.Height(34), style.Padding(4, 12), style.Align(style.Center), style.Gap(8)).Children(func() {
@@ -1503,27 +1519,50 @@ func (s *State) diffView(tab surface) {
 }
 
 func (s *State) changesView() {
-	p := s.palette()
-	ui.ScrollView().Style(style.Grow(1), style.Width(style.Fill), style.Padding(16)).Children(func() {
+	designsystem.ScrollViewport(ui.NewScrollState()).Style(style.Grow(1), style.Width(style.Fill), style.Padding(16)).Children(func() {
 		ui.Text(tr("Changes")).Style(style.FontSize(design.TextSize(design.TextXL)), style.FontWeight(600), style.Margin(0, 0, 16, 0))
-		visible := false
-		changes := s.groupedChanges()
-		for i := range changes {
-			ch := &changes[i]
-			if ch.OldContent == ch.NewContent || (s.ProjectID != "" && ch.ProjectID != s.ProjectID) {
-				continue
+		ui.DynamicOn(s.changesRevision.Get, func(uint64) {
+			visible := false
+			changes := s.groupedChanges()
+			for i := range changes {
+				ch := &changes[i]
+				status := ch.Status()
+				if status == "" || (s.ProjectID != "" && ch.ProjectID != s.ProjectID) {
+					continue
+				}
+				visible = true
+				s.changeRow(ch, status)
 			}
-			visible = true
+			if !visible {
+				ui.Text(tr("No changes")).Style(style.TextColor(s.palette().Muted))
+			}
+		})
+	})
+}
+
+func (s *State) changeRow(ch *fileChange, status string) {
+	p := s.palette()
+	var row ui.Element
+	if ch.ContentUnavailable {
+		c := design.Controls()
+		row = ui.Row().Style(style.Align(style.Center), style.MinHeight(c.ButtonHeight), style.Padding(c.ButtonPaddingY, c.ButtonPaddingX))
+	} else {
+		row = designsystem.RowButton().OnClick(func() { s.OpenChange(ch.ID) })
+	}
+	row.Key(ch.ID).Label(ch.Path).Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+		ui.Icon(assets.Icon("file-code")).Style(style.Width(16), style.Height(16))
+		ui.Text(ch.Path).Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true)).TruncateMiddle().TooltipTruncated()
+		switch {
+		case ch.ContentUnavailable:
+			ui.Text(tr("Diff unavailable")).Style(style.TextColor(p.Muted))
+		case status == "added" && ch.NewContent == "":
+			ui.Text(tr("Added")).Style(style.TextColor(p.Readable(p.Success)))
+		case status == "deleted" && ch.OldContent == "":
+			ui.Text(tr("Deleted")).Style(style.TextColor(p.Readable(p.Danger)))
+		default:
 			added, deleted := ch.stats()
-			ui.ButtonBase().Key(ch.ID).Label(ch.Path).Style(style.Width(style.Fill), style.Padding(10, 8), style.Radius(6)).OnClick(func() { s.OpenChange(ch.ID) }).Children(func() {
-				ui.Icon(assets.Icon("file-code")).Style(style.Width(16), style.Height(16))
-				ui.Text(ch.Path).Style(style.Grow(1), style.SingleLine(true))
-				ui.Textf(tr("+%d"), added).Style(style.TextColor(p.Readable(p.Success)))
-				ui.Textf(tr("−%d"), deleted).Style(style.TextColor(p.Readable(p.Danger)))
-			})
-		}
-		if !visible {
-			ui.Text(tr("No changes")).Style(style.TextColor(p.Muted))
+			ui.Textf(tr("+%d"), added).Style(style.TextColor(p.Readable(p.Success)))
+			ui.Textf(tr("−%d"), deleted).Style(style.TextColor(p.Readable(p.Danger)))
 		}
 	})
 }

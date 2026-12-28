@@ -312,7 +312,7 @@ func TestCommittedShellSeamKeepsItsWidthOnEscape(t *testing.T) {
 	if a.dragOrigin.known || a.seamDrag.active {
 		t.Fatalf("a committed shell seam drag left state behind: origin=%v seam=%+v", a.dragOrigin.known, a.seamDrag)
 	}
-	if a.cancelPaneDrag(nil) {
+	if a.cancelPaneDrag() {
 		t.Fatal("Escape claimed a committed shell seam drag")
 	}
 	tt.Key(0, ui.KeyEscape)
@@ -333,7 +333,7 @@ func TestCommittedShellSeamKeepsItsWidthOnEscape(t *testing.T) {
 	if a.dragOrigin.known {
 		t.Fatal("a keyboard step left a drag origin behind")
 	}
-	if a.cancelPaneDrag(nil) || a.sidebarWidth != stepped {
+	if a.cancelPaneDrag() || a.sidebarWidth != stepped {
 		t.Fatalf("Escape restored a keyboard step: width %g, want %g", a.sidebarWidth, stepped)
 	}
 	// A keyboard step taken while a seam drag is still held is one committed
@@ -360,7 +360,7 @@ func TestCommittedShellSeamKeepsItsWidthOnEscape(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if a.sidebarWidth != advanced || a.cancelPaneDrag(nil) {
+	if a.sidebarWidth != advanced || a.cancelPaneDrag() {
 		t.Fatalf("Escape restored a width already stepped during the drag: %g, want %g", a.sidebarWidth, advanced)
 	}
 	tt.Release(ui.Point{X: start.X + 60, Y: start.Y})
@@ -863,7 +863,9 @@ func TestDropPreviewCenterDrawsInBothThemes(t *testing.T) {
 			if newColorPixels(base, disabled, inner, muted, 30) == 0 {
 				t.Fatal("the disabled center preview kept no muted ink")
 			}
-			if newColorPixels(base, disabled, inner, accent, 12) != 0 {
+			// A translucent wash over existing graphite text can approach the
+			// graphite accent. Check the reference glyph, not unrelated text.
+			if newColorPixels(base, disabled, glyph, accent, 3) != 0 {
 				t.Fatal("the disabled center preview kept the accent")
 			}
 		})

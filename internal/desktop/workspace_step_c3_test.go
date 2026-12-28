@@ -735,3 +735,74 @@ func TestUndoAfterLeavingTheConversationReturnsTheDraggedOutTab(t *testing.T) {
 		t.Fatalf("editing the restored document lost text: %+v", pending)
 	}
 }
+
+func TestWorkspaceCloseAndUndoProtectManualFileEdits(t *testing.T) {
+	a := fileProjectApp(t)
+	first := a.state.Sessions[0].ID
+	second := addDesktopProject(t, a)
+	a.sidebar, a.right, a.files = false, false, false
+	a.selectSession(a.state.Sessions[0].ID)
+	a.state.Settings.Files.Autosave = false
+	a.workspace.Update(a.state)
+	tt := ui.NewTester(a.View, 1900, 900)
+	tt.Frame()
+	id := a.projectID + ":internal/layout.go"
+	leaf, ok := a.openWorkspacePane(a.paneRegion().active, worklayout.SideRight, workbench.TabRef{Kind: "file", ID: id})
+	if !ok {
+		t.Fatal("open workspace")
+	}
+	state := a.leafWorkspaces[leaf]
+	tt.Frame()
+	typeText := func(s string) {
+		t.Helper()
+		info, ok := tt.AccessByRole(ui.RoleTextField, "layout.go")
+		if !ok {
+			t.Fatal("missing editor")
+		}
+		tt.ClickAt(info.Bounds.Center())
+		tt.Type(s)
+		tt.Frame()
+	}
+	typeText("Q")
+	if len(state.ModifiedFiles()) != 1 {
+		t.Fatal("missing manual edit")
+	}
+	history := len(a.paneUndo)
+	for _, action := range []func(){func() { a.closePane(leaf) }, func() {
+		if a.undoPaneLayout(nil) {
+			t.Fatal("undo dropped the only copy")
+		}
+	}} {
+		action()
+		tt.Frame()
+		if err := tt.Click("Cancel"); err != nil {
+			t.Fatalf("no save confirmation: %v", err)
+		}
+		tt.Frame()
+		if a.leafWorkspaces[leaf] != state || len(a.paneUndo) != history || len(state.ModifiedFiles()) != 1 {
+			t.Fatal("cancel discarded unsaved workspace")
+		}
+	}
+	a.selectComposerProject(projectBy(t, a, second))
+	tt.Frame()
+	if a.projectID != second || a.leafWorkspaces[leaf] == state {
+		t.Fatal("workspace leaked into the second project")
+	}
+	a.selectSession(first)
+	tt.Frame()
+	if restored := a.leafWorkspaces[leaf]; restored == nil || len(restored.ModifiedFiles()) != 1 {
+		t.Fatal("project switch lost manual edit")
+	}
+	typeText("R")
+	a.closePane(leaf)
+	tt.Frame()
+	if err := tt.Click("Save"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	path := filepath.Join(a.state.Projects[0].Path, "internal", "layout.go")
+	data, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(data), "Q") || !strings.Contains(string(data), "R") || a.leafWorkspaces[leaf] != nil {
+		t.Fatalf("confirmed save: %q %v, open=%t", data, err, a.leafWorkspaces[leaf] != nil)
+	}
+}

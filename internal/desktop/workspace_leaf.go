@@ -44,6 +44,7 @@ func (a *App) createLeafWorkspace(pane worklayout.PaneID, tabs []workbench.TabRe
 
 func (a *App) mainWorkspace() *workbench.State {
 	state := a.newWorkspace("")
+	state.RestoreBrowsers()
 	state.OnOpenSurface = func() { a.setPanel(1, true) }
 	state.OnCloseSurface = func() { a.setPanel(1, false) }
 	state.OnOpenSession = a.selectSession
@@ -63,9 +64,15 @@ func (a *App) mainWorkspace() *workbench.State {
 
 func (a *App) newWorkspace(pane worklayout.PaneID) *workbench.State {
 	state := workbench.New(a.win, a.service)
+	state.BrowserHistory = a.browserHistory
+	state.BrowserSaves = &a.browserSaves
+	state.BrowserEnvironments = a.browserEnvironments
 	state.ProjectID = a.projectID
 	state.SetConversation(a.sessionID)
 	state.Host = string(pane)
+	if a.win != nil {
+		state.BrowserSessions = a.browserSessions
+	}
 	state.Dispatch = a.dispatchWithResult
 	state.OnFileDrag = a.setFileDragActive
 	state.OnTabDrag = a.setTabDragActive
@@ -188,7 +195,14 @@ func (a *App) replaceLeafWorkspaces(workspaces map[worklayout.PaneID]paneWorkspa
 			a.createLeafWorkspace(leaf.ID, a.leafTabsOf(leaf), 0)
 		default:
 			saved := workspaces[leaf.ID]
-			a.createLeafWorkspace(leaf.ID, saved.tabs, saved.active)
+			state := a.createLeafWorkspace(leaf.ID, saved.tabs, saved.active)
+			if held := a.fileDrafts[a.projectID]; len(held[leaf.ID]) > 0 {
+				state.RestoreFileDrafts(held[leaf.ID])
+				delete(held, leaf.ID)
+				if len(held) == 0 {
+					delete(a.fileDrafts, a.projectID)
+				}
+			}
 		}
 	}
 	return had || len(a.leafWorkspaces) > 0
@@ -256,10 +270,7 @@ func (a *App) syncLeafWorkspaces() {
 func (a *App) measureTerminalCell() {
 	c := ui.Current()
 	appearance := a.state.Settings.Appearance
-	font := design.MonoFont(appearance.TerminalFont)
-	if font == "" {
-		font = "Geist Mono"
-	}
+	font := design.TerminalFont(appearance.TerminalFont)
 	size := float32(appearance.TerminalFontSize)
 	if size <= 0 {
 		size = 13
@@ -314,18 +325,6 @@ func (a *App) paneTerminalLeaf(terminal string) (worklayout.PaneID, bool) {
 	return "", false
 }
 
-// terminalTitle names a terminal leaf: its terminal's title, or the missing
-// marker when the host no longer holds it.
-func (a *App) terminalTitle(terminal string) string {
-	if meta, ok := a.terminalByID(terminal); ok {
-		if meta.Title != "" {
-			return meta.Title
-		}
-		return tr("Terminal")
-	}
-	return tr("Missing terminal")
-}
-
 // terminalSplitFits reports whether dropping a terminal on side would fit: the
 // terminal's leaf, or the leaf already showing it (which the gesture moves),
 // has to sit beside the target at both kinds' minimums.
@@ -343,20 +342,6 @@ func (a *App) terminalSplitFits(terminal string, target worklayout.PaneID, side 
 	}
 	_, ok := a.paneSplit(tree, target, side, worklayout.Leaf{Kind: worklayout.PaneKindTerminal, ID: probePaneID})
 	return ok
-}
-
-// detachTabFromWorkspaces removes one surface from whichever workbench holds it
-// (the right-column workspace or a leaf), the way pulling the surface out into
-// its own leaf does. The terminal process is never ended by this.
-func (a *App) detachTabFromWorkspaces(kind, id string) {
-	if a.workspace != nil && a.workspace.DetachTab(kind, id) {
-		return
-	}
-	for _, state := range a.leafWorkspaces {
-		if state.DetachTab(kind, id) {
-			return
-		}
-	}
 }
 
 // openTerminalPane puts the terminal in a terminal leaf beside target (section
@@ -382,13 +367,21 @@ func (a *App) openTerminalPane(target worklayout.PaneID, side worklayout.Side, t
 	if !ok {
 		return "", false
 	}
-	a.rememberPaneLayout(region.tree)
+	snapshot, ok := a.paneLayoutSnapshotOf(region.tree)
+	if !ok {
+		return "", false
+	}
+	tab := workbench.TabRef{Kind: "terminal", ID: terminal}
+	if source := a.workspaceHolding("", tab); source != nil {
+		if !source.DetachTab(tab.Kind, tab.ID) {
+			return "", false
+		}
+		snapshot.move = paneTabMove{source: worklayout.PaneID(source.Host), destination: id, tab: tab}
+	}
+	a.pushPaneLayout(snapshot)
 	region.tree = tree
 	region.terminals[id] = terminal
-	// The terminal leaves the workspace tab it was dragged out of: one terminal,
-	// one leaf. Its process keeps running in the host.
-	a.detachTabFromWorkspaces("terminal", terminal)
-	a.createLeafWorkspace(id, []workbench.TabRef{{Kind: "terminal", ID: terminal}}, 0)
+	a.createLeafWorkspace(id, []workbench.TabRef{tab}, 0)
 	region.active = id
 	a.commitPaneStructure()
 	return id, true
@@ -452,6 +445,7 @@ func (a *App) openWorkspacePaneFrom(target worklayout.PaneID, side worklayout.Si
 		// holds the tab.
 		moved, ok := source.TransferTab(state, tab.Kind, tab.ID)
 		opened = ok && state.HoldsTab(moved.Kind, moved.ID)
+		snapshot.move = paneTabMove{source: worklayout.PaneID(source.Host), destination: id, tab: moved}
 	})
 	if !opened {
 		a.releaseLeafWorkspace(id)
@@ -505,8 +499,8 @@ func (a *App) restorePaneShellPanels(panels paneShellPanels) {
 	a.refreshPanelLayout()
 }
 
-// workspaceHolding finds the workspace state that holds tab, preferring the
-// host the drag named; an unnamed host starts at the right-column workspace.
+// Only terminals have a single owner across workbenches. A tab drag names
+// its own host even when another workbench uses the same local ID.
 func (a *App) workspaceHolding(host string, tab workbench.TabRef) *workbench.State {
 	if tab.Kind == "" {
 		return nil
@@ -515,13 +509,16 @@ func (a *App) workspaceHolding(host string, tab workbench.TabRef) *workbench.Sta
 		if state := a.leafWorkspaces[worklayout.PaneID(host)]; state != nil && state.HoldsTab(tab.Kind, tab.ID) {
 			return state
 		}
+		return nil
 	}
 	if a.workspace != nil && a.workspace.HoldsTab(tab.Kind, tab.ID) {
 		return a.workspace
 	}
-	for _, state := range a.leafWorkspaces {
-		if state.HoldsTab(tab.Kind, tab.ID) {
-			return state
+	if tab.Kind == "terminal" {
+		for _, state := range a.leafWorkspaces {
+			if state.HoldsTab(tab.Kind, tab.ID) {
+				return state
+			}
 		}
 	}
 	return nil
@@ -552,7 +549,7 @@ func (a *App) claimTerminal(origin *workbench.State, originPane worklayout.PaneI
 			continue
 		}
 		// Undo installs the restored tree before it hands dragged-out tabs
-		// back (restoreWorkspaceTabs), so a leaf state the restored tree no
+		// back (returnPaneTab), so a leaf state the restored tree no
 		// longer holds is still in a.leafWorkspaces until
 		// reconcileLeafWorkspaces releases it. That state is on its way out
 		// and must not keep the terminal claimed: the tab is travelling back
@@ -574,27 +571,6 @@ func (a *App) claimTerminal(origin *workbench.State, originPane worklayout.PaneI
 		return false
 	}
 	return true
-}
-
-// workspaceLeafTitle names a workspace leaf after the surface its own workbench
-// shows.
-func (a *App) workspaceLeafTitle(pane worklayout.PaneID) string {
-	if state := a.leafWorkspaces[pane]; state != nil {
-		return state.ActiveTitle()
-	}
-	return tr("Workspace")
-}
-
-// paneLeafTitle names any leaf after what it carries, for its header's controls.
-func (a *App) paneLeafTitle(leaf worklayout.Leaf) string {
-	switch leaf.Kind {
-	case worklayout.PaneKindTerminal:
-		return a.terminalTitle(a.paneRegion().terminals[leaf.ID])
-	case worklayout.PaneKindWorkspace:
-		return a.workspaceLeafTitle(leaf.ID)
-	default:
-		return a.paneTitle(a.sessionOfLeaf(leaf.ID), true)
-	}
 }
 
 // paneKindGripLabel and paneKindCloseLabel name a leaf's controls after the kind
@@ -677,21 +653,12 @@ func (a *App) terminalPaneLeaf(leaf worklayout.Leaf, rects, dropRects func() map
 // terminalPaneHeader draws a terminal leaf's header (section 5): its activity
 // glyph, the terminal's name, its close control and its drag grip.
 func (a *App) terminalPaneHeader(leaf worklayout.Leaf, title string, status contracts.SessionStatus, present bool) {
-	hovered := ui.NewSignal(false)
-	row := ui.Row().Key("pane-header:"+string(leaf.ID)).Style(
-		s.Height(design.WorkspacePaneHeaderHeight), s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true),
-		s.Padding(0, design.WorkspacePaneHeaderPadding), s.Gap(6), s.Align(s.Center),
-	)
-	row.OnHover(func(in bool) { hovered.Set(in) })
-	row.Children(func() {
+	a.paneHeader(leaf, title, func() {
 		if present {
 			a.sidebarStatusGlyph(contracts.Session{ID: string(leaf.ID), Title: title, Status: status})
 		}
 		a.paneLeafTitleButton(leaf, title)
 		a.paneActiveMark(leaf)
-		close := inlineIconButton("close", paneKindCloseLabel(leaf.Kind, title)).Style(s.NoShrink(true)).OnClick(func() { a.closePane(leaf.ID) })
-		close.Key("pane-close:" + string(leaf.ID))
-		a.paneGrip(leaf, hovered)
 	})
 }
 
@@ -714,7 +681,6 @@ func (a *App) workspacePaneLeaf(leaf worklayout.Leaf, rects, dropRects func() ma
 // its workbench shows, its close control and its drag grip. The title follows
 // the leaf's own tab strip.
 func (a *App) workspacePaneHeader(leaf worklayout.Leaf) {
-	hovered := ui.NewSignal(false)
 	ui.DynamicOn(func() string {
 		a.paneSessionUpdates().Get()
 		state := a.leafWorkspaces[leaf.ID]
@@ -725,17 +691,9 @@ func (a *App) workspacePaneHeader(leaf worklayout.Leaf) {
 		state.ActiveTabSignal().Get()
 		return state.ActiveTitle()
 	}, func(title string) {
-		row := ui.Row().Key("pane-header:"+string(leaf.ID)).Style(
-			s.Height(design.WorkspacePaneHeaderHeight), s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true),
-			s.Padding(0, design.WorkspacePaneHeaderPadding), s.Gap(6), s.Align(s.Center),
-		)
-		row.OnHover(func(in bool) { hovered.Set(in) })
-		row.Children(func() {
+		a.paneHeader(leaf, title, func() {
 			a.paneLeafTitleButton(leaf, title)
 			a.paneActiveMark(leaf)
-			close := inlineIconButton("close", paneKindCloseLabel(leaf.Kind, title)).Style(s.NoShrink(true)).OnClick(func() { a.closePane(leaf.ID) })
-			close.Key("pane-close:" + string(leaf.ID))
-			a.paneGrip(leaf, hovered)
 		})
 	})
 }

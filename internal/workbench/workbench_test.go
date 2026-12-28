@@ -17,6 +17,7 @@ import (
 	"gcode/internal/storage"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 )
 
 func projectSnapshot(t *testing.T, backend *host.Host) contracts.Snapshot {
@@ -356,6 +357,13 @@ func TestNormalizeURL(t *testing.T) {
 		valid       bool
 	}{
 		{"go.dev", "https://go.dev", true},
+		{"example.test/a?next=https://other.test/", "https://example.test/a?next=https://other.test/", true},
+		{"example.test#https://other.test/a%20b", "https://example.test#https://other.test/a%20b", true},
+		{"localhost:3333?return=https://example.test/#http://a/", "http://localhost:3333?return=https://example.test/#http://a/", true},
+		{"[::1]:3333/#http://example.test/", "http://[::1]:3333/#http://example.test/", true},
+		{"HTTP://example.test/?q=https://elsewhere/", "HTTP://example.test/?q=https://elsewhere/", true},
+		{"https://localhost:3333/#http://example.test/", "https://localhost:3333/#http://example.test/", true},
+		{"ftp://example.test/?q=https://other.test/", "", false},
 		{" https://example.com/a?q=b ", "https://example.com/a?q=b", true},
 		{"http://localhost:8080/test", "http://localhost:8080/test", true},
 		{"localhost:3333/#/sensor-alarm", "http://localhost:3333/#/sensor-alarm", true},
@@ -373,6 +381,28 @@ func TestNormalizeURL(t *testing.T) {
 				t.Fatalf("NormalizeURL(%q)=%q,%v", tt.input, got, err)
 			}
 		})
+	}
+}
+
+func TestBrowserAddressEnterPreservesNestedURLs(t *testing.T) {
+	s := linkWorkspace(t)
+	s.OpenBrowser("")
+	b := s.browsers[s.tabs[s.active].id]
+	tt := ui.NewTester(s.View, 760, 480)
+	defer tt.Close()
+	for _, tc := range []struct{ input, want string }{
+		{"example.test/a?next=https://other.test/", "https://example.test/a?next=https://other.test/"},
+		{"localhost:3333/#https://other.test/", "http://localhost:3333/#https://other.test/"},
+	} {
+		if err := tt.Click("Website address"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Key(ui.Cmd, ui.KeyA)
+		tt.Type(tc.input)
+		tt.Key(0, ui.KeyEnter)
+		if b.data.URL != tc.want || b.address.Peek() != tc.want || b.addressError.Peek() != "" {
+			t.Fatalf("entering %q gave URL %q, address %q, error %q", tc.input, b.data.URL, b.address.Peek(), b.addressError.Peek())
+		}
 	}
 }
 
@@ -555,5 +585,26 @@ func TestImageViewportSettlesHeadlessly(t *testing.T) {
 	}
 	if tt.FrameRequested() {
 		t.Fatal("image viewport never stopped rebuilding")
+	}
+}
+
+func TestSaveRetainsOriginalLineEndings(t *testing.T) {
+	for _, original := range []string{"a\nb\n", "a\r\nb\r\n", "a\rb\r", "a\r\nb\nc\rd"} {
+		s, _, snapshot := testWorkspace(t)
+		f := openableFile(snapshot)
+		s.OpenFile(f.ID)
+		d := s.documents[f.ID]
+		d.editor.Buffer.Reset(original)
+		d.editor.Buffer.Edit(editor.Edit{Start: 0, End: 1, Text: "X"})
+		want := "X" + original[1:]
+		s.snapshot.Settings.Files.Autosave = true
+		if got := s.PendingAutosaves(); len(got) != 1 || got[0].Text != want {
+			t.Fatalf("autosave for %q: %+v", original, got)
+		}
+		s.save(f.ID)
+		got, err := os.ReadFile(filepath.Join(snapshot.Projects[0].Path, f.Path))
+		if err != nil || string(got) != want || d.modified() || d.conflict != nil {
+			t.Fatalf("save %q: disk=%q error=%v modified=%t conflict=%v", original, got, err, d.modified(), d.conflict)
+		}
 	}
 }

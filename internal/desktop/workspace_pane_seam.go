@@ -219,7 +219,7 @@ func (a *App) bindPaneSeamPointer(grip ui.Element, path worklayout.Path, area fu
 			if !gesture.moved {
 				gesture.moved = true
 				a.paneSeam = gesture
-				a.beginPaneDrag()
+				a.beginPaneDrag(0)
 				origin := gesture.tree
 				a.restorePaneSplit = func() {
 					a.paneRegion().tree = origin
@@ -335,7 +335,7 @@ func samePath(a, b worklayout.Path) bool {
 // window.
 func (a *App) paintPaneSeamHandles(p *ui.Painter, area worklayout.Rect, tree worklayout.Tree, origin float32, hovered string, at ui.Point) {
 	color := design.WorkspaceSeam(a.palette)
-	thickness := design.WorkspaceHandleHit - 2
+	thickness := design.WorkspaceHandleWidth
 	for _, seam := range worklayout.Seams(tree, area) {
 		segment := seam.Handle()
 		if !segment.OK {

@@ -244,3 +244,60 @@ func TestSidebarDragMovesColumnsInTheSameFrame(t *testing.T) {
 		}
 	}
 }
+
+func TestPanelRetargetKeepsPaintedEdgeAndDistanceTiming(t *testing.T) {
+	now := time.Unix(10, 0)
+	var open, close, reverse, wide panelWidthTween
+	open.begin(now, 0, 256, false)
+	close.begin(now, 256, 0, false)
+	wide.begin(now, 0, 2048, false)
+	if close.duration >= open.duration || wide.duration != panelTweenMax {
+		t.Fatal("exit or distance budget lost")
+	}
+	for _, pair := range []struct {
+		tween panelWidthTween
+		to    float32
+	}{{open, 256}, {close, 0}} {
+		tween := pair.tween
+		previous := tween.from
+		for elapsed := time.Duration(0); elapsed < tween.duration; elapsed += time.Millisecond {
+			current := tween.value(now.Add(elapsed), pair.to)
+			if current < 0 || current > 256 || tween.closing && current > previous || !tween.closing && current < previous {
+				t.Fatalf("panel reversed before its target: %g -> %g", previous, current)
+			}
+			previous = current
+		}
+		if tween.value(now.Add(tween.duration), pair.to) != pair.to || tween.running {
+			t.Fatal("panel did not settle exactly")
+		}
+	}
+	turn := now.Add(14 * time.Millisecond)
+	edge := close.value(turn, 0)
+	reverse.begin(turn, edge, 256, false)
+	if !reverse.running || reverse.value(turn, 256) != edge || reverse.duration >= open.duration {
+		t.Fatalf("short reversal at %v: %+v", edge, reverse)
+	}
+	reverse.begin(turn, edge, 256, true)
+	if reverse.running || reverse.value(turn, 256) != 256 {
+		t.Fatal("reduced motion retained a preview width")
+	}
+}
+
+func TestPanelMotionCanStopMidFlight(t *testing.T) {
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
+	tt := ui.NewTester(a.View, 1320, 880)
+	if err := tt.Click("Toggle sidebar"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(32 * time.Millisecond)
+	if !a.panelAnimating(0) {
+		t.Fatal("no live panel")
+	}
+	a.state.Settings.Appearance.ReduceMotion = true
+	a.refreshPanelLayout()
+	tt.Frame()
+	if a.panelAnimating(0) || a.panelPainted[0] != 0 {
+		t.Fatalf("reduced motion left the sidebar at %g", a.panelPainted[0])
+	}
+}

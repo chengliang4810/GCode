@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"strings"
@@ -110,6 +111,7 @@ func (a *App) sidebarHeader(row sidebarRow, index int) {
 	})
 	if row.SessionGroup {
 		heading.ContextMenu(func(menu *ui.Menu) {
+			designsystem.Menu(menu)
 			menu.Item(tr("Rename")).OnClick(func() {
 				a.startSidebarGroupRename(row.GroupID)
 			})
@@ -124,7 +126,7 @@ func (a *App) sidebarHeader(row sidebarRow, index int) {
 		}
 		ui.Text(a.sidebarHeaderText(row)).Style(s.FontSize(design.TextSize(design.TextBase)), s.FontWeight(500))
 		if closed && !timeline {
-			ui.Text(fmt.Sprint(row.Count)).Style(s.FontSize(design.TextSize(design.TextSmall)), s.Font("Geist Mono"), s.Padding(0, 4), s.Radius(4), s.Background(a.palette.Hover))
+			ui.Text(fmt.Sprint(row.Count)).Style(s.FontSize(design.TextSize(design.TextSmall)), s.Font("Ioskeley Mono"), s.Padding(0, 4), s.Radius(4), s.Background(a.palette.Hover))
 		}
 		ui.Spacer()
 		if timeline {

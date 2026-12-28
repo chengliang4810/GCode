@@ -104,7 +104,11 @@ func tabPaneDrag(drag workbench.TabDrag) paneDrag {
 func (a *App) composerFileDrop() *composerFileDrop {
 	if len(worklayout.Leaves(a.paneRegion().tree)) < 2 {
 		return &composerFileDrop{
-			drop: func(file workbench.FileDrag, _ ui.Point) { a.draft += " @" + file.Path },
+			drop: func(file workbench.FileDrag, _ ui.Point) {
+				a.draft += " @" + file.Path
+				a.syncComposerPrompt(a.draft)
+				a.saveMessageDraft(a.sessionID, a.draft)
+			},
 		}
 	}
 	active := func() (worklayout.Leaf, bool) {
@@ -176,7 +180,7 @@ func (a *App) paneDropSignal() *ui.Signal[paneDrop] {
 	return a.paneDropState
 }
 
-// paneDrop is the state the shell, the headers and the preview read.
+// paneDrop is an untracked snapshot for event handlers and painting.
 func (a *App) paneDrop() paneDrop { return a.paneDropSignal().Peek() }
 
 func (a *App) setPaneDrop(state paneDrop) {
@@ -292,6 +296,12 @@ func (a *App) paneDragLeft(pane worklayout.PaneID) {
 	// The pointer's next leaf may already have answered, which is what keeps a
 	// leave event that arrives late from wiping another leaf's preview.
 	if drop.Target != pane {
+		return
+	}
+	if drop.Header {
+		// Leaving a drop target ends its preview, not the header gesture.
+		a.cancelPaneDropTimer()
+		a.setPaneDrop(paneDrop{Active: true, Header: true})
 		return
 	}
 	a.clearPaneDrop()
@@ -563,35 +573,6 @@ func (a *App) syncComposerPrompt(raw string) {
 		return
 	}
 	a.syncPrompt(prompt, raw)
-}
-
-// sessionDraft is the draft a conversation shows when it takes the focus: the
-// view state it was left with, or the draft the profile keeps for it before it
-// has been opened in this window.
-func (a *App) sessionDraft(session string) string {
-	if state, ok := a.sessionStates[session]; ok {
-		return state.Draft
-	}
-	if a.localMessageDraft(session) && a.messageDrafts != nil {
-		return a.messageDrafts.get(session)
-	}
-	return ""
-}
-
-// storeSessionDraft saves a draft for a conversation that is not on screen,
-// where selecting it opens the composer already carrying the reference.
-func (a *App) storeSessionDraft(session, draft string) {
-	if a.sessionStates == nil {
-		a.sessionStates = map[string]sessionViewState{}
-	}
-	state := a.sessionStates[session]
-	state.Draft = draft
-	a.sessionStates[session] = state
-	if a.drafts == nil {
-		a.drafts = map[string]string{}
-	}
-	a.drafts[session] = draft
-	a.saveMessageDraft(session, draft)
 }
 
 // promptHasReference reports a draft that already carries the reference: one

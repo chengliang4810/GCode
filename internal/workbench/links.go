@@ -16,7 +16,6 @@ import (
 )
 
 type fileNavigation struct {
-	id                          string
 	target                      linktarget.Target
 	sourceSession, absolutePath string
 	byteColumn                  bool
@@ -206,9 +205,7 @@ func (s *State) openLinkTarget(sessionID string, target linktarget.Target) error
 		if resolveErr != nil || !sameHostPath(fileAbsolute, absolute) || file.Kind == "directory" {
 			continue
 		}
-		s.pendingNavigation = &fileNavigation{id: file.ID, target: target, sourceSession: sessionID, absolutePath: absolute}
-		s.OpenFile(file.ID)
-		s.applyPendingNavigation(file.ID)
+		s.openFile(file.ID, &fileNavigation{target: target, sourceSession: sessionID, absolutePath: absolute}, false)
 		return nil
 	}
 	return fmt.Errorf("linked file is unavailable: %s", target.Path)
@@ -249,13 +246,12 @@ func (s *State) cancelLink() {
 	s.linkGeneration++
 }
 
-func (s *State) applyPendingNavigation(id string) {
-	navigation := s.pendingNavigation
-	if navigation == nil || navigation.id != id || s.documents[id] == nil {
+func (s *State) applyNavigation(d *document) {
+	navigation := d.navigation
+	if navigation == nil {
 		return
 	}
-	s.pendingNavigation = nil
-	d := s.documents[id]
+	d.navigation = nil
 	if navigation.sourceSession != "" {
 		d.sourceSession, d.absolutePath = navigation.sourceSession, navigation.absolutePath
 	}
@@ -288,28 +284,24 @@ func (s *State) openDocument(file contracts.File, sessionID, absolute string, li
 			d.absolutePath, d.sourceSession = absolute, sessionID
 		}
 		if linked {
-			if d.editor.Buffer.Modified() {
-				if file.Content != d.file.Content {
-					d.conflict = &file
-				}
-			} else {
-				if file.Content != d.editor.Buffer.String() {
-					d.editor.Buffer.Reset(file.Content)
-				}
-				imageChanged := file.Kind == "image" && (imageResourceChanged(d.file, file) || d.image == nil)
-				d.file, d.deleted, d.conflict = file, false, nil
-				if imageChanged {
-					d.image, d.imageError = nil, ""
-					s.loadDocumentImage(d)
-				}
+			d.deleted = false
+			if d.loading {
+				s.finishFileRead(d, file)
+				s.quietTabs(s.refreshTabs)
 			}
+			if file.Kind == "image" {
+				s.updateDocumentImage(d, file)
+			} else if next := d.reconcileText(file); next != nil {
+				next()
+			}
+			d.refreshStatus()
 		}
 		return
 	}
 	buffer := editor.NewBuffer(file.Content)
 	buffer.SetLanguage(editor.LanguageFor(file.Path))
-	d := &document{file: file, reloadOpen: ui.NewSignal(false), editor: &editor.State{Buffer: buffer, ReadOnly: file.ReadOnly, Label: file.Name, NoScrollPastEnd: true},
-		preview: isMarkdown(file.Path), sourceSession: sessionID, absolutePath: absolute, linked: linked}
+	d := &document{file: file, fileEpoch: s.snapshot.FileEpoch, observedVersion: file.Version, reloadOpen: ui.NewSignal(false), editor: &editor.State{Buffer: buffer, ReadOnly: file.ReadOnly, Label: file.Name, NoScrollPastEnd: true},
+		preview: isMarkdown(file.Path), sourceSession: sessionID, absolutePath: absolute, linked: linked, loading: !file.Loaded && !linked}
 	for _, known := range s.snapshot.Files {
 		if known.ID == file.ID {
 			d.linked = false

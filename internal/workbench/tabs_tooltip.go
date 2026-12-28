@@ -10,11 +10,12 @@ import (
 )
 
 type tabTooltipState struct {
-	scope    string
-	owners   []*tabTooltipOwner
-	shown    int
-	revision *ui.Signal[uint64]
-	activity struct{ PrimaryDown bool }
+	scope     string
+	warmUntil time.Time
+	owners    []*tabTooltipOwner
+	shown     int
+	revision  *ui.Signal[uint64]
+	activity  struct{ PrimaryDown bool }
 }
 
 type tabTooltipOwner struct {
@@ -37,6 +38,7 @@ const (
 )
 
 const (
+	tabTooltipWarm = 400 * time.Millisecond
 	tabDetailDelay = 350 * time.Millisecond
 	tabCloseDelay  = 500 * time.Millisecond
 )
@@ -73,6 +75,7 @@ func (s *tabTooltipState) reset() {
 		owner.clear()
 	}
 	s.shown = -1
+	s.warmUntil = time.Time{}
 	s.owners = nil
 	s.revision = nil
 	s.activity.PrimaryDown = false
@@ -90,6 +93,7 @@ func (s *tabTooltipState) input(e ui.InputEvent) {
 	default:
 		return
 	}
+	s.warmUntil = time.Time{}
 	s.dismissVisible(nil)
 }
 
@@ -144,6 +148,9 @@ func (s *tabTooltipState) observe(index int, close bool, detail func() string, a
 	hoverTarget.OnHover(func(in bool) {
 		hoverChanged(in)
 		if !in {
+			if owner.phase == tabTooltipVisible && !s.activity.PrimaryDown {
+				s.warmUntil = c.Now().Add(tabTooltipWarm)
+			}
 			owner.clear()
 			s.changed()
 		}
@@ -162,6 +169,11 @@ func (s *tabTooltipState) observe(index int, close bool, detail func() string, a
 			return
 		}
 		owner.x, owner.y = point.X, point.Y
+		if c.Now().Before(s.warmUntil) || s.visible() != nil {
+			owner.phase, owner.text = tabTooltipVisible, text
+			s.changed()
+			return
+		}
 		owner.phase, owner.text = tabTooltipWaiting, text
 		delay := tabDetailDelay
 		if close {

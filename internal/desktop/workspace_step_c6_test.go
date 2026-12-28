@@ -109,8 +109,8 @@ func TestRefusedTabMoveTellsTheUser(t *testing.T) {
 	if leaf, ok := a.openWorkspacePane(beforeActive, worklayout.SideRight, workbench.TabRef{Kind: "session", ID: "chat-side"}); ok || leaf != "" {
 		t.Fatalf("the unsupported tab opened leaf %q", leaf)
 	}
-	if a.toastKind != toastWarning || a.toast != "This tab cannot be moved here" {
-		t.Fatalf("refused move toast = %q (kind %v), want the warning", a.toast, a.toastKind)
+	if a.latestToast().kind != toastWarning || a.latestToast().message != "This tab cannot be moved here" {
+		t.Fatalf("refused move toast = %q (kind %v), want the warning", a.latestToast().message, a.latestToast().kind)
 	}
 	if got := worklayout.Leaves(a.paneRegion().tree); len(got) != 1 || got[0].ID != "conversation-1" {
 		t.Fatalf("the refused move left %+v, want the single conversation leaf", got)

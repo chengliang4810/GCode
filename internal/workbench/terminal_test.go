@@ -51,6 +51,21 @@ func TestTerminalDisplaysStorageFailure(t *testing.T) {
 	}
 }
 
+func TestTerminalReportsLateConnectionFailureWithoutReselectingTab(t *testing.T) {
+	s, _, _ := testWorkspace(t)
+	v := &terminalView{meta: contracts.Terminal{ID: "pending"}}
+	s.terminals[v.meta.ID] = v
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.terminalView(v.meta.ID) })
+	}, 420, 280)
+	tt.Frame()
+	v.fail(io.ErrClosedPipe.Error())
+	tt.Frame()
+	if !tt.HasText(io.ErrClosedPipe.Error()) {
+		t.Fatal("terminal stayed on the loading view after the connection failed")
+	}
+}
+
 func TestTerminalResourceClosesAcrossLateDelivery(t *testing.T) {
 	for _, name := range []string{"before delivery", "after delivery", "concurrent delivery"} {
 		t.Run(name, func(t *testing.T) {

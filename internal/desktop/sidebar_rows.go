@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -36,8 +37,7 @@ func sameImmutableRows[T any](a, b []T) bool {
 	return reflect.DeepEqual(a, b)
 }
 
-// visibleSessions lists active top-level conversations ordered by last update.
-// Archived conversations stay out of every sidebar view; they live in settings.
+// The timeline has no pinned section. All its rows share the same time order.
 func (a *App) visibleSessions() []contracts.Session {
 	var result []contracts.Session
 	query := strings.ToLower(strings.TrimSpace(a.search))
@@ -51,22 +51,32 @@ func (a *App) visibleSessions() []contracts.Session {
 				continue
 			}
 		}
+		if pinned, pending := a.sidebarUI.pendingPins[session.ID]; pending {
+			session.Pinned = pinned
+		}
 		result = append(result, session)
 	}
+	pinnedFirst := a.state.Settings.SidebarGrouping != "timeline"
 	sort.SliceStable(result, func(i, j int) bool {
-		left, right := result[i], result[j]
-		if left.Pinned != right.Pinned {
-			return left.Pinned
+		left, right := &result[i], &result[j]
+		if pinnedFirst {
+			if left.Pinned != right.Pinned {
+				return left.Pinned
+			}
+			if left.Pinned && left.PinOrder != right.PinOrder {
+				return left.PinOrder < right.PinOrder
+			}
 		}
-		if left.Pinned && left.PinOrder != right.PinOrder {
-			return left.PinOrder < right.PinOrder
-		}
-		if !left.UpdatedAt.Equal(right.UpdatedAt) {
-			return left.UpdatedAt.After(right.UpdatedAt)
-		}
-		return left.ID < right.ID
+		return sidebarUpdatedBefore(left, right)
 	})
 	return result
+}
+
+func sidebarUpdatedBefore(left, right *contracts.Session) bool {
+	if !left.UpdatedAt.Equal(right.UpdatedAt) {
+		return left.UpdatedAt.After(right.UpdatedAt)
+	}
+	return left.ID < right.ID
 }
 
 // sidebarActivity is the single state a folded group exposes. A conversation
@@ -243,18 +253,36 @@ func (a *App) groupedSidebarRows() []sidebarRow {
 	return rows
 }
 
-// sortSidebarGroupMembers orders a group's conversations by their manual
-// GroupOrder, keeping the update order for members never dragged.
 func sortSidebarGroupMembers(sessions []contracts.Session) {
 	sort.SliceStable(sessions, func(i, j int) bool {
-		if sessions[i].GroupOrder != sessions[j].GroupOrder {
-			return sessions[i].GroupOrder < sessions[j].GroupOrder
-		}
-		if !sessions[i].UpdatedAt.Equal(sessions[j].UpdatedAt) {
-			return sessions[i].UpdatedAt.After(sessions[j].UpdatedAt)
-		}
-		return sessions[i].ID < sessions[j].ID
+		return sidebarGroupMemberBefore(&sessions[i], &sessions[j])
 	})
+}
+
+func sidebarGroupMemberBefore(left, right *contracts.Session) bool {
+	if left.GroupOrder != right.GroupOrder {
+		return left.GroupOrder < right.GroupOrder
+	}
+	return sidebarUpdatedBefore(left, right)
+}
+
+// A header targets the first member in the host's order, even when folding,
+// pagination or search has omitted that conversation from the list.
+func (a *App) firstSidebarGroupMember(groupID string) string {
+	var first *contracts.Session
+	for i := range a.state.Sessions {
+		session := &a.state.Sessions[i]
+		if session.GroupID != groupID || session.ID == "" || session.Pinned || session.Archived || !session.TopLevel() {
+			continue
+		}
+		if first == nil || sidebarGroupMemberBefore(session, first) {
+			first = session
+		}
+	}
+	if first == nil {
+		return ""
+	}
+	return first.ID
 }
 
 // timelineSidebarRows shows every active conversation in one update-ordered
@@ -262,12 +290,12 @@ func sortSidebarGroupMembers(sessions []contracts.Session) {
 func (a *App) timelineSidebarRows(now time.Time) []sidebarRow {
 	rows := []sidebarRow{}
 	sessions := a.visibleSessions()
-	limit := max(design.Sidebar().PageSize, a.sidebarUI.limits["timeline"])
+	limit := a.sidebarPageLimit("timeline", sessions)
 	previous := ""
 	shown := 0
-	for _, session := range sessions {
-		if shown >= limit && a.search == "" && session.ID != a.sessionID && session.ID != a.sidebarUI.renameID {
-			break
+	for i, session := range sessions {
+		if i >= limit && a.search == "" && session.ID != a.sessionID && session.ID != a.sidebarUI.renameID {
+			continue
 		}
 		key, header := timelineHeading(session.UpdatedAt, now, a.state.Settings.General.Language)
 		if key != previous {
@@ -336,7 +364,7 @@ func (a *App) appendSidebarPinned(rows []sidebarRow, pinned []contracts.Session)
 	if len(pinned) == 0 {
 		return rows
 	}
-	rows = append(rows, sidebarRow{Key: "group:pinned", Header: "Pinned", Count: len(pinned)})
+	rows = append(rows, sidebarRow{Key: "group:pinned", Group: "group:pinned", Header: "Pinned", Count: len(pinned)})
 	if !a.expanded["group:pinned"] {
 		for _, session := range pinned {
 			rows = append(rows, sidebarRow{Key: "session:" + session.ID, Group: "group:pinned", Session: session})
@@ -345,56 +373,42 @@ func (a *App) appendSidebarPinned(rows []sidebarRow, pinned []contracts.Session)
 	return rows
 }
 
-// timelineHeading buckets one instant into ZCode's timeline sections. Days are
-// calendar days, so DST-shortened days do not collapse into their neighbours.
+// Represent local dates at UTC midnight so each calendar step is one day,
+// including across a change of UTC offset.
+func timelineDay(t time.Time) time.Time {
+	year, month, day := t.Date()
+	return time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+}
+
 func timelineHeading(at, now time.Time, language string) (string, string) {
-	day := func(t time.Time) int {
-		t = t.Local()
-		return t.Year()*10000 + int(t.Month())*100 + t.Day()
-	}
-	today, atDay := day(now), day(at)
-	daysAgo := today - atDay
-	weekdayOffset := int(now.Local().Weekday())
+	today, day := timelineDay(now), timelineDay(at.In(now.Location()))
+	daysAgo := int(today.Sub(day) / (24 * time.Hour))
+	weekdayOffset := int(today.Weekday())
 	if i18n.Normalize(language) != i18n.English {
 		weekdayOffset = (weekdayOffset + 6) % 7
 	}
-	weekStart := today - weekdayOffset
-	monthStart := day(time.Date(now.Local().Year(), now.Local().Month(), 1, 0, 0, 0, 0, now.Local().Location()))
-	lastMonthStart := day(time.Date(now.Local().Year(), now.Local().Month()-1, 1, 0, 0, 0, 0, now.Local().Location()))
+	monthStart := today.AddDate(0, 0, 1-today.Day())
 	switch {
 	case daysAgo <= 0:
-		return "today", aLanguage(language, "Today")
+		return "today", i18n.In(language, "Today")
 	case daysAgo == 1:
-		return "yesterday", aLanguage(language, "Yesterday")
+		return "yesterday", i18n.In(language, "Yesterday")
 	case daysAgo <= 3:
-		return "daysAgo", aLanguage(language, "%d days ago", daysAgo)
-	case atDay >= weekStart:
-		return "thisWeek", aLanguage(language, "This week")
-	case atDay >= weekStart-7:
-		return "lastWeek", aLanguage(language, "Last week")
-	case atDay >= monthStart:
-		return "thisMonth", aLanguage(language, "This month")
-	case atDay >= lastMonthStart:
-		return "lastMonth", aLanguage(language, "Last month")
+		return "daysAgo:" + strconv.Itoa(daysAgo), i18n.In(language, "%d days ago", daysAgo)
+	case daysAgo <= weekdayOffset:
+		return "thisWeek", i18n.In(language, "This week")
+	case daysAgo <= weekdayOffset+7:
+		return "lastWeek", i18n.In(language, "Last week")
+	case !day.Before(monthStart):
+		return "thisMonth", i18n.In(language, "This month")
+	case !day.Before(monthStart.AddDate(0, -1, 0)):
+		return "lastMonth", i18n.In(language, "Last month")
 	default:
-		return "older", aLanguage(language, "Earlier")
+		return "older", i18n.In(language, "Earlier")
 	}
 }
 
-func aLanguage(language, message string, args ...any) string {
-	return i18n.In(language, message, args...)
-}
-
-func (a *App) appendSidebarConversations(rows []sidebarRow, group string, sessions []contracts.Session, inset bool) []sidebarRow {
-	if len(sessions) == 0 {
-		// Only the unassigned top-level list keeps one empty state; a project,
-		// group or device without conversations stays a quiet heading rather
-		// than repeating the same line under every container.
-		if group == "conversations" || group == "grouped" {
-			return append(rows, sidebarRow{Key: group + ":empty", Group: group, Empty: true, Inset: inset})
-		}
-		return rows
-	}
+func (a *App) sidebarPageLimit(group string, sessions []contracts.Session) int {
 	limit := max(design.Sidebar().PageSize, a.sidebarUI.limits[group])
 	if a.sidebarUI.revealID != "" && a.sidebarUI.revealGroup == group {
 		for i, session := range sessions {
@@ -410,6 +424,20 @@ func (a *App) appendSidebarConversations(rows []sidebarRow, group string, sessio
 			}
 		}
 	}
+	return limit
+}
+
+func (a *App) appendSidebarConversations(rows []sidebarRow, group string, sessions []contracts.Session, inset bool) []sidebarRow {
+	if len(sessions) == 0 {
+		// Only the unassigned top-level list keeps one empty state; a project,
+		// group or device without conversations stays a quiet heading rather
+		// than repeating the same line under every container.
+		if group == "conversations" || group == "grouped" {
+			return append(rows, sidebarRow{Key: group + ":empty", Group: group, Empty: true, Inset: inset})
+		}
+		return rows
+	}
+	limit := a.sidebarPageLimit(group, sessions)
 	for i, session := range sessions {
 		if i >= limit && a.search == "" && session.ID != a.sessionID && session.ID != a.sidebarUI.renameID {
 			continue

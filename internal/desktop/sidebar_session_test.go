@@ -10,6 +10,39 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestSidebarPinProjectsImmediatelyAndRollsBack(t *testing.T) {
+	a := testApp(t)
+	session := a.state.Sessions[0]
+	isPinned := func() bool {
+		t.Helper()
+		for _, row := range a.sidebarRows() {
+			if row.Session.ID == session.ID {
+				return row.Group == "group:pinned" && row.Session.Pinned
+			}
+		}
+		t.Fatal("session disappeared from the sidebar")
+		return false
+	}
+	if isPinned() {
+		t.Fatal("new session is already pinned")
+	}
+	a.jobs = make(chan appJob, 1)
+	a.toggleSidebarPin(session)
+	a.toggleSidebarPin(session)
+	if len(a.jobs) != 1 || !isPinned() || sidebarSession(t, a, session.ID).Pinned {
+		t.Fatal("pending pin must appear exactly once without modifying the host snapshot")
+	}
+	flushDesktopJobs(t, a)
+	if !isPinned() || !sidebarSession(t, a, session.ID).Pinned || len(a.sidebarUI.pendingPins) != 0 {
+		t.Fatal("saved pin did not replace the pending change")
+	}
+	a.jobs = make(chan appJob)
+	a.toggleSidebarPin(sidebarSession(t, a, session.ID))
+	if !isPinned() || len(a.sidebarUI.pendingPins) != 0 {
+		t.Fatal("a rejected unpin must immediately restore the confirmed row")
+	}
+}
+
 func TestConversationPressMarksCurrentSessionRead(t *testing.T) {
 	a := testApp(t)
 	firstID := a.state.Sessions[0].ID

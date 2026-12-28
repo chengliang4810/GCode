@@ -17,7 +17,7 @@ type terminalView struct {
 	meta       contracts.Terminal
 	native     *terminal.Terminal
 	err        string
-	loading    bool
+	ready      ui.Signal[bool]
 	appearance string
 	resource   closeSlot
 	focusBody  bool
@@ -63,28 +63,25 @@ func (s *State) openTerminal(meta contracts.Terminal) {
 	if s.terminals[meta.ID] == nil && s.OnTerminalOpen != nil && !s.OnTerminalOpen(meta.ID) {
 		return
 	}
-	s.choose("terminal", meta.ID, meta.Title)
 	if s.terminals[meta.ID] != nil {
+		s.choose("terminal", meta.ID, meta.Title)
 		return
 	}
-	v := &terminalView{meta: meta, loading: s.win != nil, focusBody: true}
+	v := &terminalView{meta: meta, focusBody: true}
 	s.terminals[meta.ID] = v
+	s.choose("terminal", meta.ID, meta.Title)
 	if s.win == nil {
-		v.err = "A native window is required to display the terminal."
+		v.fail("A native window is required to display the terminal.")
 		return
 	}
 	service, ok := s.backend.(contracts.TerminalService)
 	if !ok {
-		v.loading = false
-		v.err = "terminal streaming is unavailable"
+		v.fail("terminal streaming is unavailable")
 		return
 	}
 	win := s.win
-	font := design.MonoFont(s.snapshot.Settings.Appearance.TerminalFont)
+	font := design.TerminalFont(s.snapshot.Settings.Appearance.TerminalFont)
 	fontSize := float32(s.snapshot.Settings.Appearance.TerminalFontSize)
-	if font == "" {
-		font = "Geist Mono"
-	}
 	if fontSize <= 0 {
 		fontSize = 13
 	}
@@ -96,8 +93,7 @@ func (s *State) openTerminal(meta contracts.Terminal) {
 		if err != nil {
 			win.Update(func() {
 				if !s.closed.Load() && s.terminals[meta.ID] == v {
-					v.loading = false
-					v.err = err.Error()
+					v.fail(err.Error())
 				}
 			})
 			return
@@ -127,15 +123,20 @@ func (s *State) openTerminal(meta contracts.Terminal) {
 				v.resource.close()
 				return
 			}
-			v.loading = false
 			if err != nil {
-				v.err = err.Error()
+				v.fail(err.Error())
 				return
 			}
 			v.native = native
 			s.configureTerminal(v)
+			v.ready.Set(true)
 		})
 	}()
+}
+
+func (v *terminalView) fail(message string) {
+	v.err = message
+	v.ready.Set(true)
 }
 
 func (s *State) configureTerminal(v *terminalView) {
@@ -151,10 +152,7 @@ func (s *State) configureTerminal(v *terminalView) {
 	v.appearance = key
 	theme := &terminal.Theme{Foreground: p.TerminalForeground, Background: p.TerminalBackground, Selection: p.TerminalSelection, Cursor: p.Caret, Palette: p.ANSI}
 	v.native.SetTheme(theme, theme)
-	font := design.MonoFont(a.TerminalFont)
-	if font == "" {
-		font = "Geist Mono"
-	}
+	font := design.TerminalFont(a.TerminalFont)
 	size := float32(a.TerminalFontSize)
 	if size <= 0 {
 		size = 13
@@ -176,22 +174,24 @@ func (s *State) terminalView(id string) {
 	if v.meta.StorageError != "" {
 		ui.Text(v.meta.StorageError).Key("terminal.storage.error").Style(style.TextColor(p.Readable(p.Danger))).Selectable()
 	}
-	if v.loading {
-		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() { ui.Spinner() })
-		return
-	}
-	if v.err != "" {
-		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(12), style.Padding(20)).Children(func() {
-			ui.Text(tr("Unable to open terminal")).Style(style.FontSize(design.TextSize(design.TextLarge)))
-			ui.Text(v.err).Style(style.TextColor(p.Muted), style.MaxWidth(460))
-		})
-		return
-	}
-	if v.native != nil {
-		body := terminal.View(v.native).Key("terminal-body:"+id).Style(style.Grow(1), style.Width(style.Fill))
-		if v.focusBody {
-			body.AutoFocus()
-			v.focusBody = false
+	ui.DynamicOn(v.ready.Get, func(ready bool) {
+		if !ready {
+			ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() { ui.Spinner() })
+			return
 		}
-	}
+		if v.err != "" {
+			ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(12), style.Padding(20)).Children(func() {
+				ui.Text(tr("Unable to open terminal")).Style(style.FontSize(design.TextSize(design.TextLarge)))
+				ui.Text(v.err).Style(style.TextColor(p.Muted), style.MaxWidth(460))
+			})
+			return
+		}
+		if v.native != nil {
+			body := terminal.View(v.native).Key("terminal-body:"+id).Style(style.Grow(1), style.Width(style.Fill))
+			if v.focusBody {
+				body.AutoFocus()
+				v.focusBody = false
+			}
+		}
+	})
 }

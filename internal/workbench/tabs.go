@@ -7,6 +7,7 @@ import (
 
 	"gcode/internal/assets"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -103,6 +104,7 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 	// shell/tabs.rs supplies one 4px top inset over the transparent titlebar;
 	// its fixed expand button follows the scrolling chips and add-tab button.
 	row := ui.Row().Key(s.viewKey("workspace-tabs:")).Label(tr("Workspace tabs")).ObserveInput(s.tabTooltip.input)
+	row.OnShortcut(ui.Cmd|ui.Shift, ui.KeyT, func() { s.ReopenClosedBrowser() })
 	row.OnScroll(func(event ui.ScrollEvent) bool {
 		bounds := row.Bounds()
 		point := ui.Point{X: bounds.X + event.X, Y: bounds.Y + event.Y}
@@ -142,8 +144,12 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 						// accessibility leaves and would hide a nested button.
 						slot := ui.Box().Key("workspace-tab-slot:"+tab.kind+":"+tab.id).Style(style.Width(width), style.Height(24), style.NoShrink(true))
 						slot.Children(func() {
+							designsystem.TabMark(s.tabSelection, i, func(painter *ui.Painter, r ui.Rect) {
+								paintTabChipWash(painter, r, p.Dark, true)
+							})
+							pinned := s.pinnedTab(tab)
 							detail := func() string { return s.tabDetail(tab) }
-							chip := parts.Tab().Key(tab.kind+":"+tab.id).Label(title).Description(detail).Style(style.Width(width), style.Height(24), style.Padding(0, tabPadding), style.Gap(tabGap), style.Radius(6)).Drag(TabDrag{Kind: tab.kind, ID: tab.id, Title: title, Host: s.Host, source: s}).OnDragging(s.tabDragHeld)
+							chip := parts.Tab().Key(tab.kind+":"+tab.id).Label(title).Description(detail).Style(style.Width(width), style.Height(24), style.Padding(0, tabPadding), style.Gap(tabGap), style.Radius(6)).Drag(TabDrag{Kind: tab.kind, ID: tab.id, Title: title, Host: s.Host, source: s}).DragLook(designsystem.DragLift()).OnDragging(s.tabDragHeld)
 							tooltipDetail := func() string {
 								text := detail()
 								if text == title && textWidth <= width-chromeWidth {
@@ -154,9 +160,10 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 							hover := ui.NewSignal(false)
 							selected := func() bool { return i == s.tabSelection.Get() }
 							armTabTooltip := s.tabTooltip.observe(i, false, tooltipDetail, chip, slot, func(in bool) { hover.Set(in); chip.Repaint() }, nil)
+
 							chip.Draw(func(painter *ui.Painter, r ui.Rect) {
-								if active := s.tabSelection.Peek() == i; active || hover.Peek() {
-									paintTabChipWash(painter, r, p.Dark, active)
+								if hover.Peek() && s.tabSelection.Peek() != i {
+									paintTabChipWash(painter, r, p.Dark, false)
 								}
 							})
 							firstSelection := true
@@ -179,12 +186,27 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 								s.moveTab(dragged, TabDrag{Kind: tab.kind, ID: tab.id})
 							})
 							chip.ContextMenu(func(menu *ui.Menu) {
-								menu.Item(tr("Close tab")).OnClick(func() {
-									s.closeTab(i)
+								designsystem.Menu(menu)
+								others := len(s.tabs) - s.pinCount()
+								if !pinned {
+									others--
+								}
+								if tab.kind == "browser" && (pinned || s.canRememberBrowser(s.browsers[tab.id])) {
+									label := "Pin tab"
+									if pinned {
+										label = "Unpin tab"
+									}
+									menu.Item(tr(label)).Disabled(!pinned && s.pinCount() >= maxBrowserPins).OnClick(func() {
+										s.setBrowserPinned(tab.id, !pinned)
+									})
+								}
+								menu.Item(tr("Close tab")).Disabled(pinned).OnClick(func() {
+									s.closeTab(s.tabIndex(tab.kind, tab.id))
 								})
-								menu.Item(tr("Close other tabs")).Disabled(len(s.tabs) < 2).OnClick(func() {
+								menu.Item(tr("Close other tabs")).Disabled(others <= 0).OnClick(func() {
 									s.closeOtherTabs(tab)
 								})
+								s.reopenBrowserMenu(menu)
 							})
 							chip.Children(func() {
 								ui.Box().Style(style.Width(tabIconSlot), style.Height(tabIconSlot), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
@@ -213,8 +235,16 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 										}
 										return p.Muted
 									})).TruncateMiddle()
-								ui.Box().Style(style.Width(tabCloseSlot), style.NoShrink(true))
+								ui.Box().Style(style.Width(tabCloseSlot), style.NoShrink(true), style.Align(style.Center)).Children(func() {
+									if pinned {
+										ui.Icon(assets.Icon("pin")).Style(style.Width(12), style.Height(12), style.TextColor(p.Muted))
+									}
+								})
 							})
+							if pinned {
+								chip.Description(tr("Pinned tab") + " " + detail())
+								return
+							}
 							close := ui.ButtonBase().Key("workspace-close:"+tab.kind+":"+tab.id).Label(tr("Close tab ")+title).Description(tr("Close tab")).Style(style.Position(style.Absolute), style.Right(tabPadding), style.Top(3), style.Width(tabCloseSlot), style.Height(tabCloseSlot), style.Radius(4)).OnClick(func() { s.closeTab(i) })
 							closeHover := ui.NewSignal(false)
 							closeFocus := ui.NewSignal(false)
@@ -239,12 +269,17 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 				if len(s.tabs) > 0 {
 					plus := tabStripButton("add-surface", "New surface", "New tab", "plus", 24, 13, p, reduceMotion)
 					plus.Menu(func(menu *ui.Menu) {
+						designsystem.Menu(menu)
+						s.reopenBrowserMenu(menu)
 						if s.OnNewSideChat != nil && s.scopeID != "" {
 							menu.Item(tr("Side chat")).Disabled(!s.canNewSideChat()).OnClick(func() {
 								s.OpenSurface("sidechat")
 							})
 						}
-						for _, item := range []struct{ kind, title string }{{"files", "Files"}, {"browser", "Browser"}, {"terminal", "Terminal"}, {"changes", "Changes"}, {"history", "History"}} {
+						for _, item := range []struct{ kind, title string }{{"files", "Files"}, {"browser", "Browser"}, {"host-browser", "Remote browser"}, {"terminal", "Terminal"}, {"changes", "Changes"}, {"history", "History"}} {
+							if item.kind == "host-browser" && !s.CanViewHostBrowser(s.scopeID) {
+								continue
+							}
 							if (item.kind == "changes" || item.kind == "history") && !s.hasGit() {
 								continue
 							}
@@ -272,6 +307,12 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 		}
 	})
 	ui.DynamicOn(s.tabTooltip.revision.Get, func(_ uint64) { s.renderTabTooltip(tabTooltipPass{visible: s.tabTooltip.visible()}) })
+}
+
+func (s *State) reopenBrowserMenu(menu *ui.Menu) {
+	if len(s.closedBrowsers) != 0 {
+		menu.Item(tr("Reopen closed tab")).Shortcut(ui.Cmd|ui.Shift, ui.KeyT).OnClick(func() { s.ReopenClosedBrowser() })
+	}
 }
 
 // Opaque strips use shell-color ramps; glass requires a subtree alpha mask.
@@ -317,6 +358,8 @@ func tabIcon(kind string) string {
 	switch kind {
 	case "browser":
 		return "globe"
+	case "host-browser":
+		return "monitor"
 	case "terminal", "background-task":
 		return "terminal"
 	case "background-tasks", "session-agents":
@@ -354,7 +397,7 @@ func (s *State) moveTab(from, to TabDrag) {
 			last = i
 		}
 	}
-	if first < 0 || last < 0 || first == last {
+	if first < 0 || last < 0 || first == last || s.pinnedTab(s.tabs[first]) != s.pinnedTab(s.tabs[last]) {
 		return
 	}
 	active := s.tabs[s.active]
@@ -376,7 +419,7 @@ func (s *State) moveTab(from, to TabDrag) {
 
 func (s *State) closeOtherTabs(keep surface) {
 	for i := len(s.tabs) - 1; i >= 0; i-- {
-		if s.tabs[i] != keep {
+		if tab := s.tabs[i]; tab.kind != keep.kind || tab.id != keep.id {
 			s.closeTab(i)
 			if s.pendingClose.Peek() != "" {
 				return

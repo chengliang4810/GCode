@@ -149,11 +149,11 @@ func TestSeamHandlesSitInTheirLongestSpan(t *testing.T) {
 		if !ok {
 			t.Fatal("seam handle missing")
 		}
-		if grip.X != 500-design.WorkspaceHandleHit/2 || grip.Y != 300-design.WorkspaceHandleLength/2 {
+		if grip.X != 500-design.WorkspaceHandleHit/2 || grip.Y != design.WorkspaceHandleHit/2 {
 			t.Fatalf("handle at %+v, want centred on the seam", grip)
 		}
-		if grip.W != design.WorkspaceHandleHit || grip.H != design.WorkspaceHandleLength {
-			t.Fatalf("handle box %+v, want %gx%g", grip, design.WorkspaceHandleHit, design.WorkspaceHandleLength)
+		if grip.W != design.WorkspaceHandleHit || grip.H != 600-design.WorkspaceHandleHit {
+			t.Fatalf("handle box %+v, want %gx%g", grip, design.WorkspaceHandleHit, 600-design.WorkspaceHandleHit)
 		}
 	})
 	t.Run("T junction", func(t *testing.T) {
@@ -326,9 +326,8 @@ func TestShellRendersBothThemes(t *testing.T) {
 	}
 }
 
-// A seam's pointer target is the handle alone: the seam's edge segments never
-// respond, so a press far from the handle leaves the columns alone.
-func TestSeamEdgeSegmentsIgnoreThePointer(t *testing.T) {
+// The border accepts a drag far away from the painted handle.
+func TestSeamEdgeSegmentsResizeTheSidebar(t *testing.T) {
 	a := testApp(t)
 	tt := ui.NewTester(a.View, 1320, 880)
 	divider, ok := tt.Find("Divider")
@@ -339,8 +338,8 @@ func TestSeamEdgeSegmentsIgnoreThePointer(t *testing.T) {
 	tt.Press(edge, 0)
 	tt.MoveTo(ui.Point{X: edge.X + 60, Y: edge.Y})
 	tt.Release(ui.Point{X: edge.X + 60, Y: edge.Y})
-	if a.sidebarWidth != 256 {
-		t.Fatalf("the seam's edge segment dragged the sidebar to %g", a.sidebarWidth)
+	if a.sidebarWidth != 316 {
+		t.Fatalf("edge drag left sidebar at %g, want 316", a.sidebarWidth)
 	}
 }
 

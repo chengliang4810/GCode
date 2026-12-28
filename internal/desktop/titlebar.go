@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"gcode/internal/designsystem"
 	"runtime"
 
 	"gcode/internal/design"
@@ -109,7 +110,7 @@ func (a *App) titlebarRow(overlay bool) {
 	}
 	left := func() float32 {
 		if a.fit.Sidebar && bar.Get().Left > 0 {
-			return max(0, navigationWidth()-a.frameColumns.Sidebar)
+			return max(0, navigationWidth()-a.trackedWidths().Sidebar)
 		}
 		return 0
 	}
@@ -120,7 +121,7 @@ func (a *App) titlebarRow(overlay bool) {
 		return bar.Get().Right + titlebarEdgeInset
 	}
 	widths := func() (float32, float32) {
-		columns := a.frameColumns
+		columns := a.trackedWidths()
 		navigation := float32(0)
 		gapBudget := float32(24)
 		if !a.fit.Sidebar {
@@ -156,13 +157,11 @@ func (a *App) titlebarRow(overlay bool) {
 			identity.Style(s.Dynamic(func() s.Attr { return s.Padding(top(), 8, 0, 10) }), s.Gap(8))
 		}
 		identity.Children(func() {
-			if a.route == "automations" {
+			if a.route == "automations" || a.route == "boards" || a.route == "legion" {
 				return
 			}
 			if a.route == "settings" {
-				ui.DynamicOn(a.settingsSectionSignal().Get, func(section string) {
-					ui.Text(tr(section)).Key("settings-title").Style(s.FontWeight(600), s.SingleLine(true))
-				})
+				ui.Text(tr("Settings")).Key("settings-title").Style(s.FontWeight(600), s.SingleLine(true))
 				return
 			}
 			if takeover {
@@ -180,6 +179,20 @@ func (a *App) titlebarRow(overlay bool) {
 						36)), s.NoShrink(true), s.MinWidth(0)).TruncateMiddle().TooltipTruncated()
 				}
 			})
+			if a.route == "chat" {
+				ui.Show(a.agentBrowserAvailable, func() {
+					ui.DynamicOn(func() bool { return a.trackedWidths().Chat >= 600 }, func(wide bool) {
+						label := tr("Agent browser")
+						var button ui.Element
+						if wide {
+							button = buttonWithIcon(label, "globe", designsystem.ButtonPlain)
+						} else {
+							button = iconButton("globe", label)
+						}
+						button.Key("titlebar-agent-browser").Style(s.NoShrink(true)).OnClick(a.openAgentBrowser)
+					})
+				})
+			}
 			if session.ID != "" {
 				iconButton("info-circle", tr("Session information")).Key("titlebar-session-info").Role(ui.RoleToggleButton).
 					Checked(a.sessionInfoVisible).Style(s.NoShrink(true)).OnClick(a.toggleInfo)
@@ -194,6 +207,7 @@ func (a *App) titlebarRow(overlay bool) {
 					Checked(a.fit.Files).Style(s.NoShrink(true)).OnClick(func() { a.togglePanel(2) })
 				iconButton("split-columns", tr("Toggle right pane")).Key("titlebar-right-pane").Role(ui.RoleToggleButton).
 					Checked(a.fit.Right).Style(s.NoShrink(true)).OnClick(func() { a.togglePanel(1) }).ContextMenu(func(m *ui.Menu) {
+					designsystem.Menu(m)
 					m.Item(tr("Expand pane")).Checked(a.rightExpanded).OnClick(func() {
 						a.toggleWorkspaceExpanded()
 					})

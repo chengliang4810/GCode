@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -491,6 +492,59 @@ func TestFileDropInsertsAFileReference(t *testing.T) {
 	ref := contracts.PromptReference{Kind: "file", ID: "internal/desktop/app.go", Label: "internal/desktop/app.go"}
 	if !promptHasReference(a.draft, ref) {
 		t.Fatalf("draft %q carries no file reference", a.draft)
+	}
+}
+
+func TestFileDropAfterUndoOnNeverFocusedPanePreservesDraft(t *testing.T) {
+	original, _, leaves := splitTestApp(t)
+	_, quiet := activeAndInactive(original.paneRegion(), leaves)
+	id := original.paneSession(quiet)
+	original.savePaneLayout()
+	path := filepath.Join(t.TempDir(), "drafts.json")
+	const body = "  乙栏原文\n第二行"
+	saved := OpenMessageDrafts(path)
+	saved.set(id, body)
+	saved.set(original.sessionID, "甲栏原文")
+	if err := saved.flush(); err != nil {
+		t.Fatal(err)
+	}
+	a, err := NewWithOptions(original.service, Options{KeepServiceOpen: true, MessageDrafts: OpenMessageDrafts(path)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	tt := ui.NewTester(a.View, 1600, 880)
+	tt.Frame()
+	if a.sessionID == id || a.draft != "甲栏原文" || a.paneSession(quiet) != id {
+		t.Fatal("did not restore the saved split with the other pane active")
+	}
+	a.closePane(quiet)
+	tt.Frame()
+	if !a.undoPaneLayout(nil) {
+		t.Fatal("could not undo closing the inactive pane")
+	}
+	tt.Frame()
+	if _, parked := a.drafts[id]; parked || a.sessionStates[id].Messages == nil || a.sessionID == id {
+		t.Fatal("expected only a remembered reading position for the inactive conversation")
+	}
+	file := workbench.FileDrag{ID: "file-1", ProjectID: a.projectID, Path: "internal/desktop/app.go"}
+	a.applyPaneDrop(nil, filePaneDrag(file), conversationLeaf(quiet), worklayout.ZoneCenter)
+	tt.Frame()
+	ref := contracts.PromptReference{Kind: "file", ID: file.Path, Label: file.Path}
+	want := body + " " + ref.Markdown()
+	if a.draft != "甲栏原文" || a.sessionID != original.sessionID {
+		t.Fatalf("drop touched the active conversation %q %q", a.sessionID, a.draft)
+	}
+	if err := tt.Click("Open conversation " + a.paneTitle(a.sessionOfLeaf(quiet), true)); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.sessionID != id || a.draft != want || a.prompt.raw != want {
+		t.Errorf("focused draft = %q, editor = %q, want %q", a.draft, a.prompt.raw, want)
+	}
+	a.Close()
+	if got := OpenMessageDrafts(path).get(id); got != want {
+		t.Fatalf("disk draft = %q, want %q", got, want)
 	}
 }
 

@@ -79,7 +79,17 @@ func TestDesktopLocalSidebarFooter(t *testing.T) {
 			app.capture("wide-sidebar-footer")
 			app.act("sidebar-devices", "press", "")
 			app.waitKey("pairing-configure-sharing")
-			app.capture("device-pairing")
+			app.waitKey("pairing-switch")
+			pairingTree, err := app.client.tree()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range []string{"pairing-qr", "refresh-pairing-invite", "copy-pairing-link"} {
+				if _, err := pairingTree.findKey(key); err == nil {
+					t.Fatalf("inactive remote access exposed %s", key)
+				}
+			}
+			app.captureAfterIdle("device-pairing")
 			app.act("dialog-close", "press", "")
 			app.await("device pairing closed", func() error {
 				tree, err := app.client.tree()

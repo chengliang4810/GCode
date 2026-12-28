@@ -48,7 +48,7 @@ func TestClosingLeafRestoresSingleLeafComposerFileDrop(t *testing.T) {
 	from := fileRowCenter(t, tt, "go.mod")
 	tcPaneDrag(tt, from, input.Center())
 	t.Logf("lone-leaf composer draft after file drag = %q", a.draft)
-	if a.draft != " @go.mod" {
+	if a.draft != " @go.mod" || a.prompt.doc == nil || promptCanonical(a.prompt.doc.Text()) != a.draft {
 		t.Errorf("single-leaf composer changed behavior after closing the sibling: draft=%q, want %q", a.draft, " @go.mod")
 	}
 }
@@ -135,9 +135,7 @@ func TestActiveLeafSurvivesProjectSwitch(t *testing.T) {
 	}
 }
 
-// The seam token carries alpha (#ffffff1a on dark, #0000001f on light), so no
-// painted pixel equals its raw RGB: the raster composites it premultiplied
-// over the backdrop underneath, the same "over" stage as raster.blendSpan.
+// Use the same premultiplied composite as raster.blendSpan for translucent seams.
 func seamBlendOver(dst [3]uint8, seam s.Color) [3]uint8 {
 	a := uint32(seam.A)
 	inv := 255 - a
@@ -216,7 +214,16 @@ func horizontalSeamAt(img *image.RGBA, x, y int, seam s.Color, tol int) bool {
 // preview must all sit on the window pixels the leaf boxes and hit targets
 // occupy (sections 2, 4 and 6), not at the box-local coordinates.
 func TestSeamAndDropPreviewPixelsWithSidebar(t *testing.T) {
+	for _, mode := range []string{"dark", "light"} {
+		t.Run(mode, func(t *testing.T) { checkSeamAndDropPreview(t, mode) })
+	}
+}
+
+func checkSeamAndDropPreview(t *testing.T, mode string) {
+	t.Helper()
 	a := testApp(t)
+	a.state.Settings.Appearance.Mode = mode
+	a.state.Settings.Appearance.ThemeID = "gcode-" + mode
 	secondID := a.state.Sessions[1].ID
 	a.sidebar = true
 	tt := ui.NewTester(a.View, 1600, 880)
@@ -278,13 +285,14 @@ func TestSeamAndDropPreviewPixelsWithSidebar(t *testing.T) {
 	if !handle.OK {
 		t.Fatal("the two-leaf seam has no handle capsule")
 	}
-	thickness := int(design.WorkspaceHandleHit - 2)
+	thickness := int(design.WorkspaceHandleWidth)
 	capsuleX := int(math.Round(float64(float32(chat.X) + float32(handle.Line.From.X) - float32(thickness)/2)))
 	capsuleY := int(math.Round(float64(float32(chat.Y) + origin + float32(handle.Grip.Start))))
 	capsuleRows := 0
 	for y := capsuleY - 2; y <= capsuleY+48+2; y++ {
-		bg := rgbAt(base, capsuleX-8, y)
-		if rgbAt(base, capsuleX+thickness+4, y) != bg {
+		// Sample symmetrically, clear of the adjacent composer's shadow.
+		bg := rgbAt(base, capsuleX-2, y)
+		if rgbAt(base, capsuleX+thickness+1, y) != bg {
 			continue
 		}
 		want := seamBlendOver(bg, seam)
@@ -440,7 +448,7 @@ func TestSidebarPaneSeamAnchorPixelsOnTee(t *testing.T) {
 	if !hHandle.OK {
 		t.Fatal("the horizontal seam has no handle capsule")
 	}
-	thickness := int(design.WorkspaceHandleHit - 2)
+	thickness := int(design.WorkspaceHandleWidth)
 	capY := int(math.Round(float64(float32(chat.Y) + origin + float32(horizontal.Line.From.Y) - float32(thickness)/2)))
 	capsuleColumns := func(x0, x1 int) (hits, clean int) {
 		for x := x0; x <= x1; x++ {

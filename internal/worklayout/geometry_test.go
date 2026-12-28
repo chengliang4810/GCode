@@ -238,7 +238,7 @@ func TestHandleSegmentKeepsTheGripInsideTheSpan(t *testing.T) {
 	}
 }
 
-func TestSegmentHitIgnoresCrossingsAndEdgeSegments(t *testing.T) {
+func TestSegmentHitUsesBorderAndAvoidsCrossings(t *testing.T) {
 	tree := splitNode(AxisHorizontal, 0.5,
 		splitNode(AxisVertical, 0.2, leafNode("a", PaneKindSession), leafNode("b", PaneKindSession)),
 		splitNode(AxisVertical, 0.3, leafNode("c", PaneKindSession), leafNode("d", PaneKindSession)))
@@ -255,7 +255,7 @@ func TestSegmentHitIgnoresCrossingsAndEdgeSegments(t *testing.T) {
 		{name: "another crossing point never responds", at: 160, want: false},
 		{name: "the line start never responds", at: 0, want: false},
 		{name: "the line end never responds", at: 800, want: false},
-		{name: "outside the capsule never responds", at: 600, want: false},
+		{name: "border beyond capsule responds", at: 600, want: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := segment.Hit(tc.at); got != tc.want {

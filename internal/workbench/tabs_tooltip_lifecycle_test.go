@@ -68,6 +68,10 @@ func TestTabTooltipSourceDelayAndCapturedPoint(t *testing.T) {
 				tt.MoveTo(ui.Point{X: 340, Y: 65})
 				requireTabTooltip(t, tt, false)
 				tt.MoveTo(ui.Point{X: x, Y: y})
+				requireTabTooltip(t, tt, true)
+				tt.MoveTo(ui.Point{X: 340, Y: 65})
+				tt.Advance(tabTooltipWarm + time.Millisecond)
+				tt.MoveTo(ui.Point{X: x, Y: y})
 				tt.Advance(300 * time.Millisecond)
 				requireTabTooltip(t, tt, false)
 				tt.Advance(60 * time.Millisecond)
@@ -693,11 +697,10 @@ func TestTabTooltipOnlyShownOwnerGetsHoveredCardWheelException(t *testing.T) {
 	}
 	chip, _ := tt.Find(file.Name)
 	tt.MoveTo(ui.Point{X: chip.X + 3, Y: chip.Y + chip.H/2})
-	requireTabTooltip(t, tt, false)
-	tt.Advance(300 * time.Millisecond)
-	requireTabTooltip(t, tt, false)
-	tt.Advance(50 * time.Millisecond)
 	requireTabTooltip(t, tt, true)
+	if _, showingClose := tt.card(true); !tt.HasText(file.Path) || showingClose {
+		t.Fatalf("the next tip must replace the close tip immediately: %v", tt.Texts())
+	}
 }
 
 func TestTabTooltipObserverPreservesNativeContextMenu(t *testing.T) {

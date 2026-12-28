@@ -30,6 +30,7 @@ type shellPane struct {
 // the colour of its own outline, and puts its handle in the middle of the
 // longest crossing-free part of the line (worklayout.Seam).
 type shellSeam struct {
+	Width     paneDirty
 	Line      worklayout.Line
 	Crossings []float64
 	// Key names the seam for tests, the pointer's cursor and assistive
@@ -74,6 +75,16 @@ func (a *App) workspaceShellView() {
 	ui.Shortcut(ui.Ctrl|ui.Alt, ui.KeyRight, func() { a.focusPaneBy(1) })
 	ui.Shortcut(ui.Ctrl|ui.Alt, ui.KeyLeft, func() { a.focusPaneBy(-1) })
 	ui.Shortcut(ui.Ctrl|ui.Alt, ui.KeyZ, func() { a.undoPaneLayout(ui.Current()) })
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyT, func() {
+		if a.panes != nil {
+			if state := a.leafWorkspaces[a.panes.active]; state != nil && state.ReopenClosedBrowser() {
+				return
+			}
+		}
+		if a.workspace != nil {
+			a.workspace.ReopenClosedBrowser()
+		}
+	})
 	revision := a.shellRevisionSignal()
 	hover := a.seamHover()
 	shell := ui.Box().Key("workspace-shell").Style(
@@ -344,7 +355,7 @@ func (a *App) bindSeamPointer(grip ui.Element, seam shellSeam, vertical bool) {
 			}
 			if !a.seamDrag.moved {
 				a.seamDrag.moved = true
-				a.beginPaneDrag()
+				a.beginPaneDrag(seam.Width)
 				// The content keeps the size it had before the first move,
 				// so the preview only moves the divider (section 4).
 				a.captureSettledRects()
@@ -379,6 +390,11 @@ func (a *App) liveFrame() panelFrame {
 		widths = panelWidths{Sidebar: widths.Sidebar, Chat: widths.Chat + widths.Right + widths.Files}
 	}
 	return panelFrameOfWidths(widths, fit, float64(max(a.shellWidth, 0)), float64(max(a.shellHeight, 0)))
+}
+
+func (a *App) trackedWidths() panelWidths {
+	a.shellRevisionSignal().Get()
+	return a.liveWidths()
 }
 
 // liveWidths is the columns' width this frame: the painted ones at rest, and
@@ -431,6 +447,10 @@ func (a *App) shellRevisionSignal() *ui.Signal[uint64] {
 
 // markShellLayout repaints the shell for a live drag's preview.
 func (a *App) markShellLayout() {
+	if a.seamDrag.active && a.seamDrag.moved {
+		// Updating the projected width must not remount the captured splitter.
+		a.chatWidth = a.liveWidths().Chat
+	}
 	revision := a.shellRevisionSignal()
 	revision.Set(revision.Peek() + 1)
 }
@@ -474,7 +494,7 @@ func (a *App) paintShellSeams(p *ui.Painter, origin ui.Rect, seams []shellSeam, 
 		if hovered == seam.Key || a.seamDrag.active && a.seamDrag.key == seam.Key {
 			handle = a.palette.Accent
 		}
-		thickness := design.WorkspaceHandleHit - 2
+		thickness := design.WorkspaceHandleWidth
 		if vertical {
 			p.Fill(ui.Rect{X: at(line.From.X) - thickness/2, Y: down(segment.Grip.Start), W: thickness, H: float32(segment.Grip.Len())}, handle, thickness/2)
 		} else {
@@ -485,7 +505,7 @@ func (a *App) paintShellSeams(p *ui.Painter, origin ui.Rect, seams []shellSeam, 
 }
 
 // seamHandleHit is the pointer target of one seam handle, in the shell's own
-// coordinates: the handle's length along the seam, the hit width across it.
+// coordinates: the usable span along the seam, the hit width across it.
 func seamHandleHit(area worklayout.Rect, segment worklayout.Segment) (ui.Rect, bool) {
 	if !segment.OK {
 		return ui.Rect{}, false
@@ -493,11 +513,12 @@ func seamHandleHit(area worklayout.Rect, segment worklayout.Segment) (ui.Rect, b
 	vertical := segment.Line.From.X == segment.Line.To.X
 	local := func(v float64, base float64) float32 { return float32(v - base) }
 	thickness := design.WorkspaceHandleHit
-	length := float32(segment.Grip.Len())
+	span := segment.DragSpan()
+	length := float32(span.Len())
 	if vertical {
-		return ui.Rect{X: local(segment.Line.From.X, area.X) - thickness/2, Y: local(segment.Grip.Start, area.Y), W: thickness, H: length}, true
+		return ui.Rect{X: local(segment.Line.From.X, area.X) - thickness/2, Y: local(span.Start, area.Y), W: thickness, H: length}, true
 	}
-	return ui.Rect{X: local(segment.Grip.Start, area.X), Y: local(segment.Line.From.Y, area.Y) - thickness/2, W: length, H: thickness}, true
+	return ui.Rect{X: local(span.Start, area.X), Y: local(segment.Line.From.Y, area.Y) - thickness/2, W: length, H: thickness}, true
 }
 
 // seamPayloadActive reports whether a drag payload is in flight: a pane drag

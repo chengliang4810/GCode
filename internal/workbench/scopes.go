@@ -1,15 +1,18 @@
 package workbench
 
 import (
-	"gcode/internal/contracts"
+	"maps"
 	"slices"
 
+	"gcode/internal/contracts"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
 
 type workspaceScope struct {
 	tabs                      []surface
+	closedBrowsers            []browserPage
+	loadedBrowsers            *browserOwner
 	recentFiles               []string
 	search                    fileSearchState
 	active                    int
@@ -22,9 +25,13 @@ type workspaceScope struct {
 }
 
 // SwitchSession keeps tabs, editor buffers/selections, tree state and scroll
-// positions owned by their conversation. It never executes backend commands.
+// positions owned by their conversation. Pending autosaves keep that owner.
 func (s *State) SwitchSession(id string) {
-	if s.closed.Load() || s.scopeID == id {
+	if s.closed.Load() {
+		return
+	}
+	if s.scopeID == id {
+		s.RestoreBrowsers()
 		return
 	}
 	if s.gitHistory.cancel != nil {
@@ -33,10 +40,9 @@ func (s *State) SwitchSession(id string) {
 	s.gitHistory = gitHistoryState{generation: s.gitHistory.generation + 1}
 	s.HideBrowserControls()
 	s.cancelLink()
-	s.pendingFile, s.pendingNavigation = "", nil
 	s.cancelFileSearch()
-	for _, command := range s.currentAutosaves() {
-		s.command(command)
+	for _, d := range s.autosaves(false) {
+		s.save(d.file.ID)
 	}
 	for _, document := range s.documents {
 		document.reloadOpen.Set(false)
@@ -45,8 +51,11 @@ func (s *State) SwitchSession(id string) {
 			document.autosave = nil
 		}
 	}
+	s.saveBrowsers()
 	s.scopes[s.scopeID] = s.scopeSnapshot()
 	s.installScope(id, s.scopes[id])
+	s.browserViewsChanged()
+	s.RestoreBrowsers()
 	s.pendingClose.Set("")
 	s.Error = ""
 	s.fileActionOpen.Set(false)
@@ -72,6 +81,7 @@ func (s *State) SwitchSession(id string) {
 func (s *State) scopeSnapshot() workspaceScope {
 	return workspaceScope{
 		tabs: slices.Clone(s.tabs), active: s.active, tabScroll: s.tabScroll,
+		closedBrowsers: s.closedBrowsers, loadedBrowsers: s.loadedBrowsers,
 		recentFiles: slices.Clone(s.recentFiles),
 		search:      s.search,
 		documents:   s.documents, diffs: s.diffs, folders: s.folders,
@@ -87,6 +97,7 @@ func (s *State) scopeSnapshot() workspaceScope {
 // touching the rest of the window.
 func (s *State) installScope(id string, next workspaceScope) {
 	s.scopeID = id
+	s.closedBrowsers, s.loadedBrowsers = next.closedBrowsers, next.loadedBrowsers
 	s.tabs, s.active, s.tabScroll = slices.Clone(next.tabs), next.active, next.tabScroll
 	if s.tabScroll == nil {
 		s.tabScroll = ui.NewScrollState()
@@ -148,13 +159,6 @@ func (s *State) ScopeTabs(scopeID string) ([]TabRef, int) {
 	return tabs, scope.active
 }
 
-func (s *State) currentAutosaves() []contracts.ChangeFile {
-	if !s.snapshot.Settings.Files.Autosave {
-		return nil
-	}
-	return documentAutosaves(s.documents)
-}
-
 // FlushAutosaves hands the host the edits whose autosave timer has not fired
 // yet, the way switching conversation does before a scope leaves the screen:
 // every conversation scope the state holds, not only the one it shows. A leaf
@@ -165,74 +169,67 @@ func (s *State) FlushAutosaves() {
 	if s.closed.Load() {
 		return
 	}
-	for _, command := range s.allAutosaves() {
-		s.command(command)
+	for _, d := range s.autosaves(true) {
+		s.saveDocument(d)
 	}
 }
 
-// allAutosaves is every edit the state holds whose autosave timer has not fired
-// yet: the shown conversation scope and every scope it left behind, one save
-// per file.
-func (s *State) allAutosaves() []contracts.ChangeFile {
-	commands := s.currentAutosaves()
+// Prefer the visible buffer when several conversations have edited one file.
+func (s *State) autosaves(includeHidden bool) []*document {
 	if !s.snapshot.Settings.Files.Autosave {
-		return commands
+		return nil
 	}
-	seen := make(map[string]bool, len(commands))
-	for _, command := range commands {
-		seen[command.ID] = true
-	}
-	ids := make([]string, 0, len(s.scopes))
-	for id := range s.scopes {
-		ids = append(ids, id)
-	}
-	slices.Sort(ids)
-	for _, id := range ids {
-		for _, command := range documentAutosaves(s.scopes[id].documents) {
-			if !seen[command.ID] {
-				commands = append(commands, command)
-				seen[command.ID] = true
+	var pending []*document
+	seen := make(map[string]bool)
+	collect := func(documents map[string]*document) {
+		for _, id := range slices.Sorted(maps.Keys(documents)) {
+			d := documents[id]
+			if !seen[id] && !d.file.ReadOnly && !d.checkingFile && d.conflict == nil && d.modified() {
+				pending = append(pending, d)
+				seen[id] = true
 			}
 		}
 	}
-	return commands
-}
-
-func documentAutosaves(documents map[string]*document) []contracts.ChangeFile {
-	var commands []contracts.ChangeFile
-	for id, d := range documents {
-		if d.editor != nil && d.editor.Buffer != nil && d.editor.Buffer.Modified() && !d.file.ReadOnly && d.conflict == nil {
-			commands = append(commands, contracts.ChangeFile{Action: contracts.FileSave, ID: id, Text: d.editor.Buffer.String(), Version: d.file.Version})
+	collect(s.documents)
+	if includeHidden {
+		for _, id := range slices.Sorted(maps.Keys(s.scopes)) {
+			if id != s.scopeID {
+				collect(s.scopes[id].documents)
+			}
 		}
 	}
-	slices.SortFunc(commands, func(a, b contracts.ChangeFile) int {
-		if a.ID < b.ID {
-			return -1
-		}
-		if a.ID > b.ID {
-			return 1
-		}
-		return 0
-	})
-	return commands
+	return pending
 }
 
-// PendingAutosaves freezes only enabled, writable, conflict-free edits for the
-// shutdown worker, before the normal UI task queue is canceled.
+// PendingAutosaves reports the latest edits still awaiting confirmation.
 func (s *State) PendingAutosaves() []contracts.ChangeFile {
-	return s.allAutosaves()
+	var commands []contracts.ChangeFile
+	for _, d := range s.autosaves(true) {
+		commands = append(commands, d.saveCommand(d.fileText()))
+	}
+	return commands
 }
 
 // PruneSessions releases deleted conversations' clean buffers. Unsaved edits
 // remain owned by their scope; deleting a conversation must not discard them.
 func (s *State) PruneSessions(exists map[string]bool) {
+	if store := s.BrowserSessions; store != nil && s.Host == "" {
+		store.mu.Lock()
+		for owner := range store.sessions {
+			if owner.Session != "" && !exists[owner.Session] && owner.Session != s.scopeID {
+				delete(store.sessions, owner)
+				store.scheduleLocked()
+			}
+		}
+		store.mu.Unlock()
+	}
 	for id, scope := range s.scopes {
 		if exists[id] || id == s.scopeID {
 			continue
 		}
 		dirty := false
 		for key, d := range scope.documents {
-			if d.editor != nil && d.editor.Buffer != nil && d.editor.Buffer.Modified() {
+			if d.modified() {
 				dirty = true
 				continue
 			}
@@ -244,8 +241,7 @@ func (s *State) PruneSessions(exists map[string]bool) {
 		for _, tab := range scope.tabs {
 			if tab.kind == "browser" {
 				if b := s.browsers[tab.id]; b != nil {
-					b.close()
-					delete(s.browsers, tab.id)
+					s.releaseBrowser(b)
 				}
 			}
 			if tab.kind == "terminal" {
@@ -260,6 +256,8 @@ func (s *State) PruneSessions(exists map[string]bool) {
 			continue
 		}
 		scope.diffs, scope.folders = nil, nil
+		scope.closedBrowsers = nil
+		scope.loadedBrowsers = nil
 		scope.tabs = slices.DeleteFunc(scope.tabs, func(tab surface) bool { return tab.kind != "file" || scope.documents[tab.id] == nil })
 		s.scopes[id] = scope
 	}

@@ -569,10 +569,10 @@ func (a *App) commandPalette() {
 		}
 	})
 	p := &a.commands
-	ui.DialogBase(open, func(back, panel ui.Element) {
+	designsystem.Modal(open, paletteScrim(a.palette.Dark), func(back, panel ui.Element) {
 		viewport := c.Size()
 		maxResults := func() float32 { return max(100, min(360, viewport.Get().Height-180)) }
-		back.Style(s.Background(paletteScrim(a.palette.Dark)), s.Justify(s.Start), s.Dynamic(func() s.Attr {
+		back.Style(s.Justify(s.Start), s.Dynamic(func() s.Attr {
 			return s.Padding(max(54, (viewport.Get().Height-maxResults()-120)/2), 0, 0)
 		}))
 		panel.Label(tr("Command palette")).Style(s.Width(func() float32 {
@@ -587,6 +587,8 @@ func (a *App) commandPalette() {
 				input.Key("command-search").Label(tr("Command search")).AutoFocus()
 				ui.Text(paletteShortcut("Mod+K")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
 			})
+			activeTab := ui.NewSignal(p.tab)
+			ui.Watch(a.paletteRevision.Get, func(_, _ uint64) { activeTab.Set(p.tab) })
 			changeTab := func(index int) {
 				p.tab = index
 				p.selected = 0
@@ -599,14 +601,11 @@ func (a *App) commandPalette() {
 				for i, title := range paletteTabs {
 					key := ui.Key1 + ui.Key(i)
 					row := ui.ButtonBase().Key(fmt.Sprintf("command-tab-%d", i)).Label(tr("Command tab: ")+tr(title)).KeyShortcuts(ui.Cmd, key).Style(s.Padding(4, 8), s.Height(max(26, design.TextSize(design.TextBase)*1.5+8)), s.Radius(paletteTabRadius), s.Gap(6), s.Align(s.Center)).OnClick(func() { changeTab(i) })
-					row.Style(s.Dynamic(func() s.Attr {
-						a.paletteRevision.Get()
-						if p.tab == i {
-							return s.Background(sourcePaletteWash(a.palette.Dark, .1))
-						}
-						return s.Of()
-					}))
+					row.Checked(func() bool { return activeTab.Get() == i })
 					row.Children(func() {
+						designsystem.TabMark(activeTab, i, func(painter *ui.Painter, r ui.Rect) {
+							painter.Fill(r, sourcePaletteWash(a.palette.Dark, .1), paletteTabRadius)
+						})
 						ui.Text(tr(title)).Style(s.FontSize(design.TextSize(design.TextBase)))
 						ui.Text(paletteShortcut(fmt.Sprintf("Mod+%d", i+1))).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
 					})
@@ -777,7 +776,7 @@ func (a *App) paletteResultRow(row paletteRow, index int, selected bool, execute
 			}
 		}
 		if row.preview != "" {
-			paletteHighlightRanges(row.preview, row.ranges, a.palette.Accent).Style(s.SingleLine(true), s.MinWidth(0), s.Grow(1), s.Font("Geist Mono"), s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Text))
+			paletteHighlightRanges(row.preview, row.ranges, a.palette.Accent).Style(s.SingleLine(true), s.MinWidth(0), s.Grow(1), s.Font("Ioskeley Mono"), s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Text))
 		} else if row.subtitle != "" && row.subtitle != "." {
 			ui.Text(row.subtitle).Style(s.SingleLine(true), s.MinWidth(0), s.Grow(1), s.TextColor(a.palette.Muted))
 		}

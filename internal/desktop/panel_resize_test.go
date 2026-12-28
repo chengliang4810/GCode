@@ -409,11 +409,10 @@ func TestEscapeRestoresTheWidthsADragStartedFrom(t *testing.T) {
 	// A drag that pushed the sidebar past its minimum closed the column; its
 	// origin is the widths the drag started from, so Escape reopens it there.
 	a.state.Settings.SidebarWidth = 240
-	a.beginPaneDrag()
+	a.beginPaneDrag(paneSidebar)
 	a.sidebarWidth = design.SidebarMin
-	a.state.Settings.SidebarWidth = float64(design.SidebarMin)
 	a.setPanel(0, false)
-	if !a.cancelPaneDrag(nil) {
+	if !a.cancelPaneDrag() {
 		t.Fatal("a live drag was not restorable")
 	}
 	if got := a.state.Settings.SidebarWidth; got != 240 {
@@ -430,7 +429,7 @@ func TestEscapeWithoutADragLeavesPanesAlone(t *testing.T) {
 	a.state.Settings.SidebarWidth = 240
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.Frame()
-	if a.cancelPaneDrag(nil) {
+	if a.cancelPaneDrag() {
 		t.Fatal("escape claimed a drag that never started")
 	}
 	if got := a.state.Settings.SidebarWidth; got != 240 {
@@ -440,7 +439,7 @@ func TestEscapeWithoutADragLeavesPanesAlone(t *testing.T) {
 
 func TestPaneDragEndForgetsItsOrigin(t *testing.T) {
 	a := testApp(t)
-	a.beginPaneDrag()
+	a.beginPaneDrag(paneSidebar)
 	if !a.dragOrigin.known {
 		t.Fatal("a moving divider did not record its origin")
 	}
@@ -450,7 +449,162 @@ func TestPaneDragEndForgetsItsOrigin(t *testing.T) {
 	if a.dragOrigin.known {
 		t.Fatal("a finished drag kept its origin")
 	}
-	if a.cancelPaneDrag(nil) {
+	if a.cancelPaneDrag() {
 		t.Fatal("escape restored a drag that had already ended")
+	}
+}
+
+func TestRightSeamMovesSessionCardWhileHeld(t *testing.T) {
+	a := testApp(t)
+	holdDesktopJobs(t, a)
+	a.selectSession(a.state.Sessions[0].ID)
+	a.state.Settings.Appearance.ReduceMotion = true
+	a.workspace.OpenSurface("changes")
+	a.sidebar, a.right, a.files = true, true, false
+	a.expanded["session-info-user"], a.expanded["session-info"] = true, true
+	tt := ui.NewTester(a.View, 1800, 880)
+	pane, ok := tt.Find("Tools workspace")
+	if !ok {
+		t.Fatal("missing tools")
+	}
+	label := "Branch changes"
+	if a.currentSession().Branch == "" {
+		label = "Changes"
+	}
+	card, ok := tt.Find(label)
+	if !ok {
+		t.Fatal("missing info card")
+	}
+	at := ui.Point{X: pane.X - 1, Y: pane.Center().Y}
+	tt.Press(at, 0)
+	for _, delta := range []float32{-40, -90, -30} {
+		tt.MoveTo(ui.Point{X: at.X + delta, Y: at.Y})
+		moved, ok := tt.Find(label)
+		if !ok || moved.X-card.X != delta {
+			t.Fatalf("drag %g: card %v -> %v", delta, card, moved)
+		}
+	}
+	tt.Release(ui.Point{X: at.X - 30, Y: at.Y})
+}
+
+func TestPaneCloseKeepsReleasedWidthsAcrossSettingsAcknowledgements(t *testing.T) {
+	for _, stage := range []string{"before debounce", "queued", "previous write accepted", "width accepted", "acknowledged"} {
+		t.Run(stage, func(t *testing.T) {
+			a := testApp(t)
+			a.keepServiceOpen = true
+			holdDesktopJobs(t, a)
+			if stage == "previous write accepted" {
+				a.state.Settings.FilesWidth = 352
+				a.saveSettings()
+				if _, err, readErr := a.runJob(<-a.jobs); err != nil || readErr != nil {
+					t.Fatalf("previous save and read back: %v %v", err, readErr)
+				}
+			}
+			tt := ui.NewTester(a.View, 1320, 880)
+			divider, ok := tt.Find("Divider")
+			if !ok {
+				t.Fatal("missing divider")
+			}
+			start := divider.Center()
+			end := ui.Point{X: start.X + 326 - a.sidebarWidth, Y: start.Y}
+			tt.Press(start, 0)
+			tt.MoveTo(end)
+			tt.Release(end)
+			if a.sidebarWidth != 326 {
+				t.Fatalf("width = %v", a.sidebarWidth)
+			}
+			if stage != "before debounce" && stage != "previous write accepted" {
+				tt.Advance(paneWidthSaveDelay)
+				if len(queuedOperations[contracts.UpdateSettings](a)) != 1 {
+					t.Fatal("expected one pending save")
+				}
+				if stage != "queued" {
+					for len(a.jobs) > 0 {
+						job := <-a.jobs
+						if _, ok := job.Operation.(contracts.UpdateSettings); !ok {
+							continue
+						}
+						s, err, readErr := a.runJob(job)
+						if err != nil || readErr != nil {
+							t.Fatalf("save and read back: %v %v", err, readErr)
+						}
+						if stage == "acknowledged" {
+							a.apply(s)
+							a.finishDispatchedCommand(job, nil)
+						}
+						break
+					}
+				}
+			}
+			s := desktopSnapshot(t, a.service).Settings
+			s.RightPaneWidth = 503
+			if stage == "acknowledged" {
+				s.SidebarWidth = 317
+			}
+			desktopExecute(t, a.service, contracts.UpdateSettings{Settings: &s})
+			a.Close()
+			want := float64(326)
+			if stage == "acknowledged" {
+				want = 317
+			}
+			got := desktopSnapshot(t, a.service).Settings
+			if got.SidebarWidth != want || got.RightPaneWidth != 503 || stage == "previous write accepted" && got.FilesWidth != 352 {
+				t.Fatalf("after close sidebar/right/files = %v/%v/%v", got.SidebarWidth, got.RightPaneWidth, got.FilesWidth)
+			}
+		})
+	}
+}
+
+func TestPaneEscapeKeepsOtherWriterAndEarlierRelease(t *testing.T) {
+	for _, previous := range []bool{false, true} {
+		t.Run(fmt.Sprint(previous), func(t *testing.T) {
+			a := testApp(t)
+			holdDesktopJobs(t, a)
+			tt := ui.NewTester(a.View, 1320, 880)
+			want := a.sidebarWidth
+			if previous {
+				if err := tt.Focus("Divider"); err != nil {
+					t.Fatal(err)
+				}
+				tt.Key(0, ui.KeyRight)
+				tt.Frame()
+				if a.sidebarWidth == want {
+					t.Fatal("key did not commit")
+				}
+				want = a.sidebarWidth
+			}
+			divider, ok := tt.Find("Divider")
+			if !ok {
+				t.Fatal("missing divider")
+			}
+			start := divider.Center()
+			end := ui.Point{X: start.X + 52, Y: start.Y}
+			tt.Press(start, 0)
+			tt.MoveTo(end)
+			if a.sidebarWidth == want || a.state.Settings.SidebarWidth != float64(want) {
+				t.Fatal("preview did not stay separate from saved settings")
+			}
+			s := desktopSnapshot(t, a.service).Settings
+			s.RightPaneWidth = 503
+			desktopExecute(t, a.service, contracts.UpdateSettings{Settings: &s})
+			a.apply(desktopSnapshot(t, a.service))
+			tt.Key(0, ui.KeyEscape)
+			tt.Release(end)
+			tt.Advance(paneWidthSaveDelay)
+			if a.sidebarWidth != want || a.state.Settings.RightPaneWidth != 503 {
+				t.Fatalf("cancel: sidebar/right %v/%v", a.sidebarWidth, a.state.Settings.RightPaneWidth)
+			}
+			ops := queuedOperations[contracts.UpdateSettings](a)
+			if (previous && len(ops) != 1) || (!previous && len(ops) != 0) {
+				t.Fatalf("saved %d times", len(ops))
+			}
+			for _, op := range ops {
+				desktopExecute(t, a.service, op)
+			}
+			got := desktopSnapshot(t, a.service).Settings
+			if got.SidebarWidth != float64(want) || got.RightPaneWidth != 503 {
+				t.Fatalf("stored sidebar/right %v/%v", got.SidebarWidth, got.RightPaneWidth)
+			}
+		})
 	}
 }

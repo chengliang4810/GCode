@@ -219,7 +219,7 @@ func (a *App) menuPanelContent() {
 					Style(style.Grow(1)).Children(func() { ui.Text(tr(tab.label)) }).OnClick(func() { selection.Set(tab.key) })
 			}
 		})
-		ui.ScrollView().Key("menubar-content").Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0), style.Gap(8)).Children(func() {
+		designsystem.ScrollViewport(ui.NewScrollState()).Key("menubar-content").Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0), style.Gap(8)).Children(func() {
 			ui.DynamicOn(selection.Get, func(tab string) {
 				if tab == "today" {
 					if a.appUsage.errorText != "" {

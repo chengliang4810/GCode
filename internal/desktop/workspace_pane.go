@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"gcode/internal/designsystem"
 	"strings"
 	"unicode"
 
@@ -144,15 +145,13 @@ type paneFrame struct {
 	session string
 	cache   *transcriptCache
 	scroll  *transcriptScroll
-	width   float32
+	width   func() float32
 }
 
-// livePaneFrame is the frame of the leaf that draws the live conversation: the
-// window's selected conversation, the leaf's own cache and scroll, and the
-// width of the leaf's rect.
-func (a *App) livePaneFrame(pane worklayout.PaneID, width float32) paneFrame {
+// The title, media and transcript all belong to the same leaf.
+func (a *App) livePaneFrame(pane worklayout.PaneID, width func() float32) paneFrame {
 	return paneFrame{
-		session: a.sessionID,
+		session: a.paneSession(pane),
 		cache:   a.paneTranscript(pane),
 		scroll:  a.paneScroll(pane),
 		width:   width,
@@ -453,13 +452,25 @@ func (a *App) movePane(source, target worklayout.PaneID, side worklayout.Side) b
 // the remaining leaves keep their places. Closing the last leaf leaves the canvas
 // rather than an empty column.
 func (a *App) closePane(pane worklayout.PaneID) {
+	if state := a.leafWorkspaces[pane]; state != nil && state.HasPinnedBrowser() {
+		a.notification(toastWarning, "Unpin the tabs before closing this workspace")
+		return
+	}
 	region := a.paneRegion()
 	if _, ok := leafOf(region.tree, pane); !ok {
 		return
 	}
-	closedActive := region.active == pane
-	closedSession, isSession := region.sessions[pane]
-	if isSession {
+	if state := a.leafWorkspaces[pane]; state != nil {
+		if dirty := state.ModifiedFiles(); len(dirty) > 0 {
+			state.ResolveFileClose(dirty[0], func() {
+				if a.leafWorkspaces[pane] == state {
+					a.closePane(pane)
+				}
+			})
+			return
+		}
+	}
+	if closedSession, isSession := region.sessions[pane]; isSession {
 		// The conversation keeps where the user was reading before its leaf goes
 		// (section 10): the leaf drops its scroll, the conversation remembers it.
 		if scroll, ok := a.paneScrolls[pane]; ok {
@@ -480,26 +491,30 @@ func (a *App) closePane(pane worklayout.PaneID) {
 	region.tree = worklayout.Close(region.tree, pane)
 	delete(region.sessions, pane)
 	delete(region.terminals, pane)
-	if len(worklayout.Leaves(region.tree)) == 0 {
-		// Closing the last leaf closes the subscription only: the host
-		// keeps the task, the tools and the terminal running (section 9).
-		a.panes = newPaneRegion("")
-		a.commitPaneStructure()
-		a.selectSession("")
-		return
-	}
-	if !closedActive {
-		a.commitPaneStructure()
-		return
-	}
 	leaves := worklayout.Leaves(region.tree)
-	region.active = leaves[0].ID
+	if len(leaves) == 0 {
+		a.panes = newPaneRegion("")
+	} else if region.active == pane {
+		region.active = leaves[0].ID
+	}
+	a.selectPaneSession(a.sessionID)
 	a.commitPaneStructure()
-	if !isSession {
+}
+
+// A conversation owns the composer and send target. When a tool has focus,
+// restore the selection behind it without navigating to another leaf.
+func (a *App) selectPaneSession(selected string) {
+	region := a.paneRegion()
+	if session, ok := region.sessions[region.active]; ok {
+		if session != a.sessionID && a.sessionInProject(session, a.projectID) {
+			a.selectSession(session)
+		}
 		return
 	}
-	if session, ok := region.sessions[region.active]; ok && session != closedSession {
-		a.selectSession(session)
+	if selected != a.sessionID && a.paneSessionLeafID(selected) != "" && a.sessionInProject(selected, a.projectID) {
+		active := region.active
+		a.setSelectedSession(selected, false)
+		region.active = active
 	}
 }
 
@@ -778,19 +793,15 @@ type paneLeafState struct {
 	present bool
 }
 
-// paneLeafStateOf reads one leaf's state. A leaf whose conversation was deleted
-// or archived (present false) keeps its place in the layout and draws the
-// placeholder instead (section 9). A leaf that holds the focus keeps drawing
-// the conversation for a deleted conversation, because the view already handles
-// one that is no longer in the snapshot and a canvas must keep its composer;
-// an archived one does not, because there is nothing left to talk to.
+// Only the selected leaf can mount the shared composer. Its draft stays
+// editable while the selected session is absent from the snapshot.
 func (a *App) paneLeafStateOf(pane worklayout.PaneID) paneLeafState {
 	region := a.paneRegion()
 	shown := region.sessions[pane]
 	session, found := a.sessionByID(shown)
 	archived := found && session.Archived
 	return paneLeafState{
-		live:    region.active == pane && !archived,
+		live:    region.active == pane && shown == a.sessionID && !archived,
 		session: shown,
 		present: shown == "" || (found && !archived),
 	}
@@ -860,11 +871,7 @@ func (a *App) sessionPaneLeaf(leaf worklayout.Leaf, rects, dropRects func() map[
 			// A leaf holds its conversation's images for as long as it exists
 			// (section 9): closing one releases only what no other leaf still
 			// shows.
-			shown := state.session
-			if state.live {
-				shown = a.sessionID
-			}
-			a.retainPaneMedia(id, shown)
+			a.retainPaneMedia(id, state.session)
 			if header {
 				a.sessionPaneHeader(leaf, state.session, state.present, width)
 			}
@@ -879,7 +886,7 @@ func (a *App) sessionPaneLeaf(leaf worklayout.Leaf, rects, dropRects func() map[
 					// with its own cache and scroll: position, tail-following
 					// and projected rows are the leaf's state, not the window's
 					// (section 10).
-					a.selectedChatView(a.livePaneFrame(id, width()))
+					a.selectedChatView(a.livePaneFrame(id, width))
 					return
 				}
 				a.sessionPaneSummary(leaf, session, state.present)
@@ -926,18 +933,12 @@ func (a *App) paneHeaderTitle(session string, state paneHeaderState) string {
 // The header follows its conversation's metadata on its own, so an activity
 // change redraws the glyph without rebuilding the conversation below it.
 func (a *App) sessionPaneHeader(leaf worklayout.Leaf, session string, present bool, width func() float32) {
-	hovered := ui.NewSignal(false)
 	ui.DynamicOn(func() paneHeaderState {
 		a.paneSessionUpdates().Get()
 		return a.paneHeaderStateOf(session, present)
 	}, func(state paneHeaderState) {
 		title := a.paneHeaderTitle(session, state)
-		row := ui.Row().Key("pane-header:"+string(leaf.ID)).Style(
-			s.Height(design.WorkspacePaneHeaderHeight), s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true),
-			s.Padding(0, design.WorkspacePaneHeaderPadding), s.Gap(6), s.Align(s.Center),
-		)
-		row.OnHover(func(in bool) { hovered.Set(in) })
-		row.Children(func() {
+		a.paneHeader(leaf, title, func() {
 			if state.present {
 				a.sidebarStatusGlyph(contracts.Session{ID: session, Title: state.title, Branch: state.branch, Status: state.status, Unread: state.unread})
 			}
@@ -954,30 +955,36 @@ func (a *App) sessionPaneHeader(leaf worklayout.Leaf, session string, present bo
 					ui.Text(state.branch).Style(s.MinWidth(0), s.SingleLine(true), s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
 				})
 			}
-			close := inlineIconButton("close", paneCloseLabel(title)).Style(s.NoShrink(true)).OnClick(func() { a.closePane(leaf.ID) })
-			close.Key("pane-close:" + string(leaf.ID))
-			a.paneGrip(leaf, hovered)
 		})
 	})
 }
 
-// paneGrip is a leaf's 6-dot drag grip: its pointer target is the documented 24pt
-// minimum, and it shows for hover, a focus inside the header, a touch screen and
-// while a drag is in flight, so a keyboard or a finger sees it too (section 5).
-func (a *App) paneGrip(leaf worklayout.Leaf, hovered *ui.Signal[bool]) {
+func (a *App) paneHeader(leaf worklayout.Leaf, title string, content func()) {
+	hovered := ui.NewSignal(false)
+	row := ui.Row().Key("pane-header:"+string(leaf.ID)).Style(
+		s.Height(design.WorkspacePaneHeaderHeight), s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true),
+		s.Padding(0, design.WorkspacePaneHeaderPadding), s.Gap(6), s.Align(s.Center),
+	)
+	row.OnHover(func(in bool) { hovered.Set(in) })
+	row.Children(func() {
+		content()
+		close := inlineIconButton("close", paneKindCloseLabel(leaf.Kind, title)).Style(s.NoShrink(true)).OnClick(func() { a.closePane(leaf.ID) })
+		close.Key("pane-close:" + string(leaf.ID))
+		a.paneGrip(leaf, title, func() bool {
+			return a.touchPointer() || a.paneDropSignal().Get().Header || hovered.Get() || row.FocusWithin()
+		})
+	})
+}
+
+func (a *App) paneGrip(leaf worklayout.Leaf, title string, visible func() bool) {
 	hit := design.WorkspacePaneGripHit
-	grip := ui.Box().Key("pane-grip:"+string(leaf.ID)).Label(paneKindGripLabel(leaf.Kind, a.paneLeafTitle(leaf))).
+	grip := ui.Box().Key("pane-grip:"+string(leaf.ID)).Label(paneKindGripLabel(leaf.Kind, title)).
 		Role(ui.RoleButton).Focusable().Style(
 		s.Width(hit), s.Height(hit), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center),
 		s.TextColor(a.palette.Muted), s.Radius(hit/2), s.Cursor(s.CursorGrab),
 	)
-	grip.Hidden(func() bool {
-		if a.touchPointer() || a.paneDrop().Header {
-			return false
-		}
-		return !hovered.Get() && !grip.FocusWithin()
-	})
-	grip.DragFrom(func() any {
+	grip.Hidden(func() bool { return !visible() })
+	grip.DragLook(designsystem.DragLift()).DragFrom(func() any {
 		session := a.paneSession(leaf.ID)
 		return paneDrag{kind: worklayout.PayloadPaneHeader, pane: leaf.ID, session: session}
 	})

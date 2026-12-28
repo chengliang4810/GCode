@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/design"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -134,7 +135,7 @@ func TestSidebarTimelineHeadingsFollowCalendarBuckets(t *testing.T) {
 		seen[row.Key]++
 		headings = append(headings, row.Key)
 	}
-	want := []string{"timeline:today", "timeline:yesterday", "timeline:daysAgo", "timeline:thisWeek", "timeline:lastWeek", "timeline:thisMonth", "timeline:lastMonth", "timeline:older"}
+	want := []string{"timeline:today", "timeline:yesterday", "timeline:daysAgo:3", "timeline:thisWeek", "timeline:lastWeek", "timeline:thisMonth", "timeline:lastMonth", "timeline:older"}
 	if len(headings) != len(want) {
 		t.Fatalf("timeline headings wrong: %v", headings)
 	}
@@ -145,6 +146,130 @@ func TestSidebarTimelineHeadingsFollowCalendarBuckets(t *testing.T) {
 	}
 	if rows := sessionRows(a.sidebarRows()); len(rows) != 8 {
 		t.Fatalf("timeline lost conversations: %d", len(rows))
+	}
+}
+
+func TestSidebarTimelineCalendarBoundaries(t *testing.T) {
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := func(value string) time.Time {
+		t.Helper()
+		at, err := time.ParseInLocation("2006-01-02 15:04", value, ny)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	for _, tc := range []struct {
+		name, now, at, en, zh string
+	}{
+		{"month yesterday", "2026-05-01 12:00", "2026-04-30 12:00", "Yesterday", "昨天"},
+		{"local midnight", "2026-05-01 00:30", "2026-04-30 23:50", "Yesterday", "昨天"},
+		{"month monday", "2026-05-01 00:30", "2026-04-27 12:00", "This week", "本周"},
+		{"month sunday", "2026-05-01 00:30", "2026-04-26 12:00", "This week", "上周"},
+		{"month last week", "2026-05-01 00:30", "2026-04-20 12:00", "Last week", "上周"},
+		{"month previous sunday", "2026-05-01 00:30", "2026-04-19 12:00", "Last week", "上月"},
+		{"year yesterday", "2027-01-01 00:30", "2026-12-31 23:50", "Yesterday", "昨天"},
+		{"year monday", "2027-01-01 00:30", "2026-12-28 12:00", "This week", "本周"},
+		{"year last week", "2027-01-01 00:30", "2026-12-21 12:00", "Last week", "上周"},
+		{"leap day", "2024-03-01 00:30", "2024-02-29 23:50", "Yesterday", "昨天"},
+		{"leap monday", "2024-03-01 00:30", "2024-02-26 12:00", "This week", "本周"},
+		{"leap last week", "2024-03-01 00:30", "2024-02-19 12:00", "Last week", "上周"},
+		{"spring forward", "2026-03-09 00:30", "2026-03-08 00:15", "Yesterday", "昨天"},
+		{"short day", "2026-03-09 00:30", "2026-03-07 23:45", "2 days ago", "2 天前"},
+		{"spring sunday", "2026-03-13 00:30", "2026-03-08 00:15", "This week", "上周"},
+		{"fall back", "2026-11-02 00:30", "2026-11-01 00:15", "Yesterday", "昨天"},
+		{"long day", "2026-11-01 23:45", "2026-11-01 00:15", "Today", "今天"},
+		{"fall sunday", "2026-11-06 00:30", "2026-11-01 00:15", "This week", "上周"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now, at := local(tc.now), local(tc.at).UTC()
+			for language, want := range map[string]string{"en": tc.en, "zh-CN": tc.zh} {
+				if _, got := timelineHeading(at, now, language); got != want {
+					t.Errorf("%s: %s relative to %s = %q, want %q", language, at, now, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestSidebarTimelineDistinctRecentDays(t *testing.T) {
+	for _, tc := range []struct{ language, two, three string }{
+		{"en", "2 days ago", "3 days ago"},
+		{"zh-CN", "2 天前", "3 天前"},
+	} {
+		t.Run(tc.language, func(t *testing.T) {
+			var a App
+			a.state.Settings.SidebarGrouping = "timeline"
+			a.state.Settings.General.Language = tc.language
+			now := time.Date(2026, 9, 18, 12, 0, 0, 0, time.Local)
+			for _, days := range []int{3, 2} {
+				for _, hour := range []int{1, 2} {
+					a.state.Sessions = append(a.state.Sessions, contracts.Session{
+						ID: fmt.Sprintf("%d-%d", days, hour), UpdatedAt: now.AddDate(0, 0, -days).Add(time.Duration(hour) * time.Hour),
+					})
+				}
+			}
+			rows := a.buildSidebarRows(now)
+			want := []string{"timeline:daysAgo:2", "session:2-2", "session:2-1", "timeline:daysAgo:3", "session:3-2", "session:3-1"}
+			if len(rows) != len(want) {
+				t.Fatalf("got %d rows, want two headings and four conversations", len(rows))
+			}
+			for i, key := range want {
+				if rows[i].Key != key {
+					t.Errorf("row %d = %q, want %q", i, rows[i].Key, key)
+				}
+			}
+			if rows[0].Header != tc.two || rows[3].Header != tc.three {
+				t.Errorf("wrong headings: %q, %q", rows[0].Header, rows[3].Header)
+			}
+		})
+	}
+}
+
+func TestSidebarTimelineOrdersPinsByUpdate(t *testing.T) {
+	var a App
+	a.state.Settings.SidebarGrouping = "timeline"
+	now := time.Date(2026, 9, 18, 12, 0, 0, 0, time.Local)
+	yesterday := now.AddDate(0, 0, -1)
+	a.state.Sessions = []contracts.Session{
+		{ID: "pin", Pinned: true, UpdatedAt: yesterday},
+		{ID: "new", UpdatedAt: now},
+		{ID: "old", UpdatedAt: yesterday.Add(-time.Hour)},
+	}
+	rows := a.buildSidebarRows(now)
+	want := []string{"timeline:today", "session:new", "timeline:yesterday", "session:pin", "session:old"}
+	if len(rows) != len(want) {
+		t.Fatalf("got %d rows, want %d with a single heading per day", len(rows), len(want))
+	}
+	for i, key := range want {
+		if rows[i].Key != key {
+			t.Errorf("row %d = %q, want %q", i, rows[i].Key, key)
+		}
+	}
+}
+
+func TestSidebarTimelineRevealsOlderPinBeyondFirstPage(t *testing.T) {
+	var a App
+	a.state.Settings.SidebarGrouping = "timeline"
+	now := time.Now()
+	pin := contracts.Session{ID: "old-pin", Pinned: true, UpdatedAt: now.AddDate(0, 0, -1)}
+	a.state.Sessions = []contracts.Session{pin}
+	for i := range design.Sidebar().PageSize + 1 {
+		a.state.Sessions = append(a.state.Sessions, contracts.Session{ID: fmt.Sprint(i), UpdatedAt: now})
+	}
+	if rows := sessionRows(a.sidebarRows()); len(rows) != design.Sidebar().PageSize || rows[0].Pinned {
+		t.Fatal("an older pin displaced a recent conversation")
+	}
+	a.revealSidebarSession(pin)
+	rows := a.sidebarRows()
+	if i := a.prepareSidebarList(rows); i < 0 || rows[i].Session.ID != pin.ID {
+		t.Fatal("the old pin was not revealed in the timeline")
+	}
+	if next := sessionRows(a.sidebarRows()); len(next) != len(a.state.Sessions) || next[len(next)-1].ID != pin.ID {
+		t.Fatal("timeline lost the revealed page")
 	}
 }
 

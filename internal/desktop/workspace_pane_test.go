@@ -27,7 +27,7 @@ func conversationLeaf(id worklayout.PaneID) worklayout.Leaf {
 // active leaf's own cache and scroll, laid out at the width the tester gives
 // the view.
 func chatPaneFrame(a *App, width float32) paneFrame {
-	return a.livePaneFrame(a.paneRegion().active, width)
+	return a.livePaneFrame(a.paneRegion().active, func() float32 { return width })
 }
 
 // splitTestApp opens two conversation leaves and returns the app, its tester and
@@ -139,15 +139,101 @@ func TestSplitLeafHeaderAndGrip(t *testing.T) {
 	if _, ok := tt.Find(gripLabel); !ok {
 		t.Fatal("the grip stays hidden while the header is hovered")
 	}
-	// A focus inside the header shows it too, so a keyboard reaches it.
-	if err := tt.Focus(paneCloseName(title)); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := tt.Find(gripLabel); !ok {
-		t.Fatal("the grip stays hidden while the header holds the focus")
+	tt.MoveTo(conversationAreaBox(t, tt).Center())
+	if _, ok := tt.Find(gripLabel); ok {
+		t.Fatal("the grip stayed visible after leaving the header")
 	}
 	if a.paneDrop().Header {
 		t.Fatal("no drag is in flight here")
+	}
+}
+
+func TestPaneHeaderKeyboardGrip(t *testing.T) {
+	for _, mode := range []string{"light", "dark"} {
+		t.Run(mode, func(t *testing.T) {
+			a := testApp(t)
+			terminal := addDesktopTerminal(t, a)
+			a.state.Settings.Appearance.Mode = mode
+			a.state.Settings.Appearance.ThemeID = "gcode-" + mode
+			a.saveSettings()
+			a.sidebar = false
+			session := a.state.Sessions[0]
+			a.selectSession(session.ID)
+			tt := ui.NewTester(a.View, 2000, 880)
+			t.Cleanup(tt.Close)
+			tt.Frame()
+			if _, ok := a.openTerminalPane(firstConversationPane, worklayout.SideRight, terminal); !ok {
+				t.Fatal("could not split off the terminal")
+			}
+			if _, ok := a.openWorkspacePane(firstConversationPane, worklayout.SideRight, workbench.TabRef{}); !ok {
+				t.Fatal("could not split off the workspace")
+			}
+			tt.Frame()
+			if a.palette.Dark != (mode == "dark") {
+				t.Fatalf("expected %s theme", mode)
+			}
+			tt.MoveTo(conversationAreaBox(t, tt).Center())
+			for _, label := range []string{"conversation " + session.Title, "terminal Terminal", "workspace Workspace"} {
+				t.Run(label, func(t *testing.T) {
+					closeLabel, gripLabel := "Close "+label, "Move "+label
+					if _, ok := tt.Find(gripLabel); ok {
+						t.Fatal("grip visible before keyboard focus")
+					}
+					if err := tt.Focus(closeLabel); err != nil {
+						t.Fatal(err)
+					}
+					tt.Key(ui.Shift, ui.KeyTab)
+					tt.Key(0, ui.KeyTab)
+					if !tt.Focused(closeLabel) {
+						t.Fatal("Tab did not reach the close button")
+					}
+					captureTitlebarImage(t, "split-"+mode+"-"+strings.Fields(label)[0], tt)
+					grip, visible := tt.Find(gripLabel)
+					if !visible || grip.W < design.WorkspacePaneGripHit || grip.H < design.WorkspacePaneGripHit {
+						t.Fatalf("close button focus did not reveal a full grip: %+v", grip)
+					}
+					tt.Key(0, ui.KeyTab)
+					if !tt.Focused(gripLabel) {
+						t.Fatal("Tab skipped the grip")
+					}
+					tt.Key(0, ui.KeyTab)
+					if _, ok := tt.Find(gripLabel); ok {
+						t.Fatal("grip visible after focus left the header")
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestPaneHeaderDragRevealsAdjacentGrip(t *testing.T) {
+	a, tt, leaves := splitTestApp(t)
+	from := paneGrip(t, tt, a.sessionOfLeaf(leaves[0].ID).Title)
+	other := paneGripName(a.sessionOfLeaf(leaves[1].ID).Title)
+	if _, ok := tt.Find(other); ok {
+		t.Fatal("adjacent grip visible before the drag")
+	}
+	tt.Press(from, 0)
+	held := ui.Point{X: from.X - 10, Y: from.Y}
+	tt.MoveTo(held)
+	tt.Frame()
+	if !a.paneDrop().Header {
+		t.Fatal("header drag did not start")
+	}
+	captureTitlebarImage(t, "split-drag", tt)
+	if _, ok := tt.Find(other); !ok {
+		t.Fatal("adjacent grip stayed hidden during the drag")
+	}
+	held.Y = 2
+	tt.MoveTo(held)
+	tt.Frame()
+	if _, ok := tt.Find(other); !ok || a.paneDrop().Target != "" {
+		t.Fatal("leaving the drop area should clear only the preview")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Release(held)
+	if _, ok := tt.Find(other); ok || a.paneDrop().Header {
+		t.Fatal("cancel did not hide the adjacent grip")
 	}
 }
 

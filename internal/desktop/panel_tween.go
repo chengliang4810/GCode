@@ -8,20 +8,18 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Panels open and close over a short eased width tween instead of appearing
-// in one frame: the reference shell's PANEL_RESIZE (180ms, CSS ease), stretched
-// by the square root of the distance so a wide column travels at about the
-// pace of the sidebar, up to 240ms. A live drag never eases — it follows the
-// pointer — and reduced motion snaps.
+// Reversals travel only the remaining distance. Never ease a live drag.
 const (
-	panelTweenBase      = 180 * time.Millisecond
-	panelTweenReference = float32(256) // the sidebar's default width
-	panelTweenMaxScale  = float32(4) / 3
-	panelTweenFrame     = 16 * time.Millisecond
+	panelTweenBase  = 200 * time.Millisecond
+	panelTweenMin   = 80 * time.Millisecond
+	panelTweenMax   = 240 * time.Millisecond
+	panelTweenFrame = 16 * time.Millisecond
 )
 
-// panelEase is the reference's PANEL_RESIZE curve (CSS ease).
-var panelEase = ui.CubicBezier(0.25, 0.1, 0.25, 1)
+var (
+	panelEnterEase = ui.CubicBezier(.165, .84, .44, 1)
+	panelLeaveEase = ui.CubicBezier(.32, .72, 0, 1)
+)
 
 // panelWidthTween eases one column between two widths. The endpoint is read
 // from the live target every frame, so a column lands where its layout puts it
@@ -31,6 +29,7 @@ type panelWidthTween struct {
 	from     float32
 	started  time.Time
 	duration time.Duration
+	closing  bool
 }
 
 func (t *panelWidthTween) begin(now time.Time, from, to float32, reduced bool) {
@@ -38,28 +37,35 @@ func (t *panelWidthTween) begin(now time.Time, from, to float32, reduced bool) {
 		t.running = false
 		return
 	}
-	distance := float32(math.Abs(float64(to - from)))
-	scale := min(max(float32(math.Sqrt(float64(distance/panelTweenReference))), 1), panelTweenMaxScale)
+	distance := math.Abs(float64(to - from))
+	duration := time.Duration(float64(panelTweenBase) * math.Sqrt(distance/256))
 	t.running = true
 	t.from = from
 	t.started = now
-	t.duration = time.Duration(float64(panelTweenBase) * float64(scale))
+	t.closing = to < from
+	if t.closing {
+		duration = duration * 4 / 5
+	}
+	t.duration = min(max(duration, panelTweenMin), panelTweenMax)
 }
 
 // value is the width to paint this frame. target is the width the layout asks
 // for now; a finished or absent tween is exactly the target.
-func (t *panelWidthTween) value(target float32) float32 {
-	c := ui.Current()
+func (t *panelWidthTween) value(now time.Time, target float32) float32 {
 	if !t.running {
 		return target
 	}
-	elapsed := c.Now().Sub(t.started)
+	elapsed := now.Sub(t.started)
 	if elapsed >= t.duration {
 		t.running = false
 		return target
 	}
 	progress := min(max(float32(elapsed)/float32(t.duration), 0), 1)
-	return t.from + (target-t.from)*panelEase(progress)
+	ease := panelEnterEase
+	if t.closing {
+		ease = panelLeaveEase
+	}
+	return t.from + (target-t.from)*ease(progress)
 }
 
 // panelContentWidth is the width a pane lays its content out at while its
@@ -121,12 +127,12 @@ func (a *App) layoutPanels(viewport float32, open [3]bool, reduced bool) {
 	}
 	now := c.Now()
 	for i := range a.panelTween {
-		if a.panelMotion[i] {
+		if a.panelMotion[i] || reduced && a.panelTween[i].running {
 			a.panelMotion[i] = false
 			a.panelTween[i].begin(now, a.panelPainted[i], targets[i], reduced)
 			a.panelContent[i] = panelContentWidth(a.panelPainted[i], a.panelPainted[i], targets[i])
 		}
-		a.panelPainted[i] = a.panelTween[i].value(targets[i])
+		a.panelPainted[i] = a.panelTween[i].value(now, targets[i])
 		if a.panelTween[i].running {
 			// Keep the column in the layout until it has finished leaving.
 			switch i {

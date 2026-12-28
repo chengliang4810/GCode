@@ -196,10 +196,17 @@ func HandleSegment(line Line, crossings []float64) Segment {
 	return segment
 }
 
-// Hit reports whether a pointer at the given coordinate along the seam grabs the
-// handle. Crossing points are the visual cross anchor and never respond, and the
-// seam's edge segments never respond because only the capsule is grabbable. Hit
-// decides along the seam only; the caller applies the perpendicular hit width.
+// DragSpan leaves room for the perpendicular splitter at either endpoint.
+// The painted grip stays small while the border remains easy to grab.
+func (s Segment) DragSpan() Span {
+	if !s.OK {
+		return Span{}
+	}
+	inset := min(float64(HandleHitPoints)/2, s.Span.Len()/4)
+	return Span{Start: s.Span.Start + inset, End: s.Span.End - inset}
+}
+
+// Hit checks the usable part of the border along its axis.
 func (s Segment) Hit(at float64) bool {
 	if !s.OK {
 		return false
@@ -209,7 +216,8 @@ func (s Segment) Hit(at float64) bool {
 			return false
 		}
 	}
-	return at >= s.Grip.Start && at <= s.Grip.End
+	span := s.DragSpan()
+	return at >= span.Start && at <= span.End
 }
 
 // interior keeps the crossings strictly inside the seam, sorted and de-duplicated:

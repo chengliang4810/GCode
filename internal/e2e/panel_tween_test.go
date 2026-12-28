@@ -91,19 +91,21 @@ func TestDesktopLocalPanelToggleHeight(t *testing.T) {
 				for _, direction := range []struct{ name, key string }{
 					{"close", panel.closeKey}, {"open", panel.openKey},
 				} {
-					start := time.Now()
+					headless := os.Getenv("GCODE_E2E_HEADLESS") == "1"
 					app.act(direction.key, "press", "")
+					start := time.Now()
 					var samples []panelMotionSample
 					intermediate := 0
 					lastIntermediate := float64(0)
 					for time.Since(start) < 340*time.Millisecond {
-						// Keep sampling real input-driven frames if another
-						// window obscures this owned test process. MyGo holds
-						// timer-only frames while a native window is occluded.
-						if err := app.client.call("input", map[string]any{"events": []map[string]any{{
-							"type": "pointerMove", "x": 600 + len(samples)%2, "y": 300,
-						}}}, nil); err != nil {
-							t.Fatal(err)
+						// Native windows can be occluded. In memory the tree call
+						// already settles the frame, so take one round trip per sample.
+						if !headless {
+							if err := app.client.call("input", map[string]any{"events": []map[string]any{{
+								"type": "pointerMove", "x": 600 + len(samples)%2, "y": 300,
+							}}}, nil); err != nil {
+								t.Fatal(err)
+							}
 						}
 						tree, err := app.client.tree()
 						if err != nil {
@@ -149,7 +151,11 @@ func TestDesktopLocalPanelToggleHeight(t *testing.T) {
 								app.capture(panel.name + "-" + direction.name + "-during")
 							}
 						}
-						time.Sleep(12 * time.Millisecond) // Sampling cadence, not a completion condition.
+						if intermediate >= 2 || !headless {
+							time.Sleep(12 * time.Millisecond)
+						} else {
+							time.Sleep(4 * time.Millisecond)
+						}
 					}
 					name := panel.name + "-" + direction.name
 					if err := storage.WriteJSON(filepath.Join(app.artifacts, name+"-samples.json"), samples); err != nil {

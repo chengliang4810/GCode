@@ -6,6 +6,7 @@ import (
 	"gcode/internal/assets"
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/worklayout"
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -93,6 +94,7 @@ func (a *App) renderSessionRow(session contracts.Session, renameActive, selected
 		})
 	}
 	row.ContextMenu(func(menu *ui.Menu) {
+		designsystem.Menu(menu)
 		if !renameActive {
 			menu.Item(tr("Rename")).Icon(sidebarSessionMenuIcons["pen"]).OnClick(func() { a.startSidebarRename(session.ID) })
 		}
@@ -100,12 +102,9 @@ func (a *App) renderSessionRow(session contracts.Session, renameActive, selected
 		if session.Pinned {
 			pinLabel = "Unpin"
 		}
-		menu.Item(tr(pinLabel)).Icon(sidebarSessionMenuIcons["pin"]).OnClick(func() {
-			pin := !session.Pinned
-			target := session
-			target.Pinned = pin
-			a.revealSidebarSession(target)
-			a.dispatch(contracts.UpdateSession{ID: session.ID, Pinned: &pin})
+		_, pending := a.sidebarUI.pendingPins[session.ID]
+		menu.Item(tr(pinLabel)).Icon(sidebarSessionMenuIcons["pin"]).Disabled(pending).OnClick(func() {
+			a.toggleSidebarPin(session)
 		})
 		if len(a.state.SessionGroups) > 0 || session.GroupID != "" {
 			menu.Submenu(tr("Move to group"), func(menu *ui.Menu) {
@@ -260,7 +259,7 @@ func (a *App) sidebarSessionGrip(session contracts.Session, hovered *ui.Signal[b
 	)
 	grip.Hidden(func() bool { return !hovered.Get() && !a.paneDrop().Active })
 	grip.OnClick(func() { a.openSessionBeside(session.ID) })
-	grip.DragFrom(func() any {
+	grip.DragLook(designsystem.DragLift()).DragFrom(func() any {
 		pane, _ := a.paneSessionLeaf(session.ID)
 		return paneDrag{kind: worklayout.PayloadSession, pane: pane, session: session.ID, label: session.Title}
 	})

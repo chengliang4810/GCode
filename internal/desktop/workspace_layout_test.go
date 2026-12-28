@@ -1281,3 +1281,36 @@ func TestCanvasReturnDoesNotParkTheOldProjectsSessionInTheTargetLeaf(t *testing.
 		t.Fatalf("the canvas return changed fieldnotes' other leaf to %q, want chat-0", got)
 	}
 }
+
+func TestFirstProjectRestoresSplitBeforeSwitch(t *testing.T) {
+	a := testApp(t)
+	project := a.projectID
+	first, second := a.state.Sessions[0].ID, a.state.Sessions[1].ID
+	other := addDesktopProject(t, a)
+	tt := ui.NewTester(a.View, 1600, 880)
+	tt.Frame()
+	a.selectSession(first)
+	a.openSessionBeside(second)
+	tt.Frame()
+	a.savePaneLayout()
+	if len(worklayout.Leaves(a.paneRegion().tree)) != 2 {
+		t.Fatal("no original split")
+	}
+	reopened, err := NewWithOptions(a.service, Options{KeepServiceOpen: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	ui.NewTester(reopened.View, 1600, 880).Frame()
+	if reopened.projectID != project || len(worklayout.Leaves(reopened.paneRegion().tree)) != 2 || reopened.paneRegion().active != a.paneRegion().active {
+		t.Fatalf("initial layout %s active %s want %s active %s loaded %+v original %+v", reopened.projectID, reopened.paneRegion().active, project, a.paneRegion().active, reopened.state.Settings.WorkspaceLayouts[project], a.state.Settings.WorkspaceLayouts[project])
+	}
+	reopened.selectComposerProject(projectBy(t, reopened, other))
+	snap, err := a.service.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(worklayout.Leaves(mustDecode(t, snap.Settings.WorkspaceLayouts[project]))) != 2 {
+		t.Fatal("switch erased first project split")
+	}
+}

@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"math"
 
 	"github.com/egoist/mygo/style"
@@ -149,11 +150,9 @@ func (s *State) imageDialog() {
 	c := ui.Current()
 	p := s.palette()
 	size := c.Size()
-	ui.DialogBase(s.imageOpen, func(backdrop, panel ui.Element) {
-		backdrop.Style(style.Background(style.RGBA(0, 0, 0, .8)))
+	designsystem.ImagePreview(s.imageOpen, p, func(panel ui.Element) {
 		panel.Style(style.Width(func() float32 { return max(300, size.Get().Width-64) }),
-			style.Height(func() float32 { return max(200, size.Get().Height-64) }),
-			style.Radius(10), style.Background(p.Background), style.Padding(8))
+			style.Height(func() float32 { return max(200, size.Get().Height-64) }))
 		d := s.documents[s.imageID]
 		if d == nil || d.image == nil {
 			return
