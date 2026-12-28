@@ -3,11 +3,11 @@ package host
 import (
 	"context"
 	"encoding/json"
+	"gcode/internal/agent"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -21,9 +21,9 @@ import (
 func TestLiveUnifiedShellUsesHostRuntime(t *testing.T) {
 
 	script, command, shell := "verify.sh", "source ./verify.sh", "Bash"
-	body := `printf 'Bash|%s|%s' "$BASH_VERSION" "$PWD" > shell-proof.txt`
-	if runtime.GOOS == "windows" {
-		script, command, shell = "", `echo "fastsh|$FASTSH_NO_BUILTIN|$PWD" > shell-proof.txt`, "fastsh"
+	body := `printf 'Bash|%s|%s' "$BASH_VERSION" "$(pwd -W 2>/dev/null || pwd)" > shell-proof.txt`
+	if agent.DetectShell().Name != "bash" {
+		script, command, shell = "", `[IO.File]::WriteAllText((Join-Path $PWD 'shell-proof.txt'), "PowerShell|$($PSVersionTable.PSVersion)|$PWD")`, "PowerShell"
 	}
 	prompt := "Call shell with command `" + command + "` exactly once. The command writes a file. Empty stdout means success. Do not read or verify the file. Immediately after the shell call reply with exactly GCODE_HOST_SHELL_OK as plain text."
 	workspace := liveWorkspace(t)
@@ -43,7 +43,7 @@ func TestLiveUnifiedShellUsesHostRuntime(t *testing.T) {
 	}
 	proof, err := os.ReadFile(filepath.Join(workspace, "shell-proof.txt"))
 	parts := strings.SplitN(strings.TrimPrefix(string(proof), "\ufeff"), "|", 3)
-	if err != nil || len(parts) != 3 || parts[0] != shell || parts[1] == "" || shell == "fastsh" && parts[1] != "rg" {
+	if err != nil || len(parts) != 3 || parts[0] != shell || parts[1] == "" {
 		t.Fatalf("host shell proof is invalid: %q, %v", proof, err)
 	}
 	expected, err := os.Stat(workspace)

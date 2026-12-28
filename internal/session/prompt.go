@@ -29,6 +29,7 @@ func markdownPrompt(name string) string {
 }
 
 type Prompt struct {
+	Shell        string
 	Directory    string
 	Instructions []resources.Instruction
 	ModelID      string
@@ -73,7 +74,7 @@ func (b *systemBuilder) markdown(name string, args ...any) {
 	b.add(name, "session/prompts/"+name+".md", text)
 }
 
-func (b *systemBuilder) tools(active map[string]bool, engine browser.Engine) {
+func (b *systemBuilder) tools(active map[string]bool, engine browser.Engine, shell string) {
 	var tools, rules []string
 	for _, name := range []string{"read", "shell", "edit", "write"} {
 		if !active[name] {
@@ -107,10 +108,16 @@ func (b *systemBuilder) tools(active map[string]bool, engine browser.Engine) {
 	rules = append(rules, markdownPrompt("rules"))
 	b.add("rules", "session/prompts/rules.md", "<rules>\n"+strings.Join(rules, "\n")+"\n</rules>")
 	if active["shell"] {
-		b.add("shell", "agent/shell.md", agent.EnvironmentInstructions(contracts.DefaultShell()))
+		b.add("shell", "agent/shell.md", agent.EnvironmentInstructions(shell))
 	}
 	if active["shell"] || active["subagent"] {
 		b.markdown("background")
+	}
+	if active["bash_output"] {
+		b.markdown("bash_output")
+	}
+	if active["kill_shell"] {
+		b.markdown("kill_shell")
 	}
 	if active["task_status"] {
 		b.markdown("task_status")
@@ -147,7 +154,7 @@ func (p Prompt) Apply(req *model.Request, goal string) {
 	}
 	var b systemBuilder
 	b.markdown("base")
-	b.tools(active, p.Browser)
+	b.tools(active, p.Browser, p.Shell)
 	b.project(p.Instructions)
 	if p.Skills != "" && (active["read"] || active["shell"]) {
 		reader := "the read tool"

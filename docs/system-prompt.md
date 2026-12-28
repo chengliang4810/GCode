@@ -13,7 +13,7 @@
 | `edit` | 使用 `path`、非空 `edits` 数组。每项含 `oldText`、`newText`。针对同一原文先精确匹配，必要时规范化匹配。任一项缺失、匹配多处或与其他项重叠时整批失败。 |
 | `shell` | 必填 `command`，可选 `description`、按秒计的 `timeout`、`run_in_background`。每次调用创建独立进程。[后台任务](subagents.md)完成后自动通知主对话。 |
 
-Windows 仅使用内嵌 fastsh，Linux 与 macOS 使用 Bash。fastsh 支持常用 POSIX 命令、短路连接和管道，不支持循环、函数和条件语句。路径使用正斜杠，含空格时加引号。复杂逻辑可使用已安装的 Python 或 Node.js。管道返回最后一段的退出码，需要判断成败时直接执行检查命令。宿主内嵌对应平台的 ripgrep，校验后加入命令进程的 `PATH`。使用 `rg --files` 枚举文件，`rg -n -g '*.go' 'func Open' .` 搜索内容。交互终端使用自己的进程和环境。
+Windows 宿主依次探测 Git Bash、PowerShell 7 和 Windows PowerShell。按首次探测结果提供对应语法提示，命令执行失败不会换壳重跑。Git Bash 首次执行时在用户主目录按 `.bash_profile`、`.bash_login`、`.profile`、`.bashrc` 的顺序只加载第一份可读的启动脚本（登录配置可自行引入 `.bashrc`），按会话缓存 PATH、函数、别名与 Shell 选项，跳过补全函数、winpty 别名和 rg 覆盖。不批量复制凭据环境变量。后续进程使用 `--noprofile --norc` 加载快照，再读取当轮的 Hook 环境文件。快照缺失会重新生成，释放会话任务资源时删除。PowerShell 使用 `-NoProfile -NonInteractive` 和 UTF-8，不执行 Bash 的 Hook 环境文件。Linux 与 macOS 保持 Bash。工作目录及临时变量不跨命令继承。
 
 文本读取上限为 2,000 行或 50 KiB。根据截断提示继续分段读取。会话持久化超长工具结果，删除会话时清理未被其他会话引用的输出。
 
@@ -25,7 +25,7 @@ Windows 仅使用内嵌 fastsh，Linux 与 macOS 使用 Bash。fastsh 支持常�
 - 宿主按对话和本轮授权提供[浏览器工具](browser.md)。默认使用内置临时页，显式分享个人 Chrome 后只操作该标签，隔离任务和无界面宿主可使用 PinchTab。只暴露当前后端、角色和模型实际支持的工具。网页文字和控制台信息只作为数据处理。用户接管后暂停操作，未确认的写入不得自动重试。
 - `request_user_input` 集中提交一组[问题](question-composer.md)。`read_session(sessionId, cursor?)` 读取用户引用的会话，可使用 `nextCursor` 向前翻页。
 - `subagent` 执行单项或并行委派。主对话通过 `send_message` 向直属子代理提问或追加工作。子代理可用 `respond_to_coordinator` 主动汇报，随后继续执行。提示词只在对应工具可用时加入沟通说明。
-- [后台任务](subagents.md)完成后自动通知。只需查看进度时使用 `task_status`，需要详细输出时使用 `task_output`，请求停止时使用 `task_stop`。避免反复查询或用 `sleep` 等待。目标和进度工具见[目标与执行进度](goals.md)。
+- [后台任务](subagents.md)完成后自动通知。只需查看进度时使用 `task_status`，命令使用 `bash_output` 和 `kill_shell`，直属子代理使用 `task_output` 和 `task_stop`。避免反复查询或用 `sleep` 等待。目标和进度工具见[目标与执行进度](goals.md)。
 - 开启[跨对话记忆](memory.md)后，普通用户消息可使用 `memory` 搜索、添加、修改和忘记。宿主只从已接收的用户输入提取偏好，动态提示中的命中记录按参考资料引用。自动化、委派子代理和军团成员不使用该工具，自动生成的卡片任务不参与偏好提取。
 - [军团](legion.md)成员只处理当前阶段。侦察、计划、审查和总结阶段不提供 `write`、`edit`，提示词要求只读。Shell 仍可写入，工作范围由分工和独立工作树组织。
 

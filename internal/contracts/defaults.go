@@ -3,7 +3,6 @@ package contracts
 import (
 	"errors"
 	"math"
-	"runtime"
 )
 
 var ErrSettingsChanged = errors.New("settings changed elsewhere; review the current settings and try again")
@@ -66,13 +65,6 @@ func (g GeneralSettings) SubagentConcurrencyLimit() int {
 		return DefaultAgentConcurrency
 	}
 	return g.SubagentConcurrency
-}
-
-func DefaultShell() string {
-	if runtime.GOOS == "windows" {
-		return "fastsh"
-	}
-	return "bash"
 }
 
 func DefaultSettings() Settings {

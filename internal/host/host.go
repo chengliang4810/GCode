@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"errors"
+	"gcode/internal/agent"
 	"gcode/internal/automation"
 	"gcode/internal/board"
 	"gcode/internal/contracts"
@@ -83,6 +84,7 @@ type Host struct {
 	cancel          context.CancelFunc
 	workers         sync.WaitGroup
 	runtimes        map[string]*sessions.Runtime
+	shellRuntime    func() agent.ShellRuntime
 	sessionTools    map[string]*sessionToolSet
 	projectScans    workspace.Scans
 	// background is canceled when the host closes; asynchronous hooks use it
@@ -102,7 +104,7 @@ func Open(options Options) (*Host, error) {
 	if client == nil {
 		client = model.NewClient()
 	}
-	e := &Host{storage: options.Storage, client: client, runs: map[string]*sessions.Execution{}, terminals: terminalhost.Processes{}}
+	e := &Host{shellRuntime: sync.OnceValue(agent.DetectShell), storage: options.Storage, client: client, runs: map[string]*sessions.Execution{}, terminals: terminalhost.Processes{}}
 	e.journal = sessionstore.New(e.storage, &e.state)
 	e.library = sessions.NewLibrary(&e.state, &e.journal)
 	e.Files, err = workspace.New(options.Storage.ConfigDirectory(), options.CredentialPaths, e.workspaceRoot)

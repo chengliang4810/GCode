@@ -163,11 +163,11 @@ func TestSessionDeleteCleanupStopsOnlyOwnedBackgroundTasks(t *testing.T) {
 		t.Fatal("delete leaked ownership state or removed unrelated session state")
 	}
 	waitSessionCleanup(t, core)
-	out := callSessionTestTool(t, tools, "task_output", map[string]any{"task_id": taskID, "block": false})
+	out := callSessionTestTool(t, tools, "bash_output", map[string]any{"task_id": taskID, "block": false})
 	if out.Data.(map[string]any)["task"].(map[string]any)["status"] != "killed" {
 		t.Fatalf("cleanup finished before owned task exited: %s", out.Text)
 	}
-	out = callSessionTestTool(t, otherTools, "task_output", map[string]any{"task_id": otherID, "timeout": 10})
+	out = callSessionTestTool(t, otherTools, "bash_output", map[string]any{"task_id": otherID, "timeout": 10})
 	otherTask := out.Data.(map[string]any)["task"].(map[string]any)
 	// Background output includes shell startup warnings from stderr.
 	if otherTask["status"] != "completed" || otherTask["exit_code"] != 0 || !strings.HasSuffix(strings.TrimSpace(otherTask["output"].(string)), "survived") {
@@ -210,7 +210,7 @@ func TestSessionDeletePersistenceFailureKeepsBackgroundOwner(t *testing.T) {
 	if !kept {
 		t.Fatal("failed delete discarded live session ownership")
 	}
-	out := callSessionTestTool(t, tools, "task_output", map[string]any{"task_id": id, "block": false})
+	out := callSessionTestTool(t, tools, "bash_output", map[string]any{"task_id": id, "block": false})
 	if !strings.Contains(out.Text, `"status":"running"`) {
 		t.Fatalf("failed delete killed accepted background work: %s", out.Text)
 	}

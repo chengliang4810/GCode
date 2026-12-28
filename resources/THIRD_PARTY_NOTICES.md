@@ -8,7 +8,7 @@ offline in `licenses/`. The original texts take precedence over this index.
 - [Open Claude UI](https://github.com/Caho1/open-claude-ui) layout and motion references, MIT, copyright 2026 Caho1. See `licenses/open-claude-ui/LICENSE.txt`.
 - Pi coding assistant prompt text: MIT, copyright 2026 Earendil Inc. See `licenses/pi/LICENSE.txt`.
 - Zeron source material, artwork and rendering adapters: MIT, copyright 2026 Wing.
-- MyGo v1.0.0-beta.16 with the `rcode-native-ui.61` patches: MIT, MyGo contributors.
+- MyGo v1.0.0-beta.16 with the `rcode-native-ui.62` patches: MIT, MyGo contributors.
 - Geist and Geist Mono v1.7.2: SIL Open Font License 1.1, The Geist Project Authors.
 - **Solar Icons by 480 Design**: Creative Commons Attribution 4.0 International.
   Imported SVGs retain their source bytes; native controls may resize or tint them.
@@ -32,7 +32,6 @@ offline in `licenses/`. The original texts take precedence over this index.
 - Ghostty-VT native library: MIT at the exact source revision recorded by MyGo;
   the library manifest, known component notices and source details are in
   `licenses/native/`.
-- Windows embeds fastsh 1.6.0 (MIT). See `licenses/native/fastsh.txt` for license and dependency notices.
 - MoeGo v0.1.0-alpha.6 (MIT), copyright 2026 Calcium-Ion. See `licenses/go/moego-MIT.txt`.
 - Embedded ripgrep 15.2.0 is distributed under the MIT license, copyright
   2015 Andrew Gallant. See `licenses/native/ripgrep-MIT.txt`.

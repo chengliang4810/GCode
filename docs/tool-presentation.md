@@ -12,7 +12,7 @@
 | `send_message`、`respond_to_coordinator` | 发消息或汇报进度，折叠时显示摘要，展开后显示正文 |
 | `task_status` | 任务名称、查询时的状态、已运行时间、最近活动及可用的工具和汇报摘要 |
 | `memory` | 搜索、添加、修改或忘记及执行状态。工具记录省略查询、记忆内容、参数和结果中的内部编号 |
-| `task_output`、`task_stop` | 任务名称、输出或停止结果 |
+| `bash_output`、`kill_shell`、`task_output`、`task_stop` | 任务名称、输出或停止结果 |
 | `get_goal`、`create_goal`、`update_goal` | 本次操作的目标和状态 |
 | `update_plan` | 步骤及执行进度 |
 | MCP 工具 | 服务器、工具显示名和实际调用结果 |

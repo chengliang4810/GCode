@@ -54,7 +54,7 @@ func TestToolRowNamesTheBackgroundCommandInsteadOfItsID(t *testing.T) {
 	if len(rows) != 1 {
 		t.Fatalf("background tasks: %+v", rows)
 	}
-	tool := toolRow(t, core, "task_output", `{"task_id":"`+rows[0].ID+`","block":false}`)
+	tool := toolRow(t, core, "bash_output", `{"task_id":"`+rows[0].ID+`","block":false}`)
 	if tool.Summary != "Background check" {
 		t.Fatalf("the row must name the background command: %+v", tool)
 	}

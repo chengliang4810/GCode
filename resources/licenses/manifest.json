@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "noticeSha256": "4d06347972a4dc096d0179fa811cfef46df32e1a4b0075189cadd65364b07a15",
+  "noticeSha256": "138f87c32f4a8c844c80eca520a437ee0fee479ab5e8cd5e7d9752f10995f700",
   "files": [
     {
       "path": "OPEN-ITEMS.md",
@@ -10,8 +10,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 6935,
-      "sha256": "a6859028b5213621c4a6110925307abbed579d27e0acc4f994aec05eef777a6b",
+      "bytes": 6894,
+      "sha256": "90ee91969d8138e7c81de011619f7063fa33189c051bcd0aff4d39283c9665b0",
       "source": "project-maintained component/source index; no substituted license terms"
     },
     {
@@ -481,12 +481,6 @@
       "bytes": 1057,
       "sha256": "bb811a4b485eac3caeb8bdc58bbafb355fbcb6116010a7ea9179e5c70b0bc878",
       "source": "https://raw.githubusercontent.com/google/wuffs-mirror-release-c/7411f488fe2e2c205c3d3b3d28638b7356522930/LICENSE-MIT"
-    },
-    {
-      "path": "native/fastsh.txt",
-      "bytes": 18641,
-      "sha256": "831d6ffeda0985803aeb438dabfc6fd5d1be948b4ba6f3b8e532dbc0ca81097d",
-      "source": "QwinkleTee/fastsh v1.6.0 LICENSE and release THIRD_PARTY_LICENSES.txt"
     },
     {
       "path": "native/ghostty-vt-manifest.json",

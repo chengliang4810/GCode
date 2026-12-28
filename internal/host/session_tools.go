@@ -38,6 +38,7 @@ func (e *Host) hasBackgroundTasksLocked(sessionID string) bool {
 }
 
 func (e *Host) sessionRuntimeTools(session contracts.Session, loaded resources.Runtime) ([]agent.Tool, error) {
+	shell := e.shellRuntime()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.closed {
@@ -50,12 +51,12 @@ func (e *Host) sessionRuntimeTools(session contracts.Session, loaded resources.R
 		e.sessionTools = map[string]*sessionToolSet{}
 	}
 	if owner := e.sessionTools[session.ID]; owner != nil {
-		return e.wrapSessionTools(session.ID, owner.tasks.ToolsForShell(contracts.DefaultShell(), loaded.EnvFile)), nil
+		return e.wrapSessionTools(session.ID, owner.tasks.Tools(loaded.EnvFile)), nil
 	}
 	owner := &sessionToolSet{goals: make(map[string]goals.Scope)}
 	var tools []agent.Tool
 	tools, owner.tasks = agent.NewToolSet(context.Background(), agent.RunToolOptions{
-		Env: loaded.Environment, EnvFile: loaded.EnvFile,
+		Shell: shell, Env: loaded.Environment, EnvFile: loaded.EnvFile,
 		OpenOutput: func(ctx context.Context) (io.WriteCloser, string, error) { return e.openToolOutput(ctx, session) },
 		TaskStarted: func(taskID string) {
 			e.mu.Lock()
@@ -78,16 +79,41 @@ func (e *Host) sessionRuntimeTools(session contracts.Session, loaded resources.R
 
 func (e *Host) wrapSessionTools(sessionID string, tools []agent.Tool) []agent.Tool {
 	for i, inner := range tools {
-		switch inner.Definition().Name {
-		case "task_output", "task_stop":
-			tools[i] = e.sessionTaskTool(sessionID, inner)
+		def := inner.Definition()
+		if def.Name != "bash_output" && def.Name != "kill_shell" {
+			continue
 		}
+		if def.Name == "bash_output" {
+			tools[i] = sessionTool{definition: def, execute: func(ctx context.Context, raw json.RawMessage) (model.ToolOutput, error) {
+				result, err := inner.Execute(ctx, "", raw)
+				data, _ := result.Data.(map[string]any)
+				if err != nil || data["retrieval_status"] != "success" {
+					return result, err
+				}
+				task, _ := data["task"].(map[string]any)
+				id, _ := task["task_id"].(string)
+				if id == "" {
+					return result, errors.New("missing shell task ID")
+				}
+				e.mu.Lock()
+				if owner := e.sessionTools[sessionID]; owner != nil {
+					delete(owner.goals, id)
+				}
+				e.consumeNotificationLocked(sessionID, "background-result-"+id)
+				e.mu.Unlock()
+				return result, err
+			}}
+			def.Name, def.Description = "task_output", "Retrieve a delegated subagent's result. Do not poll."
+		} else {
+			def.Name, def.Description = "task_stop", "Request cancellation of a delegated subagent."
+		}
+		tools = append(tools, e.sessionTaskTool(sessionID, def))
 	}
 	return append(tools, e.taskStatusTool(sessionID))
 }
 
-func (e *Host) sessionTaskTool(parentID string, inner agent.Tool) agent.Tool {
-	return sessionTool{definition: inner.Definition(), execute: func(ctx context.Context, raw json.RawMessage) (model.ToolOutput, error) {
+func (e *Host) sessionTaskTool(parentID string, def model.Tool) agent.Tool {
+	return sessionTool{definition: def, execute: func(ctx context.Context, raw json.RawMessage) (model.ToolOutput, error) {
 		var input struct {
 			TaskID  string `json:"task_id"`
 			Block   *bool  `json:"block"`
@@ -100,21 +126,10 @@ func (e *Host) sessionTaskTool(parentID string, inner agent.Tool) agent.Tool {
 		session, owned := e.ownedSubagentLocked(parentID, input.TaskID)
 		if !owned {
 			e.mu.Unlock()
-			result, err := inner.Execute(ctx, "", raw)
-			if err == nil && inner.Definition().Name == "task_output" {
-				if data, ok := result.Data.(map[string]any); ok && data["retrieval_status"] == "success" {
-					e.mu.Lock()
-					if owner := e.sessionTools[parentID]; owner != nil {
-						delete(owner.goals, input.TaskID)
-					}
-					e.consumeNotificationLocked(parentID, "background-result-"+input.TaskID)
-					e.mu.Unlock()
-				}
-			}
-			return result, err
+			return model.ToolOutput{}, errors.New("subagent task is not owned by this conversation")
 		}
 		child := e.runs[input.TaskID]
-		if inner.Definition().Name == "task_stop" {
+		if def.Name == "task_stop" {
 			status := session.LastOutcome
 			if child != nil {
 				child.Stop()

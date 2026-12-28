@@ -67,7 +67,7 @@ func ToolKindFor(name string) ToolKind {
 		return ToolTodo
 	case "subagent":
 		return ToolAgent
-	case "task_output":
+	case "bash_output", "task_output":
 		return ToolTaskOutput
 	case "task_status":
 		return ToolTaskStatus
@@ -75,7 +75,7 @@ func ToolKindFor(name string) ToolKind {
 		return ToolSendMessage
 	case "respond_to_coordinator":
 		return ToolRespondToCoordinator
-	case "task_stop":
+	case "kill_shell", "task_stop":
 		return ToolTaskStop
 	case "get_goal":
 		return ToolGoalRead

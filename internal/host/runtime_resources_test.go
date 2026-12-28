@@ -44,7 +44,7 @@ func TestSessionBackgroundTaskSurvivesModelTurn(t *testing.T) {
 		if tool.Definition().Name == "shell" {
 			bash = tool
 		}
-		if tool.Definition().Name == "task_output" {
+		if tool.Definition().Name == "bash_output" {
 			output = tool
 		}
 	}

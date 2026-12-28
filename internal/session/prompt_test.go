@@ -12,7 +12,7 @@ import (
 )
 
 func TestPromptUsesAvailableToolsOnly(t *testing.T) {
-	p := Prompt{Directory: t.TempDir(), Skills: "\nSKILL.md", MCP: "discovery list", Instructions: []resources.Instruction{{Path: "AGENTS.md", Text: "Project instructions"}}}
+	p := Prompt{Shell: "bash", Directory: t.TempDir(), Skills: "\nSKILL.md", MCP: "discovery list", Instructions: []resources.Instruction{{Path: "AGENTS.md", Text: "Project instructions"}}}
 	read := []model.Tool{{Name: "read"}}
 	req := model.Request{Tools: read}
 	p.Apply(&req, "")
@@ -25,7 +25,7 @@ func TestPromptUsesAvailableToolsOnly(t *testing.T) {
 	req.Tools = tools
 	p.Apply(&req, "")
 	text = req.System
-	if !strings.Contains(text, "Shell: "+contracts.DefaultShell()) || !strings.Contains(text, "Read only.") || !strings.Contains(text, "rg --files") || !strings.Contains(text, "Use shell to load") || !strings.Contains(text, "discovery list") || strings.Contains(text, "Implement requested changes") {
+	if !strings.Contains(text, "Shell: "+p.Shell) || !strings.Contains(text, "Read only.") || !strings.Contains(text, "rg --files") || !strings.Contains(text, "Use shell to load") || !strings.Contains(text, "discovery list") || strings.Contains(text, "Implement requested changes") {
 		t.Fatal(text)
 	}
 }

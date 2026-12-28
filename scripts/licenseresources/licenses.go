@@ -39,7 +39,6 @@ var required = []string{
 	"go/Go-runtime-PATENTS.txt", "go/x-image-PATENTS.txt", "go/x-net-PATENTS.txt", "go/x-text-PATENTS.txt",
 	"go/go-latex-BSD-3-Clause.txt", "go/x-sys-BSD-3-Clause.txt", "go/x-sys-PATENTS.txt",
 	"go/moego-MIT.txt", "go/cron-MIT.txt", "go/qrcode-MIT.txt", "go/x-term-BSD-3-Clause.txt", "go/x-term-PATENTS.txt", "go/jsonschema-Apache-2.0.txt",
-	"native/fastsh.txt",
 	"native/ripgrep-MIT.txt",
 	"go/yaml-v3-LICENSE.txt", "go/yaml-v3-NOTICE.txt", "go/regexp2-MIT.txt", "go/regexp2-ATTRIB.txt",
 	"native/Ghostty-MIT.txt", "native/ghostty-vt-manifest.json", "native/PROVENANCE.md",

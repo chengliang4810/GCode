@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"gcode/internal/contracts"
 	"gcode/internal/ripgrep"
 )
 
@@ -22,7 +21,7 @@ func TestCoreToolSchemas(t *testing.T) {
 	tools, taskSet := NewToolSet(t.Context(), RunToolOptions{})
 	defer taskSet.Close()
 	for name, want := range map[string][]string{
-		"read": {"path"}, "write": {"path", "content"}, "edit": {"path", "edits"}, "shell": {"command"}, "web_search": {"query"}, "web_fetch": {"url"}, "task_output": {"task_id"}, "task_stop": {"task_id"},
+		"read": {"path"}, "write": {"path", "content"}, "edit": {"path", "edits"}, "shell": {"command"}, "web_search": {"query"}, "web_fetch": {"url"}, "bash_output": {"task_id"}, "kill_shell": {"task_id"},
 	} {
 		def := ownedTool(t, tools, name).Definition()
 		if !slices.Equal(def.Parameters["required"].([]string), want) || def.Parameters["additionalProperties"] != false || len(def.Description) > 120 {
@@ -304,23 +303,20 @@ func TestShellUsesEmbeddedRipgrepOnlyInChild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shell := contracts.DefaultShell()
-	if (runtime.GOOS == "windows") != (shell == "fastsh") {
-		t.Fatalf("wrong default shell %q", shell)
-	}
+	shell := DetectShell().Name
 	prompt := EnvironmentInstructions(shell)
-	for _, s := range []string{runtime.GOOS, shell, "rg --files"} {
+	for _, s := range []string{runtime.GOOS, shell} {
 		if !strings.Contains(prompt, s) {
 			t.Fatalf("missing %q in %s", s, prompt)
 		}
 	}
-	for _, dialect := range []string{"bash", "fastsh"} {
-		if dialect == "fastsh" && runtime.GOOS != "windows" {
+	for _, dialect := range []string{"bash", "pwsh", "powershell"} {
+		if resolveShell(dialect).path == "" {
 			continue
 		}
 		t.Run(dialect, func(t *testing.T) {
 			env := map[string]string{"PATH": root}
-			cmd, err := newShellCommand(t.Context(), root, dialect, "rg --version", env)
+			cmd, err := newShellCommand(t.Context(), root, resolveShell(dialect), "rg --version", env)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -345,7 +341,7 @@ func TestShellCancellationProfilesAndOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("BASH_ENV", profile)
-	out, err := executeShell(t, t.Context(), root, contracts.DefaultShell(), `printf '你好' > shell.txt; printf out; printf err >&2; exit 7`, map[string]string{"BASH_ENV": profile}, 10*time.Second, nil)
+	out, err := executeShell(t, t.Context(), root, DetectShell().Name, `printf '你好' > shell.txt; printf out; printf err >&2; exit 7`, map[string]string{"BASH_ENV": profile}, 10*time.Second, nil)
 	if err == nil || !strings.Contains(err.Error(), "7") || out.Data == nil {
 		t.Fatalf("exit status: %q %v", out.Text, err)
 	}
@@ -359,33 +355,9 @@ func TestShellCancellationProfilesAndOutput(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	_, err = executeShell(t, ctx, root, contracts.DefaultShell(), "printf start; sleep 30", nil, 30*time.Second, nil)
+	_, err = executeShell(t, ctx, root, DetectShell().Name, "printf start; sleep 30", nil, 30*time.Second, nil)
 	if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 5*time.Second {
 		t.Fatalf("cancellation: %v", err)
-	}
-}
-
-func TestFastshCompoundCommandWithEmptyPath(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("Windows fastsh")
-	}
-	root := t.TempDir()
-	if err := os.Mkdir(filepath.Join(root, "中文 demo"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", "")
-	env := map[string]string{"PATH": "", "GCODE_TEST_VALUE": "中文 value"}
-	cmd := `cd '中文 demo' && printf '%s' "$GCODE_TEST_VALUE" > notes.txt && rg value notes.txt | head -1`
-	out, err := executeShell(t, t.Context(), root, contracts.DefaultShell(), cmd, env, 10*time.Second, nil)
-	if err != nil || strings.TrimSpace(out.Text) != "中文 value" {
-		t.Fatalf("pipeline: %q %v", out.Text, err)
-	}
-	out, err = executeShell(t, t.Context(), root, contracts.DefaultShell(), "rg missing '中文 demo/notes.txt' && echo unexpected", env, 10*time.Second, nil)
-	if err == nil || !strings.Contains(err.Error(), "exit status 1") || strings.Contains(out.Text, "unexpected") {
-		t.Fatalf("short circuit: %q %v", out.Text, err)
-	}
-	if _, err := newShellCommand(t.Context(), root, "powershell", "echo unexpected", nil); err == nil {
-		t.Fatal("unexpected PowerShell support")
 	}
 }
 

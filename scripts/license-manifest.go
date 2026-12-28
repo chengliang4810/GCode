@@ -56,7 +56,6 @@ var origins = map[string]string{
 
 	"pi/LICENSE.txt":             "pi@ab8c4924274829eadad7d0187ba53a4b66b47bac/LICENSE (local source)",
 	"go/moego-MIT.txt":           "github.com/MoeForge/moego@v0.1.0-alpha.6/LICENSE (local module cache)",
-	"native/fastsh.txt":          "QwinkleTee/fastsh v1.6.0 LICENSE and release THIRD_PARTY_LICENSES.txt",
 	"native/ripgrep-MIT.txt":     "internal/ripgrep/LICENSE-MIT (ripgrep 15.2.0)",
 	"go/x-term-PATENTS.txt":      "golang.org/x/term@v0.49.0/PATENTS (local module cache)",
 	"go/x-term-BSD-3-Clause.txt": "golang.org/x/term@v0.49.0/LICENSE (local module cache)",

@@ -1,1 +1,0 @@
-Use only fastsh (POSIX subset), never PowerShell. Use / and quote paths with spaces. Chain commands with &&, || or `;`. Pipelines return the last command's status, so run checks directly. No loops, if, case or shell functions. For complex logic use Python or Node.js if available.

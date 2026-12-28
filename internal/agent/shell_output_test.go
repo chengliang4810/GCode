@@ -14,7 +14,7 @@ import (
 func TestShellForegroundPersistsLineOverflow(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "log.txt")
-	tools, taskSet := NewToolSet(t.Context(), RunToolOptions{Shell: "bash", OpenOutput: func(context.Context) (io.WriteCloser, string, error) {
+	tools, taskSet := NewToolSet(t.Context(), RunToolOptions{Shell: resolveShell("bash"), OpenOutput: func(context.Context) (io.WriteCloser, string, error) {
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		return f, path, err
 	}})
@@ -80,7 +80,7 @@ func TestShellPreservesOutputAcrossBoundaries(t *testing.T) {
 
 func TestShellRejectsInvalidEnvironmentKeys(t *testing.T) {
 	for _, key := range []string{"", "BAD=NAME", "BAD\x00NAME"} {
-		if _, err := newShellCommand(t.Context(), t.TempDir(), "bash", "echo ok", map[string]string{key: "value"}); err == nil {
+		if _, err := newShellCommand(t.Context(), t.TempDir(), resolveShell("bash"), "echo ok", map[string]string{key: "value"}); err == nil {
 			t.Fatalf("accepted key %q", key)
 		}
 	}

@@ -42,7 +42,7 @@ func (t *turn) tools(ctx context.Context, loaded resources.Runtime) (sessions.Pr
 	child := run.Subagent
 	root := e.storage.ConfigDirectory()
 	target := t.live.target
-	prompt := sessions.Prompt{Directory: session.CWD, ModelID: target.model.ID, ProviderID: target.provider.ID, SideChat: session.SideChat, Skills: loaded.Instructions()}
+	prompt := sessions.Prompt{Shell: e.shellRuntime().Name, Directory: session.CWD, ModelID: target.model.ID, ProviderID: target.provider.ID, SideChat: session.SideChat, Skills: loaded.Instructions()}
 	if child != nil {
 		prompt.Child = &child.Profile
 	} else if t.assignedAgent != "" {

@@ -18,7 +18,7 @@ func TestBashUsesOwnedTemporaryDirectory(t *testing.T) {
 	}
 	temporary := filepath.ToSlash(t.TempDir())
 	before := os.Getenv("TEMP")
-	tools, taskSet := NewToolSet(context.Background(), RunToolOptions{Shell: "bash", Env: map[string]string{
+	tools, taskSet := NewToolSet(context.Background(), RunToolOptions{Shell: resolveShell("bash"), Env: map[string]string{
 		"TEMP": temporary, "TMP": temporary, "TMPDIR": temporary,
 	}})
 	defer taskSet.Close()

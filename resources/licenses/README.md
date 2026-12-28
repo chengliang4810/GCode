@@ -14,14 +14,13 @@ identified explicitly below. `manifest.json` records the delivered bytes.
 | Models.dev catalog | JSON snapshot retrieved 2026-10-30 | `models-dev/LICENSE.txt` — original MIT, copyright 2025 models.dev |
 | Zeron source and artwork | v0.2.128 / `ab189159f10cf8e63c0502be75a59bbc487e0eaf` | `zeron/LICENSE.txt` — original MIT text, copyright 2026 Wing |
 | Pi coding agent system prompt | `ab8c4924274829eadad7d0187ba53a4b66b47bac` | `pi/LICENSE.txt` (MIT) |
-| MyGo | v1.0.0-beta.16 + `rcode-native-ui.61` | `mygo/LICENSE.txt` — original MIT; patch source is fixed by `third_party/mygo.lock.json` in the source distribution |
+| MyGo | v1.0.0-beta.16 + `rcode-native-ui.62` | `mygo/LICENSE.txt` — original MIT; patch source is fixed by `third_party/mygo.lock.json` in the source distribution |
 | Geist / Geist Mono | v1.7.2 | `fonts/Geist-OFL.txt`, `fonts/Geist-NOTICE.md` — original OFL 1.1 and reference font notice |
 | Solar Icons | imported reference Linear SVG set | `icons/Solar-ATTRIBUTION.md`, `icons/CC-BY-4.0.txt` |
 | Symbols file icons | `296ef1b62287fb2315cb5651e552e09e8c8e1de8` | `icons/Symbols-LICENSE.txt` — original MIT, Miguel Solorio |
 | Zeron palette adaptations | 30 resolved variants, original audited revisions retained | `themes/Zeron-theme-adaptations-NOTICES.md` — verbatim theme section from Zeron's notices |
 | iTerm2-Color-Schemes | MyGo's generated Ghostty theme table | `themes/iTerm2-Color-Schemes-MIT.txt` — notice extracted from the generated source; this app selects its own Zeron theme palettes |
 | Go runtime | go1.27.5 | `go/Go-runtime-BSD-3-Clause.txt` |
-| fastsh | 1.6.0 | `native/fastsh.txt` |
 | MoeGo | v0.1.0-alpha.6 | `go/moego-MIT.txt` |
 | ripgrep | 15.2.0 | `native/ripgrep-MIT.txt` |
 | skip2/go-qrcode | `v0.0.0-20200617195104-da1b6568686e` | `go/qrcode-MIT.txt` |
