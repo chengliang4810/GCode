@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"gcode/internal/contracts"
@@ -42,13 +43,19 @@ func (k projectionKey) valid() bool {
 }
 
 type projectionWriter struct {
-	write  func([]byte, bool) error
-	number int
+	observe func(projectionKey, []byte) error
+	write   func([]byte, bool) error
+	number  int
 }
 
 func (w *projectionWriter) item(key projectionKey, data []byte) error {
 	if len(data) == 0 || key.File != "" && len(data) > projectedFileLimit {
 		return errInvalidProjection
+	}
+	if w.observe != nil {
+		if err := w.observe(key, data); err != nil || w.write == nil {
+			return err
+		}
 	}
 	for {
 		n := min(partBytes, len(data))
@@ -114,6 +121,11 @@ func (w *projectionWriter) files(s *contracts.Snapshot, previous map[string]bool
 		}
 		s.Files[i].Content = ""
 		if previous[fileKey(f)] {
+			if w.observe != nil {
+				if err := w.observe(projectionKey{File: f.ID}, []byte(f.Content)); err != nil {
+					return err
+				}
+			}
 			continue
 		}
 		if err := w.item(projectionKey{File: f.ID}, []byte(f.Content)); err != nil {
@@ -158,7 +170,8 @@ large:
 	}
 	index := make(map[string][]contracts.Message, len(s.Messages))
 	buf.Reset()
-	for id, messages := range s.Messages {
+	for _, id := range slices.Sorted(maps.Keys(s.Messages)) {
+		messages := s.Messages[id]
 		index[id] = messages[:0]
 		for i := range messages {
 			if err := encoder.Encode(&messages[i]); err != nil {
