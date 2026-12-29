@@ -10,6 +10,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/transcript"
+	s "github.com/egoist/mygo/style"
 )
 
 func TestTranscriptContinuationJoinsOnlyAdjacentTurn(t *testing.T) {
@@ -629,5 +630,119 @@ func TestConversationWorkingGroupAcrossToolRounds(t *testing.T) {
 			entry.Blocks = append(entry.Blocks, contracts.Block{ID: "check", Kind: "tool", Tool: &contracts.ToolCall{Status: "running"}})
 			assertActive(true)
 		})
+	}
+}
+
+func TestTranscriptMessageChangedReusesOnlyMatchingTail(t *testing.T) {
+	for _, compact := range []bool{false, true} {
+		t.Run(fmt.Sprintf("compact=%t", compact), func(t *testing.T) {
+			a := testApp(t)
+			a.selectSession(a.state.Sessions[0].ID)
+			id := a.sessionID
+			a.state.Settings.General.CompactMode = compact
+			before := transcriptTurns(id, 3)
+			last := &before[len(before)-1]
+			last.TurnID = "turn"
+			tail := contracts.Message{ID: "tail", SessionID: id, Role: "assistant", TurnID: "turn", Streaming: true,
+				Blocks: []contracts.Block{{ID: "tool", Kind: "tool", Tool: &contracts.ToolCall{ID: "shell", Kind: contracts.ToolExec, Status: "running"}}}}
+			before = append(before, tail)
+			a.state.Messages[id] = before
+			main, other, side := a.activePaneTranscript(), a.paneTranscript("second"), a.sideTranscriptCache(id)
+			caches := []*transcriptCache{main, other, side}
+			for _, cache := range caches {
+				cache.conversationFor(cache.entriesFor(a.state.Revision, id, before, compact), compact)
+			}
+			stale := a.paneTranscript("stale")
+			stale.conversationFor(stale.entriesFor(a.state.Revision, id, slices.Clone(before), compact), compact)
+			unrelated := a.paneTranscript("unrelated")
+			unrelated.conversationFor(unrelated.entriesFor(a.state.Revision, "elsewhere", before, compact), compact)
+			apply := func(m contracts.Message, reuse bool) {
+				t.Helper()
+				old := main.flat
+				a.applyEvent(contracts.Event{Kind: contracts.EventMessageChanged, Revision: a.state.Revision + 1, SessionID: id, Message: &m})
+				messages := a.state.Messages[id]
+				for _, cache := range caches {
+					if sameTranscriptSource(cache.source, messages) != reuse {
+						t.Fatalf("unexpected cache reuse for %q, want %t", cache.prefix, reuse)
+					}
+					cache.conversationFor(cache.entriesFor(a.state.Revision, id, messages, compact), compact)
+					full := transcriptCache{prefix: cache.prefix}
+					full.conversationFor(full.entriesFor(a.state.Revision, id, messages, compact), compact)
+					if !reflect.DeepEqual(cache.entries, full.entries) || !slices.Equal(cache.flat, full.flat) ||
+						!reflect.DeepEqual(cache.tail, full.tail) || !slices.Equal(cache.rail, full.rail) || cache.streamingText != full.streamingText {
+						t.Fatalf("projection for %q differs from a fresh build", cache.prefix)
+					}
+				}
+				if reuse != (&old[0] == &main.flat[0]) {
+					t.Fatalf("history reuse mismatch, want %t", reuse)
+				}
+			}
+			changed := tail.Clone()
+			changed.Blocks[0].Tool.Status = "completed"
+			changed.Blocks[0].Tool.Output = "done"
+			apply(changed, true)
+			if tail.Blocks[0].Tool.Status != "running" || !sameTranscriptSource(unrelated.source, before) || stale.source[len(before)-1].Blocks[0].Tool.Status != "running" {
+				t.Fatal("changed the snapshot or an unrelated projection")
+			}
+			changed.Blocks = append(changed.Blocks, contracts.Block{ID: "answer", Kind: "text", Text: "done"})
+			apply(changed, compact)
+			changed.Blocks[1].Text = "more"
+			apply(changed, true)
+			changed.Streaming = false
+			changed.DurationMS = 1000
+			apply(changed, false)
+			changed.TurnID = "separate"
+			apply(changed, false)
+			changed.ContinuationOf = last.ID
+			apply(changed, false)
+			middle := before[1].Clone()
+			middle.Blocks[0].Text += " edit"
+			apply(middle, false)
+			changed.ID = "new"
+			changed.ContinuationOf = ""
+			apply(changed, false)
+		})
+	}
+}
+
+func TestTranscriptMessageChangedPreservesScrollAndInterveningEdit(t *testing.T) {
+	messages := transcriptTurns("", 30)
+	last := &messages[len(messages)-1]
+	last.Streaming = true
+	last.Blocks = last.Blocks[:1]
+	a, tt := longTranscriptTester(t, messages)
+	defer tt.Close()
+	cache, scroll := a.activePaneTranscript(), a.activePaneScroll()
+	replace := func(index int, text string) {
+		m := a.state.Messages[a.sessionID][index].Clone()
+		m.Blocks[0].Text = text
+		a.applyEvent(contracts.Event{Kind: contracts.EventMessageChanged, SessionID: a.sessionID,
+			Revision: a.state.Revision + 1, Message: &m})
+	}
+	scroll.jump(len(cache.flat)/2, s.Start, false)
+	tt.Frame()
+	tt.Frame()
+	first := scroll.viewport().first
+	replace(len(messages)-1, "partial")
+	tt.Frame()
+	tt.Frame()
+	if first <= 0 || scroll.viewport().atEnd || scroll.viewport().first != first || cache.tail.rows[0].Block.Text != "partial" {
+		t.Fatal("replacement moved the reader or failed to project")
+	}
+	scroll.jump(len(cache.flat)-1, s.End, true)
+	tt.Frame()
+	tt.Frame()
+	replace(len(messages)-1, "continued")
+	tt.Frame()
+	tt.Frame()
+	if !scroll.viewport().atEnd || cache.tail.rows[0].Block.Text != "continued" {
+		t.Fatal("lost the live tail")
+	}
+	// A second event can arrive before the edited history has been rendered.
+	replace(1, "earlier edit")
+	replace(len(messages)-1, "final text")
+	tt.Frame()
+	if cache.entries[1].Blocks[0].Text != "earlier edit" || cache.tail.rows[0].Block.Text != "final text" {
+		t.Fatal("tail update masked an earlier edit")
 	}
 }

@@ -116,7 +116,7 @@ func resolvedActivity(blocks []contracts.Block) []contracts.Block {
 	return transcript.ResolvedActivity(blocks)
 }
 
-// transcriptCache projects immutable message snapshots. A content delta that
+// transcriptCache projects immutable message snapshots. A tail update that
 // leaves the last entry's row structure intact can update it in place.
 type transcriptCache struct {
 	revision uint64
@@ -290,12 +290,15 @@ func (cache *transcriptCache) updateStreamingText(messages []contracts.Message) 
 // exact source we rendered. A snapshot replacement, optimistic message
 // overlay, or change to the row topology must use the normal projection.
 func (cache *transcriptCache) updateTail(revision uint64, before, after []contracts.Message) {
-	if len(after) == 0 || len(cache.entries) == 0 || cache.flat == nil || !sameTranscriptSource(cache.source, before) {
+	if len(after) == 0 || len(before) != len(after) || len(cache.entries) == 0 || cache.flat == nil || !sameTranscriptSource(cache.source, before) {
 		return
 	}
 	last := len(after) - 1
 	entry := after[last]
-	if entry.Role != "assistant" {
+	// A replacement may join a previously separate turn or split a continuation.
+	old := before[last]
+	if old.Role != "assistant" || entry.Role != old.Role || entry.ID != old.ID ||
+		entry.TurnID != old.TurnID || entry.ContinuationOf != old.ContinuationOf || entry.Streaming != old.Streaming {
 		return
 	}
 	tailIndex := len(cache.entries) - 1
@@ -333,7 +336,7 @@ func (cache *transcriptCache) updateTail(revision uint64, before, after []contra
 	cache.tail = transcriptProjection{id: tailID, stamp: transcriptStamp(0, entry, cache.compact), rows: rows}
 	for i := len(cache.flat) - 1; i >= 0 && cache.flat[i].Message == tailIndex; i-- {
 		row := &cache.flat[i]
-		if row.Activity {
+		if row.Block >= 0 {
 			row.activityStamp = activityRowStamp(rows[row.Block], entry.Streaming)
 		}
 	}
