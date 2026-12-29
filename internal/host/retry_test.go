@@ -114,10 +114,10 @@ func TestModelRetryProjectionPreservesCompletedToolAndClearsOnSettlement(t *test
 					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"write-once\",\"function\":{\"name\":\"write\",\"arguments\":\"{\\\"path\\\":\\\"once.txt\\\",\\\"content\\\":\\\"written once\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n")
 				case 2:
 					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"discarded partial\"}}],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":2}}\n\n")
-				case 3, 4:
-					if n == 4 {
-						w.Header().Set("Retry-After", "2")
-					}
+				case 3:
+					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"discarded thought\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":9,\"completion_tokens\":3}}\n\ndata: [DONE]\n\n")
+				case 4:
+					w.Header().Set("Retry-After", "2")
 					w.WriteHeader(http.StatusServiceUnavailable)
 					fmt.Fprint(w, `{"error":{"type":"server_error"}}`)
 				default:
@@ -187,10 +187,13 @@ func TestModelRetryProjectionPreservesCompletedToolAndClearsOnSettlement(t *test
 			if attempts[1].Usage.Input != 7 || attempts[1].Usage.Output != 2 {
 				t.Fatal("discarded partial response lost reported usage")
 			}
+			if attempts[2].Usage.Input != 9 || attempts[2].Usage.Output != 3 {
+				t.Fatal("discarded reasoning lost reported usage")
+			}
 			toolCount := 0
 			for _, message := range state.Messages[session.ID] {
 				for _, block := range message.Blocks {
-					if block.Text == "discarded partial" {
+					if block.Text == "discarded partial" || block.Text == "discarded thought" {
 						t.Fatal("incomplete response survived retry")
 					}
 					if block.Tool != nil && block.Tool.Name == "write" {
